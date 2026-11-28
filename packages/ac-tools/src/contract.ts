@@ -73,6 +73,14 @@ export interface ToolDefinition {
    * requiredTags 等既有门禁）。与 discover 正交。
    */
   requiresInteraction?: boolean;
+  /**
+   * 执行超时（cr-1384 同壳化 D 批）：毫秒。缺省 = TOOL_TIMEOUT_DEFAULT_MS
+   * （120s）；0 / 负数 = 不限（由调用方 signal 管）。超时 = 执行面 race 返回
+   * { ok:false, error } 并 abort 传入的 signal——**不依赖工具体自查**：
+   * 同步/不检查 signal 的工具体同样被打断（防单步卡死整个壳）。
+   * 长时工具体（bash 长命令 / harness 委托）按需放大或声明 0。
+   */
+  timeoutMs?: number;
   execute(args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> | ToolResult;
 }
 
@@ -105,6 +113,13 @@ export interface ToolCall {
    * 会话级隔离依赖它。缺省 = 无会话上下文。
    */
   conversationId?: string;
+  /**
+   * run 成因（cr-1366）：本 run 由哪台因果机器点火（RunOrigin 开放词——
+   * viewer / timer / goal / task / subagent / mechanism …）。消费面用它判
+   * 「有无应答者」（ac-agents respondersOf）——uuid 会话三态同形，形状分不出
+   * 是用户开的还是 Agent 开的。由 loop 装配 call 时透传（request.origin 已定值）。
+   */
+  origin?: string;
   /**
    * 执行身份（M11）：模型侧工具调用 id（OpenAI tool_calls[].id）。
    * ask_questions 等对账型工具以 correlationId=toolCallId 回对。

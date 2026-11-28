@@ -19,6 +19,15 @@ export type JsonValue =
 /** 交互生命周期状态机：pending → answered → closed */
 export type DurableInteractionState = 'pending' | 'answered' | 'closed';
 
+/**
+ * 无人场景无回音兜底超时（毫秒，cr-1366 上提——原住 ac-ask-questions 本地常量）：
+ * open 时记入 payload.noReplyDeadlineMs，挂起等待对账超龄即 close('timeout')，
+ * 由 closed 支线接管（ask：注入「用户未响应——请自行决断」；approval：按拒处）。
+ * 零新注入机制。期间任何作答先到先得（reply 落盘即 answered，超时 close 对
+ * answered 幂等空操作）。
+ */
+export const NO_REPLY_TIMEOUT_MS = 10 * 60 * 1000;
+
 /** 打开一个持久化暂停点时提供的意图信息 */
 export interface DurableInteractionInput {
   /** 路由/会话身份（业务方自己定义，如 conversationId / orderId / workflowId） */

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "网络工具行：web_search（tavily/deepseek provider 纯库 + key 四层解析链 + 缺省源 = 全局搜索引擎池）+ browser（ctx.browser CDP 直连会话）",
+  "description": "网络工具行：web_search（tavily/deepseek provider 纯库 + key 四层解析链 + 缺省源 = 全局搜索引擎池）+ web_fetch（DeepSeek Fetch 优先 + 本地回落）+ browser（ctx.browser CDP 直连会话）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -16,7 +16,7 @@
     "rows": [
       {
         "id": "web-tools",
-        "description": "web 搜索",
+        "description": "web 搜索/抓取",
         "requires": [
           "tools"
         ]

@@ -1,3 +1,5 @@
+import { parseKey } from 'ac-conv-keys';
+
 // ============================================================
 // records.ts —— 账本行协议（D4.1：messages.jsonl 行协议不变——
 // role + agent_id + content；viewer 投影内建于行协议）
@@ -164,12 +166,35 @@ export interface LedgerHeader {
   createdAt: string;
   /** participants（端点集合——D4.1 header.json 元数据并进首行） */
   participants: string[];
-  /** 形态标记（user/agent/group/… 开放词汇） */
+  /**
+   * 会话基数（cr-1377：按名册去重基数 + 群地址——描述会话形态，不描述
+   * 键形；对端身份归 participants、来由归 run origin / session.json，三字段
+   * 各管一维）。存量头的 user/agent/group/agent-pair/subagent 为历史开放
+   * 词汇，读面按 ledgerKindOf(participants, key) 归一，文件不迁移。
+   */
   kind: string;
   /** 升头继承键（M-A cr-1270）：迁移产物头携带 migratedFrom；过渡态
    *  旧头可能携带 migrated——splitHeader 白名单外全进 extra 原样继承 */
   migratedFrom?: number;
   migrated?: boolean;
+}
+
+/** 账本头 kind 的现行词表（cr-1377）——存量头的 user/agent/group/agent-pair/subagent 读面归一到此 */
+export type LedgerKind = 'self' | 'private' | 'multi';
+
+/**
+ * 账本头 kind 单源推导（cr-1377：判据从键面移到名册）：
+ *   · 群地址键 g-<gid> → multi；
+ *   · 名册去重 = 1 → self（a~a 自会话对角线 / uuid[C,C] 短任务）；
+ *   · 其余 → private（双端会话，不论 pair 或 uuid 键形）。
+ * 群成员流 <gid>~<member> 键面与普通 pair 同形（键面不可辨公理），且其账本
+ * participants 恒 [member, user]（groups-row 种子写法）——基数不反映群规模，
+ * **不可经本函数推导**：写方（groups-row）知道自己在写群，直接给 'multi'。
+ * 存量头 kind 不参与判定——同一会话不论头里写的旧词是什么，归一结果一致。
+ */
+export function ledgerKindOf(participants: readonly string[], key: string): LedgerKind {
+  if (parseKey(key).shape === 'group') return 'multi';
+  return new Set(participants.filter((p) => p !== '')).size <= 1 ? 'self' : 'private';
 }
 
 /** journal 步行（partials.jsonl——run 周期台账；行序 = 模型消息数组实际序） */

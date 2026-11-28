@@ -1,0 +1,164 @@
+// ============================================================
+// ac-web-search-core：web_fetch 纯库行为锁定（cr-1347——打桩 fetch，零真实网络）
+//   · validateFetchUrl：DeepSeek API 约束对齐（协议/host/凭据/长度）
+//   · deepseekFetch：请求形状 + 响应映射 + 错误面
+//   · fetchPage：DeepSeek 失败回落本地（fallbackReason 回传）
+//   · localFetch HTML→Markdown 剥离（非 HTML 原文直返）
+// ============================================================
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { validateFetchUrl, deepseekFetch, localFetch, fetchPage } from '../src/index.ts';
+
+type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+describe('validateFetchUrl', () => {
+  it('合法 HTTP/HTTPS URL 通过', () => {
+    expect(validateFetchUrl('https://example.com/a?b=1')).toBeUndefined();
+    expect(validateFetchUrl('http://example.com')).toBeUndefined();
+  });
+  it('非 http(s) / 无 host / 带凭据 / 超长 → 拒绝', () => {
+    expect(validateFetchUrl('ftp://example.com')).toMatch(/HTTP/);
+    expect(validateFetchUrl('not-a-url')).toMatch(/无效/);
+    expect(validateFetchUrl('https://user:pass@example.com')).toMatch(/用户名/);
+    expect(validateFetchUrl('https://example.com/' + 'a'.repeat(8192))).toMatch(/8192/);
+    expect(validateFetchUrl('')).toMatch(/缺失/);
+  });
+});
+
+describe('deepseekFetch', () => {
+  it('请求形状：POST {baseURL}/tools/fetch + Bearer + JSON body {url}；响应映射 title/content', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const f: FetchLike = async (url, init) => {
+      calls.push({ url: String(url), init });
+      return jsonResponse({ title: '页标题', content: '# 正文\n内容' });
+    };
+    vi.stubGlobal('fetch', f);
+    const r = await deepseekFetch('https://example.com/x', { apiKey: 'sk-1' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://api.deepseek.com/v1/tools/fetch');
+    expect(calls[0]!.init?.method).toBe('POST');
+    expect((calls[0]!.init?.headers as Record<string, string>)['Authorization']).toBe('Bearer sk-1');
+    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ url: 'https://example.com/x' });
+    expect(r.title).toBe('页标题');
+    expect(r.content).toBe('# 正文\n内容');
+    expect(r.source).toBe('deepseek');
+  });
+  it('baseURL 覆盖生效（自定义网关）', async () => {
+    const calls: Array<{ url: string }> = [];
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      calls.push({ url: String(url) });
+      return jsonResponse({});
+    });
+    await deepseekFetch('https://example.com/', { apiKey: 'k', baseURL: 'https://gw.example/v1' });
+    expect(calls[0]!.url).toBe('https://gw.example/v1/tools/fetch');
+  });
+  it('非 2xx → 抛错（状态码 + API detail 透传）', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(JSON.stringify({ error: 'blocked' }), { status: 403 }));
+    await expect(deepseekFetch('https://example.com/', { apiKey: 'k' }))
+      .rejects.toThrow(/403/);
+  });
+});
+
+describe('fetchPage（双路编排）', () => {
+  it('DeepSeek 失败 → 回落本地（source=local + fallbackReason 回传）', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      n++;
+      if (String(url).includes('tools/fetch')) {
+        return new Response('', { status: 500 });
+      }
+      // 本地路径：返回 HTML
+      return new Response(
+        '<html><head><title>本地页</title></head><body><h1>标题一</h1><p>段落</p></body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html' } },
+      );
+    });
+    let reason = '';
+    const r = await fetchPage('https://example.com/', { apiKey: 'k' }, { fallbackReason: (m) => { reason = m; } });
+    expect(r.source).toBe('local');
+    expect(r.title).toBe('本地页');
+    expect(r.content).toContain('# 标题一');
+    expect(reason).toMatch(/500/);
+    expect(n).toBe(2);
+  });
+  it('DeepSeek 成功 → 不触本地（单次 fetch）', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', async () => {
+      n++;
+      return jsonResponse({ title: 't', content: 'c' });
+    });
+    const r = await fetchPage('https://example.com/', { apiKey: 'k' });
+    expect(r.source).toBe('deepseek');
+    expect(n).toBe(1);
+  });
+  it('无 key → 直接回落本地（DeepSeek 未配置不炸）', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      urls.push(String(url));
+      return new Response('<p>ok</p>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    });
+    const r = await fetchPage('https://example.com/', { apiKey: '' });
+    expect(r.source).toBe('local');
+    expect(urls.every((u) => !u.includes('tools/fetch'))).toBe(true);
+  });
+});
+
+describe('localFetch（HTML 剥离）', () => {
+  it('HTML → Markdown：pre 不被 p 规则吞（短词边界——cr-1347 实锤坑）', async () => {
+    vi.stubGlobal('fetch', async () => new Response(
+      '<body><p>正文</p><pre>x()</pre></body>',
+      { status: 200, headers: { 'Content-Type': 'text/html' } },
+    ));
+    const r = await localFetch('https://example.com/');
+    expect(r.content).toContain('正文');
+    expect(r.content).toContain(String.fromCharCode(96, 96, 96));
+    expect(r.content).toContain('x()');
+  });
+  it('HTML → Markdown：script/style 剔除、块级转换、实体解码', async () => {
+    vi.stubGlobal('fetch', async () => new Response(
+      '<html><head><script>evil()</script><style>.a{}</style></head>' +
+      '<body><h2>章题</h2><p>第一段 &amp; 实体</p><ul><li>甲</li><li>乙</li></ul>' +
+      '<pre>code()</pre><!-- 注释 --></body></html>',
+      { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+    ));
+    const r = await localFetch('https://example.com/doc');
+    expect(r.title).toBe('example.com'); // 无 <title> 回落 hostname
+    expect(r.content).toContain('## 章题');
+    expect(r.content).toContain('第一段 & 实体');
+    expect(r.content).toContain('- 甲');
+    expect(r.content).toContain('- 乙');
+    expect(r.content).toContain('```');
+    expect(r.content).not.toContain('evil()');
+    expect(r.content).not.toContain('.a{}');
+    expect(r.content).not.toContain('注释');
+  });
+  it('无 <title> 面：title 抽取 + 实体解码', async () => {
+    vi.stubGlobal('fetch', async () => new Response(
+      '<html><head><title>你好 &mdash; 世界</title></head><body><p>x</p></body></html>',
+      { status: 200, headers: { 'Content-Type': 'text/html' } },
+    ));
+    const r = await localFetch('https://example.com/');
+    expect(r.title).toBe('你好 — 世界');
+  });
+  it('非 HTML（纯文本）→ 原文直返', async () => {
+    vi.stubGlobal('fetch', async () => new Response(
+      'plain text body',
+      { status: 200, headers: { 'Content-Type': 'text/plain' } },
+    ));
+    const r = await localFetch('https://example.com/file.txt');
+    expect(r.content).toBe('plain text body');
+    expect(r.source).toBe('local');
+  });
+  it('非 2xx → 抛错（状态码可见）', async () => {
+    vi.stubGlobal('fetch', async () => new Response('nope', { status: 404 }));
+    await expect(localFetch('https://example.com/missing')).rejects.toThrow(/404/);
+  });
+});

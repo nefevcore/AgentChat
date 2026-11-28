@@ -122,7 +122,8 @@ export function applyJobWakeup(ctx: Context): void {
     if (!owner) return; // 无主任务（宿主发起）无人可唤醒
     // owner 自杀不通知（cr-218/227——头部注释）
     if (job.killedBy === 'owner' && job.status !== 'failed') return;
-    // 子 Agent owner 不唤醒（cr-132）：无会话键的 sub_* job 跳过——
+    // 子 Agent owner 不唤醒（cr-132）：注册面子 Agent（subs.get 判定，不看
+    // 键形——cr-1364）的无会话键 job 跳过——
     // 自会话桶唤醒只会拉起无人值守空转 run；显式 conversationId
     // 照常投（那是发起会话回执，不是自会话唤醒）
     if (job.conversationId === undefined) {

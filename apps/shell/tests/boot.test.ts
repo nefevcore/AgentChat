@@ -14,8 +14,7 @@ import {
   replayAnsweredAfterInbox, restartedNoteDelivery,
 } from '../boot.ts';
 import { subjectFingerprint } from 'ac-fingerprint-core';
-import { readAgentConfig, writeAgentConfig, writeAgentProfileAt, writeAgentPatchV3At, rowsToMenuDefs } from 'ac-agents-core';
-import { readCatalog } from 'ac-rowset-core';
+import { readAgentConfig, writeAgentConfig, writeAgentProfileAt, writeAgentPatchV3At } from 'ac-agents-core';
 import { COMPANION_ROW_ROOTS } from 'ac-shell-rows';
 
 const ROOT = path.join('sandbox', 'test-shell-' + process.pid);
@@ -31,46 +30,6 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 function seedAgent(agentId: string, rows?: string[]): void {
   writeAgentConfig(ROOT, { id: agentId, model: 'test-model', ...(rows !== undefined ? { rows } : {}) });
 }
-
-/** children 域 v3 播种（writeAgentConfig 只写顶层 agents/<id>/——子域手装） */
-function seedChild(parentId: string, childId: string, rows?: string[]): void {
-  const dir = path.join(ROOT, 'agents', parentId, 'children', childId);
-  fs.mkdirSync(dir, { recursive: true });
-  const capability = readCatalog(path.join(ROOT, 'row-catalog.json')).rows
-    .filter((r) => r.tree === 'shell' && r.zone !== 'skeleton')
-    .map((r) => ({ id: r.id, ...(r.path !== undefined ? { name: 'link:' + r.path } : {}), ...(r.requires !== undefined ? { requires: r.requires } : {}) }));
-  writeAgentProfileAt(dir, { model: 'mock' });
-  const { defs, fingerprints } = rowsToMenuDefs(rows, capability);
-  writeAgentPatchV3At(dir, defs, fingerprints);
-}
-
-describe('M6.5 影子 boot（--parent-id，P2③ 影子不撞锁）', () => {
-  it('父壳与影子壳并存：各自 activation.lock 不同域互不干扰', async () => {
-    seedAgent('w');
-    const parent = await bootShell(
-      { dataRoot: ROOT, agentId: 'w', catalogFile: CATALOG },
-    );
-    // 影子物化（R-5）
-    const childDir = path.join(ROOT, 'agents', 'w', 'children', 'w-s1');
-    seedChild('w', 'w-s1');
-    const shadow = await bootShell(
-      { dataRoot: ROOT, agentId: 'w-s1', catalogFile: CATALOG, parentId: 'w' },
-    );
-    // 两锁并存不同路径
-    expect(fs.existsSync(path.join(ROOT, 'agents', 'w', 'activation.lock'))).toBe(true);
-    expect(fs.existsSync(childDir + path.sep + 'activation.lock')).toBe(true);
-    // transportHint 不同（agent 级唯一——复合端点词）
-    expect(shadow.transportHint).not.toBe(parent.transportHint);
-    await Promise.all([parent.close(), shadow.close()]);
-  });
-
-  it('影子配置缺席（children 域无 config）→ fail-loud', async () => {
-    seedAgent('w2');
-    await expect(bootShell(
-      { dataRoot: ROOT, agentId: 'ghost', catalogFile: CATALOG, parentId: 'w2' },
-    )).rejects.toThrow(/配置缺席/);
-  });
-});
 
 describe('M6.2 主体指纹自报（R-7 两形态同源）', () => {
   it('bootShell 返回根 = 宿主侧同函数对拍同根（漂移 = fail-loud 信号）', async () => {
@@ -225,23 +184,6 @@ describe('rowset 派生断言', () => {
   });
   it('agent 配置缺席 fail-loud', () => {
     expect(() => deriveAndAssertRowset(ROOT, 'ghost', CATALOG)).toThrow(/配置缺席/);
-  });
-  // cr-762：子壳恒无 subagent 行——缺省继承与显式点名两路同断（防子孙无限增长）
-  it('子壳行集剔除 subagent 行（parentId 形态）', () => {
-    seedAgent('w3');
-    // 物化子 config：rows 缺省（继承父快照语义）+ 显式点名 subagent 两形态
-    let named = false;
-    for (const rows of [undefined, ['subagent', 'math']] as Array<string[] | undefined>) {
-      named = rows !== undefined;
-      fs.rmSync(path.join(ROOT, 'agents', 'w3', 'children', 'w3-k'), { recursive: true, force: true });
-      seedChild('w3', 'w3-k', rows);
-      const r = deriveAndAssertRowset(ROOT, 'w3-k', CATALOG, 'w3');
-      expect(r.rowIds).not.toContain('subagent');
-      if (named) expect(r.rowIds).toContain('math'); // 同批其他行不受波及
-    }
-    // 顶层形态不受影响：subagent 仍在基础壳行集
-    const top = deriveAndAssertRowset(ROOT, 'w3', CATALOG);
-    expect(top.rowIds).toContain('subagent');
   });
 });
 

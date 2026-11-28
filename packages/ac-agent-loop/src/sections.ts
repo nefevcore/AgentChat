@@ -27,8 +27,10 @@ import type { LoopRunRequest } from './contract.ts';
  * 不约束生态段注册。语义分组：身份（0-99）→ 词汇（100-199）→ 世界模型（200-299）
  * → 行为指令（300-499）→ 参考材料（450+）→ 会话动态（900+）。 */
 export const SECTION_ORDER = {
+  // 注：SUBAGENT_CONTEXT（15）住身份层——标记判据见 ac-persona 注释
   CALLER: 0, // request.system 初始值（调用方前缀——物化快照段名，无注册方）
   PERSONA: 10, // <persona> 人设块
+  SUBAGENT_CONTEXT: 15, // <subagent-context> 子 Agent 身份语境（cr-1351——ac-persona 按标记注入）
   MEMORY: 20, // 记忆静态指引
   REFERENCE_FS: 110, // [引用约定] @路径（ac-fs-tools）
   REFERENCE_AGENT: 114, // @名称引用（ac-messaging-tools）——组内 4 间隔留插入位

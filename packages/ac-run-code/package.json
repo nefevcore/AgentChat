@@ -30,6 +30,9 @@
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
+    "ac-agents-core": "workspace:*",
+    "ac-ledger": "workspace:*",
+    "ac-shell-conversation": "workspace:*",
     "ac-llm": "workspace:*",
     "ac-durable-interaction": "workspace:*",
     "ac-extension-core": "workspace:*",

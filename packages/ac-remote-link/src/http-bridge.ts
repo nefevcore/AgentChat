@@ -107,6 +107,11 @@ function safePath(raw: string): string {
  * @param port 核心端 web-server 的**实际**监听口（service.ready()）
  */
 export async function proxyToSelf(port: number, params: HttpBridgeParams): Promise<HttpBridgeResult> {
+  // 无监听口（cr-1383：web-server 降级且配置端口为 0 → ready() 返回 -1）：
+  // 外部访问本就不可达，回可读错误而非拼出 http://127.0.0.1:-1 让 fetch 抛 bad port
+  if (!(port > 0)) {
+    throw new Error('核心端 web-server 无监听口（传输面降级）——远程 HTTP 桥不可用');
+  }
   const method = (params.method ?? 'GET').toUpperCase();
   if (!ALLOWED_METHODS.has(method)) {
     throw new Error(`remote http: method ${method} not allowed`);

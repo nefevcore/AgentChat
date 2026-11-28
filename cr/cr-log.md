@@ -1364,4 +1364,56 @@
 - 【cr-1343 2026-11-26 user 域账本对称化立项：agent→user 投递改落 user 域（user 桩唯一写者 + 读时投影并读），sender 出站行退役、tool 对承载 sender 工作记忆——设计档 user-domain-ledger-plan.md】
 - 【cr-1344 2026-11-26 user 域账本对称化：user 桩成 user 域唯一写者、agent→user 出站行退役（cr-1343 计划实施）】
 - 【cr-1345 2026-11-27 busy 用户排队信消费点落账（对称补全 cr-971/cr-1119 第三轨：消除到达序落账插进在途 run 步流的交错）】
+- 【cr-1346 2026-11-27 QQ桥接v3：轮询视图 im→lite——im 白名单只投 delivered:true 投递事实行、delivered:final 终稿被剔除（fold cr-1334），新建 single 会话纯白名单模式永远等不到终稿；终稿行 requestId=reply-<投递id> 精确匹配 + 时间戳兜底】
+- 【cr-1347 2026-11-27 新增 web_fetch 工具：优先 DeepSeek /v1/tools/fetch（POST {url}→{title,content}，与 search 共用 key/baseURL 链），回落本地原生 fetch + HTML→Markdown 剥离；住 ac-web-tools 行 + fetcher 纯库归 ac-web-search-core】
+- 【cr-1348 2026-11-27 修 browser-gate steps 停批测试的环境依赖断言：failedStep 原先硬编码 1（假设无 CDP 环境 open 必失败），并发下 browser 启动成功则变 2 而假红；改为语义不变量（失败步 ∈ {open,eval} 且 read 未执行）】
+- 【cr-1349 2026-11-27 sap-adt 反馈批处理：①64KB 截断反馈实测证伪（0.12.0 demo 端到端 85KB 读回/export 全量完整，双链无截断）——加回归锁；②OCC 快照 activate 用旧快照回写定位中；③lib.define 闭包警告与 run_code 擦除器误报另行处理】
+- 【cr-1350 2026-11-27 归档整理引导修正：Agent 常只概况最近一个 run 而非全部待归档区间——reviewPrompt 显式写明覆盖范围（自上次总结起的全部内容，含更早 run），防止「当前上下文」被窄化为尾部窗口】
+- 【cr-1351 2026-11-27 subagent 身份提示：spawnChildConfigOf 给子 config 加 settings['subagent-context']={parentId} 结构化标记；ac-persona 注册 SUBAGENT_CONTEXT 段（order 15 身份层）按标记注入「当前处于 subagent」身份语境——人格(persona)与语境(身份标记)分离，子壳骨架行恒装】
+- 【cr-1352 2026-11-27 read_image 工具：读本地图片→多模态注入（injectDurable user 消息携带 attachments[{kind:image,ref}]——provider 适配层物化 image_url、非视觉模型剥离；返回轻量回执 status:injected 同 load_skill 哲学；住 ac-fs-tools 文件域）】
+- 【cr-1353 2026-11-27 system_status 工具：壳内自足聚合系统运行时状态（进程 pid/uptime/内存、装配面工具清单、本 agent 会话清单与规模、当前会话上下文 token 估算、数据根路径）——住 session-query 行（同域本 agent 只读面）】
+- 【cr-1354 2026-11-27 bash-scan URL 片段误判修复：裸 /token（如 /api/health）被判 Unix 绝对路径整条拦——fail-closed 副作用误伤 URL 路由参数场景；修复=同段前邻 token 含 scheme://（http:// 等）时多段 /token 视为 URL 路径段放行（宁误放单段 Unix 目录词 /etc /tmp 不豁免，绕过需主动构造可审计）】
+- 【cr-1355 2026-11-27 重写入向通道设计文档：inbound-channel-plan 融入前台（reception）路由层九轮裁决——身份倒置、通道安全闸、并行配对、事件驱动终稿】
+- 【cr-1356 2026-11-27 入向通道设计文档第二批演进：outbound 路由独立段、reply/notify 双工具、终稿回发判定、非阻塞时序（kind:sent 即返）、前台归位宿主（判定职能非 Agent 实体）】
+- 【cr-1357 2026-11-28 subagent 概念升级：端点会话统一律设计成文（session 域，重释非重构）】
+- 【cr-1358 2026-11-28 端点会话模型设计成文：single/pair/subagent 统一律（session 域）】
+- 【cr-1359 2026-11-28 端点会话统一重构计划成文：消解 subagent 特化、泛化 ask/answer 与回投（inbound 前置）】
+- 【cr-1360 2026-11-28 端点会话计划修订：B4 键形裁决（uuid 统一 + spawn target 对偶）+ B6 user 域写面归位（singles 双写考古）】
+- 【cr-1361 2026-11-28 端点会话统一实施推进手册成文：B0-B6 文件级执行序 + 新会话开工纪律（handoff）】
+- 【cr-1362 2026-11-28 端点会话推进手册审查修订（cr-1361 复审）：D1-D4 裁决落稿——spawn target 不铸身份（既有注册表身份 + 原语归位 conversation）、无人场景统一交互（应答者集单源 + 超时 + 代答路由 + 权限门 fail-closed）、任务会话与 singles 同流程（meta 登记门闸 + 发起方标记）、清单读面分向；B6 范围修正为 postReply cr-1046 残留；B5 补宿主 RPC 三面；B2 词汇改 interactionOpened 避撞旁带帧 kind】
+- 【cr-1363 2026-11-28 端点会话推进手册修订：spawn target 的 system 参数改覆写语义（per-session 覆写位 = meta 条目 system 字段，run 装配 CALLER 段取值；persona 段对任务会话静音）】
+- 【cr-1364 2026-11-28 B0 词汇铺底：sub-/sub_ 词形分裂清障（判词弃用，messaging-tools 两分支改走 subagents.get）+ envelope payload 词汇注记 + RunOrigin 增 task】
+- 【cr-1365 2026-11-28 B1 answer 通道统一（answerOp 控制帧退役恒走 interactionReply 信封）+ uuid 键翻新（taskEnvelope/answerOp/sessionDirOf/childPaths 路径代数换铸造 uuid，pairKey 父~子 键退役）】
+- 【cr-1366 2026-11-28 U 无人场景统一交互（D2）：respondersOf 应答者判定单源（读 origin，键形只做存量降级）+ approval 无人超时兜底 + cr-1148 peer 代答路由退役并入 interactionOpened + ask-questions 指引改写】
+- 【cr-1367 2026-11-28 B3 会话注入件单源 + origin 随 session：conversation.deliver 增 placement:steer 消解 convOf/originCache 双缓存；origin 随首信封落 sessions/<uuid>/session.json 读取面】
+- 【cr-1368 2026-11-28 B4 任务 session（D1/D3/D4 落地）：spawn target 分流（不铸身份/不物化/fail-loud）+ system 覆写链（effectiveSystemOf/PERSONA 静音）+ 服务帧 session.register 登记 meta/sessions + 递归闸（链查重/深度上限 1）+ singles-row origin/participants/system 分向】
+- 【cr-1369 2026-11-28 B5 清单读面统一：listOp 双向分向（我发起的/我服务的）+ 宿主 RPC 三面（subagents/list 聚合 meta/sessions、history、stop）+ 前端 SubBoardEntry 增 kind/sessionId 分组 + job 卡元数据同形】
+- 【cr-1370 2026-11-28 B6 user 域回信归位：postReply 的 replyUuid 退役 cr-1046 绕行（恒用原 uuid，终稿回 user 落同一 uuid 桶不劈 <agent>~user 对桶）+ 前置归因（dev 数据根 10 桶逐行）】
+- 【cr-1371 2026-11-28 端点会话统一收官：plan 本体三处回改（预设塑形读法→D1 不铸身份 / B1 验证目标→subagent 对 admin op 使用退役 / B4 行补 D1-D4 终态）+ model §4 状态列补齐 + §8 #3 system 覆盖语义记裁决 + 手册收官】
+- 【cr-1372 2026-11-28 archiveAll 不覆盖 uuid 会话（存量 singles 同缺口）：archive.ts L840 pairIncludes(uuid, agentId) 对 uuid 恒 false——uuid 会话（含任务会话）从不进归档编排；需扩 archiveAll 覆盖面或明确其不覆盖为终态】
+- 【cr-1373 2026-11-28 timers-row 2 例既存 flaky（cr-1244 sender / 投递超时）：同代码连跑三次 0/1/1，时序余量 at:+60~80ms vs heartbeatMs:40~50ms 过小——放宽余量或改假时钟】
+- 【cr-1374 2026-11-28 端点会话统一归档：plan（实施计划）+ rollout（交接）git mv → docs/design/archive/session/；model 为域深设计不归档，改状态行标实施完成；全仓同步引用】
+- 【cr-1375 2026-11-28 方案 A：铸子路径身份→会话级配置覆写（子壳以父身份 boot，按 sessions/<uuid>/session.json 装配 run；children 域退役）；补丁裁决：uuid 形态 participants=[parent,parent] = 短任务 session，pair 形态 parent~parent = 自会话——键形承载区分，解释权归登记层】
+- 【cr-1376 2026-11-28 single 词义统一：前端 dialogId.kind=single 指「uuid 形 user 对话」而 single 字面是「单人」——与 cr-1375 账本头 self/private/multi 基数词表冲突；渐进把 single 归位为自会话、uuid 形 user 对话改 private，铺底 singles 名册/SingleMeta/RPC/parseDialogId】
+- 【cr-1377 2026-11-28 cr-1375 首批（独立地基）：①修 recordSessionOrigin 首见固化——存量会话 session.json 缺席时不按首封信封钉 origin（本会话 01a21fad 被压缩归档信封钉成 archive），改按键形反演/机制信跳过；②账本头 kind 改基数词 self/private/multi（按名册去重基数+群地址，判据从键面移到名册），存量读面归一不迁移】
+- 【cr-1378 2026-11-28 端点会话身份退役计划成文：docs/design/session/endpoint-session-identity-plan.md——agentDir 三重职责裁决（锁降为实例级）+ 五批切分（A 实例锁 / B 子壳双模式 / C 账本域分叉 / D 切默认+工具面 / E 旧路径退役）】
+- 【cr-1379 2026-11-28 cr-1378 计划本体改道乙：短任务降为父壳内 uuid 会话 run（子壳进程退役）——隔离损失四维分析（执行/故障/生命周期/配置）：唯一真缺口是工具执行无超时面（非乙引入，乙放大半径，顺带补 per-tool timeout）；R-5 owner 失活子存活放弃（与 target 形态对称）；锁问题随之消失】
+- 【cr-1380 2026-11-28 subagent 同壳化 A 批（cr-1379 计划）：session.json 配置快照扩 tools/model 读写面 + delegations/<uuid>/ 委派账本域写面 + conv.deliver 按名册两端同值分流账本目录——纯新增，现有路径零改动】
+- 【cr-1381 2026-11-28 subagent 同壳化 B 批：spawnOp 改道（flag 灰度）——新路径 = issueConversationId + writeSessionSnapshot + openDelegation + conv.deliver(C,task,{conversationId:uuid,meta:{origin:subagent}})，不起子进程、不写 children/；旧 spawnProcess 路径保留在 flag 后】
+- 【cr-1382 2026-11-28 subagent 同壳化 C 批：工具面对齐 uuid——send 四模式映射 DeliverOptions / stop→interrupt(uuid) / delete 归档两目录 / listSessions(initiated) 从 delegations 枚举 / knownChildren presence 改读委派域】
+- 【cr-1383 2026-11-28 并发测试端口争用 flaky：全量跑时 ac-web-server/multipart 与 desktop/desktop-bridge 随机其一报 bad port（fetch failed），单文件复跑恒绿；与业务改动无关（两文件不 import 业务包）。查各端口测试的端口分配策略（固定端口 vs 系统分配）】
+- 【cr-1384 2026-11-28 subagent 同壳化 D 批：工具执行面 per-call timeout——ac-tools execute 加 AbortSignal.race（缺省 120s，可配），同步/不检查 signal 的工具超时后返回错误而非卡死整壳；同时修父壳自身的同类问题（乙方案 §1.4 唯一真缺口）】
+- 【cr-1385 2026-11-28 铸子路径 approval 永久挂死（实证）：taskEnvelope 无 meta.origin → 子壳 ToolCall.origin 落 viewer → permission-gate degraded=false 不挂 deadline → 需审批的工具永远等（sub-dpnwwr 实测挂 136 分钟，持进程+锁空转）。同壳新路径传 meta.origin=subagent 天然修复】
+- 【cr-1386 2026-11-28 e2e-v3 beforeAll 用 spawnSync 同步跑前端构建——hookTimeout(300s) 无法中断同步调用，构建一卡该 worker 死等（实测 4132s=68.8min），拖垮整轮全量（同时段 6 例超时假红，单跑全绿）。改异步 execFile 让 hookTimeout 真正生效】
+- 【cr-1387 2026-11-28 subagent 同壳化 E1：切默认——inProcess 缺省 true（settings.subagent.inProcess ?? 缺省开），旧铸子路径代码全保留（显式 false 可回退）；E2 稳定后再删旧路径】
+- 【cr-1388 2026-11-28 用户 stop 被判 error 而非 interrupted（运行时验证 E1 时发现）：conversation.interrupt 用 abort(new Error(stop请求)) → provider 常直接 throw signal.reason → ac-llm 判 err.name===AbortError 不成立 → 记 streamError → loop 判 finish=error。改 interrupt 用 DOMException(AbortError 形态)】
+- 【cr-1389 2026-11-28 给全部普通 Agent 的 agent.patch.yml 加 subagent 行（同壳化 cr-1379~1387 后装 subagent 的代价从「每任务冷启动完整壳」降为「开 uuid 门」，缺省不装的理由已弱化）；13 个无 subagent 的 Agent 批量补行】
+- 【cr-1390 2026-11-28 tester 真机测试报告三项修复：F1（P1 安全）run_code 子调用桥接丢 origin → 无人子任务里需审批工具放行——补透传；F2 spawn 过滤后空集 tools 被当缺席回落全部工具——读面保留空数组 + schema 描述改行 id；F3 同壳任务状态快照恒 exited/progress 0——inProcessBriefOf（per-门 isRunActive 判在跑 + readDomainFacts 算进度）】
+- 【cr-1391 2026-11-28 tester 二次报告：F1 定性修正——门在 run_code 子调用路径正常（独立装配探针证明 veto/放行两态均正确）；壳内放行的真因是 Agent 层预授权 onAsk=allow（cr-1079 D7「预授权在无人桶同样生效」）。暴露设计张力：预授权不区分「有人免问」与「无人免执行」。F2 数据面未修（快照写对但消费端忽略）。F5 await 取不回已收束终稿。F6 同壳子任务 ask 父不可见不可答】
+- 【cr-1392 2026-11-28 F2 数据面修复：run_code 投影读会话快照收窄（resolveEffectiveTools 软取 conversation.toolFaceOf——无快照返 undefined 不收窄、有快照按之过滤）；顺带修端口类测试 beforeAll listen 无 error handler 致 17 例同文件 bad port 假红】
+- 【cr-1393 2026-11-28 同壳子任务的审批权限对齐发起会话（用户裁决：允许 conv-settings 级继承）——spawn 时把发起会话 approval 固化进快照；permission-gate 对 origin=subagent 读快照作会话层（此前 effective(uuid) 恒 {} 直落 Agent 层 allow，让无人子任务拿到父的预授权）】
+- 【cr-1394 2026-11-28 同壳子任务审批继承收紧：未设 approval 视为 ask（fail-closed）而非走原链——用户裁决「子任务只做发起会话明确授权过的事」；顺带修正测试 fixture 路径（meta/conv-settings，此前写旧路径靠读侧回落才绿）】
+- 【cr-1395 2026-11-28 tester 三测验收：同壳化六项失败全修复零回归（F1 审批 fail-closed / F1b 自会话 / F2 收窄 / F3 快照 / F5 await 取回 / F6 代答），有人会话弹卡路径正常（3.79s），风险按命令分级生效；报告 §4 差异定性为设计意图（无人桶 effective 恒 {}）；tester~user approval 恢复 allow；探针清理 7 个】
+- 【cr-1396 2026-11-28 E2 旧铸子路径退役（不可回退）：spawnProcess 族/taskEnvelope/spawnChildConfigOf/boot.ts --parent-id 分支/materializeChild/deriveChildAuth/readChildConfig/子壳 shim parentId 面；存量 91 children 经 legacySessionDirOf 只读保留；影子线 e2e 用例退役】
+- 【cr-1397 2026-11-28 归档切分/估算伪行合成源修复：journal 已随段搬走的旧代 run 其 step 事件行计 0 → 尾部切分零成本吃尽、boundary 盖不住活跃代（会话 01a21fad 两代后回放仍 65 万）；伪行改由主日志行面重建 steps（行面→run facts 纯函数单源）】
 

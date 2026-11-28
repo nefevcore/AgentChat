@@ -127,6 +127,8 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
         if (isArchiveReviewRun(request.meta)) return; // 机制 run 不是用户对话
         // run 成因判据（cr-1238 B5）：origin 一等字段替代 source 反推——
         // 只命名 viewer 发起的会话（mechanism/timer/goal 等机制成因静音）。
+        // cr-1368 B4.6：任务会话（origin='task'，Agent 向既有端点开的 session）
+        // 同理静音——其标题归任务视图（首条任务文本），不参与用户会话命名。
         // 旧 run origin 缺席：source 反推降级（等价旧判定）。
         if (request.origin !== undefined ? request.origin !== 'viewer' : request.source !== 'user') return;
         if (readSessionTitle(dataRoot, sid) !== undefined) return; // 已命名（含用户手改）

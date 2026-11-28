@@ -35,6 +35,7 @@ import { isFullAccessCall, widenToolsForGating } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
 import { applyEditBatch, countLineChanges, withFileMutationQueue } from 'ac-edit-core';
 import { estimateTokens, safeClipByTokens } from 'ac-text-budget';
+import { runAddress } from 'ac-conv-keys';
 import { displayEol, writeEol } from './eol.ts';
 
 export type FsToolsRowOptions = SandboxResolverOptions & DenyRowOptions;
@@ -43,6 +44,10 @@ export type FsToolsRowOptions = SandboxResolverOptions & DenyRowOptions;
 const READ_TOKEN_BUDGET = 24000;
 
 /** 兼容旧 camelCase 入参的兜底读取 */
+function runAddressOf(call: { agentId?: string; conversationId?: string }): string | undefined {
+  return runAddress(call.agentId, call.conversationId);
+}
+
 function readPathArg(args: Record<string, unknown>): string {
   const p = args.file_path ?? args.filePath ?? args.path;
   if (typeof p !== 'string' || !p) {
@@ -255,6 +260,110 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
             total_lines: total,
             ...(notes.length > 0 ? { note: notes.join('；') } : {}),
             ...(truncated ? { truncated: true, next_offset: start + maxLines } : {}),
+          },
+        };
+      } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  });
+
+  // ---- read_image：本地图片 → 多模态注入（cr-1352） ----
+  // 注入型工具（load_skill 同款哲学）：返回轻量回执 status:"injected"，
+  // 图片本体经 run 级 durable 注入（injectDurable user 消息携带 attachments
+  // 引用）——provider 适配层物化 image_url（workspace resolveFile → data
+  // base64，LRU 缓存）；非视觉模型自动剥离附件（降级文本占位）。
+  // 图片域白名单（与 ac-llm-pool MEDIA_MIME 图片子集同口径）。
+  ctx.tools.register({
+    name: 'read_image',
+    description:
+      '读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:"injected" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '图片文件路径（相对工作目录或绝对路径）' },
+        paths: { type: 'array', items: { type: 'string' }, description: '多图批量：图片路径数组（与 path 二选一）' },
+        detail: { type: 'string', enum: ['low', 'high', 'original', 'auto'], description: '细节级别（DeepSeek 语义；GLM 忽略。默认 auto）' },
+      },
+    },
+    async execute(args, call) {
+      try {
+        const listed: string[] = [];
+        if (typeof args.path === 'string' && args.path) listed.push(args.path);
+        if (Array.isArray(args.paths)) {
+          for (const p of args.paths) if (typeof p === 'string' && p) listed.push(p);
+        }
+        if (listed.length === 0) return { ok: false, error: '缺少 path/paths 参数（图片文件路径）' };
+        if (listed.length > 5) return { ok: false, error: '单次最多注入 5 张图片' };
+        const detail = args.detail === 'low' || args.detail === 'high' || args.detail === 'original' || args.detail === 'auto' ? args.detail : undefined;
+        const IMAGE_MIME: Partial<Record<string, string>> = {
+          '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+          '.gif': 'image/gif', '.webp': 'image/webp',
+        };
+        // 解析 + 校验（读不设防语义与 read 同源：锚点解析 + 双黑名单）
+        const sandbox = sandboxOf(call);
+        const images: Array<{ ref: string; mime: string; size: number; name: string }> = [];
+        const errors: string[] = [];
+        const ws = ctx.get('workspace', false) as { resolveFile?(ref: string): string } | undefined;
+        for (const raw of listed) {
+          const file = path.resolve(sandbox.workdir, raw);
+          const denied = readDeniedMessage(call, file, raw);
+          if (denied) { errors.push(raw + ': ' + denied); continue; }
+          let stat: fs.Stats;
+          try {
+            stat = fs.statSync(file);
+          } catch {
+            errors.push(raw + ': 文件不存在');
+            continue;
+          }
+          if (!stat.isFile()) { errors.push(raw + ': 不是文件'); continue; }
+          const ext = path.extname(file).toLowerCase();
+          const mime = IMAGE_MIME[ext];
+          if (mime === undefined) { errors.push(raw + ': 不支持的图片格式（png/jpg/jpeg/gif/webp）'); continue; }
+          // ref = 绝对路径（resolveFile 受理 workspace 根内绝对路径）；
+          // workspace 服务缺席 / 不可解析（workspace 根外）→ 该图降级报错
+          if (typeof ws?.resolveFile !== 'function') {
+            errors.push(raw + ': workspace 服务不可用——图片注入需要 workspace 解析面');
+            continue;
+          }
+          try {
+            ws.resolveFile(file);
+          } catch {
+            errors.push(raw + ': 图片在 workspace 范围外（媒体物化仅限工作区目录内；请把图片复制到工作区后重试）');
+            continue;
+          }
+          images.push({ ref: file, mime, size: stat.size, name: path.basename(file) });
+        }
+        if (images.length === 0) {
+          return { ok: false, error: '没有可注入的图片：' + errors.join('；') };
+        }
+        // 注入：run 级 durable（与 skill 正文同通道——进工作数组一次、后续
+        // 步继承；落账经 loop/inject-consumed → ac-ledger，attachments 随行）
+        const loop = ctx.get('agentLoop', false) as
+          | { injectDurable(handle: string, message: { role: string; content: string; attachments?: unknown[] }, meta?: { injectSource: string; label?: string }): boolean }
+          | undefined;
+        const handle = runAddressOf(call);
+        if (loop === undefined || handle === undefined) {
+          return { ok: false, error: '当前无活跃 run 或 agentLoop 不可用——图片注入需要 run 上下文（在 run 内调用，勿在收束后的续发里用）' };
+        }
+        const names = images.map((i) => i.name).join('、');
+        const ok = loop.injectDurable(
+          handle,
+          {
+            role: 'user',
+            content: '已注入图片 ' + names + '（read_image 调用回执）——图片本体随本消息的附件投递，请基于图片内容继续任务。',
+            attachments: images.map((i) => ({ kind: 'image', ref: i.ref, mime: i.mime, ...(detail !== undefined ? { detail } : {}) })),
+          },
+          { injectSource: 'image', label: '已注入图片 ' + names },
+        );
+        if (!ok) return { ok: false, error: '注入失败（run 已收束）——在 run 内调用 read_image' };
+        return {
+          ok: true,
+          output: {
+            injected: images.length,
+            images: images.map((i) => ({ name: i.name, mime: i.mime, size: i.size })),
+            ...(errors.length > 0 ? { skipped: errors } : {}),
+            status: 'injected',
           },
         };
       } catch (err: unknown) {

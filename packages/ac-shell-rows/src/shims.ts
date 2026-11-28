@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { readAgentConfig, readChildConfig, settingsOf, deepMerge, type ToolModeDef } from 'ac-agents-core';
+import { readAgentConfig, settingsOf, deepMerge, type ToolModeDef } from 'ac-agents-core';
 import { listGroupConfigs, memberStreamKey, readGroupConfig } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源）
 import { readUserMetaObject } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
@@ -33,11 +33,6 @@ function isUnderRoot(target: string, root: string): boolean {
 /** ctx.agents 最小面（沿用行消费口：get / settingsOf / ids / list）+ 模式注册面（cr-1049） */
 export class AgentsShim extends Service {
   private dataRoot: string;
-  /** 影子/子域形态的父 id（cr-755）：本壳以 --parent-id 启动时，自身
-   * config 物化在 agents/<parent>/children/<cid>/ 而非顶层——get 顶层
-   * 缺席回落嵌套域（主线 conversation readConfig 同款分支）。垫片
-   * 此前只读顶层 → 影子壳 tags 全丢 → run_code SDK 投影空。 */
-  private parentId: string | undefined;
   /** 行 id → 工具名投影（cr-593 → cr-1114 批1 活查询化）：AgentConfig.rows
    * 盘上词形是行 id，主线消费面（collab list_tools / read_agent_info 等
    * 按 config.rows 过滤注册工具名）拿原词形 = 词形断裂（行 id 落空、
@@ -49,11 +44,10 @@ export class AgentsShim extends Service {
    * 是壳内运行时注册（模式行 apply 期写入），与主线 AgentsService
    * registerToolMode 同构。 */
   private toolModes = new Map<string, ToolModeDef>();
-  constructor(ctx: Context, dataRoot: string, rowToolFace?: () => Record<string, string[]>, parentId?: string) {
+  constructor(ctx: Context, dataRoot: string, rowToolFace?: () => Record<string, string[]>) {
     super(ctx, 'agents');
     this.dataRoot = dataRoot;
     this.rowToolFace = rowToolFace;
-    this.parentId = parentId;
   }
 
   /** 注册扩展模式（cr-1049）——主线 AgentsService.registerToolMode 同构（校验单源复制，垫片不 import 服务包防环） */
@@ -90,8 +84,7 @@ export class AgentsShim extends Service {
   }
 
   get(id: string) {
-    const config = (readAgentConfig(this.dataRoot, id)
-      ?? (this.parentId !== undefined ? readChildConfig(this.dataRoot, this.parentId, id) : null)) ?? undefined;
+    const config = readAgentConfig(this.dataRoot, id) ?? undefined;
     if (config === undefined || this.rowToolFace === undefined) return config;
     const rows = config.rows;
     if (Array.isArray(rows)) return { ...config, rows: this.expandTokens(rows) };
@@ -606,13 +599,13 @@ export class GroupShim extends Service {
  * agentStore / credentials / workspace / convSettings / session / group
  * 七服务）。不进行集目录（非能力行——接缝件，归 boot 编排）。
  */
-export function makeShimsRow(dataRoot: string, rowToolFace?: () => Record<string, string[]>, postOfficeAddress?: string, parentId?: string) {
+export function makeShimsRow(dataRoot: string, rowToolFace?: () => Record<string, string[]>, postOfficeAddress?: string) {
   return {
     name: 'shell-data-root-shims',
     inject: [],
     apply(ctx: Context) {
       ctx.plugin(class extends AgentsShim {
-        constructor(c: Context) { super(c, dataRoot, rowToolFace, parentId); }
+        constructor(c: Context) { super(c, dataRoot, rowToolFace); }
       });
       ctx.plugin(class extends AgentStoreShim {
         constructor(c: Context) { super(c, dataRoot); }

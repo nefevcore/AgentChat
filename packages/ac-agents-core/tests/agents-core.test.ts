@@ -12,7 +12,7 @@ import {
 } from '../src/config.ts';
 import {
   readAgentConfig, writeAgentConfig, listAgentIds,
-  readChildConfig, listChildIds, materializedChildIds, agentDir, isAgentIdentity,
+  listChildIds, materializedChildIds, agentDir, isAgentIdentity,
 } from '../src/tree.ts';
 import { readAgentPatchV3At } from '../src/patch-doc.ts';
 
@@ -140,14 +140,6 @@ describe('children 嵌套解析（R-5 物化即快照）', () => {
   const ROOT = path.join('sandbox', 'test-agents-child-' + process.pid);
   beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
   afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
-
-  it('子身份 config.json 读窗退役（cr-1036 批3）：残留死文件 = 缺席语义', () => {
-    const child: AgentConfig = { id: 'sub-1', model: 'gpt-y' };
-    const cdir = path.join(agentDir(ROOT, 'parent'), 'children', 'sub-1');
-    fs.mkdirSync(cdir, { recursive: true });
-    fs.writeFileSync(path.join(cdir, 'config.json'), JSON.stringify(child), 'utf-8');
-    expect(readChildConfig(ROOT, 'parent', 'sub-1')).toBeNull();
-  });
 
   it('listChildIds：只列物化目录', () => {
     const cdir = path.join(agentDir(ROOT, 'p2'), 'children', 'c1');

@@ -42,7 +42,19 @@ export interface SinglesHostRowOptions {
   desk?: HostServiceDesk;
 }
 
-/** 会话元数据（session.json 形态——模型覆盖不在此，见 conv-settings） */
+/**
+ * 会话元数据（session.json 形态——模型覆盖不在此，见 conv-settings）。
+ *
+ * cr-1368 B4（D3 统一登记面）：uuid 会话三态同形（user 开的 singles / user
+ * 发起者任务 / Agent 发起者任务），形状分不出谁开的——答案在元信息：
+ *   · origin：谁发起（'user' 缺省 / 'agent:<id>'）——清单分向的事实源
+ *     （D4：singles 列表缺省只列 origin=user；任务视图列 origin=agent）；
+ *   · participants：会话参与者（发起方 + 服务方）——服务方视角按
+ *     「participants 含本 Agent ∧ origin.agent ≠ 本 Agent」分列；
+ *   · system：per-session system 覆写（cr-1363 用户裁决：target 形态不铸
+ *     身份，故无身份可写——覆写落会话元信息，run 装配时替换 CALLER 前缀，
+ *     PERSONA 段静音）。user 路径不写。
+ */
 export interface SingleMeta {
   id: string;
   agentId?: string;
@@ -51,6 +63,12 @@ export interface SingleMeta {
   status: 'active' | 'archived';
   createdAt: string;
   updatedAt: string;
+  /** 发起方（'user' = 用户在界面上开的；'agent:<id>' = Agent 开的任务会话） */
+  origin?: 'user' | `agent:${string}`;
+  /** 会话参与者（发起方 + 服务方） */
+  participants?: string[];
+  /** per-session system 覆写（仅 session.register 落——target 形态专用） */
+  system?: string;
 }
 
 /** 对外视图（前端 SingleSession 形状） */
@@ -110,6 +128,10 @@ function readMeta(dataRoot: string, id: string): SingleMeta | null {
     status: m.status === 'archived' ? 'archived' : 'active',
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : new Date(0).toISOString(),
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : new Date(0).toISOString(),
+    // cr-1368 B4：三新字段窄化（非空串 / 非法词形一律视同缺席，不抛）
+    ...(typeof m.origin === 'string' && (m.origin === 'user' || m.origin.startsWith('agent:')) ? { origin: m.origin as SingleMeta['origin'] } : {}),
+    ...(Array.isArray(m.participants) && m.participants.every((p) => typeof p === 'string') ? { participants: m.participants as string[] } : {}),
+    ...(typeof m.system === 'string' && m.system !== '' ? { system: m.system } : {}),
   };
 }
 
@@ -465,7 +487,8 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           if (before === null || before.status !== 'active') return { applied: false };
           // 判「已存标题」只看 session.json（readMeta）——viewOf 的 title 含
           // 账本派生兜底值，拿它判会让生成标题永无写入机会
-          if (readMeta(dataRoot, id)?.title !== undefined) return { applied: false };
+          const existing = readMeta(dataRoot, id);
+          if (existing?.title !== undefined) return { applied: false };
           writeMeta(dataRoot, {
             id,
             ...(before.agentId !== '' ? { agentId: before.agentId } : {}),
@@ -474,10 +497,62 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             status: 'active',
             createdAt: before.createdAt,
             updatedAt: new Date().toISOString(),
+            // cr-1368 B4：重建 meta 时保留登记面三字段（title.set 不得顺手丢掉
+            // 会话身份——origin 分向与 system 覆写都靠它们）
+            ...(existing?.origin !== undefined ? { origin: existing.origin } : {}),
+            ...(existing?.participants !== undefined ? { participants: existing.participants } : {}),
+            ...(existing?.system !== undefined ? { system: existing.system } : {}),
           });
           const view = viewOf(dataRoot, id, conv());
           if (view !== null) { emit(view, 'updated'); upsertEntry(id, view); }
           return { applied: true };
+        });
+      }
+
+      // ---- 任务会话登记（cr-1368 B4 / D4）：发起方侧写者 ----
+      // 发起方 B 向服务方 A 开任务会话时，经本服务帧在宿主登记
+      // meta/sessions/<uuid>.json——B 不能写 A 的 sessions/ 域（D4 单写者约束），
+      // 故元信息由发起方经宿主受理面落盘（同 title.set 服务帧先例）。
+      // 幂等：已登记（origin 在场）即返回现状，不覆盖（首见固化）。
+      if (options.desk !== undefined) {
+        options.desk.register('session.register', async (payloadRaw: unknown) => {
+          const p = obj(payloadRaw);
+          const id = reqStr(p, 'id');
+          assertSingleId(id);
+          const agentId = optStr(p.agentId); // 服务方（目标 Agent）
+          const originRaw = optStr(p.origin);
+          if (originRaw === undefined || !originRaw.startsWith('agent:')) {
+            throw new Error('session.register 的 origin 须为 agent:<发起方 id>');
+          }
+          const origin = originRaw as `agent:${string}`;
+          const participantsRaw = p.participants;
+          const participants = Array.isArray(participantsRaw) && participantsRaw.every((x) => typeof x === 'string')
+            ? (participantsRaw as string[])
+            : undefined;
+          // system 窄化（同 title 请求口径）：非空字符串或缺席
+          const system = typeof p.system === 'string' && p.system !== '' ? p.system : undefined;
+          const existing = readMeta(dataRoot, id);
+          if (existing?.origin !== undefined) {
+            // 首见固化：重复登记（换代壳重投/并发）返回现状，不覆盖
+            return { registered: true, id, origin: existing.origin };
+          }
+          const now = new Date().toISOString();
+          const title = optStr(p.title);
+          writeMeta(dataRoot, {
+            id,
+            ...(agentId !== undefined ? { agentId } : {}),
+            ...(title !== undefined ? { title } : {}),
+            status: 'active',
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now,
+            origin,
+            ...(participants !== undefined ? { participants } : {}),
+            ...(system !== undefined ? { system } : {}),
+          });
+          // 注册即入册（清单立即可见）；账本未落时 size=0——首信到达后指纹复验回源
+          const e = buildEntry(dataRoot, id, conv());
+          if (e !== null) upsertEntry(id, e.view);
+          return { registered: true, id, origin };
         });
       }
 
@@ -487,7 +562,11 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 事件标记）才读账本重算（cr-870 前是全条目三重 stat + meta 读）。
       // 让出按 ~12ms 时间片（cr-980 perf #4：批计数 32 → 墙钟切片——千级
       // 条目的指纹复验 stat 段不再成块独占事件循环）。
-      web.registerRpc('singles/list', async () => {
+      web.registerRpc('singles/list', async (params) => {
+        // cr-1368 B4（D3 统一登记面分向）：uuid 会话三态同形——缺省只列
+        // 用户发起的（origin=user / 无 meta 的存量桶按 user 收编，cr-1120 前
+        // 存量语义不破）；all=true 列全部（任务视图用）。
+        const all = obj(params).all === true;
         const out: SingleView[] = [];
         let dirty = false;
         let sliceAt = Date.now();
@@ -513,7 +592,15 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             dirty = true;
           }
           const cur = registry.get(id);
-          if (cur?.view != null && cur.view.status === 'active') out.push(cur.view);
+          if (cur?.view != null && cur.view.status === 'active') {
+            // 分向判据读 meta（origin 席位）；无 meta = 存量「消息先行」桶收编为
+            // user（cr-1120 前存量语义不破）。all=true 跳过过滤（任务视图用）。
+            if (all) out.push(cur.view);
+            else {
+              const origin = readMeta(dataRoot, id)?.origin;
+              if (origin === undefined || origin === 'user') out.push(cur.view);
+            }
+          }
           if (Date.now() - sliceAt > 12) {
             await new Promise<void>((r) => setImmediate(r));
             sliceAt = Date.now();

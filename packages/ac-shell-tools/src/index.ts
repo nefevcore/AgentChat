@@ -205,6 +205,9 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     const def = {
       name: spec.family,
       needPermission: true,
+      // 执行超时交本行自管（cr-1384）：工具自身有 timeout 参数（缺省分钟级）
+      // 且 onAbort 杀进程树——外层 race 会与它打架（更短的值提前掐断长命令）
+      timeoutMs: 0,
       // risk 自评（cr-1078 遗留项①A + cr-1217 面1）：纯查看 + 测试构建
       // 白名单 → allow（不弹审批卡，沙箱轴照拦）；运营者设置化白名单
       // （settings['shell-tools'].extraLowRisk 全文匹配）→ allow；其余

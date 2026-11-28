@@ -47,7 +47,10 @@ export type RunOrigin =
   | 'viewer'      // 用户直答（含委托发起）
   | 'timer'       // 定时唤醒
   | 'archive'     // 归档整理
-  | 'subagent'    // 子 Agent 任务
+  | 'subagent'    // 子 Agent 任务（铸子身份路径——子壳内 run 的成因）
+  | 'task'        // agent 端点任务 session 首信（target 形态：向既有 Agent
+                 // 开新 uuid session 的首信，对偶 'viewer' = user 端点首信；
+                 // cr-1364 B0 铺词，落地批 B4）
   | 'bench'       // 评测跑批
   | 'goal'        // goal 自动轮
   | 'job'         // 后台任务唤醒

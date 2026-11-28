@@ -35,9 +35,15 @@ import type { ToolResult } from 'ac-tools';
 import type { AgentConfig } from 'ac-agents';
 import { displayNameOf, formDeniedBy, resolveToolNames, widenToolsForGating } from 'ac-agents';
 import { GROUP_CONTRACT_TEXT } from 'ac-core-utils'; // 群聊行为契约正典（M26——cr-712 复活）
-import { pairKey, parseKey, pairIncludes, isSubKey } from 'ac-conv-keys'; // 键词法单源（cr-1238）
+import { pairKey, parseKey, pairIncludes } from 'ac-conv-keys'; // 键词法单源（cr-1238）
 import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源（cr-880）
 import type {} from 'ac-conversation'; // ConversationOutcome（type-only）
+
+/** 本壳子 Agent 注册面（ac-shell-subagent 最小消费面——「是不是子」的权威判定，cr-1364） */
+interface OwnedChildFace {
+  get(id: string): { parentId: string } | undefined;
+  send(id: string, opts: { parentId: string; text: string; conversationId?: string }): Promise<{ delivered: string }>;
+}
 
 function err(message: string): ToolResult {
   return { ok: false, error: message };
@@ -223,7 +229,7 @@ export function apply(ctx: Context) {
     parameters: {
       type: 'object',
       properties: {
-        to: { type: 'string', description: '目标 Agent ID（含虚拟端点如 user；已 spawn 子 Agent 的 sub_ id 亦可）' },
+        to: { type: 'string', description: '目标 Agent ID（含虚拟端点如 user）' },
         message: { type: 'string', description: '消息内容' },
         wait: { type: 'boolean', description: '是否等待回复（默认 false）。语法糖：发起后限时等待（timeout_ms，缺省 60s），超时即返回超时说明——不中断对方的处理，回复迟到会以系统通知送达（含对方执行失败的情形）。对端空闲直跑时随结果带回回复文本（reply 字段）；对端正忙时受理即返（steered/queued），不进入限时等待。' },
         timeout_ms: { type: 'number', description: '[wait=true] 等待上限毫秒（缺省 60000；超时返回引导说明，不中断对方——其回复迟到时以系统通知送达）。仅对端空闲直跑时生效；对端忙（受理即返）不适用', minimum: 0 },
@@ -241,7 +247,8 @@ export function apply(ctx: Context) {
         if (!ctx.agents.has(to)) return err(`Agent "${to}" 未注册`);
 
         // ---- 子 Agent 发信身份归一（2026-09-17 修复）----
-        // 执行身份 = sub_*（子 Agent 自己在 send_agent）时：对桶
+        // 执行身份 = 本壳子 Agent（注册面 subagents.get 判定，cr-1364——
+        // 键形判词退役：铸造词 sub- 与旧判词 sub_ 本就分裂）时：对桶
         // pairKey(sub, to) 会造出"子 ⇄ 对端"幽灵会话——用户视角该对话
         // 不可见（UI 会话列表按父口径），回复也进不了子的任务收件箱
         // （子的上下文源 = subagents/<subId>/messages.jsonl + inbox，非 session 桶）。
@@ -250,51 +257,50 @@ export function apply(ctx: Context) {
         // 仍是 sub——中性入账认得出说话人）；虚拟端点（user 等）= 父的
         // 直答对桶（与用户本人的对话）。from（信封 sender）不变——事实
         // 说话人仍是 sub。
-        const subagents = ctx.get('subagents');
-        const fromSub = subagents !== undefined && isSubKey(from) ? subagents.get(from) : undefined;
+        const subagents = ctx.get('subagents', false) as OwnedChildFace | undefined;
+        const fromSub = subagents?.get(from);
         const fromForPair = fromSub !== undefined ? fromSub.parentId : from;
 
         // ---- 子 Agent 直投分支（2026-09-16 news 事故复盘）----
-        // to = 已 spawn 的子 Agent id（sub_*）：不经会话状态机，转投其任务
+        // to = 已 spawn 的子 Agent id（注册面判定，同上；cr-1366 U.3：代答通道
+        // 退役后本分支只承担投递，不承担 [peer-ask] 标记回投）：不经会话状态机，转投其任务
         // 收件箱（ctx.subagents.send——忙时排队/空闲开跑，回执经 jobs wakeup
         // 回到发起会话）。父自投走原路径以外的一切 Agent 照旧 deliver。
         // 发信方也是子 Agent（sub → sub）时投递权限按其父判定（归一后
         // fromForPair = 发信子的父）。
-        if (subagents !== undefined && isSubKey(to)) {
-          const info = subagents.get(to);
-          if (info !== undefined) {
-            if (info.parentId !== fromForPair) {
-              return err(`"${to}" 是 Agent "${info.parentId}" 的子 Agent，只接收其父（或经父的 subagent 工具）的任务消息`);
-            }
-            try {
-              const r = subagents.send(to, {
-                parentId: fromForPair,
-                text: message,
-                // 回执直达发起会话（无会话键则回 owner 自会话桶——jobs wakeup 缺省）
-                ...(call.conversationId ? { conversationId: call.conversationId } : {}),
-              });
-              const hints: Record<string, string> = {
-                started: '已作为新任务消息投递并启动 run——完成回执会回到本会话；正文与结果用 subagent(action="await", subagent_id) 查看',
-                steered: '该子 Agent 正在执行——消息已注入其当前 run 的下一步',
-                queued: '该子 Agent 正在执行——消息已排队（当前 run 收束后自动消费）',
-              };
-              return {
-                ok: true,
-                output: {
-                  to,
-                  subagent: true,
-                  delivered: r.delivered,
-                  message: hints[r.delivered] ?? '已投递给该子 Agent（忙时由其会话机注入或排队），完成回执会回到本会话。',
-                },
-              };
-            } catch (e: unknown) {
-              return err(e instanceof Error ? e.message : String(e));
-            }
+        const toInfo = subagents?.get(to);
+        if (subagents !== undefined && toInfo !== undefined) {
+          if (toInfo.parentId !== fromForPair) {
+            return err(`"${to}" 是 Agent "${toInfo.parentId}" 的子 Agent，只接收其父（或经父的 subagent 工具）的任务消息`);
           }
-          // sub_ 前缀但 subagents 行未装/无此条目：落入下方常规注册校验。
-          // agents 表有该 id（subagent 派生条目）→ 走预设拒绝文案；无条目
-          // → "未注册"（报错口径随事实源，不在此双份维护）
+          try {
+            const r = await subagents.send(to, {
+              parentId: fromForPair,
+              text: message,
+              // 回执直达发起会话（无会话键则回 owner 自会话桶——jobs wakeup 缺省）
+              ...(call.conversationId ? { conversationId: call.conversationId } : {}),
+            });
+            const hints: Record<string, string> = {
+              started: '已作为新任务消息投递并启动 run——完成回执会回到本会话；正文与结果用 subagent(action="await", subagent_id) 查看',
+              steered: '该子 Agent 正在执行——消息已注入其当前 run 的下一步',
+              queued: '该子 Agent 正在执行——消息已排队（当前 run 收束后自动消费）',
+            };
+            return {
+              ok: true,
+              output: {
+                to,
+                subagent: true,
+                delivered: r.delivered,
+                message: hints[r.delivered] ?? '已投递给该子 Agent（忙时由其会话机注入或排队），完成回执会回到本会话。',
+              },
+            };
+          } catch (e: unknown) {
+            return err(e instanceof Error ? e.message : String(e));
+          }
         }
+        // 非本壳子（subagents 行未装/注册面无此条目）：落入下方常规注册校验。
+        // agents 表有该 id（subagent 派生条目）→ 走预设拒绝文案；无条目
+        // → "未注册"（报错口径随事实源，不在此双份维护）
 
         const target = ctx.agents.get(to);
         // 虚拟端点（viewer 等会话端点）：允许投递（M18 前端反馈 #9——

@@ -58,10 +58,45 @@ export function apply(ctx: Context) {
     name: 'PERSONA',
     text: (request) => {
       const agentId = request.agent;
+      // cr-1368 B4.2（cr-1363 用户裁决）：per-session system 覆写 = **完全接管
+      // 人格**（与铸子路径「传入即完全接管、不继承父 persona」同语义）——
+      // 该会话的 PERSONA 段返回空串。标记由 ac-shell-conversation 装配 request
+      // 时按 sessions/<uuid>/session.json 的 system 在场置入 meta。
+      const reqMeta = request.meta as { systemOverride?: unknown } | undefined;
+      if (reqMeta?.systemOverride === true) return '';
       // M24 A1：settingsOf 合成全局默认层 ∪ Agent 差异层
       const settings = agentId ? ctx.agents.settingsOf(agentId, 'persona') : {};
       const persona = resolvePersonaText(ctx.get('agentStore'), agentId, settings);
       return persona ? `<persona>\n${persona}\n</persona>` : '';
+    },
+  }, 'ac-persona');
+
+  // ---- SUBAGENT_CONTEXT 段（cr-1351）：子 Agent 身份语境 ----
+  // 判据（cr-1396 E2 换面）= 会话快照 sessions/<uuid>/session.json 的
+  // origin === 'subagent'（同壳任务的身份事实源——spawn 时固化，recordSessionOrigin
+  // 首见保持）。铸子路径的 settings['subagent-context'] 物化标记随 spawnChildConfigOf
+  // 退役；同壳任务 run 在父壳内、agentId 即父——父 id 不再从标记读。
+  // 身份语境与人格（persona）分离：子可继承父人格或完全接管（system 参数），但
+  // 「处于 subagent 之中」的运行语境恒注入——子 Agent 据此理解任务来源与终稿去向
+  //（看不到父会话、结果回投父的发起会话、父可用 send 续聊）。位号 15：身份层。
+  ctx.agentLoop.registerPromptSection({
+    name: 'SUBAGENT_CONTEXT',
+    text: (request) => {
+      const agentId = request.agent;
+      const cid = (request as { conversationId?: string }).conversationId;
+      if (!agentId || cid === undefined || cid === '') return '';
+      // 软取 conversation 行（缺席 = 无快照面 → 空串）：persona 行不 inject 会话服务
+      const conversation = ctx.get('conversation', false) as
+        | { readSessionSnapshot?(uuid: string): { origin?: unknown } | undefined }
+        | undefined;
+      const snap = conversation?.readSessionSnapshot?.(cid);
+      if (snap?.origin !== 'subagent') return '';
+      const parentId = agentId;
+      return [
+        '<subagent-context>',
+        '你当前处于 subagent 之中：由父 Agent「' + parentId + '」派出，你看到的任务消息即任务全部（看不到父的会话上下文）。完成终稿后结果会自动回投父的发起会话；父也可能用续聊消息补充指示或追问。专注完成当前任务即可，不要尝试联系父或等待父的进一步指令。',
+        '</subagent-context>',
+      ].join('\n');
     },
   }, 'ac-persona');
 }

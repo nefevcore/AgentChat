@@ -30,7 +30,27 @@ export interface Envelope {
    * 不参与裁决（budget 才是防自激承重字段） */
   hop?: number;
   /** 按 kind 分型：message = 行协议消息体；grant/revoke = 授权变更单；
-   * receipt = 指纹 + 快照元数据 */
+   * receipt = 指纹 + 快照元数据。
+   *
+   * kind=message 的 payload 词汇（注记面——各键的读写归消费方，本包只记词；
+   * cr-1364 B0 铺底）：
+   *   text            会话发言正文（行协议消息体）
+   *   lane            忙态排队档：'next-step' | 'next-turn'（cr-575）
+   *   placement       忙态投递方式：'steer' | 'next-run'（cr-575）
+   *   replyConversation 发起会话键——任务信封携带、终稿回执原样往返（cr-711）
+   *   completion=true 完成回执标记：不作会话发言，只投回发起会话（cr-712）
+   *   notice=true     通知信：不触发回信（不入回信直投面）
+   *   mechanism=true  机制信标记（不入会话账等消费面判据，cr-1050）
+   *   mechTask        宿主机制任务信（在场 = run 成因 'mechanism' 的信封层判据）
+   *   interactionOpened 交互开启通知 { record }：ask 挂起时通知应答方（子域面 =
+   *                   父壳、peer 面 = 委托对端），与 interactionReply 成对；
+   *                   cr-1366 起为现行词（原 childAsk / peerAsk 两套并一）；
+   *                   不用 interaction-opened——旁带流帧 kind 已占用，三层同名必混
+   *   interactionReply 代答 { id, answer }：回投给开启方（转 durableInteraction.reply，
+   *                   不作会话行，cr-736）；子域面与 peer 面同一词（cr-1366）
+   *   meta            透明通道：run 请求 meta 的信封侧载体（cr-1050）；
+   *                   meta.origin = run 成因声明（cr-1238 B5——timer/goal/task…）
+   */
   payload: unknown;
   /** 终稿回信目标覆盖（cr-638）：sender ≠ 回信目标时显式指定。late-reply
    * 重放以 owner（本 agent）作 sender 保 replayView 投影语义，但终稿必须回给

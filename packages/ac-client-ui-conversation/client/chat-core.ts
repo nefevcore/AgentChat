@@ -98,6 +98,22 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
    * 也不造空快照，本地 streaming 已撑住「正在启动 Agent 壳」显示；壳起
    * 来 run-started 直播帧自然接管。定活口径 = agentInFlight（唯一定源）。
    */
+  /** 子/任务会话 presence 首拉（cr-1369 §五 #7）：一次性——页面刷新后已知 id
+   *  册从空开始，靠本拉取补齐（此后由 subagents/updated 帧维护）。失败静默
+   *  （presence 就绪前窗口仍可能漏，就绪后正常路由——与 knownSingles 同款）。 */
+  let childrenPresenceFetched = false;
+  async function ensureChildrenPresence(): Promise<void> {
+    if (childrenPresenceFetched) return;
+    childrenPresenceFetched = true;
+    try {
+      const r = await rpc.call<{ subs?: Array<{ id?: unknown }> }>('subagents/list', { limit: 100 });
+      for (const s of r.subs ?? []) {
+        if (typeof s.id === 'string' && s.id !== '') chatPresence.knownChildren.add(s.id);
+      }
+    } catch { /* 行未装/断连——静默（帧面随后补齐） */ }
+  }
+  void ensureChildrenPresence();
+
   async function subscribeResume(agentId: string, session?: string): Promise<void> {
     try {
       const stats = await rpc.call<{ running?: Array<{ agentId: string; conversationId: string }>; spawning?: string[] }>('conversation/stats');
@@ -1027,6 +1043,15 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       if (id) {
         removeInteraction(id);
         removeApproval(id);
+      }
+      return;
+    }
+    if (type === 'subagents/updated') {
+      // cr-1369 §五 #7：子/任务会话 presence（routeDialog 兜底闸的数据源）
+      const [info, action] = args as [Record<string, unknown> | undefined, string];
+      if (typeof info?.id === 'string' && info.id !== '') {
+        if (action === 'removed') chatPresence.knownChildren.delete(info.id);
+        else chatPresence.knownChildren.add(info.id);
       }
       return;
     }

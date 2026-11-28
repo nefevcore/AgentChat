@@ -11,7 +11,10 @@
 // ============================================================
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile) as (file: string, args: string[], opts: { cwd: string; timeout?: number; maxBuffer?: number }) => Promise<{ stdout: string; stderr: string }>;
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -56,10 +59,17 @@ let root = '';
 let port = 0;
 
 beforeAll(async () => {
-  // 产物就位（真构建器——本测自足，不依赖仓库预构建态）
-  const build = spawnSync(process.execPath, [join(repoRoot, 'apps/ui/scripts/build-channel.mjs')],
-    { cwd: repoRoot, encoding: 'utf8' });
-  if (build.status !== 0) throw new Error('build-channel 失败：' + build.stderr);
+  // 产物就位（真构建器——本测自足，不依赖仓库预构建态）。
+  // cr-1386：**异步 execFile**，不是 spawnSync——同步调用会阻塞 worker 事件
+  // 循环，hookTimeout 对它无效（实测构建卡住让该 worker 死等 68.8 分钟、
+  // 拖垮整轮全量）。异步后 timeout 真正生效，失败带 stderr 便于定位。
+  try {
+    await execFileAsync(process.execPath, [join(repoRoot, 'apps/ui/scripts/build-channel.mjs')],
+      { cwd: repoRoot, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+  } catch (err: unknown) {
+    const e = err as { stderr?: string; message?: string };
+    throw new Error('build-channel 失败：' + (e.stderr ?? e.message ?? String(err)));
+  }
 
   root = await mkdtemp(join(tmpdir(), 'ac-e2e-v3-'));
   await mkdir(join(root, 'profile'), { recursive: true });

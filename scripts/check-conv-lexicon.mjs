@@ -40,7 +40,6 @@ const ALLOW = [
   'packages/ac-session-index/src/core.ts',
   // 历史测试断言（回归锁用词法字面量断言不迁移对象——行为锁面）
   'packages/ac-host-rows/tests/singles-row.test.ts',
-  'packages/ac-jobs/tests/wakeup.test.ts',
   'packages/ac-shell-rows/tests/session-query.test.ts',
   'packages/ac-bench/tests/bfcl.test.ts',
 ];

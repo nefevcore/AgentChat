@@ -97,8 +97,28 @@ beforeAll(async () => {
       res.end('{"error":"nope"}');
     });
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  port = (server.address() as { port: number }).port;
+  // 端口分配健壮性（cr-1383 家族）：系统端口池紧张时 listen(0) 会失败，
+  // 此前无 error handler → port 保持 0 → 全部用例拿 0 去 fetch 报
+  // 「TypeError: bad port」，17 条同文件全红且看不出真因。改为：失败即
+  // fail-loud + 重试，绝不带着 port=0 进入用例。
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onErr = (err: Error): void => { server.off('listening', onOk); reject(err); };
+        const onOk = (): void => { server.off('error', onErr); resolve(); };
+        server.once('error', onErr);
+        server.once('listening', onOk);
+        server.listen(0, '127.0.0.1');
+      });
+      const addr = server.address();
+      const p = typeof addr === 'object' && addr !== null ? addr.port : 0;
+      if (p > 0) { port = p; break; }
+      throw new Error('listen 成功但 address() 无端口');
+    } catch (err) {
+      if (attempt >= 5) throw new Error('测试 http 服务端口分配连续失败（5 次）——环境端口耗尽：' + String(err));
+      await new Promise<void>((r) => setTimeout(r, 100 * attempt));
+    }
+  }
   it('条件请求上行（cr-82）：ifNoneMatch → 核心端 If-None-Match（304 重协商前提）', async () => {
     const r = await proxyToSelf(port, { path: '/api/echo', ifNoneMatch: '"av-1-2"' });
     const body = JSON.parse(Buffer.from(r.bodyB64, 'base64').toString());

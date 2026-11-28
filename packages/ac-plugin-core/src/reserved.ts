@@ -35,7 +35,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // ac-dev-tools / ac-restart
   'read_logs', 'reload', 'reload_modules', 'system_restart',
   // ac-session-query
-  'grep_history', 'read_history',
+  'grep_history', 'read_history', 'system_status', // cr-1353 系统状态自查
   // ac-memory（memory timeline 重构 cr-4：工具回归——时间线结构化条目
   // 需宿主铸造头，fs 裸写无法承载；旧裁决〔2026-09-03 收敛为 fs 工具〕推翻）
   'memory_write', 'memory_grep', 'memory_forget', // cr-1252 遗忘口（回收站语义）

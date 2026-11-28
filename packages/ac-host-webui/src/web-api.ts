@@ -24,7 +24,7 @@ import * as path from 'node:path';
 import { assembleSessionView, conversationDirs, deleteConversationRow, historyView, normalizeAttachments, truncateConversation, type JournalToolResult, type LedgerAttachment } from 'ac-ledger';
 import { listAgentIds, readAgentConfig, isPresetId, materializedChildIds } from 'ac-agents-core';
 import { pairIncludes, isAgentIdentity } from 'ac-conv-keys'; // 端点谓词/键词法单源（cr-1238 B3——isAgentIdentity 本体迁键库）
-import { humanPresentOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门
+import { respondersOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1366 单源）
 import { pairKey, takeUnread, clearUnread } from 'ac-core-utils';
 import { registerOpsFace, runningOf, DEFAULT_CATALOG_FILE, type FaceOpsDeps } from './face-ops.ts';
 import {
@@ -636,7 +636,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         }
         // cr-1083 conv-scope 批3：无人桶写键 fail-loud——会话键是用户偏好
         // 载体，无人桶无用户偏好可写（防 UI 再造残值；壳侧 Shim.set 同姿态）
-        if (!humanPresentOf(conversationId)) {
+        if (!respondersOf(conversationId)) {
           throw new Error('会话设置仅有人会话可写（无人桶无用户偏好——键不参与决策，写面拒收）');
         }
         const patch = p.patch;

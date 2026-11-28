@@ -646,6 +646,8 @@ export class AgentLoopService extends Service {
               : {}),
             ...(request.runId !== undefined ? { runId: request.runId } : {}),
             ...(tc.id ? { toolCallId: tc.id } : {}),
+            // run 成因透传（cr-1366）：应答者判定面（respondersOf）的唯一输入源
+            ...(request.origin !== undefined ? { origin: request.origin } : {}),
           };
           if (face === undefined || !offFace) {
             return this.ctx.tools.execute({

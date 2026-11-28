@@ -422,6 +422,21 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
       expect(bashCommandViolation('Get-Content C:\\Windows\\win.ini', opts)).toMatch(/绝对路径/);
     } else {
       expect(bashCommandViolation('cat /ac-other/x.txt', opts)).toMatch(/Unix 绝对路径/);
+      // cr-1354：URL 路径段豁免——前邻 token 含 scheme://（http://x 等）时，
+      // 多段 /token 是 URL 尾巴（路由参数），不是文件路径访问
+      // 完整 URL 本就不拦（前邻字母/数字非空白边界——规则 2 token 正则不中）
+      expect(bashCommandViolation('curl http://localhost:3830/api/health', opts)).toBeNull();
+      expect(bashCommandViolation("curl 'https://x.y/api/health'", opts)).toBeNull();
+      expect(bashCommandViolation('curl http://localhost:3830 /api/health', opts)).toBeNull();
+      expect(bashCommandViolation("curl 'http://x' /v1/tools/fetch", opts)).toBeNull();
+      expect(bashCommandViolation('iwr http://x/ /api/health', opts)).toBeNull();
+      // 首段撞 Unix 系统目录词不豁免（攻击形态：假 URL 前缀 + 系统路径）——
+      // 单段与多段都拦（cat http://x /etc / cat http://x /etc/passwd）
+      expect(bashCommandViolation('cat http://x /etc', opts)).toMatch(/Unix 绝对路径/);
+      expect(bashCommandViolation('cat http://x /etc/passwd', opts)).toMatch(/Unix 绝对路径/);
+      expect(bashCommandViolation('cat http://x /tmp/secret', opts)).toMatch(/Unix 绝对路径/);
+      // 前邻非 URL 的裸多段 token 照拦（fail-closed 维持）
+      expect(bashCommandViolation('node server.js /etc/passwd', opts)).toMatch(/Unix 绝对路径/);
     }
     expect(bashCommandViolation('cat C:/ws/root/a.txt', opts)).toBeNull();
     expect(bashCommandViolation(`cat ${WS_ROOT}/a.txt`, opts)).toBeNull();

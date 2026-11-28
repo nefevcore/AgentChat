@@ -22,13 +22,14 @@ class FakeConversationService extends Service {
   }
 }
 
-/** 假 subagents：get 只认 sub_ 前缀（cr-132 过滤判据） */
+/** 假 subagents：get 按注册面判定（显式集合——与真实 ownsChild 同语义，不看 id 前缀；
+ * cr-1364 键形判词退役） */
 class FakeSubagentsService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'subagents');
   }
   get(id: string): { id: string } | undefined {
-    return id.startsWith('sub_') ? { id } : undefined;
+    return id === 'sub-1a' ? { id } : undefined;
   }
 }
 
@@ -128,14 +129,14 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  it('子 Agent owner 不唤醒（cr-132）：无会话键的 sub_* job 跳过；显式 conversationId 照常回投', async () => {
+  it('子 Agent owner 不唤醒（cr-132）：注册面子 Agent 的无会话键 job 跳过；显式 conversationId 照常回投', async () => {
     const { ctx } = await boot({ withSubagents: true });
-    settleNow(ctx, 'sub_1_a'); // 子 Agent run 内 job（无会话键）——不投
-    settleNow(ctx, 'sub_1_a', 'admin~user'); // 显式发起会话——照常回投
+    settleNow(ctx, 'sub-1a'); // 子 Agent run 内 job（无会话键）——不投
+    settleNow(ctx, 'sub-1a', 'admin~user'); // 显式发起会话——照常回投
     settleNow(ctx, 'a'); // 普通 Agent 照常
     await new Promise((r) => setTimeout(r, 30));
     expect(delivered).toHaveLength(2);
-    expect(delivered.find((d) => d.options.conversationId === 'sub_1_a~sub_1_a')).toBeUndefined();
+    expect(delivered.find((d) => d.options.conversationId === 'sub-1a~sub-1a')).toBeUndefined();
     expect(delivered.find((d) => d.options.conversationId === 'admin~user')).toBeDefined();
     expect(delivered.find((d) => d.options.conversationId === 'a~a')).toBeDefined();
   });

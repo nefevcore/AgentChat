@@ -20,9 +20,20 @@ import { resyncRetry } from 'ac-client-runtime';
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-subagent） ----
 
-/** 子 Agent 清单行（= ac-subagent SubagentInfo 投影面） */
+/**
+ * 子 Agent 清单行（= ac-subagent SubagentInfo 投影面）。
+ * cr-1369 B5：清单同面两类（D3/D4 统一登记面）——
+ *   · kind='child' = 本壳亲生的子 Agent（铸子路径）；
+ *   · kind='task'  = 任务会话（既有端点开的 uuid session，D1 target 形态）——
+ *     其 id 是会话 uuid，历史读 subagents/history（宿主按 meta 分派到服务方域）。
+ * sessionId 对 task 恒等于 subId（显式给消费面一个语义名）。
+ */
 export interface SubBoardEntry {
   subId: string;
+  /** 条目种类（缺省 'child'——老宿主不带该字段时按存量子处理） */
+  kind: 'child' | 'task';
+  /** 任务会话的会话 uuid（kind='task' 时 = subId；child 缺席） */
+  sessionId?: string;
   name?: string;
   parentId?: string;
   task: string;
@@ -45,6 +56,9 @@ export async function fetchSubagents(
     const r = await rpc.call<{ subs?: Array<Record<string, unknown>> }>('subagents/list', { limit, include_deleted: true });
     return (r.subs ?? []).map((s) => ({
       subId: String(s.id ?? ''),
+      // cr-1369 B5：宿主带 kind（'child' | 'task'）；老宿主缺席按存量子
+      kind: s.kind === 'task' ? ('task' as const) : ('child' as const),
+      ...(s.kind === 'task' ? { sessionId: String(s.id ?? '') } : {}),
       ...(typeof s.name === 'string' && s.name ? { name: s.name } : {}),
       ...(typeof s.parentId === 'string' && s.parentId ? { parentId: s.parentId } : {}),
       task: typeof s.task === 'string' ? s.task : '',

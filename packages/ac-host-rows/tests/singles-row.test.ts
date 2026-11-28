@@ -59,7 +59,9 @@ function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
   plugin.apply({ webServer: web, get: (k: string) => (k === 'sessionIndex' ? sessionIndex ?? undefined : undefined), on: () => {} });
   /** title.set 服务帧直投（request 档） */
   const send = (payload: Record<string, unknown>) => desk.handle({ svc: 'title.set', reqId: 'title-req', payload }, null);
-  return { handlers, frames, send };
+  /** session.register 服务帧直投（cr-1368 B4） */
+  const register = (payload: Record<string, unknown>) => desk.handle({ svc: 'session.register', reqId: 'reg-req', payload }, null);
+  return { handlers, frames, send, register };
 }
 
 const titleRequest = (conversationId: string, title: string): Record<string, unknown> => ({
@@ -462,6 +464,58 @@ describe('cr-1100 快照分居：旧位搬空 + 通配不再误收', () => {
     expect(out.singles.some((s) => s.id.endsWith('.prefix-snapshot'))).toBe(false);
     const reg = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), 'utf-8')) as { entries: Record<string, unknown> };
     expect(Object.keys(reg.entries).some((k) => k.endsWith('.prefix-snapshot'))).toBe(false);
+  });
+});
+
+describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
+  const REG_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000001';
+  it('session.register 落 meta（origin/participants/system）；幂等不覆盖', async () => {
+    const h = boot(true);
+    const out = await h.register({
+      id: REG_SID, agentId: 'beta', origin: 'agent:alpha',
+      participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题',
+    }) as { ok: boolean; result?: { registered?: boolean; origin?: string } };
+    expect(out.ok).toBe(true);
+    expect(out.result?.origin).toBe('agent:alpha');
+    const meta = JSON.parse(fs.readFileSync(metaFile(REG_SID), 'utf-8')) as Record<string, unknown>;
+    expect(meta).toMatchObject({ id: REG_SID, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题' });
+    // 幂等：二次登记（不同 system）不覆盖首见固化
+    await h.register({ id: REG_SID, agentId: 'beta', origin: 'agent:gamma', system: '后写的' });
+    const again = JSON.parse(fs.readFileSync(metaFile(REG_SID), 'utf-8')) as Record<string, unknown>;
+    expect(again.origin).toBe('agent:alpha');
+    expect(again.system).toBe('你是本次任务的执行者');
+  });
+
+  it('origin 非 agent: 前缀 fail-loud；非 uuid id 拒收', async () => {
+    const h = boot(true);
+    await expect(Promise.resolve(h.register({ id: REG_SID, origin: 'user' }))).resolves.toMatchObject({ ok: false });
+    await expect(Promise.resolve(h.register({ id: 'a~b', origin: 'agent:x' }))).resolves.toMatchObject({ ok: false });
+  });
+
+  it('singles/list 缺省只列 origin=user（含无 meta 存量桶）；all=true 列全部', async () => {
+    seedLedger(sidOf('u1'), [{ agent_id: 'user', content: '用户会话' }]);
+    const taskSid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000002';
+    seedLedger(taskSid, [{ agent_id: 'alpha', content: '任务会话' }]);
+    const h = boot(true);
+    await h.register({ id: taskSid, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'] });
+    const def = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(def.singles.map((s) => s.id)).toContain(sidOf('u1'));
+    expect(def.singles.map((s) => s.id)).not.toContain(taskSid);
+    const all = await h.handlers.get('singles/list')!({ all: true }) as { singles: Array<{ id: string }> };
+    expect(all.singles.map((s) => s.id)).toContain(taskSid);
+  });
+
+  it('title.set 重建 meta 时保留 origin/participants/system', async () => {
+    const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000003';
+    seedLedger(sid, [{ agent_id: 'alpha', content: '任务' }]);
+    const h = boot(true);
+    await h.register({ id: sid, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], system: '覆写' });
+    await h.send(titleRequest(sid, '后生成标题'));
+    const meta = JSON.parse(fs.readFileSync(metaFile(sid), 'utf-8')) as Record<string, unknown>;
+    expect(meta.title).toBe('后生成标题');
+    expect(meta.origin).toBe('agent:alpha'); // 未被 title.set 顺手丢掉
+    expect(meta.system).toBe('覆写');
+    expect(meta.participants).toEqual(['alpha', 'beta']);
   });
 });
 

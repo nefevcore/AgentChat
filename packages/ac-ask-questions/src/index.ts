@@ -24,18 +24,12 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import type { DurableInteraction } from 'ac-durable-interaction';
+import { NO_REPLY_TIMEOUT_MS, type DurableInteraction } from 'ac-durable-interaction';
 import { runAddress } from 'ac-core-utils'; // run 寻址——cr-318 下沉纯库
-import { humanPresentOf } from 'ac-agents'; // 无人桶判定单源（cr-1079）——cr-1148 兜底路由轴
+import { respondersOf } from 'ac-agents'; // 应答者判定单源（cr-1366——键形 + run 成因；cr-1079/cr-1148 兜底路由轴）
 
 /** 挂起等待的轮询双保险间隔（replied 事件之外——store 可能被外部进程回复） */
 const WAIT_POLL_MS = 150;
-
-/** cr-1148 无人桶无回音兜底超时（毫秒）。开时记入 payload.noReplyDeadlineMs，
- * 挂起等待对账超龄即 close('timeout')——closed 注入支线（「用户未响应——
- * 请自行决断」）零新机制接管。期间任何作答（用户/peer 代答/管理面）先到
- * 先得：reply 落盘即 answered，超时 close 对 answered 幂等空操作。 */
-const NO_REPLY_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * 本 run 未消费交互登记表：id → {agent, conversationId}。
@@ -148,7 +142,7 @@ export function apply(ctx: Context) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('ask_questions')) return '';
-      return '不可逆操作前询问：删除、覆盖、花钱、对外发言等不可逆或涉及授权的操作（含 git push --force / reset --hard / checkout -- 等破坏性命令与递归删除），先 ask_questions 征求确认，不要擅自替用户决定。主动但不越权：允许在任务范围内主动推进（含合理的后续动作），但超出用户要求范围的动作（新建文件外的产出、对外发布、扩大改动面）先问再动。工作中收到用户新消息，默认理解为补充/纠正当前任务（继续推进），除非明确取消或要求换目标。';
+      return '不可逆操作前询问：删除、覆盖、花钱、对外发言等不可逆或涉及授权的操作（含 git push --force / reset --hard / checkout -- 等破坏性命令与递归删除），先 ask_questions 征求确认，不要擅自替用户决定。主动但不越权：允许在任务范围内主动推进（含合理的后续动作），但超出用户要求范围的动作（新建文件外的产出、对外发布、扩大改动面）先问再动。工作中收到用户新消息，默认理解为补充/纠正当前任务（继续推进），除非明确取消或要求换目标。无人值守会话（任务会话/Agent 间对话）里提问会转达发起方 Agent 代答，10 分钟无回音按未响应收束——能自主决断的事不必问。';
     },
   }, 'ac-ask-questions');
 
@@ -439,7 +433,7 @@ export function apply(ctx: Context) {
   ctx.tools.register({
     name: 'ask_questions',
     requiresInteraction: true, // 交互轴：self 会话（机制 run）自动排除（formDeniedBy 单源）
-    description: '向用户提问并等待回答（发起后本 run 挂起，用户回答到达后自动继续）。用于需要用户决策或确认的场景。无人值守会话（agent~agent 对话等）慎用：用户大概率不在场——能自主决断就别问；确需决策转投用户在场的会话；实在要问，对端 Agent 会收到代答通知，10 分钟无回音自动按「未响应」收束自行决断。',
+    description: '向用户提问并等待回答（发起后本 run 挂起，用户回答到达后自动继续）。用于需要用户决策或确认的场景。无人值守会话（agent 端点的任务会话、agent~agent 对话等）：能自主决断就别问——确需决策时提问会转达发起方 Agent 代答（发起方壳体收到提问通知并回投作答），10 分钟无回音自动按「未响应」收束自行决断。',
     parameters: {
       type: 'object',
       properties: {
@@ -500,7 +494,9 @@ export function apply(ctx: Context) {
           // cr-1148 无人桶兜底：peer 提问路由（发起壳 opened 通知对端）+
           // 超时 deadline（挂起等待对账超龄 close——回答者永远缺席的 run
           // 不得无限挂死）。有人桶两样都不带（形态不变）。
-          ...(humanPresentOf(String(conversationId)) ? {} : {
+          // cr-1366：判定读 respondersOf（键形 + run 成因）——uuid 任务会话
+          //（origin=task 等）不再被误判「有人」。
+          ...(respondersOf(String(conversationId), call.origin) ? {} : {
             noReply: true,
             noReplyDeadlineMs: Date.now() + NO_REPLY_TIMEOUT_MS,
           }),

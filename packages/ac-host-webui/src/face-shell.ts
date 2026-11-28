@@ -20,7 +20,7 @@ import { pairKey } from 'ac-core-utils';
 import { goalSnapshotOf } from 'ac-goal';
 import { todoListOf } from 'ac-todo';
 import { ReadOnlyJsonlDurableInteractionStore } from 'ac-durable-interaction';
-import { foldSession, foldViewRecords, readSubcalls } from 'ac-ledger';
+import { foldSession, foldViewRecords, metaSessionsDir, readSubcalls } from 'ac-ledger';
 import type { Context } from '@agentchat/cordis';
 
 interface WebFace {
@@ -424,20 +424,43 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return undefined;
   };
 
+  /** 任务会话元信息（cr-1369 B5）：meta/sessions 中 origin=agent:* 的条目。
+   *  返回 null = 非任务会话（走 children 路径）。 */
+  const taskSessionOf = (id: string): { target?: string; initiator: string } | null => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(metaSessionsDir(deps.dataRoot), id + '.json'), 'utf-8')) as Record<string, unknown>;
+      const origin = typeof raw.origin === 'string' ? raw.origin : '';
+      if (!origin.startsWith('agent:')) return null;
+      return {
+        initiator: origin.slice('agent:'.length),
+        ...(typeof raw.agentId === 'string' ? { target: raw.agentId } : {}),
+      };
+    } catch { return null; }
+  };
+
   // 子 Agent 会话消息（展示口径）：读子壳自己的账本（children 嵌套域），
-  // 与 session/history 同形（role/agent_id 投影 + 尾部 limit/offset 分页）
+  // 与 session/history 同形（role/agent_id 投影 + 尾部 limit/offset 分页）。
+  // cr-1369 B5：任务会话（uuid + meta origin=agent:*）走服务方 Agent 的
+  // sessions/<uuid> 同源读面（不进 children 域）。
   web.registerRpc('subagents/history', (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
-    const parent = parentOfChild(id);
-    if (parent === undefined) throw new Error('子 Agent 不存在：' + id);
-    const root = path.join(deps.dataRoot, 'agents', parent, 'children', id);
+    const task = taskSessionOf(id);
+    const parent = task === null ? parentOfChild(id) : undefined;
+    if (task === null && parent === undefined) throw new Error('子 Agent 不存在：' + id);
+    const root = task !== null
+      ? (task.target !== undefined ? path.join(deps.dataRoot, 'agents', task.target) : undefined)
+      : path.join(deps.dataRoot, 'agents', parent!, 'children', id);
+    if (root === undefined) throw new Error('任务会话缺服务方 Agent（meta 未带 agentId）：' + id);
     let convs: string[] = [];
     try { convs = fs.readdirSync(path.join(root, 'sessions'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* 未开跑 */ }
-    // 最新会话（mtime）——子 Agent 的展示面是它当前那段对话
-    const latest = convs
-      .map((c) => ({ c, m: (() => { try { return fs.statSync(path.join(root, 'sessions', c)).mtimeMs; } catch { return 0; } })() }))
-      .sort((a, b) => b.m - a.m)[0]?.c;
+    // 任务会话：会话键即请求的 uuid（不走「最新 mtime」——一个目标 Agent 可有
+    // 多个任务会话，必须按 id 精确取）。子 Agent：取最新会话（展示面）。
+    const latest = task !== null
+      ? (convs.includes(id) ? id : undefined)
+      : convs
+        .map((c) => ({ c, m: (() => { try { return fs.statSync(path.join(root, 'sessions', c)).mtimeMs; } catch { return 0; } })() }))
+        .sort((a, b) => b.m - a.m)[0]?.c;
     // 子壳账本是 agent 域文件（不是 user 投影账本）。cr-1132 起切 fold 单源
     //（foldSession + foldViewRecords——与主投影 session/history 完全同源）：
     // 判据复制（inject 行 / context 直落 / steps 单锚 / 盲区配平）清零，时间
@@ -445,7 +468,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     // 一不适用。行形状对齐 session/history（role/agent_id/content/timestamp/
     // run + steps + anchor）。
     let all: Array<Record<string, unknown>> = [];
-    if (convs.length > 0) {
+    // 守卫用 latest !== undefined（任务会话目录未落盘时 latest 缺席，直接空面）
+    if (latest !== undefined) {
       const dir = path.join(root, 'sessions', latest);
       // subcall 档案直读子会话目录（fold 回落键 sessionDir 按 agents/<id>/
       // sessions 解析——children 嵌套域路径不适用，钩子短路之）
@@ -467,10 +491,17 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     };
   });
 
-  // 停止子 Agent 的当前推理（父壳内 stopOp → 子壳 interrupt；实体保留可续聊）
+  // 停止子 Agent 的当前推理（父壳内 stopOp → 子壳 interrupt；实体保留可续聊）。
+  // cr-1369 B5：任务会话 = 服务方壳按会话键 interrupt（同 conversation/interrupt 通道）。
   web.registerRpc('subagents/stop', async (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
+    const task = taskSessionOf(id);
+    if (task !== null) {
+      if (task.target === undefined) throw new Error('任务会话缺服务方 Agent（meta 未带 agentId）：' + id);
+      const out = await shellCall(task.target, { ctrl: 'interrupt', conversationId: id }) as { interrupted?: unknown } | null;
+      return { stopped: out?.interrupted === true };
+    }
     const parent = parentOfChild(id);
     if (parent === undefined) throw new Error('子 Agent 不存在：' + id);
     const port = deps.port();
@@ -553,6 +584,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         subs.push({
           id: c.name,
           parentId: a.name,
+          kind: 'child',
           name,
           status: 'ready',
           // 盘读面无进程内 busy 态：终稿在场 = 曾收束（done）；实时运行徽章
@@ -565,6 +597,40 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
           deleted: false,
         });
       }
+    }
+    // 任务会话聚合（cr-1369 B5 / D3-D4）：meta/sessions 中 origin=agent:<id> 的
+    // 条目——Agent 经 subagent(target) 向既有端点开的 uuid session，与铸子条目
+    // 同面（kind='task'），前端按 kind 分组。
+    const metaDir = metaSessionsDir(deps.dataRoot);
+    let metaNames: fs.Dirent[] = [];
+    try { metaNames = fs.readdirSync(metaDir, { withFileTypes: true }); } catch { /* 无元数据域 */ }
+    for (const m of metaNames) {
+      if (!m.isFile() || !m.name.endsWith('.json') || m.name.startsWith('.')) continue;
+      const sid = m.name.slice(0, -5);
+      let raw: Record<string, unknown>;
+      try { raw = JSON.parse(fs.readFileSync(path.join(metaDir, m.name), 'utf-8')) as Record<string, unknown>; } catch { continue; }
+      const origin = typeof raw.origin === 'string' ? raw.origin : undefined;
+      if (origin === undefined || !origin.startsWith('agent:')) continue;
+      const initiator = origin.slice('agent:'.length);
+      const target = typeof raw.agentId === 'string' ? raw.agentId : undefined;
+      const participants = Array.isArray(raw.participants) ? raw.participants.filter((x): x is string => typeof x === 'string') : [];
+      const createdAtMs = typeof raw.createdAt === 'string' ? Date.parse(raw.createdAt) || 0 : 0;
+      const updatedAtMs = typeof raw.updatedAt === 'string' ? Date.parse(raw.updatedAt) || 0 : 0;
+      subs.push({
+        id: sid,
+        kind: 'task',
+        parentId: initiator,
+        ...(target !== undefined ? { agentId: target } : {}),
+        participants,
+        ...(typeof raw.title === 'string' ? { name: raw.title } : {}),
+        status: 'ready',
+        displayStatus: 'idle',
+        task: typeof raw.title === 'string' ? raw.title : '',
+        runs: 0,
+        createdAt: createdAtMs,
+        updatedAt: updatedAtMs,
+        deleted: false,
+      });
     }
     // 活壳态叠加（cr-725）：对每个在跑壳问 subagents-list，把 busy/exited
     // 覆盖到对应行（displayStatus 口径与 ShellSubagentService.infoOf 一致：

@@ -40,18 +40,12 @@ function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
   writeAgentConfig(ROOT, cfg as unknown as import('ac-agents-core').AgentConfig, { shellRows: SHELL_ROWS });
 }
 
-/** 子域物化 fixture（cr-863）：物化走 materializeChild 同形 v3 写口（cr-1036 批3） */
-function seedChild(parentId: string, childId: string): void {
-  writeAgentPatchV3At(path.join(ROOT, 'agents', parentId, 'children', childId), [], {});
-  fs.writeFileSync(path.join(ROOT, 'agents', parentId, 'children', childId, 'agent.json'), JSON.stringify({ model: 'mock-1' }), 'utf-8');
-}
-
 /** 真树 boot：tools → llm → mock provider → loop → ledger → conversation。
  *  chatModels（可选）= 捕获 provider 实收的 model（cr-565 覆盖生效断言面）；
  *  gate（可选）= 慢 mock 闸门（首流挂起直到放行——busy 窗口用，cr-575）；
  *  gates（可选）= 逐调用闸门（第 n 次流调用等 gates[n]——多 run 顺序挂起，
  *  cr-745 链跑交接面用；与 gate 二选一）。 */
-async function bootTree(agentId: string, chatModels?: string[], gate?: Promise<void>, providerError?: Error, chatTools?: string[][], chatMessages?: Array<Array<{ role: string; content: string; attachments?: unknown }>>, postOfficeAddress?: string, gates?: Array<Promise<void>>, parentId?: string): Promise<{ ctx: Context; fibers: Fiber[]; conv: ConversationService }> {
+async function bootTree(agentId: string, chatModels?: string[], gate?: Promise<void>, providerError?: Error, chatTools?: string[][], chatMessages?: Array<Array<{ role: string; content: string; attachments?: unknown }>>, postOfficeAddress?: string, gates?: Array<Promise<void>>): Promise<{ ctx: Context; fibers: Fiber[]; conv: ConversationService }> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const rows: Array<unknown> = [toolsRow, llmRow, loopRow];
@@ -80,21 +74,16 @@ async function bootTree(agentId: string, chatModels?: string[], gate?: Promise<v
     },
   });
   fibers.push(mockFiber);
-  // 子形态（cr-863）：ledger/durable-interaction/conversation 全部锚定物化域
-  // agents/<parent>/children/<id>/（boot.ts 影子形态同款 agentDirOverride）。
-  const childDir = parentId !== undefined ? path.join(ROOT, 'agents', parentId, 'children', agentId) : undefined;
   const ledgerFiber = ctx.plugin(makeLedgerRow({
     dataRoot: ROOT, agentId,
-    ...(childDir !== undefined ? { agentDirOverride: childDir } : {}),
   }));
   fibers.push(ledgerFiber);
   // durable-interaction 行（cr-636 恢复面测试——壳行集第四批同款零改动导入；
   // apply(ctx, options) 惯例——options 第二参直达行 options）
-  const diFiber = ctx.plugin(durableInteractionRow as never, { root: childDir ?? path.join(ROOT, 'agents', agentId) } as never);
+  const diFiber = ctx.plugin(durableInteractionRow as never, { root: path.join(ROOT, 'agents', agentId) } as never);
   fibers.push(diFiber);
   const convFiber = ctx.plugin(makeConversationRow({
     dataRoot: ROOT, agentId,
-    ...(parentId !== undefined ? { parentId } : {}),
     ...(postOfficeAddress !== undefined ? { postOfficeAddress } : {}),
     // cr-590：行 id → 工具名展开词汇（cr-1114 批1 活查询回调——测试注入静态样例）
     rowToolFace: () => ({ 'fs-tools': ['read', 'write', 'edit'], 'shell-tools': ['pwsh'] }),
@@ -1742,11 +1731,11 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1046：跨壳/自会话 run 的终稿通知投 user 时 uuid 用 user 对桶键——
-  // 原键（beta 任务在 alpha~beta 桶跑完）投 user 会撞邮局 registry 参与者
-  // 校验（[alpha,beta] 已登记 vs [alpha,user] 判 conflict throw），叠加传输层
-  // 吞错（已修）曾致三壳 postReply 永挂、activeRuns 泄漏。
-  it('cr-1046 终稿通知投 user：uuid 用 user 对桶键（不撞 registry 参与者校验）', async () => {
+  // cr-1046 → cr-1370（B6）：当年为绕 registry 参与者冲突把投 user 的键改成
+  // `alpha~user` 对桶；该病灶已由 cr-1213 键形权威制根除（登记表按键形反演
+  // 名册 + union 语义），绕行退役——终稿回 user 落**原会话键**，同一会话的
+  // user 域行不再被劈成两个桶。
+  it('cr-1370（B6）终稿通知投 user：uuid 恒用原会话键（cr-1046 绕行退役）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c1046');
     const frames: Envelope[] = [];
@@ -1762,10 +1751,38 @@ describe('cr-712 跨壳投递与完成回执', () => {
         payload: { text: '跨壳任务（终稿回 user）' },
       });
       expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
-      // 回信投 user：uuid = user⇄alpha 对桶键（不是 run 的会话键 alpha~beta）
+      // 回信投 user：uuid = 原会话键 alpha~beta（不再改写成 alpha~user 对桶）——
+      // 且不撞 registry 参与者校验（cr-1213 键形权威制 + union 语义）
       expect(frames).toHaveLength(1);
-      expect(frames[0]).toMatchObject({ to: 'user', sender: 'alpha', uuid: 'alpha~user' });
+      expect(frames[0]).toMatchObject({ to: 'user', sender: 'alpha', uuid: 'alpha~beta' });
       expect(frames[0]!.requestId).toBe('reply-reply-u1');
+    } finally {
+      await dispose(fibers);
+      await server.close();
+    }
+  }, 15_000);
+
+  // cr-1370（B6）正例：uuid 会话（singles）的终稿回 user 落**同一 uuid 桶**——
+  // 不劈成 `<agent>~user` 对桶（dev 数据根 10 桶分裂的根因）。
+  it('cr-1370（B6）uuid 会话终稿回 user：落同一 uuid 桶（不劈对桶）', async () => {
+    seedAgent('alpha');
+    const address = socketPathFor(path.resolve(ROOT), 'po-b6');
+    const frames: Envelope[] = [];
+    const server = await listenIpc(address, (frame) => {
+      frames.push(frame as Envelope);
+      return { dispatched: true };
+    });
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, address);
+    const SID = '0198b2c1-7a2e-7d1e-9f0a-d60000000001';
+    try {
+      const task = makeEnvelope({
+        uuid: SID, requestId: 'b6-u1', sender: 'user', to: 'alpha', budget: 2,
+        payload: { text: 'singles 会话里的问题' },
+      });
+      expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
+      expect(frames).toHaveLength(1);
+      expect(frames[0]).toMatchObject({ to: 'user', sender: 'alpha', uuid: SID });
+      expect(frames[0]!.uuid).not.toBe('alpha~user'); // 关键：不劈对桶
     } finally {
       await dispose(fibers);
       await server.close();
@@ -1773,102 +1790,12 @@ describe('cr-712 跨壳投递与完成回执', () => {
   }, 15_000);
 });
 
-describe('cr-863 盘面会合第 3 步：子壳回执换轨 deliver() + childAsk 信封', () => {
-  // 子壳回执换轨：postReply 对 to=parentId 走 deliver() 双层会合（父活锁
-  // 直投 ipc；父缺席/陈锁落父 sessions inbox——父 boot recoverPendingInbox
-  // 消费）。无邮局（hostless/CLI 直连）也回执——断「无邮局形态回执整体
-  // 跳过」缺口（post-office 拆分先修课，rendezvous §六.3）。
-  it('子壳终稿回执：无邮局形态对父活锁直投（不依赖邮局装配）', async () => {
-    seedAgent('papa'); // 父 agent 域在场（deliver 落 inbox 路径代数用）
-    const parentFrames: Envelope[] = [];
-    const parentAddr = socketPathFor(path.resolve(ROOT), 'parent-po');
-    const parentSrv = await listenIpc(parentAddr, (frame) => {
-      parentFrames.push(frame as Envelope);
-      return { fresh: true } as never;
-    });
-    try {
-      // 父活锁：父域 activation.lock 指向测试 ipc 服务端（deliver 第 1 层命中）
-      const { acquireActivationLock } = await import('ac-envelope-core');
-      acquireActivationLock(path.join(ROOT, 'agents', 'papa'), { pid: process.pid, bootId: 'test-boot-' + Date.now(), acquiredAt: new Date().toISOString(), transportHint: parentAddr });
-      seedChild('papa', 'kiddo');
-      const { fibers, conv } = await bootTree('kiddo', undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'papa');
-      try {
-        const task = makeEnvelope({
-          uuid: 'papa~kiddo', requestId: 'cr863-r1', sender: 'papa', to: 'kiddo', budget: 2,
-          payload: { text: '任务甲', replyConversation: 'u-init~papa' },
-        });
-        expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
-        // 回执直投父 ipc：completion 标记 + replyConversation 回带 + run 键
-        await vi.waitFor(() => expect(parentFrames.length).toBe(1));
-        expect(parentFrames[0]).toMatchObject({ to: 'papa', sender: 'kiddo', requestId: 'reply-cr863-r1' });
-        const payload = parentFrames[0]!.payload as { text: string; run: string; completion: true; replyConversation: string };
-        expect(payload.completion).toBe(true);
-        expect(payload.replyConversation).toBe('u-init~papa');
-        expect(payload.text).toContain('任务甲');
-        expect(payload.run).toBe('run-cr863-r1');
-      } finally {
-        await dispose(fibers);
-      }
-    } finally {
-      await parentSrv.close();
-    }
-  }, 20_000);
+/** 子任务会话 uuid 夹具（cr-1365 B1：发起方铸造、随信封携带——子壳按它定会话目录；
+ * 此前 pairKey 父~子 形退役） */
+const KIDDO_UUID = '0198b2c1-7a2e-7d1e-9f0a-c0ffee000001';
 
-  it('子壳终稿回执：父陈锁/缺席 → 落父 inbox（信等人，父 boot 恢复面消费）', async () => {
-    seedAgent('papa');
-    seedChild('papa', 'kiddo');
-    // 不建父锁：deliver 第 1 层跳过 → 第 2 层落 sessions/<uuid>/inbox/
-    const { fibers, conv } = await bootTree('kiddo', undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'papa');
-    try {
-      const task = makeEnvelope({
-        uuid: 'papa~kiddo', requestId: 'cr863-r2', sender: 'papa', to: 'kiddo', budget: 2,
-        payload: { text: '任务乙', replyConversation: 'u-init~papa' },
-      });
-      expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
-      // 回执落父 inbox：文件名 = reply-<requestId>.json
-      const inboxDir = path.join(ROOT, 'agents', 'papa', 'sessions', 'papa~kiddo', 'inbox');
-      expect(fs.existsSync(path.join(inboxDir, 'reply-cr863-r2.json'))).toBe(true);
-      const stored = JSON.parse(fs.readFileSync(path.join(inboxDir, 'reply-cr863-r2.json'), 'utf-8')) as Envelope;
-      expect(stored).toMatchObject({ to: 'papa', sender: 'kiddo' });
-      expect((stored.payload as { completion?: unknown }).completion).toBe(true);
-    } finally {
-      await dispose(fibers);
-    }
-  }, 20_000);
-
-  it('子壳 ask_questions opened → childAsk 信封推父（deliver 双层会合）', async () => {
-    seedAgent('papa');
-    seedChild('papa', 'kiddo');
-    const parentFrames: Envelope[] = [];
-    const parentAddr = socketPathFor(path.resolve(ROOT), 'parent-po2');
-    const parentSrv = await listenIpc(parentAddr, (frame) => {
-      parentFrames.push(frame as Envelope);
-      return { fresh: true } as never;
-    });
-    try {
-      const { acquireActivationLock } = await import('ac-envelope-core');
-      acquireActivationLock(path.join(ROOT, 'agents', 'papa'), { pid: process.pid, bootId: 'test-boot-' + Date.now(), acquiredAt: new Date().toISOString(), transportHint: parentAddr });
-      seedChild('papa', 'kiddo');
-      const { ctx, fibers, conv } = await bootTree('kiddo', undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'papa');
-      try {
-        void conv;
-        const di = ctx.get('durableInteraction', false) as unknown as { open(i: Record<string, unknown>): { id: string } };
-        const rec = di.open({
-          key: 'papa~kiddo', kind: 'ask_questions', owner: 'kiddo',
-          payload: { questions: [{ question: '路线?', options: ['A', 'B'] }] },
-        });
-        await vi.waitFor(() => expect(parentFrames.length).toBe(1));
-        expect(parentFrames[0]).toMatchObject({ to: 'papa', sender: 'kiddo', requestId: 'ask-' + rec.id });
-        expect((parentFrames[0]!.payload as { childAsk?: { interactionId?: string } }).childAsk?.interactionId).toBe(rec.id);
-      } finally {
-        await dispose(fibers);
-      }
-    } finally {
-      await parentSrv.close();
-    }
-  }, 20_000);
-
-  it('父侧 childAsk 信封拦截：转 notifyChildAsk（subagent 行单源），非本壳子丢弃', async () => {
+describe('cr-863 盘面会合第 3 步：interactionOpened 信封父侧拦截（cr-1366 词汇统一；子壳回执换轨面随 cr-1396 E2 退役）', () => {
+  it('父侧 interactionOpened 拦截：子域面转 notifyChildAsk（单源），非本壳子登记代答桥', async () => {
     seedAgent('alpha');
     const seen: Array<{ childId: string; interactionId: string }> = [];
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -1888,18 +1815,18 @@ describe('cr-863 盘面会合第 3 步：子壳回执换轨 deliver() + childAsk
       });
       await fakeSub;
       try {
-        // ① 本壳子：转交单源面
+        // ① 本壳子：转交单源面（ledger-only，不进会话机）
         expect(await conv.receiveEnvelope(makeEnvelope({
-          uuid: 'alpha~kid-1', requestId: 'ask-i1', sender: 'kid-1', to: 'alpha', kind: 'message', budget: 1,
-          payload: { childAsk: { interactionId: 'i-001' } },
+          uuid: 'alpha~kid-1', requestId: 'iopen-i1', sender: 'kid-1', to: 'alpha', kind: 'message', budget: 1,
+          payload: { interactionOpened: { record: { id: 'i-001' } }, text: 'x' },
         }), { fresh: true })).toBe('ledger-only');
         expect(seen).toEqual([{ childId: 'kid-1', interactionId: 'i-001' }]);
-        // ② 非本壳子（冒用/错投）：丢弃
-        expect(await conv.receiveEnvelope(makeEnvelope({
-          uuid: 'alpha~stranger', requestId: 'ask-i2', sender: 'stranger', to: 'alpha', kind: 'message', budget: 1,
-          payload: { childAsk: { interactionId: 'i-002' } },
-        }), { fresh: true })).toBe('ledger-only');
-        expect(seen).toHaveLength(1);
+        // ② 非本壳子（peer 面）：登记代答桥，作为普通消息继续走会话机
+        await conv.receiveEnvelope(makeEnvelope({
+          uuid: 'alpha~stranger', requestId: 'iopen-i2', sender: 'stranger', to: 'alpha', kind: 'message', budget: 1,
+          payload: { interactionOpened: { record: { id: 'i-002' } }, text: '对方提问' },
+        }), { fresh: true });
+        expect(seen).toHaveLength(1); // 未进子域单源面
       } finally {
         if (fakeSub.uid !== null) await fakeSub.dispose();
       }
@@ -1929,6 +1856,242 @@ describe('父侧代答（cr-736）：interactionReply 标记信封 → durableIn
   }, 15_000);
 });
 
+describe('cr-1368 B4.2 per-session system 覆写（D1/cr-1363）', () => {
+  it('会话 session.json 有 system → assemblePreview 的 system 段 = 覆写值（替换 config.system 作 CALLER 前缀）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    const SID = '0198b2c1-7a2e-7d1e-9f0a-c4e0000000a1';
+    try {
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ origin: 'agent:papa', system: '你是本次任务的执行者' }), 'utf-8');
+      const assembled = await conv.previewSystemPrompt(SID);
+      expect(assembled).toContain('你是本次任务的执行者');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('无 system 覆写的会话不回落到覆写路径（preview 不抛，run 照常收束）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    const SID = '0198b2c1-7a2e-7d1e-9f0a-c4e0000000a2';
+    try {
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ origin: 'agent:papa' }), 'utf-8'); // 无 system
+      const assembled = await conv.previewSystemPrompt(SID);
+      expect(assembled).not.toContain('你是本次任务的执行者');
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'b4-sys-2', sender: 'papa', to: 'alpha', kind: 'message', budget: 2,
+        payload: { text: '执行任务' },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+});
+
+describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
+  it('首信封 origin / replyConversation → sessions/<uuid>/session.json；幂等不覆盖', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r1', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '任务首信', replyConversation: 'u-origin~alpha', meta: { origin: 'task' } },
+      }), { fresh: true });
+      const unitFile = path.join(ROOT, 'agents', 'alpha', 'sessions', '0198b2c1-7a2e-7d1e-9f0a-b30000000001', 'session.json');
+      const unit = JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string; replyConversation?: string };
+      expect(unit.origin).toBe('task');
+      expect(unit.replyConversation).toBe('u-origin~alpha');
+      // 幂等：第二封信（不同 origin）不覆盖首见固化值
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r2', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '第二封', meta: { origin: 'viewer' } },
+      }), { fresh: true });
+      expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('task');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('无元信息信封不落盘（不造空单元文件）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000002', requestId: 'b3-r3', sender: 'alpha~beta', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '普通委托' },
+      }), { fresh: true });
+      expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', '0198b2c1-7a2e-7d1e-9f0a-b30000000002', 'session.json'))).toBe(false);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+});
+
+describe('cr-1377 会话来由与账本头基数词', () => {
+  it('机制轮首信不写 session.json（本轮来由不是会话身份）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000001';
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'c1377-m1', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '归档整理轮', meta: { origin: 'archive' } },
+      }), { fresh: true });
+      expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'))).toBe(false);
+      // run-end 行按本轮来由记账（如实）——不是会话身份，不受首见固化影响
+      const lines = fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'messages.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l) as { type?: string; origin?: string });
+      expect(lines.find((l) => l.type === 'run-end')?.origin).toBe('archive');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('机制轮之后用户首信落 viewer（会话来由到达才固化）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000002';
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'c1377-m2a', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '定时轮先到', meta: { origin: 'timer' } },
+      }), { fresh: true });
+      const unitFile = path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json');
+      expect(fs.existsSync(unitFile)).toBe(false);
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'c1377-m2b', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '用户来了', meta: { origin: 'viewer' } },
+      }), { fresh: true });
+      expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('viewer');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('毒化存量：session.json.origin=archive（cr-1377 前钉错）不冒充会话身份', async () => {
+    seedAgent('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000003';
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ origin: 'archive', recordedAt: new Date().toISOString() }));
+      const origins: Array<string | undefined> = [];
+      ctx.on('loop/after-run', (request: { agent?: string; origin?: string }) => {
+        if (request.agent === 'alpha') origins.push(request.origin);
+      });
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'c1377-m3', sender: 'agent', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '委托轮' },
+      }), { fresh: true });
+      // 盘面 archive 非会话来由 → 不冒充；本轮无 meta.origin 且 sender=agent → 退本轮兜底 viewer
+      expect(origins).toEqual(['viewer']);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('账本头 kind 按名册基数：uuid[user,alpha] → private；a~a 对角线 → self', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000004';
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'c1377-k1', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '私聊' },
+      }), { fresh: true });
+      const header = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'messages.jsonl'), 'utf-8').split('\n')[0]) as { kind: string; participants: string[] };
+      expect(header.kind).toBe('private');
+      expect(header.participants).toEqual(['alpha', 'user']);
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: 'alpha~alpha', requestId: 'c1377-k2', sender: 'alpha', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '自会话' },
+      }), { fresh: true });
+      const self = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~alpha', 'messages.jsonl'), 'utf-8').split('\n')[0]) as { kind: string };
+      expect(self.kind).toBe('self');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+});
+describe('cr-1380 A1 会话级配置快照', () => {
+  it('快照 tools 合成 config：toolDefs 收窄到快照子集（估算面与真实 run 同口径）', async () => {
+    seedAgent('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      // 注册两个工具（行 id 即工具名——测试树无行归属，按裸名注册直接可见）
+      for (const name of ['math', 'wide_tool']) {
+        ctx.tools.register({ name, description: name, parameters: { type: 'object', properties: {} }, async execute() { return { ok: true }; } });
+      }
+      const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000001';
+      const OTHER = '0198d2c1-7a2e-7d1e-9f0a-b00000000001';
+      const before = conv.toolDefs(SID).names;
+      expect(before).toContain('math'); // fixture 缺省面含 math
+      // 快照只点名 fs-search（fixture 行集有但缺省面不展开工具的行）→ math 被收窄掉
+      conv.writeSessionSnapshot(SID, { tools: ['fs-search'] });
+      const after = conv.toolDefs(SID).names;
+      expect(after).not.toContain('math'); // 收窄生效
+      expect(conv.toolDefs(OTHER).names).toContain('math'); // 对照会话不受影响
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('recordSessionOrigin 合并写：先落的快照不被首信覆盖', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000002';
+      conv.writeSessionSnapshot(SID, { tools: ['fs-tools'], model: 'openai/gpt-4o', system: '你是执行者', name: '子任务' });
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'a1-m1', sender: 'alpha', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '执行', meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      const snap = conv.readSessionSnapshot(SID);
+      expect(snap).toMatchObject({ origin: 'subagent', tools: ['fs-tools'], model: 'openai/gpt-4o', system: '你是执行者', name: '子任务' });
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('B4 断链修复：首信封 meta.system 落快照 → 服务方壳 system 覆写生效', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000003';
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'b4-fix-1', sender: 'papa', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '执行任务', meta: { origin: 'task', system: '你是本次任务的执行者' } },
+      }), { fresh: true });
+      expect(conv.readSessionSnapshot(SID)?.system).toBe('你是本次任务的执行者');
+      expect(await conv.previewSystemPrompt(SID)).toContain('你是本次任务的执行者');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('真实 run 的工具面经快照收窄（provider 实收 tools 观察）', async () => {
+    seedAgent('alpha');
+    const chatTools: string[][] = [];
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
+    try {
+      const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000004';
+      conv.writeSessionSnapshot(SID, { tools: ['fs-search'] }); // 收窄掉 math
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'a1-inv-1', sender: 'alpha', to: 'alpha', kind: 'message', budget: 1,
+        payload: { text: '执行', meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(chatTools.length).toBeGreaterThan(0);
+      expect(chatTools.at(-1)).not.toContain('math'); // 真实 run 吃到收窄（与 toolDefs 估算同口径）
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+});
 describe('cr-946 机制通知信封（壳重启「已重启」续跑通知）', () => {
   it('payload.mechanism → 按机制行（context+event）落账，仍开续跑 run 且模型上下文可见', async () => {
     seedAgent('alpha');

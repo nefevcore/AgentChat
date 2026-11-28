@@ -2,8 +2,7 @@
 // M6.6 级联验收：RSI 影子闭环（真子进程壳）。
 //   换装线：指纹对拍 → 变更 → 新壳 boot（真进程三节拍）→ 快照点 +
 //           成功回执；失败线 → restore 回退 + 旧内容壳续跑 + 失败回执。
-//   影子线：materializeChild → 影子壳（--parent-id 真进程）与父壳
-//           并存各自锁 → mock run 收束判定 → delete 收割，父无扰动。
+//   （影子线随 cr-1396 E2 铸子路径退役）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -11,7 +10,7 @@ import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { subjectFingerprint } from 'ac-fingerprint-core';
-import { materializeChild, readAgentConfig, readAgentPatchV3At, writeAgentConfig, agentDir } from 'ac-agents-core';
+import { readAgentConfig, readAgentPatchV3At, writeAgentConfig, agentDir } from 'ac-agents-core';
 import type { RowsetCatalog } from 'ac-rowset-core';
 import { evolveShell, defaultCollectProtectedFiles } from '../evolve.ts';
 import { takeSnapshot } from 'ac-snapshot-core';
@@ -42,16 +41,15 @@ function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
 }
 
 /** 真壳 adopt：spawn boot.ts → 等三节拍 → 取第四域（指纹根）→ shutdown 面 */
-function realShell(dataRoot: string, agentId: string, parentId?: string) {
+function realShell(dataRoot: string, agentId: string) {
   return {
     adopt: () => new Promise<{ bootId: string; fingerprintRoot: string; shutdown: () => Promise<void> }>((resolve, reject) => {
       const args = ['--experimental-strip-types', BOOT, '--data-root', path.resolve(dataRoot), '--agent-id', agentId, '--catalog', CATALOG];
-      if (parentId !== undefined) args.push('--parent-id', parentId);
       const child = spawn(process.execPath, args, { stdio: ['ignore', 'ignore', 'inherit'] });
       spawned.push(child);
       // 就绪判据 = 锁 + probeIpc 实连；bootId/指纹取自锁与 boot-progress
       //（stdio ignore——stdout 无管道，诊断走 stderr inherit）
-      const agentDir = path.join(dataRoot, 'agents', parentId !== undefined ? path.join(parentId, 'children', agentId) : agentId);
+      const agentDir = path.join(dataRoot, 'agents', agentId);
       child.on('exit', (code) => { reject(new Error('壳进程早退 code=' + code)); });
       void (async () => {
         const lock = await waitForShellReady(agentDir, 15_000);
@@ -166,27 +164,5 @@ describe('M6.6 RSI 影子闭环（级联验收）', () => {
     // 断言换两形态同源面（自报根 == 宿主侧同函数现算根——R-7 不变量本体）
     expect(again.fingerprintRoot).toBe(hostSideRoot(ROOT, 'w'));
     await again.shutdown();
-  }, 45_000);
-
-  it('影子线：materializeChild → 影子壳与父并存（各自锁）→ 收割 delete，父无扰动', async () => {
-    seedAgent('w', { model: 'mock' });
-    const parent = await realShell(ROOT, 'w').adopt();
-    // 影子物化（R-5：父身份剥减快照）
-    const parentConfig = readAgentConfig(ROOT, 'w')!;
-    materializeChild(ROOT, 'w', 'w-shadow', parentConfig);
-    // 影子壳真进程（children 域锁——不撞父锁）
-    const shadow = await realShell(ROOT, 'w-shadow', 'w').adopt();
-    expect(fs.existsSync(path.join(ROOT, 'agents', 'w', 'activation.lock'))).toBe(true);
-    expect(fs.existsSync(path.join(ROOT, 'agents', 'w', 'children', 'w-shadow', 'activation.lock'))).toBe(true);
-    expect(shadow.fingerprintRoot).not.toBe(parent.fingerprintRoot); // 派生身份 = 不同主体
-    // mock run 收束判定（架构轴替身——bench 门归 cutover）
-    const verdict = { ok: shadow.fingerprintRoot.length === 64 };
-    expect(verdict.ok).toBe(true);
-    // 收割：影子 shutdown + 目录 delete（探查残留消化——R-5 代价诚实清单）
-    await shadow.shutdown();
-    fs.rmSync(path.join(ROOT, 'agents', 'w', 'children', 'w-shadow'), { recursive: true, force: true });
-    // 父壳全程无扰动（仍持有锁与原根）
-    expect(fs.existsSync(path.join(ROOT, 'agents', 'w', 'activation.lock'))).toBe(true);
-    await parent.shutdown();
   }, 45_000);
 });

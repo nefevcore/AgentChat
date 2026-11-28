@@ -45,6 +45,15 @@ describe('busy 路由（inbox 双队列）', () => {
     expect(m.plan(msg('user', 'r2', { placement: 'next-run' }))).toEqual({ action: 'queue', lane: 'next-turn', budgetAfter: 3 });
   });
 
+  it('cr-1367 B3.1：placement=steer 在 idle 时回落 run（忙即注 / 闲即跑的决策归状态机）', () => {
+    const m = new ConversationMachine('alpha');
+    // idle（无 currentRun）：steer 无注入面 → 回落 run
+    expect(m.plan(msg('user', 'r1', { placement: 'steer' }))).toEqual({ action: 'run', budgetAfter: 3 });
+    // busy：同一 placement 走 steer 注入
+    m.runStarted('run-1');
+    expect(m.plan(msg('user', 'r2', { placement: 'steer' }))).toEqual({ action: 'steer', runId: 'run-1', budgetAfter: 3 });
+  });
+
   it('next-turn 入队；收束后按 FIFO 消费', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0'));

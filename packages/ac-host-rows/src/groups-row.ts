@@ -108,7 +108,9 @@ async function seedMemberStream(dataRoot: string, group: GroupConfig, member: st
     }
   }
   const merged = [...byKey.values()].sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1));
-  const writer = new LedgerWriter(sessionDir(dataRoot, member, key), { participants: [member, 'user'], kind: 'group' });
+  // 头 kind（cr-1377）：群成员流 <gid>~<member> 键面与普通 pair 同形，名册
+  // [member, user] 基数也不反映群规模——不可经 ledgerKindOf 推导，写方直给 multi
+  const writer = new LedgerWriter(sessionDir(dataRoot, member, key), { participants: [member, 'user'], kind: 'multi' });
   for (const r of merged) {
     if (readGroupConfig(dataRoot, group.id) === null) return; // 删除窗：种子中止
     await writer.deliver({

@@ -1,33 +1,21 @@
 // ============================================================
-// service.ts —— 子 Agent 服务（M8.3；R-5 修订版单形态的 preview 实现）
+// service.ts —— 子 Agent 服务（cr-1379 方案乙：短任务 = 父壳内 uuid 会话 + 一次 run）
 //
-// subagent = 注册表实体 + 真子壳进程：
-//   · spawn = materializeChild（域内物化，M6.5 纯函数——spawn ⊆ 授权投影，
-//     剥减机械构造）+ 拉起子壳进程（boot.ts --parent-id --persist，
-//     spawnShell 注入面可测；owner 失活子存活——R-5，收割 = 显式 delete）；
-//   · 投递 = 信封直投子壳 ipc（A6 统一载体；requestId 幂等 + ack fresh）；
-//   · sync/await = 终稿轮询（messages.jsonl 带 run 键的 agent 行 = 终稿，
-//     baseline 计数区分多轮新旧——200ms 轮询，零 watch 泄漏面）；
-//   · stop = 控制帧 interrupt（活跃 run 收束 interrupted，实体保留）；
-//   · 防自激：任务信封 budget = 2（子 run 一次 + 回信线余量；子壳回信
-//     budget-1 由 conversation postReply 既有语义承担）。
-// 子壳模型恒 mock provider（preview 药丸形态；真 provider 归 cutover 恒等门，
-// M5 会话裁同款）。
+// subagent = 本壳内的任务会话（cr-1396 E2 铸子路径退役后单形态）：
+//   · spawn = 配置快照落 sessions/<uuid>/session.json + 委派域账本开卷
+//     + conv.deliver 投本壳（per-门：与父的 1v1 会话互不阻塞）；
+//   · send/await/stop/answer 全走 conversation 服务面（同壳同进程）；
+//   · 存量铸子（E2 前的 sub- 词形 children 域）只读：list / 读历史 / delete 归档。
 // ============================================================
-import { spawn as childSpawn } from 'node:child_process';
 import { widenToolsForGating } from 'ac-agents';
-import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { materializeChild, listChildIds, readAgentConfig, readPluginConfigsAt, childIsArchived, ARCHIVED_FILE, writePluginConfigAt, resolveToolNames } from 'ac-agents-core';
-import { readGlobalAuth, readAgentAuth, deriveChildAuth } from 'ac-auth-core';
+import { listChildIds, readAgentConfig, readPluginConfigsAt, childIsArchived, ARCHIVED_FILE, writePluginConfigAt, resolveToolNames } from 'ac-agents-core';
+import { isSingleSessionId, metaSessionsDir, userMetaFile, readLedger, readDomainFacts, type RunFactsV2 } from 'ac-ledger';
 import { fitInstalledRows, type RowDescriptor } from 'ac-rowset-core';
-import { filterSpawnTools, convInheritOf, spawnChildConfigOf } from './inherit.ts';
-import { makeEnvelope, deliver, readActivationLock, IpcClient, manageRoundTrip, waitForShellReady, type DeliverResult, type RendezvousPaths, type Envelope } from 'ac-envelope-core';
-import { runAddress } from 'ac-core-utils';
-import { readLedger, readJournal } from 'ac-ledger';
+import { filterSpawnTools, convInheritOf } from './inherit.ts';
+import { deliver, issueConversationId, IpcClient, type RendezvousPaths, type Envelope } from 'ac-envelope-core';
 
 import type { ToolResult } from 'ac-tools';
 
@@ -54,35 +42,12 @@ export interface SubagentRowOptions {
   dataRoot: string;
   /** 本壳 agent id（父） */
   agentId: string;
-  /** 子壳 boot 入口与 catalog（boot 装配显式注入——preview 标准路径） */
-  bootFile: string;
   catalogFile: string;
-  /** 父壳活装配行集（cr-1022 批4：bootShell 装配产物注入——spawn 词面与子
-   * 物化定义拷贝不查静态目录；bootGraph/行集校准同源事实） */
+  /** 父壳活装配行集（cr-1022 批4：bootShell 装配产物注入——spawn 词面不查静态目录） */
   shellRows: RowDescriptor[];
-  /** 子壳 spawn 注入面（测试替身）；缺省 = 真子进程 */
-  spawnShell?: SpawnShellFn;
-  /** 邮局地址（子壳跨壳回信线；缺席 = 直投形态） */
+  /** 邮局地址（D4 target 形态：任务会话登记走宿主服务帧；缺席 = 直投形态降级） */
   postOfficeAddress?: string;
 }
-
-/** 子壳进程操作面（真 spawn / 测试替身同构——进程 IO 注入） */
-export interface ShellProcess {
-  pid: number;
-  /** 投递信封（ipc 直投；回执 = ack 帧 {ack, fresh}） */
-  deliver(env: Envelope): Promise<{ fresh: boolean }>;
-  /** 控制帧（stdin 行协议——interrupt/bench） */
-  control(frame: Record<string, unknown>): Promise<unknown>;
-  /** 优雅收割 */
-  shutdown(): Promise<void>;
-  /** 进程退出订阅 */
-  onExit(cb: (code: number | null, signal: string | null) => void): void;
-  kill(): void;
-}
-export type SpawnShellFn = (args: {
-  dataRoot: string; parentId: string; childId: string;
-  bootFile: string; catalogFile: string; mockProvider: boolean; postOffice?: string;
-}) => ShellProcess;
 
 /** 子记录（list 面） */
 export interface SubagentEntry {
@@ -95,6 +60,29 @@ export interface SubagentEntry {
   exit?: { code: number | null; signal: string | null; aborted: boolean };
   /** 发起会话键（cr-738：list 会话域过滤——config 物化/inbox 信封回落；缺席 = 宿主直调/早期无键） */
   originConversation?: string;
+}
+
+/**
+ * 会话实例清单条目（cr-1369 B5 / D4 双向分向）——两类同面：
+ *   · child = 本壳亲生的子 Agent（铸子路径）；
+ *   · task  = 任务会话（既有端点开的 uuid session，D1 target 形态）。
+ * direction 表视角：'initiated'（我发起的）/ 'served'（他人向我开的）。
+ */
+export interface SessionInstanceEntry {
+  id: string;
+  kind: 'child' | 'task';
+  direction: 'initiated' | 'served';
+  /** 子 Agent 名称（仅 kind='child'） */
+  name?: string;
+  /** 对端（task：发起方/服务方；child：无） */
+  partnerId?: string;
+  /** 发起会话键（child：spawn 时的 replyConversation） */
+  originSessionId?: string;
+  task: string;
+  /** 徽章词汇：running | done | error | timeout | stopped | idle */
+  displayStatus: string;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 /** 终稿回执（sync/await 面） */
@@ -147,44 +135,52 @@ export interface SubagentChildBrief {
 
 function sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
 
+/** 存量子会话目录回落（cr-1365 B1）：子域 sessions/ 下既有目录取 mtime 最新者
+ * （无目录 = 新子，返回 undefined 交铸造）。 */
+function legacySessionDirOf(childDir: string): string | undefined {
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(path.join(childDir, 'sessions'), { withFileTypes: true }); } catch { return undefined; }
+  let best: { name: string; mtime: number } | undefined;
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    let mtime = 0;
+    try { mtime = fs.statSync(path.join(childDir, 'sessions', e.name)).mtimeMs; } catch { continue; }
+    if (best === undefined || mtime > best.mtime) best = { name: e.name, mtime };
+  }
+  return best?.name;
+}
+
 export class ShellSubagentService extends Service {
   static inject = ['tools'];
 
   private dataRoot: string;
   private agentId: string;
-  private bootFile: string;
   private catalogFile: string;
   private shellRows: RowDescriptor[];
-  private spawnShell: SpawnShellFn;
+  /** 邮局地址（D4 target 形态：任务会话登记走宿主服务帧；缺席 = 直投形态降级） */
   private postOfficeAddress: string | undefined;
-  private children = new Map<string, ShellProcess>();
-  private childMeta = new Map<string, { name?: string; busy: boolean; exited: boolean; exit?: { code: number | null; signal: string | null; aborted: boolean } }>();
+  /** 同壳任务 id 集（cr-1381 B）：本 shell 生命周期内确认过的 uuid——盘面判据的
+   *  快速短路面（isInProcessTask 仍以 session.json 为准，此集只为省 stat）。 */
+  private inProcessTasks = new Set<string>();
+  /** 当前 run 所在会话键（工具 execute 时记录——递归闸上溯用） */
+  private currentConversationId: string | undefined;
 
   constructor(ctx: Context, options: SubagentRowOptions) {
     super(ctx, 'subagents');
     this.dataRoot = options.dataRoot;
     this.agentId = options.agentId;
-    this.bootFile = options.bootFile;
     this.catalogFile = options.catalogFile;
     this.shellRows = options.shellRows;
-    this.spawnShell = options.spawnShell ?? defaultSpawnShell;
     this.postOfficeAddress = options.postOfficeAddress;
     this.registerTool();
-    // 提问 watch 面随服务卸载回收（注册即归属——cordis effect 代管）
-    this.ctx.effect(() => () => {
-      for (const handle of [...this.askWatchers.values()]) handle.close();
-      this.askWatchers.clear();
-    });
-    // boot 对账（cr-731）——conversation 行可能在 subagent 行之后装配（行序
-    // 依赖），有界重试直到会话面可用（cr-733；execute 首调仍是最后兜底）。
-    this.ensureReconciled();
   }
 
   /** 生存盘点：用于收件侧识别「本壳子 Agent」——**含已退出者**（句柄 ∪
    * 磁盘物化清单），回信不得降级成同名顶层端点（见父壳 conversation
    * postReply 的子 Agent 直投面，cr-710）。 */
   ownsChild(childId: string): boolean {
-    return this.children.has(childId) || listChildIds(this.dataRoot, this.agentId).includes(childId);
+    return listChildIds(this.dataRoot, this.agentId).includes(childId) // 存量铸子（只读）
+      || this.isInProcessTask(childId); // 同壳任务（cr-1381 B）
   }
 
   /** 子 Agent 回信直投（cr-862 盘面会合）：在管句柄走既有 ipc 连接；
@@ -193,16 +189,11 @@ export class ShellSubagentService extends Service {
    * 都不可达 = false（调用方丢弃，不走邮局，防宿主按裸子 id 拉起同 id
    * 的幽灵顶层身份）。 */
   async deliverToChild(childId: string, env: Envelope): Promise<boolean> {
-    const proc = this.children.get(childId);
-    if (proc !== undefined) {
-      try { await proc.deliver(env); } catch { return false; }
-      this.markSettled(childId); // 父回信 = 子壳上一轮已终稿（忙态随帧回落）
-      return true;
-    }
+    // cr-1396 E2：无在管句柄——只对存量铸子做盘面会合（活锁直投；锁缺席/
+    // 陈锁落子域 inbox 信等人，不拉起——cr-710 防幽灵语义）。同壳任务不经此面。
+    if (this.isInProcessTask(childId)) return false;
     const out = await deliver(this.childPaths, env);
-    if (out.channel !== 'direct') return false; // 离线信封已落子域 inbox（信等人）——回信直投面不拉起（cr-710 防幽灵语义）
-    this.markSettled(childId);
-    return true;
+    return out.channel === 'direct';
   }
 
   /** 子域目录（物化域单源——boot 影子形态同款路径代数） */
@@ -210,19 +201,32 @@ export class ShellSubagentService extends Service {
     return path.join(this.dataRoot, 'agents', this.agentId, 'children', childId);
   }
 
+  /** 同壳任务判据（cr-1381 B）：短任务 = 本壳内的一个 uuid 会话，不起子进程、
+   *  不铸身份。盘面判据 = sessions/<uuid>/session.json 的 origin 为 'subagent'
+   *  （spawn 时写快照，recordSessionOrigin 首见固化保持）——换代/重启后自然
+   *  成立，不依赖内存集。内存集只是同 run 内的快速否定面。 */
+  private isInProcessTask(id: string): boolean {
+    if (this.inProcessTasks.has(id)) return true;
+    if (!isSingleSessionId(id)) return false;
+    try {
+      const unit = readPluginConfigsAt(path.join(this.dataRoot, 'agents', this.agentId, 'sessions', id)).session as
+        | { origin?: unknown } | undefined;
+      return unit?.origin === 'subagent';
+    } catch { return false; }
+  }
+
+
   /** 会合寻址面（盘面会合 §一）：children 域路径代数——锁在物化域根，
-   *  inbox 落 sessions/<parent~child>/（对桶目录，与子壳账本同址域）。 */
+   *  inbox 落 sessions/<uuid>/（会话身份 = 发起方铸造的 uuid，随信封携带；
+   *  子壳账本同址域。cr-1365 B1：pairKey 父~子 键退役）。 */
   private get childPaths(): RendezvousPaths {
     return {
       agentDirOf: (childId) => this.childDirOf(childId),
-      sessionDirOf: (childId) => path.join(this.childDirOf(childId), 'sessions', this.agentId + '~' + childId),
+      sessionDirOf: (childId) => this.sessionDirOf(childId),
     };
   }
 
   /** 子 id 铸造（主线同款词表） */
-  private newChildId(): string {
-    return 'sub-' + Math.random().toString(36).slice(2, 8);
-  }
 
   /** 变更通知（subagents/updated——boot 旁带成前端帧，面板清单刷新唯一源） */
   private notify(childId: string, action: 'spawned' | 'started' | 'settled' | 'stopped' | 'removed'): void {
@@ -231,9 +235,9 @@ export class ShellSubagentService extends Service {
 
   /** 变更后投影（SubagentChangeInfo——task/runs 从子域账本统计） */
   infoOf(childId: string): SubagentChangeInfo {
-    const meta = this.childMeta.get(childId);
-    const proc = this.children.get(childId);
     const dir = this.sessionDirOf(childId);
+    const running = this.isInProcessTask(childId)
+      && (this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined)?.isRunActive?.(childId) === true;
     let task = '';
     let runs = 0;
     let createdAt = 0;
@@ -251,9 +255,9 @@ export class ShellSubagentService extends Service {
     return {
       id: childId,
       parentId: this.agentId,
-      name: meta?.name ?? '',
-      status: meta?.exited === true || proc === undefined ? 'exited' : 'ready',
-      displayStatus: meta?.busy === true ? 'running' : (meta?.exit?.aborted === true ? 'error' : (meta?.exited === true ? 'stopped' : (runs > 0 ? 'done' : 'idle'))),
+      name: '',
+      status: this.isInProcessTask(childId) ? 'ready' : 'exited',
+      displayStatus: running ? 'running' : (this.isInProcessTask(childId) ? (runs > 0 ? 'done' : 'idle') : 'stopped'),
       task,
       runs,
       createdAt,
@@ -276,30 +280,184 @@ export class ShellSubagentService extends Service {
    * 归档子拒绝（cr-856：ownsChild 对归档者维持 true 是迟到回信防线，
    * 非任务受理面）。 */
   async send(id: string, opts: { parentId: string; text: string; mode?: string; conversationId?: string }): Promise<{ delivered: string; info: SubagentChangeInfo }> {
-    if (!this.ownsChild(id) || childIsArchived(this.dataRoot, this.agentId, id)) throw new Error('子 Agent 不在管理面：' + id);
+    if (!this.ownsChild(id) || this.archivedOf(id)) throw new Error('子 Agent 不在管理面：' + id);
     const mode = opts.mode === 'steer' || opts.mode === 'next-run' || opts.mode === 'sync' ? opts.mode : 'async';
     const out = await this.sendOp(id, opts.text, mode, 0, opts.conversationId, undefined);
     return { delivered: out.delivered ? 'started' : 'deduped', info: this.infoOf(id) };
   }
 
-  /** 物化 + 拉起（R-5：物化即快照——父此后改配置不传播）。
+  /**
+   * spawn target 分流（cr-1368 B4 / D1 用户裁决）：`target` 在场 = 向**既有端点**
+   *（既有 Agent / 预设如 `__standard__`）开新 uuid session 并投首信——
+   * 不铸身份、不物化、不派生授权（target 是注册表既有身份）：
+   *   · `name` / `tools` 对 target 形态无承载面（身份名 / 行集是 agent 级）——
+   *     与 target 同传即 fail-loud，不静默忽略；
+   *   · `system` = per-session 覆写（cr-1363：不失效、不改身份）——随
+   *     session.register 落 meta/sessions，服务方 run 装配时替换 CALLER 前缀、
+   *     静音 PERSONA 段；
+   *   · 原语归位 = conversation `deliver` 的 uuid + `replyConversation` +
+   *     `meta.origin` 组合（D1 明示），subagent 工具的 target 分支只是调用方。
+   * 无 target = 同壳任务（cr-1396 E2 后唯一路径）。
+   */
+  private async spawnToTarget(input: {
+    target: string; task: string; system?: string; waitMs?: number;
+    replyConversation?: string; signal?: AbortSignal;
+  }): Promise<{ childId: string; reply?: SubagentReply }> {
+    // 注册面校验：既有 Agent（含预设 id——两者同类，注册面即真相）
+    const agents = this.ctx.get('agents', false) as { has(id: string): boolean } | undefined;
+    if (agents?.has(input.target) !== true) {
+      throw new Error('target Agent 不存在或未注册：' + input.target + '（target 须为既有 Agent 或预设 id；要新建子身份请勿传 target）');
+    }
+    if (input.target === this.agentId) {
+      throw new Error('target 不得为本 Agent 自身（向自己开任务会话会形成自激回环）');
+    }
+    // 递归闸（D1/B4.4）：发起链端点查重 + 深度上限
+    this.assertSpawnChain(input.target);
+    const conversation = this.ctx.get('conversation', false) as
+      | { deliver(agentId: string, message: string, options?: { conversationId?: string; sender?: string; source?: string; replyConversation?: string; meta?: Record<string, unknown>; budget?: number }): Promise<unknown> }
+      | undefined;
+    if (conversation === undefined) throw new Error('conversation 行未装——target 形态无投递面');
+    // 会话身份由发起方铸造（issueConversationId 签发单源——不新增铸词）
+    const uuid = issueConversationId();
+    // D4 发起方登记：元信息由发起方经宿主服务帧落盘（发起方 = 元信息写者）
+    await this.registerTaskSession({ uuid, target: input.target, system: input.system });
+    const deliverP = conversation.deliver(input.target, input.task, {
+      conversationId: uuid,
+      sender: this.agentId,
+      source: 'agent',
+      ...(input.replyConversation !== undefined ? { replyConversation: input.replyConversation } : {}),
+      // system 文本随信封 meta 跨壳（cr-1380 A1 修 B4 断链：此前只落宿主
+      // meta/sessions，服务方壳 session.json 读面拿不到）；systemOverride 标记
+      // 保留（PERSONA 静音——服务方壳读面命中后同样会置）
+      meta: { origin: 'task', ...(input.system !== undefined ? { systemOverride: true, system: input.system } : {}) },
+    });
+    this.notifyTargetSpawned(uuid, input.target);
+    if (input.waitMs === undefined || input.waitMs <= 0) {
+      void deliverP.catch((err: unknown) => {
+        this.ctx.logger.warn('[subagent] target 任务投递失败（' + input.target + '/' + uuid + '）: ' + String(err));
+      });
+      return { childId: uuid };
+    }
+    const out = await deliverP as { kind?: string; result?: { text?: string } } | undefined;
+    const text = out?.result?.text;
+    return { childId: uuid, ...(typeof text === 'string' && text !== '' ? { reply: { childId: uuid, text } } : {}) };
+  }
+
+  /** 任务会话登记（D4）：经宿主服务帧 session.register 落 meta/sessions/<uuid>.json。
+   *  无服务帧面（CLI 直连/宿主行缺席）= 降级跳过（清单面缺席，会话本身照常工作）。 */
+  private async registerTaskSession(input: { uuid: string; target: string; system?: string }): Promise<void> {
+    if (this.postOfficeAddress === undefined) return; // 无宿主服务帧面（CLI 直连）——降级：清单面缺席，会话本身照常
+    const client = new IpcClient();
+    try {
+      await client.connect(this.postOfficeAddress);
+      await client.serviceCall('session.register', {
+        id: input.uuid,
+        agentId: input.target,
+        origin: 'agent:' + this.agentId,
+        participants: [this.agentId, input.target],
+        ...(input.system !== undefined ? { system: input.system } : {}),
+      });
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[subagent] 任务会话登记失败（' + input.uuid + '）: ' + String(err));
+    } finally {
+      client.close(); // 每次独立连接发毕即关（cr-656 防换代死连接）
+    }
+  }
+
+  /** 任务会话变更通知（subagents/updated——前端面板刷新；id = 会话 uuid）。 */
+  private notifyTargetSpawned(uuid: string, target: string): void {
+    this.ctx.emit('subagents/updated', {
+      id: uuid, parentId: this.agentId, name: target, status: 'ready',
+      displayStatus: 'running', task: '', runs: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false,
+    } satisfies SubagentChangeInfo, 'spawned');
+  }
+
+  /** 递归闸（cr-1368 B4.4）：链 = 本会话的 session.json 读出的发起链。
+   *  A 在 B 发起的 session 内再 spawn C → 链 [B, A]，target=C 不在链上 → 放行；
+   *  A→B→A 链上重复 → 拒。深度上限缺省 1（settings['subagent'].maxDepth 可开）。 */
+  private assertSpawnChain(target: string): void {
+    const chain = this.spawnChain();
+    const maxDepth = this.maxDepth();
+    if (chain.length >= maxDepth) {
+      throw new Error('任务会话递归深度超限（链 ' + [...chain, this.agentId].join(' → ') + '，上限 ' + maxDepth +
+        '）——如需更深的委托链，由运营者在 Agent 设置里调高 settings[\'subagent\'].maxDepth');
+    }
+    if (chain.includes(target)) {
+      throw new Error('任务会话链已含端点 ' + target + '（链 ' + [...chain, this.agentId].join(' → ') + ' → ' + target +
+        '）——递归委托会形成环，拒绝');
+    }
+  }
+
+  /** 本会话（若自身是任务会话）的发起链：读本 Agent sessions/<本会话>/session.json
+   *  的 origin=agent:<发起方> 逐级上溯。user 发起的会话 = 链底（[user, 本 Agent]）。 */
+  private spawnChain(): string[] {
+    const chain: string[] = [];
+    let cursor: string | undefined = this.currentConversationId;
+    let guard = 0;
+    while (cursor !== undefined && guard++ < 16) {
+      const origin = this.readOriginOfSession(cursor);
+      if (origin === undefined || !origin.startsWith('agent:')) break;
+      const parent = origin.slice('agent:'.length);
+      if (parent === '' || chain.includes(parent)) break; // 环/畸形——停止上溯（断言侧仍会拒）
+      chain.push(parent);
+      cursor = this.conversationOfAgent(parent);
+    }
+    return chain;
+  }
+
+  /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 1）。 */
+  private maxDepth(): number {
+    const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, key?: string): unknown } | undefined;
+    const raw = agents?.settingsOf?.(this.agentId, 'subagent');
+    const v = raw !== null && typeof raw === 'object' ? (raw as { maxDepth?: unknown }).maxDepth : undefined;
+    return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+  }
+
+  /** 会话元信息 origin（任务会话的发起方标记）；读不到 = undefined。 */
+  private readOriginOfSession(conversationId: string): string | undefined {
+    try {
+      const unit = readPluginConfigsAt(path.join(this.dataRoot, 'agents', this.agentId, 'sessions', conversationId)).session as { origin?: unknown } | undefined;
+      return typeof unit?.origin === 'string' && unit.origin !== '' ? unit.origin : undefined;
+    } catch { return undefined; }
+  }
+
+  /** 某 Agent 当前在跑的任务会话键（递归闸上溯用——缺省无，保守取 undefined 断链）。 */
+  private conversationOfAgent(_agentId: string): string | undefined {
+    return this.currentConversationId;
+  }
+
+  /** spawn 入口（cr-1396 E2：铸子路径退役，恒走同壳——短任务 = 本壳内 uuid 会话 + 一次 run）。
    * replyConversation = 发起本次任务的会话键（工具调用所在的 user⇄agent
-   * 会话）：随任务信封带给子壳，子壳终稿回信原样带回——父壳据此把完成
-   * 回执投回发起会话（而不是唤醒父⇄子对桶再跑一轮，cr-711）。sync/带
-   * waitMs 的调用不设——结果由工具返回值直接交付，无需二次唤醒。 */
+   * 会话）：同壳任务的完成回执据它投回发起会话；sync/带 waitMs 的调用不设
+   * ——结果由工具返回值直接交付，无需二次唤醒。 */
   async spawnOp(input: {
     name?: string; system?: string; task: string;
     tools?: string[]; waitMs?: number; replyConversation?: string; signal?: AbortSignal;
   }): Promise<{ childId: string; reply?: SubagentReply; filtered?: string[] }> {
-    const childId = this.newChildId();
     const parent = readAgentConfig(this.dataRoot, this.agentId, { catalogFile: this.catalogFile });
     if (parent === null) throw new Error('父 agent 配置缺席：' + this.agentId);
-    // cr-1022 批4：父授权投影 = 组合读正清单 ∪ installed（行 id 词形）；
-    // 词面 = 父壳活装配行集（bootShell 注入——readCatalog 静态目录依赖退役）
+    return this.spawnInProcess(input, parent);
+  }
+
+  /**
+   * 同壳任务 spawn（cr-1381 B / subagent-in-process-plan §2）：短任务 =
+   * 本壳内的一个 uuid 会话 + 一次 run。**不起子进程、不铸身份、不写 children/**：
+   *
+   *   1. 配置快照落 sessions/<uuid>/session.json（R-5 物化即快照——父此后改
+   *      配置/授权不传播；run 装配经 conv.effectiveConfigOf 收窄）
+   *   2. 委派方账本开卷 delegations/<uuid>/（「我把什么任务委派给了谁」视角）
+   *   3. conv.deliver 投本壳（per-门：uuid 独立门，与父的 1v1 会话互不阻塞）
+   *
+   * 授权不高于父：工具面经 filterSpawnTools 过滤，档位经 runAccess（cr-947
+   * 只升不降）——无独立 auth.json 可写（子授权派生随铸子退役）。
+   */
+  private async spawnInProcess(
+    input: { name?: string; system?: string; task: string; tools?: string[]; waitMs?: number; replyConversation?: string; signal?: AbortSignal },
+    parent: ReturnType<typeof readAgentConfig> & object,
+  ): Promise<{ childId: string; reply?: SubagentReply; filtered?: string[] }> {
     const shellRowIds = new Set(this.shellRows.map((r) => r.id));
     const installedIds = fitInstalledRows(this.dataRoot, 'shell', this.agentId).rows.map((r) => r.id);
     const parentRowIds = new Set([...(resolveToolNames(parent.rows) ?? []), ...installedIds]);
-    // spawn ⊆ 授权投影：过滤词表单源（inherit.ts——cr-616/762/763 判据收拢）
     let tools: string[] | undefined;
     let filtered: string[] | undefined;
     if (input.tools !== undefined) {
@@ -307,9 +465,7 @@ export class ShellSubagentService extends Service {
       tools = granted;
       if (rejected.length > 0) filtered = rejected;
     }
-    // 会话设置继承面（cr-753 单源化）：ctx 解析在服务层，映射判据在 inherit.ts。
-    // cr-1083 conv-scope 批2：model 继承读换 effective（无人桶残值不传播）；
-    // cr-1082：access 继承面退役（子档位 = 沙箱常量，full 经父的门）
+    // 会话设置继承面（与铸子路径同源）
     const convSettings = this.ctx.get('convSettings', false) as
       | { effective(id: string): Record<string, string> }
       | undefined;
@@ -317,80 +473,115 @@ export class ShellSubagentService extends Service {
       ? convSettings.effective(input.replyConversation)
       : {};
     const inherit = convInheritOf(convOf);
-    // cr-758 工作区锚点继承：发起会话挂载工作区时（singles「挂载即基准」），
-    // 子会话键 parent~sub-x 是新对桶——singles 无记录，锚点结构上到不了
-    // 子壳（相对路径/bash cwd/提示词 [工作目录] 回落 files/<sub-id>）。快照
-    // 进子 config settings.security.workdir：物化即快照（R-5 同构），经
-    // WorkspaceShim 沙箱基准的显式 workdir 层（主线 ac-workspace 同序）
-    // 全消费面闭环。workspace 能力缺席/未挂载 = 不写（子保持专用空间）。
     const workspace = this.ctx.get('workspace', false) as
       | { conversationWorkspaceRoot?(cid?: string): string | null | undefined }
       | undefined;
     const anchor = workspace?.conversationWorkspaceRoot?.(input.replyConversation);
-    // 模型继承（cr-759）：生效模型覆盖 = 同一份 conv-settings 读取
     const modelOverride = typeof convOf.model === 'string' && convOf.model !== '' ? convOf.model : undefined;
-    // 子 config 快照单源（inherit.ts——六处内联拼装收拢，cr-856）
-    const childConfig = spawnChildConfigOf({
-      parent,
+
+    const conversation = this.ctx.get('conversation', false) as
+      | {
+        deliver(agentId: string, message: string, options?: Record<string, unknown>): Promise<unknown>;
+        writeSessionSnapshot(uuid: string, snap: {
+          origin?: string; system?: string; tools?: string[]; model?: string; name?: string;
+          workdir?: string; levels?: Record<string, string | boolean>;
+          approval?: 'allow-sandbox' | 'allow-full' | 'ask' | 'deny' | 'allow';
+        }): void;
+      }
+      | undefined;
+    if (conversation === undefined) throw new Error('conversation 行未装——同壳任务无投递面');
+    const ledger = this.ctx.get('ledger', false) as
+      | { openDelegation(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean> }
+      | undefined;
+
+    const uuid = issueConversationId();
+    // ① 配置快照（含 origin='subagent' —— isInProcessTask 的盘面判据）
+    conversation.writeSessionSnapshot(uuid, {
+      origin: 'subagent',
       ...(tools !== undefined ? { tools } : {}),
-      ...(tools === undefined ? { effectiveRows: [...parentRowIds] } : {}),
-      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(modelOverride !== undefined ? { model: modelOverride } : {}),
       ...(input.system !== undefined ? { system: input.system } : {}),
-      inherit,
-      ...(typeof anchor === 'string' && anchor !== '' ? { workdirAnchor: anchor } : {}),
-      ...(modelOverride !== undefined ? { modelOverride } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(typeof anchor === 'string' && anchor !== '' ? { workdir: anchor } : {}),
+      ...(inherit.browserLevel !== undefined ? { levels: { browser: inherit.browserLevel } } : {}),
+      ...(inherit.approval !== undefined ? { approval: inherit.approval } : {}), // cr-1393：审批继承
     });
-    materializeChild(this.dataRoot, this.agentId, childId, childConfig, {
-      shellRows: this.shellRows,
-    });
-    // 子授权层物化（R-5 物化即快照 + spawn ⊆ 投影）：父投影快照内联 grants，
-    // 此后父授权变更不传播（M6.5 deriveChildAuth 接线——cr-527）。子壳门读
-    // 自己域 auth.json（children 不做运行时投影）。
-    const childAuth = deriveChildAuth({
-      childId,
-      parentId: this.agentId,
-      parentEnv: {
-        global: readGlobalAuth(this.dataRoot),
-        agent: readAgentAuth(this.dataRoot, this.agentId) ?? undefined,
-        rowset: parentRowIds,
-      },
-      materializedAt: new Date().toISOString(),
-    });
-    const authFile = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId, 'auth.json');
-    fs.writeFileSync(authFile, JSON.stringify(childAuth, null, 2) + '\n', 'utf-8');
-    // 发起会话键物化（cr-731；cr-1004 批2 迁单元文件 origin.json——会话恢复
-    // 键非装配面）：重启后提问通知的注入目标从盘恢复——convOf 是内存态，
-    // 父壳换代即蒸发。
-    if (input.replyConversation !== undefined) {
-      const childDir = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId);
+    this.inProcessTasks.add(uuid);
+    // ② 委派方账本开卷（先于投递——委派面事实先落）
+    if (ledger !== undefined) {
       try {
-        writePluginConfigAt(childDir, 'origin', { originConversation: input.replyConversation });
-      } catch { /* 物化失败——盘读面自然缺席，注入回落 convOf */ }
+        await ledger.openDelegation(uuid, [this.agentId, this.agentId], 'self', {
+          role: 'agent',
+          content: input.task,
+          agent_id: this.agentId,
+          requestId: 'deleg-' + uuid,
+          uuid,
+          ...(input.replyConversation !== undefined ? { replyTo: input.replyConversation } : {}),
+        });
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[subagent] 委派账本开卷失败（' + uuid + '）：' + String(err));
+      }
     }
-    this.spawnProcess(childId, input.name); // 拉起单源（cr-862——与 owner 重拉同构）
-    this.notify(childId, 'spawned');
-    if (input.replyConversation !== undefined) this.convOf.set(childId, input.replyConversation);
-    if (input.task === '') return { childId, ...(filtered !== undefined ? { filtered } : {}) };
+    this.notifyInProcessSpawned(uuid, input.name);
+    // ③ 投本壳（sender = 自身 → 走 receiveEnvelope 链，per-门独立）
     const waitMs = input.waitMs ?? 0;
-    const out = await this.sendOp(childId, input.task, waitMs > 0 ? 'sync' : 'async', waitMs, input.replyConversation, input.signal);
-    return { childId, ...(out.reply !== undefined ? { reply: out.reply } : {}), ...(filtered !== undefined ? { filtered } : {}) };
+    const deliverP = conversation.deliver(this.agentId, input.task, {
+      conversationId: uuid,
+      sender: this.agentId,
+      source: 'agent',
+      ...(input.replyConversation !== undefined ? { replyConversation: input.replyConversation } : {}),
+      meta: { origin: 'subagent' },
+    });
+    if (waitMs <= 0) {
+      void deliverP.catch((err: unknown) => {
+        this.ctx.logger.warn('[subagent] 同壳任务投递失败（' + uuid + '）：' + String(err));
+      });
+      return { childId: uuid, ...(filtered !== undefined ? { filtered } : {}) };
+    }
+    const out = await deliverP as { kind?: string; result?: { text?: string } } | undefined;
+    const text = out?.result?.text;
+    return { childId: uuid, ...(typeof text === 'string' && text !== '' ? { reply: { childId: uuid, text } } : {}), ...(filtered !== undefined ? { filtered } : {}) };
   }
 
-  /** 任务信封（budget = 2：子 run 一次 + 回信线余量；replyConversation
-   * 随 payload 往返——子壳 postReply 原样回带，父壳据此把完成回执投回
-   * 发起会话，cr-711。cr-1082：access 随信下发退役——子档位 = 沙箱
-   * 常量，full 经父的门〔父 run 内工具调用各自过闸〕） */
-  private taskEnvelope(childId: string, text: string, replyConversation?: string): Envelope {
-    return makeEnvelope({
-      uuid: this.agentId + '~' + childId,
-      requestId: 'sub-' + crypto.randomUUID(),
-      sender: this.agentId,
-      to: childId,
-      kind: 'message',
-      budget: 2,
-      payload: { text, ...(replyConversation !== undefined ? { replyConversation } : {}) },
-    });
+  /** 归档标识统一判定（cr-1382 C）：铸子看 children/<id>/，同壳任务看
+   *  delegations/<uuid>/ 或 sessions/<uuid>/（deleteOp 两域都写）。 */
+  private archivedOf(id: string): boolean {
+    if (childIsArchived(this.dataRoot, this.agentId, id)) return true;
+    const deleg = path.join(this.dataRoot, 'agents', this.agentId, 'delegations', id, ARCHIVED_FILE);
+    const sess = path.join(this.dataRoot, 'agents', this.agentId, 'sessions', id, ARCHIVED_FILE);
+    return fs.existsSync(deleg) || fs.existsSync(sess);
   }
+
+  /** 委派域清单（cr-1382 C）：delegations/ 下的 <uuid>/——我发起的同壳任务。
+   *  归档者（archived.json 在场）隐去（与 children 面同语义，cr-712）。 */
+  private listDelegationIds(): string[] {
+    const root = path.join(this.dataRoot, 'agents', this.agentId, 'delegations');
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
+    return entries
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map((e) => e.name)
+      .filter((id) => !fs.existsSync(path.join(root, id, ARCHIVED_FILE)))
+      .sort();
+  }
+
+  /** 委派任务的文本（委派首行 content——「我把什么任务派给了谁」） */
+  private delegationTaskOf(uuid: string): string {
+    try {
+      const rows = readLedger(path.join(this.dataRoot, 'agents', this.agentId, 'delegations', uuid)).rows;
+      const first = rows.find((r) => typeof r.content === 'string' && r.content !== '');
+      return first?.content ?? '';
+    } catch { return ''; }
+  }
+
+  /** 同壳任务 spawn 通知（复用 subagents/updated 帧——前端清单零改动） */
+  private notifyInProcessSpawned(uuid: string, name?: string): void {
+    this.ctx.emit('subagents/updated', {
+      id: uuid, parentId: this.agentId, name: name ?? uuid, status: 'running',
+      displayStatus: 'running', task: '', runs: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false,
+    }, 'spawned');
+  }
+
 
   /**
    * 投递消息。mode 的父侧语义：sync = 阻塞等新终稿；async/steer/next-run
@@ -408,31 +599,59 @@ export class ShellSubagentService extends Service {
     childId: string, message: string, mode: 'async' | 'sync' | 'steer' | 'next-run', waitMs = 0,
     replyConversation?: string, signal?: AbortSignal,
   ): Promise<{ delivered: boolean; reply?: SubagentReply }> {
-    if (!this.ownsChild(childId) || childIsArchived(this.dataRoot, this.agentId, childId)) {
+    if (!this.ownsChild(childId) || this.archivedOf(childId)) {
       throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
     }
-    const baseline = this.settledCount(childId);
-    const meta = this.childMeta.get(childId);
-    const proc = meta?.exited === true ? undefined : this.children.get(childId);
-    const syncWait = mode === 'sync' || waitMs > 0;
-    const envelope = this.taskEnvelope(childId, message, syncWait ? undefined : replyConversation);
-    const deliverP = (async (): Promise<DeliverResult> => {
-      if (proc !== undefined) {
-        try { return { channel: 'direct', fresh: (await proc.deliver(envelope)).fresh }; }
-        catch { /* 死链（boot.ready 超时/连接断）——降级盘面会合 */ }
-      }
-      return deliver(this.childPaths, envelope);
-    })();
-    if (meta !== undefined) meta.busy = true;
-    this.notify(childId, 'started');
-    const ack = await deliverP;
-    if (ack.channel === 'inbox') this.reviveChild(childId); // 落盘即送达——owner 拉起子壳消费（cr-862）
-    if (syncWait) {
-      const reply = await this.awaitReply(childId, waitMs > 0 ? waitMs : 60_000, baseline, signal);
-      this.markSettled(childId);
-      return { delivered: true, ...(reply !== null ? { reply } : {}) };
+    // cr-1396 E2：铸子路径退役——同壳任务投递即 conv.deliver（per-门串行化 +
+    // 四模式由 conversation 状态机原生承担：async 立返 / sync 等 run 收束 /
+    // steer 注入活跃 run / next-run 排队，与 target 形态同一条链）。存量子
+    //（sub- 词形，E2 前铸的子壳进程）无运行面——只读历史，不可再派活。
+    if (!this.isInProcessTask(childId)) {
+      throw new Error('存量子 Agent（' + childId + '）为旧铸子路径产物，子壳进程已退役（cr-1396）——只能 list/读历史或 delete 收割；要继续其工作请 spawn 新任务');
     }
-    return { delivered: true };
+    return this.sendInProcess(childId, message, mode, waitMs, replyConversation, signal);
+  }
+
+  /**
+   * 同壳任务投递（cr-1382 C）：四模式映射到 conversation.deliver 的 DeliverOptions：
+   *   · async / sync → 普通入站（sync 由返回值交付结果）
+   *   · steer        → lane: 'next-step'（注入活跃 run 的下一步）
+   *   · next-run     → lane: 'next-turn'（本轮收束后独立成轮）
+   * 会话键 = 任务 uuid 本身（per-门：与父的 1v1 会话各有各的门，互不阻塞）。
+   */
+  private async sendInProcess(
+    uuid: string, message: string, mode: 'async' | 'sync' | 'steer' | 'next-run',
+    waitMs: number, replyConversation?: string, signal?: AbortSignal,
+  ): Promise<{ delivered: boolean; reply?: SubagentReply }> {
+    const conversation = this.ctx.get('conversation', false) as
+      | { deliver(agentId: string, message: string, options?: Record<string, unknown>): Promise<unknown> }
+      | undefined;
+    if (conversation === undefined) throw new Error('conversation 行未装——同壳任务无投递面');
+    const syncWait = mode === 'sync' || waitMs > 0;
+    const lane = mode === 'steer' ? 'next-step' : mode === 'next-run' ? 'next-turn' : undefined;
+    const p = conversation.deliver(this.agentId, message, {
+      conversationId: uuid,
+      sender: this.agentId,
+      source: 'agent',
+      ...(lane !== undefined ? { lane } : {}),
+      ...(!syncWait && replyConversation !== undefined ? { replyConversation } : {}),
+      meta: { origin: 'subagent' },
+    });
+    if (!syncWait) {
+      void p.catch((err: unknown) => {
+        this.ctx.logger.warn('[subagent] 同壳任务投递失败（' + uuid + '）：' + String(err));
+      });
+      return { delivered: true };
+    }
+    const baseline = this.settledCount(uuid);
+    const out = await p as { kind?: string; result?: { text?: string } } | undefined;
+    // deliver 直跑（非排队）时结果已在返回值——排队/steer 落空则轮询终稿
+    const direct = out?.result?.text;
+    if (typeof direct === 'string' && direct !== '') {
+      return { delivered: true, reply: { childId: uuid, text: direct } };
+    }
+    const reply = await this.awaitReply(uuid, waitMs > 0 ? waitMs : 60_000, baseline, signal);
+    return { delivered: true, ...(reply !== null ? { reply } : {}) };
   }
 
   /**
@@ -442,51 +661,6 @@ export class ShellSubagentService extends Service {
    * onExit 全套）。单飞次序（重拉 → 消费 inbox → 终稿回信）由子壳 boot 链
    * 自治——本面 fire-and-forget，sync 等待面照常轮询终稿。
    */
-  private reviveChild(childId: string): void {
-    const meta = this.childMeta.get(childId);
-    // 守卫判活句柄（非句柄存在）：崩溃子的死句柄仍在 children map——须让位重拉，
-    // 否则 inbox 落盘信无人消费（守卫误判「在管」）。活句柄在场 = 直投刚失败的
-    // 竞态窗，不双拉。
-    if (meta?.exited !== true && this.children.has(childId)) return;
-    this.children.delete(childId); // 死句柄出管
-    if (meta !== undefined) { meta.exited = false; meta.exit = undefined; meta.busy = true; }
-    this.spawnProcess(childId, meta?.name);
-    this.notify(childId, 'started');
-  }
-
-  /** 子壳进程拉起单源（spawnOp 首拉 / reviveChild 重拉同构）——句柄/meta/
-   *  提问 watch/退出钩子全套接线。 */
-  private spawnProcess(childId: string, name?: string): ShellProcess {
-    const proc = this.spawnShell({
-      dataRoot: this.dataRoot, parentId: this.agentId, childId,
-      bootFile: this.bootFile, catalogFile: this.catalogFile,
-      mockProvider: true,
-      ...(this.postOfficeAddress !== undefined ? { postOffice: this.postOfficeAddress } : {}),
-    });
-    this.children.set(childId, proc);
-    if (!this.childMeta.has(childId)) this.childMeta.set(childId, { name, busy: false, exited: false });
-    this.watchAsksOf(childId);
-    proc.onExit((code, signal) => {
-      const m = this.childMeta.get(childId);
-      const aborted = m?.busy === true;
-      if (m !== undefined) { m.exited = true; m.busy = false; m.exit = { code, signal, aborted }; }
-      this.closeAskWatch(childId);
-      this.notify(childId, 'settled');
-    });
-    return proc;
-  }
-
-  /**
-   * 子壳一轮收束（终稿出现 / 父回信直投——回信只发生在终稿之后）：忙态回落
-   * + settled 帧。此前只有 sync/stop/exit 清忙，async spawn 置忙后永不回落——
-   * 子 Agent 看板常亮 running（会话「看起来不结束」，cr-710）。
-   */
-  private markSettled(childId: string): void {
-    const meta = this.childMeta.get(childId);
-    if (meta === undefined || meta.busy !== true) return;
-    meta.busy = false;
-    this.notify(childId, 'settled');
-  }
 
   /** 等新终稿（baseline = 投递时的终稿数；超时 = null）。不在场 = 抛错
    *（fail-loud——同主线 await 对未知 id 的早期校验语义；换代后句柄面空
@@ -497,8 +671,22 @@ export class ShellSubagentService extends Service {
     if (!this.ownsChild(childId)) {
       throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
     }
+    // 查询语义（cr-1391 F5）：await 本质是「取当前结果」——已收束且无活跃 run
+    // 时直接返回**最新终稿**，不再只等「调用之后的新终稿」（tester 二测：父 run
+    // 被打断后再 await 全部 pending，只能 send 重问重复计费）。有活跃 run 走
+    // 原等待路径（baseline 机制不变）。
+    // 在跑判定（cr-1396 E2：只有同壳任务有运行面）：conversation per-门
+    const busy = (this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined)?.isRunActive?.(childId) === true;
+    if (!busy) {
+      const last = this.lastSettled(childId, this.sessionDirOf(childId), 0);
+      if (last !== null) return last;
+    }
+    return this.awaitReplyThenAsk(childId, timeoutMs, signal);
+  }
+
+  private async awaitReplyThenAsk(childId: string, timeoutMs: number, signal?: AbortSignal): Promise<SubagentReply | SubagentAsking | null> {
     const reply = await this.awaitReply(childId, timeoutMs, this.settledCount(childId), signal);
-    if (reply !== null) { this.markSettled(childId); return reply; }
+    if (reply !== null) return reply;
     // 等待落空（超时/中止）——子仍在等回答时优先回报 asking（比 pending 有信息量；
     // 终稿已在前一行优先返回，两态不冲突）
     return this.pendingAskOf(childId);
@@ -507,7 +695,12 @@ export class ShellSubagentService extends Service {
   /** 子域 pending 提问投影（盘读 children/<id>/interactions.jsonl——子进程
    * 持有自己的交互 store，父侧只读可见性；作答走 answerOp 控制帧）。 */
   private pendingAskOf(childId: string): SubagentAsking | null {
-    const file = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId, 'interactions.jsonl');
+    // 同壳任务（cr-1391 F6）：交互记录落 **agent 级**文件（子 run 在本壳跑，
+    // durableInteraction 行的 store 是 agents/<C>/interactions.jsonl），按 key=子 uuid
+    // 过滤——铸子路径才读 children/<id>/ 的子域 store
+    const file = this.isInProcessTask(childId)
+      ? path.join(this.dataRoot, 'agents', this.agentId, 'interactions.jsonl')
+      : path.join(this.dataRoot, 'agents', this.agentId, 'children', childId, 'interactions.jsonl');
     let text: string;
     try { text = fs.readFileSync(file, 'utf-8'); } catch { return null; }
     // last-wins per id：reply 追加 answered 行后同 id 的旧 pending 行不得再命中
@@ -515,7 +708,9 @@ export class ShellSubagentService extends Service {
     for (const line of text.split('\n')) {
       if (line.trim() === '') continue;
       try {
-        const r = JSON.parse(line) as { kind?: unknown; state?: unknown; id?: unknown; payload?: { questions?: unknown } | null };
+        const r = JSON.parse(line) as { kind?: unknown; state?: unknown; id?: unknown; key?: unknown; payload?: { questions?: unknown } | null };
+        // agent 级文件含本壳全部会话的交互——同壳任务只认 key=子 uuid 的记录
+        if (this.isInProcessTask(childId) && r.key !== childId) continue;
         if (typeof r.id === 'string') byId.set(r.id, r);
       } catch { /* 撕裂行跳过 */ }
     }
@@ -539,220 +734,157 @@ export class ShellSubagentService extends Service {
   }
 
   /** 子状态快照单源（引导返回）：await 落空 / send(sync) 步/超时等「无终稿」
-   *  返回的引导载荷——七态合成（优先级 archived > aborted > exited/detached
-   *  > asking > running > idle），各态带 hint 下一步。asking 先于 running：
-   *  挂起提问期间 busy 不回落（run 未收束），但「等回答」才是真状态。
-   *  各态附 progress 进度统计（journal 现算——steps/tokens/工具调用/
-   *  最近步龄），直观展示子确实在前进（防假 running 误判）。 */
+   *  返回的引导载荷。cr-1396 E2 后只有两类：同壳任务（七态合成见
+   *  inProcessBriefOf——archived > asking > running > idle + progress）与
+   *  存量铸子（无运行面：archived / exited 两态，只读历史或 delete 收割）。 */
   private childBriefOf(childId: string): SubagentChildBrief {
-    const progress = this.progressOf(childId);
-    const base = { settled_runs: this.settledCount(childId), progress };
-    if (childIsArchived(this.dataRoot, this.agentId, childId)) {
-      return { state: 'archived', ...base, hint: '子 Agent 已被 delete 收割（账本归档）——不可再 send/await；需要继续其工作请 spawn 新子。' };
+    if (this.isInProcessTask(childId)) return this.inProcessBriefOf(childId);
+    const settled_runs = this.settledCount(childId);
+    if (this.archivedOf(childId)) {
+      return { state: 'archived', settled_runs, hint: '子 Agent 已被 delete 收割（账本归档）——不可再 send/await；需要继续其工作请 spawn 新任务。' };
     }
-    const meta = this.childMeta.get(childId);
-    if (meta?.exit?.aborted === true) {
-      return { state: 'aborted', ...base, exit: meta.exit, hint: '子壳带任务异常退出（exit code=' + String(meta.exit.code) + ' signal=' + String(meta.exit.signal) + '）——任务未完成、无终稿；可 send 重发任务（自动重拉续会话）。' };
+    return { state: 'exited', settled_runs, hint: '存量子 Agent 为旧铸子路径产物（子壳进程已退役，cr-1396）——不可再 send/answer；可读历史或 delete 收割；要继续其工作请 spawn 新任务。' };
+  }
+
+  /**
+   * 同壳任务状态快照（cr-1390 F3 修）：无子壳进程，「在跑」判据换面——
+   *   · 在跑 = conversation 的 per-门活跃（isBusy(uuid)）；
+   *   · 进度 = 被委派方账本（sessions/<uuid>/messages.jsonl，v2 单文件）
+   *     经 readDomainFacts 归一：最后一个无 run-end 的 run = 当前 run，
+   *     其相位行数 / 计量 / 最近步时刻即进度。
+   * 铸子路径的 children 句柄 / childMeta / journal 判据对同壳任务全失效
+   * （此前恒报 'exited' + progress 全 0——tester 实测 F3）。
+   */
+  private inProcessBriefOf(uuid: string): SubagentChildBrief {
+    const settled = this.settledCount(uuid);
+    if (this.archivedOf(uuid)) {
+      return { state: 'archived', settled_runs: settled, hint: '任务已被 delete 收割（账本归档）——不可再 send/await；需要继续请 spawn 新任务。' };
     }
-    if (meta?.exited === true || this.children.get(childId) === undefined) {
-      if (readActivationLock(this.childDirOf(childId)) !== null) {
-        return { state: 'detached', ...base, hint: '父壳换代后子未接管（子可能仍在跑）——send/answer 会按活锁重连或 owner 重拉接管；确认无用可 delete 收割。' };
+    const facts = readDomainFacts(this.sessionDirOf(uuid), this.agentId);
+    // 当前 run = 最新 run（Map 插入序 = 文件序）
+    let current: RunFactsV2 | undefined;
+    for (const r of facts.runs.values()) current = r;
+    // 「在跑」判据 = conversation per-门活跃（首步之前即准）；盘面「最新 run
+    // 无 run-end」只是兜底（门已释放但收束行未落 = 极短窗口，按已收束处理）
+    const conversation = this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined;
+    const running = conversation?.isRunActive?.(uuid) === true;
+    let steps = 0; let tokens = 0; let toolCalls = 0; let lastStepAt: number | undefined;
+    let totalSteps = 0; let totalTokens = 0;
+    for (const r of facts.runs.values()) {
+      for (const [, m] of r.meters) {
+        const u = (m as { usage?: { total?: number; prompt?: number; completion?: number; steps?: number } }).usage;
+        if (u === undefined) continue;
+        const t = u.total ?? ((u.prompt ?? 0) + (u.completion ?? 0));
+        totalTokens += t; totalSteps += u.steps ?? 1;
+        if (r === current) { tokens += t; }
       }
-      return { state: 'exited', ...base, ...(meta?.exit !== undefined ? { exit: meta.exit } : {}), hint: '子壳已退出（正常结束或空闲自退）——await 不会再等到新终稿；send 会自动重拉子壳续会话（上下文在盘不丢）。' };
+      for (const ev of r.events) {
+        if (ev.kind === 'tool-call') { if (r === current) toolCalls++; }
+      }
+      if (r === current) steps = r.meters.size;
+      const lastTs = r.end?.ts ?? (r.events.at(-1) as { ts?: number } | undefined)?.ts;
+      if (r === current && typeof lastTs === 'number') lastStepAt = lastTs;
     }
-    const asking = this.pendingAskOf(childId);
+    const progress = { steps, total_steps: totalSteps, tokens, total_tokens: totalTokens, tool_calls: toolCalls,
+      ...(lastStepAt !== undefined ? { last_step_at: lastStepAt, since_last_step_ms: Date.now() - lastStepAt } : {}) };
+    const asking = this.pendingAskOf(uuid);
     if (asking !== null) {
-      return { state: 'asking', ...base, interaction_id: asking.interactionId, questions: asking.questions, hint: '子 Agent 已发起提问并挂起等待——用 action=answer 代答（answers 与 questions 顺序一致；单选传选项文本、多选传文本数组），不答它不会继续。' };
+      return { state: 'asking', settled_runs: settled, progress, interaction_id: asking.interactionId, questions: asking.questions,
+        hint: '任务已发起提问并挂起——用 action=answer 代答（无人值守场景下它会按 deadline 超时 fail-closed）。' };
     }
-    if (meta?.busy === true) {
-      // 步龄告警（假 running 识别）：运行中但距最近步行 >3min——疑似停滞
-      const sinceMs = progress?.since_last_step_ms;
-      const stalling = sinceMs !== undefined && sinceMs > 180_000
-        ? '注意：距最近一步已 ' + Math.round(sinceMs / 1000) + 's 无新步——疑似停滞（长工具调用也可能），可 stop 中止后重发或 delete 收割。' : '';
-      return { state: 'running', ...base, hint: '子 Agent 正在执行 run（尚未产出新终稿）——等完成通知自动到达即可，勿持续加大 timeout_s 干等（每次短超时查询确认在前进就行）；期间可推进不依赖它的独立工作，运行中勿 delete 收割（会中止未完成工作）。' + stalling };
+    if (running) {
+      return { state: 'running', settled_runs: settled, progress,
+        hint: '任务正在本壳执行（per-门独立，不阻塞父会话）——完成通知自动到达；可 stop 中止。' };
     }
-    return { state: 'idle', ...base, hint: '子 Agent 空闲（无活跃 run）——await 等不到新终稿；要继续工作用 send 派新任务，不再需要时 delete 收割。' };
+    return { state: 'idle', settled_runs: settled, progress,
+      hint: '任务已收束（无活跃 run）——await 等不到新终稿；要继续用 send 派新任务，不再需要时 delete 收割。' };
   }
 
-  /** 进度统计（子域 journal 现算——零新增记录通道）：当前 run = 最后一条
-   *  journal-settled 之后的步行（运行中实时增长，abort 无 settled 行时全量
-   *  步行归属当前 run）；会话累计 = Σ全部 settled.usage + 当前 run 步行。
-   *  token 取 total（缺席回落 prompt+completion）。 */
-  private progressOf(childId: string): SubagentChildBrief['progress'] {
-    const lines = readJournal(this.sessionDirOf(childId));
-    const now = Date.now();
-    let lastSettledIdx = -1;
-    let totalTokens = 0;
-    let totalSteps = 0;
-    for (let i = 0; i < lines.length; i++) {
-      const l = lines[i]!;
-      if (l.type === 'journal-settled') {
-        lastSettledIdx = i;
-        const u = l.usage;
-        if (u !== undefined) {
-          totalTokens += u.total ?? (u.prompt + u.completion);
-          totalSteps += u.steps;
-        }
-      }
-    }
-    let steps = 0;
-    let tokens = 0;
-    let toolCalls = 0;
-    let lastStepAt: number | undefined;
-    for (let i = lastSettledIdx + 1; i < lines.length; i++) {
-      const l = lines[i]!;
-      if (l.type !== 'journal-step') continue;
-      steps++;
-      const u = l.usage;
-      if (u !== undefined) tokens += u.total ?? (u.prompt + u.completion);
-      toolCalls += Array.isArray(l.toolCalls) ? l.toolCalls.length : 0;
-      if (typeof l.ts === 'number') lastStepAt = l.ts;
-    }
-    return {
-      steps,
-      total_steps: totalSteps + steps,
-      tokens,
-      total_tokens: totalTokens + tokens,
-      tool_calls: toolCalls,
-      ...(lastStepAt !== undefined ? { last_step_at: lastStepAt, since_last_step_ms: Math.max(0, now - lastStepAt) } : {}),
-    };
-  }
-
-  /** 代答子 Agent 的 pending 提问（cr-729）：在管子壳走 stdin 控制帧
-   * interaction-reply admin op——子侧 durableInteraction.reply → replied
-   * 事件 → 三态注入（忙步 steer / idle 挂起半边 / late-reply）全在子进程
-   * 内闭环，父零感知恢复语义。换管外子（cr-862）：deliver() 双层会合直投
-   * interactionReply 标记信封（收信面转 store.reply 同链）。落 inbox =
+  /** 代答子 Agent 的 pending 提问（cr-729）：恒走 interactionReply 信封
+   *（cr-1365 B1：控制帧 interaction-reply admin op 分支退役——在管/换管同一
+   * 信封协议，子壳收信面转 durableInteraction.reply → replied 事件 → 三态
+   * 注入全在子进程内闭环）。投递结构与 sendOp 同构：在管句柄直投，死链/
+   * 无句柄降级 deliver() 盘面会合。duplicate / not-found 在子侧 store 判，
+   * 信封单向——父侧 status 恒 'answered'（信封投出即返回）。落 inbox =
    * 挂起方（子进程）已死、代答无消费面——fail-loud（对齐 cr-736 文案面）。 */
   async answerOp(childId: string, answers: Array<string | string[] | null>, interactionId?: string): Promise<{ interactionId: string; status: string }> {
     const asking = this.pendingAskOf(childId);
     const id = interactionId !== undefined && interactionId !== '' ? interactionId : asking?.interactionId;
     if (id === undefined) throw new Error('子 Agent 无待答提问（answer 前可 await 查看 asking 状态）');
-    const proc = this.children.get(childId);
-    if (proc === undefined) {
-      if (readActivationLock(this.childDirOf(childId)) === null) {
-        throw new Error('子 Agent 不在管理面且无活锁（' + childId + '）——父壳换代后子未拉起：先 spawn 新子或 delete 收割');
-      }
-      const out = await deliver(this.childPaths, makeEnvelope({
-        uuid: this.agentId + '~' + childId,
-        requestId: 'sub-answer-' + crypto.randomUUID(),
-        sender: this.agentId,
-        to: childId,
-        kind: 'message',
-        budget: 0,
-        payload: { interactionReply: { id, answer: { answers } } },
-      }));
-      if (out.channel !== 'direct') {
-        throw new Error('子 Agent 活锁不可达（' + childId + '）——陈锁：先 spawn 新子或 delete 收割');
-      }
-      return { interactionId: id, status: 'answered' };
+    if (!this.ownsChild(childId)) throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
+    // cr-1391 F6 / cr-1396 E2：子 run 在本壳挂起等 durable 应答——**同进程同
+    // store，直接 reply**（不经信封绕圈：conv 收 interactionReply 也是转
+    // durableInteraction.reply，这里省掉那一跳）。replied 事件三态续走既有。
+    if (!this.isInProcessTask(childId)) {
+      throw new Error('存量子 Agent（' + childId + '）为旧铸子路径产物，无运行面可代答（cr-1396）');
     }
-    const out = await proc.control({
-      ctrl: 'admin', agentId: childId, op: 'interaction-reply', id,
-      answer: { answers },
-    }) as { status?: unknown } | null;
-    return { interactionId: id, status: typeof out?.status === 'string' ? out.status : 'answered' };
+    const durable = this.ctx.get('durableInteraction', false) as
+      | { reply(id: string, answer: unknown): unknown }
+      | undefined;
+    if (durable === undefined) throw new Error('durableInteraction 服务缺席——同壳任务无代答落点');
+    durable.reply(id, { answers });
+    return { interactionId: id, status: 'answered' };
   }
 
   // —— 子域提问推送（cr-730）：watch 发现新 pending ask → 注入父会话 ——
 
   /** 已通知的交互 id（防重投——watch 事件对同一 ask 可能多次触发） */
+  /** 已通知的交互 id（防重投） */
   private askNotified = new Set<string>();
-  /** 子域 watch 面childId → handle */
-  private askWatchers = new Map<string, { close(): void }>();
-  /** childId → 发起会话键（注入目标——execute 各 action 顺手记录） */
-  private convOf = new Map<string, string>();
   /** 发起会话键盘读缓存（只缓存命中——缺席可被懒回填后补） */
   private originCache = new Map<string, string>();
-  /** boot 对账是否已成功跑过一次（conversation 缺席时首调重试） */
-  private reconciled = false;
-  /** 对账重试链在场标记（防 execute 兜底与 boot 链叠加） */
-  private reconcileChain = false;
 
   /**
-   * 子域提问通知单源（cr-863）：盘 watch / childAsk 信封 / boot 对账三
-   * 通道汇入——askNotified 幂等门 → emit subagents/ask → 注入发起会话
-   * （steer 忙步 / deliver 空闲唤醒）。childAsk 信封（子壳 opened 事件
-   * 推送）断父壳换代后 watch 面蒸发窗（recovery-matrix S2）：事件比盘
-   * watch 快（opened 落盘即发 vs fs.watch 防抖 200ms），两通道同门不双发。
+   * 子域提问通知（cr-863 → cr-1396 E2 简化）：conversation 行收 interactionOpened
+   * 信封时调用（face.notifyChildAsk?.）。铸子退役后同壳任务的提问经父 await 直接
+   * 可见（cr-1391 F6），注入发起会话的链路已随 watch 面退役——本面只做幂等
+   * emit（UI 订阅 subagents/ask 仍可用）。
    */
   notifyChildAsk(childId: string, interactionId: string): void {
-    // 盘校验（cr-863）：childAsk 信封可能滞留 inbox 跨代重放——盘上非当前
-    // pending（已答/关闭/陈代提问）不通知；watch 通道同源恒过。提问载荷
-    // 以盘读为准（pendingAskOf 单源），信封不携带正文格式化职责。
     const asking = this.pendingAskOf(childId);
     if (asking === null || asking.interactionId !== interactionId) return;
     if (this.askNotified.has(interactionId)) return;
     this.askNotified.add(interactionId);
     this.ctx.emit('subagents/ask', asking);
-    this.injectAskNotice(childId, asking);
   }
 
-  /** 开启子域提问 watch（目录 watch——interactions.jsonl 首建与追加都触发；
-   * 防抖对齐 ac-webui-core watchLedger 同款形态）。幂等。 */
-  private watchAsksOf(childId: string): void {
-    if (this.askWatchers.has(childId)) return;
-    const dir = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId);
-    let timer: NodeJS.Timeout | null = null;
-    let watcher: fs.FSWatcher;
-    try {
-      watcher = fs.watch(dir, { persistent: false }, () => {
-        if (timer !== null) return;
-        timer = setTimeout(() => {
-          timer = null;
-          const asking = this.pendingAskOf(childId);
-          if (asking === null) return;
-          this.notifyChildAsk(childId, asking.interactionId);
-        }, 200);
-      });
-    } catch { /* 目录缺席（未物化即退出）——无 watch 面 */ return; }
-    watcher.on('error', () => { watcher.close(); this.askWatchers.delete(childId); });
-    this.askWatchers.set(childId, {
-      close: () => { if (timer !== null) clearTimeout(timer); watcher.close(); this.askWatchers.delete(childId); },
-    });
-  }
-
-  private closeAskWatch(childId: string): void {
-    this.askWatchers.get(childId)?.close();
-  }
-
-  /** 发起会话键记录（cr-738）：内存 convOf + 懒回填 config——存量子（spawn
-   * 时无键路径产生）在后续任一 action 触达时补键，origin 覆盖率逐步收敛。 */
+  /** 发起会话键记录（cr-738；cr-1367 B3）：originCache 是 origin.json 的懒回填
+   * 缓存。cr-1396 E2：同壳任务的发起会话键只在内存（快照 session.json 已带
+   * replyConversation，委派域 delegations/<uuid>/ 账本也是按发起方落盘）；存量子
+   * 在后续任一 action 触达时补写 origin.json（懒回填）。 */
   private noteOrigin(childId: string, conversationId: string): void {
-    this.convOf.set(childId, conversationId);
     if (this.originCache.get(childId) === conversationId) return;
-    const childDir = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId);
+    if (this.isInProcessTask(childId)) { this.originCache.set(childId, conversationId); return; }
+    const childDir = this.childDirOf(childId);
     try {
       const existing = this.readOriginConversation(childId);
-      if (existing !== undefined) {
-        this.originCache.set(childId, existing);
-        return;
-      }
-      // cr-1004 批2：会话恢复键住单元文件 origin.json（config.json 存量回落在读面）
+      if (existing !== undefined) { this.originCache.set(childId, existing); return; }
       writePluginConfigAt(childDir, 'origin', { originConversation: conversationId });
       this.originCache.set(childId, conversationId);
     } catch { /* 盘面缺席（未物化/损坏）——内存键仍生效 */ }
   }
 
-  /** 子域 config.json 的发起会话键（spawn 物化——重启后注入目标盘读恢复）。
-   * 回落（cr-732）：originConversation 是 cr-731 新物化字段，此前 spawn 的
-   * 历史子缺席——读子域各会话 inbox 任务信封的 payload.replyConversation
-   * （cr-711 起随任务信封持久化，历史子全有），零迁移覆盖。 */
+  /** 发起会话键（list 会话域过滤 cr-1197 / 存量读面）。同壳任务读快照 session.json。 */
   private originConversationOf(childId: string): string | undefined {
     const cached = this.originCache.get(childId);
     if (cached !== undefined) return cached;
-    const found = this.readOriginConversation(childId);
-    if (found !== undefined) this.originCache.set(childId, found); // 只缓存命中（后续 send 可补键）
+    let found: string | undefined;
+    if (this.isInProcessTask(childId)) {
+      try {
+        const unit = readPluginConfigsAt(path.join(this.dataRoot, 'agents', this.agentId, 'sessions', childId)).session as { replyConversation?: unknown } | undefined;
+        if (typeof unit?.replyConversation === 'string' && unit.replyConversation !== '') found = unit.replyConversation;
+      } catch { /* 快照缺席 */ }
+    } else {
+      found = this.readOriginConversation(childId);
+    }
+    if (found !== undefined) this.originCache.set(childId, found);
     return found;
   }
 
-  /** 子域发起会话键（spawn 物化——重启后注入目标盘读恢复）。读序：单元
-   * 文件 origin.json〔cr-1004 批2 主写面〕→ config.json 存量窗口 → 回落
-   * （cr-732）：originConversation 是 cr-731 新物化字段，此前 spawn 的
-   * 历史子缺席——读子域各会话 inbox 任务信封的 payload.replyConversation
-   * （cr-711 起随任务信封持久化，历史子全有），零迁移覆盖。 */
+  /** 存量铸子的发起会话键（盘读）：单元文件 origin.json → config.json 存量窗口 →
+   * 回落（cr-732）：读子域各会话 inbox 任务信封的 payload.replyConversation。 */
   private readOriginConversation(childId: string): string | undefined {
-    const childDir = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId);
+    const childDir = this.childDirOf(childId);
     const unit = readPluginConfigsAt(childDir).origin as { originConversation?: unknown } | undefined;
     if (unit !== undefined && typeof unit.originConversation === 'string' && unit.originConversation !== '') {
       return unit.originConversation;
@@ -760,7 +892,7 @@ export class ShellSubagentService extends Service {
     try {
       const cfg = JSON.parse(fs.readFileSync(path.join(childDir, 'config.json'), 'utf-8')) as { originConversation?: unknown };
       if (typeof cfg.originConversation === 'string' && cfg.originConversation !== '') return cfg.originConversation;
-    } catch { /* 物化域缺席——走 inbox 回落（同样缺席则 undefined） */ }
+    } catch { /* 物化域缺席 */ }
     let sessions: fs.Dirent[] = [];
     try { sessions = fs.readdirSync(path.join(childDir, 'sessions'), { withFileTypes: true }); } catch { return undefined; }
     for (const s of sessions) {
@@ -778,98 +910,14 @@ export class ShellSubagentService extends Service {
     }
     return undefined;
   }
-
-  /** 对账重试（cr-733）：conversation 服务可能晚于本行装配——boot 时拿
-   * 不到会话面则 500ms 重试（60s 上限）；execute 首调是补充触发。 */
-  private ensureReconciled(): void {
-    this.reconcilePendingAsks(); // 幂等（askNotified 防重发 + deliver 幂等键）
-    if (this.reconciled || this.reconcileChain) return;
-    this.reconcileChain = true; // 单链——execute 兜底与 boot 共用，不叠加计时器面
-    const t = setInterval(() => {
-      if (this.reconciled) { clearInterval(t); this.reconcileChain = false; return; }
-      this.reconcilePendingAsks();
-    }, 500);
-    if (typeof t.unref === 'function') t.unref();
-    // 上限：60s 后放弃（execute 首调仍是最后兜底）
-    const cap = setTimeout(() => { clearInterval(t); this.reconcileChain = false; }, 60_000);
-    if (typeof cap.unref === 'function') cap.unref();
-  }
-
-  /** boot/首次调用对账（cr-731）：物化子的 pending ask 补投通知——父壳
-   * 重启后 watcher/askNotified/convOf 全蒸发，未答提问不得成死信。deliver
-   * 携带幂等键，已投过的自动短路；重启仍未答的提问重投一次是期望语义。 */
-  private reconcilePendingAsks(): void {
-    const conversation = this.ctx.get('conversation', false);
-    for (const childId of listChildIds(this.dataRoot, this.agentId)) {
-      if (childIsArchived(this.dataRoot, this.agentId, childId)) continue;
-      // S2 断根（recovery-matrix P2，cr-863）：活锁在场且不在管（换代后活子
-      // 形态——askWatchers 蒸发，此后子的新提问对父不可见直到再次重启）
-      // → watch 重建（watch 只读盘 + emit，不依赖 conversation 就绪；注入
-      // 面缺席自然回落对账重试）。死子（无锁）不建——消费面无人，
-      // reviveChild 时 spawnProcess 会补建。
-      if (this.children.has(childId) === false
-        && readActivationLock(this.childDirOf(childId)) !== null) {
-        this.watchAsksOf(childId);
-      }
-      const asking = this.pendingAskOf(childId);
-      if (asking === null) continue;
-      if (!this.askNotified.has(asking.interactionId)) {
-        this.askNotified.add(asking.interactionId);
-        this.ctx.emit('subagents/ask', asking);
-      }
-      // 幂等键去重——已投过的自动短路；steer 优先（cr-736：忙 run 步边界
-      // 即时注入，系统通知不进 QueueDock 排队；空闲才 deliver 唤醒）
-      if (conversation !== undefined) this.injectAskNotice(childId, asking);
-    }
-    this.reconciled = conversation !== undefined; // 缺席 = 未投成——execute 首调重试
-  }
-
-  /** 通知正文（steer 注入与 deliver 同文——转录形状两路一致，单源防漂移） */
-  private askNoticeText(childId: string, asking: SubagentAsking): string {
-    const name = this.childMeta.get(childId)?.name ?? childId;
-    const qs = asking.questions
-      .map((q) => '- ' + q.question + (q.multi ? '（多选）' : '') + ': ' + q.options.map((o, j) => String.fromCharCode(65 + j) + '. ' + o).join('　'))
-      .join('\n');
-    return '[系统通知] 子 Agent ' + name + '（' + childId + '）发起提问并挂起等待（interaction ' + asking.interactionId + '）：\n'
-      + qs + '\n请用 subagent 工具 action=answer 代答（answers 与问题顺序一致）；若认为不该等待，也可明确答复它自行决断。';
-  }
-
-  /** 「收到子 Agent 提问」注入父会话：忙 run steer 步边界注入 / 空闲
-   * deliver 唤醒新 run——形态对齐 ask-questions 答案注入（同为事件驱动的
-   * 上下文到达，cr-730：父不再依赖轮询 await 盘读发现问题）。 */
-  private injectAskNotice(childId: string, asking: SubagentAsking): void {
-    const conv = this.convOf.get(childId) ?? this.originConversationOf(childId);
-    if (conv === undefined) return; // 宿主直调无发起会话——await 面仍可见
-    const handle = runAddress(this.agentId, conv);
-    const agentLoop = this.ctx.get('agentLoop', false) as
-      | { steer(h: string, m: { role: 'user'; content: string }, meta?: { sender?: string; source?: string }): boolean }
-      | undefined;
-    if (handle !== undefined && agentLoop !== undefined
-      && agentLoop.steer(handle, { role: 'user', content: this.askNoticeText(childId, asking) }, { sender: this.agentId, source: 'event' })) return;
-    this.deliverAskNotice(childId, asking);
-  }
-
-  /** 通知投递（持久幂等面）：requestId = ask-notice-<interactionId>——
-   * cr-250 .deliver-seen.json 跨重启去重；重放（boot 对账/投递失败重试）
-   * 同键自动短路。 */
-  private deliverAskNotice(childId: string, asking: SubagentAsking): void {
-    const conv = this.convOf.get(childId) ?? this.originConversationOf(childId);
-    if (conv === undefined) return;
-    const conversation = this.ctx.get('conversation', false) as
-      | { deliver(agentId: string, message: string, options?: Record<string, unknown>): Promise<unknown> }
-      | undefined;
-    if (conversation === undefined) return; // 会话行未装/未就绪——对账面稍后补投
-    void conversation.deliver(this.agentId, this.askNoticeText(childId, asking), {
-      sender: this.agentId, source: 'event', conversationId: conv,
-      requestId: 'ask-notice-' + asking.interactionId,
-    }).catch((err: unknown) => {
-      this.ctx.logger.warn('[subagent] 提问通知投递失败（' + asking.interactionId + '）: ' + String(err));
-    });
-  }
-
   private sessionDirOf(childId: string): string {
-    return path.join(this.dataRoot, 'agents', this.agentId, 'children', childId,
-      'sessions', this.agentId + '~' + childId);
+    // 同壳任务（cr-1381 B）：会话目录 = 本壳 agent 域的 sessions/<uuid>——
+    // run 在父壳里跑，账本落在被委派方域（ledger.sessionDirOf 同源）
+    if (this.isInProcessTask(childId)) return path.join(this.dataRoot, 'agents', this.agentId, 'sessions', childId);
+    // 存量铸子（E2 前的 sub- 词形）：只读面——取子域 sessions/ 最新目录（session.json
+    // 的 uuid 镀层随铸子退役；B1 前的子本就靠目录回落）
+    const dir = this.childDirOf(childId);
+    return path.join(dir, 'sessions', legacySessionDirOf(dir) ?? '');
   }
 
   private async awaitReply(childId: string, timeoutMs: number, baseline: number, signal?: AbortSignal): Promise<SubagentReply | null> {
@@ -882,20 +930,18 @@ export class ShellSubagentService extends Service {
       // 立返 null 让位——worker 停在本子调用 Promise 上够不到中止检查点，
       // 不理会则宽限后 terminate 成「worker 异常退出（code=1）」。
       if (signal?.aborted) return null;
-      const exit = this.childMeta.get(childId)?.exit;
-      if (exit?.aborted === true) {
-        // 子壳带任务硬退出（正常 stop/interrupt 由子壳落收束行，不进此处）：
-        // 终稿永不再出现——合成失败回执一次定性，等待方拿到确定结局。
-        return { childId, text: '⚠ 子代理进程异常退出（exit code=' + String(exit.code) + ' signal=' + String(exit.signal) + '），任务未完成、无终稿。可 send 重发任务或 delete 收割。' };
-      }
       if (Date.now() >= deadline) return null;
       await sleep(Math.min(200, Math.max(20, deadline - Date.now())));
     }
   }
 
-  /** 终稿行 = role agent + agent_id 本子 + 带 run 键（settle 专属；入站行无 run） */
+  /** 终稿行 = role agent + 带 run 键（settle 专属；入站行无 run）。
+   *  归属判据分形态（cr-1381 B）：铸子形态 = agent_id 是本子；同壳任务 =
+   *  run 在父壳里跑，终稿 agent_id 是**父自身**——该会话目录只装本任务，
+   *  故不按 agent_id 过滤。 */
   private settledRows(childId: string, dir: string): Array<{ content: string; run?: string }> {
-    return readLedger(dir).rows.filter((r) => r.role === 'agent' && r.agent_id === childId && typeof r.run === 'string' && r.run !== '');
+    const rows = readLedger(dir).rows.filter((r) => r.role === 'agent' && typeof r.run === 'string' && r.run !== '');
+    return this.isInProcessTask(childId) ? rows : rows.filter((r) => r.agent_id === childId);
   }
 
   private settledCount(childId: string): number {
@@ -912,18 +958,21 @@ export class ShellSubagentService extends Service {
    * conversationId 给定（cr-738 域；cr-1197 收紧）= 严格匹配：只列该会话派生的
    * 子（无会话键条目退出缺省面——跨会话/无键经 all 管理或按 id 触达）；undefined = 全量。 */
   listOp(conversationId?: string): SubagentEntry[] {
-    const ids = new Set<string>([...this.children.keys(), ...listChildIds(this.dataRoot, this.agentId)]);
-    const entries: SubagentEntry[] = [...ids].sort().filter((childId) => this.children.has(childId) || !childIsArchived(this.dataRoot, this.agentId, childId)).map((childId): SubagentEntry => {
-      const proc = this.children.get(childId);
-      const meta = this.childMeta.get(childId);
+    const ids = new Set<string>([
+      ...listChildIds(this.dataRoot, this.agentId), // 存量铸子（只读）
+      ...this.listDelegationIds(), // 同壳任务（委派域）
+    ]);
+    const entries: SubagentEntry[] = [...ids].sort().filter((childId) => !this.archivedOf(childId)).map((childId): SubagentEntry => {
       const origin = this.originConversationOf(childId);
+      const inProc = this.isInProcessTask(childId);
+      const running = inProc
+        && (this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined)?.isRunActive?.(childId) === true;
       return {
         childId,
-        ...(meta?.name !== undefined ? { name: meta.name } : {}),
-        status: meta?.exited === true || proc === undefined ? 'exited' : 'ready',
-        pid: proc?.pid ?? -1,
-        busy: meta?.busy ?? false,
-        ...(meta?.exit !== undefined ? { exit: meta.exit } : {}),
+        // cr-1396 E2：无进程——同壳任务恒 'ready'（活的会话），存量铸子恒 'exited'
+        status: inProc ? 'ready' : 'exited',
+        pid: -1,
+        busy: running,
         ...(origin !== undefined ? { originConversation: origin } : {}),
       };
     });
@@ -933,15 +982,132 @@ export class ShellSubagentService extends Service {
       || e.originConversation === conversationId);
   }
 
+  /**
+   * 会话实例清单（cr-1369 B5 / D4 双向分向）：同一 Agent 域下既有「我发起的」
+   * 又有「我服务的」会话——两向同面不同过滤。
+   *
+   *   · 我发起的 = 经宿主登记的 meta/sessions 条目（origin = agent:<本 Agent>）
+   *     ∪ children 域存量（铸子路径——本壳亲生的子天然属发起方；旧 origin.json
+   *     时也按发起方投影，`sub-` 词形退役为历史条目）；
+   *   · 我服务的 = 本 Agent sessions/ 的 uuid 桶中，session.json origin 为
+   *     agent:<其他>（既非 viewer 也非本 Agent）——即他人向我开的任务会话；
+   *   · undefined = 全部（两向并集，去重）。
+   */
+  listSessions(direction?: 'initiated' | 'served'): SessionInstanceEntry[] {
+    const out = new Map<string, SessionInstanceEntry>();
+    const wantInitiated = direction === undefined || direction === 'initiated';
+    const wantServed = direction === undefined || direction === 'served';
+    if (wantInitiated) {
+      // ① 登记面（meta/sessions 中 origin = agent:本 Agent）
+      for (const m of this.readRegisteredTaskSessions()) {
+        if (m.origin !== 'agent:' + this.agentId) continue;
+        const partner = m.participants?.find((p) => p !== this.agentId);
+        out.set(m.id, {
+          id: m.id, kind: 'task', direction: 'initiated',
+          ...(partner !== undefined ? { partnerId: partner } : {}),
+          task: m.title ?? '', displayStatus: this.taskStatusOf(m.id),
+          ...(m.createdAt !== undefined ? { createdAt: Date.parse(m.createdAt) || 0 } : {}),
+          ...(m.updatedAt !== undefined ? { updatedAt: Date.parse(m.updatedAt) || 0 } : {}),
+        });
+      }
+      // ② 同壳任务（cr-1382 C）：delegations/<uuid>/ 即「我发起的委派」——
+      //    tasks 面词（delegation）与被委派方 sessions/<uuid>/ 分域，不重不漏
+      for (const uuid of this.listDelegationIds()) {
+        out.set(uuid, {
+          id: uuid, kind: 'task', direction: 'initiated',
+          task: this.delegationTaskOf(uuid),
+          displayStatus: this.taskStatusOf(uuid),
+        });
+      }
+      // ③ children 域存量（本壳亲生的子 = 我发起的；sub- 词形退役为历史条目）
+      for (const e of this.listOp()) {
+        out.set(e.childId, {
+          id: e.childId, kind: 'child', direction: 'initiated',
+          ...(e.name !== undefined ? { name: e.name } : {}),
+          ...(e.originConversation !== undefined ? { originSessionId: e.originConversation } : {}),
+          task: this.infoOf(e.childId).task,
+          displayStatus: this.infoOf(e.childId).displayStatus,
+          createdAt: this.infoOf(e.childId).createdAt,
+          updatedAt: this.infoOf(e.childId).updatedAt,
+        });
+      }
+    }
+    if (wantServed) {
+      // ③ 本 Agent sessions/ uuid 桶中由他人（agent:<other>）发起的任务会话
+      for (const m of this.readServedTaskSessions()) {
+        const partner = m.origin.startsWith('agent:') ? m.origin.slice('agent:'.length) : undefined;
+        out.set(m.id, {
+          id: m.id, kind: 'task', direction: 'served',
+          ...(partner !== undefined ? { partnerId: partner } : {}),
+          task: m.title ?? '', displayStatus: this.taskStatusOf(m.id),
+          ...(m.createdAt !== undefined ? { createdAt: Date.parse(m.createdAt) || 0 } : {}),
+          ...(m.updatedAt !== undefined ? { updatedAt: Date.parse(m.updatedAt) || 0 } : {}),
+        });
+      }
+    }
+    return [...out.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  }
+
+  /** 登记面条目（meta/sessions/*.json，含 origin/participants/title） */
+  private readRegisteredTaskSessions(): Array<{ id: string; origin?: string; participants?: string[]; title?: string; createdAt?: string; updatedAt?: string }> {
+    const dir = metaSessionsDir(this.dataRoot);
+    let names: string[] = [];
+    try { names = fs.readdirSync(dir); } catch { return []; }
+    const out: Array<{ id: string; origin?: string; participants?: string[]; title?: string; createdAt?: string; updatedAt?: string }> = [];
+    for (const n of names) {
+      if (!n.endsWith('.json') || n.startsWith('.')) continue;
+      const id = n.slice(0, -5);
+      if (!isSingleSessionId(id)) continue;
+      try {
+        const raw = JSON.parse(fs.readFileSync(userMetaFile(this.dataRoot, id), 'utf-8')) as Record<string, unknown>;
+        out.push({
+          id,
+          ...(typeof raw.origin === 'string' ? { origin: raw.origin } : {}),
+          ...(Array.isArray(raw.participants) ? { participants: raw.participants.filter((p): p is string => typeof p === 'string') } : {}),
+          ...(typeof raw.title === 'string' ? { title: raw.title } : {}),
+          ...(typeof raw.createdAt === 'string' ? { createdAt: raw.createdAt } : {}),
+          ...(typeof raw.updatedAt === 'string' ? { updatedAt: raw.updatedAt } : {}),
+        });
+      } catch { /* 损坏条目跳过 */ }
+    }
+    return out;
+  }
+
+  /** 服务面条目（本 Agent sessions/ 的 uuid 桶，session.json origin = agent:<他人>） */
+  private readServedTaskSessions(): Array<{ id: string; origin: string; title?: string; createdAt?: string; updatedAt?: string }> {
+    const root = path.join(this.dataRoot, 'agents', this.agentId, 'sessions');
+    let names: string[] = [];
+    try { names = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
+    const out: Array<{ id: string; origin: string; title?: string; createdAt?: string; updatedAt?: string }> = [];
+    for (const id of names) {
+      if (!isSingleSessionId(id)) continue;
+      const origin = this.readOriginOfSession(id);
+      if (origin === undefined || !origin.startsWith('agent:') || origin === 'agent:' + this.agentId) continue;
+      out.push({ id, origin });
+    }
+    return out;
+  }
+
+  /** 任务会话状态（盘读：本 Agent 域账本有终稿 → done；无行 → idle）。 */
+  private taskStatusOf(sessionId: string): string {
+    const dir = path.join(this.dataRoot, 'agents', this.agentId, 'sessions', sessionId);
+    try {
+      const rows = readLedger(dir).rows;
+      const settled = rows.filter((r) => r.role === 'agent' && r.agent_id === this.agentId && typeof r.run === 'string' && r.run !== '');
+      return settled.length > 0 ? 'done' : 'idle';
+    } catch { return 'idle'; }
+  }
+
   /** stop：活跃 run 中止（控制帧 interrupt——实体保留可续 send） */
   async stopOp(childId: string): Promise<{ stopped: boolean }> {
-    const proc = this.children.get(childId);
-    if (proc === undefined) return { stopped: false };
-    const out = await proc.control({ ctrl: 'interrupt' }) as { interrupted?: boolean };
-    const meta = this.childMeta.get(childId);
-    if (meta !== undefined) meta.busy = false;
+    // 同壳任务（cr-1382 C）：conv.interrupt(uuid)——per-门 AbortController，
+    // 只停本会话的 run，父的 1v1 与其他任务照跑
+    // cr-1396 E2：铸子路径退役——存量子无运行面，stop 无事可做
+    if (!this.isInProcessTask(childId)) return { stopped: false };
+    const conv = this.ctx.get('conversation', false) as { interrupt(conversationId?: string): boolean } | undefined;
+    const stopped = conv?.interrupt(childId) === true;
     this.notify(childId, 'stopped');
-    return { stopped: out.interrupted === true };
+    return { stopped };
   }
 
   /** delete：收割（shutdown + 归档标识——cr-712 改物理删除为归档：子域账本
@@ -949,15 +1115,28 @@ export class ShellSubagentService extends Service {
    * 归档子仍在物化清单（ownsChild 维持 true）——迟到回信直投落空即弃，
    * 不走邮局〔防幽灵顶层身份，cr-710 语义保持〕。） */
   async deleteOp(childId: string): Promise<{ deleted: boolean }> {
-    this.closeAskWatch(childId);
-    const proc = this.children.get(childId);
-    if (proc !== undefined) {
-      await proc.shutdown().catch(() => proc.kill());
-      this.children.delete(childId);
+    // 同壳任务（cr-1382 C）：先停 run（在跑则中断），再归档两域——委派方
+    // 与被委派方账本都留档（审计回放），清单按 archived.json 隐去
+    if (this.isInProcessTask(childId)) {
+      const conv = this.ctx.get('conversation', false) as { interrupt(conversationId?: string): boolean } | undefined;
+      conv?.interrupt(childId);
+      const stamp = JSON.stringify({ archivedAt: new Date().toISOString() }, null, 2) + '\n';
+      for (const dir of [
+        path.join(this.dataRoot, 'agents', this.agentId, 'delegations', childId),
+        path.join(this.dataRoot, 'agents', this.agentId, 'sessions', childId),
+      ]) {
+        try {
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, ARCHIVED_FILE), stamp, 'utf-8');
+        } catch { /* 目录缺席/不可写——归档标识尽力 */ }
+      }
+      this.inProcessTasks.delete(childId);
+      this.notify(childId, 'removed');
+      return { deleted: true };
     }
-    const meta = this.childMeta.get(childId);
-    if (meta !== undefined) { meta.exited = true; meta.busy = false; }
-    const archiveDir = path.join(this.dataRoot, 'agents', this.agentId, 'children', childId);
+    // 存量铸子（cr-1396 E2：无进程可 shutdown）——只归档 children 域
+    if (!this.ownsChild(childId)) throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
+    const archiveDir = this.childDirOf(childId);
     fs.mkdirSync(archiveDir, { recursive: true });
     fs.writeFileSync(
       path.join(archiveDir, ARCHIVED_FILE),
@@ -967,11 +1146,9 @@ export class ShellSubagentService extends Service {
     // 空工作区顺手回收（cr-754）：子 Agent 的 files/<sub-id> 由垫片懒建，
     // 纯只读任务留下空目录物种——归档收割时 rmdir（仅空目录可删：非空 =
     // 子留有产出文件，保留不动）。
-    try {
-      fs.rmdirSync(path.join(this.dataRoot, 'files', childId));
-    } catch { /* 非空/缺席——保留不动 */ }
+    try { fs.rmdirSync(path.join(this.dataRoot, 'files', childId)); } catch { /* 非空/缺席 */ }
     this.ctx.emit('subagents/updated', {
-      id: childId, parentId: this.agentId, name: meta?.name ?? '', status: 'exited',
+      id: childId, parentId: this.agentId, name: '', status: 'exited',
       displayStatus: 'stopped', task: '', runs: 0, createdAt: 0, updatedAt: Date.now(), deleted: true,
     } satisfies SubagentChangeInfo, 'removed');
     return { deleted: true };
@@ -992,8 +1169,9 @@ export class ShellSubagentService extends Service {
         properties: {
           action: { type: 'string', enum: ['spawn', 'send', 'await', 'answer', 'status', 'list', 'stop', 'delete'], description: '操作（status = 零等待查单个子 Agent 状态快照：state + progress 进度 + hint）' },
           task: { type: 'string', description: '[spawn] 首条任务消息，需完整自包含（子 Agent 看不到你的会话）——把内容完整写进本参数，不要请转交式截断。任务的角色定位/专业人设/输出约束放 system 参数（固化人设，勿混进 task）。长文本产出类任务的输出约束建议写明：完整结果写入指定文件、回复只给路径+要点（长回复会被截断）。省略则仅创建不启动，之后用 send 发首条' },
-          name: { type: 'string', description: '[spawn] 子 Agent 名称' },
-          tools: { type: 'array', items: { type: 'string' }, description: '[spawn] 子 Agent 可用的工具名清单（须是你有权分派的能力的子集，越权名会被过滤；subagent/run_code 一律拒绝——子 Agent 不能再派子孙/再开编排层）。缺省不传 = 继承你的工具面；传空数组 [] = 纯推理子 Agent' },
+          name: { type: 'string', description: '[spawn] 子 Agent 名称（仅铸子路径——与 target 同传即报错：身份名是 agent 级）' },
+          tools: { type: 'array', items: { type: 'string' }, description: '[spawn] 子 Agent 可用的**行 id**清单（如 fs-tools / shell-tools / math——不是工具名 read/pwsh；传工具名会按行集过滤掉并提示）。须是你有权分派的能力的子集，越权词会被过滤；subagent/run_code 一律拒绝——子 Agent 不能再派子孙/再开编排层。缺省不传 = 继承你的工具面；传空数组 [] = 纯推理子 Agent（零工具）。仅铸子路径——与 target 同传即报错（行集是 agent 级）' },
+          target: { type: 'string', description: '[spawn] 目标 = 既有 Agent id 或预设 id（如 __standard__）：向该端点开新会话并投首条任务，不新建身份（该 Agent 直接以自己的身份与人设服务）。与 name/tools 互斥；system 对 target 形态是**本会话专属的人格覆写**（不失效、不改该 Agent 的身份）' },
           system: { type: 'string', description: '[spawn] 子 Agent 的 system prompt（人设/行为约束）。传入即固化（跨轮/跨重启）并完全接管人格语义——不继承父 Agent 的人设与 persona 配置；缺省 = 继承父' },
           subagent_id: { type: 'string', description: '[send/await/answer/stop/delete] 目标子 Agent ID（spawn 返回的 subagent_id，可 list 查询；勿凭记忆复写）' },
           message: { type: 'string', description: '[send] 给该子 Agent 的消息内容（自包含，或基于该子 Agent 已有进展的追问/补充指示）——不是给其他 Agent 或用户发消息' },
@@ -1003,11 +1181,13 @@ export class ShellSubagentService extends Service {
           wait_time: { type: 'number', description: '[spawn] 正值 = 阻塞等首条任务终稿（秒；超时返回已转后台，结果稍后 await 查询）', minimum: 0 },
           query: { type: 'string', description: '[list] 按 id/名称子串过滤' },
           all: { type: 'boolean', description: '[list] true = 列全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的' },
+          direction: { type: 'string', enum: ['initiated', 'served'], description: '[list] 会话实例清单分向：initiated = 我发起的（子 Agent + 我向他人开的任务会话）；served = 他人向我开的任务会话。缺省按会话域列子 Agent' },
         },
         required: ['action'],
       },
       execute: async (args: Record<string, unknown>, call): Promise<ToolResult> => {
-        if (!this.reconciled) this.ensureReconciled(); // boot 时 conversation 行未装——首调兜底
+        // 当前会话键（递归闸上溯用——cr-1368 B4.4）
+        this.currentConversationId = typeof call.conversationId === 'string' && call.conversationId !== '' ? call.conversationId : undefined;
         const childOf = (): string => {
           const id = String(args.subagent_id ?? '');
           if (id === '') throw new Error('缺少 subagent_id（spawn 返回值；list 可查在场清单）');
@@ -1023,6 +1203,34 @@ export class ShellSubagentService extends Service {
             if (/[:：]["'』」]?$/.test(task) && task.length <= 60) {
               return { ok: false, error: 'task 疑似被截断（以冒号结尾）：' + task.slice(0, 40) + '…——引导语后的正文没有出现在 task 参数里。请把完整内容一并放进 task（子 Agent 看不到你的其他参数或会话）' };
             }
+            // target 形态（cr-1368 B4 / D1）：既有端点开新会话，不铸身份。
+            // name / tools 无承载面（身份名 / 行集是 agent 级）——同传 fail-loud，
+            // 不静默忽略。
+            const target = typeof args.target === 'string' && args.target.trim() !== '' ? args.target.trim() : undefined;
+            if (target !== undefined) {
+              if (args.name !== undefined) return { ok: false, error: 'target 与 name 不可同传：target 形态不新建身份（被调用 Agent 用自己的身份名）——要新建子身份请去掉 target' };
+              if (args.tools !== undefined) return { ok: false, error: 'target 与 tools 不可同传：target 形态的工具行集是该 Agent 的 agent 级配置——要指定工具面请去掉 target（铸子路径）' };
+              const tOut = await this.spawnToTarget({
+                target, task,
+                ...(typeof args.system === 'string' && args.system.trim() !== '' ? { system: args.system } : {}),
+                ...(Number(args.wait_time) > 0 ? { waitMs: Math.round(Number(args.wait_time) * 1000) } : {}),
+                ...(replyConversation !== undefined ? { replyConversation } : {}),
+              });
+              const tNotes: string[] = [];
+              if (tOut.reply === undefined) tNotes.push('已投递（未带 wait_time / 等待超时）——完成回执会自动回到本会话；也可用 await/list 主动查询');
+              return {
+                ok: true,
+                output: {
+                  subagent_id: tOut.childId,
+                  status: 'created',
+                  action: 'spawn',
+                  target,
+                  session_id: tOut.childId,
+                  ...(tNotes.length > 0 ? { note: tNotes.join('；') } : {}),
+                  ...(tOut.reply !== undefined ? { result: { text: tOut.reply.text } } : {}),
+                },
+              };
+            }
             const out = await this.spawnOp({
               ...(typeof args.name === 'string' && args.name.trim() !== '' ? { name: args.name.trim() } : {}),
               ...(typeof args.system === 'string' && args.system.trim() !== '' ? { system: args.system } : {}),
@@ -1033,7 +1241,7 @@ export class ShellSubagentService extends Service {
               ...(call.signal !== undefined ? { signal: call.signal } : {}),
             });
             const notes: string[] = [];
-            if (out.filtered !== undefined) notes.push('以下 tools 词未命中目录或不属你的行集，已过滤：' + out.filtered.join(', '));
+            if (out.filtered !== undefined) notes.push('以下 tools 词未命中你已装载的行、或不在你的授权行集内，已过滤（注意：tools 须填**行 id** 如 fs-tools，不是工具名 read/pwsh）：' + out.filtered.join(', '));
             if (out.reply === undefined) notes.push('已转后台（未带 wait_time / 等待超时）——完成后结果会自动回到本会话；也可用 await/list 主动查询');
             return {
               ok: true,
@@ -1093,27 +1301,46 @@ export class ShellSubagentService extends Service {
               childOf(), answers as Array<string | string[] | null>,
               typeof args.interaction_id === 'string' && args.interaction_id !== '' ? args.interaction_id : undefined,
             );
-            return { ok: true, output: { action: 'answer', ...out, note: '已作答——子 Agent 将自动继续（忙时步边界注入/挂起中即时续走）；终稿稍后 await 收取' } };
+            return { ok: true, output: { action: 'answer', ...out, note: '作答已投递（子侧 store 判重/判存——重复或过期作答不报错）——子 Agent 将自动继续（忙时步边界注入/挂起中即时续走）；终稿稍后 await 收取' } };
           }
           case 'status': {
             // 主动查状态（零等待）：childBriefOf 七态快照 + 进度统计 + name/pid
             //——await 落空/send 无回执的附属面独立成 action，随时可查不打扰。
             const childId = childOf();
             if (!this.ownsChild(childId)) throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
-            const meta = this.childMeta.get(childId);
             return {
               ok: true,
               output: {
                 action: 'status',
                 subagent_id: childId,
-                ...(meta?.name !== undefined ? { name: meta.name } : {}),
-                ...(this.children.get(childId) !== undefined ? { pid: this.children.get(childId)!.pid } : {}),
                 ...this.childBriefOf(childId),
               },
             };
           }
           case 'list': {
             const query = typeof args.query === 'string' ? args.query : '';
+            // cr-1369 B5（D4 双向分向）：direction = initiated（我发起的）/ served
+            //（他人向我开的任务会话）；缺省两向并集。all 保留为跨会话全量语义。
+            const direction = args.direction === 'initiated' || args.direction === 'served' ? args.direction : undefined;
+            if (direction !== undefined) {
+              const sessions = this.listSessions(direction)
+                .filter((e) => query === '' || e.id.includes(query) || (e.name ?? '').includes(query));
+              return {
+                ok: true,
+                output: {
+                  action: 'list', direction, total: sessions.length,
+                  sessions: sessions.map((e) => ({
+                    id: e.id, kind: e.kind, direction: e.direction,
+                    ...(e.name !== undefined ? { name: e.name } : {}),
+                    ...(e.partnerId !== undefined ? { partner_id: e.partnerId } : {}),
+                    ...(e.originSessionId !== undefined ? { origin_session: e.originSessionId } : {}),
+                    task: e.task, displayStatus: e.displayStatus,
+                    ...(e.createdAt !== undefined ? { createdAt: e.createdAt } : {}),
+                    ...(e.updatedAt !== undefined ? { updatedAt: e.updatedAt } : {}),
+                  })),
+                },
+              };
+            }
             // 会话域过滤（cr-738 域；cr-1197 收紧）：缺省只列当前会话派生的子；
             // all = 全量（跨会话与无键历史经 all 管理——防孤儿不进缺省面）
             const scope = args.all === true || typeof call.conversationId !== 'string' || call.conversationId === ''
@@ -1156,72 +1383,6 @@ export class ShellSubagentService extends Service {
 /** 品牌单映像 exe（cr-620/624：bin/AgentChat.exe 在场即用——supervisor/宿主/壳同映像，任务管理器折一行；缺席回落 node 本体）。
  * 测试环境恒回落 node（cr-621）：品牌副本是本机构建产物，DSH 类沙箱对未知镜像
  * exe 拒写 %TEMP%（EPERM 建激活锁）——vitest 数据根多在 tmpdir，品牌面只归产品宿主。 */
-const AGENTCHAT_EXE = (() => {
-  const p = path.join(path.resolve(fileURLToPath(new URL('../../../', import.meta.url))), 'bin', 'AgentChat.exe');
-  if (process.env.AGENTCHAT_NO_BRANDED_EXE === '1') return process.execPath; // cr-669 诊断档
-  return fs.existsSync(p) && process.env.VITEST === undefined ? p : process.execPath;
-})();
-
-/** 真 spawn：node --experimental-strip-types boot.ts --parent-id … --persist */
-const defaultSpawnShell: SpawnShellFn = (a) => {
-  const args = [
-    '--experimental-strip-types', a.bootFile,
-    '--data-root', path.resolve(a.dataRoot),
-    '--agent-id', a.childId,
-    '--parent-id', a.parentId,
-    '--catalog', path.resolve(a.catalogFile),
-    '--persist', 'true',
-    '--mock-provider', a.mockProvider ? '1' : '0',
-  ];
-  if (a.postOffice !== undefined) args.push('--post-office', a.postOffice);
-  // windowsHide（cr-724）：Windows 上 GUI 宿主 spawn 控制台映像会弹独立命令行
-  // 窗——用户随手关窗即杀子代理且无任何回执；仓库其余 spawn 点均已带，此处补齐。
-  // detached（cr-856，对齐 cr-642 orchestrate）：父壳退出（restart_shell/崩溃）
-  // 时不被 Windows Job 对象/控制台组连带杀灭——R-5「owner 失活子存活」不再
-  // 靠运气；stdio 收敛（cr-1130 批5）：stdin/stdout ignore——协议全量走
-  // 文件（锁/progress）与 manage 通道，无管道即无反压面；stderr inherit 诊断。
-  const child = childSpawn(AGENTCHAT_EXE, args, { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true, detached: true });
-  // 就绪判据 = 锁 + probeIpc 实连（cr-1129 批4：stdout boot.ready 行退役）
-  const childDir = path.join(path.resolve(a.dataRoot), 'agents', a.parentId, 'children', a.childId);
-  const waitReady = (): Promise<string> =>
-    waitForShellReady(childDir, 20_000).then((lock) => lock.transportHint);
-  let clientP: Promise<IpcClient> | null = null;
-  const clientOf = async (): Promise<IpcClient> => {
-    if (clientP === null) {
-      clientP = (async () => {
-        const client = new IpcClient();
-        await client.connect(await waitReady());
-        return client;
-      })();
-    }
-    return clientP;
-  };
-  return {
-    pid: child.pid ?? -1,
-    deliver: async (env) => {
-      const client = await clientOf();
-      const ack = await client.send(env) as { fresh?: boolean };
-      return { fresh: ack.fresh !== false };
-    },
-    // cr-1129 批4：控制面/关停恒走 manage 通道（hint 取自子壳锁，
-    // readActivationLock 同域单源；stdin/stdout 帧对已拆除）
-    control: (frame: Record<string, unknown>) => {
-      const lock = readActivationLock(childDir);
-      if (lock === null) return Promise.reject(new Error('子壳锁缺席——控制帧无面'));
-      return manageRoundTrip(lock.transportHint, frame, 20_000);
-    },
-    shutdown: () => new Promise<void>((res) => {
-      const lock = readActivationLock(childDir);
-      if (lock !== null) {
-        void manageRoundTrip(lock.transportHint, { ctrl: 'system', op: 'shutdown' }, 5_000).catch(() => { /* 帧丢失——kill 兜底 */ });
-      }
-      child.on('exit', () => res());
-      setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* 已退出 */ } }, 10_000).unref();
-    }),
-    onExit: (cb) => { child.on('exit', cb); },
-    kill: () => { try { child.kill('SIGKILL'); } catch { /* 已退出 */ } },
-  };
-};
 
 /** subagent 行工厂（boot rowAssemblers 装配） */
 export function makeSubagentRow(options: SubagentRowOptions): Plugin {

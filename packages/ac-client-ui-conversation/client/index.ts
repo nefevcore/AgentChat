@@ -169,7 +169,7 @@ export class ConversationService extends Service {
 
   /** singles 域：登记/摘除单个会话 presence（list/create/update 登记、delete 摘除）。
    *  cr-1120：只收 uuid 形键——knownSingles 是 routeDialog 的第一优先级
-   *  路由表，混入对桶键 'a~b'/子Agent 键 'sub_*' 会把对桶帧误路由进
+   *  路由表，混入对桶键 'a~b'/子 Agent id 会把对桶帧误路由进
    *  single 分区（unread 命中幻影分区不可清除）。服务端已按同谓词收口，
    *  此处为帧面第二道闸（幂等，双保险）。 */
   trackKnownSingle(id: string, removed = false): void {

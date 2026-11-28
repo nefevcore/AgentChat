@@ -14,9 +14,6 @@ export const UUID_KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 /** 群会话键前缀（运行面恒 g-；签发面是否强制属群行裁决，键库只判形） */
 export const GROUP_KEY_PREFIX = 'g-';
 
-/** 子 Agent 会话键前缀（ac-shell-subagent spawn 铸造） */
-export const SUB_KEY_PREFIX = 'sub_';
-
 /**
  * 键形判别联合（总函数返回值）——纯 shape，无 kind/scope 语义字段。
  * pair 携 left/right（两段拆分是语法事实）；plain = 其余任何串（裸 agent
@@ -26,14 +23,15 @@ export type KeyShape =
   | { shape: 'uuid'; id: string }
   | { shape: 'pair'; left: string; right: string }
   | { shape: 'group'; gid: string }
-  | { shape: 'sub'; id: string }
   | { shape: 'plain'; id: string };
 
 /**
  * 键形解析（总函数）：任何字符串都返回一档，无异常无 undefined。
- * 判序：uuid → 两段~（pair，段空落 plain）→ g- → sub_ → plain。
+ * 判序：uuid → 两段~（pair，段空落 plain）→ g- → plain。
  * 键面不可辨公理（cr-1213）：gid~member 群成员流与群 runAddress 同形，
- * 一律落 pair——名册语义问登记层，不问键面。
+ * 一律落 pair——名册语义问登记层，不问键面。子 Agent id 不设专档
+ *（cr-1364：铸造词 `sub-` 与旧判词 `sub_` 本就分裂，「是不是子」
+ * 归注册面 subagents.get 判定，键库不承载）。
  */
 export function parseKey(key: string): KeyShape {
   if (UUID_KEY_RE.test(key)) return { shape: 'uuid', id: key };
@@ -47,7 +45,6 @@ export function parseKey(key: string): KeyShape {
     return { shape: 'plain', id: key };
   }
   if (key.startsWith(GROUP_KEY_PREFIX)) return { shape: 'group', gid: key.slice(GROUP_KEY_PREFIX.length) };
-  if (key.startsWith(SUB_KEY_PREFIX)) return { shape: 'sub', id: key };
   return { shape: 'plain', id: key };
 }
 
@@ -59,9 +56,6 @@ export function isPairKey(key: string): boolean { return parseKey(key).shape ===
 
 /** 群键形 g-<gid> */
 export function isGroupKey(key: string): boolean { return parseKey(key).shape === 'group'; }
-
-/** 子 Agent 键形 sub_* */
-export function isSubKey(key: string): boolean { return parseKey(key).shape === 'sub'; }
 
 /**
  * 段成员资格（形状事实，非语义）：键含段 id（对键两端之一 / 群成员流右段）。

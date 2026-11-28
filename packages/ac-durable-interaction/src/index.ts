@@ -29,6 +29,7 @@ export function apply(ctx: Context, options: DurableInteractionRowOptions = {}) 
 }
 
 // 契约出口：域类型 + 事件目录类型增强 + 服务类
+export { NO_REPLY_TIMEOUT_MS } from './types.ts';
 export type {
   JsonValue,
   DurableInteractionState,

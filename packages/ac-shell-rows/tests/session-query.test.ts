@@ -35,6 +35,9 @@ class StubTools extends Service {
       return () => { this.tools.delete(tool.name); };
     }, 'tools.register(' + tool.name + ')');
   }
+  list(): ToolHandler[] {
+    return [...this.tools.values()];
+  }
   async call(name: string, args: Record<string, unknown>, call: { conversationId?: string; agentId?: string }) {
     const tool = this.tools.get(name);
     if (tool === undefined) throw new Error('工具未注册: ' + name);
@@ -100,7 +103,7 @@ async function boot() {
 describe('session-query 行（只搜自己）', () => {
   it('回放投影：summary 头 system + 自己 assistant / 对端 user（带 name）+ 机制行不入回放', async () => {
     const h = await boot();
-    expect([...h.tools.tools.keys()].sort()).toEqual(['grep_history', 'read_history']);
+    expect([...h.tools.tools.keys()].sort()).toEqual(['grep_history', 'read_history', 'system_status']); // cr-1353 加 system_status
     const r = await h.tools.call('read_history', {}, { conversationId: CONV, agentId: SELF }) as {
       ok: boolean; output: { total: number; messages: Array<{ index: number; role: string; name?: string; content: string }> };
     };
@@ -162,5 +165,48 @@ describe('session-query 行（只搜自己）', () => {
     const noctx = await h.tools.call('read_history', {}, {}) as { ok: boolean; error: string };
     expect(noctx.ok).toBe(false);
     expect(noctx.error).toMatch(/缺少会话上下文/);
+  });
+
+  describe('system_status（cr-1353）', () => {
+    it('all：runtime + assembly + sessions + context 四面齐备', async () => {
+      const h = await boot();
+      const r = await h.tools.call('system_status', {}, { conversationId: CONV, agentId: SELF }) as {
+        ok: boolean; output: {
+          runtime: { pid: number; uptime_seconds: number; memory: Record<string, number> };
+          assembly: { tool_count: number; tools: string[] };
+          count: number;
+          context: { replay_lines: number; estimated_tokens: { total: number } };
+        };
+      };
+      expect(r.ok).toBe(true);
+      expect(r.output.runtime.pid).toBeGreaterThan(0);
+      expect(r.output.runtime.memory.rss_mb).toBeGreaterThan(0);
+      expect(r.output.assembly.tool_count).toBe(3);
+      expect(r.output.assembly.tools).toContain('system_status');
+      expect(r.output.count).toBe(1); // 本 agent 只有 CONV 一个会话
+      expect(r.output.context.replay_lines).toBe(3);
+      expect(r.output.context.estimated_tokens.total).toBeGreaterThan(0);
+    });
+
+    it('sessions 分区：会话规模（行数/字节/时间）；context 分区：估算与近似标注', async () => {
+      const h = await boot();
+      const s = await h.tools.call('system_status', { section: 'sessions' }, {}) as {
+        output: { count: number; sessions: Array<{ conversation_id: string; ledger_lines: number; bytes: number }> };
+      };
+      expect(s.output.count).toBe(1);
+      expect(s.output.sessions[0]).toMatchObject({ conversation_id: CONV, ledger_lines: 4 }); // header + 3 行
+      expect(s.output.sessions[0].bytes).toBeGreaterThan(0);
+      const c = await h.tools.call('system_status', { section: 'context' }, { conversationId: CONV, agentId: SELF }) as {
+        output: { replay_lines: number; estimated_tokens: { total: number; note: string } };
+      };
+      expect(c.output.estimated_tokens.note).toContain('近似');
+    });
+
+    it('context 无会话上下文 → fail-loud（不静默）', async () => {
+      const h = await boot();
+      const r = await h.tools.call('system_status', { section: 'context' }, {}) as { ok: boolean; error: string };
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/缺少会话上下文/);
+    });
   });
 });

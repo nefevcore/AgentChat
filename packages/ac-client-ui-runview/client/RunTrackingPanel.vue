@@ -108,6 +108,16 @@ const subSettled = computed(() =>
 );
 /** 子Agent 总数（「仅显示最近」截断提示用） */
 const subTotal = computed(() => subBoard?.subs.value?.length ?? 0);
+// cr-1369 B5（D3/D4 统一登记面）：清单两类分组——存量子 Agent（kind='child'）
+// 与任务会话（kind='task'，既有端点开的 uuid session）。老宿主不带 kind → 存量子。
+const isTask = (s: { kind?: string }): boolean => s.kind === 'task';
+const subRunningChild = computed(() => subRunning.value.filter((s) => !isTask(s)));
+const subRunningTask = computed(() => subRunning.value.filter(isTask));
+const subSettledChild = computed(() => subSettled.value.filter((s) => !isTask(s)));
+const subSettledTask = computed(() => subSettled.value.filter(isTask));
+/** 两类并存（决定是否显示分组小标题——单类不额外缩进） */
+const bothKinds = computed(() => subRunningTask.value.length + subSettledTask.value.length > 0
+  && subRunningChild.value.length + subSettledChild.value.length > 0);
 const stoppingSubs = computed<Set<string>>(() => subBoard?.stopping.value ?? EMPTY_SET);
 
 /** 停止子 Agent 当前推理（subagents/stop RPC；实体保留可续聊） */
@@ -392,7 +402,10 @@ onMounted(() => {
       </div>
       <div v-if="!collapsed.has('subs')" class="node-children">
         <div v-if="subTotal === 0" class="tree-leaf stat dim-leaf">暂无子 Agent 调用</div>
-        <div v-for="s in subRunning" :key="s.subId" class="tree-leaf jumpable ui-row"
+        <!-- cr-1369 B5：按 kind 分组——子 Agent（我的下属）/ 任务会话（我派给既有
+             端点的活）。仅两类并存时显示小标题（单类不额外缩进）。 -->
+        <div v-if="bothKinds && subRunningChild.length + subSettledChild.length > 0" class="tree-leaf stat dim-leaf">子 Agent</div>
+        <div v-for="s in subRunningChild" :key="s.subId" class="tree-leaf jumpable ui-row"
           :title="`${subTitle(s)}\n点击查看会话`"
           @click="openSubagent(s.subId, s.name, s.parentId)">
           <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" :running="true" /></div>
@@ -402,15 +415,33 @@ onMounted(() => {
             <Icon name="stop" :size="10" />
           </button>
         </div>
-        <div v-for="s in subSettled" :key="s.subId" class="tree-leaf jumpable ui-row"
+        <div v-for="s in subSettledChild" :key="s.subId" class="tree-leaf jumpable ui-row"
           :title="`${subTitle(s)}\n点击查看会话`"
           @click="openSubagent(s.subId, s.name, s.parentId)">
           <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" /></div>
           <span class="leaf-name dim">{{ s.name ?? '子 Agent' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
           <span class="leaf-status" :class="subStatusClass(subBadgeWord(s))">{{ subStatusLabel(subBadgeWord(s)) }}</span>
         </div>
+        <div v-if="bothKinds && subRunningTask.length + subSettledTask.length > 0" class="tree-leaf stat dim-leaf">任务会话</div>
+        <div v-for="s in subRunningTask" :key="s.subId" class="tree-leaf jumpable ui-row"
+          :title="`${subTitle(s)}\n点击查看会话`"
+          @click="openSubagent(s.subId, s.name, s.parentId)">
+          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" :running="true" /></div>
+          <span class="leaf-name">{{ s.name ?? '任务会话' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
+          <span class="leaf-dur">运行中</span>
+          <button class="leaf-stop" :disabled="stoppingSubs.has(s.subId)" title="请求终止（中断服务方 run）" @click.stop="doStopSub(s.subId)">
+            <Icon name="stop" :size="10" />
+          </button>
+        </div>
+        <div v-for="s in subSettledTask" :key="s.subId" class="tree-leaf jumpable ui-row"
+          :title="`${subTitle(s)}\n点击查看会话`"
+          @click="openSubagent(s.subId, s.name, s.parentId)">
+          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" /></div>
+          <span class="leaf-name dim">{{ s.name ?? '任务会话' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
+          <span class="leaf-status" :class="subStatusClass(subBadgeWord(s))">{{ subStatusLabel(subBadgeWord(s)) }}</span>
+        </div>
         <div v-if="subTotal > subSettled.length" class="tree-leaf stat dim-leaf">
-          仅显示最近 {{ subSettled.length }} 条（共 {{ subTotal }} 个子 Agent）
+          仅显示最近 {{ subSettled.length }} 条（共 {{ subTotal }} 个）
         </div>
       </div>
     </div>

@@ -183,9 +183,28 @@ export function bashCommandViolation(command: string, options: BashScanOptions =
     // 路径至少含一个非斜杠字符。
     // token 边界含引号（cr-1258）——剥掉前导引号再判：带引号的串会被当
     // 相对路径 resolve 进根内而误放行（trim 只剥空白）。
+    // URL 路径段豁免（cr-1354）：裸 /token 前邻 token 是 scheme:// 形态
+    // （含 ://——http://x 等）时，本 token 是 URL 的路径尾巴（路由参数
+    // /api/health——拼接与分离形态都覆盖），不是文件路径访问，跳过 Unix
+    // 绝对路径判定。仅豁免多段 token（含内部 /，URL 路径形态）；单段
+    // /etc /tmp（真 Unix 目录词）与前邻非 URL 的 token 照拦——绕过需
+    // 主动构造「URL + 私密路径」并存形态，可审计可接受。
+    const segTokens = segRaw.split(/[\s;|&]+/).filter(Boolean);
+    const urlPathTokens = new Set<string>();
+    for (let ti = 1; ti < segTokens.length; ti++) {
+      const prev = segTokens[ti - 1]!;
+      const tok = segTokens[ti]!;
+      // 首段撞 Unix 系统目录词（/etc/… /tmp/…）不豁免——cat http://x
+      // /etc/passwd 攻击形态（假 URL 前缀 + 系统路径）：URL 路由参数首段
+      // 撞系统目录词概率极低，宁拦不漏。
+      const firstSeg = /^\/([^/]+)/.exec(tok)?.[1]?.toLowerCase() ?? '';
+      if (prev.includes('://') && /^\/[^\s]+\//.test(tok) && !UNIX_TOP_DIRS.has(firstSeg)) {
+        urlPathTokens.add(tok);
+      }
+    }
     const pathLike = absTokens
       .map((m) => m.trim().replace(/^['"`]/, ''))
-      .filter((p) => p !== '/' && !isWindowsSwitch(p));
+      .filter((p) => p !== '/' && !isWindowsSwitch(p) && !urlPathTokens.has(p));
     if (pathLike.length > 0) {
       for (const p of pathLike) {
         if (!isAllowed(p)) {

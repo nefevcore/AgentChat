@@ -557,7 +557,7 @@
       "id": "web-tools",
       "tree": "shell",
       "zone": "capability",
-      "description": "web 搜索",
+      "description": "web 搜索/抓取",
       "requires": [
         "tools"
       ],

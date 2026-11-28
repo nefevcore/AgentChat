@@ -29,11 +29,20 @@ type Ctx = import('@agentchat/cordis').Context;
 async function boot(
   options: Record<string, unknown> = {},
 ): Promise<{ ctx: Ctx; svc: WebServerService; port: number; url: string }> {
-  const ctx = new Context();
-  const svc = new WebServerService(ctx, { port: 0, heartbeatMs: 0, ...options } as never);
-  servers.push(svc);
-  const port = await svc.ready();
-  return { ctx, svc, port, url: `http://127.0.0.1:${port}` };
+  // cr-1383 第二步：port:0（系统分配）监听失败时 ready() 返回 -1（无口）。
+  // 全量高并发下系统端口池可能瞬时耗尽——重试而非直接拼 http://127.0.0.1:-1
+  // （那会让 fetch 报 TypeError: bad port，掩盖真实原因）。
+  for (let attempt = 1; ; attempt++) {
+    const ctx = new Context();
+    const svc = new WebServerService(ctx, { port: 0, heartbeatMs: 0, ...options } as never);
+    servers.push(svc);
+    const port = await svc.ready();
+    if (port > 0) return { ctx, svc, port, url: `http://127.0.0.1:${port}` };
+    await svc.stop().catch(() => { /* 未监听形态 stop 幂等 */ });
+    servers.pop();
+    if (attempt >= 5) throw new Error('web-server 系统端口分配连续失败（5 次）——环境资源耗尽');
+    await new Promise<void>((r) => setTimeout(r, 50 * attempt));
+  }
 }
 
 function connect(port: number): Promise<{ ws: WebSocket; ready: { connId: string } }> {
@@ -82,7 +91,7 @@ describe('监听失败档位（cr-619 strict）', () => {
     const svc = new WebServerService(ctx, { port, heartbeatMs: 0 } as never);
     servers.push(svc);
     await expect(svc.ready()).resolves.toBe(port); // 降级不 reject
-    blocker.close();
+    await new Promise<void>((res) => { blocker.close(() => res()); }); // cr-1383：等真正释放（同步 close 留下 TIME_WAIT 撞后续用例）
   });
 
   it('strict 档：端口被占 → ready() reject（宿主身份 fail-fast）', async () => {
@@ -93,7 +102,7 @@ describe('监听失败档位（cr-619 strict）', () => {
     const svc = new WebServerService(ctx, { port, heartbeatMs: 0, strict: true } as never);
     await expect(svc.ready()).rejects.toThrow();
     await svc.stop().catch(() => { /* 未监听形态 stop 幂等 */ });
-    blocker.close();
+    await new Promise<void>((res) => { blocker.close(() => res()); }); // cr-1383 同上
   });
 });
 

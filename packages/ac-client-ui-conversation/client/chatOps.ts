@@ -24,6 +24,11 @@ import type { ChatMessage } from './types.ts';
 interface ChatPresence {
   knownSingles: Set<string>;
   knownGroups: Set<string>;
+  /** 已知子/任务会话 id（cr-1369 §五 #7）：routeDialog 兜底闸用——裸 id 帧
+   *  若在此册则不落 direct（子 Agent 会话 / 任务会话 uuid 都不是 1v1 直答桶）。
+   *  维护面 = subagents/list 首拉 + subagents/updated 帧（与 knownSingles 同款
+   *  presence 设计：就绪前窗口仍可能漏，就绪后正常路由）。 */
+  knownChildren: Set<string>;
   /** 上传指纹 → workspace 路径（chat.send 附件行合成；api/files 上传时登记） */
   uploadPaths: Map<string, string>;
 }
@@ -31,6 +36,7 @@ interface ChatPresence {
 export const chatPresence: ChatPresence = {
   knownSingles: new Set(),
   knownGroups: new Set(),
+  knownChildren: new Set(),
   uploadPaths: new Map(),
 };
 
@@ -80,14 +86,20 @@ export function routeDialog(agent: string | undefined, conversationId: string | 
   if (s.shape === 'pair') {
     return { dialogId: pairDialog(s.left, s.right), ...(agent ? { agentId: agent } : {}), sender: senderKey, source: sourceKey };
   }
+  // cr-1369 §五 #7：已知子/任务会话 id（presence 注册面）→ 不落 direct（丢弃，
+  // 与 uuid/g- 闸同语义；比词形前缀更可靠——不依赖 sub-/sub_ 命名与 uuid 化）。
+  if (chatPresence.knownChildren.has(conv)) return null;
   // 无会话键（loop 直连 run 等）：viewer 直答对桶。词法闸（cr-1137）：
   // conv 形状在此不可能合法——uuid 形 = 独立会话键（knownSingles 未就绪/
   // 拉取失败时到达的 single 帧，误落 direct 即 unread 徽章错位到别的
-  // Agent——丢弃，presence 就绪后正常路由）；'g-'/'sub_' 前缀 = 群键/
-  // 子 Agent 会话键（群 run 过程流本就不进 1v1；sub 会话帧同理）。
-  // 与服务端键库词法即身份裁决（cr-1120 同源——cr-1238 起单源 ac-conv-keys）。
+  // Agent——丢弃，presence 就绪后正常路由）；'g-' 前缀 = 群键（群 run
+  // 过程流本就不进 1v1）。与服务端键库词法即身份裁决（cr-1120 同源——
+  // cr-1238 起单源 ac-conv-keys）。子 Agent 裸 id 帧不在此闸面：键库
+  // 无子专档（cr-1364——是不是子归注册面），前端 conversation 包无子
+  // 注册面可问（依赖方向 subagent → conversation，不可逆）；裸子 id
+  // 落 direct 与裸 agentId 同款——knownChildren presence 归 B5 消费面。
   if (!agent) return null;
-  if (s.shape !== 'plain') return null; // uuid/g-/sub_ 形不落 direct（词法闸 cr-1137——单源判形）
+  if (s.shape !== 'plain') return null; // uuid/g- 形不落 direct（词法闸 cr-1137——单源判形）
   return { dialogId: directDialog(agent), agentId: agent, sender: senderKey, source: sourceKey };
 }
 

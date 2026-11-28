@@ -33,7 +33,7 @@ import { Context, FiberStates, type Fiber, type Plugin } from '@agentchat/cordis
 import { readCatalog, fitInstalledRows, readAssemblyPatch, resolveReplacements, mergeMenu, applyAssemblyLayer, menuDefinitionFingerprint, type RowDescriptor, type MenuEntry } from 'ac-rowset-core';
 import { readRegistryFailSoft } from 'ac-plugin-core';
 import { DEV_MODE } from 'ac-sandbox-core';
-import { readAgentConfig, readChildConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, type ConfigMigrationEdge } from 'ac-agents-core';
+import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, type ConfigMigrationEdge } from 'ac-agents-core';
 import { subjectFingerprint } from 'ac-fingerprint-core';
 import { IMPORTED_ROWS, COMPANION_ROWS, COMPANION_ROW_ROOTS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, guardPluginModule } from 'ac-shell-rows';
 import { makeHostFaceClientRow } from 'ac-host-face-client';
@@ -93,8 +93,6 @@ export interface ShellBootArgs {
   agentId: string;
   /** 行集清单引用：缺省 = 数据根内 row-catalog.json + AgentConfig.tools 派生 */
   catalogFile?: string;
-  /** 父 agent id（影子形态：agentId 解析自 agents/<parent>/children/<child>/——锁辖域 = 子目录，不撞父锁） */
-  parentId?: string;
   /** 注册确定性 mock provider（e2e / 无凭据环境——model 'mock' 路由命中） */
   mockProvider?: boolean;
   /** 邮局 ipc 地址（跨壳投递面；缺席 = CLI 直连形态无跨壳回信） */
@@ -118,7 +116,6 @@ export function parseShellArgs(argv: string[]): ShellBootArgs {
     if (key === '--data-root') out.dataRoot = val;
     else if (key === '--agent-id') out.agentId = val;
     else if (key === '--catalog') out.catalogFile = val;
-    else if (key === '--parent-id') out.parentId = val;
     else if (key === '--post-office') out.postOffice = val;
     else if (key === '--persist') out.persist = val === '1' || val === 'true';
     else if (key === '--host-boot') out.hostBoot = val;
@@ -152,20 +149,16 @@ function repoRootOf(moduleUrl: string): string {
 function writeBootGraphSnapshot(
   dataRoot: string,
   agentId: string,
-  parentId: string | undefined,
   rowset: ShellMenuRowset,
   rowTools: Record<string, string[]>,
 ): void {
   try {
-    const dir = parentId !== undefined
-      ? path.join(dataRoot, 'agents', parentId, 'children', agentId)
-      : path.join(dataRoot, 'agents', agentId);
+    const dir = path.join(dataRoot, 'agents', agentId);
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'boot-graph.json');
     const toolNames = [...new Set(Object.values(rowTools).flat())].sort();
     const body = JSON.stringify({
       agentId,
-      ...(parentId !== undefined ? { parentId } : {}),
       at: new Date().toISOString(),
       rows: rowset.rowIds,
       tools: toolNames,
@@ -253,7 +246,6 @@ export function deriveAndAssertRowset(
   dataRoot: string,
   agentId: string,
   catalogFile: string | undefined,
-  parentId?: string,
   configChains?: Record<string, ConfigMigrationEdge[]>,
 ): ShellMenuRowset {
   // cr-1022 批2：菜单合成（mergeMenu）——骨架 ∪ patch 定义 ∪ installed；
@@ -279,9 +271,7 @@ export function deriveAndAssertRowset(
   const skeleton = skeletonRows.map(rowToMenuEntry);
   const capability = capabilityRows.map(rowToMenuEntry);
   const installedDefs = installed.rows.map(rowToMenuEntry);
-  const agentDirAbs = parentId !== undefined
-    ? path.join(dataRootAbs, 'agents', parentId, 'children', agentId)
-    : path.join(dataRootAbs, 'agents', agentId);
+  const agentDirAbs = path.join(dataRootAbs, 'agents', agentId);
   // 实例装配：v3 菜单片段唯一读面（cr-1022 批3 + cr-1036 批3 惰性走链）：
   // v0/v1 存量 → 链驱动迁移到 v2 + config.json 收编（原子纪律同 §2.3——
   // writeAgentPatchV3At 临时文件 + fsync + rename + 留一代备份）；不可迁
@@ -300,9 +290,7 @@ export function deriveAndAssertRowset(
     }
   }
   if (v3 === null) {
-    const config = parentId !== undefined
-      ? readChildConfig(dataRoot, parentId, agentId)
-      : readAgentConfig(dataRoot, agentId);
+    const config = readAgentConfig(dataRoot, agentId);
     throw new Error(
       'agent.patch.yml v3 菜单片段缺席（惰性迁移不可达——无身份或形态不可识别'
       + (config === null ? '且配置缺席' : '——检测到旧形态配置') + '）——'
@@ -393,12 +381,7 @@ export function deriveAndAssertRowset(
     .filter((r) => r.configKeys !== undefined)
     .map((r) => [r.id, r.configKeys as string[]]));
   const applied = applyAssemblyLayer(menu, layer.entries, agentId, seatIds, rowConfigKeys);
-  // cr-762：子壳行集恒剔 subagent 行（防子孙无限增长）——子壳没有 spawn 面
-  //（孙辈授权语义未定义；缺省继承/显式点名/存量子 config 三路同断）。子壳仍可
-  // 经 list 查父面板等读面，但永不能再 spawn。
-  const entries = parentId !== undefined
-    ? applied.entries.filter((entry) => entry.id !== 'subagent')
-    : applied.entries;
+  const entries = applied.entries;
   const skeletonIds = new Set(skeletonRows.map((r) => r.id));
   const rows: RowDescriptor[] = entries.map((entry) => ({
     id: entry.id,
@@ -680,13 +663,9 @@ export async function bootShell(
   // cr-1129 批 4：stdout TSV 信号面退役——节拍/装载失败/指纹全量落
   // boot-progress.json（批 1/2 已就位），诊断行走 stderr。
   const bootId = crypto.randomUUID();
-  const agentDir = args.parentId !== undefined
-    ? path.join(args.dataRoot, 'agents', args.parentId, 'children', args.agentId)
-    : path.join(args.dataRoot, 'agents', args.agentId);
-  // 影子形态的 agent 域目录（ledger agentDirOverride 同源——M8.3 子壳账本嵌套域）
-  const parentIdDir = args.parentId !== undefined ? agentDir : undefined;
+  const agentDir = path.join(args.dataRoot, 'agents', args.agentId);
   fs.mkdirSync(agentDir, { recursive: true });
-  const endpointId = args.parentId !== undefined ? args.parentId + '--' + args.agentId : args.agentId;
+  const endpointId = args.agentId;
   const transportHint = socketPathFor(path.resolve(args.dataRoot), endpointId);
   const lockInfo: ActivationLockInfo = {
     pid: process.pid,
@@ -743,10 +722,10 @@ export async function bootShell(
   // 行内 config 迁移链聚合（cr-1037 批2：仓库内声明扫描——dev/部署态同树）。
   // 聚合失败（坏声明/坏模块）= boot fail-loud：链声明是构建物的一部分。
   const configChains = (await aggregateConfigChains(repoRootOf(import.meta.url))).chains;
-  const rowset = deriveAndAssertRowset(args.dataRoot, args.agentId, args.catalogFile, args.parentId, configChains);
+  const rowset = deriveAndAssertRowset(args.dataRoot, args.agentId, args.catalogFile, configChains);
   // 编译产物快照（cr-909 批6 切片四 / cr-901 §4.3 审计视图）：派生终态
   // 落盘「这个 Agent 实际装了什么」——行集 + 目录行摘要 + 警告，主壳
-  // agents/<id>/ 与子壳 children/<parentId>/<id>/ 分域；每 boot 覆写。
+  // 落 agents/<id>/；每 boot 覆写。
   seedPlaceholderAssemblers(rowset.rows);
   // 插件行装配器（cr-543）：行集内出现的插件行（installed 菜单注入、非出
   // 厂目录行）按安装目录动态装载。
@@ -814,7 +793,7 @@ export async function bootShell(
     }
     return out;
   };
-  const shimFiber = ctx.plugin(makeShimsRow(path.resolve(args.dataRoot), rowToolFace, args.postOffice, args.parentId));
+  const shimFiber = ctx.plugin(makeShimsRow(path.resolve(args.dataRoot), rowToolFace, args.postOffice));
   await shimFiber;
   // M8.2 会话域行（ledger/conversation）经 rowAssemblers 注册面按行集装配
   //（与 IMPORTED_ROWS 两来源互补——catalog 行集清单是装配事实源：点名子集
@@ -823,14 +802,12 @@ export async function bootShell(
   // 前置注册（每 boot 覆写——装配器注册表无跨 boot 态）。
   registerRowAssembler('ledger', (c) => (c as Context).plugin(makeLedgerRow({
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
-    ...(parentIdDir !== undefined ? { agentDirOverride: parentIdDir } : {}),
     // usage 事件信投递面（cr-538：无邮局不发——CLI 直连形态计量只落 journal）
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
   })));
   // 行 id → 工具名投影词汇见 ctx 创建处（rowToolFace 活查询——垫片与 conversation 共用）。
   registerRowAssembler('conversation', (c) => (c as Context).plugin(makeConversationRow({
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
-    ...(args.parentId !== undefined ? { parentId: args.parentId } : {}),
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
     catalogFile: args.catalogFile ?? path.join(path.resolve(args.dataRoot), 'row-catalog.json'),
     rowToolFace,
@@ -875,7 +852,7 @@ export async function bootShell(
   // ——import.meta.url 相对定位；父壳拉子壳的标准链）。
   registerRowAssembler('subagent', (c) => (c as Context).plugin(makeSubagentRow({
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
-    bootFile: fileURLToPath(new URL(import.meta.url)), catalogFile: args.catalogFile ?? path.join(path.resolve(args.dataRoot), 'row-catalog.json'),
+    catalogFile: args.catalogFile ?? path.join(path.resolve(args.dataRoot), 'row-catalog.json'),
     shellRows: rowset.rows, // cr-1022 批4：活装配行集（spawn 词面/子物化定义源）
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
   })));
@@ -894,7 +871,7 @@ export async function bootShell(
   });
   // 审计快照（cr-1114 批1 改动6）：rowTools 回填退役为 boot-graph 专用——
   // 承重路径（垫片/conversation）已换 rowToolFace 活查询，此处一次性快照仅审计落盘。
-  writeBootGraphSnapshot(path.resolve(args.dataRoot), args.agentId, args.parentId, rowset, rowToolFace());
+  writeBootGraphSnapshot(path.resolve(args.dataRoot), args.agentId, rowset, rowToolFace());
   // tools 授权门（M8.6 cr-527，manifest R2 tools 行「授权门」半边）：行集
   // 含 tools 行即挂（无门禁壳非合法降级）——loop/before-run 每 run 前重读
   // 投影 + tool/before-execute MCP 服务器资产硬闸（fail-closed）。
@@ -903,7 +880,6 @@ export async function bootShell(
     gateFiber = ctx.plugin(makeToolsGateRow({
       dataRoot: path.resolve(args.dataRoot),
       agentId: args.agentId,
-      ...(parentIdDir !== undefined ? { agentDirOverride: parentIdDir } : {}),
       rowset: new Set(rowset.rowIds),
     }));
     await gateFiber;

@@ -31,7 +31,8 @@
 import type { Context } from '@agentchat/cordis';
 import type { LoopRunCall, LoopRunResult } from 'ac-agent-loop';
 import type { ToolCall, ToolExecution, ToolResult } from 'ac-tools';
-import { humanPresentOf } from 'ac-agents';
+import { respondersOf } from 'ac-agents';
+import { NO_REPLY_TIMEOUT_MS } from 'ac-durable-interaction';
 import type { JsonValue, DurableInteraction } from 'ac-durable-interaction';
 import { approvalNeedText } from './notice.ts';
 
@@ -87,6 +88,34 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    * 是谁拒的、去哪解锁，不再盲试——ISSUE-20 实证 20+ 次盲试的根因）。
    */
   function onAskOf(call: ToolCall): { value: OnAsk; layer: string; strength?: AllowStrength } {
+    // 第〇层（cr-1393）：同壳子任务的审批**对齐发起会话**——spawn 时把发起
+    // 会话的 approval 固化进会话快照（sessions/<uuid>/session.json），此处
+    // 读快照作会话层。此前 effective(uuid) 恒 {}（无人桶），直落 Agent 层
+    // 预授权——运营者给 Agent 配 allow 本意是「有人会话免弹卡」，却让无人
+    // 子任务也放行（tester 二测 F1 真因）。软取 conversation 行的快照读面
+    // （行缺席 = 无此层，走原链）。快照**无 approval** 时也走原链——发起会话
+    // 没设过的，子任务按 Agent 层裁决（与 spawn 前的直觉一致）。
+    if (call.origin === 'subagent' && call.conversationId !== undefined) {
+      const conv = ctx.get('conversation', false) as
+        | { readSessionSnapshot?(uuid: string): { approval?: string } | undefined }
+        | undefined;
+      const snap = conv?.readSessionSnapshot?.(call.conversationId);
+      const v = snap?.approval;
+      if (v === 'allow-full') {
+        return { value: 'allow', layer: '发起会话 approval（快照）= allow-full', strength: 'full' };
+      }
+      if (v === 'allow' || v === 'allow-sandbox') {
+        return { value: 'allow', layer: '发起会话 approval（快照）' };
+      }
+      if (v === 'deny') {
+        return { value: 'deny', layer: '发起会话 approval（快照）' };
+      }
+      // 未设 / ask（cr-1394 收紧）：**视为 ask**，不再落回 Agent 层——子任务只做
+      // 发起会话明确授权过的事。Agent 层 onAsk:allow 是运营者给「有人会话免
+      // 弹卡」的配置，不构成对无人委派的授权；未设即未授权，由无人桶 D7 格
+      // fail-closed（respondersOf 判无人 → veto）。
+      return { value: 'ask', layer: '发起会话 approval（快照）' + (v === 'ask' ? '' : '未设——') };
+    }
     // 第一层：会话键（壳 = ConvSettingsShim / 宿主 = 服务，读面统一
     // effective——cr-1083 conv-scope 批1：无人桶恒 {}，与 cr-1079 续记的
     // 内联门同语义，上收到读取面单源）。cr-1261 会话层四档：allow-full →
@@ -136,9 +165,17 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    * pickApproval）→ 事件 + 轮询双保险等待 → 批准（scope run 记缓存）/
    * 拒绝 / 超时 / closed。close 兜底：等待面退出即终态（answered 未消费
    * 不会复活——防壳重启后悬置审批卡）。
+   *
+   * cr-1366 超时兜底：**只对「未确证有人」的 run 挂 deadline**——origin 缺席
+   *（存量 uuid 会话，键形降级判有人但可能是任务会话）或 origin ≠ viewer（未来
+   * 若放开无人路径）。open 带 noReplyDeadlineMs，轮询超龄即 close('timeout')，
+   * closed 事件回流 observe → 拒（fail-closed：无人 = 不执行），不再永久挂死 run。
+   * origin === 'viewer' = 确证用户直答，维持现状（无 deadline，等用户）。
    */
   async function askApproval(call: ToolCall): Promise<{ approved: boolean; scopeRun: boolean }> {
     const key = call.conversationId ?? call.agentId ?? 'gate';
+    const degraded = call.origin !== 'viewer';
+    const deadlineMs = Date.now() + NO_REPLY_TIMEOUT_MS;
     const record = ctx.durableInteraction.open({
       key,
       kind: 'approval',
@@ -146,6 +183,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
         tool: call.name,
         args: call.args ?? {},
         need: approvalNeedText(call.name, call.args ?? {}),
+        ...(degraded ? { noReply: true, noReplyDeadlineMs: deadlineMs } : {}),
       } as unknown as JsonValue,
       ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
       ...(call.agentId !== undefined ? { owner: call.agentId } : {}),
@@ -176,7 +214,12 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       const disposeClosed = ctx.on('durable-interaction/closed', observe);
       const poller = setInterval(() => {
         const cur = ctx.durableInteraction.get(record.id);
-        if (cur && cur.state !== 'pending') observe(cur);
+        if (cur && cur.state !== 'pending') { observe(cur); return; }
+        // 超时兜底（cr-1366）：未确证有人的 run——超龄 close('timeout')，
+        // closed 事件回流 observe → 拒（fail-closed）。对 answered 幂等空操作。
+        if (degraded && Date.now() > deadlineMs) {
+          try { ctx.durableInteraction.close(record.id, 'timeout'); } catch { /* observe 半边兜底 */ }
+        }
       }, 150);
     });
   }
@@ -226,9 +269,10 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       // 判定层的 deny 诱发 20+ 次盲试与自签旁路。
       return veto(execution, `工具 ${call.name} 的审批请求被设置拒绝——裁决层：${s.layer}。该调用被 risk 自评为 ask（不在工具的低风险自评面内），解锁需运营者把该层改为 allow/ask；Agent 不应自行改写 agents/<id>/permission-gate.json（授权工件，工具面恒禁写）。`);
     }
-    // s = ask 且无人桶（humanPresentOf：self/agent~agent/g~member——问人
-    // 不可达）→ fail-closed 拒（判定在设置链后——预授权层 allow 已放行）
-    if (!humanPresentOf(call.conversationId)) {
+    // s = ask 且无应答者（respondersOf：self/agent~agent/g~member + uuid 任务
+    // 会话（origin≠viewer）——问人不可达）→ fail-closed 拒（判定在设置链后
+    // ——预授权层 allow 已放行）。cr-1366：读 origin，uuid 任务会话不再误判有人。
+    if (!respondersOf(call.conversationId, call.origin)) {
       return veto(execution, `工具 ${call.name} 需要审批，但本会话无人类参与（机制/Agent 间/群会话）——问人不可达且未预授权（裁决层：${s.layer}=ask；会话键/Agent 设置/全局 config 任一层设 allow 可解锁——由运营者配置，Agent 不应自写授权文件），fail-closed 拒绝。`);
     }
     // s = ask：run 级缓存 → 审批卡

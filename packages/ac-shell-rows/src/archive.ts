@@ -193,9 +193,10 @@ export class ArchiveShellService extends Service {
     return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : SUMMARY_TOKEN_CAP;
   }
 
-  /** 会话目录（本 agent 域——影子域经 ledger agentDirOf 同源；本行直接拼） */
+  /** 会话目录（本 agent 域——经 ledger.sessionDirOf 单源：cr-1380 A2 起
+   *  委派方视角落 delegations/，归档重写对象随之） */
   private sessionDir(uuid: string): string {
-    return path.join(this.dataRoot, 'agents', this.agentId, 'sessions', uuid);
+    return this.ctx.ledger.sessionDirOf(uuid);
   }
 
   /** settings['archive'] 原值读面（缺省 undefined；直读不缓存——配置轴 =
@@ -497,14 +498,14 @@ export class ArchiveShellService extends Service {
     const s = parseKey(uuid);
     const other = s.shape === 'pair' ? (s.left !== this.agentId ? s.left : s.right !== this.agentId ? s.right : '用户') : '用户';
     const subject = self
-      ? '此前运行日志（含已有总结覆盖的更早内容）的关键事件、推送结论、失败教训与待跟进事项'
-      : '这段会话（含已有总结覆盖的更早内容）的关键决策、重要结论、用户偏好和待办事项';
+      ? '自上次总结以来的全部运行日志（不只最近一轮——包括更早的机制触发记录与推送结论）的关键事件、推送结论、失败教训与待跟进事项'
+      : '自上次总结以来的整段会话（不只最近一轮——包括更早的多轮对话）的关键决策、重要结论、用户偏好和待办事项';
     const head = self
       ? '[归档整理] 你的自会话运行日志（会话键 ' + uuid + '）需要滚动整理，早期机制触发记录即将移出会话流。请完成以下整理：'
       : '[归档整理] 你与「' + other + '」的会话（会话键 ' + uuid + '）已达到归档阈值，早期消息即将移出会话流。请在归档前完成以下整理：';
     return [
       head,
-      '1. 【提交会话总结】基于当前上下文与既有总结整理（不必逐条回读），把' + subject + '，整理为一段自然语言（建议 ' + Math.min(cap, budget) + ' token 内），调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。',
+      '1. 【提交会话总结】基于当前完整上下文与既有总结整理（不必逐条回读），把' + subject + '，整理为一段自然语言（建议 ' + Math.min(cap, budget) + ' token 内），调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。注意覆盖范围是自上次总结以来的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
       'context 注入行（记忆快照/技能注入等）是机制材料，不属于会话事实，无需纳入总结。',
       '这是机制任务：不要发起对话、不要等待回复；提交总结后简短确认即可，系统会自动归档。',
     ].join('\n');

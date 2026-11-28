@@ -232,7 +232,10 @@ export class WebServerService extends Service {
         this.ctx.logger.warn(
           `[webServer] 监听失败（${err.message}）——传输面降级：路由/RPC 注册继续可用，但无外部访问口`,
         );
-        resolve(this.options.port); // 降级 resolve（不 reject：无人 await 时不产生 unhandled）
+        // cr-1383 修：配置端口 0（系统分配）时降级**不可能**有可用口——resolve 0
+        // 会让调用方拿着 0 去 fetch（TypeError: bad port）。显式 -1 表达「无口」，
+        // 消费方据此跳过外部访问（测试侧用 > 0 判定）。
+        resolve(this.options.port > 0 ? this.options.port : -1);
       };
       const onListening = () => {
         this.server.off('error', onListenError);
@@ -261,7 +264,11 @@ export class WebServerService extends Service {
     );
   }
 
-  /** 实际监听端口（port 0 时测试需要）；监听失败时返回配置端口 */
+  /** 实际监听端口（port 0 时测试需要）。
+   *  监听失败且配置端口 > 0 → 返回配置端口（降级语义：路由/RPC 仍可用，
+   *  只是外部不可达）；配置端口为 0（系统分配）时**返回 -1**——无口不可能
+   *  有值，调用方据此跳过网络访问（cr-1383：此前 resolve 0 会让 fetch 报
+   *  TypeError: bad port）。 */
   async ready(): Promise<number> {
     return this.listening;
   }

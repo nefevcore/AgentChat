@@ -323,6 +323,48 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
+  // cr-1369 B5：任务会话（meta/sessions origin=agent:*）三面接入
+  it('任务会话：list 聚合 kind=task / history 按服务方域读 / stop 走服务方壳 interrupt', async () => {
+    const rootDir = 'sandbox/test-sub-task-' + process.pid;
+    const SID = '0198b2c1-7a2e-7d1e-9f0a-c9e00000abcd';
+    // 服务方 beta 域：sessions/<uuid>/messages.jsonl
+    const servedDir = rootDir + '/agents/beta/sessions/' + SID;
+    fs.mkdirSync(servedDir, { recursive: true });
+    fs.writeFileSync(servedDir + '/messages.jsonl', [
+      JSON.stringify({ type: 'session-header', version: 2, participants: ['alpha', 'beta'] }),
+      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '派活' }),
+      JSON.stringify({ role: 'agent', agent_id: 'beta', content: '收到' }),
+    ].join('\n') + '\n', 'utf-8');
+    fs.mkdirSync(rootDir + '/meta/sessions', { recursive: true });
+    fs.writeFileSync(rootDir + '/meta/sessions/' + SID + '.json', JSON.stringify({
+      id: SID, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'],
+      title: '查证任务', status: 'active',
+      createdAt: new Date(Date.now() - 60_000).toISOString(), updatedAt: new Date().toISOString(),
+    }), 'utf-8');
+    try {
+      const { web, handlers } = collect();
+      const { port, frames } = fakePort();
+      registerShellFace(web, ctx, { dataRoot: rootDir, port: () => port });
+      // ① list 聚合：kind=task + agentId/participants
+      const list = await handlers.get('subagents/list')!({ include_deleted: true }) as { subs: Array<Record<string, unknown>> };
+      const task = list.subs.find((s) => s.id === SID);
+      expect(task).toMatchObject({ kind: 'task', parentId: 'alpha', agentId: 'beta' });
+      expect(task!.participants).toEqual(['alpha', 'beta']);
+      // ② history 按服务方域读（不进 children）
+      const history = await handlers.get('subagents/history')!({ id: SID }) as { records: Array<{ role: string; content: string }>; total: number };
+      expect(history.total).toBe(2);
+      expect(history.records).toEqual([
+        { role: 'assistant', agent_id: 'alpha', content: '派活' },
+        { role: 'assistant', agent_id: 'beta', content: '收到' },
+      ]);
+      // ③ stop = 服务方壳按会话键 interrupt
+      await handlers.get('subagents/stop')!({ id: SID });
+      expect(frames).toEqual([{ ctrl: 'interrupt', conversationId: SID }]);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   // cr-677：子 Agent 持久化清单——跨父盘读聚合（children 树 + 会话账本统计）
   it('subagents/list：跨父盘读聚合（runs/task 统计 + query 过滤 + limit 截断）；无 children = 空清单', async () => {
     const rootDir = 'sandbox/test-sub-list-' + process.pid;
@@ -571,7 +613,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       const { web: w2, handlers: h2 } = collect();
       registerShellFace(w2, ctx, { dataRoot: rootDir, port: () => absent, catalogFile: REPO + '/apps/catalog/row-catalog.json' });
       const out = await h2.get('agents/tool-defs')!({ agentId: 'a1' }) as { names: string[]; defs: Array<{ name: string }> };
-      expect(out.names.sort()).toEqual(['edit', 'read', 'write']);
+      // cr-1352：fs-tools 行现含 read_image（注入型多模态读图）
+      expect(out.names.sort()).toEqual(['edit', 'read', 'read_image', 'write']);
       expect(ensured).toEqual([]); // 读面零拉起（cr-825 批三——估算不 spawn 壳）
       await expect(h2.get('agents/tool-defs')!({})).rejects.toThrow(/agentId/);
     } finally {

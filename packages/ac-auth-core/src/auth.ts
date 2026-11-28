@@ -159,39 +159,3 @@ export function projectEffective(env: ProjectionEnv): EffectiveAsset[] {
 
 // —— 影子派生授权（R-5：spawn ⊆ 授权投影，非授权状态变更——CLI 可 spawn 的成立条件） ——
 
-/**
- * 派生子授权层：父投影快照为子内联 grants（快照非镜像——父此后改授权
- * 不传播），再叠加收紧 denials。产物 = 子 auth.json 的 AgentAuth 形态
- *（物化面归 agents-core children 树；本函数纯计算）。
- */
-export function deriveChildAuth(input: {
-  childId: string;
-  parentId: string;
-  parentEnv: ProjectionEnv;
-  /** 追加收紧（默认空——子授权严格不多于父） */
-  extraDenials?: AssetRef[];
-  materializedAt: string;
-}): AgentAuth {
-  const parentAssets = projectEffective(input.parentEnv);
-  // 父投影 → 子内联 grants（行装载授权转 row 引用词汇；credential/mcp 转 inline 快照）
-  const grants: AssetRef[] = [];
-  for (const a of parentAssets) {
-    if (a.via === 'global' && a.entry.asset.kind === 'row-load') {
-      grants.push({ row: a.entry.asset.rowId });
-    } else if (a.via === 'global' && a.entry.asset.kind === 'credential') {
-      grants.push({ inline: { kind: 'inline', spec: { credentialRef: a.entry.asset.ref }, note: 'derived from ' + a.entry.id } });
-    } else if (a.via === 'global' && a.entry.asset.kind === 'mcp-server') {
-      grants.push({ mcp: a.entry.asset.name });
-    } else if (a.via === 'inline') {
-      grants.push({ inline: a.asset });
-    }
-  }
-  return {
-    version: 1,
-    agentId: input.childId,
-    parentId: input.parentId,
-    materializedAt: input.materializedAt,
-    grants,
-    denials: input.extraDenials ?? [],
-  };
-}

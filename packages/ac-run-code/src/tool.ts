@@ -175,7 +175,20 @@ export function resolveEffectiveTools(
   // （run_code 等，discover 在场者）排除（递归防护在投影层：程序内再造程序
   // 无意义且套计费）；requiresInteraction 工具随交互面终滤。discover 在场性
   // = 恒定入口身份（谓词不求值——tc-base 下 run_code 同样排除，防程序内自调）
-  return ctx.tools.list().filter((t) => t.discover === undefined && !formDeniedBy(ctx, t, conversationId));
+  const face = ctx.tools.list().filter((t) => t.discover === undefined && !formDeniedBy(ctx, t, conversationId));
+  // 子任务收窄（cr-1392 F2 数据面）：会话有 tools 快照时按其过滤——spawn
+  // 的「⊆ 父授权」原则必须传导到 run_code 子调用面，否则 tc-programmatic
+  // 下的子任务拿到父的全部工具（tester 二测：tools:[] 的纯推理子仍能调
+  // math、tools:['math'] 的子仍能 read）。**无快照 = 不收窄**（普通
+  // tc-programmatic 会话行为不变——cr-953「行装载即授权」不变）。
+  const snapshot = ctx.get('conversation', false) as
+    | { toolFaceOf?(conversationId: string): string[] | undefined }
+    | undefined;
+  if (snapshot?.toolFaceOf === undefined || conversationId === undefined) return face;
+  const narrowed = snapshot.toolFaceOf(conversationId);
+  if (narrowed === undefined) return face;
+  const allowed = new Set(narrowed);
+  return face.filter((t) => allowed.has(t.name));
 }
 
 /**
@@ -667,6 +680,12 @@ export async function executeRunCode(
             // 装配的 runId 原样继承——tool/started·after-execute 帧据此把
             // 子调用按键归属到宿主 run 的步载体（前缀匹配升格为判据）
             ...(call.runId !== undefined ? { runId: call.runId } : {}),
+            // 会话来由透传（cr-1390 F1 修，P1 安全）：子调用此前**丢 origin** →
+            // permission-gate / ask_questions 的 respondersOf(uuid, undefined) 走
+            // 存量降级「判有人」→ 需审批工具在无人子任务里直接放行（tester 实测：
+            // 同壳子任务 write/pwsh 无卡执行）。宿主 run 的 origin 原样继承——
+            // 子调用与宿主同属一个因果链，应答者判定必须同判。
+            ...(call.origin !== undefined ? { origin: call.origin } : {}),
             signal: abortCtl.signal,
             ...(call.access ? { access: call.access } : {}),
             // 子调用标记（实测复盘 #B）：ToolCall 开放词汇面——UI/审计

@@ -18,7 +18,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { humanPresentOf } from 'ac-agents';
+import { respondersOf } from 'ac-agents';
 import type { ConvSettings } from './contract.ts';
 
 export interface ConvSettingsRowOptions {
@@ -219,7 +219,9 @@ export class ConvSettingsService extends Service {
    * 原样（展示面读残留）；一切参与决策/合成/继承的读取换本方法。
    */
   effective(conversationId: string): ConvSettings {
-    return humanPresentOf(conversationId) ? this.get(conversationId) : {};
+    // cr-1366：respondersOf 键形降级面（本服务无 run 成因可读——uuid 会话按
+    // 存量语义视为用户独立会话；任务会话的无人语义由 run 面判定）
+    return respondersOf(conversationId) ? this.get(conversationId) : {};
   }
 
   /**

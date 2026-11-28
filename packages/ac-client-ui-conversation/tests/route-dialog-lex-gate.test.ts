@@ -21,6 +21,7 @@ const UUID = '3f2b8c1a-9d4e-4f7a-b2c6-1e8a5d0f9b31';
 beforeEach(() => {
   chatPresence.knownSingles.clear();
   chatPresence.knownGroups.clear();
+  chatPresence.knownChildren.clear();
 });
 
 describe('cr-1137 · routeDialog 兜底分支词法闸', () => {
@@ -40,9 +41,19 @@ describe('cr-1137 · routeDialog 兜底分支词法闸', () => {
     expect(r).toBeNull();
   });
 
-  it('sub_ 前缀（子 Agent 会话键）被丢弃——不落 direct 幻影分区', () => {
-    const r = routeDialog('sub_9x1', 'sub_9x1', 'sub_9x1', '');
-    expect(r).toBeNull();
+  it('cr-1364：子 Agent id 不设键形专档——未注册的 sub- 裸串与 agentId 同落 direct（闸面只有 uuid/g-）', () => {
+    const r = routeDialog('sub-k3x9q2', 'sub-k3x9q2', 'sub-k3x9q2', '');
+    expect(r?.dialogId).toBe(directDialog('sub-k3x9q2'));
+  });
+
+  it('cr-1369 §五 #7：knownChildren 注册面命中 → 丢弃（不依赖词形前缀，uuid 化的任务会话同闸）', () => {
+    chatPresence.knownChildren.add('sub-k3x9q2');
+    expect(routeDialog('sub-k3x9q2', 'sub-k3x9q2', 'sub-k3x9q2', '')).toBeNull();
+    // 任务会话（uuid 形本身就是 uuid 闸拦的，但 presence 闸先兜住裸 agent 形态）
+    chatPresence.knownChildren.add('0198b2c1-7a2e-7d1e-9f0a-c9e000000001');
+    expect(routeDialog('0198b2c1-7a2e-7d1e-9f0a-c9e000000001', '0198b2c1-7a2e-7d1e-9f0a-c9e000000001')).toBeNull();
+    // 未注册 id 照旧走兜底
+    expect(routeDialog('alpha', undefined, undefined, '')?.dialogId).toBe(directDialog('alpha'));
   });
 
   it('裸 agentId（loop 直连 run，无会话键）仍路由 direct 对桶', () => {

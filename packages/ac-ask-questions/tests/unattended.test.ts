@@ -2,9 +2,10 @@
 // cr-1148 无人值守会话 ask_questions 两道防线验收：
 //   C —— 无人桶超时兜底：发起体记 noReplyDeadlineMs；挂起等待超龄
 //        close('timeout') → closed 注入支线「用户未响应——请自行决断」。
-//   B —— peer 提问路由：agent~agent 无人桶 ask opened → peerAsk 信封
-//        通知对端；对端回信带 [peer-ask:<id>] 标记 → 发起壳收信面转
-//        interactionReply → 发起侧 store.answered。
+//   B —— peer 提问路由（cr-1366 统一词汇）：agent~agent 无人桶 ask opened
+//        → interactionOpened 信封通知对端；对端壳登记代答桥，该会话终稿
+//        （postReply）自动投 interactionReply → 发起侧 store.answered。
+//        （[peer-ask:<id>] 正文标记协议已退役——壳按桥登记自动回投。）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -123,8 +124,8 @@ describe('cr-1148 C：无人桶超时兜底', () => {
   }, 15_000);
 });
 
-describe('cr-1148 B：peer 提问路由', () => {
-  it('无人桶 ask opened → peerAsk 信封落对端 inbox（正文含问题与标记引导）', async () => {
+describe('cr-1148 B：peer 提问路由（cr-1366 interactionOpened 统一通道）', () => {
+  it('无人桶 ask opened → interactionOpened 信封落对端 inbox（载荷带 record + 回投键）', async () => {
     const { ctx, fibers } = await bootAsker();
     try {
       const di = ctx.get('durableInteraction', false) as unknown as DiFace;
@@ -136,20 +137,26 @@ describe('cr-1148 B：peer 提问路由', () => {
       await new Promise((r) => setTimeout(r, 150));
       const inboxDir = path.join(ROOT, 'agents', 'beta', 'sessions', 'alpha~beta', 'inbox');
       const files = fs.readdirSync(inboxDir);
-      expect(files).toContain('peer-ask-' + rec.id + '.json');
-      const env = JSON.parse(fs.readFileSync(path.join(inboxDir, 'peer-ask-' + rec.id + '.json'), 'utf-8')) as Envelope;
+      expect(files).toContain('iopen-' + rec.id + '.json');
+      const env = JSON.parse(fs.readFileSync(path.join(inboxDir, 'iopen-' + rec.id + '.json'), 'utf-8')) as Envelope;
       expect(env.sender).toBe('alpha');
       expect(env.to).toBe('beta');
       const text = String((env.payload as { text?: unknown }).text ?? '');
       expect(text).toContain('文件谁修？');
-      expect(text).toContain('[peer-ask:' + rec.id + ']');
+      expect(text).toContain('直接回答即可'); // 标记协议退役——正文改为「直接回答」
+      expect(text).not.toContain('[peer-ask:'); // 标记不再引导
       expect(text).toContain('alpha~beta');
+      // B2.1：载荷带完整 record（对端零盘读）
+      const p = env.payload as { replyConversation?: string; interactionOpened?: { record?: { id?: string; payload?: { questions?: unknown } } } };
+      expect(p.interactionOpened?.record?.id).toBe(rec.id);
+      expect(p.replyConversation).toBe('alpha~beta');
+      expect(((p.interactionOpened?.record?.payload?.questions as Array<{ question: string }>) ?? [])[0]?.question).toBe('文件谁修？');
     } finally {
       await dispose(fibers);
     }
   }, 15_000);
 
-  it('有人桶 / 自桶不路由：无 peerAsk 信封', async () => {
+  it('有人桶 / 自桶不路由：无 interactionOpened 信封', async () => {
     const { ctx, fibers } = await bootAsker();
     try {
       const di = ctx.get('durableInteraction', false) as unknown as DiFace;
@@ -164,7 +171,7 @@ describe('cr-1148 B：peer 提问路由', () => {
     }
   }, 15_000);
 
-  it('对端回信带标记 → 发起壳收信面转 interactionReply → answered', async () => {
+  it('对端壳收 opened 登记代答桥 → 该会话终稿自动回投 interactionReply → answered（无正文标记）', async () => {
     const { ctx, fibers, conv } = await bootAsker();
     try {
       const di = ctx.get('durableInteraction', false) as unknown as DiFace;
@@ -205,29 +212,35 @@ describe('cr-1148 B：peer 提问路由', () => {
       try {
         // beta 收通知（alpha 侧已落的 inbox 文件——读出来直投收信面）。
         // fire-and-forget：登记册在收信面、run 之前——run 收束与否不影响转发链路。
-        const notifyFile = path.join(ROOT, 'agents', 'beta', 'sessions', 'alpha~beta', 'inbox', 'peer-ask-' + rec.id + '.json');
+        const notifyFile = path.join(ROOT, 'agents', 'beta', 'sessions', 'alpha~beta', 'inbox', 'iopen-' + rec.id + '.json');
         const notifyEnv = JSON.parse(fs.readFileSync(notifyFile, 'utf-8')) as Envelope;
-        const notifyP = betaConv.receiveEnvelope(notifyEnv, { fresh: true }).catch(() => 'err');
-        // 等收信面跑到登记册之后（receiveEnvelope 前段同步落账 + 登记——
-        // run 可能仍在跑，不等它；轮询 peerAskSeen 已登记的可见副作用：无——
-        // 直接等 200ms 让同步段完成）
-        await new Promise((r) => setTimeout(r, 200));
-        // beta 回信（send_agent 语义 = deliver to alpha——本测直投 alpha 收信面）
-        const answerEnv = makeEnvelope({
-          uuid: 'alpha~beta', requestId: 'beta-reply-' + rec.id, sender: 'beta', to: 'alpha', kind: 'message', budget: 1,
-          payload: { text: '我来修，你等校验结果 [peer-ask:' + rec.id + ']' },
-        });
-        const out2 = await conv.receiveEnvelope(answerEnv, { fresh: true });
-        expect(out2).toBe('ledger-only'); // 转发后代答不作会话行
-        // 测试树无 ipc listener——转发的 interactionReply 信封落 alpha inbox 文件；
+        void betaConv.receiveEnvelope(notifyEnv, { fresh: true }).catch(() => 'err');
+        // 等收信面登记代答桥（同步前段）后起 run
+        await new Promise((r) => setTimeout(r, 250));
+        // beta 的终稿（正常 run 收束 = postReply）——壳自动投 interactionReply
+        // 回 alpha（无需正文标记）。模拟 alpha 在 alpha~beta 桶追加一封普通消息
+        // （budget=1）：beta 起 run → mock 回显 → 收束 → postReply 命中代答桥。
+        await betaConv.receiveEnvelope(makeEnvelope({
+          uuid: 'alpha~beta', requestId: 'beta-task-' + rec.id, sender: 'alpha', to: 'beta', kind: 'message', budget: 2,
+          payload: { text: '我来修，你等校验结果' },
+        }), { fresh: true }).catch(() => 'err');
+        await new Promise((r) => setTimeout(r, 900));
+        { const b = path.join(ROOT, 'agents', 'beta', 'sessions', 'alpha~beta'); try { process.stdout.write('[diag rows] ' + fs.readFileSync(path.join(b, 'messages.jsonl'), 'utf-8').split('\n').length + ' lines\n' + fs.readFileSync(path.join(b, 'messages.jsonl'), 'utf-8').slice(-600) + '\n'); } catch (e) { process.stdout.write('[diag] ' + String(e) + '\n'); } const a = path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta', 'inbox'); try { process.stdout.write('[diag alpha inbox] ' + fs.readdirSync(a).join(',') + '\n'); } catch (e) { process.stdout.write('[diag alpha inbox] ' + String(e) + '\n'); } }
+
+        // 测试树无 ipc listener——回投的 interactionReply 信封落 alpha inbox 文件；
         // 真实拓扑 = 活壳直投 ipc → 收信面 iReply 分支。此处直投回环模拟同链：
         const fwdFile = path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta', 'inbox', 'peer-answer-' + rec.id + '.json');
+        expect(fs.existsSync(fwdFile)).toBe(true); // 代答桥自动回投（正文标记退役的证据）
         const fwdEnv = JSON.parse(fs.readFileSync(fwdFile, 'utf-8')) as Envelope;
         const out3 = await conv.receiveEnvelope(fwdEnv, { fresh: true });
         expect(out3).toBe('ledger-only');
         expect(di.get(rec.id)?.state).toBe('answered');
         const answer = (di.get(rec.id) as { answer?: { answers?: string[] } }).answer;
-        expect(answer?.answers?.[0]).toBe('我来修，你等校验结果');
+        // 答案是 beta 该 run 的终稿（mock provider 回显其最后一条 user 消息——
+        // 即 opened 通知正文）。锁定的是「壳按桥自动回投终稿」这一行为，
+        // 不锁 mock 的具体回显内容（真实 Agent 会给出实质答案）。
+        expect(typeof answer?.answers?.[0]).toBe('string');
+        expect(answer?.answers?.[0]).toContain('beta 回复');
       } finally {
         await dispose(betaFibers);
       }

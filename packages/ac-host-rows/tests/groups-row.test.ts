@@ -115,7 +115,7 @@ describe('宿主群存储行（成员表 CRUD）', () => {
     const seeded = path.join(ROOT, 'agents', 'gamma', 'sessions', gid + '~gamma', 'messages.jsonl');
     expect(fs.existsSync(seeded)).toBe(true);
     const lines = fs.readFileSync(seeded, 'utf-8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
-    expect(lines[0]).toMatchObject({ type: 'session-header', kind: 'group' });
+    expect(lines[0]).toMatchObject({ type: 'session-header', kind: 'multi' }); // cr-1377：群成员流头 = 基数词 multi（写方直给，键面不可辨）
     expect(lines.slice(1).map((l) => l.content)).toEqual(['大家好', '-alpha 终稿']);
     expect(lines.slice(1).map((l) => l.requestId)).toEqual(['g-r1', 'reply-g-r1']);
     // 幂等 join（已成员）不再种（行数不变）

@@ -11,6 +11,10 @@
 //     → 工具体 → tool/after-execute（emit：审计/持久化/WS 广播订阅）。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
+
+/** 工具执行缺省超时（cr-1384）：120s——覆盖绝大多数同步工具；长时工具按
+ *  ToolDefinition.timeoutMs 放大或置 0 交由调用方 signal。 */
+export const TOOL_TIMEOUT_DEFAULT_MS = 120_000;
 import type { ToolCall, ToolExecution, ToolDefinition, ToolResult, ToolTransform } from './contract.ts';
 
 /** 内部登记形态：定义 + 注册方行名（fiber.name——注册即归属的副产物） */
@@ -73,6 +77,48 @@ export class ToolsService extends Service {
   }
 
   /**
+   * 工具体执行 + 超时（cr-1384）：race 承诺与计时器，超时即 abort 传入
+   * signal 并返回失败结果。**不依赖工具体自查 signal**——同步/不检查
+   * signal 的工具体（大文件同步解析、死循环）同样被打断，否则单步卡死
+   * 整个壳（同壳化后子任务的同类风险并进父的威胁模型）。
+   * 计时器恒清：race 落定（成功/失败/超时）都清，无定时器泄漏。
+   */
+  private async runWithTimeout(def: ToolDefinition, call: ToolCall): Promise<ToolResult> {
+    const limit = def.timeoutMs !== undefined ? def.timeoutMs : TOOL_TIMEOUT_DEFAULT_MS;
+    // 挂起交互类（ask_questions / 审批）**恒豁免**：等用户回答可以是几分钟
+    // 到几小时，执行超时会把正常交互当卡死打断（cr-1384——requiresInteraction
+    // 语义即「本工具会挂起等人」，与执行超时互斥）
+    if (def.requiresInteraction === true) return def.execute(call.args ?? {}, call);
+    if (!(limit > 0)) return def.execute(call.args ?? {}, call); // 0 / 负数 = 不限
+    // 内部 signal 承接两路中止：超时（本层造）+ 调用方 signal（loop 的 abort）
+    // ——工具体尊重 call.signal 即可优雅中止；不尊重也不影响 race 的收回
+    const ctrl = new AbortController();
+    const onOuterAbort = (): void => ctrl.abort(call.signal?.reason);
+    if (call.signal !== undefined) {
+      if (call.signal.aborted) ctrl.abort(call.signal.reason);
+      else call.signal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    const wired: ToolCall = { ...call, signal: ctrl.signal };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => { ctrl.abort(new Error('tool timeout')); resolve('timeout'); }, limit);
+    });
+    try {
+      const out = await Promise.race([Promise.resolve(def.execute(wired.args ?? {}, wired)), timeout]);
+      if (out === 'timeout') {
+        return {
+          ok: false,
+          error: '工具执行超时（' + def.name + '，' + limit + 'ms）——已中断；如为长时任务请声明 timeoutMs 或改用 background 形态',
+        };
+      }
+      return out;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      call.signal?.removeEventListener('abort', onOuterAbort);
+    }
+  }
+
+  /**
    * 事件化执行链：
    *   waterfall tool/before-execute（veto：不调 next；改写：变异 execution.call 后 next()）
    *   → 工具体 → waterfall tool/transform-result（变换/替换最终结果）
@@ -111,7 +157,7 @@ export class ToolsService extends Service {
       let result: ToolResult;
       let error: unknown;
       try {
-        result = await def.execute(wired.args ?? {}, wired);
+        result = await this.runWithTimeout(def, wired);
       } catch (err) {
         error = err;
         result = { ok: false, error: err instanceof Error ? err.message : String(err) };

@@ -255,7 +255,16 @@ role='system'                        → system     （直通，不参与变换�
 
 ### 3.2 单文件事件日志（cr-974 / cr-972 第二刀；v1 三文件存量读兼容——写面 cr-998 退役）
 
-**v2 现行形态**：`messages.jsonl` 头行 `{type:'session-header', version:2}`，是会话唯一事件日志
+**v2 现行形态**：`messages.jsonl` 头行 `{type:'session-header', version:2, participants, kind}`，是会话唯一事件日志。头行字段各管一维（cr-1377）：
+
+| 字段 | 维度 | 词表 / 来源 |
+|---|---|---|
+| `participants` | 对端身份（名册） | `registry.register` 首见 `[sender, to]` |
+| `kind` | 会话基数 | `self`（名册去重 1 人：`a~a` 自会话 / `uuid[C,C]` 短任务）/ `private`（双端）/ `multi`（群地址 `g-<gid>`）——单源 `ac-ledger-core ledgerKindOf(participants, key)`，判据从键面/sender 移到名册；群成员流 `<gid>~<member>` 键面不可辨、名册恒 `[member,user]`，写方 groups-row 直给 `multi` |
+| run origin | 本轮为何触发 | `run-end` 行 / `settleRun`——timer/archive/goal/viewer…（RunOrigin 全词表） |
+| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent`（`ac-agents isSessionOrigin` 白名单）——本轮来由描述 run 不描述 session，机制轮首信不写 |
+
+存量头的 `user/agent/group/agent-pair/subagent` 为历史开放词汇，读面归一、文件不迁移
 （append-only，零重写；`compact` 归档回收 = S5 白名单唯一重写许可）。事件判别行族：
 
 | type | 定位 | 备注 |
@@ -703,14 +712,13 @@ news 逐 run 双峰：稳态定时轮 95–99%（miss = 本轮新工具输出，
 | uuid | `[0-9a-f]{8}-…-{12}` v4/v7 | singles 独立会话键（签发源 envelope-core issueConversationId / 前端 issueLocalConversationId） |
 | pair | 恰两段非空 `a~b`（含 `a~a` 对角线） | **键面不可辨公理**（cr-1213）：`gid~member` 群成员流与群 runAddress `gid~aid` 同形——语义归登记层 |
 | group | 单段 `g-` 前缀 | 群会话键（g- 是否强制属群行裁决，键库只判形） |
-| sub | 单段 `sub_` 前缀 | 子 Agent 会话键（spawn 铸造） |
-| plain | 其余任何串（含段空退化串） | 总函数兜底档（cr-1192 防线——无未定义行为） |
+| plain | 其余任何串（含段空退化串） | 总函数兜底档（cr-1192 防线——无未定义行为）；子 Agent id 不设专档（cr-1364：铸造词 `sub-` 与旧判词 `sub_` 本就分裂——「是不是子」归注册面 `subagents.get`） |
 
-谓词族派生自 parse（isUuidKey/isPairKey/isGroupKey/isSubKey/pairIncludes）；构造词 pairKey/runAddress/participantsOfKey/memberStreamKey 与端点保留字谓词（isReservedEndpointId/isMechanismEndpointId/isAgentIdentity）同住键库。守门：`node scripts/check-conv-lexicon.mjs`（白名单 14 文件）。
+谓词族派生自 parse（isUuidKey/isPairKey/isGroupKey/pairIncludes）；构造词 pairKey/runAddress/participantsOfKey/memberStreamKey 与端点保留字谓词（isReservedEndpointId/isMechanismEndpointId/isAgentIdentity）同住键库。守门：`node scripts/check-conv-lexicon.mjs`（白名单 13 文件——cr-1364 摘除 `ac-jobs/tests/wakeup.test.ts`：其 `sub_` 前缀判据已随词形退役删除）。
 
 ### 12.2 run 成因（LoopRunRequest.origin，cr-1242）
 
-`origin`（机制：viewer/timer/archive/subagent/bench/goal/job/interaction/mechanism）与 `source`（拓扑：user/agent/event）正交。loop 入口对缺席者按 source 盖缺省章（event→mechanism、其余→viewer）；触发面自带声明通道 = payload.meta.origin（timer/archive/goal 已接）；随账本 run-end 行持久化 + run-started 帧直播透传（StreamMeta.origin）；消费面（auto-title 等）origin 优先、source 反推降级（旧 run 兼容）。
+`origin`（机制：viewer/timer/archive/subagent/task/bench/goal/job/interaction/mechanism——`task` = agent 端点任务 session 首信，cr-1364 铺词、B4 落地）与 `source`（拓扑：user/agent/event）正交。loop 入口对缺席者按 source 盖缺省章（event→mechanism、其余→viewer）；触发面自带声明通道 = payload.meta.origin（timer/archive/goal 已接）；随账本 run-end 行持久化 + run-started 帧直播透传（StreamMeta.origin）；消费面（auto-title 等）origin 优先、source 反推降级（旧 run 兼容）。
 
 ## 附录 B · 相关文档
 

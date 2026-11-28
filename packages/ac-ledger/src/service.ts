@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { LedgerWriter } from './writer.ts';
-import { UNCOMMITTED_TOOL_ERROR } from './reader.ts';
+import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
 import { wrapSystemReminder } from 'ac-core-utils';
@@ -229,12 +229,51 @@ export class LedgerService extends Service {
     return this.agentDirOverride ?? path.join(this.dataRoot, 'agents', this.agentId);
   }
 
+  /** 委派方账本读面（cr-1381）：delegations/<uuid>/ 的行——「我把什么任务
+   *  委派给了谁」视角。run 轨迹不在本域（那是 sessions/<uuid>/）。 */
+  delegationRows(uuid: string): LedgerRow[] {
+    return readLedger(path.join(this.delegationsDirOf(), uuid)).rows;
+  }
+
+  /** 会话账本域根列表（cr-1380 A2）：sessions/ + delegations/——枚举类读面
+   *  （inbox 恢复 / 未投递对账 / 归档扫描）按根遍历，不漏委派方视角。 */
+  sessionRoots(): string[] {
+    return [path.join(this.agentDirOf(), 'sessions'), this.delegationsDirOf()];
+  }
+
+  /** 委派方账本域根（cr-1380 A2）：agents/<id>/delegations/——名册两端同值
+   *  的会话（uuid[C,C] 短任务）里本壳作为**委派方**的视角；sessions/ 恒为
+   *  被委派方视角无例外（subagent-in-process-plan §2.2）。 */
+  delegationsDirOf(): string {
+    return path.join(this.agentDirOf(), 'delegations');
+  }
+
+  /**
+   * 会话目录解析单源（cr-1380 A2 / cr-1381 修正）：**恒 sessions/<uuid>**——
+   * 被委派方视角。委派方视角是 `delegations/<uuid>`，由 `openDelegation`
+   * 显式写入，**不参与本函数的自动分流**。
+   * 修正原因：原实现「delegations/<uuid>/ 在盘即路由到它」在同壳场景自噬——
+   * spawnOp 先建委派目录后，conv 的入站行 / 步进 / 终稿全部被路由进委派方
+   * 账本（被委派方视角写错域）。两域的分派必须是**显式调用选择**，不能靠
+   * 盘面是否存在的副作用。
+   */
+  sessionDirOf(uuid: string): string {
+    return path.join(this.agentDirOf(), 'sessions', uuid);
+  }
+
   /** writer 注册表（per-conversation 惰性；participants/kind 首建生效。
    *  cr-974 起 v2 事件日志写面（判别行 + 停物化；cr-998 起唯一形态）。 */
   private writerFor(uuid: string, participants: string[], kind: string): LedgerWriter {
-    let w = this.writers.get(uuid);
+    return this.writerAt('session', uuid, this.sessionDirOf(uuid), participants, kind);
+  }
+
+  /** writer 注册表单源（cr-1381：key 带域——同 uuid 的委派方与被委派方
+   *  账本各持 writer，共用 key 会串写进对方的目录） */
+  private writerAt(face: 'session' | 'delegation', uuid: string, dir: string, participants: string[], kind: string): LedgerWriter {
+    const key = face + ':' + uuid;
+    let w = this.writers.get(key);
     if (w === undefined) {
-      w = new LedgerWriter(path.join(this.agentDirOf(), 'sessions', uuid), { participants, kind }, undefined, {
+      w = new LedgerWriter(dir, { participants, kind }, undefined, {
         // cr-976 B 案：落账切片 durable 后泛化通知（D3-2——step-journaled 的
         // 泛化形态；载荷 = 切片内追加行全集含 seq，批即语义单元：步相位批 /
         // 工具结果 / 注入 / 收束）。壳 boot 据此旁带转发宿主投影。
@@ -242,7 +281,7 @@ export class LedgerService extends Service {
           this.ctx.emit('ledger/event-appended', { agent: this.agentId, conversationId: uuid, rows });
         },
       });
-      this.writers.set(uuid, w);
+      this.writers.set(key, w);
     }
     return w;
   }
@@ -252,11 +291,26 @@ export class LedgerService extends Service {
     return this.writerFor(uuid, participants, kind).deliver(row);
   }
 
+  /**
+   * 开启委派会话的委派方账本（cr-1380 A3 / cr-1381 语义收正）：建
+   * delegations/<uuid>/ 并落「我把什么任务委派给了谁」这一视角的行。
+   * 与 conv 的被委派方账本（sessions/<uuid>/，run 的全部行）**互不干扰**：
+   * 前者只收委派面事实（dispatch / 回执），后者收 run 轨迹。两域各自
+   * writer、各自 seq。幂等：复用已注册 writer（同 requestId 不双写）。
+   */
+  async openDelegation(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'>): Promise<boolean> {
+    const dir = path.join(this.delegationsDirOf(), uuid);
+    fs.mkdirSync(dir, { recursive: true });
+    // writerAt 自带复用（key = 'delegation:'+uuid）——writer 的 requestId 幂等
+    // 门在内存，新实例 = 丢门，重复首行会双写
+    return this.writerAt('delegation', uuid, dir, participants, kind).deliver(row);
+  }
+
   /** 入站行在场判定（cr-639 恢复面补行门；cr-974 起走 fold 归一事实——
    *  speech/context 行与注入事件统一判键）：writer 幂等门在内存、跨进程
    *  不防重投双写，恢复面重投前以此判「行是否已落」，缺席才补写。 */
   hasInboundRow(uuid: string, requestId: string): boolean {
-    const facts = readDomainFacts(path.join(this.agentDirOf(), 'sessions', uuid), this.agentId);
+    const facts = readDomainFacts(this.sessionDirOf(uuid), this.agentId);
     if (facts.speech.some((s) => s.requestId === requestId)) return true;
     if (facts.contexts.some((c) => c.requestId === requestId)) return true;
     // cr-713：busy-steer 消息的记录 = inject 事件（消费点窗口）——同键判重
@@ -418,7 +472,7 @@ export class LedgerService extends Service {
    * viewer 缺省 = 本壳 agent；跨壳委托读面（SessionShim.history）按
    * 对端视角投影（cr-712——委托对历史播种） */
   historyFor(uuid: string, viewer: string = this.agentId): Array<{ role: 'assistant' | 'user' | 'system'; content: string }> {
-    const dir = path.join(this.agentDirOf(), 'sessions', uuid);
+    const dir = this.sessionDirOf(uuid);
     // cr-974 摘要源 + cr-1189 V3 单源序：archive-summary 行 → v2 事件
     // 摘要（§2.3 三态）→ summary.md 兼容窗（v1）；文本投影走 fold 单源
     // （含 shadowed 过滤）
@@ -480,7 +534,7 @@ export class LedgerService extends Service {
   }
 
   historyMessagesFor(uuid: string, opts: { excludeRun?: string } = {}): LlmMessage[] {
-    const dir = path.join(this.agentDirOf(), 'sessions', uuid);
+    const dir = this.sessionDirOf(uuid);
     // cr-974：LLM 回放走 fold 单源——压缩在场时摘要头与 shadowed 过滤
     // 均由 fold 承载（system 头在 foldLlmReplay 内置；摘要单源 = V3
     // archive-summary 行——cr-1274，v1 概要窗已随存量物化退役）。
@@ -505,7 +559,7 @@ export class LedgerService extends Service {
   resumeStateFor(uuid: string, runId: string): { messages: import('ac-llm').LlmMessage[]; committedSteps: number } | 'degraded' | null {
     let rf: RunFactsV2 | undefined;
     try {
-      rf = readDomainFacts(path.join(this.agentDirOf(), 'sessions', uuid), this.agentId).runs.get(runId);
+      rf = readDomainFacts(this.sessionDirOf(uuid), this.agentId).runs.get(runId);
     } catch {
       return null; // 域目录级不可读（缺席等）——常规链
     }
@@ -529,19 +583,21 @@ export class LedgerService extends Service {
    * inbox 在途 requestId 集（诊断/测试面保留；cr-974 前为恢复面 defer 仲裁）。
    */
   pendingInboxRequestIds(): Set<string> {
-    const sessionsRoot = path.join(this.agentDirOf(), 'sessions');
     const out = new Set<string>();
-    let uuids: string[] = [];
-    try { uuids = fs.readdirSync(sessionsRoot); } catch { return out; }
-    for (const uuid of uuids) {
-      const inboxDir = path.join(sessionsRoot, uuid, 'inbox');
-      let ids: string[] = [];
-      try { ids = fs.readdirSync(inboxDir).filter((n) => n.endsWith('.json')); } catch { continue; }
-      for (const n of ids) {
-        try {
-          const env = JSON.parse(fs.readFileSync(path.join(inboxDir, n), 'utf-8')) as { requestId?: unknown };
-          if (typeof env.requestId === 'string' && env.requestId !== '') out.add(env.requestId);
-        } catch { /* 坏封跳过 */ }
+    // 两根并扫（cr-1380 A2）：sessions/ 与 delegations/ 各自的 <uuid>/inbox/
+    for (const sessionsRoot of [path.join(this.agentDirOf(), 'sessions'), this.delegationsDirOf()]) {
+      let uuids: string[] = [];
+      try { uuids = fs.readdirSync(sessionsRoot); } catch { continue; }
+      for (const uuid of uuids) {
+        const inboxDir = path.join(sessionsRoot, uuid, 'inbox');
+        let ids: string[] = [];
+        try { ids = fs.readdirSync(inboxDir).filter((n) => n.endsWith('.json')); } catch { continue; }
+        for (const n of ids) {
+          try {
+            const env = JSON.parse(fs.readFileSync(path.join(inboxDir, n), 'utf-8')) as { requestId?: unknown };
+            if (typeof env.requestId === 'string' && env.requestId !== '') out.add(env.requestId);
+          } catch { /* 坏封跳过 */ }
+        }
       }
     }
     return out;
@@ -559,7 +615,7 @@ export class LedgerService extends Service {
   recordsFor(uuid: string): Array<LedgerRecordRow> {
     let facts: ReturnType<typeof readDomainFacts>;
     try {
-      facts = readDomainFacts(path.join(this.agentDirOf(), 'sessions', uuid), this.agentId);
+      facts = readDomainFacts(this.sessionDirOf(uuid), this.agentId);
     } catch {
       return [];
     }
@@ -618,7 +674,7 @@ export class LedgerService extends Service {
 
   /** 尾锚直读（archive 行消费——二次归档去重锚） */
   archiveAnchorOf(uuid: string) {
-    return readAnchor(path.join(this.agentDirOf(), 'sessions', uuid));
+    return readAnchor(this.sessionDirOf(uuid));
   }
 
   /** 归档重写（archive 行编排调用——物理面归 writer.compact；per-uuid
@@ -654,7 +710,7 @@ export class LedgerService extends Service {
   inboxRead(uuid: string, requestId: string): unknown {
     try {
       return JSON.parse(fs.readFileSync(
-        path.join(this.agentDirOf(), 'sessions', uuid, 'inbox', requestId + '.json'),
+        path.join(this.sessionDirOf(uuid), 'inbox', requestId + '.json'),
         'utf-8',
       ));
     } catch {

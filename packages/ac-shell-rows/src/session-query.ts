@@ -1,6 +1,8 @@
 // ============================================================
 // session-query.ts —— 会话查询工具行（cr-544；行集清单 R2 工具面
 // 「会话查询」改造落地：D10 收敛为 agent 只搜自己）
+// + system_status（cr-1353）：壳内自足系统状态聚合（运行时/装配面/
+// 会话清单/上下文估算——AgentChat 开发的自查面）
 //
 // D10 裁决（2026-10-19，用户裁决，cr-544）：跨 agent 查询收敛为
 // **agent 只搜自己**——本行只读本 agent 域账本
@@ -23,7 +25,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context, Plugin } from '@agentchat/cordis';
 import { readLedger } from 'ac-ledger';
-import { safeClipByTokens } from 'ac-text-budget';
+import { estimateTokens, safeClipByTokens } from 'ac-text-budget';
 
 /** read_history 单页上限（主线同值） */
 const HISTORY_PAGE_MAX = 500;
@@ -221,6 +223,121 @@ export function makeSessionQueryRow(options: SessionQueryRowOptions): Plugin {
               ...(truncated ? { truncated: true, next_offset: start + limit } : {}),
             },
           };
+        },
+      });
+
+      // ---- system_status（cr-1353）：系统运行时状态自查（壳内自足聚合） ----
+      // 面向 AgentChat 平台开发的诊断面：进程运行时、装配面、本 agent 会话
+      // 规模、当前会话上下文占用估算。数据全部壳内现成源（process / ctx.tools
+      // / sessions 目录 / 回放投影），零远程依赖——宿主缺席也照常回答。
+      ctx.tools.register({
+        name: 'system_status',
+        description:
+          '查询 AgentChat 系统运行时状态（平台开发诊断面）：进程运行时（pid/uptime/内存）、当前装配面（在册工具清单）、'
+          + '本 agent 会话清单与规模（行数/字节/最后活动）、当前会话上下文占用估算（回放 token 近似）、数据根路径。'
+          + 'section 可选：all（缺省）/ runtime / sessions / context。上下文估算为近似值（CJK 0.6/其他 0.3 启发式），非精确计费数。',
+        parameters: {
+          type: 'object',
+          properties: {
+            section: { type: 'string', enum: ['all', 'runtime', 'sessions', 'context'], description: '查询分区（缺省 all）' },
+            conversation_id: { type: 'string', description: 'context 分区目标会话（缺省 = 当前会话）' },
+          },
+        },
+        async execute(args, call) {
+          try {
+            const section = args.section === 'runtime' || args.section === 'sessions' || args.section === 'context'
+              ? args.section : 'all';
+            const runtime = () => {
+              const mem = process.memoryUsage();
+              return {
+                pid: process.pid,
+                node: process.version,
+                platform: process.platform,
+                arch: process.arch,
+                uptime_seconds: Math.round(process.uptime()),
+                memory: {
+                  rss_mb: Math.round(mem.rss / 1048576),
+                  heap_used_mb: Math.round(mem.heapUsed / 1048576),
+                  heap_total_mb: Math.round(mem.heapTotal / 1048576),
+                },
+              };
+            };
+            const assembly = () => {
+              const names = ctx.tools.list().map((t: { name: string }) => t.name).sort();
+              return { tool_count: names.length, tools: names };
+            };
+            const sessionsOf = () => {
+              const dir = path.join(agentDir, 'sessions');
+              let entries: Array<{ name: string; mtimeMs: number }>;
+              try {
+                entries = fs.readdirSync(dir, { withFileTypes: true })
+                  .filter((d) => d.isDirectory())
+                  .map((d) => ({ name: d.name, mtimeMs: 0 }));
+              } catch {
+                return { count: 0, sessions: [] as unknown[] };
+              }
+              const rows = entries.map((e) => {
+                const msgFile = path.join(dir, e.name, 'messages.jsonl');
+                let lines = 0;
+                let bytes = 0;
+                let mtimeMs = e.mtimeMs;
+                try {
+                  const st = fs.statSync(msgFile);
+                  bytes = st.size;
+                  mtimeMs = st.mtimeMs;
+                  lines = fs.readFileSync(msgFile, 'utf8').split('\n').filter(Boolean).length;
+                } catch { /* 无账本文件 = 空会话目录 */ }
+                return {
+                  conversation_id: e.name,
+                  ledger_lines: lines,
+                  bytes,
+                  last_activity: mtimeMs > 0 ? new Date(mtimeMs).toISOString() : undefined,
+                };
+              });
+              rows.sort((a, b) => (b.last_activity ?? '') .localeCompare(a.last_activity ?? ''));
+              return { count: rows.length, sessions: rows.slice(0, 50) };
+            };
+            const contextOf = () => {
+              const conversationId = (args.conversation_id as string | undefined) ?? conversationOf(call);
+              if (!conversationId) return { error: '缺少会话上下文（conversation_id 参数或当前会话身份）' };
+              const history = readOf(conversationId);
+              if (!Array.isArray(history)) return { error: history.error };
+              const totalTokens = history.reduce((sum, line) => sum + estimateTokens(line.content), 0);
+              // 末 10 条（近端活跃窗口）
+              const recent = history.slice(-10);
+              const recentTokens = recent.reduce((sum, line) => sum + estimateTokens(line.content), 0);
+              return {
+                conversation_id: conversationId,
+                replay_lines: history.length,
+                estimated_tokens: {
+                  total: totalTokens,
+                  note: '近似估算（CJK 0.6/其他 0.3）——不含 system prompt 与工具 schema 注入面',
+                  recent_10_messages: recentTokens,
+                },
+              };
+            };
+            if (section === 'runtime') return { ok: true, output: { section, runtime: runtime() } };
+            if (section === 'sessions') return { ok: true, output: { section, agent_dir: agentDir, ...sessionsOf() } };
+            if (section === 'context') {
+              const ctxInfo = contextOf();
+              if ('error' in ctxInfo) return { ok: false, error: String(ctxInfo.error) };
+              return { ok: true, output: { section, ...ctxInfo } };
+            }
+            const ctxInfo = contextOf();
+            return {
+              ok: true,
+              output: {
+                section: 'all',
+                runtime: runtime(),
+                assembly: assembly(),
+                agent_dir: agentDir,
+                ...sessionsOf(),
+                context: 'error' in ctxInfo ? { note: String(ctxInfo.error) } : ctxInfo,
+              },
+            };
+          } catch (err: unknown) {
+            return { ok: false, error: err instanceof Error ? err.message : String(err) };
+          }
         },
       });
     },

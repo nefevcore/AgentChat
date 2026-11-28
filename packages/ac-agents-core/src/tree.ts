@@ -156,29 +156,6 @@ export function listAgentIds(dataRoot: string): string[] {
   return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
 }
 
-/**
- * children 嵌套解析（R-5 物化即快照）：读 agents/<id>/children/<cid>/
- * config.json——子身份直接从物化目录解析，不回溯父目录（父此后改配置
- * 不传播）。跨层引用（孙辈及更深）由调用方递归本函数。
- */
-export function readChildConfig(parentDataRoot: string, parentId: string, childId: string, opts: { catalogFile?: string } = {}): AgentConfig | null {
-  assertAgentId(parentId);
-  assertAgentId(childId);
-  const dir = path.join(agentDir(parentDataRoot, parentId), 'children', childId);
-  // v3 菜单片段唯一读面（cr-1036 批3 读窗退役——同 readAgentConfig）
-  const v3 = readAgentPatchV3At(dir);
-  if (v3 !== null) {
-    const skeletonIds = readCatalog(opts.catalogFile ?? defaultCatalogFile(parentDataRoot)).rows
-      .filter((r) => r.tree === 'shell' && r.zone === 'skeleton').map((r) => r.id);
-    const config = profileToMenuConfig(childId, readAgentProfileAt(dir) ?? {}, v3.defs, skeletonIds);
-    const unitFiles = readPluginConfigsAt(dir);
-    if (Object.keys(unitFiles).length === 0) return config;
-    return { ...config, settings: { ...(config.settings ?? {}), ...unitFiles } };
-  }
-  // config.json 旧读窗退役（cr-1036 批3）——物化即快照的子身份经
-  // migrate/惰性迁移同形收编；残留死文件视同缺席
-  return null;
-}
 
 /** 列某 agent 的 children id（物化子树清单；缺席 = 空数组） */
 export function listChildIds(dataRoot: string, parentId: string): string[] {
@@ -204,68 +181,4 @@ export function materializedChildIds(dataRoot: string): Set<string> {
     for (const childId of listChildIds(dataRoot, parentId)) ids.add(childId);
   }
   return ids;
-}
-
-// —— 影子物化（R-5：spawn = 派生身份新 agent；RSI 候选机制，P2③ 影子不撞锁） ——
-
-/**
- * 物化剥减（身份面）：改写 id，其余原样快照——子身份重读不依赖父目录。
- * （cr-880：preset 字段全链退役——预设类属由 id 词形承载，子 id 无 __x__
- * 词形即天然非预设，无物可剥。）会话基座（conversation/ledger 行）由行集
- * 派生层单源并入（cr-548——派生层恒并，本函数不再改写 tools）。
- */
-export function deriveChildConfig(parent: AgentConfig, childId: string): AgentConfig {
-  return { ...parent, id: childId };
-}
-
-/** 物化子身份到 agents/<parentId>/children/<childId>/（物化即快照——
- * 身份一次性落盘，父此后改配置不传播）。cr-1004 批2：写新形态
- * （agent.json 档案 + agent.patch.yml v3 菜单片段〔白名单 rows 经 B−T
- * 转换——shellRows 注入〕）；config.json 旧读窗口保留。
- * 已存在 = fail-loud（不静默覆盖）。 */
-export function materializeChild(
-  dataRoot: string,
-  parentId: string,
-  childId: string,
-  parent: AgentConfig,
-  opts: { shellRows?: import('ac-rowset-core').RowDescriptor[] } = {},
-): string {
-  assertAgentId(parentId);
-  assertAgentId(childId);
-  const dir = path.join(agentDir(dataRoot, parentId), 'children', childId);
-  if (fs.existsSync(path.join(dir, PATCH_FILE)) || fs.existsSync(path.join(dir, CONFIG_FILE))) {
-    throw new Error('child 已物化：' + dir + '——不静默覆盖（重 spawn 用新 id）');
-  }
-  fs.mkdirSync(dir, { recursive: true });
-  const child = deriveChildConfig(parent, childId);
-  // 插件配置拆单元（快照语义——与主身份写面同形）
-  for (const [unit, value] of Object.entries(child.settings ?? {})) {
-    writePluginConfigAt2(dir, unit, value);
-  }
-  const shellRows = opts.shellRows !== undefined
-    ? opts.shellRows
-    : readCatalog(defaultCatalogFile(dataRoot)).rows.filter((r) => r.tree === 'shell');
-  const toolMode = toolModeOf(child);
-  writeAgentProfileAt(dir, {
-    ...(child.model !== undefined ? { model: child.model } : {}),
-    ...(child.provider !== undefined ? { provider: child.provider } : {}),
-    ...(child.llmParams !== undefined ? { 'llm-params': child.llmParams } : {}),
-    ...(child.maxSteps !== undefined ? { 'max-steps': child.maxSteps } : {}),
-    ...(toolMode !== 'tc-base' ? { 'tool-mode': toolMode } : {}),
-    ...(child.name !== undefined ? { name: child.name } : {}),
-    ...(child.description !== undefined ? { description: child.description } : {}),
-    ...(child.virtual === true ? { virtual: true } : {}),
-    ...(child.levels !== undefined ? { levels: child.levels } : {}),
-  });
-  const capability = shellRows
-    .filter((r) => r.zone !== 'skeleton')
-    .map((r) => ({
-      id: r.id,
-      ...(r.path !== undefined ? { name: 'link:' + r.path } : {}),
-      ...(r.requires !== undefined ? { requires: r.requires } : {}),
-    }));
-  const { defs, fingerprints } = rowsToMenuDefs(child.rows, capability);
-  mergeLevelsIntoEntries(defs, child.levels);
-  writeAgentPatchV3At(dir, defs, fingerprints);
-  return dir;
 }

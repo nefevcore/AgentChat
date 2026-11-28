@@ -38,7 +38,7 @@ describe('cr-1037 批2：boot config 惰性迁移', () => {
     const chain: ConfigMigrationEdge[] = [
       { from: 0, to: 1, migrate: (c) => ({ browserLevel: c.oldLevel }) },
     ];
-    const out = deriveAndAssertRowset(ROOT, 'a1', path.join(ROOT, 'row-catalog.json'), undefined, { browser: chain });
+    const out = deriveAndAssertRowset(ROOT, 'a1', path.join(ROOT, 'row-catalog.json'), { browser: chain });
     expect(out.notices.some((n) => n.includes('config 迁移') && n.includes('browser') && n.includes('v0→v1'))).toBe(true);
     // 落盘核验：迁移后 config 已写回 agent.patch.yml
     const v3 = readAgentPatchV3At(path.join(ROOT, 'agents', 'a1'));
@@ -51,7 +51,7 @@ describe('cr-1037 批2：boot config 惰性迁移', () => {
     const broken: ConfigMigrationEdge[] = [
       { from: 1, to: 2, migrate: (c) => c }, // 缺 v0→v1
     ];
-    const out = deriveAndAssertRowset(ROOT, 'a2', path.join(ROOT, 'row-catalog.json'), undefined, { browser: broken });
+    const out = deriveAndAssertRowset(ROOT, 'a2', path.join(ROOT, 'row-catalog.json'), { browser: broken });
     expect(out.notices.some((n) => n.includes('config.legacy') && n.includes('browser'))).toBe(true);
     const v3 = readAgentPatchV3At(path.join(ROOT, 'agents', 'a2'));
     const browser = v3?.defs.find((d) => d.id === 'browser');
@@ -71,7 +71,7 @@ describe('cr-1037 批2：boot config 惰性迁移', () => {
     const chain: ConfigMigrationEdge[] = [
       { from: 0, to: 1, migrate: (c) => ({ browserLevel: c.oldLevel }) },
     ];
-    const out = deriveAndAssertRowset(ROOT, 'a4', path.join(ROOT, 'row-catalog.json'), undefined, { browser: chain });
+    const out = deriveAndAssertRowset(ROOT, 'a4', path.join(ROOT, 'row-catalog.json'), { browser: chain });
     expect(out.notices.some((n) => n.includes('config 迁移'))).toBe(false);
   });
 
@@ -85,7 +85,7 @@ describe('cr-1037 批2：boot config 惰性迁移', () => {
     const chain: ConfigMigrationEdge[] = [
       { from: 0, to: 1, migrate: (c) => ({ browserLevel: c.oldLevel }) },
     ];
-    const out = deriveAndAssertRowset(ROOT, 'a5', CATALOG, undefined, { browser: chain });
+    const out = deriveAndAssertRowset(ROOT, 'a5', CATALOG, { browser: chain });
     // 迁移 notice 在场（链迁移走通）
     expect(out.notices.some((n) => n.includes('config 迁移') && n.includes('v0→v1'))).toBe(true);
     // 用户层合入成功：无「未命中菜单」降级（extra 合入的是内存菜单——layer 应用不回写盘）

@@ -38,7 +38,14 @@
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
+    "ac-conv-keys": "workspace:*",
+    "ac-durable-interaction": "workspace:*",
     "ac-llm": "workspace:*",
+    "ac-ask-questions": "workspace:*",
+    "ac-conv-settings": "workspace:*",
+    "ac-permission-gate": "workspace:*",
+    "ac-run-code": "workspace:*",
+    "ac-shell-conversation": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

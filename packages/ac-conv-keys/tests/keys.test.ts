@@ -5,7 +5,6 @@ import {
   isUuidKey,
   isPairKey,
   isGroupKey,
-  isSubKey,
   pairIncludes,
   pairKey,
   runAddress,
@@ -26,19 +25,22 @@ describe('parseKey 总函数（表 A 全键形）', () => {
     expect(parseKey('alpha~alpha').shape).toBe('pair');
     expect(parseKey('g-mkt~alpha').shape).toBe('pair');
   });
-  it('group / sub / plain 兜底', () => {
+  it('group / plain 兜底', () => {
     expect(parseKey('g-mkt')).toEqual({ shape: 'group', gid: 'mkt' });
-    expect(parseKey('sub_abc')).toEqual({ shape: 'sub', id: 'sub_abc' });
     expect(parseKey('alpha')).toEqual({ shape: 'plain', id: 'alpha' });
     expect(parseKey('')).toEqual({ shape: 'plain', id: '' });
+  });
+  it('cr-1364：子 Agent id 不设专档——铸造词 sub- 与旧判词 sub_ 同落 plain（是不是子归注册面）', () => {
+    expect(parseKey('sub-abc123')).toEqual({ shape: 'plain', id: 'sub-abc123' });
+    expect(parseKey('sub_abc')).toEqual({ shape: 'plain', id: 'sub_abc' });
+    expect(isPairKey('sub-abc123')).toBe(false);
   });
 });
 
 describe('1.1 五案回归锁', () => {
-  it('cr-1120/1137：isUuidKey/isSubKey/isGroupKey 分型——uuid/sub/g 键不误落对桶', () => {
+  it('cr-1120/1137：isUuidKey/isGroupKey 分型——uuid/g 键不误落对桶', () => {
     expect(isUuidKey('0198b2c1-7a2e-7d1e-9f0a-112233445566')).toBe(true);
     expect(isPairKey('0198b2c1-7a2e-7d1e-9f0a-112233445566')).toBe(false);
-    expect(isSubKey('sub_abc')).toBe(true);
     expect(isGroupKey('g-mkt')).toBe(true);
     expect(isPairKey('alpha~beta')).toBe(true);
     expect(isPairKey('alpha')).toBe(false);

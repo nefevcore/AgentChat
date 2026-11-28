@@ -78,51 +78,30 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.sandboxAllowedPaths('neko', 'conv-none')).toEqual([]);
   });
 
-  it('cr-755 影子形态：AgentsShim.get 顶层缺席回落 children 嵌套域（tags 可达）', () => {
-    // 物化子域 config（仅嵌套域，顶层不建——影子形态事实）
-    const childDir = path.join(ROOT, 'agents', 'papa', 'children', 'sub-x');
-    fs.mkdirSync(childDir, { recursive: true });
-    // cr-1036 批3：子域 fixture 走 v3（tags → toolMode/rows）
-    writeAgentPatchV3At(childDir, [], {});
-    fs.writeFileSync(path.join(childDir, 'agent.json'), JSON.stringify({ model: 'mock', 'tool-mode': 'tc-programmatic' }));
-    const ctx = new Context();
-    const shim = new AgentsShim(ctx, ROOT, undefined, 'papa');
-    // 回落命中：嵌套域 v3 可读（cr-1036 批3——tags 退役，toolMode 结构化投影）
-    expect(shim.get('sub-x')).toMatchObject({ id: 'sub-x', model: 'mock', toolMode: 'tc-programmatic' });
-    expect(shim.settingsOf('sub-x')).toEqual({}); // 无 settings = 空合并（不 undefined）
-    // 无 parent 的 shim：顶层缺席即 undefined（原语义不变）——独立 ctx
-    //（同 root 双注册 agents 服务 = 冲突）
-    const bare = new AgentsShim(new Context(), ROOT);
-    expect(bare.get('sub-x')).toBeUndefined();
-  });
-
-  // cr-758 显式 workdir 层：主线 ac-workspace 同序第二层——子 Agent 的
-  // 工作区锚点快照（spawn 物化进 settings.security.workdir）经此层生效
-  //（子会话键 parent~sub-x 是新对桶，singles 挂载信息结构上到不了子壳）。
+  // cr-758 显式 workdir 层：主线 ac-workspace 同序第二层——Agent 级 settings.
+  // security.workdir（同壳任务经 conv.effectiveConfigOf 快照合成，cr-1380 A1）
+  // 经此层生效。（cr-755 子域回落面与 cr-1396 E2 铸子路径一并退役。）
   it('cr-758 显式 settings security.workdir：非挂载会话基准 = workdir（层序：挂载 > workdir > 专用空间）', () => {
     const WS2 = path.resolve(ROOT, 'proj2'); // 第二工作区（层序判别用）
     fs.mkdirSync(WS_DIR, { recursive: true });
     fs.mkdirSync(WS2, { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'workspaces.json'), JSON.stringify({ workspaces: [{ id: 'ws-1', name: '项目', path: WS_DIR }] }), 'utf-8');
     seed('conv-mount', 'ws-1');
-    // 子 config（影子嵌套域）带 workdir 快照——AgentsShim settingsOf 读取
-    const childDir = path.join(ROOT, 'agents', 'papa', 'children', 'sub-x');
-    fs.mkdirSync(childDir, { recursive: true });
-    // cr-1036 批3：子域 fixture 走 v3 + 单元文件
-    writeAgentPatchV3At(childDir, [], {});
-    fs.writeFileSync(path.join(childDir, 'agent.json'), JSON.stringify({ model: 'mock' }));
-    writePluginConfigAt(childDir, 'security', { workdir: WS2 });
+    // Agent 级 config 带 workdir 快照——AgentsShim settingsOf 读取
+    const agentDir = path.join(ROOT, 'agents', 'anchored');
+    writeAgentConfig(ROOT, { id: 'anchored', model: 'mock' });
+    writePluginConfigAt(agentDir, 'security', { workdir: WS2 });
     // 无 workdir 的对照组 Agent
     fs.mkdirSync(path.join(ROOT, 'agents', 'plain'), { recursive: true });
     writeAgentConfig(ROOT, { id: 'plain', model: 'mock' });
     const ctx = new Context();
-    new AgentsShim(ctx, ROOT, undefined, 'papa');
+    new AgentsShim(ctx, ROOT);
     const shim = new WorkspaceShim(ctx, ROOT);
-    // 子对桶会话键（singles 无记录）与无会话形态：基准 = 快照 workdir
-    expect(shim.sandboxWorkdir('sub-x', 'papa~sub-x')).toBe(WS2);
-    expect(shim.sandboxWorkdir('sub-x')).toBe(WS2);
+    // 任务会话键（singles 无记录）与无会话形态：基准 = 快照 workdir
+    expect(shim.sandboxWorkdir('anchored', 'task~anchored')).toBe(WS2);
+    expect(shim.sandboxWorkdir('anchored')).toBe(WS2);
     // 层序：会话挂载仍最优先（主线同序）
-    expect(shim.sandboxWorkdir('sub-x', 'conv-mount')).toBe(WS_DIR);
+    expect(shim.sandboxWorkdir('anchored', 'conv-mount')).toBe(WS_DIR);
     // 无 workdir 的 Agent 不受影响：专用空间回落
     expect(shim.sandboxWorkdir('plain')).toBe(path.join(ROOT, 'files', 'plain'));
   });

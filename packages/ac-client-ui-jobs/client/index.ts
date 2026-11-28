@@ -207,12 +207,18 @@ export function jobOutputPreview(j: WireJob, max = 160): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-/** subagent meta 视图（name/parentId/subagentId——producer 私有元数据） */
-export function subagentMeta(j: WireJob): { name?: string; parentId?: string; subagentId?: string } {
+/**
+ * subagent meta 视图（name/parentId/subagentId——producer 私有元数据）。
+ * cr-1369 B5：kind/sessionId 同形透传（任务会话 job 卡与子 Agent 卡同形消费面；
+ * 缺席 = 存量子）。
+ */
+export function subagentMeta(j: WireJob): { name?: string; parentId?: string; subagentId?: string; kind?: 'child' | 'task'; sessionId?: string } {
   const meta = j.meta ?? {};
   return {
     ...(typeof meta.name === 'string' ? { name: meta.name } : {}),
     ...(typeof meta.parentId === 'string' ? { parentId: meta.parentId } : {}),
     ...(typeof meta.subagentId === 'string' ? { subagentId: meta.subagentId } : {}),
+    ...(meta.kind === 'child' || meta.kind === 'task' ? { kind: meta.kind } : {}),
+    ...(typeof meta.sessionId === 'string' ? { sessionId: meta.sessionId } : {}),
   };
 }

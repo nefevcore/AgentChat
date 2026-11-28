@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as agentsRow from '../src/index.ts';
-import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, isModeToolFace, widenToolsForGating, humanPresentOf } from '../src/index.ts';
+import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, isModeToolFace, widenToolsForGating, humanPresentOf, respondersOf } from '../src/index.ts';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
@@ -133,6 +133,38 @@ describe('humanPresentOf（cr-1079 无人语义单源——纯词法，零 ctx �
     expect(humanPresentOf('designer~news')).toBe(false);
     expect(humanPresentOf('g-mthfaf3e~news')).toBe(false);
     expect(humanPresentOf(undefined)).toBe(false);
+  });
+});
+
+describe('respondersOf（cr-1366 D2 应答者判定单源——键形 + run 成因）', () => {
+  const UUID = '0198b2c1-7a2e-7d1e-9f0a-112233445566';
+  it('uuid 形按 origin 判：viewer 有人；task/timer/goal/subagent/mechanism 无人', () => {
+    expect(respondersOf(UUID, 'viewer')).toBe(true);
+    expect(respondersOf(UUID, 'task')).toBe(false); // B4 任务会话：发起方是 Agent
+    expect(respondersOf(UUID, 'timer')).toBe(false);
+    expect(respondersOf(UUID, 'goal')).toBe(false);
+    expect(respondersOf(UUID, 'subagent')).toBe(false);
+    expect(respondersOf(UUID, 'mechanism')).toBe(false);
+  });
+  it('uuid 形 origin 缺席 = 存量降级（用户独立会话，与 cr-1079 行为一致）', () => {
+    expect(respondersOf(UUID)).toBe(true);
+    expect(respondersOf(UUID, undefined)).toBe(true);
+  });
+  it('pair 形走键形词法——origin 不参与（委托 run 的 origin 也是 viewer）', () => {
+    expect(respondersOf('a~user', 'mechanism')).toBe(true); // 词法人优先于 origin
+    expect(respondersOf('a~b', 'viewer')).toBe(false); // 关键：viewer 不把 a~b 判有人
+    expect(respondersOf('a~b')).toBe(false);
+    expect(respondersOf('a~a', 'viewer')).toBe(false);
+  });
+  it('group / plain（裸 agent id 直连 run）= 用户直答面；undefined = 无人', () => {
+    expect(respondersOf('g-mkt')).toBe(true);
+    expect(respondersOf('alpha')).toBe(true);
+    expect(respondersOf(undefined, 'viewer')).toBe(false);
+  });
+  it('humanPresentOf 是 respondersOf 的键形降级薄包装（零行为变化）', () => {
+    for (const k of [UUID, 'a~user', 'a~b', 'a~a', 'g-mkt~m', 'g-mkt', 'alpha', undefined]) {
+      expect(humanPresentOf(k)).toBe(respondersOf(k));
+    }
   });
 });
 

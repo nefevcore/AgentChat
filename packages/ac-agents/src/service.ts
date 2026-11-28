@@ -132,18 +132,58 @@ export function conversationFormOf(
 }
 
 /**
- * conversationId → 是否有人类参与（cr-1079 权限门 D7 判定单源）：恰两段
- * 且任一段为 'user'（a~user 对桶，两向同判）或
- * 无 '~' 的 singles sid = 有人；self（a~a 机制桶）、agent~agent（self 的
- * 一般化）、g-<gid>~member（群——成员全 Agent，无人）= 无人。
- * Agent id 禁 `~`（assertAgentId），词法判定构造性可靠。纯查询零会话状态。
+ * 会话是否有应答者（D2 无人场景交互判定单源，cr-1366）：把「问人可达吗」
+ * 从纯键形判定升级为「键形 + run 成因」双输入——uuid 会话三态同形
+ * （user 开的 singles / user 发起者任务 / Agent 发起者任务），形状不再
+ * 分辨得出答者是谁，须读元信息。
+ *
+ *   · pair 形（a~b / a~a / g-<gid>~member）：键形词法——任一段 'user' 即
+ *     有人（a~user 两向同判）；其余无人。**origin 不参与**：agent~agent
+ *     委托 run 的 origin 也是 viewer（loop 入口盖缺省章），不代表有人。
+ *   · uuid 形（独立会话 / 任务 session）：按**会话来由**判——'viewer' =
+ *     用户端发起（有人）；'task' / 'subagent' = agent 端点发起（无人）。
+ *     调用方应传会话身份（session.json 首见固化的 SESSION_ORIGINS 词），
+ *     本轮来由（timer / archive …）不是会话身份——传错即判错（cr-1377 前
+ *     conversation 三档读面把本轮 origin 顶上来，机制轮先到的存量会话被
+ *     判无人：ask_questions 不挂 / approval 挂超时兜底，cr-1375 §1.3）。
+ *     origin 缺席 = 存量（cr-1120 前无 origin 面）→ 键形降级：单段历来
+ *     视为用户独立会话（有人）。
+ *   · group / plain（裸 agent id 直连 run）：M19 用户直答面，有人。
+ *
+ * Agent id 禁 `~`（assertAgentId），键形判定构造性可靠。纯查询零会话状态。
  */
-export function humanPresentOf(conversationId: string | undefined): boolean {
+/**
+ * 会话来由词（cr-1377）：RunOrigin 里描述「这个会话为何存在」的子集——
+ * user 端点首信（viewer）/ agent 端点任务首信（task / subagent）。其余
+ * origin（timer / archive / goal / job / bench / interaction / mechanism /
+ * dream …）描述「本轮为何触发」，可发生在任何既有会话上，**不是会话身份**。
+ * 白名单而非黑名单：新机制词加入 RunOrigin 时默认不污染会话身份。
+ * 消费方：conversation.recordSessionOrigin 只固化会话来由（机制轮首信不写
+ * session.json）；三档读面把「会话身份」与「本轮来由」分发给不同消费方。
+ */
+const SESSION_ORIGINS: ReadonlySet<string> = new Set(['viewer', 'task', 'subagent']);
+
+export type SessionOrigin = 'viewer' | 'task' | 'subagent';
+
+export function isSessionOrigin(origin: string | undefined): origin is SessionOrigin {
+  return origin !== undefined && SESSION_ORIGINS.has(origin);
+}
+
+export function respondersOf(conversationId: string | undefined, origin?: string): boolean {
   if (!conversationId) return false;
   const s = parseKey(conversationId);
-  // uuid/plain 单段 = singles sid 或裸桶：用户独立会话，有人
   if (s.shape === 'pair') return s.left === 'user' || s.right === 'user';
+  if (s.shape === 'uuid') return origin === undefined ? true : origin === 'viewer';
   return true;
+}
+
+/**
+ * conversationId → 是否有人类参与（cr-1079 权限门 D7 判定单源；cr-1366 起为
+ * respondersOf 的键形降级薄包装——无 run 成因可用时的读面，行为与 cr-1079
+ * 完全一致）。有 origin 的调用点应直接用 respondersOf 传 origin。
+ */
+export function humanPresentOf(conversationId: string | undefined): boolean {
+  return respondersOf(conversationId);
 }
 
 /**

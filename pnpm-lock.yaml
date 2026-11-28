@@ -2450,6 +2450,9 @@ importers:
       ac-auth-core:
         specifier: workspace:*
         version: link:../ac-auth-core
+      ac-conv-keys:
+        specifier: workspace:*
+        version: link:../ac-conv-keys
       ac-edit-core:
         specifier: workspace:*
         version: link:../ac-edit-core
@@ -3372,15 +3375,24 @@ importers:
       ac-agent-loop:
         specifier: workspace:*
         version: link:../ac-agent-loop
+      ac-agents-core:
+        specifier: workspace:*
+        version: link:../ac-agents-core
       ac-durable-interaction:
         specifier: workspace:*
         version: link:../ac-durable-interaction
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
+      ac-ledger:
+        specifier: workspace:*
+        version: link:../ac-ledger
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm
+      ac-shell-conversation:
+        specifier: workspace:*
+        version: link:../ac-shell-conversation
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
@@ -3683,6 +3695,27 @@ importers:
         specifier: workspace:*
         version: link:../ac-tools
     devDependencies:
+      ac-ask-questions:
+        specifier: workspace:*
+        version: link:../ac-ask-questions
+      ac-conv-keys:
+        specifier: workspace:*
+        version: link:../ac-conv-keys
+      ac-conv-settings:
+        specifier: workspace:*
+        version: link:../ac-conv-settings
+      ac-durable-interaction:
+        specifier: workspace:*
+        version: link:../ac-durable-interaction
+      ac-permission-gate:
+        specifier: workspace:*
+        version: link:../ac-permission-gate
+      ac-run-code:
+        specifier: workspace:*
+        version: link:../ac-run-code
+      ac-shell-conversation:
+        specifier: workspace:*
+        version: link:../ac-shell-conversation
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))

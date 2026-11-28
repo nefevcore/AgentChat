@@ -134,8 +134,12 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
       ctx.agents.register({ id: 'b2', model: 'm', levels: { browser: 'observe' } });
       const r = await execSteps(ctx, 'b2', { steps, continue_on_error: false });
       expect(r.ok).toBe(false);
-      const out = (r as { output?: { failedStep?: number } }).output;
-      expect(out?.failedStep).toBe(1); // open 先失败（boot 失败先于 denied 步，语义归 continue_on_error）
+      const out = (r as { output?: { failedStep?: number; results?: Array<{ action?: string }> } }).output;
+      // cr-1348：断言语义不变量（首失败步停批 + 后续步不执行），不绑环境——
+      // 无 CDP 时 open 失败（step 1）、有 CDP 时 open 过而 eval 越权失败
+      //（step 2）；旧断言硬编码 1 在并发/有浏览器环境下假红。
+      expect([1, 2]).toContain(out?.failedStep);
+      expect((out?.results ?? []).some((x) => x.action === 'read')).toBe(false);
     });
 
     it('整批全越权 → 整批 veto（门禁文案直达，工具体不执行）', async () => {
