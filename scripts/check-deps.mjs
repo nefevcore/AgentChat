@@ -41,13 +41,17 @@
 //
 // 用法：node scripts/check-deps.mjs（或 pnpm check:deps；publish.yml CI 门槛）
 // 退出码：发现违例 = 1（CI 阻断）
+//
+// cr-1401 2026-11-29：包发现根修复——原 walk(ROOT/src) 是 cr-703 单轨布局前
+// 的路径，src/ 已不存在 → 包图恒空、全部检查空转恒绿（含 CI 门）；改按
+// pnpm-workspace.yaml 同源枚举恢复实效。暴露的 122 项存量一次性入册基线
+// （--write-baseline 生成；只拦新增；消化走 cr-1402），门即刻恢复实效。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import ts from 'typescript';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const SRC = path.join(ROOT, 'src');
 
 /** 深路径 import 豁免清单（生成物；按仓库相对路径匹配。当前为空） */
 const DEEP_PATH_ALLOW = new Set([]);
@@ -61,21 +65,26 @@ const packageNameOf = (spec) => {
 /** 收集全部工作区包：name → { pkgDir, pkg }（vendor 上游同收——R1-R4 对其生效） */
 function findAllPackages() {
   const out = new Map();
-  const walk = (dir, vendored) => {
+  const add = (pkgDir) => {
+    let pkg;
+    try { pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')); } catch { return; }
+    if (typeof pkg?.name === 'string' && pkg.name) out.set(pkg.name, { pkgDir, pkg });
+  };
+  // cr-1401：包发现根按 pnpm-workspace.yaml 同源枚举（一级目录；vendor 二级），
+  // 不递归——包内测试夹具的 package.json 不入图。原 walk(ROOT/src) 是 cr-703
+  // 单轨布局前的路径，src/ 已不存在 → 包图恒空，全部检查空转恒绿。
+  const oneLevel = (base) => {
     let ents;
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { ents = fs.readdirSync(base, { withFileTypes: true }); } catch { return; }
     for (const ent of ents) {
-      if (ent.name === 'node_modules' || ent.name.startsWith('.')) continue;
-      const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) { walk(full, vendored || ent.name === 'vendor'); continue; }
-      if (ent.name !== 'package.json') continue;
-      const pkgDir = path.dirname(full);
-      let pkg;
-      try { pkg = JSON.parse(fs.readFileSync(full, 'utf8')); } catch { continue; }
-      if (typeof pkg?.name === 'string' && pkg.name) out.set(pkg.name, { pkgDir, pkg });
+      if (!ent.isDirectory() || ent.name === 'node_modules' || ent.name.startsWith('.')) continue;
+      add(path.join(base, ent.name));
     }
   };
-  walk(SRC, false);
+  oneLevel(path.join(ROOT, 'packages'));
+  oneLevel(path.join(ROOT, 'packages', 'vendor'));
+  oneLevel(path.join(ROOT, 'apps'));
+  add(path.join(ROOT, 'desktop'));
   return out;
 }
 
@@ -126,7 +135,20 @@ function listFiles(pkgDir) {
 const isTestFile = (file) =>
   file.replaceAll(path.sep, '/').includes('/tests/') || /\.test\.[a-z]+$/.test(file);
 
+// cr-1401 基线棘轮：errors 元素 { key, message }，key = 规则|包→目标（不含
+// 文件行号——行移不脱靶）；基线 scripts/dep-violations-baseline.json 只豁免
+// 旧键，新键照拦。存量 = 包发现根失效期间积累，消化走 cr-1402。
+const BASELINE_FILE = path.join(ROOT, 'scripts', 'dep-violations-baseline.json');
+const WRITE_BASELINE = process.argv.includes('--write-baseline');
 const errors = [];
+const pushErr = (key, message) => errors.push({ key, message });
+const loadBaseline = () => {
+  try {
+    const data = JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8'));
+    return new Set(Array.isArray(data.items) ? data.items : []);
+  } catch { return new Set(); }
+};
+const baseline = loadBaseline();
 const rel = (f) => path.relative(ROOT, f).replace(/\\/g, '/');
 
 // ============================================================
@@ -209,21 +231,21 @@ for (const [, { pkgDir, pkg }] of workspace) {
       if (e.target === pkg.name) continue; // 自引用按内部路径处理
       // R3 深路径（exports 映射感知，见 isDeepPath）
       if (isDeepPath(e.spec) && !DEEP_PATH_ALLOW.has(rel(file))) {
-        errors.push(`R3 深路径 import：${rel(file)}:${e.line} → '${e.spec}'（应改走包入口导出）`);
+        pushErr(`R3|${pkg.name}→${e.target}`, `R3 深路径 import：${rel(file)}:${e.line} → '${e.spec}'（应改走包入口导出）`);
       }
       if (isTest) {
         // R2：测试文件地毯要求（type-only 同样计入）
         if (!deps.has(e.target) && !devDeps.has(e.target)) {
-          errors.push(`R2 测试未声明依赖：${rel(file)}:${e.line} → '${e.target}'`);
+          pushErr(`R2|${pkg.name}→${e.target}`, `R2 测试未声明依赖：${rel(file)}:${e.line} → '${e.target}'`);
         }
       } else if (!e.typeOnly) {
         // R1：生产代码运行时值导入 → dependencies
         if (!deps.has(e.target)) {
-          errors.push(`R1 运行时未声明依赖：${rel(file)}:${e.line} → '${e.target}'（需加入 dependencies）`);
+          pushErr(`R1|${pkg.name}→${e.target}`, `R1 运行时未声明依赖：${rel(file)}:${e.line} → '${e.target}'（需加入 dependencies）`);
         }
       } else if (!deps.has(e.target) && !devDeps.has(e.target)) {
         // R1 弱形态：生产代码 type-only 导入 → 至少 devDependencies
-        errors.push(`R1 类型导入未声明：${rel(file)}:${e.line} → '${e.target}'（至少 devDependencies）`);
+        pushErr(`R1t|${pkg.name}→${e.target}`, `R1 类型导入未声明：${rel(file)}:${e.line} → '${e.target}'（至少 devDependencies）`);
       }
     }
   }
@@ -232,7 +254,7 @@ for (const [, { pkgDir, pkg }] of workspace) {
   for (const name of [...deps, ...devDeps]) {
     if (!name.startsWith('@agentchat/') && !name.startsWith('ac-')) continue;
     if (!importedAny.has(name) && name !== pkg.name) {
-      errors.push(`R4 无用声明：${pkg.name} → ${name}（src/tests/client 均未 import）`);
+      pushErr(`R4|${pkg.name}→${name}`, `R4 无用声明：${pkg.name} → ${name}（src/tests/client 均未 import）`);
     }
   }
 
@@ -273,7 +295,7 @@ for (const [, { pkgDir, pkg }] of workspace) {
       if (name.startsWith('@iconify-json/')) continue; // unplugin-icons ~icons/<集> 约定消费
       if (viteCfg.includes(`'${name}'`) || viteCfg.includes(`"${name}"`)) continue;
       if (peerProvisions.has(name)) continue; // 工作区依赖的 peer 供给义务
-      errors.push(`R4 无用声明（npm dependencies）：${pkg.name} → ${name}（src/tests/client 与打包面均无消费）`);
+      pushErr(`R4n|${pkg.name}→${name}`, `R4 无用声明（npm dependencies）：${pkg.name} → ${name}（src/tests/client 与打包面均无消费）`);
     }
   }
 }
@@ -338,7 +360,7 @@ for (const [, { pkgDir, pkg }] of workspace) {
     // 环内按可追溯顺序展示一条回路（成员 → 成员，回到起点）
     const members = [...scc].sort();
     const loop = [...members, members[0]].join(' → ');
-    errors.push(`R5 运行时循环依赖：${loop}（下沉公共纯库或改单向依赖/type-only）`);
+    pushErr(`R5|${loop}`, `R5 运行时循环依赖：${loop}（下沉公共纯库或改单向依赖/type-only）`);
   }
 }
 
@@ -417,7 +439,7 @@ let whitelistRemaining = 0;
   const report = (found, label) => {
     for (const [key, evs] of [...found.entries()].sort()) {
       if (whitelistKeys.has(key)) { used.add(key); continue; }
-      errors.push(`${label}：${key}（${evs.join('、')}）——白名单外新增边（scripts/dep-cycles.yml 记裁决或消边）`);
+      pushErr(`${label.slice(0, 2)}|${key}`, `${label}：${key}（${evs.join('、')}）——白名单外新增边（scripts/dep-cycles.yml 记裁决或消边）`);
     }
   };
   report(r7, 'R7 相位违例（base→domain）');
@@ -427,18 +449,31 @@ let whitelistRemaining = 0;
   for (const e of whitelist) {
     const key = `${e.from} → ${e.to}`;
     if (!used.has(key)) {
-      errors.push(`R7/R6 白名单条目已消化或不存在：${key}（ruling: ${e.ruling}）——白名单只减不增，请删除`);
+      pushErr(`Rst|${key}`, `R7/R6 白名单条目已消化或不存在：${key}（ruling: ${e.ruling}）——白名单只减不增，请删除`);
     }
   }
   whitelistRemaining = used.size;
 }
 
-if (errors.length > 0) {
-  console.error(`✗ 依赖卫生检查未通过（${errors.length} 项）：\n`);
-  for (const e of errors) console.error(`  - ${e}`);
+// 基线棘轮判定：只拦新增；--write-baseline 把当前全部违例重写为基线
+// （消化修复后收缩用——重写即承认现状，勿随手跑）。存量消化走 cr-1402。
+const currentKeys = new Set(errors.map((e) => e.key));
+if (WRITE_BASELINE) {
+  const d = new Date();
+  const recorded = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  fs.writeFileSync(BASELINE_FILE, JSON.stringify({ version: 1, cr: 1401, recorded, note: 'cr-1401 包发现根修复的一次性存量入册；只拦新增；消化走 cr-1402', items: [...currentKeys].sort() }, null, 2) + '\n');
+  console.log(`基线已重写：${currentKeys.size} 项 → ${path.relative(ROOT, BASELINE_FILE)}`);
+  process.exit(0);
+}
+const fresh = errors.filter((e) => !baseline.has(e.key));
+const carried = errors.length - fresh.length;
+const retired = [...baseline].filter((k) => !currentKeys.has(k)).length;
+if (fresh.length > 0) {
+  console.error(`✗ 依赖卫生检查未通过（新增违例 ${fresh.length} 项；基线存量 ${carried} 项见 scripts/dep-violations-baseline.json）：\n`);
+  for (const e of fresh) console.error(`  - ${e.message}`);
   process.exit(1);
 }
 console.log(
   `✓ 依赖卫生检查通过（R1 未声明 / R2 测试声明 / R3 深路径 / R4 无用声明〔工作区 + npm dependencies〕 / R5 运行时环 / R6 行包跨域边〔.ts/.vue 同权重〕 / R7 相位 base↛domain）` +
-    `——白名单余 ${whitelistRemaining} 条（scripts/dep-cycles.yml，只减不增）`,
+    `——白名单余 ${whitelistRemaining} 条（scripts/dep-cycles.yml，只减不增）；基线存量 ${carried} 项（cr-1401 入册，消化走 cr-1402${retired > 0 ? `，已消化 ${retired} 项可 --write-baseline 收缩` : ''}）`,
 );
