@@ -1453,6 +1453,4 @@
 - 【cr-1432 2026-11-29 host-face 工具执行层测试（cr-1436）：dispatch/reply/notify/conversations 的 execute* 执行体此前零直接覆盖（只经服务方法间接测过），而那才是 Agent 真实调用入口——经 plugin 装配 + fake registry 捕获 executor 走真实路径，11 用例覆盖参数校验/identity.meta 提取/lane·placement 映射/new·pair 分流/错误文案】
 - 【cr-1433 2026-11-29 真宿主 boot 下的通道行激活验证（cr-1437）：此前 ac-inbound-row 全部测试都在裸 Context 装服务，真宿主的完整行集/PENDING 终检/装配顺序从未覆盖；新增 apps/host/tests/e2e-host-inbound —— rowIds 含 inbound/inbound-face、服务在 ctx、无配置零通道、配真实通道但无凭据时不崩照常启动】
 - 【cr-1434 2026-11-29 修全系统工具面污染（严重）：host-face-client 在骨架行→每个 Agent 都有，而 HostFaceToolSpec 无门控字段→inbound 四工具(dispatch/conversations/reply/notify)与「你是入向通道判定者」提示段被注入全部 19 个 Agent（schema 开销+行为误导+notify 能力外溢）。修：ToolSpec/SectionSpec 增 gate.agents，client 按本壳 agentId 过滤，shell boot 传 agentId，inbound-face 从配置读判定者列表；registry 增 resync 支持判定者热切换。实测：无配置=全员无工具，配 bot-a=仅 bot-a】
-- 【cr-1435 2026-11-29 修全系统工具面污染（cr-1438）：host-face-client 在骨架行 + HostFaceToolSpec 无门控字段 → inbound 四工具（dispatch/conversations/reply/notify）与判定者提示段被注入全部 19 个 Agent（schema 开销/行为误导/notify 能力外溢）。修：ToolSpec 与 SectionSpec 增 gate.agents；client 按本壳 agentId 过滤；shell boot 传 agentId；inbound-face 从配置读判定者列表；registry 增 resync 支持判定者热切换。实测：活壳工具数 31→27】
-- 【cr-1436 2026-11-29 cr-1438 为误号（commit message 与日志文件错用）——实际内容是 cr-1434（工具面污染修复）；本条为索引占位以解 commit 引用悬空，勿重复实现】
 
