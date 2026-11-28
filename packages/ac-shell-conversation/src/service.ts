@@ -51,6 +51,11 @@ export interface SessionSnapshot {
   levels?: Record<string, string | boolean>;
   /** 审批裁决（cr-1393：发起会话 approval 固化——子任务按发起会话意愿裁决） */
   approval?: 'allow-sandbox' | 'allow-full' | 'ask' | 'deny' | 'allow';
+  /** 工具调用模式固化（cr-1437）：前台判定会话须 base 档——扩展档
+   *  （tc-programmatic）下 narrowToolsByMode 只留入口工具（run_code），
+   *  快照 rows 里的直调工具（dispatch 等）会被吃掉。判定者若是程序化
+   *  模式的 Agent（如 admin），不固化此项则判定会话拿不到 dispatch。 */
+  toolMode?: 'tc-base' | 'tc-programmatic' | 'tc-none';
 }
 
 export interface ConversationRowOptions {
@@ -457,7 +462,8 @@ export class ConversationService extends Service {
    *  此后父再 spawn 不影响本会话）；origin 由首信封固化（cr-1377 会话来由白名单）。 */
   readSessionSnapshot(uuid: string): SessionSnapshot | undefined {
     try {
-      const unit = readPluginConfigsAt(path.join(this.ctx.ledger.agentDirOf(), 'sessions', uuid)).session as
+      // cr-1437 寻址契约：会话快照目录改调 sessionDirOf 单源（重定向会话的快照随真身走）
+      const unit = readPluginConfigsAt(this.ctx.ledger.sessionDirOf(uuid)).session as
         | Record<string, unknown>
         | undefined;
       if (unit === undefined) return undefined;
@@ -479,6 +485,9 @@ export class ConversationService extends Service {
         // 全部工具（给得更多，授权方向反了）
         ...(tools !== undefined ? { tools } : {}),
         ...(levels !== undefined && Object.keys(levels).length > 0 ? { levels } : {}),
+        // cr-1437 工具模式（三档词白名单——脏值当缺席，回落 Agent 档位）
+        ...(str('toolMode') === 'tc-base' || str('toolMode') === 'tc-programmatic' || str('toolMode') === 'tc-none'
+          ? { toolMode: str('toolMode') as SessionSnapshot['toolMode'] } : {}),
       };
     } catch { return undefined; }
   }
@@ -487,7 +496,8 @@ export class ConversationService extends Service {
    *  spawn 即快照。origin 可写（同壳任务由 spawn 方声明 'subagent'：它比首
    *  信封更早、更权威——首信若晚到，recordSessionOrigin 见 origin 已在即不覆盖）。 */
   writeSessionSnapshot(uuid: string, snap: SessionSnapshot): void {
-    const dir = path.join(this.ctx.ledger.agentDirOf(), 'sessions', uuid);
+    // cr-1437：sessionDirOf 单源——快照目录随真身（重定向会话照常）
+    const dir = this.ctx.ledger.sessionDirOf(uuid);
     try {
       mkdirSync(dir, { recursive: true });
       const existing = this.readSessionSnapshot(uuid) ?? {};
@@ -502,6 +512,7 @@ export class ConversationService extends Service {
         ...(snap.workdir !== undefined ? { workdir: snap.workdir } : {}),
         ...(snap.levels !== undefined ? { levels: snap.levels } : {}),
         ...(snap.approval !== undefined ? { approval: snap.approval } : {}),
+        ...(snap.toolMode !== undefined ? { toolMode: snap.toolMode } : {}),
         recordedAt: new Date().toISOString(),
       });
     } catch (err: unknown) {
@@ -522,6 +533,8 @@ export class ConversationService extends Service {
       out = { ...out, model: ref.model, ...(ref.provider !== undefined ? { provider: ref.provider } : {}) } as AgentConfig;
     }
     if (snap.levels !== undefined) out = { ...out, levels: { ...(out.levels ?? {}), ...snap.levels } } as AgentConfig;
+    // cr-1437：工具模式固化（前台判定会话须 base 档——见 SessionSnapshot.toolMode）
+    if (snap.toolMode !== undefined) out = { ...out, toolMode: snap.toolMode } as AgentConfig;
     if (snap.workdir !== undefined) {
       // 与 spawnChildConfigOf 同形：挂载即基准（settings.security.workdir）
       const sec = (out.settings as Record<string, unknown> | undefined)?.security as Record<string, unknown> | undefined;
@@ -546,6 +559,11 @@ export class ConversationService extends Service {
     if (typeof meta?.model === 'string' && meta.model !== '') snap.model = meta.model;
     if (typeof meta?.approval === 'string' && APPROVAL_VALUES.has(meta.approval)) snap.approval = meta.approval as SessionSnapshot['approval'];
     if (Array.isArray(meta?.tools) && meta.tools.every((x) => typeof x === 'string')) snap.tools = meta.tools as string[];
+    // cr-1437：工具模式随首信封固化（前台判定会话 = base 档——四工具直调，
+    // 不经程序化编排层；判定者自身若是 tc-programmatic 也不影响本会话）
+    if (meta?.toolMode === 'tc-base' || meta?.toolMode === 'tc-programmatic' || meta?.toolMode === 'tc-none') {
+      snap.toolMode = meta.toolMode;
+    }
     if (typeof meta?.levels === 'object' && meta.levels !== null && !Array.isArray(meta.levels)) {
       const lv = meta.levels as Record<string, unknown>;
       const out: Record<string, string | boolean> = {};
@@ -570,7 +588,8 @@ export class ConversationService extends Service {
     const sessionOrigin = isSessionOrigin(origin) ? origin : undefined;
     const replyConv = replyConversationOf(env);
     if (sessionOrigin === undefined && replyConv === undefined) return; // 无可落
-    const dir = path.join(this.ctx.ledger.agentDirOf(), 'sessions', uuid);
+    // cr-1437：sessionDirOf 单源（同上——直拼债清零）
+    const dir = this.ctx.ledger.sessionDirOf(uuid);
     try {
       const existing = this.readSessionSnapshot(uuid);
       if (existing?.origin !== undefined) return; // 首见固化——不覆盖

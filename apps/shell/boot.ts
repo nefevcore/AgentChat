@@ -72,17 +72,22 @@ export function shellIsIdle(ctx: Context): boolean {
  * inbox 可能属于早已 idle 的会话；扫描 sessions/<uuid>/inbox/ 非空即有待消费） */
 function ledgerHasPendingInbox(ledger: { inboxList(uuid: string): unknown[] } & { [k: string]: unknown }): boolean {
   // inboxList 按 uuid——本探针不能枚举会话（registry 是惰性 Map）。降级：
-  // 检查 agent 域 sessions/<uuid>/inbox/ 目录（直接读盘——探针语义，非服务面）。
-  const agentDir = (ledger as { agentDirOf?: () => string }).agentDirOf?.();
-  if (agentDir === undefined) return false;
+  // 会话根扫描（直接读盘——探针语义，非服务面）。cr-1437：改调 sessionRoots()
+  // 单源——重定向会话（如 reception 真身）的 inbox 同样被探到，idle 判定不误。
+  const roots = (ledger as { sessionRoots?: () => string[] }).sessionRoots?.();
+  if (roots === undefined) return false;
   try {
-    for (const uuid of fs.readdirSync(path.join(agentDir, 'sessions'))) {
-      const inboxDir = path.join(agentDir, 'sessions', uuid, 'inbox');
-      try {
-        if (fs.readdirSync(inboxDir).length > 0) return true;
-      } catch { /* 该会话无 inbox 目录 */ }
+    for (const root of roots) {
+      let uuids: string[] = [];
+      try { uuids = fs.readdirSync(root); } catch { continue; }
+      for (const uuid of uuids) {
+        const inboxDir = path.join(root, uuid, 'inbox');
+        try {
+          if (fs.readdirSync(inboxDir).length > 0) return true;
+        } catch { /* 该会话无 inbox 目录 */ }
+      }
     }
-  } catch { /* sessions 目录缺席 */ }
+  } catch { /* 根目录缺席 */ }
   return false;
 }
 

@@ -85,16 +85,33 @@ export interface LedgerRowOptions {
   /** agent 域目录覆盖（影子形态 = agents/<parent>/children/<child>/——账本随
    * 物化域走，D4 空间不变式：每实例只写自己域；缺省 = 顶层 agents/<agentId>/） */
   agentDirOverride?: string;
+  /** 会话真身根覆盖（cr-1437 寻址契约：被委派方视角的会话目录根；缺省 =
+   * <agentDir>/sessions——物理目录架构调整的统一改点，替代散落直拼） */
+  sessionRootOverride?: string;
+  /** 委派账根覆盖（cr-1437：委派方视角目录根；缺省 = <agentDir>/delegations） */
+  delegationRootOverride?: string;
   /** 邮局地址（usage.report 服务帧投递面——cr-538/cr-1175；缺省 = 无邮局不发（CLI 直连形态）） */
   postOfficeAddress?: string;
 }
+
+/** 双视角（cr-1437 契约维度）：session = 被委派方真身（run 轨迹/消息/inbox）；
+ * delegation = 委派方管理账（dispatch/回执）。视角选择是显式调用语义，
+ * 不靠盘面副作用分流（cr-1381 铁律不变）。 */
+export type SessionRole = 'session' | 'delegation';
 
 export class LedgerService extends Service {
   private dataRoot: string;
   private agentId: string;
   private agentDirOverride: string | undefined;
+  /** 双根覆盖（cr-1437 寻址契约）：缺省 undefined = 推导 <agentDir>/{sessions,delegations} */
+  private sessionRootOverride: string | undefined;
+  private delegationRootOverride: string | undefined;
   private postOfficeAddress: string | undefined;
   private writers = new Map<string, LedgerWriter>();
+  /** 重定向表缓存（cr-1437）：uuid → 视角重定向。表只增不改（宿主通道行写，
+   *  本壳只读）——缓存无失效问题，miss 重读一次盘面。 */
+  private redirectCache: Map<string, { session?: string; delegation?: string }> | undefined;
+  private redirectTableMtime = -1;
   /** run 收束计量缓存（runId → meter——settleRun 时随 journal-settled 落账
    * + 发 usage 计量帧；after-run 先于 settle 到达的时序桥）。stepCache =
    * 步级缓存序列（KV 走势步粒度——随 usage 信带出宿主，cr-714） */
@@ -107,6 +124,8 @@ export class LedgerService extends Service {
     this.dataRoot = options.dataRoot;
     this.agentId = options.agentId;
     this.agentDirOverride = options.agentDirOverride;
+    this.sessionRootOverride = options.sessionRootOverride;
+    this.delegationRootOverride = options.delegationRootOverride;
     this.postOfficeAddress = options.postOfficeAddress;
     // journal 步行接线（run 周期台账）：本壳 agent 的步记录落 journal-step，
     // 工具卡全字段保留（toolCalls + toolResults——M8.7 恒等门同口径）。
@@ -232,33 +251,93 @@ export class LedgerService extends Service {
   /** 委派方账本读面（cr-1381）：delegations/<uuid>/ 的行——「我把什么任务
    *  委派给了谁」视角。run 轨迹不在本域（那是 sessions/<uuid>/）。 */
   delegationRows(uuid: string): LedgerRow[] {
-    return readLedger(path.join(this.delegationsDirOf(), uuid)).rows;
+    return readLedger(this.resolveDir('delegation', uuid)).rows;
   }
 
-  /** 会话账本域根列表（cr-1380 A2）：sessions/ + delegations/——枚举类读面
-   *  （inbox 恢复 / 未投递对账 / 归档扫描）按根遍历，不漏委派方视角。 */
+  /** 会话账本域根列表（cr-1380 A2 + cr-1437 重定向穿透）：本壳枚举类读面
+   *  （inbox 恢复 / 未投递对账 / 归档扫描）的根全集 = 布局根双根 + 重定向
+   *  表值（去重）。重定向会话（如 reception）的目录不在布局根下——不并入
+   *  即漏扫（归档压缩静默失效）。 */
   sessionRoots(): string[] {
-    return [path.join(this.agentDirOf(), 'sessions'), this.delegationsDirOf()];
+    const out = new Set<string>([this.layoutRoot('session'), this.layoutRoot('delegation')]);
+    for (const rec of this.redirectTable().values()) {
+      for (const dir of [rec.session, rec.delegation]) {
+        if (dir !== undefined && !out.has(dir)) out.add(path.dirname(dir));
+      }
+    }
+    return [...out];
   }
 
-  /** 委派方账本域根（cr-1380 A2）：agents/<id>/delegations/——名册两端同值
-   *  的会话（uuid[C,C] 短任务）里本壳作为**委派方**的视角；sessions/ 恒为
-   *  被委派方视角无例外（subagent-in-process-plan §2.2）。 */
+  /** 委派方账本域根（cr-1380 A2 + cr-1437 可配）：缺省 <agentDir>/delegations；
+   *  delegationRootOverride 在场即覆盖（物理目录架构调整的改点）。
+   *  名册两端同值的会话（uuid[C,C] 短任务）里本壳作为**委派方**的视角；
+   *  sessions/ 恒为被委派方视角无例外（subagent-in-process-plan §2.2）。 */
   delegationsDirOf(): string {
-    return path.join(this.agentDirOf(), 'delegations');
+    return this.layoutRoot('delegation');
   }
 
   /**
-   * 会话目录解析单源（cr-1380 A2 / cr-1381 修正）：**恒 sessions/<uuid>**——
-   * 被委派方视角。委派方视角是 `delegations/<uuid>`，由 `openDelegation`
-   * 显式写入，**不参与本函数的自动分流**。
-   * 修正原因：原实现「delegations/<uuid>/ 在盘即路由到它」在同壳场景自噬——
-   * spawnOp 先建委派目录后，conv 的入站行 / 步进 / 终稿全部被路由进委派方
-   * 账本（被委派方视角写错域）。两域的分派必须是**显式调用选择**，不能靠
-   * 盘面是否存在的副作用。
+   * 会话目录解析单源（cr-1380 A2 / cr-1381 修正 + cr-1437 寻址契约）：
+   *  **恒 session 视角**——被委派方真身。委派方视角是 delegation 视角，
+   *  由 `openDelegation` 显式写入，**不参与本函数的自动分流**。
+   *  修正原因：原实现「delegations/<uuid>/ 在盘即路由到它」在同壳场景自噬——
+   *  spawnOp 先建委派目录后，conv 的入站行 / 步进 / 终稿全部被路由进委派方
+   *  账本（被委派方视角写错域）。两域的分派必须是**显式调用选择**，不能靠
+   *  盘面是否存在的副作用。
    */
   sessionDirOf(uuid: string): string {
-    return path.join(this.agentDirOf(), 'sessions', uuid);
+    return this.resolveDir('session', uuid);
+  }
+
+  // ---------------- cr-1437 寻址契约 ----------------
+
+  /** 布局根（单源推导）：override 在场即用；缺省 <agentDir>/{sessions|delegations}。
+   *  物理目录架构调整 = 装配期传 override，散落直拼全部经此收敛。 */
+  private layoutRoot(role: SessionRole): string {
+    if (role === 'session') return this.sessionRootOverride ?? path.join(this.agentDirOf(), 'sessions');
+    return this.delegationRootOverride ?? path.join(this.agentDirOf(), 'delegations');
+  }
+
+  /** 视角目录解析（寻址单源本体）：重定向表命中即表值，否则布局根拼 uuid。
+   *  表由宿主通道行写（如 reception 真身），本壳只读——表只增不改，
+   *  缓存 miss 重读盘面（新会话低频，一次读可忽略）。 */
+  resolveDir(role: SessionRole, uuid: string): string {
+    const hit = this.redirectTable().get(uuid);
+    const dir = role === 'session' ? hit?.session : hit?.delegation;
+    return dir ?? path.join(this.layoutRoot(role), uuid);
+  }
+
+  /** 重定向表读面（meta/session-redirects.json——跨进程单源；只增不改语义
+   *  见 cr-1437）：轻缓存——载入后表增长靠 miss 重读（载入时刻 + 3s 节流，
+   *  防扫描循环高频重读）。表缺席/损坏 = 空（回退布局根——不 fail，旧
+   *  会话照常；缺席的后果由通道行启动一致性校验兜底）。 */
+  private redirectTable(): Map<string, { session?: string; delegation?: string }> {
+    const file = path.join(this.dataRoot, 'meta', 'session-redirects.json');
+    try {
+      const stat = fs.statSync(file);
+      // mtime 前进 = 表增长（只增语义）——立即重读，不被节流挡
+      if (this.redirectCache !== undefined && stat.mtimeMs > this.redirectTableMtime) {
+        // fallthrough 重读
+      } else if (this.redirectCache !== undefined) {
+        return this.redirectCache;
+      }
+      this.redirectTableMtime = stat.mtimeMs;
+    } catch { /* 缺席 = 空表 */ }
+    const out = new Map<string, { session?: string; delegation?: string }>();
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      for (const [uuid, v] of Object.entries(raw)) {
+        if (v === null || typeof v !== 'object' || Array.isArray(v)) continue;
+        const rec: { session?: string; delegation?: string } = {};
+        const s = (v as Record<string, unknown>).session;
+        const d = (v as Record<string, unknown>).delegation;
+        if (typeof s === 'string' && s !== '') rec.session = path.resolve(this.dataRoot, s);
+        if (typeof d === 'string' && d !== '') rec.delegation = path.resolve(this.dataRoot, d);
+        out.set(uuid, rec);
+      }
+    } catch { /* 损坏 = 空表（fail-soft：回退布局根） */ }
+    this.redirectCache = out;
+    return out;
   }
 
   /** writer 注册表（per-conversation 惰性；participants/kind 首建生效。
@@ -586,8 +665,9 @@ export class LedgerService extends Service {
    */
   pendingInboxRequestIds(): Set<string> {
     const out = new Set<string>();
-    // 两根并扫（cr-1380 A2）：sessions/ 与 delegations/ 各自的 <uuid>/inbox/
-    for (const sessionsRoot of [path.join(this.agentDirOf(), 'sessions'), this.delegationsDirOf()]) {
+    // 两根并扫（cr-1380 A2；cr-1437 改调 sessionRoots 单源——含重定向域根，
+    // 重定向会话的 inbox 同样恢复不漏）
+    for (const sessionsRoot of this.sessionRoots()) {
       let uuids: string[] = [];
       try { uuids = fs.readdirSync(sessionsRoot); } catch { continue; }
       for (const uuid of uuids) {
