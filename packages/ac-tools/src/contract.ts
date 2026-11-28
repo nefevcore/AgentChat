@@ -121,6 +121,13 @@ export interface ToolCall {
    */
   origin?: string;
   /**
+   * run 机制标记透明通道（cr-1404 inbound P2）：LoopRunRequest.meta 原样透传
+   * （loop 装配 call 时带）。消费面 = 入向通道工具（dispatch/reply 读
+   * `meta.inboundRequestId` 锚定配对条目）、archive-review 等机制判定类工具。
+   * 与 origin 正交：origin 是「为何存在」的封闭词，meta 是结构化载荷通道。
+   */
+  meta?: Record<string, unknown>;
+  /**
    * 执行身份（M11）：模型侧工具调用 id（OpenAI tool_calls[].id）。
    * ask_questions 等对账型工具以 correlationId=toolCallId 回对。
    */

@@ -154,16 +154,18 @@ export function conversationFormOf(
  */
 /**
  * 会话来由词（cr-1377）：RunOrigin 里描述「这个会话为何存在」的子集——
- * user 端点首信（viewer）/ agent 端点任务首信（task / subagent）。其余
- * origin（timer / archive / goal / job / bench / interaction / mechanism /
- * dream …）描述「本轮为何触发」，可发生在任何既有会话上，**不是会话身份**。
- * 白名单而非黑名单：新机制词加入 RunOrigin 时默认不污染会话身份。
+ * user 端点首信（viewer）/ agent 端点任务首信（task / subagent）/ 入向通道
+ * 判定会话首信（inbound——cr-1403 P1.5：外部 IM 判定 run 的会话来由，判
+ * 「无人」）。其余 origin（timer / archive / goal / job / bench / interaction /
+ * mechanism / dream …）描述「本轮为何触发」，可发生在任何既有会话上，
+ * **不是会话身份**。白名单而非黑名单：新机制词加入 RunOrigin 时默认不
+ * 污染会话身份。
  * 消费方：conversation.recordSessionOrigin 只固化会话来由（机制轮首信不写
  * session.json）；三档读面把「会话身份」与「本轮来由」分发给不同消费方。
  */
-const SESSION_ORIGINS: ReadonlySet<string> = new Set(['viewer', 'task', 'subagent']);
+const SESSION_ORIGINS: ReadonlySet<string> = new Set(['viewer', 'task', 'subagent', 'inbound']);
 
-export type SessionOrigin = 'viewer' | 'task' | 'subagent';
+export type SessionOrigin = 'viewer' | 'task' | 'subagent' | 'inbound';
 
 export function isSessionOrigin(origin: string | undefined): origin is SessionOrigin {
   return origin !== undefined && SESSION_ORIGINS.has(origin);

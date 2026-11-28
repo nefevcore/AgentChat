@@ -39,9 +39,10 @@ export type LoopSource = 'user' | 'agent' | 'event';
 /**
  * run 成因（cr-1238 B5——与 source 正交的机制维度）：哪台因果机器点的火。
  * source 是拓扑（谁发的），origin 是机制（为何存在）——cr-1179 病根即
- * 机制注入混在 source='user' 里无处分辨。触发面自带声明；loop 入口对
+ * 机制注入混在 source='user' 里无法分辨。触发面自带声明；loop 入口对
  * 缺席者按 source 盖缺省章（'user'→viewer / 'agent'→viewer / 'event'→mechanism）。
- * 旧 run 无 origin：消费面反推降级（B1 表 C）。
+ * 旧 run 无 origin：消费面反推降级（B1 表 C）。'inbound'（cr-1403）= 入向
+ * 通道判定 run 成因——首信带此词即入 SESSION_ORIGINS 判「无人」会话身份。
  */
 export type RunOrigin =
   | 'viewer'      // 用户直答（含委托发起）
@@ -51,6 +52,8 @@ export type RunOrigin =
   | 'task'        // agent 端点任务 session 首信（target 形态：向既有 Agent
                  // 开新 uuid session 的首信，对偶 'viewer' = user 端点首信；
                  // cr-1364 B0 铺词，落地批 B4）
+  | 'inbound'     // 入向通道判定 run（cr-1403 P1.5：外部 IM 消息触发的判定
+                 // 会话——判定 run 判「无人」走无人兜底，非用户直答）
   | 'bench'       // 评测跑批
   | 'goal'        // goal 自动轮
   | 'job'         // 后台任务唤醒

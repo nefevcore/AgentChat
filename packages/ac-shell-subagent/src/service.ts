@@ -291,17 +291,20 @@ export class ShellSubagentService extends Service {
    *（既有 Agent / 预设如 `__standard__`）开新 uuid session 并投首信——
    * 不铸身份、不物化、不派生授权（target 是注册表既有身份）：
    *   · `name` / `tools` 对 target 形态无承载面（身份名 / 行集是 agent 级）——
-   *     与 target 同传即 fail-loud，不静默忽略；
+   *     工具面 spawn 的 target 分支同传即 fail-loud，不静默忽略；
    *   · `system` = per-session 覆写（cr-1363：不失效、不改身份）——随
    *     session.register 落 meta/sessions，服务方 run 装配时替换 CALLER 前缀、
    *     静音 PERSONA 段；
-   *   · 原语归位 = conversation `deliver` 的 uuid + `replyConversation` +
-   *     `meta.origin` 组合（D1 明示），subagent 工具的 target 分支只是调用方。
-   * 无 target = 同壳任务（cr-1396 E2 后唯一路径）。
+   *   · 快照面（cr-1403 P1.5 ③）：`snapshot` 可选注入（model/approval/tools/
+   *     levels）——经首信封 meta 贯通，服务方壳 recordSessionOrigin 落快照
+   *     （sessions/<uuid>/session.json），effectiveConfigOf 合成 run 装配面。
+   *     dispatch 模板物化的承载面（P2 行内执行体用），模型面工具不透传这些词。
+   *   · 无 target = 同壳任务（cr-1396 E2 后唯一路径）。
    */
   private async spawnToTarget(input: {
     target: string; task: string; system?: string; waitMs?: number;
     replyConversation?: string; signal?: AbortSignal;
+    snapshot?: { model?: string; approval?: string; tools?: string[]; levels?: Record<string, string | boolean> };
   }): Promise<{ childId: string; reply?: SubagentReply }> {
     // 注册面校验：既有 Agent（含预设 id——两者同类，注册面即真相）
     const agents = this.ctx.get('agents', false) as { has(id: string): boolean } | undefined;
@@ -329,7 +332,13 @@ export class ShellSubagentService extends Service {
       // system 文本随信封 meta 跨壳（cr-1380 A1 修 B4 断链：此前只落宿主
       // meta/sessions，服务方壳 session.json 读面拿不到）；systemOverride 标记
       // 保留（PERSONA 静音——服务方壳读面命中后同样会置）
-      meta: { origin: 'task', ...(input.system !== undefined ? { systemOverride: true, system: input.system } : {}) },
+      meta: {
+        origin: 'task',
+        ...(input.system !== undefined ? { systemOverride: true, system: input.system } : {}),
+        // 快照面（cr-1403 P1.5 ③）：模型/审批/行集/层级随首信封跨壳——
+        // 服务方壳 recordSessionOrigin 落快照，effectiveConfigOf 合成装配面
+        ...(input.snapshot !== undefined ? { ...snapshotMetaOf(input.snapshot) } : {}),
+      },
     });
     this.notifyTargetSpawned(uuid, input.target);
     if (input.waitMs === undefined || input.waitMs <= 0) {
@@ -1379,6 +1388,22 @@ export class ShellSubagentService extends Service {
 // 全局合并同键须同类型）；preview 运行时注册同名服务，消费方经 ctx.get('subagents',
 // false) 软取（boot 装配面同 conversation 惯例）。cutover 后主线行退役，本行成为
 // 唯一提供者。
+
+/** 任务会话快照注入面（cr-1403 P1.5 ③）：model/approval/tools/levels——
+ *  dispatch 模板物化（P2 行内执行体）与 spawnToTarget 消费同形。 */
+export type SessionSpawnSnapshot = { model?: string; approval?: string; tools?: string[]; levels?: Record<string, string | boolean> };
+
+/** 快照面 → 信封 meta 词（cr-1403 P1.5 ③）：只搬运四键——值校验在落盘
+ *  读面（recordSessionOrigin 落快照时窄化），此处纯搬运（发起方 = 受信层）。
+ *  P2 行内执行体（dispatch 模板物化）与 spawnToTarget 同源复用。 */
+export function snapshotMetaOf(s: SessionSpawnSnapshot): Record<string, unknown> {
+  return {
+    ...(s.model !== undefined ? { model: s.model } : {}),
+    ...(s.approval !== undefined ? { approval: s.approval } : {}),
+    ...(s.tools !== undefined ? { tools: s.tools } : {}),
+    ...(s.levels !== undefined ? { levels: s.levels } : {}),
+  };
+}
 
 /** 品牌单映像 exe（cr-620/624：bin/AgentChat.exe 在场即用——supervisor/宿主/壳同映像，任务管理器折一行；缺席回落 node 本体）。
  * 测试环境恒回落 node（cr-621）：品牌副本是本机构建产物，DSH 类沙箱对未知镜像

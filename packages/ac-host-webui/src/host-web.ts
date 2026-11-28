@@ -239,6 +239,12 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
       const bridge = new ShellStreamBridge({
         send: (frame) => {
           ctx.webServer.broadcast(frame.type, frame.data);
+          // cr-1403 P1.5 ②：投影后通知（宿主行可 ctx.on 订阅——inbound 通道行
+          // 的终稿捕获观察面 §7.2；fire-and-forget，观察者异常不炸广播——
+          // bridge.notify 已隔离，此处双保险同语义）
+          try {
+            ctx.emit('post-office/frame-projected', { agentId, frame });
+          } catch { /* 观察者异常不炸广播 */ }
           // cr-1157 run 收束未读计数：一轮回复 = 1（幂等键 = runId）。只计
           // viewer 参与会话（修二口径）：含 ~ 对桶须一端为 user——自会话
           // a~a 机制 run（news~news 定时推送等）与 agent⇄agent 对不计

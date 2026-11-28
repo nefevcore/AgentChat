@@ -39,6 +39,12 @@ export interface StreamBridgeOptions {
   windowMs?: number;
   /** 首帧直发（缺省 true——测试可关） */
   immediateFirst?: boolean;
+  /**
+   * 投影后通知钩子（cr-1403 P1.5 ②）：宿主行在此观察全部前端帧——inbound
+   * 通道行订阅 run/settled 与 run-started 帧（终稿捕获 §7.2，帧面宿主唯一
+   * 观察点）。fire-and-forget：观察者异常不得影响广播路径。
+   */
+  onFrame?: (frame: FrontendFrame) => void;
 }
 
 /**
@@ -81,8 +87,14 @@ export function streamFrameToFrontend(
           conversationId: frame.meta?.conversationId,
           sender: frame.meta?.sender,
           source: frame.meta?.source,
+          // cr-1404 P2：runId 透传（主线 loop/run-started = [request] 全量含
+          // runId；旁带帧 meta.runId 恒在场）——inbound 配对状态的 run 绑定
+          // 步依赖它（§4.2：run-started 帧按 conversationId + requestId 命中
+          // 填 runId）；此前投影裁掉，宿主订阅面拿不到绑定键。
+          ...(frame.meta?.runId !== undefined ? { run: frame.meta.runId } : {}),
           // cr-1188 run 机制旗标透传（runMeta → meta）：前端 archive-review
-          // 判定消费面（feed-core 整理 run 门控）据此路由。
+          // 判定消费面（feed-core 整理 run 门控）据此路由；inbound 的
+          // inboundRequestId 亦在此透传（绑定键）。
           ...(frame.meta?.runMeta !== undefined ? { meta: frame.meta.runMeta } : {}),
         }],
       },
@@ -189,17 +201,33 @@ export class ShellStreamBridge {
   private readonly batcher: LlmDeltaBatcher;
   private readonly send: (frame: FrontendFrame) => void;
 
+  private readonly onFrame: ((frame: FrontendFrame) => void) | undefined;
+
   constructor(options: StreamBridgeOptions) {
     this.send = options.send;
+    this.onFrame = options.onFrame;
     this.batcher = new LlmDeltaBatcher((args) => {
-      options.send({ type: 'llm/delta-batch', data: { args: [args] } });
+      this.notify({ type: 'llm/delta-batch', data: { args: [args] } });
     }, options.windowMs);
+  }
+
+  /** 下行统一出口：send + 观察通知（观察者异常隔离——warn 不炸广播） */
+  private notify(frame: FrontendFrame): void {
+    this.send(frame);
+    if (this.onFrame !== undefined) {
+      try { this.onFrame(frame); } catch (err: unknown) { this.warnOf(err); }
+    }
+  }
+
+  private warnOf(err: unknown): void {
+    try { process.stderr.write('[stream-bridge] 帧观察者异常（忽略）：' + String(err) + '\n'); } catch { /* 末路静默 */ }
   }
 
   /** 旁带帧入口（tap 回调接线点） */
   ingest(frame: unknown): void {
     if (!isStreamFrame(frame)) return;
-    streamFrameToFrontend(frame, this.batcher, this.send);
+    // notify 经箭头包传（保 this 绑定——裸引用会丢）
+    streamFrameToFrontend(frame, this.batcher, (f) => this.notify(f));
   }
 
   /** 连接收束：清空在途批（不丢帧） */

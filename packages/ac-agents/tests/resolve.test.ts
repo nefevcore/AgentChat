@@ -144,6 +144,7 @@ describe('respondersOf（cr-1366 D2 应答者判定单源——键形 + run 成�
     expect(respondersOf(UUID, 'timer')).toBe(false);
     expect(respondersOf(UUID, 'goal')).toBe(false);
     expect(respondersOf(UUID, 'subagent')).toBe(false);
+    expect(respondersOf(UUID, 'inbound')).toBe(false); // cr-1403 P1.5：入向判定会话判无人
     expect(respondersOf(UUID, 'mechanism')).toBe(false);
   });
   it('uuid 形 origin 缺席 = 存量降级（用户独立会话，与 cr-1079 行为一致）', () => {

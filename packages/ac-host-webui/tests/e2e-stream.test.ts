@@ -69,6 +69,13 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
 
     // 宿主 web 面（邮局 + user 桩 + webServer + broadcast 面）
     const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
+    // cr-1403 P1.5 ② 运行时验证：宿主行订阅 post-office/frame-projected
+    // （inbound 通道行的终稿捕获观察面——§7.2 前提：壳 run 的 run-started /
+    // run/settled 帧宿主侧可观察）
+    const observed: Array<{ type: string; args: unknown[] }> = [];
+    host.ctx.on('post-office/frame-projected', (payload) => {
+      observed.push({ type: payload.frame.type, args: payload.frame.data.args });
+    });
     const { ws, frames } = await connectEvents(host.port);
     try {
       // 真子进程壳（mock provider——llm 流式事件照常发射）
@@ -146,6 +153,18 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(frames.some((f) => f.type === 'session/run-settled')).toBe(false);
       // step/journaled 投影帧在场（帧序 ≡ 事件行序的全链体现）
       expect(frames.some((f) => f.type === 'step/journaled')).toBe(true);
+
+      // cr-1403 P1.5 ② 运行时验证：frame-projected 通知面收到的帧 ⊇ 广播面
+      // 关键帧——run-started（绑定键 runMeta 承载面）与 run/settled（终稿）。
+      // 这是 inbound 终稿捕获的结构前提（§7.2 P2 验证项）。
+      expect(observed.some((o) => o.type === 'loop/run-started')).toBe(true);
+      const observedSettled = observed.filter((o) => o.type === 'run/settled');
+      expect(observedSettled).toHaveLength(1);
+      const os = observedSettled[0]!.args[0] as { agent?: string; conversationId?: string; run?: string; text?: string };
+      expect(os.agent).toBe('alpha');
+      expect(os.conversationId).toBe(uuid);
+      expect(typeof os.run).toBe('string');
+      expect(os.text).toContain('[mock 回复');
 
       // cr-1157 未读计数器（settled 源 → bump → take/mark-read RPC）：run
       // 收束即计数 +1；take 取走并清零；重投同 runId 不双计（幂等键）。

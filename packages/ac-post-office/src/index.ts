@@ -14,3 +14,4 @@ export * from './post-office.ts';
 export * from './stream.ts';
 export * from './stream-bridge.ts';
 export * from './service-verbs.ts';
+export * from './events.ts';

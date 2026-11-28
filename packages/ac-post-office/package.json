@@ -18,6 +18,7 @@
     "ac-wire-format": "workspace:*"
   },
   "devDependencies": {
+    "@agentchat/cordis": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

@@ -43,6 +43,23 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     ]);
   });
 
+  it('onFrame 通知钩子（cr-1403 P1.5 ②）：投影后帧可观察，观察者异常隔离', () => {
+    const sent: FrontendFrame[] = [];
+    const seen: FrontendFrame[] = [];
+    const bridge = new ShellStreamBridge({
+      send: (f) => { sent.push(f); },
+      onFrame: (f) => {
+        seen.push(f);
+        if (seen.length === 1) throw new Error('观察者炸了也不影响广播');
+      },
+    });
+    bridge.ingest({ stream: 's1', kind: 'delta', text: 'x', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
+    bridge.ingest({ stream: 's1', kind: 'end', finish: 'ok', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
+    bridge.close();
+    expect(sent.length).toBeGreaterThan(0); // 广播照发（首帧直发 + end 帧 + close flush）
+    expect(seen).toEqual(sent); // 观察面与广播面同帧同序
+  });
+
   it('close()：清空在途批不丢帧；非 StreamFrame 忽略', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
@@ -122,7 +139,8 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     });
     const runStarted = frames.filter((f) => f.type === 'loop/run-started');
     expect(runStarted).toHaveLength(1);
-    expect(runStarted[0].data.args).toEqual([{ agent: 'alpha', conversationId: 'u~alpha', sender: 'user', source: 'user' }]);
+    // cr-1404：run-started 帧形补 run（runId 透传——inbound 绑定键）
+    expect(runStarted[0].data.args).toEqual([{ agent: 'alpha', conversationId: 'u~alpha', sender: 'user', source: 'user', run: 'run-r1' }]);
     const stepJourn = frames.filter((f) => f.type === 'step/journaled');
     expect(stepJourn).toHaveLength(1);
     // 步相位行原样直通（聚合归前端）；seq = 批末行（B2 水位锚）
@@ -272,13 +290,13 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     const started = frames.filter((f) => f.type === 'loop/run-started');
     expect(started).toHaveLength(1);
     expect(started[0].data.args).toEqual([{
-      agent: 'alpha', conversationId: 'user~alpha', source: 'event',
+      agent: 'alpha', conversationId: 'user~alpha', source: 'event', run: 'run-r1',
       meta: { 'archive-review': true },
     }]);
     // 无 runMeta 帧：args[0] 不带 meta 键（形状与主线一致——旧帧兼容）
     frames.length = 0;
     bridge.ingest({ stream: 'run-r2', kind: 'run-started', meta: { agent: 'alpha', conversationId: 'user~alpha', source: 'user', runId: 'run-r2' } });
-    expect(frames[0].data.args).toEqual([{ agent: 'alpha', conversationId: 'user~alpha', source: 'user' }]);
+    expect(frames[0].data.args).toEqual([{ agent: 'alpha', conversationId: 'user~alpha', source: 'user', run: 'run-r2' }]);
   });
 
   it('subagents-updated 帧（cr-677）：→ 主线 subagents/updated 帧形（args = [info, action] 参数序）', () => {

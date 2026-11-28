@@ -534,10 +534,36 @@ export class ConversationService extends Service {
     const meta = payloadMetaOf(env);
     // B4 断链修复（cr-1380 A1 顺带）：target 形态 system 文本此前只落宿主
     // meta/sessions，壳侧读面（session.json）拿不到——首信封 meta 带 system
-    // 即落快照（spawnToTarget 投递时带上）
+    // 即落快照（spawnToTarget 投递时带上）。cr-1403 P1.5 ③ 扩同款贯通：
+    // 快照四键（model/approval/tools/levels）随首信封 meta 跨壳——
+    // spawnToTarget 的 snapshot 注入即落 sessions/<uuid>/session.json，
+    // effectiveConfigOf 合成 run 装配面（dispatch 模板物化承载面）。
     const metaSystem = typeof meta?.system === 'string' && meta.system !== '' ? meta.system : undefined;
     if (metaSystem !== undefined && this.readSessionSnapshot(uuid)?.system === undefined) {
       this.writeSessionSnapshot(uuid, { system: metaSystem });
+    }
+    const snap: SessionSnapshot = {};
+    if (typeof meta?.model === 'string' && meta.model !== '') snap.model = meta.model;
+    if (typeof meta?.approval === 'string' && APPROVAL_VALUES.has(meta.approval)) snap.approval = meta.approval as SessionSnapshot['approval'];
+    if (Array.isArray(meta?.tools) && meta.tools.every((x) => typeof x === 'string')) snap.tools = meta.tools as string[];
+    if (typeof meta?.levels === 'object' && meta.levels !== null && !Array.isArray(meta.levels)) {
+      const lv = meta.levels as Record<string, unknown>;
+      const out: Record<string, string | boolean> = {};
+      for (const k of Object.keys(lv)) {
+        const v = lv[k];
+        if (typeof v === 'string' || typeof v === 'boolean') out[k] = v;
+      }
+      if (Object.keys(out).length > 0) snap.levels = out;
+    }
+    if (Object.keys(snap).length > 0) {
+      // 首见不覆盖（同 system 语义）：已落字段跳过，只补缺失键
+      const existing = this.readSessionSnapshot(uuid);
+      const patch: SessionSnapshot = {};
+      if (snap.model !== undefined && existing?.model === undefined) patch.model = snap.model;
+      if (snap.approval !== undefined && existing?.approval === undefined) patch.approval = snap.approval;
+      if (snap.tools !== undefined && existing?.tools === undefined) patch.tools = snap.tools;
+      if (snap.levels !== undefined && existing?.levels === undefined) patch.levels = snap.levels;
+      if (Object.keys(patch).length > 0) this.writeSessionSnapshot(uuid, patch);
     }
     const origin = typeof meta?.origin === 'string' && meta.origin !== '' ? meta.origin : undefined;
     // 非会话来由（机制轮）不写 session——它不是会话身份
