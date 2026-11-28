@@ -36,6 +36,10 @@ export interface UsageReportPayload {
   conversationId: string;
   /** run id */
   runId: string;
+  /** run 成因（cr-1398：壳 settleRun 的 origin——'archive' = 归档整理轮，宿主
+   *  不记账只清 pending：巨型整理上下文不得顶掉桶 lastContextPrompt / 污染
+   *  KV timeline〔压缩后 livePrompt 读到旧代值〕；旧壳不发 = 缺席 = 普通 run） */
+  origin?: string;
   /** 步级缓存序列（有缓存数据步；主线 stepCache 同形。prompt = 本步请求
    *  真实上下文 token（cr-761 上下文占用实时驱动） */
   stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }>;

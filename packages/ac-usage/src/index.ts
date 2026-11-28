@@ -242,7 +242,9 @@ export class UsageService extends Service {
       // 机制标记 run（归档整理，M20）不记账：巨型整理上下文会顶掉该桶
       // lastContextPrompt、污染 tokens 仪表（src META_ARCHIVE_REVIEW 消费方）。但其步级缓存已进
       // pending（after-step 不识别 run 语义）——此处一并清理，避免残留重复段。
-      if (isArchiveReviewRun(request.meta)) {
+      // cr-1398：V3（cr-1189）起整理轮走普通 deliver + meta.origin='archive'
+      //（ARCHIVE_REVIEW_META 键不再打）——成因词同判，守卫不得随机制面退役而失效。
+      if (isArchiveReviewRun(request.meta) || request.meta?.origin === 'archive') {
         this.pendingTimelineMap.delete(request.conversationId ?? request.agent ?? '(anonymous)');
         return;
       }
@@ -287,6 +289,13 @@ export class UsageService extends Service {
       this.pendingTimelineMap.set(conversationId, pending);
     }
     pending.push(step);
+  }
+
+  /** 丢弃 run 的临时步流（cr-1398：归档整理轮收束——不记账但清 pending，
+   *  与主线 loop/after-run 守卫同款；壳 usage-run 信带 origin='archive' 时由
+   *  宿主受理面调用）。 */
+  discardStepPending(conversationId: string): void {
+    this.pendingTimelineMap.delete(conversationId);
   }
 
   /**

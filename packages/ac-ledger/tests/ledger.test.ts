@@ -268,7 +268,7 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
     await fiber;
     try {
       const svc = ctx.ledger as unknown as {
-        settleRun(uuid: string, participants: string[], kind: string, row: Record<string, unknown>, runId: string, finish: string): Promise<void>;
+        settleRun(uuid: string, participants: string[], kind: string, row: Record<string, unknown>, runId: string, finish: string, errorMessage?: string, origin?: string): Promise<void>;
         // 测试口：替换邮局出站（构造期惰性连接，此处直接注入桩）
         usageOutbound: { report(payload: Record<string, unknown>): void } | null,
       };
@@ -282,11 +282,12 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
         text: '', finish: 'stop',
         usage: { prompt: 210, completion: 2, promptAccumulated: 210, cacheHit: 170, cacheMiss: 30, steps: 2 },
       } as never);
-      await svc.settleRun('user~sga', ['sga', 'user'], 'user', { role: 'agent', content: 'ok', agent_id: 'sga', requestId: 'reply-k1' }, 'run-k1', 'ok');
+      await svc.settleRun('user~sga', ['sga', 'user'], 'user', { role: 'agent', content: 'ok', agent_id: 'sga', requestId: 'reply-k1' }, 'run-k1', 'ok', undefined, 'archive');
       await new Promise((res) => setTimeout(res, 50)); // reportUsage fire-and-forget
       expect(sent).toHaveLength(1);
       const payload = sent[0] as Record<string, unknown>;
       expect(payload.subject).toBe('usage-run');
+      expect(payload.origin).toBe('archive'); // cr-1398：成因随信（宿主记账面跳过整理轮）
       expect(payload.stepCache).toEqual([
         { ts: 111, hit: 90, miss: 10, prompt: 100 },
         { ts: 222, hit: 80, miss: 20, prompt: 110 },

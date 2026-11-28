@@ -413,7 +413,7 @@ export class LedgerService extends Service {
     this.runMeters.delete(runId);
     await this.writerFor(uuid, participants, kind).settle(row, runId, finish, meter, errorMessage, origin);
     if (meter !== undefined && this.postOfficeAddress !== undefined) {
-      void this.reportUsage(runId, meter, finish);
+      void this.reportUsage(runId, meter, finish, origin);
     }
   }
 
@@ -454,11 +454,13 @@ export class LedgerService extends Service {
   /** usage 计量帧发射（cr-1175 起 report 档——尽力面，不阻塞收束：断链重连
    *  只在首份未送达时发生〔socket null 同步 throw〕，无 at-least-once 重发；
    *  丢失兜底 = 宿主 boot 对账回填（journal 事实源 → reportMeter 补录）） */
-  private async reportUsage(runId: string, meter: { usage: RunUsage; model: string; conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }, finish: string): Promise<void> {
+  private async reportUsage(runId: string, meter: { usage: RunUsage; model: string; conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }, finish: string, origin?: string): Promise<void> {
     try {
       await this.usageReportSend({
         subject: 'usage-run', agent: this.agentId, model: meter.model, finish,
         usage: meter.usage, conversationId: meter.conversationId, runId,
+        // run 成因随信（cr-1398）：宿主记账面据此跳过归档整理轮
+        ...(origin !== undefined ? { origin } : {}),
         ...(meter.stepCache !== undefined ? { stepCache: meter.stepCache } : {}),
       });
     } catch {

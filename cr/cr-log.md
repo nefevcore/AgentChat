@@ -1416,4 +1416,5 @@
 - 【cr-1395 2026-11-28 tester 三测验收：同壳化六项失败全修复零回归（F1 审批 fail-closed / F1b 自会话 / F2 收窄 / F3 快照 / F5 await 取回 / F6 代答），有人会话弹卡路径正常（3.79s），风险按命令分级生效；报告 §4 差异定性为设计意图（无人桶 effective 恒 {}）；tester~user approval 恢复 allow；探针清理 7 个】
 - 【cr-1396 2026-11-28 E2 旧铸子路径退役（不可回退）：spawnProcess 族/taskEnvelope/spawnChildConfigOf/boot.ts --parent-id 分支/materializeChild/deriveChildAuth/readChildConfig/子壳 shim parentId 面；存量 91 children 经 legacySessionDirOf 只读保留；影子线 e2e 用例退役】
 - 【cr-1397 2026-11-28 归档切分/估算伪行合成源修复：journal 已随段搬走的旧代 run 其 step 事件行计 0 → 尾部切分零成本吃尽、boundary 盖不住活跃代（会话 01a21fad 两代后回放仍 65 万）；伪行改由主日志行面重建 steps（行面→run facts 纯函数单源）】
+- 【cr-1398 2026-11-28 usage 整理轮记账守卫失效根修（V3 迁移遗留）：archive 行 deliver 传 meta.origin=archive 而 isArchiveReviewRun 只认 archive-review 键 → 整理轮 72 万 prompt 进 byConversation 桶与 KV timeline，压缩后 livePrompt 读到旧代值显示 70%+；判定扩 origin=archive + 删死守卫注释】
 

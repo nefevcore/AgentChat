@@ -332,6 +332,17 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
   });
 
+  it('cr-1398：V3 整理轮（meta.origin=archive，无 archive-review 键）同样不记账且清 pending', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    ctx.emit('loop/after-step', 'a', { text: '', toolCalls: [], toolResults: [], usage: { prompt: 720_000, completion: 1, cacheHit: 700_000, cacheMiss: 20_000 }, ts: Date.now() } as never, { conversationId: 'a~user' } as never);
+    ctx.emit('loop/after-run', { agent: 'a', model: 'mock-1', conversationId: 'a~user', sender: 'a', source: 'event', meta: { origin: 'archive' }, messages: [] } as never, {
+      steps: [], text: '总结已提交', finish: 'stop', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 },
+    } as never);
+    expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
+    expect(ctx.usage.byConversation()['a~user']).toBeUndefined();
+  });
+
   it('旧流水行（无 stepCache）回退 run 合计单点（cr-232 兼容）', async () => {
     const root = tmpRoot();
     // 手写旧形态流水：usage 带 cacheHit/miss、无 stepCache 键

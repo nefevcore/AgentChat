@@ -235,6 +235,14 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
           svc.reportStepPending(p.conversationId, { ts: p.ts, hit: p.hit, miss: p.miss });
           return;
         }
+        // 归档整理轮（cr-1398：壳 settleRun origin='archive' 随信）不记账：
+        // 巨型整理上下文顶掉桶 lastContextPrompt / 进 KV timeline → 压缩后
+        // 前端 livePrompt 读到旧代值（70%+ 滞留）。只清 pending（主线
+        // loop/after-run 守卫同款）。
+        if (p.origin === 'archive') {
+          svc.discardStepPending(p.conversationId);
+          return;
+        }
         svc.reportMeter({
           agent: p.agent,
           model: p.model,
