@@ -123,7 +123,7 @@ export class HostFaceClient {
   }
 
   /** 远程工具执行（透传执行身份——宿主闸复查用） */
-  async execute(tool: string, args: Record<string, unknown>, identity?: { agentId?: string; conversationId?: string }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  async execute(tool: string, args: Record<string, unknown>, identity?: { agentId?: string; conversationId?: string; runId?: string; meta?: Record<string, unknown> }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const reply = await this.roundtrip({ kind: 'execute', tool, args, ...identity });
     if (reply.kind !== 'exec-result') throw new Error('host-face execute 回帧非 exec-result');
     return { ok: reply.ok, result: reply.result, error: reply.error };

@@ -168,6 +168,7 @@ export type { PluginRegistryHostRowOptions, PluginRowsView, HostRowsView, Instal
 //    聚合（贡献行 timer-face / profile-face 向 hostFaceRegistry 自报），
 //    host-face 行不再持有工具清单 ——
 import { makeHostFaceRow, makeTimerFaceRow, makeProfileFaceRow } from 'ac-host-face';
+import { makeInboundHostRow, makeInboundFaceHostRow } from 'ac-inbound-row';
 export type { HostFaceRowOptions, HostFaceContribution } from 'ac-host-face';
 export { makeTimerFaceRow, makeProfileFaceRow };
 
@@ -188,6 +189,9 @@ export const HOST_ROW_FACTORIES: Record<string, ((options: never) => Plugin) | u
   'singles': makeSinglesHostRow as unknown as (options: never) => Plugin,
   'session-index': makeSessionIndexRow as unknown as (options: never) => Plugin,
   'group': makeGroupsHostRow as unknown as (options: never) => Plugin,
+  // 入向通道（cr-1404 P2）：服务行 + 能力面贡献行（dispatch/conversations）
+  'inbound': makeInboundHostRow as unknown as (options: never) => Plugin,
+  'inbound-face': makeInboundFaceHostRow as unknown as (options: never) => Plugin,
 } satisfies Record<string, ((options: never) => Plugin) | undefined>;
 
 export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
@@ -233,6 +237,15 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
       : { dataRoot: opts.dataRoot, postOffice: opts.postOffice };
     // group 行（cr-576）：数据根 + 邮局（group/send 扇出 + 成员流预登记）
     out.group = { dataRoot: opts.dataRoot, postOffice: opts.postOffice };
+  }
+  // 入向通道行（cr-1404 P2/P3）：数据根 + 邮局（判定投递/分派/终稿回发）+ 服务台（dispatch new 的 session.register）
+  if (opts.postOffice !== undefined) {
+    out.inbound = {
+      dataRoot: opts.dataRoot, postOffice: opts.postOffice,
+      ...(opts.desk !== undefined ? { desk: opts.desk } : {}),
+      ...(opts.catalogFile !== undefined ? { catalogFile: opts.catalogFile } : {}),
+    };
+    out['inbound-face'] = { dataRoot: opts.dataRoot };
   }
   // auth-registry 行（cr-545；cr-1175 批 2 起经 grant.apply 服务帧）：数据根
   // + 服务台 + 邮局（回执投递）

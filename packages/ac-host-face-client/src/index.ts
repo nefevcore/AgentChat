@@ -33,6 +33,12 @@ export const extension: ExtensionMeta = {
 
 export interface HostFaceClientRowOptions {
   dataRoot: string;
+  /**
+   * 本壳服务的 Agent id（cr-1438）：工具/段的 `gate.agents` 据此过滤——
+   * 此前所有 gate 都无法按 Agent 限定，导致骨架行贡献的判定者工具
+   * 污染全部 Agent 的工具面与提示段。
+   */
+  agentId?: string;
 };
 
 /** 契约缓存读面（宿主写 meta/host-face-contract.json——cr-1121 boot 静态面数据源；缺席/损坏 = null） */
@@ -112,6 +118,8 @@ function sectionProvider(
   return (request) => {
     const gate = spec.gate;
     if (gate !== undefined) {
+      // cr-1438：按 Agent 门控（动态——判定者热切换后新判定者立即拿到段）
+      if (gate.agents !== undefined && (request.agent === undefined || !gate.agents.includes(request.agent))) return '';
       if (gate.notSingle === true) {
         const singles = ctx.get('singles', false) as { get(id: string): unknown } | undefined;
         if (request.conversationId !== undefined && singles?.get(request.conversationId) !== undefined) return '';
@@ -186,7 +194,12 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
       // 惰性连接（execute 时首连）：宿主缺席 = 调用报可读错误，不阻塞 boot
       const ensureConnected = (): Promise<void> => client.connect(socketPathFor(options.dataRoot, 'host-face'));
 
-      const registerTool = (spec: { name: string; description: string; parameters: Record<string, unknown>; requiredTags?: string[]; needPermission?: boolean }): void => {
+      const registerTool = (spec: HostFaceToolSpec): void => {
+        // cr-1438：按 Agent 门控——非目标 Agent 不注册（防骨架行工具全员可见）
+        if (spec.gate?.agents !== undefined
+          && (options.agentId === undefined || !spec.gate.agents.includes(options.agentId))) {
+          return;
+        }
         const d = ctx.tools.register({
           name: spec.name,
           description: spec.description,
@@ -202,6 +215,8 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
             const r = await client.execute(spec.name, args as Record<string, unknown>, {
               agentId: call.agentId,
               conversationId: call.conversationId,
+              ...(call.runId !== undefined ? { runId: call.runId } : {}),
+              ...(call.meta !== undefined ? { meta: call.meta } : {}),
             });
             if (!r.ok) return { ok: false, error: r.error ?? '远程执行失败' };
             return { ok: true, output: r.result ?? {} };

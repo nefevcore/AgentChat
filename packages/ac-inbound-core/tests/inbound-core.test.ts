@@ -1,0 +1,344 @@
+// ============================================================
+// ac-inbound-core 单测（cr-1400 P1）：配对状态机全路径
+// （多任务并存/乱序回程/awaiting_answer/pending 关闭解耦/run 绑定与
+//  未绑终稿不回发/steer 并入）+ 文本分片 + 白名单 + 退避计算。
+// ============================================================
+import { describe, it, expect } from 'vitest';
+import {
+  BackoffCalculator,
+  PairingTable,
+  isAllowedSender,
+  plainify,
+  splitText,
+  type SourceTriple,
+} from '../src/index.ts';
+
+const SRC: SourceTriple = { channel: 'qq', openid: 'op1', msgRef: 'm-1' };
+const SRC2: SourceTriple = { channel: 'qq', openid: 'op1', msgRef: 'm-2' };
+const BT = String.fromCharCode(96); // 反引号（模板串转义冲突，bridge.mjs 同法）
+
+let clock = 1_000_000;
+const newTable = () => new PairingTable(() => clock);
+const tick = (ms: number) => { clock += ms; };
+
+describe('配对状态机：登记与多任务并存', () => {
+  it('登记即 pending，pendingSummary 供判定输入', () => {
+    const t = newTable();
+    const rec = t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a', dispatchNote: '文件任务' });
+    expect(rec.status).toBe('pending');
+    expect(t.get('R1')?.conversationId).toBe('conv-a');
+    expect(t.pendingSummary()).toHaveLength(1);
+    expect(t.pendingSummary()[0].dispatchNote).toBe('文件任务');
+  });
+
+  it('重复主键 fail-loud', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    expect(() => t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' })).toThrow();
+  });
+
+  it('多任务并存 + 乱序回程：各配对回发，与到达序无关', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'R2', source: SRC2, conversationId: 'conv-b' });
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' })).toBe(true);
+    expect(t.bindRun({ conversationId: 'conv-b', requestId: 'R2', runId: 'run-2' })).toBe(true);
+    const second = t.settleRun({ conversationId: 'conv-b', runId: 'run-2', text: '新闻摘要' });
+    expect(second?.requestId).toBe('R2');
+    expect(second?.source.msgRef).toBe('m-2');
+    expect(second?.send).toBe(true);
+    expect(t.get('R1')?.status).toBe('pending');
+    const first = t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: '文件已改' });
+    expect(first?.requestId).toBe('R1');
+    expect(t.get('R2')?.status).toBe('completed');
+    expect(t.get('R1')?.status).toBe('completed');
+  });
+});
+
+describe('run 绑定（run-started 帧）', () => {
+  it('conversationId + requestId 双命中才绑定', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    expect(t.bindRun({ conversationId: 'conv-b', requestId: 'R1', runId: 'run-9' })).toBe(false);
+    expect(t.get('R1')?.runId).toBeUndefined();
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' })).toBe(true);
+    expect(t.get('R1')?.runId).toBe('run-1');
+  });
+
+  it('未知 requestId（竞态窗外来键）不绑', () => {
+    const t = newTable();
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'ghost', runId: 'run-1' })).toBe(false);
+  });
+
+  it('同键第二帧不覆盖已绑 run（幂等）', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-2' })).toBe(false);
+    expect(t.get('R1')?.runId).toBe('run-1');
+  });
+});
+
+describe('终稿配对与 pending 关闭解耦', () => {
+  it('未绑 run 的终稿不回发（同会话外来 run / 会话不符均静默）', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-webui', text: '外来终稿' })).toBeNull();
+    expect(t.settleRun({ conversationId: 'conv-other', runId: 'run-1', text: '会话不符' })).toBeNull();
+    expect(t.get('R1')?.status).toBe('pending');
+  });
+
+  it('判定 run 收束回发 ack，分派 pending 不受影响（关闭解耦）', () => {
+    const t = newTable();
+    t.register({ requestId: 'R0', source: SRC, conversationId: 'reception' });
+    t.bindRun({ conversationId: 'reception', requestId: 'R0', runId: 'run-j' });
+    t.register({ requestId: 'R2', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R2', runId: 'run-t' });
+    const ack = t.settleRun({ conversationId: 'reception', runId: 'run-j', text: '已安排' });
+    expect(ack?.requestId).toBe('R0');
+    expect(t.get('R2')?.status).toBe('pending');
+  });
+
+  it('text 空白 = 不回发，但 pending 照常关闭', () => {
+    const t = newTable();
+    t.register({ requestId: 'R0', source: SRC, conversationId: 'reception' });
+    t.bindRun({ conversationId: 'reception', requestId: 'R0', runId: 'run-j' });
+    const out = t.settleRun({ conversationId: 'reception', runId: 'run-j', text: '   ' });
+    expect(out?.send).toBe(false);
+    expect(out?.text).toBe('   ');
+    expect(t.get('R0')?.status).toBe('completed');
+  });
+
+  it('重复 settled 帧（at-least-once 投递）幂等：第二次 null', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' })?.requestId).toBe('R1');
+    expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' })).toBeNull();
+  });
+
+  it('completed → markSent → sent', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' });
+    expect(t.markSent('R1')).toEqual([]);
+    expect(t.get('R1')?.status).toBe('sent');
+    expect(t.pendingSummary()).toHaveLength(0);
+  });
+});
+
+describe('awaiting_answer', () => {
+  it('ask 挂起 → 答复回投续走 → settled 关闭（已绑 run 唯一关闭条件）', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    expect(t.markAwaitingAnswer({ conversationId: 'conv-a', runId: 'run-1' })).toBe(true);
+    expect(t.get('R1')?.status).toBe('awaiting_answer');
+    expect(t.markAwaitingAnswer({ conversationId: 'conv-a', runId: 'run-x' })).toBe(false);
+    expect(t.resumePending('R1')).toBe(true);
+    expect(t.get('R1')?.status).toBe('pending');
+    expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'done' })?.requestId).toBe('R1');
+    expect(t.get('R1')?.status).toBe('completed');
+  });
+
+  it('awaiting_answer 同样受超时管辖（分派任务过期含等答案过久）', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    t.markAwaitingAnswer({ conversationId: 'conv-a', runId: 'run-1' });
+    tick(30 * 60_000 + 1);
+    expect(t.expire(30 * 60_000).map((e) => e.requestId)).toEqual(['R1']);
+  });
+});
+
+describe('steer 并入', () => {
+  it('恒不绑 run，随主 pending 一起 completed/sent', () => {
+    const t = newTable();
+    t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'P1', runId: 'run-1' });
+    t.register({ requestId: 'P2', source: SRC2, conversationId: 'conv-a', mergedInto: 'P1' });
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'P2', runId: 'run-1' })).toBe(false);
+    const out = t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: '已按补充说明处理' });
+    expect(out?.requestId).toBe('P1');
+    expect(out?.steerClosed).toEqual(['P2']);
+    expect(t.get('P2')?.status).toBe('completed');
+    expect(t.markSent('P1')).toEqual(['P2']);
+    expect(t.get('P2')?.status).toBe('sent');
+  });
+
+  it('不独立超时；主 expired 时同 expired（同生共死）', () => {
+    const t = newTable();
+    t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'P2', source: SRC2, conversationId: 'conv-a', mergedInto: 'P1' });
+    tick(31 * 60_000);
+    const out = t.expire(30 * 60_000);
+    expect(out.map((e) => e.requestId)).toEqual(['P1']);
+    expect(out[0].steerClosed).toEqual(['P2']);
+    expect(t.get('P2')?.status).toBe('expired');
+  });
+
+  it('并入校验 fail-loud：目标不存在/会话不一致/已终态/链式', () => {
+    const t = newTable();
+    expect(() => t.register({ requestId: 'S1', source: SRC, conversationId: 'conv-a', mergedInto: 'nope' })).toThrow();
+    t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a' });
+    expect(() => t.register({ requestId: 'S2', source: SRC, conversationId: 'conv-b', mergedInto: 'P1' })).toThrow();
+    tick(30 * 60_000 + 1);
+    t.expire(30 * 60_000); // P1 → expired
+    expect(() => t.register({ requestId: 'S3', source: SRC, conversationId: 'conv-a', mergedInto: 'P1' })).toThrow();
+    t.register({ requestId: 'P9', source: SRC, conversationId: 'conv-c' });
+    t.register({ requestId: 'S4', source: SRC2, conversationId: 'conv-c', mergedInto: 'P9' });
+    expect(() => t.register({ requestId: 'S5', source: SRC, conversationId: 'conv-c', mergedInto: 'S4' })).toThrow();
+  });
+});
+
+describe('超时（行内定时器驱动）', () => {
+  it('到点 expired 且带来源（告知用户）；迟到终稿不回发不复活', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    expect(t.expire(30 * 60_000)).toEqual([]);
+    tick(30 * 60_000 + 1);
+    const out = t.expire(30 * 60_000);
+    expect(out).toHaveLength(1);
+    expect(out[0].source.openid).toBe('op1');
+    expect(t.get('R1')?.status).toBe('expired');
+    expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: '迟到终稿' })).toBeNull();
+    expect(t.resumePending('R1')).toBe(false);
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-late' })).toBe(false);
+  });
+
+  it('记录级 timeoutMs 覆写（判定 pending 用 receptionTimeoutMs）', () => {
+    const t = newTable();
+    t.register({ requestId: 'R0', source: SRC, conversationId: 'reception', timeoutMs: 120_000 });
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    tick(130_000);
+    expect(t.expire(30 * 60_000).map((e) => e.requestId)).toEqual(['R0']);
+    expect(t.get('R1')?.status).toBe('pending');
+  });
+});
+
+describe('序列化（行持久化面）', () => {
+  it('toJSON/fromJSON roundtrip：状态与绑定保留，可续走', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a', dispatchNote: '文件任务' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
+    const restored = PairingTable.fromJSON(t.toJSON(), () => clock);
+    expect(restored.get('R1')?.runId).toBe('run-1');
+    expect(restored.get('R1')?.status).toBe('pending');
+    expect(restored.pendingSummary()[0].dispatchNote).toBe('文件任务');
+    expect(restored.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' })?.requestId).toBe('R1');
+  });
+
+  it('fromJSON 负例：非数组/重复主键/未知状态', () => {
+    const t = newTable();
+    t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
+    const json = t.toJSON();
+    expect(() => PairingTable.fromJSON({})).toThrow();
+    expect(() => PairingTable.fromJSON([...json, ...json])).toThrow();
+    expect(() => PairingTable.fromJSON([{ ...json[0], status: 'bogus' }])).toThrow();
+  });
+});
+
+describe('splitText（换行优先分片）', () => {
+  it('短文与恰达上限：单段；空文本零分片', () => {
+    expect(splitText('hello', 10)).toEqual(['hello']);
+    expect(splitText('aaaaaaaaaa', 10)).toEqual(['aaaaaaaaaa']);
+    expect(splitText('', 10)).toEqual([]);
+  });
+
+  it('超长取 max 内最后一个换行，切点后吞前导换行', () => {
+    const text = ['l1', 'l2', 'l3', 'l4', 'l5'].join('\n');
+    expect(splitText(text, 8)).toEqual(['l1\nl2\nl3', 'l4\nl5']);
+  });
+
+  it('换行切点过浅（< max/2）退硬切', () => {
+    expect(splitText('aaaa\nbbbbbbbb\ncccc', 10)).toEqual(['aaaa\nbbbbb', 'bbb\ncccc']);
+  });
+
+  it('maxChars 非正 fail-loud', () => {
+    expect(() => splitText('x', 0)).toThrow();
+  });
+});
+
+describe('plainify（markdown 瘦身）', () => {
+  it('标题/粗体/列表还原纯文本', () => {
+    expect(plainify('## 标题\n**粗体**')).toBe('标题\n粗体');
+    expect(plainify('- item1\n* item2')).toBe('· item1\n· item2');
+  });
+
+  it('行内码瘦身', () => {
+    expect(plainify('前 ' + BT + 'code' + BT + ' 后')).toBe('前 code 后');
+  });
+
+  it('空串与纯空白', () => {
+    expect(plainify('')).toBe('');
+    expect(plainify('  \n ')).toBe('');
+  });
+});
+
+describe('isAllowedSender（白名单 fail-closed）', () => {
+  it('空表全拒（§6.1）', () => {
+    expect(isAllowedSender([], { id: 'op1' })).toBe(false);
+  });
+
+  it('id / name 两键并查（桥接实测形态）', () => {
+    expect(isAllowedSender(['op1'], { id: 'op1' })).toBe(true);
+    expect(isAllowedSender(['小明'], { id: 'op1', name: '小明' })).toBe(true);
+    expect(isAllowedSender(['op2'], { id: 'op1', name: '小明' })).toBe(false);
+  });
+});
+
+describe('BackoffCalculator（退避策略计算）', () => {
+  it('指数序列 2s 起步 ×2', () => {
+    const b = new BackoffCalculator();
+    expect(b.recordFailure().waitMs).toBe(2000);
+    expect(b.recordFailure().waitMs).toBe(4000);
+    expect(b.recordFailure().waitMs).toBe(8000);
+  });
+
+  it('幂上限后恒 256000（默认 2000×2^7）', () => {
+    const b = new BackoffCalculator();
+    for (let i = 0; i < 10; i++) b.recordFailure();
+    expect(b.recordFailure().waitMs).toBe(256000);
+  });
+
+  it('maxMs 封顶生效（自定义配置）', () => {
+    const b = new BackoffCalculator({ baseMs: 100, maxMs: 5000, maxPower: 10 });
+    for (let i = 0; i < 6; i++) b.recordFailure();
+    expect(b.recordFailure().waitMs).toBe(5000);
+  });
+
+  it('recordSuccess 清零（READY/RESUMED 才调——附录 A #4）', () => {
+    const b = new BackoffCalculator();
+    b.recordFailure();
+    b.recordFailure();
+    b.recordSuccess();
+    expect(b.recordFailure().waitMs).toBe(2000);
+    expect(b.state.attempts).toBe(1);
+  });
+
+  it('限流显式延迟覆盖指数值', () => {
+    const b = new BackoffCalculator();
+    expect(b.recordFailure(600_000).waitMs).toBe(600_000);
+  });
+
+  it('连败熔断：fatal + 长退避，序列重开、totalFails 累计至 success', () => {
+    const b = new BackoffCalculator({ fatalThreshold: 3, fatalBackoffMs: 90_000 });
+    b.recordFailure();
+    b.recordFailure();
+    const d = b.recordFailure();
+    expect(d.fatal).toBe(true);
+    expect(d.waitMs).toBe(90_000);
+    expect(d.attempts).toBe(3);
+    expect(d.totalFails).toBe(3);
+    const after = b.recordFailure();
+    expect(after.fatal).toBe(true);
+    expect(after.attempts).toBe(1); // 熔断后指数序列重开
+    b.recordSuccess();
+    const fresh = b.recordFailure();
+    expect(fresh.fatal).toBe(false);
+    expect(fresh.waitMs).toBe(2000);
+  });
+});

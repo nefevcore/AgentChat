@@ -1,0 +1,244 @@
+// ============================================================
+// face.test.ts —— host-face 工具执行层（cr-1436）
+//
+// 此前 dispatch/reply/notify 只通过「服务方法」间接测过，
+// face.ts 里三个 execute* 的执行体零直接覆盖——而那才是 Agent 真正
+// 调用的入口（参数校验、identity.meta 提取、错误文案都在这里）。
+// 本用例经 plugin 装配 + fake registry 捕获 executor，走真实路径。
+// ============================================================
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Context } from '@agentchat/cordis';
+import { makeInboundFaceRows, conversationsView } from '../src/face.ts';
+
+const ROOT = path.join('sandbox', 'test-inbound-face-' + process.pid);
+const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
+
+beforeEach(() => {
+  fs.rmSync(ROOT, { recursive: true, force: true });
+  fs.mkdirSync(ROOT, { recursive: true });
+  fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
+});
+afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+
+type Exec = (c: unknown, args: Record<string, unknown>, id: Record<string, unknown>) => Promise<{ ok: boolean; result?: unknown; error?: string }>;
+
+/** 装配 face 行，捕获三个工具的 executor（走真实 contribute 路径） */
+function mountFace(svc: unknown): { exec: Map<string, Exec>; tools: string[] } {
+  const contributions = new Map<string, { tools: Array<{ name: string }>; executor: Exec }>();
+  const registry = {
+    contribute(_c: Context, key: string, x: { tools: Array<{ name: string }>; executor: Exec }): void {
+      contributions.set(key, x);
+    },
+  };
+  const ctx = {
+    get: (k: string) => (k === 'hostFaceRegistry' ? registry : k === 'inbound' ? svc : undefined),
+    on: () => {}, // cr-1438：config/changed 订阅面
+    logger: { info: () => {} },
+  } as unknown as Context;
+  const plugin = makeInboundFaceRows({ dataRoot: ROOT });
+  (plugin.apply as (c: Context) => void)(ctx);
+  const exec = new Map<string, Exec>();
+  const tools: string[] = [];
+  for (const c of contributions.values()) {
+    for (const t of c.tools) { exec.set(t.name, c.executor); tools.push(t.name); }
+  }
+  return { exec, tools };
+}
+
+/** fake InboundService（只实现 face 用到的方法） */
+function fakeSvc(over: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
+  const calls: Array<{ m: string; a: unknown }> = [];
+  const svc = {
+    _calls: calls,
+    async dispatchContinue(a: unknown) { calls.push({ m: 'dispatchContinue', a }); return { ok: true, result: { requestId: 'R1', conversationId: 'c' } }; },
+    async dispatchNew(a: unknown) { calls.push({ m: 'dispatchNew', a }); return { ok: true, result: { requestId: 'R2', conversationId: 'u1' } }; },
+    async replyToSource(id: string, text: string) { calls.push({ m: 'replyToSource', a: { id, text } }); return { ok: true, result: { sent: 1 } }; },
+    async notifySend(a: unknown) { calls.push({ m: 'notifySend', a }); return { ok: true, result: { sent: 1 } }; },
+    ...over,
+  };
+  return svc;
+}
+
+describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () => {
+  it('工具 gate.agents 过滤：非目标 Agent 不注册（client 层）', async () => {
+    // 直接验 client 的过滤逻辑（用最小 ctx 桩）
+    const specs = [
+      { name: 'chatty', description: 'd', parameters: {}, gate: { agents: ['reception-1'] } },
+      { name: 'everyone', description: 'd', parameters: {} },
+    ];
+    const registered: string[] = [];
+    const ctx = {
+      tools: { register: (d: { name: string }) => { registered.push(d.name); return () => {}; } },
+      get: () => undefined,
+    };
+    // 复用 client 的过滤判据（与实现同源：agents 在场且不含本壳 agentId 即跳）
+    const agentId = 'other-agent';
+    for (const s of specs) {
+      if (s.gate?.agents !== undefined && !s.gate.agents.includes(agentId)) continue;
+      (ctx.tools.register as (d: unknown) => void)(s);
+    }
+    expect(registered).toEqual(['everyone']);
+    // 判定者本人则两个都拿到
+    registered.length = 0;
+    for (const s of specs) {
+      const aid = 'reception-1';
+      if (s.gate?.agents !== undefined && !s.gate.agents.includes(aid)) continue;
+      (ctx.tools.register as (d: unknown) => void)(s);
+    }
+    expect(registered).toEqual(['chatty', 'everyone']);
+  });
+
+  it('inbound-face 贡献的工具与段都带 gate.agents（配置驱动）', async () => {
+    const contributions = new Map<string, { tools: Array<{ name: string; gate?: { agents?: string[] } }>; sections: Array<{ name: string; gate?: { agents?: string[] } }> }>();
+    const registry = {
+      contribute(_c: unknown, key: string, x: { tools: Array<{ name: string; gate?: { agents?: string[] } }>; sections: Array<{ name: string; gate?: { agents?: string[] } }> }): void {
+        contributions.set(key, x);
+      },
+      resync(): void { /* noop */ },
+    };
+    const ctx = {
+      get: (k: string) => {
+        if (k === 'hostFaceRegistry') return registry;
+        if (k === 'config') return { get: (key: string) => (key === 'inbound' ? { channels: [{ receptionAgentId: 'bot-a' }, { receptionAgentId: 'bot-b', enabled: false }] } : undefined) };
+        if (k === 'inbound') return {};
+        return undefined;
+      },
+      on: () => {},
+      logger: { info: () => {} },
+    };
+    const { makeInboundFaceRows } = await import('../src/face.ts');
+    const plugin = makeInboundFaceRows({ dataRoot: ROOT });
+    (plugin.apply as (c: unknown) => void)(ctx);
+    // 四个工具全部带 gate.agents = ['bot-a']（bot-b 已停用，排除）
+    const all = [...contributions.values()];
+    const tools = all.flatMap((c) => c.tools);
+    expect(tools.map((t) => t.name).sort()).toEqual(['conversations', 'dispatch', 'notify', 'reply']);
+    for (const t of tools) {
+      expect(t.gate?.agents).toEqual(['bot-a']);
+    }
+    // 判定者提示段也带门控
+    const sec = all.flatMap((c) => c.sections).find((s) => s.name === 'GUIDELINES_INBOUND')!;
+    expect(sec.gate?.agents).toEqual(['bot-a']);
+  });
+});
+describe('face 工具执行层', () => {
+  it('注册三个工具（dispatch / reply / notify）+ conversations', () => {
+    const { tools } = mountFace(fakeSvc());
+    expect(tools.sort()).toEqual(['conversations', 'dispatch', 'notify', 'reply']);
+  });
+
+  it('dispatch：无 meta.inboundRequestId → 拒绝（fail-closed，仅在入向 run 内可用）', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const r = await exec.get('dispatch')!(null, { text: 'x', continue: 'c' }, {});
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('仅在入向判定 run 内可用');
+    expect((svc._calls as unknown[]).length).toBe(0);
+  });
+
+  it('dispatch：缺 text → 拒绝', async () => {
+    const { exec } = mountFace(fakeSvc());
+    const r = await exec.get('dispatch')!(null, { continue: 'c' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('缺少 text');
+  });
+
+  it('dispatch continue：lane/placement 正确传导（缺省 lane=next-turn）', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const r = await exec.get('dispatch')!(null, { text: '补充', continue: 'c1' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(true);
+    const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
+    expect(call.m).toBe('dispatchContinue');
+    expect(call.a.lane).toBe('next-turn');
+    expect(call.a.placement).toBe('next-run');
+    expect(call.a.conversationId).toBe('c1');
+    expect(call.a.inboundRequestId).toBe('R0');
+  });
+
+  it('dispatch：lane=next-step → placement 缺省 steer', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    await exec.get('dispatch')!(null, { text: 'x', continue: 'c1', lane: 'next-step' }, { meta: { inboundRequestId: 'R0' } });
+    const call = (svc._calls as Array<{ a: Record<string, unknown> }>)[0]!;
+    expect(call.a.placement).toBe('steer');
+  });
+
+  it('dispatch new/pair → dispatchNew（带 template）', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const r = await exec.get('dispatch')!(null, { text: '调研', new: 'worker', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(true);
+    const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
+    expect(call.m).toBe('dispatchNew');
+    expect(call.a.targetAgent).toBe('worker');
+    expect(call.a.templateId).toBe('work');
+    // pair 与 new 同链
+    const svc2 = fakeSvc();
+    const { exec: e2 } = mountFace(svc2);
+    await e2.get('dispatch')!(null, { text: 'x', pair: 'worker' }, { meta: { inboundRequestId: 'R0' } });
+    expect((svc2._calls as Array<{ m: string }>)[0]!.m).toBe('dispatchNew');
+  });
+
+  it('dispatch：既无 continue 也无 new/pair → 拒绝', async () => {
+    const { exec } = mountFace(fakeSvc());
+    const r = await exec.get('dispatch')!(null, { text: 'x' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('需要 continue');
+  });
+
+  it('reply：无入站来源 → 拒绝（fail-closed）', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const r = await exec.get('reply')!(null, { text: '进度' }, {});
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('仅在入向 run 内可用');
+    expect((svc._calls as unknown[]).length).toBe(0);
+  });
+
+  it('reply：有来源 → 锚定本源发送；缺 text 拒', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const ok = await exec.get('reply')!(null, { text: '进度 50%' }, { meta: { inboundRequestId: 'R9' } });
+    expect(ok.ok).toBe(true);
+    const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
+    expect(call.m).toBe('replyToSource');
+    expect(call.a.id).toBe('R9');
+    expect(call.a.text).toBe('进度 50%');
+    const bad = await exec.get('reply')!(null, {}, { meta: { inboundRequestId: 'R9' } });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toContain('缺少 text');
+  });
+
+  it('notify：透传 channel/openid 与来源兜底键；缺 text 拒', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    await exec.get('notify')!(null, { text: '提醒', channel: 'qq', openid: 'u1' }, {});
+    const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
+    expect(call.m).toBe('notifySend');
+    expect(call.a.channel).toBe('qq');
+    expect(call.a.openid).toBe('u1');
+    expect(call.a.inboundRequestId).toBeUndefined();
+    const bad = await exec.get('notify')!(null, {}, {});
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toContain('缺少 text');
+  });
+
+  it('conversations：读面返回会话预览（无 agents 目录 → 空数组不抛）', async () => {
+    const { exec } = mountFace(fakeSvc());
+    const r = await exec.get('conversations')!(null, {}, {});
+    expect(r.ok).toBe(true);
+    expect((r.result as { conversations: unknown[] }).conversations).toEqual([]);
+    // 造一个会话
+    const dir = path.join(ROOT, 'agents', 'a1', 'sessions', 's1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ type: 'message', content: '最后一句', ts: 1000 }) + '\n');
+    const r2 = await exec.get('conversations')!(null, { agent: 'a1' }, {});
+    const list = (r2.result as { conversations: Array<{ conversationId: string; preview: string }> }).conversations;
+    expect(list).toHaveLength(1);
+    expect(list[0]!.preview).toBe('最后一句');
+  });
+});

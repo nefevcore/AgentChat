@@ -1,0 +1,143 @@
+# 入向通道实现对照（design ↔ code）
+
+> 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）
+> 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
+
+## 一、§4.2 配对状态机硬性约束（8/8）
+
+| # | 约束 | 落点 |
+|---|---|---|
+| 1 | 终稿配对经 (conversationId, runId) | `ac-inbound-core` `PairingTable.settleRun` → `findByRun` 双键精确匹配 |
+| 2 | 绑定键 = 投递 meta.inboundRequestId | 行内 `deliverReception` 写 `payload.meta`；`bindRun` 读 run-started 帧 `meta.runMeta` |
+| 3 | 多任务并存（requestId 主键） | `records: Map<requestId, PairingRecord>`——非 per-openid 单任务 |
+| 4 | 回程乱序 = 预期 | `settleRun` 按 run 命中，无时序依赖 |
+| 5 | pending 关闭唯一条件 = 已绑 run 的 run/settled | `settleRun` 是唯一置 completed 的路径 |
+| 6 | 未绑定 run 的终稿不回发 | `findByRun` 未命中 → `null`，行侧直接 return |
+| 7 | 判定终稿 text 空 = 不回发 | `send: frame.text.trim().length > 0` |
+| 8 | 超时驱动 = 行内定时器 | `InboundService` 构造 `setInterval(sweepExpired, 60s)` |
+
+## 二、§6 安全六道闸（6/6）
+
+| 闸 | 落点 | 测试 |
+|---|---|---|
+| §6.1 白名单 fail-closed | `isAllowedSender`（空=全拒）；`onInbound` 首判 | 「非白名单：丢弃且零投递」 |
+| §6.2 闸① 目标白名单 | `dispatchContinue`/`dispatchNew` 的 `allowedTargets` 判定 | 「白名单外目标拒」 |
+| §6.2 闸② 档位上限 | 按 `deny<ask<allow-sandbox<allow-full` 序比 `maxApprovalTier` | 「模板超档拒」 |
+| §6.2 闸③ 模板物化 | 授权键从 `route.templates[id]` 取，不接受模型传权限 | 同上 |
+| §6.3 IM 审批恒单次 | `parseApprovalAnswer` 只产 `{approved}`，**不带 `scope:'run'`** | 「同意→{approved:true} 不带 scope」 |
+| §6.4 出向脱敏 | `outboundText` = `makeSecretRedactor`（ac-sandbox-core 单源） | 「终稿含密钥形态被脱敏」 |
+
+## 三、§5 前台路由层（5/5）
+
+| 要求 | 落点 |
+|---|---|
+| 判定 Agent 低权校验 fail-loud | `checkReceptionLowPrivilege`（17 类工作行）；启动 + 热切换两处 |
+| `'inbound'` 入 RunOrigin + SESSION_ORIGINS | ac-agent-loop contract.ts / ac-agents service.ts；判定投递 `meta.origin` |
+| §5.2 每条消息恒过一次判定 run | `onInbound` 无缓存无捷径，恒 `deliverReception` |
+| §5.3 工具面 dispatch/conversations/reply/notify | `ac-inbound-row/face.ts` 四条 host-face 贡献 |
+| §5.3 刻意不提供（会话创建/权限参数/工作类工具/路由记忆） | 均未提供；dispatch 模板只能取运营者预定义 |
+
+## 四、§7 进程归属与终稿捕获（4/4）
+
+| 要求 | 落点 |
+|---|---|
+| 事件驱动（非轮询） | 订阅 `post-office/frame-projected`（cr-1403 铺底，cr-1404 消费） |
+| 宿主可观察 run-started/run-settled | e2e 实证（`e2e-stream.test.ts` 加订阅断言） |
+| §7.3 awaiting_answer | 订阅 `durable-interaction/opened` → 状态转移 + 问题/审批卡转发 |
+| §7.4 outbound 按来源三元组 | `sendOutbound` 按 `source.channel` 找适配器 |
+
+## 五、§8 配置面 / §9 RPC（5/5）
+
+| 要求 | 落点 |
+|---|---|
+| credentialsRef 不落明文 | `env:<PREFIX>` 形态；内联仅开发用 |
+| **全局层 settings.inbound.enabled** | `globalInboundEnabled()`：false 即全部通道不启动（`reload` 热生效） |
+| **Agent 层 settings.inbound.*** | `agentAcceptsInbound(agentId)` 经 `agents.settingsOf(id,'inbound')`：判定侧丢弃 + dispatch new/continue 目标两处拒 |
+| route.templates 继承与收窄 | 模板未指定键继承通道配置；approval 超档按序拒 |
+| RPC 三面 | `inbound/list`（分页/过滤）· `inbound/send` · `inbound/reload` |
+
+> 更正（cr-1425）：本节初次成文（cr-1424）时只核了 credentialsRef 与 RPC 两条，
+> 漏了 settings 分层两行——核对脚本按小节标题抽查，未逐行覆盖。现已补齐，
+> 总计 **31 条**设计条款全部落实。
+
+## 六、§11 开放决策点（4/4 已裁决并落地）
+
+| # | 裁决 | 落实 |
+|---|---|---|
+| 1 | 单行多通道 | 单行 + 行级配对表/outbound；多通道 e2e 断言不串扰 |
+| 2 | 图片下载转存 | `image.ts`：fetch → exports/inbound/...，正文附本地路径 |
+| 3 | 多用户映射 | `userIsolation` 开关（per-openid 判定会话） |
+| 4 | IM 审批永不入 full | `maxApprovalTier` 缺省 allow-sandbox；审批答复不带 run scope |
+
+## 六之二、§2 时序推论 / §5.2 判定模型 / §7.1 进程归属 / §10（15/15）
+
+| 要求 | 落点 / 判据 |
+|---|---|
+| §2.1 dispatch 非阻塞 | 回执 = `{requestId, conversationId}` 受理凭据，非任务结果 |
+| §2.1 判定 run 不等待目标 | 无同步等待链（`settleRun` 只由帧事件驱动） |
+| §2.1 并发天然成立 | 无 per-openid 锁 / busy 表 |
+| §2.1 通道知识不出宿主 | `ac-inbound-core` 零通道词汇（channel 只是字符串） |
+| §2.1 终稿归属确定性 | `bindRun` 走 run 绑定，非时间戳启发式 |
+| §2.2 摘通道行 → 无人收发 | 无通道即零运行时；全局开关亦切断 |
+| §2.2 换判定 Agent → 配对表不迁移 | `reload` 保留 `rt`（含 receptionConv），只换 cfg |
+| §5.2 每条消息恒过判定 run | 无路由缓存 / 无 TTL / 无确定性捷径 |
+| §5.2 判定输入含 pending 表 | `pendingSummary(rt.cfg.id)` 注入投递正文 |
+| §5.2 四维判定对应 deliver 语义 | `lane: 'next-step'\|'next-turn'` + `placement: 'steer'\|'next-run'` |
+| §7.1 通道行/配对表/outbound 在宿主 | `InboundService extends Service`（宿主行） |
+| §7.1 判定 run / 目标 run 在壳 | 行内不调 `agentLoop.run` / `spawnToTarget`（只投信封） |
+| §4.1 适配器是数据不是行 | `ac-im-qqbot` 零 cordis 依赖 |
+| §10 凭据走 credentialsRef | `env:<PREFIX>` 形态，不落明文 |
+| §10 无额外进程 | 随宿主装载（`apply(ctx)` 行形态） |
+
+> 核对方法说明（cr-1426）：以脚本对源码做模式匹配逐条验证。首轮出现 2 处 MISS，
+> 复核后**均为脚本误判**——`settled` 含子串 `ttl` 致假阳性；`spawnToTarget` 出现在
+> 「宿主不可达」的注释里被误计。修正模式后 15/15。这说明模式匹配核对需要二次甄别，
+> 不能直接采信首轮结果。
+
+**累计核对：31 + 15 = 46 条设计条款，全部落实。**
+
+## 六之三、运行时验证（活宿主实测，cr-1427）
+
+此前「运行时验证」只查了 `meta/host-face-contract.json` 缓存——那**可能是上一代遗留**，
+不构成「服务在跑」的证据。本轮改为向运行中宿主（:3830）发真实 RPC 往返：
+
+| RPC | 实测返回 | 证明 |
+|---|---|---|
+| `inbound/list` | `{channels:[],active:[],recent:[],total:0,limit:20,offset:0}` | InboundService 激活 + cr-1423 分页格式已生效 + 无配置=零通道（设计语义） |
+| `inbound/send`（未知通道） | `{ok:false,error:"通道未运行：nope"}` | 参数合法但通道缺席 → 正确拒绝 |
+| `inbound/send`（缺参） | `{ok:false,error:"inbound/send 需要 channel + openid + text"}` | 入参校验生效 |
+| `inbound/reload` | `{ok:true,reloadedAll:true}` | 热重载路径可用 |
+
+**结论**：通道行在真实宿主进程中完整体检通过；配置为空时行为符合「零通道零定时器」的装配安全语义。
+真机收发仍需凭据（未验证面见下节）。
+
+## 七、未落地面（如实记录）
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| QQ 真机收发 | ⏸ 未验证 | 需运营者凭据（`QQBOT_APP_ID`/`QQBOT_CLIENT_SECRET`） |
+| 群会话语义（g- 键） | ⛔ 不支持 | 群消息**明确拒收**（cr-1410，不静默错投）；接通需 QQ 群发送 API 实测依据 |
+| 审批卡真机回投 | ⏸ 逻辑已修（cr-1409），真机未验 | 同上（凭据） |
+
+## 八、自审补强项（设计未明写但真实场景必需）
+
+| CR | 内容 |
+|---|---|
+| cr-1413 | 多通道 pending 隔离 · **跨用户泄漏** · **被动窗口致消息丢失** · 计数回收 |
+| cr-1414 | uuid 会话目标推断（dispatch new 的会话可 continue） |
+| cr-1415 | 通道停用时在飞任务处置（告知 + 终结；进程收束不终结） |
+| cr-1416 | 配对表终态时效裁剪（隐私/体积） |
+| cr-1417 | reply 与终稿去重 |
+| cr-1418 | 判定上下文 token 预算（conversations 总量 / pending 表上限） |
+| cr-1419 | 自激闸 · 可摘除性降级 |
+| cr-1420 | 入站图片保留期清理 |
+| cr-1421 | 适配器启动失败退避重试 |
+| cr-1422 | run 异常收束失败文案（不再静默） |
+| cr-1423 | inbound/list 分页与过滤 |
+| cr-1412 | 超时告知用户（§4.2 要求） |
+| cr-1408 | §5.1 低权校验 |
+| cr-1425 | **§8 settings 分层开关**（全局总开关 + Agent 接受开关） |
+| cr-1409 | 审批卡答复形态修复 |
+
+以上均在 `packages/ac-inbound-row/tests/`（72 用例）与 `ac-inbound-core/tests/`（35 用例）有回归锁。

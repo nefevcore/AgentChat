@@ -40,7 +40,7 @@ interface WebRpcFace {
 }
 
 describe('宿主 boot（单树装配面）', () => {
-  it('偏好缺省全装：全部宿主行就位对账（27 全集——cr-1121 增 timer-face/profile-face 贡献行，cr-1165 增 fs-source 采集行，cr-701 B4 后无 ui 分流行）', async () => {
+  it('偏好缺省全装：全部宿主行就位对账（29 全集——cr-1121 增 timer-face/profile-face 贡献行，cr-1165 增 fs-source 采集行，cr-1404 增 inbound/inbound-face 入向通道行，cr-701 B4 后无 ui 分流行）', async () => {
     // 24 = cr-701 撤 25 ui 域行后的 cordis 全集 + cr-973 session-index 行
     //（指针索引行——宿主单写者）：web 表面 4 行（web-server/
     // webui/web-api + post-office 编排件）+ guardian / preset-builtin 为编排
@@ -54,7 +54,7 @@ describe('宿主 boot（单树装配面）', () => {
       catalogFile: CATALOG,
     });
     const expected = ['agent-admin', 'agents', 'auth-registry', 'backup', 'config', 'conv-settings', 'event-policy', 'fs-source', 'group', 'guardian',
-      'host-face', 'logger-console', 'post-office', 'plugin-market', 'plugin-registry', 'preset-builtin', 'profile-face',
+      'host-face', 'inbound', 'inbound-face', 'logger-console', 'post-office', 'plugin-market', 'plugin-registry', 'preset-builtin', 'profile-face',
       'remote-link', 'session-index', 'singles', 'timer', 'timer-face', 'timers', 'usage',
       'ws-bridge', 'web-server', 'webui', 'web-api',
     ];
@@ -78,7 +78,8 @@ describe('宿主 boot（单树装配面）', () => {
     const contract = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'host-face-contract.json'), 'utf-8')) as {
       tools: Array<{ name: string }>;
     };
-    expect(contract.tools.map((t) => t.name).sort()).toEqual(['timer', 'update_agent_profile']);
+    // cr-1404：inbound-face 贡献 dispatch/conversations/reply/notify（宿主能力面工具集）
+    expect(contract.tools.map((t) => t.name).sort()).toEqual(['conversations', 'dispatch', 'notify', 'reply', 'timer', 'update_agent_profile']);
 
     // 回归锁：webServer 消费者在单树形态下必须真激活（双 ctx 形态恒 PENDING）
     const names = host.fibers.map((fiber) => fiber.name);
@@ -260,7 +261,7 @@ describe('宿主 boot（单树装配面）', () => {
     fs.rmSync(dataRoot, { recursive: true, force: true });
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, preferences: [{ id: 'backup', disabled: true }] });
     expect(h.rowIds).not.toContain('backup');
-    expect(h.rowIds.length).toBe(27); // 28 - disabled backup（cr-1165 fs-source 后全集 28）
+    expect(h.rowIds.length).toBe(29); // 30 - disabled backup（cr-1404 增 inbound/inbound-face 后全集 30）
     await h.close();
     fs.rmSync(dataRoot, { recursive: true, force: true });
   });

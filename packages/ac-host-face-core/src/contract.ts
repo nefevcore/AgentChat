@@ -25,6 +25,12 @@ export interface HostFaceToolSpec {
   parameters: Record<string, unknown>;
   requiredTags?: string[];
   needPermission?: boolean;
+  /**
+   * 声明式门控（cr-1438）：`agents` 在场即只对这些 Agent 注册——
+   * 否则工具会进每个壳的工具面（host-face-client 在骨架行，全员可见）。
+   * 典型场景 = 入向通道四工具只该给判定 Agent。
+   */
+  gate?: { agents?: string[] };
 }
 
 /** 远程段贡献（cr-944 动态段位：核心惯例名可缺省 order 回落表值；动态段名+order 自报） */
@@ -50,6 +56,8 @@ export interface HostFaceSectionSpec {
     toolsAny?: string[];
     /** 独立会话不注入（多 Agent 会话知识类；壳侧 singles 判定） */
     notSingle?: boolean;
+    /** 只对这些 Agent 注入（cr-1438：判定者专属段——防全员被注入） */
+    agents?: string[];
   };
 }
 
@@ -58,10 +66,22 @@ export interface HostFaceSectionSpec {
  * 路由到贡献行 executor（ctx 用 unknown——core 零 cordis 依赖，宿主行
  * 装配时窄化为 cordis Context；身份透传供宿主闸复查）。
  */
+/**
+ * 执行身份（cr-1404 扩）：runId / meta 供入向通道工具锚定
+ *（dispatch 读 meta.inboundRequestId 登记配对；reply 按 (conv, runId) 反查）。
+ * 纯加法——存量消费者零改动。
+ */
+export interface HostToolIdentity {
+  agentId?: string;
+  conversationId?: string;
+  runId?: string;
+  meta?: Record<string, unknown>;
+}
+
 export type HostToolExecutor = (
   ctx: unknown,
   args: Record<string, unknown>,
-  identity: { agentId?: string; conversationId?: string },
+  identity: HostToolIdentity,
 ) => { ok: boolean; result?: unknown; error?: string } | Promise<{ ok: boolean; result?: unknown; error?: string }>;
 
 /** 宿主能力契约（discover 响应载荷） */
@@ -80,7 +100,7 @@ export interface HostFaceContract {
 
 export type HostFaceFrame =
   | { kind: 'discover'; corrId: string }
-  | { kind: 'execute'; corrId: string; tool: string; args: Record<string, unknown>; agentId?: string; conversationId?: string }
+  | { kind: 'execute'; corrId: string; tool: string; args: Record<string, unknown>; agentId?: string; conversationId?: string; runId?: string; meta?: Record<string, unknown> }
   | { kind: 'ping'; corrId: string }
   | { kind: 'invalidate' }
   | { kind: 'contract'; corrId: string; contract: HostFaceContract }

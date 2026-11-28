@@ -1,6 +1,6 @@
 {
- "scannedHead": "ba383ad6c36c0869dc97332a7e0a1c3693def7d8",
- "generatedAt": "2026-11-26T16:31:08.439Z",
+ "scannedHead": "a9cb06c3a2e2e2533d87704461ac21385b69e95e",
+ "generatedAt": "2026-11-28T23:18:10.048Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3282,14 +3282,14 @@
   ],
   "612": [
    {
-    "sha": "c669ec631faf8fc1c0df24022e01729d7aa6aed0",
-    "date": "2026-10-23",
-    "subject": "feat(preview): cr-612 D5 边 2 常态化——壳侧宿主复活（邮局失联探测/停机戳/O_EXCL 仲裁/退避 host-revive + 壳 boot 接线 + argv --host-boot/--host-port 透传）+ 撞活锁救援回登记；D5 修订回填档案"
-   },
-   {
     "sha": "a96a3047bee22da3b319a54cb0e91ff28df2049c",
     "date": "2026-11-25",
     "subject": "fix(shell): cr-1314/1315/1317 域外三修——EPIPE 防护前移 + 越面拦截 durable 化 + 对等回执防自激引导"
+   },
+   {
+    "sha": "c669ec631faf8fc1c0df24022e01729d7aa6aed0",
+    "date": "2026-10-23",
+    "subject": "feat(preview): cr-612 D5 边 2 常态化——壳侧宿主复活（邮局失联探测/停机戳/O_EXCL 仲裁/退避 host-revive + 壳 boot 接线 + argv --host-boot/--host-port 透传）+ 撞活锁救援回登记；D5 修订回填档案"
    }
   ],
   "613": [
@@ -3722,6 +3722,11 @@
    }
   ],
   "703": [
+   {
+    "sha": "7ce0c130fa1a4492a1771b24da9c49480ff4c910",
+    "date": "2026-11-29",
+    "subject": "fix(deps): cr-1401 check-deps 包发现根修复——walk(ROOT/src) 是 cr-703 前布局，src/ 不存在致包图恒空、R1-R7 空转恒绿（含 CI 门）；改按 pnpm-workspace 同源枚举 + 存量 122 项入基线棘轮"
+   },
    {
     "sha": "25ac01c4d2a9049d130109ef20b2876364da6d4f",
     "date": "2026-11-09",
@@ -4551,6 +4556,11 @@
   ],
   "1036": [
    {
+    "sha": "48a1164d0aea7a74be4320f7277f3b89b522abde",
+    "date": "2026-11-23",
+    "subject": "chore(cr): cr-1256 台账登记与详情正本（含活体验证证据链）；前批 cr-1036/1098/1124 收口与 cr-1040 drop 同批"
+   },
+   {
     "sha": "357cbe74d33c4eb066e8c2459cd701b71b610d68",
     "date": "2026-11-12",
     "subject": "docs(meta): cr-1041 agentchat-dev 技能同步架构现状（登记行入库——技能目录 .dsh/ 本地态不入库）"
@@ -4559,11 +4569,6 @@
     "sha": "95d9376005556077ae278cc2b82844a048dfdac7",
     "date": "2026-11-12",
     "subject": "feat(assembly): cr-1036 迁移链完备性全批落地——版本化持久形态换轨器统一为相邻边迁移链 + 四断言校验器（严格相邻/from 无重复/链完整缺环列名/未来版本拒绝降级读），新增换档=注册新边、一次性 migrate 脚本禁令——批1 纯库 ac-migration-core（MigrationEdge + validateChain + planChain/runChain 逐边可审计，16 单测四断言各有红/绿点名）；批2 agent.patch 形态链（patch-chain.ts：v0 前菜单身份→v1 数组差量→v2 菜单片段，B−T 逆差量化 + legacyToMenuDefs 桥收编脚本孤本退役，LEGACY 席位/捆绑词汇冻结为历史边本体输入；detectPatchForm 多代探测 + migrateAgentPatchAt 链驱动执行含对账自检）+ migrate 工具换轨（328→116 行，换算代码清零）；批3 shell boot v3 缺席惰性走链 + notice 上报 + readAgentConfig/readChildConfig 读窗退役（残留 config.json 视同缺席）+ ac-import 写口换 v3（产线死透）+ workspace/home 42 存量收编转 .migrated 零残留（children 域 101 身份可读）；18 个测试文件 fixture 换 v3 写口（tags/tools 旧词形归一）；e2e-cutover 基线戳 rebase 修正（importRoot 空态戳 + existingStamp 保真冲突）；全量 427 文件 3072/3073 绿（1 例并发 flaky 复跑过）+ integration 89 绿 + typecheck + check:deps + 六锁全绿（cr-1039 收尾）"
-   },
-   {
-    "sha": "48a1164d0aea7a74be4320f7277f3b89b522abde",
-    "date": "2026-11-23",
-    "subject": "chore(cr): cr-1256 台账登记与详情正本（含活体验证证据链）；前批 cr-1036/1098/1124 收口与 cr-1040 drop 同批"
    }
   ],
   "1037": [
@@ -4958,6 +4963,11 @@
   ],
   "1082": [
    {
+    "sha": "60c696806c717b9d09c70b030cc2aef16605efa1",
+    "date": "2026-11-22",
+    "subject": "fix(permission-gate): cr-1248 预授权注入分级——设置链 allow 与 run 缓存命中改注 sandbox-access（免弹卡但恢复命令扫描），人工弹卡批准保持 full（知情通过即 full，修订 cr-1082）+ gate 分级回归锚 + access 契约 JSDoc 同步"
+   },
+   {
     "sha": "957b15b2da2fac9894477b31d402f9a2d8bd031b",
     "date": "2026-11-14",
     "subject": "feat(session): cr-1083 conv-scope×access 两计划实施——会话键 effective 读取面挂门 + access 轴退役两态化"
@@ -4966,11 +4976,6 @@
     "sha": "e2b50acf86ae14cb335acaa4c287be5d50d87843",
     "date": "2026-11-14",
     "subject": "docs(session): cr-1082 access 轴整体退役计划成文（access-retirement-plan）——沙箱常量化 + full 统一为门裁决（通过即 full），A/B/C 三批与 V1-V6 验收"
-   },
-   {
-    "sha": "60c696806c717b9d09c70b030cc2aef16605efa1",
-    "date": "2026-11-22",
-    "subject": "fix(permission-gate): cr-1248 预授权注入分级——设置链 allow 与 run 缓存命中改注 sandbox-access（免弹卡但恢复命令扫描），人工弹卡批准保持 full（知情通过即 full，修订 cr-1082）+ gate 分级回归锚 + access 契约 JSDoc 同步"
    }
   ],
   "1083": [
@@ -5160,14 +5165,14 @@
   ],
   "1119": [
    {
-    "sha": "429a18f1e026972609315694319ba7519dbd201c",
-    "date": "2026-11-16",
-    "subject": "fix(session): cr-1119 机制通知 busy 排队行改消费点落账——context 行不再抢跑原 run 收束（restart_host 通知 seq 错位）"
-   },
-   {
     "sha": "2de36632c61a638338fab70c5d2f415671a82e75",
     "date": "2026-11-27",
     "subject": "feat(conversation): cr-1345 busy 用户排队信消费点落账——排队期不落账、消费点单源写入（三轨闭合 cr-971/cr-1119）+ 用户参与注入原文回放"
+   },
+   {
+    "sha": "429a18f1e026972609315694319ba7519dbd201c",
+    "date": "2026-11-16",
+    "subject": "fix(session): cr-1119 机制通知 busy 排队行改消费点落账——context 行不再抢跑原 run 收束（restart_host 通知 seq 错位）"
    }
   ],
   "1120": [
@@ -5513,14 +5518,14 @@
   ],
   "1158": [
    {
-    "sha": "16fe34176731e5f387a939766b90fff31faaebd3",
-    "date": "2026-11-19",
-    "subject": "feat(net): cr-1158 网络状态监控——离线时禁止远程模型调用"
-   },
-   {
     "sha": "ebe59b8db7205ae0c655f81865a7c623305c6ad8",
     "date": "2026-11-23",
     "subject": "fix(net-monitor): cr-1264 判定排除虚拟宿主网卡 + 闸门端点 DNS 预检（cr-1158 补修）"
+   },
+   {
+    "sha": "16fe34176731e5f387a939766b90fff31faaebd3",
+    "date": "2026-11-19",
+    "subject": "feat(net): cr-1158 网络状态监控——离线时禁止远程模型调用"
    }
   ],
   "1159": [
@@ -5862,6 +5867,11 @@
    }
   ],
   "1189": [
+   {
+    "sha": "2b40a907de497f59b8462141ac8d274cc8e89f08",
+    "date": "2026-11-28",
+    "subject": "fix(usage): cr-1398 整理轮记账守卫词形走散根修——usage-run 信带 origin（envelope 契约 + ledger settleRun 透传）+ 主线守卫扩 meta.origin=archive 并 discardStepPending + 宿主 usage.report 受理面跳过整理轮；不扩 isArchiveReviewRun（保 ws-bridge 压缩轮可见）"
+   },
    {
     "sha": "434429061222e4dc3851740f309e63bb3a68e137",
     "date": "2026-11-21",
@@ -6205,6 +6215,11 @@
   ],
   "1216": [
    {
+    "sha": "e19b90704f61fd3b463795d8a4c4cd285ebde2a7",
+    "date": "2026-11-22",
+    "subject": "chore(cr): cr-commits 投影同步（本批 cr-1216~1247）"
+   },
+   {
     "sha": "b04042f6dcfda31236e42a589792b023ca3524f5",
     "date": "2026-11-22",
     "subject": "chore(cr): 台账批提交 cr-1216/1222~1227/1230/1231/1233/1234/1246 索引与详情（对应功能提交见投影）"
@@ -6213,11 +6228,6 @@
     "sha": "8839cddbe81257ddb675c6b1607b8fb4b741aa46",
     "date": "2026-11-22",
     "subject": "fix(run-code): cr-1216+1222 子调用参数可克隆前置校验（BigInt/Symbol/循环引用 fail-fast + 错误面带工具名字段名）+ 最近名建议距离阈值 max(2,⌊len/3⌋)（ISSUE-15：memory_write 不再误导建议 write）"
-   },
-   {
-    "sha": "e19b90704f61fd3b463795d8a4c4cd285ebde2a7",
-    "date": "2026-11-22",
-    "subject": "chore(cr): cr-commits 投影同步（本批 cr-1216~1247）"
    }
   ],
   "1217": [
@@ -6239,14 +6249,14 @@
   ],
   "1218": [
    {
-    "sha": "3fe822f7558e6ae8315cef8862b6ca94a57d3ef1",
-    "date": "2026-11-22",
-    "subject": "fix(permission-gate): cr-1217+1218 ISSUE-20 审批策略三面加固"
-   },
-   {
     "sha": "7b1a917fe90662752754e0a537af2c07daf3cd9c",
     "date": "2026-11-23",
     "subject": "feat(permission-gate): cr-1256 四层缺省 deny→ask——有人会话四层全空落弹卡问人，fail-closed 移驻无人桶 D7 格（翻转 cr-1218 裁决）；缺省双用例（有人弹卡/无人 D7 拒）+ 既有 33 例全绿"
+   },
+   {
+    "sha": "3fe822f7558e6ae8315cef8862b6ca94a57d3ef1",
+    "date": "2026-11-22",
+    "subject": "fix(permission-gate): cr-1217+1218 ISSUE-20 审批策略三面加固"
    }
   ],
   "1223": [
@@ -6258,14 +6268,14 @@
   ],
   "1224": [
    {
-    "sha": "3a8dfc357192ad44f6d26500bbfba06a3b12c536",
-    "date": "2026-11-22",
-    "subject": "fix(sandbox): cr-1224 bash-scan 引号内代码载荷剥离（node -e/python -c/pwsh -Command → <code-payload> 占位）——正则字面量/除号不再被路径启发式误拦，载荷外越界路径照拦（ISSUE-17，fail-closed 保持）"
-   },
-   {
     "sha": "93f56b2626783b5485bd00184019d2215a450422",
     "date": "2026-11-23",
     "subject": "fix(sandbox): cr-1257 cr-1258 沙箱引号语义两修复（ISSUE-31）"
+   },
+   {
+    "sha": "3a8dfc357192ad44f6d26500bbfba06a3b12c536",
+    "date": "2026-11-22",
+    "subject": "fix(sandbox): cr-1224 bash-scan 引号内代码载荷剥离（node -e/python -c/pwsh -Command → <code-payload> 占位）——正则字面量/除号不再被路径启发式误拦，载荷外越界路径照拦（ISSUE-17，fail-closed 保持）"
    }
   ],
   "1225": [
@@ -6303,9 +6313,9 @@
   ],
   "1231": [
    {
-    "sha": "38fc0cbeb02d62903b7d0ed34f5c6d08794590e7",
-    "date": "2026-11-22",
-    "subject": "fix(timers): jitter must not re-deliver the same tick (cr-1231)"
+    "sha": "20ebbfeac2c25674556ccb1e248783596231c5a9",
+    "date": "2026-11-23",
+    "subject": "chore(cr): cr-1231 详情补档——第三重独立证据（按刻度分组计数，14:30 核验成立）：07:30/15:00 两刻度各投 1 次无重投，nextAtCache 落 22:30 窗高出旧码上界 171min；样本因 09:52/10:15 两次宿主换代从 13:23:54 换为更优的负偏样本 14:02:58（正偏样本不触发 bug、鉴别力为 0）"
    },
    {
     "sha": "d21654b7bc8766d30d0d8a7fafa7a6f4b35d29f6",
@@ -6323,9 +6333,9 @@
     "subject": "docs(timer): 随机抖动类定时修复的六道闸验收范式（cr-1231 沉淀）"
    },
    {
-    "sha": "20ebbfeac2c25674556ccb1e248783596231c5a9",
-    "date": "2026-11-23",
-    "subject": "chore(cr): cr-1231 详情补档——第三重独立证据（按刻度分组计数，14:30 核验成立）：07:30/15:00 两刻度各投 1 次无重投，nextAtCache 落 22:30 窗高出旧码上界 171min；样本因 09:52/10:15 两次宿主换代从 13:23:54 换为更优的负偏样本 14:02:58（正偏样本不触发 bug、鉴别力为 0）"
+    "sha": "38fc0cbeb02d62903b7d0ed34f5c6d08794590e7",
+    "date": "2026-11-22",
+    "subject": "fix(timers): jitter must not re-deliver the same tick (cr-1231)"
    }
   ],
   "1233": [
@@ -6337,6 +6347,11 @@
   ],
   "1238": [
    {
+    "sha": "ddf9e0397507c666106a384f1a3423da4083bfef",
+    "date": "2026-11-22",
+    "subject": "chore(envelope): cr-1238 漏提交残部——StreamMeta.origin 字段（run 成因透传，前端直播面消费；类型声明补齐，实际赋值链已在前批入库）"
+   },
+   {
     "sha": "941c6311a5786cafaa6c91db2b7c880722d9e92d",
     "date": "2026-11-22",
     "subject": "chore(cr): 台账批提交 cr-1238~1244（conv-key-lexicon 全程 + timer sender 修复）"
@@ -6345,11 +6360,6 @@
     "sha": "6bdba6f0dccd08ef296929dd7097498d11d22751",
     "date": "2026-11-22",
     "subject": "refactor(conv-keys): 全仓判定点迁 ac-conv-keys 单源——宿主 13 包+apps 双 boot+前端 4 包（routeDialog 词法闸/archive cr-1192 收口/sessionKindOf 保 g- 优先序）；run-origin 契约化（LoopRunRequest.origin+账本 run-end 持久化+直播透传+四触发面写入+auto-title 消费切换）；fix timer text 唤醒 sender 伪造 user 撞键形登记冲突 (cr-1238~1244)"
-   },
-   {
-    "sha": "ddf9e0397507c666106a384f1a3423da4083bfef",
-    "date": "2026-11-22",
-    "subject": "chore(envelope): cr-1238 漏提交残部——StreamMeta.origin 字段（run 成因透传，前端直播面消费；类型声明补齐，实际赋值链已在前批入库）"
    }
   ],
   "1239": [
@@ -6368,14 +6378,14 @@
   ],
   "1245": [
    {
-    "sha": "e66cfa18372031a6dfca1269f3458d120d98b846",
-    "date": "2026-11-22",
-    "subject": "feat(ledger): cr-1245 账本五层收口——解释权单源 ac-ledger-core + 投影单源 + doctor"
-   },
-   {
     "sha": "972560a9af2d5bf2a6f0a30fab3bf1f81399ea83",
     "date": "2026-11-22",
     "subject": "chore(cr): 台账批——cr-1245 登记"
+   },
+   {
+    "sha": "e66cfa18372031a6dfca1269f3458d120d98b846",
+    "date": "2026-11-22",
+    "subject": "feat(ledger): cr-1245 账本五层收口——解释权单源 ac-ledger-core + 投影单源 + doctor"
    }
   ],
   "1246": [
@@ -6394,6 +6404,16 @@
   ],
   "1248": [
    {
+    "sha": "710db0f341765d46ced2fed7421b1828744241ff",
+    "date": "2026-11-23",
+    "subject": "feat(permission-gate): cr-1261 approval 四档化 + cr-1262 堵 update_agent_profile 提权口——会话键 approval 拆 allow-sandbox/allow-full（allow-full 免卡注 full-access 越沙箱生效，仅会话层合法；Agent/全局 onAsk 维持三值 cr-1248 语义；存量 allow 读侧映射 allow-sandbox 零迁移）；update_agent_profile settings 禁写授权工件键 security/permission-gate（fail-loud，运营者手编文件不受影响）；门测试 +1 四档三态用例 + host-face +1 禁写用例 + 规约登记"
+   },
+   {
+    "sha": "718077a26376812a993fca0c552067e3924a9894",
+    "date": "2026-11-22",
+    "subject": "chore(cr): cr-commits 投影同步（本批 cr-1248~1251）"
+   },
+   {
     "sha": "a4bc68307a02ec60c22dbaac453a2dda7c73529c",
     "date": "2026-11-22",
     "subject": "chore(cr): 台账批提交 cr-1248~1251 索引与详情（对应功能提交见投影）"
@@ -6402,19 +6422,14 @@
     "sha": "60c696806c717b9d09c70b030cc2aef16605efa1",
     "date": "2026-11-22",
     "subject": "fix(permission-gate): cr-1248 预授权注入分级——设置链 allow 与 run 缓存命中改注 sandbox-access（免弹卡但恢复命令扫描），人工弹卡批准保持 full（知情通过即 full，修订 cr-1082）+ gate 分级回归锚 + access 契约 JSDoc 同步"
-   },
-   {
-    "sha": "718077a26376812a993fca0c552067e3924a9894",
-    "date": "2026-11-22",
-    "subject": "chore(cr): cr-commits 投影同步（本批 cr-1248~1251）"
-   },
-   {
-    "sha": "710db0f341765d46ced2fed7421b1828744241ff",
-    "date": "2026-11-23",
-    "subject": "feat(permission-gate): cr-1261 approval 四档化 + cr-1262 堵 update_agent_profile 提权口——会话键 approval 拆 allow-sandbox/allow-full（allow-full 免卡注 full-access 越沙箱生效，仅会话层合法；Agent/全局 onAsk 维持三值 cr-1248 语义；存量 allow 读侧映射 allow-sandbox 零迁移）；update_agent_profile settings 禁写授权工件键 security/permission-gate（fail-loud，运营者手编文件不受影响）；门测试 +1 四档三态用例 + host-face +1 禁写用例 + 规约登记"
    }
   ],
   "1249": [
+   {
+    "sha": "f5a3a77cff47644484e1b9a49bdc4d03336bc809",
+    "date": "2026-11-23",
+    "subject": "feat(conv-settings): cr-1259 approval 键选择即写（per-step 生效）——ConvSettingsKeyDef 增 immediate 字段（写时机结构化为键 def 声明，判据=只标逐调用读取的键），泛写口按 def 分流（非草稿位即写/成功基线同步/失败回滚+toast），flush 排除 immediate 键防脏值重写；门侧零改动（onAskOf 逐调用读 effective 且先于 runApproved 缓存——mid-run 改 deny 即压缓存/改 allow 即免卡 sandbox-access/改 ask 与缓存正交）；门测试 +3 per-step 用例 + 前端回归锁更新 + e2e immediate 投影断言 + 规约 §一/§五/§六 登记；pnpm-lock 为 cr-1249 ac-skill 依赖声明对账补齐（deps 挪 devDeps 的陈旧 lock 追平，非本批依赖变更）"
+   },
    {
     "sha": "60caffede41395b24756b5d4c13d0514ee3eed5d",
     "date": "2026-11-22",
@@ -6424,11 +6439,6 @@
     "sha": "5d334a3d7bd9b1dc208f92803b90bc67f464f0be",
     "date": "2026-11-22",
     "subject": "feat(skill): cr-1249 技能目录注入改造——<available_skills> 移出 system prompt（SKILLS 段退役，位号不回收），before-run 指纹注入（datetime/env-pulse 同构：变化才注 + .anchors 私有判重）+ catalog 七用例（src 实现随 cr-1251 注入面单写一并提交）"
-   },
-   {
-    "sha": "f5a3a77cff47644484e1b9a49bdc4d03336bc809",
-    "date": "2026-11-23",
-    "subject": "feat(conv-settings): cr-1259 approval 键选择即写（per-step 生效）——ConvSettingsKeyDef 增 immediate 字段（写时机结构化为键 def 声明，判据=只标逐调用读取的键），泛写口按 def 分流（非草稿位即写/成功基线同步/失败回滚+toast），flush 排除 immediate 键防脏值重写；门侧零改动（onAskOf 逐调用读 effective 且先于 runApproved 缓存——mid-run 改 deny 即压缓存/改 allow 即免卡 sandbox-access/改 ask 与缓存正交）；门测试 +3 per-step 用例 + 前端回归锁更新 + e2e immediate 投影断言 + 规约 §一/§五/§六 登记；pnpm-lock 为 cr-1249 ac-skill 依赖声明对账补齐（deps 挪 devDeps 的陈旧 lock 追平，非本批依赖变更）"
    }
   ],
   "1250": [
@@ -6483,6 +6493,11 @@
   ],
   "1255": [
    {
+    "sha": "0e56aaf0046393fdec130d3de7d7133b8857b543",
+    "date": "2026-11-23",
+    "subject": "chore(cr): cr-1255 详情归档（activation 锁 pid 复用——他人登记，详情补档）"
+   },
+   {
     "sha": "7a355de39befce84ad44e5dc10afa03f5cf76f3e",
     "date": "2026-11-23",
     "subject": "chore(cr): 台账登记 cr-1255 cr-1257 cr-1258（cr-1257/1258 = 沙箱引号语义修复，cr-1255 = activation 锁 pid 复用）"
@@ -6496,11 +6511,6 @@
     "sha": "33ec2af0354135c57cebcba3ead76301e3fbc594",
     "date": "2026-11-23",
     "subject": "fix(envelope): cr-1255 activation 锁 pid 复用致永久锁死——接管权威改双证死因子（pid 死 ∨ 心跳租约超限 4×30s）+ manage probe 帧诊断定谳（不授权接管，防装配窗 split-brain）；心跳自锁获取即 touch 消装配窗空窗，接管凭据随 boot-progress 落盘（lockTakeover）；pid 复用/deadline 开关/同 pid 重入/探针四态共 8 例新回归"
-   },
-   {
-    "sha": "0e56aaf0046393fdec130d3de7d7133b8857b543",
-    "date": "2026-11-23",
-    "subject": "chore(cr): cr-1255 详情归档（activation 锁 pid 复用——他人登记，详情补档）"
    }
   ],
   "1256": [
@@ -6522,6 +6532,11 @@
   ],
   "1257": [
    {
+    "sha": "f3eddddcc21720eaf9395527aae3454e143f0a35",
+    "date": "2026-11-23",
+    "subject": "chore(cr): cr-commits.json 投影同步（cr-1257/1258 commit 引用入册）"
+   },
+   {
     "sha": "7a355de39befce84ad44e5dc10afa03f5cf76f3e",
     "date": "2026-11-23",
     "subject": "chore(cr): 台账登记 cr-1255 cr-1257 cr-1258（cr-1257/1258 = 沙箱引号语义修复，cr-1255 = activation 锁 pid 复用）"
@@ -6530,11 +6545,6 @@
     "sha": "93f56b2626783b5485bd00184019d2215a450422",
     "date": "2026-11-23",
     "subject": "fix(sandbox): cr-1257 cr-1258 沙箱引号语义两修复（ISSUE-31）"
-   },
-   {
-    "sha": "f3eddddcc21720eaf9395527aae3454e143f0a35",
-    "date": "2026-11-23",
-    "subject": "chore(cr): cr-commits.json 投影同步（cr-1257/1258 commit 引用入册）"
    }
   ],
   "1258": [
@@ -6745,6 +6755,11 @@
   ],
   "1317": [
    {
+    "sha": "d5a79b5877318d226b70f9921397d8a82712c894",
+    "date": "2026-11-27",
+    "subject": "chore(cr): cr-1323~1345 台账批次（cr-1340 drop 落账 + cr-1317 观察补记 + sync 投影）"
+   },
+   {
     "sha": "a96a3047bee22da3b319a54cb0e91ff28df2049c",
     "date": "2026-11-25",
     "subject": "fix(shell): cr-1314/1315/1317 域外三修——EPIPE 防护前移 + 越面拦截 durable 化 + 对等回执防自激引导"
@@ -6780,6 +6795,11 @@
   ],
   "1322": [
    {
+    "sha": "02162ccfe406b2d6b69b6c77f621af0a7a1492f5",
+    "date": "2026-11-25",
+    "subject": "chore(cr): cr-1322 sync——cr↔commit 投影更新（675 号 / 1085 条引用）"
+   },
+   {
     "sha": "0fe649610b6c2d9fe4ad8733963bd9f08697fbf9",
     "date": "2026-11-25",
     "subject": "chore(cr): cr-1322 收官批——session-render-pipeline 计划冻结归档 + 台账收官 + 文档同步"
@@ -6788,14 +6808,14 @@
     "sha": "38763cae8417835c0f3b4c4cb27456bc8b9bb946",
     "date": "2026-11-25",
     "subject": "docs(timer): cr-1313 timer v3 监控源参考事实汇编——timer-source-reference.md 成文（采集/触发/授权/LLM 面/运维全域现行事实，供消费方实施文档取用；详情档 cr-1322 补记）"
-   },
-   {
-    "sha": "02162ccfe406b2d6b69b6c77f621af0a7a1492f5",
-    "date": "2026-11-25",
-    "subject": "chore(cr): cr-1322 sync——cr↔commit 投影更新（675 号 / 1085 条引用）"
    }
   ],
   "1323": [
+   {
+    "sha": "d5a79b5877318d226b70f9921397d8a82712c894",
+    "date": "2026-11-27",
+    "subject": "chore(cr): cr-1323~1345 台账批次（cr-1340 drop 落账 + cr-1317 观察补记 + sync 投影）"
+   },
    {
     "sha": "422d2d98614d2ac209e483a132b756eaa50fe0de",
     "date": "2026-11-27",
@@ -6830,6 +6850,11 @@
   ],
   "1330": [
    {
+    "sha": "f74e702dc43b1a972861762e0a3a3e04220af75b",
+    "date": "2026-11-26",
+    "subject": "chore(cr): cr-1330 sync 投影"
+   },
+   {
     "sha": "d31d47e5752d8e0bf6b116476c77cfbf2235dccd",
     "date": "2026-11-26",
     "subject": "chore(cr): cr-1330 台账登记"
@@ -6838,11 +6863,6 @@
     "sha": "306789179ee385f0529b52e27a6e64468979fea8",
     "date": "2026-11-26",
     "subject": "fix(webui): cr-1330 群成员下钻链路修复——模板 TS 断言致 member 空串 + 标题展示名 + 可发现性"
-   },
-   {
-    "sha": "f74e702dc43b1a972861762e0a3a3e04220af75b",
-    "date": "2026-11-26",
-    "subject": "chore(cr): cr-1330 sync 投影"
    }
   ],
   "1331": [
@@ -6910,9 +6930,16 @@
     "subject": "fix(webui): cr-1339 语境路由前端/直播未读轴归一——message-received 帧带会话键 + single 桶未读不再误记对桶轴"
    }
   ],
+  "1340": [
+   {
+    "sha": "d5a79b5877318d226b70f9921397d8a82712c894",
+    "date": "2026-11-27",
+    "subject": "chore(cr): cr-1323~1345 台账批次（cr-1340 drop 落账 + cr-1317 观察补记 + sync 投影）"
+   }
+  ],
   "1341": [
    {
-    "sha": "ba383ad6c36c0869dc97332a7e0a1c3693def7d8",
+    "sha": "53b192c63496e7d5ff82f1717c91d4540b828bc6",
     "date": "2026-11-27",
     "subject": "refactor(rows): cr-1341+1342 collab-tools 列入预设模板基础行集并改名 messaging-tools（包目录 + ac.rows id + catalog 再生成 + 模板/测试/文档全链同步 + 语境路由工具面随包）"
    }
@@ -6936,6 +6963,88 @@
     "sha": "2de36632c61a638338fab70c5d2f415671a82e75",
     "date": "2026-11-27",
     "subject": "feat(conversation): cr-1345 busy 用户排队信消费点落账——排队期不落账、消费点单源写入（三轨闭合 cr-971/cr-1119）+ 用户参与注入原文回放"
+   }
+  ],
+  "1359": [
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1378": [
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1380": [
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1383": [
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1390": [
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1396": [
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1398": [
+   {
+    "sha": "2b40a907de497f59b8462141ac8d274cc8e89f08",
+    "date": "2026-11-28",
+    "subject": "fix(usage): cr-1398 整理轮记账守卫词形走散根修——usage-run 信带 origin（envelope 契约 + ledger settleRun 透传）+ 主线守卫扩 meta.origin=archive 并 discardStepPending + 宿主 usage.report 受理面跳过整理轮；不扩 isArchiveReviewRun（保 ws-bridge 压缩轮可见）"
+   }
+  ],
+  "1400": [
+   {
+    "sha": "a9cb06c3a2e2e2533d87704461ac21385b69e95e",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1400~1438 台账批次（inbound 全链）+ README 布局同步 + qq-bridge 历史产物入库（附录 B：bridge.mjs 判定/等待段已被取代，分片/网关可移植段已抽入 ac-im-qqbot）"
+   },
+   {
+    "sha": "91ba979feb217b0f389fc5eda5f71abf97939174",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1400/1404~1438 P1~P4 落地——ac-inbound-core 纯库（配对状态机：requestId 多任务/run 绑定/宁漏不误/steer 并入）+ ac-inbound-row 宿主行（白名单 fail-closed/判定投递/终稿捕获/outbound 分片/超时告知/dispatch·reply·notify 工具/低权校验/settings 分层/RPC 三面）+ ac-im-qqbot 适配器（网关四修复/C2C/消息解析）；host.yml v6 增两行；17 轮自审修 24 处真缺陷（跨用户泄漏/被动窗口/uuid 追加断链/失败静默/审批卡形态/自激闸/工具面全员污染 cr-1438——gate.agents 门控）；文档三份（设计/启用手册/46 条实现对照）+ 冒烟脚本"
+   }
+  ],
+  "1401": [
+   {
+    "sha": "7ce0c130fa1a4492a1771b24da9c49480ff4c910",
+    "date": "2026-11-29",
+    "subject": "fix(deps): cr-1401 check-deps 包发现根修复——walk(ROOT/src) 是 cr-703 前布局，src/ 不存在致包图恒空、R1-R7 空转恒绿（含 CI 门）；改按 pnpm-workspace 同源枚举 + 存量 122 项入基线棘轮"
+   }
+  ],
+  "1403": [
+   {
+    "sha": "befacbf0a55b2b21f2b45159d270fb3edf044fe4",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1403 P1.5 宿主前置三处——① inbound 入 RunOrigin+SESSION_ORIGINS（respondersOf 判无人）② stream-bridge 投影处 onFrame 钩子 + post-office/frame-projected 事件（宿主行可订阅，终稿捕获观察面）③ spawnToTarget 快照面 model/approval/tools/levels 经信封 meta 贯通 + ToolCall.meta 透传 + HostToolIdentity 扩 runId/meta；run-started 帧投影补 runId（配对绑定键）"
+   }
+  ],
+  "1438": [
+   {
+    "sha": "91ba979feb217b0f389fc5eda5f71abf97939174",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1400/1404~1438 P1~P4 落地——ac-inbound-core 纯库（配对状态机：requestId 多任务/run 绑定/宁漏不误/steer 并入）+ ac-inbound-row 宿主行（白名单 fail-closed/判定投递/终稿捕获/outbound 分片/超时告知/dispatch·reply·notify 工具/低权校验/settings 分层/RPC 三面）+ ac-im-qqbot 适配器（网关四修复/C2C/消息解析）；host.yml v6 增两行；17 轮自审修 24 处真缺陷（跨用户泄漏/被动窗口/uuid 追加断链/失败静默/审批卡形态/自激闸/工具面全员污染 cr-1438——gate.agents 门控）；文档三份（设计/启用手册/46 条实现对照）+ 冒烟脚本"
    }
   ]
  }

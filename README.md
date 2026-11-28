@@ -194,7 +194,7 @@ ReAct 编排  ac-agent-loop —— turn=run → [step → 推理/工具 → 收�
 
 ```text
 packages/                  全部活包（120+）
-├── ac-*-core/             纯库（零 cordis 依赖：envelope/ledger/snapshot/rowset/auth/…）
+├── ac-*-core/             纯库（零 cordis 依赖：envelope/ledger/snapshot/rowset/inbound/auth/…）
 ├── ac-*-tools/            工具行族（壳消费：fs/shell/web/collab/math/issue/…）
 ├── ac-host-rows/          宿主行装配表（web 面/定时/群/独立会话/插件库/…）
 ├── ac-shell-rows/         壳行装配表（会话/记忆/技能/子 Agent/…）

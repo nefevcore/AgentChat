@@ -1,0 +1,17 @@
+{
+  "name": "ac-inbound-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "入向通道纯库（零 cordis 依赖）：cr-1400 inbound P1（设计 docs/design/platform/inbound-channel-plan.md）——通道契约 ChannelAdapter/InboundMessage + 配对状态机 PairingTable（requestId 多任务并存、run-started 帧 run 绑定、终稿配对 (conversationId, runId) 宁漏不误、steer 并入随主、awaiting_answer）+ 文本分片 splitText/plainify + 白名单 fail-closed + 退避策略计算 BackoffCalculator（READY 清零/限流长退避/连败熔断）。装配行 ac-inbound-row 在 P2",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

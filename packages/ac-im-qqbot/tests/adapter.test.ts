@@ -1,0 +1,80 @@
+// ============================================================
+// ac-im-qqbot 单测（cr-1404）：消息解析纯函数面（零 IO）——
+// C2C/群@ 来源 openid、附件保真、纯图片消息不丢（附录 A #6）、
+// 真空消息才丢（附录 A #3 事件帧形状）。
+// ============================================================
+import { describe, it, expect } from 'vitest';
+import { attachmentsOf, isGroupEvent, openidOf, toInboundMessage, type QqEvent } from '../src/index.ts';
+
+const C2C: QqEvent = {
+  t: 'C2C_MESSAGE_CREATE',
+  d: { id: 'm-1', content: '你好', author: { user_openid: 'u-1', username: '小明' }, timestamp: '2026-11-29T10:00:00+08:00' },
+};
+const GROUP: QqEvent = {
+  t: 'GROUP_AT_MESSAGE_CREATE',
+  d: { id: 'm-2', content: '@bot 看下', group_openid: 'g-1', author: { member_openid: 'u-2' } },
+};
+
+describe('来源判定', () => {
+  it('群事件与 C2C 事件区分', () => {
+    expect(isGroupEvent(GROUP)).toBe(true);
+    expect(isGroupEvent(C2C)).toBe(false);
+  });
+
+  it('openid：C2C 取 user_openid，群取 group_openid（回程路由键）', () => {
+    expect(openidOf(C2C)).toBe('u-1');
+    expect(openidOf(GROUP)).toBe('g-1');
+  });
+
+  it('群消息发言者取 member_openid 作 from.id（白名单按发言者判）', () => {
+    const msg = toInboundMessage(GROUP, 'qq');
+    expect(msg?.from.id).toBe('u-2');
+  });
+
+  it('群消息带 groupId（cr-1410：行侧据此明确拒收，不误当私聊）', () => {
+    expect(toInboundMessage(GROUP, 'qq')?.groupId).toBe('g-1');
+    expect(toInboundMessage(C2C, 'qq')?.groupId).toBeUndefined();
+  });
+});
+
+describe('附件', () => {
+  it('content_type 判图 + 扩展名兜底', () => {
+    const atts = attachmentsOf({
+      t: 'C2C_MESSAGE_CREATE',
+      d: { attachments: [{ content_type: 'image/png', url: 'https://a/1' }, { filename: 'doc.pdf', url: 'https://a/2' }, { filename: 'pic.JPG', url: 'https://a/3' }] },
+    });
+    expect(atts.map((a) => a.kind)).toEqual(['image', 'file', 'image']);
+    expect(atts[0].mime).toBe('image/png');
+  });
+
+  it('无 url 的附件跳过（不可路由）', () => {
+    expect(attachmentsOf({ t: 'C2C_MESSAGE_CREATE', d: { attachments: [{ content_type: 'image/png' }] } })).toEqual([]);
+  });
+});
+
+describe('toInboundMessage', () => {
+  it('C2C 消息：文本/来源/时间戳（含偏移）', () => {
+    const msg = toInboundMessage(C2C, 'qq');
+    expect(msg).toMatchObject({ channel: 'qq', text: '你好', msgId: 'm-1' });
+    expect(msg?.from).toEqual({ id: 'u-1', name: '小明' });
+    expect(msg?.at).toBe(Date.parse('2026-11-29T10:00:00+08:00'));
+  });
+
+  it('纯图片消息：text 空但地址非空 → 不丢弃（附录 A #6）', () => {
+    const msg = toInboundMessage({ t: 'C2C_MESSAGE_CREATE', d: { id: 'm-3', content: '', author: { user_openid: 'u-1' }, attachments: [{ content_type: 'image/png', url: 'https://a/x' }] } }, 'qq');
+    expect(msg).not.toBeNull();
+    expect(msg?.text).toBe('');
+    expect(msg?.attachments).toHaveLength(1);
+  });
+
+  it('真空消息（无文本无附件）与 READY 等非消息事件 → null', () => {
+    expect(toInboundMessage({ t: 'C2C_MESSAGE_CREATE', d: { content: '   ', author: { user_openid: 'u' } } }, 'qq')).toBeNull();
+    expect(toInboundMessage({ t: 'READY', d: {} }, 'qq')).toBeNull();
+    expect(toInboundMessage({ t: 'RESUMED', d: {} }, 'qq')).toBeNull();
+  });
+
+  it('raw 原样保留（诊断面）', () => {
+    const msg = toInboundMessage(C2C, 'qq');
+    expect(msg?.raw).toBe(C2C);
+  });
+});

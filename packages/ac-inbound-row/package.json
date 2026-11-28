@@ -1,0 +1,28 @@
+{
+  "name": "ac-inbound-row",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "入向通道宿主行（cr-1404 inbound P2）：适配器收发 + 白名单 + 配对表（宿主数据根持久化）+ 判定投递（信封 meta.inboundRequestId/origin:'inbound'）+ 终稿捕获（post-office/frame-projected 订阅，run-started 绑定 / run-settled 回发）+ outbound 回程路由（分片）+ 超时扫描 + inbound/list|send|reload RPC。判定智能租用壳 run，机制状态恒在宿主",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-agents-core": "workspace:*",
+    "ac-envelope-core": "workspace:*",
+    "ac-host-face": "workspace:*",
+    "ac-host-face-core": "workspace:*",
+    "ac-im-qqbot": "workspace:*",
+    "ac-inbound-core": "workspace:*",
+    "ac-sandbox-core": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-config": "workspace:*",
+    "vitest": "^4.1.10"
+  }
+}

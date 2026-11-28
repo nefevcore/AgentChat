@@ -847,6 +847,8 @@ export async function bootShell(
   // 宿主缺席软降级（零装配——CLI 直连形态现状不变）
   registerRowAssembler('host-face-client', (c) => (c as Context).plugin(makeHostFaceClientRow({
     dataRoot: path.resolve(args.dataRoot),
+    // cr-1438：本壳服务身份——工具/段的 gate.agents 据此过滤（防骨架行工具全员可见）
+    agentId: args.agentId,
   })));
   // subagent 行（M8.3）：子壳 boot 入口/catalog 显式注入（本文件与同树 catalog
   // ——import.meta.url 相对定位；父壳拉子壳的标准链）。

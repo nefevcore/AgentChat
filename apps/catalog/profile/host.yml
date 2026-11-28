@@ -1,4 +1,4 @@
-# ac-base-version: 5
+# ac-base-version: 6
 # host 进程基座源文档（cr-902 / cr-1022 批2 行词汇瘦身）——行→包映射单一事实源。
 # 顶层 = cordis-plugin-loader 官方方言条目数组（host 单区——骨架/能力分区
 # 立法只辖 shell，menu-assembly §2.1）；tree 字段由所在文档隐含（id 仅基座
@@ -89,3 +89,9 @@
 - id: conv-settings
   name: link:packages/ac-conv-settings
   description: 会话级覆盖（模型/工具档/实验键）——宿主单写，壳经垫片只读
+- id: inbound
+  name: link:packages/ac-inbound-row
+  description: 入向通道（外部 IM 消息进 AgentChat：适配器收发 + 配对表 + 判定投递 + 终稿回发；无配置 = 零通道零定时器）
+- id: inbound-face
+  name: link:packages/ac-inbound-row
+  description: 能力面贡献行：dispatch/conversations（判定 Agent 通道工具；需 host-face 在集）

@@ -19,7 +19,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listenIpcConns, socketPathFor, encodeFrame } from 'ac-envelope-core';
-import { corrIdOf, type HostFaceFrame, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec, type HostToolExecutor } from 'ac-host-face-core';
+import { corrIdOf, type HostFaceFrame, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec, type HostToolExecutor, type HostToolIdentity } from 'ac-host-face-core';
 
 export const name = 'ac-host-face';
 
@@ -94,7 +94,7 @@ export class HostFaceRegistry extends Service {
   }
 
   /** 按名路由执行（宿主闸 = 贡献行 executor 自带：admin 复查/服务在场判） */
-  execute(ctx: Context, tool: string, args: Record<string, unknown>, identity: { agentId?: string; conversationId?: string }): { ok: boolean; result?: unknown; error?: string } | Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  execute(ctx: Context, tool: string, args: Record<string, unknown>, identity: HostToolIdentity): { ok: boolean; result?: unknown; error?: string } | Promise<{ ok: boolean; result?: unknown; error?: string }> {
     for (const contribution of this.entries.values()) {
       if (contribution.tools.some((t) => t.name === tool)) {
         return contribution.executor(ctx, args, identity);
@@ -108,6 +108,14 @@ export class HostFaceRegistry extends Service {
    * fiber effect，贡献行卸载自动回收 + 契约收敛，调用方零 dispose 代码）。
    * key 撞名 fail-loud。
    */
+  /**
+   * 重同步契约（cr-1438）：贡献项内部可变字段（如 gate.agents）变更后调用——
+   * 让契约缓存重写 + invalidate 广播，壳侧重 discover。无需拆行重装。
+   */
+  resync(): void {
+    this.sync();
+  }
+
   contribute(caller: Context, key: string, contribution: HostFaceContribution): void {
     if (this.entries.has(key)) throw new Error('host-face 贡献撞名: ' + key);
     this.entries.set(key, contribution);
@@ -172,6 +180,8 @@ export function makeHostFaceRow(options: HostFaceRowOptions): Plugin {
           const r = await svc.execute(ctx, frame.tool, frame.args, {
             agentId: frame.agentId,
             conversationId: frame.conversationId,
+            ...(frame.runId !== undefined ? { runId: frame.runId } : {}),
+            ...(frame.meta !== undefined ? { meta: frame.meta } : {}),
           });
           return { kind: 'exec-result', corrId, ok: r.ok, ...(r.result !== undefined ? { result: r.result } : {}), ...(r.error !== undefined ? { error: r.error } : {}) };
         }

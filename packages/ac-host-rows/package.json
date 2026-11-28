@@ -15,6 +15,7 @@
     "ac-conv-keys": "workspace:*",
     "@agentchat/cordis": "workspace:*",
     "ac-host-face": "workspace:*",
+    "ac-inbound-row": "workspace:*",
     "@agentchat/cordis-logger": "workspace:*",
     "@agentchat/cordis-timer": "workspace:*",
     "ac-config": "workspace:*",

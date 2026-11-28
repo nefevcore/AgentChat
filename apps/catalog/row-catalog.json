@@ -170,6 +170,18 @@
       "path": "packages/ac-conv-settings"
     },
     {
+      "id": "inbound",
+      "tree": "host",
+      "description": "入向通道（外部 IM 消息进 AgentChat：适配器收发 + 配对表 + 判定投递 + 终稿回发；无配置 = 零通道零定时器）",
+      "path": "packages/ac-inbound-row"
+    },
+    {
+      "id": "inbound-face",
+      "tree": "host",
+      "description": "能力面贡献行：dispatch/conversations（判定 Agent 通道工具；需 host-face 在集）",
+      "path": "packages/ac-inbound-row"
+    },
+    {
       "id": "logger-console",
       "tree": "shell",
       "zone": "skeleton",

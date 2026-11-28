@@ -1,0 +1,579 @@
+// ============================================================
+// ac-inbound-core —— 入向通道纯库（零 cordis 依赖）
+//
+// cr-1400 2026-11-28 inbound P1（设计：docs/design/platform/
+// inbound-channel-plan.md）：外部 IM 消息进入 AgentChat 的通道机制
+// 纯库——机制状态恒在宿主，本库不含任何 cordis/IO：
+//   · 通道契约 —— ChannelAdapter / InboundMessage（§4.1）
+//   · 配对状态机 —— PairingTable（§4.2）：requestId 多任务并存；
+//     run 绑定经 run-started 帧（conversationId + meta.requestId 命中）；
+//     终稿配对 (conversationId, runId) 精确命中——未绑 run 的终稿不回发
+//     （宁漏不误由结构保证，非时间戳启发式）；steer 并入随主同生共死；
+//     awaiting_answer（ask/审批卡在途）；pending 关闭唯一条件 =
+//     已绑 run 的 run/settled（判定终稿回发/判定 run 收束不关闭分派）
+//   · 文本分片 —— splitText（换行优先切点）+ plainify（markdown 瘦身）
+//   · 白名单 —— isAllowedSender（§6.1 fail-closed：空 = 全拒）
+//   · 退避策略计算 —— BackoffCalculator（附录 A #4：READY/RESUMED 才
+//     清零、限流显式长退避、连败熔断；只算等待时长，定时器在行）
+// 装配行（适配器收发/判定投递/outbound 回程）在 ac-inbound-row（P2）；
+// 配对表持久化在行（宿主数据根），本库只出 toJSON/fromJSON 面。
+// ============================================================
+
+// ============================================================
+// 通道契约（§4.1——适配器实现面；适配器是数据不是行）
+// ============================================================
+
+/** 出向收件人（来源三元组的 openid 落点） */
+export interface Recipient {
+  id: string;
+  name?: string;
+}
+
+/** 附件（图片为鉴权 URL，下载转存是 P4 决策点） */
+export interface InboundAttachment {
+  kind: 'image' | 'file';
+  url: string;
+  mime?: string;
+}
+
+/** 入站消息（纯图片消息 text 为空——附录 A #6，勿以 text 判丢弃） */
+export interface InboundMessage {
+  channel: string;
+  from: Recipient;
+  text: string;
+  attachments?: InboundAttachment[];
+  msgId: string;
+  at: number;
+  /**
+   * 群会话 id（cr-1410）：在场 = 群消息（from = 群内发言者）。群会话语义
+   * （g- 键、群内回发）未接通——行侧据此明确拒绝而非静默当私聊回复
+   *（群 openid 发到 C2C 端点必失败，且语义错）。
+   */
+  groupId?: string;
+  raw?: unknown;
+}
+
+/** 适配器启动回调面 */
+export interface ChannelStartOptions {
+  onMessage(msg: InboundMessage): void;
+  onFatal(code: number, reason: string): void;
+  log(line: string): void;
+}
+
+/** 发送结果（失败不抛——由调用方决定重试/记日志） */
+export interface SendResult {
+  ok: boolean;
+  error?: string;
+  messageId?: string;
+}
+
+/** 平台协议契约（QQ 官方 bot / 微信 / … 实现，纯库形态） */
+export interface ChannelAdapter {
+  readonly id: string;
+  start(opts: ChannelStartOptions): Promise<void>;
+  send(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;
+  stop(): void;
+}
+
+// ============================================================
+// 配对状态机（§4.2——requestId 多任务并存，终稿配对 (conversationId, runId)）
+// ============================================================
+
+/** 配对状态：pending →（已绑 run 的 run/settled）→ completed →（分片发送后）→ sent；awaiting_answer = ask/审批卡在途；expired = 超时（告知用户，可「继续」重查） */
+export type PairingStatus = 'pending' | 'awaiting_answer' | 'completed' | 'sent' | 'expired';
+
+const PAIRING_STATUS_SET = new Set<string>(['pending', 'awaiting_answer', 'completed', 'sent', 'expired']);
+const ACTIVE_STATUSES = new Set<PairingStatus>(['pending', 'awaiting_answer']);
+/** 状态次序（steer 级联用）：在飞 1 → completed 2 → 终态 3 */
+const STEER_RANK: Record<PairingStatus, number> = { pending: 1, awaiting_answer: 1, completed: 2, sent: 3, expired: 3 };
+
+/** 来源三元组（outbound 回程路由键）：channel + openid + msgRef（被动回复锚） */
+export interface SourceTriple {
+  channel: string;
+  openid: string;
+  msgRef?: string;
+}
+
+/** 配对表条目（宿主数据根、通道行私有持久化；判定历史 = dispatchNote 随表不随判定 Agent） */
+export interface PairingRecord {
+  readonly requestId: string;
+  source: SourceTriple;
+  conversationId: string;
+  /** run-started 帧（conversationId 命中 + meta.requestId 命中）回传后填入；steer 形态恒空 */
+  runId?: string;
+  status: PairingStatus;
+  /** steer 并入的主 pending（continue+steer 形态；不独立关闭，随主同生共死） */
+  mergedInto?: string;
+  /** 登记时覆写缺省超时（判定 pending 用 receptionTimeoutMs，分派用 pendingTimeoutMs） */
+  timeoutMs?: number;
+  /** 判定摘要（分派依据——判定 Agent 换人后的连续性供给） */
+  dispatchNote?: string;
+  createdAt: number;
+  settledAt?: number;
+  sentAt?: number;
+  expiredAt?: number;
+}
+
+/** dispatch / 判定投递的登记入参 */
+export interface RegisterPairingInput {
+  requestId: string;
+  source: SourceTriple;
+  conversationId: string;
+  mergedInto?: string;
+  timeoutMs?: number;
+  dispatchNote?: string;
+}
+
+/** run 帧最小面（(conversationId, runId) 是终稿配对键） */
+export interface RunFrame {
+  conversationId: string;
+  runId: string;
+}
+
+/** run-started 帧：透传投递 meta 的 requestId（§4.2 绑定键） */
+export interface RunStartedFrame extends RunFrame {
+  requestId: string;
+}
+
+/** run/settled 帧：text 随帧（缺席 = 重拉权威）；不携带 requestId——配对靠已绑 runId */
+export interface RunSettledFrame extends RunFrame {
+  text: string;
+}
+
+/** 终稿命中产物：行据此经 outbound 回程路由发送 */
+export interface SettleOutcome {
+  requestId: string;
+  /** 随主一并关闭的 steer 并入 pending */
+  steerClosed: string[];
+  /** 回程路由依据（dispatch 登记时的来源三元组；目标会话不知来源存在） */
+  source: SourceTriple;
+  /** 终稿文本（原样） */
+  text: string;
+  /** text 非空白才回发（判定终稿无事可报） */
+  send: boolean;
+}
+
+/** 超时产物：行据此告知用户（可「继续」重查） */
+export interface ExpiredOutcome {
+  requestId: string;
+  steerClosed: string[];
+  source: SourceTriple;
+  /** 该条目所属会话（行据它以区分判定超时/分派超时——文案不同） */
+  conversationId: string;
+}
+
+/** 判定输入面：pending 表快照（哪些分派在飞、各落哪个会话） */
+export interface PendingSummary {
+  requestId: string;
+  conversationId: string;
+  status: PairingStatus;
+  createdAt: number;
+  dispatchNote?: string;
+}
+
+function snapshotOf(record: PairingRecord): PairingRecord {
+  return { ...record, source: { ...record.source } };
+}
+
+export class PairingTable {
+  private readonly records = new Map<string, PairingRecord>();
+  private readonly now: () => number;
+
+  /** now：时钟注入（单测定点；行用缺省墙钟） */
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  /** dispatch / 判定投递登记（主键重复 fail-loud；steer 并入目标校验） */
+  register(input: RegisterPairingInput): PairingRecord {
+    if (this.records.has(input.requestId)) {
+      throw new Error('配对登记重复主键：' + input.requestId);
+    }
+    if (input.mergedInto !== undefined) {
+      const host = this.records.get(input.mergedInto);
+      if (host === undefined) throw new Error('steer 并入目标不存在：' + input.mergedInto);
+      if (host.mergedInto !== undefined) throw new Error('steer 并入不链式（仅一层）：' + input.requestId);
+      if (host.conversationId !== input.conversationId) throw new Error('steer 并入目标会话不一致：' + input.requestId);
+      if (!ACTIVE_STATUSES.has(host.status)) throw new Error('steer 并入目标已终态（' + host.status + '）：' + input.requestId);
+    }
+    const record: PairingRecord = {
+      requestId: input.requestId,
+      source: { ...input.source },
+      conversationId: input.conversationId,
+      status: 'pending',
+      createdAt: this.now(),
+    };
+    if (input.mergedInto !== undefined) record.mergedInto = input.mergedInto;
+    if (input.timeoutMs !== undefined) record.timeoutMs = input.timeoutMs;
+    if (input.dispatchNote !== undefined) record.dispatchNote = input.dispatchNote;
+    this.records.set(record.requestId, record);
+    return snapshotOf(record);
+  }
+
+  /**
+   * run 绑定步（run-started 帧）：conversationId 命中 + meta.requestId
+   * 命中才填 runId。未知键 / 会话不一致 / steer 形态（恒空）/ 已绑
+   * （幂等不覆盖）/ 非待飞态 → false 不绑——绑定前竞态窗内的外来 run
+   * 不携带该键即不绑（§4.2）。
+   */
+  bindRun(frame: RunStartedFrame): boolean {
+    const record = this.records.get(frame.requestId);
+    if (record === undefined) return false;
+    if (record.conversationId !== frame.conversationId) return false;
+    if (record.mergedInto !== undefined) return false;
+    if (record.runId !== undefined) return false;
+    if (record.status !== 'pending') return false;
+    record.runId = frame.runId;
+    return true;
+  }
+
+  /**
+   * 终稿事件（run/settled）：只按 (conversationId, runId) 精确命中已绑
+   * pending——未绑 run 的终稿（WebUI 直聊/timer/多源同会话外来 run）
+   * 返回 null 静默忽略。pending 关闭唯一条件即此步；判定终稿回发/
+   * 判定 run 收束不关闭分派（关闭解耦）。
+   */
+  settleRun(frame: RunSettledFrame): SettleOutcome | null {
+    const record = this.findByRun(frame.conversationId, frame.runId);
+    if (record === undefined) return null;
+    const at = this.now();
+    record.status = 'completed';
+    record.settledAt = at;
+    return {
+      requestId: record.requestId,
+      steerClosed: this.cascade(record.requestId, 'completed', 'settledAt', at),
+      source: { ...record.source },
+      text: frame.text,
+      send: frame.text.trim().length > 0,
+    };
+  }
+
+  /** 目标 run 命中 ask/approval → awaiting_answer（问题/审批卡经通道转发） */
+  markAwaitingAnswer(frame: RunFrame): boolean {
+    const record = this.findByRun(frame.conversationId, frame.runId);
+    if (record === undefined || record.status !== 'pending') return false;
+    record.status = 'awaiting_answer';
+    return true;
+  }
+
+  /** 用户回复经 interaction/reply 回投 → 续走 pending */
+  resumePending(requestId: string): boolean {
+    const record = this.records.get(requestId);
+    if (record === undefined || record.status !== 'awaiting_answer') return false;
+    record.status = 'pending';
+    return true;
+  }
+
+  /** completed →（分片发送完成后）sent；级联 steer 并入条目，返回一并 sent 的键 */
+  markSent(requestId: string): string[] {
+    const record = this.records.get(requestId);
+    if (record === undefined || record.status !== 'completed') return [];
+    const at = this.now();
+    record.status = 'sent';
+    record.sentAt = at;
+    return this.cascade(requestId, 'sent', 'sentAt', at);
+  }
+
+  /**
+   * 超时扫描（行内定时器驱动，缺省 pendingTimeoutMs；记录级 timeoutMs
+   * 覆写——判定 pending 用 receptionTimeoutMs）。steer 形态不独立过期，
+   * 随主一起 expired；expired 后迟到终稿不回发（宁漏不误）。
+   */
+  expire(defaultTimeoutMs: number): ExpiredOutcome[] {
+    const at = this.now();
+    const out: ExpiredOutcome[] = [];
+    for (const record of this.records.values()) {
+      if (record.mergedInto !== undefined) continue;
+      if (!ACTIVE_STATUSES.has(record.status)) continue;
+      if (at - record.createdAt <= (record.timeoutMs ?? defaultTimeoutMs)) continue;
+      record.status = 'expired';
+      record.expiredAt = at;
+      out.push({
+        requestId: record.requestId,
+        steerClosed: this.cascade(record.requestId, 'expired', 'expiredAt', at),
+        source: { ...record.source },
+        conversationId: record.conversationId,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * 判定输入：pending 表快照（在飞分派 + 各落哪个会话）。
+   * channel 在场即只取该通道条目——判定 run 不得看见其他通道/其他用户的
+   * 在飞任务（cr-1413：此前无过滤，多通道下跨用户泄漏会话键与任务描述）。
+   */
+  pendingSummary(channel?: string, openid?: string): PendingSummary[] {
+    return [...this.records.values()]
+      .filter((r) => ACTIVE_STATUSES.has(r.status))
+      .filter((r) => channel === undefined || r.source.channel === channel)
+      // cr-1430：userIsolation 按 openid 收窄——此前同通道不同用户互相看见
+      // 对方的在飞任务（会话键 + 任务描述），隐私泄漏。
+      .filter((r) => openid === undefined || r.source.openid === openid)
+      .map((r) => ({
+        requestId: r.requestId,
+        conversationId: r.conversationId,
+        status: r.status,
+        createdAt: r.createdAt,
+        ...(r.dispatchNote !== undefined ? { dispatchNote: r.dispatchNote } : {}),
+      }));
+  }
+
+  /**
+   * 按通道终结全部在飞条目（通道停用/重载时用——cr-1415）。返回终结的 requestId。
+   * 与 expire() 区别：不受超时约束，是「通道不再服务」的管理性收束。
+   */
+  expireChannel(channel: string): string[] {
+    const at = this.now();
+    const out: string[] = [];
+    for (const record of this.records.values()) {
+      if (record.source.channel !== channel) continue;
+      if (!ACTIVE_STATUSES.has(record.status)) continue;
+      record.status = 'expired';
+      record.expiredAt = at;
+      out.push(record.requestId);
+    }
+    return out;
+  }
+
+  /**
+   * 在飞条目计数（pending / awaiting_answer）。可按通道过滤——多通道
+   * 诊断面每通道报自己的在飞数（cr-1413 修：行侧此前 filter 失效报全局数）。
+   */
+  activeCount(channel?: string): number {
+    let n = 0;
+    for (const record of this.records.values()) {
+      if (!ACTIVE_STATUSES.has(record.status)) continue;
+      if (channel !== undefined && record.source.channel !== channel) continue;
+      n += 1;
+    }
+    return n;
+  }
+
+  /** 按会话键找最近的在飞条目（交互转发/诊断用——取 createdAt 最新） */
+  byConversation(conversationId: string): PairingRecord | undefined {
+    let hit: PairingRecord | undefined;
+    for (const record of this.records.values()) {
+      if (record.conversationId !== conversationId) continue;
+      if (!ACTIVE_STATUSES.has(record.status)) continue;
+      if (hit === undefined || record.createdAt > hit.createdAt) hit = record;
+    }
+    return hit === undefined ? undefined : snapshotOf(hit);
+  }
+
+  get(requestId: string): PairingRecord | undefined {
+    const record = this.records.get(requestId);
+    return record === undefined ? undefined : snapshotOf(record);
+  }
+
+  /**
+   * 按终态时效裁剪（cr-1416）：终态条目（completed/sent/expired）超过 ttlMs
+   * 即删——诊断面留痕够用，不无限累积（每条含来源三元组/会话键/任务描述，
+   * 长期留存既膨胀又是隐私面）。在飞条目恒不裁。返回删除条数。
+   */
+  prune(ttlMs: number): number {
+    const at = this.now();
+    let removed = 0;
+    for (const [id, record] of [...this.records]) {
+      if (ACTIVE_STATUSES.has(record.status)) continue;
+      const endedAt = record.sentAt ?? record.expiredAt ?? record.settledAt ?? record.createdAt;
+      if (at - endedAt <= ttlMs) continue;
+      this.records.delete(id);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  toJSON(): PairingRecord[] {
+    return [...this.records.values()].map(snapshotOf);
+  }
+
+  static fromJSON(data: unknown, now: () => number = Date.now): PairingTable {
+    if (!Array.isArray(data)) throw new Error('配对表反序列化失败：载荷非数组');
+    const table = new PairingTable(now);
+    for (const raw of data) {
+      if (typeof raw !== 'object' || raw === null) throw new Error('配对表反序列化失败：条目非对象');
+      const r = raw as Record<string, unknown>;
+      if (typeof r.requestId !== 'string' || typeof r.conversationId !== 'string') {
+        throw new Error('配对表反序列化失败：主键/会话键缺失');
+      }
+      const src = r.source as Partial<SourceTriple> | undefined;
+      if (src === undefined || typeof src.channel !== 'string' || typeof src.openid !== 'string') {
+        throw new Error('配对表反序列化失败：来源三元组缺失（' + r.requestId + '）');
+      }
+      const status = r.status;
+      if (typeof status !== 'string' || !PAIRING_STATUS_SET.has(status)) {
+        throw new Error('配对表反序列化失败：未知状态 ' + String(status));
+      }
+      if (table.records.has(r.requestId)) throw new Error('配对表反序列化失败：重复主键 ' + r.requestId);
+      const record: PairingRecord = {
+        requestId: r.requestId,
+        source: { channel: src.channel, openid: src.openid },
+        conversationId: r.conversationId,
+        status: status as PairingStatus,
+        createdAt: typeof r.createdAt === 'number' ? r.createdAt : now(),
+      };
+      if (typeof src.msgRef === 'string') record.source.msgRef = src.msgRef;
+      if (typeof r.runId === 'string') record.runId = r.runId;
+      if (typeof r.mergedInto === 'string') record.mergedInto = r.mergedInto;
+      if (typeof r.timeoutMs === 'number') record.timeoutMs = r.timeoutMs;
+      if (typeof r.dispatchNote === 'string') record.dispatchNote = r.dispatchNote;
+      if (typeof r.settledAt === 'number') record.settledAt = r.settledAt;
+      if (typeof r.sentAt === 'number') record.sentAt = r.sentAt;
+      if (typeof r.expiredAt === 'number') record.expiredAt = r.expiredAt;
+      table.records.set(record.requestId, record);
+    }
+    return table;
+  }
+
+  /** 按 (conversationId, runId) 找在飞（pending/awaiting_answer）的已绑记录 */
+  private findByRun(conversationId: string, runId: string): PairingRecord | undefined {
+    for (const record of this.records.values()) {
+      if (
+        record.runId === runId &&
+        record.conversationId === conversationId &&
+        ACTIVE_STATUSES.has(record.status)
+      ) {
+        return record;
+      }
+    }
+    return undefined;
+  }
+
+  /** steer 并入条目随主同生共死——级联按状态次序（子可落后主一步，不滞留主的既往态） */
+  private cascade(requestId: string, status: PairingStatus, atField: 'settledAt' | 'sentAt' | 'expiredAt', at: number): string[] {
+    const closed: string[] = [];
+    for (const record of this.records.values()) {
+      if (record.mergedInto === requestId && STEER_RANK[record.status] < STEER_RANK[status]) {
+        record.status = status;
+        record[atField] = at;
+        closed.push(record.requestId);
+      }
+    }
+    return closed;
+  }
+}
+
+// ============================================================
+// 文本分片（附录 B bridge.mjs 移植——QQ 桥接实测形态）
+// ============================================================
+
+// 反引号以 fromCharCode 表达（源码可安全嵌入模板串，bridge.mjs 同法）
+const BT = String.fromCharCode(96);
+const MD_HEADING = /^#{1,6}\s+/gm;
+const MD_BOLD = /\*\*([^*]+)\*\*/g;
+const MD_INLINE_CODE = new RegExp(BT + '([^' + BT + ']+)' + BT, 'g');
+const MD_LIST = /^\s*[-*]\s+/gm;
+
+/** markdown 瘦身：标题/粗体/行内码/列表标记还原纯文本（IM 不渲染 markdown） */
+export function plainify(text: string): string {
+  return text
+    .replace(MD_HEADING, '')
+    .replace(MD_BOLD, '$1')
+    .replace(MD_INLINE_CODE, '$1')
+    .replace(MD_LIST, '· ')
+    .trim();
+}
+
+/**
+ * 超长文本分片：maxChars 内优先取最后一个换行作切点（切点过浅退硬切），
+ * 切点后的前导换行吞掉。空文本 → 空数组（无内容无分片）。
+ */
+export function splitText(text: string, maxChars: number): string[] {
+  if (maxChars <= 0) throw new Error('splitText maxChars 必须为正：' + maxChars);
+  let rest = text;
+  if (rest.length === 0) return [];
+  const parts: string[] = [];
+  while (rest.length > maxChars) {
+    let cut = rest.lastIndexOf('\n', maxChars);
+    if (cut < maxChars * 0.5) cut = maxChars;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut).replace(/^\n+/, '');
+  }
+  if (rest.length > 0) parts.push(rest);
+  return parts;
+}
+
+// ============================================================
+// 白名单（§6.1 fail-closed：allowFrom 空 = 全拒，非成员丢弃不回执）
+// ============================================================
+
+/** 匹配 from.id 或 from.name（桥接实测两键并查）；空表恒 false */
+export function isAllowedSender(allowFrom: readonly string[], from: Recipient): boolean {
+  if (allowFrom.length === 0) return false;
+  if (allowFrom.includes(from.id)) return true;
+  return from.name !== undefined && allowFrom.includes(from.name);
+}
+
+// ============================================================
+// 退避策略计算（qqgateway.mjs 移植：READY 才清零、限流显式长退避、
+// 连败熔断——纯计算，重连定时器在行与适配器）
+// ============================================================
+
+export interface BackoffOptions {
+  /** 指数基数（缺省 2000ms） */
+  baseMs?: number;
+  /** 等待上限（缺省 300000ms） */
+  maxMs?: number;
+  /** 指数幂上限（缺省 7——2000×2^7 = 256000ms） */
+  maxPower?: number;
+  /** 连败熔断阈值（缺省 20——「连续失败 N 次转长退避」） */
+  fatalThreshold?: number;
+  /** 熔断长退避时长（缺省 1800000ms = 30 分钟） */
+  fatalBackoffMs?: number;
+}
+
+export interface BackoffDecision {
+  /** 下次重连等待 */
+  waitMs: number;
+  /** 熔断：连败达阈值，转长退避并告警（防把接口打成封禁） */
+  fatal: boolean;
+  /** 本次是第几次失败（熔断后序列重开） */
+  attempts: number;
+  /** 连败总数（recordSuccess 才清零） */
+  totalFails: number;
+}
+
+const DEFAULT_BACKOFF: Required<BackoffOptions> = {
+  baseMs: 2000,
+  maxMs: 300000,
+  maxPower: 7,
+  fatalThreshold: 20,
+  fatalBackoffMs: 1800000,
+};
+
+export class BackoffCalculator {
+  private attempts = 0;
+  private totalFails = 0;
+  private readonly opts: Required<BackoffOptions>;
+
+  constructor(options: BackoffOptions = {}) {
+    this.opts = { ...DEFAULT_BACKOFF, ...options };
+  }
+
+  /**
+   * 连接失败后求下次等待。explicitDelayMs = 平台明示等待（如限流
+   * 100017 的 10 分钟）——显式值直接覆盖指数值（限流别火上浇油）；
+   * 熔断时忽略之（长退避优先）。
+   */
+  recordFailure(explicitDelayMs?: number): BackoffDecision {
+    const attemptNo = (this.attempts += 1);
+    const totalFails = (this.totalFails += 1);
+    if (totalFails >= this.opts.fatalThreshold) {
+      this.attempts = 0; // 熔断后重开指数序列（长退避期间不叠加）
+      return { waitMs: this.opts.fatalBackoffMs, fatal: true, attempts: attemptNo, totalFails };
+    }
+    const backoffMs = Math.min(this.opts.maxMs, this.opts.baseMs * 2 ** Math.min(attemptNo - 1, this.opts.maxPower));
+    return { waitMs: explicitDelayMs ?? backoffMs, fatal: false, attempts: attemptNo, totalFails };
+  }
+
+  /** READY/RESUMED 才调（附录 A #4：open ≠ 认证成功，早清零 = 恒定 2s 重连风暴 → 限流封禁） */
+  recordSuccess(): void {
+    this.attempts = 0;
+    this.totalFails = 0;
+  }
+
+  get state(): { attempts: number; totalFails: number } {
+    return { attempts: this.attempts, totalFails: this.totalFails };
+  }
+}

@@ -2691,6 +2691,9 @@ importers:
       ac-host-face:
         specifier: workspace:*
         version: link:../ac-host-face
+      ac-inbound-row:
+        specifier: workspace:*
+        version: link:../ac-inbound-row
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
@@ -2835,6 +2838,22 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-im-qqbot:
+    dependencies:
+      ac-inbound-core:
+        specifier: workspace:*
+        version: link:../ac-inbound-core
+      ws:
+        specifier: ^8.21.0
+        version: 8.21.3
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-import:
     dependencies:
       ac-agents-core:
@@ -2847,6 +2866,46 @@ importers:
         specifier: workspace:*
         version: link:../ac-ledger
     devDependencies:
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-inbound-core:
+    devDependencies:
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-inbound-row:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      ac-agents-core:
+        specifier: workspace:*
+        version: link:../ac-agents-core
+      ac-envelope-core:
+        specifier: workspace:*
+        version: link:../ac-envelope-core
+      ac-host-face:
+        specifier: workspace:*
+        version: link:../ac-host-face
+      ac-host-face-core:
+        specifier: workspace:*
+        version: link:../ac-host-face-core
+      ac-im-qqbot:
+        specifier: workspace:*
+        version: link:../ac-im-qqbot
+      ac-inbound-core:
+        specifier: workspace:*
+        version: link:../ac-inbound-core
+      ac-sandbox-core:
+        specifier: workspace:*
+        version: link:../ac-sandbox-core
+    devDependencies:
+      ac-config:
+        specifier: workspace:*
+        version: link:../ac-config
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
@@ -3290,6 +3349,9 @@ importers:
         specifier: workspace:*
         version: link:../ac-wire-format
     devDependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))

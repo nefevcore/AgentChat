@@ -1,0 +1,1133 @@
+// ============================================================
+// service.ts —— 入向通道宿主行服务（cr-1404 P2）
+//
+// 宿主侧通道域机制全量（§2）：适配器收发 · 白名单 · 配对表 · 判定投递 ·
+// 终稿捕获 · outbound 回程路由 · 超时。判定智能租用壳 run（判定 Agent），
+// 机制状态恒在宿主——本服务不含任何 Agent 实体。
+//
+// 关键链路（§2.1 非阻塞时序）：
+//   适配器 onMessage → 白名单 → 配对登记 pending → 判定投递（信封，meta
+//   带 inboundRequestId + origin:'inbound'）→ 判定 run 起跑
+//   run-started 帧（宿主已观察）→ meta.inboundRequestId 命中 → 绑定 runId
+//   run/settled 帧 → (conversationId, runId) 精确命中 → outbound 回发 → completed
+//
+// 宿主观察面 = ac-post-office stream-bridge 投影处的 post-office/frame-projected
+// 通知（cr-1403 P1.5 ② 铺底，cr-1404 消费）。
+// ============================================================
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { Service, type Context } from '@agentchat/cordis';
+import { PairingTable, isAllowedSender, plainify, splitText } from 'ac-inbound-core';
+import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from 'ac-inbound-core';
+import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
+import { createQqBotAdapter } from 'ac-im-qqbot';
+import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from './config.ts';
+import { saveImagesIntoText } from './image.ts';
+import { makeSecretRedactor } from 'ac-sandbox-core';
+import { readAgentConfig, resolveToolNames } from 'ac-agents-core';
+
+/** 邮局最小面（宿主 boot 注入单例；dispatch 为投递执行器） */
+export interface PostOfficeLike {
+  dispatch(envelope: unknown): Promise<unknown>;
+}
+
+/** 通道配置字形（宿主行 options——boot 装配传入） */
+export interface InboundRowOptions {
+  dataRoot: string;
+  postOffice?: PostOfficeLike;
+  /** 行集目录（判定 Agent 配置读口径——低权校验用；缺省 = 数据根 row-catalog.json） */
+  catalogFile?: string;
+  /** 宿主服务台（新会话登记 session.register——dispatch new 形态） */
+  desk?: { handle(frame: { svc: string; reqId?: string; payload: unknown }, senderSocket: unknown): Promise<unknown> };
+  /** 适配器工厂覆盖（测试注入 fake；缺省 qqbot） */
+  adapterFactories?: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null>;
+}
+
+/** 每次 reload 的通道运行时 */
+interface ChannelRuntime {
+  cfg: InboundChannelConfig;
+  adapter: ChannelAdapter;
+  /** 判定会话 uuid（每通道一条，持久化） */
+  receptionConv: string;
+}
+
+/** 持久化交互记录最小面（ac-durable-interaction DurableInteraction 子集） */
+export interface InteractionRecord {
+  id: string;
+  /** 路由身份 = conversationId（durable-interaction 约定） */
+  key: string;
+  kind: string;
+  payload: unknown;
+}
+
+/** 帧通知载荷（ac-post-office events.ts） */
+interface FrameProjectedPayload {
+  agentId: string;
+  frame: { type: string; data: { args: unknown[] } };
+}
+
+const DEFAULT_FACTORIES: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null> = {
+  qqbot: (cfg) => {
+    const creds = credentialsOf(cfg);
+    if (creds === null) return null;
+    return createQqBotAdapter(creds);
+  },
+};
+
+/**
+ * 工作类行 id（§5.1 判定 Agent 低权要求的判据）：判定层无执行职责——越界
+ * 后果上限 = 消息投错会话，不承担文件/命令/浏览器/子代理执行。
+ *
+ * 注意：判据是**行 id**（resolveToolNames 返回行 id 清单，非工具名）——
+ * 一度误按工具名（read/pwsh…）写，导致 fs-tools 这类行漏检。
+ */
+const WORK_ROWS: ReadonlySet<string> = new Set([
+  'fs-tools', 'fs-search', 'shell-tools', 'str-replace-editor', 'run-code',
+  'browser', 'web-tools', 'harness-tools', 'mcp', 'subagent', 'sap-adt',
+  'bench', 'plugin-dev', 'issue-tools', 'artifacts', 'restart', 'messaging-tools',
+]);
+
+/** 判定 Agent 低权校验结果 */
+export interface LowPrivilegeCheck {
+  ok: boolean;
+  /** 违规工作类工具（ok=false 时在场） */
+  offending?: string[];
+  error?: string;
+}
+
+/**
+ * §5.1 判定 Agent 低权校验：工具面含工作类工具即 fail-loud 拒启。
+ * 「低权」是 Agent 级配置要求（工具面收窄无信封级通道——cr-1399 核实），
+ * 故在通道启动时校验；热切换 receptionAgentId 时对新目标重复同一校验。
+ */
+export function checkReceptionLowPrivilege(dataRoot: string, agentId: string, catalogFile?: string): LowPrivilegeCheck {
+  const cfg = readAgentConfig(dataRoot, agentId, catalogFile !== undefined ? { catalogFile } : {});
+  if (cfg === null) return { ok: false, error: '判定 Agent 不存在或配置缺席：' + agentId };
+  const rows = resolveToolNames(cfg.rows);
+  // rows 缺席 = 行集全集（= 全部工作类工具在场）——判定 Agent 必须显式收窄
+  if (rows === undefined) {
+    return { ok: false, offending: [...WORK_ROWS], error: '判定 Agent ' + agentId + ' 未显式声明行集（rows 缺席 = 全集，含全部工作类行）——须在其 agent.patch.yml 中收窄为仅 dispatch/conversations 所需' };
+  }
+  const offending = rows.filter((id) => WORK_ROWS.has(id));
+  if (offending.length > 0) {
+    return { ok: false, offending, error: '判定 Agent ' + agentId + ' 含工作类工具行（' + offending.join(', ') + '）——§5.1 低权要求 fail-closed 拒启；请从其 agent.patch.yml 移除这些行' };
+  }
+  return { ok: true };
+}
+
+/** pending 表注入上限（cr-1418）：判定上下文有界——超出部分只报总数 */
+const PENDING_TABLE_LIMIT = 20;
+
+/**
+ * 入站图片保留期（cr-1420）：24h（与配对表同节奏）。图片只写不删会无限
+ * 增长磁盘，且内容属用户隐私面——超过保留期即清（用户若需长期留存，
+ * 应自行另存）。
+ */
+const IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 配对表终态留痕期（cr-1416）：24h。终态条目（已回发/已过期）超期即裁——
+ * 诊断面（inbound/list）看当日足够；永久留存是隐私与体积双负担。
+ */
+const PAIRING_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 被动回复锚有效期（QQ 实测 5 分钟窗口；取 4.2min 保守——bridge.mjs 同值常数）。
+ * 超窗后带 msg_id 发送会被平台拒，必须回落主动消息（不带锚）。
+ */
+const PASSIVE_WINDOW_MS = 4.2 * 60 * 1000;
+
+/**
+ * 路径段安全化（openid/msgId 落盘用——防目录穿越）。
+ * cr-1431 加强：连点号序列也归一（`..` 只在作为独立段时才有穿越语义，
+ * 但落盘文件名里保留它会让审计困惑，且某些平台/工具会二次解码）——
+ * 连续两个以上点号压成一个。
+ */
+function safeSegment(s: string): string {
+  const out = s
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .replace(/\.{2,}/g, '.')
+    .slice(0, 64);
+  return out === '' || out === '.' || out === '..' ? 'x' : out;
+}
+
+/**
+ * 会话键 → 目标 Agent。
+ *   · pair 键（a~b）：取非 user 侧；agent~agent 委托桶取右段。
+ *   · uuid 键（任务/独立会话）：静态键推不出——回读 `meta/sessions/<uuid>.json`
+ *     的 agentId（cr-1414 修：此前直接返 null，导致 dispatch new 开出的会话
+ *     无法再被 continue 追加（用户补一句就被拒），而 uuid 正是 dispatch new 的产物）。
+ */
+function agentOfConversation(dataRoot: string, conversationId: string): string | null {
+  const parts = conversationId.split('~');
+  if (parts.length === 2 && parts[0] !== '' && parts[1] !== '') {
+    if (parts[0] === 'user') return parts[1];
+    if (parts[1] === 'user') return parts[0];
+    return parts[1]; // agent~agent 委托桶：to = 右段
+  }
+  // uuid 会话：登记面 meta/sessions/<uuid>.json（session.register 落盘）
+  try {
+    const raw: unknown = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'sessions', conversationId + '.json'), 'utf8'));
+    if (raw !== null && typeof raw === 'object') {
+      const agentId = (raw as { agentId?: unknown }).agentId;
+      if (typeof agentId === 'string' && agentId !== '') return agentId;
+    }
+  } catch { /* 缺席/损坏 = 无法判定 */ }
+  return null;
+}
+
+export class InboundService extends Service {
+  static inject = ['config'];
+
+  private readonly dataRoot: string;
+  private readonly po: PostOfficeLike | undefined;
+  private readonly factories: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null>;
+  private readonly desk: InboundRowOptions['desk'];
+  /** 行集目录（判定 Agent 配置读取口径） */
+  private readonly catalogFile: string | undefined;
+  private table: PairingTable;
+  private readonly runtimes = new Map<string, ChannelRuntime>();
+  /** channelId → 判定会话 uuid（持久化在 pairings 同目录） */
+  private readonly receptionConvs = new Map<string, string>();
+  private expireTimer: ReturnType<typeof setInterval> | null = null;
+  /** openid → 挂起交互（用户下一条消息即答案——§7.3） */
+  private readonly pendingInteractions = new Map<string, { id: string; requestId: string; kind: string }>();
+  /** requestId → reply 次数（频控 maxRepliesPerPending） */
+  private readonly replyCounts = new Map<string, number>();
+  /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
+  private readonly lastReplyText = new Map<string, string>();
+  /** 出向脱敏器（§6.4 单源复用——信息出口不豁免敏感过滤） */
+  private readonly redact = makeSecretRedactor([]);
+
+  /** 出向文本统一出口：脱敏 → 返回（三处出向共用） */
+  private outboundText(text: string): string {
+    try { return this.redact(text); } catch { return text; }
+  }
+
+  /**
+   * 被动回复锚：仅在窗口内用（cr-1413）。超窗回落 undefined = 主动消息——
+   * 否则长任务（跑超 5min）的回发带过期 msg_id 必被平台拒、消息静默丢失。
+   */
+  private passiveRefOf(source: SourceTriple, sentAt: number): string | undefined {
+    if (source.msgRef === undefined) return undefined;
+    return Date.now() - sentAt < PASSIVE_WINDOW_MS ? source.msgRef : undefined;
+  }
+
+  constructor(ctx: Context, options: InboundRowOptions) {
+    super(ctx, 'inbound');
+    this.dataRoot = options.dataRoot;
+    this.po = options.postOffice;
+    this.desk = options.desk;
+    this.catalogFile = options.catalogFile;
+    this.factories = { ...DEFAULT_FACTORIES, ...(options.adapterFactories ?? {}) };
+    this.table = this.loadTable();
+    this.loadReceptionConvs();
+    // 宿主侧帧观察面（终稿捕获 §7.2）
+    ctx.on('post-office/frame-projected', (payload: FrameProjectedPayload) => this.onFrame(payload));
+    // 目标 run 命中 ask/审批卡 → 经通道转发（§7.3）；用户回复经 inbound 回投
+    ctx.on('durable-interaction/opened', (record: InteractionRecord) => { this.onInteractionOpened(record); });
+    ctx.on('config/changed', () => this.reload());
+    // 超时扫描（行内定时器——不在任何 run 内）
+    this.expireTimer = setInterval(() => this.sweepExpired(), 60_000);
+    this.expireTimer.unref();
+    ctx.fiber.effect(() => () => {
+      if (this.expireTimer !== null) { clearInterval(this.expireTimer); this.expireTimer = null; }
+      this.stopAll();
+    }, 'inbound.stop');
+    this.reload();
+    this.registerRpc();
+  }
+
+  /** RPC 面（§9：inbound/list · inbound/send · inbound/reload——webServer 在场才注册） */
+  private registerRpc(): void {
+    const web = this.ctx.get('webServer', false) as { registerRpc?(name: string, handler: (p: unknown) => unknown): void } | undefined;
+    if (web?.registerRpc === undefined) return;
+    // cr-1423：配对表可分页/过滤（24h 留痕期可达数千条，全量吐会撑爆 RPC 载荷
+    // 与前端渲染）。缺省只给在飞 + 最近 20 条终态；plan 参数可显式取全量。
+    web.registerRpc('inbound/list', (p: unknown) => {
+      const a = (p ?? {}) as { channel?: unknown; status?: unknown; limit?: unknown; offset?: unknown; all?: unknown };
+      const channel = typeof a.channel === 'string' && a.channel !== '' ? a.channel : undefined;
+      const status = typeof a.status === 'string' && a.status !== '' ? a.status : undefined;
+      const limit = typeof a.limit === 'number' && a.limit > 0 ? Math.min(a.limit, 200) : 20;
+      const offset = typeof a.offset === 'number' && a.offset > 0 ? a.offset : 0;
+      const active = this.pairings().filter((r) => r.status === 'pending' || r.status === 'awaiting_answer');
+      let rest = this.pairings().filter((r) => r.status !== 'pending' && r.status !== 'awaiting_answer');
+      if (channel !== undefined) {
+        const f = (list: typeof rest) => list.filter((r) => r.source.channel === channel);
+        rest = f(rest);
+      }
+      if (status !== undefined) rest = rest.filter((r) => r.status === status);
+      rest.sort((x, y) => (y.sentAt ?? y.expiredAt ?? y.settledAt ?? y.createdAt) - (x.sentAt ?? x.expiredAt ?? x.settledAt ?? x.createdAt));
+      return {
+        channels: this.status(),
+        // 在飞恒全给（量小且是诊断重点）；终态按需分页
+        active: channel !== undefined ? active.filter((r) => r.source.channel === channel) : active,
+        recent: a.all === true ? rest : rest.slice(offset, offset + limit),
+        total: rest.length,
+        ...(a.all === true ? {} : { limit, offset }),
+      };
+    });
+    web.registerRpc('inbound/send', (p: unknown) => {
+      const a = (p ?? {}) as { channel?: unknown; openid?: unknown; text?: unknown };
+      if (typeof a.channel !== 'string' || typeof a.openid !== 'string' || typeof a.text !== 'string') {
+        return { ok: false, error: 'inbound/send 需要 channel + openid + text' };
+      }
+      return this.sendDirect(a.channel, a.openid, a.text);
+    });
+    web.registerRpc('inbound/reload', (p: unknown) => {
+      const a = (p ?? {}) as { channel?: unknown };
+      if (typeof a.channel !== 'string') { this.reload(); return { ok: true, reloadedAll: true }; }
+      return this.reloadChannel(a.channel);
+    });
+  }
+
+  // ---------------- 配置与通道生命周期 ----------------
+
+  /** 读配置并启停通道（config/changed 热重载；新增/删除/改动均收敛） */
+  reload(): void {
+    const cfgSvc = this.ctx.get('config') as { get<T>(key: string, fallback?: T): T | undefined } | undefined;
+    const { channels } = parseInboundConfig(cfgSvc?.get('inbound'));
+    const wanted = new Map<string, InboundChannelConfig>();
+    // 全局总开关（§8 settings.inbound.enabled）：false 即全部不启动（热生效）
+    if (this.globalInboundEnabled()) {
+      for (const c of channels) if (c.enabled) wanted.set(c.id, c);
+    }
+    // 停用已消失/关闭的通道
+    for (const [id, rt] of [...this.runtimes]) {
+      if (!wanted.has(id)) {
+        this.stopChannel(rt);
+        this.runtimes.delete(id);
+      }
+    }
+    // 启动/刷新在场通道
+    for (const [id, cfg] of wanted) {
+      const existing = this.runtimes.get(id);
+      if (existing !== undefined) {
+        // 判定者/白名单变更热生效（适配器不动）；热切换判定者须重做低权校验
+        if (existing.cfg.receptionAgentId !== cfg.receptionAgentId) {
+          const check = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile);
+          if (!check.ok) {
+            this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 判定者切换被拒（保留原判定者 ' + existing.cfg.receptionAgentId + '）：' + String(check.error));
+            continue; // 不更新 cfg——保留原判定者
+          }
+        }
+        existing.cfg = cfg;
+        continue;
+      }
+      this.startChannel(cfg);
+    }
+  }
+
+  private startChannel(cfg: InboundChannelConfig): void {
+    // §5.1 判定 Agent 低权校验（fail-loud 拒启——判定层无执行职责）
+    const lowPriv = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile);
+    if (!lowPriv.ok) {
+      this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 拒启：' + String(lowPriv.error));
+      return;
+    }
+    const factory = this.factories[cfg.adapter] as ((cfg: InboundChannelConfig) => ChannelAdapter | null) | undefined;
+    if (factory === undefined) {
+      this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 的适配器未知：' + cfg.adapter);
+      return;
+    }
+    const adapter = factory(cfg);
+    if (adapter === null) {
+      this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 凭据不可用（credentialsRef/credentials 均未命中）——不启动');
+      return;
+    }
+    const receptionConv = this.receptionConvOf(cfg.id); // 缺省共享键（多用户时按 openid 另铸）
+    const rt: ChannelRuntime = { cfg, adapter, receptionConv };
+    this.runtimes.set(cfg.id, rt);
+    const log = (line: string): void => { this.ctx.logger.info('[inbound/' + cfg.id + '] ' + line); };
+    this.bootAdapter(rt, log, 0);
+  }
+
+  /**
+   * 适配器启动（cr-1421：失败退避重试）。此前启动失败只 warn 即放弃——
+   * 通道此后永久不工作，运营者必须手改配置触发 reload 才会再试。
+   * 退避：5s → 15s → 60s 封顶，最多 5 次（避免长期失败刷屏）。
+   */
+  private bootAdapter(rt: ChannelRuntime, log: (line: string) => void, attempt: number): void {
+    void rt.adapter.start({
+      onMessage: (msg) => { void this.onInbound(rt, msg); },
+      onFatal: (code, reason) => { this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 适配器致命（' + code + '）：' + reason); },
+      log,
+    }).catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      const MAX_BOOT_RETRIES = 5;
+      if (attempt >= MAX_BOOT_RETRIES) {
+        this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 启动失败（已重试 ' + attempt + ' 次，放弃）：' + msg + '——修正配置后经 inbound/reload 重试');
+        return;
+      }
+      const delay = [5_000, 15_000, 60_000, 60_000, 60_000][Math.min(attempt, 4)]!;
+      this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 启动失败（' + (attempt + 1) + '/' + MAX_BOOT_RETRIES + '）' + msg + '——' + Math.round(delay / 1000) + 's 后重试');
+      const timer = setTimeout(() => {
+        // 期间被停用/移除则不再重试
+        if (this.runtimes.get(rt.cfg.id) !== rt) return;
+        this.bootAdapter(rt, log, attempt + 1);
+      }, delay);
+      timer.unref();
+    });
+  }
+
+  /**
+   * 停通道（cr-1415）：先告知该通道的在飞任务用户「通道已停用」，再把它的
+   * 在飞条目终结（否则它们会留在表里被其他通道的 expire 扫到，届时用**已停
+   * 用的适配器**发提示必然失败——消息静默丢失）。
+   *
+   * `terminate=false`（进程收束/宿主重启路径）：**不终结条目**——配对表已落盘，
+   * 重启后条目仍在跑（分派任务在目标壳侧继续），终结它们等于凭空判死。
+   * 只有运营者显式停用通道（配置 enabled:false / reload）才终结。
+   */
+  private stopChannel(rt: ChannelRuntime, terminate = true): void {
+    if (!terminate) {
+      try { rt.adapter.stop(); } catch { /* 已断 */ }
+      return;
+    }
+    const affected = this.table.pendingSummary(rt.cfg.id);
+    for (const p of affected) {
+      const rec = this.table.get(p.requestId);
+      if (rec === undefined) continue;
+      void rt.adapter.send(
+        { id: rec.source.openid },
+        '通道已停用，正在进行的任务已中止。恢复后请重新发送需求。',
+        this.passiveRefOf(rec.source, rec.createdAt),
+      ).catch(() => { /* 停用中发送失败可接受（尽力告知） */ });
+    }
+    this.table.expireChannel(rt.cfg.id);
+    for (const p of affected) this.replyCounts.delete(p.requestId);
+    if (affected.length > 0) {
+      this.persist();
+      this.ctx.logger.info('[inbound] 通道 ' + rt.cfg.id + ' 停用：终结 ' + affected.length + ' 条在飞任务');
+    }
+    try { rt.adapter.stop(); } catch { /* 已断 */ }
+  }
+
+  private stopAll(): void {
+    // 进程收束：只断连接，不终结在飞条目（配对表已落盘，重启后继续）
+    for (const rt of this.runtimes.values()) this.stopChannel(rt, false);
+    this.runtimes.clear();
+  }
+
+  // ---------------- 入站：白名单 + 配对 + 判定投递 ----------------
+
+  private async onInbound(rt: ChannelRuntime, msg: InboundMessage): Promise<void> {
+    const { cfg } = rt;
+    // 群消息明确拒收（cr-1410）：群会话语义（g- 键 / 群内回发）未接通——
+    // 若放行会被当私聊回发到 member_openid（C2C 端点必失败且语义错），
+    // 宁可明确告知（与 bridge.mjs「群聊未开放」同口径）。
+    if (msg.groupId !== undefined) {
+      this.ctx.logger.info('[inbound/' + cfg.id + '] 群消息暂不支持（group=' + msg.groupId.slice(0, 12) + '）——群会话语义未接通');
+      return;
+    }
+    // §6.1 白名单 fail-closed：非成员丢弃不回任何内容
+    // §8 Agent 层开关：判定 Agent 不接受通道消息 → 整通道静默（不投递、不登记）
+    if (!this.agentAcceptsInbound(cfg.receptionAgentId)) {
+      this.ctx.logger.info('[inbound/' + cfg.id + '] 判定 Agent ' + cfg.receptionAgentId + ' 已关闭通道消息（settings.inbound.enabled=false）——丢弃');
+      return;
+    }
+    if (!isAllowedSender(cfg.allowFrom, msg.from)) {
+      this.ctx.logger.info('[inbound/' + cfg.id + '] 非白名单丢弃：' + msg.from.id.slice(0, 12));
+      return;
+    }
+    // §7.3：该用户有挂起交互 → 本条作答案回投（不另起判定 run）
+    if (await this.tryAnswerInteraction(cfg, msg)) return;
+    const requestId = cfg.id + 'b-' + (msg.msgId !== '' ? msg.msgId : issueRequestId());
+    if (this.table.get(requestId) !== undefined) {
+      // 幂等：同 msgId 重投不重复登记
+      this.ctx.logger.info('[inbound/' + cfg.id + '] 重复消息忽略：' + msg.msgId);
+      return;
+    }
+    const source: SourceTriple = {
+      channel: cfg.id,
+      openid: msg.from.id,
+      ...(msg.msgId !== '' ? { msgRef: msg.msgId } : {}),
+    };
+    // 多用户隔离（§11 #3）：per-openid 判定会话——共享前台时各自独立上下文
+    const receptionConv = cfg.userIsolation === true
+      ? this.receptionConvOf(cfg.id + ':' + msg.from.id)
+      : rt.receptionConv;
+    this.table.register({
+      requestId,
+      source,
+      conversationId: receptionConv,
+      timeoutMs: cfg.receptionTimeoutMs,
+      dispatchNote: '入向消息（' + cfg.id + '）',
+    });
+    this.persist();
+    await this.deliverReception(rt, msg, requestId, receptionConv);
+  }
+
+  /** 判定投递：信封进判定 Agent 壳（meta 带绑定键与会话来由） */
+  private async deliverReception(rt: ChannelRuntime, msg: InboundMessage, requestId: string, receptionConv: string): Promise<void> {
+    const { cfg } = rt;
+    if (this.po === undefined) {
+      this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（消息已登记，待邮局就绪后可「继续」重查）');
+      return;
+    }
+    // 图片转存（cr-1406 P4）：鉴权 URL → 工作区文件，正文附本地路径
+    // 目录按 openid 隔离（多用户不串；§11 #3 schema 缝）
+    const imageNote = msg.attachments !== undefined && msg.attachments.some((a) => a.kind === 'image')
+      ? (await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId))).text
+      : '';
+    const text = this.receptionText(rt, msg, requestId) + imageNote;
+    try {
+      await this.po.dispatch(makeEnvelope({
+        uuid: receptionConv,
+        requestId: 'inbound-' + issueRequestId(),
+        sender: 'host',
+        to: cfg.receptionAgentId,
+        payload: {
+          text,
+          meta: { origin: 'inbound', inboundRequestId: requestId },
+        },
+      }));
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound/' + cfg.id + '] 判定投递失败：' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  /** 判定输入装配（§5.2）：入站正文 + pending 表 + 近期摘要 + 行为约束 */
+  private receptionText(rt: ChannelRuntime, msg: InboundMessage, requestId: string): string {
+    // 只取本通道 + （userIsolation 时）本用户的在飞条目
+    // cr-1413：跨通道泄漏；cr-1430：同通道跨用户泄漏（userIsolation 语义被破坏）
+    const pending = rt.cfg.userIsolation === true
+      ? this.table.pendingSummary(rt.cfg.id, msg.from.id)
+      : this.table.pendingSummary(rt.cfg.id);
+    const lines: string[] = [];
+    lines.push('[入向消息 · ' + rt.cfg.id + '] 来自 ' + (msg.from.name !== undefined ? msg.from.name + '(' + msg.from.id + ')' : msg.from.id));
+    lines.push('');
+    lines.push(msg.text !== '' ? msg.text : '（纯图片消息，无文字）');
+    if (msg.attachments !== undefined && msg.attachments.length > 0) {
+      lines.push('');
+      lines.push('附件：' + msg.attachments.map((a) => a.kind + ':' + a.url.slice(0, 80)).join('；'));
+    }
+    lines.push('');
+    // pending 表上限（cr-1418）：任务多时不撑爆判定上下文（列表尾部省略）
+    const shown = pending.slice(0, PENDING_TABLE_LIMIT);
+    const omitted = pending.length - shown.length;
+    lines.push('[pending 分派表] ' + (pending.length === 0 ? '（空——无在飞任务）' : ''));
+    for (const p of shown) {
+      const age = Math.round((Date.now() - p.createdAt) / 60000);
+      lines.push('- ' + p.requestId + ' → 会话 ' + p.conversationId + '（' + p.status + '，' + age + ' 分钟前' + (p.dispatchNote !== undefined ? '，' + p.dispatchNote.slice(0, 60) : '') + '）');
+    }
+    if (omitted > 0) lines.push('…另有 ' + omitted + ' 条在飞任务（列表上限 ' + PENDING_TABLE_LIMIT + '，如需全量请查 inbound/list）');
+    lines.push('');
+    // 工具在场性决定提示词（cr-1419 可摘除性）：inbound-face 行被摘时
+    // dispatch 不存在——仍教它调 dispatch 只会诱发幻觉/道歉。降级为纯直答。
+    lines.push(this.dispatchAvailable()
+      ? '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + requestId + '）'
+      : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，你的终稿会回发给对方。本条 requestId = ' + requestId + '）');
+    return lines.join('\n');
+  }
+
+  // ---------------- 终稿捕获与 outbound ----------------
+
+  private onFrame(payload: FrameProjectedPayload): void {
+    const { frame } = payload;
+    const arg = Array.isArray(frame.data.args) ? frame.data.args[0] : undefined;
+    if (arg === null || typeof arg !== 'object') return;
+    if (frame.type === 'loop/run-started') {
+      const a = arg as { conversationId?: unknown; run?: unknown; meta?: Record<string, unknown> };
+      const reqId = a.meta?.inboundRequestId;
+      if (typeof reqId !== 'string' || typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
+      if (this.table.bindRun({ conversationId: a.conversationId, requestId: reqId, runId: a.run })) {
+        this.persist();
+        this.ctx.logger.info('[inbound] run 绑定：' + reqId + ' → ' + a.run);
+      }
+      return;
+    }
+    if (frame.type === 'run/settled') {
+      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown };
+      if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
+      const rawText = typeof a.text === 'string' ? a.text : '';
+      // cr-1422：run 异常收束（finish=error/interrupted/max-steps）且无正文时，
+      // 不能静默标记 sent —— 用户会以为「消息石沉大海」。给可读的失败文案。
+      const finish = typeof a.finish === 'string' ? a.finish : '';
+      const text = rawText.trim() === '' && finish !== '' && finish !== 'stop'
+        ? this.failureNoticeOf(finish)
+        : rawText;
+      const out = this.table.settleRun({ conversationId: a.conversationId, runId: a.run, text });
+      if (out === null) return; // 未绑 run 的终稿不回发（宁漏不误）
+      this.persist();
+      this.ctx.logger.info('[inbound] 终稿命中：' + out.requestId + '（steer 并入 ' + out.steerClosed.length + ' 条）');
+      if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
+      else this.table.markSent(out.requestId);
+      // 频控计数随条目终结回收（cr-1413：此前恒增长，长期运行即泄漏）
+      this.replyCounts.delete(out.requestId);
+      this.persist();
+    }
+  }
+
+  /** run 异常收束的失败文案（cr-1422：无正文时至少让用户知道出了什么事） */
+  private failureNoticeOf(finish: string): string {
+    if (finish === 'error') return '处理这条消息时出错了。可以重发一次；若反复出现，请换一种说法或拆分需求。';
+    if (finish === 'interrupted') return '任务被中断了（可能另一条消息触发了新的处理）。如需继续请重新说明需求。';
+    if (finish === 'max-steps') return '任务步骤用尽仍未完成——需求可能过于复杂。建议拆成几个小问题分别提问。';
+    return '任务没有正常完成。可以重发一次或换种说法。';
+  }
+
+  /** 标记条目已发送 + 落盘（终稿去重路径与正常路径共用） */
+  private updateRowSent(requestId: string): void {
+    this.table.markSent(requestId);
+    this.replyCounts.delete(requestId);
+    this.lastReplyText.delete(requestId);
+    this.persist();
+  }
+
+  /** outbound 回程路由（§7.4）：按来源三元组找通道适配器 → 分片发送 */
+  private async sendOutbound(requestId: string, source: SourceTriple, text: string): Promise<void> {
+    const rt = this.runtimes.get(source.channel);
+    if (rt === undefined) {
+      this.ctx.logger.warn('[inbound] outbound 无通道运行时（' + source.channel + '）——终稿滞留');
+      return;
+    }
+    // 去重（cr-1417）：终稿与刚发过的 reply 雷同 → 不重发（用户已看到同样内容）
+    if (this.lastReplyText.get(requestId) === text.trim()) {
+      this.updateRowSent(requestId);
+      this.ctx.logger.info('[inbound] 终稿与最近 reply 相同，跳过重发：' + requestId);
+      return;
+    }
+    const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
+    const ref = this.passiveRefOf(source, this.table.get(requestId)?.createdAt ?? 0);
+    try {
+      for (const part of parts) {
+        await rt.adapter.send({ id: source.openid }, part, ref);
+      }
+      this.table.markSent(requestId);
+      this.replyCounts.delete(requestId);
+      this.lastReplyText.delete(requestId);
+      this.persist();
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  /**
+   * awaiting_answer（§7.3）：目标 run 命中 ask/审批卡 → pending 转
+   * awaiting_answer + 问题文本经通道转发（用户回复即答案，见 onInteractionReply）。
+   * 只处理绑定到本表 pending 的会话（无绑定 = 与本通道无关）。
+   */
+  private onInteractionOpened(record: InteractionRecord): void {
+    const rec = this.table.byConversation(record.key);
+    if (rec === undefined) return; // 非本通道发起的会话
+    if (!this.table.markAwaitingAnswer({ conversationId: record.key, runId: rec.runId ?? '' }) && rec.runId === undefined) {
+      // 未绑 run（判定会话自身的 ask 等）——只记日志，不转
+      this.ctx.logger.info('[inbound] 交互开启（未绑定 run，不转发）：' + record.id);
+      return;
+    }
+    this.persist();
+    const rt = this.runtimes.get(rec.source.channel);
+    if (rt === undefined) return;
+    this.pendingInteractions.set(rec.source.openid, { id: record.id, requestId: rec.requestId, kind: record.kind });
+    const text = this.interactionText(record);
+    if (text !== '') {
+      // 交互可能在数分钟后才开启——同样受被动窗口约束
+      void rt.adapter.send({ id: rec.source.openid }, text, this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
+        this.ctx.logger.warn('[inbound] ask 转发失败：' + (err instanceof Error ? err.message : String(err)));
+      });
+    }
+  }
+
+  /** 交互记录 → IM 可读文本（ask_questions 逐题 + 选项；审批卡原样 args——§6.3 知情面不摘要） */
+  private interactionText(record: InteractionRecord): string {
+    const p = record.payload as { questions?: Array<{ question?: string; options?: string[]; multi?: boolean }>; command?: unknown; args?: unknown } | null;
+    if (Array.isArray(p?.questions)) {
+      const lines = p.questions.map((q, i) => {
+        const opts = Array.isArray(q.options) && q.options.length > 0
+          ? '\n' + q.options.map((o, j) => String.fromCharCode(65 + j) + '. ' + o).join('\n')
+          : '';
+        return (i + 1) + '. ' + (q.question ?? '') + (q.multi === true ? '（可多选）' : '') + opts;
+      });
+      return ['【需要你确认】', ...lines, '', '直接回复答案即可（选项可写字母或内容）。'].join('\n');
+    }
+    if (p?.command !== undefined || p?.args !== undefined) {
+      return ['【需要你审批】', String(p.command ?? ''), JSON.stringify(p.args ?? {}), '', '回复「同意」或「拒绝」（本次仅一次有效）。'].join('\n');
+    }
+    return '';
+  }
+
+  /** 用户回复 → 若该用户有挂起交互则作为答案回投（在 onInbound 前判定） */
+  private async tryAnswerInteraction(cfg: InboundChannelConfig, msg: InboundMessage): Promise<boolean> {
+    const pending = this.pendingInteractions.get(msg.from.id);
+    if (pending === undefined) return false;
+    const svc = this.ctx.get('durableInteraction') as { reply?(id: string, answer: unknown): { status: string } } | undefined;
+    if (svc?.reply === undefined) return false;
+    const record = this.pendingInteractions.get(msg.from.id);
+    if (record === undefined) return false;
+    void cfg;
+    // 答案形态按交互种类分派（cr-1409 修：此前恒发 {answers}，审批卡消费方
+    // ac-permission-gate 只认 {approved,scope} → 用户回「同意」也被判拒）
+    let payload: unknown;
+    if (record.kind === 'approval') {
+      const verdict = this.parseApprovalAnswer(msg.text);
+      if (verdict === null) {
+        // 无法判定 → 不答（保持挂起；提示用户重答）
+        const rt0 = this.runtimes.get(cfg.id);
+        if (rt0 !== undefined) {
+          void rt0.adapter.send({ id: msg.from.id }, '没听懂你的答复——请回复「同意」或「拒绝」。', msg.msgId).catch(() => { /* 回执失败不阻断 */ });
+        }
+        return true; // 已消费本条（不另起判定 run）
+      }
+      payload = verdict;
+    } else {
+      payload = { answers: this.parseAnswer(msg.text) };
+    }
+    const outcome = svc.reply(record.id, payload);
+    if (outcome.status !== 'ok' && outcome.status !== 'duplicate') {
+      this.ctx.logger.warn('[inbound] 答案回投失败（' + outcome.status + '）：' + record.id);
+      return false;
+    }
+    this.pendingInteractions.delete(msg.from.id);
+    this.table.resumePending(record.requestId);
+    this.persist();
+    const rt = this.runtimes.get(cfg.id);
+    if (rt !== undefined) {
+      void rt.adapter.send({ id: msg.from.id }, '已收到你的答复，继续处理中…', msg.msgId).catch(() => { /* 回执失败不阻断 */ });
+    }
+    return true;
+  }
+
+  /**
+   * 审批卡答复（ac-permission-gate ApprovalAnswer 同形）：{approved}。
+   * §6.3 IM 审批恒单次 scope——不带 scope:'run'（远程面一次批准不放大为整轮全免）。
+   * 无法判定的答复 → 不做答（保持挂起，让用户重答或自然超时）。
+   */
+  private parseApprovalAnswer(text: string): { approved: boolean } | null {
+    const t = text.trim();
+    if (/^(同意|批准|允许|可以|ok|allow|approve|yes|y)$/i.test(t)) return { approved: true };
+    if (/^(拒绝|不同意|驳回|deny|reject|no|n)$/i.test(t)) return { approved: false };
+    return null;
+  }
+
+  /** ask_questions 答复（answers 数组——与工具结果同形） */
+  private parseAnswer(text: string): Array<string | string[] | null> {
+    const t = text.trim();
+    const parts = t.split(/[,，、]/).map((s) => s.trim()).filter((s) => s !== '');
+    return parts.length > 1 ? [parts] : [t];
+  }
+
+  /**
+   * 超时扫描（行内定时器）：expired → **告知用户**（§4.2「告知用户，可「继续」重查」）。
+   * 判定 pending 用 receptionTimeoutMs、分派用 pendingTimeoutMs（记录级 timeoutMs）；
+   * 两档超时文案不同——判定超时意味着这条消息没被处理，分派超时是任务没跑完。
+   */
+  private sweepExpired(): void {
+    // 终态条文留痕期裁剪（cr-1416：此前表只增不减——长期运行膨胀 + 隐私留存）
+    this.sweepImages(); // 图片保留期清理（cr-1420）
+    const pruned = this.table.prune(PAIRING_RETENTION_MS);
+    if (pruned > 0) {
+      this.persist();
+      this.ctx.logger.info('[inbound] 配对表裁剪 ' + pruned + ' 条终态记录（留痕期 24h）');
+    }
+    for (const rt of this.runtimes.values()) {
+      const expired = this.table.expire(rt.cfg.pendingTimeoutMs);
+      if (expired.length === 0) continue;
+      this.persist();
+      for (const e of expired) {
+        const isReception = e.conversationId === rt.receptionConv;
+        this.ctx.logger.info('[inbound] 过期：' + e.requestId + '（' + (isReception ? '判定' : '分派') + '）');
+        this.replyCounts.delete(e.requestId); // 同回收
+        const text = isReception
+          ? '这条消息没能及时处理（超时）。可以把你的需求再发一次，或说得更具体些。'
+          : '这个任务处理超时了（超过 ' + Math.round(rt.cfg.pendingTimeoutMs / 60000) + ' 分钟未完成）。可以发「继续」让我重新检查，或重新描述需求。';
+        void rt.adapter.send({ id: e.source.openid }, this.outboundText(text), e.source.msgRef).catch((err: unknown) => {
+          this.ctx.logger.warn('[inbound] 过期告知发送失败：' + (err instanceof Error ? err.message : String(err)));
+        });
+      }
+    }
+  }
+
+  // ---------------- 持久化 ----------------
+
+  /** 图片转存档位（按 channel/openid/msgId 三层隔离——多用户不串，§11 #3） */
+  private imageDirOf(channelId: string, openid: string, msgId: string): string {
+    return path.join(this.dataRoot, 'exports', 'inbound', channelId, safeSegment(openid), safeSegment(msgId || 'no-msgid'));
+  }
+
+  /**
+   * 入站图片保留期清理（cr-1420）：按 <channel>/<openid>/<msgId> 三层遍历，
+   * 整目录 mtime 超期即删（一个 msgId 目录 = 一条消息的图片组，成组清不带残）。
+   * 失败不抛（清理是后台卫生，不该影响收发）。
+   */
+  private sweepImages(): void {
+    const root = path.join(this.dataRoot, 'exports', 'inbound');
+    let channels: string[];
+    try { channels = fs.readdirSync(root); } catch { return; }
+    const now = Date.now();
+    let removed = 0;
+    for (const ch of channels) {
+      const chDir = path.join(root, ch);
+      let openids: string[];
+      try { openids = fs.readdirSync(chDir); } catch { continue; }
+      for (const oid of openids) {
+        const oidDir = path.join(chDir, oid);
+        let msgIds: string[];
+        try { msgIds = fs.readdirSync(oidDir); } catch { continue; }
+        for (const mid of msgIds) {
+          const dir = path.join(oidDir, mid);
+          try {
+            const st = fs.statSync(dir);
+            if (!st.isDirectory()) continue;
+            if (now - st.mtimeMs <= IMAGE_RETENTION_MS) continue;
+            fs.rmSync(dir, { recursive: true, force: true });
+            removed += 1;
+          } catch { /* 竞态/权限——跳过，下次再清 */ }
+        }
+        // 空 openid 目录顺手收掉
+        try { if (fs.readdirSync(oidDir).length === 0) fs.rmdirSync(oidDir); } catch { /* 非空/竞态 */ }
+      }
+    }
+    if (removed > 0) this.ctx.logger.info('[inbound] 清理入站图片目录 ' + removed + ' 个（保留期 24h）');
+  }
+
+  private pairingsFile(): string {
+    return path.join(this.dataRoot, 'meta', 'inbound-pairings.json');
+  }
+
+  private receptionFile(): string {
+    return path.join(this.dataRoot, 'meta', 'inbound-reception.json');
+  }
+
+  private loadTable(): PairingTable {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.pairingsFile(), 'utf8')) as unknown;
+      return PairingTable.fromJSON(raw);
+    } catch { return new PairingTable(); } // 缺席/坏文件 = 空表
+  }
+
+  private persist(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.pairingsFile()), { recursive: true });
+      const tmp = this.pairingsFile() + '.' + process.pid + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.table.toJSON()), 'utf8');
+      fs.renameSync(tmp, this.pairingsFile());
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] 配对表落盘失败：' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  private loadReceptionConvs(): void {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.receptionFile(), 'utf8')) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' && v !== '') this.receptionConvs.set(k, v);
+    } catch { /* 缺席 = 空 */ }
+  }
+
+  /**
+   * §8 settings 分层开关（cr-1425）：
+   *   · 全局层 `settings.inbound.enabled`——总开关，false 即全部通道不启动（热生效）；
+   *   · Agent 层 `settings.inbound.enabled`（经 agents.settingsOf）——该 Agent 是否
+   *     接受通道消息（判定/分派目标两处收信都要过这道）。
+   * 缺省（未配置）= 开（行 config 是主配置面，settings 是叠加开关）。
+   */
+  private globalInboundEnabled(): boolean {
+    const cfgSvc = this.ctx.get('config', false) as { get<T>(key: string, fallback?: T): T | undefined } | undefined;
+    const v = cfgSvc?.get('settings.inbound.enabled');
+    return v !== false;
+  }
+
+  /** Agent 层是否接受通道消息（settings.inbound.enabled === false 即拒） */
+  private agentAcceptsInbound(agentId: string): boolean {
+    const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined;
+    const s = agents?.settingsOf?.(agentId, 'inbound');
+    if (s === null || typeof s !== 'object' || Array.isArray(s)) return true;
+    return (s as { enabled?: unknown }).enabled !== false;
+  }
+
+  /** dispatch 工具是否在场（cr-1419 可摘除性：inbound-face 行缺席 → 降级直答） */
+  private dispatchAvailable(): boolean {
+    const registry = this.ctx.get('hostFaceRegistry', false) as { contract?(): { tools: Array<{ name: string }> } } | undefined;
+    try {
+      return registry?.contract?.().tools.some((t) => t.name === 'dispatch') === true;
+    } catch { return false; }
+  }
+
+  /**
+   * 该会话是否为本通道的判定会话（cr-1419 自激闸）：共享键 `channel` 与
+   * 多用户键 `channel:openid` 两种形态都算（判定会话的 uuid 集合）。
+   */
+  private isReceptionConversation(rt: ChannelRuntime, conversationId: string): boolean {
+    if (conversationId === rt.receptionConv) return true;
+    const prefix = rt.cfg.id + ':';
+    for (const [key, uuid] of this.receptionConvs) {
+      if (key.startsWith(prefix) && uuid === conversationId) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 判定会话 uuid（首见铸造并持久化——跨重启稳定）。
+   * cr-1406 多用户（§11 #3）：键 = channel 或 channel:openid（按 userIsolation
+   * 开关）——共享前台时每人独立判定会话，配对表/上下文互不串。
+   */
+  private receptionConvOf(key: string): string {
+    const existing = this.receptionConvs.get(key);
+    if (existing !== undefined) return existing;
+    const uuid = issueConversationId();
+    this.receptionConvs.set(key, uuid);
+    try {
+      fs.mkdirSync(path.dirname(this.receptionFile()), { recursive: true });
+      fs.writeFileSync(this.receptionFile(), JSON.stringify(Object.fromEntries(this.receptionConvs), null, 2), 'utf8');
+    } catch { /* 落盘失败不阻断（内存态可用） */ }
+    return uuid;
+  }
+
+  // ---------------- dispatch（判定 run → 目标会话） ----------------
+
+  /**
+   * dispatch continue 形态（§5.3）：继续既有会话。
+   * 三闸（§6.2，P2 基础版）：目标白名单 + 档位上限（P3 完整：模板物化）；
+   * 登记配对（源从入站条目复制 → 终稿回发同一用户）+ 投递信封
+   * （meta.inboundRequestId = 新分派键，run-started 帧回填绑定 runId）。
+   */
+  async dispatchContinue(input: {
+    inboundRequestId: string;
+    conversationId: string;
+    text: string;
+    lane: 'next-step' | 'next-turn';
+    placement: 'steer' | 'next-run';
+  }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    const origin = this.table.get(input.inboundRequestId);
+    if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId + '（可能已过期）' };
+    const rt = this.runtimes.get(origin.source.channel);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + origin.source.channel };
+    if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch 无投递面' };
+    // 闸⓪ 自激防护（cr-1419）：不得 dispatch 回判定会话本身——那会让判定
+    // Agent 在自己的会话里再跑一轮（上下文自吃 + 配对表语义混淆）。
+    if (this.isReceptionConversation(rt, input.conversationId)) {
+      return { ok: false, error: '不能把任务分派到判定会话本身（会形成自激回环）——请指定实际执行任务的目标会话' };
+    }
+    // 闸①：目标白名单（'*' = 全量；清单 = 显式列举——目标会话键或其 agent 段命中即放）
+    const allowed = rt.cfg.route.allowedTargets;
+    if (allowed !== '*') {
+      const owner = agentOfConversation(this.dataRoot, input.conversationId) ?? input.conversationId;
+      if (!allowed.includes(input.conversationId) && !allowed.includes(owner)) {
+        return { ok: false, error: '目标 ' + input.conversationId + ' 不在 route.allowedTargets（fail-closed）' };
+      }
+    }
+    // 闸③（P3 完整模板物化）：maxApprovalTier 在目标会话装配面执行——P2 记日志
+    const target = agentOfConversation(this.dataRoot, input.conversationId);
+    if (target === null) {
+      return { ok: false, error: '无法推断目标 Agent：' + input.conversationId + '（uuid 会话未登记 agentId——检查 meta/sessions/）' };
+    }
+    // §8 Agent 层开关：目标 Agent 不接受通道消息 → 拒
+    if (!this.agentAcceptsInbound(target)) {
+      return { ok: false, error: '目标 ' + target + ' 已关闭通道消息（settings.inbound.enabled=false）' };
+    }
+    const requestId = rt.cfg.id + 'd-' + issueRequestId();
+    this.table.register({
+      requestId,
+      source: { ...origin.source }, // 终稿回发同一用户（跨端连续）
+      conversationId: input.conversationId,
+      timeoutMs: rt.cfg.pendingTimeoutMs,
+      dispatchNote: '判定分派（' + input.lane + '）',
+    });
+    this.persist();
+    try {
+      await this.po.dispatch(makeEnvelope({
+        uuid: input.conversationId,
+        requestId: 'inbound-dispatch-' + issueRequestId(),
+        sender: 'host',
+        to: target,
+        payload: {
+          text: input.text,
+          lane: input.lane,
+          placement: input.placement,
+          meta: { origin: 'inbound', inboundRequestId: requestId },
+        },
+      }));
+    } catch (err: unknown) {
+      return { ok: false, error: '投递失败：' + (err instanceof Error ? err.message : String(err)) };
+    }
+    this.ctx.logger.info('[inbound] 分派：' + input.inboundRequestId + ' → ' + requestId + '@' + input.conversationId);
+    return { ok: true, result: { requestId, conversationId: input.conversationId, lane: input.lane, placement: input.placement } };
+  }
+
+  /**
+   * dispatch new/pair 形态（§5.3）：向既有端点开新 uuid 会话并投首信。
+   * 宿主侧等价链（spawnToTarget 在壳内，宿主不可达）：铸 uuid →
+   * session.register（宿主受理面，origin='agent:<判定者>'=任务会话）→ 投递
+   * 带 meta.inboundRequestId。新会话的 ask 走「无人」路径（origin 非 viewer），
+   * 由 durable-interaction/opened 订阅转发到 IM。
+   */
+  async dispatchNew(input: {
+    inboundRequestId: string;
+    targetAgent: string;
+    text: string;
+    templateId?: string;
+  }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    const origin = this.table.get(input.inboundRequestId);
+    if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId };
+    const rt = this.runtimes.get(origin.source.channel);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + origin.source.channel };
+    if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch 无投递面' };
+    // §8 Agent 层开关：目标 Agent 不接受通道消息 → 拒
+    if (!this.agentAcceptsInbound(input.targetAgent)) {
+      return { ok: false, error: '目标 ' + input.targetAgent + ' 已关闭通道消息（settings.inbound.enabled=false）' };
+    }
+    // 闸①：目标白名单（allowedTargets 命中 agent id 即放）
+    const allowed = rt.cfg.route.allowedTargets;
+    if (allowed !== '*' && !allowed.includes(input.targetAgent)) {
+      return { ok: false, error: '目标 ' + input.targetAgent + ' 不在 route.allowedTargets（fail-closed）' };
+    }
+    // 闸③：模板物化（授权键从模板取——模型不可传权限参数）
+    const tpl = input.templateId !== undefined ? rt.cfg.route.templates[input.templateId] : undefined;
+    if (input.templateId !== undefined && tpl === undefined) {
+      return { ok: false, error: '路由模板不存在：' + input.templateId };
+    }
+    if (tpl?.approval !== undefined && tpl.approval !== rt.cfg.route.maxApprovalTier) {
+      const order = ['deny', 'ask', 'allow-sandbox', 'allow-full'];
+      const tplIdx = order.indexOf(tpl.approval);
+      const capIdx = order.indexOf(rt.cfg.route.maxApprovalTier);
+      if (tplIdx > capIdx) {
+        return { ok: false, error: '模板 ' + input.templateId + ' 的 approval=' + tpl.approval + ' 超出通道上限 ' + rt.cfg.route.maxApprovalTier + '（fail-closed）' };
+      }
+    }
+    const uuid = issueConversationId();
+    // 新会话登记（宿主受理面；无 desk = 降级跳过清单面，会话本身照常）
+    if (this.desk !== undefined) {
+      try {
+        await this.desk.handle({
+          svc: 'session.register',
+          reqId: 'inbound-reg-' + issueRequestId(),
+          payload: {
+            id: uuid, agentId: input.targetAgent,
+            origin: 'agent:' + origin.source.channel,
+            participants: [input.targetAgent],
+          },
+        }, undefined);
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[inbound] 新会话登记失败（' + uuid + '）：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
+    const requestId = rt.cfg.id + 'd-' + issueRequestId();
+    this.table.register({
+      requestId,
+      source: { ...origin.source },
+      conversationId: uuid,
+      timeoutMs: rt.cfg.pendingTimeoutMs,
+      dispatchNote: '判定新会话分派（' + input.targetAgent + (input.templateId !== undefined ? '/' + input.templateId : '') + '）',
+    });
+    this.persist();
+    try {
+      await this.po.dispatch(makeEnvelope({
+        uuid,
+        requestId: 'inbound-dispatch-' + issueRequestId(),
+        sender: 'host',
+        to: input.targetAgent,
+        payload: {
+          text: input.text,
+          meta: {
+            origin: 'inbound',
+            inboundRequestId: requestId,
+            ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: input.templateId } : {}),
+          },
+        },
+      }));
+    } catch (err: unknown) {
+      return { ok: false, error: '投递失败：' + (err instanceof Error ? err.message : String(err)) };
+    }
+    this.ctx.logger.info('[inbound] 新会话分派：' + input.inboundRequestId + ' → ' + requestId + '@' + uuid + '（' + input.targetAgent + '）');
+    return { ok: true, result: { requestId, conversationId: uuid, agentId: input.targetAgent } };
+  }
+
+  // ---------------- reply / notify（§5.3 / §7.4） ----------------
+
+  /** reply：锚定本源（来源三元组反查）——频控 maxRepliesPerPending + 内容红act（P3 简化为长度约束） */
+  async replyToSource(inboundRequestId: string, text: string): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    const rec = this.table.get(inboundRequestId);
+    if (rec === undefined) return { ok: false, error: '入站来源不存在：' + inboundRequestId };
+    const rt = this.runtimes.get(rec.source.channel);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + rec.source.channel };
+    const used = (this.replyCounts.get(inboundRequestId) ?? 0);
+    if (used >= rt.cfg.maxRepliesPerPending) {
+      return { ok: false, error: '本条任务的 reply 次数已达上限（' + rt.cfg.maxRepliesPerPending + '）——请把剩余内容并入终稿' };
+    }
+    const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
+    const ref = this.passiveRefOf(rec.source, rec.createdAt);
+    try {
+      for (const part of parts) await rt.adapter.send({ id: rec.source.openid }, part, ref);
+    } catch (err: unknown) {
+      return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
+    }
+    this.replyCounts.set(inboundRequestId, used + 1);
+    this.lastReplyText.set(inboundRequestId, text.trim());
+    return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1 } };
+  }
+
+  /** notify：显式 channel/openid，缺省按入站来源兜底；收件人须白名单成员 */
+  async notifySend(input: { text: string; channel?: string; openid?: string; inboundRequestId?: string }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    let channel = input.channel;
+    let openid = input.openid;
+    if ((channel === undefined || openid === undefined) && input.inboundRequestId !== undefined) {
+      const rec = this.table.get(input.inboundRequestId);
+      if (rec !== undefined) {
+        channel = channel ?? rec.source.channel;
+        openid = openid ?? rec.source.openid;
+      }
+    }
+    if (channel === undefined || openid === undefined) {
+      return { ok: false, error: 'notify 需要 channel + openid（本 run 无入站来源可兜底）' };
+    }
+    const rt = this.runtimes.get(channel);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + channel };
+    if (!isAllowedSender(rt.cfg.allowFrom, { id: openid })) {
+      return { ok: false, error: '收件人 ' + openid + ' 不在通道白名单（§6.1 fail-closed）' };
+    }
+    const parts = splitText(plainify(this.outboundText(input.text)), rt.cfg.maxReplyChars);
+    try {
+      for (const part of parts) await rt.adapter.send({ id: openid }, part);
+    } catch (err: unknown) {
+      return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
+    }
+    return { ok: true, result: { sent: parts.length } };
+  }
+
+  // ---------------- 诊断面（RPC / 工具共用） ----------------
+
+  /** 通道状态快照（inbound/list） */
+  status(): Array<Record<string, unknown>> {
+    return [...this.runtimes.values()].map((rt) => ({
+      id: rt.cfg.id,
+      adapter: rt.cfg.adapter,
+      enabled: true,
+      receptionAgentId: rt.cfg.receptionAgentId,
+      receptionConversationId: rt.receptionConv,
+      allowFrom: rt.cfg.allowFrom,
+      // 本通道在飞数（cr-1413：此前 filter 恒真 → 多通道下各报全局数）
+      pending: this.table.activeCount(rt.cfg.id),
+    }));
+  }
+
+  /** 配对表快照（诊断） */
+  pairings(): PairingRecord[] {
+    return this.table.toJSON();
+  }
+
+  /** 按 requestId 反查（reply 工具锚定本源；P3 消费） */
+  pairingOf(requestId: string): PairingRecord | undefined {
+    return this.table.get(requestId);
+  }
+
+  /** 按需发送（inbound/send RPC——运营者直发不走判定 run） */
+  async sendDirect(channelId: string, openid: string, text: string): Promise<{ ok: boolean; error?: string }> {
+    const rt = this.runtimes.get(channelId);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + channelId };
+    const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
+    try {
+      for (const part of parts) await rt.adapter.send({ id: openid }, part);
+      return { ok: true };
+    } catch (err: unknown) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** 热重载某通道（inbound/reload RPC） */
+  reloadChannel(channelId: string): { ok: boolean; error?: string } {
+    const rt = this.runtimes.get(channelId);
+    if (rt !== undefined) { this.stopChannel(rt); this.runtimes.delete(channelId); }
+    this.reload();
+    return this.runtimes.has(channelId) ? { ok: true } : { ok: false, error: '重载后通道未运行（检查配置与凭据）' };
+  }
+}
