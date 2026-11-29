@@ -160,6 +160,17 @@ async function fetchToken(cfg: QqBotConfig, state: TokenState, force: boolean, l
 }
 
 /** C2C 发送（msgRef 在场即被动回复锚——5 分钟窗口内有效） */
+/** cr-1445：per-msg_id 发送序号（进程内）——被动回复去重键 (msg_id, msg_seq)，
+ * 分片/多次回复须递增。QQ 官方另限同 msg_id 最多 5 条被动回复（4.2 分钟窗口内）。 */
+export const msgSeqCounters = new Map<string, number>();
+export function nextMsgSeq(msgId: string): number {
+  const next = (msgSeqCounters.get(msgId) ?? 0) + 1;
+  // 上限防泄漏：msg_id 数量有限（每条入站消息一个），但长时间运行仍清老条目
+  if (msgSeqCounters.size > 2000) msgSeqCounters.clear();
+  msgSeqCounters.set(msgId, next);
+  return next;
+}
+
 async function sendC2C(
   cfg: QqBotConfig,
   state: TokenState,
@@ -170,7 +181,12 @@ async function sendC2C(
 ): Promise<SendResult> {
   try {
     const tk = await fetchToken(cfg, state, false, log);
-    const body: Record<string, unknown> = { msg_type: 0, content, msg_seq: 1 };
+    // cr-1445 msg_seq 按 msg_id 递增：QQ 官方被动回复（同 msg_id）以
+    // (msg_id, msg_seq) 去重——恒 msg_seq:1 时同一消息的多个分片/多次回复
+    // 只有第一条送达（实测：长终稿分片只收到第一片）。主动消息（无
+    // msgRef）不进 msg_id 空间，seq 恒 1 合法。
+    const seq = msgRef !== undefined && msgRef !== '' ? nextMsgSeq(msgRef) : 1;
+    const body: Record<string, unknown> = { msg_type: 0, content, msg_seq: seq };
     if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
     const r = await fetch(API + '/v2/users/' + encodeURIComponent(openid) + '/messages', {
       method: 'POST',

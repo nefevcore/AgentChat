@@ -4,6 +4,7 @@
 // 真空消息才丢（附录 A #3 事件帧形状）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
+import { msgSeqCounters, nextMsgSeq } from '../src/index.ts';
 import { attachmentsOf, isGroupEvent, openidOf, toInboundMessage, type QqEvent } from '../src/index.ts';
 
 const C2C: QqEvent = {
@@ -76,5 +77,21 @@ describe('toInboundMessage', () => {
   it('raw 原样保留（诊断面）', () => {
     const msg = toInboundMessage(C2C, 'qq');
     expect(msg?.raw).toBe(C2C);
+  });
+});
+
+describe('cr-1445 msg_seq 递增（QQ 被动回复去重键）', () => {
+  it('同一 msg_id 连续发送 → seq 递增（1,2,3…）', () => {
+    msgSeqCounters.clear();
+    expect(nextMsgSeq('mid-a')).toBe(1);
+    expect(nextMsgSeq('mid-a')).toBe(2);
+    expect(nextMsgSeq('mid-a')).toBe(3);
+  });
+
+  it('不同 msg_id 独立计数', () => {
+    msgSeqCounters.clear();
+    expect(nextMsgSeq('mid-a')).toBe(1);
+    expect(nextMsgSeq('mid-b')).toBe(1);
+    expect(nextMsgSeq('mid-a')).toBe(2);
   });
 });
