@@ -18,6 +18,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { formatAgo, formatSpan, formatStamp, formatStampMinute } from './time.ts';
+import { normalizeInboundText } from './text.ts';
 import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
 import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from 'ac-inbound-core';
@@ -575,7 +576,15 @@ export class InboundService extends Service {
     // cr-1438 通道端通信账入向开卷：QQ 用户消息作为通信事实入 delegation 卷
     //（fail-soft：账本失败不阻断投递——记账与收发解耦）
     this.recordChannelInbound(rt, msg, receptionConv).catch(() => { /* 记账失败不阻断 */ });
-    const item: DeliveryItem = { msg, requestId, receptionConv, at: Date.now() };
+    // cr-1461：表情标记在入站边界解码（判定者没有 base64 工具，实测把
+    // [摆烂] 猜成「捂脸」、[笔芯] 猜成「笑哭」）。原文留 raw 供审计。
+    const norm = normalizeInboundText(msg.text);
+    const item: DeliveryItem = {
+      msg: norm.changed ? { ...msg, text: norm.text } : msg,
+      requestId,
+      receptionConv,
+      at: Date.now(),
+    };
     // cr-1456 持久性边界（cr-1455 的新增风险收口）：正文**先落盘**再登记配对。
     // 合并窗口把投递推迟了 1.2 秒——这 1.2 秒是 cr-1455 自己引入的内存暂存
     // 窗口，强杀/断电即丢（此前直通无此窗）。落盘后启动期 recoverBuffers 重投：
