@@ -527,6 +527,12 @@ export class InboundService extends Service {
         to: cfg.receptionAgentId,
         payload: {
           text,
+          // cr-1441 抑制判定 run 的 postReply 回信：判定终稿的消费者是宿主
+          // 终稿捕获（配对表命中 → outbound 回发用户），不是任何端点。无此
+          // 标记则 replyTargetOf = sender('host') → 邮局无 host 收信面 →
+          // 拉起拒绝 + 滞留发件箱（实测：to=host 滞留信封反复触发
+          // ensureAgent(host) 拒绝）。broadcast 语义 = 回信不投发送方（既有）。
+          broadcast: true,
           // cr-1437：工具模式固化 base 档——判定会话是直调工具面（dispatch/
           // conversations/reply/notify），不经程序化编排层。判定者自身若是
           // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
