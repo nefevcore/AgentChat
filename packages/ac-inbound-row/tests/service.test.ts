@@ -1632,3 +1632,34 @@ describe('cr-1448 分派工作区挂靠', () => {
     }
   });
 });
+
+describe('cr-1449 出向账逐片记账', () => {
+  it('超长终稿 → 出向行 = 分片数（payload.part/parts/fullLength）', async () => {
+    const h = await boot({ maxReplyChars: 10 });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const conv = h.svc.pairingOf('qqb-m-1')!.conversationId;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-parts', meta: { inboundRequestId: 'qqb-m-1' } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-parts', text: '0123456789abcdefghij' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.length).toBe(2); // 20 字 / 10 上限 = 2 片
+      // 通道端账：出向行数 = 2（此前 1 行整段——失真）
+      const dfile = path.join(ROOT, 'reception', 'delegations', conv, 'messages.jsonl');
+      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      const outs = lines.filter((l) => l.payload?.direction === 'out');
+      expect(outs.length).toBe(2);
+      expect(outs[0].payload.part).toBe(1);
+      expect(outs[0].payload.parts).toBe(2);
+      expect(outs[0].payload.fullLength).toBe(20);
+      expect(outs[1].payload.part).toBe(2);
+      expect(outs[1].content.length).toBeLessThanOrEqual(10);
+    } finally { await h.dispose(); }
+  });
+});

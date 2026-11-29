@@ -665,10 +665,16 @@ export class InboundService extends Service {
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     const ref = this.passiveRefOf(source, this.table.get(requestId)?.createdAt ?? 0);
     try {
+      // cr-1449 逐片记账：此前整段一行（10720 字 8 片只记 1 行合并文本）——
+      // 账本失真（审计读不到实际分片/字长分布）。片 = 通信事实的最小单位
+      //（平台 5 条被动上限按片计），逐片落行（payload 带序号/总数，供联查）。
+      let idx = 0;
       for (const part of parts) {
+        idx++;
         await rt.adapter.send({ id: source.openid }, part, ref);
+        void this.recordChannelOutbound(rt, this.convOfRecord(this.table.get(requestId)), source.openid, part, requestId,
+          { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
       }
-      void this.recordChannelOutbound(rt, this.convOfRecord(this.table.get(requestId)), source.openid, this.outboundText(text), requestId);
       this.table.markSent(requestId);
       this.replyCounts.delete(requestId);
       this.lastReplyText.delete(requestId);
@@ -1078,7 +1084,7 @@ export class InboundService extends Service {
    * cr-1447 结构化形态（同入向）：content = 纯通信原文，方向走 delivered +
    * payload.direction。openid 是回发目标（多用户隔离时与入向 openid 对应）。
    */
-  private async recordChannelOutbound(rt: ChannelRuntime, receptionConv: string, openid: string, text: string, requestId: string): Promise<void> {
+  private async recordChannelOutbound(rt: ChannelRuntime, receptionConv: string, openid: string, text: string, requestId: string, fragment?: { part: number; parts: number; fullLength: number }): Promise<void> {
     if (receptionConv === '') return; // 无判定会话定位（记录缺席等）——跳过记账（fail-soft）
     try {
       await this.channelLedgerOf(receptionConv).deliver({
@@ -1098,6 +1104,8 @@ export class InboundService extends Service {
           to: openid,
           direction: 'out',
           trigger: requestId,
+          // cr-1449 分片联查键：part/parts 唯一化分片行（requestId 相同），fullLength = 整段字长
+          ...(fragment !== undefined ? { part: fragment.part, parts: fragment.parts, fullLength: fragment.fullLength } : {}),
         },
       });
     } catch { /* fail-soft */ }
@@ -1376,7 +1384,15 @@ export class InboundService extends Service {
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
-    void this.recordChannelOutbound(rt, this.convOfRecord(rec), rec.source.openid, this.outboundText(text), inboundRequestId);
+    // cr-1449 逐片记账（同 sendOutbound 形态）
+    {
+      let idx = 0;
+      for (const part of parts) {
+        idx++;
+        void this.recordChannelOutbound(rt, this.convOfRecord(rec), rec.source.openid, part, inboundRequestId,
+          { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
+      }
+    }
     this.replyCounts.set(inboundRequestId, used + 1);
     this.lastReplyText.set(inboundRequestId, text.trim());
     return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1 } };
@@ -1407,7 +1423,16 @@ export class InboundService extends Service {
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
-    void this.recordChannelOutbound(rt, this.convOfNotify(rt, openid, input.inboundRequestId), openid, this.outboundText(input.text), input.inboundRequestId ?? 'notify-' + issueRequestId());
+    // cr-1449 逐片记账（同 sendOutbound 形态）
+    {
+      let idx = 0;
+      for (const part of parts) {
+        idx++;
+        void this.recordChannelOutbound(rt, this.convOfNotify(rt, openid, input.inboundRequestId), openid, part,
+          input.inboundRequestId ?? 'notify-' + issueRequestId(),
+          { part: idx, parts: parts.length, fullLength: this.outboundText(input.text).length });
+      }
+    }
     return { ok: true, result: { sent: parts.length } };
   }
 
