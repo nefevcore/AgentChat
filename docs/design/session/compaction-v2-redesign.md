@@ -1,7 +1,7 @@
 # 会话压缩与概要 V2（compaction-v2 redesign）
 
 > 性质：域深设计（现行压缩机制的重新评估与 V2 设计——取代 cr-974 §2.3 压缩三态的演进稿，实施后并入 session-design.md §3.4）。
-> 状态：已实施（B1-B5 落地）；驱动面与提交面已被 [compaction-v3-injection.md](compaction-v3-injection.md) 取代（P1/P2/P4 骨架仍现行） · cr-1160 2026-11-20 · 承接 cr-974（事件日志 v2）/ cr-1155（僵尸行）/ cr-1156（边界时刻维度）；结论已并入 session-design.md §3.4。
+> 状态：已实施（B1-B5 落地）；驱动面与提交面已被 [compaction-v3-injection.md](compaction-v3-injection.md) 取代（P1/P2/P4 骨架仍现行） · cr-1160 2026-11-20 · cr-1458 2026-11-29（归档入口去会话键门）· 承接 cr-974（事件日志 v2）/ cr-1155（僵尸行）/ cr-1156（边界时刻维度）；结论已并入 session-design.md §3.4。
 > 读者：动 ac-ledger 压缩面 / ac-shell-rows archive 行 / 回放投影 / session-index 的人。
 
 ---
@@ -264,3 +264,4 @@ run 收束（loop/after-run）
 | 日期 | 裁决 | 取代关系 |
 |---|---|---|
 | 2026-11-20 | V2 设计定稿（本文） | 承接 cr-974 §2.3 压缩三态（单事件化 + 双维边界 + 概要协议 + 索引一等公民）；cr-1155/cr-1156 分别根修 C2 僵尸行与时刻维——V2 是其正式化而非推翻 |
+| 2026-11-29 | **归档入口去会话键门**（cr-1458，用户裁决）：`loop/after-run` 与 `archiveAll` 两处不再按 `pairIncludes(键, agentId)` 设门——**全类型会话皆有归档需求**。归属边界改由既有的两重事实承担：触发面 = `request.agent === agentId`（本壳只跑自己的 run）、批量面 = `agents/<agent>/sessions/` 目录枚举本身。此前对 uuid 形恒 false，使同壳任务与 singles 独立会话（uuid 已成主形态，本机实测 1322/1519）从不进归档。配套规模面剪枝：`archiveAll` 用账本字节（tokens ≤ bytes/3 实测下界）先排除必不命中的会话，免全量 `foldSession` 读账本阻塞壳事件循环。取代：`archive/session/endpoint-session-unification-rollout.md` 的「本批不扩」与 cr-1372 |

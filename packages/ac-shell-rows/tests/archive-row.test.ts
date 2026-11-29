@@ -7,6 +7,7 @@
 // ④ 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回；
 // ⑤ fs 无关性 + 存量兼容（v2 事件摘要代回放头不回退）；
 // ⑥ archive-all 批量面 + 二次压缩（逻辑代叠加 + 物理解耦）。
+// ⑦ uuid 形会话进归档（cr-1458：去 pairIncludes 门——同壳任务 / singles 已是主形态）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -326,6 +327,28 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 40_000);
+
+  it('⑦ uuid 形会话进归档：archiveAll 不再按会话键设门（cr-1458）', async () => {
+    seedAgent('iota', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('iota', { digestText: 'uuid 会话总结。' });
+    try {
+      // uuid 形超阈值会话（同壳任务 / singles 独立会话的键形——此前被 pairIncludes 门全拦）
+      const uuid = '0192f3aa-7c1e-7d52-9b3e-5a6b7c8d9e0f';
+      await seedBulkyConversation(h.ledger, uuid, 'iota', 6);
+      const report = await h.archive.archiveAll();
+      const row = report.find((r) => r.conversationId === uuid);
+      expect(row).toBeDefined();           // 进了编排面（修前根本不出现在报告里）
+      expect(row?.skipped).toBeFalsy();    // 超阈值 → 真触发
+      const sdir = path.join(ROOT, 'agents', 'iota', 'sessions', uuid);
+      for (let i = 0; i < 30 && readLedger(sdir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length < 1; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const cmp = readLedger(sdir).rows.filter((r) => (r as { type?: string }).type === 'compaction');
+      expect(cmp.length).toBe(1);          // 整理轮闭环：边界落代
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
 
   it('cr-1190 续修：v1 头行 + v2 事件行混合会话走 v2 语义——边界落代 + 摘要行 + 物理回收', async () => {
     seedAgent('iota', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });

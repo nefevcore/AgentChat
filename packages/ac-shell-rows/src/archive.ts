@@ -40,7 +40,7 @@ import {
 } from 'ac-archive-core';
 import type { ToolCall, ToolResult } from 'ac-tools';
 import { estimateTokens } from 'ac-text-budget';
-import { parseKey, pairIncludes } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
 import type { LoopRunRequest, LoopRunResult } from 'ac-agent-loop';
 
@@ -101,6 +101,14 @@ const REVIEW_RUN_PREFIX = 'run-archive-run-';
  * 或 ASCII 转义膨胀），取上界更宽的 8 → 只会「更早触发」，不会误伤小额会话。
  */
 const LEDGER_BYTES_PER_TOKEN = 8;
+/**
+ * 回放 JSON 的字节/token **下界**（cr-1458 全量枚举剪枝用）：取实测最小值再留余量。
+ * 实测 216 个账本样本最小 3.6 字节/token（54/216 < 5——初稿按注释里「5~13」取 5
+ * 会漏掉这批会话，正是 cr-1206「估算漏计不得让归档失去入口」要防的方向）。
+ * 取 3 作下界：tokens ≤ bytes/3 恒成立 → 字节 ≤ 阈值×3 时 token 触发器必不命中；
+ * 与上面 8 的上界系数方向相反，一个保证「不漏触发」，一个保证「不白算」。
+ */
+const MIN_BYTES_PER_TOKEN = 3;
 
 /** 归档编排便（单会话串行——同桶并发触发幂等去重） */
 export class ArchiveShellService extends Service {
@@ -137,13 +145,14 @@ export class ArchiveShellService extends Service {
     this.defaults = { ...DEFAULT_ARCHIVE_BUDGETS, ...options.defaults };
 
     // 触发检测（run 收束后，cr-1189 机制注册式）：非整理 run 且会话键含本
-    // agent → 遍历触发器注册表（任一命中即触发）。会话键门（主线 M19
-    // 对桶门同义）：本壳只管自己是端点的会话——uuid 两端（a~b / a~a）
-    // 或单键 = 本 agent 即检测。
+    // agent → 遍历触发器注册表（任一命中即触发）。归属由 request.agent 守
+    //（本壳只跑自己的 run）；会话键不再设门（cr-1458）：pair / uuid / 群键
+    // 全类型会话皆有归档需求——此前的 pairIncludes 门对 uuid 恒 false，
+    // 同壳任务与 singles 独立会话（已是主形态）从不进归档。
     ctx.on('loop/after-run', (request: LoopRunRequest, result: LoopRunResult) => {
       if (request.agent !== this.agentId) return;
       const uuid = request.conversationId;
-      if (uuid === undefined || !pairIncludes(uuid, this.agentId)) return;
+      if (uuid === undefined) return;
       if (request.runId !== undefined && request.runId.startsWith(REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
       // 失败 run 同样进入阈值检测（2026-11-22 P1）：LLM 上下文超限后每次 run
       // 都以 400 收束——若失败 run 不触发，归档永无入口，上下文只增不减且
@@ -837,10 +846,20 @@ export class ArchiveShellService extends Service {
     } catch {
       // 域目录缺席 = 无会话
     }
+    // 目录即归属边界（agents/<本 agent>/sessions/），会话键不再设门（cr-1458：
+    // 去掉 pairIncludes——uuid 形会话〔同壳任务 / singles〕此前在此全被 continue）
     for (const uuid of uuids) {
-      if (!pairIncludes(uuid, this.agentId)) continue; // 非本域端点会话不编排
       if (this.pending.has(uuid)) {
         report.push({ conversationId: uuid, skipped: true, reason: 'pending' });
+        continue;
+      }
+      // cr-1458 剪枝（去门后枚举面从「全部 pair 会话」扩到「全部会话」）：token
+      // 估算须 foldSession 读全文——本机 1729 个账本 / 867MB，逐个全读会在壳内
+      // 同步阻塞事件循环。字节是 token 的上界来源（tokens ≤ bytes/5）且本身也是
+      // ledger-bytes 触发器的直接判据：字节 ≤ 阈值×5 时两个触发器都不可能命中，
+      // 一次 stat 即可排除，无需读账本。
+      if (this.ledgerBytesOf(uuid) <= thresholdOf(this.budgetsFor(uuid)) * MIN_BYTES_PER_TOKEN) {
+        report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
         continue;
       }
       if (!this.triggers.some((t) => (t.appliesTo?.(uuid) ?? true) && t.shouldTrigger(this.triggerCtxOf(uuid)))) {
