@@ -1029,18 +1029,34 @@ export class InboundService extends Service {
       : rt.receptionConv;
   }
 
-  /** 入向消息入账（通信事实——QQ 用户发的消息进 delegation 卷；通信原文，不含投递细节） */
+  /**
+   * 入向消息入账（通信事实——用户消息进 delegation 卷）。
+   * cr-1447 结构化形态：方向/来源走 delivered 标记（cr-1332 IM 投递词——
+   * IM 视图按它过滤）+ payload 通道数据（platform/openid/昵称/平台消息 id），
+   * content = 纯通信原文。此前把方向拼进 content 前缀（「[入] 昵称: …」）
+   * 是非结构化写法（无桥接契约依据——bridge.mjs 根本无账本），读面无法
+   * 区分通信行与普通发言、平台侧字段全部丢失。
+   */
   private async recordChannelInbound(rt: ChannelRuntime, msg: InboundMessage, receptionConv: string): Promise<void> {
     try {
       await this.channelLedgerOf(receptionConv).deliver({
-        role: 'agent',
-        type: 'message',
-        content: '[入] ' + (msg.from.name ?? msg.from.id) + ': ' + msg.text,
+        role: 'context',
+        type: 'context',
+        content: msg.text,
         agent_id: 'channel:' + rt.cfg.id,
         requestId: rt.cfg.id + '-in-' + (msg.msgId !== '' ? msg.msgId : issueRequestId()),
         uuid: receptionConv,
         origin: 'inbound',
         source: 'im-inbound',
+        delivered: true,
+        payload: {
+          channel: rt.cfg.id,
+          platform: rt.cfg.adapter,
+          openid: msg.from.id,
+          ...(msg.from.name !== undefined ? { name: msg.from.name } : {}),
+          ...(msg.msgId !== '' ? { platformMessageId: msg.msgId } : {}),
+          direction: 'in',
+        },
       });
     } catch { /* fail-soft：记账失败不阻断收发 */ }
   }
@@ -1057,21 +1073,32 @@ export class InboundService extends Service {
     return t.startsWith('<｜｜DSML｜｜');
   }
 
-  /** 出向回执入账（通信事实——终稿/reply/notify 经通道发给用户的消息） */
+  /**
+   * 出向回执入账（通信事实——终稿/reply/notify 经通道发给用户的消息）。
+   * cr-1447 结构化形态（同入向）：content = 纯通信原文，方向走 delivered +
+   * payload.direction。openid 是回发目标（多用户隔离时与入向 openid 对应）。
+   */
   private async recordChannelOutbound(rt: ChannelRuntime, receptionConv: string, openid: string, text: string, requestId: string): Promise<void> {
     if (receptionConv === '') return; // 无判定会话定位（记录缺席等）——跳过记账（fail-soft）
     try {
       await this.channelLedgerOf(receptionConv).deliver({
         role: 'agent',
         type: 'message',
-        // cr-1443 记账全文：此前只记首行——通道端账本失真（实测：判定终稿
-        // 全文回发，账上只有首行，审计/复盘时读不到实际通信内容）
-        content: '[出→' + openid.slice(0, 8) + '…] ' + text,
+        // cr-1443：全文（此前只记首行，账本失真）
+        content: text,
         agent_id: 'reception',
         requestId: requestId + '-out-' + issueRequestId(),
         uuid: receptionConv,
         origin: 'inbound',
         source: 'im-outbound',
+        delivered: true,
+        payload: {
+          channel: rt.cfg.id,
+          platform: rt.cfg.adapter,
+          to: openid,
+          direction: 'out',
+          trigger: requestId,
+        },
       });
     } catch { /* fail-soft */ }
   }

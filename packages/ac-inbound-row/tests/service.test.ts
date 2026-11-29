@@ -1451,8 +1451,10 @@ describe('cr-1438 双端账本（通道端通信账）', () => {
       expect(fs.existsSync(dfile)).toBe(true);
       const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
       expect(lines[0].type).toBe('session-header');
-      expect(lines[1].content).toContain('[入]');
-      expect(lines[1].content).toContain('你好');
+      // cr-1447：结构化形态——content 纯原文 + payload.direction
+      expect(lines[1].content).toBe('你好');
+      expect(lines[1].payload.direction).toBe('in');
+      expect(lines[1].delivered).toBe(true);
     } finally { await h.dispose(); }
   });
 
@@ -1470,9 +1472,10 @@ describe('cr-1438 双端账本（通道端通信账）', () => {
       await new Promise((r) => setTimeout(r, 80));
       const dfile = path.join(ROOT, 'reception', 'delegations', uuid, 'messages.jsonl');
       const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-      const out = lines.find((l) => String(l.content).startsWith('[出'));
+      const out = lines.find((l) => l.payload?.direction === 'out');
       expect(out).toBeDefined();
       expect(out.content).toContain('处理进展');
+      expect(out.payload.direction).toBe('out');
     } finally { await h.dispose(); }
   });
 });
