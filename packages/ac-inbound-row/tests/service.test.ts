@@ -30,9 +30,12 @@ class FakeAdapter implements ChannelAdapter {
   onMessage: ((m: InboundMessage) => void) | null = null;
   readonly sent: Array<{ to: string; text: string; msgRef?: string }> = [];
   started = false;
+  /** cr-1463：模拟平台拒收——非空则 send 返回 {ok:false, error}（契约：失败不抛） */
+  rejectWith: string | null = null;
   async start(opts: { onMessage: (m: InboundMessage) => void }): Promise<void> { this.onMessage = opts.onMessage; this.started = true; }
-  async send(to: { id: string }, text: string, msgRef?: string): Promise<{ ok: boolean }> {
+  async send(to: { id: string }, text: string, msgRef?: string): Promise<{ ok: boolean; error?: string }> {
     this.sent.push({ to: to.id, text, ...(msgRef !== undefined ? { msgRef } : {}) });
+    if (this.rejectWith !== null) return { ok: false, error: this.rejectWith };
     return { ok: true };
   }
   stop(): void { this.started = false; }
@@ -2219,5 +2222,110 @@ describe('cr-1460 图片张数上限', () => {
       vi.unstubAllGlobals();
       await h.dispose();
     }
+  });
+});
+
+describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 ≠ 发送成功）', () => {
+  /** 走完「入站 → 绑 run → 终稿」并把终稿触发出去 */
+  async function settle(h: Harness, text: string, run = 'run-r'): Promise<void> {
+    h.adapter.onMessage!(MSG());
+    await new Promise((r) => setTimeout(r, 50));
+    const conv = h.svc.pairingOf('qqb-m-1')!.conversationId;
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: conv, run, meta: { inboundRequestId: 'qqb-m-1' } }] } } });
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run, text }] } } });
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  function outboundRows(conv: string): Array<{ payload: { part?: number } }> {
+    const f = path.join(ROOT, 'reception', 'delegations', conv, 'messages.jsonl');
+    if (!fs.existsSync(f)) return [];
+    return fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.payload?.direction === 'out');
+  }
+
+  it('终稿被平台拒收（{ok:false}）→ 条目留在 completed、不记出向账、不冒充 sent', async () => {
+    const h = await boot();
+    try {
+      h.adapter.rejectWith = 'sendC2C 400 msg id expired';
+      await settle(h, '这是回复');
+      expect(h.adapter.sent).toHaveLength(1); // 确实尝试发了
+      const rec = h.svc.pairingOf('qqb-m-1')!;
+      expect(rec.status).toBe('completed'); // 此前：被标 sent
+      expect(rec.sentAt).toBeUndefined();
+      expect(outboundRows(rec.conversationId)).toHaveLength(0); // 此前：记了 delivered:true
+    } finally { await h.dispose(); }
+  });
+
+  it('分片中途被拒 → 整段视为未送达（不记任何出向行），状态留 completed', async () => {
+    const h = await boot({ maxReplyChars: 10 });
+    try {
+      // 第 1 片成功、第 2 片被拒
+      let n = 0;
+      h.adapter.send = async (to, text, msgRef) => {
+        h.adapter.sent.push({ to: to.id, text, ...(msgRef !== undefined ? { msgRef } : {}) });
+        n += 1;
+        return n === 1 ? { ok: true } : { ok: false, error: 'sendC2C 429 rate limited' };
+      };
+      await settle(h, '0123456789abcdefghij');
+      expect(h.adapter.sent).toHaveLength(2);
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('completed');
+      expect(outboundRows(h.svc.pairingOf('qqb-m-1')!.conversationId)).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('拒收后平台恢复 → reply 补发正常送达并记账（无脏状态残留）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.rejectWith = 'sendC2C 500';
+      await settle(h, '第一次', 'run-a');
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('completed');
+      h.adapter.rejectWith = null;
+      const r = await h.svc.replyToSource('qqb-m-1', '补发的回复');
+      expect(r.ok).toBe(true);
+      expect(h.adapter.sent.at(-1)?.text).toBe('补发的回复');
+      expect(outboundRows(h.svc.pairingOf('qqb-m-1')!.conversationId)).toHaveLength(1);
+    } finally { await h.dispose(); }
+  });
+
+  it('reply 工具：平台拒收 → ok:false + 平台原文，不记出向账、不计频控', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      h.adapter.rejectWith = 'sendC2C 403 forbidden';
+      const r = await h.svc.replyToSource('qqb-m-1', ' hi');
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain('403 forbidden');
+      expect(outboundRows(h.svc.pairingOf('qqb-m-1')!.conversationId)).toHaveLength(0);
+      // 频控计数不消耗（没发出去不算一次 reply）：首次成功 reply 后 remaining 应仍是 上限-1
+      h.adapter.rejectWith = null;
+      const r2 = await h.svc.replyToSource('qqb-m-1', '真正发出去的');
+      expect(r2.ok).toBe(true);
+      const r3 = await h.svc.replyToSource('qqb-m-1', '第二次');
+      expect((r3.result as { remaining: number }).remaining).toBe((r2.result as { remaining: number }).remaining - 1);
+    } finally { await h.dispose(); }
+  });
+
+  it('notify：平台拒收 → ok:false 带原因（主动消息无被动锚，被拒是常态）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.rejectWith = 'sendC2C 400 active message quota exhausted';
+      const r = await h.svc.notifySend({ channel: 'qq', openid: 'u1', text: '主动通知' });
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain('quota exhausted');
+    } finally { await h.dispose(); }
+  });
+
+  it('过期告知被拒 → 只记日志不抛（sweep 不因拒收中断，其他条目照常过期）', async () => {
+    const h = await boot({ receptionTimeoutMs: 1 });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'e1' }));
+      h.adapter.onMessage!(MSG({ msgId: 'e2' }));
+      await new Promise((r) => setTimeout(r, 60));
+      h.adapter.rejectWith = 'sendC2C 400';
+      (h.svc as unknown as { sweepExpired(): void }).sweepExpired();
+      await new Promise((r) => setTimeout(r, 40));
+      expect(h.svc.pairingOf('qqb-e1')?.status).toBe('expired');
+      expect(h.svc.pairingOf('qqb-e2')?.status).toBe('expired');
+      expect(h.adapter.sent.length).toBeGreaterThanOrEqual(2);
+    } finally { await h.dispose(); }
   });
 });

@@ -302,6 +302,22 @@ export class InboundService extends Service {
     return Date.now() - sentAt < PASSIVE_WINDOW_MS ? source.msgRef : undefined;
   }
 
+  /**
+   * 逐片发送并检查 SendResult.ok（cr-1463）。适配器契约是「失败不抛——
+   * 由调用方决定重试/记日志」，但此前 6 处调用都只 catch 异常、不读 ok：
+   * 平台拒收（超窗主动消息 4xx 等）返回 {ok:false} 后调用方照样 markSent
+   * + 账本记 delivered——用户零回复、日志零痕迹。统一在此把 {ok:false}
+   * 转为抛错，让各调用点的 try/catch 真正能兜住；error 带片序与平台原文。
+   */
+  private async sendParts(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined): Promise<void> {
+    for (let i = 0; i < parts.length; i++) {
+      const r = await rt.adapter.send({ id: openid }, parts[i]!, ref);
+      if (!r.ok) {
+        throw new Error('通道 ' + rt.cfg.id + ' 发送第 ' + (i + 1) + '/' + parts.length + ' 片被拒：' + (r.error ?? '适配器未给出原因'));
+      }
+    }
+  }
+
   constructor(ctx: Context, options: InboundRowOptions) {
     super(ctx, 'inbound');
     this.dataRoot = options.dataRoot;
@@ -495,11 +511,9 @@ export class InboundService extends Service {
     for (const p of affected) {
       const rec = this.table.get(p.requestId);
       if (rec === undefined) continue;
-      void rt.adapter.send(
-        { id: rec.source.openid },
-        '通道已停用，正在进行的任务已中止。恢复后请重新发送需求。',
-        this.passiveRefOf(rec.source, rec.createdAt),
-      ).catch(() => { /* 停用中发送失败可接受（尽力告知） */ });
+      // 尽力告知——失败可接受但要留痕（cr-1463：此前 {ok:false} 连日志都没有）
+      void this.sendParts(rt, rec.source.openid, ['通道已停用，正在进行的任务已中止。恢复后请重新发送需求。'], this.passiveRefOf(rec.source, rec.createdAt))
+        .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 停用告知发送失败：' + (err instanceof Error ? err.message : String(err))); });
     }
     this.table.expireChannel(rt.cfg.id);
     for (const p of affected) this.replyCounts.delete(p.requestId);
@@ -1185,24 +1199,28 @@ export class InboundService extends Service {
     }
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     const ref = this.passiveRefOf(source, this.table.get(requestId)?.createdAt ?? 0);
+    // cr-1463：发送全部成功后才记账/终态——失败则条目留在 completed（不
+    // 冒充 sent），出向账本不记（账本 = 通信事实，没发出去就没事实）。
+    // 日志带平台原文（适配器 error），否则拒收原因无处可查。
     try {
-      // cr-1449 逐片记账：此前整段一行（10720 字 8 片只记 1 行合并文本）——
-      // 账本失真（审计读不到实际分片/字长分布）。片 = 通信事实的最小单位
-      //（平台 5 条被动上限按片计），逐片落行（payload 带序号/总数，供联查）。
-      let idx = 0;
-      for (const part of parts) {
-        idx++;
-        await rt.adapter.send({ id: source.openid }, part, ref);
-        void this.recordChannelOutbound(rt, this.convOfRecord(this.table.get(requestId)), source.openid, part, requestId,
-          { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
-      }
-      this.table.markSent(requestId);
-      this.replyCounts.delete(requestId);
-      this.lastReplyText.delete(requestId);
-      this.persist();
+      await this.sendParts(rt, source.openid, parts, ref);
     } catch (err: unknown) {
       this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+      return;
     }
+    // cr-1449 逐片记账：此前整段一行（10720 字 8 片只记 1 行合并文本）——
+    // 账本失真（审计读不到实际分片/字长分布）。片 = 通信事实的最小单位
+    //（平台 5 条被动上限按片计），逐片落行（payload 带序号/总数，供联查）。
+    let idx = 0;
+    for (const part of parts) {
+      idx++;
+      void this.recordChannelOutbound(rt, this.convOfRecord(this.table.get(requestId)), source.openid, part, requestId,
+        { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
+    }
+    this.table.markSent(requestId);
+    this.replyCounts.delete(requestId);
+    this.lastReplyText.delete(requestId);
+    this.persist();
   }
 
   /**
@@ -1225,7 +1243,7 @@ export class InboundService extends Service {
     const text = this.interactionText(record);
     if (text !== '') {
       // 交互可能在数分钟后才开启——同样受被动窗口约束
-      void rt.adapter.send({ id: rec.source.openid }, text, this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
+      void this.sendParts(rt, rec.source.openid, [text], this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
         this.ctx.logger.warn('[inbound] ask 转发失败：' + (err instanceof Error ? err.message : String(err)));
       });
     }
@@ -1264,7 +1282,8 @@ export class InboundService extends Service {
         // 无法判定 → 不答（保持挂起；提示用户重答）
         const rt0 = this.runtimes.get(cfg.id);
         if (rt0 !== undefined) {
-          void rt0.adapter.send({ id: msg.from.id }, '没听懂你的答复——请回复「同意」或「拒绝」。', msg.msgId).catch(() => { /* 回执失败不阻断 */ });
+          void this.sendParts(rt0, msg.from.id, ['没听懂你的答复——请回复「同意」或「拒绝」。'], msg.msgId)
+            .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 答复回执发送失败：' + (err instanceof Error ? err.message : String(err))); });
         }
         return true; // 已消费本条（不另起判定 run）
       }
@@ -1282,7 +1301,8 @@ export class InboundService extends Service {
     this.persist();
     const rt = this.runtimes.get(cfg.id);
     if (rt !== undefined) {
-      void rt.adapter.send({ id: msg.from.id }, '已收到你的答复，继续处理中…', msg.msgId).catch(() => { /* 回执失败不阻断 */ });
+      void this.sendParts(rt, msg.from.id, ['已收到你的答复，继续处理中…'], msg.msgId)
+        .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 答复回执发送失败：' + (err instanceof Error ? err.message : String(err))); });
     }
     return true;
   }
@@ -1331,7 +1351,9 @@ export class InboundService extends Service {
         const text = isReception
           ? '这条消息没能及时处理（超时）。可以把你的需求再发一次，或说得更具体些。'
           : '这个任务处理超时了（超过 ' + Math.round(rt.cfg.pendingTimeoutMs / 60000) + ' 分钟未完成）。可以发「继续」让我重新检查，或重新描述需求。';
-        void rt.adapter.send({ id: e.source.openid }, this.outboundText(text), e.source.msgRef).catch((err: unknown) => {
+        // cr-1463：过期告知恒带原 msgRef（即便已超窗——这是最后一次尝试，
+        // 被拒即记日志，不再有后续兜底）
+        void this.sendParts(rt, e.source.openid, [this.outboundText(text)], e.source.msgRef).catch((err: unknown) => {
           this.ctx.logger.warn('[inbound] 过期告知发送失败：' + (err instanceof Error ? err.message : String(err)));
         });
       }
@@ -1948,7 +1970,7 @@ export class InboundService extends Service {
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     const ref = this.passiveRefOf(rec.source, rec.createdAt);
     try {
-      for (const part of parts) await rt.adapter.send({ id: rec.source.openid }, part, ref);
+      await this.sendParts(rt, rec.source.openid, parts, ref); // cr-1463：ok:false 也走此 catch
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
@@ -1992,7 +2014,7 @@ export class InboundService extends Service {
     }
     const parts = splitText(plainify(this.outboundText(input.text)), rt.cfg.maxReplyChars);
     try {
-      for (const part of parts) await rt.adapter.send({ id: openid }, part);
+      await this.sendParts(rt, openid, parts, undefined); // cr-1463：主动消息（notify 恒无被动锚）
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
@@ -2041,7 +2063,7 @@ export class InboundService extends Service {
     if (rt === undefined) return { ok: false, error: '通道未运行：' + channelId };
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     try {
-      for (const part of parts) await rt.adapter.send({ id: openid }, part);
+      await this.sendParts(rt, openid, parts, undefined); // cr-1463
       return { ok: true };
     } catch (err: unknown) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
