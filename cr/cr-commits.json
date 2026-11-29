@@ -1,6 +1,6 @@
 {
- "scannedHead": "e2fb61d4b394f72ca177bf5e789db0106cc24ff3",
- "generatedAt": "2026-11-29T03:00:57.307Z",
+ "scannedHead": "f213183eb5babee808c14794ef1dbf164c6d420b",
+ "generatedAt": "2026-11-29T09:21:27.744Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6458,6 +6458,11 @@
     "sha": "5d334a3d7bd9b1dc208f92803b90bc67f464f0be",
     "date": "2026-11-22",
     "subject": "feat(skill): cr-1249 技能目录注入改造——<available_skills> 移出 system prompt（SKILLS 段退役，位号不回收），before-run 指纹注入（datetime/env-pulse 同构：变化才注 + .anchors 私有判重）+ catalog 七用例（src 实现随 cr-1251 注入面单写一并提交）"
+   },
+   {
+    "sha": "960fd9d94fb0ab12371c28d13ddfcee2902fab78",
+    "date": "2026-11-29",
+    "subject": "fix(skill): cr-1451 直接调用 load_skill 也走注入链——after-execute 的 runCodeSubcall 门只放 run_code 子调用（cr-1251 设计面向），判定会话等直调面被漏：load_skill 返回值轻量化后（正文不进返回值），直接调用 = 只看到 status:injected 卡片、正文从未进上下文（实测：判定者加载手册成功但账本无 skill 正文行）。去门：直接调用同走 pending 登记 → before-step 注入 + 收束落账（全链现成）；+ 回归锁（无 runCodeSubcall 标记 → pending 登记）"
    }
   ],
   "1252": [
@@ -6902,6 +6907,11 @@
     "sha": "d21bd5b5117e3476e744b1920ae4b496b4bd0264",
     "date": "2026-11-26",
     "subject": "docs(webui): cr-1332 IM 白名单方案立项 + 交接档（排除法根因分析 + 打标写面/读侧裁决 + 实施入口）"
+   },
+   {
+    "sha": "396faafe5d999c86683b21412fc441bcbba41b3d",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1447 通道端账结构化——入向/出向行弃 content 前缀（「[入] 昵称: …」「[出→openid…] …」无契约依据的非结构化写法），改走 LedgerRow 既有结构面：delivered 标记（cr-1332 IM 投递词）+ payload 方向与平台数据（channel/platform/openid/昵称/平台消息 id/direction/trigger），content = 纯通信原文。读面收益：IM 视图可按 delivered 过滤通信行、平台字段可联查、原文不再被前缀污染"
    }
   ],
   "1334": [
@@ -7110,6 +7120,11 @@
     "sha": "cd17b51ff24a753655737ab220fedf05a9b97148",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1441 判定投递信封 broadcast 抑制 postReply——判定终稿消费者是宿主终稿捕获（配对表命中→outbound 回发），不是端点；无此标记则判定 run 收束时 postReply to=host（邮局无 host 收信面）→ ensureAgent(host) 拉起拒绝+发件箱滞留+回执错投（实测日志：to=host 滞留信封反复触发拒绝、01a224ab 名册污染 [host,tester]、admin 壳信封处理失败 uuid 登记冲突）。dispatch 信封保留 replyTo+replyConversation（回前台机制——前台感知任务完成是设计行为）"
+   },
+   {
+    "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
    }
   ],
   "1442": [
@@ -7117,6 +7132,11 @@
     "sha": "ab759e9e39a7c8fbcb30575edd28742396aaf8b0",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1442 steer 并入补全——dispatchContinue 的 steer 形态此前不传 mergedInto（配对表核心库早已支持随主同生共死），导致孤儿 pending：steer 注入活跃 run 不会再有 run-started 帧 → runId 永不行绑定 → 终稿按 (conv,runId) 精确命中失败 → 条目永挂到 pendingTimeout 超时（实测：三次复测的 steer 条目目标 run 早已 run-end 仍 pending、用户会收到假超时提示）。修：steer 登记取目标会话活跃 pending 作并入主（不链式/必须存在由核心库校验）；无主则拒并提示改用 next-turn + 回归锁 2 用例"
+   },
+   {
+    "sha": "d05aab1f0fa0c4448104b323116f7474cad67e77",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1442~1445 索引补登记（提交 message 引用与索引对账）"
    }
   ],
   "1443": [
@@ -7138,6 +7158,128 @@
     "sha": "d1ffa1ad7c7ee30880676d927e69193ae08f0b53",
     "date": "2026-11-29",
     "subject": "fix(qqbot): cr-1445 msg_seq 按 msg_id 递增——QQ 官方被动回复以 (msg_id, msg_seq) 去重，恒 msg_seq:1 时同一入站消息的多个分片/多次回复只有第一条真正送达（实测：连续回话测试用户只收到 1 条回执，通道端账却记了 4 条出向）。主动消息（无 msg_id）不受影响。附官方 5 条/4.2 分钟窗口上限注释 + nextMsgSeq 单测"
+   }
+  ],
+  "1446": [
+   {
+    "sha": "aa06c1389c0fa09ea9b49d622430a2cc5751c2bb",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1446~1451 索引登记（digest/工作区挂靠/逐片记账/结构化账/手册红线措辞——commit 引用与索引对账）"
+   },
+   {
+    "sha": "ad22a20f5060338d9528ceb4afea3e7c31fe63db",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1446 DSML 裸文本三重防线——① 出口拦截：sendOutbound/replyToSource 识别 DSML 工具标记文本（模型试图调工具但解析失败的症状漏出）不当终稿发用户（实测：发件箱滞留信封被错误转投 → 判定终稿捕获把 DSML 当终稿回发 QQ）② post-office 保留字端点不拉起：to=host/user/@ 的 ensureHook 恒拒却每轮 flush 重投（实测 6 封判定回信积压循环刷屏「拉起拒绝」）③ 存量清理：to=host 滞留信封废弃（保留字端点无收信面，永不可达）+ 回归锁 2 用例"
+   }
+  ],
+  "1447": [
+   {
+    "sha": "396faafe5d999c86683b21412fc441bcbba41b3d",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1447 通道端账结构化——入向/出向行弃 content 前缀（「[入] 昵称: …」「[出→openid…] …」无契约依据的非结构化写法），改走 LedgerRow 既有结构面：delivered 标记（cr-1332 IM 投递词）+ payload 方向与平台数据（channel/platform/openid/昵称/平台消息 id/direction/trigger），content = 纯通信原文。读面收益：IM 视图可按 delivered 过滤通信行、平台字段可联查、原文不再被前缀污染"
+   }
+  ],
+  "1448": [
+   {
+    "sha": "8302ecfc0efef1d7600070c27cb7bcfd1fde890e",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1448 工作区可选面接单源——workspacesOf/workspacesView 读 meta/workspaces.json（与 WebUI 同一份清单，逐 run 现读免重启），workspaceMenu 转为白名单收窄（缺省不限）；conversations 读面带 workspaces 清单（判定者按 name 选、按 id 传参）；dispatch 工具 workspace 描述指向该清单。壳侧 conversationWorkspaceRoot 已按 session.json workspaceId 挂载沙箱根——链路闭环"
+   },
+   {
+    "sha": "5f7c2d217498de8efa8a0421f6c26e435f5ca619",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1448 分派工作区挂靠——dispatch new 可带 workspace 参数（与 WebUI 发起会话同一条链：session.register → session.json workspaceId）。① singles-row register handler 接 workspaceId（optStr 落 meta，与 singles/create 同形）② dispatch 工具 schema 加 workspace + executeDispatch 白名单校验（通道配置 workspaceMenu 预定义可选项，未配置时带参即拒并提示）③ dispatchNew 透传 workspaceId → register 载荷 + workspaceMenuOf 读面 + 回归锁 3 用例"
+   }
+  ],
+  "1449": [
+   {
+    "sha": "55d0882f5b82e643d2e97cff922fcf06b39e5d6b",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1449 出向账逐片记账——sendOutbound/replyToSource/notify 三处出向的分片循环外只记一行整段（实测 10720 字 8 片只落 1 行合并文本），账本读不到实际分片数/字长分布（平台 5 条被动上限按片计——审计与限频排查双失真）。改逐片落行：content=片文本、payload{part,parts,fullLength} 联查键 + 回归锁（20 字/10 上限 → 2 片 2 行）"
+   }
+  ],
+  "1450": [
+   {
+    "sha": "df306182b4fb9d70033eca03fcf754d0308b8a6f",
+    "date": "2026-11-29",
+    "subject": "docs(inbound): cr-1450 判定者提示补 digest 判据——长报告/长清单类任务（整理、汇总、分析）dispatch{new, digest:true}；收到【摘要任务】信封按指令执行"
+   },
+   {
+    "sha": "69edcccbf6ec0762a8ae4e8e143d65d7eba656e7",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1450 digest 摘要出口——dispatch new 可带 digest:true（预期长报告/长清单时）：worker 终稿不直接回发用户（防 8 片碎片轰炸 + QQ 5 条被动上限截断——实测 10720 字终稿用户只收到前 5 片），改投判定会话「摘要任务」信封（全文 + 指令：≤300 字、全文指引、用户口吻），判定者 reply 出向（锚定原入站来源）→ digesting 索引收口。兜底三层：通道停/邮局缺席/投递失败退直发；摘要 10 分钟超时 sweepDigesting 直发通知；失败文案可读。PairingRecord.digest + SettleOutcome.digest + 回归锁"
+   }
+  ],
+  "1451": [
+   {
+    "sha": "960fd9d94fb0ab12371c28d13ddfcee2902fab78",
+    "date": "2026-11-29",
+    "subject": "fix(skill): cr-1451 直接调用 load_skill 也走注入链——after-execute 的 runCodeSubcall 门只放 run_code 子调用（cr-1251 设计面向），判定会话等直调面被漏：load_skill 返回值轻量化后（正文不进返回值），直接调用 = 只看到 status:injected 卡片、正文从未进上下文（实测：判定者加载手册成功但账本无 skill 正文行）。去门：直接调用同走 pending 登记 → before-step 注入 + 收束落账（全链现成）；+ 回归锁（无 runCodeSubcall 标记 → pending 登记）"
+   },
+   {
+    "sha": "26966b2a5b4ce11653c8e3b854618ca538bbdf88",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1451 判定会话工具面补 load_skill——工作区手册 skill 以技能目录注入（ac-skill before-run 扫会话工作区约定目录），但正文须经 load_skill 拉取；receptionTools 固化清单原只有 dispatch/conversations/reply/notify，加载入口被吃掉（手册看得到卡片打不开）。DEFAULT_RECEPTION_TOOLS + 线上通道配置 + 已固化会话快照三处补齐；load_skill 为只读加载器，不进 WORK_ROWS 低权判据"
+   },
+   {
+    "sha": "041f65c1e61d30d2d0499038aa3277cc8f179280",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1451 存量判定会话挂靠补漏——receptionConvOf 的 existing 分支用 runtimes 查 cfg，但通道装配期 runtimes 尚未 set 本通道（startChannel 内先铸会话后装表）→ cfg 恒 undefined → hook 早退，存量判定会话永不挂靠（线上实测：判定会话无 session.json）。改与新增分支同款：cfg 参数优先、表查兜底；+ 存量路径回归锁（预置 reception-convs.json 升级前 uuid → 补登记复用同 uuid）"
+   },
+   {
+    "sha": "4ef47332ca5d308306a488c28c2351dc368bfc86",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1451 判定会话挂靠工作区（手册 skill 跟工作区走——切判定 Agent 不丢）——通道配置 receptionWorkspace: 工作区 id；铸判定会话（含存量幂等补挂）经 session.register 带 workspaceId（与 WebUI/dispatch new 同链）。skill 注入链自动生效：conversationWorkspaceRoot → discoverWorkspaceSkills 扫工作区约定目录（skills/.claude/skills）。进程内 Set 防抖（每 uuid 一次 RPC，不依赖受理方幂等）。沙箱允许根同受约束。+ 用户环境落地：reception-handbook 工作区 + 手册 skill（四步链路/决策树/dispatch 文本模板/事前输出约束/摘要兜底）"
+   }
+  ],
+  "1452": [
+   {
+    "sha": "617a93569e2c6997e0395b01f9cf30bd2c4e1a21",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1452 登记"
+   },
+   {
+    "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
+   }
+  ],
+  "1453": [
+   {
+    "sha": "243bc7d249b8bb4cb6764e9dcd615672f0406598",
+    "date": "2026-11-29",
+    "subject": "docs(inbound): cr-1453 判定者能力面章节（读面/写面/执行面三档 + 改法与已知边界）+ CR 登记"
+   },
+   {
+    "sha": "77b0fc2ffd1823da234cf442ffedf89716bca1b7",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1453 判定者能力面补全（读面为主，禁执行面）——① read_conversation：跨域会话完整历史分页读（重定向表单源解析 reception 真身 + agent 域扫描）+ 标题 + 最近 run 收束态；② search_history：跨会话正则检索（mtime 新→旧 + 候选上限，防全库扫描）；③ dispatch_status：分派/任务状态（verdict: running/stalled/done/failed/not_started/settled_unrecorded/expired，含 run.finish）；④ workspace_stat：限定已登记工作区的路径存在性侦察（不做全盘探测）；⑤ conversations 补 Agent 名册忙闲 + 会话标题 + 两段式扫描（先 stat 排序后只读前 N 尾部，全库 860MB→157ms）；⑥ 入站幂等补齐：平台 msgId 缺席时按内容指纹 10 分钟窗去重（含跨桶边界）；⑦ toolsOverride：receptionTools 配置即快照（治「改配置需手清快照」）；⑧ DEFAULT_RECEPTION_TOOLS 加读面四工具 + memory_write/memory_grep（记忆只写判定者自己的时间线）；手册同步读面工具箱与 verdict 判据表"
+   }
+  ],
+  "1454": [
+   {
+    "sha": "4eedfe25f5d1f55e41e72aeb88ef3f1151bda8f0",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1454 判定读面时序标注——入向正文落三时刻（平台接收/首次受理/本次投递，YYYY-MM-DD 周X HH:mm:ss +HH:MM 带秒带偏移）+ 补投判据行；pending 分派表带绝对受理时刻 + 相对年龄（长挂项可与外部事件对时）；信封 meta 带 receivedAt/deliveredAt；通道配置 timezone（缺省 settings.timers.timezone，不用进程本地 TZ）；+ 9 用例（时区/跨日/缺席显式说明/补投标注/pending 绝对时刻）"
+   }
+  ],
+  "1455": [
+   {
+    "sha": "f213183eb5babee808c14794ef1dbf164c6d420b",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1456 合并缓冲持久性——cr-1455 的 1.2s 内存窗口在强杀/断电时丢消息（自制新风险）：① 正文先落盘 meta/inbound-buffer.json（同步原子写）再登记配对；② 投递成功才出盘（此前先出盘再投，优雅退出时异步 dispatch 未完成则消息既不在盘也未投出）；③ 启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃、配对缺席补登记；④ 恢复投递 0 延迟 + 正文标注「崩溃恢复补投」；⑤ SIGKILL 真机实验（experiments/cr1456：强杀进程 → 重启后 1 次合并投递、3 条正文齐、requestId 无重复、盘清空）+ 4 条回归锁；文档 §9.6 持久性边界与退出路径矩阵 + 用户裁决记录"
+   },
+   {
+    "sha": "841b5af986123360d1c4615afe45ce50cd5c764d",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1455 合并投递（防连发冲垮判定会话）——同用户 1.2s 窗内多条合并为一次判定投递：合并只在投递面（每条仍独立登记配对表/通信账/幂等键，requestId 与逐条时间戳全保留），上限 5 条超出 0ms 转下一批，通道停止/重载 flush 缓冲不吞消息，userIsolation 按 openid 分桶不跨用户合并；配套 run-started 批量绑定（meta.inboundRequestIds）+ settleRun 批次收口（batchClosed，防余条挂到超时）；正文给合并判定须知（同话题合并/异话题分派/闲聊合并回复/逐条判重）；config mergeWindowMs·mergeMax（0=关闭）；+7 用例（合并/上限转批/窗口外不合并/须知在场/跨用户不合并/批次收口/单条无 batchClosed）"
+   }
+  ],
+  "1456": [
+   {
+    "sha": "f213183eb5babee808c14794ef1dbf164c6d420b",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1456 合并缓冲持久性——cr-1455 的 1.2s 内存窗口在强杀/断电时丢消息（自制新风险）：① 正文先落盘 meta/inbound-buffer.json（同步原子写）再登记配对；② 投递成功才出盘（此前先出盘再投，优雅退出时异步 dispatch 未完成则消息既不在盘也未投出）；③ 启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃、配对缺席补登记；④ 恢复投递 0 延迟 + 正文标注「崩溃恢复补投」；⑤ SIGKILL 真机实验（experiments/cr1456：强杀进程 → 重启后 1 次合并投递、3 条正文齐、requestId 无重复、盘清空）+ 4 条回归锁；文档 §9.6 持久性边界与退出路径矩阵 + 用户裁决记录"
    }
   ]
  }

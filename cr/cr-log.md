@@ -1474,5 +1474,5 @@
 - 【cr-1453 2026-11-29 判定者能力面补全（读面）：read_conversation/search_history/dispatch_status/workspace_stat 宿主读面四工具 + memory_write/memory_grep；conversations 名册忙闲与标题、两段式扫描（860MB→157ms）；入站内容指纹幂等；toolsOverride 配置即快照】
 - 【cr-1454 2026-11-29 判定读面时序标注：入向消息正文带 平台接收/首次受理/本次投递 三时刻（带秒与时区偏移）+ 补投判据行；pending 表带绝对受理时刻 + 相对年龄；信封 meta 带 receivedAt/deliveredAt；通道配置 timezone（缺省 settings.timers.timezone）】
 - 【cr-1455 2026-11-29 入向合并投递：同用户 1.2 秒窗内多条合并为一次判定投递（上限 5，超出 0ms 转下一批）；逐条 requestId/时间戳保留；run-started 批量绑定 + settleRun 批次收口（防「判完还在飞」）；通道停止时 flush 缓冲不吞消息；配置 mergeWindowMs/mergeMax】
-- 【cr-1456 2026-11-29 合并缓冲持久性收口：正文先落盘（meta/inbound-buffer.json，同步原子写）再登记配对；投递成功才出盘（此前先出盘再投——优雅退出时异步 dispatch 未完成即双失）；启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃；恢复投递 0 延迟且正文标注「崩溃恢复补投」；SIGKILL 实验实证 3 条不丢不重。另：用户裁决合并窗口保持全局 1.2s（不拆首条即时）】
+- 【cr-1456 2026-11-29 合并缓冲持久性：正文先落盘再登记配对、投递成功才出盘、启动期 recoverBuffers 重投；SIGKILL 实验实证不丢不重；用户裁决合并窗口保持全局 1.2s（详见 cr/logs/cr-1456.md）】
 
