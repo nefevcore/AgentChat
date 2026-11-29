@@ -2200,3 +2200,24 @@ describe('cr-1460 判定投递带图片多模态附件', () => {
     }
   });
 });
+
+describe('cr-1460 图片张数上限', () => {
+  it('单批 >5 张 → 只挂 5 张多模态，余下明示（不静默丢）', async () => {
+    const h = await boot();
+    try {
+      const png = Buffer.from('89504E470D0A1A0A', 'hex');
+      vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) }));
+      const atts = Array.from({ length: 8 }, (_, i) => ({ kind: 'image' as const, url: 'https://x/' + i + '.png', mime: 'image/png' }));
+      h.adapter.onMessage!(MSG({ text: '', msgId: 'img-many', attachments: atts }));
+      await new Promise((r) => setTimeout(r, 200));
+      const env = h.po.dispatched[0] as { payload: { text: string; attachments?: unknown[] } };
+      expect(env.payload.attachments).toHaveLength(5);
+      // 超过上限的部分明说（判定者要知道有图没附上）
+      expect(env.payload.text).toContain('另有 3 张图未附多模态');
+      expect(env.payload.text).toContain('单批上限 5 张');
+    } finally {
+      vi.unstubAllGlobals();
+      await h.dispose();
+    }
+  });
+});

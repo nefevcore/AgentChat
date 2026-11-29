@@ -112,6 +112,14 @@ export interface LowPrivilegeCheck {
  */
 /** 内容指纹幂等窗（cr-1453：平台消息 id 缺席时的去重窗口） */
 const CONTENT_DEDUPE_MS = 10 * 60_000;
+
+/**
+ * 判定投递单批图片附件上限（cr-1460）：判定者只为「认出是什么/交给谁」看图，
+ * 张数一多就变成图像分析会话——且 attachments 会随每次回放重进上下文。
+ * 超出部分只在 [图片] 段列落盘路径（可引用），不挂多模态。
+ * 5 = 与 ac-fs-tools read_image 单次注入上限同口径。
+ */
+const MAX_JUDGE_IMAGES = 5;
 /**
  * 合并投递窗口（cr-1455）：缺省 1.2 秒——够吸收连发/刷屏（实测连发间隔
  * 多在 200~800ms），又短到用户无感（平台侧 2 秒内到达的延迟不可感知）。
@@ -826,18 +834,27 @@ export class InboundService extends Service {
     // readDeny，故多模态直挂是唯一真正可用的路径。
     const imageNotes: string[] = [];
     const imageAttachments: Array<{ kind: 'image'; ref: string; mime: string; detail: 'low' }> = [];
+    let skippedImages = 0;
     for (const item of batch) {
       const msg = item.msg;
       if (msg.attachments === undefined || !msg.attachments.some((a) => a.kind === 'image')) continue;
       const saved = await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId));
       imageNotes.push(saved.text);
       for (const img of saved.images) {
-        // detail: low——判定者只需认出"这是什么/该交给谁"，不需要逐像素细节；
-        // 低细节档显著压低图片 token（上下文成本是判定会话的主要约束）。
+        if (imageAttachments.length >= MAX_JUDGE_IMAGES) {
+          skippedImages += 1;
+          continue;
+        }
+        // detail: 'low' 是**声明式**的（DeepSeek 无 detail 语义、GLM 忽略）——
+        // 真正压 token 的手段是上面的张数上限。保留字段是为了将来接支持
+        // detail 的 provider 时无需再改投递面。
         imageAttachments.push({ kind: 'image', ref: img.ref, mime: img.mime, detail: 'low' });
       }
     }
-    const text = this.receptionText(rt, batch) + imageNotes.join('');
+    const text = this.receptionText(rt, batch) + imageNotes.join('')
+      + (skippedImages > 0
+        ? '\n（另有 ' + skippedImages + ' 张图未附多模态——单批上限 ' + MAX_JUDGE_IMAGES + ' 张；落盘路径已列出，如需查看请让用户分批重发）'
+        : '');
     // cr-1437 能力面固化：首投带 meta.tools——壳侧 recordSessionOrigin 落快照
     // （首见固化），effectiveConfigOf 合成覆写 config.rows → 判定会话工具面恒
     // 为此清单，与判定者行集无关。快照在场后续投递不再重写（改配置需清快照）。
