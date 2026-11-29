@@ -147,7 +147,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_INBOUND',
-          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, lane:"next-step"}；② 同目标新任务 → dispatch{continue, lane:"next-turn"}；③ 异目标新任务 → dispatch{new}（暂未接入，遇到时告知用户稍后支持）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。',
+          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, lane:"next-step"}；② 同目标新任务 → dispatch{continue, lane:"next-turn"}；③ 异目标新任务 → dispatch{new}（暂未接入，遇到时告知用户稍后支持）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。预期产出长报告/长清单的任务（整理、汇总、分析类）→ dispatch{new, digest: true}：worker 终稿会先回到你这里，产出 ≤300 字摘要（带全文/文件指引）再 reply 发给用户。收到【摘要任务】信封时按其指令执行。',
           gate: { toolsAny: ['dispatch'], agents: gate.agents },
         }],
         executor: (_c, args, identity: HostToolIdentity) => executeDispatch(svc, args, identity),
