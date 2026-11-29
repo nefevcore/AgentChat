@@ -1857,3 +1857,65 @@ describe('cr-1453 入站幂等（内容指纹兜底）', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1454 判定投递时序标注', () => {
+  it('首投：正文含 平台接收/首次受理/本次投递 三行 + 时区偏移', async () => {
+    const h = await boot();
+    try {
+      const msg = MSG();
+      h.adapter.onMessage!(msg);
+      await new Promise((r) => setTimeout(r, 60));
+      const env = h.po.dispatched[0] as { payload: { text: string; meta: Record<string, unknown> } };
+      const text = env.payload.text;
+      expect(text).toContain('[时间] 平台接收 ');
+      expect(text).toContain('首次受理 ');
+      expect(text).toContain('本次投递 ');
+      // 格式：YYYY-MM-DD 周X HH:mm:ss +HH:MM
+      expect(text).toMatch(/\d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}/);
+      expect(text).toContain('（与首次受理同一时刻）');
+      // meta 双时间戳（壳侧补投声明与审计用）
+      expect(typeof env.payload.meta.deliveredAt).toBe('number');
+      expect(env.payload.meta.receivedAt).toBe(msg.at);
+    } finally { await h.dispose(); }
+  });
+
+  it('通道配 timezone → 标注按该时区（非进程本地）', async () => {
+    const h = await boot({ timezone: 'UTC' });
+    try {
+      // 平台接收 = 固定时刻，便于断言偏移
+      const at = Date.UTC(2026, 10, 29, 8, 40, 23);
+      h.adapter.onMessage!(MSG({ at }));
+      await new Promise((r) => setTimeout(r, 60));
+      const text = (h.po.dispatched[0] as { payload: { text: string } }).payload.text;
+      expect(text).toContain('平台接收 2026-11-29 周日 08:40:23 +00:00');
+    } finally { await h.dispose(); }
+  });
+
+  it('平台时间戳缺席 → 显式说明（不静默填当前时间）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ at: 0 }));
+      await new Promise((r) => setTimeout(r, 60));
+      const text = (h.po.dispatched[0] as { payload: { text: string } }).payload.text;
+      expect(text).toContain('平台接收 未知（适配器未提供时间戳）');
+    } finally { await h.dispose(); }
+  });
+
+  it('pending 表带绝对受理时刻 + 相对年龄（长挂项可对时）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      // 造一条在飞分派（非判定会话自身）
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '干活' });
+      expect(res.ok).toBe(true);
+      h.po.dispatched.length = 0;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '再来一条' }));
+      await new Promise((r) => setTimeout(r, 60));
+      const text = (h.po.dispatched[0] as { payload: { text: string } }).payload.text;
+      expect(text).toContain('受理于 ');
+      expect(text).toMatch(/受理于 \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2} [+-]\d{2}:\d{2}，/);
+      expect(text).toMatch(/，\d+ 分前|，\d+\.\d 秒前/);
+    } finally { await h.dispose(); }
+  });
+});

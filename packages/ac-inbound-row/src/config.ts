@@ -48,6 +48,12 @@ export interface InboundChannelConfig {
    *  与 WebUI 发起会话时选工作区同一条链（session.json workspaceId）。 */
   workspaceMenu?: string[];
   /**
+   * 时区（cr-1454 时序标注）：判定读面时间戳的格式化时区。缺省沿用
+   * settings〔timers〕.timezone（与 ac-datetime / timer 同词源，cr-1053），
+   * 再缺省 Asia/Shanghai。不用进程本地 TZ——宿主与壳环境可能不同。
+   */
+  timezone?: string;
+  /**
    * 判定会话挂靠工作区（cr-1451）：判定会话（reception）本身挂靠的工作区 id。
    * 手册 skill 放该工作区约定目录（skills/ 或 .claude/skills/）——skill 跟
    * 工作区走（conversationWorkspaceRoot → discoverWorkspaceSkills），与入住
@@ -104,6 +110,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       : undefined;
     const receptionWorkspace = typeof c.receptionWorkspace === 'string' && c.receptionWorkspace !== ''
       ? c.receptionWorkspace : undefined;
+    const timezone = typeof c.timezone === 'string' && c.timezone !== '' ? c.timezone : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -138,6 +145,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(receptionTools !== undefined && receptionTools.length > 0 ? { receptionTools } : {}),
       ...(workspaceMenu !== undefined && workspaceMenu.length > 0 ? { workspaceMenu } : {}),
       ...(receptionWorkspace !== undefined ? { receptionWorkspace } : {}),
+      ...(timezone !== undefined ? { timezone } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

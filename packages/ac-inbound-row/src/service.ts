@@ -17,6 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
+import { formatAgo, formatSpan, formatStamp, formatStampMinute } from './time.ts';
 import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
 import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from 'ac-inbound-core';
@@ -582,7 +583,17 @@ export class InboundService extends Service {
           // 工具（run_code），快照 rows 的直调工具全被吃掉。
           // cr-1453：toolsOverride 让壳侧快照跟配置走（此前「首见固化」=
           // 改 receptionTools 必须手清快照，能力面更新永远到不了存量会话）
-          meta: { origin: 'inbound', inboundRequestId: requestId, tools: [...tools], toolMode: 'tc-base', toolsOverride: true },
+          // cr-1454：receivedAt（平台时间戳）/ deliveredAt（本次投递）进 meta——
+          // 壳侧补投重放时可对照出「首次 vs 本次」，账本审计也有时间锚。
+          meta: {
+            origin: 'inbound',
+            inboundRequestId: requestId,
+            tools: [...tools],
+            toolMode: 'tc-base',
+            toolsOverride: true,
+            ...(Number.isFinite(msg.at) && msg.at > 0 ? { receivedAt: msg.at } : {}),
+            deliveredAt: Date.now(),
+          },
         },
       }));
     } catch (err: unknown) {
@@ -590,15 +601,53 @@ export class InboundService extends Service {
     }
   }
 
-  /** 判定输入装配（§5.2）：入站正文 + pending 表 + 近期摘要 + 行为约束 */
+  /**
+   * 通道时区（cr-1454）：通道配置 → 全局 settings〔timers〕.timezone →
+   * DEFAULT_TZ（Asia/Shanghai）。与 ac-datetime / timer 同词源。
+   */
+  private tzOf(rt: ChannelRuntime): string {
+    if (rt.cfg.timezone !== undefined) return rt.cfg.timezone;
+    try {
+      const cfgSvc = this.ctx.get('config', false) as { get<T>(k: string, f?: T): T | undefined } | undefined;
+      const global = cfgSvc?.get('settings.timers.timezone');
+      if (typeof global === 'string' && global !== '') return global;
+    } catch { /* config 行缺席 = 用缺省 */ }
+    return 'Asia/Shanghai';
+  }
+
+  /** 判定输入装配（§5.2）：入站正文 + 时序标注 + pending 表 + 行为约束 */
   private receptionText(rt: ChannelRuntime, msg: InboundMessage, requestId: string): string {
     // 只取本通道 + （userIsolation 时）本用户的在飞条目
     // cr-1413：跨通道泄漏；cr-1430：同通道跨用户泄漏（userIsolation 语义被破坏）
     const pending = rt.cfg.userIsolation === true
       ? this.table.pendingSummary(rt.cfg.id, msg.from.id)
       : this.table.pendingSummary(rt.cfg.id);
+    const tz = this.tzOf(rt);
+    const now = Date.now();
+    // 首次受理时刻（配对表 createdAt）——补投场景下与「本次投递」不同值
+    const firstSeen = this.table.get(requestId)?.createdAt ?? now;
+    const redelivered = now - firstSeen > 2_000;
     const lines: string[] = [];
     lines.push('[入向消息 · ' + rt.cfg.id + '] 来自 ' + (msg.from.name !== undefined ? msg.from.name + '(' + msg.from.id + ')' : msg.from.id));
+    // cr-1454 时序标注：判定者的时序基准。三个时刻分开给——
+    //   · 平台接收 = 适配器从平台拿到的时间戳（msg.at；平台侧事实）
+    //   · 首次受理 = 宿主配对表登记时刻（到达本系统的墙钟）
+    //   · 本次投递 = 本信封投进判定会话的时刻（判「这条是不是补投」）
+    // 三者通常只差毫秒；补投/排队/壳重启重投时差异会拉开，故逐项标注。
+    const platAt = Number.isFinite(msg.at) && msg.at > 0 ? msg.at : undefined;
+    lines.push('[时间] 平台接收 ' + (platAt !== undefined ? formatStamp(platAt, tz) : '未知（适配器未提供时间戳）'));
+    lines.push('       首次受理 ' + formatStamp(firstSeen, tz));
+    lines.push('       本次投递 ' + formatStamp(now, tz)
+      + (redelivered
+        ? '（补投：距首次受理已过 ' + formatSpan(now - firstSeen) + '——不是新消息）'
+        : platAt !== undefined && now - platAt > 1_000
+          ? '（平台到投递相隔 ' + formatSpan(now - platAt) + '）'
+          : '（与首次受理同一时刻）'));
+    // 补投判据（cr-1454 要求 2）：宿主不重投同一 requestId（配对表幂等拦截），
+    // 但壳侧 inbox 恢复会把**同一信封**再投一次——正文里的「本次投递」仍是
+    // 首投时刻。故此句给出判据，而不是另存一份重投时间（那要在壳侧插行，
+    // 会破坏「上下文末条 = 当前消息」不变量）。
+    lines.push('       （判补投：若本行时刻明显早于你现在的时间，说明这是恢复重投的旧信封——按 requestId 判重，勿重复分派）');
     lines.push('');
     lines.push(msg.text !== '' ? msg.text : '（纯图片消息，无文字）');
     if (msg.attachments !== undefined && msg.attachments.length > 0) {
@@ -615,8 +664,11 @@ export class InboundService extends Service {
     const visible = shown.filter((p) => !this.isReceptionConversation(rt, p.conversationId));
     lines.push('[pending 分派表] ' + (visible.length === 0 ? '（空——无在飞任务）' : ''));
     for (const p of visible) {
-      const age = Math.round((Date.now() - p.createdAt) / 60000);
-      lines.push('- ' + p.requestId + ' → 会话 ' + p.conversationId + '（' + p.status + '，' + age + ' 分钟前' + (p.dispatchNote !== undefined ? '，' + p.dispatchNote.slice(0, 60) : '') + '）');
+      // cr-1454：绝对时刻 + 相对年龄双给——只有「N 分钟前」时，长时间挂着的
+      // 项无法与外部事件（通道断连/宿主重启/睡眠）对时（实测踩坑）。
+      lines.push('- ' + p.requestId + ' → 会话 ' + p.conversationId + '（' + p.status
+        + '，受理于 ' + formatStampMinute(p.createdAt, tz) + '，' + formatAgo(p.createdAt)
+        + (p.dispatchNote !== undefined ? '，' + p.dispatchNote.slice(0, 60) : '') + '）');
     }
     if (omitted > 0) lines.push('…另有 ' + omitted + ' 条在飞任务（列表上限 ' + PENDING_TABLE_LIMIT + '，如需全量请查 inbound/list）');
     lines.push('');
