@@ -686,6 +686,12 @@ export async function executeRunCode(
             // 同壳子任务 write/pwsh 无卡执行）。宿主 run 的 origin 原样继承——
             // 子调用与宿主同属一个因果链，应答者判定必须同判。
             ...(call.origin !== undefined ? { origin: call.origin } : {}),
+            // 机制 meta 透传（cr-1438 分派门禁）：宿主 run 的投递 meta 原样
+            // 继承——判定会话内 run_code 子调用 dispatch/reply/notify 时，
+            // HostToolIdentity.meta.inboundRequestId 须在场（缺席 = 门禁拒，
+            // 「dispatch 仅在入向判定 run 内可用」）。与 origin 同理：子调用
+            // 与宿主 run 同属一个因果链。
+            ...(call.meta !== undefined ? { meta: call.meta } : {}),
             signal: abortCtl.signal,
             ...(call.access ? { access: call.access } : {}),
             // 子调用标记（实测复盘 #B）：ToolCall 开放词汇面——UI/审计
