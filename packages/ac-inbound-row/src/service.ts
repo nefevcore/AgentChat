@@ -564,8 +564,12 @@ export class InboundService extends Service {
     // pending 表上限（cr-1418）：任务多时不撑爆判定上下文（列表尾部省略）
     const shown = pending.slice(0, PENDING_TABLE_LIMIT);
     const omitted = pending.length - shown.length;
-    lines.push('[pending 分派表] ' + (pending.length === 0 ? '（空——无在飞任务）' : ''));
-    for (const p of shown) {
+    // cr-1444：pending 表排除判定会话自身条目——判定 run 自己的 pending 对它
+    // 不是「在飞任务」（实测：判定者反复把自身条目当待办读，甚至尝试
+    // dispatch{continue} 指向自己再撞自激闸，浪费步数与上下文）
+    const visible = shown.filter((p) => !this.isReceptionConversation(rt, p.conversationId));
+    lines.push('[pending 分派表] ' + (visible.length === 0 ? '（空——无在飞任务）' : ''));
+    for (const p of visible) {
       const age = Math.round((Date.now() - p.createdAt) / 60000);
       lines.push('- ' + p.requestId + ' → 会话 ' + p.conversationId + '（' + p.status + '，' + age + ' 分钟前' + (p.dispatchNote !== undefined ? '，' + p.dispatchNote.slice(0, 60) : '') + '）');
     }
@@ -574,8 +578,14 @@ export class InboundService extends Service {
     // 工具在场性决定提示词（cr-1419 可摘除性）：inbound-face 行被摘时
     // dispatch 不存在——仍教它调 dispatch 只会诱发幻觉/道歉。降级为纯直答。
     lines.push(this.dispatchAvailable()
-      ? '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + requestId + '）'
-      : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，你的终稿会回发给对方。本条 requestId = ' + requestId + '）');
+      ? [
+        '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + requestId + '）',
+        // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
+        // 工作日志。实测：判定者把调试报告（工具名/requestId/表格/自省）原样
+        // 回发，用户收到一堆看不懂的内部细节。
+        '（终稿须知：它会原样发到用户的 IM。请用面向用户的口吻、简洁作答——不要暴露工具名、requestId、会话 id、内部推理或调试细节；分派/受理只需一句「已交给 X 处理，完成后告诉你」；无实质内容可说时宁可不发。）',
+      ].join('')
+      : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，用面向用户的简洁口吻（不暴露内部工具名/id）。本条 requestId = ' + requestId + '）');
     return lines.join('\n');
   }
 

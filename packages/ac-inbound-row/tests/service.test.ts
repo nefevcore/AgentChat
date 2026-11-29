@@ -1201,11 +1201,17 @@ describe('cr-1430 userIsolation × 多通道 交叉矩阵（P4 要求，此前�
       const convs = ['cab-x1', 'cab-x2', 'cbb-x3', 'cbb-x4'].map((id) => svc.pairingOf(id)!.conversationId);
       // 四条判定会话两两不同
       expect(new Set(convs).size).toBe(4);
-      // 每个判定投递只含自己的 pending
+      // 每个判定投递只含自己的消息（不含他人）——cr-1444 起判定会话自身
+      // 的 pending 从分派表过滤（判定者不需要看自己的条目），故表恒空，
+      // 隔离语义改由正文内容断言
       expect(po.dispatched).toHaveLength(4);
+      const others = ['A通道-u1', 'A通道-u2', 'B通道-u1', 'B通道-u2'];
       for (const d of po.dispatched) {
         const t = (d as { payload: { text: string } }).payload.text;
-        expect(t.split('\n').filter((l) => l.startsWith('- ')).length).toBe(1);
+        const mine = others.filter((x) => t.includes(x));
+        expect(mine).toHaveLength(1); // 只含自己的消息正文
+        // 分派表已过滤自身条目
+        expect(t.split('\n').filter((l) => l.startsWith('- ')).length).toBe(0);
       }
       // 终稿按各自通道 + 各自用户回发
       const map: Array<[string, FakeAdapter, string, string]> = [
