@@ -574,3 +574,17 @@ describe('cr-1120 会话键词汇锁（对桶键 / 子Agent 键不进 singles �
   });
 });
 
+
+describe('cr-1448 工作区挂靠（session.register）', () => {
+  it('register 带 workspaceId → 落 session.json；缺席不落', async () => {
+    const h = boot(true);
+    const out1 = await h.register({ id: sidOf('ws1'), agentId: 'alpha', origin: 'agent:qq-main', participants: ['alpha'], workspaceId: 'ws-main' });
+    expect((out1 as { ok: boolean }).ok).toBe(true);
+    const meta1 = JSON.parse(fs.readFileSync(metaFile(sidOf('ws1')), 'utf-8')) as Record<string, unknown>;
+    expect(meta1.workspaceId).toBe('ws-main');
+    // 缺席：不落键（向后兼容——旧调用方零改动）
+    await h.register({ id: sidOf('ws2'), agentId: 'alpha', origin: 'agent:qq-main', participants: ['alpha'] });
+    const meta2 = JSON.parse(fs.readFileSync(metaFile(sidOf('ws2')), 'utf-8')) as Record<string, unknown>;
+    expect(meta2.workspaceId).toBeUndefined();
+  });
+});

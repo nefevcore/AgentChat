@@ -118,6 +118,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               new: { type: 'string', description: '[new] 目标 Agent id（开新会话——独立任务）' },
               pair: { type: 'string', description: '[pair] 目标 Agent id（同 new；保留词形）' },
               template: { type: 'string', description: '[new/pair] 路由模板 id（授权键从模板取，不收权限参数）' },
+        workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选——运营者在通道配置 workspaceMenu 里预定义的可选项；缺省不挂靠）' },
               lane: { type: 'string', enum: ['next-step', 'next-turn'], description: '[continue] 投递档（缺省 next-turn）' },
               placement: { type: 'string', enum: ['steer', 'next-run'], description: '[continue] 投递方式（缺省由 lane 推导）' },
               text: { type: 'string', description: '投递给目标会话的正文' },
@@ -246,11 +247,20 @@ async function executeDispatch(
   // 宿主侧无 per-openid 命名对桶语义，pair 视作 new 的同义形态）
   const newTarget = typeof args.new === 'string' ? args.new : (typeof args.pair === 'string' ? args.pair : undefined);
   if (newTarget !== undefined) {
+    // cr-1448 工作区白名单校验：判定者只能选通道配置 workspaceMenu 里的项
+    if (typeof args.workspace === 'string' && args.workspace !== '') {
+      const menu = svc.workspaceMenuOf(inboundRequestId);
+      if (menu === undefined || !menu.includes(args.workspace)) {
+        return err('workspace 不在通道可用清单（workspaceMenu）内：' + args.workspace);
+      }
+    }
     return svc.dispatchNew({
       inboundRequestId,
       targetAgent: newTarget,
       text,
       ...(typeof args.template === 'string' && args.template !== '' ? { templateId: args.template } : {}),
+      // cr-1448 工作区挂靠：判定者按用户意图选（与 WebUI 发起会话同链）
+      ...(typeof args.workspace === 'string' && args.workspace !== '' ? { workspaceId: args.workspace } : {}),
     });
   }
   const target = typeof args.continue === 'string' ? args.continue : '';

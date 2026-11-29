@@ -1103,6 +1103,14 @@ export class InboundService extends Service {
     } catch { /* fail-soft */ }
   }
 
+  /** 工作区可选面（cr-1448）：本条入站所在通道的 workspaceMenu（未配置 = undefined） */
+  workspaceMenuOf(inboundRequestId: string): string[] | undefined {
+    const rec = this.table.get(inboundRequestId);
+    if (rec === undefined) return undefined;
+    const rt = this.runtimes.get(rec.source.channel);
+    return rt?.cfg.workspaceMenu;
+  }
+
   /**
    * 重定向一致性校验（cr-1437）：本通道判定会话的表条目 ↔ reception 真身
    *  目录。缺目录 = 表指向不存在（手改/半删）→ warn；reception/ 下有目录
@@ -1243,6 +1251,7 @@ export class InboundService extends Service {
     targetAgent: string;
     text: string;
     templateId?: string;
+    workspaceId?: string;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId };
@@ -1282,6 +1291,8 @@ export class InboundService extends Service {
             id: uuid, agentId: input.targetAgent,
             origin: 'agent:' + origin.source.channel,
             participants: [input.targetAgent],
+            // cr-1448 工作区挂靠（singles/create 同形链）
+            ...(input.workspaceId !== undefined && input.workspaceId !== '' ? { workspaceId: input.workspaceId } : {}),
           },
         }, undefined);
       } catch (err: unknown) {

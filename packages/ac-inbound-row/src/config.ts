@@ -43,6 +43,10 @@ export interface InboundChannelConfig {
   credentialsRef?: string;
   /** 内联凭据（测试/开发用；生产走 credentialsRef） */
   credentials?: { appId: string; clientSecret: string };
+  /** 工作区挂靠可选面（cr-1448）：dispatch new 可带 workspace 参数——运营者
+   *  在此列出可用工作区 id（判定提示会展示给判定者；未配置 = 不提供选择）。
+   *  与 WebUI 发起会话时选工作区同一条链（session.json workspaceId）。 */
+  workspaceMenu?: string[];
   route: {
     /** 缺省路由（判定可推翻——缺省非规则） */
     defaultTarget?: { pair?: string; new?: string; template?: string };
@@ -87,6 +91,9 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const receptionTools = Array.isArray(c.receptionTools)
       ? c.receptionTools.filter((x): x is string => typeof x === 'string' && x !== '')
       : undefined;
+    const workspaceMenu = Array.isArray(c.workspaceMenu)
+      ? c.workspaceMenu.filter((x): x is string => typeof x === 'string' && x !== '')
+      : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -119,6 +126,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       allowFrom,
       receptionTimeoutMs: num(c.receptionTimeoutMs, DEFAULTS.receptionTimeoutMs),
       ...(receptionTools !== undefined && receptionTools.length > 0 ? { receptionTools } : {}),
+      ...(workspaceMenu !== undefined && workspaceMenu.length > 0 ? { workspaceMenu } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

@@ -1592,3 +1592,43 @@ describe('cr-1446 DSML 裸文本拦截', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1448 分派工作区挂靠', () => {
+  it('dispatchNew 带 workspaceId → session.register 载荷透传', async () => {
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    const regs: Array<Record<string, unknown>> = [];
+    const ctx = new Context();
+    const adapter = new FakeAdapter();
+    const po = new FakePostOffice();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) {
+        super(c, { dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
+          desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } },
+        });
+      }
+    });
+    await Promise.all([f1, f2]);
+    const svc = ctx.get('inbound') as InboundService;
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+      channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], receptionTools: [], workspaceMenu: ['ws-main'], route: { allowedTargets: '*' } }],
+    });
+    try {
+      adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '干活', workspaceId: 'ws-main' });
+      expect(res.ok).toBe(true);
+      expect(regs.some((r) => r.workspaceId === 'ws-main')).toBe(true);
+      // 不带：载荷无键
+      const res2 = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '再干' });
+      expect(res2.ok).toBe(true);
+      const uuid2 = (res2.result as { conversationId: string }).conversationId;
+      const reg2 = regs.find((r) => r.id === uuid2);
+      expect(reg2).toBeDefined();
+      expect(reg2!.workspaceId).toBeUndefined();
+    } finally {
+      await f2.dispose();
+      await f1.dispose();
+    }
+  });
+});

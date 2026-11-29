@@ -538,10 +538,14 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           }
           const now = new Date().toISOString();
           const title = optStr(p.title);
+          // cr-1448 工作区挂靠（与 singles/create 同形）：分派新会话可指定
+          // 工作区——判定者按用户意图选择，与 WebUI 前端发起会话同一条链
+          const workspaceId = optStr(p.workspaceId);
           writeMeta(dataRoot, {
             id,
             ...(agentId !== undefined ? { agentId } : {}),
             ...(title !== undefined ? { title } : {}),
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
             status: 'active',
             createdAt: existing?.createdAt ?? now,
             updatedAt: now,
