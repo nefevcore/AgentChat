@@ -1,6 +1,6 @@
 {
- "scannedHead": "a9cb06c3a2e2e2533d87704461ac21385b69e95e",
- "generatedAt": "2026-11-28T23:18:10.048Z",
+ "scannedHead": "e2fb61d4b394f72ca177bf5e789db0106cc24ff3",
+ "generatedAt": "2026-11-29T03:00:57.307Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7016,14 +7016,14 @@
   ],
   "1400": [
    {
-    "sha": "a9cb06c3a2e2e2533d87704461ac21385b69e95e",
+    "sha": "79cb439d4eea72a0c547ff25fd118663898007c6",
     "date": "2026-11-29",
     "subject": "chore(cr): cr-1400~1438 台账批次（inbound 全链）+ README 布局同步 + qq-bridge 历史产物入库（附录 B：bridge.mjs 判定/等待段已被取代，分片/网关可移植段已抽入 ac-im-qqbot）"
    },
    {
-    "sha": "91ba979feb217b0f389fc5eda5f71abf97939174",
+    "sha": "0e8086e1453d972255fd8f08e10c7c3ef7f57ddd",
     "date": "2026-11-29",
-    "subject": "feat(inbound): cr-1400/1404~1438 P1~P4 落地——ac-inbound-core 纯库（配对状态机：requestId 多任务/run 绑定/宁漏不误/steer 并入）+ ac-inbound-row 宿主行（白名单 fail-closed/判定投递/终稿捕获/outbound 分片/超时告知/dispatch·reply·notify 工具/低权校验/settings 分层/RPC 三面）+ ac-im-qqbot 适配器（网关四修复/C2C/消息解析）；host.yml v6 增两行；17 轮自审修 24 处真缺陷（跨用户泄漏/被动窗口/uuid 追加断链/失败静默/审批卡形态/自激闸/工具面全员污染 cr-1438——gate.agents 门控）；文档三份（设计/启用手册/46 条实现对照）+ 冒烟脚本"
+    "subject": "feat(inbound): cr-1400/1404~1438 P1~P4 落地——ac-inbound-core 纯库（配对状态机：requestId 多任务/run 绑定/宁漏不误/steer 并入）+ ac-inbound-row 宿主行（白名单 fail-closed/判定投递/终稿捕获/outbound 分片/超时告知/dispatch·reply·notify 工具/低权校验/settings 分层/RPC 三面）+ ac-im-qqbot 适配器（网关四修复/C2C/消息解析）；host.yml v6 增两行；17 轮自审修 24 处真缺陷（跨用户泄漏/被动窗口/uuid 追加断链/失败静默/审批卡形态/自激闸/工具面全员污染 cr-1434——gate.agents 门控）；文档三份（设计/启用手册/46 条实现对照）+ 冒烟脚本"
    }
   ],
   "1401": [
@@ -7040,11 +7040,104 @@
     "subject": "feat(inbound): cr-1403 P1.5 宿主前置三处——① inbound 入 RunOrigin+SESSION_ORIGINS（respondersOf 判无人）② stream-bridge 投影处 onFrame 钩子 + post-office/frame-projected 事件（宿主行可订阅，终稿捕获观察面）③ spawnToTarget 快照面 model/approval/tools/levels 经信封 meta 贯通 + ToolCall.meta 透传 + HostToolIdentity 扩 runId/meta；run-started 帧投影补 runId（配对绑定键）"
    }
   ],
+  "1434": [
+   {
+    "sha": "69edd64c28e5d6bd26b5d94f631b95475c43573b",
+    "date": "2026-11-29",
+    "subject": "chore(cr): 台账对账修正——cr-1434 详情文件错号 1438 归位（多轮对话报号错位，索引为准）+ cr-1435/1436 撤销（登记重复/占位空号）"
+   },
+   {
+    "sha": "0e8086e1453d972255fd8f08e10c7c3ef7f57ddd",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1400/1404~1438 P1~P4 落地——ac-inbound-core 纯库（配对状态机：requestId 多任务/run 绑定/宁漏不误/steer 并入）+ ac-inbound-row 宿主行（白名单 fail-closed/判定投递/终稿捕获/outbound 分片/超时告知/dispatch·reply·notify 工具/低权校验/settings 分层/RPC 三面）+ ac-im-qqbot 适配器（网关四修复/C2C/消息解析）；host.yml v6 增两行；17 轮自审修 24 处真缺陷（跨用户泄漏/被动窗口/uuid 追加断链/失败静默/审批卡形态/自激闸/工具面全员污染 cr-1434——gate.agents 门控）；文档三份（设计/启用手册/46 条实现对照）+ 冒烟脚本"
+   }
+  ],
+  "1435": [
+   {
+    "sha": "69edd64c28e5d6bd26b5d94f631b95475c43573b",
+    "date": "2026-11-29",
+    "subject": "chore(cr): 台账对账修正——cr-1434 详情文件错号 1438 归位（多轮对话报号错位，索引为准）+ cr-1435/1436 撤销（登记重复/占位空号）"
+   }
+  ],
+  "1437": [
+   {
+    "sha": "e2fb61d4b394f72ca177bf5e789db0106cc24ff3",
+    "date": "2026-11-29",
+    "subject": "chore(cr): 台账批次（cr-1437~1445 inbound 真机测试链修复）"
+   },
+   {
+    "sha": "5c5bfe2c488327e1602725589e5d3eccbd592e64",
+    "date": "2026-11-29",
+    "subject": "fix(conversation): cr-1437 快照 toolMode merge 面补键——recordSessionOrigin 落盘白名单漏 toolMode（snap 组装与读面已加但 merge 最后一环漏，快照永远缺键 → tc-programmatic 判定者的会话工具面被扩展档吃掉）+ 真投递链回归锁用例（receiveEnvelope → settled → 盘面断言，admin 配 tc-programmatic 形态）"
+   },
+   {
+    "sha": "adf52e2ae9d1115bd4ba17cce99516ac52bbff74",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1437 前台会话契约（reception）——receptionTools 通道级能力面固化（缺省四工具，经首投 meta.tools 落会话快照）+ 低权判据②（通道级能力面在场且干净 → 豁免 Agent 行集要求，高权 admin 可入住；清单含工作类工具则豁免失效回 fail-closed）+ 判定会话铸造写重定向表（真身 reception/sessions/，记忆随会话走，换判定者零迁移）+ 启动一致性校验（孤儿/断链 warn）+ 首投 meta.toolMode=tc-base（判定会话直调工具面）；文档 §2.3 前台会话契约新节 + §5.1 双判据重写 + 启用手册"
+   },
+   {
+    "sha": "590a4843ceb38c59687a02674e4cfb78e0bf106c",
+    "date": "2026-11-29",
+    "subject": "feat(session): cr-1437 寻址契约——resolveDir(role,uuid) 单源（session/delegation 双视角入寻址签名）+ 布局根按角色可配（sessionRootOverride/delegationRootOverride，物理目录架构统一改点）+ 重定向表 meta/session-redirects.json（只增不改，壳侧 mtime 前进即重读）+ sessionRoots 并入重定向域根（归档/inbox 恢复/idle 探针穿透）+ sessionDirOf 三处直拼债清偿 + 快照 toolMode 固化（判定会话 base 档，防 tc-programmatic 扩展档吃掉直调工具面）"
+   }
+  ],
   "1438": [
    {
-    "sha": "91ba979feb217b0f389fc5eda5f71abf97939174",
+    "sha": "2bba3164d243e40874018b91cdbdec67e4f31190",
     "date": "2026-11-29",
-    "subject": "feat(inbound): cr-1400/1404~1438 P1~P4 落地——ac-inbound-core 纯库（配对状态机：requestId 多任务/run 绑定/宁漏不误/steer 并入）+ ac-inbound-row 宿主行（白名单 fail-closed/判定投递/终稿捕获/outbound 分片/超时告知/dispatch·reply·notify 工具/低权校验/settings 分层/RPC 三面）+ ac-im-qqbot 适配器（网关四修复/C2C/消息解析）；host.yml v6 增两行；17 轮自审修 24 处真缺陷（跨用户泄漏/被动窗口/uuid 追加断链/失败静默/审批卡形态/自激闸/工具面全员污染 cr-1438——gate.agents 门控）；文档三份（设计/启用手册/46 条实现对照）+ 冒烟脚本"
+    "subject": "fix(run-code): cr-1438 子调用 meta 透传——run_code 桥接执行的 ctx.tools.execute 传 runId/origin/access 但漏 meta，判定会话内 run_code 子调用 dispatch/reply/notify 时 HostToolIdentity.meta.inboundRequestId 缺席 → 分派门禁全拒（实测：三条 dispatch 路径全被拒「本 run 无入站来源」）。与 origin 透传同理：子调用与宿主 run 同属一个因果链，机制载荷通道应同传"
+   },
+   {
+    "sha": "58130675b536ec298e69a15c256dece814462f32",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1438 升级路径——receptionConvOf 的 existing 分支补 registerSessionRedirect（存量 uuid 只有 session 条目时不会补 delegation，双端账本在新老部署上分裂；registerSessionRedirect 内部 both 判定保证幂等零开销）+ 升级路径测试"
+   },
+   {
+    "sha": "46a2a5d7c44a96e863711edef62e3f26a3bddaec",
+    "date": "2026-11-29",
+    "subject": "feat(ledger): cr-1438 双端账本显式注册补全——三态记账模型（对等 a~b 两端各一 sessions 混记＝正确终态 / 委托 subagent 角色分流 / 通道 IM+timer 发起方无域→显式注册）+ ExternalLedgerWriter 纯核新面（域外机制记账：开卷+append+seq 续接+fsync+requestId 幂等；行协议与 LedgerWriter 同构——外卷是合法 v2 账本）+ 通道端通信账 reception/delegations（入向消息+出向回执同卷，通道为发起方）+ timer 委派账开卷（场景3 bug：全系统 delegations 原无自会话键卷，断链修复）+ 文档 §2.3 三态表与作用域原则"
+   }
+  ],
+  "1440": [
+   {
+    "sha": "053ce202a9bf1d6bac6ec54a1f18f309c10db221",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1440 回到前台——dispatch 分派信封显式回程：replyTo=判定者（活跃壳可达）+ payload.replyConversation=判定会话（completion 通道既有机制）。此前 sender=host 且无 replyTo → 目标 Agent 终稿回信 to=host（邮局无收信面）→ 兜底路由乱投：实测回执错投判定会话 uuid、双壳对账、伪终稿（DSML 裸文本）串扰判定账、判定 run 被打断。回前台 = 任务完成通知投回判定会话（busy-steer 注入回执，判定 run 续跑收尾——正常时序语义）+ 回归锁 2 用例"
+   }
+  ],
+  "1441": [
+   {
+    "sha": "cd17b51ff24a753655737ab220fedf05a9b97148",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1441 判定投递信封 broadcast 抑制 postReply——判定终稿消费者是宿主终稿捕获（配对表命中→outbound 回发），不是端点；无此标记则判定 run 收束时 postReply to=host（邮局无 host 收信面）→ ensureAgent(host) 拉起拒绝+发件箱滞留+回执错投（实测日志：to=host 滞留信封反复触发拒绝、01a224ab 名册污染 [host,tester]、admin 壳信封处理失败 uuid 登记冲突）。dispatch 信封保留 replyTo+replyConversation（回前台机制——前台感知任务完成是设计行为）"
+   }
+  ],
+  "1442": [
+   {
+    "sha": "ab759e9e39a7c8fbcb30575edd28742396aaf8b0",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1442 steer 并入补全——dispatchContinue 的 steer 形态此前不传 mergedInto（配对表核心库早已支持随主同生共死），导致孤儿 pending：steer 注入活跃 run 不会再有 run-started 帧 → runId 永不行绑定 → 终稿按 (conv,runId) 精确命中失败 → 条目永挂到 pendingTimeout 超时（实测：三次复测的 steer 条目目标 run 早已 run-end 仍 pending、用户会收到假超时提示）。修：steer 登记取目标会话活跃 pending 作并入主（不链式/必须存在由核心库校验）；无主则拒并提示改用 next-turn + 回归锁 2 用例"
+   }
+  ],
+  "1443": [
+   {
+    "sha": "84bc31f7d3c7baef099198a4df33eb4cefe802cc",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1443 通道端账记账全文——recordChannelOutbound 此前只记首行（split(\\n)[0]），通道端通信账失真：实测判定终稿全文回发 QQ，delegations 账上只有首行，审计/复盘读不到实际通信内容"
+   }
+  ],
+  "1444": [
+   {
+    "sha": "a39f7d340378b2db0168680a689206d3a98dad2a",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1444 判定输入两处——① pending 分派表过滤判定会话自身条目（判定者反复把自身 pending 当待办读、甚至 dispatch continue 指向自己再撞自激闸，浪费步数）② 判定指令增终稿输出须知（终稿原样发到用户 IM：面向用户口吻、不暴露工具名/requestId/会话 id/内部推理；无实质内容宁可不发）——实测判定者把调试报告原样回发，用户收到一堆看不懂的内部细节"
+   }
+  ],
+  "1445": [
+   {
+    "sha": "d1ffa1ad7c7ee30880676d927e69193ae08f0b53",
+    "date": "2026-11-29",
+    "subject": "fix(qqbot): cr-1445 msg_seq 按 msg_id 递增——QQ 官方被动回复以 (msg_id, msg_seq) 去重，恒 msg_seq:1 时同一入站消息的多个分片/多次回复只有第一条真正送达（实测：连续回话测试用户只收到 1 条回执，通道端账却记了 4 条出向）。主动消息（无 msg_id）不受影响。附官方 5 条/4.2 分钟窗口上限注释 + nextMsgSeq 单测"
    }
   ]
  }

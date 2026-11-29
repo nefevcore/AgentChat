@@ -1460,4 +1460,8 @@
 - 【cr-1439 2026-11-29 回到前台（dispatch 显式回程）：分派信封 replyTo=判定者 + payload.replyConversation=判定会话（completion 通道既有机制）——此前 sender=host 无 replyTo，目标终稿回信 to=host（邮局无收信面）→ 兜底乱投，实测回执错投判定会话 uuid + 双壳对账 + 伪终稿串扰 + 判定 run 被打断】
 - 【cr-1440 2026-11-29 steer 并入补全：dispatchContinue steer 形态传 mergedInto（目标会话活跃 pending）——此前孤儿 pending 永挂到超时（无 run-started 帧可绑）；无主即拒提示 next-turn】
 - 【cr-1441 2026-11-29 判定输入两处：pending 表过滤判定会话自身条目 + 终稿输出须知（面向用户/不暴露内部细节）——实测判定者回发调试报告】
+- 【cr-1442 2026-11-29 steer 并入补全：dispatchContinue steer 形态传 mergedInto（目标会话活跃 pending）——此前孤儿 pending 永挂到超时；无主即拒提示 next-turn】
+- 【cr-1443 2026-11-29 通道端账记账全文：recordChannelOutbound 此前只记首行，通信账失真】
+- 【cr-1444 2026-11-29 判定输入两处：pending 表过滤判定会话自身条目 + 终稿输出须知（面向用户、不暴露内部细节）】
+- 【cr-1445 2026-11-29 QQ msg_seq 按 msg_id 递增：官方被动回复 (msg_id,msg_seq) 去重，恒 1 时多分片只有首条送达】
 
