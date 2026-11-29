@@ -73,3 +73,62 @@ describe('cr-1437 SessionSnapshot.toolMode 固化', () => {
     } finally { for (const f of fibers.reverse()) await f.dispose(); }
   });
 });
+
+describe('cr-1437 真投递链（merge 面回归锁）', () => {
+  it('首信 meta.toolMode → recordSessionOrigin → 盘面 merge 落键', async () => {
+    // seed：admin 为 tc-programmatic（真险情形态——快照 toolMode 不落则工具面被吃）
+    const { writeAgentConfig } = await import('ac-agents-core');
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock-1', toolMode: 'tc-programmatic' } as never,
+      { shellRows: [] });
+    const ctx = new Context();
+    const fibers: import('@agentchat/cordis').Fiber[] = [];
+    for (const row of [toolsRow, llmRow, loopRow]) fibers.push(ctx.plugin(row as never, undefined as never));
+    fibers.push(ctx.plugin({
+      name: 'mock-provider-2',
+      inject: ['llm'],
+      apply(c: Context) {
+        c.llm.register('mock', () => ({
+          stream: async function* () {
+            yield { delta: 'ok' };
+            yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+          },
+        }), { models: ['mock-1'] });
+      },
+    }));
+    fibers.push(ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'admin' })));
+    fibers.push(ctx.plugin(makeConversationRow({ dataRoot: ROOT, agentId: 'admin' })));
+    for (const f of fibers) await f;
+    try {
+      const conv = ctx.get('conversation', false) as unknown as {
+        receiveEnvelope(env: unknown, opts?: { fresh?: boolean }): Promise<unknown>,
+      };
+      const { makeEnvelope: mkEnv } = await import('ac-envelope-core');
+      const env = mkEnv({
+        uuid: 'rconv-x1',
+        requestId: 'in-1',
+        sender: 'host',
+        to: 'admin',
+        payload: {
+          text: '[入向消息 · qq-main] 来自测试用户',
+          meta: { origin: 'inbound', inboundRequestId: 'b-1', tools: ['dispatch', 'conversations'], toolMode: 'tc-base' },
+        },
+      });
+      const outcome = await conv.receiveEnvelope(env, { fresh: true });
+      expect(String(outcome)).toBe('settled'); // run 走通（run 完成后快照已在盘）
+      await new Promise((r) => setTimeout(r, 300));
+      const sdir = path.join(ROOT, 'agents', 'admin', 'sessions', 'rconv-x1');
+      const snapFile = path.join(sdir, 'session.json');
+      if (!fs.existsSync(snapFile)) {
+        // 诊断：run 起没起（messages.jsonl 存在 = run 走过）
+        const hasMsg = fs.existsSync(path.join(sdir, 'messages.jsonl'));
+        throw new Error('session.json 未落（messages.jsonl=' + hasMsg + '）——run ' + (hasMsg ? '起了但快照没写' : '未起')); 
+      }
+      // 文件扁平形态（writePluginConfigAt 直写 value；readPluginConfigsAt 才包一层）
+      const raw = JSON.parse(fs.readFileSync(snapFile, 'utf8')) as Record<string, unknown>;
+      expect(raw.tools).toEqual(['dispatch', 'conversations']);
+      expect(raw.toolMode).toBe('tc-base'); // 本洞回归锁：merge 白名单曾漏此键
+    } finally {
+      for (const f of fibers.reverse()) await f.dispose();
+    }
+  });
+});

@@ -603,6 +603,10 @@ export class ConversationService extends Service {
         ...(existing?.workdir !== undefined ? { workdir: existing.workdir } : {}),
         ...(existing?.levels !== undefined ? { levels: existing.levels } : {}),
         ...(existing?.approval !== undefined ? { approval: existing.approval } : {}),
+        // cr-1437 工具模式（合并写透传——首信 snap 组装已解析 meta.toolMode，
+        // 此处是 snap → 盘面 merge 的最后一环，漏它则快照永远缺 toolMode）
+        ...(snap.toolMode !== undefined ? { toolMode: snap.toolMode }
+          : existing?.toolMode !== undefined ? { toolMode: existing.toolMode } : {}),
         ...(sessionOrigin !== undefined ? { origin: sessionOrigin } : {}),
         ...((replyConv ?? existing?.replyConversation) !== undefined
           ? { replyConversation: replyConv ?? existing?.replyConversation } : {}),
