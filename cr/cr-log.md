@@ -1471,4 +1471,5 @@
 - 【cr-1450 2026-11-29 digest 摘要出口：dispatch{digest:true} 终稿不直发改投判定会话摘要（≤300 字）reply 出向；三层兜底】
 - 【cr-1451 2026-11-29 判定会话挂靠工作区（receptionWorkspace）：手册 skill 跟工作区走；存量补挂（装配时序坑）+ load_skill 工具面 + 直调注入链去 runCodeSubcall 门 + 壳换代（restart_host 不重拉活壳——接管复用，壳侧行代码需 restart_shell）】
 - 【cr-1452 2026-11-29 digest 链查漏补缺：超时兜底直发原文（防结果丢失）+ 信封 broadcast/tools 固化（防 cr-1441 重演）+ 孤儿函数精简】
+- 【cr-1453 2026-11-29 判定者能力面补全（读面）：read_conversation/search_history/dispatch_status/workspace_stat 宿主读面四工具 + memory_write/memory_grep；conversations 名册忙闲与标题、两段式扫描（860MB→157ms）；入站内容指纹幂等；toolsOverride 配置即快照】
 

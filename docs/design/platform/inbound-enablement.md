@@ -114,3 +114,42 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 - **审批恒单次**：远程面一次批准不放大为整轮全免。
 - **出向脱敏**：终稿/reply/notify 均过密钥模式过滤。
 - **消息明文经过平台服务器**——架构上无法避免，知情使用。
+
+## 7. 判定者能力面（cr-1453）
+
+判定者（reception）是**路由角色**，不是执行角色。能力面按「读面优先、写面最小、执行面不给」裁剪；清单落在通道配置 `receptionTools`（缺省 `DEFAULT_RECEPTION_TOOLS`），经首投信封 `meta.tools` 固化到会话快照（`reception/sessions/<uuid>/session.json`）。
+
+### 7.1 读面（给）
+
+| 工具 | 归属 | 作用 |
+|---|---|---|
+| `conversations` | 宿主能力面 | 会话清单（标题/预览）+ Agent 名册忙闲 + 工作区清单 |
+| `read_conversation` | 宿主能力面 | 跨域会话完整历史分页 + 标题 + 最近 run 收束态 |
+| `search_history` | 宿主能力面 | 跨会话正则检索（mtime 新→旧，候选上限 60） |
+| `dispatch_status` | 宿主能力面 | 分派/任务状态：`verdict` = running/stalled/done/failed/not_started/settled_unrecorded/expired |
+| `workspace_stat` | 宿主能力面 | 路径存在性侦察（限定已登记工作区，不做全盘探测） |
+| `load_skill` | 壳侧行 | 加载工作区手册（`receptionWorkspace` 的 `skills/`） |
+| `memory_grep` | 壳侧行 | 检索判定者自己的记忆时间线 |
+
+### 7.2 写面（只给记忆）
+
+| 工具 | 归属 | 边界 |
+|---|---|---|
+| `memory_write` | 壳侧行 | 只写判定者自己的记忆时间线（`MemoryService` 的 agentId 作用域），不碰文件/账本 |
+| `reply` / `notify` | 宿主能力面 | 出向消息（锚定本源 / 显式收件人），属回执面 |
+
+### 7.3 执行面（不给，明确反对）
+
+`fs-tools` / `fs-search` / `shell-tools` / `str-replace-editor` / `run-code` / `browser` / `web-tools` / `subagent` / `plugin-dev` / `restart` 等一律不进判定会话——理由是**外部触发路径的权限放大**：IM 消息是外部输入，一旦判定者具备执行面，注入攻击的成功面从「消息投错会话」升级为「代码执行」。需要执行的任务走 `dispatch` 交给 worker。
+
+### 7.4 怎么改
+
+1. 改通道配置 `receptionTools`（数组，列工具名或行 id）。
+2. 下一条入站消息到达时，宿主带 `meta.toolsOverride: true` 重写会话快照——**无需手清快照、无需重启**。
+3. `workspaceMenu` 收窄 dispatch 可选工作区；`receptionWorkspace` 定判定会话挂靠工作区（手册 skill 随它走）。
+
+### 7.5 已知边界
+
+- `search_history` 只扫最近 20 个候选会话（按写入时间），全库检索要显式抬 `max_conversations`（上限 60）。
+- `read_conversation` 单文件读取上限 8MB（超出读尾部）。
+- `dispatch_status` 的 `run.finish` 取自目标会话账本最近一条 `run-end`；分派后目标 run 尚未起时 `verdict = not_started`（权限门/壳未拉起）。
