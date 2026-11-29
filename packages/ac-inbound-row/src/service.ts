@@ -1103,12 +1103,32 @@ export class InboundService extends Service {
     } catch { /* fail-soft */ }
   }
 
-  /** 工作区可选面（cr-1448）：本条入站所在通道的 workspaceMenu（未配置 = undefined） */
-  workspaceMenuOf(inboundRequestId: string): string[] | undefined {
+  /**
+   * 工作区可选面（cr-1448）：单源 = meta/workspaces.json（与 WebUI 发起会话
+   * 同一份清单），可选 workspaceMenu 白名单收窄（运营者限制 IM 侧可选范围）。
+   * 返回 [{ id, name }]——判定者按 name 选、按 id 传参。清单读不到 = 空（不带
+   * 挂靠照常分派）。
+   */
+  workspacesOf(inboundRequestId: string): Array<{ id: string; name: string }> {
     const rec = this.table.get(inboundRequestId);
-    if (rec === undefined) return undefined;
+    if (rec === undefined) return [];
     const rt = this.runtimes.get(rec.source.channel);
-    return rt?.cfg.workspaceMenu;
+    const allow = rt?.cfg.workspaceMenu;
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(fs.readFileSync(path.join(this.dataRoot, 'meta', 'workspaces.json'), 'utf8'));
+    } catch { return []; }
+    if (!Array.isArray(raw)) return [];
+    const out: Array<{ id: string; name: string }> = [];
+    for (const item of raw) {
+      if (item === null || typeof item !== 'object') continue;
+      const w = item as Record<string, unknown>;
+      const id = typeof w.id === 'string' ? w.id : '';
+      if (id === '') continue;
+      if (allow !== undefined && !allow.includes(id)) continue;
+      out.push({ id, name: typeof w.name === 'string' && w.name !== '' ? w.name : id });
+    }
+    return out;
   }
 
   /**

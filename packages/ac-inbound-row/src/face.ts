@@ -26,6 +26,24 @@ export interface InboundFaceOptions { dataRoot: string; }
 
 const err = (msg: string): { ok: false; error: string } => ({ ok: false, error: msg });
 
+/** 可用工作区清单（cr-1448：单源 meta/workspaces.json——与 WebUI 同一份） */
+export function workspacesView(dataRoot: string): Array<{ id: string; name: string }> {
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'workspaces.json'), 'utf8'));
+  } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ id: string; name: string }> = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object') continue;
+    const w = item as Record<string, unknown>;
+    const id = typeof w.id === 'string' ? w.id : '';
+    if (id === '') continue;
+    out.push({ id, name: typeof w.name === 'string' && w.name !== '' ? w.name : id });
+  }
+  return out;
+}
+
 /** 会话近况读面（判定输入；roster + 各会话最近一条正文预览） */
 export function conversationsView(dataRoot: string, agentFilter?: string, limit = 20): Array<Record<string, unknown>> {
   const root = path.join(dataRoot, 'agents');
@@ -118,7 +136,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               new: { type: 'string', description: '[new] 目标 Agent id（开新会话——独立任务）' },
               pair: { type: 'string', description: '[pair] 目标 Agent id（同 new；保留词形）' },
               template: { type: 'string', description: '[new/pair] 路由模板 id（授权键从模板取，不收权限参数）' },
-        workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选——运营者在通道配置 workspaceMenu 里预定义的可选项；缺省不挂靠）' },
+        workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选；取值见 conversations 工具返回的 workspaces 清单——用户提到「在工作区 X 里做」时按名称对应到 id；缺省不挂靠，任务落在无工作区上下文）' },
               lane: { type: 'string', enum: ['next-step', 'next-turn'], description: '[continue] 投递档（缺省 next-turn）' },
               placement: { type: 'string', enum: ['steer', 'next-run'], description: '[continue] 投递方式（缺省由 lane 推导）' },
               text: { type: 'string', description: '投递给目标会话的正文' },
@@ -140,7 +158,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         tools: [{
           name: 'conversations',
           gate,
-          description: '读面：roster 摘要（在场 Agent）+ 各会话近况预览（判定「这条消息落哪个会话」用）。只读。',
+          description: '读面：roster 摘要（在场 Agent）+ 各会话近况预览（判定「这条消息落哪个会话」用）+ 可用工作区清单（dispatch new 的 workspace 参数取值）。只读。',
           parameters: {
             type: 'object',
             properties: {
@@ -150,16 +168,25 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           },
         }],
         sections: [],
-        executor: (_c, args) => ({
-          ok: true,
-          result: {
-            conversations: conversationsView(
-              options.dataRoot,
-              typeof args.agent === 'string' ? args.agent : undefined,
-              typeof args.limit === 'number' ? args.limit : 20,
-            ),
-          },
-        }),
+        executor: (_c, args, identity: HostToolIdentity) => {
+          const inboundRequestId = identity.meta?.inboundRequestId;
+          return {
+            ok: true,
+            result: {
+              conversations: conversationsView(
+                options.dataRoot,
+                typeof args.agent === 'string' ? args.agent : undefined,
+                typeof args.limit === 'number' ? args.limit : 20,
+              ),
+              // cr-1448：dispatch new 的 workspace 取值面（单源 workspaces.json，
+              // 逐 run 现读——工作区增删即刻反映，无需重启；通道配 workspaceMenu
+              // 时按白名单收窄）
+              workspaces: typeof inboundRequestId === 'string' && inboundRequestId !== ''
+                ? svc.workspacesOf(inboundRequestId)
+                : workspacesView(options.dataRoot),
+            },
+          };
+        },
       };
       registry.contribute(ctx, 'inbound-conversations', conversations);
 
@@ -247,11 +274,12 @@ async function executeDispatch(
   // 宿主侧无 per-openid 命名对桶语义，pair 视作 new 的同义形态）
   const newTarget = typeof args.new === 'string' ? args.new : (typeof args.pair === 'string' ? args.pair : undefined);
   if (newTarget !== undefined) {
-    // cr-1448 工作区白名单校验：判定者只能选通道配置 workspaceMenu 里的项
+    // cr-1448 工作区校验：单源 meta/workspaces.json（可选 workspaceMenu 白名单收窄）
     if (typeof args.workspace === 'string' && args.workspace !== '') {
-      const menu = svc.workspaceMenuOf(inboundRequestId);
-      if (menu === undefined || !menu.includes(args.workspace)) {
-        return err('workspace 不在通道可用清单（workspaceMenu）内：' + args.workspace);
+      const list = svc.workspacesOf(inboundRequestId);
+      if (!list.some((w) => w.id === args.workspace)) {
+        return err('workspace 不在可用工作区清单内：' + args.workspace
+          + (list.length > 0 ? '（可选：' + list.map((w) => w.id + '=' + w.name).join(' / ') + '）' : '（本机无工作区登记）'));
       }
     }
     return svc.dispatchNew({
