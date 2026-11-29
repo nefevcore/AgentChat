@@ -80,3 +80,18 @@ describe('credentialsOf', () => {
     expect(credentialsOf(base({}))).toBeNull();
   });
 });
+
+describe('receptionTools（cr-1437 前台能力面固化）', () => {
+  it('数组入 + 非法项滤除；未配 undefined', () => {
+    const a = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'x',
+      receptionTools: ['dispatch', 42, '', 'conversations'] }] });
+    expect(a.channels[0].receptionTools).toEqual(['dispatch', 'conversations']);
+    const b = parseInboundConfig({ channels: [{ id: 'q2', adapter: 'qqbot', receptionAgentId: 'x' }] });
+    expect(b.channels[0].receptionTools).toBeUndefined();
+  });
+
+  it('空数组视同未配（走投递处缺省）', () => {
+    const c = parseInboundConfig({ channels: [{ id: 'q3', adapter: 'qqbot', receptionAgentId: 'x', receptionTools: [] }] });
+    expect(c.channels[0].receptionTools).toBeUndefined();
+  });
+});

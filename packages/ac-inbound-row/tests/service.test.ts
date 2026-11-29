@@ -1339,3 +1339,84 @@ describe('持久化与诊断面', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1437 前台会话契约', () => {
+  it('判据②：通道配 receptionTools（干净清单）→ 高权 Agent 豁免通过', () => {
+    writeAgentConfig(ROOT, { id: 'admin7', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'run-code'] } });
+    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch', 'conversations', 'reply', 'notify']);
+    expect(r.ok).toBe(true);
+  });
+
+  it('判据②失败形态：receptionTools 含工作类工具 → 豁免失效回判据①（拒）', () => {
+    writeAgentConfig(ROOT, { id: 'admin7', model: 'mock', rows: { include: ['fs-tools'] } });
+    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch', 'fs-tools']);
+    expect(r.ok).toBe(false);
+    expect(r.offending).toContain('fs-tools');
+  });
+
+  it('判据②：Agent 不存在仍拒（豁免不免存在性）', () => {
+    const r = checkReceptionLowPrivilege(ROOT, 'nobody', undefined, ['dispatch']);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('不存在');
+  });
+
+  it('receptionTools 配置解析：数组入 / 非法项滤除 / 未配 undefined', async () => {
+    const { parseInboundConfig } = await import('../src/config.ts');
+    const cfg = parseInboundConfig({
+      channels: [{
+        id: 'qq', adapter: 'qqbot', receptionAgentId: 'admin',
+        receptionTools: ['dispatch', 'conversations', 'reply', 'notify', 42, ''],
+      } as Record<string, unknown>],
+    });
+    expect(cfg.channels[0].receptionTools).toEqual(['dispatch', 'conversations', 'reply', 'notify']);
+    const cfg2 = parseInboundConfig({ channels: [{ id: 'q2', adapter: 'qqbot', receptionAgentId: 'admin' }] });
+    expect(cfg2.channels[0].receptionTools).toBeUndefined();
+  });
+
+  it('高权判定 Agent + receptionTools → 通道照启（豁免生效链）', async () => {
+    writeAgentConfig(ROOT, { id: 'boss', model: 'mock', rows: { include: ['fs-tools', 'shell-tools'] } });
+    const adapter = new FakeAdapter();
+    const ctx = new Context();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) { super(c, { dataRoot: ROOT, adapterFactories: { fake: () => adapter } }); }
+    });
+    await Promise.all([f1, f2]);
+    try {
+      (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'boss', allowFrom: ['u1'],
+          receptionTools: ['dispatch', 'conversations'],
+          route: { allowedTargets: '*', templates: {} } }],
+      });
+      expect(adapter.started).toBe(true);
+      expect((ctx.get('inbound') as InboundService).status()).toHaveLength(1);
+    } finally { await f2.dispose(); await f1.dispose(); }
+  });
+
+  it('判定会话铸造 → 重定向表条目 + 首投信封 meta.tools 固化（缺省四工具）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const tableFile = path.join(ROOT, 'meta', 'session-redirects.json');
+      expect(fs.existsSync(tableFile)).toBe(true);
+      const table = JSON.parse(fs.readFileSync(tableFile, 'utf8')) as Record<string, { session: string }>;
+      const uuids = Object.keys(table);
+      expect(uuids).toHaveLength(1);
+      expect(table[uuids[0]].session).toBe('reception/sessions/' + uuids[0]);
+      const env = h.po.dispatched[0] as { uuid: string; payload: { meta: Record<string, unknown> } };
+      expect(env.uuid).toBe(uuids[0]);
+      expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations', 'reply', 'notify']);
+    } finally { await h.dispose(); }
+  });
+
+  it('配置 receptionTools 后首投 meta.tools = 配置清单', async () => {
+    const h = await boot({ receptionTools: ['dispatch', 'conversations'] });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const env = h.po.dispatched[0] as { payload: { meta: Record<string, unknown> } };
+      expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations']);
+    } finally { await h.dispose(); }
+  });
+});

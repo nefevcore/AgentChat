@@ -9,7 +9,7 @@
 | 项 | 要求 |
 |---|---|
 | 通道行 | `host.yml` 含 `inbound` 与 `inbound-face`（出厂已有——catalog 投影里可见） |
-| 判定 Agent | 一个**低权** Agent（行集只含 `host-face-client` 之类，不含 fs-tools/shell-tools/browser 等 17 类执行行）——否则通道**拒启**并记 warn |
+| 判定 Agent | 满足低权双判据之一：**① 低权 Agent**（行集只含 `host-face-client` 之类，不含 fs-tools/shell-tools/browser 等 17 类执行行）——否则通道**拒启**并记 warn；**② 通道配置 `receptionTools`**（前台能力面固化——判定会话工具面与 Agent 行集解耦，高权 Agent 如 admin 可入住，cr-1437） |
 | 凭据 | QQ 开放平台的 `appId` + `clientSecret` |
 
 ## 2. 配置（两条路，择一）
@@ -60,7 +60,8 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
-| `receptionAgentId` | 必填 | 判定 Agent（低权）；热切换会重新校验 |
+| `receptionAgentId` | 必填 | 判定 Agent；热切换会重新校验。**配合 `receptionTools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行） |
+| `receptionTools` | 缺省四工具 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `['dispatch','conversations','reply','notify']`。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
 | `userIsolation` | false | true = 每 openid 独立判定会话（共享前台/团队场景） |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
 | `pendingTimeoutMs` | 1800000 | 分派任务过期（超时后用户需重新发指令） |
@@ -98,7 +99,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 | 现象 | 原因 | 处置 |
 |---|---|---|
-| 日志 `通道 qq 拒启：判定 Agent ... 含工作类工具行` | 判定 Agent 不够低权 | 从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行 |
+| 日志 `通道 qq 拒启：判定 Agent ... 含工作类工具行` | 判定 Agent 不够低权 | 二选一：从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行；**或通道配置 `receptionTools: ["dispatch","conversations","reply","notify"]`**（前台能力面固化豁免——admin 等高权 Agent 即可入住，cr-1437） |
 | 日志 `凭据不可用` | `credentialsRef`/`credentials` 都没命中 | 检查环境变量名与前缀 |
 | 消息无任何反应 | `allowFrom` 不含你的 openid | 加进去（日志有「非白名单丢弃」） |
 | 有回复但内容不对 | 判定 Agent 误判落点 | 看它的 run 轨迹；可在 `route.templates` 收紧 |

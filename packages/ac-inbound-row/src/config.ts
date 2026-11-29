@@ -34,6 +34,11 @@ export interface InboundChannelConfig {
   maxRepliesPerPending: number;
   /** 多用户隔离（§11 #3）：true = 每 openid 一条判定会话（共享前台各自独立上下文） */
   userIsolation?: boolean;
+  /** 判定会话工具面（cr-1437 前台能力面固化）：缺省前台四工具。经首投
+   *  信封 meta.tools 固化会话快照——判定会话的工具面恒为此清单，与入住
+   *  Agent 行集无关（effectiveConfigOf 合成覆写）。低权判据：配置在场
+   *  且清单不含工作类工具 → 判定 Agent 行集低权要求豁免（§5.1 扩展）。 */
+  receptionTools?: string[];
   /** 凭据引用（'env:QQBOT' → QQBOT_APP_ID / QQBOT_CLIENT_SECRET） */
   credentialsRef?: string;
   /** 内联凭据（测试/开发用；生产走 credentialsRef） */
@@ -79,6 +84,9 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const allowFrom = Array.isArray(c.allowFrom)
       ? c.allowFrom.filter((x): x is string => typeof x === 'string' && x !== '')
       : [];
+    const receptionTools = Array.isArray(c.receptionTools)
+      ? c.receptionTools.filter((x): x is string => typeof x === 'string' && x !== '')
+      : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -110,6 +118,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       receptionAgentId,
       allowFrom,
       receptionTimeoutMs: num(c.receptionTimeoutMs, DEFAULTS.receptionTimeoutMs),
+      ...(receptionTools !== undefined && receptionTools.length > 0 ? { receptionTools } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

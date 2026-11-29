@@ -91,6 +91,34 @@ run-started 帧 ── 绑定 pending.run         ◄── 目标 run 起跑
 配对表冻结。摘判定 Agent（换人）：改 receptionAgentId 配置值热生效，
 判定历史在配对表不随行。任一目标会话摘除不影响其他目标。
 
+### 2.3 前台会话契约（cr-1437）
+
+前台（reception）与入住 Agent **能力无关**——判定者可随意替换。支撑
+替换的两个固化面：
+
+**能力面固化**：判定会话的工具面由通道配置 `receptionTools` 经首投
+信封 meta.tools 固化到会话快照（见 §5.1 判据②）——即使入住 Agent 不
+装载任何前台能力，判定会话内恒有前台四工具。
+
+**工作记忆固化**：上下文随会话走、不随 Agent 走。推论：**前台会话是
+每通道唯一且长滚动的会话**（userIsolation 时每 openid 一条）。落盘
+契约：
+
+- 判定会话真身恒在 `reception/sessions/<uuid>/`（数据根下独立域）；
+- 寻址经重定向表 `meta/session-redirects.json`（uuid → 视角目录，
+  **只增不改**——跨进程单源，宿主通道行写 / 各壳读，mtime 前进即重读）；
+- 换判定者 = 零迁移：新判定者的壳查表命中同一真身目录，账本/快照/
+  归档连续。delegation 视角（委派管理账）不重定向——委派记录随判定
+  者 Agent 走（履职痕迹语义）；
+- 寻址单源 `resolveDir(role, uuid)`（ac-ledger）：重定向表命中即表值，
+  否则布局根拼 uuid。布局根按角色可配（sessionRootOverride /
+  delegationRootOverride——物理目录架构调整的统一改点）；归档/inbox
+  恢复/idle 探针等扫描面经 sessionRoots() 并入重定向域根——长滚动
+  会话的归档压缩防线天然穿透。
+
+长滚动的配套：宿主归档压缩对判定会话照常生效（上下文有界）；配对表
+的判定摘要供给判定者换人后的连续性（§5.2）。
+
 ## 3. 分层与包
 
 | 层 | 包 | 内容 | 依赖 |
@@ -189,13 +217,22 @@ pending ──run-started 帧（conversationId 命中 + meta.requestId 命中）
 判定 Agent 的要求：低权（工具面收窄为 dispatch/conversations；入口
 approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs 上限）。
 
-低权的承载面（cr-1399 源码核实）：工具面收窄**没有信封级通道**——
-`session.register` 服务帧只收 origin/participants/system/title
-（`ac-host-rows/singles-row.ts`），投递 meta 不承载工具面；会话快照
-`SessionSnapshot.tools` 只由 spawn 方写。因此「低权」是 **Agent 级配置
-要求**：判定 Agent 自身的 `agent.patch.yml` 行集只装 dispatch/conversations
-所需的行；通道启动时校验（判定 Agent 的工具面含工作类工具即
-fail-loud 拒启）。热切换 receptionAgentId 时对新目标重复同一校验。
+低权的承载面（cr-1399 源码核实；cr-1437 扩展为双判据）：判定会话的
+工具面收窄经**首投信封 meta.tools → 会话快照固化**（effectiveConfigOf
+合成覆写 config.rows——cr-1403 P1.5 ③ 铺设的通道）。低权校验双判据：
+
+- **判据① Agent 级**（原判据）：判定 Agent 行集不含工作类行——判定层
+  无执行职责，自身即低权。
+- **判据② 通道级**（cr-1437 前台能力面固化）：通道配置 `receptionTools`
+  （缺省 dispatch/conversations/reply/notify）且清单不含工作类工具 →
+  判定会话工具面恒为此清单（快照固化，与入住者行集无关）→ 豁免判定
+  Agent 的行集低权要求。安全等价：注入攻击进入判定会话，工具面仍只有
+  分派/会话/回复/通知——越界后果上限 = 消息投错会话。
+
+两判据任一满足即过校验（fail-closed：判据②清单含工作类工具则豁免
+失效，回判据①）。通道启动时校验；热切换 receptionAgentId 时对新目标
+重复同一校验。判据② 是前台「可随意换判定者」的承载面：任意 Agent
+（含高权 admin）入住判定会话，能力面恒定、与自身行集解耦。
 
 不引入：新会话键形（super/bot/core/root-*）、全权身份、root Agent 概念、
 以 Agent 实体为载体的前台。理由：权限决定权恒在配置层（授权工件恒禁

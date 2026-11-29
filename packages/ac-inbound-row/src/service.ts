@@ -95,22 +95,50 @@ export interface LowPrivilegeCheck {
   error?: string;
 }
 
+/** 前台判定会话缺省工具面（cr-1437 能力面固化）：dispatch/conversations/
+ *  reply/notify——「按什么分派/在飞什么/给用户回什么/主动通知」。 */
+export const DEFAULT_RECEPTION_TOOLS: readonly string[] = ['dispatch', 'conversations', 'reply', 'notify'];
+
 /**
- * §5.1 判定 Agent 低权校验：工具面含工作类工具即 fail-loud 拒启。
- * 「低权」是 Agent 级配置要求（工具面收窄无信封级通道——cr-1399 核实），
- * 故在通道启动时校验；热切换 receptionAgentId 时对新目标重复同一校验。
+ * §5.1 判定 Agent 低权校验（cr-1437 扩展为双判据）：
+ *
+ *  ① Agent 级（原判据）：判定 Agent 行集不含工作类行——判定层无执行职责。
+ *  ② 通道级（前台能力面固化）：通道配置了 receptionTools 且清单不含工作类
+ *     工具 → 豁免 Agent 级行集要求——判定会话的工具面经首投信封 meta.tools
+ *     固化（effectiveConfigOf 合成覆写），与入住者行集无关。前台「可随意
+ *     换判定者」契约的安全等价：注入攻击进入判定会话，其工具面仍只有
+ *     分派/会话/回复/通知——越界后果上限 = 消息投错会话（与低权 Agent 等价）。
+ *
+ * 判据② 不含工作类工具 = fail-closed（含 → 通道级豁免失效，回判据①）。
+ * 通道启动时校验；热切换 receptionAgentId 时对新目标重复同一校验。
  */
-export function checkReceptionLowPrivilege(dataRoot: string, agentId: string, catalogFile?: string): LowPrivilegeCheck {
+export function checkReceptionLowPrivilege(
+  dataRoot: string,
+  agentId: string,
+  catalogFile?: string,
+  /** 通道级 receptionTools（判据②；缺席 = 仅判据①） */
+  channelTools?: readonly string[],
+): LowPrivilegeCheck {
+  // 判据②：通道级能力面在场且干净 → 豁免 Agent 级要求
+  if (channelTools !== undefined && channelTools.length > 0) {
+    const bad = channelTools.filter((t) => WORK_ROWS.has(t));
+    if (bad.length === 0) {
+      const cfg = readAgentConfig(dataRoot, agentId, catalogFile !== undefined ? { catalogFile } : {});
+      if (cfg === null) return { ok: false, error: '判定 Agent 不存在或配置缺席：' + agentId };
+      return { ok: true };
+    }
+    // 通道级清单含工作类工具——豁免失效，继续走判据①（Agent 级必须自证低权）
+  }
   const cfg = readAgentConfig(dataRoot, agentId, catalogFile !== undefined ? { catalogFile } : {});
   if (cfg === null) return { ok: false, error: '判定 Agent 不存在或配置缺席：' + agentId };
   const rows = resolveToolNames(cfg.rows);
   // rows 缺席 = 行集全集（= 全部工作类工具在场）——判定 Agent 必须显式收窄
   if (rows === undefined) {
-    return { ok: false, offending: [...WORK_ROWS], error: '判定 Agent ' + agentId + ' 未显式声明行集（rows 缺席 = 全集，含全部工作类行）——须在其 agent.patch.yml 中收窄为仅 dispatch/conversations 所需' };
+    return { ok: false, offending: [...WORK_ROWS], error: '判定 Agent ' + agentId + ' 未显式收窄行集——两条路任选其一：① 在其 agent.patch.yml 收窄为前台所需；② 通道配置 receptionTools（前台能力面固化，判定会话工具面与 Agent 行集解耦）' };
   }
   const offending = rows.filter((id) => WORK_ROWS.has(id));
   if (offending.length > 0) {
-    return { ok: false, offending, error: '判定 Agent ' + agentId + ' 含工作类工具行（' + offending.join(', ') + '）——§5.1 低权要求 fail-closed 拒启；请从其 agent.patch.yml 移除这些行' };
+    return { ok: false, offending, error: '判定 Agent ' + agentId + ' 含工作类工具行（' + offending.join(', ') + '）——§5.1 低权要求 fail-closed 拒启；两条路任选其一：移除这些行，或通道配置 receptionTools（能力面固化豁免）' };
   }
   return { ok: true };
 }
@@ -305,7 +333,7 @@ export class InboundService extends Service {
       if (existing !== undefined) {
         // 判定者/白名单变更热生效（适配器不动）；热切换判定者须重做低权校验
         if (existing.cfg.receptionAgentId !== cfg.receptionAgentId) {
-          const check = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile);
+          const check = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile, cfg.receptionTools);
           if (!check.ok) {
             this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 判定者切换被拒（保留原判定者 ' + existing.cfg.receptionAgentId + '）：' + String(check.error));
             continue; // 不更新 cfg——保留原判定者
@@ -320,11 +348,15 @@ export class InboundService extends Service {
 
   private startChannel(cfg: InboundChannelConfig): void {
     // §5.1 判定 Agent 低权校验（fail-loud 拒启——判定层无执行职责）
-    const lowPriv = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile);
+    const lowPriv = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile, cfg.receptionTools);
     if (!lowPriv.ok) {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 拒启：' + String(lowPriv.error));
       return;
     }
+    // cr-1437 一致性校验（fail-loud 告警不拒启）：重定向表条目的真身目录
+    // 在盘与目录自洽——表被误删/手改会导致壳回退布局根（reception 历史对
+    // 壳不可见、换判定者断记忆），此处在启动时显式告警而非静默漂移。
+    this.verifyRedirectIntegrity(cfg);
     const factory = this.factories[cfg.adapter] as ((cfg: InboundChannelConfig) => ChannelAdapter | null) | undefined;
     if (factory === undefined) {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 的适配器未知：' + cfg.adapter);
@@ -471,6 +503,10 @@ export class InboundService extends Service {
       ? (await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId))).text
       : '';
     const text = this.receptionText(rt, msg, requestId) + imageNote;
+    // cr-1437 能力面固化：首投带 meta.tools——壳侧 recordSessionOrigin 落快照
+    // （首见固化），effectiveConfigOf 合成覆写 config.rows → 判定会话工具面恒
+    // 为此清单，与判定者行集无关。快照在场后续投递不再重写（改配置需清快照）。
+    const tools = cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS;
     try {
       await this.po.dispatch(makeEnvelope({
         uuid: receptionConv,
@@ -479,7 +515,11 @@ export class InboundService extends Service {
         to: cfg.receptionAgentId,
         payload: {
           text,
-          meta: { origin: 'inbound', inboundRequestId: requestId },
+          // cr-1437：工具模式固化 base 档——判定会话是直调工具面（dispatch/
+          // conversations/reply/notify），不经程序化编排层。判定者自身若是
+          // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
+          // 工具（run_code），快照 rows 的直调工具全被吃掉。
+          meta: { origin: 'inbound', inboundRequestId: requestId, tools: [...tools], toolMode: 'tc-base' },
         },
       }));
     } catch (err: unknown) {
@@ -860,6 +900,10 @@ export class InboundService extends Service {
    * 判定会话 uuid（首见铸造并持久化——跨重启稳定）。
    * cr-1406 多用户（§11 #3）：键 = channel 或 channel:openid（按 userIsolation
    * 开关）——共享前台时每人独立判定会话，配对表/上下文互不串。
+   * cr-1437 前台会话契约：铸造同时写重定向表（meta/session-redirects.json，
+   * 只增不改）——真身恒在 reception/sessions/<uuid>/，判定者随意换（新判定
+   * 者的壳查表命中同一目录——记忆随会话走，零迁移）。delegation 视角不
+   * 重定向（委派记录随判定者走——履职痕迹）。
    */
   private receptionConvOf(key: string): string {
     const existing = this.receptionConvs.get(key);
@@ -870,7 +914,67 @@ export class InboundService extends Service {
       fs.mkdirSync(path.dirname(this.receptionFile()), { recursive: true });
       fs.writeFileSync(this.receptionFile(), JSON.stringify(Object.fromEntries(this.receptionConvs), null, 2), 'utf8');
     } catch { /* 落盘失败不阻断（内存态可用） */ }
+    this.registerSessionRedirect(uuid);
     return uuid;
+  }
+
+  /** 重定向表写面（cr-1437）：session 视角 → reception/sessions/<uuid>。
+   *  只增不改——已在场（换判定者场景）零动作；失败不阻断投递（表缺席时
+   *  壳回退布局根——reception 历史对壳不可见，故失败记 warn 提示运营者）。 */
+  private registerSessionRedirect(uuid: string): void {
+    const file = this.sessionRedirectsFile();
+    try {
+      let raw: Record<string, unknown> = {};
+      try { raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { /* 缺席/损坏 = 重写 */ }
+      const cur = (raw as Record<string, unknown>)[uuid] as { session?: unknown } | undefined;
+      if (raw !== null && typeof raw === 'object' && typeof cur?.session === 'string') return;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const rel = 'reception/sessions/' + uuid;
+      fs.writeFileSync(file, JSON.stringify({ ...raw, [uuid]: { session: rel } }, null, 2), 'utf8');
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] 重定向表写失败（' + uuid + '）：' + (err instanceof Error ? err.message : String(err))
+        + '——判定会话将落判定者布局根（换判定者历史不随行）');
+    }
+  }
+
+  /** 重定向表文件（跨进程单源：宿主通道行写 / 各壳读） */
+  private sessionRedirectsFile(): string {
+    return path.join(this.dataRoot, 'meta', 'session-redirects.json');
+  }
+
+  /**
+   * 重定向一致性校验（cr-1437）：本通道判定会话的表条目 ↔ reception 真身
+   *  目录。缺目录 = 表指向不存在（手改/半删）→ warn；reception/ 下有目录
+   *  但表无条目 = 孤儿会话（换判定者后表被误删——历史将不被寻址）→ warn。
+   *  只告警不阻断：收发照常，但运营者该修表。
+   */
+  private verifyRedirectIntegrity(cfg: InboundChannelConfig): void {
+    const convs: string[] = [];
+    for (const [key, uuid] of this.receptionConvs) {
+      if (key === cfg.id || key.startsWith(cfg.id + ':')) convs.push(uuid);
+    }
+    let table: Record<string, unknown> = {};
+    try { table = JSON.parse(fs.readFileSync(this.sessionRedirectsFile(), 'utf8')) as Record<string, unknown>; } catch { /* 缺席：下面孤儿检测兜底 */ }
+    for (const uuid of convs) {
+      const entry = table[uuid] as { session?: string } | undefined;
+      if (entry === undefined || typeof entry.session !== 'string' || entry.session === '') {
+        this.ctx.logger.warn('[inbound/' + cfg.id + '] 判定会话 ' + uuid + ' 无重定向表条目——壳将回退判定者布局根（换判定者历史不随行）；建议恢复 meta/session-redirects.json 条目');
+        continue;
+      }
+      const real = path.join(this.dataRoot, entry.session);
+      if (!fs.existsSync(real)) {
+        this.ctx.logger.warn('[inbound/' + cfg.id + '] 重定向表指向不存在的目录：' + entry.session + '（' + uuid + '）——检查表是否被手改');
+      }
+    }
+    // 孤儿检测（粗粒度）：reception/sessions/ 下目录不在表 = 表被删过
+    try {
+      const root = path.join(this.dataRoot, 'reception', 'sessions');
+      for (const uuid of fs.readdirSync(root)) {
+        if (table[uuid] === undefined) {
+          this.ctx.logger.warn('[inbound] reception/sessions/' + uuid + ' 不在重定向表（孤儿会话）——不会被任何壳寻址；建议补表条目 ' + JSON.stringify({ [uuid]: { session: 'reception/sessions/' + uuid } }));
+        }
+      }
+    } catch { /* reception/ 缺席 = 尚无判定会话 */ }
   }
 
   // ---------------- dispatch（判定 run → 目标会话） ----------------
