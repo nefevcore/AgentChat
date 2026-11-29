@@ -228,6 +228,8 @@ export class InboundService extends Service {
   private readonly replyCounts = new Map<string, number>();
   /** digest 摘要在飞索引（cr-1450）：requestId → 摘要回程路由 + 起时（超时兜底用） */
   private readonly digesting = new Map<string, { source: SourceTriple; at: number }>();
+  /** 判定会话挂靠已发（cr-1451：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
+  private readonly receptionWsHooked = new Set<string>();
   /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
   private readonly lastReplyText = new Map<string, string>();
   /** 出向脱敏器（§6.4 单源复用——信息出口不豁免敏感过滤） */
@@ -373,7 +375,7 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 凭据不可用（credentialsRef/credentials 均未命中）——不启动');
       return;
     }
-    const receptionConv = this.receptionConvOf(cfg.id); // 缺省共享键（多用户时按 openid 另铸）
+    const receptionConv = this.receptionConvOf(cfg.id, cfg); // 缺省共享键（多用户时按 openid 另铸）
     // cr-1438 通道端通信账：reception/delegations/<uuid>（显式注册的第二端）
     const channelLedger = new ExternalLedgerWriter(
       path.join(this.dataRoot, 'reception', 'delegations', receptionConv),
@@ -488,7 +490,7 @@ export class InboundService extends Service {
     };
     // 多用户隔离（§11 #3）：per-openid 判定会话——共享前台时各自独立上下文
     const receptionConv = cfg.userIsolation === true
-      ? this.receptionConvOf(cfg.id + ':' + msg.from.id)
+      ? this.receptionConvOf(cfg.id + ':' + msg.from.id, cfg)
       : rt.receptionConv;
     // cr-1438 通道端通信账入向开卷：QQ 用户消息作为通信事实入 delegation 卷
     //（fail-soft：账本失败不阻断投递——记账与收发解耦）
@@ -1017,13 +1019,16 @@ export class InboundService extends Service {
    * 者的壳查表命中同一目录——记忆随会话走，零迁移）。delegation 视角不
    * 重定向（委派记录随判定者走——履职痕迹）。
    */
-  private receptionConvOf(key: string): string {
+  private receptionConvOf(key: string, cfg?: InboundChannelConfig): string {
     const existing = this.receptionConvs.get(key);
     if (existing !== undefined) {
       // cr-1438 升级路径：存量 uuid 可能只有 session 条目（cr-1437 单端时代
       // 铸造的）——幂等补 delegation 条目（registerSessionRedirect 内部判
       // both 完整即返回，故每次调用零开销）
       this.registerSessionRedirect(existing);
+      // cr-1451 存量判定会话幂等补工作区挂靠（session.register 首见固化——
+      // 已登记则零动作）
+      this.hookReceptionWorkspace(existing, this.runtimes.get(key.includes(':') ? key.slice(0, key.indexOf(':')) : key)?.cfg, key);
       return existing;
     }
     const uuid = issueConversationId();
@@ -1033,6 +1038,8 @@ export class InboundService extends Service {
       fs.writeFileSync(this.receptionFile(), JSON.stringify(Object.fromEntries(this.receptionConvs), null, 2), 'utf8');
     } catch { /* 落盘失败不阻断（内存态可用） */ }
     this.registerSessionRedirect(uuid);
+    // cr-1451 判定会话挂靠工作区（新铸与存量同钩；装配期 cfg 直传）
+    this.hookReceptionWorkspace(uuid, cfg ?? this.cfgOfKey(key), key);
     return uuid;
   }
 
@@ -1208,6 +1215,58 @@ export class InboundService extends Service {
       out.push({ id, name: typeof w.name === 'string' && w.name !== '' ? w.name : id });
     }
     return out;
+  }
+
+  /** key → 通道配置（装配后查表；装配期应直传 cfg） */
+  private cfgOfKey(key: string): InboundChannelConfig | undefined {
+    const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
+    return this.runtimes.get(channelId)?.cfg;
+  }
+
+  /**
+   * 判定会话挂靠工作区（cr-1451）：session.register 带 workspaceId（与
+   * WebUI / dispatch new 同链）——手册 skill 跟工作区走（conversationWorkspaceRoot
+   * → discoverWorkspaceSkills，切判定 Agent 不丢），沙箱允许根同受约束。
+   * session.register 首见固化 → 幂等（已登记零动作）。fail-soft：登记
+   * 失败不阻断判定（仅丢挂靠）。
+   */
+  private hookReceptionWorkspace(uuid: string, cfg: InboundChannelConfig | undefined, key: string): void {
+    // cfg 直传（装配期 runtimes 尚未 set 本通道——表查会漏；装配后回查）
+    const eff = cfg ?? this.cfgOfKey(key);
+    if (eff === undefined) return;
+    const wsId = eff.receptionWorkspace;
+    const agentId = eff.receptionAgentId;
+    if (wsId === undefined || this.desk === undefined) return;
+    if (this.receptionWsHooked.has(uuid)) return; // 进程内一次（幂等防抖）
+    this.desk.handle({
+      svc: 'session.register',
+      reqId: 'inbound-reception-reg-' + issueRequestId(),
+      payload: {
+        id: uuid, agentId,
+        origin: 'agent:inbound-' + key,
+        participants: [agentId],
+        workspaceId: wsId,
+      },
+    }, undefined).catch(() => { /* 挂靠失败不阻断判定 */ });
+    this.receptionWsHooked.add(uuid);
+  }
+
+  /** 判定会话挂靠工作区（cr-1451）：key = 通道 id[:openid] → 通道配置值 */
+  private receptionWorkspaceOf(key: string): string | undefined {
+    const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
+    for (const rt of this.runtimes.values()) {
+      if (rt.cfg.id === channelId) return rt.cfg.receptionWorkspace;
+    }
+    return undefined;
+  }
+
+  /** 判定者 id（cr-1451：session.register 的 agentId——key 前缀同上） */
+  private receptionAgentOf(key: string): string {
+    const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
+    for (const rt of this.runtimes.values()) {
+      if (rt.cfg.id === channelId) return rt.cfg.receptionAgentId;
+    }
+    return '';
   }
 
   /**

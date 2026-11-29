@@ -1699,3 +1699,43 @@ describe('cr-1450 digest 摘要出口', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1451 判定会话工作区挂靠', () => {
+  it('配 receptionWorkspace → 铸判定会话 session.register 带 workspaceId（幂等）', async () => {
+    const regs: Array<Record<string, unknown>> = [];
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    const ctx = new Context();
+    const adapter = new FakeAdapter();
+    const po = new FakePostOffice();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) {
+        super(c, { dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
+          desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } },
+        });
+      }
+    });
+    await Promise.all([f1, f2]);
+    const svc = ctx.get('inbound') as InboundService;
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+      channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
+        receptionWorkspace: 'ws-hb', route: { allowedTargets: '*' } }],
+    });
+    try {
+      adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 120));
+      const reg = regs.find((r) => r.workspaceId === 'ws-hb');
+      expect(reg).toBeDefined();
+      expect(reg!.agentId).toBe('admin');
+      expect(String(reg!.origin)).toContain('inbound-qq');
+      // 进程内去重（cr-1451）：第二条消息不再发 session.register（受理方零负担）
+      regs.length = 0;
+      adapter.onMessage!(MSG({ msgId: 'm-2' }));
+      await new Promise((r) => setTimeout(r, 120));
+      expect(regs.filter((r) => r.workspaceId === 'ws-hb').length).toBe(0);
+    } finally {
+      await f2.dispose();
+      await f1.dispose();
+    }
+  });
+});
