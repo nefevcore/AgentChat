@@ -198,6 +198,12 @@ describe('dispatch（判定 run → 目标会话）', () => {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
       h.po.dispatched.length = 0; // 只看分派投递
+      // cr-1442：steer 需有并入主（活跃 pending）——先建一条 next-run 主条目
+      const host = await h.svc.dispatchContinue({
+        inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '主任务',
+        lane: 'next-turn', placement: 'next-run',
+      });
+      expect(host.ok).toBe(true);
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '按这个改',
         lane: 'next-step', placement: 'steer',
@@ -208,8 +214,10 @@ describe('dispatch（判定 run → 目标会话）', () => {
       expect(rec.conversationId).toBe('admin~user');
       expect(rec.source.openid).toBe('u1');
       expect(rec.source.msgRef).toBe('m-1');
-      expect(h.po.dispatched).toHaveLength(1);
-      const env = h.po.dispatched[0] as { to: string; uuid: string; payload: Record<string, unknown> };
+      // cr-1442：steer 条目挂到主条目上（随主同生共死）
+      expect(rec.mergedInto).toBe(host.result !== undefined ? (host.result as { requestId: string }).requestId : undefined);
+      expect(h.po.dispatched).toHaveLength(2); // 主条目 + steer
+      const env = h.po.dispatched[1] as { to: string; uuid: string; payload: Record<string, unknown> };
       expect(env.to).toBe('admin');
       expect(env.uuid).toBe('admin~user');
       expect(env.payload.lane).toBe('next-step');
@@ -1522,6 +1530,23 @@ describe('cr-1440 回到前台（分派信封显式回程）', () => {
       const env = h.po.dispatched[1] as { to: string; replyTo?: string; payload: { replyConversation?: string } };
       expect(env.replyTo).toBe('admin');
       expect(env.payload.replyConversation).toBe(judgeConv);
+    } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1442 steer 并入（无主即拒）', () => {
+  it('目标会话无活跃 pending 时 steer → 拒并提示换 next-turn', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchContinue({
+        inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '补充说明',
+        lane: 'next-step', placement: 'steer',
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('无活跃 pending');
+      expect(res.error).toContain('next-turn');
     } finally { await h.dispose(); }
   });
 });

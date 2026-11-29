@@ -1124,12 +1124,25 @@ export class InboundService extends Service {
       return { ok: false, error: '目标 ' + target + ' 已关闭通道消息（settings.inbound.enabled=false）' };
     }
     const requestId = rt.cfg.id + 'd-' + issueRequestId();
+    // cr-1442 steer 并入：steer 形态没有独立 run 生命周期（注入活跃 run，
+    // 不会再有 run-started 帧 → runId 永不行绑定）——必须挂到目标会话的
+    // 活跃 pending 上随主同生共死。此前不传 mergedInto：孤儿 pending 永挂
+    // 到 pendingTimeoutMs 超时（实测：三次复测的 steer 条目 runId 未绑、
+    // 目标 run 早已 run-end，条目仍 pending）。
+    const steerHost = input.placement === 'steer' ? this.table.byConversation(input.conversationId) : undefined;
+    if (input.placement === 'steer' && steerHost === undefined) {
+      // steer 无主（目标会话无活跃 pending）：注入会进「无主活跃 run」——
+      // 终稿无配对锚，用户收不到回发。显式告知判定者换 next-turn。
+      return { ok: false, error: '目标会话 ' + input.conversationId.slice(0, 14) + ' 无活跃 pending（无并入主）——steer 形态不可用，请改用 lane=next-turn（排队新轮）或 dispatch new' };
+    }
     this.table.register({
       requestId,
       source: { ...origin.source }, // 终稿回发同一用户（跨端连续）
       conversationId: input.conversationId,
+      ...(steerHost !== undefined && steerHost.requestId !== input.inboundRequestId
+        ? { mergedInto: steerHost.requestId } : {}),
       timeoutMs: rt.cfg.pendingTimeoutMs,
-      dispatchNote: '判定分派（' + input.lane + '）',
+      dispatchNote: '判定分派（' + input.lane + (steerHost !== undefined ? ' · steer 并入 ' + steerHost.requestId.slice(0, 12) : '') + '）',
     });
     this.persist();
     try {
