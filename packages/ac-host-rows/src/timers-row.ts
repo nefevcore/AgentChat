@@ -151,6 +151,13 @@ const AUDIT_ROLL_BYTES = 1_000_000;
 /** 时钟跳变告警阈值（重算 nextAt 与缓存偏差超过即记 lastNote） */
 const CLOCK_JUMP_MS = 10 * 60_000;
 
+/**
+ * catchup-all 单轮补跑上限（cr-1459）：一次装载期内最多逐格补这么多格，
+ * 超出即跳到现在并记 lastNote。断档 2 小时 × 30 分档 = 4 格，正常远低于
+ * 上限；上限只防「离线数天 + 高频档」把一轮变成补跑风暴。
+ */
+const MAX_CATCHUP_ALL = 8;
+
 /** 源触发 cooldown 缺省（§十一开放决策：5m） */
 const DEFAULT_SOURCE_COOLDOWN = '5m';
 
@@ -203,6 +210,8 @@ export class HostTimersService extends Service {
   private persisted = new Map<string, TimerPersistedState>();
   private nextAtMs = new Map<string, number>();
   private lastSkip = new Map<string, { at: string; reason: string; streak: number }>();
+  /** catchup-all 连续补跑计数（cr-1459：单轮上限守卫；正常触发即清零） */
+  private catchupStreak = new Map<string, number>();
   private lastError = new Map<string, { at: string; message: string; streak: number }>();
   /** 非致命提示（时钟跳变等）——同文本不重复记 */
   private lastNote = new Map<string, { at: string; text: string }>();
@@ -1015,7 +1024,7 @@ export class HostTimersService extends Service {
   }
 
   /** 触发器级 missed 策略：once 缺省 catchup-once，其余缺省 skip */
-  private missedOf(entry: TimerEntry, t: TimeTrigger): 'skip' | 'catchup-once' {
+  private missedOf(entry: TimerEntry, t: TimeTrigger): 'skip' | 'catchup-once' | 'catchup-all' {
     return entry.missed ?? (t.kind === 'once' ? 'catchup-once' : 'skip');
   }
 
@@ -1068,9 +1077,25 @@ export class HostTimersService extends Service {
         if (lastDueMs(t, now, deriveCtx) === null) continue;
       }
       const due = lastDueMs(t, now, deriveCtx);
-      if (due !== null && this.missedOf(entry, t) === 'catchup-once' && gatesPass(entry.gates, due, tz, resolver)) {
-        const plan: FirePlan = { due, trigger: t, cause: 'catchup' };
-        if (best === undefined || plan.due < best.due) best = plan;
+      // cr-1459：两种补跑策略的起点不同——
+      //   catchup-once：只补「最近一格」（lastDueMs——错过多次也只补最后一次，
+      //                 语义是「恢复后跑一遍就够」）；
+      //   catchup-all ：逐格追平，必须从「最后触发之后**最早**的那一格」起补
+      //                 （否则一步跳到最后 = 前面的错档全丢）。用 nextGridMs
+      //                 从 lastFiredAt+1 起推第一格，fireInner 再把 lastFiredAt
+      //                 推进到该格，下一轮 derive 自然取下一格，直到追平。
+      const policy = this.missedOf(entry, t);
+      if (policy !== 'skip') {
+        let caughtUp: number | null = due;
+        if (policy === 'catchup-all') {
+          const lastMark = Math.max(state.lastFiredAt ?? -Infinity, armed);
+          const first = nextGridMs(t, lastMark + 1, { ...deriveCtx, lastFiredAt: undefined, armedAt: -Infinity });
+          caughtUp = Number.isFinite(first) && first <= now ? first : null;
+        }
+        if (caughtUp !== null && gatesPass(entry.gates, caughtUp, tz, resolver)) {
+          const plan: FirePlan = { due: caughtUp, trigger: t, cause: 'catchup' };
+          if (best === undefined || plan.due < best.due) best = plan;
+        }
       }
       const next = nextGridMs(t, now, deriveCtx);
       const plan: FirePlan = { due: next, trigger: t, cause: 'time' };
@@ -1194,7 +1219,26 @@ export class HostTimersService extends Service {
     this.lastSkip.delete(key);
     const cur = this.persisted.get(key);
     const newCount = firedCount + 1;
-    this.persisted.set(key, { ...(cur ?? {}), firedCount: newCount, lastFiredAt: now });
+    // cr-1459 catchup-all 逐格追平：记账推进到「本应触发的时刻」而非 now——
+    // 下一轮 derive 因而仍能看到剩余错档（lastDueMs 以 lastFiredAt 为下界），
+    // 逐格补跑直到追平。once/catchup-once 语义不变（恒记 now，只补一格）。
+    // 上限守卫：单次装载期内最多补 MAX_CATCHUP_ALL 格，超出即跳到现在
+    // （防病态配置/超长离线把一轮变成无限补跑）。
+    const catchingUp = plan.cause === 'catchup' && entry.missed === 'catchup-all';
+    let lastFiredAt = now;
+    if (catchingUp) {
+      const streak = (this.catchupStreak.get(key) ?? 0) + 1;
+      if (streak <= MAX_CATCHUP_ALL) {
+        this.catchupStreak.set(key, streak);
+        lastFiredAt = plan.due;
+      } else {
+        this.catchupStreak.delete(key);
+        this.note(key, owner, 'catchup-all 已达单轮上限 ' + MAX_CATCHUP_ALL + ' 格，余下错档跳过（避免补跑风暴）');
+      }
+    } else {
+      this.catchupStreak.delete(key);
+    }
+    this.persisted.set(key, { ...(cur ?? {}), firedCount: newCount, lastFiredAt });
     this.saveState();
     this.appendAudit(owner, entry, plan, now);
     if (untilReached(entry.until, newCount, now)) {

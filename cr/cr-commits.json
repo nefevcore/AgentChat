@@ -1,6 +1,6 @@
 {
- "scannedHead": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
- "generatedAt": "2026-11-29T10:24:36.255Z",
+ "scannedHead": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
+ "generatedAt": "2026-11-29T11:23:40.111Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7101,6 +7101,11 @@
     "sha": "bca274ee7f743af8d866246a78481334ef97a207",
     "date": "2026-11-29",
     "subject": "docs(cr): 入向大任务审查包——cr-1437~1456 分组清单（三阶段 20 条 + 横切关注点 + 提交映射），新会话审查入口"
+   },
+   {
+    "sha": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1457/1458 台账批次（深审收口 + 裁决执行；cr-1437 收口 done）+ cr-commits 投影同步"
    }
   ],
   "1438": [
@@ -7309,6 +7314,11 @@
     "sha": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1457 深审收口——① 崩溃恢复恒失效根修（cr-1456 SIGKILL 实验假绿）：qqbot 适配器硬编码 channel='qq' ≠ 线上通道 id 'qq-main'，recoverBuffers 过滤恒空 → 缓冲永久滞留；channel 归位为通道身份（入口归一）+ 恢复判据改按 requestId 前缀（行生成的权威键，天然吸收旧代盘面）② PairingTable.fromJSON 漏恢复 digest（重启后摘要分派退直发）③ GUIDELINES_INBOUND 过期提示「dispatch{new} 暂未接入」（已接入且真机跑通）④ 精简：workspaces.json 三处解析并源 history.readWorkspaces / expireChannel 补 steer 级联 / 空接口 StagedDelivery / 死参 / 重复 get / 错位 doc 注释 / 重定向表坏形态校验 / 4 处既有 lint / 两处过期注释；回归锁 ×4"
+   },
+   {
+    "sha": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1457/1458 台账批次（深审收口 + 裁决执行；cr-1437 收口 done）+ cr-commits 投影同步"
    }
   ],
   "1458": [

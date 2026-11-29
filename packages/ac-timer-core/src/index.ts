@@ -105,7 +105,12 @@ export interface TimerEntry {
   gates?: TimerGate[];
   until?: TimerUntil;
   /** 停机策略：周期触发缺省 skip，once 缺省 catchup-once */
-  missed?: 'skip' | 'catchup-once';
+  /**
+   * 停机策略（cr-1459）：skip = 错过即跳（周期缺省）；catchup-once = 只补最近
+   * 一格（once 缺省）；catchup-all = 逐格补跑直到追平（可选——每格都有业务
+   * 意义的周期任务用；有单次追平上限防爆发）。
+   */
+  missed?: 'skip' | 'catchup-once' | 'catchup-all';
   action: TimerAction;
 }
 
@@ -227,7 +232,7 @@ export function validateTimerEntries(raw: unknown): TimerEntry[] {
         until = { date: u.date };
       } else errAt(i, 'until', '须为 { count } 或 { date }');
     }
-    if (e.missed !== undefined && e.missed !== 'skip' && e.missed !== 'catchup-once') errAt(i, 'missed', "须为 'skip' | 'catchup-once'");
+    if (e.missed !== undefined && e.missed !== 'skip' && e.missed !== 'catchup-once' && e.missed !== 'catchup-all') errAt(i, 'missed', "须为 'skip' | 'catchup-once'");
     const a = e.action as Record<string, unknown> | null;
     if (a === null || typeof a !== 'object') errAt(i, 'action', '须为 { text } 对象');
     if (typeof a.text !== 'string' || a.text.trim() === '') errAt(i, 'action.text', '须为非空字符串（唤醒文本）');
@@ -240,7 +245,7 @@ export function validateTimerEntries(raw: unknown): TimerEntry[] {
       when,
       ...(gates !== undefined ? { gates } : {}),
       ...(until !== undefined ? { until } : {}),
-      ...(e.missed !== undefined ? { missed: e.missed as 'skip' | 'catchup-once' } : {}),
+      ...(e.missed !== undefined ? { missed: e.missed as 'skip' | 'catchup-once' | 'catchup-all' } : {}),
       action: {
         text: a.text as string,
         ...(a.conversationId !== undefined ? { conversationId: a.conversationId as string } : {}),
@@ -547,7 +552,7 @@ export function migrateLegacyEntry(legacy: LegacyTimerEntry): TimerEntry {
   const when: WhenTrigger[] = [];
   const gates: TimerGate[] = [];
   let until: TimerUntil | undefined;
-  let missed: 'skip' | 'catchup-once' | undefined;
+  let missed: 'skip' | 'catchup-once' | 'catchup-all' | undefined;
 
   const time = legacy.time ?? '';
   const daily = time.match(HHMM);

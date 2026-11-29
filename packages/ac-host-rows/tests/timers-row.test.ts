@@ -763,3 +763,61 @@ describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
     } finally { await h.dispose(); }
   }, 20_000);
 });
+
+describe('cr-1459 错档补跑（missed = catchup-all）', () => {
+  it('离线 3 格 → 逐格补跑到追平（不是只补一格、也不是全丢）', async () => {
+    // every 2s + catchup-all：把 armedAt/lastFiredAt 拨回 7 秒前 ≈ 错过 3 格
+    seedAgent('alpha', [{
+      id: 'cu', enabled: true, when: [{ kind: 'every', iv: '2s' }],
+      missed: 'catchup-all', action: { text: 'catchup-tick' },
+    } as TimerEntry]);
+    const h = await boot();
+    try {
+      const internals = h.timers as unknown as {
+        persisted: Map<string, { lastFiredAt?: number; firedCount?: number; armedAt?: number }>;
+        entriesByAgent: Map<string, TimerEntry[]>;
+        arm(owner: string, entry: TimerEntry): void;
+        saveState(): void;
+      };
+      const key = 'alpha/cu';
+      const past = Date.now() - 7_000;
+      internals.persisted.set(key, { lastFiredAt: past, armedAt: past, firedCount: 0 });
+      const entry = internals.entriesByAgent.get('alpha')!.find((e) => e.id === 'cu')!;
+      internals.arm('alpha', entry);
+      await wait(3_000);
+      // 追平：3 格以上被补（不是只 1 格）
+      expect(h.received.length).toBeGreaterThanOrEqual(3);
+      // 追平后 lastFiredAt 已推进到近期（不再滞留过去）
+      const st = internals.persisted.get(key)!;
+      expect(st.lastFiredAt).toBeGreaterThan(Date.now() - 4_000);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('单轮上限守卫：错档远超上限时补到上限即停（不补跑风暴）', async () => {
+    seedAgent('alpha', [{
+      id: 'cu2', enabled: true, when: [{ kind: 'every', iv: '1s' }],
+      missed: 'catchup-all', action: { text: 'storm-tick' },
+    } as TimerEntry]);
+    const h = await boot();
+    try {
+      const internals = h.timers as unknown as {
+        persisted: Map<string, { lastFiredAt?: number; armedAt?: number; firedCount?: number }>;
+        entriesByAgent: Map<string, TimerEntry[]>;
+        arm(owner: string, entry: TimerEntry): void;
+      };
+      const key = 'alpha/cu2';
+      const past = Date.now() - 60_000; // 假装离线 60 格
+      internals.persisted.set(key, { lastFiredAt: past, armedAt: past, firedCount: 0 });
+      const entry = internals.entriesByAgent.get('alpha')!.find((e) => e.id === 'cu2')!;
+      internals.arm('alpha', entry);
+      await wait(2_500);
+      // 上限 8（+ 等待期内正常刻度）：远小于 60，不会补跑风暴
+      expect(h.received.length).toBeLessThanOrEqual(12);
+      expect(h.received.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+});

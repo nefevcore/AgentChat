@@ -44,6 +44,7 @@ import { resolveAnchors } from './anchors.ts';
 import { reapOrphanProcesses } from './orphans.ts';
 import { auditDataRootLayers } from 'ac-host-rows';
 import { cleanupLegacyFactoryPlugins } from './legacy-plugins-cleanup.ts';
+import { runTimerHealthCheck } from './timer-health-check.ts';
 
 /** 本文件目录（编排面 bootFile 寻址基点） */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -654,6 +655,9 @@ if (path.resolve(process.argv[1] ?? '') === path.resolve(fileURLToPath(import.me
   }).then((host) => {
     hostRef[0] = host;
     hostLog('I', 'host', 'boot 完成：' + host.rowIds.length + ' 行装配（cordis 面），web 端口 ' + host.web.port);
+    // cr-1457 定时面启动自检：异步（不阻塞 boot），断档 → 落 health.json + 全局系统事件。
+    // 「断档可能是常态，但断档不被发现不可接受」——此前 13:00–15:24 静默 2h24m 无人察觉。
+    runTimerHealthCheck(dataRoot, hostLog);
   }).catch((err: unknown) => {
     // 数据根单写者（IPC 命名管道）或端口被占 = 这个根上已经有宿主在跑。
     // 裸栈会让人以为「切换坏了」——给可读结论 + 该往哪走（cr-560 现场）。
