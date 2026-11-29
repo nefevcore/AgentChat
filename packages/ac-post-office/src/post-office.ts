@@ -144,9 +144,12 @@ export class PostOffice {
         // 同步 flushOutbox（撞活锁救援面）——信必须先入箱，否则本次转投看不
         // 见触发它的这封信，滞留成死信（宿主换代后活壳消息全滞留现场）。
         this.outbox.store(inst.envelope, inst.reason);
-        // 按需拉起（cr-551 编排面）：不可达即触发端点拉起（fire-and-forget——
-        // 拒绝不改路径，信恒落箱；拉起完成后 adopted 转投 outbox 滞留信）
-        if (this.ensureHook !== undefined) {
+        // cr-1446 保留字端点不拉起：host/user/@ 前缀是机制端点（宿主侧无壳可
+        // 拉），ensureHook 恒拒——每轮 flush 重投都触发「拉起拒绝」刷屏且信
+        // 永滞留（实测：6 封 to=host 的判定回信积压，重启循环重投）。保留字
+        // 信封的归宿由发信方修正（如 broadcast 抑制）；已滞留的废弃处理。
+        const reserved = inst.to === 'host' || inst.to === 'user' || inst.to.startsWith('@');
+        if (!reserved && this.ensureHook !== undefined) {
           try { this.ensureHook(inst.to); } catch { /* 拉起拒绝不阻塞投递 */ }
         }
         out.push({ to: inst.to, channel: 'outbox', ack: null });

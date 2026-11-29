@@ -1556,3 +1556,36 @@ describe('cr-1442 steer 并入（无主即拒）', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1446 DSML 裸文本拦截', () => {
+  it('终稿为 DSML 标记文本 → 不回发用户', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const conv = h.svc.pairingOf('qqb-m-1')!.conversationId;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-dsml', meta: { inboundRequestId: 'qqb-m-1' } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-dsml', text: '\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="dispatch">' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(h.adapter.sent.length).toBe(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('reply 工具传 DSML 文本 → 拒', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const rec = h.svc.pairings().find((r) => r.status === 'pending');
+      const res = await h.svc.replyToSource(rec!.requestId, '<｜｜DSML｜｜ invoke name="reply">');
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('工具标记');
+    } finally { await h.dispose(); }
+  });
+});

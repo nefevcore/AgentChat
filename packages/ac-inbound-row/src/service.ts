@@ -645,6 +645,12 @@ export class InboundService extends Service {
 
   /** outbound 回程路由（§7.4）：按来源三元组找通道适配器 → 分片发送 */
   private async sendOutbound(requestId: string, source: SourceTriple, text: string): Promise<void> {
+    // cr-1446：DSML 裸文本不当终稿发用户（症状文本——工具解析失败的漏出）
+    if (this.isToolMarkupText(text)) {
+      this.ctx.logger.warn('[inbound] 终稿为工具标记文本（DSML 裸文本），不回发用户：' + requestId);
+      this.updateRowSent(requestId);
+      return;
+    }
     const rt = this.runtimes.get(source.channel);
     if (rt === undefined) {
       this.ctx.logger.warn('[inbound] outbound 无通道运行时（' + source.channel + '）——终稿滞留');
@@ -1039,6 +1045,18 @@ export class InboundService extends Service {
     } catch { /* fail-soft：记账失败不阻断收发 */ }
   }
 
+  /**
+   * cr-1446 DSML 裸文本守卫：模型吐出的工具调用标记（<｜｜DSML｜｜ invoke …>）
+   * 不是给用户的内容——它是「工具面丢失/解析失败」的症状（模型想调工具但
+   * 无 tool_calls 通道，标记以纯文本形态漏出）。发给用户只会看到一串看不懂
+   * 的标签（实测：发件箱滞留信封被错误转投 → 判定终稿捕获把 DSML 文本当
+   * 终稿回发）。识别：剥空白后以 DSML 开标记开头即判。
+   */
+  private isToolMarkupText(text: string): boolean {
+    const t = text.trim();
+    return t.startsWith('<｜｜DSML｜｜');
+  }
+
   /** 出向回执入账（通信事实——终稿/reply/notify 经通道发给用户的消息） */
   private async recordChannelOutbound(rt: ChannelRuntime, receptionConv: string, openid: string, text: string, requestId: string): Promise<void> {
     if (receptionConv === '') return; // 无判定会话定位（记录缺席等）——跳过记账（fail-soft）
@@ -1282,6 +1300,9 @@ export class InboundService extends Service {
 
   /** reply：锚定本源（来源三元组反查）——频控 maxRepliesPerPending + 内容红act（P3 简化为长度约束） */
   async replyToSource(inboundRequestId: string, text: string): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    if (this.isToolMarkupText(text)) {
+      return { ok: false, error: '内容是工具标记文本（模型试图调工具但未走工具通道）——不是给用户的消息，已拦截' };
+    }
     const rec = this.table.get(inboundRequestId);
     if (rec === undefined) return { ok: false, error: '入站来源不存在：' + inboundRequestId };
     const rt = this.runtimes.get(rec.source.channel);
