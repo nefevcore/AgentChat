@@ -920,7 +920,13 @@ export class InboundService extends Service {
    */
   private receptionConvOf(key: string): string {
     const existing = this.receptionConvs.get(key);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      // cr-1438 升级路径：存量 uuid 可能只有 session 条目（cr-1437 单端时代
+      // 铸造的）——幂等补 delegation 条目（registerSessionRedirect 内部判
+      // both 完整即返回，故每次调用零开销）
+      this.registerSessionRedirect(existing);
+      return existing;
+    }
     const uuid = issueConversationId();
     this.receptionConvs.set(key, uuid);
     try {

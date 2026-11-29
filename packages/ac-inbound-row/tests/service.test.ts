@@ -1462,3 +1462,20 @@ describe('cr-1438 双端账本（通道端通信账）', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1438 升级路径：存量单端重定向表补 delegation 条目', () => {
+  it('reception-convs.json 有旧 uuid + 表只有 session → 通道启动后表补 delegation', async () => {
+    // 造存量态：cr-1437 单端时代的数据
+    const uuid = '01a20000-0000-7000-8000-0000000000aa';
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-reception.json'), JSON.stringify({ qq: uuid }));
+    fs.writeFileSync(path.join(ROOT, 'meta', 'session-redirects.json'),
+      JSON.stringify({ [uuid]: { session: 'reception/sessions/' + uuid } }));
+    const h = await boot();
+    try {
+      const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'session-redirects.json'), 'utf8')) as Record<string, { session?: string; delegation?: string }>;
+      expect(table[uuid]?.session).toBe('reception/sessions/' + uuid);
+      expect(table[uuid]?.delegation).toBe('reception/delegations/' + uuid);
+    } finally { await h.dispose(); }
+  });
+});
