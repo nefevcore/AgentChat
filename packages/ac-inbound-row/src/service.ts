@@ -1036,7 +1036,9 @@ export class InboundService extends Service {
       await this.channelLedgerOf(receptionConv).deliver({
         role: 'agent',
         type: 'message',
-        content: '[出→' + openid.slice(0, 8) + '…] ' + text.split('\n')[0],
+        // cr-1443 记账全文：此前只记首行——通道端账本失真（实测：判定终稿
+        // 全文回发，账上只有首行，审计/复盘时读不到实际通信内容）
+        content: '[出→' + openid.slice(0, 8) + '…] ' + text,
         agent_id: 'reception',
         requestId: requestId + '-out-' + issueRequestId(),
         uuid: receptionConv,
