@@ -1,6 +1,6 @@
 {
- "scannedHead": "f213183eb5babee808c14794ef1dbf164c6d420b",
- "generatedAt": "2026-11-29T09:21:27.744Z",
+ "scannedHead": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
+ "generatedAt": "2026-11-29T10:24:36.255Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6982,6 +6982,13 @@
     "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
    }
   ],
+  "1372": [
+   {
+    "sha": "9de59505573b79042c8995809c6d5629890577a6",
+    "date": "2026-11-29",
+    "subject": "refactor(archive): cr-1458 归档入口去会话键门（用户裁决：全类型会话皆有归档需求）——loop/after-run 与 archiveAll 两处 pairIncludes 对 uuid 形恒 false，同壳任务与 singles 独立会话（已是主形态，本机 1322/1519）从不进归档；归属改由既有事实承担（触发面 request.agent、批量面目录枚举）。配套规模面：archiveAll 枚举面 197→1729 账本/867MB，加 stat 剪枝（tokens ≤ bytes/3，实测 216 账本最小 3.6 字节/token——初稿按注释取 5 会漏 54/216）后 foldSession 调用降到 164；回归锁 ⑦（uuid 会话进归档）+ 变异对照；设计档案 §6 裁决链补记。取代 cr-1372 的「本批不扩」"
+   }
+  ],
   "1378": [
    {
     "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
@@ -7089,6 +7096,11 @@
     "sha": "590a4843ceb38c59687a02674e4cfb78e0bf106c",
     "date": "2026-11-29",
     "subject": "feat(session): cr-1437 寻址契约——resolveDir(role,uuid) 单源（session/delegation 双视角入寻址签名）+ 布局根按角色可配（sessionRootOverride/delegationRootOverride，物理目录架构统一改点）+ 重定向表 meta/session-redirects.json（只增不改，壳侧 mtime 前进即重读）+ sessionRoots 并入重定向域根（归档/inbox 恢复/idle 探针穿透）+ sessionDirOf 三处直拼债清偿 + 快照 toolMode 固化（判定会话 base 档，防 tc-programmatic 扩展档吃掉直调工具面）"
+   },
+   {
+    "sha": "bca274ee7f743af8d866246a78481334ef97a207",
+    "date": "2026-11-29",
+    "subject": "docs(cr): 入向大任务审查包——cr-1437~1456 分组清单（三阶段 20 条 + 横切关注点 + 提交映射），新会话审查入口"
    }
   ],
   "1438": [
@@ -7280,6 +7292,35 @@
     "sha": "f213183eb5babee808c14794ef1dbf164c6d420b",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1456 合并缓冲持久性——cr-1455 的 1.2s 内存窗口在强杀/断电时丢消息（自制新风险）：① 正文先落盘 meta/inbound-buffer.json（同步原子写）再登记配对；② 投递成功才出盘（此前先出盘再投，优雅退出时异步 dispatch 未完成则消息既不在盘也未投出）；③ 启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃、配对缺席补登记；④ 恢复投递 0 延迟 + 正文标注「崩溃恢复补投」；⑤ SIGKILL 真机实验（experiments/cr1456：强杀进程 → 重启后 1 次合并投递、3 条正文齐、requestId 无重复、盘清空）+ 4 条回归锁；文档 §9.6 持久性边界与退出路径矩阵 + 用户裁决记录"
+   },
+   {
+    "sha": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1457 深审收口——① 崩溃恢复恒失效根修（cr-1456 SIGKILL 实验假绿）：qqbot 适配器硬编码 channel='qq' ≠ 线上通道 id 'qq-main'，recoverBuffers 过滤恒空 → 缓冲永久滞留；channel 归位为通道身份（入口归一）+ 恢复判据改按 requestId 前缀（行生成的权威键，天然吸收旧代盘面）② PairingTable.fromJSON 漏恢复 digest（重启后摘要分派退直发）③ GUIDELINES_INBOUND 过期提示「dispatch{new} 暂未接入」（已接入且真机跑通）④ 精简：workspaces.json 三处解析并源 history.readWorkspaces / expireChannel 补 steer 级联 / 空接口 StagedDelivery / 死参 / 重复 get / 错位 doc 注释 / 重定向表坏形态校验 / 4 处既有 lint / 两处过期注释；回归锁 ×4"
+   },
+   {
+    "sha": "63e6c894810ef424a8559b9105c476dbb614b516",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1456 详情迁 logs（索引行规范形）+ cr-commits 投影同步"
+   }
+  ],
+  "1457": [
+   {
+    "sha": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1457 深审收口——① 崩溃恢复恒失效根修（cr-1456 SIGKILL 实验假绿）：qqbot 适配器硬编码 channel='qq' ≠ 线上通道 id 'qq-main'，recoverBuffers 过滤恒空 → 缓冲永久滞留；channel 归位为通道身份（入口归一）+ 恢复判据改按 requestId 前缀（行生成的权威键，天然吸收旧代盘面）② PairingTable.fromJSON 漏恢复 digest（重启后摘要分派退直发）③ GUIDELINES_INBOUND 过期提示「dispatch{new} 暂未接入」（已接入且真机跑通）④ 精简：workspaces.json 三处解析并源 history.readWorkspaces / expireChannel 补 steer 级联 / 空接口 StagedDelivery / 死参 / 重复 get / 错位 doc 注释 / 重定向表坏形态校验 / 4 处既有 lint / 两处过期注释；回归锁 ×4"
+   }
+  ],
+  "1458": [
+   {
+    "sha": "9de59505573b79042c8995809c6d5629890577a6",
+    "date": "2026-11-29",
+    "subject": "refactor(archive): cr-1458 归档入口去会话键门（用户裁决：全类型会话皆有归档需求）——loop/after-run 与 archiveAll 两处 pairIncludes 对 uuid 形恒 false，同壳任务与 singles 独立会话（已是主形态，本机 1322/1519）从不进归档；归属改由既有事实承担（触发面 request.agent、批量面目录枚举）。配套规模面：archiveAll 枚举面 197→1729 账本/867MB，加 stat 剪枝（tokens ≤ bytes/3，实测 216 账本最小 3.6 字节/token——初稿按注释取 5 会漏 54/216）后 foldSession 调用降到 164；回归锁 ⑦（uuid 会话进归档）+ 变异对照；设计档案 §6 裁决链补记。取代 cr-1372 的「本批不扩」"
+   },
+   {
+    "sha": "c7f6d2a0f9401ea021365d31b53e60b4362c9652",
+    "date": "2026-11-29",
+    "subject": "chore(inbound): cr-1458 qq-bridge 历史脚本退役——P2 抽取早已完成（网关在 ac-im-qqbot / 分片在 ac-inbound-core / 交互转发在 ac-inbound-row §7.3），桥接时代运行产物与现行行实现并行只制造「改哪一份」歧义；附录 B 改记既成事实，qqbot 出处注记补去向（config.json 核对无凭据；历史 0e8086e1 入库可追溯）"
    }
   ]
  }

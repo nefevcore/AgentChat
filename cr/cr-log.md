@@ -1475,4 +1475,6 @@
 - 【cr-1454 2026-11-29 判定读面时序标注：入向消息正文带 平台接收/首次受理/本次投递 三时刻（带秒与时区偏移）+ 补投判据行；pending 表带绝对受理时刻 + 相对年龄；信封 meta 带 receivedAt/deliveredAt；通道配置 timezone（缺省 settings.timers.timezone）】
 - 【cr-1455 2026-11-29 入向合并投递：同用户 1.2 秒窗内多条合并为一次判定投递（上限 5，超出 0ms 转下一批）；逐条 requestId/时间戳保留；run-started 批量绑定 + settleRun 批次收口（防「判完还在飞」）；通道停止时 flush 缓冲不吞消息；配置 mergeWindowMs/mergeMax】
 - 【cr-1456 2026-11-29 合并缓冲持久性：正文先落盘再登记配对、投递成功才出盘、启动期 recoverBuffers 重投；SIGKILL 实验实证不丢不重；用户裁决合并窗口保持全局 1.2s（详见 cr/logs/cr-1456.md）】
+- 【cr-1457 2026-11-29 入向通道两天大变更深审收口：① 判定投递崩溃恢复失效根修（qqbot 适配器硬编码 channel=qq ≠ 线上通道 id qq-main → recoverBuffers 恒空匹配、盘面滞留永不清；channel 归位为行身份——onInbound 入口归一）② 配对表 fromJSON 丢 digest（重启后摘要分派退直发）③ 判定提示过期（dispatch new 已接入却写「暂未接入」）④ 退役 qq-bridge 历史脚本（已被 ac-im-qqbot/ac-inbound-row 取代）+ 附录 B 改记 ⑤ 精简：workspaces.json 三处解析并源 / StagedDelivery 空接口 / 死参 void cfg / 错位 doc 注释 / expireChannel 级联 steer 补齐】
+- 【cr-1458 2026-11-29 cr-1457 审查裁决执行：① scripts/qq-bridge/ 整目录退役（桥接时代运行产物，P2 抽取已完成，网关在 ac-im-qqbot）② 归档编排去 pairIncludes 门控（触发面 + archiveAll 两处）——uuid 已是会话主形态（本机 1322 uuid / 197 pair），全类型会话皆有归档需求，门控使 87% 会话永不进归档】
 
