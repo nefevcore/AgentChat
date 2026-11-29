@@ -595,16 +595,8 @@ P2 落地 cr-1404、P3 落地 cr-1405、P4 落地 cr-1406（2026-11-29）。
 | 9 | interaction/reply 的 answer 必须是 {answers:[...]} | 传裸字符串会被拒 |
 | 10 | 消息标记（如 [QQ远程] 前缀）+ 注记「勿调 ask_questions」 | Agent 会调用无法作答的交互面板 |
 
-## 附录 B：现有桥接产物（保留，P2 实施直接抽取）
+## 附录 B：桥接产物（历史，已退役——cr-1458）
 
-```
-scripts/qq-bridge/
-├── bridge.mjs        # 编排（收→投递→终稿→回复）——判定与等待逻辑由判定 run + 配对状态机取代，配对/分片/转发可移植
-├── qqgateway.mjs     # QQ 网关自实现（含退避/token/熔断修复）—— 可移植进 ac-im-qqbot
-└── config.json       # 配置样例
-```
+P2 实施时的抽取源是 2026-11-27 的 QQ 桥接脚本（`bridge.mjs` 编排 + `qqgateway.mjs` 网关自实现）。抽取已完成：网关进 `ac-im-qqbot`（附录 A #4 的四道修复随之移植），分片进 `ac-inbound-core.splitText`，interaction 转发进 `ac-inbound-row` §7.3。其时间戳兜底、per-openid 单任务 Map、同步等待循环、PROGRESS_EVERY 定时汇报、push.json 明文凭据五处按设计**不移植**（分别由 §5.2 判定、§4.2 多任务、§2.1 事件驱动、§5.3 reply 工具、§8 credentialsRef 取代）。
 
-保留未删。P2 抽取 bridge.mjs 的分片/interaction 转发段与 qqgateway.mjs
-的网关实现；其时间戳兜底、per-openid 单任务 Map、同步等待循环、
-PROGRESS_EVERY 定时汇报、push.json 明文凭据五处不移植（分别由 §5.2
-判定、§4.2 多任务、§2.1 事件驱动、§5.3 reply 工具、§8 credentialsRef 取代）。
+脚本目录 `scripts/qq-bridge/` 已于 cr-1458 删除（用户裁决）——它是桥接时代的运行产物（含运行残留 bridge.log / pending.json），与现行行实现并行存在只会制造「改哪一份」的歧义。历史可从 git 追溯（0e8086e1 入库、cr-1458 退役）。

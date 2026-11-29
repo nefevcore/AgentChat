@@ -4,7 +4,8 @@
 // 实现 ac-inbound-core 的 ChannelAdapter 契约；协议实现是数据不是行
 //（新增 IM 平台 = 新增适配器包，ac-inbound-row 零改动）。
 //
-// 网关移植自 scripts/qq-bridge/qqgateway.mjs（附录 B 明言移植），保留
+// 网关移植自 scripts/qq-bridge/qqgateway.mjs（附录 B 明言移植；该桥接脚本已于
+// cr-1458 退役——历史见 git），保留
 // 四道实测修复（附录 A #4 的 10 小时重连风暴事故教训）：
 //   ① READY/RESUMED 才重置退避——ws open 只是传输握手，IDENTIFY 仍可能
 //      4004 失败；早清零 = 恒定 2s 重连 → 平台限流封禁
