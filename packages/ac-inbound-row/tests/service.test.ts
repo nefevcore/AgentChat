@@ -1407,7 +1407,7 @@ describe('cr-1437 前台会话契约', () => {
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 
-  it('判定会话铸造 → 重定向表条目 + 首投信封 meta.tools 固化（缺省四工具）', async () => {
+  it('判定会话铸造 → 重定向表条目 + 首投信封 meta.tools 固化（缺省五工具含 load_skill）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -1420,7 +1420,8 @@ describe('cr-1437 前台会话契约', () => {
       expect(table[uuids[0]].session).toBe('reception/sessions/' + uuids[0]);
       const env = h.po.dispatched[0] as { uuid: string; payload: { meta: Record<string, unknown> } };
       expect(env.uuid).toBe(uuids[0]);
-      expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations', 'reply', 'notify']);
+      // cr-1451：load_skill 在场——工作区手册技能目录注入后，正文经它加载
+      expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations', 'reply', 'notify', 'load_skill']);
     } finally { await h.dispose(); }
   });
 

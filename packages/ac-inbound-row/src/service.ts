@@ -99,9 +99,15 @@ export interface LowPrivilegeCheck {
   error?: string;
 }
 
-/** 前台判定会话缺省工具面（cr-1437 能力面固化）：dispatch/conversations/
- *  reply/notify——「按什么分派/在飞什么/给用户回什么/主动通知」。 */
-export const DEFAULT_RECEPTION_TOOLS: readonly string[] = ['dispatch', 'conversations', 'reply', 'notify'];
+/**
+ * 前台判定会话缺省工具面（cr-1437 能力面固化）：dispatch/conversations/
+ * reply/notify——「按什么分派/在飞什么/给用户回什么/主动通知」。
+ * cr-1451 补 load_skill：判定会话挂靠工作区后，工作区约定目录（skills/）
+ * 的手册以技能目录注入——技能正文要经 load_skill 拉取，缺它则看得到
+ * 卡片却打不开（实测：手册 skill 注入在场，工具面被固化吃掉加载入口）。
+ * load_skill 是只读加载器，不进 WORK_ROWS 低权判据。
+ */
+export const DEFAULT_RECEPTION_TOOLS: readonly string[] = ['dispatch', 'conversations', 'reply', 'notify', 'load_skill'];
 
 /**
  * §5.1 判定 Agent 低权校验（cr-1437 扩展为双判据）：
