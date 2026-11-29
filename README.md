@@ -177,7 +177,7 @@ WebUI（Vue 3，浏览器）── HTTP + WebSocket ── 宿主（web 面 + �
 横切   fs/shell/web/collab 工具族 · memory · timer · archive · plugin-registry …
 ```
 
-**一切皆插件**：横切能力全部是可独立摘除的插件行，挂一行得一个能力，摘掉由 cordis 自动回滚重载。组装以基座源文档为单源（cr-902 / cr-901 v2.1 批1；cr-1004 文件族改名）：`apps/catalog/profile/{host,shell}.yml`（cordis-plugin-loader 官方方言 + 版本戳，tree 由文档隐含；「patch」中缀专属差量文档），host boot 物化到数据根 `profile/` 并对账 fail-loud；旧 `row-catalog.json` 是它的生成投影（`scripts/gen-row-catalog.mjs`，双读窗口内兼容读）。装配求值统一走两段式引擎（`ac-rowset-core` `evaluate`：存在合成 = 基座 ∪ installed 反向适配；差量合成 = `<base>.patch.yml` 用户层 → `agent.patch.yml` 实例层，见 `docs/design/assembly/agent-assembly.md`）。宿主与壳按 `inject` 声明自动推导激活顺序，不靠行序。能力域 = 服务包（`ctx.<key>`）+ 生态薄行；注册即归属，卸载即回收。
+**一切皆插件**：横切能力全部是可独立摘除的插件行，挂一行得一个能力，摘掉由 cordis 自动回滚重载。组装以基座源文档为单源（cr-902 / cr-901 v2.1 批1；cr-1004 文件族改名）：`apps/catalog/profile/{host,shell}.yml`（cordis-plugin-loader 官方方言 + 版本戳，tree 由文档隐含；「patch」中缀专属差量文档），host boot 物化到数据根 `profile/` 并对账 fail-loud；旧 `row-catalog.json` 是它的生成投影（`scripts/gen-row-catalog.mjs`，双读窗口内兼容读）。装配合成统一走菜单代数（`ac-rowset-core` 菜单合成：`menu(agent) = 骨架(shell.yml) ∪ agent.patch.yml 行定义 ∪ installed 反向适配`，见 `docs/design/assembly/menu-assembly.md`；差量求值引擎已随 cr-1022 退役，旧档 agent-assembly.md 已归档 archive/assembly/）。宿主与壳按 `inject` 声明自动推导激活顺序，不靠行序。能力域 = 服务包（`ctx.<key>`）+ 生态薄行；注册即归属，卸载即回收。
 
 ### 三层架构
 

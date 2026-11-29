@@ -9,6 +9,7 @@
 > 沿革：原档案起于 2026-09-18 会话裁决链（起点 = load_skill 在 run_code 程序化模式下失效），2026-10-06 文档治理重写为当前事实态（逐项源码实测）；
 > §1-§4 注入三通道与词汇 v2 经 cr-726 复核仍与现行 `ac-skill` / `ac-ledger` 同拍；§5 存储机制、§7 迁移机制、§11 定位索引随 cr-697/698/703 漂移处已就地校正（标注「cr-726」）。
 > cr-1249（2026-11-22）追加：技能目录注入第四通道（§1.5）——SKILLS 段退役，`<available_skills>` 移出 system prompt。
+> cr-1465（2026-11-29）修订：目录指纹纳入 SKILL.md 正文指纹；已加载技能**变更通知**（不自动重注）+ 跨 run 去重改「同名且同版本在场才跳过」（§3a / §10）。
 > 本版**保留裁决链**：历史裁决不是待办，勿顺手恢复。
 
 ## 1. 结论速览（当前事实态，2026-10-06 实测）
@@ -18,7 +19,8 @@
   `journal/partials.jsonl` run 台账（收束即清）。`subcalls.jsonl` 子调用永久档案（cr-803
   复活——收束时补行分流至此，段行 steps 不再内联，读面 `stepsOfLedger` 联查注入）。
 - **技能注入三通道**：① 手势 `/name`（before-run 判定 + 落账 + 同字节双写）；② 直调 load_skill；③ run_code 子调用（登记 → run 级驻留注入 → 落账 → after-run 兜底）。
-- **目录注入第四通道（cr-1249）**：`<available_skills>` 目录不再以 SKILLS 段常驻 system——before-run 目录指纹（三源可见集 sha256）变化才落 context 行（source='skill'）+ 同字节 user 行双写（datetime/env-pulse 同构）；判重 = 私有状态 `files/<agentId>/skill/.anchors.json`（回放行可能被归档压缩，扫描判重不可靠）。
+- **目录注入第四通道（cr-1249）**：`<available_skills>` 目录不再以 SKILLS 段常驻 system——before-run 目录指纹（三源可见集 + 各 SKILL.md 正文指纹的 sha256，cr-1465 纳入正文）变化才落 context 行（source='skill'）+ 同字节 user 行双写（datetime/env-pulse 同构）；判重 = 私有状态 `files/<agentId>/skill/.anchors.json`（回放行可能被归档压缩，扫描判重不可靠）。
+- **已加载技能变更通知（cr-1465）**：before-run 对账「模型手里版本」（历史 `<skill_content>` 注入体正文指纹，records 读面）vs「磁盘当前版本」——不一致且该变更未通知过 → 注入 `[技能变更]` 通知行（source='skill'，wrapper 档，系统状态变化同构），Agent 自行决定重新 `load_skill`；**不自动重注正文**（重注 = 双份正文在场 + 剥夺 Agent 判断权）。通知锚 per-(agent×会话)：name → 已通知的目标指纹，同一变更只提一次。
 - **load_skill 返回值已轻量化**：`SkillLoadOutput = { name, scope, baseDir, status: 'injected' }`——正文不随返回值走（防"返回一份 + 注入一份"双份冗余与搬运诱饵）。
 - **UI**：context 注入行渲染为注入卡（`ContextInjectCard.vue`），数据层挂轮（`Turn.injects` / `afterStep`），不走 event 分隔符通道。
 - **数据版本迁移**（cr-726 校正）：旧轨执行器 `ac-migration-core` + 迁移集 v1–v6 已随 cr-703 退役（历史见 §7）；
@@ -37,8 +39,8 @@
 | 路径 | 当前 run 内 | 跨 run 持久化 |
 |---|---|---|
 | 手势 `/name` | before-run 判定「当前触发消息」→ `recordContext` 落账（`source:'skill'`）+ **同字节 append 进 request.messages**（双写同源，当前 run 首步即可见） | 落账 context 行经 `history()` 永久回放 |
-| 直调 load_skill | **无后置注入/落账钩子**——run 行 steps 只带轻量回执（现状核实，见下方"口径偏差"） | 同左（无新机制） |
-| run_code 子调用 load_skill | tool/after-execute 登记 `subcallPending`（跨 run 去重：历史 context 行在场则不登记）→ `loop/before-step` 首见：`injectDurable` **run 级驻留注入**（进 execute 工作数组一次，后续步自然继承）+ `recordContext` 落账 | context 行永久回放；`loop/after-run` 兜底补落（本 run 无下一步/中断时，指纹未落过即补） |
+| 直调 load_skill | **同登记同注入（cr-1451 起）**——after-execute 登记直调（串行）→ before-step 驻留注入 + `recordContext` 落账，与子调用同链（此前直调只回轻量回执、正文从不进上下文，见下方「口径偏差已收口」） | context 行永久回放（同手势通道） |
+| run_code 子调用 load_skill | tool/after-execute 登记 `subcallPending`（跨 run 去重：历史注入体**同名且同版本**在场则不登记——cr-1465：版本比的是正文指纹，SKILL.md 改过即视为重新加载）→ `loop/before-step` 首见：`injectDurable` **run 级驻留注入**（进 execute 工作数组一次，后续步自然继承）+ `recordContext` 落账 | context 行永久回放；`loop/after-run` 兜底补落（本 run 无下一步/中断时，指纹未落过即补） |
 
 **手势判定收窄（显式签收的行为变更）**：只判 before-run 时的「当前触发消息」= 尾部连续 user 块（已服务者与后续消息之间有 context/reply 行天然分界）；历史手势消息不二次判定；同名技能已在历史 context 行 → 跳过（不追加尾部 = 不动前缀，KV 与 token 双优）。`gestureServed` 账本**整个退役**（注入体持久在场即天然去重）。
 
@@ -46,7 +48,7 @@
 
 **运行期驻留要点**（2026-09-21 裁决 / 子调用通道 2026-09-22 定稿）：注入体经 `injectDurable`（loop 服务新通道，SteerQueue durable 槽，步边界 splice 进工作数组）。`step()` 内 before-step waterfall 返回后**本步立即消费**（双写 stepCall.messages + 工作数组）——否则注入体晚一步可见，模型会在 reasoning 里困惑"正文到底在不在"并浪费一次核查推理（实测修正）。不参与 steer 的 sealed 丢弃语义（run 收束后到达 = 无消费点静默不入，持久性由 context 行落账承担）。
 
-**口径偏差（本次核实发现，待后续裁决）**：原档案 §1 表「直调 load_skill：run 行 steps 携带结果，replayTrajectory 缺省展开即正文在场」的说法，在返回值瘦身之后**已不成立**——返回值只有轻量回执，steps 回放不含正文；而 after-execute 钩子显式要求 `call.runCodeSubcall === true` 才登记（直调直接 return）。源码注释（`loadSkill` 函数体）与工具描述「正文由注入机制随后进入上下文」仍按旧口径措辞。**按源码为准记录现状**：经典模式下直调 load_skill 不落账、不注入，正文进场由手势通道或程序内 read(baseDir) 承担；此为文档↔代码注释口径不一致点，交后续裁决（未在本次治理中改代码）。
+**口径偏差已收口（cr-1451，2026-11-29）**：返回值轻量化后直调 load_skill 一度只回轻量回执、正文从不进上下文（run 行 steps 不含正文，旧 after-execute 钩子只认 `runCodeSubcall`）——判定会话直调面被漏。现直调同走 after-execute 登记链（与 run_code 子调用同链，直调串行更简），before-step 驻留注入 + 落账；`ac-skill` 头部「直调不登记」旧注释随该批校准。
 
 ## 4. 存储词汇 v2：role / source / label 三轴（裁决 #2 → 现状）
 
@@ -157,7 +159,7 @@ subcalls.jsonl = 子调用永久档案（cr-803：收束时 subcall 补行分流
 - 信封 source（`LoopSource`）不动——运行时拓扑，与存储 source 同词不同义。
 - subagent 会话桶内的注入同 run_code 通道（会话隔离天然覆盖，无额外改动）。
 - source 供给侧细分（timer/job/goal-round 真语义标注）不预铺——消费者出生再扩。
-- 跨 run 同名技能重复落账的去重由「历史 context 行在场跳过」规则覆盖（登记时判定）。
+- 跨 run 同名技能重复落账的去重由「历史 context 行在场跳过」规则覆盖（登记时判定）。**cr-1465 收窄**：在场判据加「版本相同」——历史注入体正文指纹 ≠ 当前 SKILL.md = 模型手里版本过期，本次 load 视为重新加载（不去重）；版本相同才是重复加载。配套 before-run `[技能变更]` 通知（§1）让 Agent 知道该重载。
 - 旧形态数据（收束行形态/无 type 的 partial 行）读侧兼容与 v5/v6 清理各按自身口径处理，不新增机制。
 
 ## 11. 定位索引（改前必查）

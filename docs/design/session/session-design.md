@@ -224,7 +224,7 @@ role='system'                        → system     （直通，不参与变换�
 │                                   subcalls.jsonl  子调用永久档案（cr-803）
 │                                   summary.md       概要（compact 产物）
 │                                   history_N.jsonl  归档分段（N 递增）
-├── agents/<agentId>/inbox/                           壳侧 durable 投递（next-step / next-turn 队列）
+├── sessions/<uuid>/inbox/                            壳侧 durable 投递（next-step / next-turn 队列；会话级，cr-1080 conv-scope 批改——旧 agent 级 `agents/<id>/inbox` 已退役）
 ├── meta/sessions/<sid>.json                          独立会话元数据（singles 行 owning；cr-973 自 viewer 树迁出；cr-1100 词汇锁——裸 <sid>.json 单一形态，会话级产物勿再寄居）
 ├── meta/prefix-snapshots/<sid>.json                  singles system 前缀快照（cr-888；cr-1100 自 meta/sessions/ 分居——寄居文件被 listIds 通配误收成幻影会话）
 ├── meta/sessions/.singles-registry.json              singles 清单注册表（cr-869；cr-973 迁出）
@@ -262,7 +262,7 @@ role='system'                        → system     （直通，不参与变换�
 | `participants` | 对端身份（名册） | `registry.register` 首见 `[sender, to]` |
 | `kind` | 会话基数 | `self`（名册去重 1 人：`a~a` 自会话 / `uuid[C,C]` 短任务）/ `private`（双端）/ `multi`（群地址 `g-<gid>`）——单源 `ac-ledger-core ledgerKindOf(participants, key)`，判据从键面/sender 移到名册；群成员流 `<gid>~<member>` 键面不可辨、名册恒 `[member,user]`，写方 groups-row 直给 `multi` |
 | run origin | 本轮为何触发 | `run-end` 行 / `settleRun`——timer/archive/goal/viewer…（RunOrigin 全词表） |
-| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent`（`ac-agents isSessionOrigin` 白名单）——本轮来由描述 run 不描述 session，机制轮首信不写 |
+| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent/inbound`（`ac-agents isSessionOrigin` 白名单，cr-1403 起 inbound 入词）——本轮来由描述 run 不描述 session，机制轮首信不写 |
 
 存量头的 `user/agent/group/agent-pair/subagent` 为历史开放词汇，读面归一、文件不迁移
 （append-only，零重写；`compact` 归档回收 = S5 白名单唯一重写许可）。事件判别行族：
@@ -718,7 +718,7 @@ news 逐 run 双峰：稳态定时轮 95–99%（miss = 本轮新工具输出，
 
 ### 12.2 run 成因（LoopRunRequest.origin，cr-1242）
 
-`origin`（机制：viewer/timer/archive/subagent/task/bench/goal/job/interaction/mechanism——`task` = agent 端点任务 session 首信，cr-1364 铺词、B4 落地）与 `source`（拓扑：user/agent/event）正交。loop 入口对缺席者按 source 盖缺省章（event→mechanism、其余→viewer）；触发面自带声明通道 = payload.meta.origin（timer/archive/goal 已接）；随账本 run-end 行持久化 + run-started 帧直播透传（StreamMeta.origin）；消费面（auto-title 等）origin 优先、source 反推降级（旧 run 兼容）。
+`origin`（机制：viewer/timer/archive/subagent/task/bench/goal/job/interaction/mechanism/inbound——`task` = agent 端点任务 session 首信，cr-1364 铺词、B4 落地；`inbound` = 入向通道投递，cr-1403 铺词）与 `source`（拓扑：user/agent/event）正交。loop 入口对缺席者按 source 盖缺省章（event→mechanism、其余→viewer）；触发面自带声明通道 = payload.meta.origin（timer/archive/goal 已接）；随账本 run-end 行持久化 + run-started 帧直播透传（StreamMeta.origin）；消费面（auto-title 等）origin 优先、source 反推降级（旧 run 兼容）。
 
 ## 附录 B · 相关文档
 

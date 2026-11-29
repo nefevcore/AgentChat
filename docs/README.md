@@ -22,18 +22,18 @@
 
 | 域 | 收什么 | 代表档（批后落位） |
 |---|---|---|
-| assembly/ | 装配、行集、进程模型、数据根分层 | menu-assembly.md、host-shell-row-manifest.md、host-shell-decisions.md、data-root-layers.md、migration-chain-completeness.md、config-upgrade.md（agent-assembly.md 已被 menu-assembly.md 取代） |
-| session/ | 会话状态机、运行生命周期、信封投递、子 Agent、权限模型 | session-design.md、endpoint-session-model.md（统一律；实施计划与推进手册已于 cr-1374 归档至 archive/session/）、subagent-in-process-plan.md（subagent 同壳化：短任务 = 父壳内会话，子进程退役——cr-1378/1379 现行）、run-status-state-machine.md、permission-gate-plan.md、permission-gate-handoff.md、conv-scope-plan.md、access-retirement-plan.md、subagent-recovery-matrix.md、conv-settings-conventions.md（会话键契约，§11 未读权威源已并入） |
+| assembly/ | 装配、行集、进程模型、数据根分层 | menu-assembly.md、host-shell-row-manifest.md、host-shell-decisions.md、data-root-layers.md、migration-chain-completeness.md、config-upgrade.md（agent-assembly.md 已归档——被 menu-assembly.md 取代，cr-1467） |
+| session/ | 会话状态机、运行生命周期、信封投递、子 Agent、权限模型 | session-design.md、endpoint-session-model.md（统一律；实施计划与推进手册已于 cr-1374 归档至 archive/session/）、run-status-state-machine.md、permission-gate-handoff.md、conv-settings-conventions.md（会话键契约，§11 未读权威源已并入）——permission-gate-plan / conv-scope-plan / access-retirement-plan / subagent-recovery-matrix 等已实施篇目已归档（cr-1467） |
 | webui/ | WebUI 装载模型、行/席、控件标准、UI 计划 | webui-v3.md、ui-rows-and-slots.md、webui-standard-controls.md |
 | plugin/ | 插件体系规范与开发范式 | **plugin-architecture.md（现行规范，cr-1006）**、auth-registry-data-format.md |
 | llm/ | 模型协议、连接池、提供商接入 | llm-pool-hardening-cr99.md |
 | ops/ | 发版 CI、性能、事故复盘、安全 | release-ci-postmortem.md、perf-followups-2026-11-10.md |
-| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md |
+| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照） |
 | meta/ | 文档与流程自身的规约、活清单 | epoch-marking-convention.md、cr-tool-v2.md、gap-backlog.md |
 
 > 边界拿不准 → platform/；批内执行可微调落位，落位后本表同步。
 >
-> **当前存量**（2026-11-11 cr-1008 整理批收官 + 独立复核后）：现行 **43 篇 .md + 2 个图件**（assembly 9 / session 7 / webui 8 / plugin 2 / llm 1 / ops 3 / platform 10 md + 2 html / meta 3）+ 归档 `archive/<域>/`（assembly 8 / session 16 / webui 19 / plugin 5 / llm 3 / ops 5 / platform 29 / meta 0 / scripts 20）。已实施且无前置依赖的 **18 篇**按收官判据迁入 archive（内容冻结只读）；另有 3 篇自述「已实施待归档」但**缓归档**——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
+> **当前存量**（2026-11-29 cr-1467 文档事实整理批后）：现行 **64 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 15 / meta 3）+ 归档 `archive/<域>/` 102 篇 .md + 2 图件（assembly 10 / session 29 / webui 19 / plugin 5 / llm 3 / ops 5 / platform 31 md + 2 html / meta 0）+ scripts/ 验证脚本。cr-1467 批按收官判据归档 14 件（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件），并同步索引与过时陈述（三路审计报告存 sandbox/doc-audit-*.md）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
 >
 > **文档地图**（逐档见各域目录；`archive/README.md` 是归档索引）：`assembly/` 行集与装配裁决、`session/` 会话与运行、`webui/` 前端装载、`plugin/` 插件体系、`llm/` 模型连接、`ops/` 运维复盘、`platform/` 跨域横切、`meta/` 文档自身规约。
 
@@ -58,7 +58,7 @@
 | [doc-conventions.md](doc-conventions.md) | **文档规范**：命名、格式、归档纪律（整理批验收基准） |
 | [../README.md](../README.md) | 根级事实源：架构、packages/+apps/ 布局、命令、文档地图 |
 | [release.md](release.md) | npm 发版流程手册（OIDC / tag 驱动 CI） |
-| [design/](design/) | 现行设计档案八域（65 篇，cr-1008 起按域组织——逐域见上方「design/ 域目录」表） |
+| [design/](design/) | 现行设计档案八域（64 篇，cr-1008 起按域组织、cr-1467 整理——逐域见上方「design/ 域目录」表） |
 | [design/archive/](design/archive/) | 收官过程档案（冻结，批 6 起按域分目录） |
 | [cutover/](cutover/) | preview 轨历史（只读） |
 | [../CHANGELOG.md](../CHANGELOG.md) | 版本历史 |

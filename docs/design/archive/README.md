@@ -16,13 +16,13 @@
 
 | 域 | 篇数 | 代表档案 |
 |---|---|---|
-| [assembly/](assembly/) | 8 | `per-agent-instance-architecture.html`（per-Agent 实例架构终稿图）、`host-generation-takeover.md`（宿主换代接管）、`host-shell-read-face-audit.md`（读面审计）、`shell-orphan-process-postmortem.md`（孤儿进程复盘） |
-| [session/](session/) | 18 | `message-pipeline-analysis.md` + `message-pipeline-graph.html`（消息管线全景）、`session-event-log-unification-plan.md`（事件日志统一）、`live-pipeline-event-projection-plan.md`（直播管线 B 案）、`security-access-tier-plan.md`（安全档位）、`endpoint-session-unification-plan.md` + `-rollout.md`（端点会话统一：subagent 特化消解七批实施，cr-1359~1374——统一律现行档在 `../session/endpoint-session-model.md`） |
+| [assembly/](assembly/) | 10 | `per-agent-instance-architecture.html`（per-Agent 实例架构终稿图）、`host-generation-takeover.md`（宿主换代接管）、`host-shell-read-face-audit.md`（读面审计）、`shell-orphan-process-postmortem.md`（孤儿进程复盘）、`agent-assembly.md`（差量求值装配，已被 menu-assembly.md 取代）、`menu-assembly-handoff.md`（菜单代数交接）、`tool-source-unification-plan.md`（工具源统一）——后三件 cr-1467 归档 |
+| [session/](session/) | 29 | `message-pipeline-analysis.md` + `message-pipeline-graph.html`（消息管线全景）、`session-event-log-unification-plan.md`（事件日志统一）、`live-pipeline-event-projection-plan.md`（直播管线 B 案）、`security-access-tier-plan.md`（安全档位）、`endpoint-session-unification-plan.md` + `-rollout.md`（端点会话统一：subagent 特化消解七批实施，cr-1359~1374——统一律现行档在 `../session/endpoint-session-model.md`）、`access-retirement-plan.md` / `conv-scope-plan.md` / `permission-gate-plan.md` / `unread-counter-plan.md` 等已实施篇目——cr-1467 批 7 件 |
 | [webui/](webui/) | 19 | `m27-webui-slot-refactor-plan.md`（槽位重构）、`webui-v3` 前身系列、`ui-plugin-selfhost.md`（自持产物，已被 v3 取代）、`open-with-app-plan.md`（打开方式） |
 | [plugin/](plugin/) | 5 | **`plugin-architecture-v2.md`（v2.1 实施规范，已被 cr-1006 新稿取代——查现行规范请到 `../plugin/plugin-architecture.md`）**、`plugin-face-unification-plan.md`、`plugin-dev-skill-plan.md`、`preset-identity-convergence-plan.md`、`plugin-dev-paradigm-plan.md` |
 | [llm/](llm/) | 3 | `llm-protocol-extensibility.md`（协议扩展性）、`llm-provider-model-plan.md`（提供商模型）、`cloud-provider-api-key-adoption.md`（云部署 key 化） |
 | [ops/](ops/) | 5 | `edit-tool-incident-report.md`（编辑工具 P0 事故）、`release-ci-postmortem-0814.md`（首发翻车）、`run-code-hardening-backlog.md` |
-| [platform/](platform/) | 29 | `m31`–`m35` 移动端系列、`prompt-adjustment-plan.md` + `dsh-system-prompt-analysis.md` + `harness-prompts-survey.md`（提示词四轮调研与实施）、`browser-cdp-plan.md`、`memory-timeline-plan.md`、`relay-security-audit-*`、`track-readme-src-era.md` |
+| [platform/](platform/) | 31 md + 2 html | `m31`–`m35` 移动端系列、`prompt-adjustment-plan.md` + `dsh-system-prompt-analysis.md` + `harness-prompts-survey.md`（提示词四轮调研与实施）、`browser-cdp-plan.md`、`memory-timeline-plan.md`、`relay-security-audit-*`、`track-readme-src-era.md`、`cr-703-followups.md`（重组收尾清单，开放项仅存 1.3/3.11/3.12——cr-1467 归档）、`mobile-handshake-sequence.html` / `mobile-link-diagram.html`（移动端旧图件，findings-E 判定过期——cr-1467 归档） |
 | [meta/](meta/) | 0 | （无归档档；现行规约全在 `../meta/`） |
 | [scripts/](scripts/) | 20 | m31/m32/m35 验证脚本、relay-e2e、迁移脚本（`migrate-*`） |
 
@@ -33,3 +33,4 @@
 - 2026-09-18（M30 收官）：归档策略建立，里程碑过程文档移入本目录。
 - 2026-10-01（cr-79）：根目录完结批次收编。
 - 2026-11-11（cr-1008）：全档按域分子目录重组（扁平 65 篇 → 8 域）；索引表精简为代表档指针。
+- 2026-11-29（cr-1467）：文档事实整理批——14 件按收官判据归档（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件），全仓引用同步；审计依据存 `sandbox/doc-audit-*.md`。

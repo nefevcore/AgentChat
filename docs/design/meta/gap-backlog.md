@@ -154,15 +154,15 @@
 
 | # | 域 | 条目 | 状态 | 出处 |
 |---|---|---|---|---|
-| 1 | session | ~~S1 恢复面缝隙~~ 已修（cr-1015，2026-11-12）：R4 改挂 `inboxRecovery` 串行链 + 回归锁 | ☑ cr-1015 | `session/subagent-recovery-matrix.md` §S1 |
+| 1 | session | ~~S1 恢复面缝隙~~ 已修（cr-1015，2026-11-12）：R4 改挂 `inboxRecovery` 串行链 + 回归锁（矩阵档已归档 archive/session/，cr-1467） | ☑ cr-1015 | `archive/session/subagent-recovery-matrix.md` §S1 |
 | 2 | platform | **protocol-spec A9 口径冲突**：「cordis.patch.yml 全链退役」vs 根 README「行级启停走 patch.yml 行偏好层」——需确认 boot 读链现行为后收口一侧 | ☐ | `platform/protocol-spec-envelope-lock-guardian.md` §A9 |
 | 3 | platform | **D1 规格字段滞后**：run.started/settled 的 TSV 列定义早于 cr-740 实现（实现多出 source/model/steps/totalTokens/elapsedMs） | ☐ | 同上 §D1 |
 | 4 | platform | **remote-plan 引用残留 3 处**：`src/README.md:895` 已随单轨失效、cr-log 两处只读、`ac-remote-link/src/service.ts` 注释指向应改为本文附录 B | ☐ | `platform/remote-client-relay-plan.md` |
 | 5 | platform | **RPC 死链处置**：`llm/pool-references`、`llm/probe-vision` 前端调用（`ac-client-ui-llm-pool/client/poolApi.ts` L44/L74）后端无注册——补注册或裁剪；另 A1/A2/A4/A5/A6 五死链现状待逐条复核 | ☐ | `platform/rpc-transitional-audit.md` |
 | 6 | ops | **mic 篇符号漂移**：正文 `effectiveTierOfCall` 已改名 `effectiveAccessOfCall`（cr-947）；「重启是唯一变量」需对照实验补证 | ☐ | `ops/mic-integrity-sandbox-incident-2026-10-27.md` §四 + 本档 §A 2c |
-| 7 | platform | **移动端两图件过期**：`mobile-handshake-sequence.html` / `mobile-link-diagram.html` 内容为 findings-E 判定 b+d（假 KK 时序、闸门/节律/Ed25519 等 9 卡片过时、内含 `src/docs/` 断链）——专开小批重绘或归档 | ☐ | `platform/*.html` |
+| 7 | platform | ~~移动端两图件过期~~ 已归档（cr-1467，2026-11-29）：两图件迁 archive/platform/ 冻结（findings-E 判定 b+d——假 KK 时序、9 卡片过时、内含 `src/docs/` 断链）；重绘需求留 superagent 线立项时再裁 | ☑ cr-1467 | `archive/platform/*.html` |
 | 8 | platform | **superagent 立项依据不可追溯**：底稿住 `sandbox/`（不入库）——立项前应固化结论进本档 | ☐ | `platform/superagent-increment-plan.md` |
-| 9 | platform | **skill-vocab §3 口径偏差**：直调 `load_skill` 不落账不注入，源码注释与工具描述仍按旧口径措辞（2026-10-06 遗留） | ☐ | `platform/skill-injection-and-storage-vocab.md` §3 |
+| 9 | platform | ~~skill-vocab §3 口径偏差~~ 已修（cr-1451，2026-11-29）：直调 `load_skill` 同登记同注入，skill-vocab §3/§10 已同步 | ☑ cr-1451 | `platform/skill-injection-and-storage-vocab.md` §3 |
 | 10 | webui | **31 个 `ctx.webui.declareClient` 无消费者**：现役 v3 装载走 wire 投影，声明半边待裁（清理或恢复） | ☐ | `webui/ui-rows-and-slots.md` 疑点块 |
 | 11 | assembly | **manifest 行数账目未对平**：62→65 逐笔 CR 账缺衔接说明 | ☐ | `assembly/host-shell-row-manifest.md` §R8 |
 | 12 | assembly | **数据根分类表缺 `index/`**：session-index 新顶层项未入表，待 owning 方裁定 | ☐ | `assembly/data-root-layers.md` |

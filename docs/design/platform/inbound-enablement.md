@@ -61,7 +61,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 |---|---|---|
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
 | `receptionAgentId` | 必填 | 判定 Agent；热切换会重新校验。**配合 `receptionTools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行） |
-| `receptionTools` | 缺省四工具 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `['dispatch','conversations','reply','notify']`。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
+| `receptionTools` | 缺省 11 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 11 项（`service.ts:145`）——路由/回执 4（`dispatch` `conversations` `reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `workspace_stat`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
 | 数据位置 | — | 判定会话真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走 |
 | `userIsolation` | false | true = 每 openid 独立判定会话（共享前台/团队场景） |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
@@ -69,6 +69,10 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `maxReplyChars` | 1400 | 单条出向上限（超出自动分片） |
 | `maxRepliesPerPending` | 5 | 单任务 reply 次数上限（防刷屏） |
 | `route.allowedTargets` | `"*"` | 可分派目标白名单 |
+| `timezone` | settings.timers.timezone | 入向消息时间标注时区（cr-1454：正文带接收/受理/投递三时刻） |
+| `mergeWindowMs` | 1200 | 同用户连发合并投递窗口（cr-1455；cr-1456 落盘恢复） |
+| `mergeMax` | 5 | 单次合并投递消息数上限（cr-1455） |
+| `receptionWorkspace` | — | 判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
 | `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派） |
 
 ## 4. 验证通了没有
@@ -106,6 +110,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | 有回复但内容不对 | 判定 Agent 误判落点 | 看它的 run 轨迹；可在 `route.templates` 收紧 |
 | 群消息无反应 | 群会话语义**未接通**（明确拒收，日志有记录） | 当前仅支持私聊 |
 | 消息无回复、配对表却显示 `sent` / 出向账有 `delivered` | 修复前（cr-1463 之前）适配器 `{ok:false}` 被当成功；修复后此形态不再出现——拒收时条目留 `completed`、日志有 `outbound 发送失败` + 平台原文 | 修复后看日志拒收原因：超 4.2 分钟被动窗口的回发走主动消息，QQ 官方 bot 主动消息受配额限制，被拒是常态——长任务应在窗口内先 `reply` 一句受理回执（cr-1463） |
+| 消息无回复、配对表条目 `completed`/`expired` 且带 `undelivered` | 出向被平台拒收（cr-1466 起拒收落条目：`undelivered.error` 带通道/片序/平台原文，`undelivered.text` 是未送达正文）——不再是「只留一行 warn 日志」 | **等该用户下一条消息**：它带来的新鲜被动锚会自动补发（前缀「【补发】此前未能送达的回复」，成功即 `sent` + `undelivered` 清）。想立刻看原因：读 `meta/inbound-pairings.json` 该条目的 `undelivered.error`，不再需要翻日志 |
 | 审批卡没人回 → 超时拒 | IM 审批恒单次档（§6.3） | 属预期安全行为 |
 
 ## 6. 安全边界（必读）

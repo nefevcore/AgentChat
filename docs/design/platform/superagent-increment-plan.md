@@ -1,7 +1,7 @@
 # Super-agent 增量设计档案（cr-835，2026-11-01）
 
 > 性质：实施计划——super agent 增量设计（外部 Source 行 + Eval/Policy/Ticket/Subscription 域包 + 任务级 Watchdog + 前端面板：三块后端一块前端，零底层改动）。
-> 状态：现行·未实施（B1-B4 均未立项；2026-11-11 复核 `ac-superagent` / `ac-source-core` / `ac-watchdog` / `ac-client-ui-superagent` 包均不在仓库）· cr-835 2026-11-01。
+> 状态：现行·未实施（B1-B4 均未立项）· cr-835 2026-11-01 · cr-1467 2026-11-29 注记——「ac-source-core 不在仓库」已失效（包在仓库，为 timer v3 source 层现行实现，cr-1165）；§1.1 B2 的 ctx.sources/cursor.json 设计与同名现行包架构（物化行 + timers 消费）冲突，立项前须对齐或换名；外部事件接入已由 inbound 全链（cr-1400~1466）独立落地，§1.3 首期范围动机需按新现实重估。
 > 读者：立项 super agent 增量、或评估外部事件接入架构的人。
 >
 > 依据 = DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）

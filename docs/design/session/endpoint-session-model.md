@@ -1,7 +1,7 @@
 # 端点会话模型（会话形态统一律）
 
 > 性质：域深设计——会话形态概念层统一：single / pair / subagent 会话收敛为「端点会话」一条律；subagent 从父子私有机制重释为 agent 端点短会话。
-> 状态：现行 · cr-1357 2026-11-28 · cr-1360 2026-11-28 修订（§6.2 键形裁决收口：短 session 统一 uuid 实例键；spawn target 对偶；§8.1 随之关闭）· **cr-1364~1371 实施完成**（七批落地——实施计划与推进手册已归档：[archive/session/endpoint-session-unification-plan.md](../archive/session/endpoint-session-unification-plan.md) / [-rollout.md](../archive/session/endpoint-session-unification-rollout.md)）
+> 状态：现行 · cr-1357 2026-11-28 · cr-1360 2026-11-28 修订（§6.2 键形裁决收口：短 session 统一 uuid 实例键；spawn target 对偶；§8.1 随之关闭）· **cr-1364~1371 实施完成**（七批落地——实施计划与推进手册已归档：[archive/session/endpoint-session-unification-plan.md](../archive/session/endpoint-session-unification-plan.md) / [-rollout.md](../archive/session/endpoint-session-unification-rollout.md)）· **cr-1467 2026-11-29 同壳化终态注记**：改道乙（cr-1379）后短任务 = 父壳内 uuid 会话 run——子壳进程、`spawnChildConfigOf` / `sessionUuidOf` / children 物化域均退役（cr-1396 不可逆，存量 91 域只读），§3 表中的旧机制名标注为「已退役」，本文按概念层读法不变
 > 读者：动会话键形 / subagent / agent 互操作的人；inbound 通道设计者（inbound 依赖本律收敛其会话概念）。
 
 > **定位**：Session 域的概念层设计。本文不改变任何物理布局与键形——存储 / 链路 / 生命周期事实源仍是 [session-design.md](session-design.md) 与各包 `contract.ts`，冲突以其为准。本文只做三件事：给三种会话形态一个统一解释模型（§2-§3）、声明对偶中合法的不对称（§5）、裁决升级引入的新边界（§6）。
@@ -25,7 +25,7 @@
 |---|---|---|
 | 独立会话（single） | user 端点的 session（典型短，可长） | `sid`（singles 名册） |
 | Agent 对会话（pair） | agent 端点的**长关系** session | `pairKey(a,b)` 对桶 |
-| subagent 会话 | agent 端点的**短任务** session | `pairKey(parent,child)` 对桶，住 `agents/<parent>/children/<cid>/` 物化域 |
+| subagent 会话 | agent 端点的**短任务** session | uuid 实例键（`sessions/<uuid>/`，同壳化终态 cr-1379~1396——旧 `pairKey` 对桶与 children 物化域已退役只读） |
 
 user 端点的两档操作（开新对话 / 继续对话）对偶 agent 端点的两档（spawn 开新 session / send 续投）。「生命周期与实例正交」的含义：pair 也能承载一次性委托（现有 send_agent 委托即此），subagent 也能被 send 多轮续用到很长的任务——短 / 长是使用策略，不改变机制形态。
 

@@ -565,9 +565,11 @@ P1 完全离线（纯库单测，不碰 QQ、不影响现网）。P1 落地 cr-1
 P2 落地 cr-1404、P3 落地 cr-1405、P4 落地 cr-1406（2026-11-29）。
 
 实施完成度注记（2026-11-29）：P1~P4 代码面全部落地并通过全仓测试（518 文件），
-运行时装配已验证（宿主能力面含 dispatch/conversations/reply/notify）。**未做的验证目标**：
-真机端到端（QQ 实际收发需运营者凭据）、审批卡 allow/deny 回投语义、判定 Agent 低权启动
-校验、reply 内容过滤、群会话（g- 键）接通——见 cr-1404~1406 详情。
+运行时装配已验证（宿主能力面含 dispatch/conversations/reply/notify），
+真机端到端已闭环（配对表 54 条真机验证记录：直答/分派/终稿回发/图片/表情/连发合并——
+cr-1445~1466 真机联调批次；凭据 appId+clientSecret 经通道配置 credentialsRef）。**未做的验证目标**：
+审批卡 allow/deny 回投语义（真机）、群会话（g- 键）接通（QQ 群发送 API 依据未定）。
+判定 Agent 低权启动校验已落地（cr-1408/1437 双判据）、reply 出向脱敏已落地（cr-1407 经 ac-sandbox-core makeSecretRedactor 单源）。
 
 ## 13. 多平台借鉴注记（调研 2026-11-27）
 
