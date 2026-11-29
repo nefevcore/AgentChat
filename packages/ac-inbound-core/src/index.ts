@@ -108,6 +108,11 @@ export interface PairingRecord {
   timeoutMs?: number;
   /** 判定摘要（分派依据——判定 Agent 换人后的连续性供给） */
   dispatchNote?: string;
+  /**
+   * 摘要出口（cr-1450 digest）：分派时判定者声明——worker 终稿不直接回发
+   * 用户，先回判定会话产出 IM 摘要（长报告防碎片轰炸/平台限频）。
+   */
+  digest?: boolean;
   createdAt: number;
   settledAt?: number;
   sentAt?: number;
@@ -122,6 +127,7 @@ export interface RegisterPairingInput {
   mergedInto?: string;
   timeoutMs?: number;
   dispatchNote?: string;
+  digest?: boolean;
 }
 
 /** run 帧最小面（(conversationId, runId) 是终稿配对键） */
@@ -151,6 +157,8 @@ export interface SettleOutcome {
   text: string;
   /** text 非空白才回发（判定终稿无事可报） */
   send: boolean;
+  /** 摘要出口（cr-1450）：digest 分派的终稿不直接回发，交判定会话产出摘要 */
+  digest?: boolean;
 }
 
 /** 超时产物：行据此告知用户（可「继续」重查） */
@@ -206,6 +214,7 @@ export class PairingTable {
     if (input.mergedInto !== undefined) record.mergedInto = input.mergedInto;
     if (input.timeoutMs !== undefined) record.timeoutMs = input.timeoutMs;
     if (input.dispatchNote !== undefined) record.dispatchNote = input.dispatchNote;
+    if (input.digest === true) record.digest = true;
     this.records.set(record.requestId, record);
     return snapshotOf(record);
   }
@@ -245,6 +254,7 @@ export class PairingTable {
       source: { ...record.source },
       text: frame.text,
       send: frame.text.trim().length > 0,
+      ...(record.digest === true ? { digest: true } : {}),
     };
   }
 

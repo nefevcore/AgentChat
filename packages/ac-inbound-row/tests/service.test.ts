@@ -1663,3 +1663,39 @@ describe('cr-1449 出向账逐片记账', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1450 digest 摘要出口', () => {
+  it('digest 分派 → 终稿不直发，投判定会话摘要请求 → reply 出向收口', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const originId = 'qqb-m-1';
+      // digest 分派（fake po 记录 dispatched 信封）
+      const res = await h.svc.dispatchNew({ inboundRequestId: originId, targetAgent: 'worker', text: '整理桌面文件', digest: true });
+      expect(res.ok).toBe(true);
+      const out = res.result as { requestId: string; conversationId: string };
+      const uuidConv = out.conversationId;
+      h.po.dispatched.length = 0;
+      // worker 终稿（超长——正是 digest 场景）
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: uuidConv, run: 'run-long', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      // run 绑定需要 meta.inboundRequestId = 分派 requestId——先取分派信封的
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: uuidConv, run: 'run-long', text: '超长报告 '.repeat(500) }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // 用户不应直接收到终稿
+      expect(h.adapter.sent.length).toBe(0);
+      // 判定会话收到摘要请求（dispatch 信封 to=admin、正文带摘要指令）
+      const digestEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      expect(digestEnv).toBeDefined();
+      const envText = String((digestEnv as { payload?: { text?: string } }).payload?.text ?? '');
+      expect(envText).toContain('摘要任务');
+      expect(envText).toContain('超长报告');
+    } finally { await h.dispose(); }
+  });
+});

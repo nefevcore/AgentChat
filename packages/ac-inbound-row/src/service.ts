@@ -17,7 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { PairingTable, isAllowedSender, plainify, splitText } from 'ac-inbound-core';
+import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
 import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
@@ -226,6 +226,8 @@ export class InboundService extends Service {
   private readonly pendingInteractions = new Map<string, { id: string; requestId: string; kind: string }>();
   /** requestId → reply 次数（频控 maxRepliesPerPending） */
   private readonly replyCounts = new Map<string, number>();
+  /** digest 摘要在飞索引（cr-1450）：requestId → 摘要回程路由 + 起时（超时兜底用） */
+  private readonly digesting = new Map<string, { source: SourceTriple; at: number }>();
   /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
   private readonly lastReplyText = new Map<string, string>();
   /** 出向脱敏器（§6.4 单源复用——信息出口不豁免敏感过滤） */
@@ -619,6 +621,13 @@ export class InboundService extends Service {
       if (out === null) return; // 未绑 run 的终稿不回发（宁漏不误）
       this.persist();
       this.ctx.logger.info('[inbound] 终稿命中：' + out.requestId + '（steer 并入 ' + out.steerClosed.length + ' 条）');
+      // cr-1450 digest 出口：摘要分派不直接回发——终稿全文投判定会话，判定者
+      // 产出 IM 摘要后经 reply 出向（reply 锚定本源）。pending 已 completed，
+      // 摘要链路经内存 digesting 索引导航（超时兜底见 sweepDigesting）。
+      if (out.digest === true) {
+        void this.requestDigest(out);
+        return;
+      }
       if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
       else this.table.markSent(out.requestId);
       // 频控计数随条目终结回收（cr-1413：此前恒增长，长期运行即泄漏）
@@ -641,6 +650,52 @@ export class InboundService extends Service {
     this.replyCounts.delete(requestId);
     this.lastReplyText.delete(requestId);
     this.persist();
+  }
+
+  /**
+   * digest 出口（cr-1450）：worker 终稿全文投判定会话——判定者产出面向
+   * 用户的 IM 摘要（≤300 字 + 全文指引），经 reply 出向（reply 锚定本源
+   * channel/openid）。内存索引 digesting 记录在飞摘要任务（reply 出向命中
+   * 即收口；超时兜底文案直发——防摘要链路自身故障致用户零通知）。
+   */
+  private async requestDigest(out: SettleOutcome): Promise<void> {
+    const rec = this.table.get(out.requestId);
+    const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
+    if (rt === undefined || this.po === undefined) {
+      // 通道已停/邮局缺席——退回直发（有总比没有强）
+      void this.sendOutbound(out.requestId, out.source, out.text);
+      return;
+    }
+    this.digesting.set(out.requestId, { source: { ...out.source }, at: Date.now() });
+    try {
+      await this.po.dispatch(makeEnvelope({
+        uuid: rt.receptionConv,
+        requestId: 'inbound-digest-' + issueRequestId(),
+        sender: 'host',
+        to: rt.cfg.receptionAgentId,
+        payload: {
+          text: [
+            '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
+            '- 300 字以内，突出结果与关键数字',
+            '- 长文/清单给「全文在哪」指引（若终稿提到文件路径，带上）',
+            '- 用户视角口吻（不暴露工具名/会话 id/内部细节）',
+            '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+            '',
+            '—— worker 终稿全文 ——',
+            out.text,
+          ].join('\n'),
+          meta: {
+            origin: 'inbound',
+            inboundRequestId: out.requestId,
+          },
+        },
+      }));
+    } catch (err: unknown) {
+      // 投递失败退直发（fail-safe：摘要链路自身故障不吞用户结果）
+      this.digesting.delete(out.requestId);
+      void this.sendOutbound(out.requestId, out.source, out.text);
+      this.ctx.logger.warn('[inbound] digest 请求投递失败，退直发：' + (err instanceof Error ? err.message : String(err)));
+    }
   }
 
   /** outbound 回程路由（§7.4）：按来源三元组找通道适配器 → 分片发送 */
@@ -796,6 +851,7 @@ export class InboundService extends Service {
   private sweepExpired(): void {
     // 终态条文留痕期裁剪（cr-1416：此前表只增不减——长期运行膨胀 + 隐私留存）
     this.sweepImages(); // 图片保留期清理（cr-1420）
+    this.sweepDigesting(); // cr-1450 摘要在飞兜底（超时直发防零通知）
     const pruned = this.table.prune(PAIRING_RETENTION_MS);
     if (pruned > 0) {
       this.persist();
@@ -831,6 +887,21 @@ export class InboundService extends Service {
    * 整目录 mtime 超期即删（一个 msgId 目录 = 一条消息的图片组，成组清不带残）。
    * 失败不抛（清理是后台卫生，不该影响收发）。
    */
+  /**
+   * digest 在飞兜底（cr-1450）：摘要请求投出后 10 分钟未收 reply（判定者
+   * 故障/忙/摘要信未被消费）→ 直发终稿首片 + 说明（防摘要链路自身故障
+   * 致用户零通知——worker 结果不能因摘要层挂掉而消失）。
+   */
+  private sweepDigesting(): void {
+    const LIMIT = 10 * 60_000;
+    for (const [requestId, entry] of this.digesting) {
+      if (Date.now() - entry.at < LIMIT) continue;
+      this.digesting.delete(requestId);
+      this.ctx.logger.warn('[inbound] digest 摘要超时（10 分钟未收 reply）——直发兜底：' + requestId);
+      void this.sendOutbound(requestId, entry.source, '【摘要层超时，直发结果】');
+    }
+  }
+
   private sweepImages(): void {
     const root = path.join(this.dataRoot, 'exports', 'inbound');
     let channels: string[];
@@ -1280,6 +1351,7 @@ export class InboundService extends Service {
     text: string;
     templateId?: string;
     workspaceId?: string;
+    digest?: boolean;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId };
@@ -1334,6 +1406,7 @@ export class InboundService extends Service {
       conversationId: uuid,
       timeoutMs: rt.cfg.pendingTimeoutMs,
       dispatchNote: '判定新会话分派（' + input.targetAgent + (input.templateId !== undefined ? '/' + input.templateId : '') + '）',
+      ...(input.digest === true ? { digest: true } : {}),
     });
     this.persist();
     try {
@@ -1395,6 +1468,11 @@ export class InboundService extends Service {
     }
     this.replyCounts.set(inboundRequestId, used + 1);
     this.lastReplyText.set(inboundRequestId, text.trim());
+    // cr-1450：摘要 reply 出向成功 → digest 条目收口（用户已收到摘要）
+    if (this.digesting.has(inboundRequestId)) {
+      this.digesting.delete(inboundRequestId);
+      this.updateRowSent(inboundRequestId);
+    }
     return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1 } };
   }
 

@@ -137,6 +137,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               pair: { type: 'string', description: '[pair] 目标 Agent id（同 new；保留词形）' },
               template: { type: 'string', description: '[new/pair] 路由模板 id（授权键从模板取，不收权限参数）' },
         workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选；取值见 conversations 工具返回的 workspaces 清单——用户提到「在工作区 X 里做」时按名称对应到 id；缺省不挂靠，任务落在无工作区上下文）' },
+        digest: { type: 'boolean', description: '[new/pair] 摘要出口（可选）：预期 worker 终稿为长报告/长清单时置 true——终稿不直接回发用户，先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 reply 发送。防碎片轰炸与平台 5 条被动上限。缺省 false（原样回发）' },
               lane: { type: 'string', enum: ['next-step', 'next-turn'], description: '[continue] 投递档（缺省 next-turn）' },
               placement: { type: 'string', enum: ['steer', 'next-run'], description: '[continue] 投递方式（缺省由 lane 推导）' },
               text: { type: 'string', description: '投递给目标会话的正文' },
@@ -289,6 +290,8 @@ async function executeDispatch(
       ...(typeof args.template === 'string' && args.template !== '' ? { templateId: args.template } : {}),
       // cr-1448 工作区挂靠：判定者按用户意图选（与 WebUI 发起会话同链）
       ...(typeof args.workspace === 'string' && args.workspace !== '' ? { workspaceId: args.workspace } : {}),
+      // cr-1450 摘要出口
+      ...(args.digest === true ? { digest: true } : {}),
     });
   }
   const target = typeof args.continue === 'string' ? args.continue : '';
