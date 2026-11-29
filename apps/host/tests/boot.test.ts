@@ -79,7 +79,11 @@ describe('宿主 boot（单树装配面）', () => {
       tools: Array<{ name: string }>;
     };
     // cr-1404：inbound-face 贡献 dispatch/conversations/reply/notify（宿主能力面工具集）
-    expect(contract.tools.map((t) => t.name).sort()).toEqual(['conversations', 'dispatch', 'notify', 'reply', 'timer', 'update_agent_profile']);
+    // cr-1453：+ 判定者读面四工具（会话历史/检索/分派状态/工作区侦察）
+    expect(contract.tools.map((t) => t.name).sort()).toEqual([
+      'conversations', 'dispatch', 'dispatch_status', 'notify',
+      'read_conversation', 'reply', 'search_history', 'timer', 'update_agent_profile', 'workspace_stat',
+    ]);
 
     // 回归锁：webServer 消费者在单树形态下必须真激活（双 ctx 形态恒 PENDING）
     const names = host.fibers.map((fiber) => fiber.name);

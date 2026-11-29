@@ -579,7 +579,14 @@ export class ConversationService extends Service {
       const patch: SessionSnapshot = {};
       if (snap.model !== undefined && existing?.model === undefined) patch.model = snap.model;
       if (snap.approval !== undefined && existing?.approval === undefined) patch.approval = snap.approval;
-      if (snap.tools !== undefined && existing?.tools === undefined) patch.tools = snap.tools;
+      // cr-1453 toolsOverride：宿主声明「工具面以信封为准」——重写而非首见
+      // 固化（否则 receptionTools 变更永远到不了存量判定会话，只能手清快照）。
+      // 仅在清单真的变了才写（防每封信重写 session.json）。
+      const toolsOverride = meta?.toolsOverride === true;
+      if (snap.tools !== undefined && (existing?.tools === undefined
+        || (toolsOverride && JSON.stringify(existing.tools) !== JSON.stringify(snap.tools)))) {
+        patch.tools = snap.tools;
+      }
       if (snap.levels !== undefined && existing?.levels === undefined) patch.levels = snap.levels;
       if (Object.keys(patch).length > 0) this.writeSessionSnapshot(uuid, patch);
     }

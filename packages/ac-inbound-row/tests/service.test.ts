@@ -1421,7 +1421,14 @@ describe('cr-1437 前台会话契约', () => {
       const env = h.po.dispatched[0] as { uuid: string; payload: { meta: Record<string, unknown> } };
       expect(env.uuid).toBe(uuids[0]);
       // cr-1451：load_skill 在场——工作区手册技能目录注入后，正文经它加载
-      expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations', 'reply', 'notify', 'load_skill']);
+      // cr-1453：判定者读面（历史/检索/状态/侦察）+ 记忆写入
+      expect(env.payload.meta.tools).toEqual([
+        'dispatch', 'conversations', 'reply', 'notify', 'load_skill',
+        'read_conversation', 'search_history', 'dispatch_status', 'workspace_stat',
+        'memory_write', 'memory_grep',
+      ]);
+      // cr-1453：toolsOverride——配置即快照（否则能力面更新到不了存量会话）
+      expect(env.payload.meta.toolsOverride).toBe(true);
     } finally { await h.dispose(); }
   });
 
@@ -1815,5 +1822,38 @@ describe('cr-1451 存量判定会话补挂', () => {
       await f2.dispose();
       await f1.dispose();
     }
+  });
+});
+
+describe('cr-1453 入站幂等（内容指纹兜底）', () => {
+  it('msgId 缺席 → 同文本窗内只登记一次；异文本照常登记', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: '', text: '同一句话' }));
+      await new Promise((r) => setTimeout(r, 60));
+      const before = h.svc.pairings().length;
+      expect(before).toBe(1);
+      // 同文本重投（平台 id 缺席——通道补投形态）→ 不新增、不重复分派
+      h.adapter.onMessage!(MSG({ msgId: '', text: '同一句话' }));
+      await new Promise((r) => setTimeout(r, 60));
+      expect(h.svc.pairings().length).toBe(before);
+      expect(h.po.dispatched.filter((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-')).length).toBe(1);
+      // 异文本 → 正常登记
+      h.adapter.onMessage!(MSG({ msgId: '', text: '另一句' }));
+      await new Promise((r) => setTimeout(r, 60));
+      expect(h.svc.pairings().length).toBe(before + 1);
+    } finally { await h.dispose(); }
+  });
+
+  it('msgId 在场 → 幂等键恒为平台 id（跨窗也不重复）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const before = h.svc.pairings().length;
+      h.adapter.onMessage!(MSG()); // 同 msgId 'm-1'
+      await new Promise((r) => setTimeout(r, 60));
+      expect(h.svc.pairings().length).toBe(before);
+    } finally { await h.dispose(); }
   });
 });

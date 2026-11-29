@@ -115,7 +115,10 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     // 四个工具全部带 gate.agents = ['bot-a']（bot-b 已停用，排除）
     const all = [...contributions.values()];
     const tools = all.flatMap((c) => c.tools);
-    expect(tools.map((t) => t.name).sort()).toEqual(['conversations', 'dispatch', 'notify', 'reply']);
+    // cr-1453：读面四工具（判定者路由职责的历史/状态/侦察）+ 原四工具
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'conversations', 'dispatch', 'dispatch_status', 'notify', 'read_conversation', 'reply', 'search_history', 'workspace_stat',
+    ]);
     for (const t of tools) {
       expect(t.gate?.agents).toEqual(['bot-a']);
     }
@@ -125,9 +128,11 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
   });
 });
 describe('face 工具执行层', () => {
-  it('注册三个工具（dispatch / reply / notify）+ conversations', () => {
+  it('注册三工具（dispatch / reply / notify）+ conversations + cr-1453 读面四工具', () => {
     const { tools } = mountFace(fakeSvc());
-    expect(tools.sort()).toEqual(['conversations', 'dispatch', 'notify', 'reply']);
+    expect(tools.sort()).toEqual([
+      'conversations', 'dispatch', 'dispatch_status', 'notify', 'read_conversation', 'reply', 'search_history', 'workspace_stat',
+    ]);
   });
 
   it('dispatch：无 meta.inboundRequestId → 拒绝（fail-closed，仅在入向 run 内可用）', async () => {
@@ -240,5 +245,88 @@ describe('face 工具执行层', () => {
     const list = (r2.result as { conversations: Array<{ conversationId: string; preview: string }> }).conversations;
     expect(list).toHaveLength(1);
     expect(list[0]!.preview).toBe('最后一句');
+  });
+});
+
+describe('cr-1453 判定者读面工具', () => {
+  function seedConversation(): void {
+    const dir = path.join(ROOT, 'agents', 'worker', 'sessions', 'conv-x');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      JSON.stringify({ seq: 1, type: 'message', role: 'agent', agent_id: 'worker', content: '第一句', ts: 1000 }),
+      JSON.stringify({ seq: 2, type: 'step/content', text: '中间步' }),
+      JSON.stringify({ seq: 3, type: 'message', role: 'agent', agent_id: 'worker', content: '清单已整理：三条待办', ts: 2000 }),
+      JSON.stringify({ seq: 4, type: 'run-end', run: 'run-1', finish: 'completed', runMs: 900, ts: 3000 }),
+    ].join('\n') + '\n', 'utf8');
+    fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-x.json'), JSON.stringify({ id: 'conv-x', title: '桌面清单' }), 'utf8');
+  }
+
+  it('read_conversation：完整历史 + 标题 + 最近 run 收束态（分页字段在场）', async () => {
+    seedConversation();
+    const { exec } = mountFace(fakeSvc());
+    const out = await exec.get('read_conversation')!(null, { conversation_id: 'conv-x' }, {});
+    expect(out.ok).toBe(true);
+    const r = out.result as { title?: string; total: number; messages: Array<{ content: string }>; run: { finish: string }; count: number };
+    expect(r.title).toBe('桌面清单');
+    expect(r.total).toBe(2); // 步进行不入回放
+    expect(r.messages.map((m) => m.content)).toEqual(['第一句', '清单已整理：三条待办']);
+    expect(r.run.finish).toBe('completed');
+  });
+
+  it('read_conversation：未知会话 fail-loud（不静默空集）', async () => {
+    const { exec } = mountFace(fakeSvc());
+    const out = await exec.get('read_conversation')!(null, { conversation_id: 'nope' }, {});
+    expect(out.ok).toBe(false);
+    expect(String(out.error)).toContain('会话不存在');
+  });
+
+  it('search_history：跨会话检索命中', async () => {
+    seedConversation();
+    const { exec } = mountFace(fakeSvc());
+    const out = await exec.get('search_history')!(null, { pattern: '待办' }, {});
+    expect(out.ok).toBe(true);
+    const r = out.result as { matches: Array<{ conversationId: string; content: string }> };
+    expect(r.matches.length).toBeGreaterThan(0);
+    expect(r.matches[0].conversationId).toBe('conv-x');
+  });
+
+  it('dispatch_status：按 requestId 查 → status/verdict + 最近 run', async () => {
+    seedConversation();
+    const svc = fakeSvc({
+      pairings: () => [{
+        requestId: 'R-1', source: { channel: 'qq' }, conversationId: 'conv-x',
+        runId: 'run-1', status: 'pending', createdAt: Date.now() - 60_000,
+        dispatchNote: '判定新会话分派（worker）',
+      }],
+    });
+    const { exec } = mountFace(svc);
+    const out = await exec.get('dispatch_status')!(null, { request_id: 'R-1' }, {});
+    expect(out.ok).toBe(true);
+    const r = out.result as { records: Array<{ request_id: string; status: string; verdict: string; run: { finish: string } | null }> };
+    expect(r.records).toHaveLength(1);
+    expect(r.records[0].request_id).toBe('R-1');
+    // run 已收束但配对未结算 → 边界态可识别（settle 帧丢失的诊断面）
+    expect(r.records[0].verdict).toBe('settled_unrecorded');
+    expect(r.records[0].run?.finish).toBe('completed');
+  });
+
+  it('dispatch_status：未知 requestId fail-loud', async () => {
+    const { exec } = mountFace(fakeSvc({ pairings: () => [] }));
+    const out = await exec.get('dispatch_status')!(null, { request_id: 'nope' }, {});
+    expect(out.ok).toBe(false);
+  });
+
+  it('workspace_stat：工作区内可见存在性（只读侦察）', async () => {
+    const wsDir = path.join(ROOT, 'ws-a');
+    fs.mkdirSync(wsDir, { recursive: true });
+    fs.writeFileSync(path.join(wsDir, 'a.txt'), 'x', 'utf8');
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'), JSON.stringify([{ id: 'ws-a', name: 'a', path: wsDir }]), 'utf8');
+    const { exec } = mountFace(fakeSvc());
+    const hit = await exec.get('workspace_stat')!(null, { path: path.join(wsDir, 'a.txt') }, {});
+    expect((hit.result as { exists: boolean }).exists).toBe(true);
+    const miss = await exec.get('workspace_stat')!(null, { path: path.join(wsDir, 'nope.txt') }, {});
+    expect((miss.result as { exists: boolean }).exists).toBe(false);
   });
 });

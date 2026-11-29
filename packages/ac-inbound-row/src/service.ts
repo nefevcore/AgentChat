@@ -16,6 +16,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
 import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from 'ac-inbound-core';
@@ -107,7 +108,20 @@ export interface LowPrivilegeCheck {
  * 卡片却打不开（实测：手册 skill 注入在场，工具面被固化吃掉加载入口）。
  * load_skill 是只读加载器，不进 WORK_ROWS 低权判据。
  */
-export const DEFAULT_RECEPTION_TOOLS: readonly string[] = ['dispatch', 'conversations', 'reply', 'notify', 'load_skill'];
+/** 内容指纹幂等窗（cr-1453：平台消息 id 缺席时的去重窗口） */
+const CONTENT_DEDUPE_MS = 10 * 60_000;
+
+export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
+  // 路由/回执面
+  'dispatch', 'conversations', 'reply', 'notify',
+  // 技能（cr-1451：工作区手册）
+  'load_skill',
+  // 读面（cr-1453）：会话历史 / 跨会话检索 / 分派状态 / 工作区侦察
+  'read_conversation', 'search_history', 'dispatch_status', 'workspace_stat',
+  // 记忆（cr-1453）：写口恒落判定者自己的记忆时间线（MemoryService 的
+  // agentId 作用域），不碰文件/账本——路由角色需要的「记住用户偏好」
+  'memory_write', 'memory_grep',
+];
 
 /**
  * §5.1 判定 Agent 低权校验（cr-1437 扩展为双判据）：
@@ -483,8 +497,27 @@ export class InboundService extends Service {
     }
     // §7.3：该用户有挂起交互 → 本条作答案回投（不另起判定 run）
     if (await this.tryAnswerInteraction(cfg, msg)) return;
-    const requestId = cfg.id + 'b-' + (msg.msgId !== '' ? msg.msgId : issueRequestId());
-    if (this.table.get(requestId) !== undefined) {
+    // 幂等（cr-1453 补齐缺口）：平台消息 id 在场按它去重（跨重投永久幂等）；
+    // 缺席时原实现每次 issueRequestId() → 每次都是新键，通道补投即重复分派。
+    // 改按「同用户同文本」内容指纹 + 10 分钟窗去重（含跨窗边界：同查上一
+    // 桶——两条消息落在窗口两侧也不漏）。
+    const dedupeKey = msg.msgId !== ''
+      ? msg.msgId
+      : 'h-' + createHash('sha1')
+        .update(msg.from.id + '\u0000' + msg.text + '\u0000' + (msg.attachments?.map((a) => a.url).join(',') ?? ''))
+        .digest('hex').slice(0, 20);
+    let requestId = cfg.id + 'b-' + dedupeKey;
+    if (msg.msgId === '') {
+      const bucket = Math.floor(Date.now() / CONTENT_DEDUPE_MS);
+      for (const b of [bucket, bucket - 1]) {
+        const prior = this.table.get(cfg.id + 'b-' + dedupeKey + '-' + b);
+        if (prior !== undefined && Date.now() - prior.createdAt < CONTENT_DEDUPE_MS) {
+          this.ctx.logger.info('[inbound/' + cfg.id + '] 重复消息忽略（内容指纹，10 分钟窗）');
+          return;
+        }
+      }
+      requestId = cfg.id + 'b-' + dedupeKey + '-' + bucket;
+    } else if (this.table.get(requestId) !== undefined) {
       // 幂等：同 msgId 重投不重复登记
       this.ctx.logger.info('[inbound/' + cfg.id + '] 重复消息忽略：' + msg.msgId);
       return;
@@ -547,7 +580,9 @@ export class InboundService extends Service {
           // conversations/reply/notify），不经程序化编排层。判定者自身若是
           // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
           // 工具（run_code），快照 rows 的直调工具全被吃掉。
-          meta: { origin: 'inbound', inboundRequestId: requestId, tools: [...tools], toolMode: 'tc-base' },
+          // cr-1453：toolsOverride 让壳侧快照跟配置走（此前「首见固化」=
+          // 改 receptionTools 必须手清快照，能力面更新永远到不了存量会话）
+          meta: { origin: 'inbound', inboundRequestId: requestId, tools: [...tools], toolMode: 'tc-base', toolsOverride: true },
         },
       }));
     } catch (err: unknown) {
@@ -700,6 +735,7 @@ export class InboundService extends Service {
             // 与判定投递同款（cr-1437）：工具面固化——摘要 run 也在判定会话
             tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
             toolMode: 'tc-base',
+            toolsOverride: true,
           },
         },
       }));

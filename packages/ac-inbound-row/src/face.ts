@@ -12,6 +12,17 @@ import type { Context, Plugin } from '@agentchat/cordis';
 import type { HostFaceContribution } from 'ac-host-face';
 import type { HostToolIdentity } from 'ac-host-face-core';
 import type { InboundService } from './service.ts';
+import {
+  lastRunOf,
+  lastWriteOf,
+  listConversations,
+  probePath,
+  projectHistory,
+  readConversationFile,
+  resolveConversationDirs,
+  searchConversations,
+  titleOf,
+} from './history.ts';
 
 const PREVIEW_CHARS = 400;
 const LIST_LIMIT = 40;
@@ -44,45 +55,126 @@ export function workspacesView(dataRoot: string): Array<{ id: string; name: stri
   return out;
 }
 
-/** 会话近况读面（判定输入；roster + 各会话最近一条正文预览） */
+/**
+ * 会话近况读面（判定输入；roster + 各会话最近一条正文预览）。
+ * cr-1453 两处修正：
+ *  · 性能——原实现 fs.readFileSync 全文件再取末行（实测全库 860MB/1500
+ *    会话，单次 tools 调用读数百 MB）；改 history.listConversations 尾部
+ *    64KB 读取 + mtime 排序。
+ *  · 可用性——带 title（meta/sessions 的会话标题，用户说「那个会话」时
+ *    判定者靠它对齐）。
+ */
 export function conversationsView(dataRoot: string, agentFilter?: string, limit = 20): Array<Record<string, unknown>> {
-  const root = path.join(dataRoot, 'agents');
-  let agents: string[] = [];
-  try { agents = fs.readdirSync(root); } catch { return []; }
-  const out: Array<Record<string, unknown>> = [];
-  for (const agent of agents) {
-    if (agentFilter !== undefined && agent !== agentFilter) continue;
-    let sessions: string[] = [];
-    try { sessions = fs.readdirSync(path.join(root, agent, 'sessions')); } catch { continue; }
-    for (const sid of sessions) {
-      const file = path.join(root, agent, 'sessions', sid, 'messages.jsonl');
-      let preview = '';
-      let lastAt = 0;
-      try {
-        const lines = fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() !== '');
-        for (let i = lines.length - 1; i >= 0; i--) {
-          const row = JSON.parse(lines[i]) as { type?: string; content?: unknown; ts?: number; timestamp?: string };
-          if (row.type === 'message' && typeof row.content === 'string' && row.content !== '') {
-            preview = row.content.slice(0, PREVIEW_CHARS);
-            lastAt = typeof row.ts === 'number' ? row.ts : (typeof row.timestamp === 'string' ? Date.parse(row.timestamp) || 0 : 0);
-            break;
-          }
-        }
-      } catch { /* 账本缺席/坏行跳过 */ }
-      out.push({ agent, conversationId: sid, preview, lastAt });
-    }
-  }
-  out.sort((a, b) => Number(b.lastAt ?? 0) - Number(a.lastAt ?? 0));
+  const all = listConversations(dataRoot, {
+    ...(agentFilter !== undefined ? { agent: agentFilter } : {}),
+    limit: Math.min(limit, LIST_LIMIT),
+    previewChars: PREVIEW_CHARS,
+  });
   // 总量预算（cr-1418）：按时间序取，累计超出即停（宁可少给也不撑爆上下文）
   const picked: Array<Record<string, unknown>> = [];
   let used = 0;
-  for (const item of out.slice(0, Math.min(limit, LIST_LIMIT))) {
-    const cost = JSON.stringify(item).length;
+  for (const item of all) {
+    const row = {
+      agent: item.agent,
+      conversationId: item.conversationId,
+      ...(item.title !== undefined ? { title: item.title } : {}),
+      preview: item.preview,
+      lastAt: item.lastAt,
+    };
+    const cost = JSON.stringify(row).length;
     if (used + cost > TOTAL_CHARS_BUDGET) break;
-    picked.push(item);
+    picked.push(row);
     used += cost;
   }
   return picked;
+}
+
+/**
+ * Agent 名册 + 忙闲（cr-1453 次要项）：判定者盲派问题的直接解——「谁在跑、
+ * 闲不闲」由配对表的在飞条目统计得出（宿主侧事实，非猜测）。
+ */
+export function rosterView(dataRoot: string, pairings: Array<{ status: string; conversationId: string; source: { channel: string } }>): Array<Record<string, unknown>> {
+  let agents: string[] = [];
+  try {
+    agents = fs.readdirSync(path.join(dataRoot, 'agents')).filter((a) => !a.startsWith('.'));
+  } catch { /* 无 agents 域 */ }
+  // 会话所属 agent：agents/<agent>/sessions/<conv>
+  const ownerOf = new Map<string, string>();
+  for (const agent of agents) {
+    let sessions: string[] = [];
+    try { sessions = fs.readdirSync(path.join(dataRoot, 'agents', agent, 'sessions')); } catch { continue; }
+    for (const sid of sessions) ownerOf.set(sid, agent);
+  }
+  const busy = new Map<string, number>();
+  for (const p of pairings) {
+    if (p.status !== 'pending' && p.status !== 'awaiting_answer') continue;
+    const owner = ownerOf.get(p.conversationId);
+    if (owner !== undefined) busy.set(owner, (busy.get(owner) ?? 0) + 1);
+  }
+  return agents
+    .map((agent) => ({
+      agent,
+      active: busy.get(agent) ?? 0,
+      sessions: [...ownerOf.values()].filter((a) => a === agent).length,
+    }))
+    .sort((a, b) => b.active - a.active || b.sessions - a.sessions);
+}
+
+/** 在飞/已结算判定的可读视图（cr-1453：dispatch_status 单一投影口） */
+interface DispatchRecordLike {
+  requestId: string;
+  source: { channel: string };
+  conversationId: string;
+  runId?: string;
+  status: string;
+  createdAt: number;
+  settledAt?: number;
+  sentAt?: number;
+  expiredAt?: number;
+  dispatchNote?: string;
+  digest?: boolean;
+}
+
+/** 卡住判据：在跑但账本 10 分钟无写入（长任务也会写步进行——静默即异常） */
+const STALL_MS = 10 * 60_000;
+
+function dispatchRecordView(dataRoot: string, rec: DispatchRecordLike): Record<string, unknown> {
+  const dirs = resolveConversationDirs(dataRoot, rec.conversationId);
+  let lastWrite = 0;
+  for (const dir of dirs) lastWrite = Math.max(lastWrite, lastWriteOf(dir));
+  const run = dirs.length > 0 ? (lastRunOf(readConversationFile(dirs[0]).rows) ?? null) : null;
+  let verdict: 'running' | 'stalled' | 'done' | 'failed' | 'not_started' | 'settled_unrecorded' | 'expired';
+  if (rec.status === 'expired') {
+    verdict = 'expired';
+  } else if (rec.status === 'sent' || rec.status === 'completed') {
+    verdict = run !== null && run.finish !== 'completed' ? 'failed' : 'done';
+  } else if (rec.runId === undefined) {
+    // 分派已受理但目标 run 从未起（权限门拦下 / 壳未拉起 / 通道投递失败）
+    verdict = 'not_started';
+  } else if (run !== null && run.run === rec.runId) {
+    // run 已收束但配对未结算（settle 帧丢失的边界态）
+    verdict = 'settled_unrecorded';
+  } else if (lastWrite > 0 && Date.now() - lastWrite > STALL_MS) {
+    verdict = 'stalled';
+  } else {
+    verdict = 'running';
+  }
+  return {
+    request_id: rec.requestId,
+    conversation_id: rec.conversationId,
+    channel: rec.source.channel,
+    status: rec.status,
+    verdict,
+    ...(rec.runId !== undefined ? { run_id: rec.runId } : {}),
+    ...(rec.dispatchNote !== undefined ? { note: rec.dispatchNote } : {}),
+    ...(rec.digest === true ? { digest: true } : {}),
+    created_at: new Date(rec.createdAt).toISOString(),
+    age_min: Math.round((Date.now() - rec.createdAt) / 60000),
+    ...(rec.settledAt !== undefined ? { settled_at: new Date(rec.settledAt).toISOString() } : {}),
+    ...(rec.sentAt !== undefined ? { sent_at: new Date(rec.sentAt).toISOString() } : {}),
+    ...(lastWrite > 0 ? { last_write_at: new Date(lastWrite).toISOString() } : {}),
+    run,
+  };
 }
 
 /** 从配置读出全部判定 Agent id（cr-1438：工具/段按此门控） */
@@ -185,11 +277,192 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               workspaces: typeof inboundRequestId === 'string' && inboundRequestId !== ''
                 ? svc.workspacesOf(inboundRequestId)
                 : workspacesView(options.dataRoot),
+              // cr-1453：Agent 名册 + 忙闲（在飞条目归属统计——盲派问题的解）
+              agents: rosterView(options.dataRoot, typeof svc.pairings === 'function' ? svc.pairings() : []),
             },
           };
         },
       };
       registry.contribute(ctx, 'inbound-conversations', conversations);
+
+      // ---- read_conversation（cr-1453：判定者的会话历史读面） ----
+      // 判定者的核心痛点：只见每个会话最后一条预览 → 用户说「我和 X 上次那个
+      // 会话」时只能猜。本工具读完整历史（分页）+ 标题 + 最近 run 收束态。
+      // 权限：只读，跨 agent 域（判定者职责需要——D10 的「agent 只搜自己」
+      // 约束的是壳内工具，宿主行读面按通道契约走）。
+      const readConversation: HostFaceContribution = {
+        tools: [{
+          name: 'read_conversation',
+          gate,
+          description: '读某个会话的完整历史（分页，按时间正序）：返回 title / agent / 最近一次 run 收束态（finish，判断跑完没有）/ 消息列表。'
+            + '用于「用户指的那个会话」对齐、提炼前情、核对任务结果。只读。缺省读最近消息段；offset/limit 翻页。',
+          parameters: {
+            type: 'object',
+            properties: {
+              conversation_id: { type: 'string', description: '目标会话 id（conversations 工具返回的 conversationId，或 dispatch 回执里的）' },
+              offset: { type: 'number', description: '起始序号（1 基；缺省 = 从最新一页开始）' },
+              limit: { type: 'number', description: '返回条数（缺省 40，最大 200）' },
+              include_meta: { type: 'boolean', description: '同时返回机制行（context/inject——含注入的技能与系统事件；缺省 false）' },
+            },
+            required: ['conversation_id'],
+          },
+        }],
+        sections: [],
+        executor: (_c, args) => {
+          const conversationId = typeof args.conversation_id === 'string' ? args.conversation_id : '';
+          if (conversationId === '') return err('read_conversation 需要 conversation_id');
+          const dirs = resolveConversationDirs(options.dataRoot, conversationId);
+          if (dirs.length === 0) {
+            return err('会话不存在或账本缺席：' + conversationId + '（先用 conversations 确认会话 id）');
+          }
+          const includeMeta = args.include_meta === true;
+          // 多域同键（同一会话在多个 agent 域有账本）：取最大文件 = 最全视角
+          const files = dirs.map((dir) => readConversationFile(dir));
+          files.sort((a, b) => b.rows.length - a.rows.length);
+          const main = files[0];
+          const history = projectHistory(main.rows, includeMeta);
+          const limit = Math.min(200, Math.max(1, Number(args.limit) || 40));
+          // 缺省从最新一页开始（「上次聊到哪」的自然读法）
+          const explicitOffset = typeof args.offset === 'number' && Number.isFinite(args.offset);
+          const start = explicitOffset
+            ? Math.max(1, Math.floor(args.offset as number))
+            : Math.max(1, history.length - limit + 1);
+          const slice = history.slice(start - 1, start - 1 + limit);
+          const nextOffset = start - 1 + limit < history.length ? start + limit : undefined;
+          const prevOffset = start > 1 ? Math.max(1, start - limit) : undefined;
+          const run = lastRunOf(main.rows);
+          return {
+            ok: true,
+            result: {
+              conversation_id: conversationId,
+              title: titleOf(options.dataRoot, conversationId),
+              domains: files.map((f) => path.relative(options.dataRoot, f.dir).replace(/\\/g, '/')),
+              total: history.length,
+              count: slice.length,
+              offset: start,
+              ...(nextOffset !== undefined ? { next_offset: nextOffset } : {}),
+              ...(prevOffset !== undefined ? { prev_offset: prevOffset } : {}),
+              last_write_at: new Date(Math.max(...dirs.map(lastWriteOf))).toISOString(),
+              run: run ?? null,
+              messages: slice,
+            },
+          };
+        },
+      };
+      registry.contribute(ctx, 'inbound-read-conversation', readConversation);
+
+      // ---- search_history（cr-1453：跨会话检索） ----
+      const searchHistory: HostFaceContribution = {
+        tools: [{
+          name: 'search_history',
+          gate,
+          description: '跨会话正则检索历史发言（按会话最近写入新→旧扫描，最多 20 个候选会话）。'
+            + '用于在全库里找「用户提过的那件事」。只读。给 conversation_id 则只搜该会话。',
+          parameters: {
+            type: 'object',
+            properties: {
+              pattern: { type: 'string', description: '正则表达式（JS RegExp 语法）' },
+              conversation_id: { type: 'string', description: '只搜该会话（可选）' },
+              agent: { type: 'string', description: '只搜该 Agent 的会话（可选，agent 名册见 conversations）' },
+              limit: { type: 'number', description: '命中上限（缺省 50，最大 250）' },
+              max_conversations: { type: 'number', description: '最多扫描会话数（缺省 20，最大 60）' },
+            },
+            required: ['pattern'],
+          },
+        }],
+        sections: [],
+        executor: (_c, args) => {
+          const pattern = String(args.pattern ?? '');
+          if (pattern.trim() === '') return err('search_history 需要 pattern');
+          let regex: RegExp;
+          try { regex = new RegExp(pattern); } catch (e: unknown) {
+            return err('无效正则：' + (e instanceof Error ? e.message : String(e)));
+          }
+          const out = searchConversations(options.dataRoot, regex, {
+            ...(typeof args.conversation_id === 'string' && args.conversation_id !== '' ? { conversationId: args.conversation_id } : {}),
+            ...(typeof args.agent === 'string' && args.agent !== '' ? { agent: args.agent } : {}),
+            limit: typeof args.limit === 'number' ? args.limit : 50,
+            maxConversations: typeof args.max_conversations === 'number' ? args.max_conversations : 20,
+          });
+          return { ok: true, result: out };
+        },
+      };
+      registry.contribute(ctx, 'inbound-search-history', searchHistory);
+
+      // ---- dispatch_status（cr-1453：在飞状态可见） ----
+      const dispatchStatus: HostFaceContribution = {
+        tools: [{
+          name: 'dispatch_status',
+          gate,
+          description: '查分派/任务状态（跑完没有、失败没有、卡住没有）：按 requestId 或 conversationId 精确查；都不给则返回在飞 + 最近分派。'
+            + '返回 status（pending/sent/expired…）+ verdict（running/done/failed/not_started/expired）+ 最近一次 run 的 finish（completed/error/interrupted/max-steps）。只读。',
+          parameters: {
+            type: 'object',
+            properties: {
+              request_id: { type: 'string', description: 'dispatch 回执里的 requestId（精确查）' },
+              conversation_id: { type: 'string', description: '按目标会话查其分派记录' },
+              limit: { type: 'number', description: '最近列表条数（缺省 10，最大 50）' },
+            },
+          },
+        }],
+        sections: [],
+        executor: (_c, args) => {
+          const all = svc.pairings();
+          const rid = typeof args.request_id === 'string' ? args.request_id : '';
+          const cid = typeof args.conversation_id === 'string' ? args.conversation_id : '';
+          const limit = Math.min(50, Math.max(1, Number(args.limit) || 10));
+          let records = all;
+          if (rid !== '') {
+            records = all.filter((r) => r.requestId === rid);
+            if (records.length === 0) return err('无该 requestId 的分派记录：' + rid);
+          } else if (cid !== '') {
+            records = all.filter((r) => r.conversationId === cid);
+            if (records.length === 0) return err('无该会话的分派记录：' + cid);
+          } else {
+            records = [...all]
+              .filter((r) => r.status === 'pending' || r.status === 'awaiting_answer')
+              .sort((a, b) => b.createdAt - a.createdAt)
+              .slice(0, limit);
+            const recent = [...all]
+              .filter((r) => r.status !== 'pending' && r.status !== 'awaiting_answer')
+              .sort((a, b) => (b.sentAt ?? b.expiredAt ?? b.settledAt ?? b.createdAt) - (a.sentAt ?? a.expiredAt ?? a.settledAt ?? a.createdAt))
+              .slice(0, limit);
+            return {
+              ok: true,
+              result: {
+                active: records.map((r) => dispatchRecordView(options.dataRoot, r)),
+                recent: recent.map((r) => dispatchRecordView(options.dataRoot, r)),
+              },
+            };
+          }
+          return { ok: true, result: { records: records.slice(0, limit).map((r) => dispatchRecordView(options.dataRoot, r)) } };
+        },
+      };
+      registry.contribute(ctx, 'inbound-dispatch-status', dispatchStatus);
+
+      // ---- workspace_stat（cr-1453 次要项：轻量核对，只读侦察） ----
+      const workspaceStat: HostFaceContribution = {
+        tools: [{
+          name: 'workspace_stat',
+          gate,
+          description: '核对路径是否存在（只读侦察，限定已登记工作区内）：区分「文件真的不在」与「派过去也读不到」。'
+            + '返回 exists / type（file|dir）/ sizeBytes / 所属工作区。不给内容。',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: '绝对路径，或相对某个已登记工作区根的路径' },
+            },
+            required: ['path'],
+          },
+        }],
+        sections: [],
+        executor: (_c, args) => {
+          const p = typeof args.path === 'string' ? args.path : '';
+          if (p.trim() === '') return err('workspace_stat 需要 path');
+          return { ok: true, result: probePath(options.dataRoot, p) };
+        },
+      };
+      registry.contribute(ctx, 'inbound-workspace-stat', workspaceStat);
 
       // ---- reply（§5.3：锚定触发本 run 的入站来源；无源拒绝 fail-closed） ----
       const reply: HostFaceContribution = {
