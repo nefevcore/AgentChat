@@ -268,3 +268,79 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 - 合并窗口内到达的**单条**消息会延迟 ≤1.2 秒投递（代价换合并能力）。要即时可配 `mergeWindowMs: 0`。
 - 合并批次只有**一条终稿**（一次用户可见回复）——这是合并的目的；若判定者要为不同话题分别回复，应分别 dispatch 给 worker（各自回执各自回发）。
 - `steer` 形态（判定 run 进行中的补充材料）不走合并：它由壳侧 `next-step` 语义处理，合并层不介入。
+
+### 9.6 缓冲的持久性边界（cr-1456）
+
+**结论先行：强制终止不会丢消息。** 依据见下（含 SIGKILL 实验）。
+
+#### 9.6.1 问题
+
+cr-1455 的合并窗口把投递推迟了最多 1.2 秒，这 1.2 秒内消息只存在于**内存缓冲**——是 cr-1455 自己引入的新窗口（此前直通投递无此窗）。必须确认：强杀/崩溃/断电时落在窗口里的消息会怎样。
+
+#### 9.6.2 各退出路径的实际行为
+
+| 退出路径 | 缓冲行为 | 结论 |
+|---|---|---|
+| 优雅退出（`restart_host` exit 42 / `restart_shell`） | `stopAll` → `stopChannel(false)` → `flushAllBuffers` 立即投出；投递成功才出盘 | 不丢 |
+| `SIGTERM`（可捕获） | 同上（cordis dispose 链） | 不丢 |
+| **`SIGKILL` / 崩溃 / 断电** | 无 flush 机会；**消息正文已先落盘**（`meta/inbound-buffer.json`），下次启动 `recoverBuffers` 读盘重投 | 不丢（重投） |
+| 投递失败（邮局未注入 / dispatch 抛错） | 条目原样留盘（`deliverReception` 返回 false 不出盘） | 不丢（留待恢复） |
+
+#### 9.6.3 关键设计：先落库、投递成功才出库
+
+```
+onInbound:
+  ① stageBuffer      → meta/inbound-buffer.json   （正文先落盘，同步原子写）
+  ② table.register   → meta/inbound-pairings.json （配对键 + 幂等）
+  ③ activateDelivery → 内存缓冲 + 窗口定时器
+flush:
+  await deliverReception(...)  // 走既有链路：信封 → 壳 inbox durable
+  成功 → dropBuffered          // 才出盘（失败/崩溃则留盘）
+```
+
+**为什么出盘在投递之后**：此前实现是「先出盘再投」，优雅退出时进程可能来不及完成异步 dispatch，消息就既不在盘上也没投出去——那是修持久性时新造的丢窗口。改为「投递成功才出盘」后，最坏情况变成**重复投递**而不是丢失。
+
+#### 9.6.4 重投的去重判据（防重复）
+
+`recoverBuffers` 启动时逐条判断，只有全部通过才重投：
+
+| 条件 | 处置 | 理由 |
+|---|---|---|
+| 超龄（> `receptionTimeoutMs`） | 丢弃条目 | 配对表 `sweepExpired` 会给用户超时告知 |
+| 配对状态已终结（completed/expired…） | 丢弃条目 | 已判定过 |
+| **配对已绑 `runId`** | 丢弃条目 | 上代投递成功且判定 run 已起 → 「投递后-出盘前」崩溃窗口的去重判据 |
+| 配对缺席（盘上有、表没登记） | 补登记后投递 | 崩溃在 register 之前的极端时序 |
+| 其余（pending 且未绑 run） | 重投（0 延迟，不额外等窗口） | 正常恢复 |
+
+#### 9.6.5 实验证据（真实 SIGKILL）
+
+可复现脚本：`packages/ac-inbound-row/experiments/cr1456/`（`child.mjs` 强杀 / `recover.mjs` 重启检查）。
+
+```
+$ node --experimental-strip-types packages/ac-inbound-row/experiments/cr1456/child.mjs
+BEFORE_KILL staged=3 dispatched=0        # 3 条都在盘上，一条都没投出
+$ # 该进程在 1.2s 窗口内 process.kill(pid, SIGKILL)
+$ node --experimental-strip-types packages/ac-inbound-row/experiments/cr1456/recover.mjs
+{ "stagedBeforeKill": 3, "dispatchedBeforeKill": 0,
+  "stagedAfterRestart": 0,          # 盘上清空（已投出）
+  "dispatchedAfterRestart": 1,      # 一次合并投递
+  "mergedHeader": "...本轮合并 3 条（崩溃恢复补投：上代在合并窗口内被中断，本条批次重启后重投）",
+  "hasAllTexts": true,              # 三条正文都在
+  "deliveredRequestIds": ["qqb-k1","qqb-k2","qqb-k3"],
+  "duplicateDeliveries": 0,         # 无重复
+  "pairingCount": 3, "pairingStatuses": ["pending","pending","pending"] }
+```
+
+单元回归（`service.test.ts`）：入缓冲即落盘 / 强杀等价形态恢复投递 / 已终结不重投 / 已绑 run 不重投。
+
+#### 9.6.6 残留风险（诚实列出）
+
+| 风险 | 概率 | 影响 |
+|---|---|---|
+| 崩溃在「投递成功 → 出盘」之间的极小时窗（一次 `await` 返回后几行 JS） | 极低 | 重启后**重复投递**一次（不是丢）。判定者按 requestId 可判重 |
+| 崩溃在「配对表持久化 → 激活投递」之间 | 极低 | 盘上无条目、配对表有 pending → 用户最终收到超时告知（不静默） |
+| `meta/inbound-buffer.json` 本身损坏 | 极低 | 读盘按空处理（不阻断通道启动），该批消息走超时告知 |
+
+#### 9.6.7 用户裁决记录（2026-11-29）
+
+**合并窗口保持全局缺省 1.2 秒**——不改为「首条立即投 + 后续窗口内合并」。用户原话：「全局即可，远程环境 1 秒的等待可以接受」。此裁决已定，后续若有人提出「单条消息不该等 1.2 秒」，请引用本条：**这是有意的取舍**（换来连发不被拆成 N 次判定），不是未决项；确需即时可用通道配置 `mergeWindowMs: 0` 关闭合并。

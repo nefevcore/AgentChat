@@ -127,7 +127,12 @@ interface DeliveryItem {
   receptionConv: string;
   /** 入缓冲时刻（批次内用于算「连发跨度」） */
   at: number;
+  /** 崩溃恢复重投（cr-1456）：正文标注「恢复补投」，不按连发跨度渲染 */
+  recovered?: boolean;
 }
+
+/** 缓冲盘面条目（cr-1456：与 DeliveryItem 同构，独立命名表「这是持久化形态」） */
+interface StagedDelivery extends DeliveryItem {}
 
 export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 路由/回执面
@@ -424,6 +429,9 @@ export class InboundService extends Service {
     const rt: ChannelRuntime = { cfg, adapter, receptionConv, channelLedger };
     this.runtimes.set(cfg.id, rt);
     const log = (line: string): void => { this.ctx.logger.info('[inbound/' + cfg.id + '] ' + line); };
+    // cr-1456：崩溃/强杀恢复——上代缓冲里没投出的消息先入队（窗口照常合并），
+    // 再起适配器（先恢复后收新，避免新消息与恢复消息乱序）。
+    this.recoverBuffers(rt);
     this.bootAdapter(rt, log, 0);
   }
 
@@ -556,6 +564,12 @@ export class InboundService extends Service {
     // cr-1438 通道端通信账入向开卷：QQ 用户消息作为通信事实入 delegation 卷
     //（fail-soft：账本失败不阻断投递——记账与收发解耦）
     this.recordChannelInbound(rt, msg, receptionConv).catch(() => { /* 记账失败不阻断 */ });
+    const item: DeliveryItem = { msg, requestId, receptionConv, at: Date.now() };
+    // cr-1456 持久性边界（cr-1455 的新增风险收口）：正文**先落盘**再登记配对。
+    // 合并窗口把投递推迟了 1.2 秒——这 1.2 秒是 cr-1455 自己引入的内存暂存
+    // 窗口，强杀/断电即丢（此前直通无此窗）。落盘后启动期 recoverBuffers 重投：
+    // 投递面暂存从「内存态」变「可恢复事实」。
+    this.stageBuffer(rt, item);
     this.table.register({
       requestId,
       source,
@@ -567,7 +581,134 @@ export class InboundService extends Service {
     // cr-1455：进缓冲等短窗合并（窗口 0 = 立即投递）。判定会话被连珠炮
     // 冲垮的根因不是并发（串行化门保证一次一个 run），而是**决策次数与
     // 上下文增长**——N 条消息 = N 个判定 run = N 次决策 + N 份上下文。
-    this.enqueueDelivery(rt, { msg, requestId, receptionConv, at: Date.now() });
+    this.activateDelivery(rt, item);
+  }
+
+  // ---------------- cr-1456 缓冲持久化（崩溃/强杀可恢复） ----------------
+
+  /** 缓冲盘面文件（数据根 meta——与配对表同层，宿主 owning） */
+  private bufferFile(): string {
+    return path.join(this.dataRoot, 'meta', 'inbound-buffer.json');
+  }
+
+  /** 盘上待投递条目（坏文件 = 空——不因缓冲损坏阻断通道启动） */
+  private readBufferFile(): StagedDelivery[] {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.bufferFile(), 'utf8')) as unknown;
+      if (!Array.isArray(raw)) return [];
+      const out: StagedDelivery[] = [];
+      for (const item of raw) {
+        if (item === null || typeof item !== 'object') continue;
+        const e = item as Record<string, unknown>;
+        const msg = e.msg;
+        if (typeof e.requestId !== 'string' || e.requestId === '') continue;
+        if (typeof e.receptionConv !== 'string' || e.receptionConv === '') continue;
+        if (typeof e.at !== 'number' || !Number.isFinite(e.at)) continue;
+        if (msg === null || typeof msg !== 'object') continue;
+        const m = msg as Record<string, unknown>;
+        if (typeof m.channel !== 'string' || typeof m.text !== 'string') continue;
+        const from = m.from !== null && typeof m.from === 'object' ? (m.from as Record<string, unknown>) : {};
+        if (typeof from.id !== 'string') continue;
+        out.push({
+          requestId: e.requestId,
+          receptionConv: e.receptionConv,
+          at: e.at,
+          msg: {
+            channel: m.channel,
+            from: { id: from.id, ...(typeof from.name === 'string' ? { name: from.name } : {}) },
+            text: m.text,
+            msgId: typeof m.msgId === 'string' ? m.msgId : '',
+            at: typeof m.at === 'number' && Number.isFinite(m.at) ? m.at : 0,
+            ...(Array.isArray(m.attachments) ? { attachments: m.attachments as InboundMessage['attachments'] } : {}),
+            ...(typeof m.groupId === 'string' ? { groupId: m.groupId } : {}),
+          },
+        });
+      }
+      return out;
+    } catch { return []; }
+  }
+
+  /** 原子写盘（tmp + rename——与配对表同形态） */
+  private writeBufferFile(entries: StagedDelivery[]): void {
+    try {
+      const file = this.bufferFile();
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (entries.length === 0) {
+        fs.rmSync(file, { force: true });
+        return;
+      }
+      const tmp = file + '.' + process.pid + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(entries), 'utf8');
+      fs.renameSync(tmp, file);
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] 缓冲落盘失败：' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  /** 入盘（幂等：同 requestId 覆盖） */
+  private stageBuffer(_rt: ChannelRuntime, item: DeliveryItem): void {
+    const all = this.readBufferFile().filter((e) => e.requestId !== item.requestId);
+    all.push({ requestId: item.requestId, receptionConv: item.receptionConv, at: item.at, msg: item.msg });
+    this.writeBufferFile(all);
+  }
+
+  /** 出盘（已投递或已判定终结） */
+  private dropBuffered(requestIds: string[]): void {
+    if (requestIds.length === 0) return;
+    const set = new Set(requestIds);
+    const rest = this.readBufferFile().filter((e) => !set.has(e.requestId));
+    this.writeBufferFile(rest);
+  }
+
+  /**
+   * 启动期恢复（cr-1456）：盘上未投出的条目录回内存缓冲。
+   * 判据：
+   *  · 超龄（> receptionTimeoutMs）→ 丢弃（配对表 sweepExpired 会给用户超时告知）
+   *  · 配对已终结（completed/expired/...）→ 丢弃（消息已被判定过）
+   *  · 配对缺席（崩溃窗口：盘上有、表没登记）→ 补登记后投递
+   *  · 其余 → 重新入缓冲，按窗口合并投出（不另起特例路径）
+   */
+  private recoverBuffers(rt: ChannelRuntime): void {
+    const staged = this.readBufferFile().filter((e) => e.msg.channel === rt.cfg.id);
+    if (staged.length === 0) return;
+    const timeout = rt.cfg.receptionTimeoutMs;
+    const now = Date.now();
+    const stale: string[] = [];
+    let recovered = 0;
+    for (const entry of staged) {
+      if (now - entry.at > timeout) { stale.push(entry.requestId); continue; }
+      const rec = this.table.get(entry.requestId);
+      if (rec !== undefined && rec.status !== 'pending' && rec.status !== 'awaiting_answer') {
+        stale.push(entry.requestId); // 已判定/已终结——不重投
+        continue;
+      }
+      // 已绑 run = 上代投递成功（判定 run 已起）→ 不重投。这是「投递后-出盘前」
+      // 崩溃窗口的去重判据（该窗口内盘上仍有条目，否则会双投）
+      if (rec !== undefined && rec.runId !== undefined) {
+        stale.push(entry.requestId);
+        continue;
+      }
+      if (rec === undefined) {
+        this.table.register({
+          requestId: entry.requestId,
+          source: {
+            channel: rt.cfg.id,
+            openid: entry.msg.from.id,
+            ...(entry.msg.msgId !== '' ? { msgRef: entry.msg.msgId } : {}),
+          },
+          conversationId: entry.receptionConv,
+          timeoutMs: timeout,
+          dispatchNote: '入向消息（' + rt.cfg.id + '，崩溃恢复）',
+        });
+        this.persist();
+      }
+      this.activateDelivery(rt, { msg: entry.msg, requestId: entry.requestId, receptionConv: entry.receptionConv, at: entry.at, recovered: true }, { immediate: true });
+      recovered += 1;
+    }
+    if (stale.length > 0) this.dropBuffered(stale);
+    if (recovered > 0) {
+      this.ctx.logger.info('[inbound/' + rt.cfg.id + '] 崩溃恢复：' + recovered + ' 条缓冲消息重新排队投递（未丢）');
+    }
   }
 
   /**
@@ -577,7 +718,7 @@ export class InboundService extends Service {
    *  · 每条仍独立登记（配对表/通信账/幂等键全不变）——合并只发生在**投递面**，
    *    requestId 一个不丢。
    */
-  private enqueueDelivery(rt: ChannelRuntime, item: DeliveryItem): void {
+  private activateDelivery(rt: ChannelRuntime, item: DeliveryItem, opts?: { immediate?: boolean }): void {
     const windowMs = rt.cfg.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS;
     if (windowMs <= 0) {
       // window=0 语义：不合并，立即投递
@@ -591,12 +732,16 @@ export class InboundService extends Service {
       this.deliveryBuffers.set(key, buf);
     }
     buf.items.push(item);
-    if (buf.timer === null) {
+    // 恢复投递走 0 延迟（cr-1456）：这些消息本就已迟到，再等一个合并窗口
+    // 没有合并收益（窗口内的新消息仍会并入同一批）。
+    const delay = opts?.immediate === true ? 0 : windowMs;
+    if (buf.timer === null || (opts?.immediate === true && delay === 0)) {
+      if (buf.timer !== null) clearTimeout(buf.timer);
       const timer = setTimeout(() => {
         const cur = this.deliveryBuffers.get(key);
         if (cur !== undefined) cur.timer = null;
         void this.flushDeliveryByKey(rt, key);
-      }, windowMs);
+      }, delay);
       timer.unref?.();
       buf.timer = timer;
     }
@@ -633,7 +778,12 @@ export class InboundService extends Service {
     if (batch.length > 1) {
       this.ctx.logger.info('[inbound/' + rt.cfg.id + '] 合并投递 ' + batch.length + ' 条（窗口 ' + (rt.cfg.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS) + 'ms）');
     }
-    await this.deliverReception(rt, batch);
+    // cr-1456：**投递成功后才出盘**——此前是「先出盘再投」，优雅退出（exit 42）
+    // 时进程可能来不及完成异步 dispatch，消息就既不在盘上也没投出去（新的丢窗口）。
+    // 投递失败（邮局未注入）则条目原样留盘。崩溃在「投递后-出盘前」的极小窗口
+    // 内重投时，recoverBuffers 以「配对已绑 run」判据跳过（已投递成功）。
+    const ok = await this.deliverReception(rt, batch);
+    if (ok) this.dropBuffered(batch.map((it) => it.requestId));
   }
 
   /** 通道停止/重载时把缓冲里剩余消息立即投出（不吞消息） */
@@ -645,13 +795,16 @@ export class InboundService extends Service {
   }
 
   /** 判定投递：信封进判定 Agent 壳（meta 带绑定键与会话来由） */
-  private async deliverReception(rt: ChannelRuntime, batch: DeliveryItem[]): Promise<void> {
+  private async deliverReception(rt: ChannelRuntime, batch: DeliveryItem[]): Promise<boolean> {
     const { cfg } = rt;
-    if (batch.length === 0) return;
+    if (batch.length === 0) return true;
     const receptionConv = batch[0].receptionConv;
     if (this.po === undefined) {
-      this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（消息已登记，待邮局就绪后可「继续」重查）');
-      return;
+      // cr-1456：投递前置条件缺失 → 条目放回盘上（重启/邮局就绪后可恢复），
+      // 不静默消失
+      for (const item of batch) this.stageBuffer(rt, item);
+      this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（' + batch.length + ' 条留在缓冲盘，待邮局就绪后恢复）');
+      return false;
     }
     // 图片转存（cr-1406 P4）：鉴权 URL → 工作区文件，正文附本地路径
     // 目录按 openid 隔离（多用户不串；§11 #3 schema 缝）。合并批次逐条转存。
@@ -702,8 +855,12 @@ export class InboundService extends Service {
           },
         },
       }));
+      return true;
     } catch (err: unknown) {
-      this.ctx.logger.warn('[inbound/' + cfg.id + '] 判定投递失败：' + (err instanceof Error ? err.message : String(err)));
+      // 投递失败：条目留盘（cr-1456——重启后 recoverBuffers 重投），不静默消失
+      for (const item of batch) this.stageBuffer(rt, item);
+      this.ctx.logger.warn('[inbound/' + cfg.id + '] 判定投递失败（' + batch.length + ' 条留缓冲盘待恢复）：' + (err instanceof Error ? err.message : String(err)));
+      return false;
     }
   }
 
@@ -734,7 +891,12 @@ export class InboundService extends Service {
     const lines: string[] = [];
     const fromLabel = first.msg.from.name !== undefined ? first.msg.from.name + '(' + first.msg.from.id + ')' : first.msg.from.id;
     lines.push('[入向消息 · ' + rt.cfg.id + '] 来自 ' + fromLabel
-      + (batch.length > 1 ? ' · 本轮合并 ' + batch.length + ' 条（' + formatSpan(now - first.at) + '内连发）' : ''));
+      + (batch.length > 1
+        ? ' · 本轮合并 ' + batch.length + ' 条'
+          + (first.recovered === true
+            ? '（崩溃恢复补投：上代在合并窗口内被中断，本条批次重启后重投）'
+            : '（' + formatSpan(now - first.at) + '内连发）')
+        : ''));
     // cr-1455：合并投递的批次头给一次总投递时刻；逐条时刻在各条分节里
     if (batch.length > 1) {
       lines.push('[时间] 本次投递 ' + formatStamp(now, tz) + '（' + batch.length + ' 条合并为一次判定；各自时刻见分节）');
@@ -771,7 +933,7 @@ export class InboundService extends Service {
       } else {
         lines.push('平台接收 ' + (platAt !== undefined ? formatStamp(platAt, tz) : '未知（适配器未提供时间戳）')
           + ' · 首次受理 ' + formatStamp(firstSeen, tz)
-          + (redelivered ? '（补投）' : ''));
+          + (redelivered || item.recovered === true ? '（补投/恢复）' : ''));
       }
       lines.push('');
       lines.push(msg.text !== '' ? msg.text : '（纯图片消息，无文字）');

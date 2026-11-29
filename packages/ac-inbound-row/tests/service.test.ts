@@ -2002,3 +2002,108 @@ describe('cr-1455 合并投递', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1456 缓冲持久性（崩溃/强杀可恢复）', () => {
+  it('入缓冲即落盘（meta/inbound-buffer.json），投出后清空', async () => {
+    const h = await boot({ mergeWindowMs: 400, mergeMax: 5 });
+    const bufFile = path.join(ROOT, 'meta', 'inbound-buffer.json');
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'p1', text: '落盘测试' }));
+      await new Promise((r) => setTimeout(r, 80));
+      // 窗口内：盘上有条目、尚未投递
+      expect(h.po.dispatched.length).toBe(0);
+      expect(fs.existsSync(bufFile)).toBe(true);
+      const staged = JSON.parse(fs.readFileSync(bufFile, 'utf8')) as Array<{ requestId: string; msg: { text: string } }>;
+      expect(staged).toHaveLength(1);
+      expect(staged[0].requestId).toBe('qqb-p1');
+      expect(staged[0].msg.text).toBe('落盘测试'); // 正文在盘上（强杀可恢复）
+      // 投出后：条目出盘、文件删
+      await new Promise((r) => setTimeout(r, 500));
+      expect(h.po.dispatched.length).toBe(1);
+      expect(fs.existsSync(bufFile)).toBe(false);
+    } finally { await h.dispose(); }
+  });
+
+  it('强杀等价形态：上代窗口内未投出 → 新代启动恢复并投递（不丢、不重）', async () => {
+    // 第一代：窗口设很长，消息只落盘不投出（= 进程在窗口内被杀）。
+    // 注意：不能 dispose gen1——dispose 会走 stopChannel → flushAllBuffers，
+    // 那就不是「硬杀」而是优雅退出了（本用例要的正是「没有 flush 机会」）。
+    const gen1 = await boot({ mergeWindowMs: 60_000, mergeMax: 5 });
+    const bufFile = path.join(ROOT, 'meta', 'inbound-buffer.json');
+    gen1.adapter.onMessage!(MSG({ msgId: 'r1', text: '恢复一' }));
+    gen1.adapter.onMessage!(MSG({ msgId: 'r2', text: '恢复二' }));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(gen1.po.dispatched.length).toBe(0);
+    expect(JSON.parse(fs.readFileSync(bufFile, 'utf8'))).toHaveLength(2);
+    // 第二代：同数据根启动 → 恢复盘上条目 → 合并投出
+    const gen2 = await boot({ mergeWindowMs: 200, mergeMax: 5 });
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+      expect(gen2.po.dispatched.length).toBe(1);
+      const text = String((gen2.po.dispatched[0] as { payload: { text: string } }).payload.text);
+      expect(text).toContain('崩溃恢复补投');
+      expect(text).toContain('恢复一');
+      expect(text).toContain('恢复二');
+      const ids = (gen2.po.dispatched[0] as { payload: { meta: { inboundRequestIds?: string[] } } }).payload.meta.inboundRequestIds ?? [];
+      expect([...ids].sort()).toEqual(['qqb-r1', 'qqb-r2']);
+      // 配对表：两条都在（各自登记，幂等键不合并）
+      expect(gen2.svc.pairings().filter((p) => p.status === 'pending')).toHaveLength(2);
+      // 缓冲盘清空
+      expect(fs.existsSync(bufFile)).toBe(false);
+    } finally {
+      await gen2.dispose();
+      await gen1.dispose();
+    }
+  });
+
+  it('已判定终结的条目不再重投（防重复）', async () => {
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    // 预置：配对表里该条已 completed（上代已判过）+ 缓冲盘残留
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-pairings.json'), JSON.stringify([{
+      requestId: 'qqb-done1',
+      source: { channel: 'qq', openid: 'u1' },
+      conversationId: 'conv-z',
+      status: 'completed',
+      createdAt: Date.now() - 1000,
+      settledAt: Date.now() - 500,
+    }]), 'utf8');
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-buffer.json'), JSON.stringify([{
+      requestId: 'qqb-done1',
+      receptionConv: 'conv-z',
+      at: Date.now() - 1000,
+      msg: { channel: 'qq', from: { id: 'u1', name: '小明' }, text: '已经判过了', msgId: 'done1', at: Date.now() - 1000 },
+    }]), 'utf8');
+    const h = await boot({ mergeWindowMs: 200, mergeMax: 5 });
+    try {
+      await new Promise((r) => setTimeout(r, 400));
+      expect(h.po.dispatched.length).toBe(0); // 不重投
+      expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false); // 残留清掉
+    } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1456 投递后-出盘前崩溃窗口（不重复投递）', () => {
+  it('配对已绑 run（上代投递成功）→ 盘上残留不重投', async () => {
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-pairings.json'), JSON.stringify([{
+      requestId: 'qqb-bound1',
+      source: { channel: 'qq', openid: 'u1' },
+      conversationId: 'conv-b',
+      status: 'pending',
+      runId: 'run-old',
+      createdAt: Date.now() - 1000,
+    }]), 'utf8');
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-buffer.json'), JSON.stringify([{
+      requestId: 'qqb-bound1',
+      receptionConv: 'conv-b',
+      at: Date.now() - 1000,
+      msg: { channel: 'qq', from: { id: 'u1', name: '小明' }, text: '已投递过', msgId: 'bound1', at: Date.now() - 1000 },
+    }]), 'utf8');
+    const h = await boot({ mergeWindowMs: 200, mergeMax: 5 });
+    try {
+      await new Promise((r) => setTimeout(r, 400));
+      expect(h.po.dispatched.length).toBe(0); // 已投递过 → 不双投
+      expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false);
+    } finally { await h.dispose(); }
+  });
+});
