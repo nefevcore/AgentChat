@@ -1127,16 +1127,25 @@ export class InboundService extends Service {
     });
     this.persist();
     try {
+      // cr-1440 回到前台：分派信封显式回程——to 判定者（活跃壳可达）+
+      // payload.replyConversation = 判定会话（completion 通道，cr-711 既有
+      // 机制）。此前 sender='host' 且无 replyTo → 目标终稿回信 to='host'
+      // （邮局无收信面）→ 兜底路由乱投（实测：回执错投判定会话 uuid、
+      // 双壳对账、伪终稿串扰）。回前台 = 任务完成通知投回判定会话（busy-
+      // steer 注入回执，判定 run 续跑收尾——正常时序语义）。
+      const judgeEnv = this.table.get(input.inboundRequestId);
       await this.po.dispatch(makeEnvelope({
         uuid: input.conversationId,
         requestId: 'inbound-dispatch-' + issueRequestId(),
         sender: 'host',
         to: target,
+        ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId ? { replyTo: rt.cfg.receptionAgentId } : {}),
         payload: {
           text: input.text,
           lane: input.lane,
           placement: input.placement,
           meta: { origin: 'inbound', inboundRequestId: requestId },
+          ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId ? { replyConversation: judgeEnv.conversationId } : {}),
         },
       }));
     } catch (err: unknown) {
@@ -1213,13 +1222,17 @@ export class InboundService extends Service {
     });
     this.persist();
     try {
+      // cr-1440 回到前台：新会话分派同款显式回程（判定会话恒 ≠ 新会话 uuid）
       await this.po.dispatch(makeEnvelope({
         uuid,
         requestId: 'inbound-dispatch-' + issueRequestId(),
+        replyTo: rt.cfg.receptionAgentId,
         sender: 'host',
         to: input.targetAgent,
         payload: {
           text: input.text,
+          // cr-1440 回前台：完成回执投回判定会话（completion 通道，cr-711）
+          replyConversation: origin.conversationId,
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,

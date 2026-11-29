@@ -1479,3 +1479,49 @@ describe('cr-1438 升级路径：存量单端重定向表补 delegation 条目',
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1440 回到前台（分派信封显式回程）', () => {
+  it('dispatch new：信封 replyTo=判定者 + payload.replyConversation=判定会话', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 80));
+      const judgeConv = (h.po.dispatched[0] as { uuid: string }).uuid;
+      const svc = h.svc as unknown as {
+        dispatchNew(input: { inboundRequestId: string; targetAgent: string; text: string }): Promise<{ ok: boolean; result?: unknown; error?: string }>,
+      };
+      // 判定条目 = 首投的 pending（conversationId = 判定会话）
+      const rec = h.svc.pairings().find((r) => r.conversationId === judgeConv);
+      expect(rec).toBeDefined();
+      const res = await svc.dispatchNew({ inboundRequestId: rec!.requestId, targetAgent: 'tester', text: '回前台测试' });
+      expect(res.ok).toBe(true);
+      const env = h.po.dispatched[1] as { to: string; replyTo?: string; uuid: string; payload: { replyConversation?: string } };
+      expect(env.to).toBe('tester');
+      expect(env.replyTo).toBe('admin');
+      expect(env.uuid).not.toBe(judgeConv);
+      expect(env.payload.replyConversation).toBe(judgeConv);
+    } finally { await h.dispose(); }
+  });
+
+  it('dispatch continue：目标 ≠ 判定会话时带回程；= 判定会话（自激）不投（上游闸拦截）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 80));
+      const judgeConv = (h.po.dispatched[0] as { uuid: string }).uuid;
+      const svc = h.svc as unknown as {
+        dispatchContinue(input: { inboundRequestId: string; conversationId: string; text: string; lane: 'next-step' | 'next-turn'; placement: 'steer' | 'next-run' }): Promise<{ ok: boolean; result?: unknown; error?: string }>,
+      };
+      const rec = h.svc.pairings().find((r) => r.conversationId === judgeConv);
+      // 已注册的会话键（admin~user 形态可反演 agent——continue 三闸的前置）
+      fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+      const other = '01a99999-0000-7000-8000-0000000000cc';
+      fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', other + '.json'), JSON.stringify({ id: other, agentId: 'tester', participants: ['tester'] }));
+      const res = await svc.dispatchContinue({ inboundRequestId: rec!.requestId, conversationId: other, text: '续会话', lane: 'next-turn', placement: 'next-run' });
+      if (!res.ok) throw new Error('dispatchContinue 被拒: ' + res.error);
+      const env = h.po.dispatched[1] as { to: string; replyTo?: string; payload: { replyConversation?: string } };
+      expect(env.replyTo).toBe('admin');
+      expect(env.payload.replyConversation).toBe(judgeConv);
+    } finally { await h.dispose(); }
+  });
+});
