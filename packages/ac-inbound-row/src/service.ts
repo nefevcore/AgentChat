@@ -232,8 +232,8 @@ export class InboundService extends Service {
   private readonly pendingInteractions = new Map<string, { id: string; requestId: string; kind: string }>();
   /** requestId → reply 次数（频控 maxRepliesPerPending） */
   private readonly replyCounts = new Map<string, number>();
-  /** digest 摘要在飞索引（cr-1450）：requestId → 摘要回程路由 + 起时（超时兜底用） */
-  private readonly digesting = new Map<string, { source: SourceTriple; at: number }>();
+  /** digest 摘要在飞索引（cr-1450）：requestId → 摘要回程路由 + 起时 + 终稿原文（超时兜底直发——否则结果丢失） */
+  private readonly digesting = new Map<string, { source: SourceTriple; at: number; text: string }>();
   /** 判定会话挂靠已发（cr-1451：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
   private readonly receptionWsHooked = new Set<string>();
   /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
@@ -674,7 +674,7 @@ export class InboundService extends Service {
       void this.sendOutbound(out.requestId, out.source, out.text);
       return;
     }
-    this.digesting.set(out.requestId, { source: { ...out.source }, at: Date.now() });
+    this.digesting.set(out.requestId, { source: { ...out.source }, at: Date.now(), text: out.text });
     try {
       await this.po.dispatch(makeEnvelope({
         uuid: rt.receptionConv,
@@ -692,9 +692,14 @@ export class InboundService extends Service {
             '—— worker 终稿全文 ——',
             out.text,
           ].join('\n'),
+          // cr-1441：抑制摘要 run 终稿回信 sender('host')——无此标记会滞留发件箱
+          broadcast: true,
           meta: {
             origin: 'inbound',
             inboundRequestId: out.requestId,
+            // 与判定投递同款（cr-1437）：工具面固化——摘要 run 也在判定会话
+            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
+            toolMode: 'tc-base',
           },
         },
       }));
@@ -906,7 +911,10 @@ export class InboundService extends Service {
       if (Date.now() - entry.at < LIMIT) continue;
       this.digesting.delete(requestId);
       this.ctx.logger.warn('[inbound] digest 摘要超时（10 分钟未收 reply）——直发兜底：' + requestId);
-      void this.sendOutbound(requestId, entry.source, '【摘要层超时，直发结果】');
+      // 终稿原文直发（带超时说明头——宁可碎片轰炸也不能丢结果；首 2 片内
+      // 已是摘要级篇幅则自然单条送达）
+      const notice = '【摘要层超时，结果直发】';
+      void this.sendOutbound(requestId, entry.source, notice + '\n' + entry.text);
     }
   }
 
@@ -1255,24 +1263,6 @@ export class InboundService extends Service {
       },
     }, undefined).catch(() => { /* 挂靠失败不阻断判定 */ });
     this.receptionWsHooked.add(uuid);
-  }
-
-  /** 判定会话挂靠工作区（cr-1451）：key = 通道 id[:openid] → 通道配置值 */
-  private receptionWorkspaceOf(key: string): string | undefined {
-    const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
-    for (const rt of this.runtimes.values()) {
-      if (rt.cfg.id === channelId) return rt.cfg.receptionWorkspace;
-    }
-    return undefined;
-  }
-
-  /** 判定者 id（cr-1451：session.register 的 agentId——key 前缀同上） */
-  private receptionAgentOf(key: string): string {
-    const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
-    for (const rt of this.runtimes.values()) {
-      if (rt.cfg.id === channelId) return rt.cfg.receptionAgentId;
-    }
-    return '';
   }
 
   /**

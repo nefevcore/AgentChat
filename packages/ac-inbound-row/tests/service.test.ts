@@ -1697,6 +1697,45 @@ describe('cr-1450 digest 摘要出口', () => {
       const envText = String((digestEnv as { payload?: { text?: string } }).payload?.text ?? '');
       expect(envText).toContain('摘要任务');
       expect(envText).toContain('超长报告');
+      // cr-1452：信封形态与判定投递同款——broadcast 抑制（防摘要 run 终稿回信
+      // sender='host' 滞留发件箱）+ 工具面固化
+      expect((digestEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBe(true);
+      const meta = (digestEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
+      expect(Array.isArray(meta?.tools)).toBe(true);
+      expect(String(meta?.toolMode)).toBe('tc-base');
+    } finally { await h.dispose(); }
+  });
+
+  it('摘要超时（10 分钟未收 reply）→ 兜底直发终稿原文（不丢结果）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', digest: true });
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-t', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-t', text: '结果全文在此' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.length).toBe(0); // digest：不直发
+      // 伪造超时：直接调 sweep（10 分钟阈值在生产由定时器驱动）
+      const svc = h.svc as unknown as { sweepDigesting(): void };
+      // 把 digesting 条目时间拨回 11 分钟前
+      const dg = (h.svc as unknown as { digesting: Map<string, { at: number }> }).digesting;
+      for (const [k, v] of dg) { v.at = Date.now() - 11 * 60_000; dg.set(k, v); }
+      svc.sweepDigesting();
+      await new Promise((r) => setTimeout(r, 80));
+      // 用户收到兜底：原文直发（含说明头）
+      expect(h.adapter.sent.length).toBeGreaterThan(0);
+      const sentText = h.adapter.sent.map((s) => s.text).join('\n');
+      expect(sentText).toContain('摘要层超时');
+      expect(sentText).toContain('结果全文在此');
     } finally { await h.dispose(); }
   });
 });
