@@ -159,6 +159,12 @@ export interface SettleOutcome {
   send: boolean;
   /** 摘要出口（cr-1450）：digest 分派的终稿不直接回发，交判定会话产出摘要 */
   digest?: boolean;
+  /**
+   * 合并投递批次的其余条目（cr-1455）：一次判定 run 处理 N 条入向消息时，
+   * 全部 N 条 pending 随同一终稿收口（不能只关主条目——余下会挂到超时，
+   * 变成「判完仍显示在飞」）。
+   */
+  batchClosed?: string[];
 }
 
 /** 超时产物：行据此告知用户（可「继续」重查） */
@@ -248,9 +254,22 @@ export class PairingTable {
     const at = this.now();
     record.status = 'completed';
     record.settledAt = at;
+    // cr-1455 批次收口：同 runId 的其余条目一并 completed（它们与本条由同一次
+    // 合并投递产生、经同一 run 判定——不关会挂到超时，用户看到「判完还在飞」）
+    const batchClosed: string[] = [];
+    for (const other of this.records.values()) {
+      if (other.requestId === record.requestId) continue;
+      if (other.runId !== frame.runId) continue;
+      if (other.conversationId !== frame.conversationId) continue;
+      if (other.status === 'completed' || other.status === 'expired') continue;
+      other.status = 'completed';
+      other.settledAt = at;
+      batchClosed.push(other.requestId);
+    }
     return {
       requestId: record.requestId,
       steerClosed: this.cascade(record.requestId, 'completed', 'settledAt', at),
+      ...(batchClosed.length > 0 ? { batchClosed } : {}),
       source: { ...record.source },
       text: frame.text,
       send: frame.text.trim().length > 0,

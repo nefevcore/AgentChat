@@ -342,3 +342,30 @@ describe('BackoffCalculator（退避策略计算）', () => {
     expect(fresh.waitMs).toBe(2000);
   });
 });
+
+describe('cr-1455 批次收口（同 run 多条 pending 一并 completed）', () => {
+  it('绑定同 run 的多条 → settle 时全部关闭（不挂到超时）', () => {
+    const t = newTable();
+    for (const id of ['b-1', 'b-2', 'b-3']) {
+      t.register({ requestId: id, source: SRC, conversationId: 'conv-x', timeoutMs: 600_000 });
+      expect(t.bindRun({ conversationId: 'conv-x', requestId: id, runId: 'run-A' })).toBe(true);
+    }
+    const out = t.settleRun({ conversationId: 'conv-x', runId: 'run-A', text: '合并终稿' });
+    expect(out).not.toBeNull();
+    expect(out!.text).toBe('合并终稿');
+    // 主条目 = findByRun 命中者（不在 batchClosed 里）；其余两条在
+    const closed = [...(out!.batchClosed ?? []), out!.requestId].sort();
+    expect(closed).toEqual(['b-1', 'b-2', 'b-3']);
+    // 全部 completed（无 pending 残留——不能挂到超时）
+    expect(t.pendingSummary('qq')).toHaveLength(0);
+    expect(t.toJSON().filter((r) => r.status === 'completed')).toHaveLength(3);
+  });
+
+  it('单条形态（无批次）不产生 batchClosed', () => {
+    const t = newTable();
+    t.register({ requestId: 'solo', source: SRC, conversationId: 'conv-y' });
+    t.bindRun({ conversationId: 'conv-y', requestId: 'solo', runId: 'run-B' });
+    const out = t.settleRun({ conversationId: 'conv-y', runId: 'run-B', text: 'ok' });
+    expect(out!.batchClosed).toBeUndefined();
+  });
+});

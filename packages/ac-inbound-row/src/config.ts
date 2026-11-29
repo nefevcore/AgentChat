@@ -54,6 +54,13 @@ export interface InboundChannelConfig {
    */
   timezone?: string;
   /**
+   * 合并投递窗口（cr-1455，毫秒；缺省 1200，0 = 关闭合并）。同用户窗口内
+   * 到达的多条消息合并为一次判定投递——减少判定 run 次数与上下文增长。
+   */
+  mergeWindowMs?: number;
+  /** 单次合并上限（条；缺省 5）——合并不得自己制造超长正文 */
+  mergeMax?: number;
+  /**
    * 判定会话挂靠工作区（cr-1451）：判定会话（reception）本身挂靠的工作区 id。
    * 手册 skill 放该工作区约定目录（skills/ 或 .claude/skills/）——skill 跟
    * 工作区走（conversationWorkspaceRoot → discoverWorkspaceSkills），与入住
@@ -111,6 +118,10 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const receptionWorkspace = typeof c.receptionWorkspace === 'string' && c.receptionWorkspace !== ''
       ? c.receptionWorkspace : undefined;
     const timezone = typeof c.timezone === 'string' && c.timezone !== '' ? c.timezone : undefined;
+    const mergeWindowMs = typeof c.mergeWindowMs === 'number' && Number.isFinite(c.mergeWindowMs) && c.mergeWindowMs >= 0
+      ? c.mergeWindowMs : undefined;
+    const mergeMax = typeof c.mergeMax === 'number' && Number.isFinite(c.mergeMax) && c.mergeMax >= 1
+      ? Math.min(20, Math.floor(c.mergeMax)) : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -146,6 +157,8 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(workspaceMenu !== undefined && workspaceMenu.length > 0 ? { workspaceMenu } : {}),
       ...(receptionWorkspace !== undefined ? { receptionWorkspace } : {}),
       ...(timezone !== undefined ? { timezone } : {}),
+      ...(mergeWindowMs !== undefined ? { mergeWindowMs } : {}),
+      ...(mergeMax !== undefined ? { mergeMax } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

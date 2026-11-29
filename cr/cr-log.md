@@ -1473,4 +1473,5 @@
 - 【cr-1452 2026-11-29 digest 链查漏补缺：超时兜底直发原文（防结果丢失）+ 信封 broadcast/tools 固化（防 cr-1441 重演）+ 孤儿函数精简】
 - 【cr-1453 2026-11-29 判定者能力面补全（读面）：read_conversation/search_history/dispatch_status/workspace_stat 宿主读面四工具 + memory_write/memory_grep；conversations 名册忙闲与标题、两段式扫描（860MB→157ms）；入站内容指纹幂等；toolsOverride 配置即快照】
 - 【cr-1454 2026-11-29 判定读面时序标注：入向消息正文带 平台接收/首次受理/本次投递 三时刻（带秒与时区偏移）+ 补投判据行；pending 表带绝对受理时刻 + 相对年龄；信封 meta 带 receivedAt/deliveredAt；通道配置 timezone（缺省 settings.timers.timezone）】
+- 【cr-1455 2026-11-29 入向合并投递：同用户 1.2 秒窗内多条合并为一次判定投递（上限 5，超出 0ms 转下一批）；逐条 requestId/时间戳保留；run-started 批量绑定 + settleRun 批次收口（防「判完还在飞」）；通道停止时 flush 缓冲不吞消息；配置 mergeWindowMs/mergeMax】
 

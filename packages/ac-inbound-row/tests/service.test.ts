@@ -68,6 +68,7 @@ async function boot(over: Record<string, unknown> = {}): Promise<Harness> {
       id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
       receptionTimeoutMs: 60_000, pendingTimeoutMs: 600_000, maxReplyChars: 100,
       route: { allowedTargets: '*', templates: {} },
+      mergeWindowMs: 0, // cr-1455：既有用例按「立即投递」断言;合并另有专测
       ...over,
     }],
   });
@@ -227,7 +228,7 @@ describe('dispatch（判定 run → 目标会话）', () => {
   });
 
   it('白名单外目标拒（三闸 fail-closed）', async () => {
-    const h = await boot({ route: { allowedTargets: ['admin~user'], templates: {} } });
+    const h = await boot({ route: { allowedTargets: ['admin~user'], templates: {} }, mergeWindowMs: 0 });
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
@@ -272,7 +273,7 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
     const svc = ctx.get('inbound') as InboundService;
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
       channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
-        route: { allowedTargets: '*', templates: {} } }],
+        route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
     });
     try {
       adapter.onMessage!(MSG());
@@ -404,8 +405,8 @@ describe('P4：多用户隔离 / 多通道并存', () => {
     const svc = ctx.get('inbound') as InboundService;
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
       channels: [
-        { id: 'c1', adapter: 'fake1', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } },
-        { id: 'c2', adapter: 'fake2', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} } },
+        { id: 'c1', adapter: 'fake1', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
+        { id: 'c2', adapter: 'fake2', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
       ],
     });
     try {
@@ -487,7 +488,7 @@ describe('§5.1 判定 Agent 低权校验（cr-1408）', () => {
     await Promise.all([f1, f2]);
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'heavy', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'heavy', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       expect(adapter.started).toBe(false);
       expect((ctx.get('inbound') as InboundService).status()).toHaveLength(0);
@@ -634,8 +635,8 @@ describe('cr-1413 自审修复：多通道隔离 / 被动窗口 / 计数回收',
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
       channels: [
-        { id: 'ca', adapter: 'f1', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } },
-        { id: 'cb', adapter: 'f2', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} } },
+        { id: 'ca', adapter: 'f1', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
+        { id: 'cb', adapter: 'f2', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
       ],
     });
     try {
@@ -715,7 +716,7 @@ describe('cr-1414 自审修复：uuid 会话的目标推断', () => {
     await Promise.all([f1, f2]);
     const svc = ctx.get('inbound') as InboundService;
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-      channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } }],
+      channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
     });
     try {
       adapter.onMessage!(MSG());
@@ -763,7 +764,7 @@ describe('cr-1415 通道停用时在飞任务的处置', () => {
       const before = h.adapter.sent.length;
       // 关闭通道（enabled:false → reload 停用）
       (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], enabled: false, route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], enabled: false, route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       await new Promise((r) => setTimeout(r, 60));
       // 条目已终结（不再是 pending）
@@ -787,8 +788,8 @@ describe('cr-1415 通道停用时在飞任务的处置', () => {
     const svc = ctx.get('inbound') as InboundService;
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
       channels: [
-        { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } },
-        { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} } },
+        { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
+        { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
       ],
     });
     try {
@@ -798,8 +799,8 @@ describe('cr-1415 通道停用时在飞任务的处置', () => {
       // 只停 ca
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
         channels: [
-          { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1'], enabled: false, route: { allowedTargets: '*', templates: {} } },
-          { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} } },
+          { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1'], enabled: false, route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
+          { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
         ],
       });
       await new Promise((r) => setTimeout(r, 60));
@@ -837,7 +838,7 @@ describe('cr-1416/1417 自审：配对表裁剪 / 判定者热切换', () => {
       const rec = h.svc.pairingOf('qqb-hs-1')!;
       // 切换判定者（低权合法的 admin2）
       (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin2', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin2', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       await new Promise((r) => setTimeout(r, 60));
       // 配对表不动：旧条目仍在，且原判定会话键保留
@@ -1012,7 +1013,7 @@ describe('cr-1420/1421/1422 自审：图片清理 / 启动重试 / 失败告知'
     await Promise.all([f1, f2]);
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qf', adapter: 'flaky', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qf', adapter: 'flaky', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       await new Promise((r) => setTimeout(r, 50));
       expect(attempts).toBe(1); // 首次失败
@@ -1072,7 +1073,7 @@ describe('cr-1423 inbound/list 分页与过滤', () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       const svc = ctx.get('inbound') as InboundService;
       // 造 1 条在飞 + 30 条终态
@@ -1104,7 +1105,7 @@ describe('cr-1423 inbound/list 分页与过滤', () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       const svc = ctx.get('inbound') as InboundService;
       svc['table'].register({ requestId: 'a1', source: { channel: 'qq', openid: 'u' }, conversationId: 'c1' });
@@ -1188,8 +1189,8 @@ describe('cr-1430 userIsolation × 多通道 交叉矩阵（P4 要求，此前�
     const svc = ctx.get('inbound') as InboundService;
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
       channels: [
-        { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1', 'u2'], userIsolation: true, route: { allowedTargets: '*', templates: {} } },
-        { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u1', 'u2'], userIsolation: true, route: { allowedTargets: '*', templates: {} } },
+        { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1', 'u2'], userIsolation: true, route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
+        { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u1', 'u2'], userIsolation: true, route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
       ],
     });
     try {
@@ -1275,7 +1276,7 @@ describe('cr-1431 交叉维度：图片目录隔离 / 停用×多用户 / reply�
       expect(h.svc.pairingOf('qqb-s2')?.status).toBe('pending');
       // 停用通道
       (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1', 'u2'], userIsolation: true, enabled: false, route: { allowedTargets: '*', templates: {} } }],
+        channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1', 'u2'], userIsolation: true, enabled: false, route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       await new Promise((r) => setTimeout(r, 100));
       expect(h.svc.pairingOf('qqb-s1')?.status).toBe('expired');
@@ -1297,8 +1298,8 @@ describe('cr-1431 交叉维度：图片目录隔离 / 停用×多用户 / reply�
     const svc = ctx.get('inbound') as InboundService;
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
       channels: [
-        { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} } },
-        { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} } },
+        { id: 'ca', adapter: 'fa', receptionAgentId: 'admin', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
+        { id: 'cb', adapter: 'fb', receptionAgentId: 'admin', allowFrom: ['u2'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 },
       ],
     });
     try {
@@ -1400,7 +1401,7 @@ describe('cr-1437 前台会话契约', () => {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
         channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'boss', allowFrom: ['u1'],
           receptionTools: ['dispatch', 'conversations'],
-          route: { allowedTargets: '*', templates: {} } }],
+          route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       expect(adapter.started).toBe(true);
       expect((ctx.get('inbound') as InboundService).status()).toHaveLength(1);
@@ -1916,6 +1917,88 @@ describe('cr-1454 判定投递时序标注', () => {
       expect(text).toContain('受理于 ');
       expect(text).toMatch(/受理于 \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2} [+-]\d{2}:\d{2}，/);
       expect(text).toMatch(/，\d+ 分前|，\d+\.\d 秒前/);
+    } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1455 合并投递', () => {
+  it('窗口内连发 3 条 → 一次投递（正文分节，requestId 与时刻各自保留）', async () => {
+    const h = await boot({ mergeWindowMs: 300, mergeMax: 5 });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'b1', text: '第一条' }));
+      h.adapter.onMessage!(MSG({ msgId: 'b2', text: '第二条' }));
+      h.adapter.onMessage!(MSG({ msgId: 'b3', text: '第三条' }));
+      await new Promise((r) => setTimeout(r, 500));
+      // 一次投递（不是三次）
+      expect(h.po.dispatched.length).toBe(1);
+      const env = h.po.dispatched[0] as { payload: { text: string; meta: Record<string, unknown> } };
+      const text = env.payload.text;
+      expect(text).toContain('本轮合并 3 条');
+      expect(text).toContain('—— 第 1/3 条 · requestId = qqb-b1 ——');
+      expect(text).toContain('—— 第 3/3 条 · requestId = qqb-b3 ——');
+      expect(text).toContain('第一条');
+      expect(text).toContain('第三条');
+      // 逐条时刻在场（不是只给批次头）
+      const stamps = text.match(/平台接收 \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}/g) ?? [];
+      expect(stamps.length).toBe(3);
+      // meta：单条与全量清单都给（逐条判重与批量收口）
+      expect(env.payload.meta.inboundRequestId).toBe('qqb-b1');
+      expect(env.payload.meta.inboundRequestIds).toEqual(['qqb-b1', 'qqb-b2', 'qqb-b3']);
+      // 配对表：三条各自登记（幂等键不合并）
+      expect(h.svc.pairings().filter((p) => p.status === 'pending')).toHaveLength(3);
+    } finally { await h.dispose(); }
+  });
+
+  it('超过上限（mergeMax=2）→ 立即转下一批，不丢不发散', async () => {
+    const h = await boot({ mergeWindowMs: 300, mergeMax: 2 });
+    try {
+      for (const id of ['c1', 'c2', 'c3', 'c4', 'c5']) h.adapter.onMessage!(MSG({ msgId: id, text: id }));
+      await new Promise((r) => setTimeout(r, 600));
+      // 5 条 → 2 + 2 + 1 三批
+      expect(h.po.dispatched.length).toBe(3);
+      const sizes = h.po.dispatched.map((e) => String((e as { payload: { text: string } }).payload.text).includes('本条 requestId'));
+      expect(sizes.every(Boolean)).toBe(true);
+      // 全部 5 条都进了配对表（无丢失）
+      expect(h.svc.pairings()).toHaveLength(5);
+    } finally { await h.dispose(); }
+  });
+
+  it('窗口外到达 → 不合并（先一条投出，后一条另起）', async () => {
+    const h = await boot({ mergeWindowMs: 200, mergeMax: 5 });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'd1', text: '早' }));
+      await new Promise((r) => setTimeout(r, 350)); // 越过窗口
+      h.adapter.onMessage!(MSG({ msgId: 'd2', text: '晚' }));
+      await new Promise((r) => setTimeout(r, 350));
+      expect(h.po.dispatched.length).toBe(2);
+      expect(String((h.po.dispatched[0] as { payload: { text: string } }).payload.text)).not.toContain('本轮合并');
+      expect(String((h.po.dispatched[1] as { payload: { text: string } }).payload.text)).not.toContain('本轮合并');
+    } finally { await h.dispose(); }
+  });
+
+  it('合并判定须知：正文给出同话题合并 / 异话题分派 / 逐条判重判据', async () => {
+    const h = await boot({ mergeWindowMs: 300, mergeMax: 5 });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'e1', text: 'a' }));
+      h.adapter.onMessage!(MSG({ msgId: 'e2', text: 'b' }));
+      await new Promise((r) => setTimeout(r, 450));
+      const text = String((h.po.dispatched[0] as { payload: { text: string } }).payload.text);
+      expect(text).toContain('合并判定须知');
+      expect(text).toContain('同一话题');
+      expect(text).toContain('不同话题');
+      expect(text).toContain('逐条判重按各自 requestId');
+    } finally { await h.dispose(); }
+  });
+
+  it('userIsolation：不同用户的连发不互相合并', async () => {
+    const h = await boot({ mergeWindowMs: 300, mergeMax: 5, userIsolation: true, allowFrom: ['u1', 'u2'] });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'f1', text: 'u1 的话' }));
+      h.adapter.onMessage!(MSG({ msgId: 'f2', text: 'u1 又说', from: { id: 'u2', name: '小红' } }));
+      await new Promise((r) => setTimeout(r, 450));
+      // 两个桶各投一次（不跨用户合并——隐私与判据都要求）
+      expect(h.po.dispatched.length).toBe(2);
+      expect(h.po.dispatched.every((e) => !String((e as { payload: { text: string } }).payload.text).includes('本轮合并'))).toBe(true);
     } finally { await h.dispose(); }
   });
 });

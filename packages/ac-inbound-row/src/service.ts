@@ -111,6 +111,23 @@ export interface LowPrivilegeCheck {
  */
 /** 内容指纹幂等窗（cr-1453：平台消息 id 缺席时的去重窗口） */
 const CONTENT_DEDUPE_MS = 10 * 60_000;
+/**
+ * 合并投递窗口（cr-1455）：缺省 1.2 秒——够吸收连发/刷屏（实测连发间隔
+ * 多在 200~800ms），又短到用户无感（平台侧 2 秒内到达的延迟不可感知）。
+ * 配置 0 = 关闭合并（逐条立即投递）。
+ */
+const DEFAULT_MERGE_WINDOW_MS = 1_200;
+/** 单次合并上限（条）：合并不得自己制造超长正文；超出立即转下一批 */
+const DEFAULT_MERGE_MAX = 5;
+
+/** 待投递的一条入向消息（cr-1455 合并批次的成员） */
+interface DeliveryItem {
+  msg: InboundMessage;
+  requestId: string;
+  receptionConv: string;
+  /** 入缓冲时刻（批次内用于算「连发跨度」） */
+  at: number;
+}
 
 export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 路由/回执面
@@ -251,6 +268,8 @@ export class InboundService extends Service {
   private readonly digesting = new Map<string, { source: SourceTriple; at: number; text: string }>();
   /** 判定会话挂靠已发（cr-1451：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
   private readonly receptionWsHooked = new Set<string>();
+  /** 入站合并缓冲（cr-1455）：bufferKey → 待投递批次 + 窗口定时器 */
+  private readonly deliveryBuffers = new Map<string, { items: DeliveryItem[]; timer: ReturnType<typeof setTimeout> | null }>();
   /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
   private readonly lastReplyText = new Map<string, string>();
   /** 出向脱敏器（§6.4 单源复用——信息出口不豁免敏感过滤） */
@@ -446,6 +465,8 @@ export class InboundService extends Service {
    * 只有运营者显式停用通道（配置 enabled:false / reload）才终结。
    */
   private stopChannel(rt: ChannelRuntime, terminate = true): void {
+    // cr-1455：缓冲里还没投出的消息先投掉——停通道不得吞掉已受理的消息
+    this.flushAllBuffers(rt);
     if (!terminate) {
       try { rt.adapter.stop(); } catch { /* 已断 */ }
       return;
@@ -543,22 +564,104 @@ export class InboundService extends Service {
       dispatchNote: '入向消息（' + cfg.id + '）',
     });
     this.persist();
-    await this.deliverReception(rt, msg, requestId, receptionConv);
+    // cr-1455：进缓冲等短窗合并（窗口 0 = 立即投递）。判定会话被连珠炮
+    // 冲垮的根因不是并发（串行化门保证一次一个 run），而是**决策次数与
+    // 上下文增长**——N 条消息 = N 个判定 run = N 次决策 + N 份上下文。
+    this.enqueueDelivery(rt, { msg, requestId, receptionConv, at: Date.now() });
+  }
+
+  /**
+   * 入站缓冲（cr-1455）：同用户短窗内的多条合并为一次判定投递。
+   *  · 窗口（缺省 1.2 秒）：够吸收连发/刷屏，又短到用户无感延迟；
+   *  · 上限（缺省 5 条）：合并本身不得制造超长正文；超出部分立即转下一批；
+   *  · 每条仍独立登记（配对表/通信账/幂等键全不变）——合并只发生在**投递面**，
+   *    requestId 一个不丢。
+   */
+  private enqueueDelivery(rt: ChannelRuntime, item: DeliveryItem): void {
+    const windowMs = rt.cfg.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS;
+    if (windowMs <= 0) {
+      // window=0 语义：不合并，立即投递
+      void this.deliverReception(rt, [item]);
+      return;
+    }
+    const key = this.bufferKeyOf(rt, item.msg);
+    let buf = this.deliveryBuffers.get(key);
+    if (buf === undefined) {
+      buf = { items: [], timer: null };
+      this.deliveryBuffers.set(key, buf);
+    }
+    buf.items.push(item);
+    if (buf.timer === null) {
+      const timer = setTimeout(() => {
+        const cur = this.deliveryBuffers.get(key);
+        if (cur !== undefined) cur.timer = null;
+        void this.flushDeliveryByKey(rt, key);
+      }, windowMs);
+      timer.unref?.();
+      buf.timer = timer;
+    }
+  }
+
+  /** 缓冲键：多用户隔离时按 openid 分桶（不同用户的连发不互相合并） */
+  private bufferKeyOf(rt: ChannelRuntime, msg: InboundMessage): string {
+    return rt.cfg.userIsolation === true ? rt.cfg.id + ':' + msg.from.id : rt.cfg.id;
+  }
+
+  /** 按 key 取批投递：取到上限即投，余量立即安排下一批（不攒、不丢） */
+  private async flushDeliveryByKey(rt: ChannelRuntime, key: string): Promise<void> {
+    const buf = this.deliveryBuffers.get(key);
+    if (buf === undefined) return;
+    if (buf.timer !== null) {
+      clearTimeout(buf.timer);
+      buf.timer = null;
+    }
+    const max = rt.cfg.mergeMax ?? DEFAULT_MERGE_MAX;
+    const batch = buf.items.splice(0, max);
+    if (buf.items.length > 0) {
+      // 余量立即转下一批（不额外等待——避免整体延迟随条数线性增长）
+      const timer = setTimeout(() => {
+        const cur = this.deliveryBuffers.get(key);
+        if (cur !== undefined) cur.timer = null;
+        void this.flushDeliveryByKey(rt, key);
+      }, 0);
+      timer.unref?.();
+      buf.timer = timer;
+    } else {
+      this.deliveryBuffers.delete(key);
+    }
+    if (batch.length === 0) return;
+    if (batch.length > 1) {
+      this.ctx.logger.info('[inbound/' + rt.cfg.id + '] 合并投递 ' + batch.length + ' 条（窗口 ' + (rt.cfg.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS) + 'ms）');
+    }
+    await this.deliverReception(rt, batch);
+  }
+
+  /** 通道停止/重载时把缓冲里剩余消息立即投出（不吞消息） */
+  private flushAllBuffers(rt: ChannelRuntime): void {
+    for (const key of [...this.deliveryBuffers.keys()]) {
+      if (!key.startsWith(rt.cfg.id)) continue;
+      void this.flushDeliveryByKey(rt, key);
+    }
   }
 
   /** 判定投递：信封进判定 Agent 壳（meta 带绑定键与会话来由） */
-  private async deliverReception(rt: ChannelRuntime, msg: InboundMessage, requestId: string, receptionConv: string): Promise<void> {
+  private async deliverReception(rt: ChannelRuntime, batch: DeliveryItem[]): Promise<void> {
     const { cfg } = rt;
+    if (batch.length === 0) return;
+    const receptionConv = batch[0].receptionConv;
     if (this.po === undefined) {
       this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（消息已登记，待邮局就绪后可「继续」重查）');
       return;
     }
     // 图片转存（cr-1406 P4）：鉴权 URL → 工作区文件，正文附本地路径
-    // 目录按 openid 隔离（多用户不串；§11 #3 schema 缝）
-    const imageNote = msg.attachments !== undefined && msg.attachments.some((a) => a.kind === 'image')
-      ? (await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId))).text
-      : '';
-    const text = this.receptionText(rt, msg, requestId) + imageNote;
+    // 目录按 openid 隔离（多用户不串；§11 #3 schema 缝）。合并批次逐条转存。
+    const imageNotes: string[] = [];
+    for (const item of batch) {
+      const msg = item.msg;
+      if (msg.attachments === undefined || !msg.attachments.some((a) => a.kind === 'image')) continue;
+      imageNotes.push((await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId))).text);
+    }
+    const text = this.receptionText(rt, batch) + imageNotes.join('');
     // cr-1437 能力面固化：首投带 meta.tools——壳侧 recordSessionOrigin 落快照
     // （首见固化），effectiveConfigOf 合成覆写 config.rows → 判定会话工具面恒
     // 为此清单，与判定者行集无关。快照在场后续投递不再重写（改配置需清快照）。
@@ -587,11 +690,14 @@ export class InboundService extends Service {
           // 壳侧补投重放时可对照出「首次 vs 本次」，账本审计也有时间锚。
           meta: {
             origin: 'inbound',
-            inboundRequestId: requestId,
+            // 首条为主锚（reply/dispatch 的默认回程），全量清单供 run 绑定
+            // 批量收口（cr-1455：一次判定 run 对应 N 条入向消息）
+            inboundRequestId: batch[0].requestId,
+            ...(batch.length > 1 ? { inboundRequestIds: batch.map((it) => it.requestId) } : {}),
             tools: [...tools],
             toolMode: 'tc-base',
             toolsOverride: true,
-            ...(Number.isFinite(msg.at) && msg.at > 0 ? { receivedAt: msg.at } : {}),
+            ...(Number.isFinite(batch[0].msg.at) && batch[0].msg.at > 0 ? { receivedAt: batch[0].msg.at } : {}),
             deliveredAt: Date.now(),
           },
         },
@@ -616,43 +722,64 @@ export class InboundService extends Service {
   }
 
   /** 判定输入装配（§5.2）：入站正文 + 时序标注 + pending 表 + 行为约束 */
-  private receptionText(rt: ChannelRuntime, msg: InboundMessage, requestId: string): string {
+  private receptionText(rt: ChannelRuntime, batch: DeliveryItem[]): string {
+    const first = batch[0];
     // 只取本通道 + （userIsolation 时）本用户的在飞条目
     // cr-1413：跨通道泄漏；cr-1430：同通道跨用户泄漏（userIsolation 语义被破坏）
     const pending = rt.cfg.userIsolation === true
-      ? this.table.pendingSummary(rt.cfg.id, msg.from.id)
+      ? this.table.pendingSummary(rt.cfg.id, first.msg.from.id)
       : this.table.pendingSummary(rt.cfg.id);
     const tz = this.tzOf(rt);
     const now = Date.now();
-    // 首次受理时刻（配对表 createdAt）——补投场景下与「本次投递」不同值
-    const firstSeen = this.table.get(requestId)?.createdAt ?? now;
-    const redelivered = now - firstSeen > 2_000;
     const lines: string[] = [];
-    lines.push('[入向消息 · ' + rt.cfg.id + '] 来自 ' + (msg.from.name !== undefined ? msg.from.name + '(' + msg.from.id + ')' : msg.from.id));
-    // cr-1454 时序标注：判定者的时序基准。三个时刻分开给——
-    //   · 平台接收 = 适配器从平台拿到的时间戳（msg.at；平台侧事实）
-    //   · 首次受理 = 宿主配对表登记时刻（到达本系统的墙钟）
-    //   · 本次投递 = 本信封投进判定会话的时刻（判「这条是不是补投」）
-    // 三者通常只差毫秒；补投/排队/壳重启重投时差异会拉开，故逐项标注。
-    const platAt = Number.isFinite(msg.at) && msg.at > 0 ? msg.at : undefined;
-    lines.push('[时间] 平台接收 ' + (platAt !== undefined ? formatStamp(platAt, tz) : '未知（适配器未提供时间戳）'));
-    lines.push('       首次受理 ' + formatStamp(firstSeen, tz));
-    lines.push('       本次投递 ' + formatStamp(now, tz)
-      + (redelivered
-        ? '（补投：距首次受理已过 ' + formatSpan(now - firstSeen) + '——不是新消息）'
-        : platAt !== undefined && now - platAt > 1_000
-          ? '（平台到投递相隔 ' + formatSpan(now - platAt) + '）'
-          : '（与首次受理同一时刻）'));
-    // 补投判据（cr-1454 要求 2）：宿主不重投同一 requestId（配对表幂等拦截），
-    // 但壳侧 inbox 恢复会把**同一信封**再投一次——正文里的「本次投递」仍是
-    // 首投时刻。故此句给出判据，而不是另存一份重投时间（那要在壳侧插行，
-    // 会破坏「上下文末条 = 当前消息」不变量）。
-    lines.push('       （判补投：若本行时刻明显早于你现在的时间，说明这是恢复重投的旧信封——按 requestId 判重，勿重复分派）');
-    lines.push('');
-    lines.push(msg.text !== '' ? msg.text : '（纯图片消息，无文字）');
-    if (msg.attachments !== undefined && msg.attachments.length > 0) {
+    const fromLabel = first.msg.from.name !== undefined ? first.msg.from.name + '(' + first.msg.from.id + ')' : first.msg.from.id;
+    lines.push('[入向消息 · ' + rt.cfg.id + '] 来自 ' + fromLabel
+      + (batch.length > 1 ? ' · 本轮合并 ' + batch.length + ' 条（' + formatSpan(now - first.at) + '内连发）' : ''));
+    // cr-1455：合并投递的批次头给一次总投递时刻；逐条时刻在各条分节里
+    if (batch.length > 1) {
+      lines.push('[时间] 本次投递 ' + formatStamp(now, tz) + '（' + batch.length + ' 条合并为一次判定；各自时刻见分节）');
       lines.push('');
-      lines.push('附件：' + msg.attachments.map((a) => a.kind + ':' + a.url.slice(0, 80)).join('；'));
+    }
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i];
+      const msg = item.msg;
+      if (batch.length > 1) {
+        lines.push('—— 第 ' + (i + 1) + '/' + batch.length + ' 条 · requestId = ' + item.requestId + ' ——');
+      }
+      // cr-1454 时序标注：判定者的时序基准。三个时刻分开给——
+      //   · 平台接收 = 适配器从平台拿到的时间戳（msg.at；平台侧事实）
+      //   · 首次受理 = 宿主配对表登记时刻（到达本系统的墙钟）
+      //   · 本次投递 = 本信封投进判定会话的时刻（判「这条是不是补投」）
+      // 三者通常只差毫秒；补投/排队/壳重启重投时差异会拉开，故逐项标注。
+      const platAt = Number.isFinite(msg.at) && msg.at > 0 ? msg.at : undefined;
+      const firstSeen = this.table.get(item.requestId)?.createdAt ?? now;
+      const redelivered = now - firstSeen > 2_000;
+      if (batch.length === 1) {
+        lines.push('[时间] 平台接收 ' + (platAt !== undefined ? formatStamp(platAt, tz) : '未知（适配器未提供时间戳）'));
+        lines.push('       首次受理 ' + formatStamp(firstSeen, tz));
+        lines.push('       本次投递 ' + formatStamp(now, tz)
+          + (redelivered
+            ? '（补投：距首次受理已过 ' + formatSpan(now - firstSeen) + '——不是新消息）'
+            : platAt !== undefined && now - platAt > 1_000
+              ? '（平台到投递相隔 ' + formatSpan(now - platAt) + '）'
+              : '（与首次受理同一时刻）'));
+        // 补投判据（cr-1454 要求 2）：宿主不重投同一 requestId（配对表幂等拦截），
+        // 但壳侧 inbox 恢复会把**同一信封**再投一次——正文里的「本次投递」仍是
+        // 首投时刻。故此句给出判据，而不是另存一份重投时间（那要在壳侧插行，
+        // 会破坏「上下文末条 = 当前消息」不变量）。
+        lines.push('       （判补投：若本行时刻明显早于你现在的时间，说明这是恢复重投的旧信封——按 requestId 判重，勿重复分派）');
+      } else {
+        lines.push('平台接收 ' + (platAt !== undefined ? formatStamp(platAt, tz) : '未知（适配器未提供时间戳）')
+          + ' · 首次受理 ' + formatStamp(firstSeen, tz)
+          + (redelivered ? '（补投）' : ''));
+      }
+      lines.push('');
+      lines.push(msg.text !== '' ? msg.text : '（纯图片消息，无文字）');
+      if (msg.attachments !== undefined && msg.attachments.length > 0) {
+        lines.push('');
+        lines.push('附件：' + msg.attachments.map((a) => a.kind + ':' + a.url.slice(0, 80)).join('；'));
+      }
+      if (batch.length > 1) lines.push('');
     }
     lines.push('');
     // pending 表上限（cr-1418）：任务多时不撑爆判定上下文（列表尾部省略）
@@ -674,18 +801,27 @@ export class InboundService extends Service {
     lines.push('');
     // 工具在场性决定提示词（cr-1419 可摘除性）：inbound-face 行被摘时
     // dispatch 不存在——仍教它调 dispatch 只会诱发幻觉/道歉。降级为纯直答。
+    const reqIds = batch.map((it) => it.requestId).join(', ');
+    // cr-1455 合并判定须知：与工具在场性无关（纯直答模式同样需要判据——
+    // 否则合并投递反而让模型把 N 条当一条读）
+    if (batch.length > 1) {
+      lines.push('（合并判定须知：本轮 ' + batch.length + ' 条消息已在一次投递里给你，请一次判定完——'
+        + '① 同一话题（连发补充 / 一句话拆成几条 / 重复表达）→ 合并成一次 dispatch，正文写清「用户连发 N 条，主旨是 X」；'
+        + '② 不同话题 → 分别 dispatch，每条各落对应会话；'
+        + '③ 纯闲聊 / ack → 合并成一句回复即可；'
+        + '④ 逐条判重按各自 requestId，同一件事不要重复分派。）');
+    }
     lines.push(this.dispatchAvailable()
       ? [
-        '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + requestId + '）',
+        '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
         // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
         // 工作日志。实测：判定者把调试报告（工具名/requestId/表格/自省）原样
         // 回发，用户收到一堆看不懂的内部细节。
         '（终稿须知：它会原样发到用户的 IM。请用面向用户的口吻、简洁作答——不要暴露工具名、requestId、会话 id、内部推理或调试细节；分派/受理只需一句「已交给 X 处理，完成后告诉你」；无实质内容可说时宁可不发。）',
       ].join('')
-      : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，用面向用户的简洁口吻（不暴露内部工具名/id）。本条 requestId = ' + requestId + '）');
+      : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，用面向用户的简洁口吻（不暴露内部工具名/id）。本条 requestId = ' + reqIds + '）');
     return lines.join('\n');
   }
-
   // ---------------- 终稿捕获与 outbound ----------------
 
   private onFrame(payload: FrameProjectedPayload): void {
@@ -694,11 +830,21 @@ export class InboundService extends Service {
     if (arg === null || typeof arg !== 'object') return;
     if (frame.type === 'loop/run-started') {
       const a = arg as { conversationId?: unknown; run?: unknown; meta?: Record<string, unknown> };
-      const reqId = a.meta?.inboundRequestId;
-      if (typeof reqId !== 'string' || typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
-      if (this.table.bindRun({ conversationId: a.conversationId, requestId: reqId, runId: a.run })) {
+      if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
+      // cr-1455：合并批次一次 run 绑定 N 条（meta.inboundRequestIds）。
+      // 缺省回落单键（兼容既有单条投递）。
+      const list = Array.isArray(a.meta?.inboundRequestIds)
+        ? (a.meta!.inboundRequestIds as unknown[]).filter((x): x is string => typeof x === 'string')
+        : [];
+      const single = typeof a.meta?.inboundRequestId === 'string' ? a.meta.inboundRequestId : undefined;
+      const ids = list.length > 0 ? list : single !== undefined ? [single] : [];
+      let bound = 0;
+      for (const reqId of ids) {
+        if (this.table.bindRun({ conversationId: a.conversationId, requestId: reqId, runId: a.run })) bound += 1;
+      }
+      if (bound > 0) {
         this.persist();
-        this.ctx.logger.info('[inbound] run 绑定：' + reqId + ' → ' + a.run);
+        this.ctx.logger.info('[inbound] run 绑定：' + (ids.length > 1 ? ids.length + ' 条合并批次' : ids[0]) + ' → ' + a.run);
       }
       return;
     }
