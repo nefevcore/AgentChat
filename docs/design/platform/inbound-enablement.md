@@ -62,6 +62,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
 | `receptionAgentId` | 必填 | 判定 Agent；热切换会重新校验。**配合 `receptionTools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行） |
 | `receptionTools` | 缺省四工具 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `['dispatch','conversations','reply','notify']`。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
+| 数据位置 | — | 判定会话真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走 |
 | `userIsolation` | false | true = 每 openid 独立判定会话（共享前台/团队场景） |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
 | `pendingTimeoutMs` | 1800000 | 分派任务过期（超时后用户需重新发指令） |

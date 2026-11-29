@@ -25,6 +25,7 @@ import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from './
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames } from 'ac-agents-core';
+import { ExternalLedgerWriter } from 'ac-ledger-core';
 
 /** 邮局最小面（宿主 boot 注入单例；dispatch 为投递执行器） */
 export interface PostOfficeLike {
@@ -49,6 +50,9 @@ interface ChannelRuntime {
   adapter: ChannelAdapter;
   /** 判定会话 uuid（每通道一条，持久化） */
   receptionConv: string;
+  /** 通道端通信账 writer（cr-1438 双端账本：reception/delegations/<uuid>——
+   *  入向消息 + 出向回执同卷；域外机制记账，ExternalLedgerWriter 纯库面） */
+  channelLedger?: ExternalLedgerWriter;
 }
 
 /** 持久化交互记录最小面（ac-durable-interaction DurableInteraction 子集） */
@@ -368,7 +372,12 @@ export class InboundService extends Service {
       return;
     }
     const receptionConv = this.receptionConvOf(cfg.id); // 缺省共享键（多用户时按 openid 另铸）
-    const rt: ChannelRuntime = { cfg, adapter, receptionConv };
+    // cr-1438 通道端通信账：reception/delegations/<uuid>（显式注册的第二端）
+    const channelLedger = new ExternalLedgerWriter(
+      path.join(this.dataRoot, 'reception', 'delegations', receptionConv),
+      { participants: ['channel:' + cfg.id, 'reception'], kind: 'agent' },
+    );
+    const rt: ChannelRuntime = { cfg, adapter, receptionConv, channelLedger };
     this.runtimes.set(cfg.id, rt);
     const log = (line: string): void => { this.ctx.logger.info('[inbound/' + cfg.id + '] ' + line); };
     this.bootAdapter(rt, log, 0);
@@ -479,6 +488,9 @@ export class InboundService extends Service {
     const receptionConv = cfg.userIsolation === true
       ? this.receptionConvOf(cfg.id + ':' + msg.from.id)
       : rt.receptionConv;
+    // cr-1438 通道端通信账入向开卷：QQ 用户消息作为通信事实入 delegation 卷
+    //（fail-soft：账本失败不阻断投递——记账与收发解耦）
+    this.recordChannelInbound(rt, msg, receptionConv).catch(() => { /* 记账失败不阻断 */ });
     this.table.register({
       requestId,
       source,
@@ -634,6 +646,7 @@ export class InboundService extends Service {
       for (const part of parts) {
         await rt.adapter.send({ id: source.openid }, part, ref);
       }
+      void this.recordChannelOutbound(rt, this.convOfRecord(this.table.get(requestId)), source.openid, this.outboundText(text), requestId);
       this.table.markSent(requestId);
       this.replyCounts.delete(requestId);
       this.lastReplyText.delete(requestId);
@@ -918,19 +931,26 @@ export class InboundService extends Service {
     return uuid;
   }
 
-  /** 重定向表写面（cr-1437）：session 视角 → reception/sessions/<uuid>。
+  /**
+   * 重定向表写面（cr-1437/1438 双端账本显式注册）：前台两端位置。
+   *  · session 端（前台处理账）→ reception/sessions/<uuid>
+   *  · delegation 端（通道通信账）→ reception/delegations/<uuid>
    *  只增不改——已在场（换判定者场景）零动作；失败不阻断投递（表缺席时
-   *  壳回退布局根——reception 历史对壳不可见，故失败记 warn 提示运营者）。 */
+   *  壳回退布局根——reception 历史对壳不可见，故失败记 warn 提示运营者）。
+   */
   private registerSessionRedirect(uuid: string): void {
     const file = this.sessionRedirectsFile();
     try {
       let raw: Record<string, unknown> = {};
       try { raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { /* 缺席/损坏 = 重写 */ }
-      const cur = (raw as Record<string, unknown>)[uuid] as { session?: unknown } | undefined;
-      if (raw !== null && typeof raw === 'object' && typeof cur?.session === 'string') return;
+      const cur = (raw as Record<string, unknown>)[uuid] as { session?: unknown; delegation?: unknown } | undefined;
+      const both = typeof cur?.session === 'string' && typeof cur?.delegation === 'string';
+      if (raw !== null && typeof raw === 'object' && both) return;
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const rel = 'reception/sessions/' + uuid;
-      fs.writeFileSync(file, JSON.stringify({ ...raw, [uuid]: { session: rel } }, null, 2), 'utf8');
+      fs.writeFileSync(file, JSON.stringify({
+        ...raw,
+        [uuid]: { session: 'reception/sessions/' + uuid, delegation: 'reception/delegations/' + uuid },
+      }, null, 2), 'utf8');
     } catch (err: unknown) {
       this.ctx.logger.warn('[inbound] 重定向表写失败（' + uuid + '）：' + (err instanceof Error ? err.message : String(err))
         + '——判定会话将落判定者布局根（换判定者历史不随行）');
@@ -940,6 +960,78 @@ export class InboundService extends Service {
   /** 重定向表文件（跨进程单源：宿主通道行写 / 各壳读） */
   private sessionRedirectsFile(): string {
     return path.join(this.dataRoot, 'meta', 'session-redirects.json');
+  }
+
+  // ---------------- cr-1438 通道端通信账（delegation 卷） ----------------
+
+  /** 通信账 writer 注册表（receptionConv → writer；per-uuid 铸造——多用户隔离时各自独立卷） */
+  private readonly channelLedgers = new Map<string, ExternalLedgerWriter>();
+
+  /** 通道端通信账 writer（惰性铸造：reception/delegations/<uuid>） */
+  private channelLedgerOf(receptionConv: string): ExternalLedgerWriter {
+    let w = this.channelLedgers.get(receptionConv);
+    if (w === undefined) {
+      w = new ExternalLedgerWriter(
+        path.join(this.dataRoot, 'reception', 'delegations', receptionConv),
+        { participants: ['channel', 'reception'], kind: 'agent' },
+      );
+      this.channelLedgers.set(receptionConv, w);
+    }
+    return w;
+  }
+
+  /** 配对记录 → 其判定会话（出向记账定位；userIsolation 时 per-openid 键） */
+  private convOfRecord(rec: PairingRecord | undefined): string {
+    if (rec === undefined) return '';
+    const rt = this.runtimes.get(rec.source.channel);
+    if (rt === undefined) return '';
+    return rt.cfg.userIsolation === true
+      ? this.receptionConvOf(rt.cfg.id + ':' + rec.source.openid)
+      : rt.receptionConv;
+  }
+
+  /** notify 出向记账定位：按 inboundRequestId 反查，缺席回共享键 */
+  private convOfNotify(rt: ChannelRuntime, openid: string, inboundRequestId: string | undefined): string {
+    if (inboundRequestId !== undefined) {
+      const rec = this.table.get(inboundRequestId);
+      if (rec !== undefined) return this.convOfRecord(rec);
+    }
+    return rt.cfg.userIsolation === true
+      ? this.receptionConvOf(rt.cfg.id + ':' + openid)
+      : rt.receptionConv;
+  }
+
+  /** 入向消息入账（通信事实——QQ 用户发的消息进 delegation 卷；通信原文，不含投递细节） */
+  private async recordChannelInbound(rt: ChannelRuntime, msg: InboundMessage, receptionConv: string): Promise<void> {
+    try {
+      await this.channelLedgerOf(receptionConv).deliver({
+        role: 'agent',
+        type: 'message',
+        content: '[入] ' + (msg.from.name ?? msg.from.id) + ': ' + msg.text,
+        agent_id: 'channel:' + rt.cfg.id,
+        requestId: rt.cfg.id + '-in-' + (msg.msgId !== '' ? msg.msgId : issueRequestId()),
+        uuid: receptionConv,
+        origin: 'inbound',
+        source: 'im-inbound',
+      });
+    } catch { /* fail-soft：记账失败不阻断收发 */ }
+  }
+
+  /** 出向回执入账（通信事实——终稿/reply/notify 经通道发给用户的消息） */
+  private async recordChannelOutbound(rt: ChannelRuntime, receptionConv: string, openid: string, text: string, requestId: string): Promise<void> {
+    if (receptionConv === '') return; // 无判定会话定位（记录缺席等）——跳过记账（fail-soft）
+    try {
+      await this.channelLedgerOf(receptionConv).deliver({
+        role: 'agent',
+        type: 'message',
+        content: '[出→' + openid.slice(0, 8) + '…] ' + text.split('\n')[0],
+        agent_id: 'reception',
+        requestId: requestId + '-out-' + issueRequestId(),
+        uuid: receptionConv,
+        origin: 'inbound',
+        source: 'im-outbound',
+      });
+    } catch { /* fail-soft */ }
   }
 
   /**
@@ -1155,6 +1247,7 @@ export class InboundService extends Service {
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
+    void this.recordChannelOutbound(rt, this.convOfRecord(rec), rec.source.openid, this.outboundText(text), inboundRequestId);
     this.replyCounts.set(inboundRequestId, used + 1);
     this.lastReplyText.set(inboundRequestId, text.trim());
     return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1 } };
@@ -1185,6 +1278,7 @@ export class InboundService extends Service {
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
+    void this.recordChannelOutbound(rt, this.convOfNotify(rt, openid, input.inboundRequestId), openid, this.outboundText(input.text), input.inboundRequestId ?? 'notify-' + issueRequestId());
     return { ok: true, result: { sent: parts.length } };
   }
 

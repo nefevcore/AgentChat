@@ -33,6 +33,7 @@ import { DEFAULT_TZ } from 'ac-core-utils'; // 缺省时区基线（cr-1053 单�
 import { parseKey, isPairKey, pairIncludes } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { makeEnvelope, issueRequestId } from 'ac-envelope-core';
 import type { Envelope } from 'ac-envelope-core';
+import { ExternalLedgerWriter } from 'ac-ledger-core';
 import type { PostOffice } from 'ac-post-office';
 import {
   createHolidayResolver,
@@ -1339,12 +1340,43 @@ export class HostTimersService extends Service {
           payload: { text, meta: { origin: 'timer' } },
         });
         await this.po.dispatch(env);
+        // cr-1438 场景 3 修复：timer 唤醒的委派账开卷——发起方（timer）无域，
+        // 与接收方同域（agents/<target>/delegations/<convId>，与自会话键同形——
+        // 全系统 delegations 原无任何自会话键卷，双端账本在 timer 链断链）。
+        // 经 ExternalLedgerWriter 纯库面直写（宿主行无壳侧 ledger 服务）。
+        // fail-soft：记账失败不影响投递结果。
+        this.recordTimerDelegation(target, convId, text).catch(() => { /* 记账失败不阻断 */ });
       }
       return true;
     } catch {
       // 投递异常 → 调用方退避重试
       return false;
     }
+  }
+
+  /** timer 委派账 writer 注册表（<agent>:<convId> → writer） */
+  private readonly timerLedgers = new Map<string, ExternalLedgerWriter>();
+
+  private async recordTimerDelegation(target: string, convId: string, text: string): Promise<void> {
+    const key = target + ':' + convId;
+    let w = this.timerLedgers.get(key);
+    if (w === undefined) {
+      w = new ExternalLedgerWriter(
+        path.join(this.dataRoot, 'agents', target, 'delegations', convId),
+        { participants: [target, target], kind: 'agent' },
+      );
+      this.timerLedgers.set(key, w);
+    }
+    await w.deliver({
+      role: 'agent',
+      type: 'message',
+      content: '[timer 唤醒] ' + text.split('\n')[0],
+      agent_id: 'timer',
+      requestId: 'timer-' + issueRequestId(),
+      uuid: convId,
+      origin: 'timer',
+      source: 'timer-wakeup',
+    });
   }
 
   /** 审计行（滚动 jsonl：{at, owner, entryId, cause, trigger, seq?, target, budget}） */

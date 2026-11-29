@@ -1420,3 +1420,45 @@ describe('cr-1437 前台会话契约', () => {
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1438 双端账本（通道端通信账）', () => {
+  it('判定会话铸造 → 重定向表双条目（session + delegation 同键 reception 域）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 80));
+      const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'session-redirects.json'), 'utf8')) as Record<string, { session: string; delegation: string }>
+      const uuids = Object.keys(table);
+      expect(uuids).toHaveLength(1);
+      expect(table[uuids[0]].session).toBe('reception/sessions/' + uuids[0]);
+      expect(table[uuids[0]].delegation).toBe('reception/delegations/' + uuids[0]);
+      // 通信账入向开卷（通道端卷宗有用户消息行）
+      const dfile = path.join(ROOT, 'reception', 'delegations', uuids[0], 'messages.jsonl');
+      expect(fs.existsSync(dfile)).toBe(true);
+      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(lines[0].type).toBe('session-header');
+      expect(lines[1].content).toContain('[入]');
+      expect(lines[1].content).toContain('你好');
+    } finally { await h.dispose(); }
+  });
+
+  it('出向回执入账（reply 经通道发出 → delegation 卷出向行）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 80));
+      const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'session-redirects.json'), 'utf8')) as Record<string, string | { session: string }>;
+      const uuid = Object.keys(table)[0];
+      const rec = h.svc.pairings().find((r) => r.conversationId === uuid);
+      expect(rec).toBeDefined();
+      const res = await h.svc.replyToSource(rec!.requestId, '处理进展：已完成一半');
+      expect(res.ok).toBe(true);
+      await new Promise((r) => setTimeout(r, 80));
+      const dfile = path.join(ROOT, 'reception', 'delegations', uuid, 'messages.jsonl');
+      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      const out = lines.find((l) => String(l.content).startsWith('[出'));
+      expect(out).toBeDefined();
+      expect(out.content).toContain('处理进展');
+    } finally { await h.dispose(); }
+  });
+});

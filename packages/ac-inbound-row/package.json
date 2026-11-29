@@ -19,6 +19,7 @@
     "ac-host-face-core": "workspace:*",
     "ac-im-qqbot": "workspace:*",
     "ac-inbound-core": "workspace:*",
+    "ac-ledger-core": "workspace:*",
     "ac-sandbox-core": "workspace:*"
   },
   "devDependencies": {

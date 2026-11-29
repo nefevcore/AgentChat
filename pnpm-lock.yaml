@@ -2697,6 +2697,9 @@ importers:
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
+      ac-ledger-core:
+        specifier: workspace:*
+        version: link:../ac-ledger-core
       ac-plugin-core:
         specifier: workspace:*
         version: link:../ac-plugin-core
@@ -2899,6 +2902,9 @@ importers:
       ac-inbound-core:
         specifier: workspace:*
         version: link:../ac-inbound-core
+      ac-ledger-core:
+        specifier: workspace:*
+        version: link:../ac-ledger-core
       ac-sandbox-core:
         specifier: workspace:*
         version: link:../ac-sandbox-core

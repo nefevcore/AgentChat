@@ -26,6 +26,7 @@
     "ac-usage": "workspace:*",
     "ac-post-office": "workspace:*",
     "ac-envelope-core": "workspace:*",
+    "ac-ledger-core": "workspace:*",
     "ac-agents-core": "workspace:*",
     "ac-file-snapshots": "workspace:*",
     "ac-timer-core": "workspace:*",

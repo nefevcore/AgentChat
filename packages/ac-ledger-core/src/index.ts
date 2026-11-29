@@ -9,6 +9,7 @@
 export const name = 'ac-ledger-core';
 
 export * from './records.ts';
+export * from './external-writer.ts';
 export * from './events-core.ts';
 export * from './fold-core.ts';
 export * from './doctor.ts';

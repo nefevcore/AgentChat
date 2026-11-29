@@ -91,7 +91,20 @@ run-started 帧 ── 绑定 pending.run         ◄── 目标 run 起跑
 配对表冻结。摘判定 Agent（换人）：改 receptionAgentId 配置值热生效，
 判定历史在配对表不随行。任一目标会话摘除不影响其他目标。
 
-### 2.3 前台会话契约（cr-1437）
+### 2.3 账本三态与前台会话契约（cr-1437 / cr-1438）
+
+**账本三态**（会话账的记账形态由通信形态决定）：
+
+| 通信形态 | 方向性 | 记账形态 |
+|---|---|---|
+| 对等 a~b（user⇄agent 直聊） | 逐消息翻转（双方都可发起） | 两端各一 `sessions/<a~b>`，收发混记——各持一本即正确终态 |
+| 委托（subagent） | 会话级固定（父发起/子承接） | 父 `delegations/<uuid>` + 子 `sessions/<uuid>` 按角色分流 |
+| 通道（IM/timer） | 会话级固定 **且发起方无域** | **显式注册双端位置**（cr-1437 表）——位置不可从域推导 |
+
+显式注册的作用域原则：**只补「位置不可推导」的场景**（发起方无域）；可推导场景（对等/委托）保持隐式契约不动。
+
+**前台（reception）与入住 Agent 能力无关**——判定者可随意替换。支撑
+替换的两个固化面：
 
 前台（reception）与入住 Agent **能力无关**——判定者可随意替换。支撑
 替换的两个固化面：
@@ -101,20 +114,28 @@ run-started 帧 ── 绑定 pending.run         ◄── 目标 run 起跑
 装载任何前台能力，判定会话内恒有前台四工具。
 
 **工作记忆固化**：上下文随会话走、不随 Agent 走。推论：**前台会话是
-每通道唯一且长滚动的会话**（userIsolation 时每 openid 一条）。落盘
-契约：
+每通道唯一且长滚动的会话**（userIsolation 时每 openid 一条，键 = 恒定
+uuid——换判定者不裂）。落盘契约：
 
-- 判定会话真身恒在 `reception/sessions/<uuid>/`（数据根下独立域）；
-- 寻址经重定向表 `meta/session-redirects.json`（uuid → 视角目录，
+- **reception 域 = 通道两端账本全集**（cr-1438 双端账本）：
+  `reception/sessions/<uuid>/`（前台端——判定投递/run 轨迹/终稿）+
+  `reception/delegations/<uuid>/`（通道端——入向消息 + 出向回执同卷，
+  通道作为发起方的通信卷宗；通道行经 ExternalLedgerWriter 纯库面记账，
+  fail-soft 与收发解耦）；
+- 寻址经重定向表 `meta/session-redirects.json`（uuid → 双端目录，
   **只增不改**——跨进程单源，宿主通道行写 / 各壳读，mtime 前进即重读）；
 - 换判定者 = 零迁移：新判定者的壳查表命中同一真身目录，账本/快照/
-  归档连续。delegation 视角（委派管理账）不重定向——委派记录随判定
-  者 Agent 走（履职痕迹语义）；
+  归档连续；
 - 寻址单源 `resolveDir(role, uuid)`（ac-ledger）：重定向表命中即表值，
   否则布局根拼 uuid。布局根按角色可配（sessionRootOverride /
   delegationRootOverride——物理目录架构调整的统一改点）；归档/inbox
   恢复/idle 探针等扫描面经 sessionRoots() 并入重定向域根——长滚动
-  会话的归档压缩防线天然穿透。
+  会话的归档压缩防线天然穿透（对两端账本都生效）。
+
+**timer 委派账（cr-1438 场景 3 修复）**：机制发起的投递同样开委派卷——
+timer 唤醒投 `<agent>~<agent>` 自会话时，开卷 `agents/<agent>/
+delegations/<agent>~<agent>`（发起方 timer 无域，与接收方同域）。
+此前全系统 delegations 无任何自会话键卷——双端账本在 timer 链断链。
 
 长滚动的配套：宿主归档压缩对判定会话照常生效（上下文有界）；配对表
 的判定摘要供给判定者换人后的连续性（§5.2）。
