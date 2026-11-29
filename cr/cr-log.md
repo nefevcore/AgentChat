@@ -1464,4 +1464,10 @@
 - 【cr-1443 2026-11-29 通道端账记账全文：recordChannelOutbound 此前只记首行，通信账失真】
 - 【cr-1444 2026-11-29 判定输入两处：pending 表过滤判定会话自身条目 + 终稿输出须知（面向用户、不暴露内部细节）】
 - 【cr-1445 2026-11-29 QQ msg_seq 按 msg_id 递增：官方被动回复 (msg_id,msg_seq) 去重，恒 1 时多分片只有首条送达】
+- 【cr-1446 2026-11-29 reception 报告：手册「conversationId 只取 pending 表出现过的值」与自激闸冲突——判定会话自身条目曾在表内（cr-1444 已滤除，判定者上下文里是过滤前的陈旧观察）。手册红线措辞已更新（表中已自动滤除自身条目；见到即异常）】
+- 【cr-1447 2026-11-29 通道端账结构化：delivered 标记 + payload{direction,channel,platform,openid}，content 纯原文（弃 [入]/[出→] 前缀私约）】
+- 【cr-1448 2026-11-29 分派工作区挂靠：dispatch new 带 workspace 参数（session.register → session.json workspaceId → 壳沙箱根）+ workspacesOf 单源清单 + 白名单】
+- 【cr-1449 2026-11-29 出向账逐片记账：sendOutbound/reply/notify 分片循环外只记一行整段 → 逐片落行 payload{part,parts,fullLength}】
+- 【cr-1450 2026-11-29 digest 摘要出口：dispatch{digest:true} 终稿不直发改投判定会话摘要（≤300 字）reply 出向；三层兜底】
+- 【cr-1451 2026-11-29 判定会话挂靠工作区（receptionWorkspace）：手册 skill 跟工作区走；存量补挂（装配时序坑）+ load_skill 工具面 + 直调注入链去 runCodeSubcall 门 + 壳换代（restart_host 不重拉活壳——接管复用，壳侧行代码需 restart_shell）】
 
