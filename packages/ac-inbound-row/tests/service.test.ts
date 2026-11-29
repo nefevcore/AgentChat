@@ -1739,3 +1739,41 @@ describe('cr-1451 判定会话工作区挂靠', () => {
     }
   });
 });
+
+describe('cr-1451 存量判定会话补挂', () => {
+  it('reception-convs.json 已有 uuid（判定会话早于挂靠功能）→ 补登记 workspaceId', async () => {
+    // 预置存量判定会话键（模拟升级前铸造的）
+    const legacyUuid = '01a00000-0000-7000-8000-000000000001';
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-reception.json'), JSON.stringify({ qq2: legacyUuid }), 'utf8');
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    const regs: Array<Record<string, unknown>> = [];
+    const ctx = new Context();
+    const adapter = new FakeAdapter();
+    const po = new FakePostOffice();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) {
+        super(c, { dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
+          desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } },
+        });
+      }
+    });
+    await Promise.all([f1, f2]);
+    const svc = ctx.get('inbound') as InboundService;
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+      channels: [{ id: 'qq2', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
+        receptionWorkspace: 'ws-hb', route: { allowedTargets: '*' } }],
+    });
+    try {
+      adapter.onMessage!(MSG({ channel: 'qq2' }));
+      await new Promise((r) => setTimeout(r, 120));
+      const reg = regs.find((r) => r.workspaceId === 'ws-hb');
+      expect(reg).toBeDefined();
+      expect(reg!.id).toBe(legacyUuid); // 复用存量 uuid（不另铸）
+    } finally {
+      await f2.dispose();
+      await f1.dispose();
+    }
+  });
+});

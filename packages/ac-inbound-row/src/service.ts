@@ -1028,7 +1028,7 @@ export class InboundService extends Service {
       this.registerSessionRedirect(existing);
       // cr-1451 存量判定会话幂等补工作区挂靠（session.register 首见固化——
       // 已登记则零动作）
-      this.hookReceptionWorkspace(existing, this.runtimes.get(key.includes(':') ? key.slice(0, key.indexOf(':')) : key)?.cfg, key);
+      this.hookReceptionWorkspace(existing, cfg ?? this.cfgOfKey(key), key);
       return existing;
     }
     const uuid = issueConversationId();
