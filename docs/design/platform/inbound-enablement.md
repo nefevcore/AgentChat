@@ -346,3 +346,77 @@ $ node --experimental-strip-types packages/ac-inbound-row/experiments/cr1456/rec
 #### 9.6.7 用户裁决记录（2026-11-29）
 
 **合并窗口保持全局缺省 1.2 秒**——不改为「首条立即投 + 后续窗口内合并」。用户原话：「全局即可，远程环境 1 秒的等待可以接受」。此裁决已定，后续若有人提出「单条消息不该等 1.2 秒」，请引用本条：**这是有意的取舍**（换来连发不被拆成 N 次判定），不是未决项；确需即时可用通道配置 `mergeWindowMs: 0` 关闭合并。
+
+## 10. 入站图片：判定者怎么看到图（cr-1460）
+
+### 10.1 事实链路
+
+```
+QQ 图片鉴权 URL
+  → inbound-row 下载转存 exports/inbound/<channel>/<openid>/<msgId>/<n>.<ext>
+    （image.ts，cr-1406 P4；单图 ≤20MB，保留期 24h 随 sweepImages 清理）
+  → 转存路径作为**多模态附件**挂进判定投递信封 payload.attachments
+    （{kind:image, ref:绝对路径, mime, detail:low}，cr-1460）
+  → 壳侧 attachmentsOf(env) → 账本行 attachments（cr-1278 旁路）
+  → 回放还原 LlmMessage.attachments（toUser = agent_id ≠ viewer）
+  → provider 经 ctx.workspace.resolveFile 物化 base64 → 模型直接看到图
+```
+
+### 10.2 为什么不是「给判定者 read_image」
+
+**read_image 在判定者这里必然是假能力**（生产态）：
+
+| 面 | 判据 | 结果 |
+|---|---|---|
+| `ac-fs-tools` read_image | `readDenyHitOf` = accessDeny ∪ readDeny；**accessDeny 含 PERSISTENCE_TREES，而 exports 在表内** | **拒绝**（`路径被访问黑名单拒绝（系统域读+写双禁）`） |
+| provider 媒体物化 | `ctx.workspace.resolveFile`：根 = 数据根 ∪ 已登记工作区根，**不经 deny** | **放行** |
+
+开发机因 `AGENTCHAT_DEV_MODE=1` 时 accessDeny 整表不注入，read_image 看似能读 exports——**这正是最危险的假绿**：本地能用、生产被拒。实测（`sandbox/verify-image-path2.mjs`）：
+
+```
+DEV_MODE = true（dev 时 accessDeny 整表不注入 → read_image 可读 exports）
+exports 在 PERSISTENCE_TREES: true
+生产态 read_image 读 exports: NO（accessDeny 命中）
+```
+
+结论：**多模态直挂是唯一跨环境稳定的路径**；不给判定者 read_image（给了也只是 dev 环境的幻觉）。
+
+### 10.3 为什么 detail = low
+
+判定者看图的目的只有一个：**认出这是什么、该交给谁**（截图/文档/照片/表情包/报错界面）。它不需要逐像素细节。
+
+| detail | 用途 | 成本 |
+|---|---|---|
+| `low`（本实现） | 路由判断（是什么/给谁） | 最低 token |
+| `high` / `original` | 细节识别（OCR、细粒度对比） | 高 token，且判定用不上 |
+
+若判定者需要细节（例如判断截图里写的是哪份文件），正确做法是 **dispatch 给 worker**（worker 有完整工具面），而不是把判定会话变成图像分析会话。
+
+### 10.4 正文形态（判定者看到的）
+
+```
+[入向消息 · qq-main] 来自 来一点风栗(70EB…)
+[时间] 平台接收 2026-11-29 周日 19:16:16 +08:00
+       首次受理 2026-11-29 周日 19:16:17 +08:00
+       本次投递 2026-11-29 周日 19:16:19 +08:00（平台到投递相隔 3 秒）
+
+（纯图片消息，无文字）
+
+附件：1 个（image）——图片已作为多模态附件随本条消息提供，直接看即可
+
+[pending 分派表] （空——无在飞任务）
+
+[图片]
+1. C:\…\workspace\home\exports\inbound\qq-main\70EB…\ROBOT1.0_…\0.jpg（253KB, image/jpeg）
+```
+
+**路径完整性**：`[图片]` 段给的是**完整绝对路径**（不截断）；此前正文里的「附件：image:<URL 前 80 字>」是**平台 URL 截断**，既不是可用路径、截断后也无法解析——cr-1460 已改为「N 个（image）…直接看即可」，不再把截断 URL 当路径给判定者。
+
+### 10.5 已知边界
+
+| 边界 | 说明 |
+|---|---|
+| 非视觉模型 | provider 侧剥离 attachments（`ac-llm-pool` 按模型能力判定），判定者看不到图——**read_image 同样无效**（同一模型），此时只能按文字路由或问用户 |
+| 24h 清理后 | 账本行仍带 attachments 引用，文件已删 → 回放时降级为占位（`[图片无法加载: …]`），属历史事实的必然残留 |
+| 图片数量 | attachments 白名单上限（`ATTACHMENT_LIMIT`）——超出部分不挂，正文 `[图片]` 段仍会列出（路径可用但模型看不到） |
+| 单图大小 | 转存 ≤20MB；更大的图转存失败，正文给「下载失败」原因 |

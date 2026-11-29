@@ -2241,3 +2241,26 @@ describe('recordContext run 死窗口兜底（cr-1106——拆 once 面 #3）', 
     }
   });
 });
+
+// cr-1460：判定投递形态（sender=host，非 'user'）——附件旁路必须同样生效。
+// 判定会话的 viewer 是判定者 agentId，host 行按 toUser 投影为 user 消息；
+// 若这里丢了，判定者就永远看不到入站图片（本次修复的最终落点）。
+describe('cr-1460 判定投递（sender=host）附件旁路', () => {
+  it('host 信封带 attachments → 账本行与模型输入都携带', async () => {
+    seedAgent('alpha');
+    const chatMessages: Array<Array<{ role: string; content: string; attachments?: unknown }>> = [];
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const atts = [{ kind: 'image', ref: '/abs/exports/inbound/qq-main/op/msg/0.png', mime: 'image/png', detail: 'low' }];
+      await conv.receiveEnvelope(msg(UUID, 'att-host', '（纯图片消息，无文字）', 'host', undefined, atts), { fresh: true });
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      const inbound = rows.find((r) => r.agent_id === 'host' && r.content === '（纯图片消息，无文字）') as unknown as { attachments?: unknown };
+      expect(inbound.attachments).toEqual(atts);
+      // 模型输入侧：host 行经 toUser 投影为 user 消息 → 携带 attachments
+      const userMsg = chatMessages[0].find((m) => m.role === 'user' && m.content === '（纯图片消息，无文字）');
+      expect(userMsg?.attachments).toEqual(atts);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+});

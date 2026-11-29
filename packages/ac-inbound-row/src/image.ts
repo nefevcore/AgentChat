@@ -23,6 +23,15 @@ const EXT_BY_MIME: Record<string, string> = {
   'image/bmp': 'bmp',
 };
 
+/** 扩展名 → MIME（落盘产物的多模态附件用；与 ac-fs-tools read_image 白名单同口径） */
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+};
+
 function extOf(att: InboundAttachment): string {
   if (att.mime !== undefined) {
     const key = att.mime.toLowerCase();
@@ -36,6 +45,8 @@ export interface SavedImage {
   ok: true;
   path: string;
   bytes: number;
+  /** 图片 MIME（cr-1460：多模态附件直挂要带 mime——provider 侧物化按它选格式） */
+  mime: string;
 }
 
 export interface FailedImage {
@@ -59,30 +70,41 @@ export async function saveImage(att: InboundAttachment, dir: string, index: numb
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, String(index) + '.' + extOf(att));
     fs.writeFileSync(file, buf);
-    return { ok: true, path: file, bytes: buf.byteLength };
+    return { ok: true, path: file, bytes: buf.byteLength, mime: MIME_BY_EXT[extOf(att)] ?? 'image/jpeg' };
   } catch (err: unknown) {
     return { ok: false, reason: err instanceof Error ? err.message : String(err), url: att.url };
   }
 }
 
-/** 批量转存 → 拼进消息正文的附注段（read_image 可直接读本机路径） */
+/**
+ * 批量转存 → 返回附注文本 + 多模态附件引用（cr-1460）。
+ *
+ * 关键事实（决定了"判定者能不能看到图"）：
+ *   exports/ 属**持久化域读写双禁**（ac-sandbox-core PERSISTENCE_TREES）——
+ *   即便给判定者 read_image 也读不到这里的文件。但 **provider 的媒体物化
+ *   走 ctx.workspace.resolveFile（根 = 数据根 ∪ 工作区根，不经 readDeny）**，
+ *   所以把落盘路径作为附件引用挂进投递信封，模型能直接看到图。
+ *   故本函数产出的 images 由调用方挂 payload.attachments，正文只做事实陈述
+ *   （不再写「用 read_image 读」——那是给不了的工具，属误导）。
+ */
 export async function saveImagesIntoText(
   attachments: readonly InboundAttachment[],
   dir: string,
-): Promise<{ text: string; paths: string[] }> {
+): Promise<{ text: string; paths: string[]; images: Array<{ ref: string; mime: string; bytes: number }> }> {
   const images = attachments.filter((a) => a.kind === 'image');
-  if (images.length === 0) return { text: '', paths: [] };
+  if (images.length === 0) return { text: '', paths: [], images: [] };
   const lines: string[] = ['', '[图片]'];
   const paths: string[] = [];
+  const refs: Array<{ ref: string; mime: string; bytes: number }> = [];
   for (let i = 0; i < images.length; i++) {
     const r = await saveImage(images[i]!, dir, i);
     if (r.ok) {
       paths.push(r.path);
-      lines.push((i + 1) + '. ' + r.path + '（' + Math.round(r.bytes / 1024) + 'KB）');
+      refs.push({ ref: r.path, mime: r.mime, bytes: r.bytes });
+      lines.push((i + 1) + '. ' + r.path + '（' + Math.round(r.bytes / 1024) + 'KB, ' + r.mime + '）');
     } else {
       lines.push((i + 1) + '. 下载失败（' + r.reason + '）：' + r.url.slice(0, 100));
     }
   }
-  lines.push('（用 read_image 读上述本地路径查看图片内容）');
-  return { text: lines.join('\n'), paths };
+  return { text: lines.join('\n'), paths, images: refs };
 }

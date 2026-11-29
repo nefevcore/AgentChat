@@ -1478,4 +1478,5 @@
 - 【cr-1457 2026-11-29 入向通道两天大变更深审收口：① 判定投递崩溃恢复失效根修（qqbot 适配器硬编码 channel=qq ≠ 线上通道 id qq-main → recoverBuffers 恒空匹配、盘面滞留永不清；channel 归位为行身份——onInbound 入口归一）② 配对表 fromJSON 丢 digest（重启后摘要分派退直发）③ 判定提示过期（dispatch new 已接入却写「暂未接入」）④ 退役 qq-bridge 历史脚本（已被 ac-im-qqbot/ac-inbound-row 取代）+ 附录 B 改记 ⑤ 精简：workspaces.json 三处解析并源 / StagedDelivery 空接口 / 死参 void cfg / 错位 doc 注释 / expireChannel 级联 steer 补齐】
 - 【cr-1458 2026-11-29 cr-1457 审查裁决执行：① scripts/qq-bridge/ 整目录退役（桥接时代运行产物，P2 抽取已完成，网关在 ac-im-qqbot）② 归档编排去 pairIncludes 门控（触发面 + archiveAll 两处）——uuid 已是会话主形态（本机 1322 uuid / 197 pair），全类型会话皆有归档需求，门控使 87% 会话永不进归档】
 - 【cr-1459 2026-11-29 无人值守可靠性：timer missed 新增 catchup-all 逐格补跑（起点=最早错档，上限 8 格）+ 宿主启动自检 scripts/timer-health.cjs（JSON/strict/--no-power，电源窗双源解释，落 health.json + 全局系统事件告警）+ keep-awake 一键开关（默认不启用，明确功耗/散热代价；详见 docs/design/platform/unattended-reliability.md）】
+- 【cr-1460 2026-11-29 入站图片：判定投递信封带多模态附件（ref/mime/detail:low）——判定者直接看到图；不给 read_image（exports 属 PERSISTENCE_TREES，生产态 accessDeny 必拒，dev 模式看似可用是假绿）；正文弃截断 URL 提示】
 

@@ -4,7 +4,7 @@
 // 幂等 / 未绑不回发 / 空文本 / 超时 / 持久化 / 非白名单零投递。
 // fake adapter + fake postOffice（不起真壳真网络）。
 // ============================================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
@@ -2152,5 +2152,51 @@ describe('cr-1456 投递后-出盘前崩溃窗口（不重复投递）', () => {
       expect(h.po.dispatched.length).toBe(0); // 已投递过 → 不双投
       expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false);
     } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1460 判定投递带图片多模态附件', () => {
+  it('图片消息 → 信封 payload.attachments（绝对路径 + mime + detail:low）', async () => {
+    const h = await boot();
+    try {
+      // 桩 fetch：返回 1x1 PNG 字节
+      const png = Buffer.from('89504E470D0A1A0A0000000D4948445200000001000000010806000000', 'hex');
+      vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) }));
+      h.adapter.onMessage!(MSG({ text: '', msgId: 'img-1', attachments: [{ kind: 'image', url: 'https://x/1.png', mime: 'image/png' }] }));
+      await new Promise((r) => setTimeout(r, 120));
+      const env = h.po.dispatched[0] as { payload: { text: string; attachments?: Array<Record<string, unknown>> } };
+      expect(env.payload.attachments).toBeDefined();
+      expect(env.payload.attachments).toHaveLength(1);
+      const att = env.payload.attachments![0]!;
+      expect(att.kind).toBe('image');
+      expect(att.mime).toBe('image/png');
+      expect(att.detail).toBe('low'); // 判定只需认出是什么——低细节档压 token
+      // ref 是落盘的绝对路径（provider 经 workspace.resolveFile 物化）
+      expect(String(att.ref)).toContain('exports');
+      expect(String(att.ref)).toMatch(/0\.png$/);
+      expect(fs.existsSync(String(att.ref))).toBe(true);
+      // 正文：不再出现 read_image 提示；图片消息说明「已随消息提供」
+      expect(env.payload.text).not.toContain('read_image');
+      expect(env.payload.text).toContain('多模态附件');
+      expect(env.payload.text).toContain('纯图片消息');
+    } finally {
+      vi.unstubAllGlobals();
+      await h.dispose();
+    }
+  });
+
+  it('下载失败 → 无 attachments（不挂坏引用），正文带失败原因', async () => {
+    const h = await boot();
+    try {
+      vi.stubGlobal('fetch', async () => ({ ok: false, status: 404 }));
+      h.adapter.onMessage!(MSG({ text: '', msgId: 'img-2', attachments: [{ kind: 'image', url: 'https://x/bad.png' }] }));
+      await new Promise((r) => setTimeout(r, 120));
+      const env = h.po.dispatched[0] as { payload: { text: string; attachments?: unknown } };
+      expect(env.payload.attachments).toBeUndefined();
+      expect(env.payload.text).toContain('下载失败');
+    } finally {
+      vi.unstubAllGlobals();
+      await h.dispose();
+    }
   });
 });

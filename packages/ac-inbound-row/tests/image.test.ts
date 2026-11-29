@@ -39,10 +39,10 @@ describe('saveImage', () => {
 describe('saveImagesIntoText', () => {
   it('无图 → 空注记', async () => {
     const r = await saveImagesIntoText([{ kind: 'file', url: 'https://x/f' }], path.join(ROOT, 'd'));
-    expect(r).toEqual({ text: '', paths: [] });
+    expect(r).toEqual({ text: '', paths: [], images: [] });
   });
 
-  it('多图 → 附注含本地路径与 read_image 提示；失败项带原因', async () => {
+  it('多图 → 附注含完整本地路径 + 多模态引用（mime）；失败项带原因', async () => {
     let n = 0;
     vi.stubGlobal('fetch', async () => { n += 1; return n === 1 ? { ok: true, arrayBuffer: async () => new Uint8Array([9]).buffer } : { ok: false, status: 500 }; });
     const r = await saveImagesIntoText([
@@ -50,8 +50,15 @@ describe('saveImagesIntoText', () => {
       { kind: 'image', url: 'https://x/2' },
     ], path.join(ROOT, 'd'));
     expect(r.paths).toHaveLength(1);
-    expect(r.text).toContain('read_image');
+    // cr-1460：正文不再宣称「用 read_image 读」（exports 属持久化域读写双禁，
+    // 判定者即便有 read_image 也读不到——提示与实际能力必须一致）
+    expect(r.text).not.toContain('read_image');
     expect(r.text).toContain('0.jpg');
+    expect(r.text).toContain('image/jpeg');
     expect(r.text).toContain('下载失败');
+    // 多模态引用：绝对路径 + MIME（调用方挂 payload.attachments）
+    expect(r.images).toHaveLength(1);
+    expect(r.images[0]!.ref).toBe(r.paths[0]);
+    expect(r.images[0]!.mime).toBe('image/jpeg');
   });
 });

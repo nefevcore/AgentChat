@@ -1,6 +1,6 @@
 {
- "scannedHead": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
- "generatedAt": "2026-11-29T11:23:40.111Z",
+ "scannedHead": "24b014b6c8c14da69377d86dc56d1d403efd2894",
+ "generatedAt": "2026-11-29T11:30:55.524Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7331,6 +7331,13 @@
     "sha": "c7f6d2a0f9401ea021365d31b53e60b4362c9652",
     "date": "2026-11-29",
     "subject": "chore(inbound): cr-1458 qq-bridge 历史脚本退役——P2 抽取早已完成（网关在 ac-im-qqbot / 分片在 ac-inbound-core / 交互转发在 ac-inbound-row §7.3），桥接时代运行产物与现行行实现并行只制造「改哪一份」歧义；附录 B 改记既成事实，qqbot 出处注记补去向（config.json 核对无凭据；历史 0e8086e1 入库可追溯）"
+   }
+  ],
+  "1459": [
+   {
+    "sha": "24b014b6c8c14da69377d86dc56d1d403efd2894",
+    "date": "2026-11-29",
+    "subject": "feat(timer): cr-1459 无人值守可靠性——① timer missed 新增 catchup-all：逐格补跑（起点=最后触发后最早的错档，非最近一格；单轮上限 8 格防补跑风暴），skip/catchup-once 语义不变 ② 宿主启动自检：scripts/timer-health.cjs（JSON/strict/--no-power，S3+S0 电源窗双源解释空窗）入库 + apps/host 自检行（异步、30s 超时、失败不影响启动），结果落 meta/timer/health.json，未解释空窗写全局系统事件 kind=timer-health ③ keep-awake 一键开关（start/stop/status/install/uninstall，默认不启用，文档写明功耗/散热代价）④ 文档 docs/design/platform/unattended-reliability.md（方案对比/场景矩阵/无解场景替代）+ 手册指引 + 5 条测试"
    }
   ]
  }

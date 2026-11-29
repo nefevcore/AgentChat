@@ -814,13 +814,28 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（' + batch.length + ' 条留在缓冲盘，待邮局就绪后恢复）');
       return false;
     }
-    // 图片转存（cr-1406 P4）：鉴权 URL → 工作区文件，正文附本地路径
+    // 图片转存（cr-1406 P4）：鉴权 URL → 本机文件
     // 目录按 openid 隔离（多用户不串；§11 #3 schema 缝）。合并批次逐条转存。
+    //
+    // cr-1460 判定者看图：转存路径同时作为**多模态附件**挂进信封
+    // （payload.attachments → 壳侧 attachmentsOf → 账本行 → 回放还原
+    // LlmMessage.attachments → provider 经 ctx.workspace.resolveFile 物化）。
+    // 为什么不是「给判定者 read_image」：exports/ 属持久化域读写双禁
+    // （PERSISTENCE_TREES），read_image 走 fs-tools 的 readDeny，读这里必被
+    // 拒——给了也是假能力。而 resolveFile 的根 = 数据根 ∪ 工作区根，不经
+    // readDeny，故多模态直挂是唯一真正可用的路径。
     const imageNotes: string[] = [];
+    const imageAttachments: Array<{ kind: 'image'; ref: string; mime: string; detail: 'low' }> = [];
     for (const item of batch) {
       const msg = item.msg;
       if (msg.attachments === undefined || !msg.attachments.some((a) => a.kind === 'image')) continue;
-      imageNotes.push((await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId))).text);
+      const saved = await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId));
+      imageNotes.push(saved.text);
+      for (const img of saved.images) {
+        // detail: low——判定者只需认出"这是什么/该交给谁"，不需要逐像素细节；
+        // 低细节档显著压低图片 token（上下文成本是判定会话的主要约束）。
+        imageAttachments.push({ kind: 'image', ref: img.ref, mime: img.mime, detail: 'low' });
+      }
     }
     const text = this.receptionText(rt, batch) + imageNotes.join('');
     // cr-1437 能力面固化：首投带 meta.tools——壳侧 recordSessionOrigin 落快照
@@ -835,6 +850,10 @@ export class InboundService extends Service {
         to: cfg.receptionAgentId,
         payload: {
           text,
+          // cr-1460：图片多模态直挂（判定者直接看到图，不必也不能靠 read_image 读
+          // exports——那是持久化域读写双禁）。壳侧 attachmentsOf → 账本行 →
+          // 回放还原 LlmMessage.attachments → provider resolveFile 物化。
+          ...(imageAttachments.length > 0 ? { attachments: imageAttachments } : {}),
           // cr-1441 抑制判定 run 的 postReply 回信：判定终稿的消费者是宿主
           // 终稿捕获（配对表命中 → outbound 回发用户），不是任何端点。无此
           // 标记则 replyTargetOf = sender('host') → 邮局无 host 收信面 →
@@ -947,7 +966,11 @@ export class InboundService extends Service {
       lines.push(msg.text !== '' ? msg.text : '（纯图片消息，无文字）');
       if (msg.attachments !== undefined && msg.attachments.length > 0) {
         lines.push('');
-        lines.push('附件：' + msg.attachments.map((a) => a.kind + ':' + a.url.slice(0, 80)).join('；'));
+        // cr-1460：不再把平台 URL 截断成 80 字符当作"路径"给判定者（它既不是
+        // 可用路径、截断后也无法解析）。这里只陈述事实：有几张图、以及
+        // 「图片已随本消息直接提供」——本机落盘路径见文末 [图片] 段（完整）。
+        lines.push('附件：' + msg.attachments.length + ' 个（'
+          + msg.attachments.map((a) => a.kind).join('/') + '）——图片已作为多模态附件随本条消息提供，直接看即可');
       }
       if (batch.length > 1) lines.push('');
     }
