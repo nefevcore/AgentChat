@@ -298,7 +298,12 @@ export class SkillsService extends Service {
     //      steps 携带结果，replayTrajectory 展开即正文在场。
     this.ctx.on('tool/after-execute', async (call, result) => {
       if (call.name !== 'load_skill' || !result.ok) return;
-      if (call.runCodeSubcall !== true) return;
+      // cr-1451：直接调用（非 run_code 子调用）同登记——判定会话等直调
+      // 面此前被漏（返回值轻量化后正文不进返回值，直接调用 = 看到状态
+      // 卡片但正文从未进上下文；run_code 子调用链有本登记 → before-step
+      // 注入 + 收束落账，直接调用也应走同一条链）。
+      // runCodeSubcall 标记保留判定（子调用并行登记语义不变），直接调用
+      // 串行更简单——同走 pending 登记即可。
       const out = result.output as SkillLoadOutput | undefined;
       if (!out || typeof out.name !== 'string') return;
       const agentId = call.agentId;

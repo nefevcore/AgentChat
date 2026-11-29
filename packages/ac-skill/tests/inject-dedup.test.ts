@@ -107,3 +107,15 @@ describe('ac-skill 跨 run 去重（cr-1103：records 读面覆盖 v2 inject 行
     expect(session.recorded).toHaveLength(0); // 落账在 before-step 消费点，登记阶段不落
   });
 });
+
+describe('cr-1451 直接调用 load_skill 也登记注入（非 run_code 子调用）', () => {
+  it('after-execute 无 runCodeSubcall 标记 → pending 登记（注入链与子调用同形）', async () => {
+    const { ctx } = await boot();
+    // 直接调用形态：无 runCodeSubcall 标记（判定会话等直调面）
+    ctx.emit('tool/after-execute',
+      { name: 'load_skill', agentId: 'a1', conversationId: 'u~a1', runId: 'run-2', toolCallId: 'tc2', runCodeSubcall: undefined },
+      { ok: true, output: { name: 'demo-skill', scope: 'global', baseDir: 'x', status: 'injected' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(pendingSkillsOf(ctx)).toContain('demo-skill');
+  });
+});
