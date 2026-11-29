@@ -1457,4 +1457,7 @@
 - 【cr-1436 2026-11-29 cr-1438 为误号（commit message 与日志文件错用）——实际内容是 cr-1434（工具面污染修复）；本条为索引占位以解 commit 引用悬空，勿重复实现】
 - 【cr-1437 2026-11-29 前台会话契约（reception）：可配置寻址单源 resolve(agentId, role, uuid)（role = session 被委派方真身 / delegation 委派方管理账——双视角入契约维度）+ 布局根按角色可配（物理目录架构可调整）+ 重定向表 meta/session-redirects.json（uuid→{session,delegation}，只增不改）+ 判定会话真身恒在 reception/sessions/（记忆随会话走，换判定者零迁移）+ receptionTools 通道级能力面固化（缺省 dispatch/conversations/reply/notify，Agent 低权 ∨ 通道级）+ admin 接入】
 - 【cr-1438 2026-11-29 双端账本显式注册补全（cr-1437 续批）：三态记账心智模型落文档——对等 a~b（两端各一 sessions 混记，隐式契约为正确终态）/委托 subagent（delegations+sessions 按角色分流）/通道 IM+timer（发起方无域→显式注册双端位置）；通道行经 LedgerWriter 纯库面开卷与入账（reception/delegations 通道端卷宗：入向消息+出向回执同卷）；timer 唤醒开 <agent>~<agent> 委派卷（场景3 bug 修复——全系统 delegations 无自会话键卷实证）】
+- 【cr-1439 2026-11-29 回到前台（dispatch 显式回程）：分派信封 replyTo=判定者 + payload.replyConversation=判定会话（completion 通道既有机制）——此前 sender=host 无 replyTo，目标终稿回信 to=host（邮局无收信面）→ 兜底乱投，实测回执错投判定会话 uuid + 双壳对账 + 伪终稿串扰 + 判定 run 被打断】
+- 【cr-1440 2026-11-29 steer 并入补全：dispatchContinue steer 形态传 mergedInto（目标会话活跃 pending）——此前孤儿 pending 永挂到超时（无 run-started 帧可绑）；无主即拒提示 next-turn】
+- 【cr-1441 2026-11-29 判定输入两处：pending 表过滤判定会话自身条目 + 终稿输出须知（面向用户/不暴露内部细节）——实测判定者回发调试报告】
 
