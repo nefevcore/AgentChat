@@ -3,7 +3,9 @@
 //
 // QQ 官方 bot 的图片是鉴权 URL（带有效期），AgentChat 的 read_image 只能
 // 读本机文件——故入站即下载到工作区，消息正文附本地路径：
-//   <dataRoot>/exports/inbound/<channel>/<msgId>/<n>.<ext>
+//   <dataRoot>/exports/inbound/<channel>/<openid>/<msgId>/<n>.<ext>
+//   （目录由行侧 imageDirOf 决定：多用户按 openid 隔离，同一 msgId 一组图。
+//     保留期 24h，随 sweepImages 成组清理）
 // 下载失败不丢消息（正文带「图片下载失败」提示与原 URL——用户可换方式）。
 // ============================================================
 import * as fs from 'node:fs';

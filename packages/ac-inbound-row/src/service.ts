@@ -24,6 +24,7 @@ import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from
 import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from './config.ts';
+import { readWorkspaces } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames } from 'ac-agents-core';
@@ -131,8 +132,6 @@ interface DeliveryItem {
   recovered?: boolean;
 }
 
-/** 缓冲盘面条目（cr-1456：与 DeliveryItem 同构，独立命名表「这是持久化形态」） */
-interface StagedDelivery extends DeliveryItem {}
 
 export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 路由/回执面
@@ -442,7 +441,11 @@ export class InboundService extends Service {
    */
   private bootAdapter(rt: ChannelRuntime, log: (line: string) => void, attempt: number): void {
     void rt.adapter.start({
-      onMessage: (msg) => { void this.onInbound(rt, msg); },
+      // cr-1457：channel 是通道身份（cfg.id），不由适配器决定——qqbot 适配器
+      // 硬编码 'qq' 而线上通道 id 是 'qq-main'，recoverBuffers 按 msg.channel
+      // === cfg.id 过滤恒空 → 崩溃恢复从未命中（缓冲盘面只增不减）。入口归一后
+      // 盘面条目与通道身份恒一致。
+      onMessage: (msg) => { void this.onInbound(rt, { ...msg, channel: rt.cfg.id }); },
       onFatal: (code, reason) => { this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 适配器致命（' + code + '）：' + reason); },
       log,
     }).catch((err: unknown) => {
@@ -569,7 +572,7 @@ export class InboundService extends Service {
     // 合并窗口把投递推迟了 1.2 秒——这 1.2 秒是 cr-1455 自己引入的内存暂存
     // 窗口，强杀/断电即丢（此前直通无此窗）。落盘后启动期 recoverBuffers 重投：
     // 投递面暂存从「内存态」变「可恢复事实」。
-    this.stageBuffer(rt, item);
+    this.stageBuffer(item);
     this.table.register({
       requestId,
       source,
@@ -592,11 +595,11 @@ export class InboundService extends Service {
   }
 
   /** 盘上待投递条目（坏文件 = 空——不因缓冲损坏阻断通道启动） */
-  private readBufferFile(): StagedDelivery[] {
+  private readBufferFile(): DeliveryItem[] {
     try {
       const raw = JSON.parse(fs.readFileSync(this.bufferFile(), 'utf8')) as unknown;
       if (!Array.isArray(raw)) return [];
-      const out: StagedDelivery[] = [];
+      const out: DeliveryItem[] = [];
       for (const item of raw) {
         if (item === null || typeof item !== 'object') continue;
         const e = item as Record<string, unknown>;
@@ -629,7 +632,7 @@ export class InboundService extends Service {
   }
 
   /** 原子写盘（tmp + rename——与配对表同形态） */
-  private writeBufferFile(entries: StagedDelivery[]): void {
+  private writeBufferFile(entries: DeliveryItem[]): void {
     try {
       const file = this.bufferFile();
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -646,7 +649,7 @@ export class InboundService extends Service {
   }
 
   /** 入盘（幂等：同 requestId 覆盖） */
-  private stageBuffer(_rt: ChannelRuntime, item: DeliveryItem): void {
+  private stageBuffer(item: DeliveryItem): void {
     const all = this.readBufferFile().filter((e) => e.requestId !== item.requestId);
     all.push({ requestId: item.requestId, receptionConv: item.receptionConv, at: item.at, msg: item.msg });
     this.writeBufferFile(all);
@@ -669,7 +672,12 @@ export class InboundService extends Service {
    *  · 其余 → 重新入缓冲，按窗口合并投出（不另起特例路径）
    */
   private recoverBuffers(rt: ChannelRuntime): void {
-    const staged = this.readBufferFile().filter((e) => e.msg.channel === rt.cfg.id);
+    // 归属判据按 requestId 前缀（cr-1457：requestId 由本行按 cfg.id 生成——权威键），
+    // 不按 msg.channel（适配器填写的占位字段，历史上就是它恒失配让恢复面形同虚设）。
+    // 前缀同时天然吸收旧代盘面：修复前落盘的条目 msg.channel 仍是 'qq'，但
+    // requestId 前缀已是本通道 id，照常恢复。
+    const prefix = rt.cfg.id + 'b-';
+    const staged = this.readBufferFile().filter((e) => e.requestId.startsWith(prefix));
     if (staged.length === 0) return;
     const timeout = rt.cfg.receptionTimeoutMs;
     const now = Date.now();
@@ -742,7 +750,7 @@ export class InboundService extends Service {
         if (cur !== undefined) cur.timer = null;
         void this.flushDeliveryByKey(rt, key);
       }, delay);
-      timer.unref?.();
+      timer.unref();
       buf.timer = timer;
     }
   }
@@ -769,7 +777,7 @@ export class InboundService extends Service {
         if (cur !== undefined) cur.timer = null;
         void this.flushDeliveryByKey(rt, key);
       }, 0);
-      timer.unref?.();
+      timer.unref();
       buf.timer = timer;
     } else {
       this.deliveryBuffers.delete(key);
@@ -802,7 +810,7 @@ export class InboundService extends Service {
     if (this.po === undefined) {
       // cr-1456：投递前置条件缺失 → 条目放回盘上（重启/邮局就绪后可恢复），
       // 不静默消失
-      for (const item of batch) this.stageBuffer(rt, item);
+      for (const item of batch) this.stageBuffer(item);
       this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（' + batch.length + ' 条留在缓冲盘，待邮局就绪后恢复）');
       return false;
     }
@@ -858,7 +866,7 @@ export class InboundService extends Service {
       return true;
     } catch (err: unknown) {
       // 投递失败：条目留盘（cr-1456——重启后 recoverBuffers 重投），不静默消失
-      for (const item of batch) this.stageBuffer(rt, item);
+      for (const item of batch) this.stageBuffer(item);
       this.ctx.logger.warn('[inbound/' + cfg.id + '] 判定投递失败（' + batch.length + ' 条留缓冲盘待恢复）：' + (err instanceof Error ? err.message : String(err)));
       return false;
     }
@@ -1194,13 +1202,10 @@ export class InboundService extends Service {
 
   /** 用户回复 → 若该用户有挂起交互则作为答案回投（在 onInbound 前判定） */
   private async tryAnswerInteraction(cfg: InboundChannelConfig, msg: InboundMessage): Promise<boolean> {
-    const pending = this.pendingInteractions.get(msg.from.id);
-    if (pending === undefined) return false;
-    const svc = this.ctx.get('durableInteraction') as { reply?(id: string, answer: unknown): { status: string } } | undefined;
-    if (svc?.reply === undefined) return false;
     const record = this.pendingInteractions.get(msg.from.id);
     if (record === undefined) return false;
-    void cfg;
+    const svc = this.ctx.get('durableInteraction') as { reply?(id: string, answer: unknown): { status: string } } | undefined;
+    if (svc?.reply === undefined) return false;
     // 答案形态按交互种类分派（cr-1409 修：此前恒发 {answers}，审批卡消费方
     // ac-permission-gate 只认 {approved,scope} → 用户回「同意」也被判拒）
     let payload: unknown;
@@ -1292,11 +1297,6 @@ export class InboundService extends Service {
   }
 
   /**
-   * 入站图片保留期清理（cr-1420）：按 <channel>/<openid>/<msgId> 三层遍历，
-   * 整目录 mtime 超期即删（一个 msgId 目录 = 一条消息的图片组，成组清不带残）。
-   * 失败不抛（清理是后台卫生，不该影响收发）。
-   */
-  /**
    * digest 在飞兜底（cr-1450）：摘要请求投出后 10 分钟未收 reply（判定者
    * 故障/忙/摘要信未被消费）→ 直发终稿首片 + 说明（防摘要链路自身故障
    * 致用户零通知——worker 结果不能因摘要层挂掉而消失）。
@@ -1314,6 +1314,11 @@ export class InboundService extends Service {
     }
   }
 
+  /**
+   * 入站图片保留期清理（cr-1420）：按 <channel>/<openid>/<msgId> 三层遍历，
+   * 整目录 mtime 超期即删（一个 msgId 目录 = 一条消息的图片组，成组清不带残）。
+   * 失败不抛（清理是后台卫生，不该影响收发）。
+   */
   private sweepImages(): void {
     const root = path.join(this.dataRoot, 'exports', 'inbound');
     let channels: string[];
@@ -1463,11 +1468,14 @@ export class InboundService extends Service {
   private registerSessionRedirect(uuid: string): void {
     const file = this.sessionRedirectsFile();
     try {
-      let raw: Record<string, unknown> = {};
-      try { raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { /* 缺席/损坏 = 重写 */ }
-      const cur = (raw as Record<string, unknown>)[uuid] as { session?: unknown; delegation?: unknown } | undefined;
-      const both = typeof cur?.session === 'string' && typeof cur?.delegation === 'string';
-      if (raw !== null && typeof raw === 'object' && both) return;
+      // 盘面形态校验：非对象（null/数组/标量——手改损坏）视同缺席重写，不让坏形态
+      // 经 {...raw} 扩散进表（数组会展开成索引键）
+      let parsed: unknown = undefined;
+      try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* 缺席/损坏 = 重写 */ }
+      const raw: Record<string, unknown> = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>) : {};
+      const cur = raw[uuid] as { session?: unknown; delegation?: unknown } | undefined;
+      if (cur !== undefined && typeof cur.session === 'string' && typeof cur.delegation === 'string') return;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify({
         ...raw,
@@ -1608,23 +1616,10 @@ export class InboundService extends Service {
   workspacesOf(inboundRequestId: string): Array<{ id: string; name: string }> {
     const rec = this.table.get(inboundRequestId);
     if (rec === undefined) return [];
-    const rt = this.runtimes.get(rec.source.channel);
-    const allow = rt?.cfg.workspaceMenu;
-    let raw: unknown = null;
-    try {
-      raw = JSON.parse(fs.readFileSync(path.join(this.dataRoot, 'meta', 'workspaces.json'), 'utf8'));
-    } catch { return []; }
-    if (!Array.isArray(raw)) return [];
-    const out: Array<{ id: string; name: string }> = [];
-    for (const item of raw) {
-      if (item === null || typeof item !== 'object') continue;
-      const w = item as Record<string, unknown>;
-      const id = typeof w.id === 'string' ? w.id : '';
-      if (id === '') continue;
-      if (allow !== undefined && !allow.includes(id)) continue;
-      out.push({ id, name: typeof w.name === 'string' && w.name !== '' ? w.name : id });
-    }
-    return out;
+    const allow = this.runtimes.get(rec.source.channel)?.cfg.workspaceMenu;
+    return readWorkspaces(this.dataRoot)
+      .filter((w) => allow === undefined || allow.includes(w.id))
+      .map((w) => ({ id: w.id, name: w.name }));
   }
 
   /** key → 通道配置（装配后查表；装配期应直传 cfg） */

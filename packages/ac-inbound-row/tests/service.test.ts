@@ -2082,6 +2082,53 @@ describe('cr-1456 缓冲持久性（崩溃/强杀可恢复）', () => {
   });
 });
 
+describe('cr-1457 通道身份归一（适配器 channel ≠ 通道 id 时崩溃恢复仍命中）', () => {
+  it('线上形态：通道 id=qq-main、适配器吐 channel=qq → 盘面条目与配对键均按通道身份落，重启可恢复', async () => {
+    // 复现前提（真机形态）：qqbot 适配器硬编码 channel:'qq'，而线上通道 id 是
+    // 'qq-main'。修前 recoverBuffers 按 msg.channel === cfg.id 过滤恒空 → 缓冲
+    // 滞留永不重投。本用例的适配器照旧吐 'qq'，断言入口归一后的盘面形态。
+    const gen1 = await boot({ id: 'qq-main', mergeWindowMs: 60_000, mergeMax: 5 });
+    const bufFile = path.join(ROOT, 'meta', 'inbound-buffer.json');
+    gen1.adapter.onMessage!(MSG({ msgId: 'k1', text: '通道身份' })); // MSG 缺省 channel:'qq'
+    await new Promise((r) => setTimeout(r, 80));
+    const staged = JSON.parse(fs.readFileSync(bufFile, 'utf8')) as Array<{ requestId: string; msg: { channel: string } }>;
+    expect(staged[0].msg.channel).toBe('qq-main');
+    expect(staged[0].requestId).toBe('qq-mainb-k1');
+    expect(gen1.svc.pairingOf('qq-mainb-k1')?.status).toBe('pending');
+    // 第二代同数据根：恢复命中（修前此处 dispatched 恒 0、盘面不清）
+    const gen2 = await boot({ id: 'qq-main', mergeWindowMs: 200, mergeMax: 5 });
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+      expect(gen2.po.dispatched.length).toBe(1);
+      expect(fs.existsSync(bufFile)).toBe(false);
+    } finally {
+      await gen2.dispose();
+      await gen1.dispose();
+    }
+  });
+});
+
+describe('cr-1457 存量盘面迁移（修复前落盘条目仍可恢复）', () => {
+  it('旧代条目 msg.channel=适配器占位值，按 requestId 前缀仍被本通道恢复投出', async () => {
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-buffer.json'), JSON.stringify([{
+      requestId: 'qq-mainb-legacy1',
+      receptionConv: 'conv-legacy',
+      at: Date.now() - 500,
+      // 修复前形态：msg.channel 是适配器占位 'qq'（≠ 通道 id 'qq-main'）
+      msg: { channel: 'qq', from: { id: 'u1', name: '小明' }, text: '旧代落盘的消息', msgId: 'legacy1', at: Date.now() - 500 },
+    }]), 'utf8');
+    const h = await boot({ id: 'qq-main', mergeWindowMs: 200, mergeMax: 5 });
+    try {
+      await new Promise((r) => setTimeout(r, 400));
+      expect(h.po.dispatched.length).toBe(1);
+      const text = String((h.po.dispatched[0] as { payload: { text: string } }).payload.text);
+      expect(text).toContain('旧代落盘的消息');
+      expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false);
+    } finally { await h.dispose(); }
+  });
+});
+
 describe('cr-1456 投递后-出盘前崩溃窗口（不重复投递）', () => {
   it('配对已绑 run（上代投递成功）→ 盘上残留不重投', async () => {
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });

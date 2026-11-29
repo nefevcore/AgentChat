@@ -57,6 +57,36 @@ export function isSafeConversationKey(id: string): boolean {
   return id !== '' && id.length <= 200 && SAFE_KEY.test(id) && !id.includes('..');
 }
 
+/** 已登记工作区（单源 meta/workspaces.json——cr-1457 并源：此前 service / face / probePath 三处各解析一份） */
+export interface WorkspaceEntry {
+  id: string;
+  name: string;
+  /** 工作区根绝对路径（缺席 = 仅登记未落盘） */
+  path?: string;
+}
+
+export function readWorkspaces(dataRoot: string): WorkspaceEntry[] {
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'workspaces.json'), 'utf8'));
+  } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  const out: WorkspaceEntry[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object') continue;
+    const w = item as Record<string, unknown>;
+    const id = typeof w.id === 'string' ? w.id : '';
+    if (id === '') continue;
+    const name = typeof w.name === 'string' && w.name !== '' ? w.name : id;
+    out.push({
+      id,
+      name,
+      ...(typeof w.path === 'string' && w.path !== '' ? { path: path.resolve(w.path) } : {}),
+    });
+  }
+  return out;
+}
+
 function hasLedger(dir: string): boolean {
   try { return fs.statSync(path.join(dir, 'messages.jsonl')).isFile(); } catch { return false; }
 }
@@ -395,19 +425,7 @@ export interface PathProbe {
 }
 
 export function probePath(dataRoot: string, requested: string, existsFn?: (p: string) => boolean): PathProbe {
-  let roots: Array<{ name: string; path: string }> = [];
-  try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'workspaces.json'), 'utf8')) as unknown;
-    if (Array.isArray(raw)) {
-      for (const item of raw) {
-        if (item === null || typeof item !== 'object') continue;
-        const w = item as Record<string, unknown>;
-        if (typeof w.path === 'string' && w.path !== '') {
-          roots.push({ name: typeof w.name === 'string' && w.name !== '' ? w.name : w.path, path: path.resolve(w.path) });
-        }
-      }
-    }
-  } catch { /* 无工作区登记 */ }
+  const roots = readWorkspaces(dataRoot).flatMap((w) => w.path !== undefined ? [{ name: w.name, path: w.path }] : []);
   if (requested.trim() === '') return { requested, exists: false, refused: 'path 为空' };
   // 候选：① CWD 相对/绝对解析（调用方给的可能是数据根相对路径）
   //       ② 各工作区根相对解析（用户口语「README.md」的自然读法）

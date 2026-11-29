@@ -29,7 +29,7 @@ export interface Recipient {
   name?: string;
 }
 
-/** 附件（图片为鉴权 URL，下载转存是 P4 决策点） */
+/** 附件（图片为平台鉴权 URL + 有效期——下载转存在行侧 image.ts，cr-1406） */
 export interface InboundAttachment {
   kind: 'image' | 'file';
   url: string;
@@ -38,6 +38,10 @@ export interface InboundAttachment {
 
 /** 入站消息（纯图片消息 text 为空——附录 A #6，勿以 text 判丢弃） */
 export interface InboundMessage {
+  /**
+   * 通道身份。**由行按 cfg.id 归一**（cr-1457）——适配器可填占位值，但不得
+   * 据此假定通道 id（配对键 / 盘面过滤 / 账本定位全按行归一后的值）。
+   */
   channel: string;
   from: Recipient;
   text: string;
@@ -358,9 +362,10 @@ export class PairingTable {
     for (const record of this.records.values()) {
       if (record.source.channel !== channel) continue;
       if (!ACTIVE_STATUSES.has(record.status)) continue;
+      if (record.mergedInto !== undefined) continue; // steer 并入随主级联（与 expire 同契约）
       record.status = 'expired';
       record.expiredAt = at;
-      out.push(record.requestId);
+      out.push(record.requestId, ...this.cascade(record.requestId, 'expired', 'expiredAt', at));
     }
     return out;
   }
@@ -447,6 +452,9 @@ export class PairingTable {
       if (typeof r.mergedInto === 'string') record.mergedInto = r.mergedInto;
       if (typeof r.timeoutMs === 'number') record.timeoutMs = r.timeoutMs;
       if (typeof r.dispatchNote === 'string') record.dispatchNote = r.dispatchNote;
+      // cr-1457：digest 随表持久化（此前漏恢复——宿主在「分派 → worker 终稿」
+      // 间重启则摘要分派静默退直发，正是 cr-1450 要防的碎片轰炸）
+      if (r.digest === true) record.digest = true;
       if (typeof r.settledAt === 'number') record.settledAt = r.settledAt;
       if (typeof r.sentAt === 'number') record.sentAt = r.sentAt;
       if (typeof r.expiredAt === 'number') record.expiredAt = r.expiredAt;

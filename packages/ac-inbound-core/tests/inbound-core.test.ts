@@ -55,6 +55,30 @@ describe('配对状态机：登记与多任务并存', () => {
   });
 });
 
+describe('持久化往返（toJSON / fromJSON）', () => {
+  it('digest 标记随表落盘再恢复（cr-1457：修前 fromJSON 丢字段 → 重启后摘要分派退直发）', () => {
+    const t = newTable();
+    t.register({ requestId: 'D1', source: SRC, conversationId: 'conv-a', digest: true });
+    const back = PairingTable.fromJSON(JSON.parse(JSON.stringify(t.toJSON())));
+    expect(back.get('D1')?.digest).toBe(true);
+    const out = back.settleRun({ conversationId: 'conv-a', runId: '', text: '长报告' });
+    // 未绑 run 不回发（settleRun 按 run 命中）——这里只验字段；绑定后再收口
+    expect(out).toBeNull();
+    back.bindRun({ conversationId: 'conv-a', requestId: 'D1', runId: 'run-d' });
+    const settled = back.settleRun({ conversationId: 'conv-a', runId: 'run-d', text: '长报告' });
+    expect(settled?.digest).toBe(true);
+  });
+
+  it('expireChannel 级联 steer 并入条目（与 expire 同契约——随主同生共死）', () => {
+    const t = newTable();
+    t.register({ requestId: 'M1', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'S1', source: SRC, conversationId: 'conv-a', mergedInto: 'M1' });
+    expect(t.expireChannel('qq')).toEqual(['M1', 'S1']);
+    expect(t.get('S1')?.status).toBe('expired');
+    expect(t.activeCount()).toBe(0);
+  });
+});
+
 describe('run 绑定（run-started 帧）', () => {
   it('conversationId + requestId 双命中才绑定', () => {
     const t = newTable();

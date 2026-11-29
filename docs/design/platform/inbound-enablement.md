@@ -312,6 +312,8 @@ flush:
 | 配对缺席（盘上有、表没登记） | 补登记后投递 | 崩溃在 register 之前的极端时序 |
 | 其余（pending 且未绑 run） | 重投（0 延迟，不额外等窗口） | 正常恢复 |
 
+**前置不变量（cr-1457）：盘面条目的 `msg.channel` 恒等于通道 `cfg.id`。** `recoverBuffers` 按它过滤本通道条目——通道身份由行在入口归一（`onMessage` 包装器覆写 `channel`），不由适配器决定。修前 qqbot 适配器硬编码 `channel:'qq'`，线上通道 id 是 `qq-main`，过滤恒空 → 崩溃恢复从未命中（缓冲盘面只增不减，SIGKILL 实验因夹具 id 恰为 `qq` 而假绿）。回归锁：service.test「通道身份归一」。
+
 #### 9.6.5 实验证据（真实 SIGKILL）
 
 可复现脚本：`packages/ac-inbound-row/experiments/cr1456/`（`child.mjs` 强杀 / `recover.mjs` 重启检查）。
