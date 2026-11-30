@@ -345,7 +345,7 @@ export function makeTimerFaceRow(): Plugin {
               label: { type: 'string', description: '[set] 人读标签（list 展示，可选）' },
               gates: { type: 'array', description: '[set] 时间门数组（AND：workday/holiday/hours）', items: { type: 'object' } },
               until: { type: 'object', description: '[set] 终结条件（{count:n} 按投递次数 / {date:ISO}）' },
-              missed: { type: 'string', enum: ['skip', 'catchup-once'], description: '[set] 停机策略（周期缺省 skip；once 缺省 catchup-once）' },
+              missed: { type: 'string', enum: ['skip', 'catchup-once', 'catchup-all'], description: '[set] 停机策略（周期缺省 skip；once 缺省 catchup-once）' },
               conversationId: { type: 'string', description: '[set] 唤醒信投递的会话键（缺省 = 发起本条目的会话）。定时任务建议指向自己的自会话 <agent>~<agent>（与用户聊天线程解耦）；须归属本 Agent：a~b 键一侧为己方，或自己名下已存在的会话键' },
               entry_id: { type: 'string', description: '[cancel/update] 条目 id（list 可见）' },
               enabled: { type: 'boolean', description: '[update] 启停条目（缺省继承现值）：false = 停用但保留（不投递不计时，list 可见可恢复），true = 恢复（从恢复时刻起算，不回补停用期间）' },
