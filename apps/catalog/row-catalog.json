@@ -280,7 +280,7 @@
       "id": "datetime",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "日期注入（cr-1182 批2：before-run 落日期锚 context 行 + 间隔超阈值注入时间信息行——system 全静态）",
+      "description": "日期注入（cr-1462：before-run 单判定树——间隔超阈值注时间信息行，否则同日首条注日期锚行——system 全静态）",
       "path": "packages/ac-datetime"
     },
     {

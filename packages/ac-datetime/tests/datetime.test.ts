@@ -1,5 +1,5 @@
 // ============================================================
-// ac-datetime/tests —— 日期注入（cr-1182 批2 全形态统一 before-run）
+// ac-datetime/tests —— 日期注入（cr-1182 批2 全形态统一 before-run；cr-1462 单判定树两形态合一）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -209,6 +209,30 @@ describe('间隔注入（状态文件基准）', () => {
     });
     const last = captured[0].messages.at(-1);
     expect(String(last?.content)).toMatch(/\[当前时间\].*距上次回复已过 2 小时/);
+    // cr-1462 两形态合一：同日首条 + 间隔超阈值 → 只有一条时间行（时间行已含
+    // 日期，不再叠日期锚）；幂等键仍写（纯日期行形态）
+    expect(captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'))).toHaveLength(1);
+    const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.day-anchor.json');
+    expect((JSON.parse(fs.readFileSync(anchorFile, 'utf-8')) as Record<string, string>)['c4']).toMatch(/^\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]$/);
+  });
+
+  it('同日第二 run 且间隔 ≥1h → 仍注时间信息行（间隔语义不受日内幂等抑制）', async () => {
+    captured.length = 0;
+    recorded.length = 0;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    const dir = path.join(root, 'files', '__standard__', 'datetime');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.day-anchor.json'), JSON.stringify({ c7: datetimeLine(new Date()) }), 'utf-8');
+    fs.writeFileSync(path.join(dir, '.last-reply.json'), JSON.stringify({ lastReplyAt: Date.now() - 3 * 60 * 60 * 1000 }), 'utf-8');
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    const times = captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'));
+    expect(times).toHaveLength(1);
+    expect(String(times[0]?.content)).toMatch(/距上次回复已过 3 小时/);
   });
 
   it('距上次回复 <1h → 不注入时间信息行', async () => {

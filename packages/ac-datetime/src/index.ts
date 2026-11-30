@@ -5,11 +5,10 @@
 //   · 移除 DATETIME 段（system 尾部日期行）与 singles 信封 splice 两形态
 //     ——system prompt 全静态（singles prefix-snapshot 无需跨日重算日期位），
 //     环境动态一律走消息流（KV 零失效）。
-//   · 全形态统一 loop/before-run：
-//     ① per-run 落盘日期 context 行（recordContext——回放有日期锚；
-//        同会话同日已落则跳过：日内幂等）
-//     ② 间隔注入：距本会话最后回复超阈值（缺省 1h）→ 时间信息 user 行
-//        追加（日期+时刻+间隔）
+//   · 全形态统一 loop/before-run：单判定树、每 run 至多一条时间行——
+//     距 agent 最后回复超阈值（缺省 1h）→ 时间信息行（日期+时刻+间隔；
+//     cr-1462：完整时间行已含日期行全部信息，不再叠加日期锚）；
+//     否则同会话同日首次 → 日期锚行（仅日期+星期；同日已注则不注）
 //   · 间隔判断基准 = agent 最后回复时刻（非用户发送——用户裁决）。信封
 //     LlmMessage 不带 timestamp（fold 投影只留 role+content）——基准值由
 //     本行在 loop/after-run 时点记入私有状态文件
@@ -89,9 +88,9 @@ export const extension: ExtensionMeta = {
   name: 'datetime',
   label: '日期注入',
   description:
-    '全形态统一 loop/before-run（cr-1182）：per-run 落盘日期 context 行（回放日期锚，同会话同日幂等）+ 间隔超阈值（1h）注入时间信息行（日期+时刻+距上次回复间隔——基准为 agent 最后回复时刻，由 loop/after-run 记入私有状态文件；无会话键不注入）',
+    '全形态统一 loop/before-run（cr-1182 → cr-1462 单判定树）：每 run 至多一条时间行——距 agent 最后回复 ≥1h 注时间信息行（日期+时刻+距上次回复间隔；基准由 loop/after-run 记入私有状态文件），否则同会话同日首次注日期锚行（日内幂等）；无会话键不注入',
   listeners: [
-    { event: 'loop/before-run', role: '日期落盘与时间信息注入', description: 'per-run 落日期 context 行 + 间隔超阈值注入时间信息行' },
+    { event: 'loop/before-run', role: '时间行注入', description: '间隔超阈值注时间信息行，否则同日首条注日期锚行' },
     { event: 'loop/after-run', role: '最后回复时刻记录', description: 'run 收束记最后回复时刻（间隔注入基准）' },
   ],
 };
@@ -102,7 +101,8 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
   // ---- 私有状态（per-agent；tmp+rename 原子写）----
   // .last-reply.json：{ lastReplyAt }——间隔注入基准
   // .day-anchor.json：{ <会话键>: <已锚定日期行> }——日期锚幂等（信封回放是
-  //   wrapper 包裹形态且可能被压缩截断，扫描判重不可靠——私有状态单源）
+  //   wrapper 包裹形态且可能被压缩截断，扫描判重不可靠——私有状态单源）。
+  //   键值恒为纯日期行（时间信息行落账时也写日期行——幂等键按日比对，不含时刻）
   const stateDir = (agentId: string): string => path.join(dataRoot, 'files', agentId, 'datetime');
   const readLastReply = (agentId: string): number | undefined => {
     try {
@@ -171,24 +171,22 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     );
     const now = new Date();
     const line = datetimeLine(now, tz);
-
-    // ① 日期锚（同会话同日已注则跳过——私有状态单源判重）：注入面单写——
-    //    消息进数组 + 消费点落账（loop/inject-consumed → journalInject）由
-    //    loop 统一承担，落位 = 首步相位行之前（模型消息序）。
-    if (readAnchoredDay(agentId, convId) !== line) {
+    const anchored = readAnchoredDay(agentId, convId);
+    // 单判定树（cr-1462：两形态合一——时间信息行 ⊇ 日期锚行，并注即冗余）：
+    //   ① 间隔 ≥ 阈值 → 完整时间行（时刻 + 距上次回复），同日重注合法（间隔语义）
+    //   ② 否则同日未锚 → 纯日期行（日内幂等）
+    //   ③ 否则不注
+    // 注入面单写（cr-1251）——消息进数组 + 消费点落账由 loop 统一承担，
+    // 落位 = 首步相位行之前（模型消息序）。
+    const lastReplyAt = readLastReply(agentId);
+    const elapsed = lastReplyAt === undefined ? undefined : now.getTime() - lastReplyAt;
+    if (elapsed !== undefined && elapsed >= RESYNC_INTERVAL_MS) {
+      call.inject({ role: 'user', content: timeInfoLine(now, tz, elapsed) }, { injectSource: 'datetime', label: '时间信息' });
+      writeAnchoredDay(agentId, convId, line);
+    } else if (anchored !== line) {
       call.inject({ role: 'user', content: line }, { injectSource: 'datetime', label: '日期锚' });
       writeAnchoredDay(agentId, convId, line);
     }
-
-    // ② 间隔注入（裁决：进入 LLM 消息的注入体一律落账——live 与回放恒等）：
-    //    基准 = 私有状态文件的最后回复时刻
-    const lastReplyAt = readLastReply(agentId);
-    if (lastReplyAt !== undefined) {
-      const elapsed = now.getTime() - lastReplyAt;
-      if (elapsed >= RESYNC_INTERVAL_MS) {
-        call.inject({ role: 'user', content: timeInfoLine(now, tz, elapsed) }, { injectSource: 'datetime', label: '时间信息' });
-      }
-    }
     return next();
-  }, { description: '日期锚 + 间隔时间信息注入（cr-1182 → cr-1251 注入面单写）' });
+  }, { description: '时间行注入：间隔超阈值注时间信息行，否则同日首条注日期锚（cr-1462）' });
 }

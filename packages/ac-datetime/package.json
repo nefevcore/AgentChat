@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "日期注入行（cr-1182 批2：全形态统一 loop/before-run——per-run 落日期锚 context 行 + 间隔超阈值注入时间信息行；system prompt 全静态）",
+  "description": "日期注入行（cr-1182 → cr-1462：全形态统一 loop/before-run 单判定树——间隔超阈值注时间信息行，否则同日首条注日期锚行；system prompt 全静态）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
