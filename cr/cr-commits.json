@@ -1,6 +1,6 @@
 {
- "scannedHead": "24b014b6c8c14da69377d86dc56d1d403efd2894",
- "generatedAt": "2026-11-29T11:30:55.524Z",
+ "scannedHead": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
+ "generatedAt": "2026-11-30T14:56:40.928Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3839,6 +3839,13 @@
     "subject": "fix(conversation): cr-946 会话投影顺序修复——机制行轮边界 / 跨 run 拆轮 / 相位序落盘 / seq 单写者"
    }
   ],
+  "807": [
+   {
+    "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
+    "date": "2026-11-30",
+    "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
+   }
+  ],
   "821": [
    {
     "sha": "02fbd0ff7fe7b65f43c9980ff06019e6ec31b629",
@@ -5089,6 +5096,11 @@
     "sha": "9df3d15f3d794c9f6f7fbd7eec1fa88ef5bcba8c",
     "date": "2026-11-15",
     "subject": "feat(ledger): cr-1101~1108 回放契约后端——词汇表(original/wrapper/none)+注册制+live 注入对齐+error/孤儿run/context 全量准入+memory/ac-skill v2 断裂修复+水位 payload 显式化+词表 watchdog+退役清理(agent-loop 内含 cr-1092 grants 撤用残段,主面见前一提交)"
+   },
+   {
+    "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
+    "date": "2026-11-30",
+    "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
    }
   ],
   "1109": [
@@ -5096,6 +5108,13 @@
     "sha": "67f944197e8223b14dfe89d5d32902fa997859c8",
     "date": "2026-11-15",
     "subject": "feat(webui): cr-1109~1113 渲染契约(方案 A 前端席位声明制)——bytes 投影派生+注册声明优先通道判定+数据面白名单透传+ViewRow 类型化+resume 收编(none 机制词)+直播行 agent_id 真值+MessageSourceKind 开放化+as never 退役"
+   }
+  ],
+  "1111": [
+   {
+    "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
+    "date": "2026-11-30",
+    "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
    }
   ],
   "1114": [
@@ -6633,6 +6652,13 @@
     "subject": "chore(cr): cr-1322 收官批——session-render-pipeline 计划冻结归档 + 台账收官 + 文档同步"
    }
   ],
+  "1279": [
+   {
+    "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
+    "date": "2026-11-30",
+    "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
+   }
+  ],
   "1286": [
    {
     "sha": "0fe649610b6c2d9fe4ad8733963bd9f08697fbf9",
@@ -7247,6 +7273,11 @@
     "sha": "4ef47332ca5d308306a488c28c2351dc368bfc86",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1451 判定会话挂靠工作区（手册 skill 跟工作区走——切判定 Agent 不丢）——通道配置 receptionWorkspace: 工作区 id；铸判定会话（含存量幂等补挂）经 session.register 带 workspaceId（与 WebUI/dispatch new 同链）。skill 注入链自动生效：conversationWorkspaceRoot → discoverWorkspaceSkills 扫工作区约定目录（skills/.claude/skills）。进程内 Set 防抖（每 uuid 一次 RPC，不依赖受理方幂等）。沙箱允许根同受约束。+ 用户环境落地：reception-handbook 工作区 + 手册 skill（四步链路/决策树/dispatch 文本模板/事前输出约束/摘要兜底）"
+   },
+   {
+    "sha": "72075161bd989a6efbf848d150ed8e190ff34e7a",
+    "date": "2026-11-29",
+    "subject": "docs: cr-1467 文档事实整理批——14 件按收官判据归档（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件，git mv 保 blame）+ 全仓引用与索引同步（docs/README 存量 43→64 篇、archive 索引、根 README 菜单代数口径、gap-backlog 三销项）+ 过时陈述修正（inbound §七真机未验证→已实测 54 条闭环、receptionTools 四→11 项、channel-plan §12 完成度、superagent 双计划三处脱节注记、session-design 词表三处、endpoint-session-model 同壳化终态、skill-vocab 直调口径 cr-1451 收口）——三路审计依据存 sandbox/doc-audit-*.md"
    }
   ],
   "1452": [
@@ -7338,6 +7369,144 @@
     "sha": "24b014b6c8c14da69377d86dc56d1d403efd2894",
     "date": "2026-11-29",
     "subject": "feat(timer): cr-1459 无人值守可靠性——① timer missed 新增 catchup-all：逐格补跑（起点=最后触发后最早的错档，非最近一格；单轮上限 8 格防补跑风暴），skip/catchup-once 语义不变 ② 宿主启动自检：scripts/timer-health.cjs（JSON/strict/--no-power，S3+S0 电源窗双源解释空窗）入库 + apps/host 自检行（异步、30s 超时、失败不影响启动），结果落 meta/timer/health.json，未解释空窗写全局系统事件 kind=timer-health ③ keep-awake 一键开关（start/stop/status/install/uninstall，默认不启用，文档写明功耗/散热代价）④ 文档 docs/design/platform/unattended-reliability.md（方案对比/场景矩阵/无解场景替代）+ 手册指引 + 5 条测试"
+   },
+   {
+    "sha": "d0f4a5a47db61e5227a4c3963a1c77db4009d0b9",
+    "date": "2026-11-30",
+    "subject": "fix(timer): cr-1459 补漏——timer-face missed 枚举缺 catchup-all（timer 工具 face schema 落后实现：ac-timer-core 与 timers-row 已入库支持 catchup-all，face 的 enum 只剩 [skip, catchup-once]，Agent 设该策略时 schema 校验拒收）"
+   }
+  ],
+  "1460": [
+   {
+    "sha": "75340e1d76e2d88be2b328acc8d0b6aacfcb86ce",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1460 补图片张数上限——单批最多 5 张挂多模态（MAX_JUDGE_IMAGES，与 read_image 单次上限同口径），超出在正文明示「另有 N 张未附」并列落盘路径；attachments 随每轮回放重进上下文，张数不设限会让连发的图永久占据判定会话上下文；detail 是声明式（DeepSeek 无该语义）真正压 token 的是张数"
+   },
+   {
+    "sha": "26cd09ec3458f08a5d2d1368198d7c4856fae622",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1460 判定者能看到入站图片——图片转存路径作为多模态附件挂进判定投递信封（payload.attachments: ref/mime/detail:low → 壳侧账本行 → 回放还原 LlmMessage.attachments → provider resolveFile 物化）。**不给 read_image**：exports 属 PERSISTENCE_TREES，生产态 accessDeny 必拒（dev 模式 accessDeny 不注入看似可用=假绿，实测已证）；正文弃「用 read_image 读」误导提示与截断 URL 当路径（改「N 个（image）…直接看即可」，[图片] 段给完整绝对路径）。+3 测试（宿主信封形态/下载失败不挂坏引用/壳侧 host 行入账与模型输入）+ 文档 §10 + 手册图片节"
+   }
+  ],
+  "1461": [
+   {
+    "sha": "c2aa490286972f38b784418809c8f716150577bc",
+    "date": "2026-11-29",
+    "subject": "feat(inbound): cr-1461 入站表情规范化——QQ faceType/ext 标记在入站边界解码为 [表情:名称]（实测：原样投递时判定者没有 base64 工具只能猜，把 [摆烂] 猜成「捂脸」、[笔芯] 猜成「笑哭」并向用户复述错误事实）；解不出名降级 faceType 不伪造；上限 20 防超长；+5 用例（真机采样/无名/混排/无标记快路径/上限）+ 手册表情节"
+   }
+  ],
+  "1462": [
+   {
+    "sha": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
+    "date": "2026-11-30",
+    "subject": "docs: cr-1462/1468/1470/1471/1472 详情日志 + 行程感知调度设计草案入库（cr-1473）——admin 草稿收编 docs/design/platform/：头部补 doc-conventions 三行（性质/状态·cr号/读者）；系统缺「用户在场度」一等公民状态，行程只是输入、可用性是输出，四类断档误诊归因失败；开放决策点待深度分析（不给出实现方案）"
+   },
+   {
+    "sha": "188bf395266e12bc97c698c031f2f7f86d41aeec",
+    "date": "2026-11-30",
+    "subject": "feat(datetime): cr-1462 日期锚与时间信息两形态合一——before-run 改单判定树、每 run 至多一条时间行：距 agent 最后回复 ≥1h 注完整时间行（日期+时刻+距上次回复间隔）+ 写幂等键，否则同会话同日首次注纯日期锚行（日内幂等）。消除「今日首条且隔了 ≥1h」时两行冗余（时间信息行 ⊇ 日期锚行全部信息，本会话账本实证 L3/L4 两对）；幂等键比对改按日期前缀（完整时间行含时刻不可整行比对，落账时也写日期行保键值恒为纯日期）。基座 shell.yml datetime 行描述同步（# ac-base-version 9→10）+ row-catalog 投影；ac.rows 描述同步。+5 用例（新形态语义矩阵）"
+   }
+  ],
+  "1463": [
+   {
+    "sha": "eeb73549aadbc165aae99b94d300a10cb98f0080",
+    "date": "2026-11-30",
+    "subject": "fix(inbound): cr-1466 出向拒收不再静默——终稿/过期告知被平台拒收 → 正文与原因落配对表条目 undelivered:{text,error,at}（随表持久化；error=sendParts 包装文带通道/片序/平台原文；status 语义不变，审计不再从 completed 猜）；该用户下一条入站到达时用其新鲜被动锚自动补发（前缀「【补发】此前未能送达的回复」，forceRef 绕过原条目 createdAt 的窗口判定——按原时刻判恒超窗又走主动消息被拒）；再败刷新原因继续等下一窗，不循环轰炸；prune 跳过带 undelivered 的条目（裁掉=补发机会消失）。cr-1463 把拒收从「冒充成功」变「可见」，本条变「可查 + 可达」。+7 用例（拒收留痕→新锚补发→sent/补发再拒刷新/过期告知同路/随表投影/登记检索清/往返+坏形状/免裁剪）+ 排障表（随 cr-1467 批入库）"
+   },
+   {
+    "sha": "58a4013e3161af3993047aefb6c777085f55ba6d",
+    "date": "2026-11-29",
+    "subject": "docs(inbound): cr-1464 判定手册补「长任务窗口内回执」红线——超 4.2 分钟被动窗口的终稿只能走主动消息（QQ 官方配额限制被拒是常态），判定者应在受理时先 reply 一句锚点，让用户至少收到一次回复；配套 cr-1463"
+   },
+   {
+    "sha": "68474c65be352cc9d8730a1bd6841b20d1507d8c",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1463 出向发送全面检查 SendResult.ok——此前 6 处调用只 catch 异常不读 ok，适配器 {ok:false}（平台拒收）被当成功：终稿照样 markSent + 出向账记 delivered，用户零回复零日志"
+   }
+  ],
+  "1464": [
+   {
+    "sha": "2e55899a5abffbb35d37e97464cd6049fcc3033f",
+    "date": "2026-11-30",
+    "subject": "feat(skill): cr-1465 技能变更通知代替重注——已加载技能 SKILL.md 正文指纹（bodyHashOf，只认正文：存量注入体无属性同样可比）≠ 历史注入体在场版本 → before-run 注入 [技能变更] 通知行（wrapper 档，系统状态变化同构）让 Agent 自行重新 load_skill；同一变更按锚 loaded:name→目标指纹 只提一次；不自动重注正文（重注=双份正文在场+剥夺判断权）。配套：目录指纹纳入正文指纹（描述/正文改动也重注目录卡）；跨 run 去重改「同名且同版本在场才跳过」（版本不同=重新加载，放行）；锚结构化 {catalog, loaded}（存量纯字符串读侧归一）。根因：目录指纹只算名/位置 + 去重按名 → 手册改三版判定会话仍用 15:43 旧版，cr-1464 红线对存量会话不生效。+7 用例（通知形态/不重复/重载后零通知/存量锚兼容/不可见不通知/目录重注/去重放行）+ 文档 §1/§3/§10（随 cr-1467 批入库）"
+   },
+   {
+    "sha": "58a4013e3161af3993047aefb6c777085f55ba6d",
+    "date": "2026-11-29",
+    "subject": "docs(inbound): cr-1464 判定手册补「长任务窗口内回执」红线——超 4.2 分钟被动窗口的终稿只能走主动消息（QQ 官方配额限制被拒是常态），判定者应在受理时先 reply 一句锚点，让用户至少收到一次回复；配套 cr-1463"
+   }
+  ],
+  "1465": [
+   {
+    "sha": "2e55899a5abffbb35d37e97464cd6049fcc3033f",
+    "date": "2026-11-30",
+    "subject": "feat(skill): cr-1465 技能变更通知代替重注——已加载技能 SKILL.md 正文指纹（bodyHashOf，只认正文：存量注入体无属性同样可比）≠ 历史注入体在场版本 → before-run 注入 [技能变更] 通知行（wrapper 档，系统状态变化同构）让 Agent 自行重新 load_skill；同一变更按锚 loaded:name→目标指纹 只提一次；不自动重注正文（重注=双份正文在场+剥夺判断权）。配套：目录指纹纳入正文指纹（描述/正文改动也重注目录卡）；跨 run 去重改「同名且同版本在场才跳过」（版本不同=重新加载，放行）；锚结构化 {catalog, loaded}（存量纯字符串读侧归一）。根因：目录指纹只算名/位置 + 去重按名 → 手册改三版判定会话仍用 15:43 旧版，cr-1464 红线对存量会话不生效。+7 用例（通知形态/不重复/重载后零通知/存量锚兼容/不可见不通知/目录重注/去重放行）+ 文档 §1/§3/§10（随 cr-1467 批入库）"
+   }
+  ],
+  "1466": [
+   {
+    "sha": "eeb73549aadbc165aae99b94d300a10cb98f0080",
+    "date": "2026-11-30",
+    "subject": "fix(inbound): cr-1466 出向拒收不再静默——终稿/过期告知被平台拒收 → 正文与原因落配对表条目 undelivered:{text,error,at}（随表持久化；error=sendParts 包装文带通道/片序/平台原文；status 语义不变，审计不再从 completed 猜）；该用户下一条入站到达时用其新鲜被动锚自动补发（前缀「【补发】此前未能送达的回复」，forceRef 绕过原条目 createdAt 的窗口判定——按原时刻判恒超窗又走主动消息被拒）；再败刷新原因继续等下一窗，不循环轰炸；prune 跳过带 undelivered 的条目（裁掉=补发机会消失）。cr-1463 把拒收从「冒充成功」变「可见」，本条变「可查 + 可达」。+7 用例（拒收留痕→新锚补发→sent/补发再拒刷新/过期告知同路/随表投影/登记检索清/往返+坏形状/免裁剪）+ 排障表（随 cr-1467 批入库）"
+   }
+  ],
+  "1467": [
+   {
+    "sha": "eeb73549aadbc165aae99b94d300a10cb98f0080",
+    "date": "2026-11-30",
+    "subject": "fix(inbound): cr-1466 出向拒收不再静默——终稿/过期告知被平台拒收 → 正文与原因落配对表条目 undelivered:{text,error,at}（随表持久化；error=sendParts 包装文带通道/片序/平台原文；status 语义不变，审计不再从 completed 猜）；该用户下一条入站到达时用其新鲜被动锚自动补发（前缀「【补发】此前未能送达的回复」，forceRef 绕过原条目 createdAt 的窗口判定——按原时刻判恒超窗又走主动消息被拒）；再败刷新原因继续等下一窗，不循环轰炸；prune 跳过带 undelivered 的条目（裁掉=补发机会消失）。cr-1463 把拒收从「冒充成功」变「可见」，本条变「可查 + 可达」。+7 用例（拒收留痕→新锚补发→sent/补发再拒刷新/过期告知同路/随表投影/登记检索清/往返+坏形状/免裁剪）+ 排障表（随 cr-1467 批入库）"
+   },
+   {
+    "sha": "2e55899a5abffbb35d37e97464cd6049fcc3033f",
+    "date": "2026-11-30",
+    "subject": "feat(skill): cr-1465 技能变更通知代替重注——已加载技能 SKILL.md 正文指纹（bodyHashOf，只认正文：存量注入体无属性同样可比）≠ 历史注入体在场版本 → before-run 注入 [技能变更] 通知行（wrapper 档，系统状态变化同构）让 Agent 自行重新 load_skill；同一变更按锚 loaded:name→目标指纹 只提一次；不自动重注正文（重注=双份正文在场+剥夺判断权）。配套：目录指纹纳入正文指纹（描述/正文改动也重注目录卡）；跨 run 去重改「同名且同版本在场才跳过」（版本不同=重新加载，放行）；锚结构化 {catalog, loaded}（存量纯字符串读侧归一）。根因：目录指纹只算名/位置 + 去重按名 → 手册改三版判定会话仍用 15:43 旧版，cr-1464 红线对存量会话不生效。+7 用例（通知形态/不重复/重载后零通知/存量锚兼容/不可见不通知/目录重注/去重放行）+ 文档 §1/§3/§10（随 cr-1467 批入库）"
+   },
+   {
+    "sha": "72075161bd989a6efbf848d150ed8e190ff34e7a",
+    "date": "2026-11-29",
+    "subject": "docs: cr-1467 文档事实整理批——14 件按收官判据归档（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件，git mv 保 blame）+ 全仓引用与索引同步（docs/README 存量 43→64 篇、archive 索引、根 README 菜单代数口径、gap-backlog 三销项）+ 过时陈述修正（inbound §七真机未验证→已实测 54 条闭环、receptionTools 四→11 项、channel-plan §12 完成度、superagent 双计划三处脱节注记、session-design 词表三处、endpoint-session-model 同壳化终态、skill-vocab 直调口径 cr-1451 收口）——三路审计依据存 sandbox/doc-audit-*.md"
+   }
+  ],
+  "1468": [
+   {
+    "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
+    "date": "2026-11-30",
+    "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
+   }
+  ],
+  "1469": [
+   {
+    "sha": "b1bbe4434c20f6849cccd252b8967dcc3a1fec39",
+    "date": "2026-11-30",
+    "subject": "cr-1469 timer-health 电源窗解析根修：psJson 强制 UTF-8 + S0 唤醒成对标记剔除"
+   }
+  ],
+  "1470": [
+   {
+    "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
+    "date": "2026-11-30",
+    "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
+   }
+  ],
+  "1471": [
+   {
+    "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
+    "date": "2026-11-30",
+    "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
+   }
+  ],
+  "1472": [
+   {
+    "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
+    "date": "2026-11-30",
+    "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
+   }
+  ],
+  "1473": [
+   {
+    "sha": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
+    "date": "2026-11-30",
+    "subject": "docs: cr-1462/1468/1470/1471/1472 详情日志 + 行程感知调度设计草案入库（cr-1473）——admin 草稿收编 docs/design/platform/：头部补 doc-conventions 三行（性质/状态·cr号/读者）；系统缺「用户在场度」一等公民状态，行程只是输入、可用性是输出，四类断档误诊归因失败；开放决策点待深度分析（不给出实现方案）"
    }
   ]
  }
