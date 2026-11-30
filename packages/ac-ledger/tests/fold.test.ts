@@ -409,13 +409,14 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
 
 
 describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', () => {
-  it('error 行进回放：user 语义位 + wrapper 包裹（曾进入 run 的失败事实不失忆）', () => {
+  it('error 行退出 LLM 回放：结算错误从未进入 run 消息数组（cr-1471）；UI 红条投影另路在场', () => {
     seedV1();
-    const llm = foldLlmReplay(foldSession(ROOT, UUID), AGENT, ROOT, UUID);
-    const err = llm.filter((m) => m.content.includes('工具炸了'));
-    expect(err).toHaveLength(1);
-    expect(err[0]!.role).toBe('user');
-    expect(err[0]!.content).toBe('<system-reminder>工具炸了</system-reminder>');
+    const fold = foldSession(ROOT, UUID);
+    const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
+    expect(llm.some((m) => m.content.includes('工具炸了'))).toBe(false);
+    // UI 面不受影响：fold view 投影仍保留 error 红条（cr-807）
+    const view = foldViewRecords(fold, ROOT, UUID);
+    expect(view.some((r) => r.role === 'error' && r.content === '工具炸了')).toBe(true);
   });
 
   it('wrapper：非 speech 回放统一包裹；存量烘焙行原样放行（不双壳）', () => {

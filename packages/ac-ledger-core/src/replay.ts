@@ -58,10 +58,13 @@ export interface ReplayDecl {
 export const REPLAY_BUILTIN_WORDS: ReadonlySet<string> = new Set(['event', 'error', 'inject', 'segment', 'resume']);
 
 /**
- * 机制 none 词（cr-1111 渲染契约切片 C）：resume 等生命周期通知——**从未
- * 进入过任何 run 的消息数组**（resume 前缀承载的模型事实是 run 自身的
- * 步/inject,经轨迹回放另路在场）,none 档是如实描述而非策略选择。
- * 确定性按词生效（不依赖运行时注册——注册若未装上降级方向会错成
- * wrapper,泄漏进 LLM 回放）。
+ * 机制 none 词：**从未进入过任何 run 的消息数组**的行——none 档是如实
+ * 描述而非策略选择。确定性按词生效（不依赖运行时注册——注册若未装上
+ * 降级方向会错成 wrapper,泄漏进 LLM 回放）。
+ * · resume（cr-1111 渲染契约切片 C）：生命周期通知——resume 前缀承载的
+ *   模型事实是 run 自身的步/inject,经轨迹回放另路在场。
+ * · error（cr-1471）：run 结算错误文本（llm 闸门拒绝/模型调用失败的
+ *   收束侧记录）——被拒 run 零步、模型从未见过该文本；对模型是环境
+ *   噪声（DNS 状态等）。UI 红条（fold view 层 role:'error'）不受影响。
  */
-export const REPLAY_BUILTIN_NONE: ReadonlySet<string> = new Set(['resume']);
+export const REPLAY_BUILTIN_NONE: ReadonlySet<string> = new Set(['resume', 'error']);
