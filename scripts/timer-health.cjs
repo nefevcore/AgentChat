@@ -51,11 +51,31 @@ const since = now - HOURS * 3600e3;
 const TIMER_DIR = path.join(ROOT, 'meta', 'timer');
 
 function psJson(cmd) {
-  const out = cp.execSync('powershell -NoProfile -ExecutionPolicy Bypass -Command "' + cmd + '"', {
+  // 2026-11-30 修复：powershell.exe 重定向到管道时按控制台 OEM 代码页（GBK）输出，
+  // 直接按 utf8 解码会把消息正文打成乱码——PowerTroubleshooter 的 Sleep/Wake 时间串
+  // 里的分隔符被打成 '?'，正则全部落空（实测：3 条事件 t=null，待机窗静默丢失）。
+  const out = cp.execSync('powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;' + cmd + '"', {
     encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 30000, windowsHide: true,
   });
   const j = JSON.parse(out || '[]');
   return Array.isArray(j) ? j : (j ? [j] : []);
+}
+
+/**
+ * 从消息正文抽 ISO 时刻（ms）。容忍 LRM/ZWSP 等不可见字符与编码降级产生的 '?'：
+ * 例 `Sleep Time: ‎2026‎-‎11‎-‎30T05:09:53.231Z`（零宽字符夹在数字间）。
+ */
+function isoStamps(msg) {
+  const out = [];
+  const re = /(\d{4})[^0-9]{0,4}(\d{1,2})[^0-9]{0,4}(\d{1,2})T(\d{2}):(\d{2}):(\d{2})/g;
+  let m;
+  while ((m = re.exec(msg)) !== null) {
+    const iso = m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') +
+      'T' + m[4] + ':' + m[5] + ':' + m[6] + 'Z';
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) out.push(ms);
+  }
+  return out;
 }
 
 /** 电源窗（S3 + S0 合并）；null = 取不到（非 Windows / 事件日志不可读） */
@@ -66,11 +86,12 @@ function sleepWindows() {
   try { // S3 睡眠窗
     const arr = psJson("Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Power-Troubleshooter';StartTime=(Get-Date).AddHours(-" + (HOURS + 2) + ")} -MaxEvents 200 -ErrorAction SilentlyContinue | Select-Object TimeCreated,Message | ConvertTo-Json -Compress");
     for (const it of arr) {
-      const msg = String(it.Message || '').replace(/[\u200e\u200f]/g, '');
-      const t = msg.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/g);
-      if (!t || t.length < 2) continue;
-      const s = Date.parse(t[0] + 'Z');
-      const w = Date.parse(t[1] + 'Z');
+      // 宽松解析：Sleep/Wake 时间串夹着 LRM 等不可见字符（‎），且编码降级时
+      // 分隔符可能变 '?'——只认数字与 T，再拼回 ISO（宁可宽松也不静默丢窗）
+      const t = isoStamps(String(it.Message || ''));
+      if (t.length < 2) continue;
+      const s = t[0];
+      const w = t[1];
       if (Number.isFinite(s) && Number.isFinite(w) && w > s) win.push([s, w]);
     }
     ok = true;
@@ -82,8 +103,15 @@ function sleepWindows() {
       .map((x) => ({ t: Date.parse(String(x.t)), id: Number(x.Id) }))
       .filter((x) => Number.isFinite(x.t))
       .sort((a, b) => a.t - b.t);
+    // 2026-11-30 修复：S0 睡眠的 506/507 是**唤醒时成对补记**（同一秒内 506+507），
+    // 真实睡眠区间不在这一对里。旧实现按「506 开 / 507 关」配对，会被这些成对标记
+    // 错位跨接：实测把 09:55:29→13:09:53（醒着、定时正常触发 29 次）当成待机窗，
+    // 而真正的 13:09:53→22:18:07 待机反而看不见 ⟹ 既误报 SILENT 又可能掩盖真静默。
+    // 修法：先剔除 60s 内的 506/507 对（唤醒标记），只用剩下的孤立事件配对。
+    const isMark = (a) => ev.some((b) => b.id !== a.id && Math.abs(b.t - a.t) < 60e3);
+    const lone = ev.filter((e) => !isMark(e));
     let pend = null;
-    for (const e of ev) {
+    for (const e of lone) {
       if (e.id === 506) pend = pend === null ? e.t : Math.min(pend, e.t);
       else if (e.id === 507 && pend !== null) {
         if (e.t > pend && e.t - pend > 60e3) win.push([pend, e.t]);
