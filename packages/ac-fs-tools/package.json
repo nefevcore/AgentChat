@@ -28,6 +28,7 @@
     "ac-agents": "workspace:*",
     "ac-edit-core": "workspace:*",
     "ac-sandbox-core": "workspace:*",
+    "ac-image-size": "workspace:*",
     "ac-text-budget": "workspace:*",
     "ac-auth-core": "workspace:*",
     "ac-conv-keys": "workspace:*"

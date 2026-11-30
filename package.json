@@ -121,6 +121,7 @@
     "ac-extension-core": "workspace:*",
     "ac-file-snapshots": "workspace:*",
     "ac-fs-search": "workspace:*",
+    "ac-image-size": "workspace:*",
     "ac-fs-tools": "workspace:*",
     "ac-glob-core": "workspace:*",
     "ac-goal": "workspace:*",

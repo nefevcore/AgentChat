@@ -41,17 +41,35 @@ const COMPRESS_MAX_EDGE = 1600;
 /** JPEG 质量档：0.85 视觉近无损，体积约为原图的 5%~15%（拍照兆级图） */
 const COMPRESS_JPEG_QUALITY = 0.85;
 
+/** 图片边长硬限（px）：provider 视觉面统一口径（DeepSeek/GLM 8192）——
+ *  cr-1468 与服务端物化守卫（ac-llm-pool MAX_IMAGE_DIMENSION_PX）同值 */
+const MAX_IMAGE_DIMENSION_PX = 8192;
+
 /**
  * 大图上传前压缩（cr-280）：移动端拍照原图常见 3~12MB，远程链路上行
  * （base64 单帧过 relay）在 15s~120s 超时窗内大概率失败。此处对超过
  * 400KB 的位图解码重采样到约 2MP、JPEG 0.85——典型拍照图压至 200~600KB。
  * 判定按文件名扩展名（isImageRef 同源词表，svg 排除——canvas 栅格化矢量
  * 是降级而非压缩；GIF 排除——多帧动图重编码会丢动画）。
- * 解码/编码失败一律原样返回：压缩是尽力而为的优化，不是上传的前置闸。
+ * cr-1468 补触发维度：字节数判不出「窄而高」的超长截图（文字类 PNG 常
+ * <400KB 但高上万 px）——解码头看边长，任一边超 8192（provider 视觉面
+ * 硬限，超限物化即 400）也进压缩；压缩目标 1600 长边天然低于硬限。
+ * 解码/编码失败一律原样返回：压缩是尽力而为的优化，不是上传的前置闸
+ * （服务端物化层另设守卫兜底）。
  */
 export async function maybeCompressImage(file: File): Promise<File> {
-  if (file.size <= COMPRESS_MIN_BYTES) return file;
   if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return file;
+  if (file.size <= COMPRESS_MIN_BYTES) {
+    // 小字节也可能超边（超长截图形态）——解码头确认边长
+    try {
+      const probe = await createImageBitmap(file);
+      const edge = Math.max(probe.width, probe.height);
+      probe.close();
+      if (edge <= MAX_IMAGE_DIMENSION_PX) return file;
+    } catch {
+      return file; // 解不开（GIF 已被扩展名排除，此处只可能是异常位图）——原样上传
+    }
+  }
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, COMPRESS_MAX_EDGE / Math.max(bitmap.width, bitmap.height));

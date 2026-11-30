@@ -130,6 +130,33 @@ describe('read_image（cr-1352）', () => {
     expect(r.error).toContain('文件不存在');
   });
 
+  it('cr-1468 超 8192px → 源头前置拒注入，错误带尺寸与处置建议', async () => {
+    const root = tmpRoot();
+    // 24 字节合法 PNG 头（IHDR 声明 9000×20000）——注入前只判头，不解码
+    const tall = Buffer.alloc(24);
+    tall.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    tall.writeUInt32BE(9000, 16);
+    tall.writeUInt32BE(20000, 20);
+    fs.writeFileSync(path.join(root, 'tall.png'), tall);
+    // 对照：同头 800×600 正常注入
+    const normal = Buffer.from(tall);
+    normal.writeUInt32BE(800, 16);
+    normal.writeUInt32BE(600, 20);
+    fs.writeFileSync(path.join(root, 'ok.png'), normal);
+    const captured: unknown[] = [];
+    const { ctx } = await boot(root);
+    const loopSvc = ctx.get('agentLoop') as { injectDurable: unknown };
+    (loopSvc as Record<string, unknown>).injectDurable = (_h: string, m: unknown) => { captured.push(m); return true; };
+    const r = await ctx.tools.execute({ name: 'read_image', args: { paths: ['tall.png', 'ok.png'] }, agentId: 'a1', conversationId: 'u~a1' } as never) as { ok: boolean; output?: any; error?: string };
+    expect(r.ok, r.error).toBe(true);
+    expect(r.output?.injected).toBe(1); // 只注入 ok.png
+    expect(captured).toHaveLength(1); // 超限图根本没进注入通道
+    const skipped = String(r.output?.skipped?.[0] ?? '');
+    expect(skipped).toContain('9000×20000');
+    expect(skipped).toContain('8192');
+    expect(skipped).toContain('缩小或分段');
+  });
+
   it('无 run 地址（agentId 缺席）→ 明确错误（注入需要 run 上下文）', async () => {
     const root = tmpRoot();
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');

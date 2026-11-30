@@ -390,6 +390,9 @@ importers:
       ac-harness-tools:
         specifier: workspace:*
         version: link:packages/ac-harness-tools
+      ac-image-size:
+        specifier: workspace:*
+        version: link:packages/ac-image-size
       ac-issue-tools:
         specifier: workspace:*
         version: link:packages/ac-issue-tools
@@ -2857,6 +2860,12 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-image-size:
+    devDependencies:
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-import:
     dependencies:
       ac-agents-core:
@@ -2887,6 +2896,9 @@ importers:
       ac-agents-core:
         specifier: workspace:*
         version: link:../ac-agents-core
+      ac-core-utils:
+        specifier: workspace:*
+        version: link:../ac-core-utils
       ac-envelope-core:
         specifier: workspace:*
         version: link:../ac-envelope-core
@@ -3028,6 +3040,9 @@ importers:
       ac-gemini-completions:
         specifier: workspace:*
         version: link:../ac-gemini-completions
+      ac-image-size:
+        specifier: workspace:*
+        version: link:../ac-image-size
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm

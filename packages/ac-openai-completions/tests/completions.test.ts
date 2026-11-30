@@ -312,6 +312,71 @@ describe('attachments 物化（多模态传输边界）', () => {
     expect(Array.isArray(byPrefix[0].content)).toBe(true);
   });
 
+  it('cr-1472 自愈：带媒体 400 → 降级剔除媒体重试成功；后续轮次直接跳过坏引用', async () => {
+    const bodies: any[] = [];
+    let n = 0;
+    const client = new OpenAICompletions({
+      visionModels: ['v'],
+      resolveMedia: async (ref) => `data:image/png;base64,${ref}`,
+      fetchImpl: (async (_u: any, init: any) => {
+        bodies.push(JSON.parse(init.body));
+        n += 1;
+        // 第 1 次（带图）400；第 2 次（已降级）成功；第 3 次起成功
+        return n === 1 ? new Response('image rejected', { status: 400 }) : sseResponse(['[DONE]']);
+      }) as unknown as typeof fetch,
+    });
+    const msgs = [{ role: 'user' as const, content: 'q', attachments: [{ kind: 'image' as const, ref: 'files/a/_tmp/x.png', filename: 'x.png' }] }];
+    await client.chat({ model: 'v', messages: msgs as any });
+    // 第 1 次带图（image_url 块），第 2 次降级（占位文本）
+    expect(Array.isArray(bodies[0].messages[0].content)).toBe(true);
+    expect(JSON.stringify(bodies[1].messages[0].content)).toContain('已跳过');
+    // 后续轮次：坏引用不再进体（只剩跳过说明，不再发 image_url 块）
+    await client.chat({ model: 'v', messages: msgs as any });
+    expect(JSON.stringify(bodies[2].messages[0].content)).not.toContain('image_url');
+    expect(JSON.stringify(bodies[2].messages[0].content)).toContain('已跳过');
+  });
+
+  it('cr-1472 自愈：降级重试仍 400 → 撤回标记并如实抛原错（媒体非成因）', async () => {
+    let n = 0;
+    const bodies: any[] = [];
+    const client = new OpenAICompletions({
+      visionModels: ['v'],
+      resolveMedia: async (ref) => `data:image/png;base64,${ref}`,
+      fetchImpl: (async (_u: any, init: any) => {
+        bodies.push(JSON.parse(init.body));
+        n += 1;
+        return new Response('still bad', { status: 400 });
+      }) as unknown as typeof fetch,
+    });
+    const msgs = [{ role: 'user' as const, content: 'q', attachments: [{ kind: 'image' as const, ref: 'files/a/_tmp/y.png' }] }];
+    await expect(client.chat({ model: 'v', messages: msgs as any })).rejects.toThrow(/400/);
+    expect(n).toBe(2); // 原始 + 一次降级重试
+    // 标记已撤回：下一次仍带图（不当成坏引用永久丢弃）
+    await client.chat({ model: 'v', messages: msgs as any }).catch(() => undefined);
+    expect(JSON.stringify(bodies[2].messages[0].content)).toContain('image_url');
+  });
+
+  it('cr-1472 自愈：无媒体的 400 不触发降级重试（只发一次）', async () => {
+    let n = 0;
+    const client = new OpenAICompletions({
+      visionModels: ['v'],
+      fetchImpl: (async () => { n += 1; return new Response('bad', { status: 400 }); }) as unknown as typeof fetch,
+    });
+    await expect(client.chat({ model: 'v', messages: [{ role: 'user', content: 'q' }] as any })).rejects.toThrow(/400/);
+    expect(n).toBe(1);
+  });
+
+  it('cr-1470 文件附件物化失败 → 同款不可用文案（毒化会话治理：不重试表述）', async () => {
+    const messages = await bodyMessagesOf(
+      { visionModels: ['vision-x'], resolveMedia: async () => undefined }, // resolver 拒物化（超限/失效同路径）
+      [{ role: 'user', content: '查', attachments: [{ kind: 'file', ref: 'files/gone.pdf', filename: 'gone.pdf' }] }],
+    );
+    expect(messages[0].content).toEqual([
+      { type: 'text', text: '查' },
+      { type: 'text', text: '[文件不可用（文件缺失或超限，重试无意义）: gone.pdf]' },
+    ]);
+  });
+
   it('物化失败（无 resolver / ref 缺文件）→ 降级文本占位块，不炸请求', async () => {
     const messages = await bodyMessagesOf(
       { visionModels: ['vision-x'] }, // 无 resolveMedia
@@ -319,7 +384,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     );
     expect(messages[0].content).toEqual([
       { type: 'text', text: '看' },
-      { type: 'text', text: '[图片无法加载: gone.png]' },
+      { type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义）: gone.png]' },
     ]);
   });
 

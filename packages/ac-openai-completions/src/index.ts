@@ -207,6 +207,13 @@ export class OpenAICompletions {
   private readonly resolveMediaImpl: CompletionsOptions['resolveMedia'];
   private readonly api: 'completions' | 'responses';
   private readonly controllers = new Set<AbortController>();
+  /**
+   * 已知会触发 provider 拒绝（400）的媒体引用（cr-1472）：带媒体的请求被
+   * 400 后降级重试成功，即坐实这些 ref 是成因——记下来，后续轮次直接跳过
+   *（不再每轮重复一次注定失败的重试）。实例生命周期 = 连接生命周期
+   *（与 resolver LRU 同款）。
+   */
+  private readonly badMediaRefs = new Set<string>();
   private closed = false;
 
   constructor(options: CompletionsOptions = {}) {
@@ -235,7 +242,8 @@ export class OpenAICompletions {
     // attachments 是传输层键（同 api_key 纪律）：构造请求体前物化/剥离；
     // 思考字段同边界翻译（cr-294 KV 边界修复）：中立 reasoning → 端点家族
     // wire 形态（DeepSeek reasoning_content / GLM thinking / 其余剥掉）
-    const rawMessages = await this.materializeMessages(model, params.messages, signal);
+    const mediaRefs: string[] = [];
+    const rawMessages = await this.materializeMessages(model, params.messages, signal, mediaRefs);
     const messages = rawMessages.map((m) => normalizeAssistantMessage(m, thinkingWireForm(this.baseUrl, model)));
     const controller = new AbortController();
     this.controllers.add(controller);
@@ -282,17 +290,23 @@ export class OpenAICompletions {
       });
     try {
       armProgressTimeout();
-      const body: Record<string, unknown> = useResponses
-        ? buildResponsesBody(stripTransportKeys(bodyParams), messages, model)
-        : {
-            stream: true,
-            stream_options: { include_usage: true },
-            ...stripTransportKeys(bodyParams),
-            messages,
-            model,
-          };
+      const buildBody = (msgs: CompletionsMessage[]): Record<string, unknown> =>
+        useResponses
+          ? buildResponsesBody(stripTransportKeys(bodyParams), msgs, model)
+          : {
+              stream: true,
+              stream_options: { include_usage: true },
+              ...stripTransportKeys(bodyParams),
+              messages: msgs,
+              model,
+            };
+      const body = buildBody(messages);
       let response = await doFetch(body);
-      // OpenAI 推理系模型（o1/o3/gpt-5 等）拒收 max_tokens，400 指误改用
+      // 400 一次性处置（按序）：① max_tokens 改名（推理系模型指误）；
+      // ② 媒体降级重试（cr-1472）。两路径都需要响应体文案 → 只读一次。
+      let errText: string | undefined;
+      if (response.status === 400) errText = await response.text().catch(() => '');
+      // ① OpenAI 推理系模型（o1/o3/gpt-5 等）拒收 max_tokens，400 指误改用
       // max_completion_tokens——DSH/pi-ai 按 profile 声明 maxTokensFields 的
       // 响应式等价物：仅当端点明确回这条指误且请求确带 max_tokens 才改名
       // 重试一次（宽容端点 DeepSeek/GLM 零影响）；重试仍失败如实抛终错。
@@ -300,19 +314,41 @@ export class OpenAICompletions {
       if (
         !useResponses &&
         response.status === 400 &&
+        errText !== undefined &&
         bodyParams.max_tokens !== undefined &&
-        bodyParams.max_completion_tokens === undefined
+        bodyParams.max_completion_tokens === undefined &&
+        isMaxTokensRenameHint(errText)
       ) {
-        const errText = await response.text().catch(() => '');
-        if (isMaxTokensRenameHint(errText)) {
-          const { max_tokens, ...rest } = body;
-          response = await doFetch({ ...rest, max_completion_tokens: max_tokens });
-          if (!response.ok) throw await httpError(response);
+        const { max_tokens, ...rest } = body;
+        response = await doFetch({ ...rest, max_completion_tokens: max_tokens });
+        // 改名后仍 400 → 可能是媒体问题：刷新文案供下方 ② 判定
+        errText = response.status === 400 ? await response.text().catch(() => '') : undefined;
+      }
+      if (!response.ok && response.status === 400 && mediaRefs.length > 0 && errText !== undefined) {
+        // ② 媒体降级自愈（cr-1472）：带媒体的请求被 400 = 「这张图这轮发不
+        // 出去」的强信号。若就此抛出，坏引用留在账本里 → 每轮回放重发 →
+        // 会话永久无法完成任何请求（毒化）。降级剔除媒体重试一次：成功即
+        // 坐实 ref 为成因 → 记入 badMediaRefs，后续轮次直接跳过；仍失败则
+        // 撤回标记（媒体不是成因）并如实抛**初始**错误（保住现场诊断）。
+        for (const ref of mediaRefs) this.badMediaRefs.add(ref);
+        const retryMessages = (await this.materializeMessages(model, params.messages, signal))
+          .map((m) => normalizeAssistantMessage(m, thinkingWireForm(this.baseUrl, model)));
+        const retry = await doFetch(buildBody(retryMessages));
+        if (retry.ok) {
+          response = retry;
         } else {
-          throw new Error(`LLM HTTP ${response.status}: ${errText.slice(0, 500)}`);
+          for (const ref of mediaRefs) this.badMediaRefs.delete(ref);
+          throw new LlmHttpError(response.status, `LLM HTTP ${response.status}: ${errText.slice(0, 500)}`, parseRetryAfter(response.headers.get('retry-after')));
         }
       }
-      if (!response.ok) throw await httpError(response);
+      // 已消费响应体文案的路径（400 处置）不能二次 read——用已读文案
+      // 重建同构 LlmHttpError（status/kind/Retry-After 结构保留，ac-llm 判类不变）
+      if (!response.ok) {
+        if (response.status === 400 && errText !== undefined) {
+          throw new LlmHttpError(400, `LLM HTTP 400: ${errText.slice(0, 500)}`, parseRetryAfter(response.headers.get('retry-after')));
+        }
+        throw await httpError(response);
+      }
       if (!response.body) throw new Error('LLM 响应缺少 body');
       armProgressTimeout(); // 响应头到达 = 进展（刷新至流静默窗口）
       const mapEvent = useResponses ? createResponsesChunkMapper() : null;
@@ -351,6 +387,8 @@ export class OpenAICompletions {
     model: string | undefined,
     messages: CompletionsMessage[],
     signal?: AbortSignal,
+    /** 出参：本次真正进体的媒体 ref（cr-1472 失败归因用） */
+    mediaRefsOut?: string[],
   ): Promise<CompletionsMessage[]> {
     if (!messages.some((m) => Array.isArray(m.attachments) && m.attachments.length > 0)) {
       return messages;
@@ -371,14 +409,17 @@ export class OpenAICompletions {
         out.push(rest); // 剥离路径：content 原样（[附件] 路径文本行兜底）
         continue;
       }
-      let overflow = atts.length > MAX_ATTACHMENTS_PER_MESSAGE ? atts.length - MAX_ATTACHMENTS_PER_MESSAGE : 0;
+      // cr-1472：已知坏引用直接跳过（此前已坐实触发 provider 400）
+      const bad = atts.filter((a) => this.badMediaRefs.has(a.ref));
+      const usable = atts.filter((a) => !this.badMediaRefs.has(a.ref));
+      let overflow = usable.length > MAX_ATTACHMENTS_PER_MESSAGE ? usable.length - MAX_ATTACHMENTS_PER_MESSAGE : 0;
       const blocks: CompletionsContentPart[] = [];
       if (typeof rest.content === 'string' && rest.content !== '') {
         blocks.push({ type: 'text', text: rest.content });
       }
       let mediaBytes = 0;
       const kept: CompletionsAttachment[] = [];
-      for (const a of atts.slice(0, MAX_ATTACHMENTS_PER_MESSAGE)) {
+      for (const a of usable.slice(0, MAX_ATTACHMENTS_PER_MESSAGE)) {
         const url = /^https?:\/\//i.test(a.ref) ? a.ref : await this.resolveMediaRef(a.ref, signal);
         const size = url !== undefined ? url.length : 0; // data: URL ≈ base64 后字节
         if (mediaBytes + size > MAX_MATERIALIZED_MEDIA_BYTES) {
@@ -390,6 +431,13 @@ export class OpenAICompletions {
       }
       for (const a of kept) {
         blocks.push(await this.materializeAttachment(a, signal));
+        if (mediaRefsOut !== undefined) mediaRefsOut.push(a.ref);
+      }
+      if (bad.length > 0) {
+        blocks.push({
+          type: 'text',
+          text: `[${bad.length} 个附件已跳过（此前发送被 provider 拒绝，改用文本占位）: ${bad.map((a) => a.filename ?? a.ref).join('、')}]`,
+        });
       }
       if (overflow > 0) {
         blocks.push({ type: 'text', text: `[其余 ${overflow} 个附件未发送（超出单条 ${MAX_ATTACHMENTS_PER_MESSAGE} 上限）]` });
@@ -397,6 +445,18 @@ export class OpenAICompletions {
       out.push(blocks.length > 0 ? { ...rest, content: blocks } : rest);
     }
     return out;
+  }
+
+  /**
+   * 物化失败降级文案（cr-1470）：「无法加载」读作瞬时故障——模型会反复
+   * 重试读取；事实是文件缺失/越界/超限（workspace 物化 resolver 只在拿
+   * 得到文件时才返回值），重试无意义。降级块写成不可重试事实 + 处置指
+   * 引，失效附件不再毒化回放上下文（每轮重放都降级为同一句陈述，模型
+   * 读到即「翻页继续」而非「修它」）。
+   */
+  private unavailableText(kindLabel: string, a: CompletionsAttachment): string {
+    const name = a.filename ?? a.ref;
+    return `[${kindLabel}不可用（文件缺失或超限，重试无意义）: ${name}]`;
   }
 
   /** 单附件物化（失败 → 降级文本占位块，不炸整轮请求） */
@@ -409,7 +469,7 @@ export class OpenAICompletions {
       const url = isHttp ? a.ref : await this.resolveMediaRef(a.ref, signal);
       return url !== undefined
         ? { type: 'image_url', image_url: { url, ...(a.detail ? { detail: a.detail } : {}) } }
-        : { type: 'text', text: `[图片无法加载: ${a.filename ?? a.ref}]` };
+        : { type: 'text', text: this.unavailableText('图片', a) };
     }
     if (a.kind === 'video') {
       // GLM video_url 仅收 URL（≤200M 的 mp4/mkv/mov）；workspace 引用
@@ -425,7 +485,7 @@ export class OpenAICompletions {
     const data = await this.resolveMediaRef(a.ref, signal);
     return data !== undefined
       ? { type: 'file', file: { file_data: data, ...(a.filename ? { filename: a.filename } : {}) } }
-      : { type: 'text', text: `[文件无法加载: ${a.filename ?? a.ref}]` };
+      : { type: 'text', text: this.unavailableText('文件', a) };
   }
 
   /** 媒体引用解析（未注入/抛错 → undefined = 降级占位） */

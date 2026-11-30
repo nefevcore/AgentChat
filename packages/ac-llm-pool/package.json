@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "ac-llm": "workspace:*",
+    "ac-image-size": "workspace:*",
     "ac-anthropic-completions": "workspace:*",
     "ac-gemini-completions": "workspace:*",
     "ac-ollama-completions": "workspace:*",

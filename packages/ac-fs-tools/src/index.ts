@@ -36,12 +36,29 @@ import type { AgentConfig } from 'ac-agents';
 import { applyEditBatch, countLineChanges, withFileMutationQueue } from 'ac-edit-core';
 import { estimateTokens, safeClipByTokens } from 'ac-text-budget';
 import { runAddress } from 'ac-conv-keys';
+import { imageDimensionsOf } from 'ac-image-size'; // cr-1468：读图前尺寸前置判定（与物化守卫同源）
 import { displayEol, writeEol } from './eol.ts';
 
 export type FsToolsRowOptions = SandboxResolverOptions & DenyRowOptions;
 
 /** read 输出的 token 预算（防大文件撑爆上下文；超出安全截断并标注） */
 const READ_TOKEN_BUDGET = 24000;
+
+/** 图片边长硬限（px）：provider 视觉面统一口径（DeepSeek/GLM 8192）——
+ *  cr-1468 与 ac-llm-pool 物化守同一值；read_image 源头前置判 */
+const MAX_IMAGE_DIMENSION_PX = 8192;
+
+/** 只读文件头部（≤limit 字节）：头解析判尺寸不解码像素，不必全读大图 */
+function readFileHead(file: string, size: number, limit: number): Buffer {
+  const buf = Buffer.alloc(Math.min(size, limit));
+  const fd = fs.openSync(file, 'r');
+  try {
+    fs.readSync(fd, buf, 0, buf.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return buf;
+}
 
 /** 兼容旧 camelCase 入参的兜底读取 */
 function runAddressOf(call: { agentId?: string; conversationId?: string }): string | undefined {
@@ -277,7 +294,7 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
   ctx.tools.register({
     name: 'read_image',
     description:
-      '读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:"injected" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。',
+      '读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:"injected" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）；宽或高超 8192px 的图会被拒物化为文本占位（provider 硬限，cr-1468）——超长截图请先缩小或分段。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。',
     parameters: {
       type: 'object',
       properties: {
@@ -330,6 +347,14 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
             ws.resolveFile(file);
           } catch {
             errors.push(raw + ': 图片在 workspace 范围外（媒体物化仅限工作区目录内；请把图片复制到工作区后重试）');
+            continue;
+          }
+          // cr-1468：源头可判即前置判——超 8192px 的图注入后必被物化层拒
+          // （provider 视觉面硬限），此处直接给出可操作原因，模型不必等
+          // 到「图片无法加载」的含糊降级再猜
+          const dims = imageDimensionsOf(readFileHead(file, stat.size, 64 * 1024));
+          if (dims !== undefined && Math.max(dims.width, dims.height) > MAX_IMAGE_DIMENSION_PX) {
+            errors.push(raw + ': 图片 ' + dims.width + '×' + dims.height + ' 超出 ' + MAX_IMAGE_DIMENSION_PX + 'px 硬限（provider 视觉面）——请缩小或分段后再注入');
             continue;
           }
           images.push({ ref: file, mime, size: stat.size, name: path.basename(file) });

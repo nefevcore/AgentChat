@@ -292,7 +292,50 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
         messages: [{ role: 'user', content: 'q', attachments: [{ kind: 'image', ref: 'files/user/_tmp/bad.exe', filename: 'bad.exe' }] }],
       }).catch(() => undefined);
       const b4 = bodies[3].messages[0].content as any[];
-      expect(b4[1]).toEqual({ type: 'text', text: '[图片无法加载: bad.exe]' });
+      expect(b4[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义）: bad.exe]' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('cr-1468 尺寸守卫：超 8192px 图拒物化 → 降级占位；正常尺寸照常物化', async () => {
+    // 24 字节合法 PNG 头（IHDR 声明 9000×14000）——物化只看头不看像素数据
+    const oversize = Buffer.alloc(24);
+    oversize.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    oversize.writeUInt32BE(9000, 16);
+    oversize.writeUInt32BE(14000, 20);
+    const root = tmpRoot({
+      myds: { base_url: 'https://a/v1', models: ['v-1'], visionModels: ['v-1'] },
+    });
+    const { ctx } = await bootWithWorkspace(root);
+    fs.mkdirSync(path.join(root, 'files/user/_tmp'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'files/user/_tmp/tall.png'), oversize);
+    // 同头但 800×600（不超限——对照组，走正常物化）
+    const normal = Buffer.from(oversize);
+    normal.writeUInt32BE(800, 16);
+    normal.writeUInt32BE(600, 20);
+    fs.writeFileSync(path.join(root, 'files/user/_tmp/normal.png'), normal);
+
+    const bodies: any[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: any, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response('stub', { status: 404 });
+    }) as unknown as typeof fetch;
+    try {
+      await ctx.llm.chat({
+        model: 'v-1',
+        messages: [{ role: 'user', content: 'q', attachments: [{ kind: 'image', ref: 'files/user/_tmp/tall.png', filename: 'tall.png' }] }],
+      }).catch(() => undefined);
+      const tall = bodies[0].messages[0].content as any[];
+      expect(tall[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义）: tall.png]' });
+
+      await ctx.llm.chat({
+        model: 'v-1',
+        messages: [{ role: 'user', content: 'q', attachments: [{ kind: 'image', ref: 'files/user/_tmp/normal.png', filename: 'normal.png' }] }],
+      }).catch(() => undefined);
+      const okUrl = (bodies[1].messages[0].content as any[])[1].image_url.url as string;
+      expect(okUrl).toMatch(/^data:image\/png;base64,/);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -540,7 +583,7 @@ describe('协议多态（cr-39：protocol 字段 + PROTOCOLS 注册表）', () =
 });
 
 // cr-1280：能力缺口可观测化——此前「服务缺 resolveFile」与「文件不可物化」
-// 同形静默 undefined，图片全域降级 `[图片无法加载: …]` 却零日志线索
+// 同形静默 undefined，图片全域降级 `[图片不可用: …]` 却零日志线索
 //（cr-1279 第三处断点即此）。告警按 resolver 实例去重（逐 ref 报会刷屏）。
 describe('媒体物化能力缺口告警（cr-1280）', () => {
   it('ctx.workspace 缺 resolveFile：首次物化 warn 一次，后续带图轮不再刷屏', async () => {

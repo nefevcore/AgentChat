@@ -1,0 +1,17 @@
+{
+  "name": "ac-image-size",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "位图头解析纯库（PNG/JPEG/GIF/WebP 宽高）：LLM 媒体物化尺寸守卫与客户端压缩像素触发共用单源（cr-1468）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

@@ -29,6 +29,7 @@ import { registerCredentialsInjection } from './credentials.ts';
 import { resolveSessionHeader, registerSessionAffinityInjection } from './session-affinity.ts';
 import type { LlmProvider, LlmRegisterMeta as LlmRegisterMetaShape, LlmPoolEntry } from 'ac-llm'; // ctx.llm 服务类型 + PROTOCOLS 工厂/metaOf 形状 + 池条目形状（cr-319 池词汇归位；type-only）
 import { normalizePoolModels } from 'ac-llm'; // models 宽容归一（desiredProviders 读侧；cr-319 归位 owning 包）
+import { imageDimensionsOf } from 'ac-image-size'; // 位图头解析（cr-1468 尺寸守卫）
 import type {} from 'ac-config'; // ctx.config 服务类型增强（type-only）
 
 export const name = 'ac-llm-pool';
@@ -231,11 +232,32 @@ const MEDIA_MIME: Partial<Record<string, string>> = {
 const MEDIA_CACHE_MAX_ENTRIES = 24;
 
 /**
+ * 图片物化像素上限（cr-1468）：宽/高各 ≤8192px——DeepSeek/GLM 视觉面硬限，
+ * 超限即 400「The image is too large to process」且失败消息已落账本 → 每
+ * 轮回放都带毒图，会话被毒化。超限图拒物化（warn + 降级文本占位，模型
+ * 收到可读说明而非整轮请求炸 400）。非图片（pdf/文档）不适用；头解析
+ * 失败（截断/损坏）不在阈值内——走既有降级，不新增失败面。
+ */
+const MAX_IMAGE_DIMENSION_PX = 8192;
+
+/** 只读文件头部（≤limit 字节）：头解析判尺寸不解码像素，不必全读大图 */
+async function readFileHead(file: string, limit: number): Promise<Buffer> {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(limit);
+    const { bytesRead } = await fh.read(buf, 0, limit, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
  * 媒体引用物化器（多模态一期 + M4 LRU 缓存）：workspace 相对路径 →
  * data: base64 URL。文件读取走 workspace 服务方法（resolveFile，
  * owning 域，无越权读）；服务缺席/文件缺失/读取失败/扩展名不在
- * MIME 表 → undefined（适配层降级文本占位）。http(s) 引用不经此
- * （适配层直传）。
+ * MIME 表/图片超像素硬限（cr-1468）→ undefined（适配层降级文本占
+ * 位）。http(s) 引用不经此（适配层直传）。
  * 缓存键 = ref；新鲜度 = stat(mtimeMs+size)——文件被覆写即失效重物化，
  * 同图跨轮回放命中缓存免重复读盘+编码。每条连接一个 resolver 实例
  * （工厂闭包），缓存随 provider 实例生命周期（注销 close 即回收）。
@@ -244,6 +266,10 @@ function workspaceMediaResolver(ctx: Context): (ref: string) => Promise<string |
   const cache = new Map<string, { mtimeMs: number; size: number; url: string }>();
   /** 能力缺口告警只报一次（本 resolver = 一条连接，实例级去重） */
   let capabilityWarned = false;
+  /** 超尺寸告警只报一次（cr-1468；同款实例级去重） */
+  let oversizeWarned = false;
+  /** 引用失效告警只报一次（cr-1470：失效附件每轮回放静默降级——留线索） */
+  let missingWarned = false;
   return async (ref: string) => {
     const ws = ctx.get('workspace', false) as
       | { resolveFile?(relPath: string): string }
@@ -267,6 +293,16 @@ function workspaceMediaResolver(ctx: Context): (ref: string) => Promise<string |
       file = ws.resolveFile(ref);
       stat = fs.statSync(file);
     } catch {
+      // cr-1470：失效引用（文件删除/越界——入站图 24h 保留期即常态源）
+      // 每轮回放都走到这里，静默无痕。降级占位已是正确容错，但补一条
+      // 去重 warn 让「会话为何看不到图」可诊断。
+      if (!missingWarned) {
+        missingWarned = true;
+        ctx.logger.warn(
+          '[llm-pool] 媒体引用不可物化（%C）——附件将降级为不可用占位（失效引用每轮回放同款降级；入站图保留期 24h）',
+          ref,
+        );
+      }
       return undefined;
     }
     const mime = MEDIA_MIME[extname(file).toLowerCase()];
@@ -276,6 +312,29 @@ function workspaceMediaResolver(ctx: Context): (ref: string) => Promise<string |
       cache.delete(ref);
       cache.set(ref, hit); // LRU 续期
       return hit.url;
+    }
+    // cr-1468 尺寸守卫：超限图拒物化（warn 一次 + 降级文本占位——模型
+    // 收到可读说明而非整轮 400）。已落账本的毒图同路径救治：回放每轮
+    // 都经此，拒物化后会话即可继续。只读头 ≤64KB 判尺寸，超限连全读都
+    // 省掉（大图几十 MB，白读不划算）。
+    if (mime.startsWith('image/')) {
+      let head: Buffer | undefined;
+      try {
+        head = await readFileHead(file, 64 * 1024);
+      } catch {
+        return undefined; // 读头失败（中途删除/权限）——与全读失败同款降级
+      }
+      const dims = imageDimensionsOf(head);
+      if (dims !== undefined && Math.max(dims.width, dims.height) > MAX_IMAGE_DIMENSION_PX) {
+        if (!oversizeWarned) {
+          oversizeWarned = true;
+          ctx.logger.warn(
+            '[llm-pool] 图片超 8192px 拒物化（%C × %C，ref %C）——provider 视觉面硬限，物化即 400 毒会话；降级文本占位',
+            dims.width, dims.height, ref,
+          );
+        }
+        return undefined;
+      }
     }
     try {
       const data = await fs.promises.readFile(file);
