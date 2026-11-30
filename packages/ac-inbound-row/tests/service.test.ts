@@ -2329,3 +2329,106 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1466 未送达出向：拒收留痕 + 下一条入站补发', () => {
+  function outboundRows(conv: string): Array<{ payload: { part?: number } }> {
+    const f = path.join(ROOT, 'reception', 'delegations', conv, 'messages.jsonl');
+    if (!fs.existsSync(f)) return [];
+    return fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.payload?.direction === 'out');
+  }
+  async function settle(h: Harness, text: string, run = 'run-r'): Promise<void> {
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: h.svc.pairingOf('qqb-m-1')!.conversationId, run, meta: { inboundRequestId: 'qqb-m-1' } }] } } });
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: h.svc.pairingOf('qqb-m-1')!.conversationId, run, text }] } } });
+    await new Promise((r) => setTimeout(r, 80));
+  }
+
+  it('终稿被拒 → 条目带 undelivered（正文 + 原因）；该用户新消息到达 → 用新 msgRef 补发「【补发】」→ sent 且 undelivered 清', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'm-1' }));
+      await new Promise((r) => setTimeout(r, 50));
+      h.adapter.rejectWith = 'sendC2C 400 msg id expired';
+      await settle(h, '这是回复');
+      const rec = h.svc.pairingOf('qqb-m-1')!;
+      expect(rec.status).toBe('completed');
+      // 原因 = sendParts 包装文（通道/片序 + 平台原文）——比裸适配器文案更可定位
+      expect(rec.undelivered).toEqual({ text: '这是回复', error: '通道 qq 发送第 1/1 片被拒：sendC2C 400 msg id expired', at: expect.any(Number) });
+      // 平台恢复 + 用户发来新消息（新鲜被动锚）
+      h.adapter.rejectWith = null;
+      const before = h.adapter.sent.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '在吗' }));
+      await new Promise((r) => setTimeout(r, 80));
+      const flushed = h.adapter.sent.slice(before);
+      expect(flushed).toHaveLength(1);
+      expect(flushed[0]!.text).toContain('【补发】');
+      expect(flushed[0]!.text).toContain('这是回复');
+      expect(flushed[0]!.msgRef).toBe('m-2'); // 用新锚——不再走主动消息
+      expect(flushed[0]!.to).toBe('u1');
+      const after = h.svc.pairingOf('qqb-m-1')!;
+      expect(after.status).toBe('sent');
+      expect(after.undelivered).toBeUndefined();
+      // 出向账：补发片记账（trigger = 原 requestId）
+      expect(outboundRows(after.conversationId)).toHaveLength(1);
+      // 本条新消息照常登记投递（补发不影响判定）
+      expect(h.svc.pairingOf('qqb-m-2')?.status).toBe('pending');
+    } finally { await h.dispose(); }
+  });
+
+  it('补发再被拒 → 条目仍带 undelivered（原因刷新），不重复轰炸；恢复后再补发', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'm-1' }));
+      await new Promise((r) => setTimeout(r, 50));
+      h.adapter.rejectWith = 'sendC2C 400';
+      await settle(h, '第一次');
+      h.adapter.rejectWith = 'sendC2C 429 quota';
+      const before = h.adapter.sent.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '在吗' }));
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.slice(before)).toHaveLength(1); // 只试了一次（不循环重试）
+      const rec = h.svc.pairingOf('qqb-m-1')!;
+      expect(rec.status).toBe('completed');
+      expect(rec.undelivered?.error).toBe('通道 qq 发送第 1/1 片被拒：sendC2C 429 quota');
+      expect(outboundRows(rec.conversationId)).toHaveLength(0); // 没发出去 = 不记
+      h.adapter.rejectWith = null;
+      h.adapter.onMessage!(MSG({ msgId: 'm-3', text: '还在吗' }));
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('sent');
+      expect(h.svc.pairingOf('qqb-m-1')?.undelivered).toBeUndefined();
+    } finally { await h.dispose(); }
+  });
+
+  it('过期告知被拒 → 条目带 undelivered；下一条入站补发后清', async () => {
+    const h = await boot({ receptionTimeoutMs: 1 });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'e1' }));
+      await new Promise((r) => setTimeout(r, 60));
+      h.adapter.rejectWith = 'sendC2C 400';
+      (h.svc as unknown as { sweepExpired(): void }).sweepExpired();
+      await new Promise((r) => setTimeout(r, 40));
+      const rec = h.svc.pairingOf('qqb-e1')!;
+      expect(rec.status).toBe('expired');
+      expect(rec.undelivered?.error).toContain('sendC2C 400');
+      expect(rec.undelivered?.text).toContain('超时');
+      h.adapter.rejectWith = null;
+      h.adapter.onMessage!(MSG({ msgId: 'e9', text: '继续' }));
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.svc.pairingOf('qqb-e1')?.undelivered).toBeUndefined();
+      expect(h.svc.pairingOf('qqb-e1')?.status).toBe('expired'); // 状态语义不变
+      expect(h.adapter.sent.at(-1)?.text).toContain('超时');
+    } finally { await h.dispose(); }
+  });
+
+  it('undelivered 随配对表持久化（重启不丢待补发事实）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'm-1' }));
+      await new Promise((r) => setTimeout(r, 50));
+      h.adapter.rejectWith = 'sendC2C 400';
+      await settle(h, '持久化我');
+      const table = h.svc.pairings(); // toJSON 投影
+      const row = table.find((p) => p.requestId === 'qqb-m-1')!;
+      expect(row.undelivered?.text).toBe('持久化我');
+    } finally { await h.dispose(); }
+  });
+});

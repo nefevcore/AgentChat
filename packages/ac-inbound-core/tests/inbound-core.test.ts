@@ -393,3 +393,57 @@ describe('cr-1455 批次收口（同 run 多条 pending 一并 completed）', ()
     expect(out!.batchClosed).toBeUndefined();
   });
 });
+
+describe('cr-1466 未送达出向（undelivered）：登记 / 按来源检索 / 持久化', () => {
+  it('markUndelivered 落在条目上（状态不变）；undeliveredFor 按 (channel, openid) 升序；clear 后消失', () => {
+    const t = newTable();
+    t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'b', source: SRC2, conversationId: 'conv-a' });
+    t.register({ requestId: 'c', source: { channel: 'qq', openid: 'other', msgRef: 'm-3' }, conversationId: 'conv-a' });
+    t.settleRun({ conversationId: 'conv-a', runId: 'run-X', text: '' }); // 未绑 run：无效果（仅为可读性）
+    t.markUndelivered('a', '回复 a', '拒 1');
+    tick(5);
+    t.markUndelivered('b', '回复 b', '拒 2');
+    tick(5);
+    t.markUndelivered('c', '回复 c', '拒 3');
+    expect(t.get('a')?.status).toBe('pending'); // 状态语义不变——送达与否由 undelivered 单独承载
+    expect(t.get('a')?.undelivered).toEqual({ text: '回复 a', error: '拒 1', at: expect.any(Number) });
+    expect(t.undeliveredFor('qq', 'op1').map((r) => r.requestId)).toEqual(['a', 'b']); // 不串用户
+    expect(t.undeliveredFor('qq', 'other').map((r) => r.requestId)).toEqual(['c']);
+    t.clearUndelivered('a');
+    expect(t.get('a')?.undelivered).toBeUndefined();
+    expect(t.undeliveredFor('qq', 'op1').map((r) => r.requestId)).toEqual(['b']);
+  });
+
+  it('随表持久化：toJSON → fromJSON 往返保留 undelivered；坏形状丢弃不抛', () => {
+    const t = newTable();
+    t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
+    t.markUndelivered('a', '回复 a', '拒 1');
+    const json = JSON.parse(JSON.stringify(t.toJSON())) as Array<Record<string, unknown>>;
+    const back = PairingTable.fromJSON(json);
+    expect(back.get('a')?.undelivered).toEqual(t.get('a')?.undelivered);
+    // 坏形状：不抛、视为无
+    const bad = PairingTable.fromJSON([{ ...json[0], undelivered: { text: 1 } }]);
+    expect(bad.get('a')?.undelivered).toBeUndefined();
+  });
+
+  it('cr-1466：带 undelivered 的条目不随终态留痕期裁剪（裁掉 = 补发机会消失）；补发清除后照常裁', () => {
+    const t = newTable();
+    t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'b', source: SRC, conversationId: 'conv-a' });
+    // 两条都推到 completed（bindRun + settleRun）
+    t.bindRun({ conversationId: 'conv-a', requestId: 'a', runId: 'run-A' });
+    t.settleRun({ conversationId: 'conv-a', runId: 'run-A', text: '回复 a' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'b', runId: 'run-B' });
+    t.settleRun({ conversationId: 'conv-a', runId: 'run-B', text: '回复 b' });
+    t.markUndelivered('a', '回复 a', '拒');
+    tick(10);
+    t.markSent('b');
+    tick(100_000);
+    expect(t.prune(1_000)).toBe(1); // 只裁已送达的 b
+    expect(t.get('a')?.undelivered).toBeDefined();
+    expect(t.get('b')).toBeUndefined();
+    t.clearUndelivered('a');
+    expect(t.prune(1_000)).toBe(1); // 清除后照常裁
+  });
+});

@@ -121,6 +121,14 @@ export interface PairingRecord {
   settledAt?: number;
   sentAt?: number;
   expiredAt?: number;
+  /**
+   * 未送达的出向（cr-1466）：终稿/告知分片被平台拒收后留在条目上的
+   * 「待补发」事实——正文 + 拒收原因 + 时刻。补发时机 = 该用户下一条入站
+   * 消息到达（其 msgRef 是新鲜的被动锚——主动消息配额被拒后唯一可靠的
+   * 送达通道）；补发成功即清。在此之前它是「用户零回复」的唯一可查证据
+   * （配对表 status=completed 看不出原因——此前拒收只留一行 warn 日志）。
+   */
+  undelivered?: { text: string; error: string; at: number };
 }
 
 /** dispatch / 判定投递的登记入参 */
@@ -308,6 +316,30 @@ export class PairingTable {
   }
 
   /**
+   * 未送达登记（cr-1466）：终稿/告知分片被平台拒收 → 正文与原因留在条目上
+   * （status 不动：completed/expired 各自语义不变；「有没有送达」由本字段
+   * 单独承载——不再让审计从 completed 猜）。幂等覆盖（重试再败刷新原因）。
+   */
+  markUndelivered(requestId: string, text: string, error: string): void {
+    const record = this.records.get(requestId);
+    if (record === undefined) return;
+    record.undelivered = { text, error, at: this.now() };
+  }
+
+  /** 补发成功 → 清未送达事实（送达后条目即「已送达」，原因不再有意义） */
+  clearUndelivered(requestId: string): void {
+    const record = this.records.get(requestId);
+    if (record !== undefined) delete record.undelivered;
+  }
+
+  /** 某来源（通道 + openid）名下的未送达条目，按登记时刻升序（先积压先补发） */
+  undeliveredFor(channel: string, openid: string): PairingRecord[] {
+    return [...this.records.values()]
+      .filter((r) => r.undelivered !== undefined && r.source.channel === channel && r.source.openid === openid)
+      .sort((a, b) => (a.undelivered!.at - b.undelivered!.at));
+  }
+
+  /**
    * 超时扫描（行内定时器驱动，缺省 pendingTimeoutMs；记录级 timeoutMs
    * 覆写——判定 pending 用 receptionTimeoutMs）。steer 形态不独立过期，
    * 随主一起 expired；expired 后迟到终稿不回发（宁漏不误）。
@@ -404,12 +436,14 @@ export class PairingTable {
    * 按终态时效裁剪（cr-1416）：终态条目（completed/sent/expired）超过 ttlMs
    * 即删——诊断面留痕够用，不无限累积（每条含来源三元组/会话键/任务描述，
    * 长期留存既膨胀又是隐私面）。在飞条目恒不裁。返回删除条数。
+   * cr-1466：带 undelivered 的条目同样不裁——它们是「待补发事实」，裁掉
+   * = 补发机会随之消失（用户长期不发消息后回来，积压回复本应送达）。
    */
   prune(ttlMs: number): number {
     const at = this.now();
     let removed = 0;
     for (const [id, record] of [...this.records]) {
-      if (ACTIVE_STATUSES.has(record.status)) continue;
+      if (ACTIVE_STATUSES.has(record.status) || record.undelivered !== undefined) continue;
       const endedAt = record.sentAt ?? record.expiredAt ?? record.settledAt ?? record.createdAt;
       if (at - endedAt <= ttlMs) continue;
       this.records.delete(id);
@@ -458,6 +492,12 @@ export class PairingTable {
       if (typeof r.settledAt === 'number') record.settledAt = r.settledAt;
       if (typeof r.sentAt === 'number') record.sentAt = r.sentAt;
       if (typeof r.expiredAt === 'number') record.expiredAt = r.expiredAt;
+      // cr-1466：未送达出向随表持久化（重启不丢待补发事实）
+      const undel = r.undelivered as { text?: unknown; error?: unknown; at?: unknown } | undefined;
+      if (undel !== undefined && typeof undel === 'object' && undel !== null
+        && typeof undel.text === 'string' && typeof undel.error === 'string' && typeof undel.at === 'number') {
+        record.undelivered = { text: undel.text, error: undel.error, at: undel.at };
+      }
       table.records.set(record.requestId, record);
     }
     return table;

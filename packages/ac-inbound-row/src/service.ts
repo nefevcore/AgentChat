@@ -551,6 +551,15 @@ export class InboundService extends Service {
       this.ctx.logger.info('[inbound/' + cfg.id + '] 非白名单丢弃：' + msg.from.id.slice(0, 12));
       return;
     }
+    // cr-1466：本条消息带来新鲜被动锚 → 先补发该用户此前被拒收的出向
+    //（平台消息 id 缺席 = 无被动锚，补发也会被拒，跳过等下次）。失败不阻断本条投递。
+    if (msg.msgId !== '') {
+      try {
+        await this.flushUndelivered(rt, msg.from.id, msg.msgId);
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[inbound/' + cfg.id + '] 补发流程异常（不阻断本条投递）：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
     // §7.3：该用户有挂起交互 → 本条作答案回投（不另起判定 run）
     if (await this.tryAnswerInteraction(cfg, msg)) return;
     // 幂等（cr-1453 补齐缺口）：平台消息 id 在场按它去重（跨重投永久幂等）；
@@ -1178,8 +1187,12 @@ export class InboundService extends Service {
     }
   }
 
-  /** outbound 回程路由（§7.4）：按来源三元组找通道适配器 → 分片发送 */
-  private async sendOutbound(requestId: string, source: SourceTriple, text: string): Promise<void> {
+  /**
+   * outbound 回程路由（§7.4）：按来源三元组找通道适配器 → 分片发送。
+   * forceRef（cr-1466 补发路径）：显式被动锚——补发用的是用户新消息的 msgRef，
+   * 不受原条目 createdAt 的被动窗口判定（按原时刻判恒超窗 → 又走主动消息被拒）。
+   */
+  private async sendOutbound(requestId: string, source: SourceTriple, text: string, forceRef?: string): Promise<void> {
     // cr-1446：DSML 裸文本不当终稿发用户（症状文本——工具解析失败的漏出）
     if (this.isToolMarkupText(text)) {
       this.ctx.logger.warn('[inbound] 终稿为工具标记文本（DSML 裸文本），不回发用户：' + requestId);
@@ -1198,14 +1211,19 @@ export class InboundService extends Service {
       return;
     }
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
-    const ref = this.passiveRefOf(source, this.table.get(requestId)?.createdAt ?? 0);
+    const ref = forceRef ?? this.passiveRefOf(source, this.table.get(requestId)?.createdAt ?? 0);
     // cr-1463：发送全部成功后才记账/终态——失败则条目留在 completed（不
     // 冒充 sent），出向账本不记（账本 = 通信事实，没发出去就没事实）。
     // 日志带平台原文（适配器 error），否则拒收原因无处可查。
     try {
       await this.sendParts(rt, source.openid, parts, ref);
     } catch (err: unknown) {
-      this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+      const reason = err instanceof Error ? err.message : String(err);
+      this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '）：' + reason);
+      // cr-1466：拒收不再只是日志——正文与原因落在条目上（配对表可查），
+      // 等该用户下一条入站消息带来新鲜被动锚时补发（flushUndelivered）。
+      this.table.markUndelivered(requestId, text, reason);
+      this.persist();
       return;
     }
     // cr-1449 逐片记账：此前整段一行（10720 字 8 片只记 1 行合并文本）——
@@ -1218,9 +1236,32 @@ export class InboundService extends Service {
         { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
     }
     this.table.markSent(requestId);
+    this.table.clearUndelivered(requestId);
     this.replyCounts.delete(requestId);
     this.lastReplyText.delete(requestId);
     this.persist();
+  }
+
+  /**
+   * 未送达补发（cr-1466）：该用户下一条入站消息到达时，把此前被平台拒收的
+   * 出向（条目上的 undelivered）用本条消息的新鲜 msgRef（被动锚）补发——
+   * 超窗主动消息被配额拒绝是常态，等下一条被动窗口是平台限制下唯一可靠的
+   * 送达通道。每条前缀「【补发】」让用户知道这不是对本条消息的回答。
+   * 逐条独立：一条再败不阻断其余（再败 = 刷新原因与时刻，继续等下一窗）。
+   * 失败不影响本条消息的判定投递（调用方 try/catch 隔离）。
+   */
+  private async flushUndelivered(rt: ChannelRuntime, openid: string, freshRef: string): Promise<void> {
+    const backlog = this.table.undeliveredFor(rt.cfg.id, openid);
+    for (const rec of backlog) {
+      const undel = rec.undelivered!;
+      try {
+        await this.sendOutbound(rec.requestId, { ...rec.source, msgRef: freshRef }, '【补发】此前未能送达的回复：\n' + undel.text, freshRef);
+        if (rec.undelivered !== undefined) continue; // sendOutbound 内部再败（已刷新原因）
+        this.ctx.logger.info('[inbound] 补发成功（' + rec.requestId + '，原拒收：' + undel.error + '）');
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[inbound] 补发异常（' + rec.requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
   }
 
   /**
@@ -1351,10 +1392,14 @@ export class InboundService extends Service {
         const text = isReception
           ? '这条消息没能及时处理（超时）。可以把你的需求再发一次，或说得更具体些。'
           : '这个任务处理超时了（超过 ' + Math.round(rt.cfg.pendingTimeoutMs / 60000) + ' 分钟未完成）。可以发「继续」让我重新检查，或重新描述需求。';
-        // cr-1463：过期告知恒带原 msgRef（即便已超窗——这是最后一次尝试，
-        // 被拒即记日志，不再有后续兜底）
+        // cr-1463：过期告知恒带原 msgRef（即便已超窗——原锚多半已失效）。
+        // cr-1466：被拒不再只记日志——登记为未送达，等该用户下一条入站的
+        // 新鲜被动锚补发（此前超时告知被拒 = 用户永远不知道任务超时了）。
         void this.sendParts(rt, e.source.openid, [this.outboundText(text)], e.source.msgRef).catch((err: unknown) => {
-          this.ctx.logger.warn('[inbound] 过期告知发送失败：' + (err instanceof Error ? err.message : String(err)));
+          const reason = err instanceof Error ? err.message : String(err);
+          this.ctx.logger.warn('[inbound] 过期告知发送失败：' + reason);
+          this.table.markUndelivered(e.requestId, text, reason);
+          this.persist();
         });
       }
     }
