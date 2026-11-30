@@ -12,6 +12,7 @@ import {
   buildSkillsBlock,
   filterSkills,
   escapeXml,
+  discoverSkills,
   discoverWorkspaceSkills,
 } from '../src/index';
 
@@ -128,6 +129,24 @@ describe('escapeXml', () => {
 });
 
 describe('discoverWorkspaceSkills', () => {
+  it('cr-1465：发现清单带 SKILL.md 全文指纹（contentHash）——正文变更即变，内容相同即同', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'ac-skill-hash-'));
+    try {
+      mkdirSync(join(tmp, 'skills', 'demo'), { recursive: true });
+      const file = join(tmp, 'skills', 'demo', 'SKILL.md');
+      writeFileSync(file, '---\nname: demo\ndescription: d\n---\n正文 v1');
+      const v1 = discoverWorkspaceSkills(tmp)[0]!.skills[0]!.contentHash;
+      expect(v1).toMatch(/^[0-9a-f]{16}$/);
+      // 同内容重扫 → 同指纹（描述/位置无关，只认全文）
+      expect(discoverWorkspaceSkills(tmp)[0]!.skills[0]!.contentHash).toBe(v1);
+      // 正文改动 → 指纹变
+      writeFileSync(file, '---\nname: demo\ndescription: d\n---\n正文 v2');
+      expect(discoverWorkspaceSkills(tmp)[0]!.skills[0]!.contentHash).not.toBe(v1);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('多约定目录扫描（.claude/skills、.github/skills、skills、.agents/skills、.dsh/skills）+ 位置前缀 POSIX 形', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'ac-skill-ws-'));
     try {

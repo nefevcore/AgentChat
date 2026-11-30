@@ -100,6 +100,17 @@ describe('ac-skill 跨 run 去重（cr-1103：records 读面覆盖 v2 inject 行
     expect(session.recorded).toHaveLength(0); // 无重复落账
   });
 
+  it('cr-1465：历史注入体版本 ≠ 磁盘当前版本 → 不算重复（登记注入，让模型拿到新正文）', async () => {
+    const { ctx, session } = await boot();
+    // 历史行是旧正文（磁盘 SKILL.md 正文为「正文」）
+    session.rows.set('u~a1', [{
+      role: 'context', source: 'skill', injectSource: 'skill', agent_id: 'a1',
+      content: '<system-reminder>已加载\n<skill_content name="demo-skill">\n旧版本正文\n</skill_content></system-reminder>',
+    }]);
+    await fireLoadSkill(ctx);
+    expect(pendingSkillsOf(ctx)).toEqual(['demo-skill']); // 版本不同 → 不去重
+  });
+
   it('无历史行 → 登记待注入（对照组：records 数据驱动去重）', async () => {
     const { ctx, session } = await boot();
     await fireLoadSkill(ctx);

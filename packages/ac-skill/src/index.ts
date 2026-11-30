@@ -40,6 +40,11 @@
 //   · run_code 子调用驻留注入（2026-09-22 裁决）：详述见 before-step handler。
 //   · 目录注入（cr-1249）：before-run 指纹比对——变化才落账 + 双写（datetime
 //     /env-pulse 同构）；无 conversationId/agent、session 行未装、dryRun 均跳过。
+//     cr-1465：指纹纳入 SKILL.md 正文指纹——描述/正文改动也重注目录卡。
+//   · 已加载技能变更通知（cr-1465）：历史注入体（模型手里版本）≠ 磁盘当前
+//     版本 → 注入 [技能变更] 通知行（wrapper 档，系统状态变化同构），Agent
+//     自行决定重新 load_skill；不自动重注正文（重注 = 双份正文在场 + 剥夺
+//     Agent 判断权）。跨 run 去重同步改「同名且同版本在场才跳过」。
 //
 // 懒扫描：首次消费（list/注入）才读目录并缓存；refresh() 重扫
 // （技能目录增删后调用，webui/管理面的刷新口）。本 Agent 专属技能
@@ -56,6 +61,7 @@ import { runAddress, wrapSystemReminder } from 'ac-core-utils'; // run 地址（
 
 import type { ToolResult } from 'ac-tools';
 import {
+  bodyHashOf,
   buildSkillsBlock,
   discoverSkills,
   discoverWorkspaceSkills,
@@ -163,6 +169,16 @@ function isGestureInjection(message: { role?: string; content?: unknown }): bool
       || message.content.startsWith('<system-reminder>以下技能已加载（load_skill）'));
 }
 
+/**
+ * 技能锚（per-agent×会话，cr-1465 结构化）：
+ *   catalog = 上次注入的目录指纹（可见集 + 正文指纹）；
+ *   loaded  = 已加载技能 → 已通知过的目标正文指纹（同一变更只提一次）。
+ * 存量形态（cr-1249～1464 写的纯字符串 = 目录指纹）读侧归一为 { catalog }。
+ */
+interface SkillAnchor {
+  catalog?: string;
+  loaded?: Record<string, string>;
+}
 /** 子调用登记键：<agentId>|<conversationId>（双身份齐备才有账） */
 function subcallKey(agentId: string | undefined, conversationId: string | undefined): string | undefined {
   if (agentId === undefined || conversationId === undefined) return undefined;
@@ -234,9 +250,51 @@ export class SkillsService extends Service {
       const block = buildSkillsBlock(groups);
       // cr-1251 注入面单写：消费点统一落账（首步相位行之前），不再双写
       call.inject({ role: 'user', content: block }, { injectSource: 'skill', label: '技能目录' });
-      this.writeAnchor(agentId, convId, fp);
+      this.writeAnchor(agentId, convId, { ...this.readAnchorFull(agentId, convId), catalog: fp });
       return next();
     }, { description: '技能目录指纹注入（cr-1249 → cr-1251 注入面单写）' });
+
+    // ---- 已加载技能变更通知（cr-1465）：before-run 对账「模型手里版本」
+    //      （历史注入体正文指纹，records 读面）vs「磁盘当前版本」——不一致
+    //      且本次变更尚未通知过 → 注入一条 [技能变更] 通知行（wrapper 档，
+    //      系统状态变化同构），由 Agent 自行决定重新 load_skill。不自动重注
+    //      正文（用户裁决：重注会双份正文在场 + 剥夺 Agent 的判断权）。
+    //      通知锚 per-(agent×会话)：name → 已通知的目标指纹，同一变更只
+    //      提一次（Agent 选择忽略 = 其判断，不反复打扰）。----
+    this.ctx.on('loop/before-run', async (call, next) => {
+      const req = call.request;
+      if (req.dryRun === true || call.inject === undefined) return next();
+      const convId = req.conversationId;
+      const agentId = req.agent;
+      if (convId === undefined || agentId === undefined) return next();
+      try {
+        const state = this.agentSkillState(agentId, convId);
+        const recorded = await this.recordedSkillHashes(agentId, convId);
+        if (recorded.size > 0) {
+          const anchor = this.readAnchorFull(agentId, convId);
+          const notified = anchor.loaded ?? {};
+          const changed: Array<{ name: string; from: string; to: string }> = [];
+          for (const [name, seen] of recorded) {
+            const cur = this.currentHashOf(name, state);
+            if (cur === undefined || cur === seen) continue; // 已不可见 / 版本一致
+            if (notified[name] === cur) continue; // 同一变更已通知过
+            changed.push({ name, from: seen, to: cur });
+          }
+          if (changed.length > 0) {
+            const lines = changed.map((c) => '- ' + c.name + '（正文指纹 ' + c.from + ' → ' + c.to + '）');
+            call.inject(
+              { role: 'user', content: ['[技能变更] 自你上次加载后，以下技能的 SKILL.md 已更新，你上下文里的版本可能已过期：', ...lines, '按需重新 load_skill 获取最新正文；若变更与当前任务无关可忽略。'].join('\n') },
+              { injectSource: 'skill', label: '技能变更 ' + changed.map((c) => c.name).join('、') },
+            );
+            for (const c of changed) notified[c.name] = c.to;
+            this.writeAnchor(agentId, convId, { ...anchor, loaded: notified });
+          }
+        }
+      } catch {
+        // 变更通知是尽力面：读账本/磁盘失败不阻断 run
+      }
+      return next();
+    }, { description: '已加载技能变更通知（cr-1465：磁盘版本 ≠ 在场版本 → 注入 [技能变更]，Agent 自行重载）' });
 
     // ---- /name 用户显式调用：before-run 判定 + 持久化注入（存储词汇 v2，
     //      skill-injection-and-storage-vocab §1）——只判「当前触发消息」=
@@ -328,8 +386,11 @@ export class SkillsService extends Service {
         // 收束再落一行 = 同一技能 3+ 份正文在场。cr-1103：扫描面经
         // records() 统一读面覆盖 v2 inject 行（壳内现行形态）与存量
         // context 行——此前 SessionShim 缺 records 恒返 []，去重形同虚设。
-        const recorded = await this.recordedSkillContexts(agentId, conversationId);
-        if (recorded.includes(out.name)) return;
+        // cr-1465：在场判据加「版本相同」——历史行指纹 ≠ 当前 SKILL.md
+        // 正文 = 模型手里的版本已过期，本次 load 视为重新加载（登记注入，
+        // 不去重）；版本相同才是重复加载。
+        const recorded = await this.recordedSkillHashes(agentId, conversationId);
+        if (recorded.get(out.name) === this.currentHashOf(out.name, state)) return;
         if (this.subcallPending.get(key) !== pending) {
           // await 期间 run 已收束（after-run 清账）→ 直落 context 行兜底
           this.recordSkillContext(
@@ -466,35 +527,51 @@ export class SkillsService extends Service {
     return groups;
   }
 
-  /** 目录指纹（sha256 前 16 hex）：三源全名+位置序列——可见集变化即变（增删/改名/换组/白名单改） */
+  /**
+   * 目录指纹（sha256 前 16 hex）：三源全名+位置+正文指纹序列——可见集变化
+   * （增删/改名/换组/白名单改）或任一 SKILL.md 内容变化（描述/正文）即变。
+   * cr-1465：此前只算名与位置，SKILL.md 改了目录卡永不重注——判定手册加的
+   * 「工作区挂靠」「长任务回执」红线对存量会话不可见。
+   */
   private catalogFingerprint(groups: SkillGroup[]): string {
     const h = crypto.createHash('sha256');
     for (const g of groups) {
       const prefix = g.locationPrefix.replace(/\/+$/, '');
-      for (const s of g.skills) h.update(prefix + '/' + s.name + '\n');
+      for (const s of g.skills) h.update(prefix + '/' + s.name + '/' + (s.contentHash ?? '') + '\n');
     }
     return h.digest('hex').slice(0, 16);
   }
 
-  /** 锚读（per-agent×会话；缺席/坏文件 → undefined = 视为变化） */
-  private readAnchor(agentId: string, conversationId: string): string | undefined {
+  /** 锚读（per-agent×会话；缺席/坏文件 → 空对象 = 视为变化） */
+  private readAnchorFull(agentId: string, conversationId: string): SkillAnchor {
     try {
       const raw = JSON.parse(fs.readFileSync(this.anchorFile(agentId), 'utf-8')) as Record<string, unknown>;
       const v = raw[conversationId];
-      return typeof v === 'string' ? v : undefined;
+      if (typeof v === 'string') return { catalog: v }; // 存量：纯目录指纹
+      if (v !== null && typeof v === 'object') return v as SkillAnchor;
+      return {};
     } catch {
-      return undefined;
+      return {};
     }
   }
 
+  /** 目录锚（readAnchorFull.catalog 的快捷读） */
+  private readAnchor(agentId: string, conversationId: string): string | undefined {
+    return this.readAnchorFull(agentId, conversationId).catalog;
+  }
+
   /** 锚写（tmp+rename 原子；fail-soft：写失败 → 下次重注同目录一次，幂等收敛） */
-  private writeAnchor(agentId: string, conversationId: string, fp: string): void {
+  private writeAnchor(agentId: string, conversationId: string, anchor: SkillAnchor): void {
     const file = this.anchorFile(agentId);
-    let anchors: Record<string, string> = {};
+    let anchors: Record<string, SkillAnchor> = {};
     try {
-      anchors = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, string>;
+      // 读侧归一：存量纯字符串值 → { catalog }
+      const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(raw)) {
+        anchors[k] = typeof v === 'string' ? { catalog: v } : (v as SkillAnchor);
+      }
     } catch { /* 缺席/坏文件 → 覆盖重建 */ }
-    anchors[conversationId] = fp;
+    anchors[conversationId] = anchor;
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const tmp = file + '.tmp';
@@ -582,15 +659,27 @@ export class SkillsService extends Service {
   /** /name 手势注入的正文渲染（<skill_content> 包装）；定位不到/读取
    *  失败 → 空串（不注入坏块，模型可回落 load_skill 拿到可读错误） */
   private renderSkillContent(name: string, state: AgentSkillView): string {
+    const content = this.readSkillFile(name, state);
+    if (content === '') return '';
+    return `<skill_content name="${escapeXml(name)}">\n${readSkillBody(content)}\n</skill_content>`;
+  }
+
+  /** SKILL.md 全文（定位不到/越界/读取失败 → 空串；渲染与指纹同一读口） */
+  private readSkillFile(name: string, state: AgentSkillView): string {
     const located = this.locateSkill(name, state);
     if (!located) return '';
     try {
       const dir = assertInside(located.root, located.hit.dirName);
-      const content = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8');
-      return `<skill_content name="${escapeXml(name)}">\n${readSkillBody(content)}\n</skill_content>`;
+      return fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8');
     } catch {
       return '';
     }
+  }
+
+  /** 已加载技能的当前正文指纹（undefined = 技能已不可见，无版本可言） */
+  private currentHashOf(name: string, state: AgentSkillView): string | undefined {
+    const content = this.readSkillFile(name, state);
+    return content === '' ? undefined : bodyHashOf(readSkillBody(content));
   }
 
   /**
@@ -650,36 +739,46 @@ export class SkillsService extends Service {
       label,
     });
   }
-  /** 已落账技能注入体的技能名清单（跨 run 在场判定）：扫 session.records()
-   *  统一读面 source='skill' 且 content 含 <skill_content name="<name>"> 的
-   *  行，提取已注入技能名。cr-1103：v2 壳内技能落账实际是 inject 事件
+  /** 注入体中 <skill_content> 块的技能名 → 正文指纹（cr-1465：去重与变更检测
+   *  共用的「历史在场版本」读面。正文取 name 开标签到闭合标签之间——与
+   *  renderSkillContent 写面同字节源（含两侧 \n），存量无属性行同样可比） */
+  private recordedHashesOf(content: string): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const m of content.matchAll(/<skill_content name="([^"]+)">\n([\s\S]*?)\n<\/skill_content>/g)) {
+      const [, name, body] = m as unknown as [string, string, string];
+      if (!out.has(name)) out.set(name, bodyHashOf(body));
+    }
+    return out;
+  }
+
+  /** 已落账技能注入体：技能名 → 注入时的正文指纹（跨 run 在场判定）：扫
+   *  session.records() 统一读面 source='skill' 且 content 含 <skill_content
+   *  name="<name>"> 的行。cr-1103：v2 壳内技能落账实际是 inject 事件
    *  （injectSource='skill'，recordContext → journalInject），非 context 行
    *  ——读面（SessionShim.records → ledger.recordsFor）已把 inject 事件
    *  投影为 source=injectSource 的 context 形态行，存量 context 行与现行
-   *  inject 行同口径覆盖。手势行（"用户调用技能"）同源扫——两种通道去重
-   *  口径一致：注入体在场即不再重注。session 行未装/读失败 → 空清单
-   *  （fail-open：无历史可判，登记不拦截）。 */
-  private async recordedSkillContexts(agentId: string, conversationId: string): Promise<string[]> {
+   *  inject 行同口径覆盖。手势行（"用户调用技能"）同源扫——两种通道口径
+   *  一致。cr-1465：同名多行取**最新**（后扫覆盖）——在场版本 = 模型最后
+   *  看到的那份。[技能变更] 通知行不含 <skill_content>，天然不计入。
+   * session 行未装/读失败 → 空表（fail-open：无历史可判，登记不拦截）。 */
+  private async recordedSkillHashes(agentId: string, conversationId: string): Promise<Map<string, string>> {
     const session = this.ctx.get('session', false) as SessionRecordFace | undefined;
-    if (!session || typeof session.records !== 'function') return [];
+    if (!session || typeof session.records !== 'function') return new Map();
     let records: Array<{ role?: string; source?: string; agent_id?: string; content?: unknown }> = [];
     try {
       records = await session.records(conversationId);
     } catch {
-      return []; // 读失败按无历史处理（fail-open，与手势口径一致）
+      return new Map(); // 读失败按无历史处理（fail-open，与手势口径一致）
     }
-    const names: string[] = [];
+    const hashes = new Map<string, string>();
     for (const r of records) {
       if (r.source !== 'skill') continue;
       if (r.agent_id !== undefined && r.agent_id !== agentId) continue;
       const content = typeof r.content === 'string' ? r.content : '';
-      // matchAll：一行可含多技能块（bodies 以 "\n\n" 拼一行落账）——
-      // 只取首个会漏判同 run 多技能的跨 run 去重（第二技能起重复注入）
-      for (const m of content.matchAll(/<skill_content name="([^"]+)">/g)) {
-        if (m[1] && !names.includes(m[1])) names.push(m[1]);
-      }
+      // 一行可含多技能块（bodies 以 "\n\n" 拼一行落账）——逐块入表
+      for (const [name, hash] of this.recordedHashesOf(content)) hashes.set(name, hash);
     }
-    return names;
+    return hashes;
   }
 
   /** 子调用注入体渲染（before-step 与 after-run 兜底共用，字节同源） */

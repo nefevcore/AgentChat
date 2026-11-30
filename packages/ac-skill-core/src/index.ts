@@ -8,7 +8,8 @@
 //   · readSkillBody          剥离 frontmatter 取正文（load_skill 工具用）
 //   · isSkillName            技能名合法性校验（load_skill 参数面）
 //   · discoverSkills         扫描 <skillsRoot>/<dirName>/SKILL.md，
-//                           按名称排序返回清单
+//                           按名称排序返回清单（每条带全文 contentHash——
+//                           cr-1465：变更检测的指纹源）
 //   · filterSkills           白名单过滤（name 或 dirName；空白名单 = 全部）
 //   · discoverWorkspaceSkills 扫描工作区根下的多生态约定技能目录
 //                           （.claude/skills、.github/skills、skills、
@@ -23,6 +24,7 @@
 // 一个 <available_skills> 信封可承载多组技能（ac-skill 注入时把
 // 全局白名单结果与本 Agent 专属结果并列渲染）。
 // ============================================================
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -34,6 +36,28 @@ export interface SkillManifest {
   description: string;
   /** 技能目录名（定位 SKILL.md 用） */
   dirName: string;
+  /**
+   * SKILL.md 全文指纹（sha256 前 16 hex；cr-1465）——发现时顺带计算。
+   * 消费面：目录指纹（描述/正文变更 → 目录卡重注）与已加载技能的变更
+   * 检测（注入体在场但指纹已变 → 通知 Agent 重新加载）。纯函数解析面
+   * （parseSkillFrontmatter）不产此字段——指纹是文件事实，不是 frontmatter 事实。
+   */
+  contentHash?: string;
+}
+
+/**
+ * 正文指纹（sha256 前 16 hex；cr-1465 变更检测的比对键）。只认正文
+ * （readSkillBody）不认 frontmatter：已加载技能的历史注入体落盘的是正文，
+ * 存量行无指纹属性——正文哈希让旧数据同样可比（描述改动走目录卡重注，
+ * 与「已加载正文是否过期」是两个问题）。
+ */
+export function bodyHashOf(body: string): string {
+  return crypto.createHash('sha256').update(body).digest('hex').slice(0, 16);
+}
+
+/** 文件全文 → 正文指纹（discoverSkills 发现时顺带计算） */
+export function contentHashOf(content: string): string {
+  return bodyHashOf(readSkillBody(content));
 }
 
 /** 渲染分组：一组技能 + 该组 SKILL.md 的 location 路径前缀 */
@@ -128,7 +152,7 @@ export function discoverSkills(skillsRoot: string): SkillManifest[] {
       continue;
     }
     const manifest = parseSkillFrontmatter(content, entry.name);
-    if (manifest) skills.push(manifest);
+    if (manifest) skills.push({ ...manifest, contentHash: contentHashOf(content) });
   }
 
   skills.sort((a, b) => a.name.localeCompare(b.name));
