@@ -1492,4 +1492,13 @@
 - 【cr-1471 2026-11-30 error 红条退出 LLM 回放（REPLAY_BUILTIN_NONE 增 error——结算错误文本从未进入 run 消息数组；UI 红条 cr-807 不受影响）】
 - 【cr-1472 2026-11-30 无效附件毒化自愈：带媒体请求 400 → 降级剔除媒体重试一次，成功即标记坏引用（后续轮次跳过）——永久失效附件不再让会话永远失败】
 - 【cr-1473 2026-11-30 提交批收口：cr-1462/1468/1470/1471/1472 五批改动分 CR 提交入库；行程感知调度设计草案入库（admin 草稿收编 docs/design/platform/，补 doc-conventions 头部三行）；timer-face missed 枚举补 catchup-all（cr-1459 实现已入库、face schema 漏同步）】
+- 【cr-1474 2026-11-30 TimerPane 前端 missed 枚举补 catchup-all（cr-1459 补漏的第二处：face schema 已修，前端 Pane ref 类型 + 下拉选项还差——vue-tsc 红条即此）】
+- 【cr-1475 2026-11-30 presence-aware 深度分析与方案：写 docs/design/platform/presence-aware-scheduling.md（现状诊断/裁决/域深设计/实施阶梯）】
+- 【cr-1476 2026-11-30 presence-aware 补充：声明链路立法（用户→Agent→全局写口：权限/冲突写/过期信号/status 第四消费面）——增 §2.5、改 §3 落点与 §0 速查】
+- 【cr-1477 2026-11-30 前端红条「生成失败：undefined」根除——describeError 空产出语义化 + settle errorMessage 兜底 + errText 显示层防线（error 收束三链路断源）】
+- 【cr-1478 2026-11-30 方向重定位：presence 融合案推翻，改用户日程域（schedule domain）为一等公民、timer 门禁弱耦合消费——新写 schedule-domain.md 取代 presence-aware-scheduling.md】
+- 【cr-1479 2026-11-30 schedule 入口面裁决：代劳必进工具面（机制归位推论），行拆分（ac-schedule-row 服务 vs schedule-face 工具入口）+ 四不入场景对照——改 §2.3 与 §3】
+- 【cr-1480 2026-12-01 session_digest 幽灵指令修复（admin 台账 P1/inc-20261126-1）：C 案止血（守卫文案可行动化）+ 主批（授权从 pending 时间窗改 run meta 绑定〔cr-1404 通道〕+ waitForReviewRun runId 假设修正）】
+- 【cr-1481 2026-12-01 状态生命周期规约草案（state-lifecycle-conventions.md）：四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 三问判据 + 全仓 15 处实证样本——源自 session_digest 幽灵指令事故复盘（cr-1480）的机制化沉淀】
+- 【cr-1482 2026-12-01 注入卡跨轮漂移修复：error 收束空终稿行（零步 run）被 runsInWindow 误判在窗→deferredByRun 永悬→收尾兜底挂会话末轮链尾（cr-1285 双拍同形契约破坏）——判据收敛为轮承载域行+步序推进双条件】
 

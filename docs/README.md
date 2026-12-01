@@ -28,12 +28,12 @@
 | plugin/ | 插件体系规范与开发范式 | **plugin-architecture.md（现行规范，cr-1006）**、auth-registry-data-format.md |
 | llm/ | 模型协议、连接池、提供商接入 | llm-pool-hardening-cr99.md |
 | ops/ | 发版 CI、性能、事故复盘、安全 | release-ci-postmortem.md、perf-followups-2026-11-10.md |
-| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照） |
-| meta/ | 文档与流程自身的规约、活清单 | epoch-marking-convention.md、cr-tool-v2.md、gap-backlog.md |
+| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照）、schedule-domain.md（用户日程域正本，cr-1478） |
+| meta/ | 文档与流程自身的规约、活清单 | epoch-marking-convention.md、cr-tool-v2.md、state-lifecycle-conventions.md、gap-backlog.md |
 
 > 边界拿不准 → platform/；批内执行可微调落位，落位后本表同步。
 >
-> **当前存量**（2026-11-29 cr-1467 文档事实整理批后）：现行 **64 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 15 / meta 3）+ 归档 `archive/<域>/` 102 篇 .md + 2 图件（assembly 10 / session 29 / webui 19 / plugin 5 / llm 3 / ops 5 / platform 31 md + 2 html / meta 0）+ scripts/ 验证脚本。cr-1467 批按收官判据归档 14 件（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件），并同步索引与过时陈述（三路审计报告存 sandbox/doc-audit-*.md）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
+> **当前存量**（2026-11-30 cr-1478 方向重定位：+schedule-domain.md、-presence-aware-scheduling.md 及其草案归档）：现行 **64 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 15 / meta 3）+ 归档 `archive/<域>/` 102 篇 .md + 2 图件（assembly 10 / session 29 / webui 19 / plugin 5 / llm 3 / ops 5 / platform 31 md + 2 html / meta 0）+ scripts/ 验证脚本。cr-1467 批按收官判据归档 14 件（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件），并同步索引与过时陈述（三路审计报告存 sandbox/doc-audit-*.md）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
 >
 > **文档地图**（逐档见各域目录；`archive/README.md` 是归档索引）：`assembly/` 行集与装配裁决、`session/` 会话与运行、`webui/` 前端装载、`plugin/` 插件体系、`llm/` 模型连接、`ops/` 运维复盘、`platform/` 跨域横切、`meta/` 文档自身规约。
 
