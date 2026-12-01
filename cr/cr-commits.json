@@ -1,6 +1,6 @@
 {
- "scannedHead": "10564303d2edcc9f6c170ff192f4256d97c454c2",
- "generatedAt": "2026-12-01T23:46:41.104Z",
+ "scannedHead": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+ "generatedAt": "2026-12-01T23:59:51.649Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6415,6 +6415,13 @@
     "subject": "docs(session): conv-key-lexicon 计划档实施完毕归档；词汇表移交 session-design §12（三层权威+键形表+origin 契约） (cr-1243)"
    }
   ],
+  "1244": [
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
+   }
+  ],
   "1245": [
    {
     "sha": "972560a9af2d5bf2a6f0a30fab3bf1f81399ea83",
@@ -7227,6 +7234,11 @@
     "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
     "date": "2026-12-02",
     "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
+   },
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
    }
   ],
   "1442": [
@@ -7354,6 +7366,11 @@
     "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
+   },
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
    }
   ],
   "1453": [
@@ -8022,6 +8039,23 @@
     "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
     "date": "2026-12-02",
     "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
+   },
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
+   },
+   {
+    "sha": "5440728e03f2658d4cf0c652e7eb881418157ea7",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1517 + cr-commits 投影同步"
+   }
+  ],
+  "1518": [
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
    }
   ]
  }
