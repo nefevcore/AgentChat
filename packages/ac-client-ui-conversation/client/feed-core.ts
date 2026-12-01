@@ -108,6 +108,14 @@ interface DialogFeed {
    * 剔注入卡/在途步）。切换 = 重拉历史（行键族同源，双视图行身份恒同）。
    */
   viewMode: 'trace' | 'im';
+  /**
+   * 相位戳（cr-1488）：IM 档直播帧不建行（cr-1331/1336）——载体判据（占位
+   * content/thinking/toolCalls）在 IM 档无源，deriveRunStatus 退化恒显
+   * calling。相位信号载体与渲染行解耦：路由层帧到达即记（viewMode 无关，
+   * trace 档 carrier 优先、此字段只在无载体时接管）；步收束/工具终值/
+   * run 边界清。缺省缺席 = 无更细相位（calling 缺省）。
+   */
+  phase?: 'thinking' | 'tooling' | 'replying';
 }
 
 function blankDialog(id: DialogId, kind: DialogKind, partner: string | null): DialogFeed {
@@ -154,6 +162,51 @@ export function createFeedCore(
     let v = _version.get(id);
     if (!v) { v = ref(0); _version.set(id, v); }
     return v;
+  }
+
+  // ── 相位旁带（cr-1488）──
+  /** 工具在途集（toolCallId → started 时刻）：并行工具各自独立在飞，
+   * 全部闭合才退出 tooling——单帧序不可靠（result 乱序/并行交错）。
+   * per-dialog Map 非 reactive 载体：内容变更经 notePhase/clearRunPhase
+   * 的 bump 代办重算（同 lastStreamAt 依赖锚模式）。 */
+  const _toolActive = new Map<DialogId, Map<string, number>>();
+  function toolActiveOf(id: DialogId): Map<string, number> {
+    let m = _toolActive.get(id);
+    if (!m) { m = new Map(); _toolActive.set(id, m); }
+    return m;
+  }
+  /** 记相位戳（帧路由层调用——IM 早退处与 trace 路径共用）。值未变时
+   * 跳过 bump：高频 delta 帧不放大重算，只有相位跃迁才通知。run 边界
+   * （run-started 重置 / 收束 / 判死）走 clearRunPhase 整清。 */
+  function notePhase(id: DialogId, kind: 'thinking' | 'tooling' | 'replying' | undefined): void {
+    const d = dialogs.value[id];
+    if (!d) return;
+    if (d.phase === kind) return;
+    d.phase = kind;
+    bump(id);
+  }
+  /** 工具在途登记（tool/started·delta-end 双全）：集合非空 → tooling。 */
+  function toolStarted(id: DialogId, toolCallId: string): void {
+    toolActiveOf(id).set(toolCallId, Date.now());
+    notePhase(id, 'tooling');
+  }
+  /** 工具闭合（tool/result 终值）：移除后集合空 → 相位回落 undefined
+   * （等下一帧——通常是下一步 reasoning/delta；窗口内读 calling 是真话）。 */
+  function toolSettled(id: DialogId, toolCallId: string): void {
+    const m = _toolActive.get(id);
+    if (!m) return;
+    m.delete(toolCallId);
+    if (m.size === 0) notePhase(id, undefined);
+  }
+  /** run 级重置/收口（run-started 新轮重置；收束/判死清陈旧相位）——
+   * 在途集整清（收尾帧丢失的 started 残留不跨轮）。 */
+  function clearRunPhase(id: DialogId): void {
+    _toolActive.delete(id);
+    const d = dialogs.value[id];
+    if (d && d.phase !== undefined) {
+      d.phase = undefined;
+      bump(id);
+    }
   }
 
   // ── 未读功能面已下线（cr-1152）──
@@ -496,6 +549,7 @@ export function createFeedCore(
     d.streaming = false;
     d.historyFingerprint = undefined; // 重置（归档 compact/编辑后）：下次首屏强制全量
     d.historySeqHigh = undefined; // B1 水位同清（compact 重写后 seq 空间可能重排）
+    clearRunPhase(id); // 切档/淘汰清场：相位旁带走（cr-1488）
     bump(id);
   }
   /** 整体替换 rawMessages（编辑/重新推理等场景） */
@@ -755,7 +809,15 @@ export function createFeedCore(
     // 换投影 = 换血（cr-1331）：首屏只拉 HISTORY_PAGE_SIZE 条，其余靠 mergeHistory
     // 保留本地行——不先清场会让轨迹档的带 steps 行残留在 IM 档（「思考过程 · N 步」
     // 折叠链照显）。resetDialog 清空后首屏重建，两档各自纯净。
+    // cr-1488：换档只换内容投影，不改「run 是否在途」——resetDialog 会连带
+    // 清 streaming/相位戳/工具在途集（那是给淘汰/归档清场用的），切档后现场
+    // 态必须原样恢复，否则 dock 在切档瞬间熄灭、且若落在长工具窗口（只有
+    // progress 帧）会持续熄灭到下一步。
+    const live = { streaming: d.streaming, phase: d.phase, tools: _toolActive.get(dialogId) };
     resetDialog(dialogId);
+    d.streaming = live.streaming;
+    d.phase = live.phase;
+    if (live.tools) _toolActive.set(dialogId, live.tools);
     if (kind === 'pair' && !pairHasViewer(key)) {
       void loadPairHistory(dialogId, key.split('|')[0], key.split('|')[1], true);
       return;
@@ -1306,6 +1368,7 @@ export function createFeedCore(
         }
       }
       closeAllStreaming(msgs);
+      clearRunPhase(id); // 错误路径 = run 边界：相位旁带整清（cr-1488）
     }
     // 与持久化统一：role='error' 走红色错误分隔符（buildTurns 独立 system turn）
     append(id, {
@@ -1631,6 +1694,7 @@ export function createFeedCore(
     }
     closeAllStreaming(msgs);
     d.streaming = false;
+    clearRunPhase(id); // 中断 = run 边界：相位旁带整清（cr-1488）
     bump(id);
     if (active) scheduleDone(msgs);
   }
@@ -1668,6 +1732,7 @@ export function createFeedCore(
 
     d.streaming = false;
     closeAllStreaming(d.rawMessages);
+    clearRunPhase(id); // run 收束：相位旁带整清（cr-1488——与 streaming 同拍）
     bump(id);
     if (fallbackAdded && isViewerDialog(id)) {
       const agentId = agentKeyOf(id);
@@ -2190,10 +2255,12 @@ export function createFeedCore(
           bump(keys.dialogId);
         }
         // 本 run 计时状态重置（每轮 run 独立计时——严禁沿用上一轮锚；
-        // run-started 先于首步 step-started/首个 delta 到达）
+        // run-started 先于首步 step-started/首个 delta 到达）。相位旁带
+        // 同拍整清（cr-1488）：上一轮残留相位/在途集不跨轮。
         d.runStartAt = Date.now();
         d.runAnchorMs = undefined;
         d.runAnchorBackendTs = undefined;
+        clearRunPhase(keys.dialogId);
         return;
       }
       case 'llm/delta': {
@@ -2207,9 +2274,14 @@ export function createFeedCore(
         // IM 视图档（cr-1331）：过程帧不建行——口述/思考/工具卡是轨迹面事实，
         // IM 只消费投递事实（终稿——run/settled 重拉补权威行）。streaming
         // 态照常点亮（忙信号/排队手势依赖），仅跳过内容载体。
+        // cr-1488 相位旁带：按 chunk 形状记相位（与载体判据同语义——IM 档
+        // 载体无源，这是 dock 状态机的相位来源）。notePhase 值不变跳 bump。
         if (viewOf(keys.dialogId) === 'im') {
           const d = ensureById(keys.dialogId);
           if (!d.streaming) { d.streaming = true; bump(keys.dialogId); }
+          if (typeof chunk?.reasoning === 'string' && chunk.reasoning) notePhase(keys.dialogId, 'thinking');
+          else if (Array.isArray(chunk?.toolCalls) && chunk.toolCalls.length > 0) notePhase(keys.dialogId, 'tooling');
+          else if (typeof chunk?.delta === 'string' && chunk.delta) notePhase(keys.dialogId, 'replying');
           return;
         }
         const st = streamOf(streams, keys.dialogId);
@@ -2264,6 +2336,12 @@ export function createFeedCore(
           d.streaming = true;
           bump(keys.dialogId);
         }
+        // cr-1488 相位旁带（trace 档也记）：本档判据是载体，旁带不参与显示，
+        // 但切档/重连要把相位快照带到 IM 档——不记则切档瞬间相位源断档，
+        // dock 闪一下「唤醒中」。值未变时 notePhase 不 bump，高频帧零额外重算。
+        if (typeof chunk?.reasoning === 'string' && chunk.reasoning) notePhase(keys.dialogId, 'thinking');
+        else if (Array.isArray(chunk?.toolCalls) && chunk.toolCalls.length > 0) notePhase(keys.dialogId, 'tooling');
+        else if (typeof chunk?.delta === 'string' && chunk.delta) notePhase(keys.dialogId, 'replying');
         const reasoning = typeof chunk?.reasoning === 'string' ? chunk.reasoning : '';
         if (reasoning) {
           if (!st.sawReasoning) {
@@ -2381,8 +2459,18 @@ export function createFeedCore(
         if (!isUserConversation(agent, call?.conversationId)) return;
         const keys = routeDialog(agent, call?.conversationId);
         if (!keys || typeof call?.toolCallId !== 'string' || !isForCurrentUser(keys)) return;
-        // cr-1336：IM 档无工具载体——进度增量无处落，跳过
-        if (viewOf(keys.dialogId) === 'im') return;
+        // cr-1336：IM 档无工具载体——进度增量无处落，跳过。cr-1488：进度帧
+        // 是长工具窗口里唯一的在途证据（模型侧无 delta、工具侧只有 progress）
+        // ——记 tooling 相位并点亮 streaming，切档/重连窗口据此恢复 dock。
+        if (viewOf(keys.dialogId) === 'im') {
+          const d = ensureById(keys.dialogId);
+          if (!d.streaming) { d.streaming = true; bump(keys.dialogId); }
+          notePhase(keys.dialogId, 'tooling');
+          return;
+        }
+        // cr-1488：trace 档同记（进度帧是刷新后长工具窗口的唯一相位证据——
+        // started/delta 都在刷新前，只余 progress 时切档不至于落到「唤醒中」）
+        notePhase(keys.dialogId, 'tooling');
         onToolUpdate(keys.dialogId, { tool_call_id: call.toolCallId, delta: String(chunk) });
         return;
       }
@@ -2397,8 +2485,17 @@ export function createFeedCore(
         const keys = routeDialog(agent, call?.conversationId);
         if (!keys || typeof call?.toolCallId !== 'string' || !call.toolCallId) return;
         // IM 视图档（cr-1331）：subcall 占位卡是过程面事实——不建（终值帧
-        // 亦不消费，收束重拉补权威行）
-        if (viewOf(keys.dialogId) === 'im') return;
+        // 亦不消费，收束重拉补权威行）。cr-1488 相位旁带：工具在途登记照做
+        // （ac-tools 放行后必发——模型直调与 subcall 全覆盖，并行工具各自
+        // 独立计数）；终值 tool/result 闭合。trace 档不记——载体判据在职。
+        if (viewOf(keys.dialogId) === 'im') {
+          const d = ensureById(keys.dialogId);
+          if (!d.streaming) { d.streaming = true; bump(keys.dialogId); }
+          toolStarted(keys.dialogId, call.toolCallId);
+          return;
+        }
+        // cr-1488：执行窗口的相位快照（切档带去 IM 档——本档显示仍归载体）
+        notePhase(keys.dialogId, 'tooling');
         if (call?.runCodeSubcall === true) {
           onSubcallStart(keys.dialogId, {
             tool_call_id: call.toolCallId,
@@ -2422,8 +2519,14 @@ export function createFeedCore(
         // 放行会经位置回退把错误结果写进别的工具占位
         if (!keys || typeof p?.toolCallId !== 'string' || !p.toolCallId || !isForCurrentUser(keys)) return;
         // cr-1336：IM 档工具终值是过程面事实——IM 只消费投递事实（历史面由
-        // 收束重拉补权威行）；trace 档维持既有行为
-        if (viewOf(keys.dialogId) === 'im') return;
+        // 收束重拉补权威行）；trace 档维持既有行为。cr-1488 相位旁带：闭合
+        // 在途工具（集合空 → 相位回落，等下一帧）。
+        if (viewOf(keys.dialogId) === 'im') {
+          const d = ensureById(keys.dialogId);
+          if (!d.streaming) { d.streaming = true; bump(keys.dialogId); }
+          toolSettled(keys.dialogId, p.toolCallId);
+          return;
+        }
         if (p.subcall === true) {
           onSubcallEnd(keys.dialogId, {
             tool_call_id: p.toolCallId,
@@ -2823,6 +2926,7 @@ export function createFeedCore(
     closeAllStreaming(d.rawMessages);
     closeRunningToolCalls(d.rawMessages);
     d.streaming = false;
+    clearRunPhase(id); // 权威判死：相位旁带整清（cr-1488——死行运行态全收口）
     bump(id);
   }
 

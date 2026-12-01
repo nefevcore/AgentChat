@@ -225,6 +225,63 @@ describe('deriveRunStatus（七态推导）', () => {
   });
 });
 
+describe('相位旁带（cr-1488：IM 档无载体时的相位源）', () => {
+  // IM 档直播帧不建行（cr-1331/1336）——载体判据无源，相位戳是唯一来源
+  it('无载体 + phase 戳 → 对应相位（IM 档主路径）', () => {
+    const d = dialog({ streaming: true, runStartAt: 100, phase: 'thinking' });
+    expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'thinking', sinceMs: 100 });
+    expect(deriveRunStatus({ ...d, phase: 'tooling' }, '', 'info')).toEqual({ kind: 'tooling', sinceMs: 100 });
+    expect(deriveRunStatus({ ...d, phase: 'replying' }, '', 'info')).toEqual({ kind: 'replying', sinceMs: 100 });
+  });
+
+  it('载体在场优先于相位戳（trace 档——更精确的判据源）', () => {
+    const d = dialog({
+      streaming: true, runStartAt: 100, phase: 'thinking',
+      rawMessages: [
+        { role: 'agent', agent_id: 'alpha', timestamp: 43, isStreaming: true, content: '正文' },
+      ],
+    });
+    expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'replying', sinceMs: 100 }); // 载体正文胜
+  });
+
+  it('无载体 + 无相位戳 + runStartAt 在场 → calling（真静默窗口）', () => {
+    expect(deriveRunStatus(dialog({ streaming: true, runStartAt: 100 }), '', 'info'))
+      .toEqual({ kind: 'calling', sinceMs: 100 });
+  });
+
+  it('run 收束清相位（phase 缺席 + streaming=false → hidden）', () => {
+    expect(deriveRunStatus(dialog({ streaming: false, runStartAt: 100, phase: undefined }), '', 'info'))
+      .toEqual({ kind: 'hidden' });
+  });
+
+  it('cr-1488：刷新窗口 runStartAt 缺席但 run 已诞生 → calling（不是「唤醒中」）', () => {
+    // 刷新/切档后 run-started 不重放 → runStartAt 缺席；此时 run 可能已跑很久
+    const d = dialog({
+      streaming: true,
+      rawMessages: [{ role: 'agent', agent_id: 'user', timestamp: 42 }],
+    });
+    // stats.running 命中（run 已诞生）→ 按 calling 陈述
+    expect(deriveRunStatus(d, '', 'info', true, Date.now(), { authoritativeRun: true }))
+      .toEqual({ kind: 'calling', sinceMs: 42 });
+    // 权威尚未答 → 维持 waking（不猜）
+    expect(deriveRunStatus(d, '', 'info', undefined)).toEqual({ kind: 'waking', sinceMs: 42 });
+    // 仅 spawning 命中（壳在拉、run 未诞生）→ 不得判 calling（cr-887 语义：仍是冷启动窗）
+    expect(deriveRunStatus(d, '', 'info', true, Date.now(), { authoritativeRun: false }))
+      .toEqual({ kind: 'waking', sinceMs: 42 });
+    expect(deriveRunStatus(d, '', 'info', true, Date.now(), {
+      authoritativeRun: false, targetAgent: 'alpha', spawningAgents: new Set(['alpha']),
+    })).toEqual({ kind: 'spawning', sinceMs: 42 });
+  });
+
+  it('相位戳自身即在途证据（streaming 丢失窗口仍亮——切档/重连恢复）', () => {
+    // 切档/重连后 streaming 被清但相位戳在：dock 不能熄（run 确实还在跑）
+    expect(deriveRunStatus(dialog({ streaming: false, phase: 'tooling' }), '', 'info'))
+      .toEqual({ kind: 'tooling', sinceMs: 0 });
+    expect(deriveRunStatus(dialog({ streaming: false, phase: 'replying' }), '', 'info'))
+      .toEqual({ kind: 'replying', sinceMs: 0 });
+  });
+});
+
 describe('辅助函数', () => {
   it('lastViewerTs：末条 viewer 消息 ts；viewer 缺席 = 0', () => {
     expect(lastViewerTs(dialog({ rawMessages: [{ role: 'agent', agent_id: 'user', timestamp: 5 }, { role: 'agent', agent_id: 'user', timestamp: 9 }] }))).toBe(9);

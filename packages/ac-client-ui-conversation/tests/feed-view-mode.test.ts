@@ -146,6 +146,91 @@ describe('cr-1326 P2：视图档切换', () => {
     expect(rows.some((m) => m.stepId === 'r1:0')).toBe(false);
   });
 
+  it('cr-1488：IM 档相位旁带——帧到达记相位不建行；工具在途集闭合；run 边界整清', async () => {
+    const rpc = spyRpc();
+    const feed = newFeed(rpc);
+    feed.ensureById(DIRECT as never).viewMode = 'im';
+    feed.append(DIRECT as never, { id: 'u1', role: 'agent', content: 'hi', timestamp: 100, agent_id: 'user' });
+    // run 启动（streaming 点亮 + 相位整清）
+    feed.ingestFrame('loop/run-started', [meta]);
+    const d = feed.getDialog(DIRECT as never)!;
+    expect(d.streaming).toBe(true);
+    expect(d.runStartAt).toBeGreaterThan(0);
+    expect(d.phase).toBeUndefined();
+    // reasoning delta → thinking；不建行
+    feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, runId: 'r1', stepId: 'r1:0' } }, { reasoning: '思' }]);
+    expect(d.phase).toBe('thinking');
+    // 正文 delta → replying
+    feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, runId: 'r1', stepId: 'r1:0' } }, { delta: '答' }]);
+    expect(d.phase).toBe('replying');
+    // 工具在途：started ×2（并行）→ tooling；闭合其一仍在途，全闭合 → 相位回落
+    feed.ingestFrame('tool/started', [{ agentId: 'alpha', conversationId: CONV, toolCallId: 'tc1' }]);
+    feed.ingestFrame('tool/started', [{ agentId: 'alpha', conversationId: CONV, toolCallId: 'tc2' }]);
+    expect(d.phase).toBe('tooling');
+    feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: 'r1', toolCallId: 'tc1', result: { ok: true } }]);
+    expect(d.phase).toBe('tooling'); // tc2 仍在途
+    feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: 'r1', toolCallId: 'tc2', result: { ok: true } }]);
+    expect(d.phase).toBeUndefined(); // 全闭合 → 回落（等下一帧）
+    // 全程不建行（IM 纯净性不变）
+    expect(feed.getRaw(DIRECT as never).some((m) => m.role === 'tool' || m.isStreaming)).toBe(false);
+    // run 收束：streaming 熄灭 + 相位整清
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'stop', text: '终稿' }]);
+    expect(d.streaming).toBe(false);
+    expect(d.phase).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 30)); // 收束重拉定时器排空
+  });
+
+  it('cr-1488：trace 档也记相位快照（切档带去 IM 档，避免闪「唤醒中」）', async () => {
+    const rpc = spyRpc();
+    const feed = newFeed(rpc);
+    feed.ensureById(DIRECT as never);
+    feed.ingestFrame('loop/run-started', [meta]);
+    feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, runId: 'r1', stepId: 'r1:0' } }, { reasoning: '思' }]);
+    expect(feed.getDialog(DIRECT as never)!.phase).toBe('thinking');
+    // trace→IM 切档：相位快照随行（dock 判据源无缝切换）
+    feed.toggleViewMode(DIRECT as never);
+    expect(feed.getDialog(DIRECT as never)!.phase).toBe('thinking');
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  it('cr-1488：切档保 run 现场态（streaming/相位戳/工具在途集），dock 不闪灭', async () => {
+    const rpc = spyRpc();
+    const feed = newFeed(rpc);
+    const d = feed.ensureById(DIRECT as never);
+    d.viewMode = 'im';
+    feed.append(DIRECT as never, { id: 'u1', role: 'agent', content: 'hi', timestamp: 100, agent_id: 'user' });
+    feed.ingestFrame('loop/run-started', [meta]);
+    feed.ingestFrame('tool/started', [{ agentId: 'alpha', conversationId: CONV, toolCallId: 'tc1' }]);
+    expect(d.streaming).toBe(true);
+    expect(d.phase).toBe('tooling');
+    // 切档（resetDialog 清内容）——run 现场态原样回来
+    feed.toggleViewMode(DIRECT as never);
+    const after = feed.getDialog(DIRECT as never)!;
+    expect(after.streaming).toBe(true);
+    expect(after.phase).toBe('tooling');
+    expect(after.rawMessages).toHaveLength(0); // 内容确实清场（换投影）
+    // 工具在途集同保：result 帧能正常闭合
+    after.viewMode = 'im';
+    feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: 'r1', toolCallId: 'tc1', result: { ok: true } }]);
+    expect(feed.getDialog(DIRECT as never)!.phase).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  it('cr-1488：tool/progress 是长工具窗口的在途证据——记 tooling 并重建 streaming', async () => {
+    const rpc = spyRpc();
+    const feed = newFeed(rpc);
+    const d = feed.ensureById(DIRECT as never);
+    d.viewMode = 'im';
+    feed.append(DIRECT as never, { id: 'u1', role: 'agent', content: 'hi', timestamp: 100, agent_id: 'user' });
+    feed.ingestFrame('loop/run-started', [meta]);
+    // 模拟切档/重连后 streaming 被清（只有 progress 帧可依）
+    d.streaming = false;
+    feed.ingestFrame('tool/progress', [{ agentId: 'alpha', conversationId: CONV, toolCallId: 'tc9' }, 'chunk']);
+    expect(d.streaming).toBe(true);
+    expect(d.phase).toBe('tooling');
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
   it('群分区无档：toggleViewMode 早退不改状态', () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);

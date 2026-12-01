@@ -12,8 +12,9 @@
 //             spawn → boot.ready 窗口，宿主 stats 轮询回填的 inflight 集）
 //   calling   占位已建（或 runStartAt 已设）但全空——模型 API 往返窗口
 //   thinking  流式占位有思考内容——reasoning delta 到达
-//   tooling   有运行中工具（未闭合 tool 行 / running toolCalls）
-//   replying  流式占位有正文——content delta 到达
+//   tooling   有运行中工具（未闭合 tool 行 / running toolCalls；IM 档走
+//             相位旁带 phase='tooling'——工具在途集，见 feed-core cr-1488）
+//   replying  流式占位有正文——content delta 到达（IM 档相位旁带）
 //   error     busyFeedback error 通道（投递失败/看门狗超时并入，
 //             用户裁决：反馈面收敛到一处）
 //   hidden    无分区 / run 不在途（组合判据，见 runInFlight）
@@ -40,6 +41,13 @@ export type RunStatus =
 export interface RunStatusDialog {
   streaming: boolean;
   runStartAt?: number;
+  /**
+   * 相位戳（cr-1488）：路由层帧到达即记的旁带（viewMode 无关）——IM 档
+   * 直播帧不建行（cr-1331/1336），载体判据无源，本字段在无载体时接管
+   * thinking/tooling/replying 相位；trace 档载体优先（更精确）。缺省
+   * undefined = 无更细相位（calling 缺省）。
+   */
+  phase?: 'thinking' | 'tooling' | 'replying';
   /** 最近分区活动时刻（bump 刷新——权威判死的静默豁免窗基准） */
   lastStreamAt?: number;
   rawMessages: Array<{
@@ -108,9 +116,12 @@ function lastStreamingAgent(d: RunStatusDialog): RunStatusDialog['rawMessages'][
  * 【刻意不含「content 空的 tool 行」】工具执行窗口由 d.streaming 兜住
  * （onStepEnd 带工具调用不熄灭）；而 run 进行中刷新带回的 partial 检查
  * 点行同为 content 空——后端已重启时是死行（收束行永不到），计入则
- * 状态卡恒 tooling 不收束。 */
+ * 状态卡恒 tooling 不收束。
+ * cr-1488：相位戳同列在内——它只可能在 run 在途时存在（一切 run 边界
+ * 整清），是比 streaming 更细的确凿在途证据；IM 档无载体，缺了这条
+ * 切档/重连窗口里 phase 写上了却不显示。 */
 function runInFlight(d: RunStatusDialog): boolean {
-  return d.streaming || d.rawMessages.some((m) => m.isStreaming === true);
+  return d.streaming || d.phase !== undefined || d.rawMessages.some((m) => m.isStreaming === true);
 }
 
 /** 权威在途判定（cr-887 唯一定活口径）：stats 应答里 running 命中（会话
@@ -125,8 +136,19 @@ export function agentInFlight(
   agentId: string,
   conversationId: string,
 ): boolean {
-  const runHit = (stats.running ?? []).some((r) => r.agentId === agentId && r.conversationId === conversationId);
-  return runHit || (Array.isArray(stats.spawning) && (stats.spawning as unknown[]).includes(agentId));
+  return runStarted(stats, agentId, conversationId)
+    || (Array.isArray(stats.spawning) && (stats.spawning as unknown[]).includes(agentId));
+}
+
+/** 会话级 run 已诞生（stats.running 命中）：与 agentInFlight 的 running 支同源。
+ * 与「壳在拉（spawning，run 尚未诞生）」严格区分（cr-1488）：后者仍是冷启动窗
+ * （spawning/waking），不能按 calling 陈述。 */
+export function runStarted(
+  stats: { running?: Array<{ agentId?: unknown; conversationId?: unknown }> },
+  agentId: string,
+  conversationId: string,
+): boolean {
+  return (stats.running ?? []).some((r) => r.agentId === agentId && r.conversationId === conversationId);
 }
 
 /** waking 窗外部判据（cr-840）：两等待相位的真源在推导层之外——
@@ -136,6 +158,9 @@ export function agentInFlight(
 export interface WakeEnv {
   /** wire 连接态（缺省 true = 已连）；waking 窗内 false → connecting */
   wireConnected?: boolean;
+  /** stats.running 命中（run 已诞生，cr-1488）：runStartAt 缺席窗口（刷新/切档）
+   * 据此判 calling——与 spawning（壳在拉，run 未诞生）严格区分 */
+  authoritativeRun?: boolean;
   /** 会话目标 agent（Host 席位数据）；宿主正在拉它的壳 → spawning */
   targetAgent?: string;
   /** 宿主正在拉壳的 agent 集（缺省空）；含目标 agent → spawning */
@@ -180,7 +205,15 @@ export function deriveRunStatus(
     return { kind: 'calling', sinceMs }; // 占位已建但全空——API 往返
   }
   if (hasRunningTool(d)) return { kind: 'tooling', sinceMs }; // 步间工具执行窗口
+  // 相位旁带（cr-1488）：载体判据无源（IM 档不建行）时由帧路由层记的相位戳
+  // 接管——calling 兜底降级为「无载体且无相位戳」（真正的静默窗口）。
+  if (d.phase !== undefined) return { kind: d.phase, sinceMs };
   if (d.runStartAt !== undefined) return { kind: 'calling', sinceMs }; // run 已启动、step 未到
+  // 权威确认 run 已诞生（cr-1488 真机实测补）：刷新/切档后 run-started 帧不会
+  // 重放，runStartAt 缺席——但此时 run 已可能跑了很久，落 waking（「正在唤醒中」）
+  // 是错话。**只认 running 命中**（runStarted），不认 spawning——拉壳窗 run 尚未
+  // 诞生，仍归下面的 spawning/waking 细分（cr-887 语义）。不猜时长、不用阈值。
+  if (env.authoritativeRun === true) return { kind: 'calling', sinceMs };
   // waking 细分（cr-840）：无任何 run 迹象的静默窗——先看 wire 断开（消息
   // 未出门），再看宿主拉壳在飞；都不是则维持通用 waking。
   if (env.wireConnected === false) return { kind: 'connecting', sinceMs };
