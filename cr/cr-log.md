@@ -1501,4 +1501,5 @@
 - 【cr-1480 2026-12-01 session_digest 幽灵指令修复（admin 台账 P1/inc-20261126-1）：C 案止血（守卫文案可行动化）+ 主批（授权从 pending 时间窗改 run meta 绑定〔cr-1404 通道〕+ waitForReviewRun runId 假设修正）】
 - 【cr-1481 2026-12-01 状态生命周期规约草案（state-lifecycle-conventions.md）：四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 三问判据 + 全仓 15 处实证样本——源自 session_digest 幽灵指令事故复盘（cr-1480）的机制化沉淀】
 - 【cr-1482 2026-12-01 注入卡跨轮漂移修复：error 收束空终稿行（零步 run）被 runsInWindow 误判在窗→deferredByRun 永悬→收尾兜底挂会话末轮链尾（cr-1285 双拍同形契约破坏）——判据收敛为轮承载域行+步序推进双条件】
+- 【cr-1483 2026-12-01 build-bundle 尾扫陈旧路径修复：cr-932 cutover 后产物落 dist/packages 而末行日志仍扫 dist/plugins——ENOENT 必崩（exit 1），注释布局段同步校准】
 

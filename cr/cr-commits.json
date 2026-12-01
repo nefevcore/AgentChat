@@ -1,6 +1,6 @@
 {
- "scannedHead": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
- "generatedAt": "2026-11-30T14:56:40.928Z",
+ "scannedHead": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
+ "generatedAt": "2026-12-01T01:12:59.660Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3985,6 +3985,11 @@
     "sha": "448573f272b017c220e87d476ec47bce0fc1b482",
     "date": "2026-11-07",
     "subject": "feat(webui): cr-932 webui-v3 切片③ cutover 第一批——宿主 web 表面切行 v3（装配态锚：分层文档物化副本 + catalog 锚 baseUrl；boot-graph/pluginsDir 扫描链退位）；壳 main 切 boot-v3 + wire/graph 帧消费（rpc-wire onEvent → reload）；hello 握手/auto-reload 退役（§4.9 裁决六/七）"
+   },
+   {
+    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
+    "date": "2026-12-01",
+    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
    }
   ],
   "933": [
@@ -6499,6 +6504,11 @@
     "sha": "b8fc15c7958509fe3b474a8b36c6852d8d4d5365",
     "date": "2026-11-23",
     "subject": "wip: cr-1252/1253/1254 记忆机制在途工作（__creator__ 作品，归属已确认）"
+   },
+   {
+    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
    }
   ],
   "1253": [
@@ -6657,6 +6667,13 @@
     "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
     "date": "2026-11-30",
     "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
+   }
+  ],
+  "1285": [
+   {
+    "sha": "b685d722b296ebaefd35c59a51f1d19a63b2526b",
+    "date": "2026-12-01",
+    "subject": "fix(feed): cr-1482 注入卡跨轮漂移根除——零步 run 判据收敛（buildTurns 双条件）"
    }
   ],
   "1286": [
@@ -7083,6 +7100,13 @@
     "subject": "feat(inbound): cr-1403 P1.5 宿主前置三处——① inbound 入 RunOrigin+SESSION_ORIGINS（respondersOf 判无人）② stream-bridge 投影处 onFrame 钩子 + post-office/frame-projected 事件（宿主行可订阅，终稿捕获观察面）③ spawnToTarget 快照面 model/approval/tools/levels 经信封 meta 贯通 + ToolCall.meta 透传 + HostToolIdentity 扩 runId/meta；run-started 帧投影补 runId（配对绑定键）"
    }
   ],
+  "1404": [
+   {
+    "sha": "57857ae9c6f4b30023b91bcf9cfca5ba902bfa58",
+    "date": "2026-12-01",
+    "subject": "fix(archive): cr-1480 session_digest 幽灵指令修复——授权从 pending 时间窗改 run meta 绑定（cr-1404 通道：deliver.meta → LoopRunRequest.meta → ToolCall.meta，run_code 子调用继承）；拒绝文案可行动化（旧指令已失效勿重试）；waitForReviewRun 弃 runId 前缀猜测改收束时刻判据（busy 排队不再必然空等 11 分钟）"
+   }
+  ],
   "1434": [
    {
     "sha": "69edd64c28e5d6bd26b5d94f631b95475c43573b",
@@ -7374,6 +7398,11 @@
     "sha": "d0f4a5a47db61e5227a4c3963a1c77db4009d0b9",
     "date": "2026-11-30",
     "subject": "fix(timer): cr-1459 补漏——timer-face missed 枚举缺 catchup-all（timer 工具 face schema 落后实现：ac-timer-core 与 timers-row 已入库支持 catchup-all，face 的 enum 只剩 [skip, catchup-once]，Agent 设该策略时 schema 校验拒收）"
+   },
+   {
+    "sha": "52d9b2ed3b36167ce69a9875368ade69c09031a8",
+    "date": "2026-12-01",
+    "subject": "fix(timer): cr-1474 TimerPane 前端 missed 枚举补 catchup-all（cr-1459 第二处补漏：face schema 已修，前端 Pane ref 类型与停机策略下拉落后实现——entry.missed 回填 vue-tsc 红）——ref 类型补 catchup-all；下拉补「错过逐格补跑」（文案对齐 ac-timer-core「逐格补跑直到追平」）；TimerPane 在共享说明符清单，双构建配对（build:channel + webui:build）均绿；webui:typecheck 红条根除"
    }
   ],
   "1460": [
@@ -7405,6 +7434,11 @@
     "sha": "188bf395266e12bc97c698c031f2f7f86d41aeec",
     "date": "2026-11-30",
     "subject": "feat(datetime): cr-1462 日期锚与时间信息两形态合一——before-run 改单判定树、每 run 至多一条时间行：距 agent 最后回复 ≥1h 注完整时间行（日期+时刻+距上次回复间隔）+ 写幂等键，否则同会话同日首次注纯日期锚行（日内幂等）。消除「今日首条且隔了 ≥1h」时两行冗余（时间信息行 ⊇ 日期锚行全部信息，本会话账本实证 L3/L4 两对）；幂等键比对改按日期前缀（完整时间行含时刻不可整行比对，落账时也写日期行保键值恒为纯日期）。基座 shell.yml datetime 行描述同步（# ac-base-version 9→10）+ row-catalog 投影；ac.rows 描述同步。+5 用例（新形态语义矩阵）"
+   },
+   {
+    "sha": "b898adba0a1ec5dae82a2b3403e4dcc641dfcd0a",
+    "date": "2026-11-30",
+    "subject": "chore(cr): 台账批次 cr-1462~1473（5 批功能提交收口 + 提交批收口 CR + catchup-all face 枚举补漏收编）+ cr-commits 投影同步"
    }
   ],
   "1463": [
@@ -7507,6 +7541,89 @@
     "sha": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
     "date": "2026-11-30",
     "subject": "docs: cr-1462/1468/1470/1471/1472 详情日志 + 行程感知调度设计草案入库（cr-1473）——admin 草稿收编 docs/design/platform/：头部补 doc-conventions 三行（性质/状态·cr号/读者）；系统缺「用户在场度」一等公民状态，行程只是输入、可用性是输出，四类断档误诊归因失败；开放决策点待深度分析（不给出实现方案）"
+   },
+   {
+    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
+    "date": "2026-12-01",
+    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   }
+  ],
+  "1474": [
+   {
+    "sha": "52d9b2ed3b36167ce69a9875368ade69c09031a8",
+    "date": "2026-12-01",
+    "subject": "fix(timer): cr-1474 TimerPane 前端 missed 枚举补 catchup-all（cr-1459 第二处补漏：face schema 已修，前端 Pane ref 类型与停机策略下拉落后实现——entry.missed 回填 vue-tsc 红）——ref 类型补 catchup-all；下拉补「错过逐格补跑」（文案对齐 ac-timer-core「逐格补跑直到追平」）；TimerPane 在共享说明符清单，双构建配对（build:channel + webui:build）均绿；webui:typecheck 红条根除"
+   },
+   {
+    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
+   }
+  ],
+  "1475": [
+   {
+    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
+    "date": "2026-12-01",
+    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   }
+  ],
+  "1477": [
+   {
+    "sha": "ffc0d5cf0e514b10b69d1e0586c2826d797857ae",
+    "date": "2026-12-01",
+    "subject": "fix(error-display): cr-1477 前端红条「生成失败：undefined」根除"
+   }
+  ],
+  "1478": [
+   {
+    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
+    "date": "2026-12-01",
+    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   }
+  ],
+  "1479": [
+   {
+    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
+    "date": "2026-12-01",
+    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   }
+  ],
+  "1480": [
+   {
+    "sha": "57857ae9c6f4b30023b91bcf9cfca5ba902bfa58",
+    "date": "2026-12-01",
+    "subject": "fix(archive): cr-1480 session_digest 幽灵指令修复——授权从 pending 时间窗改 run meta 绑定（cr-1404 通道：deliver.meta → LoopRunRequest.meta → ToolCall.meta，run_code 子调用继承）；拒绝文案可行动化（旧指令已失效勿重试）；waitForReviewRun 弃 runId 前缀猜测改收束时刻判据（busy 排队不再必然空等 11 分钟）"
+   },
+   {
+    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
+    "date": "2026-12-01",
+    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   }
+  ],
+  "1481": [
+   {
+    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
+   }
+  ],
+  "1482": [
+   {
+    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
+    "date": "2026-12-01",
+    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
+   },
+   {
+    "sha": "b685d722b296ebaefd35c59a51f1d19a63b2526b",
+    "date": "2026-12-01",
+    "subject": "fix(feed): cr-1482 注入卡跨轮漂移根除——零步 run 判据收敛（buildTurns 双条件）"
+   }
+  ],
+  "1483": [
+   {
+    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
+    "date": "2026-12-01",
+    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
    }
   ]
  }
