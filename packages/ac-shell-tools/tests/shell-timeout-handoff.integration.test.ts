@@ -43,6 +43,10 @@ describe(`ac-shell-tools ${CMD_TOOL} 超时 handoff`, () => {
     expect(r.output.timeout_action).toBe('handoff');
     expect(typeof r.output.job_id).toBe('string');
     expect(typeof r.output.log_file).toBe('string');
+    // cr-1515（ISSUE-36）：读输出指引必须是 job logs（服务端 tail，受限沙箱可走），
+    // 不得回退成「日志：<path>」把模型引去 read .runtime 下的越界路径
+    expect(r.error).toContain('job logs');
+    expect(r.error).not.toMatch(/日志：/);
     // 进程仍活：job list 里 running
     const job = ctx.jobs.list().find((j) => j.id === r.output.job_id);
     expect(job?.status).toBe('running');

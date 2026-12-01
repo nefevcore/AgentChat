@@ -324,7 +324,10 @@ export function executeShellCommand(
           pid: child.pid,
           job_id: jobId,
           log_file: logFile,
-          message: `已在后台启动（任务 ${jobId}，PID ${child.pid}）。日志：${logFile}。用 job 工具管理（list/kill/logs）。`,
+          // cr-1515（ISSUE-36）：读输出走 job logs（服务端 tail，不经沙箱）——
+          // log_file 在 .runtime/tmp 下，受限 Agent 直接 read 必撞越界，文案
+          // 不再把路径摆在前面诱导 read（字段保留给程序化消费）
+          message: `已在后台启动（任务 ${jobId}，PID ${child.pid}）。用 job 工具管理：job logs 看输出（不要直接 read log_file——该路径对受限沙箱不可读）、job kill 终止。`,
         },
       });
     } catch (err: unknown) {
@@ -527,7 +530,7 @@ export function executeShellCommand(
           const snap = truncateMiddle(clean, limits.outputMaxLen);
           settle({
             ok: false,
-            error: `命令超时（${effectiveTimeout}ms${clamped ? `，传入 ${timeout}ms 已按上限 ${limits.maxTimeout}ms 截断——增大 timeout 无效，需调大本 Agent 的 maxTimeout 配置` : ''}），已自动转后台继续执行（任务 ${handoff?.jobId ?? '未登记'}）——日志：${handoff?.logFile ?? '(日志文件不可用)'}。用 job 工具管理（list/logs/kill）；需要前台完整结果时，增大 timeout 参数或显式 background 执行。`,
+            error: `命令超时（${effectiveTimeout}ms${clamped ? `，传入 ${timeout}ms 已按上限 ${limits.maxTimeout}ms 截断——增大 timeout 无效，需调大本 Agent 的 maxTimeout 配置` : ''}），已自动转后台继续执行（任务 ${handoff?.jobId ?? '未登记'}）——用 job 工具 job logs 看输出（不要直接 read log_file——该路径在 .runtime 下，对受限沙箱不可读；完成时通知自带输出尾部预览）；需要前台完整结果时，增大 timeout 参数或显式 background 执行。`,
             output: {
               command,
               ...(translatedCommand ? { translated_command: translatedCommand } : {}),
