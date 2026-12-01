@@ -1,6 +1,6 @@
 {
- "scannedHead": "2cfea64fdfa26af98bafd06af66dcd40645cbee2",
- "generatedAt": "2026-12-01T11:42:09.963Z",
+ "scannedHead": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+ "generatedAt": "2026-12-01T13:11:45.801Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -5398,6 +5398,11 @@
     "sha": "1f9788cdb2ac5f582b20b012f0d789561bcd15fe",
     "date": "2026-11-17",
     "subject": "fix(webui): cr-1143 live 会话 todo/goal dock 卡不刷新——刷新帧族迁 cr-976 新帧（tool/result·run/settled）+ ledger 工具结果行 name 恒落（直调帧有名可路由，goal 匹配去 subcall 条件）"
+   },
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
    }
   ],
   "1144": [
@@ -7625,6 +7630,11 @@
     "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
     "date": "2026-12-01",
     "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
+   },
+   {
+    "sha": "e31b9b943eb953c5980b2a2308d9b9a9ac8b569e",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1502 状态生命周期规约整理批——cr-1481 落档换行坏档修复（run_code write 转义层事故：字面 \\n 入盘，单行档 → 80 行正常渲染）+ 判例表回填 cr-1500（层4→层1+2 迁移实战首例，规约立档当天被采用）+ 状态行草案→现行 + README 存量计数 ls 实数校准（66 篇/md+5 图件）"
    }
   ],
   "1482": [
@@ -7783,6 +7793,11 @@
     "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
     "date": "2026-12-01",
     "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   },
+   {
+    "sha": "590a713cb574f453a29db393ed0ade977f152ec6",
+    "date": "2026-12-01",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1495~1501）"
    }
   ],
   "1496": [
@@ -7823,6 +7838,11 @@
     "sha": "ee029499366aa16c04f3688c7e72940169e54327",
     "date": "2026-12-01",
     "subject": "fix(inbound): 通知在飞态层4→层1+层2——digesting Map 退役为配对表派生 + flushDigest run 对账根治三份重复（cr-1500）"
+   },
+   {
+    "sha": "e31b9b943eb953c5980b2a2308d9b9a9ac8b569e",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1502 状态生命周期规约整理批——cr-1481 落档换行坏档修复（run_code write 转义层事故：字面 \\n 入盘，单行档 → 80 行正常渲染）+ 判例表回填 cr-1500（层4→层1+2 迁移实战首例，规约立档当天被采用）+ 状态行草案→现行 + README 存量计数 ls 实数校准（66 篇/md+5 图件）"
    }
   ],
   "1501": [
@@ -7835,6 +7855,55 @@
     "sha": "dea77e9af97734365bcb009a38770bfe33d29127",
     "date": "2026-12-01",
     "subject": "fix(inbound): 升级通知 run 终稿不走直答兜底——escalation run 不回记对账键，判定者不回=零出向（cr-1501）"
+   }
+  ],
+  "1502": [
+   {
+    "sha": "e31b9b943eb953c5980b2a2308d9b9a9ac8b569e",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1502 状态生命周期规约整理批——cr-1481 落档换行坏档修复（run_code write 转义层事故：字面 \\n 入盘，单行档 → 80 行正常渲染）+ 判例表回填 cr-1500（层4→层1+2 迁移实战首例，规约立档当天被采用）+ 状态行草案→现行 + README 存量计数 ls 实数校准（66 篇/md+5 图件）"
+   }
+  ],
+  "1503": [
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   }
+  ],
+  "1504": [
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   }
+  ],
+  "1505": [
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   }
+  ],
+  "1506": [
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   }
+  ],
+  "1507": [
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   }
+  ],
+  "1508": [
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
    }
   ]
  }

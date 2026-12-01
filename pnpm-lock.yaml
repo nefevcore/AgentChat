@@ -2459,6 +2459,9 @@ importers:
       ac-edit-core:
         specifier: workspace:*
         version: link:../ac-edit-core
+      ac-image-size:
+        specifier: workspace:*
+        version: link:../ac-image-size
       ac-sandbox-core:
         specifier: workspace:*
         version: link:../ac-sandbox-core

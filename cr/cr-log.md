@@ -1521,4 +1521,10 @@
 - 【cr-1500 2026-12-01 inbound 通知在飞态层4→层1+层2：digesting Map 退役为配对表派生（completed∧未sent∧无undelivered）+ notifiedAt/notifiedRun/lastReplyText 落行 + flushDigest 按 run 精确对账（根治三份重复） #inbound】
 - 【cr-1501 2026-12-01 升级通知 run 终稿不走直答兜底出向（escalateDigest 语义=让判定者判断而非必答——run meta 标记 + flush 分流；判定者不回即静默收口） #inbound】
 - 【cr-1502 2026-12-01 状态生命周期规约整理批：cr-1481 落档文件换行转义坏档修复（write 经 run_code 程序体二次转义致字面 \n 入盘）+ 判例回填 cr-1500（层4→层1+2 实战首例）+ README 存量计数对齐】
+- 【cr-1503 2026-12-01 supervisor.mjs 决策行落盘：log() 同步 append 到 .runtime/logs/supervisor.log（cr-740 给宿主 stdio 做了 tee，supervisor 自身决策行只打终端——INV-1 复盘只能靠 host footer 反推）】
+- 【cr-1504 2026-12-01 ISSUE-41：run_code 的 def 声明 timeoutMs:0（外层不限，交给工具自带 maxWallMs 墙钟——720s 被 ac-tools 缺省 120s 架空）；ac-tools 超时文案去掉「请声明 timeoutMs」（def 字段对模型不可见不可改）】
+- 【cr-1505 2026-12-01 ISSUE-42：edit「文件不存在」回显收到的路径原文（不再 basename），路径无分隔符时补「反斜杠可能被转义吃掉」提示】
+- 【cr-1506 2026-12-01 ISSUE-40：web_fetch 错误面前置目标 URL + 失败阶段（provider / 本地回落）】
+- 【cr-1507 2026-12-01 ISSUE-37：web_search query 前置截断到 128 字符并回执「已截断」（DeepSeek 服务端上限）】
+- 【cr-1508 2026-12-01 ISSUE-29：nearestName 短名阈值失效——补合取闸 dist <= len/2（原 max(2,len/3) 在 len<=6 时恒为 2，foo→job 距离 2 仍被建议；raed→read 距离 2 仍通过）】
 
