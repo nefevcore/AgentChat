@@ -1520,4 +1520,5 @@
 - 【cr-1499 2026-12-01 路由模板携带完整派活契约（workspace/agent/digest/outputLimit）+ fail-loud + templates 只读面 #inbound】
 - 【cr-1500 2026-12-01 inbound 通知在飞态层4→层1+层2：digesting Map 退役为配对表派生（completed∧未sent∧无undelivered）+ notifiedAt/notifiedRun/lastReplyText 落行 + flushDigest 按 run 精确对账（根治三份重复） #inbound】
 - 【cr-1501 2026-12-01 升级通知 run 终稿不走直答兜底出向（escalateDigest 语义=让判定者判断而非必答——run meta 标记 + flush 分流；判定者不回即静默收口） #inbound】
+- 【cr-1502 2026-12-01 状态生命周期规约整理批：cr-1481 落档文件换行转义坏档修复（write 经 run_code 程序体二次转义致字面 \n 入盘）+ 判例回填 cr-1500（层4→层1+2 实战首例）+ README 存量计数对齐】
 

@@ -33,7 +33,7 @@
 
 > 边界拿不准 → platform/；批内执行可微调落位，落位后本表同步。
 >
-> **当前存量**（2026-11-30 cr-1478 方向重定位：+schedule-domain.md、-presence-aware-scheduling.md 及其草案归档）：现行 **64 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 15 / meta 3）+ 归档 `archive/<域>/` 102 篇 .md + 2 图件（assembly 10 / session 29 / webui 19 / plugin 5 / llm 3 / ops 5 / platform 31 md + 2 html / meta 0）+ scripts/ 验证脚本。cr-1467 批按收官判据归档 14 件（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件），并同步索引与过时陈述（三路审计报告存 sandbox/doc-audit-*.md）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
+> **当前存量**（2026-12-01 cr-1502 整理批校准，ls 实数）：现行 **66 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 17 / meta 4）+ 归档 `archive/<域>/` 105 篇 .md + 5 图件 + scripts/ 验证脚本。12-01 增量：platform +schedule-domain.md（cr-1478 方向重定位）与 inbound 系列更新；meta +state-lifecycle-conventions.md（cr-1481/1502——状态生命周期规约，判例表含 cr-1500 实战首例）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
 >
 > **文档地图**（逐档见各域目录；`archive/README.md` 是归档索引）：`assembly/` 行集与装配裁决、`session/` 会话与运行、`webui/` 前端装载、`plugin/` 插件体系、`llm/` 模型连接、`ops/` 运维复盘、`platform/` 跨域横切、`meta/` 文档自身规约。
 
