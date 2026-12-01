@@ -934,6 +934,8 @@ export interface HistoryRow {
   delivered?: boolean | 'final';
   /** 以下键 = toHistoryMessages 实际产词（thinking 声明词汇、其余三键 cr-1316 起消费透传） */
   thinking?: string;
+  /** 步摘要标记（cr-1511——见 ChatMessage.stepsLazy） */
+  stepsLazy?: boolean;
   subcall?: boolean;
   arguments?: unknown;
   /** 工具执行耗时（毫秒，cr-1316——工具卡 Label 尾缀） */
@@ -983,6 +985,7 @@ export function historyRowToChatMessage(
     reasoning_content: reasoning,
     // 键族全量透传（cr-1283 并轨）：历史行与直播行按键控对齐——同键 = 同
     // 一事实，mergeHistory/挂靠/去重不再内容猜测
+    ...(m.stepsLazy === true ? { stepsLazy: true } : {}),
     ...(m.tool_calls !== undefined ? { toolCalls: m.tool_calls as ChatMessage['toolCalls'] } : {}),
     ...(m.tool_call_id !== undefined ? { tool_call_id: m.tool_call_id as string } : {}),
     ...(m.textBeforeTools !== undefined ? { textBeforeTools: m.textBeforeTools as boolean } : {}),

@@ -34,6 +34,9 @@ export interface FoldRunningEntry {
 
 export interface FoldViewOptions {
   view?: 'chat' | 'plain' | 'lite' | 'im';
+  /** steps 摘要档（cr-1511）：'summary' = 大字段截断 + 占位，行带 stepsSummary
+   *  标记；缺省全量。与 lite 正交——summary 更激进，同时在场时 summary 覆盖。 */
+  steps?: 'summary';
   running?: FoldRunningEntry[];
   subcallsOf?: (domain: string, run: string) => JournalToolResult[] | undefined;
 }
@@ -123,6 +126,73 @@ function liteProjectStep(step: ProjectedStep): ProjectedStep {
 function liteRow(r: ViewRow): ViewRow {
   if (!Array.isArray(r.steps)) return r;
   return { ...r, steps: (r.steps as ProjectedStep[]).map(liteProjectStep) };
+}
+
+// —— steps 摘要档（cr-1511 懒加载收起态载荷） ——
+
+/**
+ * 步摘要投影：链栏收起时前端只消费小字段——步数/用时/速率（runMs /
+ * apiMs / usage）、思考预览（前 80 字）、工具卡标题与错误文案（name /
+ * args 摘要 / 信封 ok+error）。全文 reasoning / output / 长参数是展开态
+ * 才渲染的大头（实测单 run tool result 1.5MB + reasoning 663KB），从历史
+ * 载荷剥离；展开链栏时按 run 经 session/steps 拉全量换身。
+ * 占位形状保持信封可解析：parseToolResult 按 ok:boolean 判信封——output
+ * 换占位对象不破收起态 status 判定；truncated 标记是前端区分「摘要」与
+ * 「真值」的判据。
+ */
+export const STEP_SUMMARY = {
+  reasoningChars: 200,
+  contentChars: 600,
+  fieldChars: 1024,
+} as const;
+
+export interface StepSummaryMarker {
+  truncated: true;
+  /** 原文 JSON 字节长度（卡片「展开查看 N KB」提示） */
+  bytes: number;
+}
+
+export function summarizeStep(s: ProjectedStep): ProjectedStep {
+  let out: ProjectedStep = s;
+  if (typeof s.reasoning === 'string' && s.reasoning.length > STEP_SUMMARY.reasoningChars) {
+    out = { ...out, reasoning: s.reasoning.slice(0, STEP_SUMMARY.reasoningChars) };
+  }
+  if (s.content.length > STEP_SUMMARY.contentChars) {
+    out = { ...out, content: s.content.slice(0, STEP_SUMMARY.contentChars) };
+  }
+  if (s.toolCalls !== undefined) {
+    out = {
+      ...out,
+      toolCalls: s.toolCalls.map((tc) => {
+        let next = tc;
+        if (tc.arguments.length > STEP_SUMMARY.fieldChars) {
+          next = { ...next, arguments: tc.arguments.slice(0, STEP_SUMMARY.fieldChars) };
+        }
+        if (tc.result !== null && tc.result !== undefined) {
+          const bytes = JSON.stringify(tc.result).length;
+          if (bytes > STEP_SUMMARY.fieldChars) {
+            const marker: StepSummaryMarker = { truncated: true, bytes };
+            // 信封保骨架：ok/error 全留（错误文案收起态可见）；output 换占位。
+            // 非信封（裸 output 形 / 扩展形）整体换占位。
+            const env = tc.result as { ok?: unknown; error?: unknown };
+            next = {
+              ...next,
+              result: typeof env.ok === 'boolean'
+                ? { ok: env.ok, ...(env.error !== undefined ? { error: env.error } : {}), output: marker }
+                : marker,
+            };
+          }
+        }
+        return next;
+      }),
+    };
+  }
+  return out;
+}
+
+function summaryRow(r: ViewRow): ViewRow {
+  if (!Array.isArray(r.steps)) return r;
+  return { ...r, steps: (r.steps as ProjectedStep[]).map(summarizeStep), stepsSummary: true };
 }
 
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {
@@ -444,6 +514,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     }
     return merged.flatMap((r) => imRow(r, runOriginOf, mechanismOrigin, mechanismRunId));
   }
+  if (opts.steps === 'summary') return merged.map(summaryRow);
   return opts.view === 'lite' ? merged.map(liteRow) : merged;
 }
 

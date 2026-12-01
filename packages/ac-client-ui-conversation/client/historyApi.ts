@@ -38,6 +38,9 @@ export interface PSessionRecord {
   reasoning_content?: string;
   /** ReAct 步记录（agent 回复行；M18 #6——刷新后按步重建工具卡片） */
   steps?: PSessionStep[];
+  /** steps 为摘要形（cr-1511：服务端 steps:'summary' 投影——大字段截断 +
+   *  占位；展开链栏时按 run 经 session/steps 拉全量换身） */
+  stepsSummary?: boolean;
   /** 多模态附件引用（入站消息行；刷新后恢复附件 chips） */
   attachments?: PMediaAttachment[];
   /** 产生该行的 run 键（web-api 联查投影行；cr-699 步级 runId 透传源） */
@@ -157,6 +160,10 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
         //（singles/fork、session/truncate）才能命中；此前合成的 `<base>-s{i}`
         // 在后端不存在，分支/截断锚点失效。渲染 key 去重改用下行合成 sid。
         const ridBase = r.message_id;
+        // cr-1511 懒加载标记：摘要行的全部展开行打 stepsLazy（assistant 行 +
+        // tool 行）——链栏展开时 feed.loadRunSteps 按 run 拉全量换身；直播行
+        // 与全量历史行无此标记（它们本就是全量）。
+        const lazy = r.stepsSummary === true;
         for (let i = 0; i < r.steps.length; i++) {
           const s = r.steps[i];
           const stepThinking = s.reasoning || ''; // 行级 reasoning_content 挂首步已退役（cr-1275：全数据根零命中）
@@ -178,6 +185,7 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
             content: s.content || '',
             thinking: stepThinking || undefined,
             reasoning_content: stepThinking || undefined,
+            ...(lazy ? { stepsLazy: true } : {}),
             // 中止步标记（cr-766）：中断态渲染依据——部分正文 + 中断标识
             ...(s.aborted === true ? { aborted: true } : {}),
             // run 身份键透传（cr-699）：注入卡 run 键挂靠判定源——
@@ -215,6 +223,7 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
             pushRow({
               role: 'tool',
               content: tc.result ?? '',
+              ...(lazy ? { stepsLazy: true } : {}),
               agent_id: agentId,
               name: tc.name,
               toolName: tc.name,
@@ -226,6 +235,9 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
               // 耗时透传（cr-1316）：直调与 subcall 卡 Label 尾缀统一数据源
               ...(tc.durationMs !== undefined ? { durationMs: tc.durationMs } : {}),
               message_id: tc.id || `${r.message_id}-s${i}-t`,
+              // run 键透传（cr-1511：懒加载按 run 扫分区——tool 行须与步行同键；
+              // 直播占位行本就带 runId，历史行此前缺席）
+              ...(typeof r.run === 'string' && r.run !== '' ? { runId: r.run } : {}),
               // 轮身份键透传（cr-1286）：tool 行与同轮步行同键
               ...(r.turnId !== undefined ? { turnId: r.turnId } : {}),
               timestamp: stepTs,

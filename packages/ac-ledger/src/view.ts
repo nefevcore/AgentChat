@@ -29,6 +29,9 @@ export interface ViewRow {
   seq?: number;
   /** ReAct 步投影(assistant 终稿行/活投影/盲区行) */
   steps?: import('./records.ts').ProjectedStep[];
+  /** steps 为摘要形（cr-1511：steps:'summary' 投影——大字段截断 + 占位；
+   *  前端展开链栏时按 run 经 session/steps 拉全量换身）。缺省 = 全量。 */
+  stepsSummary?: boolean;
   /** 未收束 run 配平标记(仅读侧投影,不落盘) */
   partial?: boolean;
   /** context 行来源决策词(开放——卡片注册 match 键) */
@@ -58,7 +61,10 @@ import * as path from 'node:path';
 import { conversationDirs } from './manage.ts';
 import { conversationFingerprint } from './fingerprint.ts';
 import { foldSession, foldSessionCached, foldViewRecords } from './fold.ts';
-import type { JournalToolResult } from './records.ts';
+import type { JournalToolResult, ProjectedStep } from './records.ts';
+import { readSubcalls } from './reader.ts';
+import { sessionDir } from './writer.ts';
+import { foldStepsOf } from './fold.ts';
 
 /** 活跃 run 聚集行（face-ops collectRunning 形状子集） */
 export interface RunningEntry {
@@ -72,6 +78,10 @@ export interface SessionViewOptions {
    *  摘要（移动端瘦身）；plain = DSH 式无气泡视图——无气泡是前端渲染
    *  参数，记录面与 chat 同构（服务端等值透传，不另立投影）。 */
   view?: 'chat' | 'plain' | 'lite' | 'im';
+  /** steps 投影档（cr-1511）：'summary' = 大字段截断 + 占位（行带
+   *  stepsSummary 标记——前端懒加载判据）；缺省 = 全量。与 view 正交
+   *  （lite 是移动端整体瘦身，本档是桌面端懒加载的收起态载荷）。 */
+  steps?: 'summary';
   /** 活壳 run 聚集（journal 活投影门控——runId 精确命中才投在途步） */
   running?: RunningEntry[];
   /** subcall 档案定向读钩子（cr-973 索引辅助）：给该域该 run 的
@@ -95,9 +105,31 @@ export function assembleSessionView(
   // ——running/subcallsOf 是逐次闭包，不进缓存）
   return foldViewRecords(foldSessionCached(dataRoot, conversationId), dataRoot, conversationId, {
     ...(opts.view !== undefined ? { view: opts.view } : {}),
+    ...(opts.steps !== undefined ? { steps: opts.steps } : {}),
     ...(opts.running !== undefined ? { running: opts.running } : {}),
     ...(opts.subcallsOf !== undefined ? { subcallsOf: opts.subcallsOf } : {}),
   });
+}
+
+/**
+ * 某 run 的全量步投影（cr-1511 session/steps 的投影体；异名 runStepsOf——
+ * reader.ts 的 v1 stepsOfRun(lines, run) 已占名且经 index 重导出）：直接读 fold 的
+ * run 事实（foldSessionCached 同一缓存）→ foldStepsOf（含 subcall 卡注入、
+ * 已收束合成终态——与视图行同源）。run 不存在 / 无步事实 → null。
+ * 不经视图行：同 run 在视图里可分散多行（终稿全量 / 活投影逐步 / 盲区），
+ * 按行拼会重复。
+ */
+export function runStepsOf(
+  dataRoot: string,
+  conversationId: string,
+  run: string,
+  subcallsOf?: (domain: string, run: string) => JournalToolResult[] | undefined,
+): ProjectedStep[] | null {
+  const fold = foldSessionCached(dataRoot, conversationId);
+  const rf = fold.runs.get(run);
+  if (rf === undefined) return null;
+  const subcalls = subcallsOf?.(rf.domain, run) ?? readSubcalls(sessionDir(dataRoot, rf.domain, conversationId));
+  return foldStepsOf(rf, subcalls)?.steps ?? null;
 }
 
 /**

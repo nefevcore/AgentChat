@@ -118,6 +118,13 @@ export interface ChatMessage {
    *  观察打标/不打标效果）；渲染层 IM 档终稿标记显示面。
    */
   delivered?: boolean | 'final';
+  /**
+   * 步摘要标记（cr-1511 懒加载）：历史行由服务端 steps:'summary' 投影展开
+   * ——content/thinking/arguments 截断、tool result output 为占位。链栏
+   * 展开时 feed.loadRunSteps 按 run 拉全量换身并清除本标记。直播行与全量
+   * 历史行无此标记。
+   */
+  stepsLazy?: boolean;
   /** 持久化消息 ID，用于后端删除操作 */
   persistedMsgId?: string;
   /**

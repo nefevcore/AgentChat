@@ -17,7 +17,7 @@ import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
 import type { RosterCore } from 'ac-client-ui-agents/client';
 import { logger } from 'ac-client-ui-renderer/client/logger.ts';
 import { VIEWER_ID } from './viewer.ts';
-import { fetchGroupHistory, fetchPairHistory, toHistoryMessages } from './historyApi.ts';
+import { fetchGroupHistory, fetchPairHistory, parseToolArgs, toHistoryMessages } from './historyApi.ts';
 import { probeHit, readFallbackProbes } from './fallback-probes.ts';
 import { frameStats, markActivity } from './frameScheduler.ts';
 import {
@@ -725,6 +725,8 @@ export function createFeedCore(
       conversationId,
       turns: HISTORY_PAGE_SIZE,
       turnOffset: srcOffset,
+      // 步摘要档（cr-1511）：收起态只要小字段；展开链栏时按 run 懒加载全量
+      steps: 'summary',
       ...(fp !== undefined ? { fingerprint: fp } : {}),
       ...(viewKind !== undefined ? { view: viewKind } : {}),
     })
@@ -801,6 +803,72 @@ export function createFeedCore(
     histReqSentAt.set(reqId, performance.now());
     traceSwitch('req', `首屏 ${dialogId} reqId=${reqId.slice(-6)}${force ? '（强制）' : ''}`);
     requestHistoryPage(to, session, 0, reqId, force);
+  }
+
+  /**
+   * 步懒加载（cr-1511）：链栏展开时按 run 拉全量 steps，换身该 run 的摘要
+   * 行（stepsLazy 标记——服务端 steps:'summary' 投影展开）。匹配键：
+   * assistant 行 = stepId（v2 步恒带；缺席按 run 内步序兜底）；tool 行 =
+   * tool_call_id。换身面：assistant 行 content/thinking/toolCalls[].arguments；
+   * tool 行 content（= tc.result——buildTurns 回填到 assistant.toolCalls）
+   * + arguments。清 stepsLazy。同 run 重复展开：已无 stepsLazy 行即短路。
+   */
+  async function loadRunSteps(run: string): Promise<void> {
+    // 按 run 扫分区定位（同一 run 只在一个分区——UI 层不持分区键，只传 run）
+    let hit: { dialogId: DialogId; d: DialogFeed; lazyIds: string[] } | undefined;
+    for (const [id, dd] of Object.entries(dialogs.value) as Array<[DialogId, DialogFeed | undefined]>) {
+      if (dd === undefined) continue;
+      const ids = dd.rawMessages.filter((m) => m.runId === run && m.stepsLazy === true).map((m) => m.id);
+      if (ids.length > 0) { hit = { dialogId: id, d: dd, lazyIds: ids }; break; }
+    }
+    if (hit === undefined) return;
+    const { dialogId, d } = hit;
+    const lazyIds = hit.lazyIds;
+    // 会话键推导与 requestHistoryPage 同词表（single = session 键 / direct = 对桶键）
+    const parsed = parseDialogId(dialogId);
+    const conversationId = parsed.kind === 'single' ? parsed.key : bucketKey(VIEWER_ID.value, agentKeyOf(dialogId));
+    const r = await rpc.call<{ steps?: Array<{ stepId?: string; content?: string; reasoning?: string; toolCalls?: Array<{ id?: string; arguments?: string; result?: unknown }> }> }>('session/steps', { conversationId, run });
+    const steps = r.steps ?? [];
+    if (steps.length === 0) return;
+    const byStepId = new Map<string, number>();
+    steps.forEach((s, i) => { if (s.stepId) byStepId.set(s.stepId, i); });
+    const tcOf = new Map<string, { arguments?: string; result?: unknown }>();
+    for (const s of steps) for (const tc of s.toolCalls ?? []) if (tc.id) tcOf.set(tc.id, tc);
+    let stepCursor = 0;
+    for (const id of lazyIds) {
+      const slot = d.slotOf.get(id);
+      if (slot === undefined || slot >= d.rawMessages.length) continue; // 槽位漂移防御（revise 换身不改 id，正常不达）
+      const m = d.rawMessages[slot];
+      if (m.id !== id) continue;
+      if (m.role === 'tool') {
+        const tc = m.tool_call_id !== undefined ? tcOf.get(m.tool_call_id) : undefined;
+        if (tc === undefined) continue;
+        // content 与 historyRowToChatMessage 同款 string 化（对象 result → JSON
+        // 文本——ToolMessage parseToolResult 读字符串）
+        const resultText = typeof tc.result === 'string' ? tc.result : tc.result == null ? '' : JSON.stringify(tc.result);
+        reviseMsg(dialogId, id, (x) => ({ ...x, content: resultText, arguments: tc.arguments !== undefined ? parseToolArgs(tc.arguments) : x.arguments, stepsLazy: undefined }));
+        continue;
+      }
+      const idx = m.stepId !== undefined ? byStepId.get(m.stepId) : stepCursor;
+      const s = idx !== undefined ? steps[idx] : undefined;
+      if (m.stepId === undefined) stepCursor++;
+      if (s === undefined) continue;
+      reviseMsg(dialogId, id, (x) => ({
+        ...x,
+        content: s.content ?? x.content,
+        thinking: s.reasoning || undefined,
+        reasoning_content: s.reasoning || undefined,
+        // toolCalls 只换 arguments（契约形 OpenAI：function.arguments——result
+        // 不在此字段：历史 tool 行 content = tc.result，buildTurns 回填到
+        // assistant.toolCalls）
+        toolCalls: (x.toolCalls ?? []).map((tc) => {
+          const full = tcOf.get(tc.id);
+          if (full === undefined) return tc;
+          return { ...tc, function: { ...tc.function, arguments: full.arguments ?? tc.function.arguments } };
+        }),
+        stepsLazy: undefined,
+      }));
+    }
   }
 
   /** 视图档切换（cr-1326 dual-view P2）：trace（轨迹——run 因果，现状 UI）⇄
@@ -2963,6 +3031,8 @@ export function createFeedCore(
     loadGroupHistory, loadOlderGroupHistory, loadPairHistory, loadOlderPairHistory,
     // 视图档（cr-1326 dual-view P2）
     toggleViewMode,
+    // 步懒加载（cr-1511）：链栏展开时按 run 拉全量 steps 换身摘要行
+    loadRunSteps,
     // 群成员轨迹下钻（cr-1328 P4a）
     openMemberStream,
     // 事件

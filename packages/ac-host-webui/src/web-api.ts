@@ -21,7 +21,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { readFileSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import type { MultipartBody, RouteCall } from 'ac-web-server';
 import * as path from 'node:path';
-import { assembleSessionView, conversationDirs, deleteConversationRow, historyView, normalizeAttachments, pageByTurns, truncateConversation, type JournalToolResult, type LedgerAttachment } from 'ac-ledger';
+import { assembleSessionView, conversationDirs, deleteConversationRow, historyView, normalizeAttachments, pageByTurns, runStepsOf, truncateConversation, type JournalToolResult, type LedgerAttachment } from 'ac-ledger';
 import { listAgentIds, readAgentConfig, isPresetId, materializedChildIds } from 'ac-agents-core';
 import { pairIncludes, isAgentIdentity } from 'ac-conv-keys'; // 端点谓词/键词法单源（cr-1238 B3——isAgentIdentity 本体迁键库）
 import { respondersOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1366 单源）
@@ -264,6 +264,9 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         // 同构，无气泡是前端渲染参数）/ lite（移动端 steps 截断）/ im（cr-1326
         // dual-view P2：投递事实流——终稿剥 steps、剔注入卡/在途步，IM 视图消费）
         const viewKind = p.view === 'lite' || p.view === 'plain' || p.view === 'chat' || p.view === 'im' ? p.view : undefined;
+        // steps 投影档（cr-1511）：'summary' = 大字段截断 + 占位（前端展开链栏
+        // 时按 run 经 session/steps 拉全量）；缺省全量——pair/group/子 Agent 不传。
+        const stepsKind = p.steps === 'summary' ? 'summary' as const : undefined;
         // 会话视图指纹（cr-768 起；cr-973 索引行在场 → 索引维护的文件指纹
         //（增量尾读 + 打开对账）；索引行摘除 → 全 stat 扫描回落，慢但同构）。
         // stat 恒先做——短路要它，响应携带也要它。
@@ -289,6 +292,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         // 投影逻辑归位数据拥有者 ac-ledger（cr-768 单次化不变）。
         const all = assembleSessionView(deps.dataRoot, conversationId, {
           ...(viewKind !== undefined ? { view: viewKind } : {}),
+          ...(stepsKind !== undefined ? { steps: stepsKind } : {}),
           // 观测失败（null，cr-802——仅现探退路可达）= 视同无运行中
           // （undefined）——活投影门控全关（保守：宁可少显示进行中步，
           // 不虚假点亮已收束的 run）。
@@ -325,6 +329,24 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
             : limit !== undefined ? { hasMore: offset + limit < all.length } : {}),
           ...(firstPage ? { fingerprint: meta.fingerprint } : {}),
         };
+      });
+
+      // ---- steps 懒加载（cr-1511）：按 run 拉全量步投影 ----
+      // 收起态历史行（steps:'summary'）展开链栏时调用；同一 fold 缓存
+      //（cr-1509），只做该 run 的 stepsFor + subcall 注入，不重投全视图。
+      web.registerRpc('session/steps', async (params) => {
+        const p = obj(params);
+        const conversationId = reqStr(p, 'conversationId');
+        const run = reqStr(p, 'run');
+        if (run === '') throw new Error('session/steps 缺 run');
+        const index = ctx.get('sessionIndex') as SessionIndexFace | undefined;
+        // 直接从 fold 的 run 事实取步（同一缓存——cr-1509）：不经视图行——同 run
+        // 在视图里可分散多行（终稿全量 / 活投影逐步 / 盲区），按行拼会重复
+        const steps = runStepsOf(deps.dataRoot, conversationId, run, index !== undefined
+          ? (domain: string, r: string) => index.subcallLines(conversationId, domain, r) as JournalToolResult[] | undefined
+          : undefined);
+        if (steps === null) throw new Error('session/steps: run 不存在或无步事实——' + run);
+        return { conversationId, run, steps };
       });
 
       // ---- 未读计数器 RPC（cr-1157：事件计数 + take/clear——hint 语义）----

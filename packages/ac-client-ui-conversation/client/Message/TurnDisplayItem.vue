@@ -4,6 +4,7 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue';
 import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useFeedStore } from '../feedStore.ts';
 import { VIEWER_ID } from '../viewer.ts';
 import AssistantMessage from './AssistantMessage.vue';
 import ToolMessage from './ToolMessage.vue';
@@ -211,10 +212,24 @@ function isThinkingStreamingNow(sIdx: number) {
   const a = meaningfulSteps.value[sIdx].assistant;
   return !a.content.trim() && !a.toolCalls?.length;
 }
+const feed = useFeedStore();
+/** 懒加载登记（cr-1511）：同 run 已发起不重复请求 */
+const lazyRequested = new Set<string>();
 function toggleExpand() {
   isExpanded.value = !isExpanded.value;
   // A1 停靠：登记用户手动切换（重挂载/切回时 chainExpandInit 取回）
   if (props.itemKey) noteChainExpanded(props.itemKey, isExpanded.value);
+  // cr-1511 步懒加载：展开链栏时，轮内摘要行（stepsLazy）按 run 拉全量换身
+  //（feed 侧按 run 扫分区定位——UI 层不持分区键）
+  if (isExpanded.value) {
+    for (const s of props.turn.steps) {
+      const run = s.assistant.runId;
+      if (run && s.assistant.stepsLazy === true && !lazyRequested.has(run)) {
+        lazyRequested.add(run);
+        void feed.loadRunSteps(run);
+      }
+    }
+  }
 }
 
 // 挂靠注入卡（turn.injects——buildTurns 数据层归位）：按 afterStep 分组——

@@ -191,3 +191,27 @@ describe('P3-3 键族到场即去重生效（pair 路径回归——并轨前行
     expect(histRows.every(m => m.persistedMsgId !== undefined)).toBe(true);
   });
 });
+describe('cr-1511 steps 摘要行展开（toHistoryMessages）', () => {
+  it('stepsSummary 行：步行 + tool 行均打 stepsLazy，tool 行带 runId；全量行无标记', () => {
+    const mk = (summary: boolean) => toHistoryMessages([{
+      role: 'assistant', content: '终稿', agent_id: 'a', message_id: 'm1', run: 'run-1', timestamp: '2026-12-01T00:00:00Z',
+      ...(summary ? { stepsSummary: true } : {}),
+      steps: [{ content: '步正文', reasoning: '思考', stepId: 'run-1:0',
+        toolCalls: [{ id: 'tc-1', name: 'read', arguments: '{"p":1}', result: { ok: true, output: { truncated: true, bytes: 9 } } }] }],
+    }], 'a~user');
+    const sum = mk(true);
+    const full = mk(false);
+    const sumAgent = sum.find((r) => r.role === 'agent' && r.stepId === 'run-1:0')!;
+    const sumTool = sum.find((r) => r.role === 'tool')!;
+    expect(sumAgent.stepsLazy).toBe(true);
+    expect(sumTool.stepsLazy).toBe(true);
+    expect(sumTool.runId).toBe('run-1'); // 懒加载按 run 扫分区——tool 行须带键
+    expect(historyRowToChatMessage(sumAgent).stepsLazy).toBe(true);
+    expect(historyRowToChatMessage(sumTool).stepsLazy).toBe(true);
+    const fullAgent = full.find((r) => r.role === 'agent' && r.stepId === 'run-1:0')!;
+    expect(fullAgent.stepsLazy).toBeUndefined();
+    expect(historyRowToChatMessage(fullAgent).stepsLazy).toBeUndefined();
+    // tool 行 runId 不论摘要与否都带（数据完整性——与直播 tool 行对齐）
+    expect(full.find((r) => r.role === 'tool')!.runId).toBe('run-1');
+  });
+});
