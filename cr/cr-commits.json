@@ -1,6 +1,6 @@
 {
- "scannedHead": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
- "generatedAt": "2026-12-01T13:11:45.801Z",
+ "scannedHead": "12e7964968b70d821949fb3e1261bab6de5799da",
+ "generatedAt": "2026-12-01T14:19:01.016Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4265,6 +4265,11 @@
     "sha": "f3fb88470d30b96e7f0a9dc4f3fb26bf86d253ad",
     "date": "2026-11-10",
     "subject": "feat(pipeline): cr-976/977 直播管线 B 案 Phase 3——事件投影转发 + feed-core 一次性重构"
+   },
+   {
+    "sha": "12e7964968b70d821949fb3e1261bab6de5799da",
+    "date": "2026-12-01",
+    "subject": "fix(ledger,archive): cr-1510 归档整理轮失忆根因——触发钩子早于 settle + seq 种子被无 seq 行遮蔽"
    }
   ],
   "978": [
@@ -7526,6 +7531,11 @@
     "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
     "date": "2026-11-30",
     "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
+   },
+   {
+    "sha": "86d0a674748b7d18717b2de0a1211995318e8b5e",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1503~1508 + pnpm-lock 补齐 ac-image-size link"
    }
   ],
   "1469": [
@@ -7869,6 +7879,11 @@
     "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
     "date": "2026-12-01",
     "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   },
+   {
+    "sha": "86d0a674748b7d18717b2de0a1211995318e8b5e",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1503~1508 + pnpm-lock 补齐 ac-image-size link"
    }
   ],
   "1504": [
@@ -7904,6 +7919,13 @@
     "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
     "date": "2026-12-01",
     "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   }
+  ],
+  "1510": [
+   {
+    "sha": "12e7964968b70d821949fb3e1261bab6de5799da",
+    "date": "2026-12-01",
+    "subject": "fix(ledger,archive): cr-1510 归档整理轮失忆根因——触发钩子早于 settle + seq 种子被无 seq 行遮蔽"
    }
   ]
  }

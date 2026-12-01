@@ -1527,4 +1527,6 @@
 - 【cr-1506 2026-12-01 ISSUE-40：web_fetch 错误面前置目标 URL + 失败阶段（provider / 本地回落）】
 - 【cr-1507 2026-12-01 ISSUE-37：web_search query 前置截断到 128 字符并回执「已截断」（DeepSeek 服务端上限）】
 - 【cr-1508 2026-12-01 ISSUE-29：nearestName 短名阈值失效——补合取闸 dist <= len/2（原 max(2,len/3) 在 len<=6 时恒为 2，foo→job 距离 2 仍被建议；raed→read 距离 2 仍通过）】
+- 【cr-1509 2026-12-01 session/history 投影面：事件行直通消解 steps 折叠 + 投影结果按指纹缓存】
+- 【cr-1510 2026-12-01 归档 seq 空间重叠：writer 尾部 32KB 种子扫描被无 seq 行遮蔽致新代 seq 从 1 重数，compaction 按老代 max seq 落边界把新代整段活跃对话误判旧代物理搬走（自动归档「消息没进归档段」根因）】
 
