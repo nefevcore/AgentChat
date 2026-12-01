@@ -1530,4 +1530,5 @@
 - 【cr-1509 2026-12-01 session/history 投影面：事件行直通消解 steps 折叠 + 投影结果按指纹缓存】
 - 【cr-1510 2026-12-01 归档 seq 空间重叠：writer 尾部 32KB 种子扫描被无 seq 行遮蔽致新代 seq 从 1 重数，compaction 按老代 max seq 落边界把新代整段活跃对话误判旧代物理搬走（自动归档「消息没进归档段」根因）】
 - 【cr-1511 2026-12-01 session/history steps 懒加载——历史行 steps 摘要化 + 按 run 拉全量】
+- 【cr-1512 2026-12-01 归档段读面——物理回收后 webui 历史查看不截断（readDomainFacts 并入 archive/history_N 段，仅展示投影）】
 
