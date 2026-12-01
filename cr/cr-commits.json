@@ -1,6 +1,6 @@
 {
- "scannedHead": "38db8fdebf74d8db49e9657a6c4442a413aae46b",
- "generatedAt": "2026-12-01T07:37:39.076Z",
+ "scannedHead": "2cfea64fdfa26af98bafd06af66dcd40645cbee2",
+ "generatedAt": "2026-12-01T11:42:09.963Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6792,6 +6792,11 @@
     "sha": "a96a3047bee22da3b319a54cb0e91ff28df2049c",
     "date": "2026-11-25",
     "subject": "fix(shell): cr-1314/1315/1317 域外三修——EPIPE 防护前移 + 越面拦截 durable 化 + 对等回执防自激引导"
+   },
+   {
+    "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
    }
   ],
   "1316": [
@@ -7733,6 +7738,11 @@
     "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
     "date": "2026-12-01",
     "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   },
+   {
+    "sha": "67ad1398ad61249796f0f018380126727701e086",
+    "date": "2026-12-01",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1490~1494）"
    }
   ],
   "1491": [
@@ -7761,6 +7771,70 @@
     "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
     "date": "2026-12-01",
     "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   }
+  ],
+  "1495": [
+   {
+    "sha": "6cd46cbcfced6f3bbd6ff8ea13c04b319755775d",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1495~1499"
+   },
+   {
+    "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   }
+  ],
+  "1496": [
+   {
+    "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   }
+  ],
+  "1497": [
+   {
+    "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   }
+  ],
+  "1498": [
+   {
+    "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   }
+  ],
+  "1499": [
+   {
+    "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   }
+  ],
+  "1500": [
+   {
+    "sha": "50a981c4ddc13fe491ae3e26ec4878f957200459",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1500"
+   },
+   {
+    "sha": "ee029499366aa16c04f3688c7e72940169e54327",
+    "date": "2026-12-01",
+    "subject": "fix(inbound): 通知在飞态层4→层1+层2——digesting Map 退役为配对表派生 + flushDigest run 对账根治三份重复（cr-1500）"
+   }
+  ],
+  "1501": [
+   {
+    "sha": "2cfea64fdfa26af98bafd06af66dcd40645cbee2",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1501"
+   },
+   {
+    "sha": "dea77e9af97734365bcb009a38770bfe33d29127",
+    "date": "2026-12-01",
+    "subject": "fix(inbound): 升级通知 run 终稿不走直答兜底——escalation run 不回记对账键，判定者不回=零出向（cr-1501）"
    }
   ]
  }
