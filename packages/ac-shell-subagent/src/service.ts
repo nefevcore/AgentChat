@@ -12,9 +12,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listChildIds, readAgentConfig, readPluginConfigsAt, childIsArchived, ARCHIVED_FILE, writePluginConfigAt, resolveToolNames } from 'ac-agents-core';
-import { isSingleSessionId, metaSessionsDir, userMetaFile, readLedger, readDomainFacts, type RunFactsV2 } from 'ac-ledger';
+import { isSingleSessionId, metaSessionsDir, userMetaFile, readLedger, readDomainFacts } from 'ac-ledger';
 import { fitInstalledRows, type RowDescriptor } from 'ac-rowset-core';
 import { filterSpawnTools, convInheritOf } from './inherit.ts';
+import { deriveProgress, type SubagentProgress } from './progress.ts';
 import { deliver, issueConversationId, IpcClient, type RendezvousPaths, type Envelope } from 'ac-envelope-core';
 
 import type { ToolResult } from 'ac-tools';
@@ -113,25 +114,18 @@ export interface SubagentChildBrief {
   questions?: Array<{ question: string; options: string[]; multi?: true }>;
   /** [aborted/exited] 死因投影 */
   exit?: { code: number | null; signal: string | null; aborted: boolean };
-  /** 进度统计（零性能成本：全部从子域既有落盘现算——journal 步行/收束行
-   *  usage 聚合；让调用方直观看到子确实在前进，防「假 running」误判） */
-  progress?: {
-    /** 当前 run 已落步行数（运行中实时增长） */
-    steps: number;
-    /** 会话累计步数（全部 run） */
-    total_steps: number;
-    /** 当前 run 累计 token（Σ步行 usage；未计量步缺席时为 0） */
-    tokens: number;
-    /** 会话累计 token（Σ全部 journal-settled.usage + 当前 run 步行） */
-    total_tokens: number;
-    /** 当前 run 工具调用次数 */
-    tool_calls: number;
-    /** 最近一次步行落盘时刻（epoch ms） */
-    last_step_at?: number;
-    /** 距最近步的毫秒数（= 快照时刻 - last_step_at；长的 = 疑似停滞） */
-    since_last_step_ms?: number;
-  };
+  /** 进度统计（账本步投影现算，零额外 IO；四数同源见 progress.ts） */
+  progress?: SubagentProgress;
+  /** 进度可得性：false = **读不到**（无账本 / 无 run 事实 / 已归档），
+   *  不是 0——调用方不得把缺席当「没动」（cr-1489） */
+  progress_available: boolean;
+  /** [progress_available=false] 不可得原因（人读） */
+  progress_unavailable_reason?: string;
 }
+
+/** 已归档 / 旧铸子的进度不可得文案（未知 ≠ 0） */
+const ARCHIVED_PROGRESS_REASON = '子 Agent 已归档——无运行面进度（未知，不是 0）';
+const LEGACY_PROGRESS_REASON = '旧铸子路径产物（子壳进程已退役）——无运行面进度（未知，不是 0）';
 
 function sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -750,9 +744,9 @@ export class ShellSubagentService extends Service {
     if (this.isInProcessTask(childId)) return this.inProcessBriefOf(childId);
     const settled_runs = this.settledCount(childId);
     if (this.archivedOf(childId)) {
-      return { state: 'archived', settled_runs, hint: '子 Agent 已被 delete 收割（账本归档）——不可再 send/await；需要继续其工作请 spawn 新任务。' };
+      return { state: 'archived', settled_runs, progress_available: false, progress_unavailable_reason: ARCHIVED_PROGRESS_REASON, hint: '子 Agent 已被 delete 收割（账本归档）——不可再 send/await；需要继续其工作请 spawn 新任务。' };
     }
-    return { state: 'exited', settled_runs, hint: '存量子 Agent 为旧铸子路径产物（子壳进程已退役，cr-1396）——不可再 send/answer；可读历史或 delete 收割；要继续其工作请 spawn 新任务。' };
+    return { state: 'exited', settled_runs, progress_available: false, progress_unavailable_reason: LEGACY_PROGRESS_REASON, hint: '存量子 Agent 为旧铸子路径产物（子壳进程已退役，cr-1396）——不可再 send/answer；可读历史或 delete 收割；要继续其工作请 spawn 新任务。' };
   }
 
   /**
@@ -767,45 +761,31 @@ export class ShellSubagentService extends Service {
   private inProcessBriefOf(uuid: string): SubagentChildBrief {
     const settled = this.settledCount(uuid);
     if (this.archivedOf(uuid)) {
-      return { state: 'archived', settled_runs: settled, hint: '任务已被 delete 收割（账本归档）——不可再 send/await；需要继续请 spawn 新任务。' };
+      return { state: 'archived', settled_runs: settled, progress_available: false, progress_unavailable_reason: ARCHIVED_PROGRESS_REASON, hint: '任务已被 delete 收割（账本归档）——不可再 send/await；需要继续请 spawn 新任务。' };
     }
-    const facts = readDomainFacts(this.sessionDirOf(uuid), this.agentId);
-    // 当前 run = 最新 run（Map 插入序 = 文件序）
-    let current: RunFactsV2 | undefined;
-    for (const r of facts.runs.values()) current = r;
     // 「在跑」判据 = conversation per-门活跃（首步之前即准）；盘面「最新 run
     // 无 run-end」只是兜底（门已释放但收束行未落 = 极短窗口，按已收束处理）
     const conversation = this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined;
     const running = conversation?.isRunActive?.(uuid) === true;
-    let steps = 0; let tokens = 0; let toolCalls = 0; let lastStepAt: number | undefined;
-    let totalSteps = 0; let totalTokens = 0;
-    for (const r of facts.runs.values()) {
-      for (const [, m] of r.meters) {
-        const u = (m as { usage?: { total?: number; prompt?: number; completion?: number; steps?: number } }).usage;
-        if (u === undefined) continue;
-        const t = u.total ?? ((u.prompt ?? 0) + (u.completion ?? 0));
-        totalTokens += t; totalSteps += u.steps ?? 1;
-        if (r === current) { tokens += t; }
-      }
-      for (const ev of r.events) {
-        if (ev.kind === 'tool-call') { if (r === current) toolCalls++; }
-      }
-      if (r === current) steps = r.meters.size;
-      const lastTs = r.end?.ts ?? (r.events.at(-1) as { ts?: number } | undefined)?.ts;
-      if (r === current && typeof lastTs === 'number') lastStepAt = lastTs;
-    }
-    const progress = { steps, total_steps: totalSteps, tokens, total_tokens: totalTokens, tool_calls: toolCalls,
-      ...(lastStepAt !== undefined ? { last_step_at: lastStepAt, since_last_step_ms: Date.now() - lastStepAt } : {}) };
+    // 四数单源派生（cr-1489）：账本步投影 → SubagentProgress；读不到 → 显式不可得
+    //（此前 steps/tokens 读 meters、tool_calls 读事件流，两源走散出「三 0 配 32」）
+    const dir = this.sessionDirOf(uuid);
+    const derived = fs.existsSync(path.join(dir, 'messages.jsonl'))
+      ? deriveProgress(readDomainFacts(dir, this.agentId))
+      : { available: false as const, reason: '账本未立（任务尚未开跑）——步数 / token 未知，不是 0' };
+    const progressFields = derived.available
+      ? { progress: derived.value, progress_available: true as const }
+      : { progress_available: false as const, progress_unavailable_reason: derived.reason };
     const asking = this.pendingAskOf(uuid);
     if (asking !== null) {
-      return { state: 'asking', settled_runs: settled, progress, interaction_id: asking.interactionId, questions: asking.questions,
+      return { state: 'asking', settled_runs: settled, ...progressFields, interaction_id: asking.interactionId, questions: asking.questions,
         hint: '任务已发起提问并挂起——用 action=answer 代答（无人值守场景下它会按 deadline 超时 fail-closed）。' };
     }
     if (running) {
-      return { state: 'running', settled_runs: settled, progress,
+      return { state: 'running', settled_runs: settled, ...progressFields,
         hint: '任务正在本壳执行（per-门独立，不阻塞父会话）——完成通知自动到达；可 stop 中止。' };
     }
-    return { state: 'idle', settled_runs: settled, progress,
+    return { state: 'idle', settled_runs: settled, ...progressFields,
       hint: '任务已收束（无活跃 run）——await 等不到新终稿；要继续用 send 派新任务，不再需要时 delete 收割。' };
   }
 
@@ -1170,7 +1150,7 @@ export class ShellSubagentService extends Service {
       name: 'subagent',
       description:
         '派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。'
-        + 'spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/next-run 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/asking/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——journal 现算零成本，直观确认子确实在前进〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。'
+        + 'spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/next-run 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/asking/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。'
         + '注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。'
         + '长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。',
       parameters: {

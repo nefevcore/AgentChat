@@ -115,7 +115,9 @@ function phaseRow(ev: PhaseEvent | InjectEvent | RunEndEvent): Record<string, un
     case 'content':
       return { type: 'step/content', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, ts: ev.ts ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'tool-call':
-      return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, ts: ev.ts ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      // 步末计量随末相位行往返（cr-1489）：tool-call 行同样承载，否则迁移/归档
+      // 往返后纯工具步计量丢失（与 events-core 读面判据同词表）
+      return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, ts: ev.ts ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}) };
     case 'tool-call-result':
       return { type: 'step/tool-call-result', run: ev.run, toolCallId: ev.toolCallId, result: ev.result, ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}), ...(ev.subcall === true ? { subcall: true, ...(ev.name !== undefined ? { name: ev.name } : {}), ...(ev.arguments !== undefined ? { arguments: ev.arguments } : {}) } : {}), ts: ev.ts ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'inject':
@@ -183,7 +185,7 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
         && lastOfStep.get(ev.step) === ev && !meterApplied.has(ev)) {
         const buckets = meterOf.get(ev.step);
         if (buckets !== undefined && buckets.length > 0) {
-          out = buckets.reduce((acc, m) => ({ ...acc, ...m }) as typeof ev, ev);
+          out = buckets.reduce((acc, m) => ({ ...acc, ...m }), { ...ev }) as PhaseEvent;
           meterApplied.add(out);
         }
       }

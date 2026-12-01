@@ -75,7 +75,11 @@ export interface ContextEvent {
 export type PhaseEvent =
   | { kind: 'reasoning'; run: string; step: number; stepId?: string; text: string; reasoningMs?: number; ts?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
   | { kind: 'content'; run: string; step: number; stepId?: string; text: string; ts?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
-  | { kind: 'tool-call'; run: string; step: number; stepId?: string; toolCallId: string; name: string; arguments: string; ts?: number; seq?: number }
+  // 步末计量挂步内**末相位行**（写侧 ac-ledger service.journalStep 的
+  // Object.assign(last, meter)）——纯工具步 / 正文先于工具调用的步，末行都是
+  // tool-call，故本变体与 reasoning/content 同等承载计量（cr-1489：此前不承载，
+  // 步计量整步丢失 → 步数/token 归零而 tool_calls 仍有值）
+  | { kind: 'tool-call'; run: string; step: number; stepId?: string; toolCallId: string; name: string; arguments: string; ts?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
   | { kind: 'tool-call-result'; run: string; toolCallId: string; result: { ok: boolean; output?: unknown; error?: string }; durationMs?: number; subcall?: boolean; name?: string; arguments?: string; ts?: number; seq?: number };
 
 /** 步末计量（usage/elapsed/aborted——随步内末相位事件携带） */
@@ -210,7 +214,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'step/content':
       return { kind: row.type === 'step/reasoning' ? 'reasoning' : 'content', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), text: String(row.text ?? ''), ...(row.reasoningMs !== undefined ? { reasoningMs: Number(row.reasoningMs) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
     case 'step/tool-call':
-      return { kind: 'tool-call', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), toolCallId: String(row.toolCallId ?? ''), name: String(row.name ?? ''), arguments: String(row.arguments ?? '{}'), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'tool-call', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), toolCallId: String(row.toolCallId ?? ''), name: String(row.name ?? ''), arguments: String(row.arguments ?? '{}'), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
     case 'step/tool-call-result':
       return { kind: 'tool-call-result', run: String(row.run ?? ''), toolCallId: String(row.toolCallId ?? ''), result: (row.result ?? { ok: false }) as { ok: boolean; output?: unknown; error?: string }, ...(row.durationMs !== undefined ? { durationMs: Number(row.durationMs) } : {}), ...(row.subcall === true ? { subcall: true, ...(row.name !== undefined ? { name: String(row.name) } : {}), ...(row.arguments !== undefined ? { arguments: String(row.arguments) } : {}) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'inject':
@@ -347,7 +351,9 @@ function placeEvent(facts: DomainFacts, ev: SessionEvent, pending: Map<string, C
     case 'reasoning': case 'content': case 'tool-call': case 'tool-call-result': case 'inject': {
       const f = runOf(facts.runs, ev.run);
       f.events.push(ev);
-      if ((ev.kind === 'reasoning' || ev.kind === 'content') && (ev.usage !== undefined || ev.elapsedMs !== undefined || ev.aborted !== undefined || ev.textMs !== undefined)) {
+      // 计量行判据（cr-1489）：reasoning / content / tool-call 三词同等——
+      // 写侧把步末计量挂在步内末行，末行是哪一词由相位序决定，读侧不能只认两种。
+      if ((ev.kind === 'reasoning' || ev.kind === 'content' || ev.kind === 'tool-call') && (ev.usage !== undefined || ev.elapsedMs !== undefined || ev.aborted !== undefined || ev.textMs !== undefined)) {
         const prev = f.meters.get(ev.step) ?? {};
         f.meters.set(ev.step, { ...prev, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}) });
       }

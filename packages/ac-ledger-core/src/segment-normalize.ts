@@ -15,9 +15,10 @@
 //  1. 相位序（textBeforeTools）由**行序**表达——v2 事件路径按
 //     `firstContentAt < firstCallAt` 推导（fold-core L110），故正文行须
 //     先于工具行入文件序；seq 由调用方按最终文件序统一分配；
-//  2. 步级计量（usage/elapsedMs/aborted/textMs）只能经 reasoning/content
-//     行承载（placeEvent 只从这两词收 meters）——纯工具步无此类行时
-//     合成空 text 的 reasoning 行承载，否则计量丢失；
+//  2. 步级计量（usage/elapsedMs/aborted/textMs）随步内末相位行承载；cr-1489 起
+//     读面（placeEvent）对 reasoning/content/tool-call 三词同等收 meters——
+//     本模块合成空 reasoning 行的兜底保留（产出对旧读面同样兼容，且改动面
+//     最小），但纯工具步不再是非修不可的洞；
 //  3. subcall 子调用只产 tool-call-result 行（foldStepsOf 按 toolCallId
 //     首段分组进宿主卡），不与其 tool-call 配对。
 // ============================================================

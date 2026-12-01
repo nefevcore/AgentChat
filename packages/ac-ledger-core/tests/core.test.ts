@@ -5,6 +5,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { compactionBoundaryOf, domainFactsOf } from '../src/events-core.ts';
+import { foldStepsOf } from '../src/fold-core.ts';
 import { rowShadowedBy } from '../src/fold-core.ts';
 import type { LedgerRow } from '../src/records.ts';
 
@@ -59,5 +60,32 @@ describe('domainFactsOf（归一化纯核——cr-1190 混合会话回归锚）'
     const facts = domainFactsOf('a', 2, rows, [], []);
     expect(facts.contexts).toHaveLength(1); // role=context 走 v1 判别面
     expect(facts.speech).toHaveLength(0);
+  });
+});
+
+describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () => {
+  // 写侧 service.journalStep 把 meter Object.assign 到步内末行——纯工具步 /
+  // 正文先于工具的步，末行都是 step/tool-call。读侧三词同等收 meters。
+  const rows = [
+    { type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 't1', name: 'x', arguments: '{}', ts: 1000, seq: 1, usage: { prompt: 3, completion: 5, total: 8 }, elapsedMs: 120 },
+    { type: 'step/reasoning', run: 'r1', step: 1, text: '想', ts: 1100, seq: 2, usage: { prompt: 10, completion: 2, total: 12 } },
+    { type: 'run-end', run: 'r1', finish: 'ok', usage: { prompt: 10, completion: 7, total: 12, steps: 2 }, ts: 1200, seq: 3 },
+  ] as unknown as LedgerRow[];
+
+  it('tool-call 行携带的计量进 meters（此前后者只认 reasoning/content → 整步丢失）', () => {
+    const rf = domainFactsOf('a', 2, rows, [], []).runs.get('r1')!;
+    expect(rf.meters.size).toBe(2);
+    expect(rf.meters.get(0)?.usage?.total).toBe(8);
+    expect(rf.meters.get(0)?.elapsedMs).toBe(120);
+    expect(rf.meters.get(1)?.usage?.total).toBe(12);
+  });
+
+  it('foldStepsOf 读回步投影 usage / elapsedMs（写作单源）', () => {
+    const rf = domainFactsOf('a', 2, rows, [], []).runs.get('r1')!;
+    const steps = foldStepsOf(rf, [])!.steps;
+    expect(steps).toHaveLength(2);
+    expect(steps[0]!.usage?.total).toBe(8);
+    expect(steps[0]!.elapsedMs).toBe(120);
+    expect(steps[1]!.usage?.total).toBe(12);
   });
 });

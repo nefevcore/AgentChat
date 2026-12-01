@@ -155,6 +155,10 @@ writer/读侧以 `"type":"…"` 前缀判定，避免全量 JSON.parse；旧版�
 `{ id?, name?, arguments: 原始 JSON 串, result: ToolResult | null, content?, reasoning?/thinking? 等 }`——每步含正文/思考与工具调用对。
 `history()` 的 LLM 回放只在 `replayTrajectory=true` 且 `agent_id === viewer` 时消费本字段（§2.6）；records/UI 展示始终消费。
 
+> **步末计量随末相位行携带（cr-1489）**：步级 `usage` / `elapsedMs` / `aborted` / `textMs` 由写侧（`ac-ledger` `service.journalStep` 的 `Object.assign(last, meter)`）挂在**步内末相位行**上——纯工具步、以及「正文先于工具调用」的步，末行都是 `step/tool-call`。故读侧（`ac-ledger-core` `v2RowToEvent` + `placeEvent`）必须对 `reasoning` / `content` / `tool-call` **三词同等**收 `meters`、三词同等在 `phaseRow` 回写：只认前两词 = 步计量整步丢失（步数/token 归零，而工具调用数走事件流仍有值——「三个 0 配一个 32」）。
+>
+> 消费方口径（cr-1489 一并收口）：步 `usage.prompt` 是**该次调用的上下文长度**（每步递增），不是步增量——跨步求和会得到 8 百万级的假数。需要「本 run token」时取**末步** `usage`（`total ?? prompt+completion`，与 `run-end.usage.total` 同口径）；计量未见则显式报「未知」而非 0。
+
 > **步内相位序必落盘（cr-946）**：`textBeforeTools`（true = 本步正文分片先于工具调用到达）随步落 journal 与物化段行——前端「正文 / 工具卡」相对渲染序的唯一契约。直播期由前端按 delta 先见序自判，历史回放/刷新/收束重拉只能读落盘值：**丢掉该字段 = 所有「先口述再调工具」的步在重放后正文与工具卡对调**（cr-804 修后曾在账本层被整体回退）。
 
 ### 2.5 入账规则（谁写什么行）

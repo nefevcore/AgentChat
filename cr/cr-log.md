@@ -1507,4 +1507,5 @@
 - 【cr-1486 2026-12-01 foldViewRecords 盲区投影与尾段注入卡双投（consumedRuns 漏并盲区 run——注释与实现走散）】
 - 【cr-1487 2026-12-01 注释清理：cr-1484 条件化中间态描述从代码/文档清出（误导源）——终态统一表述为 cr-1485 恒落】
 - 【cr-1488 2026-12-01 IM 视图运行状态卡相位旁带：IM 档直播帧不建行使 dock 载体判据退化恒显 calling——分区增相位戳（帧路由层 IM 早退处写入、步收束/工具在途集收口、run-started 重置），deriveRunStatus 无载体时接管 thinking/tooling/replying】
+- 【cr-1489 2026-12-01 subagent status progress 四数不一致：步末计量经 journalStep Object.assign 挂步内末相位行（纯工具步末行=tool-call），而读面 v2RowToEvent 的 tool-call 分支不读计量键、placeEvent 只从 reasoning/content 收 meters——步计量整步丢失（steps/tokens 归零，tool_calls/last_step_at 走事件流故有值）；修：读面 tool-call 词同等承载 + progress 单源步投影派生 + 0/未知显式区分（progress_available / tokens:null）】
 
