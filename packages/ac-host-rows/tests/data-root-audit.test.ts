@@ -14,11 +14,13 @@ describe('auditDataRootLayers（契约面）', () => {
   it('契约内全部顶层项不告警（分类表快照锁）', () => {
     for (const d of ['agents', 'meta', 'credentials', 'viewer', 'usage', 'files', 'file-snapshots',
       'sap-adt', 'outbox', 'profile', '.runtime', 'plugins', 'skills',
+      // cr-1516 补录（平台写者在册）
+      'index', 'reception', 'screenshots', 'browser-profile',
       // 兼容窗旧位置（迁 meta/ 前的寄居名）
       'groups', 'timer', 'remote', 'conv-settings']) {
       fs.mkdirSync(path.join(ROOT, d), { recursive: true });
     }
-    for (const f of ['config.json', 'workspaces.json', 'host-rows.json']) {
+    for (const f of ['config.json', 'workspaces.json', 'host-rows.json', 'mcp.json']) {
       fs.writeFileSync(path.join(ROOT, f), '{}', 'utf-8');
     }
     const warned: string[] = [];

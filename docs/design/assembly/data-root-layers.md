@@ -5,6 +5,7 @@
 > [data-root-layering-handoff.md](../archive/assembly/data-root-layering-handoff.md)）；
 > cr-1008 2026-11-11 批1 检阅：viewer 语义按 cr-973/cr-998 更新（物化账本退役、投影树物理删除）。
 > cr-1206 2026-11-22 检阅：§三规则 2 必须备份清单补 `config.json`（第二层文件形，此前遗漏）。
+> cr-1516 2026-12-01 补录：`index/` `reception/` `screenshots/` `browser-profile/` `mcp.json` 五项写者在册、分类表与 doctor 清单此前双漏（boot 每次 5 条未知项刷屏）。
 > 读者：新增数据域的写者（要么进本契约、要么住 meta/）、做数据根备份/清理操作的人。
 > 机器面：boot doctor（ac-host-rows data-root-audit `auditDataRootLayers`）——顶层未知项 warn。
 
@@ -39,6 +40,11 @@
 | `config.json` | 全局配置 | 留根级 |
 | `host-rows.json` | 行集偏好 | 宿主行集派生输入 |
 | `row-catalog.json` | 装配投影 | 行集目录生成物（cr-1033 B2 部署链随行物化——能力行归包 ac.rows 的携带面，宿主/壳 boot 重物化覆写） |
+| `index/` | 第三层投影 | `session-index.db`——ac-session-index 派生索引（cr-1516 补录：整目录可删重建） |
+| `reception/` | 第一层真值 | inbound 判定会话账本——ac-inbound-row 写 `reception/sessions/<uuid>/` 与 `reception/delegations/`（cr-1516 补录：必须备份；孤儿会话检测见 inbound-row boot） |
+| `screenshots/` | 第一层附件 | browser 截图——ac-web-tools `browser screenshot` 工作产物（cr-1516 补录：必须备份） |
+| `browser-profile/` | 第三层运行态 | browser 临时 Chrome profile——ac-web-tools 惰性自建、每次启动清空（cr-1516 补录：随时可丢） |
+| `mcp.json` | 第二层文件形 | MCP 服务器清单——ac-mcp 全局层：文件存在即整体替换基线（cr-1516 补录：必须备份，与 `config.json` 同策略） |
 
 ### meta/ 内部（第二层主存储）
 
@@ -61,10 +67,11 @@
 
 ## 三、三条操作规则（boot doctor 校验依据）
 
-1. **可整树删**：只有 `viewer/` 和 `.runtime/`；
+1. **可整树删**：`viewer/`、`.runtime/`、`index/`（派生索引）、`browser-profile/`（临时 profile）；
 2. **必须备份**：`agents/`、`meta/`、`credentials/`、`files/`、
-   `file-snapshots/`、`sap-adt/`、`outbox/`、`config.json`（第二层文件形——
-   provider 定义 / settings / source.fs 源定义等用户域源数据）；
+   `file-snapshots/`、`sap-adt/`、`reception/`、`screenshots/`、`outbox/`、
+   `config.json` 与 `mcp.json`（第二层文件形——
+   provider 定义 / settings / source.fs 源定义 / MCP 清单等用户域源数据）；
 3. **删了静默丢功能**：`outbox/`（在途 run）、`credentials/`、
    `meta/remote/`（配对失联）、`meta/timer/state.json`（停机补偿错乱）。
 

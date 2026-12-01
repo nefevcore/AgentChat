@@ -32,6 +32,11 @@ const KNOWN_DIRS = new Set([
   '.runtime', // 运行态（随时可丢）
   'plugins', // UI 插件目录（缺省 <dataRoot>/plugins）
   'skills', // 技能目录（数据根直读面）
+  // ---- cr-1516 补录（写者在册、契约清单此前漏列——boot 每次 5 条未知项刷屏）----
+  'index', // 第三层：session-index.db（ac-session-index 派生索引，整目录可删重建）
+  'reception', // 第一层：inbound 判定会话账本（ac-inbound-row sessions/ + delegations/——必须备份）
+  'screenshots', // 第一层附件：browser 截图（ac-web-tools 工作产物——必须备份）
+  'browser-profile', // 第三层：browser 临时 profile（ac-web-tools 惰性自建，随时可丢）
   // ---- 迁居兼容窗（旧位置，读侧回落；全部迁出后移除并改 warn）----
   'groups',
   'timer',
@@ -44,6 +49,7 @@ const KNOWN_FILES = new Set([
   'workspaces.json', // 兼容窗旧位置（新 = meta/workspaces.json）
   'host-rows.json', // 宿主行集偏好
   'row-catalog.json', // 行集目录投影（cr-1033 B2 部署链随行物化——能力行归包携带面）
+  'mcp.json', // 第二层：MCP 服务器清单（ac-mcp 全局层——文件存在即整体替换基线；必须备份）
 ]);
 
 /**
