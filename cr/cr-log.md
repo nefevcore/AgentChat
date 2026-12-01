@@ -1531,4 +1531,8 @@
 - 【cr-1510 2026-12-01 归档 seq 空间重叠：writer 尾部 32KB 种子扫描被无 seq 行遮蔽致新代 seq 从 1 重数，compaction 按老代 max seq 落边界把新代整段活跃对话误判旧代物理搬走（自动归档「消息没进归档段」根因）】
 - 【cr-1511 2026-12-01 session/history steps 懒加载——历史行 steps 摘要化 + 按 run 拉全量】
 - 【cr-1512 2026-12-01 归档段读面——物理回收后 webui 历史查看不截断（readDomainFacts 并入 archive/history_N 段，仅展示投影）】
+- 【cr-1513 2026-12-01 ISSUE-39 flushOutbox 补保留字端点闸（与 dispatch 同款）+ 存量保留字滞留信清理】
+- 【cr-1514 2026-12-01 ISSUE-35 send_group 群名当 id 误诊「非群成员」——区分「群不存在」与「无权限」】
+- 【cr-1515 2026-12-01 ISSUE-36 pwsh handoff 文案对受限 Agent 不可读 .runtime 日志路径——死路指引改可行动】
+- 【cr-1516 2026-12-01 数据根分层契约补录 index/ screenshots/ reception/ mcp.json（平台写者在册、契约与 doctor 清单漏列——boot 每次 5 条未知项刷屏）】
 

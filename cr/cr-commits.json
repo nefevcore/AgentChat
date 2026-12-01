@@ -1,6 +1,6 @@
 {
- "scannedHead": "12e7964968b70d821949fb3e1261bab6de5799da",
- "generatedAt": "2026-12-01T14:19:01.016Z",
+ "scannedHead": "c5675c35c3447725acc71a5308e0ba32ac10f516",
+ "generatedAt": "2026-12-01T23:41:59.188Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4178,6 +4178,11 @@
     "sha": "5956ed1b7a6cd2dbfc050afd45bf406b0cf6ab47",
     "date": "2026-11-09",
     "subject": "feat(session): cr-973 事件日志统一 Phase 1 第一刀——viewer 物化退役 + ac-session-index 指针索引行"
+   },
+   {
+    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
+    "date": "2026-12-02",
+    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
    }
   ],
   "971": [
@@ -7262,6 +7267,11 @@
     "sha": "ad22a20f5060338d9528ceb4afea3e7c31fe63db",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1446 DSML 裸文本三重防线——① 出口拦截：sendOutbound/replyToSource 识别 DSML 工具标记文本（模型试图调工具但解析失败的症状漏出）不当终稿发用户（实测：发件箱滞留信封被错误转投 → 判定终稿捕获把 DSML 当终稿回发 QQ）② post-office 保留字端点不拉起：to=host/user/@ 的 ensureHook 恒拒却每轮 flush 重投（实测 6 封判定回信积压循环刷屏「拉起拒绝」）③ 存量清理：to=host 滞留信封废弃（保留字端点无收信面，永不可达）+ 回归锁 2 用例"
+   },
+   {
+    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
+    "date": "2026-12-02",
+    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
    }
   ],
   "1447": [
@@ -7921,11 +7931,75 @@
     "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
    }
   ],
+  "1509": [
+   {
+    "sha": "d093b204e01b852be6c9f5e1667ae398c3353804",
+    "date": "2026-12-01",
+    "subject": "perf(session): cr-1509 session/history 投影面——fold 指纹缓存 + 轮级分页"
+   },
+   {
+    "sha": "01159e85a895cd2ef49febe614dbd2d8d31231e8",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1509~1510 + cr-commits 投影同步"
+   }
+  ],
   "1510": [
    {
     "sha": "12e7964968b70d821949fb3e1261bab6de5799da",
     "date": "2026-12-01",
     "subject": "fix(ledger,archive): cr-1510 归档整理轮失忆根因——触发钩子早于 settle + seq 种子被无 seq 行遮蔽"
+   }
+  ],
+  "1511": [
+   {
+    "sha": "844c7544a890e6b1a576124d96b0c4cfb076f6be",
+    "date": "2026-12-01",
+    "subject": "chore(cr): cr-1511 台账"
+   },
+   {
+    "sha": "79f252324c7ff55671530148538dfff733975dd6",
+    "date": "2026-12-01",
+    "subject": "perf(session): cr-1511 steps 懒加载——历史行 steps 摘要化 + 按 run 拉全量"
+   }
+  ],
+  "1512": [
+   {
+    "sha": "4c356f8a5c0e0f64ac21a365f8ac5bcc7d1f369c",
+    "date": "2026-12-01",
+    "subject": "chore(cr): cr-1512 台账"
+   },
+   {
+    "sha": "64959637cae61639456b52f2cce6b40678cf3334",
+    "date": "2026-12-01",
+    "subject": "fix(session): cr-1512 归档段读面——物理回收后 webui 历史查看不截断"
+   }
+  ],
+  "1513": [
+   {
+    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
+    "date": "2026-12-02",
+    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
+   }
+  ],
+  "1514": [
+   {
+    "sha": "5bf0604226893fd028e4e2805b986019e62dbaf9",
+    "date": "2026-12-02",
+    "subject": "fix(messaging): cr-1514 send_group 区分「群不存在」与「非成员」（ISSUE-35）"
+   }
+  ],
+  "1515": [
+   {
+    "sha": "2dfc1de49784de4287a0ba45bd0bea3531db404c",
+    "date": "2026-12-02",
+    "subject": "fix(shell-tools): cr-1515 handoff/background 回执不再诱导 read .runtime 日志路径（ISSUE-36）"
+   }
+  ],
+  "1516": [
+   {
+    "sha": "c5675c35c3447725acc71a5308e0ba32ac10f516",
+    "date": "2026-12-02",
+    "subject": "fix(host): cr-1516 数据根分层契约补录 index/ reception/ screenshots/ browser-profile/ mcp.json"
    }
   ]
  }
