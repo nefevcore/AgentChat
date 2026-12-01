@@ -1513,4 +1513,9 @@
 - 【cr-1492 2026-12-01 附件出向（富媒体）：ChannelAdapter 契约扩 sendMedia 可选面（OutboundMedia{kind,url}）；qqbot 实现 URL 上传→file_info→msg_type=7；reply/notify 工具加 attachment 参数（轰炸与信息损失的中间态：短摘要+文件卡片）】
 - 【cr-1493 2026-12-01 定向 lint 翻出存量冗余条件：ac-inbound-core fromJSON undelivered 恢复段 typeof object 恒真判（as 断言后无重叠）——收窄删除，行为不变】
 - 【cr-1494 2026-12-01 真机首测根修：digest 通知信封与 cr-1439 completion 回执双投判定会话（同事件两条信）→ ipc 并发竞态 + 判定 run 双输入（回执终稿 + 指令通知）致直答不调 reply；修：digestMode always/explicit 下分派信封不带 replyConversation（通知信封为唯一回程，off 保留回执旧语义）】
+- 【cr-1495 2026-12-01 入向通道模板 approval 物化接线：dispatchNew 信封 meta→会话快照→权限门任务会话读臂（M-2；cr-1403 载体贯通） #inbound】
+- 【cr-1496 2026-12-01 bash-scan 只读动词补全：get-item/test-path/resolve-path/get-filehash/get-date（M-3 无人会话排障） #shell】
+- 【cr-1497 2026-12-01 dispatchNew 回执回显 workspaceId 与落点警示（M-4 静默错位防线） #inbound】
+- 【cr-1498 2026-12-01 权限门 veto 落账：veto 分支 emit tool/after-execute（cr-1315 同构断链，permission-gate 侧） #security】
+- 【cr-1499 2026-12-01 路由模板携带完整派活契约（workspace/agent/digest/outputLimit）+ fail-loud + templates 只读面 #inbound】
 
