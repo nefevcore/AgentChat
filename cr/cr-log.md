@@ -1519,4 +1519,5 @@
 - 【cr-1498 2026-12-01 权限门 veto 落账：veto 分支 emit tool/after-execute（cr-1315 同构断链，permission-gate 侧） #security】
 - 【cr-1499 2026-12-01 路由模板携带完整派活契约（workspace/agent/digest/outputLimit）+ fail-loud + templates 只读面 #inbound】
 - 【cr-1500 2026-12-01 inbound 通知在飞态层4→层1+层2：digesting Map 退役为配对表派生（completed∧未sent∧无undelivered）+ notifiedAt/notifiedRun/lastReplyText 落行 + flushDigest 按 run 精确对账（根治三份重复） #inbound】
+- 【cr-1501 2026-12-01 升级通知 run 终稿不走直答兜底出向（escalateDigest 语义=让判定者判断而非必答——run meta 标记 + flush 分流；判定者不回即静默收口） #inbound】
 
