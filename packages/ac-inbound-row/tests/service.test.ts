@@ -2047,9 +2047,10 @@ describe('cr-1450 digest 摘要出口', () => {
       const envText = String((digestEnv as { payload?: { text?: string } }).payload?.text ?? '');
       expect(envText).toContain('摘要任务');
       expect(envText).toContain('超长报告');
-      // cr-1452：信封形态与判定投递同款——broadcast 抑制（防摘要 run 终稿回信
-      // sender='host' 滞留发件箱）+ 工具面固化
-      expect((digestEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBe(true);
+      // 信封形态与判定投递同款：sender=event（cr-1518 根修——规约 3 机制信，
+      // 回信抑制归 replyTargetOf 机制端点判据，不再靠 broadcast 胶布）+ 工具面固化
+      expect((digestEnv as { sender?: string }).sender).toBe('event');
+      expect((digestEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBeUndefined();
       const meta = (digestEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
       expect(Array.isArray(meta?.tools)).toBe(true);
       expect(String(meta?.toolMode)).toBe('tc-base');
@@ -2133,8 +2134,9 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       expect(envText).toContain(out.conversationId);
       expect(envText).toContain('read_conversation');
       expect(envText).not.toContain('超长报告');
-      // 信封形态：broadcast 抑制 + 工具面固化（与判定投递同款，cr-1452 防回信滞留）
-      expect((notifyEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBe(true);
+      // 信封形态：sender=event + 工具面固化（与判定投递同款——cr-1518 根修后不再靠 broadcast 胶布）
+      expect((notifyEnv as { sender?: string }).sender).toBe('event');
+      expect((notifyEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBeUndefined();
       const meta = (notifyEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
       expect(String(meta?.toolMode)).toBe('tc-base');
       // reply 出向收口：判定者发摘要 → 用户收到 + 条目 sent
@@ -2237,8 +2239,8 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1517（ISSUE-44）：分派信封 broadcast 抑制随 digestMode——always/explicit 带 broadcast、off 保留 replyTo 不带', async () => {
-    type Env = { requestId: string; replyTo?: string; payload: { broadcast?: unknown; replyConversation?: unknown } };
+  it('cr-1518（ISSUE-44 根修）：分派信封 sender=event（规约 3 机制信）——三档均无 broadcast 胶布；off 保留 replyTo', async () => {
+    type Env = { requestId: string; sender: string; replyTo?: string; payload: { broadcast?: unknown; replyConversation?: unknown } };
     const dispatchEnvsOf = (h: Awaited<ReturnType<typeof boot>>) =>
       h.po.dispatched.filter((e) => String((e as Env).requestId).startsWith('inbound-dispatch-')) as unknown as Env[];
     // always（缺省）：new + continue 都带 broadcast、无 replyTo/replyConversation（cr-1494 面）
@@ -2251,7 +2253,8 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       const envs = dispatchEnvsOf(always);
       expect(envs).toHaveLength(2);
       for (const env of envs) {
-        expect(env.payload.broadcast).toBe(true);
+        expect(env.sender).toBe('event'); // 不再冒用 host（伪造发信人）
+        expect(env.payload.broadcast).toBeUndefined(); // 胶布已撤——回信抑制归 replyTargetOf 机制端点判据
         expect(env.replyTo).toBeUndefined();
         expect(env.payload.replyConversation).toBeUndefined();
       }
@@ -2266,6 +2269,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       const envs = dispatchEnvsOf(off);
       expect(envs).toHaveLength(2);
       for (const env of envs) {
+        expect(env.sender).toBe('event');
         expect(env.payload.broadcast).toBeUndefined();
         expect(env.replyTo).toBeDefined();
       }
@@ -2278,7 +2282,8 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       await explicit.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', digest: true });
       const envs = dispatchEnvsOf(explicit);
       expect(envs).toHaveLength(1);
-      expect(envs[0]!.payload.broadcast).toBe(true);
+      expect(envs[0]!.sender).toBe('event');
+      expect(envs[0]!.payload.broadcast).toBeUndefined();
     } finally { await explicit.dispose(); }
   });
 

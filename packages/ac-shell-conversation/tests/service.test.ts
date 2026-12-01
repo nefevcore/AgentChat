@@ -1512,18 +1512,28 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     expect(replyTargetOf({ ...base, sender: 'alpha', replyTo: 'user' }, 'alpha')).toBe('user');
   });
 
-  // cr-1517（ISSUE-44）：broadcast 抑制是通用回信判据，不是群专用——机制信
-  // （sender='host' 的分派信封）靠它免于「终稿回信 to=host 永不出箱」。
-  // cr-1441 判定 run / 本 CR 分派信封都依赖此分支，此前无直接测试锁。
-  it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方，含机制发信端）', () => {
+  // broadcast 抑制（cr-712 群扇出 / cr-1441 历史用法）——通用回信判据
+  it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方）', () => {
     const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, budget: 3, to: 'alpha', payload: {} };
-    expect(replyTargetOf({ ...base, sender: 'host', payload: { broadcast: true } }, 'alpha')).toBeNull();
     expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: true } }, 'alpha')).toBeNull();
     // broadcast 优先于 replyTo（显式回程也不投——抑制是硬判据）
     expect(replyTargetOf({ ...base, sender: 'user', replyTo: 'beta', payload: { broadcast: true } }, 'alpha')).toBeNull();
     // 非 true 不抑制（严格 === true，truthy 值不误伤）
     expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: 'yes' } }, 'alpha')).toBe('user');
-    expect(replyTargetOf({ ...base, sender: 'user', payload: {} }, 'alpha')).toBe('user');
+  });
+
+  // cr-1518：机制端点无收信面——终稿回信投它们 = 邮局拉起拒绝 + 永滞留发件箱
+  //（ISSUE-44 现场：inbound 冒用 sender:'host' 发分派信，worker 回信 to=host 积 10 封）。
+  // 根修 = 发信方按规约 3 用 sender='event'，收信方对机制端点一律不回信。
+  it('replyTargetOf：机制端点（event / host / @群）→ 恒 null——sender 或 replyTo 命中均不投', () => {
+    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, budget: 3, to: 'alpha', payload: {} };
+    expect(replyTargetOf({ ...base, sender: 'event' }, 'alpha')).toBeNull();
+    expect(replyTargetOf({ ...base, sender: 'host' }, 'alpha')).toBeNull();
+    expect(replyTargetOf({ ...base, sender: '@g-team' }, 'alpha')).toBeNull();
+    // replyTo 显式指向机制端点也不投（off 模式若误填 replyTo='event' 同样不回）
+    expect(replyTargetOf({ ...base, sender: 'event', replyTo: 'host' }, 'alpha')).toBeNull();
+    // 普通端点不受影响：replyTo 覆盖优先照旧
+    expect(replyTargetOf({ ...base, sender: 'event', replyTo: 'admin' }, 'alpha')).toBe('admin');
   });
 
   it('replayAnsweredInteractions：重放信封携 replyTo=user（终稿不回自体）', async () => {

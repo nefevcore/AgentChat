@@ -18,7 +18,7 @@ import { ConversationMachine, type DeliverPlan, type QueuedTurn } from './state.
 import type {} from './events.ts';
 import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { parseKey, isMechanismEndpointId } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）；机制端点谓词（cr-1518）
 import type { Envelope } from 'ac-envelope-core';
 import { budgetAfterReceive, deliver, entersInbox, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
@@ -141,6 +141,11 @@ export function replyTargetOf(env: Envelope, agentId: string): string | null {
   // 账本 + 群内互答链，两缺口同因）。
   if ((env.payload as { broadcast?: unknown } | null)?.broadcast === true) return null;
   const to = env.replyTo ?? env.sender;
+  // 机制端点无收信面（cr-1518）：sender='host'（receipt）/ 'event'（规约 3 机制
+  // 成因）/ @ 群地址——回信投它们 = 邮局拉起拒绝 + 永滞留发件箱（ISSUE-44
+  // 现场：inbound 分派以 sender:'host' 发信，worker 终稿回信 to=host 积 10 封）。
+  // 机制信的回程由发信方自己设计（通知信封 / 回执），不走终稿回信。
+  if (isMechanismEndpointId(to)) return null;
   return to === agentId ? null : to;
 }
 

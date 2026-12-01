@@ -13,6 +13,7 @@ import {
   isReservedEndpointId,
   isAgentIdentity,
   isMechanismEndpointId,
+  MECHANISM_SENDER,
 } from '../src/keys.ts';
 
 describe('parseKey 总函数（表 A 全键形）', () => {
@@ -79,9 +80,14 @@ describe('构造词与反演', () => {
     expect(runAddress(undefined, 'g-mkt')).toBeUndefined();
     expect(memberStreamKey('g-mkt', 'alpha')).toBe('g-mkt~alpha');
   });
-  it('isMechanismEndpointId：host/@ 豁免面，user 不豁免', () => {
+  it('isMechanismEndpointId：host/@/event 豁免面，user 不豁免', () => {
     expect(isMechanismEndpointId('host')).toBe(true);
     expect(isMechanismEndpointId('@g')).toBe(true);
     expect(isMechanismEndpointId('user')).toBe(false);
+    // cr-1518：event = 规约 3 机制成因发信人，与 host 同豁免（首见 defer 不建名册）
+    expect(isMechanismEndpointId(MECHANISM_SENDER)).toBe(true);
+    expect(isMechanismEndpointId('event')).toBe(true);
+    // event 不是保留字（不进 RESERVED——agent id 创建闸不拒它，它只是机制词）
+    expect(isReservedEndpointId('event')).toBe(false);
   });
 });

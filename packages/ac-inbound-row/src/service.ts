@@ -23,6 +23,7 @@ import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
 import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
+import { MECHANISM_SENDER } from 'ac-conv-keys'; // 规约 3 机制成因发信人（cr-1518）
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces } from './history.ts';
@@ -913,7 +914,7 @@ export class InboundService extends Service {
       await this.po.dispatch(makeEnvelope({
         uuid: receptionConv,
         requestId: 'inbound-' + issueRequestId(),
-        sender: 'host',
+        sender: MECHANISM_SENDER,
         to: cfg.receptionAgentId,
         payload: {
           text,
@@ -921,12 +922,10 @@ export class InboundService extends Service {
           // exports——那是持久化域读写双禁）。壳侧 attachmentsOf → 账本行 →
           // 回放还原 LlmMessage.attachments → provider resolveFile 物化。
           ...(imageAttachments.length > 0 ? { attachments: imageAttachments } : {}),
-          // cr-1441 抑制判定 run 的 postReply 回信：判定终稿的消费者是宿主
-          // 终稿捕获（配对表命中 → outbound 回发用户），不是任何端点。无此
-          // 标记则 replyTargetOf = sender('host') → 邮局无 host 收信面 →
-          // 拉起拒绝 + 滞留发件箱（实测：to=host 滞留信封反复触发
-          // ensureAgent(host) 拒绝）。broadcast 语义 = 回信不投发送方（既有）。
-          broadcast: true,
+          // 判定终稿的消费者是宿主终稿捕获（配对表命中 → outbound 回发用户），
+          // 不是任何端点。回信抑制归 replyTargetOf 的机制端点判据（cr-1518：
+          // sender='event' → null）——cr-1441 当年用 broadcast 堵的是冒用
+          // sender:'host' 引发的滞留，根修后不再需要。
           // cr-1437：工具模式固化 base 档——判定会话是直调工具面（dispatch/
           // conversations/reply/notify），不经程序化编排层。判定者自身若是
           // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
@@ -1225,12 +1224,10 @@ export class InboundService extends Service {
       await this.po.dispatch(makeEnvelope({
         uuid: rt.receptionConv,
         requestId: 'inbound-digest-' + issueRequestId(),
-        sender: 'host',
+        sender: MECHANISM_SENDER,
         to: rt.cfg.receptionAgentId,
         payload: {
           text: mode === 'always' ? alwaysText : explicitText,
-          // cr-1441：抑制摘要 run 终稿回信 sender('host')——无此标记会滞留发件箱
-          broadcast: true,
           meta: {
             origin: 'inbound',
             inboundRequestId: out.requestId,
@@ -1549,7 +1546,7 @@ export class InboundService extends Service {
       await this.po.dispatch(makeEnvelope({
         uuid: rt.receptionConv,
         requestId: 'inbound-digest-' + issueRequestId(),
-        sender: 'host',
+        sender: MECHANISM_SENDER,
         to: rt.cfg.receptionAgentId,
         payload: {
           text: [
@@ -1557,7 +1554,6 @@ export class InboundService extends Service {
             '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
             '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
           ].join('\n'),
-          broadcast: true,
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,
@@ -2137,23 +2133,20 @@ export class InboundService extends Service {
       // 直答不调 reply）。off 模式保留回执（判定者被回执唤醒 = 旧语义）。
       // continue 形态无 digest 声明（digest 参数仅 new/pair 形态）——按通道档位判。
       const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always';
-      // cr-1517（ISSUE-44）：notify1494 分支省了 replyTo，目标 run 终稿回信便
-      // 回落到缺省收件人 = sender('host')——邮局无 host 收信面 → 落箱永不出
-      //（实测 outbox 积 10 封 reply-inbound-dispatch-* 滞留 15h，每拍 flush 还
-      // 触发拉起拒绝）。回程已由通知信封承担（下方 requestDigest），回信纯冗余
-      // ——broadcast 抑制与 cr-1441 判定 run 同语义（replyTargetOf → null）。
-      // off 模式保留 replyTo（判定者被回执唤醒 = 旧语义），不抑制。
+      // cr-1518：机制分派信按规约 3 以 sender='event' 发信（此前冒用 'host'——
+      // 伪造发信人，ISSUE-44 滞留信的根源）。终稿回信在 replyTargetOf 对机制
+      // 端点归 null，无需 broadcast 抑制；notify1494 分支的回程由通知信封
+      // 承担（requestDigest），off 模式 replyTo 保留（判定者被回执唤醒）。
       await this.po.dispatch(makeEnvelope({
         uuid: input.conversationId,
         requestId: 'inbound-dispatch-' + issueRequestId(),
-        sender: 'host',
+        sender: MECHANISM_SENDER,
         to: target,
         ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyTo: rt.cfg.receptionAgentId } : {}),
         payload: {
           text: input.text,
           lane: input.lane,
           placement: input.placement,
-          ...(notify1494 ? { broadcast: true } : {}),
           meta: { origin: 'inbound', inboundRequestId: requestId },
           ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyConversation: judgeEnv.conversationId } : {}),
         },
@@ -2303,14 +2296,11 @@ export class InboundService extends Service {
         uuid,
         requestId: 'inbound-dispatch-' + issueRequestId(),
         ...(notify1494 ? {} : { replyTo: rt.cfg.receptionAgentId }),
-        sender: 'host',
+        sender: MECHANISM_SENDER,
         to: targetAgent,
         payload: {
           text: dispatchText,
           ...(notify1494 ? {} : { replyConversation: origin.conversationId }),
-          // cr-1517（ISSUE-44）：同 dispatchContinue——通知信封是唯一回程时抑制
-          // 终稿回信（否则回落 sender=host 永不出箱）
-          ...(notify1494 ? { broadcast: true } : {}),
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,
