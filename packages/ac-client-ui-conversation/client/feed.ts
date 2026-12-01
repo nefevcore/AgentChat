@@ -408,7 +408,13 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   // 不算「run 在窗」（否则卡恒自证在窗，剥键路径不可达）
   const runsInWindow = new Set<string>();
   for (const m of msgs) {
-    if ((m.role === 'agent' || m.role === 'user' || m.role === 'tool') && m.runId !== undefined) runsInWindow.add(m.runId);
+    // cr-1482：只认会承载步/轮的实心行——空终稿行（error 收束零步 run）
+    // 带 run 键但不承载任何步，若计入则该 run 的注入卡 defer 永悬（首步
+    // 永不到来），收尾兜底漂挂会话末轮链尾。与下方注释同纪律：注入 event
+    // 行自带的键不算「run 在窗」（否则卡恒自证在窗，剥键路径不可达）。
+    const carries = (m.role === 'tool') || (m.role === 'user')
+      || (m.role === 'agent' && !!(m.content || m.thinking || m.reasoning_content || m.toolCalls?.length || m.files?.length));
+    if (carries && m.runId !== undefined) runsInWindow.add(m.runId);
   }
   const deferredByRun: InjectCard[] = [];
   // 各 run 当前已积步数（cur 内同 run 步数——agent 分支推进）与已收束轮的
@@ -533,6 +539,9 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       const senderId = msg.agent_id || '';
       const ts = msg.timestamp || Date.now();
       const lastTurn = cur?.turns.at(-1);
+      // cr-1482：空终稿行（error 收束零步 run）在 run 步序推进前跳过——
+      // runStepIndex 不推进 = 该 run 无承载步，与 runsInWindow 判据同源
+      //（迟到的非空行仍正常推进；延迟卡由首条非空行落位）。
       // 键控拆轮（cr-1286 P4-1 → cr-1321 判据退役终态）：双方 turnId
       // 在场 = 分组权威判据——同值恒并轮（跨间隔/中途总结步/平文插
       // 行，run 事实先行）、异值恒拆轮（run 边界）；跨 sender 键撞车视为
