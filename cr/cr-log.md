@@ -1502,4 +1502,7 @@
 - 【cr-1481 2026-12-01 状态生命周期规约草案（state-lifecycle-conventions.md）：四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 三问判据 + 全仓 15 处实证样本——源自 session_digest 幽灵指令事故复盘（cr-1480）的机制化沉淀】
 - 【cr-1482 2026-12-01 注入卡跨轮漂移修复：error 收束空终稿行（零步 run）被 runsInWindow 误判在窗→deferredByRun 永悬→收尾兜底挂会话末轮链尾（cr-1285 双拍同形契约破坏）——判据收敛为轮承载域行+步序推进双条件】
 - 【cr-1483 2026-12-01 build-bundle 尾扫陈旧路径修复：cr-932 cutover 后产物落 dist/packages 而末行日志仍扫 dist/plugins——ENOENT 必崩（exit 1），注释布局段同步校准】
+- 【cr-1484 2026-12-01 fold LLM 回放丢失 user 域投递行（自会话发起 send_agent(user) 的 msg3 型行）——回放目录集并入 user 域修复】
+- 【cr-1485 2026-12-01 投递统一契约：双向出站行恒落（agent→user 去条件化 + user→agent 补发送方落账）——cr-1484 条件化收编为无特判管线】
+- 【cr-1486 2026-12-01 foldViewRecords 盲区投影与尾段注入卡双投（consumedRuns 漏并盲区 run——注释与实现走散）】
 

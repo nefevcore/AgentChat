@@ -1,6 +1,6 @@
 {
- "scannedHead": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
- "generatedAt": "2026-12-01T01:12:59.660Z",
+ "scannedHead": "d5a1c50488d19b290c75c188a2c198c3a9e3add3",
+ "generatedAt": "2026-12-01T02:59:14.480Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7009,6 +7009,11 @@
     "sha": "6612711754803b57dd7b75efe05f72bea9aaef6d",
     "date": "2026-11-27",
     "subject": "feat(ledger): cr-1344 user 域账本对称化——user 桩成 user 域唯一写者、agent→user 出站行退役"
+   },
+   {
+    "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
    }
   ],
   "1345": [
@@ -7565,6 +7570,11 @@
     "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
     "date": "2026-12-01",
     "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   },
+   {
+    "sha": "34f99ecdd661b7c345bf2e3f7f6a12b461345ea7",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账批次——cr-1483 行（build-bundle 尾扫修复）+ cr-1475/1478/1479/1482/1483 提交批投影同步"
    }
   ],
   "1477": [
@@ -7624,6 +7634,42 @@
     "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
     "date": "2026-12-01",
     "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
+   },
+   {
+    "sha": "34f99ecdd661b7c345bf2e3f7f6a12b461345ea7",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账批次——cr-1483 行（build-bundle 尾扫修复）+ cr-1475/1478/1479/1482/1483 提交批投影同步"
+   }
+  ],
+  "1484": [
+   {
+    "sha": "1203a7adf6e5489e80172d217e6771bf993cbf51",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1485 投递统一契约——双向出站行恒落 + 信封 sentAt 时刻单源"
+   },
+   {
+    "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
+   }
+  ],
+  "1485": [
+   {
+    "sha": "1203a7adf6e5489e80172d217e6771bf993cbf51",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1485 投递统一契约——双向出站行恒落 + 信封 sentAt 时刻单源"
+   },
+   {
+    "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
+   }
+  ],
+  "1486": [
+   {
+    "sha": "d5a1c50488d19b290c75c188a2c198c3a9e3add3",
+    "date": "2026-12-01",
+    "subject": "fix(feed): cr-1486 foldViewRecords 注入卡双投——consumedRuns 漏并盲区投出的 run"
    }
   ]
  }
