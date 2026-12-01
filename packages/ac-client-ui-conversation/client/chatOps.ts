@@ -219,25 +219,6 @@ export function parseArgs(buf: string): Record<string, unknown> {
   }
 }
 
-// ---- 历史分页游标：src 轮次 offset → preview 消息 offset ----
-// src history.request offset 单位=轮次（viewer 消息锚定，页大小 5）；
-// preview session/history offset=跳过最新 N 条消息。游标按已服务条数
-// 推进；hasMore 终止由前端按页内 viewer 消息数判定（我们控制返回页）。
-
-const PAGE_MSG_LIMIT = 50;
-const historyCursor = new Map<string, number>();
-
-export function historyPage(session: string | undefined, to: string, offset: number): { conversationId: string; limit: number; offset: number } {
-  const key = session ?? to;
-  if (offset === 0) historyCursor.set(key, 0);
-  return { conversationId: key, limit: PAGE_MSG_LIMIT, offset: historyCursor.get(key) ?? 0 };
-}
-
-export function historyServed(session: string | undefined, to: string, count: number): void {
-  const key = session ?? to;
-  historyCursor.set(key, (historyCursor.get(key) ?? 0) + count);
-}
-
 // ---- 工具定义形状（preview ToolDef 扁平 → src OpenAI 形；Token 弹层按 provider 载荷 JSON 估算工具定义开销） ----
 
 export function toToolDefs(defs: Array<{ name: string; description: string; parameters: Record<string, unknown> }>): Array<Record<string, unknown>> {

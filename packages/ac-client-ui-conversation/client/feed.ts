@@ -109,16 +109,14 @@ export function fmtElapsed(sec: number): string {
 
 /**
  * 历史分页合并：新返回的较早消息在前 + 已有较晚消息在后，按 message_id 去重防重复。
- * 返回 [合并去重后的消息, 该页 user 链数]（userCount 用于按轮次校准分页 offset）。
- * viewerId：用户侧身份（调用方传 VIEWER_ID，此前硬编码 'user'——若未来
- * VIEWER_ID 可配置，分页 offset 校准会错算）。
+ *（cr-1509：userCount 返回值退役——服务端按用户轮精确分页，页内 viewer
+ * 消息数不再参与 offset 校准。）
  */
 export function mergeHistoryPage(
   incoming: ChatMessage[],
   existing: ChatMessage[],
   isFirstPage: boolean,
-  viewerId = 'user',
-): { merged: ChatMessage[]; userCount: number } {
+): ChatMessage[] {
   const raw = isFirstPage ? incoming : [...incoming, ...existing];
   // 去重键 = persistedMsgId + id 双键（2026-09-21 步行锚点修复）：多步轮步行
   // 共享收束行 message_id（同锚）但 id（sid）各异——单键去重会把同轮第二条
@@ -131,7 +129,6 @@ export function mergeHistoryPage(
     if (key) seen.add(key);
     return true;
   });
-  const userCount = incoming.filter((m) => m.agent_id === viewerId).length;
   // 前插后稳定 ts 排序（P1-4 cr-1269，toHistoryMessages 同款）：上翻续拉
   // 的拼接假设「incoming 全部早于 existing」在直播中续拉（incoming 尾与
   // existing 头 ts 交叉）被打破——拼接把本该插中的行顶到头部，指纹短路
@@ -142,7 +139,7 @@ export function mergeHistoryPage(
     .map((m, idx) => ({ m, idx, t: typeof m.timestamp === 'number' ? m.timestamp : Date.parse(String(m.timestamp)) }))
     .sort((a, b) => (a.t || 0) - (b.t || 0) || a.idx - b.idx)
     .map((e) => e.m);
-  return { merged: ordered, userCount };
+  return ordered;
 }
 
 /**

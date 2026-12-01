@@ -50,21 +50,20 @@ describe('P1-4 mergeHistoryPage 前插后稳定 ts 排序', () => {
     // ts = [1000, 2000, 4000]（4000 与 existing 交叉——拼接假设被打破）
     const incoming = [m('i-1000', 1000), m('i-2000', 2000), m('i-4000', 4000)];
     const existing = [m('e-3000', 3000), m('e-5000', 5000)];
-    const { merged } = mergeHistoryPage(incoming, existing, false);
-    expect(merged.map((x) => x.id)).toEqual(['i-1000', 'i-2000', 'e-3000', 'i-4000', 'e-5000']);
+    expect(mergeHistoryPage(incoming, existing, false).map((x) => x.id)).toEqual(['i-1000', 'i-2000', 'e-3000', 'i-4000', 'e-5000']);
   });
 
   it('常规分页（无交叉）→ 行为不变（稳定排序幂等）', () => {
     const incoming = [m('i-1000', 1000), m('i-2000', 2000)];
-    expect(mergeHistoryPage(incoming, [m('e-3000', 3000)], false).merged.map((x) => x.id)).toEqual(['i-1000', 'i-2000', 'e-3000']);
+    expect(mergeHistoryPage(incoming, [m('e-3000', 3000)], false).map((x) => x.id)).toEqual(['i-1000', 'i-2000', 'e-3000']);
     // 首屏：整体替换（incoming 即全集）
-    expect(mergeHistoryPage(incoming, [], true).merged.map((x) => x.id)).toEqual(['i-1000', 'i-2000']);
+    expect(mergeHistoryPage(incoming, [], true).map((x) => x.id)).toEqual(['i-1000', 'i-2000']);
   });
 
   it('等时刻行保持输入序（历史在前、直播在后——cr-707 语义）', () => {
     const incoming = [m('i-T', 1000)];
     const existing = [m('e-T', 1000), m('e-2000', 2000)];
-    expect(mergeHistoryPage(incoming, existing, false).merged.map((x) => x.id)).toEqual(['i-T', 'e-T', 'e-2000']);
+    expect(mergeHistoryPage(incoming, existing, false).map((x) => x.id)).toEqual(['i-T', 'e-T', 'e-2000']);
   });
 
   it('双键去重不回归（persistedMsgId+id 双键同才判重）', () => {
@@ -72,6 +71,6 @@ describe('P1-4 mergeHistoryPage 前插后稳定 ts 排序', () => {
     // 同锚同渲染 id（历史行与直播行重复投递）→ 判重丢弃
     const incoming = [p('i-1000', 1000, 'pm-1'), p('i-1000', 1000, 'pm-1')];
     const existing = [p('e-2000', 2000, 'pm-2')];
-    expect(mergeHistoryPage(incoming, existing, false).merged.map((x) => x.id)).toEqual(['i-1000', 'e-2000']);
+    expect(mergeHistoryPage(incoming, existing, false).map((x) => x.id)).toEqual(['i-1000', 'e-2000']);
   });
 });

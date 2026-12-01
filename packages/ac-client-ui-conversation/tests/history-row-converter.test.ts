@@ -186,7 +186,7 @@ describe('P3-3 键族到场即去重生效（pair 路径回归——并轨前行
     }], 'a~user').map(r => historyRowToChatMessage(r, { idPrefix: 'pair', fallbackAgentId: 'a' }));
     // 同页重投（双投/竞态）：并轨前 pair 行 persistedMsgId 恒缺 → 双键判失
     // 效、逐行重复上屏；并轨后锚到场 → 去重生效
-    const { merged } = mergeHistoryPage(histRows, histRows, false);
+    const merged = mergeHistoryPage(histRows, histRows, false);
     expect(merged.length).toBe(histRows.length);
     expect(histRows.every(m => m.persistedMsgId !== undefined)).toBe(true);
   });

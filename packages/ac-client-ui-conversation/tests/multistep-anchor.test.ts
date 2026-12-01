@@ -35,9 +35,9 @@ describe('多步轮步行锚点与去重', () => {
     });
     // 同轮三条步行：锚相同、sid 各异 → 全保留
     const merged = mergeHistoryPage([mk('s0', 'a1'), mk('s1', 'a1'), mk('s2', 'a1')], [], true);
-    expect(merged.merged).toHaveLength(3);
+    expect(merged).toHaveLength(3);
     // 历史行与直播行重复投递（锚+id 皆同）→ 去重
     const dup = mergeHistoryPage([mk('m1', 'a9'), mk('m1', 'a9')], [], true);
-    expect(dup.merged).toHaveLength(1);
+    expect(dup).toHaveLength(1);
   });
 });

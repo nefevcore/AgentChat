@@ -22,7 +22,7 @@ import { probeHit, readFallbackProbes } from './fallback-probes.ts';
 import { frameStats, markActivity } from './frameScheduler.ts';
 import {
   routeDialog, isUserConversation, streamOf, parseArgs, stringifyToolResult, errText,
-  historyPage, historyServed, chatPresence, extractPartialJsonString, uid,
+  chatPresence, extractPartialJsonString, uid,
   type StreamState,
 } from './chatOps.ts';
 // cr-1152：cr-1146 服务端权威源消费面下线（批量对账/读位写穿/首屏旁带
@@ -698,7 +698,10 @@ export function createFeedCore(
    *  响应处理复用 onHistory（stale 判定/首屏合并/resume 补合全保留）。
    *  M19：直答会话键 = pairKey(viewer, to)（与后端边界同款推导）；single = sid。 */
   function requestHistoryPage(to: string, session: string | undefined, srcOffset: number, reqId: string, force = false) {
-    const base = historyPage(session, to, srcOffset);
+    // 轮级分页直传（cr-1509）：srcOffset 单位 = 用户轮（服务端 pageByTurns
+    // 同口径）——此前经 historyPage/historyServed 把轮 offset 换算成行 offset
+    // （limit=50 行 + 已服务行数游标），大 run 一页可能只含 1 轮、短回复
+    // 一页 30 轮，页大小语义漂移；现由服务端按轮精确切页。
     const conversationId = session ?? bucketKey(VIEWER_ID.value, to);
     // 视图档（cr-1326 P2）：im 档请求投递事实流（服务端 fold im 投影——
     // 终稿剥 steps/剔注入卡）；trace 缺省不带 view（chat 档——现状行为）
@@ -718,7 +721,13 @@ export function createFeedCore(
     const livePartition = !!fpd && (fpd.streaming
       || fpd.rawMessages.some(m => m.isStreaming || (m.role === 'tool' && !m.content)));
     const fp = fpd !== undefined && !force && !livePartition ? fpd.historyFingerprint : undefined;
-    void rpc.call<{ records?: unknown[]; hasMore?: boolean; unchanged?: boolean; fingerprint?: string }>('session/history', { ...base, conversationId, ...(fp !== undefined ? { fingerprint: fp } : {}), ...(viewKind !== undefined ? { view: viewKind } : {}) })
+    void rpc.call<{ records?: unknown[]; hasMore?: boolean; unchanged?: boolean; fingerprint?: string }>('session/history', {
+      conversationId,
+      turns: HISTORY_PAGE_SIZE,
+      turnOffset: srcOffset,
+      ...(fp !== undefined ? { fingerprint: fp } : {}),
+      ...(viewKind !== undefined ? { view: viewKind } : {}),
+    })
       .then((r) => {
         // cr-1336 档位校验：响应档位 ≠ 分区现档（切档前发出 / 切走后迟到）→
         // 整响应弃用。同档行集不同档互不兼容——错档合并会把轨迹行写进 IM
@@ -739,7 +748,6 @@ export function createFeedCore(
           return;
         }
         const records = (r.records ?? []) as Array<Record<string, unknown>>;
-        historyServed(session, to, records.length);
         // 首屏指纹入库（下此重入短路用；服务端旧版无指纹字段则保持 undefined
         // ——重入退化为普通全量，行为不变）
         if (srcOffset === 0 && typeof r.fingerprint === 'string') {
@@ -851,16 +859,11 @@ export function createFeedCore(
     if (!d) return null;
     const mergeT0 = performance.now();
     d.status = 'ready';
-    // offset 校准键与 loadHistory/loadMoreHistory 同词表（session ?? 裸
-    // agentId）——direct 分区对话键是对桶键，键词表漂移会让校准恒读 0（校准失效）
-    const { kind: mKind, key: mKey } = parseDialogId(dialogId);
-    const agentId = mKind === 'single' ? mKey : agentKeyOf(dialogId);
-    // hasMore 判定：服务端回显（原始记录口径 offset+limit < total，精确）
-    // 优先；旧后端无回显时回落页内 viewer 消息数启发式（≥5 条 = 可能还有）。
+    // hasMore 判定：服务端回显（轮级分页 hasMore，精确）优先；旧后端无回显
+    // 时回落页内 viewer 消息数启发式（≥5 条 = 可能还有）。
     d.hasMore = serverHasMore !== undefined
       ? serverHasMore
       : msgs.filter(m => m.agent_id === VIEWER_ID.value).length >= HISTORY_PAGE_SIZE;
-    const prevOffset = _historyOffset[agentId] || 0;
     // 首屏整体替换前，保留活跃 run 的直播行。直播行是工具结果的【唯一】载体
     // ——后端 run 进行中只落 partial 检查点行（result 恒 null，结果在收束行
     // 才落盘），整体替换若丢直播行：已完成步的工具卡永久转圈、续流新步正常
@@ -982,7 +985,7 @@ export function createFeedCore(
         }
       }
     }
-    const { merged: deduped, userCount } = mergeHistoryPage(msgs, d.rawMessages, isFirstPage, VIEWER_ID.value);
+    const deduped = mergeHistoryPage(msgs, d.rawMessages, isFirstPage);
     // 直播尾重取（P3-2 cr-1282）：filter 期间的吸收换身写进了分区槽位——
     // streamingTail 是换身前的旧引用切片，须按 id 重取新身防吸收丢失
     const tailFresh = streamingTail.map((m) => d.rawMessages[d.slotOf.get(m.id) ?? -1]?.id === m.id
@@ -992,7 +995,6 @@ export function createFeedCore(
     const nextRaw = isFirstPage
       ? (tailFresh.length > 0 && !deduped.some(m => m.isStreaming) ? mergeTimeOrdered(deduped, tailFresh) : deduped)
       : deduped;
-    if (prevOffset > 0) _historyOffset[agentId] = prevOffset - HISTORY_PAGE_SIZE + userCount;
     d.rawMessages = nextRaw.map(freezeMsg);
     rebuildSlots(d);
     // B1 行级 seq 水位维护：页内 max(seq) 只增不减（重放/回退页不拉低水位）

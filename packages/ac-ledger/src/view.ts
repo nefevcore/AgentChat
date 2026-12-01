@@ -54,10 +54,10 @@ export interface ViewRow {
    *  （存量/机制/第三方写面——im 档回退排除法或按值漏投）。 */
   delivered?: boolean | 'final';
 }
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { conversationDirs } from './manage.ts';
-import { foldSession, foldViewRecords } from './fold.ts';
+import { conversationFingerprint } from './fingerprint.ts';
+import { foldSession, foldSessionCached, foldViewRecords } from './fold.ts';
 import type { JournalToolResult } from './records.ts';
 
 /** 活跃 run 聚集行（face-ops collectRunning 形状子集） */
@@ -91,7 +91,9 @@ export function assembleSessionView(
   conversationId: string,
   opts: SessionViewOptions = {},
 ): ViewRow[] {
-  return foldViewRecords(foldSession(dataRoot, conversationId), dataRoot, conversationId, {
+  // cr-1509：fold 走指纹缓存（IO/解析大头一次成型；view 层纯计算逐次重算
+  // ——running/subcallsOf 是逐次闭包，不进缓存）
+  return foldViewRecords(foldSessionCached(dataRoot, conversationId), dataRoot, conversationId, {
     ...(opts.view !== undefined ? { view: opts.view } : {}),
     ...(opts.running !== undefined ? { running: opts.running } : {}),
     ...(opts.subcallsOf !== undefined ? { subcallsOf: opts.subcallsOf } : {}),
@@ -99,10 +101,40 @@ export function assembleSessionView(
 }
 
 /**
+ * 按用户轮分页（cr-1509）：轮 = 一条 user 行 + 其后全部非 user 行（直到下
+ * 一条 user 行）。缺省的行级 limit 把「轮」当「行」计——一个 50 步 run 折
+ * 叠成 1 行、短回复 1 行，limit=50 的页可能是 1 轮也可能是 30 轮，前端只能
+ * 拿回页再数用户行校准 offset（两层猜测）。轮级分页把页大小语义钉在
+ * 「N 个用户轮」：turns 缺省 = 不分页；turnOffset 从尾部数（0 = 最近 N 轮）。
+ * 会话首行之前无 user 行的前导 agent/context 行归入首轮（无锚头段）。
+ */
+export interface TurnPage {
+  page: ViewRow[];
+  totalTurns: number;
+  hasMore: boolean;
+}
+
+export function pageByTurns(all: ViewRow[], turns: number, turnOffset = 0): TurnPage {
+  // 轮起点索引（user 行位；会话开头若无 user 行则 0 为前导段起点）
+  const starts: number[] = [];
+  if (all.length > 0 && all[0]!.role !== 'user') starts.push(0);
+  for (let i = 0; i < all.length; i++) {
+    if (all[i]!.role === 'user') starts.push(i);
+  }
+  const totalTurns = starts.length;
+  if (totalTurns === 0) return { page: [], totalTurns: 0, hasMore: false };
+  // 尾部第 turnOffset 轮起、取 turns 轮（轮索引从尾部数：end = total - offset）
+  const endTurn = Math.max(0, totalTurns - turnOffset);
+  const startTurn = Math.max(0, endTurn - turns);
+  const startIdx = starts[startTurn]!;
+  const endIdx = endTurn < totalTurns ? starts[endTurn]! : all.length;
+  return { page: all.slice(startIdx, endIdx), totalTurns, hasMore: startTurn > 0 };
+}
+
+/**
  * 会话视图指纹（fingerprint 短路判据；原 2026-09-19 优化回填，cr-768）：
- * 全部域账本/journal/subcalls 文件的 size:mtimeMs 复合串（域序排序归一
- * ——跨平台 readdir 顺序不定）。append-only 下文件未变 = 读面输入未变；
- * 任何变化（新行/收束/compact 重写）必变 mtime 或 size。
+ * 公式单源 fingerprint.ts（cr-1509——与 foldSessionCached 的缓存失效判据
+ * 同源；两处各写一份公式即走散风险）。
  */
 export interface HistoryViewMeta {
   /** agent 域 id 集（投影派生源——不含 'viewer'） */
@@ -112,18 +144,10 @@ export interface HistoryViewMeta {
 
 export function historyView(dataRoot: string, conversationId: string): HistoryViewMeta {
   const domains: string[] = [];
-  const parts: string[] = [];
-  // viewer 域文件也进指纹（replay 的输入——终稿层变化必须使短路失效）；
-  // domains（派生源参数）只含 agent 域。
+  // domains（派生源参数）只含 agent 域；viewer 域文件仍进指纹（replay 的输入）
   for (const dir of conversationDirs(dataRoot, conversationId, { includeJournalOnly: true })) {
     const domain = path.basename(path.dirname(path.dirname(dir)));
     if (domain !== 'viewer') domains.push(domain);
-    for (const file of [path.join(dir, 'messages.jsonl'), path.join(dir, 'journal', 'partials.jsonl'), path.join(dir, 'subcalls.jsonl')]) {
-      try {
-        const st = fs.statSync(file);
-        parts.push(file + ':' + st.size + ':' + st.mtimeMs);
-      } catch { /* 缺席文件不参与 */ }
-    }
   }
-  return { domains, fingerprint: parts.sort().join('|') };
+  return { domains, fingerprint: conversationFingerprint(dataRoot, conversationId) };
 }

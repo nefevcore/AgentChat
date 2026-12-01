@@ -77,7 +77,7 @@ describe('刷新回放：context 行 → 注入卡（真序位 + label 直出）
       .filter((m) => m.role === 'event')
       .map((m) => ({ ...m, id: 'inj-1', persistedMsgId: 'inj-1' })) as never[];
     const live = [liveInject('inj-1', 3000)] as never[];
-    const { merged } = mergeHistoryPage(hist, live, false);
+    const merged = mergeHistoryPage(hist, live, false);
     expect(merged.filter((m) => m.role === 'event')).toHaveLength(1);
   });
 });

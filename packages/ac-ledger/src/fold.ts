@@ -9,6 +9,7 @@ import { sessionDir } from './writer.ts';
 import { pairIncludes } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { readDomainFacts, type DomainFacts, type RunFactsV2, type SpeechEvent, type ContextEvent, type StepMeter } from './events-v2.ts';
 import { conversationDirs } from './manage.ts';
+import { conversationFingerprint } from './fingerprint.ts';
 import type { JournalToolResult, LedgerAttachment, ProjectedStep } from './records.ts';
 import type { UserReplayRow } from './user.ts';
 import { UNCOMMITTED_TOOL_ERROR } from './reader.ts';
@@ -45,6 +46,47 @@ export function foldSession(dataRoot: string, conversationId: string, dirs?: str
   }
   fold.speech.sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0));
   return fold;
+}
+
+/**
+ * 全域 fold 缓存（cr-1509）：session/history 每请求全量 fold 再切片——
+ * fold 是 IO + JSON 解析 + 事件归一化的大头（实测 2613 行会话 ~40ms，
+ * foldViewRecords 纯计算仅 ~3ms），切走再切回是纯重入。键 = 数据根 +
+ * 会话键，失效判据 = historyView 跨域 stat 复合指纹（~0.4ms；任何域任何
+ * 文件变化必变 size/mtime——与 RPC 层 fingerprint 短路同公式，互认）。
+ * 显式传 dirs 的调用（子 Agent 单域形态）不走缓存——键空间不同。
+ * 容量有界（FOLD_CACHE_MAX 条，插入序淘汰）；SessionFold 是纯数据，
+ * 消费方按只读纪律使用（foldViewRecords 不变异 fold——cr-55 零变异同款）。
+ */
+const FOLD_CACHE_MAX = 64;
+const foldCache = new Map<string, { fingerprint: string; fold: SessionFold }>();
+
+export function foldSessionCached(dataRoot: string, conversationId: string): SessionFold {
+  const key = dataRoot + '\u0000' + conversationId;
+  const fingerprint = historyViewFingerprint(dataRoot, conversationId);
+  const hit = foldCache.get(key);
+  if (hit !== undefined && hit.fingerprint === fingerprint) {
+    // 命中即刷新插入序（简易 LRU）
+    foldCache.delete(key);
+    foldCache.set(key, hit);
+    return hit.fold;
+  }
+  const fold = foldSession(dataRoot, conversationId);
+  foldCache.set(key, { fingerprint, fold });
+  if (foldCache.size > FOLD_CACHE_MAX) {
+    const oldest = foldCache.keys().next().value;
+    if (oldest !== undefined) foldCache.delete(oldest);
+  }
+  return fold;
+}
+
+/** 测试钩子：清空 fold 缓存（夹具间数据根复用时防串台） */
+export function clearFoldCache(): void {
+  foldCache.clear();
+}
+
+function historyViewFingerprint(dataRoot: string, conversationId: string): string {
+  return conversationFingerprint(dataRoot, conversationId);
 }
 
 /** 会话目录 → 域名（agents/<domain>/sessions/<uuid> 与 viewer/sessions/<uuid> 同推导） */

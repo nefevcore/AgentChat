@@ -21,7 +21,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { readFileSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import type { MultipartBody, RouteCall } from 'ac-web-server';
 import * as path from 'node:path';
-import { assembleSessionView, conversationDirs, deleteConversationRow, historyView, normalizeAttachments, truncateConversation, type JournalToolResult, type LedgerAttachment } from 'ac-ledger';
+import { assembleSessionView, conversationDirs, deleteConversationRow, historyView, normalizeAttachments, pageByTurns, truncateConversation, type JournalToolResult, type LedgerAttachment } from 'ac-ledger';
 import { listAgentIds, readAgentConfig, isPresetId, materializedChildIds } from 'ac-agents-core';
 import { pairIncludes, isAgentIdentity } from 'ac-conv-keys'; // 端点谓词/键词法单源（cr-1238 B3——isAgentIdentity 本体迁键库）
 import { respondersOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1366 单源）
@@ -256,6 +256,10 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         const conversationId = reqStr(p, 'conversationId');
         const limit = typeof p.limit === 'number' && Number.isFinite(p.limit) && p.limit > 0 ? Math.floor(p.limit) : undefined;
         const offset = typeof p.offset === 'number' && Number.isFinite(p.offset) && p.offset >= 0 ? Math.floor(p.offset) : 0;
+        // 轮级分页（cr-1509）：turns 在场时优先于行级 limit/offset——页大小
+        // 语义 = N 个用户轮（大 run 不再把首屏吃成一轮），offset 单位 = 轮。
+        const turns = typeof p.turns === 'number' && Number.isFinite(p.turns) && p.turns > 0 ? Math.floor(p.turns) : undefined;
+        const turnOffset = typeof p.turnOffset === 'number' && Number.isFinite(p.turnOffset) && p.turnOffset >= 0 ? Math.floor(p.turnOffset) : 0;
         // 视图参数化（cr-973）：chat（缺省）/ plain（无气泡——记录面与 chat
         // 同构，无气泡是前端渲染参数）/ lite（移动端 steps 截断）/ im（cr-1326
         // dual-view P2：投递事实流——终稿剥 steps、剔注入卡/在途步，IM 视图消费）
@@ -274,7 +278,8 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         // 必变 mtime 或 size，短路自动失效。上翻（offset>0）不参与——分页
         // 语义需要精确 total。
         const reqFingerprint = typeof p.fingerprint === 'string' ? p.fingerprint : undefined;
-        if (reqFingerprint !== undefined && offset === 0 && reqFingerprint === meta.fingerprint) {
+        const firstPage = turns !== undefined ? turnOffset === 0 : offset === 0;
+        if (reqFingerprint !== undefined && firstPage && reqFingerprint === meta.fingerprint) {
           //（cr-1152：未读旁带已下线——短路本就轻载荷，维持。）
           return { conversationId, unchanged: true, fingerprint: reqFingerprint };
         }
@@ -293,9 +298,14 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
               index.subcallLines(conversationId, domain, run) as JournalToolResult[] | undefined,
           } : {}),
         });
-        const page = limit === undefined
-          ? all
-          : all.slice(Math.max(0, all.length - offset - limit), Math.max(0, all.length - offset));
+        // 分页：轮级（turns 在场）或行级（limit——pair/group/子 Agent 等
+        // 消费方沿用）；缺省全量。
+        const turnPage = turns !== undefined ? pageByTurns(all, turns, turnOffset) : undefined;
+        const page = turnPage !== undefined
+          ? turnPage.page
+          : limit === undefined
+            ? all
+            : all.slice(Math.max(0, all.length - offset - limit), Math.max(0, all.length - offset));
         // B1 行级 seq：页区间 [firstSeq, lastSeq]（页内行 seq 最小/最大值；
         // 存量行无 seq 时缺席——多域 seq 空间各自单调，区间仅作水位参考锚，
         // 不承担跨域全序）。行级 seq 随 records 逐行携带。
@@ -310,8 +320,10 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
           records: page,
           total: all.length,
           ...seqSpan,
-          ...(limit !== undefined ? { hasMore: offset + limit < all.length } : {}),
-          ...(offset === 0 ? { fingerprint: meta.fingerprint } : {}),
+          ...(turnPage !== undefined
+            ? { totalTurns: turnPage.totalTurns, hasMore: turnPage.hasMore }
+            : limit !== undefined ? { hasMore: offset + limit < all.length } : {}),
+          ...(firstPage ? { fingerprint: meta.fingerprint } : {}),
         };
       });
 
