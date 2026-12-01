@@ -1506,4 +1506,5 @@
 - 【cr-1485 2026-12-01 投递统一契约：双向出站行恒落（agent→user 去条件化 + user→agent 补发送方落账）——cr-1484 条件化收编为无特判管线】
 - 【cr-1486 2026-12-01 foldViewRecords 盲区投影与尾段注入卡双投（consumedRuns 漏并盲区 run——注释与实现走散）】
 - 【cr-1487 2026-12-01 注释清理：cr-1484 条件化中间态描述从代码/文档清出（误导源）——终态统一表述为 cr-1485 恒落】
+- 【cr-1488 2026-12-01 IM 视图运行状态卡相位旁带：IM 档直播帧不建行使 dock 载体判据退化恒显 calling——分区增相位戳（帧路由层 IM 早退处写入、步收束/工具在途集收口、run-started 重置），deriveRunStatus 无载体时接管 thinking/tooling/replying】
 
