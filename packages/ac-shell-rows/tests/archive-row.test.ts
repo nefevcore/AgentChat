@@ -28,7 +28,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
  * deliver 模拟压缩轮：机制信落 context 行 + run 事实（可选 session_digest
  * 调用对）+ run-end，再回执——编排等待窗据此收束。
  */
-interface DeliverOptions { conversationId?: string; requestId?: string; mechanism?: boolean; sender?: string; source?: string }
+interface DeliverOptions { conversationId?: string; requestId?: string; mechanism?: boolean; sender?: string; source?: string; meta?: Record<string, unknown> }
 type DeliverFn = (agentId: string, inbound: string, options?: DeliverOptions) => Promise<unknown>;
 
 interface StubSetup {
@@ -62,12 +62,15 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
             });
           }
           // 模拟整理轮内 Agent 调 session_digest（真工具链：守卫 → 观察面 →
-          // ledger 结果事件行；runId/toolCallId 在场 = after-execute 落账面）
+          // ledger 结果事件行；runId/toolCallId 在场 = after-execute 落账面）。
+          // cr-1480：meta 透传模拟 cr-1404 链（deliver.meta → LoopRunRequest.meta
+          // → ToolCall.meta）——守卫按 meta 判定整理轮，stub 同样把投递 meta
+          // 带进子调用，与真身链一致。
           if (stub.digestText !== null) {
             const tools = c.get('tools') as unknown as {
-              execute(call: { name: string; args: Record<string, unknown>; agentId?: string; conversationId?: string; runId?: string; toolCallId?: string }): Promise<unknown>;
+              execute(call: { name: string; args: Record<string, unknown>; agentId?: string; conversationId?: string; runId?: string; toolCallId?: string; meta?: Record<string, unknown> }): Promise<unknown>;
             };
-            await tools.execute({ name: 'session_digest', args: { text: stub.digestText }, agentId, conversationId: uuid, runId, toolCallId: 'tc-digest-1' });
+            await tools.execute({ name: 'session_digest', args: { text: stub.digestText }, agentId, conversationId: uuid, runId, toolCallId: 'tc-digest-1', ...(options?.meta !== undefined ? { meta: options.meta } : {}) });
           }
           await c.ledger.settleRun(uuid, [agentId], 'user', {
             role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + (options?.requestId ?? 'x'), uuid, run: runId,
@@ -172,15 +175,40 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 20_000);
 
-  it('V4 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回', async () => {
+  it('V4 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回（cr-1480 文案可行动化）', async () => {
     seedAgent('gamma', { archive: { maxContextTokens: 1_000_000 } });
     const h = await bootShellRows('gamma');
     try {
-      // 会话不在 pending（无进行中的压缩请求）→ 工具守卫拒绝
-      const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string }): Promise<unknown> };
+      // 无 meta 标记（非整理轮 run）→ 工具守卫拒绝；文案明示「旧指令已失效、
+      // 不要重试」——轮外误调可自行判断（幽灵指令形态的止损面）
+      const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown> };
       const out = await toolsSvc.execute({ name: 'session_digest', args: { text: '不该被收' }, conversationId: 'user~gamma' });
       expect((out as { ok: boolean }).ok).toBe(false);
       expect(String((out as { error?: string }).error)).toContain('仅在归档整理轮');
+      expect(String((out as { error?: string }).error)).toContain('已失效');
+      expect(String((out as { error?: string }).error)).toContain('不要重试');
+    } finally {
+      await h.dispose();
+    }
+  }, 10_000);
+
+  it('cr-1480 幽灵指令回归：授权随 run meta 生灭——meta 在场放行、缺席拒绝（与 pending 时间窗解耦）', async () => {
+    // 现场回放（2026-11-29 mathematician）：归档轮收束后注入行留在账本，晚间
+    // 定时轮读到旧指令调 session_digest → 旧守卫拒（pending 已清）+ 文案推责
+    // 调用方。新判据：run meta 才是授权面——携带标记的 run 放行（哪怕会话
+    // 无 pending），不带标记的 run 拒绝（哪怕 pending 还在——时间窗内任意
+    // run 误调同样拒绝，双向对齐）。
+    seedAgent('kappa1480', { archive: { maxContextTokens: 1_000_000 } });
+    const h = await bootShellRows('kappa1480');
+    try {
+      const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown> };
+      // 正向：整理轮形态（meta 带 archive-review-request 标记）→ 放行
+      const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '整理轮总结。' }, conversationId: 'user~kappa1480', meta: { 'archive-review-request': true } });
+      expect((ok as { ok: boolean }).ok).toBe(true);
+      // 反向：同会话同拍（若用旧 pending 判据则放行——这正是被修复的误放面），
+      // 无 meta 的普通 run → 拒绝
+      const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮误调。' }, conversationId: 'user~kappa1480' });
+      expect((bad as { ok: boolean }).ok).toBe(false);
     } finally {
       await h.dispose();
     }

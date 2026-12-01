@@ -90,6 +90,14 @@ const REVIEW_TIMEOUT_MS = 10 * 60_000;
 const REVIEW_GRACE_MS = 60_000;
 /** 整理轮 runId 前缀（机制信封 requestId 'archive-run-*' → run-*）——触发检测跳过自身 */
 const REVIEW_RUN_PREFIX = 'run-archive-run-';
+/**
+ * 归档整理轮请求标记（cr-1480 授权绑定键）：requestArchive 投递机制信时
+ * 经 deliver.meta 携带，消费该信的 run 装配 ToolCall 时透传（cr-1404 链）；
+ * session_digest 守卫据此判定调用方 run 是否为整理轮——授权随 run 生灭，
+ * 取代 pending 时间窗（内存 Map ≤11 分钟、重启清零，与账本指令行的寿命
+ * 错配 = 幽灵指令根因，inc-20261126-1）。
+ */
+const ARCHIVE_REVIEW_REQUEST_META = 'archive-review-request';
 
 /**
  * 账本字节硬上限系数（cr-1206 失控防线）：token 估算是启发式，任何一行
@@ -177,8 +185,13 @@ export class ArchiveShellService extends Service {
       },
       execute: async (args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> => {
         const uuid = call.conversationId ?? '';
-        if (uuid === '' || !this.pending.has(uuid)) {
-          return { ok: false, error: 'session_digest 仅在归档整理轮可用（当前无进行中的压缩请求）。会话内请直接把总结写在回复正文里。' };
+        // cr-1480 守卫换维：授权从 pending 时间窗（内存 Map，≤11 分钟、重启清零）
+        // 改 run meta 绑定（cr-1404 透传链：deliver.meta → LoopRunRequest.meta →
+        // ToolCall.meta；run_code 子调用继承宿主 meta）。授权随 run 生灭——
+        // 重启时 run 与授权同灭，天然对称。pending 只剩同拍幂等去重职责。
+        const authorized = uuid !== '' && call.meta?.[ARCHIVE_REVIEW_REQUEST_META] === true;
+        if (!authorized) {
+          return { ok: false, error: 'session_digest 仅在归档整理轮可用——你当前不在归档整理轮。若上下文里有旧的「归档整理」指令，那是上一轮残留、已失效（授权随整理轮结束而关闭），不要重试；如需留存结论，请直接写在回复正文或 memory。' };
         }
         const text = typeof args.text === 'string' ? args.text : '';
         if (text.trim() === '') return { ok: false, error: 'text 不能为空——把整理结果全文作为参数提交。' };
@@ -392,7 +405,10 @@ export class ArchiveShellService extends Service {
             timeoutMs: this.timeoutMs,
             mechanism: true,
             budget: 3,
-            meta: { origin: 'archive' }, // run 成因声明（cr-1238 B5）
+            // cr-1480：meta 双键——origin 成因声明（cr-1238 B5）+ 请求标记
+            //（授权绑定面：消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
+            // session_digest 守卫据此判定「本 run 是整理轮」）
+            meta: { origin: 'archive', [ARCHIVE_REVIEW_REQUEST_META]: true },
           });
         } catch (err: unknown) {
           this.ctx.logger.warn('[archive] 整理轮投递失败（' + uuid + '）: ' + String(err));
@@ -417,24 +433,34 @@ export class ArchiveShellService extends Service {
   }
 
   /**
-   * 等待整理轮收束（自然收束语义——不 abort）：等待窗 = timeoutMs + 宽限；
-   * 每 500ms 轮询 run 事实的 run-end。收束/超窗/异常都放行（超窗 = 兜底
-   * 落边界——run 若仍在途，其后落账的 digest 行属下一代语境，回放头由
-   * 边界时刻维保护不误入）。
+   * 等待整理轮收束（自然收束语义——不 abort）：等待窗 = timeoutMs + 宽限。
+   * cr-1480 判据修正：不再按 `'run-' + requestId` 前缀猜 runId（busy 排队时
+   * 消费方是下一个普通 run〔run-t-* 等〕，拼接名永不出现 = 必然空等 11
+   * 分钟超窗）。等待窗内 500ms 轮询 run 事实：本会话任一**收束时刻晚于
+   * requestedAt** 的 run 即视为整理轮完成窗（直达形态 = 整理轮自身 run；
+   * 排队形态 = 消费机制信的下一个 run——两者都收束于请求之后）。end 时刻
+   * 判据不依赖 run-start 事件在场（v1 journal 派生 run 常无 start——
+   * triggerCtxOf 的 endTs 过滤同款口径）。收束/超窗/异常都放行（超窗 =
+   * 兜底落边界，与原语义一致；run 若仍在途，其后落账的 digest 行属下一代
+   * 语境，回放头由边界时刻维保护不误入）。
    */
   private async waitForReviewRun(uuid: string, runId: string, requestedAt: number): Promise<void> {
     const deadline = requestedAt + this.timeoutMs + REVIEW_GRACE_MS;
-    const file = path.join(this.sessionDir(uuid), 'messages.jsonl');
+    const dir = this.sessionDir(uuid);
     let seenMtime = 0;
     while (Date.now() < deadline) {
       // stat 门：mtime 未变不重解析账本（readDomainFacts 全文件解析，
-      // 等待窗内 500ms 轮询 × 分钟级窗口的读放大闸）
+      // 等待窗内 500ms 轮询 × 分钟级窗口的读放大闸——原语义平移）
+      const file = path.join(dir, 'messages.jsonl');
       let mtime = 0;
       try { mtime = fs.statSync(file).mtimeMs; } catch { /* 文件缺席 = run 未起步 */ }
-      if (mtime !== seenMtime) {
+      if (mtime !== 0 && mtime !== seenMtime) {
         seenMtime = mtime;
-        const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
-        if (facts.runs.get(runId)?.end !== undefined) return;
+        const facts = readDomainFacts(dir, this.agentId);
+        for (const rf of facts.runs.values()) {
+          const endTs = rf.end?.ts ?? 0;
+          if (endTs >= requestedAt) return; // 收束晚于请求 = 整理轮完成窗
+        }
       }
       await new Promise((r) => setTimeout(r, 500));
     }
