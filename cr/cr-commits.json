@@ -1,6 +1,6 @@
 {
- "scannedHead": "d5a1c50488d19b290c75c188a2c198c3a9e3add3",
- "generatedAt": "2026-12-01T02:59:14.480Z",
+ "scannedHead": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
+ "generatedAt": "2026-12-01T03:05:05.004Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7651,6 +7651,16 @@
     "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
     "date": "2026-12-01",
     "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
+   },
+   {
+    "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
+    "date": "2026-12-01",
+    "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
+   },
+   {
+    "sha": "f2995d05efdf12bb277282b118b2682c9853752b",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账批次——cr-1484/1485/1486 行 + 提交批投影同步"
    }
   ],
   "1485": [
@@ -7663,6 +7673,11 @@
     "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
     "date": "2026-12-01",
     "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
+   },
+   {
+    "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
+    "date": "2026-12-01",
+    "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
    }
   ],
   "1486": [
@@ -7670,6 +7685,13 @@
     "sha": "d5a1c50488d19b290c75c188a2c198c3a9e3add3",
     "date": "2026-12-01",
     "subject": "fix(feed): cr-1486 foldViewRecords 注入卡双投——consumedRuns 漏并盲区投出的 run"
+   }
+  ],
+  "1487": [
+   {
+    "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
+    "date": "2026-12-01",
+    "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
    }
   ]
  }
