@@ -1931,6 +1931,59 @@ describe('cr-1500 通知在飞态：层1派生 + 层2登记', () => {
   });
 });
 
+describe('cr-1501 升级 run 终稿不走直答兜底', () => {
+  it('升级通知（meta.escalation）run 收束、判定者不回 → 零出向（终稿=判断结论非用户内容）', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
+      const out = res.result as { requestId: string; conversationId: string };
+      // worker 收束 → 通知在飞
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-w1', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-w1', text: '结果' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.svc.pairingOf(out.requestId)?.notifiedAt).toBeDefined();
+      // 升级通知投出（等价 escalateDigest 的信封形态——带 meta.escalation）
+      const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      expect(notifyEnv).toBeDefined();
+      const notifConv = (notifyEnv as { uuid?: string }).uuid;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-esc', meta: { inboundRequestId: out.requestId, escalation: true } }] } },
+      });
+      // 判定者分析后决定不回（终稿=分析结论）→ 收束
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-esc', text: '这条升级是误报，不需要重发' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // 零出向（修前必红：终稿「这条升级是误报…」会直发用户）
+      expect(h.adapter.sent.length).toBe(0);
+      // 锚保留——两级超时第二轮照常兜底
+      expect(h.svc.pairingOf(out.requestId)?.notifiedAt).toBeDefined();
+      // 对照：普通通知 run 回记后收束 → 兜底出向（正路径不变）
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-esc2', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-esc2', text: '给用户的正常直答' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.length).toBe(1);
+      expect(h.adapter.sent[0]!.text).toContain('给用户的正常直答');
+    } finally { await h.dispose(); }
+  });
+});
+
 describe('cr-1449 出向账逐片记账', () => {
   it('超长终稿 → 出向行 = 分片数（payload.part/parts/fullLength）', async () => {
     const h = await boot({ maxReplyChars: 10 });

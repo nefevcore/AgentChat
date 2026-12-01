@@ -1099,13 +1099,17 @@ export class InboundService extends Service {
       const single = typeof a.meta?.inboundRequestId === 'string' ? a.meta.inboundRequestId : undefined;
       const ids = list.length > 0 ? list : single !== undefined ? [single] : [];
       let bound = 0;
+      // cr-1501：升级 run 不参与直答对账——其终稿是判定者的分析结论（可以是不
+      // 回），不是给用户的内容。run-started 帧带 meta.escalation 即跳过回记，
+      // 收束分支（settleRun null → flush）自然无键命中，零出向。
+      const isEscalationRun = (a.meta as Record<string, unknown> | undefined)?.escalation === true;
       for (const reqId of ids) {
         if (this.table.bindRun({ conversationId: a.conversationId, requestId: reqId, runId: a.run })) { bound += 1; continue; }
         // cr-1500：通知 run 回记——通知信封投出时 runId 不可知，判定壳 run-started
         // 帧（meta.inboundRequestId = 分派 requestId）回传时记作对账键。bindRun
         // false = 条目非待飞（通知 run 对应条目已 completed）——此时 reqId 在场
         // 即回记；未知 reqId 的 markNotifiedRun 是空操作。
-        this.table.markNotifiedRun(reqId, a.run);
+        if (!isEscalationRun) this.table.markNotifiedRun(reqId, a.run);
       }
       if (bound > 0) {
         this.persist();
@@ -1128,6 +1132,8 @@ export class InboundService extends Service {
         // cr-1494 通知 run 收尾兜底：判定者没调 reply 直答时，其终稿就是给用户
         // 的内容（通知指令要求的产出）——在飞条目以终稿出向收口。
         // cr-1500：带 run 键精确对账（原按 conv 广播=跨条目复制根因）。
+        // cr-1501：升级 run 已在 run-started 回记时被排除（meta.escalation 不回
+        // 记 notifiedRun）——此处无键命中即零出向，无需额外判据。
         if (text.trim() !== '') this.flushDigestByRunText(text, a.run);
         return; // 未绑 run 的终稿不回发（宁漏不误）
       }
@@ -1555,6 +1561,10 @@ export class InboundService extends Service {
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,
+            // cr-1501：升级 run 标记——收束分流用。升级通知的语义是「让判定者
+            // 判断要不要处理」，其终稿是判断结论（可以是不回），不等于给用户的
+            // 内容——不得走直答兜底出向。判定者要发必须显式 reply。
+            escalation: true,
             tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
             toolMode: 'tc-base',
             toolsOverride: true,
