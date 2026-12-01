@@ -284,18 +284,25 @@ export class InboundService extends Service {
   /** openid → 挂起交互（用户下一条消息即答案——§7.3） */
   private readonly pendingInteractions = new Map<string, { id: string; requestId: string; kind: string }>();
   /** requestId → reply 次数（频控 maxRepliesPerPending） */
+  // 层3 声明（cr-1500 补注）：重启丢失无害——频控配额重置=防轰炸软闸放宽一轮，
+  // 语义是「本进程内连续 reply 计数」，非跨进程事实。
   private readonly replyCounts = new Map<string, number>();
   /** digest/通知在飞索引（cr-1450 / cr-1491 / cr-1494）：requestId → 回程路由 + 起时 +
    * 终稿原文（兜底材料）+ escalation 层级（0=首轮通知，1=已发异常分析通知）
    * + conv（判定会话 uuid——cr-1494 通知 run 收尾兜底按它命中）。reply 出向命中即删除。
    */
-  private readonly digesting = new Map<string, { source: SourceTriple; at: number; text: string; escalation: number; conv: string }>();
+  // cr-1500：digesting Map 退役（层4→层1）——通知在飞集合 = table.digestingFor()
+  // 派生（completed ∧ 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），表即真相源。
+  // notifiedAt/lastReplyText 已随 PairingRecord 落行，重启不清零。
   /** 判定会话挂靠已发（cr-1451：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
   private readonly receptionWsHooked = new Set<string>();
   /** 入站合并缓冲（cr-1455）：bufferKey → 待投递批次 + 窗口定时器 */
   private readonly deliveryBuffers = new Map<string, { items: DeliveryItem[]; timer: ReturnType<typeof setTimeout> | null }>();
   /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
-  private readonly lastReplyText = new Map<string, string>();
+  // cr-1500：lastReplyText Map 退役——锚落 PairingRecord.lastReplyText（跨重启去重生效）
+  // 层3 声明：escalatedDigest 重启丢失无害——升级幂等，丢失=最多多投一次异常
+  // 分析通知（判定者语义处理，非机械直发），无害。
+  private readonly escalatedDigest = new Set<string>();
   /** 出向脱敏器（§6.4 单源复用——信息出口不豁免敏感过滤） */
   private readonly redact = makeSecretRedactor([]);
 
@@ -1093,7 +1100,12 @@ export class InboundService extends Service {
       const ids = list.length > 0 ? list : single !== undefined ? [single] : [];
       let bound = 0;
       for (const reqId of ids) {
-        if (this.table.bindRun({ conversationId: a.conversationId, requestId: reqId, runId: a.run })) bound += 1;
+        if (this.table.bindRun({ conversationId: a.conversationId, requestId: reqId, runId: a.run })) { bound += 1; continue; }
+        // cr-1500：通知 run 回记——通知信封投出时 runId 不可知，判定壳 run-started
+        // 帧（meta.inboundRequestId = 分派 requestId）回传时记作对账键。bindRun
+        // false = 条目非待飞（通知 run 对应条目已 completed）——此时 reqId 在场
+        // 即回记；未知 reqId 的 markNotifiedRun 是空操作。
+        this.table.markNotifiedRun(reqId, a.run);
       }
       if (bound > 0) {
         this.persist();
@@ -1114,9 +1126,9 @@ export class InboundService extends Service {
       const out = this.table.settleRun({ conversationId: a.conversationId, runId: a.run, text });
       if (out === null) {
         // cr-1494 通知 run 收尾兜底：判定者没调 reply 直答时，其终稿就是给用户
-        // 的内容（通知指令要求的产出）——digesting 在飞的条目以终稿出向收口。
-        // 仅判定会话的 run 收束走此（worker 会话的未绑终稿仍宁漏不误）。
-        if (text.trim() !== '') this.flushDigestByRunText(a.conversationId, text);
+        // 的内容（通知指令要求的产出）——在飞条目以终稿出向收口。
+        // cr-1500：带 run 键精确对账（原按 conv 广播=跨条目复制根因）。
+        if (text.trim() !== '') this.flushDigestByRunText(text, a.run);
         return; // 未绑 run 的终稿不回发（宁漏不误）
       }
       this.persist();
@@ -1156,7 +1168,8 @@ export class InboundService extends Service {
   private updateRowSent(requestId: string): void {
     this.table.markSent(requestId);
     this.replyCounts.delete(requestId);
-    this.lastReplyText.delete(requestId);
+    this.table.settleNotified(requestId); // cr-1500：通知在飞随之收口（sent=终态）
+    this.table.clearReplyAnchor(requestId);
     this.persist();
   }
 
@@ -1178,7 +1191,11 @@ export class InboundService extends Service {
       void this.sendOutbound(out.requestId, out.source, out.text);
       return;
     }
-    this.digesting.set(out.requestId, { source: { ...out.source }, at: Date.now(), text: out.text, escalation: 0, conv: rt.receptionConv });
+    // cr-1500（层2）：通知投出落行——notifiedAt=两级超时计时锚（durable 重启
+    // 不清零），notifyKeyOf 对账键见 notifyHit。digest 全文存 table 条目 text
+    //（settleRun 已落），无需第二载体。
+    this.table.markNotified(out.requestId, Date.now());
+    this.persist();
     const alwaysText = [
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
       '- 收束态：' + (out.text.trim() !== '' ? '正常完成' : '无正文（见收束说明）') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
@@ -1220,7 +1237,7 @@ export class InboundService extends Service {
       }));
     } catch (err: unknown) {
       // 投递失败退直发（fail-safe：摘要链路自身故障不吞用户结果）
-      this.digesting.delete(out.requestId);
+      this.table.settleNotified(out.requestId); // cr-1500：清在飞锚（直发路径接管）
       void this.sendOutbound(out.requestId, out.source, out.text);
       this.ctx.logger.warn('[inbound] digest 请求投递失败，退直发：' + (err instanceof Error ? err.message : String(err)));
     }
@@ -1244,7 +1261,8 @@ export class InboundService extends Service {
       return;
     }
     // 去重（cr-1417）：终稿与刚发过的 reply 雷同 → 不重发（用户已看到同样内容）
-    if (this.lastReplyText.get(requestId) === text.trim()) {
+    // cr-1500：锚读盘面（跨重启生效——原内存态丢失=去重失效=重复可发）
+    if (this.table.get(requestId)?.lastReplyText === text.trim()) {
       this.updateRowSent(requestId);
       this.ctx.logger.info('[inbound] 终稿与最近 reply 相同，跳过重发：' + requestId);
       return;
@@ -1277,7 +1295,8 @@ export class InboundService extends Service {
     this.table.markSent(requestId);
     this.table.clearUndelivered(requestId);
     this.replyCounts.delete(requestId);
-    this.lastReplyText.delete(requestId);
+    this.table.settleNotified(requestId); // cr-1500：reply 命中=通知收口（原 digesting.delete）
+    this.table.clearReplyAnchor(requestId);
     this.persist();
   }
 
@@ -1462,17 +1481,22 @@ export class InboundService extends Service {
    */
   private sweepDigesting(): void {
     const LIMIT = 10 * 60_000;
-    for (const [requestId, entry] of this.digesting) {
-      if (Date.now() - entry.at < LIMIT) continue;
-      if (entry.escalation === 0) {
-        entry.escalation = 1;
-        entry.at = Date.now();
+    // cr-1500：在飞集合 = table.digestingFor() 派生（层1）。escalation 仍在
+    // 内存（层3 合法瞬态：升级幂等——重启丢失=最多多投一次异常分析通知，无害）。
+    const escalated = new Set(this.escalatedDigest);
+    for (const rec of this.table.digestingFor()) {
+      const requestId = rec.requestId;
+      const entry = { source: rec.source, text: rec.text ?? '' };
+      if (Date.now() - (rec.notifiedAt ?? 0) < LIMIT) continue;
+      if (!escalated.has(requestId)) {
+        this.escalatedDigest.add(requestId);
         this.ctx.logger.warn('[inbound] 结束通知 10 分钟未回——升级异常分析通知：' + requestId);
         this.escalateDigest(requestId, entry).catch(() => { /* 已记日志 */ });
         continue;
       }
-      this.digesting.delete(requestId);
+      this.escalatedDigest.delete(requestId);
       this.ctx.logger.warn('[inbound] 异常分析通知仍未回——终稿落 undelivered 等被动窗补发：' + requestId);
+      this.table.settleNotified(requestId);
       this.table.markUndelivered(requestId, entry.text, '结束通知两级超时（cr-1491）');
       this.persist();
     }
@@ -1484,18 +1508,25 @@ export class InboundService extends Service {
    * 直答形态）——直接出向发送并收口。多条在飞（合并批次）逐条收口同文。
    * 终稿空文本不处理（留给两级超时兜底）。
    */
-  private flushDigestByRunText(conversationId: string, text: string): void {
-    const hits: string[] = [];
-    for (const [requestId, entry] of this.digesting) {
-      if (entry.conv === conversationId) hits.push(requestId);
+  private flushDigestByRunText(text: string, runKey?: string): void {
+    // cr-1500：run 精确对账——只收口「通知在飞 ∧ 对账键匹配本 run」的条目。
+    // 原实现按 conv 广播（跨条目复制三份的根因）；对账键 = 分派 runId（恒在）
+    // 或通知 run。runKey 缺席（兼容旧调用点）时退化为单条目任意命中——宁漏不误。
+    if (runKey !== undefined) {
+      const hit = this.table.notifyHit(runKey);
+      if (hit === undefined) return;
+      this.table.settleNotified(hit.requestId);
+      this.persist();
+      this.ctx.logger.info('[inbound] 通知 run 直答收尾（cr-1500 run 对账）：' + hit.requestId);
+      void this.sendOutbound(hit.requestId, hit.source, text);
+      return;
     }
-    if (hits.length === 0) return;
-    for (const requestId of hits) {
-      const entry = this.digesting.get(requestId)!;
-      this.digesting.delete(requestId);
-      this.ctx.logger.info('[inbound] 通知 run 直答收尾（cr-1494 兜底出向）：' + requestId);
-      void this.sendOutbound(requestId, entry.source, text);
-    }
+    const first = this.table.digestingFor().at(0);
+    if (first === undefined) return;
+    this.table.settleNotified(first.requestId);
+    this.persist();
+    this.ctx.logger.info('[inbound] 通知 run 直答收尾（cr-1494 兜底出向·无 run 键退路）：' + first.requestId);
+    void this.sendOutbound(first.requestId, first.source, text);
   }
 
   /** 一级兜底：投异常分析通知（判定者语义处理——不机械直发） */
@@ -1503,7 +1534,7 @@ export class InboundService extends Service {
     const rec = this.table.get(requestId);
     const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
     if (rt === undefined || this.po === undefined) {
-      this.digesting.delete(requestId);
+      this.table.settleNotified(requestId); // cr-1500
       this.table.markUndelivered(requestId, entry.text, '异常分析通知无处投（通道已停/邮局缺席）');
       this.persist();
       return;
@@ -1531,7 +1562,7 @@ export class InboundService extends Service {
         },
       }));
     } catch (err: unknown) {
-      this.digesting.delete(requestId);
+      this.table.settleNotified(requestId); // cr-1500
       this.table.markUndelivered(requestId, entry.text, '异常分析通知投递失败：' + (err instanceof Error ? err.message : String(err)));
       this.persist();
       this.ctx.logger.warn('[inbound] 异常分析通知投递失败，落 undelivered：' + requestId);
@@ -2338,14 +2369,14 @@ export class InboundService extends Service {
       }
     }
     this.replyCounts.set(inboundRequestId, used + 1);
-    this.lastReplyText.set(inboundRequestId, text.trim());
+    this.table.setReplyAnchor(inboundRequestId, text.trim());
     // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
     const media1492 = attachment !== undefined
       ? await this.sendMediaWithNote(rt, this.convOfRecord(rec), rec.source.openid, attachment, ref)
       : undefined;
     // cr-1450：摘要 reply 出向成功 → digest 条目收口（用户已收到摘要）
-    if (this.digesting.has(inboundRequestId)) {
-      this.digesting.delete(inboundRequestId);
+    // cr-1500：在飞判断走表派生（notifiedAt 在场 = 通知已投未收口）
+    if (this.table.get(inboundRequestId)?.notifiedAt !== undefined) {
       this.updateRowSent(inboundRequestId);
     }
     return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1, ...(media1492 !== undefined ? { media: media1492 } : {}) } };

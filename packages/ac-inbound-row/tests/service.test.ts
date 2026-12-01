@@ -1848,6 +1848,89 @@ describe('cr-1499 路由模板完整派活契约', () => {
   });
 });
 
+describe('cr-1500 通知在飞态：层1派生 + 层2登记', () => {
+  it('通知投出后「重启」→ 在飞集合与计时锚从盘面恢复（durable——原内存 Map 清零即丢）', async () => {
+    const h = await boot({ digestMode: 'always' });
+    let out: { requestId: string; conversationId: string };
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
+      out = res.result as { requestId: string; conversationId: string };
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-r', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-r', text: '结果' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // 通知已投出 → notifiedAt 落行（在飞成立）
+      expect(h.svc.pairingOf(out.requestId)?.notifiedAt).toBeDefined();
+      expect(h.svc.pairingOf(out.requestId)?.text).toContain('结果');
+    } finally { await h.dispose(); }
+    // 「重启」：同数据根重铸服务（内存全清）——在飞集合须从盘面恢复
+    const h2 = await boot({ digestMode: 'always' });
+    try {
+      const rec = h2.svc.pairingOf(out.requestId);
+      expect(rec?.notifiedAt).toBeDefined(); // 计时锚不丢——两级超时跨重启继续
+      // 跨重启超时兜底：拨回 11 分钟 → sweep 一级升级仍可达
+      const real = (h2.svc as unknown as { table: { records: Map<string, { notifiedAt?: number }> } }).table.records;
+      for (const [k, v] of real) { if (k === out.requestId) { v.notifiedAt = Date.now() - 11 * 60_000; real.set(k, v); } }
+      (h2.svc as unknown as { sweepDigesting(): void }).sweepDigesting();
+      await new Promise((r) => setTimeout(r, 80));
+      const escEnv = h2.po.dispatched.find((e) => String((e as { payload?: { text?: string } }).payload?.text ?? '').includes('超时升级'));
+      expect(escEnv).toBeDefined();
+    } finally { await h2.dispose(); }
+  });
+
+  it('跨条目不复制（17:07 事故形态回归锚）：通知 run 收束只收口自己那条——同判定会话另一条在飞不动', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      // 两条分派（同用户、不同 requestId）
+      const r1 = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '任务A' });
+      const o1 = r1.result as { requestId: string; conversationId: string };
+      const r2 = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '任务B' });
+      const o2 = r2.result as { requestId: string; conversationId: string };
+      // 两个 worker 都收束 → 两条通知在飞
+      for (const o of [o1, o2]) {
+        h.ctx.emit('post-office/frame-projected', {
+          agentId: 'worker',
+          frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: o.conversationId, run: 'run-' + o.requestId.slice(-4), meta: { inboundRequestId: o.requestId } }] } },
+        });
+        h.ctx.emit('post-office/frame-projected', {
+          agentId: 'worker',
+          frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: o.conversationId, run: 'run-' + o.requestId.slice(-4), text: o.requestId + ' 结果' }] } },
+        });
+      }
+      await new Promise((r) => setTimeout(r, 80));
+      // 通知 run 只对 o1 直答回答（run-started 回记 notifiedRun 后收束）
+      const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      expect(notifyEnv).toBeDefined();
+      const notifConv = (notifyEnv as { uuid?: string }).uuid;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-notif-1', meta: { inboundRequestId: o1.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-notif-1', text: '只属于任务A的直答' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // 只一条出向（原实现按 conv 广播会发 N 条）
+      expect(h.adapter.sent.length).toBe(1);
+      expect(h.adapter.sent[0]!.text).toContain('只属于任务A的直答');
+      // o1 收口、o2 仍在飞（通知未收口）
+      expect(h.svc.pairingOf(o1.requestId)?.status).toBe('sent');
+      expect(h.svc.pairingOf(o1.requestId)?.notifiedAt).toBeUndefined();
+      expect(h.svc.pairingOf(o2.requestId)?.notifiedAt).toBeDefined();
+    } finally { await h.dispose(); }
+  });
+});
+
 describe('cr-1449 出向账逐片记账', () => {
   it('超长终稿 → 出向行 = 分片数（payload.part/parts/fullLength）', async () => {
     const h = await boot({ maxReplyChars: 10 });
@@ -1938,11 +2021,19 @@ describe('cr-1450 digest 摘要出口', () => {
       });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.sent.length).toBe(0); // digest：不直发
-      // 伪造超时：直接调 sweep（10 分钟阈值在生产由定时器驱动）
+      // 伪造超时（cr-1500：锚在配对表 notifiedAt——拨表不拨内存 Map）
       const svc = h.svc as unknown as { sweepDigesting(): void };
-      // 把 digesting 条目时间拨回 11 分钟前
-      const dg = (h.svc as unknown as { digesting: Map<string, { at: number; escalation: number }> }).digesting;
-      for (const [k, v] of dg) { v.at = Date.now() - 11 * 60_000; dg.set(k, v); }
+      const backdateNotified = () => {
+        const rec = h.svc.pairings().find((r) => r.requestId === out.requestId);
+        expect(rec?.notifiedAt).toBeDefined();
+        const dg = (h.svc as unknown as { table: { records?: Map<string, { notifiedAt?: number }> } }).table?.records;
+        // 内部记录直改（pairingOf 返回快照副本——改盘面须经内部面）
+        const direct = (h.svc as unknown as { table: { get2?: unknown; records: Map<string, { notifiedAt?: number }> } }).table.records as Map<string, { notifiedAt?: number }> | undefined;
+        for (const r of direct ?? new Map<string, { notifiedAt?: number }>()) { /* 快照迭代 */ }
+        const real = (h.svc as unknown as { table: { records: Map<string, { notifiedAt?: number }> } }).table.records;
+        for (const [k, v] of real) { if (k === out.requestId) { v.notifiedAt = Date.now() - 11 * 60_000; real.set(k, v); } }
+      };
+      backdateNotified();
       svc.sweepDigesting();
       await new Promise((r) => setTimeout(r, 80));
       // 一级：异常分析通知投判定会话（不直发用户）
@@ -1950,7 +2041,7 @@ describe('cr-1450 digest 摘要出口', () => {
       const escEnv = h.po.dispatched.find((e) => String((e as { payload?: { text?: string } }).payload?.text ?? '').includes('超时升级'));
       expect(escEnv).toBeDefined();
       // 二级：再拨 11 分钟 + sweep → 条目转 undelivered（等用户下一条消息被动窗补发）
-      for (const [k, v] of dg) { v.at = Date.now() - 11 * 60_000; dg.set(k, v); }
+      backdateNotified();
       svc.sweepDigesting();
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.sent.length).toBe(0); // 仍未直发——补发走 flushUndelivered
@@ -2070,18 +2161,25 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.sent.length).toBe(0); // 不直发
-      // 判定会话通知 run 直答（不调 reply）——判定会话 uuid 收束
-      const dg = (h.svc as unknown as { digesting: Map<string, { conv: string }> }).digesting;
-      const notifConv = [...dg.values()][0]!.conv;
+      // 判定会话通知 run 直答（不调 reply）。
+      // cr-1500：通知 run 先 run-started（meta.inboundRequestId 回记对账键）
+      const notifyEnv = h.po.dispatched.find((e) => String((e as { requestId?: string }).requestId ?? '').startsWith('inbound-digest-'));
+      expect(notifyEnv).toBeDefined();
+      const notifConv = (notifyEnv as { uuid?: string }).uuid;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-notify', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      // 收束（键匹配 notifiedRun=run-notify → 命中唯一条目收口出向）
       h.ctx.emit('post-office/frame-projected', {
         agentId: 'admin',
         frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-notify', text: '判定者直答的摘要' }] } },
       });
       await new Promise((r) => setTimeout(r, 80));
-      // 兜底出向：用户收到判定者直答终稿 + 条目收口
+      // 兜底出向：用户收到判定者直答终稿 + 条目收口（notifyAt 清、status sent）
       expect(h.adapter.sent.length).toBe(1);
       expect(h.adapter.sent[0]!.text).toContain('判定者直答的摘要');
-      expect(dg.size).toBe(0);
+      expect(h.svc.pairingOf(out.requestId)?.notifiedAt).toBeUndefined();
       expect(h.svc.pairingOf(out.requestId)?.status).toBe('sent');
     } finally { await h.dispose(); }
   });

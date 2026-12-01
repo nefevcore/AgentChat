@@ -133,6 +133,8 @@ export interface PairingRecord {
    * 用户，先回判定会话产出 IM 摘要（长报告防碎片轰炸/平台限频）。
    */
   digest?: boolean;
+  /** worker 终稿正文（settleRun 落行——cr-1500 两级超时的 undelivered 原文来源，不再第二载体） */
+  text?: string;
   createdAt: number;
   settledAt?: number;
   sentAt?: number;
@@ -145,6 +147,16 @@ export interface PairingRecord {
    * （配对表 status=completed 看不出原因——此前拒收只留一行 warn 日志）。
    */
   undelivered?: { text: string; error: string; at: number };
+  // cr-1500（层2 最小登记）：通知在飞锚。成员资格可派生（status=completed ∧
+  // 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），但投出时刻与通知 run 的
+  // 键值对是「存活/在途」事实——规约§五：纯计算判不出编排方存活，登记补空隙。
+  // notifiedAt 同时是两级超时（sweepDigesting 10 分钟）的计时锚——durable 后
+  // 重启不清零，跨重启继续走兜底。
+  notifiedAt?: number;
+  /** 通知信封开出的 run id（cr-1500：flushDigest 按 run 精确对账——根治跨条目复制） */
+  notifiedRun?: string;
+  /** 最近一次 reply 的文本锚（cr-1500 落行：终稿/reply 去重跨重启生效——此前内存态丢失=重复可发） */
+  lastReplyText?: string;
 }
 
 /** dispatch / 判定投递的登记入参 */
@@ -282,6 +294,7 @@ export class PairingTable {
     const at = this.now();
     record.status = 'completed';
     record.settledAt = at;
+    record.text = frame.text; // cr-1500：终稿正文落行（undelivered 原文/sweep 单源——不再第二载体）
     // cr-1455 批次收口：同 runId 的其余条目一并 completed（它们与本条由同一次
     // 合并投递产生、经同一 run 判定——不关会挂到超时，用户看到「判完还在飞」）
     const batchClosed: string[] = [];
@@ -449,6 +462,68 @@ export class PairingTable {
   }
 
   /**
+   * 通知在飞集合（cr-1500 层1 派生）：status=completed ∧ 无 sentAt ∧ 无
+   * undelivered ∧ notifiedAt 在场——成员资格恒可从盘面重建，替代原内存
+   * Map（digesting）。表即真相源，进程重启零恢复代码。
+   */
+  digestingFor(): PairingRecord[] {
+    const out: PairingRecord[] = [];
+    for (const record of this.records.values()) {
+      if (record.status !== 'completed' || record.sentAt !== undefined) continue;
+      if (record.undelivered !== undefined || record.notifiedAt === undefined) continue;
+      out.push(snapshotOf(record));
+    }
+    return out;
+  }
+
+  /** 通知投出登记（cr-1500 层2）：notifiedAt=计时锚（两级超时 durable 不清零），notifiedRun=对账键 */
+  markNotified(requestId: string, at: number): boolean {
+    const record = this.records.get(requestId);
+    if (record === undefined || record.status !== 'completed') return false;
+    record.notifiedAt = at;
+    return true;
+  }
+
+  /** 通知 run 回记（cr-1500）：通知信封投出时 runId 不可知——判定壳 run-started 帧
+   *  带 meta.inboundRequestId 回传时记，作 flushDigest 对账键（通知 run 唯一归属）。 */
+  markNotifiedRun(requestId: string, run: string): void {
+    const record = this.records.get(requestId);
+    if (record === undefined) return;
+    record.notifiedRun = run;
+  }
+
+  /** 通知 run 收口（cr-1500）：找「通知在飞 ∧ notifiedRun 匹配」的条目。runId 全局唯一，
+   *  无需 conv 过滤（条目挂 worker conv，通知 run 开在判定 conv——按 conv 滤恒不命中）。 */
+  notifyHit(runKey: string): PairingRecord | undefined {
+    for (const record of this.records.values()) {
+      if (record.status !== 'completed' || record.sentAt !== undefined) continue;
+      if (record.undelivered !== undefined || record.notifiedAt === undefined) continue;
+      if (record.notifiedRun === runKey) return snapshotOf(record);
+    }
+    return undefined;
+  }
+
+  /** 通知收口（reply 命中 / run 直答 / 两级超时终态）：清 notified 锚（成员资格随之消失） */
+  settleNotified(requestId: string): void {
+    const record = this.records.get(requestId);
+    if (record === undefined) return;
+    delete record.notifiedAt;
+    delete record.notifiedRun;
+  }
+
+  /** reply 文本锚（cr-1500 落行：终稿/reply 去重跨重启生效） */
+  setReplyAnchor(requestId: string, text: string): void {
+    const record = this.records.get(requestId);
+    if (record !== undefined) record.lastReplyText = text;
+  }
+
+  /** 终态清锚（sent/undelivered 时随 updateRowSent/markUndelivered 调用） */
+  clearReplyAnchor(requestId: string): void {
+    const record = this.records.get(requestId);
+    if (record !== undefined) delete record.lastReplyText;
+  }
+
+  /**
    * 按终态时效裁剪（cr-1416）：终态条目（completed/sent/expired）超过 ttlMs
    * 即删——诊断面留痕够用，不无限累积（每条含来源三元组/会话键/任务描述，
    * 长期留存既膨胀又是隐私面）。在飞条目恒不裁。返回删除条数。
@@ -514,6 +589,10 @@ export class PairingTable {
         && typeof undel.text === 'string' && typeof undel.error === 'string' && typeof undel.at === 'number') {
         record.undelivered = { text: undel.text, error: undel.error, at: undel.at };
       }
+      // cr-1500：通知在飞锚随表持久化（重启不清零——两级超时跨重启继续走）
+      if (typeof r.notifiedAt === 'number') record.notifiedAt = r.notifiedAt;
+      if (typeof r.notifiedRun === 'string') record.notifiedRun = r.notifiedRun;
+      if (typeof r.lastReplyText === 'string') record.lastReplyText = r.lastReplyText;
       table.records.set(record.requestId, record);
     }
     return table;
