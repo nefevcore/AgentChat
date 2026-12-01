@@ -666,6 +666,9 @@ export class ConversationService extends Service {
         to: agentId,
         kind: 'message',
         budget: options.budget ?? 3,
+        // sentAt（cr-1485）：发送时刻单源——出站行 timestamp 与对端入站行
+        // timestamp 都继承本值（同一事件两域同一时刻，跨域 ts 归并不漂移）
+        sentAt: Date.now(),
         payload: {
           text: content,
           // cr-1367 B3：忙态投递方式随信封下发（steer 忙即注 / next-run 排队）。
@@ -684,26 +687,35 @@ export class ConversationService extends Service {
         ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
       };
       await this.sendEnvelope(out);
-      // cr-1344（cr-1343 user 域对称化）：agent→user 方向出站行退役——
-      // user 桩是 user 域唯一写者（sendEnvelope 已投邮局，user 桩收信落
-      //  agents/user/sessions/<uuid>/）。sender 工作记忆由 tool 对承载
-      //（回执 JSON + arguments 全文——比出站行更结构化）。agent→agent
-      // 委托维持出站行（双方域各持投影——另一语义，本批不动）：
-      if (agentId !== 'user') {
-        await this.ctx.ledger.deliverRow(uuid, [this.agentId, sender], this.ledgerKindOf(out), {
-          role: 'agent',
-          content,
-          agent_id: sender,
-          requestId: out.requestId,
-          uuid,
-          // cr-1332：出站投递行打标（agent→agent IM 从发送方账本读；机制/
-          // notice 同入站口径不打标——opt-in 封闭集合）。cr-1335：source='event'
-          // 的机制成因信（goal 轮唤醒 / job 完成回投 / collab 迟到通知——
-          // deliver 侧统一机制语义词）并入不打标集合：机制信非投递，
-          // 误标会让 IM 白名单收进机制通知（现场：goal_round 行）。
-          ...(options.mechanism === true || options.notice === true || options.source === 'event' ? {} : { delivered: true as const }),
-        });
-      }
+      // 出站行（cr-1485 投递统一契约——去条件化恒落）：一切投递方向恒持
+      // 「发送方域出站行 + 接收方域入站行」——agent→agent 既有语义、
+      // agent→user 同款（cr-1484 曾按发起会话条件化，现收编）、user→agent
+      // 由 user 桩同款承载（UserStub.send）。无方向特判、无发起会话分支。
+      //   · LLM 回放/计量（foldLlmReplay 单域读 agent 域）得到出站行——
+      //     a~user 桶的回放看得到本 agent 的投递（含同桶中途通报：轨迹
+      //     tool 对携带参数、出站行携带正文，双份冗余但无害——cr-1344 前
+      //     既有形态回归）；
+      //   · UI 面（foldViewRecords 全域并读）同键去重：foldUserReplay 两遍
+      //     收集 user 域入站行胜、出站行被吞（不双显）；直播帧 showInbound
+      //     message_id 在场即弃；mergeHistoryPage 双键兜历史合并；
+      //   · 机制/notice 路径同样落（出站行兜在投递失败窗口——信封丢失时
+      //     发起方账本仍有事实），但不打 delivered 标（IM 白名单封闭集合）。
+      // postReply 终稿回信不经此分支（直发 sendEnvelope）——直答终稿无双喂。
+      await this.ctx.ledger.deliverRow(uuid, [this.agentId, sender], this.ledgerKindOf(out), {
+        role: 'agent',
+        content,
+        agent_id: sender,
+        requestId: out.requestId,
+        uuid,
+        // timestamp 继承 sentAt（cr-1485）——出站行与对端入站行同刻
+        timestamp: new Date(out.sentAt!).toISOString(),
+        // cr-1332：出站投递行打标（IM 白名单词——agent→user 路径被
+        // foldUserReplay 去重吞掉不进 UI，保留与 agent⇄agent 出站行同构）。
+        // 机制/notice 同入站口径不打标（opt-in 封闭集合）。cr-1335：
+        // source='event' 的机制成因信（goal 轮唤醒 / job 完成回投 / collab
+        // 迟到通知）不打标：机制信非投递，误标会让 IM 白名单收进机制通知。
+        ...(options.mechanism === true || options.notice === true || options.source === 'event' ? {} : { delivered: true as const }),
+      });
       return { kind: 'sent', handle };
     }
     const env: Envelope = {
@@ -1524,16 +1536,22 @@ export class ConversationService extends Service {
   private inboundRowOf(
     env: Envelope,
     text: string,
-  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; attachments?: LedgerAttachment[]; delivered?: true } {
+  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: string } {
     const mechanism = (env.payload as { mechanism?: unknown } | null)?.mechanism === true;
     // cr-1278：入站附件旁路（白名单窄化单源）——发言行随行落账，回放还原
     const attachments = this.attachmentsOf(env);
     // cr-1332：notice 转投通知（回执合成文本——非用户消息本体）不打标，
     // 白名单对齐 cr-1331「剔转发副本」语义；机制行天然走 context 分支漏过
     const notice = (env.payload as { notice?: unknown } | null)?.notice === true;
+    // timestamp 继承 sentAt（cr-1485）：发送方打戳随信封到达——入站行与
+    // 发送方域出站行同刻（双写对齐）；缺席（旧版发送方/存量信封）回落
+    // writer 落行时刻（不携带 timestamp 键）
+    const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
+      ? new Date(env.sentAt).toISOString()
+      : undefined;
     return mechanism
-      ? { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid }
-      : { role: 'agent', content: text, agent_id: env.sender, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(notice ? {} : { delivered: true as const }) };
+      ? { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, ...(ts !== undefined ? { timestamp: ts } : {}) }
+      : { role: 'agent', content: text, agent_id: env.sender, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(notice ? {} : { delivered: true as const }), ...(ts !== undefined ? { timestamp: ts } : {}) };
   }
 
   /** 信封附件（cr-1278）：payload.attachments 白名单窄化（kind/ref 校验 + 50 上限） */

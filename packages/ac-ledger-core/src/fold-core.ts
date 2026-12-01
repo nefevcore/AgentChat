@@ -237,7 +237,8 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
   }
   // cr-1344（user 域对称化）第二循环两遍：先 user 域 agent 行（入站行
   // agent_id=sender——user 收到的投递事实，同键去重优先于 sender 域的
-  // 出站/settle 行——出站行已退役，此处兜存量迁移窗与 settle 同键并发），
+  // 出站/settle 行——cr-1484 起跨会话发起会双写 sender 域出站行，同键
+  // 在此被吞（UI 单份）；settle 同键并发亦由此兜住），
   // 再 agent 域自著行（原谓词 agent_id=domain——终稿/通知）。user 域行
   // 不剔空文本（run 键行语义——错误收束空回信是 user 的既得事实，cr-628；
   // IM 档空正文由 imStripSteps 自然滤）。

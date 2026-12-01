@@ -66,6 +66,13 @@ export interface Envelope {
    * 字段保留为 wire 容忍（存量信封/对端旧版），'sandbox-access' 仅
    * 校验容忍。 */
   access?: 'sandbox-access' | 'full-access';
+  /**
+   * 发送时刻（cr-1485 投递统一契约）：发送方 dispatch 前打戳（epoch ms）。
+   * 双写账本（发送方域出站行 + 接收方域入站行）的行 timestamp 一律继承
+   * 本值——同一事件的两个记录同一时刻，跨域读面按 ts 归并不漂移。
+   * 缺席 = 旧版发送方（存量兼容）——落账方回落各自落行时刻。
+   */
+  sentAt?: number;
 }
 
 /** budget 缺省值（MAX_AUTO_WAKES 同源值 3，现状常量语义平移） */
@@ -115,6 +122,7 @@ export function makeEnvelope(init: {
   replyTo?: EndpointId;
   model?: string;
   access?: 'sandbox-access' | 'full-access';
+  sentAt?: number;
 }): Envelope {
   return {
     uuid: init.uuid,
@@ -128,5 +136,6 @@ export function makeEnvelope(init: {
     ...(init.replyTo !== undefined ? { replyTo: init.replyTo } : {}),
     ...(init.model !== undefined ? { model: init.model } : {}),
     ...(init.access !== undefined ? { access: init.access } : {}),
+    ...(init.sentAt !== undefined ? { sentAt: init.sentAt } : {}),
   };
 }

@@ -365,8 +365,10 @@ export class LedgerService extends Service {
     return w;
   }
 
-  /** 落账入站行（requestId 幂等准入在 writer 内——A2 落账即确认） */
-  async deliverRow(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'>): Promise<boolean> {
+  /** 落账入站行（requestId 幂等准入在 writer 内——A2 落账即确认）。
+   *  timestamp 可显式携带（cr-1485 双写对齐：出站/入站行继承信封 sentAt
+   *  ——同一事件两域同刻；缺省 = writer 落行时刻，语义不变） */
+  async deliverRow(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string }): Promise<boolean> {
     return this.writerFor(uuid, participants, kind).deliver(row);
   }
 

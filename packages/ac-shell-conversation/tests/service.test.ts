@@ -1601,11 +1601,14 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1344（user 域对称化）：agent→user 方向出站行退役——本壳只外发信封，
-  // 不落 sender 域行（user 桩是 user 域唯一写者）；agent→agent 维持出站行。
-  it('deliver 目标 user：信封外发 + sender 域零落账（出站行退役）', async () => {
+  // cr-1485 投递统一契约（cr-1484 条件化收编）：一切投递方向恒持
+  // 「发送方域出站行 + 接收方域入站行」——无方向特判、无发起会话分支。
+  // agent→user 出站行恒落（跨会话发起修 LLM 回放失明〔cr-1484 根因〕；
+  // 同桶中途通报 = 轨迹 tool 对 + 出站行双份冗余，无害——cr-1344 前既有
+  // 形态回归）。user→agent 由 UserStub.send 同款承载（e2e-user 断言）。
+  it('deliver 目标 user：信封外发 + sender 域恒落出站行（统一契约）', async () => {
     seedAgent('alpha');
-    const address = socketPathFor(path.resolve(ROOT), 'po-c1344a');
+    const address = socketPathFor(path.resolve(ROOT), 'po-c1485a');
     const frames: Envelope[] = [];
     const server = await listenIpc(address, (frame) => {
       frames.push(frame as Envelope);
@@ -1613,17 +1616,46 @@ describe('cr-712 跨壳投递与完成回执', () => {
     });
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, [], address);
     try {
-      const out = await conv.deliver('user', '中途通报', {
+      // 跨会话发起（自会话 run 向 user 通报——cr-1484 根因场景）
+      const out = await conv.deliver('user', '定时作业简报', {
         sender: 'alpha',
         conversationId: 'alpha~user',
       });
       expect(out).toMatchObject({ kind: 'sent' });
       expect(frames).toHaveLength(1);
-      expect(frames[0]).toMatchObject({ to: 'user', sender: 'alpha', uuid: 'alpha~user', kind: 'message', payload: { text: '中途通报' } });
-      // 出站行退役：sender 域零新增行（目录可缺省——首建也无）
-      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~user');
-      const rows = fs.existsSync(dir) ? readLedger(dir).rows.filter((r) => r.role !== undefined) : [];
-      expect(rows).toHaveLength(0);
+      expect(frames[0]).toMatchObject({ to: 'user', sender: 'alpha', uuid: 'alpha~user', kind: 'message', payload: { text: '定时作业简报' } });
+      // sender 域出站行在场（agent_id=sender、delivered:true、无 run 键）
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~user')).rows.filter((r) => r.role !== undefined);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ role: 'agent', agent_id: 'alpha', content: '定时作业简报', delivered: true });
+      expect(rows[0].run).toBeUndefined();
+    } finally {
+      await dispose(fibers);
+      await server.close();
+    }
+  }, 15_000);
+
+  it('deliver 目标 user 机制信：出站行照落但不打 delivered 标（IM 封闭集合）', async () => {
+    seedAgent('alpha');
+    const address = socketPathFor(path.resolve(ROOT), 'po-c1485b');
+    const frames: Envelope[] = [];
+    const server = await listenIpc(address, (frame) => {
+      frames.push(frame as Envelope);
+      return { dispatched: true };
+    });
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, [], address);
+    try {
+      const out = await conv.deliver('user', '机制通知', {
+        sender: 'alpha',
+        conversationId: 'alpha~user',
+        source: 'event',
+      });
+      expect(out).toMatchObject({ kind: 'sent' });
+      // 出站行照落（统一契约——durable 早于投递的兜底面），但无 delivered 标
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~user')).rows.filter((r) => r.role !== undefined);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ role: 'agent', agent_id: 'alpha', content: '机制通知' });
+      expect(rows[0].delivered).toBeUndefined();
     } finally {
       await dispose(fibers);
       await server.close();
