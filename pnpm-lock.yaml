@@ -2899,6 +2899,9 @@ importers:
       ac-agents-core:
         specifier: workspace:*
         version: link:../ac-agents-core
+      ac-conv-keys:
+        specifier: workspace:*
+        version: link:../ac-conv-keys
       ac-core-utils:
         specifier: workspace:*
         version: link:../ac-core-utils
