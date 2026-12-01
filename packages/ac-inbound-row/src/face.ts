@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import type { Context, Plugin } from '@agentchat/cordis';
 import type { HostFaceContribution } from 'ac-host-face';
 import type { HostToolIdentity } from 'ac-host-face-core';
+import type { OutboundMedia } from 'ac-inbound-core';
 import type { InboundService } from './service.ts';
 import {
   lastRunOf,
@@ -217,7 +218,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               pair: { type: 'string', description: '[pair] 目标 Agent id（同 new；保留词形）' },
               template: { type: 'string', description: '[new/pair] 路由模板 id（授权键从模板取，不收权限参数）' },
         workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选；取值见 conversations 工具返回的 workspaces 清单——用户提到「在工作区 X 里做」时按名称对应到 id；缺省不挂靠，任务落在无工作区上下文）' },
-        digest: { type: 'boolean', description: '[new/pair] 摘要出口（可选）：预期 worker 终稿为长报告/长清单时置 true——终稿不直接回发用户，先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 reply 发送。防碎片轰炸与平台 5 条被动上限。缺省 false（原样回发）' },
+        digest: { type: 'boolean', description: '[new/pair] 摘要出口（可选）：预期 worker 终稿为长报告/长清单时置 true——终稿不直接回发用户，先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 reply 发送。防碎片轰炸与平台被动回复次数上限。缺省 false。注意（cr-1491）：digestMode=always（缺省）时无论是否置 true，worker 收束都会回到你这里分流处理——置 true 仅在 explicit 模式下起开关作用' },
               lane: { type: 'string', enum: ['next-step', 'next-turn'], description: '[continue] 投递档（缺省 next-turn）' },
               placement: { type: 'string', enum: ['steer', 'next-run'], description: '[continue] 投递方式（缺省由 lane 推导）' },
               text: { type: 'string', description: '投递给目标会话的正文' },
@@ -227,7 +228,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_INBOUND',
-          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, lane:"next-step"}；② 同目标新任务 → dispatch{continue, lane:"next-turn"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。预期产出长报告/长清单的任务（整理、汇总、分析类）→ dispatch{new, digest: true}：worker 终稿会先回到你这里，产出 ≤300 字摘要（带全文/文件指引）再 reply 发给用户。收到【摘要任务】信封时按其指令执行。',
+          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, lane:"next-step"}；② 同目标新任务 → dispatch{continue, lane:"next-turn"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）reply 原样转发，长终稿 reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。',
           gate: { toolsAny: ['dispatch'], agents: gate.agents },
         }],
         executor: (_c, args, identity: HostToolIdentity) => executeDispatch(svc, args, identity),
@@ -460,7 +461,10 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           description: '向触发本 run 的外部 IM 用户主动发一条消息（长任务期间的进度汇报/中间结果）——锚定本源，无需指定收件人。本 run 无入站来源时拒绝（fail-closed）。终稿会自动回发，故只用于中间过程汇报。',
           parameters: {
             type: 'object',
-            properties: { text: { type: 'string', description: '要发送的文本' } },
+            properties: {
+              text: { type: 'string', description: '要发送的文本' },
+              attachment: { type: 'object', description: '富媒体附件（可选，cr-1492）：正文短摘要 + 文件卡片的中间态。对象 {kind, url}——kind=image/video/voice/file，url 须可公开访问（平台拉取转存，上限 100MB）。适配器不支持时附件降级，正文照发' },
+            },
             required: ['text'],
           },
         }],
@@ -481,6 +485,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               text: { type: 'string', description: '要推送的文本' },
               channel: { type: 'string', description: '通道 id（缺省 = 该会话最近入站来源的通道）' },
               openid: { type: 'string', description: '收件 openid（缺省 = 该会话最近入站来源）' },
+              attachment: { type: 'object', description: '富媒体附件（可选，cr-1492）：{kind, url}——kind=image/video/voice/file，url 须可公开访问' },
             },
             required: ['text'],
           },
@@ -505,7 +510,7 @@ async function executeReply(
   }
   const text = typeof args.text === 'string' ? args.text : '';
   if (text.trim() === '') return err('reply 缺少 text');
-  return svc.replyToSource(reqId, text);
+  return svc.replyToSource(reqId, text, parseAttachment(args.attachment));
 }
 
 /** notify：显式 channel/openid，或按本 run 入站来源兜底 */
@@ -518,7 +523,19 @@ async function executeNotify(
   if (text.trim() === '') return err('notify 缺少 text');
   const channel = typeof args.channel === 'string' && args.channel !== '' ? args.channel : undefined;
   const openid = typeof args.openid === 'string' && args.openid !== '' ? args.openid : undefined;
-  return svc.notifySend({ text, channel, openid, inboundRequestId: typeof identity.meta?.inboundRequestId === 'string' ? identity.meta.inboundRequestId : undefined });
+  return svc.notifySend({ text, channel, openid, attachment: parseAttachment(args.attachment), inboundRequestId: typeof identity.meta?.inboundRequestId === 'string' ? identity.meta.inboundRequestId : undefined });
+}
+
+/** attachment 参数归一（cr-1492）：{kind, url} 对象校验，非法 → undefined + 报错由调用方给出 */
+function parseAttachment(v: unknown): OutboundMedia | undefined {
+  if (v === null || v === undefined) return undefined;
+  if (typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const kind = typeof o.kind === 'string' ? o.kind : '';
+  const url = typeof o.url === 'string' ? o.url.trim() : '';
+  if (url === '') return undefined;
+  const kinds = new Set(['image', 'video', 'voice', 'file']);
+  return { kind: kinds.has(kind) ? (kind as OutboundMedia['kind']) : 'file', url };
 }
 
 async function executeDispatch(

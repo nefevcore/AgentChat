@@ -61,6 +61,13 @@ export interface InboundChannelConfig {
   /** 单次合并上限（条；缺省 5）——合并不得自己制造超长正文 */
   mergeMax?: number;
   /**
+   * 终稿回用户模式（cr-1491）：'always'（缺省）= pending 收束恒投判定会话结束
+   * 通知，判定者 read_conversation 自读 worker 会话后按终稿长短分流（短直发/
+   * 长摘要）reply 回用户；'explicit' = 仅 dispatch{digest:true} 触发（cr-1450
+   * 旧语义，判定者按任务自选）；'off' = 终稿直发（最原始行为，无摘要层）。
+   */
+  digestMode?: 'off' | 'explicit' | 'always';
+  /**
    * 判定会话挂靠工作区（cr-1451）：判定会话（reception）本身挂靠的工作区 id。
    * 手册 skill 放该工作区约定目录（skills/ 或 .claude/skills/）——skill 跟
    * 工作区走（conversationWorkspaceRoot → discoverWorkspaceSkills），与入住
@@ -122,6 +129,8 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ? c.mergeWindowMs : undefined;
     const mergeMax = typeof c.mergeMax === 'number' && Number.isFinite(c.mergeMax) && c.mergeMax >= 1
       ? Math.min(20, Math.floor(c.mergeMax)) : undefined;
+    const digestMode = c.digestMode === 'off' || c.digestMode === 'explicit' || c.digestMode === 'always'
+      ? c.digestMode : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -159,6 +168,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(timezone !== undefined ? { timezone } : {}),
       ...(mergeWindowMs !== undefined ? { mergeWindowMs } : {}),
       ...(mergeMax !== undefined ? { mergeMax } : {}),
+      ...(digestMode !== undefined ? { digestMode } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

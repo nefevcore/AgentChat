@@ -71,11 +71,27 @@ export interface SendResult {
   messageId?: string;
 }
 
+/**
+ * 出向附件（cr-1492）：摘要正文 + 文件卡片（「轰炸 vs 信息损失」的中间态——
+ * 正文短摘要、全文走附件）。URL 形态——平台代上传转存，宿主无需文件读权限。
+ */
+export interface OutboundMedia {
+  /** 平台文件类型：'image' | 'video' | 'voice' | 'file'（任意格式文件卡片） */
+  kind: 'image' | 'video' | 'voice' | 'file';
+  /** 可公开访问的文件 URL（平台拉取转存） */
+  url: string;
+}
+
 /** 平台协议契约（QQ 官方 bot / 微信 / … 实现，纯库形态） */
 export interface ChannelAdapter {
   readonly id: string;
   start(opts: ChannelStartOptions): Promise<void>;
   send(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;
+  /**
+   * 富媒体发送（cr-1492，可选面）：不支持富媒体的适配器不实现——行侧
+   * fail-soft 提示（缺特性按调用点既定策略降级，插槽-插头原则）。
+   */
+  sendMedia?(to: Recipient, media: OutboundMedia, msgRef?: string): Promise<SendResult>;
   stop(): void;
 }
 
@@ -494,7 +510,7 @@ export class PairingTable {
       if (typeof r.expiredAt === 'number') record.expiredAt = r.expiredAt;
       // cr-1466：未送达出向随表持久化（重启不丢待补发事实）
       const undel = r.undelivered as { text?: unknown; error?: unknown; at?: unknown } | undefined;
-      if (undel !== undefined && typeof undel === 'object' && undel !== null
+      if (undel !== undefined
         && typeof undel.text === 'string' && typeof undel.error === 'string' && typeof undel.at === 'number') {
         record.undelivered = { text: undel.text, error: undel.error, at: undel.at };
       }

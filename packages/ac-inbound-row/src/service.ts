@@ -21,7 +21,7 @@ import { formatAgo, formatSpan, formatStamp, formatStampMinute } from './time.ts
 import { normalizeInboundText } from './text.ts';
 import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
-import type { ChannelAdapter, InboundMessage, PairingRecord, SourceTriple } from 'ac-inbound-core';
+import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from './config.ts';
@@ -215,10 +215,15 @@ const IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const PAIRING_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 被动回复锚有效期（QQ 实测 5 分钟窗口；取 4.2min 保守——bridge.mjs 同值常数）。
+ * 被动回复锚有效期。QQ 官方文档（2026-12-01 核实）分场景：C2C 单聊 60 分钟
+ * （每条消息最多回复 4 次）；群聊 5 分钟（5 次，开发者为群主/管理员 50 次）。
+ * 现行 outbound 恒走 C2C 端点（群消息在行侧被明确拒绝，cr-1410），msgRef
+ * 恒为 C2C msg_id → 取单聊 60 分钟。此前 4.2min 是 bridge.mjs 时代群聊经验值
+ * 过保守——长任务收束几乎恒超窗，被动通道（免配额）被无谓绕开。
  * 超窗后带 msg_id 发送会被平台拒，必须回落主动消息（不带锚）。
+ * cr-1490 2026-12-01
  */
-const PASSIVE_WINDOW_MS = 4.2 * 60 * 1000;
+const PASSIVE_WINDOW_MS = 60 * 60 * 1000;
 
 /**
  * 路径段安全化（openid/msgId 落盘用——防目录穿越）。
@@ -277,8 +282,11 @@ export class InboundService extends Service {
   private readonly pendingInteractions = new Map<string, { id: string; requestId: string; kind: string }>();
   /** requestId → reply 次数（频控 maxRepliesPerPending） */
   private readonly replyCounts = new Map<string, number>();
-  /** digest 摘要在飞索引（cr-1450）：requestId → 摘要回程路由 + 起时 + 终稿原文（超时兜底直发——否则结果丢失） */
-  private readonly digesting = new Map<string, { source: SourceTriple; at: number; text: string }>();
+  /** digest/通知在飞索引（cr-1450 / cr-1491 / cr-1494）：requestId → 回程路由 + 起时 +
+   * 终稿原文（兜底材料）+ escalation 层级（0=首轮通知，1=已发异常分析通知）
+   * + conv（判定会话 uuid——cr-1494 通知 run 收尾兜底按它命中）。reply 出向命中即删除。
+   */
+  private readonly digesting = new Map<string, { source: SourceTriple; at: number; text: string; escalation: number; conv: string }>();
   /** 判定会话挂靠已发（cr-1451：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
   private readonly receptionWsHooked = new Set<string>();
   /** 入站合并缓冲（cr-1455）：bufferKey → 待投递批次 + 窗口定时器 */
@@ -1101,14 +1109,28 @@ export class InboundService extends Service {
         ? this.failureNoticeOf(finish)
         : rawText;
       const out = this.table.settleRun({ conversationId: a.conversationId, runId: a.run, text });
-      if (out === null) return; // 未绑 run 的终稿不回发（宁漏不误）
+      if (out === null) {
+        // cr-1494 通知 run 收尾兜底：判定者没调 reply 直答时，其终稿就是给用户
+        // 的内容（通知指令要求的产出）——digesting 在飞的条目以终稿出向收口。
+        // 仅判定会话的 run 收束走此（worker 会话的未绑终稿仍宁漏不误）。
+        if (text.trim() !== '') this.flushDigestByRunText(a.conversationId, text);
+        return; // 未绑 run 的终稿不回发（宁漏不误）
+      }
       this.persist();
       this.ctx.logger.info('[inbound] 终稿命中：' + out.requestId + '（steer 并入 ' + out.steerClosed.length + ' 条）');
-      // cr-1450 digest 出口：摘要分派不直接回发——终稿全文投判定会话，判定者
-      // 产出 IM 摘要后经 reply 出向（reply 锚定本源）。pending 已 completed，
-      // 摘要链路经内存 digesting 索引导航（超时兜底见 sweepDigesting）。
-      if (out.digest === true) {
-        void this.requestDigest(out);
+      // cr-1491 通知链路（digestMode）：'always' = pending 收束恒投判定会话结束
+      // 通知（不携终稿全文——判定者 read_conversation 自读，短直发/长摘要分流）；
+      // 'explicit' = 仅 digest 分派触发（cr-1450 语义，正文携全文的旧形态）；
+      // 'off' = 直发。三档共用 digesting 在飞索引与 reply 出向收口。
+      const rec1491 = this.table.get(out.requestId);
+      const rt1491 = rec1491 !== undefined ? this.runtimes.get(rec1491.source.channel) : undefined;
+      const mode1491 = rt1491?.cfg.digestMode ?? 'always';
+      // 判定会话自身的终稿（直答/ack）= 窗口回复，收束即回发——不经通知链路
+      //（否则 always 模式判定直答会「通知判定者分析自己」，自激循环）。
+      const isJudge1491 = rt1491 !== undefined && rec1491 !== undefined && this.isReceptionConversation(rt1491, rec1491.conversationId);
+      if (!isJudge1491 && (out.digest === true || (mode1491 === 'always' && rec1491 !== undefined))) {
+        // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态
+        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit');
         return;
       }
       if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
@@ -1136,12 +1158,16 @@ export class InboundService extends Service {
   }
 
   /**
-   * digest 出口（cr-1450）：worker 终稿全文投判定会话——判定者产出面向
-   * 用户的 IM 摘要（≤300 字 + 全文指引），经 reply 出向（reply 锚定本源
-   * channel/openid）。内存索引 digesting 记录在飞摘要任务（reply 出向命中
-   * 即收口；超时兜底文案直发——防摘要链路自身故障致用户零通知）。
+   * digest 出口（cr-1450 → cr-1491 通知链路）：worker 终稿收束投判定会话。
+   * · mode='always'（cr-1491 缺省）：投**结束通知**（不携终稿全文）——判定者
+   *   read_conversation 自读 worker 会话（终稿 + 近上下文），按长短分流：
+   *   短终稿原样转发、长终稿摘要 + 全文指引，reply 回用户。判定会话上下文
+   *   只进一行通知，全文留在 worker 会话账本按需拉（长滚动会话卫生）。
+   * · mode='explicit'（cr-1450 旧语义）：终稿全文随通知投递，判定者就地摘要。
+   * 内存索引 digesting 记录在飞通知（reply 出向命中即收口；超时两级兜底
+   * 见 sweepDigesting）。
    */
-  private async requestDigest(out: SettleOutcome): Promise<void> {
+  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always'): Promise<void> {
     const rec = this.table.get(out.requestId);
     const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
     if (rt === undefined || this.po === undefined) {
@@ -1149,7 +1175,26 @@ export class InboundService extends Service {
       void this.sendOutbound(out.requestId, out.source, out.text);
       return;
     }
-    this.digesting.set(out.requestId, { source: { ...out.source }, at: Date.now(), text: out.text });
+    this.digesting.set(out.requestId, { source: { ...out.source }, at: Date.now(), text: out.text, escalation: 0, conv: rt.receptionConv });
+    const alwaysText = [
+      '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
+      '- 收束态：' + (out.text.trim() !== '' ? '正常完成' : '无正文（见收束说明）') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
+      '请用 read_conversation 读取该会话（缺省读最新页即可），然后 reply 回用户：',
+      '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
+      '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引（终稿提到文件路径就带上）',
+      '- 收束异常（无正文/中断/报错）：如实告知用户结果状态与可重试建议',
+      '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+    ].join('\n');
+    const explicitText = [
+      '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
+      '- 300 字以内，突出结果与关键数字',
+      '- 长文/清单给「全文在哪」指引（若终稿提到文件路径，带上）',
+      '- 用户视角口吻（不暴露工具名/会话 id/内部细节）',
+      '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+      '',
+      '—— worker 终稿全文 ——',
+      out.text,
+    ].join('\n');
     try {
       await this.po.dispatch(makeEnvelope({
         uuid: rt.receptionConv,
@@ -1157,16 +1202,7 @@ export class InboundService extends Service {
         sender: 'host',
         to: rt.cfg.receptionAgentId,
         payload: {
-          text: [
-            '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
-            '- 300 字以内，突出结果与关键数字',
-            '- 长文/清单给「全文在哪」指引（若终稿提到文件路径，带上）',
-            '- 用户视角口吻（不暴露工具名/会话 id/内部细节）',
-            '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
-            '',
-            '—— worker 终稿全文 ——',
-            out.text,
-          ].join('\n'),
+          text: mode === 'always' ? alwaysText : explicitText,
           // cr-1441：抑制摘要 run 终稿回信 sender('host')——无此标记会滞留发件箱
           broadcast: true,
           meta: {
@@ -1413,20 +1449,89 @@ export class InboundService extends Service {
   }
 
   /**
-   * digest 在飞兜底（cr-1450）：摘要请求投出后 10 分钟未收 reply（判定者
-   * 故障/忙/摘要信未被消费）→ 直发终稿首片 + 说明（防摘要链路自身故障
-   * 致用户零通知——worker 结果不能因摘要层挂掉而消失）。
+   * digest/通知在飞兜底（cr-1450 → cr-1491 两级）：投出后 10 分钟未收 reply
+   * （判定者故障/忙/信未被消费）——
+   * · 一级（escalation 0→1）：改投异常分析通知给判定者（它可能判断「用户已
+   *   看过/需要补发/自己重发」，语义处理优先于机械直发）；
+   * · 二级（escalation 1→终态）：再超 10 分钟仍无 reply → 终稿落 undelivered
+   *   等该用户下一条入站消息的新鲜被动窗补发（cr-1466 flushUndelivered，
+   *   机械直发退为最后防线——worker 结果不能因通知层挂掉而消失）。
    */
   private sweepDigesting(): void {
     const LIMIT = 10 * 60_000;
     for (const [requestId, entry] of this.digesting) {
       if (Date.now() - entry.at < LIMIT) continue;
+      if (entry.escalation === 0) {
+        entry.escalation = 1;
+        entry.at = Date.now();
+        this.ctx.logger.warn('[inbound] 结束通知 10 分钟未回——升级异常分析通知：' + requestId);
+        this.escalateDigest(requestId, entry).catch(() => { /* 已记日志 */ });
+        continue;
+      }
       this.digesting.delete(requestId);
-      this.ctx.logger.warn('[inbound] digest 摘要超时（10 分钟未收 reply）——直发兜底：' + requestId);
-      // 终稿原文直发（带超时说明头——宁可碎片轰炸也不能丢结果；首 2 片内
-      // 已是摘要级篇幅则自然单条送达）
-      const notice = '【摘要层超时，结果直发】';
-      void this.sendOutbound(requestId, entry.source, notice + '\n' + entry.text);
+      this.ctx.logger.warn('[inbound] 异常分析通知仍未回——终稿落 undelivered 等被动窗补发：' + requestId);
+      this.table.markUndelivered(requestId, entry.text, '结束通知两级超时（cr-1491）');
+      this.persist();
+    }
+  }
+
+  /**
+   * 通知 run 收尾兜底（cr-1494）：判定会话 run 收束（settleRun 未命中——pending
+   * 已 completed）且该会话有在飞 digest 条目 → 终稿即判定者产出（通知指令的
+   * 直答形态）——直接出向发送并收口。多条在飞（合并批次）逐条收口同文。
+   * 终稿空文本不处理（留给两级超时兜底）。
+   */
+  private flushDigestByRunText(conversationId: string, text: string): void {
+    const hits: string[] = [];
+    for (const [requestId, entry] of this.digesting) {
+      if (entry.conv === conversationId) hits.push(requestId);
+    }
+    if (hits.length === 0) return;
+    for (const requestId of hits) {
+      const entry = this.digesting.get(requestId)!;
+      this.digesting.delete(requestId);
+      this.ctx.logger.info('[inbound] 通知 run 直答收尾（cr-1494 兜底出向）：' + requestId);
+      void this.sendOutbound(requestId, entry.source, text);
+    }
+  }
+
+  /** 一级兜底：投异常分析通知（判定者语义处理——不机械直发） */
+  private async escalateDigest(requestId: string, entry: { source: SourceTriple; text: string }): Promise<void> {
+    const rec = this.table.get(requestId);
+    const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
+    if (rt === undefined || this.po === undefined) {
+      this.digesting.delete(requestId);
+      this.table.markUndelivered(requestId, entry.text, '异常分析通知无处投（通道已停/邮局缺席）');
+      this.persist();
+      return;
+    }
+    try {
+      await this.po.dispatch(makeEnvelope({
+        uuid: rt.receptionConv,
+        requestId: 'inbound-digest-' + issueRequestId(),
+        sender: 'host',
+        to: rt.cfg.receptionAgentId,
+        payload: {
+          text: [
+            '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 reply。',
+            '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
+            '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
+          ].join('\n'),
+          broadcast: true,
+          meta: {
+            origin: 'inbound',
+            inboundRequestId: requestId,
+            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
+            toolMode: 'tc-base',
+            toolsOverride: true,
+          },
+        },
+      }));
+    } catch (err: unknown) {
+      this.digesting.delete(requestId);
+      this.table.markUndelivered(requestId, entry.text, '异常分析通知投递失败：' + (err instanceof Error ? err.message : String(err)));
+      this.persist();
+      this.ctx.logger.warn('[inbound] 异常分析通知投递失败，落 undelivered：' + requestId);
     }
   }
 
@@ -1879,18 +1984,24 @@ export class InboundService extends Service {
       // 双壳对账、伪终稿串扰）。回前台 = 任务完成通知投回判定会话（busy-
       // steer 注入回执，判定 run 续跑收尾——正常时序语义）。
       const judgeEnv = this.table.get(input.inboundRequestId);
+      // cr-1494：digestMode always/explicit 的回程 = 通知信封（结束通知/摘要任务，
+      // inbound 行在 run/settled 观察面投递）——分派信封不带 replyConversation，
+      // 消除 completion 回执与通知信封同事件双投（ipc 并发竞态 + 判定 run 双输入
+      // 直答不调 reply）。off 模式保留回执（判定者被回执唤醒 = 旧语义）。
+      // continue 形态无 digest 声明（digest 参数仅 new/pair 形态）——按通道档位判。
+      const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always';
       await this.po.dispatch(makeEnvelope({
         uuid: input.conversationId,
         requestId: 'inbound-dispatch-' + issueRequestId(),
         sender: 'host',
         to: target,
-        ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId ? { replyTo: rt.cfg.receptionAgentId } : {}),
+        ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyTo: rt.cfg.receptionAgentId } : {}),
         payload: {
           text: input.text,
           lane: input.lane,
           placement: input.placement,
           meta: { origin: 'inbound', inboundRequestId: requestId },
-          ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId ? { replyConversation: judgeEnv.conversationId } : {}),
+          ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyConversation: judgeEnv.conversationId } : {}),
         },
       }));
     } catch (err: unknown) {
@@ -1972,17 +2083,20 @@ export class InboundService extends Service {
     });
     this.persist();
     try {
-      // cr-1440 回到前台：新会话分派同款显式回程（判定会话恒 ≠ 新会话 uuid）
+      // cr-1440 回到前台：新会话分派同款显式回程（判定会话恒 ≠ 新会话 uuid）。
+      // cr-1494：digestMode always/explicit 时省去 replyConversation——回程由
+      // 通知信封（结束通知/摘要任务）承担，避免与 completion 回执双投竞态；
+      // off 模式保留回执旧语义（判定者被回执唤醒）。
+      const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always' || input.digest === true;
       await this.po.dispatch(makeEnvelope({
         uuid,
         requestId: 'inbound-dispatch-' + issueRequestId(),
-        replyTo: rt.cfg.receptionAgentId,
+        ...(notify1494 ? {} : { replyTo: rt.cfg.receptionAgentId }),
         sender: 'host',
         to: input.targetAgent,
         payload: {
           text: input.text,
-          // cr-1440 回前台：完成回执投回判定会话（completion 通道，cr-711）
-          replyConversation: origin.conversationId,
+          ...(notify1494 ? {} : { replyConversation: origin.conversationId }),
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,
@@ -1999,8 +2113,10 @@ export class InboundService extends Service {
 
   // ---------------- reply / notify（§5.3 / §7.4） ----------------
 
-  /** reply：锚定本源（来源三元组反查）——频控 maxRepliesPerPending + 内容红act（P3 简化为长度约束） */
-  async replyToSource(inboundRequestId: string, text: string): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  /** reply：锚定本源（来源三元组反查）——频控 maxRepliesPerPending + 内容红act（P3 简化为长度约束）
+   * attachment（cr-1492 可选）：富媒体随发（同锚、同频控计数）——适配器不支持
+   * 则富媒体降级为文本指引行，文本本体照发（fail-soft）。 */
+  async replyToSource(inboundRequestId: string, text: string, attachment?: OutboundMedia): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     if (this.isToolMarkupText(text)) {
       return { ok: false, error: '内容是工具标记文本（模型试图调工具但未走工具通道）——不是给用户的消息，已拦截' };
     }
@@ -2030,16 +2146,36 @@ export class InboundService extends Service {
     }
     this.replyCounts.set(inboundRequestId, used + 1);
     this.lastReplyText.set(inboundRequestId, text.trim());
+    // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
+    const media1492 = attachment !== undefined
+      ? await this.sendMediaWithNote(rt, this.convOfRecord(rec), rec.source.openid, attachment, ref)
+      : undefined;
     // cr-1450：摘要 reply 出向成功 → digest 条目收口（用户已收到摘要）
     if (this.digesting.has(inboundRequestId)) {
       this.digesting.delete(inboundRequestId);
       this.updateRowSent(inboundRequestId);
     }
-    return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1 } };
+    return { ok: true, result: { sent: parts.length, remaining: rt.cfg.maxRepliesPerPending - used - 1, ...(media1492 !== undefined ? { media: media1492 } : {}) } };
   }
 
-  /** notify：显式 channel/openid，缺省按入站来源兜底；收件人须白名单成员 */
-  async notifySend(input: { text: string; channel?: string; openid?: string; inboundRequestId?: string }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  /**
+   * 富媒体随发（cr-1492）：文本后跟一条 msg_type=7。适配器无 sendMedia 或
+   * 发送失败 → 返回错误字符串（调用方已保证文本先达，不回滚——fail-soft）。
+   * 记账不带分片键（富媒体单条，无 part 语义），payload 走 trigger 联查。
+   */
+  private async sendMediaWithNote(rt: ChannelRuntime, receptionConv: string, openid: string, media: OutboundMedia, ref: string | undefined): Promise<string | undefined> {
+    if (rt.adapter.sendMedia === undefined) {
+      return '通道 ' + rt.cfg.id + ' 不支持富媒体发送（适配器未实现 sendMedia）';
+    }
+    const mr = await rt.adapter.sendMedia({ id: openid }, media, ref);
+    if (!mr.ok) return mr.error ?? '富媒体发送失败';
+    void this.recordChannelOutbound(rt, receptionConv, openid, '[' + media.kind + '] ' + media.url, 'media-' + issueRequestId());
+    return undefined;
+  }
+
+  /** notify：显式 channel/openid，缺省按入站来源兜底；收件人须白名单成员
+   * attachment（cr-1492 可选）：富媒体随发（同 replyToSource 语义）。 */
+  async notifySend(input: { text: string; channel?: string; openid?: string; inboundRequestId?: string; attachment?: OutboundMedia }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     let channel = input.channel;
     let openid = input.openid;
     if ((channel === undefined || openid === undefined) && input.inboundRequestId !== undefined) {
@@ -2073,7 +2209,11 @@ export class InboundService extends Service {
           { part: idx, parts: parts.length, fullLength: this.outboundText(input.text).length });
       }
     }
-    return { ok: true, result: { sent: parts.length } };
+    // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
+    const media1492 = input.attachment !== undefined
+      ? await this.sendMediaWithNote(rt, this.convOfNotify(rt, openid, input.inboundRequestId), openid, input.attachment, undefined)
+      : undefined;
+    return { ok: true, result: { sent: parts.length, ...(media1492 !== undefined ? { media: media1492 } : {}) } };
   }
 
   // ---------------- 诊断面（RPC / 工具共用） ----------------

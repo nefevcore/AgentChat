@@ -23,6 +23,7 @@ import type {
   ChannelStartOptions,
   InboundAttachment,
   InboundMessage,
+  OutboundMedia,
   Recipient,
   SendResult,
 } from 'ac-inbound-core';
@@ -160,7 +161,58 @@ async function fetchToken(cfg: QqBotConfig, state: TokenState, force: boolean, l
   return state.token;
 }
 
-/** C2C 发送（msgRef 在场即被动回复锚——5 分钟窗口内有效） */
+/**
+ * C2C 富媒体发送（cr-1492）：URL 形态上传（POST /v2/users/{openid}/files，
+ * 官方支持 url/file 两种）拿 file_info → msg_type=7 发送。文件上限 100MB；
+ * 与文本同享被动锚（60 分钟窗口，cr-1490）与 msg_seq 递增（cr-1445）。
+ */
+async function sendC2CMedia(
+  cfg: QqBotConfig,
+  state: TokenState,
+  log: (l: string) => void,
+  openid: string,
+  media: OutboundMedia,
+  msgRef: string | undefined,
+): Promise<SendResult> {
+  try {
+    const tk = await fetchToken(cfg, state, false, log);
+    // 1) 上传拿 file_info（url 形态——平台拉取转存）
+    const up = await fetch(API + '/v2/users/' + encodeURIComponent(openid) + '/files', {
+      method: 'POST',
+      headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_type: 1, url: media.url, srv_file_id: 'cr-1492-' + Date.now() }),
+    });
+    const upTxt = await up.text();
+    if (!up.ok) {
+      if (up.status === 401) state.exp = 0;
+      return { ok: false, error: 'upload media ' + up.status + ' ' + upTxt.slice(0, 200) };
+    }
+    const fileInfo = ((upTxt === '' ? {} : JSON.parse(upTxt)) as { file_info?: string }).file_info;
+    if (typeof fileInfo !== 'string' || fileInfo === '') {
+      return { ok: false, error: 'upload media 响应无 file_info: ' + upTxt.slice(0, 160) };
+    }
+    // 2) 发送（msg_type=7；seq 递增与文本同规）
+    const seq = msgRef !== undefined && msgRef !== '' ? nextMsgSeq(msgRef) : 1;
+    const body: Record<string, unknown> = { msg_type: 7, msg_seq: seq, media: { file_info: fileInfo } };
+    if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
+    const r = await fetch(API + '/v2/users/' + encodeURIComponent(openid) + '/messages', {
+      method: 'POST',
+      headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const txt = await r.text();
+    if (!r.ok) {
+      if (r.status === 401) state.exp = 0;
+      return { ok: false, error: 'sendMedia ' + r.status + ' ' + txt.slice(0, 200) };
+    }
+    const j = (txt === '' ? {} : JSON.parse(txt)) as { id?: string };
+    return { ok: true, ...(typeof j.id === 'string' ? { messageId: j.id } : {}) };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** C2C 发送（msgRef 在场即被动回复锚——单聊 60 分钟窗口内有效，cr-1490） */
 /** cr-1445：per-msg_id 发送序号（进程内）——被动回复去重键 (msg_id, msg_seq)，
  * 分片/多次回复须递增。QQ 官方另限同 msg_id 最多 5 条被动回复（4.2 分钟窗口内）。 */
 export const msgSeqCounters = new Map<string, number>();
@@ -439,6 +491,10 @@ export function createQqBotAdapter(cfg: QqBotConfig): ChannelAdapter {
     async send(to: Recipient, text: string, msgRef?: string): Promise<SendResult> {
       const log = opts?.log ?? ((line: string) => { console.log(line); });
       return sendC2C(cfg, state, log, to.id, text, msgRef);
+    },
+    async sendMedia(to: Recipient, media: OutboundMedia, msgRef?: string): Promise<SendResult> {
+      const log = opts?.log ?? ((line: string) => { console.log(line); });
+      return sendC2CMedia(cfg, state, log, to.id, media, msgRef);
     },
     stop(): void {
       gateway?.stop();

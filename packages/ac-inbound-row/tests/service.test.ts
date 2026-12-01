@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
 import { ConfigService } from 'ac-config';
-import type { ChannelAdapter, InboundMessage } from 'ac-inbound-core';
+import type { ChannelAdapter, InboundMessage, OutboundMedia } from 'ac-inbound-core';
 import { fileURLToPath } from 'node:url';
 import { writeAgentConfig } from 'ac-agents-core';
 import { InboundService, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
@@ -29,13 +29,22 @@ class FakeAdapter implements ChannelAdapter {
   readonly id = 'fake';
   onMessage: ((m: InboundMessage) => void) | null = null;
   readonly sent: Array<{ to: string; text: string; msgRef?: string }> = [];
+  /** cr-1492：富媒体发送记录（kind/url 对） */
+  readonly media: Array<{ to: string; kind: string; url: string; msgRef?: string }> = [];
   started = false;
   /** cr-1463：模拟平台拒收——非空则 send 返回 {ok:false, error}（契约：失败不抛） */
   rejectWith: string | null = null;
+  /** cr-1492：模拟富媒体失败——非空则 sendMedia 返回 {ok:false,error} */
+  mediaRejectWith: string | null = null;
   async start(opts: { onMessage: (m: InboundMessage) => void }): Promise<void> { this.onMessage = opts.onMessage; this.started = true; }
   async send(to: { id: string }, text: string, msgRef?: string): Promise<{ ok: boolean; error?: string }> {
     this.sent.push({ to: to.id, text, ...(msgRef !== undefined ? { msgRef } : {}) });
     if (this.rejectWith !== null) return { ok: false, error: this.rejectWith };
+    return { ok: true };
+  }
+  async sendMedia(to: { id: string }, m: OutboundMedia, msgRef?: string): Promise<{ ok: boolean; error?: string }> {
+    this.media.push({ to: to.id, kind: m.kind, url: m.url, ...(msgRef !== undefined ? { msgRef } : {}) });
+    if (this.mediaRejectWith !== null) return { ok: false, error: this.mediaRejectWith };
     return { ok: true };
   }
   stop(): void { this.started = false; }
@@ -70,6 +79,10 @@ async function boot(over: Record<string, unknown> = {}): Promise<Harness> {
     channels: [{
       id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
       receptionTimeoutMs: 60_000, pendingTimeoutMs: 600_000, maxReplyChars: 100,
+      // cr-1491：缺省 off——既有用例全部按「终稿直发」路径断言（分片/去重/
+      // undelivered/超时告知）；通知链路（always）另设专测 describe。
+      // 生产缺省是 always，此处显式收窄到旧语义面。
+      digestMode: 'off',
       route: { allowedTargets: '*', templates: {} },
       mergeWindowMs: 0, // cr-1455：既有用例按「立即投递」断言;合并另有专测
       ...over,
@@ -668,9 +681,9 @@ describe('cr-1413 自审修复：多通道隔离 / 被动窗口 / 计数回收',
       const inWin = (h.svc as unknown as { passiveRefOf(s: unknown, t: number): string | undefined })
         .passiveRefOf(rec.source, rec.createdAt);
       expect(inWin).toBe('w-1');
-      // 超窗（6 分钟前）：不带锚
+      // 超窗（61 分钟前——C2C 单聊窗口 60 分钟，cr-1490）：不带锚
       const stale = (h.svc as unknown as { passiveRefOf(s: unknown, t: number): string | undefined })
-        .passiveRefOf(rec.source, Date.now() - 6 * 60 * 1000);
+        .passiveRefOf(rec.source, Date.now() - 61 * 60 * 1000);
       expect(stale).toBeUndefined();
     } finally { await h.dispose(); }
   });
@@ -1717,7 +1730,7 @@ describe('cr-1450 digest 摘要出口', () => {
     } finally { await h.dispose(); }
   });
 
-  it('摘要超时（10 分钟未收 reply）→ 兜底直发终稿原文（不丢结果）', async () => {
+  it('通知超时（10 分钟未收 reply）→ 一级异常分析通知 → 二级 undelivered 补发（cr-1491 两级兜底）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -1738,15 +1751,215 @@ describe('cr-1450 digest 摘要出口', () => {
       // 伪造超时：直接调 sweep（10 分钟阈值在生产由定时器驱动）
       const svc = h.svc as unknown as { sweepDigesting(): void };
       // 把 digesting 条目时间拨回 11 分钟前
-      const dg = (h.svc as unknown as { digesting: Map<string, { at: number }> }).digesting;
+      const dg = (h.svc as unknown as { digesting: Map<string, { at: number; escalation: number }> }).digesting;
       for (const [k, v] of dg) { v.at = Date.now() - 11 * 60_000; dg.set(k, v); }
       svc.sweepDigesting();
       await new Promise((r) => setTimeout(r, 80));
-      // 用户收到兜底：原文直发（含说明头）
-      expect(h.adapter.sent.length).toBeGreaterThan(0);
-      const sentText = h.adapter.sent.map((s) => s.text).join('\n');
-      expect(sentText).toContain('摘要层超时');
-      expect(sentText).toContain('结果全文在此');
+      // 一级：异常分析通知投判定会话（不直发用户）
+      expect(h.adapter.sent.length).toBe(0);
+      const escEnv = h.po.dispatched.find((e) => String((e as { payload?: { text?: string } }).payload?.text ?? '').includes('超时升级'));
+      expect(escEnv).toBeDefined();
+      // 二级：再拨 11 分钟 + sweep → 条目转 undelivered（等用户下一条消息被动窗补发）
+      for (const [k, v] of dg) { v.at = Date.now() - 11 * 60_000; dg.set(k, v); }
+      svc.sweepDigesting();
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.length).toBe(0); // 仍未直发——补发走 flushUndelivered
+      const rec = h.svc.pairingOf(out.requestId);
+      expect(rec?.undelivered?.text).toContain('结果全文在此');
+      expect(rec?.undelivered?.error).toContain('两级超时');
+    } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1491 通知链路（digestMode 三档）', () => {
+  it('always：普通分派收束 → 投结束通知（不携终稿全文）；reply 出向收口', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理桌面文件' });
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-a', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-a', text: '超长报告 '.repeat(500) }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // 用户不直收终稿
+      expect(h.adapter.sent.length).toBe(0);
+      // 判定会话收到结束通知：指令化正文、含 worker 会话 id、不含终稿全文
+      const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      expect(notifyEnv).toBeDefined();
+      const envText = String((notifyEnv as { payload?: { text?: string } }).payload?.text ?? '');
+      expect(envText).toContain('结束通知');
+      expect(envText).toContain(out.conversationId);
+      expect(envText).toContain('read_conversation');
+      expect(envText).not.toContain('超长报告');
+      // 信封形态：broadcast 抑制 + 工具面固化（与判定投递同款，cr-1452 防回信滞留）
+      expect((notifyEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBe(true);
+      const meta = (notifyEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
+      expect(String(meta?.toolMode)).toBe('tc-base');
+      // reply 出向收口：判定者发摘要 → 用户收到 + 条目 sent
+      const r2 = await h.svc.replyToSource(out.requestId, '已整理完成：桌面 23 个文件归入 4 类（报告/截图/安装包/临时）');
+      expect(r2.ok).toBe(true);
+      expect(h.adapter.sent.length).toBe(1);
+      expect(h.svc.pairingOf(out.requestId)?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+
+  it('explicit：digest:true 走全文形态（旧语义保持）——通知含终稿原文', async () => {
+    const h = await boot({ digestMode: 'explicit' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', digest: true });
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-e', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-e', text: '结果全文在此' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      const envText = String((notifyEnv as { payload?: { text?: string } }).payload?.text ?? '');
+      expect(envText).toContain('摘要任务');
+      expect(envText).toContain('结果全文在此');
+    } finally { await h.dispose(); }
+  });
+
+  it('off：digest:true 仍触发（判定者显式声明优先于模式档位）', async () => {
+    const h = await boot({ digestMode: 'off' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', digest: true });
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-o', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-o', text: '结果' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // off 不拦显式 digest——仍投通知（explicit 形态）
+      const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      expect(notifyEnv).toBeDefined();
+    } finally { await h.dispose(); }
+  });
+
+  it('cr-1494：通知 run 直答（不调 reply）→ 终稿兜底出向收口；分派信封无 replyConversation', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
+      const out = res.result as { requestId: string; conversationId: string };
+      // 分派信封不带 replyConversation（cr-1494——通知信封是唯一回程）
+      const dispatchEnv = h.po.dispatched.find((e) => String((e as { requestId?: string }).requestId ?? '').startsWith('inbound-dispatch-'));
+      expect((dispatchEnv as { payload?: { replyConversation?: unknown } }).payload?.replyConversation).toBeUndefined();
+      h.po.dispatched.length = 0;
+      // worker 收束 → 通知投判定会话
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-n', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-n', text: '结果全文' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.length).toBe(0); // 不直发
+      // 判定会话通知 run 直答（不调 reply）——判定会话 uuid 收束
+      const dg = (h.svc as unknown as { digesting: Map<string, { conv: string }> }).digesting;
+      const notifConv = [...dg.values()][0]!.conv;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: notifConv, run: 'run-notify', text: '判定者直答的摘要' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      // 兜底出向：用户收到判定者直答终稿 + 条目收口
+      expect(h.adapter.sent.length).toBe(1);
+      expect(h.adapter.sent[0]!.text).toContain('判定者直答的摘要');
+      expect(dg.size).toBe(0);
+      expect(h.svc.pairingOf(out.requestId)?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+
+  it('off：普通分派收束直发（无通知层——旧行为）', async () => {
+    const h = await boot({ digestMode: 'off' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-d', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'worker',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-d', text: '结果直发' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.length).toBe(1);
+      const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+      expect(notifyEnv).toBeUndefined();
+    } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1492 附件出向（reply/notify 富媒体随发）', () => {
+  it('reply 带 attachment：文本先发 + 富媒体跟发（同锚）；结果带 media 无错', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const r1 = await h.svc.replyToSource('qqb-m-1', '报告已生成，详见附件', { kind: 'file', url: 'https://example.com/report.md' });
+      expect(r1.ok).toBe(true);
+      expect((r1.result as { media?: unknown }).media).toBeUndefined();
+      // 文本 + 富媒体都到达
+      expect(h.adapter.sent.length).toBe(1);
+      expect(h.adapter.sent[0]!.text).toContain('报告已生成');
+      expect(h.adapter.media.length).toBe(1);
+      expect(h.adapter.media[0]!.kind).toBe('file');
+      expect(h.adapter.media[0]!.url).toBe('https://example.com/report.md');
+    } finally { await h.dispose(); }
+  });
+
+  it('富媒体失败不回滚文本（fail-soft：结果带 media 错误说明）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      h.adapter.mediaRejectWith = 'upload 413 文件超限';
+      const r1 = await h.svc.replyToSource('qqb-m-1', '正文照发', { kind: 'file', url: 'https://example.com/big.bin' });
+      expect(r1.ok).toBe(true);
+      expect((r1.result as { media?: unknown }).media).toContain('413');
+      expect(h.adapter.sent.length).toBe(1); // 文本已达
+    } finally { await h.dispose(); }
+  });
+
+  it('notify 带 attachment：主动消息 + 富媒体（无被动锚）', async () => {
+    const h = await boot();
+    try {
+      const r1 = await h.svc.notifySend({ text: '定时任务完成', channel: 'qq', openid: 'u1', attachment: { kind: 'image', url: 'https://example.com/chart.png' } });
+      expect(r1.ok).toBe(true);
+      expect(h.adapter.sent.length).toBe(1);
+      expect(h.adapter.sent[0]!.msgRef).toBeUndefined(); // notify 恒主动
+      expect(h.adapter.media.length).toBe(1);
+      expect(h.adapter.media[0]!.msgRef).toBeUndefined();
     } finally { await h.dispose(); }
   });
 });
