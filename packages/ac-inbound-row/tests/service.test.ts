@@ -1621,6 +1621,9 @@ describe('cr-1446 DSML 裸文本拦截', () => {
 describe('cr-1448 分派工作区挂靠', () => {
   it('dispatchNew 带 workspaceId → session.register 载荷透传', async () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    // cr-1499：workspace 校验上收到服务层（模板/显式同一闸）——先登记工作区
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'), JSON.stringify([{ id: 'ws-main', name: '主工作区' }]), 'utf8');
     const regs: Array<Record<string, unknown>> = [];
     const ctx = new Context();
     const adapter = new FakeAdapter();
@@ -1651,10 +1654,197 @@ describe('cr-1448 分派工作区挂靠', () => {
       const reg2 = regs.find((r) => r.id === uuid2);
       expect(reg2).toBeDefined();
       expect(reg2!.workspaceId).toBeUndefined();
+      // cr-1497 回执回显（M-4）：带 → 回显 workspaceId；不带 → null + 落点
+      // 警示（防「派活落 Agent 专用空间」静默错位——两轮实证）
+      const out1 = res.result as { workspaceId?: string | null; workspaceNote?: string };
+      expect(out1.workspaceId).toBe('ws-main');
+      expect(out1.workspaceNote).toBeUndefined();
+      const out2 = res2.result as { workspaceId?: string | null; workspaceNote?: string };
+      expect(out2.workspaceId).toBeNull();
+      expect(out2.workspaceNote).toContain('未挂工作区');
     } finally {
       await f2.dispose();
       await f1.dispose();
     }
+  });
+});
+
+describe('cr-1495 模板 approval 物化（发信端 meta）', () => {
+  it('模板带 approval → 信封 meta.approval；模板无 approval/不带模板 → 无键', async () => {
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    const ctx = new Context();
+    const adapter = new FakeAdapter();
+    const po = new FakePostOffice();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) {
+        super(c, { dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
+          desk: { async handle() { return { ok: true }; } } });
+      }
+    });
+    await Promise.all([f1, f2]);
+    const svc = ctx.get('inbound') as InboundService;
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+      channels: [{ id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
+        route: { allowedTargets: '*', templates: { dev: { approval: 'allow-sandbox' }, noappr: {} } }, mergeWindowMs: 0 }],
+    });
+    try {
+      adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'dev' });
+      expect(res.ok).toBe(true);
+      const env = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
+      expect(env.payload.meta?.approval).toBe('allow-sandbox');
+      expect(env.payload.meta?.dispatchTemplate).toBe('dev');
+      const res2 = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'y', templateId: 'noappr' });
+      expect(res2.ok).toBe(true);
+      const env2 = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
+      expect(env2.payload.meta?.approval).toBeUndefined();
+      const res3 = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'z' });
+      expect(res3.ok).toBe(true);
+      const env3 = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
+      expect(env3.payload.meta?.approval).toBeUndefined();
+    } finally {
+      await f2.dispose();
+      await f1.dispose();
+    }
+  });
+});
+
+describe('cr-1499 路由模板完整派活契约', () => {
+  const seedWorkspaces = (list: Array<{ id: string; name?: string }>) => {
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'), JSON.stringify(list), 'utf8');
+  };
+  const seedAgent = (id: string) => fs.mkdirSync(path.join(ROOT, 'agents', id), { recursive: true });
+
+  it('模板补缺：workspace/agent/digest/outputLimit 全生效 + 回执标来源', async () => {
+    seedWorkspaces([{ id: 'ws-main', name: '主工作区' }]);
+    seedAgent('worker');
+    const h = await boot({ route: {
+      allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
+      templates: { dev: { workspace: 'ws-main', agent: 'worker', digest: true, outputLimit: 800 } },
+    } });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', text: '干活', templateId: 'dev' });
+      expect(res.ok).toBe(true);
+      const out = res.result as Record<string, unknown>;
+      expect(out.agentId).toBe('worker');
+      expect(out.workspaceId).toBe('ws-main');
+      expect(out.digest).toBe(true);
+      expect(out.outputLimit).toBe(800);
+      expect(out.templateApplied).toEqual(['workspace', 'agent', 'digest', 'outputLimit']);
+      const env = h.po.dispatched.at(-1) as { to: string; payload: { text: string; meta: Record<string, unknown> } };
+      expect(env.to).toBe('worker');
+      expect(env.payload.text).toContain('【输出约束】终稿 ≤ 800 字');
+      expect(env.payload.meta.workspaceId).toBe('ws-main');
+      expect(env.payload.meta.outputLimit).toBe(800);
+      expect(h.svc.pairingOf(out.requestId as string)?.digest).toBe(true);
+    } finally { await h.dispose(); }
+  });
+
+  it('显式参数优先：agent/workspace/digest/outputLimit 均可覆盖模板', async () => {
+    seedWorkspaces([{ id: 'ws-main' }, { id: 'ws-other' }]);
+    seedAgent('worker');
+    const h = await boot({ route: {
+      allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
+      templates: { dev: { workspace: 'ws-main', agent: 'worker', digest: true, outputLimit: 800 } },
+    } });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchNew({
+        inboundRequestId: 'qqb-m-1', targetAgent: 'admin', text: '干活', templateId: 'dev',
+        workspaceId: 'ws-other', digest: false, outputLimit: 200,
+      });
+      expect(res.ok).toBe(true);
+      const out = res.result as Record<string, unknown>;
+      expect(out.agentId).toBe('admin');
+      expect(out.workspaceId).toBe('ws-other');
+      expect(out.digest).toBe(false);
+      expect(out.outputLimit).toBe(200);
+      expect(out.templateApplied).toBeUndefined();
+      const env = h.po.dispatched.at(-1) as { payload: { text: string } };
+      expect(env.payload.text).toContain('【输出约束】终稿 ≤ 200 字');
+    } finally { await h.dispose(); }
+  });
+
+  it('模板 workspace 不在可用清单 → fail-closed 拒绝，零投递', async () => {
+    seedWorkspaces([{ id: 'ws-main' }]);
+    const h = await boot({ route: {
+      allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
+      templates: { bad: { workspace: 'ghost-ws' } },
+    } });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const before = h.po.dispatched.length;
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'bad' });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('workspace 不在可用工作区清单内');
+      expect(res.error).toContain('fail-closed');
+      expect(h.po.dispatched.length).toBe(before);
+    } finally { await h.dispose(); }
+  });
+
+  it('模板 agent 不存在 → fail-closed 拒绝（不凭模板开盲会话）', async () => {
+    const h = await boot({ route: {
+      allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
+      templates: { bad: { agent: 'ghost-agent' } },
+    } });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', text: 'x', templateId: 'bad' });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('agent 不存在');
+      expect(res.error).toContain('fail-closed');
+    } finally { await h.dispose(); }
+  });
+
+  it('模板 approval 非法档位名 → fail-closed（不再被 indexOf(-1) 静默放行）', async () => {
+    const h = await boot({ route: {
+      allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
+      templates: { bad: { approval: 'full-access' } },
+    } });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'bad' });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('approval=full-access 非法');
+      expect(res.error).toContain('allow-full');
+    } finally { await h.dispose(); }
+  });
+
+  it('模板未实现字段/拼写错误字段 → fail-closed（不静默失效）', async () => {
+    const h = await boot({ route: {
+      allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
+      templates: { legacy: { model: 'x@y' }, typo: { workspcae: 'ws-main' } },
+    } });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const legacy = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'legacy' });
+      expect(legacy.ok).toBe(false);
+      expect(legacy.error).toContain('未实现字段');
+      const typo = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'typo' });
+      expect(typo.ok).toBe(false);
+      expect(typo.error).toContain('未知字段');
+    } finally { await h.dispose(); }
+  });
+
+  it('显式 outputLimit 非法 → fail-closed', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', outputLimit: 0 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('outputLimit 非法');
+    } finally { await h.dispose(); }
   });
 });
 

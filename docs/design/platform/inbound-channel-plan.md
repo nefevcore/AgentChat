@@ -495,7 +495,7 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 | route.defaultTarget | 缺省路由（判定可推翻——缺省非规则） |
 | route.allowedTargets | 目标白名单："*" = 全量会话；清单形态 = 显式列举 |
 | route.maxApprovalTier | 档位上限（§6.2） |
-| route.templates | 路由模板：模板未指定的键继承通道配置；disallowed 与 allowed 并存（收窄表达） |
+| route.templates | 路由模板（cr-1499 完整派活契约：`approval`/`workspace`/`agent`/`digest`/`outputLimit`）：显式派发参数优先、模板补缺；非法/越权/不存在字段 fail-closed；`conversations.templates` 只读面暴露字段与诊断 |
 
 settings 分层（对齐平台既有）：
 

@@ -116,6 +116,29 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       // fail-closed（respondersOf 判无人 → veto）。
       return { value: 'ask', layer: '发起会话 approval（快照）' + (v === 'ask' ? '' : '未设——') };
     }
+    // cr-1495 任务会话快照臂（inbound 物化消费端）：入向 dispatch 的模板
+    // approval 经信封 meta 首见固化进会话快照（cr-1403 载体链既有），此处
+    // 消费。快照带值 → 按值裁决；未带 → 走原链（模板未声明不改既有行为——
+    // 区别于 subagent 臂的 cr-1394 收紧语义：模板是运营者通道配置，不是
+    // 发起会话的临时授权面）。
+    if (call.origin === 'inbound' && call.conversationId !== undefined) {
+      const conv = ctx.get('conversation', false) as
+        | { readSessionSnapshot?(uuid: string): { approval?: string } | undefined }
+        | undefined;
+      const v = conv?.readSessionSnapshot?.(call.conversationId)?.approval;
+      if (v === 'allow-full') {
+        return { value: 'allow', layer: '任务会话 approval（快照·模板物化）= allow-full', strength: 'full' };
+      }
+      if (v === 'allow' || v === 'allow-sandbox') {
+        return { value: 'allow', layer: '任务会话 approval（快照·模板物化）' };
+      }
+      if (v === 'deny') {
+        return { value: 'deny', layer: '任务会话 approval（快照·模板物化）' };
+      }
+      if (v === 'ask') {
+        return { value: 'ask', layer: '任务会话 approval（快照·模板物化）= ask' };
+      }
+    }
     // 第一层：会话键（壳 = ConvSettingsShim / 宿主 = 服务，读面统一
     // effective——cr-1083 conv-scope 批1：无人桶恒 {}，与 cr-1079 续记的
     // 内联门同语义，上收到读取面单源）。cr-1261 会话层四档：allow-full →
@@ -224,6 +247,21 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     });
   }
 
+  // veto（不调 next——工具不执行）。cr-1498：veto 路径同发 tool/after-execute
+  // ——模型侧调用对（step/tool-call 行）已由 loop journalStep 落账，缺终值
+  // 行则账本只见调用不见结果（本轮实证：两轮 4 次 pwsh 拒绝全无 result 行，
+  // 复盘无证据）。cr-1315 同构断链的 gate 侧补齐（loop 硬闸侧已接）。不传
+  // durationMs（未执行无耗时事实）；started 不发（无「开始」事实）。
+  function veto(execution: ToolExecution, reason: string): ToolResult {
+    const out: ToolResult = {
+      ok: false,
+      error: reason,
+      output: { tool: execution.call.name, vetoedBy: 'permission-gate' },
+    };
+    ctx.emit('tool/after-execute', execution.call, out, undefined);
+    return out;
+  }
+
   // run 级批准缓存清理：run 边界（gate 同款形态——loop/before-run）
   ctx.on('loop/before-run', (_call: LoopRunCall, next: () => Promise<LoopRunResult>) => {
     runApproved.clear();
@@ -307,7 +345,4 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   }
 }
 
-/** veto（不调 next——工具不执行） */
-function veto(execution: ToolExecution, reason: string): ToolResult {
-  return { ok: false, error: reason, output: { tool: execution.call.name, vetoedBy: 'permission-gate' } };
-}
+

@@ -1,7 +1,7 @@
 # 入向通道（inbound）启用手册
 
 > 性质：运营者操作手册——把 QQ 等外部 IM 接进 AgentChat 的启用步骤与排障。
-> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）
+> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约
 > 读者：要给自己/团队接外部 IM 的运营者；排查通道不工作的开发者。
 
 ## 1. 前置条件
@@ -74,7 +74,96 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `mergeMax` | 5 | 单次合并投递消息数上限（cr-1455） |
 | `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`reply` 回用户；`explicit` = 仅 `dispatch{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
 | `receptionWorkspace` | — | 判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
-| `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派） |
+| `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派；非法档位名 fail-closed） |
+| `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit，见 §3.1 |
+
+## 3.1 路由模板：一份完整的派活契约（cr-1499）
+
+模板由运营者在通道配置里预定义；判定者只传 `template: <id>`，不传权限参数。目的是把「判定者每次手写容易漏的东西」沉到配置里——尤其 `workspace`（漏带 = 产物静默落 Agent 专用空间）与目标 Agent。
+
+```json
+{
+  "route": {
+    "maxApprovalTier": "allow-sandbox",
+    "templates": {
+      "dev": {
+        "approval": "allow-sandbox",
+        "workspace": "ws-mtoc7l26-yfif",
+        "agent": "worker",
+        "digest": true,
+        "outputLimit": 800
+      }
+    }
+  }
+}
+```
+
+### 字段表
+
+| 字段 | 类型 | 生效方式 | 说明 |
+|---|---|---|---|
+| `approval` | `deny\|ask\|allow-sandbox\|allow-full` | 物化进目标会话快照（信封 meta → `sessions/<uuid>/session.json`），权限门消费 | 只从模板取；不接受模型传权限参数。非法档位名或超 `maxApprovalTier` → 拒绝 |
+| `workspace` | string（工作区 id） | `session.register.workspaceId`（目标会话挂靠） | 必须在通道可用工作区清单内（`meta/workspaces.json`，受 `workspaceMenu` 收窄）；不在 → 拒绝，**不降级成无工作区会话** |
+| `agent`（别名 `target`） | string（Agent id） | 模板缺省目标 Agent（dispatch 未显式 `new`/`pair` 时开新会话到该 Agent） | 不存在 / 不在 `allowedTargets` / `settings.inbound.enabled=false` → 拒绝 |
+| `digest` | boolean | 分派配对条目 `digest` + 回程形态 | 显式 `dispatch.digest` 优先（显式 `false` 可覆盖模板 `true`） |
+| `outputLimit` | 正整数 | 追加一行【输出约束】到投递正文 + 回执/信封 meta 回显 | **文本级约束，不是强制截断**；显式 `dispatch.outputLimit` 优先 |
+| `model` / `tools` / `levels` | — | **未实现** | 解析保留但 dispatch 一律拒绝（防「配了以为生效」；cr-1457 观察项收口） |
+
+### 生效语义（显式参数优先、模板补缺）
+
+- 显式 `new`/`pair` / `workspace` / `digest` / `outputLimit` **优先于**模板同名字段。
+- 模板声明的字段**即使被显式覆盖也会校验**：配置漂移必须显式暴露，不能被「这次覆盖了」掩盖。
+- `approval` 没有显式参数——授权只能来自模板（模型不可传权限）。
+- 模板只作用于 `new`/`pair`；`continue` + `template` 直接拒绝（不静默忽略）。
+
+### 失败可见性（全部 fail-closed）
+
+以下任一情况**拒绝派发、零投递**，错误文案指明模板 id/字段与可选值：
+
+- 模板不存在；模板含未知字段（拼写错误）、未实现字段、类型/词形非法字段；
+- `approval` 非法档位名 / 超通道上限 / `maxApprovalTier` 本身非法；
+- 模板或显式 `workspace` 不在可用工作区清单；
+- 模板 `agent` 不存在、不在目标白名单、或目标 Agent 关闭通道消息；
+- `outputLimit` 非正整数。
+
+### 物化边界（哪些字段进会话快照）
+
+| 字段 | 落点 | 理由 |
+|---|---|---|
+| `approval` | 会话快照 `session.json`（首见固化） | 语义跨越整个会话生命周期，权限门在派发上下文消失后仍要读 |
+| `workspace` | 会话登记 `workspaceId`（会话快照面） | 决定沙箱允许根与 cwd，必须持续存在 |
+| `agent` | 会话 `agentId` | 会话归属本体 |
+| `digest` | 分派配对条目 | 派发期决策，收束回程时消费 |
+| `outputLimit` | 投递正文 + 信封 meta | 派发期约束；不是会话持久授权 |
+
+不把 `digest`/`outputLimit` 塞进会话快照：快照承载的是「持久授权与挂载事实」，派发期参数进快照会制造第二事实源。
+
+### 安全边界：模板 workspace 是不是「隐藏授权」？
+
+不是隐藏——模板只由运营者撰写（模型只能选模板 id、不能改字段），且 workspace 必须落在通道 `workspaceMenu` 白名单内。但它**确实是一份常驻预授权**：挂载工作区会扩展沙箱允许根，配合相对路径写入（risk=allow）即可免审批写该工作区。约束组合：
+
+1. `workspaceMenu` 收窄可选工作区（模板 workspace 不在菜单内直接拒绝）；
+2. `approval` 另受 `maxApprovalTier` 独立钳制——挂载不放松审批轴；
+3. 显式 `workspace` 永远压过模板；回执 `workspaceId` + `templateApplied` 暴露来源；
+4. 不给常驻授权就别在模板写 `workspace`，让判定者按任务显式传。
+
+### 判定者侧只读面
+
+`conversations` 返回 `templates: [{ id, approval?, workspace?, agent?, digest?, outputLimit?, invalid?, unsupported?, unknown?, problem? }]`。判定者据此选模板，不需要猜模板名，也不需要读配置；带 `problem` 的模板 dispatch 必拒，读面先暴露。
+
+### 明确不做
+
+- `maxRuntime`：当前没有强制执行通道（run 中断靠 `dispatch_status` + 超时），加一个看似生效的字段只会制造新的静默陷阱。任务时长约束用现有 `pendingTimeoutMs` / 判定者读面。
+- `readonly`：没有会话级只读工具闸；相对路径写入 risk=allow，`approval=deny` 也拦不住。真正的只读应通过目标 Agent 的行集（去掉写工具）表达，不是派发参数。
+
+### 判定者侧怎么派活（可同步到 reception-handbook）
+
+1. **先读再派**：`conversations` 一次拿全 `templates`（含 workspace/agent/digest/outputLimit/problem）、`workspaces`、`agents`——不要猜模板名。
+2. **新任务优先用模板**：`dispatch { template: "<id>", text }`。模板已带 workspace/agent/输出约束，你不必手写；只模板形态（不写 `new`）时，模板必须声明 `agent`，否则会被拒。
+3. **显式参数只用于当场判断**：用户明确要求换工作区/换目标/改摘要/改字数时再传 `workspace`/`new`/`digest`/`outputLimit`——显式值优先，模板补缺。
+4. **派完看回执**：`workspaceId`、`templateApplied`、`digest`、`outputLimit`。若 `workspaceId=null` 且是开发/文件类任务 → 落点错了，补 `workspace` 重派（或换带 workspace 的模板）。
+5. **失败即停**：模板不存在/字段非法/目标不存在/workspace 不在清单 → dispatch 直接拒绝且**不创建会话**；按错误文案改配置或改参数，不要用假模板名或占位正文试探生产通道。
+6. **`continue` 不带模板**：补充材料/同会话新任务走 `dispatch{continue}`，模板只用于 `new`/`pair`。
 
 ## 4. 验证通了没有
 

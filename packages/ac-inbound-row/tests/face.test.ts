@@ -57,6 +57,10 @@ function fakeSvc(over: Partial<Record<string, unknown>> = {}): Record<string, un
     async dispatchNew(a: unknown) { calls.push({ m: 'dispatchNew', a }); return { ok: true, result: { requestId: 'R2', conversationId: 'u1' } }; },
     async replyToSource(id: string, text: string) { calls.push({ m: 'replyToSource', a: { id, text } }); return { ok: true, result: { sent: 1 } }; },
     async notifySend(a: unknown) { calls.push({ m: 'notifySend', a }); return { ok: true, result: { sent: 1 } }; },
+    // cr-1499：模板解析/只读面（默认空模板；用例按需覆盖）
+    routeTemplateOf() { return { ok: true, id: 'work', template: {} }; },
+    templatesOf() { return []; },
+    workspacesOf() { return []; },
     ...over,
   };
   return svc;
@@ -193,6 +197,48 @@ describe('face 工具执行层', () => {
     const r = await exec.get('dispatch')!(null, { text: 'x' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('需要 continue');
+  });
+
+  it('cr-1499 仅模板形态：模板声明 agent → dispatchNew（targetAgent 交服务层解析）', async () => {
+    const svc = fakeSvc({ routeTemplateOf: () => ({ ok: true, id: 'dev', template: { agent: 'worker', workspace: 'ws-main' } }) });
+    const { exec } = mountFace(svc);
+    const r = await exec.get('dispatch')!(null, { text: '干活', template: 'dev' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(true);
+    const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
+    expect(call.m).toBe('dispatchNew');
+    expect(call.a.templateId).toBe('dev');
+    expect(call.a.targetAgent).toBeUndefined();
+    expect(call.a.text).toBe('干活');
+  });
+
+  it('cr-1499 仅模板形态：模板未声明 agent → 拒绝（不凭模板开盲会话）', async () => {
+    const { exec } = mountFace(fakeSvc());
+    const r = await exec.get('dispatch')!(null, { text: 'x', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('未声明 agent');
+  });
+
+  it('cr-1499 template 与 continue 同用 → 拒绝（fail-loud，不静默忽略）', async () => {
+    const { exec } = mountFace(fakeSvc());
+    const r = await exec.get('dispatch')!(null, { text: 'x', continue: 'c1', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('仅适用于 new/pair');
+  });
+
+  it('cr-1499 显式 digest=false/outputLimit 透传（可覆盖模板缺省）', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    await exec.get('dispatch')!(null, { text: 'x', new: 'worker', template: 'dev', digest: false, outputLimit: 300 }, { meta: { inboundRequestId: 'R0' } });
+    const call = (svc._calls as Array<{ a: Record<string, unknown> }>)[0]!;
+    expect(call.a.digest).toBe(false);
+    expect(call.a.outputLimit).toBe(300);
+  });
+
+  it('cr-1499 conversations 返回 templates 清单（判定者不猜模板名/字段）', async () => {
+    const svc = fakeSvc({ templatesOf: () => [{ id: 'dev', workspace: 'ws-main', outputLimit: 800 }] });
+    const { exec } = mountFace(svc);
+    const r = await exec.get('conversations')!(null, {}, { meta: { inboundRequestId: 'R0' } }) as { result?: { templates?: unknown } };
+    expect(r.result?.templates).toEqual([{ id: 'dev', workspace: 'ws-main', outputLimit: 800 }]);
   });
 
   it('reply：无入站来源 → 拒绝（fail-closed）', async () => {

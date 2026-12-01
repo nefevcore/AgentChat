@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -23,8 +23,8 @@
 |---|---|---|
 | §6.1 白名单 fail-closed | `isAllowedSender`（空=全拒）；`onInbound` 首判 | 「非白名单：丢弃且零投递」 |
 | §6.2 闸① 目标白名单 | `dispatchContinue`/`dispatchNew` 的 `allowedTargets` 判定 | 「白名单外目标拒」 |
-| §6.2 闸② 档位上限 | 按 `deny<ask<allow-sandbox<allow-full` 序比 `maxApprovalTier` | 「模板超档拒」 |
-| §6.2 闸③ 模板物化 | 授权键从 `route.templates[id]` 取，不接受模型传权限 | 同上 |
+| §6.2 闸② 档位上限 | 按 `deny<ask<allow-sandbox<allow-full` 序比 `maxApprovalTier`；**非法档位名显式拒绝**（cr-1499 修 `indexOf(-1)` 静默放行） | 「模板超档拒」「approval 非法档位名 → 拒」 |
+| §6.2 闸③ 模板物化 | 授权键从 `route.templates[id]` 取，不接受模型传权限；模板契约字段（cr-1499）：approval/workspace/agent/digest/outputLimit，显式参数优先、模板补缺；诊断/越权/不存在一律 fail-closed | 「模板补缺」「显式优先」「模板 workspace 不在清单拒」「模板 agent 不存在拒」 |
 | §6.3 IM 审批恒单次 | `parseApprovalAnswer` 只产 `{approved}`，**不带 `scope:'run'`** | 「同意→{approved:true} 不带 scope」 |
 | §6.4 出向脱敏 | `outboundText` = `makeSecretRedactor`（ac-sandbox-core 单源） | 「终稿含密钥形态被脱敏」 |
 
@@ -54,7 +54,7 @@
 | credentialsRef 不落明文 | `env:<PREFIX>` 形态；内联仅开发用 |
 | **全局层 settings.inbound.enabled** | `globalInboundEnabled()`：false 即全部通道不启动（`reload` 热生效） |
 | **Agent 层 settings.inbound.*** | `agentAcceptsInbound(agentId)` 经 `agents.settingsOf(id,'inbound')`：判定侧丢弃 + dispatch new/continue 目标两处拒 |
-| route.templates 继承与收窄 | 模板未指定键继承通道配置；approval 超档按序拒 |
+| route.templates 继承与收窄 | 模板未指定键继承通道配置；approval 超档/非法档位名按序拒；cr-1499 起模板是完整派活契约（workspace/agent/digest/outputLimit），非法字段 fail-closed；`conversations.templates` 只读面暴露字段与诊断 |
 | RPC 三面 | `inbound/list`（分页/过滤）· `inbound/send` · `inbound/reload` |
 
 > 更正（cr-1425）：本节初次成文（cr-1424）时只核了 credentialsRef 与 RPC 两条，

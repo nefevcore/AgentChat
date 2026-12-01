@@ -346,6 +346,8 @@ function hostKillMessage(pointed: string): string {
  *  管道读 cmdlet 入列的前提：{} 全禁封死脚本块/计算属性向量。 */
 const READ_ONLY_VERBS: ReadonlySet<string> = new Set([
   'ls', 'dir', 'get-childitem', 'gci', 'get-content', 'gc', 'cat', 'head', 'tail', 'type',
+  // cr-1496 2026-12-01 只读动词补全（M-3）：纯查看 PS cmdlet——存在性/元数据/哈希/时刻
+  'get-item', 'test-path', 'resolve-path', 'get-filehash', 'get-date',
   'select-string', 'sls', 'findstr', 'grep', 'rg', 'wc', 'stat', 'file',
   'echo', 'write-output',
   'sort-object', 'sort', 'select-object', 'select', 'measure-object', 'measure',

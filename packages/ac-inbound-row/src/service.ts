@@ -24,7 +24,7 @@ import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome 
 import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
-import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from './config.ts';
+import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
@@ -35,6 +35,9 @@ import { ExternalLedgerWriter } from 'ac-ledger-core';
 export interface PostOfficeLike {
   dispatch(envelope: unknown): Promise<unknown>;
 }
+
+/** approval 合法档位（档位序 deny < ask < allow-sandbox < allow-full） */
+const APPROVAL_TIERS = ['deny', 'ask', 'allow-sandbox', 'allow-full'] as const;
 
 /** 通道配置字形（宿主行 options——boot 装配传入） */
 export interface InboundRowOptions {
@@ -1843,6 +1846,109 @@ export class InboundService extends Service {
       .map((w) => ({ id: w.id, name: w.name }));
   }
 
+  /** 模板解析期诊断 → 可读错误（dispatch 与只读面共用；有诊断即 fail-loud） */
+  private templateProblem(templateId: string, tpl: RouteTemplate): string | undefined {
+    const parts: string[] = [];
+    if (tpl.unknown !== undefined && tpl.unknown.length > 0) {
+      parts.push('未知字段 ' + tpl.unknown.join('/') + '（拼写错误或未支持）');
+    }
+    if (tpl.unsupported !== undefined && tpl.unsupported.length > 0) {
+      parts.push('未实现字段 ' + tpl.unsupported.join('/') + '（当前不会生效）');
+    }
+    if (tpl.invalid !== undefined && tpl.invalid.length > 0) {
+      parts.push('字段非法 ' + tpl.invalid.join('/') + '（类型/词形不符）');
+    }
+    return parts.length > 0
+      ? '模板 ' + templateId + ' 配置不可用：' + parts.join('；') + '——fail-closed，请修正配置'
+      : undefined;
+  }
+
+  /** 模板 approval 合法性 + 通道上限比较（非法值不再被 indexOf(-1) 静默放行） */
+  private approvalProblem(templateId: string, approval: string, maxTier: string): string | undefined {
+    const tplIdx = (APPROVAL_TIERS as readonly string[]).indexOf(approval);
+    if (tplIdx < 0) {
+      return '模板 ' + templateId + ' 的 approval=' + approval + ' 非法（合法档位：'
+        + APPROVAL_TIERS.join('/') + '）——fail-closed';
+    }
+    const capIdx = (APPROVAL_TIERS as readonly string[]).indexOf(maxTier);
+    if (capIdx < 0) {
+      return '通道 route.maxApprovalTier=' + maxTier + ' 非法（合法档位：'
+        + APPROVAL_TIERS.join('/') + '）——fail-closed';
+    }
+    if (tplIdx > capIdx) {
+      return '模板 ' + templateId + ' 的 approval=' + approval + ' 超出通道上限 ' + maxTier + '（fail-closed）';
+    }
+    return undefined;
+  }
+
+  /**
+   * 按 inboundRequestId 解析路由模板（face 路由 / dispatchNew / 只读面共用）。
+   * 不存在、字段诊断、approval 非法或超档 → `{ok:false}`——调用方必须原样
+   * 拒绝派发，不得降级（本任务根因：模板字段静默失效比报错危险）。
+   */
+  routeTemplateOf(inboundRequestId: string, templateId?: string):
+    { ok: true; id?: string; template?: RouteTemplate } | { ok: false; error: string } {
+    if (templateId === undefined || templateId === '') return { ok: true };
+    const rec = this.table.get(inboundRequestId);
+    if (rec === undefined) return { ok: false, error: '入站条目不存在：' + inboundRequestId };
+    const rt = this.runtimes.get(rec.source.channel);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + rec.source.channel };
+    // Record 索引签名在类型上恒有值；运行时可能缺键——显式收窄以允许 fail-loud
+    const tpl = rt.cfg.route.templates[templateId] as RouteTemplate | undefined;
+    if (tpl === undefined) {
+      const ids = Object.keys(rt.cfg.route.templates);
+      return {
+        ok: false,
+        error: '路由模板不存在：' + templateId
+          + (ids.length > 0 ? '（本通道可用：' + ids.join(' / ') + '）' : '（本通道未配置模板）'),
+      };
+    }
+    const problem = this.templateProblem(templateId, tpl)
+      ?? (tpl.approval !== undefined ? this.approvalProblem(templateId, tpl.approval, rt.cfg.route.maxApprovalTier) : undefined);
+    if (problem !== undefined) return { ok: false, error: problem };
+    return { ok: true, id: templateId, template: tpl };
+  }
+
+  /**
+   * 路由模板只读面（conversations 返回；cr-1499）：判定者不再猜模板名/字段。
+   * 只投影生效字段 + 诊断（invalid/unsupported/unknown/problem）——诊断在场
+   * 的模板 dispatch 必拒，读面先暴露。
+   */
+  templatesOf(inboundRequestId: string): Array<Record<string, unknown>> {
+    const rec = this.table.get(inboundRequestId);
+    if (rec === undefined) return [];
+    const rt = this.runtimes.get(rec.source.channel);
+    if (rt === undefined) return [];
+    return Object.entries(rt.cfg.route.templates).map(([id, tpl]) => {
+      const problem = this.templateProblem(id, tpl)
+        ?? (tpl.approval !== undefined ? this.approvalProblem(id, tpl.approval, rt.cfg.route.maxApprovalTier) : undefined);
+      return {
+        id,
+        ...(tpl.approval !== undefined ? { approval: tpl.approval } : {}),
+        ...(tpl.workspace !== undefined ? { workspace: tpl.workspace } : {}),
+        ...(tpl.agent !== undefined ? { agent: tpl.agent } : {}),
+        ...(tpl.digest !== undefined ? { digest: tpl.digest } : {}),
+        ...(tpl.outputLimit !== undefined ? { outputLimit: tpl.outputLimit } : {}),
+        ...(tpl.invalid !== undefined ? { invalid: tpl.invalid } : {}),
+        ...(tpl.unsupported !== undefined ? { unsupported: tpl.unsupported } : {}),
+        ...(tpl.unknown !== undefined ? { unknown: tpl.unknown } : {}),
+        ...(problem !== undefined ? { problem } : {}),
+      };
+    });
+  }
+
+  /**
+   * Agent 是否存在：注册中心优先，回落数据根 `agents/<id>` 目录（预设身份经
+   * boot reconcile 物化成目录；测试/半装配形态无 agents 服务时也可靠）。
+   * 两处任一命中即存在——避免预设未注册进 roster 时被误判为不存在。
+   */
+  private agentExists(agentId: string): boolean {
+    if (!/^[A-Za-z0-9_.~:@-]+$/.test(agentId)) return false;
+    const agents = this.ctx.get('agents', false) as { has?(id: string): boolean } | undefined;
+    if (typeof agents?.has === 'function' && agents.has(agentId)) return true;
+    try { return fs.statSync(path.join(this.dataRoot, 'agents', agentId)).isDirectory(); } catch { return false; }
+  }
+
   /** key → 通道配置（装配后查表；装配期应直传 cfg） */
   private cfgOfKey(key: string): InboundChannelConfig | undefined {
     const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
@@ -2020,39 +2126,91 @@ export class InboundService extends Service {
    */
   async dispatchNew(input: {
     inboundRequestId: string;
-    targetAgent: string;
+    /** 目标 Agent；缺省时取模板 agent（显式 new/pair 优先） */
+    targetAgent?: string;
     text: string;
     templateId?: string;
     workspaceId?: string;
     digest?: boolean;
+    outputLimit?: number;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId };
     const rt = this.runtimes.get(origin.source.channel);
     if (rt === undefined) return { ok: false, error: '通道未运行：' + origin.source.channel };
     if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch 无投递面' };
+
+    // 闸③：模板解析（不存在/字段诊断/approval 非法或超档 → 原样拒绝）
+    const tplRes = this.routeTemplateOf(input.inboundRequestId, input.templateId);
+    if (!tplRes.ok) return { ok: false, error: tplRes.error };
+    const tpl = tplRes.template;
+    const templateId = tplRes.id;
+
+    // cr-1499 生效语义：显式参数优先、模板补缺。显式 = 判定者当场判断，
+    // 模板 = 运营者预置缺省——两侧同时存在时显式赢，但模板声明的字段
+    // 即使被覆盖也要校验（配置漂移必须显式暴露，不能被本次覆盖掩盖）。
+    const explicitTarget = input.targetAgent !== undefined && input.targetAgent !== '' ? input.targetAgent : undefined;
+    const targetAgent = explicitTarget ?? tpl?.agent;
+    if (targetAgent === undefined) {
+      return {
+        ok: false,
+        error: 'dispatch new/pair 缺少目标 Agent（显式 new/pair 或模板 '
+          + (templateId ?? '?') + '.agent；fail-closed）',
+      };
+    }
+    // 模板声明的 agent 即使被显式覆盖也校验存在性与通道开关——配置漂移
+    // 必须显式暴露，不能靠本次覆盖掩盖。
+    if (tpl?.agent !== undefined) {
+      if (!this.agentExists(tpl.agent)) {
+        return { ok: false, error: '模板 ' + templateId + ' 的 agent 不存在：' + tpl.agent + '（fail-closed，不降级）' };
+      }
+      if (!this.agentAcceptsInbound(tpl.agent)) {
+        return { ok: false, error: '模板 ' + templateId + ' 的 agent ' + tpl.agent + ' 已关闭通道消息（settings.inbound.enabled=false）——fail-closed' };
+      }
+    }
     // §8 Agent 层开关：目标 Agent 不接受通道消息 → 拒
-    if (!this.agentAcceptsInbound(input.targetAgent)) {
-      return { ok: false, error: '目标 ' + input.targetAgent + ' 已关闭通道消息（settings.inbound.enabled=false）' };
+    if (!this.agentAcceptsInbound(targetAgent)) {
+      return { ok: false, error: '目标 ' + targetAgent + ' 已关闭通道消息（settings.inbound.enabled=false）' };
     }
     // 闸①：目标白名单（allowedTargets 命中 agent id 即放）
     const allowed = rt.cfg.route.allowedTargets;
-    if (allowed !== '*' && !allowed.includes(input.targetAgent)) {
-      return { ok: false, error: '目标 ' + input.targetAgent + ' 不在 route.allowedTargets（fail-closed）' };
+    if (allowed !== '*' && !allowed.includes(targetAgent)) {
+      return { ok: false, error: '目标 ' + targetAgent + ' 不在 route.allowedTargets（fail-closed）' };
     }
-    // 闸③：模板物化（授权键从模板取——模型不可传权限参数）
-    const tpl = input.templateId !== undefined ? rt.cfg.route.templates[input.templateId] : undefined;
-    if (input.templateId !== undefined && tpl === undefined) {
-      return { ok: false, error: '路由模板不存在：' + input.templateId };
+    if (tpl?.agent !== undefined && allowed !== '*' && !allowed.includes(tpl.agent)) {
+      return { ok: false, error: '模板 ' + templateId + ' 的 agent ' + tpl.agent + ' 不在 route.allowedTargets（fail-closed）' };
     }
-    if (tpl?.approval !== undefined && tpl.approval !== rt.cfg.route.maxApprovalTier) {
-      const order = ['deny', 'ask', 'allow-sandbox', 'allow-full'];
-      const tplIdx = order.indexOf(tpl.approval);
-      const capIdx = order.indexOf(rt.cfg.route.maxApprovalTier);
-      if (tplIdx > capIdx) {
-        return { ok: false, error: '模板 ' + input.templateId + ' 的 approval=' + tpl.approval + ' 超出通道上限 ' + rt.cfg.route.maxApprovalTier + '（fail-closed）' };
-      }
+
+    // 工作区：显式优先、模板补缺。模板 workspace 不在可用清单（含
+    // workspaceMenu 收窄）= 无权 → 拒绝派发；绝不静默降级成「无工作区会话」。
+    const explicitWorkspace = input.workspaceId !== undefined && input.workspaceId !== '' ? input.workspaceId : undefined;
+    const workspaceId = explicitWorkspace ?? tpl?.workspace;
+    const wsList = workspaceId !== undefined ? this.workspacesOf(input.inboundRequestId) : [];
+    const wsMissing = (id: string): boolean => !wsList.some((w) => w.id === id);
+    const wsHint = wsList.length > 0
+      ? '（可选：' + wsList.map((w) => w.id + '=' + w.name).join(' / ') + '）'
+      : '（本机无工作区登记）';
+    if (tpl?.workspace !== undefined && wsMissing(tpl.workspace)) {
+      return {
+        ok: false,
+        error: '模板 ' + templateId + ' 的 workspace 不在可用工作区清单内：' + tpl.workspace + wsHint
+          + '——fail-closed，不降级为无工作区会话',
+      };
     }
+    if (explicitWorkspace !== undefined && wsMissing(explicitWorkspace)) {
+      return {
+        ok: false,
+        error: 'workspace 不在可用工作区清单内：' + explicitWorkspace + wsHint + '——fail-closed',
+      };
+    }
+
+    // digest / outputLimit：显式优先（显式 false 可覆盖模板 true）
+    const digest = input.digest !== undefined ? input.digest : tpl?.digest;
+    if (input.outputLimit !== undefined && (!Number.isInteger(input.outputLimit) || input.outputLimit <= 0)) {
+      return { ok: false, error: 'outputLimit 非法：' + input.outputLimit + '（须为正整数）——fail-closed' };
+    }
+    const outputLimit = input.outputLimit ?? tpl?.outputLimit;
+
     const uuid = issueConversationId();
     // 新会话登记（宿主受理面；无 desk = 降级跳过清单面，会话本身照常）
     if (this.desk !== undefined) {
@@ -2061,11 +2219,11 @@ export class InboundService extends Service {
           svc: 'session.register',
           reqId: 'inbound-reg-' + issueRequestId(),
           payload: {
-            id: uuid, agentId: input.targetAgent,
+            id: uuid, agentId: targetAgent,
             origin: 'agent:' + origin.source.channel,
-            participants: [input.targetAgent],
-            // cr-1448 工作区挂靠（singles/create 同形链）
-            ...(input.workspaceId !== undefined && input.workspaceId !== '' ? { workspaceId: input.workspaceId } : {}),
+            participants: [targetAgent],
+            // cr-1448 工作区挂靠（singles/create 同形链）；模板缺省同链
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
           },
         }, undefined);
       } catch (err: unknown) {
@@ -2078,37 +2236,72 @@ export class InboundService extends Service {
       source: { ...origin.source },
       conversationId: uuid,
       timeoutMs: rt.cfg.pendingTimeoutMs,
-      dispatchNote: '判定新会话分派（' + input.targetAgent + (input.templateId !== undefined ? '/' + input.templateId : '') + '）',
-      ...(input.digest === true ? { digest: true } : {}),
+      dispatchNote: '判定新会话分派（' + targetAgent + (templateId !== undefined ? '/' + templateId : '') + '）',
+      ...(digest === true ? { digest: true } : {}),
     });
     this.persist();
+    // outputLimit 是文本级约束（不是强制截断）：把派生约束确定性地写进投递
+    // 正文——判定者不必每次手写、也不会漏，模板契约的一部分。
+    const dispatchText = outputLimit !== undefined
+      ? input.text + '\n\n【输出约束】终稿 ≤ ' + outputLimit + ' 字；超出请给结构化摘要或文件指引。'
+      : input.text;
     try {
       // cr-1440 回到前台：新会话分派同款显式回程（判定会话恒 ≠ 新会话 uuid）。
       // cr-1494：digestMode always/explicit 时省去 replyConversation——回程由
       // 通知信封（结束通知/摘要任务）承担，避免与 completion 回执双投竞态；
       // off 模式保留回执旧语义（判定者被回执唤醒）。
-      const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always' || input.digest === true;
+      const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always' || digest === true;
       await this.po.dispatch(makeEnvelope({
         uuid,
         requestId: 'inbound-dispatch-' + issueRequestId(),
         ...(notify1494 ? {} : { replyTo: rt.cfg.receptionAgentId }),
         sender: 'host',
-        to: input.targetAgent,
+        to: targetAgent,
         payload: {
-          text: input.text,
+          text: dispatchText,
           ...(notify1494 ? {} : { replyConversation: origin.conversationId }),
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,
-            ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: input.templateId } : {}),
+            ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: templateId } : {}),
+            // cr-1495 模板 approval 物化（M-2）：随信封 meta 跨壳，经 cr-1403
+            // recordSessionOrigin 首见固化进 sessions/<uuid>/session.json，
+            // 权限门 inbound 任务会话读臂消费——此前发信端从未携带，闸③只
+            // 做上限比较（设计未完成项）。上限钳制已在闸③完成。
+            ...(tpl?.approval !== undefined ? { approval: tpl.approval } : {}),
+            // cr-1499 契约回显（审计面：产物落点/摘要/输出约束随信封可见）
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
+            ...(digest !== undefined ? { digest } : {}),
+            ...(outputLimit !== undefined ? { outputLimit } : {}),
           },
         },
       }));
     } catch (err: unknown) {
       return { ok: false, error: '投递失败：' + (err instanceof Error ? err.message : String(err)) };
     }
-    this.ctx.logger.info('[inbound] 新会话分派：' + input.inboundRequestId + ' → ' + requestId + '@' + uuid + '（' + input.targetAgent + '）');
-    return { ok: true, result: { requestId, conversationId: uuid, agentId: input.targetAgent } };
+    this.ctx.logger.info('[inbound] 新会话分派：' + input.inboundRequestId + ' → ' + requestId + '@' + uuid + '（' + targetAgent + '）');
+    // cr-1497 回执回显工作区落点（M-4 静默错位防线）；cr-1499 增模板补缺来源：
+    // 判定者一眼看出哪些字段来自模板、哪些是当场显式指定（显式优先）。
+    const templateApplied: string[] = [];
+    if (tpl?.workspace !== undefined && explicitWorkspace === undefined) templateApplied.push('workspace');
+    if (tpl?.agent !== undefined && explicitTarget === undefined) templateApplied.push('agent');
+    if (tpl?.digest !== undefined && input.digest === undefined) templateApplied.push('digest');
+    if (tpl?.outputLimit !== undefined && input.outputLimit === undefined) templateApplied.push('outputLimit');
+    if (tpl?.approval !== undefined) templateApplied.push('approval');
+    return {
+      ok: true,
+      result: {
+        requestId, conversationId: uuid, agentId: targetAgent,
+        workspaceId: workspaceId ?? null,
+        ...(workspaceId === undefined
+          ? { workspaceNote: '未挂工作区——相对路径落 Agent 专用空间（files/' + targetAgent + '/）；开发类任务请 dispatch 带 workspace（或让路由模板声明 workspace）' }
+          : {}),
+        ...(templateId !== undefined ? { template: templateId } : {}),
+        ...(templateApplied.length > 0 ? { templateApplied } : {}),
+        ...(digest !== undefined ? { digest } : {}),
+        ...(outputLimit !== undefined ? { outputLimit } : {}),
+      },
+    };
   }
 
   // ---------------- reply / notify（§5.3 / §7.4） ----------------

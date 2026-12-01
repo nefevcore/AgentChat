@@ -52,6 +52,8 @@ interface BootOpts {
   convSettings?: Record<string, Record<string, string>>;
   agentSettings?: Record<string, Record<string, unknown>>;
   globalConfig?: Record<string, unknown>;
+  /** cr-1495：conversation 桩（readSessionSnapshot——inbound 快照臂） */
+  conversationSnapshots?: Record<string, { approval?: string }>;
 }
 
 async function boot(opts: BootOpts = {}) {
@@ -64,6 +66,14 @@ async function boot(opts: BootOpts = {}) {
     await f; fibers.push(f);
     const svc = (ctx as any).convSettings as ConvSettingsStub;
     for (const [k, v] of Object.entries(opts.convSettings)) svc.store.set(k, v);
+  }
+  if (opts.conversationSnapshots !== undefined) {
+    const snaps = opts.conversationSnapshots;
+    const f = ctx.plugin(class extends Service {
+      constructor(c: Context) { super(c, 'conversation'); }
+      readSessionSnapshot(uuid: string): { approval?: string } | undefined { return snaps[uuid]; }
+    });
+    await f; fibers.push(f);
   }
   if (opts.agentSettings !== undefined) {
     const f = ctx.plugin(AgentsStub);
@@ -127,6 +137,85 @@ async function runWithReply(ctx: Context, call: { name: string; args?: Record<st
   if (open.length > 0) ctx.durableInteraction.reply(open[0]!.id, answer as any);
   return await p;
 }
+
+describe('cr-1498 veto 落账（after-execute 补发）', () => {
+  it('无人桶 fail-closed veto → tool/after-execute 恰一次、载荷带执行身份与 veto 结果', async () => {
+    const { ctx } = await boot();
+    await reg(ctx, { name: 'probe-veto', needPermission: true });
+    const events: Array<{ call: Record<string, unknown>; result: Record<string, unknown> }> = [];
+    ctx.on('tool/after-execute', (call: Record<string, unknown>, result: Record<string, unknown>) => {
+      events.push({ call, result });
+    });
+    // 无人桶（uuid 任务会话——origin 非 viewer；键形须 8-4-4-4-12 hex，
+    // 非 uuid 形态会被 parseKey 判 plain=有人 → 弹卡超时）：ask → fail-closed veto
+    const r = await ctx.tools.execute({
+      name: 'probe-veto', args: {},
+      conversationId: '01a23087-0000-4000-8000-000000000000',
+      agentId: 'probe-agent', runId: 'run-1', toolCallId: 'call_v1', origin: 'inbound',
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('无人类参与');
+    expect(events).toHaveLength(1);
+    expect(events[0]!.call.name).toBe('probe-veto');
+    expect(events[0]!.call.toolCallId).toBe('call_v1');
+    expect(events[0]!.call.conversationId).toBe('01a23087-0000-4000-8000-000000000000');
+    expect(events[0]!.result.ok).toBe(false);
+    expect(String((events[0]!.result as { output?: { vetoedBy?: string } }).output?.vetoedBy)).toBe('permission-gate');
+  });
+
+  it('设置链 deny veto → 同样补发（覆盖全部 veto 出口）', async () => {
+    const { ctx } = await boot({ convSettings: { 'user~deny': { approval: 'deny' } } });
+    await reg(ctx, { name: 'probe-deny', needPermission: true });
+    let fired = 0;
+    ctx.on('tool/after-execute', () => { fired += 1; });
+    const r = await ctx.tools.execute({
+      name: 'probe-deny', args: {},
+      conversationId: 'user~deny', agentId: 'probe-agent', runId: 'run-2', toolCallId: 'call_v2',
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('被设置拒绝');
+    expect(fired).toBe(1);
+  });
+});
+
+describe('cr-1495 任务会话快照臂（inbound 模板物化消费端）', () => {
+  it('快照 approval=allow-sandbox → ask 级直通（免弹卡；沙箱轴照拦由执行面承担）', async () => {
+    const { ctx } = await boot({ conversationSnapshots: { '01task-snap': { approval: 'allow-sandbox' } } });
+    await reg(ctx, { name: 'probe-snap-allow', needPermission: true });
+    const r = await ctx.tools.execute({
+      name: 'probe-snap-allow', args: {},
+      conversationId: '01task-snap', agentId: 'probe-agent', runId: 'run-s1', toolCallId: 'call_s1', origin: 'inbound',
+    });
+    expect(r.ok).toBe(true);
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('快照 approval=deny → veto（模板显式收紧，归因快照层）', async () => {
+    const { ctx } = await boot({ conversationSnapshots: { '01task-deny': { approval: 'deny' } } });
+    await reg(ctx, { name: 'probe-snap-deny', needPermission: true });
+    const r = await ctx.tools.execute({
+      name: 'probe-snap-deny', args: {},
+      conversationId: '01task-deny', agentId: 'probe-agent', runId: 'run-s2', toolCallId: 'call_s2', origin: 'inbound',
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('任务会话 approval（快照·模板物化）');
+  });
+
+  it('快照未设 → 走原链不改既有行为（Agent 层 onAsk=allow 照常放行）', async () => {
+    // agentSettings 桩顶层键 = 命名空间（settingsOf(id, name) 取 store[name]）
+    const { ctx } = await boot({
+      conversationSnapshots: { '01a23099-0000-4000-8000-000000000000': {} },
+      agentSettings: { 'permission-gate': { onAsk: 'allow' } },
+    });
+    await reg(ctx, { name: 'probe-snap-orig', needPermission: true });
+    const r = await ctx.tools.execute({
+      name: 'probe-snap-orig', args: {},
+      conversationId: '01a23099-0000-4000-8000-000000000000', agentId: 'probe-agent', runId: 'run-s3', toolCallId: 'call_s3', origin: 'inbound',
+    });
+    expect(r.ok).toBe(true);
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
+  });
+});
 
 describe('决策序 0：门视野外零开销放行', () => {
   it('无 risk 无 needPermission → 直通（不弹卡）', async () => {

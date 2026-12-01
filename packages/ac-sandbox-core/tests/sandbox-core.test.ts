@@ -681,4 +681,19 @@ describe('isLowRiskCommand（cr-1078 risk 自评——A+测试构建档裁决）
   it('heredoc 出现即不收（写关联形态）', () => {
     expect(isLowRiskCommand('echo @\'\npayload > x\n\'@')).toBe(false);
   });
+  // cr-1496 只读动词补全（M-3）：纯查看 PS cmdlet——此前不在表内，无人
+  // 会话连「查看」都被拒（排障只剩 read/glob/grep，拿不到存在性/元数据）
+  it('cr-1496 补全的纯查看 cmdlet → true；带管道组合照常分段判定', () => {
+    expect(isLowRiskCommand('Get-Item sandbox/probe.txt')).toBe(true);
+    expect(isLowRiskCommand('Test-Path .git')).toBe(true);
+    expect(isLowRiskCommand('Get-Item . | Measure-Object')).toBe(true);
+    expect(isLowRiskCommand('Resolve-Path ./sandbox')).toBe(true);
+    expect(isLowRiskCommand('Get-FileHash package.json')).toBe(true);
+    expect(isLowRiskCommand('Get-Date')).toBe(true);
+    expect(isLowRiskCommand('Test-Path .git; Get-Date')).toBe(true);
+    // 组合里混入写动词 → 整条 fail-closed（分段 every 语义不变）
+    expect(isLowRiskCommand('Test-Path .git; Remove-Item x')).toBe(false);
+    // 表达式形态（子表达式/属性访问）非纯 cmdlet 首词 → 仍 ask（从严）
+    expect(isLowRiskCommand('(Get-Item .).FullName')).toBe(false);
+  });
 });

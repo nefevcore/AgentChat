@@ -46,7 +46,37 @@ describe('parseInboundConfig', () => {
     const list = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
       route: { allowedTargets: ['work', 7], templates: { work: { model: 'x@y', approval: 'ask', tools: ['fs-tools', 9], levels: { browser: 'observe' } } } } }] });
     expect(list.channels[0].route.allowedTargets).toEqual(['work']);
-    expect(list.channels[0].route.templates.work).toEqual({ model: 'x@y', approval: 'ask', tools: ['fs-tools'], levels: { browser: 'observe' } });
+    // cr-1499：合法值保留 + 诊断（非字符串 tools 项 → invalid；未实现字段
+    // model/tools/levels → unsupported）——dispatch 时 fail-loud 拒绝。
+    expect(list.channels[0].route.templates.work).toEqual({
+      model: 'x@y', approval: 'ask', tools: ['fs-tools'], levels: { browser: 'observe' },
+      invalid: ['tools'],
+      unsupported: ['model', 'tools', 'levels'],
+    });
+  });
+
+  it('cr-1499 模板扩展字段：workspace/agent/target 别名/digest/outputLimit', () => {
+    const cfg = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
+      route: { templates: {
+        dev: { approval: 'allow-sandbox', workspace: 'ws-main', agent: 'worker', digest: true, outputLimit: 800 },
+        alias: { target: 'worker2' },
+      } } }] });
+    expect(cfg.channels[0].route.templates.dev).toEqual({
+      approval: 'allow-sandbox', workspace: 'ws-main', agent: 'worker', digest: true, outputLimit: 800,
+    });
+    expect(cfg.channels[0].route.templates.alias).toEqual({ agent: 'worker2' });
+  });
+
+  it('cr-1499 模板非法/未知字段进诊断（不静默丢弃）', () => {
+    const cfg = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
+      route: { templates: {
+        bad: { workspace: 42, agent: '', digest: 'yes', outputLimit: -1, workspcae: 'x' },
+        conflict: { agent: 'a1', target: 'a2' },
+      } } }] });
+    const bad = cfg.channels[0].route.templates.bad!;
+    expect(bad.invalid).toEqual(expect.arrayContaining(['workspace', 'agent', 'digest', 'outputLimit']));
+    expect(bad.unknown).toEqual(['workspcae']);
+    expect(cfg.channels[0].route.templates.conflict!.invalid).toEqual(['agent/target']);
   });
 
   it('defaultTarget 只保留已知键', () => {

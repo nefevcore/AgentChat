@@ -7,12 +7,109 @@
 // 非法项 fail-soft 跳过（单通道坏不拖全行）——与 fs-source 同口径。
 // ============================================================
 
-/** 路由模板（运营者预定义的会话配置组合——dispatch new 形态参数） */
+/**
+ * 路由模板（运营者预定义的会话配置组合——dispatch new/pair 形态的默认派活契约）。
+ *
+ * 生效字段（dispatch 消费，显式参数优先、模板补缺）：
+ *   approval · workspace · agent · digest · outputLimit
+ * 未实现字段（model/tools/levels——解析保留但 dispatch fail-loud 拒绝，防
+ * 「配了以为生效」的静默陷阱，cr-1457 观察项收口）：
+ *   model · tools · levels
+ *
+ * invalid/unsupported/unknown 是**解析期诊断**：字段在场但类型/词形不对、
+ * 已知但未实现、或拼写错误未识别——dispatch 时一律 fail-loud 拒绝，不静默
+ * 降级（本任务的根因：模板字段静默失效比报错危险）。
+ */
 export interface RouteTemplate {
   model?: string;
   approval?: string;
   tools?: string[];
   levels?: Record<string, string | boolean>;
+  /** 默认挂靠工作区 id（须在通道可用工作区清单内） */
+  workspace?: string;
+  /** 默认目标 Agent（`target` 为同义别名；显式 new/pair 优先） */
+  agent?: string;
+  /** 默认摘要出口（显式 digest 优先——显式 false 可覆盖模板 true） */
+  digest?: boolean;
+  /** 默认终稿字数约束（文本级约束；显式 outputLimit 优先） */
+  outputLimit?: number;
+  /** 值在场但类型/词形非法（字段名） */
+  invalid?: string[];
+  /** 已识别但当前未实现的字段名 */
+  unsupported?: string[];
+  /** 未识别的字段名（拼写错误等） */
+  unknown?: string[];
+}
+
+/** 模板已知键（含别名 target；未列出的键进 unknown——拼写错误不静默） */
+const TEMPLATE_KEYS = new Set([
+  'model', 'approval', 'tools', 'levels', 'workspace', 'agent', 'target', 'digest', 'outputLimit',
+]);
+/** 解析保留但 dispatch 拒绝的未实现键（cr-1457：RouteTemplate「半物化」收口） */
+const TEMPLATE_UNSUPPORTED = ['model', 'tools', 'levels'] as const;
+
+function parseTemplate(t: Record<string, unknown>): RouteTemplate {
+  const invalid: string[] = [];
+  const unknown: string[] = [];
+  for (const k of Object.keys(t)) {
+    if (!TEMPLATE_KEYS.has(k)) unknown.push(k);
+  }
+  const unsupported = TEMPLATE_UNSUPPORTED.filter((k) => t[k] !== undefined);
+
+  const model = str(t.model);
+  if (t.model !== undefined && model === undefined) invalid.push('model');
+  const approval = str(t.approval);
+  if (t.approval !== undefined && approval === undefined) invalid.push('approval');
+  let tools: string[] | undefined;
+  if (t.tools !== undefined) {
+    if (Array.isArray(t.tools)) {
+      tools = t.tools.filter((x): x is string => typeof x === 'string');
+      if (tools.length !== t.tools.length) invalid.push('tools');
+    } else invalid.push('tools');
+  }
+  let levels: Record<string, string | boolean> | undefined;
+  if (t.levels !== undefined) {
+    if (t.levels !== null && typeof t.levels === 'object' && !Array.isArray(t.levels)) {
+      levels = t.levels as Record<string, string | boolean>;
+    } else invalid.push('levels');
+  }
+
+  const agentV = str(t.agent);
+  const targetV = str(t.target);
+  if (t.agent !== undefined && agentV === undefined) invalid.push('agent');
+  if (t.target !== undefined && targetV === undefined) invalid.push('target');
+  if (agentV !== undefined && targetV !== undefined && agentV !== targetV) invalid.push('agent/target');
+  const agent = agentV ?? targetV;
+
+  const workspace = str(t.workspace);
+  if (t.workspace !== undefined && workspace === undefined) invalid.push('workspace');
+
+  let digest: boolean | undefined;
+  if (t.digest !== undefined) {
+    if (typeof t.digest === 'boolean') digest = t.digest;
+    else invalid.push('digest');
+  }
+
+  let outputLimit: number | undefined;
+  if (t.outputLimit !== undefined) {
+    if (typeof t.outputLimit === 'number' && Number.isInteger(t.outputLimit) && t.outputLimit > 0) {
+      outputLimit = t.outputLimit;
+    } else invalid.push('outputLimit');
+  }
+
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(approval !== undefined ? { approval } : {}),
+    ...(tools !== undefined ? { tools } : {}),
+    ...(levels !== undefined ? { levels } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
+    ...(agent !== undefined ? { agent } : {}),
+    ...(digest !== undefined ? { digest } : {}),
+    ...(outputLimit !== undefined ? { outputLimit } : {}),
+    ...(invalid.length > 0 ? { invalid } : {}),
+    ...(unsupported.length > 0 ? { unsupported } : {}),
+    ...(unknown.length > 0 ? { unknown } : {}),
+  };
 }
 
 export interface InboundChannelConfig {
@@ -135,18 +232,10 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
     const templates: Record<string, RouteTemplate> = {};
-    if (r.templates !== null && typeof r.templates === 'object') {
+    if (r.templates !== null && typeof r.templates === 'object' && !Array.isArray(r.templates)) {
       for (const [k, v] of Object.entries(r.templates as Record<string, unknown>)) {
-        if (v === null || typeof v !== 'object') continue;
-        const t = v as Record<string, unknown>;
-        const levels = t.levels !== null && typeof t.levels === 'object' && !Array.isArray(t.levels)
-          ? (t.levels as Record<string, string | boolean>) : undefined;
-        templates[k] = {
-          ...(str(t.model) !== undefined ? { model: str(t.model)! } : {}),
-          ...(str(t.approval) !== undefined ? { approval: str(t.approval)! } : {}),
-          ...(Array.isArray(t.tools) ? { tools: t.tools.filter((x): x is string => typeof x === 'string') } : {}),
-          ...(levels !== undefined ? { levels } : {}),
-        };
+        if (v === null || typeof v !== 'object' || Array.isArray(v)) continue;
+        templates[k] = parseTemplate(v as Record<string, unknown>);
       }
     }
     const dt = r.defaultTarget !== null && typeof r.defaultTarget === 'object'
