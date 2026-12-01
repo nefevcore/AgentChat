@@ -79,6 +79,8 @@ export interface ToolDefinition {
    * { ok:false, error } 并 abort 传入的 signal——**不依赖工具体自查**：
    * 同步/不检查 signal 的工具体同样被打断（防单步卡死整个壳）。
    * 长时工具体（bash 长命令 / harness 委托）按需放大或声明 0。
+   * **自带墙钟的工具声明 0**（先例 run_code，cr-1504）：工具体自己有预算
+   * 看门狗时，外层再套一个更小的缺省值只会把内部预算架空。
    */
   timeoutMs?: number;
   execute(args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> | ToolResult;

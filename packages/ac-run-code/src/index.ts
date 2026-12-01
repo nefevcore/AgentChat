@@ -56,6 +56,14 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
   ctx.tools.register({
     name: 'run_code',
     discover: (face) => face.toolMode === 'tc-programmatic',
+    // 外层执行超时不限（cr-1504 / ISSUE-41）：本工具体自带墙钟——worker
+    // maxWallMs（缺省 720s，行级 defaultMaxWallMs 可配）看门狗 + abort。
+    // 不声明则 ac-tools 缺省 120s（cr-1384）先到，720s 预算被架空：长编排
+    // 在 120s 被砍断、context 全额重发（每例 ~20 万 token）。硬编码 720s+
+    // 缓冲不如置 0：defaultMaxWallMs 调大时硬编码值会再次架空，且外层
+    // 计时对自带墙钟的工具纯属冗余。调用方 signal（loop abort / 用户中止）
+    // 经 timeoutMs:0 路径原样透传，不受影响。
+    timeoutMs: 0,
     description:
       '以代码编排成批工具调用，大幅降低 token 消耗：写一段 TypeScript 程序（限可擦除语法），经 tools.<name>(args) 组合多步操作，控制流（循环/条件/并行）进代码，最终结论经 return 或 log 回上下文'
       + '（return 末端一次合成 / log 沿途收集——无 return 值〔含 return null / undefined〕时 log 各行按序合成返回，按任务形态自选）。'

@@ -351,6 +351,13 @@ export function validateInvoke(
  * memory_write（与 write 距离 7）这类语义无关名也被推荐，ISSUE-15 曾把
  * 停用期的 memory_write 引向不等价的 write。超阈返 undefined（调用方
  * 文案回落「（无可用工具）」——不误导优于有建议）。
+ *
+ * cr-1508 / ISSUE-29 加合取闸 dist ≤ ⌊len/2⌋：上式在 len ≤ 6 时
+ * ⌊len/3⌋ ≤ 2 ⟹ max 恒取 2，短名的判据退化为「距离 ≤ 2 一律建议」——
+ * foo(3) → job 距离 2 仍被推荐，语义毫无关系。加闸后 len≤6 的上限收紧为
+ * ⌊len/2⌋（3→1 / 4→2 / 5→2 / 6→3 再与上式取小）：raed→read（距离 2、len 4）
+ * 仍建议，foo→job（距离 2、len 3）不再建议。长名不受影响（len≥7 时
+ * ⌊len/2⌋ > max(2,⌊len/3⌋)，取小后仍是原式）。
  */
 function nearestName(defs: readonly ProjectedToolDef[], target: string): string | undefined {
   let best: string | undefined;
@@ -363,7 +370,11 @@ function nearestName(defs: readonly ProjectedToolDef[], target: string): string 
     }
   }
   if (best === undefined) return undefined;
-  return bestDist <= Math.max(2, Math.floor(target.length / 3)) ? best : undefined;
+  const len = target.length;
+  // 合取闸（cr-1508）：⌊len/2⌋ 防短名退化成「距离 ≤2 一律建议」
+  return bestDist <= Math.max(2, Math.floor(len / 3)) && bestDist <= Math.floor(len / 2)
+    ? best
+    : undefined;
 }
 
 /** Levenshtein 编辑距离（小写归一——大小写 typo 同样命中） */

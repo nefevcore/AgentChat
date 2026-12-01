@@ -80,6 +80,14 @@ describe('supervisor.mjs 进程层监护接线', () => {
         });
       });
       expect(exitCode).toBe(1);
+      // cr-1503：supervisor 自身决策行须落盘到数据根 .runtime/logs/supervisor.log
+      //（INV-1 复盘实锤：此前只打终端，终端关了就只剩 host-*.log footer 可反推）。
+      // 数据根跟随 AGENTCHAT_DATA_ROOT 而非仓库缺省——路径解析与心跳/配方同源。
+      const supervisorLog = await readFile(join(dir, 'data', '.runtime', 'logs', 'supervisor.log'), 'utf-8');
+      expect(supervisorLog).toContain('已获取单写者锁');
+      expect(supervisorLog).toContain('宿主退出 code=1');
+      expect(supervisorLog).toMatch(/第 \d+ 次监护决策 → [\d.]+s 后重拉/);
+      expect(supervisorLog).toContain('熔断');
     } finally {
       child?.kill();
       await rm(dir, { recursive: true, force: true });

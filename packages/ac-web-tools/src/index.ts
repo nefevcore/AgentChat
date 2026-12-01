@@ -269,8 +269,19 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
           ? (poolSettings.defaultTopic as SearchParams['topic'])
           : undefined;
         const poolResults = positiveInt(poolSettings.defaultResults);
+        // query 长度前置治理（cr-1507 / ISSUE-37）：DeepSeek 搜索端点限 128 字符，
+        // 超长此前原样透传 → 400 `'query' must be at most 128 characters` 抛给模型，
+        // 模型不知上限在哪、直接放弃搜索（11-27 实测 1 例）。按 provider 判定——
+        // 只截 DeepSeek（服务端约束），tavily 等无此限不碰。截断事实回执进 output，
+        // 模型可据此改写更短的 query 重搜。
+        const DEEPSEEK_QUERY_MAX = 128;
+        const rawQuery = String(args.query ?? '');
+        const queryTruncated = provider.id === 'deepseek' && rawQuery.length > DEEPSEEK_QUERY_MAX;
+        if (queryTruncated) {
+          call.onProgress?.(`query ${rawQuery.length} 字符超过 ${provider.label} 上限 ${DEEPSEEK_QUERY_MAX}，已截断——建议改写为更短的关键词重搜\\n`);
+        }
         const params: SearchParams = {
-          query: String(args.query ?? ''),
+          query: queryTruncated ? rawQuery.slice(0, DEEPSEEK_QUERY_MAX) : rawQuery,
           search_depth: (args.search_depth ?? webSettings.defaultDepth ?? poolDepth ?? options.defaultDepth ?? DEFAULT_SEARCH_DEPTH) as SearchParams['search_depth'],
           max_results: positiveInt(args.max_results ?? webSettings.defaultResults ?? poolResults ?? options.defaultResults ?? DEFAULT_MAX_RESULTS),
           topic: (args.topic ?? webSettings.defaultTopic ?? poolTopic ?? options.defaultTopic ?? DEFAULT_TOPIC) as SearchParams['topic'],
@@ -300,6 +311,7 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
           output: {
             provider: providerName,
             query: data.query,
+            ...(queryTruncated ? { query_truncated: true, query_original_length: rawQuery.length } : {}),
             results: data.results,
             answer: data.answer ?? null,
             response_time: data.response_time,

@@ -56,6 +56,21 @@ describe('validateInvoke', () => {
     expect(err).not.toMatch(/最近名：(write|read|edit)/);
   });
 
+  it('cr-1508/ISSUE-29：短名合取闸——foo→job 不再建议，raed→read 仍建议', () => {
+    // 旧式 max(2,⌊len/3⌋) 在 len ≤ 6 时恒为 2 ⟹ 短名退化成「距离 ≤2 一律建议」。
+    // 现场：tools.foo({}) 曾回「未知工具 "foo"——最近名：job」——语义毫无关系。
+    const fooErr = validateInvoke(DEFS, 'foo', {});
+    expect(fooErr).toContain('未知工具 "foo"');
+    expect(fooErr).toContain('（无可用工具）');
+    expect(fooErr).not.toContain('最近名：job');
+    // 真 typo 不受影响：raed→read 距离 2、len 4 → ⌊4/2⌋=2 通过
+    expect(validateInvoke(DEFS, 'raed', { file_path: 'a' })).toContain('最近名：read');
+    // len 5 近距离 typo 仍建议：reaad→read（距离 1）
+    expect(validateInvoke(DEFS, 'reaad', { file_path: 'a' })).toContain('最近名：read');
+    // 长名不受影响：memory_write（len 12）距离 7 仍不通过（原式已挡住）
+    expect(validateInvoke(DEFS, 'memory_write', { content: 'x' })).toContain('（无可用工具）');
+  });
+
   it('缺 required 拦截', () => {
     expect(validateInvoke(DEFS, 'read', { offset: 1 })).toContain('缺必填参数 file_path');
     // undefined 值视同缺参

@@ -99,6 +99,21 @@ describe('fetchPage（双路编排）', () => {
     expect(r.source).toBe('deepseek');
     expect(n).toBe(1);
   });
+  it('两路全败 → 错误面带 url + DeepSeek 侧原因 + 本地侧原因（cr-1506 / ISSUE-40）', async () => {
+    // 现场形态（11-29 neko 8 例）：裸抛 `本地抓取返回错误 (404 Not Found)`——
+    // 不带 url、丢 DeepSeek 侧原因，无法区分「站点反爬 / 路径写错 / 回落缺陷」
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      if (String(url).includes('tools/fetch')) {
+        return new Response(JSON.stringify({ error: 'quota' }), { status: 429 });
+      }
+      return new Response('', { status: 404, statusText: 'Not Found' });
+    });
+    let reason = '';
+    await expect(
+      fetchPage('https://natalie.mu/archives/123', { apiKey: 'k' }, { fallbackReason: (m) => { reason = m; } }),
+    ).rejects.toThrow(/抓取失败 url=https:\/\/natalie\.mu\/archives\/123｜DeepSeek: .*429.*｜本地回落: 本地抓取返回错误 \(404 Not Found\)/);
+    expect(reason).toMatch(/429/); // 诊断面回传不受影响
+  });
   it('无 key → 直接回落本地（DeepSeek 未配置不炸）', async () => {
     const urls: string[] = [];
     vi.stubGlobal('fetch', async (url: string | URL) => {

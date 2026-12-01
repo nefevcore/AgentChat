@@ -542,7 +542,18 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           },
         };
       } catch (err: unknown) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        const message = err instanceof Error ? err.message : String(err);
+        // 转义指纹提示（cr-1505 / ISSUE-42）：只有这里握有**未解析的** filePath
+        //（下面传给 applyEditBatch 的 file 已被 sandbox.resolve 成绝对路径，恒含
+        // 分隔符）。「文件不存在 且 原始路径一个分隔符都没有」是模型把 Windows
+        // 反斜杠路径写进 JS 字符串字面量、反斜杠被转义吃掉的典型指纹。
+        if (/文件不存在/.test(message) && !/[\\/]/.test(filePath)) {
+          return {
+            ok: false,
+            error: message + '（传入的路径不含任何分隔符——若你写的是 Windows 反斜杠路径，反斜杠可能已被字符串转义吃掉，请改用 / 或双反斜杠）',
+          };
+        }
+        return { ok: false, error: message };
       }
     },
   });

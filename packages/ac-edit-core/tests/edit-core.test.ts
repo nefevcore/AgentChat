@@ -227,11 +227,20 @@ describe('applyEditBatch 统一管线', () => {
     expect(r.fuzzyMatches).toBe(1);
   });
 
-  it('文件不存在 → 提示用 write 工具', async () => {
+  it('文件不存在 → 提示用 write 工具，且回显收到的路径原文（cr-1505）', async () => {
     const file = path.join(os.tmpdir(), `nope-${Date.now()}.txt`);
     await expect(applyEditBatch(file, { textEdits: [{ oldText: 'a', newText: 'b' }] })).rejects.toThrow(
-      /文件不存在/,
+      new RegExp(`文件不存在: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}。如需创建新文件请使用 write 工具。$`),
     );
+  });
+
+  it('文件不存在 → 逐字回显收到的路径（含未解析形态；转义提示归调用方，cr-1505）', async () => {
+    // 现场形态：模型把 Windows 路径写进 JS 字符串字面量，`\\p \\a \\s` 全被转义吃掉。
+    // 本库只负责如实回显它收到的路径——启发式提示在 ac-fs-tools（那里握有
+    // 未解析的用户原始输入；跑到这里时已被 sandbox.resolve 成绝对路径）。
+    await expect(
+      applyEditBatch('AgentChatpackagesac-inbound-rowsrcservice.ts', { textEdits: [{ oldText: 'a', newText: 'b' }] }),
+    ).rejects.toThrow(/文件不存在: AgentChatpackagesac-inbound-rowsrcservice\.ts。如需创建新文件请使用 write 工具。$/);
   });
 
   it('old_string === new_string → 拒绝且文件保持原状（不写盘）', async () => {

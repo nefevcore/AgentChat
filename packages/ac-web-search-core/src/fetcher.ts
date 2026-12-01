@@ -207,6 +207,14 @@ export async function fetchPage(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     opts.fallbackReason?.(message);
-    return localFetch(url);
+    try {
+      return await localFetch(url);
+    } catch (localErr) {
+      // 两路全败：错误面带 url + 两阶段原因（cr-1506 / ISSUE-40）。此前裸抛
+      // 本地侧 `本地抓取返回错误 (404 …)`——不带 url、丢 DeepSeek 侧原因，
+      // 日志里无法区分「站点反爬 / 路径写错 / 本地回落缺陷」，只能回翻 arguments。
+      const localMessage = localErr instanceof Error ? localErr.message : String(localErr);
+      throw new Error(`抓取失败 url=${url}｜DeepSeek: ${message}｜本地回落: ${localMessage}`);
+    }
   }
 }

@@ -140,6 +140,29 @@ describe('ac-fs-tools', () => {
     expect(legacy.error).toContain('已移除');
   });
 
+  it('edit 文件不存在：回显原始路径；无分隔符时补「反斜杠可能被转义吃掉」提示（cr-1505 / ISSUE-42）', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    // ① 现场形态：模型把 Windows 路径写进 JS 字符串字面量，反斜杠全被转义吃掉
+    //    ⟹ 原始 file_path 一个分隔符都没有。提示必须在这一层判——跑到
+    //    ac-edit-core 时路径已被 sandbox.resolve 成绝对路径（恒含分隔符）。
+    const mangled = await exec(ctx, {
+      name: 'edit',
+      args: { file_path: 'AgentChatpackagesac-inbound-rowsrcservice.ts', old_string: 'a', new_string: 'b' },
+    });
+    expect(mangled.ok).toBe(false);
+    expect(mangled.error).toContain('AgentChatpackagesac-inbound-rowsrcservice.ts');
+    expect(mangled.error).toContain('分隔符');
+    // ② 带分隔符的正常相对路径：只报不存在，不补转义提示（避免噪音）
+    const normal = await exec(ctx, {
+      name: 'edit',
+      args: { file_path: 'sub/nope.txt', old_string: 'a', new_string: 'b' },
+    });
+    expect(normal.ok).toBe(false);
+    expect(normal.error).toContain('文件不存在');
+    expect(normal.error).not.toContain('分隔符');
+  });
+
   it('注册随行卸载回收', async () => {
     const root = tmpRoot();
     const { ctx, fibers } = await boot(root);

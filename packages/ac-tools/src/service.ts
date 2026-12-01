@@ -108,7 +108,10 @@ export class ToolsService extends Service {
       if (out === 'timeout') {
         return {
           ok: false,
-          error: '工具执行超时（' + def.name + '，' + limit + 'ms）——已中断；如为长时任务请声明 timeoutMs 或改用 background 形态',
+          // 文案面向模型（cr-1504）：timeoutMs 是 ToolDefinition 字段，对调用方
+          // 不可见不可改——此前「请声明 timeoutMs」把模型引向不存在的旋钮。
+          // 可行动路径只有两条：拆分任务，或工具体自身的 background 形态。
+          error: '工具执行超时（' + def.name + '，' + limit + 'ms）——已中断；请拆分为更短的调用，或改用该工具的后台/background 形态（若有）',
         };
       }
       return out;

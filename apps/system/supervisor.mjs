@@ -67,8 +67,22 @@ if (existsSync(AGENTCHAT_EXE_PATH) && path.resolve(process.execPath) !== path.re
   await new Promise(() => {});
 }
 
+// 决策行落盘（cr-1503）：宿主 stdio 自 cr-740 起 tee 进 host-<ts>.log，但
+// supervisor 自身的监护决策行（崩溃退出 code=-1 第 n/5 次 / 熔断 / 主动重拉）
+// 此前只打终端——终端关了或滚屏过去，宿主非优雅退出的复盘就只剩 host-*.log
+// 的 footer 可反推（INV-1 实锤）。单文件跨代追加：supervisor 自身长寿，按代
+// 滚动无意义。写盘失败不反噬监护（与 tee 同款吞错）。
+let supervisorLogDirReady = false;
 function log(msg) {
-  console.log(`[supervisor] ${new Date().toISOString()} ${msg}`);
+  const line = `[supervisor] ${new Date().toISOString()} ${msg}`;
+  console.log(line);
+  try {
+    if (!supervisorLogDirReady) {
+      fs.mkdirSync(path.join(resolveDataRoot(), '.runtime', 'logs'), { recursive: true });
+      supervisorLogDirReady = true;
+    }
+    fs.appendFileSync(path.join(resolveDataRoot(), '.runtime', 'logs', 'supervisor.log'), line + '\n');
+  } catch { /* 磁盘满/权限——监护不因此停摆 */ }
 }
 
 // ── argv：--data-root / --port 透传 worker；其余原样透传 ──
@@ -80,6 +94,12 @@ for (let i = 0; i < rawArgs.length; i++) {
   if (rawArgs[i] === '--data-root') dataRootOverride = rawArgs[++i] ?? null;
   else if (rawArgs[i] === '--port') port = rawArgs[++i] ?? DEFAULT_PORT;
   else passthrough.push(rawArgs[i]);
+}
+
+// 数据根唯一解析点（--data-root > env > 缺省）：锁前 log() 与锁后心跳/配方/
+// spawn 三处同源，不再各写一份（cr-1503 顺手并源）。
+function resolveDataRoot() {
+  return dataRootOverride ?? process.env.AGENTCHAT_DATA_ROOT ?? DEFAULT_DATA_ROOT;
 }
 
 // ── .runtime 单写者：双启即拒绝（wx 排他创建，无 TOCTOU 窗口） ──
@@ -98,7 +118,7 @@ log(`已获取单写者锁: ${RUNTIME_LOCK}`);
 // .runtime/（对象侧探测同根对拍）；锁文件住仓库根 .runtime（双 supervisor
 // 仲裁面——两文件两个坐标，见 system-heartbeat.ts 头注释）。
 const HB_INTERVAL_MS = 2_000;
-const SUPERVISED_DATA_ROOT = dataRootOverride ?? process.env.AGENTCHAT_DATA_ROOT ?? DEFAULT_DATA_ROOT;
+const SUPERVISED_DATA_ROOT = resolveDataRoot();
 initSystemHeartbeat(SUPERVISED_DATA_ROOT);
 const heartbeatTimer = setInterval(() => {
   touchSystemHeartbeat(SUPERVISED_DATA_ROOT);
@@ -139,7 +159,7 @@ function teardownSystemSurface() {
 
 function startChild() {
   restartAttempts += 1;
-  const dataRoot = dataRootOverride ?? process.env.AGENTCHAT_DATA_ROOT ?? DEFAULT_DATA_ROOT;
+  const dataRoot = resolveDataRoot();
   const args = ['--experimental-strip-types', WORKER_ENTRY, '--data-root', dataRoot, '--port', port, ...passthrough];
   writeHostRecipe(dataRoot); // §五.1：argv 落盘（system 缺席恢复的盘面知识）
   log(`spawn 宿主: ${AGENTCHAT_EXE} ${args.join(' ')}`);

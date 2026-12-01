@@ -9,7 +9,6 @@
 
 import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
-import * as path from 'node:path';
 import {
   detectLineEnding,
   normalizeToLF,
@@ -58,7 +57,13 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     try {
       await fs.access(filePath, constants.R_OK | constants.W_OK);
     } catch {
-      throw new Error(`文件不存在: ${path.basename(filePath)}。如需创建新文件请使用 write 工具。`);
+      // 回显收到的路径原文而非 basename（cr-1505 / ISSUE-42）：basename 把
+      // 调用方的原意图路径抹掉——11-29 实测 1 例回显 `AgentChatpackages…`
+      //（反斜杠被 JS 转义吃掉，日志既看不出原路径也看不出被吃）。
+      // 本库只负责如实回显它收到的路径；「反斜杠被转义吃掉」的启发式提示归
+      // 调用方（ac-fs-tools 的 edit）——那里才握有**未解析的用户原始输入**
+      //（传到这里时已被 sandbox.resolve 成绝对路径，恒含分隔符，判不出）。
+      throw new Error(`文件不存在: ${filePath}。如需创建新文件请使用 write 工具。`);
     }
     const buffer = await fs.readFile(filePath);
     const rawContent = buffer.toString('utf-8'); // 保留原始（含 BOM/行尾），混合换行按行恢复用
