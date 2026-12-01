@@ -405,6 +405,20 @@ describe('cr-962 flushOutbox 不可达补拉', () => {
     expect(ensured).toEqual(['beta']);
     await po.close();
   });
+
+  it('cr-1513（ISSUE-39）：滞留的保留字端点（to=host）补拉不触发 ensureHook；普通目标照常', async () => {
+    const ensured: string[] = [];
+    const po = new PostOffice({ dataRoot: ROOT });
+    po.setEnsureHook((target) => { ensured.push(target); });
+    // run 收束回信 to=host 落箱（无 local 桩 + 无可达项 → 不可达落箱）
+    await po.dispatch(msg({ to: 'host', sender: 'alpha', requestId: 'r-h1', uuid: 'u-h1' }));
+    await po.dispatch(msg({ to: 'beta', sender: 'user', requestId: 'r-b1', uuid: 'u-b1' }));
+    expect(ensured).toEqual(['beta']); // dispatch 面：cr-1446 闸——host 不拉、beta 拉
+    ensured.length = 0;
+    await po.flushOutbox(); // 两封都仍滞留：修复前 host 会在此被拉起（恒拒刷屏）
+    expect(ensured).toEqual(['beta']);
+    await po.close();
+  });
 });
 
 // —— cr-991：连接池陈旧客户端拒用 ——

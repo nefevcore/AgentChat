@@ -21,6 +21,16 @@ export type LocalReceiver = (envelope: Envelope) => Promise<{ ack: string; fresh
 
 const LOCAL_PREFIX = 'local:';
 
+/**
+ * 保留字端点判据（cr-1446 / cr-1513 单源）：host / user / @前缀是机制端点，
+ * 宿主侧无壳可拉——ensureHook 对它们恒拒。dispatch 落箱分支与 flushOutbox
+ * 补拉分支必须共用本判据（cr-1513 前只有 dispatch 有闸，flush 每轮对滞留
+ * 的 to=host 回信重触发「拉起拒绝」——ISSUE-39 实测 203 条/日）。
+ */
+function isReservedEndpoint(to: string): boolean {
+  return to === 'host' || to === 'user' || to.startsWith('@');
+}
+
 /** 单端点投递结果 */
 export interface DispatchResult {
   to: string;
@@ -144,12 +154,11 @@ export class PostOffice {
         // 同步 flushOutbox（撞活锁救援面）——信必须先入箱，否则本次转投看不
         // 见触发它的这封信，滞留成死信（宿主换代后活壳消息全滞留现场）。
         this.outbox.store(inst.envelope, inst.reason);
-        // cr-1446 保留字端点不拉起：host/user/@ 前缀是机制端点（宿主侧无壳可
-        // 拉），ensureHook 恒拒——每轮 flush 重投都触发「拉起拒绝」刷屏且信
-        // 永滞留（实测：6 封 to=host 的判定回信积压，重启循环重投）。保留字
-        // 信封的归宿由发信方修正（如 broadcast 抑制）；已滞留的废弃处理。
-        const reserved = inst.to === 'host' || inst.to === 'user' || inst.to.startsWith('@');
-        if (!reserved && this.ensureHook !== undefined) {
+        // cr-1446 保留字端点不拉起：机制端点宿主侧无壳可拉，ensureHook 恒拒
+        // ——每轮 flush 重投都触发「拉起拒绝」刷屏且信永滞留（实测：6 封
+        // to=host 的判定回信积压，重启循环重投）。保留字信封的归宿由发信方
+        // 修正（如 broadcast 抑制）；已滞留的废弃处理。
+        if (!isReservedEndpoint(inst.to) && this.ensureHook !== undefined) {
           try { this.ensureHook(inst.to); } catch { /* 拉起拒绝不阻塞投递 */ }
         }
         out.push({ to: inst.to, channel: 'outbox', ack: null });
@@ -209,7 +218,9 @@ export class PostOffice {
       const ensured = new Set<string>();
       for (const entry of this.outbox.list()) {
         const to = entry.envelope.to;
-        if (ensured.has(to) || this.reach.hintFor(to) !== undefined) continue;
+        // cr-1513（ISSUE-39）：补拉面同款保留字闸——此前只 dispatch 有闸，
+        // 滞留的 to=host/user/@ 信每拍 flush 都触发一次注定被拒的拉起
+        if (isReservedEndpoint(to) || ensured.has(to) || this.reach.hintFor(to) !== undefined) continue;
         ensured.add(to);
         try { this.ensureHook(to); } catch { /* 拉起拒绝不阻塞冲刷 */ }
       }
