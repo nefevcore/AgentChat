@@ -1508,4 +1508,9 @@
 - 【cr-1487 2026-12-01 注释清理：cr-1484 条件化中间态描述从代码/文档清出（误导源）——终态统一表述为 cr-1485 恒落】
 - 【cr-1488 2026-12-01 IM 视图运行状态卡相位旁带：IM 档直播帧不建行使 dock 载体判据退化恒显 calling——分区增相位戳（帧路由层 IM 早退处写入、步收束/工具在途集收口、run-started 重置），deriveRunStatus 无载体时接管 thinking/tooling/replying】
 - 【cr-1489 2026-12-01 subagent status progress 四数不一致：步末计量经 journalStep Object.assign 挂步内末相位行（纯工具步末行=tool-call），而读面 v2RowToEvent 的 tool-call 分支不读计量键、placeEvent 只从 reasoning/content 收 meters——步计量整步丢失（steps/tokens 归零，tool_calls/last_step_at 走事件流故有值）；修：读面 tool-call 词同等承载 + progress 单源步投影派生 + 0/未知显式区分（progress_available / tokens:null）】
+- 【cr-1490 2026-12-01 被动窗口分场景修正：C2C 单聊 60 分钟（官方文档核实，此前 4.2min 是群聊经验值）；PASSIVE_WINDOW_MS 按消息来源分场景取值 + 被动回复次数注释同步（C2C 4 次）】
+- 【cr-1491 2026-12-01 终稿回程改通知链路：digestMode 三档（always 恒通知/explicit 旧 opt-in/off 直发）；always 模式 pending 收束投判定会话结束通知（不携终稿全文），判定者 read_conversation 自读分流（短直发/长摘要）reply 回用户；两级兜底（一级通知 reception 分析异常，二级 undelivered 补发）】
+- 【cr-1492 2026-12-01 附件出向（富媒体）：ChannelAdapter 契约扩 sendMedia 可选面（OutboundMedia{kind,url}）；qqbot 实现 URL 上传→file_info→msg_type=7；reply/notify 工具加 attachment 参数（轰炸与信息损失的中间态：短摘要+文件卡片）】
+- 【cr-1493 2026-12-01 定向 lint 翻出存量冗余条件：ac-inbound-core fromJSON undelivered 恢复段 typeof object 恒真判（as 断言后无重叠）——收窄删除，行为不变】
+- 【cr-1494 2026-12-01 真机首测根修：digest 通知信封与 cr-1439 completion 回执双投判定会话（同事件两条信）→ ipc 并发竞态 + 判定 run 双输入（回执终稿 + 指令通知）致直答不调 reply；修：digestMode always/explicit 下分派信封不带 replyConversation（通知信封为唯一回程，off 保留回执旧语义）】
 
