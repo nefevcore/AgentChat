@@ -543,7 +543,17 @@ export function apply(ctx: Context) {
         }
         const message = String(args.message ?? '');
         if (!message.trim()) return err('缺少 message 参数');
-        if (!group.isMember(gid, from)) return err(`你不是群 "${gid}" 的成员（先确认 group_id）`);
+        // cr-1514（ISSUE-35）：「群不存在」与「非成员」分流——此前 get 缺席时
+        // isMember 恒 false，把「群名当 id 传入」误诊成「你不是该群的成员」，
+        // 把人引去查成员资格（实为参数类型错）。群名精确命中 → 直接点名正确 id。
+        if (group.get(gid) === undefined) {
+          const byName = group.list().find((g) => g.name === gid);
+          if (byName !== undefined) {
+            return err(`群 "${gid}" 不存在——但它是群名而非群 id：请改用 group_id "${byName.id}"`);
+          }
+          return err(`群 "${gid}" 不存在——请用 list_groups 查看可用群组及其 id（group_id 填 g- 开头的群 id，不是群名）`);
+        }
+        if (!group.isMember(gid, from)) return err(`你不是群 "${gid}" 的成员（先确认 group_id；用 list_groups 只列出你所在的群）`);
         const result = await group.send(gid, from, message);
         // 回执带群名与触发者显示名：模型下一轮引用成员时手边就有
         // id↔name 对照（不用回翻上下文找 <msg> 包装）

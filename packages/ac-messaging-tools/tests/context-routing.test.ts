@@ -23,7 +23,8 @@ function bootCtx(opts: { groups?: Record<string, string>; member?: boolean } = {
     conversation: { deliver: async (_to: string, _m: string, options: Record<string, unknown>) => { deliveries.push(options); return { kind: 'sent' }; } },
     get: (name: string) => name === 'group' ? {
       get: (gid: string) => (opts.groups !== undefined && opts.groups[gid] !== undefined ? { id: gid, name: opts.groups[gid] } : undefined),
-      isMember: () => opts.member !== false,
+      list: () => Object.entries(opts.groups ?? {}).map(([id, name]) => ({ id, name })),
+      isMember: (gid: string) => opts.member !== false && opts.groups?.[gid] !== undefined,
       send: async (gid: string, _from: string, message: string) => { groupSends.push({ gid, message }); return { triggered: [] }; },
     } : undefined,
     agentLoop: { registerPromptSection: () => {} },
@@ -113,5 +114,36 @@ describe('send_group group_id 缺省化（cr-1339）', () => {
     const r = await registered.get('send_group')!.execute({ group_id: 'g_other9', message: '大家好' }, call('alpha', 'alpha~user'));
     expect(r).toMatchObject({ ok: true });
     expect(groupSends[0]!.gid).toBe('g_other9');
+  });
+});
+
+describe('send_group 群 id 诊断分流（cr-1514 / ISSUE-35）', () => {
+  it('群名当 id 传入 → 点名正确 group_id，不再误诊「非成员」', async () => {
+    const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
+    const r = await registered.get('send_group')!.execute({ group_id: '测试群', message: '大家好' }, call('alpha', 'alpha~user'));
+    expect(r).toMatchObject({ ok: false });
+    const e = String((r as { error?: string }).error);
+    expect(e).toContain('群名而非群 id');
+    expect(e).toContain(GID);
+    expect(e).not.toContain('成员');
+    expect(groupSends).toHaveLength(0);
+  });
+
+  it('群不存在（非群名）→ 引导 list_groups，不说「非成员」', async () => {
+    const { registered } = bootCtx({ groups: { [GID]: '测试群' } });
+    const r = await registered.get('send_group')!.execute({ group_id: 'g_nope99', message: '大家好' }, call('alpha', 'alpha~user'));
+    expect(r).toMatchObject({ ok: false });
+    const e = String((r as { error?: string }).error);
+    expect(e).toContain('不存在');
+    expect(e).toContain('list_groups');
+    expect(e).not.toContain('成员');
+  });
+
+  it('群在册但本 Agent 非成员 → 「非成员」文案（唯一该说成员资格的分支）', async () => {
+    const { registered } = bootCtx({ groups: { [GID]: '测试群' }, member: false });
+    const r = await registered.get('send_group')!.execute({ group_id: GID, message: '大家好' }, call('alpha', 'alpha~user'));
+    expect(r).toMatchObject({ ok: false });
+    expect(String((r as { error?: string }).error)).toContain('不是群');
+    expect(String((r as { error?: string }).error)).toContain('list_groups');
   });
 });
