@@ -8,9 +8,10 @@
 // cr-1344（cr-1343 user 域对称化）：本桩成为 user 域唯一写者——agent→user
 // 投递落 agents/user/sessions/<uuid>/messages.jsonl（入站行同构：role:agent、
 // agent_id=sender、requestId 幂等锚；机制信 context+event 同 inboundRowOf 口径）。
-// sender 侧出站行：cr-1344 曾整体退役；cr-1484 起按发起会话条件化——跨会话
-// 发起（originConversationId ≠ 目标桶，供目标桶 LLM 回放）补写，同桶发起仍
-// 退役。本桩仍是 user 域唯一写者（回放读面全域并读，conversationDirs 自动
+// sender 侧出站行：cr-1344 曾整体退役；cr-1485 投递统一契约起恢复恒落——
+// 一切投递方向恒持「发送方域出站行 + 接收方域入站行」（cr-1484 发现跨会话
+// 发起时目标桶 LLM 回放失明，1485 收编为无方向特判管线）。本桩仍是 user
+// 域唯一写者（agent→user 入站行；回放读面全域并读，conversationDirs 自动
 // 带上 user 域）。直播帧顺序对齐壳侧入站语义：先 durable 后广播。
 // ============================================================
 import type { Envelope } from 'ac-envelope-core';
@@ -92,8 +93,8 @@ export class UserStub {
    *   ③ 幂等 = requestId 键（user 域出站行 / agent 域入站行各自准入门，
    *      同键重发零重复）。
    *  投递统一契约（cr-1485）：一切方向恒持「发送方域出站行 + 接收方域
-   *  入站行」——agent→agent 既有语义、agent→user 出站行（cr-1484 修正
-   *  去条件化）、user→agent 本函数，三方向同一形态，无方向特判。
+   *  入站行」——agent→agent 既有语义、agent→user 出站行、user→agent
+   *  本函数，三方向同一形态，无方向特判。
    *  通知时机 = 投递完成（通知语义是「宜失效」，装载对账兜底；终稿信
    *  到达时还有一次精确通知）。 */
   async send(agentId: string, text: string, options: UserSendOptions = {}): Promise<{ uuid: string; dispatched: DispatchResult[] }> {

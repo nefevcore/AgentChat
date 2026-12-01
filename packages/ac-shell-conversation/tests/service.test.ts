@@ -1601,11 +1601,11 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1485 投递统一契约（cr-1484 条件化收编）：一切投递方向恒持
-  // 「发送方域出站行 + 接收方域入站行」——无方向特判、无发起会话分支。
-  // agent→user 出站行恒落（跨会话发起修 LLM 回放失明〔cr-1484 根因〕；
-  // 同桶中途通报 = 轨迹 tool 对 + 出站行双份冗余，无害——cr-1344 前既有
-  // 形态回归）。user→agent 由 UserStub.send 同款承载（e2e-user 断言）。
+  // cr-1485 投递统一契约：一切投递方向恒持「发送方域出站行 + 接收方域
+  // 入站行」——无方向特判。agent→user 出站行恒落（跨会话发起修 LLM 回放
+  // 失明〔cr-1484 根因〕；同桶中途通报 = 轨迹 tool 对 + 出站行双份冗余，
+  // 无害——cr-1344 前既有形态回归）。user→agent 由 UserStub.send 同款
+  // 承载（e2e-user 断言）。
   it('deliver 目标 user：信封外发 + sender 域恒落出站行（统一契约）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c1485a');

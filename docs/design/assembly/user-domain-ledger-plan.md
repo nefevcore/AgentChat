@@ -1,7 +1,7 @@
 # user 域账本对称化设计（user-domain-ledger-plan）
 
 > 性质：实施计划——agent→user 投递的落账契约重构：出站行退役、user 桩成 user 域唯一写者、读面全走读时投影并读。
-> 状态：已实施 · cr-1344 2026-11-26（cr-1343 计划——批次 A-D 全落；实施批注见 §五批次表，待验证目标全达后归档）。**§1.3 / §2.2 / §2.3 的「出站行整个退役」已由 cr-1484 2026-12-01 条件化修正**（跨会话发起补写、同桶发起仍退役）——见各节 cr-1484 批注。
+> 状态：已实施 · cr-1344 2026-11-26（cr-1343 计划——批次 A-D 全落；实施批注见 §五批次表，待验证目标全达后归档）。**§1.3 / §2.2 / §2.3 的「出站行整个退役」已由 cr-1485 投递统一契约修正（2026-12-01）**——出站行恢复恒落（跨会话发起补写先行由 cr-1484 定位，1485 收编为无方向特判管线；终态见各节 cr-1485 批注）。
 > 读者：实施者（动 user-stub / messaging-tools deliver / fold / singles-row / 迁移脚本的人）——动手前先加载 agentchat-dev 技能。
 
 ## 一、背景与论证链（2026-11-26 会话裁决）
@@ -37,11 +37,11 @@ delivered:true、无 run 键）——写给 user 的行住在 sender 域里。
 结论：**sender 出站行退役，无需轻量回执替代**——tool 对是比出站行更结构化的工作记忆
 （带调用语境与回执结果）。IM 白名单批风险 #4 的裁决随之翻转。
 
-<!-- cr-1484 批注（2026-12-01）：本论证只在「发起会话 = 投递目标桶」成立。
-send_agent(user) 从自会话（a~a）/委托桶发起时，tool 对住在**发起桶**的 run 轨迹里，
+<!-- cr-1484 批注（2026-12-01；cr-1485 终态覆盖）：本论证只在「发起会话 = 投递目标桶」
+成立。send_agent(user) 从自会话（a~a）/委托桶发起时，tool 对住在**发起桶**的 run 轨迹里，
 目标桶（a~user）的 LLM 回放读不到——quant~quant 定时作业推报送达 user 而 quant 域
-quant~user 零落账，下一轮回复丢失上文（现场实锤）。cr-1484 修正：出站行按「发起会话键
-≠ 目标桶」条件化补写（agent→agent 恒落；同桶发起维持退役）。 -->
+quant~user 零落账，下一轮回复丢失上文（现场实锤）。cr-1484 曾按「发起会话键 ≠
+目标桶」条件化补写；cr-1485 投递统一契约收编为出站行恒落（无方向特判）。 -->
 
 ## 二、终态规格
 
@@ -49,7 +49,7 @@ quant~user 零落账，下一轮回复丢失上文（现场实锤）。cr-1484 �
 
 | 事件 | 写者 | 落点 | 行形态 |
 |---|---|---|---|
-| agent→user 投递（send_agent / user 直答终稿 postReply） | user 桩（宿主进程） | agents/user/sessions/<uuid>/messages.jsonl | 入站行同构：role agent、agent_id=sender、delivered true、requestId 锚 |
+| agent→user 投递（send_agent） | user 桩（宿主进程）+ sender 壳 | agents/user/sessions/<uuid>/messages.jsonl（入站行同构：role agent、agent_id=sender、delivered true、requestId 锚）+ sender 域出站行（cr-1485 终态） |  |
 | user→agent 发言 | 壳（现状不变） | agents/<agent>/sessions/<uuid>/ | 入站行 agent_id=user（现状不变） |
 | agent→agent 委托 | 壳（现状不变） | 双方域各持投影（现状不变） | 不涉 |
 
@@ -60,7 +60,7 @@ quant~user 零落账，下一轮回复丢失上文（现场实锤）。cr-1484 �
 | conversationDirs | 全 agent 域扫描 | 自动带上 user 域（零改动） |
 | projectUserReplay | 并读 + 双谓词（user 行 / peer 行） | **非零改动**：user 域行的 agent_id=sender≠domain——两个谓词都不命中 → 需新谓词分支（唯一确定的读面改动，实施时核） |
 | fold im 白名单（cr-1332/1334） | delivered===true 或 role===user 直取 | user 域行 role=agent + delivered ✓ 值直取（零改动） |
-| foldLlmReplay（sender 视角） | agentDirOf 单域读——不读 user 域 | 不读 user 域（语义正确：那是 user 的事实的家；sender 靠 tool 对记忆）。**cr-1484 批注**：「靠 tool 对」仅同桶发起成立——跨会话发起由 agent 域出站行补写兜底（不读 user 域的裁决不变） |
+| foldLlmReplay（sender 视角） | agentDirOf 单域读——不读 user 域 | 不读 user 域（语义正确：那是 user 的事实的家；sender 靠 agent 域出站行 + tool 对记忆〔cr-1485 终态〕） |
 | 前端 IM 直播帧 | user-stub 收信即广播（cr-1144） | 落账点换位置，帧路径不动 |
 | 未读轴 | host-web bumpUnread（unreadAxisKeyOf 按 uuid 键） | 落账点换位置，轴键计算不动 |
 
@@ -68,9 +68,9 @@ quant~user 零落账，下一轮回复丢失上文（现场实锤）。cr-1484 �
 
 - ac-shell-conversation deliver 跨壳分支的 deliverRow 出站行（agent→user 方向）——整个退役；
   agent→agent 出站行不涉（双方域投影是另一语义，本批不动）。
-  **cr-1484 修正（2026-12-01）**：改为按发起会话条件化——`originConversationId`
-  （messaging-tools 透传 call.conversationId）≠ 目标桶时落出站行（跨会话投递）；
-  相等（a~user 会话内通报）时维持退役。agent→agent 恒落（本批护栏不变）。
+  **cr-1485 修正（终态）**：出站行恢复恒落（投递统一契约——一切方向
+  「发送方域出站行 + 接收方域入站行」，无方向特判；cr-1484 曾先行条件化，
+  同批次内被本契约收编）。agent→agent 恒落（本批护栏不变）。
 - cr-1332 白名单批位置 B（出站行打标）随之退役；风险 #4 裁决翻转记录于本档 §一-1.3。
 - im-delivered-flag-handoff.md §2.1 表的 agent→user 行改指 user 域入站行。
 

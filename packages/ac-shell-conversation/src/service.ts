@@ -687,10 +687,9 @@ export class ConversationService extends Service {
         ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
       };
       await this.sendEnvelope(out);
-      // 出站行（cr-1485 投递统一契约——去条件化恒落）：一切投递方向恒持
-      // 「发送方域出站行 + 接收方域入站行」——agent→agent 既有语义、
-      // agent→user 同款（cr-1484 曾按发起会话条件化，现收编）、user→agent
-      // 由 user 桩同款承载（UserStub.send）。无方向特判、无发起会话分支。
+      // 出站行（cr-1485 投递统一契约——恒落）：一切投递方向恒持「发送方
+      // 域出站行 + 接收方域入站行」——agent→agent 既有语义、agent→user
+      // 同款、user→agent 由 user 桩同款承载（UserStub.send）。无方向特判。
       //   · LLM 回放/计量（foldLlmReplay 单域读 agent 域）得到出站行——
       //     a~user 桶的回放看得到本 agent 的投递（含同桶中途通报：轨迹
       //     tool 对携带参数、出站行携带正文，双份冗余但无害——cr-1344 前
