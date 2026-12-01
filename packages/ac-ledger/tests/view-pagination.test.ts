@@ -6,7 +6,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assembleSessionView, pageByTurns, runStepsOf, type ViewRow } from '../src/view.ts';
-import { clearFoldCache, foldSessionCached, summarizeStep, STEP_SUMMARY } from '../src/fold.ts';
+import { clearFoldCache, foldSession, foldSessionCached, summarizeStep, STEP_SUMMARY } from '../src/fold.ts';
+import { conversationFingerprint } from '../src/fingerprint.ts';
+import { readLedger } from '../src/reader.ts';
 import { LedgerWriter, sessionDir } from '../src/writer.ts';
 
 const ROOT = path.join('sandbox', 'test-ledger-turnpage-' + process.pid);
@@ -112,5 +114,55 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(lazy).toEqual(fromView);
     expect(lazy![0]!.reasoning).toHaveLength(LONG.length); // 全量，不截
     expect(runStepsOf(ROOT, conv, 'run-nope')).toBeNull();
+  });
+});
+describe('cr-1512 归档段读面：展示口径并入、回放口径不并入、指纹含段', () => {
+  it('compact 物理回收后——assembleSessionView 仍投全量历史；foldSession 缺省不读段', async () => {
+    const conv = 'arch-1';
+    const dir = sessionDir(ROOT, 'alpha', conv);
+    const w = new LedgerWriter(dir, { participants: ['alpha', 'user'], kind: 'user' });
+    const ts = (s: number) => new Date(Date.parse('2026-12-01T10:00:00.000Z') + s * 1000).toISOString();
+    await w.deliver({ role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: ts(0) });
+    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, text: '想一', ts: Date.parse(ts(1)) }, { type: 'step/content', run: 'run-1', step: 0, text: '答一', ts: Date.parse(ts(1)) }, { type: 'run-end', run: 'run-1', finish: 'completed', ts: Date.parse(ts(2)) }]);
+    await w.deliver({ role: 'agent', content: '答一', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1', timestamp: ts(2) });
+    await w.deliver({ role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: ts(10) });
+    await w.deliver({ role: 'agent', content: '答二', agent_id: 'alpha', requestId: 'a2', uuid: conv, run: 'run-2', timestamp: ts(11) });
+    const { rows } = readLedger(dir);
+    const baselineSeq = rows.reduce((m, r) => Math.max(m, r.seq ?? 0), 0);
+    // 物理回收：首轮全部行（问一 + 3 相位行 + 终稿）进归档段（gzip），主日志只留第二轮
+    const archived = rows.slice(0, 5);
+    const keep = rows.slice(5);
+    await w.compact({ archive: archived, keep, baselineSeq, compress: true });
+    expect(fs.readdirSync(path.join(dir, 'archive')).some((n) => /^history_1\.jsonl\.gz$/.test(n))).toBe(true);
+    expect(readLedger(dir).rows.length).toBe(keep.length); // 主日志确实缩短
+    clearFoldCache();
+    const view = assembleSessionView(ROOT, conv);
+    // 展示口径：两轮都在（归档不截断历史查看——cr-1512）
+    expect(view.map((r) => r.content)).toEqual(['问一', '答一', '问二', '答二']);
+    expect(view.find((r) => r.run === 'run-1')?.steps?.[0]?.reasoning).toBe('想一'); // 归档段里的思维过程可见
+    // 回放口径：缺省 foldSession 不读段（模型上下文不含归档行）
+    const replayFold = foldSession(ROOT, conv);
+    expect(replayFold.speech.map((s) => s.content)).toEqual(['问二', '答二']);
+    expect(replayFold.runs.has('run-1')).toBe(false);
+    // 懒加载归档段里的 run
+    expect(runStepsOf(ROOT, conv, 'run-1')?.[0]?.reasoning).toBe('想一');
+  });
+  it('指纹含归档段：新段落盘 → 缓存失效；明文段亦读', async () => {
+    const conv = 'arch-2';
+    const dir = sessionDir(ROOT, 'alpha', conv);
+    const w = new LedgerWriter(dir, { participants: ['alpha', 'user'], kind: 'user' });
+    await w.deliver({ role: 'agent', content: '一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: '2026-12-01T10:00:00.000Z' });
+    await w.deliver({ role: 'agent', content: '二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: '2026-12-01T10:00:01.000Z' });
+    clearFoldCache();
+    const f1 = foldSessionCached(ROOT, conv);
+    expect(foldSessionCached(ROOT, conv)).toBe(f1);
+    const fp1 = conversationFingerprint(ROOT, conv);
+    // 直接落一个明文归档段（模拟回收）——主日志不动，仅段文件新增
+    fs.mkdirSync(path.join(dir, 'archive'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'archive', 'history_1.jsonl'), JSON.stringify({ type: 'message', role: 'agent', agent_id: 'user', content: '零', message_id: 'q0', timestamp: '2026-12-01T09:59:00.000Z', seq: 1 }) + '\n');
+    expect(conversationFingerprint(ROOT, conv)).not.toBe(fp1);
+    const f2 = foldSessionCached(ROOT, conv);
+    expect(f2).not.toBe(f1);
+    expect(f2.speech.map((s) => s.content)).toEqual(['零', '一', '二']);
   });
 });

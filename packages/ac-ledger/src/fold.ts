@@ -7,7 +7,7 @@ import type { LlmMessage } from 'ac-llm';
 import { readSubcalls } from './reader.ts';
 import { sessionDir } from './writer.ts';
 import { pairIncludes } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
-import { readDomainFacts, type DomainFacts, type RunFactsV2, type SpeechEvent, type ContextEvent, type StepMeter } from './events-v2.ts';
+import { readDomainFacts, readDomainFactsWithArchive, type DomainFacts, type RunFactsV2, type SpeechEvent, type ContextEvent, type StepMeter } from './events-v2.ts';
 import { conversationDirs } from './manage.ts';
 import { conversationFingerprint } from './fingerprint.ts';
 import type { JournalToolResult, LedgerAttachment, ProjectedStep } from './records.ts';
@@ -41,11 +41,21 @@ export interface FoldViewOptions {
   subcallsOf?: (domain: string, run: string) => JournalToolResult[] | undefined;
 }
 
-export function foldSession(dataRoot: string, conversationId: string, dirs?: string[]): SessionFold {
+export interface FoldSessionOptions {
+  /**
+   * 展示口径（cr-1512）：每域并入归档段行（archive/history_N——物理回收
+   * 搬走的原行）。仅 webui 投影启用；LLM 回放/归档阈值等模型侧口径
+   * 缺省不读——归档 = 从上下文移出，并入即膨胀。
+   */
+  includeArchive?: boolean;
+}
+
+export function foldSession(dataRoot: string, conversationId: string, dirs?: string[], opts: FoldSessionOptions = {}): SessionFold {
   const list = dirs ?? conversationDirs(dataRoot, conversationId, { includeJournalOnly: true });
+  const read = opts.includeArchive === true ? readDomainFactsWithArchive : readDomainFacts;
   const fold = emptyFold();
   for (const dir of list) {
-    foldFromFacts(fold, readDomainFacts(dir, domainOfDir(dir)));
+    foldFromFacts(fold, read(dir, domainOfDir(dir)));
   }
   fold.speech.sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0));
   return fold;
@@ -74,7 +84,8 @@ export function foldSessionCached(dataRoot: string, conversationId: string): Ses
     foldCache.set(key, hit);
     return hit.fold;
   }
-  const fold = foldSession(dataRoot, conversationId);
+  // 展示口径（cr-1512）：webui 投影并归档段——归档后历史查看不截断
+  const fold = foldSession(dataRoot, conversationId, undefined, { includeArchive: true });
   foldCache.set(key, { fingerprint, fold });
   if (foldCache.size > FOLD_CACHE_MAX) {
     const oldest = foldCache.keys().next().value;

@@ -6,12 +6,53 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as zlib from 'node:zlib';
 import { type LedgerRow, type LedgerHeader, type JournalLine, type JournalStep, type JournalInject, type JournalToolResult, type ProjectedStep } from './records.ts';
 import type { LlmMessage } from 'ac-llm';
 
 interface ReadResult {
   header: LedgerHeader | null;
   rows: LedgerRow[];
+}
+
+/**
+ * 读归档段行（cr-1512：archive/history_N.jsonl〔.gz〕——compact 物理回收
+ * 搬走的原行，按段序拼接；格式与主日志同形，可直接过 domainFactsOf）。
+ * 段内无 session-header（头行永留主日志）；坏行跳过（readLedger 同款防御）。
+ * 仅 webui 展示投影消费——LLM 回放路径不读（归档 = 从模型上下文移出，
+ * 并入即回放重新膨胀）。
+ */
+export function readArchiveRows(dir: string): LedgerRow[] {
+  const archiveDir = path.join(dir, 'archive');
+  let names: string[];
+  try {
+    names = fs.readdirSync(archiveDir);
+  } catch {
+    return []; // 无归档段
+  }
+  const segments = names
+    .map((n) => ({ n, m: /^history_(\d+)\.jsonl(\.gz)?$/.exec(n) }))
+    .filter((x): x is { n: string; m: RegExpExecArray } => x.m !== null)
+    .sort((a, b) => Number(a.m[1]!) - Number(b.m[1]!)); // 段序 = 代序（history_1 最早）
+  const out: LedgerRow[] = [];
+  for (const { n } of segments) {
+    let text: string;
+    try {
+      const buf = fs.readFileSync(path.join(archiveDir, n));
+      text = (n.endsWith('.gz') ? zlib.gunzipSync(buf) : buf).toString('utf-8');
+    } catch {
+      continue; // 撕裂/损坏段跳过（下一段照常——段不可变，损坏即历史事故）
+    }
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue;
+      try {
+        const parsed = JSON.parse(line) as { type?: string };
+        if (parsed.type === 'session-header') continue;
+        out.push(parsed as LedgerRow);
+      } catch { /* 撕裂行跳过 */ }
+    }
+  }
+  return out;
 }
 
 /** 读全量账本行（messages.jsonl；目录缺席 = 空账本） */
