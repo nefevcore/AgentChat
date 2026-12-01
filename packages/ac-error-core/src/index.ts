@@ -25,6 +25,12 @@
 export function describeError(err: unknown): string {
   const e = err as { message?: string; cause?: unknown } | null;
   const parts: string[] = [e?.message ?? String(err)];
+  // cr-1477 空产出语义化：无参 reject / 上游丢 reason 的输入，err=undefined
+  // 时 e?.message 为 undefined、String(err) 产出裸 'undefined' 字面量（非
+  // 空串）；空 message 的 Error 产出空串。两者此前直落 error 收束链（吞
+  // 字段或裸 undefined 文本——前端红条「生成失败：undefined」根因）。
+  // 空串与裸 undefined/null 字面量都换可读占位。
+  if (parts[0] === 'undefined' || parts[0] === 'null' || String(parts[0]).trim() === '') parts[0] = '（未知错误——异常无文本）';
   let cause = e?.cause;
   let depth = 0;
   while (cause && depth < 3) {

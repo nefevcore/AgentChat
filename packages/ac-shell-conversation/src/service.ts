@@ -1015,7 +1015,11 @@ export class ConversationService extends Service {
           // 对触发者的正式回信（IM 语义含 agent 回复）；机制成因不打（宁漏
           // 不误，缺标会话回退排除法兜底）。缺席视为 viewer（上方计算缺省）。
           ...(runOrigin === 'viewer' || runOrigin === 'interaction' ? { delivered: 'final' as const } : {}),
-        }, runId, finish, finish === 'error' ? result.error : undefined, runOrigin);
+          // cr-1477：error 文本落盘兜底——run-end 行的 errorMessage 缺席
+          // 会让投影帧无 error 字段（前端 errText(undefined) 归裸 undefined）；
+          // 与同函数 failText 的 ?? '未知错误' 口径对齐。writer 的 context/
+          // error 行自带兜底，此为 run-end 行的对应面。
+        }, runId, finish, finish === 'error' ? (result.error || '未知错误') : undefined, runOrigin);
         // 在途标记收束即清（cr-639）：run 已 settle = 消息已消费。此后任何
         // 失败（postReply 断链等）不重跑整轮——run 锚缺口归 cr-628
         // anchorableRuns boot 补投面，不归消息重投面。

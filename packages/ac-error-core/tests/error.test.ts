@@ -45,6 +45,15 @@ describe('describeError（cause 链展开）', () => {
     expect(describeError(new Error('x'))).toBe('x');
     expect(describeError('裸字符串')).toBe('裸字符串');
   });
+
+  // cr-1477：空产出语义化——undefined/null/空 message 不落裸字面量或空串
+  //（error 收束链吞字段或前端红条裸 undefined 的根因形态）
+  it('空产出输入产出可读占位（cr-1477）', () => {
+    expect(describeError(undefined)).toBe('（未知错误——异常无文本）');
+    expect(describeError(null)).toBe('（未知错误——异常无文本）');
+    expect(describeError(new Error(''))).toBe('（未知错误——异常无文本）');
+    expect(describeError('')).toBe('（未知错误——异常无文本）');
+  });
 });
 
 describe('isTransientNetworkError（瞬时网络故障判定）', () => {

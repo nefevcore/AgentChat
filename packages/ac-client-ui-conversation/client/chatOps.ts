@@ -250,10 +250,14 @@ export function toToolDefs(defs: Array<{ name: string; description: string; para
 // ---- 工具终值字符串化（tool/after-execute result.output unknown → 字符串） ----
 
 export function errText(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
-  return String(err);
+  // cr-1477 显示层防线：undefined/空串/空 message 原样返回会拼出
+  //「生成失败：undefined」红条——兜为可读文本。上游（describeError +
+  // settle 兜底）已断源，此为帧字段缺席/旧后端数据下的最后防线。
+  const text = err instanceof Error ? err.message
+    : typeof err === 'string' ? err
+    : err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message)
+    : String(err);
+  return text.trim() !== '' ? text : '（未知错误）';
 }
 
 export function stringifyToolResult(result: { ok: boolean; output?: unknown; error?: string } | undefined, error?: unknown): string {

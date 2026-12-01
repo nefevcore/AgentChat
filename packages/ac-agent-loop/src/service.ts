@@ -705,7 +705,10 @@ export class AgentLoopService extends Service {
         // describeError 展开 cause 链（2026-09-05 nana 事故：Node fetch
         // 失败 message 只有 "fetch failed"，真实原因在 cause——裸 message
         // 落会话不可诊断）；非 Error 输入 String 兜底
-        error = describeError(err);
+        // cr-1477：空产出兜底——error 为空串时此前被 result 构造的
+        // falsy 吞字段，error 收束无 errorMessage（前端 errText
+        // 归 undefined）。describeError 空输入已语义化，此为双保险。
+        error = describeError(err) || '（未知错误——异常无文本）';
       }
     }
 
