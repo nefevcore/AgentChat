@@ -1,6 +1,6 @@
 {
- "scannedHead": "c5675c35c3447725acc71a5308e0ba32ac10f516",
- "generatedAt": "2026-12-01T23:41:59.188Z",
+ "scannedHead": "10564303d2edcc9f6c170ff192f4256d97c454c2",
+ "generatedAt": "2026-12-01T23:46:41.104Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7222,6 +7222,11 @@
     "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
+   },
+   {
+    "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
+    "date": "2026-12-02",
+    "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
    }
   ],
   "1442": [
@@ -7801,6 +7806,11 @@
     "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
     "date": "2026-12-01",
     "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   },
+   {
+    "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
+    "date": "2026-12-02",
+    "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
    }
   ],
   "1495": [
@@ -7979,6 +7989,11 @@
     "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
     "date": "2026-12-02",
     "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
+   },
+   {
+    "sha": "8b690a2f8533987430a81aaa716d9490a3a690e3",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1513~1516 + cr-commits 投影同步"
    }
   ],
   "1514": [
@@ -8000,6 +8015,13 @@
     "sha": "c5675c35c3447725acc71a5308e0ba32ac10f516",
     "date": "2026-12-02",
     "subject": "fix(host): cr-1516 数据根分层契约补录 index/ reception/ screenshots/ browser-profile/ mcp.json"
+   }
+  ],
+  "1517": [
+   {
+    "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
+    "date": "2026-12-02",
+    "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
    }
   ]
  }

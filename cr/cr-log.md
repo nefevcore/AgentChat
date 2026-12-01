@@ -1535,4 +1535,5 @@
 - 【cr-1514 2026-12-01 ISSUE-35 send_group 群名当 id 误诊「非群成员」——区分「群不存在」与「无权限」】
 - 【cr-1515 2026-12-01 ISSUE-36 pwsh handoff 文案对受限 Agent 不可读 .runtime 日志路径——死路指引改可行动】
 - 【cr-1516 2026-12-01 数据根分层契约补录 index/ screenshots/ reception/ mcp.json（平台写者在册、契约与 doctor 清单漏列——boot 每次 5 条未知项刷屏）】
+- 【cr-1517 2026-12-02 ISSUE-44 inbound 分派信封补 broadcast 抑制——cr-1494 省 replyTo 后终稿回信回落 sender(host) 永不出箱】
 
