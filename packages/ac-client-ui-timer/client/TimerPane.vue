@@ -37,7 +37,7 @@ const hoursTo = ref('22:00');
 const untilKind = ref<'none' | 'count' | 'date'>('none');
 const untilCount = ref(1);
 const untilDate = ref('');
-const missed = ref<'' | 'skip' | 'catchup-once'>('');
+const missed = ref<'' | 'skip' | 'catchup-once' | 'catchup-all'>('');
 const actionText = ref('');
 
 const KIND_OPTIONS = [
@@ -291,6 +291,7 @@ defineExpose({ addTimer });
               { value: '', label: '停机策略（缺省）' },
               { value: 'skip', label: '错过跳过' },
               { value: 'catchup-once', label: '错过补投一次' },
+              { value: 'catchup-all', label: '错过逐格补跑' },
             ]" />
           </div>
         </div>
