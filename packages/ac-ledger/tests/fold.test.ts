@@ -287,6 +287,25 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     expect(byId('inj-1')?.turnId).toBeUndefined(); // 注入行（run 归口 context）无键——前端按 run/anchor 挂轮
   });
 
+  // cr-1486：盲区投影段投出的注入卡不得被尾段重投——consumedRuns 注释
+  // 承诺「已消费 run = 终稿层 run ∪ 活投影 run ∪ 盲区投出的 run」，实现只
+  // 并了前两者（注释与实现走散）。现场形态：restart 注入卡（无 speech 行
+  // 锚的 run）在 ViewRow 里出现两条同 message_id 行。
+  it('cr-1486：盲区 run 的注入卡只投一次（尾段不重投）', () => {
+    const dir = sessionDir(ROOT, AGENT, UUID);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      // 盲区 run：有注入与步事实、无 message 行锚（viewerRuns 缺席 → 盲区段投出）
+      { type: 'inject', run: 'run-blind', content: '系统状态变化', injectionId: 'inj-blind', injectSource: 'system-event', ts: Date.parse('2026-11-09T10:00:05.000Z'), seq: 2 },
+      { type: 'step/content', run: 'run-blind', step: 0, text: '收到', ts: Date.parse('2026-11-09T10:00:06.000Z'), seq: 3 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const view = foldViewRecords(foldSession(ROOT, UUID), ROOT, UUID);
+    // 修复前：盲区段 push 一次 + 尾段再 push 一次 = 2 条同 message_id 行
+    expect(view.filter((r) => r.message_id === 'inj-blind')).toHaveLength(1);
+  });
+
   it('读方配平（D-3）：未闭合 run 投 partial 不回写', () => {
     seedV1();
     const dir = sessionDir(ROOT, AGENT, UUID);

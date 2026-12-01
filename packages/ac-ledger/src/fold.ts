@@ -217,6 +217,11 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   }
   // 盲区投影（cr-628/698）+ 配平（D-3：未闭合 run 投 partial——不回写）
   const runningIds = new Set(runningHere.map((r) => r.runId));
+  // cr-1486：盲区投出的 run 登记——尾段 consumedRuns 据此跳过（否则盲区段
+  // 与尾段各投一次注入卡 = 同一卡双份；下方注释「已消费 run = … ∪ 盲区
+  // 投出的 run」原先只有注释没有实现，现场实录：restart 注入卡在 ViewRow
+  // 里出现两条同 message_id 行）
+  const blindspotRuns = new Set<string>();
   for (const [run, rf] of fold.runs) {
     const hasFacts = rf.events.length > 0 || rf.aggregated !== undefined;
     if (!hasFacts || viewerRuns.has(run) || runningIds.has(run)) continue;
@@ -244,6 +249,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     // 正主内容由带锚终稿行承载。在途 run（无 end）不受此限——活投影语义优先。
     if (lastTs <= 0 && rf.end !== undefined) continue;
     all.push(...(injectRowsOf.get(run) ?? []));
+    blindspotRuns.add(run); // cr-1486：注入卡已被本段消费——尾段不得重投
     all.push({
       role: 'assistant',
       agent_id: ledgerOwner,
@@ -307,6 +313,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   // 已消费 run = 终稿层 run ∪ 活投影 run ∪ 盲区投出的 run；其余桶按直落卡投出。
   const consumedRuns = new Set<string>(viewerRuns);
   for (const r of runningHere) consumedRuns.add(r.runId);
+  for (const run of blindspotRuns) consumedRuns.add(run); // cr-1486：盲区投出的 run（注释承诺的第三条）
   for (const [run, rf] of fold.runs) {
     const hasFacts = rf.events.length > 0 || rf.aggregated !== undefined;
     if (hasFacts && viewerEndpoint !== null && rf.domain === viewerEndpoint && !speechAgentOfRun.has(run)) consumedRuns.add(run);
