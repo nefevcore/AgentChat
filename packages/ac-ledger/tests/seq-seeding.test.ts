@@ -58,4 +58,35 @@ describe('B1：seq 跨 writer 实例续接', () => {
     const rows = readLedger(dir).rows;
     expect(rows.at(-1)!.seq).toBe(6); // 从存量 max=5 续接
   });
+
+  it('cr-1510：尾部 >32KB 全是无 seq 行（v1 形态大 message）时种子扩窗——新代 seq 不得从 1 重数与老代重叠', async () => {
+    // 现场（mathematician~user 12-01）：老代 seq 至 1570 后，尾部被 15 条无 seq 的
+    // v1 形态 message 行（各 1~2KB）占满 32KB 窗口 → 种子 0 → 新代从 1 重数 →
+    // compaction 按老代 max seq 落的边界把新代整段划为 shadowed。
+    const dir = sessionDir(ROOT, 'epsilon', uuid);
+    fs.mkdirSync(dir, { recursive: true });
+    const lines = [JSON.stringify({ type: 'session-header', version: 1, createdAt: 't', participants: ['epsilon', 'user'], kind: 'user' })];
+    lines.push(JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', ts: 1, seq: 1570 }));
+    for (let i = 0; i < 15; i++) {
+      lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'epsilon', message_id: 'old-' + i, timestamp: '2026-11-26T02:00:00Z' }));
+    }
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n');
+    const w = mk('epsilon');
+    await w.deliver({ role: 'agent', content: 'new day', agent_id: 'user', requestId: 'r-new', uuid });
+    const rows = readLedger(dir).rows;
+    expect(rows.at(-1)!.seq).toBe(1571); // 续接老代 max，而非 1
+  });
+
+  it('cr-1510 反向：全文件无 seq 行（纯 v1 老会话）仍从 1 起（扩窗到文件头无 seq 行 = 无重叠风险）', async () => {
+    const dir = sessionDir(ROOT, 'zeta', uuid);
+    fs.mkdirSync(dir, { recursive: true });
+    const lines = [JSON.stringify({ type: 'session-header', version: 1, createdAt: 't', participants: ['zeta', 'user'], kind: 'user' })];
+    for (let i = 0; i < 15; i++) {
+      lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'zeta', message_id: 'old-' + i, timestamp: '2026-11-26T02:00:00Z' }));
+    }
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n');
+    const w = mk('zeta');
+    await w.deliver({ role: 'agent', content: 'first v2 row', agent_id: 'user', requestId: 'r-1', uuid });
+    expect(readLedger(dir).rows.filter((r) => r.seq !== undefined).at(-1)!.seq).toBe(1);
+  });
 });

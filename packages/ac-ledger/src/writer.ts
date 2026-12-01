@@ -19,6 +19,7 @@ import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import type { LedgerRow, LedgerHeader, RunUsage } from './records.ts';
 import { AdmissionGate } from 'ac-envelope-core';
+import { tailMaxSeq } from 'ac-ledger-core/src/external-writer.ts'; // seq 种子单源（cr-1510）
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { readLedger } from './reader.ts';
 
@@ -37,31 +38,6 @@ const JOURNAL = path.join('journal', 'partials.jsonl');
 const SUBCALLS = 'subcalls.jsonl';
 const INBOX = 'inbox';
 
-
-/** 尾行 seq 扫描（B1 行级 seq 持久化）：读文件末 ~32KB，取各行 seq 最大值。
- *  * 尾部窗口足够——续接只关心「已分配到的最大值」，而 append-only 下它
- *  * 恒在文件末尾（32KB 覆盖数百行；极端长行/大窗口 miss 时取到偏小值，
- *  * seq 仍单调不回退——只是留空洞，无害）。文件缺席/空 = 0。 */
-function tailMaxSeq(file: string): number {
-  let size = 0;
-  try { size = fs.statSync(file).size; } catch { return 0; }
-  if (size === 0) return 0;
-  const CHUNK = 32 * 1024;
-  const start = Math.max(0, size - CHUNK);
-  const buf = Buffer.alloc(size - start);
-  const fd = fs.openSync(file, 'r');
-  try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-  let max = 0;
-  for (const line of buf.toString('utf8').split('\n')) {
-    const t = line.trim();
-    if (t === '') continue;
-    try {
-      const seq = (JSON.parse(t) as { seq?: unknown }).seq;
-      if (typeof seq === 'number' && seq > max) max = seq;
-    } catch { /* 截断的首行（窗口切在行中间）跳过 */ }
-  }
-  return max;
-}
 
 /** 单 writer（一 run 一实例——activation 单写者语义 A5；cr-973 起 viewer
  * 投影账本退役，每目录恒单写者——cr-946 的 per-write 尾行对账形态随之退役） */

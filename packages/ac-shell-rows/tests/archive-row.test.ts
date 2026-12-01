@@ -259,11 +259,15 @@ describe('archive 行（cr-1189 V3）', () => {
       const dir = path.join(ROOT, 'agents', 'delta', 'sessions', 'delta~delta');
       const runs = readLedger(dir).rows.length;
       void runs;
-      // 通过 settleRun 落两个 run（带 run-end）
+      // 通过 settleRun 落两个 run（带 run-end）——cr-1510 起 run-end 行 durable
+      // 落盘即触发检测：第二个 run-end 让 run-count 命中，归档异步启动
+      //（requestArchive 后台执行）；显式 requestArchive 同拍幂等直回
       await h.ledger.settleRun('delta~delta', ['delta'], 'user', { role: 'agent', content: 'r1', agent_id: 'delta', requestId: 'sr-1', uuid: 'delta~delta', run: 'run-sr-1' }, 'run-sr-1', 'ok');
       await h.ledger.settleRun('delta~delta', ['delta'], 'user', { role: 'agent', content: 'r2', agent_id: 'delta', requestId: 'sr-2', uuid: 'delta~delta', run: 'run-sr-2' }, 'run-sr-2', 'ok');
-      const p = h.archive.requestArchive('delta~delta');
-      await p;
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
+      for (let i = 0; i < 100 && !pendingOf().has('delta~delta'); i++) await new Promise((r) => setTimeout(r, 20)); // 等触发检测置位
+      await h.archive.requestArchive('delta~delta');
+      for (let i = 0; i < 100 && pendingOf().has('delta~delta'); i++) await new Promise((r) => setTimeout(r, 100)); // 等异步归档收束
       const fold = foldSession(ROOT, 'delta~delta', [dir]);
       expect(fold.compactions.length).toBe(1);
     } finally {
@@ -554,8 +558,9 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       await seedBulkyConversation(h.ledger, 'user~lambda', 'lambda', 6);
       const dir = path.join(ROOT, 'agents', 'lambda', 'sessions', 'user~lambda');
-      (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void })
-        .emit('loop/after-run', { agent: 'lambda', conversationId: 'user~lambda', runId: 'run-t-err' }, { finish: 'error' });
+      // cr-1510 触发钩子 = run-end 行 durable 落盘（ledger/event-appended）——
+      // 失败收束的 run-end 同样进入阈值检测
+      await h.ledger.settleRun('user~lambda', ['lambda'], 'user', { role: 'agent', content: '', agent_id: 'lambda', requestId: 'reply-err', uuid: 'user~lambda', run: 'run-t-err' }, 'run-t-err', 'error', undefined, 'LLM 400');
       // 轮询看 pending 而非读文件：读句柄与 writer 的 renameSync 在 Windows 上互斥
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
       for (let i = 0; i < 100 && pendingOf().has('user~lambda'); i++) await new Promise((r) => setTimeout(r, 100));
@@ -712,4 +717,78 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 30_000);
+  it('cr-1510①：触发钩子 = run-end 行 durable 落盘——after-run（settle 前）不再触发归档', async () => {
+    seedAgent('rho1510', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('rho1510', { digestText: null });
+    try {
+      await seedBulkyConversation(h.ledger, 'user~rho1510', 'rho1510', 6);
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
+      // 旧钩子：after-run 在 agentLoop.run() 内 emit、早于 settleRun——此处 emit
+      // 不得再触发（超阈会话也不置 pending）
+      (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void })
+        .emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'stop' });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(pendingOf().has('user~rho1510')).toBe(false);
+      // 新钩子：run-end 行落盘（settleRun）→ 触发检测 → 超阈 → pending 置位
+      await h.ledger.settleRun('user~rho1510', ['rho1510'], 'user', { role: 'agent', content: '终稿', agent_id: 'rho1510', requestId: 'reply-1', uuid: 'user~rho1510', run: 'run-t-1' }, 'run-t-1', 'ok');
+      for (let i = 0; i < 100 && !pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(pendingOf().has('user~rho1510')).toBe(true);
+      for (let i = 0; i < 100 && pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 100));
+      const dir = path.join(ROOT, 'agents', 'rho1510', 'sessions', 'user~rho1510');
+      expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1510②：等待窗排除请求时刻在途 run——其收束不得被当作整理轮完成（边界须在整理轮之后落）', async () => {
+    // 现场回放（mathematician~user 12-01）：请求发出时上一 run 尚未 settle；旧判据
+    // 「任一 run endTs ≥ requestedAt」被其 run-end 骗过 → 边界先于整理轮落 →
+    // 请求行被本代边界 shadow → 整理轮回放看不到指令。新判据：请求时刻账本里
+    // 已存在且未收束的 run 排除；整理轮（请求后新 run）收束才落边界。
+    seedAgent('sigma1510', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    let h: Awaited<ReturnType<typeof bootShellRows>>;
+    h = await bootShellRows('sigma1510');
+    try {
+      const uuid = 'user~sigma1510';
+      // 在途 run：已有注入事件、尚无 run-end（请求时刻的 inflight 快照应含它）
+      await h.ledger.journalInject(uuid, 'run-inflight', '在途 run 的注入事件（尚无 run-end）', 'inj-inflight');
+      // 机制信被判 busy 排队：deliver 只登记不执行（整理轮由测试稍后模拟「链跑消费」）
+      const digestText = '在途 run 排除后的整理总结。';
+      let queued: { agentId: string; inbound: string; options: Record<string, unknown> } | undefined;
+      (h.conversation as unknown as { deliver: (agentId: string, inbound: string, options?: Record<string, unknown>) => Promise<unknown> }).deliver =
+        async (agentId: string, inbound: string, options?: Record<string, unknown>) => {
+          queued = { agentId, inbound, options: options ?? {} };
+          return { kind: 'queued', handle: uuid };
+        };
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
+      void h.archive.requestArchive(uuid);
+      // 等请求行落账 + 进入等待窗
+      for (let i = 0; i < 100 && !pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 20));
+      // 在途 run 在请求后收束（settle 晚于请求——现场形态）；旧判据「任一 run endTs ≥ requestedAt」
+      // 下一轮即被骗过并落边界
+      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '在途 run 终稿', agent_id: 'sigma1510', requestId: 'reply-inflight', uuid, run: 'run-inflight' }, 'run-inflight', 'ok');
+      await new Promise((r) => setTimeout(r, 1200));
+      const early = readLedger(path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid)).rows
+        .find((r) => (r as { type?: string }).type === 'compaction');
+      expect(early).toBeUndefined(); // 在途 run 收束不得触发落边界
+      // 链跑消费排队机制信：整理轮启动并提交 digest、收束
+      expect(queued).toBeDefined();
+      const runId = 'run-' + String(queued!.options.requestId);
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'sigma1510', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.options.meta as Record<string, unknown> });
+      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '整理完成', agent_id: 'sigma1510', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'ok');
+      for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
+      const dir = path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid);
+      const after = readLedger(dir).rows;
+      const cmp = after.find((r) => (r as { type?: string }).type === 'compaction') as { boundarySeq?: number; seq?: number } | undefined;
+      const sumRow = after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined;
+      // 整理轮被等到：digest 落摘要行（旧实现：边界先落 → 整理轮看不到指令 → 无 digest）
+      expect(sumRow?.content).toBe(digestText);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe(digestText);
+      expect(cmp).toBeDefined();
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
 });

@@ -3,8 +3,9 @@
 //
 // 主线 ac-archive 服务编排半边的壳内形态（算法半边复用主线
 // ac-archive-core 纯库零改动）。cr-1189 V3（注入驱动 + 结构化提交）：
-//   · 触发检测 = 机制注册式（registerTrigger）——run 收束后遍历注册表
-//     （任一命中即触发；token 阈值为缺省注册，现行口径平移）；
+//   · 触发检测 = 机制注册式（registerTrigger）——run-end 行 durable 落盘后
+//     遍历注册表（任一命中即触发；token 阈值为缺省注册，cr-1510 钩子从
+//     after-run〔settle 前〕换到此处——见构造器注释）；
 //   · 整理轮 = 机制信经 conversation.deliver 唤醒的普通 run（请求注入
 //     行 + 机制信封；排队/steer 语义免费），终稿照常落账进会话流；
 //   · 总结提交 = session_digest 工具参数（唯一提交面——零格式门槛，
@@ -32,6 +33,7 @@ import {
   keepBudgetOf,
   replayProjection,
   replayTokensFor,
+  rowTsOf,
   replayTokensOf,
   splitForArchive,
   truncateTail,
@@ -42,7 +44,6 @@ import type { ToolCall, ToolResult } from 'ac-tools';
 import { estimateTokens } from 'ac-text-budget';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
-import type { LoopRunRequest, LoopRunResult } from 'ac-agent-loop';
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -153,23 +154,35 @@ export class ArchiveShellService extends Service {
     this.defaults = { ...DEFAULT_ARCHIVE_BUDGETS, ...options.defaults };
 
     // 触发检测（run 收束后，cr-1189 机制注册式）：非整理 run 且会话键含本
-    // agent → 遍历触发器注册表（任一命中即触发）。归属由 request.agent 守
+    // agent → 遍历触发器注册表（任一命中即触发）。归属由 payload.agent 守
     //（本壳只跑自己的 run）；会话键不再设门（cr-1458）：pair / uuid / 群键
     // 全类型会话皆有归档需求——此前的 pairIncludes 门对 uuid 恒 false，
     // 同壳任务与 singles 独立会话（已是主形态）从不进归档。
-    ctx.on('loop/after-run', (request: LoopRunRequest, result: LoopRunResult) => {
-      if (request.agent !== this.agentId) return;
-      const uuid = request.conversationId;
-      if (uuid === undefined) return;
-      if (request.runId !== undefined && request.runId.startsWith(REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
-      // 失败 run 同样进入阈值检测（2026-11-22 P1）：LLM 上下文超限后每次 run
-      // 都以 400 收束——若失败 run 不触发，归档永无入口，上下文只增不减且
-      // 不可自愈。阈值是资源事实（activeTokens 估算），与 run 成败无关；
-      // 压缩轮自身失败也有「无 digest 压缩」合法路径兜底。
+    //
+    // cr-1510 钩子换维：从 loop/after-run 改挂 ledger/event-appended 的
+    // run-end 行（durable 收束）。after-run 在 agentLoop.run() 内 emit、
+    // 早于 settleRun（终稿 + run-end 落账）与会话状态机收口——彼时触发
+    // 归档，机制信被判 busy 排队、等待窗又被刚落的上一 run-end 骗过，
+    // 边界先于整理轮落账 → 请求行被本代边界 shadow → 整理轮回放看不到
+    // 指令、按 persona 空转（mathematician~user 现场：53 步 18 分钟无
+    // digest，当天对话压走而无总结）。run-end 行落盘（cr-976 E-2）才是
+    // 「会话已收束」的 durable 事实源——与前端收敛信号同源。
+    // 排除两类机制 run-end：整理轮自身（REVIEW_RUN_PREFIX）与 compaction
+    // 切片自带的 run-end（同切片含 type='compaction' 行）——二者与会话
+    // 增长无关。失败 run（finish=error）同样进入阈值检测（2026-11-22 P1）：
+    // LLM 上下文超限后每次 run 都以 400 收束——若失败 run 不触发，归档
+    // 永无入口；阈值是资源事实，与 run 成败无关。
+    ctx.on('ledger/event-appended', (payload: { agent: string; conversationId: string; rows: Array<Record<string, unknown>> }) => {
+      if (payload.agent !== this.agentId) return;
+      const uuid = payload.conversationId;
+      if (payload.rows.some((r) => r.type === 'compaction')) return; // 压缩事件切片的 run-end 是机制标记
+      const ended = payload.rows.find((r) => r.type === 'run-end');
+      if (ended === undefined) return;
+      if (typeof ended.run === 'string' && ended.run.startsWith(REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
       void this.maybeArchive(uuid).catch((err: unknown) => {
         this.ctx.logger.warn('[archive] 触发检测失败（' + uuid + '）: ' + String(err));
       });
-    }, { description: '归档触发检测（run 收束后——机制注册式）' });
+    }, { description: '归档触发检测（run-end 行 durable 落盘后——机制注册式）' });
 
     // session_digest 工具注册（cr-1189 §2.2——工具随 archive 行装配，
     // 全 Agent 恒有）：压缩轮 pending 标记在场时接收总结（唯一提交面），
@@ -366,7 +379,11 @@ export class ArchiveShellService extends Service {
    *     非 shadowed 面待压缩边界出清；wrapper 档进回放，压缩轮复读即见指令）
    *  → ② 机制信封经 conversation.deliver 投递（plan=run/queue/steered 随机
    *     器自判——busy 时 next-turn 排队不抢用户 run；requestId 同键幂等）
-   *  → ③ 等待整理轮收束（等待窗 = 超时 + 宽限；不 abort——自然收束语义）
+   *  → ③ 等待整理轮收束（等待窗 = 超时 + 宽限；不 abort——自然收束语义）。
+   *     前提：①②③ 只在会话已 durable 收束后进入（触发钩子 = run-end 行
+   *     落盘）；手工归档经 admin 帧可能撞 busy——机制信排队、由在途 run 收束
+   *     后的链跑消费，等待窗以「请求时刻在途 run 快照」排除其在途收束的
+   *     干扰（cr-1510）
    *  → ④ 从 run 事实捞 session_digest 调用参数（digestCommits ∪ run 事实
    *     回捞）→ 捞到落摘要注入行（archive-summary，单一事实源）；没捞到
    *     = 无新总结压缩（合法态）
@@ -381,6 +398,12 @@ export class ArchiveShellService extends Service {
     this.pending.set(uuid, requestId);
     try {
       const requestedAt = Date.now();
+      // cr-1510：请求时刻的在途 run 快照（账本里已存在且未收束）——等待窗
+      // 的排除集（它们的收束不是整理轮信号，见 waitForReviewRun）
+      const inflight = new Set<string>();
+      for (const [run, rf] of readDomainFacts(this.sessionDir(uuid), this.agentId).runs) {
+        if (rf.end === undefined) inflight.add(run);
+      }
       const conv = this.ctx.get('conversation', false) as
         | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; mechanism?: boolean; budget?: number; meta?: Record<string, unknown> }): Promise<unknown> }
         | undefined;
@@ -413,7 +436,7 @@ export class ArchiveShellService extends Service {
         } catch (err: unknown) {
           this.ctx.logger.warn('[archive] 整理轮投递失败（' + uuid + '）: ' + String(err));
         }
-        await this.waitForReviewRun(uuid, runId, requestedAt);
+        await this.waitForReviewRun(uuid, runId, requestedAt, inflight);
       } else {
         this.ctx.logger.warn('[archive] conversation 服务缺席——整理不可用，直接归档（总结不动）');
       }
@@ -436,15 +459,20 @@ export class ArchiveShellService extends Service {
    * 等待整理轮收束（自然收束语义——不 abort）：等待窗 = timeoutMs + 宽限。
    * cr-1480 判据修正：不再按 `'run-' + requestId` 前缀猜 runId（busy 排队时
    * 消费方是下一个普通 run〔run-t-* 等〕，拼接名永不出现 = 必然空等 11
-   * 分钟超窗）。等待窗内 500ms 轮询 run 事实：本会话任一**收束时刻晚于
-   * requestedAt** 的 run 即视为整理轮完成窗（直达形态 = 整理轮自身 run；
-   * 排队形态 = 消费机制信的下一个 run——两者都收束于请求之后）。end 时刻
-   * 判据不依赖 run-start 事件在场（v1 journal 派生 run 常无 start——
-   * triggerCtxOf 的 endTs 过滤同款口径）。收束/超窗/异常都放行（超窗 =
-   * 兜底落边界，与原语义一致；run 若仍在途，其后落账的 digest 行属下一代
-   * 语境，回放头由边界时刻维保护不误入）。
+   * 分钟超窗）。等待窗内 500ms 轮询 run 事实：本会话任一**请求之后才启动
+   * 且已收束**的 run 即视为整理轮完成窗（直达形态 = 整理轮自身 run；
+   * 排队形态 = 消费机制信的下一个 run——两者都在请求之后起步）。收束/超窗/
+   * 异常都放行（超窗 = 兜底落边界，与原语义一致；run 若仍在途，其后落账的
+   * digest 行属下一代语境，回放头由边界时刻维保护不误入）。
+   * cr-1510 判据补维：此前只看「收束时刻 ≥ requestedAt」——请求发出时仍在
+   * 途的 run（触发钩子早于 settle，或手工归档撞 busy）其 run-end 恰在请求后
+   * 落账即被骗过，边界先于整理轮落 → 请求行被本代边界 shadow → 整理轮
+   * 看不到指令（mathematician~user 现场）。排除法：请求时刻快照账本里
+   * **已存在且未收束**的 run（inflight）——它们的收束不是整理轮的信号；
+   * 快照后新出现的 run 一经收束即完成窗（直达 = 整理轮自身；排队 = 消费
+   * 机制信的下一个 run）。
    */
-  private async waitForReviewRun(uuid: string, runId: string, requestedAt: number): Promise<void> {
+  private async waitForReviewRun(uuid: string, runId: string, requestedAt: number, inflight: ReadonlySet<string>): Promise<void> {
     const deadline = requestedAt + this.timeoutMs + REVIEW_GRACE_MS;
     const dir = this.sessionDir(uuid);
     let seenMtime = 0;
@@ -457,9 +485,9 @@ export class ArchiveShellService extends Service {
       if (mtime !== 0 && mtime !== seenMtime) {
         seenMtime = mtime;
         const facts = readDomainFacts(dir, this.agentId);
-        for (const rf of facts.runs.values()) {
-          const endTs = rf.end?.ts ?? 0;
-          if (endTs >= requestedAt) return; // 收束晚于请求 = 整理轮完成窗
+        for (const [run, rf] of facts.runs) {
+          if (inflight.has(run)) continue;
+          if ((rf.end?.ts ?? 0) >= requestedAt) return; // 请求后新 run 收束 = 整理轮完成窗
         }
       }
       await new Promise((r) => setTimeout(r, 500));
@@ -599,15 +627,6 @@ export class ArchiveShellService extends Service {
       // 这批伪行全部落到「尾部兜底」，正是上一版的病灶（带 journal 的实测
       // 复现：keep 被吃光、boundary 吃到全表、回放只剩摘要）。
       const facts = readDomainFacts(dir, this.agentId);
-      const tsOfRow = (r: LedgerRow): number | undefined => {
-        const raw = (r as unknown as Record<string, unknown>).ts;
-        if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-        if (typeof r.timestamp === 'string' && r.timestamp !== '') {
-          const parsed = Date.parse(r.timestamp);
-          return Number.isFinite(parsed) ? parsed : undefined;
-        }
-        return undefined;
-      };
       const pseudoByRun = new Map<string, LedgerRow>();
       const seqKeyByRun = new Map<string, number>();
       const tsKeyByRun = new Map<string, number>();
@@ -646,7 +665,7 @@ export class ArchiveShellService extends Service {
         else afterSeq.set(seq, [run]);
       }
       // 时刻锚（v1 run）：插到「首个时刻更晚的行」之前（无更晚行 = 表尾）
-      const rowTs = rows.map(tsOfRow);
+      const rowTs = rows.map((r) => rowTsOf(r));
       const beforeIndex = new Map<number, Array<{ run: string; ts: number }>>();
       for (const [run, ts] of tsKeyByRun) {
         let idx = rows.length;
@@ -815,8 +834,15 @@ export class ArchiveShellService extends Service {
       const rowsNow = readLedger(dir).rows;
       const genRun = requestedAt + '-compaction-' + uuid;
       const eventIdx = rowsNow.findIndex((r) => (r as unknown as Record<string, unknown>).run === genRun && String((r as unknown as Record<string, unknown>).type ?? '') === 'compaction');
+      // cr-1510：行时刻经 rowTsOf 归一（v2 事件行数字 ts / message·context 行
+      // ISO timestamp——与 replayProjection 同谓词）。此前直接 cast 原始行，
+      // deliver 写的行只有 timestamp 字串 → 时刻放行前置对其形同虚设。
       const recycleRows = rowsNow.filter((r: LedgerRow, i) => !isCompactionRow(r)
-        && rowShadowedBy(r as unknown as { seq?: number; ts?: number }, factsNow.compactions.at(-1)!, eventIdx >= 0 && i < eventIdx));
+        && rowShadowedBy(
+          { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { ts: rowTsOf(r)! } : {}) },
+          factsNow.compactions.at(-1)!,
+          eventIdx >= 0 && i < eventIdx,
+        ));
       const shadowedStock = this.estimateOf(uuid) - this.estimateOf(uuid, { activeOnly: true });
       if (shadowedStock <= keepBudgetOf(budgetsNow) * 2) return archivedOriginal.length; // 未超回收阈——只落事件（行已逻辑 shadow，回放排除）
       if (recycleRows.length === 0) return 0; // 零移出（尾部水位未越）——只滚摘要
