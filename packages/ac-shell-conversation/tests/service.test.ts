@@ -1512,6 +1512,20 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     expect(replyTargetOf({ ...base, sender: 'alpha', replyTo: 'user' }, 'alpha')).toBe('user');
   });
 
+  // cr-1517（ISSUE-44）：broadcast 抑制是通用回信判据，不是群专用——机制信
+  // （sender='host' 的分派信封）靠它免于「终稿回信 to=host 永不出箱」。
+  // cr-1441 判定 run / 本 CR 分派信封都依赖此分支，此前无直接测试锁。
+  it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方，含机制发信端）', () => {
+    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, budget: 3, to: 'alpha', payload: {} };
+    expect(replyTargetOf({ ...base, sender: 'host', payload: { broadcast: true } }, 'alpha')).toBeNull();
+    expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: true } }, 'alpha')).toBeNull();
+    // broadcast 优先于 replyTo（显式回程也不投——抑制是硬判据）
+    expect(replyTargetOf({ ...base, sender: 'user', replyTo: 'beta', payload: { broadcast: true } }, 'alpha')).toBeNull();
+    // 非 true 不抑制（严格 === true，truthy 值不误伤）
+    expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: 'yes' } }, 'alpha')).toBe('user');
+    expect(replyTargetOf({ ...base, sender: 'user', payload: {} }, 'alpha')).toBe('user');
+  });
+
   it('replayAnsweredInteractions：重放信封携 replyTo=user（终稿不回自体）', async () => {
     seedAgent('alpha');
     {

@@ -2137,6 +2137,12 @@ export class InboundService extends Service {
       // 直答不调 reply）。off 模式保留回执（判定者被回执唤醒 = 旧语义）。
       // continue 形态无 digest 声明（digest 参数仅 new/pair 形态）——按通道档位判。
       const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always';
+      // cr-1517（ISSUE-44）：notify1494 分支省了 replyTo，目标 run 终稿回信便
+      // 回落到缺省收件人 = sender('host')——邮局无 host 收信面 → 落箱永不出
+      //（实测 outbox 积 10 封 reply-inbound-dispatch-* 滞留 15h，每拍 flush 还
+      // 触发拉起拒绝）。回程已由通知信封承担（下方 requestDigest），回信纯冗余
+      // ——broadcast 抑制与 cr-1441 判定 run 同语义（replyTargetOf → null）。
+      // off 模式保留 replyTo（判定者被回执唤醒 = 旧语义），不抑制。
       await this.po.dispatch(makeEnvelope({
         uuid: input.conversationId,
         requestId: 'inbound-dispatch-' + issueRequestId(),
@@ -2147,6 +2153,7 @@ export class InboundService extends Service {
           text: input.text,
           lane: input.lane,
           placement: input.placement,
+          ...(notify1494 ? { broadcast: true } : {}),
           meta: { origin: 'inbound', inboundRequestId: requestId },
           ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyConversation: judgeEnv.conversationId } : {}),
         },
@@ -2301,6 +2308,9 @@ export class InboundService extends Service {
         payload: {
           text: dispatchText,
           ...(notify1494 ? {} : { replyConversation: origin.conversationId }),
+          // cr-1517（ISSUE-44）：同 dispatchContinue——通知信封是唯一回程时抑制
+          // 终稿回信（否则回落 sender=host 永不出箱）
+          ...(notify1494 ? { broadcast: true } : {}),
           meta: {
             origin: 'inbound',
             inboundRequestId: requestId,

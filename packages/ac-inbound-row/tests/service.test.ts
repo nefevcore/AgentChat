@@ -2237,6 +2237,51 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
     } finally { await h.dispose(); }
   });
 
+  it('cr-1517（ISSUE-44）：分派信封 broadcast 抑制随 digestMode——always/explicit 带 broadcast、off 保留 replyTo 不带', async () => {
+    type Env = { requestId: string; replyTo?: string; payload: { broadcast?: unknown; replyConversation?: unknown } };
+    const dispatchEnvsOf = (h: Awaited<ReturnType<typeof boot>>) =>
+      h.po.dispatched.filter((e) => String((e as Env).requestId).startsWith('inbound-dispatch-')) as unknown as Env[];
+    // always（缺省）：new + continue 都带 broadcast、无 replyTo/replyConversation（cr-1494 面）
+    const always = await boot({ digestMode: 'always' });
+    try {
+      always.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      await always.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
+      await always.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', lane: 'next-turn', placement: 'next-run' });
+      const envs = dispatchEnvsOf(always);
+      expect(envs).toHaveLength(2);
+      for (const env of envs) {
+        expect(env.payload.broadcast).toBe(true);
+        expect(env.replyTo).toBeUndefined();
+        expect(env.payload.replyConversation).toBeUndefined();
+      }
+    } finally { await always.dispose(); }
+    // off：回执是设计内回程——replyTo 在场、broadcast 缺席（不得把回程抑制掉）
+    const off = await boot({ digestMode: 'off' });
+    try {
+      off.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      await off.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
+      await off.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', lane: 'next-turn', placement: 'next-run' });
+      const envs = dispatchEnvsOf(off);
+      expect(envs).toHaveLength(2);
+      for (const env of envs) {
+        expect(env.payload.broadcast).toBeUndefined();
+        expect(env.replyTo).toBeDefined();
+      }
+    } finally { await off.dispose(); }
+    // explicit 档：digest:true 显式声明 → 通知信封是回程 → 同 always 抑制
+    const explicit = await boot({ digestMode: 'explicit' });
+    try {
+      explicit.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      await explicit.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', digest: true });
+      const envs = dispatchEnvsOf(explicit);
+      expect(envs).toHaveLength(1);
+      expect(envs[0]!.payload.broadcast).toBe(true);
+    } finally { await explicit.dispose(); }
+  });
+
   it('off：普通分派收束直发（无通知层——旧行为）', async () => {
     const h = await boot({ digestMode: 'off' });
     try {
