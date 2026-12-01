@@ -12,11 +12,10 @@
  *                        存在性守卫——包缺席跳过）
  *   webui/               前端静态产物（apps/ui/dist——需先
  *                        pnpm build:frontend 构建）
- *   plugins/             出厂 UI 通道产物（cr-920：build-channel 直构
- *                        packages/ac-client-ui-* 真身包 30 通道 +
- *                        packages/ac-client-theme-* 主题包（cr-936 迁 v3
- *                        形态——apps/ui/themes 旧链位已退役）——宿主 boot 播种
- *                        进 <dataRoot>/plugins；不依赖任何数据根预置态）
+ *   packages/            出厂 UI 通道包真身（cr-932 cutover：package.json +
+ *                        src node 半 + client/dist web 半，ac-client-ui-* /
+ *                        ac-client-theme-*——宿主 boot 播种进
+ *                        <dataRoot>/plugins；不依赖任何数据根预置态）
  *   row-catalog.json     行集目录（宿主/壳共享——从 apps/catalog 拷贝）
  *   profile/             基座源文档 {host,shell}.patch.yml（cr-902 批1）
  *   templates/           内置 Agent 模板配置集（ac-host-rows/templates）
@@ -132,4 +131,4 @@ if (existsSync(path.join(root, 'CHANGELOG.md'))) {
 
 if (process.platform === 'win32') rmSync(tmpDir, { recursive: true, force: true });
 console.log('[build-bundle] dist/ 就绪：', readdirSync(dist).join(', '));
-console.log('[build-bundle] 出厂通道：' + readdirSync(path.join(dist, 'plugins')).filter((n) => !n.startsWith('.')).length + ' 个（宿主 boot 播种进 dataRoot/plugins）');
+console.log('[build-bundle] 出厂通道：' + readdirSync(pkgOut).filter((n) => !n.startsWith('.')).length + ' 个（dist/packages——宿主 boot 播种进 dataRoot/plugins）');
