@@ -1,6 +1,6 @@
 {
- "scannedHead": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
- "generatedAt": "2026-12-01T03:05:05.004Z",
+ "scannedHead": "38db8fdebf74d8db49e9657a6c4442a413aae46b",
+ "generatedAt": "2026-12-01T07:37:39.076Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6938,6 +6938,11 @@
     "sha": "a1f632d9f9a5ead2c2247fa2659a1c3d3220a010",
     "date": "2026-11-26",
     "subject": "feat(webui): cr-1331 IM 视图纯净化——机制 run 终稿 origin 分流 + im 档直播过程帧抑制"
+   },
+   {
+    "sha": "d21f65230364b18b9ec94dcb51cb23776e17811e",
+    "date": "2026-12-01",
+    "subject": "fix(conversation): cr-1488 IM 视图状态卡恒显 calling——相位信号与渲染行解耦"
    }
   ],
   "1332": [
@@ -7692,6 +7697,70 @@
     "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
     "date": "2026-12-01",
     "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
+   },
+   {
+    "sha": "459993358a1002d1f35cacf30b5f6c79cd673a66",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账批次——cr-1487 行 + 投影同步"
+   }
+  ],
+  "1488": [
+   {
+    "sha": "14df5ab6c05cd1de4d2f146460c50c44fa936d6a",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账批次——cr-1488 行 + 详情归档（IM 状态卡相位旁带）"
+   },
+   {
+    "sha": "d21f65230364b18b9ec94dcb51cb23776e17811e",
+    "date": "2026-12-01",
+    "subject": "fix(conversation): cr-1488 IM 视图状态卡恒显 calling——相位信号与渲染行解耦"
+   }
+  ],
+  "1489": [
+   {
+    "sha": "e4f205b40b7992ea118f6a32548baa492e619e2c",
+    "date": "2026-12-01",
+    "subject": "fix(subagent): cr-1489 progress 四数同源 + 步末计量读面三词同等"
+   }
+  ],
+  "1490": [
+   {
+    "sha": "38db8fdebf74d8db49e9657a6c4442a413aae46b",
+    "date": "2026-12-01",
+    "subject": "chore(cr): 台账登记 cr-1490~1493"
+   },
+   {
+    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   }
+  ],
+  "1491": [
+   {
+    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   }
+  ],
+  "1492": [
+   {
+    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   }
+  ],
+  "1493": [
+   {
+    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
+   }
+  ],
+  "1494": [
+   {
+    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
    }
   ]
  }
