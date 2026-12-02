@@ -1,6 +1,6 @@
 {
- "scannedHead": "0fb542a55227734311c839c7bad9b481dd3ac2d4",
- "generatedAt": "2026-12-02T16:28:26.920Z",
+ "scannedHead": "f40d88731ec1079e2909626321bdfedb7745b267",
+ "generatedAt": "2026-12-02T23:39:24.158Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7419,6 +7419,11 @@
     "sha": "841b5af986123360d1c4615afe45ce50cd5c764d",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1455 合并投递（防连发冲垮判定会话）——同用户 1.2s 窗内多条合并为一次判定投递：合并只在投递面（每条仍独立登记配对表/通信账/幂等键，requestId 与逐条时间戳全保留），上限 5 条超出 0ms 转下一批，通道停止/重载 flush 缓冲不吞消息，userIsolation 按 openid 分桶不跨用户合并；配套 run-started 批量绑定（meta.inboundRequestIds）+ settleRun 批次收口（batchClosed，防余条挂到超时）；正文给合并判定须知（同话题合并/异话题分派/闲聊合并回复/逐条判重）；config mergeWindowMs·mergeMax（0=关闭）；+7 用例（合并/上限转批/窗口外不合并/须知在场/跨用户不合并/批次收口/单条无 batchClosed）"
+   },
+   {
+    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
+    "date": "2026-12-03",
+    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
    }
   ],
   "1456": [
@@ -8291,6 +8296,11 @@
     "sha": "dd5b3a5fbe78eabc000bb33e475bdbde5f43e035",
     "date": "2026-12-03",
     "subject": "fix(webui): cr-1538 弹层裁切根修——kit Tooltip 改 Teleport body + fixed 视口锚定（贴边翻转/水平夹紧/z 随宿主层/滚动跟随重定位），.ui-dd-menu 增 .right 右锚定变体并归一侧栏新建/工作区/头部更多三处手写 left:auto（AgentList 新建菜单 right:0 被配方 left:0 过约束压掉，右溢出 134px 被 overflow:hidden 裁）；hostZIndex 并源 kit float.ts（Select/DatePicker/OpenWithButton 三份收编）"
+   },
+   {
+    "sha": "f351c6ada222abbb3e8fa0b661186bcdc1c05d9d",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1538~1541 + cr-commits 投影同步"
    }
   ],
   "1539": [
@@ -8312,6 +8322,20 @@
     "sha": "0fb542a55227734311c839c7bad9b481dd3ac2d4",
     "date": "2026-12-03",
     "subject": "fix(conv): cr-1541 .chat-header 显式 position:relative——z-index:100 不再依赖 flex item 特例（换出 flex 列即静默丢失层级）；改前核得头部内 4 处 absolute 后代各有更近包含块，锚点零变；增 1 条契约"
+   }
+  ],
+  "1542": [
+   {
+    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
+    "date": "2026-12-03",
+    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
+   }
+  ],
+  "1543": [
+   {
+    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
+    "date": "2026-12-03",
+    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
    }
   ]
  }

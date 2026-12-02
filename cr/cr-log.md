@@ -1560,4 +1560,6 @@
 - 【cr-1539 2026-12-02 composer 弹层根修：ChatInput 五处工具栏菜单与 @ 提及弹层改 Teleport+fixed 视口锚定（脱离 composer-stack z-10 裁剪层，z 随宿主层）】
 - 【cr-1540 2026-12-03 会话头更多菜单根修：AgentHeaderActions/SingleHeaderActions 更多菜单改 Teleport+fixed 视口锚定（脱离 chat-header 裁剪链与右侧 aux 栏层），kit 增 useAnchoredMenu 定位组合式并源】
 - 【cr-1541 2026-12-03 chat-header 显式 position:relative：z-index:100 不再依赖 flex item 特例（规范上的巧合生效）】
+- 【cr-1542 2026-12-03 delivery 单轴取代 lane/placement/budget：信封投递方式收成三值 steer/queue/silent，缺省 queue；budget 连带退役，事件信封补 delivery 本体字段】
+- 【cr-1543 2026-12-03 事件投递缺省复议：restart_host/restart_shell/timer/job 四发信点改显式 steer（省一次 run 唤醒）；链跑 queue 合并消费（同组可合并条目一并注入一个 run，判据：同 user/agent 组、同 model、无 replyConversation、无 run 级记账键）】
 
