@@ -9,7 +9,7 @@
 
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue';
-import { ConfirmBody, Icon, Modal, Tooltip } from '@agentchat/webui-kit';
+import { ConfirmBody, Icon, Modal, Tooltip, useAnchoredMenu } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from './rosterAccess.ts';
 import { deleteAgent } from './rosterApi.ts';
@@ -47,7 +47,11 @@ function openSettings() {
 }
 
 // ── 更多菜单（危险操作：删除 Agent）──
+// cr-1540：菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）——
+// 原 absolute 形态被 .chat-view 裁剪且与右侧 aux 活动栏同层比序（见 SingleHeaderActions）。
 const showMoreMenu = ref(false);
+const moreTriggerRef = ref<HTMLElement>();
+const { style: moreMenuStyle } = useAnchoredMenu(showMoreMenu, moreTriggerRef, closeMoreMenu, { width: 180, align: 'right', estHeight: 60 });
 function toggleMoreMenu() {
   showMoreMenu.value = !showMoreMenu.value;
   if (showMoreMenu.value) {
@@ -96,17 +100,19 @@ async function confirmDelete() {
     <!-- 更多操作菜单（危险操作：删除 Agent；工具定义预览已移除——
          Agent 配置的插件工具面覆盖） -->
     <div class="more-menu-wrapper">
-      <button class="settings-btn" aria-label="更多操作" @click.stop="toggleMoreMenu">
+      <button ref="moreTriggerRef" class="settings-btn" aria-label="更多操作" @click.stop="toggleMoreMenu">
         <Icon name="more-horizontal" :size="18" />
       </button>
+      <Teleport to="body">
       <Transition name="dropdown">
-        <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" @click.stop>
+        <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
           <button class="dropdown-item ui-dd-opt danger" @click="askDelete">
             <Icon name="trash" :size="14" />
             删除 Agent
           </button>
         </div>
       </Transition>
+      </Teleport>
     </div>
 
     <!-- 删除确认对话框（kit ConfirmBody——cr-157 归一三份 delete-dialog 副本） -->
@@ -139,12 +145,10 @@ async function confirmDelete() {
 .settings-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* 更多菜单：容器/选项已归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt，
-   cr-157——与 Select/ChatInput/TagChoice 同语言）；此处仅留右对齐定位与
-   danger 语义着色 */
-.more-menu-wrapper { position: relative; }
-/* left:auto 必须显式复位：kit 配方 left:0 与此处的 right:0 同设时过约束
-   （LTR 下 right 被忽略 → 左锚定溢出面板右缘） */
-.more-dropdown.ui-dd-menu { left: auto; right: 0; min-width: 180px; }
+   cr-157——与 Select/ChatInput/TagChoice 同语言）；定位/宽度/右锚定全由 kit
+   useAnchoredMenu inline 给（cr-1540——cr-1538 的 .right 变体是 absolute 形态的
+   右锚定，teleport 后不再适用）；此处仅留 danger 语义着色 */
+.more-menu-wrapper { display: flex; }
 .dropdown-item.danger { color: var(--err); }
 .dropdown-item.danger:hover { background: rgba(var(--err-rgb), 0.12); color: var(--err); }
 .dropdown-enter-active, .dropdown-leave-active { transition: opacity 0.12s ease, transform 0.12s ease; }

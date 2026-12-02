@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue';
-import { ConfirmBody, Icon, Modal } from '@agentchat/webui-kit';
+import { ConfirmBody, Icon, Modal, useAnchoredMenu } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
 import type { SingleSession } from './index.ts';
@@ -70,7 +70,12 @@ async function confirmRename() {
 }
 
 // ── 更多菜单（归档独立会话）──
+// cr-1540：菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）。原
+// absolute 形态坐在 .chat-header 里——头部被 .chat-view{overflow:hidden} 裁剪、
+// 又与右侧 aux 活动栏（z-10）同层比序：贴右缘的「更多」菜单一半出屏、一半被栏盖。
 const showMoreMenu = ref(false);
+const moreTriggerRef = ref<HTMLElement>();
+const { style: moreMenuStyle } = useAnchoredMenu(showMoreMenu, moreTriggerRef, closeMoreMenu, { width: 180, align: 'right', estHeight: 100 });
 function toggleMoreMenu() {
   showMoreMenu.value = !showMoreMenu.value;
   if (showMoreMenu.value) {
@@ -109,11 +114,12 @@ async function confirmArchive() {
 <template>
   <template v-if="applicable">
     <div class="more-menu-wrapper">
-      <button class="settings-btn" aria-label="更多操作" @click.stop="toggleMoreMenu">
+      <button ref="moreTriggerRef" class="settings-btn" aria-label="更多操作" @click.stop="toggleMoreMenu">
         <Icon name="more-horizontal" :size="18" />
       </button>
+      <Teleport to="body">
       <Transition name="dropdown">
-        <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" @click.stop>
+        <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
           <button class="dropdown-item ui-dd-opt" @click="askRename">
             <Icon name="pencil" :size="14" />
             重命名会话
@@ -124,6 +130,7 @@ async function confirmArchive() {
           </button>
         </div>
       </Transition>
+      </Teleport>
     </div>
 
     <!-- 重命名会话对话框 -->
@@ -169,10 +176,9 @@ async function confirmArchive() {
 .settings-btn:hover, .settings-btn.active { background: var(--bg-surface); color: var(--text-1); }
 .settings-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* 更多菜单 */
-.more-menu-wrapper { position: relative; }
-/* 更多菜单：容器/选项面归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt，cr-329 同款）；本地仅留右锚定 */
-.more-dropdown.ui-dd-menu { left: auto; min-width: 180px; }
+/* 更多菜单：容器/选项面归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt，cr-329 同款）；
+   定位/宽度/右锚定全由 kit useAnchoredMenu inline 给（cr-1540），本地无定位规则 */
+.more-menu-wrapper { display: flex; }
 
 .dropdown-item.danger { color: var(--err); }
 .dropdown-item.danger:hover { background: rgba(var(--err-rgb), 0.12); color: var(--err); }
