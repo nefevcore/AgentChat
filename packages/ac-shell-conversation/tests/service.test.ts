@@ -1319,6 +1319,43 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       await dispose(f2);
     }
   }, 20_000);
+  // cr-1533：恢复面定义域 = 收信前快照。实锤形态——宿主见 boot.ready 即投
+  //（拉起壳的那封信），run 起步即在途标记进 inbox（cr-639）；恢复面逐封
+  // await 整轮 run，扫到该会话时标记已在盘 → 误当上代遗留重投 → steer
+  // 注入活跃 run（一条消息投两次）。快照门：快照外的 id 不重投；快照内
+  // 的上代遗留（另一会话 busy 排队信）仍恢复续跑。
+  it('recoverPendingInbox：快照门——本代在途标记不重投，上代遗留信仍恢复', async () => {
+    seedAgent('alpha');
+    // 跨代 fixture：第一代直接落两封上代遗留信（plan=queue 落 inbox durable
+    // 的跨代等价物）——conv-q（待恢复）与 conv-r（对照：本代在途标记）
+    const { ctx, fibers } = await bootTree('alpha');
+    try {
+      const ledger = ctx.get('ledger', false) as unknown as { inboxStore(uuid: string, env: unknown): void };
+      ledger.inboxStore('conv-q', makeEnvelope({ uuid: 'conv-q', requestId: 'q1', sender: 'user', to: 'alpha', payload: { text: '上代遗留信' } }));
+      ledger.inboxStore('conv-r', makeEnvelope({ uuid: 'conv-r', requestId: 'r1', sender: 'user', to: 'alpha', payload: { text: '本代在途标记' } }));
+    } finally {
+      await dispose(fibers);
+    }
+    const { fibers: f2, conv: conv2 } = await bootTree('alpha');
+    try {
+      // 本代收信：快照后到达 → 起 run + 在途标记（conv-r 的 r1 已在盘——
+      // 模拟「扫描到达前实时路径已写标记」）
+      const live = msg('conv-r', 'r1', '本代在途标记');
+      const running = conv2.receiveEnvelope(live, { fresh: true });
+      const n = await conv2.recoverPendingInbox(new Set(['q1']));
+      expect(n).toBe(1); // 只恢复快照内的上代遗留
+      await running;
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-r'));
+      // 入站行恰一份（发言行形态 role:agent、归属 sender）、journal 无 inject 行
+      //（steer 注入 = 同一消息双喂，物化为 journal-inject 行）
+      expect(rows.filter((r) => r.requestId === 'r1' && r.role === 'agent' && r.agent_id === 'user').length).toBe(1);
+      expect(readJournal(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-r')).some((l) => l.type === 'journal-inject')).toBe(false);
+      const q = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-q')).rows;
+      expect(q.some((r) => r.agent_id === 'alpha' && r.content === '[回复 上代遗留信]')).toBe(true);
+    } finally {
+      await dispose(f2);
+    }
+  }, 20_000);
   // cr-666（leftovers C2）：crash 窗口「只落账未执行」的入站信——无 run 轨迹、
   // 不在队列/收件箱 → reconcileUndelivered 确定性补投；有轨迹/在途则不动。
   it('reconcileUndelivered：末段无 run 轨迹的入站行补投；有终稿/在途不动', async () => {

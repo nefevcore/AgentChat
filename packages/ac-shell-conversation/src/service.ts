@@ -1303,8 +1303,16 @@ export class ConversationService extends Service {
    * 此前无恢复面：pending inbox 只阻止 idle-exit，无人消费 = 死信。
    * 逐封串行（每封可能是整轮 run）；信封损坏跳过（fail-soft——恢复面
    * 不得因单封坏信拒绝整域续跑）。返回恢复封数。
+   *
+   * 定义域 = 上代遗留面（cr-1533）：pending 入参 = boot 收信前拍下的 inbox
+   * 快照 id 集，只重投快照内的信。此前按盘面实时枚举——与实时收信并发：
+   * 宿主见 boot.ready 即投（拉起壳的那封信起 run 即打在途标记进 inbox，
+   * cr-639），恢复面逐封 await 整轮 run 扫到该会话时标记已在盘 → 当作
+   * 上代遗留重投 → 忙 → steer 注入活跃 run，终稿被改写成重复提示
+   *（admin 判定会话实锤：一条 QQ 消息投两次）。快照后出现的行必是本代
+   * 自己写的（在途标记 / busy 排队 / steer 转投），不归恢复面。
    */
-  async recoverPendingInbox(): Promise<number> {
+  async recoverPendingInbox(pending?: ReadonlySet<string>): Promise<number> {
     // 会话根并集（cr-1380 A2）：sessions/ + delegations/——委派方视角的 inbox 同样要恢复
     const uuids: string[] = [];
     for (const root of this.ctx.ledger.sessionRoots()) {
@@ -1315,7 +1323,7 @@ export class ConversationService extends Service {
       const inboxDir = path.join(this.ctx.ledger.sessionDirOf(uuid), 'inbox');
       let ids: string[] = [];
       try { ids = readdirSync(inboxDir).filter((n: string) => n.endsWith('.json')).map((n: string) => n.slice(0, -5)); } catch { continue; }
-      for (const id of ids) {
+      for (const id of (pending === undefined ? ids : ids.filter((id) => pending.has(id)))) {
         const env = this.ctx.ledger.inboxRead(uuid, id) as AnyEnvelope | null; // 话语 / 事件两形（cr-1520：事件排队也 durable）
         if (env === null || typeof env.requestId !== 'string') continue;
         // 续跑分支（cr-667，A1）：run 有步行且无 settled → 原地续跑（前缀重建、

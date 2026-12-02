@@ -90,6 +90,30 @@ function ledgerHasPendingInbox(ledger: { inboxList(uuid: string): unknown[] } & 
   return false;
 }
 
+/** 收信前 inbox 快照（cr-1533 恢复面定义域）：会话根全集中已存在的
+ * inbox 信 id 集——这些是上代遗留（本代尚未收信，盘上的一切都不是本代
+ * 写的）。恢复面只重投快照内的信；快照后出现的行 = 本代在途标记 /
+ * busy 排队 / steer 转投，不归恢复面（boot 时序：listen 之前拍）。 */
+function inboxIdsSnapshot(ctx: Context): ReadonlySet<string> {
+  const out = new Set<string>();
+  const ledger = ctx.get('ledger', false) as
+    | { sessionRoots?: () => string[] }
+    | undefined;
+  const roots = ledger?.sessionRoots?.();
+  if (roots === undefined) return out;
+  for (const root of roots) {
+    let uuids: string[] = [];
+    try { uuids = fs.readdirSync(root); } catch { continue; }
+    for (const uuid of uuids) {
+      const inboxDir = path.join(root, uuid, 'inbox');
+      let names: string[] = [];
+      try { names = fs.readdirSync(inboxDir); } catch { continue; }
+      for (const name of names) if (name.endsWith('.json')) out.add(name.slice(0, -5));
+    }
+  }
+  return out;
+}
+
 // —— argv 契约 ——
 
 export interface ShellBootArgs {
@@ -1271,13 +1295,17 @@ export async function bootShell(
   // 死于 mid-run 的未闭合 run 不回写，读侧（fold）合成 run-end(interrupted)
   // 投影）。pending inbox 重投——已落账未消费的信（排队/steer 落空/安全
   // 重启回队）经标准收信链续跑（此前 pending inbox 只阻止 idle-exit、
-  // 无人消费 = 死信）。fire-and-forget：恢复 run 走正常事件面，不阻塞
-  // boot 返回。
+  // 无人消费 = 死信）。定义域 = 收信前 inbox 快照（cr-1533：盘面实时
+  // 枚举与本代实时收信并发，会把本代刚打上的在途标记当上代遗留重投
+  // → steer 注入活跃 run；快照后出现的行必是本代自己写的）。快照在
+  // server.listen 之前拍——listen 后宿主即可投递。fire-and-forget：恢复
+  // run 走正常事件面，不阻塞 boot 返回。
+  const inboxSnapshot = inboxIdsSnapshot(ctx);
   const convSvc = ctx.get('conversation', false) as
-    | { recoverPendingInbox?(): Promise<number>; reconcileUndelivered?(): Promise<number>; replayAnsweredInteractions?(): Promise<number>; receiveEnvelope?(env: unknown, ack: { fresh: boolean }): Promise<unknown> }
+    | { recoverPendingInbox?(pending?: ReadonlySet<string>): Promise<number>; reconcileUndelivered?(): Promise<number>; replayAnsweredInteractions?(): Promise<number>; receiveEnvelope?(env: unknown, ack: { fresh: boolean }): Promise<unknown> }
     | undefined;
   const inboxRecovery: Promise<void> = convSvc?.recoverPendingInbox !== undefined
-    ? convSvc.recoverPendingInbox()
+    ? convSvc.recoverPendingInbox(inboxSnapshot)
         .catch((err: unknown) => {
           process.stderr.write('[shell] inbox 恢复面失败：' + String(err) + '\n');
           return 0;
