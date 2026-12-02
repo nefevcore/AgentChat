@@ -17,7 +17,7 @@ import type { SingleSession } from 'ac-client-ui-singles/client';
 // fail-loud；对拍防线住 singles 侧 draft-single.test.ts（静态读源对拍内联副本）。
 const PENDING_SINGLE_ID = '__pending__';
 import { singleDialog } from './feed.ts';
-import { Avatar, BusyRing, Chip, Icon, Tooltip, toastError } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Chip, Icon, Tooltip, toastError, hostZIndex } from '@agentchat/webui-kit';
 import { uploadFile, browseDirs, type BrowseDirsResult } from './fileApi.ts';
 import { chatPresence } from './chatOps.ts';
 import { parkDraft, takeDraft } from './draftParking.ts';
@@ -288,6 +288,61 @@ function closeMenus(except?: 'agent' | 'model' | 'toolmode' | 'experimental') {
   if (except !== 'toolmode') toolModeMenuOpen.value = false;
   if (except !== 'experimental') { experimentalMenuOpen.value = false; experimentalPanel.value = 'root'; }
 }
+
+// ── composer 下拉浮层（cr-1539）：Teleport 到 body + fixed 视口锚定 ──
+// absolute 形态坐在 .composer-stack（z-index:10）里向上弹进消息区——同层
+// 内 z-index 60..300 只在 composer 栈内比序，消息区的「回到底部」按钮（z-50）
+// / 吸顶思维链栏（z-5 以下）等任何定位元素都能压住它；栈自身又有 overflow
+// 裁剪链。与 kit Select（cr-175/184）同款裁决：浮层脱离裁剪上下文，在 body
+// 层按宿主 z + 1 比序。定位由触发按钮 rect 决定：向上弹（composer 区菜单
+// 恒向上——向下越屏底），下方空间不足翻向下；左右夹紧视口。
+const menuFloat = ref<{ x: number; y: number; down: boolean; z: number } | null>(null);
+
+/** fresh 顶行根（多根 fragment 之一——与 cardEl 是兄弟，触发器查询须覆盖两根） */
+const freshRowEl = ref<HTMLElement>();
+
+/** 当前打开的菜单对应的触发按钮（open 态钮 = 唯一；fresh 顶行与工具栏同规则） */
+function activeMenuTrigger(): HTMLElement | null {
+  return freshRowEl.value?.querySelector<HTMLElement>('.select-btn.open')
+    ?? cardEl.value?.querySelector<HTMLElement>('.select-btn.open')
+    ?? null;
+}
+
+function placeMenuFloat(): void {
+  const tr = activeMenuTrigger()?.getBoundingClientRect();
+  if (!tr) { menuFloat.value = null; return; }
+  // composer 区菜单恒向上弹（原 .up 语义：向下越屏底）；仅当上方连最小高度都
+  // 放不下且下方更宽裕时才翻向下（窄屏/fresh 居中卡顶部贴边的极端情形）
+  const est = Math.min(420, window.innerHeight - 16);
+  const above = tr.top - 8, below = window.innerHeight - tr.bottom - 8;
+  const down = above < 160 && below > above;
+  const left = Math.max(8, Math.min(tr.left, window.innerWidth - 260 - 8));
+  const zHost = freshRowEl.value?.querySelector('.select-btn.open') ? freshRowEl.value : cardEl.value;
+  menuFloat.value = { x: left, y: down ? tr.bottom + 6 : tr.top - 6, down, z: hostZIndex(zHost) };
+}
+
+/** 浮层 fixed 定位样式（down 用 top 锚、up 用 bottom 锚距视口底换算——Select 同款） */
+const menuFloatStyle = computed(() => {
+  const p = menuFloat.value;
+  if (!p) return { visibility: 'hidden' as const };
+  const z = { zIndex: String(p.z) };
+  // 向上：底缘钉在触发器上方（bottom 锚——菜单向上生长，maxHeight 限幅不越视口顶）。
+  // 两向都显式写 top/bottom：kit .ui-dd-menu:not(.up) 配方给 top:calc(100%+6px)
+  // ——不压掉会与 bottom 同设过约束（菜单被拉成 10px 高、选项溢出不可点）。
+  const maxH = p.down ? window.innerHeight - p.y - 8 : p.y - 8;
+  const common = { position: 'fixed' as const, ...z, left: p.x + 'px', maxHeight: Math.max(160, maxH) + 'px' };
+  return p.down
+    ? { ...common, top: p.y + 'px', bottom: 'auto' }
+    : { ...common, top: 'auto', bottom: (window.innerHeight - p.y) + 'px' };
+});
+
+/** 菜单开合后定位（open 态变化 → nextTick 实测触发器） */
+watch([agentMenuOpen, modelMenuOpen, toolModeMenuOpen, experimentalMenuOpen], async () => {
+  const open = agentMenuOpen.value || modelMenuOpen.value || toolModeMenuOpen.value || experimentalMenuOpen.value;
+  if (!open) { menuFloat.value = null; return; }
+  await nextTick();
+  placeMenuFloat();
+}, { flush: 'post' });
 
 /** fresh 顶行菜单开合（工作区/预设直开对应二级；单开原则经 closeMenus） */
 function openFreshMenu(panel: 'ws' | 'agent') {
@@ -887,13 +942,34 @@ function onPaste(e: ClipboardEvent): boolean {
   return true;
 }
 
+/** 显示期滚动/resize：浮层跟随触发器重定位（单帧合并；触发器离场即关层） */
+let menuFloatRaf = 0;
+function onMenuViewportChange() {
+  if (menuFloatRaf !== 0) return;
+  menuFloatRaf = requestAnimationFrame(() => {
+    menuFloatRaf = 0;
+    if (mention.value) placeMention();
+    if (!menuFloat.value) return;
+    const tr = activeMenuTrigger()?.getBoundingClientRect();
+    if (!tr || (tr.width === 0 && tr.height === 0)) { closeMenus(); return; }
+    placeMenuFloat();
+  });
+}
+
 onMounted(() => {
   document.addEventListener('click', onDocClick);
+  window.addEventListener('scroll', onMenuViewportChange, true);
+  window.addEventListener('resize', onMenuViewportChange);
   // 预载池数据 + 探测无缓存连接：未配置警示态挂载即可见且自动结算
   // （删除连接后无需打开菜单即翻警示；失败静默——不可选不显示）
   void loadPools().then(() => ensureDiscovered());
 });
-onUnmounted(() => document.removeEventListener('click', onDocClick));
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick);
+  window.removeEventListener('scroll', onMenuViewportChange, true);
+  window.removeEventListener('resize', onMenuViewportChange);
+  if (menuFloatRaf !== 0) cancelAnimationFrame(menuFloatRaf);
+});
 
 /**
  * 发送前置（cr-1093 消息边界生效）：草稿物化拿真实会话键 → 表单脏值一次
@@ -1063,6 +1139,51 @@ function closeMention(): void {
   mention.value = null;
   mentionActiveKey.value = null;
 }
+
+/** @ 提及弹层 fixed 坐标（cr-1539 Teleport）：以输入卡为锚——左缘对齐、顶缘上方
+ *  8px；卡片上方放不下时翻到下方。宽度随卡（fresh 居中卡亦然），上限视口。 */
+const mentionPos = ref<{ left: number; anchorY: number; width: number; down: boolean; z: number } | null>(null);
+
+function placeMention(): void {
+  const card = cardEl.value;
+  if (!card || !mention.value) { mentionPos.value = null; return; }
+  const cr = card.getBoundingClientRect();
+  const est = 320; // 弹层估高（max-height 随下方可用空间收缩）
+  const below = window.innerHeight - cr.bottom;
+  const down = cr.top - 8 < est && below >= est;
+  mentionPos.value = {
+    left: Math.max(8, cr.left),
+    width: Math.min(cr.width, window.innerWidth - 16),
+    // anchorY = 锚边：向上 = 卡顶；向下 = 卡底
+    anchorY: down ? cr.bottom : cr.top,
+    down,
+    z: hostZIndex(card),
+  };
+}
+
+const mentionStyle = computed(() => {
+  const p = mentionPos.value;
+  if (!p) return { visibility: 'hidden' as const };
+  // 向上：底缘钉在输入卡顶上方（bottom 锚，向上生长）；向下：top 锚。
+  // 两向显式写 top/bottom——防与 kit/旧配方的 top 同设过约束。
+  const room = p.down ? window.innerHeight - p.anchorY - 8 : p.anchorY - 8;
+  const common = {
+    position: 'fixed' as const,
+    left: p.left + 'px',
+    width: p.width + 'px',
+    zIndex: String(p.z),
+    maxHeight: 'min(' + Math.max(160, room) + 'px, 50vh)',
+  };
+  return p.down
+    ? { ...common, top: (p.anchorY + 8) + 'px', bottom: 'auto' }
+    : { ...common, top: 'auto', bottom: (window.innerHeight - p.anchorY + 8) + 'px' };
+});
+
+watch(mention, async (m) => {
+  if (!m) { mentionPos.value = null; return; }
+  await nextTick();
+  placeMention();
+}, { flush: 'post' });
 
 /** 输入/点击/方向键后重算触发态（v-model 已同步 inputText；caret 从元素读）。
  *  IME 组合输入期（选字）跳过重算——中间态拼音不参与触发判定。 */
@@ -1418,7 +1539,7 @@ function onThumbError(i: number) {
   <!-- 新会话开场选择行（fresh，多根 fragment 第一根）：移出输入卡——
        独立成行、靠左对齐（输入卡保持自身布局不受影响）。两项均为开场
        身份设定（开始会话即固化：工作区不可再改、预设显示在会话头） -->
-  <div v-if="fresh && single" class="fresh-setup-row">
+  <div v-if="fresh && single" ref="freshRowEl" class="fresh-setup-row">
     <!-- 工作区选择（开场身份之一：开始会话即固化，不可再改）。菜单直开
          工作区二级列表（复用 agentMenuOpen/agentPanel 状态——fresh 模式
          下常规身份组隐藏，单开不冲突；选择即 PATCH 生效） -->
@@ -1434,8 +1555,9 @@ function onThumbError(i: number) {
           <span class="select-text">{{ wsLabel }}</span>
           <Icon name="chevron-down" :size="14" class="chevron" :class="{ open: agentMenuOpen && agentPanel === 'ws' }" />
         </button>
+        <Teleport to="body">
         <Transition name="menu-fade">
-          <div v-if="agentMenuOpen && agentPanel === 'ws'" class="ui-dd-menu up" @click.stop>
+          <div v-if="agentMenuOpen && agentPanel === 'ws'" class="ui-dd-menu composer-menu" :style="menuFloatStyle" @click.stop>
             <button type="button" class="ui-dd-opt ui-dd-opt--2line" :class="{ 'is-selected': !selWorkspace }" @click="selectWorkspace('')" title="会话不挂任何工作区">
               <span class="ui-dd-opt-icon"><Icon name="folder-open" :size="16" /></span>
               <span class="ui-dd-opt-body">
@@ -1458,6 +1580,7 @@ function onThumbError(i: number) {
             </button>
           </div>
         </Transition>
+        </Teleport>
       </div>
       <!-- 预设模式选择（开场身份之二：首条消息后锁定，身份显示在会话头） -->
       <div class="ui-dd">
@@ -1473,8 +1596,9 @@ function onThumbError(i: number) {
           <span class="select-text">{{ agentName }}</span>
           <Icon name="chevron-down" :size="14" class="chevron" :class="{ open: agentMenuOpen && agentPanel === 'agent' }" />
         </button>
+        <Teleport to="body">
         <Transition name="menu-fade">
-          <div v-if="agentMenuOpen && agentPanel === 'agent'" class="ui-dd-menu up" @click.stop>
+          <div v-if="agentMenuOpen && agentPanel === 'agent'" class="ui-dd-menu composer-menu" :style="menuFloatStyle" @click.stop>
             <button
               type="button" class="ui-dd-opt ui-dd-opt--2line"
               :class="{ 'is-selected': !selAgent, 'is-disabled': sessionLocked }"
@@ -1518,6 +1642,7 @@ function onThumbError(i: number) {
             </button>
           </div>
         </Transition>
+        </Teleport>
       </div>
     </div>
 
@@ -1549,9 +1674,13 @@ function onThumbError(i: number) {
       <span>程序化模式预设已退役，本会话无法续聊（历史保留只读）。请开新会话，并在输入框下方工具栏选择「程序化」工具使用模式。</span>
     </div>
 
-    <!-- 快捷输入弹层（/ 命令与技能、@ 引用；触发检测见 utils/mention.ts） -->
+    <!-- 快捷输入弹层（/ 命令与技能、@ 引用；触发检测见 utils/mention.ts）。
+         cr-1539：Teleport body + fixed 视口锚定（原 absolute 坐在 composer 栈
+         内向上弹，被消息区 z-50 元素压住且受裁剪链约束） -->
+    <Teleport to="body">
     <InputMention
       v-if="mention"
+      :style="mentionStyle"
       :groups="mentionGroups"
       :active-key="mentionActiveKey"
       :cwd="mention.kind === 'at' ? (fileBrowse?.path || '') : undefined"
@@ -1563,6 +1692,7 @@ function onThumbError(i: number) {
       @hover="(key: string) => (mentionActiveKey = key)"
       @navigate="(path: string) => void navigateFiles(path)"
     />
+    </Teleport>
 
     <!-- 输入区：PromptEditor（tiptap 单层渲染——文字与 token 药丸同 DOM，
          错位在结构上不可能；键盘协议/文件粘贴/mention 活动经 props 委托）。
@@ -1604,8 +1734,9 @@ function onThumbError(i: number) {
             <span class="select-text">{{ selModel || (noModels ? '未配置模型' : '模型') }}</span>
             <Icon name="chevron-down" :size="14" class="chevron" :class="{ open: modelMenuOpen }" />
           </button>
+          <Teleport to="body">
           <Transition name="menu-fade">
-            <div v-if="modelMenuOpen" class="ui-dd-menu up" @click.stop>
+            <div v-if="modelMenuOpen" class="ui-dd-menu composer-menu" :style="menuFloatStyle" @click.stop>
               <!-- 一级：设置项列表 -->
               <template v-if="modelPanel === 'root'">
                 <button
@@ -1691,6 +1822,7 @@ function onThumbError(i: number) {
               </template>
             </div>
           </Transition>
+          </Teleport>
         </div>
 
         <!--（cr-1082：快捷提权选档按钮随 access 轴退役——会话级预授权
@@ -1712,8 +1844,9 @@ function onThumbError(i: number) {
             <span class="select-text">{{ toolModeBtn.label }}</span>
             <Icon name="chevron-down" :size="14" class="chevron" :class="{ open: toolModeMenuOpen }" />
           </button>
+          <Teleport to="body">
           <Transition name="menu-fade">
-            <div v-if="toolModeMenuOpen" class="ui-dd-menu up" @click.stop>
+            <div v-if="toolModeMenuOpen" class="ui-dd-menu composer-menu" :style="menuFloatStyle" @click.stop>
               <button
                 v-for="opt in TOOL_MODE_OPTIONS" :key="String(opt.value)" type="button"
                 class="ui-dd-opt ui-dd-opt--2line" :class="{ 'is-selected': toolMode === opt.value, 'is-disabled': opt.disabled }"
@@ -1730,6 +1863,7 @@ function onThumbError(i: number) {
               </button>
             </div>
           </Transition>
+          </Teleport>
         </div>
 
         <!-- 实验性功能（两级菜单）：一级 = 实验项入口列表（内置「浏览器使用」
@@ -1748,8 +1882,9 @@ function onThumbError(i: number) {
             <span class="select-text">实验性{{ browserTier === 'disabled' ? '·浏览器已禁用' : '' }}</span>
             <Icon name="chevron-down" :size="14" class="chevron" :class="{ open: experimentalMenuOpen }" />
           </button>
+          <Teleport to="body">
           <Transition name="menu-fade">
-            <div v-if="experimentalMenuOpen" class="ui-dd-menu up" @click.stop>
+            <div v-if="experimentalMenuOpen" class="ui-dd-menu composer-menu" :style="menuFloatStyle" @click.stop>
               <!-- 一级：实验项入口（目录驱动——browserTier 内置 + 注册扩展键） -->
               <template v-if="experimentalPanel === 'root'">
                 <button type="button" class="ui-dd-opt ui-dd-opt--2line" @click="experimentalPanel = 'browserTier'">
@@ -1822,6 +1957,7 @@ function onThumbError(i: number) {
               </template>
             </div>
           </Transition>
+          </Teleport>
         </div>
       </div>
 
@@ -2072,8 +2208,11 @@ html.dark .select-btn.open { background: var(--role-selected-bg); }
 
 /* composer 工具栏菜单宽（cr-202）：旧 dd-menu 迁 kit 配方后为内容收缩宽
    （提权菜单实测 160px 下限、模型二级 192px），同排菜单宽窄跳变且装不下
-   provider@model 长名。统一底宽 260px、上限随视口（kit 配方 420px 上限保持）。 */
-.chat-input .ui-dd-menu { min-width: 260px; }
+   provider@model 长名。统一底宽 260px、上限随视口（kit 配方 420px 上限保持）。
+   cr-1539：菜单 Teleport 到 body 后不再是 .chat-input 后代，经 .composer-menu
+   类名定位（teleport 内的根元素仍带本组件 scopeId，scoped 规则照常命中；
+   失效的只是祖先选择器）。 */
+.composer-menu.ui-dd-menu { min-width: 260px; }
 
 /* ---- 图标按钮（附件 / 发送）---- */
 .icon-btn {

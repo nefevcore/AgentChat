@@ -1,7 +1,9 @@
 <!-- InputMention.vue —— 输入框快捷输入弹层（/ 命令与技能、@ 引用）
   纯展示组件：数据/过滤/键盘由 ChatInput 持有（active 以 item.key 同步），
   这里只渲染分组列表 + 文件区导航头（@ 模式：当前目录 / 上级 / 位置快跳）。
-  行用 @mousedown.prevent 保持 textarea 焦点（点击选择不闪 blur）。 -->
+  行用 @mousedown.prevent 保持 textarea 焦点（点击选择不闪 blur）。
+  定位由宿主 ChatInput 给（cr-1539：Teleport body + fixed 以输入卡为锚——脱离
+  composer 栈的裁剪链与 z-10 层）；本件不再自定位。 -->
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
 import { Icon } from '@agentchat/webui-kit';
@@ -137,11 +139,9 @@ const itemCount = computed(() => props.groups.reduce((n, g) => n + g.items.lengt
 </template>
 
 <style scoped>
+/* 定位（cr-1539）：宿主 ChatInput Teleport 到 body 并 inline 给 fixed 坐标
+   （以输入卡为锚）；本处不再自定位——留 z-index 兜底（inline zIndex 覆盖）。 */
 .im-pop {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  width: min(440px, 100%);
   background: var(--bg-raised, var(--bg-base));
   border: 1px solid var(--line, var(--line));
   border-radius: 10px;
