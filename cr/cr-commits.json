@@ -1,6 +1,6 @@
 {
- "scannedHead": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
- "generatedAt": "2026-12-01T23:59:51.649Z",
+ "scannedHead": "48ec3809031408577fbda2f67209da01ee29fcbd",
+ "generatedAt": "2026-12-02T01:00:06.055Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8011,6 +8011,11 @@
     "sha": "8b690a2f8533987430a81aaa716d9490a3a690e3",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1513~1516 + cr-commits 投影同步"
+   },
+   {
+    "sha": "4d114b86f4b52b64bd66f03d8a5075a909cd869e",
+    "date": "2026-12-02",
+    "subject": "chore(cr): cr-1513~1518 归属纠正为 __creator__（原误记 admin）"
    }
   ],
   "1514": [
@@ -8049,6 +8054,11 @@
     "sha": "5440728e03f2658d4cf0c652e7eb881418157ea7",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1517 + cr-commits 投影同步"
+   },
+   {
+    "sha": "87a944351187c24e237c1562f1887a42206e5559",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1518（cr-1517 标 drop）+ cr-commits 投影同步"
    }
   ],
   "1518": [
@@ -8056,6 +8066,23 @@
     "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
     "date": "2026-12-02",
     "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
+   },
+   {
+    "sha": "e873575c103cb99aaed311fca03bd6fa5791ea21",
+    "date": "2026-12-02",
+    "subject": "chore(deps): ac-inbound-row 补 ac-conv-keys workspace 依赖（cr-1518）"
+   },
+   {
+    "sha": "87a944351187c24e237c1562f1887a42206e5559",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1518（cr-1517 标 drop）+ cr-commits 投影同步"
+   }
+  ],
+  "1520": [
+   {
+    "sha": "48ec3809031408577fbda2f67209da01ee29fcbd",
+    "date": "2026-12-02",
+    "subject": "docs(platform): cr-1520 信封分形实施计划——话语/事件信封类型分离、sender 硬闸、receipt 删除"
    }
   ]
  }

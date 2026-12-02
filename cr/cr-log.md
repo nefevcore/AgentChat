@@ -1537,4 +1537,6 @@
 - 【cr-1516 2026-12-01 数据根分层契约补录 index/ screenshots/ reception/ mcp.json（平台写者在册、契约与 doctor 清单漏列——boot 每次 5 条未知项刷屏）】
 - 【cr-1517 2026-12-02 ISSUE-44 inbound 分派信封补 broadcast 抑制——cr-1494 省 replyTo 后终稿回信回落 sender(host) 永不出箱】
 - 【cr-1518 2026-12-02 根修 inbound 行 sender:host 伪造（5 处 kind:message）→ sender:event 机制信（规约 3）；isMechanismEndpointId 认 event；撤 cr-1517 broadcast 胶布】
+- 【cr-1519 2026-12-02 fix(session): cr-1511 步摘要档截断终稿正文——summary 末步 content 全量保留】
+- 【cr-1520 2026-12-02 信封分形实施计划：话语信封（sender 硬闸端点词形）与事件信封（EventEnvelope，无 sender，origin 因果）类型分离；receipt 删除迁服务帧 response；机制发信点迁移与豁免面清理】
 
