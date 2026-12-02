@@ -19,7 +19,7 @@ import InjectCardHost from './Message/InjectCardHost.vue';
 const props = defineProps<{
   /** 渲染管线产物（useTurnDisplayItems） */
   items: DisplayItem[];
-  /** 消息总数（空态 gate；滚动信号之一） */
+  /** 消息总数（空态 gate） */
   messageCount: number;
   /** 流式尾部长度（滚动跟随信号——流式期间不判「用户上翻」） */
   streamingTailLen: number;
@@ -65,11 +65,13 @@ const wrapperStyle = computed(() =>
   props.bottomInset > 0 ? { paddingBottom: `${props.bottomInset}px` } : undefined,
 );
 
-// ── 滚动外壳（统一四形态；signal = 消息数 + 流式尾长）──
+// ── 滚动外壳（统一四形态；signal = 渲染条目数 + 流式尾长——条目粒度
+// 对「新增矮卡」敏感，原始消息数不敏感：step 行挂进既有轮次，消息数与
+// 尾长都不变（cr-1537））──
 const shell = useChatShell({
   container: messagesContainer,
   onTopThreshold: () => props.onTopThreshold(),
-  signal: () => [props.messageCount, props.streamingTailLen] as const,
+  signal: () => [props.items.length, props.streamingTailLen] as const,
 });
 const isUserScrolledUp = computed(() => shell.isUserScrolledUp.value);
 

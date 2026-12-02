@@ -75,7 +75,7 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     scope.stop();
   });
 
-  it('整卡上屏 → 切入缓动段平滑揭示（不瞬跳），多帧后收敛贴底', async () => {
+  it('引擎未启动时整卡上屏 → 冷启动段缓动揭示（不瞬跳），多帧后收敛贴底', async () => {
     const el = makeEl(1000);
     el.scrollTop = 600;
     const signal = ref<readonly [number, number]>([0, 0]);
@@ -89,6 +89,41 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     expect(first).toBeLessThan(1100); // 缓动首拍：未瞬跳到底
     await frames(40); // ~3τ（240ms）+ 兜底
     expect(el.scrollTop).toBe(1100); // 收敛贴底
+    scope.stop();
+  });
+
+  it('整卡上屏（引擎静默后的冷启动段）→ 切入缓动段平滑揭示（不瞬跳），多帧后收敛贴底', async () => {
+    const el = makeEl(1000);
+    el.scrollTop = 600;
+    const signal = ref<readonly [number, number]>([0, 0]);
+    const { scope } = mount(el, signal);
+    el.setContent(1500); // +500px 整卡（> SNAP_ABSORB_MAX 48）
+    signal.value = [2, 2];
+    await nextFrame(); // watch → 登记 scroll 任务
+    await nextFrame(); // ensureFollow → 首拍执行
+    const first = el.scrollTop;
+    expect(first).toBeGreaterThan(600);
+    expect(first).toBeLessThan(1100); // 缓动首拍：未瞬跳到底
+    await frames(40); // ~3τ（240ms）+ 兜底
+    expect(el.scrollTop).toBe(1100); // 收敛贴底
+    scope.stop();
+  });
+
+  it('连续生长流中的整卡上屏（cr-1537）→ 直接贴底，不切缓动（矮卡不再被吞）', async () => {
+    const el = makeEl(1000);
+    el.scrollTop = 600;
+    const signal = ref<readonly [number, number]>([0, 0]);
+    const { scope } = mount(el, signal);
+    // 先来一段流式小增量，让引擎进入活动窗
+    el.setContent(1010);
+    signal.value = [1, 1];
+    await frames(4);
+    expect(el.scrollTop).toBe(610);
+    // 活动窗内整卡上屏（+500）→ 直接贴底
+    el.setContent(1510);
+    signal.value = [2, 2];
+    await frames(3);
+    expect(el.scrollTop).toBe(1110); // 瞬达，不缓动
     scope.stop();
   });
 

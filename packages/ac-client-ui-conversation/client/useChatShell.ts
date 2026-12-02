@@ -26,7 +26,11 @@ interface ChatShellOptions {
   container: Ref<HTMLElement | undefined>;
   /** 滚动到顶部阈值时回调（调用方按 direct/group 触发历史加载） */
   onTopThreshold: () => void;
-  /** 数据变化信号：[消息总数, 流式尾部长度]，变化时若非用户上翻则自动滚底 */
+  /** 数据变化信号：[渲染条目数, 流式尾部长度]，变化时若非用户上翻则自动滚底。
+   *  首项 = TranscriptList items 数（turn/event/inject 条目粒度），而非原始
+   *  消息数：工具卡/思考栏等 step 行是挂进既有轮次渲染的——消息数不变、
+   *  流式尾长也不变（非流式行无正文），原始消息数对「新增矮卡」零响应
+   *  （cr-1537：折叠思考栏上屏不滚底的根因之一）。 */
   signal: () => readonly [number, number];
 }
 
@@ -54,6 +58,13 @@ const USER_DELTA_EPS = 2;
  *  的最小高度也远超两行文本），转 rAF 缓动揭示——贴底态瞬跳整卡高度是
  *  与发送/回到底部不一致的可见跳变。 */
 const SNAP_ABSORB_MAX = 48;
+/** 跟随活动窗（ms）：距最近一次 signal 变化不超过此值 = 引擎处于「连续
+ *  跟随流」中（流式输出/步进上屏），此间的增长一律直接贴底、不切缓动——
+ *  卡片级增量的缓动揭示只给冷启动段（引擎静默停机后新 signal 拉起：
+ *  切会话后首卡/停歇后再来一卡），那里的瞬跳才是可见跳变；活动流内的
+ *  整卡上屏本就是「内容在连续生长」的一部分（cr-1537：矮卡连续上屏被
+ *  缓动反复吞掉、视口迟迟不贴底的根因）。 */
+const FOLLOW_ACTIVE_WINDOW = 400;
 /** 远距直达阈值：距底超过 max(1200px, 4×视口高)（如切换会话/首载历史）
  *  时直接贴底不缓动——超远距离的"扫屏式滑过"不可读且易晕，瞬达才是
  *  上下文切换的预期语义；常规距离（发送/回到底部/流式追赶）仍平滑缓动 */
@@ -91,6 +102,8 @@ export function useChatShell(opts: ChatShellOptions) {
   let glideY = 0;
   let glideT = 0;
   let lastActivity = 0;
+  /** 最近一次 signal 变化时刻（跟随活动窗判据——见 FOLLOW_ACTIVE_WINDOW） */
+  let lastSignalAt = 0;
   /** 发送瞬达窗口截止（performance.now()；0 = 无窗口）——见 SNAP_WINDOW */
   let snapUntil = 0;
 
@@ -128,9 +141,10 @@ export function useChatShell(opts: ChatShellOptions) {
    *     绝不与用户争抢滚动条；「恰在最大值」排除内容收缩导致的浏览器钳制）；
    *  ② 缓动段：向实时底部指数逼近（目标随流式增长持续更新，速度随距离
    *     衰减 → 末端平滑收敛，全程无跳变）；用户向下滚时从用户位置续接；
-   *  ③ 贴底段：流式小增量（折叠线以下逐帧生长）直接吸收（视口读作
-   *     连续流）；卡片级增量（整块上屏）切入缓动段平滑揭示；发送瞬达
-   *     窗口期内（snapUntil 未到）增长一律直接贴底，不切缓动；
+   *  ③ 贴底段：跟随活动窗内（FOLLOW_ACTIVE_WINDOW）或发送瞬达窗口内
+   *     （snapUntil 未到）增长一律直接贴底，不切缓动；冷启动段按增量
+   *     分流——流式小增量直接吸收（视口读作连续流），卡片级增量切入
+   *     缓动段平滑揭示；
    *  ④ 静默退出：流式停歇且已贴底 → 空转 FOLLOW_IDLE_MS 后停机。 */
   function followTick() {
     followQueued = false; // 本拍已消费
@@ -180,7 +194,8 @@ export function useChatShell(opts: ChatShellOptions) {
         writeScrollTop(el, target); // 收尾精确贴底
       }
     } else if (el.scrollTop !== target) {
-      if (target - el.scrollTop > SNAP_ABSORB_MAX) {
+      // 跟随活动窗内（连续生长流中）一律直接贴底；冷启动段才按增量分流
+      if (now - lastSignalAt > FOLLOW_ACTIVE_WINDOW && target - el.scrollTop > SNAP_ABSORB_MAX) {
         // 整卡上屏：切入缓动段平滑揭示（本帧只切入，缓动写入自下帧起）
         gliding = true;
         glideT0 = now;
@@ -317,6 +332,7 @@ export function useChatShell(opts: ChatShellOptions) {
     scheduleFrame('scroll', () => {
       scrollScheduled = false;
       lastActivity = performance.now();
+      lastSignalAt = lastActivity;
       if (!isUserScrolledUp.value) ensureFollow();
     });
   }
