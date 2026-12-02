@@ -1554,4 +1554,10 @@
 - 【cr-1533 2026-12-02 修复 inbox 恢复面重投本代在途信封（cr-639 在途标记被 cr-629 恢复面误当上代遗留信 → 实时收信与 boot 恢复面并发，QQ 一条消息在判定会话被投两次、终稿被改写成重复提示）→ boot 前 inbox 快照收敛恢复面定义域】
 - 【cr-1534 2026-12-02 singles 清单收编判据单源化——非用户 uuid 会话（子 Agent 自会话 / Agent 间任务会话）不再并入 viewer 会话列表、未读轴与运行跟踪跳转】
 - 【cr-1535 2026-12-02 会话事件行对齐改容器居中+内容左对齐（时间与正文同左边线，插播变体同内衬）】
+- 【cr-1536 2026-12-02 前端：用户发送消息后消息区立即贴底（scrollToBottom 增 snap 模式：发送 = 看最新的显式意图，瞬达 + 窗口内增长不缓动；ChatInput 发送完成 sent 事件统一 direct/single/group 三形态，群发滚底自 useGroupSend 迁出）】
+- 【cr-1537 2026-12-02 前端：贴底态矮卡上屏（折叠思考栏/工具卡 ~30-40px）不自动滚底——根因 signal=[消息数,流式尾长] 对「新增非流式条目」不敏感（消息数到 turn/item 粒度不对应，step 行加入不改尾长）；改以 items.length 入信号 + 跟随引擎活动窗内一律直接贴底（SNAP_ABSORB_MAX 仅约束冷启动段）】
+- 【cr-1538 2026-12-02 webui 弹层裁切根修：kit Tooltip 改 Teleport 视口锚定（翻转/夹紧/z 随宿主层），.ui-dd-menu 增 .right 右锚定变体并归一侧栏新建/工作区/头部更多菜单；hostZIndex 并源 kit float.ts】
+- 【cr-1539 2026-12-02 composer 弹层根修：ChatInput 五处工具栏菜单与 @ 提及弹层改 Teleport+fixed 视口锚定（脱离 composer-stack z-10 裁剪层，z 随宿主层）】
+- 【cr-1540 2026-12-03 会话头更多菜单根修：AgentHeaderActions/SingleHeaderActions 更多菜单改 Teleport+fixed 视口锚定（脱离 chat-header 裁剪链与右侧 aux 栏层），kit 增 useAnchoredMenu 定位组合式并源】
+- 【cr-1541 2026-12-03 chat-header 显式 position:relative：z-index:100 不再依赖 flex item 特例（规范上的巧合生效）】
 
