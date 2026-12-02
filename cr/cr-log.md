@@ -1539,4 +1539,14 @@
 - 【cr-1518 2026-12-02 根修 inbound 行 sender:host 伪造（5 处 kind:message）→ sender:event 机制信（规约 3）；isMechanismEndpointId 认 event；撤 cr-1517 broadcast 胶布】
 - 【cr-1519 2026-12-02 fix(session): cr-1511 步摘要档截断终稿正文——summary 末步 content 全量保留】
 - 【cr-1520 2026-12-02 信封分形实施计划：话语信封（sender 硬闸端点词形）与事件信封（EventEnvelope，无 sender，origin 因果）类型分离；receipt 删除迁服务帧 response；机制发信点迁移与豁免面清理】
+- 【cr-1521 2026-12-02 信封分形实施（cr-1520 计划落地）：批 A 契约与闸】
+- 【cr-1522 2026-12-02 GLM 家族思考回传字段对齐官方 wire：thinking → reasoning_content（glm-5.4 保留式思考需原样回传 reasoning_content，cr-294 实测对象为 glm-5.3）】
+- 【cr-1523 2026-12-02 fix: ac-envelope-core 缺 ac-conv-keys 依赖声明——cr-1521 信封分形新增 import 未入 dependencies，运行时 ERR_MODULE_NOT_FOUND →cr-1521 →cr-1520】
+- 【cr-1524 2026-12-02 信封分形实施批 B：消费面事件分流（receiveEnvelope/receiveEvent、routeEnvelope/registerEvent 事件登记、state.plan kind event）+ deliver 合成面 origin→EventEnvelope + context 行附件旁路】
+- 【cr-1525 2026-12-02 信封分形实施批 C：发信点迁移——inbound 五点 / timers 两点 / archive / jobs / goal / boot 与 host 重启注入 / plugin 续跑 / ask-questions / messaging-tools / dream / memory 迁移轮全迁 EventEnvelope（删 goalRoundSender / restartNoteSender / 凑 sender 分派；off 模式回执唤醒归 run-end 订阅面）】
+- 【cr-1526 2026-12-02 信封分形实施批 D/E：删 mechanism/mechTask 标记与容忍面、删 receipt 信封（三构造器/kind/分支/过渡放行/isMechanismEndpointId/路由特判），plugin/grant 服务帧 response 带 receipt；三包无用依赖移除】
+- 【cr-1527 2026-12-02 归档触发点移到会话门收口后 + 跨壳代 stale digest 回捞 + boot 自愈（整理轮跑了无人收尾根因：event-appended 撞 busy 门排队 × 排队消费断点 × 编排态随壳换代蒸发）】
+- 【cr-1528 2026-12-02 会话历史渲染面优化：summary 档工具参数不落（905KB→~470KB）+ 链栏展开分段渲染 + 子调用卡按步默认收起（207 步 / 946 卡现场）】
+- 【cr-1529 2026-12-02 cr-1528 纠偏：撤回 summary 档参数/结果剥离（信息丢失——run_code 卡转圈、子调用预览参数丢失）；子调用改为随宿主卡展开（撤总按钮）；保留分段渲染】
+- 【cr-1530 2026-12-02 cr-1529 二次纠偏：子调用恢复紧跟宿主卡平铺（撤随宿主卡挂载——看子调用从 2 次点击回 1 次、Label 直接可扫）；分段渲染按步覆盖子调用】
 

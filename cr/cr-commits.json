@@ -1,6 +1,6 @@
 {
- "scannedHead": "48ec3809031408577fbda2f67209da01ee29fcbd",
- "generatedAt": "2026-12-02T01:00:06.055Z",
+ "scannedHead": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+ "generatedAt": "2026-12-02T12:52:01.410Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3804,6 +3804,13 @@
     "subject": "feat(repo): cr-705~800 批量落地——重组收尾、subagent 全链、会话并行化、run-status UI"
    }
   ],
+  "760": [
+   {
+    "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
+    "date": "2026-12-02",
+    "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   }
+  ],
   "766": [
    {
     "sha": "62228807c0c189b3fffafe4adc596355a84ad0dd",
@@ -3972,6 +3979,11 @@
   ],
   "932": [
    {
+    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
+    "date": "2026-12-01",
+    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
+   },
+   {
     "sha": "335ae4eb163a08be1a3e53fea765bce5e4d43c4f",
     "date": "2026-11-08",
     "subject": "refactor(compat): cr-954 兼容代码全量扫描——11 处「webui re-export 维持旧路径」失真注释清理（cr-932 cutover 后门面已物理消失）；其余 600+ 命中经全仓求证为活代码（数据兼容窗/边界防御/叙事记录）不动"
@@ -3985,11 +3997,6 @@
     "sha": "448573f272b017c220e87d476ec47bce0fc1b482",
     "date": "2026-11-07",
     "subject": "feat(webui): cr-932 webui-v3 切片③ cutover 第一批——宿主 web 表面切行 v3（装配态锚：分层文档物化副本 + catalog 锚 baseUrl；boot-graph/pluginsDir 扫描链退位）；壳 main 切 boot-v3 + wire/graph 帧消费（rpc-wire onEvent → reload）；hello 握手/auto-reload 退役（§4.9 裁决六/七）"
-   },
-   {
-    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
-    "date": "2026-12-01",
-    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
    }
   ],
   "933": [
@@ -4175,14 +4182,14 @@
   ],
   "962": [
    {
-    "sha": "5956ed1b7a6cd2dbfc050afd45bf406b0cf6ab47",
-    "date": "2026-11-09",
-    "subject": "feat(session): cr-973 事件日志统一 Phase 1 第一刀——viewer 物化退役 + ac-session-index 指针索引行"
-   },
-   {
     "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
     "date": "2026-12-02",
     "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
+   },
+   {
+    "sha": "5956ed1b7a6cd2dbfc050afd45bf406b0cf6ab47",
+    "date": "2026-11-09",
+    "subject": "feat(session): cr-973 事件日志统一 Phase 1 第一刀——viewer 物化退役 + ac-session-index 指针索引行"
    }
   ],
   "971": [
@@ -4257,6 +4264,11 @@
   ],
   "976": [
    {
+    "sha": "12e7964968b70d821949fb3e1261bab6de5799da",
+    "date": "2026-12-01",
+    "subject": "fix(ledger,archive): cr-1510 归档整理轮失忆根因——触发钩子早于 settle + seq 种子被无 seq 行遮蔽"
+   },
+   {
     "sha": "1f9788cdb2ac5f582b20b012f0d789561bcd15fe",
     "date": "2026-11-17",
     "subject": "fix(webui): cr-1143 live 会话 todo/goal dock 卡不刷新——刷新帧族迁 cr-976 新帧（tool/result·run/settled）+ ledger 工具结果行 name 恒落（直调帧有名可路由，goal 匹配去 subcall 条件）"
@@ -4270,11 +4282,6 @@
     "sha": "f3fb88470d30b96e7f0a9dc4f3fb26bf86d253ad",
     "date": "2026-11-10",
     "subject": "feat(pipeline): cr-976/977 直播管线 B 案 Phase 3——事件投影转发 + feed-core 一次性重构"
-   },
-   {
-    "sha": "12e7964968b70d821949fb3e1261bab6de5799da",
-    "date": "2026-12-01",
-    "subject": "fix(ledger,archive): cr-1510 归档整理轮失忆根因——触发钩子早于 settle + seq 种子被无 seq 行遮蔽"
    }
   ],
   "978": [
@@ -5098,6 +5105,11 @@
   ],
   "1101": [
    {
+    "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
+    "date": "2026-11-30",
+    "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
+   },
+   {
     "sha": "a276c3ddf6693b66a44f7ec29c0757158ef9ff1d",
     "date": "2026-11-15",
     "subject": "chore(cr): 台账 cr-1101~1113(回放/渲染契约批次) + cr↔commit 投影重建"
@@ -5111,11 +5123,6 @@
     "sha": "9df3d15f3d794c9f6f7fbd7eec1fa88ef5bcba8c",
     "date": "2026-11-15",
     "subject": "feat(ledger): cr-1101~1108 回放契约后端——词汇表(original/wrapper/none)+注册制+live 注入对齐+error/孤儿run/context 全量准入+memory/ac-skill v2 断裂修复+水位 payload 显式化+词表 watchdog+退役清理(agent-loop 内含 cr-1092 grants 撤用残段,主面见前一提交)"
-   },
-   {
-    "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
-    "date": "2026-11-30",
-    "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
    }
   ],
   "1109": [
@@ -5400,6 +5407,11 @@
   ],
   "1143": [
    {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
+   },
+   {
     "sha": "e068fee27b1f981995037a235e18b5a968ab21fd",
     "date": "2026-11-17",
     "subject": "chore(cr): 台账同步 cr-1143/cr-1146（投影重建）"
@@ -5408,11 +5420,6 @@
     "sha": "1f9788cdb2ac5f582b20b012f0d789561bcd15fe",
     "date": "2026-11-17",
     "subject": "fix(webui): cr-1143 live 会话 todo/goal dock 卡不刷新——刷新帧族迁 cr-976 新帧（tool/result·run/settled）+ ledger 工具结果行 name 恒落（直调帧有名可路由，goal 匹配去 subcall 条件）"
-   },
-   {
-    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
-    "date": "2026-12-01",
-    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
    }
   ],
   "1144": [
@@ -6496,6 +6503,11 @@
   ],
   "1251": [
    {
+    "sha": "960fd9d94fb0ab12371c28d13ddfcee2902fab78",
+    "date": "2026-11-29",
+    "subject": "fix(skill): cr-1451 直接调用 load_skill 也走注入链——after-execute 的 runCodeSubcall 门只放 run_code 子调用（cr-1251 设计面向），判定会话等直调面被漏：load_skill 返回值轻量化后（正文不进返回值），直接调用 = 只看到 status:injected 卡片、正文从未进上下文（实测：判定者加载手册成功但账本无 skill 正文行）。去门：直接调用同走 pending 登记 → before-step 注入 + 收束落账（全链现成）；+ 回归锁（无 runCodeSubcall 标记 → pending 登记）"
+   },
+   {
     "sha": "60caffede41395b24756b5d4c13d0514ee3eed5d",
     "date": "2026-11-22",
     "subject": "fix(session): cr-1251 注入消费点贯通——loop 统一 inject-consumed 事件（四通道：steer splice/durable splice/before-run/run-idle）+ call.inject 注入面 + steer/injectDurable meta 扩展；ac-ledger 订阅消费点落账（文件序=模型消息序，resume 前缀不再分叉）；壳侧 pendingSteerInjects 全机制退役；生产方五方双写改单写（datetime 含间隔行落账 / skill / env-pulse / memory / ask-questions）；datetime 摘 session 寄生门控（防重归锚文件）；steer-consumed 退役；e2e 断言随新行为（mock 回显日期锚，同日幂等）。含 cr-1249 skill before-run 注入 src 基线（本 CR 在其上推进为注入面单写）"
@@ -6504,14 +6516,14 @@
     "sha": "5d334a3d7bd9b1dc208f92803b90bc67f464f0be",
     "date": "2026-11-22",
     "subject": "feat(skill): cr-1249 技能目录注入改造——<available_skills> 移出 system prompt（SKILLS 段退役，位号不回收），before-run 指纹注入（datetime/env-pulse 同构：变化才注 + .anchors 私有判重）+ catalog 七用例（src 实现随 cr-1251 注入面单写一并提交）"
-   },
-   {
-    "sha": "960fd9d94fb0ab12371c28d13ddfcee2902fab78",
-    "date": "2026-11-29",
-    "subject": "fix(skill): cr-1451 直接调用 load_skill 也走注入链——after-execute 的 runCodeSubcall 门只放 run_code 子调用（cr-1251 设计面向），判定会话等直调面被漏：load_skill 返回值轻量化后（正文不进返回值），直接调用 = 只看到 status:injected 卡片、正文从未进上下文（实测：判定者加载手册成功但账本无 skill 正文行）。去门：直接调用同走 pending 登记 → before-step 注入 + 收束落账（全链现成）；+ 回归锁（无 runCodeSubcall 标记 → pending 登记）"
    }
   ],
   "1252": [
+   {
+    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
+   },
    {
     "sha": "627c0a66555ca10b3789f6894134a809be526245",
     "date": "2026-11-23",
@@ -6526,11 +6538,6 @@
     "sha": "b8fc15c7958509fe3b474a8b36c6852d8d4d5365",
     "date": "2026-11-23",
     "subject": "wip: cr-1252/1253/1254 记忆机制在途工作（__creator__ 作品，归属已确认）"
-   },
-   {
-    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
-    "date": "2026-12-01",
-    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
    }
   ],
   "1253": [
@@ -6811,14 +6818,14 @@
   ],
   "1315": [
    {
-    "sha": "a96a3047bee22da3b319a54cb0e91ff28df2049c",
-    "date": "2026-11-25",
-    "subject": "fix(shell): cr-1314/1315/1317 域外三修——EPIPE 防护前移 + 越面拦截 durable 化 + 对等回执防自激引导"
-   },
-   {
     "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
     "date": "2026-12-01",
     "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
+   },
+   {
+    "sha": "a96a3047bee22da3b319a54cb0e91ff28df2049c",
+    "date": "2026-11-25",
+    "subject": "fix(shell): cr-1314/1315/1317 域外三修——EPIPE 防护前移 + 越面拦截 durable 化 + 对等回执防自激引导"
    }
   ],
   "1316": [
@@ -6942,6 +6949,11 @@
   ],
   "1331": [
    {
+    "sha": "d21f65230364b18b9ec94dcb51cb23776e17811e",
+    "date": "2026-12-01",
+    "subject": "fix(conversation): cr-1488 IM 视图状态卡恒显 calling——相位信号与渲染行解耦"
+   },
+   {
     "sha": "ca9549e6a852f06415472bcb03d053d16f5f7b25",
     "date": "2026-11-26",
     "subject": "fix(webui): cr-1331 IM 档干扰项根修——存量机制 run 词形兜底 + event 剔除 + 回执转发副本剔除（requestId 透传补齐）"
@@ -6965,14 +6977,14 @@
     "sha": "a1f632d9f9a5ead2c2247fa2659a1c3d3220a010",
     "date": "2026-11-26",
     "subject": "feat(webui): cr-1331 IM 视图纯净化——机制 run 终稿 origin 分流 + im 档直播过程帧抑制"
-   },
-   {
-    "sha": "d21f65230364b18b9ec94dcb51cb23776e17811e",
-    "date": "2026-12-01",
-    "subject": "fix(conversation): cr-1488 IM 视图状态卡恒显 calling——相位信号与渲染行解耦"
    }
   ],
   "1332": [
+   {
+    "sha": "396faafe5d999c86683b21412fc441bcbba41b3d",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1447 通道端账结构化——入向/出向行弃 content 前缀（「[入] 昵称: …」「[出→openid…] …」无契约依据的非结构化写法），改走 LedgerRow 既有结构面：delivered 标记（cr-1332 IM 投递词）+ payload 方向与平台数据（channel/platform/openid/昵称/平台消息 id/direction/trigger），content = 纯通信原文。读面收益：IM 视图可按 delivered 过滤通信行、平台字段可联查、原文不再被前缀污染"
+   },
    {
     "sha": "07ce5fa22648ee6ea02bd9222886184d76c6bc42",
     "date": "2026-11-26",
@@ -6982,11 +6994,6 @@
     "sha": "d21bd5b5117e3476e744b1920ae4b496b4bd0264",
     "date": "2026-11-26",
     "subject": "docs(webui): cr-1332 IM 白名单方案立项 + 交接档（排除法根因分析 + 打标写面/读侧裁决 + 实施入口）"
-   },
-   {
-    "sha": "396faafe5d999c86683b21412fc441bcbba41b3d",
-    "date": "2026-11-29",
-    "subject": "fix(inbound): cr-1447 通道端账结构化——入向/出向行弃 content 前缀（「[入] 昵称: …」「[出→openid…] …」无契约依据的非结构化写法），改走 LedgerRow 既有结构面：delivered 标记（cr-1332 IM 投递词）+ payload 方向与平台数据（channel/platform/openid/昵称/平台消息 id/direction/trigger），content = 纯通信原文。读面收益：IM 视图可按 delivered 过滤通信行、平台字段可联查、原文不再被前缀污染"
    }
   ],
   "1334": [
@@ -7038,14 +7045,14 @@
   ],
   "1344": [
    {
-    "sha": "6612711754803b57dd7b75efe05f72bea9aaef6d",
-    "date": "2026-11-27",
-    "subject": "feat(ledger): cr-1344 user 域账本对称化——user 桩成 user 域唯一写者、agent→user 出站行退役"
-   },
-   {
     "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
     "date": "2026-12-01",
     "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
+   },
+   {
+    "sha": "6612711754803b57dd7b75efe05f72bea9aaef6d",
+    "date": "2026-11-27",
+    "subject": "feat(ledger): cr-1344 user 域账本对称化——user 桩成 user 域唯一写者、agent→user 出站行退役"
    }
   ],
   "1345": [
@@ -7165,6 +7172,16 @@
   ],
   "1437": [
    {
+    "sha": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
+    "date": "2026-11-29",
+    "subject": "chore(cr): cr-1457/1458 台账批次（深审收口 + 裁决执行；cr-1437 收口 done）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "bca274ee7f743af8d866246a78481334ef97a207",
+    "date": "2026-11-29",
+    "subject": "docs(cr): 入向大任务审查包——cr-1437~1456 分组清单（三阶段 20 条 + 横切关注点 + 提交映射），新会话审查入口"
+   },
+   {
     "sha": "e2fb61d4b394f72ca177bf5e789db0106cc24ff3",
     "date": "2026-11-29",
     "subject": "chore(cr): 台账批次（cr-1437~1445 inbound 真机测试链修复）"
@@ -7183,16 +7200,6 @@
     "sha": "590a4843ceb38c59687a02674e4cfb78e0bf106c",
     "date": "2026-11-29",
     "subject": "feat(session): cr-1437 寻址契约——resolveDir(role,uuid) 单源（session/delegation 双视角入寻址签名）+ 布局根按角色可配（sessionRootOverride/delegationRootOverride，物理目录架构统一改点）+ 重定向表 meta/session-redirects.json（只增不改，壳侧 mtime 前进即重读）+ sessionRoots 并入重定向域根（归档/inbox 恢复/idle 探针穿透）+ sessionDirOf 三处直拼债清偿 + 快照 toolMode 固化（判定会话 base 档，防 tc-programmatic 扩展档吃掉直调工具面）"
-   },
-   {
-    "sha": "bca274ee7f743af8d866246a78481334ef97a207",
-    "date": "2026-11-29",
-    "subject": "docs(cr): 入向大任务审查包——cr-1437~1456 分组清单（三阶段 20 条 + 横切关注点 + 提交映射），新会话审查入口"
-   },
-   {
-    "sha": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
-    "date": "2026-11-29",
-    "subject": "chore(cr): cr-1457/1458 台账批次（深审收口 + 裁决执行；cr-1437 收口 done）+ cr-commits 投影同步"
    }
   ],
   "1438": [
@@ -7221,14 +7228,9 @@
   ],
   "1441": [
    {
-    "sha": "cd17b51ff24a753655737ab220fedf05a9b97148",
-    "date": "2026-11-29",
-    "subject": "fix(inbound): cr-1441 判定投递信封 broadcast 抑制 postReply——判定终稿消费者是宿主终稿捕获（配对表命中→outbound 回发），不是端点；无此标记则判定 run 收束时 postReply to=host（邮局无 host 收信面）→ ensureAgent(host) 拉起拒绝+发件箱滞留+回执错投（实测日志：to=host 滞留信封反复触发拒绝、01a224ab 名册污染 [host,tester]、admin 壳信封处理失败 uuid 登记冲突）。dispatch 信封保留 replyTo+replyConversation（回前台机制——前台感知任务完成是设计行为）"
-   },
-   {
-    "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
-    "date": "2026-11-29",
-    "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
    },
    {
     "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
@@ -7236,21 +7238,26 @@
     "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
    },
    {
-    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
-    "date": "2026-12-02",
-    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
+    "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
+   },
+   {
+    "sha": "cd17b51ff24a753655737ab220fedf05a9b97148",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1441 判定投递信封 broadcast 抑制 postReply——判定终稿消费者是宿主终稿捕获（配对表命中→outbound 回发），不是端点；无此标记则判定 run 收束时 postReply to=host（邮局无 host 收信面）→ ensureAgent(host) 拉起拒绝+发件箱滞留+回执错投（实测日志：to=host 滞留信封反复触发拒绝、01a224ab 名册污染 [host,tester]、admin 壳信封处理失败 uuid 登记冲突）。dispatch 信封保留 replyTo+replyConversation（回前台机制——前台感知任务完成是设计行为）"
    }
   ],
   "1442": [
    {
-    "sha": "ab759e9e39a7c8fbcb30575edd28742396aaf8b0",
-    "date": "2026-11-29",
-    "subject": "fix(inbound): cr-1442 steer 并入补全——dispatchContinue 的 steer 形态此前不传 mergedInto（配对表核心库早已支持随主同生共死），导致孤儿 pending：steer 注入活跃 run 不会再有 run-started 帧 → runId 永不行绑定 → 终稿按 (conv,runId) 精确命中失败 → 条目永挂到 pendingTimeout 超时（实测：三次复测的 steer 条目目标 run 早已 run-end 仍 pending、用户会收到假超时提示）。修：steer 登记取目标会话活跃 pending 作并入主（不链式/必须存在由核心库校验）；无主则拒并提示改用 next-turn + 回归锁 2 用例"
-   },
-   {
     "sha": "d05aab1f0fa0c4448104b323116f7474cad67e77",
     "date": "2026-11-29",
     "subject": "chore(cr): cr-1442~1445 索引补登记（提交 message 引用与索引对账）"
+   },
+   {
+    "sha": "ab759e9e39a7c8fbcb30575edd28742396aaf8b0",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1442 steer 并入补全——dispatchContinue 的 steer 形态此前不传 mergedInto（配对表核心库早已支持随主同生共死），导致孤儿 pending：steer 注入活跃 run 不会再有 run-started 帧 → runId 永不行绑定 → 终稿按 (conv,runId) 精确命中失败 → 条目永挂到 pendingTimeout 超时（实测：三次复测的 steer 条目目标 run 早已 run-end 仍 pending、用户会收到假超时提示）。修：steer 登记取目标会话活跃 pending 作并入主（不链式/必须存在由核心库校验）；无主则拒并提示改用 next-turn + 回归锁 2 用例"
    }
   ],
   "1443": [
@@ -7276,6 +7283,11 @@
   ],
   "1446": [
    {
+    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
+    "date": "2026-12-02",
+    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
+   },
+   {
     "sha": "aa06c1389c0fa09ea9b49d622430a2cc5751c2bb",
     "date": "2026-11-29",
     "subject": "chore(cr): cr-1446~1451 索引登记（digest/工作区挂靠/逐片记账/结构化账/手册红线措辞——commit 引用与索引对账）"
@@ -7284,11 +7296,6 @@
     "sha": "ad22a20f5060338d9528ceb4afea3e7c31fe63db",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1446 DSML 裸文本三重防线——① 出口拦截：sendOutbound/replyToSource 识别 DSML 工具标记文本（模型试图调工具但解析失败的症状漏出）不当终稿发用户（实测：发件箱滞留信封被错误转投 → 判定终稿捕获把 DSML 当终稿回发 QQ）② post-office 保留字端点不拉起：to=host/user/@ 的 ensureHook 恒拒却每轮 flush 重投（实测 6 封判定回信积压循环刷屏「拉起拒绝」）③ 存量清理：to=host 滞留信封废弃（保留字端点无收信面，永不可达）+ 回归锁 2 用例"
-   },
-   {
-    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
-    "date": "2026-12-02",
-    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
    }
   ],
   "1447": [
@@ -7331,6 +7338,11 @@
   ],
   "1451": [
    {
+    "sha": "72075161bd989a6efbf848d150ed8e190ff34e7a",
+    "date": "2026-11-29",
+    "subject": "docs: cr-1467 文档事实整理批——14 件按收官判据归档（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件，git mv 保 blame）+ 全仓引用与索引同步（docs/README 存量 43→64 篇、archive 索引、根 README 菜单代数口径、gap-backlog 三销项）+ 过时陈述修正（inbound §七真机未验证→已实测 54 条闭环、receptionTools 四→11 项、channel-plan §12 完成度、superagent 双计划三处脱节注记、session-design 词表三处、endpoint-session-model 同壳化终态、skill-vocab 直调口径 cr-1451 收口）——三路审计依据存 sandbox/doc-audit-*.md"
+   },
+   {
     "sha": "960fd9d94fb0ab12371c28d13ddfcee2902fab78",
     "date": "2026-11-29",
     "subject": "fix(skill): cr-1451 直接调用 load_skill 也走注入链——after-execute 的 runCodeSubcall 门只放 run_code 子调用（cr-1251 设计面向），判定会话等直调面被漏：load_skill 返回值轻量化后（正文不进返回值），直接调用 = 只看到 status:injected 卡片、正文从未进上下文（实测：判定者加载手册成功但账本无 skill 正文行）。去门：直接调用同走 pending 登记 → before-step 注入 + 收束落账（全链现成）；+ 回归锁（无 runCodeSubcall 标记 → pending 登记）"
@@ -7349,14 +7361,14 @@
     "sha": "4ef47332ca5d308306a488c28c2351dc368bfc86",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1451 判定会话挂靠工作区（手册 skill 跟工作区走——切判定 Agent 不丢）——通道配置 receptionWorkspace: 工作区 id；铸判定会话（含存量幂等补挂）经 session.register 带 workspaceId（与 WebUI/dispatch new 同链）。skill 注入链自动生效：conversationWorkspaceRoot → discoverWorkspaceSkills 扫工作区约定目录（skills/.claude/skills）。进程内 Set 防抖（每 uuid 一次 RPC，不依赖受理方幂等）。沙箱允许根同受约束。+ 用户环境落地：reception-handbook 工作区 + 手册 skill（四步链路/决策树/dispatch 文本模板/事前输出约束/摘要兜底）"
-   },
-   {
-    "sha": "72075161bd989a6efbf848d150ed8e190ff34e7a",
-    "date": "2026-11-29",
-    "subject": "docs: cr-1467 文档事实整理批——14 件按收官判据归档（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件，git mv 保 blame）+ 全仓引用与索引同步（docs/README 存量 43→64 篇、archive 索引、根 README 菜单代数口径、gap-backlog 三销项）+ 过时陈述修正（inbound §七真机未验证→已实测 54 条闭环、receptionTools 四→11 项、channel-plan §12 完成度、superagent 双计划三处脱节注记、session-design 词表三处、endpoint-session-model 同壳化终态、skill-vocab 直调口径 cr-1451 收口）——三路审计依据存 sandbox/doc-audit-*.md"
    }
   ],
   "1452": [
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
+   },
    {
     "sha": "617a93569e2c6997e0395b01f9cf30bd2c4e1a21",
     "date": "2026-11-29",
@@ -7366,11 +7378,6 @@
     "sha": "d6777de2d5c99ccf37c96e2ea6fcaca13b4cef63",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1452 digest 链查漏补缺——① 摘要超时兜底直发终稿原文（此前只发占位通知——worker 结果随摘要链路一起丢失，实测场景：判定者忙/摘要 run 未被消费 → 用户 10 分钟后只收到「摘要层超时」六个字）digesting 索引带 text，兜底=说明头+原文 ② 摘要请求信封补 broadcast:true + meta.tools/toolMode 固化（与判定投递同款——缺前者会重演 cr-1441 滞留发件箱，缺后者摘要 run 工具面不受快照保护）③ 回归锁 2 用例（信封形态断言 + 超时直发原文）④ 精简：receptionWorkspaceOf/receptionAgentOf 孤儿函数删除（cfg 直传替代）+ 回归锁 + sandbox 冗余探针"
-   },
-   {
-    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
-    "date": "2026-12-02",
-    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
    }
   ],
   "1453": [
@@ -7406,11 +7413,6 @@
   ],
   "1456": [
    {
-    "sha": "f213183eb5babee808c14794ef1dbf164c6d420b",
-    "date": "2026-11-29",
-    "subject": "fix(inbound): cr-1456 合并缓冲持久性——cr-1455 的 1.2s 内存窗口在强杀/断电时丢消息（自制新风险）：① 正文先落盘 meta/inbound-buffer.json（同步原子写）再登记配对；② 投递成功才出盘（此前先出盘再投，优雅退出时异步 dispatch 未完成则消息既不在盘也未投出）；③ 启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃、配对缺席补登记；④ 恢复投递 0 延迟 + 正文标注「崩溃恢复补投」；⑤ SIGKILL 真机实验（experiments/cr1456：强杀进程 → 重启后 1 次合并投递、3 条正文齐、requestId 无重复、盘清空）+ 4 条回归锁；文档 §9.6 持久性边界与退出路径矩阵 + 用户裁决记录"
-   },
-   {
     "sha": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1457 深审收口——① 崩溃恢复恒失效根修（cr-1456 SIGKILL 实验假绿）：qqbot 适配器硬编码 channel='qq' ≠ 线上通道 id 'qq-main'，recoverBuffers 过滤恒空 → 缓冲永久滞留；channel 归位为通道身份（入口归一）+ 恢复判据改按 requestId 前缀（行生成的权威键，天然吸收旧代盘面）② PairingTable.fromJSON 漏恢复 digest（重启后摘要分派退直发）③ GUIDELINES_INBOUND 过期提示「dispatch{new} 暂未接入」（已接入且真机跑通）④ 精简：workspaces.json 三处解析并源 history.readWorkspaces / expireChannel 补 steer 级联 / 空接口 StagedDelivery / 死参 / 重复 get / 错位 doc 注释 / 重定向表坏形态校验 / 4 处既有 lint / 两处过期注释；回归锁 ×4"
@@ -7419,18 +7421,23 @@
     "sha": "63e6c894810ef424a8559b9105c476dbb614b516",
     "date": "2026-11-29",
     "subject": "chore(cr): cr-1456 详情迁 logs（索引行规范形）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "f213183eb5babee808c14794ef1dbf164c6d420b",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1456 合并缓冲持久性——cr-1455 的 1.2s 内存窗口在强杀/断电时丢消息（自制新风险）：① 正文先落盘 meta/inbound-buffer.json（同步原子写）再登记配对；② 投递成功才出盘（此前先出盘再投，优雅退出时异步 dispatch 未完成则消息既不在盘也未投出）；③ 启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃、配对缺席补登记；④ 恢复投递 0 延迟 + 正文标注「崩溃恢复补投」；⑤ SIGKILL 真机实验（experiments/cr1456：强杀进程 → 重启后 1 次合并投递、3 条正文齐、requestId 无重复、盘清空）+ 4 条回归锁；文档 §9.6 持久性边界与退出路径矩阵 + 用户裁决记录"
    }
   ],
   "1457": [
    {
-    "sha": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
-    "date": "2026-11-29",
-    "subject": "fix(inbound): cr-1457 深审收口——① 崩溃恢复恒失效根修（cr-1456 SIGKILL 实验假绿）：qqbot 适配器硬编码 channel='qq' ≠ 线上通道 id 'qq-main'，recoverBuffers 过滤恒空 → 缓冲永久滞留；channel 归位为通道身份（入口归一）+ 恢复判据改按 requestId 前缀（行生成的权威键，天然吸收旧代盘面）② PairingTable.fromJSON 漏恢复 digest（重启后摘要分派退直发）③ GUIDELINES_INBOUND 过期提示「dispatch{new} 暂未接入」（已接入且真机跑通）④ 精简：workspaces.json 三处解析并源 history.readWorkspaces / expireChannel 补 steer 级联 / 空接口 StagedDelivery / 死参 / 重复 get / 错位 doc 注释 / 重定向表坏形态校验 / 4 处既有 lint / 两处过期注释；回归锁 ×4"
-   },
-   {
     "sha": "50082f7f570f6e42ee9684fd1cacc8ac4322e5f0",
     "date": "2026-11-29",
     "subject": "chore(cr): cr-1457/1458 台账批次（深审收口 + 裁决执行；cr-1437 收口 done）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "e71969d8251b060f3b5b75fb33fa87d0926c5472",
+    "date": "2026-11-29",
+    "subject": "fix(inbound): cr-1457 深审收口——① 崩溃恢复恒失效根修（cr-1456 SIGKILL 实验假绿）：qqbot 适配器硬编码 channel='qq' ≠ 线上通道 id 'qq-main'，recoverBuffers 过滤恒空 → 缓冲永久滞留；channel 归位为通道身份（入口归一）+ 恢复判据改按 requestId 前缀（行生成的权威键，天然吸收旧代盘面）② PairingTable.fromJSON 漏恢复 digest（重启后摘要分派退直发）③ GUIDELINES_INBOUND 过期提示「dispatch{new} 暂未接入」（已接入且真机跑通）④ 精简：workspaces.json 三处解析并源 history.readWorkspaces / expireChannel 补 steer 级联 / 空接口 StagedDelivery / 死参 / 重复 get / 错位 doc 注释 / 重定向表坏形态校验 / 4 处既有 lint / 两处过期注释；回归锁 ×4"
    }
   ],
   "1458": [
@@ -7447,9 +7454,9 @@
   ],
   "1459": [
    {
-    "sha": "24b014b6c8c14da69377d86dc56d1d403efd2894",
-    "date": "2026-11-29",
-    "subject": "feat(timer): cr-1459 无人值守可靠性——① timer missed 新增 catchup-all：逐格补跑（起点=最后触发后最早的错档，非最近一格；单轮上限 8 格防补跑风暴），skip/catchup-once 语义不变 ② 宿主启动自检：scripts/timer-health.cjs（JSON/strict/--no-power，S3+S0 电源窗双源解释空窗）入库 + apps/host 自检行（异步、30s 超时、失败不影响启动），结果落 meta/timer/health.json，未解释空窗写全局系统事件 kind=timer-health ③ keep-awake 一键开关（start/stop/status/install/uninstall，默认不启用，文档写明功耗/散热代价）④ 文档 docs/design/platform/unattended-reliability.md（方案对比/场景矩阵/无解场景替代）+ 手册指引 + 5 条测试"
+    "sha": "52d9b2ed3b36167ce69a9875368ade69c09031a8",
+    "date": "2026-12-01",
+    "subject": "fix(timer): cr-1474 TimerPane 前端 missed 枚举补 catchup-all（cr-1459 第二处补漏：face schema 已修，前端 Pane ref 类型与停机策略下拉落后实现——entry.missed 回填 vue-tsc 红）——ref 类型补 catchup-all；下拉补「错过逐格补跑」（文案对齐 ac-timer-core「逐格补跑直到追平」）；TimerPane 在共享说明符清单，双构建配对（build:channel + webui:build）均绿；webui:typecheck 红条根除"
    },
    {
     "sha": "d0f4a5a47db61e5227a4c3963a1c77db4009d0b9",
@@ -7457,9 +7464,9 @@
     "subject": "fix(timer): cr-1459 补漏——timer-face missed 枚举缺 catchup-all（timer 工具 face schema 落后实现：ac-timer-core 与 timers-row 已入库支持 catchup-all，face 的 enum 只剩 [skip, catchup-once]，Agent 设该策略时 schema 校验拒收）"
    },
    {
-    "sha": "52d9b2ed3b36167ce69a9875368ade69c09031a8",
-    "date": "2026-12-01",
-    "subject": "fix(timer): cr-1474 TimerPane 前端 missed 枚举补 catchup-all（cr-1459 第二处补漏：face schema 已修，前端 Pane ref 类型与停机策略下拉落后实现——entry.missed 回填 vue-tsc 红）——ref 类型补 catchup-all；下拉补「错过逐格补跑」（文案对齐 ac-timer-core「逐格补跑直到追平」）；TimerPane 在共享说明符清单，双构建配对（build:channel + webui:build）均绿；webui:typecheck 红条根除"
+    "sha": "24b014b6c8c14da69377d86dc56d1d403efd2894",
+    "date": "2026-11-29",
+    "subject": "feat(timer): cr-1459 无人值守可靠性——① timer missed 新增 catchup-all：逐格补跑（起点=最后触发后最早的错档，非最近一格；单轮上限 8 格防补跑风暴），skip/catchup-once 语义不变 ② 宿主启动自检：scripts/timer-health.cjs（JSON/strict/--no-power，S3+S0 电源窗双源解释空窗）入库 + apps/host 自检行（异步、30s 超时、失败不影响启动），结果落 meta/timer/health.json，未解释空窗写全局系统事件 kind=timer-health ③ keep-awake 一键开关（start/stop/status/install/uninstall，默认不启用，文档写明功耗/散热代价）④ 文档 docs/design/platform/unattended-reliability.md（方案对比/场景矩阵/无解场景替代）+ 手册指引 + 5 条测试"
    }
   ],
   "1460": [
@@ -7483,6 +7490,11 @@
   ],
   "1462": [
    {
+    "sha": "b898adba0a1ec5dae82a2b3403e4dcc641dfcd0a",
+    "date": "2026-11-30",
+    "subject": "chore(cr): 台账批次 cr-1462~1473（5 批功能提交收口 + 提交批收口 CR + catchup-all face 枚举补漏收编）+ cr-commits 投影同步"
+   },
+   {
     "sha": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
     "date": "2026-11-30",
     "subject": "docs: cr-1462/1468/1470/1471/1472 详情日志 + 行程感知调度设计草案入库（cr-1473）——admin 草稿收编 docs/design/platform/：头部补 doc-conventions 三行（性质/状态·cr号/读者）；系统缺「用户在场度」一等公民状态，行程只是输入、可用性是输出，四类断档误诊归因失败；开放决策点待深度分析（不给出实现方案）"
@@ -7491,11 +7503,6 @@
     "sha": "188bf395266e12bc97c698c031f2f7f86d41aeec",
     "date": "2026-11-30",
     "subject": "feat(datetime): cr-1462 日期锚与时间信息两形态合一——before-run 改单判定树、每 run 至多一条时间行：距 agent 最后回复 ≥1h 注完整时间行（日期+时刻+距上次回复间隔）+ 写幂等键，否则同会话同日首次注纯日期锚行（日内幂等）。消除「今日首条且隔了 ≥1h」时两行冗余（时间信息行 ⊇ 日期锚行全部信息，本会话账本实证 L3/L4 两对）；幂等键比对改按日期前缀（完整时间行含时刻不可整行比对，落账时也写日期行保键值恒为纯日期）。基座 shell.yml datetime 行描述同步（# ac-base-version 9→10）+ row-catalog 投影；ac.rows 描述同步。+5 用例（新形态语义矩阵）"
-   },
-   {
-    "sha": "b898adba0a1ec5dae82a2b3403e4dcc641dfcd0a",
-    "date": "2026-11-30",
-    "subject": "chore(cr): 台账批次 cr-1462~1473（5 批功能提交收口 + 提交批收口 CR + catchup-all face 枚举补漏收编）+ cr-commits 投影同步"
    }
   ],
   "1463": [
@@ -7560,14 +7567,14 @@
   ],
   "1468": [
    {
-    "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
-    "date": "2026-11-30",
-    "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
-   },
-   {
     "sha": "86d0a674748b7d18717b2de0a1211995318e8b5e",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账登记 cr-1503~1508 + pnpm-lock 补齐 ac-image-size link"
+   },
+   {
+    "sha": "5195bfbbc99dde2cecd26a51dad78664c4a10b6b",
+    "date": "2026-11-30",
+    "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
    }
   ],
   "1469": [
@@ -7600,14 +7607,14 @@
   ],
   "1473": [
    {
-    "sha": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
-    "date": "2026-11-30",
-    "subject": "docs: cr-1462/1468/1470/1471/1472 详情日志 + 行程感知调度设计草案入库（cr-1473）——admin 草稿收编 docs/design/platform/：头部补 doc-conventions 三行（性质/状态·cr号/读者）；系统缺「用户在场度」一等公民状态，行程只是输入、可用性是输出，四类断档误诊归因失败；开放决策点待深度分析（不给出实现方案）"
-   },
-   {
     "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
     "date": "2026-12-01",
     "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   },
+   {
+    "sha": "dc3d597575d2c9bb433bbb5e9f24c704775da3f7",
+    "date": "2026-11-30",
+    "subject": "docs: cr-1462/1468/1470/1471/1472 详情日志 + 行程感知调度设计草案入库（cr-1473）——admin 草稿收编 docs/design/platform/：头部补 doc-conventions 三行（性质/状态·cr号/读者）；系统缺「用户在场度」一等公民状态，行程只是输入、可用性是输出，四类断档误诊归因失败；开放决策点待深度分析（不给出实现方案）"
    }
   ],
   "1474": [
@@ -7624,14 +7631,14 @@
   ],
   "1475": [
    {
-    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
-    "date": "2026-12-01",
-    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
-   },
-   {
     "sha": "34f99ecdd661b7c345bf2e3f7f6a12b461345ea7",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账批次——cr-1483 行（build-bundle 尾扫修复）+ cr-1475/1478/1479/1482/1483 提交批投影同步"
+   },
+   {
+    "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
+    "date": "2026-12-01",
+    "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
    }
   ],
   "1477": [
@@ -7657,26 +7664,26 @@
   ],
   "1480": [
    {
-    "sha": "57857ae9c6f4b30023b91bcf9cfca5ba902bfa58",
-    "date": "2026-12-01",
-    "subject": "fix(archive): cr-1480 session_digest 幽灵指令修复——授权从 pending 时间窗改 run meta 绑定（cr-1404 通道：deliver.meta → LoopRunRequest.meta → ToolCall.meta，run_code 子调用继承）；拒绝文案可行动化（旧指令已失效勿重试）；waitForReviewRun 弃 runId 前缀猜测改收束时刻判据（busy 排队不再必然空等 11 分钟）"
-   },
-   {
     "sha": "51ee7525c43f635240bda74f7f0acf6961732aac",
     "date": "2026-12-01",
     "subject": "docs(platform): cr-1475/1478/1479 用户日程域（schedule domain）三批——深度分析、方向重定位、入口面裁决"
+   },
+   {
+    "sha": "57857ae9c6f4b30023b91bcf9cfca5ba902bfa58",
+    "date": "2026-12-01",
+    "subject": "fix(archive): cr-1480 session_digest 幽灵指令修复——授权从 pending 时间窗改 run meta 绑定（cr-1404 通道：deliver.meta → LoopRunRequest.meta → ToolCall.meta，run_code 子调用继承）；拒绝文案可行动化（旧指令已失效勿重试）；waitForReviewRun 弃 runId 前缀猜测改收束时刻判据（busy 排队不再必然空等 11 分钟）"
    }
   ],
   "1481": [
    {
-    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
-    "date": "2026-12-01",
-    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
-   },
-   {
     "sha": "e31b9b943eb953c5980b2a2308d9b9a9ac8b569e",
     "date": "2026-12-01",
     "subject": "docs(meta): cr-1502 状态生命周期规约整理批——cr-1481 落档换行坏档修复（run_code write 转义层事故：字面 \\n 入盘，单行档 → 80 行正常渲染）+ 判例表回填 cr-1500（层4→层1+2 迁移实战首例，规约立档当天被采用）+ 状态行草案→现行 + README 存量计数 ls 实数校准（66 篇/md+5 图件）"
+   },
+   {
+    "sha": "f259a4a73abd6275a59b42b353ec9bdc7d179417",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1481 状态生命周期规约草案——三问判据 + 四层分类（派生/持久登记/可丢瞬态/裸瞬态）+ 配对状态三关系 + 判例表（cr-1252/1254/1164/1480）；README meta 域表同步；台账攒批随索引（cr-1474~1482 行 + logs 详情）"
    }
   ],
   "1482": [
@@ -7693,27 +7700,17 @@
   ],
   "1483": [
    {
-    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
-    "date": "2026-12-01",
-    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
-   },
-   {
     "sha": "34f99ecdd661b7c345bf2e3f7f6a12b461345ea7",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账批次——cr-1483 行（build-bundle 尾扫修复）+ cr-1475/1478/1479/1482/1483 提交批投影同步"
+   },
+   {
+    "sha": "1e852bedcef61c14eba1aeddc4bd2f7dceeb9699",
+    "date": "2026-12-01",
+    "subject": "fix(build): cr-1483 build-bundle 尾扫陈旧路径——dist/plugins → dist/packages（cr-932 cutover 漏同步）"
    }
   ],
   "1484": [
-   {
-    "sha": "1203a7adf6e5489e80172d217e6771bf993cbf51",
-    "date": "2026-12-01",
-    "subject": "fix(delivery): cr-1485 投递统一契约——双向出站行恒落 + 信封 sentAt 时刻单源"
-   },
-   {
-    "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
-    "date": "2026-12-01",
-    "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
-   },
    {
     "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
     "date": "2026-12-01",
@@ -7723,9 +7720,7 @@
     "sha": "f2995d05efdf12bb277282b118b2682c9853752b",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账批次——cr-1484/1485/1486 行 + 提交批投影同步"
-   }
-  ],
-  "1485": [
+   },
    {
     "sha": "1203a7adf6e5489e80172d217e6771bf993cbf51",
     "date": "2026-12-01",
@@ -7735,11 +7730,23 @@
     "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
     "date": "2026-12-01",
     "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
-   },
+   }
+  ],
+  "1485": [
    {
     "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
     "date": "2026-12-01",
     "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
+   },
+   {
+    "sha": "1203a7adf6e5489e80172d217e6771bf993cbf51",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1485 投递统一契约——双向出站行恒落 + 信封 sentAt 时刻单源"
+   },
+   {
+    "sha": "1567c3d3fc81a45c97b969879fb226956442de80",
+    "date": "2026-12-01",
+    "subject": "fix(delivery): cr-1484 跨会话发起 agent→user 出站行缺席（LLM 回放失明）——问题定位与设计批注"
    }
   ],
   "1486": [
@@ -7751,14 +7758,14 @@
   ],
   "1487": [
    {
-    "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
-    "date": "2026-12-01",
-    "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
-   },
-   {
     "sha": "459993358a1002d1f35cacf30b5f6c79cd673a66",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账批次——cr-1487 行 + 投影同步"
+   },
+   {
+    "sha": "3e9ebc3743341b69daad5af12d4ba31d7439088a",
+    "date": "2026-12-01",
+    "subject": "docs(design): cr-1487 清注释误导——cr-1484 条件化中间态描述统一为 cr-1485 恒落终态"
    }
   ],
   "1488": [
@@ -7782,6 +7789,11 @@
   ],
   "1490": [
    {
+    "sha": "67ad1398ad61249796f0f018380126727701e086",
+    "date": "2026-12-01",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1490~1494）"
+   },
+   {
     "sha": "38db8fdebf74d8db49e9657a6c4442a413aae46b",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账登记 cr-1490~1493"
@@ -7790,11 +7802,6 @@
     "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
     "date": "2026-12-01",
     "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
-   },
-   {
-    "sha": "67ad1398ad61249796f0f018380126727701e086",
-    "date": "2026-12-01",
-    "subject": "chore(cr): cr-commits 投影同步（cr-1490~1494）"
    }
   ],
   "1491": [
@@ -7820,17 +7827,22 @@
   ],
   "1494": [
    {
-    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
-    "date": "2026-12-01",
-    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
-   },
-   {
     "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
     "date": "2026-12-02",
     "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
+   },
+   {
+    "sha": "31b31c798d4a1463f40e7a2f6cfbef2393433131",
+    "date": "2026-12-01",
+    "subject": "feat(inbound): 通知链路与富媒体出向（cr-1490~1494）"
    }
   ],
   "1495": [
+   {
+    "sha": "590a713cb574f453a29db393ed0ade977f152ec6",
+    "date": "2026-12-01",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1495~1501）"
+   },
    {
     "sha": "6cd46cbcfced6f3bbd6ff8ea13c04b319755775d",
     "date": "2026-12-01",
@@ -7840,11 +7852,6 @@
     "sha": "d5da9b94cf867e1cd3d956f5b46c6e610affa666",
     "date": "2026-12-01",
     "subject": "feat(inbound): 模板 approval 物化与路由模板派活契约（cr-1495~1499）"
-   },
-   {
-    "sha": "590a713cb574f453a29db393ed0ade977f152ec6",
-    "date": "2026-12-01",
-    "subject": "chore(cr): cr-commits 投影同步（cr-1495~1501）"
    }
   ],
   "1496": [
@@ -7877,6 +7884,11 @@
   ],
   "1500": [
    {
+    "sha": "e31b9b943eb953c5980b2a2308d9b9a9ac8b569e",
+    "date": "2026-12-01",
+    "subject": "docs(meta): cr-1502 状态生命周期规约整理批——cr-1481 落档换行坏档修复（run_code write 转义层事故：字面 \\n 入盘，单行档 → 80 行正常渲染）+ 判例表回填 cr-1500（层4→层1+2 迁移实战首例，规约立档当天被采用）+ 状态行草案→现行 + README 存量计数 ls 实数校准（66 篇/md+5 图件）"
+   },
+   {
     "sha": "50a981c4ddc13fe491ae3e26ec4878f957200459",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账登记 cr-1500"
@@ -7885,11 +7897,6 @@
     "sha": "ee029499366aa16c04f3688c7e72940169e54327",
     "date": "2026-12-01",
     "subject": "fix(inbound): 通知在飞态层4→层1+层2——digesting Map 退役为配对表派生 + flushDigest run 对账根治三份重复（cr-1500）"
-   },
-   {
-    "sha": "e31b9b943eb953c5980b2a2308d9b9a9ac8b569e",
-    "date": "2026-12-01",
-    "subject": "docs(meta): cr-1502 状态生命周期规约整理批——cr-1481 落档换行坏档修复（run_code write 转义层事故：字面 \\n 入盘，单行档 → 80 行正常渲染）+ 判例表回填 cr-1500（层4→层1+2 迁移实战首例，规约立档当天被采用）+ 状态行草案→现行 + README 存量计数 ls 实数校准（66 篇/md+5 图件）"
    }
   ],
   "1501": [
@@ -7913,14 +7920,14 @@
   ],
   "1503": [
    {
-    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
-    "date": "2026-12-01",
-    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
-   },
-   {
     "sha": "86d0a674748b7d18717b2de0a1211995318e8b5e",
     "date": "2026-12-01",
     "subject": "chore(cr): 台账登记 cr-1503~1508 + pnpm-lock 补齐 ac-image-size link"
+   },
+   {
+    "sha": "73383ac78f6f0dc8cd726ab7a6c53a6fc6e67bae",
+    "date": "2026-12-01",
+    "subject": "fix(tools,ops): cr-1503~1508 发版清零批——INV-1 观测补全 + ISSUE-41/42/40/37/29 五条修复"
    }
   ],
   "1504": [
@@ -7979,6 +7986,11 @@
   ],
   "1511": [
    {
+    "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
+    "date": "2026-12-02",
+    "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   },
+   {
     "sha": "844c7544a890e6b1a576124d96b0c4cfb076f6be",
     "date": "2026-12-01",
     "subject": "chore(cr): cr-1511 台账"
@@ -8003,9 +8015,9 @@
   ],
   "1513": [
    {
-    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
+    "sha": "4d114b86f4b52b64bd66f03d8a5075a909cd869e",
     "date": "2026-12-02",
-    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
+    "subject": "chore(cr): cr-1513~1518 归属纠正为 __creator__（原误记 admin）"
    },
    {
     "sha": "8b690a2f8533987430a81aaa716d9490a3a690e3",
@@ -8013,9 +8025,9 @@
     "subject": "chore(cr): 台账登记 cr-1513~1516 + cr-commits 投影同步"
    },
    {
-    "sha": "4d114b86f4b52b64bd66f03d8a5075a909cd869e",
+    "sha": "58612aeebeace4af45620c4b0433382f05d8d640",
     "date": "2026-12-02",
-    "subject": "chore(cr): cr-1513~1518 归属纠正为 __creator__（原误记 admin）"
+    "subject": "fix(post-office): cr-1513 flushOutbox 补保留字端点闸——与 dispatch 同源（ISSUE-39）"
    }
   ],
   "1514": [
@@ -8041,9 +8053,9 @@
   ],
   "1517": [
    {
-    "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
+    "sha": "87a944351187c24e237c1562f1887a42206e5559",
     "date": "2026-12-02",
-    "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
+    "subject": "chore(cr): 台账登记 cr-1518（cr-1517 标 drop）+ cr-commits 投影同步"
    },
    {
     "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
@@ -8056,17 +8068,12 @@
     "subject": "chore(cr): 台账登记 cr-1517 + cr-commits 投影同步"
    },
    {
-    "sha": "87a944351187c24e237c1562f1887a42206e5559",
+    "sha": "10564303d2edcc9f6c170ff192f4256d97c454c2",
     "date": "2026-12-02",
-    "subject": "chore(cr): 台账登记 cr-1518（cr-1517 标 drop）+ cr-commits 投影同步"
+    "subject": "fix(inbound): cr-1517 分派信封补 broadcast 抑制——终稿回信不再回落 sender(host) 永不出箱（ISSUE-44）"
    }
   ],
   "1518": [
-   {
-    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
-    "date": "2026-12-02",
-    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
-   },
    {
     "sha": "e873575c103cb99aaed311fca03bd6fa5791ea21",
     "date": "2026-12-02",
@@ -8076,13 +8083,123 @@
     "sha": "87a944351187c24e237c1562f1887a42206e5559",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1518（cr-1517 标 drop）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "0c4e4c45300c04c17b7cea38964ac5850acc583d",
+    "date": "2026-12-02",
+    "subject": "fix(pipeline): cr-1518 根修 inbound 行 sender:'host' 伪造 → sender:'event'（规约 3）"
+   }
+  ],
+  "1519": [
+   {
+    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    }
   ],
   "1520": [
    {
+    "sha": "55ad2c60d85252f5cc6901a32af5682c36f40985",
+    "date": "2026-12-02",
+    "subject": "feat(envelope): cr-1521/1524/1525/1526 信封分形批 A～E——话语/事件信封类型分离、sender 硬闸、消费面事件分流、发信点全迁 EventEnvelope"
+   },
+   {
+    "sha": "925e497b89dabfa250743a90c03394d84e1fef90",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1520 + cr-commits 投影同步"
+   },
+   {
     "sha": "48ec3809031408577fbda2f67209da01ee29fcbd",
     "date": "2026-12-02",
     "subject": "docs(platform): cr-1520 信封分形实施计划——话语/事件信封类型分离、sender 硬闸、receipt 删除"
+   }
+  ],
+  "1521": [
+   {
+    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
+   },
+   {
+    "sha": "55ad2c60d85252f5cc6901a32af5682c36f40985",
+    "date": "2026-12-02",
+    "subject": "feat(envelope): cr-1521/1524/1525/1526 信封分形批 A～E——话语/事件信封类型分离、sender 硬闸、消费面事件分流、发信点全迁 EventEnvelope"
+   }
+  ],
+  "1522": [
+   {
+    "sha": "55ad2c60d85252f5cc6901a32af5682c36f40985",
+    "date": "2026-12-02",
+    "subject": "feat(envelope): cr-1521/1524/1525/1526 信封分形批 A～E——话语/事件信封类型分离、sender 硬闸、消费面事件分流、发信点全迁 EventEnvelope"
+   }
+  ],
+  "1524": [
+   {
+    "sha": "55ad2c60d85252f5cc6901a32af5682c36f40985",
+    "date": "2026-12-02",
+    "subject": "feat(envelope): cr-1521/1524/1525/1526 信封分形批 A～E——话语/事件信封类型分离、sender 硬闸、消费面事件分流、发信点全迁 EventEnvelope"
+   }
+  ],
+  "1525": [
+   {
+    "sha": "55ad2c60d85252f5cc6901a32af5682c36f40985",
+    "date": "2026-12-02",
+    "subject": "feat(envelope): cr-1521/1524/1525/1526 信封分形批 A～E——话语/事件信封类型分离、sender 硬闸、消费面事件分流、发信点全迁 EventEnvelope"
+   }
+  ],
+  "1526": [
+   {
+    "sha": "55ad2c60d85252f5cc6901a32af5682c36f40985",
+    "date": "2026-12-02",
+    "subject": "feat(envelope): cr-1521/1524/1525/1526 信封分形批 A～E——话语/事件信封类型分离、sender 硬闸、消费面事件分流、发信点全迁 EventEnvelope"
+   }
+  ],
+  "1527": [
+   {
+    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
+   },
+   {
+    "sha": "f0772e09bc069a9659d9753550f58b825aedf92c",
+    "date": "2026-12-02",
+    "subject": "fix(archive): cr-1527 归档触发点移到会话门收口后 + 跨壳代 stale digest 回捞 + boot 自愈"
+   }
+  ],
+  "1528": [
+   {
+    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
+   },
+   {
+    "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
+    "date": "2026-12-02",
+    "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   }
+  ],
+  "1529": [
+   {
+    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
+   },
+   {
+    "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
+    "date": "2026-12-02",
+    "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   }
+  ],
+  "1530": [
+   {
+    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
+   },
+   {
+    "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
+    "date": "2026-12-02",
+    "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
    }
   ]
  }
