@@ -224,6 +224,12 @@ const headerBusyFeedback = computed(() =>
   border-bottom: 1px solid var(--line);
   background: var(--bg-base); flex-shrink: 0;
   backdrop-filter: blur(8px); z-index: 100;
+  /* cr-1541：z-index 对 static 元素本不生效——此前只是碰巧作为 .chat-view 的
+     flex item 命中规范特例（「flex item 上 z-index 即便 position:static 也生效」）。
+     头部一旦换出 flex 列（或被非 flex 容器包裹）层级就静默丢失；显式 relative
+     让它名副其实。头部内 absolute 后代（开关滑块 / 环心 / 反馈 chip / Token 弹层）
+     各自已有更近的包含块，不受影响。 */
+  position: relative;
 }
 .header-info {
   /* 单行（cr-34）：标题 + 预设徽章一行排布——块级默认宽度会令子项换行
