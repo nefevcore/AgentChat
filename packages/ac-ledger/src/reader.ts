@@ -55,6 +55,37 @@ export function readArchiveRows(dir: string): LedgerRow[] {
   return out;
 }
 
+/** 头行读取缓冲上限（participants 名册远小于此；超长即判非头行——判据面回落 null） */
+const HEADER_READ_MAX = 64 * 1024;
+
+/** 只读账本头行（messages.jsonl 首行；文件缺席 / 首行非 session-header = null）。
+ *  cr-1534：高频判据面（用户会话判定 / 未读轴门控）要的是 participants 名册，
+ *  不读全量行——readLedger 整文件读在大会话上是 MB 级。 */
+export function readLedgerHeader(dir: string): LedgerHeader | null {
+  let fd: number;
+  try {
+    fd = fs.openSync(path.join(dir, 'messages.jsonl'), 'r');
+  } catch {
+    return null;
+  }
+  try {
+    const buf = Buffer.allocUnsafe(HEADER_READ_MAX);
+    const n = fs.readSync(fd, buf, 0, HEADER_READ_MAX, 0);
+    const text = buf.subarray(0, n).toString('utf8');
+    const nl = text.indexOf('\n');
+    const line = (nl === -1 ? text : text.slice(0, nl)).trim();
+    if (line === '') return null;
+    try {
+      const parsed = JSON.parse(line) as { type?: string };
+      return parsed.type === 'session-header' ? parsed as LedgerHeader : null;
+    } catch {
+      return null;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** 读全量账本行（messages.jsonl；目录缺席 = 空账本） */
 export function readLedger(dir: string): ReadResult {
   const file = path.join(dir, 'messages.jsonl');

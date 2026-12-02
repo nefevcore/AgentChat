@@ -127,7 +127,17 @@ export class ConversationService extends Service {
     // 不回潮）——持久化选项不复活，生产/测试同构
     this.feed = createFeedCore(rpc);
     this.chat = createChatCore(reactive(this.feed) as unknown as FeedView, rpc);
-    this.unread = createUnreadStore(rpc);
+    // uuid 轴用户会话门控（cr-1534）：子 Agent / Agent 间任务会话同住 uuid 键，
+    // 其收束不亮会话徽章（无处可消）。判据 = singles 清单 presence（宿主 list
+    // 已按账本名册分向）；清单未就绪（冷启动窗口）/ 域件缺席 = 放行照计
+    // ——拿不准时镜像旧行为，宿主计数器才是权威，下一次 take 归一。
+    this.unread = createUnreadStore(rpc, {
+      isUserSession: (uuid) => {
+        // 域件可选探测（ctx.get——声明面非可选但运行期可摘，singles 行同款探测）
+        const board = ctx.get('singleBoard') as { loaded: { value: boolean } } | undefined;
+        return board === undefined || !board.loaded.value || chatPresence.knownSingles.has(uuid);
+      },
+    });
     // DialogId → host 计数器轴键（进入即清与活跃轴判定共用的单源映射）
     const axisOf = (id: DialogId | null): string | undefined => {
       if (id === null) return undefined;

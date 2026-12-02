@@ -4,6 +4,35 @@
 export { userSessionDir, metaSessionsDir, userMetaFile, isSingleSessionId, type UserReplayRow } from 'ac-ledger-core/src/user-core.ts';
 import { userMetaFile } from 'ac-ledger-core/src/user-core.ts';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { conversationDirs } from './manage.ts';
+import { readLedgerHeader } from './reader.ts';
+
+/**
+ * 会话各 agent 域的账本头名册（cr-1534「用户会话」判据的账本面）。uuid 键
+ * 三态同形（用户 singles / 子 Agent 任务 / Agent 间任务——cr-1366），键形
+ * 分不出谁在会话里；参与者由壳在首次落账时写进头行（ledgerKindOf 同源，
+ * cr-1377「对端身份归 participants」）。只读首行（readLedgerHeader）；user 收信
+ * 镜像域不计（cr-1344——它是投递镜像不是参与名册：agent⇄agent 任务会话的
+ * 终稿转投用户时 user 域也会落该 uuid，计入即把任务会话判成用户会话）。
+ * 无账本 = null（meta 先行的空会话——调用方按来由回落）。
+ */
+export function sessionRostersOf(dataRoot: string, conversationId: string): Array<{ domain: string; participants: string[] }> | null {
+  const out: Array<{ domain: string; participants: string[] }> = [];
+  for (const dir of conversationDirs(dataRoot, conversationId, { includeJournalOnly: true })) {
+    const domain = path.basename(path.dirname(path.dirname(dir)));
+    if (domain === 'user') continue;
+    const header = readLedgerHeader(dir);
+    if (header !== null) out.push({ domain, participants: header.participants });
+  }
+  return out.length === 0 ? null : out;
+}
+
+/** 会话是否有用户参与（任一 agent 域账本头名册含 'user'）；无账本 = null。 */
+export function sessionHasUser(dataRoot: string, conversationId: string): boolean | null {
+  const rosters = sessionRostersOf(dataRoot, conversationId);
+  return rosters === null ? null : rosters.some((r) => r.participants.includes('user'));
+}
 
 /**
  * 独立会话元数据读取（meta/sessions/<uuid>.json 单源——cr-998 起 viewer

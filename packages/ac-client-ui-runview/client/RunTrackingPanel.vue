@@ -31,8 +31,8 @@ import { useThemeStore } from 'ac-client-ui-theme/client/themeStore.ts';
 import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
 import { starColor } from '@agentchat/webui-kit';
 import { traceSwitch } from 'ac-client-ui-conversation/client/switchTrace.ts';
-import { interruptRun } from './index.ts';
-import type { RunsRunningEntry } from './index.ts';
+import { interruptRun, jumpTargetOf } from './index.ts';
+import type { JumpTarget, RunsRunningEntry } from './index.ts';
 // ctx.subagentBoard 类型身份（声明合并 type-only——运行时零依赖；本面板
 // 子Agent 区数据源，2026-09-22 持久化清单主源化）
 import type {} from 'ac-client-ui-subagent/client/board.ts';
@@ -217,27 +217,14 @@ function sessionTitle(r: RunsRunningEntry): string {
   return memberName(r.agentId) || sid.slice(0, 8);
 }
 
-/** 该运行会话能否在主区打开：single / 群 / 1v1（viewer 参与 → 直答；
- *  其余 1v1（Agent↔Agent / 自会话）→ pair 只读视角（矩阵格子同款——
- *  运行中 run 的流式帧本就路由进 pair 分区，打开即可见）。 */
-type JumpTarget =
-  | { kind: 'single' | 'group' | 'agent'; id: string }
-  | { kind: 'pair'; a: string; b: string };
-
+/** 该运行会话能否在主区打开（jumpTargetOf 纯函数——single 分支按 singles
+ *  清单 presence 判用户会话，cr-1534：子 Agent / Agent 间任务会话的 uuid 运行
+ *  行不走 single 视角；清单未就绪 / 域件缺席 = 放行，与未读门控同语义）。 */
 function jumpTarget(r: RunsRunningEntry): JumpTarget | null {
-  if (r.kind === 'single') return { kind: 'single', id: r.convKey.split('~')[1] ?? '' };
-  if (r.kind === 'group') return { kind: 'group', id: r.convKey.split('~')[1] ?? '' };
-  const seg = r.convKey.split('~').slice(1);
-  if (seg.length === 2 && seg[0] && seg[1]) {
-    const viewer = VIEWER_ID.value;
-    if (seg.includes(viewer)) {
-      const counterpart = seg.find(s => s !== viewer) ?? viewer;
-      return { kind: 'agent', id: counterpart };
-    }
-    // Agent↔Agent / 自会话：无 viewer 端点 → pair 只读视角
-    return { kind: 'pair', a: seg[0], b: seg[1] };
-  }
-  return null;
+  return jumpTargetOf(r, VIEWER_ID.value, (sid) => {
+    const board = singlesBoard;
+    return board === undefined || !board.loaded.value || board.singles.value.some((s) => s.id === sid);
+  });
 }
 
 /** 点击运行中会话 → 主区切换到该会话（显式导航互斥：进入即收矩阵）。

@@ -36,10 +36,12 @@ function sidOf(name: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
-function seedLedger(id: string, rows: Array<Record<string, unknown>>): void {
+/** participants = 账本头名册（cr-1534 用户会话判据的事实源：缺省用户会话 [alpha, user]；
+ *  子 Agent 任务 [alpha, parent] / Agent 间任务 [alpha, other] 传覆盖） */
+function seedLedger(id: string, rows: Array<Record<string, unknown>>, participants: string[] = ['user', 'alpha']): void {
   const dir = sessionDir(id);
   fs.mkdirSync(dir, { recursive: true });
-  const lines = [{ type: 'session-header', version: 1, createdAt: '2026-10-24T00:00:00.000Z', participants: ['user', 'alpha'], kind: 'user' }];
+  const lines = [{ type: 'session-header', version: 1, createdAt: '2026-10-24T00:00:00.000Z', participants, kind: participants.includes('user') ? 'user' : 'private' }];
   const body = rows.map((r, i) => ({ role: 'agent', message_id: id + '-' + i, timestamp: '2026-10-24T00:00:0' + i + '.000Z', ...r }));
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), [...lines, ...body].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
 }
@@ -231,7 +233,7 @@ describe('清单注册表落盘（cr-845 摘要索引 → cr-869 全视图清单
     expect(list.singles.find((s) => s.id === sidOf('y1'))?.title).toBe('损坏回落');
     // 损坏注册表被重算结果覆写（自愈）
     const healed = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), 'utf-8')) as { version: number };
-    expect(healed.version).toBe(2);
+    expect(healed.version).toBe(3); // cr-1534 升代（origin 按账本名册解析）
   });
 
   it('空会话目录（无账本无 meta）不落索引条目；仅 meta 的会话照常列出', async () => {
@@ -543,6 +545,76 @@ describe('cr-1531 清单分向判据驻留注册表（list 零 meta 盘读）', 
   });
 });
 
+describe('cr-1534 用户会话判据（账本头名册——uuid 键三态同形）', () => {
+  const CHILD_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000021';
+  const TASK_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000022';
+  const readReg = () => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), 'utf-8')) as { version: number; entries: Record<string, { origin?: string }> });
+
+  it('子 Agent 任务（无 meta，名册 [alpha, parent]）与 cr-1368 前任务会话（meta 有标题无 origin，名册 [alpha, gamma]）→ 缺省不列；all=true 列全部；发起方自名册解析', async () => {
+    seedLedger(sidOf('u1'), [{ agent_id: 'user', content: '用户会话' }]);
+    seedLedger(CHILD_SID, [{ agent_id: 'alpha', content: '子任务' }], ['alpha', 'parent']);
+    seedLedger(TASK_SID, [{ agent_id: 'alpha', content: '任务' }], ['alpha', 'gamma']);
+    fs.mkdirSync(path.dirname(metaFile(TASK_SID)), { recursive: true });
+    fs.writeFileSync(metaFile(TASK_SID), JSON.stringify({ id: TASK_SID, title: '旧任务标题', status: 'active', createdAt: '2026-11-28T00:00:00.000Z', updatedAt: '2026-11-28T00:00:00.000Z' }), 'utf-8');
+    const h = boot(false);
+    const def = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(def.singles.map((s) => s.id)).toEqual([sidOf('u1')]);
+    const all = await h.handlers.get('singles/list')!({ all: true }) as { singles: Array<{ id: string }> };
+    expect(all.singles.map((s) => s.id).sort()).toEqual([CHILD_SID, TASK_SID, sidOf('u1')].sort());
+    expect(readReg().entries[CHILD_SID]?.origin).toBe('agent:parent');
+    expect(readReg().entries[TASK_SID]?.origin).toBe('agent:gamma');
+    expect(readReg().entries[sidOf('u1')]?.origin).toBe('user');
+  });
+
+  it('meta 先行的空会话（无账本）= 用户会话；singles/create 显式固化 origin=user', async () => {
+    const h = boot(false);
+    const created = await h.handlers.get('singles/create')!({}) as { single: { id: string } };
+    expect(JSON.parse(fs.readFileSync(metaFile(created.single.id), 'utf-8'))).toMatchObject({ origin: 'user' });
+    const def = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(def.singles.map((s) => s.id)).toEqual([created.single.id]);
+  });
+
+  it('v2 注册表（origin 缺省归 user 的旧判据）装载时按名册一次性重判——不回源重建摘要、落盘升 v3', async () => {
+    seedLedger(CHILD_SID, [{ agent_id: 'alpha', content: '子任务' }], ['alpha', 'parent']);
+    const st = fs.statSync(path.join(sessionDir(CHILD_SID), 'messages.jsonl'));
+    const summary = { agentId: 'alpha', title: '子任务', lastActivity: '2026-10-24T00:00:00.000Z', count: 1 };
+    fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), JSON.stringify({
+      version: 2,
+      entries: { [CHILD_SID]: { size: st.size, mtimeMs: st.mtimeMs, metaMtimeMs: 0, summary, origin: 'user', view: { id: CHILD_SID, agentId: 'alpha', title: '子任务', status: 'active', createdAt: '2026-10-24T00:00:00.000Z', updatedAt: '2026-10-24T00:00:00.000Z' } } },
+    }), 'utf-8');
+    const h = boot(false);
+    const def = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(def.singles).toHaveLength(0);
+    expect(readReg().version).toBe(3);
+    expect(readReg().entries[CHILD_SID]?.origin).toBe('agent:parent');
+    expect(readReg().entries[CHILD_SID]).toMatchObject({ summary }); // 复验一致：只重判分向，摘要未重算
+    // 二次装载（v3）：零补判，判据驻留
+    boot(false);
+    const again = await h.handlers.get('singles/list')!({ all: true }) as { singles: Array<{ id: string }> };
+    expect(again.singles.map((s) => s.id)).toContain(CHILD_SID);
+  });
+
+  it('singles/create reuse 只复用用户的空会话——session.register 先于首信的任务会话（活跃 + 零行 + 同 Agent）不被当成用户的草稿位', async () => {
+    writeAgentConfig(ROOT, { id: 'beta', name: 'Beta' });
+    const h = boot(true);
+    await h.register({ id: TASK_SID, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'] });
+    const reused = await h.handlers.get('singles/create')!({ agentId: 'beta', reuse: true }) as { single: { id: string }; reused?: boolean };
+    expect(reused.single.id).not.toBe(TASK_SID);
+    expect(reused.reused).toBeUndefined(); // 新建（无用户空会话可复用）
+  });
+  it('singles/update 与 singles/archive 重建 meta 保留登记面字段（origin/participants/system）——此前与 title.set 同款缺陷', async () => {
+    seedLedger(TASK_SID, [{ agent_id: 'alpha', content: '任务' }], ['alpha', 'gamma']);
+    const h = boot(true);
+    await h.register({ id: TASK_SID, agentId: 'alpha', origin: 'agent:gamma', participants: ['gamma', 'alpha'], system: '覆写' });
+    await h.handlers.get('singles/update')!({ id: TASK_SID, title: '改名' });
+    await h.handlers.get('singles/archive')!({ id: TASK_SID });
+    const meta = JSON.parse(fs.readFileSync(metaFile(TASK_SID), 'utf-8')) as Record<string, unknown>;
+    expect(meta).toMatchObject({ title: '改名', status: 'archived', origin: 'agent:gamma', participants: ['gamma', 'alpha'], system: '覆写' });
+    // 注册表分向随写点维持——丢 origin 即被当用户会话收编
+    expect(readReg().entries[TASK_SID]?.origin).toBe('agent:gamma');
+  });
+});
 describe('cr-1120 会话键词汇锁（对桶键 / 子Agent 键不进 singles 清单）', () => {
   it('agents 域对桶键（a~b / 群成员流 gid~member）与 sub_ 键 → 不进 list 也不进注册表', async () => {
     // agent⇄agent 对桶 + 群成员流 + 子Agent 编排会话：同住 agents 域 sessions/，

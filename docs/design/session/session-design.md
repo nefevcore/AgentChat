@@ -271,7 +271,11 @@ role='system'                        → system     （直通，不参与变换�
 | `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent/inbound`（`ac-agents isSessionOrigin` 白名单，cr-1403 起 inbound 入词）——本轮来由描述 run 不描述 session，机制轮首信不写 |
 
 存量头的 `user/agent/group/agent-pair/subagent` 为历史开放词汇，读面归一、文件不迁移
-（append-only，零重写；`compact` 归档回收 = S5 白名单唯一重写许可）。事件判别行族：
+（append-only，零重写；`compact` 归档回收 = S5 白名单唯一重写许可）。
+
+> **用户会话判据（cr-1534）**：uuid 键三态同形（用户 singles / 子 Agent 任务 / Agent 间任务），viewer 面问「这是不是用户的会话」一律看名册——`participants` 含 `user`（`ac-ledger sessionHasUser`：只读头行、user 收信镜像域不计）。消费面同源：`singles/list` 分向、未读 uuid 轴门控、运行跟踪 single 跳转。宿主 `meta/sessions` 的 `origin` 是登记面缓存（`singles/create|fork` 显式 `user`、`session.register` 显式 `agent:<id>`），缺席按名册解析（子 Agent 会话无 meta；cr-1368 前的任务会话 meta 无 origin）。此前「meta 缺 origin 即 user 收编」把后两类并进了用户会话列表。
+
+事件判别行族：
 
 | type | 定位 | 备注 |
 |---|---|---|
@@ -675,7 +679,7 @@ news 逐 run 双峰：稳态定时轮 95–99%（miss = 本轮新工具输出，
 |---|---|
 | `meta/unread.json` | `{ version:2, entries: { [axisKey]: { n, lastTs, lastKey? } } }`——纯库 `ac-core-utils/unread.ts`（bump/take/clear + 原子写 + 损坏留档）；version 1 读位数据作废不迁移 |
 | 轴键词法 | 对桶 `a~b` / 群 `gid` / single `uuid`——与 feed 分区键同构 |
-| run 收束源 | host-web tap 桥 `run/settled` 帧 → bump（幂等键 = runId；轴键归一：含 `~` 直用 / uuid 直用 / 其余 `agent~user`） |
+| run 收束源 | host-web tap 桥 `run/settled` 帧 → bump（幂等键 = runId；轴键归一：含 `~` 直用 / uuid 直用 / 其余 `agent~user`；**uuid 轴只记用户会话**——cr-1534，名册含 user 判据 `sessionHasUser`，子 Agent / Agent 间任务会话的收束不计；前端 live bump 按 singles 清单 presence 同门控，清单未就绪放行照计、take 归一） |
 | 独立私信源 | user 桩 `onStandalone` → bump（幂等键 = requestId；轴 = `pairKey(agent,'user')`） |
 | 群消息源 | groups-row `group/send` → bump（幂等键 = 扇出 requestId；轴 = gid；`from !== 'user'` 门控） |
 | 扩展 | 新源 = 宿主装配点事件回调 → `bumpUnread(dataRoot, axisKey, key)`——源语义住挂点，计数器不知源 |

@@ -67,9 +67,16 @@ export interface UnreadStore {
   init: () => void;
 }
 
+export interface UnreadStoreOptions {
+  /** uuid 会话是否用户会话（cr-1534）：子 Agent / Agent 间任务会话同住 uuid
+   *  键——非用户会话的收束 / 投递不计（徽章无处可消）。缺席或 true = 照计；
+   *  false = 不计。宿主 tap 桥同款门控（sessionHasUser）。 */
+  isUserSession?: (uuid: string) => boolean;
+}
+
 const VIEWER = 'user';
 
-export function createUnreadStore(rpc: RpcClientFace): UnreadStore {
+export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions = {}): UnreadStore {
   const counts = ref<Record<string, number>>({});
   let initialized = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -128,7 +135,8 @@ export function createUnreadStore(rpc: RpcClientFace): UnreadStore {
     initialized = true;
     rpc.onEvent((type, args) => {
       const key = axisKeyOfFrame(type, args);
-      if (key !== undefined) bump(key);
+      // uuid 轴用户会话门控（cr-1534）——对桶 / 群轴不经
+      if (key !== undefined && !(isUuidKey(key) && opts.isUserSession?.(key) === false)) bump(key);
     });
     rpc.onOpen?.(() => { void syncTake(); });
     void syncTake();

@@ -29,9 +29,10 @@ import { pathToFileURL } from 'node:url';
 import { makeWebuiRowV3 } from 'ac-ui-app/v3';
 import { tapShellStream, ShellStreamBridge, type StreamTapHandle } from 'ac-post-office';
 import { bumpUnread } from 'ac-core-utils';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { isUuidKey, parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 // 未读轴键判据单源（ac-wire-format 纯库——webui 前端同源消费）
 import { unreadAxisKeyOf, userPairAxisKey } from 'ac-wire-format';
+import { sessionHasUser } from 'ac-ledger';
 
 /** 宿主 web 面装配结果（独立形态） */
 export interface HostWebResult {
@@ -156,6 +157,18 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
     if (agent !== undefined && agent !== '' && conversationId === agent) return userPairAxisKey(agent);
     return undefined;
   };
+  // 未读轴键（cr-1157 词法归一 + cr-1534 用户会话门控）：uuid 轴只记用户
+  // 会话——子 Agent / Agent 间任务会话同住 uuid 键，它们的收束与投递不是
+  // 用户未读（前端按 uuid 形亮会话徽章且无处可消）。判据 = 账本头名册含
+  // user（sessionHasUser 单源，与 singles/list 分向同问）；无账本放行（meta
+  // 先行的空会话按来由即用户会话）。fallback = 词法判据面缺席时的旧形态
+  // 轴（私信路径 userPairAxisKey）。
+  const unreadAxisOf = (agent: string | undefined, conversationId: string | undefined, fallback?: string): string | undefined => {
+    const key = unreadAxisKeyOf(agent, conversationId) ?? fallback;
+    if (key === undefined) return undefined;
+    if (isUuidKey(key) && sessionHasUser(options.dataRoot, key) === false) return undefined;
+    return key;
+  };
   const pendingIndexRefresh = new Set<string>();
   const scheduleIndexRefresh = (conv: string | undefined): void => {
     if (conv === undefined || conv === '') return;
@@ -188,7 +201,8 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
     // cr-1339 语境路由后 uuid = 投递目标会话键（single 桶原键或 viewer 对桶）：
     // 轴键 = uuid 键直用（single 会话轴，unreadAxisKeyOf 同词法）/ pair 键
     // 直用（对桶轴），不再硬归对桶轴——single 桶投递记错轴即徽章亮在别处。
-    bumpUnread(options.dataRoot, unreadAxisKeyOf(agentId, uuid) ?? userPairAxisKey(agentId), requestId);
+    const axis = unreadAxisOf(agentId, uuid, userPairAxisKey(agentId));
+    if (axis !== undefined) bumpUnread(options.dataRoot, axis, requestId);
     // cr-1185：独立私信入站行落账即入账（uuid = 独立会话键）
     scheduleIndexRefresh(uuid);
   });
@@ -269,8 +283,9 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
               const agent = typeof s.agent === 'string' && s.agent !== '' ? s.agent : undefined;
               const conv = typeof s.conversationId === 'string' && s.conversationId !== '' ? s.conversationId : undefined;
               const run = typeof s.run === 'string' && s.run !== '' ? s.run : undefined;
-              // 轴键归一判据单源（ac-core-utils unreadAxisKeyOf——前端同款消费）
-              const key = unreadAxisKeyOf(agent, conv);
+              // 轴键归一判据单源（ac-wire-format unreadAxisKeyOf——前端同款消费）
+              // + uuid 轴用户会话门控（cr-1534，同上 unreadAxisOf）
+              const key = unreadAxisOf(agent, conv);
               if (key !== undefined) bumpUnread(options.dataRoot, key, run);
               // cr-1185：run 收束落盘即定向入账（全量会话——非仅 viewer 参与）
               scheduleIndexRefresh(settledConvOf(agent, conv));

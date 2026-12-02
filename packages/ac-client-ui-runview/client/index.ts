@@ -190,6 +190,32 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
   };
 }
 
+/** 运行中条目 → 主区跳转目标（RunTrackingPanel 消费）：single / 群 / 1v1
+ *  （viewer 参与 → 直答；其余 1v1（Agent↔Agent / 自会话）→ pair 只读视角，
+ *  矩阵格子同款）。cr-1534：single 分支加用户会话门控——uuid 键三态同形，
+ *  子 Agent / Agent 间任务会话的运行行不在 singles 清单（入口在子Agent /
+ *  任务小节的只读视角），isUserSingle 判否 = 不可跳（null，行不亮 jumpable）。 */
+export type JumpTarget =
+  | { kind: 'single' | 'group' | 'agent'; id: string }
+  | { kind: 'pair'; a: string; b: string };
+
+export function jumpTargetOf(r: RunsRunningEntry, viewer: string, isUserSingle: (sid: string) => boolean): JumpTarget | null {
+  if (r.kind === 'single') {
+    const sid = convKeyToId(r.convKey);
+    return isUserSingle(sid) ? { kind: 'single', id: sid } : null;
+  }
+  if (r.kind === 'group') return { kind: 'group', id: convKeyToId(r.convKey) };
+  const seg = r.convKey.split('~').slice(1);
+  if (seg.length === 2 && seg[0] && seg[1]) {
+    if (seg.includes(viewer)) {
+      return { kind: 'agent', id: seg.find((s) => s !== viewer) ?? viewer };
+    }
+    // Agent↔Agent / 自会话：无 viewer 端点 → pair 只读视角
+    return { kind: 'pair', a: seg[0], b: seg[1] };
+  }
+  return null;
+}
+
 // 兜底轮询间隔（ms）：事件驱动已是主通道，轮询只防 WS 断连漏帧
 //（feed-core 同款考量；断连期间的变化由 onOpen 重连即刷补齐）。
 // running 非空时缩至 1/10（运行中面板的时长/进度仍需走表刷新）。

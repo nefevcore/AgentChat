@@ -237,6 +237,45 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
     }
   }, 45_000);
 
+  it('cr-1534 负路径真链：uuid 键形但账本头名册无 user（子 Agent / 任务会话形态）的收束不计未读；对照用户 uuid 照计', async () => {
+    fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
+    writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
+    const childUuid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000041';
+    const userUuid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000042';
+    // 预置子任务形态账本头（名册 [alpha, parent]——writer 头行首建生效，后到的行不改头）
+    const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', childUuid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ type: 'session-header', version: 2, createdAt: '2026-12-02T00:00:00.000Z', participants: ['alpha', 'parent'], kind: 'private' }) + '\n');
+    const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
+    const { ws, frames } = await connectEvents(host.port);
+    try {
+      const child = spawn(process.execPath, ['--experimental-strip-types', BOOT,
+        '--data-root', path.resolve(ROOT), '--agent-id', 'alpha', '--catalog', CATALOG,
+        '--mock-provider', '1', '--post-office', socketPathFor(path.resolve(ROOT), 'post-office')],
+        { stdio: ['pipe', 'pipe', 'pipe'] });
+      child.stderr.on('data', () => {});
+      spawned.push(child);
+      child.stdout.on('data', () => {});
+      const hint = (await waitForShellReady(path.join(ROOT, 'agents', 'alpha'), 25_000)).transportHint;
+      await host.tapAgent('alpha', hint);
+      host.po.reach.markReachable('alpha', hint);
+      const settledOf = (id: string) => waitFor(frames, (f) => f.type === 'run/settled'
+        && (f.data.args[0] as { conversationId?: string })?.conversationId === id, 25_000);
+      await host.user.send('alpha', '子任务探针', { uuid: childUuid });
+      await settledOf(childUuid);
+      await host.user.send('alpha', '用户会话探针', { uuid: userUuid });
+      await settledOf(userUuid);
+      await new Promise((r2) => setTimeout(r2, 200)); // bump 同步在广播同一 tick
+      const { readUnread } = await import('ac-core-utils');
+      const entries = readUnread(ROOT);
+      // 判据：名册无 user → 不计（修复前 uuid 轴直用——会话徽章亮起且无处可消）
+      expect(entries[childUuid]).toBeUndefined();
+      expect(entries[userUuid]?.n).toBe(1);
+    } finally {
+      ws.close();
+      await host.close();
+    }
+  }, 60_000);
   it('桥接收束：close 清在途批不丢帧（untapAgent / host.close 共用面）', async () => {
     const framesSink: Array<{ type: string; data: { args: unknown[] } }> = [];
     const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT, });

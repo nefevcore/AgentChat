@@ -163,6 +163,28 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(store.counts.value['alpha~user']).toBeUndefined(); // host 已清，无回放
   });
 
+  it('cr-1534：uuid 轴用户会话门控——isUserSession 判否的 uuid 收束 / 投递不计；对桶轴不经门控；判据缺席照计', async () => {
+    const CHILD = '33333333-4444-5555-6666-777777777777';
+    const s = stubRpc({});
+    const gated = createUnreadStore(s.rpc, { isUserSession: (id) => id === '11111111-2222-3333-4444-555555555555' });
+    gated.init();
+    await vi.advanceTimersByTimeAsync(10);
+    s.emit('run/settled', [{ agent: 'alpha', conversationId: CHILD, run: 'r1' }]);
+    expect(gated.counts.value[CHILD]).toBeUndefined(); // 子 Agent / 任务会话收束不是用户未读
+    s.emit('router/message-received', ['alpha', { role: 'user', content: 'hi', message_id: 'm9' }, CHILD, 'alpha']);
+    expect(gated.counts.value[CHILD]).toBeUndefined();
+    s.emit('run/settled', [{ agent: 'alpha', conversationId: '11111111-2222-3333-4444-555555555555', run: 'r2' }]);
+    expect(gated.counts.value['11111111-2222-3333-4444-555555555555']).toBe(1);
+    s.emit('run/settled', [{ agent: 'alpha', conversationId: 'alpha~user', run: 'r3' }]);
+    expect(gated.counts.value['alpha~user']).toBe(1); // 对桶轴不经门控
+    expect(gated.sessionsTotal()).toBe(1);
+    // 判据缺席 = 照计（旧行为；宿主计数器权威，take 归一）
+    const plain = createUnreadStore(s.rpc);
+    plain.init();
+    await vi.advanceTimersByTimeAsync(10);
+    s.emit('run/settled', [{ agent: 'alpha', conversationId: CHILD, run: 'r4' }]);
+    expect(plain.counts.value[CHILD]).toBe(1);
+  });
   it('cr-1184：markRead 本地 0 也发 RPC（host 侧观看期累积补清）', async () => {
     const s = stubRpc({});
     const store = createUnreadStore(s.rpc);
