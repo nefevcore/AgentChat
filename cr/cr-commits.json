@@ -1,6 +1,6 @@
 {
- "scannedHead": "54cc8c5419f5f6c88c8325d5955a7c311b0e61f8",
- "generatedAt": "2026-12-02T13:15:40.712Z",
+ "scannedHead": "117f9397c629fb975914dba48df0949c26dcd195",
+ "generatedAt": "2026-12-02T13:39:57.809Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3396,6 +3396,11 @@
   ],
   "629": [
    {
+    "sha": "117f9397c629fb975914dba48df0949c26dcd195",
+    "date": "2026-12-02",
+    "subject": "fix(shell): cr-1533 inbox 恢复面定义域收敛为收信前快照——不再把本代在途标记当上代遗留重投"
+   },
+   {
     "sha": "26e98856a76a41f40bd864a4563dfe507f6d446a",
     "date": "2026-10-24",
     "subject": "fix(preview): cr-629/630 安全重启双件——restart_shell/restart_host"
@@ -3437,6 +3442,11 @@
    }
   ],
   "639": [
+   {
+    "sha": "117f9397c629fb975914dba48df0949c26dcd195",
+    "date": "2026-12-02",
+    "subject": "fix(shell): cr-1533 inbox 恢复面定义域收敛为收信前快照——不再把本代在途标记当上代遗留重投"
+   },
    {
     "sha": "6e99d40ef831c6396e3fd3251fe245f77296a3c1",
     "date": "2026-10-25",
@@ -8204,26 +8214,33 @@
   ],
   "1531": [
    {
+    "sha": "70d2323b2b2d3bb2599319d311b7471c0a70fae3",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1531/cr-1532 + cr-commits 投影同步"
+   },
+   {
     "sha": "be395861dbdca3db21f773e369e80bb8afa24ac7",
     "date": "2026-12-02",
     "subject": "perf(webui): cr-1531 首屏 RPC——subagents/list 账本派生缓存 + presence 首拉走 subagentBoard 投影 + singles/list 分向判据驻留注册表"
-   },
-   {
-    "sha": "54cc8c5419f5f6c88c8325d5955a7c311b0e61f8",
-    "date": "2026-12-02",
-    "subject": "chore(cr): 台账登记 cr-1531/cr-1532 + cr-commits 投影同步"
    }
   ],
   "1532": [
    {
+    "sha": "70d2323b2b2d3bb2599319d311b7471c0a70fae3",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1531/cr-1532 + cr-commits 投影同步"
+   },
+   {
     "sha": "52e978037bc2ef616b70682ef1fb25aca1334537",
     "date": "2026-12-02",
     "subject": "fix(host): cr-1532 宿主代数 epoch 滞后一代——bootAt 改 boot 入口取值并显式注入 webServer，与 host-facts 落盘同源"
-   },
+   }
+  ],
+  "1533": [
    {
-    "sha": "54cc8c5419f5f6c88c8325d5955a7c311b0e61f8",
+    "sha": "117f9397c629fb975914dba48df0949c26dcd195",
     "date": "2026-12-02",
-    "subject": "chore(cr): 台账登记 cr-1531/cr-1532 + cr-commits 投影同步"
+    "subject": "fix(shell): cr-1533 inbox 恢复面定义域收敛为收信前快照——不再把本代在途标记当上代遗留重投"
    }
   ]
  }
