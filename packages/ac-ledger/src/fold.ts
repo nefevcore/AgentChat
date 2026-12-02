@@ -665,7 +665,12 @@ export function foldLlmReplay(
       //（注入行是该消息唯一落账时，wrapper 包壳 = 模型失明用户发言原文）
       if (kindOf(slot.notice.source) === 'none') continue;
       const userSaid = slot.notice.delivered === true;
-      out.push({ role: 'user', content: wrapForReplay(slot.notice.content, userSaid ? 'original' : kindOf(slot.notice.source)) });
+      out.push({
+        role: 'user',
+        content: wrapForReplay(slot.notice.content, userSaid ? 'original' : kindOf(slot.notice.source)),
+        // cr-1520：context 行附件旁路（事件信封的入站附件——inbound 图片多模态）
+        ...(slot.notice.attachments !== undefined ? { attachments: slot.notice.attachments } : {}),
+      });
       continue;
     }
     if (slot.orphan !== undefined) {

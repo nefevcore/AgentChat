@@ -376,7 +376,8 @@ describe('late-reply 唤醒（run 已死时的作答回投——登记表缺席�
     await new Promise((r) => setTimeout(r, 50));
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]!.agentId).toBe('helper');
-    expect(deliveries[0]!.options).toMatchObject({ sender: 'helper', source: 'event', conversationId: 'sid-late' });
+    // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——没有发送方）
+    expect(deliveries[0]!.options).toMatchObject({ origin: 'interaction', conversationId: 'sid-late' });
     expect(deliveries[0]!.message).toContain('选哪个？');
     expect(deliveries[0]!.message).toContain('A');
   });
@@ -396,7 +397,7 @@ describe('late-reply 唤醒（run 已死时的作答回投——登记表缺席�
     ctx.durableInteraction.reply(open.id, { answers: ['B'] });
     await new Promise((r) => setTimeout(r, 50));
     expect(deliveries).toHaveLength(1);
-    expect(deliveries[0]!.options).toMatchObject({ sender: 'helper', source: 'event', conversationId: 'sid-live' });
+    expect(deliveries[0]!.options).toMatchObject({ origin: 'interaction', conversationId: 'sid-live' });
   });
 
   it('approval 等其他 kind 不回投（各有等待方）', async () => {

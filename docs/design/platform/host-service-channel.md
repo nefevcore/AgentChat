@@ -33,7 +33,7 @@
 
 | # | 裁决 | 依据 |
 |---|---|---|
-| D1 | 会话信封回归纯会话语义——`to` 永远是会话端点；机制/控制/汇报通信**永不**走信封 | 根因是类别错误，隔板式修补（postClass 字段）治标不治本 |
+| D1 | 会话信封回归纯会话语义——`to` 永远是会话端点；机制/控制/汇报通信**永不**走信封 | 根因是类别错误，隔板式修补（postClass 字段）治标不治本。**receipt 信封**（plugin / grant 回执以 `sender:'host'` 落会话账本一条空发言）是迁移漏掉的尾巴——删除归 cr-1520 批 E（2026-12-02 已落地：回执随 `plugin.request` / `grant.apply` response 的 `receipt` 字段结构化返回；机制点火走 `EventEnvelope`，见 envelope-dichotomy-plan.md） |
 | D2 | 邮局 socket 扩**服务帧**通道（第二协议位），与信封帧同口不同形 | 复用既有 IPC 传输与连接池；manage 通道 ctrl 帧已有先例（`{ctrl:'system', op:'shutdown'}`） |
 | D3 | 服务通信按语义分两档：**request/response**（要回执）与 **report**（fire-and-forget 可丢） | restart/plugin/grant 需确认；usage 高频不可拥塞 run |
 | D4 | 服务动词独立命名空间，注册面 `registerService(verb, handler)`——**不进可达表、不进 registry、永不触发 ensureHook** | 掐断劫持与自激链的三重根 |

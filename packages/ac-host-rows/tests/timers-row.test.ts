@@ -133,7 +133,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
       h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r2.seq });
       await wait(400);
       expect(h.received.length).toBe(1);
-      expect((h.received[0]!.env as { payload: { text: string } }).payload.text).toBe('紧急文件');
+      expect((h.received[0]!.env as { text: string }).text).toBe('紧急文件'); // cr-1520 C2：事件信封（text 本体字段）
     } finally {
       await h.dispose();
     }
@@ -311,7 +311,7 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
       expect(h.received.length).toBe(1);
       const env = h.received[0]!.env as Record<string, unknown>;
       expect(env.uuid).toBe('alpha~alpha');
-      expect((env.payload as { text: string }).text).toBe('hi');
+      expect((env as { text: string }).text).toBe('hi'); // cr-1520 C2：事件信封（text 本体字段）
       // once 投后归档（无下一刻）——记账随归档固化（firedCount=1）
       const archive = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'entries', 'timer-archive.json'), 'utf-8'));
       expect(archive[0]).toMatchObject({ id: 'near', status: 'completed', firedCount: 1 });
@@ -669,14 +669,14 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
     }
   }, 20_000);
 
-  it('cr-1244：带 conversationId 的唤醒信封 sender 不伪造 user（键形权威制不撞登记冲突）', async () => {
-    // 对桶键 alpha~beta 定向唤醒：旧实现 sender 恒 'user'，registry 按
-    // participantsOfKey('alpha~beta') = ['alpha','beta'] 校验即冲突 → 永久
-    // 退避。修复后 sender = 键内成员（无 user 则 target 自会话语义）。
-    const sent: Array<{ uuid: string; sender: string; to: string }> = [];
+  it('cr-1244 → cr-1520 C2：带 conversationId 的唤醒信封 = 事件（无 sender——键形权威制下不再有「伪造 user 撞名册」问题）', async () => {
+    // 对桶键 alpha~beta 定向唤醒：cr-1244 曾把 sender 凑成键内成员绕 registry 冲突；
+    // 类型分离后唤醒信是 EventEnvelope——没有 sender 位，registerEvent 对 pair 键形
+    // 按键反演建名册，不存在冲突面。
+    const sent: Array<{ uuid: string; to: string; origin?: string; sender?: unknown }> = [];
     seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 60).toISOString() }], action: { text: 'hi', conversationId: 'alpha~beta' } }]);
     const po = new PostOffice({ dataRoot: ROOT });
-    (po as unknown as { dispatch: (env: { uuid: string; sender: string; to: string }) => Promise<unknown> }).dispatch = (env) => { sent.push({ uuid: env.uuid, sender: env.sender, to: env.to }); return Promise.resolve([]); };
+    (po as unknown as { dispatch: (env: { uuid: string; to: string; origin?: string; sender?: unknown }) => Promise<unknown> }).dispatch = (env) => { sent.push({ uuid: env.uuid, to: env.to, origin: env.origin, sender: env.sender }); return Promise.resolve([]); };
     const ctx = new Context();
     const f1 = ctx.plugin(TimerService);
     const f2 = ctx.plugin(class extends ConfigService {
@@ -688,7 +688,8 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
       await wait(300);
       expect(sent.length).toBe(1);
       expect(sent[0]!.uuid).toBe('alpha~beta');
-      expect(sent[0]!.sender).toBe('alpha'); // 键内成员，非 'user'
+      expect(sent[0]!.sender).toBeUndefined(); // 事件没有发送方
+      expect(sent[0]!.origin).toBe('timer');
       expect(sent[0]!.to).toBe('alpha');
     } finally {
       for (const f of [f3, f2, f1].reverse()) await f.dispose();

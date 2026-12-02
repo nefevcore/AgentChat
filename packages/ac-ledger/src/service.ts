@@ -782,7 +782,7 @@ export class LedgerService extends Service {
 
   // —— inbox durable（A4：投递未消费消息；队列事实源——收束后链跑消费） ——
 
-  inboxStore(uuid: string, envelope: { requestId: string; payload: unknown }): void {
+  inboxStore(uuid: string, envelope: { requestId: string; payload?: unknown }): void {
     this.writerFor(uuid, [this.agentId], 'user').inboxStore(envelope);
   }
 

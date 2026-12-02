@@ -611,7 +611,7 @@ describe('cr-1254 记忆整理轮（dream）', () => {
     await new Promise((r) => setTimeout(r, 30));
   }
 
-  it('新增够多 → 唤醒整理 run（自会话 + 机制标记 + 三件套指令）', async () => {
+  it('新增够多 → 唤醒整理 run（自会话 + 事件成因 dream + 三件套指令）', async () => {
     const root = tmpRoot();
     const delivered: Array<Record<string, unknown>> = [];
     const ctx = await bootDream({ root, delivered, dream: { minNewEntries: 2 } });
@@ -620,7 +620,8 @@ describe('cr-1254 记忆整理轮（dream）', () => {
     await trigger(ctx);
     expect(delivered).toHaveLength(1);
     expect(delivered[0].conversationId).toBe('a1~a1');
-    expect(delivered[0].mechanism).toBe(true);
+    expect(delivered[0].origin).toBe('dream'); // cr-1520 C13：成因由事件信封 origin 承载（mechanism 标记退役）
+    expect(delivered[0].mechanism).toBeUndefined();
     expect(String(delivered[0].requestId)).toMatch(/^dream-run-/);
     const prompt = String(delivered[0].inbound);
     expect(prompt).toContain('记忆整理');

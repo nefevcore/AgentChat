@@ -10,8 +10,8 @@
 
 import { DEFAULT_BUDGET, type EnvelopeKind, type EndpointId } from './envelope.ts';
 
-/** 是否入 inbox（A4：触发 run 的信才排队）——receipt 落账+异步消费、
- * grant/revoke 生效走每 run 前重读（E 节），均不触发 run；budget=0 只落账 */
+/** 是否入 inbox（A4：触发 run 的信才排队）——grant/revoke 生效走每 run
+ * 前重读（E 节）不触发 run；budget=0 只落账（事件信封不走本函数——恒 durable） */
 export function entersInbox(kind: EnvelopeKind, budget: number): boolean {
   if (kind !== 'message') return false;
   return budget > 0;

@@ -403,7 +403,7 @@ export class LedgerWriter {
 
   // —— inbox durable（投递未消费；activation 消费后清） ——
 
-  async inboxStore(envelope: { requestId: string; payload: unknown }): Promise<void> {
+  async inboxStore(envelope: { requestId: string; payload?: unknown }): Promise<void> {
     await this.enqueue(() => {
       const dir = path.join(this.dir, INBOX);
       fs.mkdirSync(dir, { recursive: true });

@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { socketPathFor, makeEnvelope, waitForShellReady, type Envelope } from 'ac-envelope-core';
+import { socketPathFor, makeEnvelope, waitForShellReady, type AnyEnvelope, type Envelope } from 'ac-envelope-core';
 import { PostOffice } from 'ac-post-office';
 import { UserStub } from '../user-stub.ts';
 import { readLedger } from 'ac-ledger';
@@ -248,12 +248,8 @@ describe('user 域落账（cr-1344 user 域对称化：桩 = user 域唯一写�
         uuid: conv, requestId: 'reply-q1', sender: 'alpha', to: 'user',
         payload: { text: '终稿正文', run: 'run-q1', runMs: 4200 },
       }));
-      // ③ 机制信（restart 通知形态）→ context+event 行，不打标
-      await po.dispatch(makeEnvelope({
-        uuid: conv, requestId: 'mech-1', sender: 'alpha', to: 'user',
-        payload: { text: '[会话设置] 已重启', mechanism: true },
-      }));
-      // ④ 同键重投 → 幂等（requestId 准入）
+      // ③ 同键重投 → 幂等（requestId 准入）
+      // （cr-1520：机制信不再以话语形投 user——事件信封没有 user 收信面）
       await po.dispatch(makeEnvelope({
         uuid: conv, requestId: 'sa-1', sender: 'alpha', to: 'user',
         payload: { text: '中途通报（重投）' },
@@ -266,9 +262,6 @@ describe('user 域落账（cr-1344 user 域对称化：桩 = user 域唯一写�
       expect(sa.run).toBeUndefined();
       const reply = speech.find((r) => r.requestId === 'reply-q1')!;
       expect(reply).toMatchObject({ agent_id: 'alpha', content: '终稿正文', run: 'run-q1', runMs: 4200, delivered: true });
-      const mech = rows.find((r) => r.requestId === 'mech-1')!;
-      expect(mech).toMatchObject({ role: 'context', source: 'event', content: '[会话设置] 已重启' });
-      expect(mech.delivered).toBeUndefined();
       // v2 词形判别（头行经 reader 剥离——判 message 行 type 键）
       expect(speech.every((r) => (r as { type?: string }).type === 'message')).toBe(true);
     } finally {
@@ -283,7 +276,7 @@ describe('附件旁路（cr-1278：send 携带 attachments 随信封透传）', 
     const po = new PostOffice({ dataRoot: ROOT });
     await po.listen();
     const user = new UserStub(po, ROOT);
-    const seen: Envelope[] = [];
+    const seen: AnyEnvelope[] = [];
     po.registerLocal('alpha', async (env) => { seen.push(env); return { ack: env.requestId, fresh: true }; });
     try {
       const atts = [{ kind: 'image' as const, ref: 'files/alpha/_tmp/a.png', mime: 'image/png' }];

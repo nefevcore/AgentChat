@@ -118,9 +118,9 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
       expect(rec).toBeDefined();
       expect(rec.source.openid).toBe('u-e2e');
       expect(rec.source.msgRef).toBe('plat-msg-1');
-      const env = dispatched[0] as { to: string; payload: { text: string; meta: Record<string, unknown> } };
+      const env = dispatched[0] as { to: string; text: string; payload: { meta: Record<string, unknown> } }; // cr-1520 C1：事件信封（text 本体字段）
       expect(env.to).toBe('admin');
-      expect(env.payload.text).toContain('帮我查下天气');
+      expect(env.text).toContain('帮我查下天气');
       expect(env.payload.meta.inboundRequestId).toBe('qqb-plat-msg-1');
 
       // 模拟 run 收束 → 真适配器应把终稿发回假平台 REST

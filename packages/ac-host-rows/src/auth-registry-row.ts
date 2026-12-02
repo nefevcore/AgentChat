@@ -6,24 +6,17 @@
 //   ① grant 受理（协议 E；cr-1175 批 2 起经 grant.apply 服务帧）→
 //      requestId 幂等 → 预检（资产面恒拒 row/inline；global scope 需
 //      user 审批——现阶段拒收，审批卡归 webui 产品批）→ priorFingerprint
-//      对拍（乐观锁）→ 写者面 → 回执信（grant-applied/grant-rejected）
-//      投 agent 经验流；
+//      对拍（乐观锁）→ 写者面 → 回执（grant-applied/grant-rejected）随
+//      服务帧 response 返回（cr-1520 批 E：回执信封退役）；
 //   ② 凭据写面：writeCredential（ac-credentials-core 单源——credentials/
 //      目录条目文件制 + 机器绑定密钥）；
 //   ③ 授权编辑面（F2 分立，2026-10-19 裁决）：auth/* RPC 域前缀——
 //      per-agent denials 收紧/放宽 + 两层读视图（agent-admin 保持
 //      身份编辑面纯度——config/entries/文档，不碰 auth.json）。
-//
-// 回执 uuid/requestId = 受理信原值（agent 侧按 requestId 对账）；
-// 回执复用受理信 uuid 经邮局登记校验安全（participants 集合
-// {sender, host} 两侧序无关一致——R-1 集合比较）。
 // ============================================================
 import type { Plugin, Context } from '@agentchat/cordis';
 import {
-  makeGrantReceiptEnvelope,
   validateGrantPayload,
-  issueRequestId,
-  type Envelope,
   type GrantPayload,
   type GrantReceiptPayload,
 } from 'ac-envelope-core';
@@ -48,8 +41,6 @@ export interface AuthRegistryRowOptions {
   dataRoot: string;
   /** 宿主服务台（cr-1175 批 2 起 grant.apply 服务帧受理面） */
   desk: HostServiceDesk;
-  /** 邮局（回执投递——dispatch 结构子集，测试可替身） */
-  postOffice: { dispatch(env: Envelope): Promise<unknown> };
 }
 
 /** web 编辑面契约面（本行用到 webServer 服务的子集） */
@@ -73,20 +64,14 @@ export function makeAuthRegistryRow(options: AuthRegistryRowOptions): Plugin {
       const dataRoot = options.dataRoot;
 
       // ---- ① grant 受理（cr-1175 批 2 起经服务帧 grant.apply——request 档）----
-      // payload = GrantPayload 原样 + agent 发起方；回执仍投 agent 经验流
-      //（kind=receipt → ledger-only A4——不触发 run；会话语义正确归宿走邮局）
+      // payload = GrantPayload 原样 + agent 发起方；回执随服务帧 response 返回
+      //（cr-1520 批 E：kind=receipt 信封退役——它只在会话账本留一条来自 host 的
+      // 空发言；结构化回执直接给调用方）
       options.desk.register('grant.apply', async (payload: unknown) => {
         const agent = (payload as { agent?: unknown } | null)?.agent;
         const sender = typeof agent === 'string' && agent !== '' ? agent : 'unknown';
-        const conversationId = (payload as { conversationId?: unknown } | null)?.conversationId;
         const receipt = applyGrant(dataRoot, sender, payload);
-        await options.postOffice.dispatch(makeGrantReceiptEnvelope({
-          uuid: typeof conversationId === 'string' && conversationId !== '' ? conversationId : sender,
-          requestId: 'grant-' + issueRequestId(),
-          to: sender,
-          payload: receipt,
-        }));
-        return { applied: true, subject: receipt.subject };
+        return { applied: true, subject: receipt.subject, receipt };
       });
 
       // ---- ③ 编辑面（auth/* RPC 域绑定——ctx.webServer 经 inject 就位） ----

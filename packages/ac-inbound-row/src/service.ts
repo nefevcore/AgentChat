@@ -22,8 +22,7 @@ import { normalizeInboundText } from './text.ts';
 import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
 import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, SourceTriple } from 'ac-inbound-core';
-import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
-import { MECHANISM_SENDER } from 'ac-conv-keys'; // 规约 3 机制成因发信人（cr-1518）
+import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces } from './history.ts';
@@ -911,21 +910,21 @@ export class InboundService extends Service {
     // 为此清单，与判定者行集无关。快照在场后续投递不再重写（改配置需清快照）。
     const tools = cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS;
     try {
-      await this.po.dispatch(makeEnvelope({
+      // cr-1520 C1：判定投递是事件（外部 IM 到达这台机器点的火——没有发送方），
+      // 走 EventEnvelope；判定终稿的消费者是宿主终稿捕获（配对表命中 → outbound
+      // 回发用户），事件无回信面（replyTargetOf 恒 null）——cr-1441/1517/1518 在
+      // sender 位贴的三块胶布（host / broadcast / event）随类型分离一并撤除。
+      await this.po.dispatch(makeEventEnvelope({
         uuid: receptionConv,
         requestId: 'inbound-' + issueRequestId(),
-        sender: MECHANISM_SENDER,
         to: cfg.receptionAgentId,
+        origin: 'inbound',
+        text,
         payload: {
-          text,
           // cr-1460：图片多模态直挂（判定者直接看到图，不必也不能靠 read_image 读
           // exports——那是持久化域读写双禁）。壳侧 attachmentsOf → 账本行 →
           // 回放还原 LlmMessage.attachments → provider resolveFile 物化。
           ...(imageAttachments.length > 0 ? { attachments: imageAttachments } : {}),
-          // 判定终稿的消费者是宿主终稿捕获（配对表命中 → outbound 回发用户），
-          // 不是任何端点。回信抑制归 replyTargetOf 的机制端点判据（cr-1518：
-          // sender='event' → null）——cr-1441 当年用 broadcast 堵的是冒用
-          // sender:'host' 引发的滞留，根修后不再需要。
           // cr-1437：工具模式固化 base 档——判定会话是直调工具面（dispatch/
           // conversations/reply/notify），不经程序化编排层。判定者自身若是
           // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
@@ -935,7 +934,6 @@ export class InboundService extends Service {
           // cr-1454：receivedAt（平台时间戳）/ deliveredAt（本次投递）进 meta——
           // 壳侧补投重放时可对照出「首次 vs 本次」，账本审计也有时间锚。
           meta: {
-            origin: 'inbound',
             // 首条为主锚（reply/dispatch 的默认回程），全量清单供 run 绑定
             // 批量收口（cr-1455：一次判定 run 对应 N 条入向消息）
             inboundRequestId: batch[0].requestId,
@@ -1221,15 +1219,14 @@ export class InboundService extends Service {
       out.text,
     ].join('\n');
     try {
-      await this.po.dispatch(makeEnvelope({
+      await this.po.dispatch(makeEventEnvelope({
         uuid: rt.receptionConv,
         requestId: 'inbound-digest-' + issueRequestId(),
-        sender: MECHANISM_SENDER,
         to: rt.cfg.receptionAgentId,
+        origin: 'inbound',
+        text: mode === 'always' ? alwaysText : explicitText,
         payload: {
-          text: mode === 'always' ? alwaysText : explicitText,
           meta: {
-            origin: 'inbound',
             inboundRequestId: out.requestId,
             // 与判定投递同款（cr-1437）：工具面固化——摘要 run 也在判定会话
             tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
@@ -1543,19 +1540,18 @@ export class InboundService extends Service {
       return;
     }
     try {
-      await this.po.dispatch(makeEnvelope({
+      await this.po.dispatch(makeEventEnvelope({
         uuid: rt.receptionConv,
         requestId: 'inbound-digest-' + issueRequestId(),
-        sender: MECHANISM_SENDER,
         to: rt.cfg.receptionAgentId,
+        origin: 'inbound',
+        text: [
+          '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 reply。',
+          '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
+          '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
+        ].join('\n'),
         payload: {
-          text: [
-            '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 reply。',
-            '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
-            '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
-          ].join('\n'),
           meta: {
-            origin: 'inbound',
             inboundRequestId: requestId,
             // cr-1501：升级 run 标记——收束分流用。升级通知的语义是「让判定者
             // 判断要不要处理」，其终稿是判断结论（可以是不回），不等于给用户的
@@ -2120,35 +2116,23 @@ export class InboundService extends Service {
     });
     this.persist();
     try {
-      // cr-1440 回到前台：分派信封显式回程——to 判定者（活跃壳可达）+
-      // payload.replyConversation = 判定会话（completion 通道，cr-711 既有
-      // 机制）。此前 sender='host' 且无 replyTo → 目标终稿回信 to='host'
-      // （邮局无收信面）→ 兜底路由乱投（实测：回执错投判定会话 uuid、
-      // 双壳对账、伪终稿串扰）。回前台 = 任务完成通知投回判定会话（busy-
-      // steer 注入回执，判定 run 续跑收尾——正常时序语义）。
-      const judgeEnv = this.table.get(input.inboundRequestId);
-      // cr-1494：digestMode always/explicit 的回程 = 通知信封（结束通知/摘要任务，
-      // inbound 行在 run/settled 观察面投递）——分派信封不带 replyConversation，
-      // 消除 completion 回执与通知信封同事件双投（ipc 并发竞态 + 判定 run 双输入
-      // 直答不调 reply）。off 模式保留回执（判定者被回执唤醒 = 旧语义）。
-      // continue 形态无 digest 声明（digest 参数仅 new/pair 形态）——按通道档位判。
-      const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always';
-      // cr-1518：机制分派信按规约 3 以 sender='event' 发信（此前冒用 'host'——
-      // 伪造发信人，ISSUE-44 滞留信的根源）。终稿回信在 replyTargetOf 对机制
-      // 端点归 null，无需 broadcast 抑制；notify1494 分支的回程由通知信封
-      // 承担（requestDigest），off 模式 replyTo 保留（判定者被回执唤醒）。
-      await this.po.dispatch(makeEnvelope({
+      // cr-1520 C1：分派 = 事件（因果机器点火，没有发送方）——EventEnvelope 无
+      // replyTo / replyConversation。worker 收束的回程一律归 inbound 行的 run-end
+      // 订阅面（onFrame run/settled → digestMode 分流：always/explicit 通知信封投
+      // 判定会话 / off 直发用户）。此前 off 模式靠分派信封 replyTo 让 worker 终稿
+      // 回投判定者（cr-1440 旧语义）——叠在订阅面之外的第二条旁路，与「off =
+      // 终稿直发、无通知层」的文档定义相抵（cr-1494 已为 always/explicit 撤掉同款
+      // 回程）；类型分离后退役，判定者不再被 worker 回执二次唤醒。
+      await this.po.dispatch(makeEventEnvelope({
         uuid: input.conversationId,
         requestId: 'inbound-dispatch-' + issueRequestId(),
-        sender: MECHANISM_SENDER,
         to: target,
-        ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyTo: rt.cfg.receptionAgentId } : {}),
+        origin: 'inbound',
+        text: input.text,
         payload: {
-          text: input.text,
           lane: input.lane,
           placement: input.placement,
-          meta: { origin: 'inbound', inboundRequestId: requestId },
-          ...(judgeEnv !== undefined && judgeEnv.conversationId !== input.conversationId && !notify1494 ? { replyConversation: judgeEnv.conversationId } : {}),
+          meta: { inboundRequestId: requestId },
         },
       }));
     } catch (err: unknown) {
@@ -2288,21 +2272,17 @@ export class InboundService extends Service {
       : input.text;
     try {
       // cr-1440 回到前台：新会话分派同款显式回程（判定会话恒 ≠ 新会话 uuid）。
-      // cr-1494：digestMode always/explicit 时省去 replyConversation——回程由
-      // 通知信封（结束通知/摘要任务）承担，避免与 completion 回执双投竞态；
-      // off 模式保留回执旧语义（判定者被回执唤醒）。
-      const notify1494 = rt.cfg.digestMode === undefined || rt.cfg.digestMode === 'always' || digest === true;
-      await this.po.dispatch(makeEnvelope({
+      // cr-1520 C1：新会话分派 = 事件（同 dispatchContinue 注——回程一律归 run-end
+      // 订阅面，分派信封不带 replyTo / replyConversation；cr-1494 的 off 模式回执
+      // 旧语义随类型分离退役）。
+      await this.po.dispatch(makeEventEnvelope({
         uuid,
         requestId: 'inbound-dispatch-' + issueRequestId(),
-        ...(notify1494 ? {} : { replyTo: rt.cfg.receptionAgentId }),
-        sender: MECHANISM_SENDER,
         to: targetAgent,
+        origin: 'inbound',
+        text: dispatchText,
         payload: {
-          text: dispatchText,
-          ...(notify1494 ? {} : { replyConversation: origin.conversationId }),
           meta: {
-            origin: 'inbound',
             inboundRequestId: requestId,
             ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: templateId } : {}),
             // cr-1495 模板 approval 物化（M-2）：随信封 meta 跨壳，经 cr-1403

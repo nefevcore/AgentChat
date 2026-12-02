@@ -405,7 +405,7 @@ export class ArchiveShellService extends Service {
         if (rf.end === undefined) inflight.add(run);
       }
       const conv = this.ctx.get('conversation', false) as
-        | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; mechanism?: boolean; budget?: number; meta?: Record<string, unknown> }): Promise<unknown> }
+        | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; origin?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; mechanism?: boolean; budget?: number; meta?: Record<string, unknown> }): Promise<unknown> }
         | undefined;
       // 请求注入行落账（压缩轮指令的 durable 面——run 上下文复读自带）
       await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {
@@ -420,15 +420,19 @@ export class ArchiveShellService extends Service {
       let runId = 'run-' + requestId;
       if (conv !== undefined) {
         try {
+          // cr-1520 C4：整理轮 = 事件（origin:'archive'——deliver 合成 EventEnvelope；
+          // sender / source / mechanism / budget 四项随类型分离删除）。
+          // 入站事件行与上方请求行同 requestId：writer admission 幂等把它去重
+          //（不落第二行）——请求行即入站行（V3 指令面单源，设计如此；receiveEvent
+          // 的 hasInboundRow / 恢复面补行门 / 链跑 deliverQueuedRow 同键自洽）。
           await conv.deliver(this.agentId, this.reviewPrompt(uuid), {
-            sender: this.agentId,
-            source: 'event',
+            origin: 'archive',
             conversationId: uuid,
             requestId,
             timeoutMs: this.timeoutMs,
-            mechanism: true,
-            budget: 3,
-            // cr-1480：meta 双键——origin 成因声明（cr-1238 B5）+ 请求标记
+            // cr-1480：meta 双键——origin 成因声明（cr-1238 B5；ac-usage 整理轮守卫
+            // 读 request.meta.origin——会话身份已知时 request.origin 会被盖成会话来由）
+            // + 请求标记
             //（授权绑定面：消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
             // session_digest 守卫据此判定「本 run 是整理轮」）
             meta: { origin: 'archive', [ARCHIVE_REVIEW_REQUEST_META]: true },

@@ -12,6 +12,7 @@ import { ConfigService } from 'ac-config';
 import type { ChannelAdapter, InboundMessage, OutboundMedia } from 'ac-inbound-core';
 import { fileURLToPath } from 'node:url';
 import { writeAgentConfig } from 'ac-agents-core';
+import { isEventEnvelope } from 'ac-envelope-core';
 import { InboundService, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
 
 const ROOT = path.join('sandbox', 'test-inbound-row-' + process.pid);
@@ -98,6 +99,9 @@ const MSG = (over: Partial<InboundMessage> = {}): InboundMessage => ({
   channel: 'qq', from: { id: 'u1', name: '小明' }, text: '你好', msgId: 'm-1', at: Date.now(), ...over,
 });
 
+/** 分派 / 通知信封的注入正文（cr-1520 C1 起为事件信封——text 是本体字段，不在 payload） */
+const textOf = (e: unknown): string => String((e as { text?: unknown } | null | undefined)?.text ?? '');
+
 describe('入站 → 判定投递', () => {
   it('白名单消息：登记配对 + 投递信封（meta.meta.inboundRequestId + origin:inbound）', async () => {
     const h = await boot();
@@ -105,11 +109,13 @@ describe('入站 → 判定投递', () => {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
       expect(h.po.dispatched).toHaveLength(1);
-      const env = h.po.dispatched[0] as { to: string; payload: { text: string; meta: Record<string, unknown> } };
+      // cr-1520 C1：判定投递 = 事件信封（无 sender；origin 本体字段；meta 仍带配对键）
+      const env = h.po.dispatched[0] as { to: string; origin: string; payload: { meta: Record<string, unknown> } };
+      expect(isEventEnvelope(env)).toBe(true);
       expect(env.to).toBe('admin');
-      expect(env.payload.meta.origin).toBe('inbound');
+      expect(env.origin).toBe('inbound');
       expect(env.payload.meta.inboundRequestId).toBe('qqb-m-1');
-      expect(env.payload.text).toContain('你好');
+      expect(textOf(env)).toContain('你好');
       // 配对表已登记
       expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('pending');
     } finally { await h.dispose(); }
@@ -663,8 +669,8 @@ describe('cr-1413 自审修复：多通道隔离 / 被动窗口 / 计数回收',
       expect(st.find((s) => s.id === 'ca')?.pending).toBe(1);
       expect(st.find((s) => s.id === 'cb')?.pending).toBe(1);
       // 判定投递正文：A 通道的只含自己的 pending，不含 B 的任务描述
-      const textA = (po.dispatched[0] as { payload: { text: string } }).payload.text;
-      const textB = (po.dispatched[1] as { payload: { text: string } }).payload.text;
+      const textA = textOf(po.dispatched[0]);
+      const textB = textOf(po.dispatched[1]);
       expect(textA).toContain('cab-m1');
       expect(textA).not.toContain('cbb-m2');
       expect(textB).not.toContain('cab-m1');
@@ -917,7 +923,7 @@ describe('cr-1418 判定上下文预算（§5.3 token 硬上限）', () => {
       h.adapter.onMessage!(MSG({ msgId: 'budget-1' }));
       await new Promise((r) => setTimeout(r, 80));
       const env = h.po.dispatched.find((d) => (d as { to: string }).to === 'admin') as { payload: { text: string } };
-      const text = env.payload.text;
+      const text = textOf(env);
       // 只列 20 条 + 省略提示
       expect(text).toContain('另有 6 条在飞任务');
       expect(text.split('\n').filter((l) => l.startsWith('- ')).length).toBeLessThanOrEqual(20);
@@ -988,8 +994,8 @@ describe('cr-1419 自激闸 / 可摘除性降级', () => {
       h.adapter.onMessage!(MSG({ msgId: 'deg-1' }));
       await new Promise((r) => setTimeout(r, 60));
       const env = h.po.dispatched[0] as { payload: { text: string } };
-      expect(env.payload.text).toContain('未装配任务分派能力');
-      expect(env.payload.text).not.toContain('dispatch{continue}');
+      expect(textOf(env)).toContain('未装配任务分派能力');
+      expect(textOf(env)).not.toContain('dispatch{continue}');
     } finally { await h.dispose(); }
   });
 });
@@ -1224,7 +1230,7 @@ describe('cr-1430 userIsolation × 多通道 交叉矩阵（P4 要求，此前�
       expect(po.dispatched).toHaveLength(4);
       const others = ['A通道-u1', 'A通道-u2', 'B通道-u1', 'B通道-u2'];
       for (const d of po.dispatched) {
-        const t = (d as { payload: { text: string } }).payload.text;
+        const t = textOf(d);
         const mine = others.filter((x) => t.includes(x));
         expect(mine).toHaveLength(1); // 只含自己的消息正文
         // 分派表已过滤自身条目
@@ -1522,9 +1528,9 @@ describe('cr-1438 升级路径：存量单端重定向表补 delegation 条目',
   });
 });
 
-describe('cr-1440 回到前台（分派信封显式回程）', () => {
-  it('dispatch new：信封 replyTo=判定者 + payload.replyConversation=判定会话', async () => {
-    const h = await boot();
+describe('cr-1440 回到前台（cr-1520 C1 起分派 = 事件信封，回程归 run-end 订阅面）', () => {
+  it('dispatch new：事件信封（origin=inbound、无 sender / replyTo / replyConversation）投新 uuid；worker 收束经订阅面直发用户', async () => {
+    const h = await boot(); // boot 缺省 digestMode:'off'——直发档
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 80));
@@ -1537,15 +1543,32 @@ describe('cr-1440 回到前台（分派信封显式回程）', () => {
       expect(rec).toBeDefined();
       const res = await svc.dispatchNew({ inboundRequestId: rec!.requestId, targetAgent: 'tester', text: '回前台测试' });
       expect(res.ok).toBe(true);
-      const env = h.po.dispatched[1] as { to: string; replyTo?: string; uuid: string; payload: { replyConversation?: string } };
+      const env = h.po.dispatched[1] as { to: string; origin: string; uuid: string; replyTo?: unknown; payload: { replyConversation?: unknown } };
       expect(env.to).toBe('tester');
-      expect(env.replyTo).toBe('admin');
+      expect(isEventEnvelope(env)).toBe(true);
+      expect(env.origin).toBe('inbound');
       expect(env.uuid).not.toBe(judgeConv);
-      expect(env.payload.replyConversation).toBe(judgeConv);
+      // 分派信封不再携带回程——回程一律归 inbound 行的 run/settled 订阅面
+      expect(env.replyTo).toBeUndefined();
+      expect(env.payload.replyConversation).toBeUndefined();
+      // 回程经订阅面：worker 收束 → off 档直发用户（不再靠 worker postReply 回投判定者）
+      h.po.dispatched.length = 0;
+      const out = res.result as { requestId: string; conversationId: string };
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'tester',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'tester', conversationId: out.conversationId, run: 'run-rf', meta: { inboundRequestId: out.requestId } }] } },
+      });
+      h.ctx.emit('post-office/frame-projected', {
+        agentId: 'tester',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'tester', conversationId: out.conversationId, run: 'run-rf', text: '回前台结果' }] } },
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.sent.some((s) => s.text.includes('回前台结果'))).toBe(true);
+      expect(h.po.dispatched.filter((e) => String((e as { requestId?: string }).requestId).startsWith('inbound-digest-'))).toHaveLength(0); // off 档无通知层
     } finally { await h.dispose(); }
   });
 
-  it('dispatch continue：目标 ≠ 判定会话时带回程；= 判定会话（自激）不投（上游闸拦截）', async () => {
+  it('dispatch continue：同款事件信封（lane / placement 随 payload）；目标 = 判定会话（自激）不投（上游闸拦截）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -1561,9 +1584,13 @@ describe('cr-1440 回到前台（分派信封显式回程）', () => {
       fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', other + '.json'), JSON.stringify({ id: other, agentId: 'tester', participants: ['tester'] }));
       const res = await svc.dispatchContinue({ inboundRequestId: rec!.requestId, conversationId: other, text: '续会话', lane: 'next-turn', placement: 'next-run' });
       if (!res.ok) throw new Error('dispatchContinue 被拒: ' + res.error);
-      const env = h.po.dispatched[1] as { to: string; replyTo?: string; payload: { replyConversation?: string } };
-      expect(env.replyTo).toBe('admin');
-      expect(env.payload.replyConversation).toBe(judgeConv);
+      const env = h.po.dispatched[1] as { to: string; origin: string; replyTo?: unknown; payload: { replyConversation?: unknown; lane?: string; placement?: string } };
+      expect(env.to).toBe('tester');
+      expect(isEventEnvelope(env)).toBe(true);
+      expect(env.origin).toBe('inbound');
+      expect(env.replyTo).toBeUndefined();
+      expect(env.payload.replyConversation).toBeUndefined();
+      expect(env.payload).toMatchObject({ lane: 'next-turn', placement: 'next-run' });
     } finally { await h.dispose(); }
   });
 });
@@ -1738,7 +1765,7 @@ describe('cr-1499 路由模板完整派活契约', () => {
       expect(out.templateApplied).toEqual(['workspace', 'agent', 'digest', 'outputLimit']);
       const env = h.po.dispatched.at(-1) as { to: string; payload: { text: string; meta: Record<string, unknown> } };
       expect(env.to).toBe('worker');
-      expect(env.payload.text).toContain('【输出约束】终稿 ≤ 800 字');
+      expect(textOf(env)).toContain('【输出约束】终稿 ≤ 800 字');
       expect(env.payload.meta.workspaceId).toBe('ws-main');
       expect(env.payload.meta.outputLimit).toBe(800);
       expect(h.svc.pairingOf(out.requestId as string)?.digest).toBe(true);
@@ -1767,7 +1794,7 @@ describe('cr-1499 路由模板完整派活契约', () => {
       expect(out.outputLimit).toBe(200);
       expect(out.templateApplied).toBeUndefined();
       const env = h.po.dispatched.at(-1) as { payload: { text: string } };
-      expect(env.payload.text).toContain('【输出约束】终稿 ≤ 200 字');
+      expect(textOf(env)).toContain('【输出约束】终稿 ≤ 200 字');
     } finally { await h.dispose(); }
   });
 
@@ -1880,7 +1907,7 @@ describe('cr-1500 通知在飞态：层1派生 + 层2登记', () => {
       for (const [k, v] of real) { if (k === out.requestId) { v.notifiedAt = Date.now() - 11 * 60_000; real.set(k, v); } }
       (h2.svc as unknown as { sweepDigesting(): void }).sweepDigesting();
       await new Promise((r) => setTimeout(r, 80));
-      const escEnv = h2.po.dispatched.find((e) => String((e as { payload?: { text?: string } }).payload?.text ?? '').includes('超时升级'));
+      const escEnv = h2.po.dispatched.find((e) => String(textOf(e)).includes('超时升级'));
       expect(escEnv).toBeDefined();
     } finally { await h2.dispose(); }
   });
@@ -2044,12 +2071,12 @@ describe('cr-1450 digest 摘要出口', () => {
       // 判定会话收到摘要请求（dispatch 信封 to=admin、正文带摘要指令）
       const digestEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
       expect(digestEnv).toBeDefined();
-      const envText = String((digestEnv as { payload?: { text?: string } }).payload?.text ?? '');
+      const envText = String(textOf(digestEnv));
       expect(envText).toContain('摘要任务');
       expect(envText).toContain('超长报告');
-      // 信封形态与判定投递同款：sender=event（cr-1518 根修——规约 3 机制信，
-      // 回信抑制归 replyTargetOf 机制端点判据，不再靠 broadcast 胶布）+ 工具面固化
-      expect((digestEnv as { sender?: string }).sender).toBe('event');
+      // 信封形态与判定投递同款：事件信封（cr-1520 C1——无 sender，回程归订阅面）
+      // + 工具面固化
+      expect(isEventEnvelope(digestEnv)).toBe(true);
       expect((digestEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBeUndefined();
       const meta = (digestEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
       expect(Array.isArray(meta?.tools)).toBe(true);
@@ -2092,7 +2119,7 @@ describe('cr-1450 digest 摘要出口', () => {
       await new Promise((r) => setTimeout(r, 80));
       // 一级：异常分析通知投判定会话（不直发用户）
       expect(h.adapter.sent.length).toBe(0);
-      const escEnv = h.po.dispatched.find((e) => String((e as { payload?: { text?: string } }).payload?.text ?? '').includes('超时升级'));
+      const escEnv = h.po.dispatched.find((e) => String(textOf(e)).includes('超时升级'));
       expect(escEnv).toBeDefined();
       // 二级：再拨 11 分钟 + sweep → 条目转 undelivered（等用户下一条消息被动窗补发）
       backdateNotified();
@@ -2129,13 +2156,13 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       // 判定会话收到结束通知：指令化正文、含 worker 会话 id、不含终稿全文
       const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
       expect(notifyEnv).toBeDefined();
-      const envText = String((notifyEnv as { payload?: { text?: string } }).payload?.text ?? '');
+      const envText = String(textOf(notifyEnv));
       expect(envText).toContain('结束通知');
       expect(envText).toContain(out.conversationId);
       expect(envText).toContain('read_conversation');
       expect(envText).not.toContain('超长报告');
-      // 信封形态：sender=event + 工具面固化（与判定投递同款——cr-1518 根修后不再靠 broadcast 胶布）
-      expect((notifyEnv as { sender?: string }).sender).toBe('event');
+      // 信封形态：事件信封 + 工具面固化（与判定投递同款——cr-1520 C1）
+      expect(isEventEnvelope(notifyEnv)).toBe(true);
       expect((notifyEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBeUndefined();
       const meta = (notifyEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
       expect(String(meta?.toolMode)).toBe('tc-base');
@@ -2165,7 +2192,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       });
       await new Promise((r) => setTimeout(r, 80));
       const notifyEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
-      const envText = String((notifyEnv as { payload?: { text?: string } }).payload?.text ?? '');
+      const envText = String(textOf(notifyEnv));
       expect(envText).toContain('摘要任务');
       expect(envText).toContain('结果全文在此');
     } finally { await h.dispose(); }
@@ -2239,52 +2266,32 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1518（ISSUE-44 根修）：分派信封 sender=event（规约 3 机制信）——三档均无 broadcast 胶布；off 保留 replyTo', async () => {
-    type Env = { requestId: string; sender: string; replyTo?: string; payload: { broadcast?: unknown; replyConversation?: unknown } };
+  it('cr-1520 C1（承 cr-1518 ISSUE-44 根修）：分派信封 = 事件信封——三档均无 sender / broadcast / replyTo / replyConversation', async () => {
+    type Env = { requestId: string; origin?: string; sender?: unknown; replyTo?: unknown; payload: { broadcast?: unknown; replyConversation?: unknown } };
     const dispatchEnvsOf = (h: Awaited<ReturnType<typeof boot>>) =>
       h.po.dispatched.filter((e) => String((e as Env).requestId).startsWith('inbound-dispatch-')) as unknown as Env[];
-    // always（缺省）：new + continue 都带 broadcast、无 replyTo/replyConversation（cr-1494 面）
-    const always = await boot({ digestMode: 'always' });
-    try {
-      always.adapter.onMessage!(MSG());
-      await new Promise((r) => setTimeout(r, 60));
-      await always.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
-      await always.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', lane: 'next-turn', placement: 'next-run' });
-      const envs = dispatchEnvsOf(always);
-      expect(envs).toHaveLength(2);
-      for (const env of envs) {
-        expect(env.sender).toBe('event'); // 不再冒用 host（伪造发信人）
-        expect(env.payload.broadcast).toBeUndefined(); // 胶布已撤——回信抑制归 replyTargetOf 机制端点判据
-        expect(env.replyTo).toBeUndefined();
-        expect(env.payload.replyConversation).toBeUndefined();
-      }
-    } finally { await always.dispose(); }
-    // off：回执是设计内回程——replyTo 在场、broadcast 缺席（不得把回程抑制掉）
-    const off = await boot({ digestMode: 'off' });
-    try {
-      off.adapter.onMessage!(MSG());
-      await new Promise((r) => setTimeout(r, 60));
-      await off.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理' });
-      await off.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', lane: 'next-turn', placement: 'next-run' });
-      const envs = dispatchEnvsOf(off);
-      expect(envs).toHaveLength(2);
-      for (const env of envs) {
-        expect(env.sender).toBe('event');
-        expect(env.payload.broadcast).toBeUndefined();
-        expect(env.replyTo).toBeDefined();
-      }
-    } finally { await off.dispose(); }
-    // explicit 档：digest:true 显式声明 → 通知信封是回程 → 同 always 抑制
-    const explicit = await boot({ digestMode: 'explicit' });
-    try {
-      explicit.adapter.onMessage!(MSG());
-      await new Promise((r) => setTimeout(r, 60));
-      await explicit.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', digest: true });
-      const envs = dispatchEnvsOf(explicit);
-      expect(envs).toHaveLength(1);
-      expect(envs[0]!.sender).toBe('event');
-      expect(envs[0]!.payload.broadcast).toBeUndefined();
-    } finally { await explicit.dispose(); }
+    // 三档同形：分派是事件，回程一律归 run-end 订阅面（off 档的回执唤醒判定者旧语义退役）
+    for (const mode of ['always', 'off', 'explicit'] as const) {
+      const h = await boot({ digestMode: mode });
+      try {
+        h.adapter.onMessage!(MSG());
+        await new Promise((r) => setTimeout(r, 60));
+        await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', ...(mode === 'explicit' ? { digest: true } : {}) });
+        if (mode !== 'explicit') {
+          await h.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', lane: 'next-turn', placement: 'next-run' });
+        }
+        const envs = dispatchEnvsOf(h);
+        expect(envs).toHaveLength(mode === 'explicit' ? 1 : 2);
+        for (const env of envs) {
+          expect(isEventEnvelope(env)).toBe(true); // 没有 sender——不是谁说的
+          expect(env.origin).toBe('inbound');
+          expect('sender' in env).toBe(false);
+          expect(env.payload.broadcast).toBeUndefined(); // cr-1441/1517 的 broadcast 胶布随类型分离撤除
+          expect(env.replyTo).toBeUndefined();
+          expect(env.payload.replyConversation).toBeUndefined();
+        }
+      } finally { await h.dispose(); }
+    }
   });
 
   it('off：普通分派收束直发（无通知层——旧行为）', async () => {
@@ -2474,7 +2481,7 @@ describe('cr-1454 判定投递时序标注', () => {
       h.adapter.onMessage!(msg);
       await new Promise((r) => setTimeout(r, 60));
       const env = h.po.dispatched[0] as { payload: { text: string; meta: Record<string, unknown> } };
-      const text = env.payload.text;
+      const text = textOf(env);
       expect(text).toContain('[时间] 平台接收 ');
       expect(text).toContain('首次受理 ');
       expect(text).toContain('本次投递 ');
@@ -2494,7 +2501,7 @@ describe('cr-1454 判定投递时序标注', () => {
       const at = Date.UTC(2026, 10, 29, 8, 40, 23);
       h.adapter.onMessage!(MSG({ at }));
       await new Promise((r) => setTimeout(r, 60));
-      const text = (h.po.dispatched[0] as { payload: { text: string } }).payload.text;
+      const text = textOf(h.po.dispatched[0]);
       expect(text).toContain('平台接收 2026-11-29 周日 08:40:23 +00:00');
     } finally { await h.dispose(); }
   });
@@ -2504,7 +2511,7 @@ describe('cr-1454 判定投递时序标注', () => {
     try {
       h.adapter.onMessage!(MSG({ at: 0 }));
       await new Promise((r) => setTimeout(r, 60));
-      const text = (h.po.dispatched[0] as { payload: { text: string } }).payload.text;
+      const text = textOf(h.po.dispatched[0]);
       expect(text).toContain('平台接收 未知（适配器未提供时间戳）');
     } finally { await h.dispose(); }
   });
@@ -2520,7 +2527,7 @@ describe('cr-1454 判定投递时序标注', () => {
       h.po.dispatched.length = 0;
       h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '再来一条' }));
       await new Promise((r) => setTimeout(r, 60));
-      const text = (h.po.dispatched[0] as { payload: { text: string } }).payload.text;
+      const text = textOf(h.po.dispatched[0]);
       expect(text).toContain('受理于 ');
       expect(text).toMatch(/受理于 \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2} [+-]\d{2}:\d{2}，/);
       expect(text).toMatch(/，\d+ 分前|，\d+\.\d 秒前/);
@@ -2539,7 +2546,7 @@ describe('cr-1455 合并投递', () => {
       // 一次投递（不是三次）
       expect(h.po.dispatched.length).toBe(1);
       const env = h.po.dispatched[0] as { payload: { text: string; meta: Record<string, unknown> } };
-      const text = env.payload.text;
+      const text = textOf(env);
       expect(text).toContain('本轮合并 3 条');
       expect(text).toContain('—— 第 1/3 条 · requestId = qqb-b1 ——');
       expect(text).toContain('—— 第 3/3 条 · requestId = qqb-b3 ——');
@@ -2563,7 +2570,7 @@ describe('cr-1455 合并投递', () => {
       await new Promise((r) => setTimeout(r, 600));
       // 5 条 → 2 + 2 + 1 三批
       expect(h.po.dispatched.length).toBe(3);
-      const sizes = h.po.dispatched.map((e) => String((e as { payload: { text: string } }).payload.text).includes('本条 requestId'));
+      const sizes = h.po.dispatched.map((e) => String(textOf(e)).includes('本条 requestId'));
       expect(sizes.every(Boolean)).toBe(true);
       // 全部 5 条都进了配对表（无丢失）
       expect(h.svc.pairings()).toHaveLength(5);
@@ -2578,8 +2585,8 @@ describe('cr-1455 合并投递', () => {
       h.adapter.onMessage!(MSG({ msgId: 'd2', text: '晚' }));
       await new Promise((r) => setTimeout(r, 350));
       expect(h.po.dispatched.length).toBe(2);
-      expect(String((h.po.dispatched[0] as { payload: { text: string } }).payload.text)).not.toContain('本轮合并');
-      expect(String((h.po.dispatched[1] as { payload: { text: string } }).payload.text)).not.toContain('本轮合并');
+      expect(String(textOf(h.po.dispatched[0]))).not.toContain('本轮合并');
+      expect(String(textOf(h.po.dispatched[1]))).not.toContain('本轮合并');
     } finally { await h.dispose(); }
   });
 
@@ -2589,7 +2596,7 @@ describe('cr-1455 合并投递', () => {
       h.adapter.onMessage!(MSG({ msgId: 'e1', text: 'a' }));
       h.adapter.onMessage!(MSG({ msgId: 'e2', text: 'b' }));
       await new Promise((r) => setTimeout(r, 450));
-      const text = String((h.po.dispatched[0] as { payload: { text: string } }).payload.text);
+      const text = String(textOf(h.po.dispatched[0]));
       expect(text).toContain('合并判定须知');
       expect(text).toContain('同一话题');
       expect(text).toContain('不同话题');
@@ -2605,7 +2612,7 @@ describe('cr-1455 合并投递', () => {
       await new Promise((r) => setTimeout(r, 450));
       // 两个桶各投一次（不跨用户合并——隐私与判据都要求）
       expect(h.po.dispatched.length).toBe(2);
-      expect(h.po.dispatched.every((e) => !String((e as { payload: { text: string } }).payload.text).includes('本轮合并'))).toBe(true);
+      expect(h.po.dispatched.every((e) => !String(textOf(e)).includes('本轮合并'))).toBe(true);
     } finally { await h.dispose(); }
   });
 });
@@ -2647,7 +2654,7 @@ describe('cr-1456 缓冲持久性（崩溃/强杀可恢复）', () => {
     try {
       await new Promise((r) => setTimeout(r, 500));
       expect(gen2.po.dispatched.length).toBe(1);
-      const text = String((gen2.po.dispatched[0] as { payload: { text: string } }).payload.text);
+      const text = String(textOf(gen2.po.dispatched[0]));
       expect(text).toContain('崩溃恢复补投');
       expect(text).toContain('恢复一');
       expect(text).toContain('恢复二');
@@ -2729,7 +2736,7 @@ describe('cr-1457 存量盘面迁移（修复前落盘条目仍可恢复）', ()
     try {
       await new Promise((r) => setTimeout(r, 400));
       expect(h.po.dispatched.length).toBe(1);
-      const text = String((h.po.dispatched[0] as { payload: { text: string } }).payload.text);
+      const text = String(textOf(h.po.dispatched[0]));
       expect(text).toContain('旧代落盘的消息');
       expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false);
     } finally { await h.dispose(); }
@@ -2783,9 +2790,9 @@ describe('cr-1460 判定投递带图片多模态附件', () => {
       expect(String(att.ref)).toMatch(/0\.png$/);
       expect(fs.existsSync(String(att.ref))).toBe(true);
       // 正文：不再出现 read_image 提示；图片消息说明「已随消息提供」
-      expect(env.payload.text).not.toContain('read_image');
-      expect(env.payload.text).toContain('多模态附件');
-      expect(env.payload.text).toContain('纯图片消息');
+      expect(textOf(env)).not.toContain('read_image');
+      expect(textOf(env)).toContain('多模态附件');
+      expect(textOf(env)).toContain('纯图片消息');
     } finally {
       vi.unstubAllGlobals();
       await h.dispose();
@@ -2800,7 +2807,7 @@ describe('cr-1460 判定投递带图片多模态附件', () => {
       await new Promise((r) => setTimeout(r, 120));
       const env = h.po.dispatched[0] as { payload: { text: string; attachments?: unknown } };
       expect(env.payload.attachments).toBeUndefined();
-      expect(env.payload.text).toContain('下载失败');
+      expect(textOf(env)).toContain('下载失败');
     } finally {
       vi.unstubAllGlobals();
       await h.dispose();
@@ -2820,8 +2827,8 @@ describe('cr-1460 图片张数上限', () => {
       const env = h.po.dispatched[0] as { payload: { text: string; attachments?: unknown[] } };
       expect(env.payload.attachments).toHaveLength(5);
       // 超过上限的部分明说（判定者要知道有图没附上）
-      expect(env.payload.text).toContain('另有 3 张图未附多模态');
-      expect(env.payload.text).toContain('单批上限 5 张');
+      expect(textOf(env)).toContain('另有 3 张图未附多模态');
+      expect(textOf(env)).toContain('单批上限 5 张');
     } finally {
       vi.unstubAllGlobals();
       await h.dispose();

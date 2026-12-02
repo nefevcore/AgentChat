@@ -697,22 +697,26 @@ export const TRANSPORT_KEYS: ReadonlySet<string> = new Set(['api_key', 'provider
  * 思考字段 wire 形态（kv-prefix-cache-fix-plan 主修复，cr-294）：live 与
  * 回放两侧统一产中立 reasoning 键（loop assistantOf / session expandSteps），
  * 序列化边界在此按端点家族翻译——两侧字节同形，run 边界前缀缓存不再断裂。
- * 实测语义（2026-10-06 结案实验，sandbox/kv-analysis）：
- *   · DeepSeek：只认 reasoning_content；thinking 模式 + tools 时强制回传
- *     上一 assistant 消息的思考（缺发即 400）——含空串兜底（pi-ai 同款）
- *   · GLM/zai：只认 thinking；实测边界重发/剥思考均 95%+ 命中，
- *     回传无代价、无对称 400 风险
- *   · 其余端点：无思考回传语义，中立键剥掉（死字段不出 body）
+ * 两家族字段名同为 reasoning_content，差异在「无思考步是否补空串」：
+ *   · DeepSeek（reasoning_content）：thinking 模式 + tools 时强制回传
+ *     上一 assistant 消息的思考（缺发即 400，2026-10-06 实测）——空串兜底
+ *   · GLM/zai（reasoning_content_optional）：官方文档（思考模式 / 保留式
+ *     思考）要求回传 reasoning_content 且与原序列完全一致；无强制校验，
+ *     无思考步不补键。cr-1522 纠偏：cr-294 时按 KV 探针写的 `thinking`
+ *     键是 assistant 消息的未定义字段（`thinking` 是顶层思考开关），
+ *     服务端宽容忽略——保留式思考自 glm-5.4 起全端点默认开启，字段
+ *     名错位等于放弃推理连续性
+ *   · 其余端点（strip）：无思考回传语义，中立键剥掉（死字段不出 body）
  * 家族判定按 baseUrl（连接级事实——pool 的 Desired 有 baseUrl；模型级
  * 差异不存在：DeepSeek/GLM 全系同形）。
  */
-export type ThinkingWireForm = 'reasoning_content' | 'thinking' | 'strip';
+export type ThinkingWireForm = 'reasoning_content' | 'reasoning_content_optional' | 'strip';
 
 export function thinkingWireForm(baseUrl: string | undefined, model: string | undefined): ThinkingWireForm {
   const url = urlHostname((baseUrl ?? '').toLowerCase());
   if (/(^|\.)deepseek\.com$/.test(url)) return 'reasoning_content';
-  if (/(^|\.)bigmodel\.cn$/.test(url) || /(^|\.)zhipuai\.cn$/.test(url)) return 'thinking';
-  if (model !== undefined && /^(glm-|chatglm)/i.test(model)) return 'thinking';
+  if (/(^|\.)bigmodel\.cn$/.test(url) || /(^|\.)zhipuai\.cn$/.test(url)) return 'reasoning_content_optional';
+  if (model !== undefined && /^(glm-|chatglm)/i.test(model)) return 'reasoning_content_optional';
   if (model !== undefined && /^deepseek/i.test(model)) return 'reasoning_content';
   return 'strip';
 }
@@ -728,8 +732,9 @@ function urlHostname(url: string): string {
 /**
  * 中立 assistant 消息（reasoning 键）→ wire 形态：按 form 写字段或剥掉。
  * live 与回放同过此函数（单源——两构造源的分歧是 KV 边界断裂根因）。
- * 空串兜底：DeepSeek thinking 模式 + tools 强制回传，无思考步补空串
- *（pi-ai assistantMsg.reasoning_content = '' 同款语义）。
+ * 空串兜底只属 DeepSeek 严格态（thinking 模式 + tools 强制回传，pi-ai
+ * assistantMsg.reasoning_content = '' 同款语义）；GLM 可选态无思考不补键
+ *（保留式思考要求回传块与原序列一致，空串块是多余成员）。
  */
 export function normalizeAssistantMessage(
   msg: CompletionsMessage,
@@ -757,8 +762,8 @@ export function normalizeAssistantMessage(
     // + tools 的强制回传校验按「键存在」判定（缺失即 400，实测）
     return { ...rest, reasoning_content: reasoning !== undefined ? String(reasoning) : '' };
   }
-  if (form === 'thinking') {
-    return { ...rest, ...(reasoning !== undefined ? { thinking: String(reasoning) } : {}) };
+  if (form === 'reasoning_content_optional') {
+    return { ...rest, ...(reasoning !== undefined ? { reasoning_content: String(reasoning) } : {}) };
   }
   return rest;
 }

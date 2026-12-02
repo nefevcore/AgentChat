@@ -2341,6 +2341,10 @@ importers:
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
   packages/ac-envelope-core:
+    dependencies:
+      ac-conv-keys:
+        specifier: workspace:*
+        version: link:../ac-conv-keys
     devDependencies:
       vitest:
         specifier: ^4.1.10
@@ -2515,9 +2519,6 @@ importers:
       ac-agent-loop:
         specifier: workspace:*
         version: link:../ac-agent-loop
-      ac-conv-keys:
-        specifier: workspace:*
-        version: link:../ac-conv-keys
       ac-core-utils:
         specifier: workspace:*
         version: link:../ac-core-utils
@@ -2899,9 +2900,6 @@ importers:
       ac-agents-core:
         specifier: workspace:*
         version: link:../ac-agents-core
-      ac-conv-keys:
-        specifier: workspace:*
-        version: link:../ac-conv-keys
       ac-core-utils:
         specifier: workspace:*
         version: link:../ac-core-utils
@@ -3363,9 +3361,6 @@ importers:
 
   packages/ac-post-office:
     dependencies:
-      ac-agents-core:
-        specifier: workspace:*
-        version: link:../ac-agents-core
       ac-core-utils:
         specifier: workspace:*
         version: link:../ac-core-utils

@@ -29,7 +29,6 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Context, FiberStates, type Fiber } from '@agentchat/cordis';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { IMPORTED_ROWS, HOST_ROW_FACTORIES, rowOptionsFor, makeAgentAdminRow, makeAgentsHostRow, HostServiceDesk, type EntriesEditFace, readTemplate, materializeConfigOf, materializeTemplateSkills, readAgentSkills, templateFingerprint, originOf, readOrigin, writeOrigin, reconcilePresetOrigin, DOC_NAME } from 'ac-host-rows';
 import { isPresetId, presetTemplateKeyOf, readAgentConfig, writeAgentConfig } from 'ac-agents-core';
 import { readCatalog, deriveHostRowset, materializeBaseDocs, profileDirOf, readAssemblyPatch, type HostRowPreference, type RowsetCatalog } from 'ac-rowset-core';
@@ -491,35 +490,22 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
       | null;
     fs.rmSync(notifyFile, { force: true });
     if (raw !== null && typeof raw.sender === 'string' && raw.sender !== '') {
-      const { makeEnvelope, issueRequestId } = await import('ac-envelope-core');
-      // uuid = 会话键原值 + sender = 桶对端（cr-1099 现场修正）：机制信复用
-      // 原会话桶。两个坑：① uuid 前缀形态被壳当新会话键开孤儿桶（通知进不了
-      // 原上下文）；② sender = 请求方自身会撞 participants 校验（信被静默吞）。
-      // restart_shell 注入（cr-658 restartNoteSender）同款裁决：对键取对端、
-      // 自会话取自身、非 ~ 键取 user。
-      const sender = raw.sender; // typeof 已在 if 收窄（string）
+      const { makeEventEnvelope, issueRequestId } = await import('ac-envelope-core');
+      // uuid = 会话键原值（cr-1099 现场修正）：机制信复用原会话桶——uuid 前缀
+      // 形态会被壳当新会话键开孤儿桶（通知进不了原上下文）。
+      // cr-1520：「宿主已重启」是事件（origin:'mechanism'）——此前凑 sender = 桶对端
+      // （cr-1099 / restartNoteSender 同款裁决）是为绕 participants 校验 + 保 KV
+      // 前缀；事件信封无 sender 位、落账形态由类型保证，凑法随之退役。
       const conv = typeof raw.conversationId === 'string' && raw.conversationId !== ''
         ? raw.conversationId
         : undefined;
-      const senderOf = (): string => {
-        const s = conv !== undefined ? parseKey(conv) : undefined;
-        if (s?.shape === 'pair') {
-          if (s.left === s.right) return sender;
-          return s.left === sender ? s.right : s.left;
-        }
-        return 'user';
-      };
-      await po.dispatch(makeEnvelope({
+      await po.dispatch(makeEventEnvelope({
         uuid: conv ?? raw.sender,
         requestId: 'restart-host-notify-' + issueRequestId(),
-        sender: senderOf(),
-        ...(conv !== undefined ? { conversationId: conv } : {}),
         to: raw.sender,
-        kind: 'message',
-        budget: 1,
+        origin: 'mechanism',
+        text: '宿主已重启完成（restart_host 已兑现）：宿主行集与运行时状态已重载（新代 pid ' + process.pid + '，web 端口 ' + web.port + '）。重启前发起的 run 已自然收束，其终稿与完整工具轨迹都在上下文中——直接按终稿中的下一步继续任务即可，勿重做已完成步骤。',
         payload: {
-          text: '宿主已重启完成（restart_host 已兑现）：宿主行集与运行时状态已重载（新代 pid ' + process.pid + '，web 端口 ' + web.port + '）。重启前发起的 run 已自然收束，其终稿与完整工具轨迹都在上下文中——直接按终稿中的下一步继续任务即可，勿重做已完成步骤。',
-          mechanism: true,
           // cr-1099 现场修正（竞态双态）：通知到达时原 run 可能仍 busy（工具
           // 回执后模型还在写终稿）——默认 busy-steer 会把通知注入原 run 当
           // 素材（被消费、不呈现为独立轮）。lane=next-turn：busy 排队下一轮、

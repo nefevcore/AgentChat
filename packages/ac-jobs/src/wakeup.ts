@@ -4,7 +4,7 @@
 // 旧 ac-job-wakeup 行（cr-696 旧树退役）投递面的新家：cr-453 裁决
 // 「job-wakeup 三投递策略随迁壳 jobs」，随迁一直未落——后台任务完成后
 // 无通知回投发起会话（用户观察「job 完成后没有注入回会话」）。本模块
-// 补齐该接线：订阅 job/settled → conversation.deliver(sender:'event')。
+// 补齐该接线：订阅 job/settled → conversation.deliver(origin:'job')（cr-1520 事件信封）。
 //
 // 三投递策略（裁决簿〈jobs 归属〉）：
 //   · digest 窗口聚合——同 owner+会话 5s 窗口内首条即投、后续暂存、
@@ -111,7 +111,7 @@ export function applyJobWakeup(ctx: Context): void {
     if (w.pending.length === 0) return;
     const conversation = ctx.get('conversation', false) as ConversationDeliver | undefined;
     if (!conversation) return;
-    void conversation.deliver(owner, digestText(w.pending), { sender: owner, source: 'event', conversationId })
+    void conversation.deliver(owner, digestText(w.pending), { origin: 'job', conversationId })
       .catch((err: unknown) => {
         ctx.logger.warn('[job-wakeup] digest 回投失败（' + owner + '/' + conversationId + '）: ' + String(err));
       });
@@ -146,9 +146,9 @@ export function applyJobWakeup(ctx: Context): void {
     const timer = setTimeout(() => flushWindow(key, owner, conversationId), DIGEST_WINDOW_MS);
     windows.set(key, { timer, pending: [] });
 
+    // cr-1520 C5：job 回投 = 事件（origin:'job'——没有发送方）
     void conversation.deliver(owner, noticeText(job, status), {
-      sender: owner,
-      source: 'event',
+      origin: 'job',
       conversationId,
     }).catch((err: unknown) => {
       ctx.logger.warn('[job-wakeup] 唤醒 ' + owner + ' 失败（任务 ' + job.id + '）: ' + String(err));

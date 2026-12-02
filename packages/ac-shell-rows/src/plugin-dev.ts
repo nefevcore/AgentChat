@@ -174,14 +174,18 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
           }
           const dir = resolveDir(args.dir);
           const conversationId = call.conversationId ?? options.agentId;
+          // cr-1520 批 E：受理回执随服务帧 response 结构化回到工具卡（名称/版本/
+          // 生效轴/warnings——此前 kind=receipt 信封只在会话账本留一条空发言）；
+          // 续跑信（事件信封）经邮局回投本壳驱动下一轮。
+          let receipt: Record<string, unknown> | undefined;
           try {
             const link = await connect();
-            await link.call({ action: 'install', dir: args.dir, conversationId, agent: options.agentId });
+            const res = await link.call({ action: 'install', dir: args.dir, conversationId, agent: options.agentId }) as { applied?: unknown; receipt?: unknown } | undefined;
+            receipt = typeof res?.receipt === 'object' && res.receipt !== null ? res.receipt as Record<string, unknown> : undefined;
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             return { ok: false, error: '安装请求投递失败（邮局不可达）：' + msg + '。宿主恢复后重试，或先用 register_plugin 会话级试跑。' };
           }
-          // 宿主受理链的回执 + 续跑信经邮局回投本壳（conversation 驱动下一轮）。
           // 本壳立即会话级装载（装好即可测试——主线产品语义）：装载失败不阻断
           // 安装态写入（宿主半边独立完成），宿主回执携带修复方向。
           try {
@@ -191,13 +195,14 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
               output: {
                 installed: name,
                 tools,
-                note: '安装请求已投递宿主受理（回执与续跑信稍后进入本会话）。本壳已立即装载——工具 ' + tools.join('、') + ' 可直接调用测试。',
+                ...(receipt !== undefined ? { receipt } : {}),
+                note: '安装请求已由宿主受理（回执见 receipt；续跑信稍后进入本会话）。本壳已立即装载——工具 ' + tools.join('、') + ' 可直接调用测试。',
               },
             };
           } catch {
             return {
               ok: true,
-              output: { note: '安装请求已投递宿主受理（回执与续跑信稍后进入本会话）。本壳立即装载失败——按宿主回执的修复方向处理后可 register_plugin 试跑。' },
+              output: { ...(receipt !== undefined ? { receipt } : {}), note: '安装请求已由宿主受理（回执见 receipt；续跑信稍后进入本会话）。本壳立即装载失败——按宿主回执的修复方向处理后可 register_plugin 试跑。' },
             };
           }
         },
@@ -235,10 +240,11 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
           const conversationId = call.conversationId ?? options.agentId;
           try {
             const link = await connect();
-            await link.call({ action: 'uninstall', name: args.name, conversationId, agent: options.agentId });
+            const res = await link.call({ action: 'uninstall', name: args.name, conversationId, agent: options.agentId }) as { receipt?: unknown } | undefined;
+            const receipt = typeof res?.receipt === 'object' && res.receipt !== null ? res.receipt as Record<string, unknown> : undefined;
             return {
               ok: true,
-              output: { uninstalled: args.name, note: '永久卸载请求已投递宿主受理（回执与续跑信稍后进入本会话）；本壳装载已同步卸载。' },
+              output: { uninstalled: args.name, ...(receipt !== undefined ? { receipt } : {}), note: '永久卸载请求已由宿主受理（回执见 receipt；续跑信稍后进入本会话）；本壳装载已同步卸载。' },
             };
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);

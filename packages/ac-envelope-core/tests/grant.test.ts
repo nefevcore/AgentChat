@@ -1,12 +1,12 @@
 // ============================================================
-// grant.ts 单测（cr-545；cr-1175 批 3b 起去请求信封面）：schema 校验
-//（资产面/指纹必填/scope 门）+ 回执信封构造。
+// grant.ts 单测（cr-545；cr-1175 批 3b 起去请求信封面；cr-1520 批 E 起去
+// 回执信封——回执归服务帧 response）：schema 校验（资产面/指纹必填/scope 门）
+// + 回执 payload 校验。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
   validateGrantPayload,
   validateGrantReceiptPayload,
-  makeGrantReceiptEnvelope,
 } from '../src/grant.ts';
 
 describe('validateGrantPayload', () => {
@@ -28,23 +28,11 @@ describe('validateGrantPayload', () => {
   });
 });
 
-describe('validateGrantReceiptPayload', () => {
+describe('validateGrantReceiptPayload（grant.apply response.receipt 形状）', () => {
   it('成功/拒收两态形状', () => {
     expect(validateGrantReceiptPayload({ subject: 'grant-applied', agent: 'a', ok: true, newFingerprint: 'nf' })).toEqual([]);
     expect(validateGrantReceiptPayload({ subject: 'grant-rejected', agent: 'a', ok: false, reason: 'r' })).toEqual([]);
     expect(validateGrantReceiptPayload({ subject: 'grant-applied', agent: 'a', ok: true })).toContain('成功回执缺 newFingerprint');
     expect(validateGrantReceiptPayload({ subject: 'grant-rejected', agent: 'a', ok: false })).toContain('拒收回执缺 reason');
-  });
-});
-
-describe('回执信封构造（host → agent，经邮局投经验流）', () => {
-  it('kind=receipt / sender=host / requestId 对账原值', () => {
-    const rc = makeGrantReceiptEnvelope({
-      uuid: 'u1', requestId: 'r1', to: 'alpha',
-      payload: { subject: 'grant-applied', agent: 'alpha', ok: true, newFingerprint: 'nf' },
-    });
-    expect(rc.kind).toBe('receipt');
-    expect(rc.requestId).toBe('r1');
-    expect(rc.sender).toBe('host');
   });
 });

@@ -43,7 +43,7 @@ export type DeliverPlan =
   | { action: 'run'; budgetAfter: number }
   | { action: 'steer'; runId: string; budgetAfter: number }
   | { action: 'queue'; lane: Lane; budgetAfter: number }
-  | { action: 'ledger-only'; reason: 'budget-exhausted' | 'receipt' | 'control' | 'child-completion' }
+  | { action: 'ledger-only'; reason: 'budget-exhausted' | 'control' | 'child-completion' }
   | { action: 'deduped' };
 
 /** 会话机（纯状态——无 IO；持久化经 ledger writer 由调用方接线） */
@@ -68,8 +68,9 @@ export class ConversationMachine {
 
   /**
    * 入站投递决策（决策点 = 门，M8.2 并发缝修复）：
-   *   · receipt / grant / revoke / 控制面 → ledger-only（不进 inbox，A4）
-   *   · budget = 0 → ledger-only（只落账不激活）
+   *   · grant / revoke 控制面 → ledger-only（不进 inbox，A4；receipt 词随 cr-1520 批 E 退役）
+   *   · budget = 0 → ledger-only（只落账不激活；事件信封不受此判——它没有
+   *     budget，节律归因果机器，cr-1520 B2）
    *   · user 直发 → run/steer/queue（预算重置满额——调用方经
    *     budgetAfterReceive 传入，见 service.receiveEnvelope）
    *   · busy → steer（next-step）或 queue（next-turn）；空闲 → run
@@ -79,11 +80,14 @@ export class ConversationMachine {
    * 窗口无并发缝；两封并发入站恒一 run 一 steer/queue）。
    */
   plan(input: {
-    kind: 'message' | 'grant' | 'revoke' | 'receipt';
+    /** 'event' = 事件信封（cr-1520）：无 sender / budget——不走控制面与预算位判 ledger-only */
+    kind: 'message' | 'grant' | 'revoke' | 'event';
+    /** 发送方端点（话语信封）；事件信封无发送方——队列快照位由调用方填目标端点 */
     sender: string;
     requestId: string;
     admitted: boolean;
-    /** 收信后的剩余自动唤醒预算（budgetAfterReceive 单源；user 已重置满额） */
+    /** 收信后的剩余自动唤醒预算（budgetAfterReceive 单源；user 已重置满额）；
+     *  事件信封传 1 占位（排队 / steer 的许可值，不参与衰减） */
     budget: number;
     lane?: Lane;
     placement?: Placement;
@@ -93,10 +97,10 @@ export class ConversationMachine {
     source?: string;
   }): DeliverPlan {
     if (!input.admitted) return { action: 'deduped' };
-    if (input.kind !== 'message') {
-      return { action: 'ledger-only', reason: input.kind === 'receipt' ? 'receipt' : 'control' };
+    if (input.kind !== 'message' && input.kind !== 'event') {
+      return { action: 'ledger-only', reason: 'control' };
     }
-    if (input.budget <= 0) return { action: 'ledger-only', reason: 'budget-exhausted' };
+    if (input.kind !== 'event' && input.budget <= 0) return { action: 'ledger-only', reason: 'budget-exhausted' };
     if (this.busy) {
       const lane = input.lane ?? 'next-step';
       if (lane === 'next-step') {

@@ -108,7 +108,7 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({ agent: 'a' });
-    expect(delivered[0].options).toMatchObject({ sender: 'a', source: 'event', conversationId: 'a~a' });
+    expect(delivered[0].options).toMatchObject({ origin: 'job', conversationId: 'a~a' }); // cr-1520 C5：事件（无 sender）
     expect(delivered[0].message).toContain('[系统通知]');
     expect(delivered[0].message).toContain('完成');
     expect(delivered[0].message).toContain('exit code: 0');

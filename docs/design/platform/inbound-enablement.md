@@ -72,7 +72,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `timezone` | settings.timers.timezone | 入向消息时间标注时区（cr-1454：正文带接收/受理/投递三时刻） |
 | `mergeWindowMs` | 1200 | 同用户连发合并投递窗口（cr-1455；cr-1456 落盘恢复） |
 | `mergeMax` | 5 | 单次合并投递消息数上限（cr-1455） |
-| `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`reply` 回用户；`explicit` = 仅 `dispatch{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
+| `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`reply` 回用户；`explicit` = 仅 `dispatch{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发、无通知层（cr-1520 起分派信封是事件信封——worker 终稿不再回执唤醒判定者，回程一律归本行 run/settled 订阅面）。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
 | `receptionWorkspace` | — | 判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
 | `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派；非法档位名 fail-closed） |
 | `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit，见 §3.1 |

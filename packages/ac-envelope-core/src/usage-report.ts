@@ -21,7 +21,8 @@ export interface UsageRunMeter {
   elapsedMs?: number;
 }
 
-/** usage 自报信 payload（kind=receipt；形状对齐主线 UsageAuditLine——宿主聚合并恒等） */
+/** usage 自报信 payload（形状对齐主线 UsageAuditLine——宿主聚合并恒等；
+ *  自 cr-1175 走服务帧，kind=receipt 信封形态已退役） */
 export interface UsageReportPayload {
   subject: 'usage-run';
   /** 计量主体（本壳 agent id） */

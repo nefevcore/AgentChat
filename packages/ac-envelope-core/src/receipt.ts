@@ -3,11 +3,11 @@
 //
 // 双向（D5 环）：成功 = 新版本指纹 + 行状态；失败 = 已回退至的根。
 // rollbackTargets 不裸列根——恒 (根, 快照时间, 健康证据) 三元组
-//（R-7 回滚目标规则）。回执进 agent 经验流（与 R-4 装载回执同构——
-// 静默生效是反自治的）。kind = receipt → ledger-only（不进 inbox A4）。
+//（R-7 回滚目标规则）。消费方 = RSI evolve（apps/host/evolve.ts 换装结果
+// 的结构化回执）。回执信封（kind=receipt，host → agent）随 cr-1520 批 E
+// 退役——它在会话账本里的实际效果是一条来自 host 的空发言，既不给用户看
+// 也不给模型看；回执归宿 = 调用方返回值 / 服务帧 response。
 // ============================================================
-
-import type { Envelope } from './envelope.ts';
 
 /** 回滚目标三元组（R-7 裁决形态） */
 export interface RollbackTargetRef {
@@ -18,7 +18,7 @@ export interface RollbackTargetRef {
   epoch?: string;
 }
 
-/** 观察回执 payload（kind = receipt） */
+/** 观察回执 payload（RSI evolve 返回值的 receipt 字段） */
 export interface ReceiptPayload {
   /** 回执类别：upgrade-success / upgrade-failed */
   subject: 'upgrade-success' | 'upgrade-failed';
@@ -37,24 +37,6 @@ export interface ReceiptPayload {
   reason?: string;
   /** 注释性伴随 */
   note?: string;
-}
-
-/** 构造观察回执信封（宿主 → 被影响 agent） */
-export function makeReceiptEnvelope(input: {
-  uuid: string;
-  requestId: string;
-  to: string;
-  payload: ReceiptPayload;
-}): Envelope {
-  return {
-    uuid: input.uuid,
-    requestId: input.requestId,
-    sender: 'host',
-    to: input.to,
-    kind: 'receipt',
-    budget: 0,
-    payload: input.payload,
-  };
 }
 
 /** payload 结构校验（纯函数——fail-closed 只收集） */

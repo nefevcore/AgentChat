@@ -499,10 +499,10 @@ export class MemoryService extends Service {
       }
       const prompt = this.migratePrompt();
       try {
+        // cr-1520：迁移整理轮 = 事件（origin:'mechanism'——此前凑 sender + source:'event'）
         await conversation.deliver(agent.id, prompt, {
+          origin: 'mechanism',
           conversationId: `${agent.id}~${agent.id}`,
-          sender: agent.id,
-          source: 'event',
           placement: 'next-run',
           meta: { 'memory-migrate': true },
           maxSteps: 32,

@@ -8,16 +8,11 @@
 // install（定型驻留）与 uninstall（永久卸载）走服务帧；register（会话级
 // 试跑）零宿主参与——壳进程内 ctx.plugin，重启即失天然成立。
 //
-// kind 语义：『域外唯一动作类』与 grant 同族——但动作本体是宿主文件域
-// 写（安装/卸载），回执后需驱动 agent 下一轮（主线 receiptAndRetrigger
-// 语义），故请求信 kind=message（进 inbox 排队面 + budget 驱动链跑），
-// 回执信 kind=receipt（ledger-only——A4 不激活；回执文本与续跑信分立，
-// 续跑由受理行直接投 message 信驱动，见宿主行受理面）。
-// uuid 键 = 对话会话键原值（回执进发起会话经验流——邮局登记 participants
-// 集合 {sender, host} 序无关一致，R-1）。
+// 回执语义（cr-1520 批 E 起）：受理结果以服务帧 response 的 receipt 字段
+// 结构化回到工具卡（名称/版本/生效轴/warnings——此前 kind=receipt 信封只在
+// 会话账本留一条来自 host 的空发言，信息量更低）；续跑由受理行投 EventEnvelope
+//（origin:'plugin'）驱动下一轮。
 // ============================================================
-import type { Envelope, EndpointId } from './envelope.ts';
-import { makeEnvelope } from './envelope.ts';
 
 /** 装卸动作（install = 定型驻留〔安装态 + 免审自动批准〕；uninstall = 永久
  * 卸载〔移出安装态 + 旧版本进 .backup〕） */
@@ -35,7 +30,7 @@ export interface PluginRequestPayload {
   conversationId: string;
 }
 
-/** 受理回执 payload（kind=receipt；对账键 = 信封 requestId 原值） */
+/** 受理回执 payload（plugin.request 服务帧 response 的 receipt 字段） */
 export interface PluginReceiptPayload {
   subject: 'plugin-installed' | 'plugin-uninstalled' | 'plugin-rejected';
   /** 发起 agent（= 请求信 sender） */
@@ -58,25 +53,8 @@ export interface PluginReceiptPayload {
   warnings?: string[];
 }
 
-// makePluginRequestEnvelope 已随 cr-1175 批 3b 退役（装卸请求走 plugin.request 服务帧）。
-
-/** 构造受理回执信封（host → agent；uuid/requestId = 请求信原值） */
-export function makePluginReceiptEnvelope(input: {
-  uuid: string;
-  requestId: string;
-  to: EndpointId;
-  payload: PluginReceiptPayload;
-}): Envelope {
-  return makeEnvelope({
-    uuid: input.uuid,
-    requestId: input.requestId,
-    sender: 'host',
-    to: input.to,
-    kind: 'receipt',
-    budget: 0,
-    payload: input.payload,
-  });
-}
+// makePluginRequestEnvelope 已随 cr-1175 批 3b 退役（装卸请求走 plugin.request 服务帧）；
+// makePluginReceiptEnvelope 随 cr-1520 批 E 退役（回执归服务帧 response.receipt）。
 
 /** 请求 payload 结构校验（纯函数 fail-closed） */
 export function validatePluginRequestPayload(payload: unknown): string[] {

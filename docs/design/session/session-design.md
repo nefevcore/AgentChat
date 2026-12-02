@@ -1,7 +1,7 @@
 # AgentChat Session 设计（域设计事实源）
 
 > 性质：域深设计——Session 域现行设计事实源（存储词汇 v2 + 事件词汇 v2、三种会话形态、消息链路与收敛协议、Run 生命周期、KV 缓存分析、裁决链）。
-> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位。
+> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型）。
 > 读者：动会话存储 / 回放投影 / 消息链路 / Run 生命周期的人（本文自身历史与裁决链见下方定位块）。
 
 > **定位**：Session 域的现行设计事实源——设计理念、消息定义（存储词汇 v2 + 事件词汇 v2）、落盘格式（单文件事件日志——cr-974 起；v1 三文件存量读兼容，写面 cr-998 退役），
@@ -49,7 +49,9 @@
 > **规约**（跨域读写纪律）：规约 1 = **`ac-ledger`（`ctx.ledger`）** 是账本文件的 owning service，跨域读写一律走服务方法
 > （`ac-session` 已于 cr-622 退役；壳不拥有账本——壳死账本在，见 `packages/ac-ledger/src/index.ts`）；
 > 规约 2 = 一切会话态按 `conversationId` 寻址，文件叶子目录名即键，零前缀/排序魔法；
-> 规约 3 = 机制任务直调服务或 `sender='event'` 信封，痕迹自然进会话流。
+> 规约 3 = 机制任务直调服务；因果机器点火（timer / job / goal / archive / inbound / plugin …）走 **`EventEnvelope`**
+> （`origin` 在场、**无 sender**——cr-1520），以 context+event 行自然进会话流；话语信封的 `sender` 永远是端点
+> （`user` / `@<group>` / agent id——`PostOffice.dispatch` 入口闸拒 host / event / 含 ~）。
 
 ---
 
@@ -348,12 +350,27 @@ zstd 帧串接/硬链接原子发布（Windows 主场，tmp+rename 已够）；c
 ### 4.1 桶模型与信封
 
 一切双端会话都是对桶：`conversationId = pairKey(a, b)`，自会话 = `a~a`（对角线，机制触发统一归此——timer 自唤醒/job 完成，与用户直答桶分离）。
-信封身份/拓扑分离：`sender` = 发送方端点 id、`source` = 'user'|'agent'|'event' 拓扑词、`conversationId` = 会话键；`hooks[具名]` 不进信封。
+话语信封身份/拓扑分离：`sender` = 发送方端点 id、`source` = 'user'|'agent'|'event' 拓扑词、`conversationId` = 会话键；`hooks[具名]` 不进信封。
 
 > **信封回归纯会话语义（cr-1175 D1，2026-11-20）**：`to` 永远是会话端点；机制/控制/汇报通信
 >（restart/usage/title/plugin/grant 等宿主寄居流量）永不走信封——归宿是邮局 socket 的服务帧
 > 通道（`svc` 协议位 → HostServiceDesk，见 platform/host-service-channel.md）。
 > `user` 是虚拟端点但是真会话参与者（终稿回信是会话语义），不在迁移面。
+> receipt 信封（host → agent 的空发言）随 cr-1520 批 E 删除——结构化回执归服务帧 response。
+
+> **话语 vs 事件（cr-1520 信封分形，2026-12-02）**：平台投递有两类，类型层分开——
+> **话语 `Envelope`**：某端点对某端点说的（用户发言 / Agent 委托 / 终稿回信 / user 作答迟到回投），
+> `sender` 受硬闸（`user` / `@<group>` / agent id；`PostOffice.dispatch` 入口 `validateEnvelope` 拒
+> host / event / 含 ~ / 空），受防自激预算约束，可回信（`replyTo ?? sender`）。
+> **事件 `EventEnvelope`**：因果机器在某会话里点火（timer / job / goal / archive / inbound 分派 /
+> plugin 续跑 / 「已重启」注入 / dream 整理轮 / 迟到通知）——**没有 sender**（它不是谁说的）、
+> **没有 budget**（节律归各因果机器）、**没有 replyTo**（`replyTargetOf` 恒 null → 零 postReply）；
+> 判别 = `origin` 在场且 `sender` 缺席（`isEventEnvelope` 单源）。消费面（壳 `receiveEnvelope`）
+> 按类型分流：事件落 context+event 行（无说话人）、`source='event'` + `origin` 直通 `LoopRunRequest`、
+> inbox 恒 durable、名册 `[agentId, to]`。此前机制信往 `sender` 塞词（host / event / 凑对端 / 凑 target）
+> 是伪造族根因（cr-1177 / 1244 / 1441 / 1517 / 1518 事故谱）——类型分离后无槽可塞。
+> 发信面：走 `conversation.deliver(..., { origin })` 的点由壳合成事件信封；直投邮局的点用 `makeEventEnvelope`。
+> 实施计划与核实记录：platform/envelope-dichotomy-plan.md。
 串行化门 handle = `runAddress(agent, conversationId)`：同一会话同一 Agent 至多一个 run；忙时 steer 注入 / next-run 等闲 / next-turn 链跑（MAX_AUTO_WAKES=3 防自激）。
 
 > **投递幂等与 durable steer（cr-250，2026-10-05）**：`deliver` 带 `requestId` 时按下沉水位短路（`.deliver-seen.json` FIFO 200 跨重启，deduped outcome——多端重试不重复入账）；
@@ -361,8 +378,10 @@ zstd 帧串接/硬链接原子发布（Windows 主场，tmp+rename 已够）；c
 > **cr-726 校正**：现行壳侧 durable 投递已改走 inbox（`agents/<id>/inbox`）与 `conversation/queue*`，
 > `steer-stash` 只活在旧 `ac-conversation` 实现（不在 61 行行集内）；`.deliver-seen.json` 同属旧面。
 >
-> **timer 会话维度增量（2026-09-26）**：条目带 `conversationId`（timer 工具 set 时从执行身份烘焙）时触发回投该会话桶（sid / 对桶 / 群 id 皆可），`sender='user'`；
+> **timer 会话维度增量（2026-09-26）**：条目带 `conversationId`（timer 工具 set 时从执行身份烘焙）时触发回投该会话桶（sid / 对桶 / 群 id 皆可）；
 > 缺省保持自会话对角线语义。目标会话消亡（独立会话归档/移除、群解散）→ 跳过本轮不计数。
+> cr-1520 起唤醒信是事件信封（`origin:'timer'`，无 sender——此前按「user 在键内用 user、否则凑 target」分派）：
+> user⇄agent 会话上的定时唤醒不再 postReply 到 user 域，结果仍落 agent 域账本（会话视图并读两域）。
 
 ### 4.2 上下文视图 = 每 run 从文件重派生
 

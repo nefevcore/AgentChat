@@ -16,7 +16,7 @@ import type { AgentConfig } from './config.ts';
 import { normalizeLegacyTags, toolModeOf } from './config.ts';
 import { readCatalog, defaultCatalogFile, type AssemblyEntry } from 'ac-rowset-core';
 export {
-  RESERVED_ENDPOINT_IDS, isReservedEndpointId, isMechanismEndpointId, isAgentIdentity,
+  RESERVED_ENDPOINT_IDS, isReservedEndpointId, isAgentIdentity,
 } from 'ac-conv-keys'; // 端点保留字谓词本体已迁 ac-conv-keys（cr-1238 D3）——兼容 re-export，收官清零
 import { readAgentPatch, patchToConfig, readPluginConfigs, readPluginConfigsAt, writePluginConfig, readAgentPatchV3At, readAgentProfileAt, writeAgentProfileAt, writeAgentPatchV3At, rowsToMenuDefs, levelsOfEntries, mergeLevelsIntoEntries, writePluginConfigAt as writePluginConfigAt2, PATCH_FILE, type AgentProfile } from './patch-doc.ts';
 

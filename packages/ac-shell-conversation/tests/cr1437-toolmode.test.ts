@@ -102,16 +102,15 @@ describe('cr-1437 真投递链（merge 面回归锁）', () => {
       const conv = ctx.get('conversation', false) as unknown as {
         receiveEnvelope(env: unknown, opts?: { fresh?: boolean }): Promise<unknown>,
       };
-      const { makeEnvelope: mkEnv } = await import('ac-envelope-core');
-      const env = mkEnv({
+      // cr-1520 C1：inbound 判定投递 = 事件信封（首信 meta 携 tools/toolMode——recordSessionOrigin 落快照）
+      const { makeEventEnvelope: mkEvent } = await import('ac-envelope-core');
+      const env = mkEvent({
         uuid: 'rconv-x1',
         requestId: 'in-1',
-        sender: 'host',
         to: 'admin',
-        payload: {
-          text: '[入向消息 · qq-main] 来自测试用户',
-          meta: { origin: 'inbound', inboundRequestId: 'b-1', tools: ['dispatch', 'conversations'], toolMode: 'tc-base' },
-        },
+        origin: 'inbound',
+        text: '[入向消息 · qq-main] 来自测试用户',
+        payload: { meta: { inboundRequestId: 'b-1', tools: ['dispatch', 'conversations'], toolMode: 'tc-base' } },
       });
       const outcome = await conv.receiveEnvelope(env, { fresh: true });
       expect(String(outcome)).toBe('settled'); // run 走通（run 完成后快照已在盘）

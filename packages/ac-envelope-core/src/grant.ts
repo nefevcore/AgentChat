@@ -13,7 +13,6 @@
 //   · scope 边界（D4）：global 授予/吊销需 user 审批（审批 = user 端点
 //     的消息形态，R-9——webui 卡面归产品批）→ 现阶段预检拒收。
 // ============================================================
-import type { Envelope, EndpointId } from './envelope.ts';
 
 /** 授权信资产单（协议 E：凭据引用 | MCP 服务器名；row/inline 恒拒——A10 用户域） */
 export type GrantAsset =
@@ -34,7 +33,8 @@ export interface GrantPayload {
   note?: string;
 }
 
-/** 授权受理回执 payload（kind = receipt；对账键 = 信封 requestId 原值） */
+/** 授权受理回执 payload（grant.apply 服务帧 response 的 receipt 字段——
+ *  kind=receipt 回执信封随 cr-1520 批 E 退役） */
 export interface GrantReceiptPayload {
   subject: 'grant-applied' | 'grant-rejected';
   /** 受影响 agent（= 受理信 sender） */
@@ -46,25 +46,8 @@ export interface GrantReceiptPayload {
   reason?: string;
 }
 
-// makeGrantEnvelope 已随 cr-1175 批 3b 退役（grant 请求走 grant.apply 服务帧）。
-
-/** 构造受理回执信封（host → agent；uuid/requestId = 受理信原值——按 requestId 对账） */
-export function makeGrantReceiptEnvelope(input: {
-  uuid: string;
-  requestId: string;
-  to: EndpointId;
-  payload: GrantReceiptPayload;
-}): Envelope {
-  return {
-    uuid: input.uuid,
-    requestId: input.requestId,
-    sender: 'host',
-    to: input.to,
-    kind: 'receipt',
-    budget: 0,
-    payload: input.payload,
-  };
-}
+// makeGrantEnvelope 已随 cr-1175 批 3b 退役（grant 请求走 grant.apply 服务帧）；
+// makeGrantReceiptEnvelope 随 cr-1520 批 E 退役（回执归服务帧 response.receipt）。
 
 /** payload 结构校验（纯函数——fail-closed 只收集） */
 export function validateGrantPayload(payload: unknown): string[] {

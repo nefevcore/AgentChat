@@ -169,7 +169,7 @@ declare module '@agentchat/cordis' {
     'durable-interaction/opened'(payload: DurableInteraction): void;
     /**
      * 交互回答通知（先落盘再通知；duplicate 不发）。等待中的工具据此唤醒；
-     * late-reply 场景宿主据此发 sender:'event' 信封唤醒 Agent。
+     * late-reply 场景宿主据此发事件信封（origin:'interaction'，cr-1520）唤醒 Agent。
      * @mode emit
      * @scope host
      */

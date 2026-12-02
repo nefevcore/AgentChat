@@ -17,11 +17,11 @@ describe('投递决策', () => {
     expect(m.plan(msg('user', 'r1'))).toEqual({ action: 'run', budgetAfter: 3 });
   });
 
-  it('receipt / grant / revoke → ledger-only（A4 不进 inbox）', () => {
+  it('grant / revoke → ledger-only（A4 不进 inbox；receipt 词随 cr-1520 批 E 退役）', () => {
     const m = new ConversationMachine('alpha');
-    expect(m.plan({ kind: 'receipt', sender: 'host', requestId: 'r', admitted: true, budget: 3 }))
-      .toEqual({ action: 'ledger-only', reason: 'receipt' });
     expect(m.plan({ kind: 'grant', sender: 'user', requestId: 'r2', admitted: true, budget: 3 }))
+      .toEqual({ action: 'ledger-only', reason: 'control' });
+    expect(m.plan({ kind: 'revoke', sender: 'user', requestId: 'r3', admitted: true, budget: 3 }))
       .toEqual({ action: 'ledger-only', reason: 'control' });
   });
 

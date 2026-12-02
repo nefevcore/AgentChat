@@ -61,7 +61,7 @@ export const inject = ['tools', 'durableInteraction', 'agentLoop'];
 /** conversation 可选能力面（行未装 = 无唤醒，作答只落记录不回投——组合可选惯例） */
 interface ConversationLike {
   deliver(agentId: string, message: string | Record<string, unknown>, options?: {
-    sender?: string; source?: string; conversationId?: string;
+    sender?: string; source?: string; origin?: string; conversationId?: string;
   }): Promise<unknown>;
 }
 
@@ -177,13 +177,11 @@ export function apply(ctx: Context) {
       // run 已死 → late-reply 回投（重开 run 闭环）
       const conversation = ctx.get('conversation', false) as ConversationLike | undefined;
       if (!conversation) return; // 会话行未装——作答只落记录（组合可选）
-      // 提权继承走会话水位（2026-09-12 终版设计：ac-conversation deliver 边界
-      // 对 source='event' 且未显式带档位时自动继承 conv-settings 水位）——
-      // payload.elevation 留痕仅作诊断，不单独透传（防双路径漂移）。
+      // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——run 已死、作答
+      // 迟到，机器重开 run 闭环；此前凑 sender=owner + source:'event'）
       void conversation
         .deliver(owner, answerNotice(record), {
-          sender: owner,
-          source: 'event',
+          origin: 'interaction',
           conversationId: convKey,
         })
         .then(() => consume(record.id))
@@ -219,8 +217,7 @@ export function apply(ctx: Context) {
       if (conversation) {
         void conversation
           .deliver(owner, answerNotice(record), {
-            sender: owner,
-            source: 'event',
+            origin: 'interaction',
             conversationId: convKey,
           })
           .then(() => consume(record.id))

@@ -6,16 +6,16 @@
 //      重放 setRoster，无条件覆盖支持名册演化）；
 //   2. 1v1 对键（a~b）——键形反演名册 = 两端点（键即权威，首封无毒化）；
 //   3. UUIDv7 形等其余键形——首见 [sender, to]（对话两端，A3 语义）。
-// 机制域 sender（host/@ 群地址）非会话发言：首见 defer 不登记（回执先于
-// 真实首信不毒化），已登记恒放行。来信校验 = sender 名册成员判定，集外
-// fail-loud（防身份冒用——cr-641/1046/1177 三连点修的根除语义：任何一
-// 封信都无法毒化会话键登记）。to 退出校验面：投递目标由路由可达性裁决。
+// 来信校验 = sender 名册成员判定，集外 fail-loud（防身份冒用——cr-641/1046/
+// 1177 三连点修的根除语义：任何一封信都无法毒化会话键登记）。机制域
+// sender（host / event / @群地址）豁免面随 cr-1520 退役：机制信走事件信封
+//（registerEvent，无 sender 面），host 不再发信（receipt 删除）。to 退出
+// 校验面：投递目标由路由可达性裁决。
 // 在场可达表：endpointId → transportHint（guardian adopt 时登记——
 // 壳 boot.ready 携带 hint，宿主标记可达）。
 // ============================================================
 
 import { participantsOfKey } from 'ac-core-utils';
-import { isMechanismEndpointId } from 'ac-agents-core';
 
 /** 会话登记条目（uuid → participants） */
 export interface ConversationEntry {
@@ -51,26 +51,39 @@ export class ConversationRegistry {
    *   · 对键形（a~b）/裸身份键 → 键反演建立（键即权威，首封无毒化）；
    *   · UUIDv7 形等其他键形 → 首见 [sender, to]（对话两端——uuid 为发送方
    *     签发的会话身份键，A3「双方互发首条」语义下两端即名册）；
-   *   · 机制域 sender（host/@ 群地址）首见 **defer 不登记**（回执先于真实
-   *     首信到达时无名册可建——放行且不留毒化面，条目由首个真实对话信建立），
-   *     已登记则恒放行（机制信投递语义，非会话发言）；
    *   · hit → sender 名册成员判定，集外 fail-loud（防身份冒用）。
+   * 机制信（事件信封）不走本面——见 registerEvent。
    */
   register(uuid: string, sender: string, to?: string): RegisterResult {
     if (uuid.length === 0) throw new Error('uuid 不得为空');
     const existing = this.byUuid.get(uuid);
     if (existing === undefined) {
-      if (isMechanismEndpointId(sender)) return { kind: 'consistent' }; // defer：机制回投不建名册
       const roster = participantsOfKey(uuid)
         ?? (to !== undefined && to !== '' ? [sender, to] : [sender]);
       const entry: ConversationEntry = { uuid, participants: [...new Set(roster)].sort(), firstSeenAt: new Date().toISOString() };
       this.byUuid.set(uuid, entry);
       return { kind: 'registered', entry };
     }
-    if (isMechanismEndpointId(sender)) return { kind: 'consistent' }; // 机制域回投：非会话发言
     return existing.participants.includes(sender)
       ? { kind: 'consistent' }
       : { kind: 'conflict', registered: existing, incoming: [sender] };
+  }
+
+  /**
+   * 事件信封登记（cr-1520 B3）：事件没有 sender——不走名册成员校验面。
+   * 已登记恒 consistent；未登记时 pair 键形按键反演建名册（键即权威，与
+   * register 的首封反演同结果），其余键形（uuid / 裸 id）**defer 不建**——
+   * 事件不是会话发言，不定义会话成员，条目留给首见话语信建立（inbound
+   * 判定会话常先于任何话语信到达：单方 [to] 名册会把头钉成 self，R9）。
+   */
+  registerEvent(uuid: string): RegisterResult {
+    if (uuid.length === 0) throw new Error('uuid 不得为空');
+    if (this.byUuid.has(uuid)) return { kind: 'consistent' };
+    const roster = participantsOfKey(uuid);
+    if (roster === undefined) return { kind: 'consistent' };
+    const entry: ConversationEntry = { uuid, participants: [...new Set(roster)].sort(), firstSeenAt: new Date().toISOString() };
+    this.byUuid.set(uuid, entry);
+    return { kind: 'registered', entry };
   }
 
   lookup(uuid: string): ConversationEntry | undefined {

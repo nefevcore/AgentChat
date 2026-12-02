@@ -7,12 +7,12 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Envelope } from 'ac-envelope-core';
+import type { AnyEnvelope } from 'ac-envelope-core';
 
 export interface OutboxEntry {
   /** 落箱序（文件名前缀——FIFO 转投序） */
   seq: number;
-  envelope: Envelope;
+  envelope: AnyEnvelope;
   /** 滞留原因（unreachable / no-hint） */
   reason: string;
   storedAt: string;
@@ -45,7 +45,7 @@ export class Outbox {
   }
 
   /** 滞留落盘（原子写 tmp+rename） */
-  store(envelope: Envelope, reason: string): OutboxEntry {
+  store(envelope: AnyEnvelope, reason: string): OutboxEntry {
     const entry: OutboxEntry = {
       seq: this.nextSeq++,
       envelope,

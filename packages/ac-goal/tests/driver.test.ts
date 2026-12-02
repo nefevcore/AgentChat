@@ -108,7 +108,8 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     // 续投下一轮：Round 2/20（roundsDone+1）
     expect(delivered).toHaveLength(1);
     expect(delivered[0]!.message).toContain('Round: 2/20');
-    expect(delivered[0]!.options.meta).toEqual({ 'goal-round': 2, origin: 'goal' }); // cr-1238 B5：触发面 origin 声明
+    expect(delivered[0]!.options.meta).toEqual({ 'goal-round': 2 }); // 轮次记账键
+    expect(delivered[0]!.options).toMatchObject({ origin: 'goal' }); // cr-1520 C6：成因由事件信封 origin 承载（不再经 meta）
   });
 
   it('非 goal-round run 收束不记账，但 active 目标照常开轮（Round 1）', async () => {

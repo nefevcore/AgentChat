@@ -96,23 +96,12 @@ export function memberStreamKey(groupId: string, member: string): string { retur
 /** 端点保留字：host = 宿主服务帧域；user = 虚拟端点但真会话参与者 */
 export const RESERVED_ENDPOINT_IDS: ReadonlySet<string> = new Set(['host', 'user']);
 
-/** 机制成因发信人（规约 3：机制任务走 sender='event' 信封——session-design.md） */
-export const MECHANISM_SENDER = 'event';
-
 export function isReservedEndpointId(id: string): boolean {
   return RESERVED_ENDPOINT_IDS.has(id) || id.startsWith('@');
 }
-
-/**
- * 机制域端点（cr-1213 R-1 豁免面）：host + @ 群地址 + event 机制成因；user 不豁免。
- * cr-1518：'event' 入列——机制信（timer/job 回投/inbound 分派）按规约 3 以
- * sender='event' 发信，不是会话发言：首见 defer 不建名册、已登记恒放行，
- * 与 host 同语义（此前 inbound 行冒用 sender:'host' 才拿到这条豁免——伪造
- * 发信人，cr-1518 根修）。
- */
-export function isMechanismEndpointId(id: string): boolean {
-  return id === 'host' || id === MECHANISM_SENDER || id.startsWith('@');
-}
+// isMechanismEndpointId（cr-1213 R-1 豁免面：host / event / @群）随 cr-1520 批 E 退役——
+// 机制信走 EventEnvelope（无 sender 面），host 不再发信（receipt 删除），@群地址
+// 从不作 sender（群广播 sender = 发言成员）。
 
 /**
  * Agent 身份词形（纯词形单义，cr-1186）：id 禁 ~——对键桶词形，非身份词。

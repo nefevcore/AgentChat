@@ -109,9 +109,9 @@ function notifyLateReply(
     | { deliver(agentId: string, message: string, options?: Record<string, unknown>): Promise<unknown> }
     | undefined;
   if (conversation === undefined) return Promise.resolve();
+  // cr-1520 C12：迟到通知 = 事件（origin:'mechanism'——没有发送方）
   return conversation.deliver(owner, notice, {
-    sender: owner,
-    source: 'event',
+    origin: 'mechanism',
     ...(convKey !== undefined ? { conversationId: convKey } : {}),
   }).catch((err: unknown) => {
     ctx.logger.warn(`[messaging-tools] 迟到回复通知 ${owner}（${convKey ?? owner + ' 自会话桶'}）失败: ${String(err)}`);

@@ -18,9 +18,9 @@ import { ConversationMachine, type DeliverPlan, type QueuedTurn } from './state.
 import type {} from './events.ts';
 import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
-import { parseKey, isMechanismEndpointId } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）；机制端点谓词（cr-1518）
-import type { Envelope } from 'ac-envelope-core';
-import { budgetAfterReceive, deliver, entersInbox, type RendezvousPaths } from 'ac-envelope-core';
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import type { AnyEnvelope, Envelope, EventEnvelope } from 'ac-envelope-core';
+import { budgetAfterReceive, deliver, entersInbox, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
 import { effectiveToolMode, discoverTools, narrowToolsByMode, respondersOf, isSessionOrigin } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 无人桶判定（cr-1148 peer 提问路由轴）
@@ -109,7 +109,6 @@ function openedNoticeText(peer: string, asker: string, record: { id: string; pay
  */
 export interface DeliverOptions {
   sender?: string;
-  source?: string;
   conversationId?: string;
   requestId?: string;
   timeoutMs?: number;
@@ -118,10 +117,26 @@ export interface DeliverOptions {
   notice?: boolean;
   replyConversation?: string;
   meta?: Record<string, unknown>;
-  mechanism?: boolean;
   /** 忙态投递方式（cr-1367）——忙即 steer、闲即 run 的决策归会话状态机 */
   placement?: 'steer' | 'next-run';
+  /** 事件成因（cr-1520 B5）：在场 = **事件投递**——deliver 合成 EventEnvelope（无
+   *  sender / budget / replyTo / mechanism），发信点只声明「哪台机器点的火」。
+   *  此时 sender / budget / replyTo / notice / replyConversation 对事件无位，一律
+   *  不读；placement / meta 随 payload 透明通道承载。 */
+  origin?: RunOrigin;
 }
+
+/** deliver 方言叶的结果形状（主线 ConversationOutcome 近似——终稿从账本回放取） */
+export type DeliverOutcome =
+  | { kind: 'run'; result: { steps: unknown[]; text: string; finish: string; usage: { prompt: number; completion: number; promptAccumulated: number; steps: number } } }
+  | { kind: 'steered'; handle: string }
+  | { kind: 'queued'; handle: string }
+  | { kind: 'timeout'; handle: string }
+  | { kind: 'deduped'; handle: string }
+  | { kind: 'sent'; handle: string };
+
+/** 信封的 run 装配覆盖面（话语信封子集；事件信封无此两位——传 {}，cr-1520） */
+type RunOverrides = { model?: string; access?: 'sandbox-access' | 'full-access' };
 
 /** 续跑态（cr-667，A1）：恢复面传入 driveRun 的中断 run 重建前缀 */
 interface RunResume {
@@ -134,18 +149,19 @@ interface RunResume {
  * 目标，大多数信封同源）。目标 = 本壳 agent 时返回 null——自己回自己会
  * 再拉起一轮 run（壳内单 agent + 收束点回投 = 自激回环：每轮自答一次，
  * 用户侧还收不到终稿，只因预算衰减才停）。
+ * 事件信封（cr-1520）恒 null：没有发送方，自然没有回信目标——类型层成立
+ * （EventEnvelope 无 replyTo/sender），运行时也判（消费面不得对事件 postReply）。
  */
-export function replyTargetOf(env: Envelope, agentId: string): string | null {
+export function replyTargetOf(env: AnyEnvelope, agentId: string): string | null {
+  if (isEventEnvelope(env)) return null;
   // 群广播扇出（cr-712 方案 A）：信封带 broadcast 标记 = 群成员流入站
   // ——收信方终稿只落自己成员流，不回投发送方（回投 = 串键污染发送方
   // 账本 + 群内互答链，两缺口同因）。
   if ((env.payload as { broadcast?: unknown } | null)?.broadcast === true) return null;
+  // 机制端点特判（cr-1518 的 event / host / @群）随 cr-1520 退役：事件信封没有
+  // sender / replyTo（上方已判），host 不再发信（receipt 删除——回执归服务帧
+  // response），sender:'host' / 'event' 由 PostOffice 入口闸在投递面拒斥。
   const to = env.replyTo ?? env.sender;
-  // 机制端点无收信面（cr-1518）：sender='host'（receipt）/ 'event'（规约 3 机制
-  // 成因）/ @ 群地址——回信投它们 = 邮局拉起拒绝 + 永滞留发件箱（ISSUE-44
-  // 现场：inbound 分派以 sender:'host' 发信，worker 终稿回信 to=host 积 10 封）。
-  // 机制信的回程由发信方自己设计（通知信封 / 回执），不走终稿回信。
-  if (isMechanismEndpointId(to)) return null;
   return to === agentId ? null : to;
 }
 
@@ -175,15 +191,16 @@ function peerOfAsk(record: { key?: unknown; owner?: unknown }): string | null {
 }
 
 /** 完成回执的发起会话键（任务信封 payload 原样往返；缺席 = 宿主直调/旧版子壳） */
-function replyConversationOf(env: Envelope): string | undefined {
+function replyConversationOf(env: { payload?: unknown }): string | undefined {
   const payload = env.payload as { replyConversation?: unknown } | null;
   const value = payload?.replyConversation;
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
 /** 机制标记透明通道（cr-1050）：信封 payload.meta → run 请求 meta 的读侧
- * 单源——非对象值（含 undefined）视同缺席，跨壳投递的原样透传。 */
-function payloadMetaOf(env: Envelope): Record<string, unknown> | undefined {
+ * 单源——非对象值（含 undefined）视同缺席，跨壳投递的原样透传。
+ * 话语 / 事件两形同读（事件信封 payload 承载同款 meta 键）。 */
+function payloadMetaOf(env: { payload?: unknown }): Record<string, unknown> | undefined {
   const value = (env.payload as { meta?: unknown } | null)?.meta;
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -235,7 +252,7 @@ export class ConversationService extends Service {
    * 兜底归孤儿收口/inbox 恢复既有链） */
   private readonly recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: 'ok' | 'interrupted' | 'error' }> = [];
   /** 跨壳发信面（惰性连接邮局） */
-  private outbound: { send(env: Envelope): Promise<unknown>; close(): void } | null = null;
+  private outbound: { send(env: AnyEnvelope): Promise<unknown>; close(): void } | null = null;
   /** 本代服务创建时刻（reconcileUndelivered 行龄门——只收上代死信，cr-666） */
   private readonly bootedAtMs = Date.now();
 
@@ -285,8 +302,12 @@ export class ConversationService extends Service {
 
   /** 信封入站（boot 收信面唯一入口）：幂等 → 落账 → 决策 → 驱动。
    * 返回驱动概要（deduped / ledger-only / steered / settled）——deliver
-   * 方言叶据此组装主线 Outcome 形状。 */
-  async receiveEnvelope(env: Envelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
+   * 方言叶据此组装主线 Outcome 形状。
+   * 两类信封在此分流（cr-1520 B1）：事件信封（isEventEnvelope 单源）走
+   * receiveEvent；话语信封走下方路径。 */
+  async receiveEnvelope(inbound: AnyEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
+    if (isEventEnvelope(inbound)) return this.receiveEvent(inbound, ack, opts);
+    const env: Envelope = inbound;
     const ledger = this.ctx.ledger;
     const uuid = env.uuid;
     const payload = env.payload as { text?: string; lane?: string; placement?: string } | null;
@@ -350,9 +371,9 @@ export class ConversationService extends Service {
       // peer 面：登记桥（回投目标 = 发起方），继续走会话机
       this.peerBridge.set(env.uuid, { interactionId: iOpenId, asker: env.sender });
     }
-    // kind 词汇面：receipt/grant/revoke = ledger-only（A4——不进 inbox 不激活）
+    // kind 词汇面：grant/revoke = ledger-only（A4——不进 inbox 不激活）
     const plan: DeliverPlan = env.kind !== 'message'
-      ? { action: 'ledger-only', reason: env.kind === 'receipt' ? 'receipt' : 'control' }
+      ? { action: 'ledger-only', reason: 'control' }
       : completion
         ? { action: 'ledger-only', reason: 'child-completion' }
         : this.machineFor(uuid).plan({
@@ -422,6 +443,55 @@ export class ConversationService extends Service {
     }
   // queue / ledger-only / deduped：落账即全部职责（队列消费在 run 收束点）
     return plan.action === 'queue' ? 'queued' : plan.action;
+  }
+
+  /**
+   * 事件信封入站（cr-1520 B2）：因果机器在本会话点火——没有 sender / budget /
+   * replyTo，与话语路径的差异逐项显式分流（不让 undefined 流进数值路径）：
+   *   · 不经 budgetAfterReceive；plan 的 budget 位传 1（排队 / steer 的许可占位，
+   *     真正节律归因果机器）；kind='event' 不经控制面与预算位判 ledger-only
+   *   · 落账 = context 行（source:'event'，agent_id = 本壳——无说话人）；名册
+   *     [agentId, to] 双元（§2.2：单方名册会把 uuid 键形会话头钉成 self）
+   *   · inbox durable 恒 true（排队事件也须 durable——崩溃恢复面不因无 budget 丢信）
+   *   · source='event' + origin 直通 LoopRunRequest；replyTargetOf 恒 null → 零回信
+   * 忙态排队 / steer 落空转投 / 恢复面语义与话语路径同构。
+   */
+  private async receiveEvent(env: EventEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
+    const ledger = this.ctx.ledger;
+    const uuid = env.uuid;
+    const payload = env.payload;
+    const text = env.text;
+    const lane = payload?.lane === 'next-step' || payload?.lane === 'next-turn' ? payload.lane : undefined;
+    const placement = payload?.placement === 'steer' || payload?.placement === 'next-run' ? payload.placement : undefined;
+    const plan: DeliverPlan = this.machineFor(uuid).plan({
+      kind: 'event',
+      requestId: env.requestId,
+      admitted: ack.fresh,
+      budget: 1,
+      sender: this.queueSenderOf(env),
+      conversationId: uuid,
+      preview: text,
+      source: 'event',
+      ...(lane !== undefined ? { lane } : {}),
+      ...(placement !== undefined ? { placement } : {}),
+    });
+    // 收信落账门与话语路径同款（steer / busy 排队不收信落账——消费点真序，cr-1119；
+    // 恢复面盘面查重，cr-639）
+    const queued = plan.action === 'queue';
+    if (plan.action !== 'steer' && !queued
+      && (opts.recovered !== true || !ledger.hasInboundRow(uuid, env.requestId))) {
+      await ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), this.inboundRowOf(env, text));
+    }
+    if (queued) {
+      this.emitQueueChanged(uuid);
+      ledger.inboxStore(uuid, env); // entersInbox 恒 true（事件无 budget 位）
+    }
+    if (plan.action === 'run' || plan.action === 'steer') {
+      const outcome = await this.driveRun(uuid, env, plan, opts.resume);
+      if (opts.recovered === true && outcome !== 'queued') this.ctx.ledger.inboxClear(uuid, env.requestId);
+      return outcome;
+    }
+    return queued ? 'queued' : plan.action;
   }
 
   // —— peer 代答桥（cr-1366 U.3——正文标记协议退役）——
@@ -548,7 +618,7 @@ export class ConversationService extends Service {
     return out;
   }
 
-  private recordSessionOrigin(uuid: string, env: Envelope): void {
+  private recordSessionOrigin(uuid: string, env: AnyEnvelope): void {
     const meta = payloadMetaOf(env);
     // B4 断链修复（cr-1380 A1 顺带）：target 形态 system 文本此前只落宿主
     // meta/sessions，壳侧读面（session.json）拿不到——首信封 meta 带 system
@@ -595,8 +665,8 @@ export class ConversationService extends Service {
       if (snap.levels !== undefined && existing?.levels === undefined) patch.levels = snap.levels;
       if (Object.keys(patch).length > 0) this.writeSessionSnapshot(uuid, patch);
     }
-    const origin = typeof meta?.origin === 'string' && meta.origin !== '' ? meta.origin : undefined;
     // 非会话来由（机制轮）不写 session——它不是会话身份
+    const origin = this.declaredOriginOf(env);
     const sessionOrigin = isSessionOrigin(origin) ? origin : undefined;
     const replyConv = replyConversationOf(env);
     if (sessionOrigin === undefined && replyConv === undefined) return; // 无可落
@@ -641,15 +711,11 @@ export class ConversationService extends Service {
     agentId: string,
     inbound: string | LlmMessage,
     options: DeliverOptions = {},
-  ): Promise<
-    | { kind: 'run'; result: { steps: unknown[]; text: string; finish: string; usage: { prompt: number; completion: number; promptAccumulated: number; steps: number } } }
-    | { kind: 'steered'; handle: string }
-    | { kind: 'queued'; handle: string }
-    | { kind: 'timeout'; handle: string }
-    | { kind: 'deduped'; handle: string }
-    | { kind: 'sent'; handle: string }
-  > {
+  ): Promise<DeliverOutcome> {
     const content = typeof inbound === 'string' ? inbound : inbound.content;
+    // 事件分流（cr-1520 B5）：origin 在场 = 因果机器点火——合成 EventEnvelope；
+    // 下方话语路径只处理「某端点对某端点说的」
+    if (options.origin !== undefined) return this.deliverEvent(agentId, content, options);
     const sender = options.sender ?? 'user';
     const uuid = options.conversationId ?? pairKey(sender, this.agentId);
     const handle = uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
@@ -682,12 +748,6 @@ export class ConversationService extends Service {
           ...(options.notice === true ? { notice: true } : {}),
           ...(options.replyConversation !== undefined ? { replyConversation: options.replyConversation } : {}),
           ...(options.meta !== undefined ? { meta: options.meta } : {}),
-          // cr-1335：source='event' = 机制成因信（goal 轮/job 回投/迟到通知）
-          // 归机制语义词（对端按 context+event 行落账——事件分隔符 + 不进 IM
-          // 白名单），与壳自身 restart 通知（payload.mechanism）同形。notice
-          // （回执转投）除外——它有既定发言行形态（归属 sender 的 UI 展示），
-          // 打标门由 notice 语义自理。
-          ...((options.mechanism === true || (options.source === 'event' && options.notice !== true)) ? { mechanism: true } : {}),
         },
         ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
       };
@@ -702,8 +762,9 @@ export class ConversationService extends Service {
       //   · UI 面（foldViewRecords 全域并读）同键去重：foldUserReplay 两遍
       //     收集 user 域入站行胜、出站行被吞（不双显）；直播帧 showInbound
       //     message_id 在场即弃；mergeHistoryPage 双键兜历史合并；
-      //   · 机制/notice 路径同样落（出站行兜在投递失败窗口——信封丢失时
+      //   · notice 路径同样落（出站行兜在投递失败窗口——信封丢失时
       //     发起方账本仍有事实），但不打 delivered 标（IM 白名单封闭集合）。
+      //     机制信不走本分支（事件经 deliverEvent，出站行按 context+event 落）。
       // postReply 终稿回信不经此分支（直发 sendEnvelope）——直答终稿无双喂。
       await this.ctx.ledger.deliverRow(uuid, [this.agentId, sender], this.ledgerKindOf(out), {
         role: 'agent',
@@ -715,10 +776,8 @@ export class ConversationService extends Service {
         timestamp: new Date(out.sentAt!).toISOString(),
         // cr-1332：出站投递行打标（IM 白名单词——agent→user 路径被
         // foldUserReplay 去重吞掉不进 UI，保留与 agent⇄agent 出站行同构）。
-        // 机制/notice 同入站口径不打标（opt-in 封闭集合）。cr-1335：
-        // source='event' 的机制成因信（goal 轮唤醒 / job 完成回投 / collab
-        // 迟到通知）不打标：机制信非投递，误标会让 IM 白名单收进机制通知。
-        ...(options.mechanism === true || options.notice === true || options.source === 'event' ? {} : { delivered: true as const }),
+        // notice 同入站口径不打标（opt-in 封闭集合——回执转投非用户消息本体）。
+        ...(options.notice === true ? {} : { delivered: true as const }),
       });
       return { kind: 'sent', handle };
     }
@@ -736,17 +795,59 @@ export class ConversationService extends Service {
         ...(options.notice === true ? { notice: true } : {}),
         ...(options.replyConversation !== undefined ? { replyConversation: options.replyConversation } : {}),
         ...(options.meta !== undefined ? { meta: options.meta } : {}),
-        // cr-1335：source='event' 归机制语义词（同出站分支注——对端按
-        // context+event 行落账，不进 IM 白名单；notice 除外——见出站分支注）
-        ...((options.mechanism === true || (options.source === 'event' && options.notice !== true)) ? { mechanism: true } : {}),
       },
       ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
     };
-    const summary = await this.receiveEnvelope(env, { fresh: true });
+    return this.deliverOutcomeOf(uuid, handle, await this.receiveEnvelope(env, { fresh: true }));
+  }
+
+  /**
+   * 事件投递（cr-1520 B5）：deliver 方言叶的事件形——跨壳经邮局 / 壳内直喂
+   * receiveEnvelope 两条路径合成同一 EventEnvelope（text = content；payload =
+   * placement / meta 透明通道）。缺省会话键 = 自会话对角线（与 timer 唤醒同形）。
+   * 跨壳出站行按 context+event 落本域（与对端入站行同形——cr-1485 恒落契约，
+   * 不打 delivered 标）。
+   */
+  private async deliverEvent(agentId: string, content: string, options: DeliverOptions): Promise<DeliverOutcome> {
+    const uuid = options.conversationId ?? this.agentId + '~' + this.agentId;
+    const handle = uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
+    const payload: Record<string, unknown> = {
+      ...(options.placement !== undefined ? { placement: options.placement } : {}),
+      ...(options.meta !== undefined ? { meta: options.meta } : {}),
+    };
+    const env: EventEnvelope = makeEventEnvelope({
+      uuid,
+      requestId: options.requestId ?? 'local-' + crypto.randomUUID(),
+      to: agentId,
+      origin: options.origin!,
+      text: content,
+      ...(Object.keys(payload).length > 0 ? { payload } : {}),
+      sentAt: Date.now(),
+    });
+    if (agentId !== this.agentId) {
+      if ((this.ctx.get('subagents', false) as OwnedChildFace | undefined)?.ownsChild?.(agentId) === true) {
+        throw new Error('目标 ' + agentId + ' 是本壳子 Agent——子 Agent 任务消息走 subagent 工具（send_agent 的子 Agent 分支）');
+      }
+      await this.sendEnvelope(env);
+      await this.ctx.ledger.deliverRow(uuid, [this.agentId, agentId], ledgerKindOf([this.agentId, agentId], uuid), {
+        role: 'context',
+        source: 'event',
+        content,
+        agent_id: this.agentId,
+        requestId: env.requestId,
+        uuid,
+        timestamp: new Date(env.sentAt!).toISOString(),
+      });
+      return { kind: 'sent', handle };
+    }
+    return this.deliverOutcomeOf(uuid, handle, await this.receiveEnvelope(env, { fresh: true }));
+  }
+
+  /** deliver 结果映射：settled → run（终稿从账本回放取——settlement 已落） */
+  private deliverOutcomeOf(uuid: string, handle: string, summary: Awaited<ReturnType<ConversationService['receiveEnvelope']>>): DeliverOutcome {
     if (summary === 'steered') return { kind: 'steered', handle };
     if (summary === 'deduped') return { kind: 'deduped', handle };
     if (summary === 'ledger-only') return { kind: 'queued', handle };
-    // settled：终稿从账本回放取（settlement 已落）
     const rows = this.ctx.ledger.historyFor(uuid);
     const last = rows.at(-1);
     return {
@@ -790,7 +891,6 @@ export class ConversationService extends Service {
     try {
       await this.deliver(this.agentId, notice, {
         sender: env.sender,
-        source: 'event',
         conversationId: target,
         replyTo: 'user',
         budget: 1,
@@ -856,7 +956,7 @@ export class ConversationService extends Service {
     }
   }
 
-  private async driveRun(uuid: string, env: Envelope, plan: DeliverPlan, initialResume?: RunResume): Promise<'steered' | 'settled' | 'queued'> {
+  private async driveRun(uuid: string, env: AnyEnvelope, plan: DeliverPlan, initialResume?: RunResume): Promise<'steered' | 'settled' | 'queued'> {
     if (plan.action === 'steer') {
       // steer：注入活跃 run（主线 loop Service 方法——runAddress 词汇）
       const handle = this.steerHandle(uuid);
@@ -866,14 +966,12 @@ export class ConversationService extends Service {
         role: 'user',
         content: this.textOf(env),
         ...(steerAttachments !== undefined ? { attachments: steerAttachments } : {}),
-      }, { sender: env.sender, requestId: env.requestId });
+      }, { ...this.senderMetaOf(env), requestId: env.requestId });
       if (injected) {
         // cr-1251：落账归 ac-ledger（消费点统一落账——loop/inject-consumed）；
         // 壳侧只登记 inbox durable。崩溃安全：不进机器队列（收束链跑不消费）；
         // 消费点落账后壳侧对账即清；壳死于窗口内 → 下代 boot 重投为独立 run。
-        if (entersInbox(env.kind, budgetAfterReceive(env.budget, env.sender))) {
-          this.ctx.ledger.inboxStore(uuid, env);
-        }
+        if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
         return 'steered';
       }
       // steer 落空（cr-627 语义在 per-门下收敛，cr-746）：本会话活跃 run
@@ -882,15 +980,14 @@ export class ConversationService extends Service {
       // + 本会话 turnQueue 补入队尾，当前 run 收束点链跑消费。
       // cr-713：入站行在转投点补落（steer 分支不再预落）——队信消费靠
       // historyMessagesFor 复读当前消息，行缺席 = 模型失明当前消息。
-      await this.ctx.ledger.deliverRow(uuid, [this.agentId, env.sender], this.ledgerKindOf(env), this.inboundRowOf(env, this.textOf(env)));
-      const afterBudget = budgetAfterReceive(env.budget, env.sender);
-      if (entersInbox(env.kind, afterBudget)) this.ctx.ledger.inboxStore(uuid, env);
+      await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), this.inboundRowOf(env, this.textOf(env)));
+      if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
       this.machineFor(uuid).requeue({
         requestId: env.requestId,
         conversationId: uuid,
         preview: this.textOf(env),
-        sender: env.sender,
-        ...(env.sender === 'user' ? { source: 'user' } : { source: 'agent' }),
+        sender: this.queueSenderOf(env),
+        source: this.sourceOf(env),
       });
       this.emitQueueChanged(uuid);
       return 'queued';
@@ -930,18 +1027,19 @@ export class ConversationService extends Service {
         // 即清——壳被硬杀（无 restart 回队面：外部杀进程/崩溃）时在途信不再
         // 随进程蒸发，下代 boot recoverPendingInbox 重投续跑（run 7vmy 实锤：
         // interrupted 收束后无重投，消息整轮丢失）。链跑每轮同理（队信消费
-        // 后 takeFromInbox 已清，起步重打标记）。
-        if (entersInbox(env.kind, budgetAfterReceive(env.budget, env.sender))) {
-          this.ctx.ledger.inboxStore(uuid, env);
-        }
+        // 后 takeFromInbox 已清，起步重打标记）。事件信封恒 durable（cr-1520）。
+        if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
+        // run 装配覆盖面（cr-1520）：话语信封携 model/access 覆盖；事件信封无此
+        // 两位（节律与装配归因果机器 / 会话快照）——传空对象（≠ null：null 是干跑）
+        const overrides: RunOverrides = isEventEnvelope(env) ? {} : env;
         // cr-888 singles 前缀快照对账（②diff 在 run 入口、history 派生之前）：
         // 变化通知行先落账——本 run messages 复读即自带（无需 splice 注入）。
         let frozen: FrozenPromptSection[] | undefined;
         if (this.isSingles(uuid)) {
-          frozen = await this.syncPrefixSnapshot(uuid, config, env, runId);
+          frozen = await this.syncPrefixSnapshot(uuid, config, overrides, runId);
         }
         // run 有效档位单次求值（cr-947：信封 ?? 会话键——装配与下文同源）
-        const runAccess = this.effectiveAccessOfEnv(uuid, env);
+        const runAccess = this.effectiveAccessOfEnv(uuid, overrides);
         // 上下文单源 = 账本（cr-639/658）：轨迹读面——含各 run 的
         // assistant/tool 协议对（tool_calls + 结果），不再对既往工具工作
         // 失明。receiveEnvelope 已 deliverRow 落了本条 user 行（recovered
@@ -965,13 +1063,10 @@ export class ConversationService extends Service {
         //   进 run-end 行、门控终稿打标。**不读 session.json**——那是会话身份
         //   （cr-1375 §1.3：B3 把它排第一档，存量会话续机制信即被钉成机制
         //   身份，此后每一轮都按错身份记账）；
-        //   ① 信封 payload.meta.origin（触发面自带）；
-        //   ② 兜底：payload.mechTask 在场 = 机制信，其余 = viewer（与 loop
-        //      入口按 source 盖章同口径——sender=user 的归档信封两处都判
-        //      viewer 时以信封 meta 为准，meta 在场即不会走到兜底）。
-        const runOrigin = typeof meta?.origin === 'string' ? meta.origin as RunOrigin
-          : (env.payload as { mechTask?: unknown } | null)?.mechTask !== undefined ? 'mechanism' as const
-          : 'viewer' as const;
+        //   事件信封（cr-1520）：origin 是信封本体字段——直通，不经 source 推导
+        //   （此前机制信全被判成 'agent' 委托）；话语信封：payload.meta.origin
+        //   （触发面自带），缺席 = viewer。
+        const runOrigin = this.runOriginOf(env);
         // 会话身份（只对会话来由词有意义；存量/机制轮首信 = 未知）
         const sessionMeta = this.readSessionSnapshot(uuid);
         const sessionOrigin = isSessionOrigin(sessionMeta?.origin) ? sessionMeta.origin : undefined;
@@ -984,7 +1079,7 @@ export class ConversationService extends Service {
         const result = await this.ctx.agentLoop.run({
           runId,
           agent: this.agentId,
-          ...this.effectiveModelRef(config, env.model),
+          ...this.effectiveModelRef(config, overrides.model),
           ...(effSystem.system !== undefined ? { system: effSystem.system } : {}),
           tools: this.llmToolFace(config, uuid),
           // cr-888：快照段集在场 = singles 冻结装配面（run() 入口跳过注册面求值）
@@ -992,8 +1087,9 @@ export class ConversationService extends Service {
           ...(config.maxSteps !== undefined && config.maxSteps > 0
             ? { maxSteps: resume !== null ? Math.max(1, config.maxSteps - resume.committedSteps) : config.maxSteps }
             : {}),
-          sender: env.sender,
-          source: env.sender === 'user' ? 'user' : 'agent',
+          // 事件信封无 sender（cr-1520）：LoopRunRequest.sender 缺席、source='event'
+          ...this.senderMetaOf(env),
+          source: this.sourceOf(env),
           conversationId: uuid,
           // 会话身份 → ToolCall.origin（cr-1377：应答者判定面的输入是「这个
           // 会话有人吗」而非「本轮谁触发」——已知会话来由即传它，存量未知
@@ -1017,7 +1113,7 @@ export class ConversationService extends Service {
         // cr-1251：收束兜底落账退役——sealed 后到达的 steer 永不被消费
         //（消息没进模型数组 = 不落账，无消费点语义如实）；inbox durable
         // 仍在，下代 boot 重投为独立 run，消息不丢。
-        await this.ctx.ledger.settleRun(uuid, [this.agentId, env.sender], this.ledgerKindOf(env), {
+        await this.ctx.ledger.settleRun(uuid, this.rosterOf(env), this.ledgerKindOf(env), {
           role: 'agent',
           content: result.text,
           agent_id: this.agentId,
@@ -1088,7 +1184,7 @@ export class ConversationService extends Service {
         // 死信跳过（cr-685）：出队条目在 inbox 无信封（已被消费的残迹 / 无
         // 信封的合成轮）不再 break 丢整队——出队下一条直到取到可跑信。
         resume = null; // 本轮已收束——链跑下轮按新信封重取
-        let nextEnv: Envelope | null = null;
+        let nextEnv: AnyEnvelope | null = null;
         while (nextEnv === null) {
           const next = machine.runSettled();
           if (next === null) break;
@@ -1212,7 +1308,7 @@ export class ConversationService extends Service {
       let ids: string[] = [];
       try { ids = readdirSync(inboxDir).filter((n: string) => n.endsWith('.json')).map((n: string) => n.slice(0, -5)); } catch { continue; }
       for (const id of ids) {
-        const env = this.ctx.ledger.inboxRead(uuid, id) as Envelope | null;
+        const env = this.ctx.ledger.inboxRead(uuid, id) as AnyEnvelope | null; // 话语 / 事件两形（cr-1520：事件排队也 durable）
         if (env === null || typeof env.requestId !== 'string') continue;
         // 续跑分支（cr-667，A1）：run 有步行且无 settled → 原地续跑（前缀重建、
         // 同 runId、剩余额度——不再从 step 0 重做）；degraded（轨迹损坏）/
@@ -1343,9 +1439,12 @@ export class ConversationService extends Service {
       const rows = readLedger(this.ctx.ledger.sessionDirOf(uuid)).rows;
       const idx = rows.findIndex((r) => r.content === notice);
       if (idx >= 0 && rows.slice(idx + 1).some((r) => r.role === 'agent' && r.content.trim() !== '' && r.source !== 'segment' && r.source !== 'inject')) continue;
+      // cr-1520 C8：作答回投是话语（user 的回答迟到投递——A 类语义），不是机制事件：
+      // 此前带 source:'event' 被打 mechanism 标记落 context 行；类型分离后容忍面会
+      // 把它分流成事件（replyTo 丢失 → cr-638 自激回环），故去 source——按 sender
+      // 的发言行落账（与 ac-ask-questions idle 注入路径的 transcript 同形），保 replyTo。
       await this.deliver(this.agentId, notice, {
         sender: this.agentId,
-        source: 'event',
         conversationId: uuid,
         requestId: 'late-reply-' + record.id,
         // 终稿回信目标 = user（cr-638）：sender 恒 owner 保 replayView 投影，
@@ -1521,31 +1620,84 @@ export class ConversationService extends Service {
 
   /** 落账头 kind（cr-1377：名册基数 + 群地址——ac-ledger-core ledgerKindOf 单源；
    * 判据从键面/sender 移到名册，同一 1v1 会话不再因键形不同而 kind 不同） */
-  private ledgerKindOf(env: Envelope): LedgerKind {
-    const key = env.uuid;
-    return ledgerKindOf([this.agentId, env.sender], key);
+  private ledgerKindOf(env: AnyEnvelope): LedgerKind {
+    return ledgerKindOf(this.rosterOf(env), env.uuid);
+  }
+
+  /** 落账名册（cr-1520 §2.2）：话语 [agentId, sender]；事件 [agentId, to]——事件
+   *  也保双元基数：uuid 键形会话常先于任何话语信到达，单方名册会把账本头 kind
+   *  钉成 self（ledgerKindOf 按基数推导 + writerAt 首建生效），之后用户首信也不改。 */
+  private rosterOf(env: AnyEnvelope): string[] {
+    return [this.agentId, isEventEnvelope(env) ? env.to : env.sender];
+  }
+
+  /** inbox durable 判定：话语走 budget 位（entersInbox 单源）；事件恒 true——
+   *  没有预算位，排队 / steer 在途也须 durable（崩溃恢复面不因无 budget 丢信） */
+  private inboxWorthy(env: AnyEnvelope): boolean {
+    return isEventEnvelope(env) || entersInbox(env.kind, budgetAfterReceive(env.budget, env.sender));
+  }
+
+  /** 发送方拓扑类（LoopSource）：话语按 sender 推导；事件恒 'event'（cr-1520——
+   *  此前机制信经 sender 推导全被判成 'agent' 委托） */
+  private sourceOf(env: AnyEnvelope): 'user' | 'agent' | 'event' {
+    return isEventEnvelope(env) ? 'event' : env.sender === 'user' ? 'user' : 'agent';
+  }
+
+  /** run 请求 / steer meta 的 sender 位：话语带 sender；事件缺席（没人说话） */
+  private senderMetaOf(env: AnyEnvelope): { sender?: string } {
+    return isEventEnvelope(env) ? {} : { sender: env.sender };
+  }
+
+  /** 队列快照 sender 位（QueuedTurn.sender: string 是展示面契约）：话语 = sender；
+   *  事件无发送方——填目标端点（与现行 timer 唤醒 sender=target 的展示同形），
+   *  分类词是 source='event' */
+  private queueSenderOf(env: AnyEnvelope): string {
+    return isEventEnvelope(env) ? env.to : env.sender;
+  }
+
+  /** 本轮成因（cr-1238 B5 / cr-1367 B3.2 / cr-1377 两维分离）：事件信封 origin
+   *  直通；话语信封 payload.meta.origin，缺席 = viewer */
+  private runOriginOf(env: AnyEnvelope): RunOrigin {
+    const declared = this.declaredOriginOf(env);
+    if (declared !== undefined) return declared as RunOrigin;
+    if (isEventEnvelope(env)) return 'mechanism' as const; // origin 必填——此分支类型上不可达
+    return 'viewer' as const;
+  }
+
+  /** 发信面自带的成因声明（会话身份固化与 run 成因的共同输入）：事件信封 =
+   *  本体 origin；话语信封 = payload.meta.origin（cr-1238 B5） */
+  private declaredOriginOf(env: AnyEnvelope): string | undefined {
+    if (isEventEnvelope(env)) return env.origin;
+    const meta = payloadMetaOf(env);
+    return typeof meta?.origin === 'string' && meta.origin !== '' ? meta.origin : undefined;
   }
 
   /**
-   * 入站落账行形态（cr-946）：常规会话信 = 发言行（role:agent，归属 sender）；
-   * 机制通知（payload.mechanism，壳自身合成的催办信——如重启后的「已重启」
-   * 续跑通知）= 机制行（role:context + source:event）。
+   * 入站落账行形态（cr-946；cr-1520 按信封类型分流）：话语信封 = 发言行
+   * （role:agent，归属 sender）；事件信封 = 事件行（role:context + source:event，
+   * 归属本壳——没有说话人）。
    *
-   * 为什么必须是机制行：投成发言行时 viewer 投影对它恒盲（派生器只派生
+   * 为什么事件必须是机制行：投成发言行时 viewer 投影对它恒盲（派生器只派生
    * agent 域自著行），webui 读面看不到这条边界 → 相邻两个 run 被前端并成
    * 一轮、前一段终稿降级成链内中间步而整段丢失。机制行在 repo 既有口径内
    * 两件事都对：LLM 回放仍作 user 上下文（historyMessagesFor 同款分支），
    * webui 读面投为事件分隔符（并因此成为轮边界）。
    */
   private inboundRowOf(
-    env: Envelope,
+    env: AnyEnvelope,
     text: string,
   ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: string } {
-    const mechanism = (env.payload as { mechanism?: unknown } | null)?.mechanism === true;
-    // cr-1278：入站附件旁路（白名单窄化单源）——发言行随行落账，回放还原
+    // 事件信封（cr-1520）：恒机制行——没有说话人，context 行无归属位
+    // cr-1278：入站附件旁路（白名单窄化单源）——随行落账，回放还原（cr-1520：
+    // context 行同样携带——事件信封的附件经 fold 回放投到 user 位）
     const attachments = this.attachmentsOf(env);
+    if (isEventEnvelope(env)) {
+      const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
+        ? new Date(env.sentAt).toISOString() : undefined;
+      return { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) };
+    }
     // cr-1332：notice 转投通知（回执合成文本——非用户消息本体）不打标，
-    // 白名单对齐 cr-1331「剔转发副本」语义；机制行天然走 context 分支漏过
+    // 白名单对齐 cr-1331「剔转发副本」语义
     const notice = (env.payload as { notice?: unknown } | null)?.notice === true;
     // timestamp 继承 sentAt（cr-1485）：发送方打戳随信封到达——入站行与
     // 发送方域出站行同刻（双写对齐）；缺席（旧版发送方/存量信封）回落
@@ -1553,13 +1705,11 @@ export class ConversationService extends Service {
     const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
       ? new Date(env.sentAt).toISOString()
       : undefined;
-    return mechanism
-      ? { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, ...(ts !== undefined ? { timestamp: ts } : {}) }
-      : { role: 'agent', content: text, agent_id: env.sender, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(notice ? {} : { delivered: true as const }), ...(ts !== undefined ? { timestamp: ts } : {}) };
+    return { role: 'agent', content: text, agent_id: env.sender, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(notice ? {} : { delivered: true as const }), ...(ts !== undefined ? { timestamp: ts } : {}) };
   }
 
   /** 信封附件（cr-1278）：payload.attachments 白名单窄化（kind/ref 校验 + 50 上限） */
-  private attachmentsOf(env: Envelope): LedgerAttachment[] | undefined {
+  private attachmentsOf(env: { payload?: unknown }): LedgerAttachment[] | undefined {
     return normalizeAttachments((env.payload as { attachments?: unknown } | null)?.attachments);
   }
 
@@ -1567,9 +1717,9 @@ export class ConversationService extends Service {
    *  receiveEnvelope 不落账（防行抢跑原 run 步块——收信时刻 ≠ 消费时刻），
    *  消费点（链跑/drainQueuedTurn）按 requestId 判重补落——文件序 = 真实轮序。
    *  行形态 = inboundRowOf（机制信 context / 用户信发言行 delivered）。 */
-  private async deliverQueuedRow(uuid: string, env: Envelope): Promise<void> {
+  private async deliverQueuedRow(uuid: string, env: AnyEnvelope): Promise<void> {
     if (this.ctx.ledger.hasInboundRow(uuid, env.requestId)) return;
-    await this.ctx.ledger.deliverRow(uuid, [this.agentId, env.sender], this.ledgerKindOf(env), this.inboundRowOf(env, this.textOf(env)));
+    await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), this.inboundRowOf(env, this.textOf(env)));
   }
 
   /** steer 寻址（主线 runAddress 词汇：conversationId ≠ agent → `<uuid>~<agent>`） */
@@ -1577,7 +1727,8 @@ export class ConversationService extends Service {
     return uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
   }
 
-  private textOf(env: Envelope): string {
+  private textOf(env: AnyEnvelope): string {
+    if (isEventEnvelope(env)) return env.text;
     const payload = env.payload as { text?: string } | null;
     return typeof payload?.text === 'string' ? payload.text : '';
   }
@@ -1691,7 +1842,7 @@ export class ConversationService extends Service {
    * 工具调用逐个注入，不再是 run 级装配项。方法退役为恒 undefined
    * （残留信封值防炸兜底）。
    */
-  private effectiveAccessOfEnv(_sid: string, env: Envelope | null): 'sandbox-access' | 'full-access' | undefined {
+  private effectiveAccessOfEnv(_sid: string, env: RunOverrides | null): 'sandbox-access' | 'full-access' | undefined {
     if (env !== null && (env.access === 'sandbox-access' || env.access === 'full-access')) return env.access;
     return undefined;
   }
@@ -1704,7 +1855,7 @@ export class ConversationService extends Service {
    * 结构化名清单 | ext.<扩展键>。技能用名清单比、不做文本 diff（描述性小改
    * 不触发）；PTC_SDK 存文本 hash（SDK 投影漂移检测）。
    */
-  private fingerprintOf(sid: string, config: AgentConfig, modelRef: { provider?: string; model: string }, env: Envelope | null): Record<string, string> {
+  private fingerprintOf(sid: string, config: AgentConfig, modelRef: { provider?: string; model: string }, env: RunOverrides | null): Record<string, string> {
     const convSettings = this.ctx.get('convSettings', false) as
       | { effective(conversationId: string): { toolMode?: 'tc-base' | 'tc-programmatic' | 'tc-none' } }
       | undefined;
@@ -1791,9 +1942,10 @@ export class ConversationService extends Service {
    * 通知行落账 + 指纹更新。快照正文不因 ④ 重写（指纹字段更新 ≠ 重写正文）。
    * 崩溃顺序：先落账（await）后更新指纹——落账后崩 → 重复落同内容行
    *（requestId 幂等键收敛，冗余但如实）；反序则漏通知。
-   * env = null（干跑）→ 只读：不落通知、不更新指纹。
+   * env = null（干跑）→ 只读：不落通知、不更新指纹；事件信封传 {}（无
+   * model / access 覆盖位——它们不是事件信封的字段，cr-1520）。
    */
-  private async syncPrefixSnapshot(sid: string, config: AgentConfig, env: Envelope | null, runId: string): Promise<FrozenPromptSection[]> {
+  private async syncPrefixSnapshot(sid: string, config: AgentConfig, env: RunOverrides | null, runId: string): Promise<FrozenPromptSection[]> {
     const modelRef = env !== null ? this.effectiveModelRef(config, env.model) : this.modelRefOf(config);
     const nextFp = this.fingerprintOf(sid, config, modelRef, env);
     const snap = readPrefixSnapshot(this.dataRoot, sid);
@@ -1970,16 +2122,19 @@ export class ConversationService extends Service {
   }
 
   /** inbox 取信（链跑消费） */
-  private takeFromInbox(uuid: string, requestId: string): Envelope | null {
+  private takeFromInbox(uuid: string, requestId: string): AnyEnvelope | null {
     const stored = this.ctx.ledger.inboxRead(uuid, requestId);
     if (stored === null) return null;
-    const env = stored as Envelope;
+    const env = stored as AnyEnvelope;
     this.ctx.ledger.inboxClear(uuid, requestId);
     return env;
   }
 
   /** 跨壳回复（邮局投递——sender 端点可达性由邮局路由判定） */
-  private async postReply(to: string, uuid: string, text: string, orig: Envelope, runId: string, wallMs?: number): Promise<void> {
+  private async postReply(to: string, uuid: string, text: string, orig: AnyEnvelope, runId: string, wallMs?: number): Promise<void> {
+    // 事件信封没有回信面（cr-1520）：replyTargetOf 已返 null，正常路径到不了这里
+    // ——类型收口（下方读 orig.budget / replyConversation 只对话语形成立）
+    if (isEventEnvelope(orig)) return;
     // 自回环防线（cr-638）：目标 = 本壳 agent 即自己回自己，投递会再拉一轮
     // run（预算耗尽前反复自答、用户侧却收不到终稿）。fail-open 到日志——
     // 正常路径（user / 跨壳 agent）永不命中。
@@ -2116,7 +2271,7 @@ export class ConversationService extends Service {
    * 复活）邮局管道断——send 抛错后弃连接重连重试（run 键行只能经邮局
    * 到达 user 壳，一次失败即丢 = 刷新后 run 蒸发）。10 次 × 2s ≈ 20s，
    * 覆盖宿主复活档（supervisor 重拉退避基档 1.5s + boot 秒级）。 */
-  async sendEnvelope(env: Envelope): Promise<void> {
+  async sendEnvelope(env: AnyEnvelope): Promise<void> {
     if (this.postOfficeAddress === undefined) {
       throw new Error('邮局未装配（CLI 直连形态）——跨壳投递不可用');
     }
@@ -2141,7 +2296,7 @@ export class ConversationService extends Service {
     const client = new IpcClient();
     await client.connect(this.postOfficeAddress!);
     this.outbound = {
-      send: (e: Envelope) => client.send(e),
+      send: (e: AnyEnvelope) => client.send(e),
       close: () => client.close(),
     };
   }

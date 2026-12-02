@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { makeEnvelope, socketPathFor, type Envelope } from 'ac-envelope-core';
+import { isEventEnvelope, makeEnvelope, makeEventEnvelope, socketPathFor, type AnyEnvelope, type Envelope } from 'ac-envelope-core';
 import { ConversationRegistry, ReachabilityTable } from '../src/registry.ts';
 import { routeEnvelope } from '../src/router.ts';
 import { Outbox } from '../src/outbox.ts';
@@ -43,22 +43,22 @@ describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () =>
     expect(reg.register('user~alpha', 'beta').kind).toBe('conflict'); // 集外 sender fail-loud
   });
 
-  it('键形反演免疫乱序首达：机制回投先于用户首信到达不毒化', () => {
+  it('键形反演免疫乱序首达：事件信先于用户首信到达不毒化（cr-1177 反序案例的事件形）', () => {
     const reg = new ConversationRegistry();
-    // host 回执先到（cr-1177 反序案例——修复前首见近似会登记 [alpha, host]，
-    // 之后 user 首信撞 conflict，会话键被永久阻断）。新制：defer 不建条目 +
-    // 首信键反演 [alpha, user]——毒化面不存在
-    expect(reg.register('user~alpha', 'host').kind).toBe('consistent');
-    expect(reg.register('user~alpha', 'user').kind).toBe('registered');
+    // 事件信先到（修复前 host 回执首见近似会登记 [alpha, host]，之后 user 首信撞
+    // conflict，会话键被永久阻断）。事件信走 registerEvent：pair 键形按键反演
+    //（与首信同结果）/ 其余 defer——毒化面不存在
+    expect(reg.registerEvent('user~alpha').kind).toBe('registered');
+    expect(reg.registerEvent('0190aaaa-0000-7000-8000-0000000000aa').kind).toBe('consistent');
+    expect(reg.register('user~alpha', 'user').kind).toBe('consistent');
     expect(reg.lookup('user~alpha')?.participants).toEqual(['alpha', 'user']);
   });
 
-  it('机制域 sender（host/@）恒放行（机制信投递语义）；普通 sender 集外 conflict', () => {
+  it('普通 sender 集外 conflict（机制域 sender 豁免面随 cr-1520 退役——host / @ 不再发信）', () => {
     const reg = new ConversationRegistry();
     reg.register('user~alpha', 'user'); // 先建立（键反演 [alpha, user]）
-    expect(reg.register('user~alpha', 'host').kind).toBe('consistent'); // host 回投放行
-    expect(reg.register('user~alpha', '@g-team').kind).toBe('consistent'); // @ 群地址同款豁免
     expect(reg.register('user~alpha', 'intruder').kind).toBe('conflict');
+    expect(reg.register('user~alpha', 'host').kind).toBe('conflict'); // host 作为 sender 没有豁免（投递面由入口闸拒）
   });
 
   it('群流键：setRoster 权威注入名册；成员发言放行、集外 conflict；重放演化（join/leave）覆盖', () => {
@@ -86,7 +86,6 @@ describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () =>
     expect(reg.lookup('restart-host-user~alpha')?.participants).toEqual(['alpha', 'restart-host-user']);
     expect(reg.register('restart-host-user~alpha', 'alpha').kind).toBe('consistent');
     expect(reg.register('restart-host-user~alpha', 'beta').kind).toBe('conflict');
-    expect(reg.register('restart-host-user~alpha', 'host').kind).toBe('consistent'); // 机制域豁免
   });
 
   it('真非键形键（三段）：首用建立 [sender, to]（对话两端），两端放行、他人 conflict', () => {
@@ -105,13 +104,7 @@ describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () =>
     expect(reg.register(v7, 'beta').kind).toBe('conflict');
   });
 
-  it('机制域 sender 首见 defer：不建条目（回执先于真实首信不毒化），真实首信正常建立', () => {
-    const reg = new ConversationRegistry();
-    expect(reg.register('user~alpha', 'host').kind).toBe('consistent'); // 未登记——defer 不建
-    expect(reg.lookup('user~alpha')).toBeUndefined();
-    expect(reg.register('user~alpha', 'user').kind).toBe('registered'); // 真实首信建立键反演名册
-    expect(reg.register('user~alpha', 'host').kind).toBe('consistent'); // 再回投——已登记放行
-  });
+
 
   it('单段键（含 UUIDv7/裸身份）：首见 [sender, to]（对话两端），两端放行、他人 conflict', () => {
     const reg = new ConversationRegistry();
@@ -150,15 +143,16 @@ describe('M4.1 router：三通道决策', () => {
     expect(o[0]).toMatchObject({ channel: 'outbox', reason: 'no-hint' });
   });
 
-  it('cr-1177 场景（键形权威制收编）：保留端点（host）回投会话键——恒放行（机制信非会话发言）；冒用照旧 conflict', () => {
+  it('cr-1177 场景（事件形收编，cr-1520 E4）：事件信投已登记会话键——不走 sender 面、恒放行；冒用照旧 conflict', () => {
     const reach = new ReachabilityTable();
     reach.markReachable('creator-1', 'sock-c');
     const registry = new ConversationRegistry();
     // 用户会话首信——键形反演登记 [creator-1, user]
     routeEnvelope(msg({ uuid: 'user~creator-1', requestId: 'u-1', sender: 'user', to: 'creator-1' }), { registry, reach });
-    // 宿主回投（sender=host、uuid=同会话键、to=creator-1）——放行（infra 豁免）
-    const receipt = msg({ uuid: 'user~creator-1', requestId: 'plugin-r1', sender: 'host', to: 'creator-1' });
-    expect(() => routeEnvelope(receipt, { registry, reach })).not.toThrow();
+    // 事件信（插件续跑 / timer 唤醒——没有 sender）投同会话键：registerEvent 已登记恒 consistent
+    const ev = makeEventEnvelope({ uuid: 'user~creator-1', requestId: 'plugin-r1', to: 'creator-1', origin: 'plugin', text: '续跑' });
+    expect(() => routeEnvelope(ev, { registry, reach })).not.toThrow();
+    expect(registry.lookup('user~creator-1')?.participants).toEqual(['creator-1', 'user']); // 名册不被事件改写
     // 普通参与者冒用已登记会话键照旧 conflict（防冒用面不放宽）
     expect(() => routeEnvelope(msg({ uuid: 'user~creator-1', requestId: 'bad', sender: 'intruder', to: 'creator-1' }), { registry, reach })).toThrow(/uuid 登记冲突/);
   });
@@ -210,7 +204,7 @@ describe('M4.1 ipc：监听 + 帧回环', () => {
 describe('M8.4 PostOffice 投递执行器', () => {
   it('local 通道：进程内端点直调（ack = 落账即确认）+ 注册即可达', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
-    const got: Envelope[] = [];
+    const got: AnyEnvelope[] = [];
     po.registerLocal('user', async (env) => {
       got.push(env);
       return { ack: env.requestId, fresh: true };
@@ -482,6 +476,89 @@ describe('cr-991 连接池陈旧客户端', () => {
     expect(dispatched[0].ack).not.toBe(null); // 池项已断开 → 弃旧重连
     expect(count).toBe(2);
     await srv.close();
+    await po.close();
+  });
+});
+
+// —— cr-1520 A3/A4：投递入口闸 + ipc 形检（话语 / 事件两类信封同入口） ——
+
+describe('cr-1520 A3/A4 dispatch 入口闸与 listen 形检', () => {
+  const event = (init: Partial<ReturnType<typeof makeEventEnvelope>> = {}) =>
+    makeEventEnvelope({ uuid: 'u-evt', requestId: 'ev-1', to: 'alpha', origin: 'timer', text: 'tick', ...init });
+
+  it('dispatch 拒 sender:host / sender:event 的 message（运行时 fail-loud，非仅单测契约）', async () => {
+    const po = new PostOffice({ dataRoot: ROOT });
+    await expect(po.dispatch(msg({ sender: 'host', requestId: 'bad-host' }))).rejects.toThrow(/入口闸拒绝.*sender/);
+    await expect(po.dispatch(msg({ sender: 'event', requestId: 'bad-event' }))).rejects.toThrow(/入口闸拒绝.*sender/);
+    await expect(po.dispatch(msg({ sender: 'a~b', requestId: 'bad-tilde' }))).rejects.toThrow(/sender/);
+    // 零投递副作用：未落箱
+    expect(fs.existsSync(path.join(ROOT, 'outbox')) ? fs.readdirSync(path.join(ROOT, 'outbox')) : []).toEqual([]);
+    await po.close();
+  });
+
+  it('dispatch 拒 host 的任何 kind（cr-1520 批 E：receipt 过渡放行随 receipt 词退役——宿主回执归服务帧 response）', async () => {
+    const po = new PostOffice({ dataRoot: ROOT });
+    await expect(po.dispatch(msg({ sender: 'host', kind: 'grant', budget: 0, to: 'alpha', requestId: 'rc-host' }))).rejects.toThrow(/入口闸拒绝.*sender/);
+    await po.close();
+  });
+
+  it('dispatch 事件信封：不经 sender 名册面（uuid 键 defer 不建条目）→ 直投 / 滞留与话语同语义', async () => {
+    const po = new PostOffice({ dataRoot: ROOT });
+    const got: AnyEnvelope[] = [];
+    po.registerLocal('alpha', async (env) => { got.push(env); return { ack: env.requestId, fresh: true }; });
+    const out = await po.dispatch(event());
+    expect(out[0]).toMatchObject({ channel: 'local', ack: { ack: 'ev-1', fresh: true } });
+    expect(got).toHaveLength(1);
+    expect(isEventEnvelope(got[0])).toBe(true);
+    // uuid 键形：事件不定义会话成员——名册留给首见话语信
+    expect(po.registry.lookup('u-evt')).toBeUndefined();
+    // 首见话语信照常建立名册（事件先行不毒化）
+    expect(po.registry.register('u-evt', 'user', 'alpha').kind).toBe('registered');
+    await po.close();
+  });
+
+  it('dispatch 伪事件形：无 sender 无 origin / 带 sender——都不是事件，按话语校验（缺位即拒）；规整话语带杂键 origin 照常放行', async () => {
+    const po = new PostOffice({ dataRoot: ROOT });
+    const noOrigin = { uuid: 'u', requestId: 'r', to: 'alpha', text: 'x' } as unknown as AnyEnvelope;
+    expect(isEventEnvelope(noOrigin)).toBe(false);
+    await expect(po.dispatch(noOrigin)).rejects.toThrow(/入口闸拒绝.*sender/);
+    const withSender = { ...event(), sender: 'user' } as unknown as AnyEnvelope; // 有 sender = 不是事件（话语校验：缺 kind/budget → 拒）
+    expect(isEventEnvelope(withSender)).toBe(false);
+    await expect(po.dispatch(withSender)).rejects.toThrow(/入口闸拒绝/);
+    // 规整话语信封 + 杂键 origin：按话语放行（杂键不参与校验——「有发送方的投递走话语」）
+    const discourse = { ...msg({ requestId: 'stray-origin' }), origin: 'timer' } as Envelope;
+    const out = await po.dispatch(discourse);
+    expect(out[0]).toMatchObject({ channel: 'outbox' });
+    await po.close();
+  });
+
+  it('registry.registerEvent：pair 键形按键反演建名册；uuid / 裸 id 键形 defer；已登记恒 consistent', () => {
+    const reg = new ConversationRegistry();
+    expect(reg.registerEvent('user~alpha').kind).toBe('registered');
+    expect(reg.lookup('user~alpha')?.participants).toEqual(['alpha', 'user']);
+    expect(reg.registerEvent('user~alpha').kind).toBe('consistent');
+    expect(reg.registerEvent('01a2011e-54fe-7a4f-b1e3-3fcd8e58e174').kind).toBe('consistent'); // defer
+    expect(reg.lookup('01a2011e-54fe-7a4f-b1e3-3fcd8e58e174')).toBeUndefined();
+    expect(reg.registerEvent('alpha').kind).toBe('consistent'); // 裸 id 自会话键 defer
+    expect(() => reg.registerEvent('')).toThrow(/uuid/);
+  });
+
+  it('listen：事件形帧放行 dispatch；话语形照常；非形帧丢弃 + W 日志留痕', async () => {
+    const logs: Array<[string, string]> = [];
+    const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
+    await po.listen();
+    const client = new IpcClient();
+    await client.connect(po.listeningAddress);
+    const evtReply = await client.send(event({ requestId: 'ipc-ev' })) as { dispatched: Array<{ channel: string }> };
+    expect(evtReply.dispatched[0]).toMatchObject({ channel: 'outbox' }); // 事件形到达 dispatch（alpha 不可达 → 滞留）
+    const msgReply = await client.send(msg({ to: 'user', sender: 'alpha', requestId: 'ipc-msg' })) as { dispatched: unknown[] };
+    expect(msgReply.dispatched).toHaveLength(1);
+    // 非形帧：handler 返 undefined = 不回帧——客户端等不到回执（短超时证「被丢弃」）
+    await expect(client.request({ hello: 1, requestId: 7 }, () => true, 300)).rejects.toThrow(/超时/);
+    await expect(client.request({ requestId: 'x' }, () => true, 300)).rejects.toThrow(/超时/); // 有 requestId 无 sender 无 origin
+    await new Promise((r) => setTimeout(r, 30));
+    expect(logs.filter(([lv, m]) => lv === 'W' && m.includes('非信封形'))).toHaveLength(2);
+    client.close();
     await po.close();
   });
 });

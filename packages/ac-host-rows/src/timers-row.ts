@@ -30,8 +30,8 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listAgentIds, readAgentConfig, settingsOf, isPresetId } from 'ac-agents-core';
 import { DEFAULT_TZ } from 'ac-core-utils'; // 缺省时区基线（cr-1053 单源）
-import { parseKey, isPairKey, pairIncludes } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
-import { makeEnvelope, issueRequestId } from 'ac-envelope-core';
+import { parseKey, isPairKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { makeEventEnvelope, issueRequestId } from 'ac-envelope-core';
 import type { Envelope } from 'ac-envelope-core';
 import { ExternalLedgerWriter } from 'ac-ledger-core';
 import type { PostOffice } from 'ac-post-office';
@@ -1330,16 +1330,16 @@ export class HostTimersService extends Service {
             .filter((a): a is NonNullable<typeof a> => a !== null && !a.virtual && !isPresetId(a.id) && a.model !== undefined)
             .map((a) => a.id);
           for (const target of targets) {
-            const env: Envelope = makeEnvelope({
+            // cr-1520 C3：机制任务唤醒 = 事件信封（origin:'archive' + task 词——壳 boot
+            // 分发面读 env.task，原 payload.mechTask 键退役）
+            await this.po.dispatch(makeEventEnvelope({
               uuid: target + '~' + target,
               requestId: 't-' + issueRequestId(),
-              sender: target,
               to: target,
-              kind: 'message',
-              budget: 1,
-              payload: { text: '[archive-all] 批量归档唤醒：请对本域会话执行归档阈值检测与整理（archiveAll）。', mechTask: 'archive-all' },
-            });
-            await this.po.dispatch(env);
+              origin: 'archive',
+              task: 'archive-all',
+              text: '[archive-all] 批量归档唤醒：请对本域会话执行归档阈值检测与整理（archiveAll）。',
+            }));
           }
           return true;
         }
@@ -1366,24 +1366,18 @@ export class HostTimersService extends Service {
       for (const target of targets) {
         if (readAgentConfig(this.dataRoot, target) === null) continue;
         const convId = action.conversationId ?? `${target}~${target}`;
-        // cr-1244：sender 不得伪造 'user'——cr-1213 键形权威制下 1v1 对键
-        // 名册 = 键形反演两端（news~news → ['news']），'user' 不在键内即
-        // uuid 登记冲突 → 永久退避重试。按键内成员资格分派：user 在键内
-        //（user⇄agent 唤醒）用 user，否则 target（自会话/agent 对桶——对齐
-        // archive-all 自会话姿势）。
-        const sender = pairIncludes(convId, 'user') ? 'user' : target;
-        const env: Envelope = makeEnvelope({
+        // cr-1520 C2（承 cr-1244）：定时唤醒 = 事件——没有发送方。此前按「user 在键
+        // 内用 user、否则凑 target」的 sender 分派（为绕 uuid 登记冲突），类型分离
+        // 后无槽可塞；origin 是信封本体字段（不再经 payload.meta 转 run 成因）。
+        // 代价：user⇄agent 会话上的定时唤醒不再 postReply 到 user 域——结果仍在
+        // agent 域账本（会话视图并读两域），IM 出向本就按 origin 门控不推 timer 轮。
+        await this.po.dispatch(makeEventEnvelope({
           uuid: convId,
           requestId: 't-' + issueRequestId(),
-          sender,
           to: target,
-          kind: 'message',
-          budget: 3,
-          // run 成因声明（cr-1238 B5）：origin 经 payload.meta → 壳侧
-          // payloadMetaOf → run 请求 meta（机制标记透明通道 cr-1050 同路）
-          payload: { text, meta: { origin: 'timer' } },
-        });
-        await this.po.dispatch(env);
+          origin: 'timer',
+          text,
+        }));
         // cr-1438 场景 3 修复：timer 唤醒的委派账开卷——发起方（timer）无域，
         // 与接收方同域（agents/<target>/delegations/<convId>，与自会话键同形——
         // 全系统 delegations 原无任何自会话键卷，双端账本在 timer 链断链）。

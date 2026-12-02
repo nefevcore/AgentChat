@@ -63,10 +63,10 @@ import {
   type StagingFileContent,
   type StagingFileInfo,
 } from 'ac-plugin-core';
-import type { Envelope } from 'ac-envelope-core';
+import type { AnyEnvelope } from 'ac-envelope-core';
 import {
   issueRequestId,
-  makePluginReceiptEnvelope,
+  makeEventEnvelope,
   readActivationLock,
   validatePluginRequestPayload,
   type PluginReceiptPayload,
@@ -92,7 +92,7 @@ export interface PluginRegistryHostRowOptions {
   /** 宿主服务台（cr-1175 批 2 起装卸请求受理面；缺席 = 服务面下线，RPC/装载裁决照常） */
   desk?: HostServiceDesk;
   /** 邮局（回执 + 续跑信投递——受理编排件注入，测试可替身） */
-  postOffice?: { dispatch(env: Envelope): Promise<unknown> };
+  postOffice?: { dispatch(env: AnyEnvelope): Promise<unknown> };
 }
 
 /** 插件行集现算结果（安装态 → 壳行集条目） */
@@ -547,30 +547,28 @@ export function makePluginRegistryRow(options: PluginRegistryHostRowOptions): Pl
       // receiptAndRetrigger 语义：成败都回投，失败文案可独立驱动 bump
       // version / 修复重装）。源目录相对路径按发起方沙箱（files/<agentId>/）
       // 基准解析。desk 缺席 = 服务面下线，RPC 与装载裁决照常（良定义降级）。
-      // 回投走邮局 dispatch（会话语义正确归宿）：receipt → 经验流落原会话；
-      // message 续跑信触发下一轮。uuid = 会话键原值（登记集 {agent, host}
-      // 两侧一致——回投链不穿服务帧）。
+      // 回程（cr-1520 批 E）：结构化回执走服务帧 response（工具卡显示名称/版本/
+      // 生效轴/warnings——此前 kind=receipt 信封在会话账本留一条来自 host 的空
+      // 发言，信息量更低）；续跑信（事件信封 origin:'plugin'）经邮局 dispatch 触发
+      // 下一轮。uuid = 会话键原值。
       if (options.desk !== undefined && options.postOffice !== undefined) {
         const dispatch = options.postOffice.dispatch.bind(options.postOffice);
         options.desk.register('plugin.request', async (payload: unknown) => {
           const p = payload as { agent?: unknown } | null;
           const agent = typeof p?.agent === 'string' && p.agent !== '' ? p.agent : 'unknown';
           const receipt = await applyPluginRequest(svc, payload, agent);
-          await dispatch(makePluginReceiptEnvelope({
-            uuid: reqConversationId(payload), requestId: 'plugin-' + issueRequestId(), to: agent, payload: receipt.payload,
-          }));
           if (receipt.nextPrompt !== null) {
-            await dispatch({
+            // cr-1520 C9：续跑信 = 事件（origin:'plugin'——宿主装卸后的因果点火，此前
+            // 裸对象 sender:'host' 绕过构造器投递，是 A3 闸必须落在 dispatch 的实证）
+            await dispatch(makeEventEnvelope({
               uuid: reqConversationId(payload),
               requestId: 'retrigger-plugin-' + issueRequestId(),
-              sender: 'host',
               to: agent,
-              kind: 'message',
-              budget: 1,
-              payload: { text: receipt.nextPrompt },
-            });
+              origin: 'plugin',
+              text: receipt.nextPrompt,
+            }));
           }
-          return { applied: true };
+          return { applied: true, receipt: receipt.payload };
         });
       }
 

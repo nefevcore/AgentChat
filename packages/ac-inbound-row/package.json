@@ -14,7 +14,6 @@
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
     "ac-agents-core": "workspace:*",
-    "ac-conv-keys": "workspace:*",
     "ac-core-utils": "workspace:*",
     "ac-envelope-core": "workspace:*",
     "ac-host-face": "workspace:*",

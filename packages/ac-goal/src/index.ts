@@ -43,7 +43,6 @@
 import { Service, type Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
 import { isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记——cr-318 下沉纯库
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import type { LoopRunResult } from 'ac-agent-loop';
 import type {} from 'ac-jobs'; // job/settled 事件类型锚定（cr-1050 等待门再评估）
 
@@ -171,30 +170,15 @@ export function goalSnapshotOf(store: unknown, conversationId: string): GoalSnap
   };
 }
 
-/**
- * goal-round 的 sender = 桶对端（2026-09-03 KV cache 实测修正）：对话信息
- * 块的 [当前对话对象] 行随 sender 变化进 system——sender 若取 Agent 自身，
- * 用户轮（sender=user）与轮次轮（sender=admin）交替即翻转 system → 每次
- * 边界 ~94k 全量前缀 miss。取对端使两种轮的 system 字节一致：
- *   · 对键 a~b → ≠agentId 的一侧（1v1 = user；委托桶 = 委托方）；
- *   · 自会话对角线 a~a → 自身（timer 自会话同款，机制触发标注在位）；
- *   · 非对键（singles sid / 群 id）→ 'user'（与 webui 用户侧发送同源）。
- */
-export function goalRoundSender(conversationId: string, agentId: string): string {
-  const s = parseKey(conversationId);
-  if (s.shape === 'pair') {
-    if (s.left === s.right) return agentId;
-    return s.left === agentId ? s.right : s.left;
-  }
-  return 'user';
-}
-
-/** conversation 服务最小形状（结构性；经 ctx.get root-traced 解析——deliver 深链） */
+/** conversation 服务最小形状（结构性；经 ctx.get root-traced 解析——deliver 深链）。
+ *  goal-round 是事件（cr-1520 C6）：deliver 只传 origin + 会话键 + 轮次 meta——
+ *  此前 goalRoundSender 凑「桶对端」作 sender 是为让 CONVERSATION 段的对话对象行
+ *  不随轮次翻转（KV 前缀）；该段自 cr-1520 A6 起只读会话键，凑法失去理由。 */
 interface ConversationLike {
   deliver(
     agentId: string,
     inbound: string,
-    options: { sender: string; source: 'event'; conversationId: string; meta?: Record<string, unknown> },
+    options: { origin: 'goal'; conversationId: string; meta?: Record<string, unknown> },
   ): Promise<unknown>;
 }
 
@@ -318,10 +302,9 @@ export class GoalsService extends Service {
       const round = (goal.roundsDone ?? 0) + 1;
       this.ctx.logger.info('[goals] goal-round %C/%C → %C（conv=%C）', String(round), String(maxRounds), goal.id, conversationId);
       await conversation.deliver(agentId, renderGoalRoundMessage(goal, round), {
-        sender: goalRoundSender(conversationId, agentId), // 桶对端：与用户轮 system 一致（KV 前缀不翻转）
-        source: 'event',
+        origin: 'goal', // 因果机器 = goal 轮（cr-1520 C6：信封 origin 直通 run 成因）
         conversationId,
-        meta: { [GOAL_ROUND_META]: round, origin: 'goal' }, // run 成因声明（cr-1238 B5）
+        meta: { [GOAL_ROUND_META]: round }, // 轮次记账键（maybeContinue 收束点读）
       });
     } catch (err: unknown) {
       this.ctx.logger.error('[goals] goal-round 投递失败: %C', String(err));

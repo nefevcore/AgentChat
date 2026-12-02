@@ -58,6 +58,9 @@ export type RunOrigin =
   | 'goal'        // goal 自动轮
   | 'job'         // 后台任务唤醒
   | 'interaction' // 交互回投（ask_questions 答复等）
+  | 'plugin'      // 插件续跑信（cr-1520 批 A5：插件装卸后宿主注入的续跑事件——
+                  // EventEnvelope.origin 词，原以 sender:'host' 伪造投递）
+  | 'dream'       // dream 整理轮（cr-1520 批 A5：ac-memory/dream.ts 已在用的类型外泄词入表）
   | 'mechanism';  // 其余机制注入（技能加载/上下文注入/记忆等）
 
 export interface LoopRunRequest {

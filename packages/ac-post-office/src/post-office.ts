@@ -8,8 +8,8 @@
 // fail-loud。
 // ============================================================
 import * as path from 'node:path';
-import type { Envelope } from 'ac-envelope-core';
-import { socketPathFor } from 'ac-envelope-core';
+import type { AnyEnvelope } from 'ac-envelope-core';
+import { socketPathFor, isEventEnvelope, validateEnvelope, validateEventEnvelope } from 'ac-envelope-core';
 import { ConversationRegistry, ReachabilityTable } from './registry.ts';
 import { routeEnvelope, type MulticastTable, type RouteTarget } from './router.ts';
 import { Outbox, type OutboxEntry } from './outbox.ts';
@@ -17,9 +17,21 @@ import { listenIpc, IpcClient, isServiceFrame, type IpcServer, type ServiceReque
 import type { ServiceDeskLike } from './service-verbs.ts';
 
 /** 端点收信面（进程内直调通道——hint local:<endpointId> 的落点） */
-export type LocalReceiver = (envelope: Envelope) => Promise<{ ack: string; fresh: boolean }>;
+export type LocalReceiver = (envelope: AnyEnvelope) => Promise<{ ack: string; fresh: boolean }>;
 
 const LOCAL_PREFIX = 'local:';
+
+/**
+ * ipc 帧形检（cr-1520 A4）：话语形（requestId + sender 均 string）**或**事件形
+ * （requestId 为 string、origin 在场且 sender 缺席——isEventEnvelope 单源）。
+ * 两者皆非 = 非信封帧；词法合法性归 dispatch 入口闸（A3），此处只判形。
+ */
+function isEnvelopeFrame(frame: unknown): frame is AnyEnvelope {
+  if (typeof frame !== 'object' || frame === null) return false;
+  const e = frame as { requestId?: unknown; sender?: unknown };
+  if (typeof e.requestId !== 'string') return false;
+  return typeof e.sender === 'string' || isEventEnvelope(frame);
+}
 
 /**
  * 保留字端点判据（cr-1446 / cr-1513 单源）：host / user / @前缀是机制端点，
@@ -109,7 +121,7 @@ export class PostOffice {
   }
 
   /** 单 hint 投递：local 直调 / ipc 帧（连接池——失败逐出，下次重连） */
-  private async deliverVia(hint: string, envelope: Envelope): Promise<{ ack: string; fresh: boolean }> {
+  private async deliverVia(hint: string, envelope: AnyEnvelope): Promise<{ ack: string; fresh: boolean }> {
     if (hint.startsWith(LOCAL_PREFIX)) {
       const receiver = this.locals.get(hint.slice(LOCAL_PREFIX.length));
       if (receiver === undefined) throw new Error('local 端点未注册：' + hint);
@@ -140,8 +152,23 @@ export class PostOffice {
     }
   }
 
-  /** 投递（路由三通道执行）：登记校验先行（冲突 throw）；直投失败转滞留 */
-  async dispatch(envelope: Envelope): Promise<DispatchResult[]> {
+  /**
+   * 投递（路由三通道执行）：**入口闸**（cr-1520 A3）→ 登记校验（冲突 throw）；
+   * 直投失败转滞留。
+   * 入口闸按信封类型分派校验：话语信封 validateEnvelope（sender / replyTo 端点
+   * 词法硬闸——host / event / 含 ~ / 空一律拒，receipt 过渡放行到批 E）、事件
+   * 信封 validateEventEnvelope（sender 必须缺席）。issues 非空 throw（fail-loud，
+   * 与 routeEnvelope 的 uuid 冲突同语义）——此前 validateEnvelope 在生产零调用，
+   * 任何字符串都能当 sender，全靠人眼守（cr-1177 / 1244 / 1441 / 1517 / 1518
+   * 事故谱的共同根因）。闸在 dispatch 而非 makeEnvelope 构造器：裸对象直投
+   *（plugin-registry-row 续跑信形态）不经构造器。
+   */
+  async dispatch(envelope: AnyEnvelope): Promise<DispatchResult[]> {
+    const issues = isEventEnvelope(envelope) ? validateEventEnvelope(envelope) : validateEnvelope(envelope);
+    if (issues.length > 0) {
+      throw new Error('信封入口闸拒绝（' + envelope.requestId + ' → ' + envelope.to + '）：'
+        + issues.map((i) => i.field + '——' + i.message).join('；'));
+    }
     const instructions = routeEnvelope(envelope, {
       registry: this.registry,
       reach: this.reach,
@@ -228,8 +255,9 @@ export class PostOffice {
     return delivered;
   }
 
-  /** ipc 监听（外部发送方帧投递面）：svc 服务帧 → desk 分派；信封帧 → dispatch；
-   *  两者皆非（形坏帧）→ undefined 直过（与信封收面同容错口径） */
+  /** ipc 监听（外部发送方帧投递面）：svc 服务帧 → desk 分派；信封帧（话语形
+   *  或事件形）→ dispatch；两者皆非（形坏帧）→ undefined 直过 + W 日志（cr-1520
+   *  A4：此前形检只认 sender 为 string——事件信封被静默丢弃且无痕） */
   async listen(): Promise<IpcServer> {
     this.server = await listenIpc(this.address, async (payload, senderSocket) => {
       if (isServiceFrame(payload)) {
@@ -242,12 +270,12 @@ export class PostOffice {
         }
         return this.desk.handle(payload as ServiceRequestFrame, senderSocket);
       }
-      const env = payload as Envelope | null;
-      if (typeof env !== 'object' || env === null
-        || typeof env.requestId !== 'string' || typeof env.sender !== 'string') {
+      if (!isEnvelopeFrame(payload)) {
+        this.onLog?.('W', 'ipc 帧非信封形（须 requestId + sender，或 requestId + origin 且无 sender）——已丢弃：'
+          + (typeof payload === 'object' && payload !== null ? String((payload as { requestId?: unknown }).requestId) : String(payload)));
         return undefined;
       }
-      return { dispatched: await this.dispatch(env) };
+      return { dispatched: await this.dispatch(payload) };
     });
     return this.server;
   }

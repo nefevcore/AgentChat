@@ -248,9 +248,9 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
     out['inbound-face'] = { dataRoot: opts.dataRoot };
   }
   // auth-registry 行（cr-545；cr-1175 批 2 起经 grant.apply 服务帧）：数据根
-  // + 服务台 + 邮局（回执投递）
-  if (opts.postOffice !== undefined && opts.desk !== undefined) {
-    out['auth-registry'] = { dataRoot: opts.dataRoot, desk: opts.desk, postOffice: opts.postOffice };
+  // + 服务台（cr-1520 批 E：回执随 response 返回，不再经邮局投递）
+  if (opts.desk !== undefined) {
+    out['auth-registry'] = { dataRoot: opts.dataRoot, desk: opts.desk };
   }
   // agents 编辑面行（cr-540）：数据根 + 模板目录（preset-builtin 行在集才注入——
   // 缺席 = 模板面不可用，编辑面按良定义降级）

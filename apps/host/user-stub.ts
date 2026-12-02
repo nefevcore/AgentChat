@@ -15,7 +15,7 @@
 // 带上 user 域）。直播帧顺序对齐壳侧入站语义：先 durable 后广播。
 // ============================================================
 import type { Envelope } from 'ac-envelope-core';
-import { issueConversationId, issueRequestId, makeEnvelope } from 'ac-envelope-core';
+import { issueConversationId, issueRequestId, isEventEnvelope, makeEnvelope } from 'ac-envelope-core';
 import { projectUserReplay, LedgerWriter, sessionDir, type LedgerAttachment, type LedgerRow, type UserReplayRow } from 'ac-ledger';
 import type { PostOffice, DispatchResult } from 'ac-post-office';
 
@@ -77,7 +77,12 @@ export class UserStub {
 
   /** 起桩：user 端点注册进邮局 local 通道 */
   start(): void {
-    this.po.registerLocal('user', async (env: Envelope) => this.receive(env));
+    // user 端点只收话语（cr-1520）：事件信封是因果机器向 Agent 点火，没有 user
+    // 收信面——到达即 fail-loud（类型收口：LocalReceiver 是两类信封的联合）
+    this.po.registerLocal('user', async (env) => {
+      if (isEventEnvelope(env)) throw new Error('user 端点不接收事件信封（' + env.requestId + '）');
+      return this.receive(env);
+    });
   }
 
   stop(): void {
@@ -146,34 +151,31 @@ export class UserStub {
    *  requestId 幂等锚）。回信信封（payload.run 在场）跳过帧：run/settled
    *  已计，再发即双计。 */
   private async receive(env: Envelope): Promise<{ ack: string; fresh: boolean }> {
-    const payload = env.payload as { text?: unknown; run?: unknown; runMs?: unknown; mechanism?: unknown } | null;
+    const payload = env.payload as { text?: unknown; run?: unknown; runMs?: unknown } | null;
     const text = env.kind === 'message' && payload !== null && typeof payload === 'object' && typeof payload.text === 'string'
       ? payload.text
       : '';
-    // durable 落账（cr-1344）：一切 message 信封入账（机制信转 context 行——
-    // 壳侧 inboundRowOf 同构；receipt/grant 等 kind 非消息体不落）。
+    // durable 落账（cr-1344）：一切 message 信封入账（grant/revoke 等 kind 非
+    // 消息体不落；事件信封到不了 user 端点——registerLocal 收口，cr-1520）。
     // timestamp = 落行时刻（无快照语义需求——与壳侧 deliverRow 同口径）。
     if (env.kind === 'message') {
-      const mechanism = payload?.mechanism === true;
       // sentAt 继承（cr-1485）：发送方打戳随信封到达——入站行 timestamp 与
       // 发送方域出站行同值（同一事件同一时刻）；缺席（旧版发送方/存量）回落
       // 落行时刻（writer 缺省语义）
       const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
         ? new Date(env.sentAt).toISOString()
         : undefined;
-      const row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string } = mechanism
-        ? { role: 'context', source: 'event', content: text, agent_id: env.sender, requestId: env.requestId, uuid: env.uuid, ...(ts !== undefined ? { timestamp: ts } : {}) }
-        : {
-          role: 'agent',
-          content: text,
-          agent_id: env.sender,
-          requestId: env.requestId,
-          uuid: env.uuid,
-          ...(typeof payload?.run === 'string' && payload.run !== '' ? { run: payload.run } : {}),
-          ...(typeof payload?.runMs === 'number' ? { runMs: payload.runMs } : {}),
-          delivered: true as const,
-          ...(ts !== undefined ? { timestamp: ts } : {}),
-        };
+      const row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string } = {
+        role: 'agent',
+        content: text,
+        agent_id: env.sender,
+        requestId: env.requestId,
+        uuid: env.uuid,
+        ...(typeof payload?.run === 'string' && payload.run !== '' ? { run: payload.run } : {}),
+        ...(typeof payload?.runMs === 'number' ? { runMs: payload.runMs } : {}),
+        delivered: true as const,
+        ...(ts !== undefined ? { timestamp: ts } : {}),
+      };
       await this.writerFor(env.uuid).deliver(row);
     }
     this.onAppend?.(env.uuid);

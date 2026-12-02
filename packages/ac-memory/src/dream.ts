@@ -131,15 +131,13 @@ export class DreamController {
     const now = Date.now();
     this.pending.set(agentId, now);
     try {
+      // cr-1520 C13：整理轮 = 事件（origin:'dream'——成因由信封本体承载，不再经
+      // meta.origin / mechanism 标记转手；sender / source / budget 随类型分离删除）
       await conv.deliver(agentId, this.promptOf(entries, state), {
-        sender: agentId,
-        source: 'event',
+        origin: 'dream',
         conversationId: agentId + '~' + agentId, // 自会话：不打扰任何用户线程
         requestId: DREAM_REQUEST_PREFIX + now,
-        mechanism: true,
-        budget: 3,
         maxSteps: cfg.maxSteps ?? DEFAULT_MAX_STEPS,
-        meta: { origin: 'dream' },
       });
       // 尝试时刻先落盘（与 pending 互为兜底：进程重启丢 pending 也不会立刻重投）
       this.writeState(agentId, { ...state, lastAttemptAt: now });

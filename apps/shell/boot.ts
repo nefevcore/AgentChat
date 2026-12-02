@@ -21,12 +21,11 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import {
   acquireActivationLock, releaseActivationLock, socketPathFor, writeBootProgress, readBootProgress, appendRollingLine,
-  makeEnvelope, issueRequestId,
+  makeEventEnvelope, issueRequestId,
   AdmissionGate, FrameDecoder, encodeFrame, isStreamFrame, makeManageReply, isManageRequest,
   streamFrameFromDelta, probeActivationHolder, LOCK_HEARTBEAT_MS,
   type ActivationLockInfo, type AcquireResult, type Envelope, type StreamFrame, type StreamMeta,
 } from 'ac-envelope-core';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import * as net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Context, FiberStates, type Fiber, type Plugin } from '@agentchat/cordis';
@@ -1063,10 +1062,10 @@ export async function bootShell(
           const fresh = admission.admit(env.requestId);
           socket.write(encodeFrame({ ack: env.requestId, fresh }));
           if (fresh) {
-            // archive-all 唤醒信（D11）：壳内批量归档——机制信分发面（payload
-            // mechTask 键；账本照常落账、archiveAll 触发面在信封消费前）
-            const mech = (env.payload as { mechTask?: string } | null)?.mechTask;
-            if (mech === 'archive-all') {
+            // archive-all 唤醒信（D11）：壳内批量归档——事件信封分发面（cr-1520 C3：
+            // EventEnvelope.task 词；账本照常落账、archiveAll 触发面在信封消费前）
+            const task = (env as { task?: string }).task;
+            if (task === 'archive-all') {
               const archive = ctx.get('archive', false) as
                 | { archiveAll(): Promise<unknown> }
                 | undefined;
@@ -1308,19 +1307,16 @@ export async function bootShell(
     ? restartedNoteDelivery(
         restartedConversations,
         inboxRecovery,
-        (uuid) => convSvc.receiveEnvelope!(makeEnvelope({
+        // cr-1520 C7：续跑注入 = 事件信封（origin:'mechanism'——壳自身合成的催办
+        // 不是会话发言，按 context+event 行落账：webui 投为事件分隔符、两轮 run 的
+        // 边界）。restartNoteSender（为保 KV 前缀凑桶对端）随类型分离删除——落账
+        // 形态由信封类型保证，不靠 sender。
+        (uuid) => convSvc.receiveEnvelope!(makeEventEnvelope({
           uuid,
           requestId: 'restarted-' + issueRequestId(),
-          sender: restartNoteSender(uuid, args.agentId),
           to: args.agentId,
-          kind: 'message',
-          budget: 1,
-          // cr-946：机制通知标记——壳自身合成的催办信不是会话发言：壳按机制行
-          //（context+event）落账，webui 投为事件分隔符（同时是两轮 run 的边界）。
-          payload: {
-            text: '壳已重启完成（restart_shell 已兑现）：行集与运行时状态已重载。上一轮 run 已自然收束，其终稿与完整工具轨迹都在上下文中——直接按终稿中的下一步继续任务即可，勿重做已完成步骤、勿再次 restart_shell。',
-            mechanism: true,
-          },
+          origin: 'mechanism',
+          text: '壳已重启完成（restart_shell 已兑现）：行集与运行时状态已重载。上一轮 run 已自然收束，其终稿与完整工具轨迹都在上下文中——直接按终稿中的下一步继续任务即可，勿重做已完成步骤、勿再次 restart_shell。',
         }), { fresh: true }),
         (msg) => process.stderr.write('[shell] ' + msg + '\n'),
       )
@@ -1403,18 +1399,6 @@ async function notifyHostRestartShell(args: ShellBootArgs, conversationIds: stri
     // 宿主换代窗口内连接失败：标记已落盘，由新宿主 boot 扫标记兜底
     process.stderr.write('[shell] restart_shell 宿主重拉请求发送失败（标记兜底）：' + String(err) + '\n');
   }
-}
-
-/** restartNoteSender（cr-658）：「已重启」注入信封的 sender = 桶对端
- * （主线 goalRoundSender 2026-09-03 KV 前缀裁决同款——对键取 ≠agent 一侧、
- * 自会话对角线取自身、非对键取 'user'），保证 system 渲染与 KV 前缀不翻转。 */
-function restartNoteSender(conversationId: string, agentId: string): string {
-  const s = parseKey(conversationId);
-  if (s.shape === 'pair') {
-    if (s.left === s.right) return agentId;
-    return s.left === agentId ? s.right : s.left;
-  }
-  return 'user';
 }
 
 // —— 进程入口（CLI 直连形态：node boot.ts --data-root … --agent-id …） ——

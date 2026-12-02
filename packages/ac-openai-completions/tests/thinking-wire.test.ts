@@ -11,14 +11,17 @@ describe('thinkingWireForm（端点家族判定）', () => {
     expect(thinkingWireForm('https://api.deepseek.com', undefined)).toBe('reasoning_content');
   });
 
-  it('GLM 官方端点 → thinking', () => {
-    expect(thinkingWireForm('https://open.bigmodel.cn/api/paas/v4', 'glm-5.3-flash')).toBe('thinking');
-    expect(thinkingWireForm('https://open.zhipuai.cn/api/paas/v4', undefined)).toBe('thinking');
+  // cr-1522：GLM 回传字段对齐官方 wire（reasoning_content），与 DeepSeek 同名
+  // 但不强制——保留式思考要求无思考步不补键
+  it('GLM 官方端点 → reasoning_content_optional', () => {
+    expect(thinkingWireForm('https://open.bigmodel.cn/api/paas/v4', 'glm-5.3-flash')).toBe('reasoning_content_optional');
+    expect(thinkingWireForm('https://open.bigmodel.cn/api/coding/paas/v4', 'glm-5.4')).toBe('reasoning_content_optional');
+    expect(thinkingWireForm('https://open.zhipuai.cn/api/paas/v4', undefined)).toBe('reasoning_content_optional');
   });
 
-  it('模型名 glm 前缀（非官方域网关）→ thinking', () => {
-    expect(thinkingWireForm('https://gw.example.com/v1', 'glm-4.6')).toBe('thinking');
-    expect(thinkingWireForm('https://gw.example.com/v1', 'chatglm3-turbo')).toBe('thinking');
+  it('模型名 glm 前缀（非官方域网关）→ reasoning_content_optional', () => {
+    expect(thinkingWireForm('https://gw.example.com/v1', 'glm-4.6')).toBe('reasoning_content_optional');
+    expect(thinkingWireForm('https://gw.example.com/v1', 'chatglm3-turbo')).toBe('reasoning_content_optional');
   });
 
   it('模型名 deepseek 前缀（第三方网关）→ reasoning_content', () => {
@@ -39,11 +42,11 @@ describe('normalizeAssistantMessage（中立键 → wire 形态）', () => {
     )).toEqual({ role: 'assistant', content: '', reasoning_content: '思考A' });
   });
 
-  it('thinking 形态：中立 reasoning → thinking，剥其余思考键', () => {
+  it('reasoning_content_optional 形态（GLM）：中立 reasoning → reasoning_content，剥其余思考键', () => {
     expect(normalizeAssistantMessage(
-      { role: 'assistant', content: '', reasoning: '思考A', thinkingSignature: 'sig' },
-      'thinking',
-    )).toEqual({ role: 'assistant', content: '', thinking: '思考A' });
+      { role: 'assistant', content: '', reasoning: '思考A', thinking: '残留', thinkingSignature: 'sig' },
+      'reasoning_content_optional',
+    )).toEqual({ role: 'assistant', content: '', reasoning_content: '思考A' });
   });
 
   it('strip 形态：全部思考键剥掉（死字段不出 body）', () => {
@@ -58,8 +61,10 @@ describe('normalizeAssistantMessage（中立键 → wire 形态）', () => {
     expect(normalizeAssistantMessage(m, 'strip')).toBe(m);
   });
 
-  it('无 reasoning 的 assistant：strip 不补键；reasoning_content 形态恒写空串（DeepSeek thinking+tools 强制回传防线）', () => {
+  it('无 reasoning 的 assistant：strip / reasoning_content_optional 不补键；reasoning_content（DeepSeek）恒写空串（thinking+tools 强制回传防线）', () => {
     expect(normalizeAssistantMessage({ role: 'assistant', content: '正文' }, 'strip'))
+      .toEqual({ role: 'assistant', content: '正文' });
+    expect(normalizeAssistantMessage({ role: 'assistant', content: '正文' }, 'reasoning_content_optional'))
       .toEqual({ role: 'assistant', content: '正文' });
     expect(normalizeAssistantMessage({ role: 'assistant', content: '正文' }, 'reasoning_content'))
       .toEqual({ role: 'assistant', content: '正文', reasoning_content: '' });

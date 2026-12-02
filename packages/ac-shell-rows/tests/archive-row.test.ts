@@ -28,7 +28,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
  * deliver 模拟压缩轮：机制信落 context 行 + run 事实（可选 session_digest
  * 调用对）+ run-end，再回执——编排等待窗据此收束。
  */
-interface DeliverOptions { conversationId?: string; requestId?: string; mechanism?: boolean; sender?: string; source?: string; meta?: Record<string, unknown> }
+interface DeliverOptions { conversationId?: string; requestId?: string; origin?: string; sender?: string; meta?: Record<string, unknown> }
 type DeliverFn = (agentId: string, inbound: string, options?: DeliverOptions) => Promise<unknown>;
 
 interface StubSetup {
@@ -55,8 +55,8 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
           const uuid = options?.conversationId ?? "";
           if (uuid === "") return { kind: 'sent', handle: '' };
           const runId = 'run-' + (options?.requestId ?? 'local');
-          // 机制信落账（inboundRowOf 同形：context + event）
-          if (options?.mechanism === true) {
+          // 事件信落账（inboundRowOf 同形：context + event——cr-1520 按 origin 判）
+          if (options?.origin !== undefined) {
             await c.ledger.deliverRow(uuid, [agentId], 'user', {
               role: 'context', source: 'event', content: inbound, agent_id: agentId, requestId: options?.requestId ?? 'x', uuid,
             });

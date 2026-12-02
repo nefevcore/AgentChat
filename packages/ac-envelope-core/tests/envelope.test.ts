@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   validateEnvelope, makeEnvelope, DEFAULT_BUDGET,
+  isEventEnvelope, isValidEndpointId, makeEventEnvelope, validateEventEnvelope,
   type Envelope,
 } from '../src/envelope.ts';
 import { AdmissionGate, ADMISSION_MAX } from '../src/admission.ts';
@@ -26,7 +27,7 @@ describe('schema：makeEnvelope 与 validateEnvelope', () => {
   });
 
   it('全字段合法信封零问题', () => {
-    const env = makeEnvelope({ ...base, kind: 'receipt', budget: 0, hop: 2, payload: { f: 'x' } });
+    const env = makeEnvelope({ ...base, kind: 'grant', budget: 0, hop: 2, payload: { f: 'x' } });
     expect(validateEnvelope(env)).toEqual([]);
   });
 
@@ -50,6 +51,59 @@ describe('schema：makeEnvelope 与 validateEnvelope', () => {
     expect(validateEnvelope(makeEnvelope({ uuid: 'u', requestId: 'r', sender: 'user', to: 'a', access: 'sandbox-access' }))).toEqual([]);
     const badElev = makeEnvelope({ uuid: 'u', requestId: 'r', sender: 'user', to: 'a' });
     expect(validateEnvelope({ ...badElev, access: 'root' as never }).map((i) => i.field)).toEqual(['access']);
+  });
+});
+
+describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
+  const msg = (sender: string, extra: Partial<Envelope> = {}): Envelope =>
+    makeEnvelope({ uuid: 'u1', requestId: 'r1', sender, to: 'agent-a', ...extra });
+
+  it('合法 sender：user / @群地址 / agent id 通过；replyTo 同词法同闸', () => {
+    expect(validateEnvelope(msg('user'))).toEqual([]);
+    expect(validateEnvelope(msg('agent-b'))).toEqual([]);
+    expect(validateEnvelope(msg('@g-team'))).toEqual([]);
+    expect(validateEnvelope(msg('user', { replyTo: 'agent-b' }))).toEqual([]);
+    expect(isValidEndpointId('user')).toBe(true);
+    expect(isValidEndpointId('@g')).toBe(true);
+    expect(isValidEndpointId('agent-b')).toBe(true);
+  });
+
+  it('非法 sender 一律拒（host / event / 含 ~ / 空）——伪造族词形封死', () => {
+    expect(validateEnvelope(msg('host')).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEnvelope(msg('event')).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEnvelope(msg('a~b')).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEnvelope(msg('user', { replyTo: 'host' })).map((i) => i.field)).toEqual(['replyTo']);
+    expect(validateEnvelope(msg('user', { replyTo: 'user~agent-a' })).map((i) => i.field)).toEqual(['replyTo']);
+    expect(isValidEndpointId('host')).toBe(false);
+    expect(isValidEndpointId('event')).toBe(false);
+    expect(isValidEndpointId('')).toBe(false);
+    expect(isValidEndpointId('a~b')).toBe(false);
+  });
+
+  it('host 发任何 kind 一律拒（cr-1520 批 E：receipt 过渡放行随 receipt 词退役——宿主回执归服务帧 response）', () => {
+    expect(validateEnvelope(msg('host', { kind: 'grant', budget: 0 })).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEnvelope(msg('host', { kind: 'revoke', budget: 0 })).map((i) => i.field)).toEqual(['sender']);
+  });
+
+  it('isEventEnvelope：origin 在场且 sender 缺席；makeEventEnvelope 不带 sender 键', () => {
+    const ev = makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'agent-a', origin: 'timer', text: 'hi' });
+    expect(isEventEnvelope(ev)).toBe(true);
+    expect('sender' in ev).toBe(false);
+    expect(isEventEnvelope(msg('user'))).toBe(false);
+    expect(isEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: '', sender: 'user' })).toBe(false);
+    expect(isEventEnvelope(null)).toBe(false);
+  });
+
+  it('validateEventEnvelope：合法零问题；缺 origin / 带 sender / to 非端点 / task 空 / text 非串 各报其位', () => {
+    expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'agent-a', origin: 'inbound', text: '' }))).toEqual([]);
+    const noOrigin = { uuid: 'u', requestId: 'r', to: 'agent-a', text: 'x' } as unknown as ReturnType<typeof makeEventEnvelope>;
+    expect(validateEventEnvelope(noOrigin).map((i) => i.field)).toEqual(['origin']);
+    const withSender = makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'agent-a', origin: 'timer', text: 'x' }) as unknown as Record<string, unknown>;
+    withSender.sender = 'user';
+    expect(validateEventEnvelope(withSender as never).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'host', origin: 'timer', text: '' })).map((i) => i.field)).toEqual(['to']);
+    expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'archive', task: '', text: '' })).map((i) => i.field)).toEqual(['task']);
+    expect(validateEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: 1 } as never).map((i) => i.field)).toEqual(['text']);
   });
 });
 
@@ -99,13 +153,12 @@ describe('budget：防自激预算（A1 + A4）', () => {
     expect(consumedByAutoWake(1)).toBe(0);
     expect(consumedByAutoWake(0)).toBe(0);
   });
-  it('inbox 边界（A4）：receipt / grant / revoke / budget=0 不入队', () => kindBudgetCases());
+  it('inbox 边界（A4）：grant / revoke / budget=0 不入队', () => kindBudgetCases());
 });
 
 function kindBudgetCases() {
   expect(entersInbox('message', 1)).toBe(true);
   expect(entersInbox('message', 0)).toBe(false);
-  expect(entersInbox('receipt', 3)).toBe(false);
   expect(entersInbox('grant', 3)).toBe(false);
   expect(entersInbox('revoke', 3)).toBe(false);
 }
