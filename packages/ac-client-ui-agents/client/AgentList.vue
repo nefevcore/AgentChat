@@ -227,7 +227,7 @@ async function refreshAll() {
   <div class="agent-list">
     <div class="header">
       <div class="search-box"><SearchInput v-model="searchQuery" placeholder="搜索 Agent / 群组..." /></div>
-      <div class="add-btn-wrap"><button class="add-btn" aria-label="新建" @click.stop="toggleCreateMenu"><Icon name="plus" :size="16" /></button><Transition name="menu-fade"><div v-if="showCreateMenu" class="ui-dd-menu create-menu" @click.stop><button class="ui-dd-opt" @click="openAddAgentDialog"><span class="ui-dd-opt-icon"><Icon name="bot" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">新增 Agent</span></span></button><button class="ui-dd-opt" @click="openCreateGroup"><span class="ui-dd-opt-icon"><Icon name="users" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">创建群组</span></span></button></div></Transition></div>
+      <div class="add-btn-wrap"><button class="add-btn" aria-label="新建" @click.stop="toggleCreateMenu"><Icon name="plus" :size="16" /></button><Transition name="menu-fade"><div v-if="showCreateMenu" class="ui-dd-menu right create-menu" @click.stop><button class="ui-dd-opt" @click="openAddAgentDialog"><span class="ui-dd-opt-icon"><Icon name="bot" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">新增 Agent</span></span></button><button class="ui-dd-opt" @click="openCreateGroup"><span class="ui-dd-opt-icon"><Icon name="users" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">创建群组</span></span></button></div></Transition></div>
 
     </div>
     <PullToRefresh ref="listScrollRef" class="list-scroll" :on-refresh="refreshAll" @pointerdown="freezeOrder" @pointerup="unfreezeOrderSoon" @pointerleave="unfreezeOrderSoon" @pointercancel="unfreezeOrderSoon">
@@ -257,8 +257,9 @@ html.dark .agent-list{background:var(--bg-base)}
 .add-btn{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-2);cursor:pointer;flex-shrink:0}
 .add-btn:hover{background:var(--bg-base);color:var(--primary)}
 .add-btn-wrap{position:relative;flex-shrink:0}
-/* 新建菜单已归 ui-dd-menu/ui-dd-opt 配方（cr-171）；.create-menu 只作定位 */
-.create-menu{top:100%;right:0;margin-top:4px;min-width:180px}
+/* 新建菜单已归 ui-dd-menu/ui-dd-opt 配方（cr-171）；右锚定经 kit .right（cr-1538——
+   此处 right:0 被配方 left:0 过约束压掉，菜单右溢出侧栏被裁）；本地只留紧凑间距 */
+.create-menu{top:100%;margin-top:4px;min-width:180px}
 .menu-fade-enter-active,.menu-fade-leave-active{transition:opacity .12s ease,transform .12s ease}
 .menu-fade-enter-from,.menu-fade-leave-to{opacity:0;transform:translateY(-4px)}
 /* 列表滚动容器：背景与 .agent-list 一致；滚动条默认零宽度不占位，JS 加 .scroll-visible 时浮现 */

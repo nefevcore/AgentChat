@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { hostZIndex } from './float.ts';
 
 const props = withDefaults(defineProps<{
   /** 选项（icon = 行首图标名，iconColor = 品牌色覆盖；缺省继承 currentColor） */
@@ -37,24 +38,8 @@ const selected = computed(() => props.options.find(o => o.value === props.modelV
 
 /** 弹层视口坐标（fixed）：打开时锚定触发器；down = 向下开（不足翻上）。
  *  y 语义随方向：down = 弹层顶的 top；up = 弹层底的 y（换算距视口底）。
- *  z 随宿主层（cr-184）：弹层 Teleport 到 body 后与弹窗/面板在 body 层
- *  比序——固定值会被高 z Modal（1200+）压住（弹窗内下拉「无弹层」）。
- *  打开时扫触发器祖先链取最大 z-index，盖过宿主所在层；无定位祖先
- *  = 页面平层，维持缺省 1100（高于面板 overlay 1000）。 */
+ *  z 随宿主层（cr-184——float.ts hostZIndex）。 */
 const menuPos = ref<{ x: number; y: number; down: boolean; w: number; z: number } | null>(null);
-
-function hostZIndex(): number {
-  let z = 0;
-  let el: Element | null = rootEl.value ?? null;
-  while (el instanceof HTMLElement) {
-    const v = Number(getComputedStyle(el).zIndex); // '' / 'auto' → NaN 跳过
-    if (!Number.isNaN(v) && v > z) z = v;
-    el = el.parentElement;
-  }
-  // 宿主 z + 1：确定盖过自家弹窗（同 z 靠 DOM 序胜负，Modal 重挂即反压）；
-  // 更上层的弹窗（如弹窗内的确认框 1250）仍盖住本弹层——局部 stacking 语义。
-  return z > 0 ? z + 1 : 1100;
-}
 
 function placeMenu(): void {
   const tr = rootEl.value?.getBoundingClientRect();
@@ -62,7 +47,7 @@ function placeMenu(): void {
   const est = Math.min(props.options.length * 34 + 8, 268); // 选项高 + 容器 padding 上限
   const below = window.innerHeight - tr.bottom;
   const down = below >= est || below >= tr.top;
-  menuPos.value = { x: tr.left, y: down ? tr.bottom + 6 : tr.top - 6, down, w: tr.width, z: hostZIndex() };
+  menuPos.value = { x: tr.left, y: down ? tr.bottom + 6 : tr.top - 6, down, w: tr.width, z: hostZIndex(rootEl.value) };
 }
 
 /** 模板定位样式（down 用 top 锚、up 用 bottom 锚距视口底换算） */

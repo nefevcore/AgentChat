@@ -564,7 +564,7 @@ onUnmounted(() => {
                   <Icon name="more-horizontal" :size="14" />
                 </button>
                 <Transition name="menu-fade">
-                  <div v-if="wsMenuOpen === group.key" class="ws-menu ui-dd-menu">
+                  <div v-if="wsMenuOpen === group.key" class="ws-menu ui-dd-menu right">
                     <button class="ws-menu-item ui-dd-opt" @click="startRename(group.workspace!)">
                       <Icon name="pencil" :size="13" />
                       <span>重命名</span>
@@ -786,7 +786,7 @@ html.dark .tree-scroll::-webkit-scrollbar-track{background:var(--bg-base)}
 
 /* 「更多」下拉（重命名 / 删除） */
 .ws-more-wrap{position:relative;display:flex;flex-shrink:0}
-.ws-menu.ui-dd-menu{left:auto;right:0;min-width:130px} /* 容器面归 kit .ui-dd-menu（bg/border/radius/shadow/padding/z-index）；本地留右锚定（cr-329 AgentHeaderActions 同款） */
+.ws-menu.ui-dd-menu{min-width:130px} /* 容器面归 kit .ui-dd-menu（bg/border/radius/shadow/padding/z-index）；右锚定归 kit .right（cr-1538） */
 /* 选项布局/悬停面归 kit .ui-dd-opt（模板复合类）；本地仅留图标色与 danger 变体 */
 .ws-menu-item svg{flex-shrink:0;color:var(--text-3)}
 .ws-menu-danger{color:var(--err)}

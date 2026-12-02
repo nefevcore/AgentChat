@@ -73,3 +73,7 @@ export { default as ThoughtIcon } from './icons/ThoughtIcon.vue';
 // ---- 纯函数工具（M28 P3 自域行下沉——跨域消费面经 kit 直连） ----
 export { formatFileSize, formatDurationMs, formatRelativeTime } from './format.ts';
 export { starColor, type ThemeMode } from './starColor.ts';
+// Teleport 浮层定位（Select/DatePicker 内部消费；跨包弹层如 OpenWithButton 经此直连）
+export { hostZIndex } from './base/float.ts';
+// 锚定菜单定位组合式（cr-1540：头部动作件等「触发器 + Teleport 菜单」形态的统一定位）
+export { useAnchoredMenu, type AnchoredMenuOptions } from './base/useAnchoredMenu.ts';

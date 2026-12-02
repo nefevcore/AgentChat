@@ -12,6 +12,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 import IconAction from './IconAction.vue';
+import { hostZIndex } from './float.ts';
 
 const props = withDefaults(defineProps<{
   modelValue?: string; // YYYY-MM-DD；空串 = 未选
@@ -129,17 +130,6 @@ function choose(key: string) {
 // ── 弹层定位（Select cr-175/184 同款）──
 const menuPos = ref<{ x: number; y: number; down: boolean; w: number; z: number } | null>(null);
 
-function hostZIndex(): number {
-  let z = 0;
-  let el: Element | null = rootEl.value ?? null;
-  while (el instanceof HTMLElement) {
-    const v = Number(getComputedStyle(el).zIndex); // '' / 'auto' → NaN 跳过
-    if (!Number.isNaN(v) && v > z) z = v;
-    el = el.parentElement;
-  }
-  return z > 0 ? z + 1 : 1100;
-}
-
 function placeMenu(): void {
   const tr = rootEl.value?.getBoundingClientRect();
   if (!tr) return;
@@ -148,7 +138,7 @@ function placeMenu(): void {
   const below = window.innerHeight - tr.bottom;
   const down = below >= est || below >= tr.top;
   const x = Math.max(8, Math.min(tr.left, window.innerWidth - MENU_W - 8)); // 右缘防溢出
-  menuPos.value = { x, y: down ? tr.bottom + 6 : tr.top - 6, down, w: MENU_W, z: hostZIndex() };
+  menuPos.value = { x, y: down ? tr.bottom + 6 : tr.top - 6, down, w: MENU_W, z: hostZIndex(rootEl.value) };
 }
 
 const menuStyle = computed(() => {

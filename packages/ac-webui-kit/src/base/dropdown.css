@@ -36,6 +36,11 @@
 }
 .ui-dd-menu.up { bottom: calc(100% + 6px); }
 .ui-dd-menu:not(.up) { top: calc(100% + 6px); }
+/* 右锚定（cr-1538）：缺省 left:0 与业务手写 right:0 同设时过约束——LTR 下 right 被
+   忽略，菜单从触发器左缘向右展开，贴右缘的触发器（侧栏头部「新建」）就把菜单推出
+   overflow:hidden 的面板边界被裁。右锚定一律经本变体。适用面 = 仍在 absolute 形态的
+   菜单（面板内、不跨区域）；跨区域/贴视口边的菜单走 Teleport+fixed（useAnchoredMenu）。 */
+.ui-dd-menu.right { left: auto; right: 0; }
 
 .ui-dd-opt {
   display: flex; align-items: center; gap: 8px;

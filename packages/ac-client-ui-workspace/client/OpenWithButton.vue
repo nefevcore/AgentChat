@@ -5,7 +5,7 @@
 （Select 同源）；Teleport + fixed 定位（cr-175 剪裁教训同款）。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { Icon, IconAction } from '@agentchat/webui-kit';
+import { Icon, IconAction, hostZIndex } from '@agentchat/webui-kit';
 
 const props = defineProps<{
   /** 菜单选项（首项 = 系统默认程序，value 空串；icon = 真图标 dataURL） */
@@ -42,18 +42,6 @@ const menuEl = ref<HTMLElement>();
 const activeIdx = ref(0);
 const menuPos = ref<{ x: number; y: number; down: boolean; w: number; z: number } | null>(null);
 
-/** z 随宿主层（cr-184 同款：扫触发器祖先链取最大 z-index，盖过宿主弹窗） */
-function hostZIndex(): number {
-  let z = 0;
-  let el: Element | null = rootEl.value ?? null;
-  while (el instanceof HTMLElement) {
-    const v = Number(getComputedStyle(el).zIndex); // '' / auto → NaN 跳过
-    if (!Number.isNaN(v) && v > z) z = v;
-    el = el.parentElement;
-  }
-  return z > 0 ? z + 1 : 1100;
-}
-
 const MENU_W = 200;
 
 function placeMenu(): void {
@@ -63,7 +51,7 @@ function placeMenu(): void {
   const below = window.innerHeight - tr.bottom;
   const down = below >= est || below >= tr.top;
   // 右缘对齐触发器（箭头钮窄、弹层宽——右对齐防溢出视口左缘）
-  menuPos.value = { x: Math.max(8, tr.right - MENU_W), y: down ? tr.bottom + 6 : tr.top - 6, down, w: MENU_W, z: hostZIndex() };
+  menuPos.value = { x: Math.max(8, tr.right - MENU_W), y: down ? tr.bottom + 6 : tr.top - 6, down, w: MENU_W, z: hostZIndex(rootEl.value) };
 }
 
 const menuStyle = computed(() => {
