@@ -1,6 +1,6 @@
 {
- "scannedHead": "aeb1e68da691b0da57200e47cb90a732c6c59860",
- "generatedAt": "2026-12-02T14:40:41.518Z",
+ "scannedHead": "b67f477dba7afcc0b7b8eae86b8645a092d0294f",
+ "generatedAt": "2026-12-02T14:51:13.406Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8253,6 +8253,18 @@
     "sha": "aeb1e68da691b0da57200e47cb90a732c6c59860",
     "date": "2026-12-02",
     "subject": "fix(session): cr-1534 用户会话判据单源化——账本头名册含 user（singles/list 分向 / 未读 uuid 轴 / 运行跟踪跳转同问），非用户 uuid 会话不再并入 viewer 面；注册表 v3 一次性重判；update/archive 重建 meta 保留登记面字段"
+   },
+   {
+    "sha": "0a6590fffaacd010200addc0de5313a9aba713fa",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1534 + cr-commits 投影同步"
+   }
+  ],
+  "1535": [
+   {
+    "sha": "b67f477dba7afcc0b7b8eae86b8645a092d0294f",
+    "date": "2026-12-02",
+    "subject": "fix(conv): cr-1535 会话事件行改容器居中+内容左对齐——时间与正文共用容器内衬左边线（主区 ≥420px 与轮次文本列齐平），插播变体内衬沿用基础行与延续轮 is-cont 同线"
    }
   ]
  }
