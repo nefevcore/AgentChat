@@ -1104,6 +1104,48 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
+  // cr-1527 会话门收口通知：driveRun 收束尾（finally 清门后）emit
+  // conversation/run-settled——归档触发检测挂此处（门已空，机制信直达 run）。
+  // 此前挂 run-end 行 ledger/event-appended：彼时 driveRun 未走到 runSettled
+  //（中间隔着 postReply 等 await），归档信恒撞 busy 门排队（01a2346f 现场）。
+  it('run-settled（cr-1527）：普通 run 收束尾 emit，emit 时该会话门已空', async () => {
+    seedAgent('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    const settled: Array<{ agentId: string; conversationId: string; run: string; busyAtEmit: boolean }> = [];
+    ctx.on('conversation/run-settled', (p: { agentId: string; conversationId: string; run: string }) => {
+      settled.push({ ...p, busyAtEmit: conv.isRunActive(p.conversationId) });
+    });
+    try {
+      await conv.receiveEnvelope(msg('conv-s', 's1', '普通问题'), { fresh: true });
+      expect(settled).toEqual([{ agentId: 'alpha', conversationId: 'conv-s', run: 'run-s1', busyAtEmit: false }]);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('run-settled（cr-1527）：restart 兑现轮不发（归档交新壳 boot 自愈）', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate);
+    const settled: string[] = [];
+    const restartReady: string[] = [];
+    ctx.on('conversation/run-settled', (p: { conversationId: string }) => { settled.push(p.conversationId); });
+    ctx.on('conversation/restart-ready', () => { restartReady.push('x'); });
+    try {
+      const first = conv.receiveEnvelope(msg('conv-r3', 'r3', '慢问题'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(conv.requestRestart('conv-r3')).toBe(true);
+      release();
+      await first;
+      expect(restartReady).toHaveLength(1);
+      expect(settled).toEqual([]);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
   // cr-650 的回队面已随 cr-658 退役：恢复面 run 内 restart_shell 同样自然
   // 收束——消息被本轮消费，「消费即清」照常清行（无回队信可保留）。
   it('恢复面 run 内 restart_shell：自然收束即消费——inbox 清行照常（cr-650 回队面退役）', async () => {

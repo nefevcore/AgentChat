@@ -1,8 +1,11 @@
 // ============================================================
 // events.ts —— 会话域事件目录（声明合并，零运行时；cr-578 → cr-591 泛化
 // → cr-976 收束通知退役：conversation/run-settled 的唯一消费方〔壳 boot
-// 旁带发射面〕随 B 案删除——前端收敛信号改由 run-end 行 durable 落盘投影
-//（run/settled 帧，owning = ac-ledger/ledger/event-appended），事件词汇整体退役。
+// 旁带发射面——前端收敛信号〕随 B 案删除，前端收敛改由 run-end 行 durable
+// 落盘投影（run/settled 帧，owning = ac-ledger/ledger/event-appended）。
+// cr-1527 重新启用 conversation/run-settled——语义收窄为「会话门已收口」的
+// 壳内触发点（归档触发检测消费），不再是前端收敛信号（两者 durable 源
+// 仍是 run-end 行，勿再接旁带发射）。
 import type {} from '@agentchat/cordis';
 
 declare module '@agentchat/cordis' {
@@ -31,6 +34,19 @@ declare module '@agentchat/cordis' {
      * @scope run
      */
     'conversation/restart-ready'(payload: { agentId: string; conversationIds?: string[] }): void;
+    /**
+     * 会话门收口（emit；cr-1527）：driveRun 收束尾——finally 已清门
+     * （releaseGate + activeRuns.delete）、链跑已 break，此刻该会话无在途
+     * run。与 run-end 行 durable 落盘（ledger/event-appended）的差异：那个
+     * emit 在 settleRun 内部、driveRun 尚未走到 runSettled（中间隔着
+     * postReply 等 await）——彼时投递的机制信恒撞 busy 门排队。消费方：
+     * 归档触发检测（ac-shell-rows archive 行——机制信此刻直达 run）。
+     * restart 兑现轮不发（壳即将退 42，归档交新壳 boot 自愈）；整理轮自身
+     * 收束照发（消费方按 run 前缀自判）。
+     * @mode emit
+     * @scope run
+     */
+    'conversation/run-settled'(payload: { agentId: string; conversationId: string; run: string }): void;
     // 'conversation/queue-changed' 不在此声明——主线 ac-conversation/src/
     // events.ts 已是 owning 声明（四参序 + ConversationQueuedItem[]），
     // 本包按其签名 emit（cr-579）。

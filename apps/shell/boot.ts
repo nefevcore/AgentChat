@@ -1297,6 +1297,19 @@ export async function bootShell(
         process.stderr.write('[shell] 收尾对账补投失败：' + String(err) + '\n');
       });
   }
+  // 归档跨壳代自愈（cr-1527）：上一代壳的整理轮可能已跑完并 committed，但
+  // 编排（等待窗 → 落边界）随壳换代蒸发（restart_shell / idle-exit / 崩溃）
+  // ——恢复面跑完（恢复的整理轮此时已收束、digest 在账本 run 事实里）后对
+  // 本域会话跑一次触发检测：仍超阈的未完成归档经 requestArchive 的 stale
+  // digest 回捞直接落边界，不重跑整理轮。fire-and-forget，不阻塞 boot。
+  const archiveSvc = ctx.get('archive', false) as { archiveAll(): Promise<unknown> } | undefined;
+  if (archiveSvc !== undefined) {
+    void inboxRecovery
+      .then(() => archiveSvc.archiveAll())
+      .catch((err: unknown) => {
+        process.stderr.write('[shell] 归档自愈面失败：' + String(err) + '\n');
+      });
+  }
   // ③「已重启」续跑注入（cr-658）：restart_shell 自然收束兑现——本壳是
   // 换代结果且 marker 带会话键时，向该会话投「已重启」通知（sender = 桶
   // 对端，timer/goal 的 KV 前缀裁决同款），开续跑轮（续跑上下文 = 轨迹

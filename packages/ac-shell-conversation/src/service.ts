@@ -1219,7 +1219,15 @@ export class ConversationService extends Service {
       const origins = [...this.restartOrigins];
       this.restartOrigins.clear();
       this.ctx.emit('conversation/restart-ready', { agentId: this.agentId, conversationIds: origins });
+      return 'settled'; // 归档收尾不发 run-settled：壳即将换代，交新壳 boot 自愈（archiveAll）
     }
+    // 会话门收口通知（cr-1527）：此刻串行化门已空（runSettled/releaseGate
+    // 均已过）——归档触发检测挂此处，机制信直达 run。此前挂 run-end 行的
+    // ledger/event-appended：emit 在 settleRun 内部，本函数尚未走到 runSettled
+    //（中间隔着 postReply 等 await），归档信恒撞 busy 门 → steer 落空转排队
+    // → 排队消费断点 × 壳换代 = 整理轮跑了无人收尾。链跑多轮只发末轮
+    //（触发检测看会话状态，不看单个 run）。
+    this.ctx.emit('conversation/run-settled', { agentId: this.agentId, conversationId: uuid, run: runId });
     return 'settled';
   }
 

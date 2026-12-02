@@ -3,9 +3,13 @@
 //
 // 主线 ac-archive 服务编排半边的壳内形态（算法半边复用主线
 // ac-archive-core 纯库零改动）。cr-1189 V3（注入驱动 + 结构化提交）：
-//   · 触发检测 = 机制注册式（registerTrigger）——run-end 行 durable 落盘后
-//     遍历注册表（任一命中即触发；token 阈值为缺省注册，cr-1510 钩子从
-//     after-run〔settle 前〕换到此处——见构造器注释）；
+//   · 触发检测 = 机制注册式（registerTrigger）——会话门收口后
+//     （conversation/run-settled，cr-1527）遍历注册表（任一命中即触发；
+//     token 阈值为缺省注册；钩子沿革 cr-1510 after-run → run-end 行 →
+//     cr-1527 门收口——见构造器注释）；
+//   · 跨壳代自愈（cr-1527）：整理轮跑完但编排随壳换代蒸发（restart_shell /
+//     idle-exit / 崩溃）→ 新壳 boot 后 archiveAll 重触发，requestArchive 从
+//     run 事实回捞未被消费的 digest 直接落边界，不重跑整理轮；
 //   · 整理轮 = 机制信经 conversation.deliver 唤醒的普通 run（请求注入
 //     行 + 机制信封；排队/steer 语义免费），终稿照常落账进会话流；
 //   · 总结提交 = session_digest 工具参数（唯一提交面——零格式门槛，
@@ -20,8 +24,8 @@
 //   · 失控防线：maxSteps 硬上限随 run 装配（用户配置）+ 编排超时兜底
 //     （等待窗 + 60s 缓冲后落边界）。
 // pending 标记协议退化：单写者壳内事件驱动 + idle-exit 不收割 busy
-// 会话（shellIsIdle 面），崩溃残留无独立扫描兜底的必要——重启后阈值
-// 检测自然重触发（幂等）。
+// 会话（shellIsIdle 面），崩溃残留的 pending 随进程蒸发——跨壳代收尾由
+// boot 自愈面兜底（cr-1527：inbox 恢复后 archiveAll → stale digest 直落边界）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -99,6 +103,8 @@ const REVIEW_RUN_PREFIX = 'run-archive-run-';
  * 错配 = 幽灵指令根因，inc-20261126-1）。
  */
 const ARCHIVE_REVIEW_REQUEST_META = 'archive-review-request';
+/** readDomainFacts 的单 run 事实（RunFactsV2——按读面派生，不另引 core 包） */
+type RunFacts = ReturnType<typeof readDomainFacts>['runs'] extends Map<string, infer V> ? V : never;
 
 /**
  * 账本字节硬上限系数（cr-1206 失控防线）：token 估算是启发式，任何一行
@@ -153,36 +159,33 @@ export class ArchiveShellService extends Service {
     this.timeoutMs = options.timeoutMs ?? REVIEW_TIMEOUT_MS;
     this.defaults = { ...DEFAULT_ARCHIVE_BUDGETS, ...options.defaults };
 
-    // 触发检测（run 收束后，cr-1189 机制注册式）：非整理 run 且会话键含本
-    // agent → 遍历触发器注册表（任一命中即触发）。归属由 payload.agent 守
-    //（本壳只跑自己的 run）；会话键不再设门（cr-1458）：pair / uuid / 群键
-    // 全类型会话皆有归档需求——此前的 pairIncludes 门对 uuid 恒 false，
-    // 同壳任务与 singles 独立会话（已是主形态）从不进归档。
+    // 触发检测（会话门收口后，cr-1189 机制注册式）：非整理 run → 遍历
+    // 触发器注册表（任一命中即触发）。归属由 payload.agentId 守（本壳只跑
+    // 自己的 run）；会话键不再设门（cr-1458）：pair / uuid / 群键全类型
+    // 会话皆有归档需求——此前的 pairIncludes 门对 uuid 恒 false，同壳任务
+    // 与 singles 独立会话（已是主形态）从不进归档。
     //
-    // cr-1510 钩子换维：从 loop/after-run 改挂 ledger/event-appended 的
-    // run-end 行（durable 收束）。after-run 在 agentLoop.run() 内 emit、
-    // 早于 settleRun（终稿 + run-end 落账）与会话状态机收口——彼时触发
-    // 归档，机制信被判 busy 排队、等待窗又被刚落的上一 run-end 骗过，
-    // 边界先于整理轮落账 → 请求行被本代边界 shadow → 整理轮回放看不到
-    // 指令、按 persona 空转（mathematician~user 现场：53 步 18 分钟无
-    // digest，当天对话压走而无总结）。run-end 行落盘（cr-976 E-2）才是
-    // 「会话已收束」的 durable 事实源——与前端收敛信号同源。
-    // 排除两类机制 run-end：整理轮自身（REVIEW_RUN_PREFIX）与 compaction
-    // 切片自带的 run-end（同切片含 type='compaction' 行）——二者与会话
-    // 增长无关。失败 run（finish=error）同样进入阈值检测（2026-11-22 P1）：
-    // LLM 上下文超限后每次 run 都以 400 收束——若失败 run 不触发，归档
-    // 永无入口；阈值是资源事实，与 run 成败无关。
-    ctx.on('ledger/event-appended', (payload: { agent: string; conversationId: string; rows: Array<Record<string, unknown>> }) => {
-      if (payload.agent !== this.agentId) return;
-      const uuid = payload.conversationId;
-      if (payload.rows.some((r) => r.type === 'compaction')) return; // 压缩事件切片的 run-end 是机制标记
-      const ended = payload.rows.find((r) => r.type === 'run-end');
-      if (ended === undefined) return;
-      if (typeof ended.run === 'string' && ended.run.startsWith(REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
-      void this.maybeArchive(uuid).catch((err: unknown) => {
-        this.ctx.logger.warn('[archive] 触发检测失败（' + uuid + '）: ' + String(err));
+    // 钩子沿革：cr-1510 从 loop/after-run（agentLoop.run() 内 emit，早于
+    // settleRun——机制信被判 busy 排队、等待窗被刚落的上一 run-end 骗过，
+    // 边界先于整理轮落账 → 请求行被 shadow → 整理轮回放看不到指令）换到
+    // run-end 行的 ledger/event-appended。cr-1527 再换到 conversation/
+    // run-settled：run-end 行的 emit 在 settleRun 内部，driveRun 尚未走到
+    // runSettled（中间隔着 postReply 等 await），归档信仍恒撞 busy 门 →
+    // steer 落空转排队；排队信消费断点（restart-break 跳过 runSettled /
+    // 非链跑收束无唤醒）× 编排态随壳换代蒸发 = 整理轮跑了无人收尾
+    //（01a2346f 现场：两次请求行、digest committed、compaction 直到 11 分钟
+    // 超窗才兜底落账）。门收口后投递 = 直达 run，等待窗不再是常态。
+    // restart 兑现轮不发该事件（driveRun 尾判定）——归档交新壳 boot 自愈。
+    // 失败 run（finish=error）同样进入阈值检测（2026-11-22 P1）：LLM 上下文
+    // 超限后每次 run 都以 400 收束——若失败 run 不触发，归档永无入口；阈值
+    // 是资源事实，与 run 成败无关。整理轮自身收束不触发（REVIEW_RUN_PREFIX）。
+    ctx.on('conversation/run-settled', (payload: { agentId: string; conversationId: string; run: string }) => {
+      if (payload.agentId !== this.agentId) return;
+      if (payload.run.startsWith(REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
+      void this.maybeArchive(payload.conversationId).catch((err: unknown) => {
+        this.ctx.logger.warn('[archive] 触发检测失败（' + payload.conversationId + '）: ' + String(err));
       });
-    }, { description: '归档触发检测（run-end 行 durable 落盘后——机制注册式）' });
+    }, { description: '归档触发检测（会话门收口后——机制注册式）' });
 
     // session_digest 工具注册（cr-1189 §2.2——工具随 archive 行装配，
     // 全 Agent 恒有）：压缩轮 pending 标记在场时接收总结（唯一提交面），
@@ -375,6 +378,9 @@ export class ArchiveShellService extends Service {
 
   /**
    * 请求归档（幂等，cr-1189 V3 注入驱动 + 结构化提交）：
+   * ⓪ 跨壳代收尾（cr-1527）：上一代壳的整理轮已跑完并 committed（run 事实
+   *     在账本），但编排随壳换代蒸发——先回捞未被任何一代压缩消费的
+   *     digest，捞到 = 直接 archiveAndRebuild，不重跑整理轮；
    * ① 落请求注入行（context + source=archive-review-request——机制材料
    *     非 shadowed 面待压缩边界出清；wrapper 档进回放，压缩轮复读即见指令）
    *  → ② 机制信封经 conversation.deliver 投递（plan=run/queue/steered 随机
@@ -398,6 +404,14 @@ export class ArchiveShellService extends Service {
     this.pending.set(uuid, requestId);
     try {
       const requestedAt = Date.now();
+      // 跨壳代收尾（cr-1527）：整理轮跑了、编排没跑完（restart_shell / idle-exit
+      // / 崩溃）——digest 仍在 run 事实里，直接落边界；不再投递整理轮。
+      const stale = this.staleDigestOf(uuid);
+      if (stale !== undefined) {
+        const archived = await this.archiveAndRebuild(uuid, requestedAt, { text: stale, requestId: requestId + '-summary' });
+        this.completedOf(uuid, archived);
+        return;
+      }
       // cr-1510：请求时刻的在途 run 快照（账本里已存在且未收束）——等待窗
       // 的排除集（它们的收束不是整理轮信号，见 waitForReviewRun）
       const inflight = new Set<string>();
@@ -512,10 +526,19 @@ export class ArchiveShellService extends Service {
       this.digestCommits.delete(uuid);
       return committed;
     }
-    // run 事实回捞兜底：run 的步级事件里找 session_digest 调用对
-    const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
-    const rf = facts.runs.get(runId);
-    if (rf === undefined) return undefined;
+    // run 事实回捞兜底
+    const rf = readDomainFacts(this.sessionDir(uuid), this.agentId).runs.get(runId);
+    return rf === undefined ? undefined : this.digestFromRun(rf);
+  }
+
+  /**
+   * run 事实回捞：run 的步级事件里找 session_digest 结果行（同 run 多取取最后
+   * 一次）。参数来源两形：直调 = 同 run 的 step/tool-call 行；run_code 子调用
+   * （agent 恒经程序化模式调用——01a2346f 实证：结果行 toolCallId 带 #N、
+   * subcall:true、自带 arguments）= 结果行自带 arguments。cr-1527 前只认直调形
+   * ——子调用形恒捞空，兜底从未生效。
+   */
+  private digestFromRun(rf: RunFacts): string | undefined {
     const calls = new Map<string, string>();
     for (const ev of rf.events) {
       if (ev.kind === 'tool-call' && ev.name === 'session_digest') calls.set(ev.toolCallId, ev.arguments);
@@ -524,8 +547,35 @@ export class ArchiveShellService extends Service {
     for (const ev of rf.events) {
       if (ev.kind !== 'tool-call-result' || ev.name !== 'session_digest') continue;
       if (ev.result.ok !== true) continue;
-      const text = this.digestTextOf(ev.result, calls.get(ev.toolCallId));
+      const text = this.digestTextOf(ev.result, calls.get(ev.toolCallId) ?? ev.arguments);
       if (text !== undefined) last = text;
+    }
+    return last;
+  }
+
+  /**
+   * 跨壳代回捞（cr-1527）：上一代壳的整理轮已跑完并 committed（run 事实在
+   * 账本），但编排（等待窗 → archiveAndRebuild）随壳换代蒸发——restart_shell
+   * / idle-exit / 崩溃后整理轮白跑、边界永不落（01a2346f 现场）。判据：
+   * 整理轮 run（REVIEW_RUN_PREFIX）**已收束**且收束时刻晚于最新压缩代 endTs
+   * = 该 digest 尚未被任何一代归档消费（已消费的 digest 其 run 必在上一代
+   * compaction 之前收束）。多取按收束序取最后一次（末次为终态）。未收束的
+   * 整理轮不取——它可能正被本壳在途编排等待（pending 去重已挡住重入）。
+   */
+  private staleDigestOf(uuid: string): string | undefined {
+    const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
+    const lastEnd = facts.compactions.at(-1)?.endTs ?? 0;
+    let last: string | undefined;
+    let lastTs = 0;
+    for (const [run, rf] of facts.runs) {
+      if (!run.startsWith(REVIEW_RUN_PREFIX)) continue;
+      const endTs = rf.end?.ts ?? 0;
+      if (endTs <= lastEnd || endTs <= lastTs) continue;
+      const digest = this.digestFromRun(rf);
+      if (digest !== undefined) {
+        last = digest;
+        lastTs = endTs;
+      }
     }
     return last;
   }
@@ -888,10 +938,14 @@ export class ArchiveShellService extends Service {
   // ============================================================
 
   /**
-   * 批量归档本域全部达阈值会话（archive-all 唤醒信到达）：枚举
-   * agents/<id>/sessions/ → 逐桶触发检测（maybeArchive 幂等串行——
+   * 批量归档本域全部达阈值会话（archive-all 唤醒信到达 / 新壳 boot 自愈）：
+   * 枚举 agents/<id>/sessions/ → 逐桶触发检测（maybeArchive 幂等串行——
    * cr-1189 机制注册式，token 阈值为缺省注册之一）。
    * 无注册表面（A13）——宿主只发信，判定与执行全在壳内。
+   * boot 自愈面（cr-1527）：apps/shell/boot 在 inbox 恢复后调一次——上一代
+   * 未完成的归档（整理轮跑了、编排随壳换代蒸发）活跃估算仍超阈 → 命中 →
+   * requestArchive 经 stale digest 回捞直接落边界，不重跑整理轮；已完成的
+   * 会话归档后低于阈值，检测自然不命中。
    */
   async archiveAll(): Promise<Array<{ conversationId: string; skipped?: boolean; reason?: string }>> {
     const report: Array<{ conversationId: string; skipped?: boolean; reason?: string }> = [];

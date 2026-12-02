@@ -558,9 +558,11 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       await seedBulkyConversation(h.ledger, 'user~lambda', 'lambda', 6);
       const dir = path.join(ROOT, 'agents', 'lambda', 'sessions', 'user~lambda');
-      // cr-1510 触发钩子 = run-end 行 durable 落盘（ledger/event-appended）——
-      // 失败收束的 run-end 同样进入阈值检测
+      // cr-1527 触发钩子 = 会话门收口（conversation/run-settled）——失败收束的
+      // run 同样进入阈值检测（阈值是资源事实，与 run 成败无关）
       await h.ledger.settleRun('user~lambda', ['lambda'], 'user', { role: 'agent', content: '', agent_id: 'lambda', requestId: 'reply-err', uuid: 'user~lambda', run: 'run-t-err' }, 'run-t-err', 'error', undefined, 'LLM 400');
+      (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void })
+        .emit('conversation/run-settled', { agentId: 'lambda', conversationId: 'user~lambda', run: 'run-t-err' });
       // 轮询看 pending 而非读文件：读句柄与 writer 的 renameSync 在 Windows 上互斥
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
       for (let i = 0; i < 100 && pendingOf().has('user~lambda'); i++) await new Promise((r) => setTimeout(r, 100));
@@ -717,27 +719,77 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 30_000);
-  it('cr-1510①：触发钩子 = run-end 行 durable 落盘——after-run（settle 前）不再触发归档', async () => {
+  it('cr-1510①→cr-1527：触发钩子 = 会话门收口（conversation/run-settled）——after-run 与 run-end 行落盘均不触发；整理轮自身收束不触发', async () => {
     seedAgent('rho1510', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const h = await bootShellRows('rho1510', { digestText: null });
     try {
       await seedBulkyConversation(h.ledger, 'user~rho1510', 'rho1510', 6);
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
-      // 旧钩子：after-run 在 agentLoop.run() 内 emit、早于 settleRun——此处 emit
-      // 不得再触发（超阈会话也不置 pending）
-      (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void })
-        .emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'stop' });
-      await new Promise((r) => setTimeout(r, 50));
-      expect(pendingOf().has('user~rho1510')).toBe(false);
-      // 新钩子：run-end 行落盘（settleRun）→ 触发检测 → 超阈 → pending 置位
+      const emit = (name: string, ...args: unknown[]) => (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit(name, ...args);
+      // 旧钩子 after-run（agentLoop.run() 内 emit、早于 settleRun）：不触发
+      emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'stop' });
+      // cr-1510 旧钩子 run-end 行落盘（settleRun 内 emit）：不再触发——彼时
+      // driveRun 门未清（01a2346f 现场：归档信撞 busy 门排队 → 整理轮跑了无人收尾）
       await h.ledger.settleRun('user~rho1510', ['rho1510'], 'user', { role: 'agent', content: '终稿', agent_id: 'rho1510', requestId: 'reply-1', uuid: 'user~rho1510', run: 'run-t-1' }, 'run-t-1', 'ok');
+      await new Promise((r) => setTimeout(r, 100));
+      expect(pendingOf().has('user~rho1510')).toBe(false);
+      // 新钩子：门收口 → 触发检测 → 超阈 → pending 置位 → 直达整理轮 → 边界
+      emit('conversation/run-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-t-1' });
       for (let i = 0; i < 100 && !pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 20));
       expect(pendingOf().has('user~rho1510')).toBe(true);
       for (let i = 0; i < 100 && pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 100));
       const dir = path.join(ROOT, 'agents', 'rho1510', 'sessions', 'user~rho1510');
       expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      // 整理轮自身收束（run-archive-run-*）不触发
+      emit('conversation/run-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-archive-run-1' });
+      await new Promise((r) => setTimeout(r, 100));
+      expect(pendingOf().has('user~rho1510')).toBe(false);
     } finally {
       await h.dispose();
+    }
+  }, 20_000);
+
+  // 现场回放（01a2346f 12-02）：整理轮跑完、digest committed，编排随 restart_shell
+  // 换代蒸发 → 新壳恢复面把整理轮跑了但无人收尾，compaction 直到 11 分钟超窗
+  // 才兜底落账。新壳 boot 自愈 = archiveAll → requestArchive → stale digest 回捞。
+  it('cr-1527 跨壳代收尾：上一代整理轮已 committed → 新壳 requestArchive 不投递整理轮、直接落边界 + 摘要行；digest 被本代消费后再请求走正常路径', async () => {
+    seedAgent('tau1527', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = 'user~tau1527';
+    const digestText = '上一代整理轮已提交的总结（编排未收尾）。';
+    // 第一代壳：超阈会话 + 整理轮跑了并 committed（真实工具链落账：tool-call + 结果行），编排未收尾即换代
+    const gen1 = await bootShellRows('tau1527');
+    try {
+      await seedBulkyConversation(gen1.ledger, uuid, 'tau1527', 6);
+      const reviewRun = 'run-archive-run-' + Date.now();
+      // 整理轮内 Agent 经 run_code 调 session_digest（程序化模式恒如此）：账本只落
+      // 子调用结果行（toolCallId 带 #N、subcall、name、自带 arguments），loop 的
+      // step/tool-call 行 name 是 run_code——直发 after-execute 复现该落账形
+      (gen1.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit('tool/after-execute', {
+        agentId: 'tau1527', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
+        name: 'session_digest', runCodeSubcall: true, args: { text: digestText },
+      }, { ok: true, output: { committed: true } });
+      await gen1.ledger.settleRun(uuid, ['tau1527'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'tau1527', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'ok');
+    } finally {
+      await gen1.dispose();
+    }
+    // 第二代壳：新实例（pending / digestCommits / lastCompactionAt 全空）
+    const seenRunIds: string[] = [];
+    const gen2 = await bootShellRows('tau1527', { seenRunIds });
+    try {
+      const dir = path.join(ROOT, 'agents', 'tau1527', 'sessions', uuid);
+      expect(readLedger(dir).rows.some((r) => (r as { type?: string }).type === 'compaction')).toBe(false);
+      await gen2.archive.requestArchive(uuid);
+      expect(seenRunIds).toEqual([]); // 不重跑整理轮
+      const after = readLedger(dir).rows;
+      const sumRow = after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined;
+      expect(sumRow?.content).toBe(digestText);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe(digestText);
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      // digest 已被本代消费（整理轮收束早于本代 compaction）→ 再次请求走正常路径：投递整理轮
+      await gen2.archive.requestArchive(uuid);
+      expect(seenRunIds).toHaveLength(1);
+    } finally {
+      await gen2.dispose();
     }
   }, 20_000);
 
