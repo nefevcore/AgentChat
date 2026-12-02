@@ -115,3 +115,20 @@ describe('cr-1319 B1a 本地行出生带键', () => {
     expect(agentTurn?.turnId).toBe('r1');
   });
 });
+
+// cr-1542 V5：前端忙态投递方式与后端 delivery 同词——Enter（busy）→ RPC 载荷
+// delivery:'queue'；Cmd/Ctrl+Enter → delivery:'steer'；空闲不带该键（后端缺省 queue）。
+describe('cr-1542 忙态 delivery 载荷', () => {
+  it('空闲发送不带 delivery；busy Enter → queue；busy mode:steer → steer', async () => {
+    delivered.length = 0;
+    const { feed, core } = await newChat();
+    core.sendMessage('空闲问');
+    expect(delivered.at(-1)).not.toHaveProperty('delivery');
+    feed.ensureById(DIALOG as never).streaming = true; // 模拟目标会话流式中
+    core.sendMessage('忙时排队问');
+    expect(delivered.at(-1)?.delivery).toBe('queue');
+    core.sendMessage('忙时插话问', undefined, { mode: 'steer' });
+    expect(delivered.at(-1)?.delivery).toBe('steer');
+    feed.ensureById(DIALOG as never).streaming = false;
+  });
+});

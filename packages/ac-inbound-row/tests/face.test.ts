@@ -155,25 +155,20 @@ describe('face 工具执行层', () => {
     expect(r.error).toContain('缺少 text');
   });
 
-  it('dispatch continue：lane/placement 正确传导（缺省 lane=next-turn）', async () => {
+  it('dispatch continue：delivery 正确传导（缺省 queue；显式 steer）——cr-1542', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
     const r = await exec.get('dispatch')!(null, { text: '补充', continue: 'c1' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(true);
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('dispatchContinue');
-    expect(call.a.lane).toBe('next-turn');
-    expect(call.a.placement).toBe('next-run');
+    expect(call.a.delivery).toBe('queue');
     expect(call.a.conversationId).toBe('c1');
     expect(call.a.inboundRequestId).toBe('R0');
-  });
-
-  it('dispatch：lane=next-step → placement 缺省 steer', async () => {
-    const svc = fakeSvc();
-    const { exec } = mountFace(svc);
-    await exec.get('dispatch')!(null, { text: 'x', continue: 'c1', lane: 'next-step' }, { meta: { inboundRequestId: 'R0' } });
-    const call = (svc._calls as Array<{ a: Record<string, unknown> }>)[0]!;
-    expect(call.a.placement).toBe('steer');
+    // 显式 steer（补充材料）
+    await exec.get('dispatch')!(null, { text: 'x', continue: 'c1', delivery: 'steer' }, { meta: { inboundRequestId: 'R1' } });
+    const call2 = (svc._calls as Array<{ a: Record<string, unknown> }>)[1]!;
+    expect(call2.a.delivery).toBe('steer');
   });
 
   it('dispatch new/pair → dispatchNew（带 template）', async () => {

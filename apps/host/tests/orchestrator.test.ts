@@ -409,7 +409,7 @@ describe('编排面（orchestrator——按需拉起触发链）', () => {
       // 投一封不可达信（alpha 无 hint）→ 落箱 + ensure 触发
       const res = await po.dispatch({
         uuid: 'x~y', requestId: 'r1', sender: 'beta', to: 'alpha',
-        kind: 'message', budget: 3, payload: { text: 'hi' },
+        kind: 'message', payload: { text: 'hi' },
       });
       expect(res[0]!.channel).toBe('outbox');
       await new Promise((r) => setTimeout(r, 50));

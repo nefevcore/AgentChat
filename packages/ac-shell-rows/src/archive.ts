@@ -419,7 +419,7 @@ export class ArchiveShellService extends Service {
         if (rf.end === undefined) inflight.add(run);
       }
       const conv = this.ctx.get('conversation', false) as
-        | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; origin?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; mechanism?: boolean; budget?: number; meta?: Record<string, unknown> }): Promise<unknown> }
+        | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; origin?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; delivery?: string; meta?: Record<string, unknown> }): Promise<unknown> }
         | undefined;
       // 请求注入行落账（压缩轮指令的 durable 面——run 上下文复读自带）
       await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {

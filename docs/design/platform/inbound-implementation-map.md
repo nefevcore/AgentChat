@@ -83,7 +83,7 @@
 | §2.2 换判定 Agent → 配对表不迁移 | `reload` 保留 `rt`（含 receptionConv），只换 cfg |
 | §5.2 每条消息恒过判定 run | 无路由缓存 / 无 TTL / 无确定性捷径 |
 | §5.2 判定输入含 pending 表 | `pendingSummary(rt.cfg.id)` 注入投递正文 |
-| §5.2 四维判定对应 deliver 语义 | `lane: 'next-step'\|'next-turn'` + `placement: 'steer'\|'next-run'` |
+| §5.2 四维判定对应 deliver 语义 | `delivery: 'steer'\|'queue'`（cr-1542 取代 lane/placement 两轴；缺省 queue） |
 | §7.1 通道行/配对表/outbound 在宿主 | `InboundService extends Service`（宿主行） |
 | §7.1 判定 run / 目标 run 在壳 | 行内不调 `agentLoop.run` / `spawnToTarget`（只投信封） |
 | §4.1 适配器是数据不是行 | `ac-im-qqbot` 零 cordis 依赖 |

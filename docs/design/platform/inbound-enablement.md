@@ -304,7 +304,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 |---|---|---|
 | 多条同来是并发还是串行？ | **串行**。同一会话有串行化门（`ConversationMachine.plan`）：空闲 → `run`（决策即占门），忙 → `queue`（inbox durable）或 `steer` | `packages/ac-shell-conversation/src/state.ts` `plan()` / `runStarted()` 断言「串行化门冲突」 |
 | 判定者会被多个 run 交错执行吗？ | **不会**。`busy` 同步置位，`plan` 与 `runStarted` 之间无并发缝 | 同上（代码注释与断言行） |
-| 既有保护有哪些？ | ① 串行化门（同会话一次一 run）② inbox durable 队列（busy 消息持久化，崩溃可恢复）③ `budget`（链式唤醒预算，user 直发重置满额）④ 判定输入预算（`PENDING_TABLE_LIMIT` + `TOTAL_CHARS_BUDGET` 40k）⑤ 归档阈值（长会话压缩） | `state.ts` / `ac-envelope-core` `budgetAfterReceive` / `service.ts` `receptionText` |
+| 既有保护有哪些？ | ① 串行化门（同会话一次一 run）② inbox durable 队列（busy 消息持久化，崩溃可恢复）③ 投递方式 `delivery`（cr-1542：silent 不唤起；防自激靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案，budget 已退役）④ 判定输入预算（`PENDING_TABLE_LIMIT` + `TOTAL_CHARS_BUDGET` 40k）⑤ 归档阈值（长会话压缩） | `state.ts` / `ac-shell-conversation` `deliveryOf` / `service.ts` `receptionText` |
 
 **结论**：并发控制已经存在且正确。「补缓冲」要补的不是并发，而是**决策次数与上下文增长**——N 条连发 = N 个串行判定 run = N 次决策 + 上下文逐轮累积 + 可能 N 次重复分派。
 
@@ -363,7 +363,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 - 合并窗口内到达的**单条**消息会延迟 ≤1.2 秒投递（代价换合并能力）。要即时可配 `mergeWindowMs: 0`。
 - 合并批次只有**一条终稿**（一次用户可见回复）——这是合并的目的；若判定者要为不同话题分别回复，应分别 dispatch 给 worker（各自回执各自回发）。
-- `steer` 形态（判定 run 进行中的补充材料）不走合并：它由壳侧 `next-step` 语义处理，合并层不介入。
+- `steer` 形态（判定 run 进行中的补充材料）不走合并：它由壳侧 `delivery:'steer'` 语义处理（cr-1542），合并层不介入。
 
 ### 9.6 缓冲的持久性边界（cr-1456）
 

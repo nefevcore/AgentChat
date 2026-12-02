@@ -100,8 +100,8 @@ async function dispose(fibers: Fiber[]): Promise<void> {
   }
 }
 
-function msg(uuid: string, requestId: string, text: string, sender = 'user', lane?: 'next-step' | 'next-turn', attachments?: unknown[]): Envelope {
-  return makeEnvelope({ uuid, requestId, sender, to: 'alpha', payload: { text, ...(lane !== undefined ? { lane } : {}), ...(attachments !== undefined ? { attachments } : {}) } });
+function msg(uuid: string, requestId: string, text: string, sender = 'user', delivery?: 'steer' | 'queue' | 'silent', attachments?: unknown[]): Envelope {
+  return makeEnvelope({ uuid, requestId, sender, to: 'alpha', payload: { text, ...(delivery !== undefined ? { delivery } : {}), ...(attachments !== undefined ? { attachments } : {}) } });
 }
 
 const UUID = 'u-conv-1';
@@ -358,37 +358,56 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-710：回环根因回归——唤醒许可取信封 budget（0 = 只落账）。旧实现
-  // 用机器内存预算（壳代起 3），子 Agent 回信每代重获满额 → 父⇄子自动
-  // 互答跨重启无限续跑（数据根 21:42–21:47 reply- 链实锤）。
-  it('agent 入站 budget=0：只落账不起 run（壳换代重放同款，零 LLM 调用）', async () => {
+  // cr-1542 V4：silent 话语便签——不开 run、不进 inbox、落发言行（role:agent，
+  // agent_id:sender——user 的便签在 UI 上显示为用户气泡，只是没触发回复）；
+  // 下次任意信触发的 run 复读得到它（historyMessagesFor）。
+  it('silent 话语：便签不开 run + 落发言行 + 下轮复读可见（零 LLM 调用直到下一信）', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
-    const first = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
     try {
-      const zero = makeEnvelope({ uuid: UUID, requestId: 'zero-hop', sender: 'kid1', to: 'alpha', budget: 0, payload: { text: '子 Agent 回信' } });
-      expect(await first.conv.receiveEnvelope(zero, { fresh: true })).toBe('ledger-only');
+      const note = makeEnvelope({ uuid: UUID, requestId: 'note-1', sender: 'user', to: 'alpha', payload: { text: '便签：记一下', delivery: 'silent' } });
+      expect(await conv.receiveEnvelope(note, { fresh: true })).toBe('ledger-only');
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
-      expect(rows.filter((r) => r.requestId === 'zero-hop')).toHaveLength(1);
-      expect(rows.some((r) => r.run !== undefined)).toBe(false);
+      const noteRow = rows.find((r) => r.requestId === 'note-1');
+      expect(noteRow?.role).toBe('agent');
+      expect(noteRow?.agent_id).toBe('user');
+      expect(rows.some((r) => r.run !== undefined)).toBe(false); // 无 run 行
+      expect(ctx.ledger.inboxRead(UUID, 'note-1')).toBeNull(); // 不进 inbox
       expect(chatMessages).toEqual([]); // 零 LLM 调用
-      // 预算之源（R-2）：user 直发 budget=0 也重置满额 → 照常起 run
-      const userZero = makeEnvelope({ uuid: UUID, requestId: 'user-zero', sender: 'user', to: 'alpha', budget: 0, payload: { text: '用户新消息' } });
-      expect(await first.conv.receiveEnvelope(userZero, { fresh: true })).toBe('settled');
+      // 幂等：同 requestId 重发不双写
+      expect(await conv.receiveEnvelope(note, { fresh: false })).toBe('deduped');
+      expect(rows.filter((r) => r.requestId === 'note-1')).toHaveLength(1);
+      // 下一封普通信触发 run：模型复读看到便签
+      await conv.receiveEnvelope(msg(UUID, 'after', '接着说'), { fresh: true });
+      expect(chatMessages).toHaveLength(1);
+      expect(JSON.stringify(chatMessages[0])).toContain('便签：记一下');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  // 旧信封 wire 容忍（cr-1542 §2.4）：inbox durable / 跨壳对端可能还是旧版——
+  // budget:0 → silent；lane:next-turn / placement:next-run → queue；lane:next-step → steer
+  it('旧信封容忍映射：budget:0 → silent 只落账；lane:next-turn → queue', async () => {
+    seedAgent('alpha');
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const legacy = { uuid: UUID, requestId: 'legacy-0', sender: 'kid1', to: 'alpha', kind: 'message' as const, budget: 0, payload: { text: '旧版只落账' } } as unknown as Envelope;
+      expect(await conv.receiveEnvelope(legacy, { fresh: true })).toBe('ledger-only');
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      expect(rows.filter((r) => r.requestId === 'legacy-0')).toHaveLength(1);
+      expect(rows.some((r) => r.run !== undefined)).toBe(false);
+      expect(chatMessages).toEqual([]);
+      // lane:next-turn（busy 时排队）——idle 时与缺省同：run
+      const legacyLane = { uuid: UUID, requestId: 'legacy-lane', sender: 'user', to: 'alpha', kind: 'message' as const, payload: { text: '旧版排队', lane: 'next-turn' } } as unknown as Envelope;
+      expect(await conv.receiveEnvelope(legacyLane, { fresh: true })).toBe('settled');
       expect(chatMessages).toHaveLength(1);
     } finally {
-      await dispose(first.fibers);
+      await dispose(fibers);
     }
-    // 换代（新 service 实例 = 旧实现的内存预算重置点）：同额度信封重放仍不唤醒
-    const second = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
-    try {
-      const replay = makeEnvelope({ uuid: UUID, requestId: 'zero-hop-2', sender: 'kid1', to: 'alpha', budget: 0, payload: { text: '回信重放' } });
-      expect(await second.conv.receiveEnvelope(replay, { fresh: true }, { recovered: true })).toBe('ledger-only');
-      expect(chatMessages).toHaveLength(1); // 无新增调用（仅上代 user run）
-    } finally {
-      await dispose(second.fibers);
-    }
-  }, 30_000);
+  }, 15_000);
 
   // cr-710：子 Agent 回信直投——在管子 id 不在宿主可达表，走邮局会拉起
   // 同 id 顶层幽灵身份；postReply 必须经 subagents 服务直投其 ipc。
@@ -413,14 +432,14 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // 回信目标 = 子 Agent 由 replyTo 指定（sender 是发起会话的用户——
       // 子 Agent 自来信已归「完成回执」，不再起 run，见下一用例）
       const out = await conv.receiveEnvelope(makeEnvelope({
-        uuid: UUID, requestId: 'kid-rep', sender: 'user', to: 'alpha', budget: 1,
+        uuid: UUID, requestId: 'kid-rep', sender: 'user', to: 'alpha', 
         replyTo: 'kid1',
         payload: { text: '发起会话消息', replyConversation: 'u-init' },
       }), { fresh: true });
       expect(out).toBe('settled');
       expect(deliveries).toHaveLength(1);
       expect(deliveries[0]).toMatchObject({
-        to: 'kid1', sender: 'alpha', requestId: 'reply-kid-rep', budget: 0,
+        to: 'kid1', sender: 'alpha', requestId: 'reply-kid-rep', 
         payload: { replyConversation: 'u-init' },
       });
     } finally {
@@ -450,7 +469,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     const INIT = 'u-init~alpha';
     try {
       const done = makeEnvelope({
-        uuid: PAIR, requestId: 'reply-sub-1', sender: 'kid1', to: 'alpha', budget: 1,
+        uuid: PAIR, requestId: 'reply-sub-1', sender: 'kid1', to: 'alpha', 
         payload: { text: '子 Agent 的结果正文', replyConversation: INIT },
       });
       expect(await conv.receiveEnvelope(done, { fresh: true })).toBe('ledger-only');
@@ -470,7 +489,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       expect(chatMessages).toHaveLength(1);
       // sync/waitMs 完成（无 replyConversation）：只落账，不二次通知
       const syncDone = makeEnvelope({
-        uuid: PAIR, requestId: 'reply-sub-2', sender: 'kid1', to: 'alpha', budget: 1,
+        uuid: PAIR, requestId: 'reply-sub-2', sender: 'kid1', to: 'alpha', 
         payload: { text: '同步结果' },
       });
       expect(await conv.receiveEnvelope(syncDone, { fresh: true })).toBe('ledger-only');
@@ -480,10 +499,11 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 30_000);
 
-  // cr-713：busy-steer 消息不落入站行——mid-run 到达的完成回执只以注入行
-  // 落账（run 轨迹真实到达位），不再「seq 错位排在 run 块之前 + 与注入行
-  // 同文双份」；重放按注入行/台账同键幂等。
-  it('完成回执 mid-run 到达（busy-steer）：无入站行、注入行单份在位、重放不重复', async () => {
+  // cr-713 → cr-1542：完成回执 mid-run 到达发起会话——转投通知按缺省 queue
+  // 排队（原 budget:1 + busy 缺省 steer = 注入行；现「唤醒一次」是 queue 缺省，
+  // 发起会话忙时独立续跑轮而非并入在途 run 当素材）。排队信不收信落账，
+  // 链跑消费点落行（cr-1119 真序）；重放按 requestId 幂等不二份。
+  it('完成回执 mid-run 到达（发起会话 busy）：转投排队 → 收束后独立续跑轮 → 落行单份、重放不重复', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -502,7 +522,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     const PAIR = 'alpha~kid1';
     const INIT = 'u-init~alpha';
     const done = makeEnvelope({
-      uuid: PAIR, requestId: 'reply-sub-9', sender: 'kid1', to: 'alpha', budget: 1,
+      uuid: PAIR, requestId: 'reply-sub-9', sender: 'kid1', to: 'alpha',
       payload: { text: 'mid-run 结果正文', replyConversation: INIT },
     });
     try {
@@ -510,31 +530,28 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       await new Promise((r) => setTimeout(r, 80)); // 占门 + runStarted 补登
       expect(conv.isBusy()).toBe(true);
       expect(await conv.receiveEnvelope(done, { fresh: true })).toBe('ledger-only');
+      // 转投通知已入发起会话队列（requestId = 回执派生键）
+      expect(conv.queue(INIT).map((t) => t.id)).toEqual(['subagent-done-reply-sub-9']);
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', INIT);
+      // 排队窗口不落账（cr-1119 真序）
+      expect(readLedger(dir).rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9')).toHaveLength(0);
       release();
       await first;
-      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', INIT);
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(conv.isBusy()).toBe(false);
       const { rows } = readLedger(dir);
-      // 无独立入站行：发起会话不出现 kid1 的非注入行（修复前 seq 错位行）
-      expect(rows.some((r) => r.agent_id === 'kid1')).toBe(false); // cr-974 v2：注入事件行无 agent_id
-      // 注入事件恰一条（type='inject'），携带回执派生 requestId（重放判重锚）
-      const inj = rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'inject');
-      expect(inj).toHaveLength(1);
-      expect(inj[0]).toMatchObject({ content: expect.stringContaining('mid-run 结果正文'), requestId: 'subagent-done-reply-sub-9' });
-      // 注入行落在 run 轨迹位（用户行之后、终稿行之前）——不在 run 块之前
-      const injAt = rows.findIndex((r) => (r as unknown as Record<string, unknown>).type === 'inject');
-      expect(injAt).toBeGreaterThan(rows.findIndex((r) => r.requestId === 'm1'));
-      expect(injAt).toBeLessThan(rows.findIndex((r) => r.requestId === 'reply-m1'));
-      // 轨迹单份（不双喂）：通知正文精确一份（mock 终稿回声含原文属正常回复，
-      // 不计入）——注入行进轨迹，无入站行复读
-      const notice = '[子 Agent kid1 完成]\nmid-run 结果正文';
-      const ledgerFace = ctx.get('ledger', false) as unknown as { historyMessagesFor(u: string): Array<{ content: string }> };
+      // 消费点落行恰一份，晚于占门 run 终稿；独立续跑轮终稿照常
+      const noticeRows = rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9');
+      expect(noticeRows).toHaveLength(1);
+      expect(noticeRows[0]).toMatchObject({ role: 'agent', agent_id: 'kid1', content: expect.stringContaining('mid-run 结果正文') });
+      expect(rows.indexOf(noticeRows[0]!)).toBeGreaterThan(rows.findIndex((r) => r.requestId === 'reply-m1'));
+      expect(rows.some((r) => r.run === 'run-subagent-done-reply-sub-9' && r.requestId === 'reply-subagent-done-reply-sub-9')).toBe(true);
       // 防自激引导（cr-1317）不进子 Agent 回执：子已退出、回信无处可回
+      const ledgerFace = ctx.get('ledger', false) as unknown as { historyMessagesFor(u: string): Array<{ content: string }> };
       expect(ledgerFace.historyMessagesFor(INIT).some((m) => m.content.includes('[引导 防自激]'))).toBe(false);
-      // cr-1101 wrapper：注入行回放统一包裹——按包裹形精确一份（不双喂）
-      expect(ledgerFace.historyMessagesFor(INIT).filter((m) => m.content === '<system-reminder>' + notice + '</system-reminder>')).toHaveLength(1);
-      // 重放（壳重启 inbox 重投）：注入行同键判重 → 不再唤醒、不二份
+      // 重放（壳重启 inbox 重投）：同键判重 → 不再唤醒、不二份
       expect(await conv.receiveEnvelope(done, { fresh: true }, { recovered: true })).toBe('ledger-only');
-      expect(readLedger(dir).rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'inject')).toHaveLength(1);
+      expect(readLedger(dir).rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9')).toHaveLength(1);
     } finally {
       release();
       await dispose(fibers);
@@ -576,8 +593,8 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     try {
       const first = conv.receiveEnvelope(msg(UUID, 'm1', '慢问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80)); // 占门 + runStarted 补登
-      // busy 窗口插话：machine.plan = steer → loop 注入 → inject-consumed 落账
-      const second = conv.receiveEnvelope(msg(UUID, 's1', '中途插话内容'), { fresh: true });
+      // busy 窗口插话（delivery:steer 显式声明，cr-1542）：machine.plan = steer → loop 注入 → inject-consumed 落账
+      const second = conv.receiveEnvelope(msg(UUID, 's1', '中途插话内容', 'user', 'steer'), { fresh: true });
       await second;
       release();
       await first;
@@ -596,15 +613,15 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 20_000);
 
-  it('busy 时入站 = steer 注入活跃 run（串行化门 + 主线 loop steer）', async () => {
+  it('busy 时入站 = steer 注入活跃 run（串行化门 + 主线 loop steer；delivery:steer 显式声明）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
       // 第一轮挂起（慢 mock——流不结束则 run 不收束）：用未决 promise 占住 machine
-      // 直接验证 machine 语义面：busy 时第二封信封 = steer
+      // 直接验证 machine 语义面：busy 时第二封 delivery:steer 信封 = steer
       const first = conv.receiveEnvelope(msg(UUID, 's1', '慢问题'), { fresh: true });
       // 同 tick 内投第二封（run 未收束——busy）
-      const second = conv.receiveEnvelope(msg(UUID, 's2', '插话'), { fresh: true });
+      const second = conv.receiveEnvelope(msg(UUID, 's2', '插话', 'user', 'steer'), { fresh: true });
       await Promise.all([first, second]);
       // 两封都处理完（第二封 busy 时段注入或排队——无死锁无丢信）
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
@@ -614,10 +631,10 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-575 队列产品面：busy + lane next-turn → 排队（QueueDock 数据面）；
-  // queue 快照 / steerQueued 注入（journal-inject 落账）/ removeQueued 删除
+  // cr-575 队列产品面 → cr-1542 delivery:queue：busy + queue → 排队（QueueDock
+  // 数据面）；queue 快照 / steerQueued 注入（journal-inject 落账）/ removeQueued 删除
   // cr-579：queue-changed 权威快照事件（入队/steer 出队/删除各发射点）
-  it('队列产品面：busy + next-turn 入队 → 快照 → steer 注入 / 删除 → 放行收束', async () => {
+  it('队列产品面：busy + delivery:queue 入队 → 快照 → steer 注入 / 删除 → 放行收束', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -630,8 +647,8 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       const first = conv.receiveEnvelope(msg(UUID, 'q1', '慢问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80)); // 占门 + runStarted 补登
       expect(conv.isBusy()).toBe(true);
-      // busy + next-turn → 排队（不驱动 run）
-      const queuedIn = makeEnvelope({ uuid: UUID, requestId: 'q2', sender: 'user', to: 'alpha', payload: { text: '排队消息A', lane: 'next-turn' } });
+      // busy + queue → 排队（不驱动 run）；V5 同款：缺省也是 queue
+      const queuedIn = makeEnvelope({ uuid: UUID, requestId: 'q2', sender: 'user', to: 'alpha', payload: { text: '排队消息A', delivery: 'queue' } });
       expect(await conv.receiveEnvelope(queuedIn, { fresh: true })).toBe('queued');
       // cr-579：入队点发射权威快照（主线四参序——handle = uuid~agent）
       expect(queueEvents.at(-1)).toEqual([UUID, UUID + '~alpha', [{ id: 'q2', preview: '排队消息A', sender: 'user', source: 'user', queuedAt: expect.any(Number) }]]);
@@ -644,7 +661,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // cr-579：steer 出队点发射（空队列快照）
       expect(queueEvents.at(-1)).toEqual([UUID, UUID + '~alpha', []]);
       // 再排一条验证删除（含 not-found / 重复删 false）
-      const queuedIn2 = makeEnvelope({ uuid: UUID, requestId: 'q3', sender: 'user', to: 'alpha', payload: { text: '排队消息B', lane: 'next-turn' } });
+      const queuedIn2 = makeEnvelope({ uuid: UUID, requestId: 'q3', sender: 'user', to: 'alpha', payload: { text: '排队消息B', delivery: 'queue' } });
       await conv.receiveEnvelope(queuedIn2, { fresh: true });
       expect(conv.removeQueued('q3')).toBe(true);
       expect(queueEvents.at(-1)![2]).toEqual([]); // 删除点发射（空快照）
@@ -985,8 +1002,8 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       const first = conv.receiveEnvelope(msg('conv-a', 'a1', '第一问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.runState()).toMatchObject({ busy: true, conversationId: 'conv-a', runId: 'run-a1' });
-      // 同会话第二封 next-turn 排队（busy → lane=next-turn 入队）
-      await conv.receiveEnvelope(msg('conv-a', 'a2', '第二问', 'user', 'next-turn'), { fresh: true });
+      // 同会话第二封 queue 排队（busy → delivery=queue 入队）
+      await conv.receiveEnvelope(msg('conv-a', 'a2', '第二问', 'user', 'queue'), { fresh: true });
       expect(conv.queue('conv-a')).toHaveLength(1);
       // 放行首 run → 收束 → 链跑拉起 a2 run（第二流挂起）
       gates[0]!.resolve();
@@ -1021,8 +1038,8 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       const first = conv.receiveEnvelope(msg('conv-b', 'a1', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       // 同会话两封 next-turn 依次排队：b1（将被做成死信——inbox 残迹被清）+ b2（合法）
-      await conv.receiveEnvelope(msg('conv-b', 'b1', '第一封', 'user', 'next-turn'), { fresh: true });
-      await conv.receiveEnvelope(msg('conv-b', 'b2', '第二封', 'user', 'next-turn'), { fresh: true });
+      await conv.receiveEnvelope(msg('conv-b', 'b1', '第一封', 'user', 'queue'), { fresh: true });
+      await conv.receiveEnvelope(msg('conv-b', 'b2', '第二封', 'user', 'queue'), { fresh: true });
       expect(conv.queue('conv-b')).toHaveLength(2);
       // b1 的 inbox 信封文件移除 = 死信形态（已被消费的残迹 / 无信封合成轮）
       fs.rmSync(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-b', 'inbox', 'b1.json'));
@@ -1054,7 +1071,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     try {
       const first = conv.receiveEnvelope(msg('conv-a', 'a1', '慢问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
-      await conv.receiveEnvelope(msg('conv-a', 'b1', '排队信', 'user', 'next-turn'), { fresh: true }); // 同会话排队
+      await conv.receiveEnvelope(msg('conv-a', 'b1', '排队信', 'user', 'queue'), { fresh: true }); // 同会话排队
       expect(conv.requestRestart('conv-a')).toBe(true); // 收束点将 break（restart 兑现）
       release();
       await first;
@@ -1580,7 +1597,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
   // 落账又是入站 message → 再拉一轮 run（实锤：活体账本同 requestId 的
   // 终稿行两行、后一行无 run 字段 = 自投回来那条）。
   it('replyTargetOf：sender 与回信目标分离，回自体 = null（回环防线）', () => {
-    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, budget: 3, to: 'alpha', payload: {} };
+    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf({ ...base, sender: 'user' }, 'alpha')).toBe('user');
     // 跨壳 agent 回信：信源即目标
     expect(replyTargetOf({ ...base, sender: 'beta' }, 'alpha')).toBe('beta');
@@ -1592,7 +1609,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
 
   // broadcast 抑制（cr-712 群扇出 / cr-1441 历史用法）——通用回信判据
   it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方）', () => {
-    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, budget: 3, to: 'alpha', payload: {} };
+    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: true } }, 'alpha')).toBeNull();
     // broadcast 优先于 replyTo（显式回程也不投——抑制是硬判据）
     expect(replyTargetOf({ ...base, sender: 'user', replyTo: 'beta', payload: { broadcast: true } }, 'alpha')).toBeNull();
@@ -1604,7 +1621,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
   //（恒 null，见 B 组用例），host 不再发信（receipt 删除），sender:'host' / 'event' 由
   // PostOffice 入口闸在投递面拒斥——收信面不再需要一张豁免名单。
   it('replyTargetOf：事件信封恒 null；话语信封 replyTo 覆盖优先照旧', () => {
-    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, budget: 3, to: 'alpha', payload: {} };
+    const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf(makeEventEnvelope({ uuid: 'c', requestId: 'r', to: 'alpha', origin: 'timer', text: '' }), 'alpha')).toBeNull();
     expect(replyTargetOf({ ...base, sender: 'beta', replyTo: 'admin' }, 'alpha')).toBe('admin');
   });
@@ -1767,7 +1784,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     const INIT = 'user~alpha';
     try {
       const done = makeEnvelope({
-        uuid: PAIR, requestId: 'reply-x1', sender: 'beta', to: 'alpha', budget: 1,
+        uuid: PAIR, requestId: 'reply-x1', sender: 'beta', to: 'alpha', 
         payload: { text: '跨壳终稿正文', replyConversation: INIT, completion: true },
       });
       expect(await conv.receiveEnvelope(done, { fresh: true })).toBe('ledger-only');
@@ -1799,7 +1816,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
     try {
       const task = makeEnvelope({
-        uuid: 'alpha~beta', requestId: 'task-x1', sender: 'beta', to: 'alpha', budget: 2,
+        uuid: 'alpha~beta', requestId: 'task-x1', sender: 'beta', to: 'alpha', 
         payload: { text: '反向委托任务', replyConversation: 'user~beta' },
       });
       expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
@@ -1820,7 +1837,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, address);
     try {
       const groupMsg = makeEnvelope({
-        uuid: 'g1~alpha', requestId: 'g-msg1', sender: 'gamma', to: 'alpha', budget: 3,
+        uuid: 'g1~alpha', requestId: 'g-msg1', sender: 'gamma', to: 'alpha', 
         payload: { text: '群消息', broadcast: true },
       });
       expect(await conv.receiveEnvelope(groupMsg, { fresh: true })).toBe('settled');
@@ -1846,7 +1863,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('连接超时'), undefined, undefined, address);
     try {
       const task = makeEnvelope({
-        uuid: 'alpha~beta', requestId: 'fail-x1', sender: 'beta', to: 'alpha', budget: 2,
+        uuid: 'alpha~beta', requestId: 'fail-x1', sender: 'beta', to: 'alpha', 
         payload: { text: '会失败的任务' },
       });
       expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
@@ -1875,7 +1892,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, address);
     try {
       const task = makeEnvelope({
-        uuid: 'alpha~beta', requestId: 'reply-u1', sender: 'beta', to: 'alpha', budget: 2,
+        uuid: 'alpha~beta', requestId: 'reply-u1', sender: 'beta', to: 'alpha', 
         replyTo: 'user',
         payload: { text: '跨壳任务（终稿回 user）' },
       });
@@ -1905,7 +1922,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     const SID = '0198b2c1-7a2e-7d1e-9f0a-d60000000001';
     try {
       const task = makeEnvelope({
-        uuid: SID, requestId: 'b6-u1', sender: 'user', to: 'alpha', budget: 2,
+        uuid: SID, requestId: 'b6-u1', sender: 'user', to: 'alpha', 
         payload: { text: 'singles 会话里的问题' },
       });
       expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
@@ -1946,13 +1963,13 @@ describe('cr-863 盘面会合第 3 步：interactionOpened 信封父侧拦截（
       try {
         // ① 本壳子：转交单源面（ledger-only，不进会话机）
         expect(await conv.receiveEnvelope(makeEnvelope({
-          uuid: 'alpha~kid-1', requestId: 'iopen-i1', sender: 'kid-1', to: 'alpha', kind: 'message', budget: 1,
+          uuid: 'alpha~kid-1', requestId: 'iopen-i1', sender: 'kid-1', to: 'alpha', kind: 'message', 
           payload: { interactionOpened: { record: { id: 'i-001' } }, text: 'x' },
         }), { fresh: true })).toBe('ledger-only');
         expect(seen).toEqual([{ childId: 'kid-1', interactionId: 'i-001' }]);
         // ② 非本壳子（peer 面）：登记代答桥，作为普通消息继续走会话机
         await conv.receiveEnvelope(makeEnvelope({
-          uuid: 'alpha~stranger', requestId: 'iopen-i2', sender: 'stranger', to: 'alpha', kind: 'message', budget: 1,
+          uuid: 'alpha~stranger', requestId: 'iopen-i2', sender: 'stranger', to: 'alpha', kind: 'message', 
           payload: { interactionOpened: { record: { id: 'i-002' } }, text: '对方提问' },
         }), { fresh: true });
         expect(seen).toHaveLength(1); // 未进子域单源面
@@ -1974,7 +1991,7 @@ describe('父侧代答（cr-736）：interactionReply 标记信封 → durableIn
         key: 'u-conv-1', kind: 'ask_questions', payload: { questions: [{ question: '怎么走？', options: ['A', 'B'] }] },
       });
       const outcome = await conv.receiveEnvelope(makeEnvelope({
-        uuid: 'u-conv-1', requestId: 'sub-answer-1', sender: 'papa', to: 'alpha', kind: 'message', budget: 0,
+        uuid: 'u-conv-1', requestId: 'sub-answer-1', sender: 'papa', to: 'alpha', kind: 'message', 
         payload: { interactionReply: { id: rec.id, answer: { answers: ['A'] } } },
       }), { fresh: true });
       expect(outcome).toBe('ledger-only');
@@ -2012,7 +2029,7 @@ describe('cr-1368 B4.2 per-session system 覆写（D1/cr-1363）', () => {
       const assembled = await conv.previewSystemPrompt(SID);
       expect(assembled).not.toContain('你是本次任务的执行者');
       const out = await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'b4-sys-2', sender: 'papa', to: 'alpha', kind: 'message', budget: 2,
+        uuid: SID, requestId: 'b4-sys-2', sender: 'papa', to: 'alpha', kind: 'message', 
         payload: { text: '执行任务' },
       }), { fresh: true });
       expect(out).toBe('settled');
@@ -2028,7 +2045,7 @@ describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
     const { fibers, conv } = await bootTree('alpha');
     try {
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r1', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r1', sender: 'user', to: 'alpha', kind: 'message', 
         payload: { text: '任务首信', replyConversation: 'u-origin~alpha', meta: { origin: 'task' } },
       }), { fresh: true });
       const unitFile = path.join(ROOT, 'agents', 'alpha', 'sessions', '0198b2c1-7a2e-7d1e-9f0a-b30000000001', 'session.json');
@@ -2037,7 +2054,7 @@ describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
       expect(unit.replyConversation).toBe('u-origin~alpha');
       // 幂等：第二封信（不同 origin）不覆盖首见固化值
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r2', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r2', sender: 'user', to: 'alpha', kind: 'message', 
         payload: { text: '第二封', meta: { origin: 'viewer' } },
       }), { fresh: true });
       expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('task');
@@ -2051,7 +2068,7 @@ describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
     const { fibers, conv } = await bootTree('alpha');
     try {
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000002', requestId: 'b3-r3', sender: 'alpha~beta', to: 'alpha', kind: 'message', budget: 1,
+        uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000002', requestId: 'b3-r3', sender: 'alpha~beta', to: 'alpha', kind: 'message', 
         payload: { text: '普通委托' },
       }), { fresh: true });
       expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', '0198b2c1-7a2e-7d1e-9f0a-b30000000002', 'session.json'))).toBe(false);
@@ -2068,7 +2085,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     try {
       const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000001';
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'c1377-m1', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'c1377-m1', sender: 'user', to: 'alpha', kind: 'message', 
         payload: { text: '归档整理轮', meta: { origin: 'archive' } },
       }), { fresh: true });
       expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'))).toBe(false);
@@ -2086,13 +2103,13 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     try {
       const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000002';
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'c1377-m2a', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'c1377-m2a', sender: 'user', to: 'alpha', kind: 'message', 
         payload: { text: '定时轮先到', meta: { origin: 'timer' } },
       }), { fresh: true });
       const unitFile = path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json');
       expect(fs.existsSync(unitFile)).toBe(false);
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'c1377-m2b', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'c1377-m2b', sender: 'user', to: 'alpha', kind: 'message', 
         payload: { text: '用户来了', meta: { origin: 'viewer' } },
       }), { fresh: true });
       expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('viewer');
@@ -2114,7 +2131,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
         if (request.agent === 'alpha') origins.push(request.origin);
       });
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'c1377-m3', sender: 'agent', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'c1377-m3', sender: 'agent', to: 'alpha', kind: 'message', 
         payload: { text: '委托轮' },
       }), { fresh: true });
       // 盘面 archive 非会话来由 → 不冒充；本轮无 meta.origin 且 sender=agent → 退本轮兜底 viewer
@@ -2130,14 +2147,14 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     try {
       const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000004';
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'c1377-k1', sender: 'user', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'c1377-k1', sender: 'user', to: 'alpha', kind: 'message', 
         payload: { text: '私聊' },
       }), { fresh: true });
       const header = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'messages.jsonl'), 'utf-8').split('\n')[0]) as { kind: string; participants: string[] };
       expect(header.kind).toBe('private');
       expect(header.participants).toEqual(['alpha', 'user']);
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: 'alpha~alpha', requestId: 'c1377-k2', sender: 'alpha', to: 'alpha', kind: 'message', budget: 1,
+        uuid: 'alpha~alpha', requestId: 'c1377-k2', sender: 'alpha', to: 'alpha', kind: 'message', 
         payload: { text: '自会话' },
       }), { fresh: true });
       const self = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~alpha', 'messages.jsonl'), 'utf-8').split('\n')[0]) as { kind: string };
@@ -2177,7 +2194,7 @@ describe('cr-1380 A1 会话级配置快照', () => {
       const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000002';
       conv.writeSessionSnapshot(SID, { tools: ['fs-tools'], model: 'openai/gpt-4o', system: '你是执行者', name: '子任务' });
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'a1-m1', sender: 'alpha', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'a1-m1', sender: 'alpha', to: 'alpha', kind: 'message', 
         payload: { text: '执行', meta: { origin: 'subagent' } },
       }), { fresh: true });
       const snap = conv.readSessionSnapshot(SID);
@@ -2193,7 +2210,7 @@ describe('cr-1380 A1 会话级配置快照', () => {
     try {
       const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000003';
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'b4-fix-1', sender: 'papa', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'b4-fix-1', sender: 'papa', to: 'alpha', kind: 'message', 
         payload: { text: '执行任务', meta: { origin: 'task', system: '你是本次任务的执行者' } },
       }), { fresh: true });
       expect(conv.readSessionSnapshot(SID)?.system).toBe('你是本次任务的执行者');
@@ -2211,7 +2228,7 @@ describe('cr-1380 A1 会话级配置快照', () => {
       const SID = '0198d2c1-7a2e-7d1e-9f0a-a10000000004';
       conv.writeSessionSnapshot(SID, { tools: ['fs-search'] }); // 收窄掉 math
       await conv.receiveEnvelope(makeEnvelope({
-        uuid: SID, requestId: 'a1-inv-1', sender: 'alpha', to: 'alpha', kind: 'message', budget: 1,
+        uuid: SID, requestId: 'a1-inv-1', sender: 'alpha', to: 'alpha', kind: 'message', 
         payload: { text: '执行', meta: { origin: 'subagent' } },
       }), { fresh: true });
       expect(chatTools.length).toBeGreaterThan(0);
@@ -2267,10 +2284,10 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
       const first = conv.receiveEnvelope(msg('conv-m', 'm1', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
-      // busy + next-turn 机制信 → 排队，不落账（修复点：修复前收信即落）
+      // busy + 事件（缺省 queue，cr-1542）→ 排队，不落账（修复点：修复前收信即落）
       const q = await conv.receiveEnvelope(makeEventEnvelope({
         uuid: 'conv-m', requestId: 'notify-1', to: 'alpha', origin: 'mechanism',
-        text: '宿主已重启完成（restart_host 已兑现）', payload: { lane: 'next-turn' },
+        text: '宿主已重启完成（restart_host 已兑现）',
       }), { fresh: true });
       expect(q).toBe('queued');
       expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-m')).rows
@@ -2308,9 +2325,9 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
       const first = conv.receiveEnvelope(msg('conv-u', 'u1', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
-      // busy + next-turn 用户信 → 排队，不落账（修复点：修复前收信即落——
+      // busy + queue 用户信 → 排队，不落账（修复点：修复前收信即落——
       // 行插在占门 run 步块中间，账本时序 ≠ 真实轮序）
-      const q = await conv.receiveEnvelope(makeEnvelope({ uuid: 'conv-u', requestId: 'u2', sender: 'user', to: 'alpha', payload: { text: '排队消息乙', lane: 'next-turn' } }), { fresh: true });
+      const q = await conv.receiveEnvelope(makeEnvelope({ uuid: 'conv-u', requestId: 'u2', sender: 'user', to: 'alpha', payload: { text: '排队消息乙', delivery: 'queue' } }), { fresh: true });
       expect(q).toBe('queued');
       expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-u')).rows
         .filter((r) => r.requestId === 'u2')).toHaveLength(0);
@@ -2437,7 +2454,9 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
     }
   }, 15_000);
 
-  it('事件 busy + next-turn → 排队 durable（inbox 存事件形）→ 链跑消费落 context 行（晚于占门终稿）', async () => {
+  // cr-1542 V3：事件信封 busy 时缺省 queue（原 steer 并入在途 run 当素材——
+  // §2.5 行为变更：timer / job / goal 等独立轮排队，不被当轮消化）
+  it('事件 busy 缺省 → queued（durable inbox 存事件形）→ 链跑消费落 context 行；delivery:steer → steered', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -2447,10 +2466,10 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
       const q = await conv.receiveEnvelope(makeEventEnvelope({
-        uuid: UUID, requestId: 'ev-q', to: 'alpha', origin: 'job', text: '任务完成回投', payload: { lane: 'next-turn' },
+        uuid: UUID, requestId: 'ev-q', to: 'alpha', origin: 'job', text: '任务完成回投',
       }), { fresh: true });
       expect(q).toBe('queued');
-      // durable：无 budget 位也入箱（§2.4 entersInbox 恒 true），存的是事件形
+      // durable：按 delivery 入箱（cr-1542 inboxWorthy），存的是事件形
       const stored = (ctx.get('ledger', false) as unknown as { inboxRead(u: string, id: string): unknown }).inboxRead(UUID, 'ev-q') as Record<string, unknown>;
       expect(stored).toMatchObject({ origin: 'job', text: '任务完成回投' });
       expect('sender' in stored).toBe(false);
@@ -2458,6 +2477,10 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       const queued = conv.queue(UUID);
       expect(queued.map((t) => t.source)).toEqual(['event']);
       expect(queued[0]?.sender).toBe('alpha');
+      // delivery:steer → 注入活跃 run（显式声明才是插话）
+      expect(await conv.receiveEnvelope(makeEventEnvelope({
+        uuid: UUID, requestId: 'ev-s', to: 'alpha', origin: 'job', text: '插一句素材', delivery: 'steer',
+      }), { fresh: true })).toBe('steered');
       release();
       await first;
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
@@ -2485,7 +2508,7 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       void first.conv.receiveEnvelope(msg(UUID, 'm1', '占门问'), { fresh: true }).catch(() => 'killed');
       await new Promise((r) => setTimeout(r, 80));
       expect(first.conv.isBusy()).toBe(true);
-      expect(await first.conv.receiveEnvelope(makeEventEnvelope({ uuid: UUID, requestId: 'ev-r', to: 'alpha', origin: 'goal', text: 'goal 轮', payload: { lane: 'next-turn' } }), { fresh: true })).toBe('queued');
+      expect(await first.conv.receiveEnvelope(makeEventEnvelope({ uuid: UUID, requestId: 'ev-r', to: 'alpha', origin: 'goal', text: 'goal 轮' }), { fresh: true })).toBe('queued');
     } finally {
       await dispose(first.fibers);
     }
@@ -2522,8 +2545,8 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
       ctx.on('loop/run-started', (req) => { started.push({ source: req.source, origin: req.origin, sender: req.sender, meta: req.meta }); });
       const out = await conv.deliver('alpha', 'job 完成回投', {
         origin: 'job', conversationId: UUID, requestId: 'dj-1',
-        // 以下话语位对事件无位——在场也不读（反证：budget 0 / notice / replyTo 都不改变事件语义）
-        sender: 'user', budget: 0, replyTo: 'user', notice: true,
+        // 以下话语位对事件无位——在场也不读（反证：notice / replyTo 都不改变事件语义）
+        sender: 'user', replyTo: 'user', notice: true,
         meta: { jobId: 'j-9' },
       });
       expect(out.kind).toBe('run');
@@ -2552,7 +2575,10 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
       expect(isEventEnvelope(frames[0])).toBe(true);
       expect(frames[0]).toMatchObject({ to: 'beta', uuid: 'alpha~beta', origin: 'archive', text: '整理唤醒', requestId: 'de-1' });
       expect('sender' in (frames[0] as object)).toBe(false);
-      expect('budget' in (frames[0] as object)).toBe(false);
+      // delivery 显式声明进本体字段（cr-1542）
+      const out2 = await conv.deliver('beta', '插话', { origin: 'timer', conversationId: 'alpha~beta', requestId: 'de-2', delivery: 'steer' });
+      expect(out2).toMatchObject({ kind: 'sent' });
+      expect(frames[1]).toMatchObject({ delivery: 'steer' });
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta'));
       expect(rows.find((r) => r.requestId === 'de-1')).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha', content: '整理唤醒' });
       expect(rows.some((r) => r.run !== undefined)).toBe(false);
@@ -2561,4 +2587,211 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
       await server.close();
     }
   }, 15_000);
+
+  // cr-1542 V4：silent 事件便签——不开 run、不进 inbox、落 context 行（source:event），
+  // 下次任意信触发的 run 复读得到它；幂等重发不双写
+  it('silent 事件：便签不开 run + 落 context 行 + 下轮复读可见 + 幂等', async () => {
+    seedAgent('alpha');
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const note = makeEventEnvelope({ uuid: UUID, requestId: 'ev-note', to: 'alpha', origin: 'timer', text: '到期提醒：该整理了', delivery: 'silent' });
+      expect(await conv.receiveEnvelope(note, { fresh: true })).toBe('ledger-only');
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      const noteRow = rows.find((r) => r.requestId === 'ev-note');
+      expect(noteRow).toMatchObject({ role: 'context', source: 'event', content: '到期提醒：该整理了' });
+      expect(rows.some((r) => r.run !== undefined)).toBe(false);
+      expect((ctx.get('ledger', false) as unknown as { inboxRead(u: string, id: string): unknown }).inboxRead(UUID, 'ev-note')).toBeNull();
+      expect(chatMessages).toEqual([]);
+      expect(await conv.receiveEnvelope(note, { fresh: false })).toBe('deduped');
+      expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows.filter((r) => r.requestId === 'ev-note')).toHaveLength(1);
+      await conv.receiveEnvelope(msg(UUID, 'after-ev', '来了'), { fresh: true });
+      expect(chatMessages).toHaveLength(1);
+      expect(JSON.stringify(chatMessages[0])).toContain('到期提醒：该整理了');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+});
+
+// ============================================================
+// cr-1543 合并消费：收束点批量出队——同组可合并条目一并进一个 run（N 条排队
+// = 1 次唤醒），不可合并的各起独立 run；死信跳过不丢批；inbound 复数键贯通。
+// ============================================================
+describe('cr-1543 合并消费（链跑批量出队）', () => {
+  const CONV = 'u-merge-1';
+
+  it('三条同组 user 排队信 → 收束后一个 run：三行都落、模型一次看到三条、runId = 首条', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const started: string[] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(conv.isBusy()).toBe(true);
+      for (const id of ['q1', 'q2', 'q3']) {
+        expect(await conv.receiveEnvelope(msg(CONV, id, '排队' + id, 'user', 'queue'), { fresh: true })).toBe('queued');
+      }
+      expect(conv.queue(CONV)).toHaveLength(3);
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(conv.isBusy()).toBe(false);
+      // 占门 run + 合并 run = 两次 LLM 调用（旧行为 = 1 + 3 = 4）
+      expect(chatMessages).toHaveLength(2);
+      // runId = 批首条 q1；q2/q3 不再各自起 run
+      expect(started).toEqual(['run-m0', 'run-q1']);
+      // 三行都在消费点落账（晚于占门终稿），且合并 run 的模型输入一次含三条
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', CONV));
+      for (const id of ['q1', 'q2', 'q3']) {
+        expect(rows.find((r) => r.requestId === id)).toMatchObject({ role: 'agent', agent_id: 'user', content: '排队' + id });
+      }
+      const mergedInput = JSON.stringify(chatMessages[1]);
+      for (const id of ['q1', 'q2', 'q3']) expect(mergedInput).toContain('排队' + id);
+      expect(conv.queue(CONV)).toHaveLength(0);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('user 与 agent 委托不混：user 两条 + agent 一条 → 两 run（user 批 + agent 独立）', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const started: string[] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      await conv.receiveEnvelope(msg(CONV, 'u1', '用户一', 'user', 'queue'), { fresh: true });
+      await conv.receiveEnvelope(msg(CONV, 'u2', '用户二', 'user', 'queue'), { fresh: true });
+      await conv.receiveEnvelope(msg(CONV, 'a1', '委托一', 'beta', 'queue'), { fresh: true });
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(chatMessages).toHaveLength(3); // 占门 + user 批（u1,u2）+ agent（a1）
+      expect(started).toEqual(['run-m0', 'run-u1', 'run-a1']);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('任务信封（带 replyConversation）各自独立成 run——完成回执只回带给的发起会话', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const started: string[] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      for (const id of ['t1', 't2']) {
+        await conv.receiveEnvelope(makeEnvelope({ uuid: CONV, requestId: id, sender: 'beta', to: 'alpha', payload: { text: '任务' + id, delivery: 'queue', replyConversation: 'u-init-' + id } }), { fresh: true });
+      }
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(started).toEqual(['run-m0', 'run-t1', 'run-t2']); // 不合并
+      expect(chatMessages).toHaveLength(3);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('死信在批前 / 批中：跳过不丢批——后续可合并条目照常一并进 run', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      for (const id of ['d1', 'q1', 'q2']) {
+        await conv.receiveEnvelope(msg(CONV, id, '排队' + id, 'user', 'queue'), { fresh: true });
+      }
+      // 队头 d1 做成死信（inbox 残迹移除——cr-685 形态）
+      fs.rmSync(path.join(ROOT, 'agents', 'alpha', 'sessions', CONV, 'inbox', 'd1.json'));
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      // 占门 + 合并批（q1,q2）= 两次调用；d1 无 run 轨迹
+      expect(chatMessages).toHaveLength(2);
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', CONV));
+      expect(rows.some((r) => r.run === 'run-d1')).toBe(false);
+      expect(rows.find((r) => r.requestId === 'q1')).toBeDefined();
+      expect(rows.find((r) => r.requestId === 'q2')).toBeDefined();
+      expect(conv.queue(CONV)).toHaveLength(0);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('inbound 分派事件合并：run meta 带 inboundRequestIds 复数键（配对表一次 run 绑 N 条）', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const metas: Array<Record<string, unknown> | undefined> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { meta?: Record<string, unknown> }) => { metas.push(req.meta); });
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      for (const id of ['ib-1', 'ib-2']) {
+        await conv.receiveEnvelope(makeEventEnvelope({
+          uuid: CONV, requestId: id, to: 'alpha', origin: 'inbound', text: 'IM 消息 ' + id,
+          payload: { meta: { inboundRequestId: 'pair-' + id } },
+        }), { fresh: true });
+      }
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(chatMessages).toHaveLength(2); // 占门 + 合并 run
+      expect(metas[1]).toMatchObject({ inboundRequestIds: ['pair-ib-1', 'pair-ib-2'] });
+      expect(metas[1]?.inboundRequestId).toBe('pair-ib-1'); // 单键保留（兼容读侧）
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('goal 轮（meta 带 goal-round 记账键）不合并——按轮计数不失准', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const started: string[] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      for (const [id, round] of [['g1', 1], ['g2', 2]] as const) {
+        await conv.receiveEnvelope(makeEventEnvelope({
+          uuid: CONV, requestId: id, to: 'alpha', origin: 'goal', text: 'goal 轮 ' + round,
+          payload: { meta: { 'goal-round': round } },
+        }), { fresh: true });
+      }
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(started).toEqual(['run-m0', 'run-g1', 'run-g2']);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
 });

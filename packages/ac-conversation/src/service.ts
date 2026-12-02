@@ -52,7 +52,6 @@ import type { LlmMessage } from 'ac-llm';
 import type { LoopRunResult, LoopSource } from 'ac-agent-loop';
 import type {
   ConversationDeliverOptions,
-  ConversationLane,
   ConversationOutcome,
   ConversationQueuedItem,
   ConversationRunInfo,
@@ -73,19 +72,6 @@ const MAX_AUTO_WAKES = 3;
  * 本常量仅作最后兜底——不承重身份判定。
  */
 const DEFAULT_SENDER = 'user';
-
-/** placement='next-run' 等待会话空闲的缺省上限（对齐 LLM 180s 超时兜底 + 余量） */
-const NEXT_RUN_TIMEOUT_MS = 190_000;
-
-/**
- * 机制 run（归档整理）阻塞时的 next-run 等待上限：整理 run 自有超时兜底
- * （ac-archive timeoutMs 缺省 10min：超时 abort + 强制归档，门必释放）+
- * 余量。缺省 190s 会让分钟级整理把用户消息"假性超时"顶掉（outcome
- * timeout = 消息不投递不入账）。
- */
-const MECHANISM_RUN_WAIT_MS = 660_000;
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * run 开跑前的信封替换形态（cr-295 群播重复投递修复）：投递方声明
@@ -350,9 +336,8 @@ export class ConversationService extends Service {
   /**
    * 投递一条入站消息（唯一入口；busy 决策点）。
    *   · 空闲 → 开新 run（经 ctx.router.send，事件面照常发射）
-   *   · 忙 + next-step + placement steer → ctx.agentLoop.steer 注入活跃 run
-   *   · 忙 + next-step + placement next-run → 等会话空闲后作为独立 run
-   *   · 忙 + next-turn → 入队，当前 run 结束后消费（MAX_AUTO_WAKES 预算）
+   *   · 忙 + delivery steer → ctx.agentLoop.steer 注入活跃 run（落空 → 入队）
+   *   · 忙 + delivery queue（缺省）→ 入队，当前 run 结束后消费（MAX_AUTO_WAKES 预算）
    * 投递错误（未知 Agent 等）由 router.send 原样抛出。
    */
   async deliver(
@@ -393,25 +378,25 @@ export class ConversationService extends Service {
         return { kind: 'deduped', handle };
       }
     }
-    const lane: ConversationLane = effOptions.lane ?? 'next-step';
+    const delivery = effOptions.delivery ?? 'queue';
     // M18 调试可见性：投递入口（谁 → 哪个会话 → 走向）
     const busy = this.runs.has(handle);
     this.ctx.logger.info(
-      '[conversation] deliver %C（conv=%C sender=%C/%C lane=%C %C）',
+      '[conversation] deliver %C（conv=%C sender=%C/%C delivery=%C %C）',
       agentId,
       conversationId,
       sender,
       source,
-      lane,
+      delivery,
       busy ? '会话忙' : '会话空闲',
     );
 
     if (this.runs.has(handle)) {
       // 机制 run（归档整理）拒 steer：其流式隐藏 + 回复不落盘（M20 三处
       // 不落盘），用户消息注入即"回复掉黑洞"（被计算后被丢弃）——一律
-      // 等空闲后作为独立用户 run 投递，回复可见可落盘
+      // 排队作为独立用户 run 投递，回复可见可落盘
       const mechanismBusy = isArchiveReviewRun(this.runs.get(handle)?.meta);
-      if (lane === 'next-turn') {
+      if (delivery === 'queue' || mechanismBusy) {
         this.turnsFor(handle).push({
           id: typeof effOptions.requestId === 'string' && effOptions.requestId
             ? 'req:' + effOptions.requestId
@@ -427,41 +412,38 @@ export class ConversationService extends Service {
         this.notifyQueue(agentId, conversationId, handle); // 排队 UI 权威快照
         return { kind: 'queued', handle };
       }
-      if (!mechanismBusy && (effOptions.placement ?? 'steer') === 'steer') {
-        //（唆使防御 notice 包装随 cr-1082 access 轴退役——档位比较无词可用，
-        // Agent 间消息恒直投；安全边界 = 沙箱轴 + 权限门）
-        const steerMessage = message;
-        if (this.ctx.agentLoop.steer(handle, steerMessage, { sender, source })) {
-          // 机制标记 run（归档整理等）不进上下文视图（M20：剔除点在入口
-          // 分流而非事后回滚——投影通道同款 meta 判定）
-          // steer 不经 router：广播本事件让持久化/视图投影方看到这条消息
-          this.ctx.emit(
-            'conversation/steered',
-            agentId,
-            steerMessage,
-            conversationId,
-            handle,
-            sender,
-            source,
-            effOptions.meta,
-          );
-          return { kind: 'steered', handle };
-        }
-        // steer 落空（活跃 run 收尾竞态 / 收束封口后迟到）→ 退化为
-        // next-run：等空闲后独立 run（D3：封口后回落——消息入账一次）
+      // delivery=steer（且非机制 run 阻塞）：注入活跃 run
+      //（唆使防御 notice 包装随 cr-1082 access 轴退役——档位比较无词可用，
+      // Agent 间消息恒直投；安全边界 = 沙箱轴 + 权限门）
+      const steerMessage = message;
+      if (this.ctx.agentLoop.steer(handle, steerMessage, { sender, source })) {
+        // steer 不经 router：广播本事件让持久化/视图投影方看到这条消息
+        this.ctx.emit(
+          'conversation/steered',
+          agentId,
+          steerMessage,
+          conversationId,
+          handle,
+          sender,
+          source,
+          effOptions.meta,
+        );
+        return { kind: 'steered', handle };
       }
-      // next-run：等会话空闲后作为独立 run（机制 run 阻塞时等待上限放宽
-      // 到整理超时兜底之上——归档整理可达分钟级）
-      const deadline =
-        Date.now() +
-        (effOptions.timeoutMs ?? (mechanismBusy ? MECHANISM_RUN_WAIT_MS : NEXT_RUN_TIMEOUT_MS));
-      while (this.runs.has(handle)) {
-        const idle = await this.waitIdle(handle, deadline - Date.now());
-        if (!idle) return { kind: 'timeout', handle };
-      }
-      // 等到空闲后独立开 run（非 steer 注入）：与下方空闲直达同形态——
-      // 上下文重派生可见投影行，信封投瘦通知（cr-295）
-      return this.startRun(agentId, conversationId, handle, slimForRun(message, effOptions), effOptions);
+      // steer 落空（活跃 run 收尾竞态 / 收束封口后迟到）→ 退化为排队
+      this.turnsFor(handle).push({
+        id: typeof effOptions.requestId === 'string' && effOptions.requestId
+          ? 'req:' + effOptions.requestId
+          : nextQueuedId(),
+        message,
+        sender,
+        source,
+        queuedAt: Date.now(),
+        ...(effOptions.wakeNotice !== undefined ? { wakeNotice: effOptions.wakeNotice } : {}),
+      });
+      this.persistQueue(handle);
+      this.notifyQueue(agentId, conversationId, handle);
+      return { kind: 'queued', handle };
     }
     return this.startRun(agentId, conversationId, handle, slimForRun(message, effOptions), effOptions);
   }
@@ -747,22 +729,11 @@ export class ConversationService extends Service {
     }
     return queue;
   }
-
-  /** 等待 handle 空闲（不中止它）；双拍确认覆盖"旧 run 刚清理、新 run 尚未注册"的间隙 */
-  private async waitIdle(handle: string, timeoutMs: number): Promise<boolean> {
-    const deadline = Date.now() + Math.max(0, timeoutMs);
-    while (this.runs.has(handle)) {
-      if (Date.now() >= deadline) return false;
-      await sleep(20);
-    }
-    await sleep(20);
-    return !this.runs.has(handle);
-  }
 }
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 会话状态机（ac-conversation 提供）：串行化门 + inbox 双队列 + steer/next-run placement */
+    /** 会话状态机（ac-conversation 提供）：串行化门 + 队列 + 投递方式 delivery（steer/queue） */
     conversation: ConversationService;
   }
 }

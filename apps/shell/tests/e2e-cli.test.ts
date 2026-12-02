@@ -29,9 +29,9 @@ async function cliTurn(
 ): Promise<string> {
   // ① 幂等准入（A2：acquire）
   const admitted = admission.admit(envelope.requestId);
-  // ② 投递决策（A4 双队列 + budget：许可随信封——本编排每轮为新信）
+  // ② 投递决策（A4 投递方式：本编排每轮为新信——缺省 queue）
   const plan = machine.plan({
-    kind: 'message', sender: envelope.sender, requestId: envelope.requestId, admitted, budget: 3,
+    kind: 'message', sender: envelope.sender, requestId: envelope.requestId, admitted, delivery: 'queue',
   });
   // ③ 落账（delivered 即 ack）
   await writer.deliver({

@@ -80,7 +80,7 @@
 |---|---|---|---|---|
 | 基座 | logger-console / config | cordis-logger / ac-config | 日志、配置（timer 基座不进壳树——裁决簿〈timer 归属〉） | 沿用 |
 | 账本会话 | ledger | ac-ledger | **账本**：messages.jsonl + journal + inbox 消费 + settlement + usage 自报（journal 计量 + 事件信） | **新增**（ac-session 机制改 per-agent 账本语义；吸收 usage-report） |
-| 账本会话 | conversation | ac-shell-conversation（`ac-conversation` 仅存契约/类型面） | 会话状态机：串行化门 + inbox 双队列（next-step / next-turn）+ 防自激 budget（信封携带）+ user 端点桩（激活仪式化，R-2）+ 信封面 → ctx.agentLoop 全量真身驱动（M8.2/cr-523：preview 侧 ac-shell-conversation 服务面落地；主线 router 的请求装配半边吸收进壳内；M8.4/cr-525：终稿回复恒投回 sender〔R-2 一次普通 send〕——user 终稿经邮局 local 通道回链 user 账本） | 改造 |
+| 账本会话 | conversation | ac-shell-conversation（`ac-conversation` 仅存契约/类型面） | 会话状态机：串行化门 + 投递方式 delivery 三值（steer 注入 / queue 队列 / silent 便签，cr-1542 取代 lane/placement/budget）+ user 端点桩（激活仪式化，R-2）+ 信封面 → ctx.agentLoop 全量真身驱动（M8.2/cr-523：preview 侧 ac-shell-conversation 服务面落地；主线 router 的请求装配半边吸收进壳内；M8.4/cr-525：终稿回复恒投回 sender〔R-2 一次普通 send〕——user 终稿经邮局 local 通道回链 user 账本） | 改造 |
 | 账本会话 | tools | ac-tools | 工具注册基座 + **授权门**（ac-auth-core 投影，每 run 前重读；M8.6/cr-527 preview 侧落地：gate.ts 伴生件——loop/before-run 投影缓存失效 + tool/before-execute MCP 服务器资产硬闸 fail-closed；「装了即可见」= 第一方行工具无第二闸〔声明面 = 行集引用，A7〕；children 物化快照域直读） | 改造（吸收 security-exec） |
 | 模型编排 | llm / llm-pool / agent-loop | ac-llm 族 / ac-agent-loop | 模型会话 + 连接池（凭据直读数据根，R-11 ③）+ ReAct 编排 | 沿用 |
 | 装配链 | persona / system-prompt / memory | ac-persona 等 | 装配链（persona 身份数据只读；memory 经验数据本壳写） | 沿用 |
@@ -102,7 +102,7 @@
 
 | 纯库 | 内容 | 消费方 |
 |---|---|---|
-| ac-envelope-core | 信封 schema + requestId 去重 + budget 语义 + 确认状态机（协议规格 A）；ipc 长度前缀帧（B2，或并入 ac-ws-protocol 扩展） | post-office / conversation / ws-bridge |
+| ac-envelope-core | 信封 schema + requestId 去重 + 投递方式 delivery 词表（cr-1542）+ 确认状态机（协议规格 A）；ipc 长度前缀帧（B2，或并入 ac-ws-protocol 扩展） | post-office / conversation / ws-bridge |
 | ac-fingerprint-core | Merkle 内容树 + 规范化 + 子指纹（R-7）——两形态同根断言的物理载体 | guardian verify 节拍（宿主）+ 壳 boot stdout 自报 |
 | ac-auth-core | 授权投影算法（授权草稿 C） | 壳 tools 门（每 run 前重读现算） |
 | ac-agents-core | AgentConfig 契约 owning + 词汇纯函数（tierOf / toolModeOf / resolveToolNames / narrowToolsByMode / displayNameOf）+ settingsOf 纯函数化 + agents/&lt;id&gt;/ 树直读 + children 嵌套解析（R-6 直读第四层）+ agent.patch 迁移链（cr-1036）+ 行内 config 迁移链（cr-1037：声明聚合 + 执行语义 + legacy 门槛） | 壳 run 前重读（装配链 / 门 / subagent）+ 宿主编辑面词汇共用 + boot 惰性迁移 |

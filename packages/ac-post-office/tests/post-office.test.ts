@@ -19,13 +19,12 @@ const ROOT = path.join('sandbox', 'test-po-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-function msg(init: Partial<Pick<Envelope, 'uuid' | 'requestId' | 'sender' | 'to' | 'budget' | 'kind'>> & { text?: string } = {}): Envelope {
+function msg(init: Partial<Pick<Envelope, 'uuid' | 'requestId' | 'sender' | 'to' | 'kind'>> & { text?: string } = {}): Envelope {
   return makeEnvelope({
     uuid: init.uuid ?? 'user~alpha',
     requestId: init.requestId ?? 'rq',
     sender: init.sender ?? 'user',
     to: init.to ?? 'alpha',
-    ...(init.budget !== undefined ? { budget: init.budget } : {}),
     ...(init.kind !== undefined ? { kind: init.kind } : {}),
     payload: { text: init.text ?? 'hi' },
   });
@@ -498,7 +497,7 @@ describe('cr-1520 A3/A4 dispatch 入口闸与 listen 形检', () => {
 
   it('dispatch 拒 host 的任何 kind（cr-1520 批 E：receipt 过渡放行随 receipt 词退役——宿主回执归服务帧 response）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
-    await expect(po.dispatch(msg({ sender: 'host', kind: 'grant', budget: 0, to: 'alpha', requestId: 'rc-host' }))).rejects.toThrow(/入口闸拒绝.*sender/);
+    await expect(po.dispatch(msg({ sender: 'host', kind: 'grant', to: 'alpha', requestId: 'rc-host' }))).rejects.toThrow(/入口闸拒绝.*sender/);
     await po.close();
   });
 

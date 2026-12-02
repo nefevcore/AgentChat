@@ -26,6 +26,7 @@ import { listAgentIds, readAgentConfig, isPresetId, materializedChildIds } from 
 import { pairIncludes, isAgentIdentity } from 'ac-conv-keys'; // 端点谓词/键词法单源（cr-1238 B3——isAgentIdentity 本体迁键库）
 import { respondersOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1366 单源）
 import { pairKey, takeUnread, clearUnread } from 'ac-core-utils';
+import type { Delivery } from 'ac-envelope-core';
 import { registerOpsFace, runningOf, DEFAULT_CATALOG_FILE, type FaceOpsDeps } from './face-ops.ts';
 import {
   avatarPathOf,
@@ -117,7 +118,7 @@ interface SessionMetaRow {
 export interface WebApiDeps {
   /** user 壳桩（R-2——deliver 的投递执行体） */
   user: {
-    send(agentId: string, text: string, options?: { uuid?: string; requestId?: string; model?: string; lane?: 'next-step' | 'next-turn'; placement?: 'steer' | 'next-run'; attachments?: LedgerAttachment[] }): Promise<{ uuid: string; dispatched: unknown[] }>;
+    send(agentId: string, text: string, options?: { uuid?: string; requestId?: string; model?: string; delivery?: Delivery; attachments?: LedgerAttachment[] }): Promise<{ uuid: string; dispatched: unknown[] }>;
   };
   /** 数据根（历史读 / agents 直读锚点） */
   dataRoot: string;
@@ -206,8 +207,8 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         // 主线 message 形态：string | {role, content, attachments}——preview 首版
         // 收 string 与对象 content 字段（前端 composeContent 产物）；顶层
         // attachments 旁路 cr-1278 补齐（此前恒缺省——V3 重写丢账）。
-        // lane/placement 白名单窄化后随信透传（cr-575——
-        // 忙态决策归壳侧 ConversationMachine，busy 时 next-turn 排队/steer 注入）。
+        // 投递方式 delivery 白名单窄化后随信透传（cr-1542 取代 lane/placement——
+        // 忙态决策归壳侧 ConversationMachine：queue 排队 / steer 注入 / silent 便签）。
         const raw = p.message;
         const text = typeof raw === 'string' ? raw
           : typeof raw === 'object' && raw !== null && typeof (raw as Record<string, unknown>).content === 'string'
@@ -226,12 +227,10 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         // UserStub 每次新签发 uuid，直答会话碎化成一次性 uuid 会话（Agent 页发
         // 送即蒸发，历史恒空）。
         const conversationId = optStr(p.conversationId) ?? pairKey('user', agentId);
-        // 忙态投递方式（cr-575 队列产品化）：白名单窄化后随信透传——
-        // 前端运行中 Enter = lane next-turn（QueueDock 排队面），显式 steer = 注入
-        const laneRaw = optStr(p.lane);
-        const lane = laneRaw === 'next-step' || laneRaw === 'next-turn' ? laneRaw : undefined;
-        const placementRaw = optStr(p.placement);
-        const placement = placementRaw === 'steer' || placementRaw === 'next-run' ? placementRaw : undefined;
+        // 忙态投递方式（cr-1542）：白名单窄化后随信透传——
+        // 前端运行中 Enter = queue（QueueDock 排队面），显式 steer = 注入
+        const deliveryRaw = optStr(p.delivery);
+        const delivery = deliveryRaw === 'steer' || deliveryRaw === 'queue' || deliveryRaw === 'silent' ? deliveryRaw : undefined;
         // 会话级模型覆盖合并点（cr-565；主线 web-api deliver 同构 P6/D4）：
         // 显式入参优先（single 会话前端随消息带 ctx.model——临时换模不回写），
         // 缺省查 conv-settings（conversationId 已归一——cr-1059 前此处自算对桶键）。
@@ -243,8 +242,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
           uuid: conversationId,
           ...(requestId !== undefined ? { requestId } : {}),
           ...(model !== undefined ? { model } : {}),
-          ...(lane !== undefined ? { lane } : {}),
-          ...(placement !== undefined ? { placement } : {}),
+          ...(delivery !== undefined ? { delivery } : {}),
           ...(attachments !== undefined ? { attachments } : {}),
         });
         // 前端对返回值无消费（fire-and-forget + 超时容错）；返回主线程一形状

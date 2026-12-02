@@ -1,22 +1,18 @@
 // ============================================================
 // state.ts —— 会话状态机（M3.4；D2/D4 语义平移）
 //
-// 串行化门（handle）：单参与者串行——busy 时入站走 inbox 双队列；
-// 双队列（A4）：next-step = steer 注入活跃 run；next-turn = 跨 run 队列；
-// budget 消费（M1.1；cr-710 改信封权威）：唤醒许可由**信封携带的 budget**
-// 逐跳裁决（协议 A1/F-8/D2：类 TTL/hop-count，0 = 只落账）；机器不自持
-// 计数器——per-conversation 内存计数在壳换代/restart/idle 收割后归零，
-// agent↔agent 互答可跨壳代无限续跑（子 Agent 场景实锤）。
-// user 端点桩（R-2）：预算之源——收信重置满额在 budgetAfterReceive 单源。
+// 串行化门（handle）：单参与者串行——busy 时入站按投递方式（delivery，
+// cr-1542）分流：steer = 注入活跃 run 的下一个步边界（落空转队列）；
+// queue = 跨 run 队列（turnQueue，QueueDock 可拔出 / 删）；silent = 只落账
+// 不进 inbox。投递方式由**信封携带**（发信方声明意图、收方状态机决策）——
+// 机器不自持计数：per-conversation 内存态在壳换代/restart/idle 收割后归零，
+// 信封位才是跨代稳定的承重字段。防自激预算 budget 已退役（cr-1542）：
+// 真实靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案。
 // ============================================================
 
-/** 入站消息走向（消费时机分类——与信封 kind 正交，A4） */
-export type Lane = 'next-step' | 'next-turn';
+import type { Delivery } from 'ac-envelope-core';
 
-/** busy 时 next-step 的投放策略 */
-export type Placement = 'steer' | 'next-run';
-
-/** next-turn 队列条目（排队 UI 数据面 + 链跑消费双载体；steer 注入以 preview 为原文） */
+/** queue 队列条目（排队 UI 数据面 + 链跑消费双载体；steer 注入以 preview 为原文） */
 export interface QueuedTurn {
   requestId: string;
   /** 会话键（排队时已知——队列快照按会话过滤 / steer 寻址用） */
@@ -24,7 +20,7 @@ export interface QueuedTurn {
   /** 消息预览（steer 注入与 UI 展示的原文载体） */
   preview: string;
   sender: string;
-  /** 来源词（user / agent——展示面） */
+  /** 来源词（user / agent / event——展示面） */
   source?: string;
   queuedAt: number;
 }
@@ -40,10 +36,10 @@ export interface ConversationState {
 
 /** 投递决策结果（deliver 的纯计算半边——IO 归调用方） */
 export type DeliverPlan =
-  | { action: 'run'; budgetAfter: number }
-  | { action: 'steer'; runId: string; budgetAfter: number }
-  | { action: 'queue'; lane: Lane; budgetAfter: number }
-  | { action: 'ledger-only'; reason: 'budget-exhausted' | 'control' | 'child-completion' }
+  | { action: 'run' }
+  | { action: 'steer'; runId: string }
+  | { action: 'queue' }
+  | { action: 'ledger-only'; reason: 'silent' | 'control' | 'child-completion' }
   | { action: 'deduped' };
 
 /** 会话机（纯状态——无 IO；持久化经 ledger writer 由调用方接线） */
@@ -68,30 +64,27 @@ export class ConversationMachine {
 
   /**
    * 入站投递决策（决策点 = 门，M8.2 并发缝修复）：
-   *   · grant / revoke 控制面 → ledger-only（不进 inbox，A4；receipt 词随 cr-1520 批 E 退役）
-   *   · budget = 0 → ledger-only（只落账不激活；事件信封不受此判——它没有
-   *     budget，节律归因果机器，cr-1520 B2）
-   *   · user 直发 → run/steer/queue（预算重置满额——调用方经
-   *     budgetAfterReceive 传入，见 service.receiveEnvelope）
-   *   · busy → steer（next-step）或 queue（next-turn）；空闲 → run
-   * budget 恒取**信封携带值**（cr-710）：机器不自持计数器——内存态随壳
-   * 换代归零会让互答链每代重获满额（子 Agent 回信链无限续跑实锤）。
+   *   · deduped（admitted=false）→ 不落账不激活
+   *   · delivery='silent' → ledger-only（不开 run、不进 inbox——它等的是
+   *     「任意下一封信」触发的 run，复读靠 historyFor；cr-1542 §2.3）
+   *   · grant / revoke 控制面 → ledger-only（A4）
+   *   · idle → run（占门）
+   *   · busy + steer → steer（落空 → 调用方转 turnQueue，cr-627/cr-746 语义不变）
+   *   · busy + queue → queue（turnQueue 入队）
    * run 决策即占门（busy 同步置位——plan 与 runStarted 之间的 await
    * 窗口无并发缝；两封并发入站恒一 run 一 steer/queue）。
    */
   plan(input: {
-    /** 'event' = 事件信封（cr-1520）：无 sender / budget——不走控制面与预算位判 ledger-only */
+    /** 'event' = 事件信封（cr-1520）：无 sender——不走控制面判 ledger-only */
     kind: 'message' | 'grant' | 'revoke' | 'event';
     /** 发送方端点（话语信封）；事件信封无发送方——队列快照位由调用方填目标端点 */
     sender: string;
     requestId: string;
     admitted: boolean;
-    /** 收信后的剩余自动唤醒预算（budgetAfterReceive 单源；user 已重置满额）；
-     *  事件信封传 1 占位（排队 / steer 的许可值，不参与衰减） */
-    budget: number;
-    lane?: Lane;
-    placement?: Placement;
-    /** 会话键 + 预览（next-turn 入队时随行——队列快照/steer 数据面） */
+    /** 投递方式（cr-1542；调用方传解析后的值——话语 payload.delivery / 事件
+     *  本体字段，缺省 queue） */
+    delivery: Delivery;
+    /** 会话键 + 预览（queue 入队时随行——队列快照/steer 数据面） */
     conversationId?: string;
     preview?: string;
     source?: string;
@@ -100,14 +93,9 @@ export class ConversationMachine {
     if (input.kind !== 'message' && input.kind !== 'event') {
       return { action: 'ledger-only', reason: 'control' };
     }
-    if (input.kind !== 'event' && input.budget <= 0) return { action: 'ledger-only', reason: 'budget-exhausted' };
+    if (input.delivery === 'silent') return { action: 'ledger-only', reason: 'silent' };
     if (this.busy) {
-      const lane = input.lane ?? 'next-step';
-      if (lane === 'next-step') {
-        const placement = input.placement ?? 'steer';
-        if (placement === 'steer') return { action: 'steer', runId: this.currentRun!, budgetAfter: input.budget };
-        return { action: 'queue', lane: 'next-turn', budgetAfter: input.budget };
-      }
+      if (input.delivery === 'steer') return { action: 'steer', runId: this.currentRun! };
       this.turnQueue.push({
         requestId: input.requestId,
         ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}),
@@ -116,11 +104,11 @@ export class ConversationMachine {
         ...(input.source !== undefined ? { source: input.source } : {}),
         queuedAt: Date.now(),
       });
-      return { action: 'queue', lane: 'next-turn', budgetAfter: input.budget };
+      return { action: 'queue' };
     }
     this.busy = true; // 决策即占门（同步）；runId 由调用方随后 runStarted 补登
     this.currentRun = null;
-    return { action: 'run', budgetAfter: input.budget };
+    return { action: 'run' };
   }
 
   /** run 开始（runId 补登——busy 已在 plan 决策点置位；直调方未过 plan
@@ -133,21 +121,11 @@ export class ConversationMachine {
     this.currentRun = runId;
   }
 
-  /**
-   * run 收束：清门 + 队列有货 → 下轮 run 信号。预算不在此扣减（cr-710：
-   * 唤醒许可已随信封逐跳裁决——plan 的 budget 才是承重字段；此处再扣会
-   * 把同一封的许可扣两次）。返回 queued 项（消费下一 turn——conversationId
-   * 随行：单机多会话队列的取信寻址键，cr-627）或 null（空闲）。
-   */
-  runSettled(): { requestId: string; conversationId?: string } | null {
+  /** run 收束：清门；队列有货 → true（下轮 run 信号，取件归 takeBatch）。 */
+  runSettled(): boolean {
     this.busy = false;
     this.currentRun = null;
-    const next = this.turnQueue.shift();
-    if (next === undefined) return null;
-    return {
-      requestId: next.requestId,
-      ...(next.conversationId !== undefined ? { conversationId: next.conversationId } : {}),
-    };
+    return this.turnQueue.length > 0;
   }
 
   /**
@@ -161,7 +139,7 @@ export class ConversationMachine {
     this.currentRun = null;
   }
 
-  // —— next-turn 队列读写（排队 UI 数据面——主线 queue/removeQueued/steerQueued 同语义） ——
+  // —— queue 队列读写（排队 UI 数据面——主线 queue/removeQueued/steerQueued 同语义） ——
 
   /** 排队快照（id = requestId；conversationId 给定时按会话过滤） */
   queued(conversationId?: string): Array<{ id: string; preview: string; sender: string; queuedAt: number; source?: string; conversationId?: string }> {
@@ -198,15 +176,14 @@ export class ConversationMachine {
     this.turnQueue.splice(Math.min(index, this.turnQueue.length), 0, item);
   }
 
-  /** 队首出队（cr-688 唤醒面）：与 runSettled 的 shift 同源但不烧预算、
-   * 不依赖收束链——非链跑消费者的唤醒专用。 */
-  takeQueueHead(): QueuedTurn | null {
-    return this.turnQueue.shift() ?? null;
+  /** 清空队列（死信出队——cr-1543 批量取信的伴生面；可跑条目走 removeQueued 逐条） */
+  drainQueue(): void {
+    this.turnQueue.length = 0;
   }
 
   /**
-   * 补入队尾（cr-627）：busy 期 steer 决策落空（活跃 run 属其他会话——
-   * 单机串行化门多会话并发常态）的信封转投 next-turn 队列，当前 run
+   * 补入队尾（cr-627）：busy 期 steer 决策落空（活跃 run 已收束封口——
+   * per-门 busy 判定与注入窗口之间的缝）的信封转投 queue 队列，当前 run
    * 收束点链跑消费。与 plan 入队同形（queuedAt = now）。
    */
   requeue(item: Omit<QueuedTurn, 'queuedAt'>): void {

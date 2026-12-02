@@ -1,33 +1,30 @@
 // ============================================================
-// ac-envelope-core 全字段单测（M1.1 验收）：schema 校验 / 工厂 /
-// 幂等准入（cr-250 语义）/ budget 状态机 / 确认状态机（A2）/ inbox 边界（A4）
+// ac-envelope-core 全字段单测（M1.1 验收）：schema 校验 / 工厂 / 投递方式
+// delivery 词表（cr-1542）/ 幂等准入（cr-250 语义）/ 确认状态机（A2）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
-  validateEnvelope, makeEnvelope, DEFAULT_BUDGET,
+  validateEnvelope, makeEnvelope,
   isEventEnvelope, isValidEndpointId, makeEventEnvelope, validateEventEnvelope,
   type Envelope,
 } from '../src/envelope.ts';
 import { AdmissionGate, ADMISSION_MAX } from '../src/admission.ts';
-import {
-  entersInbox, isBudgetSource, budgetAfterReceive, consumedByAutoWake,
-} from '../src/budget.ts';
 import { EnvelopeTracker, shouldResend, RESEND_TIMEOUT_MS } from '../src/confirm.ts';
 
 const base = { uuid: 'u1', requestId: 'r1', sender: 'user', to: 'agent-a' };
 
 describe('schema：makeEnvelope 与 validateEnvelope', () => {
-  it('工厂缺省化：kind=message / budget=3（MAX_AUTO_WAKES 同源）/ payload=null', () => {
+  it('工厂缺省化：kind=message / 无 budget 位（cr-1542 退役）/ payload=null', () => {
     const env = makeEnvelope(base);
     expect(env.kind).toBe('message');
-    expect(env.budget).toBe(DEFAULT_BUDGET);
+    expect('budget' in env).toBe(false);
     expect(env.hop).toBeUndefined();
     expect(env.payload).toBeNull();
     expect(validateEnvelope(env)).toEqual([]);
   });
 
   it('全字段合法信封零问题', () => {
-    const env = makeEnvelope({ ...base, kind: 'grant', budget: 0, hop: 2, payload: { f: 'x' } });
+    const env = makeEnvelope({ ...base, kind: 'grant', hop: 2, payload: { f: 'x' } });
     expect(validateEnvelope(env)).toEqual([]);
   });
 
@@ -37,13 +34,9 @@ describe('schema：makeEnvelope 与 validateEnvelope', () => {
     expect(fields).toEqual(['uuid', 'requestId', 'sender', 'to']);
   });
 
-  it('未知 kind / 非整数 budget / 负 budget / 非法 hop 各报其位', () => {
+  it('未知 kind / 非法 hop 各报其位', () => {
     const bad1 = { ...makeEnvelope(base), kind: 'shout' as Envelope['kind'] };
     expect(validateEnvelope(bad1).map((i) => i.field)).toEqual(['kind']);
-    const bad2 = { ...makeEnvelope(base), budget: 1.5 };
-    expect(validateEnvelope(bad2).map((i) => i.field)).toEqual(['budget']);
-    const bad3 = { ...makeEnvelope(base), budget: -1 };
-    expect(validateEnvelope(bad3).map((i) => i.field)).toEqual(['budget']);
     const bad4 = { ...makeEnvelope(base), hop: -2 };
     expect(validateEnvelope(bad4).map((i) => i.field)).toEqual(['hop']);
     // cr-626 提权档位（cr-1082 后 wire 容忍）：两历史词过、非法词拦
@@ -81,8 +74,8 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
   });
 
   it('host 发任何 kind 一律拒（cr-1520 批 E：receipt 过渡放行随 receipt 词退役——宿主回执归服务帧 response）', () => {
-    expect(validateEnvelope(msg('host', { kind: 'grant', budget: 0 })).map((i) => i.field)).toEqual(['sender']);
-    expect(validateEnvelope(msg('host', { kind: 'revoke', budget: 0 })).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEnvelope(msg('host', { kind: 'grant' })).map((i) => i.field)).toEqual(['sender']);
+    expect(validateEnvelope(msg('host', { kind: 'revoke' })).map((i) => i.field)).toEqual(['sender']);
   });
 
   it('isEventEnvelope：origin 在场且 sender 缺席；makeEventEnvelope 不带 sender 键', () => {
@@ -104,6 +97,16 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
     expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'host', origin: 'timer', text: '' })).map((i) => i.field)).toEqual(['to']);
     expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'archive', task: '', text: '' })).map((i) => i.field)).toEqual(['task']);
     expect(validateEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: 1 } as never).map((i) => i.field)).toEqual(['text']);
+  });
+
+  it('delivery 本体字段（cr-1542）：三值合法 / 缺席合法 / 非法词报其位；工厂只在声明时写入', () => {
+    for (const delivery of ['steer', 'queue', 'silent'] as const) {
+      const ev = makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'agent-a', origin: 'timer', text: '', delivery });
+      expect(ev.delivery).toBe(delivery);
+      expect(validateEventEnvelope(ev)).toEqual([]);
+    }
+    expect('delivery' in makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: '' })).toBe(false);
+    expect(validateEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: '', delivery: 'later' } as never).map((i) => i.field)).toEqual(['delivery']);
   });
 });
 
@@ -139,29 +142,6 @@ describe('admission：requestId 幂等准入（cr-250 语义）', () => {
     expect(ADMISSION_MAX).toBe(200);
   });
 });
-
-describe('budget：防自激预算（A1 + A4）', () => {
-  it('user 是预算之源：直发重置满额 3', () => {
-    expect(isBudgetSource('user')).toBe(true);
-    expect(isBudgetSource('agent-a')).toBe(false);
-    expect(budgetAfterReceive(0, 'user')).toBe(3);
-    expect(budgetAfterReceive(1, 'user')).toBe(3);
-  });
-  it('非 user 直发预算不变；自动唤醒 -1 至下限 0', () => {
-    expect(budgetAfterReceive(2, 'agent-b')).toBe(2);
-    expect(consumedByAutoWake(3)).toBe(2);
-    expect(consumedByAutoWake(1)).toBe(0);
-    expect(consumedByAutoWake(0)).toBe(0);
-  });
-  it('inbox 边界（A4）：grant / revoke / budget=0 不入队', () => kindBudgetCases());
-});
-
-function kindBudgetCases() {
-  expect(entersInbox('message', 1)).toBe(true);
-  expect(entersInbox('message', 0)).toBe(false);
-  expect(entersInbox('grant', 3)).toBe(false);
-  expect(entersInbox('revoke', 3)).toBe(false);
-}
 
 describe('confirm：确认状态机（A2 落账即确认）', () => {
   it('正常推进：acquire → delivered → acked → settled', () => {

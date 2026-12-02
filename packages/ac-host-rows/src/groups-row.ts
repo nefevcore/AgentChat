@@ -313,7 +313,7 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
             // broadcast 标记（cr-1291 群刷屏根修——对齐壳侧 GroupShim.send）：
             // 收信方终稿只落自己成员流、不回投发送方（replyTargetOf 切断 R-2）。
             // 缺标记时群回复被当 1v1 回信回投发送方——Agent 成员互答链式唤起
-            // 刷屏（41+ run/2min 雪崩靠 budget 衰减才止血）。
+            // 刷屏（41+ run/2min 雪崩——成员流各自独立 run，无跨成员衰减）。
             payload: { text: content, broadcast: true, ...(attachments !== undefined ? { attachments } : {}) },
           }));
           triggered.push(member);

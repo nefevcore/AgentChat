@@ -132,7 +132,7 @@ export class DreamController {
     this.pending.set(agentId, now);
     try {
       // cr-1520 C13：整理轮 = 事件（origin:'dream'——成因由信封本体承载，不再经
-      // meta.origin / mechanism 标记转手；sender / source / budget 随类型分离删除）
+      // meta.origin / mechanism 标记转手；sender / source 随类型分离删除）
       await conv.deliver(agentId, this.promptOf(entries, state), {
         origin: 'dream',
         conversationId: agentId + '~' + agentId, // 自会话：不打扰任何用户线程

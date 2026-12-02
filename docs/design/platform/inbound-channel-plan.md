@@ -285,12 +285,12 @@ approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs �
 判定输入（宿主侧装配进投递）：pending 表（哪些分派在飞、各落哪个
 会话）+ 近期路由摘要。判定 run 内可调 conversations 工具补读会话
 近况。判定空间四维，对应 deliver 现成语义（ConversationDeliverOptions
-的 lane/placement）：
+的 delivery——cr-1542 取代 lane/placement）：
 
 | 判定 | 场景 | 落点 |
 |---|---|---|
-| 补充材料 | 「这文件是昨晚改的版本」（pending 任务追加说明） | continue + lane=next-step, placement=steer（注入活跃 run） |
-| 同目标新任务 | 文件任务在跑，又来一个文件任务 | continue + lane=next-turn（run 结束后消费） |
+| 补充材料 | 「这文件是昨晚改的版本」（pending 任务追加说明） | continue + delivery=steer（注入活跃 run） |
+| 同目标新任务 | 文件任务在跑，又来一个文件任务 | continue + delivery=queue（run 结束后消费；缺省） |
 | 异目标新任务 | 文件在跑，来「帮我看下今天新闻」 | new/其他会话，独立 conversationId 立即开 run |
 | 窗口对话 | 闲聊 / 元指令 / ack | 判定 run 终稿直接回（零 dispatch） |
 
@@ -304,7 +304,7 @@ cr-1121 先例——壳侧零通道依赖调用）：
 
 | 工具 | 参数 | 行内执行 |
 |---|---|---|
-| dispatch | {continue: conversationId} / {new: agentId, template?, title?} / {pair: agentId}，text | 三闸（§6.2）→ `new` 形态**复用 `subagent(target:)` 的 spawnToTarget 链**（铸 uuid + `session.register` 登记 + deliver 带 `origin:'task'` + 递归闸，cr-1368/1396 已落地——行内执行体不另写会话创建）；`continue` 形态 = `subagent send` 四模式映射到 DeliverOptions（lane/placement 由判定给出）。两形态投递 meta 均带 `inboundRequestId`（§4.2 绑定键）→ 配对登记 → 返回受理凭据 {requestId, conversationId}（非阻塞） |
+| dispatch | {continue: conversationId} / {new: agentId, template?, title?} / {pair: agentId}，text | 三闸（§6.2）→ `new` 形态**复用 `subagent(target:)` 的 spawnToTarget 链**（铸 uuid + `session.register` 登记 + deliver 带 `origin:'task'` + 递归闸，cr-1368/1396 已落地——行内执行体不另写会话创建）；`continue` 形态 = `subagent send` 四模式映射到 DeliverOptions（delivery 由判定给出）。两形态投递 meta 均带 `inboundRequestId`（§4.2 绑定键）→ 配对登记 → 返回受理凭据 {requestId, conversationId}（非阻塞） |
 | conversations | （读面） | roster 摘要 + 各会话近况预览；token 预算硬上限（对齐 Claude Code subagent descriptions 15k 预算纪律——供给面超限即告警） |
 | reply | text | 锚定触发本 run 的入站来源：执行体取本 run 投递链 requestId → 配对表反查来源三元组 → 路由发送。无 channel 参数（防跨源误发）。本 run 无入站来源则拒绝 |
 | notify | text, channel? | 显式指定通道收件人（恒白名单成员）；channel 缺省查该会话最近入站来源 |

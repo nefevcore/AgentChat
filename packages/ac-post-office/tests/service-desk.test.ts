@@ -82,7 +82,7 @@ describe('cr-1175 服务帧通道', () => {
     po.registerLocal('stub-endpoint', async (env) => ({ ack: env.requestId, fresh: true }));
     const c = await connect(po);
     const dispatched = await c.send(makeEnvelope({
-      uuid: 'u-mix', requestId: 'rq-mix', sender: 'a', to: 'stub-endpoint', kind: 'message', budget: 0, payload: { text: 'hi' },
+      uuid: 'u-mix', requestId: 'rq-mix', sender: 'a', to: 'stub-endpoint', kind: 'message', payload: { text: 'hi' },
     })) as { dispatched: Array<{ channel: string; to: string }> };
     expect(dispatched.dispatched[0]).toMatchObject({ channel: 'local', to: 'stub-endpoint' });
     const ack = await c.serviceCall('host.restart', {});

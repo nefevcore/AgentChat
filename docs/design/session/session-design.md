@@ -365,17 +365,24 @@ zstd 帧串接/硬链接原子发布（Windows 主场，tmp+rename 已够）；c
 > **话语 vs 事件（cr-1520 信封分形，2026-12-02）**：平台投递有两类，类型层分开——
 > **话语 `Envelope`**：某端点对某端点说的（用户发言 / Agent 委托 / 终稿回信 / user 作答迟到回投），
 > `sender` 受硬闸（`user` / `@<group>` / agent id；`PostOffice.dispatch` 入口 `validateEnvelope` 拒
-> host / event / 含 ~ / 空），受防自激预算约束，可回信（`replyTo ?? sender`）。
+> host / event / 含 ~ / 空），可回信（`replyTo ?? sender`）。
 > **事件 `EventEnvelope`**：因果机器在某会话里点火（timer / job / goal / archive / inbound 分派 /
 > plugin 续跑 / 「已重启」注入 / dream 整理轮 / 迟到通知）——**没有 sender**（它不是谁说的）、
-> **没有 budget**（节律归各因果机器）、**没有 replyTo**（`replyTargetOf` 恒 null → 零 postReply）；
+> **没有 replyTo**（`replyTargetOf` 恒 null → 零 postReply）；
+> **投递方式 `delivery`（cr-1542，2026-12-03）**：两类信封各带一个三值字段——话语住 `payload.delivery`，
+> 事件住本体字段 `delivery`；缺省 `queue`。**steer** = 唤起，活跃 run 的下一个步边界注入（无活跃 run
+> 则开新轮，落空转队列）；**queue** = 唤起，本轮收束后的新 run（turnQueue 条目，QueueDock 可拔出 / 删）；
+> **silent** = 不唤起，只落账（话语落发言行 / 事件落 context 行），下次任意 run 复读。取代话语侧
+> `lane` + `placement` 两轴与防自激预算 `budget`（后者名存实亡——真实靴带 = replyTargetOf 自回环
+> 判定 + completion 标记 + 引导文案）。事件 busy 缺省由 steer 改 queue（timer / job / goal 等独立轮排队，
+> 不再被当轮消化——修正非回归）。实施计划：platform/envelope-delivery-plan.md。
 > 判别 = `origin` 在场且 `sender` 缺席（`isEventEnvelope` 单源）。消费面（壳 `receiveEnvelope`）
 > 按类型分流：事件落 context+event 行（无说话人）、`source='event'` + `origin` 直通 `LoopRunRequest`、
 > inbox 恒 durable、名册 `[agentId, to]`。此前机制信往 `sender` 塞词（host / event / 凑对端 / 凑 target）
 > 是伪造族根因（cr-1177 / 1244 / 1441 / 1517 / 1518 事故谱）——类型分离后无槽可塞。
 > 发信面：走 `conversation.deliver(..., { origin })` 的点由壳合成事件信封；直投邮局的点用 `makeEventEnvelope`。
 > 实施计划与核实记录：platform/envelope-dichotomy-plan.md。
-串行化门 handle = `runAddress(agent, conversationId)`：同一会话同一 Agent 至多一个 run；忙时 steer 注入 / next-run 等闲 / next-turn 链跑（MAX_AUTO_WAKES=3 防自激）。
+串行化门 handle = `runAddress(agent, conversationId)`：同一会话同一 Agent 至多一个 run；忙时按 delivery 分流——steer 注入 / queue 链跑（silent 不进门）。
 
 > **投递幂等与 durable steer（cr-250，2026-10-05）**：`deliver` 带 `requestId` 时按下沉水位短路（`.deliver-seen.json` FIFO 200 跨重启，deduped outcome——多端重试不重复入账）；
 > busy steer stash **即落盘**（`steer-stash-*.jsonl` + fsync），消费/drop/兜底三清理点剔行，启动恢复重投（经标准 deliver，失败回落留痕；机制标记/event 行跳过）。

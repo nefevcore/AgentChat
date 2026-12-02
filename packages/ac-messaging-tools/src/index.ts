@@ -3,7 +3,7 @@
 //
 // src 轨道映射（agent-tools 七件，地图 §3.2）：
 //   send_agent      → ctx.conversation.deliver(sender:'agent')——
-//                     串行化门/steer 注入/next-run 链跑全由会话状态机
+//                     串行化门/steer 注入/queue 链跑全由会话状态机
 //                     承担（ADR-1）；wait=true = 等独立 run 拿回复
 //   send_group      → ctx.group.send（可选能力：群行未装时报错）
 //   list_agents     → ctx.agents.list（Agent 是数据）
@@ -386,17 +386,18 @@ export function apply(ctx: Context) {
         // 对端的话 user（修 a⇄b 桶视角颠倒）
         const session = ctx.get('session');
         const history = session ? await session.history(convKey, { viewer: to }) : undefined;
-        // 投递语义（2026-09-23 收敛）：wait=false 默认 steer（忙时注入活跃
-        // run，受理即返回）；wait=true = placement next-run（等对端独立
-        // run）+ 限时语法糖——超时即返回引导说明，**不中断对方**（不透传
+        // 投递语义（2026-09-23 收敛 → cr-1542 delivery 单轴）：wait=false =
+        // delivery steer（忙时注入活跃 run，受理即返回——事件缺省改 queue 后
+        // 须显式声明保现状）；wait=true = delivery queue（等对端独立 run）+
+        // 限时语法糖——超时即返回引导说明，**不中断对方**（不透传
         // signal：对端 run 由对端域的钟管辖，发起方不跨域代管）。
         const waitMs = args.wait === true ? Math.max(0, Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : WAIT_TIMEOUT_MS) : 0;
         const outcomeP = ctx.conversation.deliver(to, message, {
           sender: from,
           source: 'agent',
           conversationId: convKey,
+          delivery: args.wait === true ? 'queue' : 'steer',
           ...(history && history.length > 0 ? { history } : {}),
-          ...(args.wait === true ? { placement: 'next-run' } : {}),
           // 完成回执的发起会话键（cr-712）：跨壳投递时随信封携带——对端
           // 终稿回信据此转投发起会话（cr-711 同语义），不唤醒对桶互答。
           // 壳内自投（to=self）不携带：发起会话 = 对桶本身。

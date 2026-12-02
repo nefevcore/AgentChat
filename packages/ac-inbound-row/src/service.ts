@@ -914,12 +914,15 @@ export class InboundService extends Service {
       // 走 EventEnvelope；判定终稿的消费者是宿主终稿捕获（配对表命中 → outbound
       // 回发用户），事件无回信面（replyTargetOf 恒 null）——cr-1441/1517/1518 在
       // sender 位贴的三块胶布（host / broadcast / event）随类型分离一并撤除。
+      // delivery:steer（cr-1542 §1.2）：判定会话并批——busy 时新 IM 消息注入在途
+      // 判定 run 当素材，而非排队再起一轮（原缺省 steer，事件缺省改 queue 后须显式）。
       await this.po.dispatch(makeEventEnvelope({
         uuid: receptionConv,
         requestId: 'inbound-' + issueRequestId(),
         to: cfg.receptionAgentId,
         origin: 'inbound',
         text,
+        delivery: 'steer',
         payload: {
           // cr-1460：图片多模态直挂（判定者直接看到图，不必也不能靠 read_image 读
           // exports——那是持久化域读写双禁）。壳侧 attachmentsOf → 账本行 →
@@ -1219,12 +1222,14 @@ export class InboundService extends Service {
       out.text,
     ].join('\n');
     try {
+      // delivery:steer（cr-1542 §1.2）：digest 并批可接受（判定会话 busy 时并入）
       await this.po.dispatch(makeEventEnvelope({
         uuid: rt.receptionConv,
         requestId: 'inbound-digest-' + issueRequestId(),
         to: rt.cfg.receptionAgentId,
         origin: 'inbound',
         text: mode === 'always' ? alwaysText : explicitText,
+        delivery: 'steer',
         payload: {
           meta: {
             inboundRequestId: out.requestId,
@@ -1540,11 +1545,13 @@ export class InboundService extends Service {
       return;
     }
     try {
+      // delivery:steer（cr-1542 §1.2）：升级通知并入在途判定 run
       await this.po.dispatch(makeEventEnvelope({
         uuid: rt.receptionConv,
         requestId: 'inbound-digest-' + issueRequestId(),
         to: rt.cfg.receptionAgentId,
         origin: 'inbound',
+        delivery: 'steer',
         text: [
           '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 reply。',
           '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
@@ -2063,8 +2070,8 @@ export class InboundService extends Service {
     inboundRequestId: string;
     conversationId: string;
     text: string;
-    lane: 'next-step' | 'next-turn';
-    placement: 'steer' | 'next-run';
+    /** 投递方式（cr-1542）：steer 并入活跃 pending / queue 排队独立轮 */
+    delivery: 'steer' | 'queue';
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId + '（可能已过期）' };
@@ -2099,11 +2106,11 @@ export class InboundService extends Service {
     // 活跃 pending 上随主同生共死。此前不传 mergedInto：孤儿 pending 永挂
     // 到 pendingTimeoutMs 超时（实测：三次复测的 steer 条目 runId 未绑、
     // 目标 run 早已 run-end，条目仍 pending）。
-    const steerHost = input.placement === 'steer' ? this.table.byConversation(input.conversationId) : undefined;
-    if (input.placement === 'steer' && steerHost === undefined) {
+    const steerHost = input.delivery === 'steer' ? this.table.byConversation(input.conversationId) : undefined;
+    if (input.delivery === 'steer' && steerHost === undefined) {
       // steer 无主（目标会话无活跃 pending）：注入会进「无主活跃 run」——
-      // 终稿无配对锚，用户收不到回发。显式告知判定者换 next-turn。
-      return { ok: false, error: '目标会话 ' + input.conversationId.slice(0, 14) + ' 无活跃 pending（无并入主）——steer 形态不可用，请改用 lane=next-turn（排队新轮）或 dispatch new' };
+      // 终稿无配对锚，用户收不到回发。显式告知判定者换 queue。
+      return { ok: false, error: '目标会话 ' + input.conversationId.slice(0, 14) + ' 无活跃 pending（无并入主）——steer 形态不可用，请改用 delivery=queue（排队新轮）或 dispatch new' };
     }
     this.table.register({
       requestId,
@@ -2112,7 +2119,7 @@ export class InboundService extends Service {
       ...(steerHost !== undefined && steerHost.requestId !== input.inboundRequestId
         ? { mergedInto: steerHost.requestId } : {}),
       timeoutMs: rt.cfg.pendingTimeoutMs,
-      dispatchNote: '判定分派（' + input.lane + (steerHost !== undefined ? ' · steer 并入 ' + steerHost.requestId.slice(0, 12) : '') + '）',
+      dispatchNote: '判定分派（' + input.delivery + (steerHost !== undefined ? ' · 并入 ' + steerHost.requestId.slice(0, 12) : '') + '）',
     });
     this.persist();
     try {
@@ -2129,17 +2136,14 @@ export class InboundService extends Service {
         to: target,
         origin: 'inbound',
         text: input.text,
-        payload: {
-          lane: input.lane,
-          placement: input.placement,
-          meta: { inboundRequestId: requestId },
-        },
+        delivery: input.delivery,
+        payload: { meta: { inboundRequestId: requestId } },
       }));
     } catch (err: unknown) {
       return { ok: false, error: '投递失败：' + (err instanceof Error ? err.message : String(err)) };
     }
     this.ctx.logger.info('[inbound] 分派：' + input.inboundRequestId + ' → ' + requestId + '@' + input.conversationId);
-    return { ok: true, result: { requestId, conversationId: input.conversationId, lane: input.lane, placement: input.placement } };
+    return { ok: true, result: { requestId, conversationId: input.conversationId, delivery: input.delivery } };
   }
 
   /**

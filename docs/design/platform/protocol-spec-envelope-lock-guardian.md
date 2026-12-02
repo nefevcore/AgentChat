@@ -1,7 +1,7 @@
 # 协议规格 · 信封 / 锁 / 监护（工程规格草稿）
 
 > 性质：协议规格现行事实源——信封 / 锁 / 监护三节的工程规格；`packages/ac-envelope-core` 各文件按章回引本档。
-> 状态：现行 · cr-419 2026-10-14 立稿，2026-10-15 补 A4（inbox 边界）与 F-8（budget 链式语义），cr-528 钉监护三参数，cr-1130 D 节重写（监护信令离 stdio——承接 shell-protocol-off-stdio-plan）。
+> 状态：现行 · cr-419 2026-10-14 立稿，2026-10-15 补 A4（inbox 边界）与 F-8（budget 链式语义），cr-528 钉监护三参数，cr-1130 D 节重写（监护信令离 stdio——承接 shell-protocol-off-stdio-plan），cr-1542 2026-12-03 A1/A4 改写为投递方式 delivery（steer/queue/silent 取代 budget 与 lane/placement 两轴，F-8 撤销——实施计划见 platform/envelope-delivery-plan.md）。
 > 读者：实现或审计信封投递 / activation 锁 / 宿主监护信号的人。
 >
 > 依据：per-agent 档案 D2/D4（投递原语与行协议）、R-1/R-3（uuid 签发与确认）、R-7（指纹）、R-4（授权信）；
@@ -34,13 +34,15 @@ interface Envelope {
   //   message = 普通发言 / 任务信 / 终稿回复（回复不是特殊事件，R-2）
   //   grant/revoke = 授权状态变更信（域外唯一动作类，R-4/D3 修订）
   //   receipt = 观察回执（指纹 + 快照对位，R-7 五步闭环步 4）
-  budget: number;        // 防自激预算：收到本信后至多可自动唤醒 run 的次数（D2：类 TTL）
-  //   语义：每次自动唤醒 -1，0 = 不再触发 run（只落账不激活，不入 inbox——A4）；
-  //   user 直发消息不减 budget（user 是预算之源）。缺省 = MAX_AUTO_WAKES 同源值 3
-  //   （现状常量语义平移）。◐ 链式传播待钉（F-8）：配额挂 uuid 因果链而非信封
-  //   独立——若每跳新配额，agent↔agent 互答循环每封都合法，防自激失效
+  // —— 投递方式（cr-1542；话语住 payload.delivery，事件信封住本体字段 delivery）——
+  // type Delivery = 'steer' | 'queue' | 'silent'：发信方声明「这封信以什么形态进入
+  // 会话」，收方状态机决策。steer = 唤起，活跃 run 的下一个步边界注入（无活跃 run
+  // 则开新轮），不可撤销；queue = 唤起，本轮收束后的新 run（turnQueue 条目，可拔出
+  // 转 steer / 可删）；silent = 不唤起，只落账，下次任意 run 复读。缺省 queue。
+  // 防自激预算 budget 已退役（名存实亡——真实靴带 = replyTargetOf 自回环判定 +
+  // completion 标记 + 引导文案；原 budget=0「只落账」用法被 silent 吸收）。
   hop?: number;          // 邮局中继跳数（直投 = 0；每经一次发件箱滞留中继 +1）——诊断用，
-  //   不参与裁决（budget 才是防自激的承重字段）
+  //   不参与裁决
   payload: unknown;      // 按 kind 分型：message = 行协议消息体；grant = 授权变更单；
   //                        receipt = 指纹 + 快照元数据
 }
@@ -78,14 +80,13 @@ sender 名册成员判定；机制域端点（host/@ 群地址）首见 defer �
 
 ## A4. inbox 边界（消费面定义，2026-10-15 补）
 
-inbox = **会触发 run 的信**的排队面（双队列语义承接现状：next-step = steer 注入
-活跃 run；next-turn = 跨 run 队列）。分类维度 = 消费时机（何时消费），与信封
-kind（是什么信）正交——**不设更多队列类型**。不进 inbox 的信：
+inbox = **会触发 run 的信**的排队面（cr-1542 起按投递方式 delivery 判定：steer 注入
+活跃 run / queue 跨 run 队列，两者在途均须 durable——崩溃恢复面不丢信）。分类维度 =
+消费时机（何时消费），与信封 kind（是什么信）正交——**不设更多队列类型**。不进 inbox 的信：
 
-- **receipt**：ledger 落账 + 经验流 / 快照链异步消费——不触发 run（指纹对拍与
-  授权回执是结构化数据，无 LLM 消费价值；进队列只会占 budget、打断对话节奏）；
-- **budget=0 的信**：只落账不激活、不入队（账本可查；user 直发新消息即重置
-  满额——无人在场时收敛恰是期望行为）；
+- **receipt**：随 cr-1520 批 E 退役（结构化回执归服务帧 response），不再是信封；
+- **delivery='silent' 的信**：只落账不激活、不入队（话语落发言行 / 事件落 context
+  行，下次任意 run 经 historyFor 复读——它等的是「任意下一封信」触发的 run）；
 - **控制面动作**（abort / 收割 / 拉起）：能力调用（guardian 经 transportHint
   直连），非消息——进 inbox 排队等消费 = 停不下来；
 - **grant/revoke 的生效**：不经 inbox——每 run 前重读授权投影（E 节最终一致），
@@ -212,18 +213,16 @@ payload（grant）: { asset: 凭据引用 | 插件行 id | MCP 服务器名 | �
 | 参数 | 缺省建议 | 钉的时点 |
 |---|---|---|
 | ack 超时 / 重投间隔 | 30s / 指数退避上限 5 次 | 邮局 spike |
-| budget 缺省值 | 3（MAX_AUTO_WAKES 同源） | 壳树 boot |
 | 心跳周期 / 判死拍数 | ✅ 30s / 3 拍（cr-528 钉） | ~~监护 spike~~ 已钉——壳侧 setInterval 30s（unref）发 `guardian.ping`，warden 3 拍丢失判死 |
 | idle-exit 阈值 | ✅ 15min（cr-528 钉） | ~~监护 spike~~ 已钉——壳侧探针 30s 周期查四条件（run / inbox 待消费 / 在途交互 / 活跃 job），全空 15min → 退码 0 收割 |
 | 崩溃熔断阈值 | ✅ 60s 内 3 次（cr-528 钉） | ~~监护 spike~~ 已钉——warden 窗口计数（窗外崩重置窗），窗内连续 3 崩熔断 |
 | unix socket / named pipe 命名规则 | <dataRoot>/ipc/<agentId>.sock | 通道 spike |
 | 锁 stale 清理保留 | stale-<bootId> 保留 1 个 | 壳树 boot |
-| budget 链式传播 | 回复信封携带链剩余值（配额挂 uuid 因果链）；user 直发重置满额 | 邮局 spike（A1 注记：每跳新配额则 agent 互答循环防不住——现状串行化门按会话计数即链式，语义平移非新设计） |
 
 # G. 与现状的关系（复用清单）
 
 - requestId 幂等：cr-250 准入短路机制照搬，格式进信封标准化；
-- 防自激：MAX_AUTO_WAKES=3 语义平移为 budget 字段（R-2a/D2 已裁「随信封携带」）；
+- 防自激：~~MAX_AUTO_WAKES=3 语义平移为 budget 字段~~（cr-1542 退役——budget 名存实亡；真实靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案，互答链硬上限若需要归会话机层时间窗计数另开 CR）；
 - 退出码：42/78/0 原样沿用（supervisor-core 常量直接复用）；
 - 帧结构：ac-ws-protocol JSON 帧；ipc 通道加长度前缀；
 - durable 收件箱：inbox/ 目录机制（steer-stash 同构）。

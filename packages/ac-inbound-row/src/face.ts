@@ -209,7 +209,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           name: 'dispatch',
           gate,
           description:
-            '把外部 IM 用户的任务分派到目标会话（入向通道判定专用）。{continue: conversationId} 继续既有会话（lane/placement：补充材料=next-step/steer 注入活跃 run；同目标新任务=next-turn 排队）；{new: agentId, template?} / {pair: agentId} 向该 Agent 开新会话（独立任务）。template 是**完整派活契约**：可携带默认 workspace / agent / digest / outputLimit / approval——显式参数优先、模板补缺；模板字段非法或目标不存在/无权时 fail-closed 拒绝派发，不静默降级。回执 = 受理凭据 {requestId, conversationId, workspaceId, ...}（非阻塞——终稿会经通道自动回发给用户，勿在此等待）。text 为投递正文。',
+            '把外部 IM 用户的任务分派到目标会话（入向通道判定专用）。{continue: conversationId} 继续既有会话（delivery：补充材料=steer 注入活跃 run；同目标新任务=queue 排队，缺省 queue）；{new: agentId, template?} / {pair: agentId} 向该 Agent 开新会话（独立任务）。template 是**完整派活契约**：可携带默认 workspace / agent / digest / outputLimit / approval——显式参数优先、模板补缺；模板字段非法或目标不存在/无权时 fail-closed 拒绝派发，不静默降级。回执 = 受理凭据 {requestId, conversationId, workspaceId, ...}（非阻塞——终稿会经通道自动回发给用户，勿在此等待）。text 为投递正文。',
           parameters: {
             type: 'object',
             properties: {
@@ -220,8 +220,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选；取值见 conversations 返回的 workspaces 清单；缺省先取模板 workspace，模板也没有才不挂靠——开发/文件类任务必须挂靠，否则产物静默错位。模板/显式 workspace 不在可用清单 → fail-closed 拒绝派发）' },
               digest: { type: 'boolean', description: '[new/pair] 摘要出口（可选；显式值优先于模板 digest）：预期 worker 终稿为长报告/长清单时置 true——终稿先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 reply。缺省取模板 digest，再无则 false。注意（cr-1491）：digestMode=always（缺省）时收束都会回到你这里分流，置 true 仅在 explicit 模式下起开关作用' },
               outputLimit: { type: 'number', description: '[new/pair] 终稿字数约束（可选；显式值优先于模板 outputLimit）：正整数。会确定性地追加到投递正文的【输出约束】行（文本级约束，不是强制截断）——省得每次手写输出要求。' },
-              lane: { type: 'string', enum: ['next-step', 'next-turn'], description: '[continue] 投递档（缺省 next-turn）' },
-              placement: { type: 'string', enum: ['steer', 'next-run'], description: '[continue] 投递方式（缺省由 lane 推导）' },
+              delivery: { type: 'string', enum: ['steer', 'queue'], description: '[continue] 投递方式：steer = 补充材料，注入活跃 run 的下一步；queue = 同目标新任务，排队到本轮收束后独立 run（缺省 queue）' },
               text: { type: 'string', description: '投递给目标会话的正文' },
             },
             required: ['text'],
@@ -229,7 +228,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_INBOUND',
-          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, lane:"next-step"}；② 同目标新任务 → dispatch{continue, lane:"next-turn"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。派新任务时优先用 conversations.templates 里的路由模板（完整派活契约：workspace/agent/digest/outputLimit/approval；显式参数优先、模板补缺）——不要凭空猜模板名；模板字段非法或目标不存在/无权会 fail-closed 拒绝，不会静默降级。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）reply 原样转发，长终稿 reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。',
+          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, delivery:"steer"}；② 同目标新任务 → dispatch{continue, delivery:"queue"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。派新任务时优先用 conversations.templates 里的路由模板（完整派活契约：workspace/agent/digest/outputLimit/approval；显式参数优先、模板补缺）——不要凭空猜模板名；模板字段非法或目标不存在/无权会 fail-closed 拒绝，不会静默降级。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）reply 原样转发，长终稿 reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。',
           gate: { toolsAny: ['dispatch'], agents: gate.agents },
         }],
         executor: (_c, args, identity: HostToolIdentity) => executeDispatch(svc, args, identity),
@@ -583,11 +582,8 @@ async function executeDispatch(
     return svc.dispatchNew({ ...shared, targetAgent: explicitNew });
   }
   if (continueId !== undefined) {
-    const lane = args.lane === 'next-step' ? 'next-step' : 'next-turn';
-    const placement = args.placement === 'steer' || args.placement === 'next-run'
-      ? args.placement
-      : (lane === 'next-step' ? 'steer' : 'next-run');
-    return svc.dispatchContinue({ inboundRequestId, conversationId: continueId, text, lane, placement });
+    const delivery = args.delivery === 'steer' ? 'steer' : 'queue';
+    return svc.dispatchContinue({ inboundRequestId, conversationId: continueId, text, delivery });
   }
   // 既无 continue 也无显式 new/pair：仅当模板声明了 agent 才允许——模板
   // 是完整派活契约（agent 缺省），但不得在模板未声明目标时凭模板开盲会话。

@@ -503,7 +503,6 @@ export class MemoryService extends Service {
         await conversation.deliver(agent.id, prompt, {
           origin: 'mechanism',
           conversationId: `${agent.id}~${agent.id}`,
-          placement: 'next-run',
           meta: { 'memory-migrate': true },
           maxSteps: 32,
         });

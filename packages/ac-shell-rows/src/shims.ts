@@ -585,7 +585,6 @@ export class GroupShim extends Service {
         sender: from,
         to: member,
         kind: 'message',
-        budget: 3,
         payload: { text: content, broadcast: true },
       });
       triggered.push(member);

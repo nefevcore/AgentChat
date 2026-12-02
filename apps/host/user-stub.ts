@@ -14,7 +14,7 @@
 // 域唯一写者（agent→user 入站行；回放读面全域并读，conversationDirs 自动
 // 带上 user 域）。直播帧顺序对齐壳侧入站语义：先 durable 后广播。
 // ============================================================
-import type { Envelope } from 'ac-envelope-core';
+import type { Delivery, Envelope } from 'ac-envelope-core';
 import { issueConversationId, issueRequestId, isEventEnvelope, makeEnvelope } from 'ac-envelope-core';
 import { projectUserReplay, LedgerWriter, sessionDir, type LedgerAttachment, type LedgerRow, type UserReplayRow } from 'ac-ledger';
 import type { PostOffice, DispatchResult } from 'ac-post-office';
@@ -25,9 +25,8 @@ export interface UserSendOptions {
   requestId?: string;
   /** 会话级模型覆盖（deliver 合并点产物——随信投递，cr-565） */
   model?: string;
-  /** 忙态投递方式（DSH 语义——随 payload 透传壳侧 ConversationMachine 决策，cr-575） */
-  lane?: 'next-step' | 'next-turn';
-  placement?: 'steer' | 'next-run';
+  /** 投递方式（cr-1542）：随 payload 透传壳侧 ConversationMachine 决策——steer 插话 / queue 排队 / silent 便签，缺省 queue */
+  delivery?: Delivery;
   /**
    * 多模态附件引用（cr-1278）：随信封 payload 透传——壳侧入站行落账、
    * 回放还原为 LlmMessage.attachments（provider 边界物化）。只存引用。
@@ -125,8 +124,7 @@ export class UserStub {
       uuid, requestId, sender: 'user', to: agentId,
       payload: {
         text,
-        ...(options.lane !== undefined ? { lane: options.lane } : {}),
-        ...(options.placement !== undefined ? { placement: options.placement } : {}),
+        ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
         ...(options.attachments !== undefined ? { attachments: options.attachments } : {}),
       },
       ...(options.model !== undefined ? { model: options.model } : {}),

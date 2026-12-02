@@ -1,8 +1,8 @@
 // ============================================================
 // ac-conversation/src/contract.ts —— 会话状态机域契约（纯类型，零运行时）
 //
-// ADR-1：src router 的有状态调度（convKey 串行化门、inbox 双队列、
-// placement steer|next-run、MAX_AUTO_WAKES 防自激）全部移入本包；
+// ADR-1：src router 的有状态调度（convKey 串行化门、投递方式 delivery、
+// MAX_AUTO_WAKES 防自激）全部移入本包；
 // ac-router 保持"纯转发、零会话状态"。steer 注入走 Service 方法
 // ctx.agentLoop.steer(handle, msg)（能力调用铁律），非事件。
 //
@@ -15,12 +15,6 @@
 import type { LlmMessage } from 'ac-llm';
 import type { LoopRunResult, LoopSource } from 'ac-agent-loop';
 
-/** 入站消息走向：next-step = 注入当前 run；next-turn = 当前 run 结束后的独立 run */
-export type ConversationLane = 'next-step' | 'next-turn';
-
-/** 会话繁忙时的投放策略（lane=next-step） */
-export type ConversationPlacement = 'steer' | 'next-run';
-
 export interface ConversationDeliverOptions {
   /** 发送方端点 id（信封身份，M19）：直答 = viewer 虚拟 Agent id、委托 = 发起 Agent id、机制触发 = 目标自身。缺省 'user' */
   sender?: string;
@@ -31,10 +25,9 @@ export interface ConversationDeliverOptions {
    * pairKey(sender, agentId) 即直答对桶）；群 = 组 id；独立会话 = sid。
    */
   conversationId?: string;
-  /** 缺省 'next-step'；busy 时 next-step 走 placement、next-turn 入队 */
-  lane?: ConversationLane;
-  /** busy + next-step 时的策略：缺省 'steer'（注入活跃 run） */
-  placement?: ConversationPlacement;
+  /** 投递方式（cr-1542，与壳侧信封 delivery 同词）：steer = busy 注入活跃 run /
+   *  queue = busy 入队（当前 run 收束后消费）；缺省 queue（原 lane/placement 两轴塌缩） */
+  delivery?: 'steer' | 'queue';
   /**
    * 会话首跑的历史种子（仅会话尚无内存上下文视图时生效；此后由本服务
    * 自行积累：每 run 追加入站消息与回复，跨 run 延续）。
@@ -76,8 +69,6 @@ export interface ConversationDeliverOptions {
   access?: 'sandbox-access' | 'full-access';
   /** 本 deliver 启动的 run 的外部中止信号（steer/queued 路径无新 run，忽略） */
   signal?: AbortSignal;
-  /** placement='next-run' 等待会话空闲的上限 ms（缺省 190s，对齐 LLM 超时兜底+余量） */
-  timeoutMs?: number;
   /**
    * 投递幂等键（cr-250）：传输层 requestId 贯通——同 requestId 短窗重发
    * （前端重连 flush）或重启后重发（传输层 dedup 窗不跨进程）时准入短路
@@ -97,11 +88,11 @@ export interface ConversationDeliverOptions {
 export type ConversationOutcome =
   /** 本条消息（直接或等空闲后）驱动的 run 已完成；链跑时 = 首个 run 的结果 */
   | { kind: 'run'; result: LoopRunResult }
-  /** 已注入活跃 run 的下一步（placement='steer' 且会话繁忙） */
+  /** 已注入活跃 run 的下一步（delivery='steer' 且会话繁忙） */
   | { kind: 'steered'; handle: string }
-  /** 已入 next-turn 队列（lane='next-turn' 且会话繁忙；当前 run 结束后消费） */
+  /** 已入队（delivery='queue' 且会话繁忙；当前 run 结束后消费） */
   | { kind: 'queued'; handle: string }
-  /** placement='next-run' 等待空闲超时放弃（消息未投递） */
+  /** 保留词（cr-1542：等空闲路径已塌缩进 queue，本结果不再产生） */
   | { kind: 'timeout'; handle: string }
   /** 幂等命中（cr-250）：同 requestId 已受理过，本次短路不重复投递 */
   | { kind: 'deduped'; handle: string };

@@ -215,7 +215,7 @@ describe('run 绑定与终稿回发', () => {
 });
 
 describe('dispatch（判定 run → 目标会话）', () => {
-  it('continue 形态：登记分派配对（源复制）+ 投递信封（meta.inboundRequestId / lane / placement）', async () => {
+  it('continue 形态：登记分派配对（源复制）+ 投递信封（meta.inboundRequestId / delivery）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -224,12 +224,12 @@ describe('dispatch（判定 run → 目标会话）', () => {
       // cr-1442：steer 需有并入主（活跃 pending）——先建一条 next-run 主条目
       const host = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '主任务',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(host.ok).toBe(true);
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '按这个改',
-        lane: 'next-step', placement: 'steer',
+        delivery: 'steer',
       });
       expect(res.ok).toBe(true);
       const out = res.result as { requestId: string };
@@ -240,11 +240,11 @@ describe('dispatch（判定 run → 目标会话）', () => {
       // cr-1442：steer 条目挂到主条目上（随主同生共死）
       expect(rec.mergedInto).toBe(host.result !== undefined ? (host.result as { requestId: string }).requestId : undefined);
       expect(h.po.dispatched).toHaveLength(2); // 主条目 + steer
-      const env = h.po.dispatched[1] as { to: string; uuid: string; payload: Record<string, unknown> };
+      const env = h.po.dispatched[1] as { to: string; uuid: string; delivery?: string; payload: Record<string, unknown> };
       expect(env.to).toBe('admin');
       expect(env.uuid).toBe('admin~user');
-      expect(env.payload.lane).toBe('next-step');
-      expect(env.payload.placement).toBe('steer');
+      expect(env.delivery).toBe('steer'); // cr-1542：delivery 进事件本体字段（不进 payload）
+      expect('lane' in env.payload).toBe(false);
       expect((env.payload.meta as Record<string, unknown>).inboundRequestId).toBe(out.requestId);
     } finally { await h.dispose(); }
   });
@@ -256,7 +256,7 @@ describe('dispatch（判定 run → 目标会话）', () => {
       await new Promise((r) => setTimeout(r, 50));
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: 'other~someone', text: 'x',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(res.ok).toBe(false);
       expect(res.error).toContain('allowedTargets');
@@ -268,7 +268,7 @@ describe('dispatch（判定 run → 目标会话）', () => {
     try {
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'nope', conversationId: 'admin~user', text: 'x',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(res.ok).toBe(false);
     } finally { await h.dispose(); }
@@ -620,7 +620,7 @@ describe('cr-1412 超时告知（§4.2：expired 须告知用户）', () => {
     try {
       h.adapter.onMessage!(MSG({ msgId: 'to-2' }));
       await new Promise((r) => setTimeout(r, 60));
-      await h.svc.dispatchContinue({ inboundRequestId: 'qqb-to-2', conversationId: 'admin~user', text: 'x', lane: 'next-turn', placement: 'next-run' });
+      await h.svc.dispatchContinue({ inboundRequestId: 'qqb-to-2', conversationId: 'admin~user', text: 'x', delivery: 'queue' });
       await new Promise((r) => setTimeout(r, 20));
       (h.svc as unknown as { sweepExpired(): void }).sweepExpired();
       await new Promise((r) => setTimeout(r, 40));
@@ -752,7 +752,7 @@ describe('cr-1414 自审修复：uuid 会话的目标推断', () => {
       // 再 continue 同一 uuid 会话（用户补一句）——此前必然拒
       const follow = await svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: uuidConv, text: '补充：只看最近的',
-        lane: 'next-step', placement: 'steer',
+        delivery: 'steer',
       });
       expect(follow.ok).toBe(true);
       expect(regs.some((r) => r.agentId === 'worker')).toBe(true);
@@ -769,7 +769,7 @@ describe('cr-1414 自审修复：uuid 会话的目标推断', () => {
       await new Promise((r) => setTimeout(r, 50));
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: '00000000-0000-7000-8000-000000000000', text: 'x',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(res.ok).toBe(false);
       expect(res.error).toContain('无法推断目标 Agent');
@@ -966,7 +966,7 @@ describe('cr-1419 自激闸 / 可摘除性降级', () => {
       const rec = h.svc.pairingOf('qqb-self-1')!;
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-self-1', conversationId: rec.conversationId, text: '回给自己',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(res.ok).toBe(false);
       expect(res.error).toContain('自激');
@@ -981,7 +981,7 @@ describe('cr-1419 自激闸 / 可摘除性降级', () => {
       const rec = h.svc.pairingOf('qqb-self-2')!;
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-self-2', conversationId: rec.conversationId, text: 'x',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(res.ok).toBe(false);
       expect(res.error).toContain('自激');
@@ -1189,7 +1189,7 @@ describe('cr-1425 §8 settings 分层开关', () => {
       expect(viaNew.error).toContain('已关闭通道消息');
       const viaCont = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-ag-2', conversationId: 'worker~user', text: 'x',
-        lane: 'next-turn', placement: 'next-run',
+        delivery: 'queue',
       });
       expect(viaCont.ok).toBe(false);
       expect(viaCont.error).toContain('已关闭通道消息');
@@ -1263,7 +1263,7 @@ describe('cr-1430 userIsolation × 多通道 交叉矩阵（P4 要求，此前�
       const c1 = h.svc.pairingOf('qqb-i1')!.conversationId;
       const c2 = h.svc.pairingOf('qqb-i2')!.conversationId;
       // u1 的判定会话：自激拒
-      const self = await h.svc.dispatchContinue({ inboundRequestId: 'qqb-i1', conversationId: c1, text: 'x', lane: 'next-turn', placement: 'next-run' });
+      const self = await h.svc.dispatchContinue({ inboundRequestId: 'qqb-i1', conversationId: c1, text: 'x', delivery: 'queue' });
       expect(self.ok).toBe(false);
       expect(self.error).toContain('自激');
       // u2 的判定会话（另一用户）对 u1 而言不是自激——但也不是合法目标（agent 推不出）
@@ -1568,46 +1568,46 @@ describe('cr-1440 回到前台（cr-1520 C1 起分派 = 事件信封，回程归
     } finally { await h.dispose(); }
   });
 
-  it('dispatch continue：同款事件信封（lane / placement 随 payload）；目标 = 判定会话（自激）不投（上游闸拦截）', async () => {
+  it('dispatch continue：同款事件信封（delivery 进本体字段）；目标 = 判定会话（自激）不投（上游闸拦截）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 80));
       const judgeConv = (h.po.dispatched[0] as { uuid: string }).uuid;
       const svc = h.svc as unknown as {
-        dispatchContinue(input: { inboundRequestId: string; conversationId: string; text: string; lane: 'next-step' | 'next-turn'; placement: 'steer' | 'next-run' }): Promise<{ ok: boolean; result?: unknown; error?: string }>,
+        dispatchContinue(input: { inboundRequestId: string; conversationId: string; text: string; delivery: 'steer' | 'queue' }): Promise<{ ok: boolean; result?: unknown; error?: string }>,
       };
       const rec = h.svc.pairings().find((r) => r.conversationId === judgeConv);
       // 已注册的会话键（admin~user 形态可反演 agent——continue 三闸的前置）
       fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
       const other = '01a99999-0000-7000-8000-0000000000cc';
       fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', other + '.json'), JSON.stringify({ id: other, agentId: 'tester', participants: ['tester'] }));
-      const res = await svc.dispatchContinue({ inboundRequestId: rec!.requestId, conversationId: other, text: '续会话', lane: 'next-turn', placement: 'next-run' });
+      const res = await svc.dispatchContinue({ inboundRequestId: rec!.requestId, conversationId: other, text: '续会话', delivery: 'queue' });
       if (!res.ok) throw new Error('dispatchContinue 被拒: ' + res.error);
-      const env = h.po.dispatched[1] as { to: string; origin: string; replyTo?: unknown; payload: { replyConversation?: unknown; lane?: string; placement?: string } };
+      const env = h.po.dispatched[1] as { to: string; origin: string; delivery?: string; replyTo?: unknown; payload: { replyConversation?: unknown } };
       expect(env.to).toBe('tester');
       expect(isEventEnvelope(env)).toBe(true);
       expect(env.origin).toBe('inbound');
+      expect(env.delivery).toBe('queue');
       expect(env.replyTo).toBeUndefined();
       expect(env.payload.replyConversation).toBeUndefined();
-      expect(env.payload).toMatchObject({ lane: 'next-turn', placement: 'next-run' });
     } finally { await h.dispose(); }
   });
 });
 
 describe('cr-1442 steer 并入（无主即拒）', () => {
-  it('目标会话无活跃 pending 时 steer → 拒并提示换 next-turn', async () => {
+  it('目标会话无活跃 pending 时 steer → 拒并提示换 delivery=queue', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '补充说明',
-        lane: 'next-step', placement: 'steer',
+        delivery: 'steer',
       });
       expect(res.ok).toBe(false);
       expect(res.error).toContain('无活跃 pending');
-      expect(res.error).toContain('next-turn');
+      expect(res.error).toContain('delivery=queue');
     } finally { await h.dispose(); }
   });
 });
@@ -2278,7 +2278,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
         await new Promise((r) => setTimeout(r, 60));
         await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '整理', ...(mode === 'explicit' ? { digest: true } : {}) });
         if (mode !== 'explicit') {
-          await h.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', lane: 'next-turn', placement: 'next-run' });
+          await h.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '继续', delivery: 'queue' });
         }
         const envs = dispatchEnvsOf(h);
         expect(envs).toHaveLength(mode === 'explicit' ? 1 : 2);

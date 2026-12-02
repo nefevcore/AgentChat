@@ -430,9 +430,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   /** 投递（Port B，M19/D3）：requestId 直达传输层幂等键（重连 flush 重发同 id → 后端 deduped ack）。
    *  直答路径前端透传——会话键（pairKey(viewer, agent)）与 sender 由后端
    *  web-api 边界显式计算（D3：边界算则前端透传）；single 显式传 sid。
-   *  busyMode（DSH 忙态语义）：'queue' = lane next-turn（排队等本轮结束
-   *  后独立 run 投递）；'steer' = placement steer（立即注入活跃 run 的
-   *  下一步）；undefined = 空闲普通发送（后端缺省路径）。
+   *  delivery（DSH 忙态语义，cr-1542 与后端 delivery 同词）：'queue' = 排队等
+   *  本轮结束后独立 run 投递；'steer' = 立即注入活跃 run 的下一步；
+   *  undefined = 空闲普通发送（后端缺省 queue）。
    *  （cr-1082：access 随消息透传已随 access 轴退役——后端剥除遗留值） */
   async function deliver(
     ctx: ChatContext | null,
@@ -440,7 +440,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     content: string,
     files: import('./types.ts').FileAttachment[] | undefined,
     requestId?: string,
-    busyMode?: 'queue' | 'steer',
+    delivery?: 'queue' | 'steer',
   ): Promise<void> {
     const composed = composeContent(content, files);
     const attachments = imageAttachmentsOf(files);
@@ -452,8 +452,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       message: composed,
       ...(attachments ? { attachments } : {}),
       ...(requestId ? { requestId } : {}),
-      ...(busyMode === 'queue' ? { lane: 'next-turn' as const } : {}),
-      ...(busyMode === 'steer' ? { placement: 'steer' as const } : {}),
+      ...(delivery !== undefined ? { delivery } : {}),
       ...(ctx && ctx.kind === 'single' && ctx.sessionId
         ? { conversationId: ctx.sessionId, ...(ctx.model ? { model: ctx.model } : {}) }
         : {}),
@@ -477,7 +476,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       logger.warn('[ChatStore] 投递失败', err);
       // 排队发送失败：回显不会到来——回退登记（防同文后续回显经登记
       // 命中误补重复气泡）
-      if (busyMode === 'queue') {
+      if (delivery === 'queue') {
         feed.dropQueuedSend(
           dialogId,
           splitAttachmentLines(composed).content,
@@ -545,14 +544,14 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     // 判定——sendMessage 自己会点亮 streaming）。此处不 interrupt：
     // 停止是停止按钮的唯一职责（发送不再隐式打断在途 run）。
     const busy = feed.getDialog(dialogId)?.streaming === true;
-    const busyMode = busy ? (options?.mode === 'steer' ? 'steer' : 'queue') : undefined;
+    const delivery = busy ? (options?.mode === 'steer' ? 'steer' : 'queue') : undefined;
     // requestId 先铸后用（cr-1319 B1a 本地行出生带键）：本地乐观行 id =
     // requestId = 落盘 message_id（客户端铸造单源）；turnId = 同值——用户行
     // 分组键与 fold 投影同语义（run 收束重拉后同值恒等，mergeHistory 双键
     // 去重直接互认，不再依赖启发拆轮兜底）。刻意不设 persistedMsgId：本地
     // 行无权威边界（deliver 失败不该带分支按钮等操作面——L197 语义）。
     const rid = uid('send');
-    if (busyMode === 'queue') {
+    if (delivery === 'queue') {
       // 排队路径本地不上屏（2026-09-06 顺序反馈）：消息只住 QueueDock——
       // 此前立即 append 会造成"既在队列又在会话流"双现，插在在途回复
       // 中间渲染顺序错乱。登记回显待补：消费投递（本轮结束后独立 run）
@@ -574,7 +573,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     if (!to && ctx?.kind !== 'single') roster().bumpAgent(VIEWER_ID.value, content);
     turnInProgress.value = true;
     // 异步——失败已在 deliver 内部收敛为红条反馈，不抛
-    void deliver(to || !ctx ? null : ctx, target, content, options?.files, rid, busyMode);
+    void deliver(to || !ctx ? null : ctx, target, content, options?.files, rid, delivery);
   }
 
   /** 内部用：直接发送消息（不添加 user 气泡），用于重新推理/编辑重发。 */

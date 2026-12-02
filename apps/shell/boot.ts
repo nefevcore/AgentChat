@@ -599,7 +599,7 @@ async function acquireWithProbe(agentDir: string, lockInfo: ActivationLockInfo):
   return { lock, probeEvidence };
 }
 
-/** 控制帧（拉起方控制通道——非信封数据面：动作即刻执行，无 uuid/budget 语义） */
+/** 控制帧（拉起方控制通道——非信封数据面：动作即刻执行，无 uuid/delivery 语义） */
 export type ControlFrame =
   | { ctrl: 'interrupt'; conversationId?: string }
   | { ctrl: 'bench'; suite: string; options: BenchRunOptions }
@@ -1358,6 +1358,8 @@ export async function bootShell(
           to: args.agentId,
           origin: 'mechanism',
           text: '壳已重启完成（restart_shell 已兑现）：行集与运行时状态已重载。上一轮 run 已自然收束，其终稿与完整工具轨迹都在上下文中——直接按终稿中的下一步继续任务即可，勿重做已完成步骤、勿再次 restart_shell。',
+          // cr-1543：与 restart_host 对称——显式 steer（并入在途 run；idle 即开轮）
+          delivery: 'steer',
         }), { fresh: true }),
         (msg) => process.stderr.write('[shell] ' + msg + '\n'),
       )

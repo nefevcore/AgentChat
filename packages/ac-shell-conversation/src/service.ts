@@ -2,7 +2,7 @@
 // service.ts —— 会话行装配面（M8.2：全量 loop 接线）
 //
 // 纯状态机（state.ts）+ 服务面（本模块）合体 = 壳 conversation 行：
-//   信封入站 → inboxDecision（A4 + budget）→ ledger 落账（A2 落账即
+//   信封入站 → inboxDecision（A4 + delivery）→ ledger 落账（A2 落账即
 //   确认）→ ConversationMachine 决策 → ctx.agentLoop.run 真身
 //   （主线 ac-agent-loop——请求装配吸收主线 router 的 send 半边：
 //   agents-core 直读配置 + 行集投影工具面 + system 装配链经
@@ -19,8 +19,8 @@ import type {} from './events.ts';
 import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
-import type { AnyEnvelope, Envelope, EventEnvelope } from 'ac-envelope-core';
-import { budgetAfterReceive, deliver, entersInbox, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
+import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope-core';
+import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
 import { effectiveToolMode, discoverTools, narrowToolsByMode, respondersOf, isSessionOrigin } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 无人桶判定（cr-1148 peer 提问路由轴）
@@ -103,9 +103,9 @@ function openedNoticeText(peer: string, asker: string, record: { id: string; pay
 /**
  * deliver 选项（cr-1367 B3 收拢为具名类型——消费方 = messaging-tools send_agent /
  * ac-shell-subagent 注入件）：
- *   · placement：忙态投递方式（'steer' 忙即注入活跃 run 步边界 / 'next-run' 排队
- *     到下一轮）——决策归会话状态机（machine.plan），调用方不再手工判忙 +
- *     agentLoop.steer（B3.1 消解注入件双缓存的前提）。
+ *   · delivery：投递方式（cr-1542）——steer 忙即注入活跃 run步边界 / queue
+ *     排队到下一轮 / silent 只落账。决策归会话状态机（machine.plan），调用方
+ *     不再手工判忙 + agentLoop.steer（B3.1 消解注入件双缓存的前提）。
  */
 export interface DeliverOptions {
   sender?: string;
@@ -113,16 +113,15 @@ export interface DeliverOptions {
   requestId?: string;
   timeoutMs?: number;
   replyTo?: string;
-  budget?: number;
   notice?: boolean;
   replyConversation?: string;
   meta?: Record<string, unknown>;
-  /** 忙态投递方式（cr-1367）——忙即 steer、闲即 run 的决策归会话状态机 */
-  placement?: 'steer' | 'next-run';
+  /** 投递方式（cr-1542）：缺省 queue（话语进 payload.delivery，事件进本体字段） */
+  delivery?: Delivery;
   /** 事件成因（cr-1520 B5）：在场 = **事件投递**——deliver 合成 EventEnvelope（无
-   *  sender / budget / replyTo / mechanism），发信点只声明「哪台机器点的火」。
-   *  此时 sender / budget / replyTo / notice / replyConversation 对事件无位，一律
-   *  不读；placement / meta 随 payload 透明通道承载。 */
+   *  sender / replyTo / mechanism），发信点只声明「哪台机器点的火」。
+   *  此时 sender / replyTo / notice / replyConversation 对事件无位，一律
+   *  不读；delivery 进本体字段，meta 随 payload 透明通道承载。 */
   origin?: RunOrigin;
 }
 
@@ -148,7 +147,7 @@ interface RunResume {
  * 终稿回信目标（cr-638）：replyTo（显式指定）优先 → sender（信源即回信
  * 目标，大多数信封同源）。目标 = 本壳 agent 时返回 null——自己回自己会
  * 再拉起一轮 run（壳内单 agent + 收束点回投 = 自激回环：每轮自答一次，
- * 用户侧还收不到终稿，只因预算衰减才停）。
+ * 用户侧却收不到终稿）。
  * 事件信封（cr-1520）恒 null：没有发送方，自然没有回信目标——类型层成立
  * （EventEnvelope 无 replyTo/sender），运行时也判（消费面不得对事件 postReply）。
  */
@@ -205,6 +204,28 @@ function payloadMetaOf(env: { payload?: unknown }): Record<string, unknown> | un
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/**
+ * 投递方式解析（cr-1542 单源）：话语读 `payload.delivery`，事件读本体字段
+ * `env.delivery`；两者缺省 `queue`。
+ * 存量容忍（只读不写——发信面已不再产出旧键，下个整理批删）：inbox durable /
+ * 跨壳对端可能还是旧版信封——`lane:'next-turn'` 或 `placement:'next-run'` → queue；
+ * `lane:'next-step'` → steer；`budget===0` → silent（原「只落账」语义）。
+ */
+export function deliveryOf(env: AnyEnvelope): Delivery {
+  if (isEventEnvelope(env)) {
+    if (env.delivery !== undefined && DELIVERIES.has(env.delivery)) return env.delivery;
+  } else {
+    const payload = env.payload as Record<string, unknown> | null;
+    const declared = payload?.delivery;
+    if (typeof declared === 'string' && DELIVERIES.has(declared)) return declared as Delivery;
+    if ((env as { budget?: unknown }).budget === 0) return 'silent'; // 旧信封位（类型已删，wire 容忍）
+    const lane = payload?.lane;
+    const placement = payload?.placement;
+    if (lane === 'next-step') return placement === 'next-run' ? 'queue' : 'steer';
+  }
+  return 'queue';
 }
 
 /** 主线 loop 的 step 事件载荷词汇（type-only——同 ac-ledger loop-events） */
@@ -310,15 +331,10 @@ export class ConversationService extends Service {
     const env: Envelope = inbound;
     const ledger = this.ctx.ledger;
     const uuid = env.uuid;
-    const payload = env.payload as { text?: string; lane?: string; placement?: string } | null;
-    const text = typeof payload?.text === 'string' ? payload.text : '';
-    // 忙态投递方式（cr-575 队列产品化）：信封 payload 白名单窄化后入决策——
-    // next-turn / next-run = busy 时排队（QueueDock 数据面），steer = 注入活跃 run
-    const lane = payload?.lane === 'next-step' || payload?.lane === 'next-turn' ? payload.lane : undefined;
-    const placement = payload?.placement === 'steer' || payload?.placement === 'next-run' ? payload.placement : undefined;
-    // 收信后预算（A1/F-8 单源：user 直发重置满额，其余沿信封逐跳递减）——
-    // 决策与 inbox 同一份值（cr-710：机器不再自持计数器）。
-    const afterBudget = budgetAfterReceive(env.budget, env.sender);
+    const text = this.textOf(env);
+    // 投递方式（cr-1542）：payload.delivery 三值 + 旧信封 lane/placement/budget
+    // 容忍映射——deliveryOf 单源解析，缺省 queue
+    const delivery = deliveryOf(env);
     // 子 Agent 完成回执（cr-711）：**不是会话发言**——不进会话机、不起
     // 父⇄子对桶 run（LLM 有消息必回 = 互答链），只落子账本 + 把结果投回
     // 发起会话。判定 = 发信方是本壳在管子 Agent（subagent 行 owning 面）。
@@ -381,12 +397,10 @@ export class ConversationService extends Service {
           sender: env.sender,
           requestId: env.requestId,
           admitted: ack.fresh,
-          budget: afterBudget,
+          delivery,
           conversationId: uuid,
           preview: text,
           source: env.sender === 'user' ? 'user' : 'agent',
-          ...(lane !== undefined ? { lane } : {}),
-          ...(placement !== undefined ? { placement } : {}),
         });
     // 落账（A2：delivered 即 ack——requestId 幂等在 ledger writer 内）。
     // kind 按 sender 归域（ledgerKindOf 单源）。
@@ -417,8 +431,8 @@ export class ConversationService extends Service {
       await ledger.deliverRow(uuid, [this.agentId, env.sender], this.ledgerKindOf(env), this.inboundRowOf(env, text));
     }
     // 完成回执收束（cr-711 子 Agent / cr-712 跨壳委托同款）：对桶只落账
-    //（子/委托会话保留任务与终稿事实），结果转投发起会话——不占串行化门、
-    // 不消费 budget（忙态注入/排队归 machine.plan 决策）。
+    //（子/委托会话保留任务与终稿事实），结果转投发起会话——不占串行化门
+    //（忙态注入/排队归 machine.plan 决策）。
     if (completion) {
       await this.notifyCompletion(env, text, fromChild);
       return 'ledger-only';
@@ -428,7 +442,7 @@ export class ConversationService extends Service {
     // inbox durable（A4：busy 排队的信才进 inbox——plan=run 本轮直接消费、
     // plan=steer 注入活跃 run，均无排队事实；收束链跑只消费机器队列成员，
     // plan=run 信封入 inbox 即成孤儿〔idle 探针恒忙根因，cr-548〕）
-    if (plan.action === 'queue' && entersInbox(env.kind, afterBudget)) {
+    if (plan.action === 'queue' && delivery !== 'silent') {
       ledger.inboxStore(uuid, env);
     }
     if (plan.action === 'run' || plan.action === 'steer') {
@@ -446,34 +460,30 @@ export class ConversationService extends Service {
   }
 
   /**
-   * 事件信封入站（cr-1520 B2）：因果机器在本会话点火——没有 sender / budget /
-   * replyTo，与话语路径的差异逐项显式分流（不让 undefined 流进数值路径）：
-   *   · 不经 budgetAfterReceive；plan 的 budget 位传 1（排队 / steer 的许可占位，
-   *     真正节律归因果机器）；kind='event' 不经控制面与预算位判 ledger-only
+   * 事件信封入站（cr-1520 B2）：因果机器在本会话点火——没有 sender / replyTo，
+   * 与话语路径的差异逐项显式分流：
+   *   · 投递方式读本体字段 env.delivery（cr-1542；话语读 payload.delivery）——
+   *     缺省 queue；kind='event' 不经控制面判 ledger-only
    *   · 落账 = context 行（source:'event'，agent_id = 本壳——无说话人）；名册
    *     [agentId, to] 双元（§2.2：单方名册会把 uuid 键形会话头钉成 self）
-   *   · inbox durable 恒 true（排队事件也须 durable——崩溃恢复面不因无 budget 丢信）
+   *   · inbox durable 按 delivery（排队事件也须 durable——崩溃恢复面不丢信）
    *   · source='event' + origin 直通 LoopRunRequest；replyTargetOf 恒 null → 零回信
    * 忙态排队 / steer 落空转投 / 恢复面语义与话语路径同构。
    */
   private async receiveEvent(env: EventEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
     const ledger = this.ctx.ledger;
     const uuid = env.uuid;
-    const payload = env.payload;
     const text = env.text;
-    const lane = payload?.lane === 'next-step' || payload?.lane === 'next-turn' ? payload.lane : undefined;
-    const placement = payload?.placement === 'steer' || payload?.placement === 'next-run' ? payload.placement : undefined;
+    const delivery = deliveryOf(env);
     const plan: DeliverPlan = this.machineFor(uuid).plan({
       kind: 'event',
       requestId: env.requestId,
       admitted: ack.fresh,
-      budget: 1,
+      delivery,
       sender: this.queueSenderOf(env),
       conversationId: uuid,
       preview: text,
       source: 'event',
-      ...(lane !== undefined ? { lane } : {}),
-      ...(placement !== undefined ? { placement } : {}),
     });
     // 收信落账门与话语路径同款（steer / busy 排队不收信落账——消费点真序，cr-1119；
     // 恢复面盘面查重，cr-639）
@@ -484,7 +494,7 @@ export class ConversationService extends Service {
     }
     if (queued) {
       this.emitQueueChanged(uuid);
-      ledger.inboxStore(uuid, env); // entersInbox 恒 true（事件无 budget 位）
+      ledger.inboxStore(uuid, env);
     }
     if (plan.action === 'run' || plan.action === 'steer') {
       const outcome = await this.driveRun(uuid, env, plan, opts.resume);
@@ -736,15 +746,13 @@ export class ConversationService extends Service {
         sender,
         to: agentId,
         kind: 'message',
-        budget: options.budget ?? 3,
         // sentAt（cr-1485）：发送时刻单源——出站行 timestamp 与对端入站行
         // timestamp 都继承本值（同一事件两域同一时刻，跨域 ts 归并不漂移）
         sentAt: Date.now(),
         payload: {
           text: content,
-          // cr-1367 B3：忙态投递方式随信封下发（steer 忙即注 / next-run 排队）。
-          // 调用方不再手工判忙 + agentLoop.steer——决策归对端会话状态机。
-          ...(options.placement !== undefined ? { placement: options.placement } : {}),
+          // 投递方式随信封下发（cr-1542）：决策归对端会话状态机，调用方不手工判忙
+          ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
           ...(options.notice === true ? { notice: true } : {}),
           ...(options.replyConversation !== undefined ? { replyConversation: options.replyConversation } : {}),
           ...(options.meta !== undefined ? { meta: options.meta } : {}),
@@ -787,11 +795,9 @@ export class ConversationService extends Service {
       sender,
       to: agentId,
       kind: 'message',
-      budget: options.budget ?? 3,
       payload: {
         text: content,
-        // cr-1367 B3：忙态投递方式（见跨壳分支注）
-        ...(options.placement !== undefined ? { placement: options.placement } : {}),
+        ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
         ...(options.notice === true ? { notice: true } : {}),
         ...(options.replyConversation !== undefined ? { replyConversation: options.replyConversation } : {}),
         ...(options.meta !== undefined ? { meta: options.meta } : {}),
@@ -803,8 +809,8 @@ export class ConversationService extends Service {
 
   /**
    * 事件投递（cr-1520 B5）：deliver 方言叶的事件形——跨壳经邮局 / 壳内直喂
-   * receiveEnvelope 两条路径合成同一 EventEnvelope（text = content；payload =
-   * placement / meta 透明通道）。缺省会话键 = 自会话对角线（与 timer 唤醒同形）。
+   * receiveEnvelope 两条路径合成同一 EventEnvelope（text = content；delivery
+   * 进本体字段；payload = meta 透明通道）。缺省会话键 = 自会话对角线（与 timer 唤醒同形）。
    * 跨壳出站行按 context+event 落本域（与对端入站行同形——cr-1485 恒落契约，
    * 不打 delivered 标）。
    */
@@ -812,7 +818,6 @@ export class ConversationService extends Service {
     const uuid = options.conversationId ?? this.agentId + '~' + this.agentId;
     const handle = uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
     const payload: Record<string, unknown> = {
-      ...(options.placement !== undefined ? { placement: options.placement } : {}),
       ...(options.meta !== undefined ? { meta: options.meta } : {}),
     };
     const env: EventEnvelope = makeEventEnvelope({
@@ -821,6 +826,7 @@ export class ConversationService extends Service {
       to: agentId,
       origin: options.origin!,
       text: content,
+      ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
       ...(Object.keys(payload).length > 0 ? { payload } : {}),
       sentAt: Date.now(),
     });
@@ -879,9 +885,8 @@ export class ConversationService extends Service {
     // 到达即本轮协作可自然收束——唤醒发起方只为呈递结果，缺「何时停」判据时
     // LLM 有消息必回，成无终止往返（2026-11-25 admin⇄mathematician 实证）。
     // 子 Agent 回执不加：那是父必须知道的任务完成事实，且子已退出、回信
-    // 无处可回，引导只会污染上下文。另注：下方 budget:1 硬编码每轮重置满额
-    // ——预算 TTL 对回声链不提供保护（根因 B，报告记录在案、不改），终止
-    // 判据只依赖本引导。
+    // 无处可回，引导只会污染上下文。终止判据只依赖本引导（cr-1542：防自激
+    // 预算 budget 已退役——它对回声链本就不提供保护）。
     const guide = fromChild
       ? ''
       : '[引导 防自激] 以上是对方对你上一条消息的终稿回执，不是新任务。'
@@ -893,7 +898,6 @@ export class ConversationService extends Service {
         sender: env.sender,
         conversationId: target,
         replyTo: 'user',
-        budget: 1,
         requestId,
         notice: true,
       });
@@ -907,9 +911,10 @@ export class ConversationService extends Service {
    *
    * busy 收口不变式（cr-549）：plan 占门后的一切异常路径（config 重读/
    * 落账失败/loop 抛错）都不得泄漏 busy——异常向上抛的同时 finally 清门。
-   * 链跑循环「收束即重占门」：runSettled 后下一 turn 开跑前同步重置 busy，
-   * 链窗口（await runSettled → runStarted）无 busy=false 缝（并发入站见
-   * 空闲 → 双 run 竞态；idle 探针误判可收割在途 run）。 */
+   * 链跑循环「收束即重占门」：runSettled 清门后取批 + 落行 + 同步 runStarted
+   * 重占——窗口内并发入站见空闲会自己 plan=run 占门（runStarted 对 currentRun
+   * 为 null 的门不抛，两者之一胜出；cr-1543 合并消费把出队改成批量，窗口形态
+   * 与单条时代相同）。 */
   /**
    * 运行模型引用（agent.model → 全局池默认连接回落；cr-561 根因修复）。
    *
@@ -956,7 +961,7 @@ export class ConversationService extends Service {
     }
   }
 
-  private async driveRun(uuid: string, env: AnyEnvelope, plan: DeliverPlan, initialResume?: RunResume): Promise<'steered' | 'settled' | 'queued'> {
+  private async driveRun(uuid: string, env: AnyEnvelope, plan: DeliverPlan, initialResume?: RunResume, merged: AnyEnvelope[] = []): Promise<'steered' | 'settled' | 'queued'> {
     if (plan.action === 'steer') {
       // steer：注入活跃 run（主线 loop Service 方法——runAddress 词汇）
       const handle = this.steerHandle(uuid);
@@ -998,6 +1003,9 @@ export class ConversationService extends Service {
     const abort = new AbortController();
     let runId = '';
     let restartNow = false;
+    // 合并消费（cr-1543）：与驱动信封同组一并出队的信封——行已落、historyMessagesFor
+    // 天然复读，run meta 把 inboundRequestId 并成复数键（配对表一次 run 绑 N 条）
+    let mergedEnv: AnyEnvelope[] = merged;
     // 续跑态（cr-667，A1）：首 run 用恢复面传入的前缀；链跑每轮按新信封
     // 重取（幂等——defer run 悬置/队列消费下轮续跑两形态共用）。
     let resume = initialResume ?? null;
@@ -1054,7 +1062,7 @@ export class ConversationService extends Service {
         // payload 携带，随本请求进 loop/after-run 等订阅面——主线
         // router.send 半边同语义（goal-round 轮次记账消费此键）。链跑轮
         // 各取当轮信封（env 在循环中被重赋值）。
-        const meta = payloadMetaOf(env);
+        const meta = this.runMetaOf(env, mergedEnv);
         // cr-1367 B3.2：首信封元信息落盘（origin / replyConversation 随 session）——
         // 后续轮次与跨重启读面同源（幂等，首见固化）。
         this.recordSessionOrigin(uuid, env);
@@ -1184,21 +1192,17 @@ export class ConversationService extends Service {
         // 死信跳过（cr-685）：出队条目在 inbox 无信封（已被消费的残迹 / 无
         // 信封的合成轮）不再 break 丢整队——出队下一条直到取到可跑信。
         resume = null; // 本轮已收束——链跑下轮按新信封重取
-        let nextEnv: AnyEnvelope | null = null;
-        while (nextEnv === null) {
-          const next = machine.runSettled();
-          if (next === null) break;
-          const candidate = this.takeFromInbox(uuid, next.requestId);
-          this.emitQueueChanged(uuid); // 队列缩减点（链跑消费 / 死信出队）
-          if (candidate !== null) {
-            nextEnv = candidate;
-            env = nextEnv;
-            runId = 'run-' + env.requestId;
-            // cr-1119/cr-1345：排队行消费点落账（排队期未落——receiveEnvelope）
-            await this.deliverQueuedRow(uuid, env);
-          }
-        }
-        if (nextEnv === null) break;
+        // 清门（cr-1543：runSettled 只清门，出队归 takeQueuedBatch——链窗口
+        // 「收束即重占门」不变式靠下方同步 runStarted 维持，中间无 await 缝）
+        machine.runSettled();
+        const batch = await this.takeQueuedBatch(machine, uuid);
+        if (batch.length === 0) break;
+        // cr-1119/cr-1345：排队行消费点落账（排队期未落——receiveEnvelope）；
+        // cr-1543 合并消费：批内每条都落（historyMessagesFor 复读自带，run 只开一个）
+        for (const q of batch) await this.deliverQueuedRow(uuid, q);
+        env = batch[0]!;
+        mergedEnv = batch.slice(1);
+        runId = 'run-' + env.requestId;
         // 链跑续跑重取（cr-667 R3）：队信自身可能是 defer 悬置的中断 run
         const st = this.ctx.ledger.resumeStateFor(uuid, runId);
         resume = st !== null && st !== 'degraded' ? st : null; // degraded/null → 常规跑
@@ -1207,7 +1211,7 @@ export class ConversationService extends Service {
       }
     } finally {
       // 收口清门不动队列（cr-685）：早退路径（restart break / 死信跳空后
-      // break / 异常）下 runSettled 的 shift 会静默丢一条排队 turn。
+      // break / 异常）下不得移位队列——排队 turn 留给后续链跑 / 恢复面消费。
       machine.releaseGate();
       this.activeRuns.delete(this.gateKey(uuid));
     }
@@ -1231,20 +1235,84 @@ export class ConversationService extends Service {
     return 'settled';
   }
 
+  /**
+   * 收束点批量出队（cr-1543 合并消费——链跑 / drainQueuedTurn 共用）：从队头起
+   * 连续可合并的条目一并出队，死信跳过（cr-685：inbox 无信封的残迹不丢整队），
+   * 每条在消费点落行（cr-1119/cr-1345 真序）。返回 [驱动信封, ...合并信封]，
+   * 空数组 = 无可跑条目。合并判据见 mergeGroupOf。
+   */
+  private async takeQueuedBatch(machine: ConversationMachine, uuid: string): Promise<AnyEnvelope[]> {
+    // 两段式：先按队列快照非破坏性（inboxRead）算出可跑批次，再破坏性取信
+    //（takeFromInbox 清 durable）——判据要看信封，QueuedTurn 只带 requestId。
+    const snapshot = machine.queued(uuid);
+    const batch: Array<{ turn: ReturnType<ConversationMachine['queued']>[number]; env: AnyEnvelope }> = [];
+    let group: string | undefined;
+    for (const turn of snapshot) {
+      const stored = this.ctx.ledger.inboxRead(uuid, turn.id) as AnyEnvelope | null;
+      if (stored === null) continue; // 死信（cr-685）：跳过不丢整队
+      const g = this.mergeGroupOf(stored);
+      if (batch.length === 0) group = g;
+      else if (g !== group) break; // 遇到第一条不可合并的停下——它留作下一轮首条
+      batch.push({ turn, env: stored });
+    }
+    if (batch.length === 0) {
+      // 全是死信：出队丢弃（队列缩减点仍要 emit）
+      machine.drainQueue();
+      this.emitQueueChanged(uuid);
+      return [];
+    }
+    // 破坏性出队：批内条目 + 批前被跳过的死信，按队列序移除（到批尾止）
+    for (const t of snapshot) {
+      machine.removeQueued(t.id);
+      if (t.id === batch.at(-1)!.turn.id) break;
+    }
+    const out: AnyEnvelope[] = [];
+    for (const b of batch) {
+      const env = this.takeFromInbox(uuid, b.turn.id);
+      if (env !== null) out.push(env);
+    }
+    this.emitQueueChanged(uuid); // 队列缩减点（链跑消费 / 死信出队）
+    return out;
+  }
+
+  /**
+   * 合并组键（cr-1543）：同组 = 可一并进同一 run。硬约束（任一不同即不同组）：
+   *   · user 与 agent 委托不混（postReply 一封 orig 只回一个目标）
+   *   · model 覆盖（链跑每轮按当轮信封装配，一 run 一模型）
+   *   · 带 replyConversation 的任务信封（完成回执只回带给的那一个发起会话）
+   *   · meta 含 run 级记账键（goal-round 按轮计数 / inbound escalation）
+   * 事件 origin 不设限（timer + job 同为「做一件事」类，合并合理）；goal /
+   * 整理轮 / plugin 各被上述硬约束天然隔开。
+   */
+  private mergeGroupOf(env: AnyEnvelope): string {
+    const payload = (env.payload ?? {}) as Record<string, unknown>;
+    const meta = (payload.meta ?? {}) as Record<string, unknown>;
+    const model = !isEventEnvelope(env) ? env.model ?? '' : '';
+    const userGroup = !isEventEnvelope(env) && env.sender === 'user' ? 'user' : 'x';
+    const task = typeof payload.replyConversation === 'string' ? 'task:' + env.requestId : '';
+    const accounting = typeof meta['goal-round'] !== 'undefined' || meta.escalation === true ? 'acct:' + env.requestId : '';
+    return [userGroup, model, task, accounting].join('|');
+  }
+
+  /** run 请求 meta（cr-1543）：驱动信封 meta + 合并条目的 inboundRequestId 并成复数键
+   *  （cr-1455 配对表协议：一次 run 绑 N 条——onFrame 逐 id bindRun、settleRun 批量收口） */
+  private runMetaOf(env: AnyEnvelope, merged: AnyEnvelope[]): Record<string, unknown> | undefined {
+    const base = payloadMetaOf(env);
+    const ids = [env, ...merged].map((e) => payloadMetaOf(e)?.inboundRequestId).filter((x): x is string => typeof x === 'string');
+    if (ids.length <= 1) return base;
+    return { ...(base ?? {}), inboundRequestIds: ids };
+  }
+
   /** 排队 turn 唤醒消费（cr-688）：非链跑收束后队列无消费者——无新信时
-   * 滞留到下次事件/壳重启。取队首信封重入 driveRun（信封已落账，不重走
-   * receive 面；driveRun 内部链跑自会清完剩余队列）。
+   * 滞留到下次事件/壳重启。批量出队（cr-1543 合并消费）后重入 driveRun
+   * （信封已落账，不重走 receive 面；driveRun 内部链跑自会清完剩余队列）。
    * 死信 / 无会话键条目不唤醒——留收束链跑与 boot 恢复面收敛。 */
   private async drainQueuedTurn(machine: ConversationMachine, uuid: string): Promise<void> {
     if (machine.state().busy) return;
-    const next = machine.takeQueueHead();
-    if (next === null) return;
-    const env = this.takeFromInbox(uuid, next.requestId);
-    this.emitQueueChanged(uuid); // 队列缩减点（唤醒消费 / 死信出队）
-    if (env === null) return;
-    // cr-1119/cr-1345：排队行消费点落账（同链跑消费点）
-    await this.deliverQueuedRow(uuid, env);
-    await this.driveRun(uuid, env, { action: 'run', budgetAfter: 0 });
+    const batch = await this.takeQueuedBatch(machine, uuid);
+    if (batch.length === 0) return;
+    for (const e of batch) await this.deliverQueuedRow(uuid, e);
+    await this.driveRun(uuid, batch[0]!, { action: 'run' }, undefined, batch.slice(1));
   }
 
   /** 队列变更权威快照 emit（主线 ac-conversation 同名事件同参序——boot 旁带发射） */
@@ -1405,7 +1473,6 @@ export class ConversationService extends Service {
           sender: row.agent_id,
           to: this.agentId,
           kind: 'message',
-          budget: 3,
           payload: { text: row.content },
           replyTo: 'user',
         }, { fresh: true }, { recovered: true });
@@ -1647,10 +1714,10 @@ export class ConversationService extends Service {
     return [this.agentId, isEventEnvelope(env) ? env.to : env.sender];
   }
 
-  /** inbox durable 判定：话语走 budget 位（entersInbox 单源）；事件恒 true——
-   *  没有预算位，排队 / steer 在途也须 durable（崩溃恢复面不因无 budget 丢信） */
+  /** inbox durable 判定（cr-1542 统一按投递方式）：silent 只落账不进 inbox；
+   *  steer / queue 在途均须 durable（崩溃恢复面不丢信）。 */
   private inboxWorthy(env: AnyEnvelope): boolean {
-    return isEventEnvelope(env) || entersInbox(env.kind, budgetAfterReceive(env.budget, env.sender));
+    return deliveryOf(env) !== 'silent';
   }
 
   /** 发送方拓扑类（LoopSource）：话语按 sender 推导；事件恒 'event'（cr-1520——
@@ -2149,7 +2216,7 @@ export class ConversationService extends Service {
   /** 跨壳回复（邮局投递——sender 端点可达性由邮局路由判定） */
   private async postReply(to: string, uuid: string, text: string, orig: AnyEnvelope, runId: string, wallMs?: number): Promise<void> {
     // 事件信封没有回信面（cr-1520）：replyTargetOf 已返 null，正常路径到不了这里
-    // ——类型收口（下方读 orig.budget / replyConversation 只对话语形成立）
+    // ——类型收口（下方读 replyConversation 只对话语形成立）
     if (isEventEnvelope(orig)) return;
     // 自回环防线（cr-638）：目标 = 本壳 agent 即自己回自己，投递会再拉一轮
     // run（预算耗尽前反复自答、用户侧却收不到终稿）。fail-open 到日志——
@@ -2173,7 +2240,6 @@ export class ConversationService extends Service {
       sender: this.agentId,
       to,
       kind: 'message' as const,
-      budget: Math.max(0, orig.budget - 1),
       // payload.run（cr-595）：终稿产生 run 的键——user 壳写穿 user 账本时
       // 盖 source=run:<id> 戳，webui history 据此联查 agent 账本 journal 带出
       // 思考/工具卡（D4.2）。缺席 = 读侧无键可联（刷新后只剩终稿文本）。
@@ -2228,8 +2294,8 @@ export class ConversationService extends Service {
         sender: this.agentId,
         to: bridge.asker,
         kind: 'message',
-        budget: 0,
-        payload: { interactionReply: { id: bridge.interactionId, answer: { answers: [text] } } },
+        // silent（cr-1542）：代答只落对方账本、不唤起对端 run（原 budget:0）
+        payload: { delivery: 'silent', interactionReply: { id: bridge.interactionId, answer: { answers: [text] } } },
       });
     } catch (err: unknown) {
       process.stderr.write('[shell] 代答回投失败（' + bridge.interactionId + '）：' + String(err) + '\n');
@@ -2250,7 +2316,7 @@ export class ConversationService extends Service {
    * 交互开启通知信封（cr-1366 U.3 统一词汇，子域面与 peer 面共用）：
    * payload 带完整 record（对端零盘读）+ replyConversation（回投键）。
    * requestId = iopen-<interactionId>（直投幂等与 inbox 文件名同键）。
-   * budget=1：一次唤醒，回音/超时都不再自动续。
+   * 投递 = 缺省 queue（cr-1542：一次唤醒是缺省，无续跑概念）。
    */
   private async pushInteractionOpened(
     target: string,
@@ -2264,7 +2330,6 @@ export class ConversationService extends Service {
       sender: this.agentId,
       to: target,
       kind: 'message',
-      budget: 1,
       payload: {
         text,
         // 回投键（子域面 = 父会话键；peer 面 = asker~peer 桶）

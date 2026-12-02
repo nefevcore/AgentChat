@@ -1377,6 +1377,10 @@ export class HostTimersService extends Service {
           to: target,
           origin: 'timer',
           text,
+          // cr-1543：定时唤醒显式 steer——「到期做一件事」并入在途 run 省一次唤醒；
+          // 当年「steer 把隐藏机制 run 当宿主致回答被丢」是 M20 隐藏 run 的事，
+          // cr-1520 后 timer 事件是一等 context 行，约束已不存在。
+          delivery: 'steer',
         }));
         // cr-1438 场景 3 修复：timer 唤醒的委派账开卷——发起方（timer）无域，
         // 与接收方同域（agents/<target>/delegations/<convId>，与自会话键同形——
@@ -1417,7 +1421,7 @@ export class HostTimersService extends Service {
     });
   }
 
-  /** 审计行（滚动 jsonl：{at, owner, entryId, cause, trigger, seq?, target, budget}） */
+  /** 审计行（滚动 jsonl：{at, owner, entryId, cause, trigger, seq?, target, delivery}） */
   private appendAudit(owner: string, entry: TimerEntry, plan: FirePlan, at: number, seq?: number): void {
     try {
       let size = 0;
@@ -1435,7 +1439,7 @@ export class HostTimersService extends Service {
         trigger: plan.trigger.kind,
         ...(seq !== undefined ? { seq } : {}),
         target,
-        budget: entry.action.task !== undefined ? 1 : 3,
+        delivery: 'steer', // cr-1543：定时唤醒显式 steer（并入在途 run）
       }) + '\n', 'utf-8');
     } catch {
       /* 审计写失败不影响投递 */

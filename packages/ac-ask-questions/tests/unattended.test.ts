@@ -219,9 +219,9 @@ describe('cr-1148 B：peer 提问路由（cr-1366 interactionOpened 统一通道
         await new Promise((r) => setTimeout(r, 250));
         // beta 的终稿（正常 run 收束 = postReply）——壳自动投 interactionReply
         // 回 alpha（无需正文标记）。模拟 alpha 在 alpha~beta 桶追加一封普通消息
-        // （budget=1）：beta 起 run → mock 回显 → 收束 → postReply 命中代答桥。
+        // （缺省 queue）：beta 起 run → mock 回显 → 收束 → postReply 命中代答桥。
         await betaConv.receiveEnvelope(makeEnvelope({
-          uuid: 'alpha~beta', requestId: 'beta-task-' + rec.id, sender: 'alpha', to: 'beta', kind: 'message', budget: 2,
+          uuid: 'alpha~beta', requestId: 'beta-task-' + rec.id, sender: 'alpha', to: 'beta', kind: 'message',
           payload: { text: '我来修，你等校验结果' },
         }), { fresh: true }).catch(() => 'err');
         await new Promise((r) => setTimeout(r, 900));

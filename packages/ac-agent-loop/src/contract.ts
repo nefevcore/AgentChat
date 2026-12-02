@@ -32,7 +32,7 @@ export interface FrozenPromptSection {
 /**
  * 发送方拓扑类（信封：'user' 直答 / 'agent' 委托 / 'event' 机制触发）。
  * M19 起与身份分离——`sender` 携带端点 id，`source` 只标记来源语义
- * （ws-bridge 后台过滤 / MAX_AUTO_WAKES / session 事件行三个消费方依赖）。
+ * （ws-bridge 后台过滤 / 自动唤醒判定 / session 事件行三个消费方依赖）。
  */
 export type LoopSource = 'user' | 'agent' | 'event';
 

@@ -7,10 +7,13 @@
 //
 // 信封分形（cr-1520）：投递分两类，类型层分开——
 //   · Envelope（话语）：某端点对某端点说的。sender 永远是端点（硬闸），
-//     受防自激预算约束，可回信。
+//     可回信。
 //   · EventEnvelope（事件）：因果机器在某会话里点火——timer / job / goal /
-//     archive / inbound / plugin …。没有 sender（它不是谁说的）、没有 budget
-//     （节律归各自因果机器）、没有 replyTo（没有发送方自然没有回信目标）。
+//     archive / inbound / plugin …。没有 sender（它不是谁说的）、没有 replyTo
+//     （没有发送方自然没有回信目标）。
+// 投递方式（cr-1542）：两类信封各带一个 `delivery`（steer / queue / silent）——
+// 发信方声明「这封信以什么形态进入会话」，收方状态机决策；防自激预算 budget
+// 已退役（真实靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案）。
 // 此前机制信往 sender 塞词（host / event / 凑对端 / 凑 target）是伪造族根因
 //（cr-1177 / 1244 / 1441 / 1517 / 1518 事故谱）——类型分离后无槽可塞。
 // ============================================================
@@ -23,6 +26,15 @@ import { isAgentIdentity } from 'ac-conv-keys';
  * 空发言）：结构化回执归服务帧 response（plugin.request / grant.apply 的
  * receipt 字段）与 RSI evolve 的返回值。 */
 export type EnvelopeKind = 'message' | 'grant' | 'revoke';
+
+/** 投递方式（cr-1542）：这封信以什么形态进入会话——发信方声明意图，收方
+ *  状态机决策（ac-shell-conversation state.plan）。三值按打扰程度同族：
+ *   · steer   唤起；活跃 run 的下一个步边界注入（无活跃 run 则开新轮）；不可撤销
+ *   · queue   唤起；本轮收束后的新 run（turnQueue 条目，QueueDock 可拔出 / 删）
+ *   · silent  不唤起；只落账，下次任意 run 复读（historyFor）
+ * 缺省 queue。 */
+export type Delivery = 'steer' | 'queue' | 'silent';
+export const DELIVERIES: ReadonlySet<string> = new Set(['steer', 'queue', 'silent']);
 
 /** 端点 id（开放词汇——不做结构断言，寻址归邮局/直投层） */
 export type EndpointId = string;
@@ -38,19 +50,16 @@ export interface Envelope {
   /** 接收方端点（扇出时为多播地址，邮局展开） */
   to: EndpointId;
   kind: EnvelopeKind;
-  /** 防自激预算：收到本信后至多可自动唤醒 run 的次数。每次自动唤醒 -1，
-   * 0 = 不再触发 run（只落账不激活，不入 inbox——A4）；user 直发重置满额 */
-  budget: number;
   /** 邮局中继跳数（直投 = 0；每经一次发件箱滞留中继 +1）——诊断用，
-   * 不参与裁决（budget 才是防自激承重字段） */
+   * 不参与裁决 */
   hop?: number;
   /** 按 kind 分型：message = 行协议消息体；grant/revoke = 授权变更单。
    *
    * kind=message 的 payload 词汇（注记面——各键的读写归消费方，本包只记词；
    * cr-1364 B0 铺底）：
    *   text            会话发言正文（行协议消息体）
-   *   lane            忙态排队档：'next-step' | 'next-turn'（cr-575）
-   *   placement       忙态投递方式：'steer' | 'next-run'（cr-575）
+   *   delivery        投递方式 Delivery（cr-1542）：steer 插话 / queue 排队 /
+   *                   silent 便签；缺省 queue。取代 cr-575 的 lane / placement 两轴
    *   replyConversation 发起会话键——任务信封携带、终稿回执原样往返（cr-711）
    *   completion=true 完成回执标记：不作会话发言，只投回发起会话（cr-712）
    *   notice=true     通知信：不触发回信（不入回信直投面）
@@ -94,8 +103,7 @@ export interface Envelope {
 
 /**
  * 事件信封（cr-1520 §2.1）：因果机器在某会话里点火。没有 sender——它不是谁
- * 说的；没有 budget——节律归各自因果机器（timer 排程 / job 收束 / goal 轮次）；
- * 没有 replyTo——没有发送方自然没有回信目标。
+ * 说的；没有 replyTo——没有发送方自然没有回信目标。
  *
  * 判别（协议位）：`origin` 在场且 `sender` 缺席——isEventEnvelope 单源。
  * 消费面（ac-shell-conversation.receiveEnvelope）按类型分流：context 行落账、
@@ -117,8 +125,11 @@ export interface EventEnvelope {
   task?: string;
   /** 注入正文（原 payload.text） */
   text: string;
+  /** 投递方式（cr-1542）：事件 payload 是透明通道，时机是协议位——住本体字段。
+   *  缺省 queue（事件 = 独立轮是常态，steer 由发信点显式声明） */
+  delivery?: Delivery;
   /** 透明通道：meta（含 origin 历史键 / tools 固化 / system 快照）/ attachments /
-   *  lane / placement——话语信封 payload 的非发言侧键在此原样承载 */
+   *  ——话语信封 payload 的非发言侧键在此原样承载 */
   payload?: Record<string, unknown>;
   /** 邮局中继跳数（同话语信封 hop——诊断用，不参与裁决） */
   hop?: number;
@@ -144,6 +155,7 @@ export function makeEventEnvelope(init: {
   origin: string;
   task?: string;
   text: string;
+  delivery?: Delivery;
   payload?: Record<string, unknown>;
   hop?: number;
   sentAt?: number;
@@ -155,16 +167,14 @@ export function makeEventEnvelope(init: {
     origin: init.origin,
     ...(init.task !== undefined ? { task: init.task } : {}),
     text: init.text,
+    ...(init.delivery !== undefined ? { delivery: init.delivery } : {}),
     ...(init.payload !== undefined ? { payload: init.payload } : {}),
     ...(init.hop !== undefined ? { hop: init.hop } : {}),
     ...(init.sentAt !== undefined ? { sentAt: init.sentAt } : {}),
   };
 }
 
-/** budget 缺省值（MAX_AUTO_WAKES 同源值 3，现状常量语义平移） */
-export const DEFAULT_BUDGET = 3;
-
-export type EnvelopeField = 'uuid' | 'requestId' | 'sender' | 'to' | 'kind' | 'budget' | 'hop' | 'model' | 'access' | 'replyTo';
+export type EnvelopeField = 'uuid' | 'requestId' | 'sender' | 'to' | 'kind' | 'hop' | 'model' | 'access' | 'replyTo';
 
 export interface EnvelopeValidationIssue {
   field: EnvelopeField;
@@ -204,7 +214,6 @@ export function validateEnvelope(env: Envelope): EnvelopeValidationIssue[] {
     issues.push({ field: 'replyTo', message: `回信目标非端点词法（${String(env.replyTo)}）` });
   }
   if (!KINDS.has(env.kind)) issues.push({ field: 'kind', message: `未知 kind: ${String(env.kind)}` });
-  if (!Number.isInteger(env.budget) || env.budget < 0) issues.push({ field: 'budget', message: '预算须为非负整数' });
   if (env.hop !== undefined && (!Number.isInteger(env.hop) || env.hop < 0)) {
     issues.push({ field: 'hop', message: '跳数须为非负整数' });
   }
@@ -217,7 +226,7 @@ export function validateEnvelope(env: Envelope): EnvelopeValidationIssue[] {
   return issues;
 }
 
-export type EventEnvelopeField = 'uuid' | 'requestId' | 'to' | 'origin' | 'task' | 'text' | 'sender';
+export type EventEnvelopeField = 'uuid' | 'requestId' | 'to' | 'origin' | 'task' | 'text' | 'sender' | 'delivery';
 
 export interface EventEnvelopeValidationIssue {
   field: EventEnvelopeField;
@@ -239,6 +248,9 @@ export function validateEventEnvelope(env: EventEnvelope): EventEnvelopeValidati
   }
   if (env.task !== undefined && !isNonEmptyString(env.task)) issues.push({ field: 'task', message: '任务词须为非空字符串' });
   if (typeof env.text !== 'string') issues.push({ field: 'text', message: '注入正文须为字符串' });
+  if (env.delivery !== undefined && !DELIVERIES.has(env.delivery)) {
+    issues.push({ field: 'delivery', message: `未知投递方式: ${String(env.delivery)}` });
+  }
   return issues;
 }
 
@@ -249,7 +261,6 @@ export function makeEnvelope(init: {
   sender: EndpointId;
   to: EndpointId;
   kind?: EnvelopeKind;
-  budget?: number;
   hop?: number;
   payload?: unknown;
   replyTo?: EndpointId;
@@ -263,7 +274,6 @@ export function makeEnvelope(init: {
     sender: init.sender,
     to: init.to,
     kind: init.kind ?? 'message',
-    budget: init.budget ?? DEFAULT_BUDGET,
     hop: init.hop,
     payload: init.payload ?? null,
     ...(init.replyTo !== undefined ? { replyTo: init.replyTo } : {}),

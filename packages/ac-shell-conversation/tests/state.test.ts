@@ -1,92 +1,130 @@
 // ============================================================
-// ac-conversation 单测（M3.4 验收）：双队列路由 / budget 消费 /
-// user 重置 / 串行化门 / receipt 不进 inbox
-// cr-710：保护预算由信封携带（budget 入参 = budgetAfterReceive 结果）——
-// 机器不自持计数器，同一封跨壳代重放仍是同一额度。
+// ac-shell-conversation 状态机单测（M3.4 验收）：投递方式三值决策表 /
+// 串行化门 / 控制面不入 inbox
+// cr-1542：delivery 单轴（steer / queue / silent）取代 lane + placement + budget。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { ConversationMachine } from '../src/state.ts';
+import type { Delivery } from 'ac-envelope-core';
 
-const msg = (sender: string, requestId: string, extra: Partial<Parameters<ConversationMachine['plan']>[0]> = {}) => ({
-  kind: 'message' as const, sender, requestId, admitted: true, budget: 3, ...extra,
+type PlanInput = Parameters<ConversationMachine['plan']>[0];
+const msg = (sender: string, requestId: string, extra: Partial<PlanInput> = {}): PlanInput => ({
+  kind: 'message', sender, requestId, admitted: true, delivery: 'queue', ...extra,
 });
 
-describe('投递决策', () => {
-  it('空闲 + user 直发（预算已重置满额）→ run', () => {
-    const m = new ConversationMachine('alpha');
-    expect(m.plan(msg('user', 'r1'))).toEqual({ action: 'run', budgetAfter: 3 });
+describe('投递决策（cr-1542 三值决策表）', () => {
+  it('idle + 三值 → run（silent 除外）', () => {
+    for (const delivery of ['steer', 'queue'] as Delivery[]) {
+      expect(new ConversationMachine('alpha').plan(msg('user', 'r-' + delivery, { delivery }))).toEqual({ action: 'run' });
+    }
   });
 
   it('grant / revoke → ledger-only（A4 不进 inbox；receipt 词随 cr-1520 批 E 退役）', () => {
     const m = new ConversationMachine('alpha');
-    expect(m.plan({ kind: 'grant', sender: 'user', requestId: 'r2', admitted: true, budget: 3 }))
+    expect(m.plan({ kind: 'grant', sender: 'user', requestId: 'r2', admitted: true, delivery: 'queue' }))
       .toEqual({ action: 'ledger-only', reason: 'control' });
-    expect(m.plan({ kind: 'revoke', sender: 'user', requestId: 'r3', admitted: true, budget: 3 }))
+    expect(m.plan({ kind: 'revoke', sender: 'user', requestId: 'r3', admitted: true, delivery: 'queue' }))
       .toEqual({ action: 'ledger-only', reason: 'control' });
   });
 
-  it('budget=0 + 非 user → ledger-only（只落账不激活）', () => {
+  it('silent → ledger-only(reason:silent)：idle 与 busy 同判，不开 run 不占门不入队', () => {
+    const idle = new ConversationMachine('alpha');
+    expect(idle.plan(msg('user', 's1', { delivery: 'silent' }))).toEqual({ action: 'ledger-only', reason: 'silent' });
+    expect(idle.state().busy).toBe(false); // 不占门
+    const busy = new ConversationMachine('alpha');
+    busy.plan(msg('user', 'r0'));
+    busy.runStarted('run-1');
+    expect(busy.plan(msg('agent-b', 's2', { delivery: 'silent' }))).toEqual({ action: 'ledger-only', reason: 'silent' });
+    expect(busy.state().queuedTurns).toBe(0); // 不入队
+    expect(busy.state().busy).toBe(true); // 在途 run 不受影响
+  });
+
+  it('事件信封 silent 同判（context 便签）；事件缺省 queue', () => {
     const m = new ConversationMachine('alpha');
-    expect(m.plan(msg('agent-b', 'r1', { budget: 0 }))).toEqual({ action: 'ledger-only', reason: 'budget-exhausted' });
+    expect(m.plan({ kind: 'event', sender: 'alpha', requestId: 'ev-s', admitted: true, delivery: 'silent' }))
+      .toEqual({ action: 'ledger-only', reason: 'silent' });
+    expect(m.plan({ kind: 'event', sender: 'alpha', requestId: 'ev-q', admitted: true, delivery: 'queue' }))
+      .toEqual({ action: 'run' });
   });
 
-  it('幂等命中 → deduped', () => {
+  it('幂等命中 → deduped（先于 silent 判）', () => {
     const m = new ConversationMachine('alpha');
     expect(m.plan(msg('user', 'r1', { admitted: false }))).toEqual({ action: 'deduped' });
+    expect(m.plan(msg('user', 'r1', { admitted: false, delivery: 'silent' }))).toEqual({ action: 'deduped' });
   });
 });
 
-describe('busy 路由（inbox 双队列）', () => {
-  it('next-step 缺省 steer（注入活跃 run）；placement=next-run 降级 queue', () => {
+describe('busy 路由（steer / queue）', () => {
+  it('busy + steer → 注入活跃 run；busy + queue → 入队', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0'));
     m.runStarted('run-1');
-    expect(m.plan(msg('user', 'r1'))).toEqual({ action: 'steer', runId: 'run-1', budgetAfter: 3 });
-    expect(m.plan(msg('user', 'r2', { placement: 'next-run' }))).toEqual({ action: 'queue', lane: 'next-turn', budgetAfter: 3 });
+    expect(m.plan(msg('user', 'r1', { delivery: 'steer' }))).toEqual({ action: 'steer', runId: 'run-1' });
+    expect(m.plan(msg('user', 'r2', { delivery: 'queue' }))).toEqual({ action: 'queue' });
+    expect(m.state().queuedTurns).toBe(1);
   });
 
-  it('cr-1367 B3.1：placement=steer 在 idle 时回落 run（忙即注 / 闲即跑的决策归状态机）', () => {
+  it('steer 在 idle 时开新轮（忙即注 / 闲即跑的决策归状态机，cr-1367 B3.1）', () => {
     const m = new ConversationMachine('alpha');
-    // idle（无 currentRun）：steer 无注入面 → 回落 run
-    expect(m.plan(msg('user', 'r1', { placement: 'steer' }))).toEqual({ action: 'run', budgetAfter: 3 });
-    // busy：同一 placement 走 steer 注入
+    expect(m.plan(msg('user', 'r1', { delivery: 'steer' }))).toEqual({ action: 'run' });
     m.runStarted('run-1');
-    expect(m.plan(msg('user', 'r2', { placement: 'steer' }))).toEqual({ action: 'steer', runId: 'run-1', budgetAfter: 3 });
+    expect(m.plan(msg('user', 'r2', { delivery: 'steer' }))).toEqual({ action: 'steer', runId: 'run-1' });
   });
 
-  it('next-turn 入队；收束后按 FIFO 消费', () => {
+  it('queue 入队；收束清门返有货信号；出队按 FIFO（快照序 = 消费序）', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0'));
     m.runStarted('run-1');
-    m.plan(msg('user', 'r1', { lane: 'next-turn' }));
-    m.plan(msg('user', 'r2', { lane: 'next-turn' }));
+    m.plan(msg('user', 'r1', { delivery: 'queue' }));
+    m.plan(msg('user', 'r2', { delivery: 'queue' }));
     expect(m.state().queuedTurns).toBe(2);
-    expect(m.runSettled()).toEqual({ requestId: 'r1' });
-    expect(m.runSettled()).toEqual({ requestId: 'r2' });
-    expect(m.runSettled()).toBeNull();
+    // cr-1543：runSettled 只清门 + 报有货；取件归消费方（removeQueued 逐条）
+    expect(m.runSettled()).toBe(true);
+    expect(m.state().busy).toBe(false);
+    expect(m.queued().map((q) => q.id)).toEqual(['r1', 'r2']);
+    expect(m.removeQueued('r1')?.requestId).toBe('r1');
+    expect(m.removeQueued('r2')?.requestId).toBe('r2');
+    expect(m.runSettled()).toBe(false);
   });
 
-  it('cr-627 requeue 补入队尾（steer 落空转投）+ runSettled 随行 conversationId', () => {
+  it('cr-1543：清门后队列原位保留——消费方按快照批量取件，未取的不丢', () => {
+    const m = new ConversationMachine('alpha');
+    m.plan(msg('user', 'r0'));
+    m.runStarted('run-1');
+    m.plan(msg('user', 'r1', { delivery: 'queue', conversationId: 'c1' }));
+    m.plan(msg('user', 'r2', { delivery: 'queue', conversationId: 'c2' }));
+    m.plan(msg('user', 'r3', { delivery: 'queue', conversationId: 'c3' }));
+    m.runSettled();
+    // 批 = [r1, r2]（r3 留作下一轮首条）
+    const batch = ['r1', 'r2'].map((id) => m.removeQueued(id)!);
+    expect(batch.map((t) => t.conversationId)).toEqual(['c1', 'c2']);
+    expect(m.queued().map((q) => q.id)).toEqual(['r3']);
+    m.drainQueue(); // 死信清空面
+    expect(m.state().queuedTurns).toBe(0);
+  });
+
+  it('cr-627 requeue 补入队尾（steer 落空转投）；条目随行 conversationId', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0', { conversationId: 'c0' }));
     m.runStarted('run-1');
-    m.plan(msg('user', 'r1', { lane: 'next-turn', conversationId: 'c1' }));
-    // steer 落空转投：其他会话的信补入队尾（收束点链跑按随行会话键取信）
+    m.plan(msg('user', 'r1', { delivery: 'queue', conversationId: 'c1' }));
+    // steer 落空转投：补入队尾（收束点链跑按随行会话键取信）
     m.requeue({ requestId: 'r9', conversationId: 'c9', preview: '跨会话信', sender: 'user', source: 'user' });
     expect(m.state().queuedTurns).toBe(2);
-    const first = m.runSettled();
-    expect(first).toEqual({ requestId: 'r1', conversationId: 'c1' });
-    const second = m.runSettled();
-    expect(second).toEqual({ requestId: 'r9', conversationId: 'c9' });
-    expect(m.runSettled()).toBeNull();
+    m.runSettled();
+    const first = m.removeQueued('r1');
+    expect(first).toMatchObject({ requestId: 'r1', conversationId: 'c1' });
+    const second = m.removeQueued('r9');
+    expect(second).toMatchObject({ requestId: 'r9', conversationId: 'c9' });
+    expect(m.removeQueued('r9')).toBeNull();
   });
 
   it('队列读写面：快照（会话过滤）+ 删除 + steer 取件/放回', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0'));
     m.runStarted('run-1');
-    m.plan(msg('user', 'r1', { lane: 'next-turn', conversationId: 'c1', preview: '甲', source: 'user' }));
-    m.plan(msg('user', 'r2', { lane: 'next-turn', conversationId: 'c2', preview: '乙' }));
+    m.plan(msg('user', 'r1', { delivery: 'queue', conversationId: 'c1', preview: '甲', source: 'user' }));
+    m.plan(msg('user', 'r2', { delivery: 'queue', conversationId: 'c2', preview: '乙' }));
     // 快照按会话过滤；条目形 = id/preview/sender/queuedAt（+source/conversationId）
     const c1 = m.queued('c1');
     expect(c1).toHaveLength(1);
@@ -106,7 +144,7 @@ describe('busy 路由（inbox 双队列）', () => {
   });
 });
 
-describe('串行化门与 budget 消费', () => {
+describe('串行化门', () => {
   it('busy 时 runStarted 抛错（单参与者串行）', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0'));
@@ -114,22 +152,13 @@ describe('串行化门与 budget 消费', () => {
     expect(() => m.runStarted('run-2')).toThrow(/串行化门冲突/);
   });
 
-  it('cr-710：信封 budget 逐跳收敛（2→1→0），0 = 只落账——不随壳代重置', () => {
+  it('run 决策即占门：plan 与 runStarted 之间无并发缝（第二封恒 steer/queue）', () => {
     const m = new ConversationMachine('alpha');
-    // 首跳（子 Agent 任务信封 budget=2）：允许唤醒
-    expect(m.plan(msg('agent-b', 'r0', { budget: 2 }))).toEqual({ action: 'run', budgetAfter: 2 });
-    m.runStarted('run-1');
+    expect(m.plan(msg('user', 'r0'))).toEqual({ action: 'run' });
+    expect(m.state().busy).toBe(true);
+    expect(m.plan(msg('user', 'r1'))).toEqual({ action: 'queue' }); // 缺省 queue
+    m.runStarted('run-0');
     m.runSettled();
-    // 回信带 budget=1：仍允许一次唤醒
-    expect(m.plan(msg('agent-b', 'r1', { budget: 1 }))).toEqual({ action: 'run', budgetAfter: 1 });
-    m.runStarted('run-2');
-    m.runSettled();
-    // budget=0：只落账（旧实现机器内存预算=3 会再跑，互答链跨代无限续跑）
-    expect(m.plan(msg('agent-b', 'r2', { budget: 0 }))).toEqual({ action: 'ledger-only', reason: 'budget-exhausted' });
-    // 同封换一台新机器（壳换代）重放：仍是 0 额度——不因重启重获满额
-    const rebooted = new ConversationMachine('alpha');
-    expect(rebooted.plan(msg('agent-b', 'r2', { budget: 0 }))).toEqual({ action: 'ledger-only', reason: 'budget-exhausted' });
-    // user 回归（service 已按 budgetAfterReceive 重置满额）→ 重新激活
-    expect(m.plan(msg('user', 'r10', { budget: 3 }))).toEqual({ action: 'run', budgetAfter: 3 });
+    expect(m.state().busy).toBe(false);
   });
 });

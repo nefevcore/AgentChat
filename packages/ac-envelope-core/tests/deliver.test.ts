@@ -27,7 +27,6 @@ function env(init: Partial<Envelope> = {}): Envelope {
     sender: init.sender ?? 'alpha',
     to: init.to ?? 'beta',
     kind: init.kind ?? 'message',
-    budget: init.budget ?? 2,
   });
 }
 

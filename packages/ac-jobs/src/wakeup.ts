@@ -111,7 +111,7 @@ export function applyJobWakeup(ctx: Context): void {
     if (w.pending.length === 0) return;
     const conversation = ctx.get('conversation', false) as ConversationDeliver | undefined;
     if (!conversation) return;
-    void conversation.deliver(owner, digestText(w.pending), { origin: 'job', conversationId })
+    void conversation.deliver(owner, digestText(w.pending), { origin: 'job', conversationId, delivery: 'steer' })
       .catch((err: unknown) => {
         ctx.logger.warn('[job-wakeup] digest 回投失败（' + owner + '/' + conversationId + '）: ' + String(err));
       });
@@ -147,9 +147,11 @@ export function applyJobWakeup(ctx: Context): void {
     windows.set(key, { timer, pending: [] });
 
     // cr-1520 C5：job 回投 = 事件（origin:'job'——没有发送方）
+    // cr-1543：显式 steer——收束回投并入发起方在途 run（顺手读终稿转发），省一次唤醒
     void conversation.deliver(owner, noticeText(job, status), {
       origin: 'job',
       conversationId,
+      delivery: 'steer',
     }).catch((err: unknown) => {
       ctx.logger.warn('[job-wakeup] 唤醒 ' + owner + ' 失败（任务 ' + job.id + '）: ' + String(err));
     });

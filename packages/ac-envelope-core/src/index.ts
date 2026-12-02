@@ -2,9 +2,9 @@
 // ac-envelope-core —— 信封协议纯库（协议规格 A/B2）
 //
 // 职责（host-shell-row-manifest.md 纯库表）：信封 schema（uuid/requestId/
-// sender/to/kind/budget）+ requestId 幂等准入（cr-250 语义）+ budget 语义
-//（user 直发重置满额、每自动唤醒 -1、0=只落账）+ 确认状态机（落账即确认）
-// + ipc 长度前缀帧（B2——帧层在 frame.ts，M1.2）。
+// sender/to/kind + 投递方式 delivery〔cr-1542：steer/queue/silent 取代
+// lane/placement/budget〕）+ requestId 幂等准入（cr-250 语义）+ 确认状态机
+//（落账即确认）+ ipc 长度前缀帧（B2——帧层在 frame.ts，M1.2）。
 // 零 cordis 依赖。
 // ============================================================
 
@@ -18,7 +18,6 @@ export * from './grant.ts';
 export * from './plugin-request.ts';
 export * from './title-request.ts';
 export * from './admission.ts';
-export * from './budget.ts';
 export * from './confirm.ts';
 export * from './frame.ts';
 export * from './stream.ts';

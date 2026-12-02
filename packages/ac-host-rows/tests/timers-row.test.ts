@@ -673,10 +673,10 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
     // 对桶键 alpha~beta 定向唤醒：cr-1244 曾把 sender 凑成键内成员绕 registry 冲突；
     // 类型分离后唤醒信是 EventEnvelope——没有 sender 位，registerEvent 对 pair 键形
     // 按键反演建名册，不存在冲突面。
-    const sent: Array<{ uuid: string; to: string; origin?: string; sender?: unknown }> = [];
+    const sent: Array<{ uuid: string; to: string; origin?: string; sender?: unknown; delivery?: string }> = [];
     seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 60).toISOString() }], action: { text: 'hi', conversationId: 'alpha~beta' } }]);
     const po = new PostOffice({ dataRoot: ROOT });
-    (po as unknown as { dispatch: (env: { uuid: string; to: string; origin?: string; sender?: unknown }) => Promise<unknown> }).dispatch = (env) => { sent.push({ uuid: env.uuid, to: env.to, origin: env.origin, sender: env.sender }); return Promise.resolve([]); };
+    (po as unknown as { dispatch: (env: { uuid: string; to: string; origin?: string; sender?: unknown; delivery?: string }) => Promise<unknown> }).dispatch = (env) => { sent.push({ uuid: env.uuid, to: env.to, origin: env.origin, sender: env.sender, delivery: env.delivery }); return Promise.resolve([]); };
     const ctx = new Context();
     const f1 = ctx.plugin(TimerService);
     const f2 = ctx.plugin(class extends ConfigService {
@@ -691,6 +691,7 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
       expect(sent[0]!.sender).toBeUndefined(); // 事件没有发送方
       expect(sent[0]!.origin).toBe('timer');
       expect(sent[0]!.to).toBe('alpha');
+      expect(sent[0]!.delivery).toBe('steer'); // cr-1543：定时唤醒并入在途 run（省一次唤醒）
     } finally {
       for (const f of [f3, f2, f1].reverse()) await f.dispose();
       await po.close();
