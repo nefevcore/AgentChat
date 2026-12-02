@@ -350,14 +350,19 @@ defineExpose({
 
 .time-separator { display: flex; align-items: center; justify-content: center; user-select: none; }
 .time-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 12px; letter-spacing: 0.5px; }
-.event-separator { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; user-select: none; width: 100%; max-width: 720px; margin: 4px auto; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
-/* run 中插播事件（前后均為同 agent 轮）：紧凑居中——文字直接复用下方通用
+/* 事件行：容器居中（max-width + auto margin）+ 内容左对齐（cr-1535 2026-12-02）——
+   居中排版下多行事件文本每行起点漂移、与消息列阅读线不齐；时间与正文共用容器
+   内衬这条左边线（正文 span 不再自带横向 padding），主区 ≥420px 时恰与轮次
+   文本列（头像 32 + 间距 10）齐平 */
+.event-separator { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; user-select: none; width: 100%; max-width: 720px; margin: 4px auto; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
+/* run 中插播事件（前后均为同 agent 轮）：紧凑——文字直接复用下方通用
    .event-separator-text（无背景/边框，与时间分隔控件同视觉，只要文字）；
-   仅保留行距与时间隐藏，弱化对阅读流的切断感 */
-.event-separator--inline { margin: 1px auto; padding: 0 12px; }
+   仅收紧行距与隐藏时间，弱化对阅读流的切断感；内衬沿用基础行，与紧随的
+   延续轮（is-cont 同为 42px）文本列同线 */
+.event-separator--inline { margin: 1px auto; }
 .event-separator--inline .event-separator-time { display: none; }
 .event-separator-time { font-size: 11px; color: var(--text-3); letter-spacing: 0.3px; line-height: 1.4; }
-.event-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 12px; letter-spacing: 0.5px; white-space: pre-line; text-align: center; word-break: break-word; overflow-wrap: anywhere; max-width: 100%; }
+.event-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 0; letter-spacing: 0.5px; white-space: pre-line; text-align: left; word-break: break-word; overflow-wrap: anywhere; max-width: 100%; }
 .error-separator { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; user-select: none; margin: 4px 0; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
 .error-separator-time { font-size: 11px; color: rgba(var(--err-rgb), 0.7); letter-spacing: 0.3px; line-height: 1.4; }
 .error-separator-text { font-size: 12px; color: var(--err); padding: 2px 12px; letter-spacing: 0.5px; text-align: center; word-break: break-word; }
