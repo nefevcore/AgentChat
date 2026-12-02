@@ -150,6 +150,19 @@ function liteRow(r: ViewRow): ViewRow {
  * 占位形状保持信封可解析：parseToolResult 按 ok:boolean 判信封——output
  * 换占位对象不破收起态 status 判定；truncated 标记是前端区分「摘要」与
  * 「真值」的判据。
+ * cr-1519：**末步 content 不截**——末步正文即终稿（前端 toHistoryMessages
+ * 对带 steps 的行按步展开、不读行级 content；buildTurns 的 final 取末步正文）
+ * ——截它等于把用户看到的终稿腰斩成前 600 字（admin~user / __creator__
+ * 现场实锤：账本 1812 字、屏上 600 字）。终稿是收起态的主展示面，不属于
+ * 「展开态才渲染的大头」；reasoning / toolCalls 照摘要。
+ * cr-1529 纠偏（撤回 cr-1528 的参数剥离）：摘要态**不得**让任何卡进入半损
+ * 态——run_code 卡的程序体（arguments.code）是卡的主展示面，截断 = 代码面板
+ * 坏；子调用参数（file_path / command / diff）是卡 Label 与预览的数据源，
+ * 清空 = 卡失明。参数体积是信息本身的体积，不是冗余——性能归渲染面（分段
+ * 构建 + 按卡展开），不靠丢信息换。信封 output 占位保留（cr-1511 既有：展开
+ * 经 session/steps 换身），但 **summary 骨架必须留**——run_code 卡以 summary
+ * 在场判「已执行完」，占位换掉它 = 卡永远转圈（「程序执行中…」）。
+ * summary.trace 不渲染（cr-764），摘要态剔除。
  */
 export const STEP_SUMMARY = {
   reasoningChars: 200,
@@ -157,18 +170,41 @@ export const STEP_SUMMARY = {
   fieldChars: 1024,
 } as const;
 
+/**
+ * 参数 JSON 结构裁值（cr-1529）：整体超限时解析后逐键裁长字符串值，键集合
+ * 不变、JSON 合法——卡 Label（file_path / command）与参数预览仍可读。解析失败
+ *（非法 JSON）退回整串截断（与旧行为同款——输入本就坏，不额外造信息）。
+ * 顶层非对象（裸串）直接截。__truncated 标记列出被裁的键（前端可提示）。
+ */
+function clipArgsJson(raw: string, cap: number): string {
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return raw.slice(0, cap); }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return raw.slice(0, cap);
+  const clipped: string[] = [];
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof v === 'string' && v.length > cap) {
+      out[k] = v.slice(0, cap);
+      clipped.push(k);
+    } else out[k] = v;
+  }
+  if (clipped.length > 0) out.__truncated = clipped;
+  return JSON.stringify(out);
+}
+
 export interface StepSummaryMarker {
   truncated: true;
   /** 原文 JSON 字节长度（卡片「展开查看 N KB」提示） */
   bytes: number;
 }
 
-export function summarizeStep(s: ProjectedStep): ProjectedStep {
+export function summarizeStep(s: ProjectedStep, isLast = false): ProjectedStep {
   let out: ProjectedStep = s;
   if (typeof s.reasoning === 'string' && s.reasoning.length > STEP_SUMMARY.reasoningChars) {
     out = { ...out, reasoning: s.reasoning.slice(0, STEP_SUMMARY.reasoningChars) };
   }
-  if (s.content.length > STEP_SUMMARY.contentChars) {
+  // cr-1519：末步正文 = 终稿，收起态主展示面——不截（见上方设计注释）
+  if (!isLast && s.content.length > STEP_SUMMARY.contentChars) {
     out = { ...out, content: s.content.slice(0, STEP_SUMMARY.contentChars) };
   }
   if (s.toolCalls !== undefined) {
@@ -176,8 +212,13 @@ export function summarizeStep(s: ProjectedStep): ProjectedStep {
       ...out,
       toolCalls: s.toolCalls.map((tc) => {
         let next = tc;
-        if (tc.arguments.length > STEP_SUMMARY.fieldChars) {
-          next = { ...next, arguments: tc.arguments.slice(0, STEP_SUMMARY.fieldChars) };
+        // cr-1529：run_code 程序体（arguments.code）是卡的主展示面——不截；
+        // 其余工具参数过长时**按 JSON 结构裁值**（键全留、长字符串值截到
+        // fieldChars）——此前整串 slice 到 1024 产出非法 JSON，前端 parseToolArgs
+        // 回落原串 = 卡丢 file_path/command 等（Label 与预览失明）。
+        const isProgram = tc.name === 'run_code' && tc.subcall !== true;
+        if (!isProgram && tc.arguments.length > STEP_SUMMARY.fieldChars) {
+          next = { ...next, arguments: clipArgsJson(tc.arguments, STEP_SUMMARY.fieldChars) };
         }
         if (tc.result !== null && tc.result !== undefined) {
           const bytes = JSON.stringify(tc.result).length;
@@ -185,13 +226,25 @@ export function summarizeStep(s: ProjectedStep): ProjectedStep {
             const marker: StepSummaryMarker = { truncated: true, bytes };
             // 信封保骨架：ok/error 全留（错误文案收起态可见）；output 换占位。
             // 非信封（裸 output 形 / 扩展形）整体换占位。
-            const env = tc.result as { ok?: unknown; error?: unknown };
-            next = {
-              ...next,
-              result: typeof env.ok === 'boolean'
-                ? { ok: env.ok, ...(env.error !== undefined ? { error: env.error } : {}), output: marker }
-                : marker,
-            };
+            const env = tc.result as { ok?: unknown; error?: unknown; output?: { summary?: unknown } };
+            // cr-1529：run_code 结果信封整份保留、只剔 summary.trace（卡内不渲染
+            // cr-764）——summary 是卡判「已执行完」的骨架（换占位 = 永远转圈
+            // 「程序执行中」），value 是模型 log 的正文（用户点开要读的东西，
+            // 占位 = JSON 块垃圾），programHash 是程序体卡头。体积是信息本身
+            // 的体积，不靠丢它换性能。
+            const summary = env.output?.summary;
+            if (isProgram && typeof env.ok === 'boolean' && summary !== null && typeof summary === 'object') {
+              const { trace: _t, traceTruncated: _tt, ...skeleton } = summary as Record<string, unknown>;
+              void _t; void _tt;
+              next = { ...next, result: { ...tc.result, output: { ...env.output, summary: skeleton } } };
+            } else {
+              next = {
+                ...next,
+                result: typeof env.ok === 'boolean'
+                  ? { ok: env.ok, ...(env.error !== undefined ? { error: env.error } : {}), output: marker }
+                  : marker,
+              };
+            }
           }
         }
         return next;
@@ -203,7 +256,9 @@ export function summarizeStep(s: ProjectedStep): ProjectedStep {
 
 function summaryRow(r: ViewRow): ViewRow {
   if (!Array.isArray(r.steps)) return r;
-  return { ...r, steps: (r.steps as ProjectedStep[]).map(summarizeStep), stepsSummary: true };
+  const steps = r.steps as ProjectedStep[];
+  const last = steps.length - 1;
+  return { ...r, steps: steps.map((s, i) => summarizeStep(s, i === last)), stepsSummary: true };
 }
 
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {

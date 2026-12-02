@@ -79,14 +79,66 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(s.stepId).toBe('run-1:0'); // 小字段全留
     expect(s.reasoningMs).toBe(1234);
     const [a, b, c] = s.toolCalls!;
-    expect(a!.arguments).toHaveLength(STEP_SUMMARY.fieldChars);
+    // cr-1529：参数按 JSON 结构裁值——键留、值裁、JSON 合法（旧：整串截断 = 非法 JSON）
+    expect(JSON.parse(a!.arguments)).toEqual({ p: LONG.slice(0, STEP_SUMMARY.fieldChars), __truncated: ['p'] });
     expect(a!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } }); // 信封骨架 + 占位
     expect(b!.result).toEqual({ ok: false, error: '炸了' }); // 错误信封小 → 原样
     expect(c!.result).toEqual({ ok: true, output: 'small' }); // 小结果不动
   });
+  it('cr-1519：末步（isLast）content 不截——终稿全量；reasoning / args 照摘要', () => {
+    const s = summarizeStep({
+      content: '终稿'.repeat(1000), reasoning: 'r'.repeat(2000),
+      toolCalls: [{ id: 'a', name: 'read', arguments: JSON.stringify({ p: LONG }), result: { ok: true, output: { text: LONG } } }],
+    }, true);
+    expect(s.content).toHaveLength(2000); // 全量
+    expect(s.reasoning).toHaveLength(STEP_SUMMARY.reasoningChars); // 照截
+    expect((JSON.parse(s.toolCalls![0]!.arguments) as { p: string }).p).toHaveLength(STEP_SUMMARY.fieldChars); // 照裁
+    expect(s.toolCalls![0]!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } });
+  });
+  it('cr-1519：summary 投影的带 steps 行——末步 content 与行级终稿 content 等长；非末步照截', async () => {
+    const conv = 'sum-final';
+    const FINAL = '终'.repeat(2000); // > contentChars
+    const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: '2026-12-01T10:00:00.000Z' });
+    // 两步：步 0 带长口述 + 工具调用；步 1 = 末步 = 终稿正文
+    await w.appendEvents([
+      { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '中途'.repeat(500), ts: 1 },
+      { type: 'step/tool-call', run: 'run-1', step: 0, toolCallId: 'tc-1', name: 'pwsh', arguments: '{}', ts: 2 },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc-1', result: { ok: true, output: 'ok' }, ts: 3 },
+      { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: FINAL, ts: 4 },
+    ]);
+    await w.settle({ role: 'agent', content: FINAL, agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
+    const sum = assembleSessionView(ROOT, conv, { steps: 'summary' }).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!;
+    expect(sum.stepsSummary).toBe(true);
+    expect(sum.steps![0]!.content).toHaveLength(STEP_SUMMARY.contentChars); // 非末步照截
+    expect(sum.steps!.at(-1)!.content).toBe(FINAL); // 末步 = 终稿全量
+    expect(sum.content).toBe(FINAL); // 与行级终稿一致（前端按步展开后 final 取末步 = 完整终稿）
+  });
   it('非信封 result（裸 output 形）整体换占位', () => {
     const s = summarizeStep({ content: '', toolCalls: [{ id: 'a', name: 'x', arguments: '{}', result: { status: 'success', data: LONG } }] });
     expect(s.toolCalls![0]!.result).toEqual({ truncated: true, bytes: expect.any(Number) });
+  });
+  it('cr-1529：summary 不得让卡半损——run_code 程序体不截、结果保 summary 骨架 + value/programHash 原样（只剔 trace）；子调用参数照 fieldChars', () => {
+    const code = 'x'.repeat(3000);
+    const big = { ok: true, output: { summary: { calls: 5, ok: 5, failed: 0, computeMs: 1, wallMs: 2, denied: [], serialized: [1], trace: [{ seq: 1, name: 'read', ok: true, ms: 1, brief: 'b' }] }, value: 'v'.repeat(5000), programHash: 'abc' } };
+    const s = summarizeStep({ content: '', toolCalls: [
+      { id: 'h', name: 'run_code', arguments: JSON.stringify({ code }), result: big },
+      { id: 'h#1', name: 'edit', arguments: JSON.stringify({ file_path: 'a.ts', old_string: 'o'.repeat(2000) }), result: { ok: true, output: 'x'.repeat(2000) }, subcall: true },
+      { id: 'r', name: 'read', arguments: JSON.stringify({ file_path: 'a.ts' }), result: { ok: true, output: { content: 'c'.repeat(2000) } } },
+    ] });
+    const [prog, sub, read] = s.toolCalls!;
+    expect(JSON.parse(prog.arguments).code).toBe(code); // 程序体全量
+    const out = (prog.result as { output: { summary: Record<string, unknown>; value: string; programHash: string } }).output;
+    expect(out.summary.trace).toBeUndefined(); // 剔 trace
+    expect(out.summary.calls).toBe(5); // 骨架在
+    expect(out.value).toHaveLength(5000); // value 原样
+    expect(out.programHash).toBe('abc');
+    const subArgs = JSON.parse(sub.arguments) as { file_path: string; old_string: string; __truncated: string[] };
+    expect(subArgs.file_path).toBe('a.ts'); // cr-1529：键全留——卡 Label 可读（旧：整串截断 = 非法 JSON）
+    expect(subArgs.old_string).toHaveLength(STEP_SUMMARY.fieldChars); // 长值裁到 fieldChars
+    expect(subArgs.__truncated).toEqual(['old_string']);
+    expect(sub.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } }); // 子调用结果仍占位
+    expect(read.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } }); // 普通工具照旧
   });
   it('steps:summary 投影：带 steps 行打 stepsSummary 标记；全量档无标记', async () => {
     const conv = 'sum-1';
