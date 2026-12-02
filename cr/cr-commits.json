@@ -1,6 +1,6 @@
 {
- "scannedHead": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
- "generatedAt": "2026-12-02T12:52:01.410Z",
+ "scannedHead": "54cc8c5419f5f6c88c8325d5955a7c311b0e61f8",
+ "generatedAt": "2026-12-02T13:15:40.712Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8092,7 +8092,7 @@
   ],
   "1519": [
    {
-    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    }
@@ -8116,7 +8116,7 @@
   ],
   "1521": [
    {
-    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    },
@@ -8156,7 +8156,7 @@
   ],
   "1527": [
    {
-    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    },
@@ -8168,7 +8168,7 @@
   ],
   "1528": [
    {
-    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    },
@@ -8180,7 +8180,7 @@
   ],
   "1529": [
    {
-    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    },
@@ -8192,7 +8192,7 @@
   ],
   "1530": [
    {
-    "sha": "d572f7990a8a76797bd726fee139e70b2eb1aa82",
+    "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
    },
@@ -8200,6 +8200,30 @@
     "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
     "date": "2026-12-02",
     "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   }
+  ],
+  "1531": [
+   {
+    "sha": "be395861dbdca3db21f773e369e80bb8afa24ac7",
+    "date": "2026-12-02",
+    "subject": "perf(webui): cr-1531 首屏 RPC——subagents/list 账本派生缓存 + presence 首拉走 subagentBoard 投影 + singles/list 分向判据驻留注册表"
+   },
+   {
+    "sha": "54cc8c5419f5f6c88c8325d5955a7c311b0e61f8",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1531/cr-1532 + cr-commits 投影同步"
+   }
+  ],
+  "1532": [
+   {
+    "sha": "52e978037bc2ef616b70682ef1fb25aca1334537",
+    "date": "2026-12-02",
+    "subject": "fix(host): cr-1532 宿主代数 epoch 滞后一代——bootAt 改 boot 入口取值并显式注入 webServer，与 host-facts 落盘同源"
+   },
+   {
+    "sha": "54cc8c5419f5f6c88c8325d5955a7c311b0e61f8",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1531/cr-1532 + cr-commits 投影同步"
    }
   ]
  }
