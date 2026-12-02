@@ -519,6 +519,30 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
   });
 });
 
+describe('cr-1531 清单分向判据驻留注册表（list 零 meta 盘读）', () => {
+  it('origin 随条目落盘（user 缺省归一）；旧表条目（无 origin）装载补读 meta 回填——分向过滤不丢', async () => {
+    const TASK_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000011';
+    seedLedger(sidOf('u1'), [{ agent_id: 'user', content: '用户会话' }]);
+    seedLedger(TASK_SID, [{ agent_id: 'alpha', content: '任务会话' }]);
+    let h = boot(true);
+    await h.register({ id: TASK_SID, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'] });
+    const regFile = path.join(ROOT, 'meta', 'sessions', '.singles-registry.json');
+    const read = () => (JSON.parse(fs.readFileSync(regFile, 'utf-8')) as { entries: Record<string, { origin?: string }> }).entries;
+    expect(read()[sidOf('u1')]?.origin).toBe('user'); // 无 meta 存量桶收编归一
+    expect(read()[TASK_SID]?.origin).toBe('agent:alpha');
+    // 模拟 cr-1531 前的表形态：剥掉 origin（meta 不动 → metaMtime 复验通过，走补读分支而非回源重建）
+    const legacy = JSON.parse(fs.readFileSync(regFile, 'utf-8')) as { version: number; entries: Record<string, { origin?: string }> };
+    for (const e of Object.values(legacy.entries)) delete e.origin;
+    fs.writeFileSync(regFile, JSON.stringify(legacy), 'utf-8');
+    h = boot(true);
+    const def = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(def.singles.map((s) => s.id)).toContain(sidOf('u1'));
+    expect(def.singles.map((s) => s.id)).not.toContain(TASK_SID);
+    expect(read()[TASK_SID]?.origin).toBe('agent:alpha'); // 回填即落盘——下次装载零补读
+    expect(read()[sidOf('u1')]?.origin).toBe('user');
+  });
+});
+
 describe('cr-1120 会话键词汇锁（对桶键 / 子Agent 键不进 singles 清单）', () => {
   it('agents 域对桶键（a~b / 群成员流 gid~member）与 sub_ 键 → 不进 list 也不进注册表', async () => {
     // agent⇄agent 对桶 + 群成员流 + 子Agent 编排会话：同住 agents 域 sessions/，

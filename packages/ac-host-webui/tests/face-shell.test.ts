@@ -433,6 +433,36 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
+  // cr-1531：账本派生缓存——task/runs 按 messages.jsonl (size, mtime) 指纹、
+  // name 按档案 mtime 驻留；账本追加 / 档案改名后下一次 list 必须反映新值
+  //（指纹失配重读），不得吐陈旧派生值。
+  it('subagents/list 派生缓存：账本追加与档案改名后下一次 list 反映新值', async () => {
+    const rootDir = 'sandbox/test-sub-cache-' + process.pid;
+    const childDir = rootDir + '/agents/parent1/children/kid1';
+    fs.mkdirSync(childDir + '/sessions/s1', { recursive: true });
+    const profile = childDir + '/agent.json';
+    fs.writeFileSync(profile, JSON.stringify({ name: '调研员' }), 'utf-8');
+    const ledger = childDir + '/sessions/s1/messages.jsonl';
+    fs.writeFileSync(ledger, [
+      JSON.stringify({ type: 'session-header', version: 1 }),
+      JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '去查证 X' }),
+    ].join('\n') + '\n', 'utf-8');
+    try {
+      const { web, handlers } = collect();
+      registerShellFace(web, ctx, { dataRoot: rootDir, port: () => null });
+      const list = async () => (await handlers.get('subagents/list')!({}) as { subs: Array<{ name: string; task: string; runs: number; displayStatus: string }> }).subs[0]!;
+      expect(await list()).toMatchObject({ name: '调研员', task: '去查证 X', runs: 0, displayStatus: 'idle' });
+      // 账本追加（size 失配 → 重读）：子自己带 run 的行 → runs / displayStatus
+      fs.appendFileSync(ledger, JSON.stringify({ role: 'agent', agent_id: 'kid1', content: '收到', run: 'run-1' }) + '\n', 'utf-8');
+      // 档案改名（mtime 失配 → 重读；显式拨 mtime 避免同毫秒写入撞指纹）
+      fs.writeFileSync(profile, JSON.stringify({ name: '改名了' }), 'utf-8');
+      fs.utimesSync(profile, new Date(), new Date(Date.now() + 2000));
+      expect(await list()).toMatchObject({ name: '改名了', task: '去查证 X', runs: 1, displayStatus: 'done' });
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   // cr-725：busy/exited 是父壳进程内态，盘读不可见——subagents/list 叠加
   // 活壳 subagents-list 回执（只问在跑的壳；壳答错 = 盘读值兜底）。
   it('subagents/list 活壳态叠加：busy → running（activeCount 口径同步）；壳死兜底盘读值', async () => {

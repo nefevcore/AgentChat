@@ -10,7 +10,7 @@
 // requestId/timeoutMs 透传）。
 // ============================================================
 import { ref, computed, toRefs } from 'vue';
-import type { RpcClientFace } from 'ac-client-runtime';
+import { clientRuntime, type RpcClientFace } from 'ac-client-runtime';
 import type { ChatMessage } from './types.ts';
 import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
 import type { RosterCore } from 'ac-client-ui-agents/client';
@@ -100,12 +100,22 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
    */
   /** 子/任务会话 presence 首拉（cr-1369 §五 #7）：一次性——页面刷新后已知 id
    *  册从空开始，靠本拉取补齐（此后由 subagents/updated 帧维护）。失败静默
-   *  （presence 就绪前窗口仍可能漏，就绪后正常路由——与 knownSingles 同款）。 */
+   *  （presence 就绪前窗口仍可能漏，就绪后正常路由——与 knownSingles 同款）。
+   *  清单源 = subagentBoard 投影（cr-1531：RunTrackingPanel / SubagentConversationView
+   *  同页已拉同一清单——此前此处独立再发一次 subagents/list，宿主盘读面双倍；
+   *  refresh 在途合并 = 多消费方共一次 RPC）。board 行缺席（无 runtime / 行未装，
+   *  结构子集经 cast 取——跨行不引用对方类型）→ RPC 自取，语义同前。 */
   let childrenPresenceFetched = false;
   async function ensureChildrenPresence(): Promise<void> {
     if (childrenPresenceFetched) return;
     childrenPresenceFetched = true;
     try {
+      const board = (clientRuntime() as { subagentBoard?: { refresh(): Promise<void>; subs: { value: Array<{ subId: string }> | null } } } | undefined)?.subagentBoard;
+      if (board !== undefined) {
+        await board.refresh();
+        for (const s of board.subs.value ?? []) chatPresence.knownChildren.add(s.subId);
+        return;
+      }
       const r = await rpc.call<{ subs?: Array<{ id?: unknown }> }>('subagents/list', { limit: 100 });
       for (const s of r.subs ?? []) {
         if (typeof s.id === 'string' && s.id !== '') chatPresence.knownChildren.add(s.id);

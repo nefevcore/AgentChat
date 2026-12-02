@@ -100,23 +100,26 @@ export class SubagentBoardService extends Service {
 
   private readonly own: ClientContext;
   private started = false;
-  private inFlight = false;
+  /** 在途刷新（null = 空闲；并发调用共享同一 Promise——见 refresh） */
+  private inFlight: Promise<void> | null = null;
 
   constructor(ctx: Context) {
     super(ctx, 'subagentBoard');
     this.own = ctx as ClientContext;
   }
 
-  /** 刷新投影（帧连发时合并为一次在途请求） */
-  async refresh(): Promise<void> {
-    if (this.inFlight) return;
-    this.inFlight = true;
-    try {
-      const next = await fetchSubagents(this.ctx.get('rpc') as ClientContext['rpc'], SubagentBoardService.LIMIT);
-      if (next !== null) this.subs.value = next;
-    } finally {
-      this.inFlight = false;
-    }
+  /** 刷新投影（帧连发 / 多消费方同时拉取时合并：在途请求共享同一 Promise——
+   *  一次 RPC；cr-1531 chat-core 的 presence 首拉与本面 ensureStarted 共用） */
+  refresh(): Promise<void> {
+    this.inFlight ??= (async () => {
+      try {
+        const next = await fetchSubagents(this.ctx.get('rpc') as ClientContext['rpc'], SubagentBoardService.LIMIT);
+        if (next !== null) this.subs.value = next;
+      } finally {
+        this.inFlight = null;
+      }
+    })();
+    return this.inFlight;
   }
 
   /** 请求停止：本地即时标记，终态经 subagents/updated 帧回投后刷新 */

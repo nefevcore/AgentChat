@@ -180,6 +180,11 @@ interface RegistryEntry {
   summary: LedgerSummary;
   /** 装载对账时的完整视图（写点维护后的现状——list 直吐） */
   view: SingleView | null;
+  /** 发起方分向判据（cr-1531：驻留条目——list 分向过滤零盘读；与视图同
+   *  生命周期〔buildEntry / 写点维护〕，cr-1531 前的表条目装载时补读一次
+   *  meta 回填——缺席只出现在旧表形态）。缺省 user = 存量「消息先行」桶
+   *  收编语义（cr-1120） */
+  origin?: SingleMeta['origin'];
 }
 interface RegistryFile { version: 2; entries: Record<string, RegistryEntry> }
 
@@ -209,9 +214,17 @@ function metaMtimeOf(dataRoot: string, id: string): number {
 function buildEntry(dataRoot: string, id: string, conv: ConvSettingsFace | undefined): RegistryEntry | null {
   const ledgerSt = ledgerFingerprint(dataRoot, id);
   const summary = ledgerSt === null ? { count: 0 } : computeLedgerSummary(dataRoot, id);
-  const view = viewOf(dataRoot, id, conv, summary);
+  const meta = readMeta(dataRoot, id);
+  const view = viewOf(dataRoot, id, conv, summary, meta);
   if (view === null) return null; // meta 与账本双空 = 不是会话
-  return { size: ledgerSt?.size ?? 0, mtimeMs: ledgerSt?.mtimeMs ?? 0, metaMtimeMs: metaMtimeOf(dataRoot, id), summary, view };
+  return {
+    size: ledgerSt?.size ?? 0,
+    mtimeMs: ledgerSt?.mtimeMs ?? 0,
+    metaMtimeMs: metaMtimeOf(dataRoot, id),
+    summary,
+    view,
+    origin: meta?.origin ?? 'user',
+  };
 }
 
 /** 冷对账：目录 id 集 × 注册表条目集 → 差异逐 id 回源重建（装载期唯一全量读） */
@@ -246,10 +259,14 @@ function loadRegistry(dataRoot: string, conv: () => ConvSettingsFace | undefined
   const diskIds = listIds(dataRoot);
   // 留存条目 meta 指纹复验：session.json 手工改/外部写（mtime 变）→ 回源重算
   for (const id of [...entries.keys()]) {
-    if (entries.get(id)!.metaMtimeMs !== metaMtimeOf(dataRoot, id)) {
+    const e = entries.get(id)!;
+    if (e.metaMtimeMs !== metaMtimeOf(dataRoot, id)) {
       const rebuilt = buildEntry(dataRoot, id, conv());
       if (rebuilt === null) entries.delete(id);
       else entries.set(id, rebuilt);
+    } else if (e.origin === undefined) {
+      // cr-1531 前的表条目无分向判据：视图已复验一致，只补读一次 meta（不回源重建）
+      entries.set(id, { ...e, origin: readMeta(dataRoot, id)?.origin ?? 'user' });
     }
   }
   reconcile(dataRoot, conv, diskIds, entries);
@@ -310,8 +327,7 @@ function computeLedgerSummary(dataRoot: string, id: string): LedgerSummary {
 }
 
 /** 视图组装（回执/单点路径：直读盘真值——注册表条目由 buildEntry/写点维护） */
-function viewOf(dataRoot: string, id: string, conv: ConvSettingsFace | undefined, summary?: LedgerSummary): SingleView | null {
-  const meta = readMeta(dataRoot, id);
+function viewOf(dataRoot: string, id: string, conv: ConvSettingsFace | undefined, summary?: LedgerSummary, meta: SingleMeta | null = readMeta(dataRoot, id)): SingleView | null {
   const sum = summary ?? (ledgerFingerprint(dataRoot, id) === null ? { count: 0 } : computeLedgerSummary(dataRoot, id));
   if (meta === null && sum.count === 0) return null;
   let iso = meta?.updatedAt ?? new Date(0).toISOString();
@@ -438,14 +454,18 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 清单注册表（cr-869）：装载对账一次驻留，写点 upsert + 落盘；list 直吐
       const registry = loadRegistry(dataRoot, conv);
       /** 写点收口：emit 后同步注册表条目（真值已落盘，条目 = 回执视图 + 现指纹；
-       *  账本指纹未变复用旧摘要——写点改的是 session.json/conv，不碰消息流）+ 落盘 */
+       *  账本指纹未变复用旧摘要——写点改的是 session.json/conv，不碰消息流；
+       *  分向判据 origin 随 meta 回读）+ 落盘 */
       const upsertEntry = (id: string, view: SingleView | null): void => {
         const st = ledgerFingerprint(dataRoot, id);
         const prev = registry.get(id);
         const summary = st === null ? { count: 0 }
           : (prev !== undefined && prev.size === st.size && prev.mtimeMs === st.mtimeMs ? prev.summary : computeLedgerSummary(dataRoot, id));
         if (view === null && summary.count === 0) { registry.delete(id); }
-        else registry.set(id, { size: st?.size ?? 0, mtimeMs: st?.mtimeMs ?? 0, metaMtimeMs: metaMtimeOf(dataRoot, id), summary, view });
+        else {
+          const origin = readMeta(dataRoot, id)?.origin ?? 'user';
+          registry.set(id, { size: st?.size ?? 0, mtimeMs: st?.mtimeMs ?? 0, metaMtimeMs: metaMtimeOf(dataRoot, id), summary, view, origin });
+        }
         writeRegistry(dataRoot, registry);
       };
       // conv-settings 外部写点对账（web-api conv-settings/set RPC——model 字段
@@ -597,13 +617,11 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           }
           const cur = registry.get(id);
           if (cur?.view != null && cur.view.status === 'active') {
-            // 分向判据读 meta（origin 席位）；无 meta = 存量「消息先行」桶收编为
-            // user（cr-1120 前存量语义不破）。all=true 跳过过滤（任务视图用）。
-            if (all) out.push(cur.view);
-            else {
-              const origin = readMeta(dataRoot, id)?.origin;
-              if (origin === undefined || origin === 'user') out.push(cur.view);
-            }
+            // 分向判据驻留条目（cr-1531：此前每条目一次 readMeta——千级条目
+            // ~75ms 同步盘读；写点/装载维护，与视图同生命周期）。缺席 = 存量
+            // 「消息先行」桶收编为 user（cr-1120 前存量语义不破）。all=true
+            // 跳过过滤（任务视图用）。
+            if (all || cur.origin === undefined || cur.origin === 'user') out.push(cur.view);
           }
           if (Date.now() - sliceAt > 12) {
             await new Promise<void>((r) => setImmediate(r));
