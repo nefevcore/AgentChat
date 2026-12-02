@@ -243,8 +243,13 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
   const shellPort: { port: OrchestratorHandle | null } = { port: null };
   // cr-824 批二：poller 惰性容器（poller 创建晚于 web 表面装配——同 shellPort 回填模式）
   const pollerRef: { snap: (() => Map<string, { runs: Array<{ conversationId: string; runId: string | null; startedAt: number }> }> | null) | null } = { snap: null };
+  // 宿主代数（cr-1532）：boot 入口取值——WS_READY epoch（web-server 行）与
+  // host-facts bootAt（boot 尾落盘）同一常量。此前 epoch 读盘取上一代的值
+  //（文件晚于 web-server 装配才写），落盘面须与此处同一来源。
+  const bootAt = new Date().toISOString();
   const ringOptions = {
     dataRoot,
+    bootAt,
     ...(options.port !== undefined ? { port: options.port } : {}),
     ...(options.staticDir !== undefined ? { staticDir: options.staticDir } : {}),
     catalogFile: options.catalogFile,
@@ -469,7 +474,7 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
     fs.writeFileSync(
       path.join(dataRoot, '.runtime', 'host-facts.json'),
       JSON.stringify({
-        pid: process.pid, port: web.port, bootAt: new Date().toISOString(),
+        pid: process.pid, port: web.port, bootAt,
         // 接管完成时戳（D2）——orchestrate:false 诊断形态缺席（无监护面即无免除语义）
         ...(supervisionReadyAt !== undefined ? { adoptedAt: supervisionReadyAt } : {}),
       }, null, 2),

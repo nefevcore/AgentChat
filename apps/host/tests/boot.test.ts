@@ -73,6 +73,11 @@ describe('宿主 boot（单树装配面）', () => {
     expect(facts.pid).toBe(process.pid);
     expect(facts.port).toBe(host.web.port);
     expect(Number.isNaN(Date.parse(facts.bootAt))).toBe(false);
+    // cr-1532：WS_READY epoch 与 host-facts bootAt 同代同值（此前 epoch 读盘取
+    // 上一代 bootAt——文件在 web-server 行装配之后才落盘，每代滞后一代）。
+    // epoch 经 WS_READY/healthz 对外——healthz 与 WS_READY 同一服务字段，HTTP 直测
+    const health = JSON.parse(await (await fetch(`http://127.0.0.1:${host.web.port}/healthz`)).text()) as { epoch: string };
+    expect(health.epoch).toBe(facts.bootAt);
     // cr-1121 真动态化：契约 = 注册面聚合——贡献行（timer-face/profile-face）
     // boot 即注册，契约缓存落盘（壳侧 boot 静态面数据源）
     const contract = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'host-face-contract.json'), 'utf-8')) as {

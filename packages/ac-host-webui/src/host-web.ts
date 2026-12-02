@@ -84,6 +84,10 @@ export interface WebRingOptions {
   shellPort?: () => ShellAdminPort | null;
   /** 宿主壳状态镜像（cr-824 批二——poller.snapshot 惰性端口；缺席 = 现探） */
   pollerSnapshot?: FaceOpsDeps['pollerSnapshot'];
+  /** 宿主代数（cr-1532）：boot 入口取值（= host-facts bootAt 同一常量）——
+   *  WS_READY epoch / healthz epoch 与落盘事实源同一代。缺席 = 读盘回落
+   * （独立形态 / 测试）或服务构造时刻 */
+  bootAt?: string;
   postOffice: PostOffice;
 }
 
@@ -104,16 +108,21 @@ export interface WebRing {
  * 单树宿主 boot 先行调用——其余行的 inject ['webServer'] 由此满足。
  */
 export async function assembleWebServer(ctx: Context, options: WebRingOptions): Promise<Fiber> {
-  // 宿主代数（cr-948）：host-facts bootAt 单源（boot 尾落盘，读到即注入；
-  // 旧代数据根/写失败缺席 = 服务构造时刻——同代恒定语义不变）。WS_READY
-  // epoch 与 restart_host 回执的 oldPid 探测锚同源，前端由此识别换代重启。
-  let epoch: string | undefined;
-  try {
-    const facts = JSON.parse(readFileSync(
-      join(options.dataRoot, '.runtime', 'host-facts.json'), 'utf-8',
-    )) as { bootAt?: unknown };
-    if (typeof facts.bootAt === 'string' && facts.bootAt) epoch = facts.bootAt;
-  } catch { /* 缺席/坏文件 = 服务内缺省（构造时刻） */ }
+  // 宿主代数（cr-948）：WS_READY epoch 与 restart_host 回执的 oldPid 探测
+  // 锚同源，前端由此识别换代重启。cr-1532 前此处读 host-facts.json 取 bootAt
+  // ——该文件在 boot 尾才落盘，web-server 行先于它装配 → 每代读到的都是
+  // **上一代**的 bootAt（换代检测仍因值变化而成立，但 epoch 语义漂移一代）。
+  // 现 boot 入口取值经 options.bootAt 显式注入；缺席（独立形态/测试）读盘
+  // 回落，再缺席 = 服务构造时刻——同代恒定语义不变。
+  let epoch = options.bootAt;
+  if (epoch === undefined) {
+    try {
+      const facts = JSON.parse(readFileSync(
+        join(options.dataRoot, '.runtime', 'host-facts.json'), 'utf-8',
+      )) as { bootAt?: unknown };
+      if (typeof facts.bootAt === 'string' && facts.bootAt) epoch = facts.bootAt;
+    } catch { /* 缺席/坏文件 = 服务内缺省（构造时刻） */ }
+  }
   const serverOptions: WebServerRowOptions = {
     port: options.port ?? 0,
     host: options.host ?? '127.0.0.1',
