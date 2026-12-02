@@ -7,6 +7,10 @@
 //     瞬移跳变）；贴底后逐帧直接吸收流式小增量（每帧几像素，视口读作
 //     连续流）；卡片级大增量（新消息/工具卡整块上屏）切回缓动平滑
 //     揭示——贴底态瞬跳整卡高度是可见跳变
+//   · 发送瞬达（cr-1536）：用户发送 = 「我要看最新」的显式意图——
+//     scrollToBottom('snap') 立即贴底（上翻阅读态亦回底），且窗口期内
+//     的增长（本地气泡 flush 上屏 / 群回显到达）持续瞬达不缓动；窗口
+//     过期回到常规分流（Agent 回复的整卡仍缓动揭示）
 //   · 程序滚动对账（expectedScrollTop）：自身写入与用户滚动严格区分——
 //     自身滚动的 scroll 回声绝不参与方向判定（不会把 isUserScrolledUp
 //     洗回 false），用户上滚在帧粒度即可察觉（不等 scroll 事件回主线程）
@@ -35,6 +39,12 @@ const BOTTOM_EPS = 240;
 const GLIDE_TAU = 80;
 /** 缓动兜底超时（ms）：目标持续增长等极端情况下强制收尾贴底 */
 const GLIDE_TIMEOUT = 800;
+/** 发送瞬达窗口（ms）：scrollToBottom('snap') 后这段时间内的内容增长
+ *  （本地气泡 flush 上屏 / 群回显往返）一律直接贴底、不切缓动——「发送」
+ *  是「我要看最新」的显式意图（上翻阅读态亦立即回底），与阅读流式回复时
+ *  整卡缓动揭示（防丢失阅读位置）是两种语境；窗口后回到常规分流。
+ *  取值覆盖一次群回显往返（与 GLIDE_TIMEOUT 同量级）。 */
+const SNAP_WINDOW = 800;
 /** 跟随引擎静默退出（ms）：流式停歇且已贴底后，空转片刻即停机（省电） */
 const FOLLOW_IDLE_MS = 1200;
 /** 帧级用户上滚察觉的容差（px）：忽略 1px 级触控板/亚像素噪声 */
@@ -50,6 +60,11 @@ const SNAP_ABSORB_MAX = 48;
 function snapDistance(el: HTMLElement): number {
   return Math.max(1200, el.clientHeight * 4);
 }
+
+/** scrollToBottom 模式：auto = 切会话/首载（远距瞬达、常规缓动）；
+ *  glide = 回到底部按钮（强制缓动——滑过去有方位感）；snap = 用户发送
+ *  （立即贴底 + SNAP_WINDOW 内增长持续瞬达） */
+export type ScrollMode = 'auto' | 'glide' | 'snap';
 
 export function useChatShell(opts: ChatShellOptions) {
   const isUserScrolledUp = ref(false);
@@ -76,6 +91,8 @@ export function useChatShell(opts: ChatShellOptions) {
   let glideY = 0;
   let glideT = 0;
   let lastActivity = 0;
+  /** 发送瞬达窗口截止（performance.now()；0 = 无窗口）——见 SNAP_WINDOW */
+  let snapUntil = 0;
 
 
 
@@ -112,7 +129,8 @@ export function useChatShell(opts: ChatShellOptions) {
    *  ② 缓动段：向实时底部指数逼近（目标随流式增长持续更新，速度随距离
    *     衰减 → 末端平滑收敛，全程无跳变）；用户向下滚时从用户位置续接；
    *  ③ 贴底段：流式小增量（折叠线以下逐帧生长）直接吸收（视口读作
-   *     连续流）；卡片级增量（整块上屏）切入缓动段平滑揭示；
+   *     连续流）；卡片级增量（整块上屏）切入缓动段平滑揭示；发送瞬达
+   *     窗口期内（snapUntil 未到）增长一律直接贴底，不切缓动；
    *  ④ 静默退出：流式停歇且已贴底 → 空转 FOLLOW_IDLE_MS 后停机。 */
   function followTick() {
     followQueued = false; // 本拍已消费
@@ -138,12 +156,18 @@ export function useChatShell(opts: ChatShellOptions) {
     // 用户上滚察觉（低于记账基线超容差，且并非贴最大值的收缩钳制）
     if (cur < expectedScrollTop - USER_DELTA_EPS && cur < target - USER_DELTA_EPS) {
       isUserScrolledUp.value = true;
+      snapUntil = 0; // 用户上滚即撤销发送瞬达（让位优先）
       stopFollow();
       return;
     }
     if (isUserScrolledUp.value) { stopFollow(); return; }
 
-    if (gliding) {
+    if (now < snapUntil) {
+      // 发送瞬达窗口：增长直接贴底；gliding 复位——窗口过期后不得从
+      // 陈旧 glideY 续接缓动
+      gliding = false;
+      writeScrollTop(el, target);
+    } else if (gliding) {
       // 用户向下助力（滚到了缓动起点之下）→ 从用户当前位置续接缓动
       if (cur > glideY + 0.5) glideY = cur;
       const dt = Math.max(1, now - glideT);
@@ -192,21 +216,22 @@ export function useChatShell(opts: ChatShellOptions) {
     queueFollowTick();
   }
 
-  /** 滚动到底部：恢复自动跟随并平滑缓动下去（发送消息/切换会话/首载完成）。
-   *  距底超远（切换会话/首载跨几十屏）时直接贴底——超远距离的「扫屏式滑
-   *  过」不可读，瞬达才是上下文切换的预期语义；常规距离平滑缓动。
-   *  forceGlide：显式操作（回到底部按钮）强制缓动——用户点了按钮，
-   *  快速滑过去比瞬移更有方位感。 */
-  function scrollToBottom(forceGlide = false) {
+  /** 滚动到底部：恢复自动跟随（ScrollMode 三模式，见类型注释）。
+   *  auto：距底超远（切换会话/首载跨几十屏）时直接贴底——超远距离的
+   *  「扫屏式滑过」不可读，瞬达才是上下文切换的预期语义；常规距离平滑
+   *  缓动。glide：强制缓动（用户点了按钮，快速滑过去比瞬移更有方位感）。
+   *  snap：不论距离立即贴底 + 开启 SNAP_WINDOW 瞬达窗口（cr-1536）。 */
+  function scrollToBottom(mode: ScrollMode = 'auto') {
     isUserScrolledUp.value = false;
     stopFollow();
     const el = opts.container.value;
     if (!el) return;
     const now = performance.now();
     const dist = el.scrollHeight - el.clientHeight - el.scrollTop;
-    if (!forceGlide && dist > snapDistance(el)) {
+    snapUntil = mode === 'snap' ? now + SNAP_WINDOW : 0;
+    if (mode === 'snap' || (mode === 'auto' && dist > snapDistance(el))) {
       gliding = false;
-      writeScrollTop(el, el.scrollHeight - el.clientHeight); // 远距直达：贴底
+      writeScrollTop(el, el.scrollHeight - el.clientHeight); // 瞬达贴底
     } else {
       gliding = true;
       glideT0 = now;
@@ -230,6 +255,7 @@ export function useChatShell(opts: ChatShellOptions) {
     lastScrollTop = 0;
     lastScrollHeight = 0; // 高度基线同步重置（新会话首帧必然「高度变化」→ 豁免方向判定）
     expectedScrollTop = NaN;
+    snapUntil = 0;
     stopFollow();
   }
 

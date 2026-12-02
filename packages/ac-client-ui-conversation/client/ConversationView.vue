@@ -95,7 +95,15 @@ async function steerAllQueued() {
 
 // ── 群发路径（conversation-view-split-plan ④：RPC group/send + 发送锁
 //    迁 useGroupSend；direct/single 走 ChatInput 默认 store.sendMessage）──
-const { groupTurnInProgress, sendGroupMessage } = useGroupSend(props, transcript);
+const { groupTurnInProgress, sendGroupMessage } = useGroupSend(props);
+
+/** 用户发送完成（ChatInput sent——三输入形态统一：direct/single 默认路径、
+ *  group 自定义 onSend）：消息区立即贴底（cr-1536）——snap 瞬达 + 窗口期内
+ *  增长（本地气泡 flush 上屏 / 群回显到达）持续贴底。fresh 开场首条消息时
+ *  TranscriptList 尚未挂载（可选链静默；首条不足一屏无需滚）。 */
+function onUserSent() {
+  transcript.value?.scrollToBottom('snap');
+}
 
 // ── 历史装载编排（conversation-view-split-plan ③：三条 load-more 路径与
 //    全部装载 watch 迁 useConversationHistory——守卫与踩坑注释逐字随迁）──
@@ -330,6 +338,7 @@ watch(() => ui.revealIntentSeq, (seq) => {
             :single="isGroup ? null : (props.single ?? null)"
             :queued-count="isGroup ? 0 : queuedItems.length"
             :on-steer-all-queued="isGroup ? undefined : steerAllQueued"
+            @sent="onUserSent"
           />
         </div>
 
@@ -341,6 +350,7 @@ watch(() => ui.revealIntentSeq, (seq) => {
           :single="props.single ?? null"
           :queued-count="queuedItems.length"
           :on-steer-all-queued="steerAllQueued"
+          @sent="onUserSent"
         />
       </div>
       <!-- 群视角右侧抽屉已迁 aux-sidebar 选区（ui-group 经 aside 区域贡献） -->

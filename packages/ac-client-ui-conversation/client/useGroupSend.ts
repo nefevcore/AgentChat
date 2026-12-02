@@ -2,21 +2,18 @@
 // client/useGroupSend.ts —— 群聊发送路径（group 形态专用）
 //（conversation-view-split-plan ④：自 ConversationView 迁入——RPC group/send
 //  + 发送锁（10s 兜底解锁）。direct/single 走 ChatInput 默认 store.sendMessage，
-//  pair 只读无输入，本路径仅服务群形态。）
+//  pair 只读无输入，本路径仅服务群形态。发送后滚底不在本路径——三输入
+//  形态统一由 ConversationView 经 ChatInput sent 事件处理（cr-1536）。）
 // ============================================================
 
-import { ref, onUnmounted, type Ref } from 'vue';
+import { ref, onUnmounted } from 'vue';
 import { VIEWER_ID } from './viewer.ts';
 import { useChatStore } from './chatStore.ts';
 import { useClientContext } from 'ac-client-runtime';
 import type { FileAttachment } from './types.ts';
 import type { ConversationViewProps } from './useConversationIdentity.ts';
-import type { TranscriptListHandle } from './useConversationHistory.ts';
 
-export function useGroupSend(
-  props: ConversationViewProps,
-  transcript: Ref<TranscriptListHandle | undefined>,
-) {
+export function useGroupSend(props: ConversationViewProps) {
   const chatStore = useChatStore();
   // rpc 契约面（宿主 'rpc' 服务——wireRpc 薄壳；群发经此）
   const rpc = useClientContext()?.rpc ?? null;
@@ -27,7 +24,6 @@ export function useGroupSend(
   function sendGroupMessage(content: string, files?: FileAttachment[]) {
     if (!props.group || (!content.trim() && !files?.length) || !rpc) return;
     groupTurnInProgress.value = true;
-    transcript.value?.scrollToBottom();
     // 群聊附件（M4）：文本行合成 + 图片引用旁挂（与直答路径同构——
     // chat store 的 composeContent/imageAttachmentsOf 单源复用）
     const composed = chatStore.composeContent(content, files);

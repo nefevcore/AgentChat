@@ -10,7 +10,7 @@
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { formatRelativeTime } from './format.ts';
 import { BusyRing, Tooltip } from '@agentchat/webui-kit';
-import { useChatShell } from './useChatShell.ts';
+import { useChatShell, type ScrollMode } from './useChatShell.ts';
 import { scheduleFrame } from './frameScheduler.ts';
 import type { DisplayItem } from './types.ts';
 import TurnDisplayItem from './Message/TurnDisplayItem.vue';
@@ -195,7 +195,7 @@ async function reveal(key: string): Promise<boolean> {
 }
 
 defineExpose({
-  scrollToBottom: () => shell.scrollToBottom(),
+  scrollToBottom: (mode?: ScrollMode) => shell.scrollToBottom(mode),
   reset: () => shell.reset(),
   container: () => messagesContainer.value,
   reveal,
@@ -298,7 +298,7 @@ defineExpose({
         :style="{ bottom: 12 + bottomInset + bottomTail + 'px' }"
       >
         <Tooltip text="回到底部" placement="top">
-          <button class="scroll-to-bottom-btn" aria-label="回到底部" @click="shell.scrollToBottom(true)">
+          <button class="scroll-to-bottom-btn" aria-label="回到底部" @click="shell.scrollToBottom('glide')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
           </button>
         </Tooltip>

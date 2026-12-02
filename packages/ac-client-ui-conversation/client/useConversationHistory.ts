@@ -15,6 +15,7 @@ import { useChatStore } from './chatStore.ts';
 import { useFeedStore } from './feedStore.ts';
 import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
 import { parkView, takeParkedView, clearParkedView, captureViewAnchor } from './viewParking.ts';
+import type { ScrollMode } from './useChatShell.ts';
 import type { ConversationViewProps, ConversationIdentity } from './useConversationIdentity.ts';
 
 /** TranscriptList expose 面的结构化声明（.ts 不导 .vue 组件类型）
@@ -22,7 +23,8 @@ import type { ConversationViewProps, ConversationIdentity } from './useConversat
  *  可选性：fresh 开场（isSingleFresh）下不渲染，挂载时序晚于 watch
  *  immediate 首调 → transcript.value?. 可选链容错必须保持。 */
 export interface TranscriptListHandle {
-  scrollToBottom(forceGlide?: boolean): void;
+  /** 滚底（模式语义见 useChatShell.ScrollMode；宿主发送后传 'snap'） */
+  scrollToBottom(mode?: ScrollMode): void;
   reset(): void;
   container(): HTMLElement | undefined;
   /** 定位到指定 item key（cr-230 会话节点跳转）；锚缺席返回 false */

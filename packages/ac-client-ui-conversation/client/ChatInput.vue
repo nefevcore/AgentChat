@@ -50,6 +50,13 @@ const props = defineProps<{
   onSteerAllQueued?: () => void;
 }>();
 
+const emit = defineEmits<{
+  /** 发送完成——消息已上屏/交出（默认 store.sendMessage 或自定义 onSend
+   *  返回后触发；忙态 Enter 排队不上屏则不触发）：宿主据此让消息区立即
+   *  贴底（cr-1536：发送 = 「我要看最新」的显式意图） */
+  (e: 'sent'): void;
+}>();
+
 const store = useChatStore();
 const roster = useRosterCore();
 const singlesBoard = useClientContext()?.singleBoard;
@@ -931,6 +938,8 @@ async function send() {
 
   promptFace.clear();
   attachedFiles.value = [];
+  // 忙态 Enter = 排队（消息住 QueueDock 不上屏，视口不该无内容跳底）
+  if (!busySend.value) emit('sent');
 }
 
 /** 立即发送（忙态 Cmd/Ctrl+Enter）：steer 注入活跃 run 下一步（DSH next-step）；
@@ -955,6 +964,7 @@ async function sendNow() {
 
   promptFace.clear();
   attachedFiles.value = [];
+  emit('sent'); // steer 立即注入 → 本地气泡上屏
 }
 
 /** 主按钮动作：忙态 = 纯停止（DSH input.stop——无复合处理） */

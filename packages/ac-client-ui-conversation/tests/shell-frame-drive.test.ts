@@ -6,7 +6,9 @@
 //   · 贴底小增量当帧直接吸收（不跳变、不多帧延迟）；
 //   · 整卡上屏走缓动段平滑揭示；
 //   · 贴底静默后引擎停机（释放持帧，调度循环不再空转）；
-//   · 用户上翻让位（不把视口拉回底部）。
+//   · 用户上翻让位（不把视口拉回底部）；
+//   · 发送瞬达（cr-1536）：scrollToBottom('snap') 立即贴底（上翻态亦回底），
+//     窗口期内增长持续瞬达；窗口过期回到常规分流。
 // 容器为 stub 元素（node 无 DOM）：scrollTop 赋值按最大滚动值钳制，
 // 与浏览器行为一致。fake timers 一并接管 performance（缓动按 dt 推进）。
 // ============================================================
@@ -122,6 +124,65 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     signal.value = [2, 2];
     await frames(5);
     expect(el.scrollTop).toBe(held); // 上翻态不自动跟随
+    scope.stop();
+  });
+
+  it('发送瞬达（cr-1536）：上翻态发送 → 同步立即贴底不缓动，窗口内增长持续瞬达', async () => {
+    const el = makeEl(1000);
+    el.scrollTop = 600;
+    const signal = ref<readonly [number, number]>([0, 0]);
+    const { scope, api } = mount(el, signal);
+    api.onScroll(); // 记账贴底基线
+    el.scrollTop = 420; // 用户上滚阅读
+    api.onScroll();
+    expect(api.isUserScrolledUp.value).toBe(true);
+    // 发送：本地气泡 flush 上屏（整卡高度 +500）+ snap → 同步瞬达
+    el.setContent(1500);
+    signal.value = [1, 1];
+    api.scrollToBottom('snap');
+    expect(el.scrollTop).toBe(1100); // 不等帧、不缓动
+    expect(api.isUserScrolledUp.value).toBe(false);
+    // 窗口内再增长（群回显 / 回复首卡）：仍瞬达
+    el.setContent(2000);
+    signal.value = [2, 2];
+    await frames(3);
+    expect(el.scrollTop).toBe(1600);
+    scope.stop();
+  });
+
+  it('发送瞬达窗口过期 → 回到常规分流：整卡上屏仍缓动揭示（不瞬跳）', async () => {
+    const el = makeEl(1000);
+    el.scrollTop = 600;
+    const signal = ref<readonly [number, number]>([0, 0]);
+    const { scope, api } = mount(el, signal);
+    api.scrollToBottom('snap');
+    await frames(60); // ~1020ms > SNAP_WINDOW(800)：窗口过期（引擎贴底静默中）
+    el.setContent(1500); // 整卡 +500
+    signal.value = [1, 1];
+    await nextFrame();
+    await nextFrame();
+    expect(el.scrollTop).toBeGreaterThan(600); // 缓动进行中
+    expect(el.scrollTop).toBeLessThan(1100); // 未瞬跳到底
+    scope.stop();
+  });
+
+  it('发送瞬达窗口内用户上滚 → 让位优先（窗口撤销，不再拉回底部）', async () => {
+    const el = makeEl(1000);
+    el.scrollTop = 600;
+    const signal = ref<readonly [number, number]>([0, 0]);
+    const { scope, api } = mount(el, signal);
+    el.setContent(1200);
+    signal.value = [1, 1];
+    api.scrollToBottom('snap');
+    expect(el.scrollTop).toBe(800);
+    el.scrollTop = 500; // 窗口内用户上滚
+    await frames(3); // 引擎帧级察觉 → 让位
+    expect(api.isUserScrolledUp.value).toBe(true);
+    const held = el.scrollTop;
+    el.setContent(1400);
+    signal.value = [2, 2];
+    await frames(3);
+    expect(el.scrollTop).toBe(held); // 上翻态不跟随（窗口已撤销）
     scope.stop();
   });
 });
