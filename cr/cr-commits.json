@@ -1,6 +1,6 @@
 {
- "scannedHead": "117f9397c629fb975914dba48df0949c26dcd195",
- "generatedAt": "2026-12-02T13:39:57.809Z",
+ "scannedHead": "aeb1e68da691b0da57200e47cb90a732c6c59860",
+ "generatedAt": "2026-12-02T14:40:41.518Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8241,6 +8241,18 @@
     "sha": "117f9397c629fb975914dba48df0949c26dcd195",
     "date": "2026-12-02",
     "subject": "fix(shell): cr-1533 inbox 恢复面定义域收敛为收信前快照——不再把本代在途标记当上代遗留重投"
+   },
+   {
+    "sha": "592fcfea0fa26aa27c5aa489bbe64ac0710da0ac",
+    "date": "2026-12-02",
+    "subject": "chore(cr): 台账登记 cr-1533 + cr-commits 投影同步"
+   }
+  ],
+  "1534": [
+   {
+    "sha": "aeb1e68da691b0da57200e47cb90a732c6c59860",
+    "date": "2026-12-02",
+    "subject": "fix(session): cr-1534 用户会话判据单源化——账本头名册含 user（singles/list 分向 / 未读 uuid 轴 / 运行跟踪跳转同问），非用户 uuid 会话不再并入 viewer 面；注册表 v3 一次性重判；update/archive 重建 meta 保留登记面字段"
    }
   ]
  }
