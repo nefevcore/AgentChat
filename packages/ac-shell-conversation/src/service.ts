@@ -154,14 +154,34 @@ interface RunResume {
 export function replyTargetOf(env: AnyEnvelope, agentId: string): string | null {
   if (isEventEnvelope(env)) return null;
   // 群广播扇出（cr-712 方案 A）：信封带 broadcast 标记 = 群成员流入站
-  // ——收信方终稿只落自己成员流，不回投发送方（回投 = 串键污染发送方
-  // 账本 + 群内互答链，两缺口同因）。
+  //——收信方终稿不回投（回投 = 串键污染发送方账本 + 群内互答链，两缺口
+  // 同因）。cr-1547 复议维持：群 IM 账本只收成员**发言**（send_group 扇出
+  // 补投 user 端点），终稿 ≠ 投递事实——N 成员 × 每条消息 = N 倍终稿进 IM
+  // 流（多为「保持沉默」收尾），且广播回投易诱发会话风暴（用户裁决）。
   if ((env.payload as { broadcast?: unknown } | null)?.broadcast === true) return null;
   // 机制端点特判（cr-1518 的 event / host / @群）随 cr-1520 退役：事件信封没有
   // sender / replyTo（上方已判），host 不再发信（receipt 删除——回执归服务帧
   // response），sender:'host' / 'event' 由 PostOffice 入口闸在投递面拒斥。
   const to = env.replyTo ?? env.sender;
   return to === agentId ? null : to;
+}
+
+/**
+ * 本 run 是否调过 send_group（cr-1558 判据）：顶层工具调用 + run_code 程序内
+ * 子调用两面看——tc-programmatic 档下 send_group 恒为 run_code 的子调用
+ *（ac-run-code 结果 summary.trace 携子调用名；trace 上限 50，超限的
+ * 子调用只在 traceTruncated 计数——极端形态下漏判方向 = 多注一条便签，无害）。
+ */
+export function runCalledSendGroup(steps: Array<{ toolCalls: Array<{ name: string }>; toolResults: Array<{ output?: unknown }> }>): boolean {
+  for (const s of steps) {
+    for (let i = 0; i < s.toolCalls.length; i++) {
+      if (s.toolCalls[i]!.name === 'send_group') return true;
+      if (s.toolCalls[i]!.name !== 'run_code') continue;
+      const trace = (s.toolResults[i]?.output as { summary?: { trace?: Array<{ name: string }> } } | null | undefined)?.summary?.trace;
+      if (Array.isArray(trace) && trace.some((t) => t.name === 'send_group')) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1121,6 +1141,12 @@ export class ConversationService extends Service {
         // cr-1251：收束兜底落账退役——sealed 后到达的 steer 永不被消费
         //（消息没进模型数组 = 不落账，无消费点语义如实）；inbox durable
         // 仍在，下代 boot 重投为独立 run，消息不丢。
+        // 终稿时刻单源（cr-1552）：同一值既作本域终稿行 timestamp、又作回信
+        // sentAt——两域行 ts 恒等（cr-1485「同一事件两域同一时刻」的精确落实）。
+        // 此前终稿行由 writer 取 now、回信在 postReply 再取 now，满载下两者
+        // 可差十几毫秒；user 域出站行（send 时刻）夹在这段差里就把归并序
+        // 翻转（答一排到第二问之后——e2e-user 满载复现）。
+        const finalTs = new Date().toISOString();
         await this.ctx.ledger.settleRun(uuid, this.rosterOf(env), this.ledgerKindOf(env), {
           role: 'agent',
           content: result.text,
@@ -1128,6 +1154,7 @@ export class ConversationService extends Service {
           requestId: 'reply-' + env.requestId,
           uuid,
           run: runId,
+          timestamp: finalTs,
           // run 墙钟耗时（cr-772）：终稿行持久锚——历史链栏「用时」段取源
           ...(result.wallMs !== undefined ? { runMs: result.wallMs } : {}),
           // cr-1332：终稿行打标（delivered:'final' 独特值——用户裁决便于观察）。
@@ -1170,11 +1197,23 @@ export class ConversationService extends Service {
           : '';
         const replyText = result.text !== '' ? result.text : failText;
         if (replyTo !== null && this.postOfficeAddress !== undefined && (replyText !== '' || replyTo === 'user')) {
-          await this.postReply(replyTo, uuid, replyText, env, runId, result.wallMs);
+          await this.postReply(replyTo, uuid, replyText, env, runId, result.wallMs, Date.parse(finalTs));
         }
         // peer 代答桥回投（cr-1366）：本会话登记了 opened 提问 → 本次终稿即代答
         // 答案。独立于 postReply 的邮局门（deliver() 双层会合本身无邮局也能投）。
         if (replyText !== '') await this.replyPeerBridge(uuid, replyText);
+        // 群成员流未发言自注（cr-1558）：群广播入站的 run 说了话却没调 send_group
+        //——那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮
+        // 回放就是「我说过」的假事实。投一封静默事件信（delivery:'silent'——只落
+        // context 行不唤起，cr-1542 单轴的首个活案例）纠正认知：下轮 historyMessagesFor
+        // 复读即见「上轮输出未送达群聊」。判据 = broadcast 入站 + 本 run 全步无
+        // send_group（cr-1559：含 silent 沉默标记——标记即群内动作，不注）+ 终稿
+        // 非空（真说了话）。silent 路径 settle 前不开新 run，无自激。
+        if ((env.payload as { broadcast?: unknown } | null)?.broadcast === true
+          && result.text.trim() !== ''
+          && !runCalledSendGroup(result.steps)) {
+          await this.noteGroupUnsent(uuid, runId);
+        }
         // 安全重启收口（cr-629/658 自然收束语义）：restart_shell 只挂起
         // 标记、不中断 run——本轮已自然 settle（终稿/回信/清行恰好一次），
         // 标记命中即跳出链跑。boot 收 restart-ready 以重启码 42 退出；宿主
@@ -2218,7 +2257,7 @@ export class ConversationService extends Service {
   }
 
   /** 跨壳回复（邮局投递——sender 端点可达性由邮局路由判定） */
-  private async postReply(to: string, uuid: string, text: string, orig: AnyEnvelope, runId: string, wallMs?: number): Promise<void> {
+  private async postReply(to: string, uuid: string, text: string, orig: AnyEnvelope, runId: string, wallMs?: number, sentAt?: number): Promise<void> {
     // 事件信封没有回信面（cr-1520）：replyTargetOf 已返 null，正常路径到不了这里
     // ——类型收口（下方读 replyConversation 只对话语形成立）
     if (isEventEnvelope(orig)) return;
@@ -2237,6 +2276,8 @@ export class ConversationService extends Service {
     // 语义），绕行可退——退回后同一会话的 user 域行落在**同一个 uuid 桶**，
     // 不再被劈成 `<agent>~user` 对桶（dev 数据根 10 桶分裂即此因）。
     // 注：对桶键（user⇄agent 1v1）天然与原键同值，行为不变。
+    // 注：对桶键（user⇄agent 1v1）天然与原键同值，行为不变。群广播信封
+    // 恒 null 不进本函数（replyTargetOf）——终稿不落群 IM 账本（cr-1547）。
     const replyUuid = uuid;
     const reply = {
       uuid: replyUuid,
@@ -2244,6 +2285,12 @@ export class ConversationService extends Service {
       sender: this.agentId,
       to,
       kind: 'message' as const,
+      // sentAt（cr-1552 补 cr-1485 漏网点）：终稿回信打戳 = 本域终稿行
+      // timestamp 同值（调用方传入；缺省回落 now——非 run 收束路径的回信）。
+      // 缺戳时 user 桩回落落行时刻（投递延迟后），而 user 域出站行是 send
+      // 时刻——「用户在答一送达前发出第二问」场景下答一入站行 ts 晚于第二问
+      // 出站行 ts，foldUserReplay 按 ts 归并便把答一排到第二问之后。
+      sentAt: sentAt ?? Date.now(),
       // payload.run（cr-595）：终稿产生 run 的键——user 壳写穿 user 账本时
       // 盖 source=run:<id> 戳，webui history 据此联查 agent 账本 journal 带出
       // 思考/工具卡（D4.2）。缺席 = 读侧无键可联（刷新后只剩终稿文本）。
@@ -2282,6 +2329,35 @@ export class ConversationService extends Service {
     await this.sendEnvelope(reply);
   }
 
+  /**
+   * 群成员流未发言自注（cr-1558）：向自己的成员流投一封静默事件信——
+   * EventEnvelope（origin:'mechanism'——会话状态机自己的纠正注入，无发送方）
+   * + delivery:'silent'（cr-1542 单轴：只落 context 行、不唤起、不进 inbox）。
+   * 壳内直达 receiveEnvelope（不经邮局——目标就是本壳）；requestId 锚 runId
+   * 幂等。回放：source:'event' 为机制词 wrapper 档，下轮 historyMessagesFor 以
+   * <system-reminder> 包裹进 user 位——模型复读即见。失败不阻断收束（便签是
+   * 认知纠正，非投递事实）。
+   */
+  private async noteGroupUnsent(uuid: string, runId: string): Promise<void> {
+    const note = makeEventEnvelope({
+      uuid,
+      requestId: 'group-unsent-' + runId,
+      to: this.agentId,
+      origin: 'mechanism',
+      // 措辞双向：既纠正「以为说了其实没说」，也教正确的静默形态——合规静默
+      // = 不输出任何文本；「（沉默）」这类旁白本身也是一个不发送的终稿，
+      // 被本条提示捕获一次后即收敛（不写 = 不注）。
+      text: '[群聊提示] 上一轮你输出了文本但没有调用工具 send_group，所以那些文本没有发送到群聊、群成员看不到。在群内发言必须调用工具 send_group——若那些内容值得群成员看到，用 send_group 发送；若你决定保持静默，调用 send_group 并设 silent=true（这是显式的沉默标记），然后直接结束、不要再输出文本。',
+      delivery: 'silent',
+      sentAt: Date.now(),
+    });
+    try {
+      await this.receiveEnvelope(note, { fresh: true });
+    } catch (err: unknown) {
+      process.stderr.write('[shell] 群成员流未发言自注失败（' + uuid + '）：' + String(err) + '\n');
+    }
+  }
+
   /** peer 代答桥回投（cr-1366 U.3）：本会话登记了 opened 提问 → 终稿即答案，
    *  投 interactionReply 回发起壳（正文标记协议退役——壳按桥登记自动回投；
    *  一次一答，消费即清桥）。走 deliver() 双层会合：无邮局形态也能投。
@@ -2298,6 +2374,7 @@ export class ConversationService extends Service {
         sender: this.agentId,
         to: bridge.asker,
         kind: 'message',
+        sentAt: Date.now(), // cr-1552：与 postReply 同款补戳（cr-1485 漏网点）
         // silent（cr-1542）：代答只落对方账本、不唤起对端 run（原 budget:0）
         payload: { delivery: 'silent', interactionReply: { id: bridge.interactionId, answer: { answers: [text] } } },
       });

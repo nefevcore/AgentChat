@@ -15,7 +15,7 @@ import * as loopRow from 'ac-agent-loop';
 import type { LoopRunCall, LoopRunResult } from 'ac-agent-loop';
 import { makeLedgerRow, readLedger, readJournal } from 'ac-ledger';
 import * as durableInteractionRow from 'ac-durable-interaction';
-import { makeConversationRow, replyTargetOf, type ConversationService } from 'ac-shell-conversation';
+import { makeConversationRow, replyTargetOf, runCalledSendGroup, type ConversationService } from 'ac-shell-conversation';
 import { isEventEnvelope, makeEnvelope, makeEventEnvelope, socketPathFor, listenIpc, type Envelope } from 'ac-envelope-core';
 import { writeAgentConfig, writeAgentPatchV3At } from 'ac-agents-core';
 
@@ -585,7 +585,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  it('cr-1333：busy-steer 插话注入行打标 delivered（用户参与消息进 IM 白名单）', async () => {
+  it('cr-1333：busy-steer 插话注入行打标 delivered（cr-1345 回放原文档判据）', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -1607,14 +1607,15 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     expect(replyTargetOf({ ...base, sender: 'alpha', replyTo: 'user' }, 'alpha')).toBe('user');
   });
 
-  // broadcast 抑制（cr-712 群扇出 / cr-1441 历史用法）——通用回信判据
-  it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方）', () => {
+  // broadcast 抑制（cr-712 群扇出；cr-1547 复议维持——群终稿 ≠ 投递事实，不进群
+  // IM 账本）：通用回信判据
+  it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方——终稿不进群 IM 账本）', () => {
     const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: true } }, 'alpha')).toBeNull();
     // broadcast 优先于 replyTo（显式回程也不投——抑制是硬判据）
     expect(replyTargetOf({ ...base, sender: 'user', replyTo: 'beta', payload: { broadcast: true } }, 'alpha')).toBeNull();
     // 非 true 不抑制（严格 === true，truthy 值不误伤）
-    expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: 'yes' } }, 'alpha')).toBe('user');
+    expect(replyTargetOf({ ...base, sender: 'beta', payload: { broadcast: 'yes' } }, 'alpha')).toBe('beta');
   });
 
   // cr-1518 的「机制端点特判」随 cr-1520 批 E 退役：事件信封没有 sender / replyTo
@@ -1826,7 +1827,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  it('群广播扇出（broadcast 标记）：成员 run 收束不回投发送方（无串键/回声）', async () => {
+  it('群广播扇出（broadcast 标记）：成员 run 收束不回投发送方（无串键/回声）、终稿不进群 IM 账本（cr-1547 复议维持）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c712b');
     const frames: Envelope[] = [];
@@ -1841,16 +1842,69 @@ describe('cr-712 跨壳投递与完成回执', () => {
         payload: { text: '群消息', broadcast: true },
       });
       expect(await conv.receiveEnvelope(groupMsg, { fresh: true })).toBe('settled');
-      // 终稿只落自己成员流；邮局无回信帧（修复前 postReply 回投 gamma =
-      // 发送方账本多出 g1~alpha 成员流目录 + 群内互答链）
+      // 终稿只落自己成员流；邮局零回信（修复前 postReply 回投 gamma = 发送方
+      // 账本多出 g1~alpha 成员流目录 + 群内互答链）。cr-1547 复议：终稿亦不投
+      // user 端点——群 IM 账本只收成员发言（N 成员终稿 = N 倍噪声 + 风暴风险）
       expect(frames).toEqual([]);
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'g1~alpha'));
-      expect(rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject').map((r) => r.content)).toEqual(['群消息', '[回复 群消息]']);
+      // cr-1558：未调 send_group 的直答 run 收束后自注一条 context 便签（source:'event'）——
+      // 发言行集断言过滤 context 行（机制行，归下方 cr-1558 用例锁）
+      expect(rows.filter((r) => r.role === 'agent' && r.source !== 'segment' && r.source !== 'inject').map((r) => r.content)).toEqual(['群消息', '[回复 群消息]']);
     } finally {
       await dispose(fibers);
       await server.close();
     }
   }, 15_000);
+
+  // cr-1558：群成员流未发言自注——broadcast 入站的 run 说了话没调 send_group →
+  // 收束后以静默事件信（delivery:'silent'）向自己成员流落 context 便签：不开 run、
+  // 不进 inbox、不回信；下轮 run 的模型输入复读可见。cr-1542 silent 单轴首个活案例。
+  it('cr-1558 群广播直答未发言：收束自注静默便签（ledger-only）+ 下轮模型输入可见 + 调过 send_group 的 run 不注', async () => {
+    seedAgent('alpha');
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      // 注册 send_group（第二个用例的「调过」分支要能真调到）
+      ctx.tools.register({ name: 'send_group', description: '群发言', parameters: { type: 'object' }, async execute() { return { ok: true, output: { triggered: [] } }; } });
+      const groupMsg = (id: string, text: string) => makeEnvelope({
+        uuid: 'g1~alpha', requestId: id, sender: 'user', to: 'alpha', payload: { text, broadcast: true },
+      });
+      // ① 直答（mock 回声，不调工具）→ 收束自注
+      expect(await conv.receiveEnvelope(groupMsg('gq-1', '群消息一'), { fresh: true })).toBe('settled');
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', 'g1~alpha');
+      const rows1 = readLedger(dir).rows;
+      const note = rows1.find((r) => r.requestId === 'group-unsent-run-gq-1');
+      expect(note).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha' });
+      expect(String(note?.content)).toContain('没有发送到群聊');
+      // 便签不属任何 run（silent 不开 run）；不在 inbox
+      expect(note?.run).toBeUndefined();
+      expect(ctx.ledger.inboxRead('g1~alpha', 'group-unsent-run-gq-1')).toBeNull();
+      // 下一轮模型输入复读可见便签（user 位，system-reminder 包裹）
+      expect(await conv.receiveEnvelope(groupMsg('gq-2', '群消息二'), { fresh: true })).toBe('settled');
+      const second = chatMessages[1]!;
+      const seen = second.filter((m) => m.role === 'user' && m.content.includes('没有发送到群聊'));
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.content).toContain('<system-reminder>');
+      // 第二轮也直答 → 第二张便签（requestId 锚 runId，各自独立）
+      expect(readLedger(dir).rows.filter((r) => String(r.requestId ?? '').startsWith('group-unsent-'))).toHaveLength(2);
+      // ② 模型改调 send_group（mock 第二次流起带工具调用）：改 provider 行为——
+      //    本夹具 mock 恒回声，改用 ctx.tools 侧无法让模型调工具；以「调过 send_group」
+      //    的判据纯函数单测覆盖（见 runCalledSendGroup 用例），此处锁 run 级形态：
+      //    终稿行照常 + 便签只在未发言 run 后出现（上两条终稿均注）
+      expect(rows1.filter((r) => r.requestId === 'reply-gq-1')).toHaveLength(1);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('runCalledSendGroup（cr-1558 判据纯函数）：顶层 send_group / run_code 子调用 trace 含 send_group → true；其余 false', () => {
+    const step = (calls: string[], results: unknown[]) => ({ toolCalls: calls.map((name) => ({ id: 'c', name, arguments: '{}' })), toolResults: results as Array<{ output?: unknown }> });
+    expect(runCalledSendGroup([step(['send_group'], [{ ok: true }])])).toBe(true);
+    expect(runCalledSendGroup([step(['run_code'], [{ ok: true, output: { summary: { trace: [{ name: 'pwsh' }, { name: 'send_group' }] } } }])])).toBe(true);
+    expect(runCalledSendGroup([step(['run_code'], [{ ok: true, output: { summary: { trace: [{ name: 'read' }] } } }])])).toBe(false);
+    expect(runCalledSendGroup([step([], [])])).toBe(false);
+    expect(runCalledSendGroup([])).toBe(false);
+  });
 
   it('error 收束 + 跨壳 Agent 收信人：回信带失败文案（发起方不再空等）', async () => {
     seedAgent('alpha');
@@ -2582,6 +2636,36 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta'));
       expect(rows.find((r) => r.requestId === 'de-1')).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha', content: '整理唤醒' });
       expect(rows.some((r) => r.run !== undefined)).toBe(false);
+    } finally {
+      await dispose(fibers);
+      await server.close();
+    }
+  }, 15_000);
+
+  // cr-1552：终稿回信信封带 sentAt（cr-1485 漏网点——postReply 直发 sendEnvelope
+  // 不经 deliver 的打戳分支）。user 域入站行继承该值；缺戳时 user 桩回落落行
+  // 时刻，与 user 域出站行（send 时刻）口径不一——「答一送达前用户已发第二问」
+  // 场景下 foldUserReplay 按 ts 归并把答一排到第二问之后（e2e-user 满载复现）。
+  it('终稿回信信封带 sentAt，且与 agent 域终稿行 timestamp 同刻（双域 ts 口径一致）', async () => {
+    seedAgent('alpha');
+    const address = socketPathFor(path.resolve(ROOT), 'po-c1552');
+    const frames: Array<Record<string, unknown>> = [];
+    const server = await listenIpc(address, (frame) => { frames.push(frame as Record<string, unknown>); return { dispatched: true }; });
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, address);
+    try {
+      const before = Date.now();
+      await conv.receiveEnvelope(msg(UUID, 'q-1552', '问'), { fresh: true });
+      const reply = frames.find((fr) => fr.requestId === 'reply-q-1552');
+      expect(reply).toBeDefined();
+      expect(reply?.to).toBe('user');
+      expect(typeof reply?.sentAt).toBe('number');
+      expect(reply?.sentAt as number).toBeGreaterThanOrEqual(before);
+      expect(reply?.sentAt as number).toBeLessThanOrEqual(Date.now());
+      // 与 agent 域终稿行 timestamp 恒等（终稿时刻单源——同一值两用）
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      const finalRow = rows.find((r) => r.requestId === 'reply-q-1552' && r.agent_id === 'alpha')!;
+      expect(finalRow).toBeDefined();
+      expect((finalRow as { timestamp: string }).timestamp).toBe(new Date(reply?.sentAt as number).toISOString());
     } finally {
       await dispose(fibers);
       await server.close();
