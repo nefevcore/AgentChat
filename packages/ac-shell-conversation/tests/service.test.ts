@@ -2878,4 +2878,40 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 20_000);
+
+  it('cr-1560：归档整理轮（meta archive-review-request）不与群广播话语合并——各起独立 run，整理 run 守住授权键', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const started: Array<{ runId: string; meta?: Record<string, unknown> }> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { runId?: string; meta?: Record<string, unknown> }) => { started.push({ runId: req.runId ?? '', meta: req.meta }); });
+    try {
+      const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      // 群广播话语（cr-1560 显式 queue）+ 归档整理请求（事件，run-settled 触发
+      // 与群消息撞窗的形态）交替入队——修复前两者同组键 'x||' 会被并进同一 run
+      for (const id of ['q1', 'ar-1', 'q2']) {
+        await conv.receiveEnvelope(id === 'ar-1'
+          ? makeEventEnvelope({
+            uuid: CONV, requestId: id, to: 'alpha', origin: 'archive', text: '归档整理轮',
+            payload: { meta: { origin: 'archive', 'archive-review-request': true } },
+          })
+          : makeEnvelope({ uuid: CONV, requestId: id, sender: 'beta', to: 'alpha', payload: { text: '群消息' + id, broadcast: true, delivery: 'queue' } }), { fresh: true });
+      }
+      expect(conv.queue(CONV)).toHaveLength(3);
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      // q1 独占一轮（下一条 ar-1 不可合并即停）；ar-1 独占整理轮；q2 独占
+      expect(started.map((s) => s.runId)).toEqual(['run-m0', 'run-q1', 'run-ar-1', 'run-q2']);
+      expect(chatMessages).toHaveLength(4);
+      // 整理 run 的授权键在场（session_digest 守卫读 meta[archive-review-request]）
+      expect(started.find((s) => s.runId === 'run-ar-1')?.meta).toMatchObject({ 'archive-review-request': true });
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
 });

@@ -119,7 +119,8 @@ describe('cr-712 垫片面（has / history / group）', () => {
       expect(conversation.sent.map((e) => [e.uuid, e.to])).toEqual([['g1~beta', 'beta'], ['g1~gamma', 'gamma'], ['g1', 'user']]);
       const requestId = conversation.sent[0]!.requestId;
       for (const e of conversation.sent) {
-        expect(e).toMatchObject({ sender: 'alpha', kind: 'message', requestId, payload: { text: '群公告', broadcast: true } });
+        // cr-1560：投递方式显式 queue（忙成员排队合并消费——不随缺省漂移）
+        expect(e).toMatchObject({ sender: 'alpha', kind: 'message', requestId, payload: { text: '群公告', broadcast: true, delivery: 'queue' } });
       }
       // 非成员发言拒绝
       await expect(group.send('g1', 'outsider', 'x')).rejects.toThrow('不在群内');

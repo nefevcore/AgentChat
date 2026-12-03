@@ -311,6 +311,13 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
           if (options.user !== undefined) await options.user.writeOutbound(gid, content, { requestId, ...(attachments !== undefined ? { attachments } : {}) });
           emit('group/message-posted', gid, message);
         }
+        // 投递方式显式 queue（cr-1560）：群广播是话语不是在途 run 的补充素材
+        // ——忙成员排队到本轮收束后合并消费（cr-1543：k 条一并进一个 run =
+        // 一次回/不回决策，每成员流唤醒率 ≤ 1/run 与群消息速率无关）。steer
+        // 会随到达率延长在途 run（有 pending 即不收束——cr-1291 雪崩形态）；
+        // cr-1542 缺省翻转为 queue 时本扇出点未经裁决随动，此处补裁决（与
+        // 壳侧 GroupShim.send 同词同义——两路扇出面恒同步）。
+        const payload = { text: content, broadcast: true, delivery: 'queue' as const, ...(attachments !== undefined ? { attachments } : {}) };
         const triggered: string[] = [];
         for (const member of group.members) {
           if (member === from) continue;
@@ -325,7 +332,7 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
             // cr-1547 复议维持——终稿不进群 IM 账本）。缺标记时群回复被当
             // 1v1 回信回投发送方——Agent 成员互答链式唤起刷屏（41+ run/2min
             // 雪崩——成员流各自独立 run，无跨成员衰减）。
-            payload: { text: content, broadcast: true, ...(attachments !== undefined ? { attachments } : {}) },
+            payload,
           }));
           triggered.push(member);
         }
@@ -339,7 +346,7 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
             // 的 send 时刻同口径）——此前回落落行时刻，满载下扇出延迟会把
             // 后发的 user 发言排到先发的成员发言之前
             sentAt: message.at,
-            payload: { text: content, broadcast: true, ...(attachments !== undefined ? { attachments } : {}) },
+            payload,
           }));
         }
         return { message, triggered };

@@ -1324,8 +1324,12 @@ export class ConversationService extends Service {
    *   · model 覆盖（链跑每轮按当轮信封装配，一 run 一模型）
    *   · 带 replyConversation 的任务信封（完成回执只回带给的那一个发起会话）
    *   · meta 含 run 级记账键（goal-round 按轮计数 / inbound escalation）
+   *   · 维护指令轮（cr-1560）：归档整理请求——与群广播话语同组键（事件
+   *     无 sender → 'x||'），此前被称「天然隔开」实未隔开：合并项 meta 被
+   *     runMetaOf 丢弃 → session_digest 守卫判不出整理轮；作驱动信封则把
+   *     整理指令与 k 条群消息并进同一 run（边总结边回群）。
    * 事件 origin 不设限（timer + job 同为「做一件事」类，合并合理）；goal /
-   * 整理轮 / plugin 各被上述硬约束天然隔开。
+   * plugin 各被上述硬约束隔开。
    */
   private mergeGroupOf(env: AnyEnvelope): string {
     const payload = (env.payload ?? {}) as Record<string, unknown>;
@@ -1334,7 +1338,9 @@ export class ConversationService extends Service {
     const userGroup = !isEventEnvelope(env) && env.sender === 'user' ? 'user' : 'x';
     const task = typeof payload.replyConversation === 'string' ? 'task:' + env.requestId : '';
     const accounting = typeof meta['goal-round'] !== 'undefined' || meta.escalation === true ? 'acct:' + env.requestId : '';
-    return [userGroup, model, task, accounting].join('|');
+    // cr-1560：归档整理轮独占一 run（session_digest 授权绑定 run meta——合并即失权）
+    const maintenance = meta['archive-review-request'] === true ? 'maint:' + env.requestId : '';
+    return [userGroup, model, task, accounting, maintenance].join('|');
   }
 
   /** run 请求 meta（cr-1543）：驱动信封 meta + 合并条目的 inboundRequestId 并成复数键

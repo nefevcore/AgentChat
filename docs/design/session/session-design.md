@@ -1,7 +1,7 @@
 # AgentChat Session 设计（域设计事实源）
 
 > 性质：域深设计——Session 域现行设计事实源（存储词汇 v2 + 事件词汇 v2、三种会话形态、消息链路与收敛协议、Run 生命周期、KV 缓存分析、裁决链）。
-> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型）。
+> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue。
 > 读者：动会话存储 / 回放投影 / 消息链路 / Run 生命周期的人（本文自身历史与裁决链见下方定位块）。
 
 > **定位**：Session 域的现行设计事实源——设计理念、消息定义（存储词汇 v2 + 事件词汇 v2）、落盘格式（单文件事件日志——cr-974 起；v1 三文件存量读兼容，写面 cr-998 退役），
@@ -459,7 +459,7 @@ singles 是最自包含的形态（无对端 Agent、模型覆盖恒定 = 路由
 | **成员私有转录流** | `agents/<member>/sessions/<gid>~<member>/`（标准 per-agent session 桶） | 每个成员的对话转录：post 按 viewer 投影扇出行 + 该成员 run 的转录（journal/settlement/步级/崩溃恢复/回放/压缩**全套复用**）。键形 `gid~member`（member 恒最右，右起解析无歧义；gid 禁 `~`） |
 | 成员表 | `groups/<gid>/group.json`（原子写，ac-host-rows groups 行 owning） | 成员表 + 名称/简介；九 RPC（list/create/delete/join/leave/rename/set-description/send/history） |
 
-- **投递**：`send(gid, from, content)` = post 入本体 → 逐参与者 `conversation.deliver(member, <msg>包装+时间, {sender: from, conversationId: gid})`；handle = `gid~member`（busy = steer、idle = 新 run，fire-and-forget）；hint 只唤醒不携消息（投影行已入账）；busy 参与者经 `GroupFeed.readSince(anchor)` 免重复增量注入；
+- **投递**：`send(gid, from, content)` = post 入本体 → 逐参与者 `conversation.deliver(member, <msg>包装+时间, {sender: from, conversationId: gid})`；handle = `gid~member`（投递方式 **queue 显式**（cr-1560）：idle = 新 run、busy = 排队到本轮收束后合并消费（cr-1543）——每成员流唤醒率 ≤ 1/run 与群消息速率无关，fire-and-forget；cr-1542 前为 busy = steer）；hint 只唤醒不携消息（投影行已入账）；
 - **本体轮转**：500k token 阈值 → 机械轮转（archive 分段 + 摘要），重建保留尾部 30k；群共享记忆概念已随 cr-4 消失；
 - **KV Cache effect**：成员流 Prefix-stable by construction——只做尾部追加（扇出投影 + run 转录），无就地变异、无重派生。
 

@@ -590,6 +590,13 @@ export class GroupShim extends Service {
         timestamp: new Date(sentAt).toISOString(),
       });
     }
+    // 投递方式显式 queue（cr-1560）：群广播是话语不是在途 run 的补充素材
+    // ——忙成员排队到本轮收束后合并消费（cr-1543：k 条一并进一个 run =
+    // 一次回/不回决策，每成员流唤醒率 ≤ 1/run 与群消息速率无关）。steer
+    // 会随到达率延长在途 run（上下文单调增长、有 pending 即不收束——
+    // cr-1291 雪崩形态）；cr-1542 缺省翻转为 queue 时本扇出点未经裁决随动，
+    // 此处补裁决并把 intent 写进信封（缺省再变不再牵连）。
+    const payload = { text: content, broadcast: true, delivery: 'queue' as const };
     const triggered: string[] = [];
     for (const member of group.members) {
       if (member === from) continue;
@@ -600,7 +607,7 @@ export class GroupShim extends Service {
         to: member,
         kind: 'message',
         sentAt,
-        payload: { text: content, broadcast: true },
+        payload,
       });
       triggered.push(member);
     }
@@ -614,7 +621,7 @@ export class GroupShim extends Service {
       to: 'user',
       kind: 'message',
       sentAt,
-      payload: { text: content, broadcast: true },
+      payload,
     });
     return { triggered };
   }

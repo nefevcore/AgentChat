@@ -149,6 +149,8 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     // cr-1291 群刷屏根修：扇出信封恒带 broadcast 标记（终稿不回投发送方——
     // replyTargetOf 切断 R-2；缺标记致成员互答回投链式唤起刷屏）
     expect(sent.every((e) => (e.payload as { broadcast?: unknown }).broadcast === true)).toBe(true);
+    // cr-1560：投递方式显式 queue（忙成员排队合并消费——不随缺省漂移）
+    expect(sent.every((e) => (e.payload as { delivery?: unknown }).delivery === 'queue')).toBe(true);
     expect(new Set(sent.map((e) => e.requestId)).size).toBe(1); // 同一消息共享 requestId（history 去重键）
     // cr-1157：post 帧载荷带 message（id = 扇出 requestId——前端 live 帧/未读锚）
     expect(frames.at(-1)).toMatchObject({ type: 'group/message-posted', args: [gid, { id: expect.any(String), groupId: gid, from: 'user' }] });
@@ -160,7 +162,7 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     const out2 = await handlers.get('group/send')!({ groupId: gid, from: 'alpha', content: '收到' }) as { triggered: string[] };
     expect(out2.triggered).toEqual(['beta']);
     expect(sent.map((e) => [e.uuid, e.to])).toEqual([[gid + '~beta', 'beta'], [gid, 'user']]);
-    expect(sent.every((e) => (e.payload as { broadcast?: unknown }).broadcast === true)).toBe(true);
+    expect(sent.every((e) => (e.payload as { broadcast?: unknown }).broadcast === true && (e.payload as { delivery?: unknown }).delivery === 'queue')).toBe(true);
     expect(frames).toHaveLength(0);
     expect(written).toHaveLength(0);
     // send 是 async handler（扇出 await）——错误以 rejected promise 形态抛出

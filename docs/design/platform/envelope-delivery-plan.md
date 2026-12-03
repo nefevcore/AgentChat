@@ -1,7 +1,7 @@
 # 信封投递方式实施计划（delivery 单轴取代 lane / placement / budget）
 
 > 性质：实施计划——把「这封信以什么形态进入会话」收成信封本体的单轴三值字段 `delivery`，退役话语信封的两轴 `lane` + `placement` 与防自激预算 `budget`；事件信封补同一字段。
-> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费
+> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏
 > 读者：实施本计划的人；改 `ac-envelope-core` / `ac-shell-conversation` 状态机 / 任何投递入口（前端 send、判定者 dispatch、subagent send、宿主侧机制发信点）的人。
 
 ## 一、背景与根因
@@ -39,6 +39,7 @@ cr-1520 分形后 `EventEnvelope` 类型本体无时机字段，消费面 `recei
 | `inbound/service.ts:2126` dispatch continue | inbound | 由判定者定（缺省 queue） | 补充材料 steer / 新任务 queue |
 | `inbound/service.ts:2278` 新会话 | inbound | queue（缺省） | 新会话独立 uuid 恒空闲 |
 | `send_agent`（messaging-tools） | — | wait=false **steer** / wait=true queue | 保现状：原 busy 缺省注入；wait=true 要独立 run 等终稿 |
+| `ac-shell-rows/shims.ts` GroupShim.send / `ac-host-rows/groups-row.ts` group/send 群扇出（cr-1560） | group | **queue（显式）** | 群广播是话语、主内容——不满足 steer 经济账的前提（注入信被在途 run 当次要素材吸收、下一步本来就要发生）；steer 下到达率越高 run 越长（上下文单调增长、有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关，k 条一并进一个 run = 一次回/不回决策（cr-1543）。cr-1542 前缺省 steer（lane 缺省随动）、cr-1542 缺省翻转时未经裁决随动——本行补裁决 |
 
 steer 的代价（有界）：上下文耦合——在途 run 的任务框架会吸收这封信，模型可能当次要信息处理；但注入行落账、context 行全量准入，本轮忽略下一轮历史仍在。
 
@@ -111,7 +112,7 @@ busy + queue          → queue
 | 变更 | 现状 | 终态 | 风险 |
 |---|---|---|---|
 | 事件信封 busy 缺省 | steer（并入在途 run 当素材） | queue（排队独立轮） | 缺省是安全侧（漏声明的新发信点不会注入用户对话）；已知发信点按 §1.2 表显式声明——restart_host / restart_shell / timer / job 四处 steer，goal / 整理轮 / plugin 三类留 queue（各有硬约束） |
-| 链跑 queue 消费 | 逐条：N 条排队 = N 次唤醒 | **合并消费**（cr-1543）：收束点批量出队，同组条目一并进一个 run | 合并组键 = user/agent 组 + model 覆盖 + 无 replyConversation + 无 run 级记账键（goal-round / escalation）；遇到第一条不可合并的停下留作下一轮首条（FIFO 不变）。run meta 把 inboundRequestId 并成 `inboundRequestIds` 复数键（cr-1455 配对表协议：一次 run 绑 N 条）。steer 侧本就是步边界一次排空全部待注入项（`agent-loop:516`），无需改 |
+| 链跑 queue 消费 | 逐条：N 条排队 = N 次唤醒 | **合并消费**（cr-1543）：收束点批量出队，同组条目一并进一个 run | 合并组键 = user/agent 组 + model 覆盖 + 无 replyConversation + 无 run 级记账键（goal-round / escalation）+ 无维护指令轮标记（`archive-review-request`，cr-1560——整理轮是事件信封、组键与 agent 群广播同为 `x\|\|`，此前「天然隔开」实未隔开：合并项 meta 被丢则 session_digest 守卫失权，作驱动则边总结边回群）；遇到第一条不可合并的停下留作下一轮首条（FIFO 不变）。run meta 把 inboundRequestId 并成 `inboundRequestIds` 复数键（cr-1455 配对表协议：一次 run 绑 N 条）。steer 侧本就是步边界一次排空全部待注入项（`agent-loop:516`），无需改 |
 | agent⇄agent 互答链硬上限 | budget 3 跳 | 无硬上限——靴带 = 引导文案 + completion 判定 | 现状注释已承认 budget 对回声链不提供保护；若要硬上限，正确归位是会话机层 `MAX_AUTO_WAKES`（每会话时间窗自动唤醒计数），另开 CR |
 | `pushInteractionOpened` / `notifyCompletion` | `budget:1` | 普通 `queue` | 无——唤醒一次本就是缺省 |
 
