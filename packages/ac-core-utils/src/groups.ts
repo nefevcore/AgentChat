@@ -14,12 +14,24 @@ import * as path from 'node:path';
  * 群聊行为契约（M26 主线验证有效——cr-712 自退役 src/ac-group 单源
  * 复活，文案冻结：修改需过真实群沉默率/回复质量验收）。经 loop/
  * before-run 注入群会话 run 的决策点：成员被群消息唤起后，回复走
- * send_group 主动发言（直接输出文本不送达群聊）；回声由本契约调控
- * （无话可说保持沉默、不刷屏）。per-Agent 覆盖：settings['group']
- * .contractText（消费方 messaging-tools contractFor 同主线语义）。
+ * send_group 主动发言；回声由本契约调控（无话可说保持沉默、不刷屏）。
+ * per-Agent 覆盖：settings['group'].contractText（消费方 messaging-tools
+ * contractFor 同主线语义）。
+ *
+ * cr-1550 重申（文案解冻）：「直接输出文本不会发送到群聊」在 M26 为真、
+ * cr-712 终稿回投+成员流合并期间为假（终稿直答在群里可见——模型轨迹
+ * 习得「直答有效」）、cr-1547 终稿不进群账本后复真。
+ *
+ * cr-1557 通讯系统视角（用户裁决）：实测 cr-1550 文案对 news/neko 仍直答
+ * ——归档清空上下文后依旧，说明「终稿 ≠ 群消息」是实现细节视角，模型
+ * 不按实现思考。改为先锚定「当前处于群聊通讯系统」（通讯介质认知），
+ * 再讲通道（send_group 发给群成员：Agent 与用户）与静默许可，不提终稿 /
+ * 工作总结 / run 等平台内部词。
  */
 export const GROUP_CONTRACT_TEXT =
-  '收到群聊消息：若值得回应，请调用工具 send_group 把回复发回群聊——直接输出文本不会发送到群聊、其他成员看不到；若无话可说则保持沉默，请注意不要刷屏。若是工作任务，请先在群内讨论、定下分工再动手——未经协调各自为战会造成重复劳动。';
+  '当前处于群聊：成员包括其他 Agent 和用户。发言只能调用工具 send_group（送达全体成员）；不经工具调用的输出不会发进群聊，无人看到。'
+  + '无话可说则调用 send_group 并设 silent=true 保持静默（不必回应每条消息，不刷屏），之后直接结束、不要再输出文本。'
+  + '工作任务先在群内定分工再动手，避免重复劳动。';
 
 /** 群配置（group.json 形态——宿主 groups 行写面同形） */
 export interface GroupConfig {

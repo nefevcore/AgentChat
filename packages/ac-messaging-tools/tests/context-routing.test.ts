@@ -72,18 +72,35 @@ describe('send_agent(user) 语境路由（cr-1339）', () => {
     expect(String((r as { error?: string }).error)).toContain('send_group');
   });
 
-  it('agent~agent 委托桶 → fail-loud 拒绝（中途向用户冒话语义未定义）', async () => {
-    const { registered } = bootCtx();
-    const r = await registered.get('send_agent')!.execute({ to: 'user', message: 'hi' }, call('alpha', 'alpha~beta'));
-    expect(r).toMatchObject({ ok: false });
-    expect(String((r as { error?: string }).error)).toContain('委托');
+  // cr-1554（推翻 cr-1339）：委托会话里 send_agent(user) = 主动私信用户——
+  // 落 user 对桶 pairKey(from,user)，与 self~self 自会话同语义；终稿仍回发起方
+  it('agent~agent 委托桶 → user 对桶（私信用户，不落委托桶）', async () => {
+    const { registered, deliveries } = bootCtx();
+    const r = await registered.get('send_agent')!.execute({ to: 'user', message: '进度通报' }, call('alpha', 'alpha~beta'));
+    expect(r).toMatchObject({ ok: true });
+    expect(deliveries[0]!.conversationId).toBe('alpha~user');
+    expect(deliveries[0]!.sender).toBe('alpha');
   });
 
-  it('群服务缺席的 gid~self 同形键 → 落委托判定（键面不可辨，群登记消歧）', async () => {
-    const { registered } = bootCtx({});
+  it('a~b 键序无关：beta 视角的 beta~alpha → beta~user', async () => {
+    const { registered, deliveries } = bootCtx();
+    const r = await registered.get('send_agent')!.execute({ to: 'user', message: 'hi' }, call('beta', 'alpha~beta'));
+    expect(r).toMatchObject({ ok: true });
+    expect(deliveries[0]!.conversationId).toBe('beta~user');
+  });
+
+  it('群服务缺席的 gid~self 同形键 → 按委托桶同路落 user 对桶（键面不可辨，群登记消歧）', async () => {
+    const { registered, deliveries } = bootCtx({});
     const r = await registered.get('send_agent')!.execute({ to: 'user', message: 'hi' }, call('alpha', GID + '~alpha'));
-    expect(r).toMatchObject({ ok: false });
-    expect(String((r as { error?: string }).error)).toContain('委托');
+    expect(r).toMatchObject({ ok: true });
+    expect(deliveries[0]!.conversationId).toBe('alpha~user');
+  });
+
+  it('本壳自会话 → user 对桶（既有缺省面不变）', async () => {
+    const { registered, deliveries } = bootCtx();
+    const r = await registered.get('send_agent')!.execute({ to: 'user', message: 'hi' }, call('alpha', 'alpha~alpha'));
+    expect(r).toMatchObject({ ok: true });
+    expect(deliveries[0]!.conversationId).toBe('alpha~user');
   });
 });
 
@@ -114,6 +131,34 @@ describe('send_group group_id 缺省化（cr-1339）', () => {
     const r = await registered.get('send_group')!.execute({ group_id: 'g_other9', message: '大家好' }, call('alpha', 'alpha~user'));
     expect(r).toMatchObject({ ok: true });
     expect(groupSends[0]!.gid).toBe('g_other9');
+  });
+});
+
+describe('send_group silent 显式沉默标记（cr-1559）', () => {
+  it('群会话内 silent=true → 不扇出、不触发成员，回执确认沉默', async () => {
+    const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
+    const r = await registered.get('send_group')!.execute({ message: '', silent: true }, call('alpha', GID + '~alpha')) as { ok: boolean; output?: { silent?: boolean; triggered?: string[] } };
+    expect(r.ok).toBe(true);
+    expect(r.output?.silent).toBe(true);
+    expect(r.output?.triggered).toEqual([]);
+    expect(groupSends).toHaveLength(0); // 群 send 面零调用——沉默不是投递事实
+  });
+
+  it('silent=true 显式 group_id 照常解析；非群语境（无 group_id）→ 报错引导', async () => {
+    const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
+    const r1 = await registered.get('send_group')!.execute({ group_id: GID, message: 'x', silent: true }, call('alpha', 'alpha~user')) as { ok: boolean };
+    expect(r1.ok).toBe(true);
+    const r2 = await registered.get('send_group')!.execute({ message: '', silent: true }, call('alpha', 'alpha~user')) as { ok: boolean; error?: string };
+    expect(r2.ok).toBe(false);
+    expect(r2.error).toContain('群会话内');
+    expect(groupSends).toHaveLength(0);
+  });
+
+  it('silent=false / 缺省 → 正常发言（不受影响）', async () => {
+    const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
+    await registered.get('send_group')!.execute({ message: '大家好', silent: false }, call('alpha', GID + '~alpha'));
+    expect(groupSends).toHaveLength(1);
+    expect(groupSends[0]!.message).toBe('大家好');
   });
 });
 

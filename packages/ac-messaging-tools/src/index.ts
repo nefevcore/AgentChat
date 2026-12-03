@@ -168,10 +168,11 @@ export function apply(ctx: Context) {
     },
   }, 'ac-messaging-tools');
 
-  // ---- DIRECT_IM_CONTRACT 段（cr-1327 dual-view P3）：1v1 viewer 对桶的
+  // ---- DIRECT_IM_CONTRACT 段（cr-1327 dual-view P3）：user 面前会话的
   //      IM 增量能力教育——send_agent(user) 主动通报（mid-run 说进度/多段
-  //      短消息）。普通回复仍走终稿直出（run 收束自动回投 user——现状语义
-  //      不动，双轨并存）；无协作工具/非 viewer 对桶不注入。
+  //      短消息）。普通回复仍走终稿直出（run 收束自动回投——现状语义不动，
+  //      双轨并存）；无协作工具不注入。cr-1554：注入面扩到 a~b 委托桶
+  //      （委托会话里私信 user 与自会话同语义——终稿回发起方、私信回用户）。
   ctx.agentLoop.registerPromptSection({
     name: 'DIRECT_IM_CONTRACT',
     text: (request) => {
@@ -179,14 +180,23 @@ export function apply(ctx: Context) {
       const agent = request.agent;
       if (agent === undefined || cid === undefined) return '';
       const s = parseKey(cid);
-      // cr-1339：1v1 viewer 对桶（一端 = user）+ single 独立会话（uuid 键）
-      // ——两个「用户面前」的会话形态。agent~agent 委托桶走既有协作语义
-      // （send_agent(user) fail-loud 拒绝），群走 GROUP_CONTRACT（send_group）。
-      const isUserFacing = (s.shape === 'pair' && pairIncludes(cid, 'user')) || s.shape === 'uuid';
-      if (!isUserFacing) return '';
+      if (s.shape !== 'pair' && s.shape !== 'uuid') return '';
+      // 群语境不注（群内对用户说 = send_group，GROUP_CONTRACT 管）：群本体键
+      // 或群成员流键（gid~self，群登记在册——键面不可辨公理，靠群登记表消歧）
+      const group = ctx.get('group', false) as
+        | { get(id: string): { id: string } | undefined }
+        | undefined;
+      if (s.shape === 'pair' && group?.get(s.left) !== undefined) return '';
+      // cr-1327：1v1 viewer 对桶 + single 独立会话（uuid 键）= 用户面前的会话。
+      // cr-1554：a~b 委托桶 / 本壳自会话同注——send_agent(user) 在委托会话里
+      // = 主动私信用户（落 user 对桶，与自会话同语义）；终稿回发起方不变。
       const names = new Set(widenToolsForGating(ctx, agent, cid, request.tools));
       if (!names.has('send_agent')) return '';
-      return '[直答消息] 普通回复直接输出即可（收束后自动送达用户）。需要中途通报进度或发多条短消息时，可调用工具 send_agent（to 填 "user"）把消息即时送达当前会话——不必等整轮完成；终稿与消息不冲突：终稿是本轮总结，消息是你选择说的话。';
+      const isDelegation = s.shape === 'pair' && !pairIncludes(cid, 'user') && cid !== pairKey(agent, agent);
+      const lands = s.shape === 'uuid'
+        ? '把消息即时送达当前会话'
+        : '把消息即时送达用户与你的 1v1 对话（' + (isDelegation ? '本会话的终稿仍回发起方' : '不在本会话里') + '）';
+      return '[直答消息] 普通回复直接输出即可（收束后自动送达' + (isDelegation ? '发起方' : '用户') + '）。需要中途向用户通报进度或发多条短消息时，可调用工具 send_agent（to 填 "user"）——' + lands + '，不必等整轮完成；终稿与消息不冲突：终稿是本轮总结，消息是你选择说的话。';
     },
   }, 'ac-messaging-tools');
 
@@ -225,7 +235,7 @@ export function apply(ctx: Context) {
   ctx.tools.register({
     name: 'send_agent',
     description:
-      '给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落当前用户会话），无自动回复；群会话内不可用（对用户说话请用 send_group），Agent 间委托会话内会被拒绝。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。',
+      '给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落在用户与你的 1v1 对话里——无论你当前在哪个会话：自会话 / 委托会话 / single 会话），无自动回复；群会话内不可用（对群里的用户说话请用 send_group）。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。',
     parameters: {
       type: 'object',
       properties: {
@@ -314,8 +324,10 @@ export function apply(ctx: Context) {
         //   · 群成员流（gid~self，GROUP_CONTRACT 同款群登记判定）/ 群本体
         //     键 → fail-loud 引导 send_group（群内对用户说 = 群发言，用户
         //     是隐式成员；落群外桶 = 群聊冒话）；
-        //   · agent~agent 委托桶 → fail-loud 拒绝（用户裁决 cr-1339：委托
-        //     中途对用户冒话语义未定义，静默错桶不如显式报错）。
+        //   · agent~agent 委托桶 / 本壳自会话 / 无会话键 → user 对桶
+        //     pairKey(from, user)（cr-1554 推翻 cr-1339 的 fail-loud 拒绝：
+        //     委托会话里 send_agent(user) = 主动私信用户——与 self~self 自会话
+        //     同语义；用户在与该 Agent 的 1v1 对话里看到，不在委托桶里）。
         // 虚拟端点无 LLM——不回复是正常态。
         if (target?.virtual) {
           const cidShape = call.conversationId !== undefined ? parseKey(call.conversationId) : undefined;
@@ -339,17 +351,11 @@ export function apply(ctx: Context) {
             && cidShape.right === fromForPair && group?.get(cidShape.left) !== undefined
           ) {
             reject = groupGuide(cidShape.left);
-          } else if (
-            cidShape !== undefined && cidShape.shape === 'pair'
-            && !pairIncludes(call.conversationId!, 'user') && call.conversationId !== pairKey(fromForPair, fromForPair)
-          ) {
-            // agent~agent 委托桶（两端都无 user；本壳自会话键除外——自会话
-            // run 中途通报用户 = 语境路由缺省面，落 user 对桶是正解）
-            reject = `当前是与其他 Agent 的委托会话（${call.conversationId}）——中途向用户冒话语义未定义（用户在与你的对话里等结果，不在本会话里）。完成本轮后你的终稿会正常送达发起方；确需中途通报用户，请在用户所在的会话或你的直答对桶里调用`;
           } else if (cidShape !== undefined && cidShape.shape === 'uuid') {
             convKey = call.conversationId!; // single 桶直投（当前会话即用户面前的桶）
           } else {
-            // viewer 对桶 / 无会话键 / 本壳自会话 / plain 形兜底 → user 对桶（M19 语义）
+            // viewer 对桶 / 无会话键 / 本壳自会话 / agent~agent 委托桶 / plain 形兜底
+            // → user 对桶（M19 语义；委托桶同路——cr-1554）
             convKey = pairKey(fromForPair, to);
           }
           if (reject !== undefined || convKey === undefined) return err(reject ?? '投递目标会话键缺失——send_agent(user) 无法归一落桶');
@@ -510,12 +516,13 @@ export function apply(ctx: Context) {
   // ---- send_group：群内发言（可选 ctx.group） ----
   ctx.tools.register({
     name: 'send_group',
-    description: '在群组里发消息，群内其他成员会自主决定是否回应。group_id 可省略——群会话内缺省发到当前群。',
+    description: '在群组里发消息，群内其他成员会自主决定是否回应。group_id 可省略——群会话内缺省发到当前群。silent=true 表示本轮决定保持沉默：不发送任何消息、不触发其他成员，仅作标记（message 仍需提供占位）。',
     parameters: {
       type: 'object',
       properties: {
         group_id: { type: 'string', description: '群组 ID（可省略——省略时发到当前群会话所在群）' },
-        message: { type: 'string', description: '消息内容' },
+        message: { type: 'string', description: '消息内容（silent=true 时忽略，可填占位）' },
+        silent: { type: 'boolean', description: 'true = 本轮保持沉默（不发送、不触发成员；显式沉默标记）' },
       },
       required: ['message'],
     },
@@ -525,6 +532,24 @@ export function apply(ctx: Context) {
         if (!group) return err('群服务（ac-group 行）未装载——send_group 不可用');
         const from = call.agentId;
         if (from === undefined) return err('缺少执行身份（agentId）——send_group 需在 Agent run 内调用');
+        // cr-1559 显式沉默标记：silent=true = 本轮决定不说话。不扇出、不落任何
+        // 账本行（沉默不是投递事实）、不触发成员；回执确认即可。群 id 仍解析
+        //（校验语境合法——非群语境的沉默标记同样引导 send_group 用法）。
+        if (args.silent === true) {
+          const cidShape0 = call.conversationId !== undefined ? parseKey(call.conversationId) : undefined;
+          const gid0 = String(args.group_id ?? '').trim()
+            || (cidShape0?.shape === 'group' && group.get(call.conversationId!) !== undefined ? call.conversationId!
+              : cidShape0?.shape === 'pair' && cidShape0.right === from && group.get(cidShape0.left) !== undefined ? cidShape0.left : '');
+          if (!gid0 || group.get(gid0) === undefined) {
+            return err('silent 标记需在群会话内使用（或带 group_id）——非群语境无沉默语义');
+          }
+          if (!group.isMember(gid0, from)) return err(`你不是群 "${gid0}" 的成员`);
+          const g0 = group.get(gid0);
+          return {
+            ok: true,
+            output: { group_id: gid0, group_name: g0?.name ?? gid0, silent: true, triggered: [], message: `已标记本轮在群「${g0?.name ?? gid0}」保持沉默：未发送任何消息、未触发成员。本轮可直接结束，不要再输出文本。` },
+          };
+        }
         // cr-1339 group_id 缺省化：群语境（本体键 g- / 成员流键 gid~self——
         // 键面不可辨，靠群登记消歧，同 DIRECT_IM_CONTRACT 语境判定）缺省取
         // 当前群；非群语境缺省 = 报错引导（先 list_groups 找群，多群语境不猜）

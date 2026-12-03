@@ -19,7 +19,8 @@ import { effectiveToolMode, narrowToolsByMode } from 'ac-agents';
 import { pairKey } from 'ac-core-utils';
 import { goalSnapshotOf } from 'ac-goal';
 import { todoListOf } from 'ac-todo';
-import { ReadOnlyJsonlDurableInteractionStore } from 'ac-durable-interaction';
+import { ReadOnlyJsonlDurableInteractionStore, type DurableInteraction } from 'ac-durable-interaction';
+import { answerLines } from 'ac-ask-questions';
 import { foldSession, foldViewRecords, metaSessionsDir, readSubcalls } from 'ac-ledger';
 import type { Context } from '@agentchat/cordis';
 
@@ -49,6 +50,9 @@ export interface ShellFaceDeps {
   /** 行集目录（cr-825 批三：tool-catalog.json 快照与 row-catalog.json 同目录；
    *  缺省 = 本包相对 apps/catalog） */
   catalogFile?: string;
+  /** user 桩写面（cr-1547：ask 作答落 user 域出站行——IM 视图 = user 账本）；
+   *  缺席 = 不落（独立/测试形态） */
+  user?: { writeOutbound(uuid: string, text: string, options?: { requestId?: string }): Promise<string> };
 }
 
 function obj(params: unknown): Record<string, unknown> {
@@ -319,13 +323,26 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   web.registerRpc('interaction/reply', async (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
+    // ask 作答 user 域出站行（cr-1547：IM 视图 = user 账本直读——作答是用户
+    // 的发言；cr-1333 agent 域注入行打标路径退役）。正文 = owning 包
+    // answerLines 单源；幂等键 = 交互 id（重答 duplicate 不再 ok）。
+    const noteUserAnswer = (outcome: unknown): void => {
+      const o = outcome as { status?: string; interaction?: DurableInteraction } | null;
+      const record = o?.interaction;
+      if (o?.status !== 'ok' || record === undefined || record.kind !== 'ask_questions' || deps.user === undefined) return;
+      void deps.user.writeOutbound(record.key, answerLines(record).join('\n'), { requestId: 'ask-' + record.id })
+        .catch((err: unknown) => { ctx.logger.warn('[face-shell] ask 作答出站行落账失败（' + record.id + '）：' + String(err)); });
+    };
     let last: unknown = null;
     for (const shell of liveShells()) {
       try {
         const outcome = await shell.control({ ctrl: 'admin', agentId: shell.agentId, op: 'interaction-reply', id, answer: p.answer ?? null });
         last = outcome;
         const status = (outcome as { status?: string } | null)?.status;
-        if (status !== 'not-found') return outcome;
+        if (status !== 'not-found') {
+          noteUserAnswer(outcome);
+          return outcome;
+        }
       } catch (err) {
         // 单壳不应答（boot 窗口 / 换代瞬态）不拖垮回复：reply 幂等（duplicate 回原
         // 回答），跳过继续枚举并由下方拉起兜底——否则一只坏壳让整次回复失败。
@@ -344,7 +361,10 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       });
       const outcome = await handle.control({ ctrl: 'admin', agentId: owner, op: 'interaction-reply', id, answer: p.answer ?? null });
       last = outcome;
-      if ((outcome as { status?: string } | null)?.status !== 'not-found') return outcome;
+      if ((outcome as { status?: string } | null)?.status !== 'not-found') {
+        noteUserAnswer(outcome);
+        return outcome;
+      }
     }
     if (last === null) throw new Error('未找到待答条目：当前没有活壳持有该 id（先让目标 Agent 跑起来）');
     return last;

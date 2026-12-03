@@ -17,6 +17,18 @@ import { InboundService, checkReceptionLowPrivilege, type PostOfficeLike } from 
 
 const ROOT = path.join('sandbox', 'test-inbound-row-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
+
+/** 谓词轮询（cr-1552）：合并窗口类的正断言（「窗口过后应已投出」）用它取代
+ *  固定睡眠——满载下 timer 出窗可能晚于窗口 + 任意固定余量；轮询到条件成立
+ *  即返回，冷机更快、满载不误报。负断言（「窗口内不该投」）仍用固定等待。 */
+async function waitUntil(pred: () => boolean, timeoutMs = 3_000, pollMs = 20): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (pred()) return;
+    if (Date.now() > deadline) throw new Error('waitUntil 超时（' + timeoutMs + 'ms）：条件始终不成立');
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
 beforeEach(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(ROOT, { recursive: true });
@@ -2542,8 +2554,9 @@ describe('cr-1455 合并投递', () => {
       h.adapter.onMessage!(MSG({ msgId: 'b1', text: '第一条' }));
       h.adapter.onMessage!(MSG({ msgId: 'b2', text: '第二条' }));
       h.adapter.onMessage!(MSG({ msgId: 'b3', text: '第三条' }));
-      await new Promise((r) => setTimeout(r, 500));
-      // 一次投递（不是三次）
+      await waitUntil(() => h.po.dispatched.length >= 1);
+      // 一次投递（不是三次）——出窗后再给一个短固定窗口确认无第二投（负断言）
+      await new Promise((r) => setTimeout(r, 150));
       expect(h.po.dispatched.length).toBe(1);
       const env = h.po.dispatched[0] as { payload: { text: string; meta: Record<string, unknown> } };
       const text = textOf(env);
@@ -2567,8 +2580,9 @@ describe('cr-1455 合并投递', () => {
     const h = await boot({ mergeWindowMs: 300, mergeMax: 2 });
     try {
       for (const id of ['c1', 'c2', 'c3', 'c4', 'c5']) h.adapter.onMessage!(MSG({ msgId: id, text: id }));
-      await new Promise((r) => setTimeout(r, 600));
-      // 5 条 → 2 + 2 + 1 三批
+      await waitUntil(() => h.po.dispatched.length >= 3);
+      // 5 条 → 2 + 2 + 1 三批——出窗后再给一个短固定窗口确认无第四投（负断言）
+      await new Promise((r) => setTimeout(r, 150));
       expect(h.po.dispatched.length).toBe(3);
       const sizes = h.po.dispatched.map((e) => String(textOf(e)).includes('本条 requestId'));
       expect(sizes.every(Boolean)).toBe(true);
@@ -2583,7 +2597,7 @@ describe('cr-1455 合并投递', () => {
       h.adapter.onMessage!(MSG({ msgId: 'd1', text: '早' }));
       await new Promise((r) => setTimeout(r, 350)); // 越过窗口
       h.adapter.onMessage!(MSG({ msgId: 'd2', text: '晚' }));
-      await new Promise((r) => setTimeout(r, 350));
+      await waitUntil(() => h.po.dispatched.length >= 2);
       expect(h.po.dispatched.length).toBe(2);
       expect(String(textOf(h.po.dispatched[0]))).not.toContain('本轮合并');
       expect(String(textOf(h.po.dispatched[1]))).not.toContain('本轮合并');
@@ -2595,7 +2609,7 @@ describe('cr-1455 合并投递', () => {
     try {
       h.adapter.onMessage!(MSG({ msgId: 'e1', text: 'a' }));
       h.adapter.onMessage!(MSG({ msgId: 'e2', text: 'b' }));
-      await new Promise((r) => setTimeout(r, 450));
+      await waitUntil(() => h.po.dispatched.length >= 1);
       const text = String(textOf(h.po.dispatched[0]));
       expect(text).toContain('合并判定须知');
       expect(text).toContain('同一话题');
@@ -2609,8 +2623,10 @@ describe('cr-1455 合并投递', () => {
     try {
       h.adapter.onMessage!(MSG({ msgId: 'f1', text: 'u1 的话' }));
       h.adapter.onMessage!(MSG({ msgId: 'f2', text: 'u1 又说', from: { id: 'u2', name: '小红' } }));
-      await new Promise((r) => setTimeout(r, 450));
-      // 两个桶各投一次（不跨用户合并——隐私与判据都要求）
+      await waitUntil(() => h.po.dispatched.length >= 2);
+      // 两个桶各投一次（不跨用户合并——隐私与判据都要求）——出窗后短固定窗口确认
+      // 无第三投（负断言）
+      await new Promise((r) => setTimeout(r, 150));
       expect(h.po.dispatched.length).toBe(2);
       expect(h.po.dispatched.every((e) => !String(textOf(e)).includes('本轮合并'))).toBe(true);
     } finally { await h.dispose(); }
