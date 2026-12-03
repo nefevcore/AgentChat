@@ -31,6 +31,7 @@ const INJECT_ICONS: Record<string, string> = {
   // 词表开放，未列词落 injectIcon 兜底 puzzle
   timer: 'alarm-clock',          // 定时唤醒
   job: 'loader-circle',          // 后台任务回执
+  subagent: 'bot',                // 子 Agent 任务回执（cr-1578：与 job 同链的事件行）
   archive: 'file-archive',       // 归档整理
   dream: 'file-archive',         // dream 整理（维护指令同族）
   interaction: 'messages-square', // 交互回投

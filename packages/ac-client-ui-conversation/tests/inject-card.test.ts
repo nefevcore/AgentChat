@@ -178,12 +178,16 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
     const rows = [
       { role: 'context', source: 'event', delivery: 'silent', origin: 'timer', content: '到期提醒', agent_id: 'a', message_id: 'e1', timestamp: new Date(1000).toISOString(), seq: 1 },
       { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '任务完成', agent_id: 'a', message_id: 'e2', timestamp: new Date(2000).toISOString(), seq: 2 },
+      // cr-1578：子 Agent 回执与 job 回执同形（context/event，origin:'subagent'，steer）
+      { role: 'context', source: 'event', delivery: 'steer', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'e3', timestamp: new Date(2500).toISOString(), seq: 3 },
     ];
     const out = toHistoryMessages(rows as never, 'a~user');
     expect(out.find((m) => m.role === 'event' && m.delivery === 'silent')).toMatchObject({ origin: 'timer' });
+    expect(out.find((m) => m.message_id === 'e3')).toMatchObject({ role: 'event', origin: 'subagent', delivery: 'steer' });
     const turns = buildTurns([...out, stepMsg('s1', 3000)]);
-    // silent 挂轮成卡；steer 行是轮边界（分隔）
+    // silent 挂轮成卡；steer 行是轮边界（分隔）——job 与 subagent 回执同渲染位
     expect(turns.find((t) => t.final?.role === 'event')?.final?.content).toBe('任务完成');
+    expect(turns.some((t) => t.final?.role === 'event' && t.final.content.includes('[子 Agent x 完成]'))).toBe(true);
     expect((turns.find((t) => t.injects?.length)?.injects ?? [])[0]).toMatchObject({ label: '到期提醒', kind: 'timer' });
   });
 });

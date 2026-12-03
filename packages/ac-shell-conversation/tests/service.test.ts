@@ -477,11 +477,14 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       const pairRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', PAIR)).rows;
       expect(pairRows.filter((r) => r.role === 'agent' && r.agent_id === 'kid1')).toHaveLength(1);
       expect(pairRows.some((r) => r.run !== undefined)).toBe(false);
-      // 发起会话：结果注入行（来自子 Agent）+ 父 run（面向用户的一轮）
+      // 发起会话：结果作为**事件行**到达（cr-1578：context/event，origin:'subagent'——
+      // 与 job 回执同链；无说话人，agent_id = 本壳）+ 父 run（面向用户的一轮）
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
-      expect(initRows.find((r) => r.agent_id === 'kid1')).toMatchObject({
-        content: expect.stringContaining('子 Agent 的结果正文'),
-      });
+      const forwarded = initRows.find((r) => r.requestId === 'subagent-done-reply-sub-1');
+      expect(forwarded).toMatchObject({ role: 'context', source: 'event', origin: 'subagent', delivery: 'steer' });
+      expect(forwarded?.content).toContain('[子 Agent kid1 完成]');
+      expect(forwarded?.content).toContain('子 Agent 的结果正文');
+      expect(initRows.some((r) => r.role === 'agent' && r.agent_id === 'kid1')).toBe(false);
       expect(initRows.some((r) => r.agent_id === 'alpha' && typeof r.run === 'string')).toBe(true);
       expect(chatMessages).toHaveLength(1);
       // 同一回执重放（壳重启 inbox 重投）：通知 requestId 幂等 → 不再唤醒
@@ -499,11 +502,12 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 30_000);
 
-  // cr-713 → cr-1542：完成回执 mid-run 到达发起会话——转投通知按缺省 queue
-  // 排队（原 budget:1 + busy 缺省 steer = 注入行；现「唤醒一次」是 queue 缺省，
-  // 发起会话忙时独立续跑轮而非并入在途 run 当素材）。排队信不收信落账，
-  // 链跑消费点落行（cr-1119 真序）；重放按 requestId 幂等不二份。
-  it('完成回执 mid-run 到达（发起会话 busy）：转投排队 → 收束后独立续跑轮 → 落行单份、重放不重复', async () => {
+  // cr-713 → cr-1542 → cr-1578：完成回执 mid-run 到达发起会话——回执是事件信封
+  //（origin:'subagent'，delivery:'steer'，与 job 回执同链）：发起会话忙时**注入
+  // 在途 run**（顺手读回执转发，省一次唤醒；cr-1543），不再排队另开续跑轮。
+  // 注入落账归 journal inject 行（injectSource = origin 词，cr-1565——前端注入卡
+  // kind 据此取图标）；重放按 requestId 幂等不二份。
+  it('完成回执 mid-run 到达（发起会话 busy）：steer 注入在途 run（injectSource=subagent）→ 不另开续跑轮、重放不重复', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -530,24 +534,24 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       await new Promise((r) => setTimeout(r, 80)); // 占门 + runStarted 补登
       expect(conv.isBusy()).toBe(true);
       expect(await conv.receiveEnvelope(done, { fresh: true })).toBe('ledger-only');
-      // 转投通知已入发起会话队列（requestId = 回执派生键）
-      expect(conv.queue(INIT).map((t) => t.id)).toEqual(['subagent-done-reply-sub-9']);
       const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', INIT);
-      // 排队窗口不落账（cr-1119 真序）
-      expect(readLedger(dir).rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9')).toHaveLength(0);
+      // 已 steer 注入在途 run：不入队（省一次唤醒）
+      expect(conv.queue(INIT)).toHaveLength(0);
       release();
       await first;
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       expect(conv.isBusy()).toBe(false);
       const { rows } = readLedger(dir);
-      // 消费点落行恰一份，晚于占门 run 终稿；独立续跑轮终稿照常
+      // 注入行恰一份：journal inject（injectSource = origin 词）挂占门 run；无独立续跑 run
       const noticeRows = rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9');
       expect(noticeRows).toHaveLength(1);
-      expect(noticeRows[0]).toMatchObject({ role: 'agent', agent_id: 'kid1', content: expect.stringContaining('mid-run 结果正文') });
-      expect(rows.indexOf(noticeRows[0]!)).toBeGreaterThan(rows.findIndex((r) => r.requestId === 'reply-m1'));
-      expect(rows.some((r) => r.run === 'run-subagent-done-reply-sub-9' && r.requestId === 'reply-subagent-done-reply-sub-9')).toBe(true);
-      // 防自激引导（cr-1317）不进子 Agent 回执：子已退出、回信无处可回
+      expect(noticeRows[0]).toMatchObject({ type: 'inject', injectSource: 'subagent', run: 'run-m1' });
+      expect(noticeRows[0]?.content).toContain('mid-run 结果正文');
+      expect(rows.some((r) => r.run === 'run-subagent-done-reply-sub-9')).toBe(false);
+      // 占门 run 的模型上下文吸入了回执（steer 注入即可见）——只跑了一轮
       const ledgerFace = ctx.get('ledger', false) as unknown as { historyMessagesFor(u: string): Array<{ content: string }> };
+      expect(ledgerFace.historyMessagesFor(INIT).some((m) => m.content.includes('mid-run 结果正文'))).toBe(true);
+      // 防自激引导（cr-1317）不进子 Agent 回执：子已退出、回信无处可回
       expect(ledgerFace.historyMessagesFor(INIT).some((m) => m.content.includes('[引导 防自激]'))).toBe(false);
       // 重放（壳重启 inbox 重投）：同键判重 → 不再唤醒、不二份
       expect(await conv.receiveEnvelope(done, { fresh: true }, { recovered: true })).toBe('ledger-only');
@@ -2546,7 +2550,7 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       expect(note).toMatchObject({ delivery: 'queue', origin: 'job' });
       // cr-1565：steer 忙路径注入落账的 journal inject 行——injectSource = origin 词
       //（此前缺省 'steer'，注入卡 kind 退化）
-      const steered = rows.find((l) => l.type === 'inject' && l.requestId === 'ev-s');
+      const steered = rows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'ev-s');
       expect(steered).toMatchObject({ injectSource: 'job', run: 'run-m1' });
       // 消费点真序（cr-1119）：事件行晚于占门 run 终稿
       expect(rows.indexOf(note)).toBeGreaterThan(rows.findIndex((r) => r.role === 'agent' && r.run === 'run-m1'));
@@ -2905,10 +2909,13 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       }), { fresh: true });
       expect(out).toBe('settled');
       // 发起会话：收到一条完成回执行 + 一轮面向用户的续跑 run
+      // cr-1578：回执 = 事件行（context/event，origin:'subagent'——与 job 回执同链，
+      // 前端渲染为事件分割行），不再是 sender=自身的 agent 消息行
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576');
-      expect(noticeRow).toBeDefined();
+      expect(noticeRow).toMatchObject({ role: 'context', source: 'event', origin: 'subagent', delivery: 'steer' });
       expect(noticeRow?.content).toContain('[子 Agent alpha 完成]');
+      expect(initRows.some((r) => r.role === 'agent' && r.requestId === 'subagent-done-t1576')).toBe(false);
       // 续跑轮真开了（任务 run + 发起会话 run = 两次模型调用），终稿行带 run 键
       expect(initRows.some((r) => r.agent_id === 'alpha' && typeof r.run === 'string')).toBe(true);
       expect(chatMessages).toHaveLength(2);
@@ -2916,7 +2923,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 30_000);
-  it('cr-1576：同壳任务 error 收束 → 发起会话回执携带失败文案（不再静默）', async () => {
+  it('cr-1576/cr-1578：同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案（不再静默）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('LLM 响应超时（180s 无进展）'));
     try {
@@ -2934,6 +2941,52 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576e');
       expect(noticeRow?.content).toContain('[执行失败：LLM 响应超时');
     } finally {
+      await dispose(fibers);
+    }
+  }, 30_000);
+  // cr-1578：发起会话忙时到达的回执——steer 并入在途 run（与 job 回执同链：
+  // 顺手读回执转发，省一次唤醒；journal inject 行 injectSource = origin 词，
+  // 前端注入卡 kind 据此取 subagent 图标）。
+  it('cr-1578：发起会话在途 run 忙时回执到达 → steer 注入在途 run（injectSource=subagent），不另开续跑轮', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    // 逐调用闸门（gates 参数）：仅第 1 次流调用（发起会话占门轮）挂起；任务 run 的
+    // 流调用不挂（gates[1] 缺席）——单 gate 形态会把任务轮一起挂死（cr-1578 首写踩坑）
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages, undefined, [gate]);
+    const started: string[] = [];
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    try {
+      const INIT = 'u-cr1578-busy-init';
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a157800000001';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent' });
+      // 发起会话先占门；任务 run 在自己的门跑完、收束点向发起会话投回执
+      const first = conv.receiveEnvelope(msg(INIT, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(conv.isBusy()).toBe(true);
+      expect(await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1578', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true })).toBe('settled');
+      // 已 steer 并入在途 run：不入队、不开独立续跑 run（run-m0 仍在途——注入行
+      // 要到其收束点才物化，账本断言放 release 之后）
+      expect(conv.queue(INIT)).toHaveLength(0);
+      expect(started.some((id) => id === 'run-subagent-done-t1578')).toBe(false);
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      // journal inject 行（injectSource = origin 词）挂占门 run；始终无独立续跑 run
+      expect(initRows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'subagent-done-t1578')).toMatchObject({ injectSource: 'subagent', run: 'run-m0' });
+      expect(started.some((id) => id === 'run-subagent-done-t1578')).toBe(false);
+      // run 数 = 2（发起会话占门轮 run-m0 + 任务轮 run-t1578），回执没多开一轮；
+      // 流调用数不等于 run 数——占门轮吸收 steer 注入后多跑一步是预期行为
+      expect(started.filter((id) => id.startsWith('run-')).length).toBe(2);
+      // 回执文本进了占门轮的上下文：吸收注入后的那一步模型输入可见（steer 即可见）
+      expect(chatMessages.some((msgs) => msgs.some((m) => m.content.includes('[子 Agent alpha 完成]')))).toBe(true);
+    } finally {
+      release();
       await dispose(fibers);
     }
   }, 30_000);

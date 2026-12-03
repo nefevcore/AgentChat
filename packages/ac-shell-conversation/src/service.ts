@@ -904,30 +904,52 @@ export class ConversationService extends Service {
   }
 
   /**
-   * 子 Agent 完成回执转投（cr-711）：把子壳终稿作为一条来自子 Agent 的
-   * 消息注入**发起会话**（spawn/send 工具调用所在的 user⇄agent 会话），
-   * `replyTo: 'user'` 让本壳终稿面向用户、不回投子 Agent（否则又是互答）。
-   * 发起会话键随任务信封往返（payload.replyConversation）；缺席 = 宿主
-   * 直调/旧版子壳，无发起地可回——只落账。通知 requestId 由回执 requestId
-   * 派生，落账幂等门兼任重放去重（重启重投不重复唤醒）。
+   * 子 Agent 完成回执转投（cr-711）：把任务终稿注入**发起会话**（spawn/send
+   * 工具调用所在的 user⇄agent 会话），发起会话的续跑轮面向用户、不回投子
+   *（否则又是互答）。发起会话键随任务信封往返（payload.replyConversation）；
+   * 缺席 = 宿主直调/旧版子壳，无发起地可回——只落账。通知 requestId 由回执
+   * requestId 派生，落账幂等门兼任重放去重（重启重投不重复唤醒）。
+   *
+   * 回执形态（cr-1578）：子 Agent 回执 = **事件信封**（origin:'subagent'，
+   * 与 job 回执同链——cr-1520 事件信封 / cr-1565 事件行）：没有发送方
+   *（同壳任务 sender = 本壳自身；铸子子壳已退役），落账为 context/event 行、
+   * 前端渲染为事件分割行（展开体 = 终稿全文），忙时 steer 并入在途 run
+   *（cr-1543：顺手读回执转发，省一次唤醒；落空转投队列兜底）。此前是
+   * notice 话语信封（sender = 自身）——账本成 agent 消息行、前端当消息渲染。
+   * 对等 Agent 回执（fromChild=false）维持话语 notice：它有真实说话人
+   *（agent_id 归属）且带防自激引导，是会话发言而非机制事件。
    */
   private async notifyCompletion(env: Envelope, text: string, fromChild: boolean): Promise<void> {
     const target = replyConversationOf(env);
     if (target === undefined) return;
     const requestId = 'subagent-done-' + env.requestId;
     if (this.ctx.ledger.hasInboundRow(target, requestId)) return; // 已投过（重放）
-    const label = fromChild ? '子 Agent ' + env.sender + ' 完成' : 'Agent ' + env.sender + ' 回复';
-    // 防自激引导（cr-1317，对等 Agent 委托回执专属）：对方是长期实体，回执
+    if (fromChild) {
+      const notice = '[子 Agent ' + env.sender + ' 完成]' + (text.trim() === '' ? '（无文本终稿）' : '\n' + text);
+      try {
+        await this.receiveEnvelope(makeEventEnvelope({
+          uuid: target,
+          requestId,
+          to: this.agentId,
+          origin: 'subagent',
+          delivery: 'steer',
+          text: notice,
+          sentAt: Date.now(),
+        }), { fresh: true });
+      } catch (err) {
+        process.stderr.write('[shell] 子 Agent 完成回执转投失败（' + target + '）：' + String(err) + '\n');
+      }
+      return;
+    }
+    const label = 'Agent ' + env.sender + ' 回复';
+    // 防自激引导（cr-1317，对等 Agent 委托回执）：对方是长期实体，回执
     // 到达即本轮协作可自然收束——唤醒发起方只为呈递结果，缺「何时停」判据时
     // LLM 有消息必回，成无终止往返（2026-11-25 admin⇄mathematician 实证）。
-    // 子 Agent 回执不加：那是父必须知道的任务完成事实，且子已退出、回信
-    // 无处可回，引导只会污染上下文。终止判据只依赖本引导（cr-1542：防自激
-    // 预算 budget 已退役——它对回声链本就不提供保护）。
-    const guide = fromChild
-      ? ''
-      : '[引导 防自激] 以上是对方对你上一条消息的终稿回执，不是新任务。'
-        + '无未决事项即视为本轮完成——不要仅为「回应」而再发消息；'
-        + '确需继续时才复信，且一轮内把话说完，避免多轮往返。\n';
+    // 终止判据只依赖本引导（cr-1542：防自激预算 budget 已退役——它对回声链
+    // 本就不提供保护）。子 Agent 回执走上事件分支，不经此处。
+    const guide = '[引导 防自激] 以上是对方对你上一条消息的终稿回执，不是新任务。'
+      + '无未决事项即视为本轮完成——不要仅为「回应」而再发消息；'
+      + '确需继续时才复信，且一轮内把话说完，避免多轮往返。\n';
     const notice = '[' + label + ']\n' + guide + (text.trim() === '' ? '（无文本终稿）' : text);
     try {
       await this.deliver(this.agentId, notice, {
