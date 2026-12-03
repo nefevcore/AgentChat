@@ -1,6 +1,6 @@
 {
- "scannedHead": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
- "generatedAt": "2026-12-03T01:04:47.472Z",
+ "scannedHead": "0d6a6cc4d781838a47ee9adde564445369a35549",
+ "generatedAt": "2026-12-03T09:47:42.856Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3779,6 +3779,13 @@
     "subject": "feat(repo): cr-705~800 批量落地——重组收尾、subagent 全链、会话并行化、run-status UI"
    }
   ],
+  "712": [
+   {
+    "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
+    "date": "2026-12-03",
+    "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
+   }
+  ],
   "726": [
    {
     "sha": "73674a3cdb15e8b6c31b558c9d9d2074faa19e07",
@@ -7030,6 +7037,11 @@
     "sha": "1a5133dd982d9426f0d88941cb026568684efc10",
     "date": "2026-11-27",
     "subject": "fix(webui): cr-1339 语境路由前端/直播未读轴归一——message-received 帧带会话键 + single 桶未读不再误记对桶轴"
+   },
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
    }
   ],
   "1340": [
@@ -8370,6 +8382,11 @@
     "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
     "date": "2026-12-03",
     "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
+   },
+   {
+    "sha": "0e96eb98485e0cf0f2ad93b5360472e2b1406505",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1545（drop）/cr-1546 + cr-commits 投影同步"
    }
   ],
   "1546": [
@@ -8377,6 +8394,132 @@
     "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
     "date": "2026-12-03",
     "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
+   },
+   {
+    "sha": "0e96eb98485e0cf0f2ad93b5360472e2b1406505",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1545（drop）/cr-1546 + cr-commits 投影同步"
+   }
+  ],
+  "1547": [
+   {
+    "sha": "0d6a6cc4d781838a47ee9adde564445369a35549",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1558 群成员流未发言 run 收束后静默信封自注——delivery:silent 首个活案例。群广播入站的 run 说了话却没调 send_group：那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮回放就是「我说过」的假事实，模型永远不知道自己没发出去（neko 连直答三轮的根因 = 失败无反馈）。修 = 收束点判 broadcast ∧ 终稿非空 ∧ !runCalledSendGroup → 向自己成员流投 EventEnvelope{origin:mechanism, delivery:silent}（壳内直达 receiveEnvelope 不经邮局；requestId 锚 runId 幂等）：落 context 行 source:event、不唤起不进 inbox 零 LLM 调用，下轮 historyMessagesFor 以 system-reminder 包裹进 user 位。runCalledSendGroup 导出纯函数两面看（顶层 toolCalls + run_code 结果 summary.trace——tc-programmatic 档下 send_group 恒为子调用，只看顶层全漏）。真机：四成员各落一条便签、回放命中。便签措辞双向：既纠正「以为说了其实没说」，也教静默形态（cr-1559 起指向 send_group silent=true）"
+   },
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
+   },
+   {
+    "sha": "25448bffb2d7ad39fa770a7b731673916cbb1404",
+    "date": "2026-12-03",
+    "subject": "fix(webui): cr-1555 群 IM 视图同发言人连续行被并轮吞行——账本与读面完好（user 域 8 行 / group/history 8 行），丢在前端分组层：buildTurns 轮边界 = sender 切换 ∨ turnId 异值，cr-1547 群行收成纯 IM 行后 expandGroupRecord 不再透传 turnId、直播帧 group/message-posted 从未带轮键 → 全部落键缺席域按 sender 并轮，纯正文轮 chainSteps 为空只渲染末条（实测 user 三条只剩最后一条、时间分隔符取轮首行时刻致 15:16 发言挂在 10:57 下）。修 = 群行身份 = 行 requestId：expandGroupRecord 透传 turnId、historyRowToChatMessage 渲染 id = 落盘锚（一行一消息后锚逐行唯一）、直播帧直采 message.id（重投在场即弃）+ loadGroupHistory 改走 mergeHistoryPage 双键去重（顺带收口 handoff 遗留「live 帧 uid 重连双显」）。新增 3 例回归（历史/直播/刷新重拉三路径）"
+   },
+   {
+    "sha": "496ab804141d9c56f5a1f13f822b291c22c6168a",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1547 IM 视图 = user 账本直读 + 群视图纯 IM 语义收口——群 group/history 与 1v1 view:im 共用 assembleUserImView（单域读 user 账本，foldUserIm 替代白名单/排除法双模）；user 域补群写面（UserStub.writeOutbound + 群扇出补投 user 端点 + ask 作答出站行）；群终稿不进群 IM 账本（终稿 ≠ 投递事实，replyTargetOf 广播分支维持 null）；存量不迁移（用户裁决）。真缺陷：user 出站行不落——group 行由宿主 boot 自动装配早于 web 表面，首稿重复装配两个实例都注册 group/* RPC；修 = createUserStub 工厂先建桩再注入群行、web 表面复用。设计档四份同步（dual-view §1.2/§2 域分工、render-contract im 档直读、user-domain-ledger 群账本入域）"
+   }
+  ],
+  "1548": [
+   {
+    "sha": "a1cff9171751ffc0b8c97da0613da6abb92ff47d",
+    "date": "2026-12-03",
+    "subject": "feat(archive): cr-1548/1549/1556 归档预算解析链补全——会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省。cr-1548：resolveArchiveBudgets 入 ac-archive-core 单源（shell 触发判定 budgetsFor 与宿主 session/tokens 分母同调——两侧各写一份曾是口径走散源头）。cr-1549：会话级上限改住 conv-settings 域（meta/conv-settings/<会话键>.json archiveMaxContextTokens——按会话键寻址与判定者无关，接待会话换 agent 不失效；取代 1548 的 archive.json.conversations 表）。cr-1556：三机制档 maxSelfContextTokens / maxGroupContextTokens（群成员流 gid~member，GroupShim.isMemberStream 名册判定）/ maxReceptionContextTokens（接待会话，inbound.isReception 登记面）同缺省 120K（自会话原 40 万，用户裁决对齐）；新增全局层 config.json settings.archive 同名三键；档键缺席不回落 maxContextTokens（机制桶不配置即收紧）；键面不可辨公理——档语义问登记层。实测群成员流阈值 50 万 → 6 万，nana 161K / neko 117K 从未压缩（压缩代 0）→ 归档后 6K"
+   }
+  ],
+  "1549": [
+   {
+    "sha": "a1cff9171751ffc0b8c97da0613da6abb92ff47d",
+    "date": "2026-12-03",
+    "subject": "feat(archive): cr-1548/1549/1556 归档预算解析链补全——会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省。cr-1548：resolveArchiveBudgets 入 ac-archive-core 单源（shell 触发判定 budgetsFor 与宿主 session/tokens 分母同调——两侧各写一份曾是口径走散源头）。cr-1549：会话级上限改住 conv-settings 域（meta/conv-settings/<会话键>.json archiveMaxContextTokens——按会话键寻址与判定者无关，接待会话换 agent 不失效；取代 1548 的 archive.json.conversations 表）。cr-1556：三机制档 maxSelfContextTokens / maxGroupContextTokens（群成员流 gid~member，GroupShim.isMemberStream 名册判定）/ maxReceptionContextTokens（接待会话，inbound.isReception 登记面）同缺省 120K（自会话原 40 万，用户裁决对齐）；新增全局层 config.json settings.archive 同名三键；档键缺席不回落 maxContextTokens（机制桶不配置即收紧）；键面不可辨公理——档语义问登记层。实测群成员流阈值 50 万 → 6 万，nana 161K / neko 117K 从未压缩（压缩代 0）→ 归档后 6K"
+   }
+  ],
+  "1550": [
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
+   },
+   {
+    "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
+    "date": "2026-12-03",
+    "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
+   }
+  ],
+  "1551": [
+   {
+    "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
+    "date": "2026-12-03",
+    "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
+   }
+  ],
+  "1552": [
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
+   },
+   {
+    "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
+    "date": "2026-12-03",
+    "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
+   }
+  ],
+  "1553": [
+   {
+    "sha": "e591f618c7c6ed34be6cef827a7ef574b15d96d6",
+    "date": "2026-12-03",
+    "subject": "fix(post-office): cr-1553 restart_host 完成通知投 user 成死信根修 + 永久拒收死信分类——事件信封投 user 端点被类型闸拒后 outbox 无限重投；PermanentDeliveryError（user-stub 对不接收的信封类型抛出）让 post-office 识别永久拒收、摘可达项不再重试，与瞬时通道失败（留箱待恢复）分类分流"
+   }
+  ],
+  "1554": [
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
+   }
+  ],
+  "1555": [
+   {
+    "sha": "25448bffb2d7ad39fa770a7b731673916cbb1404",
+    "date": "2026-12-03",
+    "subject": "fix(webui): cr-1555 群 IM 视图同发言人连续行被并轮吞行——账本与读面完好（user 域 8 行 / group/history 8 行），丢在前端分组层：buildTurns 轮边界 = sender 切换 ∨ turnId 异值，cr-1547 群行收成纯 IM 行后 expandGroupRecord 不再透传 turnId、直播帧 group/message-posted 从未带轮键 → 全部落键缺席域按 sender 并轮，纯正文轮 chainSteps 为空只渲染末条（实测 user 三条只剩最后一条、时间分隔符取轮首行时刻致 15:16 发言挂在 10:57 下）。修 = 群行身份 = 行 requestId：expandGroupRecord 透传 turnId、historyRowToChatMessage 渲染 id = 落盘锚（一行一消息后锚逐行唯一）、直播帧直采 message.id（重投在场即弃）+ loadGroupHistory 改走 mergeHistoryPage 双键去重（顺带收口 handoff 遗留「live 帧 uid 重连双显」）。新增 3 例回归（历史/直播/刷新重拉三路径）"
+   }
+  ],
+  "1556": [
+   {
+    "sha": "a1cff9171751ffc0b8c97da0613da6abb92ff47d",
+    "date": "2026-12-03",
+    "subject": "feat(archive): cr-1548/1549/1556 归档预算解析链补全——会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省。cr-1548：resolveArchiveBudgets 入 ac-archive-core 单源（shell 触发判定 budgetsFor 与宿主 session/tokens 分母同调——两侧各写一份曾是口径走散源头）。cr-1549：会话级上限改住 conv-settings 域（meta/conv-settings/<会话键>.json archiveMaxContextTokens——按会话键寻址与判定者无关，接待会话换 agent 不失效；取代 1548 的 archive.json.conversations 表）。cr-1556：三机制档 maxSelfContextTokens / maxGroupContextTokens（群成员流 gid~member，GroupShim.isMemberStream 名册判定）/ maxReceptionContextTokens（接待会话，inbound.isReception 登记面）同缺省 120K（自会话原 40 万，用户裁决对齐）；新增全局层 config.json settings.archive 同名三键；档键缺席不回落 maxContextTokens（机制桶不配置即收紧）；键面不可辨公理——档语义问登记层。实测群成员流阈值 50 万 → 6 万，nana 161K / neko 117K 从未压缩（压缩代 0）→ 归档后 6K"
+   }
+  ],
+  "1557": [
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
+   }
+  ],
+  "1558": [
+   {
+    "sha": "0d6a6cc4d781838a47ee9adde564445369a35549",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1558 群成员流未发言 run 收束后静默信封自注——delivery:silent 首个活案例。群广播入站的 run 说了话却没调 send_group：那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮回放就是「我说过」的假事实，模型永远不知道自己没发出去（neko 连直答三轮的根因 = 失败无反馈）。修 = 收束点判 broadcast ∧ 终稿非空 ∧ !runCalledSendGroup → 向自己成员流投 EventEnvelope{origin:mechanism, delivery:silent}（壳内直达 receiveEnvelope 不经邮局；requestId 锚 runId 幂等）：落 context 行 source:event、不唤起不进 inbox 零 LLM 调用，下轮 historyMessagesFor 以 system-reminder 包裹进 user 位。runCalledSendGroup 导出纯函数两面看（顶层 toolCalls + run_code 结果 summary.trace——tc-programmatic 档下 send_group 恒为子调用，只看顶层全漏）。真机：四成员各落一条便签、回放命中。便签措辞双向：既纠正「以为说了其实没说」，也教静默形态（cr-1559 起指向 send_group silent=true）"
+   }
+  ],
+  "1559": [
+   {
+    "sha": "0d6a6cc4d781838a47ee9adde564445369a35549",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1558 群成员流未发言 run 收束后静默信封自注——delivery:silent 首个活案例。群广播入站的 run 说了话却没调 send_group：那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮回放就是「我说过」的假事实，模型永远不知道自己没发出去（neko 连直答三轮的根因 = 失败无反馈）。修 = 收束点判 broadcast ∧ 终稿非空 ∧ !runCalledSendGroup → 向自己成员流投 EventEnvelope{origin:mechanism, delivery:silent}（壳内直达 receiveEnvelope 不经邮局；requestId 锚 runId 幂等）：落 context 行 source:event、不唤起不进 inbox 零 LLM 调用，下轮 historyMessagesFor 以 system-reminder 包裹进 user 位。runCalledSendGroup 导出纯函数两面看（顶层 toolCalls + run_code 结果 summary.trace——tc-programmatic 档下 send_group 恒为子调用，只看顶层全漏）。真机：四成员各落一条便签、回放命中。便签措辞双向：既纠正「以为说了其实没说」，也教静默形态（cr-1559 起指向 send_group silent=true）"
+   },
+   {
+    "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
+    "date": "2026-12-03",
+    "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
    }
   ]
  }

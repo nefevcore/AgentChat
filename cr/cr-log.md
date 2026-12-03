@@ -1565,4 +1565,17 @@
 - 【cr-1544 2026-12-03 新消息架构分组复核落地：turn-keyed-grouping 补新架构行形态行为锁（合并消费/排队 sentAt/事件信封 steer·queue/群链）+ keyedBreak 恒冗余折叠 + 合并回复标注（run-end 落 inboundRequestIds → 投影 → 链栏「合并回复 N 条」）】
 - 【cr-1545 2026-12-03 会话消息区折叠中间改造：首载窗口化由「只挂尾部」改为「头部+尾部」双窗，中间收进「加载更多」按钮（用户只看前后步骤、中间略过的阅读意图）】
 - 【cr-1546 2026-12-03 轮内步骤链折叠中间改造：「显示更多」分段由「头部 + 链尾追加」改为「头 N 卡 + 显示更多 + 尾 N 卡」双窗（用户只看前后步骤、中间略过）】
+- 【cr-1547 2026-12-03 IM 视图 = user 账本直读（1v1 im 档撤白名单/排除法双模→user 域单域投影；群 history 撤成员流合并→user 域群账本）+ 群写面补齐（user 群发出站行 / 成员发言与终稿经 user 桩落 user 域入站行 / 群删级联清）+ ask 作答补 user 域出站行（cr-1333 注入打标退役）+ 契约文档：IM=user 账、轨迹=agent 账】
+- 【cr-1548 2026-12-03 归档预算 per-conversation 覆盖：archive.json.conversations[会话键] 压过自会话/Agent 面——解析单源 resolveArchiveBudgets 入 ac-archive-core（shell 触发判定 + 宿主 session/tokens 分母同调）；admin 接待会话 01a224ab 对齐自会话上限 12 万】
+- 【cr-1549 2026-12-03 归档会话级上限改住 conv-settings 域（meta/conv-settings/<会话键>.json 键 archiveMaxContextTokens）——脱离 agents/<id>/archive.json 的 conversations 表：接待会话换判定者 Agent 不失效；shell 触发判定与宿主 session/tokens 分母同读（cr-1548 的 conversations 表退役）】
+- 【cr-1550 2026-12-03 群 IM 契约重申（cr-1547 终稿不进群账本后 GROUP_CONTRACT 文案失准——补「终稿≠群消息/沉默=不写终稿」）+ env-pulse 系统状态注入门控（restart_host/restart_shell 工具面在场才注——开发场景专属信息）】
+- 【cr-1551 2026-12-03 e2e-rsi 真壳 adopt 竞态：waitForShellReady 后单次读 boot-progress（fingerprint.root 节拍在其后），void async 内 throw 致外层 Promise 永不 settle → 全仓并行下 45s 超时（产品侧 orchestrate.ts 轮询且 fingerprint 可选，无此问题）】
+- 【cr-1552 2026-12-03 全仓单测时序 flake 根治：timers-row:689 wait(300) / e2e-user:121 waitRows(4) / ac-inbound-row:2614 wait(450) 三处「固定睡眠 + 顺序数量断言」改谓词轮询（cr-1551 e2e-rsi 同款修法）】
+- 【cr-1553 2026-12-03 restart_host 完成通知投 user 保留字端点成死信 + post-office 永久拒绝无死信分类（outbox 每拍重投刷屏）】
+- 【cr-1554 2026-12-03 send_agent(to:user) 在 a~b 委托桶的 fail-loud 拒绝退役（推翻 cr-1339 裁决）：委托会话里投 user = 主动私信用户，与 self~self 自会话同语义——落 pairKey(from,user) 对桶】
+- 【cr-1555 2026-12-03 群 IM 视图同发言人连续行被并轮吞行根修——群历史行与 group/message-posted 直播帧补轮身份键（turnId/id = 行 requestId，历史与直播同键去重）】
+- 【cr-1556 2026-12-03 归档预算三机制档 + 全局层：archive.json 新增 maxGroupContextTokens（群成员流 gid~member）/ maxReceptionContextTokens（接待会话），与 maxSelfContextTokens 同缺省 12 万；解析链补全 会话级(conv-settings) → Agent 单元文件 → 全局 config.settings.archive → 行缺省；壳侧经 ctx.config 读全局层、宿主仪表同调】
+- 【cr-1557 2026-12-03 GROUP_CONTRACT 文案改通讯系统视角：先指明「当前处于群聊通讯系统」，再讲 send_group 是对群成员（Agent 与用户）说话的通道、无话可说静默、不刷屏——去掉终稿/工作总结等实现细节】
+- 【cr-1558 2026-12-03 群成员流未发言 run 收束后静默信封自注：终稿未调 send_group 时以 EventEnvelope(origin:mechanism, delivery:silent) 向自己成员流落 context 便签——下次 run 复读即知「上轮没发进群」；首个 delivery:silent 活案例】
+- 【cr-1559 2026-12-03 send_group 增 silent 显式沉默标记：模型以工具调用声明「保持沉默」（替代不输出文本的自限形态——旁白「（沉默）」与静默混淆）；silent 不扇出不落账，收束点判据视为已做群内动作不注便签；契约文案同步】
 
