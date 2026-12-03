@@ -515,3 +515,60 @@ describe('续跑读面（cr-667）', () => {
     }
   });
 });
+
+describe('cr-1562 群成员流回放说话人标注', () => {
+  function seedGroup(dataRoot: string, gid: string, members: string[]): void {
+    fs.mkdirSync(path.join(dataRoot, 'meta', 'groups', gid), { recursive: true });
+    fs.writeFileSync(path.join(dataRoot, 'meta', 'groups', gid, 'group.json'),
+      JSON.stringify({ id: gid, name: '群' + gid, members, createdAt: 1 }), 'utf-8');
+  }
+
+  it('群成员流（gid~member 在册）：非 viewer 发言行前缀说话人（成员 / 用户），自著行不标', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const gid = 'g-speak-1';
+    seedGroup(ROOT, gid, ['alpha', 'beta', 'gamma']);
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        deliverRow(u: string, p: string[], k: string, row: Record<string, unknown>): Promise<boolean>;
+        historyMessagesFor(u: string): Array<{ role: string; content: string }>;
+      };
+      const stream = gid + '~alpha';
+      // 群广播入站：beta 发言（role:agent 归属 beta）+ 用户发言；自著一行
+      await svc.deliverRow(stream, ['alpha', 'beta'], 'group', { role: 'agent', content: 'beta 说的', agent_id: 'beta', requestId: 'g-b1', uuid: stream });
+      await svc.deliverRow(stream, ['alpha', 'user'], 'group', { role: 'agent', content: '用户说的', agent_id: 'user', requestId: 'g-u1', uuid: stream });
+      await svc.deliverRow(stream, ['alpha', 'user'], 'group', { role: 'agent', content: 'alpha 自己说的', agent_id: 'alpha', requestId: 'g-a1', uuid: stream });
+      const out = svc.historyMessagesFor(stream);
+      expect(out).toEqual([
+        { role: 'user', content: '[成员 beta] beta 说的' },
+        { role: 'user', content: '[用户] 用户说的' },
+        { role: 'assistant', content: 'alpha 自己说的' },
+      ]);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  it('1v1 对桶（键面同形但非在册群）不标注——「对面说的」在 user 位无歧义', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        deliverRow(u: string, p: string[], k: string, row: Record<string, unknown>): Promise<boolean>;
+        historyMessagesFor(u: string): Array<{ role: string; content: string }>;
+      };
+      // 对桶 beta~alpha：与群成员流键面同形，但 beta 不是在册群 → 不标
+      const pair = 'beta~alpha';
+      await svc.deliverRow(pair, ['alpha', 'beta'], 'user', { role: 'agent', content: '对端说的', agent_id: 'beta', requestId: 'p-1', uuid: pair });
+      expect(svc.historyMessagesFor(pair)).toEqual([{ role: 'user', content: '对端说的' }]);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+});

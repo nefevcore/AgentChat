@@ -600,6 +600,12 @@ export interface FoldLlmOptions {
   /** 声明查值（cr-1104 注册制）：source/injectSource 词 → 注册档；
    *  缺省（未注册/未传）= wrapper（非 speech 事实行默认档） */
   replayOf?: (word: string) => ReplayKind | undefined;
+  /** 说话人标注（cr-1562）：非 viewer 发言行 → 标注前缀；undefined = 不标注
+   *  （1v1 / 非群会话——「对面说的话」在 user 位本就无歧义）。群成员流里
+   *  user 位对应多个说话人（成员广播 + 用户），合并消费后 k 条匿名轮易
+   *  张冠李戴——调用方按会话语义决定（fold 不认识群）。只标 speech 行：
+   *  inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。 */
+  speakerOf?: (agentId: string) => string | undefined;
 }
 
 export function foldLlmReplay(
@@ -725,9 +731,11 @@ export function foldLlmReplay(
       // cr-1278：入站发言行的附件旁路随回放还原（仅 user 位——provider 物化
       // 只认 user 消息；assistant 行恒无附件）
       const toUser = r.agentId !== viewer;
+      // cr-1562：说话人标注（群成员流——user 位多说话人可辨）
+      const speaker = toUser ? opts.speakerOf?.(r.agentId) : undefined;
       out.push({
         role: toUser ? 'user' : 'assistant',
-        content: r.content,
+        content: speaker !== undefined && speaker !== '' ? speaker + r.content : r.content,
         ...(toUser && r.attachments !== undefined ? { attachments: r.attachments } : {}),
       });
     }

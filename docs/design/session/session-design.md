@@ -1,7 +1,7 @@
 # AgentChat Session 设计（域设计事实源）
 
 > 性质：域深设计——Session 域现行设计事实源（存储词汇 v2 + 事件词汇 v2、三种会话形态、消息链路与收敛协议、Run 生命周期、KV 缓存分析、裁决链）。
-> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue。
+> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注。
 > 读者：动会话存储 / 回放投影 / 消息链路 / Run 生命周期的人（本文自身历史与裁决链见下方定位块）。
 
 > **定位**：Session 域的现行设计事实源——设计理念、消息定义（存储词汇 v2 + 事件词汇 v2）、落盘格式（单文件事件日志——cr-974 起；v1 三文件存量读兼容，写面 cr-998 退役），
@@ -465,8 +465,9 @@ singles 是最自包含的形态（无对端 Agent、模型覆盖恒定 = 路由
 
 ### 6.2 per-viewer 投影
 
-- `<msg from="…" name="…" group="…">` 包装：**已退役**——现行 group/send 扇出投原文信封（`sender: from`，接收方账本行自带 `agent_id` 归属，说话人区分走投影 `name`）。「唯一构造点 `wrapGroupMsg`（`ac-group/src/view.ts`，四次消息重复事故的教训）」随群行换代（成员流 = 信封扇出直写各成员 agent 域账本，`ac-group` 包已不存在）退役；「包装只允许一个构造点」的教训在扇出面延续（`group/send` 单点，`packages/ac-host-rows/src/groups-row.ts`）；
-- own 消息原文回显（自己说过的话不包装）；peer 消息 `<msg>` 包装；
+- `<msg from="…" name="…" group="…">` 包装：**已退役**——现行 group/send 扇出投原文信封（`sender: from`，接收方账本行自带 `agent_id` 归属）。「唯一构造点 `wrapGroupMsg`（`ac-group/src/view.ts`，四次消息重复事故的教训）」随群行换代（成员流 = 信封扇出直写各成员 agent 域账本，`ac-group` 包已不存在）退役；「包装只允许一个构造点」的教训在扇出面延续（`group/send` 单点，`packages/ac-host-rows/src/groups-row.ts`）；
+- own 消息原文回显（自己说过的话不包装）；~~peer 消息 `<msg>` 包装~~（随包装退役）；
+- **LLM 回放说话人标注**（cr-1562）：群成员流（`gid~member` 在册——`memberStreamGroupOf` 判定，键面不可辨问名册）的 LLM 回放里，非 viewer 发言行前缀 `[成员 <id>] ` / `[用户] `（`groupSpeakerLabelOf` 词法单源；`foldLlmReplay` 的 `speakerOf` 钩子，ledger `historyMessagesFor` 接线）。此前壳侧回放把他人发言投成裸 `{role:'user'}`——合并消费后 k 条匿名轮易张冠李戴。**只标 speech 行**：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写；1v1 对桶不标（「对面说的」在 user 位无歧义）。账本行落裸正文——标注是回放投影层的知识，IM / 轨迹视图不受影响。`LlmMessage.name` 不能承载说话人：provider 侧是工具名语义（Gemini `functionResponse.name`）。换代后存量群成员流回放一次性全量加标（KV 前缀一次性失效，与 cr-1101 live 对齐同性质）；
 - 轮转摘要注入为头部（长期记忆锚点：「本群更早的消息已归档…」）；
 - **群聊行为契约**（M26）：`GROUP_CONTRACT_TEXT` 经 `loop/before-run` 注入历史尾部、触发消息之前（「回/不回」决策点）——
   两次真实事故（空转、回声链雪崩）沉淀的文案，**勿回退到系统提示词位置**（最长上下文场景注意力稀释）。

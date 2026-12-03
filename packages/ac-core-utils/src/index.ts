@@ -35,7 +35,10 @@
 //     生成面共用长度上限 / 提示词 / 清洗 / 截断回落——两处各写一份必走散）
 //   · GroupConfig / assertGid / readGroupConfig / listGroupConfigs —— 群
 //     配置纯读面（cr-712 下沉：宿主 groups 行写面与壳侧 group 垫片〔send_group
-//     扇出〕两处共用读词汇——垫片 import 宿主行包即壳→宿主反向依赖）
+//     扇出〕两处共用读词汇——垫片 import 宿主行包即壳→宿主反向依赖）；
+//     memberStreamGroupOf —— 成员流键判定（cr-1562：GroupShim.isMemberStream
+//     与 ledger 群成员流回放共用——键面不可辨，语义问名册）；
+//     groupSpeakerLabelOf —— 成员流回放说话人标注词法（ledger fold 消费）
 //   · WorkspaceRegistration / listWorkspaces / registerWorkspace / …
 //     updateWorkspace / removeWorkspace / workspacePathOf —— 工作区登记表
 //     读写面（meta/workspaces.json 读旧写新；宿主行直读直写与主线

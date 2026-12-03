@@ -11,8 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, type ToolModeDef } from 'ac-agents-core';
-import { listGroupConfigs, memberStreamKey, readGroupConfig } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源）
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1556 群成员流键判定）
+import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定）
 import { readUserMetaObject } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -567,10 +566,10 @@ export class GroupShim extends Service {
   }
 
   /** 群成员流键判定（cr-1556 归档群档登记面）：gid~member 形——左段在册
-   * 且右段是其成员。键面不可辨公理：a~b 与 gid~member 同形，语义问名册。 */
+   * 且右段是其成员。键面不可辨公理：a~b 与 gid~member 同形，语义问名册。
+   * cr-1562：判据下沉 memberStreamGroupOf 单源（ledger 群成员流回放同用）。 */
   isMemberStream(key: string): boolean {
-    const s = parseKey(key);
-    return s.shape === 'pair' && this.isMember(s.left, s.right);
+    return memberStreamGroupOf(this.dataRoot, key) !== null;
   }
 
   /** 群内发言（广播扇出——受理即返回；参与者 run 由各自成员流串行化门承担） */

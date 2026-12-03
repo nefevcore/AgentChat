@@ -14,7 +14,7 @@ import { LedgerWriter } from './writer.ts';
 import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
-import { wrapSystemReminder } from 'ac-core-utils';
+import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
 import { readDomainFacts, type RunFactsV2 } from './events-v2.ts';
 import { readAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { normalizeAttachments, type LedgerRow, type LedgerAttachment, type JournalInject, type RunUsage } from './records.ts';
@@ -627,10 +627,15 @@ export class LedgerService extends Service {
     // parity 由 fold.test.ts 锁定。cr-1101：excludeRun——活动 run 轨迹
     // 排除（driveRun 轮间重派生防双喂）。
     const fold = foldSession(this.dataRoot, uuid, [dir]);
+    // cr-1562：群成员流（gid~member 形且在册）补说话人标注——user 位对应
+    // 多个说话人（成员广播 / 用户发言），合并消费后 k 条匿名轮易张冠李戴。
+    // 1v1 对桶不标（「对面说的」在 user 位本就无歧义；标了是噪声）。
+    const isGroupStream = memberStreamGroupOf(this.dataRoot, uuid) !== null;
     return foldLlmReplay(fold, this.agentId, this.dataRoot, uuid, undefined, {
       excludeRun: opts.excludeRun,
       // cr-1104 注册制：声明词按 owning 插件的注册档回放（缺省 wrapper）
       replayOf: (word) => this.replayDecls.get(word),
+      ...(isGroupStream ? { speakerOf: groupSpeakerLabelOf } : {}),
     });
   }
 

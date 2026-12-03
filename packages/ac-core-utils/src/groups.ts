@@ -4,8 +4,9 @@
 // 收录判据（index 头同款）：groups/<gid>/group.json 的读侧词汇现由
 // 宿主 groups 行与壳侧 group 垫片（ac-shell-rows shims）两处消费——
 // 垫片若 import 宿主行包即壳→宿主反向依赖，随 owning 行导出必成环，
-// 故下沉纯库（memberStreamKey/GROUP_HINT_META 先例）。写面（writeConfig/
-// 扇出/RPC）仍归宿主 groups 行——本库只收「会成环的那一小块」。
+// 故下沉纯库（memberStreamKey/GROUP_HINT_META 先例；cr-1562 成员流键
+// 判定 memberStreamGroupOf 同入）。写面（writeConfig/扇出/RPC）仍归宿主
+// groups 行——本库只收「会成环的那一小块」。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -74,6 +75,30 @@ export function readGroupConfig(dataRoot: string, gid: string): GroupConfig | nu
   } catch {
     return null;
   }
+}
+
+/**
+ * 群成员流键判定（cr-1562）：pair 形键的左段是在册群、右段是其成员 → 该群；
+ * 其余一律 null。键面不可辨公理（a~b 与 gid~member 同形）——语义问名册，
+ * 不问键面。消费方：壳 GroupShim.isMemberStream（群档登记面）、ledger
+ * historyMessagesFor（群成员流回放补说话人标注）。
+ */
+export function memberStreamGroupOf(dataRoot: string, key: string): GroupConfig | null {
+  const idx = key.indexOf('~');
+  if (idx <= 0 || idx === key.length - 1) return null;
+  const group = readGroupConfig(dataRoot, key.slice(0, idx));
+  if (group === null) return null;
+  return group.members.includes(key.slice(idx + 1)) ? group : null;
+}
+
+/**
+ * 群成员流回放的说话人标注（cr-1562）：user 端点 → `[用户] `；成员 →
+ * `[成员 <id>] `。标注是回放投影层的知识（账本行落裸正文——IM 视图 /
+ * 轨迹视图不受影响），模型按 id 识别成员即可（显示名是 UI 词汇——
+ * send_group 回执已给 id↔name 对照）。
+ */
+export function groupSpeakerLabelOf(agentId: string): string {
+  return agentId === 'user' ? '[用户] ' : '[成员 ' + agentId + '] ';
 }
 
 /**

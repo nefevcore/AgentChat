@@ -597,6 +597,47 @@ describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 u
   });
 });
 
+describe('回放说话人标注（cr-1562——speakerOf 钩子）', () => {
+  function seedSpeech(conv: string): void {
+    const dir = sessionDir(ROOT, AGENT, conv);
+    fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user', 'beta'], kind: 'group' },
+      { role: 'agent', content: 'beta 说', agent_id: 'beta', requestId: 'b1', message_id: 'b1', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { role: 'agent', content: '用户说', agent_id: 'user', requestId: 'u1', message_id: 'u1', timestamp: '2026-11-09T10:00:01.000Z', seq: 2 },
+      { role: 'agent', content: '自著', agent_id: AGENT, requestId: 'a1', run: 'run-1', message_id: 'a1', timestamp: '2026-11-09T10:00:02.000Z', seq: 3 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  }
+
+  it('钩子缺席 = 零漂移（存量调用点字节不变）', () => {
+    seedSpeech('conv-speak-none');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-speak-none'), AGENT, ROOT, 'conv-speak-none');
+    expect(llm.map((m) => m.content)).toEqual(['beta 说', '用户说', '自著']);
+  });
+
+  it('钩子在场：非 viewer 发言行前缀标注；自著行不标；钩子返 undefined 的说话人不标', () => {
+    seedSpeech('conv-speak-on');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-speak-on'), AGENT, ROOT, 'conv-speak-on', undefined, {
+      speakerOf: (id) => (id === 'user' ? undefined : '[成员 ' + id + '] '),
+    });
+    expect(llm).toEqual([
+      { role: 'user', content: '[成员 beta] beta 说' },
+      { role: 'user', content: '用户说' }, // 钩子返 undefined → 原样
+      { role: 'assistant', content: '自著' },
+    ]);
+  });
+
+  it('inject 行（steer 落账）不在回放侧标注——与 live 注入须同字节', () => {
+    seedV1();
+    const llm = foldLlmReplay(foldSession(ROOT, UUID), AGENT, ROOT, UUID, undefined, {
+      speakerOf: () => '[X] ',
+    });
+    // seedV1 的 run-1 内注入行「插一句」仍为裸 wrapper 包裹
+    expect(llm.some((m) => m.role === 'user' && m.content === '<system-reminder>插一句</system-reminder>')).toBe(true);
+    expect(llm.some((m) => m.content.includes('[X] <system-reminder>'))).toBe(false);
+  });
+});
+
 describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层锚定）', () => {
   /** cr-1132 夹具：无 run 锚直落卡（viewer 域恒值归属）+ agent 发言行 */
   function seedAnchored(conv: string, viewerDomain: boolean): void {

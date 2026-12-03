@@ -4,13 +4,17 @@
 // normalizeToolSpecs)
 // persona 解析词法测试住 tests/persona.test.ts（cr-321 随迁）
 // ============================================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   ARCHIVE_REVIEW_META,
   GROUP_HINT_META,
+  groupSpeakerLabelOf,
   isArchiveReviewRun,
   isGroupHint,
   maxSeqOf,
+  memberStreamGroupOf,
   memberStreamKey,
   normalizeToolSpecs,
   pairKey,
@@ -94,6 +98,34 @@ describe('memberStreamKey（cr-4 成员私有流键：gid~member，member 恒最
   it('键值 = groupId~member 字面拼接（gid 禁 ~ 规约下右起解析无歧义）', () => {
     expect(memberStreamKey('g1', 'alice')).toBe('g1~alice');
     expect(memberStreamKey('fanout', 'b')).toBe('fanout~b');
+  });
+});
+
+describe('memberStreamGroupOf / groupSpeakerLabelOf（cr-1562 成员流键判定与回放说话人标注）', () => {
+  const ROOT = path.join('sandbox', 'test-coreutils-groups-' + process.pid);
+  beforeEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+  afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+  function seedGroup(gid: string, members: string[]): void {
+    fs.mkdirSync(path.join(ROOT, 'meta', 'groups', gid), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'groups', gid, 'group.json'),
+      JSON.stringify({ id: gid, name: 'n', members, createdAt: 1 }), 'utf-8');
+  }
+
+  it('在册群 + 右段是成员 → 该群；非成员 / 非在册 / 非 pair 形 / 多段 → null（键面不可辨，语义问名册）', () => {
+    seedGroup('g1', ['alice', 'bob']);
+    expect(memberStreamGroupOf(ROOT, 'g1~alice')?.id).toBe('g1');
+    expect(memberStreamGroupOf(ROOT, 'g1~bob')?.id).toBe('g1');
+    expect(memberStreamGroupOf(ROOT, 'g1~carol')).toBeNull(); // 右段非成员
+    expect(memberStreamGroupOf(ROOT, 'g2~alice')).toBeNull(); // 群不在册（1v1 对桶同形）
+    expect(memberStreamGroupOf(ROOT, 'plain')).toBeNull();
+    expect(memberStreamGroupOf(ROOT, 'a~b~c')).toBeNull(); // gid 禁 ~：首段 a 不在册
+    expect(memberStreamGroupOf(ROOT, '~x')).toBeNull();
+    expect(memberStreamGroupOf(ROOT, 'g1~')).toBeNull();
+  });
+
+  it('说话人标注词法：user 端点 → [用户]；成员 → [成员 <id>]；恒带尾空格', () => {
+    expect(groupSpeakerLabelOf('user')).toBe('[用户] ');
+    expect(groupSpeakerLabelOf('nana')).toBe('[成员 nana] ');
   });
 });
 
