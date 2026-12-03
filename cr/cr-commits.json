@@ -1,6 +1,6 @@
 {
- "scannedHead": "265e4d2c8d8461a1489046ab665081f5aa61a760",
- "generatedAt": "2026-12-03T00:07:38.158Z",
+ "scannedHead": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+ "generatedAt": "2026-12-03T01:04:47.472Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8215,6 +8215,11 @@
     "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
     "date": "2026-12-02",
     "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   },
+   {
+    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+    "date": "2026-12-03",
+    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
    }
   ],
   "1531": [
@@ -8353,6 +8358,25 @@
     "sha": "f3380242d698ed3bc1ec7180be33a816a3e3f558",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1544 新消息架构分组复核落地——turn-keyed-grouping 补 7 例行为锁（合并消费/排队 sentAt/事件信封 steer·queue/群链/keyedBreak 折叠/mergedCount 透传链）+ keyedBreak 恒冗余折叠 + 合并回复标注（run-end 落 inboundRequestIds〔仅 N≥2〕→ fold 投影终稿行 mergedCount → 群链同步 → 链栏「合并回复 N 条」；排队行按 sentAt 落在轮前的因果视觉关系由此补回）；账本侧 view.test 增 2 例端到端锁；真实数据根 1621 会话巡检 0 误标"
+   },
+   {
+    "sha": "8695a238f7ffc8bc762d14d7cc0e66faef267b0f",
+    "date": "2026-12-03",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1544"
+   }
+  ],
+  "1545": [
+   {
+    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+    "date": "2026-12-03",
+    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
+   }
+  ],
+  "1546": [
+   {
+    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+    "date": "2026-12-03",
+    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
    }
   ]
  }
