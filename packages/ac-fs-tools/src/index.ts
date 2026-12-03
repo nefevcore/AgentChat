@@ -15,6 +15,9 @@
 // per-Agent 档位门/询问提权归 ac-security 行（needPermission 标注：
 // write/edit=true）。
 // 算法住纯库：ac-edit-core（编辑引擎）+ ac-text-budget（token 截断）。
+// 路径不存在（cr-1564 / ISSUE-46）：read 的 ENOENT 与 edit 的「文件不存在」附纠偏提示
+//   （最近存在祖先 / 近似条目 / 末段同名命中 / 换基准可解析——单源 ac-glob-core
+//   pathNotFoundHint，与 grep/glob 同文案）；条目过滤与 read 目录列表同一黑名单判定。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -34,6 +37,7 @@ import { sourceViewsOf } from 'ac-auth-core';
 import { isFullAccessCall, widenToolsForGating } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
 import { applyEditBatch, countLineChanges, withFileMutationQueue } from 'ac-edit-core';
+import { pathNotFoundHint } from 'ac-glob-core';
 import { estimateTokens, safeClipByTokens } from 'ac-text-budget';
 import { runAddress } from 'ac-conv-keys';
 import { imageDimensionsOf } from 'ac-image-size'; // cr-1468：读图前尺寸前置判定（与物化守卫同源）
@@ -58,6 +62,12 @@ function readFileHead(file: string, size: number, limit: number): Buffer {
     fs.closeSync(fd);
   }
   return buf;
+}
+
+/** Node「未找到」类错误码：ENOENT 路径不存在 / ENOTDIR 中间段是文件 */
+function isNotExistError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /** 兼容旧 camelCase 入参的兜底读取 */
@@ -180,6 +190,24 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
     return undefined;
   }
 
+  /**
+   * 「路径不存在」纠偏提示行（read/edit 共用，cr-1564 / ISSUE-46；grep/glob 同源）：
+   * 空串或以 \n 起头的多行文案，调用方接在各自首行之后。黑名单判定与 read 目录
+   * 列表同一来源——被拒条目名不进提示。
+   */
+  async function notFoundHint(
+    call: { agentId?: string; access?: string },
+    raw: string,
+    abs: string,
+  ): Promise<string> {
+    const hitOf = readDenyHitOf(call);
+    const lines = await pathNotFoundHint(raw, abs, {
+      anchor: sandboxOf(call).workdir,
+      isDenied: (a) => hitOf(a) !== undefined,
+    });
+    return lines.length > 0 ? '\n' + lines.join('\n') : '';
+  }
+
   // ---- REFERENCE_FS 段：@ 路径引用约定 + GUIDELINES_FS 段：文件操作指引 ----
   // （cr-881：read 的 owner 行条件注入；门控 = widenToolsForGating 展开面，
   //  PTC 下 request.tools 收窄成 ['run_code']——按能力面展开判「read 在场」，
@@ -230,7 +258,15 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
         const file = path.resolve(sandboxOf(call).workdir, p);
         const denied = readDeniedMessage(call, file, p);
         if (denied) return { ok: false, error: denied };
-        const stat = fs.statSync(file);
+        let stat: fs.Stats;
+        try {
+          stat = fs.statSync(file);
+        } catch (err) {
+          // ENOENT/ENOTDIR 不再回 Node 裸文案（stat 'C:\…' 不含纠偏信息）——
+          // 改走纠偏提示；其他错误交给外层 catch 原样回报
+          if (!isNotExistError(err)) throw err;
+          return { ok: false, error: '路径不存在: ' + p + await notFoundHint(call, p, file) };
+        }
         if (stat.isDirectory()) {
           // 条目级双黑名单过滤（发现面口径对齐 glob/grep 结果过滤：列父目录
           // 时 .env / 持久化域树等敏感条目名不外显——文件分支由上方路径判定拦截）
@@ -476,6 +512,7 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
     },
     async execute(args, call) {
       let filePath = '';
+      let fileAbs: string | undefined; // 解析后绝对路径提升到 try 外——catch 的纠偏提示需要它（cr-1564）
       try {
         // 已移除的旧形态：明确迁移引导（而非神秘报错）
         if (typeof args.input === 'string' && args.input.trim().length > 0) {
@@ -506,6 +543,7 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
         const file = isFull(call)
           ? path.resolve(sandbox.workdir, filePath)
           : sandbox.resolve(filePath);
+        fileAbs = file;
         const deny = denyListsOf(call);
         if (isDeniedPath(deny.accessDeny, file)) {
           const devTag = DEV_MODE ? '（开发者模式：系统域默认表已解除，此为显式追加项拦截）' : '';
@@ -542,7 +580,12 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           },
         };
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        let message = err instanceof Error ? err.message : String(err);
+        if (/文件不存在/.test(message)) {
+          // 纠偏提示（cr-1564 / ISSUE-46）：与 read/grep/glob 同源；abs 用 try 内已解析
+          // 的值（未解析到即按锚点直解——resolve 抛错的消息不会命中「文件不存在」）
+          message += await notFoundHint(call, filePath, fileAbs ?? path.resolve(sandboxOf(call).workdir, filePath));
+        }
         // 转义指纹提示（cr-1505 / ISSUE-42）：只有这里握有**未解析的** filePath
         //（下面传给 applyEditBatch 的 file 已被 sandbox.resolve 成绝对路径，恒含
         // 分隔符）。「文件不存在 且 原始路径一个分隔符都没有」是模型把 Windows

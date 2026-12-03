@@ -2463,6 +2463,9 @@ importers:
       ac-edit-core:
         specifier: workspace:*
         version: link:../ac-edit-core
+      ac-glob-core:
+        specifier: workspace:*
+        version: link:../ac-glob-core
       ac-image-size:
         specifier: workspace:*
         version: link:../ac-image-size

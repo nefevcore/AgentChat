@@ -163,6 +163,32 @@ describe('ac-fs-tools', () => {
     expect(normal.error).not.toContain('分隔符');
   });
 
+  it('read/edit 路径不存在：附纠偏提示——最近存在祖先 + 近似条目（cr-1564 / ISSUE-46）；黑名单条目不外显', async () => {
+    const root = tmpRoot();
+    fs.mkdirSync(path.join(root, 'packages', 'ac-session-core'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.env'), 'SECRET=1');
+    fs.writeFileSync(path.join(root, 'a.txt'), 'x');
+    const { ctx } = await boot(root);
+    // read：此前回 Node 裸文案 ENOENT: no such file or directory, stat '…'（无纠偏信息）
+    const r = await exec(ctx, { name: 'read', args: { file_path: 'packages/ac-session/x.ts' } });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('路径不存在: packages/ac-session/x.ts');
+    expect(r.error).toContain(`最近存在的祖先: ${path.join(root, 'packages').split(path.sep).join('/')}（缺失段: ac-session/x.ts）`);
+    expect(r.error).toContain('祖先下近似「ac-session」的条目: ac-session-core/');
+    // 黑名单条目名不进提示（与 read 目录列表同口径）
+    const bare = await exec(ctx, { name: 'read', args: { file_path: 'zzz.txt' } });
+    expect(bare.error).toContain('祖先下无近似「zzz.txt」的条目');
+    expect(bare.error).not.toContain('.env');
+    // 中间段是文件：ENOTDIR 同走纠偏
+    const mid = await exec(ctx, { name: 'read', args: { file_path: 'a.txt/sub' } });
+    expect(mid.error).toContain('是文件而非目录');
+    // edit：edit-core 的「文件不存在」之后接同一纠偏提示
+    const ed = await exec(ctx, { name: 'edit', args: { file_path: 'packages/ac-session/x.ts', old_string: 'a', new_string: 'b' } });
+    expect(ed.error).toContain('文件不存在');
+    expect(ed.error).toContain('最近存在的祖先');
+    expect(ed.error).toContain('ac-session-core/');
+  });
+
   it('注册随行卸载回收', async () => {
     const root = tmpRoot();
     const { ctx, fibers } = await boot(root);
@@ -205,6 +231,27 @@ describe('ac-fs-search', () => {
     const bad = await exec(ctx, { name: 'grep', args: { pattern: 'x', include: '*.ts,*.js' } });
     expect(bad.ok).toBe(false);
     expect(bad.error).toContain('逗号列表');
+  });
+
+  it('glob/grep 路径不存在：附纠偏提示（最近存在祖先 + 同名命中相对锚点输出；cr-1564 / ISSUE-46）', async () => {
+    const root = tmpRoot();
+    fs.mkdirSync(path.join(root, 'sub'), { recursive: true });
+    fs.mkdirSync(path.join(root, '.runtime', 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.runtime', 'logs', 'host.log'), 'x');
+    const { ctx } = await boot(root);
+    // 目录放错层级：末段 logs 同名在 .runtime/ 下命中，相对锚点可直接作 path
+    const g = await exec(ctx, { name: 'glob', args: { pattern: '*.log', path: 'workspace/.runtime/logs' } });
+    expect(g.ok).toBe(false);
+    expect(g.error).toContain('路径不存在: workspace/.runtime/logs');
+    expect(g.error).toContain('最近存在的祖先');
+    expect(g.error).toContain('末段「logs」在祖先子树内的命中（相对锚点，可直接作 path）: .runtime/logs');
+    const follow = await exec(ctx, { name: 'glob', args: { pattern: '*.log', path: '.runtime/logs' } });
+    expect(follow.output.paths).toEqual(['.runtime/logs/host.log']);
+    // grep：同款纠偏（此前只对父目录存在的兄弟编辑距离 ≤2 给近邻建议）
+    const r = await exec(ctx, { name: 'grep', args: { pattern: 'x', path: 'workspace/.runtime/logs' } });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('路径不存在: workspace/.runtime/logs');
+    expect(r.error).toContain('.runtime/logs');
   });
 
   it('敏感黑名单文件不进检索结果', async () => {

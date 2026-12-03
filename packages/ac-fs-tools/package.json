@@ -27,6 +27,7 @@
     "ac-agent-loop": "workspace:*",
     "ac-agents": "workspace:*",
     "ac-edit-core": "workspace:*",
+    "ac-glob-core": "workspace:*",
     "ac-sandbox-core": "workspace:*",
     "ac-image-size": "workspace:*",
     "ac-text-budget": "workspace:*",

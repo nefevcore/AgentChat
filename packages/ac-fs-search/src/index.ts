@@ -10,6 +10,8 @@
 // grep 引擎（cr-678）：spawn ripgrep 主路径（@vscode/ripgrep vendored；
 //     口径对齐详见 rg-core.ts 头注）+ 纯 Node 遍历回退（resolve/spawn 失败）。
 // glob 仍走 ac-glob-core 纯 Node（mtime 排序是刚需——rg 无此能力）。
+// 路径不存在（cr-1564 / ISSUE-46）：glob/grep 的 ENOENT 文案附纠偏提示（最近存在
+//   祖先 / 近似条目 / 末段同名命中 / 换基准可解析——单源 ac-glob-core pathNotFoundHint）。
 // access-tier §9.1/§9.2：检索面读不设防
 // （搜索根脱离工作区沙箱——相对路径仍按锚点解析），敏感面 = 双黑名单
 // **结果过滤**（accessDeny 全档 + readDeny 非 full 档；只查参数拦不住
@@ -33,7 +35,7 @@ import {
 import { sourceViewsOf } from 'ac-auth-core';
 import { isFullAccessCall } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
-import { globToRegExp, literalDirPrefix, normalizeGlobPattern, toPosix, walkFiles, SKIP_DIRS, type WalkEntry } from 'ac-glob-core';
+import { globToRegExp, literalDirPrefix, normalizeGlobPattern, toPosix, walkFiles, pathNotFoundHint, SKIP_DIRS, type WalkEntry } from 'ac-glob-core';
 import { resolveRgPath, runRg, type RgFileGroup } from './rg-core.ts';
 
 export type FsSearchRowOptions = SandboxResolverOptions & DenyRowOptions;
@@ -215,61 +217,19 @@ function previewOf(line: string): string {
 }
 
 /**
- * path 不存在时的邻近目录建议（09-20 grep 画像 §⑤：packages/ac-skills（实际 packages/ac-skill）、
- * packages/ac-plugin*（path 不支持通配）等猜名失误）。只对**目录形态**的 path 给建议——
- * 在 path 父目录的兄弟目录里找近邻：首段编辑距离 ≤2（ac-skills→ac-skill 距离 1）。
- * 无近邻返回 undefined。保守设计：只建议同层目录（不递归、不建议文件），建议而非自动改写。
+ * 「路径不存在」文案（glob/grep 共用，cr-1564 / ISSUE-46）：首行回显原始输入 + 纠偏
+ * 提示行（单源 ac-glob-core pathNotFoundHint——最近存在祖先 / 近似条目 / 末段同名
+ * 命中 / 换基准可解析；此前只回裸文案，模型只能逐个试）。isDenied 与检索结果
+ * 过滤同一判定：黑名单条目不进提示。
  */
-async function suggestSiblingDir(targetInput: string, targetAbs: string): Promise<string | undefined> {
-  // 拆出最深一段：父目录存在才找兄弟（父也不存在 → 无从建议）
-  const parentAbs = path.dirname(targetAbs);
-  let parentStat: fs.Stats;
-  try {
-    parentStat = await fsp.stat(parentAbs);
-  } catch {
-    return undefined;
-  }
-  if (!parentStat.isDirectory()) return undefined;
-  const last = path.basename(targetAbs);
-  if (!last) return undefined;
-  let siblings: fs.Dirent[];
-  try {
-    siblings = await fsp.readdir(parentAbs, { withFileTypes: true });
-  } catch {
-    return undefined;
-  }
-  const dist = (a: string, b: string): number => {
-    // 有界编辑距离（≤3 剪枝）：短目录名场景足够
-    const m = a.length;
-    const n = b.length;
-    if (Math.abs(m - n) > 2) return 3;
-    const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
-    for (let i = 0; i <= m; i++) dp[i]![0] = i;
-    for (let j = 0; j <= n; j++) dp[0]![j] = j;
-    for (let i = 1; i <= m; i++) {
-      for (let j = 1; j <= n; j++) {
-        dp[i]![j] = Math.min(
-          dp[i - 1]![j]! + 1,
-          dp[i]![j - 1]! + 1,
-          dp[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
-        );
-      }
-    }
-    return dp[m]![n]!;
-  };
-  let best: string | undefined;
-  let bestDist = 3; // 阈值 ≤2
-  for (const s of siblings) {
-    if (!s.isDirectory() || s.name === last) continue;
-    const d = dist(s.name, last);
-    if (d < bestDist) {
-      bestDist = d;
-      best = s.name;
-    }
-  }
-  if (best === undefined) return undefined;
-  const parentInput = targetInput.slice(0, targetInput.length - last.length);
-  return parentInput + best;
+async function notFoundMessage(
+  input: string,
+  abs: string,
+  anchor: string,
+  isDenied: (abs: string) => boolean,
+): Promise<string> {
+  const hint = await pathNotFoundHint(input, abs, { anchor, isDenied });
+  return ['路径不存在: ' + input, ...hint].join('\n');
 }
 
 /**
@@ -476,7 +436,7 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
       try {
         stat = await fsp.stat(rootAbs);
       } catch {
-        return { ok: false, error: `路径不存在: ${rootInput}` };
+        return { ok: false, error: await notFoundMessage(rootInput, rootAbs, sandbox.workdir, isDenied) };
       }
       if (!stat.isDirectory()) {
         return { ok: false, error: `path 必须是目录（glob 只按模式发现文件）: ${rootInput}` };
@@ -631,15 +591,9 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
       try {
         stat = await fsp.stat(targetAbs);
       } catch {
-        // 近邻目录建议（画像 §⑤：猜模块名失误 packages/ac-skills→src-ac-skill）——
-        // 一条信息修复，避免下一轮盲试；path 不支持通配（packages/ac-plugin*）同理被覆盖
-        const near = await suggestSiblingDir(targetInput, targetAbs);
-        return {
-          ok: false,
-          error:
-            `路径不存在: ${targetInput}`
-            + (near !== undefined ? `\n最近邻目录（是否想搜）: ${near}` : ''),
-        };
+        // 纠偏提示（画像 §⑤ 猜模块名 + ISSUE-46 放错层级/文件名当路径）：一条信息收敛，
+        // 避免下一轮盲试（此前只对父目录存在且兄弟编辑距离 ≤2 给近邻建议）
+        return { ok: false, error: await notFoundMessage(targetInput, targetAbs, sandbox.workdir, isDenied) };
       }
 
       // ---- rg 主路径（cr-678）：resolve 可得即 spawn ripgrep；任何失败落 Node 回退 ----
