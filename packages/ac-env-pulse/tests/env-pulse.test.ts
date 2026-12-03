@@ -39,6 +39,20 @@ async function boot(ctx: Context, rows: unknown[], options?: Record<string, unkn
   return fibers;
 }
 
+/** cr-1550 门控夹具：注册 restart_host / restart_shell（开发场景工具面）——
+ *  env-pulse 只在此面在场时注入；未注册 = 普通 Agent 壳形态（恒不注） */
+function restartToolsRow() {
+  return {
+    name: 'restart-tools-stub',
+    inject: ['tools'],
+    apply(c: Context) {
+      for (const name of ['restart_host', 'restart_shell']) {
+        c.tools.register({ name, description: name + ' stub', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) });
+      }
+    },
+  };
+}
+
 function standardRows() {
   return [
     toolsRow,
@@ -88,7 +102,7 @@ describe('env-pulse 注入链', () => {
     appendSystemEvent(root, 'host-boot', { pid: 1 });
     appendSystemEvent(root, 'shell-start', { pid: 2 }, '__standard__');
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c1',
       messages: [{ role: 'user', content: 'hi' }],
@@ -103,7 +117,7 @@ describe('env-pulse 注入链', () => {
     recorded.length = 0;
     const root = freshRoot();
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
     // 首 run 初始化水位
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c2',
@@ -136,7 +150,7 @@ describe('env-pulse 注入链', () => {
     const root = freshRoot();
     appendSystemEvent(root, 'host-boot', { pid: 1 });
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
     // 干跑（预览形态：无消息 + dryRun）——不得初始化水位
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c-dry',
@@ -159,7 +173,7 @@ describe('env-pulse 注入链', () => {
     recorded.length = 0;
     const root = freshRoot();
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c3',
       messages: [{ role: 'user', content: 'hi' }],
@@ -180,7 +194,7 @@ describe('env-pulse 注入链', () => {
     const root = freshRoot();
     appendSystemEvent(root, 'host-boot', { pid: 1 });
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
     // c4 首注初始化（seq 1）
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c4',
@@ -210,7 +224,7 @@ describe('env-pulse 注入链', () => {
     const root = freshRoot();
     appendSystemEvent(root, 'host-boot', { pid: 1 });
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', messages: [{ role: 'user', content: 'hi' }],
     });
@@ -224,10 +238,53 @@ describe('env-pulse 注入链', () => {
     const root = freshRoot();
     appendSystemEvent(root, 'host-boot', { pid: 1 });
     const ctx = new Context();
-    await boot(ctx, [...standardRows(), envPulseRow], { root });
+    await boot(ctx, [...standardRows(), restartToolsRow(), envPulseRow], { root });
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c6',
       messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(recorded).toHaveLength(0);
+  });
+
+  // cr-1550：系统状态注入门控 = restart_host / restart_shell 工具面在场（开发
+  // 场景专属）。普通 Agent 壳（无 restart 行）：delta 在场亦不注、水位不初始化；
+  // 程序化档（request.tools 收窄成 run_code）经能力面展开判定——注册面有
+  // restart 工具即放行。
+  it('cr-1550 门控：无 restart 工具 → 不注、不初始化水位；有 → 照常注入', async () => {
+    recorded.length = 0;
+    const root = freshRoot();
+    appendSystemEvent(root, 'host-boot', { pid: 1 });
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), sessionStubRow(), envPulseRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    // 无 restart 工具：首注语义不生效（水位文件不建）
+    expect(fs.existsSync(path.join(root, 'files', '__standard__', 'env-pulse'))).toBe(false);
+    // 装上 restart 工具（模拟开发场景壳）→ 首 run 初始化水位，事件增量后注入
+    await boot(ctx, [restartToolsRow()]);
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    appendSystemEvent(root, 'host-boot', { pid: 2 });
+    recorded.length = 0;
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      messages: [{ role: 'user', content: 'again' }],
+    });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].content).toContain('宿主重启完成');
+    // 程序化档形态（request.tools 收窄成模式入口）：门控按能力面展开——注册面
+    // 无 discover 工具时 isModeToolFace 假，按常规面原样返回 → 不含 restart →
+    // 不注（fail-safe：宁可少注不误注）
+    recorded.length = 0;
+    appendSystemEvent(root, 'host-boot', { pid: 3 });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      tools: ['run_code'],
+      messages: [{ role: 'user', content: 'narrow' }],
     });
     expect(recorded).toHaveLength(0);
   });

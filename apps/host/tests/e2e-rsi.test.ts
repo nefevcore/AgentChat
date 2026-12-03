@@ -40,7 +40,30 @@ function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
   writeAgentConfig(ROOT, { id: agentId, model: 'mock', ...extra } as Parameters<typeof writeAgentConfig>[1]);
 }
 
-/** 真壳 adopt：spawn boot.ts → 等三节拍 → 取第四域（指纹根）→ shutdown 面 */
+/** 等 boot-progress 终拍（fingerprint.root）——cr-1551：adopt 的就绪判据是
+ *  锁 + probeIpc 实连，而 fingerprint.root 节拍写在其后（loadBodies 求值后），
+ *  两者之间有真实窗口；全仓并行（8 worker）下窗口可达数秒。此前单次读 +
+ *  void async 内 throw 的形态 = 外层 Promise 永不 settle（unhandled rejection
+ *  被吞），表现为整个用例 45s 超时而非明确失败。产品侧 orchestrate.ts 轮询
+ *  且 fingerprint 可选（旧壳兼容形态），无此问题。 */
+async function waitForFingerprintRoot(
+  agentDir: string, bootId: string, timeoutMs: number, pollMs = 100,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const progress = readBootProgress(agentDir);
+    if (progress !== null && progress.bootId === bootId && progress.fingerprintRoot !== undefined) {
+      return progress.fingerprintRoot;
+    }
+    if (Date.now() > deadline) {
+      throw new Error('boot-progress 缺 fingerprintRoot（终拍未达）：bootId=' + bootId
+        + '，最新进度=' + JSON.stringify(readBootProgress(agentDir)));
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
+/** 真壳 adopt：spawn boot.ts → 等三节拍 + 终拍 → 取第四域（指纹根）→ shutdown 面 */
 function realShell(dataRoot: string, agentId: string) {
   return {
     adopt: () => new Promise<{ bootId: string; fingerprintRoot: string; shutdown: () => Promise<void> }>((resolve, reject) => {
@@ -53,9 +76,7 @@ function realShell(dataRoot: string, agentId: string) {
       child.on('exit', (code) => { reject(new Error('壳进程早退 code=' + code)); });
       void (async () => {
         const lock = await waitForShellReady(agentDir, 15_000);
-        const progress = readBootProgress(agentDir);
-        const root = progress !== null && progress.bootId === lock.bootId ? progress.fingerprintRoot : undefined;
-        if (root === undefined) throw new Error('boot-progress 缺 fingerprintRoot（终拍未达）');
+        const root = await waitForFingerprintRoot(agentDir, lock.bootId, 15_000);
         resolve({
             bootId: lock.bootId,
             fingerprintRoot: root,
@@ -64,14 +85,16 @@ function realShell(dataRoot: string, agentId: string) {
               child.on('exit', () => res());
             }),
         });
-      })();
+        // cr-1551：异常必须落到外层 reject——否则 Promise 永不 settle、用例
+        // 只剩超时可报（诊断面全丢）
+      })().catch(reject);
     }),
   };
 }
 
 /** 伴生行包根（boot.ts 指纹面的装配代码真值镜像——ac-shell-rows
  * COMPANION_ROW_ROOTS 冻结副本：host 测试不引 shell 行包依赖） */
-const COMPANION_ROW_ROOTS: Record<string, string> = {
+const COMPANION_ROW_ROOTS: Partial<Record<string, string>> = { // 键缺席 = undefined（索引签名如实——lint 不再视判空为多余）
   'fs-tools': 'packages/ac-file-snapshots',
 };
 

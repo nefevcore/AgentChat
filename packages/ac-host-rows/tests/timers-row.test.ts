@@ -65,6 +65,19 @@ const everyQuick: TimerEntry = {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 谓词轮询（cr-1552）：等到条件成立或超时。正断言（「N 时刻后应已投递」）
+ *  用它取代固定睡眠——8 worker 满载下被等的 tick/投递可能晚于任意固定值，
+ *  固定睡眠 + 数量断言 = 时序 flake；轮询到条件成立即返回，冷机更快、
+ *  满载不误报。负断言（「等够久确认没多投」）仍用 wait——那是语义本体。 */
+async function waitUntil(pred: () => boolean, timeoutMs = 5_000, pollMs = 25): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (pred()) return;
+    if (Date.now() > deadline) throw new Error('waitUntil 超时（' + timeoutMs + 'ms）：条件始终不成立');
+    await wait(pollMs);
+  }
+}
+
 describe('源触发（cr-1165 采集层接线）', () => {
   // cr-1166 起源订阅需授权——本组用例统一给 alpha 配 fs/docs grant
   const seedWithGrant = (id: string, entries: import('ac-timer-core').TimerEntry[]) => {
@@ -89,7 +102,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
       const dir = path.join(ROOT, 'exports', 'fs', 'docs');
       const r1 = materializeSnapshot(dir, [{ path: 'a.md', mtime: 1, size: 5 }], 60_000);
       h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r1.seq });
-      await wait(500);
+      await waitUntil(() => h.received.length >= 1);
       expect(h.received.length).toBe(1);
       // 无新行的事件 = 不投
       h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r1.seq });
@@ -106,7 +119,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
         { path: 'a.md', mtime: 1, size: 5 }, { path: 'b.md', mtime: 2, size: 3 }, { path: 'c.md', mtime: 9, size: 1 },
       ], 60_000);
       h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r3.seq });
-      await wait(500);
+      await waitUntil(() => h.received.length >= 2);
       expect(h.received.length).toBe(2);
     } finally {
       await h.dispose();
@@ -131,7 +144,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
         { path: 'note-a.md', mtime: 1, size: 5 }, { path: 'urgent-b.md', mtime: 2, size: 3 },
       ], 50_000);
       h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r2.seq });
-      await wait(400);
+      await waitUntil(() => h.received.length >= 1);
       expect(h.received.length).toBe(1);
       expect((h.received[0]!.env as { text: string }).text).toBe('紧急文件'); // cr-1520 C2：事件信封（text 本体字段）
     } finally {
@@ -184,7 +197,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
       expect(st.sources).toEqual([{ source: 'fs', view: 'docs', generatedAt: expect.any(String), seq: r.seq, stale: false }]);
       // staleAfterMs 极小（10ms）→ 稍候即 stale true（与 staleSweep 同判据）
       materializeSnapshot(dir, [{ path: 'a.md', mtime: 1, size: 5 }, { path: 'b.md', mtime: 2, size: 3 }], 10);
-      await wait(50);
+      await waitUntil(() => h.timers.scheduleState('alpha', 'sh').sources?.[0]?.stale === true);
       st = h.timers.scheduleState('alpha', 'sh');
       expect(st.sources?.[0]?.stale).toBe(true);
       expect(st.sources?.[0]?.seq).toBe(r.seq + 1);
@@ -226,7 +239,7 @@ describe('源视图授权闸（cr-1166）', () => {
     const dir = path.join(ROOT, 'exports', 'fs', 'docs');
     const r1 = materializeSnapshot(dir, [{ path: 'a.md', mtime: 1, size: 5 }], 60_000);
     h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r1.seq });
-    await wait(400);
+    await waitUntil(() => h.received.length >= 1);
     expect(h.received.length).toBe(1);
     await h.dispose(); // 模拟宿主重启（内存态丢失——lastSeq 应已落 state.json）
     // state.json 里有持久化断点
@@ -275,7 +288,7 @@ describe('源视图授权闸（cr-1166）', () => {
       seedGrant('alpha', [{ inline: { kind: 'inline', spec: { kind: 'source-view', source: 'fs', view: 'secret' } } }]);
       const r2 = materializeSnapshot(dir, [{ path: 'x.md', mtime: 1, size: 1 }, { path: 'y.md', mtime: 2, size: 2 }], 60_000);
       h.ctx.emit('source/updated', { source: 'fs', view: 'secret', seq: r2.seq });
-      await wait(400);
+      await waitUntil(() => h.received.length >= 1);
       expect(h.received.length).toBe(1);
     } finally {
       await h.dispose();
@@ -307,7 +320,9 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
     seedAgent('alpha', [onceNear(1_500)]);
     const h = await boot();
     try {
-      await wait(5_000);
+      // 终态 = 归档落盘：received 在 dispatch 返回前已 push，而记账/审计/归档
+      // 在 dispatch resolve 之后才写——谓词须等到测试关心的最后一步
+      await waitUntil(() => fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'entries', 'timer-archive.json')), 8_000);
       expect(h.received.length).toBe(1);
       const env = h.received[0]!.env as Record<string, unknown>;
       expect(env.uuid).toBe('alpha~alpha');
@@ -328,7 +343,8 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
     seedAgent('alpha', [{ ...everyQuick, until: { count: 2 } }]);
     const h = await boot();
     try {
-      await wait(8_000);
+      await waitUntil(() => h.received.length >= 2
+        && fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'entries', 'timer-archive.json')), 10_000);
       expect(h.received.length).toBe(2);
       const st = h.timers.scheduleState('alpha', 'q');
       expect(st.triggeredCount).toBeUndefined(); // 已归档清理
@@ -468,7 +484,7 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
       expect(entries[0]!.when).toEqual([{ kind: 'daily', at: '23:59' }]);
       expect(entries[0]!.action.target).toBe('alpha,beta');
       h.timers.triggerNow(GLOBAL_TIMER_OWNER, entries[0]!.id);
-      await wait(300);
+      await waitUntil(() => h.received.length >= 2);
       const tos = h.received.map((r) => (r.env as Record<string, unknown>).to).sort();
       expect(tos).toEqual(['alpha', 'beta']);
     } finally {
@@ -502,7 +518,7 @@ describe('停用但保留（cr-1180）', () => {
       // 恢复：update 链（face 语义）在行侧 = save 整表；这里直接行侧翻转
       const resumed = { ...entries[0]!, enabled: true };
       h.timers.save('alpha', [resumed]);
-      await wait(2_500);
+      await waitUntil(() => h.received.length >= 1, 6_000);
       // 恢复后正常投递（armedAt 快进到恢复时刻——从现在起每 1s 一次）
       expect(h.received.length).toBeGreaterThanOrEqual(1);
       expect(h.received.length).toBeLessThanOrEqual(3);
@@ -641,7 +657,7 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
       internals.watchdogTick();
       expect(internals.schedules.has(key)).toBe(true);
       // 补排后照常投递
-      await wait(2_600);
+      await waitUntil(() => h.received.length >= 1, 6_000);
       expect(h.received.length).toBeGreaterThanOrEqual(1);
     } finally {
       await h.dispose();
@@ -685,7 +701,7 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
     const f3 = ctx.plugin(makeTimersHostRow({ dataRoot: ROOT, postOffice: po, heartbeatMs: 40 }));
     await Promise.all([f1, f2, f3]);
     try {
-      await wait(300);
+      await waitUntil(() => sent.length >= 1);
       expect(sent.length).toBe(1);
       expect(sent[0]!.uuid).toBe('alpha~beta');
       expect(sent[0]!.sender).toBeUndefined(); // 事件没有发送方
@@ -716,7 +732,7 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
         lastError: Map<string, { streak: number }>;
         schedules: Map<string, () => void>;
       };
-      await wait(700);
+      await waitUntil(() => internals.lastError.has('alpha/h'), 4_000);
       const err = internals.lastError.get('alpha/h');
       expect(err).toBeDefined();
       expect(err!.streak).toBeGreaterThanOrEqual(1); // 超时按失败处置（旧实现此处永久悬停）
@@ -733,9 +749,9 @@ describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
     seedAgent('alpha', [onceNear(50)]);
     const h = await boot();
     try {
-      await new Promise((r) => setTimeout(r, 400));
-      expect(h.received.length).toBeGreaterThanOrEqual(1);
       const dfile = path.join(ROOT, 'agents', 'alpha', 'delegations', 'alpha~alpha', 'messages.jsonl');
+      await waitUntil(() => h.received.length >= 1 && fs.existsSync(dfile));
+      expect(h.received.length).toBeGreaterThanOrEqual(1);
       expect(fs.existsSync(dfile)).toBe(true);
       const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
       expect(lines[0].type).toBe('session-header');
@@ -753,7 +769,7 @@ describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
     ]);
     const h = await boot(['beta']);
     try {
-      await wait(2_000);
+      await waitUntil(() => h.received.length >= 2, 6_000);
       expect(h.received.length).toBe(2);
       const dfile = path.join(ROOT, 'agents', 'beta', 'delegations', 'beta~beta', 'messages.jsonl');
       expect(fs.existsSync(dfile)).toBe(true);
@@ -786,7 +802,12 @@ describe('cr-1459 错档补跑（missed = catchup-all）', () => {
       internals.persisted.set(key, { lastFiredAt: past, armedAt: past, firedCount: 0 });
       const entry = internals.entriesByAgent.get('alpha')!.find((e) => e.id === 'cu')!;
       internals.arm('alpha', entry);
-      await wait(3_000);
+      // 终态 = 追平后 lastFiredAt 推进到近期（received 第 3 次 push 在第 3 次
+      // dispatch 返回前，记账在其后——谓词等记账本身，不等投递计数）
+      await waitUntil(() => {
+        const s = internals.persisted.get(key);
+        return h.received.length >= 3 && s?.lastFiredAt !== undefined && s.lastFiredAt > Date.now() - 4_000;
+      }, 6_000);
       // 追平：3 格以上被补（不是只 1 格）
       expect(h.received.length).toBeGreaterThanOrEqual(3);
       // 追平后 lastFiredAt 已推进到近期（不再滞留过去）
@@ -814,7 +835,10 @@ describe('cr-1459 错档补跑（missed = catchup-all）', () => {
       internals.persisted.set(key, { lastFiredAt: past, armedAt: past, firedCount: 0 });
       const entry = internals.entriesByAgent.get('alpha')!.find((e) => e.id === 'cu2')!;
       internals.arm('alpha', entry);
-      await wait(2_500);
+      // 先等补跑启动（下界），再给一段固定窗口让「若真有风暴」有时间显形，
+      // 然后断言上界——上界断言必须落在固定等待之后（轮询到 >=1 即断会漏判风暴）
+      await waitUntil(() => h.received.length >= 1, 4_000);
+      await wait(1_500);
       // 上限 8（+ 等待期内正常刻度）：远小于 60，不会补跑风暴
       expect(h.received.length).toBeLessThanOrEqual(12);
       expect(h.received.length).toBeGreaterThanOrEqual(1);

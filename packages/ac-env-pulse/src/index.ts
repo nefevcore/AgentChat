@@ -9,7 +9,10 @@
 //
 // 摘除语义：本行摘除 = 事件照记（宿主挂点）、无注入——良定义降级。
 // 门控：无 conversationId / agent 不注入；session 行未装 → 跳过
-//（注入无回放源 = 下轮重复注入——宁可零注入不重复）。
+//（注入无回放源 = 下轮重复注入——宁可零注入不重复）。cr-1550：仅当
+// run 的生效工具面含 restart_host / restart_shell（开发场景——改了装载
+// 代码需判断换代/重拉的分析面）才注入；普通 Agent/群成员的 run 不需要
+// 宿主重启、壳拉起这类信息（此前每条群消息 ×N 成员各注一份，纯噪声）。
 // 首注语义：无水位（新会话）不注全量历史（历史事件对本会话无「自上次
 // 活跃后」语义）——水位初始化为当前尾 seq，此后只注增量。
 // ============================================================
@@ -17,6 +20,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only）
+import { widenToolsForGating } from 'ac-agents'; // 门控面展开（程序化档 request.tools 收窄成 run_code——cr-1550）
 //（cr-1251：wrapSystemReminder import 随双写退役——包裹归 loop 消费点统一处理）
 import {
   readSystemEventsSince, renderSystemEvents, maxSeqOfEvents,
@@ -41,7 +45,7 @@ export const extension: ExtensionMeta = {
   name: 'env-pulse',
   label: '环境脉搏',
   description:
-    'run 启动时注入系统事件 delta（[系统状态] 行——宿主重启/壳拉起/行集变化等；水位 per-agent×会话，首注只初始化不注历史；recordContext 落账 + user 行双写）',
+    'run 启动时注入系统事件 delta（[系统状态] 行——宿主重启/壳拉起/行集变化等；水位 per-agent×会话，首注只初始化不注历史；recordContext 落账 + user 行双写；cr-1550 门控 = restart_host/restart_shell 工具面在场——开发场景专属）',
   listeners: [
     { event: 'loop/before-run', role: '系统事件 delta 注入', description: '读 meta/system-events.jsonl 增量，有变化时注入 [系统状态] 行' },
   ],
@@ -88,6 +92,10 @@ export function apply(ctx: Context, options: EnvPulseRowOptions = {}) {
     const agentId = (req as { agent?: string }).agent;
     if (convId === undefined || agentId === undefined) return next();
     if (call.inject === undefined) return next(); // 注入面缺席（宿主直调）——不注入（防重复）
+    // cr-1550 工具面门控：开发场景判据 = 重启工具在场（restart 行为创造预设
+    // 专属——普通 Agent 壳无此行，门控恒假 → 不注、不初始化水位）
+    const toolFace = widenToolsForGating(ctx, agentId, convId, req.tools);
+    if (!toolFace.includes('restart_host') && !toolFace.includes('restart_shell')) return next();
 
     const since = anchorOf(agentId, convId);
     if (since === undefined) {

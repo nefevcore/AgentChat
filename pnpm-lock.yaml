@@ -2311,6 +2311,9 @@ importers:
 
   packages/ac-env-pulse:
     dependencies:
+      ac-agents:
+        specifier: workspace:*
+        version: link:../ac-agents
       ac-core-utils:
         specifier: workspace:*
         version: link:../ac-core-utils
@@ -2324,9 +2327,6 @@ importers:
       ac-agent-loop:
         specifier: workspace:*
         version: link:../ac-agent-loop
-      ac-agents:
-        specifier: workspace:*
-        version: link:../ac-agents
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
@@ -2768,6 +2768,9 @@ importers:
       ac-archive-core:
         specifier: workspace:*
         version: link:../ac-archive-core
+      ac-ask-questions:
+        specifier: workspace:*
+        version: link:../ac-ask-questions
       ac-config:
         specifier: workspace:*
         version: link:../ac-config
