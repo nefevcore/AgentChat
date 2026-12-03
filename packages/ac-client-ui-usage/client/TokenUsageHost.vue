@@ -6,6 +6,8 @@
 呈现 panel 形态）。本组件的唯一职责 = 承载 auxIntent 消费 watch：
 意图消费必须住 overlay 常驻组件（插件级 watch 会绑死建立时的 active pinia
 实例；选区宿主是 volatile——区域收起即卸载，watch 不在场时收不到意图帧）。
+零渲染：模板仅 v-if=false 占位（根级注释会把根编译成 Fragment——cr-1567
+同族，注释放这里不进模板）。
 -->
 <script setup lang="ts">
 import { watch } from 'vue';
@@ -23,6 +25,5 @@ watch(() => ui.auxIntent, (seq) => {
 </script>
 
 <template>
-  <!-- 零渲染：v-if=false 仅占位（本宿主不出视觉输出） -->
   <span v-if="false" />
 </template>

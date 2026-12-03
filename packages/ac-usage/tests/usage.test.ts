@@ -104,6 +104,15 @@ describe('ac-usage 双轨记账', () => {
     expect(dm[0]).toMatchObject({ model: 'mock-1', runs: 2, prompt: 20 });
     expect(dm[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
+    // 日 × 小时交叉聚合（负载热力图，cr-1570）：同日同小时两 run 合并；ΣbyDayHour = byDay
+    const dh = ctx.usage.byDayHour();
+    expect(dh).toHaveLength(1);
+    expect(dh[0]).toMatchObject({ runs: 2, prompt: 20, total: 26 });
+    expect(dh[0].hour).toBe(new Date().getHours());
+    expect(dh[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const dayTotal = ctx.usage.byDay().reduce((s, d) => s + d.total, 0);
+    expect(dh.reduce((s, h) => s + h.total, 0)).toBe(dayTotal);
+
     const totals = ctx.usage.totals();
     expect(totals.runs).toBe(2);
     expect(totals.prompt).toBe(20);

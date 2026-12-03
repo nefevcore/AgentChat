@@ -37,6 +37,29 @@ describe('usageApi · toUsageSummary 回退口径', () => {
     expect(empty.range).toEqual({ from: null, to: null });
   });
 
+  it('byDayHour 映射 + 范围过滤按日裁切（热力图维，cr-1570）', () => {
+    const u: PUsageResult = {
+      byAgent: {}, byModel: {}, byConversation: {},
+      byDay: [{ date: DAY_A, prompt: 1, completion: 1 }, { date: DAY_B, prompt: 2, completion: 2 }],
+      byDayHour: [
+        { date: DAY_A, hour: 9, prompt: 1, completion: 1, runs: 2 },
+        { date: DAY_A, hour: 22, prompt: 0, completion: 0, runs: 1 },
+        { date: DAY_B, hour: 3, prompt: 2, completion: 2, runs: 1 },
+      ],
+      totals: { prompt: 3, completion: 3, runs: 4 },
+    };
+    const s = toUsageSummary(u);
+    expect(s.by_day_hour).toEqual([
+      { date: DAY_A, hour: 9, runs: 2, total_tokens: 2 },
+      { date: DAY_A, hour: 22, runs: 1, total_tokens: 0 },
+      { date: DAY_B, hour: 3, runs: 1, total_tokens: 4 },
+    ]);
+    const f = filterUsageRange(s, { from: DAY_B, to: DAY_B });
+    expect(f.by_day_hour).toEqual([{ date: DAY_B, hour: 3, runs: 1, total_tokens: 4 }]);
+    // 旧后端无此维 → undefined 透传（消费方据此显示「无小时维度数据」而非空热力图）
+    expect(toUsageSummary({ ...u, byDayHour: undefined }).by_day_hour).toBeUndefined();
+  });
+
   it('byPair 行 total 缺失兜底 prompt+completion；by_day_pair 缺失维保持 undefined（旧后端信号）', () => {
     const u: PUsageResult = {
       byAgent: {},
@@ -83,6 +106,27 @@ describe('usageApi · filterUsageRange 边界', () => {
       { a: 'a', b: 'b', total_tokens: 2, record_count: 1 },
     ]);
     expect(f.overall).toMatchObject({ total_tokens: 12, total_records: 2, total_elapsed_ms: 1000 });
+  });
+
+  it('窗口重算含 cache 与步数（漏算会让命中率 >100%——cr-1567）', () => {
+    const withCache = toUsageSummary({
+      byAgent: {},
+      byModel: {},
+      byDay: [
+        { date: DAY_A, prompt: 10, completion: 2, cacheHit: 8, cacheMiss: 2, steps: 3, runs: 1 },
+        { date: DAY_B, prompt: 20, completion: 4, cacheHit: 5, cacheMiss: 15, steps: 7, runs: 2 },
+      ],
+      byConversation: {},
+      totals: { prompt: 30, completion: 6, cacheHit: 13, cacheMiss: 17, steps: 10, runs: 3 },
+    });
+    const f = filterUsageRange(withCache, { from: DAY_A, to: DAY_A });
+    expect(f.overall).toMatchObject({
+      total_prompt_tokens: 10,
+      total_cache_hit: 8, // 窗口值，不是 totals 的 13
+      total_cache_miss: 2,
+      total_react_steps: 3,
+    });
+    expect(f.overall.total_cache_hit).toBeLessThanOrEqual(f.overall.total_prompt_tokens);
   });
 
   it('窗口内无行：overall 归零、by_pair 空数组（by_day_pair 维存在时空集语义）', () => {

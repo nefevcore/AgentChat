@@ -301,7 +301,7 @@ function registerUsage(web: WebFace, ctx: Context): void {
   web.registerRpc('usage/tokens', () => {
     const usage = ctx.get('usage') as
       | {
-          byAgent(): unknown; byModel(): unknown; byDay(): unknown; byDayModel(): unknown;
+          byAgent(): unknown; byModel(): unknown; byDay(): unknown; byDayHour(): unknown; byDayModel(): unknown;
           byDayPair(): unknown; byConversation(): unknown; byPair(): unknown;
           bySelfSession(): unknown; totals(): unknown;
         }
@@ -311,6 +311,7 @@ function registerUsage(web: WebFace, ctx: Context): void {
       byAgent: usage.byAgent(),
       byModel: usage.byModel(),
       byDay: usage.byDay(),
+      byDayHour: usage.byDayHour(),
       byDayModel: usage.byDayModel(),
       byDayPair: usage.byDayPair(),
       byConversation: usage.byConversation(),

@@ -104,6 +104,10 @@ describe('ac-usage 持久聚合回读（M15）', () => {
       const dm = ctx.usage.byDayModel();
       expect(dm).toHaveLength(1);
       expect(dm[0]).toMatchObject({ model: 'mock-1', runs: 1, prompt: 10 });
+      // 日 × 小时交叉维（cr-1570）同样回读恢复
+      const dh = ctx.usage.byDayHour();
+      expect(dh).toHaveLength(1);
+      expect(dh[0]).toMatchObject({ runs: 1, prompt: 10 });
       expect(ctx.usage.totals().runs).toBe(1);
 
       // 流水行含 conversationId（byPair 维度数据基础）

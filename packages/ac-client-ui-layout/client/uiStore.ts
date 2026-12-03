@@ -325,6 +325,17 @@ export const useUiStore = defineStore('ui', () => {
     auxIntent.value += 1;
   }
 
+  /** 超宽让位（拖拽与铺开共用的唯一规则，cr-1567）：aux 超过视口 30% →
+   *  收起主栏——半屏预览 / 监视场景主栏是空间冗余；只收不展（恢复走用户
+   *  显式动作：活动栏图标点击）。不抽此函数则铺开路径绕过视口保底
+   *  （840 铺开 + 主栏 260 在 1280 屏把主区压到 88px）。 */
+  function yieldPrimaryIfWide() {
+    if (isNarrow() || auxWidth.value <= auxYieldAt()) return;
+    if (!primaryVisible.value) return;
+    primaryVisible.value = false;
+    primaryYielded.value = true;
+  }
+
   /** 按选区 id 重整宽度（选区切换路径统一入口——壳 togglePanel 与意图
    *  消费共用）：查该选区的 comfyWidth 声明（auxSidebarViews def）铺开
    *  对应形态；无声明 = 窄面板回缺省 280。消除了「全局 auxWidth 沿用
@@ -344,6 +355,7 @@ export const useUiStore = defineStore('ui', () => {
       auxWidth.value = DEFAULT_AUX;
     }
     persistAuxWidth(auxWidth.value);
+    yieldPrimaryIfWide();
   }
 
   function openAgentSettings(agentId: string) {
@@ -412,15 +424,8 @@ export const useUiStore = defineStore('ui', () => {
     } else {
       // handle 在 aside 区域左缘：右移 = 区域变窄（上限随视口走——maxAux）
       auxWidth.value = Math.max(MIN_AUX, Math.min(resizeStartW - delta, maxAux()));
-      // 超宽让位：aux 拖过视口 30% → 收起主侧边栏（主区让位——见
-      // auxYieldAt 注释）。只收不展（拖回窄宽不自动展开主栏——
-      // 恢复走用户显式动作：活动栏图标点击）
-      if (!isNarrow() && auxWidth.value > auxYieldAt()) {
-        if (primaryVisible.value) {
-          primaryVisible.value = false;
-          primaryYielded.value = true;
-        }
-      }
+      // 超宽让位（规则单源 yieldPrimaryIfWide——与铺开路径同一判据）
+      yieldPrimaryIfWide();
     }
   }
   function onResizeEnd() {

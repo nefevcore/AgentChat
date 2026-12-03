@@ -66,6 +66,14 @@ export interface UsageDayAggregate extends UsageAggregate {
   date: string;
 }
 
+/** 按日 × 小时交叉聚合桶（负载热力图数据源，cr-1570） */
+export interface UsageDayHourAggregate extends UsageAggregate {
+  /** YYYY-MM-DD */
+  date: string;
+  /** 0-23（服务器本地小时） */
+  hour: number;
+}
+
 /** 按日 × 模型交叉聚合桶（「按模型」堆叠图数据源） */
 export interface UsageDayModelAggregate extends UsageAggregate {
   /** YYYY-MM-DD */
@@ -194,6 +202,12 @@ function isStepCacheRow(v: unknown): v is { ts: number; hit: number; miss: numbe
   return typeof r.ts === 'number' && typeof r.hit === 'number' && typeof r.miss === 'number';
 }
 
+/** 小时键（0-23；服务器本地小时——热力图呈现"作息"用本地时区；无效时间戳回落 'unknown'） */
+function hourOf(timestamp: string): string {
+  const d = new Date(timestamp);
+  return Number.isNaN(d.getTime()) ? 'unknown' : String(d.getHours());
+}
+
 /** UTC 日键（YYYY-MM-DD；与流水文件名同口径——ledger 时间戳即 UTC ISO，cr-1052 收口） */
 function dayKeyOf(line: UsageAuditLine): string {
   if (line.timestamp) {
@@ -211,6 +225,8 @@ export class UsageService extends Service {
   private byDayMap = new Map<string, UsageAggregate>();
   /** 日期 × 模型交叉聚合（「按模型」堆叠图数据源；键 = `${date}|${model}`） */
   private byDayModelMap = new Map<string, UsageAggregate>();
+  /** 日期 × 小时交叉聚合（负载热力图数据源，cr-1570；键 = `${date}|${hour}`） */
+  private byDayHourMap = new Map<string, UsageAggregate>();
   /** M17-F：按会话协作流量（byPair 的 preview 收敛——会话键即桶键） */
   private byConversationMap = new Map<string, UsageAggregate>();
   /**
@@ -380,7 +396,7 @@ export class UsageService extends Service {
     }
   }
 
-  /** 七维聚合入账（record 与 replayAuditFiles 共用单源——新增维度两边不再走散） */
+  /** 八维聚合入账（record 与 replayAuditFiles 共用单源——新增维度两边不再走散） */
   private mergeIntoMaps(
     agent: string,
     model: string,
@@ -404,6 +420,7 @@ export class UsageService extends Service {
     this.mergeAgentConv(agent, conv, usage);
     mergeAggregate(this.bucket(this.byDayMap, day), usage);
     mergeAggregate(this.bucket(this.byDayModelMap, `${day}|${model}`), usage);
+    mergeAggregate(this.bucket(this.byDayHourMap, `${day}|${hourOf(timestamp)}`), usage);
     // 日 × (agent, 会话键) 行级留存（byDayPair 数据源）——分类推迟到查询时
     const dk = `${day}\u0000${agent}\u0000${conversationId ?? agent}`;
     const dayRow = this.byDayAgentConvMap.get(dk);
@@ -513,6 +530,16 @@ export class UsageService extends Service {
         return { date: key.slice(0, sep), model: key.slice(sep + 1), ...v };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.model.localeCompare(b.model));
+  }
+
+  /** 按日 × 小时交叉聚合（负载热力图，cr-1570；date 升序、hour 升序快照拷贝） */
+  byDayHour(): UsageDayHourAggregate[] {
+    return [...this.byDayHourMap.entries()]
+      .map(([key, v]) => {
+        const sep = key.indexOf('|');
+        return { date: key.slice(0, sep), hour: Number(key.slice(sep + 1)), ...v };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour);
   }
 
   /** 按日 × 端点对交叉聚合（弦图统计范围）：行级留存经 classifyPair 查询时
@@ -683,7 +710,7 @@ export class UsageService extends Service {
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 用量统计服务（ac-usage 提供）：after-run 记账 + 持久回读 + 十查询面（byAgent/byModel/byDay/byDayModel/byDayPair/byPair/byConversation/bySelfSession/conversationTimeline/totals） */
+    /** 用量统计服务（ac-usage 提供）：after-run 记账 + 持久回读 + 十一查询面（byAgent/byModel/byDay/byDayHour/byDayModel/byDayPair/byPair/byConversation/bySelfSession/conversationTimeline/totals） */
     usage: UsageService;
   }
 }

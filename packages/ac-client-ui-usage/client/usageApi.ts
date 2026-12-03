@@ -35,6 +35,8 @@ export interface PUsageResult {
   byDay: Array<PUsageAggregate & { date: string }>;
   /** 按日 × 模型交叉聚合（「按模型」堆叠图；旧后端缺失 → by_day_llm 空） */
   byDayModel?: Array<PUsageAggregate & { date: string; model: string }>;
+  /** 按日 × 小时交叉聚合（负载热力图，cr-1570；旧后端缺失 → by_day_hour 空） */
+  byDayHour?: Array<PUsageAggregate & { date: string; hour: number }>;
   byConversation: Record<string, PUsageAggregate>;
   /** 按端点对聚合（后端分类：user⇄agent / agent⇄agent；群与 singles 不进） */
   byPair?: Array<PUsageAggregate & { a: string; b: string }>;
@@ -89,6 +91,8 @@ export interface UsageSummary {
     total_prompt_tokens: number;
     total_completion_tokens: number;
     total_tokens: number;
+    /** ReAct 步数（aggRow 透出；窗口重算 overall 步数用） */
+    total_react_steps?: number;
     record_count: number;
     total_cache_hit?: number;
     total_cache_miss?: number;
@@ -99,8 +103,10 @@ export interface UsageSummary {
   by_pair: Array<{ a: string; b: string; total_tokens: number; record_count: number }>;
   /** 按日期 × 端点对聚合（弦图统计范围；范围过滤按窗口行求和重建 by_pair） */
   by_day_pair?: Array<{ date: string; a: string; b: string; total_tokens: number; record_count: number }>;
-  /** 按日期 × 模型聚合（「按模型」堆叠图；TokenUsage.buildChartDatasets 消费） */
+  /** 按日期 × 模型聚合（模型份额面积图 + 排行；旧后端缺失 → 空数组） */
   by_day_llm?: Array<{ date: string; llm: string; total_prompt_tokens: number; total_completion_tokens: number; total_tokens: number }>;
+  /** 按日期 × 小时聚合（负载热力图，cr-1570；hour = 服务器本地小时；旧后端缺失 → undefined） */
+  by_day_hour?: Array<{ date: string; hour: number; runs: number; total_tokens: number }>;
   range?: { from: string | null; to: string | null };
 }
 
@@ -157,6 +163,13 @@ export function toUsageSummary(u: PUsageResult, agentIds: Set<string> = new Set(
     total_completion_tokens: r.completion,
     total_tokens: r.total ?? r.prompt + r.completion,
   }));
+  // 热力图格 = 日 × 小时桶（runs / token / 会话数三指标；旧后端无此维 → undefined）
+  const byDayHour = u.byDayHour?.map((r) => ({
+    date: r.date,
+    hour: r.hour,
+    runs: r.runs ?? 0,
+    total_tokens: r.total ?? r.prompt + r.completion,
+  }));
   // undefined 保留（旧后端无此维的信号——filterUsageRange 据此保持 by_pair 全量近似）
   const byDayPair = u.byDayPair?.map((r) => ({
     date: r.date,
@@ -176,6 +189,7 @@ export function toUsageSummary(u: PUsageResult, agentIds: Set<string> = new Set(
     by_pair: byPair,
     by_day_pair: byDayPair,
     by_day_llm: byDayLlm,
+    by_day_hour: byDayHour,
     range: dates.length > 0 ? { from: dates[0], to: dates[dates.length - 1] } : { from: null, to: null },
   };
 }
@@ -191,6 +205,7 @@ export function filterUsageRange(summary: UsageSummary, params: UsageRangeParams
   const inRange = (date: string) => date >= fromDay && date <= toDay && (!params.days || new Date(date).getTime() >= cutoff);
   const rows = summary.by_day.filter((d) => inRange(d.date));
   const llmRows = (summary.by_day_llm ?? []).filter((d) => inRange(d.date));
+  const hourRows = (summary.by_day_hour ?? []).filter((d) => inRange(d.date));
   const sum = (pick: (d: UsageSummary['by_day'][number]) => number) => rows.reduce((s, d) => s + pick(d), 0);
   // 弦图数据源重建：窗口内日 × 端点对行按端点对求和（排序同后端口径 total 降序）
   const pairAcc = new Map<string, { a: string; b: string; total_tokens: number; record_count: number }>();
@@ -209,12 +224,18 @@ export function filterUsageRange(summary: UsageSummary, params: UsageRangeParams
     ...summary,
     by_day: rows,
     by_day_llm: llmRows,
+    ...(summary.by_day_hour !== undefined ? { by_day_hour: hourRows } : {}),
     ...(summary.by_day_pair !== undefined ? { by_pair: pairRows } : {}),
+    // 全部可加字段都从窗口行重算：漏算 cache_hit 会让「累计命中 / 窗口内输入」
+    // 出现 >100% 的命中率（cr-1567 实测 111.9%——totals 是全历史值）
     overall: {
       ...summary.overall,
       total_prompt_tokens: sum((d) => d.total_prompt_tokens),
       total_completion_tokens: sum((d) => d.total_completion_tokens),
       total_tokens: sum((d) => d.total_tokens),
+      total_cache_hit: sum((d) => d.total_cache_hit ?? 0),
+      total_cache_miss: sum((d) => d.total_cache_miss ?? 0),
+      total_react_steps: sum((d) => d.total_react_steps ?? 0),
       total_records: sum((d) => d.record_count),
       total_elapsed_ms: sum((d) => d.total_elapsed_ms ?? 0),
     },

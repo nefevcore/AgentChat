@@ -21,6 +21,14 @@ import { fileURLToPath } from 'node:url';
 import { HOST_MODULE_SPECS } from './host-module-table.ts';
 import { sharedExternalizePlugin } from './shared-externalize.ts';
 
+// cr-1567：Vue 模板编译剥注释。@vue/compiler-core 按「加载时」的 NODE_ENV 选构建
+//（未设 → dev 构建：保留模板注释，且「单元素根 + 根级注释」的模板编译成带
+// DEV_ROOT_FRAGMENT 的片段根）；通道 bundle 却跑在 prod 运行时上——该标记只有
+// dev 运行时才拆包回单根，prod 下 Fragment 根静默丢 attrs 透传（Token 用量面板
+// 丢 :style 宽度 → 侧栏把手拖动无效）。本脚本顶层静态 import plugin-vue 先于
+// vite 的 NODE_ENV 赋值，故显式关闭注释保留，与 vite build 的 prod 语义对齐。
+const vuePlugin = () => vue({ template: { compilerOptions: { comments: false } } });
+
 const pkgRoot = fileURLToPath(new URL('../../../packages', import.meta.url));
 // 仓库根（脚本在 <root>/apps/ui/scripts/——CWD 无关锚点；3 级上行）
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -171,7 +179,7 @@ for (const { dir } of builtModules) {
     //（从 apps/ui 跑即污染 + revision 清单 EISDIR 崩）——库构建零公共资产，
     // CWD 无关化在此关闭（顶层键，放 build 子层会被静默忽略）
     publicDir: false,
-    plugins: [vue(), Icons({ compiler: 'vue3' })],
+    plugins: [vuePlugin(), Icons({ compiler: 'vue3' })],
     resolve: { alias: { '@agentchat/protocol': fileURLToPath(new URL('../src/shims/@agentchat/protocol.ts', import.meta.url)) } },
     build: {
       // target esnext：跳过 esbuild 降级路径（Windows renderChunk 临时文件删除
@@ -216,7 +224,7 @@ for (const { short, dir } of builtModules) {
     publicDir: false, // cr-938 同第一遍：CWD 无关化（顶层键）
     // cr-1310 路径归一插件：共享面相对引用链归一为表内说明符（external +
     // 种子①支直达）；isolated 自含档不挂——沙盒独立模块表无种子面，归一即断链。
-    plugins: [vue(), Icons({ compiler: 'vue3' }), ...(selfContained ? [] : [sharedExternalizePlugin()])],
+    plugins: [vuePlugin(), Icons({ compiler: 'vue3' }), ...(selfContained ? [] : [sharedExternalizePlugin()])],
     resolve: { alias: { '@agentchat/protocol': fileURLToPath(new URL('../src/shims/@agentchat/protocol.ts', import.meta.url)) } },
     build: {
       outDir: distDir, emptyOutDir: true, target: 'esnext', minify: false,
