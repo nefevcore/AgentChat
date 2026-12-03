@@ -13,6 +13,7 @@ import InjectCardHost from './InjectCardHost.vue';
 import { resolveMessageView, resolveMessageViewRenderer } from '../messageViews.ts';
 import { noteChainExpanded, chainExpandInit } from '../viewParking.ts';
 import { chainSteps, fmtElapsed } from '../feed.ts';
+import { stepWindow } from './stepWindow.ts';
 import { Avatar, Icon } from '@agentchat/webui-kit';
 import type { InjectCard, Turn, ChatMessage } from '../types.ts';
 
@@ -237,31 +238,45 @@ function toggleExpand() {
   }
 }
 
-// cr-1528 大 run 展开分段（cr-1530 改按**卡数预算**切步）：历史轮展开先建到
-// CARD_BUDGET 张工具卡为止的步，链尾「显示更多」每次再追加 CARD_BUDGET_MORE。
+// cr-1528 大 run 展开分段 → cr-1530 改按**卡数预算**切步 → cr-1546 折叠中间
+//（头尾双窗）→ 两段式展开：首建头尾各 CARD_HEAD/CARD_TAIL 张卡；第一次点击两侧
+// 各扩到 CARD_MID 张卡（中段仍折叠）；第二次点击全量。阅读意图多是看前后步骤、
+// 中间略过——旧的「头部 + 链尾追加」把结尾一并藏掉，看结果要一路点。
 // 量化（01a2346f 现场）：每张工具卡挂载 ≈ 11ms（useToolResult/parseArgs/label），
 // 按步切 40 步 = 156 卡 ≈ 1.8s；按卡切 40 卡 ≈ 0.45s。子调用随步平铺（cr-1530），
 // 预算自然覆盖它们。流式轮不分段（实时阅读尾步）。链栏 label 的步数仍取全量。
-const CARD_BUDGET = 40;
-const CARD_BUDGET_MORE = 60;
-function stepsForCards(budget: number): number {
-  let cards = 0;
-  for (let i = 0; i < meaningfulSteps.value.length; i++) {
-    cards += meaningfulSteps.value[i].tools.length;
-    if (cards > budget) return Math.max(1, i); // 超预算的步留到下一批（不含）
-  }
-  return meaningfulSteps.value.length;
+const CARD_HEAD = 14;
+const CARD_TAIL = 14;
+const CARD_MID = 48;
+/** 展开阶段：0 = 首建窗口；1 = 第一次点击（部分展开）；2 = 第二次点击（全量） */
+const expandStage = ref(0);
+function budgetAt(stage: number): number {
+  return stage === 0 ? CARD_HEAD : stage === 1 ? CARD_MID : Number.POSITIVE_INFINITY;
 }
-const visibleSteps = ref(stepsForCards(CARD_BUDGET));
-const shownSteps = computed(() => isStreaming.value ? meaningfulSteps.value : meaningfulSteps.value.slice(0, visibleSteps.value));
-const hiddenStepCount = computed(() => meaningfulSteps.value.length - shownSteps.value.length);
-function showMoreSteps(): void { visibleSteps.value = stepsForCards(shownSteps.value.reduce((n, s) => n + s.tools.length, 0) + CARD_BUDGET_MORE); }
+const chainWindow = computed(() => stepWindow(
+  meaningfulSteps.value.length,
+  (i) => meaningfulSteps.value[i].tools.length,
+  budgetAt(expandStage.value),
+  budgetAt(expandStage.value),
+));
+/** 渲染步列表（sIdx = meaningfulSteps 原索引——isThinkingStreamingNow /
+ *  injectsByStep.afterStep / stepKey 都按原序寻址）；流式 = 全量原序 */
+const shownSteps = computed(() => {
+  const idx = isStreaming.value ? meaningfulSteps.value.map((_, i) => i) : chainWindow.value.shownIdx;
+  return idx.map((i) => ({ step: meaningfulSteps.value[i], sIdx: i }));
+});
+const hiddenStepCount = computed(() => isStreaming.value ? 0 : chainWindow.value.hidden);
+/** 下一次点击是否为「显示全部」（阶段 1 → 2），按钮文案据此切换 */
+const nextIsShowAll = computed(() => expandStage.value === 1);
+function showMoreSteps(): void {
+  expandStage.value = Math.min(2, expandStage.value + 1);
+}
 
 // cr-1530：子调用恢复紧跟宿主卡平铺（cr-760 原始形态——step.tools 由
 // foldStepsOf 按「宿主 → 其子调用」序平铺，前端按序渲染即可）。cr-1529 曾改为
 // 「随宿主卡展开才挂载」：省了链栏展开时的 724 张子调用卡，但看一个子调用从
-// 1 次点击变 2 次、Label 列表（read/edit/grep）不再可扫——分段渲染（STEP_CHUNK）
-// 已把展开成本切到「首建 40 步 + 显示更多」，子调用随步一起分段，无需再藏。
+// 1 次点击变 2 次、Label 列表（read/edit/grep）不再可扫——分段渲染
+// 已把展开成本切到「首建头尾各 14 卡 + 两段式显示更多」，子调用随步一起分段，无需再藏。
 
 // 挂靠注入卡（turn.injects——buildTurns 数据层归位）：按 afterStep 分组——
 // 渲染时插在步循环 {afterStep} 步之后（缺省 0 = 链头；= steps.length = 链尾）
@@ -363,7 +378,13 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
         <!-- 挂靠注入卡（afterStep=0 组）：链体展开才构建（与步链同款付费策略）——
              宿主按 kind 查 inject-card:view 席位（cr-765 #4 问答卡） -->
         <InjectCardHost v-for="c in injectsByStep.get(0)" :key="c.key" :card="c" />
-        <template v-for="(step, sIdx) in shownSteps" :key="stepKey(step, sIdx)">
+        <template v-for="{ step, sIdx } in shownSteps" :key="stepKey(step, sIdx)">
+          <!-- cr-1546 中间折叠：头窗末步之后、尾窗首步之前——sIdx === tailStart 的
+               这一迭代先出按钮再出该步；收口后 hiddenStepCount=0 不渲染 -->
+          <div v-if="sIdx === chainWindow.tailStart && hiddenStepCount > 0" class="chain-more" @click="showMoreSteps">
+            <Icon :name="nextIsShowAll ? 'chevron-down' : 'more-horizontal'" :size="12" class="chain-toggle-icon" />
+            <span>{{ nextIsShowAll ? '显示全部' : '显示更多' }}（{{ nextIsShowAll ? '剩余' : '中间' }} {{ hiddenStepCount }} 步）</span>
+          </div>
           <AssistantMessage
             :message="{ ...step.assistant, content: '', toolCalls: [] }"
             :is-streaming="isThinkingStreamingNow(sIdx)" :show-copy="false" compact
@@ -400,11 +421,6 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
                mid-run 注入——原位还原落盘序（宿主分流同上） -->
           <InjectCardHost v-for="c in injectsByStep.get(sIdx + 1)" :key="c.key" :card="c" />
         </template>
-        <!-- cr-1528 分段渲染：未建步按需追加（hiddenStepCount 为 0 不渲染） -->
-        <div v-if="hiddenStepCount > 0" class="chain-more" @click="showMoreSteps">
-          <Icon name="chevron-down" :size="12" class="chain-toggle-icon" />
-          <span>显示更多（还有 {{ hiddenStepCount }} 步）</span>
-        </div>
       </div>
 
           <!-- 空 final（仅以工具调用收尾、无正文）不渲染：空 turn-bubble 会在
@@ -545,7 +561,7 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
 }
 @keyframes chainSpin { to { transform: rotate(360deg); } }
 
-/* cr-1528 链尾「显示更多」：与 chain-header 同款小字弱色行 */
+/* cr-1528「显示更多」（cr-1546 起居中折叠位）：与 chain-header 同款小字弱色行 */
 .chain-more {
   display: flex; align-items: center; gap: 6px; width: fit-content;
   font-size: 12px; color: var(--text-2);
