@@ -14,14 +14,16 @@ declare module '@agentchat/cordis' {
      * 上下文注入可见性（emit；主线 owning 声明 = ac-session/src/events.ts
      * 同签名——preview 壳树不装 ac-session，此处按同形声明，两包不同树
      * 不冲突。cr-625：ask_questions 作答注入等 context 材料的前端直播行
-     *（session/context-injected 前端帧）唯一驱动源）。
+     *（session/context-injected 前端帧）唯一驱动源）。cr-1565：meta 加
+     * origin（事件行成因词——卡语义图标）+ delivery（steer 忙路径注入 /
+     * silent 便签——前端渲染归位判据）。
      * @mode emit
      * @scope session
      */
     'session/context-injected'(
       conversationId: string,
       agentId: string,
-      meta: { source: string; injectionId?: string; run?: string; label?: string; bytes?: number; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } },
+      meta: { source: string; injectionId?: string; run?: string; label?: string; bytes?: number; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } },
     ): void;
     /**
      * 安全重启就绪（emit；cr-629 restart_shell / cr-658 自然收束语义）：

@@ -1,7 +1,7 @@
 # 信封投递方式实施计划（delivery 单轴取代 lane / placement / budget）
 
 > 性质：实施计划——把「这封信以什么形态进入会话」收成信封本体的单轴三值字段 `delivery`，退役话语信封的两轴 `lane` + `placement` 与防自激预算 `budget`；事件信封补同一字段。
-> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏
+> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏 · cr-1565 2026-12-03 渲染归位（§1.4：分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡）
 > 读者：实施本计划的人；改 `ac-envelope-core` / `ac-shell-conversation` 状态机 / 任何投递入口（前端 send、判定者 dispatch、subagent send、宿主侧机制发信点）的人。
 
 ## 一、背景与根因
@@ -42,6 +42,20 @@ cr-1520 分形后 `EventEnvelope` 类型本体无时机字段，消费面 `recei
 | `ac-shell-rows/shims.ts` GroupShim.send / `ac-host-rows/groups-row.ts` group/send 群扇出（cr-1560） | group | **queue（显式）** | 群广播是话语、主内容——不满足 steer 经济账的前提（注入信被在途 run 当次要素材吸收、下一步本来就要发生）；steer 下到达率越高 run 越长（上下文单调增长、有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关，k 条一并进一个 run = 一次回/不回决策（cr-1543）。cr-1542 前缺省 steer（lane 缺省随动）、cr-1542 缺省翻转时未经裁决随动——本行补裁决 |
 
 steer 的代价（有界）：上下文耦合——在途 run 的任务框架会吸收这封信，模型可能当次要信息处理；但注入行落账、context 行全量准入，本轮忽略下一轮历史仍在。
+
+### 1.4 渲染归位（cr-1565，2026-12-03）：分隔行 ⟺ 唤起行
+
+事件行在前端的**结构位置**由 delivery 决定——它是「这封信以什么形态进入会话」的直接投影，与 origin（成因）正交（同一 origin 随时机落不同格：timer / job / restart 都是 steer）：
+
+| delivery ＼ 到达时 | idle | busy |
+|---|---|---|
+| `queue` | 分隔行（行 = 下一轮首条，轮边界） | 分隔行（排队 → 消费点落行 → 轮首） |
+| `steer` | 分隔行（退化为开新轮，行仍是轮首） | 注入卡（步边界并入在途 run，挂轮不拆） |
+| `silent` | 卡（挂前一轮尾——关于刚收束 run 的便签） | 卡（挂当前轮） |
+
+**判据单点**：分隔行 ⟺ 事件行（`source:'event'`）且 `delivery≠silent`；其余走注入卡通道（cr-946 机制行分隔符语义对 queue/steer 行不变）。实现杠杆：事件信封入站 context 行随行落账 `delivery` + `origin`（`inboundRowOf`——消费面 `deliveryOf` 落值；出站回显行同形），steer 忙路径 `driveRun` 传 `injectMeta.injectSource = env.origin`（journal inject 行的卡 kind；此前缺省 `'steer'` 卡标题退化成通知全文），fold view 三族行透传、silent 便签参与 cr-1132 锚派生；前端 `isInjectEvent` 加 silent 分支、`toInjectCard` 事件行 kind 取 origin。silent 落账即发 `session/context-injected`（injectionId = requestId，与刷新行同锚去重；label = 首行，正文由延迟重拉的权威行承载——瘦身纪律）。旧行（无 delivery 键）= queue 语义，分隔行不变；会话设置变更行（cr-889，直落 context+label）显式落 `delivery:'silent'`——它本就不开 run。
+
+用户裁决（2026-12-03）：job 闲时回投**分隔**（steer·idle 格）——回执是用户在等的信，站时间线主位，不进链栏（避免关键终稿回复被淹没在思考过程里）。
 
 ### 1.3 budget 名存实亡
 
@@ -150,6 +164,7 @@ busy + queue          → queue
 | V5 | 前端 Enter（busy）→ RPC 载荷 `delivery:'queue'`；Cmd/Ctrl+Enter → `delivery:'steer'`（`chat-core` 单测） |
 | V6 | 判定者 `dispatch{continue, delivery:'steer'}` → 目标会话 busy 时 `steered`；缺省 → `queued` |
 | V7 | `cr-git check` 过；文档无「lane / placement / budget」双轨叙事（A4 / session-design / inbound 三份 / manifest 措辞已改） |
+| V8（cr-1565） | 事件入站 context 行携带 `delivery`（= deliveryOf 落值）+ `origin`；steer 忙路径 inject 行 `injectSource = origin`；fold view 三族行透传，silent 便签派生锚；前端 `delivery:'silent'` 事件行不拆轮挂卡（kind = origin、首行作标题），steer/queue/无 delivery 行维持分隔轮 |
 
 ## 五、裁决记录
 

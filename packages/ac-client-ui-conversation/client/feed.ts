@@ -219,7 +219,11 @@ interface FeedAgentMsg {
  *  双在场）同卡片化——判据与 toHistoryMessages.isInjectionRow 单源对齐
  *  （该层已把正文透传 contextContent）：contextContent 在场（历史投影
  *  已判注入）或直播行带注载体（contextContent/injectBytes/payload）
- *  即注入卡；纯机制 event 行（无载体）维持分隔符。 */
+ *  即注入卡；纯机制 event 行（无载体）维持分隔符。
+ *  cr-1565 渲染归位（delivery 矩阵——cr-1542 契约落地后前端判定跟进）：
+ *  事件行的结构位置由投递方式决定——steer/queue 是唤起（行 = 轮首，分隔行
+ *  如实标出轮边界）；silent 是便签（不唤起，关于刚收束/在途 run 的注记）
+ *  → 挂轮成卡，不拆轮。delivery 缺席（存量行）= queue 语义不变。 */
 function isInjectEvent(m: ChatMessage): boolean {
   const kind = m.source?.kind as string | undefined;
   // cr-1109 渲染契约(方案 A):注册声明优先——词已注册专用卡即卡(o owning
@@ -228,6 +232,8 @@ function isInjectEvent(m: ChatMessage): boolean {
   if (kind !== undefined && hasInjectCardView(kind)) return true;
   if (!!kind && kind !== 'event' && kind !== 'error') { probeHit('inject-heuristic', m.id); return true; }
   if (kind !== 'event' && kind !== 'error') return false;
+  // cr-1565：silent 便签即载体（无数据面也成卡——它是注记不是边界）
+  if (m.delivery === 'silent') return true;
   return m.contextContent !== undefined || m.injectBytes !== undefined || m.payload !== undefined;
 }
 
@@ -235,10 +241,24 @@ function isInjectEvent(m: ChatMessage): boolean {
  *  agent_id 透传（cr-765 #6）：注入行自带归属——挂轮按 agent 归属匹配，
  *  而非「当前 cur 是哪个」（群聊/多 agent 会话注入曾被挂到别人的轮上）。 */
 function toInjectCard(m: ChatMessage): InjectCard {
+  // cr-1565：卡 kind——事件行（source.kind 机制词 event/error）取成因词 origin
+  //（timer / job / mechanism…→ 卡语义图标）；非事件行沿用 source.kind（skill /
+  // durable-interaction…专用卡注册键）
+  const kind = m.source?.kind as string | undefined;
+  const cardKind = (kind === 'event' || kind === 'error') ? m.origin : kind;
+  // silent 便签（cr-1565）：事件行无数据面——正文进展开体，标题取首行
+  //（通知全文作标题会把链栏撑开；多行通知首行即摘要）
+  const silentNote = m.delivery === 'silent' && m.contextContent === undefined ? m.content : undefined;
+  const silentLabel = silentNote !== undefined ? (silentNote.split('\n')[0] ?? '').trim() : undefined;
+  const label = silentLabel !== undefined && silentLabel !== ''
+    ? silentLabel
+    : m.content || m.source?.summary || '';
   return {
-    label: m.content || m.source?.summary || '',
-    ...(m.contextContent !== undefined ? { content: m.contextContent } : {}),
-    ...(m.source?.kind !== undefined ? { kind: m.source.kind as string } : {}),
+    label,
+    ...(m.contextContent !== undefined
+      ? { content: m.contextContent }
+      : silentNote !== undefined && silentNote !== silentLabel ? { content: silentNote } : {}),
+    ...(cardKind !== undefined ? { kind: cardKind } : {}),
     ...(m.agent_id ? { agent_id: m.agent_id } : {}),
     ...(m.payload !== undefined ? { payload: m.payload } : {}),
     ...(m.injectBytes !== undefined ? { bytes: m.injectBytes } : {}),
@@ -938,6 +958,9 @@ export interface HistoryRow {
   mergedCount?: number;
   /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（运行时未知键 tolerated——投影扩字段零改动即透传，此处声明词汇） */
   delivered?: boolean | 'final';
+  /** 投递方式 / 成因词（cr-1565——见 ChatMessage.delivery / origin） */
+  delivery?: 'steer' | 'queue' | 'silent';
+  origin?: string;
   /** 以下键 = toHistoryMessages 实际产词（thinking 声明词汇、其余三键 cr-1316 起消费透传） */
   thinking?: string;
   /** 步摘要标记（cr-1511——见 ChatMessage.stepsLazy） */
@@ -1030,6 +1053,9 @@ export function historyRowToChatMessage(
     ...(typeof m.mergedCount === 'number' ? { mergedCount: m.mergedCount } : {}),
     // 投递标记透传（cr-1332）：白名单模式会话的行集判据/终稿标记显示面
     ...(m.delivered !== undefined ? { delivered: m.delivered as ChatMessage['delivered'] } : {}),
+    // 投递方式 + 成因词透传（cr-1565）：事件行渲染归位判据 / 卡语义图标
+    ...(m.delivery !== undefined ? { delivery: m.delivery } : {}),
+    ...(typeof m.origin === 'string' && m.origin ? { origin: m.origin } : {}),
     ...(split.files ? { files: split.files } : {}),
     timestamp: new Date(m.timestamp ?? Date.now()).getTime(),
   };

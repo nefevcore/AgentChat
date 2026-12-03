@@ -73,6 +73,12 @@ export interface LedgerRow {
   /** 行来源词（开放：event/error/skill… 终稿行 = 'run:<id>' 联查键；
    *  段行 = 'segment' / 注入行 = 'inject'——cr-697 settlement 段行物化产物） */
   source?: string;
+  /** 投递方式（cr-1565：事件信封入站 context 行携带——source:'event' 行的
+   *  发信方声明，消费面据 deliveryOf 落值；旧行缺席 = queue 语义）。与 source
+   *  正交：source 是行类别词，delivery 是「这封信以什么形态进入会话」
+   *  （steer 并入 / queue 排队 / silent 便签）——前端渲染归位判据（分隔行 ⟺
+   *  事件行且 delivery≠silent）。 */
+  delivery?: 'steer' | 'queue' | 'silent';
   /**
    * run 成因（cr-1238 B5）：run 行（run-end/步级）携带的机制维度——
    * viewer/timer/archive/subagent/bench/goal/job/interaction/mechanism。

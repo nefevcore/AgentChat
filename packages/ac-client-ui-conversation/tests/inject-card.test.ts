@@ -131,6 +131,63 @@ describe('buildTurns：注入行挂轮（数据层）', () => {
   });
 });
 
+// ── cr-1565：delivery 矩阵渲染归位——分隔行 ⟺ 事件行且 delivery≠silent ──
+describe('cr-1565 事件行 delivery 矩阵', () => {
+  const ev = (id: string, ts: number, content: string, extra: Record<string, unknown> = {}) =>
+    ({ id, role: 'event', content, agent_id: 'system', timestamp: ts, source: { kind: 'event' }, ...extra } as never);
+
+  it('steer / queue / 存量（无 delivery）事件行维持分隔轮（轮边界）', () => {
+    for (const d of ['steer', 'queue', undefined]) {
+      const turns = buildTurns([stepMsg('s1', 1000), ev('t1', 1500, '定时触发', d !== undefined ? { delivery: d } : {}), stepMsg('s2', 2000)]);
+      const sep = turns.find((t) => t.final?.role === 'event');
+      expect(sep, 'delivery=' + String(d)).toBeTruthy();
+      expect(turns.find((t) => t.injects?.length)).toBeUndefined();
+    }
+  });
+
+  it('silent 便签不拆轮：挂进在场轮（首行作标题、全文进展开体、kind = origin）', () => {
+    const turns = buildTurns([
+      stepMsg('s1', 1000),
+      ev('n1', 1500, '[群聊提示] 上一轮未调用 send_group\n第二行细节', { delivery: 'silent', origin: 'mechanism' }),
+      stepMsg('s2', 2000),
+    ]);
+    expect(turns.length).toBe(1); // 不拆轮
+    const cards = turns[0]?.injects ?? [];
+    expect(cards.length).toBe(1);
+    const card = cards[0];
+    expect(card?.afterStep).toBe(1);
+    expect(card?.label).toBe('[群聊提示] 上一轮未调用 send_group');
+    expect(card?.content).toBe('[群聊提示] 上一轮未调用 send_group\n第二行细节');
+    expect(card?.kind).toBe('mechanism');
+  });
+
+  it('silent 便签收束后到达 → 挂前轮链尾；单行便签标题即正文、无展开体', () => {
+    const turns = buildTurns([
+      stepMsg('s1', 1000),
+      { id: 'f1', role: 'agent', content: '终稿', thinking: '', agent_id: 'a', timestamp: 1200, toolCalls: [] } as never,
+      ev('n1', 1500, '会话设置已变更', { delivery: 'silent', origin: 'mechanism' }),
+    ]);
+    expect(turns.length).toBe(1);
+    const card = (turns[0]?.injects ?? [])[0];
+    expect(card?.afterStep).toBe(2);
+    expect(card?.label).toBe('会话设置已变更');
+    expect(card?.content).toBeUndefined();
+  });
+
+  it('历史路径：toHistoryMessages 透传 delivery/origin，silent 行同判定', () => {
+    const rows = [
+      { role: 'context', source: 'event', delivery: 'silent', origin: 'timer', content: '到期提醒', agent_id: 'a', message_id: 'e1', timestamp: new Date(1000).toISOString(), seq: 1 },
+      { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '任务完成', agent_id: 'a', message_id: 'e2', timestamp: new Date(2000).toISOString(), seq: 2 },
+    ];
+    const out = toHistoryMessages(rows as never, 'a~user');
+    expect(out.find((m) => m.role === 'event' && m.delivery === 'silent')).toMatchObject({ origin: 'timer' });
+    const turns = buildTurns([...out, stepMsg('s1', 3000)]);
+    // silent 挂轮成卡；steer 行是轮边界（分隔）
+    expect(turns.find((t) => t.final?.role === 'event')?.final?.content).toBe('任务完成');
+    expect((turns.find((t) => t.injects?.length)?.injects ?? [])[0]).toMatchObject({ label: '到期提醒', kind: 'timer' });
+  });
+});
+
 describe('useTurnDisplayItems：降级轮 → 独立卡 item', () => {
   it('system 空轮 injects 逐卡转独立 item', () => {
     const turns = buildTurns([injMsg('c1', 1000, INJ_BODY)]);

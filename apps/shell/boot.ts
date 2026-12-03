@@ -1231,7 +1231,7 @@ export async function bootShell(
   ctx.on('session/context-injected', (
     conversationId: string,
     agent: string | undefined,
-    meta: { source: string; injectionId?: string; run?: string; label?: string } | undefined,
+    meta: { source: string; injectionId?: string; run?: string; label?: string; origin?: string; delivery?: string } | undefined,
   ) => {
     if (conversationId === '' || meta === undefined) return;
     emitStreamFrame({
@@ -1239,6 +1239,9 @@ export async function bootShell(
       kind: 'context-injected',
       source: meta.source,
       ...(meta.label !== undefined ? { label: meta.label } : {}),
+      // cr-1565：成因词 + 投递方式随帧（事件行注入卡的 kind / silent 便签判定）
+      ...(meta.origin !== undefined ? { origin: meta.origin } : {}),
+      ...(meta.delivery !== undefined ? { delivery: meta.delivery } : {}),
       ...(meta.injectionId !== undefined ? { injectionId: meta.injectionId } : {}),
       // run 键随帧（cr-1285 P3-4）：直播注入卡 run 归口挂靠——与刷新投影行同键
       ...(meta.run !== undefined ? { run: meta.run } : {}),

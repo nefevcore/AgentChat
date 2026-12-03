@@ -211,6 +211,8 @@ export class LedgerService extends Service {
         this.ctx.emit('session/context-injected', conversationId, agent, {
           source: c.meta.injectSource,
           injectionId,
+          // cr-1565：投递方式随帧——steer 忙路径注入在卡位（前端 delivery 判定源）
+          delivery: 'steer',
           ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
           bytes: content.length,
           ...(c.meta.payload !== undefined ? { payload: c.meta.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } } : {}),

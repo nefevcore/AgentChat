@@ -137,6 +137,12 @@ export interface ChatMessage {
   agent_id?: string;
   /** 事件/入站消息来源元数据（event 分隔符渲染用） */
   source?: MessageSource;
+  /** 投递方式（cr-1565：事件行携带——渲染归位判据：分隔行 ⟺ 事件行且
+   *  delivery≠silent；steer/queue 行是轮边界，silent 便签挂轮成卡） */
+  delivery?: 'steer' | 'queue' | 'silent';
+  /** run 成因词（cr-1565：事件行携带——卡语义图标源；历史行自 PSessionRecord
+   *  透传，直播行由 context-injected 帧携带） */
+  origin?: string;
   toolCalls?: ToolCall[];
   toolName?: string;
   tool_call_id?: string;

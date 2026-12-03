@@ -510,7 +510,20 @@ export class ConversationService extends Service {
     const queued = plan.action === 'queue';
     if (plan.action !== 'steer' && !queued
       && (opts.recovered !== true || !ledger.hasInboundRow(uuid, env.requestId))) {
-      await ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), this.inboundRowOf(env, text));
+      const row = this.inboundRowOf(env, text);
+      await ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), row);
+      // cr-1565：silent 便签直播可见——不开 run 无收束重拉驱动，落账即发
+      // context-injected（injectionId = requestId：事件行 message_id 同键，
+      // 刷新投影行与直播行同锚去重——recordContext 同款模式）。delivery 随帧
+      // 让前端走注入卡通道（而非分隔行）。
+      if (row.delivery === 'silent') {
+        // label = 首行（直播卡标题；全文由延迟重拉的权威行 contextContent 承载——
+        // 瘦身纪律：正文不随帧广播）
+        this.ctx.emit('session/context-injected', uuid, this.agentId, {
+          source: 'event', origin: env.origin, delivery: 'silent', injectionId: env.requestId, bytes: text.length,
+          label: (text.split('\n')[0] ?? '').trim(),
+        });
+      }
     }
     if (queued) {
       this.emitQueueChanged(uuid);
@@ -862,6 +875,9 @@ export class ConversationService extends Service {
         agent_id: this.agentId,
         requestId: env.requestId,
         uuid,
+        // cr-1565：与对端入站行同形——delivery/origin 随行（出站回显同判据）
+        origin: env.origin,
+        delivery: deliveryOf(env),
         timestamp: new Date(env.sentAt!).toISOString(),
       });
       return { kind: 'sent', handle };
@@ -987,11 +1003,17 @@ export class ConversationService extends Service {
       const handle = this.steerHandle(uuid);
       // cr-1278：插话携带的附件随 LlmMessage 进模型（回放由 inject 消费点落账承接）
       const steerAttachments = this.attachmentsOf(env);
+      // cr-1565：事件信封 steer 并入——injectSource = origin 词（timer / job /
+      // mechanism…），落账 inject 行与直播注入卡据此成卡（此前缺省落 'steer'，
+      // 卡标题退化成通知全文）；话语信封（用户插话 / agent 委托）维持缺省词。
+      const eventMeta = isEventEnvelope(env)
+        ? { injectSource: env.origin }
+        : undefined;
       const injected = this.ctx.agentLoop.steer(handle, {
         role: 'user',
         content: this.textOf(env),
         ...(steerAttachments !== undefined ? { attachments: steerAttachments } : {}),
-      }, { ...this.senderMetaOf(env), requestId: env.requestId });
+      }, { ...this.senderMetaOf(env), requestId: env.requestId }, eventMeta);
       if (injected) {
         // cr-1251：落账归 ac-ledger（消费点统一落账——loop/inject-consumed）；
         // 壳侧只登记 inbox durable。崩溃安全：不进机器队列（收束链跑不消费）；
@@ -1818,15 +1840,17 @@ export class ConversationService extends Service {
   private inboundRowOf(
     env: AnyEnvelope,
     text: string,
-  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: string } {
+  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: string } {
     // 事件信封（cr-1520）：恒机制行——没有说话人，context 行无归属位
     // cr-1278：入站附件旁路（白名单窄化单源）——随行落账，回放还原（cr-1520：
     // context 行同样携带——事件信封的附件经 fold 回放投到 user 位）
+    // cr-1565：delivery + origin 随行落账——前端渲染归位判据（分隔行 ⟺ 事件行
+    // 且 delivery≠silent；silent 便签挂轮成卡）+ 卡语义图标（origin 词）。
     const attachments = this.attachmentsOf(env);
     if (isEventEnvelope(env)) {
       const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
         ? new Date(env.sentAt).toISOString() : undefined;
-      return { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) };
+      return { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, origin: env.origin, delivery: deliveryOf(env), ...(attachments !== undefined ? { attachments } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) };
     }
     // cr-1332：notice 转投通知（回执合成文本——非用户消息本体）不打标，
     // 白名单对齐 cr-1331「剔转发副本」语义
@@ -2115,6 +2139,7 @@ export class ConversationService extends Service {
       await this.ctx.ledger.deliverRow(sid, [this.agentId], 'user', {
         role: 'context',
         source: 'event',
+        delivery: 'silent',
         label: '会话设置变更',
         content: d.notices.join('\n'),
         agent_id: this.agentId,

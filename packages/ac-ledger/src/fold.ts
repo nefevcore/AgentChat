@@ -463,6 +463,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         timestamp: c.timestamp, run: c.run, ...(c.seq !== undefined ? { seq: c.seq } : {}),
         // cr-1332：error 红条随终稿同门控打标透传（白名单模式失败须可见）
         ...(c.delivered !== undefined ? { delivered: c.delivered } : {}),
+        ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
+        ...(c.origin !== undefined ? { origin: c.origin } : {}),
       });
     }
   }
@@ -473,6 +475,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       role: 'context', content: c.content,
       label: c.label ?? c.source, source: c.source,
       message_id: c.messageId, timestamp: c.timestamp,
+      ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
+      ...(c.origin !== undefined ? { origin: c.origin } : {}),
       // cr-1132:viewer 域（agents/user）恒值归属归一为无归属——v1 存量
       // 直落行的 agent_id='user' 是落账恒值不承载归属语义,前端曾当真实
       // 归属参与挂轮判定(实锤失败链)。落盘不动,读侧归一。
@@ -492,6 +496,9 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         role: 'event', agent_id: c.agentId, content: c.content, message_id: c.messageId,
         timestamp: c.timestamp, source: 'event', ...(c.requestId !== undefined ? { requestId: c.requestId } : {}),
         ...(c.seq !== undefined ? { seq: c.seq } : {}),
+        // cr-1565：delivery/origin 透传——前端渲染归位判据（silent 便签成卡）+ 卡语义
+        ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
+        ...(c.origin !== undefined ? { origin: c.origin } : {}),
       });
     }
   }
@@ -540,7 +547,9 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       next = r.message_id;
       continue;
     }
-    if (r.role === 'context' && r.run === undefined && next !== undefined) r.anchor = next;
+    // cr-1565：silent 便签（事件行 delivery:'silent'——不开 run，关于刚收束/在途
+    // run 的便签）同直落卡参与锚定
+    if ((r.role === 'context' || (r.role === 'event' && r.delivery === 'silent')) && r.run === undefined && next !== undefined) r.anchor = next;
   }
   // 前向回落：尾部直落卡（其后无任何 agent 发言行）锚向前向最近 agent 行
   let prev: string | undefined;
@@ -550,7 +559,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       prev = r.message_id;
       continue;
     }
-    if (r.role === 'context' && r.run === undefined && r.anchor === undefined && prev !== undefined) r.anchor = prev;
+    if ((r.role === 'context' || (r.role === 'event' && r.delivery === 'silent')) && r.run === undefined && r.anchor === undefined && prev !== undefined) r.anchor = prev;
   }
   if (opts.steps === 'summary') return merged.map(summaryRow);
   return opts.view === 'lite' ? merged.map(liteRow) : merged;

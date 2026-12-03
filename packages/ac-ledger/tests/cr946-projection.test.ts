@@ -94,6 +94,31 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
     expect(typeof ev!.timestamp).toBe('string');
   });
 
+  it('cr-1565：事件行 delivery/origin 透传；silent 便签派生锚（挂轮成卡的数据面）', async () => {
+    const conv = 'mech-delivery';
+    await seedRuns(conv);
+    const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+    await w.deliver({ role: 'context', source: 'event', origin: 'mechanism', delivery: 'steer',
+      content: '宿主已重启完成', agent_id: 'alpha', requestId: 'ev-steer', uuid: conv, timestamp: '2026-11-09T10:00:03.000Z' });
+    await w.deliver({ role: 'context', source: 'event', origin: 'mechanism', delivery: 'silent',
+      content: '[群聊提示] 上一轮你输出了文本但没有调用工具 send_group', agent_id: 'alpha', requestId: 'ev-silent', uuid: conv, timestamp: '2026-11-09T10:00:04.000Z' });
+    // 旧行（无 delivery）= queue 语义：delivery 键缺席不补缺省值
+    await w.deliver({ role: 'context', source: 'event', content: '旧行', agent_id: 'alpha', requestId: 'ev-legacy', uuid: conv, timestamp: '2026-11-09T10:00:05.000Z' });
+    const out = assembleSessionView(ROOT, conv);
+    const steer = out.find((r) => r.message_id === 'ev-steer');
+    const silent = out.find((r) => r.message_id === 'ev-silent');
+    const legacy = out.find((r) => r.message_id === 'ev-legacy');
+    expect(steer).toMatchObject({ role: 'event', delivery: 'steer', origin: 'mechanism' });
+    expect(silent).toMatchObject({ role: 'event', delivery: 'silent', origin: 'mechanism' });
+    expect(legacy).toMatchObject({ role: 'event' });
+    expect('delivery' in legacy!).toBe(false);
+    // silent 便签参与锚派生（cr-1132 同款）：其后无 agent 发言行 → 前向回落锚
+    // 到最近 agent 行（rq-b 的 message_id）
+    expect(silent!.anchor).toBe('rq-b');
+    // 非 silent 事件行是轮边界——不派生锚
+    expect(steer!.anchor).toBeUndefined();
+  });
+
   it('cr-1309：legacy speech 落形经归一工具换写后与现行形态同投（迁移判据）', async () => {
     // 归一工具产物词形（normalize-restarted-rows.mjs）与「新写面」用例同一投影路径
     const conv = 'mech-legacy';

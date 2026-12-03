@@ -2266,7 +2266,7 @@ export function createFeedCore(
   /** 机制通知上屏（source='event' 入站——message-received 空闲路径与
    *  steered 忙路径共用）：系统事件行（分隔符渲染），与落盘 role:'event' /
    *  刷新历史同形。群分区同样不进（内容源 = post 行；群历史无 event 行）。 */
-  function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' }, runId?: string): void {
+  function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent'): void {
     // anchor（injectionId）双重职责：消息行去重键 + 未读幂等锚（cr-1139）
     const keys = routeDialog(agent, conversationId, agent);
     if (!keys) return;
@@ -2289,6 +2289,9 @@ export function createFeedCore(
       ...(payload !== undefined ? { payload } : {}),
       // run 归口键（cr-1285 P3-4）：直播注入卡与刷新投影行同键挂靠
       ...(runId !== undefined ? { runId } : {}),
+      // cr-1565：成因词 + 投递方式（事件行注入卡 kind / silent 便签判定）
+      ...(origin !== undefined ? { origin } : {}),
+      ...(delivery !== undefined ? { delivery } : {}),
     });
     touch(dialogId, 'system', content, Date.now());
     bump(dialogId);
@@ -2816,10 +2819,13 @@ export function createFeedCore(
         // toHistoryMessages 的 r.label ?? r.content 同源同形（2026-09-21 前端
         // 反馈：此前 skill 行再拼「已注入技能上下文：」前缀，落账 label 本身
         // 已是完整文案，流式与刷新文本不一致）；label 缺席回落摘要词。
-        const [conversationId, agentId, meta] = args as [string | undefined, string | undefined, { source?: unknown; label?: unknown; injectionId?: unknown; run?: unknown; bytes?: unknown; payload?: unknown } | undefined];
+        const [conversationId, agentId, meta] = args as [string | undefined, string | undefined, { source?: unknown; label?: unknown; injectionId?: unknown; run?: unknown; bytes?: unknown; payload?: unknown; origin?: unknown; delivery?: unknown } | undefined];
         if (!conversationId) return;
         const source = typeof meta?.source === 'string' ? meta.source : '';
         const label = typeof meta?.label === 'string' && meta.label ? meta.label : '';
+        // cr-1565：成因词 + 投递方式（silent 便签 / steer 忙路径事件的卡 kind）
+        const frameOrigin = typeof meta?.origin === 'string' && meta.origin ? meta.origin : undefined;
+        const frameDelivery = meta?.delivery === 'steer' || meta?.delivery === 'queue' || meta?.delivery === 'silent' ? meta.delivery : undefined;
         // 轻量 meta（cr-765 #4/#5）：bytes = 载入态显示；payload = 问答卡数据面
         const injectBytes = typeof meta?.bytes === 'number' && meta.bytes > 0 ? meta.bytes : undefined;
         const payload = (meta?.payload && typeof meta.payload === 'object' ? meta.payload : undefined) as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } | undefined;
@@ -2837,7 +2843,7 @@ export function createFeedCore(
         // cr-1336：IM 档不建注入卡（服务端 im 投影剔 context 行——直播建行
         // 会在收束重拉后闪没）；「正在整理」态照常点亮（下方逻辑不受此门影响）。
         const imView = viewOf((routeDialog(frameAgentId(agentId), conversationId) ?? { dialogId: '' as DialogId }).dialogId);
-        if (imView !== 'im') showEventNotice(frameAgentId(agentId), conversationId, text, anchor, source || undefined, injectBytes, payload, injectRun);
+        if (imView !== 'im') showEventNotice(frameAgentId(agentId), conversationId, text, anchor, source || undefined, injectBytes, payload, injectRun, frameOrigin, frameDelivery);
         // 注入落账即调度延迟重拉（500ms，cr-767）：权威行带 contextContent，与
         // 直播行同锚合并（吸收语义）后卡片即可展开。与 settlement 重拉共用同一
         // 函数（指纹短路 + requestId 守卫天然幂等，不产生风暴）。

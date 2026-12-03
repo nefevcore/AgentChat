@@ -376,6 +376,10 @@ zstd 帧串接/硬链接原子发布（Windows 主场，tmp+rename 已够）；c
 > `lane` + `placement` 两轴与防自激预算 `budget`（后者名存实亡——真实靴带 = replyTargetOf 自回环
 > 判定 + completion 标记 + 引导文案）。事件 busy 缺省由 steer 改 queue（timer / job / goal 等独立轮排队，
 > 不再被当轮消化——修正非回归）。实施计划：platform/envelope-delivery-plan.md。
+> **渲染归位（cr-1565，2026-12-03）**：事件行在前端的结构位置由 delivery 决定——steer / queue 是唤起，
+> 行 = 轮首，投为**事件分隔行**（轮边界如实）；silent 是便签，**挂轮成卡**不拆轮。事件入站 context 行随行落账
+> `delivery` + `origin`（出站回显行同形）；steer 忙路径注入的 journal inject 行 `injectSource = origin`（卡 kind）。
+> 矩阵与杠杆见 platform/envelope-delivery-plan.md §1.4。
 > 判别 = `origin` 在场且 `sender` 缺席（`isEventEnvelope` 单源）。消费面（壳 `receiveEnvelope`）
 > 按类型分流：事件落 context+event 行（无说话人）、`source='event'` + `origin` 直通 `LoopRunRequest`、
 > inbox 恒 durable、名册 `[agentId, to]`。此前机制信往 `sender` 塞词（host / event / 凑对端 / 凑 target）

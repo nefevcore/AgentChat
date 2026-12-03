@@ -72,6 +72,11 @@ export interface ContextEvent {
   /** 入站附件（cr-1520：事件信封落 context 行——附件旁路随行，回放还原到 user 位；
    *  此前只有发言行携带，inbound 判定投递从 sender:'event' 发言行迁事件行后不丢） */
   attachments?: LedgerAttachment[];
+  /** 投递方式（cr-1565：事件信封入站 context 行携带——前端渲染归位判据，
+   *  见 LedgerRow.delivery） */
+  delivery?: 'steer' | 'queue' | 'silent';
+  /** run 成因词（cr-1565：事件信封入站行携带——前端卡语义图标源；见 LedgerRow.origin） */
+  origin?: string;
 }
 
 /** 步内相位事件族（v2 step/*；ts = epoch ms；步末计量随步内末相位行
@@ -216,7 +221,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'message':
       return { kind: 'speech', role: 'agent', agentId: String(row.agent_id ?? ''), domain: '', content: String(row.content ?? ''), messageId: String(row.message_id ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...attachOf(row.attachments), timestamp: String(row.timestamp ?? ''), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(typeof row.source === 'string' && row.source.startsWith('run:') ? { sourceRun: row.source.slice(4) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}) };
     case 'context':
-      return { kind: 'context', agentId: String(row.agent_id ?? ''), source: String(row.source ?? ''), content: String(row.content ?? ''), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), messageId: String(row.message_id ?? ''), timestamp: String(row.timestamp ?? ''), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ...attachOf(row.attachments) };
+      return { kind: 'context', agentId: String(row.agent_id ?? ''), source: String(row.source ?? ''), content: String(row.content ?? ''), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), messageId: String(row.message_id ?? ''), timestamp: String(row.timestamp ?? ''), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ...attachOf(row.attachments), ...(typeof row.delivery === 'string' ? { delivery: row.delivery as 'steer' | 'queue' | 'silent' } : {}), ...(typeof row.origin === 'string' ? { origin: row.origin } : {}) };
     case 'step/reasoning':
     case 'step/content':
       return { kind: row.type === 'step/reasoning' ? 'reasoning' : 'content', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), text: String(row.text ?? ''), ...(row.reasoningMs !== undefined ? { reasoningMs: Number(row.reasoningMs) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
@@ -298,7 +303,7 @@ export function domainFactsOf(
     }
     // v1 role 判别行
     if (r.role === 'context') {
-      out.contexts.push({ kind: 'context', agentId: r.agent_id, domain, source: r.source ?? '', content: r.content, ...(r.label !== undefined ? { label: r.label } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ...(r.run !== undefined ? { run: r.run } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.injectSource !== undefined ? { injectSource: r.injectSource } : {}), messageId: r.message_id, timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments !== undefined ? { attachments: r.attachments } : {}) });
+      out.contexts.push({ kind: 'context', agentId: r.agent_id, domain, source: r.source ?? '', content: r.content, ...(r.label !== undefined ? { label: r.label } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ...(r.run !== undefined ? { run: r.run } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.injectSource !== undefined ? { injectSource: r.injectSource } : {}), messageId: r.message_id, timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments !== undefined ? { attachments: r.attachments } : {}), ...(r.delivery !== undefined ? { delivery: r.delivery } : {}), ...(r.origin !== undefined ? { origin: r.origin } : {}) });
       continue;
     }
     // v1 发言行（role 判别仅 agent/context 两值——context 已分流）

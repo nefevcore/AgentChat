@@ -62,6 +62,12 @@ export interface ViewRow {
   /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并
    *  消费下一次 run 消费 N 条排队信；仅 N≥2 投影）。读侧派生，不另落盘。 */
   mergedCount?: number;
+  /** 投递方式（cr-1565：事件信封 context/error 行透传——前端渲染归位判据：
+   *  分隔行 ⟺ 事件行且 delivery≠silent；旧行缺席 = queue 语义） */
+  delivery?: 'steer' | 'queue' | 'silent';
+  /** run 成因词（cr-1565：事件信封入站行携带——卡语义图标源；词表 =
+   *  ac-agent-loop RunOrigin，开放 string） */
+  origin?: string;
 }
 import * as path from 'node:path';
 import { conversationDirs } from './manage.ts';

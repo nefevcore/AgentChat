@@ -27,6 +27,14 @@ const INJECT_ICONS: Record<string, string> = {
   'ask-question': 'help-circle', // 向用户提问（发起）
   'durable-interaction': 'messages-square', // 用户答复/交互回执
   event: 'info',                 // 机制通知
+  // cr-1565：事件行卡 kind = 成因词（RunOrigin——steer 忙路径注入 / silent 便签）；
+  // 词表开放，未列词落 injectIcon 兜底 puzzle
+  timer: 'alarm-clock',          // 定时唤醒
+  job: 'loader-circle',          // 后台任务回执
+  archive: 'file-archive',       // 归档整理
+  dream: 'file-archive',         // dream 整理（维护指令同族）
+  interaction: 'messages-square', // 交互回投
+  mechanism: 'refresh-cw',       // 重启/环境机制通知
   error: 'alert-circle',         // 错误语义
 };
 const injectIcon = (kind?: string) => (kind && INJECT_ICONS[kind]) || 'puzzle';

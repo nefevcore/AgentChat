@@ -2542,6 +2542,12 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       const note = rows.find((r) => r.requestId === 'ev-q')!;
       expect(note).toMatchObject({ role: 'context', source: 'event', content: '任务完成回投' });
+      // cr-1565：事件行携带投递方式 + 成因词（前端渲染归位判据 / 卡语义）
+      expect(note).toMatchObject({ delivery: 'queue', origin: 'job' });
+      // cr-1565：steer 忙路径注入落账的 journal inject 行——injectSource = origin 词
+      //（此前缺省 'steer'，注入卡 kind 退化）
+      const steered = rows.find((l) => l.type === 'inject' && l.requestId === 'ev-s');
+      expect(steered).toMatchObject({ injectSource: 'job', run: 'run-m1' });
       // 消费点真序（cr-1119）：事件行晚于占门 run 终稿
       expect(rows.indexOf(note)).toBeGreaterThan(rows.findIndex((r) => r.role === 'agent' && r.run === 'run-m1'));
       // 链跑续跑轮终稿照常，且零回信行

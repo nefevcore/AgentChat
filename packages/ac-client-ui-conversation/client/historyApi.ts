@@ -64,6 +64,11 @@ export interface PSessionRecord {
   /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（服务端
    *  fold 透传——白名单模式会话的行身份观察面；存量行缺席） */
   delivered?: boolean | 'final';
+  /** 投递方式（cr-1565：事件信封入站行携带——渲染归位判据：分隔行 ⟺ 事件行
+   *  且 delivery≠silent；silent 便签挂轮成卡。存量行缺席 = queue 语义） */
+  delivery?: 'steer' | 'queue' | 'silent';
+  /** run 成因词（cr-1565：事件行携带——卡语义图标源；词表 = RunOrigin 开放 string） */
+  origin?: string;
 }
 
 interface PSessionStep {
@@ -301,6 +306,9 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
       agent_id: r.agent_id ?? 'system',
       message_id: r.message_id,
       timestamp: r.timestamp,
+      // cr-1565：投递方式 + 成因词透传（silent 便签卡片化判据 / 卡语义图标）
+      ...(r.delivery !== undefined ? { delivery: r.delivery } : {}),
+      ...(r.origin !== undefined ? { origin: r.origin } : {}),
       ...(hasDataPlane ? { contextContent: r.content } : {}),
       ...(hasDataPlane && r.payload !== undefined ? { payload: r.payload } : {}),
       ...(typeof r.bytes === 'number' ? { injectBytes: r.bytes } : {}),

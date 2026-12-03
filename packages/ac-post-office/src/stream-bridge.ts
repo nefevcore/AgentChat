@@ -163,6 +163,9 @@ export function streamFrameToFrontend(
             source: frame.source,
             ...(frame.injectionId !== undefined ? { injectionId: frame.injectionId } : {}),
             ...(frame.label !== undefined ? { label: frame.label } : {}),
+            // cr-1565：成因词 + 投递方式透传（前端注入卡 kind / silent 便签判定）
+            ...(frame.origin !== undefined ? { origin: frame.origin } : {}),
+            ...(frame.delivery !== undefined ? { delivery: frame.delivery } : {}),
             ...(frame.run !== undefined ? { run: frame.run } : {}),
           },
         ],
