@@ -175,6 +175,9 @@ export interface LoopInterruptReason {
 export interface InjectMeta {
   /** 注入来源词（落账行 injectSource / UI 卡片 kind——开放词汇） */
   injectSource: string;
+  /** 事件成因词（cr-1579：事件信封 steer 并入时随行——落账行/直播帧 origin，
+   *  与 injectSource='event' 配套：事件行判据是 source='event' + origin 词） */
+  origin?: string;
   /** 人读文案（直播卡与刷新历史同源） */
   label?: string;
   /** 注入身份键（缺席由 loop 铸造——直播帧与落盘行同锚） */

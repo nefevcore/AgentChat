@@ -1028,8 +1028,11 @@ export class ConversationService extends Service {
       // cr-1565：事件信封 steer 并入——injectSource = origin 词（timer / job /
       // mechanism…），落账 inject 行与直播注入卡据此成卡（此前缺省落 'steer'，
       // 卡标题退化成通知全文）；话语信封（用户插话 / agent 委托）维持缺省词。
+      // cr-1579：事件信封 steer 并入 → injectSource 用**通道词 'event'**、成因词走
+      // origin（cr-1565 原先把 origin 词塞进 injectSource，前端事件行判据 source='event'
+      // 永远不成立 → 事件行渲染成未知注入卡；subagent 回执实测）。
       const eventMeta = isEventEnvelope(env)
-        ? { injectSource: env.origin }
+        ? { injectSource: 'event', origin: env.origin }
         : undefined;
       const injected = this.ctx.agentLoop.steer(handle, {
         role: 'user',

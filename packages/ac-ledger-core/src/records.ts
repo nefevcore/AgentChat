@@ -256,6 +256,9 @@ export interface JournalInject {
   injectionId?: string;
   /** 注入来源决策词（cr-707：物化行 injectSource 取源——UI 注入卡 kind） */
   injectSource?: string;
+  /** 事件成因词（cr-1579：事件信封 steer 并入——injectSource='event' 的配套词；
+   *  物化行 origin 取源，前端事件行判定与卡图标） */
+  origin?: string;
   /** 注入行 UI 文案（cr-707：物化行 label 取源——正文对卡片标题过长） */
   label?: string;
   /** 结构化载荷（cr-765 #4 问答卡；cr-1107 泛化为公共数据面——键域随

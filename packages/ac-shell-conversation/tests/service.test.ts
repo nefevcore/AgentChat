@@ -545,7 +545,8 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // 注入行恰一份：journal inject（injectSource = origin 词）挂占门 run；无独立续跑 run
       const noticeRows = rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9');
       expect(noticeRows).toHaveLength(1);
-      expect(noticeRows[0]).toMatchObject({ type: 'inject', injectSource: 'subagent', run: 'run-m1' });
+      // cr-1579：事件行词汇统一——injectSource = 通道词 'event'，成因词走 origin
+      expect(noticeRows[0]).toMatchObject({ type: 'inject', injectSource: 'event', origin: 'subagent', run: 'run-m1' });
       expect(noticeRows[0]?.content).toContain('mid-run 结果正文');
       expect(rows.some((r) => r.run === 'run-subagent-done-reply-sub-9')).toBe(false);
       // 占门 run 的模型上下文吸入了回执（steer 注入即可见）——只跑了一轮
@@ -2551,7 +2552,8 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       // cr-1565：steer 忙路径注入落账的 journal inject 行——injectSource = origin 词
       //（此前缺省 'steer'，注入卡 kind 退化）
       const steered = rows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'ev-s');
-      expect(steered).toMatchObject({ injectSource: 'job', run: 'run-m1' });
+      // cr-1579：事件行词汇统一——injectSource = 'event'，成因词走 origin
+      expect(steered).toMatchObject({ injectSource: 'event', origin: 'job', run: 'run-m1' });
       // 消费点真序（cr-1119）：事件行晚于占门 run 终稿
       expect(rows.indexOf(note)).toBeGreaterThan(rows.findIndex((r) => r.role === 'agent' && r.run === 'run-m1'));
       // 链跑续跑轮终稿照常，且零回信行
@@ -2977,8 +2979,8 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await first;
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
-      // journal inject 行（injectSource = origin 词）挂占门 run；始终无独立续跑 run
-      expect(initRows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'subagent-done-t1578')).toMatchObject({ injectSource: 'subagent', run: 'run-m0' });
+      // journal inject 行（cr-1579：injectSource='event' + origin 词）挂占门 run；始终无独立续跑 run
+      expect(initRows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'subagent-done-t1578')).toMatchObject({ injectSource: 'event', origin: 'subagent', run: 'run-m0' });
       expect(started.some((id) => id === 'run-subagent-done-t1578')).toBe(false);
       // run 数 = 2（发起会话占门轮 run-m0 + 任务轮 run-t1578），回执没多开一轮；
       // 流调用数不等于 run 数——占门轮吸收 steer 注入后多跑一步是预期行为

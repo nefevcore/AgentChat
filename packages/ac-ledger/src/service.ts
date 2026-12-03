@@ -199,7 +199,7 @@ export class LedgerService extends Service {
       agent: string | undefined,
       conversationId: string | undefined,
       runId: string | undefined,
-      consumed: Array<{ message: { content?: unknown; attachments?: unknown }; meta: { injectSource: string; injectionId?: string; label?: string; payload?: unknown; requestId?: string; replay?: string }; sender?: unknown }>,
+      consumed: Array<{ message: { content?: unknown; attachments?: unknown }; meta: { injectSource: string; origin?: string; injectionId?: string; label?: string; payload?: unknown; requestId?: string; replay?: string }; sender?: unknown }>,
     ) => {
       if (agent !== this.agentId || conversationId === undefined || runId === undefined) return;
       for (const c of consumed) {
@@ -209,10 +209,15 @@ export class LedgerService extends Service {
         const userParticipation = isUserParticipationInject({ injectSource: c.meta.injectSource, sender: c.sender, payload: c.meta.payload });
         // 直播帧事件（cr-625 语义归位——落账方发射）：壳侧 ws 旁带转发前端注入卡。
         this.ctx.emit('session/context-injected', conversationId, agent, {
-          source: c.meta.injectSource,
+          // cr-1579：事件信封 steer 并入（origin 在场）= 事件行——source 统一 'event'，
+          // 成因词 origin 随帧（前端 cardKind = origin → 事件行图标）。此前 source 直接
+          // 取 injectSource，而 driveRun 把事件信封的 injectSource 设成 origin 词，
+          // 前端判不出事件行 → subagent 回执渲染成未知注入卡。
+          source: c.meta.origin !== undefined ? 'event' : c.meta.injectSource,
           injectionId,
           // cr-1565：投递方式随帧——steer 忙路径注入在卡位（前端 delivery 判定源）
           delivery: 'steer',
+          ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
           ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
           bytes: content.length,
           ...(c.meta.payload !== undefined ? { payload: c.meta.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } } : {}),
@@ -225,6 +230,8 @@ export class LedgerService extends Service {
           ...(attachments !== undefined ? { attachments } : {}),
           ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
           ...(c.meta.payload !== undefined ? { payload: c.meta.payload as JournalInject['payload'] } : {}),
+          // cr-1579：事件成因词随 inject 行落盘（刷新路径事件行判定 + 图标）
+          ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
           ...(userParticipation ? { delivered: true as const } : {}),
         }).catch(() => { /* 落账失败不阻断（直播帧已发）——fail-soft 与既有 recordContext 口径一致 */ });
       }
@@ -479,7 +486,7 @@ export class LedgerService extends Service {
     run: string,
     content: string,
     requestId?: string,
-    extra?: { injectionId?: string; injectSource?: string; label?: string; payload?: JournalInject['payload']; attachments?: LedgerAttachment[]; delivered?: true; ts?: number },
+    extra?: { injectionId?: string; injectSource?: string; origin?: string; label?: string; payload?: JournalInject['payload']; attachments?: LedgerAttachment[]; delivered?: true; ts?: number },
   ): Promise<void> {
     if (run === '') return;
     await this.writerFor(uuid, [this.agentId], 'user').appendEvents([{
@@ -490,6 +497,7 @@ export class LedgerService extends Service {
       ...(extra?.attachments !== undefined ? { attachments: extra.attachments } : {}),
       ...(extra?.injectionId !== undefined ? { injectionId: extra.injectionId } : {}),
       ...(extra?.injectSource !== undefined ? { injectSource: extra.injectSource } : {}),
+      ...(extra?.origin !== undefined ? { origin: extra.origin } : {}),
       ...(extra?.label !== undefined ? { label: extra.label } : {}),
       ...(extra?.payload !== undefined ? { payload: extra.payload } : {}),
       ...(extra?.delivered === true ? { delivered: true } : {}),

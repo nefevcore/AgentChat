@@ -342,6 +342,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         ...(ev.payload !== undefined ? { payload: ev.payload } : {}),
         bytes: ev.content.length, // cr-1109:bytes 投影派生
         source: ev.injectSource ?? 'inject',
+        // cr-1579：事件成因词透传（刷新路径事件行判定 + 卡图标，与直播帧同形）
+        ...(ev.origin !== undefined ? { origin: ev.origin } : {}),
         message_id: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0),
         timestamp: new Date(ev.ts || Date.now()).toISOString(),
         agent_id: rf.domain,

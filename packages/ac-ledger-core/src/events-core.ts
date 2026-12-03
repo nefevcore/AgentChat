@@ -107,6 +107,9 @@ export interface InjectEvent {
   requestId?: string;
   injectionId?: string;
   injectSource?: string;
+  /** 事件成因词（cr-1579：事件信封 steer 并入——injectSource='event' 的配套词；
+   *  刷新路径事件行判定与卡图标） */
+  origin?: string;
   label?: string;
   payload?: unknown;
   /** 多模态附件引用（cr-1278：busy-steer 插话携带的图——消费点落账、回放还原） */

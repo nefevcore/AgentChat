@@ -528,6 +528,8 @@ export class AgentLoopService extends Service {
               message: s.message,
               meta: {
                 injectSource: s.injectMeta?.injectSource ?? s.source ?? 'steer',
+                // cr-1579：事件成因词随行（事件信封 steer 并入——前端事件行判定与图标源）
+                ...(s.injectMeta?.origin !== undefined ? { origin: s.injectMeta.origin } : {}),
                 ...(s.injectMeta?.injectionId !== undefined ? { injectionId: s.injectMeta.injectionId } : {}),
                 ...(s.injectMeta?.label !== undefined ? { label: s.injectMeta.label } : {}),
                 ...(s.injectMeta?.payload !== undefined ? { payload: s.injectMeta.payload } : {}),

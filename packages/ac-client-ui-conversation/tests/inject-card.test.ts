@@ -184,11 +184,26 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
     const out = toHistoryMessages(rows as never, 'a~user');
     expect(out.find((m) => m.role === 'event' && m.delivery === 'silent')).toMatchObject({ origin: 'timer' });
     expect(out.find((m) => m.message_id === 'e3')).toMatchObject({ role: 'event', origin: 'subagent', delivery: 'steer' });
-    const turns = buildTurns([...out, stepMsg('s1', 3000)]);
+    // toHistoryMessages 输出（HistoryRow）是 buildTurns 的合法输入（生产码同链）——
+    // 两侧 id/message_id 命名差异是既存类型摩擦，测试面按实际契约断言
+    const turns = buildTurns([...out, stepMsg('s1', 3000)] as never);
     // silent 挂轮成卡；steer 行是轮边界（分隔）——job 与 subagent 回执同渲染位
     expect(turns.find((t) => t.final?.role === 'event')?.final?.content).toBe('任务完成');
     expect(turns.some((t) => t.final?.role === 'event' && t.final.content.includes('[子 Agent x 完成]'))).toBe(true);
     expect((turns.find((t) => t.injects?.length)?.injects ?? [])[0]).toMatchObject({ label: '到期提醒', kind: 'timer' });
+  });
+
+  // cr-1579：steer 事件行的直播帧词汇（source='event' + origin 词）——卡 kind 取 origin，
+  // 非事件行（source=注入决策词如 skill）仍取 source 自身；两路不得互相污染。
+  it('cr-1579：事件行卡 kind 取 origin（subagent 图标可达），注入决策词行取 source', () => {
+    const msgs = toHistoryMessages([
+      { role: 'context', source: 'event', delivery: 'silent', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'i1', timestamp: new Date(1000).toISOString(), seq: 1 },
+      { role: 'context', source: 'skill', content: '技能正文', agent_id: 'a', message_id: 'i2', timestamp: new Date(2000).toISOString(), seq: 2 },
+    ] as never, 'a~user');
+    const turns = buildTurns([...msgs, stepMsg('s1', 3000)] as never);
+    const cards = turns.flatMap((t) => t.injects ?? []);
+    expect(cards.find((c) => c.label === '[子 Agent x 完成]')).toMatchObject({ kind: 'subagent' });
+    expect(cards.find((c) => c.label === '技能正文')).toMatchObject({ kind: 'skill' });
   });
 });
 
