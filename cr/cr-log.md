@@ -1578,4 +1578,7 @@
 - 【cr-1557 2026-12-03 GROUP_CONTRACT 文案改通讯系统视角：先指明「当前处于群聊通讯系统」，再讲 send_group 是对群成员（Agent 与用户）说话的通道、无话可说静默、不刷屏——去掉终稿/工作总结等实现细节】
 - 【cr-1558 2026-12-03 群成员流未发言 run 收束后静默信封自注：终稿未调 send_group 时以 EventEnvelope(origin:mechanism, delivery:silent) 向自己成员流落 context 便签——下次 run 复读即知「上轮没发进群」；首个 delivery:silent 活案例】
 - 【cr-1559 2026-12-03 send_group 增 silent 显式沉默标记：模型以工具调用声明「保持沉默」（替代不输出文本的自限形态——旁白「（沉默）」与静默混淆）；silent 不扇出不落账，收束点判据视为已做群内动作不注便签；契约文案同步】
+- 【cr-1560 2026-12-03 群扇出显式 delivery:queue（壳 GroupShim.send / 宿主 group/send 两处——cr-1542 缺省翻转未经裁决，按风暴推演裁决 queue）+ mergeGroupOf 补归档整理轮护栏 + 文档同步】
+- 【cr-1561 2026-12-03 设置分层解析单源：ac-agents-core 新增 settings-layers（pickLayered 首见合法值+归因 / settingLayers 统一读取器）收口「会话→Agent→全局→缺省」手写链；壳垫片 AgentsShim.settingsOf 补全局层（cr-1202/1203/1290 同款漂移断根）】
+- 【cr-1562 2026-12-03 群成员流回放补说话人标注：foldLlmReplay 他人发言投裸 user 消息（合并消费后 k 条匿名轮易张冠李戴）——在 LLM 回放投影给非 viewer 发言行补说话人前缀/标注，steer 注入同形】
 
