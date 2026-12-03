@@ -1562,4 +1562,5 @@
 - 【cr-1541 2026-12-03 chat-header 显式 position:relative：z-index:100 不再依赖 flex item 特例（规范上的巧合生效）】
 - 【cr-1542 2026-12-03 delivery 单轴取代 lane/placement/budget：信封投递方式收成三值 steer/queue/silent，缺省 queue；budget 连带退役，事件信封补 delivery 本体字段】
 - 【cr-1543 2026-12-03 事件投递缺省复议：restart_host/restart_shell/timer/job 四发信点改显式 steer（省一次 run 唤醒）；链跑 queue 合并消费（同组可合并条目一并注入一个 run，判据：同 user/agent 组、同 model、无 replyConversation、无 run 级记账键）】
+- 【cr-1544 2026-12-03 新消息架构分组复核落地：turn-keyed-grouping 补新架构行形态行为锁（合并消费/排队 sentAt/事件信封 steer·queue/群链）+ keyedBreak 恒冗余折叠 + 合并回复标注（run-end 落 inboundRequestIds → 投影 → 链栏「合并回复 N 条」）】
 
