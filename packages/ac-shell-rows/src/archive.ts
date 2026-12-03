@@ -49,6 +49,7 @@ import {
 import type { ToolCall, ToolResult } from 'ac-tools';
 import { estimateTokens } from 'ac-text-budget';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
 
 declare module '@agentchat/cordis' {
@@ -269,19 +270,15 @@ export class ArchiveShellService extends Service {
    * 直读不缓存——配置轴 = 文件文集，与 shims settingsOf 同源）。会话级读 get 非
    * effective：归档上限是运营侧按会话显式给的预算，不是用户偏好——机制桶的
    * 显式覆盖同样有效；垫片缺席（单测最小壳）= 无覆盖。
-   * 全局层 = ctx.config（骨架 config 行，shell.yml 恒装）的 settings.archive；群 /
+   * 全局层 = settingLayers.globalUnit('archive')（骨架 config 行，shell.yml 恒装）；群 /
    * 接待登记面软取（use-time）：ctx.group（GroupShim——群名册）与壳侧
    * inbound 登记垫片缺席 = 对应档不识别（键面不可辨公理——档语义归登记层）。 */
   private budgetsFor(uuid: string): ArchiveBudgets {
     const convSettings = this.ctx.get('convSettings', false) as { get(id: string): Record<string, string> } | undefined;
-    const config = this.ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
-    const globalSettings = (config?.get<Record<string, unknown>>('settings') ?? {}) as Record<string, unknown>;
-    const archive = globalSettings.archive;
-    const globalArchive = archive !== null && typeof archive === 'object' && !Array.isArray(archive)
-      ? archive as Record<string, unknown> : undefined;
+    const layers = settingLayers(this.ctx, { conversationId: uuid });
     const group = this.ctx.get('group', false) as { isMemberStream?: (key: string) => boolean } | undefined;
     return resolveArchiveBudgets(this.archiveSettingsOf(), uuid, this.agentId, this.defaults,
-      archiveMaxTokensOfConvSettings(convSettings?.get(uuid)), globalArchive, {
+      archiveMaxTokensOfConvSettings(convSettings?.get(uuid)), recordOf(layers.globalUnit('archive')), {
         isGroupMemberStream: group?.isMemberStream !== undefined ? (key) => group.isMemberStream!(key) : undefined,
       });
   }

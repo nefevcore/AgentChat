@@ -72,6 +72,29 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.conversationWorkspaceRoot('../escape')).toBeNull();
   });
 
+  // cr-1561：壳垫片 settingsOf 补全局层——此前恒 undefined（全局默认层在壳侧
+  // 从未生效），主线 AgentsService.settingsOf 同形（全局打底、Agent 覆盖）。
+  it('AgentsShim.settingsOf 全局层接通：config 行在场 = 全局 ∪ Agent；缺席 = 差异层直读', () => {
+    writeAgentConfig(ROOT, { id: 'layered', model: 'mock', settings: { timers: { timezone: 'Agent TZ' } } });
+    const ctx = new Context();
+    ctx.provide('config', {
+      get: (key: string) => (key === 'settings'
+        ? { timers: { timezone: 'Global TZ', holidays: ['1-1'] }, memory: { depth: 3 } }
+        : undefined),
+    });
+    new AgentsShim(ctx, ROOT);
+    expect(ctx.agents.settingsOf('layered', 'timers')).toEqual({ timezone: 'Agent TZ', holidays: ['1-1'] });
+    expect(ctx.agents.settingsOf('layered', 'memory')).toEqual({ depth: 3 });
+    expect(ctx.agents.settingsOf('layered')).toEqual({
+      timers: { timezone: 'Agent TZ', holidays: ['1-1'] }, memory: { depth: 3 },
+    });
+    // config 行缺席（最小单测树）：差异层直读
+    const bare = new Context();
+    new AgentsShim(bare, ROOT);
+    expect(bare.agents.settingsOf('layered', 'timers')).toEqual({ timezone: 'Agent TZ' });
+    expect(bare.agents.settingsOf('layered', 'memory')).toBeUndefined();
+  });
+
   it('agents 服务缺席（软依赖）：settings 面跳过不抛', () => {
     const ctx = new Context(); // 无 agents 垫片注册
     const shim = new WorkspaceShim(ctx, ROOT);

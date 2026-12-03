@@ -97,7 +97,7 @@
 
 ### 消费方式（cr-1087 订正后）
 
-键作者只答**一问**：键值要不要进入行为决策链（审批 / 拦截开关 / 档位判定）？要 → 消费方在自己代码里 `effective(conv).<key>` 直读（cr-1092 起 grants→sessionCapsOf 能力注入通路整体退役——会话授权一律消费方直读）。子代理继承（`convInheritOf`）按需映射，现状仅 browserTier。
+键作者只答**一问**：键值要不要进入行为决策链（审批 / 拦截开关 / 档位判定）？要 → 消费方在自己代码里直读（cr-1092 起 grants→sessionCapsOf 能力注入通路整体退役——会话授权一律消费方直读）：会话键与 Agent / 全局层构成取值链的（approval / archive 预算…），经 `settingLayers(ctx, scope)` 读取器（`packages/ac-agents-core/src/settings-layers.ts`，cr-1561）取会话层再入 `pickLayered`——会话层只是四层链的第一层，模型与读取器契约见 [../platform/settings-layers.md](../platform/settings-layers.md)；单层直读的键（browserTier / issueSubmit）`effective(conv).<key>` 仍合法，软取样板可换 `settingLayers(ctx, { conversationId }).session()`。子代理继承（`convInheritOf`）按需映射，现状仅 browserTier。
 
 ### 既有键登记表（新增键在此表加行）
 

@@ -9,6 +9,7 @@
 export const name = 'ac-agents-core';
 
 export * from './config.ts';
+export * from './settings-layers.ts';
 export * from './tree.ts';
 export * from './patch-doc.ts';
 export * from './patch-chain.ts';

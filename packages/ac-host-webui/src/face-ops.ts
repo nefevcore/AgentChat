@@ -37,7 +37,7 @@ import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac
 import { assocIconOfExt, folderIconOf } from 'ac-workspace/src/file-assoc-icons.ts';
 import { readCatalog } from 'ac-rowset-core';
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
-import { readAgentConfig, settingsOf } from 'ac-agents-core';
+import { readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, archiveMaxTokensOfConvSettings, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
 
@@ -840,20 +840,15 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   /** 归档预算分母（cr-1548/1549/1556：解析链与 shell archive budgetsFor 同源
    * resolveArchiveBudgets——会话级 conv-settings 上限、机制桶档键（self /
    * group / reception：Agent 层 → 全局层 → 档缺省）仪表同样识别；全局
-   * settings.archive 与 Agent 单元文件分层传入，合成归解析单源） */
+   * settings.archive 与 Agent 单元文件分层传入，合成归解析单源；各层取数经
+   * settingLayers 读取器与 shell 侧同形——cr-1561。Agent 层保持单元文件直读
+   *（配置轴 = 文件文集，与 shell archiveSettingsOf 同源——不经注册表内存态） */
   const archiveBudgetOf = (agentId: string | undefined, conversationId: string): number => {
-    let globalSettings: Record<string, unknown> | undefined;
-    try {
-      const cfg = JSON.parse(fs.readFileSync(path.join(deps.dataRoot, 'config.json'), 'utf-8')) as Record<string, unknown>;
-      if (cfg.settings !== null && typeof cfg.settings === 'object' && !Array.isArray(cfg.settings)) globalSettings = cfg.settings as Record<string, unknown>;
-    } catch { /* 无全局 config = 无全局层 */ }
-    const globalArchive = globalSettings?.archive;
-    const globalUnit = globalArchive !== null && typeof globalArchive === 'object' && !Array.isArray(globalArchive)
-      ? globalArchive as Record<string, unknown> : undefined;
-    const agentUnit = agentId !== undefined
-      ? (settingsOf(undefined, readAgentConfig(deps.dataRoot, agentId)?.settings, 'archive') as Record<string, unknown> | null | undefined)
+    const layers = settingLayers(ctx, { agentId, conversationId });
+    const globalUnit = recordOf(layers.globalUnit('archive'));
+    const unit = agentId !== undefined
+      ? recordOf(readAgentConfig(deps.dataRoot, agentId)?.settings?.archive)
       : undefined;
-    const unit = agentUnit !== null && typeof agentUnit === 'object' && !Array.isArray(agentUnit) ? agentUnit : undefined;
     // 会话级上限（conv-settings 域，宿主行在场时读；非法会话键/服务缺席 = 无覆盖）
     let convMax: number | undefined;
     try {

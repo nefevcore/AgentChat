@@ -101,12 +101,22 @@ export class AgentsShim extends Service {
     return config;
   }
 
+  /**
+   * 具名单元合成：全局层 ∪ Agent 差异层——主线 AgentsService.settingsOf 同形。
+   * cr-1561：全局层接通（此前恒传 undefined——config.json settings 全局默认层
+   * 在壳侧从未生效，cr-1290 记为事故背景；permission-gate / timers-row /
+   * workspace-files 各自绕读——cr-1202/1203 同款漂移）。骨架 config 行
+   * shell.yml 恒装，use-time 软取（最小单测树缺席 = 差异层直读，接口同形）。
+   */
   settingsOf(id: string, name?: string) {
     const agent = this.get(id);
-    if (name === undefined) {
-      return deepMerge({}, agent?.settings ?? {});
-    }
-    return settingsOf(undefined, agent?.settings, name);
+    const config = this.ctx.get('config', false) as
+      | { get<T>(key: string): T | undefined }
+      | undefined;
+    const globalLayer = (config?.get<Record<string, unknown>>('settings') ?? {}) as Record<string, unknown>;
+    const agentLayer = (agent?.settings ?? {}) as Record<string, unknown>;
+    if (name === undefined) return deepMerge(globalLayer, agentLayer);
+    return settingsOf(globalLayer, agentLayer, name);
   }
 
   ids(): string[] {

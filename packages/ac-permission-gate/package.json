@@ -16,6 +16,7 @@
     "ac-tools": "workspace:*",
     "ac-agent-loop": "workspace:*",
     "ac-agents": "workspace:*",
+    "ac-agents-core": "workspace:*",
     "ac-durable-interaction": "workspace:*"
   },
   "devDependencies": {

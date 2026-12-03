@@ -21,6 +21,7 @@ import type { Context } from '@agentchat/cordis';
 import type { ToolCall, ToolResult } from 'ac-tools';
 import type { AgentConfig } from 'ac-agents';
 import { widenToolsForGating } from 'ac-agents';
+import { settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { createAgentSandboxCache, isLowRiskCommand, type SandboxResolverOptions, type SandboxWorkdirSource } from 'ac-sandbox-core';
 import { extraLowRiskListOf, hitsAllowlist } from './allowlist.ts';
 import { bashSpec, prepareBash, preparePwsh, pwshSpec, type ShellSpec } from './shells.ts';
@@ -112,11 +113,8 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
    */
   function limitsOf(agentId: string | undefined): ExecLimits {
     if (agentId === undefined) return baseLimits;
-    const agents = ctx.get('agents', false) as
-      | { settingsOf?(id: string, name?: string): unknown }
-      | undefined;
-    const s = agents?.settingsOf?.(agentId, 'shell-tools') as ShellToolsSettings | undefined;
-    if (!s || typeof s !== 'object' || Array.isArray(s)) return baseLimits;
+    const s = settingLayers(ctx, { agentId }).unit('shell-tools') as ShellToolsSettings | undefined;
+    if (s === undefined) return baseLimits;
     // 0 = 显式关闭（不限时/不设上限）为合法值；负数/NaN/非数 = 无效回落基线
     const num0 = (v: unknown, fb: number): number =>
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fb;
@@ -143,10 +141,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // fail-closed 过滤，解析单源住 allowlist.ts）。
   function extraLowRiskOf(agentId: string | undefined): string[] {
     if (agentId === undefined) return [];
-    const agents = ctx.get('agents', false) as
-      | { settingsOf?(id: string, name?: string): unknown }
-      | undefined;
-    return extraLowRiskListOf(agents?.settingsOf?.(agentId, 'shell-tools'));
+    return extraLowRiskListOf(settingLayers(ctx, { agentId }).unit('shell-tools'));
   }
 
   // ---- 单平台命令工具注册（Windows → pwsh；Unix → bash） ----

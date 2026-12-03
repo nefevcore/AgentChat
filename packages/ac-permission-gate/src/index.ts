@@ -32,6 +32,7 @@ import type { Context } from '@agentchat/cordis';
 import type { LoopRunCall, LoopRunResult } from 'ac-agent-loop';
 import type { ToolCall, ToolExecution, ToolResult } from 'ac-tools';
 import { respondersOf } from 'ac-agents';
+import { pickLayered, settingLayers, type SettingHit } from 'ac-agents-core'; // 设置分层解析单源（cr-1561）
 import { NO_REPLY_TIMEOUT_MS } from 'ac-durable-interaction';
 import type { JsonValue, DurableInteraction } from 'ac-durable-interaction';
 import { approvalNeedText } from './notice.ts';
@@ -59,6 +60,19 @@ type OnAsk = 'allow' | 'ask' | 'deny';
  *  的知情面强于持久预授权；Agent/全局层 onAsk 无此档）。 */
 type AllowStrength = 'sandbox' | 'full';
 
+/** 设置链合成值（cr-1561：三值 + 可选强度档——候选归一与 pickLayered 的交换形状） */
+type ResolvedOnAsk = { value: OnAsk; strength?: AllowStrength };
+
+/** 持久层词（Agent / 全局）：三值——无 full 档（cr-1261：full 仅会话键合法） */
+const persistentOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
+  v === 'allow' || v === 'ask' || v === 'deny' ? { value: v } : undefined;
+
+/** 会话层四档 → 三值 + 强度（存量 'allow' 读侧映射 allow-sandbox，cr-1261） */
+const sessionOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
+  v === 'allow-full' ? { value: 'allow', strength: 'full' }
+    : v === 'allow' || v === 'allow-sandbox' ? { value: 'allow' }
+      : v === 'ask' || v === 'deny' ? { value: v } : undefined;
+
 /** approval answer 形状（前端 ApprovalBar respondApproval 同源：approved=true 携 scope） */
 interface ApprovalAnswer { approved?: boolean; scope?: unknown }
 
@@ -79,41 +93,35 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   }
 
   /**
-   * 设置链合成（cr-1079 四层）：会话键 approval（convSettings——第一层）>
-   * Agent settings ['permission-gate'].onAsk（settingsOf——第二层）>
-   * 全局 config settings['permission-gate'].onAsk（第三层）> 缺省 'ask'
-   * （第四层，cr-1256——有人会话四层全空弹卡问人；fail-closed 由无人桶
-   * D7 格承担）。非法值回落下一层（回落方向——非 'allow'）。
+   * 设置链合成（cr-1079 四层，cr-1561 收口到设置分层解析单源）：会话键
+   * approval（convSettings——第一层）> Agent settings ['permission-gate'].onAsk
+   *（settingsOf——第二层）> 全局 config settings['permission-gate'].onAsk
+   *（第三层）> 缺省 'ask'（第四层，cr-1256——有人会话四层全空弹卡问人；
+   * fail-closed 由无人桶 D7 格承担）。非法值回落下一层（回落方向——非
+   * 'allow'）。各层值域不同（会话四档 / 持久层三值）——归一放候选构造处。
    * cr-1217 面3：返回裁决层标签——veto 文案归因（Agent 被 deny 时知道
    * 是谁拒的、去哪解锁，不再盲试——ISSUE-20 实证 20+ 次盲试的根因）。
    */
   function onAskOf(call: ToolCall): { value: OnAsk; layer: string; strength?: AllowStrength } {
-    // 第〇层（cr-1393）：同壳子任务的审批**对齐发起会话**——spawn 时把发起
-    // 会话的 approval 固化进会话快照（sessions/<uuid>/session.json），此处
-    // 读快照作会话层。此前 effective(uuid) 恒 {}（无人桶），直落 Agent 层
-    // 预授权——运营者给 Agent 配 allow 本意是「有人会话免弹卡」，却让无人
-    // 子任务也放行（tester 二测 F1 真因）。软取 conversation 行的快照读面
-    // （行缺席 = 无此层，走原链）。快照**无 approval** 时也走原链——发起会话
-    // 没设过的，子任务按 Agent 层裁决（与 spawn 前的直觉一致）。
-    if (call.origin === 'subagent' && call.conversationId !== undefined) {
+    const cid = call.conversationId;
+    const snapshotApprovalOf = (uuid: string): string | undefined => {
       const conv = ctx.get('conversation', false) as
         | { readSessionSnapshot?(uuid: string): { approval?: string } | undefined }
         | undefined;
-      const snap = conv?.readSessionSnapshot?.(call.conversationId);
-      const v = snap?.approval;
-      if (v === 'allow-full') {
-        return { value: 'allow', layer: '发起会话 approval（快照）= allow-full', strength: 'full' };
-      }
-      if (v === 'allow' || v === 'allow-sandbox') {
-        return { value: 'allow', layer: '发起会话 approval（快照）' };
-      }
-      if (v === 'deny') {
-        return { value: 'deny', layer: '发起会话 approval（快照）' };
-      }
-      // 未设 / ask（cr-1394 收紧）：**视为 ask**，不再落回 Agent 层——子任务只做
-      // 发起会话明确授权过的事。Agent 层 onAsk:allow 是运营者给「有人会话免
-      // 弹卡」的配置，不构成对无人委派的授权；未设即未授权，由无人桶 D7 格
-      // fail-closed（respondersOf 判无人 → veto）。
+      return conv?.readSessionSnapshot?.(uuid)?.approval;
+    };
+    // 第〇层（cr-1393）：同壳子任务的审批**对齐发起会话**——spawn 时把发起
+    // 会话的 approval 固化进会话快照（sessions/<uuid>/session.json），此处
+    // 读快照作会话层（行缺席 = 无此层，走原链）。快照**无 approval** 时也走
+    // 原链——发起会话没设过的，子任务按 Agent 层裁决（与 spawn 前的直觉一致）。
+    // 未设 / ask（cr-1394 收紧）：**视为 ask**，不再落回 Agent 层——子任务只做
+    // 发起会话明确授权过的事。Agent 层 onAsk:allow 是运营者给「有人会话免
+    // 弹卡」的配置，不构成对无人委派的授权；未设即未授权，由无人桶 D7 格
+    // fail-closed（respondersOf 判无人 → veto）。
+    if (call.origin === 'subagent' && cid !== undefined) {
+      const v = snapshotApprovalOf(cid);
+      const r = sessionOnAsk(v);
+      if (r !== undefined) return { ...r, layer: '发起会话 approval（快照）' + (v === 'allow-full' ? ' = allow-full' : '') };
       return { value: 'ask', layer: '发起会话 approval（快照）' + (v === 'ask' ? '' : '未设——') };
     }
     // cr-1495 任务会话快照臂（inbound 物化消费端）：入向 dispatch 的模板
@@ -121,66 +129,26 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // 消费。快照带值 → 按值裁决；未带 → 走原链（模板未声明不改既有行为——
     // 区别于 subagent 臂的 cr-1394 收紧语义：模板是运营者通道配置，不是
     // 发起会话的临时授权面）。
-    if (call.origin === 'inbound' && call.conversationId !== undefined) {
-      const conv = ctx.get('conversation', false) as
-        | { readSessionSnapshot?(uuid: string): { approval?: string } | undefined }
-        | undefined;
-      const v = conv?.readSessionSnapshot?.(call.conversationId)?.approval;
-      if (v === 'allow-full') {
-        return { value: 'allow', layer: '任务会话 approval（快照·模板物化）= allow-full', strength: 'full' };
-      }
-      if (v === 'allow' || v === 'allow-sandbox') {
-        return { value: 'allow', layer: '任务会话 approval（快照·模板物化）' };
-      }
-      if (v === 'deny') {
-        return { value: 'deny', layer: '任务会话 approval（快照·模板物化）' };
-      }
-      if (v === 'ask') {
-        return { value: 'ask', layer: '任务会话 approval（快照·模板物化）= ask' };
+    if (call.origin === 'inbound' && cid !== undefined) {
+      const v = snapshotApprovalOf(cid);
+      const r = sessionOnAsk(v);
+      if (r !== undefined) {
+        return { ...r, layer: '任务会话 approval（快照·模板物化）' + (v === 'allow-full' || v === 'ask' ? ' = ' + v : '') };
       }
     }
-    // 第一层：会话键（壳 = ConvSettingsShim / 宿主 = 服务，读面统一
-    // effective——cr-1083 conv-scope 批1：无人桶恒 {}，与 cr-1079 续记的
-    // 内联门同语义，上收到读取面单源）。cr-1261 会话层四档：allow-full →
-    // full 强度；存量/旧前端 'allow' 读侧映射 allow-sandbox（保守——已有
-    // 会话行为不变，写恒新词，零迁移同 cr-947 access/elevation 先例）。
-    if (call.conversationId !== undefined) {
-      const convSettings = ctx.get('convSettings', false) as
-        | { effective(id: string): Record<string, string> }
-        | undefined;
-      const v = convSettings?.effective(String(call.conversationId)).approval;
-      if (v === 'allow-full') {
-        return { value: 'allow', layer: '会话键 approval（' + call.conversationId + '）= allow-full', strength: 'full' };
-      }
-      if (v === 'allow' || v === 'allow-sandbox' || v === 'ask' || v === 'deny') {
-        return { value: v === 'allow-sandbox' ? 'allow' : v, layer: '会话键 approval（' + call.conversationId + '）' };
-      }
-    }
-    // 第二层：Agent settings（settingsOf 两层合成——同 shell-tools limitsOf 形态）
-    const agents = ctx.get('agents', false) as
-      | { settingsOf?(id: string | undefined, name?: string): unknown }
-      | undefined;
-    const s = agents?.settingsOf?.(call.agentId, 'permission-gate') as
-      | { onAsk?: unknown }
-      | undefined;
-    if (s && typeof s === 'object' && !Array.isArray(s)) {
-      const v = s.onAsk;
-      if (v === 'allow' || v === 'ask' || v === 'deny') {
-        return { value: v, layer: 'Agent 设置（agents/' + (call.agentId ?? '?') + '/permission-gate.json）' };
-      }
-    }
-    // 第三层：全局层（config.json settings['permission-gate'].onAsk——与
-    // Agent 侧 agents/<id>/permission-gate.json 同键命名空间）。此处直读
-    // 而非依赖 settingsOf：壳侧 AgentsShim.settingsOf 只取 Agent 差异层
-    // （全局层传 undefined），全局设置必须门行自读才在两侧同效。
-    const config = ctx.get('config', false) as
-      | { get<T>(key: string, fallback?: T): T | undefined }
-      | undefined;
-    const g = config?.get<unknown>('settings.permission-gate.onAsk');
-    if (g === 'allow' || g === 'ask' || g === 'deny') {
-      return { value: g, layer: '全局 config（config.json settings.permission-gate.onAsk）' };
-    }
-    return { value: 'ask', layer: '缺省（四层均未配置）' }; // 第四层：缺省问人（cr-1256——fail-closed 语义在无人桶 D7 格）
+    // 第一~四层：标准链。会话键四档（allow-full → full 强度；存量/旧前端
+    // 'allow' 读侧映射 allow-sandbox——保守，已有会话行为不变，写恒新词，
+    // 零迁移同 cr-947 先例）；读面 effective（cr-1083 conv-scope 批1：无人桶
+    // 恒 {}）。Agent 层经 ctx.agents.settingsOf（主线服务 / 壳垫片均含全局层，
+    // cr-1561）——此处仍分 Agent / 全局两候选：归因到具体层是 cr-1217 面3 的
+    // 解锁指引依据。
+    const layers = settingLayers(ctx, { agentId: call.agentId, conversationId: cid });
+    const sess = cid !== undefined ? layers.session().approval : undefined;
+    const hit: SettingHit<ResolvedOnAsk> = pickLayered<ResolvedOnAsk>([
+      { layer: '会话键 approval（' + cid + '）' + (sess === 'allow-full' ? ' = allow-full' : ''), value: sessionOnAsk(sess) },
+      ...layers.chain('permission-gate', 'onAsk').map((c) => ({ layer: c.layer, value: persistentOnAsk(c.value) })),
+    ], undefined, { value: 'ask' }, '缺省（四层均未配置）'); // 第四层：缺省问人（cr-1256）
+    return { ...hit.value, layer: hit.layer };
   }
 
   /**

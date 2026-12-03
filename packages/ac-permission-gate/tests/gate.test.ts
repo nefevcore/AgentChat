@@ -24,12 +24,14 @@ class ConvSettingsStub extends Service {
   }
 }
 
-/** agents 桩（settingsOf——测 Agent settings 层；cr-1082 起档位面消亡） */
+/** agents 桩（settingsOf——测 Agent settings 层；cr-1082 起档位面消亡）。
+ *  get 返回差异层 settings（cr-1561：门经 settingLayers.agentUnit 分层归因——
+ *  与主线 AgentsService.get 同形：AgentConfig.settings = 差异层原值） */
 class AgentsStub extends Service {
   settings: Record<string, Record<string, unknown>> = {};
   constructor(ctx: Context) { super(ctx, 'agents'); }
-  get(_id: string): undefined {
-    return undefined;
+  get(id: string): { id: string; settings: Record<string, unknown> } {
+    return { id, settings: this.settings };
   }
   settingsOf(_id: string, name?: string): unknown {
     return name === undefined ? this.settings : this.settings[name];
@@ -464,8 +466,8 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
       agentSettings: { 'permission-gate': { onAsk: 'allow' } },
     });
     const probe2 = await reg(ctx2, { name: 'selftool3', risk: () => 'ask' });
-    const r2v = await ctx2.tools.execute({ name: 'selftool3', args: {}, conversationId: 'alice~alice' });
-    expect(r2v.ok).toBe(true); // Agent settings allow 放行——无人桶唯一预授权位
+    const r2v = await ctx2.tools.execute({ name: 'selftool3', args: {}, conversationId: 'alice~alice', agentId: 'alice' });
+    expect(r2v.ok).toBe(true); // Agent settings allow 放行——无人桶唯一预授权位（执行身份 = alice；无身份 = 无 Agent 层，cr-1561）
     expect(probe2.executed).toBe(1);
   });
 
@@ -481,7 +483,7 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
   it('agent~agent 会话（非 self）→ 恒无人：无预授权拒，Agent settings allow 放行', async () => {
     const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow' } } });
     await reg(ctx, { name: 'p2p-ask', risk: () => 'ask' });
-    const r1v = await ctx.tools.execute({ name: 'p2p-ask', args: {}, conversationId: 'alice~bob' });
+    const r1v = await ctx.tools.execute({ name: 'p2p-ask', args: {}, conversationId: 'alice~bob', agentId: 'alice' });
     // Agent settings allow = 预授权 → 放行（不弹卡）
     expect(r1v.ok).toBe(true);
     const { ctx: ctx2 } = await boot();

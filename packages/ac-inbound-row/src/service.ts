@@ -28,7 +28,7 @@ import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type Rout
 import { readWorkspaces } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
-import { readAgentConfig, resolveToolNames } from 'ac-agents-core';
+import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter } from 'ac-ledger-core';
 
 /** 邮局最小面（宿主 boot 注入单例；dispatch 为投递执行器） */
@@ -964,12 +964,9 @@ export class InboundService extends Service {
    */
   private tzOf(rt: ChannelRuntime): string {
     if (rt.cfg.timezone !== undefined) return rt.cfg.timezone;
-    try {
-      const cfgSvc = this.ctx.get('config', false) as { get<T>(k: string, f?: T): T | undefined } | undefined;
-      const global = cfgSvc?.get('settings.timers.timezone');
-      if (typeof global === 'string' && global !== '') return global;
-    } catch { /* config 行缺席 = 用缺省 */ }
-    return 'Asia/Shanghai';
+    // 全局层经设置分层读取器（cr-1561——config 行缺席 = 该层空，不抛）
+    const global = settingLayers(this.ctx).globalPath('timers.timezone');
+    return typeof global === 'string' && global !== '' ? global : 'Asia/Shanghai';
   }
 
   /** 判定输入装配（§5.2）：入站正文 + 时序标注 + pending 表 + 行为约束 */
@@ -1650,22 +1647,17 @@ export class InboundService extends Service {
   /**
    * §8 settings 分层开关（cr-1425）：
    *   · 全局层 `settings.inbound.enabled`——总开关，false 即全部通道不启动（热生效）；
-   *   · Agent 层 `settings.inbound.enabled`（经 agents.settingsOf）——该 Agent 是否
+   *   · Agent 层 `settings.inbound.enabled`（经 settingLayers.unit——settingsOf 口径）——该 Agent 是否
    *     接受通道消息（判定/分派目标两处收信都要过这道）。
    * 缺省（未配置）= 开（行 config 是主配置面，settings 是叠加开关）。
    */
   private globalInboundEnabled(): boolean {
-    const cfgSvc = this.ctx.get('config', false) as { get<T>(key: string, fallback?: T): T | undefined } | undefined;
-    const v = cfgSvc?.get('settings.inbound.enabled');
-    return v !== false;
+    return settingLayers(this.ctx).globalPath('inbound.enabled') !== false;
   }
 
-  /** Agent 层是否接受通道消息（settings.inbound.enabled === false 即拒） */
+  /** Agent 层是否接受通道消息（settings.inbound.enabled === false 即拒；非对象 / 缺席 = 开） */
   private agentAcceptsInbound(agentId: string): boolean {
-    const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined;
-    const s = agents?.settingsOf?.(agentId, 'inbound');
-    if (s === null || typeof s !== 'object' || Array.isArray(s)) return true;
-    return (s as { enabled?: unknown }).enabled !== false;
+    return settingLayers(this.ctx, { agentId }).unit('inbound')?.enabled !== false;
   }
 
   /** dispatch 工具是否在场（cr-1419 可摘除性：inbound-face 行缺席 → 降级直答） */

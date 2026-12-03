@@ -27,6 +27,7 @@
     "@agentchat/cordis": "workspace:*",
     "ac-agent-loop": "workspace:*",
     "ac-agents": "workspace:*",
+    "ac-agents-core": "workspace:*",
     "ac-tools": "workspace:*",
     "ac-jobs": "workspace:*",
     "ac-sandbox-core": "workspace:*"

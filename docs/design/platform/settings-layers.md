@@ -1,0 +1,89 @@
+# 设置分层解析（settings-layers）
+
+> 性质：域深设计——「会话 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
+> 状态：现行 · cr-1561 2026-12-03
+> 读者：要读任何一层设置（approval / timezone / archive 预算 / 行单元配置…）的消费方作者；新增设置键或新设置消费点前读。
+
+## 一、设计目标
+
+| 项 | 内容 |
+|---|---|
+| 根因 | 四层链在 ~20 个包各写一份（`ctx.get` 软取样板 + 首见判定 + 回落缺省 + 归因文案），全局层读取口三次走散：cr-1202（timers-row 死键 `agents.settings`）、cr-1203（workspace-files 同款）、cr-1290（壳垫片 `settingsOf` 无全局层——消费方各自绕读） |
+| 目标 | 一个词汇（层 / 候选 / 命中）+ 一个解析口（`pickLayered`）+ 一个读取器（`settingLayers`）；层名全仓同形——veto 归因文案单源 |
+| 归位 | 纯库（`packages/ac-agents-core/src/settings-layers.ts`，零 cordis 依赖）——R0b 三问：无独立消费方、无独立装载意义 → 不立服务行；宿主服务与壳垫片同一份代码 |
+
+## 二、分层模型
+
+| 层 | 载体 | 读取面 | 进入链的条件 |
+|---|---|---|---|
+| 会话 | `meta/conv-settings/<cid>.json`（conv-settings 域；**扁平字符串键，与单元键不同名**——approval ↔ permission-gate.onAsk） | `convSettings.effective(cid)`（无人桶恒 `{}`，cr-1083） | 有会话键且给了 `sessionKey` |
+| 会话快照 | `sessions/<uuid>/session.json` 的 approval（子任务 / 入向任务会话固化发起会话意愿，cr-1393 / cr-1495） | `conversation.readSessionSnapshot(uuid)`——消费方软取（仅 approval 一键、按 `origin` 分流、subagent 臂未设即终局 ask——不入读取器） | `origin` ∈ {subagent, inbound} |
+| Agent 差异层 | `agents/<id>/<unit>.json` 单元文件 | `ctx.agents.get(id).settings[unit]`（主线注册表 / 壳 `readAgentConfig` 同形） | 有 `agentId`（无身份 = 无 Agent 层，与主线 `settingsOf` 同语义） |
+| 全局层 | `config.json` 顶层 `settings` 域 | `ctx.config.get('settings')` | 恒在（config 行缺席 = 该层空） |
+| 缺省 | 行 options / 行内常量 | 消费方自持 | —— |
+
+## 三、两类合成语义
+
+| 语义 | 口 | 适用 |
+|---|---|---|
+| 标量键首见合法值 | `pickLayered(reader.chain(unit, key, { sessionKey }), accept?, 缺省, 缺省层名?)` | approval.onAsk / timezone / archive 档键 / inbound.enabled——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值天然回落） |
+| 单元对象合成 | `reader.unit(unit)`（= `settingsOf` 口径：全局层打底、Agent 层覆盖，deepMerge） | 行单元配置（shell-tools / memory / skill / mcp…）——逐字段校验回落缺省由消费方自持 |
+
+`pickLayered` 规则：按特异性自外向内取首个 `accept` 非 undefined 的候选；`accept` 缺省 = 非 undefined 即合法（0 / false / '' 是合法值，不按 falsy 判）；全不命中回落缺省并归因到缺省层名。**各层值域不同时（会话四档 / 持久层三值），归一放候选构造处，不放 accept**——否则归一需要知道层，又回到手写链。
+
+## 四、读取器契约（`settingLayers(env, scope)`）
+
+`SettingEnv` = cordis `Context.get` 同形（`get(name, strict?)`）——宿主 / 壳通用，零 cordis 依赖；`scope = { agentId?, conversationId? }`。全部服务软取（`strict=false`）：任一服务缺席 = 该层空、链继续向下（最小单测树与宿主直调面同降级）。每次调用现取不缓存——配置轴 = 文件 / config 服务，与 `settingsOf` 直读同源。
+
+| 方法 | 返回 | 缺席降级 |
+|---|---|---|
+| `session()` | conv-settings 决策面（effective） | 无会话键 / 服务缺席 → `{}` |
+| `agentUnit(unit)` | Agent 差异层原值（归因需要分层时用） | 无 agentId / 单元缺席 → undefined |
+| `globalUnit(unit)` | 全局层单元原值 | config 缺席 / settings 非对象 → undefined |
+| `globalPath(path)` | 全局层点路径值（与 `ConfigService.get` 点路径同语义，中途非对象 → undefined） | 同上 |
+| `unit(unit)` | 合成单元（`ctx.agents.settingsOf` 口径）；非对象单元值 → undefined（对象守卫内置） | 无 agentId → undefined |
+| `chain(unit, key, { sessionKey? })` | 标准候选序列（层名同形） | 各层空即候选值 undefined |
+
+`recordOf(v)`：对象守卫词汇（普通对象原样，其余 → undefined）——消费方持原值层（`agentUnit` / `globalUnit`）时用。
+
+层名（归因文案单源）：
+
+| 层 | 文案 |
+|---|---|
+| 会话 | `会话键 <sessionKey>（<cid>）` |
+| Agent | `Agent 设置（agents/<agentId>/<unit>.json）` |
+| 全局 | `全局 config（config.json settings.<unit>.<key>）` |
+| 缺省 | `缺省`（可自述来源：`'缺省（四层均未配置）'` / `'行缺省'`） |
+
+## 五、与代码的映射点
+
+| 文件 | 职责 |
+|---|---|
+| `packages/ac-agents-core/src/settings-layers.ts` | 词汇 + `pickLayered` + `settingLayers` + `recordOf`；单测 `tests/settings-layers.test.ts` |
+| `packages/ac-shell-rows/src/shims.ts` `AgentsShim.settingsOf` | cr-1561 补全局层（读 `ctx.config`——shell.yml 恒装 config 行）：壳侧 `settingsOf` 消费方与主线同形；此前恒 undefined（cr-1290 事故背景） |
+
+已迁移消费点（cr-1561）：
+
+| 消费点 | 形态 |
+|---|---|
+| `ac-permission-gate` `onAskOf` | 会话快照臂（subagent / inbound）+ 标准链（会话键 approval 四档归一 → Agent → 全局 → 缺省 ask）；各层值域不同——归一在候选构造处 |
+| `ac-inbound-row` `tzOf` / `globalInboundEnabled` / `agentAcceptsInbound` | 两层 `??`（通道 config → 全局层）；总开关 + Agent 层是 **AND 组合**非分层链（全局 false 压过 Agent true，inbound-channel-plan §8）——只换取数 |
+| `ac-shell-rows/src/archive.ts` `budgetsFor` + `ac-host-webui/src/face-ops.ts` `archiveBudgetOf` | 全局层经 `globalUnit('archive')`；Agent 层两侧保持单元文件直读（配置轴 = 文件文集，同源）；会话级读 **get 非 effective**（运营侧预算，机制桶也生效——有意例外）；解析归 `resolveArchiveBudgets` 单源（ac-archive-core 零依赖，不引本库） |
+| `ac-shell-tools` `limitsOf` / `extraLowRiskOf` | `unit('shell-tools')` 合成后逐字段回落基线 |
+
+未迁且不该迁：单层 `settingsOf` 消费点（memory / skill / mcp / persona / datetime…——只读合成单元，无链）；`ac-host-rows/src/timers-row.ts` `layerOf`（宿主直读面——`settingsOf` 纯函数 + config 单源读法，cr-1202 已正；无 agents 服务依赖）；`effectiveToolMode`（两层 `??`，直白优先）。
+
+## 六、反模式与已知债
+
+**反模式**（发现即改）：消费方手写 `ctx.get('convSettings' | 'agents' | 'config', false) as …` 取数样板；全局层另开读口（直读 config.json / 自读 `config.get('settings')`——壳垫片已含全局层，绕读失去理由）；各层值域不同的归一放进 accept；用 `settingsOf` 合成值做 Agent 层归因（主线合成含全局层——归因会错层，用 `agentUnit`）。
+
+**已知债**：主线 `AgentsService.settingsOf(id, name)`（恒返回对象——`d ?? {}`）与纯函数 `settingsOf(global, agent, unit)`（原值透传，两层皆空 → undefined）是两份实现，`deepMerge` 亦两份（`ac-config-merge` 跳过 undefined / `ac-agents-core/config.ts` 内联版不跳）——并源前勿单改其一语义（冻结坑守卫测试 `packages/ac-agents/tests/settings-of.test.ts` 锁主线形状）。
+
+## 七、裁决记录
+
+| 裁决 | 依据 |
+|---|---|
+| 纯库归位，不立 `ctx.settings` 服务行 | R0b 三问（host-shell-row-manifest.md）：无人会摘掉设置解析、无独立装载意义 |
+| 壳垫片补全局层 = 行为变更（修 bug） | 主线契约「全局默认层 ∪ Agent 差异层」（M24 A1）；permission-gate 注释「两侧同效」是目标；`shell-tools` 的 `ShellToolsSettings` 注释早已写「全局默认层 ∪ Agent 差异层」但壳侧从未生效 |
+| 两层链不必套 pickLayered | 直白优先——`??` 一行可读时不引入候选数组 |
+| 会话快照臂不入读取器 | 仅 approval 一键 + 按 origin 分流 + subagent 终局语义——通用化无第二消费方 |

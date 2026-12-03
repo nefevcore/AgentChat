@@ -3288,6 +3288,9 @@ importers:
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
+      ac-agents-core:
+        specifier: workspace:*
+        version: link:../ac-agents-core
       ac-durable-interaction:
         specifier: workspace:*
         version: link:../ac-durable-interaction
@@ -3818,6 +3821,9 @@ importers:
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
+      ac-agents-core:
+        specifier: workspace:*
+        version: link:../ac-agents-core
       ac-jobs:
         specifier: workspace:*
         version: link:../ac-jobs
