@@ -1054,6 +1054,30 @@
     638,
     1396
    ]
+  },
+  "1577": {
+   "status": "done",
+   "scopes": [
+    "#run-code",
+    "#subagent"
+   ],
+   "refs": [
+    276,
+    1216
+   ]
+  },
+  "1578": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#subagent",
+    "#webui"
+   ],
+   "refs": [
+    1576,
+    1520,
+    1565
+   ]
   }
  }
 }

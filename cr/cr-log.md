@@ -1595,4 +1595,6 @@
 - 【cr-1574 2026-12-03 fix(usage): 热力图改 2 小时粒度（12 行）+ 色阶 5 档 α 递进（原 tint 档位暗底四档不可辨、末档跳变）；日期轴以数据末日起算（本地/UTC 跨日错位致末列空格子）】
 - 【cr-1575 2026-12-03 style(usage): 面板高度收口——热力图 13px 格 / 4px 间隙、色标内联到段标题行、折线 140 高、KPI 与间距紧凑（1280×720 视口零竖向滚动）】
 - 【cr-1576 2026-12-04 回归：同壳任务 error 收束必须向发起会话投失败回执（此前 replyTargetOf 自回环返 null → 无回执）】
+- 【cr-1577 2026-12-04 fix(run-code): 无参子调用崩壳——tools.x() 零参 args=undefined 过桥，validateInvoke Object.entries 抛错且 invoke 无兜底 → uncaughtException 整壳退出丢在途 run】
+- 【cr-1578 2026-12-04 feat(conversation,webui): subagent 完成回执改投事件信封（origin:subagent）——账本落 context/event 行、前端渲染为事件分割行（与 job 回执同链：展开体=终稿全文，忙时 steer 并入在途 run）】
 
