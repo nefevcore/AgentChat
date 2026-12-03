@@ -542,11 +542,44 @@ describe('cr-1562 群成员流回放说话人标注', () => {
       await svc.deliverRow(stream, ['alpha', 'user'], 'group', { role: 'agent', content: '用户说的', agent_id: 'user', requestId: 'g-u1', uuid: stream });
       await svc.deliverRow(stream, ['alpha', 'user'], 'group', { role: 'agent', content: 'alpha 自己说的', agent_id: 'alpha', requestId: 'g-a1', uuid: stream });
       const out = svc.historyMessagesFor(stream);
+      // 解析器缺席 → 只标 id（user 端点同为群成员——cr-1563 不再有 [用户] 专形）
       expect(out).toEqual([
         { role: 'user', content: '[成员 beta] beta 说的' },
-        { role: 'user', content: '[用户] 用户说的' },
+        { role: 'user', content: '[成员 user] 用户说的' },
         { role: 'assistant', content: 'alpha 自己说的' },
       ]);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  it('cr-1563：boot 注入 displayNameOf → 标注带显示名（解析器缺席回落只标 id——上一例形态）', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const gid = 'g-speak-2';
+    seedGroup(ROOT, gid, ['alpha', 'beta']);
+    const ctx = new Context();
+    let resolves = 0;
+    const fiber = ctx.plugin(makeLedgerRow({
+      dataRoot: ROOT, agentId: 'alpha',
+      displayNameOf: (id) => { resolves += 1; return ({ user: '风栗', beta: '小贝' } as Record<string, string>)[id]; },
+    }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        deliverRow(u: string, p: string[], k: string, row: Record<string, unknown>): Promise<boolean>;
+        historyMessagesFor(u: string): Array<{ role: string; content: string }>;
+      };
+      const stream = gid + '~alpha';
+      await svc.deliverRow(stream, ['alpha', 'beta'], 'group', { role: 'agent', content: '一', agent_id: 'beta', requestId: 'b1', uuid: stream });
+      await svc.deliverRow(stream, ['alpha', 'user'], 'group', { role: 'agent', content: '二', agent_id: 'user', requestId: 'u1', uuid: stream });
+      await svc.deliverRow(stream, ['alpha', 'beta'], 'group', { role: 'agent', content: '三', agent_id: 'beta', requestId: 'b2', uuid: stream });
+      expect(svc.historyMessagesFor(stream)).toEqual([
+        { role: 'user', content: '[成员 小贝 (beta)] 一' },
+        { role: 'user', content: '[成员 风栗 (user)] 二' },
+        { role: 'user', content: '[成员 小贝 (beta)] 三' },
+      ]);
+      expect(resolves).toBe(2); // 按 id 缓存：beta ×2 行只解析一次，user 一次
     } finally {
       await fiber.dispose();
     }

@@ -123,9 +123,13 @@ describe('memberStreamGroupOf / groupSpeakerLabelOf（cr-1562 成员流键判定
     expect(memberStreamGroupOf(ROOT, 'g1~')).toBeNull();
   });
 
-  it('说话人标注词法：user 端点 → [用户]；成员 → [成员 <id>]；恒带尾空格', () => {
-    expect(groupSpeakerLabelOf('user')).toBe('[用户] ');
+  it('说话人标注词法（cr-1563）：有名 → [成员 <显示名> (<id>)]（对齐 send_group 回执词形）；无名 / 空白 / 与 id 同名 → [成员 <id>]；user 端点同款', () => {
+    expect(groupSpeakerLabelOf('user', '风栗')).toBe('[成员 风栗 (user)] ');
+    expect(groupSpeakerLabelOf('news', '莉莉新闻')).toBe('[成员 莉莉新闻 (news)] ');
     expect(groupSpeakerLabelOf('nana')).toBe('[成员 nana] ');
+    expect(groupSpeakerLabelOf('nana', '   ')).toBe('[成员 nana] ');
+    expect(groupSpeakerLabelOf('nana', 'nana')).toBe('[成员 nana] ');
+    expect(groupSpeakerLabelOf('nana', ' 小七 ')).toBe('[成员 小七 (nana)] ');
   });
 });
 

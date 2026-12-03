@@ -94,6 +94,9 @@ export interface LedgerRowOptions {
   delegationRootOverride?: string;
   /** 邮局地址（usage.report 服务帧投递面——cr-538/cr-1175；缺省 = 无邮局不发（CLI 直连形态）） */
   postOfficeAddress?: string;
+  /** 端点显示名解析（cr-1563：群成员流回放说话人标注用）。账本行不认识
+   *  Agent 档案——由 boot 注入 readAgentConfig+displayNameOf；缺省 = 只标 id */
+  displayNameOf?: (agentId: string) => string | undefined;
 }
 
 /** 双视角（cr-1437 契约维度）：session = 被委派方真身（run 轨迹/消息/inbox）；
@@ -109,6 +112,10 @@ export class LedgerService extends Service {
   private sessionRootOverride: string | undefined;
   private delegationRootOverride: string | undefined;
   private postOfficeAddress: string | undefined;
+  /** 端点显示名缓存（cr-1563）：readAgentConfig 解析 agent.patch.yml——每 run
+   *  每说话人重算不值得；名册改名走壳换代（档案是装配面，同指纹语义） */
+  private displayNames = new Map<string, string | undefined>();
+  private displayNameResolver: ((agentId: string) => string | undefined) | undefined;
   private writers = new Map<string, LedgerWriter>();
   /** 重定向表缓存（cr-1437）：uuid → 视角重定向。表只增不改（宿主通道行写，
    *  本壳只读）——缓存无失效问题，miss 重读一次盘面。 */
@@ -129,6 +136,7 @@ export class LedgerService extends Service {
     this.sessionRootOverride = options.sessionRootOverride;
     this.delegationRootOverride = options.delegationRootOverride;
     this.postOfficeAddress = options.postOfficeAddress;
+    this.displayNameResolver = options.displayNameOf;
     // journal 步行接线（run 周期台账）：本壳 agent 的步记录落 journal-step，
     // 工具卡全字段保留（toolCalls + toolResults——M8.7 恒等门同口径）。
     ctx.on('loop/after-step', (agent: string, step: LoopStepRecord, envelope: LoopStepEnvelope) => {
@@ -635,8 +643,18 @@ export class LedgerService extends Service {
       excludeRun: opts.excludeRun,
       // cr-1104 注册制：声明词按 owning 插件的注册档回放（缺省 wrapper）
       replayOf: (word) => this.replayDecls.get(word),
-      ...(isGroupStream ? { speakerOf: groupSpeakerLabelOf } : {}),
+      // cr-1563：标注带显示名（boot 注入解析器；缺省 = 只标 id）
+      ...(isGroupStream ? { speakerOf: (id: string) => groupSpeakerLabelOf(id, this.displayName(id)) } : {}),
     });
+  }
+
+  /** 端点显示名（cr-1563）：解析器缺席 → undefined（标注回落 id）；按 id 缓存 */
+  private displayName(agentId: string): string | undefined {
+    if (this.displayNameResolver === undefined) return undefined;
+    if (!this.displayNames.has(agentId)) {
+      this.displayNames.set(agentId, this.displayNameResolver(agentId));
+    }
+    return this.displayNames.get(agentId);
   }
 
   /**

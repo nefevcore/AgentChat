@@ -32,7 +32,7 @@ import { Context, FiberStates, type Fiber, type Plugin } from '@agentchat/cordis
 import { readCatalog, fitInstalledRows, readAssemblyPatch, resolveReplacements, mergeMenu, applyAssemblyLayer, menuDefinitionFingerprint, type RowDescriptor, type MenuEntry } from 'ac-rowset-core';
 import { readRegistryFailSoft } from 'ac-plugin-core';
 import { DEV_MODE } from 'ac-sandbox-core';
-import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, type ConfigMigrationEdge } from 'ac-agents-core';
+import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, displayNameOf, type ConfigMigrationEdge } from 'ac-agents-core';
 import { subjectFingerprint } from 'ac-fingerprint-core';
 import { IMPORTED_ROWS, COMPANION_ROWS, COMPANION_ROW_ROOTS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, guardPluginModule } from 'ac-shell-rows';
 import { makeHostFaceClientRow } from 'ac-host-face-client';
@@ -832,6 +832,9 @@ export async function bootShell(
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
     // usage 事件信投递面（cr-538：无邮局不发——CLI 直连形态计量只落 journal）
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
+    // cr-1563：群成员流回放说话人标注的显示名解析（账本行不认识 Agent 档案
+    // ——身份源单源 readAgentConfig + displayNameOf；user 端点档案同读面）
+    displayNameOf: (id) => displayNameOf(readAgentConfig(path.resolve(args.dataRoot), id) ?? undefined),
   })));
   // 行 id → 工具名投影词汇见 ctx 创建处（rowToolFace 活查询——垫片与 conversation 共用）。
   registerRowAssembler('conversation', (c) => (c as Context).plugin(makeConversationRow({

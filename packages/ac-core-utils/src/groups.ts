@@ -92,13 +92,16 @@ export function memberStreamGroupOf(dataRoot: string, key: string): GroupConfig 
 }
 
 /**
- * 群成员流回放的说话人标注（cr-1562）：user 端点 → `[用户] `；成员 →
- * `[成员 <id>] `。标注是回放投影层的知识（账本行落裸正文——IM 视图 /
- * 轨迹视图不受影响），模型按 id 识别成员即可（显示名是 UI 词汇——
- * send_group 回执已给 id↔name 对照）。
+ * 群成员流回放的说话人标注（cr-1562 / cr-1563）：`[成员 <显示名> (<id>)] `
+ * ——显示名缺席回落 `[成员 <id>] `；user 端点同款（用户也是群成员，
+ * 其显示名住 agents/user/agent.json，与成员同一读面）。标注是回放投影层
+ * 的知识（账本行落裸正文——IM 视图 / 轨迹视图不受影响）；词形与
+ * send_group 回执的「显示名 (id)」对照同形——模型在回放与工具结果里
+ * 看到同一套称呼。
  */
-export function groupSpeakerLabelOf(agentId: string): string {
-  return agentId === 'user' ? '[用户] ' : '[成员 ' + agentId + '] ';
+export function groupSpeakerLabelOf(agentId: string, displayName?: string): string {
+  const name = displayName !== undefined && displayName.trim() !== '' ? displayName.trim() : '';
+  return '[成员 ' + (name !== '' && name !== agentId ? name + ' (' + agentId + ')' : agentId) + '] ';
 }
 
 /**
