@@ -1585,4 +1585,13 @@
 - 【cr-1564 2026-12-03 ISSUE-46 grep/glob/read/edit 路径不存在纠偏提示：ENOENT 不再回裸文案——最近存在祖先+缺失段 / 祖先下近似条目 / 末段同名子树命中 / 同一输入换锚点可解析 / 盘符后无分隔符指纹（ac-glob-core 纯函数单源 path-hint，fs-tools 与 fs-search 共用；grep 旧 suggestSiblingDir 并入）】
 - 【cr-1565 2026-12-03 事件分隔行判定改按 delivery 矩阵：context 行落账携带 delivery/origin，silent 便签挂轮成卡（不再拆轮）；steer 忙路径 inject 行带 origin 作卡 kind——分隔行 ⟺ 事件行且 delivery≠silent】
 - 【cr-1566 2026-12-03 cr 工具元数据静默丢失根修：PowerShell 未引号 #标签 被当注释吞掉（连带其后 →引用/--status 全丢）——append 回执回显标签/引用，set 增量补标签/引用面 + 非法 token fail-loud + 缺省态回执如实，skill/设计文档改引号形态；补录详情头有而 meta 无的 91 条标签/引用（状态不动）】
+- 【cr-1567 2026-12-03 fix(usage): Token 用量面板忽略辅助侧栏宽度（模板根级注释致 Fragment 根、prod 运行时丢 attrs 透传→把手拖动无效）+ 去 uplot/d3-chord 原生 SVG 重绘 + 通道构建编译器对齐 prod 语义】
+- 【cr-1568 2026-12-03 superagent 双计划归档：Router 层已被 inbound 前台（reception）覆盖——新档 reception-centric-superagent-plan.md 以判定会话为中心重切批次（强度/撤回/事件接入适配器/任务级看护/注意力面板），同步引用与 gap-backlog §A.1 §五.8】
+- 【cr-1569 2026-12-03 superagent 架构档重写为纯域深设计（superagent-architecture.md，无后缀）：以判定会话为中心讲结构/不变量/机制/边界，原型对照与批次表移出；cr-1568 的 reception-centric-superagent-plan.md 撤回（git rm 未入库新文件），全仓引用改名】
+- 【cr-1570 2026-12-03 feat(usage): Token 用量面板信息架构重排——日×小时负载热力图（后端补 byDayHour 聚合）+ 每日模型份额 100% 堆叠面积；退役日 token 堆叠柱（重尾污染、缓存三段占比恒定属伪堆叠）】
+- 【cr-1571 2026-12-03 style(usage): 负载热力图改 GitHub 式——水平时间轴（列=日/行=时）、CSS grid 正方格 + 等间隙、周分界与星期标签】
+- 【cr-1572 2026-12-03 fix(usage): 负载热力图容器高度塌缩（absolute 子层无内容高）；模型份额图改堆叠平滑折线 + 淡填充（大面积分类色刺眼）】
+- 【cr-1573 2026-12-03 fix(usage): 热力图宽窗口横向滚动不缩格（90 天压到 8px 不可读）+ 页签单页堆叠（模型份额折线在上、热力图在下；原模型页签下方大片空白）】
+- 【cr-1574 2026-12-03 fix(usage): 热力图改 2 小时粒度（12 行）+ 色阶 5 档 α 递进（原 tint 档位暗底四档不可辨、末档跳变）；日期轴以数据末日起算（本地/UTC 跨日错位致末列空格子）】
+- 【cr-1575 2026-12-03 style(usage): 面板高度收口——热力图 13px 格 / 4px 间隙、色标内联到段标题行、折线 140 高、KPI 与间距紧凑（1280×720 视口零竖向滚动）】
 

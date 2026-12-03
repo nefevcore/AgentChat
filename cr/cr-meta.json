@@ -952,6 +952,96 @@
     "#fix"
    ],
    "refs": []
+  },
+  "1567": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage",
+    "#bugfix"
+   ],
+   "refs": []
+  },
+  "1568": {
+   "status": "done",
+   "scopes": [
+    "#docs",
+    "#plan",
+    "#superagent"
+   ],
+   "refs": [
+    835,
+    1038,
+    1356
+   ]
+  },
+  "1569": {
+   "status": "done",
+   "scopes": [
+    "#docs",
+    "#superagent"
+   ],
+   "refs": [
+    1568
+   ]
+  },
+  "1570": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage"
+   ],
+   "refs": []
+  },
+  "1571": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage"
+   ],
+   "refs": [
+    1570
+   ]
+  },
+  "1572": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage"
+   ],
+   "refs": [
+    1570
+   ]
+  },
+  "1573": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage"
+   ],
+   "refs": [
+    1572
+   ]
+  },
+  "1574": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage"
+   ],
+   "refs": [
+    1573
+   ]
+  },
+  "1575": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#usage"
+   ],
+   "refs": [
+    1574
+   ]
   }
  }
 }

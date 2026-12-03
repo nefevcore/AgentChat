@@ -1,6 +1,6 @@
 {
- "scannedHead": "a6c35183dcba99cdeddf83f9d8bbd9d0855bf181",
- "generatedAt": "2026-12-03T13:07:22.253Z",
+ "scannedHead": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+ "generatedAt": "2026-12-03T15:59:04.726Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8677,6 +8677,11 @@
     "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   },
+   {
+    "sha": "67095c07e57edb9cb31e0e4c51b54dff8ce77c29",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1565（事件分隔行判定改按 delivery 矩阵，done）/ cr-1566（cr 工具元数据静默丢失根修，done）+ 存量标签/引用补录 62 条（经 cr-1566 新 set 面回填：标签 100 / 引用 23，状态不动）+ cr-commits 投影同步"
    }
   ],
   "1566": [
@@ -8684,6 +8689,32 @@
     "sha": "a6c35183dcba99cdeddf83f9d8bbd9d0855bf181",
     "date": "2026-12-03",
     "subject": "fix(cr): cr-1566 CR 工具元数据静默丢失根修——PowerShell 未引号 #标签 被当注释吞参（连带其后参数全丢）：append 回执回显标签/引用、set 增补标签/引用面、锁内 die 不泄漏 cr.lock"
+   },
+   {
+    "sha": "67095c07e57edb9cb31e0e4c51b54dff8ce77c29",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1565（事件分隔行判定改按 delivery 矩阵，done）/ cr-1566（cr 工具元数据静默丢失根修，done）+ 存量标签/引用补录 62 条（经 cr-1566 新 set 面回填：标签 100 / 引用 23，状态不动）+ cr-commits 投影同步"
+   }
+  ],
+  "1567": [
+   {
+    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+    "date": "2026-12-03",
+    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
+   }
+  ],
+  "1570": [
+   {
+    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+    "date": "2026-12-03",
+    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
+   }
+  ],
+  "1571": [
+   {
+    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+    "date": "2026-12-03",
+    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
    }
   ]
  }
