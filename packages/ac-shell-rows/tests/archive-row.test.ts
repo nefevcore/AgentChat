@@ -17,6 +17,7 @@ import { Context, Service } from '@agentchat/cordis';
 import { ArchiveShellService, makeArchiveRow } from '../src/archive.ts';
 import { makeLedgerRow, readLedger, foldSession, foldDigestOf, ARCHIVE_SUMMARY_SOURCE, LedgerService } from 'ac-ledger';
 import * as toolsRow from 'ac-tools';
+import { makeShimsRow } from '../src/shims.ts';
 
 const ROOT = path.join('sandbox', 'test-archive-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
@@ -242,6 +243,108 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 10_000);
+
+  it('cr-1259：归档预算读 v3 单元文件 archive.json——config.json 的 settings.archive 不再生效', async () => {
+    // 反例设计（区分读哪个文件的必要性）：
+    //   config.json  = 阈值 100 万（旧路径，若被读则【不触发】）
+    //   archive.json = 阈值 100（v3 单元文件，若被读则【触发】）
+    // 旧实现（读 config.json）此用例必红；新实现（读 archive.json）必绿。
+    seedAgent('zeta', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5 } });
+    const dir = path.join(ROOT, 'agents', 'zeta');
+    // v3 单元文件（seedAgent 已按 settings.archive 写了一份 1M——此处覆盖为自会话键）
+    fs.writeFileSync(path.join(dir, 'archive.json'), JSON.stringify({
+      maxSelfContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03,
+    }), 'utf-8');
+    const h = await bootShellRows('zeta');
+    try {
+      const budgetsOf = (h.archive as unknown as {
+        budgetsFor(uuid: string): { maxContextTokens: number; archiveTokenRatio: number };
+      }).budgetsFor.bind(h.archive);
+      expect(budgetsOf('zeta~zeta').maxContextTokens).toBe(100);
+      // 非自会话桶读同一单元文件的 maxContextTokens（未设 ⟹ 行缺省，不是 100）
+      expect(budgetsOf('user~zeta').maxContextTokens).toBe(1_000_000);
+    } finally {
+      await h.dispose();
+    }
+  }, 10_000);
+
+  it('cr-1556：群成员流（gid~member）吃 maxGroupContextTokens 档——Agent 层 → 全局层（ctx.config）→ 档缺省 12 万；触发判定同预算', async () => {
+    seedAgent('theta', { archive: { maxContextTokens: 1_000_000 } });
+    // 群名册（GroupShim 读 meta/groups/<gid>/group.json）
+    fs.mkdirSync(path.join(ROOT, 'meta', 'groups', 'g-th'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'groups', 'g-th', 'group.json'), JSON.stringify({ id: 'g-th', name: 'T', members: ['theta', 'iota'], createdAt: 1 }), 'utf-8');
+    // 全局层 config.json settings.archive（ctx.config 读面——壳骨架 config 行同源）
+    fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify({ settings: { archive: { maxGroupContextTokens: 70_000 } } }), 'utf-8');
+    const h = await bootShellRows('theta');
+    const f5 = h.ctx.plugin(makeShimsRow(ROOT)); // 壳侧 group 垫片（登记面）
+    const f6 = h.ctx.plugin({
+      name: 'config-stub',
+      apply(c: Context) {
+        c.plugin(class extends Service {
+          constructor(cc: Context) { super(cc, 'config'); }
+          get<T>(key: string): T | undefined {
+            const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf-8')) as { settings?: Record<string, unknown> };
+            return (cfg.settings as T | undefined);
+          }
+        });
+      },
+    });
+    await Promise.all([f5, f6]);
+    try {
+      const budgetsOf = (h.archive as unknown as {
+        budgetsFor(uuid: string): { maxContextTokens: number };
+      }).budgetsFor.bind(h.archive);
+      // 群成员流：全局层档键 7 万（不是 maxContextTokens 的 100 万，也不是档缺省 12 万）
+      expect(budgetsOf('g-th~theta').maxContextTokens).toBe(70_000);
+      // 非成员流同形键（a~b 对桶——左段不在册）不吃群档
+      expect(budgetsOf('user~theta').maxContextTokens).toBe(1_000_000);
+      // Agent 层档键压过全局层
+      fs.writeFileSync(path.join(ROOT, 'agents', 'theta', 'archive.json'), JSON.stringify({ maxContextTokens: 1_000_000, maxGroupContextTokens: 50_000 }), 'utf-8');
+      expect(budgetsOf('g-th~theta').maxContextTokens).toBe(50_000);
+      // 触发判定走同一预算：阈值 = 5 万 × 0.5 = 2.5 万 → 6 行大内容（~3K token）不触发；
+      // 档缺省路径（撤两档案键）12 万 × 0.5 = 6 万亦不触发——此处只锁「读的是哪一层」
+      await seedBulkyConversation(h.ledger, 'g-th~theta', 'theta', 6);
+      await h.archive.maybeArchive('g-th~theta');
+      expect(readLedger(path.join(ROOT, 'agents', 'theta', 'sessions', 'g-th~theta')).rows.some((r) => (r as { type?: string }).type === 'compaction')).toBe(false);
+    } finally {
+      await f6.dispose();
+      await f5.dispose();
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1549：会话级预算住 conv-settings 域（meta/conv-settings/<会话键>.json archiveMaxContextTokens）——压过自会话桶与 per-Agent 面，未覆盖会话沿 per-Agent 面', async () => {
+    seedAgent('eta', { archive: { maxContextTokens: 1_000_000, maxSelfContextTokens: 100 } });
+    // 会话级覆盖落 conv-settings（与判定者 Agent 无关——接待会话换 agent 不失效）
+    const csDir = path.join(ROOT, 'meta', 'conv-settings');
+    fs.mkdirSync(csDir, { recursive: true });
+    fs.writeFileSync(path.join(csDir, 'user~eta.json'), JSON.stringify({ archiveMaxContextTokens: '2000' }), 'utf-8');
+    fs.writeFileSync(path.join(csDir, 'eta~eta.json'), JSON.stringify({ archiveMaxContextTokens: '3000' }), 'utf-8');
+    fs.writeFileSync(path.join(csDir, 'bad~eta.json'), JSON.stringify({ archiveMaxContextTokens: 'abc' }), 'utf-8');
+    const h = await bootShellRows('eta');
+    const f5 = h.ctx.plugin(makeShimsRow(ROOT)); // 壳侧 convSettings 垫片（boot 装配同款）
+    await f5;
+    try {
+      const budgetsOf = (h.archive as unknown as {
+        budgetsFor(uuid: string): { maxContextTokens: number; archiveTokenRatio: number };
+      }).budgetsFor.bind(h.archive);
+      expect(budgetsOf('user~eta').maxContextTokens).toBe(2_000); // 会话级覆盖
+      expect(budgetsOf('eta~eta').maxContextTokens).toBe(3_000); // 压过自会话桶（100）
+      expect(budgetsOf('bad~eta').maxContextTokens).toBe(1_000_000); // 垃圾值回落后沿 per-Agent 面
+      expect(budgetsOf('other~eta').maxContextTokens).toBe(1_000_000); // 未覆盖会话沿 per-Agent 面
+      // 触发判定走同一预算：同一批行在未覆盖会话（阈值 50 万）不触发，
+      // 在会话级面（阈值 2_000×0.5=1_000）触发并落边界
+      await seedBulkyConversation(h.ledger, 'other~eta', 'eta', 6);
+      await h.archive.maybeArchive('other~eta');
+      expect(readLedger(path.join(ROOT, 'agents', 'eta', 'sessions', 'other~eta')).rows.some((r) => (r as { type?: string }).type === 'compaction')).toBe(false);
+      await seedBulkyConversation(h.ledger, 'user~eta', 'eta', 6);
+      await h.archive.maybeArchive('user~eta');
+      expect(readLedger(path.join(ROOT, 'agents', 'eta', 'sessions', 'user~eta')).rows.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+    } finally {
+      await f5.dispose();
+      await h.dispose();
+    }
+  }, 20_000);
 
   it('V4b 触发器注册式：run-count 触发器（appliesTo 自会话桶）命中；token 缺省行为等价', async () => {
     seedAgent('delta', { archive: { maxContextTokens: 1_000_000 } });

@@ -42,14 +42,16 @@ export const DEFAULT_ARCHIVE_BUDGETS: ArchiveBudgets = {
 };
 
 /**
- * 自会话桶（agent~agent 对角线，机制驱动的运行日志）的 maxContextTokens
- * 行缺省（P2 成本治理）：不配置 maxSelfContextTokens 时的兜底。
- * 独立于 DEFAULT_ARCHIVE_BUDGETS（通用缺省 100 万）——自会话无用户交互
- * 对冲、纯机制成本（定时器每 30 分钟一轮实测单桶吃掉全项目 42.6%
- * prompt tokens），缺省即收紧：锯齿峰值压到 ~20 万（阈值 = 本值 ×
- * archiveTokenRatio = 10 万触发），事件行另有 journal 折叠配合。
+ * 机制桶 maxContextTokens 行缺省（cr-1556 三档同值 12 万；此前自会话独享
+ * 40 万）：自会话桶（agent~agent 对角线，机制驱动的运行日志）/ 群成员流
+ *（gid~member，群每条消息 ×N 成员各自 run——上下文无用户对冲、纯机制
+ * 成本）/ 接待会话（reception，inbound 判定会话）。独立于
+ * DEFAULT_ARCHIVE_BUDGETS（通用缺省 100 万）——缺省即收紧（阈值 = 本值 ×
+ * archiveTokenRatio = 6 万触发）。
  */
-export const DEFAULT_SELF_CONTEXT_TOKENS = 400_000;
+export const DEFAULT_SELF_CONTEXT_TOKENS = 120_000;
+export const DEFAULT_GROUP_CONTEXT_TOKENS = DEFAULT_SELF_CONTEXT_TOKENS;
+export const DEFAULT_RECEPTION_CONTEXT_TOKENS = DEFAULT_SELF_CONTEXT_TOKENS;
 
 /** 结构化消息（SessionRecord / LlmMessage 的公共子集） */
 export interface ArchiveMessage {
@@ -176,6 +178,97 @@ export function thresholdOf(budgets: ArchiveBudgets): number {
 /** 归档后尾部安全水位 */
 export function keepBudgetOf(budgets: ArchiveBudgets): number {
   return Math.ceil(budgets.maxContextTokens * budgets.keepRecentRatio);
+}
+
+/**
+ * 会话级归档上限的会话设置键（cr-1549）：住 conv-settings 域
+ * （meta/conv-settings/<会话键>.json，按会话键寻址、与判定者 Agent 无关）
+ * ——接待会话换判定者 Agent 时覆盖不随 agents/<id>/archive.json 失效。
+ * 该域落盘即真相（字符串值），垃圾值由 archiveMaxTokensOfConvSettings 回落。
+ */
+export const ARCHIVE_MAX_CONTEXT_TOKENS_KEY = 'archiveMaxContextTokens';
+
+/** 会话设置 → 会话级归档上限（非有限正数 / 缺席 = 未设）。 */
+export function archiveMaxTokensOfConvSettings(convSettings: Record<string, unknown> | undefined): number | undefined {
+  const raw = convSettings?.[ARCHIVE_MAX_CONTEXT_TOKENS_KEY];
+  if (typeof raw !== 'string' && typeof raw !== 'number') return undefined;
+  const n = typeof raw === 'number' ? raw : Number(raw.trim());
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * 会话的机制档判别（cr-1556）：键面不可辨公理——gid~member 与 a~b 同形，
+ * 机制语义问登记层（群名册 / inbound 接待登记面），不问键面。返回档词：
+ * self（自会话对角线，键面即可判）/ group / reception / undefined（常规）。
+ * 三档互斥按特异性：reception（显式登记的会话键）> group（成员流）> self。
+ */
+export type ArchiveBucket = 'self' | 'group' | 'reception';
+
+export function archiveBucketOf(
+  conversationKey: string,
+  agentId: string,
+  registry: { isGroupMemberStream?: (key: string) => boolean; isReception?: (key: string) => boolean } = {},
+): ArchiveBucket | undefined {
+  if (registry.isReception?.(conversationKey) === true) return 'reception';
+  if (registry.isGroupMemberStream?.(conversationKey) === true) return 'group';
+  if (conversationKey === agentId + '~' + agentId) return 'self';
+  return undefined;
+}
+
+/** 机制档 → archive.json 键名（三档同形：max<Kind>ContextTokens） */
+export const BUCKET_SETTING_KEYS: Readonly<Record<ArchiveBucket, string>> = {
+  self: 'maxSelfContextTokens',
+  group: 'maxGroupContextTokens',
+  reception: 'maxReceptionContextTokens',
+};
+
+/** 机制档 → 行缺省（三档同值 DEFAULT_SELF_CONTEXT_TOKENS=120K） */
+export const BUCKET_DEFAULTS: Readonly<Record<ArchiveBucket, number>> = {
+  self: DEFAULT_SELF_CONTEXT_TOKENS,
+  group: DEFAULT_GROUP_CONTEXT_TOKENS,
+  reception: DEFAULT_RECEPTION_CONTEXT_TOKENS,
+};
+
+/**
+ * 预算解析单源（cr-1548 / cr-1549 / cr-1556）——按特异性自外向内：
+ *   ① 行缺省（DEFAULT_ARCHIVE_BUDGETS；机制桶另见 ④）；
+ *   ② 全局层 globalSettings['archive']（config.json settings 域——全局压缩设置）；
+ *   ③ per-Agent 单元文件 archive.json（= settings['archive'] 差异层原值）；
+ *   ④ 机制桶键：self（<agent>~<agent>）/ group（gid~member，群名册判定）/
+ *      reception（接待会话，inbound 登记面判定）——档键 max<Kind>ContextTokens
+ *      取「Agent 层 → 全局层」首个有效值，都缺席回落档缺省；档键缺席时
+ *      不回落 maxContextTokens（机制桶语义：不配置即收紧）；
+ *   ⑤ 会话级上限 conversationMaxContextTokens（conv-settings 域，调用方经
+ *      archiveMaxTokensOfConvSettings 解析后传入）压过一切；
+ *   ratio / keep 无会话级与档口径，沿「Agent 层 → 全局层 → 行缺省」。
+ * shell 归档行（触发判定 budgetsFor）与宿主 session/tokens 仪表分母同调此
+ * 函数——两侧各写一份解析链曾是口径走散的源头（宿主侧曾不识自会话桶）。
+ */
+export function resolveArchiveBudgets(
+  settings: Record<string, unknown> | undefined,
+  conversationKey: string,
+  agentId: string,
+  defaults: ArchiveBudgets = DEFAULT_ARCHIVE_BUDGETS,
+  conversationMaxContextTokens?: number,
+  globalSettings: Record<string, unknown> | undefined = undefined,
+  registry: { isGroupMemberStream?: (key: string) => boolean; isReception?: (key: string) => boolean } = {},
+): ArchiveBudgets {
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const global = globalSettings;
+  // 合成层：全局层打底、Agent 层覆盖（settingsOf/deepMerge 同语义——对象递归）
+  const merged = global === undefined ? settings : settings === undefined ? global : { ...global, ...settings };
+  let maxContextTokens = num(merged?.maxContextTokens, defaults.maxContextTokens);
+  const bucket = archiveBucketOf(conversationKey, agentId, registry);
+  if (bucket !== undefined) {
+    const key = BUCKET_SETTING_KEYS[bucket];
+    maxContextTokens = num(settings?.[key], num(global?.[key], BUCKET_DEFAULTS[bucket]));
+  }
+  if (conversationMaxContextTokens !== undefined) maxContextTokens = conversationMaxContextTokens;
+  return {
+    maxContextTokens,
+    archiveTokenRatio: num(merged?.archiveTokenRatio, defaults.archiveTokenRatio),
+    keepRecentRatio: num(merged?.keepRecentRatio, defaults.keepRecentRatio),
+  };
 }
 
 /**

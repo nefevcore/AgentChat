@@ -39,7 +39,7 @@ import { readCatalog } from 'ac-rowset-core';
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
 import { readAgentConfig, settingsOf } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
-import { replayProjection, replayTokensFor } from 'ac-archive-core';
+import { DEFAULT_ARCHIVE_BUDGETS, archiveMaxTokensOfConvSettings, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
 
 interface WebFace {
   registerRpc(method: string, handler: (params: unknown) => unknown): void;
@@ -837,16 +837,41 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       .reduce((n: number, r: { content: string }) => n + estimateTokens(r.content), 0);
   };
 
-  /** 归档预算分母（全局 settings ∪ agent 差异层——主线 archive budgetsFor 同口径；缺省 1M） */
-  const archiveBudgetOf = (agentId: string | undefined): number => {
+  /** 归档预算分母（cr-1548/1549/1556：解析链与 shell archive budgetsFor 同源
+   * resolveArchiveBudgets——会话级 conv-settings 上限、机制桶档键（self /
+   * group / reception：Agent 层 → 全局层 → 档缺省）仪表同样识别；全局
+   * settings.archive 与 Agent 单元文件分层传入，合成归解析单源） */
+  const archiveBudgetOf = (agentId: string | undefined, conversationId: string): number => {
     let globalSettings: Record<string, unknown> | undefined;
     try {
       const cfg = JSON.parse(fs.readFileSync(path.join(deps.dataRoot, 'config.json'), 'utf-8')) as Record<string, unknown>;
       if (cfg.settings !== null && typeof cfg.settings === 'object' && !Array.isArray(cfg.settings)) globalSettings = cfg.settings as Record<string, unknown>;
     } catch { /* 无全局 config = 无全局层 */ }
-    const agentSettings = agentId !== undefined ? readAgentConfig(deps.dataRoot, agentId)?.settings : undefined;
-    const archive = settingsOf(globalSettings, agentSettings, 'archive') as { maxContextTokens?: unknown } | undefined;
-    return typeof archive?.maxContextTokens === 'number' && archive.maxContextTokens > 0 ? archive.maxContextTokens : 1_000_000;
+    const globalArchive = globalSettings?.archive;
+    const globalUnit = globalArchive !== null && typeof globalArchive === 'object' && !Array.isArray(globalArchive)
+      ? globalArchive as Record<string, unknown> : undefined;
+    const agentUnit = agentId !== undefined
+      ? (settingsOf(undefined, readAgentConfig(deps.dataRoot, agentId)?.settings, 'archive') as Record<string, unknown> | null | undefined)
+      : undefined;
+    const unit = agentUnit !== null && typeof agentUnit === 'object' && !Array.isArray(agentUnit) ? agentUnit : undefined;
+    // 会话级上限（conv-settings 域，宿主行在场时读；非法会话键/服务缺席 = 无覆盖）
+    let convMax: number | undefined;
+    try {
+      const service = ctx.get('convSettings', false) as { get(id: string): Record<string, unknown> } | undefined;
+      convMax = archiveMaxTokensOfConvSettings(service?.get(conversationId));
+    } catch { /* 会话键非法 = 无会话级覆盖 */ }
+    // 机制桶登记面（宿主侧：群名册直读 ac-core-utils 纯读面——宿主无 group
+    // 服务；接待登记 = inbound 服务；缺席 = 对应档不识别）
+    const groups = listGroupConfigs(deps.dataRoot);
+    const inbound = ctx.get('inbound', false) as { isReception?(id: string): boolean } | undefined;
+    return resolveArchiveBudgets(unit, conversationId, agentId ?? '', DEFAULT_ARCHIVE_BUDGETS, convMax, globalUnit, {
+      isGroupMemberStream: (key) => {
+        const sep = key.indexOf('~');
+        if (sep <= 0) return false;
+        return groups.some((g) => g.id === key.slice(0, sep) && g.members.includes(key.slice(sep + 1)));
+      },
+      isReception: inbound?.isReception !== undefined ? (key) => inbound.isReception!(key) : undefined,
+    }).maxContextTokens;
   };
 
   // 会话 Token 仪表（cr-714 根修；cr-1160 三口径收敛）：contextTokens 优先
@@ -915,7 +940,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
         if (anchor != null) pdelta = { prompt: lastRunPrompt, estSince: anchor.estSince };
       } catch { /* 索引故障回落净估算 */ }
     }
-    const maxContextTokens = archiveBudgetOf(agentId);
+    const maxContextTokens = archiveBudgetOf(agentId, conversationId);
     const messageCount = projectUserReplay(deps.dataRoot, conversationId).length;
     const avgTokensPerMsg = messageCount > 0 ? promptTokens / messageCount : 0;
     const usagePercent = Math.min(100, (promptTokens / maxContextTokens) * 100);

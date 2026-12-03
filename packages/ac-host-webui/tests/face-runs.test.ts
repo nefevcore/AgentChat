@@ -88,6 +88,16 @@ describe('session/tokens（宿主聚合）', () => {
       expect(out2.maxContextTokens).toBe(500);
       expect(out2.usagePercent).toBe(0.8);
       expect(out2.status).toBe('normal');
+
+      // 会话级上限（cr-1549：conv-settings 域 archiveMaxContextTokens——压过 agent 差异层；
+      // 与判定者 Agent 无关）。ctx 带宿主 conv-settings 服务窄面（get）
+      const ctxConv = {
+        get: (name: string) => (name === 'convSettings' ? { get: (id: string) => (id === 'c1' ? { archiveMaxContextTokens: '300' } : {}) } : undefined),
+      } as unknown as Context;
+      const again = collect();
+      registerOpsFace(again.web, ctxConv, { dataRoot: root });
+      const out3 = await again.handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(out3.maxContextTokens).toBe(300);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

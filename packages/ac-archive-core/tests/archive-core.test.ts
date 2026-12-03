@@ -4,11 +4,17 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_ARCHIVE_BUDGETS,
+  DEFAULT_SELF_CONTEXT_TOKENS,
+  archiveBucketOf,
+  archiveMaxTokensOfConvSettings,
+  DEFAULT_GROUP_CONTEXT_TOKENS,
+  DEFAULT_RECEPTION_CONTEXT_TOKENS,
   dedupCutoff,
   estimateMessagesTokens,
   estimateReplayTokens,
   keepBudgetOf,
   replayTokensOf,
+  resolveArchiveBudgets,
   safeSplitIdx,
   splitForArchive,
   thresholdOf,
@@ -32,6 +38,76 @@ describe('ac-archive-core 估算与阈值', () => {
   it('estimateMessagesTokens：仅计 content（CJK 0.6/字）', () => {
     expect(estimateMessagesTokens([{ content: zh(10) }, { content: zh(10) }])).toBe(12); // 2×ceil(6)
     expect(estimateMessagesTokens([{ content: '' }, { content: null }])).toBe(0);
+  });
+
+  it('resolveArchiveBudgets（cr-1548/1549/1556）：会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省', () => {
+    const settings = { maxContextTokens: 800_000, archiveTokenRatio: 0.5, maxSelfContextTokens: 100 };
+    // settings 缺席 = 行缺省
+    expect(resolveArchiveBudgets(undefined, 'x~y', 'alpha')).toEqual(DEFAULT_ARCHIVE_BUDGETS);
+    // ① per-Agent 面；② 自会话桶 maxSelfContextTokens 压过 ① 的 maxContextTokens
+    expect(resolveArchiveBudgets(settings, 'user~alpha', 'alpha').maxContextTokens).toBe(800_000);
+    expect(resolveArchiveBudgets(settings, 'alpha~alpha', 'alpha').maxContextTokens).toBe(100);
+    expect(resolveArchiveBudgets({}, 'alpha~alpha', 'alpha').maxContextTokens).toBe(DEFAULT_SELF_CONTEXT_TOKENS);
+    // ③ 会话级：压过一切；ratio / keep 无会话级口径沿合成层
+    const c = resolveArchiveBudgets(settings, 'c-uuid', 'alpha', undefined, 120_000);
+    expect(c).toEqual({ maxContextTokens: 120_000, archiveTokenRatio: 0.5, keepRecentRatio: DEFAULT_ARCHIVE_BUDGETS.keepRecentRatio });
+    expect(resolveArchiveBudgets(settings, 'alpha~alpha', 'alpha', undefined, 50).maxContextTokens).toBe(50);
+    // 非法值回落（字符串 maxContextTokens 回行缺省）
+    expect(resolveArchiveBudgets({ maxContextTokens: 'x' }, 'c-uuid', 'alpha').maxContextTokens).toBe(DEFAULT_ARCHIVE_BUDGETS.maxContextTokens);
+  });
+
+  it('cr-1556 机制桶三档：group（gid~member 名册判定）/ reception（登记面判定）/ self（键面）——档键 Agent 层 → 全局层 → 档缺省 120K', () => {
+    // 三档缺省同值 12 万（此前自会话独享 40 万）
+    expect(DEFAULT_SELF_CONTEXT_TOKENS).toBe(120_000);
+    expect(DEFAULT_GROUP_CONTEXT_TOKENS).toBe(120_000);
+    expect(DEFAULT_RECEPTION_CONTEXT_TOKENS).toBe(120_000);
+    const registry = {
+      isGroupMemberStream: (key: string) => key === 'g-1~beta',
+      isReception: (key: string) => key === '01a224ab-0000-4000-8000-000000000000',
+    };
+    // 档判别：reception > group > self；非机制桶 = undefined
+    expect(archiveBucketOf('alpha~alpha', 'alpha', registry)).toBe('self');
+    expect(archiveBucketOf('g-1~beta', 'beta', registry)).toBe('group');
+    expect(archiveBucketOf('01a224ab-0000-4000-8000-000000000000', 'admin', registry)).toBe('reception');
+    expect(archiveBucketOf('user~alpha', 'alpha', registry)).toBeUndefined();
+    // 群成员流：无任何配置 → 档缺省 12 万（不是 maxContextTokens 的 100 万）
+    expect(resolveArchiveBudgets(undefined, 'g-1~beta', 'beta', undefined, undefined, undefined, registry).maxContextTokens).toBe(120_000);
+    // Agent 层 maxContextTokens 不污染机制桶（机制桶语义：不配置即收紧）
+    expect(resolveArchiveBudgets({ maxContextTokens: 800_000 }, 'g-1~beta', 'beta', undefined, undefined, undefined, registry).maxContextTokens).toBe(120_000);
+    // 全局层档键 → Agent 层档键逐级覆盖
+    const global = { archive: { maxGroupContextTokens: 200_000, maxReceptionContextTokens: 300_000 } };
+    expect(resolveArchiveBudgets(undefined, 'g-1~beta', 'beta', undefined, undefined, global.archive, registry).maxContextTokens).toBe(200_000);
+    expect(resolveArchiveBudgets({ maxGroupContextTokens: 150_000 }, 'g-1~beta', 'beta', undefined, undefined, global.archive, registry).maxContextTokens).toBe(150_000);
+    expect(resolveArchiveBudgets(undefined, '01a224ab-0000-4000-8000-000000000000', 'admin', undefined, undefined, global.archive, registry).maxContextTokens).toBe(300_000);
+    // 会话级压过机制桶
+    expect(resolveArchiveBudgets(undefined, 'g-1~beta', 'beta', undefined, 90_000, global.archive, registry).maxContextTokens).toBe(90_000);
+    // 自会话同样吃全局层
+    expect(resolveArchiveBudgets(undefined, 'alpha~alpha', 'alpha', undefined, undefined, { maxSelfContextTokens: 88_000 }, registry).maxContextTokens).toBe(88_000);
+    // 登记面缺席（registry 空）= 群/接待档不识别 → 回落常规链
+    expect(resolveArchiveBudgets(undefined, 'g-1~beta', 'beta').maxContextTokens).toBe(DEFAULT_ARCHIVE_BUDGETS.maxContextTokens);
+  });
+
+  it('cr-1556 全局层（config.json settings.archive）：常规会话 maxContextTokens / ratio / keep 全局打底、Agent 覆盖', () => {
+    const global = { maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 };
+    // 只有全局层
+    expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, global)).toEqual({ maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 });
+    // Agent 层覆盖全局层同名键，其余沿全局
+    expect(resolveArchiveBudgets({ maxContextTokens: 100_000 }, 'user~alpha', 'alpha', undefined, undefined, global))
+      .toEqual({ maxContextTokens: 100_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 });
+    // 都缺席 = 行缺省
+    expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, undefined)).toEqual(DEFAULT_ARCHIVE_BUDGETS);
+  });
+
+  it('archiveMaxTokensOfConvSettings（cr-1549）：conv-settings 字符串值解析——非有限正数 = 未设', () => {
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: '120000' })).toBe(120_000);
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: ' 300 ' })).toBe(300);
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: 120000 })).toBe(120_000);
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: 'abc' })).toBeUndefined();
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: '0' })).toBeUndefined();
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: '-5' })).toBeUndefined();
+    expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: '' })).toBeUndefined();
+    expect(archiveMaxTokensOfConvSettings({ model: 'x' })).toBeUndefined();
+    expect(archiveMaxTokensOfConvSettings(undefined)).toBeUndefined();
   });
 
   it('thresholdOf / keepBudgetOf：预算推导', () => {

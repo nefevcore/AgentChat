@@ -32,13 +32,15 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import {
   DEFAULT_ARCHIVE_BUDGETS,
-  DEFAULT_SELF_CONTEXT_TOKENS,
   SUMMARY_TOKEN_CAP,
+  archiveBucketOf,
+  archiveMaxTokensOfConvSettings,
   keepBudgetOf,
   replayProjection,
   replayTokensFor,
   rowTsOf,
   replayTokensOf,
+  resolveArchiveBudgets,
   splitForArchive,
   truncateTail,
   thresholdOf,
@@ -226,7 +228,7 @@ export class ArchiveShellService extends Service {
    * 行缺省——提示引导面，非硬闸）。
    */
   private digestCapOf(uuid: string): number {
-    const settings = this.archiveSettingsOf(uuid);
+    const settings = this.archiveSettingsOf();
     const v = (settings as { digestTokenCap?: unknown } | null)?.digestTokenCap;
     return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : SUMMARY_TOKEN_CAP;
   }
@@ -245,8 +247,9 @@ export class ArchiveShellService extends Service {
    * RESERVED_UNIT_NAMES），活数据根内不存在 ⟹ **per-Agent 归档预算覆盖
    * 自 v3 起从未生效**（所有 Agent 恒用行缺省）。v3 形态下 settings 按插件
    * 单元拆文件（writePluginConfig → agents/<id>/<unit>.json），故此处改读
-   * 单元文件 archive.json 本体（= settings['archive'] 原值，非包一层）。 */
-  private archiveSettingsOf(_uuid: string): Record<string, unknown> | undefined {
+   * 单元文件 archive.json 本体（= settings['archive'] 原值，非包一层；per-Agent 面
+   * 字段——解析归 resolveArchiveBudgets，cr-1548）。 */
+  private archiveSettingsOf(): Record<string, unknown> | undefined {
     try {
       const s = JSON.parse(fs.readFileSync(
         path.join(this.dataRoot, 'agents', this.agentId, 'archive.json'), 'utf-8',
@@ -260,21 +263,27 @@ export class ArchiveShellService extends Service {
     return undefined;
   }
 
-  /** 预算（per-Agent settings['archive'] 覆盖 > 行缺省；直读不缓存——
-   * 配置轴 = 文件文集，与 shims settingsOf 同源） */
+  /** 预算（解析链单源 resolveArchiveBudgets，cr-1548/1549/1556：会话级
+   * conv-settings archiveMaxContextTokens > 机制桶档键（self/group/reception：
+   * Agent 层 → 全局层 → 档缺省）> maxContextTokens（Agent 层 → 全局层）> 行缺省；
+   * 直读不缓存——配置轴 = 文件文集，与 shims settingsOf 同源）。会话级读 get 非
+   * effective：归档上限是运营侧按会话显式给的预算，不是用户偏好——机制桶的
+   * 显式覆盖同样有效；垫片缺席（单测最小壳）= 无覆盖。
+   * 全局层 = ctx.config（骨架 config 行，shell.yml 恒装）的 settings.archive；群 /
+   * 接待登记面软取（use-time）：ctx.group（GroupShim——群名册）与壳侧
+   * inbound 登记垫片缺席 = 对应档不识别（键面不可辨公理——档语义归登记层）。 */
   private budgetsFor(uuid: string): ArchiveBudgets {
-    const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-    const settings = this.archiveSettingsOf(uuid);
-    const base = {
-      maxContextTokens: num(settings?.maxContextTokens, this.defaults.maxContextTokens),
-      archiveTokenRatio: num(settings?.archiveTokenRatio, this.defaults.archiveTokenRatio),
-      keepRecentRatio: num(settings?.keepRecentRatio, this.defaults.keepRecentRatio),
-    };
-    // 自会话桶专项（主线 P2 成本治理）：a~a 桶覆盖 maxContextTokens
-    if (uuid === this.agentId + '~' + this.agentId) {
-      return { ...base, maxContextTokens: num(settings?.maxSelfContextTokens, DEFAULT_SELF_CONTEXT_TOKENS) };
-    }
-    return base;
+    const convSettings = this.ctx.get('convSettings', false) as { get(id: string): Record<string, string> } | undefined;
+    const config = this.ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
+    const globalSettings = (config?.get<Record<string, unknown>>('settings') ?? {}) as Record<string, unknown>;
+    const archive = globalSettings.archive;
+    const globalArchive = archive !== null && typeof archive === 'object' && !Array.isArray(archive)
+      ? archive as Record<string, unknown> : undefined;
+    const group = this.ctx.get('group', false) as { isMemberStream?: (key: string) => boolean } | undefined;
+    return resolveArchiveBudgets(this.archiveSettingsOf(), uuid, this.agentId, this.defaults,
+      archiveMaxTokensOfConvSettings(convSettings?.get(uuid)), globalArchive, {
+        isGroupMemberStream: group?.isMemberStream !== undefined ? (key) => group.isMemberStream!(key) : undefined,
+      });
   }
 
   /** 阈值估算（回放口径——estimateReplayTokens 纯库单源：概要头计入

@@ -1689,6 +1689,16 @@ export class InboundService extends Service {
     return false;
   }
 
+  /** 会话是否为任一通道的判定（接待）会话（cr-1556 归档接待档登记面：
+   * 全通道 receptionConvs 值集——与 isReceptionConversation 同一登记表，
+   * 跨通道查；归档预算的 reception 档语义归本登记层，键面不可辨） */
+  isReception(conversationId: string): boolean {
+    for (const uuid of this.receptionConvs.values()) {
+      if (uuid === conversationId) return true;
+    }
+    return false;
+  }
+
   /**
    * 判定会话 uuid（首见铸造并持久化——跨重启稳定）。
    * cr-1406 多用户（§11 #3）：键 = channel 或 channel:openid（按 userIsolation
