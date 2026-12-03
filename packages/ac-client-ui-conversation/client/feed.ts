@@ -979,8 +979,10 @@ export function historyRowToChatMessage(
   const split = splitAttachmentLines(rawContent, files);
   return {
     // id 优先 sid（多步轮步行合成 key——同轮步行共享收束行 message_id，
-    // Vue key 须唯一；sid 仅渲染去重用，服务端锚点恒走 persistedMsgId）
-    id: sid ?? messageId ?? `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    // Vue key 须唯一；sid 仅渲染去重用，服务端锚点恒走 persistedMsgId）。
+    // 群行（cr-1555）：无 sid/message_id、落盘锚在场 = 锚即行身份——与直播
+    // 帧（id = 帧 message.id）同键，mergeHistoryPage 双键去重对历史/直播生效
+    id: sid ?? messageId ?? grpAnchor ?? `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     role,
     content: split.content,
     agent_id: m.agent_id ?? opts.fallbackAgentId,

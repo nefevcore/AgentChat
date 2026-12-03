@@ -1103,7 +1103,9 @@ export function createFeedCore(
       const data = await fetchGroupHistory(groupId, 0, 50, rpc);
       const msgs = data.messages.map(m => historyRowToChatMessage(m, { idPrefix: 'grp' }));
       const liveTail = d.rawMessages.slice(preLen);
-      d.rawMessages = liveTail.length > 0 ? [...msgs.map(freezeMsg), ...liveTail] : msgs.map(freezeMsg);
+      // 活尾部与新页双键去重后时序归并（cr-1555：群行历史/直播同键 =
+      // requestId——fetch 窗口内已上屏且已落账的行不双显）
+      d.rawMessages = mergeHistoryPage(msgs.map(freezeMsg), liveTail, false);
       rebuildSlots(d);
       d.offset = msgs.length;
       // 只有拉满一页才可能还有更早历史；空群聊/短群聊 hasMore=false，
@@ -1778,8 +1780,8 @@ export function createFeedCore(
     // 兜底：chat.message.* 增量事件丢失时，用 chat.end 携带的最终内容补出回复，
     // 避免「发送后无流式回复、刷新后才能看到」。
     // cr-1334：IM 视图档不建内容载体（与 llm/delta / subcall 直播帧同口径）
-    // ——IM 只投影服务端 delivered:true 行，终稿归轨迹档；权威行由收束重拉
-    // 补（下方 scheduleSettlementReload）。
+    // ——IM 只投影 user 账本行（cr-1547：出站/入站投递事实；终稿归轨迹档）；
+    // 权威行由收束重拉补（下方 scheduleSettlementReload）。
     if (content && d.viewMode !== 'im') {
       const msgs = d.rawMessages;
       const streaming = lastStreaming(msgs, 'agent');
@@ -2862,11 +2864,17 @@ export function createFeedCore(
         const from = String(message.from ?? '');
         const gDialog = groupDialog(groupId);
         const gd = ensureById(gDialog);
+        // 行身份直采（cr-1555）：帧 message.id = 行 requestId（宿主群行 /
+        // user 桩桥接面两源恒带）——与历史行同键（刷新重拉双键去重、重投帧
+        // 在场即弃）+ 轮身份键（同发言人连续帧不并轮——并轮即吞行）
+        const mid = typeof message.id === 'string' && message.id ? message.id : undefined;
+        if (mid !== undefined && gd.rawMessages.some(m => m.id === mid)) return;
         // [附件] 行剥离：群发正文由发送端合成（composeContent），live 帧
         // 也按 chips 呈现——与刷新后的群历史同形
         const posted = splitAttachmentLines(String(message.content ?? ''), attachmentFilesOf(message.attachments));
         pushMsg(gd, {
-          id: uid('msg'), role: 'agent', content: posted.content, agent_id: from, timestamp: Date.now(),
+          ...(mid !== undefined ? { id: mid, turnId: mid, persistedMsgId: mid } : { id: uid('msg') }),
+          role: 'agent', content: posted.content, agent_id: from, timestamp: Date.now(),
           ...(posted.files ? { files: posted.files } : {}),
         });
         touch(gDialog, from, posted.content, Date.now());

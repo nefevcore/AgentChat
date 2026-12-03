@@ -68,19 +68,19 @@ describe('M27.2 · ac-client-ui-conversation 数据面（历史回放纯函数�
     expect(agentRows[1].label).toBeUndefined();
   });
 
-  it('expandGroupRecord（fetchGroupHistory 内核）：步带 reasoningMs → 群步气泡 label=已思考', async () => {
+  it('fetchGroupHistory：群行一行一消息（cr-1547 纯 IM 行——steps/run 族不展开不透传；行锚透传）', async () => {
     const { fetchGroupHistory } = await import('../client/historyApi.ts');
     const rpc = {
       call: async (_method: string, params: Record<string, unknown>) => ({
-        messages: [{
-          from: 'a', content: '群答', at: 1,
-          steps: [{ content: '', reasoning: '想想', reasoningMs: 63_000 }],
-        }],
+        messages: [{ id: 'g-key', from: 'a', content: '群答', at: 1, run: 'run-x', runMs: 1200, steps: [{ content: '旧后端步', reasoning: '想想', reasoningMs: 63_000 }] }],
         ...params,
       }),
     };
     const { messages } = await fetchGroupHistory('g1', 0, 50, rpc as any);
-    const stepRow = messages.find((m) => m.role === 'agent');
-    expect(stepRow?.label).toBe('已思考 · 1m3s');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ role: 'agent', content: '群答', agent_id: 'a', id: 'g-key', turnId: 'g-key' });
+    expect('runId' in messages[0]!).toBe(false);
+    expect(messages[0]?.reasoning_content).toBeUndefined();
+    expect(messages[0]?.label).toBeUndefined();
   });
 });

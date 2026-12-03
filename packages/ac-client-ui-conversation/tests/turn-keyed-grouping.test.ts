@@ -219,14 +219,14 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(shape(turns)).toEqual(['user(m1)', 'a(run-1)+inj1']);
   });
 
-  it('群链（cr-1325）：成员终稿行带 turnId=run 异值拆轮；入站行无键同 sender 连发并轮（既有退化形态）', () => {
+  it('群链（cr-1325）：成员终稿行带 turnId=run 异值拆轮；入站行带 turnId=行锚同 sender 连发亦拆轮（cr-1555：无键并轮曾吞行）', () => {
     const rows = [
-      { role: 'agent', content: '群消息1', agent_id: 'bob', id: 'g1', timestamp: iso(T0) },
-      { role: 'agent', content: '群消息2', agent_id: 'bob', id: 'g2', timestamp: iso(T0 + 1000) },
+      { role: 'agent', content: '群消息1', agent_id: 'bob', id: 'g1', turnId: 'g1', timestamp: iso(T0) },
+      { role: 'agent', content: '群消息2', agent_id: 'bob', id: 'g2', turnId: 'g2', timestamp: iso(T0 + 1000) },
       { role: 'agent', content: '群答', agent_id: 'alice', runId: 'run-g', turnId: 'run-g', message_id: 'f1', timestamp: iso(T0 + 2000) },
       { role: 'agent', content: '群答2', agent_id: 'alice', runId: 'run-g2', turnId: 'run-g2', message_id: 'f2', timestamp: iso(T0 + 3000) },
     ].map((r) => historyRowToChatMessage(r as never, { idPrefix: 'grp' }));
-    expect(shape(buildTurns(rows, false))).toEqual(['bob', 'alice(run-g)', 'alice(run-g2)']);
+    expect(shape(buildTurns(rows, false))).toEqual(['bob(g1)', 'bob(g2)', 'alice(run-g)', 'alice(run-g2)']);
   });
 
   it('跨 sender 同键：sender 判据独立拆轮（cr-1544 keyedBreak 冗余折叠的行为锁）', () => {
@@ -237,7 +237,7 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(shape(turns)).toEqual(['alpha(k1)', 'beta(k1)']);
   });
 
-  it('mergedCount 透传链：toHistoryMessages 首步挂载 → historyRowToChatMessage → buildTurns steps → 群链 expandGroupRecord', () => {
+  it('mergedCount 透传链：toHistoryMessages 首步挂载 → historyRowToChatMessage → buildTurns steps', () => {
     const [step] = toHistoryMessages([{ role: 'assistant', content: '', agent_id: 'a', run: 'run-x', turnId: 'run-x', mergedCount: 2, message_id: 'f', timestamp: iso(T0), steps: [{ content: '答', stepId: 'run-x:0', ts: T0 }, { content: '', stepId: 'run-x:1', ts: T0 + 1 }] }] as never, 'a~user');
     expect(step?.mergedCount).toBe(2); // 首步
     expect(toHistoryMessages([{ role: 'assistant', content: '', agent_id: 'a', run: 'run-x', turnId: 'run-x', mergedCount: 2, message_id: 'f', timestamp: iso(T0), steps: [{ content: '答', stepId: 'run-x:0', ts: T0 }, { content: '', stepId: 'run-x:1', ts: T0 + 1 }] }] as never, 'a~user')[1]?.mergedCount).toBeUndefined(); // 非首步不挂

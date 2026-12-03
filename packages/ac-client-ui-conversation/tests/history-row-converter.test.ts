@@ -25,13 +25,13 @@ describe('P3-3 单源等价：同一投影行三视角恒同一 ChatMessage', ()
     expect(pair).toEqual(single);
   });
 
-  it('群视角锚恒为行 id（群读位键）；渲染 id 不复用行锚（同 record 展开行共锚——须各行唯一）', () => {
+  it('群视角锚恒为行 id（群读位键）；渲染 id = 行锚（cr-1555：一行一消息后锚逐行唯一——与直播帧同键去重）', () => {
     const cm = historyRowToChatMessage(
       { role: 'agent', content: '群答', agent_id: 'a', name: 'a', id: 'g-key', timestamp: '2026-01-01T00:00:00Z' },
       { idPrefix: 'grp' },
     );
     expect(cm.persistedMsgId).toBe('g-key');
-    expect(cm.id).toMatch(/^grp-/); // 无 sid/message_id → 前缀随机（不共锚，防 Vue key 碰撞）
+    expect(cm.id).toBe('g-key'); // cr-1547 前 record 多行共锚须随机 id；一行一消息后锚即行身份
   });
 });
 
@@ -146,35 +146,24 @@ describe('P3-3 三视角刷新渲染同构', () => {
     expect(owner?.injects?.[0].label).toBe('已加载技能 demo'); // 注入卡锚挂靠（anchor=m1 在场）
   });
 
-  it('群视角：字段面与并轨前 groupMessageToChatMessage 快照一致（D11 形态）+ 键控收敛透传', async () => {
+  it('群视角：纯 IM 行（cr-1547）——字段面（role/agent_id/锚/timestamp）；steps/run 族不透传', async () => {
     const rpc = {
       call: async () => ({
         messages: [{
-          id: 'g-key', from: 'a', content: '群答', at: 1767225600000, reasoning: '想想',
-          steps: [{
-            content: '', reasoning: '想想', reasoningMs: 63000, aborted: true,
-            elapsedMs: 100, usage: { prompt: 10, completion: 20 },
-            toolCalls: [{ id: 't1', name: 'bash', arguments: '{}', result: 'ok' }],
-          }],
+          id: 'g-key', from: 'a', content: '群答', at: 1767225600000, run: 'run-x', runMs: 1200, delivered: true,
+          steps: [{ content: '', reasoning: '想想', toolCalls: [{ id: 't1', name: 'bash', arguments: '{}', result: 'ok' }] }],
         }],
       }),
     };
     const { messages } = await fetchGroupHistory('g1', 0, 50, rpc as never);
     const cms = messages.map(m => historyRowToChatMessage(m as never, { idPrefix: 'grp' }));
-    const step = cms[0];
-    // 并轨前 groupMessageToChatMessage 快照面（D11：reasoning/label/timestamp/锚）
-    expect(step).toMatchObject({
-      role: 'agent', content: '', agent_id: 'a', name: 'a', toolName: 'a',
-      reasoning_content: '想想', label: '已思考 · 1m3s · 已中断',
-      persistedMsgId: 'g-key', timestamp: 1767225600000,
+    expect(cms).toHaveLength(1);
+    expect(cms[0]).toMatchObject({
+      role: 'agent', content: '群答', agent_id: 'a', name: 'a', toolName: 'a',
+      id: 'g-key', turnId: 'g-key', persistedMsgId: 'g-key', timestamp: 1767225600000,
     });
-    // 键控收敛透传（并轨新增面——投影扩字段后这些键自然到场）
-    expect(step.aborted).toBe(true); // 中断态渲染依据
-    expect(step.apiMs).toBe(100); // 链头速率数据源
-    expect(step.apiCompletion).toBe(20);
-    // tool 行：tool_call_id 配对 + label 归工具
-    const tool = cms[1];
-    expect(tool).toMatchObject({ role: 'tool', tool_call_id: 't1', name: 'bash', toolName: 'bash', persistedMsgId: 'g-key' });
+    expect(cms[0]?.runId).toBeUndefined();
+    expect(cms[0]?.delivered).toBeUndefined();
   });
 });
 

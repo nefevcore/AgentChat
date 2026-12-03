@@ -368,6 +368,9 @@ interface GroupHistoryMessage {
   /** 落盘锚（群行的 readMark 键：requestId 优先，缺席 = 成员:message_id）——
    *  读位位置锚（cr-1150：群未读按此消） */
   id?: string;
+  /** 轮身份键（cr-1555）：群 = 纯 IM 流，一行一消息——同发言人连续行不得并轮
+   *  （buildTurns 键缺席域按 sender 并轮，纯正文轮只显示末条 = 吞行） */
+  turnId?: string;
   role: string;
   content: string | null;
   agent_id: string;
@@ -381,115 +384,33 @@ interface GroupHistoryMessage {
   attachments?: PMediaAttachment[];
 }
 
-/** group/history RPC 行（D11：本体投影——成员回复行带 steps[]/reasoning；
- *  cr-1325 P1：扩 run/turnId/runMs（服务端 fold 单源透传——与 1v1 ViewRow 同构） */
+/** group/history RPC 行（cr-1547：纯 IM 行——服务端 user 域群账本直读，
+ *  steps/run 族退役：终稿不进群账本，思维链归「成员轨迹」下钻） */
 interface PGroupRecord {
   id?: string;
   from?: string;
   content?: string;
   at?: number;
-  reasoning?: string;
-  run?: string;
-  turnId?: string;
-  runMs?: number;
-  /** 合并回复计数（cr-1544——群链 fold 投影扩展面同源） */
-  mergedCount?: number;
-  /** 投递标记（cr-1332 白名单词汇——群行透传，存量行缺席） */
-  delivered?: boolean | 'final';
   attachments?: PMediaAttachment[];
-  steps?: Array<{
-    content?: string;
-    reasoning?: string;
-    /** 中止步标记（cr-766）——群历史展开的中断态渲染依据 */
-    aborted?: boolean;
-    /** 步内相位序（落盘透传）：true = 本步正文先于工具调用——步内卡片渲染序 */
-    textBeforeTools?: boolean;
-    /** 思考相位时长（毫秒；落盘透传）：历史回放恢复「已思考 · XmYs」耗时 */
-    reasoningMs?: number;
-    /** 正文相位时长（毫秒，cr-766 落盘透传） */
-    textMs?: number;
-    /** 本步 API 流时间（毫秒；dispatch 计时）+ 步用量——链头速率数据源 */
-    elapsedMs?: number;
-    usage?: { prompt: number; completion: number; total?: number };
-    toolCalls?: Array<{ id: string; name: string; arguments: string; result?: unknown }>;
-  }>;
 }
 
 /**
- * 本体行 → feed 消息（D11：steps 按步展开——与 toHistoryMessages 的
- * 1v1 展开同构：每步 agent 气泡[tool_calls/thinking] + 配对 tool 气泡；
- * 用户发言直通）。群成员工具卡片/思维链刷新后不丢。
+ * 本体行 → feed 消息（cr-1547：一行一消息——群 = 纯 IM 投递事实流，服务端
+ * user 域群账本直读；steps 按步展开退役，成员思维链/工具卡归「成员轨迹」
+ * 下钻）。行锚透传（群读位键）；存量后端带 steps/run 字段时前端忽略。
  */
 function expandGroupRecord(m: PGroupRecord): GroupHistoryMessage[] {
-  const base = {
+  return [{
+    role: 'agent',
+    content: m.content ?? '',
     agent_id: m.from ?? '',
-    name: m.from,
+    ...(m.from !== undefined ? { name: m.from } : {}),
     timestamp: new Date(m.at ?? Date.now()).toISOString(),
-    // 行锚透传（cr-1150）：同 record 展开的多行共享该锚（读到该行即整条已读）
-    ...(m.id !== undefined ? { id: m.id } : {}),
-    // cr-1325 P1：run/turnId 透传（与 1v1 展开同构——群成员行的 run 键控拆轮 /
-    // 注入卡挂靠锚）；runMs 缺席容忍（服务端 fold 透传，存量行无）
-    ...(m.run !== undefined ? { runId: m.run } : {}),
-    ...(m.turnId !== undefined ? { turnId: m.turnId } : {}),
-    ...(m.mergedCount !== undefined ? { mergedCount: m.mergedCount } : {}),
-    // 投递标记透传（cr-1332——群行终稿观察面，存量行缺席）
-    ...(m.delivered !== undefined ? { delivered: m.delivered } : {}),
-  };
-  if (!m.steps || m.steps.length === 0) {
-    return [
-      {
-        role: 'agent',
-        content: m.content ?? '',
-        ...base,
-        ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
-        ...(m.attachments?.length ? { attachments: m.attachments } : {}),
-      },
-    ];
-  }
-  const out: GroupHistoryMessage[] = [];
-  for (const s of m.steps) {
-    // 幻影调用（id/name 双空的聚合残片）不展开——同 toHistoryMessages
-    const calls = (s.toolCalls ?? []).filter((tc) => tc.id || tc.name);
-    const toolCalls = calls.map((tc) => ({
-      id: tc.id,
-      name: tc.name,
-      arguments: parseToolArgs(tc.arguments),
-      result: tc.result ?? '',
-      label: tc.name,
-    }));
-    const firstStep = out.length === 0;
-    out.push({
-      role: 'agent',
-      content: s.content || '',
-      ...(s.reasoning ? { reasoning_content: s.reasoning } : {}),
-      // 中止步标记（cr-766）透传
-      ...(s.aborted === true ? { aborted: true } : {}),
-      // 思考耗时（与 1v1 展开同款构造；<1s 不写）；中止步追加「已中断」段
-      ...(s.reasoningMs !== undefined && s.reasoningMs >= 1000
-        ? { label: `已思考 · ${fmtElapsed(s.reasoningMs / 1000)}` + (s.aborted === true ? ' · 已中断' : '') }
-        : s.aborted === true ? { label: '已中断' } : {}),
-      ...(s.textBeforeTools !== undefined ? { textBeforeTools: s.textBeforeTools } : {}),
-      ...(s.elapsedMs !== undefined && s.usage?.completion !== undefined
-        ? { apiMs: s.elapsedMs, apiCompletion: s.usage.completion }
-        : {}),
-      // run 墙钟耗时（cr-1325 P1 与 1v1 同款）：挂首步——历史链栏「用时」段权威锚
-      ...(m.runMs !== undefined && firstStep ? { runMs: m.runMs } : {}),
-      ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-      ...base,
-    });
-    for (const tc of calls) {
-      out.push({
-        role: 'tool',
-        content: JSON.stringify(tc.result ?? ''),
-        tool_call_id: tc.id,
-        label: tc.name,
-        ...base,
-        name: tc.name, // 工具名（覆盖基座的说话人标注——tool 气泡归工具）
-        toolName: tc.name, // 与 1v1 展开（toHistoryMessages）同款词汇
-      });
-    }
-  }
-  return out;
+    // 行锚透传（cr-1150：群读位键）+ 轮身份键（cr-1555）：群行无 run 键，
+    // 行 id（requestId）即轮键——与直播帧 group/message-posted 同键
+    ...(m.id !== undefined ? { id: m.id, turnId: m.id } : {}),
+    ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+  }];
 }
 
 /** 群组历史（分页：最新 limit 条 + offset 上翻更早；首屏满页 50 = hasMore）。
