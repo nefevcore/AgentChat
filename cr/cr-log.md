@@ -1581,4 +1581,6 @@
 - 【cr-1560 2026-12-03 群扇出显式 delivery:queue（壳 GroupShim.send / 宿主 group/send 两处——cr-1542 缺省翻转未经裁决，按风暴推演裁决 queue）+ mergeGroupOf 补归档整理轮护栏 + 文档同步】
 - 【cr-1561 2026-12-03 设置分层解析单源：ac-agents-core 新增 settings-layers（pickLayered 首见合法值+归因 / settingLayers 统一读取器）收口「会话→Agent→全局→缺省」手写链；壳垫片 AgentsShim.settingsOf 补全局层（cr-1202/1203/1290 同款漂移断根）】
 - 【cr-1562 2026-12-03 群成员流回放补说话人标注：foldLlmReplay 他人发言投裸 user 消息（合并消费后 k 条匿名轮易张冠李戴）——在 LLM 回放投影给非 viewer 发言行补说话人前缀/标注，steer 注入同形】
+- 【cr-1563 2026-12-03 群成员流回放说话人标注用显示名（user → [成员 风栗]，成员 → [成员 <name> (id)]）：groupSpeakerLabelOf 接显示名参，ledger 行经 LedgerRowOptions.displayNameOf 由 boot 注入 readAgentConfig+displayNameOf（ledger 不认识 Agent 档案），带缓存】
+- 【cr-1564 2026-12-03 ISSUE-46 grep/glob/read/edit 路径不存在纠偏提示：ENOENT 不再回裸文案——最近存在祖先+缺失段 / 祖先下近似条目 / 末段同名子树命中 / 同一输入换锚点可解析 / 盘符后无分隔符指纹（ac-glob-core 纯函数单源 path-hint，fs-tools 与 fs-search 共用；grep 旧 suggestSiblingDir 并入）】
 

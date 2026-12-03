@@ -1,6 +1,6 @@
 {
- "scannedHead": "80b90861379aa6c8366751ea11b089bf5271ad28",
- "generatedAt": "2026-12-03T11:29:42.838Z",
+ "scannedHead": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
+ "generatedAt": "2026-12-03T12:30:43.358Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3959,6 +3959,13 @@
     "sha": "b3515e74b242d940e04959a2007d1406ae95f827",
     "date": "2026-11-05",
     "subject": "feat(repo): cr-864~910 批量落地——v2.1 插件体系全六批 + 前序存量"
+   }
+  ],
+  "911": [
+   {
+    "sha": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
+    "date": "2026-12-03",
+    "subject": "fix(tools): cr-1564 ISSUE-46 路径不存在纠偏提示——grep/glob/read/edit 的 ENOENT 不再回裸文案。"
    }
   ],
   "918": [
@@ -8392,6 +8399,11 @@
     "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
     "date": "2026-12-03",
     "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
+   },
+   {
+    "sha": "b5b02f1a4f7dc84482fea747be9e11bf3ee5272e",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1562 群成员流 LLM 回放补说话人标注。壳侧 foldLlmReplay 把非 viewer 发言行投成裸 {role:'user'}（steer 注入同）——cr-1543 合并消费 + cr-1560 queue 裁决后一个 run 一次看 k 条群消息成主路，k 条匿名 user 轮易张冠李戴。载体裁决：LlmMessage.name 不能用（provider 侧是工具名语义——Gemini functionResponse.name、OpenAI 多数模型忽略），说话人进 content 前缀。归位回放投影层（账本行落裸正文，IM/轨迹视图不受影响）：FoldLlmOptions.speakerOf 钩子（fold 不认识群，调用方按会话语义决定；缺席=零漂移）+ ac-core-utils 两个新词法 memberStreamGroupOf（成员流键判定，键面不可辨问名册；GroupShim.isMemberStream 收口同单源）/ groupSpeakerLabelOf（[成员 <id>] / [用户]）。只标 speech 行：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。范围仅群成员流（1v1 对桶「对面说的」在 user 位无歧义，标了是噪声）。零新依赖（ac-ledger → ac-core-utils 既有）。验证：core-utils/ledger/group-shim 定向 33 文件、fold.test、全量 unit 534 文件 4246 例、integration 99/99、typecheck/check:deps/定向 eslint/cr-git check 全绿。"
    }
   ],
   "1544": [
@@ -8571,6 +8583,11 @@
     "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
     "date": "2026-12-03",
     "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
+   },
+   {
+    "sha": "b5b02f1a4f7dc84482fea747be9e11bf3ee5272e",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1562 群成员流 LLM 回放补说话人标注。壳侧 foldLlmReplay 把非 viewer 发言行投成裸 {role:'user'}（steer 注入同）——cr-1543 合并消费 + cr-1560 queue 裁决后一个 run 一次看 k 条群消息成主路，k 条匿名 user 轮易张冠李戴。载体裁决：LlmMessage.name 不能用（provider 侧是工具名语义——Gemini functionResponse.name、OpenAI 多数模型忽略），说话人进 content 前缀。归位回放投影层（账本行落裸正文，IM/轨迹视图不受影响）：FoldLlmOptions.speakerOf 钩子（fold 不认识群，调用方按会话语义决定；缺席=零漂移）+ ac-core-utils 两个新词法 memberStreamGroupOf（成员流键判定，键面不可辨问名册；GroupShim.isMemberStream 收口同单源）/ groupSpeakerLabelOf（[成员 <id>] / [用户]）。只标 speech 行：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。范围仅群成员流（1v1 对桶「对面说的」在 user 位无歧义，标了是噪声）。零新依赖（ac-ledger → ac-core-utils 既有）。验证：core-utils/ledger/group-shim 定向 33 文件、fold.test、全量 unit 534 文件 4246 例、integration 99/99、typecheck/check:deps/定向 eslint/cr-git check 全绿。"
    }
   ],
   "1561": [
@@ -8578,6 +8595,47 @@
     "sha": "80b90861379aa6c8366751ea11b089bf5271ad28",
     "date": "2026-12-03",
     "subject": "refactor(settings): cr-1561 设置分层解析单源——ac-agents-core settings-layers（pickLayered / settingLayers）收口「会话→Agent→全局→缺省」手写链"
+   },
+   {
+    "sha": "34f9479289a86113ac4abc58339a956d36e325f4",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账攒批——cr-1561 登记与收口 + cr↔commit 投影同步"
+   }
+  ],
+  "1562": [
+   {
+    "sha": "e3f87827e55e41ede6ac41cb8c25003d42c9dcde",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1563 群成员流回放说话人标注用显示名（user 同款）。用户裁决：user 也用 [成员 风栗] 这样的昵称表述——cr-1562 首版 user 走专形 [用户]、成员只标 id，与 send_group 回执的「显示名 (id)」称呼不一致（模型在回放与工具结果里看到两套称呼）。词形收敛为 [成员 <显示名> (<id>)]，user 同款（user 是群成员——GROUP_CONTRACT「成员包括其他 Agent 和用户」）；显示名缺席 / 空白 / 与 id 同名回落 [成员 <id>]。显示名单源 readAgentConfig + displayNameOf（ac-agents-core）——user 档案住 agents/user/agent.json（{name:'风栗',virtual:true}）同一读面天然覆盖。注入方式：LedgerRowOptions.displayNameOf 由 boot 注入（账本行不认识 Agent 档案；依赖方向 ac-ledger → ac-agents-core 无环但归位上名字解析是装配知识）；按 id 缓存（readAgentConfig 解析 agent.patch.yml，每 run 每说话人重算不值得；改名走壳换代同指纹语义）。验证：定向 33 文件 + typecheck/check:deps（零新依赖）/定向 eslint；动了 shell boot 装配链 → pnpm test 全量 548 文件 4346 例全绿（含 shell+host e2e）；cr-git check ✓。"
+   },
+   {
+    "sha": "6bba7c176a02d68c73979e32399a7251c84dd2f1",
+    "date": "2026-12-03",
+    "subject": "docs(cr): cr-1562 补真机实测记录（群成员流 67 条回放：12 条 [成员 id] / 7 条 [用户]，自著与机制注入行不标）"
+   },
+   {
+    "sha": "b5b02f1a4f7dc84482fea747be9e11bf3ee5272e",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1562 群成员流 LLM 回放补说话人标注。壳侧 foldLlmReplay 把非 viewer 发言行投成裸 {role:'user'}（steer 注入同）——cr-1543 合并消费 + cr-1560 queue 裁决后一个 run 一次看 k 条群消息成主路，k 条匿名 user 轮易张冠李戴。载体裁决：LlmMessage.name 不能用（provider 侧是工具名语义——Gemini functionResponse.name、OpenAI 多数模型忽略），说话人进 content 前缀。归位回放投影层（账本行落裸正文，IM/轨迹视图不受影响）：FoldLlmOptions.speakerOf 钩子（fold 不认识群，调用方按会话语义决定；缺席=零漂移）+ ac-core-utils 两个新词法 memberStreamGroupOf（成员流键判定，键面不可辨问名册；GroupShim.isMemberStream 收口同单源）/ groupSpeakerLabelOf（[成员 <id>] / [用户]）。只标 speech 行：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。范围仅群成员流（1v1 对桶「对面说的」在 user 位无歧义，标了是噪声）。零新依赖（ac-ledger → ac-core-utils 既有）。验证：core-utils/ledger/group-shim 定向 33 文件、fold.test、全量 unit 534 文件 4246 例、integration 99/99、typecheck/check:deps/定向 eslint/cr-git check 全绿。"
+   }
+  ],
+  "1563": [
+   {
+    "sha": "c9b1f4dc94898cc11049fd6e2040c69d9a9c5cad",
+    "date": "2026-12-03",
+    "subject": "docs(cr): cr-1563 补真机实测（19 条标注：[成员 风栗 (user)] / 甜甜圈质检员(tester) / 小七(nana) / Neko(neko)——昵称+id 双全）"
+   },
+   {
+    "sha": "e3f87827e55e41ede6ac41cb8c25003d42c9dcde",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1563 群成员流回放说话人标注用显示名（user 同款）。用户裁决：user 也用 [成员 风栗] 这样的昵称表述——cr-1562 首版 user 走专形 [用户]、成员只标 id，与 send_group 回执的「显示名 (id)」称呼不一致（模型在回放与工具结果里看到两套称呼）。词形收敛为 [成员 <显示名> (<id>)]，user 同款（user 是群成员——GROUP_CONTRACT「成员包括其他 Agent 和用户」）；显示名缺席 / 空白 / 与 id 同名回落 [成员 <id>]。显示名单源 readAgentConfig + displayNameOf（ac-agents-core）——user 档案住 agents/user/agent.json（{name:'风栗',virtual:true}）同一读面天然覆盖。注入方式：LedgerRowOptions.displayNameOf 由 boot 注入（账本行不认识 Agent 档案；依赖方向 ac-ledger → ac-agents-core 无环但归位上名字解析是装配知识）；按 id 缓存（readAgentConfig 解析 agent.patch.yml，每 run 每说话人重算不值得；改名走壳换代同指纹语义）。验证：定向 33 文件 + typecheck/check:deps（零新依赖）/定向 eslint；动了 shell boot 装配链 → pnpm test 全量 548 文件 4346 例全绿（含 shell+host e2e）；cr-git check ✓。"
+   }
+  ],
+  "1564": [
+   {
+    "sha": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
+    "date": "2026-12-03",
+    "subject": "fix(tools): cr-1564 ISSUE-46 路径不存在纠偏提示——grep/glob/read/edit 的 ENOENT 不再回裸文案。"
    }
   ]
  }
