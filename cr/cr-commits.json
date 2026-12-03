@@ -1,6 +1,6 @@
 {
- "scannedHead": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
- "generatedAt": "2026-12-03T12:30:43.358Z",
+ "scannedHead": "a6c35183dcba99cdeddf83f9d8bbd9d0855bf181",
+ "generatedAt": "2026-12-03T13:07:22.253Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3912,6 +3912,13 @@
     "subject": "refactor: cr-955/956/957 死代码全仓审计三批清理（-3400 行）"
    }
   ],
+  "889": [
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   }
+  ],
   "901": [
    {
     "sha": "3c632cb2e54bafa97501751f21fdb4e46e881e46",
@@ -4096,6 +4103,11 @@
     "sha": "7fddca6d78d2edf3cced6e52813430103ca45828",
     "date": "2026-11-08",
     "subject": "fix(conversation): cr-946 会话投影顺序修复——机制行轮边界 / 跨 run 拆轮 / 相位序落盘 / seq 单写者"
+   },
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
    }
   ],
   "947": [
@@ -5324,6 +5336,11 @@
     "sha": "31d1f72ba24e62a247a47c6972b04a72c4a24664",
     "date": "2026-11-16",
     "subject": "fix(session): cr-1132/1133/1134 注入卡挂靠结构修复 + viewer 镜像域归一 + user 域正主回迁 →cr-1131"
+   },
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
    }
   ],
   "1134": [
@@ -7044,6 +7061,13 @@
     "subject": "docs(webui): cr-1332 IM 白名单方案立项 + 交接档（排除法根因分析 + 打标写面/读侧裁决 + 实施入口）"
    }
   ],
+  "1333": [
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   }
+  ],
   "1334": [
    {
     "sha": "ac755fa308dc365a2de2d318511733c9cb59b588",
@@ -8387,6 +8411,11 @@
     "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
     "date": "2026-12-03",
     "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
+   },
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
    }
   ],
   "1543": [
@@ -8636,6 +8665,25 @@
     "sha": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
     "date": "2026-12-03",
     "subject": "fix(tools): cr-1564 ISSUE-46 路径不存在纠偏提示——grep/glob/read/edit 的 ENOENT 不再回裸文案。"
+   },
+   {
+    "sha": "3f81cc17a660c883be87b12143747122bd198664",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1564（ISSUE-46 路径不存在纠偏提示，done）+ cr-commits 投影同步"
+   }
+  ],
+  "1565": [
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   }
+  ],
+  "1566": [
+   {
+    "sha": "a6c35183dcba99cdeddf83f9d8bbd9d0855bf181",
+    "date": "2026-12-03",
+    "subject": "fix(cr): cr-1566 CR 工具元数据静默丢失根修——PowerShell 未引号 #标签 被当注释吞参（连带其后参数全丢）：append 回执回显标签/引用、set 增补标签/引用面、锁内 die 不泄漏 cr.lock"
    }
   ]
  }

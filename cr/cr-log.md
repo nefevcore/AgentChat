@@ -1583,4 +1583,6 @@
 - 【cr-1562 2026-12-03 群成员流回放补说话人标注：foldLlmReplay 他人发言投裸 user 消息（合并消费后 k 条匿名轮易张冠李戴）——在 LLM 回放投影给非 viewer 发言行补说话人前缀/标注，steer 注入同形】
 - 【cr-1563 2026-12-03 群成员流回放说话人标注用显示名（user → [成员 风栗]，成员 → [成员 <name> (id)]）：groupSpeakerLabelOf 接显示名参，ledger 行经 LedgerRowOptions.displayNameOf 由 boot 注入 readAgentConfig+displayNameOf（ledger 不认识 Agent 档案），带缓存】
 - 【cr-1564 2026-12-03 ISSUE-46 grep/glob/read/edit 路径不存在纠偏提示：ENOENT 不再回裸文案——最近存在祖先+缺失段 / 祖先下近似条目 / 末段同名子树命中 / 同一输入换锚点可解析 / 盘符后无分隔符指纹（ac-glob-core 纯函数单源 path-hint，fs-tools 与 fs-search 共用；grep 旧 suggestSiblingDir 并入）】
+- 【cr-1565 2026-12-03 事件分隔行判定改按 delivery 矩阵：context 行落账携带 delivery/origin，silent 便签挂轮成卡（不再拆轮）；steer 忙路径 inject 行带 origin 作卡 kind——分隔行 ⟺ 事件行且 delivery≠silent】
+- 【cr-1566 2026-12-03 cr 工具元数据静默丢失根修：PowerShell 未引号 #标签 被当注释吞掉（连带其后 →引用/--status 全丢）——append 回执回显标签/引用，set 增量补标签/引用面 + 非法 token fail-loud + 缺省态回执如实，skill/设计文档改引号形态；补录详情头有而 meta 无的 91 条标签/引用（状态不动）】
 
