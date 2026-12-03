@@ -28,12 +28,12 @@
 | plugin/ | 插件体系规范与开发范式 | **plugin-architecture.md（现行规范，cr-1006）**、auth-registry-data-format.md |
 | llm/ | 模型协议、连接池、提供商接入 | llm-pool-hardening-cr99.md |
 | ops/ | 发版 CI、性能、事故复盘、安全 | release-ci-postmortem.md、perf-followups-2026-11-10.md |
-| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照）、schedule-domain.md（用户日程域正本，cr-1478）、settings-layers.md（设置分层解析：会话→Agent→全局→缺省取值链的词汇 / 读取器契约，cr-1561） |
+| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照）、schedule-domain.md（用户日程域正本，cr-1478）、settings-layers.md（设置分层解析：会话→Agent→全局→缺省取值链的词汇 / 读取器契约，cr-1561）、superagent-architecture.md（super-agent 架构正本：以 inbound 判定会话为中心，cr-1569） |
 | meta/ | 文档与流程自身的规约、活清单 | epoch-marking-convention.md、cr-tool-v2.md、state-lifecycle-conventions.md、gap-backlog.md |
 
 > 边界拿不准 → platform/；批内执行可微调落位，落位后本表同步。
 >
-> **当前存量**（2026-12-01 cr-1502 整理批校准，ls 实数）：现行 **66 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 17 / meta 4）+ 归档 `archive/<域>/` 105 篇 .md + 5 图件 + scripts/ 验证脚本。12-01 增量：platform +schedule-domain.md（cr-1478 方向重定位）与 inbound 系列更新；meta +state-lifecycle-conventions.md（cr-1481/1502——状态生命周期规约，判例表含 cr-1500 实战首例）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
+> **当前存量**（2026-12-01 cr-1502 整理批校准，ls 实数）：现行 **68 篇 .md**（assembly 13 / session 15 / webui 11 / plugin 2 / llm 1 / ops 3 / platform 19 / meta 4；12-03 cr-1568 ls 实数校准）+ 归档 `archive/<域>/` 107 篇 .md + 5 图件 + scripts/ 验证脚本。12-03 增量：platform −superagent-master-plan / −superagent-increment-plan（cr-1568 归档）+superagent-architecture.md（cr-1569）；12-01 增量：platform +schedule-domain.md（cr-1478 方向重定位）与 inbound 系列更新；meta +state-lifecycle-conventions.md（cr-1481/1502——状态生命周期规约，判例表含 cr-1500 实战首例）。缓归档 3 篇沿用——`prompt-section-ecosystem-fix`（§8 判据表需先并入他档）、`single-system-prompt-materialization-plan`（§3/§4 需确认承载方）、`system-prompt-decentralization-plan`（§3 段落归属表是唯一索引），随提示词域一次收口。
 >
 > **文档地图**（逐档见各域目录；`archive/README.md` 是归档索引）：`assembly/` 行集与装配裁决、`session/` 会话与运行、`webui/` 前端装载、`plugin/` 插件体系、`llm/` 模型连接、`ops/` 运维复盘、`platform/` 跨域横切、`meta/` 文档自身规约。
 

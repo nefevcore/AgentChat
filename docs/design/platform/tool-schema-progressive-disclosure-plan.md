@@ -432,7 +432,7 @@ normalizeToolSpecs(defs, names, {
 
 | 既有裁决 | 关系 |
 |---|---|
-| [superagent-master-plan.md](superagent-master-plan.md) E1（工具/技能渐进披露） | 本档 = E1 的前半（静态瘦身 + 按需文档，可做）；后半（工具面解锁）实测在当前面对/价格比下无盈利区间（§2.5），建议在 master plan 标「实测否决（除非大面+冷边界）」 |
+| [superagent-architecture.md](superagent-architecture.md)（概念正本；实施批住各子项计划档） | 本档 = W2 的前半（静态瘦身 + 按需文档，可做）；后半（工具面解锁）实测在当前面对/价格比下无盈利区间（§2.5）——已在 plan 批次表注「实测否决」（除非大面+冷边界） |
 | `session-design.md` §9（KV 纪律） | schema 变化即前缀破坏：本档只改一次，工具文档走历史追加 |
 | `ac-skill` cr-1249（目录摘要 + 正文按需） | 同构先例：技能侧已分层，工具侧补齐 |
 | cr-953 / cr-1049（授权与发现轴） | 不动：能力面 = 装载面，`discover` 谓词与 `formDeniedBy` 原样 |
@@ -441,7 +441,7 @@ normalizeToolSpecs(defs, names, {
 
 | 动作 | 同步点 |
 |---|---|
-| 立项 | `cr/cr-log.md`（cr-1284，plan）；`superagent-master-plan.md` E1 行挂本档链接 |
+| 立项 | `cr/cr-log.md`（cr-1284，plan）；本档自行立项（原挂 cr-1038 master plan E1；该档已归档，概念正本见 superagent-architecture.md §五 G 线） |
 | P1–P5 落地 | 壳侧行源码改动 → `restart_shell`；本档批次表注 cr 号；`session-design.md` §9.3 补一句「schema 瘦身属一次性前缀变更」 |
 | P3 / P6 完成 | BFCL 与端到端两臂数据回写本档 §二；master plan E1 状态翻 doing/done |
 | 全部实施且验证目标达成 | 本档归档 `archive/platform/` |

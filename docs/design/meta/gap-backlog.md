@@ -14,7 +14,7 @@
 
 ### A. 安全与会话
 
-1. ☐ **按 source 降档——Agent 间唆使链路无硬边界**〔安全〕
+1. ◐ **按 source 降档——Agent 间唆使链路无硬边界**〔安全〕——**IM 路径已闭合**（cr-1568 校准，2026-12-03）：inbound 前台能力面固化（cr-1437）+ `route.maxApprovalTier` 档位上限 + 授权键只从运营者模板取——IM 源触发的 run 其注入上限 = 消息投错会话，不再可达 Agent 的最高档；**余 agent~agent / timer / fs-source 路径仍无硬边界**，落点见 `../platform/superagent-architecture.md` §五 G1（强度 Gate）/ G4（统一路径）。
    - 出处：`../archive/session/security-access-tier-plan.md` L55 / L292 / L416 / L448（该文档 §十 明确「延期」）；原 gap 第 2 项。
    - 内容：full 档 Agent 被 source='agent' 消息触发的 run 应降档执行——当前只有 prompt 级软缓解（run 边界注入防御提示词），无硬边界；系统整体强度 = 可达 Agent 最高档。
      ~~`send_agent` 无 requiredTags，任何 Agent 可联系任何 Agent~~（**cr-726 校正**：requiredTags 已随 cr-484/cr-691 tag 机制解体全链退役——现行门禁 = 行集引用 + 会话键 grants，见「装载即归属」；本句为旧词表时期口径）。
@@ -161,7 +161,7 @@
 | 5 | platform | **RPC 死链处置**：`llm/pool-references`、`llm/probe-vision` 前端调用（`ac-client-ui-llm-pool/client/poolApi.ts` L44/L74）后端无注册——补注册或裁剪；另 A1/A2/A4/A5/A6 五死链现状待逐条复核 | ☐ | `platform/rpc-transitional-audit.md` |
 | 6 | ops | **mic 篇符号漂移**：正文 `effectiveTierOfCall` 已改名 `effectiveAccessOfCall`（cr-947）；「重启是唯一变量」需对照实验补证 | ☐ | `ops/mic-integrity-sandbox-incident-2026-10-27.md` §四 + 本档 §A 2c |
 | 7 | platform | ~~移动端两图件过期~~ 已归档（cr-1467，2026-11-29）：两图件迁 archive/platform/ 冻结（findings-E 判定 b+d——假 KK 时序、9 卡片过时、内含 `src/docs/` 断链）；重绘需求留 superagent 线立项时再裁 | ☑ cr-1467 | `archive/platform/*.html` |
-| 8 | platform | **superagent 立项依据不可追溯**：底稿住 `sandbox/`（不入库）——立项前应固化结论进本档 | ☐ | `platform/superagent-increment-plan.md` |
+| 8 | platform | ~~superagent 立项依据不可追溯~~ 已闭环（cr-1568，2026-12-03）：架构结论固化进 `platform/superagent-architecture.md`（cr-1569 纯域深设计；Router 层已由 inbound 前台落地，两旧计划归档 archive/platform/） | ☑ cr-1568 | `platform/superagent-architecture.md` |
 | 9 | platform | ~~skill-vocab §3 口径偏差~~ 已修（cr-1451，2026-11-29）：直调 `load_skill` 同登记同注入，skill-vocab §3/§10 已同步 | ☑ cr-1451 | `platform/skill-injection-and-storage-vocab.md` §3 |
 | 10 | webui | **31 个 `ctx.webui.declareClient` 无消费者**：现役 v3 装载走 wire 投影，声明半边待裁（清理或恢复） | ☐ | `webui/ui-rows-and-slots.md` 疑点块 |
 | 11 | assembly | **manifest 行数账目未对平**：62→65 逐笔 CR 账缺衔接说明 | ☐ | `assembly/host-shell-row-manifest.md` §R8 |
