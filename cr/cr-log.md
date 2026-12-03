@@ -1597,4 +1597,5 @@
 - 【cr-1576 2026-12-04 回归：同壳任务 error 收束必须向发起会话投失败回执（此前 replyTargetOf 自回环返 null → 无回执）】
 - 【cr-1577 2026-12-04 fix(run-code): 无参子调用崩壳——tools.x() 零参 args=undefined 过桥，validateInvoke Object.entries 抛错且 invoke 无兜底 → uncaughtException 整壳退出丢在途 run】
 - 【cr-1578 2026-12-04 feat(conversation,webui): subagent 完成回执改投事件信封（origin:subagent）——账本落 context/event 行、前端渲染为事件分割行（与 job 回执同链：展开体=终稿全文，忙时 steer 并入在途 run）】
+- 【cr-1579 2026-12-04 fix(session,webui): cr-1578 补全——steer 忙路径的注入帧丢了 origin，导致 subagent 回执渲染成注入卡而非事件分割行（injectSource=stripped 成 origin 词、source 非 event 双缺口）】
 
