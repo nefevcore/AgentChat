@@ -17,19 +17,19 @@ CR = Change Record（变更记录）：**动手前登记、注释引用 cr 号�
 
 ## 核心循环
 
-1. **动手前**：`node cr/cr.mjs append '一句话描述' [#标签] [→cr-引用] [--status plan|doing]`
+1. **动手前**：`node cr/cr.mjs append '一句话描述' ['#标签'] ['→cr-引用'] [--status plan|doing]`
    - 自动取号（索引最大号+1）、当日日期；缺省 done（随批闭环），在途 doing、立项 plan。
    - 代码注释里引用拿到的 cr 号（`// cr-N 2026-xx-xx …`）——追溯链的另一半。
 2. **细节沉淀**（可选）：写 `cr/logs/cr-N.md`——动机/改动面/裁决/验证。
-3. **收口**：`node cr/cr.mjs set <N> done`（或 drop + 缘由）——只改 meta，不动索引。
+3. **收口**：`node cr/cr.mjs set <N> done`（或 drop + 缘由）——只改 meta，不动索引；标签/引用可后补：`node cr/cr.mjs set <N> '#标签' '→cr-M'`（增量合并，状态可省）。
 4. **守门**（git 项目）：`node cr/cr-git.mjs check`。
 
 ## 命令速查
 
 ```
-node cr/cr.mjs append '一句话描述' [#标签…] [→cr-引用…] [--status plan|doing|done|drop] [--date YYYY-MM-DD]
+node cr/cr.mjs append '一句话描述' ['#标签…'] ['→cr-引用…'] [--status plan|doing|done|drop] [--date YYYY-MM-DD]
 node cr/cr.mjs get <crN> [crM …]            # 索引行 + meta + 详情聚合
-node cr/cr.mjs set <crN> <plan|doing|done|drop>
+node cr/cr.mjs set <crN> [plan|doing|done|drop] ['#标签…'] ['→cr-引用…']   # 标签/引用增量合并；只补标签时状态可省
 node cr/cr.mjs grep [head|detail] <词>… [--status S] [--id cr-N] [--scope #x] [-n N] [--oneline]
 node cr/cr.mjs stats                        # 计数 + plan/doing 欠账清单
 node cr/cr.mjs init [目标项目路径]           # 落地 cr/（重跑 = 升级工具）
@@ -39,6 +39,7 @@ node cr/cr-git.mjs check                    # 守门
 ```
 
 - grep 缺省 head（只查索引行）；detail 连 logs/ 详情一并检索（命中行带文件出处）。
+- **`#标签` 一律加引号**（`'#session'`）：PowerShell 把未引号的 `#词` 当注释，连同其后所有参数一起吞掉——node 收不到、工具无从察觉（cr-1566 实锤：详情头声明的标签/引用大面积未落 meta）。append/set 回执回显实际落盘的标签/引用，与意图不符即 shell 吞参。
 - commit message 里写 cr 号（如 `fix(llm): cr-1042 …`），sync 投影建立 cr↔commit 反向索引。
 - 台账（cr-log.md + cr-meta.json）攒批独立 chore 提交，不随功能提交混；logs/ 详情可随功能提交。
 

@@ -20,9 +20,13 @@
 //   append  登记新条目——自动取号（索引最大号 +1）、当日日期；
 //           #词 → scopes、→cr-N → refs（写 meta）；--status 缺省
 //           done；描述 >200 字警告。O_EXCL 锁 + 写前重读 + 写后重验。
+//           回执回显实际落盘的标签/引用——shell 吞参在此可见（cr-1566：
+//           PowerShell 把未引号 #词 当注释，连带其后参数全丢，须 '#词'）。
 //   get     取条目——索引行 + meta + logs/cr-N.md 详情聚合。
-//   set     状态流转：set <crN> <plan|doing|done|drop>（只改 meta，
-//           不动索引——append-only 不变量成立的关键）
+//   set     状态流转 + 标签/引用后补：set <crN> [plan|doing|done|drop]
+//           [#词…] [→cr-N…]——标签/引用增量合并、status 可省；只改
+//           meta 不动索引；多余 token fail-loud（静默吞参 = 报成功而
+//           不落盘，cr-1566）
 //   grep    检索——多词 AND；head（缺省）只查索引行，detail 连
 //           logs/ 一并检索；--status/--id/--scope 维度过滤（走 meta）。
 //   stats   计数面 + plan/doing 欠账清单。
@@ -32,7 +36,7 @@
 // 文件形态：LF / 结尾单换行 / 无 BOM；全 CRLF 单态自动修形。
 // 测试隔离：CR_HOME 环境变量指向 cr/ 副本根。
 // 用法示例：
-//   node cr/cr.mjs append '一句话描述' #webui →cr-981 --status plan
+//   node cr/cr.mjs append '一句话描述' '#webui' '→cr-981' --status plan
 //   node cr/cr.mjs set 1043 done
 //   node cr/cr.mjs get 1043
 //   node cr/cr.mjs grep detail 记忆 --status plan -n 30
@@ -181,7 +185,9 @@ function assertInvariant(p) {
   return Math.max(...nums);
 }
 
-// O_EXCL 锁 + stale 清退（10s）+ 短等待重试
+// O_EXCL 锁 + stale 清退（10s）+ 短等待重试。
+// 释放挂 exit 钩：锁内 die() 走 process.exit 不跑 finally，锁残留会毒化
+// 10s 内的下一次调用（误报「锁不可得」）——cr-1566
 function withLock(fn) {
   for (let attempt = 0; ; attempt++) {
     try { fs.closeSync(fs.openSync(LOCK, 'wx')); break; }
@@ -193,7 +199,9 @@ function withLock(fn) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
     }
   }
-  try { return fn(); } finally { try { fs.rmSync(LOCK); } catch {} }
+  const release = () => { try { fs.rmSync(LOCK); } catch {} };
+  process.once('exit', release);
+  try { return fn(); } finally { process.removeListener('exit', release); release(); }
 }
 
 // 尾部 O(1) 追加写（保留结尾空白区形态）
@@ -307,26 +315,55 @@ function cmdAppend(args) {
       putMeta(meta, next, { status, scopes, refs });
       writeMeta(meta);
     }
+    // 回执回显实际落盘的标签/引用：shell 吞参（PowerShell 未引号 #词 = 注释）
+    // 在此可见——与传入意图不符即 shell 层丢参（cr-1566）
+    const tail = [...scopes, ...refs.map((r) => '→cr-' + r)].join(' ');
     console.log('已登记 cr-' + next + '（' + (date || today()) + (status !== 'done' ? '，' + status : '') + '）'
+      + (tail ? ' ' + tail : '')
       + (fs.existsSync(detailPath(next)) ? '（logs/cr-' + next + '.md 已在场——随批沉淀详情）' : ''));
   });
 }
 
 // —— set ————————————————————————————————————————
+// set <crN> [status] [#词…] [→cr-N…]：标签/引用增量合并（并集），status
+// 可省（只补标签）。token 校验在锁外 fail-loud——旧版静默忽略 args[2+]，
+// 「set N done '#a'」报成功而标签被丢；done 无标签 = 稀疏无记录 → 文件
+// 字节不变（cr-1566）
 function cmdSet(args) {
   const n = Number(String(args[0] || '').replace(/^cr-/i, ''));
-  const status = args[1];
-  if (!(Number.isInteger(n) && n > 0)) die('set 用法：node cr/cr.mjs set <crN> <plan|doing|done|drop>');
-  if (!STATUSES.has(status)) die('set 取值：' + [...STATUSES].join(' / '));
+  const usageSet = 'set 用法：node cr/cr.mjs set <crN> [plan|doing|done|drop] [#标签…] [→cr-引用…]';
+  if (!(Number.isInteger(n) && n > 0)) die(usageSet);
+  let status = null;
+  const scopes = [], refs = [];
+  for (const a of args.slice(1)) {
+    if (STATUSES.has(a)) {
+      if (status) die('set 只接受一个状态（' + status + ' / ' + a + '）');
+      status = a;
+    } else if (/^#\S+$/.test(a)) scopes.push(a);
+    else if (/^→cr-\d+$/.test(a)) refs.push(Number(a.slice(4)));
+    else die('set 不认识的参数：' + a + '\n' + usageSet);
+  }
+  if (!status && !scopes.length && !refs.length) die('set 缺操作（状态或标签/引用至少一项）\n' + usageSet);
   withLock(() => {
     const p = parse(readLog());
     const e = p.entries.find((x) => x.n === n);
     if (!e) return die('cr-' + n + ' 不存在');
+    const known = new Set(p.entries.map((x) => x.n));
+    for (const r of refs) if (!known.has(r)) return die('→cr-' + r + ' 引用不存在，先确认目标号');
     const meta = readMeta();
     const cur = metaOf(e, meta);
-    putMeta(meta, n, { status, scopes: cur.scopes, refs: cur.refs });
+    const next = {
+      status: status ?? cur.status,
+      scopes: [...new Set([...cur.scopes, ...scopes])],
+      refs: [...new Set([...cur.refs, ...refs])],
+    };
+    putMeta(meta, n, next);
     writeMeta(meta);
-    console.log('cr-' + n + ' → ' + status + '（cr-meta.json）');
+    // 回执如实：稀疏删除（done 无标签无引用 = 无记录）不谎称「已写 meta」
+    const sparse = next.status === 'done' && !next.scopes.length && !next.refs.length;
+    const tail = [...next.scopes, ...next.refs.map((r) => '→cr-' + r)].join(' ');
+    console.log('cr-' + n + ' → ' + next.status
+      + (sparse ? '（缺省态：无 meta 记录）' : '（cr-meta.json' + (tail ? '：' + tail : '') + '）'));
   });
 }
 
@@ -490,6 +527,7 @@ function cmdSelftest() {
     // append 首条 + meta 落盘
     const out1 = run(['append', 'selftest 条目', '#selftest', '--status', 'plan'], henv());
     if (!/已登记 cr-1（.*，plan）/.test(out1)) throw new Error('append 首条输出异常：' + out1.trim());
+    if (!/#selftest/.test(out1)) throw new Error('append 回执未回显标签（shell 吞参不可见）：' + out1.trim());
     if (!/^- 【cr-1 \S+ selftest 条目】$/m.test(logText())) throw new Error('索引行不纯净（含尾部块或形态不符）');
     const meta1 = JSON.parse(metaText());
     const m1 = meta1.entries?.['1'];
@@ -523,6 +561,21 @@ function cmdSelftest() {
     fs.appendFileSync(join(home, 'cr', 'cr-log.md'), '- 【cr-3 2026-11-13 legacy 块兼容读验证】{plan|#legacy}\n');
     if (!run(['grep', '--status', 'plan'], henv()).includes('cr-3')) throw new Error('legacy 行内块未被兼容读');
     t('legacy 行内块兼容读', () => {});
+    // set 标签/引用后补（cr-1566）：done+标签保留记录；只补标签状态不变；
+    // 非法 token / 无操作 / 双状态 fail-loud；缺省态回执如实；锁内 die 不泄漏锁
+    run(['set', '1', 'done', '#added', '→cr-2'], henv());
+    const mT = JSON.parse(metaText()).entries?.['1'];
+    if (mT?.status !== 'done' || !mT.scopes.includes('#added') || !mT.refs.includes(2)) throw new Error('set 增量标签/引用未落盘：' + metaText());
+    if (!run(['set', '1', '#more'], henv()).includes('cr-1 → done（cr-meta.json：#selftest #added #more')) throw new Error('set 只补标签：状态应不变、标签并集、回执回显');
+    const dies = (a) => { try { run(a, henv()); return false; } catch { return true; } };
+    if (!dies(['set', '1', 'done', 'bogus'])) throw new Error('set 应拒绝非法 token（静默吞参 = 报成功不落盘）');
+    if (!dies(['set', '1'])) throw new Error('set 无操作应拒绝');
+    if (!dies(['set', '1', 'done', 'doing'])) throw new Error('set 双状态应拒绝');
+    if (!run(['set', '2', 'done'], henv()).includes('cr-2 → done（缺省态：无 meta 记录）')) throw new Error('set 缺省态回执应如实');
+    if (JSON.parse(metaText()).entries?.['2']) throw new Error('缺省态不应占 meta 记录');
+    dies(['set', '999', 'done']);
+    run(['set', '1', 'done', '#added'], henv()); // 紧随锁内 die 的调用不应误报「锁不可得」
+    t('set 增量标签/引用 + fail-loud + 缺省态回执 + 锁不泄漏', () => {});
     // init 幂等：台账不碰
     run(['init', home]);
     if (!logText().includes('selftest 条目')) throw new Error('重跑 init 触碰了台账');
@@ -531,16 +584,17 @@ function cmdSelftest() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   if (failures.length) return die('selftest 失败：\n  ' + failures.join('\n  '));
-  console.log('selftest 全绿（init/append 纯净+meta/稀疏/set 隔离/get 聚合/grep 双面+meta/legacy 兼容/幂等）');
+  console.log('selftest 全绿（init/append 纯净+meta+回显/稀疏/set 隔离+标签后补+fail-loud+锁不泄漏/get 聚合/grep 双面+meta/legacy 兼容/幂等）');
 }
 
 function usage() {
   console.log([
     '用法（CR_HOME 环境变量可覆盖 cr/ 根寻址）：',
     "  node cr/cr.mjs init [目标项目路径]          落地 cr/（工具+skill；重跑=升级）",
-    "  node cr/cr.mjs append '一句话描述' [#标签…] [→cr-引用…] [--status plan|doing|done|drop] [--date YYYY-MM-DD]",
+    "  node cr/cr.mjs append '一句话描述' ['#标签…'] ['→cr-引用…'] [--status plan|doing|done|drop] [--date YYYY-MM-DD]",
     '  node cr/cr.mjs get <crN> [crM …]           取索引行 + meta + logs/cr-N.md 详情',
-    '  node cr/cr.mjs set <crN> <plan|doing|done|drop>   （只改 cr-meta.json，不动索引）',
+    "  node cr/cr.mjs set <crN> [plan|doing|done|drop] ['#标签…'] ['→cr-引用…']   （标签/引用增量合并，状态可省；只改 cr-meta.json，不动索引）",
+    '  （#标签 一律加引号：PowerShell 把未引号 #词 当注释，连带其后参数全丢）',
     '  node cr/cr.mjs grep [head|detail] <词>... [--status S] [--id cr-N] [--scope #x] [-n N] [--oneline]',
     '  node cr/cr.mjs stats                       计数面 + plan/doing 欠账清单',
     '  node cr/cr.mjs selftest                    sandbox 临时 cr/ 命令面自测',

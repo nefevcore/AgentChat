@@ -1,7 +1,7 @@
 # CR 工具 v2 设计（cr-981）
 
 > 性质：裁决档案——CR 工具 v2 的范围、格式、状态机、追溯机制、守门不变量与非目标。
-> 状态：已实施（cr-981~984）· cr-1008 2026-11-11 整理批检阅归位（`scripts/cr.mjs` v2 全部落地）。
+> 状态：已实施（cr-981~984）· cr-1008 2026-11-11 整理批检阅归位（`scripts/cr.mjs` v2 全部落地）· cr-1566 2026-12-03 v3.3（set 标签/引用后补面，见裁决记录）。
 > 读者：改 `scripts/cr.mjs` 或 CR 登记规约的人；日常登记只需读 `cr-log.md` 头部引言。
 
 > 定位不变：**本地零依赖脚本**（`scripts/cr.mjs`，Node 内置模块 only）+ **单文件 markdown 事实源**（`cr-log.md`）。
@@ -175,3 +175,11 @@ node scripts/cr.mjs stats                                               按日/�
 - check 零写副作用（cr-1136）：懒 sync 内存态校验（`doSync(rebuild, persist=false)`），投影落盘走显式 sync——本次从 `cr/` 部署副本回植包源码（先行修复未随 init 升级回流，见下方「副本对账」）。
 - 测试面：cr-git selftest 新子命令——sandbox 临时 git 仓覆盖豁免链四层/正则收紧/劝告不阻断/白名单双反报/零写副作用/sync 落盘六组断言。
 - 副本对账：包源码是正本，`cr/` 是 init 部署副本（重跑 init = 升级，台账不碰）。cr-1136 曾只改了 `cr/` 副本未回流包源码，本次随升级归源。
+
+### v3.3（cr-1566，2026-12-03）：set 标签/引用后补面 + 回执回显 + 锁不泄漏
+
+- 现象：`cr-meta.json` 最后记录停在 cr-1549，cr-1562/1563/1564 详情头声明的标签/引用未落 meta；`set N done '#a'` 回执「→ done（cr-meta.json）」而文件字节不变，`get` 走「无记录 = done」缺省语义。全量对账 91 条不一致：标签/引用缺失 62 条（标签 100 / 引用 23，最早 cr-1051），其余为详情头状态快照（doing/plan）与收口态（done）的时差，不动。
+- 根因两层：① 触发——PowerShell 把未引号 `#词` 当注释，连同其后 `→引用` / `--status` 整段吞掉，node 收不到、工具无从察觉（skill 示例即未引号形态，agent 照抄即丢；`→cr-N` 本身不受影响）；② 工具——`append` 回执不回显标签、`set` 静默忽略 `args[2+]`、`set N done` 在无标签条目上是稀疏 no-op 却称已写、且无后补标签的 CLI 面。
+- 修法：`set <crN> [status] [#词…] [→cr-N…]`——标签/引用增量合并（并集）、status 可省、非法 token / 无操作 / 双状态在锁外 fail-loud、引用存在性校验同 append；append/set 回执回显实际落盘的标签/引用，稀疏 no-op 回执改「缺省态：无 meta 记录」；skill 示例一律引号形态并注明 PowerShell 坑。
+- 顺带根修：锁内 `die()` 走 `process.exit` 不跑 `finally`，`cr.lock` 残留毒化 10s 内下一次调用（误报「锁不可得」）——释放挂 `process.once('exit')`。
+- 存量补录经新 `set` 面回填（只补缺的标签/引用，状态不动）；selftest 补「set 增量标签/引用 + fail-loud + 缺省态回执 + 锁不泄漏」与 append 回执回显断言。
