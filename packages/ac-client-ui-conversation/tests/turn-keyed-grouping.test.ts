@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildTurns, historyRowToChatMessage } from 'ac-client-ui-conversation/client/feed.ts';
 import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
-import type { ChatMessage } from 'ac-client-ui-conversation/client/types.ts';
+import type { ChatMessage, Turn } from 'ac-client-ui-conversation/client/types.ts';
 import { readFallbackProbes, resetFallbackProbes } from 'ac-client-ui-conversation/client/fallback-probes.ts';
 
 function agentMsg(p: Partial<ChatMessage> & { content: string }): ChatMessage {
@@ -169,3 +169,81 @@ describe('P4-1 键控终态（cr-1321 判据退役——键域行为锁）', () 
   });
 });
 
+
+// ── cr-1544：新消息架构行形态行为锁（cr-1485 投递统一 / cr-1520 信封分形 /
+// cr-1542 delivery 单轴 / cr-1543 合并消费——账本行形态经真实转换链进
+// buildTurns 的分组输出；键控判据不变，此处锁各形态的预期轮边界）──
+describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事件信封 / 群链）', () => {
+  const T0 = Date.parse('2026-12-03T10:00:00Z');
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  const conv = (recs: unknown[]): ChatMessage[] => toHistoryMessages(recs as never, 'a~user').map((r) => historyRowToChatMessage(r));
+  const shape = (turns: Turn[]): string[] => turns.map((t) => `${t.agent_id}${t.turnId ? `(${t.turnId})` : ''}${t.injects?.length ? `+inj${t.injects.map((c) => c.afterStep).join(',')}` : ''}${t.final?.role === 'event' ? '[event]' : ''}`);
+
+  it('合并消费（cr-1543）：N 条用户行 + 1 个 run——每行独立成轮（turnId=message_id），run 一轮', () => {
+    const turns = buildTurns(conv([
+      { role: 'user', content: '问1', agent_id: 'user', message_id: 'm1', timestamp: iso(T0), turnId: 'm1', seq: 1 },
+      { role: 'user', content: '问2', agent_id: 'user', message_id: 'm2', timestamp: iso(T0 + 1000), turnId: 'm2', seq: 4 },
+      { role: 'user', content: '问3', agent_id: 'user', message_id: 'm3', timestamp: iso(T0 + 2000), turnId: 'm3', seq: 5 },
+      { role: 'assistant', content: '答 1+2+3', agent_id: 'a', run: 'run-m1', turnId: 'run-m1', mergedCount: 3, message_id: 'f1', timestamp: iso(T0 + 3000), seq: 6, steps: [{ content: '答 1+2+3', stepId: 'run-m1:0', ts: T0 + 3000 }] },
+    ]), false);
+    expect(shape(turns)).toEqual(['user(m1)', 'user(m2)', 'user(m3)', 'a(run-m1)']);
+    // 合并回复标注贯通：投影行 mergedCount → 终稿首步 → 链栏「合并回复 N 条」源
+    expect(turns[3]!.steps[0]!.assistant.mergedCount).toBe(3);
+  });
+
+  it('排队用户行按 sentAt 落在在途 run 之前（cr-1485 时刻单源 × cr-1345 消费点落账）——刷新路径行序', () => {
+    const turns = buildTurns(conv([
+      { role: 'user', content: '问1', agent_id: 'user', message_id: 'm1', timestamp: iso(T0), turnId: 'm1', seq: 1 },
+      { role: 'user', content: '问2（排队，sentAt 早于 run-1 收束）', agent_id: 'user', message_id: 'm2', timestamp: iso(T0 + 30_000), turnId: 'm2', seq: 9 },
+      { role: 'assistant', content: '', agent_id: 'a', run: 'run-1', turnId: 'run-1', message_id: 'f1', timestamp: iso(T0 + 40_000), seq: 2, steps: [{ content: '答1', stepId: 'run-1:0', ts: T0 + 40_000 }] },
+      { role: 'assistant', content: '答2', agent_id: 'a', run: 'run-2', turnId: 'run-2', message_id: 'f2', timestamp: iso(T0 + 70_000), seq: 10, steps: [{ content: '答2', stepId: 'run-2:0', ts: T0 + 70_000 }] },
+    ]), false);
+    // 时间真实（用户发送时刻）；两 agent 轮连续——因果视觉关系由 mergedCount 标注补回
+    expect(shape(turns)).toEqual(['user(m1)', 'user(m2)', 'a(run-1)', 'a(run-2)']);
+  });
+
+  it('事件信封独立轮（queue / plan=run——context+event 行无 run 键 → 分隔符 = 轮边界，cr-946）', () => {
+    const turns = buildTurns(conv([
+      { role: 'event', content: '定时任务到点', agent_id: 'a', message_id: 'ev1', timestamp: iso(T0), source: 'event', seq: 1 },
+      { role: 'assistant', content: '做完一件事', agent_id: 'a', run: 'run-ev1', turnId: 'run-ev1', message_id: 'f1', timestamp: iso(T0 + 5000), seq: 2, steps: [{ content: '做完一件事', stepId: 'run-ev1:0', ts: T0 + 5000 }] },
+    ]), false);
+    expect(shape(turns)).toEqual(['system[event]', 'a(run-ev1)']);
+  });
+
+  it('事件信封 steer 并入在途 run（journal-inject 物化 inject 行带 run 键 → 挂轮不拆）', () => {
+    const turns = buildTurns(conv([
+      { role: 'user', content: '问1', agent_id: 'user', message_id: 'm1', timestamp: iso(T0), turnId: 'm1', seq: 1 },
+      { role: 'assistant', content: '', agent_id: 'a', run: 'run-1', turnId: 'run-1', message_id: 'f1', timestamp: iso(T0 + 10_000), seq: 4, steps: [{ content: '', stepId: 'run-1:0', ts: T0 + 10_000, reasoning: '想', toolCalls: [{ id: 'c1', name: 'bash', arguments: '{}', result: 'ok' }] }, { content: '终稿', stepId: 'run-1:1', ts: T0 + 30_000 }] },
+      { role: 'context', content: '宿主已重启完成', source: 'inject', label: '已重启', agent_id: 'a', run: 'run-1', message_id: 'inj-1', timestamp: iso(T0 + 20_000), bytes: 8, seq: 3 },
+    ]), false);
+    expect(shape(turns)).toEqual(['user(m1)', 'a(run-1)+inj1']);
+  });
+
+  it('群链（cr-1325）：成员终稿行带 turnId=run 异值拆轮；入站行无键同 sender 连发并轮（既有退化形态）', () => {
+    const rows = [
+      { role: 'agent', content: '群消息1', agent_id: 'bob', id: 'g1', timestamp: iso(T0) },
+      { role: 'agent', content: '群消息2', agent_id: 'bob', id: 'g2', timestamp: iso(T0 + 1000) },
+      { role: 'agent', content: '群答', agent_id: 'alice', runId: 'run-g', turnId: 'run-g', message_id: 'f1', timestamp: iso(T0 + 2000) },
+      { role: 'agent', content: '群答2', agent_id: 'alice', runId: 'run-g2', turnId: 'run-g2', message_id: 'f2', timestamp: iso(T0 + 3000) },
+    ].map((r) => historyRowToChatMessage(r as never, { idPrefix: 'grp' }));
+    expect(shape(buildTurns(rows, false))).toEqual(['bob', 'alice(run-g)', 'alice(run-g2)']);
+  });
+
+  it('跨 sender 同键：sender 判据独立拆轮（cr-1544 keyedBreak 冗余折叠的行为锁）', () => {
+    const turns = buildTurns(conv([
+      { role: 'agent', content: 'A 说', agent_id: 'alpha', message_id: 'k1', timestamp: iso(T0), turnId: 'k1' },
+      { role: 'agent', content: 'B 说（同键异 sender）', agent_id: 'beta', message_id: 'k1b', timestamp: iso(T0 + 1), turnId: 'k1' },
+    ]), false);
+    expect(shape(turns)).toEqual(['alpha(k1)', 'beta(k1)']);
+  });
+
+  it('mergedCount 透传链：toHistoryMessages 首步挂载 → historyRowToChatMessage → buildTurns steps → 群链 expandGroupRecord', () => {
+    const [step] = toHistoryMessages([{ role: 'assistant', content: '', agent_id: 'a', run: 'run-x', turnId: 'run-x', mergedCount: 2, message_id: 'f', timestamp: iso(T0), steps: [{ content: '答', stepId: 'run-x:0', ts: T0 }, { content: '', stepId: 'run-x:1', ts: T0 + 1 }] }] as never, 'a~user');
+    expect(step?.mergedCount).toBe(2); // 首步
+    expect(toHistoryMessages([{ role: 'assistant', content: '', agent_id: 'a', run: 'run-x', turnId: 'run-x', mergedCount: 2, message_id: 'f', timestamp: iso(T0), steps: [{ content: '答', stepId: 'run-x:0', ts: T0 }, { content: '', stepId: 'run-x:1', ts: T0 + 1 }] }] as never, 'a~user')[1]?.mergedCount).toBeUndefined(); // 非首步不挂
+    const cm = historyRowToChatMessage({ role: 'agent', content: '答', agent_id: 'a', runId: 'run-x', turnId: 'run-x', mergedCount: 2, message_id: 'f', timestamp: iso(T0) });
+    expect(cm.mergedCount).toBe(2);
+    const turns = buildTurns([cm], false);
+    expect(turns[0]!.steps[0]!.assistant.mergedCount).toBe(2);
+  });
+});

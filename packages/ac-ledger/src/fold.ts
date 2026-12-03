@@ -283,6 +283,12 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     if (rf === undefined) return null;
     return foldStepsOf(rf, subcallsFor(domain, run));
   };
+  // cr-1544：合并回复计数（run-end 行 inboundRequestIds——cr-1543 合并消费；
+  // 仅 N≥2 计：单条 run 不标）
+  const mergedCountOf = (run: string): number | undefined => {
+    const ids = fold.runs.get(run)?.end?.inboundRequestIds;
+    return ids !== undefined && ids.length > 1 ? ids.length : undefined;
+  };
   const replay = foldUserReplay(fold);
   // 注入卡归口（run 键）
   const injectRowsOf = new Map<string, ViewRow[]>();
@@ -374,6 +380,10 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       // message_id(用户轮独立成轮;老形态 run 键覆盖对话边界的场景 run 优先)
       ...(r.run ?? r.messageId ? { turnId: r.run ?? r.messageId } : {}),
       ...(r.runMs !== undefined ? { runMs: r.runMs } : {}),
+      // cr-1544：合并回复计数——run-end 行 inboundRequestIds（cr-1543 合并消费）
+      // 读侧投影到终稿行；前端链栏标注（排队行按 sentAt 落在轮前，因果
+      // 视觉关系由此补回）
+      ...(r.run !== undefined && mergedCountOf(r.run) !== undefined ? { mergedCount: mergedCountOf(r.run) } : {}),
       ...(r.seq !== undefined ? { seq: r.seq } : {}),
       // cr-1332:投递标记透传（落盘词——im 档白名单判据）
       ...(r.delivered !== undefined ? { delivered: r.delivered } : {}),

@@ -1139,7 +1139,11 @@ export class ConversationService extends Service {
           // 会让投影帧无 error 字段（前端 errText(undefined) 归裸 undefined）；
           // 与同函数 failText 的 ?? '未知错误' 口径对齐。writer 的 context/
           // error 行自带兜底，此为 run-end 行的对应面。
-        }, runId, finish, finish === 'error' ? (result.error || '未知错误') : undefined, runOrigin);
+          // cr-1544：合并消费批的入站信 id 集（驱动 + 合并——cr-1543）随 run-end
+          // 落账（writer 侧仅 N≥2 落键）：读侧投影终稿行 mergedCount，前端链栏
+          // 「合并回复 N 条」标注
+        }, runId, finish, finish === 'error' ? (result.error || '未知错误') : undefined, runOrigin,
+        mergedEnv.length > 0 ? [env.requestId, ...mergedEnv.map((m) => m.requestId)] : undefined);
         // 在途标记收束即清（cr-639）：run 已 settle = 消息已消费。此后任何
         // 失败（postReply 断链等）不重跑整轮——run 锚缺口归 cr-628
         // anchorableRuns boot 补投面，不归消息重投面。

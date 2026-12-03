@@ -154,9 +154,14 @@ const chainLabel = computed(() => {
       apiCompletion += s.assistant.apiCompletion;
     }
   }
+  // 合并回复标注（cr-1544）：一次 run 消费 N 条排队信（cr-1543 合并消费）
+  // ——排队行按 sentAt 落在轮前，回复与所答条目的因果视觉关系由此补回。
+  // 取首步 mergedCount（历史终稿行首步在场——runMs 同款挂法）；直播期缺席。
+  const mergedCount = steps.at(0)?.assistant.mergedCount;
   // 形态（段间统一以「·」连接——与思考行/工具卡同款构造）：
-  // 思考过程 · X 步 · 用时 99h59m59s · 速率 12.3 t/s（各段按数据在场省略）
+  // 思考过程 · X 步 · 合并回复 N 条 · 用时 99h59m59s · 速率 12.3 t/s（各段按数据在场省略）
   const parts = [`思考过程 · ${cnt} 步`];
+  if (typeof mergedCount === 'number' && mergedCount > 1) parts.push(`合并回复 ${mergedCount} 条`);
   if (elapsed > 0) parts.push(`用时 ${fmtElapsed(elapsed)}`);
   if (apiMs > 0) parts.push(`速率 ${(apiCompletion / (apiMs / 1000)).toFixed(1)} t/s`);
   return parts.join(' · ');

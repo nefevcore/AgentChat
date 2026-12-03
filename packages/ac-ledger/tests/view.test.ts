@@ -128,3 +128,32 @@ describe('assembleSessionView 组装投影面（行为等价锁定）', () => {
     expect(orphan!.agent_id).toBe('alpha');
   });
 });
+
+// cr-1544：合并回复标注落账→投影端到端（run-end 行 inboundRequestIds →
+// 终稿行 mergedCount——前端链栏「合并回复 N 条」的数据源）
+describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCount）', () => {
+  it('N≥2：run-end 落 inboundRequestIds，投影终稿行带 mergedCount', async () => {
+    const conv = 'merge-2';
+    const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+    await w.deliver({ role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', uuid: conv });
+    await w.deliver({ role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', uuid: conv });
+    await w.settle({ role: 'agent', content: '一并回答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'ok', undefined, undefined, 'viewer', ['q1', 'q2']);
+    const out = assembleSessionView(ROOT, conv);
+    const final = out.find((r) => r.role === 'assistant' && r.content === '一并回答')!;
+    expect(final.mergedCount).toBe(2);
+    // 落盘面：run-end 行携带 id 集（读侧派生不另存副本）
+    const raw = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8');
+    const end = raw.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.type === 'run-end')!;
+    expect(end.inboundRequestIds).toEqual(['q1', 'q2']);
+  });
+  it('N=1：run-end 不落键、终稿行无 mergedCount（单条 run 存量形态零变化）', async () => {
+    const conv = 'merge-1';
+    const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv });
+    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'ok', undefined, undefined, 'viewer', ['q1']);
+    const out = assembleSessionView(ROOT, conv);
+    expect(out.find((r) => r.role === 'assistant' && r.content === '答')!.mergedCount).toBeUndefined();
+    const raw = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8');
+    expect(raw).not.toContain('inboundRequestIds');
+  });
+});

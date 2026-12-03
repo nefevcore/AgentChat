@@ -122,6 +122,9 @@ export interface RunEndEvent {
   runMs?: number;
   /** run 成因（cr-1242 落盘透传；cr-1331 im 档消费——机制 run 终稿不进 IM 流） */
   origin?: string;
+  /** 合并消费（cr-1543）一次 run 消费的排队信 id 集（cr-1544 落盘——读侧
+   *  投影给终稿行：前端链栏「合并回复 N 条」标注） */
+  inboundRequestIds?: string[];
   ts: number;
   seq?: number;
 }
@@ -231,7 +234,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: row.finish === 'interrupted' || row.finish === 'error' ? row.finish : 'completed', ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ts: Number(row.ts ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: row.finish === 'interrupted' || row.finish === 'error' ? row.finish : 'completed', ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ts: Number(row.ts ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

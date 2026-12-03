@@ -201,6 +201,8 @@ interface FeedAgentMsg {
   runId?: string;
   /** run 墙钟耗时（cr-772 历史透传——终稿行 runMs；链栏「用时」段权威锚） */
   runMs?: number;
+  /** 合并回复计数（cr-1544 历史透传——终稿行 mergedCount；链栏标注源） */
+  mergedCount?: number;
   /** 轮身份键（cr-1286 P4-1）：轮分组权威键——flush 时随产物写 Turn */
   turnId?: string;
   /** 投递标记（cr-1332 历史行透传——final 物化随行携带，徽标显示面） */
@@ -262,6 +264,7 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
       ...(t.apiMs !== undefined ? { apiMs: t.apiMs } : {}),
       ...(t.apiCompletion !== undefined ? { apiCompletion: t.apiCompletion } : {}),
       ...(t.runMs !== undefined ? { runMs: t.runMs } : {}),
+      ...(t.mergedCount !== undefined ? { mergedCount: t.mergedCount } : {}),
       ...(t.runCalibMs !== undefined && t.runCalibAt !== undefined ? { runCalibMs: t.runCalibMs, runCalibAt: t.runCalibAt } : {}),
       ...(t.reasoningStartAt !== undefined ? { reasoningStartAt: t.reasoningStartAt } : {}),
       ...(t.runStartAt !== undefined ? { runStartAt: t.runStartAt } : {}),
@@ -541,15 +544,14 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       //（迟到的非空行仍正常推进；延迟卡由首条非空行落位）。
       // 键控拆轮（cr-1286 P4-1 → cr-1321 判据退役终态）：双方 turnId
       // 在场 = 分组权威判据——同值恒并轮（跨间隔/中途总结步/平文插
-      // 行，run 事实先行）、异值恒拆轮（run 边界）；跨 sender 键撞车视为
-      // 边界。启发判据族（gapTooLong/plainAfterComplete/runCut/solo/
+      // 行，run 事实先行）、异值恒拆轮（run 边界）；跨 sender 键撞车由
+      // sender 判据承接（cr-1544：原 keyedBreak 项恒冗余已折叠——其蕴含
+      // 于下方 sender 判据）。启发判据族（gapTooLong/plainAfterComplete/runCut/solo/
       // afterSolo + MERGE_GAP_MS + sameRun）已删——冗余性证明：1223 主流
       // 域会话对拍恒等（cr-1320）+ 直播窗归零实证（B1a/B1b 出生带键）；
       // 键缺席域收窄为 sub_* v0 旧写面存量（读侧按 sender 拆轮）。
-      const keyedSameTurn = !!msg.turnId && !!lastTurn?.turnId;
-      const keyedDiff = keyedSameTurn && msg.turnId !== lastTurn.turnId;
-      const keyedBreak = keyedSameTurn && !!cur && cur.agent_id !== senderId;
-      if (!cur || keyedBreak || keyedDiff || cur.agent_id !== senderId) {
+      const keyedDiff = !!msg.turnId && !!lastTurn?.turnId && msg.turnId !== lastTurn.turnId;
+      if (!cur || keyedDiff || cur.agent_id !== senderId) {
         flush();
         cur = { agent_id: senderId, turns: [] };
         // 暂存注入卡落地：本轮即其服务对象（注入行在本轮之前落账——
@@ -625,6 +627,8 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         ...(msg.turnId !== undefined ? { turnId: msg.turnId } : {}),
         // run 墙钟耗时透传（cr-772 历史首步在场——链栏「用时」段权威锚）
         ...(typeof (msg as any).runMs === 'number' ? { runMs: (msg as any).runMs } : {}),
+        // 合并回复计数透传（cr-1544）
+        ...(msg.mergedCount !== undefined ? { mergedCount: msg.mergedCount } : {}),
         // 投递标记透传（cr-1332：终稿行 final 物化随行——徽标显示面）
         ...(msg.delivered !== undefined ? { delivered: msg.delivered } : {}),
         // 透传原始 id/附件/身份/锚点：final 沿用（edit/regenerate/delete 按 id 命中、
@@ -930,6 +934,8 @@ export interface HistoryRow {
   anchor?: string;
   /** 轮身份键（cr-1286 P4-1 投影分组）：run 承载行 = run；用户行 = message_id */
   turnId?: string;
+  /** 合并回复计数（cr-1544——见 ChatMessage.mergedCount） */
+  mergedCount?: number;
   /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（运行时未知键 tolerated——投影扩字段零改动即透传，此处声明词汇） */
   delivered?: boolean | 'final';
   /** 以下键 = toHistoryMessages 实际产词（thinking 声明词汇、其余三键 cr-1316 起消费透传） */
@@ -1018,6 +1024,8 @@ export function historyRowToChatMessage(
     ...(typeof m.anchor === 'string' && m.anchor ? { anchor: m.anchor } : {}),
     // 轮身份键透传（cr-1286 P4-1）：buildTurns 键装配 + 渲染 key 源
     ...(typeof m.turnId === 'string' && m.turnId ? { turnId: m.turnId } : {}),
+    // 合并回复计数透传（cr-1544）：历史首步在场——链栏标注源
+    ...(typeof m.mergedCount === 'number' ? { mergedCount: m.mergedCount } : {}),
     // 投递标记透传（cr-1332）：白名单模式会话的行集判据/终稿标记显示面
     ...(m.delivered !== undefined ? { delivered: m.delivered as ChatMessage['delivered'] } : {}),
     ...(split.files ? { files: split.files } : {}),

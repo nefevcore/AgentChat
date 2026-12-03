@@ -58,6 +58,9 @@ export interface PSessionRecord {
   anchor?: string;
   /** 轮身份键（cr-1286 P4-1 投影分组）：run 承载行 = run；用户行 = message_id；机制行缺席 */
   turnId?: string;
+  /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并消费
+   *  下一次 run 消费 N 条排队信；仅 N≥2 投影）。历史链栏「合并回复 N 条」源。 */
+  mergedCount?: number;
   /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（服务端
    *  fold 透传——白名单模式会话的行身份观察面；存量行缺席） */
   delivered?: boolean | 'final';
@@ -210,6 +213,9 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
               : {}),
             // run 墙钟耗时（cr-772）：挂首步——历史链栏「用时」段权威锚
             ...(r.runMs !== undefined && i === 0 ? { runMs: r.runMs } : {}),
+            // 合并回复计数（cr-1544）：挂首步——链栏标注源（直播期缺席，
+            // 收束重拉补齐；流式轮无标注是设计内）
+            ...(r.mergedCount !== undefined && i === 0 ? { mergedCount: r.mergedCount } : {}),
             ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
             agent_id: agentId,
             // 真实收束行 id（服务端锚点）+ 合成 sid（渲染 key 去重——
@@ -255,6 +261,8 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
         ...(typeof r.run === 'string' && r.run !== '' ? { runId: r.run } : {}),
         // 轮身份键透传（cr-1286 P4-1）——无步终稿行/用户直通行
         ...(r.turnId !== undefined ? { turnId: r.turnId } : {}),
+        // 合并回复计数透传（cr-1544）
+        ...(r.mergedCount !== undefined ? { mergedCount: r.mergedCount } : {}),
         // 投递标记透传（cr-1332 终稿观察面）
         ...(r.delivered !== undefined ? { delivered: r.delivered } : {}),
         // reasoning 单份存储读侧投影：行级缺场（新数据）从 steps[].reasoning
@@ -384,6 +392,8 @@ interface PGroupRecord {
   run?: string;
   turnId?: string;
   runMs?: number;
+  /** 合并回复计数（cr-1544——群链 fold 投影扩展面同源） */
+  mergedCount?: number;
   /** 投递标记（cr-1332 白名单词汇——群行透传，存量行缺席） */
   delivered?: boolean | 'final';
   attachments?: PMediaAttachment[];
@@ -421,6 +431,7 @@ function expandGroupRecord(m: PGroupRecord): GroupHistoryMessage[] {
     // 注入卡挂靠锚）；runMs 缺席容忍（服务端 fold 透传，存量行无）
     ...(m.run !== undefined ? { runId: m.run } : {}),
     ...(m.turnId !== undefined ? { turnId: m.turnId } : {}),
+    ...(m.mergedCount !== undefined ? { mergedCount: m.mergedCount } : {}),
     // 投递标记透传（cr-1332——群行终稿观察面，存量行缺席）
     ...(m.delivered !== undefined ? { delivered: m.delivered } : {}),
   };

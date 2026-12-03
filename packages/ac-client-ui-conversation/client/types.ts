@@ -224,6 +224,10 @@ export interface ChatMessage {
    * 直播期缺席（校准对承担）。
    */
   runMs?: number;
+  /** 合并回复计数（cr-1544；历史终稿行首步在场——投影行 mergedCount 取源）。
+   * 链栏「合并回复 N 条」段：一次 run 消费的排队信数（cr-1543 合并消费）。
+   * 直播期缺席（run-end 落账前的流式窗口），收束重拉补齐。 */
+  mergedCount?: number;
   isStreaming?: boolean;
   status?: 'running' | 'success' | 'error';
   isError?: boolean;

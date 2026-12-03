@@ -56,6 +56,9 @@ export interface ViewRow {
    *  终稿行 = 'final'（独特值——用户裁决便于观察打标效果）；缺省缺席
    *  （存量/机制/第三方写面——im 档回退排除法或按值漏投）。 */
   delivered?: boolean | 'final';
+  /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并
+   *  消费下一次 run 消费 N 条排队信；仅 N≥2 投影）。读侧派生，不另落盘。 */
+  mergedCount?: number;
 }
 import * as path from 'node:path';
 import { conversationDirs } from './manage.ts';

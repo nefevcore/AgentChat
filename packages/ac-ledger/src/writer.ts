@@ -265,6 +265,7 @@ export class LedgerWriter {
     meter?: { usage: RunUsage; model: string },
     errorMessage?: string,
     origin?: string,
+    inboundRequestIds?: string[],
   ): Promise<void> {
     // v2 收束（cr-974）：终稿 message 行 +（error 时 context/error 行）+
     // run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
@@ -312,6 +313,10 @@ export class LedgerWriter {
         // run 成因持久锚（cr-1238 B5）：读侧消费面（计时锚/归档文案/回放）
         // 从行读 origin，不从直播管道反推
         ...(origin !== undefined ? { origin } : {}),
+        // cr-1544：合并消费（cr-1543）一次 run 消费的排队信 id 集——读侧
+        // 投影给终稿行（前端链栏「合并回复 N 条」标注：排队行按 sentAt 落在
+        // 轮前，回复与所答条目的因果视觉关系由此补回）
+        ...(inboundRequestIds !== undefined && inboundRequestIds.length > 1 ? { inboundRequestIds } : {}),
         ts: Date.now(),
         seq: this.allocSeq(),
       };
