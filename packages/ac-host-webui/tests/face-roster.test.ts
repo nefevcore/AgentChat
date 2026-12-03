@@ -28,7 +28,7 @@ function writeSession(root: string, agent: string, cid: string, rows: Array<Reco
 function captureRpcs(root: string, real: SessionIndex): Map<string, (p: unknown) => unknown> {
   const handlers = new Map<string, (p: unknown) => unknown>();
   const plugin = makeWebApiRow({
-    user: { send: async () => { throw new Error('不该触达'); } },
+    user: { send: async () => { throw new Error('不该触达'); }, writeOutbound: async () => { throw new Error('不该触达'); } },
     dataRoot: root,
   });
   (plugin as { apply(ctx: Context): void }).apply({
@@ -87,7 +87,7 @@ describe('session/roster RPC（cr-1185）', () => {
     const root = tmpRoot('absent');
     try {
       const handlers = new Map<string, (p: unknown) => unknown>();
-      const plugin = makeWebApiRow({ user: { send: async () => { throw new Error('不该触达'); } }, dataRoot: root });
+      const plugin = makeWebApiRow({ user: { send: async () => { throw new Error('不该触达'); }, writeOutbound: async () => { throw new Error('不该触达'); } }, dataRoot: root });
       (plugin as { apply(ctx: Context): void }).apply({
         get: () => undefined,
         webServer: { registerRpc: (m: string, h: (p: unknown) => unknown) => { handlers.set(m, h); }, route: () => {} },

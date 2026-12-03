@@ -55,10 +55,12 @@ export interface ToolResultLike {
 }
 
 /**
- * 用户参与注入判据（cr-1333 IM 白名单扩围——用户裁决 2026-11-26：中途
- * steer 插话与 ask 作答也是用户参与的消息，并入 IM 档）。词表开放规约：
- * 新的用户参与型注入面在此登记（与 im 白名单同语义——材料类注入
- * （skill/memory/datetime）缺省不打标）。
+ * 用户参与注入判据（cr-1333——用户裁决 2026-11-26：中途 steer 插话与 ask
+ * 作答是用户参与的消息）。词表开放规约：新的用户参与型注入面在此登记。
+ * 消费方 = cr-1345 LLM 回放原文档（注入行是该消息唯一落账时，wrapper 包壳
+ * = 模型失明用户发言原文；live 注入裸文 ↔ 回放 original 字节恒等）。
+ * cr-1547 起 IM 视图改 user 域账本直读——本标记不再是 IM 行集判据（仅回放
+ * 分档消费）。
  * · steer = busy 用户插话（壳 driveRun steer 分支——injectSource 缺省词）。
  *   cr-1335 收紧：机制通知（restart 唤醒 / job 完成回投等）busy 时同样
  *   走 steer 通道注入——message.role 恒 'user' 无从判别，sender 才是
@@ -182,7 +184,8 @@ export class LedgerService extends Service {
     // 无落账面，跳过。
     // cr-1333 用户参与注入打标：injectSource ∈ {steer（busy 用户插话）,
     // durable-interaction（ask 作答——outcome=answered 才算，timeout 是系统
-    // 通知）} 的注入行 = 用户参与消息——打 delivered:true 进 IM 白名单。
+    // 通知）} 的注入行 = 用户参与消息——打 delivered:true（cr-1345 回放原文
+    // 档判据；cr-1547 起 IM 视图改 user 域直读，不再作 IM 行集判据）。
     // 开放规约：新的用户参与型注入面在 USER_PARTICIPATION_INJECT 登记。
     ctx.on('loop/inject-consumed', (
       agent: string | undefined,
@@ -460,7 +463,7 @@ export class LedgerService extends Service {
    * extra（cr-707）：注入身份/来源/文案随行落盘——injectionId（直播行
    * 同锚）、injectSource（UI 卡片 kind）与 label（流式与刷新两路径同
    * 文案）；ts 由调用方给同一时刻。delivered（cr-1333）：用户参与注入
-   * （steer 插话/ask 作答）打标——IM 白名单词。 */
+   * （steer 插话/ask 作答）打标——cr-1345 回放原文档判据。 */
   async journalInject(
     uuid: string,
     run: string,
@@ -489,7 +492,7 @@ export class LedgerService extends Service {
    *（cr-538——meter 取 after-run 缓存，消费即清）。cr-807：error 收束补落
    * 错误行——错误文案只在瞬态帧（run-settled.message → 前端红条），刷新/
    * 错过帧即蒸发，落盘行补齐两路径。 */
-  async settleRun(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'>, runId: string, finish: 'ok' | 'interrupted' | 'error', errorMessage?: string, origin?: string, inboundRequestIds?: string[]): Promise<void> {
+  async settleRun(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string }, runId: string, finish: 'ok' | 'interrupted' | 'error', errorMessage?: string, origin?: string, inboundRequestIds?: string[]): Promise<void> {
     const meter = this.runMeters.get(runId);
     this.runMeters.delete(runId);
     await this.writerFor(uuid, participants, kind).settle(row, runId, finish, meter, errorMessage, origin, inboundRequestIds);

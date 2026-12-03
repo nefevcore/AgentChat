@@ -1,7 +1,7 @@
 # 多 Agent 会话双视图设计（dual-view-session-plan）
 
 > 性质：实施计划——多 Agent 会话前端展现的形态泛化与双视图（IM 投递事实投影 × 轨迹 run 因果投影）设计：背景根因 / 终态规格 / 分批切分。
-> 状态：已立项 · cr-1324 2026-11-25（设计提案落档；实施批次待逐批登记 CR）。
+> 状态：已实施 · cr-1324 2026-11-25（设计提案落档；批次 P1-P6 见 §四状态板）· **cr-1547 2026-12-03 域分工收口：IM 视图 = user 账本直读、轨迹视图 = agent 账本（§1.2 / §2.1 / P7）**。
 > 读者：动会话读面 / feed 前端 / send_agent 工具面 / user 桩的开发者。
 
 ## 一、背景与根因
@@ -16,6 +16,8 @@
 ### 1.2 关键裁决（设计立场）
 
 群现状 = **IM 视图的原型**：`group/history` 消费投递事实（入站行 + post 行），是「最初的群聊构想」的残余形态——它不是残缺的轨迹视图，是被当成唯一形态的另一种合法投影。由此终态不是「把轨迹塞回群的线性流」，而是**同一日志 × 两档投影可切换**。
+
+**域分工事实（cr-1547 用户裁决 2026-12-03）**：两档投影各对应一本账——**IM 视图 = user 账本**（`agents/user/sessions/<id>/`：出站行 + 入站行，投递事实流）、**轨迹视图 = agent 账本**（`agents/<agent>/sessions/<id>/`：终稿 + journal 步 + 注入卡）。cr-1344/1485 已把 user 域铺成完整投递流（双向恒落），IM 读面由此不再过滤 agent 账本（白名单/排除法双模退役），直读 user 域；群同形——群 IM 账本 = `agents/user/sessions/<gid>/`（user 群发出站行 + 成员**发言**入站行，user 桩唯一写者；**成员终稿不进群账本**——终稿 ≠ 投递事实，cr-712 广播不回投语义维持：N 成员 × 每条消息 = N 倍「保持沉默」噪声，且广播回投易诱发会话风暴），`group/history` 撤成员流合并。双视图 = 两个域的账本，不再是同一账本的两档过滤。
 
 ### 1.3 深挖实证（2026-11-25，cr-1324）
 
@@ -36,6 +38,7 @@
 |---|---|---|
 | 消费行族 | 入站行 / 出站行 / post 行 / error 行 | 步相位行 + run-end + 终稿行 + tool-call 行 |
 | 语义 | 投递事实流（谁在何时对谁说了什么） | run 因果轨迹 |
+| 账本域 | **user 域**（`agents/user/sessions/<id>/`——cr-1547 直读，`assembleUserImView`） | agent 域（`agents/<agent>/sessions/<id>/` messages + journal） |
 | 收敛协议 | **天然无临时态**（投递行 durable 即事实） | 现行全套（run/settled 重拉 + 探针） |
 | 交错 | 无（离散消息事件） | run 折叠块收纳（见 2.3） |
 | 前端 | 事件到达即追加（群分区现状同款） | 现行 feed 管线不动 |
@@ -48,7 +51,7 @@
 | 消息一等 | send_agent(user) 出站行 + user 入站行（镜像投递模式） | ✓ 盘上已有 |
 | 1v1 / 群 / sub | pair 桶 / 群扇出 / sub 直投 | ✓ |
 | 未读 / 失败 / 撤回 | unreadStore / error 行 / deleteMessage | ✓ |
-| IM 读面 | `view:'im'` 档（fold 第五投影，与 chat/plain/lite 并列） | **缺**——分批补 |
+| IM 读面 | user 域账本直读（`assembleUserImView`——1v1 `view:'im'` 档与群 `group/history` 同一原语） | ✓ cr-1547（cr-1326 排除法 → cr-1332 白名单 → 直读） |
 | IM 视图切换 | display 层参数 | **缺** |
 | 已读回执 / 在线状态 | — | 可选缺（非阻塞） |
 
@@ -62,18 +65,18 @@
 
 | | IM 视图 | 轨迹视图 |
 |---|---|---|
-| single / 1v1 | **缺**——补 user 侧 IM 读面（消息本体已在 agent 账本，读面挂点 = projectUserReplay） | 已有 |
-| 群 | 已有（group/history 原型） | **缺**（R2）——补成员流轨迹读口 |
+| single / 1v1 | ✓ im 档 = user 域直读（cr-1547） | 已有 |
+| 群 | ✓ group/history = user 域群账本直读（cr-1547；写面：user 群发出站行 / 成员发言经 user 桩落 gid 桶 / 群删级联清；终稿不广播——见 §2.5） | ✓ 成员轨迹下钻（cr-1328 P4a） |
 
 ### 2.5 行为契约
 
 - **1v1 IM 契约**：IM 视图开（缺省）时注入「回复用户请调用 send_agent(user)」——机制同 GROUP_CONTRACT_TEXT（M26 注入历史尾部触发消息之前）；打扰纪律（频率约束）同 cr-1291 教训入契约。
 - **可靠性兜底**：run 收束且零 send_agent(user) → 终稿自动回投为 IM 消息（兼容旧 run）+ 探针监测缺席率；缺席率收敛前不撤兜底。
-- **终稿语义重分工**：终稿 = run 工作总结（轨迹回放对象）；消息 = 选择说的话。契约里显式说明，否则轨迹视图读到空壳终稿会怪。
+- **终稿语义重分工**：终稿 = run 工作总结（轨迹回放对象）；消息 = 选择说的话。契约里显式说明，否则轨迹视图读到空壳终稿会怪。**群内推论（cr-1547 用户裁决 2026-12-03）**：成员终稿不进群 IM 流——广播信封不回投（cr-712 语义维持），群账本只收 send_group 发言；N 成员终稿 = N 倍噪声，且广播回投易诱发会话风暴。
 
 ## 三、护栏（不做清单）
 
-- 不改存储 schema 语义（全部读侧投影；user 侧零新落盘——复用 agent 域出站行）。
+- 不改存储 schema 语义（行形态不变）。~~user 侧零新落盘~~ **cr-1547 修订**：群 IM 账本落 user 域（user 群发出站行 + 成员路入站行——既有行形态，user 桩唯一写者；1v1 侧仍零新落盘）。
 - 不建全局 seq 逻辑时钟（2.3 排序锚定法已覆盖）。
 - 不动 LLM 回放形状（`replayTrajectory` 是上下文开关，与视图投影不同名不同义，勿共享词汇）。
 - 不做虚拟滚动 / 双端分叉组件（承 cr-1298 裁决）。
@@ -90,9 +93,15 @@
 | P3 IM 行为契约 | ☑ cr-1327 2026-11-26 | DIRECT_IM_CONTRACT 段（1v1 viewer 对桶 + send_agent 在场时注入——mid-run 主动通报教育，双轨并存：普通回复仍走终稿直出）；段位 356 登记 SECTION_ORDER；缺席探针裁决不加（契约效果属产品观测非正确性，兜底 = 现状 postReply 机制天然在场） | 契约段判定 3 例 + 全量 3756 例 | 零 send_agent 的 run 终稿仍达 user（postReply 现状保证）；契约教育增量能力不破坏现状回复 |
 | P4 群轨迹读口（R2 解冻） | ☑ cr-1328 2026-11-26（P4a）；P4b 群直播过程流留观 | P4a：fetchPairHistory convKey 原序键 + openMemberStream + 群头「成员轨迹…」下拉 → openPairView(gid, member) 只读视角（思维链/工具卡/折叠栏全套复用）；P1 已解历史面（steps 随 group/history 刷新不丢） | member-trace 2 例 + 411 例 + 双构建 | 群成员思维链/工具卡下钻可见（历史面 + 下钻面）；P4b（群内直播过程流）按裁决留观——串台史风险 + P1 历史面已解主诉求 |
 | P5 读口泛化收口 | ☑ cr-1329 2026-11-26（定界裁决：本批不做） | 核对结论：pair 读口已并 session/history（fetchPairHistory = 薄包装）；group 合并器保持独立（多流合并语义——不是待并债务）；DialogKind 群特判保留 = P4b 留观的正确事实表达（群无 run 临时态，早退仍正确） | 定界裁决记录 | 群特判退役的前置条件 = P4b；为做而做的泛化违反体量克制（写完即精简原则） |
-| P6 语境路由完成体 | ☑ cr-1339 2026-11-26 | send_agent(user) 按 call.conversationId 键形归一落桶：uuid 形 → single 桶直投（修错桶 bug——此前 pairKey 落 1v1 对桶，mid-run 通报静默丢失）；群语境 → fail-loud 引导 send_group；agent~agent 委托桶 → fail-loud 拒绝（用户裁决：中途向用户冒话语义未定义）。send_group group_id 缺省化（群语境缺省当前群）。DIRECT_IM_CONTRACT 判据扩 uuid 形。直播/未读轴同批归一（host-web + 前端 unreadStore——single 桶未读不再误记对桶轴）。**send_user 新工具方案否决**（双通道歧义 + 静态 schema × 多态行为错配）。cr-1342：collab-tools 行升基础行集（预设模板 + 存量 patch）并改名 **messaging-tools** | context-routing 11 例 + direct-im 扩 2 例 + 全仓 unit + 双构建 | single 会话 IM 视图即时可见 mid-run 通报；群内/委托误用显式报错自愈 |
+| P6 语境路由完成体 | ☑ cr-1339 2026-11-26 | send_agent(user) 按 call.conversationId 键形归一落桶：uuid 形 → single 桶直投（修错桶 bug——此前 pairKey 落 1v1 对桶，mid-run 通报静默丢失）；群语境 → fail-loud 引导 send_group；agent~agent 委托桶 → fail-loud 拒绝（用户裁决：中途向用户冒话语义未定义）。send_group group_id 缺省化（群语境缺省当前群）。DIRECT_IM_CONTRACT 判据扩 uuid 形。直播/未读轴同批归一（host-web + 前端 unreadStore——single 桶未读不再误记对桶轴）。**send_user 新工具方案否决**（双通道歧义 + 静态 schema × 多态行为错配）。cr-1342：collab-tools 行升基础行集（预设模板 + 存量 patch）并改名 **messaging-tools** | context-routing 11 例 + direct-im 扩 2 例 + 全仓 unit + 双构建 | single 会话 IM 视图即时可见 mid-run 通报；群内误用显式报错自愈；**委托桶拒绝于 cr-1554 推翻** |
 
-顺序依赖：P1 → P4 可并行；P2 → P3 顺序；P5 最后（P1-P4 稳定后收口）。
+| P7 IM = user 账本（域分工收口） | ☑ cr-1547 2026-12-03 | 1v1 im 档撤白名单/排除法双模 → user 域单域投影（`assembleUserImView`/`foldUserIm`）；群 history 撤成员流合并 → user 域群账本直读（写面补齐：user 群发出站行 `UserStub.writeOutbound` / 成员**发言**经群扇出补投 user 端点落 `agents/user/sessions/<gid>/`〔终稿不广播——`replyTargetOf` 维持 null，cr-712 语义；首稿曾改道 user，用户裁决回退〕/ 群删级联清；群帧+未读归宿主 user 桩桥接面）；ask 作答补 user 域出站行（face-shell `interaction/reply`，正文 `answerLines` 单源）；cr-1325 steps 展开退役（思维链归成员轨迹下钻）；存量无 user 域行会话 im 档为空（无迁移、无回退——轨迹档照常） | fold im 档 3 例 + groups-row 4 例 + e2e-user 群账本 + face-shell 作答 + 前端转换 3 例 + 全仓 unit + 双构建 | 双视图 = 两域账本：IM = user 账、轨迹 = agent 账；`delivered` 不再是 IM 行集判据（注入行 true 仍为 cr-1345 回放原文档判据） |
+
+| P8 群 IM 契约重申 + env-pulse 门控 | ☑ cr-1550 2026-12-03 | `GROUP_CONTRACT_TEXT` 解冻：补「终稿 ≠ 群消息（只有 send_group 是对群说话）/ 沉默 = 不写终稿不空转」——调研结论：引导文本未丢，是 cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型轨迹习得直答，cr-1547 机制纠回后契约须重申；env-pulse `[系统状态]` 注入门控 = restart_host/restart_shell 工具面在场（开发场景专属——此前每条群消息 ×N 成员各注一份）。广播抑制扩散裁决：不抑制（设计行为，短时多 run 前缀稳定即可） | env-pulse 8 例 + messaging-tools/core-utils + 全仓 unit + restart_shell | 群成员回到 send_group 说话；「嗯。」类空转终稿消失（观察期） |
+
+| P9 委托桶私信 user 放行 | ☑ cr-1554 2026-12-03 | 推翻 P6 的「a~b 委托桶 → fail-loud 拒绝」：委托会话里 `send_agent(to:user)` = **主动私信用户**，与 `self~self` 自会话同语义——落 `pairKey(from,user)` 对桶（用户在与该 Agent 的 1v1 里看到），终稿仍回发起方不变。拒绝分支删除；`DIRECT_IM_CONTRACT` 注入面扩到委托桶（文案如实：终稿送达发起方、私信送达 1v1），群在册语境仍排除（归 GROUP_CONTRACT；群服务缺席的同形键按委托桶同路——键面不可辨）。群内 `send_agent(user)` → 引导 `send_group` 不变 | context-routing 4 例替换 + direct-im 2 例改写 + messaging-tools 26/26 | 委托任务中途可向用户通报进度（此前只能靠终稿） |
+
+顺序依赖：P1 → P4 可并行；P2 → P3 顺序；P5 最后（P1-P4 稳定后收口）；P7 独立（P2/P6 铺好 user 域双向行后收口）；P8 承 P7（终稿不进群账本 → 契约须重申）；P9 修正 P6 的一条裁决。
 
 ## 五、风险与开放项
 
@@ -103,7 +112,7 @@
 | 3 | 双轨终稿/消息内容漂移 | 定义为特性（终稿=内部结论，消息=选择说的话）+ UI 互跳；不是对账问题 |
 | 4 | 同触发兄弟视觉归因 | 线性轴上「谁在回应哪句话」的线索（回应标记/聚拢提示）留给交互设计裁决 |
 | 5 | ~~注释矛盾校准~~ | ☑ cr-1329 已校准（singles-row 头注改述 cr-973 后的事实：元数据写者 = 本行，消息流写者 = 壳侧 agent 域账本） |
-| 6 | **im 档排除法 → 白名单（用户裁决 2026-11-26）** | ☑ cr-1332 已实施（2026-11-26）：写面打标（入站/出站 `delivered:true`、终稿 origin 门控 `delivered:'final'` 独特值——用户裁决便于观察；机制/notice 缺省不打标）+ 读侧 im 档会话级白名单/排除法回退双模（存量零迁移）。**cr-1344 增量**：agent→user 出站行退役（user 桩落 user 域入站行 `delivered:true`——IM 的 agent 消息从 user 域取；谓词单源 foldUserReplay 并源 projectUserReplay）。裁决与实施详情见 `im-delivered-flag-handoff.md` §2.3 |
+| 6 | **im 档排除法 → 白名单（用户裁决 2026-11-26）** | ☑ cr-1332 已实施（2026-11-26）：写面打标（入站/出站 `delivered:true`、终稿 origin 门控 `delivered:'final'` 独特值——用户裁决便于观察；机制/notice 缺省不打标）+ 读侧 im 档会话级白名单/排除法回退双模（存量零迁移）。**cr-1344 增量**：agent→user 出站行退役（user 桩落 user 域入站行 `delivered:true`——IM 的 agent 消息从 user 域取；谓词单源 foldUserReplay 并源 projectUserReplay）。裁决与实施详情见 `im-delivered-flag-handoff.md` §2.3。**cr-1547 读面收口（2026-12-03）**：im 档改 user 域直读——白名单/排除法双模退役；`delivered` 写面打标保留（注入行 `true` 仍为 cr-1345 回放原文档判据；`'final'` = 前端徽标观察面），不再是 IM 行集判据 |
 | 7 | **用户参与注入行并入 IM（用户裁决 2026-11-26——cr-1333）** | ☑ 已实施：steer 插话/ask 作答（outcome=answered）在 `loop/inject-consumed` 落账点打 `delivered:true`（词表 `USER_PARTICIPATION_INJECT`——材料注入/超时通知不打）；白名单模式注入行随值直取进 IM 档 |
 | 8 | **工具面形态裁决（用户 2026-11-26——cr-1339）** | ☑ 已实施：send_user 新工具否决（双通道歧义——send_agent(user) 不收窄则选择面变大、收窄则净复杂度不降反升；工具卡静态 schema × 会话漂移行为错配；群分支无独立语义）；采纳**语境路由完成体**（to=user 落桶随会话键形归一 + send_group 缺省化 captured 群分支收益）。观察触发线不设——行为数据由 admin 定期收集分析（非 agent 自观测）。agent~agent 委托桶 fail-loud（用户裁决）。 |
 

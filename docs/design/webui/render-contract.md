@@ -8,6 +8,7 @@
 
 **取数双路径**:
 - 刷新/历史:rpc session/history → ac-host-webui/web-api → assembleSessionView → `foldViewRecords`(ac-ledger/fold.ts)→ historyApi.toHistoryMessages → feed;
+  - im 档（cr-1547）：`assembleUserImView`——**user 域单域直读**（`agents/user/sessions/<id>/` 发言行：出站 + 入站；不进 foldViewRecords 全域投影，不按 delivered 词过滤）——1v1 `view:'im'` 与群 `group/history` 同一原语；轨迹档仍走全域 fold（agent 账本）；
   - cr-1509 两项成本修正:① fold 按指纹缓存(`foldSessionCached`——IO/解析大头一次成型,view 层逐次重算);② 分页单位 = **用户轮**(`pageByTurns`——user 行 + 其后非 user 行;`turns/turnOffset` 在场时优先于行级 limit/offset,pair/group/子 Agent 仍走行级)。行级 limit 把「轮」当「行」计——一个 50 步 run 折叠 1 行、短回复 1 行,页大小语义漂移,前端曾以两层 offset 换算补偿(historyPage 游标 + 页内 viewer 数校准,已退役)。
 - 直播:`session/context-injected` 帧(feed-core showEventNotice)→ run/settled 时重拉权威行汇流;
 - 同形机制:injectionId 同锚(帧铸 = 物化行 message_id)+ label 同源落盘(records.ts cr-707)+ payload 同源(cr-1107 起公共数据面)。

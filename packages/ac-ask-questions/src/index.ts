@@ -93,16 +93,22 @@ function formatAnswer(v: string | string[] | null | undefined): string {
 /** 应答通知正文：answers 与工具结果同形（Agent 醒来即可继续决策）。
  * export（cr-636）：正文单源——preview 壳 boot 恢复面（跨壳重放 answered
  * 交互）复用同款正文做转录精确比对与重投，防第二份格式逻辑漂移。 */
-export function answerNotice(record: DurableInteraction): string {
+/** 应答行（question → answer）：answerNotice 正文的行半边——cr-1547 export
+ *  给宿主 face-shell 落 user 域出站行（IM 视图 = user 账本，作答是用户的
+ *  发言）复用同一行格式，防第二份格式逻辑漂移。 */
+export function answerLines(record: DurableInteraction): string[] {
   const payload = record.payload as { questions?: Array<{ question?: string }> } | null;
   const qs = Array.isArray(payload?.questions) ? payload!.questions! : [];
   const answer = record.answer as { answers?: Array<string | string[] | null> } | null;
   const answers = Array.isArray(answer?.answers) ? answer!.answers! : [];
-  const lines = qs.map((q, i) => {
+  return qs.map((q, i) => {
     const label = q.question ? `「${q.question}」` : `第 ${i + 1} 题`;
     return `- ${label}: ${formatAnswer(answers[i])}`;
   });
-  return `[系统通知] 你此前发起的提问（interaction ${record.id}）已收到用户回答：\n${lines.join('\n')}\n请基于以上回答继续之前的任务。`;
+}
+
+export function answerNotice(record: DurableInteraction): string {
+  return `[系统通知] 你此前发起的提问（interaction ${record.id}）已收到用户回答：\n${answerLines(record).join('\n')}\n请基于以上回答继续之前的任务。`;
 }
 
 /** 交互记录 → 问题列表（问答卡 Q 段数据面——cr-765 #4） */

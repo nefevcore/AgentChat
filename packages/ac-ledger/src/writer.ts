@@ -259,7 +259,7 @@ export class LedgerWriter {
    * meter（cr-538）：run 级用量聚合随 run-end 落账。
    */
   async settle(
-    finalRow: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'>,
+    finalRow: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string },
     runId: string,
     finish: 'ok' | 'interrupted' | 'error',
     meter?: { usage: RunUsage; model: string },
@@ -275,11 +275,14 @@ export class LedgerWriter {
     await this.enqueue(() => {
       this.ensureHeader();
       const appended: Array<Record<string, unknown>> = [];
+      // timestamp 可显式携带（cr-1552：终稿时刻单源——调用方同一值作回信
+      // sentAt，两域行 ts 恒等；deliver 同款语义）
+      const { timestamp: finalTs, ...finalRest } = finalRow;
       const finalLine = {
         type: 'message',
-        ...finalRow,
+        ...finalRest,
         message_id: finalRow.requestId ?? cryptoRandomId(),
-        timestamp: new Date().toISOString(),
+        timestamp: finalTs ?? new Date().toISOString(),
         seq: this.allocSeq(),
       };
       this.appendLine(path.join(this.dir, MESSAGES), finalLine);

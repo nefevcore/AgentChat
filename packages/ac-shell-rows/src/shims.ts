@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, type ToolModeDef } from 'ac-agents-core';
 import { listGroupConfigs, memberStreamKey, readGroupConfig } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1556 群成员流键判定）
 import { readUserMetaObject } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -518,6 +519,7 @@ export class SessionShim extends Service {
  * 扇出（经邮局 dispatch——与宿主 group/send 同形），扇出信封带
  * broadcast 标记，成员终稿只落自己成员流、**不回投发送方**（群是广播
  * 不是 1v1：串键污染与回声链同因消除，无需群级预算规则）。
+ * cr-1547：另补投 user 端点（群 IM 账本 = user 域，user 桩唯一写者）。
  */
 export class GroupShim extends Service {
   private dataRoot: string;
@@ -554,6 +556,13 @@ export class GroupShim extends Service {
     return this.get(groupId)?.members.includes(agentId) === true;
   }
 
+  /** 群成员流键判定（cr-1556 归档群档登记面）：gid~member 形——左段在册
+   * 且右段是其成员。键面不可辨公理：a~b 与 gid~member 同形，语义问名册。 */
+  isMemberStream(key: string): boolean {
+    const s = parseKey(key);
+    return s.shape === 'pair' && this.isMember(s.left, s.right);
+  }
+
   /** 群内发言（广播扇出——受理即返回；参与者 run 由各自成员流串行化门承担） */
   async send(groupId: string, from: string, content: string): Promise<{ triggered: string[] }> {
     const group = this.get(groupId);
@@ -569,11 +578,16 @@ export class GroupShim extends Service {
       | { deliverRow(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean> }
       | undefined;
     const requestId = 'g-' + issueRequestId();
+    // 发言时刻单源（cr-1552）：自留言 timestamp 与两路扇出信封 sentAt 同值——
+    // 成员域入站行 / 群 IM 账本入站行 ts 都等于发言时刻（此前各处回落落行
+    // 时刻，满载下扇出延迟致跨行归并错序——与 postReply 同族缺陷）
+    const sentAt = Date.now();
     // 发送方自留言（自己成员流——群读面 = 全成员流合并，缺此行则自己
     // 的发言在群聊里不可见）；不触发自己的 run（自己的发言不是自己的入站）
     if (ledger !== undefined) {
       await ledger.deliverRow(memberStreamKey(groupId, from), [from, 'user'], 'group', {
         role: 'agent', content, agent_id: from, requestId, uuid: memberStreamKey(groupId, from),
+        timestamp: new Date(sentAt).toISOString(),
       });
     }
     const triggered: string[] = [];
@@ -585,10 +599,23 @@ export class GroupShim extends Service {
         sender: from,
         to: member,
         kind: 'message',
+        sentAt,
         payload: { text: content, broadcast: true },
       });
       triggered.push(member);
     }
+    // 群 IM 账本补投 user 端点（cr-1547）：user 桩落 agents/user/sessions/<gid>/
+    // 入站行 + 宿主桥接 group/message-posted 帧 + 群未读（与宿主 group/send
+    // 同路；uuid = gid，名册由群行 setRoster 注入）
+    await conversation.sendEnvelope({
+      uuid: groupId,
+      requestId,
+      sender: from,
+      to: 'user',
+      kind: 'message',
+      sentAt,
+      payload: { text: content, broadcast: true },
+    });
     return { triggered };
   }
 }

@@ -30,12 +30,13 @@ import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Context, FiberStates, type Fiber } from '@agentchat/cordis';
 import { IMPORTED_ROWS, HOST_ROW_FACTORIES, rowOptionsFor, makeAgentAdminRow, makeAgentsHostRow, HostServiceDesk, type EntriesEditFace, readTemplate, materializeConfigOf, materializeTemplateSkills, readAgentSkills, templateFingerprint, originOf, readOrigin, writeOrigin, reconcilePresetOrigin, DOC_NAME } from 'ac-host-rows';
-import { isPresetId, presetTemplateKeyOf, readAgentConfig, writeAgentConfig } from 'ac-agents-core';
+import { isPresetId, presetTemplateKeyOf, isReservedEndpointId, readAgentConfig, writeAgentConfig } from 'ac-agents-core';
 import { readCatalog, deriveHostRowset, materializeBaseDocs, profileDirOf, readAssemblyPatch, type HostRowPreference, type RowsetCatalog } from 'ac-rowset-core';
 import { hostLog } from './host-log.ts';
 import { PostOffice } from 'ac-post-office';
 import { readActivationLock } from 'ac-envelope-core';
 import { assembleWebServer, attachWebSurface, type WebRing } from 'ac-host-webui';
+import { createUserStub } from 'ac-host-app/user-stub';
 import { createOrchestrator, type OrchestratorHandle } from './orchestrator.ts';
 import { createShellStatePoller, type ShellStatePoller } from './shell-state-poller.ts';
 import { createAdminPreview } from './admin-preview.ts';
@@ -212,21 +213,31 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
   // 与 HostInbox 转发 shim 已随批 3b 退役。
   // host.restart：落盘通知标记（cr-1097）+ onRestartRequest 钩子；回执 =
   // 送达确认 { accepted: true }（完成通知仍走机制信——§4.3 不迁）。
+  // agentId（cr-1553）= 完成通知的收件 Agent：保留字端点（host / user / @群）
+  // 无事件收信面——通知信必被永久拒收（cr-1520 类型分离后 user 桩恒抛），
+  // 此前落盘后新宿主照投 → 死信每拍重投刷屏。入口即拒（throw → 服务台
+  // 回 ok:false）、重启不触发，调用方当场看到而非换代后死信。
   desk.register('host.restart', (payload) => {
     const p = payload as { agentId?: unknown; conversationId?: unknown };
+    const sender = typeof p.agentId === 'string' ? p.agentId : '';
+    if (sender !== '' && isReservedEndpointId(sender)) {
+      // throw 而非 return：服务台 request 档把 handler 返回值包进 ok:true.result
+      // ——拒绝须走 catch 面（ok:false + error）调用方才看得见
+      throw new Error('agentId 不得为保留字端点（' + sender + '）——完成通知的目标须是 Agent；不需要通知请省略 agentId');
+    }
     try {
       fs.mkdirSync(path.join(dataRoot, '.runtime'), { recursive: true });
       fs.writeFileSync(
         path.join(dataRoot, '.runtime', 'restart-host-notify.json'),
         JSON.stringify({
-          sender: typeof p.agentId === 'string' ? p.agentId : '',
+          sender,
           conversationId: typeof p.conversationId === 'string' ? p.conversationId : null,
           requestedAt: new Date().toISOString(),
         }, null, 2),
         'utf-8',
       );
     } catch { /* 尽力面：写失败 = 新宿主无通知（重启本身不受影响） */ }
-    options.onRestartRequest?.(typeof p.agentId === 'string' ? p.agentId : '');
+    options.onRestartRequest?.(sender);
     return { accepted: true };
   });
   // host.respawn-shell：report 档——marker 落盘已兜底（壳侧先写标记再发帧）
@@ -282,12 +293,16 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
     }
     // 模板目录只在 preset-builtin 行在集时注入（行缺席 = 模板面不可用，
     // agents 编辑面良定义降级——cr-540）
+    // user 桩（cr-1547）：group 行（下方自动装配）群账本写面要用——先建后传，
+    // web 表面装配时复用（attachWebSurface 接直播帧/未读回调）
+    const user = createUserStub(po, dataRoot);
     const optionsMap = rowOptionsFor({
       dataRoot,
       postOffice: po,
       desk,
       catalogFile: options.catalogFile,
       agentsEdit,
+      user,
       ...(mounted.has('preset-builtin') ? { templatesDir: ANCHORS.templatesDir } : {}),
     });
     for (const id of derived.rowIds) {
@@ -305,7 +320,8 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
     for (const fiber of fibers) await fiber;
 
     // ③ web 表面（user 桩 + webui + web-api）——同一 ctx：与宿主服务行同树
-    web = await attachWebSurface(ctx, ringOptions);
+    //（user 桩复用 ② 前建好的实例——群行已持其写面）
+    web = await attachWebSurface(ctx, { ...ringOptions, user });
     fibers.push(...web.fibers);
 
     // ---- 装配终检（cr-542；壳 boot 同款语义）：PENDING fiber 的 await 立即
@@ -494,7 +510,9 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
       | { sender?: unknown; conversationId?: unknown }
       | null;
     fs.rmSync(notifyFile, { force: true });
-    if (raw !== null && typeof raw.sender === 'string' && raw.sender !== '') {
+    // 保留字端点闸（cr-1553）：旧标记可能携带 to=user/host（cr-1547 探针现场）
+    // ——事件信封无 user 收信面，照投即死信每拍重投。无 Agent 可通知 = 跳过。
+    if (raw !== null && typeof raw.sender === 'string' && raw.sender !== '' && !isReservedEndpointId(raw.sender)) {
       const { makeEventEnvelope, issueRequestId } = await import('ac-envelope-core');
       // uuid = 会话键原值（cr-1099 现场修正）：机制信复用原会话桶——uuid 前缀
       // 形态会被壳当新会话键开孤儿桶（通知进不了原上下文）。
@@ -504,7 +522,7 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
       const conv = typeof raw.conversationId === 'string' && raw.conversationId !== ''
         ? raw.conversationId
         : undefined;
-      await po.dispatch(makeEventEnvelope({
+      const dispatched = await po.dispatch(makeEventEnvelope({
         uuid: conv ?? raw.sender,
         requestId: 'restart-host-notify-' + issueRequestId(),
         to: raw.sender,
@@ -515,7 +533,15 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
         // idle 时 steer/queue 同为开新轮，无差别。
         delivery: 'steer',
       }));
-      hostLog('I', 'host', 'restart_host 完成通知已投递（sender=' + raw.sender + '）');
+      // 日志按真实通道（cr-1553）：outbox = 滞留待壳拉起，rejected = 永久拒收
+      // ——此前一律记「已投递」失真。
+      const channel = dispatched[0]?.channel;
+      if (channel === 'rejected') {
+        hostLog('W', 'host', 'restart_host 完成通知被拒收（to=' + raw.sender + '）：' + String(dispatched[0]?.reason));
+      } else {
+        hostLog('I', 'host', 'restart_host 完成通知已投递（sender=' + raw.sender
+          + (channel === 'outbox' ? '，滞留待壳拉起' : '') + '）');
+      }
     }
   } catch { /* 尽力面：标记缺席/投递失败不阻塞 boot */ }
 

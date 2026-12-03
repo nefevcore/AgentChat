@@ -52,10 +52,13 @@ export interface ViewRow {
    *  自身 message_id；无键机制行（event/error/直落 context）缺席——前端
    *  回落窗口局部启发。词汇增量，读侧派生，不落盘。 */
   turnId?: string;
-  /** 投递标记（cr-1332 白名单词汇——落盘词）：入站/出站行 = true、
-   *  终稿行 = 'final'（独特值——用户裁决便于观察打标效果）；缺省缺席
-   *  （存量/机制/第三方写面——im 档回退排除法或按值漏投）。 */
+  /** 投递标记（cr-1332 落盘词）：入站/出站行 = true、终稿行 = 'final'
+   *  （独特值——前端徽标观察面）。cr-1547 起 im 档不再以此为判据（IM =
+   *  user 域行集），仅前端 'final' 徽标消费。 */
   delivered?: boolean | 'final';
+  /** 多模态附件引用（cr-1278 发言行旁挂）：im 档 user 域发言行透传
+   *  （群图刷新后 chips 恢复）；chat 档主投影不带。 */
+  attachments?: LedgerAttachment[];
   /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并
    *  消费下一次 run 消费 N 条排队信；仅 N≥2 投影）。读侧派生，不另落盘。 */
   mergedCount?: number;
@@ -63,8 +66,8 @@ export interface ViewRow {
 import * as path from 'node:path';
 import { conversationDirs } from './manage.ts';
 import { conversationFingerprint } from './fingerprint.ts';
-import { foldSession, foldSessionCached, foldViewRecords } from './fold.ts';
-import type { JournalToolResult, ProjectedStep } from './records.ts';
+import { foldSession, foldSessionCached, foldUserIm, foldViewRecords } from './fold.ts';
+import type { JournalToolResult, LedgerAttachment, ProjectedStep } from './records.ts';
 import { readSubcalls } from './reader.ts';
 import { sessionDir } from './writer.ts';
 import { foldStepsOf } from './fold.ts';
@@ -104,6 +107,8 @@ export function assembleSessionView(
   conversationId: string,
   opts: SessionViewOptions = {},
 ): ViewRow[] {
+  // cr-1547：im 档 = user 账本直读（不走全域缓存 fold——单域读更窄）
+  if (opts.view === 'im') return assembleUserImView(dataRoot, conversationId);
   // cr-1509：fold 走指纹缓存（IO/解析大头一次成型；view 层纯计算逐次重算
   // ——running/subcallsOf 是逐次闭包，不进缓存）
   return foldViewRecords(foldSessionCached(dataRoot, conversationId), dataRoot, conversationId, {
@@ -112,6 +117,17 @@ export function assembleSessionView(
     ...(opts.running !== undefined ? { running: opts.running } : {}),
     ...(opts.subcallsOf !== undefined ? { subcallsOf: opts.subcallsOf } : {}),
   });
+}
+
+/** IM 档投影（cr-1547）：user 账本直读——双视图的域分工：IM 视图 = user
+ *  域账本（投递事实流），轨迹视图 = agent 域（run 轨迹）。只读
+ *  agents/user/sessions/<id>/（缺席 = 空视图；conversationDirs 兼做键词法
+ *  闸），展示口径并归档段（cr-1512）。群 IM 读面（group/history）与 1v1
+ *  im 档（session/history view:'im'）同一原语。 */
+export function assembleUserImView(dataRoot: string, conversationId: string): ViewRow[] {
+  const userDir = conversationDirs(dataRoot, conversationId, { includeJournalOnly: true })
+    .find((dir) => path.basename(path.dirname(path.dirname(dir))) === 'user');
+  return foldUserIm(foldSession(dataRoot, conversationId, userDir !== undefined ? [userDir] : [], { includeArchive: true }));
 }
 
 /**

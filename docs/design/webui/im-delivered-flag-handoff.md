@@ -1,7 +1,7 @@
 # IM 白名单方案交接（im-delivered-flag-handoff）
 
 > 性质：交接——排除法 IM 过滤改白名单（投递标记行集）的方案裁决、事实清单与实施入口。
-> 状态：已实施并真机验证 · cr-1332 2026-11-26 done（§2.3 终稿裁决：打标、值 = delivered:'final' 独特标记；验证记录见 dual-view-session-plan.md §六）。
+> 状态：已实施并真机验证 · cr-1332 2026-11-26 done（§2.3 终稿裁决：打标、值 = delivered:'final' 独特标记；验证记录见 dual-view-session-plan.md §六）。**cr-1547 2026-12-03 读面换代**：IM 视图 = user 域账本直读（`assembleUserImView`）——本档 §2.4/§2.5 的白名单/排除法双模**退役**；写面打标保留（消费方改述：注入行 `true` = cr-1345 回放原文档判据；`'final'` = 前端徽标观察面；入站/出站 `true` 不再有读侧判据消费——词汇保留备查）。
 > 读者：后续维护 IM 白名单词汇的开发者（回退判据与风险清单索引）。
 
 ## 一、背景与裁决
@@ -65,6 +65,8 @@ dual-view P2 的 IM 视图（`view:'im'`）现行实现是**排除法**：`foldV
 新会话天然纯白名单，老会话维持现状（排除法），零迁移。
 
 ### 2.5 判据落位（读侧）
+
+<!-- cr-1547 修订（2026-12-03）：下方「会话级白名单 / 回退排除法」读侧判据已退役——IM 视图改 user 域账本直读（agents/user/sessions/<id>/ 的出站行 + 入站行即封闭集合，按域取行不按词过滤）。保留原文作裁决史。 -->
 
 - `foldViewRecords` 的 im 档分支（`ac-ledger/src/fold.ts`，cr-1331 改造处）：先扫会话是否含 `delivered` 行
   （fold facts 或直接行扫一次），有 → 白名单模式（`delivered === true` 的行，含 error 行〔失败须可见〕）；

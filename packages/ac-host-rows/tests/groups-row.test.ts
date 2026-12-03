@@ -1,6 +1,6 @@
 // ============================================================
 // groups-row.test.ts —— 宿主群存储行（cr-576）：成员表 CRUD + 信封扇出
-// + 成员流合并读面。邮局 = 假端口（registry 真·dispatch 捕获——扇出帧形
+// + 群 IM 账本读面（cr-1547：user 域直读）。邮局 = 假端口（registry 真·dispatch 捕获——扇出帧形
 // 断言；registry 子集一致语义归 post-office 包测）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -34,11 +34,14 @@ function boot() {
     registerRpc: (m: string, h: Handler) => { handlers.set(m, h); },
     broadcast: (type: string, data?: unknown) => { frames.push({ type, ...(data as { args?: unknown }) }); },
   };
-  const row = makeGroupsHostRow({ dataRoot: ROOT, postOffice: po as never }) as unknown as { apply(ctx: unknown): void };
+  // cr-1547：user 桩写面假端——捕获群发出站行（真桩落账归 apps/host e2e-user）
+  const written: Array<{ uuid: string; text: string; requestId?: string; attachments?: unknown }> = [];
+  const user = { writeOutbound: async (uuid: string, text: string, options?: { requestId?: string; attachments?: unknown }) => { written.push({ uuid, text, ...options }); return options?.requestId ?? 'u-x'; } };
+  const row = makeGroupsHostRow({ dataRoot: ROOT, postOffice: po as never, user }) as unknown as { apply(ctx: unknown): void };
   // cr-1226：boot 装载量日志（info/warn）——收集以断言空装载告警
   const logs: Array<{ level: string; msg: string }> = [];
   row.apply({ webServer: web, logger: { info: (m: string) => logs.push({ level: 'info', msg: m }), warn: (m: string) => logs.push({ level: 'warn', msg: m }) } });
-  return { handlers, frames, sent, registry: po.registry, logs };
+  return { handlers, frames, sent, written, registry: po.registry, logs };
 }
 
 function writeStream(member: string, key: string, rows: Array<Record<string, unknown>>): void {
@@ -129,53 +132,66 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
   it('send：除发送者外全成员各一封（成员流 uuid gid~member + 共享 requestId）；发送者不在群 fail-loud', async () => {
     seedAgent('alpha');
     seedAgent('beta');
-    const { handlers, frames, sent, registry } = boot();
+    const { handlers, frames, sent, written, registry } = boot();
     const gid = ((await handlers.get('group/create')!({ name: 'g', members: ['alpha', 'beta'] })) as { group: { id: string } }).group.id;
-    // 成员流预登记（多发送方子集一致校验的输入面）
+    // 成员流预登记（多发送方子集一致校验的输入面）+ 群账本键 gid（cr-1547：
+    // 成员路补投 user 端点的信封 uuid = gid，sender 名册校验放行）
     expect(registry.lookup(gid + '~alpha')?.participants.sort()).toEqual(['alpha', 'beta', 'user']);
-    const out = await handlers.get('group/send')!({ groupId: gid, from: 'user', content: '大家好' }) as { message: { from: string; content: string }; triggered: string[] };
+    expect(registry.lookup(gid)?.participants.sort()).toEqual(['alpha', 'beta', 'user']);
+    const out = await handlers.get('group/send')!({ groupId: gid, from: 'user', content: '大家好' }) as { message: { from: string; content: string; id: string }; triggered: string[] };
     expect(out.triggered).toEqual(['alpha', 'beta']);
     expect(out.message).toMatchObject({ groupId: gid, from: 'user', content: '大家好' });
     expect(sent).toHaveLength(2);
     expect(sent.map((e) => e.uuid).sort()).toEqual([gid + '~alpha', gid + '~beta'].sort());
     expect(sent.every((e) => e.sender === 'user' && (e.payload as { text?: string }).text === '大家好')).toBe(true);
+    // cr-1547：user 群发出站行经桩落 user 域群账本（uuid = gid，requestId = 扇出 requestId）
+    expect(written).toEqual([{ uuid: gid, text: '大家好', requestId: out.message.id }]);
     // cr-1291 群刷屏根修：扇出信封恒带 broadcast 标记（终稿不回投发送方——
     // replyTargetOf 切断 R-2；缺标记致成员互答回投链式唤起刷屏）
     expect(sent.every((e) => (e.payload as { broadcast?: unknown }).broadcast === true)).toBe(true);
     expect(new Set(sent.map((e) => e.requestId)).size).toBe(1); // 同一消息共享 requestId（history 去重键）
     // cr-1157：post 帧载荷带 message（id = 扇出 requestId——前端 live 帧/未读锚）
     expect(frames.at(-1)).toMatchObject({ type: 'group/message-posted', args: [gid, { id: expect.any(String), groupId: gid, from: 'user' }] });
-    // 成员发言：跳过发送者
+    // 成员发言：跳过发送者 + 补投 user 端点（cr-1547：群账本入站行 + 帧/未读
+    // 归宿主 user 桩桥接面——本行不再 emit/bump，防双帧双计）
     sent.length = 0;
+    frames.length = 0;
+    written.length = 0;
     const out2 = await handlers.get('group/send')!({ groupId: gid, from: 'alpha', content: '收到' }) as { triggered: string[] };
     expect(out2.triggered).toEqual(['beta']);
-    expect(sent).toHaveLength(1);
+    expect(sent.map((e) => [e.uuid, e.to])).toEqual([[gid + '~beta', 'beta'], [gid, 'user']]);
+    expect(sent.every((e) => (e.payload as { broadcast?: unknown }).broadcast === true)).toBe(true);
+    expect(frames).toHaveLength(0);
+    expect(written).toHaveLength(0);
     // send 是 async handler（扇出 await）——错误以 rejected promise 形态抛出
     await expect(handlers.get('group/send')!({ groupId: gid, from: 'outsider', content: 'x' })).rejects.toThrow(/不在群内/);
   });
 
-  it('history：全成员流合并（跨流同 requestId 去重 + 成员终稿各留各的）+ 尾部分页', async () => {
+  it('history：user 域群账本直读（出站行 + 成员入站行，时间升序；成员流镜像不参与）+ 尾部分页 + 级联清', async () => {
     seedAgent('alpha');
     seedAgent('beta');
     const { handlers } = boot();
     const gid = ((await handlers.get('group/create')!({ name: 'g', members: ['alpha', 'beta'] })) as { group: { id: string } }).group.id;
-    // 同一条用户消息在两条成员流各有一行（同 requestId）+ alpha 的终稿只在 alpha 流
+    // 群 IM 账本（agents/user/sessions/<gid>/——cr-1547）：user 出站行 + alpha
+    // 成员发言入站行（user 桩落形态——终稿不进群账本，cr-1547 复议）
+    writeStream('user', gid, [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
+      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'g-r1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z', delivered: true },
+      { role: 'agent', agent_id: 'alpha', content: '-alpha 说', message_id: 'g-r2', requestId: 'g-r2', timestamp: '2026-10-22T01:00:05Z', delivered: true },
+    ]);
+    // 成员流（agent 域）仍有扇出镜像行——群读面不再合并（全成员流合并退役）
     writeStream('alpha', gid + '~alpha', [
       { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z' },
-      { role: 'agent', agent_id: 'alpha', content: '-alpha 终稿', message_id: 'a2', requestId: 'reply-g-r1', timestamp: '2026-10-22T01:00:05Z' },
-    ]);
-    writeStream('beta', gid + '~beta', [
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'b1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z' },
     ]);
     const hist = await handlers.get('group/history')!({ groupId: gid }) as { messages: Array<{ id: string; from: string; content: string; at: number }> };
     expect(hist.messages).toEqual([
       { id: 'g-r1', groupId: gid, from: 'user', content: '大家好', at: Date.parse('2026-10-22T01:00:00Z') },
-      { id: 'reply-g-r1', groupId: gid, from: 'alpha', content: '-alpha 终稿', at: Date.parse('2026-10-22T01:00:05Z') },
+      { id: 'g-r2', groupId: gid, from: 'alpha', content: '-alpha 说', at: Date.parse('2026-10-22T01:00:05Z') },
     ]);
     // 尾部分页
     const page = await handlers.get('group/history')!({ groupId: gid, limit: 1, offset: 0 }) as { messages: unknown[] };
     expect(page.messages).toHaveLength(1);
-    expect((page.messages[0] as { content: string }).content).toBe('-alpha 终稿');
+    expect((page.messages[0] as { content: string }).content).toBe('-alpha 说');
     // leave 清成员流 + 成员流快照（cr-1208 级联）；delete 清群目录 + 全成员流 + 快照
     const snapOf = (key: string) => path.join(ROOT, 'file-snapshots', encodeURIComponent(key));
     fs.mkdirSync(snapOf(gid + '~beta'), { recursive: true });
@@ -186,21 +202,20 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     await handlers.get('group/delete')!({ groupId: gid });
     expect(fs.existsSync(path.join(ROOT, 'groups', gid))).toBe(false);
     expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', gid + '~alpha'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'agents', 'user', 'sessions', gid))).toBe(false); // cr-1547：群 IM 账本级联清
     expect(fs.existsSync(snapOf(gid))).toBe(false); // delete 级联清群本体快照
     expect(fs.existsSync(snapOf(gid + '~alpha'))).toBe(false); // delete 级联清成员流快照
     expect(await handlers.get('group/delete')!({ groupId: gid })).toEqual({ deleted: false });
   });
 
-  // cr-1325 P1：成员终稿行经 fold 单源投影扩展——steps/run/runMs/turnId 随
-  // history 合并行透传（群成员思维链/工具卡刷新不丢——R2 历史面）；入站
-  // 发言行（跨流镜像）不扩——IM 消息形态恒终稿。
-  it('cr-1325：成员终稿行挂 fold 投影 steps/turnId/run；入站行不扩', async () => {
+  // cr-1547：history 纯 IM 行——成员流终稿/journal/steps 在场亦不挂（cr-1325
+  // 的 fold 联查退役；思维链归「成员轨迹」下钻）；群账本只有发言行
+  it('cr-1547：history 行不挂 steps（成员流 fold 联查退役）', async () => {
     seedAgent('alpha');
     seedAgent('beta');
     const { handlers } = boot();
     const gid = ((await handlers.get('group/create')!({ name: 'g', members: ['alpha', 'beta'] })) as { group: { id: string } }).group.id;
-    // v2 形态成员流：user 入站行 + alpha 终稿行（run 键）+ run-end 收束（fold
-    // 读方配平需要——未闭合 run 不进终稿层投出）
+    // 成员流：v2 形态（入站行 + 终稿行 + run-end + 步事件）——steps 可投影
     writeStream('alpha', gid + '~alpha', [
       { type: 'session-header', version: 2 },
       { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: '2026-11-25T01:00:00Z' },
@@ -208,21 +223,21 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
       { type: 'run-end', run: 'run-x', finish: 'completed', timestamp: '2026-11-25T01:00:05Z' },
       { type: 'step/content', run: 'run-x', step: 0, stepId: 'run-x:0', text: '-alpha 终稿', ts: Date.parse('2026-11-25T01:00:03Z') },
     ]);
-    writeStream('beta', gid + '~beta', [
-      { type: 'session-header', version: 2 },
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'b1', requestId: 'g-r1', timestamp: '2026-11-25T01:00:00Z' },
+    // 群 IM 账本：user 出站行 + 成员发言入站行（桩落形态——终稿不在）
+    writeStream('user', gid, [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '大家好', agent_id: 'user', requestId: 'g-r1', message_id: 'g-r1', timestamp: '2026-11-25T01:00:00Z', seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '-alpha 说', agent_id: 'alpha', requestId: 'g-r2', message_id: 'g-r2', timestamp: '2026-11-25T01:00:06Z', seq: 2, delivered: true },
     ]);
     const hist = await handlers.get('group/history')!({ groupId: gid }) as {
-      messages: Array<{ from: string; content: string; steps?: unknown; run?: string; runMs?: number; turnId?: string }>;
+      messages: Array<{ from: string; content: string; steps?: unknown; run?: string }>;
     };
-    // 入站行（user）：恒终稿形态——无 steps/run 挂载
+    expect(hist.messages).toHaveLength(2);
     expect(hist.messages[0]).toMatchObject({ from: 'user', content: '大家好' });
-    expect(hist.messages[0]!.steps).toBeUndefined();
-    // 终稿行（alpha）：fold 投影步挂载 + run 键透传 + turnId = run（cr-1286 语义）
-    expect(hist.messages[1]).toMatchObject({ from: 'alpha', content: '-alpha 终稿', run: 'run-x', runMs: 1200, turnId: 'run-x' });
-    const steps = hist.messages[1]!.steps as Array<{ content?: string }>;
-    expect(Array.isArray(steps)).toBe(true);
-    expect(steps[0]!.content).toBe('-alpha 终稿');
+    expect(hist.messages[1]).toMatchObject({ from: 'alpha', content: '-alpha 说' });
+    // 成员流的终稿行（reply-g-r1）不进群账本；steps/run 族零透传
+    expect(hist.messages.some((m) => m.content === '-alpha 终稿')).toBe(false);
+    expect(hist.messages.every((m) => m.steps === undefined && m.run === undefined)).toBe(true);
   });
 
   // cr-1278：群发图片旁路——attachments 随扇出信封抵达各成员流（壳侧入站
@@ -241,12 +256,16 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     sent.length = 0;
     await handlers.get('group/send')!({ groupId: gid, from: 'user', content: '再发', attachments: [{ kind: 'image' }] });
     expect(sent.every((e) => (e.payload as { attachments?: unknown }).attachments === undefined)).toBe(true);
-    // history：成员流入站行带附件 → 合并行回带（跨流同 requestId 去重保留首见行）
-    writeStream('alpha', gid + '~alpha', [
-      { role: 'agent', agent_id: 'user', content: '大家看图', message_id: 'a1', requestId: 'g-att', timestamp: '2026-10-22T02:00:00Z', attachments: atts },
-    ]);
-    writeStream('beta', gid + '~beta', [
-      { role: 'agent', agent_id: 'user', content: '大家看图', message_id: 'b1', requestId: 'g-att', timestamp: '2026-10-22T02:00:00Z', attachments: atts },
+    // 成员路补投 user 端点的信封同带附件（cr-1547——桩落群账本入站行旁挂）
+    sent.length = 0;
+    await handlers.get('group/send')!({ groupId: gid, from: 'alpha', content: '成员看图', attachments: atts });
+    const toUser = sent.find((e) => e.to === 'user');
+    expect(toUser?.uuid).toBe(gid);
+    expect((toUser?.payload as { attachments?: unknown }).attachments).toEqual(atts);
+    // history：user 域出站行带附件 → 直读回带（cr-1547）
+    writeStream('user', gid, [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
+      { role: 'agent', agent_id: 'user', content: '大家看图', message_id: 'u1', requestId: 'g-att', timestamp: '2026-10-22T02:00:00Z', attachments: atts, delivered: true },
     ]);
     const hist = await handlers.get('group/history')!({ groupId: gid }) as { messages: Array<{ id: string; attachments?: unknown }> };
     expect(hist.messages.find((m) => m.id === 'g-att')?.attachments).toEqual(atts);

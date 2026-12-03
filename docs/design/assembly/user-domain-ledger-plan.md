@@ -1,7 +1,7 @@
 # user 域账本对称化设计（user-domain-ledger-plan）
 
 > 性质：实施计划——agent→user 投递的落账契约重构：出站行退役、user 桩成 user 域唯一写者、读面全走读时投影并读。
-> 状态：已实施 · cr-1344 2026-11-26（cr-1343 计划——批次 A-D 全落；实施批注见 §五批次表，待验证目标全达后归档）。**§1.3 / §2.2 / §2.3 的「出站行整个退役」已由 cr-1485 投递统一契约修正（2026-12-01）**——出站行恢复恒落（跨会话发起补写先行由 cr-1484 定位，1485 收编为无方向特判管线；终态见各节 cr-1485 批注）。
+> 状态：已实施 · cr-1344 2026-11-26（cr-1343 计划——批次 A-D 全落；实施批注见 §五批次表，待验证目标全达后归档）。**§1.3 / §2.2 / §2.3 的「出站行整个退役」已由 cr-1485 投递统一契约修正（2026-12-01）**——出站行恢复恒落（跨会话发起补写先行由 cr-1484 定位，1485 收编为无方向特判管线；终态见各节 cr-1485 批注）。**cr-1547 2026-12-03 群账本入域**：群 IM 账本同住 user 域（`agents/user/sessions/<gid>/`——user 群发出站行 `UserStub.writeOutbound` / 成员**发言**经群扇出补投 user 端点的入站行〔终稿不广播——`replyTargetOf` 维持 null〕/ 群删级联清）；IM 视图读面改 user 域直读（`assembleUserImView`——1v1 im 档与 group/history 同原语，IM = user 账、轨迹 = agent 账；设计见 `../webui/dual-view-session-plan.md` P7）。
 > 读者：实施者（动 user-stub / messaging-tools deliver / fold / singles-row / 迁移脚本的人）——动手前先加载 agentchat-dev 技能。
 
 ## 一、背景与论证链（2026-11-26 会话裁决）

@@ -5,7 +5,12 @@
 // 分层第二层；读面兼容窗回落旧位置 groups/<gid>/group.json）。
 // 会话内容不在本行——群消息经**信封扇出**直达各成员的 agent 域账本
 //（agents/<m>/sessions/<gid>~<m>/messages.jsonl——成员流键 gid~<m>，
-// 与主线 memberStreamKey 同形）；group/history = 全成员流合并去重。
+// 与主线 memberStreamKey 同形；成员 LLM 回放读源）。群 IM 视图读源 =
+// user 域群账本（agents/user/sessions/<gid>/——cr-1547：user 群发出站行 +
+// 成员**发言**经扇出补投 user 端点的入站行，user 桩唯一写者；成员终稿
+// 不进群账本——终稿 ≠ 投递事实，cr-712 广播不回投语义维持）；
+// group/history 直读该账本（全成员流合并读面退役——思维链归「成员轨迹」
+// 下钻，cr-1328 P4a）。
 //
 // RPC 面与主线 ac-web-api 同形（前端零改动）：
 //   group/list | create | delete | join | leave | rename | set-description
@@ -21,14 +26,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Plugin, Context } from '@agentchat/cordis';
 import { issueRequestId, makeEnvelope } from 'ac-envelope-core';
-import { normalizeAttachments, readLedger, foldSession, foldViewRecords, LedgerWriter, sessionDir, type LedgerAttachment, type LedgerRow, type ProjectedStep, type ViewRow } from 'ac-ledger';
+import { assembleUserImView, normalizeAttachments, readLedger, LedgerWriter, sessionDir, type LedgerAttachment, type LedgerRow } from 'ac-ledger';
 import { readAgentConfig } from 'ac-agents-core';
 import { SnapshotStore } from 'ac-file-snapshots/src/store.ts';
 import type { PostOffice } from 'ac-post-office';
 // 群配置纯读面（cr-712 下沉 ac-core-utils：壳侧 group 垫片共用读词汇——
 // 垫片 import 本包即壳→宿主反向依赖；本行改为单源消费，写面仍在下方）
 import {
-  assertGid, bumpUnread, clearUnread, listGroupConfigs, memberStreamKey, readGroupConfig, writeGroupConfig,
+  assertGid, clearUnread, listGroupConfigs, memberStreamKey, readGroupConfig, writeGroupConfig,
   type GroupConfig,
 } from 'ac-core-utils';
 
@@ -38,12 +43,15 @@ export interface GroupsHostRowOptions {
   dataRoot: string;
   /** 邮局（group/send 扇出面 + 成员流预登记）；缺席 = send/预登记 fail-loud */
   postOffice?: PostOffice;
+  /** user 桩（cr-1547：user 域唯一写者——user 群发出站行经其落账）；
+   *  缺席 = user 群发出站行不落（群 IM 账本缺自己的发言——独立/测试形态） */
+  user?: { writeOutbound(uuid: string, text: string, options?: { requestId?: string; attachments?: LedgerAttachment[] }): Promise<string> };
 }
 
 /** 群消息记录（group/history 行——主线 GroupMessageRecord 展示面同形）。
- *  cr-1325 P1：成员终稿行扩 steps/reasoning/run/runMs/turnId——经 fold 单源
- *  投影（与 1v1 session/history 的 ViewRow 同构）；前端 expandGroupRecord
- *  按步展开（群成员思维链/工具卡刷新不丢，R2 历史面解冻）。 */
+ *  cr-1547：纯 IM 行——user 域群账本直读（投递事实流：user 出站行 + 成员
+ *  发言入站行），steps/run 族退役（终稿不进群账本；思维链归「成员轨迹」
+ *  下钻）。 */
 export interface GroupMessageView {
   id: string;
   groupId: string;
@@ -52,18 +60,6 @@ export interface GroupMessageView {
   at: number;
   /** 多模态附件引用（cr-1278：群输入图片——刷新后 chips 恢复与回放旁路同源） */
   attachments?: LedgerAttachment[];
-  /** 成员终稿行 run 关联键（投影透传——前端链栏联查锚） */
-  run?: string;
-  /** run 墙钟耗时毫秒（终稿行） */
-  runMs?: number;
-  /** 轮身份键（cr-1286 同语义：run 承载行 = run）——前端键控拆轮 */
-  turnId?: string;
-  /** 合并回复计数（cr-1544——fold 投影扩展面同源；链栏「合并回复 N 条」） */
-  mergedCount?: number;
-  /** 投递标记（cr-1332 白名单词汇）：入站发言 = true / 成员终稿 = 'final' */
-  delivered?: boolean | 'final';
-  /** ReAct 步投影（成员终稿行——foldStepsOf 单源产物；步级 reasoning 在内） */
-  steps?: ProjectedStep[];
 }
 
 interface WebFace {
@@ -158,6 +154,9 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
         for (const m of group.members) {
           options.postOffice.registry.setRoster(memberStreamKey(group.id, m), roster);
         }
+        // 群 IM 账本键（cr-1547）：成员发言扇出补投 user 端点的信封
+        // uuid = gid——名册同群（成员 sender 校验放行）
+        options.postOffice.registry.setRoster(group.id, roster);
       };
 
       // boot 期预登记既有群（宿主重启后 registry 内存态重建）。cr-1226/
@@ -212,10 +211,11 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
         const gid = reqStr(obj(params), 'groupId');
         const group = readGroupConfig(dataRoot, gid);
         if (group === null) return { deleted: false };
-        // 成员流内容（agent 域账本目录）一并清
+        // 成员流内容（agent 域账本目录）一并清 + user 域群账本（cr-1547 IM 读源）
         for (const m of group.members) {
           fs.rmSync(path.join(dataRoot, 'agents', m, 'sessions', memberStreamKey(gid, m)), { recursive: true, force: true });
         }
+        fs.rmSync(path.join(dataRoot, 'agents', 'user', 'sessions', gid), { recursive: true, force: true });
         fs.rmSync(groupDir(dataRoot, gid), { recursive: true, force: true });
         // 兼容窗旧位置残留一并摘除（防旧 group.json 复活已删群）
         fs.rmSync(path.join(dataRoot, 'groups', gid), { recursive: true, force: true });
@@ -304,6 +304,13 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
         const po = options.postOffice;
         if (po === undefined) throw new Error('邮局未装配——group/send 扇出面不可用');
         const requestId = 'g-' + issueRequestId();
+        const message: GroupMessageView = { id: requestId, groupId: gid, from, content, at: Date.now(), ...(attachments !== undefined ? { attachments } : {}) };
+        if (from === 'user') {
+          // 群 IM 账本出站行（cr-1547）：user 桩落 agents/user/sessions/<gid>/
+          //（durable 先于扇出——投递失败窗口自己的发言不丢）
+          if (options.user !== undefined) await options.user.writeOutbound(gid, content, { requestId, ...(attachments !== undefined ? { attachments } : {}) });
+          emit('group/message-posted', gid, message);
+        }
         const triggered: string[] = [];
         for (const member of group.members) {
           if (member === from) continue;
@@ -312,74 +319,51 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
             requestId,
             sender: from,
             to: member,
+            sentAt: message.at, // cr-1552：发言时刻单源（message.at）——成员域入站行 ts 同值
             // broadcast 标记（cr-1291 群刷屏根修——对齐壳侧 GroupShim.send）：
-            // 收信方终稿只落自己成员流、不回投发送方（replyTargetOf 切断 R-2）。
-            // 缺标记时群回复被当 1v1 回信回投发送方——Agent 成员互答链式唤起
-            // 刷屏（41+ run/2min 雪崩——成员流各自独立 run，无跨成员衰减）。
+            // 收信方终稿只落自己成员流、不回投发送方（replyTargetOf 切断 R-2；
+            // cr-1547 复议维持——终稿不进群 IM 账本）。缺标记时群回复被当
+            // 1v1 回信回投发送方——Agent 成员互答链式唤起刷屏（41+ run/2min
+            // 雪崩——成员流各自独立 run，无跨成员衰减）。
             payload: { text: content, broadcast: true, ...(attachments !== undefined ? { attachments } : {}) },
           }));
           triggered.push(member);
         }
-        const message: GroupMessageView = { id: requestId, groupId: gid, from, content, at: Date.now(), ...(attachments !== undefined ? { attachments } : {}) };
-        emit('group/message-posted', gid, message);
-        // cr-1157 群未读计数：成员发言（user 自己发的不计——本地已上屏）。
-        // 幂等键 = 扇出 requestId；计数器纯库，行不依赖 webui。
-        if (from !== 'user') bumpUnread(dataRoot, gid, requestId);
+        if (from !== 'user') {
+          // 成员发言补投 user 端点（cr-1547）：user 桩落群账本入站行 +
+          // group/message-posted 帧 + 群未读（宿主桥接面——与壳侧 send_group
+          // 同路；幂等键 = 扇出 requestId）
+          await po.dispatch(makeEnvelope({
+            uuid: gid, requestId, sender: from, to: 'user',
+            // sentAt（cr-1552）：群 IM 账本入站行 ts = 发言时刻（与 user 出站行
+            // 的 send 时刻同口径）——此前回落落行时刻，满载下扇出延迟会把
+            // 后发的 user 发言排到先发的成员发言之前
+            sentAt: message.at,
+            payload: { text: content, broadcast: true, ...(attachments !== undefined ? { attachments } : {}) },
+          }));
+        }
         return { message, triggered };
       });
 
-      // 群会话账本读面：全成员流合并（入站行跨流同 requestId 去重；成员
-      // 终稿只落自己流），时间升序 + 尾部 limit/offset 分页（session/history 同义）。
+      // 群会话账本读面（cr-1547）：user 域群账本直读（投递事实流——user 出站行
+      // + 成员发言入站行；与 1v1 im 档同一原语 assembleUserImView），
+      // 时间升序 + 尾部 limit/offset 分页（session/history 同义）。全成员流
+      // 合并读面退役（跨流去重/fold 联查 steps——思维链归「成员轨迹」下钻）。
       //（cr-1152：cr-1146 首屏未读旁带已下线——读位权威源消费面待重设计。）
-      // cr-1325 P1：成员终稿行经 fold 单源投影扩展（steps/reasoning/run/
-      // runMs/turnId）——与 1v1 session/history 的 ViewRow 同构；前端
-      // expandGroupRecord 按步展开（群成员思维链/工具卡刷新不丢——R2
-      // 历史面解冻）。入站发言行（跨流扇出镜像）不扩——IM 消息形态恒终稿。
       web.registerRpc('group/history', (params) => {
         const p = obj(params);
         const gid = reqStr(p, 'groupId');
-        const group = mustGroup(gid);
-        const byKey = new Map<string, GroupMessageView>();
-        // 终稿行扩展索引：成员流 fold 投影（ViewRow）按行锚（message_id）
-        // 取 steps/turnId——run 键从合并行自身透传（与投影行同值）。
-        const memberViewOf = new Map<string, ViewRow>();
-        const foldOf = (member: string): ViewRow[] => {
-          const key = memberStreamKey(gid, member);
-          try {
-            return foldViewRecords(foldSession(dataRoot, key), dataRoot, key);
-          } catch {
-            return []; // 流目录缺席（成员退群/删群窗）——空投影，发言行照常
-          }
-        };
-        for (const m of group.members) {
-          for (const v of foldOf(m)) {
-            if (v.role === 'assistant' && v.agent_id === m && v.message_id !== undefined && v.steps !== undefined) {
-              memberViewOf.set(v.message_id, v);
-            }
-          }
-          const { rows } = readLedger(path.join(dataRoot, 'agents', m, 'sessions', memberStreamKey(gid, m)));
-          for (const r of rows) {
-            const key = r.requestId ?? m + ':' + r.message_id;
-            if (byKey.has(key)) continue;
-            // 终稿行：fold 投影同锚行携带 steps（assistant 行）——挂扩展面
-            const view = r.agent_id === m ? memberViewOf.get(r.message_id) : undefined;
-            byKey.set(key, {
-              id: key,
-              groupId: gid,
-              from: r.agent_id,
-              content: r.content,
-              at: Date.parse(r.timestamp) || 0,
-              ...(r.attachments !== undefined ? { attachments: r.attachments } : {}),
-              ...(r.run !== undefined ? { run: r.run } : {}),
-              ...(r.runMs !== undefined ? { runMs: r.runMs } : {}),
-              ...(r.delivered !== undefined ? { delivered: r.delivered } : {}),
-              ...(view !== undefined ? { turnId: view.turnId } : {}),
-              ...(view !== undefined && view.mergedCount !== undefined ? { mergedCount: view.mergedCount } : {}),
-              ...(view !== undefined && view.steps !== undefined ? { steps: view.steps } : {}),
-            });
-          }
-        }
-        const all = [...byKey.values()].sort((a, b) => a.at - b.at);
+        mustGroup(gid);
+        const all = assembleUserImView(dataRoot, gid)
+          .map((r): GroupMessageView => ({
+            id: r.requestId ?? (r.agent_id ?? 'user') + ':' + (r.message_id ?? ''),
+            groupId: gid,
+            from: r.agent_id ?? 'user',
+            content: r.content,
+            at: Date.parse(r.timestamp ?? '') || 0,
+            ...(r.attachments !== undefined ? { attachments: r.attachments } : {}),
+          }))
+          .sort((a, b) => a.at - b.at);
         const limit = typeof p.limit === 'number' && p.limit > 0 ? Math.floor(p.limit) : 50;
         const offset = typeof p.offset === 'number' && p.offset >= 0 ? Math.floor(p.offset) : 0;
         return {

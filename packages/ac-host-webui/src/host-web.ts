@@ -21,7 +21,7 @@ import type { ShellAdminPort } from './face-shell.ts';
 import type { FaceOpsDeps } from './face-ops.ts';
 import { WebServerService, type WebServerRowOptions } from 'ac-web-server';
 import { PostOffice } from 'ac-post-office';
-import { UserStub } from 'ac-host-app/user-stub';
+import { createUserStub, type UserStub } from 'ac-host-app/user-stub';
 import { makeWebApiRow } from './web-api.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -90,6 +90,10 @@ export interface WebRingOptions {
    * （独立形态 / 测试）或服务构造时刻 */
   bootAt?: string;
   postOffice: PostOffice;
+  /** user 桩（cr-1547）：宿主 boot 先建后传——group 行（HOST_ROW_FACTORIES
+   *  自动装配，早于 web 表面）的群账本写面经它落 user 域；缺席 = 本函数
+   *  自建（独立形态 / 测试） */
+  user?: UserStub;
 }
 
 /** web 表面（user 桩 + webui + web-api）装配产物 */
@@ -189,7 +193,10 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
   // 独立私信直播（cr-1144）：send_agent(to:'user') 非回信信封 →
   // router/message-received 前端帧（前端 feed 既有 case 直消费：直播行
   // + 未读 + roster bump；message_id = requestId 幂等锚）。
-  const user = new UserStub(options.postOffice, options.dataRoot, (uuid) => {
+  // user 桩（cr-1547）：宿主 boot 先建（group 行写面要用，装配序在 web
+  // 表面之前）→ 此处复用并接上 web 面回调；独立形态自建
+  const user = options.user ?? createUserStub(options.postOffice, options.dataRoot);
+  user.bindWebFaces((uuid) => {
     ctx.emit('ledger/viewer-appended', uuid);
   }, (agentId, text, requestId, uuid) => {
     ctx.webServer.broadcast('router/message-received', {
@@ -205,6 +212,15 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
     if (axis !== undefined) bumpUnread(options.dataRoot, axis, requestId);
     // cr-1185：独立私信入站行落账即入账（uuid = 独立会话键）
     scheduleIndexRefresh(uuid);
+  }, (groupId, post) => {
+    // 群广播入站帧（cr-1547）：成员发言经群扇出落 user 桩群账本
+    //（agents/user/sessions/<gid>/——群 IM 视图读源）→ group/message-posted
+    //（与群行 group/send from=user 的帧同形——前端群分区唯一内容源）+
+    // 群未读（幂等键 = 扇出 requestId；user 自己的发言不经此面、不计数）
+    ctx.webServer.broadcast('group/message-posted', {
+      args: [groupId, { id: post.requestId, groupId, from: post.from, content: post.content, at: Date.now() }],
+    });
+    bumpUnread(options.dataRoot, groupId, post.requestId);
   });
   user.start();
 
@@ -212,6 +228,7 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
   //（groups-row emit = webServer.broadcast，非 cordis 事件），且 gid 本身
   // 无账本目录——成员流的新行随「成员 run 收束」settled 路径入账
   //（conversationId 即成员流键），外部写由 60s reconcile warmRoster 兜底。
+  // cr-1547 起 gid 有 user 域群账本（IM 读源）——帧到达即上屏，索引面不涉。
 
   const fibers: Fiber[] = [];
   // webui v3 行（cr-932 cutover）：装配态锚——分层文档（<dataRoot>/profile
@@ -329,13 +346,16 @@ export async function bootHostWeb(options: HostWebOptions): Promise<HostWebResul
   const convSettingsFiber = ctx.plugin(convSettingsRow as unknown as Plugin, { root: options.dataRoot });
   // 独立会话元数据行（cr-566）：singles/* RPC 的 owning 行（inject webServer）
   const singlesFiber = ctx.plugin(makeSinglesHostRow({ dataRoot: options.dataRoot }) as unknown as Plugin);
-  // 群存储行（cr-576）：group/* RPC 的 owning 行（成员表 + 信封扇出 + 成员流读面）
-  const groupsFiber = ctx.plugin(makeGroupsHostRow({ dataRoot: options.dataRoot, postOffice: po }) as unknown as Plugin);
   await configFiber;
   await convSettingsFiber;
   await singlesFiber;
+  // 群存储行（cr-576）：group/* RPC 的 owning 行（成员表 + 信封扇出 + 群
+  // IM 读面）。群账本写面经 user 桩（cr-1547：user 域唯一写者——user 群发
+  // 出站行 / 成员路扇出补投 user 端点）→ 桩先建、群行次之、web 表面复用桩
+  const user = createUserStub(po, options.dataRoot);
+  const groupsFiber = ctx.plugin(makeGroupsHostRow({ dataRoot: options.dataRoot, postOffice: po, user }) as unknown as Plugin);
   await groupsFiber;
-  const ring = await attachWebSurface(ctx, { ...options, postOffice: po });
+  const ring = await attachWebSurface(ctx, { ...options, postOffice: po, user });
 
   return {
     ctx,

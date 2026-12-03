@@ -19,7 +19,7 @@ interface Res { status: number; body: string }
 function captureRoutes(): { routes: Map<string, Handler>; plugin: Plugin } {
   const routes = new Map<string, Handler>();
   const plugin = makeWebApiRow({
-    user: { send: async () => { throw new Error('不该触达'); } },
+    user: { send: async () => { throw new Error('不该触达'); }, writeOutbound: async () => { throw new Error('不该触达'); } },
     dataRoot: ROOT,
   });
   const apply = (plugin as { apply(ctx: Context): void }).apply;

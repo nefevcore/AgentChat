@@ -56,6 +56,9 @@ export interface HostRowOptions {
   catalogFile?: string;
   /** 宿主服务台（cr-1175：svc 帧受理面——usage/plugin/auth/singles 行共用） */
   desk?: HostServiceDesk;
+  /** user 桩（cr-1547）：group 行群账本写面——user 群发出站行落 user 域
+   *  （桩 = user 域唯一写者；宿主 boot 先建后传，装配序在 web 表面之前） */
+  user?: unknown;
   /** agents 编辑面（timers 行 entries 单写者收口注入——cr-551） */
   agentsEdit?: EntriesEditFace;
 }
@@ -236,7 +239,8 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
       ? { dataRoot: opts.dataRoot, postOffice: opts.postOffice, agentsEdit: opts.agentsEdit }
       : { dataRoot: opts.dataRoot, postOffice: opts.postOffice };
     // group 行（cr-576）：数据根 + 邮局（group/send 扇出 + 成员流预登记）
-    out.group = { dataRoot: opts.dataRoot, postOffice: opts.postOffice };
+    // + user 桩（cr-1547：user 群发出站行落 user 域群账本）
+    out.group = { dataRoot: opts.dataRoot, postOffice: opts.postOffice, ...(opts.user !== undefined ? { user: opts.user } : {}) };
   }
   // 入向通道行（cr-1404 P2/P3）：数据根 + 邮局（判定投递/分派/终稿回发）+ 服务台（dispatch new 的 session.register）
   if (opts.postOffice !== undefined) {

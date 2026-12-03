@@ -60,178 +60,74 @@ function seedV1(): void {
   ].map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf-8');
 }
 
-describe('fold im 档（cr-1326 dual-view P2——投递事实流）', () => {
-  it('cr-1332/1334/1335：白名单模式——delivered:true ∪ user 入站行入流（final 值不投影）；agent 缺标行漏投（宁漏不误）', () => {
-    // 独立白名单会话（v2 词形——writer.settle 真实产物同构）：入站/终稿/
-    // error（随终稿同门控）+ 一条缺标旧写面 user 行 + 一条缺标 agent 自著行
-    // + 机制 event 缺标
-    const WUUID = 'conv-delivered-wl';
-    const dir = sessionDir(ROOT, AGENT, WUUID);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
-      { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1, delivered: true },
-      // 缺标 user 入站行（cr-1332 打标上线前的存量形态）：cr-1335 恒放行
-      { role: 'agent', content: '旧用户消息', agent_id: 'user', requestId: 'q0', message_id: 'q0', timestamp: '2026-11-09T10:00:00.000Z', seq: 0 },
-      { role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 1500, message_id: 'a1', timestamp: '2026-11-09T10:00:13.000Z', seq: 5, delivered: 'final' },
-      { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: '2026-11-09T10:01:11.500Z', seq: 9, delivered: 'final' },
-      // 机制 event（context+event——重启通知）缺标：白名单天然剔除
-      { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: '2026-11-09T10:01:59.000Z', seq: 10 },
-      // 第三方写面行（agent 域自著——缺标，opt-in 语义——宁漏不误）
-      { role: 'agent', content: '第三方行', agent_id: AGENT, requestId: 'q3', message_id: 'q3', timestamp: '2026-11-09T10:05:00.000Z', seq: 20 },
-    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
-    const rows = assembleSessionView(ROOT, WUUID, { view: 'im' });
-    // cr-1334：白名单仅取 delivered:true（入站行）——终稿/error 行（final 值）不投
-    expect(rows.some((r) => r.role === 'user' && r.content === '问一' && r.delivered === true)).toBe(true);
-    // cr-1335：缺标 user 入站行恒放行（打标是 cr-1332 起的新写面词汇，存量行缺标非「非投递」）
-    expect(rows.some((r) => r.role === 'user' && r.content === '旧用户消息')).toBe(true);
-    expect(rows.some((r) => r.role === 'assistant' && r.content === '答一')).toBe(false);
-    expect(rows.some((r) => r.role === 'error')).toBe(false);
-    // 缺标 agent 自著行/机制 event 不投（白名单封闭性——宁漏不误）
-    expect(rows.some((r) => r.content === '第三方行')).toBe(false);
-    expect(rows.some((r) => r.content?.includes('已重启'))).toBe(false);
-    // chat 档不受影响（delivered 对非 im 投影透明——全文在场）
-    const chatRows = assembleSessionView(ROOT, WUUID, {});
-    expect(chatRows.some((r) => r.content === '第三方行')).toBe(true);
-    expect(chatRows.some((r) => r.content?.includes('已重启'))).toBe(true);
-  });
-
-  it('cr-1333：用户参与注入（steer 插话/ask 作答）带标进白名单；材料注入/超时通知不投', () => {
-    const WUUID = 'conv-inject-wl';
-    const dir = sessionDir(ROOT, AGENT, WUUID);
-    fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
-    // v2 形态：入站行 + 终稿行 + run 事件流内三条注入行（steer 带标 / 材料缺标 /
-    // durable-interaction answered 带标 / timeout 缺标）
-    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
-      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1, delivered: true },
-      { type: 'inject', run: 'run-1', content: '中途插话正文', requestId: 'steer-1', injectSource: 'steer', ts: Date.parse('2026-11-09T10:00:05.000Z'), seq: 2, delivered: true },
-      { type: 'inject', run: 'run-1', content: '技能材料', injectSource: 'skill', ts: Date.parse('2026-11-09T10:00:06.000Z'), seq: 3 },
-      { type: 'inject', run: 'run-1', content: '已收到用户回答正文', injectSource: 'durable-interaction', payload: { outcome: 'answered' }, ts: Date.parse('2026-11-09T10:00:07.000Z'), seq: 4, delivered: true },
-      { type: 'inject', run: 'run-1', content: '提问未获响应', injectSource: 'durable-interaction', payload: { outcome: 'timeout' }, ts: Date.parse('2026-11-09T10:00:08.000Z'), seq: 5 },
-      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', message_id: 'a1', timestamp: '2026-11-09T10:00:13.000Z', seq: 6, delivered: 'final' },
-      { type: 'run-end', run: 'run-1', finish: 'completed', origin: 'viewer', ts: Date.parse('2026-11-09T10:00:14.000Z'), seq: 7 },
-    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
-    const rows = assembleSessionView(ROOT, WUUID, { view: 'im' });
-    // 用户参与注入带标直取：steer 插话 + ask 作答（answered）
-    expect(rows.some((r) => r.role === 'context' && r.content === '中途插话正文' && r.delivered === true)).toBe(true);
-    expect(rows.some((r) => r.role === 'context' && r.content === '已收到用户回答正文' && r.delivered === true)).toBe(true);
-    // 材料注入与超时通知缺标不投（白名单封闭性）
-    expect(rows.some((r) => r.content === '技能材料')).toBe(false);
-    expect(rows.some((r) => r.content === '提问未获响应')).toBe(false);
-    // chat 档不受影响（四条注入行全在）
-    const chat = assembleSessionView(ROOT, WUUID, {});
-    for (const t of ['中途插话正文', '技能材料', '已收到用户回答正文', '提问未获响应']) {
-      expect(chat.some((r) => r.content === t)).toBe(true);
-    }
-  });
-
-  it('cr-1344：user 域对称化——user 域入站行优先于同键 agent 域行；im 白名单 agent 回复从 user 域行取（chat 档同理）', () => {
-    // 1v1 对桶会话终态：agent 域（settle 终稿行 delivered:'final' + 入站 user 行）
-    // + user 域（桩落回信入站行 delivered:true，requestId 同键 reply-q1）
-    const WUUID = 'conv-user-domain';
+describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
+  const WUUID = 'conv-user-domain';
+  // 1v1 终态：agent 域（入站 user 行 + settle 终稿 'final' + error + 机制 event
+  // + 第三方缺标行 + cr-1333 时代带 delivered 标的注入行）× user 域（桩落
+  // 出站行 + 回信入站行——cr-1485 双向恒落）
+  function seedPairWithUserDomain(): void {
     const pair = sessionDir(ROOT, AGENT, WUUID);
     const udir = sessionDir(ROOT, 'user', WUUID);
-    fs.mkdirSync(pair, { recursive: true });
+    fs.mkdirSync(path.join(pair, 'journal'), { recursive: true });
     fs.mkdirSync(udir, { recursive: true });
     fs.writeFileSync(path.join(pair, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
       { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-26T10:00:01.000Z', seq: 1, delivered: true },
-      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'reply-q1', run: 'run-1', runMs: 4200, message_id: 'reply-q1', timestamp: '2026-11-26T10:00:13.000Z', seq: 5, delivered: 'final' },
+      { type: 'inject', run: 'run-1', content: '中途插话正文', requestId: 'steer-1', injectSource: 'steer', ts: Date.parse('2026-11-26T10:00:05.000Z'), seq: 2, delivered: true },
+      { type: 'inject', run: 'run-1', content: '已收到用户回答正文', injectSource: 'durable-interaction', payload: { outcome: 'answered' }, ts: Date.parse('2026-11-26T10:00:07.000Z'), seq: 3, delivered: true },
+      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 4200, message_id: 'a1', timestamp: '2026-11-26T10:00:13.000Z', seq: 4, delivered: 'final' },
+      { type: 'run-end', run: 'run-1', finish: 'completed', origin: 'viewer', ts: Date.parse('2026-11-26T10:00:14.000Z'), seq: 5 },
+      { type: 'message', role: 'agent', content: '第三方行', agent_id: AGENT, requestId: 'q3', message_id: 'q3', timestamp: '2026-11-26T10:05:00.000Z', seq: 6 },
+      { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: '2026-11-26T10:06:11.500Z', seq: 7, delivered: 'final' },
+      { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: '2026-11-26T10:07:59.000Z', seq: 8 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(udir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'reply-q1', run: 'run-1', runMs: 4200, uuid: WUUID, message_id: 'reply-q1', timestamp: '2026-11-26T10:00:13.050Z', seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-26T10:00:01.000Z', seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'reply-q1', run: 'run-1', runMs: 4200, message_id: 'reply-q1', timestamp: '2026-11-26T10:00:13.050Z', seq: 2, delivered: true },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  }
+
+  it('im 档 = user 域发言行直投（出站 role:user / 入站 role:assistant + run 键）；agent 域行一概不进', () => {
+    seedPairWithUserDomain();
     const rows = assembleSessionView(ROOT, WUUID, { view: 'im' });
-    // chat 档：同键去重——user 域行胜（agent 域 'final' 行被 seen 吞），run 键携带（steps 联查）
-    const chatRows = assembleSessionView(ROOT, WUUID, {});
-    const replyRows = chatRows.filter((r) => r.content === '答一');
-    expect(replyRows).toHaveLength(1);
-    expect(replyRows[0]).toMatchObject({ run: 'run-1', runMs: 4200, delivered: true });
-    // im 档白名单：agent 回复在场（delivered:true 的 user 域行）——不再因 'final' 不投而丢回复
-    expect(rows.some((r) => r.role === 'assistant' && r.content === '答一' && r.delivered === true)).toBe(true);
-    expect(rows.some((r) => r.role === 'user' && r.content === '问一')).toBe(true);
-    // 会话只有两条 IM 行（问 + 答）
-    expect(rows).toHaveLength(2);
+    expect(rows).toEqual([
+      { role: 'user', content: '问一', message_id: 'q1', timestamp: '2026-11-26T10:00:01.000Z', requestId: 'q1', seq: 1, delivered: true, turnId: 'q1' },
+      { role: 'assistant', content: '答一', agent_id: AGENT, message_id: 'reply-q1', timestamp: '2026-11-26T10:00:13.050Z', requestId: 'reply-q1', run: 'run-1', runMs: 4200, seq: 2, delivered: true, turnId: 'run-1' },
+    ]);
+    // 轨迹档（chat）不受影响：agent 域终稿/机制 event/第三方行/注入卡/错误行全在
+    const chat = assembleSessionView(ROOT, WUUID, {});
+    for (const t of ['第三方行', '已重启', '中途插话正文', '已收到用户回答正文', '工具炸了']) {
+      expect(chat.some((r) => r.content?.includes(t))).toBe(true);
+    }
   });
 
-  it('cr-1332：会话级回退——存量无标会话维持排除法（分毫不变）', () => {
+  it('user 域账本缺席（cr-1344 前存量会话）→ im 档空视图（无回退——轨迹档照常）', () => {
     seedV1();
-    const before = assembleSessionView(ROOT, UUID, { view: 'im' });
-    const roles = before.map((r) => r.role);
-    expect(roles).toContain('user');
-    expect(roles).toContain('assistant');
-    expect(roles).toContain('error');
-    expect(roles).not.toContain('event');
-    expect(before.some((r) => r.delivered !== undefined)).toBe(false);
-    // cr-1333：存量注入行（steer-1 插话——缺标）回退模式照旧剔除（imRow 剔 context）
-    expect(before.some((r) => r.content === '插一句')).toBe(false);
+    expect(assembleSessionView(ROOT, UUID, { view: 'im' })).toEqual([]);
+    expect(assembleSessionView(ROOT, UUID, {}).some((r) => r.content === '答一')).toBe(true);
   });
 
-  it('im 档：终稿剥 steps、剔注入/材料/在途步/机制 event；入站/error 保留', () => {
-    seedV1();
-    const rows = assembleSessionView(ROOT, UUID, { view: 'im' });
-    // 行族断言：无 context 行（注入卡/材料）、无 partial、无 steps
-    expect(rows.some((r) => r.role === 'context')).toBe(false);
-    expect(rows.some((r) => r.partial === true)).toBe(false);
-    expect(rows.some((r) => r.steps !== undefined)).toBe(false);
-    // 入站行 + 终稿正文 + error 红条在场；机制 event 剔除（cr-1331 用户裁决：干扰项）
-    const roles = rows.map((r) => r.role);
-    expect(roles).toContain('user');
-    expect(roles).toContain('assistant');
-    expect(roles).toContain('error');
-    expect(roles).not.toContain('event');
-    // 终稿正文行（run-1 的 a1 语义）在场且带 run/turnId 键（双视图同键切换）
-    const finalRow = rows.find((r) => r.role === 'assistant' && r.content === '答一');
-    expect(finalRow).toBeDefined();
-    expect(finalRow!.run).toBe('run-1');
-    expect(finalRow!.turnId).toBe('run-1');
-    // 空终稿 run（run-2 内容全在 steps）无投递事实——im 档不投正文，只留 error
-    expect(rows.some((r) => r.role === 'assistant' && r.run === 'run-2')).toBe(false);
-  });
-
-  it('cr-1331：机制 run 终稿不进 IM 流（origin 字段 ∪ 存量 runId 词形）；交互成因照常；chat 档完整', () => {
-    seedV1();
-    // 补一条机制 run：终稿行 + run-end(origin: archive)
-    const dir = sessionDir(ROOT, AGENT, UUID);
-    const rows = fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf-8');
-    const extra = [
-      { role: 'agent', content: '会话总结已提交', agent_id: AGENT, run: 'run-arch', message_id: 'ax1', timestamp: '2026-11-09T10:05:00.000Z', seq: 20 },
-      { type: 'run-end', run: 'run-arch', finish: 'completed', origin: 'archive', timestamp: '2026-11-09T10:05:01.000Z', seq: 21 },
-      { role: 'agent', content: '正常回复', agent_id: AGENT, run: 'run-norm', message_id: 'nx1', timestamp: '2026-11-09T10:06:00.000Z', seq: 22 },
-      { type: 'run-end', run: 'run-norm', finish: 'completed', origin: 'viewer', timestamp: '2026-11-09T10:06:01.000Z', seq: 23 },
-    ].map((r) => JSON.stringify(r)).join('\n');
-    fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows + extra + '\n', 'utf-8');
-    const imRows = assembleSessionView(ROOT, UUID, { view: 'im' });
-    // 机制 run 终稿不投；交互成因（viewer）终稿照常投
-    expect(imRows.some((r) => r.role === 'assistant' && r.run === 'run-arch')).toBe(false);
-    expect(imRows.some((r) => r.role === 'assistant' && r.content === '正常回复' && r.run === 'run-norm')).toBe(true);
-    // chat 档（轨迹视图）不受影响——机制终稿照常在
-    const chatRows = assembleSessionView(ROOT, UUID, {});
-    expect(chatRows.some((r) => r.role === 'assistant' && r.run === 'run-arch')).toBe(true);
-  });
-
-  it('cr-1331：存量机制 run（runId 词形兜底）与回执转发副本不进 IM 流', () => {
-    seedV1();
-    const dir = sessionDir(ROOT, AGENT, UUID);
-    const rows = fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf-8');
-    // 存量形态：run-archive-* 终稿（run-end 无 origin——旧写面）+ subagent-done-reply 转发行
-    const extra = [
-      { role: 'agent', content: '存量机制终稿', agent_id: AGENT, run: 'run-archive-run-legacy', message_id: 'lx1', timestamp: '2026-11-09T10:07:00.000Z', seq: 30 },
-      { type: 'run-end', run: 'run-archive-run-legacy', finish: 'completed', timestamp: '2026-11-09T10:07:01.000Z', seq: 31 },
-      { role: 'agent', content: '[Agent peer 回复] 转发副本', agent_id: 'peer', requestId: 'subagent-done-reply-local-x1', message_id: 'fx1', timestamp: '2026-11-09T10:08:00.000Z', seq: 32 },
-    ].map((r) => JSON.stringify(r)).join('\n');
-    fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows + extra + '\n', 'utf-8');
-    const imRows = assembleSessionView(ROOT, UUID, { view: 'im' });
-    // 存量词形兜底：无 origin 的 run-archive-* 终稿不投
-    expect(imRows.some((r) => r.role === 'assistant' && r.run === 'run-archive-run-legacy')).toBe(false);
-    // 回执转发副本（requestId 前缀判据）不投
-    expect(imRows.some((r) => r.role === 'assistant' && r.content?.includes('转发副本'))).toBe(false);
-    // chat 档两都在（轨迹视图完整性）
-    const chatRows = assembleSessionView(ROOT, UUID, {});
-    expect(chatRows.some((r) => r.run === 'run-archive-run-legacy')).toBe(true);
-    expect(chatRows.some((r) => r.content?.includes('转发副本'))).toBe(true);
+  it('群形态：user 域 gid 桶——user 出站行（含附件）+ 多成员发言入站行按时间序（group/history 同原语；run 键为原语通用透传——群写面实际不落）', () => {
+    const gid = 'g-abc';
+    const udir = sessionDir(ROOT, 'user', gid);
+    fs.mkdirSync(udir, { recursive: true });
+    fs.writeFileSync(path.join(udir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '大家好', agent_id: 'user', requestId: 'g-r1', message_id: 'g-r1', timestamp: '2026-12-03T10:00:00.000Z', seq: 1, delivered: true, attachments: [{ kind: 'image', ref: 'files/x/g.png', mime: 'image/png' }] },
+      { type: 'message', role: 'agent', content: 'beta 说', agent_id: 'beta', requestId: 'g-r1b', run: 'run-b', runMs: 900, message_id: 'g-r1b', timestamp: '2026-12-03T10:00:05.000Z', seq: 2, delivered: true },
+      { type: 'message', role: 'agent', content: 'gamma 说', agent_id: 'gamma', requestId: 'g-r2', message_id: 'g-r2', timestamp: '2026-12-03T10:00:06.000Z', seq: 3, delivered: true },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const rows = assembleSessionView(ROOT, gid, { view: 'im' });
+    expect(rows.map((r) => [r.role, r.agent_id, r.content])).toEqual([
+      ['user', undefined, '大家好'],
+      ['assistant', 'beta', 'beta 说'],
+      ['assistant', 'gamma', 'gamma 说'],
+    ]);
+    expect(rows[0]!.attachments).toEqual([{ kind: 'image', ref: 'files/x/g.png', mime: 'image/png' }]);
+    expect(rows[1]).toMatchObject({ run: 'run-b', runMs: 900, turnId: 'run-b' });
+    // 键词法闸沿用（conversationDirs）：非法键 fail-loud
+    expect(() => assembleSessionView(ROOT, '../x', { view: 'im' })).toThrow(/非法/);
   });
 });
 

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { socketPathFor, makeEnvelope, waitForShellReady, type AnyEnvelope, type Envelope } from 'ac-envelope-core';
 import { PostOffice } from 'ac-post-office';
 import { UserStub } from '../user-stub.ts';
-import { readLedger } from 'ac-ledger';
+import { assembleUserImView, readLedger } from 'ac-ledger';
 import { writeAgentConfig } from 'ac-agents-core';
 
 const ROOT = path.join('sandbox', 'test-user-e2e-' + process.pid);
@@ -70,7 +70,7 @@ describe('M8.4 user 壳半边端到端', () => {
       let arows: ReturnType<typeof readLedger>['rows'];
       for (;;) {
         arows = readLedger(adir).rows
-          .filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject');
+          .filter((r) => 'role' in r && r.source !== 'segment' && r.source !== 'inject'); // v2 相位/run-end 行运行时无 role（类型必填——in 判真实）
         if (arows.length >= 2) break;
         if (Date.now() > deadline) throw new Error('终稿未回链：' + JSON.stringify(arows));
         await new Promise((r) => setTimeout(r, 100));
@@ -103,7 +103,7 @@ describe('M8.4 user 壳半边端到端', () => {
       // run-end 行无 role——终稿层只看发言行（段行/注入行不计）
       const adir = path.join(ROOT, 'agents', 'alpha', 'sessions', first.uuid);
       const talkRows = (): ReturnType<typeof readLedger>['rows'] =>
-        readLedger(adir).rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject');
+        readLedger(adir).rows.filter((r) => 'role' in r && r.source !== 'segment' && r.source !== 'inject'); // v2 相位/run-end 行运行时无 role
       const waitRows = async (n: number): Promise<void> => {
         const deadline = Date.now() + 10_000;
         for (;;) {
@@ -116,12 +116,30 @@ describe('M8.4 user 壳半边端到端', () => {
       // 第二问（同 uuid 续聊）
       const second = await user.send('alpha', '第二问', { uuid: first.uuid });
       expect(second.uuid).toBe(first.uuid);
-      await waitRows(4);
+      // cr-1251：首轮回显日期锚（datetime 精简树注入）；同日第二轮锚已定不重注——回显用户消息
+      const ANSWER = /^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]<\/system-reminder>\]$/;
+      const replayOf = (): string[] => user.replay(first.uuid).map((r) => r.content);
+      // cr-1552：等双域归并后的「两问两答」形态而非 agent 域行数——replay 按
+      // ts 归并 user 域（出站=send 时刻）与 agent 域；终稿回信须带 sentAt
+      //（cr-1485 漏网点，本 CR 补 postReply）否则 user 域入站行回落落行时刻，
+      // 满载下晚于第二问出站行 → 答一被排到第二问之后
+      const shapeDeadline = Date.now() + 10_000;
+      while (replayOf().length < 4) {
+        if (Date.now() > shapeDeadline) throw new Error('两问两答未就位：' + JSON.stringify(replayOf()));
+        await new Promise((r) => setTimeout(r, 100));
+      }
       const replay = user.replay(first.uuid);
-      expect(replay.map((r) => r.content)).toEqual([
-        // cr-1251：首轮回显日期锚（datetime 精简树注入）；同日第二轮锚已定不重注——回显用户消息
-        '第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]<\/system-reminder>\]$/), '第二问', '[mock 回复 第二问]',
-      ]);
+      expect(replay.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(ANSWER), '第二问', '[mock 回复 第二问]']);
+      // 双域 ts 口径锁（cr-1552）：user 域答一入站行 ts = agent 域终稿行 ts
+      //（终稿时刻单源——回信 sentAt 与终稿行 timestamp 同值），不随投递延迟漂移
+      const udir = path.join(ROOT, 'agents', 'user', 'sessions', first.uuid);
+      const q1 = readLedger(udir).rows.find((r) => r.role === 'agent' && (r as { agent_id?: string }).agent_id === 'user' && r.content === '第一问')!;
+      const replyId = 'reply-' + (q1 as { requestId: string }).requestId;
+      const agentFinal = talkRows().find((r) => (r as { requestId?: string }).requestId === replyId);
+      const userInbound = readLedger(udir).rows.find((r) => (r as { requestId?: string }).requestId === replyId);
+      expect(agentFinal).toBeDefined();
+      expect(userInbound).toBeDefined();
+      expect((userInbound as { timestamp?: string }).timestamp).toBe((agentFinal as { timestamp?: string }).timestamp);
       // 幂等（R-3）：同 requestId 重投 → 接收方去重不重复入账（壳收信面
       // AdmissionGate + ledger writer 双层承载——cr-973 起 user 桩无本地
       // 账本，幂等锚全在 agent 域入站行）
@@ -220,6 +238,54 @@ describe('独立私信直播帧（cr-1144：onStandalone——send_agent(to:user
         payload: { text: '终稿', run: 'run-x' },
       }));
       expect(frames).toHaveLength(1);
+    } finally {
+      user.stop();
+      await po.close();
+    }
+  });
+});
+
+// cr-1547：IM 视图 = user 账本直读——群账本同住 user 域：writeOutbound（user
+// 群发 / ask 作答出站行）+ 群广播收信（成员发言/终稿补投 user 端点）落
+// agents/user/sessions/<gid>/ 并走群帧面（不走私信帧）。
+describe('群 IM 账本（cr-1547：user 桩 = user 域唯一写者）', () => {
+  it('writeOutbound 落 gid 桶出站行（agent_id=user + delivered + requestId 幂等）；成员发言广播入站落同桶 + onGroupPost、不出私信帧', async () => {
+    seedConfig('alpha');
+    const po = new PostOffice({ dataRoot: ROOT });
+    await po.listen();
+    const standalone: unknown[] = [];
+    const posts: Array<{ groupId: string; post: Record<string, unknown> }> = [];
+    const user = new UserStub(po, ROOT, undefined, (...a: unknown[]) => { standalone.push(a); }, (groupId, post) => { posts.push({ groupId, post }); });
+    user.start();
+    try {
+      const gid = 'g-e2e';
+      // 群名册（群行 syncRegistry 同形）：gid 桶多发送方共享——sender 须在名册内
+      po.registry.setRoster(gid, ['user', 'alpha', 'beta']);
+      const req = await user.writeOutbound(gid, '大家好', { requestId: 'g-r1' });
+      expect(req).toBe('g-r1');
+      // 同键重发幂等（writer requestId 门——行数不变）
+      await user.writeOutbound(gid, '大家好', { requestId: 'g-r1' });
+      // 群广播入站（宿主 group/send 成员路 / 壳 GroupShim.send 的补投信封形态）
+      await po.dispatch(makeEnvelope({ uuid: gid, requestId: 'g-r2', sender: 'alpha', to: 'user', payload: { text: 'alpha 说', broadcast: true } }));
+      await po.dispatch(makeEnvelope({ uuid: gid, requestId: 'g-r3', sender: 'beta', to: 'user', payload: { text: 'beta 说', broadcast: true } }));
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'user', 'sessions', gid));
+      expect(rows.filter((r) => r.role === 'agent').map((r) => [r.agent_id, r.content, r.requestId, r.delivered, r.run])).toEqual([
+        ['user', '大家好', 'g-r1', true, undefined],
+        ['alpha', 'alpha 说', 'g-r2', true, undefined],
+        ['beta', 'beta 说', 'g-r3', true, undefined],
+      ]);
+      // 群帧面：两条成员发言各一次（出站行不经此面）；私信帧零次
+      expect(posts).toEqual([
+        { groupId: gid, post: { from: 'alpha', content: 'alpha 说', requestId: 'g-r2' } },
+        { groupId: gid, post: { from: 'beta', content: 'beta 说', requestId: 'g-r3' } },
+      ]);
+      expect(standalone).toHaveLength(0);
+      // im 档读面（group/history 同原语）：gid 桶直读
+      expect(assembleUserImView(ROOT, gid).map((r) => [r.role, r.agent_id, r.content])).toEqual([
+        ['user', undefined, '大家好'],
+        ['assistant', 'alpha', 'alpha 说'],
+        ['assistant', 'beta', 'beta 说'],
+      ]);
     } finally {
       user.stop();
       await po.close();

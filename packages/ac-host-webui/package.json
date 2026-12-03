@@ -18,6 +18,7 @@
     "ac-agents": "workspace:*",
     "ac-agents-core": "workspace:*",
     "ac-archive-core": "workspace:*",
+    "ac-ask-questions": "workspace:*",
     "ac-config": "workspace:*",
     "ac-conv-settings": "workspace:*",
     "ac-core-utils": "workspace:*",

@@ -262,6 +262,11 @@ function summaryRow(r: ViewRow): ViewRow {
 }
 
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {
+  // cr-1547：im 档 = user 账本直读（IM 视图 = user 域投递事实流：出站行 +
+  // 入站行；轨迹档 = agent 域）——不走下方全域投影。白名单（delivered 词）/
+  // 排除法（imRow）双模退役：user 域账本自 cr-1344/1485 起恒持双向投递行，
+  // 按域取行即封闭集合。
+  if (opts.view === 'im') return foldUserIm(fold);
   // cr-1133:viewer 端点域判定——对桶键 <agent>~<viewer> 中 'user' 端点的域目录
   //（agents/user）是存量镜像域：speech 镜像行进终稿层（正文事实），但 run 事实
   //（journal）是镜像/迁移产物，webui 视图不重投（正主在 agent 域或已过时）。
@@ -325,8 +330,6 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       run: c.run,
       ...(c.requestId !== undefined ? { requestId: c.requestId } : {}),
       ...(c.seq !== undefined ? { seq: c.seq } : {}),
-      // cr-1333：用户参与注入（steer/ask 作答）标记透传——im 白名单行集判据
-      ...(c.delivered !== undefined ? { delivered: c.delivered } : {}),
     });
   }
   for (const rf of fold.runs.values()) {
@@ -345,8 +348,6 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         run: ev.run,
         ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}),
         ...(ev.seq !== undefined ? { seq: ev.seq } : {}),
-        // cr-1333：用户参与注入（steer/ask 作答）标记透传——im 白名单行集判据
-        ...(ev.delivered !== undefined ? { delivered: ev.delivered } : {}),
       });
     }
   }
@@ -551,78 +552,36 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     }
     if (r.role === 'context' && r.run === undefined && r.anchor === undefined && prev !== undefined) r.anchor = prev;
   }
-  if (opts.view === 'im') {
-    // 白名单模式（cr-1332）：会话内任一行带 delivered 标（写面落账打标——
-    // 通道投递行 + origin 门控终稿行）→ 值在场直取（cr-1334 起仅取
-    // delivered:true；'final' 值不投影）。封闭集合：新机制类型缺省不打标、
-    // 天然不进 IM。值缺席但会话有标（第三方写面不知道约定）漏投不误投
-    // ——宁漏（chat 档无恙）不误（IM 污染）。
-    // 存量会话（零 delivered 行）→ 回退排除法（imRow——cr-1331 行为分毫
-    // 不变）；按会话级切换：新会话天然纯白名单，老会话维持现状，零迁移。
-    const hasDelivered = merged.some((r) => r.delivered !== undefined);
-    if (hasDelivered) {
-      // cr-1334：白名单仅取 delivered:true（通道投递行/用户参与注入）——
-      // delivered:'final'（settle 终稿行）不再投影：终稿是 run 收束产物、
-      // 轨迹面事实，非投递事实。值缺席但会话有标照旧漏投不误投。
-      // cr-1335：入站 user 发言行恒放行——用户消息进会话即投递事实，
-      // delivered 打标是新写面词汇（cr-1332 起），存量行缺标非「非投递」，
-      // 全剔除会让 IM 视图丢掉打标上线前的全部用户消息（可用性缺陷）；
-      // user 角色行天然非机制/非轨迹族（机制信恒 context 形），零误投增量。
-      return merged.flatMap((r) => (r.delivered === true || r.role === 'user' ? imStripSteps(r) : []));
-    }
-    // 机制 run 终稿分流（cr-1331）：判据双源——
-    //   ① run-end 行 origin 字段（cr-1242 落盘，新写面）
-    //   ② runId 词形前缀（存量兜底：写面 requestId 前缀携带 origin 词——
-    //      run-archive-* / run-timer-* / run-subagent-done-reply-* / run-local-*
-    //      等；35/35 存量 run-end 无 origin 字段时的补充判据）
-    // 机制成因的 run 终稿不是对用户的投递——IM 流不投。交互成因
-    // （viewer/interaction）与双源皆缺席照常投（保守）。
-    const mechanismOrigin = new Set(['archive', 'timer', 'subagent', 'bench', 'goal', 'job', 'mechanism']);
-    const runOriginOf = new Map<string, string>();
-    for (const [run, rf] of fold.runs) {
-      if (rf.end?.origin !== undefined) runOriginOf.set(run, rf.end.origin);
-    }
-    const mechanismRunId = new Set<string>();
-    for (const run of fold.runs.keys()) {
-      if (run.startsWith('run-archive-') || run.startsWith('run-timer-')
-        || run.startsWith('run-subagent-') || run.startsWith('run-local-')
-        || run.startsWith('run-mech-')) mechanismRunId.add(run);
-    }
-    return merged.flatMap((r) => imRow(r, runOriginOf, mechanismOrigin, mechanismRunId));
-  }
   if (opts.steps === 'summary') return merged.map(summaryRow);
   return opts.view === 'lite' ? merged.map(liteRow) : merged;
 }
 
-// —— 投影档 'im'（cr-1326 dual-view P2）：投递事实流 ——
-// IM 视图消费面（cr-1334 白名单口径）：入站行 / 用户参与注入行（皆
-// delivered:true）。终稿行（delivered:'final'）与轨迹族（partial 步行、
-// 注入卡 context 行、盲区 run 步块）不投影——终稿 = run 收束产物，归
-// 轨迹档。存量无标会话走 imRow 回退（cr-1331 排除法——会话级切换，
-// 行为零迁移）。run/turnId/anchor 键保留——分页与键控复用同一行族
-// （双视图切换不改行身份）。
-/** 白名单模式剥 steps（cr-1332）：打标行值直取后的正文投递——与 imRow 的
- *  剥离口径单源（带 steps 行剥后投、空正文不投）。 */
-function imStripSteps(r: ViewRow): ViewRow[] {
-  if (r.steps !== undefined) {
-    const { steps: _steps, ...rest } = r;
-    return rest.content.trim() !== '' ? [rest as ViewRow] : [];
-  }
-  return [r];
-}
-
-function imRow(r: ViewRow, runOriginOf: Map<string, string>, mechanismOrigin: Set<string>, mechanismRunId: Set<string>): ViewRow[] {
-  if (r.partial === true) return []; // 在途 run 步行——IM 直播走帧，历史面无终态
-  if (r.role === 'context') return []; // 注入卡/直落材料——IM 不消费
-  if (r.role === 'event') return []; // 机制通知（重启等）——IM 档剔除（用户裁决：干扰项）；error 保留（失败须可见）
-  // 回执转发行剔除（cr-1331）：requestId 前缀 subagent-done-reply-（cr-711 完成回执
-  // 转投）与子 Agent 自著终稿同文双份——IM 档保终稿正本，剔转发副本
-  if (typeof r.requestId === 'string' && r.requestId.startsWith('subagent-done-reply-')) return [];
-  // 机制 run 终稿分流（cr-1331）：origin 字段（新写面）∪ runId 词形（存量兜底）
-  const origin = r.run !== undefined ? runOriginOf.get(r.run) : undefined;
-  if (origin !== undefined && mechanismOrigin.has(origin)) return [];
-  if (r.run !== undefined && mechanismRunId.has(r.run)) return [];
-  return imStripSteps(r);
+// —— 投影档 'im'（cr-1326 dual-view P2 → cr-1547 user 账本直读）：投递事实流 ——
+/** IM 视图消费面 = user 域账本的发言行（出站行 agent_id='user' / 入站行
+ *  agent_id=sender——cr-1485 投递统一契约恒持双向行；群：cr-1547 起成员
+ *  发言与终稿经 user 桩落同域）。按域取行即封闭集合——机制信（context/
+ *  event 形）与轨迹族（journal 步/注入卡）天然不在 user 域发言行里。
+ *  run/runMs/turnId 键保留——分页与键控复用同一行族（双视图切换不改
+ *  行身份；run 键 = 成员轨迹下钻锚）。 */
+export function foldUserIm(fold: SessionFold): ViewRow[] {
+  return fold.speech.flatMap((s) => {
+    if (s.domain !== 'user') return [];
+    const run = s.run ?? s.sourceRun;
+    return [{
+      role: s.agentId === 'user' ? 'user' : 'assistant',
+      content: s.content,
+      ...(s.agentId !== 'user' ? { agent_id: s.agentId } : {}),
+      message_id: s.messageId,
+      timestamp: s.timestamp,
+      ...(s.requestId !== undefined ? { requestId: s.requestId } : {}),
+      ...(run !== undefined ? { run } : {}),
+      ...(s.runMs !== undefined ? { runMs: s.runMs } : {}),
+      ...(s.seq !== undefined ? { seq: s.seq } : {}),
+      ...(s.delivered !== undefined ? { delivered: s.delivered } : {}),
+      ...(s.attachments !== undefined ? { attachments: s.attachments } : {}),
+      turnId: run ?? s.messageId,
+    }];
+  });
 }
 
 // —— 投影三：LLM 回放（historyMessagesFor 语义——轨迹展开 + injected 判重） ——

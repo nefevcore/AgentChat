@@ -294,6 +294,42 @@ describe('宿主 boot（单树装配面）', () => {
   });
 });
 
+describe('cr-1553 restart_host 完成通知 × 保留字端点闸', () => {
+  it('host.restart：agentId 为保留字（user）→ accepted:false 且不落标记、不触重启；省略 agentId → 只重启不通知', async () => {
+    const dataRoot = path.join(SANDBOX, 'host-boot-restart-notify-test');
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+    const restarts: string[] = [];
+    const h = await bootHost({ dataRoot, catalogFile: CATALOG, orchestrate: false, onRestartRequest: (s) => { restarts.push(s); } });
+    const desk = h.po.serviceDesk!;
+    const rejected = await desk.handle({ svc: 'host.restart', reqId: 'r1', payload: { agentId: 'user', conversationId: null } }, null) as { ok: boolean; error?: string };
+    expect(rejected.ok).toBe(false);
+    expect(rejected.error).toMatch(/保留字端点/);
+    expect(fs.existsSync(path.join(dataRoot, '.runtime', 'restart-host-notify.json'))).toBe(false); // 未落标记
+    expect(restarts).toEqual([]); // 未触重启
+    const accepted = await desk.handle({ svc: 'host.restart', reqId: 'r2', payload: { agentId: 'creator', conversationId: 'c1' } }, null) as { ok: boolean; result: { accepted: boolean } };
+    expect(accepted).toMatchObject({ ok: true, result: { accepted: true } });
+    expect(restarts).toEqual(['creator']);
+    expect(JSON.parse(fs.readFileSync(path.join(dataRoot, '.runtime', 'restart-host-notify.json'), 'utf-8')))
+      .toMatchObject({ sender: 'creator', conversationId: 'c1' });
+    await h.close();
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+  });
+
+  it('boot 通知段：旧代标记 sender=user（保留字）→ 跳过投递、标记已删、outbox 零死信', async () => {
+    const dataRoot = path.join(SANDBOX, 'host-boot-restart-notify-test-2');
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+    fs.mkdirSync(path.join(dataRoot, '.runtime'), { recursive: true });
+    fs.writeFileSync(path.join(dataRoot, '.runtime', 'restart-host-notify.json'),
+      JSON.stringify({ sender: 'user', conversationId: null, requestedAt: new Date().toISOString() }), 'utf-8');
+    const h = await bootHost({ dataRoot, catalogFile: CATALOG, orchestrate: false });
+    expect(fs.existsSync(path.join(dataRoot, '.runtime', 'restart-host-notify.json'))).toBe(false); // 读后即删
+    const outboxDir = path.join(dataRoot, 'outbox');
+    expect(fs.existsSync(outboxDir) ? fs.readdirSync(outboxDir) : []).toEqual([]); // 零死信
+    await h.close();
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+  });
+});
+
 describe('boot viewer 投影对账自愈（cr-973 退役：读时投影固有属性）', () => {
   it('agent 账本在场 viewer 缺席 → boot 不再物化；终稿层读时投影恒可读（清 viewer/ 自愈成为读面属性）', async () => {
     const dataRoot = path.join(SANDBOX, 'host-boot-projection-test');

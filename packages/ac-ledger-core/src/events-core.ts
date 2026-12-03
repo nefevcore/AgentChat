@@ -44,9 +44,10 @@ export interface SpeechEvent {
   seq?: number;
   /** v1 viewer 存量行的 run 键落形（source=run:<id>） */
   sourceRun?: string;
-  /** 投递标记（cr-1332 白名单词汇——IM 视图行集判据）：通道投递入站/出站
-   *  行 = true；终稿行 = 'final'（origin 门控——用户裁决独特值便于观察）；
-   *  机制行/存量行/第三方写面缺省不打标（opt-in，宁漏不误）。 */
+  /** 投递标记（cr-1332 落盘词）：通道投递入站/出站行 = true；终稿行 =
+   *  'final'（origin 门控——用户裁决独特值便于观察）；机制行/存量行/第三方
+   *  写面缺省不打标。cr-1547 起 IM 视图 = user 域账本直读，本字段不再是 IM
+   *  行集判据（前端 'final' 徽标观察面仍在）。 */
   delivered?: boolean | 'final';
 }
 

@@ -104,7 +104,7 @@ describe('cr-712 垫片面（has / history / group）', () => {
     expect(group.membersWithUser('g1')).toEqual(['alpha', 'beta', 'user']);
   });
 
-  it('GroupShim.send（方案 A）：自留言落自己成员流 + 逐成员广播信封（broadcast 标记，不回投）', async () => {
+  it('GroupShim.send（方案 A）：自留言落自己成员流 + 逐成员广播信封（broadcast 标记，不回投）+ 补投 user 端点（cr-1547）', async () => {
     seedAgent('alpha');
     seedGroup('g1', ['alpha', 'beta', 'gamma']);
     const { fibers, group, conversation } = await bootShell('alpha');
@@ -114,8 +114,9 @@ describe('cr-712 垫片面（has / history / group）', () => {
       // 自己成员流：一行自留言（群读面 = 全成员流合并——缺此行自己发言不可见）
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'g1~alpha'));
       expect(rows.filter((r) => r.source !== 'segment').map((r) => r.content)).toEqual(['群公告']);
-      // 扇出信封：成员流键 + 同 requestId（合并读面去重锚）+ broadcast 标记
-      expect(conversation.sent.map((e) => [e.uuid, e.to])).toEqual([['g1~beta', 'beta'], ['g1~gamma', 'gamma']]);
+      // 扇出信封：成员流键 + 同 requestId（合并读面去重锚）+ broadcast 标记；
+      // cr-1547：另补投 user 端点（uuid = gid——群 IM 账本入站行，user 桩落）
+      expect(conversation.sent.map((e) => [e.uuid, e.to])).toEqual([['g1~beta', 'beta'], ['g1~gamma', 'gamma'], ['g1', 'user']]);
       const requestId = conversation.sent[0]!.requestId;
       for (const e of conversation.sent) {
         expect(e).toMatchObject({ sender: 'alpha', kind: 'message', requestId, payload: { text: '群公告', broadcast: true } });

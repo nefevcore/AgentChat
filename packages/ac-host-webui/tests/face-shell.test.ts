@@ -166,6 +166,33 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(calls).toEqual(['a1:interaction-reply', 'b1:interaction-reply']);
   });
 
+  // cr-1547：ask 作答落 user 域出站行（IM 视图 = user 账本——作答是用户的发言；
+  // cr-1333 agent 域注入行打标退役）。正文 = owning 包 answerLines 单源。
+  it('interaction/reply：ask_questions ok → user 桩 writeOutbound（requestId=ask-<id>）；其他 kind / duplicate 不落', async () => {
+    const { web, handlers } = collect();
+    const record = (kind: string, status: string) => ({
+      status,
+      interaction: { id: 'i1', key: 'alpha~user', kind, state: 'answered', payload: { questions: [{ question: '继续？', options: ['是', '否'] }] }, answer: { answers: ['是'] } },
+    });
+    let reply: unknown = record('ask_questions', 'ok');
+    const port: ShellAdminPort = {
+      async ensureAgent() { throw new Error('不该拉起壳'); },
+      handles() { return new Map([['a1', { control: async () => reply }]]); },
+    };
+    const written: Array<{ uuid: string; text: string; requestId?: string }> = [];
+    registerShellFace(web, ctx, {
+      dataRoot: 'X', port: () => port,
+      user: { writeOutbound: async (uuid, text, options) => { written.push({ uuid, text, ...options }); return options?.requestId ?? 'u'; } },
+    });
+    await handlers.get('interaction/reply')!({ id: 'i1', answer: { answers: ['是'] } });
+    expect(written).toEqual([{ uuid: 'alpha~user', text: '- 「继续？」: 是', requestId: 'ask-i1' }]);
+    reply = record('approval', 'ok');
+    await handlers.get('interaction/reply')!({ id: 'i1', answer: true });
+    reply = record('ask_questions', 'duplicate');
+    await handlers.get('interaction/reply')!({ id: 'i1', answer: { answers: ['否'] } });
+    expect(written).toHaveLength(1);
+  });
+
   // cr-580 恢复链 + cr-824 批一 1-3：读面盘聚合——per-agent 域文件
   //（agents/<id>/ + children 嵌套域）全量聚合，壳不在场照样可读。
   it('interaction/list：盘聚合（agents 域 + children 域），filter 白名单窄化；坏域跳过不殃及', async () => {

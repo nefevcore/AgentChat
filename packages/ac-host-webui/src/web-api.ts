@@ -119,6 +119,8 @@ export interface WebApiDeps {
   /** user 壳桩（R-2——deliver 的投递执行体） */
   user: {
     send(agentId: string, text: string, options?: { uuid?: string; requestId?: string; model?: string; delivery?: Delivery; attachments?: LedgerAttachment[] }): Promise<{ uuid: string; dispatched: unknown[] }>;
+    /** user 域出站行直写（cr-1547：face-shell ask 作答出站行） */
+    writeOutbound(uuid: string, text: string, options?: { requestId?: string; attachments?: LedgerAttachment[] }): Promise<string>;
   };
   /** 数据根（历史读 / agents 直读锚点） */
   dataRoot: string;
@@ -731,6 +733,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         {
           dataRoot: deps.dataRoot,
           port: () => deps.shellPort?.() ?? null,
+          user: deps.user,
           ...(deps.catalogFile !== undefined ? { catalogFile: deps.catalogFile } : {}),
         },
       );
