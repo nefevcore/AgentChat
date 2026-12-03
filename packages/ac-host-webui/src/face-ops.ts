@@ -40,6 +40,8 @@ import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, read
 import { readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, archiveMaxTokensOfConvSettings, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
+import { normalizePoolModels } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）
+import { OpenAICompletions, type CompletionsOptions } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）
 
 interface WebFace {
   registerRpc(method: string, handler: (params: unknown) => unknown): void;
@@ -697,8 +699,14 @@ async function fetchModels(baseUrl: string, apiKey: string): Promise<string[]> {
   return [...new Set(out)].sort();
 }
 
+/** ctx.config 窄接口（池条目读取 + 发现缓存回写——llm/models|probe-vision 注册路径） */
+interface PoolConfigFace {
+  get<T>(key: string): T | undefined;
+  set(key: string, value: unknown): void;
+}
+
 /** 模型连接面：宿主无 ctx.llm（池在壳内）——按 config.llmProviders 投影给前端；
- *  发现面（llm/models|probe-models）按池 base_url + 凭据探测并回写发现缓存 */
+ *  发现面（llm/models|probe-models|probe-vision）按池 base_url + 凭据探测并回写发现缓存 */
 function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   web.registerRpc('llm/providers', () => {
     let pool: Record<string, unknown> = {};
@@ -747,24 +755,92 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     return { models: await fetchModels(baseUrl, apiKey) };
   });
 
+  /** 池条目读取（llm/models 与 llm/probe-vision 注册路径共用）：经 config 服务
+   *  窄接口取 llmProviders[name]——服务缺席/连接缺失 fail-loud */
+  const poolEntryOf = (name: string): { config: PoolConfigFace; pool: Record<string, unknown>; entry: Record<string, unknown> } => {
+    const config = ctx.get('config') as PoolConfigFace | undefined;
+    if (config === undefined) throw new Error('config 服务未装配——连接池不可读');
+    const pool = config.get<Record<string, unknown>>('llmProviders') ?? {};
+    const entry = pool[name];
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('连接不存在：' + name);
+    return { config, pool, entry: entry as Record<string, unknown> };
+  };
+
   // 池条目发现（ChatInput 打开模型菜单时对无发现缓存的连接补拉一次）：
   // api_key 取凭据侧信道（POOL:<NAME>），清单回写 config.llmProviders[name].models
   web.registerRpc('llm/models', async (params) => {
     const name = reqStr(obj(params), 'name');
-    const config = ctx.get('config') as
-      | { get<T>(key: string): T | undefined; set(key: string, value: unknown): void }
-      | undefined;
-    if (config === undefined) throw new Error('config 服务未装配——发现缓存不可用');
-    const pool = config.get<Record<string, unknown>>('llmProviders') ?? {};
-    const entry = pool[name];
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('连接不存在：' + name);
-    const e = entry as Record<string, unknown>;
+    const { config, pool, entry: e } = poolEntryOf(name);
     if (typeof e.base_url !== 'string' || e.base_url === '') throw new Error('连接缺 base_url：' + name);
     const apiKey = createPoolCredentials(deps.dataRoot).get('POOL:' + name);
     const models = await fetchModels(e.base_url, apiKey);
     if (models.length === 0) throw new Error('清单端点未返回模型：' + name);
-    config.set('llmProviders', { ...pool, [name]: { ...e, models } });
+    // 回写合并（cr-1580 2026-12-04）：models 不只是发现缓存——条目还承载手配
+    // 元数据（vision/hidden/manual）与手工条目。既有项原样保留，端点新暴露的
+    // 名字追加为裸名（此前裸名清单整表覆盖 = 刷新后不保存即丢全部视觉/隐藏标志）
+    const known = new Set(normalizePoolModels(e.models).map((m) => m.model));
+    const merged = [...(Array.isArray(e.models) ? e.models : []), ...models.filter((m) => !known.has(m))];
+    config.set('llmProviders', { ...pool, [name]: { ...e, models: merged } });
     return { models };
+  });
+
+  // 视觉能力探测（cr-1580 2026-12-04 补注册）：原实现住主线 ac-web-api，
+  // cr-696 旧树退役随包删除，而前端调用面（ui-llm-pool probeLlmVision）一直
+  // 在、失败被静默吞——此后新发现的模型不再被自动标视觉，附件在适配层按
+  // fail-closed 剥离（多模态模型「看不到图片」）。宿主无 ctx.llm（池在壳内）：
+  // 两路径都按连接参数直构 OpenAICompletions（探测实现单源——1×1 PNG 最小
+  // 请求三态：2xx 收图 / 400 拒图 / 其余未知不猜）。
+  //   · 免注册（base_url + api_key）：新建弹窗保存前可用，不落任何状态
+  //     （仅 openai-compat 线格式——前端此路径不带协议）；
+  //   · 注册（provider = 池条目名）：连接参数取 config 条目，api_key 取凭据
+  //     侧信道 POOL:<名>；非 openai-compat 协议无探测实现 → fail-loud。
+  web.registerRpc('llm/probe-vision', async (params) => {
+    const p = obj(params);
+    const models = (Array.isArray(p.models) ? p.models : [])
+      .filter((m): m is string => typeof m === 'string' && m !== '')
+      .slice(0, 50);
+    if (models.length === 0) throw new Error('参数 models 缺失（须为非空模型名数组）');
+    const baseUrl = optStr(p.base_url);
+    let clientOptions: CompletionsOptions;
+    if (baseUrl !== undefined) {
+      if (!/^https?:\/\//i.test(baseUrl)) throw new Error('base_url 须为 http(s) URL');
+      const apiKey = optStr(p.api_key);
+      clientOptions = { baseUrl, ...(apiKey !== undefined ? { apiKey } : {}) };
+    } else {
+      const name = reqStr(p, 'provider');
+      const { entry: e } = poolEntryOf(name);
+      if (typeof e.base_url !== 'string' || e.base_url === '') throw new Error('连接缺 base_url：' + name);
+      const protocol = typeof e.protocol === 'string' && e.protocol ? e.protocol : 'openai-compat';
+      if (protocol !== 'openai-compat') {
+        throw new Error('连接 "' + name + '" 协议 "' + protocol + '" 暂无视觉探测实现（仅 openai-compat）——请手动标记视觉');
+      }
+      clientOptions = {
+        baseUrl: e.base_url,
+        apiKey: createPoolCredentials(deps.dataRoot).get('POOL:' + name) || undefined,
+        ...(e.headers !== null && typeof e.headers === 'object' && !Array.isArray(e.headers)
+          ? { headers: e.headers as Record<string, string> }
+          : {}),
+        ...(typeof e.authHeader === 'string' && e.authHeader ? { authHeader: e.authHeader } : {}),
+        api: e.api === 'responses' ? 'responses' : 'completions',
+      };
+    }
+    const client = new OpenAICompletions(clientOptions);
+    const results: Record<string, boolean | null> = {};
+    try {
+      // 并发 4（每模型一次真实补全请求——限流友好；结果按模型名回填）
+      let cursor = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(4, models.length) }, async () => {
+          while (cursor < models.length) {
+            const model = models[cursor++];
+            results[model] = (await client.probeVision(model, { signal: AbortSignal.timeout(30_000) })) ?? null;
+          }
+        }),
+      );
+    } finally {
+      client.close();
+    }
+    return { results };
   });
 }
 

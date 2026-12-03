@@ -2798,6 +2798,12 @@ importers:
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
+      ac-llm:
+        specifier: workspace:*
+        version: link:../ac-llm
+      ac-openai-completions:
+        specifier: workspace:*
+        version: link:../ac-openai-completions
       ac-post-office:
         specifier: workspace:*
         version: link:../ac-post-office

@@ -158,7 +158,7 @@
 | 2 | platform | **protocol-spec A9 口径冲突**：「cordis.patch.yml 全链退役」vs 根 README「行级启停走 patch.yml 行偏好层」——需确认 boot 读链现行为后收口一侧 | ☐ | `platform/protocol-spec-envelope-lock-guardian.md` §A9 |
 | 3 | platform | **D1 规格字段滞后**：run.started/settled 的 TSV 列定义早于 cr-740 实现（实现多出 source/model/steps/totalTokens/elapsedMs） | ☐ | 同上 §D1 |
 | 4 | platform | **remote-plan 引用残留 3 处**：`src/README.md:895` 已随单轨失效、cr-log 两处只读、`ac-remote-link/src/service.ts` 注释指向应改为本文附录 B | ☐ | `platform/remote-client-relay-plan.md` |
-| 5 | platform | **RPC 死链处置**：`llm/pool-references`、`llm/probe-vision` 前端调用（`ac-client-ui-llm-pool/client/poolApi.ts` L44/L74）后端无注册——补注册或裁剪；另 A1/A2/A4/A5/A6 五死链现状待逐条复核 | ☐ | `platform/rpc-transitional-audit.md` |
+| 5 | platform | **RPC 死链处置**：`llm/probe-vision` 已补注册（cr-1580，2026-12-04——宿主 `packages/ac-host-webui/src/face-ops.ts` `registerLlm`，免注册/注册双路径 + 三态）；余 `llm/pool-references` 前端调用（`ac-client-ui-llm-pool/client/poolApi.ts` `fetchPoolReferences`）后端仍无注册待裁；另 A1/A2/A4/A5/A6 五死链现状待逐条复核 | ◐ | `platform/rpc-transitional-audit.md` |
 | 6 | ops | **mic 篇符号漂移**：正文 `effectiveTierOfCall` 已改名 `effectiveAccessOfCall`（cr-947）；「重启是唯一变量」需对照实验补证 | ☐ | `ops/mic-integrity-sandbox-incident-2026-10-27.md` §四 + 本档 §A 2c |
 | 7 | platform | ~~移动端两图件过期~~ 已归档（cr-1467，2026-11-29）：两图件迁 archive/platform/ 冻结（findings-E 判定 b+d——假 KK 时序、9 卡片过时、内含 `src/docs/` 断链）；重绘需求留 superagent 线立项时再裁 | ☑ cr-1467 | `archive/platform/*.html` |
 | 8 | platform | ~~superagent 立项依据不可追溯~~ 已闭环（cr-1568，2026-12-03）：架构结论固化进 `platform/superagent-architecture.md`（cr-1569 纯域深设计；Router 层已由 inbound 前台落地，两旧计划归档 archive/platform/） | ☑ cr-1568 | `platform/superagent-architecture.md` |

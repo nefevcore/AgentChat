@@ -522,6 +522,20 @@ describe('probeVision（视觉能力探测：三态判定）', () => {
     expect(await client.probeVision('t-1')).toBe(false);
   });
 
+  it('authHeader 指定（Azure api-key 形态）→ 探测请求同发裸 key 头、无 Bearer（与 stream/listModels 同一 authHeaders 拼装——cr-1580）', async () => {
+    const captured: { headers?: Record<string, string> } = {};
+    const client = new OpenAICompletions({
+      authHeader: 'api-key',
+      fetchImpl: (async (_url: any, init: any) => {
+        captured.headers = init.headers;
+        return new Response('{"choices":[]}', { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    expect(await client.probeVision('v-1', { api_key: 'sk-x' })).toBe(true);
+    expect(captured.headers).toMatchObject({ 'api-key': 'sk-x' });
+    expect(captured.headers).not.toHaveProperty('authorization');
+  });
+
   it('max_tokens 指误 400 → 改名重试再判定（gpt-5 不因参数名被误判非视觉）', async () => {
     const bodies: any[] = [];
     const client = new OpenAICompletions({

@@ -8,7 +8,7 @@
 > 背景：preview 轨 RPC 面经 cr-567/576/582 等批次收编为宿主直读实现；cr-703 全仓重组删除旧主线 `src/`（含 `src/ac-web-api` 大 RPC 面）后，**preview 轨即现主线**。
 > 审计口径：前端调用面（`ac-client-ui-*`/`apps/ui` 全部 `rpc.call(…)` 字面量，86 方法）× 后端注册面（全部 `registerRpc`，123 方法）全量对账 + 实现体逐个核验。
 >
-> 待复核（2026-10-27 审查）：审计口径疑似漏 2 条前端死链——`llm/pool-references`（`packages/ac-client-ui-llm-pool/client/poolApi.ts:44`）与 `llm/probe-vision`（同文件 `:74`），全仓未见对应 `registerRpc`。暂列「待复核」，未并入 A 类清单；见 Note 归档根 `docs-review-2026-10-27/findings-F-misc.md`（疑点 R-A）。（2026-11-11 cr-1008 复核：两调用仍在 poolApi.ts L44/L74、后端注册面仍无——死链坐实，宜并入 A 类处置。）
+> 待复核（2026-10-27 审查）：审计口径疑似漏 2 条前端死链——`llm/pool-references`（`packages/ac-client-ui-llm-pool/client/poolApi.ts:44`）与 `llm/probe-vision`（同文件 `:74`），全仓未见对应 `registerRpc`。暂列「待复核」，未并入 A 类清单；见 Note 归档根 `docs-review-2026-10-27/findings-F-misc.md`（疑点 R-A）。（2026-11-11 cr-1008 复核：两调用仍在 poolApi.ts L44/L74、后端注册面仍无——死链坐实，宜并入 A 类处置。）（2026-12-04 cr-1580：`llm/probe-vision` 已补注册——`packages/ac-host-webui/src/face-ops.ts` `registerLlm`；`llm/pool-references` 仍死链待裁。）
 
 ## 总览
 

@@ -581,7 +581,7 @@ export class OpenAICompletions {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          ...(authKey ? { authorization: `Bearer ${authKey}` } : {}),
+          ...authHeaders(authKey, this.authHeader), // cr-1580：探测与 stream/listModels 同一鉴权头拼装（此前硬编 Bearer——authHeader 型连接探测必 401 → 恒未知）
           ...this.headers,
           ...params.headers,
         },

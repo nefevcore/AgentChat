@@ -30,6 +30,8 @@
     "ac-host-app": "workspace:*",
     "ac-host-rows": "workspace:*",
     "ac-ledger": "workspace:*",
+    "ac-llm": "workspace:*",
+    "ac-openai-completions": "workspace:*",
     "ac-post-office": "workspace:*",
     "ac-rowset-core": "workspace:*",
     "ac-text-budget": "workspace:*",
