@@ -2885,6 +2885,58 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
+  // cr-1576：同壳任务（cr-1396 E2 单形态——sender = 本壳自身）的完成回执面。
+  // 旧链路假定回执由子壳回信携带（postReply → completion 标记 → notifyCompletion），
+  // 但同壳任务 run 的 sender = 自身 → replyTargetOf 返 null（cr-638 自回环防线），
+  // 回执从未发出：发起会话永远收不到「完成/失败」通知（2026-12-03 调研任务
+  // LLM 超时 error 收束后父会话零回执实证——用户只能手动取回结果）。
+  it('cr-1576：同壳任务带 replyConversation 收束 → 发起会话收到完成回执并开续跑轮', async () => {
+    seedAgent('alpha');
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const INIT = 'u-cr1576-init';
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a157600000001';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent' });
+      // 任务信封：sender = 本壳自身（同壳任务形态）+ replyConversation = 发起会话
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1576', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+      // 发起会话：收到一条完成回执行 + 一轮面向用户的续跑 run
+      const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576');
+      expect(noticeRow).toBeDefined();
+      expect(noticeRow?.content).toContain('[子 Agent alpha 完成]');
+      // 续跑轮真开了（任务 run + 发起会话 run = 两次模型调用），终稿行带 run 键
+      expect(initRows.some((r) => r.agent_id === 'alpha' && typeof r.run === 'string')).toBe(true);
+      expect(chatMessages).toHaveLength(2);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 30_000);
+  it('cr-1576：同壳任务 error 收束 → 发起会话回执携带失败文案（不再静默）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('LLM 响应超时（180s 无进展）'));
+    try {
+      const INIT = 'u-cr1576-err-init';
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a157600000002';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent' });
+      // provider 恒抛（第 4 参 providerError）：任务 run error 收束、无终稿文本；
+      // 续跑轮同样 error——只断言回执行本身
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1576e', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+      const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576e');
+      expect(noticeRow?.content).toContain('[执行失败：LLM 响应超时');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 30_000);
   it('cr-1560：归档整理轮（meta archive-review-request）不与群广播话语合并——各起独立 run，整理 run 守住授权键', async () => {
     seedAgent('alpha');
     let release!: () => void;

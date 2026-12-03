@@ -531,11 +531,13 @@ export class ShellSubagentService extends Service {
     this.notifyInProcessSpawned(uuid, input.name);
     // ③ 投本壳（sender = 自身 → 走 receiveEnvelope 链，per-门独立）
     const waitMs = input.waitMs ?? 0;
+    // replyConversation 只挂在异步任务上（cr-1576 对齐 sendInProcess / spawnOp 头注释：
+    // sync / waitMs 由工具返回值交付结果，挂了会让收束点再投一份完成回执——同轮双份）
     const deliverP = conversation.deliver(this.agentId, input.task, {
       conversationId: uuid,
       sender: this.agentId,
       source: 'agent',
-      ...(input.replyConversation !== undefined ? { replyConversation: input.replyConversation } : {}),
+      ...(waitMs <= 0 && input.replyConversation !== undefined ? { replyConversation: input.replyConversation } : {}),
       meta: { origin: 'subagent' },
     });
     if (waitMs <= 0) {

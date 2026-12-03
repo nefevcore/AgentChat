@@ -1,7 +1,7 @@
 # Super-agent 大计划（superagent-master-plan）
 
 > 性质：实施计划——super-agent 能力线总纲：对标 OpenAI Dots 与 DeepSeek dsh/dsh-superagent-prototype 的差距研究结论，收敛为八线分批路线（底稿固化一批 + 安全/压缩硬前提两批 + 域层四批 + 体验一批）。
-> 状态：现行（三处前提已过时，立项前须重校） · cr-1038 2026-11-12 立项（plan）· cr-1467 2026-11-29 注记——§二 Worker 层「物化子壳」已被同壳化推翻（cr-1379~1396：短任务 = 父壳内 uuid 会话）；§三 B2「外部事件入口零命中」已被 inbound 全链（cr-1400~1466）与 timer v3 source 层（cr-1165）推翻；P2 compaction 已由 V2/V3 实施（cr-1160/1189/1190）。依据与逐模块映射见 [superagent-increment-plan.md](superagent-increment-plan.md)（cr-835）与本档 §一调研底稿。
+> 状态：已冻结归档（cr-1568 2026-12-03：Router 层已由 inbound 前台落地，本档被 [superagent-architecture.md](../../platform/superagent-architecture.md) 取代；内容冻结原样）· cr-1038 2026-11-12 立项（plan）· cr-1467 2026-11-29 注记——§二 Worker 层「物化子壳」已被同壳化推翻（cr-1379~1396：短任务 = 父壳内 uuid 会话）；§三 B2「外部事件入口零命中」已被 inbound 全链（cr-1400~1466）与 timer v3 source 层（cr-1165）推翻；P2 compaction 已由 V2/V3 实施（cr-1160/1189/1190）。依据与逐模块映射见 [superagent-increment-plan.md](superagent-increment-plan.md)（cr-835）与本档 §一调研底稿。
 > 读者：立项与排期 super-agent 能力线的人；实施任一批次前先读本档定边界，再下潜对应批次的设计档。
 
 ---

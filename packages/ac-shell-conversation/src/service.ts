@@ -1211,15 +1211,29 @@ export class ConversationService extends Service {
         // late-reply 重放 sender=owner 保账本投影，终稿仍回 user）；
         // 目标 = 自身（回环）→ null，不投。
         const replyTo = replyTargetOf(env, this.agentId);
+        // 同壳任务完成回执面（cr-1576）：sender = 本壳自身（cr-1396 E2 单形态），
+        // replyTargetOf 的自回环防线（cr-638）使其没有回信面——回执由本壳直投
+        // 发起会话（下方）。判据 = 任务信封带 replyConversation 且无回信目标；
+        // sync / waitMs 调用不带该键（结果由工具返回值交付，不二次通知——cr-711 同规则）。
+        const taskNotice = replyTo === null && !isEventEnvelope(env) && replyConversationOf(env) !== undefined;
         // 失败文案（cr-712）：error 收束常无终稿文本——跨壳 Agent 收信人
         // 此前被空文本跳过 = 发起方永远不知道委托失败。error 且收信方是
         // Agent 时合成失败文案随回信（user 收信人维持空文本 run 键行语义）。
-        const failText = finish === 'error' && replyTo !== null && replyTo !== 'user'
+        // 同壳任务回执同列（cr-1576）：此前 error 收束静默——父会话零回执，
+        // 分不清「还在跑」与「已崩」（2026-12-03 调研任务 LLM 超时实证）。
+        const agentRecipient = (replyTo !== null && replyTo !== 'user') || taskNotice;
+        const failText = finish === 'error' && agentRecipient
           ? '[执行失败：' + (result.error ?? '未知错误') + ']'
           : '';
         const replyText = result.text !== '' ? result.text : failText;
         if (replyTo !== null && this.postOfficeAddress !== undefined && (replyText !== '' || replyTo === 'user')) {
           await this.postReply(replyTo, uuid, replyText, env, runId, result.wallMs, Date.parse(finalTs));
+        }
+        // 同壳任务回执直投（cr-1576）：与跨壳 completion 标记链同归 notifyCompletion
+        //（requestId 幂等门 + busy 排队 + replyTo:'user' 面向用户不回投）。空文本不投，
+        // 与跨壳 agent 收信人口径一致（interrupted 无文案 = 无可告知事实）。
+        if (taskNotice && replyText !== '' && !isEventEnvelope(env)) {
+          await this.notifyCompletion(env, replyText, true);
         }
         // peer 代答桥回投（cr-1366）：本会话登记了 opened 提问 → 本次终稿即代答
         // 答案。独立于 postReply 的邮局门（deliver() 双层会合本身无邮局也能投）。
