@@ -299,8 +299,17 @@ function findUnclonable(
 export function validateInvoke(
   defs: readonly ProjectedToolDef[],
   name: string,
-  args: Record<string, unknown>,
+  // 输入面按 unknown 收：args 来自 worker 结构化克隆透传（零参调用 `tools.x()`
+  // 即 undefined），本库自守契约——不信任上游形态（cr-1577）
+  args: unknown,
 ): string | undefined {
+  // cr-1577：零参调用 `tools.x()` 的 args 为 undefined——程序化模式里是合法
+  // 写法（无必填参数的工具不传参很自然）。此前 Object.entries(undefined) 同步
+  // 抛错，在桥接监听器里逃逸成 uncaughtException → 整壳退出（在途 run 全丢）。
+  // 非对象一律按空参面校验（必填检查照走，缺则给出可修错误）。
+  const safeArgs: Record<string, unknown> = args !== null && typeof args === 'object' && !Array.isArray(args)
+    ? args as Record<string, unknown>
+    : {};
   // 剔除名单同源消费：校验面 = 投影面（「投影里有的才是合法调用面」）——
   // 名单内工具（run_code/list_tools）即便在 defs 里（能力面含非 mode 注册的
   // list_tools）也按未知名拦截，防投影外入口静默放行
@@ -323,11 +332,11 @@ export function validateInvoke(
     ? schema.required.filter((x): x is string => typeof x === 'string')
     : [];
   for (const key of required) {
-    if (!(key in args) || args[key] === undefined) {
+    if (!(key in safeArgs) || safeArgs[key] === undefined) {
       return `工具 "${name}" 缺必填参数 ${key}（schema required）——补参后重试`;
     }
   }
-  for (const [key, value] of Object.entries(args)) {
+  for (const [key, value] of Object.entries(safeArgs)) {
     const sub = props?.[key];
     if (sub === undefined) {
       if (schema.additionalProperties === false) {

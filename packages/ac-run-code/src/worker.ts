@@ -181,12 +181,16 @@ async function main(): Promise<void> {
     return p;
   }
 
-  const tools = new Proxy({} as Record<string, (args: Record<string, unknown>) => Promise<{ ok: boolean; output?: unknown; error?: string }>>, {
+  const tools = new Proxy({} as Record<string, (args?: unknown) => Promise<{ ok: boolean; output?: unknown; error?: string }>>, {
     get(_t, prop: string | symbol) {
       if (typeof prop !== 'string') throw new Error(`tools 只接受字符串方法名（收到 ${String(prop)}）`);
       if (prop === 'run_code') throw new Error('递归防护：run_code 程序内不能再调用 run_code（投影已排除）');
       checkAbort();
-      return (args: Record<string, unknown>) => invokeTool(prop, args);
+      // cr-1577：零参调用 `tools.x()` 的 args 为 undefined——在源头归一为 {}
+      // （无必填参数的工具不传参是合法写法；此前 undefined 过桥到主线程
+      // 校验面同步抛错）。非对象值同样归一（数组 / 基元当空参面）。
+      return (args?: unknown) => invokeTool(prop,
+        args !== null && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {});
     },
   });
 

@@ -110,6 +110,17 @@ describe('validateInvoke', () => {
     expect(validateInvoke(defs, 'n', { t: 1 })).toBeUndefined();
     expect(validateInvoke(defs, 'n', { t: 99 })).toBeUndefined();
   });
+
+  // cr-1577：零参调用 `tools.x()` 的 args 为 undefined——此前 Object.entries(undefined)
+  // 同步抛错，在桥接监听器里逃逸成 uncaughtException 整壳退出。非对象 args 一律按
+  // 空参面校验：无必填放行、有必填给出可修错误（而不是崩）。
+  it('零参 / null / 非对象 args：按空参面校验，不抛错（cr-1577）', () => {
+    expect(validateInvoke(DEFS, 'strict', undefined)).toBeUndefined();
+    expect(validateInvoke([{ name: 'bare' }], 'bare', undefined)).toBeUndefined();
+    expect(validateInvoke(DEFS, 'read', undefined)).toContain('缺必填参数 file_path');
+    expect(validateInvoke(DEFS, 'strict', null)).toBeUndefined();
+    expect(validateInvoke(DEFS, 'job', ['x'])).toContain('缺必填参数 action');
+  });
 });
 
 describe('PROJECTION_EXCLUDE（投影剔除名单）', () => {

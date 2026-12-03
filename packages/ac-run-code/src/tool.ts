@@ -614,6 +614,21 @@ export async function executeRunCode(
   let traceTruncated = 0;
   let serialChain: Promise<void> = Promise.resolve();
 
+  /** 桥接层兜底收束（cr-1577）：子调用前置链抛错 → 计入失败 + 回程错误结果
+   *  （与下方前置校验拒绝分支同形；pending 在 worker 侧按 seq 对账，
+   *  回程缺席 = 程序悬挂到墙钟超时——所以必须回 result 而不是只记日志）。 */
+  const failInvoke = (seq: number, name: string, invokeArgs: Record<string, unknown>, err: unknown): void => {
+    const message = err instanceof Error ? err.message : String(err);
+    summary.calls++;
+    summary.failed++;
+    if (summary.trace.length < TRACE_LIMIT) {
+      summary.trace.push({ seq, name, ok: false, ms: 0, brief: subcallBrief(name, invokeArgs, undefined), error: ('子调用桥接异常：' + message).slice(0, 200) });
+    } else {
+      traceTruncated++;
+    }
+    worker.postMessage({ type: 'result', seq, ok: false, error: '子调用桥接异常：' + message } satisfies MainToWorker);
+  };
+
   const invoke = (name: string, invokeArgs: Record<string, unknown>, seq: number): Promise<void> => {
     // 前置校验（cr-276）：投影同源面（能力面直取）上拦截未知名/缺 required/
     // enum 错值/additionalProperties:false 未知键——postMessage 回程前拒绝，
@@ -737,7 +752,16 @@ export async function executeRunCode(
         return;
       }
       if (m.type === 'invoke') {
-        void invoke(m.name, m.args, m.seq);
+        // cr-1577：桥接层兜底——子调用前置链任何同步抛错（校验/投影/参数面）
+        // 都只许失败该次子调用，不得逃逸成进程级 uncaughtException（此前
+        // `void invoke(...)` 裸调用：零参子调用 validateInvoke 抛错 → 整壳退出，
+        // 在途 run 全丢）。回程按子调用失败收束，模型在程序内拿到可修错误。
+        try {
+          const p = invoke(m.name, m.args, m.seq);
+          void p.catch((err: unknown) => failInvoke(m.seq, m.name, m.args, err));
+        } catch (err: unknown) {
+          failInvoke(m.seq, m.name, m.args, err);
+        }
         return;
       }
       // 前两支已返回，此处 m 穷举至 done（WorkerToMain 三员联合）
