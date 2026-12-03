@@ -13,7 +13,7 @@ import { ConversationRegistry, ReachabilityTable } from '../src/registry.ts';
 import { routeEnvelope } from '../src/router.ts';
 import { Outbox } from '../src/outbox.ts';
 import { listenIpc, IpcClient } from 'ac-envelope-core';
-import { PostOffice } from '../src/post-office.ts';
+import { PermanentDeliveryError, PostOffice } from '../src/post-office.ts';
 
 const ROOT = path.join('sandbox', 'test-po-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
@@ -558,6 +558,76 @@ describe('cr-1520 A3/A4 dispatch 入口闸与 listen 形检', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(logs.filter(([lv, m]) => lv === 'W' && m.includes('非信封形'))).toHaveLength(2);
     client.close();
+    await po.close();
+  });
+});
+
+// —— cr-1553：接收方永久拒收分类（死信不再每拍重投刷屏） ——
+
+describe('cr-1553 PermanentDeliveryError 永久拒收', () => {
+  const event = (init: Partial<ReturnType<typeof makeEventEnvelope>> = {}) =>
+    makeEventEnvelope({ uuid: 'u-evt', requestId: 'ev-1', to: 'user', origin: 'mechanism', text: '宿主已重启', ...init });
+
+  it('现场复现：user 桩拒收事件信封 → dispatch 不落箱（channel:rejected）', async () => {
+    const logs: Array<[string, string]> = [];
+    const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
+    po.registerLocal('user', async (env) => {
+      if (isEventEnvelope(env)) throw new PermanentDeliveryError('user 端点不接收事件信封（' + env.requestId + '）');
+      return { ack: env.requestId, fresh: true };
+    });
+    const out = await po.dispatch(event({ requestId: 'notify-1' }));
+    expect(out[0]).toMatchObject({ to: 'user', channel: 'rejected', ack: null });
+    expect(out[0]?.reason).toContain('不接收事件信封');
+    expect(fs.existsSync(path.join(ROOT, 'outbox')) ? fs.readdirSync(path.join(ROOT, 'outbox')) : []).toEqual([]); // 未落箱
+    await po.close();
+  });
+
+  it('flushOutbox：历史滞留死信（旧代落的箱）命中永久拒收 → 出箱 + 单条 W；不再每拍重投', async () => {
+    const logs: Array<[string, string]> = [];
+    const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
+    // 旧代现场：死信已在箱（直接 store 模拟，不经 dispatch——dispatch 现已不落箱）
+    const env = event({ requestId: 'legacy-dead-1' });
+    new Outbox(ROOT).store(env, 'send-failed');
+    expect(fs.existsSync(path.join(ROOT, 'outbox', '1-legacy-dead-1.json'))).toBe(true);
+    po.registerLocal('user', async (e) => {
+      if (isEventEnvelope(e)) throw new PermanentDeliveryError('user 端点不接收事件信封（' + e.requestId + '）');
+      return { ack: e.requestId, fresh: true };
+    });
+    const delivered = await po.flushOutbox();
+    expect(delivered).toHaveLength(0);
+    expect(fs.existsSync(path.join(ROOT, 'outbox', '1-legacy-dead-1.json'))).toBe(false); // 死信出箱
+    expect(logs).toHaveLength(1);
+    expect(logs[0][0]).toBe('W');
+    expect(logs[0][1]).toContain('死信出箱');
+    expect(logs[0][1]).toContain('legacy-dead-1');
+    // 第二拍：箱已空，无新日志（修复前：每拍一条 W）
+    await po.flushOutbox();
+    expect(logs).toHaveLength(1);
+    await po.close();
+  });
+
+  it('flushOutbox：瞬态失败（ipc 死 pipe）留箱不变，日志按 requestId 去重；local 失败文案不写「已摘可达项」', async () => {
+    const logs: Array<[string, string]> = [];
+    const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
+    // 瞬态：可达项指向无人监听的 pipe（cr-885 现场）
+    const ghostAddr = socketPathFor(path.resolve(ROOT), 'ghost-shell');
+    po.reach.markReachable('alpha', ghostAddr);
+    await po.dispatch(msg({ requestId: 'transient-1', uuid: 'u-tr1' })); // 直投失败 → 落箱
+    po.reach.markReachable('alpha', ghostAddr);
+    // local 瞬态：user 桩抛普通 Error（非 Permanent——处理器异常 ≠ 类型拒收）
+    po.registerLocal('user', async () => { throw new Error('账本写入临时失败'); });
+    await po.dispatch(msg({ requestId: 'transient-2', to: 'user', sender: 'alpha', uuid: 'u-tr2' }));
+    await po.flushOutbox();
+    expect(logs.filter(([lv]) => lv === 'W')).toHaveLength(2); // 两封各一条
+    const alphaLine = logs.find(([, m]) => m.includes('transient-1'))![1];
+    const userLine = logs.find(([, m]) => m.includes('transient-2'))![1];
+    expect(alphaLine).toContain('已摘可达项');
+    expect(userLine).toContain('local 端点可达项保留');
+    expect(userLine).not.toContain('已摘可达项');
+    expect(po.reach.hintFor('user')).toBeDefined(); // local 可达项未摘
+    expect(fs.existsSync(path.join(ROOT, 'outbox', '1-transient-1.json'))).toBe(true); // 留箱 at-least-once
+    await po.flushOutbox(); // 第二拍：同信不再重复记录
+    expect(logs.filter(([lv]) => lv === 'W')).toHaveLength(2);
     await po.close();
   });
 });

@@ -19,6 +19,21 @@ import type { ServiceDeskLike } from './service-verbs.ts';
 /** 端点收信面（进程内直调通道——hint local:<endpointId> 的落点） */
 export type LocalReceiver = (envelope: AnyEnvelope) => Promise<{ ack: string; fresh: boolean }>;
 
+/**
+ * 接收方永久拒收（cr-1553）：收信面按**类型/语义**拒绝这封信——重投多少次
+ * 结果都一样（现场：事件信封投 user 端点，cr-1520 类型分离后 user 桩恒抛
+ * 「不接收事件信封」，post-office 把它当通道瞬态故障留箱、每拍 flush 重投
+ * 刷屏——两封死信半小时刷出上千条 W）。与连接类失败（端点死 / pipe 断 /
+ * 超时——留箱 at-least-once 等通道恢复）的边界就在这个类型：接收方显式
+ * 抛出 = 发信方须修正，邮局不重试。
+ */
+export class PermanentDeliveryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermanentDeliveryError';
+  }
+}
+
 const LOCAL_PREFIX = 'local:';
 
 /**
@@ -46,9 +61,12 @@ function isReservedEndpoint(to: string): boolean {
 /** 单端点投递结果 */
 export interface DispatchResult {
   to: string;
-  channel: 'direct' | 'local' | 'outbox';
-  /** 接收方 ack（A2 落账即确认）；null = 投递失败已转滞留 */
+  /** rejected = 接收方永久拒收（cr-1553）——未落箱、不重试，发信方须修正 */
+  channel: 'direct' | 'local' | 'outbox' | 'rejected';
+  /** 接收方 ack（A2 落账即确认）；null = 投递失败已转滞留 / 永久拒收 */
   ack: { ack: string; fresh: boolean } | null;
+  /** 拒收原因（channel:'rejected' 时在场——发信方修正指引随 message） */
+  reason?: string;
 }
 
 export interface PostOfficeOptions {
@@ -83,6 +101,8 @@ export class PostOffice {
   private readonly pool = new Map<string, IpcClient>();
   private ensureHook: ((target: RouteTarget) => void) | undefined;
   private server: IpcServer | null = null;
+  /** flush 失败日志去重集（cr-1553）：requestId → 已记过；转投成功/死信出箱即清 */
+  private readonly flushWarned = new Set<string>();
   /** 宿主服务台（cr-1175：svc 帧通道受理面——HostServiceDesk（ac-host-rows）
    *  经 boot 装配注入；未注入 = svc 帧 W 日志即弃（纯信封形态） */
   private desk: ServiceDeskLike | null = null;
@@ -198,7 +218,12 @@ export class PostOffice {
           channel: inst.transportHint.startsWith(LOCAL_PREFIX) ? 'local' : 'direct',
           ack,
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof PermanentDeliveryError) {
+          // 永久拒收（cr-1553）：不落箱、不拉起——重投结果恒同，发信方须修正。
+          out.push({ to: inst.to, channel: 'rejected', ack: null, reason: err.message });
+          continue;
+        }
         // 直投失败（端点死/连接断）→ 摘除陈旧可达项 + 落箱 + 按需拉起（at-least-once）。
         // cr-648：此前只落箱不摘可达项也不触发拉起——壳死但宿主不知情时，
         // 陈旧 transportHint 让之后每一封信都静默进箱、无人重拉（「消息发出去
@@ -222,6 +247,10 @@ export class PostOffice {
    * cr-885：转投失败摘陈旧可达项（与 dispatch 直投失败同语义——hint 连
    * 不上即端点已死，不摘则后续 flush 恒撞死 pipe 且不触发按需拉起）；
    * 失败记诊断日志（此前全静默——滞留现场只能盘上物证反推）。
+   * cr-1553：① 接收方永久拒收（PermanentDeliveryError）→ 出箱不重投
+   * （历史滞留的死信在本面自然收敛——无需人工清箱）；② 瞬态失败留箱
+   * 不变，但日志按 requestId 去重——每拍同一封重投失败只记首条，通道
+   * 恢复后的新一轮失败再记（此前每拍一条，2s 节拍 × N 封 = 刷屏）。
    */
   async flushOutbox(): Promise<Array<{ entry: OutboxEntry; ack: { ack: string; fresh: boolean } }>> {
     const delivered: Array<{ entry: OutboxEntry; ack: { ack: string; fresh: boolean } }> = [];
@@ -230,10 +259,23 @@ export class PostOffice {
         const ack = await this.deliverVia(transportHint, entry.envelope);
         this.outbox.remove(entry.seq, entry.envelope.requestId);
         delivered.push({ entry, ack });
+        this.flushWarned.delete(entry.envelope.requestId);
       } catch (err) {
+        const message = String(err instanceof Error ? err.message : err);
+        if (err instanceof PermanentDeliveryError) {
+          this.outbox.remove(entry.seq, entry.envelope.requestId);
+          this.onLog?.('W', 'outbox 死信出箱（' + entry.envelope.requestId + ' → ' + entry.envelope.to
+            + '，接收方永久拒收——已停止重投，发信方须修正）：' + message);
+          continue;
+        }
         if (!transportHint.startsWith(LOCAL_PREFIX)) this.reach.markGone(entry.envelope.to);
-        this.onLog?.('W', 'outbox 转投失败（' + entry.envelope.requestId + ' → ' + entry.envelope.to
-          + '，已摘可达项，留箱待通道恢复）：' + String(err instanceof Error ? err.message : err));
+        // 同 requestId 同原因只记首条（cr-1553）
+        if (!this.flushWarned.has(entry.envelope.requestId)) {
+          this.flushWarned.add(entry.envelope.requestId);
+          this.onLog?.('W', 'outbox 转投失败（' + entry.envelope.requestId + ' → ' + entry.envelope.to
+            + (transportHint.startsWith(LOCAL_PREFIX) ? '，local 端点可达项保留' : '，已摘可达项')
+            + '，留箱待通道恢复；同信后续失败不再重复记录）：' + message);
+        }
       }
     }
     // 不可达滞留目标补拉（cr-962 恢复面）：flush 此前只转投可达表命中项，
