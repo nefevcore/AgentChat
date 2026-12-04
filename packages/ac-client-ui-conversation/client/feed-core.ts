@@ -993,8 +993,13 @@ export function createFeedCore(
           // 次，历史行丢弃；正文吸收先行（历史值不回卷直播值）。
           if (m.role === 'event' && m.persistedMsgId && liveEventById.has(m.persistedMsgId)) {
             const live = liveEventById.get(m.persistedMsgId);
-            if (live && m.contextContent !== undefined && live.contextContent === undefined) {
-              const swapped = reviseMsg(dialogId, live.id, (x) => ({ ...x, contextContent: m.contextContent }));
+            // cr-1581：附件同吸收（注入卡图片面——历史行是附件唯一载体，同 contextContent）
+            if (live && ((m.contextContent !== undefined && live.contextContent === undefined) || (m.files !== undefined && live.files === undefined))) {
+              const swapped = reviseMsg(dialogId, live.id, (x) => ({
+                ...x,
+                ...(x.contextContent === undefined && m.contextContent !== undefined ? { contextContent: m.contextContent } : {}),
+                ...(x.files === undefined && m.files !== undefined ? { files: m.files } : {}),
+              }));
               if (swapped) liveEventById.set(m.persistedMsgId, swapped);
             }
             return false;

@@ -202,6 +202,32 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     expect(view.filter((r) => r.message_id === 'inj-blind')).toHaveLength(1);
   });
 
+  // cr-1581：注入行附件随注入卡透传（read_image 图片注入——前端直接渲染
+  // 图片）。此前 projectInject 只带正文/载荷，账本行已落盘的 attachments
+  // 在投影处丢失 → 注入卡恒为文字回执。inject 事件与带 run 键的 context
+  // 行两路同口径；无附件行不落空键（存量语义不变）。
+  it('cr-1581：注入行附件透传进 ViewRow（inject 事件 + 带 run 键的 context 行）', () => {
+    const uuid = 'conv-inject-att';
+    const dir = sessionDir(ROOT, AGENT, uuid);
+    fs.mkdirSync(dir, { recursive: true });
+    const att = [{ kind: 'image', ref: 'files/alpha/shot.png', mime: 'image/png' }];
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '看图', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-12-04T10:00:00.000Z', seq: 1 },
+      { type: 'inject', run: 'run-img', content: '已注入图片 shot.png', injectionId: 'inj-img', injectSource: 'image', label: '已注入图片 shot.png', attachments: att, ts: Date.parse('2026-12-04T10:00:05.000Z'), seq: 2 },
+      // 带 run 键的 context 行（同一注入事实的行形态）同口径
+      { type: 'context', source: 'image', content: '已注入图片 b.png', agent_id: AGENT, run: 'run-img', message_id: 'inj-ctx', attachments: att, timestamp: '2026-12-04T10:00:06.000Z', seq: 3 },
+      { type: 'context', source: 'skill', content: '技能正文', agent_id: AGENT, run: 'run-img', message_id: 'inj-skill', timestamp: '2026-12-04T10:00:07.000Z', seq: 4 },
+      { type: 'message', role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-img', message_id: 'a', timestamp: '2026-12-04T10:00:10.000Z', seq: 5 },
+      { type: 'run-end', run: 'run-img', finish: 'completed', ts: Date.parse('2026-12-04T10:00:11.000Z'), seq: 6 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const view = foldViewRecords(foldSession(ROOT, uuid), ROOT, uuid);
+    expect(view.find((r) => r.message_id === 'inj-img')?.attachments).toEqual(att);
+    expect(view.find((r) => r.message_id === 'inj-ctx')?.attachments).toEqual(att);
+    expect(view.find((r) => r.message_id === 'inj-skill')).toMatchObject({ role: 'context', source: 'skill' });
+    expect(view.find((r) => r.message_id === 'inj-skill')?.attachments).toBeUndefined();
+  });
+
   it('读方配平（D-3）：未闭合 run 投 partial 不回写', () => {
     seedV1();
     const dir = sessionDir(ROOT, AGENT, UUID);

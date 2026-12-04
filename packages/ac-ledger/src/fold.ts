@@ -322,6 +322,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       content: c.content,
       ...(c.label !== undefined ? { label: c.label } : c.source !== 'inject' && c.source !== 'event' ? { label: c.source } : {}),
       ...(c.payload !== undefined ? { payload: c.payload } : {}),
+      // cr-1581：附件随注入卡透传（read_image 图片注入——前端注入卡直接渲染图片）
+      ...(c.attachments !== undefined ? { attachments: c.attachments } : {}),
       bytes: c.content.length, // cr-1109:bytes 投影派生(与直播帧 content.length 定义恒等)——前端兜底链 parity 前提
       source: c.injectSource ?? (c.source !== 'event' && c.source !== 'inject' ? c.source : 'inject'),
       message_id: c.messageId,
@@ -340,6 +342,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         content: ev.content,
         ...(ev.label !== undefined ? { label: ev.label } : {}),
         ...(ev.payload !== undefined ? { payload: ev.payload } : {}),
+        ...(ev.attachments !== undefined ? { attachments: ev.attachments } : {}),
         bytes: ev.content.length, // cr-1109:bytes 投影派生
         source: ev.injectSource ?? 'inject',
         // cr-1579：事件成因词透传（刷新路径事件行判定 + 卡图标，与直播帧同形）

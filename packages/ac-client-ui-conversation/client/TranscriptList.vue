@@ -249,7 +249,14 @@ defineExpose({
           </div>
           <!-- 注入卡独立降级位（前后皆无 agent 轮可挂——会话仅机制行/失败
                run 收尾）：与挂轮卡同组件，占独立一行 -->
-          <InjectCardHost v-else-if="item.type === 'inject' && item.inject" :card="item.inject" degraded />
+          <InjectCardHost
+            v-else-if="item.type === 'inject' && item.inject"
+            :card="item.inject"
+            :agent-id="item.inject?.agent_id"
+            :conversation-id="conversationId"
+            degraded
+            @preview-file="(fp: string) => emit('preview-file', { filePath: fp, agentId: item.inject?.agent_id, conversationId })"
+          />
           <!-- data-item-key 透传组件根 .turn-item = reveal 定位锚（cr-230） -->
           <TurnDisplayItem
             v-else

@@ -12,9 +12,17 @@ export function isImageRef(...names: Array<string | undefined | null>): boolean 
 }
 
 /** workspace 文件原始字节直链（/api/workspace/raw 按 MIME 直回——
- *  图片 <img> 缩略图/预览共用；注意不是 /api/workspace/file[JSON+base64]） */
-export function filePreviewUrl(path: string): string {
-  return `/api/workspace/raw?path=${encodeURIComponent(path)}`;
+ *  图片 <img> 缩略图/预览共用；注意不是 /api/workspace/file[JSON+base64]）。
+ *  ctx 在场时随链携带读面上下文（cr-1581：数据根外的文件——会话挂载
+ *  工作区/Agent 专用空间——服务端按 agentId/conversationId 基准定位） */
+export function filePreviewUrl(
+  path: string,
+  ctx?: { agentId?: string; conversationId?: string },
+): string {
+  const parts = ['path=' + encodeURIComponent(path)];
+  if (ctx?.agentId) parts.push('agentId=' + encodeURIComponent(ctx.agentId));
+  if (ctx?.conversationId) parts.push('conversationId=' + encodeURIComponent(ctx.conversationId));
+  return '/api/workspace/raw?' + parts.join('&');
 }
 
 /**

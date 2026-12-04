@@ -1,7 +1,7 @@
 # 渲染契约(render-contract)——第三阶段分析稿
 
 > 性质:设计分析稿(待裁决项见 §六)——UI 如何从落盘事实取数投影,与回放契约彻底分面。
-> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1)· 前序:replay-contract.md(cr-1101~1108)。
+> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染)· 前序:replay-contract.md(cr-1101~1108)。
 > 读者:动 foldViewRecords / web-api / historyApi / feed 的人。
 
 ## 一、现状事实(2026-11-15 复核)
@@ -39,7 +39,8 @@ foldViewRecords 输出从裸 Record 升为显式判别联合(ProjectedStep 先�
 export type ViewRow =
   | { kind: 'message'; role: 'user'|'assistant'; content; agent_id?; run?; runMs?; seq?; steps?; partial?; turnId? }
   //   turnId（cr-1286 P4-1 增词，读侧派生不落盘）：轮身份键——run 承载行 = run、用户行 = message_id、活投影/盲区行 = run、机制行无键。前端 buildTurns 键控拆轮与渲染 key（useTurnDisplayItems）消费。
-  | { kind: 'inject-card'; source: string; content; label?; payload?; injectionId; bytes; agent_id; run?; requestId?; seq? }
+  | { kind: 'inject-card'; source: string; content; label?; payload?; attachments?; injectionId; bytes; agent_id; run?; requestId?; seq? }
+  //   attachments（cr-1581 增词，账本行附件透传不落盘）：注入卡行携带的附件引用——read_image 图片注入由前端通用注入卡直接渲染为图片。
   | { kind: 'event-sep'; content; message_id; timestamp; agent_id; requestId?; seq? }
   | { kind: 'error'; content; message_id; timestamp; agent_id; run?; seq? };
 ```
@@ -51,6 +52,7 @@ export type ViewRow =
   - **后端不做渲染裁决**:foldViewRecords 输出类型化数据行(role/source/label/payload/injectionId/bytes 派生——盘上事实 + 确定性派生,无 ViewKind 词)。后端四处判据(fold 三段 + face-shell 复制)全删,判断单点收敛前端。
   - **远期静态正名(方案 B,后续批)**:package.json `ac.sources`(cr-901 包即插件正脉)——宿主装配期静态可读、跨进程免疫、可进 catalog 生成投影;可反向给 replay 声明提供静态种子。需接宿主读行包元数据机制,独立管线不挡切片 A。
 - **bytes 投影派生**(content.length,与帧定义恒等)——零落盘。
+- **附件随注入卡行透传**(cr-1581):inject 事件 / 带 run 键 context 行的 `attachments` 原样进 ViewRow(盘上事实,LLM 回放已消费的同一份);直播帧不扩(瘦身纪律不变),前端经 cr-767 延迟重拉的权威行同锚吸收 `files`。
 - 落盘事实仍不掺 UI 语义:kind 住投影层(读时纯函数),合规。
 
 ### 2.2 resume/resume-degraded 收编(二期注册制的新解)

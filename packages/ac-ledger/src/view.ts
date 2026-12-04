@@ -57,7 +57,8 @@ export interface ViewRow {
    *  user 域行集），仅前端 'final' 徽标消费。 */
   delivered?: boolean | 'final';
   /** 多模态附件引用（cr-1278 发言行旁挂）：im 档 user 域发言行透传
-   *  （群图刷新后 chips 恢复）；chat 档主投影不带。 */
+   *  （群图刷新后 chips 恢复）；chat 档主投影不带。注入卡行（context）
+   *  随附件透传（cr-1581：read_image 图片注入——前端注入卡直接渲染图片）。 */
   attachments?: LedgerAttachment[];
   /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并
    *  消费下一次 run 消费 N 条排队信；仅 N≥2 投影）。读侧派生，不另落盘。 */

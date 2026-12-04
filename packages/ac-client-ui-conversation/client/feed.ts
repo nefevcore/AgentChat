@@ -262,6 +262,8 @@ function toInjectCard(m: ChatMessage): InjectCard {
     ...(m.agent_id ? { agent_id: m.agent_id } : {}),
     ...(m.payload !== undefined ? { payload: m.payload } : {}),
     ...(m.injectBytes !== undefined ? { bytes: m.injectBytes } : {}),
+    // cr-1581：注入附件随卡（read_image 图片注入——图片即注入体本体，直接渲染）
+    ...(m.files !== undefined ? { files: m.files } : {}),
     ...(m.anchor !== undefined ? { anchor: m.anchor } : {}),
     ...(m.runId !== undefined ? { runId: m.runId } : {}),
     ts: m.timestamp,

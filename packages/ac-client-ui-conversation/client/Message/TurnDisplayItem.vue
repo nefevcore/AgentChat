@@ -377,7 +377,14 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
       <div v-if="isExpanded" class="chain-body">
         <!-- 挂靠注入卡（afterStep=0 组）：链体展开才构建（与步链同款付费策略）——
              宿主按 kind 查 inject-card:view 席位（cr-765 #4 问答卡） -->
-        <InjectCardHost v-for="c in injectsByStep.get(0)" :key="c.key" :card="c" />
+        <InjectCardHost
+          v-for="c in injectsByStep.get(0)"
+          :key="c.key"
+          :card="c"
+          :agent-id="turn.agent_id"
+          :conversation-id="conversationId"
+          @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
+        />
         <template v-for="{ step, sIdx } in shownSteps" :key="stepKey(step, sIdx)">
           <!-- cr-1546 中间折叠：头窗末步之后、尾窗首步之前——sIdx === tailStart 的
                这一迭代先出按钮再出该步；收口后 hiddenStepCount=0 不渲染 -->
@@ -419,7 +426,14 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
           </template>
           <!-- 挂靠注入卡（afterStep={sIdx+1} 组）：注入时刻落在该步之后的
                mid-run 注入——原位还原落盘序（宿主分流同上） -->
-          <InjectCardHost v-for="c in injectsByStep.get(sIdx + 1)" :key="c.key" :card="c" />
+          <InjectCardHost
+            v-for="c in injectsByStep.get(sIdx + 1)"
+            :key="c.key"
+            :card="c"
+            :agent-id="turn.agent_id"
+            :conversation-id="conversationId"
+            @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
+          />
         </template>
       </div>
 

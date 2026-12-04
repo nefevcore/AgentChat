@@ -311,6 +311,8 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
       ...(r.origin !== undefined ? { origin: r.origin } : {}),
       ...(hasDataPlane ? { contextContent: r.content } : {}),
       ...(hasDataPlane && r.payload !== undefined ? { payload: r.payload } : {}),
+      // cr-1581：注入行附件透传（read_image 图片注入——投影行 attachments → 注入卡图片面）
+      ...(r.attachments?.length ? { attachments: r.attachments } : {}),
       ...(typeof r.bytes === 'number' ? { injectBytes: r.bytes } : {}),
       ...(r.anchor !== undefined ? { anchor: r.anchor } : {}),
       // cr-1112:kind 开放 string 后 as never 宽化退役——存储 source 决策词原样透传

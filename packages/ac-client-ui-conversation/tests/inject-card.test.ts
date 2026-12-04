@@ -318,3 +318,34 @@ describe('渲染契约切片 A（cr-1109：注册声明优先）', () => {
     }
   });
 });
+
+// cr-1581：注入附件随注入卡透传——read_image 注入的图片在会话流直接渲染为
+// 图片（此前注入卡恒为文字回执：账本行 attachments 在投影处丢失、卡片无附件面）。
+describe('cr-1581：注入附件随注入卡透传（read_image 图片注入直接渲染）', () => {
+  const ATT = [{ kind: 'image', ref: 'C:/data/files/alpha/shot.png', mime: 'image/png' }];
+
+  it('历史路径：context 行 attachments → 注入卡 files（图片即注入体本体）', () => {
+    const rows = [{
+      role: 'context', content: '已注入图片 shot.png（read_image 调用回执）', source: 'image', label: '已注入图片 shot.png',
+      agent_id: 'a', message_id: 'inj-img', timestamp: new Date(1000).toISOString(), seq: 1, attachments: ATT,
+    }];
+    const out = toHistoryMessages(rows as never, 'a~user');
+    expect(out[0].attachments).toEqual(ATT);
+    // 生产码同链：历史行 → ChatMessage（attachments → files）→ buildTurns 注入卡
+    const cm = historyRowToChatMessage(out[0] as never, { idPrefix: 'hist' });
+    expect(cm.files?.map((f) => f.text)).toEqual([ATT[0]!.ref]);
+    const turns = buildTurns([cm, stepMsg('s1', 2000)]);
+    const inj = turns.find((t) => t.steps.length > 0)?.injects?.[0];
+    expect(inj?.kind).toBe('image');
+    expect(inj?.files?.map((f) => f.text)).toEqual([ATT[0]!.ref]);
+    expect(inj?.content).toBe(rows[0].content);
+  });
+
+  it('无附件注入行不落 files 键（存量语义不变）', () => {
+    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: new Date(1000).toISOString(), seq: 1 }];
+    const out = toHistoryMessages(rows as never, 'a~user');
+    expect(out[0].attachments).toBeUndefined();
+    const turns = buildTurns([historyRowToChatMessage(out[0] as never), stepMsg('s1', 2000)]);
+    expect(turns.find((t) => t.steps.length > 0)?.injects?.[0]?.files).toBeUndefined();
+  });
+});

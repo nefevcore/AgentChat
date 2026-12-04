@@ -54,6 +54,9 @@ export interface InjectCard {
   payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' };
   /** 注入体字节数（cr-765 #5：直播行载入态 meta——content 缺席窗口期显示「载入中 · N KB」） */
   bytes?: number;
+  /** 注入携带的附件（cr-1581：read_image 图片注入——注入卡直接渲染图片；
+   *  直播行缺席，同锚吸收/刷新投影行在场） */
+  files?: FileAttachment[];
   /** 挂靠锚（cr-1132：投影层派生——时间线上最近 agent 发言行 message_id；
    *  窗口内按锚精确挂轮，锚被窗口边界切掉时挂下一 agent 轮头） */
   anchor?: string;
