@@ -1599,4 +1599,5 @@
 - 【cr-1578 2026-12-04 feat(conversation,webui): subagent 完成回执改投事件信封（origin:subagent）——账本落 context/event 行、前端渲染为事件分割行（与 job 回执同链：展开体=终稿全文，忙时 steer 并入在途 run）】
 - 【cr-1579 2026-12-04 fix(session,webui): cr-1578 补全——steer 忙路径的注入帧丢了 origin，导致 subagent 回执渲染成注入卡而非事件分割行（injectSource=stripped 成 origin 词、source 非 event 双缺口）】
 - 【cr-1580 2026-12-04 fix(llm,webui): 视觉能力元数据链两处断点——llm/probe-vision RPC 补注册（cr-696 旧树退役随 ac-web-api 丢失，前端调用面仍在且静默吞错 → 此后新发现模型不再自动标视觉，附件按 fail-closed 剥离 = 多模态模型「看不到图片」）+ llm/models 发现回写改合并保留 vision/hidden/manual（此前裸名整表覆盖）】
+- 【cr-1581 2026-12-04 feat(conversation,webui): read_image 注入图片在会话流直接渲染为图片——账本 inject 行附件经 fold projectInject 透传进 ViewRow、前端注入卡携带 files（缩略图直显 + 点击预览；同锚吸收补 files）】
 
