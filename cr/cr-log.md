@@ -1625,4 +1625,5 @@
 - 【cr-1604 2026-12-05 任务账 B8：timers 行「投递到判定会话」选项（action.to=reception + channel）——timer 唤醒经 inbound 服务面解析判定会话键（uuid + 判定 Agent）投 EventEnvelope（缺省 queue：判定 run 在跑时排队不注入）；委派账开卷 reception/delegations/<uuid>（§2.3 timer 委派账）；未配条目行为不变】
 - 【cr-1605 2026-12-05 任务账 B5：注意力面板——新前端行 ac-client-ui-tickets（aux 选区读 inbound/tickets 按 scope 列票，等人置顶 + 五态/轮次/不可续投标注；stop / retry 调同一 RPC 控面），webui 基座重生成 v6】
 - 【cr-1606 2026-12-05 任务账 G7：执行面边界补测试——worker run 的 runMeta 不含 inboundRequestId（dispatch 信封正向基线；WebUI 直聊 / timer 事件唤醒 / 同会话追问三种负例；壳侧成形点 + 宿主 stream-bridge 真链）】
+- 【cr-1607 2026-12-05 任务账 B7：事件源适配器纯库 ac-event-source（CI / 代码托管事件拉取 → InboundMessage + 游标持久化断点续拉 + 作者类型映射强度）】
 
