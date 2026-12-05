@@ -1624,4 +1624,5 @@
 - 【cr-1603 2026-12-05 任务账 B4：看护——行内策略模块 custody（循环 / 预算订阅帧面、停滞定时扫先 reconcile 再介入），介入三级 nudge → escalate → stop，介入记录 append-only 按 ticketId 键】
 - 【cr-1604 2026-12-05 任务账 B8：timers 行「投递到判定会话」选项（action.to=reception + channel）——timer 唤醒经 inbound 服务面解析判定会话键（uuid + 判定 Agent）投 EventEnvelope（缺省 queue：判定 run 在跑时排队不注入）；委派账开卷 reception/delegations/<uuid>（§2.3 timer 委派账）；未配条目行为不变】
 - 【cr-1605 2026-12-05 任务账 B5：注意力面板——新前端行 ac-client-ui-tickets（aux 选区读 inbound/tickets 按 scope 列票，等人置顶 + 五态/轮次/不可续投标注；stop / retry 调同一 RPC 控面），webui 基座重生成 v6】
+- 【cr-1606 2026-12-05 任务账 G7：执行面边界补测试——worker run 的 runMeta 不含 inboundRequestId（dispatch 信封正向基线；WebUI 直聊 / timer 事件唤醒 / 同会话追问三种负例；壳侧成形点 + 宿主 stream-bridge 真链）】
 
