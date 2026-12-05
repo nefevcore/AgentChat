@@ -1600,4 +1600,14 @@
 - 【cr-1579 2026-12-04 fix(session,webui): cr-1578 补全——steer 忙路径的注入帧丢了 origin，导致 subagent 回执渲染成注入卡而非事件分割行（injectSource=stripped 成 origin 词、source 非 event 双缺口）】
 - 【cr-1580 2026-12-04 fix(llm,webui): 视觉能力元数据链两处断点——llm/probe-vision RPC 补注册（cr-696 旧树退役随 ac-web-api 丢失，前端调用面仍在且静默吞错 → 此后新发现模型不再自动标视觉，附件按 fail-closed 剥离 = 多模态模型「看不到图片」）+ llm/models 发现回写改合并保留 vision/hidden/manual（此前裸名整表覆盖）】
 - 【cr-1581 2026-12-04 feat(conversation,webui): read_image 注入图片在会话流直接渲染为图片——账本 inject 行附件经 fold projectInject 透传进 ViewRow、前端注入卡携带 files（缩略图直显 + 点击预览；同锚吸收补 files）】
+- 【cr-1582 2026-12-04 superagent-architecture §四.3 任务账定稿：Ticket → conversations 两层 N:M，五态状态机（等人降为 blockers 事实、取消为单转移），mandate / strength 不入账（授权归通道配置 / 会话快照 / 消息）；缺口表与映射点同步】
+- 【cr-1583 2026-12-04 superagent-architecture §四.3 任务账对照现码修订：派活为 N:M 的边（dispatches[] 取代 conversations[]）、结算单点求值（open 态并入 dispatch）、铸账时点=三闸后、取消的真实边界、blocker 归属与 FIFO 答复、scope 可见域；I3/P3/速查/G0/映射点同步】
+- 【cr-1584 2026-12-04 superagent-architecture 对照现码深度复审：判定/任务账/取消/看护四处纠偏并补三条不变量】
+- 【cr-1585 2026-12-04 superagent-architecture 拆分：架构档压至决策层，实现细节下潜 superagent-tasks-plan】
+- 【cr-1586 2026-12-04 fix(inbound): QQ 入站消息致宿主崩溃根修——settingLayers 读取器 Agent 层依赖 ctx.agents.settingsOf/get 而宿主 AgentsEditService 无此面（cr-1561 回归：首条消息 TypeError）+ onInbound 异步异常未接成 unhandledRejection 宿主退出；修 = 宿主 agents 行补 get 契约面 + unit 改由读取器自合成（纯函数 settingsOf）+ 入站入口 .catch 边界】
+- 【cr-1587 2026-12-04 技能 load_skill 同 run 多次加载重复注入：before-step 每步按 pending 全量重拼（a→a+b），已驻留注入的技能重复在场——改增量注入（__injected__ 记已注入名，只拼新增）】
+- 【cr-1588 2026-12-04 账本行补落账时刻 appendedAt——读面按落账序渲染（排队消息展示序与落账序一致）】
+- 【cr-1589 2026-12-05 账本时刻键统一：轨迹行 ts→timestamp 改名 + timestamp ISO→epoch ms（时刻只剩一词一型）】
+- 【cr-1590 2026-12-05 账本时刻键一次性迁移脚本：appendedAt→deliveredAt / ts→timestamp / ISO→ms（dry-run + 备份 + 幂等）】
+- 【cr-1591 2026-12-05 账本时刻词汇统一实施计划文档（ledger-time-key-unification-plan）——cr-1588 收口 / cr-1589 统一 / cr-1590 迁移三批分派】
 
