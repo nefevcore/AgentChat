@@ -1,6 +1,6 @@
 {
- "scannedHead": "31e738b840bfa8f93c757bf5df41119cf967f10d",
- "generatedAt": "2026-12-05T03:25:55.317Z",
+ "scannedHead": "91f3ea2327e975bd4e5bf29d9f9b535ca7d5331f",
+ "generatedAt": "2026-12-05T03:58:15.450Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8994,6 +8994,23 @@
     "sha": "715d4093a60da3737a87051df6973c5b754a8637",
     "date": "2026-12-05",
     "subject": "feat(inbound,host-rows): dispatch→会话链契约落地（cr-1597）"
+   },
+   {
+    "sha": "7ac4c8c5e1152276677e5b4b6ba39b554d4e0921",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1597）"
+   }
+  ],
+  "1598": [
+   {
+    "sha": "91f3ea2327e975bd4e5bf29d9f9b535ca7d5331f",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1598）"
+   },
+   {
+    "sha": "e1f897563eb077e134d760fae4a4673b023a2c7c",
+    "date": "2026-12-05",
+    "subject": "feat(inbound): cr-1598 任务账 B0——ac-ticket-core 纯库（Ticket / TicketTable：register 铸新·续投 / observe / run-started 绑定 / run-settled 结算 / interaction 归属 / reconcile 补结局 / settle / cancel、五态结算单点、forScope 投影、chainPending 派生、toJSON·fromJSON；零 cordis 依赖，51 用例）"
    }
   ]
  }
