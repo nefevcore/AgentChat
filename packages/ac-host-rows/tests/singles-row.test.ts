@@ -471,21 +471,22 @@ describe('cr-1100 快照分居：旧位搬空 + 通配不再误收', () => {
 
 describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
   const REG_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000001';
-  it('session.register 落 meta（origin/participants/system）；幂等不覆盖', async () => {
+  it('session.register 落 meta（origin/participants/system/channel）；幂等不覆盖', async () => {
     const h = boot(true);
     const out = await h.register({
-      id: REG_SID, agentId: 'beta', origin: 'agent:alpha',
+      id: REG_SID, agentId: 'beta', origin: 'agent:alpha', channel: 'qq@847A5B',
       participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题',
     }) as { ok: boolean; result?: { registered?: boolean; origin?: string } };
     expect(out.ok).toBe(true);
     expect(out.result?.origin).toBe('agent:alpha');
     const meta = JSON.parse(fs.readFileSync(metaFile(REG_SID), 'utf-8')) as Record<string, unknown>;
-    expect(meta).toMatchObject({ id: REG_SID, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题' });
-    // 幂等：二次登记（不同 system）不覆盖首见固化
-    await h.register({ id: REG_SID, agentId: 'beta', origin: 'agent:gamma', system: '后写的' });
+    expect(meta).toMatchObject({ id: REG_SID, agentId: 'beta', origin: 'agent:alpha', channel: 'qq@847A5B', participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题' });
+    // 幂等：二次登记（不同 system / channel）不覆盖首见固化
+    await h.register({ id: REG_SID, agentId: 'beta', origin: 'agent:gamma', channel: 'qq@other', system: '后写的' });
     const again = JSON.parse(fs.readFileSync(metaFile(REG_SID), 'utf-8')) as Record<string, unknown>;
     expect(again.origin).toBe('agent:alpha');
     expect(again.system).toBe('你是本次任务的执行者');
+    expect(again.channel).toBe('qq@847A5B');
   });
 
   it('origin 非 agent: 前缀 fail-loud；非 uuid id 拒收', async () => {
@@ -615,6 +616,49 @@ describe('cr-1534 用户会话判据（账本头名册——uuid 键三态同形
     expect(readReg().entries[TASK_SID]?.origin).toBe('agent:gamma');
   });
 });
+describe('cr-1596 契约 C3/C4：channel 登记、身份字段保全与存量兼容', () => {
+  const CH_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000031';
+  const metaOf = (id: string): Record<string, unknown> => JSON.parse(fs.readFileSync(metaFile(id), 'utf-8')) as Record<string, unknown>;
+
+  it('channel 缺席不落键（subagent 路径零改动）；空串 / 非字符串视同缺席', async () => {
+    const h = boot(true);
+    const bare = await h.register({ id: sidOf('ch-bare'), agentId: 'alpha', origin: 'agent:parent', participants: ['parent', 'alpha'] });
+    expect((bare as { ok: boolean }).ok).toBe(true);
+    expect(metaOf(sidOf('ch-bare'))).not.toHaveProperty('channel');
+    await h.register({ id: sidOf('ch-empty'), agentId: 'alpha', origin: 'agent:parent', channel: '' });
+    expect(metaOf(sidOf('ch-empty'))).not.toHaveProperty('channel');
+    await h.register({ id: sidOf('ch-bad'), agentId: 'alpha', origin: 'agent:parent', channel: 42 });
+    expect(metaOf(sidOf('ch-bad'))).not.toHaveProperty('channel');
+  });
+
+  it('title.set / singles/update / singles/archive 重建 meta 保留 channel（cr-1534 同款防线——丢 channel 即丢通道权限入口）', async () => {
+    seedLedger(CH_SID, [{ agent_id: 'alpha', content: '任务' }], ['alpha', 'admin']);
+    const h = boot(true);
+    await h.register({ id: CH_SID, agentId: 'alpha', origin: 'agent:admin', channel: 'qq@847A5B', participants: ['admin', 'alpha'] });
+    await h.send(titleRequest(CH_SID, '后生成标题'));
+    expect(metaOf(CH_SID).channel).toBe('qq@847A5B');
+    await h.handlers.get('singles/update')!({ id: CH_SID, title: '改名' });
+    expect(metaOf(CH_SID).channel).toBe('qq@847A5B');
+    await h.handlers.get('singles/archive')!({ id: CH_SID });
+    expect(metaOf(CH_SID)).toMatchObject({ status: 'archived', origin: 'agent:admin', channel: 'qq@847A5B' });
+  });
+
+  it('存量兼容：旧条目（origin 借通道位、无 channel）首见固化——重复登记带双字段不覆盖不补写；分向按 agent: 前缀不受影响', async () => {
+    seedLedger(CH_SID, [{ agent_id: 'alpha', content: '存量任务' }], ['alpha', 'qq']);
+    const h = boot(true);
+    await h.register({ id: CH_SID, agentId: 'alpha', origin: 'agent:qq', participants: ['alpha'] });
+    const again = await h.register({ id: CH_SID, agentId: 'alpha', origin: 'agent:admin', channel: 'qq@847A5B' }) as { ok: boolean; result?: { origin?: string } };
+    expect(again.result?.origin).toBe('agent:qq'); // 回执 = 现状（首见固化）
+    expect(metaOf(CH_SID)).toMatchObject({ origin: 'agent:qq' });
+    expect(metaOf(CH_SID)).not.toHaveProperty('channel');
+    // 清单分向判据 = 'agent:' 前缀（非通道位字面）：缺省不列，任务视图（all=true）可见
+    const def = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(def.singles.map((s) => s.id)).not.toContain(CH_SID);
+    const all = await h.handlers.get('singles/list')!({ all: true }) as { singles: Array<{ id: string }> };
+    expect(all.singles.map((s) => s.id)).toContain(CH_SID);
+  });
+});
+
 describe('cr-1120 会话键词汇锁（对桶键 / 子Agent 键不进 singles 清单）', () => {
   it('agents 域对桶键（a~b / 群成员流 gid~member）与 sub_ 键 → 不进 list 也不进注册表', async () => {
     // agent⇄agent 对桶 + 群成员流 + 子Agent 编排会话：同住 agents 域 sessions/，

@@ -74,7 +74,7 @@ interface Harness { ctx: Context; svc: InboundService; adapter: FakeAdapter; po:
 /** 合法低权判定 Agent（§5.1：行集不含工作类工具） */
 const RECEPTION_ROWS = { include: ['host-face-client'] };
 
-async function boot(over: Record<string, unknown> = {}): Promise<Harness> {
+async function boot(over: Record<string, unknown> = {}, regs?: Array<Record<string, unknown>>): Promise<Harness> {
   // 判定 Agent 须存在且低权（cr-1408 低权校验 fail-loud）
   writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
   const adapter = new FakeAdapter();
@@ -83,7 +83,11 @@ async function boot(over: Record<string, unknown> = {}): Promise<Harness> {
   const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
   const f2 = ctx.plugin(class extends InboundService {
     constructor(c: Context) {
-      super(c, { dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter } });
+      super(c, {
+        dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
+        // 宿主服务台桩：session.register 载荷直投捕获（dispatch new 登记面断言用）
+        ...(regs !== undefined ? { desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } } } : {}),
+      });
     }
   });
   await Promise.all([f1, f2]);
@@ -319,6 +323,9 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
       expect(regs).toHaveLength(1);
       expect(regs[0].agentId).toBe('worker');
       expect(regs[0].id).toBe(out.conversationId);
+      // 契约 C4（cr-1596）双字段：origin = 判定 Agent（不再借通道位 'agent:qq'）；channel = 通道@用户
+      expect(regs[0].origin).toBe('agent:admin');
+      expect(regs[0].channel).toBe('qq@u1');
       const env = po.dispatched[0] as { to: string; uuid: string; payload: Record<string, unknown> };
       expect(env.to).toBe('worker');
       expect(env.uuid).toBe(out.conversationId);
@@ -723,6 +730,40 @@ describe('cr-1413 自审修复：多通道隔离 / 被动窗口 / 计数回收',
     } finally { await h.dispose(); }
   });
 });
+describe('cr-1596 dispatch→会话链契约（C1 会话先在 / C4 双字段）', () => {
+  it('C1：continue 缺显式目的地 conversationId → 拒，且零副作用（不登记配对、不投递）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 50));
+      h.po.dispatched.length = 0;
+      const before = h.svc.status().length;
+      for (const bad of ['', '   ', undefined as unknown as string]) {
+        const res = await h.svc.dispatchContinue({ inboundRequestId: 'qqb-m-1', conversationId: bad, text: 'x', delivery: 'queue' });
+        expect(res.ok).toBe(false);
+        expect(res.error).toContain('C1');
+      }
+      expect(h.svc.status()).toHaveLength(before);
+      expect(h.po.dispatched).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('C4：无用户身份的来源（openid 缺席）→ channel 只给 channelId（事件源词形）', async () => {
+    const regs: Array<Record<string, unknown>> = [];
+    const h = await boot({}, regs);
+    try {
+      // 白名单按 from.name 命中（allowFrom=['u1']），openid 缺席 → 来源三元组 openid=''
+      h.adapter.onMessage!(MSG({ from: { id: '', name: 'u1' } }));
+      await new Promise((r) => setTimeout(r, 50));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x' });
+      expect(res.ok).toBe(true);
+      expect(regs).toHaveLength(1);
+      expect(regs[0].origin).toBe('agent:admin');
+      expect(regs[0].channel).toBe('qq');
+    } finally { await h.dispose(); }
+  });
+});
+
 describe('cr-1414 自审修复：uuid 会话的目标推断', () => {
   it('dispatch new 开出的 uuid 会话可被 continue 追加（此前恒拒）', async () => {
     const regs: Array<Record<string, unknown>> = [];

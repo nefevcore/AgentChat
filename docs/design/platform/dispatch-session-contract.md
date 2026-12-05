@@ -1,7 +1,7 @@
 # dispatch→会话链契约（dispatch-session-contract）
 
 > 性质：域深设计——dispatch（判定分派）到 conversation（目标会话）之间会话生命周期的显式契约：铸造、登记身份、配对时序。ticket 不入本档（剥离 ticket 契约仍成立）；引用方见 §七。
-> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）。
+> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）；cr-1597 2026-12-05 落地批落地。
 > 读者：动 dispatch 执行体 / session.register / 配对表的人；评估「会话从哪来、归谁、经哪条通道」的人。
 
 ## 〇、一句话
@@ -55,13 +55,13 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 
 | 契约 | 现码 | 状态 |
 |---|---|---|
-| C1 | `dispatchNew` L2252 uuid 先于 L2291 投递 | 实现层已满足；对桶缺省未对 dispatch 显式禁用（收紧项） |
-| C2 | `ac-envelope-core/src/issue.ts` L28；三处同模式 | 满足 |
-| C3 | `ac-host-rows/singles-row` L575 幂等首见固化 | 满足；channel 字段未持久化（落地项） |
-| C4 | `ac-inbound-row/service.ts` L2261 `origin: agent:<channelId>`（借通道位）；无 channel 字段 | **待落地** |
-| C5 | L2272 配对登记先于 L2291 投递；meta.inboundRequestId 透传 | 满足 |
+| C1 | `dispatchNew` 铸 uuid 后、`dispatchContinue` 入口断言 `isExplicitConversationId`——缺席即拒（不登记配对、不投递） | 满足（cr-1597 收紧） |
+| C2 | `ac-envelope-core` `issueConversationId`；三处同模式 | 满足 |
+| C3 | `ac-host-rows/singles-row` `session.register` 幂等首见固化；channel 随 `identityFieldsOf` 在 title.set / update / archive 重建时保全 | 满足（cr-1597 落地） |
+| C4 | `dispatchNew` 登记载荷 `origin: agent:<receptionAgentId>` + `channel`（`channelWordOf`：`<channelId>@<openid>`，openid 缺席只给 channelId） | 满足（cr-1597 落地） |
+| C5 | 配对登记先于投递；`meta.inboundRequestId` 透传 | 满足 |
 
-## 六、落地批（未做，代码改动清单）
+## 六、代码映射点（落地批 cr-1597）
 
 | 改动 | 落点 |
 |---|---|
@@ -71,7 +71,7 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 | C1 收紧：dispatch 路径断言 conversationId 显式在场 | dispatchNew / dispatchContinue |
 | 测试：双字段登记 / 存量兼容 / 身份字段保全 | 两行定向 vitest |
 
-不依赖 ticket，可与 tickets-plan B0 / B1 并行；两处均为宿主侧装载行，生效需 restart_host。
+不依赖 ticket；两处均为宿主侧装载行，生效需 restart_host（cr-1597 已落地并重启生效）。
 
 ## 七、引用方
 
@@ -79,4 +79,4 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 - [inbound-channel-plan.md](inbound-channel-plan.md) §5.3（dispatch 工具行）
 - 将来：B9 timer 落点、G8 事件源（channel 词形复用）
 
-> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）。
+> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）；cr-1597 落地批落地（dispatchNew 双字段 / session.register 持久化 channel / C1 断言 / 身份字段保全）。

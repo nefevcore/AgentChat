@@ -267,6 +267,26 @@ function agentOfConversation(dataRoot: string, conversationId: string): string |
   return null;
 }
 
+/**
+ * 契约 C4 channel 词形（cr-1596 dispatch-session-contract §四）：
+ * '<channelId>@<openid>'——经哪条通道、代表哪个远程用户开立；无用户身份的
+ * 来源（事件源）只给 channelId。
+ */
+function channelWordOf(source: SourceTriple): string {
+  return source.openid === '' ? source.channel : source.channel + '@' + source.openid;
+}
+
+/**
+ * 契约 C1 会话先在（cr-1596 §二）：dispatch 任何形态投递前 conversationId 显式
+ * 在场——接收侧的对桶缺省（ac-conversation：conversationId ?? pairKey(sender,
+ * agentId)）对 dispatch 禁用：判定者代用户派活 = 代理投递，必须显式目的地。
+ * 缺席 = 拒（不登记配对、不投递）。
+ */
+function isExplicitConversationId(id: unknown): id is string {
+  return typeof id === 'string' && id.trim() !== '';
+}
+const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch 禁用）';
+
 export class InboundService extends Service {
   static inject = ['config'];
 
@@ -2082,6 +2102,10 @@ export class InboundService extends Service {
     /** 投递方式（cr-1542）：steer 并入活跃 pending / queue 排队独立轮 */
     delivery: 'steer' | 'queue';
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    // 契约 C1（cr-1596）：目的地显式在场——对桶缺省对 dispatch 禁用（先于一切副作用）
+    if (!isExplicitConversationId(input.conversationId)) {
+      return { ok: false, error: 'dispatch continue ' + C1_MISSING_CONVERSATION };
+    }
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId + '（可能已过期）' };
     const rt = this.runtimes.get(origin.source.channel);
@@ -2158,9 +2182,11 @@ export class InboundService extends Service {
   /**
    * dispatch new/pair 形态（§5.3）：向既有端点开新 uuid 会话并投首信。
    * 宿主侧等价链（spawnToTarget 在壳内，宿主不可达）：铸 uuid →
-   * session.register（宿主受理面，origin='agent:<判定者>'=任务会话）→ 投递
-   * 带 meta.inboundRequestId。新会话的 ask 走「无人」路径（origin 非 viewer），
-   * 由 durable-interaction/opened 订阅转发到 IM。
+   * session.register（宿主受理面，origin='agent:<判定者>'=任务会话、channel=
+   * '<channelId>@<openid>'）→ 配对登记 → 投递带 meta.inboundRequestId。事务序
+   * 与双字段词形见 dispatch-session-contract.md（cr-1596 C1/C4）。新会话的
+   * ask 走「无人」路径（origin 非 viewer），由 durable-interaction/opened
+   * 订阅转发到 IM。
    */
   async dispatchNew(input: {
     inboundRequestId: string;
@@ -2250,6 +2276,11 @@ export class InboundService extends Service {
     const outputLimit = input.outputLimit ?? tpl?.outputLimit;
 
     const uuid = issueConversationId();
+    // 契约 C1（cr-1596）：铸会话是事务序第一步（铸 → 登记 → 配对 → 投递）——
+    // 登记前断言会话键在场：契约由检查保证，不靠行序巧合
+    if (!isExplicitConversationId(uuid)) {
+      return { ok: false, error: 'dispatch new 铸会话失败——' + C1_MISSING_CONVERSATION };
+    }
     // 新会话登记（宿主受理面；无 desk = 降级跳过清单面，会话本身照常）
     if (this.desk !== undefined) {
       try {
@@ -2258,7 +2289,12 @@ export class InboundService extends Service {
           reqId: 'inbound-reg-' + issueRequestId(),
           payload: {
             id: uuid, agentId: targetAgent,
-            origin: 'agent:' + origin.source.channel,
+            // 契约 C4（cr-1596）双字段：origin = 实际执行判定的代理 Agent（与
+            // subagent 路径同词形，不再借通道 id）；channel = 经哪条通道、代表
+            // 哪个远程用户开立（通道权限处理的预留入口）。存量 agent:<channelId>
+            // 条目首见固化不迁移；消费面按 'agent:' 前缀判断，不受影响。
+            origin: 'agent:' + rt.cfg.receptionAgentId,
+            channel: channelWordOf(origin.source),
             participants: [targetAgent],
             // cr-1448 工作区挂靠（singles/create 同形链）；模板缺省同链
             ...(workspaceId !== undefined ? { workspaceId } : {}),

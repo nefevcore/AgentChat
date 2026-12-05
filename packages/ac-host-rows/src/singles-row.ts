@@ -55,6 +55,8 @@ export interface SinglesHostRowOptions {
  *   · system：per-session system 覆写（cr-1363 用户裁决：target 形态不铸
  *     身份，故无身份可写——覆写落会话元信息，run 装配时替换 CALLER 前缀，
  *     PERSONA 段静音）。user 路径不写。
+ *   · channel：经哪条通道、代表哪个远程用户开立（'<channelId>@<openid>'，契约
+ *     C4 cr-1596）——仅通道分派（inbound dispatch new）登记；缺席 = 非通道来源。
  */
 export interface SingleMeta {
   id: string;
@@ -70,6 +72,9 @@ export interface SingleMeta {
   participants?: string[];
   /** per-session system 覆写（仅 session.register 落——target 形态专用） */
   system?: string;
+  /** 经哪条通道、代表哪个远程用户开立（契约 C4 cr-1596）：'<channelId>@<openid>'；
+   *  无用户身份的事件源只给 channelId。仅 session.register 落，缺席 = 非通道来源 */
+  channel?: string;
 }
 
 /** 对外视图（前端 SingleSession 形状） */
@@ -129,10 +134,11 @@ function readMeta(dataRoot: string, id: string): SingleMeta | null {
     status: m.status === 'archived' ? 'archived' : 'active',
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : new Date(0).toISOString(),
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : new Date(0).toISOString(),
-    // cr-1368 B4：三新字段窄化（非空串 / 非法词形一律视同缺席，不抛）
+    // cr-1368 B4 登记面字段窄化（非空串 / 非法词形一律视同缺席，不抛；cr-1596 增 channel）
     ...(typeof m.origin === 'string' && (m.origin === 'user' || m.origin.startsWith('agent:')) ? { origin: m.origin as SingleMeta['origin'] } : {}),
     ...(Array.isArray(m.participants) && m.participants.every((p) => typeof p === 'string') ? { participants: m.participants as string[] } : {}),
     ...(typeof m.system === 'string' && m.system !== '' ? { system: m.system } : {}),
+    ...(typeof m.channel === 'string' && m.channel !== '' ? { channel: m.channel } : {}),
   };
 }
 
@@ -146,14 +152,16 @@ function writeMeta(dataRoot: string, meta: SingleMeta): void {
   fs.renameSync(tmp, file);
 }
 
-/** 登记面三字段（cr-1368 B4：origin 分向 / participants / system 覆写）——meta 重建
- *  时随既有档带上（title.set / update / archive 同源；view 不携带它们，重建只看
- *  view 会顺手丢掉——丢 origin 即任务会话被当用户会话收编，cr-1534） */
-function identityFieldsOf(meta: SingleMeta | null): Pick<SingleMeta, 'origin' | 'participants' | 'system'> {
+/** 登记面身份字段（cr-1368 B4：origin 分向 / participants / system 覆写；cr-1596：
+ *  channel）——meta 重建时随既有档带上（title.set / update / archive 同源；view 不
+ *  携带它们，重建只看 view 会顺手丢掉——丢身份字段即任务会话被当用户会话收编
+ *  〔丢 origin 收编进用户清单，cr-1534；丢 channel 丢通道权限入口，契约 C3〕） */
+function identityFieldsOf(meta: SingleMeta | null): Pick<SingleMeta, 'origin' | 'participants' | 'system' | 'channel'> {
   return {
     ...(meta?.origin !== undefined ? { origin: meta.origin } : {}),
     ...(meta?.participants !== undefined ? { participants: meta.participants } : {}),
     ...(meta?.system !== undefined ? { system: meta.system } : {}),
+    ...(meta?.channel !== undefined ? { channel: meta.channel } : {}),
   };
 }
 
@@ -556,7 +564,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             status: 'active',
             createdAt: before.createdAt,
             updatedAt: new Date().toISOString(),
-            // cr-1368 B4：重建 meta 时保留登记面三字段（title.set 不得顺手丢掉
+            // cr-1368 B4：重建 meta 时保留登记面身份字段（title.set 不得顺手丢掉
             // 会话身份——origin 分向与 system 覆写都靠它们）
             ...identityFieldsOf(existing),
           });
@@ -571,6 +579,8 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // meta/sessions/<uuid>.json——B 不能写 A 的 sessions/ 域（D4 单写者约束），
       // 故元信息由发起方经宿主受理面落盘（同 title.set 服务帧先例）。
       // 幂等：已登记（origin 在场）即返回现状，不覆盖（首见固化）。
+      // 契约 C3 登记即入册（cr-1596 dispatch-session-contract）：会话身份
+      //（origin / participants / workspace / channel）在登记时定，重复登记不补写。
       if (options.desk !== undefined) {
         options.desk.register('session.register', async (payloadRaw: unknown) => {
           const p = obj(payloadRaw);
@@ -588,6 +598,9 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             : undefined;
           // system 窄化（同 title 请求口径）：非空字符串或缺席
           const system = typeof p.system === 'string' && p.system !== '' ? p.system : undefined;
+          // 契约 C4（cr-1596）：channel = '<channelId>@<openid>'（通道分派登记）——
+          // 可缺席（subagent 路径 / 存量调用方不带）；首见固化与 origin 同判
+          const channel = optStr(p.channel);
           const existing = readMeta(dataRoot, id);
           if (existing?.origin !== undefined) {
             // 首见固化：重复登记（换代壳重投/并发）返回现状，不覆盖
@@ -609,6 +622,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             origin,
             ...(participants !== undefined ? { participants } : {}),
             ...(system !== undefined ? { system } : {}),
+            ...(channel !== undefined ? { channel } : {}),
           });
           // 注册即入册（清单立即可见）；账本未落时 size=0——首信到达后指纹复验回源
           const e = buildEntry(dataRoot, id, conv());
@@ -736,7 +750,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           status: before.status,
           createdAt: before.createdAt,
           updatedAt: now,
-          // 登记面三字段随重建保留（cr-1534：与 title.set 同款——此前 update /
+          // 登记面字段随重建保留（cr-1534：与 title.set 同款——此前 update /
           // archive 重建会顺手丢掉 origin，任务会话丢 origin 即被当用户会话收编）
           ...identityFieldsOf(existing),
         };
