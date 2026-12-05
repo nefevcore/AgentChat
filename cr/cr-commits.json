@@ -1,6 +1,6 @@
 {
- "scannedHead": "a6f3297f2824ba84a414139e4351fb95a5b59129",
- "generatedAt": "2026-12-03T15:59:04.726Z",
+ "scannedHead": "31e738b840bfa8f93c757bf5df41119cf967f10d",
+ "generatedAt": "2026-12-05T03:25:55.317Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3667,6 +3667,11 @@
     "sha": "f2d89cd245887881d71a6ac15a4c8cd590750512",
     "date": "2026-10-25",
     "subject": "refactor(cutover): cr-696 ◐c 旧树退役批——ac-client-ui-* 31 包迁出 preview/packages + A 类 24 包删除 + 类型墓碑 + cordis.yml/ac-app 退役"
+   },
+   {
+    "sha": "c054cc4ff4cd1c7089d9abf156e9202c9a8562dd",
+    "date": "2026-12-04",
+    "subject": "fix(llm,webui): cr-1580 视觉能力元数据链断点——llm/probe-vision 补注册（cr-696 旧树退役丢失的死链：新发现模型不再自动标视觉 → 附件在适配层被 fail-closed 剥离）+ llm/models 发现回写合并保留 vision/hidden/manual + probeVision 鉴权头走 authHeaders 单源"
    }
   ],
   "697": [
@@ -3779,11 +3784,28 @@
     "subject": "feat(repo): cr-705~800 批量落地——重组收尾、subagent 全链、会话并行化、run-status UI"
    }
   ],
+  "711": [
+   {
+    "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
+    "date": "2026-12-04",
+    "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
+   },
+   {
+    "sha": "baa637a0cbe032b2e5a93b48b790dedf36f405c8",
+    "date": "2026-12-04",
+    "subject": "fix(conversation,subagent): cr-1576 同壳任务完成回执断链——sender=自身致 replyTargetOf 自回环返 null，postReply 永不调用、completion 标记永不上信，发起会话零回执（completed/error 皆然）"
+   }
+  ],
   "712": [
    {
     "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
     "date": "2026-12-03",
     "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
+   },
+   {
+    "sha": "baa637a0cbe032b2e5a93b48b790dedf36f405c8",
+    "date": "2026-12-04",
+    "subject": "fix(conversation,subagent): cr-1576 同壳任务完成回执断链——sender=自身致 replyTargetOf 自回环返 null，postReply 永不调用、completion 标记永不上信，发起会话零回执（completed/error 皆然）"
    }
   ],
   "726": [
@@ -4663,6 +4685,16 @@
     "sha": "b45eef7618d1de6af7630d26d7f34d0ca6a800c5",
     "date": "2026-11-12",
     "subject": "docs(platform): cr-1038 super-agent 大计划成文——对标 OpenAI Dots 与 DeepSeek dsh/dsh-superagent-prototype 的差距研究收敛为八线分批路线（P0 底稿固化 sandbox/research 两份入库解 gap-backlog §五.8 挂账 → P1 按 source 降档安全前置〔gap-backlog §A.1，seam 现成〕 → P2 compaction 会话压缩硬前提〔ac-compaction-core + epoch 语义〕 → P3-P6 cr-835 域层 B1-B4 既定序 → P7 体验线 E1 渐进披露/E2 PTY 持久 shell/E3 plan mode）；§二底座已覆盖八项勿重复建设（Worker 层/异步全双工/KV-cache 纪律/事件溯源账本/审批链路等）；§四 Dots 差异五项标有意取舍，Spaces 形态共享产物空间为唯一真空白进开放裁决；批次表按 cr-1026 两层验收（测试标准过程门 + 验证目标目的态）；不动底层（信封路由/状态机/编排零改动）；cr check 六锁全绿"
+   },
+   {
+    "sha": "c1ba734ddda40b7f11c1927c72689a4d67ec00a7",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账攒批 (cr-1592~1596 + cr-1038 drop)"
+   },
+   {
+    "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
+    "date": "2026-12-05",
+    "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
    }
   ],
   "1039": [
@@ -7186,6 +7218,11 @@
     "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
     "date": "2026-11-28",
     "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   },
+   {
+    "sha": "baa637a0cbe032b2e5a93b48b790dedf36f405c8",
+    "date": "2026-12-04",
+    "subject": "fix(conversation,subagent): cr-1576 同壳任务完成回执断链——sender=自身致 replyTargetOf 自回环返 null，postReply 永不调用、completion 标记永不上信，发起会话零回执（completed/error 皆然）"
    }
   ],
   "1398": [
@@ -8433,6 +8470,11 @@
     "sha": "b5b02f1a4f7dc84482fea747be9e11bf3ee5272e",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1562 群成员流 LLM 回放补说话人标注。壳侧 foldLlmReplay 把非 viewer 发言行投成裸 {role:'user'}（steer 注入同）——cr-1543 合并消费 + cr-1560 queue 裁决后一个 run 一次看 k 条群消息成主路，k 条匿名 user 轮易张冠李戴。载体裁决：LlmMessage.name 不能用（provider 侧是工具名语义——Gemini functionResponse.name、OpenAI 多数模型忽略），说话人进 content 前缀。归位回放投影层（账本行落裸正文，IM/轨迹视图不受影响）：FoldLlmOptions.speakerOf 钩子（fold 不认识群，调用方按会话语义决定；缺席=零漂移）+ ac-core-utils 两个新词法 memberStreamGroupOf（成员流键判定，键面不可辨问名册；GroupShim.isMemberStream 收口同单源）/ groupSpeakerLabelOf（[成员 <id>] / [用户]）。只标 speech 行：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。范围仅群成员流（1v1 对桶「对面说的」在 user 位无歧义，标了是噪声）。零新依赖（ac-ledger → ac-core-utils 既有）。验证：core-utils/ledger/group-shim 定向 33 文件、fold.test、全量 unit 534 文件 4246 例、integration 99/99、typecheck/check:deps/定向 eslint/cr-git check 全绿。"
+   },
+   {
+    "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
+    "date": "2026-12-04",
+    "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
    }
   ],
   "1544": [
@@ -8670,6 +8712,11 @@
     "sha": "3f81cc17a660c883be87b12143747122bd198664",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1564（ISSUE-46 路径不存在纠偏提示，done）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "37187aef76ea051d209792767861fe62394c10cf",
+    "date": "2026-12-05",
+    "subject": "docs(cr): 台账登记（cr-1564 追加、cr-1583~1591）"
    }
   ],
   "1565": [
@@ -8701,6 +8748,35 @@
     "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
     "date": "2026-12-03",
     "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
+   },
+   {
+    "sha": "b8adfd4f197725e4bf2ea782da54c43cb3663967",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1567（Token 用量面板拖动根修 + 原生 SVG 重绘，done）/ cr-1570（用量面板信息架构重排：负载热力图 + 模型份额折线，done）+ cr-1571~1575 迭代条目 + cr-commits 投影同步"
+   }
+  ],
+  "1568": [
+   {
+    "sha": "59c81cddffb86adeb3442045bc37f4f4668f62b9",
+    "date": "2026-12-04",
+    "subject": "docs(platform): cr-1568/cr-1569 superagent 双计划归档，重写为 superagent-architecture.md 域深设计"
+   },
+   {
+    "sha": "9e0ecc714a26d7abd9cc3f509071ed16585b2acb",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1568 / cr-1569 / cr-1576 登记与 meta"
+   }
+  ],
+  "1569": [
+   {
+    "sha": "59c81cddffb86adeb3442045bc37f4f4668f62b9",
+    "date": "2026-12-04",
+    "subject": "docs(platform): cr-1568/cr-1569 superagent 双计划归档，重写为 superagent-architecture.md 域深设计"
+   },
+   {
+    "sha": "9e0ecc714a26d7abd9cc3f509071ed16585b2acb",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1568 / cr-1569 / cr-1576 登记与 meta"
    }
   ],
   "1570": [
@@ -8708,6 +8784,11 @@
     "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
     "date": "2026-12-03",
     "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
+   },
+   {
+    "sha": "b8adfd4f197725e4bf2ea782da54c43cb3663967",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1567（Token 用量面板拖动根修 + 原生 SVG 重绘，done）/ cr-1570（用量面板信息架构重排：负载热力图 + 模型份额折线，done）+ cr-1571~1575 迭代条目 + cr-commits 投影同步"
    }
   ],
   "1571": [
@@ -8715,6 +8796,204 @@
     "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
     "date": "2026-12-03",
     "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
+   },
+   {
+    "sha": "b8adfd4f197725e4bf2ea782da54c43cb3663967",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1567（Token 用量面板拖动根修 + 原生 SVG 重绘，done）/ cr-1570（用量面板信息架构重排：负载热力图 + 模型份额折线，done）+ cr-1571~1575 迭代条目 + cr-commits 投影同步"
+   }
+  ],
+  "1576": [
+   {
+    "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
+    "date": "2026-12-04",
+    "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
+   },
+   {
+    "sha": "9e0ecc714a26d7abd9cc3f509071ed16585b2acb",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1568 / cr-1569 / cr-1576 登记与 meta"
+   },
+   {
+    "sha": "baa637a0cbe032b2e5a93b48b790dedf36f405c8",
+    "date": "2026-12-04",
+    "subject": "fix(conversation,subagent): cr-1576 同壳任务完成回执断链——sender=自身致 replyTargetOf 自回环返 null，postReply 永不调用、completion 标记永不上信，发起会话零回执（completed/error 皆然）"
+   }
+  ],
+  "1577": [
+   {
+    "sha": "a5002a13757f7bb814d9f8ca93ac98d738a1c0fc",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1577 / cr-1578 登记与 meta"
+   },
+   {
+    "sha": "c7cb6fb120f7009ad5411f53579843e8615f29fc",
+    "date": "2026-12-04",
+    "subject": "fix(run-code): cr-1577 零参子调用崩壳——tools.x() 的 args=undefined 过桥，validateInvoke 同步抛错且桥接监听器无兜底 → uncaughtException 整壳退出"
+   }
+  ],
+  "1578": [
+   {
+    "sha": "a5002a13757f7bb814d9f8ca93ac98d738a1c0fc",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1577 / cr-1578 登记与 meta"
+   },
+   {
+    "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
+    "date": "2026-12-04",
+    "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
+   }
+  ],
+  "1579": [
+   {
+    "sha": "393ee5bb0e4e3de4e436db921bbf9be5514cd865",
+    "date": "2026-12-04",
+    "subject": "docs(cr): cr-1579 补活体验证——账本行 injectSource=event + origin=subagent（修复前后对照）"
+   },
+   {
+    "sha": "3305a847c42766ed71869d13339dd33dd3f14110",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1579 登记与 meta"
+   },
+   {
+    "sha": "5d516e135432d3a39d5b48c462035e847d2adf76",
+    "date": "2026-12-04",
+    "subject": "fix(session,webui): cr-1579 subagent 回执渲染成注入卡——事件行词汇断裂（injectSource 塞了 origin 词、source 非 event、origin 全程丢失）"
+   }
+  ],
+  "1580": [
+   {
+    "sha": "737e72630ebc82cc06e17fcbc9215a6296abda91",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1580 登记与 meta"
+   },
+   {
+    "sha": "c054cc4ff4cd1c7089d9abf156e9202c9a8562dd",
+    "date": "2026-12-04",
+    "subject": "fix(llm,webui): cr-1580 视觉能力元数据链断点——llm/probe-vision 补注册（cr-696 旧树退役丢失的死链：新发现模型不再自动标视觉 → 附件在适配层被 fail-closed 剥离）+ llm/models 发现回写合并保留 vision/hidden/manual + probeVision 鉴权头走 authHeaders 单源"
+   }
+  ],
+  "1581": [
+   {
+    "sha": "4c4dfefd7d23343e672943e4ab9802bd1fd843d4",
+    "date": "2026-12-04",
+    "subject": "chore(cr): 台账——cr-1581 登记与 meta"
+   },
+   {
+    "sha": "4314f0961b5bd18f3292c1cebe674332742c7e5e",
+    "date": "2026-12-04",
+    "subject": "feat(conversation,webui): cr-1581 read_image 注入图片直接渲染为图片——注入卡携带附件（账本 projectInject 透传 attachments 进 ViewRow + 前端注入卡 files：缩略图直显/点击预览、同锚吸收补 files、直链带读面上下文）"
+   }
+  ],
+  "1583": [
+   {
+    "sha": "37187aef76ea051d209792767861fe62394c10cf",
+    "date": "2026-12-05",
+    "subject": "docs(cr): 台账登记（cr-1564 追加、cr-1583~1591）"
+   },
+   {
+    "sha": "fca0c3be1de75632e87b19cd28dcf6d8216511f6",
+    "date": "2026-12-05",
+    "subject": "docs(superagent): 架构档重写与拆分 + 任务域实施计划（cr-1583~1585）"
+   }
+  ],
+  "1584": [
+   {
+    "sha": "fca0c3be1de75632e87b19cd28dcf6d8216511f6",
+    "date": "2026-12-05",
+    "subject": "docs(superagent): 架构档重写与拆分 + 任务域实施计划（cr-1583~1585）"
+   }
+  ],
+  "1585": [
+   {
+    "sha": "fca0c3be1de75632e87b19cd28dcf6d8216511f6",
+    "date": "2026-12-05",
+    "subject": "docs(superagent): 架构档重写与拆分 + 任务域实施计划（cr-1583~1585）"
+   }
+  ],
+  "1586": [
+   {
+    "sha": "a4fa1fc236890c6750e57bbe6a3c8f1a897a2212",
+    "date": "2026-12-05",
+    "subject": "fix(inbound): QQ 入站消息致宿主崩溃根修（cr-1586）"
+   }
+  ],
+  "1587": [
+   {
+    "sha": "93a2086de1dcba87e78c42fe6bf55de0ae2bfd67",
+    "date": "2026-12-05",
+    "subject": "fix(skill): load_skill 同 run 多次加载重复注入（cr-1587）"
+   }
+  ],
+  "1589": [
+   {
+    "sha": "dc6f043b18589e7c042abf4356ec361da99711a4",
+    "date": "2026-12-05",
+    "subject": "refactor(ledger): host-rows 边界转换与文档收尾（cr-1589）"
+   },
+   {
+    "sha": "57274a0d5581dfd1891d528d26bdff50696e92a0",
+    "date": "2026-12-05",
+    "subject": "refactor(ledger): 账本时刻键统一为 timestamp(ms)（cr-1589）"
+   }
+  ],
+  "1590": [
+   {
+    "sha": "a0c329bc4728e710abdbdc78b3e3561ccb2aa094",
+    "date": "2026-12-05",
+    "subject": "feat(ledger): 一次性迁移脚本 migrate-ledger-time-keys（cr-1590）"
+   }
+  ],
+  "1592": [
+   {
+    "sha": "c1ba734ddda40b7f11c1927c72689a4d67ec00a7",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账攒批 (cr-1592~1596 + cr-1038 drop)"
+   },
+   {
+    "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
+    "date": "2026-12-05",
+    "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   }
+  ],
+  "1593": [
+   {
+    "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
+    "date": "2026-12-05",
+    "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   }
+  ],
+  "1594": [
+   {
+    "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
+    "date": "2026-12-05",
+    "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   }
+  ],
+  "1595": [
+   {
+    "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
+    "date": "2026-12-05",
+    "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   }
+  ],
+  "1596": [
+   {
+    "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
+    "date": "2026-12-05",
+    "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   }
+  ],
+  "1597": [
+   {
+    "sha": "31e738b840bfa8f93c757bf5df41119cf967f10d",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1597）"
+   },
+   {
+    "sha": "715d4093a60da3737a87051df6973c5b754a8637",
+    "date": "2026-12-05",
+    "subject": "feat(inbound,host-rows): dispatch→会话链契约落地（cr-1597）"
    }
   ]
  }
