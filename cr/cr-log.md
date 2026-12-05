@@ -1615,4 +1615,5 @@
 - 【cr-1594 2026-12-05 superagent 设计图解页：任务账归 reception 的 HTML 幻灯片（配图说明 + 三档链接），新增 docs/design/platform/superagent-architecture.html】
 - 【cr-1595 2026-12-05 命名统一：ac-task-core → ac-ticket-core（task 与调度单元撞名），持久化 / RPC / 开关 / 计划档文件名随实体名 ticket 对齐】
 - 【cr-1596 2026-12-05 dispatch→会话链契约化：立独立小档 dispatch-session-contract（C1-C5 + origin/channel 双字段裁决——origin 改 agent:<receptionAgentId>，增 channel:<channelId>@<openid> 预留通道权限入口），修 inbound §5.3 三处漂移】
+- 【cr-1597 2026-12-05 dispatch→会话链契约落地批（cr-1596 §六）：dispatchNew origin 改 agent:<receptionAgentId> + 登记载荷增 channel:<channelId>@<openid>；session.register 持久化 channel；SingleMeta 增字段 + identityFieldsOf 保全；C1 收紧（dispatch 投递前 conversationId 显式在场）】
 
