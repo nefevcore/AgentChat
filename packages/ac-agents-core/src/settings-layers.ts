@@ -18,6 +18,8 @@
 // settings-layers.md。
 // ============================================================
 
+import { settingsOf } from './config.ts';
+
 /** 候选：层名（归因文案——veto / 诊断直出）+ 该层读到的原值（undefined = 本层无值） */
 export interface SettingCandidate {
   layer: string;
@@ -80,16 +82,19 @@ export interface SettingReader {
   globalUnit(unit: string): unknown;
   /** 全局层点路径值（settings.<a>.<b>——与 ConfigService.get 点路径同语义） */
   globalPath(path: string): unknown;
-  /** 单元合成（全局层 ∪ Agent 层——ctx.agents.settingsOf 口径，宿主服务与壳垫片同形；非对象单元值 → undefined） */
+  /** 单元合成（全局层 ∪ Agent 层——纯函数 settingsOf：全局层打底、Agent 层覆盖；非对象单元值 → undefined） */
   unit(unit: string): Record<string, unknown> | undefined;
   /** 标准候选链：会话键（sessionKey 给定且有会话键时）> Agent 单元键 > 全局单元键 */
   chain(unit: string, key: string, opts?: ChainOptions): SettingCandidate[];
 }
 
-/** ctx.agents 消费面（主线 AgentsService 与壳 AgentsShim 同形） */
+/**
+ * ctx.agents 消费面——只要求 get：宿主 AgentsEditService 与壳 AgentsShim 的
+ * 同形交集。cr-1586：此前还要求 settingsOf，而宿主编辑面没有该方法——
+ * 读取器在宿主进程里取 Agent 层即 TypeError（首条 QQ 消息掀翻宿主）。
+ */
 interface AgentsFace {
   get(id: string): { settings?: Record<string, unknown> } | undefined;
-  settingsOf(id: string, name?: string): unknown;
 }
 
 /** ctx.config 消费面（ac-config ConfigService） */
@@ -137,8 +142,12 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
       (acc, part) => (acc !== null && typeof acc === 'object' && !Array.isArray(acc) ? (acc as Record<string, unknown>)[part] : undefined),
       globalSettings(),
     );
+  // 各层原值由本读取器自取再合成——不经服务 settingsOf 口（cr-1586：宿主
+  // agents 面无该方法；与壳 AgentsShim.settingsOf 具名分支同一纯函数，语义同）
   const unit = (unitName: string): Record<string, unknown> | undefined =>
-    recordOf(scope.agentId !== undefined ? agents()?.settingsOf(scope.agentId, unitName) : undefined);
+    recordOf(scope.agentId !== undefined
+      ? settingsOf(globalSettings(), agents()?.get(scope.agentId)?.settings, unitName)
+      : undefined);
   /** 标准候选链（层名全仓同形——veto 归因文案单源） */
   const chain = (unitName: string, key: string, opts: ChainOptions = {}): SettingCandidate[] => {
     const out: SettingCandidate[] = [];

@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
 import { makeAgentsHostRow, AgentsEditService, TEMPLATE_DIR } from '../src/index.ts';
+import { settingLayers } from 'ac-agents-core';
 
 const ROOT = path.join('sandbox', 'test-host-agents-' + process.pid);
 beforeEach(() => { fs.rmSync(ROOT, { recursive: true, force: true }); fs.mkdirSync(ROOT, { recursive: true }); });
@@ -19,6 +20,7 @@ async function boot(templatesDir: string | null = TEMPLATE_DIR) {
   const fiber = ctx.plugin(makeAgentsHostRow({ dataRoot: ROOT, ...(templatesDir !== null ? { templatesDir } : {}) }));
   await fiber;
   return {
+    ctx,
     agents: (ctx as unknown as { agents: AgentsEditService }).agents,
     async dispose() { await fiber.dispose(); },
   };
@@ -46,6 +48,30 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       // 路径穿越 fail-loud
       expect(() => h.agents.saveAgent({ id: '../evil', model: 'm' })).toThrow();
       expect(() => h.agents.getAgent('../evil')).toThrow();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('cr-1586 get 契约面：设置读取器在宿主 agents 面上取 Agent 层（此前缺此方法 → 宿主进程内 TypeError）', async () => {
+    const h = await boot(null);
+    try {
+      h.agents.saveAgent({ id: 'alpha', model: 'mock', settings: { inbound: { enabled: false }, timers: { timezone: 'Agent TZ' } } });
+      // 契约面镜像：get ≡ getAgent；未知 id = undefined（无 Agent 层）；词法闸同源
+      expect(h.agents.get('alpha')).toEqual(h.agents.getAgent('alpha'));
+      expect(h.agents.get('ghost')).toBeUndefined();
+      expect(() => h.agents.get('../evil')).toThrow();
+      // 读取器联调：settingLayers 经 ctx.get('agents') 取到的就是本服务——
+      // 宿主进程里 Agent 层读面（agentUnit / unit / chain）必须不抛且合成正确
+      const r = settingLayers(h.ctx, { agentId: 'alpha' });
+      expect(r.agentUnit('inbound')).toEqual({ enabled: false });
+      expect(r.unit('inbound')).toEqual({ enabled: false });
+      expect(r.unit('absent')).toBeUndefined();
+      expect(settingLayers(h.ctx, { agentId: 'ghost' }).unit('inbound')).toBeUndefined();
+      expect(r.chain('timers', 'timezone')).toEqual([
+        { layer: 'Agent 设置（agents/alpha/timers.json）', value: 'Agent TZ' },
+        { layer: '全局 config（config.json settings.timers.timezone）', value: undefined },
+      ]);
     } finally {
       await h.dispose();
     }

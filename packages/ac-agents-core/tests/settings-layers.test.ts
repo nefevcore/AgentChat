@@ -1,7 +1,7 @@
 // ============================================================
 // ac-agents-core/tests/settings-layers.test.ts —— 设置分层解析单源（cr-1561）
 //   · pickLayered：首见合法值 / 非法跳层 / 缺省归因 / falsy 合法值
-//   · settingLayers：四层读面 + 服务缺席降级 + chain 层名同形
+//   · settingLayers：四层读面 + 服务缺席降级 + chain 层名同形 + 宿主面形态（仅 get，cr-1586）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { pickLayered, settingLayers, recordOf, DEFAULT_LAYER, type SettingEnv } from '../src/settings-layers.ts';
@@ -48,9 +48,9 @@ describe('settingLayers', () => {
   function envOf(services: Record<string, unknown>): SettingEnv {
     return { get: (name: string) => services[name] };
   }
+  /** 宿主 AgentsEditService / 壳 AgentsShim 的同形交集：只有 get（cr-1586） */
   const agents = {
     get: (id: string) => (id === 'a' ? { id, settings: { timers: { timezone: 'Agent TZ' }, persona: 'text-shape' } } : undefined),
-    settingsOf: (id: string, name?: string) => ({ via: 'settingsOf', id, name }),
   };
   const config = { get: (key: string) => (key === 'settings' ? { timers: { timezone: 'Global TZ', holidays: ['1-1'] } } : key === 'settings.timers.timezone' ? 'Global TZ' : undefined) };
   const conv = { effective: (cid: string) => (cid === 'u~a' ? { approval: 'deny' } : {}) };
@@ -61,11 +61,11 @@ describe('settingLayers', () => {
     expect(r.agentUnit('timers')).toEqual({ timezone: 'Agent TZ' });
     expect(r.globalUnit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
     expect(r.globalPath('timers.timezone')).toBe('Global TZ');
-    expect(r.unit('timers')).toEqual({ via: 'settingsOf', id: 'a', name: 'timers' });
+    expect(r.unit('timers')).toEqual({ timezone: 'Agent TZ', holidays: ['1-1'] }); // 全局打底 + Agent 覆盖
   });
 
   it('unit：非对象单元值（旧 string 形状 persona）→ undefined（对象守卫内置）；recordOf 词汇', () => {
-    const r = settingLayers(envOf({ agents: { ...agents, settingsOf: () => 'text-shape' } }), { agentId: 'a' });
+    const r = settingLayers(envOf({ agents }), { agentId: 'a' });
     expect(r.unit('persona')).toBeUndefined();
     expect(recordOf({ a: 1 })).toEqual({ a: 1 });
     expect(recordOf([1])).toBeUndefined();
@@ -87,11 +87,19 @@ describe('settingLayers', () => {
     expect(r.chain('timers', 'timezone').map((c) => c.layer)).toEqual(['Agent 设置（agents/?/timers.json）', '全局 config（config.json settings.timers.timezone）']);
   });
 
-  it('无 agentId 时 unit 不走 settingsOf（宿主直调面：无身份 = 无 Agent 层）', () => {
+  it('无 agentId 时无 Agent 层（宿主直调面：无身份 = 不读 agents 面）', () => {
     const r = settingLayers(envOf({ agents, config }), { conversationId: 'u~a' });
     expect(r.unit('timers')).toBeUndefined();
     expect(r.agentUnit('timers')).toBeUndefined();
     expect(r.globalUnit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
+  });
+
+  it('cr-1586 宿主面形态（仅 get、无 settingsOf）：Agent 层读面不抛；合成按在场层——仅全局 / 仅 Agent / 两层皆空 → undefined', () => {
+    expect(settingLayers(envOf({ config }), { agentId: 'a' }).unit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
+    expect(settingLayers(envOf({ agents }), { agentId: 'a' }).unit('timers')).toEqual({ timezone: 'Agent TZ' });
+    expect(settingLayers(envOf({}), { agentId: 'a' }).unit('timers')).toBeUndefined();
+    expect(settingLayers(envOf({ agents }), { agentId: 'ghost' }).unit('timers')).toBeUndefined(); // 未知 id = 无 Agent 层
+    expect(settingLayers(envOf({ agents }), { agentId: 'a' }).chain('timers', 'timezone')[0]).toEqual({ layer: 'Agent 设置（agents/a/timers.json）', value: 'Agent TZ' });
   });
 
   it('chain：会话层仅 sessionKey 给定且有会话键时出现；层名同形', () => {

@@ -116,6 +116,15 @@ export class AgentsEditService extends Service {
     return readAgentConfig(this.dataRoot, id) !== null;
   }
 
+  /**
+   * 读身份（主线 ctx.agents.get 契约面——设置读取器 settingLayers 的 Agent 层
+   * 消费口，宿主行经 ctx.agents 取 settings 即走这里）。cr-1586 补：缺此方法
+   * 宿主进程里取 Agent 层直接 TypeError——与 has 的 cr-567 同款漏补。
+   */
+  get(id: string): AgentConfig | undefined {
+    return this.getAgent(id);
+  }
+
   /** 全部身份 id（有目录即算——config 损坏也列出供诊断） */
   agentIds(): string[] {
     return listAgentIds(this.dataRoot);

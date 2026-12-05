@@ -1,7 +1,7 @@
 # 设置分层解析（settings-layers）
 
 > 性质：域深设计——「会话 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
-> 状态：现行 · cr-1561 2026-12-03
+> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）
 > 读者：要读任何一层设置（approval / timezone / archive 预算 / 行单元配置…）的消费方作者；新增设置键或新设置消费点前读。
 
 ## 一、设计目标
@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 会话 | `meta/conv-settings/<cid>.json`（conv-settings 域；**扁平字符串键，与单元键不同名**——approval ↔ permission-gate.onAsk） | `convSettings.effective(cid)`（无人桶恒 `{}`，cr-1083） | 有会话键且给了 `sessionKey` |
 | 会话快照 | `sessions/<uuid>/session.json` 的 approval（子任务 / 入向任务会话固化发起会话意愿，cr-1393 / cr-1495） | `conversation.readSessionSnapshot(uuid)`——消费方软取（仅 approval 一键、按 `origin` 分流、subagent 臂未设即终局 ask——不入读取器） | `origin` ∈ {subagent, inbound} |
-| Agent 差异层 | `agents/<id>/<unit>.json` 单元文件 | `ctx.agents.get(id).settings[unit]`（主线注册表 / 壳 `readAgentConfig` 同形） | 有 `agentId`（无身份 = 无 Agent 层，与主线 `settingsOf` 同语义） |
+| Agent 差异层 | `agents/<id>/<unit>.json` 单元文件 | `ctx.agents.get(id).settings[unit]`（宿主 `AgentsEditService.get` / 壳 `AgentsShim.get` 同形——agents 面唯一要求，cr-1586） | 有 `agentId`（无身份 / 未知 id = 无 Agent 层） |
 | 全局层 | `config.json` 顶层 `settings` 域 | `ctx.config.get('settings')` | 恒在（config 行缺席 = 该层空） |
 | 缺省 | 行 options / 行内常量 | 消费方自持 | —— |
 
@@ -27,7 +27,7 @@
 | 语义 | 口 | 适用 |
 |---|---|---|
 | 标量键首见合法值 | `pickLayered(reader.chain(unit, key, { sessionKey }), accept?, 缺省, 缺省层名?)` | approval.onAsk / timezone / archive 档键 / inbound.enabled——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值天然回落） |
-| 单元对象合成 | `reader.unit(unit)`（= `settingsOf` 口径：全局层打底、Agent 层覆盖，deepMerge） | 行单元配置（shell-tools / memory / skill / mcp…）——逐字段校验回落缺省由消费方自持 |
+| 单元对象合成 | `reader.unit(unit)`（纯函数 `settingsOf(global, agent, unit)`：全局层打底、Agent 层覆盖，deepMerge——各层原值由读取器自取，不经服务 `settingsOf` 口） | 行单元配置（shell-tools / memory / skill / mcp…）——逐字段校验回落缺省由消费方自持 |
 
 `pickLayered` 规则：按特异性自外向内取首个 `accept` 非 undefined 的候选；`accept` 缺省 = 非 undefined 即合法（0 / false / '' 是合法值，不按 falsy 判）；全不命中回落缺省并归因到缺省层名。**各层值域不同时（会话四档 / 持久层三值），归一放候选构造处，不放 accept**——否则归一需要知道层，又回到手写链。
 
@@ -41,7 +41,7 @@
 | `agentUnit(unit)` | Agent 差异层原值（归因需要分层时用） | 无 agentId / 单元缺席 → undefined |
 | `globalUnit(unit)` | 全局层单元原值 | config 缺席 / settings 非对象 → undefined |
 | `globalPath(path)` | 全局层点路径值（与 `ConfigService.get` 点路径同语义，中途非对象 → undefined） | 同上 |
-| `unit(unit)` | 合成单元（`ctx.agents.settingsOf` 口径）；非对象单元值 → undefined（对象守卫内置） | 无 agentId → undefined |
+| `unit(unit)` | 合成单元（纯函数 `settingsOf`：全局层打底、Agent 层覆盖）；非对象单元值 → undefined（对象守卫内置） | 无 agentId → undefined；agents 面缺席 / 未知 id → 仅全局层 |
 | `chain(unit, key, { sessionKey? })` | 标准候选序列（层名同形） | 各层空即候选值 undefined |
 
 `recordOf(v)`：对象守卫词汇（普通对象原样，其余 → undefined）——消费方持原值层（`agentUnit` / `globalUnit`）时用。
@@ -61,6 +61,7 @@
 |---|---|
 | `packages/ac-agents-core/src/settings-layers.ts` | 词汇 + `pickLayered` + `settingLayers` + `recordOf`；单测 `tests/settings-layers.test.ts` |
 | `packages/ac-shell-rows/src/shims.ts` `AgentsShim.settingsOf` | cr-1561 补全局层（读 `ctx.config`——shell.yml 恒装 config 行）：壳侧 `settingsOf` 消费方与主线同形；此前恒 undefined（cr-1290 事故背景） |
+| `packages/ac-host-rows/src/agents-row.ts` `AgentsEditService.get` | 宿主 agents 面的 Agent 层消费口（cr-1586 补——与 `has` 同为主线契约面镜像；此前读取器假定宿主面有 `settingsOf`，宿主进程内取 Agent 层即 TypeError）；`agents-row.test.ts` 以读取器联调锁定 |
 
 已迁移消费点（cr-1561）：
 
@@ -75,9 +76,9 @@
 
 ## 六、反模式与已知债
 
-**反模式**（发现即改）：消费方手写 `ctx.get('convSettings' | 'agents' | 'config', false) as …` 取数样板；全局层另开读口（直读 config.json / 自读 `config.get('settings')`——壳垫片已含全局层，绕读失去理由）；各层值域不同的归一放进 accept；用 `settingsOf` 合成值做 Agent 层归因（主线合成含全局层——归因会错层，用 `agentUnit`）。
+**反模式**（发现即改）：消费方手写 `ctx.get('convSettings' | 'agents' | 'config', false) as …` 取数样板；全局层另开读口（直读 config.json / 自读 `config.get('settings')`——壳垫片已含全局层，绕读失去理由）；各层值域不同的归一放进 accept；用 `settingsOf` 合成值做 Agent 层归因（主线合成含全局层——归因会错层，用 `agentUnit`）；读取器消费面假定某进程没有的服务方法（`agents` 槽在宿主 / 壳是两个实现——契约面只取同形交集，并以宿主行测试联调锁定，cr-1586）。
 
-**已知债**：主线 `AgentsService.settingsOf(id, name)`（恒返回对象——`d ?? {}`）与纯函数 `settingsOf(global, agent, unit)`（原值透传，两层皆空 → undefined）是两份实现，`deepMerge` 亦两份（`ac-config-merge` 跳过 undefined / `ac-agents-core/config.ts` 内联版不跳）——并源前勿单改其一语义（冻结坑守卫测试 `packages/ac-agents/tests/settings-of.test.ts` 锁主线形状）。
+**已知债**：主线 `AgentsService.settingsOf(id, name)`（恒返回对象——`d ?? {}`）与纯函数 `settingsOf(global, agent, unit)`（原值透传，两层皆空 → undefined）是两份实现，`deepMerge` 亦两份（`ac-config-merge` 跳过 undefined / `ac-agents-core/config.ts` 内联版不跳）——并源前勿单改其一语义（冻结坑守卫测试 `packages/ac-agents/tests/settings-of.test.ts` 锁主线形状）。读取器 `unit()` 自 cr-1586 起只走纯函数——并源不再牵动读取器。
 
 ## 七、裁决记录
 
@@ -87,3 +88,4 @@
 | 壳垫片补全局层 = 行为变更（修 bug） | 主线契约「全局默认层 ∪ Agent 差异层」（M24 A1）；permission-gate 注释「两侧同效」是目标；`shell-tools` 的 `ShellToolsSettings` 注释早已写「全局默认层 ∪ Agent 差异层」但壳侧从未生效 |
 | 两层链不必套 pickLayered | 直白优先——`??` 一行可读时不引入候选数组 |
 | 会话快照臂不入读取器 | 仅 approval 一键 + 按 origin 分流 + subagent 终局语义——通用化无第二消费方 |
+| 读取器 Agent 层只要求 `ctx.agents.get`，`unit()` 由读取器自合成（cr-1586） | `agents` 槽的宿主实现（`AgentsEditService`）与壳垫片（`AgentsShim`）唯一同形面是 `get`；依赖 `settingsOf` 等于假定主线 `AgentsService` 仍在位——宿主内 TypeError → 入口未接 → unhandledRejection → 宿主进程退出 |
