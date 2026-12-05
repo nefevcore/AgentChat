@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assembleSessionView, historyView } from '../src/view.ts';
+import { foldLlmReplay, foldSession } from '../src/fold.ts';
 import { LedgerWriter, sessionDir } from '../src/writer.ts';
 
 const ROOT = path.join('sandbox', 'test-ledger-view-' + process.pid);
@@ -20,7 +21,7 @@ const BIG = { blob: 'y'.repeat(10 * 1024) };
 /** 种一个会话：agent 域终稿行（run 键）+ journal（含超长步） */
 async function seed(conv: string): Promise<void> {
   const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-  await w.deliver({ role: 'agent', content: '终稿', agent_id: 'alpha', requestId: 'rq-1', uuid: conv, run: 'run-1', timestamp: '2026-11-09T10:00:00.000Z' });
+  await w.deliver({ role: 'agent', content: '终稿', agent_id: 'alpha', requestId: 'rq-1', uuid: conv, run: 'run-1', timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
   const journalFile = path.join(sessionDir(ROOT, 'alpha', conv), 'journal', 'partials.jsonl');
   fs.mkdirSync(path.dirname(journalFile), { recursive: true });
   fs.writeFileSync(journalFile, [
@@ -34,7 +35,7 @@ describe('cr-807 error 收束错误行读面透传', () => {
     const conv = 'err-view-1';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '用户问', agent_id: 'user', requestId: 'q1', uuid: conv });
-    await w.appendEvents([{ type: 'step/content', run: 'run-q1', step: 0, text: '半途', ts: 1 }]);
+    await w.appendEvents([{ type: 'step/content', run: 'run-q1', step: 0, text: '半途', timestamp: 1 }]);
     await w.settle({ role: 'agent', content: '', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'error', undefined, 'LLM 响应超时');
     const out = assembleSessionView(ROOT, conv, {});
     // 盲区 steps 行（cr-628/698 既有）+ 错误行（cr-807 新增）
@@ -95,7 +96,7 @@ describe('historyView 视图指纹（cr-768 回填 2026-09-19 短路判据）', 
     // 追加终稿行（agent 域账本变化）→ 指纹必变（agent 域账本是 replay
     // 输入——指纹必须盖住；cr-973 起 viewer 域不再存在）
     const w2 = new LedgerWriter(sessionDir(ROOT, 'alpha', 'fp-1'), { participants: ['alpha', 'user'], kind: 'user' });
-    await w2.deliver({ role: 'agent', content: '第二稿', agent_id: 'alpha', requestId: 'rq-2', uuid: 'fp-1', run: 'run-2', timestamp: '2026-11-09T10:00:01.000Z' });
+    await w2.deliver({ role: 'agent', content: '第二稿', agent_id: 'alpha', requestId: 'rq-2', uuid: 'fp-1', run: 'run-2', timestamp: Date.parse('2026-11-09T10:00:01.000Z') });
     expect(historyView(ROOT, 'fp-1').fingerprint).not.toBe(v1.fingerprint);
   });
 
@@ -155,5 +156,140 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
     expect(out.find((r) => r.role === 'assistant' && r.content === '答')!.mergedCount).toBeUndefined();
     const raw = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8');
     expect(raw).not.toContain('inboundRequestIds');
+  });
+});
+
+// ── cr-1588：送达时刻排序（排队信展示序 = 落账序） ──
+// 排队信 = run 在途时用户又发一条，发言时刻早于落账时刻（cr-1345 消费点
+// 落账）。投影若只按 timestamp 排，它会插到在途 run 的终稿之前——展示序
+// ≠ 落账序，LLM 回放里「问二」跑到「答一」之前。排序键 = deliveredAt ??
+// timestamp（存量行缺席回落发言时刻，老行为不变）。
+describe('cr-1588 送达时刻排序（排队信展示序 = 落账序）', () => {
+  const writeRows = (conv: string, rows: Array<Record<string, unknown>>): void => {
+    const dir = sessionDir(ROOT, 'alpha', conv);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['alpha', 'user'], kind: 'user' },
+      ...rows,
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  };
+  // 账本形态（与写面一致）：只有**排队信**（run 在途时发出、收束后补落）带
+  // deliveredAt；其余行恒缺席（读面回落 timestamp）。deliveredAt 与 timestamp
+  // 同量级（真实写入是 Date.now()）——混量级会让排序键失去意义。
+  const T0 = Date.parse('2026-12-04T10:00:00.000Z');
+  const queueRows = (withDeliveredAt: boolean): Array<Record<string, unknown>> => {
+    const at = (v: number): Record<string, number> => (withDeliveredAt ? { deliveredAt: v } : {});
+    return [
+      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-12-04T10:00:00.000Z'), seq: 1, delivered: true },
+      { type: 'step/content', run: 'run-1', step: 0, text: '答一', timestamp: 1004, seq: 2 },
+      { type: 'message', role: 'agent', content: '答一', agent_id: 'alpha', requestId: 'r1', run: 'run-1', message_id: 'r1', timestamp: Date.parse('2026-12-04T10:00:09.000Z'), seq: 3, delivered: 'final' },
+      { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: 5001, seq: 4 },
+      // 排队第二问：发送时刻 10:00:03（早于答一），落账在 run-1 收束之后（5002）
+      { type: 'message', role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-12-04T10:00:03.000Z'), ...at(T0 + 12_000), seq: 5, delivered: true },
+      { type: 'step/content', run: 'run-2', step: 0, text: '答二', timestamp: 5003, seq: 6 },
+      { type: 'message', role: 'agent', content: '答二', agent_id: 'alpha', requestId: 'r2', run: 'run-2', message_id: 'r2', timestamp: Date.parse('2026-12-04T10:00:20.000Z'), seq: 7, delivered: 'final' },
+      { type: 'run-end', run: 'run-2', finish: 'completed', timestamp: 6001, seq: 8 },
+    ];
+  };
+
+  it('投影：问二落在答一之后（按 deliveredAt 而非发送时刻）', () => {
+    writeRows('queue-1', queueRows(true));
+    const out = assembleSessionView(ROOT, 'queue-1');
+    expect(out.filter((r) => r.role === 'user' || r.role === 'assistant').map((r) => r.content))
+      .toEqual(['问一', '答一', '问二', '答二']);
+  });
+
+  it('LLM 回放同口径：答一不被读成对问二的回答', () => {
+    writeRows('queue-2', queueRows(true));
+    const msgs = foldLlmReplay(foldSession(ROOT, 'queue-2'), 'alpha', ROOT, 'queue-2');
+    expect(msgs.map((m) => m.content)).toEqual(['问一', '答一', '问二', '答二']);
+    expect(msgs.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
+  });
+
+  it('写面：deliveredAt 只随显式声明落盘（writer 不自行打戳——写入时刻 ≠ 语义位置）', async () => {
+    const conv = 'queue-writer';
+    const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+    // 常规落账（缺省）：不落 deliveredAt——否则迁移/物化等事后补写会整体排到末尾
+    await w.deliver({ role: 'agent', content: '常规问', agent_id: 'user', requestId: 'q1', uuid: conv });
+    await w.settle({ role: 'agent', content: '常规答', agent_id: 'alpha', requestId: 'r1', uuid: conv, run: 'run-q1' }, 'run-q1', 'ok');
+    // 消费点补落（显式——deliverQueuedRow 的形态）：保留声明值
+    await w.deliver({ role: 'agent', content: '排队问', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: Date.parse('2026-12-04T10:00:00.000Z'), deliveredAt: 1796400000000 });
+    const rows = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8')
+      .split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    const speech = rows.filter((row) => row.type === 'message');
+    const byId = new Map(speech.map((row) => [row.requestId as string, row]));
+    expect(byId.get('q1')!.deliveredAt).toBeUndefined();
+    expect(byId.get('r1')!.deliveredAt).toBeUndefined();
+    expect(byId.get('q2')!.deliveredAt).toBe(1796400000000);
+  });
+
+  it('跨域去重：保留副本无 deliveredAt 时按消息键归集（消费时刻不丢）', () => {
+    // 排队信两份：user 域出站行（发送时落，无 deliveredAt）+ agent 域入站行
+    //（消费点落，带 deliveredAt）。foldUserReplay 保留 user 域那份——归集让
+    // 消费时刻跟过来，投影不被排回发送位置。
+    const conv = 'queue-cross';
+    const udir = sessionDir(ROOT, 'user', conv);
+    const adir = sessionDir(ROOT, 'alpha', conv);
+    fs.mkdirSync(udir, { recursive: true });
+    fs.mkdirSync(adir, { recursive: true });
+    const header = { type: 'session-header', version: 2, createdAt: 't', participants: ['alpha', 'user'], kind: 'user' };
+    fs.writeFileSync(path.join(udir, 'messages.jsonl'), [header,
+      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-12-04T10:00:00.000Z'), seq: 1, delivered: true },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    fs.writeFileSync(path.join(adir, 'messages.jsonl'), [header,
+      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-12-04T10:00:00.000Z'), seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '答一', agent_id: 'alpha', requestId: 'r1', run: 'run-1', message_id: 'r1', timestamp: Date.parse('2026-12-04T10:00:09.000Z'), seq: 2, delivered: 'final' },
+      { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: 5001, seq: 3 },
+      // 排队问二：发送时刻早于答一，收起后消费点补落（带 deliveredAt）
+      { type: 'message', role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-12-04T10:00:03.000Z'), deliveredAt: Date.parse('2026-12-04T10:00:12.000Z'), seq: 4, delivered: true },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const out = assembleSessionView(ROOT, conv);
+    expect(out.filter((r) => r.role === 'user' || r.role === 'assistant').map((r) => r.content))
+      .toEqual(['问一', '答一', '问二']);
+  });
+
+  it('存量行缺席 deliveredAt：回落发言时刻（老行为不变）', () => {
+    writeRows('queue-3', queueRows(false));
+    const out = assembleSessionView(ROOT, 'queue-3');
+    expect(out.filter((r) => r.role === 'user' || r.role === 'assistant').map((r) => r.content))
+      .toEqual(['问一', '问二', '答一', '答二']);
+  });
+});
+
+// ── cr-1589：时刻键统一后的两处排序语义回归锁（迁移彩排对拍实锤——旧码读旧盘
+// vs 新码读迁移后盘，仅此两类行位次漂移；修复 = 保持旧口径） ──
+describe('cr-1589 时刻键统一：无时刻行的排序位次（旧行为等价锁）', () => {
+  const writeRows = (conv: string, rows: Array<Record<string, unknown>>): void => {
+    const dir = sessionDir(ROOT, 'alpha', conv);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['alpha', 'user'], kind: 'user' },
+      ...rows,
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  };
+  const T0 = Date.parse('2026-11-09T10:00:00.000Z');
+
+  it('注入行 timestamp=0（v1→v2 迁移边对无盖戳 journal 行的落值）视同 now——不排到时间线头部', () => {
+    writeRows('tz-inject', [
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: T0, seq: 1 },
+      { type: 'inject', run: 'run-1', content: '插话', injectionId: 'inj-1', timestamp: 0, seq: 2 },
+      { type: 'step/content', run: 'run-1', step: 0, text: '答', timestamp: T0 + 5000, seq: 3 },
+      { type: 'message', role: 'agent', content: '答', agent_id: 'alpha', requestId: 'r1', run: 'run-1', message_id: 'r1', timestamp: T0 + 6000, seq: 4 },
+    ]);
+    const out = assembleSessionView(ROOT, 'tz-inject');
+    // 旧口径 ev.ts || Date.now()：0 视同 now → 注入卡落在时间线末（不抢到首位）
+    expect(out.map((r) => [r.role, r.message_id])).toEqual([
+      ['user', 'q1'], ['assistant', 'r1'], ['context', 'inj-1'],
+    ]);
+  });
+
+  it('缺 timestamp 的裸发言行：视图守尾（同旧口径 NaN 守尾），不排到头部', () => {
+    writeRows('tz-bare', [
+      { type: 'message', role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: T0, seq: 1 },
+      { type: 'message', role: 'agent', content: '裸行', agent_id: 'user', requestId: 'q2', message_id: 'q2', seq: 2 },
+      { type: 'message', role: 'agent', content: '新答', agent_id: 'alpha', requestId: 'r1', message_id: 'r1', timestamp: T0 + 9000, seq: 3 },
+    ]);
+    const out = assembleSessionView(ROOT, 'tz-bare');
+    expect(out.map((r) => r.message_id)).toEqual(['q1', 'r1', 'q2']);
   });
 });

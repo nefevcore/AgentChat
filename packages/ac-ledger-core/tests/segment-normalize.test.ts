@@ -21,7 +21,7 @@ function segRow(steps: ProjectedStep[], run = RUN) {
   return {
     role: 'agent', source: 'segment', run, content: '',
     message_id: 'seg-' + run + '-1000',
-    timestamp: new Date(1000).toISOString(),
+    timestamp: 1000,
     agent_id: DOMAIN, seq: 7, steps,
   } as unknown as LedgerRow & Record<string, unknown>;
 }
@@ -146,7 +146,7 @@ describe('段行 → v2 事件行等价（cr-1306）', () => {
   });
 
   it('空 run / 无 steps：不转换（converted=false）', () => {
-    const base = { role: 'agent', content: '', message_id: 'm', timestamp: new Date(0).toISOString(), agent_id: DOMAIN, source: 'segment' };
+    const base = { role: 'agent', content: '', message_id: 'm', timestamp: 0, agent_id: DOMAIN, source: 'segment' };
     expect(segmentRowToPhaseRows({ ...base, steps: [] } as never).converted).toBe(false);
     expect(segmentRowToPhaseRows({ ...base, run: '', steps: [{ content: 'x' }] } as never).converted).toBe(false);
   });

@@ -13,7 +13,7 @@
 //     （run-settled 行 / 段行 / steps 重建锚——migrated-<message_id>）。
 // 校验失败 fail-loud 抛错（原子换名前调用——失败即中止不落半态）。
 // ============================================================
-import type { LegacyRow, LegacyRunSettled, LegacyJournalRow } from './legacy.ts';
+import { legacyMsOf, type LegacyRow, type LegacyRunSettled, type LegacyJournalRow } from './legacy.ts';
 import type { LedgerRow, JournalStep, JournalLine } from 'ac-ledger';
 import type { Projected } from './project.ts';
 
@@ -57,7 +57,8 @@ export function verifySession(
     // 顺序恒等 + 全字段（role/agent_id/content/message_id/timestamp）
     if (lr.content !== nr.content) problems.push({ kind: 'field', index: i, detail: `content 不符 @${i}` });
     if (lr.message_id !== nr.message_id) problems.push({ kind: 'field', index: i, detail: `message_id 不符 @${i}` });
-    if (lr.timestamp !== nr.timestamp) problems.push({ kind: 'field', index: acIndex(lr), detail: `timestamp 不符 @${i}` });
+    // 时刻：旧侧 ISO 串 → 新侧 epoch ms（legacyMsOf 与投影面同函数）
+    if (legacyMsOf(lr.timestamp) !== nr.timestamp) problems.push({ kind: 'field', index: acIndex(lr), detail: `timestamp 不符 @${i}` });
     i++;
   }
   // ② 工具卡完整（旧 steps[].toolCalls ↔ 新 journal-step.toolCalls）

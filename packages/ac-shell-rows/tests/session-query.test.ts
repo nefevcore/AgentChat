@@ -62,7 +62,7 @@ function writeConversation(
   rows.forEach((row, i) => {
     lines.push(JSON.stringify({
       role: row.role, content: row.content, message_id: 'm' + (i + 1),
-      timestamp: '2026-10-19T00:00:0' + i + '.000Z', agent_id: row.agent_id, seq: i + 1,
+      timestamp: Date.parse('2026-10-19T00:00:0') + i + '.000Z', agent_id: row.agent_id, seq: i + 1,
     }));
   });
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n', 'utf-8');

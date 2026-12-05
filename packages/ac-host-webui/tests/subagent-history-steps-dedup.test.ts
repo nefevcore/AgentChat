@@ -29,10 +29,10 @@ describe('subagents/history steps 按 run 单锚（step 重复回归）', () => 
     fs.writeFileSync(sessDir + '/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1, participants: ['kid1', 'parent1'] }),
       JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '任务' }),
-      JSON.stringify({ role: 'agent', content: '', agent_id: 'kid1', run: 'run-1', source: 'segment', message_id: 'seg-run-1-0', timestamp: '2026-02-08T10:00:00Z', seq: 2, steps: [{ content: 'step A', ts: 1 }] }),
-      JSON.stringify({ role: 'agent', content: '注入', agent_id: 'kid1', run: 'run-1', source: 'inject', injectSource: 'skill', message_id: 'inj-1', timestamp: '2026-02-08T10:00:01Z', seq: 3 }),
-      JSON.stringify({ role: 'agent', content: '', agent_id: 'kid1', run: 'run-1', source: 'segment', message_id: 'seg-run-1-2', timestamp: '2026-02-08T10:00:02Z', seq: 4, steps: [{ content: 'step B', ts: 2 }] }),
-      JSON.stringify({ role: 'agent', content: '终稿', agent_id: 'kid1', run: 'run-1', message_id: 'm1', timestamp: '2026-02-08T10:00:03Z', seq: 5 }),
+      JSON.stringify({ role: 'agent', content: '', agent_id: 'kid1', run: 'run-1', source: 'segment', message_id: 'seg-run-1-0', timestamp: Date.parse('2026-02-08T10:00:00Z'), seq: 2, steps: [{ content: 'step A', ts: 1 }] }),
+      JSON.stringify({ role: 'agent', content: '注入', agent_id: 'kid1', run: 'run-1', source: 'inject', injectSource: 'skill', message_id: 'inj-1', timestamp: Date.parse('2026-02-08T10:00:01Z'), seq: 3 }),
+      JSON.stringify({ role: 'agent', content: '', agent_id: 'kid1', run: 'run-1', source: 'segment', message_id: 'seg-run-1-2', timestamp: Date.parse('2026-02-08T10:00:02Z'), seq: 4, steps: [{ content: 'step B', ts: 2 }] }),
+      JSON.stringify({ role: 'agent', content: '终稿', agent_id: 'kid1', run: 'run-1', message_id: 'm1', timestamp: Date.parse('2026-02-08T10:00:03Z'), seq: 5 }),
     ].join('\n') + '\n', 'utf-8');
     try {
       const { web, handlers } = collect();
@@ -64,7 +64,7 @@ describe('subagents/history steps 按 run 单锚（step 重复回归）', () => 
     fs.writeFileSync(rootDir + '/agents/parent1/children/kid1/config.json', JSON.stringify({ id: 'kid1' }), 'utf-8');
     fs.writeFileSync(sessDir + '/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1, participants: ['kid1', 'parent1'] }),
-      JSON.stringify({ role: 'agent', agent_id: 'kid1', content: '终稿', run: 'run-2', message_id: 'm2', timestamp: '2026-02-08T10:00:03Z', seq: 2 }),
+      JSON.stringify({ role: 'agent', agent_id: 'kid1', content: '终稿', run: 'run-2', message_id: 'm2', timestamp: Date.parse('2026-02-08T10:00:03Z'), seq: 2 }),
     ].join('\n') + '\n', 'utf-8');
     // journal 里步行已被收束剔除（settled 行保留）——stepsOfRun 由此判收束态
     fs.writeFileSync(sessDir + '/journal/partials.jsonl', [

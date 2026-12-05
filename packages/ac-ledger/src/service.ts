@@ -17,7 +17,7 @@ import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay
 import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
 import { readDomainFacts, type RunFactsV2 } from './events-v2.ts';
 import { readAnchor, type CompactOptions, type CompactReport } from './archive.ts';
-import { normalizeAttachments, type LedgerRow, type LedgerAttachment, type JournalInject, type RunUsage } from './records.ts';
+import { normalizeAttachments, type LedgerRow, type LedgerDeliverRow, type LedgerAttachment, type JournalInject, type RunUsage } from './records.ts';
 import type { LoopStepRecord, LoopStepEnvelope, LoopRunRequestLike, LoopRunResult } from './loop-events.ts';
 
 /** tool/after-execute 首参最小面（执行身份四键 + 子调用档案键——主线 ToolCall 子集） */
@@ -181,7 +181,7 @@ export class LedgerService extends Service {
           subcall: true,
           arguments: JSON.stringify(call.args ?? {}),
         } : {}),
-        ts: Date.now(),
+        timestamp: Date.now(),
       }]);
     });
     // 注入消费点落账（cr-1251）：loop/inject-consumed（四通道统一事件——
@@ -388,7 +388,7 @@ export class LedgerService extends Service {
   /** 落账入站行（requestId 幂等准入在 writer 内——A2 落账即确认）。
    *  timestamp 可显式携带（cr-1485 双写对齐：出站/入站行继承信封 sentAt
    *  ——同一事件两域同刻；缺省 = writer 落行时刻，语义不变） */
-  async deliverRow(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string }): Promise<boolean> {
+  async deliverRow(uuid: string, participants: string[], kind: string, row: LedgerDeliverRow): Promise<boolean> {
     return this.writerFor(uuid, participants, kind).deliver(row);
   }
 
@@ -399,7 +399,7 @@ export class LedgerService extends Service {
    * 前者只收委派面事实（dispatch / 回执），后者收 run 轨迹。两域各自
    * writer、各自 seq。幂等：复用已注册 writer（同 requestId 不双写）。
    */
-  async openDelegation(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'>): Promise<boolean> {
+  async openDelegation(uuid: string, participants: string[], kind: string, row: Omit<LedgerDeliverRow, 'timestamp'>): Promise<boolean> {
     const dir = path.join(this.delegationsDirOf(), uuid);
     fs.mkdirSync(dir, { recursive: true });
     // writerAt 自带复用（key = 'delegation:'+uuid）——writer 的 requestId 幂等
@@ -427,7 +427,8 @@ export class LedgerService extends Service {
    *  挂步内末相位行。 */
   async journalStep(uuid: string, run: string, step: LoopStepRecord): Promise<void> {
     if (run === '') return;
-    const ts = step.ts ?? Date.now();
+    // 步时刻 = loop 步记录的 ts（LoopStepRecord 契约）→ 行键 timestamp（cr-1589）
+    const timestamp = step.ts ?? Date.now();
     const base = {
       run,
       step: step.index,
@@ -437,10 +438,10 @@ export class LedgerService extends Service {
     const rows: Array<Record<string, unknown>> = [];
     // 思考相位恒先行（D-2 步内序：reasoning → 正文/工具调用）
     if (step.reasoning !== undefined && step.reasoning !== '') {
-      rows.push({ type: 'step/reasoning', ...base, text: step.reasoning, ...(step.reasoningMs !== undefined ? { reasoningMs: step.reasoningMs } : {}), ts });
+      rows.push({ type: 'step/reasoning', ...base, text: step.reasoning, ...(step.reasoningMs !== undefined ? { reasoningMs: step.reasoningMs } : {}), timestamp });
     }
-    const contentRow = step.text !== '' ? { type: 'step/content', ...base, text: step.text, ts } as Record<string, unknown> : undefined;
-    const callRows = step.toolCalls.map((tc) => ({ type: 'step/tool-call', ...base, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, ts }));
+    const contentRow = step.text !== '' ? { type: 'step/content', ...base, text: step.text, timestamp } as Record<string, unknown> : undefined;
+    const callRows = step.toolCalls.map((tc) => ({ type: 'step/tool-call', ...base, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, timestamp }));
     // cr-946 相位序：聚合记录携带 textBeforeTools（正文先于工具调用）——
     // 决定落行序，本身不落盘
     if (step.textBeforeTools === true && contentRow !== undefined) rows.push(contentRow);
@@ -451,7 +452,7 @@ export class LedgerService extends Service {
       const tc = step.toolCalls.at(i);
       if (tc === undefined) break;
       const tr = step.toolResults[i]!;
-      rows.push({ type: 'step/tool-call-result', run, toolCallId: tc.id, result: { ok: tr.ok, ...(tr.output !== undefined ? { output: tr.output } : {}), ...(tr.error !== undefined ? { error: tr.error } : {}) }, ts });
+      rows.push({ type: 'step/tool-call-result', run, toolCallId: tc.id, result: { ok: tr.ok, ...(tr.output !== undefined ? { output: tr.output } : {}), ...(tr.error !== undefined ? { error: tr.error } : {}) }, timestamp });
     }
     // 步末计量挂步内末相位行（cr-766 aborted / cr-772 计时用量）
     const meter: Record<string, unknown> = {
@@ -479,14 +480,14 @@ export class LedgerService extends Service {
   /** steer 注入事件（cr-974 v2 type:'inject'——按消费点真序落）。
    * extra（cr-707）：注入身份/来源/文案随行落盘——injectionId（直播行
    * 同锚）、injectSource（UI 卡片 kind）与 label（流式与刷新两路径同
-   * 文案）；ts 由调用方给同一时刻。delivered（cr-1333）：用户参与注入
+   * 文案）；timestamp 由调用方给同一时刻。delivered（cr-1333）：用户参与注入
    * （steer 插话/ask 作答）打标——cr-1345 回放原文档判据。 */
   async journalInject(
     uuid: string,
     run: string,
     content: string,
     requestId?: string,
-    extra?: { injectionId?: string; injectSource?: string; origin?: string; label?: string; payload?: JournalInject['payload']; attachments?: LedgerAttachment[]; delivered?: true; ts?: number },
+    extra?: { injectionId?: string; injectSource?: string; origin?: string; label?: string; payload?: JournalInject['payload']; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: number },
   ): Promise<void> {
     if (run === '') return;
     await this.writerFor(uuid, [this.agentId], 'user').appendEvents([{
@@ -501,7 +502,7 @@ export class LedgerService extends Service {
       ...(extra?.label !== undefined ? { label: extra.label } : {}),
       ...(extra?.payload !== undefined ? { payload: extra.payload } : {}),
       ...(extra?.delivered === true ? { delivered: true } : {}),
-      ts: extra?.ts ?? Date.now(),
+      timestamp: extra?.timestamp ?? Date.now(),
     }]);
   }
 
@@ -510,7 +511,7 @@ export class LedgerService extends Service {
    *（cr-538——meter 取 after-run 缓存，消费即清）。cr-807：error 收束补落
    * 错误行——错误文案只在瞬态帧（run-settled.message → 前端红条），刷新/
    * 错过帧即蒸发，落盘行补齐两路径。 */
-  async settleRun(uuid: string, participants: string[], kind: string, row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string }, runId: string, finish: 'ok' | 'interrupted' | 'error', errorMessage?: string, origin?: string, inboundRequestIds?: string[]): Promise<void> {
+  async settleRun(uuid: string, participants: string[], kind: string, row: LedgerDeliverRow, runId: string, finish: 'ok' | 'interrupted' | 'error', errorMessage?: string, origin?: string, inboundRequestIds?: string[]): Promise<void> {
     const meter = this.runMeters.get(runId);
     this.runMeters.delete(runId);
     await this.writerFor(uuid, participants, kind).settle(row, runId, finish, meter, errorMessage, origin, inboundRequestIds);
@@ -745,7 +746,7 @@ export class LedgerService extends Service {
     // 已 shadow，不去重过滤会让 load_skill 回执 injected 而正文永不重注
     //（本会话活体复现：seq=176 技能行 vs boundary 1084）。谓词单源
     // rowShadowedBy（时刻放行 → seq 位置维 → 时刻维）；v1 无 seq 无数字
-    // ts 行保守放行（无位置信息——与 estimateOf 口径一致）。
+    // timestamp 行保守放行（无位置信息——与 estimateOf 口径一致）。
     const boundaries = facts.compactions;
     const shadowedOf = (seq: number | undefined, ts: number | undefined): boolean => {
       if (boundaries.length === 0 || (seq === undefined && ts === undefined)) return false;
@@ -753,14 +754,9 @@ export class LedgerService extends Service {
         { ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { ts } : {}) }, b,
       ));
     };
-    const tsOf = (iso: unknown): number | undefined => {
-      if (typeof iso !== 'string' || iso === '') return undefined;
-      const parsed = Date.parse(iso);
-      return Number.isFinite(parsed) ? parsed : undefined;
-    };
     const out: Array<LedgerRecordRow & { seq?: number }> = [];
     for (const c of facts.contexts) {
-      if (shadowedOf(c.seq, tsOf(c.timestamp))) continue;
+      if (shadowedOf(c.seq, c.timestamp)) continue;
       out.push({
         role: 'context', source: c.source, agent_id: c.agentId, content: c.content,
         ...(c.injectSource !== undefined ? { injectSource: c.injectSource } : {}),
@@ -773,7 +769,7 @@ export class LedgerService extends Service {
     for (const rf of facts.runs.values()) {
       for (const ev of rf.events) {
         if (ev.kind !== 'inject') continue;
-        if (shadowedOf(ev.seq, ev.ts)) continue;
+        if (shadowedOf(ev.seq, ev.timestamp)) continue;
         out.push({
           role: 'context', source: ev.injectSource ?? 'inject', agent_id: this.agentId, content: ev.content,
           ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}),

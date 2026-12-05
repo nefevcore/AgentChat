@@ -111,22 +111,22 @@ function contextRow(c: ContextEvent): Record<string, unknown> {
 function phaseRow(ev: PhaseEvent | InjectEvent | RunEndEvent): Record<string, unknown> | null {
   switch (ev.kind) {
     case 'reasoning':
-      return { type: 'step/reasoning', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, ...(ev.reasoningMs !== undefined ? { reasoningMs: ev.reasoningMs } : {}), ts: ev.ts ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'step/reasoning', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, ...(ev.reasoningMs !== undefined ? { reasoningMs: ev.reasoningMs } : {}), timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'content':
-      return { type: 'step/content', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, ts: ev.ts ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'step/content', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'tool-call':
       // 步末计量随末相位行往返（cr-1489）：tool-call 行同样承载，否则迁移/归档
       // 往返后纯工具步计量丢失（与 events-core 读面判据同词表）
-      return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, ts: ev.ts ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}) };
+      return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}) };
     case 'tool-call-result':
-      return { type: 'step/tool-call-result', run: ev.run, toolCallId: ev.toolCallId, result: ev.result, ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}), ...(ev.subcall === true ? { subcall: true, ...(ev.name !== undefined ? { name: ev.name } : {}), ...(ev.arguments !== undefined ? { arguments: ev.arguments } : {}) } : {}), ts: ev.ts ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'step/tool-call-result', run: ev.run, toolCallId: ev.toolCallId, result: ev.result, ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}), ...(ev.subcall === true ? { subcall: true, ...(ev.name !== undefined ? { name: ev.name } : {}), ...(ev.arguments !== undefined ? { arguments: ev.arguments } : {}) } : {}), timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'inject':
       // injectionId 回填（M-A 批面）：cr-707 前的 journal-inject 行无该键——
       // 序列化时按 fold.ts 事件注入卡的同款合成词形回填（jinj-<run>-<seq>），
       // 迁移产物 v2 行恒有注入锚（前端注入卡挂靠不退化）。
-      return { type: 'inject', run: ev.run, content: ev.content, ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}), injectionId: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0), ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}), ...(ev.label !== undefined ? { label: ev.label } : {}), ...(ev.payload !== undefined ? { payload: ev.payload } : {}), ts: ev.ts ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'inject', run: ev.run, content: ev.content, ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}), injectionId: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0), ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}), ...(ev.label !== undefined ? { label: ev.label } : {}), ...(ev.payload !== undefined ? { payload: ev.payload } : {}), timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'run-end':
-      return { type: 'run-end', run: ev.run, finish: ev.finish, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.model !== undefined ? { model: ev.model } : {}), ...(ev.errorMessage !== undefined ? { errorMessage: ev.errorMessage } : {}), ...(ev.runMs !== undefined ? { runMs: ev.runMs } : {}), ts: ev.ts, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'run-end', run: ev.run, finish: ev.finish, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.model !== undefined ? { model: ev.model } : {}), ...(ev.errorMessage !== undefined ? { errorMessage: ev.errorMessage } : {}), ...(ev.runMs !== undefined ? { runMs: ev.runMs } : {}), timestamp: ev.timestamp, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     default:
       return null;
   }
@@ -150,8 +150,8 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
   type Slot = { ts: number; sub: number; ev: SessionEvent } | { ts: number; sub: number; phaseRows: Array<Record<string, unknown>> };
   const slots: Slot[] = [];
   let sub = 0;
-  for (const s of f.speech) slots.push({ ts: Date.parse(s.timestamp) || 0, sub: sub++, ev: s });
-  for (const c of f.contexts) slots.push({ ts: Date.parse(c.timestamp) || 0, sub: sub++, ev: c });
+  for (const s of f.speech) slots.push({ ts: s.timestamp, sub: sub++, ev: s });
+  for (const c of f.contexts) slots.push({ ts: c.timestamp, sub: sub++, ev: c });
   for (const [run, rf] of f.runs) {
     // 步面互斥（cr-1307）：aggregated 在场（v1 段行物化）时步轨迹由段行
     // 相位块承载，journal 的 reasoning/content/tool-call 事件不重放（双放
@@ -189,9 +189,9 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
           meterApplied.add(out);
         }
       }
-      slots.push({ ts: ev.ts ?? 0, sub: sub++, ev: out });
+      slots.push({ ts: ev.timestamp ?? 0, sub: sub++, ev: out });
     }
-    if (rf.end !== undefined) slots.push({ ts: rf.end.ts, sub: sub++, ev: rf.end });
+    if (rf.end !== undefined) slots.push({ ts: rf.end.timestamp, sub: sub++, ev: rf.end });
     // v1 聚合轨迹：subcall 档案内联后直产相位行（cr-1307）。slot 粒度 = 步
     // （ts = 步 ts——注入行按 ts 与步块正确交错，还原 v1 段行间的插位语义；
     // 步 ts 缺席 0 守首）。
@@ -201,7 +201,7 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
       steps.forEach((s, i) => {
         const single = segmentRowToPhaseRows({ role: 'agent', source: 'segment', run, content: '', message_id: '', timestamp: '', agent_id: f.domain, steps: [s] } as never, i).rows;
         if (single.length === 0) return;
-        slots.push({ ts: (single[0] as { ts?: number }).ts ?? 0, sub: sub++, phaseRows: single });
+        slots.push({ ts: (single[0] as { timestamp?: number }).timestamp ?? 0, sub: sub++, phaseRows: single });
       });
     }
   }
@@ -219,14 +219,14 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
       ...(gen.stats !== undefined ? { stats: gen.stats } : {}),
       ...(gen.model !== undefined ? { model: gen.model } : {}),
       ...(gen.summary !== '' ? { summary: gen.summary } : {}),
-      ts: gen.endTs,
+      timestamp: gen.endTs,
     });
     // 代末 run-end（机制 run 收束——writer.compaction 双行同构）：
     // journal-settled 真实收束在场（带 seq/usage/model）则原样复用——
     // 无条件合成会覆盖丢 seq（writer~writer 现场：settled seq 4816 被裸行顶掉）。
     const je = f.runs.get(gen.run)?.end;
     const endRow = je !== undefined ? eventToV2Row(je) : null;
-    rows.push(endRow ?? { type: 'run-end', run: gen.run, finish: 'completed', ts: gen.endTs });
+    rows.push(endRow ?? { type: 'run-end', run: gen.run, finish: 'completed', timestamp: gen.endTs });
   }
   // seq 统一重排（cr-1307）：迁移产物行序 = ts 全序（重放序），恒等携带的
   // 旧 seq 与新行序矛盾；按产物文件序重分配（v2 写面规范——行恒带 seq，
@@ -285,8 +285,8 @@ function canonInjectStrip(run: string, v: unknown): string {
 }
 
 /** cr-978 裸行归一化：缺键（undefined）与 v2 序列化兜底在比对面等价——
- *  字符串面（messageId/timestamp/agentId/content）兜底 ''；数字面 ts 兜底 0
- *  （cr-697 前 journal 行无盖戳 → 边 ts ?? 0 → 读回 Number(?? 0)＝0；
+ *  字符串面（messageId/agentId/content）兜底 ''；数字面 timestamp 兜底 0
+ *  （cr-697 前 journal 行无盖戳 → 边 timestamp ?? 0 → 读回 msOf＝0；
  *  早期子 Agent 裸行 / 群转发 run-settled 行缺 message_id/timestamp 同理。
  *  迁移后这些行落兜底键——读侧既有容错（idKeyOf/可选链）等价消费）。 */
 function normBare(v: unknown): unknown {
@@ -295,8 +295,8 @@ function normBare(v: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(o)) {
     if (o[k] === undefined) {
-      if (k === 'messageId' || k === 'timestamp' || k === 'agentId' || k === 'content') { out[k] = ''; continue; }
-      if (k === 'ts') { out[k] = 0; continue; }
+      if (k === 'messageId' || k === 'agentId' || k === 'content') { out[k] = ''; continue; }
+      if (k === 'timestamp') { out[k] = 0; continue; }
     }
     out[k] = o[k];
   }

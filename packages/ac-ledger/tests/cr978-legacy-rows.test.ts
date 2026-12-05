@@ -46,9 +46,9 @@ describe('cr-978：v1 裸行（缺 message_id/timestamp）容错', () => {
 
   it('有身份行判重照常（requestId 幂等语义不受归一影响）', () => {
     writeRaw('legacy2', [
-      { role: 'agent', agent_id: 'user', content: 'A', message_id: 'm1', requestId: 'rq-1', timestamp: '2026-11-10T00:00:01Z' },
-      { role: 'agent', agent_id: 'user', content: 'A 重发', message_id: 'm2', requestId: 'rq-1', timestamp: '2026-11-10T00:00:02Z' },
-      { role: 'agent', agent_id: 'legacy2', content: '答', message_id: 'm3', timestamp: '2026-11-10T00:00:03Z' },
+      { role: 'agent', agent_id: 'user', content: 'A', message_id: 'm1', requestId: 'rq-1', timestamp: Date.parse('2026-11-10T00:00:01Z') },
+      { role: 'agent', agent_id: 'user', content: 'A 重发', message_id: 'm2', requestId: 'rq-1', timestamp: Date.parse('2026-11-10T00:00:02Z') },
+      { role: 'agent', agent_id: 'legacy2', content: '答', message_id: 'm3', timestamp: Date.parse('2026-11-10T00:00:03Z') },
     ]);
     const rows = projectUserReplay(ROOT, uuid);
     expect(rows).toHaveLength(2); // requestId 判重吃掉重发行

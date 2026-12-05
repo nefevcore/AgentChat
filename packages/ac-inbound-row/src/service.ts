@@ -488,7 +488,14 @@ export class InboundService extends Service {
       // 硬编码 'qq' 而线上通道 id 是 'qq-main'，recoverBuffers 按 msg.channel
       // === cfg.id 过滤恒空 → 崩溃恢复从未命中（缓冲盘面只增不减）。入口归一后
       // 盘面条目与通道身份恒一致。
-      onMessage: (msg) => { void this.onInbound(rt, { ...msg, channel: rt.cfg.id }); },
+      // cr-1586：onInbound 是 async——裸 void 丢弃 promise，内部一旦抛错即
+      // unhandledRejection → 宿主进程整体退出（一条消息掀翻全部行装配，且
+      // inbound 日志零痕迹——2026-12-04 首条 QQ 消息实锤）。行自己接住：记 warn。
+      onMessage: (msg) => {
+        void this.onInbound(rt, { ...msg, channel: rt.cfg.id }).catch((err: unknown) => {
+          this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 入站处理异常（msgId=' + msg.msgId + '）：' + (err instanceof Error ? err.message : String(err)));
+        });
+      },
       onFatal: (code, reason) => { this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 适配器致命（' + code + '）：' + reason); },
       log,
     }).catch((err: unknown) => {

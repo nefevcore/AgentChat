@@ -64,10 +64,14 @@ export interface UserReplayRow {
   /** 行投递幂等键透传（cr-739：读面跨域关联——busy-steer 插队消息在 agent
    *  域另有同键注入行，消费方据此去重） */
   requestId?: string;
-  /** 行时间戳（cr-716：读面历史排序/分组的事实键——缺席曾致 user 行沉底乱序） */
-  timestamp: string;
+  /** 行时刻（epoch ms；cr-716：读面历史排序的事实键——缺席曾致 user 行沉底乱序） */
+  timestamp: number;
   /** 行级单调序号（B1 行级 seq 持久化——透传 session/history 行；存量行缺席） */
   seq?: number;
+  /** 送达时刻（cr-1588/cr-1591——见 LedgerRow.deliveredAt）：投影排序键 =
+   *  deliveredAt ?? timestamp——排队信落在它实际进入会话的位置；透传
+   *  session/history 行，存量行缺席 */
+  deliveredAt?: number;
   /** 投递标记（cr-1332 白名单词汇）：入站行 = true / 终稿行 = 'final' */
   delivered?: boolean | 'final';
 }

@@ -25,19 +25,14 @@ export function hasV2RowFace(rows: LedgerRow[]): boolean {
   );
 }
 
-/** 行时刻（v2 事件行数字 ts / v1 行 ISO timestamp——索引与估算同谓词） */
-export function rowTsOf(r: { ts?: unknown; timestamp?: unknown }): number | undefined {
-  if (typeof r.ts === 'number' && Number.isFinite(r.ts)) return r.ts;
-  if (typeof r.timestamp === 'string' && r.timestamp !== '') {
-    const parsed = Date.parse(r.timestamp);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
+/** 行时刻（账本行 timestamp = epoch ms，cr-1589——索引与估算同谓词） */
+export function rowTsOf(r: { timestamp?: unknown }): number | undefined {
+  return typeof r.timestamp === 'number' && Number.isFinite(r.timestamp) ? r.timestamp : undefined;
 }
 
 /**
  * run 级 shadow 判定（与 foldLlmReplay orphan slot 同源）：末事实 seq +
- * 末 ts（步 ts 并入）——整 run 属压缩前代则伪行不计。
+ * 末时刻（事件 timestamp + 步 ts 并入）——整 run 属压缩前代则伪行不计。
  */
 export function runShadowedOf(rf: DomainFacts['runs'] extends Map<string, infer R> ? R : never, boundaries: CompactionFacts[]): boolean {
   if (boundaries.length === 0) return false;
@@ -46,13 +41,13 @@ export function runShadowedOf(rf: DomainFacts['runs'] extends Map<string, infer 
   for (const ev of rf.events) {
     if (ev.kind === 'tool-call-result') continue;
     if (ev.seq !== undefined && (runSeq === undefined || ev.seq > runSeq)) runSeq = ev.seq;
-    if (ev.ts !== undefined && (runTs === undefined || ev.ts > runTs)) runTs = ev.ts;
+    if (ev.timestamp !== undefined && (runTs === undefined || ev.timestamp > runTs)) runTs = ev.timestamp;
   }
   for (const s of rf.aggregated ?? []) {
     if (typeof s.ts === 'number' && (runTs === undefined || s.ts > runTs)) runTs = s.ts;
   }
   return boundaries.some((b) => rowShadowedBy(
-    { ...(runSeq !== undefined ? { seq: runSeq } : {}), ...(runTs !== undefined ? { ts: runTs } : {}) },
+    { ...(runSeq !== undefined ? { seq: runSeq } : {}), ...(runTs !== undefined ? { timestamp: runTs } : {}) },
     b,
   ));
 }
@@ -80,7 +75,7 @@ export function replayProjection(
 ): ReplayProjection {
   const boundaries = opts.activeOnly === true ? facts.compactions : [];
   const shadowed = (seq: number | undefined, ts: number | undefined): boolean =>
-    boundaries.some((b) => rowShadowedBy({ ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { ts } : {}) }, b));
+    boundaries.some((b) => rowShadowedBy({ ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) }, b));
   const pseudo: ArchiveMessage[] = [];
   if (facts.version >= 2 || hasV2RowFace(rows)) {
     for (const [run, rf] of facts.runs) {

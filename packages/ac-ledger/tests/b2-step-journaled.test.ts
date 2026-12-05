@@ -20,8 +20,8 @@ const uuid = '0192aaaa-bbbb-7ccc-8ddd-eeeeffff1001';
 describe('B2 帧携带：journal seq 返回 + 落盘后锚事件', () => {
   it('writer.appendEvents 返回批末行 seq（与落盘行一致、单调）', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'b2a', uuid), { participants: ['b2a', 'user'], kind: 'user' });
-    const s1 = await w.appendEvents([{ type: 'step/content', run: 'run-b', step: 0, text: '第一步', ts: 1 }]);
-    const s2 = await w.appendEvents([{ type: 'inject', run: 'run-b', content: '注入', ts: 2 }]);
+    const s1 = await w.appendEvents([{ type: 'step/content', run: 'run-b', step: 0, text: '第一步', timestamp: 1 }]);
+    const s2 = await w.appendEvents([{ type: 'inject', run: 'run-b', content: '注入', timestamp: 2 }]);
     expect(typeof s1).toBe('number');
     expect(s2).toBeGreaterThan(s1);
     const rows = readLedger(sessionDir(ROOT, 'b2a', uuid)).rows as unknown as Array<{ seq?: number }>;

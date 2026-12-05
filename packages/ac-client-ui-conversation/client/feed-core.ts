@@ -2671,7 +2671,7 @@ export function createFeedCore(
           } else if (t === 'step/tool-call') {
             toolCalls.push({ id: r.toolCallId, name: r.name, arguments: r.arguments });
           }
-          if (typeof r.ts === 'number') lastTs = r.ts;
+          if (typeof r.timestamp === 'number') lastTs = r.timestamp;
           if (r.usage !== undefined) usage = r.usage;
           if (typeof r.elapsedMs === 'number') elapsedMs = r.elapsedMs;
           if (r.aborted === true) aborted = true;

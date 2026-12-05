@@ -21,7 +21,7 @@ const INJ_BODY = '<system-reminder>技能正文</system-reminder>';
 
 describe('toHistoryMessages：注入行正文透传', () => {
   it('注入型行（source:skill）带 contextContent，label 仍是行文案', () => {
-    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: new Date(1000).toISOString(), seq: 1 }];
+    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: 1000, seq: 1 }];
     const out = toHistoryMessages(rows as never, 'a~user');
     const ev = out.find((m) => m.role === 'event')!;
     expect(ev).toBeTruthy();
@@ -31,8 +31,8 @@ describe('toHistoryMessages：注入行正文透传', () => {
 
   it('机制行（source:event 无 label）与错误行不带——维持分隔符通道', () => {
     const rows = [
-      { role: 'context', content: '定时触发', source: 'event', agent_id: 'a', message_id: 'e1', timestamp: new Date(1000).toISOString(), seq: 1 },
-      { role: 'context', content: 'LLM 失败', source: 'error', agent_id: 'a', message_id: 'e2', timestamp: new Date(1100).toISOString(), seq: 2 },
+      { role: 'context', content: '定时触发', source: 'event', agent_id: 'a', message_id: 'e1', timestamp: 1000, seq: 1 },
+      { role: 'context', content: 'LLM 失败', source: 'error', agent_id: 'a', message_id: 'e2', timestamp: 1100, seq: 2 },
     ];
     const out = toHistoryMessages(rows as never, 'a~user');
     for (const m of out) expect(m.contextContent).toBeUndefined();
@@ -43,7 +43,7 @@ describe('toHistoryMessages：注入行正文透传', () => {
       role: 'context',
       content: '[会话设置] 工具调用模式已切换：程序化——一切工具调用经 run_code 编排完成，不再逐个直调。',
       source: 'event', label: '会话设置变更', agent_id: 'a', message_id: 'e3',
-      timestamp: new Date(1000).toISOString(), seq: 3,
+      timestamp: 1000, seq: 3,
     }];
     const out = toHistoryMessages(rows as never, 'a~user');
     const ev = out.find((m) => m.role === 'event')!;
@@ -176,10 +176,10 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
 
   it('历史路径：toHistoryMessages 透传 delivery/origin，silent 行同判定', () => {
     const rows = [
-      { role: 'context', source: 'event', delivery: 'silent', origin: 'timer', content: '到期提醒', agent_id: 'a', message_id: 'e1', timestamp: new Date(1000).toISOString(), seq: 1 },
-      { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '任务完成', agent_id: 'a', message_id: 'e2', timestamp: new Date(2000).toISOString(), seq: 2 },
+      { role: 'context', source: 'event', delivery: 'silent', origin: 'timer', content: '到期提醒', agent_id: 'a', message_id: 'e1', timestamp: 1000, seq: 1 },
+      { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '任务完成', agent_id: 'a', message_id: 'e2', timestamp: 2000, seq: 2 },
       // cr-1578：子 Agent 回执与 job 回执同形（context/event，origin:'subagent'，steer）
-      { role: 'context', source: 'event', delivery: 'steer', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'e3', timestamp: new Date(2500).toISOString(), seq: 3 },
+      { role: 'context', source: 'event', delivery: 'steer', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'e3', timestamp: 2500, seq: 3 },
     ];
     const out = toHistoryMessages(rows as never, 'a~user');
     expect(out.find((m) => m.role === 'event' && m.delivery === 'silent')).toMatchObject({ origin: 'timer' });
@@ -197,8 +197,8 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
   // 非事件行（source=注入决策词如 skill）仍取 source 自身；两路不得互相污染。
   it('cr-1579：事件行卡 kind 取 origin（subagent 图标可达），注入决策词行取 source', () => {
     const msgs = toHistoryMessages([
-      { role: 'context', source: 'event', delivery: 'silent', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'i1', timestamp: new Date(1000).toISOString(), seq: 1 },
-      { role: 'context', source: 'skill', content: '技能正文', agent_id: 'a', message_id: 'i2', timestamp: new Date(2000).toISOString(), seq: 2 },
+      { role: 'context', source: 'event', delivery: 'silent', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'i1', timestamp: 1000, seq: 1 },
+      { role: 'context', source: 'skill', content: '技能正文', agent_id: 'a', message_id: 'i2', timestamp: 2000, seq: 2 },
     ] as never, 'a~user');
     const turns = buildTurns([...msgs, stepMsg('s1', 3000)] as never);
     const cards = turns.flatMap((t) => t.injects ?? []);
@@ -219,7 +219,7 @@ describe('useTurnDisplayItems：降级轮 → 独立卡 item', () => {
 
 describe('真实管线回归：historyRowToChatMessage 透传', () => {
   it('注入 event 行经历史行转换保留 source/contextContent（pair 只读视图路径）', () => {
-    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: new Date(1000).toISOString(), seq: 1 }];
+    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: 1000, seq: 1 }];
     const out = toHistoryMessages(rows as never, 'a~user');
     const cm = historyRowToChatMessage(out[0] as never, { idPrefix: 'pair', fallbackAgentId: 'a' });
     expect(cm.source?.kind).toBe('skill');
@@ -233,7 +233,7 @@ describe('真实管线回归：historyRowToChatMessage 透传', () => {
   it('问答卡载荷经 toHistoryMessages → pair 转换保留 payload（outcome 判据链——回执卡标题不退化为发起态）', () => {
     const rows = [{
       role: 'context', content: '[系统通知] 已收到用户回答…', source: 'durable-interaction', label: '已收到用户回答',
-      agent_id: 'a', message_id: 'ctx-ans', timestamp: new Date(1000).toISOString(), seq: 1,
+      agent_id: 'a', message_id: 'ctx-ans', timestamp: 1000, seq: 1,
       payload: { questions: [{ question: '选哪个？', options: ['A', 'B'] }], answers: ['A'], outcome: 'answered' },
     }];
     const out = toHistoryMessages(rows as never, 'a~user');
@@ -327,7 +327,7 @@ describe('cr-1581：注入附件随注入卡透传（read_image 图片注入直�
   it('历史路径：context 行 attachments → 注入卡 files（图片即注入体本体）', () => {
     const rows = [{
       role: 'context', content: '已注入图片 shot.png（read_image 调用回执）', source: 'image', label: '已注入图片 shot.png',
-      agent_id: 'a', message_id: 'inj-img', timestamp: new Date(1000).toISOString(), seq: 1, attachments: ATT,
+      agent_id: 'a', message_id: 'inj-img', timestamp: 1000, seq: 1, attachments: ATT,
     }];
     const out = toHistoryMessages(rows as never, 'a~user');
     expect(out[0].attachments).toEqual(ATT);
@@ -342,7 +342,7 @@ describe('cr-1581：注入附件随注入卡透传（read_image 图片注入直�
   });
 
   it('无附件注入行不落 files 键（存量语义不变）', () => {
-    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: new Date(1000).toISOString(), seq: 1 }];
+    const rows = [{ role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'ctx-1', timestamp: 1000, seq: 1 }];
     const out = toHistoryMessages(rows as never, 'a~user');
     expect(out[0].attachments).toBeUndefined();
     const turns = buildTurns([historyRowToChatMessage(out[0] as never), stepMsg('s1', 2000)]);

@@ -336,7 +336,7 @@ export class ArchiveShellService extends Service {
     let runCount = 0;
     let lastRunAt = 0;
     for (const rf of facts.runs.values()) {
-      const endTs = rf.end?.ts ?? 0;
+      const endTs = rf.end?.timestamp ?? 0;
       if (lastGen !== undefined && lastGen.endTs > 0 && endTs > 0 && endTs <= lastGen.endTs) continue; // 压缩前代 run 不计
       runCount += 1;
       if (endTs > lastRunAt) lastRunAt = endTs;
@@ -511,7 +511,7 @@ export class ArchiveShellService extends Service {
         const facts = readDomainFacts(dir, this.agentId);
         for (const [run, rf] of facts.runs) {
           if (inflight.has(run)) continue;
-          if ((rf.end?.ts ?? 0) >= requestedAt) return; // 请求后新 run 收束 = 整理轮完成窗
+          if ((rf.end?.timestamp ?? 0) >= requestedAt) return; // 请求后新 run 收束 = 整理轮完成窗
         }
       }
       await new Promise((r) => setTimeout(r, 500));
@@ -575,7 +575,7 @@ export class ArchiveShellService extends Service {
     let lastTs = 0;
     for (const [run, rf] of facts.runs) {
       if (!run.startsWith(REVIEW_RUN_PREFIX)) continue;
-      const endTs = rf.end?.ts ?? 0;
+      const endTs = rf.end?.timestamp ?? 0;
       if (endTs <= lastEnd || endTs <= lastTs) continue;
       const digest = this.digestFromRun(rf);
       if (digest !== undefined) {
@@ -683,7 +683,7 @@ export class ArchiveShellService extends Service {
       // 回收后回放 1 条 1390 字旧摘要）。时间序下 keep 保留的是真实尾行，
       // 其 run 事实随之留在主日志，伪行可在回放时自然重建。
       // 锚两维（缺一不可）：v2 run 有 seq → 按 seq 定位；v1 journal 派生的
-      // run 无 seq（journal-step 多数不带 seq）→ 只有 ts。只用 seq 锚会让
+      // run 无 seq（journal-step 多数不带 seq）→ 只有时刻。只用 seq 锚会让
       // 这批伪行全部落到「尾部兜底」，正是上一版的病灶（带 journal 的实测
       // 复现：keep 被吃光、boundary 吃到全表、回放只剩摘要）。
       const facts = readDomainFacts(dir, this.agentId);
@@ -700,20 +700,20 @@ export class ArchiveShellService extends Service {
       for (const [run, rf] of facts.runs) {
         const steps = foldStepsOf(rf, facts.subcallArchive.filter((s) => s.run === run))?.steps ?? [];
         if (steps.length === 0) continue;
-        pseudoByRun.set(run, { role: 'agent', content: '', agent_id: this.agentId, run, steps, message_id: 'v2-' + run, timestamp: '' } as LedgerRow);
+        pseudoByRun.set(run, { role: 'agent', content: '', agent_id: this.agentId, run, steps, message_id: 'v2-' + run, timestamp: 0 } as LedgerRow);
         let lastSeq = 0;
         let lastTs = 0;
         for (const ev of rf.events) {
           if (ev.seq !== undefined && ev.seq > lastSeq) lastSeq = ev.seq;
-          if (ev.ts !== undefined && ev.ts > lastTs) lastTs = ev.ts;
+          if (ev.timestamp !== undefined && ev.timestamp > lastTs) lastTs = ev.timestamp;
         }
         for (const s of steps) {
           if (typeof s.ts === 'number' && s.ts > lastTs) lastTs = s.ts;
         }
         if (lastSeq > 0 && rowSeqSet.has(lastSeq)) seqKeyByRun.set(run, lastSeq);
         else if (lastTs > 0) tsKeyByRun.set(run, lastTs);
-        // 无锚（journal 老代 run：相位事件与步都不带 ts，旧代 seq 也命中不了
-        // 当前行面）→ 视为最旧：当前行面每行都有 seq/ts，无锚只可能是上一个
+        // 无锚（journal 老代 run：相位事件与步都不带时刻，旧代 seq 也命中不了
+        // 当前行面）→ 视为最旧：当前行面每行都有 seq/timestamp，无锚只可能是上一个
         // 生成代遗留在 journal 的材料。
         else headKeyByRun.push(run);
       }
@@ -847,7 +847,7 @@ export class ArchiveShellService extends Service {
         stats: { shadowedRows: archivedOriginal.length, estimatedTokens: this.estimateOf(uuid, { activeOnly: true }) },
       });
       // cr-1192 调序：compaction 事件先落（分界线就位），摘要行随后落账——
-      // 新代首行，seq 天然 > boundary（时刻维双保险：ts > endTs 恒 kept），
+      // 新代首行，seq 天然 > boundary（时刻维双保险：timestamp > endTs 恒 kept），
       // 分界线不再回读摘要行位置。
       if (summary !== undefined) {
         await ledger.deliverRow(uuid, [this.agentId], 'user', {
@@ -882,24 +882,24 @@ export class ArchiveShellService extends Service {
       // 重读 facts：recycle 判定需要刚落的本代事件（内存 facts 是事件前
       // 快照——首代压缩时 compactions 为空，旧代叠加语义也被新代边界覆盖）。
       // 位置维 beforeEvent=true：rows 本就是本代事件前的行面快照，无 seq 无
-      // 数字 ts 的 v1 行按位置属压缩前代（cr-1155 僵尸行出清口径）。
+      // 无数字 timestamp 的 v1 行按位置属压缩前代（cr-1155 僵尸行出清口径）。
       const factsNow = readDomainFacts(dir, this.agentId);
       // cr-1234 完全体：回收集与保留集都从**事件后重读行面**计算——快照 rows
       // 早于本代 compaction 事件落账，快照后新行（事件行/摘要行/并发消息）的
       // 保留若押在 writer.compact 的 late-merge（seq > baselineSeq）上，seq
       // 空间重叠现场（重写后 writer 从种子重编号，事件行 seq 可能 ≤ 快照 max）
       // 事件行会被物理重写吞掉 → fold.compactions 丢代 → 下一代回放头蒸发。
-      // 重读面含事件行：ts > 本代 endTs 时刻放行天然进 keep；位置维（无 seq
-      // 无数字 ts 的 v1 行）以本代事件行位置为界。
+      // 重读面含事件行：timestamp > 本代 endTs 时刻放行天然进 keep；位置维（无 seq
+      // 无数字 timestamp 的 v1 行）以本代事件行位置为界。
       const rowsNow = readLedger(dir).rows;
       const genRun = requestedAt + '-compaction-' + uuid;
       const eventIdx = rowsNow.findIndex((r) => (r as unknown as Record<string, unknown>).run === genRun && String((r as unknown as Record<string, unknown>).type ?? '') === 'compaction');
-      // cr-1510：行时刻经 rowTsOf 归一（v2 事件行数字 ts / message·context 行
-      // ISO timestamp——与 replayProjection 同谓词）。此前直接 cast 原始行，
-      // deliver 写的行只有 timestamp 字串 → 时刻放行前置对其形同虚设。
+      // cr-1510：行时刻经 rowTsOf 归一（与 replayProjection 同谓词；cr-1589 起
+      // 账本行恒 timestamp = epoch ms——此前 deliver 写的行只有 ISO 串，时刻放行
+      // 前置曾对其形同虚设）。
       const recycleRows = rowsNow.filter((r: LedgerRow, i) => !isCompactionRow(r)
         && rowShadowedBy(
-          { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { ts: rowTsOf(r)! } : {}) },
+          { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { timestamp: rowTsOf(r)! } : {}) },
           factsNow.compactions.at(-1)!,
           eventIdx >= 0 && i < eventIdx,
         ));

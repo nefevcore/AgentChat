@@ -114,14 +114,13 @@ describe('8.5a 宿主 web 面接线', () => {
     await landUserRow('第一问', 'rq-w1');
 
     // ③ history：终稿层读时投影（projectUserReplay）——agent 域入站行落账即达
-    const history = await rpc<{ records: Array<{ role: string; content: string; timestamp?: string }>; total: number }>(ws, 'session/history', {
+    const history = await rpc<{ records: Array<{ role: string; content: string; timestamp?: number }>; total: number }>(ws, 'session/history', {
       conversationId: outcome.uuid,
     });
     expect(history.total).toBe(1);
     expect(history.records[0]).toMatchObject({ role: 'user', content: '第一问' });
-    // 行时间戳在场（cr-716）：前端历史排序事实键——缺席曾致刷新后 user 行沉底乱序
-    expect(typeof history.records[0].timestamp).toBe('string');
-    expect(Date.parse(history.records[0].timestamp as string)).not.toBeNaN();
+    // 行时刻在场（cr-716/cr-1589）：前端历史排序事实键（epoch ms）——缺席曾致刷新后 user 行沉底乱序
+    expect(typeof history.records[0].timestamp).toBe('number');
 
     // 幂等：同 requestId 重发 + 壳侧同键落账 → agent 域不重复行（requestId 准入）
     await rpc(ws, 'conversation/deliver', { agentId: 'alpha', message: '第一问', requestId: 'rq-w1', conversationId: outcome.uuid });
@@ -495,7 +494,7 @@ describe('8.5a 宿主 web 面接线', () => {
       label: '已收到用户回答',
       source: 'durable-interaction',
       message_id: 'inj-e2e',
-      timestamp: new Date(ts).toISOString(),
+      timestamp: ts,
     });
     expect(inj.content).toContain('已收到用户回答');
     // 真序：注入行在该 run 步行块之前（前端按 ts 排序落回段行之间）
@@ -518,11 +517,11 @@ describe('8.5a 宿主 web 面接线', () => {
     // 插队消息的入站落账（壳侧 agent 域 user 行——requestId 同注入行）
     await w.deliver({ role: 'agent', content: '插队消息', agent_id: 'user', requestId: 'send-1', uuid: conv });
     await w.appendEvents([
-      { type: 'step/content', run: 'run-x', step: 0, text: '步', ts: 1_700_000_000_000 },
+      { type: 'step/content', run: 'run-x', step: 0, text: '步', timestamp: 1_700_000_000_000 },
       // busy-steer 注入（带 requestId——shell driveRun steer 分支形态）
-      { type: 'inject', run: 'run-x', content: '插队消息', requestId: 'send-1', ts: 1_700_000_001_000 },
+      { type: 'inject', run: 'run-x', content: '插队消息', requestId: 'send-1', timestamp: 1_700_000_001_000 },
       // 机制注入（无 requestId——recordContext 形态）
-      { type: 'inject', run: 'run-x', content: '已收到用户回答', injectionId: 'inj-m', injectSource: 'durable-interaction', label: '已收到用户回答', ts: 1_700_000_002_000 },
+      { type: 'inject', run: 'run-x', content: '已收到用户回答', injectionId: 'inj-m', injectSource: 'durable-interaction', label: '已收到用户回答', timestamp: 1_700_000_002_000 },
     ]);
     await w.settle({ role: 'agent', content: '终稿', agent_id: 'alpha', uuid: conv, requestId: 'rq-x', run: 'run-x' }, 'run-x', 'ok');
 

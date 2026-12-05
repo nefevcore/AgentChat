@@ -780,7 +780,7 @@ export class ConversationService extends Service {
         to: agentId,
         kind: 'message',
         // sentAt（cr-1485）：发送时刻单源——出站行 timestamp 与对端入站行
-        // timestamp 都继承本值（同一事件两域同一时刻，跨域 ts 归并不漂移）
+        // timestamp 都继承本值（同一事件两域同一时刻，跨域 timestamp 归并不漂移）
         sentAt: Date.now(),
         payload: {
           text: content,
@@ -814,7 +814,7 @@ export class ConversationService extends Service {
         requestId: out.requestId,
         uuid,
         // timestamp 继承 sentAt（cr-1485）——出站行与对端入站行同刻
-        timestamp: new Date(out.sentAt!).toISOString(),
+        timestamp: out.sentAt,
         // cr-1332：出站投递行打标（IM 白名单词——agent→user 路径被
         // foldUserReplay 去重吞掉不进 UI，保留与 agent⇄agent 出站行同构）。
         // notice 同入站口径不打标（opt-in 封闭集合——回执转投非用户消息本体）。
@@ -878,7 +878,7 @@ export class ConversationService extends Service {
         // cr-1565：与对端入站行同形——delivery/origin 随行（出站回显同判据）
         origin: env.origin,
         delivery: deliveryOf(env),
-        timestamp: new Date(env.sentAt!).toISOString(),
+        timestamp: env.sentAt,
       });
       return { kind: 'sent', handle };
     }
@@ -1052,7 +1052,12 @@ export class ConversationService extends Service {
       // + 本会话 turnQueue 补入队尾，当前 run 收束点链跑消费。
       // cr-713：入站行在转投点补落（steer 分支不再预落）——队信消费靠
       // historyMessagesFor 复读当前消息，行缺席 = 模型失明当前消息。
-      await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), this.inboundRowOf(env, this.textOf(env)));
+      // cr-1588/cr-1591：送达时刻——本行在 run 收束封口后的异步窗口内补落
+      //（timestamp = 发言时刻，早于在途 run 终稿落账），且行先落、后续消费点
+      // 被 hasInboundRow 短路永不补标：不带则读面按发言时刻把它排到在途 run
+      // 的终稿之前。
+      const text = this.textOf(env);
+      await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), { ...this.inboundRowOf(env, text), deliveredAt: Date.now() });
       if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
       this.machineFor(uuid).requeue({
         requestId: env.requestId,
@@ -1189,11 +1194,11 @@ export class ConversationService extends Service {
         //（消息没进模型数组 = 不落账，无消费点语义如实）；inbox durable
         // 仍在，下代 boot 重投为独立 run，消息不丢。
         // 终稿时刻单源（cr-1552）：同一值既作本域终稿行 timestamp、又作回信
-        // sentAt——两域行 ts 恒等（cr-1485「同一事件两域同一时刻」的精确落实）。
+        // sentAt——两域行 timestamp 恒等（cr-1485「同一事件两域同一时刻」的精确落实）。
         // 此前终稿行由 writer 取 now、回信在 postReply 再取 now，满载下两者
         // 可差十几毫秒；user 域出站行（send 时刻）夹在这段差里就把归并序
         // 翻转（答一排到第二问之后——e2e-user 满载复现）。
-        const finalTs = new Date().toISOString();
+        const finalMs = Date.now();
         await this.ctx.ledger.settleRun(uuid, this.rosterOf(env), this.ledgerKindOf(env), {
           role: 'agent',
           content: result.text,
@@ -1201,7 +1206,7 @@ export class ConversationService extends Service {
           requestId: 'reply-' + env.requestId,
           uuid,
           run: runId,
-          timestamp: finalTs,
+          timestamp: finalMs,
           // run 墙钟耗时（cr-772）：终稿行持久锚——历史链栏「用时」段取源
           ...(result.wallMs !== undefined ? { runMs: result.wallMs } : {}),
           // cr-1332：终稿行打标（delivered:'final' 独特值——用户裁决便于观察）。
@@ -1252,7 +1257,7 @@ export class ConversationService extends Service {
           : '';
         const replyText = result.text !== '' ? result.text : failText;
         if (replyTo !== null && this.postOfficeAddress !== undefined && (replyText !== '' || replyTo === 'user')) {
-          await this.postReply(replyTo, uuid, replyText, env, runId, result.wallMs, Date.parse(finalTs));
+          await this.postReply(replyTo, uuid, replyText, env, runId, result.wallMs, finalMs);
         }
         // 同壳任务回执直投（cr-1576）：与跨壳 completion 标记链同归 notifyCompletion
         //（requestId 幂等门 + busy 排队 + replyTo:'user' 面向用户不回投）。空文本不投，
@@ -1560,11 +1565,13 @@ export class ConversationService extends Service {
       // 行龄门（cr-666 实测修正）：只收 boot 前落账的行——死信恒为上代壳所写；
       // 本代进行中的写入（旁路 writer / 在途 run）落账晚于服务创建，误收会
       // 把进行中消息当死信补投（e2e-cli 实锤：reconcile 竞态多出一行 error 回执）。
+      // cr-1589：结构止行判据在行龄门**之前**——时刻键统一后轨迹行（step/* ·
+      // run-end）也带 timestamp，门在前会让逆扫越过本代终稿/收束行、把上一代
+      // 已消费的入站行当死信重投（对账回归实锤：二次对账多补投一轮）。
       for (let i = rows.length - 1; i >= 0; i--) {
         const row = rows[i]!;
-        const rowAt = Date.parse(row.timestamp);
-        if (Number.isFinite(rowAt) && rowAt > this.bootedAtMs) continue; // 本代写入——不动
         if (row.role !== 'agent' || row.agent_id === this.agentId) break; // 终稿行止
+        if (row.timestamp > this.bootedAtMs) continue; // 本代写入——不动
         const req = row.requestId;
         if (typeof req !== 'string' || req === '' || req.startsWith('reply-')) break;
         if (row.agent_id !== 'user') break; // receipt 等机制行天然无 run——不收敛
@@ -1768,7 +1775,7 @@ export class ConversationService extends Service {
     extra: { source: string; label?: string; injectionId?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } },
   ): Promise<void> {
     const injectionId = extra.injectionId ?? 'inj-' + crypto.randomUUID();
-    const ts = Date.now();
+    const timestamp = Date.now();
     const run = this.machines.get(this.gateKey(conversationId))?.state().currentRun ?? '';
     // 帧带轻量 meta（cr-765 #5）：bytes = 注入体字节数（载入态显示用）——
     // 正文仍不广播（瘦身纪律），几十字节 meta 不破例。payload 随帧透传
@@ -1807,7 +1814,7 @@ export class ConversationService extends Service {
       injectSource: extra.source,
       ...(extra.label !== undefined ? { label: extra.label } : {}),
       ...(extra.payload !== undefined ? { payload: extra.payload } : {}),
-      ts,
+      timestamp,
     });
   }
 
@@ -1879,7 +1886,7 @@ export class ConversationService extends Service {
   private inboundRowOf(
     env: AnyEnvelope,
     text: string,
-  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: string } {
+  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: number } {
     // 事件信封（cr-1520）：恒机制行——没有说话人，context 行无归属位
     // cr-1278：入站附件旁路（白名单窄化单源）——随行落账，回放还原（cr-1520：
     // context 行同样携带——事件信封的附件经 fold 回放投到 user 位）
@@ -1888,7 +1895,7 @@ export class ConversationService extends Service {
     const attachments = this.attachmentsOf(env);
     if (isEventEnvelope(env)) {
       const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
-        ? new Date(env.sentAt).toISOString() : undefined;
+        ? env.sentAt : undefined;
       return { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, origin: env.origin, delivery: deliveryOf(env), ...(attachments !== undefined ? { attachments } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) };
     }
     // cr-1332：notice 转投通知（回执合成文本——非用户消息本体）不打标，
@@ -1898,7 +1905,7 @@ export class ConversationService extends Service {
     // 发送方域出站行同刻（双写对齐）；缺席（旧版发送方/存量信封）回落
     // writer 落行时刻（不携带 timestamp 键）
     const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
-      ? new Date(env.sentAt).toISOString()
+      ? env.sentAt
       : undefined;
     return { role: 'agent', content: text, agent_id: env.sender, requestId: env.requestId, uuid: env.uuid, ...(attachments !== undefined ? { attachments } : {}), ...(notice ? {} : { delivered: true as const }), ...(ts !== undefined ? { timestamp: ts } : {}) };
   }
@@ -1911,10 +1918,19 @@ export class ConversationService extends Service {
   /** 排队信消费点落账（cr-1119 机制信 + cr-1345 用户信单源）：busy 排队信在
    *  receiveEnvelope 不落账（防行抢跑原 run 步块——收信时刻 ≠ 消费时刻），
    *  消费点（链跑/drainQueuedTurn）按 requestId 判重补落——文件序 = 真实轮序。
-   *  行形态 = inboundRowOf（机制信 context / 用户信发言行 delivered）。 */
+   *  行形态 = inboundRowOf（机制信 context / 用户信发言行 delivered）。
+   *
+   *  cr-1588：本处是两处送达时刻写点之一（另一处 = steer 落空转投补落，见
+   *  driveRun）：行 timestamp 继承信封 sentAt = 发送时刻，落账在此刻（发言
+   *  时刻早于进入因果流）——显式带 deliveredAt 让读面按落账位次投影（否则
+   *  这条排队信会被排到在途 run 的终稿之前）。其它写点不携带，排序键回落
+   *  timestamp（旧行为逐字节不变）。 */
   private async deliverQueuedRow(uuid: string, env: AnyEnvelope): Promise<void> {
     if (this.ctx.ledger.hasInboundRow(uuid, env.requestId)) return;
-    await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), this.inboundRowOf(env, this.textOf(env)));
+    await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), {
+      ...this.inboundRowOf(env, this.textOf(env)),
+      deliveredAt: Date.now(),
+    });
   }
 
   /** steer 寻址（主线 runAddress 词汇：conversationId ≠ agent → `<uuid>~<agent>`） */

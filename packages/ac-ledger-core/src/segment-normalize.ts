@@ -44,12 +44,12 @@ export function segmentRowToPhaseRows(
   const run = typeof row.run === 'string' ? row.run : '';
   const steps = Array.isArray(row.steps) ? (row.steps as ProjectedStep[]) : [];
   if (run === '' || steps.length === 0) return { rows: [], converted: false, synthesizedMeterRows: [] };
-  const baseTs = Date.parse(row.timestamp) || 0; // 非法/缺席 → NaN → 0
+  const baseTs = typeof row.timestamp === 'number' && Number.isFinite(row.timestamp) ? row.timestamp : 0; // 非法/缺席 → 0
   const rows: Array<Record<string, unknown>> = [];
   const synthesizedMeterRows: number[] = [];
   let step = stepBase;
   for (const s of steps) {
-    const ts = typeof s.ts === 'number' ? s.ts : baseTs;
+    const at = typeof s.ts === 'number' ? s.ts : baseTs;
     const idPart = s.stepId !== undefined ? { stepId: s.stepId } : {};
     // 步级计量（placeEvent 只从 reasoning/content 收 → 挂正文优先、思考次之）
     const meter: Record<string, unknown> = {
@@ -60,23 +60,23 @@ export function segmentRowToPhaseRows(
     };
     const hasMeter = Object.keys(meter).length > 0;
     const reasoningRow: Record<string, unknown> | null = typeof s.reasoning === 'string' && s.reasoning !== ''
-      ? { type: 'step/reasoning', run, step, ...idPart, text: s.reasoning, ts, ...(s.reasoningMs !== undefined ? { reasoningMs: s.reasoningMs } : {}) }
+      ? { type: 'step/reasoning', run, step, ...idPart, text: s.reasoning, timestamp: at, ...(s.reasoningMs !== undefined ? { reasoningMs: s.reasoningMs } : {}) }
       : null;
     const contentRow: Record<string, unknown> | null = typeof s.content === 'string' && s.content !== ''
-      ? { type: 'step/content', run, step, ...idPart, text: s.content, ts }
+      ? { type: 'step/content', run, step, ...idPart, text: s.content, timestamp: at }
       : null;
     // 工具调用行（含结果行成对；subcall 见下）
     const callRows: Array<Record<string, unknown>> = [];
     for (const tc of s.toolCalls ?? []) {
       if (tc.subcall === true) continue;
-      callRows.push({ type: 'step/tool-call', run, step, ...idPart, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, ts });
+      callRows.push({ type: 'step/tool-call', run, step, ...idPart, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, timestamp: at });
       if (tc.result !== undefined && tc.result !== null) {
-        callRows.push({ type: 'step/tool-call-result', run, toolCallId: tc.id, result: tc.result, ...(tc.durationMs !== undefined ? { durationMs: tc.durationMs } : {}), ts });
+        callRows.push({ type: 'step/tool-call-result', run, toolCallId: tc.id, result: tc.result, ...(tc.durationMs !== undefined ? { durationMs: tc.durationMs } : {}), timestamp: at });
       }
     }
     for (const tc of s.toolCalls ?? []) {
       if (tc.subcall !== true) continue;
-      callRows.push({ type: 'step/tool-call-result', run, toolCallId: tc.id, result: tc.result ?? null, ...(tc.durationMs !== undefined ? { durationMs: tc.durationMs } : {}), subcall: true, name: tc.name, arguments: tc.arguments, ts });
+      callRows.push({ type: 'step/tool-call-result', run, toolCallId: tc.id, result: tc.result ?? null, ...(tc.durationMs !== undefined ? { durationMs: tc.durationMs } : {}), subcall: true, name: tc.name, arguments: tc.arguments, timestamp: at });
     }
     // 计量挂载点：正文行优先、思考行次之；纯工具步合成空正文思考行承载
     if (hasMeter) {
@@ -84,7 +84,7 @@ export function segmentRowToPhaseRows(
       if (target !== null) Object.assign(target, meter);
       else {
         synthesizedMeterRows.push(step);
-        rows.push({ type: 'step/reasoning', run, step, ...idPart, text: '', ts, ...meter });
+        rows.push({ type: 'step/reasoning', run, step, ...idPart, text: '', timestamp: at, ...meter });
       }
     }
     if (reasoningRow !== null) rows.push(reasoningRow);

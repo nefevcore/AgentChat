@@ -33,9 +33,9 @@ export function scanSeqSpace(rows: LedgerRow[], facts: DomainFacts): DoctorFindi
   const out: DoctorFinding[] = [];
   let max = 0;
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i] as { seq?: unknown; ts?: unknown; timestamp?: unknown };
+    const r = rows[i] as { seq?: unknown; timestamp?: unknown };
     if (typeof r.seq !== 'number' || !Number.isFinite(r.seq)) continue;
-    const rowTs = typeof r.ts === 'number' ? r.ts : (typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : NaN);
+    const rowTs = typeof r.timestamp === 'number' ? r.timestamp : NaN;
     if (r.seq < max) {
       const inRewriteWindow = facts.compactions.some((c) => Number.isFinite(rowTs) && c.endTs > 0 && rowTs > c.endTs);
       if (!inRewriteWindow) {

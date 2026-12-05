@@ -13,12 +13,12 @@ const INJECT_TS = 1789835280000; // 步1 后、步2 前
 const STEP2_TS = 1789835287912;
 
 const records = [
-  { role: 'agent', content: '测试 load_skill', agent_id: 'user', message_id: 'm1', timestamp: '2026-09-19T16:27:46.000Z', seq: 1 },
-  { role: 'agent', content: '', agent_id: 'a', message_id: 'm2', timestamp: '2026-09-19T16:29:00.100Z', seq: 2, run: 'r1', steps: [
+  { role: 'agent', content: '测试 load_skill', agent_id: 'user', message_id: 'm1', timestamp: Date.parse('2026-09-19T16:27:46.000Z'), seq: 1 },
+  { role: 'agent', content: '', agent_id: 'a', message_id: 'm2', timestamp: Date.parse('2026-09-19T16:29:00.100Z'), seq: 2, run: 'r1', steps: [
     { content: '步1', ts: STEP1_TS, toolCalls: [] },
   ] },
-  { role: 'context', content: '<system-reminder>技能正文</system-reminder>', source: 'skill', label: '已加载技能 x', agent_id: 'a', message_id: 'm3', timestamp: new Date(INJECT_TS).toISOString(), seq: 3, run: 'r1', injected: true },
-  { role: 'agent', content: '', agent_id: 'a', message_id: 'm4', timestamp: '2026-09-19T16:29:00.100Z', seq: 4, run: 'r1', steps: [
+  { role: 'context', content: '<system-reminder>技能正文</system-reminder>', source: 'skill', label: '已加载技能 x', agent_id: 'a', message_id: 'm3', timestamp: INJECT_TS, seq: 3, run: 'r1', injected: true },
+  { role: 'agent', content: '', agent_id: 'a', message_id: 'm4', timestamp: Date.parse('2026-09-19T16:29:00.100Z'), seq: 4, run: 'r1', steps: [
     { content: '终稿文本', ts: STEP2_TS, toolCalls: [] },
   ] },
 ];

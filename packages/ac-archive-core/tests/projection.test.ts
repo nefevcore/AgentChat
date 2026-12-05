@@ -9,11 +9,11 @@ import { domainFactsOf } from 'ac-ledger-core';
 import type { LedgerRow } from 'ac-ledger-core';
 
 const v2Rows = (run: string): LedgerRow[] => [
-  { type: 'step/content', run, step: 0, text: '查一下', ts: 100, seq: 1 } as unknown as LedgerRow,
-  { type: 'step/tool-call', run, step: 0, toolCallId: 't1', name: 'run_code', arguments: '{}', ts: 101, seq: 2 } as unknown as LedgerRow,
-  { type: 'step/tool-call-result', run, toolCallId: 't1', result: { ok: true, output: '结果' }, ts: 102, seq: 3 } as unknown as LedgerRow,
-  { type: 'run-end', run, finish: 'completed', ts: 103, seq: 4 } as unknown as LedgerRow,
-  { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: '2026-11-22T10:00:00.000Z', seq: 5 } as LedgerRow,
+  { type: 'step/content', run, step: 0, text: '查一下', timestamp: 100, seq: 1 } as unknown as LedgerRow,
+  { type: 'step/tool-call', run, step: 0, toolCallId: 't1', name: 'run_code', arguments: '{}', timestamp: 101, seq: 2 } as unknown as LedgerRow,
+  { type: 'step/tool-call-result', run, toolCallId: 't1', result: { ok: true, output: '结果' }, timestamp: 102, seq: 3 } as unknown as LedgerRow,
+  { type: 'run-end', run, finish: 'completed', timestamp: 103, seq: 4 } as unknown as LedgerRow,
+  { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: Date.parse('2026-11-22T10:00:00.000Z'), seq: 5 } as LedgerRow,
 ];
 
 describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', () => {
@@ -38,9 +38,9 @@ describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', 
   });
   it('activeOnly：代边界后落账的行放行（时刻维），边界前行 shadow', () => {
     const rows: LedgerRow[] = [
-      { type: 'compaction', run: 'c1', boundarySeq: 10, ts: Date.parse('2026-11-21T00:00:00.000Z'), seq: 11 } as unknown as LedgerRow,
-      { type: 'message', role: 'agent', content: '旧', agent_id: 'a', message_id: 'old', timestamp: '2026-11-20T09:00:00.000Z', seq: 5 } as LedgerRow, // 落账早于收束 → shadow
-      { type: 'message', role: 'agent', content: '新', agent_id: 'a', message_id: 'new', timestamp: '2026-11-22T09:00:00.000Z', seq: 12 } as LedgerRow, // 晚于收束 → 时刻放行
+      { type: 'compaction', run: 'c1', boundarySeq: 10, timestamp: Date.parse('2026-11-21T00:00:00.000Z'), seq: 11 } as unknown as LedgerRow,
+      { type: 'message', role: 'agent', content: '旧', agent_id: 'a', message_id: 'old', timestamp: Date.parse('2026-11-20T09:00:00.000Z'), seq: 5 } as LedgerRow, // 落账早于收束 → shadow
+      { type: 'message', role: 'agent', content: '新', agent_id: 'a', message_id: 'new', timestamp: Date.parse('2026-11-22T09:00:00.000Z'), seq: 12 } as LedgerRow, // 晚于收束 → 时刻放行
     ];
     const facts = domainFactsOf('a', 2, rows, [], []);
     const proj = replayProjection(rows, facts, null, { activeOnly: true, viewer: 'a' });

@@ -51,8 +51,8 @@ const T0 = Date.UTC(2026, 10, 23, 12, 0, 0);
 const RUN = 'run-send-1';
 function pureV1(): { header: Record<string, unknown>; rows: LedgerRow[]; journal: JournalLine[]; subcalls: JournalToolResult[] } {
   const rows: LedgerRow[] = [
-    { role: 'agent', content: '问个问题', message_id: 'm-1', timestamp: ISO(T0), agent_id: 'user', requestId: 'send-1', seq: 1 },
-    { role: 'agent', content: '终稿答案', message_id: 'm-2', timestamp: ISO(T0 + 30_000), agent_id: 'agent-a', requestId: 'send-1', run: RUN, runMs: 30_000, seq: 5 },
+    { role: 'agent', content: '问个问题', message_id: 'm-1', timestamp: T0, agent_id: 'user', requestId: 'send-1', seq: 1 },
+    { role: 'agent', content: '终稿答案', message_id: 'm-2', timestamp: T0 + 30_000, agent_id: 'agent-a', requestId: 'send-1', run: RUN, runMs: 30_000, seq: 5 },
   ];
   const journal: JournalLine[] = [
     { type: 'journal-step', run: RUN, step: 0, content: '', reasoning: '先想想', toolCalls: [{ id: 'c1', name: 'read', arguments: '{}' }], ts: T0 + 1000, seq: 2 },
@@ -94,8 +94,8 @@ describe('M-A facts 往返恒等', () => {
     const fx = pureV1();
     // 过渡态 = writer 停 v1 后向既有文件追加 v2 行——messages 里混入 step 行
     (fx.rows as unknown as Array<Record<string, unknown>>).push(
-      { type: 'step/reasoning', run: 'run-2', step: 0, text: '新词汇行思考', ts: T0 + 60_000, seq: 7 },
-      { type: 'run-end', run: 'run-2', finish: 'completed', ts: T0 + 61_000, seq: 8 },
+      { type: 'step/reasoning', run: 'run-2', step: 0, text: '新词汇行思考', timestamp: T0 + 60_000, seq: 7 },
+      { type: 'run-end', run: 'run-2', finish: 'completed', timestamp: T0 + 61_000, seq: 8 },
     );
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);
     const { rows } = migrateSessionForm({ version: 1, value: form });
@@ -105,7 +105,7 @@ describe('M-A facts 往返恒等', () => {
   it('坏行语义：撕裂行 readLedger 层已滤（不进 facts）；未知 type 行归一化兜底进 speech——边如实重放恒等', () => {
     const fx = pureV1();
     // 未知 type 行（v1 role 判别兜底 → speech——归一化层既有语义）
-    (fx.rows as unknown as Array<Record<string, unknown>>).push({ type: 'unknown-future', content: '孤儿行', message_id: 'm-3', timestamp: ISO(T0 + 40_000), agent_id: 'agent-a' } as never);
+    (fx.rows as unknown as Array<Record<string, unknown>>).push({ type: 'unknown-future', content: '孤儿行', message_id: 'm-3', timestamp: T0 + 40_000, agent_id: 'agent-a' } as never);
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);
     expect(form.facts.speech.length).toBe(3); // 含兜底行
     const { rows } = migrateSessionForm({ version: 1, value: form });
@@ -119,7 +119,7 @@ describe('M-A facts 往返恒等', () => {
     // 段行（v1 物化）+ subcalls 档案（cr-803 分流）
     (fx.rows as unknown as Array<Record<string, unknown>>).push({
       role: 'agent', source: 'segment', run: RUN, content: '',
-      message_id: 'seg-x', timestamp: ISO(T0 + 25_000), agent_id: 'agent-a',
+      message_id: 'seg-x', timestamp: T0 + 25_000, agent_id: 'agent-a',
       steps: [{ content: '步正文', toolCalls: [{ id: 'c1', name: 'read', arguments: '{}', result: { ok: true, output: 'file-body' } }], ts: T0 + 1500, seq: 2 }],
     } as never);
     fx.subcalls.push({
@@ -168,7 +168,7 @@ describe('M-A facts 往返恒等', () => {
     const fx = pureV1();
     (fx.rows as unknown as Array<Record<string, unknown>>).push({
       role: 'agent', source: 'segment', run: RUN, content: '',
-      message_id: 'seg-y', timestamp: ISO(T0 + 26_000), agent_id: 'agent-a',
+      message_id: 'seg-y', timestamp: T0 + 26_000, agent_id: 'agent-a',
       steps: [{ content: '正文', textBeforeTools: true, toolCalls: [{ id: 'c1', name: 'read', arguments: '{}', result: { ok: true } }], ts: T0 + 1600 }],
     } as never);
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);

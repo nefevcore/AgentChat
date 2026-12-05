@@ -35,10 +35,10 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
     // step 0（首个带 stepId 的 delta 惰性建卡——step-started 退役）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId, stepId: `${runId}:0` } }, { delta: '第一步' }]);
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/content', text: '第一步', ts: 1 }, { type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/content', text: '第一步', timestamp: 1 }, { type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: 1 }] }]);
     // step 1（工具执行窗口后——新步 delta 惰性建新载体）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId, stepId: `${runId}:1` } }, { delta: '第二步' }]);
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: `${runId}:1`, seq: 11, rows: [{ type: 'step/content', text: '第二步', ts: 2 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: `${runId}:1`, seq: 11, rows: [{ type: 'step/content', text: '第二步', timestamp: 2 }] }]);
     feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: runId, finish: 'stop', text: '第二步' }]);
 
     const raw = feed.getRaw(`pair:${['alpha', 'user'].sort().join('|')}` as never);
@@ -57,7 +57,7 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     const dialogId = `pair:${['alpha', 'user'].sort().join('|')}` as never;
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
     // 步收束（带 run_code 调用；载体缺席 → step/journaled 惰性建卡）→ 宿主步 isStreaming=false
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/tool-call', toolCallId: 'hostCall', name: 'run_code', arguments: '{}', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/tool-call', toolCallId: 'hostCall', name: 'run_code', arguments: '{}', timestamp: 1 }] }]);
     // run_code 子调用开始 + 结束（call.runId = 宿主 runId）
     feed.ingestFrame('tool/started', [{ agentId: 'alpha', conversationId: CONV, toolCallId: `${runId}#1`, name: 'read', runCodeSubcall: true, runId }]);
     feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: runId, toolCallId: `${runId}#1`, result: { ok: true, output: '文件内容' }, subcall: true, name: 'read', arguments: '{}' }]);
@@ -78,7 +78,7 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'run-x4', stepId: 'run-x4:0' } }, { delta: '旧式' }]);
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' } }, { delta: '流' }]);
     // keyless 步收束（step/journaled 无 stepId → lastStreaming 回落关闭）
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'run-x4', rows: [{ type: 'step/content', text: '旧式流', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'run-x4', rows: [{ type: 'step/content', text: '旧式流', timestamp: 1 }] }]);
     feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-x4', finish: 'stop', text: '旧式流' }]);
     const raw = feed.getRaw(`pair:${['alpha', 'user'].sort().join('|')}` as never);
     const asst = raw.find((m: any) => m.role === 'agent' && m.content === '旧式流');
@@ -95,7 +95,7 @@ describe('mergeHistory 键控对齐', () => {
     // 直播：run 进行中，step0 已收口（驻留 stepId）
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId, stepId: `${runId}:0` } }, { delta: '部分' }]);
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/content', text: '部分', ts: 1 }, { type: 'step/tool-call', toolCallId: 'tc9', name: 'read', arguments: '{}', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/content', text: '部分', timestamp: 1 }, { type: 'step/tool-call', toolCallId: 'tc9', name: 'read', arguments: '{}', timestamp: 1 }] }]);
     // 历史首屏：同 stepId 的 journal 行（更完整）+ viewer 消息
     const merged = feed.mergeHistory(dialogId, [
       { id: 'h-u', role: 'agent', content: '问题', agent_id: 'user', timestamp: 1000, persistedMsgId: 'mu1' },

@@ -50,8 +50,8 @@ describe('P3-1 键控单机制：直播/历史对齐', () => {
       { id: 's0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '部分', timestamp: 2000 },
     ]);
     const merged = feed.mergeHistory(dialogId, [
-      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: new Date(1000).toISOString(), persistedMsgId: 'mu1' },
-      { id: 'h-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '部分完整版', timestamp: new Date(2000).toISOString(), persistedMsgId: 'ma1' },
+      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: 1000, persistedMsgId: 'mu1' },
+      { id: 'h-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '部分完整版', timestamp: 2000, persistedMsgId: 'ma1' },
     ] as any, true);
     expect(merged).toBeTruthy();
     const raw = feed.getRaw(dialogId);
@@ -69,8 +69,8 @@ describe('P3-1 键控单机制：直播/历史对齐', () => {
       { id: 's0', role: 'agent', agent_id: AGENT, isStreaming: true, content: '回答的前半', timestamp: 2000 },
     ]);
     feed.mergeHistory(dialogId, [
-      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: new Date(1000).toISOString(), persistedMsgId: 'mu1' },
-      { id: 'h-s0', role: 'agent', agent_id: AGENT, content: '回答的前半段完整', timestamp: new Date(2000).toISOString(), persistedMsgId: 'ma1' },
+      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: 1000, persistedMsgId: 'mu1' },
+      { id: 'h-s0', role: 'agent', agent_id: AGENT, content: '回答的前半段完整', timestamp: 2000, persistedMsgId: 'ma1' },
     ] as any, true);
     const raw = feed.getRaw(dialogId);
     // 保留（不吸收）：历史行与直播行并存——内容猜测退役，权威收敛归
@@ -86,12 +86,12 @@ describe('P3-1 键控单机制：直播/历史对齐', () => {
       { id: 's0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '步零', timestamp: 2000 },
     ]);
     feed.mergeHistory(dialogId, [
-      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: new Date(1000).toISOString(), persistedMsgId: 'mu1' },
+      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: 1000, persistedMsgId: 'mu1' },
       // 同锚步行（键控吸收——直播载体在场）
-      { id: 'h-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '步零', timestamp: new Date(2000).toISOString(), persistedMsgId: 'reply-1' },
+      { id: 'h-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '步零', timestamp: 2000, persistedMsgId: 'reply-1' },
       // viewer 侧同锚平文终稿行（无 stepId）——cr-1294 起锚覆盖兜底删除：
       // 缺键即保留（不猜），由收束重拉（run/settled delay=0）换权威行
-      { id: 'h-final', role: 'agent', agent_id: AGENT, reasoning_content: '思', content: '终稿正文', timestamp: new Date(2500).toISOString(), persistedMsgId: 'reply-1' },
+      { id: 'h-final', role: 'agent', agent_id: AGENT, reasoning_content: '思', content: '终稿正文', timestamp: 2500, persistedMsgId: 'reply-1' },
     ] as any, true);
     const raw = feed.getRaw(dialogId);
     // 同锚无键行保留（不残留去重前部的问题由收束重拉解决——窗口期宁重不丢）
@@ -108,11 +108,11 @@ describe('P3-1 键控单机制：直播/历史对齐', () => {
       { id: 's0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: '步零', timestamp: 2000 },
     ]);
     feed.mergeHistory(dialogId, [
-      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: new Date(1000).toISOString(), persistedMsgId: 'mu1' },
+      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: 1000, persistedMsgId: 'mu1' },
       // 注入历史行：injectionId 同锚吸收（event 键族——同锚即同一事实）
-      { id: 'h-inj1', role: 'event', content: '已加载技能', timestamp: new Date(1500).toISOString(), persistedMsgId: 'inj-1' },
+      { id: 'h-inj1', role: 'event', content: '已加载技能', timestamp: 1500, persistedMsgId: 'inj-1' },
       // 共享注入锚的 agent 行（合成位形）：不被覆盖，保留
-      { id: 'h-x', role: 'agent', agent_id: AGENT, content: '同注入锚的 agent 行', timestamp: new Date(2300).toISOString(), persistedMsgId: 'inj-1' },
+      { id: 'h-x', role: 'agent', agent_id: AGENT, content: '同注入锚的 agent 行', timestamp: 2300, persistedMsgId: 'inj-1' },
     ] as any, true);
     const raw = feed.getRaw(dialogId);
     expect(raw.some((m: any) => m.id === 'h-x')).toBe(true); // 不被推论吞掉
@@ -129,9 +129,9 @@ describe('P3-1 键控单机制：直播/历史对齐', () => {
       { id: 's0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', content: '答', timestamp: 2000 },
     ]);
     feed.mergeHistory(dialogId, [
-      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: new Date(1000).toISOString(), persistedMsgId: 'mu1' },
-      { id: 'h-inj1', role: 'event', content: '已加载技能 demo', contextContent: INJ_BODY, timestamp: new Date(1500).toISOString(), persistedMsgId: 'inj-1' },
-      { id: 'h-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', content: '答', timestamp: new Date(2000).toISOString(), persistedMsgId: 'ma1' },
+      { id: 'h-u', role: 'agent', agent_id: 'user', content: '问', timestamp: 1000, persistedMsgId: 'mu1' },
+      { id: 'h-inj1', role: 'event', content: '已加载技能 demo', contextContent: INJ_BODY, timestamp: 1500, persistedMsgId: 'inj-1' },
+      { id: 'h-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', content: '答', timestamp: 2000, persistedMsgId: 'ma1' },
     ] as any, true);
     const raw = feed.getRaw(dialogId);
     const inj = raw.find((m: any) => m.persistedMsgId === 'inj-1');

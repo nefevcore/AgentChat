@@ -73,8 +73,8 @@ export function deriveProgress(facts: DomainFacts, now: number = Date.now()): Pr
   const current = runs[runs.length - 1]!;
   const curSteps = foldStepsOf(current, [])?.steps ?? [];
   const tokens = tokensOfRun(current, curSteps);
-  const tail = current.events[current.events.length - 1] as { ts?: number } | undefined;
-  const lastTs = tail?.ts ?? current.end?.ts;
+  const tail = current.events[current.events.length - 1] as { timestamp?: number } | undefined;
+  const lastTs = tail?.timestamp ?? current.end?.timestamp;
   const value: SubagentProgress = {
     steps: curSteps.length,
     total_steps: totalSteps,

@@ -19,6 +19,12 @@ import * as fs from 'node:fs';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import * as path from 'node:path';
 
+/** 旧根行时刻（ISO 串）→ 账本行时刻（epoch ms，cr-1589）；坏行/空串 → 0 */
+export function legacyMsOf(iso: string): number {
+  const n = Date.parse(iso);
+  return Number.isFinite(n) ? n : 0;
+}
+
 /** 旧会话行（宽容形状——未知字段原样携带，恒等门全字段校验消费） */
 export interface LegacyRow {
   role: 'agent' | 'context' | 'system' | 'tool' | 'error' | 'event' | 'user' | 'assistant';

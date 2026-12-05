@@ -53,7 +53,7 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
     const meter = f.meters.get(ev.step);
     let s = acc.get(ev.step);
     if (s === undefined) {
-      s = { order: order++, content: [], reasoning: [], calls: [], ...(meter !== undefined ? { meter } : {}), ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), firstTs: ev.ts, ...(ev.seq !== undefined ? { firstSeq: ev.seq } : {}) };
+      s = { order: order++, content: [], reasoning: [], calls: [], ...(meter !== undefined ? { meter } : {}), ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), firstTs: ev.timestamp, ...(ev.seq !== undefined ? { firstSeq: ev.seq } : {}) };
       acc.set(ev.step, s);
     }
     if (meter !== undefined) s.meter = meter;
@@ -63,10 +63,10 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
       if (ev.reasoningMs !== undefined) s.reasoningMs = ev.reasoningMs;
     } else if (ev.kind === 'content') {
       s.content.push(ev.text);
-      if (s.firstContentAt === undefined) s.firstContentAt = ev.seq ?? ev.ts;
+      if (s.firstContentAt === undefined) s.firstContentAt = ev.seq ?? ev.timestamp;
     } else {
       s.calls.push({ id: ev.toolCallId, name: ev.name, arguments: ev.arguments });
-      if (s.firstCallAt === undefined) s.firstCallAt = ev.seq ?? ev.ts;
+      if (s.firstCallAt === undefined) s.firstCallAt = ev.seq ?? ev.timestamp;
     }
   }
   if (acc.size === 0) return null;
@@ -176,18 +176,18 @@ export function emptyFold(): SessionFold {
  *    （物理重写后 writer 重启小 seq 空间，seq 比较只对事件前 shadowed 前缀
  *    负责；位置维判定前先放行事件后落账行——admin~user 现场形态）；
  *  ① 位置维（行有 seq）：seq ≤ boundarySeq → shadowed；
- *  ② 时刻维（行无 seq、行有数字 ts）：ts ≤ endTs → shadowed；
+ *  ② 时刻维（行无 seq、行有数字 timestamp）：timestamp ≤ endTs → shadowed；
  *  ③ 文件位置维（v1 无 seq 无数字 ts 行的兜底）：调用方已知该行在文件中
  *     出现于 compaction 事件行之前（beforeEvent = true）→ shadowed；
  *     未给 → kept（保守放行——与既有口径等价）。 */
 export function rowShadowedBy(
-  row: { seq?: number; ts?: number },
+  row: { seq?: number; timestamp?: number },
   boundary: { boundarySeq: number; endTs: number },
   beforeEvent?: boolean,
 ): boolean {
-  if (typeof row.ts === 'number' && boundary.endTs > 0 && row.ts > boundary.endTs) return false;
+  if (typeof row.timestamp === 'number' && boundary.endTs > 0 && row.timestamp > boundary.endTs) return false;
   if (typeof row.seq === 'number') return row.seq <= boundary.boundarySeq;
-  if (typeof row.ts === 'number' && boundary.endTs > 0) return row.ts <= boundary.endTs;
+  if (typeof row.timestamp === 'number' && boundary.endTs > 0) return row.timestamp <= boundary.endTs;
   return beforeEvent === true;
 }
 
@@ -202,12 +202,11 @@ export const ARCHIVE_SUMMARY_SOURCE = 'archive-summary';
  * 事件），本轮永不被 shadow；下轮压缩把它划入旧代——新一代摘要行接替。
  */
 export function foldDigestOf(fold: SessionFold): string | null {
-  let best: { text: string; at: string } | null = null;
+  let best: { text: string; at: number } | null = null;
   for (const c of fold.contexts) {
     if (c.source !== ARCHIVE_SUMMARY_SOURCE || c.content.trim() === '') continue;
-    const tsNum = Date.parse(c.timestamp);
     const shadowed = fold.compactions.some((b) => rowShadowedBy(
-      { ...(c.seq !== undefined ? { seq: c.seq } : {}), ...(Number.isFinite(tsNum) ? { ts: tsNum } : {}) },
+      { ...(c.seq !== undefined ? { seq: c.seq } : {}), timestamp: c.timestamp },
       b,
     ));
     if (shadowed) continue;
@@ -218,10 +217,29 @@ export function foldDigestOf(fold: SessionFold): string | null {
 
 // —— 投影一：user 终稿层（projectUserReplay 谓词原样） ——
 
+/** 投影排序键（cr-1588/cr-1591）：送达时刻优先，其余行回落发言时刻 */
+export function orderKeyOf(r: { deliveredAt?: number; timestamp: number }): number {
+  return r.deliveredAt ?? r.timestamp;
+}
+
 export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
   const out: Array<UserReplayRow & { ord: number }> = [];
   const seen = new Set<string>();
   const runsWithFinal = new Set<string>();
+  // cr-1588：送达时刻按**消息键**归集（跨域取在场值）——排队信的两份副本里
+  // 只有接收方（agent 域入站行）带 deliveredAt（消费点落账），而下面两遍循环
+  // 保留的可能是 user 域出站行（无该键）。不归集则去重把消费时刻丢掉、
+  // 投影又按发送时刻排回原错位。
+  const deliveredAtOf = new Map<string, number>();
+  for (const r of fold.speech) {
+    if (r.deliveredAt === undefined) continue;
+    const key = r.requestId ?? r.messageId;
+    if (!key) continue;
+    const prev = deliveredAtOf.get(key);
+    if (prev === undefined || r.deliveredAt > prev) deliveredAtOf.set(key, r.deliveredAt);
+  }
+  /** 消息键 → 送达时刻（跨域归集值优先，其次行自身） */
+  const deliveredAtOfRow = (r: SpeechEvent): number | undefined => deliveredAtOf.get(r.requestId ?? r.messageId) ?? r.deliveredAt;
   for (const r of fold.speech) {
     if (r.agentId !== 'user') continue;
     // cr-1309：cr-946 前 speech 落形的 restarted-* 通知行已全量归一 context+event
@@ -233,7 +251,8 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
     if (r.messageId) seen.add(r.messageId);
     // cr-1286 P4-1：messageId 透出（user 行同款升格——主投影 turnId 打点源；
     // 亦使 ViewRow.message_id 与 peer 行对齐，anchor 派生受益同源）
-    out.push({ role: 'user', agentId: 'user', content: r.content, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ord: out.length });
+    const at = deliveredAtOfRow(r);
+    out.push({ role: 'user', agentId: 'user', content: r.content, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(at !== undefined ? { deliveredAt: at } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ord: out.length });
   }
   // cr-1344（user 域对称化）第二循环两遍：先 user 域 agent 行（入站行
   // agent_id=sender——user 收到的投递事实，同键去重优先于 sender 域的
@@ -252,7 +271,8 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
     if (run !== undefined) runsWithFinal.add(run);
     // cr-1132:messageId 透出——主投影发言行升格携带 message_id(anchor 派生
     // 的锚目标;前端按 persistedMsgId 对锚,分支/删除按钮随锚亮起为正向收编)
-    out.push({ role: 'peer', agentId: r.agentId, content: r.content, ...(run !== undefined ? { run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ord: out.length });
+    const at = deliveredAtOfRow(r);
+    out.push({ role: 'peer', agentId: r.agentId, content: r.content, ...(run !== undefined ? { run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(at !== undefined ? { deliveredAt: at } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ord: out.length });
   };
   for (const r of fold.speech) {
     if (r.domain !== 'user') continue;
@@ -263,9 +283,12 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
     if (r.content.trim() === '') continue;
     pushPeer(r);
   }
-  // 排序事实键 = 时间戳（cr-716；稳定：同刻 user 先于 peer——收集序）
+  // 排序键 = 送达时刻优先（cr-1588：orderKeyOf——deliveredAt ?? 发言时刻）。cr-716 起是
+  // 纯 timestamp，排队信（run 在途时发出、消费点落账——cr-1345）因此被抬到
+  // 在途 run 的终稿之前：展示序 ≠ 落账序，LLM 回放里「问二」跑到「答一」
+  // 之前（答一被读成对问二的回答）。稳定：同刻 user 先于 peer（收集序）。
   return out
-    .sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : a.ord - b.ord))
+    .sort((a, b) => orderKeyOf(a) - orderKeyOf(b) || a.ord - b.ord)
     .map(({ ord: _ord, ...row }) => { void _ord; return row; });
 }
 

@@ -21,7 +21,7 @@ export {
   foldDigestOf, foldUserReplay, foldTextReplay, ARCHIVE_SUMMARY_SOURCE,
   type SessionFold,
 } from 'ac-ledger-core/src/fold-core.ts';
-import { foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
+import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
 // foldStepsOf 依赖注入卡（core reader-core）——壳内继续可用
 import { injectSubcallCards } from 'ac-ledger-core/src/reader-core.ts';
 
@@ -57,7 +57,10 @@ export function foldSession(dataRoot: string, conversationId: string, dirs?: str
   for (const dir of list) {
     foldFromFacts(fold, read(dir, domainOfDir(dir)));
   }
-  fold.speech.sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0));
+  // cr-1588：发言事实按排序键排（orderKeyOf——送达时刻 deliveredAt 优先，
+  // 回落发言时刻 timestamp）：排队信的发言时刻早于落账时刻，按 timestamp 排
+  // 会把「问二」抬到「答一」之前
+  fold.speech.sort((a, b) => orderKeyOf(a) - orderKeyOf(b));
   return fold;
 }
 
@@ -348,7 +351,9 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         // cr-1579：事件成因词透传（刷新路径事件行判定 + 卡图标，与直播帧同形）
         ...(ev.origin !== undefined ? { origin: ev.origin } : {}),
         message_id: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0),
-        timestamp: new Date(ev.ts || Date.now()).toISOString(),
+        // 0 = 无时刻事实的注入行（v1→v2 迁移边对 cr-697 前无盖戳 journal 行的落值）——
+        // 沿旧口径（ev.ts || Date.now()）视同 now：注入卡挂其 run 首位而非时间线头部
+        timestamp: ev.timestamp || Date.now(),
         agent_id: rf.domain,
         run: ev.run,
         ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}),
@@ -391,6 +396,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       // 视觉关系由此补回）
       ...(r.run !== undefined && mergedCountOf(r.run) !== undefined ? { mergedCount: mergedCountOf(r.run) } : {}),
       ...(r.seq !== undefined ? { seq: r.seq } : {}),
+      // cr-1588：送达时刻透传（排序键；排队行的发言时刻早于落账时刻）
+      ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}),
       // cr-1332:投递标记透传（落盘词——im 档白名单判据）
       ...(r.delivered !== undefined ? { delivered: r.delivered } : {}),
       ...(projected !== null ? { steps: projected.steps, ...(projected.partial ? { partial: true } : {}) } : {}),
@@ -406,7 +413,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     if (p === null || !p.partial) continue;
     all.push(...(injectRowsOf.get(run0.runId) ?? []));
     for (const s of p.steps) {
-      all.push({ role: 'assistant', agent_id: run0.agentId, content: '', run: run0.runId, steps: [s], partial: true, turnId: run0.runId, ...(typeof s.ts === 'number' && s.ts > 0 ? { timestamp: new Date(s.ts).toISOString() } : {}) });
+      all.push({ role: 'assistant', agent_id: run0.agentId, content: '', run: run0.runId, steps: [s], partial: true, turnId: run0.runId, ...(typeof s.ts === 'number' && s.ts > 0 ? { timestamp: s.ts } : {}) });
     }
   }
   // 盲区投影（cr-628/698）+ 配平（D-3：未闭合 run 投 partial——不回写）
@@ -433,7 +440,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     let lastTs = 0;
     for (const ev of rf.events) {
       if (ev.kind === 'tool-call-result') continue;
-      if ((ev.ts ?? 0) > lastTs) lastTs = ev.ts ?? 0;
+      if ((ev.timestamp ?? 0) > lastTs) lastTs = ev.timestamp ?? 0;
     }
     if (rf.aggregated !== undefined) for (const s of rf.aggregated) if ((s.ts ?? 0) > lastTs) lastTs = s.ts ?? 0;
     // cr-1134 续:已收束但无任何 ts 事实的孤儿 run 不投（foldLlmReplay 孤儿
@@ -453,7 +460,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       turnId: run,
       steps: p.steps,
       ...(p.partial ? { partial: true } : {}),
-      ...(lastTs > 0 ? { timestamp: new Date(lastTs).toISOString() } : {}),
+      ...(lastTs > 0 ? { timestamp: lastTs } : {}),
     });
   }
   // 尾段行族（cr-1132 时间全序契约）：error 红条 / 直落 context / 机制
@@ -466,6 +473,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       errRows.push({
         role: 'error', agent_id: c.agentId, content: c.content, message_id: c.messageId,
         timestamp: c.timestamp, run: c.run, ...(c.seq !== undefined ? { seq: c.seq } : {}),
+        ...(c.deliveredAt !== undefined ? { deliveredAt: c.deliveredAt } : {}),
         // cr-1332：error 红条随终稿同门控打标透传（白名单模式失败须可见）
         ...(c.delivered !== undefined ? { delivered: c.delivered } : {}),
         ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
@@ -488,6 +496,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       ...(c.domain === 'user' ? {} : { agent_id: c.agentId }),
       bytes: c.content.length, // cr-1109:bytes 投影派生
       ...(c.seq !== undefined ? { seq: c.seq } : {}),
+      ...(c.deliveredAt !== undefined ? { deliveredAt: c.deliveredAt } : {}),
     });
   }
   // 机制通知行（cr-946）：event 分隔符——现行 context+event 行。
@@ -501,6 +510,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         role: 'event', agent_id: c.agentId, content: c.content, message_id: c.messageId,
         timestamp: c.timestamp, source: 'event', ...(c.requestId !== undefined ? { requestId: c.requestId } : {}),
         ...(c.seq !== undefined ? { seq: c.seq } : {}),
+        ...(c.deliveredAt !== undefined ? { deliveredAt: c.deliveredAt } : {}),
         // cr-1565：delivery/origin 透传——前端渲染归位判据（silent 便签成卡）+ 卡语义
         ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
         ...(c.origin !== undefined ? { origin: c.origin } : {}),
@@ -523,13 +533,16 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     if (consumedRuns.has(run)) continue;
     for (const row of rows) tailContextRows.push(row);
   }
-  // —— 时间全序归并（foldLlmReplay 同款稳定语义——输入序 tiebreak）——
-  // 主投影（终稿层 + run 归口注入 + 活投影 + 盲区）与尾段三族一体按 ts
-  // 稳定排序：同刻保持输入序（主投影行先于尾段行；错误行晚于收束、
-  // event 行按文件序）。无 ts 行（极端存量）守尾不参与乱序。
-  const sortKey = (r: ViewRow): string => {
-    const t = String(r.timestamp ?? '');
-    return t === '' ? '\uffff' : t;
+  // —— 全序归并（稳定语义——输入序 tiebreak）——
+  // 主投影（终稿层 + run 归口注入 + 活投影 + 盲区）与尾段三族一体按
+  // 排序键（cr-1588：送达时刻 deliveredAt ?? 发言时刻）稳定排序：同刻保持输入
+  // 序（主投影行先于尾段行）。无时刻行（极端存量）守尾不参与乱序。
+  // 此前按 timestamp：排队信（run 在途时发出、消费点落账）被抬到在途 run
+  // 的终稿之前——展示序 ≠ 落账序。
+  // 无时刻行守尾：裸行经归一化边界归 0（msOf）——0/缺席同旧口径的 NaN（守尾不参与乱序）
+  const sortKey = (r: ViewRow): number => {
+    const t = r.deliveredAt ?? r.timestamp;
+    return t !== undefined && t > 0 ? t : Number.MAX_SAFE_INTEGER;
   };
   const merged = [...all, ...errRows, ...dropRows, ...eventRows, ...tailContextRows]
     .map((r, i) => ({ r, i }))
@@ -591,6 +604,7 @@ export function foldUserIm(fold: SessionFold): ViewRow[] {
       ...(run !== undefined ? { run } : {}),
       ...(s.runMs !== undefined ? { runMs: s.runMs } : {}),
       ...(s.seq !== undefined ? { seq: s.seq } : {}),
+      ...(s.deliveredAt !== undefined ? { deliveredAt: s.deliveredAt } : {}),
       ...(s.delivered !== undefined ? { delivered: s.delivered } : {}),
       ...(s.attachments !== undefined ? { attachments: s.attachments } : {}),
       turnId: run ?? s.messageId,
@@ -648,16 +662,18 @@ export function foldLlmReplay(
   // 语义位 + wrapper 包裹）；孤儿 run（有步/注入事实、无 run-end、无终稿
   // 行锚——settle 前崩溃）轨迹按末事实 ts 插入时间线。有 run-end 无终稿
   // 行 = 机制 run（归档整理三不）仍排除；活动 run 由 excludeRun 排除。
-  type Slot = { ts: string; ord: number; speech?: SpeechEvent; notice?: ContextEvent; orphan?: string; orphanSeq?: number };
+  // at = 排序键（cr-1588：orderKeyOf——送达时刻 deliveredAt ?? 发言时刻）；ts
+  // 保留发言时刻（压缩边界时刻维判据沿用）。
+  type Slot = { at: number; ord: number; speech?: SpeechEvent; notice?: ContextEvent; orphan?: string; orphanSeq?: number };
   const timeline: Slot[] = [];
   let ord = 0;
-  for (const s of fold.speech) timeline.push({ ts: s.timestamp, ord: ord++, speech: s });
+  for (const s of fold.speech) timeline.push({ at: orderKeyOf(s), ord: ord++, speech: s });
   // cr-1106 全量准入:一切 context 行进时间线(词 → 回放档由声明分派:
   // none 跳过、original 裸文、缺省 wrapper)——拆掉「非 event 词天生 once」
   // 的结构坑。v1 存量 skill/memory/durable context 行随之恢复跨 run 回放
   // (原则 1:曾进入 run 的事实必须回放);数据根实证 context/inject 零双写。
   for (const c of fold.contexts) {
-    if (c.content.trim() !== '') timeline.push({ ts: c.timestamp, ord: ord++, notice: c });
+    if (c.content.trim() !== '') timeline.push({ at: orderKeyOf(c), ord: ord++, notice: c });
   }
   const anchored = new Set<string>();
   for (const s of fold.speech) {
@@ -672,29 +688,25 @@ export function foldLlmReplay(
     let lastSeq: number | undefined;
     for (const ev of rf.events) {
       if (ev.kind === 'tool-call-result') continue;
-      if ((ev.ts ?? 0) > lastTs) lastTs = ev.ts ?? 0;
+      if ((ev.timestamp ?? 0) > lastTs) lastTs = ev.timestamp ?? 0;
       if (ev.seq !== undefined && ev.seq > (lastSeq ?? 0)) lastSeq = ev.seq;
     }
     if (lastTs <= 0) continue; // 无 ts 事实（极端存量）——无锚不插
-    timeline.push({ ts: new Date(lastTs).toISOString(), ord: ord++, orphan: run, ...(lastSeq !== undefined ? { orphanSeq: lastSeq } : {}) });
+    timeline.push({ at: lastTs, ord: ord++, orphan: run, ...(lastSeq !== undefined ? { orphanSeq: lastSeq } : {}) });
   }
-  timeline.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.ord - b.ord));
+  // cr-1588：按排序键排（送达时刻优先——只按发言时刻排队信会被抬到在途 run
+  // 终稿之前）
+  timeline.sort((a, b) => a.at - b.at || a.ord - b.ord);
   // 压缩边界过滤（cr-1160 P2：多轮叠加 + 三级裁决谓词 rowShadowedBy）。
   // 单维 seq → 双维 (seq, endTs)：位置维精确（v2 行恒带 seq），时刻维兜
   // 物理/事件后落账行（cr-1156 正式化）；v1 无 seq 行的第三级文件位置维
   // 由索引批消费（此处保守放行——与既有口径等价）。
-  const tsNumOf = (s: Slot): number | undefined => {
-    const ts = s.speech?.timestamp ?? s.notice?.timestamp;
-    if (ts === undefined) return undefined;
-    const n = Date.parse(ts);
-    return Number.isFinite(n) ? n : undefined;
-  };
   const bounded = fold.compactions.length > 0
     ? timeline.filter((s) => {
         const seq = s.speech?.seq ?? s.notice?.seq ?? s.orphanSeq;
-        const tsNum = tsNumOf(s);
+        const rowTs = s.speech?.timestamp ?? s.notice?.timestamp;
         return !fold.compactions.some((b) => rowShadowedBy(
-          { ...(seq !== undefined ? { seq } : {}), ...(tsNum !== undefined ? { ts: tsNum } : {}) },
+          { ...(seq !== undefined ? { seq } : {}), ...(rowTs !== undefined ? { timestamp: rowTs } : {}) },
           b,
         ));
       })

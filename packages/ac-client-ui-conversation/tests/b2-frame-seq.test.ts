@@ -92,7 +92,7 @@ describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
     const feed = newFeed();
     feed.ingestFrame(...delta(5, '步零', 'r1:0'));
     // 步零收束（step/journaled 终值替换 + seq 锚——水位驻留 st.lastStepSeq）
-    feed.ingestFrame(...journaled(5, [{ type: 'step/content', text: '步零', ts: 1 }]));
+    feed.ingestFrame(...journaled(5, [{ type: 'step/content', text: '步零', timestamp: 1 }]));
     feed.ingestFrame(...delta(6, '步一', 'r1:1'));
     feed.ingestFrame(...delta(4, '迟到的步零旧批', 'r1:0')); // 步零水位 5 → 回退丢弃
     expect(carrierText(feed, 'r1:0')).toBe('步零');
@@ -115,7 +115,7 @@ describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
       const feed = newFeed();
       // delta 先行（生产时序：delta 全部到完后步行才落盘投影）
       feed.ingestFrame(...delta(9, 'A'));
-      feed.ingestFrame(...journaled(9, [{ type: 'step/content', text: 'A', ts: 1 }]));
+      feed.ingestFrame(...journaled(9, [{ type: 'step/content', text: 'A', timestamp: 1 }]));
       feed.ingestFrame(...delta(8, '迟到旧批')); // < 锚水位 9 → 丢弃
       feed.ingestFrame(...delta(9, 'B')); // 等值 → 不丢弃（步已收束，落新载体）
       const raw = feed.getRaw(DIALOG as never);
@@ -127,7 +127,7 @@ describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
       const feed = newFeed();
       // 生产时序：delta 先建载体（步收束前直播行在场），锚帧到达即锚定
       feed.ingestFrame(...delta(undefined, 'A'));
-      feed.ingestFrame(...journaled(42, [{ type: 'step/content', text: '终值', ts: 1 }]));
+      feed.ingestFrame(...journaled(42, [{ type: 'step/content', text: '终值', timestamp: 1 }]));
       const raw = feed.getRaw(DIALOG as never);
       const hit = [...raw].reverse().find((m: any) => m.stepId === 'r1:0');
       expect(hit?.seq).toBe(42);
@@ -136,8 +136,8 @@ describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
 
     it('重放的旧锚不拉低水位（只进不退）', () => {
       const feed = newFeed();
-      feed.ingestFrame(...journaled(9, [{ type: 'step/content', text: '', ts: 1 }]));
-      feed.ingestFrame(...journaled(7, [{ type: 'step/content', text: '', ts: 1 }])); // 旧锚重放：水位保持 9
+      feed.ingestFrame(...journaled(9, [{ type: 'step/content', text: '', timestamp: 1 }]));
+      feed.ingestFrame(...journaled(7, [{ type: 'step/content', text: '', timestamp: 1 }])); // 旧锚重放：水位保持 9
       feed.ingestFrame(...delta(8, '应被丢弃'));
       expect(carrierText(feed, 'r1:0')).toBe('');
     });

@@ -48,8 +48,8 @@ describe('ExternalLedgerWriter', () => {
     const dir = path.join(ROOT, 'd4');
     fs.mkdirSync(dir, { recursive: true });
     const lines = [JSON.stringify({ type: 'session-header', version: 2, createdAt: 't', participants: ['a'], kind: 'agent' })];
-    lines.push(JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', ts: 1, seq: 1570 }));
-    for (let i = 0; i < 15; i++) lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'a', message_id: 'old-' + i, timestamp: '2026-11-26T02:00:00Z' }));
+    lines.push(JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', timestamp: 1, seq: 1570 }));
+    for (let i = 0; i < 15; i++) lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'a', message_id: 'old-' + i, timestamp: Date.parse('2026-11-26T02:00:00Z') }));
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n');
     const w = new ExternalLedgerWriter(dir, { participants: ['a'], kind: 'agent' });
     await w.deliver({ role: 'agent', type: 'message', content: 'new', agent_id: 'a', requestId: 'n1' });

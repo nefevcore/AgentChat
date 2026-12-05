@@ -12,8 +12,8 @@ const emptyFacts = (domain: string): DomainFacts => domainFactsOf(domain, 2, [],
 describe('scanSeqSpace（INV1——cr-1156/1234 回归锚）', () => {
   it('seq 回退无代解释 → warn', () => {
     const rows = [
-      { seq: 5, ts: 100 } as unknown as LedgerRow,
-      { seq: 3, ts: 101 } as unknown as LedgerRow,
+      { seq: 5, timestamp: 100 } as unknown as LedgerRow,
+      { seq: 3, timestamp: 101 } as unknown as LedgerRow,
     ];
     const out = scanSeqSpace(rows, emptyFacts('a'));
     expect(out).toHaveLength(1);
@@ -21,11 +21,11 @@ describe('scanSeqSpace（INV1——cr-1156/1234 回归锚）', () => {
   });
   it('行落账晚于代收束（重写窗口）→ 放行', () => {
     const facts = domainFactsOf('a', 2, [
-      { type: 'compaction', run: 'c1', boundarySeq: 10, ts: 1000 } as unknown as LedgerRow,
+      { type: 'compaction', run: 'c1', boundarySeq: 10, timestamp: 1000 } as unknown as LedgerRow,
     ] as LedgerRow[], [], []);
     const rows = [
-      { seq: 50, ts: 100 } as unknown as LedgerRow,
-      { seq: 3, ts: 2000 } as unknown as LedgerRow, // 重写窗口内（ts > endTs）
+      { seq: 50, timestamp: 100 } as unknown as LedgerRow,
+      { seq: 3, timestamp: 2000 } as unknown as LedgerRow, // 重写窗口内（ts > endTs）
     ];
     expect(scanSeqSpace(rows, facts)).toHaveLength(0);
   });
@@ -53,7 +53,7 @@ describe('scanGrammar（INV2）', () => {
 
 describe('scanClaims（INV3——cr-1214/1229 回归锚）', () => {
   const facts = domainFactsOf('a', 2, [
-    { type: 'compaction', run: 'c1', boundarySeq: 10, ts: 1000, stats: { estimatedTokens: 30000 } } as unknown as LedgerRow,
+    { type: 'compaction', run: 'c1', boundarySeq: 10, timestamp: 1000, stats: { estimatedTokens: 30000 } } as unknown as LedgerRow,
   ] as LedgerRow[], [], []);
   it('主张 vs 重算超阈（max(×2, 1万)）→ error', () => {
     const out = scanClaims(facts, { activeTokens: () => 124000 });

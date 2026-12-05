@@ -44,7 +44,7 @@ describe('agentic run 全相位状态序列（cr-744 回归）', () => {
     // 边思考边生成参数仍属思考相位（载体优先）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1', stepId: 'r1:0' } }, { toolCalls: [{ id: 'tc1', name: 'read', arguments: '{}' }] }]);
     seq.push(st(feed)); // thinking
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 10, rows: [{ type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 10, rows: [{ type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: 1 }] }]);
     seq.push(st(feed)); // tooling（步间工具执行窗口——载体已关、tool 行在途）
     feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: 'r1', toolCallId: 'tc1', result: { ok: true, output: '内容' } }]);
     seq.push(st(feed)); // tooling（最短转圈延迟窗内 isStreaming 未清）
@@ -53,7 +53,7 @@ describe('agentic run 全相位状态序列（cr-744 回归）', () => {
     seq.push(st(feed)); // calling（新步空占位——不为历史工具残留卡 tooling）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1', stepId: 'r1:1' } }, { delta: '回复' }]);
     seq.push(st(feed)); // replying（流式输出正确显示回复中）
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 1, stepId: 'r1:1', seq: 11, rows: [{ type: 'step/content', text: '回复内容', ts: 2 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 1, stepId: 'r1:1', seq: 11, rows: [{ type: 'step/content', text: '回复内容', timestamp: 2 }] }]);
     feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'stop', text: '回复内容' }]);
     seq.push(st(feed)); // hidden（收束）
     expect(seq).toEqual([

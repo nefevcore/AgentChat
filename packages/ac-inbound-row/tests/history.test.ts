@@ -30,19 +30,19 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'cr1453-'));
   // agent 域会话：含 message / step / run-end / context 四类行
   writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-1', 'messages.jsonl'), [
-    { seq: 1, type: 'message', role: 'agent', agent_id: 'worker', content: '第一条', ts: 1000 },
+    { seq: 1, type: 'message', role: 'agent', agent_id: 'worker', content: '第一条', timestamp: 1000 },
     { seq: 2, type: 'step/content', text: '中间步' },
-    { seq: 3, type: 'context', agent_id: 'worker', content: '注入材料', ts: 2000 },
-    { seq: 4, type: 'message', role: 'agent', agent_id: 'worker', content: '桌面清单整理完了', ts: 3000 },
-    { seq: 5, type: 'run-end', run: 'run-9', finish: 'completed', runMs: 1234, ts: 4000, usage: { steps: 7 } },
+    { seq: 3, type: 'context', agent_id: 'worker', content: '注入材料', timestamp: 2000 },
+    { seq: 4, type: 'message', role: 'agent', agent_id: 'worker', content: '桌面清单整理完了', timestamp: 3000 },
+    { seq: 5, type: 'run-end', run: 'run-9', finish: 'completed', runMs: 1234, timestamp: 4000, usage: { steps: 7 } },
   ]);
   writeJsonl(path.join(root, 'agents', 'other', 'sessions', 'conv-2', 'messages.jsonl'), [
-    { seq: 1, type: 'message', role: 'agent', agent_id: 'other', content: '关键词：清单在这里', ts: 5000 },
-    { seq: 2, type: 'run-end', run: 'run-10', finish: 'error', ts: 6000 },
+    { seq: 1, type: 'message', role: 'agent', agent_id: 'other', content: '关键词：清单在这里', timestamp: 5000 },
+    { seq: 2, type: 'run-end', run: 'run-10', finish: 'error', timestamp: 6000 },
   ]);
   // reception 真身（重定向表）
   writeJsonl(path.join(root, 'reception', 'sessions', 'recv-1', 'messages.jsonl'), [
-    { seq: 1, type: 'message', role: 'agent', agent_id: 'admin', content: '判定会话发言', ts: 7000 },
+    { seq: 1, type: 'message', role: 'agent', agent_id: 'admin', content: '判定会话发言', timestamp: 7000 },
   ]);
   fs.mkdirSync(path.join(root, 'meta'), { recursive: true });
   fs.writeFileSync(path.join(root, 'meta', 'session-redirects.json'), JSON.stringify({

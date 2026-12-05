@@ -128,7 +128,7 @@ SessionStepRecord 持久层内嵌：agent（回复）行的 ReAct 步记录
 | `name?` | 旧 baked 格式说话人标注 | 仅读取兼容，新写不再产生 |
 | `content` | 正文 | 工具参数/结果存原始 JSON 串（不二次编码） |
 | `message_id` | 幂等固化 id（`msg-<ts>-<rand>`） | 同一消息对象重复入队产出同一 id 行；归档二次去重锚 |
-| `timestamp` | ISO 时间 | 热力窗/审计数据源 |
+| `timestamp` | 行时刻（epoch ms，cr-1589——存量 ISO 串经 `scripts/migrate-ledger-time-keys.mjs`〔cr-1590〕一次性迁移） | 读面排序事实键（送达时刻 `deliveredAt` 优先）/热力窗/审计数据源；账本时刻词汇表单源 = [ledger-time-key-unification-plan](ledger-time-key-unification-plan.md) §二 |
 | `source` / `label` | context 行的呈现决策词与文案 | 见三轴 |
 | `reasoning_content?` | 整轮思维链（各步 reasoning 拼接） | `agent`（回复）行；刷新后恢复折叠栏 |
 | `steps?` | `SessionStepRecord[]` | `agent`（回复）行；持久层全量落账，跨 run 回放经 `session.replayTrajectory` 开关按投影展开（§2.6） |
@@ -147,7 +147,7 @@ writer/读侧以 `"type":"…"` 前缀判定，避免全量 JSON.parse；旧版�
 |---|---|---|
 | `session-header` | `messages.jsonl` 首行 | `{type, version:1, createdAt}`——**version:1 即中性格式**（词汇 v2 是读侧词表扩展，不升版本号）；无头文件 = 旧 baked 格式宽容读 |
 | `journal-step` | `journal/partials.jsonl` | 一个已完成的步（工具步 result:null 由补行携带；`agentId` 为活投影归属源）——行序 = 模型消息数组实际序 |
-| `journal-inject` | `journal/partials.jsonl` | 注入消息按**消费点真序**落（steer / 事件 / 技能 context）；`ts` 快照注入时刻，settlement 提升时还原；cr-707 起另带 `label`/`injectionId`/`injectSource` |
+| `journal-inject` | `journal/partials.jsonl` | 注入消息按**消费点真序**落（steer / 事件 / 技能 context）；`ts` 快照注入时刻（v1 journal 载体自有键——非账本行键，cr-1589 不动；归一化进 SessionEvent 时映射 `timestamp`），settlement 提升时还原；cr-707 起另带 `label`/`injectionId`/`injectSource` |
 | `journal-tool-result` | `journal/partials.jsonl` | 工具终值补记（含 `subcall`/`name`/`arguments` 平铺——**无独立 `subcalls.jsonl`**）；读侧按 `(run, tool_call_id)` 覆盖到 `result:null` 的部分行/关闭行 |
 | `journal-settled` | `journal/partials.jsonl` | 本 run 收束的轻量提交标记（含 `interrupted` 等终态）；settlement 后与该 run 其余 journal 行一并剔除——**不在 messages.jsonl** |
 | ~~`steer-stash`~~ | — | 已退役：busy 投递由壳侧 inbox durable（`agents/<id>/inbox`）+ `conversation/queue*` 承担（旧 `ac-conversation` 实现不在行集） |
@@ -286,6 +286,8 @@ role='system'                        → system     （直通，不参与变换�
 | `inject` | 注入行（cr-707 全字段快照） | 落位即消费点真序 |
 | `run-end` | run 终态标记（completed/interrupted/error；usage/model/runMs 随行） | **落账即 durable**——回放闸门锚（E-2 根治形态） |
 | `compaction/start·summary·end` | 压缩事件（§3.4） | shadowed 前缀语义边界 |
+
+> **时刻键（cr-1589）**：上表全部行族（`message` / `context` 与 v1 role 行在内）的时刻键统一为 `timestamp: number`（epoch ms）——轨迹行原 `ts` 键退役；入站/出站/终稿行继承信封 `sentAt` 直赋（不再 ISO 往返）。非行键例外（不动）：`session-header.createdAt`（ISO）、压缩边界 `endTs`、步投影嵌套 `steps[].ts`（与直播步帧 / wire `PSessionStep` 同形）、时长词 `*Ms`。读面在归一化边界（`v2RowToEvent` / `domainFactsOf` 的 `msOf`）统一为有限数——缺时刻的早期裸行归 0。词汇表单源与裁决：[ledger-time-key-unification-plan](ledger-time-key-unification-plan.md)。
 
 未知 `type` 安全忽略（前向兼容）。**停写**：`journal/partials.jsonl`（run 台账由相位行承载）
 与 `subcalls.jsonl`（D-1 内联）；两文件存量由归一化层（`events-v2.ts`）折成同构事实——

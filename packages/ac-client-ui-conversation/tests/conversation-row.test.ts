@@ -32,9 +32,9 @@ describe('M27.2 · ac-client-ui-conversation 数据面（历史回放纯函数�
   it('toHistoryMessages：user 行 → agent 归属；steps 按步展开 + 稳定时间排序', async () => {
     const { toHistoryMessages } = await import('../client/historyApi.ts');
     const rows = toHistoryMessages([
-      { role: 'user', content: '你好', message_id: 'm1', timestamp: '2026-01-01T00:00:01Z' },
+      { role: 'user', content: '你好', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:01Z') },
       {
-        role: 'agent', content: '', message_id: 'm2', timestamp: '2026-01-01T00:00:02Z', agent_id: 'a',
+        role: 'agent', content: '', message_id: 'm2', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a',
         steps: [{ content: '思考中', reasoning: 'r', toolCalls: [{ id: 't1', name: 'bash', arguments: '{}', result: 'ok' }] }],
       },
     ], 'a~user');
@@ -56,7 +56,7 @@ describe('M27.2 · ac-client-ui-conversation 数据面（历史回放纯函数�
     const { toHistoryMessages } = await import('../client/historyApi.ts');
     const rows = toHistoryMessages([
       {
-        role: 'agent', content: '', message_id: 'm1', timestamp: '2026-01-01T00:00:02Z', agent_id: 'a',
+        role: 'agent', content: '', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a',
         steps: [
           { content: '', reasoning: '想想', reasoningMs: 75400 },  // 1m15s
           { content: '答', reasoning: '又想', reasoningMs: 400 },  // <1s：不写 label

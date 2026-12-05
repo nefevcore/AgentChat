@@ -116,12 +116,12 @@ describe('cr-1160 est_tokens 口径同源（subcall 不计）', () => {
     await w.deliver({ role: 'agent', content: '查一下', agent_id: 'user', requestId: 'q1', uuid });
     const bigResult = 'x'.repeat(4000);
     await w.appendEvents([
-      { type: 'step/content', run: 'run-1', step: 0, text: '好的', ts: Date.now() },
-      { type: 'step/tool-call', run: 'run-1', step: 0, toolCallId: 'tc1', name: 'run_code', arguments: '{}', ts: Date.now() },
+      { type: 'step/content', run: 'run-1', step: 0, text: '好的', timestamp: Date.now() },
+      { type: 'step/tool-call', run: 'run-1', step: 0, toolCallId: 'tc1', name: 'run_code', arguments: '{}', timestamp: Date.now() },
       // 宿主卡结果（回放计）
-      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1', result: { ok: true, output: '短结果' }, ts: Date.now() },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1', result: { ok: true, output: '短结果' }, timestamp: Date.now() },
       // 子调用补行（回放不计——subcall: true）
-      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1#1', subcall: true, name: 'read', arguments: '{}', result: { ok: true, output: bigResult }, ts: Date.now() },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1#1', subcall: true, name: 'read', arguments: '{}', result: { ok: true, output: bigResult }, timestamp: Date.now() },
     ]);
     await w.runEnd('run-1', 'completed');
     await w.settle({ role: 'agent', content: '结果如上', agent_id: 'gamma', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'ok');
@@ -145,12 +145,12 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     const ts = Date.parse('2026-11-19T08:30:00.000Z');
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-19T08:00:00.000Z', participants: ['alpha', 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-19T08:00:01.000Z', seq: 1 },
+      { type: 'message', role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
       { type: 'compaction/start', run: 'c1', ts, seq: 2 },
       { type: 'compaction/summary', run: 'c1', summary: '此前，旧内容概要。', ts, seq: 3 },
       { type: 'compaction/end', run: 'c1', boundarySeq: 1, ts, seq: 4 },
       { type: 'run-end', run: 'c1', finish: 'completed', ts, seq: 5 },
-      { type: 'message', role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: '2026-11-19T09:00:01.000Z', seq: 6 },
+      { type: 'message', role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-19T09:00:01.000Z'), seq: 6 },
     ];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
@@ -181,7 +181,7 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     const ts = Date.parse('2026-11-19T08:30:00.000Z');
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-19T08:00:00.000Z', participants: ['gamma', 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-19T08:00:01.000Z', seq: 1 },
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
       { type: 'compaction/start', run: 'c1', ts, seq: 2 },
       { type: 'compaction/summary', run: 'c1', summary: '此前，概要。', ts, seq: 3 },
       // 现场形态：end 行显式写 boundarySeq:0（老 writer 实证——admin~admin 4 代全 0）
@@ -206,7 +206,7 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     const summaryText = '此前，' + '概'.repeat(200); // CJK → ~120 token
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-19T08:00:00.000Z', participants: ['delta', 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-19T08:00:01.000Z', seq: 1 },
+      { type: 'message', role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
       { type: 'compaction/start', run: 'c1', ts, seq: 2 },
       { type: 'compaction/summary', run: 'c1', summary: summaryText, ts, seq: 3 },
       { type: 'compaction/end', run: 'c1', boundarySeq: 1, ts, seq: 4 },
@@ -233,7 +233,7 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     const ts = Date.parse('2026-11-19T08:30:00.000Z');
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-19T08:00:00.000Z', participants: ['beta', 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-19T08:00:01.000Z', seq: 1 },
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
       { type: 'compaction/start', run: 'c1', ts, seq: 2 },
       { type: 'compaction/summary', run: 'c1', summary: '此前，一。', ts, seq: 3 },
       { type: 'compaction/end', run: 'c1', boundarySeq: 1, ts, seq: 4 },

@@ -94,7 +94,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
       kind: 'ledger-event',
       rows: [
         { type: 'message', role: 'agent', content: '终稿全文', run: 'run-r1', seq: 12 },
-        { type: 'run-end', run: 'run-r1', finish: 'completed', runMs: 4200, ts: 1 },
+        { type: 'run-end', run: 'run-r1', finish: 'completed', runMs: 4200, timestamp: 1 },
       ],
       meta: { agent: 'alpha', conversationId: 'u~alpha', runId: 'run-r1' },
     });
@@ -114,7 +114,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
       const frames: FrontendFrame[] = [];
       const batcher = new LlmDeltaBatcher((args) => frames.push({ type: LLM_DELTA_BATCH, data: { args: [args] } }));
       streamFrameToFrontend(
-        { stream: 'r1', kind: 'ledger-event', rows: [{ type: 'run-end', run: 'r1', finish, errorMessage: '连接超时', seq: 9, ts: 2 }] },
+        { stream: 'r1', kind: 'ledger-event', rows: [{ type: 'run-end', run: 'r1', finish, errorMessage: '连接超时', seq: 9, timestamp: 2 }] },
         batcher,
         (f) => frames.push(f),
       );
@@ -132,8 +132,8 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
       stream: 'run-r1:0',
       kind: 'ledger-event',
       rows: [
-        { type: 'step/reasoning', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '思考', reasoningMs: 4200, ts: 1, seq: 3 },
-        { type: 'step/content', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '终值', ts: 1, seq: 4 },
+        { type: 'step/reasoning', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '思考', reasoningMs: 4200, timestamp: 1, seq: 3 },
+        { type: 'step/content', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '终值', timestamp: 1, seq: 4 },
       ],
       meta: { agent: 'alpha', conversationId: 'u~alpha', runId: 'run-r1', stepId: 'run-r1:0' },
     });
@@ -148,8 +148,8 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
       agent: 'alpha', conversationId: 'u~alpha', run: 'run-r1', step: 0,
       stepId: 'run-r1:0', seq: 4,
       rows: [
-        { type: 'step/reasoning', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '思考', reasoningMs: 4200, ts: 1, seq: 3 },
-        { type: 'step/content', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '终值', ts: 1, seq: 4 },
+        { type: 'step/reasoning', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '思考', reasoningMs: 4200, timestamp: 1, seq: 3 },
+        { type: 'step/content', run: 'run-r1', step: 0, stepId: 'run-r1:0', text: '终值', timestamp: 1, seq: 4 },
       ],
     }]);
   });
@@ -163,7 +163,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     bridge.ingest({
       stream: 'run-r1',
       kind: 'ledger-event',
-      rows: [{ type: 'step/tool-call-result', run: 'run-r1', toolCallId: 'call-1', result: { ok: true }, durationMs: 30, ts: 1, seq: 7 }],
+      rows: [{ type: 'step/tool-call-result', run: 'run-r1', toolCallId: 'call-1', result: { ok: true }, durationMs: 30, timestamp: 1, seq: 7 }],
       meta: { agent: 'alpha', conversationId: 'u~alpha', runId: 'run-r1' },
     });
     expect(frames.filter((f) => f.type === 'tool/started')).toEqual([{ type: 'tool/started', data: { args: [call] } }]);
@@ -181,7 +181,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({ stream: 'run-r1:0', kind: 'delta', text: '尾段', meta: { agent: 'alpha', stepId: 'run-r1:0' } });
     bridge.ingest({ stream: 'run-r1:0', kind: 'delta', text: '流' });
-    bridge.ingest({ stream: 'run-r1', kind: 'ledger-event', rows: [{ type: 'run-end', run: 'run-r1', finish: 'completed', ts: 1, seq: 9 }], meta: { agent: 'alpha', runId: 'run-r1' } });
+    bridge.ingest({ stream: 'run-r1', kind: 'ledger-event', rows: [{ type: 'run-end', run: 'run-r1', finish: 'completed', timestamp: 1, seq: 9 }], meta: { agent: 'alpha', runId: 'run-r1' } });
     const batches = frames.filter((f) => f.type === LLM_DELTA_BATCH);
     expect(batches).toHaveLength(2); // 首帧直发 + 收敛 flush
   });

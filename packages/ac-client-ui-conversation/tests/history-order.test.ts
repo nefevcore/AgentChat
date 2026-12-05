@@ -13,11 +13,11 @@ const iso = (t: number): string => new Date(t).toISOString();
 describe('toHistoryMessages 稳定时间排序（cr-716）', () => {
   it('交替多轮：user/assistant 行按时间戳恢复真实交替序', () => {
     const out = toHistoryMessages([
-      { role: 'user', content: '问一', message_id: 'm1', timestamp: iso(T0) },
-      { role: 'assistant', content: '', agent_id: 'a', message_id: 'm2', timestamp: iso(T0 + 600_000),
+      { role: 'user', content: '问一', message_id: 'm1', timestamp: T0 },
+      { role: 'assistant', content: '', agent_id: 'a', message_id: 'm2', timestamp: T0 + 600_000,
         steps: [{ content: '答一正文', ts: T0 + 5_000 }] },
-      { role: 'user', content: '问二', message_id: 'm3', timestamp: iso(T0 + 1_200_000) },
-      { role: 'assistant', content: '', agent_id: 'a', message_id: 'm4', timestamp: iso(T0 + 1_500_000),
+      { role: 'user', content: '问二', message_id: 'm3', timestamp: T0 + 1_200_000 },
+      { role: 'assistant', content: '', agent_id: 'a', message_id: 'm4', timestamp: T0 + 1_500_000,
         steps: [{ content: '答二正文', ts: T0 + 1_210_000 }] },
     ], 'conv');
     expect(out.map((m) => String(m.content))).toEqual(['问一', '答一正文', '问二', '答二正文']);
@@ -41,7 +41,7 @@ describe('toHistoryMessages 稳定时间排序（cr-716）', () => {
   it('头部缺时刻行继承后继：不凭空获得 0 时刻', () => {
     const out = toHistoryMessages([
       { role: 'user', content: '缺时刻首行', message_id: 'm1' },
-      { role: 'assistant', content: '', agent_id: 'a', message_id: 'm2', timestamp: iso(T0 + 60_000),
+      { role: 'assistant', content: '', agent_id: 'a', message_id: 'm2', timestamp: T0 + 60_000,
         steps: [{ content: '带时刻步', ts: T0 }] },
     ] as never, 'conv');
     expect(out.map((m) => String(m.content))).toEqual(['缺时刻首行', '带时刻步']);

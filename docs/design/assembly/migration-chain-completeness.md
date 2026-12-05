@@ -56,6 +56,7 @@ DSH 先例（CompiledSessionFormatChain）：会话格式 v0→v4 每边独立�
 | boot 校准面（cr-1029） | 读面接链：格式版本落后 → 惰性迁移，与指纹校准同节奏 |
 | gen 链 | 构建期跑链完备性校验——注册即红，不待运行 |
 | cr-1175 服务通道 | 非持久形态迁移（通信协议位）——六类宿主寄居信封退役为服务帧；HostInbox 转发 shim 是混布窗兼容件（随发版删），无盘上形态 |
+| scripts/migrate-ledger-time-keys.mjs（cr-1590） | ☑ 账本时刻键统一（cr-1589）的存量落地——一次性数据迁移脚本，**非链边**（§2.3 禁令的登记例外）：换的是值的类型与键名（ISO 串 → epoch ms、轨迹行 ts → timestamp）而非行结构版本，链边判据「同一读者两侧 facts 恒等」对类型变更不成立；脚本逐行幂等 + dry-run / 备份 / fail-loud，新代读者不兼容旧形态（先迁后启）。规格：[ledger-time-key-unification-plan](../session/ledger-time-key-unification-plan.md) |
 
 ## 四、开放裁决
 

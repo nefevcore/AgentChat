@@ -55,8 +55,8 @@ describe('回放还原（v1 存量行）', () => {
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
     const rows = [
       { type: 'session-header', version: 1, createdAt: '2026-11-24T00:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '看图', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-24T00:00:01.000Z', seq: 1, attachments: [ATT] },
-      { role: 'agent', content: '看到了', agent_id: AGENT, requestId: 'a1', message_id: 'a1', timestamp: '2026-11-24T00:00:02.000Z', seq: 2 },
+      { role: 'agent', content: '看图', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-24T00:00:01.000Z'), seq: 1, attachments: [ATT] },
+      { role: 'agent', content: '看到了', agent_id: AGENT, requestId: 'a1', message_id: 'a1', timestamp: Date.parse('2026-11-24T00:00:02.000Z'), seq: 2 },
     ];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'), '', 'utf-8');

@@ -26,8 +26,8 @@ type SeedRow = { role: 'context'; content: string; agent_id: string; requestId: 
 /** 种一段基线对话（agent 域：用户问 + run 终稿）+ 指定形状的 context 行 */
 async function seed(conv: string, extra: SeedRow[]): Promise<void> {
   const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-  await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q-1', uuid: conv, timestamp: '2026-11-09T10:00:00.000Z' });
-  await w.deliver({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'rq-a', uuid: conv, run: 'run-a', timestamp: '2026-11-09T10:00:01.000Z' });
+  await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q-1', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
+  await w.deliver({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'rq-a', uuid: conv, run: 'run-a', timestamp: Date.parse('2026-11-09T10:00:01.000Z') });
   for (const row of extra) await w.deliver(row);
 }
 
@@ -38,7 +38,7 @@ describe('cr-959 context 直落行读面投影', () => {
     const mem = out.find((r) => r.source === 'memory-snapshot');
     expect(mem).toMatchObject({ role: 'context', content: '快照正文\n记忆基线 seq=3', agent_id: 'alpha' });
     expect(mem!.label).toBe('memory-snapshot'); // label 缺席回落 source 词
-    expect(typeof mem!.timestamp).toBe('string');
+    expect(typeof mem!.timestamp).toBe('number');
     expect(typeof mem!.message_id).toBe('string');
   });
 

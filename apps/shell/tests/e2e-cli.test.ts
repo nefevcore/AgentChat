@@ -42,7 +42,7 @@ async function cliTurn(
   if (plan.action === 'run') {
     const runId = 'run-' + envelope.requestId;
     machine.runStarted(runId);
-    await writer.appendEvents([{ type: 'step/content', run: runId, step: 0, text: '思考…', ts: Date.now() }]);
+    await writer.appendEvents([{ type: 'step/content', run: runId, step: 0, text: '思考…', timestamp: Date.now() }]);
     const reply = '[' + agentId + ' 回复 ' + envelope.content + ']';
     await writer.settle(
       { role: 'agent', content: reply, agent_id: agentId, uuid, run: runId },

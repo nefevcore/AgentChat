@@ -9,7 +9,7 @@ describe('多步轮步行锚点与去重', () => {
   it('步行 message_id = 收束行 id；sid 唯一；tool 行不受影响', () => {
     const rows = toHistoryMessages([
       {
-        role: 'agent', content: '', message_id: 'real-anchor', timestamp: '2026-12-01T00:00:00Z',
+        role: 'agent', content: '', message_id: 'real-anchor', timestamp: Date.parse('2026-12-01T00:00:00Z'),
         steps: [
           { content: '步一', reasoning: '想一', toolCalls: [{ id: 't1', name: 'bash', arguments: '{}', result: 'ok' }] },
           { content: '步二', reasoning: '想二' },

@@ -17,7 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
-import type { LedgerRow, LedgerHeader, RunUsage } from './records.ts';
+import { deliverTimestampOf, type LedgerRow, type LedgerHeader, type LedgerDeliverRow, type RunUsage } from './records.ts';
 import { AdmissionGate } from 'ac-envelope-core';
 import { tailMaxSeq } from 'ac-ledger-core/src/external-writer.ts'; // seq 种子单源（cr-1510）
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
@@ -159,11 +159,16 @@ export class LedgerWriter {
    * 原时间戳——派生时刻 ≠ 发言时刻）；缺省 = 落行时刻。
    * 返回 true = 新落账；false = 幂等命中。
    */
-  async deliver(row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string }): Promise<boolean> {
+  async deliver(row: LedgerDeliverRow): Promise<boolean> {
     const key = row.requestId;
     if (key !== undefined && !this.admission.admit(key)) return false;
-    const ts = row.timestamp ?? new Date().toISOString();
-    const { timestamp: _ts, ...rest } = row;
+    const ts = deliverTimestampOf(row.timestamp) ?? Date.now();
+    // cr-1588：deliveredAt **仅送达点显式携带**（发言时刻早于进入因果流的那
+    // 一类：排队信消费点落账 / steer 落空转投补落）。其余行缺席——读面排序
+    // 键回落 timestamp（与引进本字段前逐字节一致）。writer 不自行打戳：
+    // 「写入时刻」≠「语义位置」（迁移/物化等事后补写若打 now 会整段排到时间
+    // 线末尾），时刻单源仍归 timestamp。
+    const { timestamp: _ts, deliveredAt: explicitAt, ...rest } = row;
     void _ts;
     await this.enqueue(() => {
       this.ensureHeader();
@@ -174,6 +179,7 @@ export class LedgerWriter {
         type: row.role === 'context' ? 'context' : 'message',
         message_id: key ?? cryptoRandomId(),
         timestamp: ts,
+        ...(explicitAt !== undefined ? { deliveredAt: explicitAt } : {}),
         seq: this.allocSeq(),
       };
       this.appendLine(path.join(this.dir, MESSAGES), full);
@@ -209,17 +215,17 @@ export class LedgerWriter {
   /**
    * 压缩事件落账（cr-1160 P1：单事件形态——一行携带全部压缩语义：
    * boundarySeq（缺省 = 落账时刻主日志尾部 maxSeq，writer 内联计算）、
-   * endTs（= ts，P2 双维边界时刻维）、summary（可空——P3 形态校验
+   * endTs（= timestamp，P2 双维边界时刻维）、summary（可空——P3 形态校验
    *  不合格时省略，本代无新概要）、stats/model（审计面）+ run-end。
    *  单队列切片原子追加（append+fsync 行级原子——取代旧三连两阶段。
    *  旧三连读侧归并兼容，存量零迁移）。物理回收是另一时机的 compact。
    */
   async compaction(runId: string, opts: { summary?: string; shadowedSeq?: number; stats?: { shadowedRows?: number; estimatedTokens?: number }; model?: string; origin?: string } = {}): Promise<number> {
     const boundary = opts.shadowedSeq ?? Math.max(tailMaxSeq(path.join(this.dir, MESSAGES)), 0);
-    const ts = Date.now();
+    const timestamp = Date.now();
     return this.appendEvents([
-      { type: 'compaction', run: runId, boundarySeq: boundary, ts, ...(opts.summary !== undefined ? { summary: opts.summary } : {}), ...(opts.stats !== undefined ? { stats: opts.stats } : {}), ...(opts.model !== undefined ? { model: opts.model } : {}), ...(opts.origin !== undefined ? { origin: opts.origin } : {}) },
-      { type: 'run-end', run: runId, finish: 'completed', ts },
+      { type: 'compaction', run: runId, boundarySeq: boundary, timestamp, ...(opts.summary !== undefined ? { summary: opts.summary } : {}), ...(opts.stats !== undefined ? { stats: opts.stats } : {}), ...(opts.model !== undefined ? { model: opts.model } : {}), ...(opts.origin !== undefined ? { origin: opts.origin } : {}) },
+      { type: 'run-end', run: runId, finish: 'completed', timestamp },
     ]);
   }
 
@@ -244,7 +250,7 @@ export class LedgerWriter {
       ...(errorMessage !== undefined ? { errorMessage } : {}),
       ...(runMs !== undefined ? { runMs } : {}),
       ...(origin !== undefined ? { origin } : {}),
-      ts: Date.now(),
+      timestamp: Date.now(),
     }]);
   }
 
@@ -259,7 +265,7 @@ export class LedgerWriter {
    * meter（cr-538）：run 级用量聚合随 run-end 落账。
    */
   async settle(
-    finalRow: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string },
+    finalRow: LedgerDeliverRow,
     runId: string,
     finish: 'ok' | 'interrupted' | 'error',
     meter?: { usage: RunUsage; model: string },
@@ -276,13 +282,16 @@ export class LedgerWriter {
       this.ensureHeader();
       const appended: Array<Record<string, unknown>> = [];
       // timestamp 可显式携带（cr-1552：终稿时刻单源——调用方同一值作回信
-      // sentAt，两域行 ts 恒等；deliver 同款语义）
-      const { timestamp: finalTs, ...finalRest } = finalRow;
+      // sentAt，两域行 ts 恒等；deliver 同款语义）。deliveredAt 同款（cr-1588：
+      // 终稿行 timestamp 本即收束时刻，常态不携带）
+      const { timestamp: _finalTs, deliveredAt: explicitAt, ...finalRest } = finalRow;
+      void _finalTs;
       const finalLine = {
         type: 'message',
         ...finalRest,
         message_id: finalRow.requestId ?? cryptoRandomId(),
-        timestamp: finalTs ?? new Date().toISOString(),
+        timestamp: deliverTimestampOf(finalRow.timestamp) ?? Date.now(),
+        ...(explicitAt !== undefined ? { deliveredAt: explicitAt } : {}),
         seq: this.allocSeq(),
       };
       this.appendLine(path.join(this.dir, MESSAGES), finalLine);
@@ -300,7 +309,7 @@ export class LedgerWriter {
           ...(finalRow.delivered !== undefined ? { delivered: finalRow.delivered } : {}),
           run: runId,
           message_id: cryptoRandomId(),
-          timestamp: new Date().toISOString(),
+          timestamp: Date.now(),
           seq: this.allocSeq(),
         };
         this.appendLine(path.join(this.dir, MESSAGES), errLine);
@@ -320,7 +329,7 @@ export class LedgerWriter {
         // 投影给终稿行（前端链栏「合并回复 N 条」标注：排队行按 sentAt 落在
         // 轮前，回复与所答条目的因果视觉关系由此补回）
         ...(inboundRequestIds !== undefined && inboundRequestIds.length > 1 ? { inboundRequestIds } : {}),
-        ts: Date.now(),
+        timestamp: Date.now(),
         seq: this.allocSeq(),
       };
       this.appendLine(path.join(this.dir, MESSAGES), endLine);

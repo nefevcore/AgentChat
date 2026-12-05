@@ -31,13 +31,13 @@ function v2Writer(): LedgerWriter {
 }
 
 async function seed(w: LedgerWriter): Promise<void> {
-  await w.deliver({ role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', uuid: UUID, timestamp: '2026-11-09T10:00:01.000Z' });
+  await w.deliver({ role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', uuid: UUID, timestamp: Date.parse('2026-11-09T10:00:01.000Z') });
   await w.appendEvents([
-    { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '旧答步', ts: 1 },
+    { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '旧答步', timestamp: 1 },
   ]);
   await w.runEnd('run-1', 'completed');
   await w.settle({ role: 'agent', content: '旧答', agent_id: AGENT, requestId: 'a1', uuid: UUID, run: 'run-1' } as never, 'run-1', 'ok');
-  await w.deliver({ role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', uuid: UUID, timestamp: '2026-11-09T11:00:01.000Z' });
+  await w.deliver({ role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', uuid: UUID, timestamp: Date.parse('2026-11-09T11:00:01.000Z') });
   await w.settle({ role: 'agent', content: '新答', agent_id: AGENT, requestId: 'a2', uuid: UUID, run: 'run-2' } as never, 'run-2', 'ok');
 }
 
@@ -149,7 +149,7 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     const rows = readRows(dir);
     const seqOf = (c: string) => rows.find((r) => r.content === c)?.seq as number;
     await w.compaction('cmp-1', { summary: '此前，第一轮。', shadowedSeq: seqOf('旧答') });
-    await w.deliver({ role: 'agent', content: '第三问', agent_id: 'user', requestId: 'q3', uuid: UUID, timestamp: '2026-11-09T12:00:01.000Z' });
+    await w.deliver({ role: 'agent', content: '第三问', agent_id: 'user', requestId: 'q3', uuid: UUID, timestamp: Date.parse('2026-11-09T12:00:01.000Z') });
     await w.settle({ role: 'agent', content: '第三答', agent_id: AGENT, requestId: 'a3', uuid: UUID, run: 'run-3' } as never, 'run-3', 'ok');
     await w.compaction('cmp-2', { summary: '此前，两轮。', shadowedSeq: seqOf('新答') });
     const fold = foldSession(ROOT, UUID);
@@ -169,7 +169,7 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     const rows = readRows(dir);
     const seqOf = (c: string) => rows.find((r) => r.content === c)?.seq as number;
     await w.compaction('cmp-1', { summary: '此前，第一轮。', shadowedSeq: seqOf('旧答') });
-    await w.deliver({ role: 'agent', content: '第三问', agent_id: 'user', requestId: 'q3', uuid: UUID, timestamp: '2026-11-09T12:00:01.000Z' });
+    await w.deliver({ role: 'agent', content: '第三问', agent_id: 'user', requestId: 'q3', uuid: UUID, timestamp: Date.parse('2026-11-09T12:00:01.000Z') });
     await w.settle({ role: 'agent', content: '第三答', agent_id: AGENT, requestId: 'a3', uuid: UUID, run: 'run-3' } as never, 'run-3', 'ok');
     await w.compaction('cmp-2', { shadowedSeq: seqOf('新答') }); // 无 summary
     const fold = foldSession(ROOT, UUID);
@@ -189,11 +189,11 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     const ts = Date.parse('2026-11-19T08:30:00.000Z');
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-19T08:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-19T08:00:01.000Z', seq: 1 },
+      { role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
       { type: 'compaction/start', run: 'c1', ts, seq: 2 },
       { type: 'compaction/summary', run: 'c1', summary: '此前，旧。', ts, seq: 3 },
       { type: 'compaction/end', run: 'c1', boundarySeq: 0, ts, seq: 42 }, // 存量现场形态：显式 0
-      { type: 'message', role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: '2026-11-19T09:00:01.000Z', seq: 43 },
+      { type: 'message', role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-19T09:00:01.000Z'), seq: 43 },
     ];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const fold = foldSession(ROOT, uuid);
@@ -210,11 +210,11 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     fs.mkdirSync(dir, { recursive: true });
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-19T08:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-19T08:00:01.000Z', seq: 1 },
-      { type: 'compaction/start', run: 'c1', ts: Date.parse('2026-11-19T08:30:00.000Z'), seq: 2 },
-      { type: 'compaction/summary', run: 'c1', summary: '此前，旧内容。', ts: Date.parse('2026-11-19T08:30:00.000Z'), seq: 3 },
-      { type: 'compaction/end', run: 'c1', boundarySeq: 1, ts: Date.parse('2026-11-19T08:30:00.000Z'), seq: 4 },
-      { type: 'message', role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: '2026-11-19T09:00:01.000Z', seq: 5 },
+      { role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
+      { type: 'compaction/start', run: 'c1', timestamp: Date.parse('2026-11-19T08:30:00.000Z'), seq: 2 },
+      { type: 'compaction/summary', run: 'c1', summary: '此前，旧内容。', timestamp: Date.parse('2026-11-19T08:30:00.000Z'), seq: 3 },
+      { type: 'compaction/end', run: 'c1', boundarySeq: 1, timestamp: Date.parse('2026-11-19T08:30:00.000Z'), seq: 4 },
+      { type: 'message', role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-19T09:00:01.000Z'), seq: 5 },
     ];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const fold = foldSession(ROOT, uuid);

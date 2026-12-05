@@ -27,7 +27,8 @@ export interface PSessionRecord {
   role: string;
   content: string;
   message_id: string;
-  timestamp: string;
+  /** 行时刻（epoch ms——账本行时刻键直通，cr-1589） */
+  timestamp: number;
   /** 说话人端点（中性格式归属标记，M21/D13——一切真实发言 role:'agent' 必有） */
   agent_id?: string;
   /** 事件来源标注（role:'event' 行；P3）/ context 行来源决策词（词汇 v2） */
@@ -49,6 +50,8 @@ export interface PSessionRecord {
   runMs?: number;
   /** 行级单调序号（B1 行级 seq 持久化——writer 跨实例续接后单调；存量行缺席） */
   seq?: number;
+  /** 送达时刻（epoch ms，cr-1588：投影排序键——排队信的发送时刻早于落账时刻） */
+  deliveredAt?: number;
   /** 注入体字节数（cr-1109 渲染契约:foldViewRecords 投影派生 content.length——与直播帧 bytes 定义恒等;存量行/发言行缺席） */
   bytes?: number;
   /** 注入结构化载荷（cr-765 #4 问答卡：context 注入行专用——Q/A 数据面；
@@ -118,7 +121,7 @@ interface PairHistoryMessage {
   content: string | null;
   agent_id?: string;
   message_id?: string;
-  timestamp?: string;
+  timestamp?: number;
   label?: string;
   reasoning_content?: string;
 }
@@ -146,7 +149,11 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
     // continue 早退，回复行的 seq 从未到达客户端（水位恒缺、读位只能凭
     // messageId）。存量行无 seq → 不带（前端回落位置锚）。
     const pushRow = (row: HistoryRow): void => {
-      out.push(r.seq !== undefined ? { ...row, seq: r.seq } : row);
+      out.push({
+        ...row,
+        ...(r.seq !== undefined ? { seq: r.seq } : {}),
+        ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}),
+      });
     };
     if (r.role === 'user') {
       pushRow({ role: 'agent', content: r.content, agent_id: r.agent_id ?? 'user', message_id: r.message_id, timestamp: r.timestamp, ...(r.turnId !== undefined ? { turnId: r.turnId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments?.length ? { attachments: r.attachments } : {}) });
@@ -175,7 +182,7 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
         for (let i = 0; i < r.steps.length; i++) {
           const s = r.steps[i];
           const stepThinking = s.reasoning || ''; // 行级 reasoning_content 挂首步已退役（cr-1275：全数据根零命中）
-          const stepTs = typeof s.ts === 'number' ? new Date(s.ts).toISOString() : r.timestamp;
+          const stepTs = s.ts ?? r.timestamp;
           // 幻影调用（id/name 双空的聚合残片——provider 空冲洗片曾产生）不
           // 展开：否则历史多一张无名工具卡（result null 永久转圈）
           // 键名用 src 持久化约定 tool_calls（historyRowToChatMessage 消费下划线形）
@@ -328,8 +335,9 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
   // 会话最前（刷新后 user/user/assistant/assistant 乱序形态）；继承前驱
   // 让缺时刻行留在输入序位置（与真实落盘位一致），前驱缺席则继承后继。
   const keyed = out.map((m, i) => {
-    const t = Date.parse(String(m.timestamp ?? ''));
-    return { m, i, t: Number.isNaN(t) ? null : t };
+    // cr-1588：排序键 = 送达时刻优先（排队信按实际进入会话的位置落位）
+    const t = m.deliveredAt ?? m.timestamp;
+    return { m, i, t: typeof t === 'number' ? t : null };
   });
   for (let k = 1; k < keyed.length; k++) {
     if (keyed[k].t === null) keyed[k].t = keyed[k - 1].t;
@@ -390,7 +398,7 @@ interface GroupHistoryMessage {
   toolName?: string;
   reasoning_content?: string;
   label?: string;
-  timestamp: string;
+  timestamp: number;
   attachments?: PMediaAttachment[];
 }
 
@@ -415,7 +423,7 @@ function expandGroupRecord(m: PGroupRecord): GroupHistoryMessage[] {
     content: m.content ?? '',
     agent_id: m.from ?? '',
     ...(m.from !== undefined ? { name: m.from } : {}),
-    timestamp: new Date(m.at ?? Date.now()).toISOString(),
+    timestamp: m.at ?? Date.now(),
     // 行锚透传（cr-1150：群读位键）+ 轮身份键（cr-1555）：群行无 run 键，
     // 行 id（requestId）即轮键——与直播帧 group/message-posted 同键
     ...(m.id !== undefined ? { id: m.id, turnId: m.id } : {}),

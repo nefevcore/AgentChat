@@ -16,7 +16,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
-import type { LedgerRow, LedgerHeader } from './records.ts';
+import { deliverTimestampOf, type LedgerRow, type LedgerHeader, type LedgerDeliverRow } from './records.ts';
 
 const MESSAGES = 'messages.jsonl';
 
@@ -76,14 +76,16 @@ export class ExternalLedgerWriter {
   }
 
   /** 追加一行（requestId 幂等；返回 true = 新落账，false = 重发） */
-  async deliver(row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string }): Promise<boolean> {
+  async deliver(row: LedgerDeliverRow): Promise<boolean> {
     const key = row.requestId;
     if (key !== undefined) {
       if (this.admitted.has(key)) return false;
       this.admitted.add(key);
     }
-    const ts = row.timestamp ?? new Date().toISOString();
-    const { timestamp: _ts, ...rest } = row;
+    const ts = deliverTimestampOf(row.timestamp) ?? Date.now();
+    // cr-1588：deliveredAt 仅送达点（排队信消费点落账 / steer 落空转投）显式携带
+    // （见 LedgerRow.deliveredAt）——writer 不打戳
+    const { timestamp: _ts, deliveredAt: explicitAt, ...rest } = row;
     void _ts;
     const file = path.join(this.dir, MESSAGES);
     // 开卷（首写时）：session-header v2
@@ -102,6 +104,7 @@ export class ExternalLedgerWriter {
       type: row.role === 'context' ? 'context' : 'message',
       message_id: key ?? crypto.randomUUID(),
       timestamp: ts,
+      ...(explicitAt !== undefined ? { deliveredAt: explicitAt } : {}),
       seq: this.allocSeq(),
     };
     this.appendLine(file, full);

@@ -596,7 +596,7 @@ export class GroupShim extends Service {
     if (ledger !== undefined) {
       await ledger.deliverRow(memberStreamKey(groupId, from), [from, 'user'], 'group', {
         role: 'agent', content, agent_id: from, requestId, uuid: memberStreamKey(groupId, from),
-        timestamp: new Date(sentAt).toISOString(),
+        timestamp: sentAt,
       });
     }
     // 投递方式显式 queue（cr-1560）：群广播是话语不是在途 run 的补充素材

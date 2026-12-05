@@ -327,8 +327,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     fs.mkdirSync(childDir + '/sessions/c1', { recursive: true });
     fs.writeFileSync(childDir + '/sessions/c1/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1, participants: ['kid1', 'parent1'] }),
-      JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '干活' }),
-      JSON.stringify({ role: 'agent', agent_id: 'kid1', content: '收到' }),
+      JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '干活', timestamp: Date.parse('2026-11-09T10:00:00.000Z') }),
+      JSON.stringify({ role: 'agent', agent_id: 'kid1', content: '收到', timestamp: Date.parse('2026-11-09T10:00:01.000Z') }),
     ].join('\n') + '\n', 'utf-8');
     try {
       const { web, handlers } = collect();
@@ -339,8 +339,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       // cr-1132 起 fold 单源：子会话无 user 域——父行同为 assistant + agent_id
       //（下游 toHistoryMessages/buildTurns 按 agent_id 分组，渲染不变）
       expect(history.records).toEqual([
-        { role: 'assistant', agent_id: 'parent1', content: '干活' },
-        { role: 'assistant', agent_id: 'kid1', content: '收到' },
+        { role: 'assistant', agent_id: 'parent1', content: '干活', timestamp: Date.parse('2026-11-09T10:00:00.000Z') },
+        { role: 'assistant', agent_id: 'kid1', content: '收到', timestamp: Date.parse('2026-11-09T10:00:01.000Z') },
       ]);
       await handlers.get('subagents/stop')!({ id: 'kid1' });
       expect(frames).toEqual([{ ctrl: 'admin', agentId: 'parent1', op: 'subagents-stop', id: 'kid1' }]);
@@ -359,8 +359,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     fs.mkdirSync(servedDir, { recursive: true });
     fs.writeFileSync(servedDir + '/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 2, participants: ['alpha', 'beta'] }),
-      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '派活' }),
-      JSON.stringify({ role: 'agent', agent_id: 'beta', content: '收到' }),
+      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '派活', timestamp: Date.parse('2026-11-09T10:00:00.000Z') }),
+      JSON.stringify({ role: 'agent', agent_id: 'beta', content: '收到', timestamp: Date.parse('2026-11-09T10:00:01.000Z') }),
     ].join('\n') + '\n', 'utf-8');
     fs.mkdirSync(rootDir + '/meta/sessions', { recursive: true });
     fs.writeFileSync(rootDir + '/meta/sessions/' + SID + '.json', JSON.stringify({
@@ -381,8 +381,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       const history = await handlers.get('subagents/history')!({ id: SID }) as { records: Array<{ role: string; content: string }>; total: number };
       expect(history.total).toBe(2);
       expect(history.records).toEqual([
-        { role: 'assistant', agent_id: 'alpha', content: '派活' },
-        { role: 'assistant', agent_id: 'beta', content: '收到' },
+        { role: 'assistant', agent_id: 'alpha', content: '派活', timestamp: Date.parse('2026-11-09T10:00:00.000Z') },
+        { role: 'assistant', agent_id: 'beta', content: '收到', timestamp: Date.parse('2026-11-09T10:00:01.000Z') },
       ]);
       // ③ stop = 服务方壳按会话键 interrupt
       await handlers.get('subagents/stop')!({ id: SID });
@@ -533,7 +533,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     writeAgentPatchV3At(rootDir + '/agents/parent1/children/kid1', [], {}); // cr-1036 批3：v3
     fs.writeFileSync(sessDir + '/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1, participants: ['kid1', 'parent1'] }),
-      JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '干活', message_id: 't1', timestamp: '2026-02-08T10:00:00Z' }),
+      JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '干活', message_id: 't1', timestamp: Date.parse('2026-02-08T10:00:00Z') }),
     ].join('\n') + '\n', 'utf-8');
     fs.writeFileSync(sessDir + '/journal/partials.jsonl', [
       // ts 用真实 epoch（cr-1132 时间全序后 fake epoch 会漂移位次）

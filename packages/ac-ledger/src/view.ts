@@ -27,6 +27,11 @@ export interface ViewRow {
   runMs?: number;
   /** 行级单调序号 */
   seq?: number;
+  /** 送达时刻（cr-1588/cr-1591：仅送达点显式携带，缺省缺席——见 LedgerRow.
+   *  deliveredAt）。前端展示排序键 = deliveredAt ?? timestamp；timestamp 是
+   *  发言时刻（排队信的发送时刻早于落账时刻），两序分歧时以落账序为准——
+   *  存量行缺席，前端回落 timestamp */
+  deliveredAt?: number;
   /** ReAct 步投影(assistant 终稿行/活投影/盲区行) */
   steps?: import('./records.ts').ProjectedStep[];
   /** steps 为摘要形（cr-1511：steps:'summary' 投影——大字段截断 + 占位；
@@ -44,7 +49,8 @@ export interface ViewRow {
   bytes?: number;
   message_id?: string;
   requestId?: string;
-  timestamp?: string;
+  /** 行时刻（epoch ms） */
+  timestamp?: number;
   /** 挂靠锚（cr-1132：无 run 锚 context 行携带——时间线上最近后续 agent
    *  发言行 message_id；投影层全会话视野派生，前端据此挂轮不猜） */
   anchor?: string;

@@ -2415,6 +2415,57 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
     }
   }, 20_000);
 
+  // cr-1588 收口（cr-1591 T1）：steer 落空转投是第二处「发言时刻早于进入因果流」
+  // 的写点——run 收束封口（sealed）后到达的 steer 信被 loop 拒绝，转投点补落
+  // 入站行；行先落、后续消费点被 hasInboundRow 短路永不补标，故必须在此处带
+  // 送达时刻（否则读面按发言时刻把它排到在途 run 终稿之前）。封口窗口用终稿
+  // 回信帧闸门钉住：回信到达邮局 = loop 已 sealed、机器仍占门（runSettled 在
+  // postReply 之后）。
+  it('steer 落空转投：补落入站行带 deliveredAt（number，不早于占门 run 终稿 timestamp）', async () => {
+    seedAgent('alpha');
+    const address = socketPathFor(path.resolve(ROOT), 'po-steer-miss');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const frames: Array<Record<string, unknown>> = [];
+    const server = await listenIpc(address, async (frame) => {
+      const f = frame as Record<string, unknown>;
+      frames.push(f);
+      if (f.requestId === 'reply-q-s1') await gate;
+      return { dispatched: true };
+    });
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, address);
+    try {
+      const first = conv.receiveEnvelope(msg(UUID, 'q-s1', '占门问'), { fresh: true });
+      for (let i = 0; i < 500 && !frames.some((f) => f.requestId === 'reply-q-s1'); i++) await new Promise((r) => setTimeout(r, 10));
+      expect(frames.some((f) => f.requestId === 'reply-q-s1')).toBe(true);
+      expect(conv.isBusy()).toBe(true);
+      // busy + delivery:steer → plan=steer → loop.steer 落空（sealed）→ 转投
+      const before = Date.now();
+      const out = await conv.receiveEnvelope(msg(UUID, 'q-s2', '迟到的插话', 'user', 'steer'), { fresh: true });
+      expect(out).toBe('queued');
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows;
+      const row = rows.find((r) => r.requestId === 'q-s2')!;
+      const final = rows.find((r) => r.requestId === 'reply-q-s1' && r.agent_id === 'alpha')!;
+      expect(final).toBeDefined();
+      expect(typeof row.deliveredAt).toBe('number');
+      expect(row.deliveredAt).toBeGreaterThanOrEqual(before);
+      expect(row.deliveredAt).toBeGreaterThanOrEqual(final.timestamp);
+      // 对照：占门 run 终稿行不带送达时刻（发言时刻 = 收束时刻，常态缺席）
+      expect(final.deliveredAt).toBeUndefined();
+      // 放行 → 占门 run 收束 → 链跑消费转投的插话（行已落——不重复落账）
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(conv.isBusy()).toBe(false);
+      const after = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows;
+      expect(after.filter((r) => r.requestId === 'q-s2')).toHaveLength(1);
+      expect(after.some((r) => r.run === 'run-q-s2' && r.role === 'agent')).toBe(true);
+    } finally {
+      release();
+      await dispose(fibers);
+      await server.close();
+    }
+  }, 20_000);
   it('常规信不受影响：仍按发言行落账（role=agent、归属 sender）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
@@ -2498,7 +2549,7 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       // 入站 = context 行（source:event、归属本壳——无说话人），非发言行
       const inbound = rows.find((r) => r.requestId === 'ev-1')!;
       expect(inbound).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha', content: '定时唤醒' });
-      expect((inbound as { timestamp?: string }).timestamp).toBeDefined(); // sentAt 继承（cr-1485 双写对齐）
+      expect(typeof inbound.timestamp).toBe('number'); // sentAt 继承（cr-1485 双写对齐；epoch ms——cr-1589）
       expect(inbound.delivered).toBeUndefined();
       // 终稿行照常（run 键）；timer 成因不打 IM final 标（宁漏不误——与话语机制信同口径）
       const final = rows.find((r) => r.run === 'run-ev-1' && r.role === 'agent');
@@ -2677,7 +2728,7 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       const finalRow = rows.find((r) => r.requestId === 'reply-q-1552' && r.agent_id === 'alpha')!;
       expect(finalRow).toBeDefined();
-      expect((finalRow as { timestamp: string }).timestamp).toBe(new Date(reply?.sentAt as number).toISOString());
+      expect(finalRow.timestamp).toBe(reply?.sentAt);
     } finally {
       await dispose(fibers);
       await server.close();

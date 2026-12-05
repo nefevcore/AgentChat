@@ -135,8 +135,10 @@ export function mergeHistoryPage(
   // 把乱序固化到手动刷新。交叉输入按 ts 局部有序 + 等时刻保持输入序
   //（首屏路径输入已有序，稳定排序幂等——行为不变；缺时刻行沉底与
   // toHistoryMessages 缺时刻继承前驱的口径差由调用方输入已带 ts 保证）。
+  // cr-1588：排序键 = 送达时刻优先（deliveredAt ?? 发言时刻）——排队信按实际
+  // 进入会话的位置落位，与落账序一致。
   const ordered = merged
-    .map((m, idx) => ({ m, idx, t: typeof m.timestamp === 'number' ? m.timestamp : Date.parse(String(m.timestamp)) }))
+    .map((m, idx) => ({ m, idx, t: m.deliveredAt ?? m.timestamp }))
     .sort((a, b) => (a.t || 0) - (b.t || 0) || a.idx - b.idx)
     .map((e) => e.m);
   return ordered;
@@ -149,6 +151,12 @@ export function mergeHistoryPage(
  * 为「已收到用户回复」挂在倒数第二。同 ts 保持「历史在前、直播在后」的
  * 输入序（去重已由 persistedMsgId 双键承担，这里只负责次序）。
  */
+/** 归并排序键（cr-1588）：送达时刻优先——历史行带 deliveredAt，直播行缺席
+ *  回落到达时刻（直播本就在落账后到达，口径一致）。 */
+function mergeKey(m: ChatMessage): number {
+  return m.deliveredAt ?? m.timestamp;
+}
+
 export function mergeTimeOrdered(history: ChatMessage[], live: ChatMessage[]): ChatMessage[] {
   if (live.length === 0) return history;
   const out: ChatMessage[] = [];
@@ -157,7 +165,7 @@ export function mergeTimeOrdered(history: ChatMessage[], live: ChatMessage[]): C
   while (i < history.length && j < live.length) {
     const h = history[i];
     const l = live[j];
-    if (l.timestamp < h.timestamp) out.push(live[j++]);
+    if (mergeKey(l) < mergeKey(h)) out.push(live[j++]);
     else out.push(history[i++]);
   }
   while (i < history.length) out.push(history[i++]);
@@ -928,8 +936,8 @@ export interface HistoryRow {
   name?: string;
   toolName?: string;
   label?: string;
-  /** ISO 时刻（缺席 = 客户端装载时刻） */
-  timestamp?: string;
+  /** 行时刻（epoch ms；缺席 = 客户端装载时刻） */
+  timestamp?: number;
   /** 渲染 key 合成基（多步轮步行——toHistoryMessages 派生） */
   sid?: string;
   message_id?: string;
@@ -946,6 +954,8 @@ export interface HistoryRow {
   /** 原始 run 词（PSessionRecord.run——toHistoryMessages 转成 runId 透传） */
   run?: string;
   seq?: number;
+  /** 送达时刻（cr-1588——见 ChatMessage.deliveredAt） */
+  deliveredAt?: number;
   apiMs?: number;
   apiCompletion?: number;
   runMs?: number;
@@ -1026,6 +1036,7 @@ export function historyRowToChatMessage(
     ...(typeof m.stepId === 'string' && m.stepId ? { stepId: m.stepId } : {}),
     ...(typeof m.runId === 'string' && m.runId ? { runId: m.runId } : {}),
     ...(typeof m.seq === 'number' ? { seq: m.seq } : {}),
+    ...(typeof m.deliveredAt === 'number' ? { deliveredAt: m.deliveredAt } : {}),
     ...(typeof m.apiMs === 'number' ? { apiMs: m.apiMs } : {}),
     ...(typeof m.apiCompletion === 'number' ? { apiCompletion: m.apiCompletion } : {}),
     ...(typeof m.runMs === 'number' ? { runMs: m.runMs } : {}),
@@ -1059,6 +1070,6 @@ export function historyRowToChatMessage(
     ...(m.delivery !== undefined ? { delivery: m.delivery } : {}),
     ...(typeof m.origin === 'string' && m.origin ? { origin: m.origin } : {}),
     ...(split.files ? { files: split.files } : {}),
-    timestamp: new Date(m.timestamp ?? Date.now()).getTime(),
+    timestamp: m.timestamp ?? Date.now(),
   };
 }

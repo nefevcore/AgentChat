@@ -23,6 +23,12 @@ function attachOf(v: unknown): { attachments?: LedgerAttachment[] } {
   return a !== undefined ? { attachments: a } : {};
 }
 
+/** 行时刻归一（cr-1589：盘面恒 epoch ms；缺时刻的裸行归 0——排序键恒有限） */
+function msOf(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
 /** run 终态（run-end.finish；v1 settled.finish ok → completed） */
 export type RunFinish = 'completed' | 'interrupted' | 'error';
 
@@ -40,8 +46,12 @@ export interface SpeechEvent {
   requestId?: string;
   run?: string;
   runMs?: number;
-  timestamp: string;
+  /** 发言时刻（epoch ms）——入站/出站行继承信封 sentAt（cr-1485） */
+  timestamp: number;
   seq?: number;
+  /** 送达时刻（cr-1588/cr-1591——见 LedgerRow.deliveredAt：仅送达点显式携带，
+   *  缺省缺席；投影排序键 = deliveredAt ?? timestamp） */
+  deliveredAt?: number;
   /** v1 viewer 存量行的 run 键落形（source=run:<id>） */
   sourceRun?: string;
   /** 投递标记（cr-1332 落盘词）：通道投递入站/出站行 = true；终稿行 =
@@ -65,8 +75,11 @@ export interface ContextEvent {
   requestId?: string;
   injectSource?: string;
   messageId: string;
-  timestamp: string;
+  /** 行时刻（epoch ms） */
+  timestamp: number;
   seq?: number;
+  /** 送达时刻（cr-1588：见 SpeechEvent 同名注释） */
+  deliveredAt?: number;
   /** 投递标记（cr-1332）：error 红条行随终稿同门控打标（失败须可见——IM 白名单含红条） */
   delivered?: boolean | 'final';
   /** 入站附件（cr-1520：事件信封落 context 行——附件旁路随行，回放还原到 user 位；
@@ -79,17 +92,17 @@ export interface ContextEvent {
   origin?: string;
 }
 
-/** 步内相位事件族（v2 step/*；ts = epoch ms；步末计量随步内末相位行
+/** 步内相位事件族（v2 step/*；timestamp = epoch ms；步末计量随步内末相位行
  *  携带——usage/elapsedMs/aborted/textMs 为 wire 可选字段） */
 export type PhaseEvent =
-  | { kind: 'reasoning'; run: string; step: number; stepId?: string; text: string; reasoningMs?: number; ts?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
-  | { kind: 'content'; run: string; step: number; stepId?: string; text: string; ts?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
+  | { kind: 'reasoning'; run: string; step: number; stepId?: string; text: string; reasoningMs?: number; timestamp?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
+  | { kind: 'content'; run: string; step: number; stepId?: string; text: string; timestamp?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
   // 步末计量挂步内**末相位行**（写侧 ac-ledger service.journalStep 的
   // Object.assign(last, meter)）——纯工具步 / 正文先于工具调用的步，末行都是
   // tool-call，故本变体与 reasoning/content 同等承载计量（cr-1489：此前不承载，
   // 步计量整步丢失 → 步数/token 归零而 tool_calls 仍有值）
-  | { kind: 'tool-call'; run: string; step: number; stepId?: string; toolCallId: string; name: string; arguments: string; ts?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
-  | { kind: 'tool-call-result'; run: string; toolCallId: string; result: { ok: boolean; output?: unknown; error?: string }; durationMs?: number; subcall?: boolean; name?: string; arguments?: string; ts?: number; seq?: number };
+  | { kind: 'tool-call'; run: string; step: number; stepId?: string; toolCallId: string; name: string; arguments: string; timestamp?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number }
+  | { kind: 'tool-call-result'; run: string; toolCallId: string; result: { ok: boolean; output?: unknown; error?: string }; durationMs?: number; subcall?: boolean; name?: string; arguments?: string; timestamp?: number; seq?: number };
 
 /** 步末计量（usage/elapsed/aborted——随步内末相位事件携带） */
 export interface StepMeter {
@@ -116,7 +129,8 @@ export interface InjectEvent {
   attachments?: LedgerAttachment[];
   /** 用户参与注入标记（cr-1333）：steer 插话/ask 作答（answered）——IM 白名单词 */
   delivered?: boolean | 'final';
-  ts?: number;
+  /** 行时刻（epoch ms） */
+  timestamp?: number;
   seq?: number;
 }
 
@@ -134,7 +148,8 @@ export interface RunEndEvent {
   /** 合并消费（cr-1543）一次 run 消费的排队信 id 集（cr-1544 落盘——读侧
    *  投影给终稿行：前端链栏「合并回复 N 条」标注） */
   inboundRequestIds?: string[];
-  ts: number;
+  /** 收束时刻（epoch ms） */
+  timestamp: number;
   seq?: number;
 }
 
@@ -142,10 +157,10 @@ export interface RunEndEvent {
  *  cr-1160 P1：新增单事件形态 compaction（三连的收编——一行携带全部
  *  压缩语义；append+fsync 行级原子，无需两阶段）。旧三连读侧归并。 */
 export type CompactionEvent =
-  | { kind: 'compaction'; run: string; boundarySeq?: number; endTs: number; summary?: string; stats?: { shadowedRows?: number; estimatedTokens?: number }; model?: string; generation?: number; ts: number; seq?: number }
-  | { kind: 'compaction-start'; run: string; ts: number; seq?: number }
-  | { kind: 'compaction-summary'; run: string; summary: string; ts: number; seq?: number }
-  | { kind: 'compaction-end'; run: string; boundarySeq?: number; ts: number; seq?: number };
+  | { kind: 'compaction'; run: string; boundarySeq?: number; endTs: number; summary?: string; stats?: { shadowedRows?: number; estimatedTokens?: number }; model?: string; generation?: number; timestamp: number; seq?: number }
+  | { kind: 'compaction-start'; run: string; timestamp: number; seq?: number }
+  | { kind: 'compaction-summary'; run: string; summary: string; timestamp: number; seq?: number }
+  | { kind: 'compaction-end'; run: string; boundarySeq?: number; timestamp: number; seq?: number };
 
 /** v2 事件全集 */
 export type SessionEvent = SpeechEvent | ContextEvent | PhaseEvent | InjectEvent | RunEndEvent | CompactionEvent;
@@ -222,28 +237,28 @@ function runOf(facts: Map<string, RunFactsV2>, run: string): RunFactsV2 {
 function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | null {
   switch (row.type) {
     case 'message':
-      return { kind: 'speech', role: 'agent', agentId: String(row.agent_id ?? ''), domain: '', content: String(row.content ?? ''), messageId: String(row.message_id ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...attachOf(row.attachments), timestamp: String(row.timestamp ?? ''), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(typeof row.source === 'string' && row.source.startsWith('run:') ? { sourceRun: row.source.slice(4) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}) };
+      return { kind: 'speech', role: 'agent', agentId: String(row.agent_id ?? ''), domain: '', content: String(row.content ?? ''), messageId: String(row.message_id ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...attachOf(row.attachments), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.deliveredAt !== undefined ? { deliveredAt: Number(row.deliveredAt) } : {}), ...(typeof row.source === 'string' && row.source.startsWith('run:') ? { sourceRun: row.source.slice(4) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}) };
     case 'context':
-      return { kind: 'context', agentId: String(row.agent_id ?? ''), source: String(row.source ?? ''), content: String(row.content ?? ''), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), messageId: String(row.message_id ?? ''), timestamp: String(row.timestamp ?? ''), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ...attachOf(row.attachments), ...(typeof row.delivery === 'string' ? { delivery: row.delivery as 'steer' | 'queue' | 'silent' } : {}), ...(typeof row.origin === 'string' ? { origin: row.origin } : {}) };
+      return { kind: 'context', agentId: String(row.agent_id ?? ''), source: String(row.source ?? ''), content: String(row.content ?? ''), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), messageId: String(row.message_id ?? ''), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.deliveredAt !== undefined ? { deliveredAt: Number(row.deliveredAt) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ...attachOf(row.attachments), ...(typeof row.delivery === 'string' ? { delivery: row.delivery as 'steer' | 'queue' | 'silent' } : {}), ...(typeof row.origin === 'string' ? { origin: row.origin } : {}) };
     case 'step/reasoning':
     case 'step/content':
-      return { kind: row.type === 'step/reasoning' ? 'reasoning' : 'content', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), text: String(row.text ?? ''), ...(row.reasoningMs !== undefined ? { reasoningMs: Number(row.reasoningMs) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
+      return { kind: row.type === 'step/reasoning' ? 'reasoning' : 'content', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), text: String(row.text ?? ''), ...(row.reasoningMs !== undefined ? { reasoningMs: Number(row.reasoningMs) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
     case 'step/tool-call':
-      return { kind: 'tool-call', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), toolCallId: String(row.toolCallId ?? ''), name: String(row.name ?? ''), arguments: String(row.arguments ?? '{}'), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
+      return { kind: 'tool-call', run: String(row.run ?? ''), step: Number(row.step ?? 0), ...(row.stepId !== undefined ? { stepId: String(row.stepId) } : {}), toolCallId: String(row.toolCallId ?? ''), name: String(row.name ?? ''), arguments: String(row.arguments ?? '{}'), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.usage !== undefined ? { usage: row.usage as StepMeter['usage'] } : {}), ...(row.elapsedMs !== undefined ? { elapsedMs: Number(row.elapsedMs) } : {}), ...(row.aborted === true ? { aborted: true } : {}), ...(row.textMs !== undefined ? { textMs: Number(row.textMs) } : {}) };
     case 'step/tool-call-result':
-      return { kind: 'tool-call-result', run: String(row.run ?? ''), toolCallId: String(row.toolCallId ?? ''), result: (row.result ?? { ok: false }) as { ok: boolean; output?: unknown; error?: string }, ...(row.durationMs !== undefined ? { durationMs: Number(row.durationMs) } : {}), ...(row.subcall === true ? { subcall: true, ...(row.name !== undefined ? { name: String(row.name) } : {}), ...(row.arguments !== undefined ? { arguments: String(row.arguments) } : {}) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'tool-call-result', run: String(row.run ?? ''), toolCallId: String(row.toolCallId ?? ''), result: (row.result ?? { ok: false }) as { ok: boolean; output?: unknown; error?: string }, ...(row.durationMs !== undefined ? { durationMs: Number(row.durationMs) } : {}), ...(row.subcall === true ? { subcall: true, ...(row.name !== undefined ? { name: String(row.name) } : {}), ...(row.arguments !== undefined ? { arguments: String(row.arguments) } : {}) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'inject':
-      return { kind: 'inject', run: String(row.run ?? ''), content: String(row.content ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectionId !== undefined ? { injectionId: String(row.injectionId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...attachOf(row.attachments), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ts: Number(row.ts ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'inject', run: String(row.run ?? ''), content: String(row.content ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectionId !== undefined ? { injectionId: String(row.injectionId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...attachOf(row.attachments), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'compaction':
-      return { kind: 'compaction', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), endTs: Number(row.ts ?? 0), ...(row.summary !== undefined ? { summary: String(row.summary ?? '') } : {}), ...(row.stats !== undefined ? { stats: row.stats as { shadowedRows?: number; estimatedTokens?: number } } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.generation !== undefined ? { generation: Number(row.generation) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'compaction', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), endTs: msOf(row.timestamp), ...(row.summary !== undefined ? { summary: String(row.summary ?? '') } : {}), ...(row.stats !== undefined ? { stats: row.stats as { shadowedRows?: number; estimatedTokens?: number } } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.generation !== undefined ? { generation: Number(row.generation) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'compaction/start':
-      return { kind: 'compaction-start', run: String(row.run ?? ''), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'compaction-start', run: String(row.run ?? ''), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'compaction/summary':
-      return { kind: 'compaction-summary', run: String(row.run ?? ''), summary: String(row.summary ?? ''), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'compaction-summary', run: String(row.run ?? ''), summary: String(row.summary ?? ''), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'compaction/end':
-      return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), ts: Number(row.ts ?? 0), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: row.finish === 'interrupted' || row.finish === 'error' ? row.finish : 'completed', ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ts: Number(row.ts ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: row.finish === 'interrupted' || row.finish === 'error' ? row.finish : 'completed', ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }
@@ -254,14 +269,14 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
 function expandJournalStep(line: JournalStep): { phases: Array<PhaseEvent | InjectEvent>; meter: StepMeter } {
   const phases: Array<PhaseEvent | InjectEvent> = [];
   const base = { run: line.run, step: line.step, ...(line.stepId !== undefined ? { stepId: line.stepId } : {}) };
-  const contentEv = line.content !== '' ? { kind: 'content' as const, ...base, text: line.content, ts: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) } : undefined;
+  const contentEv = line.content !== '' ? { kind: 'content' as const, ...base, text: line.content, timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) } : undefined;
   if (line.reasoning !== undefined && line.reasoning !== '') {
-    phases.push({ kind: 'reasoning', ...base, text: line.reasoning, ...(line.reasoningMs !== undefined ? { reasoningMs: line.reasoningMs } : {}), ts: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
+    phases.push({ kind: 'reasoning', ...base, text: line.reasoning, ...(line.reasoningMs !== undefined ? { reasoningMs: line.reasoningMs } : {}), timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
   }
   // cr-946 相位序：textBeforeTools = 正文先于工具调用；缺省工具先行
   if (line.textBeforeTools === true && contentEv !== undefined) phases.push(contentEv);
   for (const tc of line.toolCalls ?? []) {
-    phases.push({ kind: 'tool-call', ...base, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, ts: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
+    phases.push({ kind: 'tool-call', ...base, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
   }
   if (line.textBeforeTools !== true && contentEv !== undefined) phases.push(contentEv);
   // 早期形态（cr-596 前）：步行自带 toolResults 按位对应 → 结果补行事件
@@ -269,7 +284,7 @@ function expandJournalStep(line: JournalStep): { phases: Array<PhaseEvent | Inje
     const tr = line.toolResults![i]!;
     const tc = (line.toolCalls ?? []).at(i);
     if (tc === undefined) break;
-    phases.push({ kind: 'tool-call-result', run: line.run, toolCallId: tc.id, result: { ok: tr.ok, ...(tr.output !== undefined ? { output: tr.output } : {}), ...(tr.error !== undefined ? { error: tr.error } : {}) }, ts: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
+    phases.push({ kind: 'tool-call-result', run: line.run, toolCallId: tc.id, result: { ok: tr.ok, ...(tr.output !== undefined ? { output: tr.output } : {}), ...(tr.error !== undefined ? { error: tr.error } : {}) }, timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
   }
   const meter: StepMeter = {
     ...(line.usage !== undefined ? { usage: line.usage } : {}),
@@ -306,7 +321,7 @@ export function domainFactsOf(
     }
     // v1 role 判别行
     if (r.role === 'context') {
-      out.contexts.push({ kind: 'context', agentId: r.agent_id, domain, source: r.source ?? '', content: r.content, ...(r.label !== undefined ? { label: r.label } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ...(r.run !== undefined ? { run: r.run } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.injectSource !== undefined ? { injectSource: r.injectSource } : {}), messageId: r.message_id, timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments !== undefined ? { attachments: r.attachments } : {}), ...(r.delivery !== undefined ? { delivery: r.delivery } : {}), ...(r.origin !== undefined ? { origin: r.origin } : {}) });
+      out.contexts.push({ kind: 'context', agentId: r.agent_id, domain, source: r.source ?? '', content: r.content, ...(r.label !== undefined ? { label: r.label } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ...(r.run !== undefined ? { run: r.run } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.injectSource !== undefined ? { injectSource: r.injectSource } : {}), messageId: r.message_id, timestamp: msOf(r.timestamp), ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments !== undefined ? { attachments: r.attachments } : {}), ...(r.delivery !== undefined ? { delivery: r.delivery } : {}), ...(r.origin !== undefined ? { origin: r.origin } : {}) });
       continue;
     }
     // v1 发言行（role 判别仅 agent/context 两值——context 已分流）
@@ -320,14 +335,13 @@ export function domainFactsOf(
     }
     if (r.source === 'inject') {
       if (r.run === undefined) continue;
-      const ts0 = Date.parse(r.timestamp);
-      const ev: InjectEvent = { kind: 'inject', run: r.run, content: r.content, ...attachOf(r.attachments), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), injectionId: r.message_id, ...(r.injectSource !== undefined ? { injectSource: r.injectSource } : {}), ...(r.label !== undefined ? { label: r.label } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ts: Number.isFinite(ts0) ? ts0 : 0, ...(r.seq !== undefined ? { seq: r.seq } : {}) };
+      const ev: InjectEvent = { kind: 'inject', run: r.run, content: r.content, ...attachOf(r.attachments), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), injectionId: r.message_id, ...(r.injectSource !== undefined ? { injectSource: r.injectSource } : {}), ...(r.label !== undefined ? { label: r.label } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), timestamp: msOf(r.timestamp), ...(r.seq !== undefined ? { seq: r.seq } : {}) };
       const f = runOf(out.runs, r.run);
       f.events.push(ev);
       continue;
     }
     if (String(r.message_id).startsWith('seg-')) continue; // cr-640 存量文本段行（无 source 标记）——过滤防双计；String 容忍异常缺 id 行（手写夹具/极端存量）
-    out.speech.push({ kind: 'speech', role: 'agent', agentId: r.agent_id, domain, content: r.content, ...attachOf(r.attachments), messageId: r.message_id, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.run !== undefined && r.run !== '' ? { run: r.run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(typeof r.source === 'string' && r.source.startsWith('run:') ? { sourceRun: r.source.slice(4) } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}) });
+    out.speech.push({ kind: 'speech', role: 'agent', agentId: r.agent_id, domain, content: r.content, ...attachOf(r.attachments), messageId: r.message_id, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.run !== undefined && r.run !== '' ? { run: r.run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), timestamp: msOf(r.timestamp), ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}), ...(typeof r.source === 'string' && r.source.startsWith('run:') ? { sourceRun: r.source.slice(4) } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}) });
   }
   // v1 journal 行（v2 会话恒空）
   for (const line of journal) {
@@ -337,12 +351,12 @@ export function domainFactsOf(
       f.events.push(...phases);
       f.meters.set(line.step, meter);
     } else if (line.type === 'journal-inject') {
-      runOf(out.runs, line.run).events.push({ kind: 'inject', run: line.run, content: line.content, ...(line.requestId !== undefined ? { requestId: line.requestId } : {}), ...(line.injectionId !== undefined ? { injectionId: line.injectionId } : {}), ...(line.injectSource !== undefined ? { injectSource: line.injectSource } : {}), ...(line.label !== undefined ? { label: line.label } : {}), ...(line.payload !== undefined ? { payload: line.payload } : {}), ts: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
+      runOf(out.runs, line.run).events.push({ kind: 'inject', run: line.run, content: line.content, ...(line.requestId !== undefined ? { requestId: line.requestId } : {}), ...(line.injectionId !== undefined ? { injectionId: line.injectionId } : {}), ...(line.injectSource !== undefined ? { injectSource: line.injectSource } : {}), ...(line.label !== undefined ? { label: line.label } : {}), ...(line.payload !== undefined ? { payload: line.payload } : {}), timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
     } else if (line.type === 'journal-tool-result') {
-      runOf(out.runs, line.run).events.push({ kind: 'tool-call-result', run: line.run, toolCallId: line.toolCallId, result: line.result, ...(line.durationMs !== undefined ? { durationMs: line.durationMs } : {}), ...(line.subcall === true ? { subcall: true, ...(line.name !== undefined ? { name: line.name } : {}), ...(line.arguments !== undefined ? { arguments: line.arguments } : {}) } : {}), ts: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
+      runOf(out.runs, line.run).events.push({ kind: 'tool-call-result', run: line.run, toolCallId: line.toolCallId, result: line.result, ...(line.durationMs !== undefined ? { durationMs: line.durationMs } : {}), ...(line.subcall === true ? { subcall: true, ...(line.name !== undefined ? { name: line.name } : {}), ...(line.arguments !== undefined ? { arguments: line.arguments } : {}) } : {}), timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
     } else {
       // 判别剩余 = journal-settled（收束 → run-end，ok → completed）
-      runOf(out.runs, line.run).end = { kind: 'run-end', run: line.run, finish: line.finish === 'ok' ? 'completed' : line.finish, ...(line.usage !== undefined ? { usage: line.usage } : {}), ...(line.model !== undefined ? { model: line.model } : {}), ts: (line as { ts?: number }).ts ?? 0, ...(line.seq !== undefined ? { seq: line.seq } : {}) };
+      runOf(out.runs, line.run).end = { kind: 'run-end', run: line.run, finish: line.finish === 'ok' ? 'completed' : line.finish, ...(line.usage !== undefined ? { usage: line.usage } : {}), ...(line.model !== undefined ? { model: line.model } : {}), timestamp: (line as { ts?: number }).ts ?? 0, ...(line.seq !== undefined ? { seq: line.seq } : {}) };
     }
   }
   return out;
@@ -407,7 +421,7 @@ function placeEvent(facts: DomainFacts, ev: SessionEvent, pending: Map<string, C
       // 不 shadow（seq≥1），壳侧阈值估算把已压缩内容全当活跃 → 老会话每 run
       // 收束反复触发整理压缩（花钱且账面不降）。
       pend.boundarySeq = compactionBoundaryOf(ev.boundarySeq, ev.seq);
-      pend.endTs = ev.ts; // cr-1156：收束时刻（时刻维度兜底的判据）
+      pend.endTs = ev.timestamp; // cr-1156：收束时刻（时刻维度兜底的判据）
       appendGeneration(facts, pend);
       pending.delete(ev.run);
       return;

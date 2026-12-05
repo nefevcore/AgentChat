@@ -28,10 +28,10 @@ describe('P+delta 锚面（cr-1194）', () => {
     const uuid = 'pd-basic';
     const T = Date.parse('2026-11-21T12:00:00Z');
     writeLedger('alpha', uuid, [
-      { role: 'agent', agent_id: 'user', content: '好久以前的消息', message_id: 'm0', timestamp: iso(T - 60_000) },
-      { role: 'agent', agent_id: 'user', content: '本 run 的入站', message_id: 'm1', run: 'r1', timestamp: iso(T - 5000) },
-      { role: 'agent', agent_id: 'alpha', content: '答', message_id: 'm2', run: 'r1', timestamp: iso(T) },
-      { role: 'agent', agent_id: 'user', content: '收束后新行', message_id: 'm3', timestamp: iso(T + 5000) },
+      { role: 'agent', agent_id: 'user', content: '好久以前的消息', message_id: 'm0', timestamp: T - 60_000 },
+      { role: 'agent', agent_id: 'user', content: '本 run 的入站', message_id: 'm1', run: 'r1', timestamp: T - 5000 },
+      { role: 'agent', agent_id: 'alpha', content: '答', message_id: 'm2', run: 'r1', timestamp: T },
+      { role: 'agent', agent_id: 'user', content: '收束后新行', message_id: 'm3', timestamp: T + 5000 },
     ]);
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
     try {
@@ -47,7 +47,7 @@ describe('P+delta 锚面（cr-1194）', () => {
   it('从未跑过 run（无带 run 的 records 行）= null', () => {
     const uuid = 'pd-norun';
     writeLedger('alpha', uuid, [
-      { role: 'agent', agent_id: 'user', content: '只有消息没跑过', message_id: 'm1', timestamp: iso(Date.now()) },
+      { role: 'agent', agent_id: 'user', content: '只有消息没跑过', message_id: 'm1', timestamp: Date.now() },
     ]);
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
     try {
@@ -61,9 +61,9 @@ describe('P+delta 锚面（cr-1194）', () => {
     const T = Date.parse('2026-11-21T12:00:00Z');
     const ARCH = T + 1000;
     writeLedger('alpha', uuid, [
-      { role: 'agent', agent_id: 'user', content: '旧代入站', message_id: 'm1', run: 'r1', timestamp: iso(T) },
-      { type: 'compaction', run: 'r-arch', boundarySeq: 0, ts: ARCH },
-      { role: 'agent', agent_id: 'user', content: '新代消息', message_id: 'm2', timestamp: iso(ARCH + 5000) },
+      { role: 'agent', agent_id: 'user', content: '旧代入站', message_id: 'm1', run: 'r1', timestamp: T },
+      { type: 'compaction', run: 'r-arch', boundarySeq: 0, timestamp: ARCH },
+      { role: 'agent', agent_id: 'user', content: '新代消息', message_id: 'm2', timestamp: ARCH + 5000 },
     ]);
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
     try {
@@ -78,11 +78,11 @@ describe('P+delta 锚面（cr-1194）', () => {
     const ARCH = T0 + 1000;
     const T1 = ARCH + 10_000;
     writeLedger('alpha', uuid, [
-      { role: 'agent', agent_id: 'user', content: '旧代入站', message_id: 'm1', run: 'r1', timestamp: iso(T0) },
-      { type: 'compaction', run: 'r-arch', boundarySeq: 0, ts: ARCH },
-      { role: 'agent', agent_id: 'user', content: '新代入站', message_id: 'm2', run: 'r2', timestamp: iso(T1) },
-      { role: 'agent', agent_id: 'alpha', content: '新代答', message_id: 'm3', run: 'r2', timestamp: iso(T1 + 2000) },
-      { role: 'agent', agent_id: 'user', content: '收束后', message_id: 'm4', timestamp: iso(T1 + 6000) },
+      { role: 'agent', agent_id: 'user', content: '旧代入站', message_id: 'm1', run: 'r1', timestamp: T0 },
+      { type: 'compaction', run: 'r-arch', boundarySeq: 0, timestamp: ARCH },
+      { role: 'agent', agent_id: 'user', content: '新代入站', message_id: 'm2', run: 'r2', timestamp: T1 },
+      { role: 'agent', agent_id: 'alpha', content: '新代答', message_id: 'm3', run: 'r2', timestamp: T1 + 2000 },
+      { role: 'agent', agent_id: 'user', content: '收束后', message_id: 'm4', timestamp: T1 + 6000 },
     ]);
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
     try {

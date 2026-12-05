@@ -30,7 +30,7 @@
 输入事实不变（events-v2 归一化），全部改动在 `packages/ac-ledger/src/fold.ts` 读侧 + 壳调用点：
 
 1. **error 进回放（cr-1101）→ 再退出（cr-1471 修订）**：cr-1101 曾把 error 行扩进 foldLlmReplay（user 语义位 + wrapper 包裹）；cr-1471 修订为 none 档退出回放——判据是原则 1 的「曾进入 run」本身：error 红条是 run **结算侧**事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过该文本），不是「进入过 run 的消息」；对模型是环境噪声（DNS 状态、超时原因等）。UI 红条（fold view 层 role:'error'，cr-807）不受影响——落盘不动，纯读侧分档。
-2. **孤儿/未收束 run 轨迹进回放**：轨迹展开的锚从「speech 终稿行带 run 键」扩为「任何 run facts」——无终稿行的 run（settle 前崩溃）按其首事实 ts 插入时间线；未收束调用的结果按 interrupted 口径合成（未启动 → TOOL_NOT_STARTED，已发未果 → TOOL_OUTCOME_UNKNOWN——与 resumeStateFor 同语义）。
+2. **孤儿/未收束 run 轨迹进回放**：轨迹展开的锚从「speech 终稿行带 run 键」扩为「任何 run facts」——无终稿行的 run（settle 前崩溃）按其首事实 timestamp（epoch ms，cr-1589 前为 ts）插入时间线；未收束调用的结果按 interrupted 口径合成（未启动 → TOOL_NOT_STARTED，已发未果 → TOOL_OUTCOME_UNKNOWN——与 resumeStateFor 同语义）。
 3. **活动 run 排除（excludeRun）**：driveRun 传当前 runId，foldLlmReplay 排除之——防轮间重派生把在途 run 自己的轨迹喂回自己（双喂）。续跑（resume）前缀与回放由此各管一半：回放管「其他 run 的一切事实」，resume 前缀管「本 run 的前缀」，无交集。
 4. **回放时包裹**：inject 事件（轨迹内）与 context 行（时间线）回放统一过 `wrapForReplay`；**存量烘焙识别**——content 已以 `<system-reminder>` 开头的行原样回放（v2 存量 70 条 skill 行、v1 存量不动）。写面新增非 user/agent 落盘裸正文（生产点逐批迁移；skill 的外层烘焙剥离随渲染契约批收口，本批不动写面）。
 5. **判重 v1 门控**：cr-713 的 inject/requestId 判重（防入站行与注入行双喂）只在 `fold.version === 1` 时生效。实证：v1 数据根 202 对同 requestId 双写（cr-713 时代遗产），v2 为 0（写面三重幂等：machine 准入 / writer requestId 门 / 恢复面盘面查重——service.ts:310）。判重是全局一次性（非每 step），回放顺序 ≈ 落盘序（timeline 按_timestamp 稳定归并），判重只为双写兜底、非顺序矫正。

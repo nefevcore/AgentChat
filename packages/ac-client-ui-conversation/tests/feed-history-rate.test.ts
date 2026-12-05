@@ -11,9 +11,9 @@ import { buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
 describe('速率持久化：历史回放链路（切走再切回）', () => {
   it('toHistoryMessages：steps[] 携带 elapsedMs/usage → 展开 agent 气泡带 apiMs/apiCompletion', () => {
     const rows = toHistoryMessages([
-      { role: 'user', content: 'q', message_id: 'm1', timestamp: '2026-01-01T00:00:01Z' },
+      { role: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:01Z') },
       {
-        role: 'agent', content: '', message_id: 'm2', timestamp: '2026-01-01T00:00:02Z', agent_id: 'a',
+        role: 'agent', content: '', message_id: 'm2', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a',
         steps: [
           {
             content: '', reasoning: '想一下', reasoningMs: 1500,
@@ -36,9 +36,9 @@ describe('速率持久化：历史回放链路（切走再切回）', () => {
 
   it('buildTurns：apiMs/apiCompletion 汇入 turn.steps[].assistant——chainLabel 数据源不丢', () => {
     const rows = toHistoryMessages([
-      { role: 'user', content: 'q', message_id: 'm1', timestamp: '2026-01-01T00:00:01Z' },
+      { role: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:01Z') },
       {
-        role: 'agent', content: '', message_id: 'm2', timestamp: '2026-01-01T00:00:02Z', agent_id: 'a',
+        role: 'agent', content: '', message_id: 'm2', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a',
         steps: [
           {
             content: '', reasoning: '想', reasoningMs: 1500,
@@ -65,9 +65,9 @@ describe('速率持久化：历史回放链路（切走再切回）', () => {
 
   it('cr-772：终稿行 runMs → 挂首步 → buildTurns 透传——历史链栏「用时」段权威锚', () => {
     const rows = toHistoryMessages([
-      { role: 'user', content: 'q', message_id: 'm1', timestamp: '2026-01-01T00:00:01Z' },
+      { role: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:01Z') },
       {
-        role: 'agent', content: '', message_id: 'm2', timestamp: '2026-01-01T00:00:02Z', agent_id: 'a', runMs: 4242,
+        role: 'agent', content: '', message_id: 'm2', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a', runMs: 4242,
         steps: [
           { content: '', reasoning: '想', reasoningMs: 1500, toolCalls: [{ id: 't1', name: 'bash', arguments: '{}', result: 'ok' }] },
           { content: '答', elapsedMs: 3000, usage: { prompt: 200, completion: 90, total: 290 } },
@@ -83,9 +83,9 @@ describe('速率持久化：历史回放链路（切走再切回）', () => {
   });
   it('旧数据（无 elapsedMs/usage）→ 字段缺席，速率段省略（不显示）', () => {
     const rows = toHistoryMessages([
-      { role: 'user', content: 'q', message_id: 'm1', timestamp: '2026-01-01T00:00:01Z' },
+      { role: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:01Z') },
       {
-        role: 'agent', content: '旧回复', message_id: 'm2', timestamp: '2026-01-01T00:00:02Z', agent_id: 'a',
+        role: 'agent', content: '旧回复', message_id: 'm2', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a',
         steps: [{ content: '旧回复', reasoning: '' }],
       },
     ], 'a~user');

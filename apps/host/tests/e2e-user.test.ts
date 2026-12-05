@@ -130,7 +130,7 @@ describe('M8.4 user 壳半边端到端', () => {
       }
       const replay = user.replay(first.uuid);
       expect(replay.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(ANSWER), '第二问', '[mock 回复 第二问]']);
-      // 双域 ts 口径锁（cr-1552）：user 域答一入站行 ts = agent 域终稿行 ts
+      // 双域时刻口径锁（cr-1552）：user 域答一入站行 timestamp = agent 域终稿行 timestamp
       //（终稿时刻单源——回信 sentAt 与终稿行 timestamp 同值），不随投递延迟漂移
       const udir = path.join(ROOT, 'agents', 'user', 'sessions', first.uuid);
       const q1 = readLedger(udir).rows.find((r) => r.role === 'agent' && (r as { agent_id?: string }).agent_id === 'user' && r.content === '第一问')!;
@@ -139,7 +139,7 @@ describe('M8.4 user 壳半边端到端', () => {
       const userInbound = readLedger(udir).rows.find((r) => (r as { requestId?: string }).requestId === replyId);
       expect(agentFinal).toBeDefined();
       expect(userInbound).toBeDefined();
-      expect((userInbound as { timestamp?: string }).timestamp).toBe((agentFinal as { timestamp?: string }).timestamp);
+      expect(userInbound?.timestamp).toBe(agentFinal?.timestamp);
       // 幂等（R-3）：同 requestId 重投 → 接收方去重不重复入账（壳收信面
       // AdmissionGate + ledger writer 双层承载——cr-973 起 user 桩无本地
       // 账本，幂等锚全在 agent 域入站行）
@@ -197,7 +197,7 @@ describe('会话新行通知（cr-870/973：onAppend 回调——宿主装配点
       fs.mkdirSync(adir, { recursive: true });
       fs.writeFileSync(path.join(adir, 'messages.jsonl'), [
         JSON.stringify({ type: 'session-header', version: 1, createdAt: '2026-11-02T00:00:00.000Z', participants: ['beta', 'user'], kind: 'agent' }),
-        JSON.stringify({ role: 'agent', message_id: uuid + '-f1', agent_id: 'beta', content: '终稿回复', timestamp: '2026-11-02T00:00:01.000Z' }),
+        JSON.stringify({ role: 'agent', message_id: uuid + '-f1', agent_id: 'beta', content: '终稿回复', timestamp: Date.parse('2026-11-02T00:00:01.000Z') }),
       ].join('\n') + '\n', 'utf-8');
       const ack = await po.dispatch(makeEnvelope({
         uuid, requestId: 'fin-' + uuid, sender: 'beta', to: 'user',

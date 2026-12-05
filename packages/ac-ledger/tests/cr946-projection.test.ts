@@ -69,9 +69,9 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
   /** 种一段存量对话：用户问 + 两段 run 终稿（agent 域行，显式递增时间戳——投影按 ts 排序） */
   async function seedRuns(conv: string): Promise<void> {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q-1', uuid: conv, timestamp: '2026-11-09T10:00:00.000Z' });
-    await w.deliver({ role: 'agent', content: '前一段终稿', agent_id: 'alpha', requestId: 'rq-a', uuid: conv, run: 'run-a', timestamp: '2026-11-09T10:00:01.000Z' });
-    await w.deliver({ role: 'agent', content: '后一段终稿', agent_id: 'alpha', requestId: 'rq-b', uuid: conv, run: 'run-b', timestamp: '2026-11-09T10:00:02.000Z' });
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q-1', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
+    await w.deliver({ role: 'agent', content: '前一段终稿', agent_id: 'alpha', requestId: 'rq-a', uuid: conv, run: 'run-a', timestamp: Date.parse('2026-11-09T10:00:01.000Z') });
+    await w.deliver({ role: 'agent', content: '后一段终稿', agent_id: 'alpha', requestId: 'rq-b', uuid: conv, run: 'run-b', timestamp: Date.parse('2026-11-09T10:00:02.000Z') });
   }
 
   it('新写面（context+event、无 run）：投为 event 行，正文/时间/锚点透传', async () => {
@@ -91,7 +91,7 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
       source: 'event',
       message_id: 'restarted-n1',
     });
-    expect(typeof ev!.timestamp).toBe('string');
+    expect(typeof ev!.timestamp).toBe('number');
   });
 
   it('cr-1565：事件行 delivery/origin 透传；silent 便签派生锚（挂轮成卡的数据面）', async () => {
@@ -99,11 +99,11 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
     await seedRuns(conv);
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'context', source: 'event', origin: 'mechanism', delivery: 'steer',
-      content: '宿主已重启完成', agent_id: 'alpha', requestId: 'ev-steer', uuid: conv, timestamp: '2026-11-09T10:00:03.000Z' });
+      content: '宿主已重启完成', agent_id: 'alpha', requestId: 'ev-steer', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:03.000Z') });
     await w.deliver({ role: 'context', source: 'event', origin: 'mechanism', delivery: 'silent',
-      content: '[群聊提示] 上一轮你输出了文本但没有调用工具 send_group', agent_id: 'alpha', requestId: 'ev-silent', uuid: conv, timestamp: '2026-11-09T10:00:04.000Z' });
+      content: '[群聊提示] 上一轮你输出了文本但没有调用工具 send_group', agent_id: 'alpha', requestId: 'ev-silent', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:04.000Z') });
     // 旧行（无 delivery）= queue 语义：delivery 键缺席不补缺省值
-    await w.deliver({ role: 'context', source: 'event', content: '旧行', agent_id: 'alpha', requestId: 'ev-legacy', uuid: conv, timestamp: '2026-11-09T10:00:05.000Z' });
+    await w.deliver({ role: 'context', source: 'event', content: '旧行', agent_id: 'alpha', requestId: 'ev-legacy', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:05.000Z') });
     const out = assembleSessionView(ROOT, conv);
     const steer = out.find((r) => r.message_id === 'ev-steer');
     const silent = out.find((r) => r.message_id === 'ev-silent');
@@ -149,10 +149,10 @@ describe('cr-946 ③ agent 域账本 seq 跨实例单调', () => {
   it('逐次新实例交替写同一 agent 域文件 → seq 无重号且严格递增', async () => {
     const conv = 'seq-1';
     const fresh = () => new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-    await fresh().deliver({ role: 'agent', content: 'a1', agent_id: 'user', requestId: 'r1', uuid: conv, timestamp: '2026-11-09T10:00:00.000Z' });
-    await fresh().deliver({ role: 'agent', content: 'b1', agent_id: 'alpha', requestId: 'r2', uuid: conv, run: 'run-1', timestamp: '2026-11-09T10:00:01.000Z' });
-    await fresh().deliver({ role: 'agent', content: 'a2', agent_id: 'user', requestId: 'r3', uuid: conv, timestamp: '2026-11-09T10:00:02.000Z' });
-    await fresh().deliver({ role: 'agent', content: 'b2', agent_id: 'alpha', requestId: 'r4', uuid: conv, run: 'run-2', timestamp: '2026-11-09T10:00:03.000Z' });
+    await fresh().deliver({ role: 'agent', content: 'a1', agent_id: 'user', requestId: 'r1', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
+    await fresh().deliver({ role: 'agent', content: 'b1', agent_id: 'alpha', requestId: 'r2', uuid: conv, run: 'run-1', timestamp: Date.parse('2026-11-09T10:00:01.000Z') });
+    await fresh().deliver({ role: 'agent', content: 'a2', agent_id: 'user', requestId: 'r3', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:02.000Z') });
+    await fresh().deliver({ role: 'agent', content: 'b2', agent_id: 'alpha', requestId: 'r4', uuid: conv, run: 'run-2', timestamp: Date.parse('2026-11-09T10:00:03.000Z') });
     const rows = readLedger(sessionDir(ROOT, 'alpha', conv)).rows;
     const seqs = rows.map((r) => r.seq!);
     expect(seqs).toHaveLength(4);

@@ -62,8 +62,8 @@ async function absorbWith(injectMeta: Record<string, unknown>, records: unknown[
 describe('cr-767 注入卡展开体：inFlight 同锚吸收', () => {
   it('注入帧上屏（无正文）→ 重拉合并（带正文历史行）→ 直播行吸收 contextContent', async () => {
     const all = await absorbWith({ source: 'skill', label: '已加载技能 demo' }, [
-      { role: 'user', content: '问', agent_id: 'user', message_id: 'u1', timestamp: new Date(500).toISOString() },
-      { role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', message_id: 'inj-1', timestamp: new Date(1000).toISOString(), agent_id: 'alpha' },
+      { role: 'user', content: '问', agent_id: 'user', message_id: 'u1', timestamp: 500 },
+      { role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', message_id: 'inj-1', timestamp: 1000, agent_id: 'alpha' },
     ]);
     // ⑤ 断言：直播注入行已吸收正文（修复前恒 undefined → 卡片不可展开）
     const inj = all.find((m) => m.persistedMsgId === 'inj-1');
@@ -77,8 +77,8 @@ describe('cr-767 注入卡展开体：inFlight 同锚吸收', () => {
   it('cr-1581：同锚吸收补 files（注入附件——历史行是附件唯一载体）', async () => {
     const att = [{ kind: 'image', ref: 'files/alpha/shot.png', mime: 'image/png' }];
     const all = await absorbWith({ source: 'image', label: '已注入图片 shot.png' }, [
-      { role: 'user', content: '看图', agent_id: 'user', message_id: 'u1', timestamp: new Date(500).toISOString() },
-      { role: 'context', content: '已注入图片 shot.png', source: 'image', label: '已注入图片 shot.png', message_id: 'inj-1', timestamp: new Date(1000).toISOString(), agent_id: 'alpha', attachments: att },
+      { role: 'user', content: '看图', agent_id: 'user', message_id: 'u1', timestamp: 500 },
+      { role: 'context', content: '已注入图片 shot.png', source: 'image', label: '已注入图片 shot.png', message_id: 'inj-1', timestamp: 1000, agent_id: 'alpha', attachments: att },
     ]);
     const inj = all.find((m) => m.persistedMsgId === 'inj-1') as { contextContent?: string; files?: Array<{ text?: string }> } | undefined;
     expect(inj?.contextContent).toBe('已注入图片 shot.png');

@@ -22,7 +22,7 @@ function toChat(rows: HistoryRow[]) {
   return rows.map((m) => historyRowToChatMessage(m));
 }
 
-const t = (n: number): string => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
+const t = (n: number): number => Date.UTC(2026, 0, 1, 0, 0, n);
 
 describe('cr-946 ① run 切换即轮边界（已出终稿的纯正文步之后）', () => {
   it('两段 run 无边界行：前一段终稿仍是独立轮的 final（不被并链吞掉）', () => {
@@ -31,15 +31,15 @@ describe('cr-946 ① run 切换即轮边界（已出终稿的纯正文步之后�
       {
         role: 'agent', content: '', message_id: 'r1', run: 'run-a', turnId: 'run-a', timestamp: t(1), agent_id: 'a',
         steps: [
-          { content: '先说明一下：', reasoning: '想', reasoningMs: 3000, ts: Date.parse(t(2)), toolCalls: [{ id: 'c1', name: 'run_code', arguments: '{}', result: 'ok' }] },
-          { content: '你说得对——复盘一下这个失误', ts: Date.parse(t(3)) },
+          { content: '先说明一下：', reasoning: '想', reasoningMs: 3000, ts: t(2), toolCalls: [{ id: 'c1', name: 'run_code', arguments: '{}', result: 'ok' }] },
+          { content: '你说得对——复盘一下这个失误', ts: t(3) },
         ],
       },
       {
         role: 'agent', content: '', message_id: 'r2', run: 'run-b', turnId: 'run-b', timestamp: t(4), agent_id: 'a',
         steps: [
-          { content: '继续验证：', reasoning: '又想', reasoningMs: 4000, ts: Date.parse(t(5)), toolCalls: [{ id: 'c2', name: 'grep', arguments: '{}', result: 'ok' }] },
-          { content: '验证完成', ts: Date.parse(t(6)) },
+          { content: '继续验证：', reasoning: '又想', reasoningMs: 4000, ts: t(5), toolCalls: [{ id: 'c2', name: 'grep', arguments: '{}', result: 'ok' }] },
+          { content: '验证完成', ts: t(6) },
         ],
       },
     ], 'a~user');
@@ -56,9 +56,9 @@ describe('cr-946 ① run 切换即轮边界（已出终稿的纯正文步之后�
       {
         role: 'agent', content: '', message_id: 'r1', run: 'run-a', timestamp: t(1), agent_id: 'a',
         steps: [
-          { content: '中间总结', reasoning: '想', reasoningMs: 2000, ts: Date.parse(t(2)), toolCalls: [{ id: 'c0', name: 'grep', arguments: '{}', result: 'ok' }] },
-          { content: '再干一步', reasoning: '想', reasoningMs: 3000, ts: Date.parse(t(3)), toolCalls: [{ id: 'c1', name: 'read', arguments: '{}', result: 'ok' }] },
-          { content: '终稿', ts: Date.parse(t(4)) },
+          { content: '中间总结', reasoning: '想', reasoningMs: 2000, ts: t(2), toolCalls: [{ id: 'c0', name: 'grep', arguments: '{}', result: 'ok' }] },
+          { content: '再干一步', reasoning: '想', reasoningMs: 3000, ts: t(3), toolCalls: [{ id: 'c1', name: 'read', arguments: '{}', result: 'ok' }] },
+          { content: '终稿', ts: t(4) },
         ],
       },
     ], 'a~user');
@@ -108,8 +108,8 @@ describe('cr-946 ③ textBeforeTools 历史透传（步内正文/工具卡相对
       {
         role: 'agent', content: '', message_id: 'r1', run: 'run-a', timestamp: t(1), agent_id: 'a',
         steps: [
-          { content: '先口述再调工具：', textBeforeTools: true, ts: Date.parse(t(2)), toolCalls: [{ id: 'c1', name: 'run_code', arguments: '{}', result: 'ok' }] },
-          { content: '工具先行', textBeforeTools: false, ts: Date.parse(t(3)), toolCalls: [{ id: 'c2', name: 'grep', arguments: '{}', result: 'ok' }] },
+          { content: '先口述再调工具：', textBeforeTools: true, ts: t(2), toolCalls: [{ id: 'c1', name: 'run_code', arguments: '{}', result: 'ok' }] },
+          { content: '工具先行', textBeforeTools: false, ts: t(3), toolCalls: [{ id: 'c2', name: 'grep', arguments: '{}', result: 'ok' }] },
         ],
       },
     ], 'a~user');

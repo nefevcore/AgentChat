@@ -142,7 +142,7 @@ export class UserStub {
     // 发送方域出站行（③ 幂等门：writer requestId 准入——同键重发幂等，
     // options.requestId 显式携带时由调用方保证键稳定；幂等命中 false 不视为
     // 错误——重发同键语义）
-    await this.writeOutboundRow(uuid, text, requestId, options.attachments, new Date(sentAt).toISOString());
+    await this.writeOutboundRow(uuid, text, requestId, options.attachments, sentAt);
     const dispatched = await this.po.dispatch(makeEnvelope({
       uuid, requestId, sender: 'user', to: agentId,
       payload: {
@@ -164,7 +164,7 @@ export class UserStub {
 
   /** 发送方域出站行（role:agent + agent_id:'user' + delivered:true——
    *  IM 档 user 域「我说的」行形态；send / writeOutbound 共用） */
-  private async writeOutboundRow(uuid: string, text: string, requestId: string, attachments: LedgerAttachment[] | undefined, timestamp: string): Promise<void> {
+  private async writeOutboundRow(uuid: string, text: string, requestId: string, attachments: LedgerAttachment[] | undefined, timestamp: number): Promise<void> {
     await this.writerFor(uuid).deliver({
       role: 'agent',
       content: text,
@@ -183,7 +183,7 @@ export class UserStub {
    *  群 history 读位锚）。 */
   async writeOutbound(uuid: string, text: string, options: { requestId?: string; attachments?: LedgerAttachment[] } = {}): Promise<string> {
     const requestId = options.requestId ?? 'u-' + issueRequestId();
-    await this.writeOutboundRow(uuid, text, requestId, options.attachments, new Date().toISOString());
+    await this.writeOutboundRow(uuid, text, requestId, options.attachments, Date.now());
     this.onAppend?.(uuid);
     return requestId;
   }
@@ -218,9 +218,9 @@ export class UserStub {
       // 发送方域出站行同值（同一事件同一时刻）；缺席（旧版发送方/存量）回落
       // 落行时刻（writer 缺省语义）
       const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
-        ? new Date(env.sentAt).toISOString()
+        ? env.sentAt
         : undefined;
-      const row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: string } = {
+      const row: Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: number } = {
         role: 'agent',
         content: text,
         agent_id: env.sender,

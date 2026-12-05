@@ -28,9 +28,9 @@ afterEach(() => {
 /** 造一个有消息/journal/subcalls 的 agent 域会话（含两个 run） */
 async function seed(root: string, agent = 'alpha', uuid = 'conv-1'): Promise<void> {
   const w = new LedgerWriter(sessionDir(root, agent, uuid), { participants: [agent, 'user'], kind: 'user' });
-  await w.deliver({ role: 'agent', content: '问一句', agent_id: 'user', requestId: 'q1', uuid, timestamp: '2026-11-09T10:00:00.000Z' });
-  await w.deliver({ role: 'agent', content: '答一段', agent_id: agent, requestId: 'a1', run: 'run-1', runMs: 1200, uuid, timestamp: '2026-11-09T10:00:05.000Z' });
-  await w.deliver({ role: 'agent', content: '再答', agent_id: agent, requestId: 'a2', run: 'run-2', uuid, timestamp: '2026-11-09T10:01:00.000Z' });
+  await w.deliver({ role: 'agent', content: '问一句', agent_id: 'user', requestId: 'q1', uuid, timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
+  await w.deliver({ role: 'agent', content: '答一段', agent_id: agent, requestId: 'a1', run: 'run-1', runMs: 1200, uuid, timestamp: Date.parse('2026-11-09T10:00:05.000Z') });
+  await w.deliver({ role: 'agent', content: '再答', agent_id: agent, requestId: 'a2', run: 'run-2', uuid, timestamp: Date.parse('2026-11-09T10:01:00.000Z') });
   const dir = sessionDir(root, agent, uuid);
   fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
   fs.mkdirSync(dir, { recursive: true });

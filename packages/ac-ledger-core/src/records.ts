@@ -64,7 +64,13 @@ export interface LedgerRow {
   type?: 'message' | 'context';
   content: string;
   message_id: string;
-  timestamp: string;
+  /**
+   * 行时刻（epoch ms，cr-1589——账本行时刻唯一键名/唯一类型：发言/上下文行
+   * `timestamp`，轨迹行 step/* · run-end · inject · compaction* 同键同型）。
+   * 入站/出站/终稿行继承信封 sentAt（cr-1485 时刻单源）直赋；存量 ISO 串经
+   * scripts/migrate-ledger-time-keys.mjs 一次性迁移。
+   */
+  timestamp: number;
   /** 说话人端点 id（viewer 投影按 agent_id === viewer 赋予角色） */
   agent_id: string;
   /** 信封关联（requestId = 投递幂等键；uuid = 会话身份键） */
@@ -114,6 +120,14 @@ export interface LedgerRow {
   /** 单调序号（writer 按文件分配——崩溃检测 + 去重锚） */
   seq?: number;
   /**
+   * 送达时刻（epoch ms，cr-1588/cr-1591）：发言时刻早于进入本域因果流的行
+   * 携带——排队信消费点落账（`deliverQueuedRow`）与 steer 落空转投补落两处
+   * 写点。其余行恒缺席，排序键回落 `timestamp`（缺席即旧行为，逐字节不变）。
+   * 不由 writer 打戳：写入时刻 ≠ 语义位置（迁移 / 物化等事后补写若打 now
+   * 会整段排到时间线末尾）。
+   */
+  deliveredAt?: number;
+  /**
    * 投递标记（cr-1332 落盘词）：通道投递入站/出站行 = true；终稿行 =
    *  'final'（origin 门控——用户裁决独特值便于观察）；机制行/notice 转投/
    *  第三方写面缺省不打标。消费方：注入行 true = cr-1345 回放原文档判据；
@@ -124,10 +138,34 @@ export interface LedgerRow {
 }
 
 /**
+ * 落账面输入行（cr-1588）：writer 补 message_id / timestamp / seq——三者是
+ * 身份键单源分配。timestamp（epoch ms）是发言时刻可显式携带（cr-698/cr-1485）；
+ * `deliveredAt` 仅送达点显式携带，缺省缺席。
+ */
+export type LedgerDeliverRow = Omit<LedgerRow, 'message_id' | 'timestamp' | 'seq'> & { timestamp?: number };
+
+/**
+ * 写面显式时刻兜底（cr-1589 · 一版，下一版删）：行时刻统一 epoch ms 后，
+ * 类型面 LedgerDeliverRow.timestamp 已是 number（typecheck 拦新代码）；本函数
+ * 只兜运行时漏网——第三方写面经 ExternalLedgerWriter 仍传 ISO 串时解析一次。
+ * 非法值 → undefined（writer 回落落行时刻）。
+ */
+export function deliverTimestampOf(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'string' && v !== '') {
+    const n = Date.parse(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
+/**
  * run 步投影行（webui history steps 带出——主线 SessionStepRecord 的前端
  * 消费最小面）：思考折叠（reasoning）+ 工具卡（toolCalls 含内联 result——
  * journal 分列 toolCalls/toolResults 在此合并）。
  * ts = 落行时刻（cr-697 起 journal 行盖戳、物化随行带出；存量行缺席）。
+ * 注：步投影是行内嵌套结构而非账本行——时刻键保留 `ts`（与直播步帧、
+ * wire PSessionStep 同形；cr-1589 时刻键统一只收行键，见判定清单）。
  */
 export interface ProjectedStep {
   content: string;

@@ -25,7 +25,7 @@ describe('B1：seq 跨 writer 实例续接', () => {
     const w1 = mk('alpha');
     await w1.deliver({ role: 'agent', content: 'a1', agent_id: 'user', requestId: 'r1', uuid });
     await w1.deliver({ role: 'agent', content: 'a2', agent_id: 'user', requestId: 'r2', uuid });
-    await w1.appendEvents([{ type: 'step/content', run: 'run1', step: 0, text: 's0', ts: 1 }]);
+    await w1.appendEvents([{ type: 'step/content', run: 'run1', step: 0, text: 's0', timestamp: 1 }]);
     const maxSeq1 = Math.max(
       ...readLedger(dir).rows.map(r => r.seq ?? 0),
     );
@@ -66,9 +66,9 @@ describe('B1：seq 跨 writer 实例续接', () => {
     const dir = sessionDir(ROOT, 'epsilon', uuid);
     fs.mkdirSync(dir, { recursive: true });
     const lines = [JSON.stringify({ type: 'session-header', version: 1, createdAt: 't', participants: ['epsilon', 'user'], kind: 'user' })];
-    lines.push(JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', ts: 1, seq: 1570 }));
+    lines.push(JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', timestamp: 1, seq: 1570 }));
     for (let i = 0; i < 15; i++) {
-      lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'epsilon', message_id: 'old-' + i, timestamp: '2026-11-26T02:00:00Z' }));
+      lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'epsilon', message_id: 'old-' + i, timestamp: Date.parse('2026-11-26T02:00:00Z') }));
     }
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n');
     const w = mk('epsilon');
@@ -82,7 +82,7 @@ describe('B1：seq 跨 writer 实例续接', () => {
     fs.mkdirSync(dir, { recursive: true });
     const lines = [JSON.stringify({ type: 'session-header', version: 1, createdAt: 't', participants: ['zeta', 'user'], kind: 'user' })];
     for (let i = 0; i < 15; i++) {
-      lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'zeta', message_id: 'old-' + i, timestamp: '2026-11-26T02:00:00Z' }));
+      lines.push(JSON.stringify({ role: 'agent', content: 'x'.repeat(3000), agent_id: 'zeta', message_id: 'old-' + i, timestamp: Date.parse('2026-11-26T02:00:00Z') }));
     }
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n');
     const w = mk('zeta');

@@ -46,9 +46,9 @@ const UUID = '3f2b8c1a-9d4e-4f7a-b2c6-1e8a5d0f9b31';
 describe('cr-1185 · roster 行同源维护', () => {
   it('发言口径末行身份/时标 + seek 回源正文截断 + speech/total', () => {
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'user', agent_id: 'user', content: '在吗', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
-      row({ type: 'run-end', ts: 1762786805000, seq: 2, run: 'r1' }),
-      row({ role: 'agent', agent_id: 'alpha', content: '在的，这条回复很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长', timestamp: '2026-11-10T01:00:05.000Z', seq: 3, run: 'r1' }),
+      row({ role: 'user', agent_id: 'user', content: '在吗', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
+      row({ type: 'run-end', timestamp: 1762786805000, seq: 2, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: '在的，这条回复很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长', timestamp: Date.parse('2026-11-10T01:00:05.000Z'), seq: 3, run: 'r1' }),
     ]);
     const idx = newIndex();
     idx.refreshConversation(root, 'alpha~user');
@@ -70,7 +70,7 @@ describe('cr-1185 · roster 行同源维护', () => {
 
   it('入站用户行（账本原形 role:agent + agent_id:user）→ lastAgent = user', () => {
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'agent', agent_id: 'user', content: '用户入站', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'user', content: '用户入站', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     const idx = newIndex();
     idx.refreshConversation(root, 'alpha~user');
@@ -80,14 +80,14 @@ describe('cr-1185 · roster 行同源维护', () => {
 
   it('rosterGapOf：未入账 → true；入账 → false；追加 → 再 true；增量后复 false；孤儿行 → true', () => {
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'user', agent_id: 'user', content: 'a', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'user', agent_id: 'user', content: 'a', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     const idx = newIndex();
     expect(idx.rosterGapOf(root, 'alpha~user')).toBe(true);
     idx.refreshConversation(root, 'alpha~user');
     expect(idx.rosterGapOf(root, 'alpha~user')).toBe(false);
     appendMessages('alpha', 'alpha~user', [
-      row({ role: 'agent', agent_id: 'alpha', content: 'b', timestamp: '2026-11-10T01:01:00.000Z', seq: 2, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: 'b', timestamp: Date.parse('2026-11-10T01:01:00.000Z'), seq: 2, run: 'r1' }),
     ]);
     expect(idx.rosterGapOf(root, 'alpha~user')).toBe(true);
     idx.refreshConversation(root, 'alpha~user');
@@ -102,7 +102,7 @@ describe('cr-1185 · roster 行同源维护', () => {
 
   it('drop 清 roster 行（目录消失后 rosterGapOf 判孤儿）', () => {
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'user', agent_id: 'user', content: 'a', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'user', agent_id: 'user', content: 'a', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     const idx = newIndex();
     idx.refreshConversation(root, 'alpha~user');
@@ -114,10 +114,10 @@ describe('cr-1185 · roster 行同源维护', () => {
 describe('cr-1185 · rosterSnapshot 群成员流折叠', () => {
   it('g-<gid>~<member> 行折叠进 gid：last_* 取最大、speech/total 求和', () => {
     writeMessages('alpha', 'g-g1x~alpha', [
-      row({ role: 'agent', agent_id: 'alpha', content: 'A 说', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: 'A 说', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     writeMessages('beta', 'g-g1x~beta', [
-      row({ role: 'agent', agent_id: 'beta', content: 'B 说', timestamp: '2026-11-10T02:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'beta', content: 'B 说', timestamp: Date.parse('2026-11-10T02:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     const idx = newIndex();
     idx.refreshConversation(root, 'g-g1x~alpha');
@@ -132,7 +132,7 @@ describe('cr-1185 · rosterSnapshot 群成员流折叠', () => {
     expect(g.speech).toBe(2);
     // 对桶（非 g- 前缀）不折叠
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'agent', agent_id: 'alpha', content: 'x', timestamp: '2026-11-10T03:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: 'x', timestamp: Date.parse('2026-11-10T03:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     idx.refreshConversation(root, 'alpha~user');
     expect(idx.rosterSnapshot()).toHaveLength(2);

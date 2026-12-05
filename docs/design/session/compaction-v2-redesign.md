@@ -73,14 +73,14 @@ session-index 的增量协议（files 表 size/mtimeMs/consumed 对账）假设*
 
 ```
 单事件形态（type:compaction）:
-  run / boundarySeq / endTs / summary / model / stats{shadowedRows,estimatedTokens} / seq / ts
+  run / boundarySeq / endTs / summary / model / stats{shadowedRows,estimatedTokens} / seq / timestamp
 ```
 
 | 设计点 | 裁决 |
 |---|---|
 | 单事件替代三事件族 | compaction/start·summary·end 三连拆自 v1 两阶段提交遗留（当时物理重写随时可能打断，需要 start/end 分隔）；V2 逻辑压缩是单队列切片原子追加，无需中间态。行级原子性由 append+fsync 保证——要么整行在，要么整行不在，不存在半压缩态 |
 | boundarySeq 缺省自动 | 调用方不传时 = 落账时刻主日志尾部 maxSeq（语义同 cr-974，但由 writer 内联计算——调用方不再手工拼） |
-| endTs 一等字段 | 即事件 ts——但显式命名，因为它是 P2 双维边界的时刻维坐标（cr-1156 的正式化） |
+| endTs 一等字段 | 即事件 timestamp（cr-1589 前键名 ts）——但显式命名，因为它是 P2 双维边界的时刻维坐标（cr-1156 的正式化）；cr-1589 时刻键统一不动它（CompactionFacts 边界坐标，非行键） |
 | stats | shadowedRows / estimatedTokens——审计/仪表直接读，不重扫 |
 | model | 生成摘要的模型（审计面：摘要质量退化可追溯） |
 | 兼容读 | fold 读侧遇 compaction/* 旧三连 → 照旧归并（存量会话零迁移）；遇 compaction 单事件 → 直接入 CompactionFacts。两代词汇并存于归一化层，不迁移数据 |
@@ -94,7 +94,7 @@ summary.md 写面退役：v2 会话概要唯一住事件（现行 archive.ts 已
 ```
 rowShadowed(row, boundary):
   posDim = row.seq 可判 ? (row.seq <= boundary.boundarySeq) : 不可判   // 位置维
-  tsDim  = row.ts 可判 ? (row.ts <= boundary.endTs) : 不可判           // 时刻维（v1 role 行缺数字 ts 时不可判）
+  tsDim  = row.timestamp 可判 ? (row.timestamp <= boundary.endTs) : 不可判   // 时刻维（早期裸行缺时刻时不可判；cr-1589 起行时刻统一 timestamp = epoch ms）
   裁决优先级：位置维可判则从位置；否则时刻维；
   两者皆不可判 → 文件位置维：该行在 compaction 事件行之前（同文件内前后关系恒可判）
 ```
@@ -119,7 +119,7 @@ fold 遍历域文件行序：
       emit(row)                             // speech/context/runs 事实照常累积
 
 旧三连归并（读兼容）: start/summary/end 同 run 三行 = 一个边界（boundarySeq = end 行携带值，
-  endTs = end 行 ts）；单遇 summary 无 end（崩溃残留）→ 不建边界（未完成压缩不影响回放；
+  endTs = end 行 timestamp）；单遇 summary 无 end（崩溃残留）→ 不建边界（未完成压缩不影响回放；
   摘要已在但边界未定——回放取旧边界继续，下轮压缩重写）
 ```
 
@@ -237,7 +237,7 @@ run 收束（loop/after-run）
 | 压缩可逆化（快照回滚） | append-only 事实源 + 归档段 = 天然可回查（尸骸在 archive/history_N）；「可逆」的额外状态机不成比例 |
 | summary.md 双写 | 单一事实源；v1 读兼容窗保留足矣 |
 | compaction 事件拆多行（保留 start/end 两阶段） | 行级原子（append+fsync）已够；两阶段是 v1 物理重写随时打断时代的遗留 |
-| 按字节区间做谓词 | 字节区间是索引实现细节；谓词用逻辑坐标（seq/ts/文件位置），可跨重写存活 |
+| 按字节区间做谓词 | 字节区间是索引实现细节；谓词用逻辑坐标（seq/timestamp/文件位置），可跨重写存活 |
 | 压缩时清洗/改写行内容 | 行内容永不改写（append-only）；压缩只决定「谁进回放/谁进归档段」 |
 | 压缩轮会话化（每轮/每桶一个 single 会话） | 回顾/分析是读面需求，数据已在原桶 + 归档段；会话化引入双事实源或跨桶回放依赖、singles 生命周期错配（含递归压缩）与名册污染——正确解是 §2.8 读面 |
 

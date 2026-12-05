@@ -110,7 +110,7 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
       // 平台注入一条 C2C 消息（真适配器解析 → 服务）
       srv.send(JSON.stringify({
         op: 0, t: 'C2C_MESSAGE_CREATE', s: 2,
-        d: { id: 'plat-msg-1', content: '帮我查下天气', author: { user_openid: 'u-e2e', username: '小明' }, timestamp: '2026-11-29T10:00:00+08:00' },
+        d: { id: 'plat-msg-1', content: '帮我查下天气', author: { user_openid: 'u-e2e', username: '小明' }, timestamp: Date.parse('2026-11-29T10:00:00+08:00') },
       }));
       await waitFor(() => dispatched.length > 0);
       // 服务已登记配对 + 投递判定

@@ -1173,12 +1173,14 @@ describe('cr-1425 §8 settings 分层开关', () => {
 
   it('Agent 层 settings.inbound.enabled=false → 判定 Agent 不收消息（丢且不登记）', async () => {
     // 给 admin 配 settings.inbound.enabled=false（经 agents 服务无法在纯行测试里注入，
-    // 这里以 fake agents 服务模拟 settingsOf 读面）
+    // 这里以 fake agents 服务模拟——面形态 = 宿主 AgentsEditService / 壳 AgentsShim
+    // 的同形交集，仅 get。cr-1586：此前桩成 settingsOf 形态而宿主无该方法——
+    // 测试绿、宿主进程炸）
     const h = await boot();
     const realGet = h.ctx.get.bind(h.ctx) as (k: string, d?: boolean) => unknown;
     (h.ctx as unknown as { get: (k: string, d?: boolean) => unknown }).get = (k: string, d?: boolean): unknown =>
       (k === 'agents'
-        ? { settingsOf: (id: string): unknown => (id === 'admin' ? { enabled: false } : undefined) }
+        ? { get: (id: string): unknown => (id === 'admin' ? { settings: { inbound: { enabled: false } } } : undefined) }
         : realGet(k, d));
     try {
       h.adapter.onMessage!(MSG({ msgId: 'ag-1' }));
@@ -1192,7 +1194,7 @@ describe('cr-1425 §8 settings 分层开关', () => {
     const h = await boot();
     const realGet = h.ctx.get.bind(h.ctx) as (k: string, d?: boolean) => unknown;
     (h.ctx as unknown as { get: (k: string, d?: boolean) => unknown }).get = (k: string, d?: boolean): unknown =>
-      (k === 'agents' ? { settingsOf: (id: string): unknown => (id === 'worker' ? { enabled: false } : undefined) } : realGet(k, d));
+      (k === 'agents' ? { get: (id: string): unknown => (id === 'worker' ? { settings: { inbound: { enabled: false } } } : undefined) } : realGet(k, d));
     try {
       h.adapter.onMessage!(MSG({ msgId: 'ag-2' }));
       await new Promise((r) => setTimeout(r, 60));
@@ -1206,6 +1208,32 @@ describe('cr-1425 §8 settings 分层开关', () => {
       expect(viaCont.ok).toBe(false);
       expect(viaCont.error).toContain('已关闭通道消息');
     } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1586 入站入口错误边界（onInbound 异步异常不逃逸）', () => {
+  it('onInbound 内抛错 → 行内 warn 记录 + 不产生 unhandledRejection + 服务照常', async () => {
+    // 复现 2026-12-04 事故形态：agents 面在 onInbound 内被读到即抛（当时是
+    // settingLayers 调宿主编辑面没有的 settingsOf → TypeError）；裸 void 丢弃
+    // promise → unhandledRejection → 宿主进程退出。vitest 对 unhandledRejection
+    // 判失败——本用例通过即证边界接住。
+    const h = await boot();
+    const realGet = h.ctx.get.bind(h.ctx) as (k: string, d?: boolean) => unknown;
+    (h.ctx as unknown as { get: (k: string, d?: boolean) => unknown }).get = (k: string, d?: boolean): unknown =>
+      (k === 'agents' ? { get: (): never => { throw new Error('boom-1586'); } } : realGet(k, d));
+    // 内置 buffer 导出器阈值是 INFO（warn 被滤）——自挂全量导出器取证
+    const logs: Array<{ type: string; args: unknown[] }> = [];
+    const unexport = h.ctx.logger.exporter({ levels: { default: 3 }, export: (m) => { logs.push(m); } });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'crash-1' }));
+      const warns = (): string[] => logs.filter((m) => m.type === 'warn').map((m) => String(m.args[0]));
+      await waitUntil(() => warns().some((s) => s.includes('入站处理异常')));
+      const line = warns().find((s) => s.includes('入站处理异常'))!;
+      expect(line).toContain('msgId=crash-1');
+      expect(line).toContain('boom-1586');
+      expect(h.po.dispatched).toHaveLength(0);
+      expect(h.svc.status()).toHaveLength(1); // 服务照常在
+    } finally { unexport(); await h.dispose(); }
   });
 });
 describe('cr-1430 userIsolation × 多通道 交叉矩阵（P4 要求，此前只分别测过）', () => {

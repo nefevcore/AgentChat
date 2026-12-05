@@ -297,7 +297,7 @@ describe('cr-1453 判定者读面工具', () => {
       JSON.stringify({ seq: 1, type: 'message', role: 'agent', agent_id: 'worker', content: '第一句', ts: 1000 }),
       JSON.stringify({ seq: 2, type: 'step/content', text: '中间步' }),
       JSON.stringify({ seq: 3, type: 'message', role: 'agent', agent_id: 'worker', content: '清单已整理：三条待办', ts: 2000 }),
-      JSON.stringify({ seq: 4, type: 'run-end', run: 'run-1', finish: 'completed', runMs: 900, ts: 3000 }),
+      JSON.stringify({ seq: 4, type: 'run-end', run: 'run-1', finish: 'completed', runMs: 900, timestamp: 3000 }),
     ].join('\n') + '\n', 'utf8');
     fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-x.json'), JSON.stringify({ id: 'conv-x', title: '桌面清单' }), 'utf8');

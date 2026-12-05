@@ -182,7 +182,7 @@ describe('verifySession 恒等门', () => {
       { role: 'agent', content: 'q', message_id: 'm1', timestamp: 'T', agent_id: 'user' },
     ];
     const p = projectSession(rows, [], ctx, []);
-    p.rows.push({ role: 'agent', content: '多出来', message_id: 'x', timestamp: 'T', agent_id: 'a' });
+    p.rows.push({ role: 'agent', content: '多出来', message_id: 'x', timestamp: 0, agent_id: 'a' });
     const problems = verifySession(rows, [], p);
     expect(problems.some((x) => x.kind === 'count')).toBe(true);
   });

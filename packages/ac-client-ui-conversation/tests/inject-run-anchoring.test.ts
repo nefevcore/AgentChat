@@ -92,15 +92,15 @@ describe('P3-4 双拍同形：直播行与刷新投影行恒同挂靠', () => {
     // 卡 ts 落在步1 与步2 之间（还原落盘位，与直播拍同事实）
     const T0 = Date.UTC(2026, 0, 1);
     const rows = [
-      { role: 'user', content: '问', agent_id: 'user', message_id: 'u1', timestamp: '2026-01-01T00:00:00.500Z' },
+      { role: 'user', content: '问', agent_id: 'user', message_id: 'u1', timestamp: Date.parse('2026-01-01T00:00:00.500Z') },
       {
-        role: 'agent', content: '', agent_id: 'a', message_id: 'm1', run: 'run1', timestamp: '2026-01-01T00:00:02Z',
+        role: 'agent', content: '', agent_id: 'a', message_id: 'm1', run: 'run1', timestamp: Date.parse('2026-01-01T00:00:02Z'),
         steps: [
           { content: '', reasoning: '想', stepId: 'run1:0', ts: T0 + 1000 },
           { content: '终', stepId: 'run1:1', ts: T0 + 2000 },
         ],
       },
-      { role: 'context', content: '<system-reminder>技能正文</system-reminder>', source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'inj-1', timestamp: '2026-01-01T00:00:01.500Z', run: 'run1' },
+      { role: 'context', content: '<system-reminder>技能正文</system-reminder>', source: 'skill', label: '已加载技能 demo', agent_id: 'a', message_id: 'inj-1', timestamp: Date.parse('2026-01-01T00:00:01.500Z'), run: 'run1' },
     ];
     const histTurns = buildTurns(toHistoryMessages(rows as never, 'a~user').map(r => historyRowToChatMessage(r)));
     // 双拍挂靠恒同：同轮 + 同 afterStep

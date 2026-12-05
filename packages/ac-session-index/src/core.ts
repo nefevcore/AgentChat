@@ -208,15 +208,17 @@ export class SessionIndex {
     this.db = new DatabaseSync(dbFile);
     this.db.exec('PRAGMA journal_mode=WAL');
     // cr-974：records 表增事件列（type/tool_call_id——v2 相位/收束行定位）；
-    // cr-1138：增 ts_num（统一数字时标——v2 事件行用 ts 数字/epoch，v1 行用
-    // timestamp ISO 文本，两代形态不同；聚合的时间/活跃日维度须单一时标列）。
+    // cr-1138：增 ts_num（统一数字时标——聚合的时间/活跃日维度须单一时标列）。
+    // cr-1589：账本行时刻统一 timestamp = epoch ms，records 的 ts 文本列退役——
+    // 旧 schema（含 ts 列）= 纯缓存过期 → 整库弃重建（兼作迁移重写后字节偏移
+    // 失效的重建触发：增量协议假设 append-only，整文件重写必须全量重灌）。
     // cr-1160 P4：增 generation（压缩代）与 est_tokens（行级文本面估算）列 +
     // compactions 表（压缩代清单）——activeContextTokens/threshold 的索引直读面。
     // 旧 schema 落库 = 纯缓存过期 → 整库弃重建（files 一并清，refresh 自愈）
     const cols = (this.db.prepare('PRAGMA table_info(records)').all() as Array<{ name?: unknown }>).map((c) => c.name);
     const cmpCols = (this.db.prepare('PRAGMA table_info(compactions)').all() as Array<{ name?: unknown }>).map((c) => c.name);
     const cmpStale = cmpCols.length > 0 && !cmpCols.includes('summary_tokens');
-    if ((cols.length > 0 && (!cols.includes('type') || !cols.includes('ts_num') || !cols.includes('generation'))) || cmpStale) {
+    if ((cols.length > 0 && (!cols.includes('type') || !cols.includes('ts_num') || !cols.includes('generation') || cols.includes('ts'))) || cmpStale) {
       this.db.exec('DROP TABLE IF EXISTS records; DROP TABLE IF EXISTS journal_lines; DROP TABLE IF EXISTS subcalls; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS compactions; DROP TABLE IF EXISTS roster;');
     }
     this.db.exec(
@@ -225,7 +227,7 @@ export class SessionIndex {
         'size INTEGER NOT NULL, mtimeMs REAL NOT NULL); ' +
       'CREATE TABLE IF NOT EXISTS records (' +
         'conv TEXT, domain TEXT, seq INTEGER, byte_offset INTEGER, line_len INTEGER, ' +
-        'role TEXT, agent_id TEXT, run TEXT, request_id TEXT, message_id TEXT, ts TEXT, ' +
+        'role TEXT, agent_id TEXT, run TEXT, request_id TEXT, message_id TEXT, ' +
         'type TEXT, tool_call_id TEXT, ts_num INTEGER, generation INTEGER DEFAULT 0, est_tokens INTEGER); ' +
       'CREATE INDEX IF NOT EXISTS idx_records_conv_domain ON records(conv, domain); ' +
       // cr-1160 P4：压缩代清单（单事件 + 旧三连 end 行；generation 入列序）
@@ -461,19 +463,18 @@ export class SessionIndex {
           this.stmt(
             'INSERT INTO compactions (conv, domain, run, generation, boundary_seq, end_ts, summary_len, summary_tokens, model, stats, seq) ' +
             'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          ).run(conv, domain, run, gen, compactionBoundaryOf(num(row.boundarySeq) ?? undefined, num(row.seq) ?? undefined), num(row.ts), summaryLen, summaryTok, str(row.model), rowType === 'compaction' && row.stats !== undefined ? JSON.stringify(row.stats) : null, num(row.seq));
+          ).run(conv, domain, run, gen, compactionBoundaryOf(num(row.boundarySeq) ?? undefined, num(row.seq) ?? undefined), num(row.timestamp), summaryLen, summaryTok, str(row.model), rowType === 'compaction' && row.stats !== undefined ? JSON.stringify(row.stats) : null, num(row.seq));
           return false;
         }
         return false; // 未知 compaction/* 词汇安全忽略
       }
-      // 时标归一（cr-1138）：v2 事件行（step/* · run-end · inject）只带数字
-      // ts（epoch ms）无 role/timestamp；v1 行（含 v2 的 message 发言行）带
-      // ISO timestamp。两代并存——ts_num 是聚合的时间维度单源。
-      const tsNum = num(row.ts) ?? (typeof row.timestamp === 'string' ? (Date.parse(row.timestamp) || null) : null);
+      // 时标（cr-1138 → cr-1589）：账本行时刻统一 timestamp = epoch ms——
+      // ts_num 是聚合的时间维度单源（列名沿用）。
+      const tsNum = num(row.timestamp);
       this.stmt(
-        'INSERT INTO records (conv, domain, seq, byte_offset, line_len, role, agent_id, run, request_id, message_id, ts, type, tool_call_id, ts_num, generation, est_tokens) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(conv, domain, num(row.seq), byteOffset, lineLen, str(row.role), str(row.agent_id), str(row.run), str(row.requestId), str(row.message_id), str(row.timestamp), str(row.type), str(row.toolCallId), tsNum, this.currentGeneration(conv, domain), SessionIndex.estimateRowTokens(row));
+        'INSERT INTO records (conv, domain, seq, byte_offset, line_len, role, agent_id, run, request_id, message_id, type, tool_call_id, ts_num, generation, est_tokens) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(conv, domain, num(row.seq), byteOffset, lineLen, str(row.role), str(row.agent_id), str(row.run), str(row.requestId), str(row.message_id), str(row.type), str(row.toolCallId), tsNum, this.currentGeneration(conv, domain), SessionIndex.estimateRowTokens(row));
       return true;
     }
     if (kind === 'journal') {
@@ -560,7 +561,7 @@ export class SessionIndex {
     } else {
       this.refreshConversation(dataRoot, convId);
     }
-    // 时标单源 = ts_num（v1 ISO timestamp / v2 数字 ts 归一——见 indexLine）；
+    // 时标单源 = ts_num（账本行 timestamp = epoch ms——见 indexLine）；
     // ISO 输出用 strftime 还原（消费面可 Date.parse 直取）。
     const SPEECH = "role IN ('user', 'agent')";
     const ISO = (col: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ts_num / 1000.0, 'unixepoch')`;

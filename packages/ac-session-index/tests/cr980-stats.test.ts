@@ -37,7 +37,7 @@ function writeSession(domain: string, convId: string, lines: { messages?: string
   if (lines.subcalls !== undefined) fs.writeFileSync(path.join(dir, 'subcalls.jsonl'), lines.subcalls.join('\n') + '\n');
 }
 
-const msg = (i: number) => JSON.stringify({ role: 'agent', agent_id: 'a1', content: '行' + i, message_id: 'm' + i, timestamp: '2026-11-10T00:00:0' + (i % 10) + 'Z' });
+const msg = (i: number) => JSON.stringify({ role: 'agent', agent_id: 'a1', content: '行' + i, message_id: 'm' + i, timestamp: Date.parse('2026-11-10T00:00:0') + (i % 10) + 'Z' });
 
 describe('cr-980 · stat 面入账 / 账面聚合 / 清账', () => {
   it('refreshStats 只 stat：catalog 聚合 size/mtime（零内容入账——records 表仍空）', () => {

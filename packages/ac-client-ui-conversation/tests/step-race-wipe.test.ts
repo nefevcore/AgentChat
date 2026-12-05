@@ -53,7 +53,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     feed.ingestFrame('llm/delta', [{ meta: metaOf(runId, 1) }, { toolCalls: [{ index: 0, id: 'tcB', name: 'grep' }] }]);
     feed.ingestFrame('llm/delta-end', [{ meta: metaOf(runId, 1) }]);
     // 步1 收束帧到达：rows 只有 tool-call（text/reasoning 空）
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: runId + ':1', seq: 12, rows: [{ type: 'step/tool-call', toolCallId: 'tcB', name: 'grep', arguments: '{}', ts: 3 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: runId + ':1', seq: 12, rows: [{ type: 'step/tool-call', toolCallId: 'tcB', name: 'grep', arguments: '{}', timestamp: 3 }] }]);
     const raw = feed.getRaw(DIALOG);
     const step0 = raw.find((m: any) => m.role === 'agent' && m.stepId === runId + ':0');
     const step1 = raw.find((m: any) => m.role === 'agent' && m.stepId === runId + ':1');
@@ -81,7 +81,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     feed.ingestFrame('llm/delta', [{ meta: metaOf(runId, 1) }, { reasoning: '思考一。' }]);
     feed.ingestFrame('llm/delta', [{ meta: metaOf(runId, 1) }, { delta: '正文一。' }]);
     // 步0 收束帧此刻才到（rows 只有 tool-call）
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: runId + ':0', seq: 10, rows: [{ type: 'step/tool-call', toolCallId: 'tcA', name: 'read', arguments: '{}', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: runId + ':0', seq: 10, rows: [{ type: 'step/tool-call', toolCallId: 'tcA', name: 'read', arguments: '{}', timestamp: 1 }] }]);
     const raw = feed.getRaw(DIALOG);
     const byStep = new Map(raw.filter((m: any) => m.role === 'agent').map((m: any) => [m.stepId, m]));
     expect(byStep.get(runId + ':0')).toMatchObject({ thinking: '', content: '' });
@@ -93,9 +93,9 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     const runId = 'run-normal';
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
     feed.ingestFrame('llm/delta', [{ meta: metaOf(runId, 0) }, { delta: '第一步' }]);
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: runId + ':0', seq: 10, rows: [{ type: 'step/content', text: '第一步', ts: 1 }, { type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: runId + ':0', seq: 10, rows: [{ type: 'step/content', text: '第一步', timestamp: 1 }, { type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: 1 }] }]);
     feed.ingestFrame('llm/delta', [{ meta: metaOf(runId, 1) }, { delta: '第二步' }]);
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: runId + ':1', seq: 11, rows: [{ type: 'step/content', text: '第二步', ts: 2 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: runId + ':1', seq: 11, rows: [{ type: 'step/content', text: '第二步', timestamp: 2 }] }]);
     const raw = feed.getRaw(DIALOG);
     const agents = raw.filter((m: any) => m.role === 'agent' && m.stepId);
     expect(agents.map((m: any) => m.stepId)).toEqual([runId + ':0', runId + ':1']);
@@ -110,7 +110,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     // 键控 delta 建载体后，keyless delta（旧式帧）回落追加（同 identity-throughput 用例语义）
     feed.ingestFrame('llm/delta', [{ meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'run-k', stepId: 'run-k:0' } }, { delta: '旧式' }]);
     feed.ingestFrame('llm/delta', [{ meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' } }, { delta: '流' }]);
-    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'run-k', rows: [{ type: 'step/content', text: '旧式流', ts: 1 }] }]);
+    feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'run-k', rows: [{ type: 'step/content', text: '旧式流', timestamp: 1 }] }]);
     feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-k', finish: 'stop', text: '旧式流' }]);
     const raw = feed.getRaw(DIALOG);
     const asst = raw.find((m: any) => m.role === 'agent' && m.content === '旧式流');

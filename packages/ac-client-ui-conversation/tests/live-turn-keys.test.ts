@@ -67,7 +67,7 @@ describe('cr-1289 直播步行键驻留', () => {
     feed.append(DIALOG as never, { id: 'u1', role: 'agent', content: '问', timestamp: 1000, agent_id: 'user' });
     feed.ingestFrame('step/journaled', [{
       agent: 'alpha', conversationId: CONV, run: 'r9', step: 0, stepId: 'r9:0', seq: 10,
-      rows: [{ type: 'step/content', text: '兜底', ts: 2 }],
+      rows: [{ type: 'step/content', text: '兜底', timestamp: 2 }],
     }]);
 
     const raw = feed.getRaw(DIALOG as never);

@@ -35,21 +35,21 @@ function seedV1(): void {
   // messages：v1 头行 + 入站/终稿/物化段行/注入行/错误/机制/存量 restarted
   const msgRows: Array<Record<string, unknown>> = [
     { type: 'session-header', version: 1, createdAt: '2026-11-09T10:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-    { role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1 },
+    { role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 1 },
     // run-1：物化段行（含工具调用）+ 注入行 + 段行
-    { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '先查', reasoning: '想一下', ts: 1, toolCalls: [{ id: 'tc1', name: 'run_code', arguments: '{}', result: { ok: true, output: 'sub' } }] }], message_id: 'seg-run-1-0', timestamp: '2026-11-09T10:00:10.000Z', seq: 2 },
-    { role: 'agent', content: '插一句', agent_id: AGENT, run: 'run-1', source: 'inject', requestId: 'steer-1', message_id: 'inj-1', timestamp: '2026-11-09T10:00:11.000Z', seq: 3 },
-    { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '答一', ts: 4 }], message_id: 'seg-run-1-2', timestamp: '2026-11-09T10:00:12.000Z', seq: 4 },
-    { role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 1500, message_id: 'a1', timestamp: '2026-11-09T10:00:13.000Z', seq: 5 },
-    { role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: '2026-11-09T10:01:00.000Z', seq: 6 },
+    { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '先查', reasoning: '想一下', ts: 1, toolCalls: [{ id: 'tc1', name: 'run_code', arguments: '{}', result: { ok: true, output: 'sub' } }] }], message_id: 'seg-run-1-0', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
+    { role: 'agent', content: '插一句', agent_id: AGENT, run: 'run-1', source: 'inject', requestId: 'steer-1', message_id: 'inj-1', timestamp: Date.parse('2026-11-09T10:00:11.000Z'), seq: 3 },
+    { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '答一', ts: 4 }], message_id: 'seg-run-1-2', timestamp: Date.parse('2026-11-09T10:00:12.000Z'), seq: 4 },
+    { role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 1500, message_id: 'a1', timestamp: Date.parse('2026-11-09T10:00:13.000Z'), seq: 5 },
+    { role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-09T10:01:00.000Z'), seq: 6 },
     // run-2：error 收束（cr-807 红条——段行 + 空终稿 + 错误行）
-    { role: 'agent', content: '', agent_id: AGENT, run: 'run-2', source: 'segment', steps: [{ content: '半途', ts: 5 }], message_id: 'seg-run-2-0', timestamp: '2026-11-09T10:01:10.000Z', seq: 7 },
-    { role: 'agent', content: '', agent_id: AGENT, requestId: 'a2', run: 'run-2', message_id: 'a2', timestamp: '2026-11-09T10:01:11.000Z', seq: 8 },
-    { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: '2026-11-09T10:01:11.500Z', seq: 9 },
+    { role: 'agent', content: '', agent_id: AGENT, run: 'run-2', source: 'segment', steps: [{ content: '半途', ts: 5 }], message_id: 'seg-run-2-0', timestamp: Date.parse('2026-11-09T10:01:10.000Z'), seq: 7 },
+    { role: 'agent', content: '', agent_id: AGENT, requestId: 'a2', run: 'run-2', message_id: 'a2', timestamp: Date.parse('2026-11-09T10:01:11.000Z'), seq: 8 },
+    { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: Date.parse('2026-11-09T10:01:11.500Z'), seq: 9 },
     // 机制通知（context+event ×2——cr-1309 起 legacy speech 落形已全量归一，
     // 盘上 restart 通知恒为 context+event 词形）
-    { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: '2026-11-09T10:01:59.000Z', seq: 10 },
-    { role: 'context', source: 'event', content: '已重启通知（归一后形态）', agent_id: AGENT, requestId: 'restarted-x1', uuid: UUID, type: 'context', message_id: 'rx1', timestamp: '2026-11-09T10:02:00.000Z', seq: 11 },
+    { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: Date.parse('2026-11-09T10:01:59.000Z'), seq: 10 },
+    { role: 'context', source: 'event', content: '已重启通知（归一后形态）', agent_id: AGENT, requestId: 'restarted-x1', uuid: UUID, type: 'context', message_id: 'rx1', timestamp: Date.parse('2026-11-09T10:02:00.000Z'), seq: 11 },
   ];
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), msgRows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
   // journal：run-3 in-flight（未收束——配平面）+ run-1/run-2 settled 留档
@@ -72,19 +72,19 @@ describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
     fs.mkdirSync(udir, { recursive: true });
     fs.writeFileSync(path.join(pair, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-26T10:00:01.000Z', seq: 1, delivered: true },
-      { type: 'inject', run: 'run-1', content: '中途插话正文', requestId: 'steer-1', injectSource: 'steer', ts: Date.parse('2026-11-26T10:00:05.000Z'), seq: 2, delivered: true },
-      { type: 'inject', run: 'run-1', content: '已收到用户回答正文', injectSource: 'durable-interaction', payload: { outcome: 'answered' }, ts: Date.parse('2026-11-26T10:00:07.000Z'), seq: 3, delivered: true },
-      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 4200, message_id: 'a1', timestamp: '2026-11-26T10:00:13.000Z', seq: 4, delivered: 'final' },
-      { type: 'run-end', run: 'run-1', finish: 'completed', origin: 'viewer', ts: Date.parse('2026-11-26T10:00:14.000Z'), seq: 5 },
-      { type: 'message', role: 'agent', content: '第三方行', agent_id: AGENT, requestId: 'q3', message_id: 'q3', timestamp: '2026-11-26T10:05:00.000Z', seq: 6 },
-      { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: '2026-11-26T10:06:11.500Z', seq: 7, delivered: 'final' },
-      { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: '2026-11-26T10:07:59.000Z', seq: 8 },
+      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-26T10:00:01.000Z'), seq: 1, delivered: true },
+      { type: 'inject', run: 'run-1', content: '中途插话正文', requestId: 'steer-1', injectSource: 'steer', timestamp: Date.parse('2026-11-26T10:00:05.000Z'), seq: 2, delivered: true },
+      { type: 'inject', run: 'run-1', content: '已收到用户回答正文', injectSource: 'durable-interaction', payload: { outcome: 'answered' }, timestamp: Date.parse('2026-11-26T10:00:07.000Z'), seq: 3, delivered: true },
+      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 4200, message_id: 'a1', timestamp: Date.parse('2026-11-26T10:00:13.000Z'), seq: 4, delivered: 'final' },
+      { type: 'run-end', run: 'run-1', finish: 'completed', origin: 'viewer', timestamp: Date.parse('2026-11-26T10:00:14.000Z'), seq: 5 },
+      { type: 'message', role: 'agent', content: '第三方行', agent_id: AGENT, requestId: 'q3', message_id: 'q3', timestamp: Date.parse('2026-11-26T10:05:00.000Z'), seq: 6 },
+      { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: Date.parse('2026-11-26T10:06:11.500Z'), seq: 7, delivered: 'final' },
+      { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: Date.parse('2026-11-26T10:07:59.000Z'), seq: 8 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(udir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-26T10:00:01.000Z', seq: 1, delivered: true },
-      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'reply-q1', run: 'run-1', runMs: 4200, message_id: 'reply-q1', timestamp: '2026-11-26T10:00:13.050Z', seq: 2, delivered: true },
+      { type: 'message', role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-26T10:00:01.000Z'), seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '答一', agent_id: AGENT, requestId: 'reply-q1', run: 'run-1', runMs: 4200, message_id: 'reply-q1', timestamp: Date.parse('2026-11-26T10:00:13.050Z'), seq: 2, delivered: true },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
   }
 
@@ -92,8 +92,8 @@ describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
     seedPairWithUserDomain();
     const rows = assembleSessionView(ROOT, WUUID, { view: 'im' });
     expect(rows).toEqual([
-      { role: 'user', content: '问一', message_id: 'q1', timestamp: '2026-11-26T10:00:01.000Z', requestId: 'q1', seq: 1, delivered: true, turnId: 'q1' },
-      { role: 'assistant', content: '答一', agent_id: AGENT, message_id: 'reply-q1', timestamp: '2026-11-26T10:00:13.050Z', requestId: 'reply-q1', run: 'run-1', runMs: 4200, seq: 2, delivered: true, turnId: 'run-1' },
+      { role: 'user', content: '问一', message_id: 'q1', timestamp: Date.parse('2026-11-26T10:00:01.000Z'), requestId: 'q1', seq: 1, delivered: true, turnId: 'q1' },
+      { role: 'assistant', content: '答一', agent_id: AGENT, message_id: 'reply-q1', timestamp: Date.parse('2026-11-26T10:00:13.050Z'), requestId: 'reply-q1', run: 'run-1', runMs: 4200, seq: 2, delivered: true, turnId: 'run-1' },
     ]);
     // 轨迹档（chat）不受影响：agent 域终稿/机制 event/第三方行/注入卡/错误行全在
     const chat = assembleSessionView(ROOT, WUUID, {});
@@ -114,9 +114,9 @@ describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
     fs.mkdirSync(udir, { recursive: true });
     fs.writeFileSync(path.join(udir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '大家好', agent_id: 'user', requestId: 'g-r1', message_id: 'g-r1', timestamp: '2026-12-03T10:00:00.000Z', seq: 1, delivered: true, attachments: [{ kind: 'image', ref: 'files/x/g.png', mime: 'image/png' }] },
-      { type: 'message', role: 'agent', content: 'beta 说', agent_id: 'beta', requestId: 'g-r1b', run: 'run-b', runMs: 900, message_id: 'g-r1b', timestamp: '2026-12-03T10:00:05.000Z', seq: 2, delivered: true },
-      { type: 'message', role: 'agent', content: 'gamma 说', agent_id: 'gamma', requestId: 'g-r2', message_id: 'g-r2', timestamp: '2026-12-03T10:00:06.000Z', seq: 3, delivered: true },
+      { type: 'message', role: 'agent', content: '大家好', agent_id: 'user', requestId: 'g-r1', message_id: 'g-r1', timestamp: Date.parse('2026-12-03T10:00:00.000Z'), seq: 1, delivered: true, attachments: [{ kind: 'image', ref: 'files/x/g.png', mime: 'image/png' }] },
+      { type: 'message', role: 'agent', content: 'beta 说', agent_id: 'beta', requestId: 'g-r1b', run: 'run-b', runMs: 900, message_id: 'g-r1b', timestamp: Date.parse('2026-12-03T10:00:05.000Z'), seq: 2, delivered: true },
+      { type: 'message', role: 'agent', content: 'gamma 说', agent_id: 'gamma', requestId: 'g-r2', message_id: 'g-r2', timestamp: Date.parse('2026-12-03T10:00:06.000Z'), seq: 3, delivered: true },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const rows = assembleSessionView(ROOT, gid, { view: 'im' });
     expect(rows.map((r) => [r.role, r.agent_id, r.content])).toEqual([
@@ -139,13 +139,13 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     // 现场：compaction 落 boundary=1323（旧空间）→ 物理重写 → writer 重启小 seq（650+）
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-17T08:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'compaction/start', run: 'comp-1', ts: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1463 },
-      { type: 'compaction/summary', run: 'comp-1', summary: '此前，概要。', ts: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1464 },
-      { type: 'compaction/end', run: 'comp-1', boundarySeq: 1323, ts: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1465 },
-      { type: 'run-end', run: 'comp-1', finish: 'completed', ts: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1466 },
+      { type: 'compaction/start', run: 'comp-1', timestamp: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1463 },
+      { type: 'compaction/summary', run: 'comp-1', summary: '此前，概要。', timestamp: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1464 },
+      { type: 'compaction/end', run: 'comp-1', boundarySeq: 1323, timestamp: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1465 },
+      { type: 'run-end', run: 'comp-1', finish: 'completed', timestamp: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1466 },
       // 重写后新会话内容（seq 倒挂区：650+ < 1323；落账时刻晚于 compaction）
-      { type: 'message', role: 'agent', content: '晚上好', agent_id: 'user', requestId: 'q-late', message_id: 'q-late', timestamp: '2026-11-18T14:18:38.000Z', seq: 654 },
-      { type: 'message', role: 'agent', content: '收到', agent_id: AGENT, requestId: 'r-late', message_id: 'r-late', timestamp: '2026-11-18T14:19:00.000Z', seq: 655 },
+      { type: 'message', role: 'agent', content: '晚上好', agent_id: 'user', requestId: 'q-late', message_id: 'q-late', timestamp: Date.parse('2026-11-18T14:18:38.000Z'), seq: 654 },
+      { type: 'message', role: 'agent', content: '收到', agent_id: AGENT, requestId: 'r-late', message_id: 'r-late', timestamp: Date.parse('2026-11-18T14:19:00.000Z'), seq: 655 },
     ];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const llm = foldLlmReplay(foldSession(ROOT, uuid), AGENT, ROOT, uuid);
@@ -192,10 +192,10 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
       // 盲区 run：有注入与步事实、无 message 行锚（viewerRuns 缺席 → 盲区段投出）
-      { type: 'inject', run: 'run-blind', content: '系统状态变化', injectionId: 'inj-blind', injectSource: 'system-event', ts: Date.parse('2026-11-09T10:00:05.000Z'), seq: 2 },
-      { type: 'step/content', run: 'run-blind', step: 0, text: '收到', ts: Date.parse('2026-11-09T10:00:06.000Z'), seq: 3 },
+      { type: 'inject', run: 'run-blind', content: '系统状态变化', injectionId: 'inj-blind', injectSource: 'system-event', timestamp: Date.parse('2026-11-09T10:00:05.000Z'), seq: 2 },
+      { type: 'step/content', run: 'run-blind', step: 0, text: '收到', timestamp: Date.parse('2026-11-09T10:00:06.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const view = foldViewRecords(foldSession(ROOT, UUID), ROOT, UUID);
     // 修复前：盲区段 push 一次 + 尾段再 push 一次 = 2 条同 message_id 行
@@ -213,13 +213,13 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     const att = [{ kind: 'image', ref: 'files/alpha/shot.png', mime: 'image/png' }];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '看图', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-12-04T10:00:00.000Z', seq: 1 },
-      { type: 'inject', run: 'run-img', content: '已注入图片 shot.png', injectionId: 'inj-img', injectSource: 'image', label: '已注入图片 shot.png', attachments: att, ts: Date.parse('2026-12-04T10:00:05.000Z'), seq: 2 },
+      { type: 'message', role: 'agent', content: '看图', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-12-04T10:00:00.000Z'), seq: 1 },
+      { type: 'inject', run: 'run-img', content: '已注入图片 shot.png', injectionId: 'inj-img', injectSource: 'image', label: '已注入图片 shot.png', attachments: att, timestamp: Date.parse('2026-12-04T10:00:05.000Z'), seq: 2 },
       // 带 run 键的 context 行（同一注入事实的行形态）同口径
-      { type: 'context', source: 'image', content: '已注入图片 b.png', agent_id: AGENT, run: 'run-img', message_id: 'inj-ctx', attachments: att, timestamp: '2026-12-04T10:00:06.000Z', seq: 3 },
-      { type: 'context', source: 'skill', content: '技能正文', agent_id: AGENT, run: 'run-img', message_id: 'inj-skill', timestamp: '2026-12-04T10:00:07.000Z', seq: 4 },
-      { type: 'message', role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-img', message_id: 'a', timestamp: '2026-12-04T10:00:10.000Z', seq: 5 },
-      { type: 'run-end', run: 'run-img', finish: 'completed', ts: Date.parse('2026-12-04T10:00:11.000Z'), seq: 6 },
+      { type: 'context', source: 'image', content: '已注入图片 b.png', agent_id: AGENT, run: 'run-img', message_id: 'inj-ctx', attachments: att, timestamp: Date.parse('2026-12-04T10:00:06.000Z'), seq: 3 },
+      { type: 'context', source: 'skill', content: '技能正文', agent_id: AGENT, run: 'run-img', message_id: 'inj-skill', timestamp: Date.parse('2026-12-04T10:00:07.000Z'), seq: 4 },
+      { type: 'message', role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-img', message_id: 'a', timestamp: Date.parse('2026-12-04T10:00:10.000Z'), seq: 5 },
+      { type: 'run-end', run: 'run-img', finish: 'completed', timestamp: Date.parse('2026-12-04T10:00:11.000Z'), seq: 6 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const view = foldViewRecords(foldSession(ROOT, uuid), ROOT, uuid);
     expect(view.find((r) => r.message_id === 'inj-img')?.attachments).toEqual(att);
@@ -250,16 +250,16 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     const file = path.join(dir, 'messages.jsonl');
     fs.writeFileSync(file, [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { role: 'agent', content: '终稿一', agent_id: AGENT, requestId: 'a', run: 'run-p', message_id: 'a', timestamp: '2026-11-09T10:00:10.000Z', seq: 2 },
+      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { role: 'agent', content: '终稿一', agent_id: AGENT, requestId: 'a', run: 'run-p', message_id: 'a', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'),
       JSON.stringify({ type: 'journal-settled', run: 'run-p', finish: 'ok', seq: 3 }) + '\n', 'utf-8');
     const before = foldLlmReplay(foldSession(ROOT, UUID2), AGENT, ROOT, UUID2);
     const viewBefore = foldViewRecords(foldSession(ROOT, UUID2), ROOT, UUID2);
     // 增量：追加新终稿行（append-only 尾部追加）
-    fs.appendFileSync(file, JSON.stringify({ role: 'agent', content: '再问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: '2026-11-09T10:03:00.000Z', seq: 4 }) + '\n', 'utf-8');
-    fs.appendFileSync(file, JSON.stringify({ role: 'agent', content: '终稿二', agent_id: AGENT, requestId: 'a2', run: 'run-p2', message_id: 'a2', timestamp: '2026-11-09T10:03:10.000Z', seq: 5 }) + '\n', 'utf-8');
+    fs.appendFileSync(file, JSON.stringify({ role: 'agent', content: '再问', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-09T10:03:00.000Z'), seq: 4 }) + '\n', 'utf-8');
+    fs.appendFileSync(file, JSON.stringify({ role: 'agent', content: '终稿二', agent_id: AGENT, requestId: 'a2', run: 'run-p2', message_id: 'a2', timestamp: Date.parse('2026-11-09T10:03:10.000Z'), seq: 5 }) + '\n', 'utf-8');
     fs.appendFileSync(path.join(dir, 'journal', 'partials.jsonl'),
       JSON.stringify({ type: 'journal-settled', run: 'run-p2', finish: 'ok', seq: 6 }) + '\n', 'utf-8');
     const after = foldLlmReplay(foldSession(ROOT, UUID2), AGENT, ROOT, UUID2);
@@ -277,17 +277,17 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     fs.mkdirSync(dir2, { recursive: true });
     const lines: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-09T10:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', agent_id: 'user', content: '问一', message_id: 'q1', requestId: 'q1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1 },
-      { type: 'step/reasoning', run: 'run-1', step: 0, stepId: 'run-1:0', text: '想一下', reasoningMs: 100, ts: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
-      { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '先查', ts: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3, usage: { prompt: 10, completion: 5 } },
-      { type: 'step/tool-call', run: 'run-1', step: 0, stepId: 'run-1:0', toolCallId: 'tc1', name: 'run_code', arguments: '{}', ts: Date.parse('2026-11-09T10:00:10.000Z'), seq: 4 },
-      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1', result: { ok: true }, ts: Date.parse('2026-11-09T10:00:10.000Z'), seq: 5 },
-      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1#2', result: { ok: true, output: 'sub' }, subcall: true, name: 'read', arguments: '{}', ts: Date.parse('2026-11-09T10:00:10.000Z'), seq: 5 },
-      { type: 'inject', run: 'run-1', content: '插一句', requestId: 'steer-1', injectionId: 'inj-1', ts: Date.parse('2026-11-09T10:00:11.000Z'), seq: 6 }, // cr-1132:ts 换真实 epoch——投影时间全序后 fake epoch 会漂移位次
-      { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: '答一', ts: Date.parse('2026-11-09T10:00:12.000Z'), seq: 7 },
-      { type: 'message', role: 'agent', agent_id: AGENT, content: '答一', message_id: 'a1', requestId: 'a1', run: 'run-1', runMs: 1500, timestamp: '2026-11-09T10:00:30.000Z', seq: 8 },
-      { type: 'run-end', run: 'run-1', finish: 'completed', ts: Date.parse('2026-11-09T10:00:29.000Z'), seq: 9 },
-      { type: 'step/content', run: 'run-3', step: 0, stepId: 'run-3:0', text: '进行中', ts: Date.parse('2026-11-09T10:02:00.000Z'), seq: 10 },
+      { type: 'message', role: 'agent', agent_id: 'user', content: '问一', message_id: 'q1', requestId: 'q1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 1 },
+      { type: 'step/reasoning', run: 'run-1', step: 0, stepId: 'run-1:0', text: '想一下', reasoningMs: 100, timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
+      { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '先查', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3, usage: { prompt: 10, completion: 5 } },
+      { type: 'step/tool-call', run: 'run-1', step: 0, stepId: 'run-1:0', toolCallId: 'tc1', name: 'run_code', arguments: '{}', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 4 },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1', result: { ok: true }, timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 5 },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1#2', result: { ok: true, output: 'sub' }, subcall: true, name: 'read', arguments: '{}', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 5 },
+      { type: 'inject', run: 'run-1', content: '插一句', requestId: 'steer-1', injectionId: 'inj-1', timestamp: Date.parse('2026-11-09T10:00:11.000Z'), seq: 6 }, // cr-1132:ts 换真实 epoch——投影时间全序后 fake epoch 会漂移位次
+      { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: '答一', timestamp: Date.parse('2026-11-09T10:00:12.000Z'), seq: 7 },
+      { type: 'message', role: 'agent', agent_id: AGENT, content: '答一', message_id: 'a1', requestId: 'a1', run: 'run-1', runMs: 1500, timestamp: Date.parse('2026-11-09T10:00:30.000Z'), seq: 8 },
+      { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: Date.parse('2026-11-09T10:00:29.000Z'), seq: 9 },
+      { type: 'step/content', run: 'run-3', step: 0, stepId: 'run-3:0', text: '进行中', timestamp: Date.parse('2026-11-09T10:02:00.000Z'), seq: 10 },
     ];
     fs.writeFileSync(path.join(dir2, 'messages.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf-8');
     // 对照 v1 子集会话（同内容、v1 形态：物化段行 + journal）
@@ -296,11 +296,11 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     fs.mkdirSync(path.join(dir1, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(dir1, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: '2026-11-09T10:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1 },
-      { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '先查', reasoning: '想一下', reasoningMs: 100, ts: Date.parse('2026-11-09T10:00:10.000Z'), stepId: 'run-1:0', textBeforeTools: true, usage: { prompt: 10, completion: 5 }, toolCalls: [{ id: 'tc1', name: 'run_code', arguments: '{}', result: { ok: true } }] }], message_id: 'seg-run-1-0', timestamp: '2026-11-09T10:00:10.000Z', seq: 2 },
-      { role: 'agent', content: '插一句', agent_id: AGENT, run: 'run-1', source: 'inject', requestId: 'steer-1', message_id: 'inj-1', timestamp: '2026-11-09T10:00:11.000Z', seq: 3 },
-      { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '答一', ts: Date.parse('2026-11-09T10:00:12.000Z'), stepId: 'run-1:1' }], message_id: 'seg-run-1-2', timestamp: '2026-11-09T10:00:12.000Z', seq: 4 },
-      { role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 1500, message_id: 'a1', timestamp: '2026-11-09T10:00:13.000Z', seq: 5 },
+      { role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 1 },
+      { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '先查', reasoning: '想一下', reasoningMs: 100, ts: Date.parse('2026-11-09T10:00:10.000Z'), stepId: 'run-1:0', textBeforeTools: true, usage: { prompt: 10, completion: 5 }, toolCalls: [{ id: 'tc1', name: 'run_code', arguments: '{}', result: { ok: true } }] }], message_id: 'seg-run-1-0', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
+      { role: 'agent', content: '插一句', agent_id: AGENT, run: 'run-1', source: 'inject', requestId: 'steer-1', message_id: 'inj-1', timestamp: Date.parse('2026-11-09T10:00:11.000Z'), seq: 3 },
+      { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '答一', ts: Date.parse('2026-11-09T10:00:12.000Z'), stepId: 'run-1:1' }], message_id: 'seg-run-1-2', timestamp: Date.parse('2026-11-09T10:00:12.000Z'), seq: 4 },
+      { role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 1500, message_id: 'a1', timestamp: Date.parse('2026-11-09T10:00:13.000Z'), seq: 5 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir1, 'journal', 'partials.jsonl'), [
       { type: 'journal-settled', run: 'run-1', finish: 'ok', ts: Date.parse('2026-11-09T10:00:29.000Z'), seq: 6 },
@@ -370,8 +370,8 @@ describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', (
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'inject', run: 'run-b', content: '<system-reminder>技能正文</system-reminder>', injectSource: 'skill', ts: 1, seq: 2 },
-      { type: 'message', role: 'agent', agent_id: AGENT, content: '终稿', message_id: 'a', requestId: 'a', run: 'run-b', timestamp: '2026-11-09T10:00:10.000Z', seq: 3 },
+      { type: 'inject', run: 'run-b', content: '<system-reminder>技能正文</system-reminder>', injectSource: 'skill', timestamp: 1, seq: 2 },
+      { type: 'message', role: 'agent', agent_id: AGENT, content: '终稿', message_id: 'a', requestId: 'a', run: 'run-b', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const llm2 = foldLlmReplay(foldSession(ROOT, 'conv-baked'), AGENT, ROOT, 'conv-baked');
     expect(llm2.filter((m) => m.content.includes('技能正文')).map((m) => m.content)).toEqual(['<system-reminder>技能正文</system-reminder>']);
@@ -392,10 +392,10 @@ describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', (
     fs.mkdirSync(path.join(d1, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(d1, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: 'dup文', agent_id: 'user', requestId: 'dup-1', message_id: 'dup-1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1 },
-      { role: 'agent', content: '', agent_id: AGENT, run: 'run-d', source: 'segment', steps: [{ content: '中途', ts: 1 }], message_id: 'seg-d', timestamp: '2026-11-09T10:00:02.000Z', seq: 2 },
-      { role: 'agent', content: 'dup文', agent_id: AGENT, run: 'run-d', source: 'inject', requestId: 'dup-1', message_id: 'inj-d', timestamp: '2026-11-09T10:00:03.000Z', seq: 3 },
-      { role: 'agent', content: '终稿', agent_id: AGENT, requestId: 'a-d', run: 'run-d', message_id: 'a-d', timestamp: '2026-11-09T10:00:04.000Z', seq: 4 },
+      { role: 'agent', content: 'dup文', agent_id: 'user', requestId: 'dup-1', message_id: 'dup-1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 1 },
+      { role: 'agent', content: '', agent_id: AGENT, run: 'run-d', source: 'segment', steps: [{ content: '中途', ts: 1 }], message_id: 'seg-d', timestamp: Date.parse('2026-11-09T10:00:02.000Z'), seq: 2 },
+      { role: 'agent', content: 'dup文', agent_id: AGENT, run: 'run-d', source: 'inject', requestId: 'dup-1', message_id: 'inj-d', timestamp: Date.parse('2026-11-09T10:00:03.000Z'), seq: 3 },
+      { role: 'agent', content: '终稿', agent_id: AGENT, requestId: 'a-d', run: 'run-d', message_id: 'a-d', timestamp: Date.parse('2026-11-09T10:00:04.000Z'), seq: 4 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const llm1 = foldLlmReplay(foldSession(ROOT, 'conv-dup-v1'), AGENT, ROOT, 'conv-dup-v1');
     expect(llm1.filter((m) => m.content === 'dup文')).toHaveLength(1);
@@ -405,9 +405,9 @@ describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', (
     fs.mkdirSync(d2, { recursive: true });
     fs.writeFileSync(path.join(d2, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', agent_id: 'user', content: 'dup文', message_id: 'dup-1', requestId: 'dup-1', timestamp: '2026-11-09T10:00:01.000Z', seq: 1 },
-      { type: 'inject', run: 'run-d', content: 'dup文', requestId: 'dup-1', ts: 2, seq: 2 },
-      { type: 'message', role: 'agent', agent_id: AGENT, content: '终稿', message_id: 'a-d', requestId: 'a-d', run: 'run-d', timestamp: '2026-11-09T10:00:04.000Z', seq: 3 },
+      { type: 'message', role: 'agent', agent_id: 'user', content: 'dup文', message_id: 'dup-1', requestId: 'dup-1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 1 },
+      { type: 'inject', run: 'run-d', content: 'dup文', requestId: 'dup-1', timestamp: 2, seq: 2 },
+      { type: 'message', role: 'agent', agent_id: AGENT, content: '终稿', message_id: 'a-d', requestId: 'a-d', run: 'run-d', timestamp: Date.parse('2026-11-09T10:00:04.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const llm2 = foldLlmReplay(foldSession(ROOT, 'conv-dup-v2'), AGENT, ROOT, 'conv-dup-v2');
     expect(llm2.filter((m) => m.content === 'dup文')).toHaveLength(1);
@@ -419,9 +419,9 @@ describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', (
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', agent_id: 'user', content: '问', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { type: 'step/content', run: 'run-o', step: 0, text: '先说', ts: 1000, seq: 2 },
-      { type: 'step/tool-call', run: 'run-o', step: 1, toolCallId: 'c1', name: 'run_code', arguments: '{}', ts: 2000, seq: 3 },
+      { type: 'message', role: 'agent', agent_id: 'user', content: '问', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { type: 'step/content', run: 'run-o', step: 0, text: '先说', timestamp: 1000, seq: 2 },
+      { type: 'step/tool-call', run: 'run-o', step: 1, toolCallId: 'c1', name: 'run_code', arguments: '{}', timestamp: 2000, seq: 3 },
       // c1 无 tool-call-result、无 run-end（硬死窗口）→ 合成结果未知
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const llm = foldLlmReplay(foldSession(ROOT, 'conv-orph'), AGENT, ROOT, 'conv-orph');
@@ -439,8 +439,8 @@ describe('回放声明注册制（cr-1104）', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'inject', run: 'run-w', content: '声明注入体', ...(injectSource !== undefined ? { injectSource } : {}), ts: 1, seq: 2 },
-      { type: 'message', role: 'agent', agent_id: AGENT, content: '终稿', message_id: 'a', requestId: 'a', run: 'run-w', timestamp: '2026-11-09T10:00:10.000Z', seq: 3 },
+      { type: 'inject', run: 'run-w', content: '声明注入体', ...(injectSource !== undefined ? { injectSource } : {}), timestamp: 1, seq: 2 },
+      { type: 'message', role: 'agent', agent_id: AGENT, content: '终稿', message_id: 'a', requestId: 'a', run: 'run-w', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
   }
 
@@ -465,9 +465,9 @@ describe('context 行全量时间线准入（cr-1106——拆 once 面 #2）', (
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'context', source: 'memory-delta', content: '（记忆时间线 delta）\n记忆基线 seq=3', agent_id: AGENT, message_id: 'm1', timestamp: '2026-11-09T10:00:02.000Z', seq: 2 },
-      { role: 'context', source: 'skill', content: '<system-reminder>技能正文</system-reminder>', agent_id: AGENT, message_id: 's1', timestamp: '2026-11-09T10:00:03.000Z', seq: 3 },
-      { role: 'context', source: 'ac-demo:ui-only', content: '只进 UI', agent_id: AGENT, message_id: 'n1', timestamp: '2026-11-09T10:00:04.000Z', seq: 4 },
+      { role: 'context', source: 'memory-delta', content: '（记忆时间线 delta）\n记忆基线 seq=3', agent_id: AGENT, message_id: 'm1', timestamp: Date.parse('2026-11-09T10:00:02.000Z'), seq: 2 },
+      { role: 'context', source: 'skill', content: '<system-reminder>技能正文</system-reminder>', agent_id: AGENT, message_id: 's1', timestamp: Date.parse('2026-11-09T10:00:03.000Z'), seq: 3 },
+      { role: 'context', source: 'ac-demo:ui-only', content: '只进 UI', agent_id: AGENT, message_id: 'n1', timestamp: Date.parse('2026-11-09T10:00:04.000Z'), seq: 4 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const fold = foldSession(ROOT, 'conv-admit');
     const llm = foldLlmReplay(fold, AGENT, ROOT, 'conv-admit', undefined, { replayOf: (w) => (w === 'ac-demo:ui-only' ? 'none' : undefined) });
@@ -494,9 +494,9 @@ describe('已收束无 ts 孤儿 run 不盲区投出（cr-1134 续——live age
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
       // 正主终稿：另一 run 键承载同内容（真实场景 = v2 终稿行）
-      { role: 'agent', content: '明白了——同一段话', agent_id: AGENT, requestId: 'a', run: 'run-real', message_id: 'a', timestamp: '2026-11-09T10:00:10.000Z', seq: 2 },
+      { role: 'agent', content: '明白了——同一段话', agent_id: AGENT, requestId: 'a', run: 'run-real', message_id: 'a', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     // 迁移形态 journal：步无 ts + settled（孤儿）
     fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'), [
@@ -514,7 +514,7 @@ describe('已收束无 ts 孤儿 run 不盲区投出（cr-1134 续——live age
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { role: 'agent', content: '问', agent_id: 'user', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'), [
       { type: 'journal-step', run: 'run-live-nots', step: 1, content: '在途步（无 ts）' },
@@ -531,10 +531,10 @@ describe('run 归口注入卡残留回落（cr-1134——run 有 end 无终稿�
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
       // 带 run 键的 memory-delta 注入行；该 run 只有 settled（无终稿行）
-      { role: 'context', source: 'memory-delta', content: '（记忆时间线 delta）', label: '记忆注入', agent_id: AGENT, run: 'run-dead', message_id: 'ctx-dead', timestamp: '2026-11-09T10:00:05.000Z', seq: 2 },
-      { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-ok', message_id: 'a', timestamp: '2026-11-09T10:00:10.000Z', seq: 3 },
+      { role: 'context', source: 'memory-delta', content: '（记忆时间线 delta）', label: '记忆注入', agent_id: AGENT, run: 'run-dead', message_id: 'ctx-dead', timestamp: Date.parse('2026-11-09T10:00:05.000Z'), seq: 2 },
+      { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-ok', message_id: 'a', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'), [
       { type: 'journal-settled', run: 'run-dead', finish: 'ok', seq: 4 },
@@ -557,20 +557,20 @@ describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 u
     fs.mkdirSync(path.join(agentDir, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(agentDir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-real', message_id: 'a', timestamp: '2026-11-09T10:00:10.000Z', seq: 2 },
+      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-real', message_id: 'a', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     // viewer 镜像域（agents/user）：镜像 speech + journal 伪 run
     const mirrorDir = sessionDir(ROOT, 'user', conv);
     fs.mkdirSync(path.join(mirrorDir, 'journal'), { recursive: true });
     const mirrorRows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', message_id: 'mq', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { role: 'agent', content: '答', agent_id: AGENT, run: 'run-real', message_id: 'ma', timestamp: '2026-11-09T10:00:10.000Z', seq: 2 },
+      { role: 'agent', content: '问', agent_id: 'user', message_id: 'mq', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { role: 'agent', content: '答', agent_id: AGENT, run: 'run-real', message_id: 'ma', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
     ];
     if (opts.emptyFinal === true) {
       // 空终稿行（content=''）：run 键在但终稿层滤——曾致 viewerRuns 漏锚
-      mirrorRows.push({ role: 'agent', content: '', agent_id: AGENT, run: 'run-empty-final', message_id: 'mef', timestamp: '2026-11-09T10:01:00.000Z', seq: 3 });
+      mirrorRows.push({ role: 'agent', content: '', agent_id: AGENT, run: 'run-empty-final', message_id: 'mef', timestamp: Date.parse('2026-11-09T10:01:00.000Z'), seq: 3 });
     }
     fs.writeFileSync(path.join(mirrorDir, 'messages.jsonl'), mirrorRows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     if (opts.migratedJournal === true) {
@@ -613,7 +613,7 @@ describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 u
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '任务', agent_id: 'user', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { role: 'agent', content: '任务', agent_id: 'user', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'), [
       { type: 'journal-step', run: 'run-live', step: 1, content: '在途步', ts: Date.parse('2026-11-09T10:00:05Z') },
@@ -629,9 +629,9 @@ describe('回放说话人标注（cr-1562——speakerOf 钩子）', () => {
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user', 'beta'], kind: 'group' },
-      { role: 'agent', content: 'beta 说', agent_id: 'beta', requestId: 'b1', message_id: 'b1', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { role: 'agent', content: '用户说', agent_id: 'user', requestId: 'u1', message_id: 'u1', timestamp: '2026-11-09T10:00:01.000Z', seq: 2 },
-      { role: 'agent', content: '自著', agent_id: AGENT, requestId: 'a1', run: 'run-1', message_id: 'a1', timestamp: '2026-11-09T10:00:02.000Z', seq: 3 },
+      { role: 'agent', content: 'beta 说', agent_id: 'beta', requestId: 'b1', message_id: 'b1', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { role: 'agent', content: '用户说', agent_id: 'user', requestId: 'u1', message_id: 'u1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 2 },
+      { role: 'agent', content: '自著', agent_id: AGENT, requestId: 'a1', run: 'run-1', message_id: 'a1', timestamp: Date.parse('2026-11-09T10:00:02.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
   }
 
@@ -672,14 +672,14 @@ describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层�
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
+      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
       // 直落 context 行（无 run 锚——cr-1106 兜底/存量 memory-snapshot 形态）
-      { role: 'context', source: 'memory-snapshot', content: '记忆注入体', agent_id: 'user', message_id: 'ctx-1', timestamp: '2026-11-09T10:00:01.000Z', seq: 2 },
-      { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-x', message_id: 'a', timestamp: '2026-11-09T10:00:10.000Z', seq: 3 },
-      { role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: '2026-11-09T10:01:00.000Z', seq: 4 },
-      { role: 'agent', content: '答二', agent_id: AGENT, requestId: 'a2', run: 'run-y', message_id: 'a2', timestamp: '2026-11-09T10:01:10.000Z', seq: 5 },
+      { role: 'context', source: 'memory-snapshot', content: '记忆注入体', agent_id: 'user', message_id: 'ctx-1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 2 },
+      { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-x', message_id: 'a', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3 },
+      { role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-09T10:01:00.000Z'), seq: 4 },
+      { role: 'agent', content: '答二', agent_id: AGENT, requestId: 'a2', run: 'run-y', message_id: 'a2', timestamp: Date.parse('2026-11-09T10:01:10.000Z'), seq: 5 },
       // 尾部直落卡（其后无 agent 发言行——前向回落锚）
-      { role: 'context', source: 'memory-delta', content: '尾部记忆', agent_id: AGENT, message_id: 'ctx-2', timestamp: '2026-11-09T10:02:00.000Z', seq: 6 },
+      { role: 'context', source: 'memory-delta', content: '尾部记忆', agent_id: AGENT, message_id: 'ctx-2', timestamp: Date.parse('2026-11-09T10:02:00.000Z'), seq: 6 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
   }
 
@@ -691,8 +691,8 @@ describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层�
     expect(at('q')).toBeLessThan(at('ctx-1'));
     expect(at('ctx-1')).toBeLessThan(at('a'));
     expect(at('a2')).toBeLessThan(at('ctx-2'));
-    // 全序断言(无 ts 守尾行按哨兵参与)
-    const key = (r: { timestamp?: string }) => { const t = String(r.timestamp ?? ''); return t === '' ? '\uffff' : t; };
+    // 全序断言(无时刻守尾行按哨兵参与)
+    const key = (r: { timestamp?: number }) => r.timestamp ?? Number.MAX_SAFE_INTEGER;
     for (let i = 1; i < view.length; i++) expect(key(view[i - 1]!) <= key(view[i]!)).toBe(true);
   });
 
@@ -724,8 +724,8 @@ describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层�
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { role: 'context', source: 'memory-snapshot', content: '无锚记忆', agent_id: 'user', message_id: 'ctx-9', timestamp: '2026-11-09T10:00:01.000Z', seq: 2 },
+      { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { role: 'context', source: 'memory-snapshot', content: '无锚记忆', agent_id: 'user', message_id: 'ctx-9', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 2 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const view = foldViewRecords(foldSession(ROOT, 'conv-anch-4'), ROOT, 'conv-anch-4');
     expect(view.find((r) => r.message_id === 'ctx-9')?.anchor).toBeUndefined();
@@ -738,9 +738,9 @@ describe('resume 收编（cr-1111 渲染契约切片 C）', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
-      { type: 'message', role: 'agent', agent_id: 'user', content: '问', message_id: 'q', timestamp: '2026-11-09T10:00:00.000Z', seq: 1 },
-      { type: 'context', role: 'context', source: 'resume', content: '上一轮被中断，已原地续跑', agent_id: AGENT, message_id: 'rz1', timestamp: '2026-11-09T10:00:01.000Z', seq: 2 },
-      { type: 'message', role: 'agent', agent_id: AGENT, content: '答', message_id: 'a', requestId: 'a', run: 'run-r', timestamp: '2026-11-09T10:00:10.000Z', seq: 3 },
+      { type: 'message', role: 'agent', agent_id: 'user', content: '问', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
+      { type: 'context', role: 'context', source: 'resume', content: '上一轮被中断，已原地续跑', agent_id: AGENT, message_id: 'rz1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 2 },
+      { type: 'message', role: 'agent', agent_id: AGENT, content: '答', message_id: 'a', requestId: 'a', run: 'run-r', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const fold = foldSession(ROOT, 'conv-resume');
     const llm = foldLlmReplay(fold, AGENT, ROOT, 'conv-resume');

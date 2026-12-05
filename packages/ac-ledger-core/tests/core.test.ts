@@ -26,17 +26,17 @@ describe('compactionBoundaryOf（cr-1245 B1 单源——cr-1192/cr-1156 回归�
 describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚）', () => {
   const b = { boundarySeq: 100, endTs: 1000 };
   it('时刻放行前置：落账时刻晚于收束时刻恒 kept（seq 倒挂现场）', () => {
-    expect(rowShadowedBy({ seq: 50, ts: 2000 }, b)).toBe(false);
+    expect(rowShadowedBy({ seq: 50, timestamp: 2000 }, b)).toBe(false);
   });
   it('位置维：seq 小于等于 boundarySeq 即 shadowed', () => {
     expect(rowShadowedBy({ seq: 100 }, b)).toBe(true);
     expect(rowShadowedBy({ seq: 101 }, b)).toBe(false);
   });
-  it('时刻维（无 seq 行）：ts 小于等于 endTs 即 shadowed', () => {
-    expect(rowShadowedBy({ ts: 999 }, b)).toBe(true);
-    expect(rowShadowedBy({ ts: 1001 }, b)).toBe(false);
+  it('时刻维（无 seq 行）：timestamp 小于等于 endTs 即 shadowed', () => {
+    expect(rowShadowedBy({ timestamp: 999 }, b)).toBe(true);
+    expect(rowShadowedBy({ timestamp: 1001 }, b)).toBe(false);
   });
-  it('文件位置维兜底：v1 无 seq 无 ts 行按 beforeEvent（保守放行）', () => {
+  it('文件位置维兜底：v1 无 seq 无 timestamp 行按 beforeEvent（保守放行）', () => {
     expect(rowShadowedBy({}, b, true)).toBe(true);
     expect(rowShadowedBy({}, b)).toBe(false);
   });
@@ -45,8 +45,8 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
 describe('domainFactsOf（归一化纯核——cr-1190 混合会话回归锚）', () => {
   it('v1 头行混合 v2 事件行：按行面判别不按头行（版本判据 = 行面）', () => {
     const rows: LedgerRow[] = [
-      { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: '2026-11-20T10:00:00.000Z', seq: 2 } as LedgerRow,
-      { role: 'agent', content: '旧', agent_id: 'user', message_id: 'm0', timestamp: '2026-11-20T09:00:00.000Z' } as LedgerRow,
+      { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: Date.parse('2026-11-20T10:00:00.000Z'), seq: 2 } as LedgerRow,
+      { role: 'agent', content: '旧', agent_id: 'user', message_id: 'm0', timestamp: Date.parse('2026-11-20T09:00:00.000Z') } as LedgerRow,
     ];
     const facts = domainFactsOf('a', 1, rows, [], []); // 头行 version=1 而行面已 v2
     expect(facts.speech).toHaveLength(2); // 两代行都在场——不因头行 v1 丢行
@@ -67,9 +67,9 @@ describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () =>
   // 写侧 service.journalStep 把 meter Object.assign 到步内末行——纯工具步 /
   // 正文先于工具的步，末行都是 step/tool-call。读侧三词同等收 meters。
   const rows = [
-    { type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 't1', name: 'x', arguments: '{}', ts: 1000, seq: 1, usage: { prompt: 3, completion: 5, total: 8 }, elapsedMs: 120 },
-    { type: 'step/reasoning', run: 'r1', step: 1, text: '想', ts: 1100, seq: 2, usage: { prompt: 10, completion: 2, total: 12 } },
-    { type: 'run-end', run: 'r1', finish: 'ok', usage: { prompt: 10, completion: 7, total: 12, steps: 2 }, ts: 1200, seq: 3 },
+    { type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 't1', name: 'x', arguments: '{}', timestamp: 1000, seq: 1, usage: { prompt: 3, completion: 5, total: 8 }, elapsedMs: 120 },
+    { type: 'step/reasoning', run: 'r1', step: 1, text: '想', timestamp: 1100, seq: 2, usage: { prompt: 10, completion: 2, total: 12 } },
+    { type: 'run-end', run: 'r1', finish: 'ok', usage: { prompt: 10, completion: 7, total: 12, steps: 2 }, timestamp: 1200, seq: 3 },
   ] as unknown as LedgerRow[];
 
   it('tool-call 行携带的计量进 meters（此前后者只认 reasoning/content → 整步丢失）', () => {

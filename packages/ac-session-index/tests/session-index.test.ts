@@ -80,8 +80,8 @@ function probe(sql: string, ...params: unknown[]): unknown {
 }
 
 const HEADER = JSON.stringify({ type: 'session-header', version: 1, createdAt: '2026-11-09T00:00:00Z', participants: ['alpha', 'user'], kind: 'user' });
-const ROW1 = JSON.stringify({ role: 'agent', content: '问', message_id: 'm1', timestamp: '2026-11-09T10:00:00Z', agent_id: 'user', requestId: 'rq-1', uuid: CONV, seq: 1 });
-const ROW2 = JSON.stringify({ role: 'agent', content: '答', message_id: 'm2', timestamp: '2026-11-09T10:00:01Z', agent_id: 'alpha', run: 'run-1', seq: 2 });
+const ROW1 = JSON.stringify({ role: 'agent', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-09T10:00:00Z'), agent_id: 'user', requestId: 'rq-1', uuid: CONV, seq: 1 });
+const ROW2 = JSON.stringify({ role: 'agent', content: '答', message_id: 'm2', timestamp: Date.parse('2026-11-09T10:00:01Z'), agent_id: 'alpha', run: 'run-1', seq: 2 });
 const J_STEP = JSON.stringify({ type: 'journal-step', run: 'run-1', step: 0, content: '想', seq: 3 });
 const J_NOISE = JSON.stringify({ type: 'future-event', run: 'run-1' });
 const J_SETTLED = JSON.stringify({ type: 'journal-settled', run: 'run-1', finish: 'ok', seq: 4 });
@@ -100,8 +100,9 @@ describe('全量首建', () => {
     expect(fp.domains).toEqual(['alpha', 'beta']);
     // 内部行：viewer records 跳过头行；身份键带出
     expect(probe('SELECT COUNT(*) AS c FROM records')).toEqual({ c: 4 });
-    expect(probe('SELECT role, agent_id, run, request_id, message_id, ts FROM records WHERE conv = ? AND domain = ? ORDER BY seq DESC', CONV, 'alpha'))
-      .toEqual({ role: 'agent', agent_id: 'alpha', run: 'run-1', request_id: null, message_id: 'm2', ts: '2026-11-09T10:00:01Z' });
+    // cr-1589：ts 文本列退役——时标单源 ts_num（账本行 timestamp = epoch ms）
+    expect(probe('SELECT role, agent_id, run, request_id, message_id, ts_num FROM records WHERE conv = ? AND domain = ? ORDER BY seq DESC', CONV, 'alpha'))
+      .toEqual({ role: 'agent', agent_id: 'alpha', run: 'run-1', request_id: null, message_id: 'm2', ts_num: Date.parse('2026-11-09T10:00:01Z') });
     expect(probe('SELECT COUNT(*) AS c FROM journal_lines')).toEqual({ c: 2 });
     expect(probe('SELECT tool_call_id FROM subcalls ORDER BY byte_offset')).toEqual({ tool_call_id: 'tc-1' });
   });

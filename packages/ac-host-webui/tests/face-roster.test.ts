@@ -44,15 +44,15 @@ describe('session/roster RPC（cr-1185）', () => {
   it('纯读子集 + warmRoster 分片填充后全量（身份/时标/正文 + 群折叠）', async () => {
     const root = tmpRoot('warm');
     writeSession(root, 'alpha', 'alpha~user', [
-      { role: 'agent', agent_id: 'user', content: '在吗', message_id: 'm1', timestamp: '2026-11-10T01:00:00Z' },
-      { role: 'agent', agent_id: 'alpha', content: '在的', message_id: 'm2', timestamp: '2026-11-10T01:00:05Z' },
+      { role: 'agent', agent_id: 'user', content: '在吗', message_id: 'm1', timestamp: Date.parse('2026-11-10T01:00:00Z') },
+      { role: 'agent', agent_id: 'alpha', content: '在的', message_id: 'm2', timestamp: Date.parse('2026-11-10T01:00:05Z') },
     ]);
     // 群成员流（两个成员域各一流）
     writeSession(root, 'beta', 'g-g1x~beta', [
-      { role: 'agent', agent_id: 'beta', content: 'B 说', message_id: 'b1', timestamp: '2026-11-10T02:00:00Z' },
+      { role: 'agent', agent_id: 'beta', content: 'B 说', message_id: 'b1', timestamp: Date.parse('2026-11-10T02:00:00Z') },
     ]);
     writeSession(root, 'gamma', 'g-g1x~gamma', [
-      { role: 'agent', agent_id: 'gamma', content: 'G 说', message_id: 'g1', timestamp: '2026-11-10T03:00:00Z' },
+      { role: 'agent', agent_id: 'gamma', content: 'G 说', message_id: 'g1', timestamp: Date.parse('2026-11-10T03:00:00Z') },
     ]);
     const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
     try {

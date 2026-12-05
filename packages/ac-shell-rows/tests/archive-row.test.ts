@@ -387,8 +387,8 @@ describe('archive 行（cr-1189 V3）', () => {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
         JSON.stringify({ type: 'session-header', version: 2, createdAt: new Date().toISOString(), participants: ['eta', 'user'], kind: 'user' }),
-        JSON.stringify({ type: 'compaction', run: 'legacy-c1', boundarySeq: 0, endTs: 1, summary: '存量 v2 摘要。', ts: 1 }),
-        JSON.stringify({ type: 'run-end', run: 'legacy-c1', finish: 'completed', ts: 1 }),
+        JSON.stringify({ type: 'compaction', run: 'legacy-c1', boundarySeq: 0, endTs: 1, summary: '存量 v2 摘要。', timestamp: 1 }),
+        JSON.stringify({ type: 'run-end', run: 'legacy-c1', finish: 'completed', timestamp: 1 }),
       ].join('\n') + '\n', 'utf-8');
       await seedBulkyConversation(h.ledger, 'user~eta', 'eta', 6);
       await h.archive.requestArchive('user~eta');
@@ -494,10 +494,10 @@ describe('archive 行（cr-1189 V3）', () => {
       // v1 头行 + v2 事件行混合（user~writer 现场形态——头行永不重写）
       fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
         JSON.stringify({ type: 'session-header', version: 1, createdAt: new Date().toISOString(), participants: ['iota', 'user'], kind: 'agent-pair' }),
-        JSON.stringify({ role: 'agent', content: 'v1 老消息', agent_id: 'user', message_id: 'm1', timestamp: '2026-01-01T00:00:00Z' }),
-        JSON.stringify({ type: 'step/content', run: 'r-old', step: 0, text: 'x'.repeat(2000), ts: 1 }),
-        JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', ts: 1 }),
-        JSON.stringify({ role: 'agent', content: '近期消息', agent_id: 'user', message_id: 'm2', timestamp: '2026-01-02T00:00:00Z', seq: 5, type: 'message' }),
+        JSON.stringify({ role: 'agent', content: 'v1 老消息', agent_id: 'user', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:00Z') }),
+        JSON.stringify({ type: 'step/content', run: 'r-old', step: 0, text: 'x'.repeat(2000), timestamp: 1 }),
+        JSON.stringify({ type: 'run-end', run: 'r-old', finish: 'completed', timestamp: 1 }),
+        JSON.stringify({ role: 'agent', content: '近期消息', agent_id: 'user', message_id: 'm2', timestamp: Date.parse('2026-01-02T00:00:00Z'), seq: 5, type: 'message' }),
       ].join('\n') + '\n', 'utf-8');
       await h.archive.requestArchive('user~iota');
       const after = readLedger(dir);
@@ -643,8 +643,8 @@ describe('archive 行（cr-1189 V3）', () => {
       fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
         JSON.stringify({ type: 'session-header', version: 1, createdAt: new Date().toISOString(), participants: ['kappa', 'user'], kind: 'agent-pair' }),
         // 轨迹体积全在 step 行（无 role 无 content）——content-only 估算 = 0
-        JSON.stringify({ type: 'step/content', run: 'run-big', step: 0, text: 'x'.repeat(3000), ts: 1, seq: 1 }),
-        JSON.stringify({ type: 'run-end', run: 'run-big', finish: 'completed', ts: 2, seq: 2 }),
+        JSON.stringify({ type: 'step/content', run: 'run-big', step: 0, text: 'x'.repeat(3000), timestamp: 1, seq: 1 }),
+        JSON.stringify({ type: 'run-end', run: 'run-big', finish: 'completed', timestamp: 2, seq: 2 }),
       ].join('\n') + '\n', 'utf-8');
       await h.archive.maybeArchive('user~kappa');
       const cmps = readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction');
@@ -686,7 +686,7 @@ describe('archive 行（cr-1189 V3）', () => {
       const dir = path.join(ROOT, 'agents', 'nu', 'sessions', 'user~nu');
       fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
       const rowLine = (seq: number, content: string) => JSON.stringify({
-        type: 'message', role: 'agent', content, agent_id: 'nu', message_id: 'm-' + seq, timestamp: new Date(2026, 0, 1, 0, 0, seq).toISOString(), seq,
+        type: 'message', role: 'agent', content, agent_id: 'nu', message_id: 'm-' + seq, timestamp: new Date(2026, 0, 1, 0, 0, seq).getTime(), seq,
       });
       fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
         JSON.stringify({ type: 'session-header', version: 1, createdAt: new Date().toISOString(), participants: ['nu', 'user'], kind: 'agent-pair' }),
@@ -726,13 +726,13 @@ describe('archive 行（cr-1189 V3）', () => {
       ];
       // 真行 content 全空（体积 = 0）——只有 seq/ts 骨架
       for (let i = 1; i <= 40; i++) {
-        lines.push(JSON.stringify({ type: 'message', role: 'agent', content: '', agent_id: 'xi', message_id: 'm-' + i, timestamp: new Date(2026, 0, 1, 0, 0, i).toISOString(), seq: i }));
+        lines.push(JSON.stringify({ type: 'message', role: 'agent', content: '', agent_id: 'xi', message_id: 'm-' + i, timestamp: new Date(2026, 0, 1, 0, 0, i).getTime(), seq: i }));
       }
       // 轨迹伪行承载真正体积：一个 run 的 steps 里塞大文本
       const steps: Array<Record<string, unknown>> = [];
       for (let k = 0; k < 100; k++) steps.push({ content: 'z'.repeat(3000), toolCalls: [] });
-      lines.push(JSON.stringify({ type: 'step/content', run: 'r-big', step: 1, text: 'z'.repeat(3000), ts: new Date(2026, 0, 1, 0, 0, 20).getTime(), seq: 20 }));
-      lines.push(JSON.stringify({ type: 'run-end', run: 'r-big', finish: 'completed', ts: new Date(2026, 0, 1, 0, 0, 21).getTime(), seq: 21 }));
+      lines.push(JSON.stringify({ type: 'step/content', run: 'r-big', step: 1, text: 'z'.repeat(3000), timestamp: new Date(2026, 0, 1, 0, 0, 20).getTime(), seq: 20 }));
+      lines.push(JSON.stringify({ type: 'run-end', run: 'r-big', finish: 'completed', timestamp: new Date(2026, 0, 1, 0, 0, 21).getTime(), seq: 21 }));
       // journal 提供该 run 的完整步事实（foldStepsOf 合成带体积的伪行）
       fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
       fs.writeFileSync(path.join(dir, 'journal', 'partials.jsonl'), steps.map((s, i) => JSON.stringify({
@@ -790,7 +790,7 @@ describe('archive 行（cr-1189 V3）', () => {
         JSON.stringify({ type: 'session-header', version: 2, createdAt: new Date().toISOString(), participants: ['omicron', 'user'], kind: 'agent-pair' }),
       ];
       for (let i = 1; i <= 30; i++) {
-        gen1.push(JSON.stringify({ type: 'message', role: 'agent', content: '旧代消息 ' + i + ' ' + 'o'.repeat(500), agent_id: 'omicron', message_id: 'm1-' + i, timestamp: new Date(2026, 0, 1, 0, 0, i).toISOString(), seq: i }));
+        gen1.push(JSON.stringify({ type: 'message', role: 'agent', content: '旧代消息 ' + i + ' ' + 'o'.repeat(500), agent_id: 'omicron', message_id: 'm1-' + i, timestamp: new Date(2026, 0, 1, 0, 0, i).getTime(), seq: i }));
       }
       fs.writeFileSync(path.join(dir, 'messages.jsonl'), gen1.join('\n') + '\n', 'utf-8');
       await h.archive.requestArchive('user~omicron');
@@ -804,9 +804,9 @@ describe('archive 行（cr-1189 V3）', () => {
       // 不同、ts 在第一代后——模拟物理重写后 writer 从种子重编号撞旧锚）。
       const gen2: string[] = [];
       for (let i = 31; i <= 60; i++) {
-        gen2.push(JSON.stringify({ type: 'message', role: 'agent', content: '新代消息 ' + i + ' ' + 'n'.repeat(500), agent_id: 'omicron', message_id: 'm2-' + i, timestamp: new Date(2026, 0, 2, 0, 0, i).toISOString(), seq: i }));
+        gen2.push(JSON.stringify({ type: 'message', role: 'agent', content: '新代消息 ' + i + ' ' + 'n'.repeat(500), agent_id: 'omicron', message_id: 'm2-' + i, timestamp: new Date(2026, 0, 2, 0, 0, i).getTime(), seq: i }));
       }
-      gen2.push(JSON.stringify({ type: 'message', role: 'agent', content: '撞锚行', agent_id: 'omicron', message_id: 'collide-x', timestamp: new Date(2026, 0, 3, 0, 0, 0).toISOString(), seq: collideSeq }));
+      gen2.push(JSON.stringify({ type: 'message', role: 'agent', content: '撞锚行', agent_id: 'omicron', message_id: 'collide-x', timestamp: new Date(2026, 0, 3, 0, 0, 0).getTime(), seq: collideSeq }));
       fs.appendFileSync(path.join(dir, 'messages.jsonl'), gen2.join('\n') + '\n', 'utf-8');
       await h.archive.requestArchive('user~omicron');
       // 双锚验证：旧锚（seq 30 / m1-30）不再当有效锚 → 第二代雨量不被撞锚行

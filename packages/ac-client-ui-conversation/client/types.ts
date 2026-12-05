@@ -136,6 +136,14 @@ export interface ChatMessage {
    *（B2 帧携带 runId+seq 后启用过滤）。
    */
   seq?: number;
+  /**
+   * 送达时刻（epoch ms，cr-1588/cr-1591）：历史行随 session/history 携带——仅
+   * 送达点显式落盘（排队信消费点落账 / steer 落空转投补落），其余行缺席。
+   * 展示排序键 = deliveredAt ?? timestamp——排队信（run 在途时发出）的
+   * timestamp 是发送时刻、早于落账，按它排会插到在途 run 的终稿之前（展示序
+   * ≠ 落账序）。存量行/直播行缺席 → 回落 timestamp。
+   */
+  deliveredAt?: number;
   /** 消息来源 Agent ID */
   agent_id?: string;
   /** 事件/入站消息来源元数据（event 分隔符渲染用） */

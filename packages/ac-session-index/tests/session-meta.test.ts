@@ -54,10 +54,10 @@ describe('cr-1138 · sessionKindOf 词法分类', () => {
 describe('cr-1138 · sessionMeta 单会话聚合', () => {
   it('发言/非发行计数、时间锚、activeDays、runs、lastRole/lastAgent、kind、domains', () => {
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'user', agent_id: 'user', content: '在吗', message_id: 'm1', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
-      row({ role: 'context', agent_id: 'alpha', source: 'skill', content: '技能上下文', message_id: 'm2', timestamp: '2026-11-10T01:00:01.000Z', seq: 2, run: 'r1' }),
-      row({ role: 'agent', agent_id: 'alpha', content: '在的', message_id: 'm3', timestamp: '2026-11-10T01:00:05.000Z', seq: 3, run: 'r1' }),
-      row({ role: 'agent', agent_id: 'alpha', content: '次日回复', message_id: 'm4', timestamp: '2026-11-11T09:30:00.000Z', seq: 4, run: 'r2' }),
+      row({ role: 'user', agent_id: 'user', content: '在吗', message_id: 'm1', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
+      row({ role: 'context', agent_id: 'alpha', source: 'skill', content: '技能上下文', message_id: 'm2', timestamp: Date.parse('2026-11-10T01:00:01.000Z'), seq: 2, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: '在的', message_id: 'm3', timestamp: Date.parse('2026-11-10T01:00:05.000Z'), seq: 3, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: '次日回复', message_id: 'm4', timestamp: Date.parse('2026-11-11T09:30:00.000Z'), seq: 4, run: 'r2' }),
     ]);
     const idx = newIndex();
     const m = idx.sessionMeta(root, 'alpha~user')!;
@@ -76,10 +76,10 @@ describe('cr-1138 · sessionMeta 单会话聚合', () => {
 
   it('跨域镜像（对桶双侧各记）合计入 total；追加后 refresh 增量更新', () => {
     writeMessages('alpha', 'alpha~beta', [
-      row({ role: 'agent', agent_id: 'alpha', content: 'A', message_id: 'a1', timestamp: '2026-11-10T01:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: 'A', message_id: 'a1', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     writeMessages('beta', 'alpha~beta', [
-      row({ role: 'agent', agent_id: 'beta', content: 'B', message_id: 'b1', timestamp: '2026-11-10T02:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'beta', content: 'B', message_id: 'b1', timestamp: Date.parse('2026-11-10T02:00:00.000Z'), seq: 1, run: 'r1' }),
     ]);
     const idx = newIndex();
     const m = idx.sessionMeta(root, 'alpha~beta')!;
@@ -88,7 +88,7 @@ describe('cr-1138 · sessionMeta 单会话聚合', () => {
     expect(m.lastAgent).toBe('beta'); // ts 最大者
     // 追加（未对账先查 → refreshConversation 惰性补账）
     fs.appendFileSync(path.join(root, 'agents', 'alpha', 'sessions', 'alpha~beta', 'messages.jsonl'),
-      row({ role: 'agent', agent_id: 'alpha', content: 'A2', message_id: 'a2', timestamp: '2026-11-12T03:00:00.000Z', seq: 2, run: 'r2' }) + '\n');
+      row({ role: 'agent', agent_id: 'alpha', content: 'A2', message_id: 'a2', timestamp: Date.parse('2026-11-12T03:00:00.000Z'), seq: 2, run: 'r2' }) + '\n');
     const m2 = idx.sessionMeta(root, 'alpha~beta')!;
     expect(m2.total).toBe(3);
     expect(m2.lastAgent).toBe('alpha');
@@ -111,11 +111,11 @@ describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只�
     const stepTs = Date.parse('2026-11-14T10:00:00.000Z');
     writeMessages('alpha', UUID, [
       // 一条 v2 发言行（message：带 role + ISO timestamp）
-      row({ type: 'message', role: 'agent', agent_id: 'alpha', content: '开始', message_id: 'v1', timestamp: '2026-11-14T09:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ type: 'message', role: 'agent', agent_id: 'alpha', content: '开始', message_id: 'v1', timestamp: Date.parse('2026-11-14T09:00:00.000Z'), seq: 1, run: 'r1' }),
       // v2 事件行（只有数字 ts，无 role/timestamp）——真实形态
-      row({ type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 100, ts: stepTs, seq: 2 }),
-      row({ type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 'tc1', name: 'read', arguments: '{}', ts: stepTs + 1000, seq: 3 }),
-      row({ type: 'run-end', run: 'r1', finish: 'stop', ts: stepTs + 2000, seq: 4 }),
+      row({ type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 100, timestamp: stepTs, seq: 2 }),
+      row({ type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: stepTs + 1000, seq: 3 }),
+      row({ type: 'run-end', run: 'r1', finish: 'stop', timestamp: stepTs + 2000, seq: 4 }),
     ]);
     const idx = newIndex();
     const m = idx.sessionMeta(root, UUID)!;
@@ -139,10 +139,10 @@ describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只�
     const d1 = Date.parse('2026-11-13T08:00:00.000Z');
     const d2 = Date.parse('2026-11-14T20:00:00.000Z');
     writeMessages('beta', 'beta~user', [
-      row({ role: 'agent', agent_id: 'beta', content: '回复', message_id: 'm1', timestamp: '2026-11-13T08:00:00.000Z', seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'beta', content: '回复', message_id: 'm1', timestamp: Date.parse('2026-11-13T08:00:00.000Z'), seq: 1, run: 'r1' }),
       // 次日只有 step 活动（无发言）
-      row({ type: 'step/content', run: 'r2', step: 0, text: '静默产出', ts: d2, seq: 2 }),
-      row({ type: 'run-end', run: 'r2', finish: 'stop', ts: d2 + 5000, seq: 3 }),
+      row({ type: 'step/content', run: 'r2', step: 0, text: '静默产出', timestamp: d2, seq: 2 }),
+      row({ type: 'run-end', run: 'r2', finish: 'stop', timestamp: d2 + 5000, seq: 3 }),
     ]);
     const idx = newIndex();
     const m = idx.sessionMeta(root, 'beta~user')!;
@@ -157,11 +157,11 @@ describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只�
 describe('cr-1138 · sessionByDay 日聚合', () => {
   it('单会话：按 UTC 日分桶；全局：跨会话聚合已索引子集', () => {
     writeMessages('alpha', 'alpha~user', [
-      row({ role: 'user', agent_id: 'user', content: 'x', message_id: 'm1', timestamp: '2026-11-10T23:59:59.000Z', seq: 1, run: 'r1' }),
-      row({ role: 'agent', agent_id: 'alpha', content: 'y', message_id: 'm2', timestamp: '2026-11-11T00:00:01.000Z', seq: 2, run: 'r1' }),
+      row({ role: 'user', agent_id: 'user', content: 'x', message_id: 'm1', timestamp: Date.parse('2026-11-10T23:59:59.000Z'), seq: 1, run: 'r1' }),
+      row({ role: 'agent', agent_id: 'alpha', content: 'y', message_id: 'm2', timestamp: Date.parse('2026-11-11T00:00:01.000Z'), seq: 2, run: 'r1' }),
     ]);
     writeMessages('beta', UUID, [
-      row({ role: 'agent', agent_id: 'beta', content: 'z', message_id: 's1', timestamp: '2026-11-11T05:00:00.000Z', seq: 1, run: 'q1' }),
+      row({ role: 'agent', agent_id: 'beta', content: 'z', message_id: 's1', timestamp: Date.parse('2026-11-11T05:00:00.000Z'), seq: 1, run: 'q1' }),
     ]);
     const idx = newIndex();
     const days = idx.sessionByDay(root, 'alpha~user').days;

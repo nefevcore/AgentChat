@@ -115,11 +115,11 @@ describe('cr-1326 P2：视图档切换', () => {
     const imReq = rpc.pending.at(-1)!;
     expect(imReq.params.view).toBe('im');
     // 旧 trace 响应迟到 → 档位不符整响应弃用
-    settle(traceReq, [{ role: 'assistant', content: '轨迹档行', agent_id: 'alpha', message_id: 'x1', timestamp: '2026-11-26T00:00:00.000Z' }]);
+    settle(traceReq, [{ role: 'assistant', content: '轨迹档行', agent_id: 'alpha', message_id: 'x1', timestamp: Date.parse('2026-11-26T00:00:00.000Z') }]);
     await new Promise((r) => setTimeout(r, 20));
     expect(feed.getRaw(DIRECT as never).some((m) => m.content === '轨迹档行')).toBe(false);
     // 新 IM 响应照常合并（用户消息入流）
-    settle(imReq, [{ role: 'user', content: '用户问题', message_id: 'u1', timestamp: '2026-11-26T00:00:01.000Z' }]);
+    settle(imReq, [{ role: 'user', content: '用户问题', message_id: 'u1', timestamp: Date.parse('2026-11-26T00:00:01.000Z') }]);
     await new Promise((r) => setTimeout(r, 20));
     expect(feed.getRaw(DIRECT as never).some((m) => m.content === '用户问题')).toBe(true);
     expect(feed.getDialog(DIRECT as never)!.status).toBe('ready');
@@ -131,12 +131,12 @@ describe('cr-1326 P2：视图档切换', () => {
     // trace 档对照：步相位帧建步行
     const traceFeed = newFeed(rpc);
     traceFeed.ensureById(DIRECT as never);
-    traceFeed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 1, rows: [{ type: 'step/content', text: '步正文', ts: 1 }] }]);
+    traceFeed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 1, rows: [{ type: 'step/content', text: '步正文', timestamp: 1 }] }]);
     expect(traceFeed.getRaw(DIRECT as never).some((m) => m.content?.includes('步正文') || m.stepId === 'r1:0')).toBe(true);
     // IM 档：步相位/工具终值/注入卡都不建行
     const imFeed = newFeed(rpc);
     imFeed.ensureById(DIRECT as never).viewMode = 'im';
-    imFeed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 1, rows: [{ type: 'step/content', text: '步正文', ts: 1 }] }]);
+    imFeed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 1, rows: [{ type: 'step/content', text: '步正文', timestamp: 1 }] }]);
     imFeed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: 'r1', toolCallId: 'tc1', result: { ok: true, output: 'out' } }]);
     imFeed.ingestFrame('session/context-injected', [CONV, 'alpha', { source: 'skill', label: '已注入技能', injectionId: 'inj-1' }]);
     await new Promise((r) => setTimeout(r, 20));

@@ -34,8 +34,8 @@ function writePureV1(domain: string, convId: string, opts: { v0?: boolean; bare?
   if (!opts.v0) header.version = 1;
   const rows = [
     JSON.stringify(header),
-    JSON.stringify({ role: 'agent', content: '问个问题', message_id: 'm-1', timestamp: ISO(T0), agent_id: 'user', requestId: 'send-1', seq: 1 }),
-    JSON.stringify({ role: 'agent', content: '终稿答案', message_id: 'm-2', timestamp: ISO(T0 + 30_000), agent_id: domain, requestId: 'send-1', run: RUN, runMs: 30_000, seq: 5 }),
+    JSON.stringify({ role: 'agent', content: '问个问题', message_id: 'm-1', timestamp: T0, agent_id: 'user', requestId: 'send-1', seq: 1 }),
+    JSON.stringify({ role: 'agent', content: '终稿答案', message_id: 'm-2', timestamp: T0 + 30_000, agent_id: domain, requestId: 'send-1', run: RUN, runMs: 30_000, seq: 5 }),
   ];
   if (opts.bare) rows.push(JSON.stringify({ role: 'agent', content: '裸行', agent_id: domain })); // cr-978 缺 message_id/timestamp
   if (opts.torn) rows.push('{"role":"agent","content":"撕裂'); // 坏行（readLedger 滤）
@@ -76,8 +76,8 @@ describe('M-B 多代夹具全量迁移', () => {
     const dir2 = writePureV1('alpha', 'conv-mix');
     const rows2 = [
       ...fs.readFileSync(path.join(dir2, 'messages.jsonl'), 'utf-8').trim().split('\n'),
-      JSON.stringify({ type: 'step/reasoning', run: 'run-2', step: 0, text: '新词汇行思考', ts: T0 + 60_000, seq: 7 }),
-      JSON.stringify({ type: 'run-end', run: 'run-2', finish: 'completed', ts: T0 + 61_000, seq: 8 }),
+      JSON.stringify({ type: 'step/reasoning', run: 'run-2', step: 0, text: '新词汇行思考', timestamp: T0 + 60_000, seq: 7 }),
+      JSON.stringify({ type: 'run-end', run: 'run-2', finish: 'completed', timestamp: T0 + 61_000, seq: 8 }),
     ].join('\n') + '\n';
     fs.writeFileSync(path.join(dir2, 'messages.jsonl'), rows2, 'utf-8');
     const out = run();

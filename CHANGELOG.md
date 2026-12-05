@@ -6,6 +6,28 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Changed（账本时刻键统一：timestamp ISO→epoch ms + 轨迹行 ts→timestamp，cr-1589）
+- 现场：账本行时刻词汇「三词两型」——`message`/`context` 行 `timestamp`（ISO 串）、轨迹行（step/* · inject · run-end · compaction*）`ts`（epoch ms）；全仓 27 处 `Date.parse` 往返，`sentAt`（ms）→ `toISOString()` → 读面再 parse。根因：三个时刻词由三个 CR 各自引入，没有「账本时刻词汇表」单源。
+- 修法：一词一型——账本行时刻唯一键 `timestamp: number`（epoch ms）。写面（壳入站/出站/终稿行、群自留言、user 桩、writer 缺省）直赋 ms；读面（fold 单源 / session-chain / doctor / 归档估算 / 会话索引 / 判定读面）删 `Date.parse` 往返直接比较；`orderKeyOf = deliveredAt ?? timestamp`（无效值哨兵退役）；wire `PSessionRecord.timestamp: number`，前端删 `typeof number` 防御分支；归一化边界 `msOf` 把缺时刻的早期裸行归 0。词汇表单源与裁决：`docs/design/session/ledger-time-key-unification-plan.md`（cr-1591）；ts 判定清单与不动项见 `cr/logs/cr-1589.md`。
+- 行为修正（执行中回归实锤）：`reconcileUndelivered` 止行判据前置到行龄门之前——时刻键统一后轨迹行也带 `timestamp`，门在前会让逆扫越过本代终稿、把上一代已消费入站行当死信重投。
+- 存量：ISO 串行经 `scripts/migrate-ledger-time-keys.mjs`（cr-1590）一次性迁移；会话指针索引 `records` 表的 ts 文本列退役（旧 schema 打开即弃重建——兼作迁移后字节偏移失效的重建触发）；第三方写面经 `deliverTimestampOf` 兜底 ISO 串一版（下一版删）。
+
+### Added（账本时刻键迁移脚本：migrate-ledger-time-keys，cr-1590）
+- `node scripts/migrate-ledger-time-keys.mjs [--root <数据根>] [--dry-run] [--backup <目录>] [--yes] [--verbose]`：扫 `agents/ · viewer/ · reception/` 下全部账本卷（messages.jsonl + archive/history_N.jsonl〔.gz〕），逐行变换 `appendedAt→deliveredAt` / 轨迹行 `ts→timestamp` / `timestamp` ISO→epoch ms（原位重写，行序键序不动，幂等）；dry-run 零写入、`--backup` 先拷贝、逐文件原子写 + 写后自检、非法 timestamp fail-loud（该文件不写、退出码 1）。自测 `packages/ac-ledger/tests/migrate-time-keys-script.test.ts`。重启换代后须再跑一遍收尾旧代进程写的行（幂等）。
+### Fixed（前端展示序 ≠ 落账序：排队信被抬到在途 run 终稿之前，cr-1588）
+- 现场：run 在途时用户再发一条（排队信），它按 cr-1345 在**消费点**落账（文件序在上一轮 run 收束之后），但 timestamp 继承发送时刻（cr-1485 时刻单源）——读面按 timestamp 排序，展示序成了 `[问一, 问二, 答一, 答二]`：答一看起来像在回答问二，LLM 回放的因果也反了。
+- 根因：行进账本时有两套序（发言时刻 / 落账序），权威因果序（append-only 文件序）跨域不可比（各域 seq 空间独立），此前投影只能用发言时刻近似——排队信是唯一让它失准的场景。
+- 根因：账本行有两个不容混的时刻——**发言时刻**（`timestamp`，继承信封 sentAt，cr-1485 双写对齐）与**进入会话的时刻**（落账位次）。过去只存前者，落账序靠 append-only 文件序表达，而文件序跨域（user 域 / agent 域两份文件）不可比，读面只能用发言时刻近似——排队信是唯一让两者分歧的行。
+- 修法：`LedgerRow.deliveredAt`（送达时刻，epoch ms）**只在「发言时刻早于进入因果流」的两处写点携带**（`ac-shell-conversation.deliverQueuedRow`——busy 排队信 run 收束后补落；steer 落空转投补落——cr-1591 补齐）；读面排序键 `deliveredAt ?? timestamp`（`orderKeyOf`：`foldUserReplay` / `foldSession` / `foldViewRecords` / `foldLlmReplay` / 前端 `toHistoryMessages` / `mergeHistoryPage` / `mergeTimeOrdered`）。**writer 不无差别打戳**——写入时刻 ≠ 语义位置（迁移/物化/恢复等事后补写若打 now 会整段排到时间线末尾，e2e 现场撞出）。跨域去重按消息键归集该键（两份副本只有接收方带）。
+- 键名收口（cr-1591）：送达时刻键定名 `deliveredAt`（初版键名描述的是被否掉的「写入时刻」概念——裁决见 `cr/logs/cr-1588.md`「命名裁决」）；排序键函数 `atOf` → `orderKeyOf`（返回排序键而非时刻，且与 `ac-inbound-row` 私有 `atOf` 同名异物）。
+- timestamp 仍是发言时刻（sentAt 单源不破，时间显示不变）；其余行恒缺席 deliveredAt → 回落 timestamp（行为逐字节不变，零迁移）。
+- 测试：`ac-ledger/view.test.ts` 新增 5 例（投影 / LLM 回放 / 存量回落 / 写面只随显式声明落键 / 跨域去重归集）、`ac-client-ui-conversation/turn-keyed-grouping` 新增 1 例、`ac-shell-conversation/service.test.ts` 新增 1 例（steer 落空转投行带 deliveredAt）；`ac-ledger/project.test.ts` 排序用例按新口径重写（原例锁定「排序键 = 时间戳」，拆为落账序 + 存量回落两例）。
+- 与 cr-1544 的关系：cr-1544 裁决「排队行按 sentAt 落在轮前、因果由 mergedCount 标注补回」——该标注只覆盖**合并消费**（N 条进一个 run）；链跑（排队信开新 run）无标注，视觉错位无补偿。本 CR 不改 timestamp（不破时刻单源），只把排序键换成落账时刻，排版即正确，标注仍保留。
+
+### Fixed（load_skill 同 run 多次加载重复注入，cr-1587）
+- 现场：同一 run 内先 `load_skill(a)`、再 `load_skill(b)`，第二步注入体是 `a+b` 全量重拼——a 的正文在上下文中出现两份（`before-step` 每步按 pending 集合全量拼接，未区分已注入者；durable 注入本就进工作数组、由后续步自然继承）。
+- 修法：pending 清单加 `__injected__` 记账，`before-step` 只拼本 run 新增技能；`injectDurable` 未被受理（无活跃 run）时不记账，下步重试、`after-run` 清账。回归：inject-dedup 新增「load a → 注入 a；再 load b → 只注入 b；无新增不再注入」用例（突变验证旧全量重拼下必红）。
+
 ### Removed（前端思维链显示/隐藏全局开关退役——IM 视图档取代，cr-1338）
 - 「思维链：显示中/已隐藏」全局 switch（头部 ThinkingIcon 按钮 + `uiStore.showThinking` + localStorage `agentchat.showThinking`）整链删除：IM 视图档（cr-1326 dual-view）已覆盖同需求（投递事实流视角），第二套控制源退役。渲染消费点同步简化：TurnDisplayItem 删 `hiddenChainMode` 专属分支与 `visibleSteps` 门控（链体恒按 meaningfulSteps 渲染）；AssistantMessage 删 `thinkingVisible` 门控（思考区恒按内容在场渲染）；头部类名 `thinking-switch` 让位 `view-switch`（视图档开关独占样式族）。ThinkingIcon 组件文件保留（icons.ts `chain` 名内部消费），kit 独立导出面撤销。
 - 测试：ui-store.test.ts 删 showThinking 持久化用例（键已废）。文档：dual-view-session-plan.md §六、webui-standard-controls.md §2.1、webui-style.md icons 节同步。

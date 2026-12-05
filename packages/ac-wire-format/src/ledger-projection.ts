@@ -86,7 +86,7 @@ function toolResultFrame(meta: ProjectionMeta, row: Record<string, unknown>): Pr
       ...(row.subcall === true ? { subcall: true } : {}),
       ...(str(row.name) !== undefined ? { name: str(row.name) } : {}),
       ...(str(row.arguments) !== undefined ? { arguments: str(row.arguments) } : {}),
-      ...(num(row.ts) !== undefined ? { ts: num(row.ts) } : {}),
+      ...(num(row.timestamp) !== undefined ? { ts: num(row.timestamp) } : {}),
     }],
   };
 }
@@ -111,7 +111,7 @@ function runSettledFrame(meta: ProjectionMeta, rows: Array<Record<string, unknow
       ...(end.usage !== undefined ? { usage: end.usage } : {}),
       ...(str(end.model) !== undefined ? { model: str(end.model) } : {}),
       ...(num(end.runMs) !== undefined ? { runMs: num(end.runMs) } : {}),
-      ...(num(end.ts) !== undefined ? { ts: num(end.ts) } : {}),
+      ...(num(end.timestamp) !== undefined ? { ts: num(end.timestamp) } : {}),
     }],
   };
 }

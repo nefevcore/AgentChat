@@ -17,25 +17,25 @@ function fullRunBatches(): Array<Array<Record<string, unknown>>> {
   return [
     // 步 0：reasoning + 工具调用（工具先行步）
     [
-      { type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', ts: 1, seq: next() },
-      { type: 'step/tool-call', run: 'r1', step: 0, stepId: 'r1:0', toolCallId: 'c1', name: 'hello', arguments: '{}', ts: 1, seq: next(), elapsedMs: 800, usage: { prompt: 10 } },
+      { type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', timestamp: 1, seq: next() },
+      { type: 'step/tool-call', run: 'r1', step: 0, stepId: 'r1:0', toolCallId: 'c1', name: 'hello', arguments: '{}', timestamp: 1, seq: next(), elapsedMs: 800, usage: { prompt: 10 } },
     ],
     // 工具结果（独立落账切片——tool/after-execute 时机）
     [
-      { type: 'step/tool-call-result', run: 'r1', toolCallId: 'c1', result: { ok: true, output: '输出' }, durationMs: 30, ts: 2, seq: next() },
+      { type: 'step/tool-call-result', run: 'r1', toolCallId: 'c1', result: { ok: true, output: '输出' }, durationMs: 30, timestamp: 2, seq: next() },
     ],
     // 步 1：正文先行步（cr-946 相位序）
     [
-      { type: 'step/content', run: 'r1', step: 1, stepId: 'r1:1', text: '最终', ts: 3, seq: next() },
+      { type: 'step/content', run: 'r1', step: 1, stepId: 'r1:1', text: '最终', timestamp: 3, seq: next() },
     ],
     // 注入行（不投影——但保持行序参与对拍）
     [
-      { type: 'inject', run: 'r1', content: '插话', ts: 4, seq: next() },
+      { type: 'inject', run: 'r1', content: '插话', timestamp: 4, seq: next() },
     ],
     // 收束切片：终稿 + run-end
     [
       { type: 'message', role: 'agent', content: '最终+输出', run: 'r1', seq: next() },
-      { type: 'run-end', run: 'r1', finish: 'completed', runMs: 5000, ts: 5, seq: next() },
+      { type: 'run-end', run: 'r1', finish: 'completed', runMs: 5000, timestamp: 5, seq: next() },
     ],
   ];
 }
@@ -63,7 +63,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
   it('run/settled：text 取同批终稿 message 行；completed→stop；error 载 errorMessage→error', () => {
     const ok = projectLedgerAppend(meta, [
       { type: 'message', role: 'agent', content: '终稿', run: 'r1', seq: 8 },
-      { type: 'run-end', run: 'r1', finish: 'completed', runMs: 42, ts: 1, seq: 9 },
+      { type: 'run-end', run: 'r1', finish: 'completed', runMs: 42, timestamp: 1, seq: 9 },
     ]);
     expect(ok).toHaveLength(1);
     expect(ok[0]!.type).toBe(RUN_SETTLED_FRAME);
@@ -71,15 +71,15 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     const err = projectLedgerAppend(meta, [
       { type: 'message', role: 'agent', content: '', run: 'r1', seq: 10 },
       { type: 'context', role: 'context', source: 'error', content: '超时', run: 'r1', seq: 11 },
-      { type: 'run-end', run: 'r1', finish: 'error', errorMessage: '连接超时', ts: 2, seq: 12 },
+      { type: 'run-end', run: 'r1', finish: 'error', errorMessage: '连接超时', timestamp: 2, seq: 12 },
     ]);
     expect(err[0]!.args[0]).toMatchObject({ finish: 'error', text: '', error: '连接超时' });
   });
 
   it('step/journaled：rows 原样直通 + 步末计量挂末行（聚合归前端）', () => {
     const rows = [
-      { type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 900, ts: 1, seq: 1 },
-      { type: 'step/content', run: 'r1', step: 0, stepId: 'r1:0', text: '正文', ts: 1, seq: 2, aborted: true, elapsedMs: 1500 },
+      { type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 900, timestamp: 1, seq: 1 },
+      { type: 'step/content', run: 'r1', step: 0, stepId: 'r1:0', text: '正文', timestamp: 1, seq: 2, aborted: true, elapsedMs: 1500 },
     ];
     const out = projectLedgerAppend(meta, rows);
     expect(out).toHaveLength(1);

@@ -56,16 +56,17 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     client.destroy();
     // 账本落地（cr-973：viewer 物化退役——入站 user 行 + agent 自著终稿行
     // 都落 agent 域）。入站行壳侧已落（上方 ipc 直投，同键重落被投影去重）；
-    // 终稿行时间戳取壳侧两问之间/其后（投影按 ts 排序——先问后答的事实序）
-    const ts = (offsetMs: number): string => new Date(Date.now() + offsetMs).toISOString();
-    const midTs = (a: string, b: string): string => new Date((Date.parse(a) + Date.parse(b)) / 2).toISOString();
+    // 终稿行时刻取壳侧两问之间/其后（投影按行时刻排序——先问后答的事实序）
+    const ts = (offsetMs: number): number => Date.now() + offsetMs;
+    const midTs = (a: number, b: number): number => (a + b) / 2;
     const { readLedger } = await import('ac-ledger');
     const landed = readLedger(sessionDir(ROOT, 'alpha', 'u-e2e-a')).rows;
     const t1 = landed.find((r) => r.requestId === 'rq-a1')?.timestamp ?? ts(1_000);
     const t2 = landed.find((r) => r.requestId === 'rq-a2')?.timestamp ?? ts(3_000);
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', 'u-e2e-a'), { participants: ['alpha', 'user'], kind: 'user' });
+    const mid = midTs(t1, t2);
     await w.deliver({ role: 'agent', content: '第一问', agent_id: 'user', requestId: 'rq-a1', uuid: 'u-e2e-a', timestamp: t1 });
-    await w.deliver({ role: 'agent', content: '[alpha 回复 第一问]', agent_id: 'alpha', requestId: 'rr-1', uuid: 'u-e2e-a', run: 'run-1', timestamp: midTs(t1, t2) });
+    await w.deliver({ role: 'agent', content: '[alpha 回复 第一问]', agent_id: 'alpha', requestId: 'rr-1', uuid: 'u-e2e-a', run: 'run-1', timestamp: mid });
     await w.deliver({ role: 'agent', content: '第二问', agent_id: 'user', requestId: 'rq-a2', uuid: 'u-e2e-a', timestamp: t2 });
     await w.deliver({ role: 'agent', content: '[alpha 回复 第二问]', agent_id: 'alpha', requestId: 'rr-2', uuid: 'u-e2e-a', run: 'run-2', timestamp: ts(4_000) });
     // webui 读面——终稿层读时投影（projectUserReplay，cr-973 唯一读面）
@@ -98,7 +99,9 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     const replay = projectUserReplay(ROOT, 'u-e2e-b');
     // toEqual 全等：timestamp（cr-716）/ requestId（cr-739）/ seq（B1 行级
     // seq 持久化）是 replay 行合法字段，期望补齐；messageId（cr-1286 升格
-    // 透出）经 cr-1344 并源 foldUserReplay 后随行（两实现走散面收口）
+    // 透出）经 cr-1344 并源 foldUserReplay 后随行（两实现走散面收口）。
+    // cr-1588：deliveredAt 只在送达点（排队信消费点补落 / steer 落空转投）
+    // 携带——本行是常规落账，恒缺席
     expect(replay[0]).toEqual({
       role: 'peer', agentId: 'beta', content: '流式终稿', run: 'st-1',
       requestId: 'rr-b1',
@@ -106,7 +109,7 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
       seq: replay[0].seq,
       timestamp: replay[0].timestamp,
     });
-    expect(typeof replay[0].timestamp).toBe('string');
+    expect(typeof replay[0].timestamp).toBe('number');
     // 壳死即丢：关 ipc → emitStream 返回 false（无订阅连接 = 丢弃）
     tap.close();
     await boot.close();

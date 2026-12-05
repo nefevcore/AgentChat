@@ -61,8 +61,8 @@ describe('session/tokens（宿主聚合）', () => {
   it('回放估算 + journal 计量 cache 面 + 预算分母（缺省 1M / settings.archive 覆盖）', async () => {
     const root = tmpRoot('tokens');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
-      { role: 'agent', agent_id: 'a1', content: '在的', message_id: 'm2', timestamp: '2026-10-22T01:00:01Z' },
+      { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
+      { role: 'agent', agent_id: 'a1', content: '在的', message_id: 'm2', timestamp: Date.parse('2026-10-22T01:00:01Z') },
     ]);
     writeJournal(root, 'a1', 'c1', [
       { type: 'journal-settled', run: 'r1', finish: 'ok', usage: { prompt: 100, completion: 10, promptAccumulated: 300, steps: 2, cacheHit: 50, cacheMiss: 20 } },
@@ -106,18 +106,18 @@ describe('session/tokens（宿主聚合）', () => {
   it('轨迹展开计入（cr-714）：物化段行 steps 轨迹按注入形状估算——工具型会话不再低估', async () => {
     const root = tmpRoot('tokens-traj');
     writeSession(root, 'a1', 't1', [
-      { role: 'agent', agent_id: 'user', content: '查', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: '查', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     // agent 域：物化段行（steps 轨迹——工具调用/结果大头）+ 终稿行
     const agentDir = path.join(root, 'agents', 'a1', 'sessions', 't1');
     fs.writeFileSync(path.join(agentDir, 'messages.jsonl'), [
-      JSON.stringify({ role: 'agent', agent_id: 'user', content: '查', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z', requestId: 'q1' }),
+      JSON.stringify({ role: 'agent', agent_id: 'user', content: '查', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z'), requestId: 'q1' }),
       JSON.stringify({
         role: 'agent', agent_id: 'a1', content: '', message_id: 'seg-r1-0', run: 'r1', source: 'segment',
-        timestamp: '2026-10-22T01:00:02Z',
+        timestamp: Date.parse('2026-10-22T01:00:02Z'),
         steps: [{ content: '', toolCalls: [{ id: 'c1', name: 'read', arguments: '{"file_path":"a.ts"}', result: { ok: true, output: '文件内容' } }] }],
       }),
-      JSON.stringify({ role: 'agent', agent_id: 'a1', content: '结果', message_id: 'm2', run: 'r1', source: 'run:r1', timestamp: '2026-10-22T01:00:03Z' }),
+      JSON.stringify({ role: 'agent', agent_id: 'a1', content: '结果', message_id: 'm2', run: 'r1', source: 'run:r1', timestamp: Date.parse('2026-10-22T01:00:03Z') }),
     ].join('\n') + '\n', 'utf-8');
     try {
       const { web, handlers } = collect();
@@ -136,11 +136,11 @@ describe('session/tokens（宿主聚合）', () => {
     // 现场形态（01a1fd60）：旧代 user 行 + 旧代技能注入行 + digest 行 + compaction 事件
     const digestText = '# 会话总结（归档整理版）';
     writeSession(root, 'a1', 'c9', [
-      { role: 'agent', agent_id: 'user', content: '旧代消息（很长——足以让旧代读数显著大于新代）' + 'x'.repeat(4000), message_id: 'm1', timestamp: '2026-11-21T12:00:00Z', seq: 10 },
-      { role: 'context', source: 'skill', content: '<skill_content name="old">\n' + 'y'.repeat(4000) + '\n</skill_content>', agent_id: 'a1', timestamp: '2026-11-21T12:00:01Z', seq: 11 },
-      { role: 'context', source: 'archive-summary', content: digestText, agent_id: 'a1', label: '归档总结', timestamp: '2026-11-21T13:01:24Z', seq: 12 },
-      { type: 'compaction', run: 'r-arch', boundarySeq: 11, ts: Date.parse('2026-11-21T13:01:25Z') },
-      { role: 'agent', agent_id: 'user', content: '新代消息', message_id: 'm2', timestamp: '2026-11-21T13:02:00Z', seq: 13 },
+      { role: 'agent', agent_id: 'user', content: '旧代消息（很长——足以让旧代读数显著大于新代）' + 'x'.repeat(4000), message_id: 'm1', timestamp: Date.parse('2026-11-21T12:00:00Z'), seq: 10 },
+      { role: 'context', source: 'skill', content: '<skill_content name="old">\n' + 'y'.repeat(4000) + '\n</skill_content>', agent_id: 'a1', timestamp: Date.parse('2026-11-21T12:00:01Z'), seq: 11 },
+      { role: 'context', source: 'archive-summary', content: digestText, agent_id: 'a1', label: '归档总结', timestamp: Date.parse('2026-11-21T13:01:24Z'), seq: 12 },
+      { type: 'compaction', run: 'r-arch', boundarySeq: 11, timestamp: Date.parse('2026-11-21T13:01:25Z') },
+      { role: 'agent', agent_id: 'user', content: '新代消息', message_id: 'm2', timestamp: Date.parse('2026-11-21T13:02:00Z'), seq: 13 },
     ]);
     try {
       const { web, handlers } = collect();
@@ -158,7 +158,7 @@ describe('session/tokens（宿主聚合）', () => {
   it('cr-1194：P+delta 载荷——lastRunPrompt 有效时组装 pdelta；P=0 / 锚面缺席 / 跨代时不出场', async () => {
     const root = tmpRoot('tokens-pdelta');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     writeJournal(root, 'a1', 'c1', [
       { type: 'journal-settled', run: 'r1', finish: 'ok', usage: { prompt: 1200, completion: 10, promptAccumulated: 300, steps: 2 } },
@@ -186,7 +186,7 @@ describe('session/tokens（宿主聚合）', () => {
       expect('pdelta' in out2).toBe(false);
       // P=0（无计量会话——journal 无 settled 行）→ 不出场
       writeSession(root, 'a1', 'no-meter', [
-        { role: 'agent', agent_id: 'user', content: '没跑过 run', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+        { role: 'agent', agent_id: 'user', content: '没跑过 run', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
       ]);
       const ctxNoP = { get: (k: string) => (k === 'sessionIndex'
         ? { activeContextTokens: () => 50, pdeltaAnchorOf: () => ({ anchorTs: 1, estSince: 37 }) }
@@ -251,11 +251,11 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   it('会话扫描（messageCount/size——SQL 单源）+ 活壳 run-state 合并 + digest 短路', async () => {
     const root = tmpRoot('snap');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '问题', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
-      { role: 'agent', agent_id: 'a1', content: '长回答'.repeat(50), message_id: 'm2', timestamp: '2026-10-22T01:00:01Z' },
+      { role: 'agent', agent_id: 'user', content: '问题', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
+      { role: 'agent', agent_id: 'a1', content: '长回答'.repeat(50), message_id: 'm2', timestamp: Date.parse('2026-10-22T01:00:01Z') },
     ]);
     writeSession(root, 'a2', 'c2', [
-      { role: 'agent', agent_id: 'user', content: 'hi', message_id: 'm3', timestamp: '2026-10-22T02:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'hi', message_id: 'm3', timestamp: Date.parse('2026-10-22T02:00:00Z') },
     ]);
     try {
       const { web, handlers } = collect();
@@ -285,7 +285,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
 
       // 账本变化 → digest 变、重新展开
       fs.appendFileSync(path.join(root, 'agents', 'a2', 'sessions', 'c2', 'messages.jsonl'),
-        JSON.stringify({ role: 'agent', agent_id: 'a2', content: 'x', message_id: 'm4', timestamp: '2026-10-22T03:00:00Z' }) + '\n', 'utf-8');
+        JSON.stringify({ role: 'agent', agent_id: 'a2', content: 'x', message_id: 'm4', timestamp: Date.parse('2026-10-22T03:00:00Z') }) + '\n', 'utf-8');
       const third = await handlers.get('runs/snapshot')!({ digest: snap.digest }) as Record<string, unknown>;
       expect(third.unchanged).toBeUndefined();
       expect((third.conversations as Array<Record<string, unknown>>).find((c) => c.conversationId === 'c2')!.messageCount).toBe(0);
@@ -297,7 +297,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   it('观测失败（cr-802）：全部壳探测失败 → unchanged 轻载荷（running 不清空）；恢复后正常步进', async () => {
     const root = tmpRoot('snap-observe-fail');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     // 可切换观测态的 port：fail=true 时全部 run-state 帧抛错（模拟 manage 探针
     // 超时 / 慢帧挤兑——「偶发光环消失」的宿主侧源）
@@ -340,7 +340,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   it('runningOf（cr-824 批二）：pollerSnapshot 在场 → 读镜像不走 run-state 帧；缺席 → 现探退路', async () => {
     const root = tmpRoot('snap-poller');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     // 现探 port 若被走到即抛（证明镜像优先、零现探）
     const port: ShellAdminPort = {
@@ -374,7 +374,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   it('群面（cr-579）：groups/<gid>/group.json 扫描 → 主线同形载荷 + 入指纹（成员变更 digest 变）', async () => {
     const root = tmpRoot('snap-groups');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     const gdir = path.join(root, 'groups', 'g1');
     fs.mkdirSync(gdir, { recursive: true });
@@ -399,10 +399,10 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   it('多 run 壳（cr-746 per-门）：run-state runs 数组逐条入活跃集；旧单 run 形状兼容', async () => {
     const root = tmpRoot('snap-multirun');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: 'q1', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'q1', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     writeSession(root, 'a1', 'c2', [
-      { role: 'agent', agent_id: 'user', content: 'q2', message_id: 'm2', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'q2', message_id: 'm2', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     try {
       const { web, handlers } = collect();
@@ -433,7 +433,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   it('编排面缺席 = 空活跃集（会话扫描照常）', async () => {
     const root = tmpRoot('snap-noport');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     try {
       const { web, handlers } = collect();
@@ -453,9 +453,9 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
     const root = tmpRoot('roster-auth-cold');
     // 账本形态：发言行之后还有 v2 事件行（run-end 晚于终稿——真实数据常态）
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: '2026-11-16T00:00:00Z' },
-      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: '2026-11-16T00:00:01Z' },
-      { type: 'run-end', run: 'r1', finish: 'completed', ts: 1794800000000 },
+      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-16T00:00:00Z') },
+      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: Date.parse('2026-11-16T00:00:01Z') },
+      { type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1794800000000 },
     ]);
     // 假 sessionIndex：走真 SessionIndex（SQLite 真账面——不 mock SQL 语义）。
     const { SessionIndex } = await import('ac-session-index/src/core.ts');
@@ -490,14 +490,14 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
     const root = tmpRoot('roster-auth-warm');
     // 账本形态：发言行之后还有 v2 事件行（run-end 晚于终稿——真实数据常态）
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: '2026-11-16T00:00:00Z' },
-      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: '2026-11-16T00:00:01Z' },
-      { type: 'run-end', run: 'r1', finish: 'completed', ts: 1794800000000 },
+      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-16T00:00:00Z') },
+      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: Date.parse('2026-11-16T00:00:01Z') },
+      { type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1794800000000 },
     ]);
     // 用户末发言形态：入站行账本原形 = role:'agent' + agent_id:'user'（归一在投影层）
     writeSession(root, 'a2', 'c2', [
-      { role: 'agent', agent_id: 'a2', content: '早', message_id: 'n1', timestamp: '2026-11-16T01:00:00Z' },
-      { role: 'agent', agent_id: 'user', content: '收到', message_id: 'n2', timestamp: '2026-11-16T01:00:05Z' },
+      { role: 'agent', agent_id: 'a2', content: '早', message_id: 'n1', timestamp: Date.parse('2026-11-16T01:00:00Z') },
+      { role: 'agent', agent_id: 'user', content: '收到', message_id: 'n2', timestamp: Date.parse('2026-11-16T01:00:05Z') },
     ]);
     const { SessionIndex } = await import('ac-session-index/src/core.ts');
     const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
@@ -533,7 +533,7 @@ describe('runs/snapshot single-flight（cr-980 #1）', () => {
   it('并发调用共享同一趟（慢活跃集探测只发生一次），digest 各自对账', async () => {
     const root = tmpRoot('flight');
     writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: '2026-11-10T00:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-10T00:00:00Z') },
     ]);
     try {
       const { web, handlers } = collect();

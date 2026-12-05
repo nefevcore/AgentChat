@@ -105,12 +105,12 @@ describe('mergeHistory 首屏终稿行归并（cr-671；P3-1 cr-1281）', () => 
     feed.setRaw(dialogId, live);
 
     const incoming: any[] = [
-      { id: 'hist-u0', role: 'agent', agent_id: 'user', content: '更早的一句', persistedMsgId: 'send-0', timestamp: new Date(T_OLD).toISOString() },
+      { id: 'hist-u0', role: 'agent', agent_id: 'user', content: '更早的一句', persistedMsgId: 'send-0', timestamp: T_OLD },
       // 上一轮同文终稿（跨轮同文）：P3-1 起内容等值兜底退役——键控/锚推论
       // 不触及（异锚、无键），保留（内容猜测层积的误删风险面随之消失）
-      { id: 'reply-old', role: 'agent', agent_id: AGENT, content: FINAL2, persistedMsgId: 'reply-old', timestamp: new Date(T_OLD + 5000).toISOString() },
-      { id: 'hist-u1', role: 'agent', agent_id: 'user', content: '再发一次', persistedMsgId: 'send-1', timestamp: new Date(T0).toISOString() },
-      { id: 'reply-1-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: FINAL2, persistedMsgId: 'reply-1', timestamp: new Date(T0 + 1000).toISOString() },
+      { id: 'reply-old', role: 'agent', agent_id: AGENT, content: FINAL2, persistedMsgId: 'reply-old', timestamp: T_OLD + 5000 },
+      { id: 'hist-u1', role: 'agent', agent_id: 'user', content: '再发一次', persistedMsgId: 'send-1', timestamp: T0 },
+      { id: 'reply-1-s0', role: 'agent', agent_id: AGENT, stepId: 'run1:0', thinking: '思', content: FINAL2, persistedMsgId: 'reply-1', timestamp: T0 + 1000 },
     ];
     feed.mergeHistory(dialogId, incoming, true);
 

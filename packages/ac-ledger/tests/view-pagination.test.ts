@@ -52,11 +52,11 @@ describe('foldSessionCached：指纹命中复用、文件变化失效', () => {
   it('同数据根同会话：指纹不变 → 同引用；追加行 → 新 fold', async () => {
     const conv = 'cache-1';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-    await w.deliver({ role: 'agent', content: '一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: '2026-12-01T10:00:00.000Z' });
+    await w.deliver({ role: 'agent', content: '一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:00.000Z') });
     const f1 = foldSessionCached(ROOT, conv);
     expect(foldSessionCached(ROOT, conv)).toBe(f1); // 命中同引用
     expect(assembleSessionView(ROOT, conv).length).toBe(1);
-    await w.deliver({ role: 'agent', content: '二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: '2026-12-01T10:00:01.000Z' });
+    await w.deliver({ role: 'agent', content: '二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:01.000Z') });
     const f2 = foldSessionCached(ROOT, conv);
     expect(f2).not.toBe(f1); // 失效重算
     expect(f2.speech.length).toBe(2);
@@ -99,13 +99,13 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     const conv = 'sum-final';
     const FINAL = '终'.repeat(2000); // > contentChars
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: '2026-12-01T10:00:00.000Z' });
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:00.000Z') });
     // 两步：步 0 带长口述 + 工具调用；步 1 = 末步 = 终稿正文
     await w.appendEvents([
-      { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '中途'.repeat(500), ts: 1 },
-      { type: 'step/tool-call', run: 'run-1', step: 0, toolCallId: 'tc-1', name: 'pwsh', arguments: '{}', ts: 2 },
-      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc-1', result: { ok: true, output: 'ok' }, ts: 3 },
-      { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: FINAL, ts: 4 },
+      { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '中途'.repeat(500), timestamp: 1 },
+      { type: 'step/tool-call', run: 'run-1', step: 0, toolCallId: 'tc-1', name: 'pwsh', arguments: '{}', timestamp: 2 },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc-1', result: { ok: true, output: 'ok' }, timestamp: 3 },
+      { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: FINAL, timestamp: 4 },
     ]);
     await w.settle({ role: 'agent', content: FINAL, agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
     const sum = assembleSessionView(ROOT, conv, { steps: 'summary' }).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!;
@@ -143,8 +143,8 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
   it('steps:summary 投影：带 steps 行打 stepsSummary 标记；全量档无标记', async () => {
     const conv = 'sum-1';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: '2026-12-01T10:00:00.000Z' });
-    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, stepId: 'run-1:0', text: LONG, ts: 1 }, { type: 'step/content', run: 'run-1', step: 0, text: '答', ts: 2 }]);
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:00.000Z') });
+    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, stepId: 'run-1:0', text: LONG, timestamp: 1 }, { type: 'step/content', run: 'run-1', step: 0, text: '答', timestamp: 2 }]);
     await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
     const full = assembleSessionView(ROOT, conv);
     const sum = assembleSessionView(ROOT, conv, { steps: 'summary' });
@@ -159,7 +159,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
   it('runStepsOf：按 run 取全量步（与全量视图行 steps 深等）；未知 run → null', async () => {
     const conv = 'sum-2';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
-    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, text: LONG, ts: 1 }, { type: 'step/content', run: 'run-1', step: 0, text: '答', ts: 2 }]);
+    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, text: LONG, timestamp: 1 }, { type: 'step/content', run: 'run-1', step: 0, text: '答', timestamp: 2 }]);
     await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
     const fromView = assembleSessionView(ROOT, conv).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!.steps!;
     const lazy = runStepsOf(ROOT, conv, 'run-1');
@@ -173,9 +173,9 @@ describe('cr-1512 归档段读面：展示口径并入、回放口径不并入�
     const conv = 'arch-1';
     const dir = sessionDir(ROOT, 'alpha', conv);
     const w = new LedgerWriter(dir, { participants: ['alpha', 'user'], kind: 'user' });
-    const ts = (s: number) => new Date(Date.parse('2026-12-01T10:00:00.000Z') + s * 1000).toISOString();
+    const ts = (s: number) => Date.parse('2026-12-01T10:00:00.000Z') + s * 1000;
     await w.deliver({ role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: ts(0) });
-    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, text: '想一', ts: Date.parse(ts(1)) }, { type: 'step/content', run: 'run-1', step: 0, text: '答一', ts: Date.parse(ts(1)) }, { type: 'run-end', run: 'run-1', finish: 'completed', ts: Date.parse(ts(2)) }]);
+    await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, text: '想一', timestamp: ts(1) }, { type: 'step/content', run: 'run-1', step: 0, text: '答一', timestamp: ts(1) }, { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: ts(2) }]);
     await w.deliver({ role: 'agent', content: '答一', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1', timestamp: ts(2) });
     await w.deliver({ role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: ts(10) });
     await w.deliver({ role: 'agent', content: '答二', agent_id: 'alpha', requestId: 'a2', uuid: conv, run: 'run-2', timestamp: ts(11) });
@@ -203,15 +203,15 @@ describe('cr-1512 归档段读面：展示口径并入、回放口径不并入�
     const conv = 'arch-2';
     const dir = sessionDir(ROOT, 'alpha', conv);
     const w = new LedgerWriter(dir, { participants: ['alpha', 'user'], kind: 'user' });
-    await w.deliver({ role: 'agent', content: '一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: '2026-12-01T10:00:00.000Z' });
-    await w.deliver({ role: 'agent', content: '二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: '2026-12-01T10:00:01.000Z' });
+    await w.deliver({ role: 'agent', content: '一', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:00.000Z') });
+    await w.deliver({ role: 'agent', content: '二', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:01.000Z') });
     clearFoldCache();
     const f1 = foldSessionCached(ROOT, conv);
     expect(foldSessionCached(ROOT, conv)).toBe(f1);
     const fp1 = conversationFingerprint(ROOT, conv);
     // 直接落一个明文归档段（模拟回收）——主日志不动，仅段文件新增
     fs.mkdirSync(path.join(dir, 'archive'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'archive', 'history_1.jsonl'), JSON.stringify({ type: 'message', role: 'agent', agent_id: 'user', content: '零', message_id: 'q0', timestamp: '2026-12-01T09:59:00.000Z', seq: 1 }) + '\n');
+    fs.writeFileSync(path.join(dir, 'archive', 'history_1.jsonl'), JSON.stringify({ type: 'message', role: 'agent', agent_id: 'user', content: '零', message_id: 'q0', timestamp: Date.parse('2026-12-01T09:59:00.000Z'), seq: 1 }) + '\n');
     expect(conversationFingerprint(ROOT, conv)).not.toBe(fp1);
     const f2 = foldSessionCached(ROOT, conv);
     expect(f2).not.toBe(f1);

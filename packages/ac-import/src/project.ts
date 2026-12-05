@@ -9,7 +9,7 @@
 //   · 未收束 run：部分行物化为中断收束段行（旧 recoverJournal 投影语义）；
 //   · envelope 字段缺席补 null（additive 可空——R-10 恒等门语义）。
 // ============================================================
-import type { LegacyRow, LegacyRunSettled, LegacyJournalRow } from './legacy.ts';
+import { legacyMsOf, type LegacyRow, type LegacyRunSettled, type LegacyJournalRow } from './legacy.ts';
 import type { LedgerRow, LedgerHeader, JournalStep, JournalInject, JournalSettled } from 'ac-ledger';
 
 /** 投影上下文（agentId = 归属 agent——pairKey 尾段或 singles 的 preset） */
@@ -99,7 +99,7 @@ export function projectSession(
       role: actor.role,
       content: lr.content,
       message_id: lr.message_id,
-      timestamp: lr.timestamp,
+      timestamp: legacyMsOf(lr.timestamp),
       agent_id: actor.agent_id,
       // envelope 字段缺席即无（additive 可空——缺席优于 null，行内零噪声）
       ...(lr.requestId !== undefined ? { requestId: lr.requestId } : {}),
@@ -158,7 +158,7 @@ export function projectSession(
       role: 'agent',
       content,
       message_id: typeof p.message_id === 'string' ? p.message_id : 'mig-' + ctx.uuid + '-' + out.rows.length,
-      timestamp: typeof p.timestamp === 'string' ? p.timestamp : new Date().toISOString(),
+      timestamp: typeof p.timestamp === 'string' ? legacyMsOf(p.timestamp) : Date.now(),
       agent_id: ctx.agentId,
       uuid: ctx.uuid,
       run: p.run,
@@ -174,7 +174,7 @@ export function projectSubcalls(subcalls: LegacyRow[], ctx: ProjectContext): Led
     role: 'context',
     content: r.content,
     message_id: r.message_id,
-    timestamp: r.timestamp,
+    timestamp: legacyMsOf(r.timestamp),
     agent_id: r.agent_id ?? ctx.agentId,
     uuid: ctx.uuid,
     source: 'subcall',

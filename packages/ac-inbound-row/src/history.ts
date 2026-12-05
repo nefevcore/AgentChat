@@ -161,12 +161,9 @@ export function readConversationFile(dir: string): ConversationFile {
   return { dir, rows, truncated };
 }
 
+/** 行时刻（账本行 timestamp = epoch ms，cr-1589）→ 判定读面 ISO 文本 */
 function atOf(row: RawRow): string | undefined {
-  if (typeof row.ts === 'number' && Number.isFinite(row.ts) && row.ts > 0) return new Date(row.ts).toISOString();
-  if (typeof row.timestamp === 'string' && row.timestamp !== '') {
-    const t = Date.parse(row.timestamp);
-    if (Number.isFinite(t)) return new Date(t).toISOString();
-  }
+  if (typeof row.timestamp === 'number' && Number.isFinite(row.timestamp) && row.timestamp > 0) return new Date(row.timestamp).toISOString();
   return undefined;
 }
 

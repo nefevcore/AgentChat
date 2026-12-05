@@ -50,7 +50,7 @@ describe('刷新回放：context 行 → 注入卡（真序位 + label 直出）
   const rows = [
     {
       role: 'assistant', content: '', agent_id: 'a', message_id: 'reply-1', run: 'run-1',
-      timestamp: new Date(5000).toISOString(),
+      timestamp: 5000,
       steps: [
         { content: '', reasoning: '思考', ts: 1000 },
         { content: '', reasoning: '思考', ts: 2000 },
@@ -60,7 +60,7 @@ describe('刷新回放：context 行 → 注入卡（真序位 + label 直出）
     {
       role: 'context', content: '[系统通知] 你此前发起的提问已收到用户回答：…', label: '已收到用户回答',
       source: 'durable-interaction', agent_id: 'a', message_id: 'inj-1',
-      timestamp: new Date(3000).toISOString(),
+      timestamp: 3000,
     },
   ];
 
