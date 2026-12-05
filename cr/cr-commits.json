@@ -1,6 +1,6 @@
 {
- "scannedHead": "df47e2bd929af1b0a8686be6f207b4169d71cae3",
- "generatedAt": "2026-12-05T09:54:18.669Z",
+ "scannedHead": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
+ "generatedAt": "2026-12-05T11:57:04.855Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9077,6 +9077,11 @@
     "sha": "78b47d0347fe180042f064925cbca26825e19440",
     "date": "2026-12-05",
     "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   },
+   {
+    "sha": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
+    "date": "2026-12-05",
+    "subject": "feat(inbound,timer,host-rows): 任务账 B3/B6/B4/B8（cr-1601 / cr-1602 / cr-1603 / cr-1604）——强度 Gate · 线程键直通 · 看护三级 · timer 投判定会话"
    }
   ],
   "1602": [
@@ -9084,6 +9089,25 @@
     "sha": "78b47d0347fe180042f064925cbca26825e19440",
     "date": "2026-12-05",
     "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   },
+   {
+    "sha": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
+    "date": "2026-12-05",
+    "subject": "feat(inbound,timer,host-rows): 任务账 B3/B6/B4/B8（cr-1601 / cr-1602 / cr-1603 / cr-1604）——强度 Gate · 线程键直通 · 看护三级 · timer 投判定会话"
+   }
+  ],
+  "1603": [
+   {
+    "sha": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
+    "date": "2026-12-05",
+    "subject": "feat(inbound,timer,host-rows): 任务账 B3/B6/B4/B8（cr-1601 / cr-1602 / cr-1603 / cr-1604）——强度 Gate · 线程键直通 · 看护三级 · timer 投判定会话"
+   }
+  ],
+  "1604": [
+   {
+    "sha": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
+    "date": "2026-12-05",
+    "subject": "feat(inbound,timer,host-rows): 任务账 B3/B6/B4/B8（cr-1601 / cr-1602 / cr-1603 / cr-1604）——强度 Gate · 线程键直通 · 看护三级 · timer 投判定会话"
    }
   ],
   "1605": [
@@ -9113,6 +9137,11 @@
     "sha": "7366655257c6cdc9731cb4ef4b603af6773c0bff",
     "date": "2026-12-05",
     "subject": "test(shell,host-webui): cr-1606 任务账 G7——执行面边界补测试（worker runMeta 不含 inboundRequestId）"
+   },
+   {
+    "sha": "230e43528259439b7a4997ca700dc8a5c066fc9f",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1606）"
    }
   ]
  }
