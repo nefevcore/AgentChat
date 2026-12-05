@@ -1618,4 +1618,5 @@
 - 【cr-1597 2026-12-05 dispatch→会话链契约落地批（cr-1596 §六）：dispatchNew origin 改 agent:<receptionAgentId> + 登记载荷增 channel:<channelId>@<openid>；session.register 持久化 channel；SingleMeta 增字段 + identityFieldsOf 保全；C1 收紧（dispatch 投递前 conversationId 显式在场）】
 - 【cr-1598 2026-12-05 任务账 B0：新建 ac-ticket-core 纯库（零 cordis 依赖）——Ticket / TicketTable 事件面（register 铸新·续投 / observe / 帧绑定·结算 / interaction / reconcile / settle / cancel）+ 五态结算单点 + forScope 投影 / chainPending 派生 + toJSON·fromJSON，单测对齐 superagent-tickets-plan §六 B0 行】
 - 【cr-1599 2026-12-05 任务账 B1——inbound 行装配账：TicketTable 持有 + meta/inbound-tickets.json 持久化 + ticketLedger.enabled 开关 + 帧/interaction 订阅点分流（只观察）+ inbound/tickets RPC（读面 + stop/retry）+ 启动 reconcile；派活路径零改动】
+- 【cr-1600 2026-12-05 任务账 B2——dispatch 接登记：dispatchNew/dispatchContinue 过三闸后在铸会话之后、配对登记之前 TicketTable.register（fail-soft 照投；语义拒绝拒派）+ 信封 meta 与配对条目带 ticketId + 判定输入并入任务段 + pendingInteractions 改 FIFO + 取消协作（配对表 cancelled + 活壳 queue-remove / interrupt）+ 结束通知带任务账 + dispatch_status 增任务维度 + steer 并入随主结算】
 
