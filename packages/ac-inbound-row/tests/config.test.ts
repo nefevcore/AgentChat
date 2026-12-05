@@ -111,6 +111,18 @@ describe('credentialsOf', () => {
   });
 });
 
+describe('ticketLedger（cr-1599 任务账开关）', () => {
+  it('缺省开（未配置 = undefined）；配置了对象才落键；enabled 非布尔按缺省开（fail-soft）', () => {
+    const parse = (ticketLedger: unknown) => parseInboundConfig({ channels: [{ id: 'q', adapter: 'qqbot', receptionAgentId: 'x', ticketLedger }] }).channels[0].ticketLedger;
+    expect(parse(undefined)).toBeUndefined();
+    expect(parse('nope')).toBeUndefined();
+    expect(parse({ enabled: false })).toEqual({ enabled: false });
+    expect(parse({ enabled: true })).toEqual({ enabled: true });
+    expect(parse({ enabled: 'no' })).toEqual({ enabled: true });
+    expect(parse({})).toEqual({ enabled: true });
+  });
+});
+
 describe('receptionTools（cr-1437 前台能力面固化）', () => {
   it('数组入 + 非法项滤除；未配 undefined', () => {
     const a = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'x',

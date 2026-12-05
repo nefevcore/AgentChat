@@ -21,7 +21,8 @@
     "ac-im-qqbot": "workspace:*",
     "ac-inbound-core": "workspace:*",
     "ac-ledger-core": "workspace:*",
-    "ac-sandbox-core": "workspace:*"
+    "ac-sandbox-core": "workspace:*",
+    "ac-ticket-core": "workspace:*"
   },
   "devDependencies": {
     "ac-config": "workspace:*",

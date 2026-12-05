@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -111,6 +111,20 @@
 
 **结论**：通道行在真实宿主进程中完整体检通过；配置为空时行为符合「零通道零定时器」的装配安全语义。
 真机收发已验证（cr-1445~1466 真机联调批次，配对表 54 条闭环；残余项见下节）。
+
+## 六之四、§4.3 任务账（B1 落地，cr-1599）
+
+| 要求（superagent-tickets-plan） | 落点 | 测试（`tests/ticket-ledger.test.ts`） |
+|---|---|---|
+| 持有 `TicketTable` / `meta/inbound-tickets.json`（§3.7） | `InboundService.tickets`；`loadTickets`（缺席 = 空表，坏文件 = 空表 + 告警）/ `persistTickets`（tmp + rename，写失败只告警） | 「坏文件不阻断通道行启动」「宿主重启后账面不变」 |
+| 开关 `ticketLedger.enabled`（缺省 true） | `config.ts` 解析；`syncTicketLedger`——任一运行通道要账即载入，全部关闭即卸载（不加载、不写文件、RPC `disabled`） | 「开关关闭…」「开关热切换（行摘除语义）」 |
+| 同一帧订阅两账各写各的（§3.1 / §7.2） | 既有 `onFrame` 订阅点分流：`ticketRunStarted`（`runMeta.ticketId` 在场才进账）/ `ticketRunSettled`（索引命中才结算）——不新增帧订阅 | 「同一帧两账各写各的」「未命中不结算」「结局口径」 |
+| interaction 开 / 关 | `onInteractionOpened` 首行 `ticketInteraction('opened')`；`durable-interaction/replied` ∪ `closed` 两订阅出账 | 「interaction：开 → … replied 出账 … closed 出账」 |
+| 启动恢复：载入后对在飞派活跑一次 reconcile | `syncTicketLedger` 载入后 `reconcile`；回读面 `history.ts` `runEndOf`（会话账本 run-end 行；读不到 = 仍在飞不猜） | 「启动对账：…」 |
+| `inbound/tickets` RPC（§9：读面 + stop / retry；停用返回 disabled） | `ticketsRpc`：`list`（`forScope` 等人置顶 + 完整票面）/ `stop`（`ticketStop`）/ `retry`（`ticketRetry`：投判定会话重试信） | 「list：…」「stop：…」「retry：…」「retry 拒绝面…」「入参面…」 |
+| 派活路径零改动（B1 边界） | `dispatchNew` / `dispatchContinue` / `receptionText` / `deliverReception` / `onInbound` 与改前逐字节一致（register / observe 接入是 B2 / B3） | 既有 140 用例全绿（账缺省在场） |
+
+> 未落地面（如实记录）：stop 的配对表侧作废（未起派活 removeQueued / 在飞 run stop）与派活收束的结束通知属 B2；票面保留策略（架构档 §4.2 #5）尚无归属批次——`inbound/tickets` 读面先以缺省 200 上限 + `omitted` 计数兜底。
 
 ## 七、未落地面（如实记录）
 

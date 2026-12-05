@@ -165,6 +165,12 @@ export interface InboundChannelConfig {
    */
   digestMode?: 'off' | 'explicit' | 'always';
   /**
+   * 任务账开关（cr-1599 B1，tickets-plan §3.7）：缺省开。false = 不加载账、不写
+   * meta/inbound-tickets.json、判定输入无任务段（B2 起）、inbound/tickets 返回
+   * disabled——IM 链路不变（账是增强不是依赖，架构档 P8）。未配置 = 开。
+   */
+  ticketLedger?: { enabled: boolean };
+  /**
    * 判定会话挂靠工作区（cr-1451）：判定会话（reception）本身挂靠的工作区 id。
    * 手册 skill 放该工作区约定目录（skills/ 或 .claude/skills/）——skill 跟
    * 工作区走（conversationWorkspaceRoot → discoverWorkspaceSkills），与入住
@@ -228,6 +234,11 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ? Math.min(20, Math.floor(c.mergeMax)) : undefined;
     const digestMode = c.digestMode === 'off' || c.digestMode === 'explicit' || c.digestMode === 'always'
       ? c.digestMode : undefined;
+    // 任务账开关（cr-1599）：配置了对象才落键；enabled 非布尔按缺省开（fail-soft）
+    const tl = c.ticketLedger;
+    const ticketLedger = tl !== null && typeof tl === 'object' && !Array.isArray(tl)
+      ? { enabled: (tl as Record<string, unknown>).enabled !== false }
+      : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -258,6 +269,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(mergeWindowMs !== undefined ? { mergeWindowMs } : {}),
       ...(mergeMax !== undefined ? { mergeMax } : {}),
       ...(digestMode !== undefined ? { digestMode } : {}),
+      ...(ticketLedger !== undefined ? { ticketLedger } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

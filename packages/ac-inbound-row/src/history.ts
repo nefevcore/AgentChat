@@ -223,6 +223,21 @@ export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
   return undefined;
 }
 
+/**
+ * 某 run 的收束行（任务账对账回读，cr-1599 B1——tickets-plan §3.1 reconcile）：
+ * 回读会话账本 messages.jsonl 里该 run 的 run-end 行。读不到（账本缺席 / 仍在飞 /
+ * 超限读尾把该行落在窗外）= undefined——对账只补已落盘的收束，不猜。
+ */
+export function runEndOf(dataRoot: string, conversationId: string, runId: string): { finish: string } | undefined {
+  for (const dir of resolveConversationDirs(dataRoot, conversationId)) {
+    for (const row of readConversationFile(dir).rows) {
+      if (row.type !== 'run-end' || row.run !== runId) continue;
+      return { finish: typeof row.finish === 'string' ? row.finish : '' };
+    }
+  }
+  return undefined;
+}
+
 /** 账本最后写入时刻（活跃度判据——mtime 比解析行更便宜且等价） */
 export function lastWriteOf(dir: string): number {
   try { return fs.statSync(path.join(dir, 'messages.jsonl')).mtimeMs; } catch { return 0; }

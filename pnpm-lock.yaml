@@ -2924,6 +2924,9 @@ importers:
       ac-sandbox-core:
         specifier: workspace:*
         version: link:../ac-sandbox-core
+      ac-ticket-core:
+        specifier: workspace:*
+        version: link:../ac-ticket-core
     devDependencies:
       ac-config:
         specifier: workspace:*

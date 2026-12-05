@@ -15,6 +15,7 @@ import {
   projectHistory,
   readConversationFile,
   resolveConversationDirs,
+  runEndOf,
   searchConversations,
   titleOf,
 } from '../src/history.ts';
@@ -102,6 +103,17 @@ describe('cr-1453 历史投影', () => {
     expect(conv1).toMatchObject({ run: 'run-9', finish: 'completed', runMs: 1234, steps: 7 });
     const conv2 = lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-2')[0]).rows);
     expect(conv2).toMatchObject({ run: 'run-10', finish: 'error' });
+  });
+});
+
+describe('cr-1599 任务账对账回读', () => {
+  it('runEndOf：按 (会话, run) 取 run-end 行；未收束 / 账本缺席 / 非法键 = undefined（不猜）', () => {
+    expect(runEndOf(root, 'conv-1', 'run-9')).toEqual({ finish: 'completed' });
+    expect(runEndOf(root, 'conv-2', 'run-10')).toEqual({ finish: 'error' });
+    expect(runEndOf(root, 'conv-1', 'run-live')).toBeUndefined(); // 该 run 未收束
+    expect(runEndOf(root, 'recv-1', 'run-9')).toBeUndefined();    // 重定向真身可达，但无收束行
+    expect(runEndOf(root, 'nope', 'run-9')).toBeUndefined();      // 账本缺席
+    expect(runEndOf(root, '../etc', 'run-9')).toBeUndefined();    // 非法键
   });
 });
 

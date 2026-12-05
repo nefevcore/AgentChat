@@ -1,7 +1,7 @@
 # 任务账实施计划（superagent-tickets-plan）
 
 > 性质：实施计划——reception 任务账（`ac-ticket-core` 纯库 + inbound 行装配）与各缺口的交付项、分批切分与验证目标。结构裁决在 [superagent-architecture.md](superagent-architecture.md)，本文不重复论证。
-> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）。
+> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）。
 > 读者：实施 G0–G7 任一批次的人；对照现码找落点的人。
 
 ## 一、背景与根因
@@ -131,6 +131,10 @@ done          无在飞，本轮全部 ok
 | 写失败 | 告警、本次不记账、**投递照常**（架构档 P8） |
 | 开关 | `ticketLedger.enabled`（缺省 true）；false = 不加载账、不写文件、判定输入无任务段、`inbound/tickets` 返回 disabled |
 | 启动恢复 | 载入后对在飞派活跑一次 reconcile |
+| 开关生效 | 通道级键、行级单表：任一运行通道要账即载入并落盘；全部关闭即卸载（内存态丢弃、不写文件；盘面保留，重开原样载回）；随 reload 热生效 |
+| interaction 出账 | `replied` ∪ `closed`——审批卡消费方（ac-permission-gate）答复后不 close，只认 `closed` 会让等人置顶在用户批准后仍挂着 |
+| stop（B1 落地面） | 仅账面撤回：票 → cancelled，返回待作废的派活 requestId；配对表侧作废（§3.2）是 B2 取消协作 |
+| retry | 账面零写入（不在显式写四类）：投判定会话一封重试信（ticketId + 任务 + 上轮结局；回程锚 = 该票的派活 / 来源配对条目），由判定者决定续投或向用户说明。仅 recoverable / done 可重试；无锚（条目已裁剪 / 在飞 / 通知在飞）不发 |
 
 ## 四、分批切分
 
@@ -146,6 +150,8 @@ done          无在飞，本轮全部 ok
 | B7 | G2 事件源：新适配器包（纯库）+ 游标持久化；作者类型映射到强度 | B3 |
 | B8 | G4 timer 落点：timers 行「投递到判定会话」选项；**投递方式改 `queue`**（现 `steer` 会注入在跑的判定 run） | B2 |
 | 独立 | G7 执行面边界：补测试锁住「worker runMeta 不含 inboundRequestId」 | — |
+
+B0 落地 cr-1598、B1 落地 cr-1599（2026-12-05）。
 
 ## 五、测试标准
 
@@ -172,4 +178,4 @@ done          无在飞，本轮全部 ok
 | B8 | timer 唤醒投到判定会话；判定 run 在跑时唤醒排队而非注入 |
 | G7 | 测试断言 worker `runMeta` 无 `inboundRequestId` |
 
-> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）。
+> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）。
