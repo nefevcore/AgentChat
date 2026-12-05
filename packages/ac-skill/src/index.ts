@@ -210,10 +210,11 @@ export class SkillsService extends Service {
   private skillsRoot: string;
   private locationPrefix: string;
   private cache: SkillManifest[] | null = null;
-  /** run_code 子调用技能待落账清单：键 = <agentId>|<conversationId>，
+  /** run_code 子调用技能待注入清单：键 = <agentId>|<conversationId>，
    *  值 = 本 run 内新登记的技能（name → 注入正文；after-execute 登记
-   *  （已落账在场判定——重复 load 不重登记），before-step 首见驻留注入
-   *  + 落账，after-run 兜底清账——跨 run 不残留） */
+   *  （已落账在场判定——重复 load 不重登记），before-step 只对新增名做
+   *  驻留注入（__injected__ 记本 run 已注入者），after-run 清账——跨 run
+   *  不残留） */
   private subcallPending = new Map<string, Map<string, { name: string; body: string }>>();
 
   constructor(ctx: Context, options: SkillRowOptions = {}) {
@@ -402,43 +403,56 @@ export class SkillsService extends Service {
           return;
         }
       }
+      // 同 run 内重新加载且正文变了（磁盘更新）：从已注入记账中摘除——
+      // 否则 __injected__ 会把它当已注入而跳过新正文（版本变更语义与跨
+      // run 判重一致：变了就要再注入一次）。
+      const prior = pending.get(out.name);
+      if (prior !== undefined && prior.body !== body) {
+        const marker = pending.get('__injected__') as unknown as { body?: string } | undefined;
+        if (marker !== undefined) {
+          const left = (marker.body ?? '').split('|').filter((n) => n !== '' && n !== out.name);
+          pending.set('__injected__', { name: '__injected__', body: left.join('|') } as { name: string; body: string });
+        }
+      }
       pending.set(out.name, { name: out.name, body });
     });
     this.ctx.on('loop/before-step', (call, next) => {
       const key = subcallKey(call.agent, call.conversationId);
       const pending = key === undefined ? undefined : this.subcallPending.get(key);
       if (pending === undefined || pending.size === 0) return next();
-      const names = [...pending.keys()].filter((n) => n !== '__recorded__').sort();
+      const names = [...pending.keys()].filter((n) => n !== '__injected__').sort();
       if (names.length === 0) return next();
-      const bodies = names.map((n) => pending.get(n)!.body);
+      // 增量注入：injectDurable 进工作数组后后续步自然继承——每步重拼全量
+      // pending（a → a+b）会让先注入的技能重复在场。__injected__ 记本 run
+      // 已注入的名字，只拼新增部分。
+      const marker = pending.get('__injected__') as unknown as { body?: string } | undefined;
+      const injected = typeof marker?.body === 'string' && marker.body !== '' ? marker.body.split('|') : [];
+      const fresh = names.filter((n) => !injected.includes(n));
+      if (fresh.length === 0) return next();
+      const bodies = fresh.map((n) => pending.get(n)!.body);
       // 注入体 = 裸 bodies 拼接（消费点统一包裹 wrapSystemReminder——与
       // steer/durable 同口径，防 renderInjectedReminder 外壳双层包裹）
       const content = bodies.join('\n');
-      const fingerprint = names.join('|');
-      const state = pending.get('__recorded__');
-      // 指纹读 body（写入字段）——原实现误读 fp 字段导致比对从未生效
-      const recordedFp = state !== undefined ? (state as unknown as { body?: string }).body : undefined;
-      if (recordedFp !== fingerprint) {
-        pending.set('__recorded__', { name: '__recorded__', body: fingerprint } as { name: string; body: string });
-        // 【run 级驻留注入（2026-09-21 裁决 → cr-1251 meta 随行）】指纹变化
-        //（新技能/首次）→ 注入体经 injectDurable 进 execute 工作数组一次，
-        // 后续步自然继承（驻留点进前缀，KV 全命中）。落账归消费点（loop
-        // inject-consumed → ac-ledger）——meta 随队列 item 走，不再此处双写。
-        // 持久性（跨 run 可见）由消费点落的注入行承担。
-        const handle = runAddress(call.agent, call.conversationId);
-        const loop = this.ctx.get('agentLoop', false) as
-          | { injectDurable(handle: string, message: { role: string; content: string }, meta?: { injectSource: string; label?: string }): boolean }
-          | undefined;
-        if (handle !== undefined && loop !== undefined) {
-          loop.injectDurable(
-            handle,
-            { role: 'user', content },
-            { injectSource: 'skill', label: `已加载技能 ${names.join('、')}` },
-          );
-        }
+      // 【run 级驻留注入（2026-09-21 裁决 → cr-1251 meta 随行）】仅新增技能
+      // 经 injectDurable 进 execute 工作数组（后续步自然继承，驻留点进前缀
+      // KV 全命中）。落账归消费点（loop inject-consumed → ac-ledger）——
+      // meta 随队列 item 走，不再此处双写。持久性（跨 run 可见）由消费点
+      // 落的注入行承担。
+      const handle = runAddress(call.agent, call.conversationId);
+      const loop = this.ctx.get('agentLoop', false) as
+        | { injectDurable(handle: string, message: { role: string; content: string }, meta?: { injectSource: string; label?: string }): boolean }
+        | undefined;
+      if (handle !== undefined && loop !== undefined) {
+        const accepted = loop.injectDurable(
+          handle,
+          { role: 'user', content },
+          { injectSource: 'skill', label: `已加载技能 ${fresh.join('、')}` },
+        );
+        if (!accepted) return next(); // 无活跃 run：本步不记账，下步重试（after-run 清账）
       }
+      pending.set('__injected__', { name: '__injected__', body: [...injected, ...fresh].sort().join('|') } as { name: string; body: string });
       return next();
-    }, { description: 'run_code 子调用技能注入（run 级驻留 + meta 随行——消费点落账）' });
+    }, { description: 'load_skill 技能增量驻留注入（只注入本 run 新增——已注入者后续步继承）' });
     // after-run 清账（cr-1251）：落账归消费点（loop/inject-consumed →
     // ac-ledger 统一落账）。「load 后无下一步」形态（max-steps 耗尽/中断）
     // durable 队列未消费 = 消息没进模型数组，如实不落账（无消费点语义）——
@@ -844,8 +858,8 @@ declare module '@agentchat/cordis' {
 // KV Cache effect（M21/D9 声明纪律）: Prefix-stable —— system prompt 对
 // 本行全静态（SKILLS 段 cr-1249 退役，目录不再进 system）。目录注入走
 // before-run 落账 context 行 + user 行双写：追加语义，零 system 失效；
-// 指纹未变 → 零注入。load_skill 走工具结果（仅追加历史），不参与
-// system 前缀。
+// 指纹未变 → 零注入。load_skill 正文经 durable 注入（仅追加历史），
+// 不参与 system 前缀。
 
 export const name = 'ac-skill';
 // ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
@@ -860,9 +874,9 @@ export const extension: ExtensionMeta = {
   ],
   listeners: [
     { event: 'loop/before-run', role: '目录指纹注入 + /name 手势判定', description: 'Agent 循环启动前拦截：技能目录指纹变化时落 context 行（跨 run 永久回放）+ 同字节 user 行双写（cr-1249——SKILLS 段退役）；当前触发消息尾部 user 块的 /<name> 判定——命中落账 + 工作数组双写（每消息一次）' },
-    { event: 'loop/before-step', role: 'run_code 子调用技能驻留注入', description: '本 run 内 load_skill 子调用新登记的技能，指纹首见时经 injectDurable 驻留注入 + context 行切分落账；已落账技能跨 run 不重注' },
-    { event: 'loop/after-run', role: 'run_code 技能收束兜底', description: 'run 收束时 pending 仍有未落账指纹（load 后无下一步的形态）→ 收束行后直落 context 行兜底（正文在场）' },
-    { event: 'tool/after-execute', role: 'run_code 子调用 load_skill 登记', description: 'load_skill 子调用成功后现读正文登记 pending（已落账在场判定——跨 run 重复 load 不再登记）' },
+    { event: 'loop/before-step', role: 'load_skill 技能增量驻留注入', description: '本 run 内 load_skill（直调/子调用）新登记的技能经 injectDurable 驻留注入——只注入本 run 新增（__injected__ 记账，已注入者后续步自然继承，不重拼全量）；落账归消费点 loop/inject-consumed' },
+    { event: 'loop/after-run', role: 'load_skill 待注入清单清账', description: 'run 收束清 pending（durable 队列未消费 = 正文未进模型数组，如实不落账；跨 run 持久性由下次 load 时 recordedSkillHashes 判重承担）' },
+    { event: 'tool/after-execute', role: 'load_skill 登记（直调/子调用）', description: 'load_skill 成功后现读正文登记 pending（已落账且版本相同 → 跨 run 重复 load 不再登记）' },
   ],
 };
 export const inject = ['agents', 'tools'];

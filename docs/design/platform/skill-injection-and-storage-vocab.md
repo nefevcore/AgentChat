@@ -10,6 +10,7 @@
 > §1-§4 注入三通道与词汇 v2 经 cr-726 复核仍与现行 `ac-skill` / `ac-ledger` 同拍；§5 存储机制、§7 迁移机制、§11 定位索引随 cr-697/698/703 漂移处已就地校正（标注「cr-726」）。
 > cr-1249（2026-11-22）追加：技能目录注入第四通道（§1.5）——SKILLS 段退役，`<available_skills>` 移出 system prompt。
 > cr-1465（2026-11-29）修订：目录指纹纳入 SKILL.md 正文指纹；已加载技能**变更通知**（不自动重注）+ 跨 run 去重改「同名且同版本在场才跳过」（§3a / §10）。
+> cr-1587（2026-12-04）修订：同 run 多次 load_skill 改**增量注入**——`__injected__` 记账只拼本 run 新增（durable 注入由后续步继承，不再全量重拼）；同 run 内正文变更则摘账重注入。
 > 本版**保留裁决链**：历史裁决不是待办，勿顺手恢复。
 
 ## 1. 结论速览（当前事实态，2026-10-06 实测）
@@ -18,7 +19,7 @@
 - **会话两文件 + journal 子目录**（`agents/<agentId>/sessions/<uuid>/`）：`messages.jsonl` 定稿流（append-only）/
   `journal/partials.jsonl` run 台账（收束即清）。`subcalls.jsonl` 子调用永久档案（cr-803
   复活——收束时补行分流至此，段行 steps 不再内联，读面 `stepsOfLedger` 联查注入）。
-- **技能注入三通道**：① 手势 `/name`（before-run 判定 + 落账 + 同字节双写）；② 直调 load_skill；③ run_code 子调用（登记 → run 级驻留注入 → 落账 → after-run 兜底）。
+- **技能注入三通道**：① 手势 `/name`（before-run 判定 + 落账 + 同字节双写）；② 直调 load_skill；③ run_code 子调用（登记 → run 级驻留注入 → 落账 → after-run 兜底）。同 run 多次 load 只注入新增技能（cr-1587 增量注入，已注入者后续步继承、不重拼）。
 - **目录注入第四通道（cr-1249）**：`<available_skills>` 目录不再以 SKILLS 段常驻 system——before-run 目录指纹（三源可见集 + 各 SKILL.md 正文指纹的 sha256，cr-1465 纳入正文）变化才落 context 行（source='skill'）+ 同字节 user 行双写（datetime/env-pulse 同构）；判重 = 私有状态 `files/<agentId>/skill/.anchors.json`（回放行可能被归档压缩，扫描判重不可靠）。
 - **已加载技能变更通知（cr-1465）**：before-run 对账「模型手里版本」（历史 `<skill_content>` 注入体正文指纹，records 读面）vs「磁盘当前版本」——不一致且该变更未通知过 → 注入 `[技能变更]` 通知行（source='skill'，wrapper 档，系统状态变化同构），Agent 自行决定重新 `load_skill`；**不自动重注正文**（重注 = 双份正文在场 + 剥夺 Agent 判断权）。通知锚 per-(agent×会话)：name → 已通知的目标指纹，同一变更只提一次。
 - **load_skill 返回值已轻量化**：`SkillLoadOutput = { name, scope, baseDir, status: 'injected' }`——正文不随返回值走（防"返回一份 + 注入一份"双份冗余与搬运诱饵）。
@@ -40,11 +41,11 @@
 |---|---|---|
 | 手势 `/name` | before-run 判定「当前触发消息」→ `recordContext` 落账（`source:'skill'`）+ **同字节 append 进 request.messages**（双写同源，当前 run 首步即可见） | 落账 context 行经 `history()` 永久回放 |
 | 直调 load_skill | **同登记同注入（cr-1451 起）**——after-execute 登记直调（串行）→ before-step 驻留注入 + `recordContext` 落账，与子调用同链（此前直调只回轻量回执、正文从不进上下文，见下方「口径偏差已收口」） | context 行永久回放（同手势通道） |
-| run_code 子调用 load_skill | tool/after-execute 登记 `subcallPending`（跨 run 去重：历史注入体**同名且同版本**在场则不登记——cr-1465：版本比的是正文指纹，SKILL.md 改过即视为重新加载）→ `loop/before-step` 首见：`injectDurable` **run 级驻留注入**（进 execute 工作数组一次，后续步自然继承）+ `recordContext` 落账 | context 行永久回放；`loop/after-run` 兜底补落（本 run 无下一步/中断时，指纹未落过即补） |
+| run_code 子调用 load_skill | tool/after-execute 登记 `subcallPending`（跨 run 去重：历史注入体**同名且同版本**在场则不登记——cr-1465：版本比的是正文指纹，SKILL.md 改过即视为重新加载）→ `loop/before-step` 首见：`injectDurable` **run 级驻留注入**（进 execute 工作数组一次，后续步自然继承；cr-1587 起只拼本 run **新增**技能——`__injected__` 记账，同 run 正文变更则摘账重注入）+ `recordContext` 落账 | context 行永久回放；`loop/after-run` 兜底补落（本 run 无下一步/中断时，指纹未落过即补） |
 
 **手势判定收窄（显式签收的行为变更）**：只判 before-run 时的「当前触发消息」= 尾部连续 user 块（已服务者与后续消息之间有 context/reply 行天然分界）；历史手势消息不二次判定；同名技能已在历史 context 行 → 跳过（不追加尾部 = 不动前缀，KV 与 token 双优）。`gestureServed` 账本**整个退役**（注入体持久在场即天然去重）。
 
-**落账时序**：手势 = pre-run（run 行之前落账，防正文随会话增长漂移远离手势消息）；run_code 子调用 = **注入时刻**（before-step 指纹变化才落新行，落位 = 正文进入消息数组的位置）；after-run 兜底在 run 收束后直落（split 语义由 session 内部路由，调用面参数保留兼容）。
+**落账时序**：手势 = pre-run（run 行之前落账，防正文随会话增长漂移远离手势消息）；run_code 子调用 = **注入时刻**（before-step 有新增注入才落新行，落位 = 正文进入消息数组的位置）；after-run 兜底在 run 收束后直落（split 语义由 session 内部路由，调用面参数保留兼容）。
 
 **运行期驻留要点**（2026-09-21 裁决 / 子调用通道 2026-09-22 定稿）：注入体经 `injectDurable`（loop 服务新通道，SteerQueue durable 槽，步边界 splice 进工作数组）。`step()` 内 before-step waterfall 返回后**本步立即消费**（双写 stepCall.messages + 工作数组）——否则注入体晚一步可见，模型会在 reasoning 里困惑"正文到底在不在"并浪费一次核查推理（实测修正）。不参与 steer 的 sealed 丢弃语义（run 收束后到达 = 无消费点静默不入，持久性由 context 行落账承担）。
 
@@ -106,6 +107,7 @@ subcalls.jsonl = 子调用永久档案（cr-803：收束时 subcall 补行分流
 | 变体乙：写侧 run 切分（关闭行 + 新铸 run 键 + offset 切片） | 2026-09-18 追加裁决 → **2026-09-21 退役** | 给 append-only 文件强加「中途保序」语义，关闭行/新 run 键/切片/pendingCalls 继承全是为它服务的簿记，任何时序缝隙即丢行/错位；改为「写侧如实按序记，保序收敛到收束时刻」 |
 | 独立收束行（终稿行） | 2026-09-21 二次裁决 **退役**（journal 路径） | 四职责（吸收锚/终文本载体/settled 判定锚/无 journal 整行落账）中只剩对账锚是真需求，且由「全行 run 键」更优承载；终文本回落尾段末步（消除双份）。无切分形态仍保留整 run 单行直落 |
 | partials 摘除（partials = 关闭行终值覆盖源，不进清理面） | 2026-09-20 落地 → **2026-09-21 被泛化取代** | 泛化为 run journal：partials.jsonl = 瞬态台账**收束即清**（原「终值档案如实保留 + vacuum 退役」的定位被改写；主文件零死重的结论保留） |
+| before-step 按 pending 全量重拼注入体（load a → 注入 a；再 load b → 注入 a+b） | 2026-12-04（cr-1587） | **退役**——durable 注入进工作数组由后续步继承，全量重拼让先注入技能重复在场（同 run 多次加载 = 正文重复）；改 `__injected__` 记账只拼新增，同 run 正文变更摘账重注入 |
 | 每步重现注入（before-step 每步尾部重注技能正文） | 2026-09-21 | **退役**——旧论证「每步重现字节稳定、KV 前缀不击穿」是错的：KV 严格前缀匹配，注入体在每次请求尾部（分叉点之后）→ 等于每步重算整块正文（实测 11KB 技能 ≈5K tokens/步 × 6 步 ≈ 3 万 tokens 浪费）；改 `injectDurable` run 级驻留 |
 | 存储 source v1（role 的 1:1 复读字段） | 2026-09-18 | 判死刑后改判**正名**为 v2 的 source（UI 决策词）+ 新增 label；role 改为消费通道 |
 | reasoning 双份存储（步级 + 收束行全文） | 2026-09-20 二次反转（用户拍板） | 正源收敛为 `steps[].reasoning`，收束行 `reasoning_content` 不落盘 |

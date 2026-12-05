@@ -53,6 +53,8 @@ function mkSkill(root: string, name: string): void {
 async function boot() {
   const root = tmpRoot();
   mkSkill(root, 'demo-skill');
+  mkSkill(root, 'skill-a');
+  mkSkill(root, 'skill-b');
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const row of [toolsRow, llmRow, agentLoopRow, AgentsStub, FakeSession, skillRow]) {
@@ -61,7 +63,7 @@ async function boot() {
     fibers.push(fiber);
   }
   booted.push({ ctx, fibers });
-  return { ctx, session: ctx.get('session') as unknown as FakeSession };
+  return { ctx, root, session: ctx.get('session') as unknown as FakeSession };
 }
 
 afterEach(async () => {
@@ -72,17 +74,24 @@ afterEach(async () => {
 });
 
 /** 触发 load_skill 子调用登记链（tool/after-execute——async 监听器落定） */
-async function fireLoadSkill(ctx: Context): Promise<void> {
+async function fireLoadSkill(ctx: Context, skillName = 'demo-skill'): Promise<void> {
   ctx.emit('tool/after-execute',
     { name: 'load_skill', agentId: 'a1', conversationId: 'u~a1', runId: 'run-1', toolCallId: 'tc1', runCodeSubcall: true },
-    { ok: true, output: { name: 'demo-skill', scope: 'global', baseDir: 'x', status: 'injected' } });
+    { ok: true, output: { name: skillName, scope: 'global', baseDir: 'x', status: 'injected' } });
   await new Promise((r) => setTimeout(r, 20));
+}
+
+/** 驱动一步 before-step 水位（load_skill 登记后的驻留注入点） */
+async function fireBeforeStep(ctx: Context): Promise<void> {
+  await (ctx as unknown as {
+    waterfall(name: string, call: unknown, next: () => Promise<unknown>): Promise<unknown>;
+  }).waterfall('loop/before-step', { agent: 'a1', conversationId: 'u~a1', messages: [] }, async () => ({}));
 }
 
 /** pending 内已登记的技能名清单（claim 先行的空 Map 不算——数条目不数 Map） */
 function pendingSkillsOf(ctx: Context): string[] {
   const pending = (ctx.get('skills') as unknown as { subcallPending: Map<string, Map<string, unknown>> }).subcallPending;
-  return [...pending.values()].flatMap((m) => [...m.keys()].filter((k) => k !== '__recorded__'));
+  return [...pending.values()].flatMap((m) => [...m.keys()].filter((k) => k !== '__injected__'));
 }
 
 describe('ac-skill 跨 run 去重（cr-1103：records 读面覆盖 v2 inject 行）', () => {
@@ -128,5 +137,55 @@ describe('cr-1451 直接调用 load_skill 也登记注入（非 run_code 子调�
       { ok: true, output: { name: 'demo-skill', scope: 'global', baseDir: 'x', status: 'injected' } });
     await new Promise((r) => setTimeout(r, 20));
     expect(pendingSkillsOf(ctx)).toContain('demo-skill');
+  });
+});
+describe('cr-1587 同 run 多次 load_skill：增量注入（不重拼已注入技能）', () => {
+  it('load a 注入 a；再 load b 只注入 b（不重复 a）；无新增不再注入', async () => {
+    const { ctx } = await boot();
+    // 拦截 durable 注入通道：记录每次实际入队的注入体
+    const loopSvc = ctx.get('agentLoop') as unknown as {
+      injectDurable: (handle: string, message: { role: string; content: string }) => boolean;
+    };
+    const injected: string[] = [];
+    loopSvc.injectDurable = (_handle, message) => { injected.push(message.content); return true; };
+
+    await fireLoadSkill(ctx, 'skill-a');
+    await fireBeforeStep(ctx);
+    expect(injected).toHaveLength(1);
+    expect(injected[0]).toContain('<skill_content name="skill-a">');
+    expect(injected[0]).not.toContain('skill-b');
+
+    await fireLoadSkill(ctx, 'skill-b');
+    await fireBeforeStep(ctx);
+    expect(injected).toHaveLength(2);
+    expect(injected[1]).toContain('<skill_content name="skill-b">');
+    // 旧实现每步重拼全量 pending（a → a+b）：a 的正文会再进一次上下文
+    expect(injected[1]).not.toContain('skill-a');
+
+    await fireBeforeStep(ctx); // 无新增技能：不再注入
+    expect(injected).toHaveLength(2);
+  });
+  it('同 run 内正文变更后重新 load → 摘除已注入记账，新正文再注入', async () => {
+    const { ctx, root } = await boot();
+    const loopSvc = ctx.get('agentLoop') as unknown as {
+      injectDurable: (handle: string, message: { role: string; content: string }) => boolean;
+    };
+    const injected: string[] = [];
+    loopSvc.injectDurable = (_handle, message) => { injected.push(message.content); return true; };
+
+    await fireLoadSkill(ctx, 'skill-a');
+    await fireBeforeStep(ctx);
+    expect(injected).toHaveLength(1);
+
+    // 磁盘更新（cr-1465 版本变更语义：变了就要让模型看到新正文）
+    fs.writeFileSync(
+      path.join(root, 'skills', 'skill-a', 'SKILL.md'),
+      ['---', 'name: skill-a', 'description: skill-a 测试技能', '---', '新正文'].join('\n'),
+      'utf-8',
+    );
+    await fireLoadSkill(ctx, 'skill-a');
+    await fireBeforeStep(ctx);
+    expect(injected).toHaveLength(2);
+    expect(injected[1]).toContain('新正文');
   });
 });
