@@ -1,6 +1,6 @@
 {
- "scannedHead": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
- "generatedAt": "2026-12-05T11:57:04.855Z",
+ "scannedHead": "7e4a9b4b33d37734717d5b67f831d6ccbde3b959",
+ "generatedAt": "2026-12-05T12:26:29.534Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9082,6 +9082,16 @@
     "sha": "94caae2f8ace939552ac130f112c6cde0d63c3f4",
     "date": "2026-12-05",
     "subject": "feat(inbound,timer,host-rows): 任务账 B3/B6/B4/B8（cr-1601 / cr-1602 / cr-1603 / cr-1604）——强度 Gate · 线程键直通 · 看护三级 · timer 投判定会话"
+   },
+   {
+    "sha": "7e4a9b4b33d37734717d5b67f831d6ccbde3b959",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1607）"
+   },
+   {
+    "sha": "09f7728759d4fde7d9b972a5c7c06ac1634b2cde",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1601~1604）"
    }
   ],
   "1602": [
@@ -9142,6 +9152,18 @@
     "sha": "230e43528259439b7a4997ca700dc8a5c066fc9f",
     "date": "2026-12-05",
     "subject": "chore(cr): cr-commits 投影同步（cr-1606）"
+   }
+  ],
+  "1607": [
+   {
+    "sha": "7e4a9b4b33d37734717d5b67f831d6ccbde3b959",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1607）"
+   },
+   {
+    "sha": "80b22b7574977eb1bf1d62d667d6a3ff7bb5b4a6",
+    "date": "2026-12-05",
+    "subject": "feat(inbound,event-source): cr-1607 任务账 B7——事件源适配器纯库 ac-event-source（拉取式 provider + 游标落盘断点续拉 + 作者类型映射）"
    }
   ]
  }
