@@ -14,7 +14,7 @@ import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { socketPathFor, waitForShellReady } from 'ac-envelope-core';
+import { makeEventEnvelope, socketPathFor, waitForShellReady } from 'ac-envelope-core';
 import { bootHostWeb, type HostWebResult } from 'ac-host-webui';
 import { writeAgentConfig } from 'ac-agents-core';
 
@@ -273,6 +273,86 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(entries[userUuid]?.n).toBe(1);
     } finally {
       ws.close();
+      await host.close();
+    }
+  }, 60_000);
+  // cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7；绑定键见 inbound-channel-plan.md
+  // §4.2）：inboundRequestId 是「投递信封自带」的机制键，只让 dispatch 出去的 run 有
+  // 入站来源可锚（reply / dispatch）。真链三层都在断言面：inbound 行投递形态的信封
+  // → 壳 runMeta（ac-shell-conversation runMetaOf）→ boot run-started 帧
+  // （meta.runMeta）→ stream-bridge 投影（args[0].meta）。谁把 meta 透传改成全局行为
+  //（按会话记最近入站键 / 所有投递一律打标），worker 的两条负例即红。
+  it('G7 执行面边界真链：dispatch 信封的绑定键到 run-started.runMeta；WebUI 直聊 / timer 唤醒的 run 到不了', async () => {
+    fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
+    writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
+    const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
+    // 宿主观察面 = inbound 行消费 run 绑定的同一帧面（stream-bridge 投影处 emit）
+    const observed: Array<{ type: string; args: unknown[] }> = [];
+    host.ctx.on('post-office/frame-projected', (payload) => {
+      observed.push({ type: payload.frame.type, args: payload.frame.data.args });
+    });
+    try {
+      const child = spawn(process.execPath, ['--experimental-strip-types', BOOT,
+        '--data-root', path.resolve(ROOT), '--agent-id', 'alpha', '--catalog', CATALOG,
+        '--mock-provider', '1', '--post-office', socketPathFor(path.resolve(ROOT), 'post-office')],
+        { stdio: ['pipe', 'pipe', 'pipe'] });
+      child.stderr.on('data', () => {});
+      spawned.push(child);
+      child.stdout.on('data', () => {});
+      const hint = (await waitForShellReady(path.join(ROOT, 'agents', 'alpha'), 25_000)).transportHint;
+      await host.tapAgent('alpha', hint);
+      host.po.reach.markReachable('alpha', hint);
+
+      /** 观察面游标取帧：since 之后首个 (type, conversationId) 命中（超时 fail-loud） */
+      const waitFrame = async (since: number, type: string, conv: string): Promise<{ idx: number; arg: Record<string, unknown> }> => {
+        const deadline = Date.now() + 25_000;
+        for (;;) {
+          for (let i = since; i < observed.length; i++) {
+            const f = observed[i]!;
+            if (f.type !== type) continue;
+            const arg = f.args[0] as Record<string, unknown>;
+            if (arg.conversationId === conv) return { idx: i, arg };
+          }
+          if (Date.now() > deadline) {
+            throw new Error('等待帧超时：' + type + ' @ ' + conv + '（已见 ' + observed.map((o) => o.type).join(',') + '）');
+          }
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      const bindingOf = (arg: Record<string, unknown>): unknown =>
+        (arg.meta as { inboundRequestId?: unknown } | undefined)?.inboundRequestId;
+
+      const DISPATCH_CONV = '0198b2c1-7a2e-7d1e-9f0a-c4e000000701';
+      let cursor = 0;
+      // ① 正向基线：inbound 行 dispatchQueued 的投递形态（事件信封 + payload.meta.inboundRequestId）
+      await host.po.dispatch(makeEventEnvelope({
+        uuid: DISPATCH_CONV, requestId: 'inbound-dispatch-g7', to: 'alpha', origin: 'inbound',
+        text: '派活：整理发布清单', delivery: 'queue',
+        payload: { meta: { inboundRequestId: 'qqb-g7-1' } },
+      }));
+      const dispatched = await waitFrame(cursor, 'loop/run-started', DISPATCH_CONV);
+      expect(dispatched.arg.meta).toMatchObject({ inboundRequestId: 'qqb-g7-1' });
+      cursor = (await waitFrame(dispatched.idx, 'run/settled', DISPATCH_CONV)).idx;
+
+      // ② 负向：WebUI 直聊（user 桩投递——payload 无 meta）
+      await host.user.send('alpha', 'WebUI 直聊探针', { uuid: 'alpha~user' });
+      const webui = await waitFrame(cursor, 'loop/run-started', 'alpha~user');
+      expect(bindingOf(webui.arg)).toBeUndefined();
+      cursor = (await waitFrame(webui.idx, 'run/settled', 'alpha~user')).idx;
+
+      // ③ 防回归：同一分派会话里的人工追问不继承绑定键（键不得从会话态顺延）
+      await host.user.send('alpha', '同一会话里的人工追问', { uuid: DISPATCH_CONV });
+      const followup = await waitFrame(cursor, 'loop/run-started', DISPATCH_CONV);
+      expect(bindingOf(followup.arg)).toBeUndefined();
+      cursor = (await waitFrame(followup.idx, 'run/settled', DISPATCH_CONV)).idx;
+
+      // ④ 负向：timer 唤醒（事件信封；timers 行自会话形态 / B8 判定会话形态都不带绑定键）
+      await host.po.dispatch(makeEventEnvelope({
+        uuid: 'alpha~alpha', requestId: 't-g7-wakeup', to: 'alpha', origin: 'timer', text: '巡检前台',
+      }));
+      const timer = await waitFrame(cursor, 'loop/run-started', 'alpha~alpha');
+      expect(bindingOf(timer.arg)).toBeUndefined();
+    } finally {
       await host.close();
     }
   }, 60_000);

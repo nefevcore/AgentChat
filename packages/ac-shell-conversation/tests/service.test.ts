@@ -3079,3 +3079,74 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 });
+
+// cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7 / inbound-channel-plan.md §4.2 绑定键）：
+// runMeta 是「投递信封自带机制键」的透明通道——inboundRequestId 只随 dispatch 投递的
+// 信封到 worker run，让该 run 的 reply / dispatch 有入站来源可锚；不经 dispatch 的 run
+//（WebUI 直聊 / timer 事件唤醒）其信封不带该键，runMeta 里也必然没有。
+// 这里锁的是壳侧唯一的成形点（runMetaOf = 驱动信封 payload.meta，cr-1543 只加复数键）：
+// 谁把它改成「按会话记住最近入站键 / 从会话快照补齐」的全局行为，下面两条负例即红。
+describe('G7 执行面边界：runMeta 不含非本 run 来源的 inboundRequestId', () => {
+  const DISPATCH_CONV = 'u-g7-dispatch';
+  const WEBUI_CONV = 'u-g7-webui';
+  const SELF_CONV = 'alpha~alpha';
+
+  it('分派信封 → runMeta 带 inboundRequestId（正向基线）；WebUI 直聊 / timer 事件唤醒 → 不带', async () => {
+    seedAgent('alpha');
+    const started: Array<{ conversationId?: string; meta?: Record<string, unknown> }> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    ctx.on('loop/run-started', (req: { conversationId?: string; meta?: Record<string, unknown> }) => {
+      started.push({ conversationId: req.conversationId, meta: req.meta });
+    });
+    try {
+      // ① 分派形态（inbound 行 dispatchQueued / dispatchNew 同一信封形）：
+      //    事件信封 + payload.meta.inboundRequestId
+      await conv.receiveEnvelope(makeEventEnvelope({
+        uuid: DISPATCH_CONV, requestId: 'g7-d1', to: 'alpha', origin: 'inbound', text: '派活任务',
+        delivery: 'queue', payload: { meta: { inboundRequestId: 'qqb-g7-1' } },
+      }), { fresh: true });
+      // ② WebUI 直聊：话语信封，payload 无 meta
+      await conv.receiveEnvelope(msg(WEBUI_CONV, 'g7-w1', 'WebUI 直聊'), { fresh: true });
+      // ③ timer 唤醒：事件信封（timers 行形态），不带绑定键
+      await conv.receiveEnvelope(makeEventEnvelope({
+        uuid: SELF_CONV, requestId: 't-g7-1', to: 'alpha', origin: 'timer', text: '巡检前台',
+      }), { fresh: true });
+
+      expect(started.map((s) => s.conversationId)).toEqual([DISPATCH_CONV, WEBUI_CONV, SELF_CONV]);
+      // 正向基线：绑定键（receiveEnvelope 已收束——runMeta 在 run 起步时成形）
+      expect(started[0]!.meta).toMatchObject({ inboundRequestId: 'qqb-g7-1' });
+      // 负向：worker run 的 runMeta 无绑定键（两种键位都在断言面——复数键是同链合并产物）
+      for (const s of started.slice(1)) {
+        expect(s.meta?.inboundRequestId).toBeUndefined();
+        expect(s.meta?.inboundRequestIds).toBeUndefined();
+      }
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('防回归：同会话先有分派 run，随后的 WebUI 直聊 run 不继承绑定键（键不落会话态）', async () => {
+    seedAgent('alpha');
+    const started: Array<{ conversationId?: string; meta?: Record<string, unknown> }> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    ctx.on('loop/run-started', (req: { conversationId?: string; meta?: Record<string, unknown> }) => {
+      started.push({ conversationId: req.conversationId, meta: req.meta });
+    });
+    try {
+      await conv.receiveEnvelope(makeEventEnvelope({
+        uuid: DISPATCH_CONV, requestId: 'g7-d2', to: 'alpha', origin: 'inbound', text: '派活任务',
+        delivery: 'queue', payload: { meta: { inboundRequestId: 'qqb-g7-2' } },
+      }), { fresh: true });
+      // 同一会话的人在 WebUI 里追问：新 run 的信封不带键——绑定键不得从会话历史 /
+      // 快照「顺延」（顺延会让 reply 发往旧的配对条目；宁漏不误是 §4.2 的既定裁决）
+      await conv.receiveEnvelope(msg(DISPATCH_CONV, 'g7-w2', '同一会话里的人工追问'), { fresh: true });
+
+      expect(started.map((s) => s.conversationId)).toEqual([DISPATCH_CONV, DISPATCH_CONV]);
+      expect(started[0]!.meta).toMatchObject({ inboundRequestId: 'qqb-g7-2' });
+      expect(started[1]!.meta?.inboundRequestId).toBeUndefined();
+      expect(started[1]!.meta?.inboundRequestIds).toBeUndefined();
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+});
