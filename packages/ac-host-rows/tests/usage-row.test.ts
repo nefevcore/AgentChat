@@ -95,7 +95,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     // 同 run 终稿行（run-lost 的时间归属）
     fs.writeFileSync(path.join(sessDir, 'messages.jsonl'), JSON.stringify({
       role: 'agent', content: 'done', agent_id: 'alpha', uuid: 's1',
-      run: 'run-lost', timestamp: '2026-10-25T08:00:00.000Z',
+      run: 'run-lost', timestamp: Date.parse('2026-10-25T08:00:00.000Z'),
     }) + '\n');
     // 第一遍 boot：audit 空 → 全补（预置到账场景由下面第二遍承担）
     const h0 = await boot();

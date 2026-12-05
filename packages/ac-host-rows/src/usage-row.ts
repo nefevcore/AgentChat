@@ -129,7 +129,8 @@ function readRunTimestamps(sessDir: string): Map<string, string> {
     for (const row of msgs.split('\n')) {
       if (!row.includes('"run"')) continue;
       let l: any; try { l = JSON.parse(row); } catch { continue; }
-      if (typeof l?.run === 'string' && typeof l?.timestamp === 'string') runTs.set(l.run, l.timestamp);
+      // 账本行时刻 = epoch ms（cr-1589）→ usage 审计流水 ISO 文本（自有载体形态不变）
+      if (typeof l?.run === 'string' && typeof l?.timestamp === 'number') runTs.set(l.run, new Date(l.timestamp).toISOString());
     }
   } catch { /* messages.jsonl 缺席（journal-only 会话）——mtime 兜底 */ }
   return runTs;

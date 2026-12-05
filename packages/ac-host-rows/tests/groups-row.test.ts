@@ -106,11 +106,11 @@ describe('宿主群存储行（成员表 CRUD）', () => {
     const { handlers } = boot();
     const gid = ((await handlers.get('group/create')!({ name: 'g', members: ['alpha', 'beta'] })) as { group: { id: string } }).group.id;
     writeStream('alpha', gid + '~alpha', [
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z' },
-      { role: 'agent', agent_id: 'alpha', content: '-alpha 终稿', message_id: 'a2', requestId: 'reply-g-r1', timestamp: '2026-10-22T01:00:05Z' },
+      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
+      { role: 'agent', agent_id: 'alpha', content: '-alpha 终稿', message_id: 'a2', requestId: 'reply-g-r1', timestamp: Date.parse('2026-10-22T01:00:05Z') },
     ]);
     writeStream('beta', gid + '~beta', [
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'b1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'b1', requestId: 'g-r1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     await handlers.get('group/join')!({ groupId: gid, agentId: 'gamma' });
     // 种子异步 fire-and-forget——稍候落盘后断言（合并去重：g-r1 一行 + reply 一行，时间升序）
@@ -178,12 +178,12 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     // 成员发言入站行（user 桩落形态——终稿不进群账本，cr-1547 复议）
     writeStream('user', gid, [
       { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'g-r1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z', delivered: true },
-      { role: 'agent', agent_id: 'alpha', content: '-alpha 说', message_id: 'g-r2', requestId: 'g-r2', timestamp: '2026-10-22T01:00:05Z', delivered: true },
+      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'g-r1', requestId: 'g-r1', timestamp: Date.parse('2026-10-22T01:00:00Z'), delivered: true },
+      { role: 'agent', agent_id: 'alpha', content: '-alpha 说', message_id: 'g-r2', requestId: 'g-r2', timestamp: Date.parse('2026-10-22T01:00:05Z'), delivered: true },
     ]);
     // 成员流（agent 域）仍有扇出镜像行——群读面不再合并（全成员流合并退役）
     writeStream('alpha', gid + '~alpha', [
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: '2026-10-22T01:00:00Z' },
+      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     const hist = await handlers.get('group/history')!({ groupId: gid }) as { messages: Array<{ id: string; from: string; content: string; at: number }> };
     expect(hist.messages).toEqual([
@@ -220,16 +220,16 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     // 成员流：v2 形态（入站行 + 终稿行 + run-end + 步事件）——steps 可投影
     writeStream('alpha', gid + '~alpha', [
       { type: 'session-header', version: 2 },
-      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: '2026-11-25T01:00:00Z' },
-      { role: 'agent', agent_id: 'alpha', content: '-alpha 终稿', message_id: 'a2', requestId: 'reply-g-r1', run: 'run-x', runMs: 1200, timestamp: '2026-11-25T01:00:05Z' },
-      { type: 'run-end', run: 'run-x', finish: 'completed', timestamp: '2026-11-25T01:00:05Z' },
-      { type: 'step/content', run: 'run-x', step: 0, stepId: 'run-x:0', text: '-alpha 终稿', ts: Date.parse('2026-11-25T01:00:03Z') },
+      { role: 'agent', agent_id: 'user', content: '大家好', message_id: 'a1', requestId: 'g-r1', timestamp: Date.parse('2026-11-25T01:00:00Z') },
+      { role: 'agent', agent_id: 'alpha', content: '-alpha 终稿', message_id: 'a2', requestId: 'reply-g-r1', run: 'run-x', runMs: 1200, timestamp: Date.parse('2026-11-25T01:00:05Z') },
+      { type: 'run-end', run: 'run-x', finish: 'completed', timestamp: Date.parse('2026-11-25T01:00:05Z') },
+      { type: 'step/content', run: 'run-x', step: 0, stepId: 'run-x:0', text: '-alpha 终稿', timestamp: Date.parse('2026-11-25T01:00:03Z') },
     ]);
     // 群 IM 账本：user 出站行 + 成员发言入站行（桩落形态——终稿不在）
     writeStream('user', gid, [
       { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
-      { type: 'message', role: 'agent', content: '大家好', agent_id: 'user', requestId: 'g-r1', message_id: 'g-r1', timestamp: '2026-11-25T01:00:00Z', seq: 1, delivered: true },
-      { type: 'message', role: 'agent', content: '-alpha 说', agent_id: 'alpha', requestId: 'g-r2', message_id: 'g-r2', timestamp: '2026-11-25T01:00:06Z', seq: 2, delivered: true },
+      { type: 'message', role: 'agent', content: '大家好', agent_id: 'user', requestId: 'g-r1', message_id: 'g-r1', timestamp: Date.parse('2026-11-25T01:00:00Z'), seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '-alpha 说', agent_id: 'alpha', requestId: 'g-r2', message_id: 'g-r2', timestamp: Date.parse('2026-11-25T01:00:06Z'), seq: 2, delivered: true },
     ]);
     const hist = await handlers.get('group/history')!({ groupId: gid }) as {
       messages: Array<{ from: string; content: string; steps?: unknown; run?: string }>;
@@ -267,7 +267,7 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     // history：user 域出站行带附件 → 直读回带（cr-1547）
     writeStream('user', gid, [
       { type: 'session-header', version: 2, createdAt: 't', participants: ['user'], kind: 'user' },
-      { role: 'agent', agent_id: 'user', content: '大家看图', message_id: 'u1', requestId: 'g-att', timestamp: '2026-10-22T02:00:00Z', attachments: atts, delivered: true },
+      { role: 'agent', agent_id: 'user', content: '大家看图', message_id: 'u1', requestId: 'g-att', timestamp: Date.parse('2026-10-22T02:00:00Z'), attachments: atts, delivered: true },
     ]);
     const hist = await handlers.get('group/history')!({ groupId: gid }) as { messages: Array<{ id: string; attachments?: unknown }> };
     expect(hist.messages.find((m) => m.id === 'g-att')?.attachments).toEqual(atts);

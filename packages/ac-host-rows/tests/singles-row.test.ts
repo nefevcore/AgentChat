@@ -42,7 +42,7 @@ function seedLedger(id: string, rows: Array<Record<string, unknown>>, participan
   const dir = sessionDir(id);
   fs.mkdirSync(dir, { recursive: true });
   const lines = [{ type: 'session-header', version: 1, createdAt: '2026-10-24T00:00:00.000Z', participants, kind: participants.includes('user') ? 'user' : 'private' }];
-  const body = rows.map((r, i) => ({ role: 'agent', message_id: id + '-' + i, timestamp: '2026-10-24T00:00:0' + i + '.000Z', ...r }));
+  const body = rows.map((r, i) => ({ role: 'agent', message_id: id + '-' + i, timestamp: Date.parse('2026-10-24T00:00:0') + i + '.000Z', ...r }));
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), [...lines, ...body].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
 }
 
@@ -186,7 +186,7 @@ describe('摘要缓存（cr-682：size+mtimeMs 失效——写者单源同进程
     expect(v1.title).toBe('首句');
     // 账本追加一行（UserStub 同进程写者形态）：size+mtimeMs 变 → 缓存失效
     fs.appendFileSync(path.join(sessionDir(sidOf('c1')), 'messages.jsonl'),
-      JSON.stringify({ role: 'agent', agent_id: 'user', content: '第二句', timestamp: '2026-10-25T00:00:00.000Z' }) + '\n', 'utf-8');
+      JSON.stringify({ role: 'agent', agent_id: 'user', content: '第二句', timestamp: Date.parse('2026-10-25T00:00:00.000Z') }) + '\n', 'utf-8');
     const second = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
     const v2 = second.singles.find((s) => s.id === sidOf('c1'))!;
     expect(v2.lastActivity).toBe('2026-10-25T00:00:00.000Z'); // 追加行被看见——无陈旧缓存
@@ -218,7 +218,7 @@ describe('清单注册表落盘（cr-845 摘要索引 → cr-869 全视图清单
     expect(list2.singles.find((s) => s.id === sidOf('x1'))?.title).toBe('索引跨重启');
     // 账本追加（跨重启后的真实写）：指纹变 → 重算，新行被看见
     fs.appendFileSync(path.join(sessionDir(sidOf('x1')), 'messages.jsonl'),
-      JSON.stringify({ role: 'agent', agent_id: 'user', content: '重启后新句', timestamp: '2026-11-01T00:00:00.000Z' }) + '\n', 'utf-8');
+      JSON.stringify({ role: 'agent', agent_id: 'user', content: '重启后新句', timestamp: Date.parse('2026-11-01T00:00:00.000Z') }) + '\n', 'utf-8');
     const h3 = boot(false);
     const list3 = await h3.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
     expect(list3.singles.find((s) => s.id === sidOf('x1'))?.lastActivity).toBe('2026-11-01T00:00:00.000Z');
@@ -269,7 +269,7 @@ describe('清单注册表（cr-869：写点维护 + list 零读）', () => {
     await boot(false).handlers.get('singles/list')!({});
     const h2 = boot(false); // 重启模拟：注册表复用
     fs.appendFileSync(path.join(sessionDir(sidOf('k1')), 'messages.jsonl'),
-      JSON.stringify({ role: 'agent', agent_id: 'user', content: '第二句', timestamp: '2026-11-02T00:00:00.000Z' }) + '\n', 'utf-8');
+      JSON.stringify({ role: 'agent', agent_id: 'user', content: '第二句', timestamp: Date.parse('2026-11-02T00:00:00.000Z') }) + '\n', 'utf-8');
     const list = await h2.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
     expect(list.singles.find((s) => s.id === sidOf('k1'))?.lastActivity).toBe('2026-11-02T00:00:00.000Z');
   });
@@ -361,7 +361,7 @@ describe('singles/list 指纹复验走 sessionIndex 账面（cr-981）', () => {
     expect(first.singles.map((x) => x.id)).toContain(sidOf('s1'));
     // 盘上追加了，但陈旧账面未步进 → list 不触发重算
     fs.appendFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', sidOf('s1'), 'messages.jsonl'),
-      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '追加行', message_id: 's1-x', timestamp: '2026-10-24T09:00:00.000Z' }) + '\n');
+      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '追加行', message_id: 's1-x', timestamp: Date.parse('2026-10-24T09:00:00.000Z') }) + '\n');
     const h2 = boot(false, staleCat); // 重新 boot：registry 落盘复用（装载复验只看 meta mtime）
     const second = await h2.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
     const row = second.singles.find((x) => x.id === sidOf('s1'))!;
@@ -374,7 +374,7 @@ describe('singles/list 指纹复验走 sessionIndex 账面（cr-981）', () => {
     const h = boot(false, catOf([sidOf('s1')]));
     const first = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
     fs.appendFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', sidOf('s1'), 'messages.jsonl'),
-      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '追加行', message_id: 's1-x', timestamp: '2026-10-24T09:00:00.000Z' }) + '\n');
+      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '追加行', message_id: 's1-x', timestamp: Date.parse('2026-10-24T09:00:00.000Z') }) + '\n');
     // 账面已对账（重新 fpOf = 新 stat）→ list 重算
     const h2 = boot(false, catOf([sidOf('s1')]));
     const second = await h2.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
@@ -386,7 +386,7 @@ describe('singles/list 指纹复验走 sessionIndex 账面（cr-981）', () => {
     seedLedger(sidOf('s1'), [{ agent_id: 'alpha', content: '开场' }]);
     const h = boot(false); // 无 sessionIndex
     fs.appendFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', sidOf('s1'), 'messages.jsonl'),
-      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '追加行', message_id: 's1-x', timestamp: '2026-10-24T09:00:00.000Z' }) + '\n');
+      JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '追加行', message_id: 's1-x', timestamp: Date.parse('2026-10-24T09:00:00.000Z') }) + '\n');
     const out = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; lastActivity?: string }> };
     expect(out.singles.find((x) => x.id === sidOf('s1'))!.lastActivity).toBe('2026-10-24T09:00:00.000Z');
   });

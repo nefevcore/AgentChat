@@ -53,6 +53,18 @@ steer 的代价（有界）：上下文耦合——在途 run 的任务框架会
 | `steer` | 分隔行（退化为开新轮，行仍是轮首） | 注入卡（步边界并入在途 run，挂轮不拆） |
 | `silent` | 卡（挂前一轮尾——关于刚收束 run 的便签） | 卡（挂当前轮） |
 
+> 排队行的**展示位置** = 消费点落账位置（cr-1588）：读面排序键 = 行送达时刻
+> （`deliveredAt ?? timestamp`——`orderKeyOf`，跨域去重按消息键归集）。排队信的
+> timestamp 是发送时刻（cr-1485 时刻单源），按它排会插到在途 run 的终稿之前
+> （展示序 ≠ 落账序；合并消费场景的因果标注 cr-1544 仍保留，但链跑场景无标注，
+> 只能靠排版正确）。`deliveredAt` **只由两处送达点写点携带**（排队信消费点
+> 补落 `deliverQueuedRow`、steer 落空转投补落——cr-1591）——其余行恒缺席，排序
+> 回落 timestamp；writer 不无差别打戳（写入时刻 ≠ 语义位置，事后补写会整段漂
+> 到末尾）。
+
+> steer 落空转投（`steer` × busy 格的落空形态——run 收束封口后到达，loop 拒绝
+> 注入）：转投点补落入站行并带 `deliveredAt`，随后链跑消费——行 = 下一轮首条。
+
 **判据单点**：分隔行 ⟺ 事件行（`source:'event'`）且 `delivery≠silent`；其余走注入卡通道（cr-946 机制行分隔符语义对 queue/steer 行不变）。实现杠杆：事件信封入站 context 行随行落账 `delivery` + `origin`（`inboundRowOf`——消费面 `deliveryOf` 落值；出站回显行同形），steer 忙路径 `driveRun` 传 `injectMeta.injectSource = env.origin`（journal inject 行的卡 kind；此前缺省 `'steer'` 卡标题退化成通知全文），fold view 三族行透传、silent 便签参与 cr-1132 锚派生；前端 `isInjectEvent` 加 silent 分支、`toInjectCard` 事件行 kind 取 origin。silent 落账即发 `session/context-injected`（injectionId = requestId，与刷新行同锚去重；label = 首行，正文由延迟重拉的权威行承载——瘦身纪律）。旧行（无 delivery 键）= queue 语义，分隔行不变；会话设置变更行（cr-889，直落 context+label）显式落 `delivery:'silent'`——它本就不开 run。
 
 用户裁决（2026-12-03）：job 闲时回投**分隔**（steer·idle 格）——回执是用户在等的信，站时间线主位，不进链栏（避免关键终稿回复被淹没在思考过程里）。

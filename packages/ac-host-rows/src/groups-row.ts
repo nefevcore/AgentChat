@@ -367,7 +367,7 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
             groupId: gid,
             from: r.agent_id ?? 'user',
             content: r.content,
-            at: Date.parse(r.timestamp ?? '') || 0,
+            at: r.timestamp ?? 0,
             ...(r.attachments !== undefined ? { attachments: r.attachments } : {}),
           }))
           .sort((a, b) => a.at - b.at);

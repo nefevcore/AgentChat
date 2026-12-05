@@ -354,7 +354,9 @@ function computeLedgerSummary(dataRoot: string, id: string): LedgerSummary {
     if (userTitle === undefined && r.role === 'user') userTitle = candidate;
   }
   const title = userTitle ?? anyTitle;
-  const lastActivity = rows.at(-1)?.timestamp;
+  // 账本行时刻（epoch ms，cr-1589）→ 会话视图 ISO 文本（singles 载荷形态不变）
+  const lastRow = rows.at(-1);
+  const lastActivity = lastRow !== undefined ? new Date(lastRow.timestamp).toISOString() : undefined;
   return {
     ...(agentId !== undefined ? { agentId } : {}),
     ...(title !== undefined ? { title } : {}),
