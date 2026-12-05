@@ -1626,4 +1626,5 @@
 - 【cr-1605 2026-12-05 任务账 B5：注意力面板——新前端行 ac-client-ui-tickets（aux 选区读 inbound/tickets 按 scope 列票，等人置顶 + 五态/轮次/不可续投标注；stop / retry 调同一 RPC 控面），webui 基座重生成 v6】
 - 【cr-1606 2026-12-05 任务账 G7：执行面边界补测试——worker run 的 runMeta 不含 inboundRequestId（dispatch 信封正向基线；WebUI 直聊 / timer 事件唤醒 / 同会话追问三种负例；壳侧成形点 + 宿主 stream-bridge 真链）】
 - 【cr-1607 2026-12-05 任务账 B7：事件源适配器纯库 ac-event-source（CI / 代码托管事件拉取 → InboundMessage + 游标持久化断点续拉 + 作者类型映射强度）】
+- 【cr-1608 2026-12-05 任务账预算闸退役：看护预算缺省不限（budgetTokens=0），越线不再 escalate/投信/终止；显式阈值只登记+日志，用量记账保留】
 
