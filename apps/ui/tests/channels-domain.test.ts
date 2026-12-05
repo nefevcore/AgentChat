@@ -34,18 +34,18 @@ const webPackages = readdirSync(pkgRoot, { withFileTypes: true })
 const SKELETON4 = ['conversation', 'tool', 'settings', 'markdown-render'];
 const domainDirs = webPackages.filter((n) => !SKELETON4.includes(n));
 
-describe('8.5c / cr-920 · 30 通道包（真身包直构）', () => {
-  it('数量对账：域包 26 个（+ 骨架 4）', () => {
-    expect(domainDirs.length).toBe(26);
-    expect(webPackages.length).toBe(30);
+describe('8.5c / cr-920 · 31 通道包（真身包直构）', () => {
+  it('数量对账：域包 27 个（+ 骨架 4）', () => {
+    expect(domainDirs.length).toBe(27);
+    expect(webPackages.length).toBe(31);
   });
 
   it('包词表稳定（cr-701 撤 catalog ui 声明行——对账面收敛为包自身）', () => {
-    // 26 域词表快照（cr-765 #4 新增 ask；防通道包增删漂移；装载面恒在 webui 行 boot graph）
+    // 27 域词表快照（cr-765 #4 新增 ask；cr-1605 新增 tickets；防通道包增删漂移；装载面恒在 webui 行 boot graph）
     expect(domainDirs.join(',')).toBe([
       'agents', 'ask', 'browser', 'desktop-storage', 'fs', 'goal', 'group', 'jobs', 'llm-pool',
       'onboarding', 'plugin-registry', 'remote', 'run-code', 'run-nodes', 'runview',
-      'search-pool', 'shell', 'singles', 'skill', 'subagent', 'system',
+      'search-pool', 'shell', 'singles', 'skill', 'subagent', 'system', 'tickets',
       'timer', 'todo', 'usage', 'web', 'workspace',
     ].join(','));
   });

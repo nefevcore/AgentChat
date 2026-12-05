@@ -1,0 +1,53 @@
+{
+  "name": "ac-client-ui-tickets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "tickets 域前端行（cr-1605 任务账 B5）：注意力面板——aux-sidebar 选区读 inbound/tickets（按 scope 列票、等人置顶、五态/轮次/不可续投标注），stop / retry 调同一 RPC 控面；只经 rpc 契约面耦合，无后端行（与 ac-inbound-row 双向可独立摘除）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*",
+    "./client": "./client/index.ts",
+    "./client/*": "./client/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "agentchat": {
+    "plugin": true,
+    "client": {
+      "platform": "web",
+      "entry": "./client/index.ts",
+      "phase": "domain"
+    }
+  },
+  "ac": {
+    "faces": {
+      "web": {
+        "entry": "./client/dist/index.js",
+        "seats": [
+          "aux-sidebar"
+        ],
+        "isolated": false
+      }
+    }
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "@agentchat/webui-kit": "workspace:*",
+    "ac-client-runtime": "workspace:*",
+    "ac-client-ui-layout": "workspace:*",
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "ac-extension-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "agentchat"
+  ],
+  "files": [
+    "src",
+    "client/dist"
+  ]
+}

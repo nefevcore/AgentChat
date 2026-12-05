@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ============================================================
-// seats-audit-v3.test.ts —— 30 通道全装运行时对账门 v3 承接（cr-937；
+// seats-audit-v3.test.ts —— 31 通道全装运行时对账门 v3 承接（cr-937；
 // 承 cr-798 seats-boot-audit 旧链门——webui-v3 cutover 后按 wire 面重建）
 //
 // 与 seats-gate.test.ts（静态扫描门）互补的运行时门：全部通道行按
@@ -42,7 +42,7 @@ function wireRows(): WireRow[] {
   return rows;
 }
 
-describe('cr-937 · 30 通道全装运行时对账（v3 wire 面）', () => {
+describe('cr-937 · 31 通道全装运行时对账（v3 wire 面）', () => {
   it('全行 bootUiClientV3 真装载 → 三轴零漂移', async () => {
     setActivePinia(createPinia());
     const rows = wireRows();

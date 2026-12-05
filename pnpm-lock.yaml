@@ -324,6 +324,9 @@ importers:
       ac-client-ui-theme:
         specifier: workspace:*
         version: link:packages/ac-client-ui-theme
+      ac-client-ui-tickets:
+        specifier: workspace:*
+        version: link:packages/ac-client-ui-tickets
       ac-client-ui-timer:
         specifier: workspace:*
         version: link:packages/ac-client-ui-timer
@@ -1938,6 +1941,31 @@ importers:
       pinia:
         specifier: ^2.1.7
         version: 2.3.1(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))
+      vue:
+        specifier: ^3.4.0
+        version: 3.5.41(typescript@5.9.3)
+    devDependencies:
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-client-ui-tickets:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      '@agentchat/webui-kit':
+        specifier: workspace:*
+        version: link:../ac-webui-kit
+      ac-client-runtime:
+        specifier: workspace:*
+        version: link:../ac-client-runtime
+      ac-client-ui-layout:
+        specifier: workspace:*
+        version: link:../ac-client-ui-layout
       vue:
         specifier: ^3.4.0
         version: 3.5.41(typescript@5.9.3)

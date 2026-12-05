@@ -102,6 +102,7 @@
     "ac-client-ui-subagent": "workspace:*",
     "ac-client-ui-system": "workspace:*",
     "ac-client-ui-theme": "workspace:*",
+    "ac-client-ui-tickets": "workspace:*",
     "ac-client-ui-timer": "workspace:*",
     "ac-client-ui-todo": "workspace:*",
     "ac-client-ui-tool": "workspace:*",

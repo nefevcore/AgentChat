@@ -38,8 +38,8 @@ function stripComments(src: string): string {
 describe('行 client 半边 default 出口契约（cr-487；cr-706 重建）', () => {
   const entries = rowClientEntries();
 
-  it('发现口径成立（扫到全仓行 client 入口，33 行）', () => {
-    expect(entries.length).toBe(33);
+  it('发现口径成立（扫到全仓行 client 入口，34 行）', () => {
+    expect(entries.length).toBe(34);
     expect(entries.map((e) => e.row)).toContain('singles');
   });
 
