@@ -243,6 +243,40 @@ describe('超时（行内定时器驱动）', () => {
   });
 });
 
+describe('人撤回 cancel + 任务账关联键（cr-1600 B2 取消协作）', () => {
+  it('在飞 → cancelled（终态）：不再在飞 / 不超时 / 收束帧不回发；steer 并入随主；幂等；未知 → []', () => {
+    const t = newTable();
+    t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a', ticketId: 'tk-1', dispatchEnvelopeId: 'env-1' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'P1', runId: 'run-1' });
+    t.register({ requestId: 'P2', source: SRC2, conversationId: 'conv-a', mergedInto: 'P1', ticketId: 'tk-1' });
+    t.register({ requestId: 'P9', source: SRC, conversationId: 'conv-b' });
+    expect(t.cancel('P1')).toEqual(['P2']);
+    expect(t.get('P1')?.status).toBe('cancelled');
+    expect(t.get('P1')?.cancelledAt).toBe(clock);
+    expect(t.get('P2')?.status).toBe('cancelled');
+    expect(t.pendingSummary().map((p) => p.requestId)).toEqual(['P9']);
+    expect(t.activeCount()).toBe(1);
+    expect(t.byConversation('conv-a')).toBeUndefined();
+    expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: '迟到终稿' })).toBeNull();
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'P1', runId: 'run-late' })).toBe(false);
+    tick(31 * 60_000);
+    expect(t.expire(30 * 60_000).map((e) => e.requestId)).toEqual(['P9']); // cancelled 不超时告知
+    expect(t.cancel('P1')).toEqual([]); // 幂等
+    expect(t.cancel('nope')).toEqual([]);
+  });
+
+  it('关联键随表持久化：ticketId / dispatchEnvelopeId / cancelledAt 往返保留；cancelled 按留痕期裁剪', () => {
+    const t = newTable();
+    t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a', ticketId: 'tk-1', dispatchEnvelopeId: 'env-1' });
+    t.cancel('P1');
+    const restored = PairingTable.fromJSON(t.toJSON(), () => clock);
+    expect(restored.get('P1')).toMatchObject({ status: 'cancelled', ticketId: 'tk-1', dispatchEnvelopeId: 'env-1', cancelledAt: clock });
+    expect(restored.prune(60_000)).toBe(0); // 撤回未满留痕期不裁
+    tick(60_001);
+    expect(restored.prune(60_000)).toBe(1);
+  });
+});
+
 describe('序列化（行持久化面）', () => {
   it('toJSON/fromJSON roundtrip：状态与绑定保留，可续走', () => {
     const t = newTable();

@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -124,7 +124,22 @@
 | `inbound/tickets` RPC（§9：读面 + stop / retry；停用返回 disabled） | `ticketsRpc`：`list`（`forScope` 等人置顶 + 完整票面）/ `stop`（`ticketStop`）/ `retry`（`ticketRetry`：投判定会话重试信） | 「list：…」「stop：…」「retry：…」「retry 拒绝面…」「入参面…」 |
 | 派活路径零改动（B1 边界） | `dispatchNew` / `dispatchContinue` / `receptionText` / `deliverReception` / `onInbound` 与改前逐字节一致（register / observe 接入是 B2 / B3） | 既有 140 用例全绿（账缺省在场） |
 
-> 未落地面（如实记录）：stop 的配对表侧作废（未起派活 removeQueued / 在飞 run stop）与派活收束的结束通知属 B2；票面保留策略（架构档 §4.2 #5）尚无归属批次——`inbound/tickets` 读面先以缺省 200 上限 + `omitted` 计数兜底。
+> 未落地面（如实记录）：stop 的配对表侧作废与派活收束的结束通知已随 B2 落地（六之五）；票面保留策略（架构档 §4.2 #5）尚无归属批次——`inbound/tickets` 读面先以缺省 200 上限 + `omitted` 计数兜底。
+
+## 六之五、任务账 B2：dispatch 接登记（cr-1600）
+
+| 要求（superagent-tickets-plan） | 落点 | 测试（`tests/ticket-ledger.test.ts` B2 段 + `face.test.ts` + `e2e-fake-platform.test.ts`） |
+|---|---|---|
+| §3.0 插入点：三闸 → 铸会话 → register → 配对登记 → 投递 | `dispatchContinue` / `dispatchNew` 在 `table.register` 之前调 `registerTicket`（账停用 = 跳过）；语义拒绝 → 拒派零副作用；其余失败告警照投无票（P8） | 「一条 IM 消息 → 判定 → dispatch → 有 ticket…」「register 抛错时派活照投…」「语义拒绝拒派…」 |
+| 信封 meta 与配对条目带 ticketId | 派活信封 `payload.meta.ticketId`；`PairingRecord.ticketId` / `dispatchEnvelopeId`（ac-inbound-core，随表持久化） | 同上（断言信封 / 配对条目 / 回执三处） |
+| steer 并入随主结算 | `onFrame` run/settled：配对表 `steerClosed` → `TicketTable.settleMerged`（结局与收束词随主） | 「续投同票…steer 并入派活随主收束」 |
+| 派活结算三路 | 投递失败 / 配对超时（`sweepExpired`）/ 通道停用（`stopChannel`）→ `settle` failed | 「投递失败 → …」「派活条目超时 → …」 |
+| §3.4 判定输入任务段 | `receptionText` pending 表后 `ticketSection`：`forScope`（等人置顶 + 新→旧）上限 20；账停用无此段 | 「判定输入任务段…」 |
+| §3.6 结束通知 | 配对命中：`requestDigest` 信带 `ticketNoticeLines`；配对未命中：`notifyTicketSettled` 独立信（锚 = `judgeAnchorOf`，无锚不发） | 「digestMode always：…」「配对表未命中的收束…」+ e2e |
+| §3.2 取消协作 | `ticketStop`：配对表 `cancel`（新终态 `cancelled`）+ `revokeDispatches`（活壳 queue-remove / run-state 对拍 interrupt）；`InboundRowOptions.shellControl` ← `rowOptionsFor` ← boot `shellPort`（只取句柄池活壳） | 「未起派活 → …」「run 已非会话当前 run → …」+ `ac-inbound-core` cancel 两用例 |
+| `pendingInteractions` FIFO | `Map<openid, 条目[]>`：开 → 队尾；答 → 队首；answered / closed 按 id 出队 | 「pendingInteractions FIFO…」 |
+| `dispatch_status` 增任务维度 | `face.ts`：`ticket_id` 过滤 + `ticketView` 票面 + verdict `cancelled`；`dispatch` 工具增 `ticket` / `summary` 参数与指引 | `face.test.ts`「dispatch_status 任务维度」「dispatch：ticket / summary 透传」 |
+| 开关关闭：链路不变、回发不变 | 账停用时 `registerTicket` 直接返回、信封 / 配对条目无 ticketId、无任务段、`disabled` | 「开关关闭：同一链路 e2e 仍通…」+ 既有 140 用例全绿 |
 
 ## 七、未落地面（如实记录）
 

@@ -1,7 +1,7 @@
 # 任务账实施计划（superagent-tickets-plan）
 
 > 性质：实施计划——reception 任务账（`ac-ticket-core` 纯库 + inbound 行装配）与各缺口的交付项、分批切分与验证目标。结构裁决在 [superagent-architecture.md](superagent-architecture.md)，本文不重复论证。
-> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）。
+> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）· cr-1600 2026-12-05 B2 落地（§3.0 拒派裁决 / §3.2 配对表 cancelled / §3.6 通知同信 / §3.7 派活结算三路）。
 > 读者：实施 G0–G7 任一批次的人；对照现码找落点的人。
 
 ## 一、背景与根因
@@ -44,6 +44,8 @@ continue： 三闸 → register（本模块插入，conversationId 判定者给�
 
 register 失败照投无票（架构档 P8）；关联只住 `dispatches[]`，反查（会话 → 票）按在飞派活线性扫描。
 
+落地裁决（cr-1600）：register 的**语义拒绝**（续投已撤回 / 越 scope 的票——`TicketRejectedError`）不是「账坏了」而是「判定者给错了票」→ dispatch 拒派且零副作用（不登记配对、不投递），回执提示「不带 ticket 铸新」；其余失败才走 P8 照投无票。铸新票缺 `summary` 时 decision 取投递正文首行（判定者漏给不该让整条链路无票）；续投缺省沿用票面。steer 并入派活无独立 run，随主收束帧的配对表 cascade 一并结算（否则永远在飞、票面卡 working）；投递失败 / 配对条目超时 / 通道停用三路显式 settle 为 failed。
+
 ### 3.1 事件表（状态唯一写入口）
 
 | 事件 | 谁发 | 效果 |
@@ -79,6 +81,8 @@ done          无在飞，本轮全部 ok
 | 在飞 run | 配对表取 runId → 是会话当前 run 才 stop | 尽力（竞态） |
 
 取消对象按 `dispatches[]` 中无 outcome 条目的 requestId 给，再以 requestId 查配对表；配对表无此条目（记账后投递失败）则跳过。
+
+落地细则（cr-1600）：配对表增终态 `cancelled`——撤回的派活条目（含 steer 并入子条目）同步落 cancelled（收束帧不再回发、不超时告知；`dispatch_status` verdict `cancelled`），这是「账面与配对表一致」的可判定形态。壳侧作废经宿主编排面**只取句柄池活壳**（不拉起）：队列条目 id = `'req:' + 派活信封 requestId`（配对条目 `dispatchEnvelopeId` 留存）；已绑 run 的先 `run-state` 对拍再 `interrupt`。无活壳 / 无编排面 = 降级（两账 cancelled 照落，队列条目留壳内自然消费——其 run 起跑后收束帧也回发不出去）。
 
 ### 3.3 派活序（I14）
 
@@ -119,7 +123,7 @@ done          无在飞，本轮全部 ok
 |---|---|
 | 判定终稿 | 判定投递自身登记的 requestId |
 | 派活终稿 | 配对表上该条 dispatch 的来源三元组 |
-| 结束通知 → 判定会话 | 任务账在场时，派活收束后投判定会话一封信（ticketId + 结局），由判定者决定续投或向来源汇报 |
+| 结束通知 → 判定会话 | 任务账在场时，派活收束后投判定会话一封信（ticketId + 结局），由判定者决定续投或向来源汇报。落地（cr-1600）：配对表命中的收束走既有结束通知信（cr-1491），任务账行（票 id · 本派活结局 · 票面 + 续投提示）随同一封信——不另发第二封；配对表未命中（条目已超时 / 已裁剪 / 记账后投递失败）而账有结算时，以任务账为路由依据投独立的【任务收束】信，回程锚同重试信（无锚不发）。`digestMode` 仍管通知层开关：off / explicit 未声明 digest 的收束直发用户、无任务账信 |
 | 提问 / 审批卡 | 该 run 所属会话上在飞且已绑 run 的派活的来源 |
 
 ### 3.7 账的持久化、容错与开关
@@ -133,7 +137,9 @@ done          无在飞，本轮全部 ok
 | 启动恢复 | 载入后对在飞派活跑一次 reconcile |
 | 开关生效 | 通道级键、行级单表：任一运行通道要账即载入并落盘；全部关闭即卸载（内存态丢弃、不写文件；盘面保留，重开原样载回）；随 reload 热生效 |
 | interaction 出账 | `replied` ∪ `closed`——审批卡消费方（ac-permission-gate）答复后不 close，只认 `closed` 会让等人置顶在用户批准后仍挂着 |
-| stop（B1 落地面） | 仅账面撤回：票 → cancelled，返回待作废的派活 requestId；配对表侧作废（§3.2）是 B2 取消协作 |
+| stop（B1 账面 + B2 协作） | 票 → cancelled，返回待作废的派活 requestId；配对表里这些派活条目 → cancelled（确定）+ 活壳 queue-remove / interrupt（尽力、异步，§3.2 落地细则） |
+| 派活结算三路（B2） | 投递失败（`po.dispatch` 抛）/ 配对条目超时（`sweepExpired`）/ 通道停用（`expireChannel`）→ 在飞派活 `settle` 为 failed + 原因；steer 并入派活随主收束帧结算（`settleMerged`） |
+| 判定输入任务段（B2） | `receptionText` pending 表之后并入 `forScope` 投影（§3.4）：上限 20 件按任务数截断，等人置顶 + 新→旧（截断保住最近的），账停用无此段 |
 | retry | 账面零写入（不在显式写四类）：投判定会话一封重试信（ticketId + 任务 + 上轮结局；回程锚 = 该票的派活 / 来源配对条目），由判定者决定续投或向用户说明。仅 recoverable / done 可重试；无锚（条目已裁剪 / 在飞 / 通知在飞）不发 |
 
 ## 四、分批切分
@@ -151,7 +157,7 @@ done          无在飞，本轮全部 ok
 | B8 | G4 timer 落点：timers 行「投递到判定会话」选项；**投递方式改 `queue`**（现 `steer` 会注入在跑的判定 run） | B2 |
 | 独立 | G7 执行面边界：补测试锁住「worker runMeta 不含 inboundRequestId」 | — |
 
-B0 落地 cr-1598、B1 落地 cr-1599（2026-12-05）。
+B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600（2026-12-05）。
 
 ## 五、测试标准
 
@@ -178,4 +184,4 @@ B0 落地 cr-1598、B1 落地 cr-1599（2026-12-05）。
 | B8 | timer 唤醒投到判定会话；判定 run 在跑时唤醒排队而非注入 |
 | G7 | 测试断言 worker `runMeta` 无 `inboundRequestId` |
 
-> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）。
+> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）；cr-1600 B2 落地（§3.0 拒派裁决与结算三路、§3.2 配对表 cancelled 与壳侧作废细则、§3.6 通知同信、§3.7 stop / 结算 / 任务段三行）。

@@ -139,4 +139,63 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
       expect(svc.pairingOf('qqb-plat-msg-1')?.status).toBe('sent');
     } finally { await f2.dispose(); await f1.dispose(); }
   }, 30_000);
+
+  // cr-1600 任务账 B2：真适配器 + 缺省 digestMode（always）下的完整链——IM → 判定 → dispatch → 有票
+  // → worker 收束 → 记 outcome + 结束通知带任务账行（§六 B2 验证目标的集成缝复证）
+  it('平台注入消息 → 判定 → dispatch new（有 ticket）→ worker 收束 → outcome + 结束通知带任务账行', async () => {
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['host-face-client'] } });
+    const dispatched: Array<Record<string, unknown>> = [];
+    const po = { async dispatch(env: unknown) { dispatched.push(env as Record<string, unknown>); return []; } };
+    const ctx = new Context();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) {
+        super(c, {
+          dataRoot: ROOT, postOffice: po,
+          adapterFactories: { qqbot: (cfg) => createQqBotAdapter({ appId: 'a', clientSecret: 'b' }) },
+        });
+      }
+    });
+    await Promise.all([f1, f2]);
+    const svc = ctx.get('inbound') as InboundService;
+    try {
+      (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+        channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'admin', allowFrom: ['u-e2e'], route: { allowedTargets: '*', templates: {} } }],
+      });
+      await waitFor(() => conns.length > 0);
+      const srv = conns[0]!;
+      const sentByUs: Array<Record<string, unknown>> = [];
+      srv.on('message', (d) => { try { sentByUs.push(JSON.parse(String(d)) as Record<string, unknown>); } catch { /* 非 JSON */ } });
+      srv.send(JSON.stringify({ op: 10, d: { heartbeat_interval: 60_000 } }));
+      await waitFor(() => sentByUs.some((f) => f.op === 2));
+      srv.send(JSON.stringify({ op: 0, t: 'READY', s: 1, d: { session_id: 'sess-e2e', user: { username: 'e2e-bot' } } }));
+      await waitFor(() => svc.status().length === 1);
+      srv.send(JSON.stringify({
+        op: 0, t: 'C2C_MESSAGE_CREATE', s: 2,
+        d: { id: 'plat-msg-2', content: '帮我把这周的缺陷整理成周报', author: { user_openid: 'u-e2e', username: '小明' }, timestamp: Date.now() },
+      }));
+      await waitFor(() => dispatched.length > 0);
+      // 判定者分派（与真适配器同一服务实例；判定输入无票时无任务段）
+      expect(String(dispatched[0]!.text)).not.toContain('[任务账]');
+      const res = await svc.dispatchNew({ inboundRequestId: 'qqb-plat-msg-2', targetAgent: 'worker', text: '整理本周缺陷周报', summary: '缺陷周报' });
+      expect(res.ok).toBe(true);
+      const out = res.result as { requestId: string; conversationId: string; ticketId: string };
+      expect(out.ticketId).toMatch(/^[0-9a-f-]{36}$/);
+      expect((dispatched[1]!.payload as { meta: Record<string, unknown> }).meta).toMatchObject({ inboundRequestId: out.requestId, ticketId: out.ticketId });
+      expect(svc.pairingOf(out.requestId)?.ticketId).toBe(out.ticketId);
+      // worker 收束：绑 run → 记 outcome；缺省 always → 结束通知投判定会话，带任务账行
+      ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'loop/run-started', data: { args: [{ conversationId: out.conversationId, run: 'run-w', meta: { inboundRequestId: out.requestId, ticketId: out.ticketId } }] } } });
+      ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ conversationId: out.conversationId, run: 'run-w', text: '周报好了', finish: 'stop' }] } } });
+      await waitFor(() => dispatched.length > 2);
+      expect(dispatched[2]!.text).toContain('【结束通知】');
+      expect(dispatched[2]!.text).toContain('任务账：票 ' + out.ticketId + ' · 本派活 ok（stop） → 票面 done（第 1 轮）');
+      expect(dispatched[2]!.uuid).toBe(svc.status()[0]!.receptionConversationId);
+      const tickets = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'inbound-tickets.json'), 'utf8')) as Array<{
+        ticketId: string; status: string; decision: string; dispatches: Array<{ requestId: string; runId?: string; outcome?: string; finish?: string }>;
+      }>;
+      expect(tickets).toHaveLength(1);
+      expect(tickets[0]).toMatchObject({ ticketId: out.ticketId, status: 'done', decision: '缺陷周报' });
+      expect(tickets[0]!.dispatches[0]).toMatchObject({ requestId: out.requestId, runId: 'run-w', outcome: 'ok', finish: 'stop' });
+    } finally { await f2.dispose(); await f1.dispose(); }
+  }, 30_000);
 });

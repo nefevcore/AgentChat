@@ -99,13 +99,17 @@ export interface ChannelAdapter {
 // 配对状态机（§4.2——requestId 多任务并存，终稿配对 (conversationId, runId)）
 // ============================================================
 
-/** 配对状态：pending →（已绑 run 的 run/settled）→ completed →（分片发送后）→ sent；awaiting_answer = ask/审批卡在途；expired = 超时（告知用户，可「继续」重查） */
-export type PairingStatus = 'pending' | 'awaiting_answer' | 'completed' | 'sent' | 'expired';
+/**
+ * 配对状态：pending →（已绑 run 的 run/settled）→ completed →（分片发送后）→ sent；awaiting_answer = ask/审批卡在途；
+ * expired = 超时（告知用户，可「继续」重查）；cancelled = 人撤回（任务账 stop 的配对侧协作，cr-1600——
+ * 终态：收束帧不再回发、不超时告知）
+ */
+export type PairingStatus = 'pending' | 'awaiting_answer' | 'completed' | 'sent' | 'expired' | 'cancelled';
 
-const PAIRING_STATUS_SET = new Set<string>(['pending', 'awaiting_answer', 'completed', 'sent', 'expired']);
+const PAIRING_STATUS_SET = new Set<string>(['pending', 'awaiting_answer', 'completed', 'sent', 'expired', 'cancelled']);
 const ACTIVE_STATUSES = new Set<PairingStatus>(['pending', 'awaiting_answer']);
 /** 状态次序（steer 级联用）：在飞 1 → completed 2 → 终态 3 */
-const STEER_RANK: Record<PairingStatus, number> = { pending: 1, awaiting_answer: 1, completed: 2, sent: 3, expired: 3 };
+const STEER_RANK: Record<PairingStatus, number> = { pending: 1, awaiting_answer: 1, completed: 2, sent: 3, expired: 3, cancelled: 3 };
 
 /** 来源三元组（outbound 回程路由键）：channel + openid + msgRef（被动回复锚） */
 export interface SourceTriple {
@@ -157,6 +161,18 @@ export interface PairingRecord {
   notifiedRun?: string;
   /** 最近一次 reply 的文本锚（cr-1500 落行：终稿/reply 去重跨重启生效——此前内存态丢失=重复可发） */
   lastReplyText?: string;
+  /**
+   * 所属任务票（cr-1600 B2，架构档 §2.2 关联键）：dispatch 行内登记后原样留存——取消时按它
+   * 定位派活（配对表不读任务账字段，任务账经 revoked requestId 回查本表）。
+   */
+  ticketId?: string;
+  /**
+   * 派活信封的 requestId（cr-1600）：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键——
+   * 取消作废未起派活时据此定位 next-turn 队列条目（run 未起时配对表尚无 runId）。
+   */
+  dispatchEnvelopeId?: string;
+  /** 人撤回时刻（cancelled 终态的时间锚——裁剪与诊断用） */
+  cancelledAt?: number;
 }
 
 /** dispatch / 判定投递的登记入参 */
@@ -168,6 +184,8 @@ export interface RegisterPairingInput {
   timeoutMs?: number;
   dispatchNote?: string;
   digest?: boolean;
+  ticketId?: string;
+  dispatchEnvelopeId?: string;
 }
 
 /** run 帧最小面（(conversationId, runId) 是终稿配对键） */
@@ -261,6 +279,8 @@ export class PairingTable {
     if (input.timeoutMs !== undefined) record.timeoutMs = input.timeoutMs;
     if (input.dispatchNote !== undefined) record.dispatchNote = input.dispatchNote;
     if (input.digest === true) record.digest = true;
+    if (input.ticketId !== undefined) record.ticketId = input.ticketId;
+    if (input.dispatchEnvelopeId !== undefined) record.dispatchEnvelopeId = input.dispatchEnvelopeId;
     this.records.set(record.requestId, record);
     return snapshotOf(record);
   }
@@ -332,6 +352,19 @@ export class PairingTable {
     if (record === undefined || record.status !== 'awaiting_answer') return false;
     record.status = 'pending';
     return true;
+  }
+
+  /**
+   * 人撤回（cr-1600，任务账 stop 的配对侧协作）：在飞条目 → cancelled（终态：收束帧不回发、
+   * 不超时告知）；steer 并入条目随主级联，返回一并 cancelled 的键。非在飞 → []（幂等）。
+   */
+  cancel(requestId: string): string[] {
+    const record = this.records.get(requestId);
+    if (record === undefined || !ACTIVE_STATUSES.has(record.status)) return [];
+    const at = this.now();
+    record.status = 'cancelled';
+    record.cancelledAt = at;
+    return this.cascade(requestId, 'cancelled', 'cancelledAt', at);
   }
 
   /** completed →（分片发送完成后）sent；级联 steer 并入条目，返回一并 sent 的键 */
@@ -535,7 +568,7 @@ export class PairingTable {
     let removed = 0;
     for (const [id, record] of [...this.records]) {
       if (ACTIVE_STATUSES.has(record.status) || record.undelivered !== undefined) continue;
-      const endedAt = record.sentAt ?? record.expiredAt ?? record.settledAt ?? record.createdAt;
+      const endedAt = record.sentAt ?? record.expiredAt ?? record.settledAt ?? record.cancelledAt ?? record.createdAt;
       if (at - endedAt <= ttlMs) continue;
       this.records.delete(id);
       removed += 1;
@@ -593,6 +626,10 @@ export class PairingTable {
       if (typeof r.notifiedAt === 'number') record.notifiedAt = r.notifiedAt;
       if (typeof r.notifiedRun === 'string') record.notifiedRun = r.notifiedRun;
       if (typeof r.lastReplyText === 'string') record.lastReplyText = r.lastReplyText;
+      // cr-1600：任务账关联键 / 派活信封 id / 撤回锚随表持久化（重启后取消协作仍能定位队列条目）
+      if (typeof r.ticketId === 'string') record.ticketId = r.ticketId;
+      if (typeof r.dispatchEnvelopeId === 'string') record.dispatchEnvelopeId = r.dispatchEnvelopeId;
+      if (typeof r.cancelledAt === 'number') record.cancelledAt = r.cancelledAt;
       table.records.set(record.requestId, record);
     }
     return table;
@@ -613,7 +650,7 @@ export class PairingTable {
   }
 
   /** steer 并入条目随主同生共死——级联按状态次序（子可落后主一步，不滞留主的既往态） */
-  private cascade(requestId: string, status: PairingStatus, atField: 'settledAt' | 'sentAt' | 'expiredAt', at: number): string[] {
+  private cascade(requestId: string, status: PairingStatus, atField: 'settledAt' | 'sentAt' | 'expiredAt' | 'cancelledAt', at: number): string[] {
     const closed: string[] = [];
     for (const record of this.records.values()) {
       if (record.mergedInto === requestId && STEER_RANK[record.status] < STEER_RANK[status]) {

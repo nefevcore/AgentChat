@@ -380,6 +380,27 @@ describe('显式 settle：投递失败 / 看护', () => {
     t.onRunSettled({ conversationId: CONV_B, runId: 'run-2', finish: 'stop' });
     expect(t.get(a.ticketId)!.status).toBe('recoverable');
   });
+
+  it('steer 并入随主收束（settleMerged）：结局与收束词随主、同一结算单点；未知 / 已结算跳过（cr-1600）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1', { delivery: 'steer' }); // steer 派活：永无 run-started 帧
+    register(t, 'R2', { ticketId: a.ticketId, delivery: 'steer' });
+    register(t, 'R3', { ticketId: a.ticketId, delivery: 'queue', conversationId: CONV_B });
+    t.onRunStarted({ conversationId: CONV_B, runId: 'run-3', ticketId: a.ticketId, requestId: 'R3' });
+    expect(t.get(a.ticketId)!.status).toBe('working');
+    // 主收束帧的配对表 cascade 产物 = [R1, R2]；R-unknown 不在账内
+    expect(t.settleMerged(['R1', 'R-unknown', 'R2'], 'ok', 'stop')).toEqual([
+      { ticketId: a.ticketId, requestId: 'R1', outcome: 'ok', finish: 'stop', status: 'working' },
+      { ticketId: a.ticketId, requestId: 'R2', outcome: 'ok', finish: 'stop', status: 'working' },
+    ]);
+    expect(t.settleMerged(['R1'], 'failed', 'interrupted')).toEqual([]); // 已结算跳过
+    t.onRunSettled({ conversationId: CONV_B, runId: 'run-3', finish: 'interrupted' });
+    const tk = t.get(a.ticketId)!;
+    expect(tk.dispatches.map((d) => [d.requestId, d.outcome, d.finish])).toEqual([
+      ['R1', 'ok', 'stop'], ['R2', 'ok', 'stop'], ['R3', 'failed', 'interrupted'],
+    ]);
+    expect(tk.status).toBe('recoverable');
+  });
 });
 
 describe('取消（I8）', () => {
@@ -505,7 +526,7 @@ describe('forScope：判定输入投影（§3.4）', () => {
     expect(t.forScope('qq', 'nobody')).toEqual({ tickets: [], omitted: 0 });
   });
 
-  it('等人置顶，其余保持铸账序；关闭交互后回到铸账序', () => {
+  it('等人置顶，其余新→旧（同刻保持铸账序）；关闭交互后回到新→旧', () => {
     const t = newTable();
     const a = newTicket(t, 'RA');
     const b = newTicket(t, 'RB');
@@ -517,6 +538,19 @@ describe('forScope：判定输入投影（§3.4）', () => {
     expect(view.tickets.map((p) => p.waiting)).toEqual([true, false, false]);
     t.onInteraction({ phase: 'closed', interactionId: 'dur-1' });
     expect(t.forScope('qq', 'op-1').tickets.map((p) => p.ticketId)).toEqual([a.ticketId, b.ticketId, c.ticketId]);
+  });
+
+  it('截断保住最近的任务：非等人票按 createdAt 新→旧，老的先被省略（cr-1600）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'RA');
+    tick(1_000);
+    const b = newTicket(t, 'RB');
+    tick(1_000);
+    const c = newTicket(t, 'RC');
+    expect(t.forScope('qq', 'op-1').tickets.map((p) => p.ticketId)).toEqual([c.ticketId, b.ticketId, a.ticketId]);
+    const view = t.forScope('qq', 'op-1', 2);
+    expect(view.tickets.map((p) => p.ticketId)).toEqual([c.ticketId, b.ticketId]);
+    expect(view.omitted).toBe(1);
   });
 
   it('派活压缩：会话键末 8 位 · 状态 · 轮次；decision 不截断', () => {

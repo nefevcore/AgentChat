@@ -303,6 +303,8 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
       catalogFile: options.catalogFile,
       agentsEdit,
       user,
+      // cr-1600：inbound 取消协作的壳控制面（惰性回填——编排面晚于行装配创建）
+      shellPort: () => shellPort.port,
       ...(mounted.has('preset-builtin') ? { templatesDir: ANCHORS.templatesDir } : {}),
     });
     for (const id of derived.rowIds) {

@@ -14,10 +14,12 @@
 // 宿主观察面 = ac-post-office stream-bridge 投影处的 post-office/frame-projected
 // 通知（cr-1403 P1.5 ② 铺底，cr-1404 消费）。
 //
-// 任务账（cr-1599 B1，tickets-plan §3.1 / §3.7）：reception 的第二本账——同一帧订阅
-// 分流两账（runMeta.ticketId 在场才进账；interaction 开 / 答 / 关 记 blocker 出账）。
-// 本批账只观察：register / observe 由派活路径接入（B2 / B3），dispatchNew /
-// dispatchContinue 零改动。
+// 任务账（cr-1599 B1 / cr-1600 B2，tickets-plan §3.0–§3.7）：reception 的第二本账——
+//   dispatch 过三闸 → 行内 register（铸会话之后、配对登记之前；记账失败照投，P8）
+//   → ticketId 随信封 meta 与配对条目下发 → run-started 绑 run / run-settled 记 outcome
+//   （steer 并入随主结算；interaction 开 / 答 / 关 记 blocker 出账）
+//   取消 = 账面 cancelled + 配对表 cancelled + 活壳 queue-remove / interrupt（尽力）；
+//   判定输入并入任务段；派活收束投判定会话结束通知（配对表未命中时以任务账为路由依据）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -35,7 +37,7 @@ import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter } from 'ac-ledger-core';
-import { TicketTable, type RunEndRow, type RunFinish, type Ticket } from 'ac-ticket-core';
+import { TicketRejectedError, TicketTable, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket } from 'ac-ticket-core';
 
 /** 邮局最小面（宿主 boot 注入单例；dispatch 为投递执行器） */
 export interface PostOfficeLike {
@@ -55,6 +57,13 @@ export interface InboundRowOptions {
   desk?: { handle(frame: { svc: string; reqId?: string; payload: unknown }, senderSocket: unknown): Promise<unknown> };
   /** 适配器工厂覆盖（测试注入 fake；缺省 qqbot） */
   adapterFactories?: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null>;
+  /**
+   * 壳控制面（cr-1600 B2 取消协作，tickets-plan §3.2）：对**活壳**发控制帧——queue-remove
+   * 作废未起派活、run-state 对拍后 interrupt 在飞 run。契约：只作用于活壳、不拉起（队列
+   * 随壳生灭，拉起空壳去删队列没有意义）；壳不在 / 编排面缺席 → null（良定义降级：账面
+   * 与配对表的 cancelled 已确定，只是队列条目留在壳里——其 run 起跑后收束帧也回发不出去）。
+   */
+  shellControl?: (agentId: string, frame: Record<string, unknown>) => Promise<unknown> | null;
 }
 
 /** 每次 reload 的通道运行时 */
@@ -210,6 +219,15 @@ export function checkReceptionLowPrivilege(
 /** pending 表注入上限（cr-1418）：判定上下文有界——超出部分只报总数 */
 const PENDING_TABLE_LIMIT = 20;
 
+/**
+ * 任务账投影上限（cr-1600 B2，tickets-plan §3.4 总量上限）：按任务数截断、省略项计数。
+ * decision 不截断，故段体积由条数单控——与 pending 表同值，等人置顶 + 新→旧保住要紧的。
+ */
+const TICKET_INPUT_LIMIT = 20;
+
+/** 铸新票缺 summary 时的判定摘要回退（投递正文首行，cr-1600）：账要的是「这件事是什么」 */
+const TICKET_DECISION_FALLBACK_CHARS = 120;
+
 /** inbound/tickets 读面单次上限（cr-1599 B1）：票面暂无保留策略——先 bounded，省略项计数 */
 const TICKETS_RPC_MAX = 200;
 
@@ -296,6 +314,14 @@ function isExplicitConversationId(id: unknown): id is string {
 }
 const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch 禁用）';
 
+/**
+ * 帧 finish 词 → 任务账词表（cr-1600）：ac-wire-format finishOf 三值即本账词表；缺席 / 词外
+ * 按 error 记 failed（ok ⇔ stop，架构档 §4.2 #4）。
+ */
+function runFinishWordOf(finish: string): RunFinish {
+  return finish === 'stop' || finish === 'interrupted' ? finish : 'error';
+}
+
 export class InboundService extends Service {
   static inject = ['config'];
 
@@ -303,6 +329,8 @@ export class InboundService extends Service {
   private readonly po: PostOfficeLike | undefined;
   private readonly factories: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null>;
   private readonly desk: InboundRowOptions['desk'];
+  /** 壳控制面（取消协作，cr-1600）：缺席 = 不作废壳内队列 / run（账面与配对表照常 cancelled） */
+  private readonly shellControl: InboundRowOptions['shellControl'];
   /** 行集目录（判定 Agent 配置读取口径） */
   private readonly catalogFile: string | undefined;
   private table: PairingTable;
@@ -315,8 +343,12 @@ export class InboundService extends Service {
   /** channelId → 判定会话 uuid（持久化在 pairings 同目录） */
   private readonly receptionConvs = new Map<string, string>();
   private expireTimer: ReturnType<typeof setInterval> | null = null;
-  /** openid → 挂起交互（用户下一条消息即答案——§7.3） */
-  private readonly pendingInteractions = new Map<string, { id: string; requestId: string; kind: string }>();
+  /**
+   * openid → 挂起交互队列（用户下一条消息即答案——§7.3）。cr-1600 B2 改 FIFO：多任务并发
+   * ask 时先开先答——此前单槽 set 覆盖，前一张 ask 的回投入口被后一张顶掉（它只能超时）。
+   * answered / closed 事件按 id 出队，队首恒是仍在等的最早一张。
+   */
+  private readonly pendingInteractions = new Map<string, Array<{ id: string; requestId: string; kind: string }>>();
   /** requestId → reply 次数（频控 maxRepliesPerPending） */
   // 层3 声明（cr-1500 补注）：重启丢失无害——频控配额重置=防轰炸软闸放宽一轮，
   // 语义是「本进程内连续 reply 计数」，非跨进程事实。
@@ -375,6 +407,7 @@ export class InboundService extends Service {
     this.dataRoot = options.dataRoot;
     this.po = options.postOffice;
     this.desk = options.desk;
+    this.shellControl = options.shellControl;
     this.catalogFile = options.catalogFile;
     this.factories = { ...DEFAULT_FACTORIES, ...(options.adapterFactories ?? {}) };
     this.table = this.loadTable();
@@ -383,9 +416,10 @@ export class InboundService extends Service {
     ctx.on('post-office/frame-projected', (payload: FrameProjectedPayload) => this.onFrame(payload));
     // 目标 run 命中 ask/审批卡 → 经通道转发（§7.3）；用户回复经 inbound 回投
     ctx.on('durable-interaction/opened', (record: InteractionRecord) => { this.onInteractionOpened(record); });
-    // 任务账分流（cr-1599 B1）：交互答 / 关 → blocker 出账（配对表不消费这两面——仅账）
-    ctx.on('durable-interaction/replied', (record: InteractionRecord) => { this.ticketInteraction('closed', record); });
-    ctx.on('durable-interaction/closed', (record: InteractionRecord) => { this.ticketInteraction('closed', record); });
+    // 任务账分流（cr-1599 B1）：交互答 / 关 → blocker 出账（配对表不消费这两面——仅账）；
+    // cr-1600：同时出挂起队列（WebUI 代答 / 超时关闭后，用户下一条消息不该再被当作它的答案）
+    ctx.on('durable-interaction/replied', (record: InteractionRecord) => { this.ticketInteraction('closed', record); this.forgetInteraction(record.id); });
+    ctx.on('durable-interaction/closed', (record: InteractionRecord) => { this.ticketInteraction('closed', record); this.forgetInteraction(record.id); });
     ctx.on('config/changed', () => this.reload());
     // 超时扫描（行内定时器——不在任何 run 内）
     this.expireTimer = setInterval(() => this.sweepExpired(), 60_000);
@@ -580,7 +614,7 @@ export class InboundService extends Service {
       void this.sendParts(rt, rec.source.openid, ['通道已停用，正在进行的任务已中止。恢复后请重新发送需求。'], this.passiveRefOf(rec.source, rec.createdAt))
         .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 停用告知发送失败：' + (err instanceof Error ? err.message : String(err))); });
     }
-    this.table.expireChannel(rt.cfg.id);
+    this.ticketSettleFailed(this.table.expireChannel(rt.cfg.id), '通道停用');
     for (const p of affected) this.replyCounts.delete(p.requestId);
     if (affected.length > 0) {
       this.persist();
@@ -1102,6 +1136,9 @@ export class InboundService extends Service {
         + (p.dispatchNote !== undefined ? '，' + p.dispatchNote.slice(0, 60) : '') + '）');
     }
     if (omitted > 0) lines.push('…另有 ' + omitted + ' 条在飞任务（列表上限 ' + PENDING_TABLE_LIMIT + '，如需全量请查 inbound/list）');
+    // 任务账投影（cr-1600 B2，tickets-plan §3.4）：pending 表之后并入；账停用即无此段
+    const taskLines = this.ticketSection(rt, first.msg.from.id);
+    if (taskLines.length > 0) lines.push('', ...taskLines);
     lines.push('');
     // 工具在场性决定提示词（cr-1419 可摘除性）：inbound-face 行被摘时
     // dispatch 不存在——仍教它调 dispatch 只会诱发幻觉/道歉。降级为纯直答。
@@ -1166,8 +1203,9 @@ export class InboundService extends Service {
     if (frame.type === 'run/settled') {
       const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown };
       if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
-      // 任务账分流（cr-1599 B1）：(conversationId, runId) 索引命中才结算——只观察，下方回发不变
-      this.ticketRunSettled(a.conversationId, a.run, typeof a.finish === 'string' ? a.finish : '');
+      // 任务账分流（cr-1599 B1 / cr-1600 B2）：(conversationId, runId) 索引命中才结算——两账
+      // 各写各的；结算产物供下方结束通知带任务账（配对表未命中时它就是通知的路由依据）
+      const ticketSettled = this.ticketRunSettled(a.conversationId, a.run, typeof a.finish === 'string' ? a.finish : '');
       const rawText = typeof a.text === 'string' ? a.text : '';
       // cr-1422：run 异常收束（finish=error/interrupted/max-steps）且无正文时，
       // 不能静默标记 sent —— 用户会以为「消息石沉大海」。给可读的失败文案。
@@ -1183,8 +1221,14 @@ export class InboundService extends Service {
         // cr-1501：升级 run 已在 run-started 回记时被排除（meta.escalation 不回
         // 记 notifiedRun）——此处无键命中即零出向，无需额外判据。
         if (text.trim() !== '') this.flushDigestByRunText(text, a.run);
+        // 配对表未命中而任务账有结算（条目已超时 / 已裁剪 / 记账后投递失败的边角）：结束通知的
+        // 路由依据退到任务账（§3.6）——投判定会话一封信，由判定者决定续投或向来源汇报
+        if (ticketSettled !== null) void this.notifyTicketSettled(ticketSettled, rawText);
         return; // 未绑 run 的终稿不回发（宁漏不误）
       }
+      // steer 并入派活随主收束（cr-1600）：配对表 cascade 的任务账镜像——steer 无独立 run，
+      // 不随主结算会永远在飞（票面卡 working）
+      if (out.steerClosed.length > 0) this.ticketMergedSettled(out.steerClosed, typeof a.finish === 'string' ? a.finish : '');
       this.persist();
       this.ctx.logger.info('[inbound] 终稿命中：' + out.requestId + '（steer 并入 ' + out.steerClosed.length + ' 条）');
       // cr-1491 通知链路（digestMode）：'always' = pending 收束恒投判定会话结束
@@ -1198,8 +1242,9 @@ export class InboundService extends Service {
       //（否则 always 模式判定直答会「通知判定者分析自己」，自激循环）。
       const isJudge1491 = rt1491 !== undefined && rec1491 !== undefined && this.isReceptionConversation(rt1491, rec1491.conversationId);
       if (!isJudge1491 && (out.digest === true || (mode1491 === 'always' && rec1491 !== undefined))) {
-        // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态
-        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit');
+        // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态；
+        // 任务账行随通知同信（§3.6 结束通知：ticketId + 结局——不另发第二封）
+        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined);
         return;
       }
       if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
@@ -1237,7 +1282,7 @@ export class InboundService extends Service {
    * 内存索引 digesting 记录在飞通知（reply 出向命中即收口；超时两级兜底
    * 见 sweepDigesting）。
    */
-  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always'): Promise<void> {
+  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled): Promise<void> {
     const rec = this.table.get(out.requestId);
     const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
     if (rt === undefined || this.po === undefined) {
@@ -1250,9 +1295,12 @@ export class InboundService extends Service {
     //（settleRun 已落），无需第二载体。
     this.table.markNotified(out.requestId, Date.now());
     this.persist();
+    // 任务账行（§3.6）：票 id + 本派活结局 + 票面——判定者据此续投（同票）或向来源汇报
+    const ticketLines = this.ticketNoticeLines(ticket);
     const alwaysText = [
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
       '- 收束态：' + (out.text.trim() !== '' ? '正常完成' : '无正文（见收束说明）') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
+      ...ticketLines,
       '请用 read_conversation 读取该会话（缺省读最新页即可），然后 reply 回用户：',
       '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
       '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引（终稿提到文件路径就带上）',
@@ -1261,6 +1309,7 @@ export class InboundService extends Service {
     ].join('\n');
     const explicitText = [
       '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
+      ...ticketLines,
       '- 300 字以内，突出结果与关键数字',
       '- 长文/清单给「全文在哪」指引（若终稿提到文件路径，带上）',
       '- 用户视角口吻（不暴露工具名/会话 id/内部细节）',
@@ -1393,7 +1442,10 @@ export class InboundService extends Service {
     this.persist();
     const rt = this.runtimes.get(rec.source.channel);
     if (rt === undefined) return;
-    this.pendingInteractions.set(rec.source.openid, { id: record.id, requestId: rec.requestId, kind: record.kind });
+    // cr-1600 FIFO：追加队尾（先开先答），不覆盖前一张
+    const queue = this.pendingInteractions.get(rec.source.openid) ?? [];
+    queue.push({ id: record.id, requestId: rec.requestId, kind: record.kind });
+    this.pendingInteractions.set(rec.source.openid, queue);
     const text = this.interactionText(record);
     if (text !== '') {
       // 交互可能在数分钟后才开启——同样受被动窗口约束
@@ -1423,7 +1475,7 @@ export class InboundService extends Service {
 
   /** 用户回复 → 若该用户有挂起交互则作为答案回投（在 onInbound 前判定） */
   private async tryAnswerInteraction(cfg: InboundChannelConfig, msg: InboundMessage): Promise<boolean> {
-    const record = this.pendingInteractions.get(msg.from.id);
+    const record = this.pendingInteractions.get(msg.from.id)?.[0]; // FIFO：最早开的一张先答
     if (record === undefined) return false;
     const svc = this.ctx.get('durableInteraction') as { reply?(id: string, answer: unknown): { status: string } } | undefined;
     if (svc?.reply === undefined) return false;
@@ -1450,7 +1502,7 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] 答案回投失败（' + outcome.status + '）：' + record.id);
       return false;
     }
-    this.pendingInteractions.delete(msg.from.id);
+    this.forgetInteraction(record.id); // 按 id 出队（replied 事件可能已同步出队——幂等收口）
     this.table.resumePending(record.requestId);
     this.persist();
     const rt = this.runtimes.get(cfg.id);
@@ -1459,6 +1511,16 @@ export class InboundService extends Service {
         .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 答复回执发送失败：' + (err instanceof Error ? err.message : String(err))); });
     }
     return true;
+  }
+
+  /** 挂起交互出队（按 id——answered / closed 事件与回投成功共用；空队列即删键） */
+  private forgetInteraction(id: string): void {
+    for (const [openid, queue] of this.pendingInteractions) {
+      const rest = queue.filter((r) => r.id !== id);
+      if (rest.length === queue.length) continue;
+      if (rest.length === 0) this.pendingInteractions.delete(openid);
+      else this.pendingInteractions.set(openid, rest);
+    }
   }
 
   /**
@@ -1498,6 +1560,8 @@ export class InboundService extends Service {
       const expired = this.table.expire(rt.cfg.pendingTimeoutMs);
       if (expired.length === 0) continue;
       this.persist();
+      // 任务账结算（cr-1600）：派活条目超时（run 从未起 / 等答案过久）→ 在飞派活落 failed
+      for (const e of expired) this.ticketSettleFailed([e.requestId, ...e.steerClosed], '超时');
       for (const e of expired) {
         const isReception = e.conversationId === rt.receptionConv;
         this.ctx.logger.info('[inbound] 过期：' + e.requestId + '（' + (isReception ? '判定' : '分派') + '）');
@@ -2113,7 +2177,76 @@ export class InboundService extends Service {
     } catch { /* reception/ 缺席 = 尚无判定会话 */ }
   }
 
-  // ---------------- 任务账（cr-1599 B1：账只观察——派活路径零改动） ----------------
+  // ---------------- 任务账（cr-1599 B1 装配 / cr-1600 B2 派活登记与取消协作） ----------------
+
+  /**
+   * 派活登记（计划档 §3.0：过三闸、铸会话之后、配对登记之前）。返回 ticketId，随信封 meta 与
+   * 配对条目下发；账停用 = undefined。语义拒绝（续投已撤回 / 越 scope 的票）抛
+   * TicketRejectedError 交调用方拒派——判定者给错了票，不是账坏了；其余失败告警后照投无票
+   * （P8：账是增强不是依赖）。
+   */
+  private registerTicket(origin: PairingRecord, input: {
+    requestId: string; conversationId: string; delivery: string; ticketId?: string; decision?: string;
+  }): string | undefined {
+    const tickets = this.tickets;
+    if (tickets === undefined) return undefined;
+    try {
+      const ticket = tickets.register({
+        ...(input.ticketId !== undefined ? { ticketId: input.ticketId } : {}),
+        scope: { channel: origin.source.channel, openid: origin.source.openid },
+        requestId: input.requestId,
+        conversationId: input.conversationId,
+        delivery: input.delivery,
+        ...(input.decision !== undefined ? { decision: input.decision } : {}),
+        origin: origin.requestId,
+      });
+      this.persistTickets();
+      this.ctx.logger.info('[inbound] 任务账登记：票 ' + ticket.ticketId + ' ← 派活 ' + input.requestId
+        + '（' + ticket.status + ' · 第 ' + ticket.round + ' 轮' + (input.ticketId !== undefined ? ' · 续投' : '') + '）');
+      return ticket.ticketId;
+    } catch (err: unknown) {
+      if (err instanceof TicketRejectedError) throw err;
+      this.ctx.logger.warn('[inbound] 任务账登记失败，派活照投无票（' + input.requestId + '）：'
+        + (err instanceof Error ? err.message : String(err)));
+      return undefined;
+    }
+  }
+
+  /**
+   * 判定摘要（票面 decision）：判定者给的 summary 优先；铸新票缺省取投递正文首行（账要的是
+   * 「这件事是什么」——判定者漏给不该让整条链路无票）；续投缺省沿用票面（不覆写）。
+   */
+  private decisionOf(summary: string | undefined, text: string, ticketId: string | undefined): string | undefined {
+    if (summary !== undefined && summary.trim() !== '') return summary.trim();
+    if (ticketId !== undefined) return undefined;
+    const first = text.split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '';
+    return first.slice(0, TICKET_DECISION_FALLBACK_CHARS);
+  }
+
+  /**
+   * 判定输入的任务账投影（计划档 §3.4）：scope 过滤（本通道 ∧ userIsolation 时本 openid）/
+   * decision 不截断 / 每派活一行（会话键末 8 位 · 状态 · 轮次）/ 等人置顶 + 新→旧（forScope）/
+   * chainPending 标注「不可续投」/ 按任务数截断 + 省略计数。账停用或无票 = 空数组（无此段）。
+   */
+  private ticketSection(rt: ChannelRuntime, openid: string): string[] {
+    const tickets = this.tickets;
+    if (tickets === undefined) return [];
+    const proj = tickets.forScope(rt.cfg.id, rt.cfg.userIsolation === true ? openid : undefined, TICKET_INPUT_LIMIT);
+    if (proj.tickets.length === 0) return [];
+    const lines = ['[任务账] ' + (proj.tickets.length + proj.omitted) + ' 件（等人置顶，其余新→旧；'
+      + '同一件事的后续 / 补充 / 重试 → dispatch 带 ticket=<票 id>，不铸新；状态 observed=只登记 working=在飞 recoverable=本轮有失败 done=本轮全成 cancelled=已撤回）'];
+    for (const t of proj.tickets) {
+      const marks: string[] = [t.status];
+      if (t.waiting) marks.push('等人中');
+      if (t.chainPending) marks.push('不可续投：同票有在飞派活，续投将排在其后');
+      lines.push('- 票 ' + t.ticketId + ' · ' + marks.join(' · ') + ' · 第 ' + t.round + ' 轮 · ' + t.decision.replace(/\s*\n\s*/g, ' '));
+      if (t.dispatches.length > 0) {
+        lines.push('  派活：' + t.dispatches.map((d) => '会话 …' + d.conversation + ' · ' + d.state + ' · 第 ' + d.round + ' 轮').join('；'));
+      }
+    }
+    if (proj.omitted > 0) lines.push('…另有 ' + proj.omitted + ' 件未列（上限 ' + TICKET_INPUT_LIMIT + '，如需全量请查 inbound/tickets）');
+    return lines;
+  }
 
   /**
    * 任务账启停（开关 ticketLedger.enabled 是通道级键，账是行级单表）：任一运行通道要账
@@ -2204,16 +2337,107 @@ export class InboundService extends Service {
     this.ctx.logger.info('[inbound] 任务账 run 绑定：票 ' + ticketId + ' → ' + runId);
   }
 
-  /** 分流点·run/settled 帧：(conversationId, runId) 索引命中 → 记 outcome、finish 落条目；未命中 = 不是本账的 run */
-  private ticketRunSettled(conversationId: string, runId: string, finish: string): void {
+  /**
+   * 分流点·run/settled 帧：(conversationId, runId) 索引命中 → 记 outcome、finish 落条目；
+   * 未命中 = 不是本账的 run（返回 null）。结算产物交 onFrame 带进结束通知（§3.6）。
+   */
+  private ticketRunSettled(conversationId: string, runId: string, finish: string): DispatchSettled | null {
     const tickets = this.tickets;
-    if (tickets === undefined) return;
-    // 帧词表（ac-wire-format finishOf）即本账词表；缺席 / 词外按 error 记 failed（ok ⇔ stop，架构档 §4.2 #4）
-    const word: RunFinish = finish === 'stop' || finish === 'interrupted' ? finish : 'error';
-    const settled = tickets.onRunSettled({ conversationId, runId, finish: word });
-    if (settled === null) return;
+    if (tickets === undefined) return null;
+    const settled = tickets.onRunSettled({ conversationId, runId, finish: runFinishWordOf(finish) });
+    if (settled === null) return null;
     this.persistTickets();
     this.ctx.logger.info('[inbound] 任务账派活收束：' + settled.requestId + ' → ' + settled.outcome + '（票 ' + settled.ticketId + ' · ' + settled.status + '）');
+    return settled;
+  }
+
+  /** 分流点·主 run 收束帧的 steer 并入 cascade（配对表 steerClosed 的任务账镜像）：结局与收束词随主 */
+  private ticketMergedSettled(requestIds: readonly string[], finish: string): void {
+    const tickets = this.tickets;
+    if (tickets === undefined) return;
+    const settled = tickets.settleMerged(requestIds, runFinishWordOf(finish) === 'stop' ? 'ok' : 'failed', runFinishWordOf(finish));
+    if (settled.length === 0) return;
+    this.persistTickets();
+    this.ctx.logger.info('[inbound] 任务账 steer 并入随主收束：' + settled.map((s) => s.requestId + ' → ' + s.outcome).join('，'));
+  }
+
+  /** 显式结算分流（投递失败 / 超时 / 通道停用）：在飞派活落 failed + 原因；账停用 / 无此派活 = 空操作 */
+  private ticketSettleFailed(requestIds: readonly string[], reason: string): void {
+    const tickets = this.tickets;
+    if (tickets === undefined) return;
+    let hit = false;
+    for (const id of requestIds) hit = tickets.settle(id, reason) !== null || hit;
+    if (hit) this.persistTickets();
+  }
+
+  /** 结束通知的任务账行（§3.6：ticketId + 本派活结局 + 票面；recoverable 点明续投路径） */
+  private ticketNoticeLines(settled: DispatchSettled | undefined): string[] {
+    if (settled === undefined) return [];
+    const round = this.tickets?.get(settled.ticketId)?.round;
+    const head = '- 任务账：票 ' + settled.ticketId + ' · 本派活 ' + settled.outcome
+      + (settled.finish !== undefined ? '（' + settled.finish + '）' : '') + ' → 票面 ' + settled.status
+      + (round !== undefined ? '（第 ' + round + ' 轮）' : '');
+    if (settled.status === 'recoverable') {
+      return [head + '——本轮有失败：可 dispatch 带 ticket=' + settled.ticketId + ' 续投（同票开新轮），或 reply 告知用户失败原因与下一步'];
+    }
+    if (settled.status === 'done') {
+      return [head + '——任务完成；用户若要补充 / 重做，dispatch 带 ticket=' + settled.ticketId + '（同票续投，不铸新）'];
+    }
+    return [head + '——同票另有在飞派活，任务尚未结束'];
+  }
+
+  /**
+   * 任务收束信（§3.6 结束通知——路由依据 = 任务账）：配对表未命中（条目已超时 / 已裁剪 /
+   * 记账后投递失败）而任务账有结算时，仍投判定会话一封信（ticketId + 结局），由判定者决定
+   * 续投或向来源汇报。回程锚同重试信（无锚不发——判定 run 取不到入站来源，dispatch /
+   * reply 都不可用）。与配对表命中的通知路径互斥——一次收束恒一封信。
+   */
+  private async notifyTicketSettled(settled: DispatchSettled, text: string): Promise<void> {
+    const tickets = this.tickets;
+    const ticket = tickets?.get(settled.ticketId);
+    if (tickets === undefined || ticket === undefined) return;
+    const rt = this.runtimes.get(ticket.scope.channel);
+    if (rt === undefined || this.po === undefined) return;
+    const anchor = this.judgeAnchorOf(ticket);
+    if (anchor === undefined) {
+      this.ctx.logger.warn('[inbound] 任务收束信无回程锚，不投：票 ' + settled.ticketId + '（配对条目已裁剪 / 在飞 / 通知在飞）');
+      return;
+    }
+    const receptionConv = rt.cfg.userIsolation === true
+      ? this.receptionConvOf(rt.cfg.id + ':' + ticket.scope.openid)
+      : rt.receptionConv;
+    const dispatch = ticket.dispatches.find((d) => d.requestId === settled.requestId);
+    const lines = [
+      '【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 ' + settled.ticketId,
+      '- 任务：' + ticket.decision,
+      '- 结局：会话 ' + (dispatch?.conversationId ?? '(未知)') + ' · ' + settled.outcome
+        + (settled.finish !== undefined ? '（' + settled.finish + '）' : '') + ' → 票面 ' + settled.status + '（第 ' + ticket.round + ' 轮）',
+      '- 终稿：' + (text.trim() !== '' ? '用 read_conversation 读该会话最新页' : '无正文（见收束词）'),
+      '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需续投 → dispatch 带 ticket='
+        + settled.ticketId + '；需告知用户 → reply',
+    ];
+    try {
+      await this.po.dispatch(makeEventEnvelope({
+        uuid: receptionConv,
+        requestId: 'inbound-ticket-settled-' + issueRequestId(),
+        to: rt.cfg.receptionAgentId,
+        origin: 'inbound',
+        text: lines.join('\n'),
+        delivery: 'steer',
+        payload: {
+          meta: {
+            inboundRequestId: anchor,
+            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
+            toolMode: 'tc-base',
+            toolsOverride: true,
+          },
+        },
+      }));
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] 任务收束信投递失败（票 ' + settled.ticketId + '）：' + (err instanceof Error ? err.message : String(err)));
+      return;
+    }
+    this.ctx.logger.info('[inbound] 任务收束信已投：票 ' + settled.ticketId + '（' + settled.outcome + '）→ 判定会话 ' + receptionConv);
   }
 
   /**
@@ -2264,16 +2488,70 @@ export class InboundService extends Service {
   }
 
   /**
-   * 任务撤回（stop）：票 → cancelled（终态，此后 register 一律拒），在飞派活落
-   * outcome=cancelled、等人出账。revoked = 待作废的派活 requestId——配对表侧协作
-   * （未起派活 removeQueued / 已起 run stop）是 B2「取消协作」，配对条目带 ticketId 后接此处。
+   * 任务撤回（stop，取消协作 §3.2 一行内两账）：账 → cancelled（终态，此后 register 一律拒），
+   * 在飞派活落 outcome=cancelled、等人出账；配对表里这些派活条目 → cancelled（确定：收束帧
+   * 不再回发、不超时告知）；壳侧作废（未起 → queue-remove；已绑 run → 是会话当前 run 才
+   * interrupt）尽力、异步。revoked = 在飞派活 requestId（配对表无此条目 = 记账后投递失败 /
+   * 已裁剪，跳过）。
    */
   private ticketStop(tickets: TicketTable, ticketId: string): Record<string, unknown> {
     const revoked = tickets.cancel(ticketId);
     if (revoked === null) return { ok: false, error: '票不存在：' + ticketId };
     this.persistTickets();
-    this.ctx.logger.info('[inbound] 任务撤回：' + ticketId + '（作废派活 ' + revoked.length + ' 条）');
+    let paired = 0;
+    for (const id of revoked) {
+      const rec = this.table.get(id);
+      if (rec === undefined) continue;
+      const cascaded = this.table.cancel(id);
+      if (cascaded.length > 0 || rec.status === 'pending' || rec.status === 'awaiting_answer') paired += 1 + cascaded.length;
+    }
+    if (paired > 0) this.persist();
+    if (revoked.length > 0) void this.revokeDispatches(revoked);
+    this.ctx.logger.info('[inbound] 任务撤回：' + ticketId + '（作废派活 ' + revoked.length + ' 条，配对表 ' + paired + ' 条）');
     return { ok: true, ticketId, revoked };
+  }
+
+  /**
+   * 取消协作的壳侧作废（§3.2，尽力）：未绑 run 的派活 → queue-remove 其 next-turn 队列条目
+   * （steer 并入条目已注入活跃 run、无队列身份——跳过）；已绑 run → run-state 对拍「是会话
+   * 当前 run」才 interrupt（竞态：run 已收束、同会话新 run 已起时不误杀）。无壳控制面 / 壳
+   * 不在 / 帧失败 → 记日志；账面与配对表的 cancelled 已确定，不受影响。
+   */
+  private async revokeDispatches(revoked: string[]): Promise<void> {
+    for (const requestId of revoked) {
+      const rec = this.table.get(requestId);
+      if (rec === undefined || rec.status !== 'cancelled') continue;
+      const agentId = agentOfConversation(this.dataRoot, rec.conversationId);
+      if (agentId === null) {
+        this.ctx.logger.warn('[inbound] 取消作废：无法推断目标 Agent（' + rec.conversationId + '）——派活 ' + requestId + ' 留壳内自然消费');
+        continue;
+      }
+      try {
+        if (rec.runId === undefined) {
+          if (rec.mergedInto !== undefined || rec.dispatchEnvelopeId === undefined) continue;
+          const out = await this.shellControl?.(agentId, {
+            ctrl: 'admin', agentId, op: 'queue-remove', conversationId: rec.conversationId, id: 'req:' + rec.dispatchEnvelopeId,
+          }) as { removed?: unknown } | null | undefined;
+          this.ctx.logger.info('[inbound] 取消作废：派活 ' + requestId + ' 的队列条目'
+            + (out?.removed === true ? '已删除' : '不在队列（已消费 / 未送达 / 壳不在）'));
+          continue;
+        }
+        const st = await this.shellControl?.(agentId, { ctrl: 'admin', agentId, op: 'run-state' }) as
+          | { busy?: unknown; conversationId?: unknown; runId?: unknown; runs?: Array<{ conversationId?: unknown; runId?: unknown }> }
+          | null | undefined;
+        const hit = Array.isArray(st?.runs)
+          ? st.runs.some((r) => r.conversationId === rec.conversationId && r.runId === rec.runId)
+          : st?.busy === true && st.conversationId === rec.conversationId && st.runId === rec.runId;
+        if (!hit) {
+          this.ctx.logger.info('[inbound] 取消作废：派活 ' + requestId + ' 的 run ' + rec.runId + ' 已非会话当前 run——不中断');
+          continue;
+        }
+        const out = await this.shellControl?.(agentId, { ctrl: 'interrupt', conversationId: rec.conversationId }) as { interrupted?: unknown } | null | undefined;
+        this.ctx.logger.info('[inbound] 取消作废：派活 ' + requestId + ' 的 run ' + rec.runId + ' 中断' + (out?.interrupted === true ? '已发' : '未命中'));
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[inbound] 取消作废失败（派活 ' + requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
   }
 
   /**
@@ -2291,7 +2569,7 @@ export class InboundService extends Service {
     const rt = this.runtimes.get(ticket.scope.channel);
     if (rt === undefined) return { ok: false, error: '通道未运行：' + ticket.scope.channel };
     if (this.po === undefined) return { ok: false, error: '邮局未注入——重试信无投递面' };
-    const anchor = this.retryAnchorOf(ticket);
+    const anchor = this.judgeAnchorOf(ticket);
     if (anchor === undefined) {
       return { ok: false, error: '无回程锚：该票的派活 / 来源配对条目已裁剪、在飞或通知在飞——判定 run 取不到入站来源（dispatch / reply 均不可用），重试信不发' };
     }
@@ -2335,13 +2613,14 @@ export class InboundService extends Service {
   }
 
   /**
-   * 重试信的回程锚（meta.inboundRequestId）：dispatch / reply 工具都按本 run 的这个键取
-   * 入站来源（无键 = 「dispatch 仅在入向判定 run 内可用」拒绝），故无锚不发信。候选 =
-   * 派活条目（新→旧）回落来源入站条目。仍在飞（pending / awaiting_answer）与通知在飞
-   * （notifiedAt）的条目不作锚——重试 run 的 run-started 会绑上 / 回记它们，其终稿会被
-   * 当作该条目的答复 / 摘要发出去。
+   * 判定信（重试信 / 任务收束信）的回程锚（meta.inboundRequestId）：dispatch / reply 工具都按
+   * 本 run 的这个键取入站来源（无键 = 「dispatch 仅在入向判定 run 内可用」拒绝），故无锚不
+   * 发信。候选 = 派活条目（新→旧）回落来源入站条目。仍在飞（pending / awaiting_answer）与
+   * 通知在飞（notifiedAt）的条目不作锚——判定 run 的 run-started 会绑上 / 回记它们，其终稿
+   * 会被当作该条目的答复 / 摘要发出去。终态条目（sent / expired / cancelled）可作锚：
+   * 绑定与回记对其空操作，reply 照常可用。
    */
-  private retryAnchorOf(ticket: Ticket): string | undefined {
+  private judgeAnchorOf(ticket: Ticket): string | undefined {
     const candidates = ticket.dispatches.map((d) => d.requestId).reverse().concat([...ticket.origin].reverse());
     for (const id of candidates) {
       const rec = this.table.get(id);
@@ -2359,6 +2638,7 @@ export class InboundService extends Service {
    * 三闸（§6.2，P2 基础版）：目标白名单 + 档位上限（P3 完整：模板物化）；
    * 登记配对（源从入站条目复制 → 终稿回发同一用户）+ 投递信封
    * （meta.inboundRequestId = 新分派键，run-started 帧回填绑定 runId）。
+   * 事务序（契约档 §三）：三闸 → 任务账 register（cr-1600 插入点）→ 配对登记 → 投递。
    */
   async dispatchContinue(input: {
     inboundRequestId: string;
@@ -2366,6 +2646,10 @@ export class InboundService extends Service {
     text: string;
     /** 投递方式（cr-1542）：steer 并入活跃 pending / queue 排队独立轮 */
     delivery: 'steer' | 'queue';
+    /** 续投到该票（cr-1600 任务账）；缺省 = 铸新票 */
+    ticketId?: string;
+    /** 判定摘要（票面 decision）；铸新缺省取正文首行，续投缺省沿用票面 */
+    summary?: string;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     // 契约 C1（cr-1596）：目的地显式在场——对桶缺省对 dispatch 禁用（先于一切副作用）
     if (!isExplicitConversationId(input.conversationId)) {
@@ -2399,6 +2683,8 @@ export class InboundService extends Service {
       return { ok: false, error: '目标 ' + target + ' 已关闭通道消息（settings.inbound.enabled=false）' };
     }
     const requestId = rt.cfg.id + 'd-' + issueRequestId();
+    // 派活信封 id：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键（取消作废未起派活时定位）
+    const envelopeId = 'inbound-dispatch-' + issueRequestId();
     // cr-1442 steer 并入：steer 形态没有独立 run 生命周期（注入活跃 run，
     // 不会再有 run-started 帧 → runId 永不行绑定）——必须挂到目标会话的
     // 活跃 pending 上随主同生共死。此前不传 mergedInto：孤儿 pending 永挂
@@ -2410,6 +2696,18 @@ export class InboundService extends Service {
       // 终稿无配对锚，用户收不到回发。显式告知判定者换 queue。
       return { ok: false, error: '目标会话 ' + input.conversationId.slice(0, 14) + ' 无活跃 pending（无并入主）——steer 形态不可用，请改用 delivery=queue（排队新轮）或 dispatch new' };
     }
+    // 任务账登记（cr-1600，契约档 §三插入点：三闸之后、配对登记之前）。语义拒绝 = 判定者给错了
+    // 票（已撤回 / 越 scope）→ 拒派且零副作用；其余失败照投无票（P8：账是增强不是依赖）
+    let ticketId: string | undefined;
+    try {
+      ticketId = this.registerTicket(origin, {
+        requestId, conversationId: input.conversationId, delivery: input.delivery, ticketId: input.ticketId,
+        decision: this.decisionOf(input.summary, input.text, input.ticketId),
+      });
+    } catch (err: unknown) {
+      if (!(err instanceof TicketRejectedError)) throw err;
+      return { ok: false, error: err.message + '——要重新开始该任务请不带 ticket（铸新票）' };
+    }
     this.table.register({
       requestId,
       source: { ...origin.source }, // 终稿回发同一用户（跨端连续）
@@ -2418,6 +2716,8 @@ export class InboundService extends Service {
         ? { mergedInto: steerHost.requestId } : {}),
       timeoutMs: rt.cfg.pendingTimeoutMs,
       dispatchNote: '判定分派（' + input.delivery + (steerHost !== undefined ? ' · 并入 ' + steerHost.requestId.slice(0, 12) : '') + '）',
+      ...(ticketId !== undefined ? { ticketId } : {}),
+      dispatchEnvelopeId: envelopeId,
     });
     this.persist();
     try {
@@ -2430,26 +2730,28 @@ export class InboundService extends Service {
       // 回程）；类型分离后退役，判定者不再被 worker 回执二次唤醒。
       await this.po.dispatch(makeEventEnvelope({
         uuid: input.conversationId,
-        requestId: 'inbound-dispatch-' + issueRequestId(),
+        requestId: envelopeId,
         to: target,
         origin: 'inbound',
         text: input.text,
         delivery: input.delivery,
-        payload: { meta: { inboundRequestId: requestId } },
+        payload: { meta: { inboundRequestId: requestId, ...(ticketId !== undefined ? { ticketId } : {}) } },
       }));
     } catch (err: unknown) {
+      this.ticketSettleFailed([requestId], '投递失败');
       return { ok: false, error: '投递失败：' + (err instanceof Error ? err.message : String(err)) };
     }
     this.ctx.logger.info('[inbound] 分派：' + input.inboundRequestId + ' → ' + requestId + '@' + input.conversationId);
-    return { ok: true, result: { requestId, conversationId: input.conversationId, delivery: input.delivery } };
+    return { ok: true, result: { requestId, conversationId: input.conversationId, delivery: input.delivery, ...(ticketId !== undefined ? { ticketId } : {}) } };
   }
 
   /**
    * dispatch new/pair 形态（§5.3）：向既有端点开新 uuid 会话并投首信。
    * 宿主侧等价链（spawnToTarget 在壳内，宿主不可达）：铸 uuid →
    * session.register（宿主受理面，origin='agent:<判定者>'=任务会话、channel=
-   * '<channelId>@<openid>'）→ 配对登记 → 投递带 meta.inboundRequestId。事务序
-   * 与双字段词形见 dispatch-session-contract.md（cr-1596 C1/C4）。新会话的
+   * '<channelId>@<openid>'）→ 任务账 register（cr-1600 插入点）→ 配对登记 → 投递带
+   * meta.inboundRequestId / ticketId。事务序与双字段词形见 dispatch-session-contract.md
+   * （cr-1596 C1/C4）。新会话的
    * ask 走「无人」路径（origin 非 viewer），由 durable-interaction/opened
    * 订阅转发到 IM。
    */
@@ -2462,6 +2764,10 @@ export class InboundService extends Service {
     workspaceId?: string;
     digest?: boolean;
     outputLimit?: number;
+    /** 续投到该票（cr-1600 任务账）；缺省 = 铸新票 */
+    ticketId?: string;
+    /** 判定摘要（票面 decision）；铸新缺省取正文首行，续投缺省沿用票面 */
+    summary?: string;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId };
@@ -2570,6 +2876,20 @@ export class InboundService extends Service {
       }
     }
     const requestId = rt.cfg.id + 'd-' + issueRequestId();
+    // 派活信封 id：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键（取消作废未起派活时定位）
+    const envelopeId = 'inbound-dispatch-' + issueRequestId();
+    // 任务账登记（cr-1600，契约档 §三插入点：铸会话之后、配对登记之前——票诞生即带会话键）。
+    // 语义拒绝 = 判定者给错了票（已撤回 / 越 scope）→ 拒派；其余失败照投无票（P8）
+    let ticketId: string | undefined;
+    try {
+      ticketId = this.registerTicket(origin, {
+        requestId, conversationId: uuid, delivery: 'queue', ticketId: input.ticketId,
+        decision: this.decisionOf(input.summary, input.text, input.ticketId),
+      });
+    } catch (err: unknown) {
+      if (!(err instanceof TicketRejectedError)) throw err;
+      return { ok: false, error: err.message + '——要重新开始该任务请不带 ticket（铸新票）' };
+    }
     this.table.register({
       requestId,
       source: { ...origin.source },
@@ -2577,6 +2897,8 @@ export class InboundService extends Service {
       timeoutMs: rt.cfg.pendingTimeoutMs,
       dispatchNote: '判定新会话分派（' + targetAgent + (templateId !== undefined ? '/' + templateId : '') + '）',
       ...(digest === true ? { digest: true } : {}),
+      ...(ticketId !== undefined ? { ticketId } : {}),
+      dispatchEnvelopeId: envelopeId,
     });
     this.persist();
     // outputLimit 是文本级约束（不是强制截断）：把派生约束确定性地写进投递
@@ -2591,13 +2913,14 @@ export class InboundService extends Service {
       // 旧语义随类型分离退役）。
       await this.po.dispatch(makeEventEnvelope({
         uuid,
-        requestId: 'inbound-dispatch-' + issueRequestId(),
+        requestId: envelopeId,
         to: targetAgent,
         origin: 'inbound',
         text: dispatchText,
         payload: {
           meta: {
             inboundRequestId: requestId,
+            ...(ticketId !== undefined ? { ticketId } : {}),
             ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: templateId } : {}),
             // cr-1495 模板 approval 物化（M-2）：随信封 meta 跨壳，经 cr-1403
             // recordSessionOrigin 首见固化进 sessions/<uuid>/session.json，
@@ -2612,6 +2935,7 @@ export class InboundService extends Service {
         },
       }));
     } catch (err: unknown) {
+      this.ticketSettleFailed([requestId], '投递失败');
       return { ok: false, error: '投递失败：' + (err instanceof Error ? err.message : String(err)) };
     }
     this.ctx.logger.info('[inbound] 新会话分派：' + input.inboundRequestId + ' → ' + requestId + '@' + uuid + '（' + targetAgent + '）');
@@ -2627,6 +2951,7 @@ export class InboundService extends Service {
       ok: true,
       result: {
         requestId, conversationId: uuid, agentId: targetAgent,
+        ...(ticketId !== undefined ? { ticketId } : {}),
         workspaceId: workspaceId ?? null,
         ...(workspaceId === undefined
           ? { workspaceNote: '未挂工作区——相对路径落 Agent 专用空间（files/' + targetAgent + '/）；开发类任务请 dispatch 带 workspace（或让路由模板声明 workspace）' }
@@ -2763,6 +3088,12 @@ export class InboundService extends Service {
   /** 配对表快照（诊断） */
   pairings(): PairingRecord[] {
     return this.table.toJSON();
+  }
+
+  /** 任务票只读视图（dispatch_status 任务维度）：账停用 / 未知票 → undefined */
+  ticketView(ticketId: string): Record<string, unknown> | undefined {
+    const ticket = this.tickets?.get(ticketId);
+    return ticket === undefined ? undefined : { ...ticket };
   }
 
   /** 按 requestId 反查（reply 工具锚定本源；P3 消费） */

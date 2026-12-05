@@ -1,7 +1,7 @@
 # dispatch→会话链契约（dispatch-session-contract）
 
 > 性质：域深设计——dispatch（判定分派）到 conversation（目标会话）之间会话生命周期的显式契约：铸造、登记身份、配对时序。ticket 不入本档（剥离 ticket 契约仍成立）；引用方见 §七。
-> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）；cr-1597 2026-12-05 落地批落地。
+> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）；cr-1597 2026-12-05 落地批落地；cr-1600 2026-12-05 预留插入点落位（票据登记，superagent-tickets-plan §3.0）。
 > 读者：动 dispatch 执行体 / session.register / 配对表的人；评估「会话从哪来、归谁、经哪条通道」的人。
 
 ## 〇、一句话
@@ -31,7 +31,7 @@
 | C2 | **发起方铸 id** | conversationId 由发起方本地铸造（`ac-envelope-core` `issueConversationId`），无需全局协调；三处投递方同模式 |
 | C3 | **登记即入册** | `session.register` 幂等、首见固化；会话身份（agentId / origin / participants / workspace / channel）在登记时定；身份字段的任何重建面必须保全（cr-1534 教训：丢身份字段即被收编进用户会话） |
 | C4 | **origin / channel 双字段** | 见 §四 |
-| C5 | **配对先于投递** | 信封出宿主前 pending 已登记（宁漏不误的支撑）；信封 `payload.meta` 是透传扩展点——requestId 在用，将来的票据 id 同路 |
+| C5 | **配对先于投递** | 信封出宿主前 pending 已登记（宁漏不误的支撑）；信封 `payload.meta` 是透传扩展点——requestId 与票据 id（cr-1600）同路 |
 
 ## 三、dispatch 事务序
 
@@ -40,7 +40,7 @@ new 形态：      三闸 → 铸会话（issueConversationId + session.register
 continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定者给键）
 ```
 
-失败归宿：铸会话失败 = dispatch 拒（回执报错，判定者可换目标）；配对登记失败 = 照投，终稿走 expired 路径；投递失败 = 配对 settle（现有语义）。**预留插入点：铸会话与配对登记之间**——将来票据登记（superagent-tickets-plan §3.0）等扩展的落位；本契约自身不含其概念。
+失败归宿：铸会话失败 = dispatch 拒（回执报错，判定者可换目标）；配对登记失败 = 照投，终稿走 expired 路径；投递失败 = 配对 settle（现有语义）。**插入点：铸会话与配对登记之间**——票据登记（superagent-tickets-plan §3.0）的落位，cr-1600 已落位：`TicketTable.register` 在此调用，ticketId 随信封 `meta` 与配对条目下发；记账失败照投无票（fail-soft），语义拒绝（续投已撤回 / 越 scope 的票）= dispatch 拒、零副作用。本契约自身不含票据概念——扩展的失败归宿由各自模块定义，事务序不变。
 
 ## 四、origin / channel 双字段（裁决 cr-1596）
 
@@ -79,4 +79,4 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 - [inbound-channel-plan.md](inbound-channel-plan.md) §5.3（dispatch 工具行）
 - 将来：B9 timer 落点、G8 事件源（channel 词形复用）
 
-> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）；cr-1597 落地批落地（dispatchNew 双字段 / session.register 持久化 channel / C1 断言 / 身份字段保全）。
+> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）；cr-1597 落地批落地（dispatchNew 双字段 / session.register 持久化 channel / C1 断言 / 身份字段保全）；cr-1600 插入点落位（票据登记 fail-soft，事务序不变）。

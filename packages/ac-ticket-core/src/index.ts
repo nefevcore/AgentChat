@@ -404,6 +404,22 @@ export class TicketTable {
   }
 
   /**
+   * steer 并入派活随主收束（cr-1600）：steer 形态没有独立 run（注入活跃 run，永无
+   * run-started 帧），配对表以「随主同生共死」级联——本账镜像同一语义：行把配对表
+   * cascade 产物的派活 requestId 交来，结局与收束词随主，同一结算单点。未知 / 已有
+   * 结局跳过，返回实际结算的条目。
+   */
+  settleMerged(requestIds: readonly string[], outcome: DispatchOutcome, finish?: RunFinish): DispatchSettled[] {
+    const out: DispatchSettled[] = [];
+    for (const requestId of requestIds) {
+      const hit = this.dispatchOf(requestId);
+      if (hit === undefined || !this.inFlight(hit.ticket, hit.dispatch)) continue;
+      out.push(this.settleDispatch(hit.ticket, hit.dispatch, outcome, finish));
+    }
+    return out;
+  }
+
+  /**
    * 人撤回（inbound/tickets RPC / 看护）：票 → cancelled（终态，此后
    * register 一律拒），在飞派活落 outcome=cancelled、等人出账。返回待作废
    * 的派活 requestId——行据此查配对表：未起 → removeQueued；已绑 run →
@@ -435,14 +451,15 @@ export class TicketTable {
 
   /**
    * 判定输入投影（计划档 §3.4）：只给本通道 ∧ 本 openid（userIsolation
-   * 时）；等人置顶（其余保持铸账序）；每派活一行（会话键末 8 位 · 状态 ·
-   * 轮次）；decision 不截断；limit = 按任务数截断，omitted 计省略数。
+   * 时）；等人置顶，其余新→旧（按任务数截断时保住最近的任务——铸账序截断会只留
+   * 最老的；同刻保持铸账序）；每派活一行（会话键末 8 位 · 状态 · 轮次）；decision
+   * 不截断；limit = 按任务数截断，omitted 计省略数。
    */
   forScope(channel?: string, openid?: string, limit?: number): ScopeProjection {
     const matched = [...this.tickets.values()]
       .filter((t) => (channel === undefined || t.scope.channel === channel)
         && (openid === undefined || t.scope.openid === openid))
-      .sort((a, b) => Number(this.isWaiting(b)) - Number(this.isWaiting(a)));
+      .sort((a, b) => Number(this.isWaiting(b)) - Number(this.isWaiting(a)) || b.createdAt - a.createdAt);
     const shown = limit === undefined ? matched : matched.slice(0, Math.max(limit, 0));
     return {
       tickets: shown.map((t) => ({

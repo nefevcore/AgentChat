@@ -187,6 +187,22 @@ describe('face 工具执行层', () => {
     expect((svc2._calls as Array<{ m: string }>)[0]!.m).toBe('dispatchNew');
   });
 
+  it('dispatch：ticket / summary 透传到 continue 与 new（cr-1600 任务账）；缺省不带', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const id = { meta: { inboundRequestId: 'in-1' } };
+    await exec.get('dispatch')!(null, { continue: 'c', text: 'x', ticket: 'tk-1', summary: '一句话' }, id);
+    await exec.get('dispatch')!(null, { new: 'w', text: 'y', ticket: 'tk-1' }, id);
+    await exec.get('dispatch')!(null, { new: 'w', text: 'z' }, id);
+    const calls = svc._calls as Array<{ m: string; a: Record<string, unknown> }>;
+    expect(calls.map((c) => c.m)).toEqual(['dispatchContinue', 'dispatchNew', 'dispatchNew']);
+    expect(calls[0].a).toMatchObject({ ticketId: 'tk-1', summary: '一句话' });
+    expect(calls[1].a).toMatchObject({ ticketId: 'tk-1' });
+    expect('summary' in calls[1].a).toBe(false);
+    expect('ticketId' in calls[2].a).toBe(false);
+    expect('summary' in calls[2].a).toBe(false);
+  });
+
   it('dispatch：既无 continue 也无 new/pair → 拒绝', async () => {
     const { exec } = mountFace(fakeSvc());
     const r = await exec.get('dispatch')!(null, { text: 'x' }, { meta: { inboundRequestId: 'R0' } });
@@ -356,6 +372,32 @@ describe('cr-1453 判定者读面工具', () => {
     const { exec } = mountFace(fakeSvc({ pairings: () => [] }));
     const out = await exec.get('dispatch_status')!(null, { request_id: 'nope' }, {});
     expect(out.ok).toBe(false);
+  });
+
+  it('dispatch_status 任务维度（cr-1600）：按 ticket_id 查票的全部派活（含已撤回）+ 附票面；记录带 ticket_id；cancelled 票面 verdict', async () => {
+    const ticket = { ticketId: 'tk-1', status: 'working', round: 2, decision: '整理周报', dispatches: [], blockers: [] };
+    const svc = fakeSvc({
+      ticketView: (id: string) => (id === 'tk-1' ? ticket : undefined),
+      pairings: () => [
+        { requestId: 'R-1', source: { channel: 'qq' }, conversationId: 'conv-x', runId: 'run-1', status: 'sent', createdAt: Date.now() - 60_000, ticketId: 'tk-1' },
+        { requestId: 'R-2', source: { channel: 'qq' }, conversationId: 'conv-y', status: 'cancelled', createdAt: Date.now() - 30_000, ticketId: 'tk-1' },
+        { requestId: 'R-9', source: { channel: 'qq' }, conversationId: 'conv-x', status: 'pending', createdAt: Date.now() - 10_000 },
+      ],
+    });
+    const { exec } = mountFace(svc);
+    const out = await exec.get('dispatch_status')!(null, { ticket_id: 'tk-1' }, {});
+    expect(out.ok).toBe(true);
+    const r = out.result as { ticket: { ticketId: string }; records: Array<{ request_id: string; ticket_id?: string; verdict: string }> };
+    expect(r.ticket.ticketId).toBe('tk-1');
+    expect(r.records.map((x) => x.request_id)).toEqual(['R-1', 'R-2']); // 只给该票的派活
+    expect(r.records.every((x) => x.ticket_id === 'tk-1')).toBe(true);
+    expect(r.records[1].verdict).toBe('cancelled');
+    // 无票的分派记录不带 ticket_id；账停用 / 未知票：查票 fail-loud（有票面时提示派活未登记）
+    const plain = await exec.get('dispatch_status')!(null, { request_id: 'R-9' }, {});
+    expect('ticket_id' in ((plain.result as { records: Array<Record<string, unknown>> }).records[0])).toBe(false);
+    const none = await exec.get('dispatch_status')!(null, { ticket_id: 'tk-nope' }, {});
+    expect(none.ok).toBe(false);
+    expect(String(none.error)).not.toContain('票在账上');
   });
 
   it('workspace_stat：工作区内可见存在性（只读侦察）', async () => {

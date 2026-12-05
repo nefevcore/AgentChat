@@ -61,6 +61,11 @@ export interface HostRowOptions {
   user?: unknown;
   /** agents 编辑面（timers 行 entries 单写者收口注入——cr-551） */
   agentsEdit?: EntriesEditFace;
+  /**
+   * 壳编排面惰性端口（cr-1600：inbound 取消协作对活壳发 queue-remove / interrupt——只取句柄池
+   * 活壳，不拉起；编排面未就绪 = null）
+   */
+  shellPort?: () => { handles(): Map<string, { control(frame: Record<string, unknown>): Promise<unknown> }> } | null;
 }
 
 /**
@@ -243,11 +248,20 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
     out.group = { dataRoot: opts.dataRoot, postOffice: opts.postOffice, ...(opts.user !== undefined ? { user: opts.user } : {}) };
   }
   // 入向通道行（cr-1404 P2/P3）：数据根 + 邮局（判定投递/分派/终稿回发）+ 服务台（dispatch new 的 session.register）
+  // + 壳控制面（cr-1600 取消协作：只取句柄池活壳——含换代后接管的 socket-only 句柄；不走编排面
+  // control() 的「按需拉起」兜底：队列随壳生灭，拉起空壳去删队列没有意义）
   if (opts.postOffice !== undefined) {
+    const shellPort = opts.shellPort;
     out.inbound = {
       dataRoot: opts.dataRoot, postOffice: opts.postOffice,
       ...(opts.desk !== undefined ? { desk: opts.desk } : {}),
       ...(opts.catalogFile !== undefined ? { catalogFile: opts.catalogFile } : {}),
+      ...(shellPort !== undefined ? {
+        shellControl: async (agentId: string, frame: Record<string, unknown>) => {
+          const handle = shellPort()?.handles().get(agentId);
+          return handle === undefined ? null : handle.control(frame);
+        },
+      } : {}),
     };
     out['inbound-face'] = { dataRoot: opts.dataRoot };
   }
