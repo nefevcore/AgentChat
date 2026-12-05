@@ -1610,4 +1610,9 @@
 - 【cr-1589 2026-12-05 账本时刻键统一：轨迹行 ts→timestamp 改名 + timestamp ISO→epoch ms（时刻只剩一词一型）】
 - 【cr-1590 2026-12-05 账本时刻键一次性迁移脚本：appendedAt→deliveredAt / ts→timestamp / ISO→ms（dry-run + 备份 + 幂等）】
 - 【cr-1591 2026-12-05 账本时刻词汇统一实施计划文档（ledger-time-key-unification-plan）——cr-1588 收口 / cr-1589 统一 / cr-1590 迁移三批分派】
+- 【cr-1592 2026-12-05 任务回归账定位：任务账归 reception 全权管理（撤独立任务域），重写 superagent 架构档与任务计划档，修订 inbound 通道档】
+- 【cr-1593 2026-12-05 superagent 架构档 / 任务账计划档 / inbound 通道档精简：裁决叙述移入 CR 详情，去重原则与不变量，批次重排 B0–B8】
+- 【cr-1594 2026-12-05 superagent 设计图解页：任务账归 reception 的 HTML 幻灯片（配图说明 + 三档链接），新增 docs/design/platform/superagent-architecture.html】
+- 【cr-1595 2026-12-05 命名统一：ac-task-core → ac-ticket-core（task 与调度单元撞名），持久化 / RPC / 开关 / 计划档文件名随实体名 ticket 对齐】
+- 【cr-1596 2026-12-05 dispatch→会话链契约化：立独立小档 dispatch-session-contract（C1-C5 + origin/channel 双字段裁决——origin 改 agent:<receptionAgentId>，增 channel:<channelId>@<openid> 预留通道权限入口），修 inbound §5.3 三处漂移】
 
