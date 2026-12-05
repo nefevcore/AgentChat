@@ -1,0 +1,17 @@
+{
+  "name": "ac-ticket-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "任务账纯库（零 cordis 依赖）：cr-1598 任务账 B0（设计 docs/design/platform/superagent-architecture.md §4.1/§4.2 + superagent-tickets-plan.md §三）——Ticket / TicketTable：register（铸新 / 续投：scope 一致、cancelled 拒、未知按铸新、observed 升 explicit、done/recoverable 开新轮）/ observe（inferred 铸 observed）/ run-started 绑定建索引 / run/settled 记结局（ok ⇔ finish=stop）/ interaction 归属 blocker / reconcile 回读补结局 / settle 显式结算 / cancel；五态（observed/working/recoverable/done/cancelled）单点结算 + forScope 判定输入投影（等人置顶 / chainPending 标注 / 按任务数截断）。装配行与持久化（meta/inbound-tickets.json）在 ac-inbound-row（B1 起）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

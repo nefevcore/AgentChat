@@ -1,0 +1,690 @@
+// ============================================================
+// ac-ticket-core 单测（cr-1598 任务账 B0）：superagent-tickets-plan §六 B0
+// 行——铸账 / 续投 / 未知票铸新 / 五态结算 / 取消拒后续 register / reconcile
+// 补结局 / forScope 隔离 / chainPending 派生 / 序列化往返，外加帧绑定 /
+// 等人归属 / 显式 settle / 零 cordis 依赖。
+// ============================================================
+import { describe, it, expect } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import {
+  TicketRejectedError,
+  TicketTable,
+  type RegisterInput,
+  type TicketScope,
+  type TicketTableOptions,
+} from '../src/index.ts';
+
+const SCOPE: TicketScope = { channel: 'qq', openid: 'op-1' };
+const SCOPE_OTHER_USER: TicketScope = { channel: 'qq', openid: 'op-2' };
+const SCOPE_OTHER_CHANNEL: TicketScope = { channel: 'wechat', openid: 'op-1' };
+const CONV = 'admin~worker-a';
+const CONV_B = 'admin~worker-b';
+
+let clock = 1_000_000;
+let seq = 0;
+const TICKET_OPTIONS: TicketTableOptions = { now: () => clock, issueId: () => 't-' + (++seq) };
+const newTable = () => new TicketTable(TICKET_OPTIONS);
+const tick = (ms: number) => { clock += ms; };
+const reload = (t: TicketTable) => TicketTable.fromJSON(JSON.parse(JSON.stringify(t.toJSON())), TICKET_OPTIONS);
+
+/** register 到 SCOPE / queue / CONV（decision 由 extra 给——续投可省） */
+const register = (t: TicketTable, requestId: string, extra: Partial<RegisterInput> = {}) =>
+  t.register({ scope: SCOPE, requestId, conversationId: CONV, delivery: 'queue', ...extra });
+
+/** 铸新票 + 首派（判定摘要缺省 = 任务：<requestId>） */
+const newTicket = (t: TicketTable, requestId: string, extra: Partial<RegisterInput> = {}) =>
+  register(t, requestId, { decision: '任务：' + requestId, ...extra });
+
+/** 取 register 的语义拒绝原因（未拒即测试失败） */
+const rejection = (fn: () => unknown): TicketRejectedError => {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof TicketRejectedError) return e;
+    throw e;
+  }
+  throw new Error('期望 register 被拒，实际通过');
+};
+
+describe('铸账：register 不带 ticketId', () => {
+  it('铸新 + 首派：working、round 1、origin 记触发来源、decision 落票', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1', { decision: '修登录 bug', origin: 'in-1' });
+    expect(tk.ticketId).toMatch(/^t-/);
+    expect(tk.scope).toEqual(SCOPE);
+    expect(tk.status).toBe('working');
+    expect(tk.round).toBe(1);
+    expect(tk.decision).toBe('修登录 bug');
+    expect(tk.origin).toEqual(['in-1']);
+    expect(tk.dispatches).toEqual([{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }]);
+    expect(tk.blockers).toEqual([]);
+    expect(tk.createdAt).toBe(clock);
+    expect(tk.endedAt).toBeUndefined();
+    expect(t.get(tk.ticketId)).toEqual(tk);
+    expect(t.toJSON()).toEqual([tk]);
+  });
+
+  it('两张票各自有身份：ticketId 与 requestId 正交', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    const b = newTicket(t, 'R2', { conversationId: CONV_B });
+    expect(a.ticketId).not.toBe(b.ticketId);
+    expect(t.toJSON()).toHaveLength(2);
+  });
+
+  it('铸新缺判定摘要 / 派活 requestId 重复 → fail-loud，且不留半截票', () => {
+    const t = newTable();
+    expect(() => register(t, 'R1')).toThrow('判定摘要');
+    expect(() => register(t, 'R1', { decision: '   ' })).toThrow('判定摘要');
+    expect(t.toJSON()).toEqual([]);
+    newTicket(t, 'R1');
+    expect(() => newTicket(t, 'R1')).toThrow('重复');
+    expect(t.toJSON()).toHaveLength(1);
+  });
+
+  it('返回的是快照：改返回值不污染账', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1');
+    tk.status = 'done';
+    tk.dispatches[0].outcome = 'ok';
+    tk.origin.push('x');
+    const back = t.get(tk.ticketId)!;
+    expect(back.status).toBe('working');
+    expect(back.dispatches[0].outcome).toBeUndefined();
+    expect(back.origin).toEqual([]);
+  });
+});
+
+describe('续投：register 带 ticketId', () => {
+  it('有在飞派活 → 同轮扇出（round 不变，派活追加）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    tick(5);
+    const b = register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    expect(b.ticketId).toBe(a.ticketId);
+    expect(b.round).toBe(1);
+    expect(b.status).toBe('working');
+    expect(b.dispatches.map((d) => d.requestId)).toEqual(['R1', 'R2']);
+    expect(b.dispatches.map((d) => d.round)).toEqual([1, 1]);
+    expect(t.toJSON()).toHaveLength(1);
+  });
+
+  it('done → 开新轮（round +1），endedAt 清空回到在飞；旧轮结局留存', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    tick(10);
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })!.status).toBe('done');
+    expect(t.get(a.ticketId)!.endedAt).toBe(clock);
+    tick(20);
+    const b = register(t, 'R2', { ticketId: a.ticketId });
+    expect(b.round).toBe(2);
+    expect(b.status).toBe('working');
+    expect(b.endedAt).toBeUndefined();
+    expect(b.dispatches.map((d) => d.round)).toEqual([1, 2]);
+    expect(b.dispatches[0].outcome).toBe('ok');
+  });
+
+  it('observed → 升 explicit：round 0 → 1，判定的摘要取代登记时的所见描述', () => {
+    const t = newTable();
+    const seen = t.observe({ scope: SCOPE, decision: '用户说：服务器挂了', origin: 'in-1' });
+    expect(seen.status).toBe('observed');
+    expect(seen.round).toBe(0);
+    expect(seen.dispatches).toEqual([]);
+    const tk = register(t, 'R1', { ticketId: seen.ticketId, decision: '派运维排查宕机', origin: 'in-1' });
+    expect(tk.status).toBe('working');
+    expect(tk.round).toBe(1);
+    expect(tk.decision).toBe('派运维排查宕机');
+    expect(tk.origin).toEqual(['in-1']);
+    expect(t.toJSON()).toHaveLength(1);
+  });
+
+  it('续投不带 decision → 沿用票面描述；origin 只增去重', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1', { decision: '修登录 bug', origin: 'in-1' });
+    const b = register(t, 'R2', { ticketId: a.ticketId, origin: 'in-1' });
+    expect(b.decision).toBe('修登录 bug');
+    expect(b.origin).toEqual(['in-1']);
+    const c = register(t, 'R3', { ticketId: a.ticketId, origin: 'in-2' });
+    expect(c.decision).toBe('修登录 bug');
+    expect(c.origin).toEqual(['in-1', 'in-2']);
+  });
+
+  it('新轮不受旧轮 failed 拖累：recoverable 续投后本轮全 ok → done', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'error' });
+    expect(t.get(a.ticketId)!.status).toBe('recoverable');
+    register(t, 'R2', { ticketId: a.ticketId });
+    expect(t.get(a.ticketId)!.round).toBe(2);
+    t.onRunStarted({ conversationId: CONV, runId: 'run-2', ticketId: a.ticketId });
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-2', finish: 'stop' })!.status).toBe('done');
+  });
+});
+
+describe('未知票与越界（宁可多开，不可错并）', () => {
+  it('未知 ticketId（已裁剪 / 编造）→ 按铸新：新 id，不沿用给定 id', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1', { ticketId: 't-pruned-or-fabricated' });
+    expect(tk.ticketId).not.toBe('t-pruned-or-fabricated');
+    expect(tk.round).toBe(1);
+    expect(t.toJSON()).toHaveLength(1);
+  });
+
+  it('scope 不一致 → 拒（scope-mismatch），不并入他人的票', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    for (const scope of [SCOPE_OTHER_USER, SCOPE_OTHER_CHANNEL]) {
+      const err = rejection(() => t.register({
+        ticketId: a.ticketId, scope, requestId: 'R-' + scope.channel + scope.openid,
+        conversationId: CONV, delivery: 'queue', decision: '越界续投',
+      }));
+      expect(err.reason).toBe('scope-mismatch');
+    }
+    expect(t.get(a.ticketId)!.dispatches).toHaveLength(1);
+    expect(t.toJSON()).toHaveLength(1);
+  });
+});
+
+describe('五态结算（结算单点）', () => {
+  it('observed：observe 只登记、不去重（判定重放的重复铸账各自成票）', () => {
+    const t = newTable();
+    const a = t.observe({ scope: SCOPE, decision: '所见一', origin: 'in-1' });
+    const b = t.observe({ scope: SCOPE, decision: '所见一', origin: 'in-1' });
+    expect(a.status).toBe('observed');
+    expect(a.ticketId).not.toBe(b.ticketId);
+    expect(t.toJSON()).toHaveLength(2);
+    expect(() => t.observe({ scope: SCOPE, decision: ' ' })).toThrow('所见描述');
+  });
+
+  it('working：有在飞派活（未绑 run 也在飞）', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1');
+    expect(tk.status).toBe('working');
+    expect(tk.dispatches[0].runId).toBeUndefined();
+  });
+
+  it('done：无在飞且本轮全部 ok——ok ⇔ finish = stop；finish 落条目、记 endedAt', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    tick(10);
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toEqual({
+      ticketId: a.ticketId, requestId: 'R1', outcome: 'ok', finish: 'stop', status: 'done',
+    });
+    const tk = t.get(a.ticketId)!;
+    expect(tk.status).toBe('done');
+    expect(tk.dispatches[0]).toEqual({
+      requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1, runId: 'run-1', finish: 'stop', outcome: 'ok',
+    });
+    expect(tk.endedAt).toBe(clock);
+  });
+
+  it.each(['interrupted', 'error'] as const)('recoverable：finish=%s 记 failed', (finish) => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish })).toEqual({
+      ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', finish, status: 'recoverable',
+    });
+    expect(t.get(a.ticketId)!.dispatches[0].finish).toBe(finish);
+  });
+
+  it('扇出多派活全 ok 才 done：一 ok 一在飞 → working；另一个 failed → recoverable', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId });
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })!.status).toBe('working');
+    expect(t.onRunSettled({ conversationId: CONV_B, runId: 'run-2', finish: 'error' })!.status).toBe('recoverable');
+  });
+});
+
+describe('帧：run-started 绑定 / run/settled 结算', () => {
+  it('绑定：票内「在飞未绑 ∧ 会话一致」的派活填 runId；requestId 在场即精确命中', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    // requestId 与会话不符 → 不绑
+    expect(t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId, requestId: 'R2' })).toBe(false);
+    expect(t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId, requestId: 'R2' })).toBe(true);
+    // requestId 缺席 → 按会话命中在飞未绑者
+    expect(t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId })).toBe(true);
+    expect(t.get(a.ticketId)!.dispatches.map((d) => d.runId)).toEqual(['run-1', 'run-2']);
+  });
+
+  it('未知票 / 会话不符 / 已绑（幂等不覆盖）→ false，账面不动', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    expect(t.onRunStarted({ conversationId: CONV, runId: 'run-x', ticketId: 't-unknown' })).toBe(false);
+    expect(t.onRunStarted({ conversationId: CONV_B, runId: 'run-x', ticketId: a.ticketId })).toBe(false);
+    expect(t.get(a.ticketId)!.dispatches[0].runId).toBeUndefined();
+    expect(t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId })).toBe(true);
+    expect(t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId })).toBe(false); // 同帧重放
+    expect(t.onRunStarted({ conversationId: CONV, runId: 'run-9', ticketId: a.ticketId })).toBe(false); // 已绑不覆盖
+    expect(t.get(a.ticketId)!.dispatches[0].runId).toBe('run-1');
+  });
+
+  it('未命中索引的收束帧（不是本账的 run）→ null，账面不动', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toBeNull(); // 未绑 run
+    expect(t.onRunSettled({ conversationId: 'nobody~x', runId: 'run-1', finish: 'stop' })).toBeNull();
+    expect(t.get(a.ticketId)!.status).toBe('working');
+    expect(t.get(a.ticketId)!.dispatches[0].outcome).toBeUndefined();
+  });
+
+  it('收束幂等：结算后同帧再来 → null（索引已撤），结局不被改写', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).not.toBeNull();
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'error' })).toBeNull();
+    expect(t.get(a.ticketId)!.dispatches[0].outcome).toBe('ok');
+  });
+
+  it('收束后该派活的未关闭 interaction 出账（他派活的等人不受影响）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    t.onInteraction({ phase: 'opened', key: CONV_B, interactionId: 'dur-2' });
+    t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
+    expect(t.get(a.ticketId)!.blockers).toEqual([{ interactionId: 'dur-2', requestId: 'R2' }]);
+  });
+});
+
+describe('等人：onInteraction（不参与结算）', () => {
+  it('开：按 key 归属到「该会话在飞且已绑 run」的派活；未绑 run / 会话未知 → 无主不记', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(false); // run 未绑
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true);
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-2' })).toBe(true);
+    expect(t.onInteraction({ phase: 'opened', key: 'nobody~x', interactionId: 'dur-3' })).toBe(false);
+    expect(t.onInteraction({ phase: 'opened', interactionId: 'dur-4' })).toBe(false); // 无 key
+    const tk = t.get(a.ticketId)!;
+    expect(tk.blockers).toEqual([
+      { interactionId: 'dur-1', requestId: 'R1' },
+      { interactionId: 'dur-2', requestId: 'R1' },
+    ]);
+    expect(tk.status).toBe('working'); // 等人不动五态
+  });
+
+  it('同会话多票：交互归最近绑定的派活（上一 run 收束帧丢失、下一 run 已起）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'RA');
+    const b = newTicket(t, 'RB');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-a', ticketId: a.ticketId });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-b', ticketId: b.ticketId });
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true);
+    expect(t.get(a.ticketId)!.blockers).toEqual([]);
+    expect(t.get(b.ticketId)!.blockers).toEqual([{ interactionId: 'dur-1', requestId: 'RB' }]);
+  });
+
+  it('重复 opened 不重复记；关：按 interactionId 出账', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    expect(t.get(a.ticketId)!.blockers).toHaveLength(1);
+    expect(t.onInteraction({ phase: 'closed', interactionId: 'dur-1' })).toBe(true);
+    expect(t.onInteraction({ phase: 'closed', interactionId: 'dur-1' })).toBe(false);
+    expect(t.get(a.ticketId)!.blockers).toEqual([]);
+    expect(t.get(a.ticketId)!.status).toBe('working');
+  });
+});
+
+describe('显式 settle：投递失败 / 看护', () => {
+  it('投递失败 → failed + 原因，票 recoverable；未知 / 已结算 → null', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    tick(10);
+    expect(t.settle('R1', 'delivery-failed')).toEqual({
+      ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', status: 'recoverable',
+    });
+    const tk = t.get(a.ticketId)!;
+    expect(tk.dispatches[0]).toEqual({
+      requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1, outcome: 'failed', reason: 'delivery-failed',
+    });
+    expect(tk.endedAt).toBe(clock);
+    expect(t.settle('R1', 'again')).toBeNull();
+    expect(t.settle('R-unknown', 'x')).toBeNull();
+  });
+
+  it('结算后迟到的收束帧不覆盖（索引已撤）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.settle('R1', 'timeout');
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toBeNull();
+    expect(t.get(a.ticketId)!.dispatches[0].outcome).toBe('failed');
+    expect(t.get(a.ticketId)!.status).toBe('recoverable');
+  });
+
+  it('同票另一派活仍在飞 → settle 一个不落 recoverable；本轮有 failed，全收束后 recoverable', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.settle('R1', 'delivery-failed');
+    expect(t.get(a.ticketId)!.status).toBe('working');
+    t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId });
+    t.onRunSettled({ conversationId: CONV_B, runId: 'run-2', finish: 'stop' });
+    expect(t.get(a.ticketId)!.status).toBe('recoverable');
+  });
+});
+
+describe('取消（I8）', () => {
+  it('→ cancelled：返回待作废派活、在飞派活 outcome=cancelled、等人出账、记 endedAt', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    tick(10);
+    expect(t.cancel(a.ticketId)).toEqual(['R1', 'R2']);
+    const tk = t.get(a.ticketId)!;
+    expect(tk.status).toBe('cancelled');
+    expect(tk.dispatches.map((d) => d.outcome)).toEqual(['cancelled', 'cancelled']);
+    expect(tk.dispatches[0].finish).toBeUndefined();
+    expect(tk.blockers).toEqual([]);
+    expect(tk.endedAt).toBe(clock);
+  });
+
+  it('此后 register 一律拒（cancelled），票面不再变化', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.cancel(a.ticketId);
+    expect(rejection(() => register(t, 'R2', { ticketId: a.ticketId })).reason).toBe('cancelled');
+    expect(t.get(a.ticketId)!.dispatches).toHaveLength(1);
+  });
+
+  it('未知 → null；重复取消 → []（幂等，无可作废）', () => {
+    const t = newTable();
+    expect(t.cancel('t-unknown')).toBeNull();
+    const a = newTicket(t, 'R1');
+    expect(t.cancel(a.ticketId)).toEqual(['R1']);
+    expect(t.cancel(a.ticketId)).toEqual([]);
+    expect(t.get(a.ticketId)!.status).toBe('cancelled');
+  });
+
+  it('observed / 已收束的票同样可撤回：无在飞即无可作废，撤后不可续投', () => {
+    const t = newTable();
+    const seen = t.observe({ scope: SCOPE, decision: '只登记' });
+    expect(t.cancel(seen.ticketId)).toEqual([]);
+    expect(rejection(() => register(t, 'R1', { ticketId: seen.ticketId })).reason).toBe('cancelled');
+    const a = newTicket(t, 'R2');
+    t.settle('R2', 'delivery-failed');
+    expect(t.cancel(a.ticketId)).toEqual([]);
+    expect(t.get(a.ticketId)!.status).toBe('cancelled');
+  });
+
+  it('取消后收束帧 / 交互 / settle / reconcile 不再进账', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.cancel(a.ticketId);
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toBeNull();
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-9' })).toBe(false);
+    expect(t.settle('R2', 'timeout')).toBeNull();
+    expect(t.reconcile(() => ({ finish: 'completed' }))).toEqual([]);
+    const tk = t.get(a.ticketId)!;
+    expect(tk.status).toBe('cancelled');
+    expect(tk.dispatches.map((d) => d.outcome)).toEqual(['cancelled', 'cancelled']);
+    expect(tk.dispatches[0].finish).toBeUndefined();
+  });
+});
+
+describe('reconcile：补结局（帧是通知不是账本）', () => {
+  it('宿主重启窗口丢帧：回读 run-end 行补结局（账本词表 completed → 条目词表 stop）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    const asked: Array<[string, string]> = [];
+    tick(10);
+    const out = t.reconcile((conversationId, runId) => {
+      asked.push([conversationId, runId]);
+      return { finish: 'completed' };
+    });
+    expect(asked).toEqual([[CONV, 'run-1']]);
+    expect(out).toEqual([{ ticketId: a.ticketId, requestId: 'R1', outcome: 'ok', finish: 'stop', status: 'done' }]);
+    const tk = t.get(a.ticketId)!;
+    expect(tk.dispatches[0]).toMatchObject({ runId: 'run-1', finish: 'stop', outcome: 'ok' });
+    expect(tk.blockers).toEqual([]);
+    // 补上的结局与帧同源：同帧再来不重复结算
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toBeNull();
+  });
+
+  it('账本行 interrupted / error → failed（与帧同口径）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.reconcile(() => ({ finish: 'interrupted' }))).toEqual([
+      { ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', finish: 'interrupted', status: 'recoverable' },
+    ]);
+  });
+
+  it('仍在飞（读不到 run-end 行）→ 不动——先对账确认仍在飞才介入', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.reconcile(() => undefined)).toEqual([]);
+    expect(t.get(a.ticketId)!.status).toBe('working');
+    expect(t.chainPending(a.ticketId)).toBe(true);
+  });
+
+  it('未绑 run 的派活无从回读 → 不问、不动', () => {
+    const t = newTable();
+    newTicket(t, 'R1');
+    let reads = 0;
+    expect(t.reconcile(() => { reads += 1; return { finish: 'completed' }; })).toEqual([]);
+    expect(reads).toBe(0);
+    expect(t.toJSON()[0].status).toBe('working');
+  });
+});
+
+describe('forScope：判定输入投影（§3.4）', () => {
+  it('scope 隔离：只给本通道 ∧ 本 openid；其他用户 / 通道的票不可见', () => {
+    const t = newTable();
+    const mine = newTicket(t, 'R1');
+    t.register({ scope: SCOPE_OTHER_USER, requestId: 'RU', conversationId: CONV, delivery: 'queue', decision: '别人的任务' });
+    t.register({ scope: SCOPE_OTHER_CHANNEL, requestId: 'RC', conversationId: CONV, delivery: 'queue', decision: '别通道的任务' });
+    expect(t.forScope('qq', 'op-1').tickets.map((p) => p.ticketId)).toEqual([mine.ticketId]);
+    expect(t.forScope('qq').tickets).toHaveLength(2); // 不按 openid 收窄 = 通道全量
+    expect(t.forScope().tickets).toHaveLength(3);
+    expect(t.forScope('qq', 'nobody')).toEqual({ tickets: [], omitted: 0 });
+  });
+
+  it('等人置顶，其余保持铸账序；关闭交互后回到铸账序', () => {
+    const t = newTable();
+    const a = newTicket(t, 'RA');
+    const b = newTicket(t, 'RB');
+    const c = newTicket(t, 'RC');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-c', ticketId: c.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    const view = t.forScope('qq', 'op-1');
+    expect(view.tickets.map((p) => p.ticketId)).toEqual([c.ticketId, a.ticketId, b.ticketId]);
+    expect(view.tickets.map((p) => p.waiting)).toEqual([true, false, false]);
+    t.onInteraction({ phase: 'closed', interactionId: 'dur-1' });
+    expect(t.forScope('qq', 'op-1').tickets.map((p) => p.ticketId)).toEqual([a.ticketId, b.ticketId, c.ticketId]);
+  });
+
+  it('派活压缩：会话键末 8 位 · 状态 · 轮次；decision 不截断', () => {
+    const t = newTable();
+    const long = '一句话任务描述。'.repeat(300);
+    const CONV_LONG = 'agent:admin~agent:worker-alpha-01';
+    const a = newTicket(t, 'R1', { decision: long, conversationId: CONV_LONG });
+    t.onRunStarted({ conversationId: CONV_LONG, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunSettled({ conversationId: CONV_LONG, runId: 'run-1', finish: 'stop' });
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.settle('R2', 'delivery-failed');
+    register(t, 'R3', { ticketId: a.ticketId, conversationId: CONV_B });
+    const [p] = t.forScope('qq', 'op-1').tickets;
+    expect(p.decision).toBe(long);
+    expect(p.status).toBe('working');
+    expect(p.round).toBe(3);
+    expect(p.dispatches).toEqual([
+      { conversation: 'alpha-01', state: 'ok', round: 1 },
+      { conversation: 'worker-b', state: 'failed', round: 2 },
+      { conversation: 'worker-b', state: 'in-flight', round: 3 },
+    ]);
+  });
+
+  it('总量上限：按任务数截断，omitted 计省略数（等人置顶故不因截断被挤掉）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'RA');
+    newTicket(t, 'RB');
+    const c = newTicket(t, 'RC');
+    newTicket(t, 'RD');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-c', ticketId: c.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    const view = t.forScope('qq', 'op-1', 2);
+    expect(view.tickets.map((p) => p.ticketId)).toEqual([c.ticketId, a.ticketId]);
+    expect(view.omitted).toBe(2);
+    expect(t.forScope('qq', 'op-1', 0)).toEqual({ tickets: [], omitted: 4 });
+  });
+});
+
+describe('chainPending 派生（I14）', () => {
+  it('在飞未绑 → false；run-started 绑定 → true；收束 → false', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    expect(t.chainPending(a.ticketId)).toBe(false);
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.chainPending(a.ticketId)).toBe(true);
+    t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
+    expect(t.chainPending(a.ticketId)).toBe(false);
+  });
+
+  it('只看在飞：已收束的旧轮派活不算；显式 settle 落结局后即 false', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.settle('R1', 'timeout');
+    expect(t.chainPending(a.ticketId)).toBe(false);
+    register(t, 'R2', { ticketId: a.ticketId });
+    expect(t.chainPending(a.ticketId)).toBe(false); // 新轮在飞但未绑 run
+  });
+
+  it('取消 / 未知票 → false', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.cancel(a.ticketId);
+    expect(t.chainPending(a.ticketId)).toBe(false);
+    expect(t.chainPending('t-unknown')).toBe(false);
+  });
+
+  it('只派生不拦截：chainPending 时续投照常登记、同轮扇出；投影带标注', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    const b = register(t, 'R2', { ticketId: a.ticketId });
+    expect(b.dispatches).toHaveLength(2);
+    expect(b.round).toBe(1);
+    expect(t.chainPending(a.ticketId)).toBe(true);
+    expect(t.forScope('qq', 'op-1').tickets[0].chainPending).toBe(true);
+  });
+});
+
+describe('序列化往返（toJSON / fromJSON）', () => {
+  it('全字段保全：scope / round / origin / decision / dispatches（runId / finish / outcome / reason）/ blockers / endedAt', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1', { decision: '修登录 bug', origin: 'in-1' });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B, origin: 'in-2' });
+    newTicket(t, 'R3');
+    t.settle('R3', 'delivery-failed');
+    t.observe({ scope: SCOPE, decision: '只登记', origin: 'in-9' });
+    const d = newTicket(t, 'R4');
+    t.cancel(d.ticketId);
+    const before = t.toJSON();
+    expect(before.map((x) => x.status)).toEqual(['working', 'recoverable', 'observed', 'cancelled']);
+    expect(before.length).toBe(4);
+    const back = reload(t);
+    expect(back.toJSON()).toEqual(before);
+  });
+
+  it('往返后 run 索引可用：重启前在飞已绑的派活，重启后收束帧照常结算', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    const back = reload(t);
+    expect(back.chainPending(a.ticketId)).toBe(true);
+    expect(back.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toEqual({
+      ticketId: a.ticketId, requestId: 'R1', outcome: 'ok', finish: 'stop', status: 'done',
+    });
+    expect(back.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toBeNull();
+  });
+
+  it('往返后等人归属 / 对账 / 续投开新轮照常', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    const back = reload(t);
+    expect(back.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true);
+    expect(back.get(a.ticketId)!.blockers).toEqual([{ interactionId: 'dur-1', requestId: 'R1' }]);
+    expect(back.reconcile(() => ({ finish: 'completed' }))).toEqual([
+      { ticketId: a.ticketId, requestId: 'R1', outcome: 'ok', finish: 'stop', status: 'done' },
+    ]);
+    const next = back.register({ ticketId: a.ticketId, scope: SCOPE, requestId: 'R2', conversationId: CONV, delivery: 'queue' });
+    expect(next.ticketId).toBe(a.ticketId);
+    expect(next.round).toBe(2);
+    expect(next.status).toBe('working');
+    expect(next.decision).toBe('任务：R1');
+  });
+
+  it('坏载荷 fail-loud：非数组 / 缺主键 / 未知状态 / 派活缺键 / 未知 outcome / 重复主键', () => {
+    const ok = {
+      ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
+      dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }],
+      blockers: [], createdAt: 1,
+    };
+    expect(() => TicketTable.fromJSON({})).toThrow('非数组');
+    expect(() => TicketTable.fromJSON(['x'])).toThrow('非对象');
+    expect(() => TicketTable.fromJSON([{ ...ok, ticketId: undefined }])).toThrow('ticketId');
+    expect(() => TicketTable.fromJSON([{ ...ok, scope: undefined }])).toThrow('scope');
+    expect(() => TicketTable.fromJSON([{ ...ok, status: 'paused' }])).toThrow('未知状态');
+    expect(() => TicketTable.fromJSON([{ ...ok, dispatches: [{ requestId: 'R1' }] }])).toThrow('派活');
+    expect(() => TicketTable.fromJSON([{ ...ok, dispatches: [{ ...ok.dispatches[0], outcome: 'paused' }] }])).toThrow('outcome');
+    expect(() => TicketTable.fromJSON([ok, ok])).toThrow('重复主键');
+    expect(TicketTable.fromJSON([ok]).toJSON()).toEqual([ok]);
+  });
+
+  it('可选字段坏形状读侧丢弃；createdAt 缺失补 now', () => {
+    const ok = {
+      ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
+      dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1, runId: 7, reason: 9 }],
+      blockers: [], createdAt: 'bad', endedAt: 'bad',
+    };
+    const back = TicketTable.fromJSON([ok], { now: () => 42 });
+    expect(back.get('t-1')).toEqual({
+      ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
+      dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }],
+      blockers: [], createdAt: 42,
+    });
+  });
+
+  it('零 cordis 依赖：package.json 无运行时依赖，源码只 import node 内建', () => {
+    const pkgDir = fileURLToPath(new URL('..', import.meta.url));
+    const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as Record<string, unknown>;
+    expect(pkg.dependencies ?? {}).toEqual({});
+    expect(pkg.peerDependencies ?? {}).toEqual({});
+    const specifiers = readdirSync(join(pkgDir, 'src'))
+      .filter((f) => f.endsWith('.ts'))
+      .flatMap((f) => [...readFileSync(join(pkgDir, 'src', f), 'utf8').matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]));
+    expect(specifiers.length).toBeGreaterThan(0);
+    expect(specifiers.every((s) => s.startsWith('node:'))).toBe(true);
+  });
+});
