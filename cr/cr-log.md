@@ -1617,4 +1617,5 @@
 - 【cr-1596 2026-12-05 dispatch→会话链契约化：立独立小档 dispatch-session-contract（C1-C5 + origin/channel 双字段裁决——origin 改 agent:<receptionAgentId>，增 channel:<channelId>@<openid> 预留通道权限入口），修 inbound §5.3 三处漂移】
 - 【cr-1597 2026-12-05 dispatch→会话链契约落地批（cr-1596 §六）：dispatchNew origin 改 agent:<receptionAgentId> + 登记载荷增 channel:<channelId>@<openid>；session.register 持久化 channel；SingleMeta 增字段 + identityFieldsOf 保全；C1 收紧（dispatch 投递前 conversationId 显式在场）】
 - 【cr-1598 2026-12-05 任务账 B0：新建 ac-ticket-core 纯库（零 cordis 依赖）——Ticket / TicketTable 事件面（register 铸新·续投 / observe / 帧绑定·结算 / interaction / reconcile / settle / cancel）+ 五态结算单点 + forScope 投影 / chainPending 派生 + toJSON·fromJSON，单测对齐 superagent-tickets-plan §六 B0 行】
+- 【cr-1599 2026-12-05 任务账 B1——inbound 行装配账：TicketTable 持有 + meta/inbound-tickets.json 持久化 + ticketLedger.enabled 开关 + 帧/interaction 订阅点分流（只观察）+ inbound/tickets RPC（读面 + stop/retry）+ 启动 reconcile；派活路径零改动】
 
