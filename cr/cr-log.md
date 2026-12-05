@@ -1619,4 +1619,9 @@
 - 【cr-1598 2026-12-05 任务账 B0：新建 ac-ticket-core 纯库（零 cordis 依赖）——Ticket / TicketTable 事件面（register 铸新·续投 / observe / 帧绑定·结算 / interaction / reconcile / settle / cancel）+ 五态结算单点 + forScope 投影 / chainPending 派生 + toJSON·fromJSON，单测对齐 superagent-tickets-plan §六 B0 行】
 - 【cr-1599 2026-12-05 任务账 B1——inbound 行装配账：TicketTable 持有 + meta/inbound-tickets.json 持久化 + ticketLedger.enabled 开关 + 帧/interaction 订阅点分流（只观察）+ inbound/tickets RPC（读面 + stop/retry）+ 启动 reconcile；派活路径零改动】
 - 【cr-1600 2026-12-05 任务账 B2——dispatch 接登记：dispatchNew/dispatchContinue 过三闸后在铸会话之后、配对登记之前 TicketTable.register（fail-soft 照投；语义拒绝拒派）+ 信封 meta 与配对条目带 ticketId + 判定输入并入任务段 + pendingInteractions 改 FIFO + 取消协作（配对表 cancelled + 活壳 queue-remove / interrupt）+ 结束通知带任务账 + dispatch_status 增任务维度 + steer 并入随主结算】
+- 【cr-1601 2026-12-05 任务账 B3：强度 Gate——InboundMessage 作者类型标注（人/bot），bot 作者只登记 observed 票、不起判定 run】
+- 【cr-1602 2026-12-05 任务账 B6：线程键——InboundMessage / Ticket 增 thread，inbound/tickets 按线程查询，同线程键后续事件不触发判定 run 直接续投所属票】
+- 【cr-1603 2026-12-05 任务账 B4：看护——行内策略模块 custody（循环 / 预算订阅帧面、停滞定时扫先 reconcile 再介入），介入三级 nudge → escalate → stop，介入记录 append-only 按 ticketId 键】
+- 【cr-1604 2026-12-05 任务账 B8：timers 行「投递到判定会话」选项（action.to=reception + channel）——timer 唤醒经 inbound 服务面解析判定会话键（uuid + 判定 Agent）投 EventEnvelope（缺省 queue：判定 run 在跑时排队不注入）；委派账开卷 reception/delegations/<uuid>（§2.3 timer 委派账）；未配条目行为不变】
+- 【cr-1605 2026-12-05 任务账 B5：注意力面板——新前端行 ac-client-ui-tickets（aux 选区读 inbound/tickets 按 scope 列票，等人置顶 + 五态/轮次/不可续投标注；stop / retry 调同一 RPC 控面），webui 基座重生成 v6】
 
