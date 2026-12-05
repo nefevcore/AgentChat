@@ -1,7 +1,7 @@
 # 入向通道行与前台路由层设计（inbound channel & reception）
 
 > 性质：域深设计——QQ/微信等外部 IM 消息进入 AgentChat 的通道机制与前台路由层的完整形态
-> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）
+> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）
 > 读者：实施 ac-inbound-core / ac-inbound-row / 前台路由层的开发者；配置通道的运营者（启用步骤见 [inbound-enablement.md](inbound-enablement.md)；设计条款 → 代码落点对照见 [inbound-implementation-map.md](inbound-implementation-map.md)）
 
 ## 名词表
@@ -156,9 +156,16 @@ Agent 自会话。会话键**不另铸**——取通道共享键 `rt.receptionCo
 |---|---|---|---|
 | 纯库 | ac-inbound-core | 通道契约类型、配对状态机（requestId 多任务并存）、文本分片、白名单匹配、退避策略计算 | 零 cordis |
 | 行 | ac-inbound-row | 宿主装配：适配器收发；判定投递；终稿事件订阅 → outbound 路由；dispatch/conversations/reply/notify 工具与路由模板物化；RPC 面 | cordis |
-| 适配器 | ac-im-qqbot / ac-im-wechat … | 平台协议 | 纯库，实现 ChannelAdapter |
+| 适配器 | ac-im-qqbot / ac-im-wechat / ac-event-source … | 平台协议 | 纯库，实现 ChannelAdapter |
 
 适配器是数据不是行：新增 IM 平台 = 新增适配器包，不改行。
+
+事件源（CI / 代码托管 / 环境事件）同一原则但形态是**拉取式**（cr-1607）：
+`ac-event-source` 按周期向 provider 要一批事件，游标落盘、断点续拉；事件映射
+成 `InboundMessage` 后走行侧同一条入站处理序（白名单 → 交互 → 幂等 → 强度
+Gate → 线程直通 → 判定）。装配经行既有 `adapterFactories` 注入点挂载——
+无用户身份时 `from.id` 就是事件源身份（配成与通道 id 同词，如 `git`），出向
+无落点（`send` 显式失败）。
 
 ## 4. 通道契约（ac-inbound-core）
 
@@ -188,6 +195,13 @@ interface InboundMessage {
   thread?: string;             // cr-1602：平台结构化关联键（话题 / PR / issue）——同键后续消息直通所属票
 }
 ```
+
+两个可选字段的供给面（cr-1607）：IM 适配器按平台能力标注（qqbot 两者都不标——
+QQ 事件无可靠 bot 标志、C2C 无话题键）；**事件源适配器**（`ac-event-source`）恒标注
+`author`（缺省机器作者 `'bot'`；平台能指认人为作者——如 code hosting 的 push / PR——
+映射 `'human'`），并把 PR / issue 号映射 `thread`。事件源是拉取式：provider 交出
+不透明游标，适配器落盘（`<dataRoot>/meta/inbound-eventsource-cursors.json`）后
+断点续拉——先投递后推进游标，崩溃窗口退化为至多重投（行侧按 `msgId` 幂等去重）。
 
 ### 4.2 配对表与状态机
 

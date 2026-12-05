@@ -1,0 +1,20 @@
+{
+  "name": "ac-event-source",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "事件源适配器纯库（cr-1607 任务账 B7）：CI / 代码托管等拉取式事件源实现 ac-inbound-core 的 ChannelAdapter 契约——provider 按不透明游标拉批、游标落盘断点续拉（跨重启不重拉已投递事件）、事件 → InboundMessage 映射（无用户身份只给 channelId，如 git；机器作者 → author:'bot' → 行侧强度 Gate → observed 票）。纯库零 cordis / 零行依赖：装配经 inbound 行既有 adapterFactories 挂载点，行本体零改动",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "ac-inbound-core": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

@@ -1,7 +1,7 @@
 # 任务账实施计划（superagent-tickets-plan）
 
 > 性质：实施计划——reception 任务账（`ac-ticket-core` 纯库 + inbound 行装配）与各缺口的交付项、分批切分与验证目标。结构裁决在 [superagent-architecture.md](superagent-architecture.md)，本文不重复论证。
-> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）· cr-1600 2026-12-05 B2 落地（§3.0 拒派裁决 / §3.2 配对表 cancelled / §3.6 通知同信 / §3.7 派活结算三路）· cr-1601 2026-12-05 B3 落地（强度 Gate，§二 处理序行 / §3.7 闸门语义）· cr-1602 2026-12-05 B6 落地（线程键，§3.0 线程直通 / §3.1 / §3.4 标注）· cr-1603 2026-12-05 B4 落地（看护，§3.5 落地细则 / §3.7 看护配置）· cr-1604 2026-12-05 B8 落地（§二 timer 行 / §四 B8 落地细则 / §六 B8 验证目标）· cr-1605 2026-12-05 B5 落地（§四 B5 前端行 / §六 B5 验证目标补 RPC 契约）· cr-1606 2026-12-05 G7 执行面边界测试落地（§四 / §六）。
+> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）· cr-1600 2026-12-05 B2 落地（§3.0 拒派裁决 / §3.2 配对表 cancelled / §3.6 通知同信 / §3.7 派活结算三路）· cr-1601 2026-12-05 B3 落地（强度 Gate，§二 处理序行 / §3.7 闸门语义）· cr-1602 2026-12-05 B6 落地（线程键，§3.0 线程直通 / §3.1 / §3.4 标注）· cr-1603 2026-12-05 B4 落地（看护，§3.5 落地细则 / §3.7 看护配置）· cr-1604 2026-12-05 B8 落地（§二 timer 行 / §四 B8 落地细则 / §六 B8 验证目标）· cr-1605 2026-12-05 B5 落地（§四 B5 前端行 / §六 B5 验证目标补 RPC 契约）· cr-1606 2026-12-05 G7 执行面边界测试落地（§四 / §六）· cr-1607 2026-12-05 B7 落地（§四 B7 落地细则 / §六 B7 验证目标）。
 > 读者：实施 G0–G7 任一批次的人；对照现码找落点的人。
 
 ## 一、背景与根因
@@ -172,11 +172,11 @@ done          无在飞，本轮全部 ok
 | B4 | G5 看护：行内策略模块——循环 / 预算订阅帧面、停滞定时扫 + reconcile；介入三级（落地 cr-1603） | B1 |
 | B5 | G6 面板：前端行读 `inbound/tickets`；stop / retry 调同一 RPC | B1 |
 | B6 | G3 线程键：`InboundMessage` 增线程键；Ticket 增 `thread?`；`inbound/tickets` 增按线程查询；同线程键后续事件直通续投（落地 cr-1602） | B2 |
-| B7 | G2 事件源：新适配器包（纯库）+ 游标持久化；作者类型映射到强度 | B3 |
+| B7 | G2 事件源：新适配器包（纯库）+ 游标持久化；作者类型映射到强度。落地（cr-1607）：`ac-event-source`——`EventSourceProvider` 拉批契约 + 文件游标存储（tmp + rename 原子写，坏文件按空表）+ `createEventSourceAdapter`（ChannelAdapter；先投递后推进游标、首启缺省只落水位、失败退避 / 连败熔断）+ GitHub Actions runs provider；事件 → `InboundMessage`（`from.id` = 事件源身份，如 `git`；机器作者 → `author:'bot'` 复用 B3 强度 Gate；PR 号 → 线程键）。装配经 inbound 行既有 `adapterFactories` 注入点，**行本体零改动** | B3 |
 | B8 | G4 timer 落点：timers 行「投递到判定会话」选项；**投递方式改 `queue`**（现 `steer` 会注入在跑的判定 run）。落地（cr-1604）：`TimerAction.to:'reception'` + `channel`（纯库校验：须同给、与 task / conversationId / target 互斥）；仅全局条目可用（判定会话不属于任何 Agent——Agent 私有条目 save 拒）；落点解析归通道行服务面 `inbound.deliverTimerWakeup`（timers 行 use-time 软取，行缺席 / 通道未运行 = 投递失败退避，不回落自会话） | B2 |
 | 独立 | G7 执行面边界：补测试锁住「worker runMeta 不含 inboundRequestId」（cr-1606） | cr-1606 |
 
-B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600、B3 落地 cr-1601、B6 落地 cr-1602、B4 落地 cr-1603、B8 落地 cr-1604、B5 落地 cr-1605（均 2026-12-05）。
+B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600、B3 落地 cr-1601、B6 落地 cr-1602、B4 落地 cr-1603、B8 落地 cr-1604、B5 落地 cr-1605、B7 落地 cr-1607（均 2026-12-05）。
 
 ## 五、测试标准
 
@@ -187,6 +187,7 @@ B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600、B3 落地 cr-1601、
 | B2 | + `pnpm test:integration`（动了派活链路） |
 | B3 / B6 / B4 | 定向 vitest（`ac-inbound-core` / `ac-ticket-core` / `ac-inbound-row`）+ `pnpm test` 全量（动了契约与宿主侧装载行源码；`pnpm test` = all 档含 integration） |
 | B5 | + `pnpm webui:typecheck` + `pnpm build:channel` |
+| B7 | 定向 vitest（`ac-event-source` 单测 + `ac-inbound-row` 全包）+ `pnpm typecheck` + `pnpm check:deps`（纯库 + 行仅测试依赖，不增行、不动 `host.yml`） |
 | B1 / B2 落地后运行时验证 | `restart_host`（ac-inbound-row 是宿主侧装载行） |
 
 ## 六、验证目标
@@ -200,8 +201,8 @@ B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600、B3 落地 cr-1601、
 | B4 | 人为让 worker 循环 → 判定会话收到注意信；人为丢一帧 settle → 定时扫 reconcile 补结局而非误 cancel |
 | B5 | 面板显示等人 ticket 置顶；stop 后该 ticket 的未起派活不再执行；retry 经判定者 register 续投（前端行 `ac-client-ui-tickets`：纯派生与 RPC 契约单测 + `pnpm webui:typecheck` + `pnpm build:channel`） |
 | B6 | 同线程键的后续事件不触发判定 run，直接续投到所属 ticket |
-| B7 | CI 事件进判定；作者类型 bot → observed |
+| B7 | CI 事件进判定；作者类型 bot → observed。落地（cr-1607）：人作者 CI 事件 → 判定投递（配对条目按事件 id 幂等）/ 机器作者 → 只登记 observed（无配对、无判定 run）；游标落盘跨重启续拉、已投递事件不重拉；适配器纯库、行本体零改动（只经 `adapterFactories` 挂载） |
 | B8 | timer 唤醒投到判定会话；判定 run 在跑时唤醒排队而非注入（信封无 `delivery` 字段 = 事件缺省 queue）；委派账随通道端同卷 `reception/delegations/<uuid>`；未配 `to` 的条目行为逐字不变（仍 steer + 自会话键 + `agents/<t>/delegations` 卷） |
 | G7 | 测试断言 worker `runMeta` 无 `inboundRequestId`（cr-1606：`ac-shell-conversation` 壳侧成形点 + `ac-host-webui` stream-bridge 真链） |
 
-> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）；cr-1600 B2 落地（§3.0 拒派裁决与结算三路、§3.2 配对表 cancelled 与壳侧作废细则、§3.6 通知同信、§3.7 stop / 结算 / 任务段三行）；cr-1601 B3 落地（§二 处理序行、§3.7 强度 Gate 与账开关）；cr-1602 B6 落地（§3.0 线程直通、§3.1 / §3.4 线程键）；cr-1603 B4 落地（§3.1 帧分流与介入事件、§3.4 介入标注、§3.5 落地细则、§3.7 看护配置）；cr-1604 B8 落地（§二 timer 行基线补落点形态、§四 B8 落地细则、§六 B8 验证目标补卷宗与兼容）；cr-1605 B5 落地（前端行 ac-client-ui-tickets：aux 选区读 inbound/tickets + stop/retry 控面；webui 基座重生成 v6）。
+> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）；cr-1600 B2 落地（§3.0 拒派裁决与结算三路、§3.2 配对表 cancelled 与壳侧作废细则、§3.6 通知同信、§3.7 stop / 结算 / 任务段三行）；cr-1601 B3 落地（§二 处理序行、§3.7 强度 Gate 与账开关）；cr-1602 B6 落地（§3.0 线程直通、§3.1 / §3.4 线程键）；cr-1603 B4 落地（§3.1 帧分流与介入事件、§3.4 介入标注、§3.5 落地细则、§3.7 看护配置）；cr-1604 B8 落地（§二 timer 行基线补落点形态、§四 B8 落地细则、§六 B8 验证目标补卷宗与兼容）；cr-1605 B5 落地（前端行 ac-client-ui-tickets：aux 选区读 inbound/tickets + stop/retry 控面；webui 基座重生成 v6）；cr-1606 G7 执行面边界测试落地；cr-1607 B7 落地（`ac-event-source` 事件源适配器纯库：provider 拉批 + 游标落盘断点续拉 + 作者类型映射，挂载经 adapterFactories 行本体零改动）。

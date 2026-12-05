@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "ac-config": "workspace:*",
+    "ac-event-source": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

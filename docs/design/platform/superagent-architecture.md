@@ -90,7 +90,7 @@ ticket ↔ conversation 关联不另设表：`dispatches[].conversationId` 即�
 | IM 挂起交互的答复 | **否（显式豁免）** | I1 的唯一例外 |
 | IM 线程后续事件（命中已有票） | 否（结构化直通，cr-1602） | 同一件事的续投：票已过判定；无归属 / 已撤回照常判定 |
 | IM bot 作者 | 不起判定 run（cr-1601） | inferred 强度：机器作者不得命令判定，只登记 observed 票供判定者与面板看见 |
-| 代码托管 / CI / 环境事件 | 是（待接；作者 bot → observed） | 无人触发、高频、作者可为机器 |
+| 代码托管 / CI / 环境事件 | 是（cr-1607 接入：`ac-event-source` 拉取式适配器；作者 bot → observed） | 无人触发、高频、作者可为机器 |
 | 定时唤醒 | 应是（现为否） | 现直接投自会话由 Agent 自判，恰是委派不稳定的形态 |
 | agent → agent / subagent | 否 | 发起方是运营者配置的智能，再过判定等于不信任它 |
 | WebUI 直聊 | 否 | 人在场 |
@@ -148,7 +148,7 @@ Ticket
 |---|---|---|
 | G0 | 任务账缺席 | `ac-ticket-core` 纯库 + inbound 行装配 + `ticketLedger.enabled` 开关 |
 | G1 | 无强度语义（inferred） | inbound 强度 Gate → `TicketTable.observe`（落地 cr-1601） |
-| G2 | 只有 IM 事件源 | 新适配器包（不依赖 G0） |
+| G2 | 只有 IM 事件源 | 新适配器包（不依赖 G0；落地 cr-1607：`ac-event-source` 拉取式 provider + 游标落盘 + 作者类型映射，挂 `adapterFactories` 行本体零改动） |
 | G3 | 无结构化直通 | `InboundMessage` 线程键 + Ticket `thread` 字段（落地 cr-1602） |
 | G4 | 定时唤醒不经判定 | timers 行投递选项；投递方式待定（现 `steer` 会注入在跑的判定 run） |
 | G5 | 无任务级看护 | 任务账旁策略模块（落地 cr-1603） |
@@ -170,4 +170,4 @@ Ticket
 
 概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）；原型 Ticket 自带 Engine / 事务 / SQLite 并独立成域，本档只取一张账。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`；各版裁决的来龙去脉见 `cr/logs/cr-1582` / `cr-1584` / `cr-1592`。
 
-> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）。
+> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）。

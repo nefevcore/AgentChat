@@ -1,7 +1,7 @@
 # dispatch→会话链契约（dispatch-session-contract）
 
 > 性质：域深设计——dispatch（判定分派）到 conversation（目标会话）之间会话生命周期的显式契约：铸造、登记身份、配对时序。ticket 不入本档（剥离 ticket 契约仍成立）；引用方见 §七。
-> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）；cr-1597 2026-12-05 落地批落地；cr-1600 2026-12-05 预留插入点落位（票据登记，superagent-tickets-plan §3.0）。
+> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）；cr-1597 2026-12-05 落地批落地；cr-1600 2026-12-05 预留插入点落位（票据登记，superagent-tickets-plan §3.0）；cr-1607 2026-12-05 channel 词形补事件源实例（B7 `ac-event-source`，§四 / §七）。
 > 读者：动 dispatch 执行体 / session.register / 配对表的人；评估「会话从哪来、归谁、经哪条通道」的人。
 
 ## 〇、一句话
@@ -47,7 +47,7 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 | 字段 | 词形 | 语义 |
 |---|---|---|
 | `origin` | `agent:<receptionAgentId>`（如 `agent:admin`） | 发起方 = 实际执行判定的代理 Agent（receptionAgentId 配置值，可热切换）——与 subagent 路径同词形，**不再借通道 id**；换判定者后新会话 origin 随之，旧会话不迁移（首见固化，审计事实） |
-| `channel`（新增） | `<channelId>@<openid>`（如 `qq@847A5B`；无用户身份的事件源可只给 `<channelId>`，如 G8 的 `git`） | 经哪条通道、代表哪个远程用户开立——**通道权限处理的预留入口**：按通道档位收权（IM 源 allow-sandbox 类裁决）、按 openid 隔离审计、事件源映射 |
+| `channel`（新增） | `<channelId>@<openid>`（如 `qq@847A5B`；无用户身份的事件源可只给 `<channelId>`，如 B7 事件源适配器的 `git`——`from.id` = 事件源身份，配成与通道 id 同词即得纯 `<channelId>`，cr-1607） | 经哪条通道、代表哪个远程用户开立——**通道权限处理的预留入口**：按通道档位收权（IM 源 allow-sandbox 类裁决）、按 openid 隔离审计、事件源映射 |
 
 兼容性：存量 `agent:qq`（真机批次）首见固化不覆盖；消费面（face-shell 任务会话判据、singles 清单分向）按 `agent:` 前缀判断，不受影响；新条目起用双字段。
 
@@ -77,6 +77,7 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 
 - [superagent-tickets-plan.md](superagent-tickets-plan.md) §3.0（票登记插入点）——ticket 剥离本档仍成立
 - [inbound-channel-plan.md](inbound-channel-plan.md) §5.3（dispatch 工具行）
-- 将来：B9 timer 落点、G8 事件源（channel 词形复用）
+- 将来：B9 timer 落点
+- B7 事件源（cr-1607，`ac-event-source`）：channel 词形复用——无用户身份只给 `<channelId>`（如 `git`）
 
-> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）；cr-1597 落地批落地（dispatchNew 双字段 / session.register 持久化 channel / C1 断言 / 身份字段保全）；cr-1600 插入点落位（票据登记 fail-soft，事务序不变）。
+> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）；cr-1597 落地批落地（dispatchNew 双字段 / session.register 持久化 channel / C1 断言 / 身份字段保全）；cr-1600 插入点落位（票据登记 fail-soft，事务序不变）；cr-1607 channel 词形补事件源实例（无用户身份只给 `<channelId>`，如 `git`）。

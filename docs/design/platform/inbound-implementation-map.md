@@ -149,7 +149,17 @@
 | B6：`InboundMessage` 线程键；Ticket `thread?`；`inbound/tickets` 按线程查询；同线程键后续事件直通所属票 | `InboundMessage.thread?` / `PairingRecord.thread?`；`Ticket.thread?`（诞生即继承、续投补缺）+ `TicketTable.byThread` + `forScope` 线程过滤；`service.ts` `threadPassthrough`（`continueGates` 三闸 + `dispatchQueued` 事务尾——与判定者 dispatch 共用；入站键即派活条目；steer / queue 按目标会话活跃 pending 选）；判定输入 `[线程]` 行 + 任务段「线程 <键>」；RPC `list` 增 `thread` | B6 段 7 用例；`ticket-core.test.ts` 线程键 4 用例 |
 | B4：行内策略模块；循环 / 预算订阅帧面；停滞定时扫 + 先 reconcile 再介入；介入三级 | `custody.ts`（`CustodyConfig` / `normalizeCustody` / `LoopTracker`）；`service.ts`：`onFrame` `tool/result` 分流 → `onToolResult`（`boundRun` 归属）→ `custodyIntervene`；收束 `usage` 落派活（`usageOf`）→ `custodyBudget`；`sweepExpired` 挂 `sweepStall`（`boundDispatches` → mtime 判据 → `reconcile` 限定嫌疑 → 仍在飞才介入；等人豁免；冷却）；`recordIntervention` 三级（nudge `custodyNudge` / escalate `custodyEscalate` / stop → `ticketStop`）；配置 `custody` | B4 段 7 用例；`ticket-core.test.ts` 看护账面 5 用例；`history.test.ts` lastWriteOfConversation |
 
-> 未落地面（如实记录）：配对表侧无对账——停滞扫补上结局的派活其配对条目仍 pending 到超时告知；`qqbot` 适配器未标注 `author`（QQ 事件无可靠 bot 标志，缺省按人）与 `thread`（C2C 无话题键）——两者由 B7 事件源适配器映射。
+> 未落地面（如实记录）：配对表侧无对账——停滞扫补上结局的派活其配对条目仍 pending 到超时告知；`qqbot` 适配器未标注 `author`（QQ 事件无可靠 bot 标志，缺省按人）与 `thread`（C2C 无话题键）——两者由 B7 事件源适配器映射（cr-1607 落地，见六之七）。
+
+## 六之七、事件源适配器 B7（cr-1607）
+
+| 要求（superagent-tickets-plan §四 / §六 B7） | 落点 | 测试 |
+|---|---|---|
+| 新适配器包（纯库）+ 游标持久化 | `packages/ac-event-source`：`types.ts`（`EventSourceProvider.poll(cursor)` / `EventBatch` / `CursorStore`）；`cursor.ts`（文件游标：tmp + rename 原子写、坏文件按空表告警、键 = provider id）；`adapter.ts`（`createEventSourceAdapter`：周期拉取、先投递后推进游标、首启缺省只落水位、退避 / 连败熔断、单条坏事件跳过）；`github-actions.ts`（GitHub Actions runs provider：updated_at 水位 + 同毫秒状态键集合、分页上限、结论 / 完成过滤） | `packages/ac-event-source/tests`（mapping 11 / cursor 5 / adapter 11 / github-actions 15） |
+| 事件 → `InboundMessage`；无用户身份只给 channelId | `mapping.ts`：`from.id` = `sourceId`（如 `git`）；`channel` 占位由行按 `cfg.id` 归一；`msgId` = 事件 id；PR / issue → `thread` | 同上 + `ac-inbound-row/tests/event-source.test.ts` |
+| 作者类型映射到强度（机器作者 → inferred → observed） | `mapping.ts` `authorOfEvent`：缺省 / `actor.type==='bot'` → `'bot'`（行侧强度 Gate → `observeInbound`）；`'human'` 照常判定 | B7 集成用例（人 → 判定投递；bot → observed、零配对） |
+| 行本体零改动（挂适配器即可） | 只经 `InboundRowOptions.adapterFactories` 注入（既有挂载点）；`ac-inbound-row` 源码零改动（仅 devDependency + 集成测试） | 集成用例用真适配器 + 真 `InboundService` |
+
 
 ## 七、未落地面（如实记录）
 
