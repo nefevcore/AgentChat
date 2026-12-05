@@ -1,81 +1,77 @@
 # Super-agent 架构（superagent-architecture）
 
-> 性质：域深设计——super-agent 的结构、不变量与边界：以判定会话（前台，reception）为中枢、以独立任务域为记忆的事件驱动多 Agent 架构。本文只写决策与理由；实现细节在 [superagent-tasks-plan.md](superagent-tasks-plan.md)，通道机制在 [inbound-channel-plan.md](inbound-channel-plan.md)。
-> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 2026-12-04 任务账定稿 · cr-1583 2026-12-04 对照现码修订 · cr-1584 2026-12-04 按路线 B 重写（任务域自 inbound 拆出为独立宿主行，取代 cr-1582 的账形态裁决）· cr-1585 2026-12-04 拆分（实现细节下潜 -plan）。
-> 读者：动判定会话 / 任务域 / 配对表 / 事件接入的人；评估「系统里哪些路径受结构化分派保护」的人。
+> 性质：域深设计——super-agent 的结构、不变量与边界：以判定会话（前台，reception）为中枢、reception 持有任务账的事件驱动多 Agent 架构。本文只写决策与理由；实现细节在 [superagent-tickets-plan.md](superagent-tickets-plan.md)，通道机制在 [inbound-channel-plan.md](inbound-channel-plan.md)。
+> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）。
+> 读者：动判定会话 / 任务账 / 配对表 / 事件接入的人；评估「系统里哪些路径受结构化分派保护」的人。
 
 ## 〇、一句话
 
-**任务态搬家：从「配对表上的寄生字段」搬到独立的 `tasks` 行——它只看帧面、只被登记，不看配对表。**
-
-其余全部是这句话的推论。
+**任务态是 reception 的第二本账：配对表管消息，任务账管任务。摘掉任务账，IM 链路分毫不变。**
 
 | 问 | 答 |
 |---|---|
-| super-agent 是什么 | 一个**判定中枢** + 一个**独立任务域**：无人在场的触发先经判定，再决定派给谁、以什么授权派 |
+| super-agent 是什么 | 一个**判定中枢** + **一本任务账**：无人在场的触发先经判定，再决定派给谁、以什么授权派；账让「一件事」跨消息、跨会话、跨轮次之后仍被当作一件事 |
 | 中枢在哪 | inbound 前台——每通道（或每用户）一条长滚动判定会话，工具面只有路由 / 读面 / 回执 |
-| 任务域在哪 | 宿主行 `tasks`（纯库 `ac-task-core`）——唯一输入是帧面与域事件；inbound 行整行摘除后任务态仍在 |
-| 两本账怎么分 | 回发账（inbound 域）管消息 ↔ run ↔ 回程；任务账（任务域）管任务生命周期与派活成员 |
+| 任务账在哪 | inbound 行内——`ac-ticket-core` 纯库 + 行装配，与配对表同根不同卷；**业务账，不是系统基础** |
 
-## 一、为什么是独立域
+## 一、为什么是账、为什么归 reception
 
 ### 1.1 要解决的问题
 
 | 问题 | 结构解 |
-|---|---|---|
+|---|---|
 | 委派不稳定 | **恒过判定**：无人在场的触发不直达执行会话，判定者自身不能执行——「是否分派」从提示词纪律变成结构不变量 |
 | 人的注意力是上限 | **等人是一等事实**，置顶可见 |
 | 上下文随执行体碎裂 | **账外置于会话**：执行会话只是任务的一个绑定 |
 | 授权随触发泛滥 | **授权只来自模板**：触发者与判定者都只能在运营者定义的空间内选择 |
 | 异常不是崩溃 | **任务级看护**：盯账不盯进程 |
-| 任务态寄生在通道行 | **任务域独立**：换通道、摘 inbound、WebUI / timer 发起——都碰不到任务账，除非任务域自己就是独立的 |
+| 一件事散成多条消息 | **任务账**：任务有自己的身份与生命周期，不寄生在配对字段上，不随消息账裁剪 |
 
-### 1.2 为什么不是「inbound 里的第二张表」
+### 1.2 任务账是业务账
 
-cr-1582 把 Ticket 放进 `ac-inbound-core`，与 `PairingTable` 同库同写入口。复审发现：Ticket 的每次状态转移都是消息事件的下游（唯一独立写事件是 cancel）——它实际上是配对表的**投影**，却按独立**账**的重量建：第二文件、第二状态机、四路收束双写、跨账愈合规则。
+一个模块是基础还是业务，看**系统摘掉它还剩什么**。任务账缺席的今天，IM 收发 / 判定 / 派活 / 回发完整运行；恒过判定、授权只来自模板、宁漏不误、fail-closed 这些系统不变量没有一条需要它——需要它的是长任务、多会话、多轮、注意力置顶，是业务诉求。
 
-账形态搬自 dsh-superagent-prototype，但原型需要独立 Ticket 的三个理由在 AgentChat 均不成立：
-
-| 原型的理由 | AgentChat 现状 |
-|---|---|
-| 触发无消息锚（CI / 日程事件），需要一等身份 | 入站消息天然有 `requestId`，幂等、持久、可审计 |
-| Ticket 承载 Mandate（授权载体） | 本档裁决授权不入账——载体已被剥空 |
-| Ticket 是 Thread 订阅图的节点 | Thread 未搬，订阅图不存在 |
-
-cr-835 原话：「super agent 是 harness 之上的域插件」。落地时 Ticket 被压进 inbound 纯库——**域边界丢了，账边界还在**。路线 B 恢复域边界：独立的是依赖方向与生命周期，不是存储重量。
+所以它的设计问题不是「边界在哪、谁依赖谁」，而是**账怎么管**（§4.2）。它归 reception，因为触发、判定、派活、回程都在这里，账跟着派活走。独立落在账的属性上——自己的身份、生命周期、保留策略、状态机；不落在宿主行与依赖方向上。
 
 ### 1.3 原则
 
 | # | 原则 |
 |---|---|
-| P1 | 判定智能租用、机制状态自有 |
+| P1 | 判定智能租用、机制状态自有——两本账都是宿主侧机制状态，不随判定者 |
 | P4 | 全部介入走信封，不操纵任何 Agent 的内部状态 |
 | P5 | 宁漏不误：回发归属按 (conversationId, runId) 精确命中 |
 | P6 | fail-closed：白名单空即全拒，模板非法即拒派 |
-| **P7** | **域边界即依赖方向**：任务域对 inbound 零依赖；inbound 依赖任务域（dispatch 时登记），任务域不知道 inbound 存在 |
+| P7 | 账自持：配对表与任务账是两本账——不互读字段、各自裁剪；关联只经键（§2.2） |
+| P8 | 账是增强不是依赖：任务账停用或写失败，派活照投、判定输入退化为仅配对表 |
 
 ## 二、结构
 
-### 2.1 依赖图
+### 2.1 一行两账
 
 ```
-触发源 ──▶ 判定会话 ──dispatch──▶ inbound 行 ──登记──▶ tasks 行
-                                    │  ◀───放行───────│
-                                    │                      │
-                                    └──── 帧（run/settled）──▶ 两边各自订阅，各写各的账
+触发源 ──▶ 判定会话 ──dispatch（三闸）──▶ 目标会话 run
+               │  ◀── 回执 {requestId, conversationId, ticketId?}      │ 帧 run-started / run/settled
+               ▼                                ▼
+        ┌──────────── inbound 行 = reception（宿主）────────────┐
+        │  配对表（消息账）             任务账（业务账）             │
+        │  requestId → 来源 / 会话 / run / 送达   ticketId → 派活 / 结局 / blockers │
+        │  meta/inbound-pairings.json            meta/inbound-tickets.json            │
+        └── 同一帧订阅，两账各写各的；任务账缺席，配对表照常 ──────┘
 ```
 
-三条线，就这些。`tasks` 行不知道 `inbound` 存在。
+生命周期：任务账 = 任务的，配对表 = 消息的，判定 / 执行会话 = 会话的。两账同住 inbound 行——摘行一同冻结；换判定者、换通道实现，两账零感知。
 
-### 2.2 三个契约面（任务域对外全部表面）
+### 2.2 三个关联键
 
-| 面 | 方向 | 内容 |
+| 键 | 流向 | 用途 |
 |---|---|---|
-| `task/register` | 任何源 → 任务域 | `{ ticketId?, summary, scope, hold? }` → `{ ticketId, hold? }`。不带 ticketId 铸新；带则续投。登记面对所有源开放——WebUI / timer 接入时调同一面 |
-| `task/dispatch-release` | 任务域 → 源（事件） | 前序派活收束、held 派活可投 |
-| 信封 `meta.ticketId` | 源 → 壳 → 帧 | 随信封 `payload.meta` 跨壳，经 `run-started` 帧 `runMeta` 透传；任务域据此建 `runId → 派活` 索引 |
+| requestId | dispatch → 两账 | 派活条目的身份（`dispatches[].requestId` 即配对表主键） |
+| (conversationId, runId) | 帧 → 两账 | `run-started` 绑 run、`run/settled` 结算；配对表关 pending 回发，任务账记结局 |
+| ticketId | dispatch → 信封 `meta` → 配对条目 / `run-started` 帧 | 任务账铸票后写入，并据帧建 runId 索引；配对条目原样留存，供取消时定位未起派活 |
 
-任务域**唯一事实输入是帧面**：`run/settled` 是 `run-end` 行 durable 落盘的投影（cr-976），订阅它等于直接消费账本事实。
+进账恒经 reception：源 → 判定 → dispatch → 登记。WebUI 直聊（人在场）默认不进账。
+
+ticket ↔ conversation 关联不另设表：`dispatches[].conversationId` 即关联（自带轮次 / runId / 结局）；dispatch→会话链的契约（会话先在 / origin+channel / 配对先于投递）见 [dispatch-session-contract.md](dispatch-session-contract.md)。
 
 ### 2.3 不变量
 
@@ -83,10 +79,8 @@ cr-835 原话：「super agent 是 harness 之上的域插件」。落地时 Tic
 |---|---|
 | I1 | 无人在场的触发，执行 run 之前必经一次判定；**唯一豁免：挂起交互的答复**（它驱动已判定 run 的续走，再判 = 等人的 run 永远等不到答案） |
 | I3 | 任务身份是 ticketId，不是会话、不是执行者、不是某条消息；一个任务可以换会话、换 run、开新轮 |
-| I5 | 任务域是判定记忆的唯一事实源：换判定者零迁移，inbound 行摘除不丢任务态 |
-| I8 | 人可撤回任一在飞任务：账上 cancelled（确定）+ 事件通知源作废未起派活 + 已起 run 经 stop 面中断（尽力） |
-| **I13** | **任务域零 inbound 依赖**：不 import 任何 inbound 符号、不读 inbound 数据文件；所有跨域事实经 §2.2 三契约面 |
-| **I14** | **同会话多派活有序**：后续派活在前序收束前不得被判定者视为可续投；交错由任务域裁决，不靠判定者自觉 |
+| I8 | 人可撤回任一在飞任务：账上 cancelled（确定）+ 作废配对表里未起派活（`ac-conversation.removeQueued`，确定）+ 已起 run 经 stop 面中断（尽力） |
+| I14 | 同会话多派活有序由 conversation 的 queue 保证；任务账只派生 `chainPending` 供判定输入标注，不放行、不拦截 |
 
 ## 三、边界：哪些路径经判定
 
@@ -99,25 +93,23 @@ cr-835 原话：「super agent 是 harness 之上的域插件」。落地时 Tic
 | agent → agent / subagent | 否 | 发起方是运营者配置的智能，再过判定等于不信任它 |
 | WebUI 直聊 | 否 | 人在场 |
 
-分界线：**有应答能力的端点发起的投递不经判定；无人在场的触发源必经判定。**
-
-不经判定 ≠ 不进任务域：WebUI / timer 发起的任务若要进账，调 `task/register`。
+分界线：**有应答能力的端点发起的投递不经判定；无人在场的触发源必经判定。** 不经判定的源若要进账，须经 reception 登记（预留面，现无需求）。
 
 ## 四、四个概念
 
 | 概念 | 一句话 |
 |---|---|
-| 登记 | dispatch 过三闸后调 `task/register`，拿 ticketId，塞进信封 meta。三闸拒不登记；登记失败不投 |
-| 收束 | 任务域从帧上拿 `(conversationId, runId)`，查自己的索引，找到派活，记结局。五态由此单点结算：`working` 有在飞 / `recoverable` 本轮有 failed / `done` 本轮全 ok / `observed` 只登记 / `cancelled` 已撤回 |
-| 取消 | 任务域标 cancelled，发 `task/cancelled`；源收到后作废没起跑的派活（`ac-conversation.removeQueued` 现成）、中断已起跑的 run（尽力） |
-| 等人 | interaction 记录只有会话键、无 runId——归属 =「该会话上在飞且已绑 run 的派活」；`working ∧ blockers 非空` 即等人，不另设状态 |
+| 登记 | dispatch 过三闸后行内调 `TicketTable.register`，拿 ticketId，塞进信封 meta 与配对条目。三闸拒不登记；**记账失败照投**（P8） |
+| 收束 | 同一 `run/settled` 订阅分发给两账：配对表关 pending 回发；任务账按 (conversationId, runId) 查索引记结局。五态由此单点结算：`working` 有在飞 / `recoverable` 本轮有 failed / `done` 本轮全 ok / `observed` 只登记 / `cancelled` 已撤回 |
+| 取消 | 任务账标 cancelled；同一行内作废配对表里 meta.ticketId 命中、pending 且未绑 run 的条目；已绑 run 的是会话当前 run 才 stop |
+| 等人 | 按 key 找「该会话在飞且已绑 run 的派活」——配对表据此转发问题，任务账据此记 blocker，是同一个归属函数。`working ∧ blockers 非空` 即等人 |
 
 ### 4.1 Ticket 形状
 
 ```
 Ticket
-  ticketId      任务域铸造
-  scope         { channel, openid }   ← 不透明字符串，任务域不解其语义
+  ticketId      任务账铸造
+  scope         { channel, openid }   ← 不透明字符串，任务账不解其语义
   status        observed | working | recoverable | done | cancelled
   round         轮次（已收束后再派 +1）
   origin[]      触发 / 续投它的 requestId（只增）
@@ -126,56 +118,50 @@ Ticket
   blockers[]    在飞派活上未关闭的 interactionId
 ```
 
-**边是派活，不是会话**：Ticket → 派活 → 会话两层 N:M，成员关系从 `dispatches[]` 派生。路线 B 下这条是硬约束——收束帧只带 `(conversationId, runId)`，任务域读不到配对表，**只能**靠派活条目上的 `runId` 反查归属。
+**边是派活，不是会话**：Ticket → 派活 → 会话两层 N:M，成员关系从 `dispatches[]` 派生；收束帧只带 (conversationId, runId)，归属靠派活条目上的 runId 反查。
 
-**授权不入账、强度不是字段**：每次 dispatch 过三闸，重派即重校验；explicit 走 register、inferred 走 observe，是登记时的入参。
+**授权不入账**：每次 dispatch 过三闸，重派即重校验；explicit 走 register、inferred 走 observe，是登记时的入参。
 
-### 4.2 两域的代价
+### 4.2 账怎么管
 
-等人归属的规则「该会话在飞且已绑 run 的派活」在 inbound 行（按配对表）和任务域（按自建索引）**各写一遍**——两域零依赖的代价。两处输入面不同，无法共享。
+| # | 规则 | 要点 |
+|---|---|---|
+| 1 | **帧是通知，不是账本** | `run/settled` 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 `working`。停滞嫌疑**先对账**（回读会话账本 run-end 行补结局）再介入，否则会 cancel 一个已成功的任务 |
+| 2 | **写入面收窄** | 显式写只有四类：register（dispatch 行内）、observe（inferred，无 run 的事实）、settle（投递失败 / 看护）、cancel（面板 / 看护）；其余由帧与 interaction 自动结算 |
+| 3 | **宁可多开，不可错并** | 入站重投由配对表拦；判定重放的重复铸账不去重；续投遇到未知 ticketId（已裁剪 / 编造）按铸新 |
+| 4 | **结局口径** | `ok ⇔ finish = stop`；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列 |
+| 5 | **终态与保留** | done 可续投开新轮；cancelled 不可续；已收束与 observed 按 endedAt / createdAt 裁剪，裁掉的票不可续投 |
 
 ### 4.3 看护
 
-看护是任务域的内部策略（它已订阅帧面），不是另一个行。**按检测项分主路径**：循环 / 预算走事件，停滞走定时扫——无事件是停滞的症状，纯事件驱动对停滞失明。
-
-### 4.4 判定记忆的生命周期
-
-| 层 | 生命周期 |
-|---|---|
-| 任务域 | 任务的 |
-| 回发账 | 消息的 |
-| 判定会话 | 会话的 |
-| 执行会话 | 会话的 |
-
-换判定者 = 零迁移；换通道实现 = 任务域零感知（它只收到新的 scope 字符串）。
+看护是任务账旁的策略模块（inbound 行内，已订阅帧面），不是另一个行。循环 / 预算走事件，停滞走定时扫——无事件是停滞的症状，纯事件驱动对停滞失明。
 
 ## 五、缺口
 
 | # | 缺口 | 落点 |
 |---|---|---|
-| G0 | 任务域缺席 | `ac-task-core` + `tasks` 行 + inbound 接登记面 |
-| G1 | 无强度语义（inferred） | inbound 强度 Gate → `task/observe` |
+| G0 | 任务账缺席 | `ac-ticket-core` 纯库 + inbound 行装配 + `ticketLedger.enabled` 开关 |
+| G1 | 无强度语义（inferred） | inbound 强度 Gate → `TicketTable.observe` |
 | G2 | 只有 IM 事件源 | 新适配器包（不依赖 G0） |
-| G3 | 无结构化直通 | `InboundMessage` 线程键 + 任务域 `thread` 字段 |
-| G4 | 定时唤醒不经判定 | timers 行投递选项（**投递方式须裁决**：现 `steer`，照搬会注入在跑的判定 run） |
-| G5 | 无任务级看护 | 任务域内策略模块 |
-| G6 | 无注意力面板 | 前端行读 `task/*` RPC |
+| G3 | 无结构化直通 | `InboundMessage` 线程键 + Ticket `thread` 字段 |
+| G4 | 定时唤醒不经判定 | timers 行投递选项；投递方式待定（现 `steer` 会注入在跑的判定 run） |
+| G5 | 无任务级看护 | 任务账旁策略模块 |
+| G6 | 无注意力面板 | 前端行读 `inbound/tickets` RPC |
 | G7 | 执行面边界 | 现状即正确，补测试锁住 |
 
-交付项、分批与验证目标见 [superagent-tasks-plan.md](superagent-tasks-plan.md)。
+交付项、分批与验证目标见 [superagent-tickets-plan.md](superagent-tickets-plan.md)。
 
 ## 六、不做
 
 | 不做 | 理由 |
 |---|---|
-| 另建 Router / Engine | 判定会话已是中枢；任务域是纯库 + 一个行 |
-| 任务域 import 配对表 | 破 I13——一旦允许读，「摘 inbound 任务态仍在」即失效 |
-| 配对表持 ticketId | 通道账不被任务语义污染；交接靠信封 meta 单向携带 |
+| 任务账读配对表字段 | 两账一旦互读，消息账的裁剪与字段演进就绑死任务账（P7） |
+| 另建 Router / Engine | 判定会话已是中枢；账是纯库 + 行内一张表 |
 | 给交互答复加判定 | 加判定 = 等人的 run 等不到答案 |
 | 把 timer / source 判为端点 | 它们无应答能力；G4 改的是投递落点，不是端点身份 |
 
 ## 七、参考
 
-概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）。**与原型的偏差（有意）**：原型 Ticket 独立成**账**，本档让它独立成**域**——独立的是依赖方向与生命周期，不是存储；不需要原型的 Engine / 事务 / SQLite。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`。
+概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）；原型 Ticket 自带 Engine / 事务 / SQLite 并独立成域，本档只取一张账。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`；各版裁决的来龙去脉见 `cr/logs/cr-1582` / `cr-1584` / `cr-1592`。
 
-> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B 重写；cr-1585 拆分——事件表 / 规则表 / 取消边界 / 投影规则 / 回程 / 映射点下潜 superagent-tasks-plan.md。
+> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用。

@@ -1,0 +1,321 @@
+<!-- 图解页（cr-1594 / 1595）：super-agent 设计的直观理解用，内容从属于三份设计档，不一致时以设计档为准。无外部依赖，双击即可打开。 -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super-agent 设计图解 · AgentChat</title>
+<style>
+:root{--ink:#dbe2ee;--dim:#93a0b4;--bg:#0f1420;--card:#161d2d;--card2:#1c2536;--line:#263149;--blue:#4d8dff;--green:#34d399;--amber:#fbbf24;--purple:#a78bfa;--teal:#2dd4bf;--red:#f87171}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+code{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace;font-size:.9em;color:var(--teal)}
+.rail{position:fixed;left:0;top:0;bottom:0;width:246px;display:flex;flex-direction:column;background:rgba(15,20,32,.94);border-right:1px solid #232d42;z-index:5}
+.rail .brand{padding:28px 22px 16px;color:#c9d3e2;font-weight:700}
+.rail .brand small{display:block;color:#6b7a90;font-weight:400;font-size:12px;margin-top:3px}
+.rail ol{list-style:none;margin:0;padding:0;flex:1;overflow:auto}
+.rail a{display:block;padding:8px 22px;color:#8b98ab;font-size:13.5px;text-decoration:none;border-left:3px solid transparent}
+.rail a:hover{color:#dbe2ee;background:#1a2233}
+.rail a.on{color:#fff;border-left-color:var(--blue);background:#1a2233}
+.rail .keys{padding:14px 22px;color:#5f6b80;font-size:12px;line-height:1.7;border-top:1px solid #232d42}
+.deck{margin-left:246px;height:100%;overflow:auto;scroll-snap-type:y mandatory}
+.slide{min-height:100%;scroll-snap-align:start;padding:46px 70px 60px;display:flex;flex-direction:column;position:relative;border-bottom:1px solid #232d42}
+.num{position:absolute;top:22px;right:70px;color:#4a5568;font-size:13px}
+.tag{font-size:12px;letter-spacing:2px;color:var(--blue);margin-bottom:12px;font-weight:700}
+h1{font-size:44px;margin:0 0 10px}
+h2{font-size:30px;margin:0 0 6px}
+h3{font-size:16px;margin:0 0 14px;color:var(--dim);font-weight:600}
+p{margin:0 0 10px}
+.lead{font-size:18px;color:var(--dim);max-width:1000px}
+.cover{justify-content:center}
+.cover .rule{width:64px;height:4px;background:linear-gradient(90deg,var(--blue),var(--purple));border-radius:2px;margin:22px 0 26px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.cols3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px}
+.card h4{margin:0 0 8px;font-size:16px;color:#fff}
+.card p{color:var(--dim);margin:0;font-size:14.5px}
+.note{background:#1a2233;border-left:3px solid var(--blue);padding:10px 16px;border-radius:0 8px 8px 0;color:#c9d3e2;font-size:14px}
+.note.warn{border-left-color:var(--amber)}
+.note.gone{border-left-color:var(--red)}
+.quote{font-size:26px;line-height:1.7;color:#fff}
+.quote small{display:block;color:var(--dim);font-size:15px;margin-top:14px}
+.sm{color:var(--dim);font-size:13.5px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.duo .side{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+.duo h4{margin:0;padding:12px 20px;font-size:15px;background:#1a2233}
+.duo .row{display:grid;grid-template-columns:86px 1fr;gap:12px;padding:7px 18px 7px 20px;font-size:14.5px;align-items:baseline}
+.duo .row span:first-child{color:var(--dim);font-size:13px}
+.duo .file{padding:12px 20px 14px;border-top:1px dashed var(--line);color:var(--dim);font-size:13px}
+.flow{display:grid;grid-template-columns:1fr 44px 1.15fr 44px 1fr;align-items:stretch}
+.flow .node{border:1px solid #2a3650;border-radius:12px;padding:14px 16px;background:var(--card);display:flex;flex-direction:column;gap:6px}
+.flow .node b{font-size:15.5px}
+.flow .node small{color:var(--dim);font-size:13px}
+.flow .arr{display:flex;align-items:center;justify-content:center;color:var(--blue);font-size:22px}
+.steps{counter-reset:s;display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.steps div{counter-increment:s;position:relative;padding:9px 14px 9px 48px;background:var(--card);border:1px solid var(--line);border-radius:12px;font-size:14.5px}
+.steps div::before{content:counter(s);position:absolute;left:12px;top:9px;width:24px;height:24px;border-radius:50%;background:rgba(77,141,255,.16);color:#8ab4ff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px}
+.steps b{color:#fff;display:block;font-size:15px}
+.steps span{color:var(--dim)}
+.states{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.st{padding:6px 16px;border-radius:999px;border:1px solid #34425f;background:var(--card2);font-size:13.5px}
+.st.hi{border-color:var(--amber);background:rgba(251,191,36,.1)}
+.st small{color:var(--dim);margin-left:6px}
+.open{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+.open .card{border-color:#4a3f1a}
+@media print{body{overflow:visible;background:#fff}.rail,.num{display:none}.deck{margin:0;height:auto;overflow:visible}.slide{min-height:auto;page-break-after:always;padding:36px 44px;border:0}}
+</style>
+</head>
+<body>
+<nav class="rail">
+<div class="brand">Super-agent 设计图解<small>任务账归 reception · cr-1592 / 1593</small></div>
+<ol>
+<li><a href="#s1">01 全景</a></li>
+<li><a href="#s2">02 一句话</a></li>
+<li><a href="#s3">03 一行两账</a></li>
+<li><a href="#s4">04 为什么是账</a></li>
+<li><a href="#s5">05 账怎么管</a></li>
+<li><a href="#s6">06 一个任务的旅程</a></li>
+<li><a href="#s7">07 判定边界</a></li>
+<li><a href="#s8">08 撤掉的旧设计</a></li>
+<li><a href="#s9">09 分批交付</a></li>
+<li><a href="#s10">10 待你确认</a></li>
+<li><a href="#s11">11 三档链接</a></li>
+</ol>
+<div class="keys">↑ ↓ / PgUp PgDn 翻页<br>Home / End 首末页</div>
+</nav>
+<main class="deck" id="deck">
+<section class="slide cover" id="s1">
+<div class="tag">AGENTCHAT · SUPER-AGENT</div>
+<h1>任务账归 reception</h1>
+<div class="rule"></div>
+<p class="lead">super-agent 的设计可以压成一张图：<b style="color:#fff">一个判定中枢，两本账</b>。本页组用 11 张幻灯片讲完。</p>
+<p class="sm" style="margin-top:26px">决策正本 superagent-architecture.md · 规格与分批 superagent-tickets-plan.md · 通道机制 inbound-channel-plan.md · 会话契约 dispatch-session-contract.md · 2026-12-05</p>
+</section>
+<section class="slide" id="s2">
+<div class="num">02 / 11</div>
+<div class="tag">核心裁决</div>
+<h2>一句话</h2>
+<p class="quote" style="margin-top:18px">任务态是 reception 的第二本账：<br>配对表管消息，任务账管任务。<br><b style="color:var(--amber)">摘掉任务账，IM 链路分毫不变。</b><small>它是业务账，不是系统基础——恒过判定 / 授权只来自模板 / 宁漏不误 / fail-closed 这些系统不变量没有一条需要它。<br>需要它的是：长任务、多会话、多轮、注意力置顶。</small></p>
+<div class="cols" style="margin-top:26px">
+<div class="card"><h4>判定中枢在哪</h4><p>inbound 前台——每通道（或每用户）一条长滚动判定会话，工具面只有路由 / 读面 / 回执。</p></div>
+<div class="card"><h4>任务账在哪</h4><p><code>ac-ticket-core</code> 纯库 + inbound 行装配，与配对表同根不同卷、互不读字段。</p></div>
+</div>
+</section>
+<section class="slide" id="s3">
+<div class="num">03 / 11</div>
+<div class="tag">结构</div>
+<h2>一行两账</h2>
+<h3>同一个 inbound 行，订阅同一帧面，各写各的账</h3>
+<div class="flow">
+<div class="node"><b>触发源</b><small>IM · timer · CI 事件</small></div>
+<div class="arr">→</div>
+<div class="node"><b>判定会话（reception）</b><small>每条消息恒过一次判定；产出 dispatch 或直答</small></div>
+<div class="arr">→</div>
+<div class="node"><b>目标会话 run</b><small>照常执行，零通道知识</small></div>
+</div>
+<p class="sm" style="margin:12px 0 8px 6px">↓ dispatch（过三闸）· 回执 {requestId, conversationId, ticketId?}</p>
+<div class="duo">
+<div class="side">
+<h4>配对表 · 消息账</h4>
+<div class="row"><span>主键</span><span><code>requestId</code></span></div>
+<div class="row"><span>管什么</span><span>消息 ↔ run ↔ 回程；送达事实</span></div>
+<div class="row"><span>生命周期</span><span>消息的</span></div>
+<div class="file">落盘 <code>meta/inbound-pairings.json</code></div>
+</div>
+<div class="side" style="border-color:#7a6212">
+<h4 style="color:var(--amber)">任务账 · 业务账</h4>
+<div class="row"><span>主键</span><span><code>ticketId</code>（dispatch 时铸造）</span></div>
+<div class="row"><span>管什么</span><span>任务生命周期、派活成员、等人</span></div>
+<div class="row"><span>生命周期</span><span>任务的——跨消息、跨会话、跨轮</span></div>
+<div class="file">落盘 <code>meta/inbound-tickets.json</code> · <code>ac-ticket-core</code> 的 <code>TicketTable</code></div>
+</div>
+</div>
+<p class="sm" style="margin-top:14px">跨账关联只经三个键：<code>requestId</code>（派活身份）、<code>(conversationId, runId)</code>（帧结算）、<code>ticketId</code>（随信封 meta 跨壳）。</p>
+<div class="note warn" style="margin-top:10px">任务账缺席时 IM 链路不变：记账失败照投，判定输入退化为「只有 pending 表」。这是 B1 / B2 的验证目标。</div>
+</section>
+<section class="slide" id="s4">
+<div class="num">04 / 11</div>
+<div class="tag">为什么</div>
+<h2>为什么是账、为什么归 reception</h2>
+<div class="cols" style="margin-top:8px">
+<div>
+<h3>判据：系统摘掉它还剩什么</h3>
+<p class="lead">任务账缺席的今天，IM 收发 / 判定 / 派活 / 回发完整运行。需要它的是业务诉求，不是 harness 的结构需要。</p>
+<div class="note" style="margin-top:14px">归 reception，因为触发、判定、派活、回程都在这里——账跟着派活走。</div>
+</div>
+<div>
+<h3>三步纠偏（已收口）</h3>
+<table>
+<tr><th>CR</th><th>做法</th><th>评价</th></tr>
+<tr><td><code>cr-1582</code></td><td>Ticket 进 <code>ac-inbound-core</code></td><td>位置对，形态错</td></tr>
+<tr><td><code>cr-1584</code></td><td>独立 <code>tickets</code> 宿主行（当时叫 <code>tasks</code>）</td><td>纠正了耦合，定性过重</td></tr>
+<tr><td><code>cr-1592</code></td><td>位置回 reception，形态留账</td><td>现行</td></tr>
+</table>
+<p class="sm" style="margin-top:10px">来龙去脉见 <code>cr/logs/cr-1582 / 1584 / 1592</code>。</p>
+</div>
+</div>
+<div class="cols3" style="margin-top:26px">
+<div class="card"><h4>恒过判定</h4><p>无人在场的触发不直达执行会话；判定者自身不能执行。</p></div>
+<div class="card"><h4>授权只来自模板</h4><p>触发者与判定者都只能在运营者定义的空间内选择。</p></div>
+<div class="card"><h4>等人置顶</h4><p>blockers 非空即等人，判定输入里排最前。</p></div>
+</div>
+</section>
+<section class="slide" id="s5">
+<div class="num">05 / 11</div>
+<div class="tag">账怎么管</div>
+<h2>账怎么管 · 五条</h2>
+<h3>帧是通知不是账本，所以账的干净靠「先对账」与「窄写入面」</h3>
+<table>
+<tr><th style="width:40px">#</th><th style="width:210px">规则</th><th>要点</th></tr>
+<tr><td>1</td><td><b>帧是通知，不是账本</b></td><td><code>run/settled</code> 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 <code>working</code>。停滞嫌疑<b>先对账</b>（回读会话账本 run-end 行补结局）再介入，否则会 cancel 一个已成功的任务</td></tr>
+<tr><td>2</td><td><b>写入面收窄</b></td><td>显式写只有四类：<code>register</code> / <code>observe</code> / <code>settle</code> / <code>cancel</code>；其余由帧与 interaction 自动结算</td></tr>
+<tr><td>3</td><td><b>宁可多开，不可错并</b></td><td>入站重投由配对表拦；判定重放的重复铸账不去重；续投遇未知 ticketId 按铸新</td></tr>
+<tr><td>4</td><td><b>结局口径</b></td><td><code>ok ⇔ finish = stop</code>；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列</td></tr>
+<tr><td>5</td><td><b>终态与保留</b></td><td>done 可续投开新轮；cancelled 不可续；已收束与 observed 按时间裁剪，裁掉的票不可续投</td></tr>
+</table>
+<p class="sm" style="margin-top:12px">五态由此结算：<code>working</code> 有在飞 · <code>recoverable</code> 本轮有 failed · <code>done</code> 本轮全 ok · <code>observed</code> 只登记 · <code>cancelled</code> 已撤回</p>
+</section>
+<section class="slide" id="s6">
+<div class="num">06 / 11</div>
+<div class="tag">动态视角</div>
+<h2>一个任务的旅程</h2>
+<h3>从一条 IM 消息到任务收束，两本账各自记了什么</h3>
+<div class="steps">
+<div><b>消息到达</b><span>白名单过滤后投判定会话，配对表登记消息</span></div>
+<div><b>判定</b><span>读 pending 表 + 任务账投影，决定 dispatch 或直答</span></div>
+<div><b>开票</b><span>铸会话后开票：票诞生即带会话（C1）；记账失败照投</span></div>
+<div><b>起跑</b><span><code>run-started</code> 帧带回 ticketId → 任务账填 runId</span></div>
+<div><b>等人</b><span>interaction 开启 → 任务账记 blocker，配对表把问题转发回 IM</span></div>
+<div><b>答复</b><span>用户答复驱动原 run 续走——豁免判定，不再重判</span></div>
+<div><b>收束</b><span><code>run/settled</code> → 配对表关 pending 并回发终稿；任务账记结局</span></div>
+<div><b>通知</b><span>收束后投判定会话一封信（ticketId + 结局），由判定者定续投或汇报</span></div>
+</div>
+<p class="sm" style="margin:12px 0 6px">五态流转：</p>
+<div class="states">
+<span class="st">observed <small>只登记</small></span><span class="sm">→</span>
+<span class="st hi">working <small>在飞</small></span><span class="sm">→</span>
+<span class="st">done <small>全 ok，可续投</small></span>
+<span class="st">recoverable <small>有 failed</small></span>
+<span class="st">cancelled <small>人撤回</small></span>
+</div>
+<div class="note gone" style="margin-top:12px">人可随时撤回：账上 cancelled（确定）+ 作废配对表里未起派活（确定）+ 已起 run 经 stop 中断（尽力）。</div>
+</section>
+<section class="slide" id="s7">
+<div class="num">07 / 11</div>
+<div class="tag">边界</div>
+<h2>哪些路径经判定</h2>
+<h3>分界线：有应答能力的端点发起的投递不经判定；无人在场的触发源必经判定</h3>
+<table style="margin-top:4px">
+<tr><th style="width:260px">触发源</th><th style="width:140px">经判定</th><th>理由</th></tr>
+<tr><td>IM 新消息</td><td>是</td><td>人在远端，不在任何会话现场</td></tr>
+<tr><td>IM 挂起交互的答复</td><td><b style="color:var(--amber)">否（唯一豁免）</b></td><td>它驱动已判定 run 的续走，再判 = 等人的 run 永远等不到答案</td></tr>
+<tr><td>代码托管 / CI / 环境事件</td><td>是（待接）</td><td>无人触发、高频、作者可为机器</td></tr>
+<tr><td>定时唤醒</td><td>应是（现为否）</td><td>现直接投自会话由 Agent 自判——恰是委派不稳定的形态</td></tr>
+<tr><td>agent → agent / subagent</td><td>否</td><td>发起方是运营者配置的智能，再过判定等于不信任它</td></tr>
+<tr><td>WebUI 直聊</td><td>否</td><td>人在场</td></tr>
+</table>
+<div class="note" style="margin-top:16px">不经判定 ≠ 不能进账，但进账恒经 reception：不经判定的源要进账须走 reception 登记面（预留，现无需求）。</div>
+</section>
+<section class="slide" id="s8">
+<div class="num">08 / 11</div>
+<div class="tag">变更</div>
+<h2>撤掉的旧设计</h2>
+<h3>相对 cr-1584「独立任务域」——位置回 reception，形态留账；名称已统一为 ticket（cr-1595）</h3>
+<table>
+<tr><th style="width:340px">撤掉</th><th>换成</th></tr>
+<tr><td>独立 <code>tickets</code> 宿主行</td><td><code>ac-ticket-core</code> 纯库由 inbound 行装配，落 <code>meta/inbound-tickets.json</code></td></tr>
+<tr><td><code>ticket/*</code> 跨行事件与 RPC</td><td>行内调用；面板读 <code>inbound/tickets</code>，挂现有 RPC 注册点</td></tr>
+<tr><td>登记失败不投</td><td>记账失败照投（fail-soft，只告警）</td></tr>
+<tr><td>hold / release 放行</td><td>有序由 conversation 的 queue 保证；账只给判定输入标「不可续投」</td></tr>
+<tr><td>「判定记忆唯一事实源」</td><td>配对表的判定摘要留在原处，不迁出</td></tr>
+<tr><td>配对表瘦身、<code>mergedInto</code> 退役</td><td>整批不做</td></tr>
+</table>
+<p class="sm" style="margin-top:14px">保留的：独立落在账的属性上——自己的身份、生命周期、保留策略、状态机。</p>
+</section>
+<section class="slide" id="s9">
+<div class="num">09 / 11</div>
+<div class="tag">交付</div>
+<h2>分批交付</h2>
+<h3>B1 只观察不改派活路径；B2 才接登记——每批都有「账不在场链路仍通」的验证</h3>
+<table>
+<tr><th style="width:70px">批</th><th>内容</th><th style="width:90px">前置</th></tr>
+<tr><td><b>B0</b></td><td><code>ac-ticket-core</code> 纯库：<code>TicketTable</code> 的 register / observe / 收束 / 对账 / 取消 / 投影</td><td>—</td></tr>
+<tr><td><b>B1</b></td><td>inbound 行装配账：持久化、开关、帧订阅分流、<code>inbound/tickets</code> RPC。<b style="color:var(--amber)">此批账只观察，不参与派活</b></td><td>B0</td></tr>
+<tr><td><b>B2</b></td><td>dispatch 接登记（fail-soft）、信封与配对条目带 ticketId、判定输入并入任务段、取消协作、结束通知</td><td>B1</td></tr>
+<tr><td>B3</td><td>强度语义：bot 作者的消息只产生 <code>observed</code>，不起判定 run</td><td>B2</td></tr>
+<tr><td>B4</td><td>看护：循环 / 预算走事件，停滞走定时扫 + 对账；介入逐级升级到判定会话</td><td>B1</td></tr>
+<tr><td>B5</td><td>注意力面板：等人置顶；stop / retry</td><td>B1</td></tr>
+<tr><td>B6</td><td>线程键：同线程的后续事件直接续投到所属 ticket</td><td>B2</td></tr>
+<tr><td>B7</td><td>事件源适配器（CI / 代码托管）</td><td>B3</td></tr>
+<tr><td>B8</td><td>timer 唤醒投到判定会话，排队而非注入</td><td>B2</td></tr>
+<tr><td>独立</td><td>执行面边界：补测试锁住「worker run 不带 inboundRequestId」</td><td>—</td></tr>
+</table>
+</section>
+<section class="slide" id="s10">
+<div class="num">10 / 11</div>
+<div class="tag">待裁决</div>
+<h2>待你确认</h2>
+<h3>三处是我补的裁决，不是原文档既有的</h3>
+<div class="open">
+<div class="card"><h4>WebUI 直聊默认不进账</h4><p>依据：人在场，不需要注意力置顶。要让 WebUI 任务也进面板，需另开一个经 reception 的登记入口。</p></div>
+<div class="card"><h4>hold / release 判为冗余</h4><p>依据只有 <code>ac-conversation</code> 里 queue 的注释与分支。若存在「同会话多 ticket 派活要非 FIFO 交错」的场景，得加回来。</p></div>
+<div class="card"><h4>配对条目带 ticketId</h4><p>用途：取消时定位未起派活、结束通知带票号。但任务账有自己的 runId 索引，<b style="color:#fff">不是必须</b>——倾向配对表干净可去掉。</p></div>
+</div>
+<div class="note warn" style="margin-top:22px">另有两处已写进设计、如不认同请指出：先对账再介入（否则会误 cancel 已成功的任务）；续投遇未知 ticketId 按铸新。</div>
+</section>
+<section class="slide" id="s11">
+<div class="num">11 / 11</div>
+<div class="tag">文件</div>
+<h2>文档链接</h2>
+<h3>本页只做直观理解，细节以设计档为准</h3>
+<table>
+<tr><th style="width:300px">文档</th><th>内容</th><th style="width:110px">规模</th></tr>
+<tr><td><a href="superagent-architecture.md" style="color:var(--teal)">superagent-architecture.md</a></td><td>决策与理由：一句话定位、一行两账、三个关联键、不变量、账怎么管</td><td>166 行</td></tr>
+<tr><td><a href="superagent-tickets-plan.md" style="color:var(--teal)">superagent-tickets-plan.md</a></td><td>实施规格：事件表、取消边界、投影、看护、容错开关、分批与验证目标</td><td>165 行</td></tr>
+<tr><td><a href="inbound-channel-plan.md" style="color:var(--teal)">inbound-channel-plan.md</a></td><td>通道机制；本次新增 §4.3 任务账（两账分工）</td><td>定点修订</td></tr>
+<tr><td><a href="dispatch-session-contract.md" style="color:var(--teal)">dispatch-session-contract.md</a></td><td>dispatch→会话链契约：会话先在 / origin+channel 双字段 / 配对先于投递</td><td>新增</td></tr>
+</table>
+<div class="cols" style="margin-top:22px">
+<div class="card"><h4>变更登记</h4><p><code>cr-1592</code> 任务回归账定位 · <code>cr-1593</code> 精简 · <code>cr-1594</code> 本图解页 · <code>cr-1595</code> 命名统一 ticket · <code>cr-1596</code> 会话链契约。详情在 <code>cr/logs/</code>。</p></div>
+<div class="card"><h4>状态</h4><p>未动代码。设计档与 CR 记录均未提交 git。<code>ac-ticket-core</code> 尚不存在——B0 起步。</p></div>
+</div>
+<p class="sm" style="margin-top:auto;padding-top:20px">翻页：↑ ↓ / PgUp PgDn · Home / End 首末页</p>
+</section>
+</main>
+<script>
+(function () {
+  var deck = document.getElementById("deck");
+  var slides = [].slice.call(document.querySelectorAll(".slide"));
+  var links = [].slice.call(document.querySelectorAll(".rail a"));
+  function go(i) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    deck.scrollTo({ top: slides[i].offsetTop, behavior: "smooth" });
+  }
+  function current() {
+    for (var i = 0; i < slides.length; i++) {
+      if (slides[i].getBoundingClientRect().bottom > 2) return i;
+    }
+    return slides.length - 1;
+  }
+  document.addEventListener("keydown", function (e) {
+    var k = e.key;
+    if (k === "ArrowDown" || k === "PageDown" || k === " ") { e.preventDefault(); go(current() + 1); }
+    else if (k === "ArrowUp" || k === "PageUp") { e.preventDefault(); go(current() - 1); }
+    else if (k === "Home") { e.preventDefault(); go(0); }
+    else if (k === "End") { e.preventDefault(); go(slides.length - 1); }
+  });
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (en) {
+      if (!en.isIntersecting) return;
+      links.forEach(function (a) { a.classList.toggle("on", a.getAttribute("href") === "#" + en.target.id); });
+    });
+  }, { root: deck, threshold: 0.6 });
+  slides.forEach(function (s) { io.observe(s); });
+}());
+</script>
+</body>
+</html>

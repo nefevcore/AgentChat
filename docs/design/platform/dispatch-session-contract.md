@@ -1,0 +1,82 @@
+# dispatch→会话链契约（dispatch-session-contract）
+
+> 性质：域深设计——dispatch（判定分派）到 conversation（目标会话）之间会话生命周期的显式契约：铸造、登记身份、配对时序。ticket 不入本档（剥离 ticket 契约仍成立）；引用方见 §七。
+> 状态：现行 · cr-1596 2026-12-05 成文（把代码事实升为契约；origin / channel 双字段裁决）。
+> 读者：动 dispatch 执行体 / session.register / 配对表的人；评估「会话从哪来、归谁、经哪条通道」的人。
+
+## 〇、一句话
+
+**会话先在：dispatch 投递之前，会话已铸造、已登记、身份已定。** conversationId 由发起方铸造，不是投递的返回值。
+
+## 一、动机
+
+「会话怎么诞生」在 dispatch 链上全是代码事实，没有一份设计背书：
+
+| 环节 | 代码事实 | 设计层 |
+|---|---|---|
+| conversationId 谁铸 | 发起方本地铸 `issueConversationId()`——inbound / WebUI（singles/create 幂等锚，cr-894）/ subagent 三处同模式 | 无 |
+| 何时铸 | `dispatchNew` L2252，投递前 40 行 | 无（行序巧合，非承诺） |
+| 登记 | `session.register` desk 帧：幂等、首见固化 | 半份（实现级注释） |
+| origin 语义 | `agent:qq`——通道 id 借用 agent 位 | 无 |
+| 配对时序 | L2272 配对登记先于 L2291 投递 | 无 |
+| 会话诞生路径 | 显式（session.register）与隐式（对桶 / 账本首信）并存 | 无 |
+
+仅有的描述还漂了：inbound-channel-plan §5.3 写「复用壳内 spawnToTarget 链、origin:task、不另写会话创建」，现码是宿主侧等价链、origin 词形不同、已另写（cr-1399 设计 → cr-1404 落地分叉，未回写设计）。契约化后：换实现、加校验、插步骤（将来的票登记）都不影响引用方。
+
+## 二、五条契约
+
+| # | 契约 | 内容 |
+|---|---|---|
+| C1 | **会话先在** | dispatch 任何形态投递前持有 conversationId；`deliver` 的对桶缺省（pairKey 推导）**对 dispatch 禁用**——dispatch 是代理投递（判定者代用户派活），必须显式目的地 |
+| C2 | **发起方铸 id** | conversationId 由发起方本地铸造（`ac-envelope-core` `issueConversationId`），无需全局协调；三处投递方同模式 |
+| C3 | **登记即入册** | `session.register` 幂等、首见固化；会话身份（agentId / origin / participants / workspace / channel）在登记时定；身份字段的任何重建面必须保全（cr-1534 教训：丢身份字段即被收编进用户会话） |
+| C4 | **origin / channel 双字段** | 见 §四 |
+| C5 | **配对先于投递** | 信封出宿主前 pending 已登记（宁漏不误的支撑）；信封 `payload.meta` 是透传扩展点——requestId 在用，将来的票据 id 同路 |
+
+## 三、dispatch 事务序
+
+```
+new 形态：      三闸 → 铸会话（issueConversationId + session.register）→ 配对登记 → 投递
+continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定者给键）
+```
+
+失败归宿：铸会话失败 = dispatch 拒（回执报错，判定者可换目标）；配对登记失败 = 照投，终稿走 expired 路径；投递失败 = 配对 settle（现有语义）。**预留插入点：铸会话与配对登记之间**——将来票据登记（superagent-tickets-plan §3.0）等扩展的落位；本契约自身不含其概念。
+
+## 四、origin / channel 双字段（裁决 cr-1596）
+
+| 字段 | 词形 | 语义 |
+|---|---|---|
+| `origin` | `agent:<receptionAgentId>`（如 `agent:admin`） | 发起方 = 实际执行判定的代理 Agent（receptionAgentId 配置值，可热切换）——与 subagent 路径同词形，**不再借通道 id**；换判定者后新会话 origin 随之，旧会话不迁移（首见固化，审计事实） |
+| `channel`（新增） | `<channelId>@<openid>`（如 `qq@847A5B`；无用户身份的事件源可只给 `<channelId>`，如 G8 的 `git`） | 经哪条通道、代表哪个远程用户开立——**通道权限处理的预留入口**：按通道档位收权（IM 源 allow-sandbox 类裁决）、按 openid 隔离审计、事件源映射 |
+
+兼容性：存量 `agent:qq`（真机批次）首见固化不覆盖；消费面（face-shell 任务会话判据、singles 清单分向）按 `agent:` 前缀判断，不受影响；新条目起用双字段。
+
+## 五、现状对照
+
+| 契约 | 现码 | 状态 |
+|---|---|---|
+| C1 | `dispatchNew` L2252 uuid 先于 L2291 投递 | 实现层已满足；对桶缺省未对 dispatch 显式禁用（收紧项） |
+| C2 | `ac-envelope-core/src/issue.ts` L28；三处同模式 | 满足 |
+| C3 | `ac-host-rows/singles-row` L575 幂等首见固化 | 满足；channel 字段未持久化（落地项） |
+| C4 | `ac-inbound-row/service.ts` L2261 `origin: agent:<channelId>`（借通道位）；无 channel 字段 | **待落地** |
+| C5 | L2272 配对登记先于 L2291 投递；meta.inboundRequestId 透传 | 满足 |
+
+## 六、落地批（未做，代码改动清单）
+
+| 改动 | 落点 |
+|---|---|
+| dispatchNew origin 改 `agent:<receptionAgentId>`、payload 增 channel | ac-inbound-row dispatchNew |
+| session.register 接受并持久化 channel | ac-host-rows singles-row L575 |
+| `SingleMeta` 增 `channel?`；`identityFieldsOf` 保全 | 同上 |
+| C1 收紧：dispatch 路径断言 conversationId 显式在场 | dispatchNew / dispatchContinue |
+| 测试：双字段登记 / 存量兼容 / 身份字段保全 | 两行定向 vitest |
+
+不依赖 ticket，可与 tickets-plan B0 / B1 并行；两处均为宿主侧装载行，生效需 restart_host。
+
+## 七、引用方
+
+- [superagent-tickets-plan.md](superagent-tickets-plan.md) §3.0（票登记插入点）——ticket 剥离本档仍成立
+- [inbound-channel-plan.md](inbound-channel-plan.md) §5.3（dispatch 工具行）
+- 将来：B9 timer 落点、G8 事件源（channel 词形复用）
+
+> 变更登记：cr-1596 成文（C1–C5 契约化代码事实；origin / channel 双字段裁决；修 inbound §5.3 三处漂移）。
