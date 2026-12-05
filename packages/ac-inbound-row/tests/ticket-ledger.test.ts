@@ -19,6 +19,8 @@ import { writeAgentConfig } from 'ac-agents-core';
 import { TicketTable, type Ticket, type TicketDispatch } from 'ac-ticket-core';
 import type { ChannelAdapter, InboundMessage } from 'ac-inbound-core';
 import { InboundService, type PostOfficeLike } from '../src/service.ts';
+import { DEFAULT_CUSTODY, normalizeCustody } from '../src/custody.ts';
+import { parseInboundConfig } from '../src/config.ts';
 
 const ROOT = path.join('sandbox', 'test-inbound-tickets-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
@@ -173,8 +175,8 @@ function dispatchOf(t: Ticket, requestId: string): TicketDispatch {
 function runStarted(h: Harness, conversationId: string, run: string, meta: Record<string, unknown>): void {
   h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId, run, meta }] } } });
 }
-function runSettled(h: Harness, conversationId: string, run: string, finish: string, text = ''): void {
-  h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId, run, finish, text }] } } });
+function runSettled(h: Harness, conversationId: string, run: string, finish: string, text = '', extra: Record<string, unknown> = {}): void {
+  h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId, run, finish, text, ...extra }] } } });
 }
 const interaction = (id: string, key = 'conv-a', kind = 'ask_questions') => ({
   id, key, kind, payload: {}, state: 'pending' as const, createdAt: 1, updatedAt: 1, // DurableInteraction 全字段（ctx.emit 按事件契约校验）
@@ -971,6 +973,607 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
       await sleep(40);
       expect(replied).toHaveLength(2);
       expect(h.po.dispatched).toHaveLength(2);
+    } finally { await h.dispose(); }
+  });
+});
+
+// ---------------- B3（cr-1601）：强度 Gate——bot 作者只登记 observed 票、不起判定 run ----------------
+
+describe('任务账 B3：强度 Gate（§二处理序 / §六 B3）', () => {
+  it('bot 作者的 IM 消息只产生 observed ticket：无判定投递、无配对条目、不进合并缓冲；票面记来源与所见', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: 'CI #42 构建失败：tests/auth.test.ts 超时', author: 'bot' }));
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(0); // 不起判定 run
+      expect(h.svc.pairingOf('qqb-b-1')).toBeUndefined(); // 不登记配对（消息账与它无关）
+      expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false); // 不进合并缓冲
+      expect(h.adapter.sent).toHaveLength(0);
+      const res = await list(h);
+      expect(res.tickets).toHaveLength(1);
+      expect(res.tickets![0]).toMatchObject({ status: 'observed', round: 0, dispatches: [], blockers: [], origin: ['qqb-b-1'], scope: SCOPE });
+      expect(res.tickets![0].decision).toBe('bot 作者：CI #42 构建失败：tests/auth.test.ts 超时');
+    } finally { await h.dispose(); }
+  });
+
+  it('observed 票进判定输入任务段（判定者看得见机器所见）；人（author 缺省 / human）照常判定不受 Gate 影响', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: '部署完成 v1.2.3', author: 'bot' }));
+      await sleep(30);
+      expect(h.po.dispatched).toHaveLength(0);
+      await inbound(h, 'm-1', '看看刚才的部署');
+      expect(h.po.dispatched).toHaveLength(1);
+      const tid = await firstTicketId(h);
+      expect((h.po.dispatched[0] as { text: string }).text).toContain('- 票 ' + tid + ' · observed · 第 0 轮 · bot 作者：部署完成 v1.2.3');
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '我是人', author: 'human' }));
+      await sleep(30);
+      expect(h.po.dispatched).toHaveLength(2);
+      expect(h.svc.pairingOf('qqb-m-2')?.status).toBe('pending');
+    } finally { await h.dispose(); }
+  });
+
+  it('幂等：同 msgId 重投不重复登记（无配对条目——按任务账 origin 判重）；不同 msgId 各自成票', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: '事件一', author: 'bot' }));
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: '事件一', author: 'bot' }));
+      h.adapter.onMessage!(MSG({ msgId: 'b-2', text: '事件二', author: 'bot' }));
+      await sleep(40);
+      const res = await list(h);
+      expect(res.tickets!.map((t) => t.decision).sort()).toEqual(['bot 作者：事件一', 'bot 作者：事件二']); // 读面新→旧，不依赖到达序
+      expect(res.omitted).toBe(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('长正文压一行截断（事件载荷不整段进账）；纯附件给计数', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: 'line1\n\n   line2 ' + 'x'.repeat(500), author: 'bot' }));
+      h.adapter.onMessage!(MSG({ msgId: 'b-2', text: '', attachments: [{ kind: 'image', url: 'https://x/a.png' }], author: 'bot' }));
+      await sleep(40);
+      const decisions = (await list(h)).tickets!.map((t) => t.decision);
+      expect(decisions).toContain('bot 作者：line1 line2 ' + 'x'.repeat(200 - 'line1 line2 '.length)); // 截断作用于压行后的正文
+      expect(decisions).toContain('bot 作者：（无文字，附件 1 个）');
+    } finally { await h.dispose(); }
+  });
+
+  it('账停用：bot 消息照旧不起判定 run（闸门与账开关无关）、不写文件、不报错', async () => {
+    const h = await boot({ ticketLedger: { enabled: false } });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: '机器人说', author: 'bot' }));
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(0);
+      expect(h.svc.pairingOf('qqb-b-1')).toBeUndefined();
+      expect(fs.existsSync(TICKETS_FILE)).toBe(false);
+      // 同通道的人照常判定
+      await inbound(h);
+      expect(h.po.dispatched).toHaveLength(1);
+    } finally { await h.dispose(); }
+  });
+
+  it('登记失败：告警、不起判定 run、不抛（bot 恒不命令判定——不回落判定）', async () => {
+    const warns: string[] = [];
+    const h = await boot({}, (ctx) => {
+      vi.spyOn(ctx.logger, 'warn').mockImplementation((m: string) => { warns.push(m); });
+    });
+    try {
+      vi.spyOn(h.svc['tickets']!, 'observe').mockImplementationOnce(() => { throw new Error('disk full'); });
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: '机器人说', author: 'bot' }));
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(0);
+      expect(warns.some((w) => w.includes('登记失败') && w.includes('disk full'))).toBe(true);
+      expect(await list(h)).toEqual({ disabled: false, tickets: [], omitted: 0 });
+    } finally { await h.dispose(); vi.restoreAllMocks(); }
+  });
+
+  it('处理序：交互答复在强度 Gate 之前（I1 豁免）——挂起 ask 时 bot 消息先作答案回投，不登记 observed', async () => {
+    const replied: Array<[string, unknown]> = [];
+    const h = await boot({}, (ctx) => {
+      ctx.provide('durableInteraction', {
+        reply: (id: string, answer: unknown) => { replied.push([id, answer]); return { status: 'ok' }; },
+      });
+    });
+    try {
+      await inbound(h);
+      h.svc['table'].register({ requestId: 'qd-0', source: { channel: 'qq', openid: 'u1' }, conversationId: 'conv-a', timeoutMs: 600_000 });
+      h.svc['table'].bindRun({ conversationId: 'conv-a', requestId: 'qd-0', runId: 'run-0' });
+      h.ctx.emit('durable-interaction/opened', interaction('ask-1', 'conv-a'));
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: 'A', author: 'bot' }));
+      await sleep(40);
+      expect(replied).toEqual([['ask-1', { answers: ['A'] }]]);
+      expect((await list(h)).tickets).toEqual([]);
+      expect(h.po.dispatched).toHaveLength(1); // 只有最初那条判定投递
+    } finally { await h.dispose(); }
+  });
+});
+
+/** 首张票 id（list 读面按等人置顶 + 新→旧——单票场景即唯一票） */
+async function firstTicketId(h: Harness): Promise<string> {
+  const res = await list(h);
+  const t = res.tickets![0];
+  if (t === undefined) throw new Error('无票');
+  return t.ticketId;
+}
+
+// ---------------- B6（cr-1602）：线程键——同线程键的后续事件直通所属票，不触发判定 run ----------------
+
+/** 线程票播种：带线程键的入站 → 判定 dispatchNew（票继承线程键）；返回首派与入站键 */
+async function seedThreadTicket(h: Harness, thread = 'pr-42'): Promise<{ a: DispatchOut; inId: string }> {
+  h.adapter.onMessage!(MSG({ msgId: 'm-1', text: '修 PR 的评审意见', thread }));
+  await sleep(40);
+  const inId = 'qqb-m-1';
+  const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '改代码', summary: '修 PR' })).result as DispatchOut;
+  return { a, inId };
+}
+
+interface Envelope { to: string; uuid: string; delivery?: string; text: string; requestId: string; payload?: { meta: Record<string, unknown> } }
+const envelopeAt = (h: Harness, i: number): Envelope => h.po.dispatched[i] as unknown as Envelope;
+
+describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
+  it('票继承线程键：带 thread 的入站 → 配对条目带键、判定输入标注 [线程]；dispatch 后票面带键、任务段标注、RPC 按线程查询', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedThreadTicket(h);
+      expect(h.svc.pairingOf('qqb-m-1')?.thread).toBe('pr-42');
+      expect(envelopeAt(h, 0).text).toContain('[线程] pr-42（分派出的票将继承该线程键');
+      expect(ticketOf(a.ticketId!).thread).toBe('pr-42');
+      expect(h.svc.pairingOf(a.requestId)?.thread).toBeUndefined(); // 派活条目不带（线程键是来源消息的属性，票面是归宿）
+      expect((await list(h, { thread: 'pr-42' })).tickets!.map((t) => t.ticketId)).toEqual([a.ticketId]);
+      expect((await list(h, { thread: 'nope' })).tickets).toEqual([]);
+      await inbound(h, 'm-2', '继续');
+      const text = envelopeAt(h, h.po.dispatched.length - 1).text;
+      expect(text).toContain('· 线程 pr-42 ·');
+      expect(text).not.toContain('[线程]'); // 无键消息不标注
+    } finally { await h.dispose(); }
+  });
+
+  it('同线程键的后续事件不触发判定 run，直接续投到所属票（queue：无活跃 run）；入站键即派活条目——收束回程走它', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedThreadTicket(h);
+      runStarted(h, a.conversationId, 'run-1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      runSettled(h, a.conversationId, 'run-1', 'stop', '改好了');
+      await sleep(40);
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+      h.adapter.sent.length = 0;
+      const before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '补充：也修一下测试', thread: 'pr-42' }));
+      await sleep(60);
+      expect(h.po.dispatched).toHaveLength(before + 1); // 只有派活信封，无判定投递
+      const env = envelopeAt(h, before);
+      expect(env.to).toBe('worker');
+      expect(env.uuid).toBe(a.conversationId); // 票的最近派活会话
+      expect(env.delivery).toBe('queue');
+      expect(env.text).toContain('【线程续投】线程「pr-42」的后续消息，来自 小明(u1)');
+      expect(env.text).toContain('未经判定直通所属任务）\n补充：也修一下测试');
+      expect(env.payload!.meta).toMatchObject({ inboundRequestId: 'qqb-m-2', ticketId: a.ticketId });
+      // 票：第 2 轮在飞；派活 requestId = 入站键；origin 记续投来源
+      const t = ticketOf(a.ticketId!);
+      expect(t).toMatchObject({ status: 'working', round: 2, thread: 'pr-42', decision: '修 PR' });
+      expect(t.dispatches.map((d) => [d.requestId, d.round, d.delivery])).toEqual([[a.requestId, 1, 'queue'], ['qqb-m-2', 2, 'queue']]);
+      expect(t.origin).toEqual(['qqb-m-1', 'qqb-m-2']);
+      // 配对：入站键即派活条目（唯一一张——无第二张「来源条目」）
+      expect(h.svc.pairingOf('qqb-m-2')).toMatchObject({ status: 'pending', conversationId: a.conversationId, ticketId: a.ticketId, thread: 'pr-42' });
+      expect(h.svc.pairings().filter((r) => r.conversationId === a.conversationId)).toHaveLength(2); // 首派 + 直通
+      // 不进合并缓冲（无判定投递）——盘上缓冲里没有本条（窗口 0 的判定投递不回收缓冲，故只查本条）
+      const buffered = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'inbound-buffer.json'), 'utf8')) as Array<{ requestId: string }>;
+      expect(buffered.some((x) => x.requestId === 'qqb-m-2')).toBe(false);
+      // worker 收束：帧绑定入站键、终稿回发用户（off 直发）、票面 done
+      runStarted(h, a.conversationId, 'run-2', { inboundRequestId: 'qqb-m-2', ticketId: a.ticketId });
+      expect(h.svc.pairingOf('qqb-m-2')?.runId).toBe('run-2');
+      runSettled(h, a.conversationId, 'run-2', 'stop', '测试也修好了');
+      await sleep(40);
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '测试也修好了', msgRef: 'm-2' }]);
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+      expect(h.svc.pairingOf('qqb-m-2')?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+
+  it('目标会话有活跃 run → steer 注入（并入主 pending，补充材料语义）；主收束随主结算；主收束后新事件走 queue', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedThreadTicket(h);
+      runStarted(h, a.conversationId, 'run-1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      const before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '补充：注意边界', thread: 'pr-42' }));
+      await sleep(60);
+      const env = envelopeAt(h, before);
+      expect(env.delivery).toBe('steer');
+      expect(h.svc.pairingOf('qqb-m-2')).toMatchObject({ status: 'pending', mergedInto: a.requestId });
+      expect(ticketOf(a.ticketId!).dispatches.map((d) => [d.requestId, d.round, d.delivery])).toEqual([[a.requestId, 1, 'queue'], ['qqb-m-2', 1, 'steer']]); // 有在飞 → 同轮扇出
+      runSettled(h, a.conversationId, 'run-1', 'stop', '改好了');
+      await sleep(40);
+      expect(ticketOf(a.ticketId!).dispatches.find((d) => d.requestId === 'qqb-m-2')).toMatchObject({ outcome: 'ok', finish: 'stop' }); // 随主
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+      h.adapter.sent.length = 0;
+      const before2 = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-3', text: '再来一点', thread: 'pr-42' }));
+      await sleep(60);
+      expect(envelopeAt(h, before2).delivery).toBe('queue'); // 无活跃 → 排队开新轮
+      expect(ticketOf(a.ticketId!).round).toBe(2);
+    } finally { await h.dispose(); }
+  });
+
+  it('回落判定：无归属票 / 所属票已撤回 / 只有 observed 票（bot 登记，无会话）→ 照常起判定 run，不投派活信封', async () => {
+    const h = await boot();
+    try {
+      // 无归属
+      let before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-9', text: '新话题', thread: 'pr-nope' }));
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before).to).toBe('admin');
+      expect(h.svc.pairingOf('qqb-m-9')?.conversationId).toBe(h.svc.status()[0].receptionConversationId);
+      // observed 票（bot 带）不算归属
+      before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'b-1', text: 'CI 开始', author: 'bot', thread: 'ci-7' }));
+      h.adapter.onMessage!(MSG({ msgId: 'm-8', text: '人来说话', thread: 'ci-7' }));
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before).to).toBe('admin');
+      expect(ticketOf((await list(h, { thread: 'ci-7' })).tickets![0].ticketId).status).toBe('observed');
+      // 所属票已撤回 → 不续投（register 拒），回落判定
+      const { a } = await seedThreadTicket(h);
+      await act(h, { action: 'stop', ticketId: a.ticketId });
+      before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '撤回后再来', thread: 'pr-42' }));
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before).to).toBe('admin');
+      expect(ticketOf(a.ticketId!).dispatches).toHaveLength(1);
+      expect(h.svc.pairingOf('qqb-m-2')?.conversationId).toBe(h.svc.status()[0].receptionConversationId);
+    } finally { await h.dispose(); }
+  });
+
+  it('幂等：同 msgId 重投不重复续投（入站键已是配对主键）', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedThreadTicket(h);
+      const before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '补充', thread: 'pr-42' }));
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '补充', thread: 'pr-42' }));
+      await sleep(60);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(ticketOf(a.ticketId!).dispatches).toHaveLength(2);
+    } finally { await h.dispose(); }
+  });
+
+  it('直通不是后门：目标不在白名单（热更配置后）→ 三闸拒、照常判定', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedThreadTicket(h);
+      h.setInbound({ route: { allowedTargets: ['admin'], templates: {} } });
+      const before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '补充', thread: 'pr-42' }));
+      await sleep(60);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before).to).toBe('admin');
+      expect(ticketOf(a.ticketId!).dispatches).toHaveLength(1);
+      expect(h.svc.pairingOf('qqb-m-2')?.conversationId).not.toBe(a.conversationId);
+    } finally { await h.dispose(); }
+  });
+
+  it('投递失败：配对条目取消（不留到超时误报）、派活 failed、直接告知用户，不回落判定', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedThreadTicket(h);
+      h.po.failWith = '邮局炸了';
+      const before = h.po.dispatched.length;
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '补充', thread: 'pr-42' }));
+      await sleep(60);
+      expect(h.po.dispatched).toHaveLength(before);
+      expect(h.svc.pairingOf('qqb-m-2')?.status).toBe('cancelled');
+      expect(ticketOf(a.ticketId!).dispatches.find((d) => d.requestId === 'qqb-m-2')).toMatchObject({ outcome: 'failed', reason: '投递失败' });
+      expect(h.adapter.sent.some((s) => s.text.includes('没能续投到所属任务'))).toBe(true);
+    } finally { await h.dispose(); }
+  });
+});
+
+// ---------------- B4（cr-1603）：看护——循环 / 预算走帧面，停滞走定时扫（先 reconcile 再介入） ----------------
+
+/** tool/result 帧（宿主观察面；载荷 = step/tool-call-result 行投影：conversationId / run / name / arguments / result） */
+function toolResult(h: Harness, conversationId: string, run: string, result: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
+  h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'tool/result', data: { args: [{ conversationId, run, toolCallId: 'tc', result, ...extra }] } } });
+}
+
+/** 账本 mtime 回拨（停滞判据看盘面 mtime——测试里刚写的账本要显得「很久没写」） */
+function backdate(conversationId: string, ms: number): void {
+  const file = path.join(ROOT, 'agents', 'worker', 'sessions', conversationId, 'messages.jsonl');
+  const t = new Date(Date.now() - ms);
+  fs.utimesSync(file, t, t);
+}
+
+/** 在飞派活播种：入站 → 判定 run 收束（来源条目终态——升级信的回程锚）→ dispatchNew → run-started 绑 run-1 */
+async function seedInFlight(h: Harness): Promise<{ a: DispatchOut; inId: string }> {
+  const inId = await inbound(h);
+  const recep = String(h.svc.status()[0].receptionConversationId);
+  runStarted(h, recep, 'jr-1', { inboundRequestId: inId });
+  runSettled(h, recep, 'jr-1', 'stop', '已交给 worker 处理');
+  await sleep(30);
+  const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '改代码', summary: '修 bug' })).result as DispatchOut;
+  runStarted(h, a.conversationId, 'run-1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+  h.adapter.sent.length = 0;
+  return { a, inId };
+}
+
+const custodyLetters = (h: Harness): Envelope[] => h.po.dispatched.filter((x) => typeof x.text === 'string' && x.text.includes('【任务看护】')) as unknown as Envelope[];
+
+describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
+  it('循环：同一错误重复 3 次 → nudge 执行会话（steer 事件信）；再 3 次 → escalate 判定会话收【任务看护】信；再 3 次 → stop 转移 cancel（两账 cancelled + 活壳 interrupt）', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      const before = h.po.dispatched.length;
+      const fail = (): void => toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'ENOENT: no such file' }, { name: 'read', arguments: '{"file_path":"a.ts"}' });
+      fail(); fail();
+      await sleep(20);
+      expect(h.po.dispatched).toHaveLength(before); // 未达阈值
+      expect(ticketOf(a.ticketId!).interventions).toEqual([]);
+      fail();
+      await sleep(40);
+      // 一级 nudge：投执行会话（worker），steer，不带绑定键 / ticketId
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const nudge = envelopeAt(h, before);
+      expect(nudge).toMatchObject({ to: 'worker', uuid: a.conversationId, delivery: 'steer' });
+      expect(nudge.text).toContain('【看护提醒】你正在执行的任务（修 bug）疑似循环：同一错误重复 3 次：ENOENT: no such file');
+      expect(nudge.text).toContain('请换一种做法或缩小范围');
+      expect(nudge.payload!.meta).toEqual({ custody: 'nudge' });
+      expect(ticketOf(a.ticketId!).interventions).toEqual([expect.objectContaining({ level: 'nudge', kind: 'loop', round: 1, detail: '同一错误重复 3 次：ENOENT: no such file' })]);
+      // 二级 escalate：判定会话收注意信（回程锚 = 已收束的来源条目）
+      fail(); fail(); fail();
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 2);
+      const letter = envelopeAt(h, before + 1);
+      expect(letter.to).toBe('admin');
+      expect(letter.uuid).toBe(h.svc.status()[0].receptionConversationId);
+      expect(letter.delivery).toBe('steer');
+      expect(letter.text).toContain('【任务看护】需要你注意：票 ' + a.ticketId + '（修 bug）疑似循环——同一错误重复 3 次：ENOENT: no such file');
+      expect(letter.text).toContain('- 派活：' + a.requestId + ' · 会话 ' + a.conversationId + ' · run run-1 · 第 1 轮');
+      expect(letter.text).toContain('dispatch{continue, delivery:"steer", ticket:' + a.ticketId + '}');
+      expect(letter.text).toContain('再介入一次将撤回该任务（stop）');
+      expect(letter.payload!.meta.inboundRequestId).toBe('qqb-m-1');
+      expect(ticketOf(a.ticketId!).interventions.map((i) => i.level)).toEqual(['nudge', 'escalate']);
+      // 判定输入任务段标注介入次数
+      await inbound(h, 'm-2', '怎么样了');
+      expect(envelopeAt(h, h.po.dispatched.length - 1).text).toContain('· 看护已介入 2 次 ·');
+      // 三级 stop：cancel 转移（不发信）
+      h.shell.fn = vi.fn(async (_agentId: string, frame: Record<string, unknown>) =>
+        frame.op === 'run-state' ? { runs: [{ conversationId: a.conversationId, runId: 'run-1' }] } : { interrupted: true });
+      const beforeStop = h.po.dispatched.length;
+      fail(); fail(); fail();
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(beforeStop);
+      const t = ticketOf(a.ticketId!);
+      expect(t.status).toBe('cancelled');
+      expect(t.interventions.map((i) => [i.level, i.kind, i.round])).toEqual([['nudge', 'loop', 1], ['escalate', 'loop', 1], ['stop', 'loop', 1]]);
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('cancelled');
+      await waitUntil(() => h.shell.frames.some((f) => f.frame.ctrl === 'interrupt'));
+      // 撤回后帧不再介入
+      fail(); fail(); fail();
+      await sleep(20);
+      expect(ticketOf(a.ticketId!).interventions).toHaveLength(3);
+    } finally { await h.dispose(); }
+  });
+
+  it('循环判据边界：非本账 run 不计数；不同错误文本不合并；错误被成功调用隔开仍计；同一步骤连续同参同果 3 次 = 循环；run 收束释放计数', async () => {
+    const h = await boot();
+    try {
+      for (let i = 0; i < 6; i++) toolResult(h, 'nobody~x', 'run-x', { ok: false, error: 'same' });
+      await sleep(20);
+      expect((await list(h)).tickets).toEqual([]);
+      const { a } = await seedInFlight(h);
+      const before = h.po.dispatched.length;
+      toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'A' });
+      toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'B' });
+      toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'C' });
+      toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
+      toolResult(h, a.conversationId, 'run-1', { ok: true, output: 'x' }, { name: 'read', arguments: '{"f":1}' });
+      toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
+      toolResult(h, a.conversationId, 'run-1', { ok: true, output: 'y' }, { name: 'read', arguments: '{"f":2}' });
+      await sleep(20);
+      expect(h.po.dispatched).toHaveLength(before);
+      toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' }); // 第三次 boom（隔着成功调用）
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before).text).toContain('同一错误重复 3 次：boom');
+      const same = (): void => toolResult(h, a.conversationId, 'run-1', { ok: true, output: 'z' }, { name: 'grep', arguments: '{"pattern":"x"}' });
+      same(); same(); same();
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 2);
+      expect(envelopeAt(h, before + 1).text).toContain('疑似循环——同一步骤（grep）连续重复 3 次');
+      expect(ticketOf(a.ticketId!).interventions.map((i) => [i.level, i.kind])).toEqual([['nudge', 'loop'], ['escalate', 'loop']]);
+      // run 收束 → 计数释放、帧不再归属（已非在飞）
+      runSettled(h, a.conversationId, 'run-1', 'stop', '完成');
+      await sleep(40);
+      for (let i = 0; i < 6; i++) toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
+      await sleep(20);
+      expect(ticketOf(a.ticketId!).interventions).toHaveLength(2);
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+    } finally { await h.dispose(); }
+  });
+
+  it('预算：派活收束带 usage → 落条目；票跨轮累计越线 → escalate 判定会话（每轮一次、不占阶梯）；对账补结算同样计', async () => {
+    const h = await boot({ custody: { budgetTokens: 1000 } });
+    try {
+      const { a, inId } = await seedInFlight(h);
+      runSettled(h, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 10, completion: 300, promptAccumulated: 700, steps: 4 } });
+      await sleep(40);
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId).usage).toEqual({ promptAccumulated: 700, completion: 300, steps: 4 });
+      expect(custodyLetters(h)).toEqual([]); // 1000 ≤ 1000 未越线
+      // 续投开新轮：再收束 500 → 累计 1500 > 1000 → escalate
+      const b = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v2', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
+      runStarted(h, a.conversationId, 'run-2', { inboundRequestId: b.requestId, ticketId: a.ticketId });
+      runSettled(h, a.conversationId, 'run-2', 'stop', 'v2', { usage: { prompt: 1, completion: 200, promptAccumulated: 300, totalAccumulated: 500, steps: 2 } });
+      await sleep(40);
+      expect(custodyLetters(h)).toHaveLength(1);
+      const letter = custodyLetters(h)[0];
+      expect(letter.to).toBe('admin');
+      expect(letter.text).toContain('（修 bug）预算越线——累计用量 1500 tokens 超预算 1000（跨轮累计）');
+      expect(letter.text).toContain('- 累计用量 1500 tokens，预算 1000（跨轮累计）——续投请权衡');
+      expect(letter.text).not.toContain('再介入一次将撤回');
+      expect(ticketOf(a.ticketId!).interventions).toEqual([expect.objectContaining({ level: 'escalate', kind: 'budget', round: 2 })]);
+      // 第 3 轮扇出两条：d 帧结算（越线 → 本轮第一封）；c 的帧丢了、账本有 run-end usage → 对账补结算计用量，同轮不重复提醒
+      const c = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v3', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
+      const d = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v4', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
+      runStarted(h, a.conversationId, 'run-3', { inboundRequestId: c.requestId, ticketId: a.ticketId });
+      runStarted(h, a.conversationId, 'run-4', { inboundRequestId: d.requestId, ticketId: a.ticketId });
+      writeLedger(a.conversationId, [{ type: 'run-end', run: 'run-3', finish: 'completed', usage: { prompt: 1, completion: 100, promptAccumulated: 400, steps: 3 } }]);
+      expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(1500); // 帧未到，未计
+      runSettled(h, a.conversationId, 'run-4', 'stop', 'v4', { usage: { prompt: 1, completion: 100, promptAccumulated: 500, steps: 2 } });
+      await sleep(40);
+      expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2100);
+      expect(custodyLetters(h)).toHaveLength(2);
+      expect(h.svc['tickets']!.reconcile(h.svc['runEndReader']()).map((s) => s.requestId)).toEqual([c.requestId]);
+      await sleep(40);
+      expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2600);
+      expect(custodyLetters(h)).toHaveLength(2); // 第 3 轮已提醒过
+      expect(ticketOf(a.ticketId!).interventions.map((i) => [i.kind, i.round])).toEqual([['budget', 2], ['budget', 3]]);
+    } finally { await h.dispose(); }
+  });
+
+  it('停滞扫·先对账：丢一帧 settle（账本已有 run-end 行）→ 定时扫 reconcile 补结局（含 usage），不介入、不误 cancel、零信封', async () => {
+    const h = await boot({ custody: { stallMs: 1 } });
+    try {
+      const { a } = await seedInFlight(h);
+      writeLedger(a.conversationId, [{ type: 'message', role: 'agent', content: 'x' }, { type: 'run-end', run: 'run-1', finish: 'completed', usage: { prompt: 1, completion: 50, promptAccumulated: 100, steps: 2 } }]);
+      backdate(a.conversationId, 5_000);
+      const before = h.po.dispatched.length;
+      h.svc['sweepExpired']();
+      await sleep(20);
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'stop', usage: { promptAccumulated: 100, completion: 50, steps: 2 } });
+      expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done', interventions: [] });
+      expect(h.po.dispatched).toHaveLength(before);
+      expect(h.shell.frames).toHaveLength(0);
+      expect(h.svc.pairingOf(a.requestId)?.status).not.toBe('cancelled');
+    } finally { await h.dispose(); }
+  });
+
+  it('停滞扫·确认仍在飞才介入：nudge → 冷却内再扫不连跳 → escalate；等人豁免；答复后 stop 转移 cancel', async () => {
+    const h = await boot({ custody: { stallMs: 50 } });
+    try {
+      const { a } = await seedInFlight(h);
+      writeLedger(a.conversationId, [{ type: 'message', role: 'agent', content: '还在跑' }]);
+      backdate(a.conversationId, 5_000);
+      const before = h.po.dispatched.length;
+      h.svc['sweepExpired']();
+      await sleep(30);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before)).toMatchObject({ to: 'worker', delivery: 'steer' });
+      expect(envelopeAt(h, before).text).toContain('疑似停滞：在飞 ');
+      expect(envelopeAt(h, before).text).toContain('若在等待外部结果');
+      expect(ticketOf(a.ticketId!).interventions).toEqual([expect.objectContaining({ level: 'nudge', kind: 'stall', round: 1 })]);
+      // 冷却内再扫：不连跳
+      h.svc['sweepExpired']();
+      await sleep(20);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      // 冷却过后再扫 → escalate（判定会话）
+      await sleep(80);
+      h.svc['sweepExpired']();
+      await sleep(30);
+      expect(h.po.dispatched).toHaveLength(before + 2);
+      expect(envelopeAt(h, before + 1).text).toContain('疑似停滞——在飞 ');
+      // 等人豁免：开交互后（冷却已过）再扫不介入
+      h.ctx.emit('durable-interaction/opened', interaction('ask-1', a.conversationId));
+      await sleep(80);
+      h.svc['sweepExpired']();
+      await sleep(20);
+      expect(h.po.dispatched).toHaveLength(before + 2);
+      expect(ticketOf(a.ticketId!).interventions).toHaveLength(2);
+      // 答复后（等人出账）再扫 → stop：cancel 转移 + 活壳 interrupt
+      h.ctx.emit('durable-interaction/replied', interaction('ask-1', a.conversationId));
+      h.shell.fn = vi.fn(async () => ({ runs: [{ conversationId: a.conversationId, runId: 'run-1' }] }));
+      await sleep(80);
+      h.svc['sweepExpired']();
+      await sleep(30);
+      expect(ticketOf(a.ticketId!).status).toBe('cancelled');
+      expect(ticketOf(a.ticketId!).interventions.map((i) => [i.level, i.kind])).toEqual([['nudge', 'stall'], ['escalate', 'stall'], ['stop', 'stall']]);
+      await waitUntil(() => h.shell.frames.some((f) => f.frame.ctrl === 'interrupt'));
+      expect(h.adapter.sent).toEqual([]); // 全程只发机制信（nudge / 升级信），用户侧零出向
+    } finally { await h.dispose(); }
+  });
+
+  it('开关：custody.enabled=false → 帧不计数、停滞不扫、预算不对账（用量照落账面——账面事实与看护开关无关）', async () => {
+    const h = await boot({ custody: { enabled: false, stallMs: 1, budgetTokens: 1 } });
+    try {
+      const { a } = await seedInFlight(h);
+      const before = h.po.dispatched.length;
+      for (let i = 0; i < 9; i++) toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
+      writeLedger(a.conversationId, [{ type: 'message', role: 'agent', content: 'x' }]);
+      backdate(a.conversationId, 5_000);
+      h.svc['sweepExpired']();
+      runSettled(h, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 1, completion: 50, promptAccumulated: 50, steps: 1 } });
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before);
+      expect(ticketOf(a.ticketId!).interventions).toEqual([]);
+      expect(ticketOf(a.ticketId!).dispatches[0].usage).toEqual({ promptAccumulated: 50, completion: 50, steps: 1 });
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+    } finally { await h.dispose(); }
+  });
+
+  it('单检测关闭：loopRepeats=0 只关循环（停滞照扫）；配置归一（非法回缺省、0 = 关、未配置 = 全缺省）', async () => {
+    expect(normalizeCustody(undefined)).toEqual(DEFAULT_CUSTODY);
+    expect(normalizeCustody({ loopRepeats: -3, budgetTokens: 'x', stallMs: 1200.7, enabled: 'no' })).toEqual({ enabled: true, loopRepeats: 0, budgetTokens: 2_000_000, stallMs: 1200 });
+    const cfg = parseInboundConfig({ channels: [{ ...CHANNEL, id: 'qq', custody: { budgetTokens: 0 } }] }).channels[0];
+    expect(cfg.custody).toEqual({ enabled: true, loopRepeats: 3, budgetTokens: 0, stallMs: 600_000 });
+    expect(parseInboundConfig({ channels: [{ ...CHANNEL, id: 'qq' }] }).channels[0].custody).toBeUndefined();
+    const h = await boot({ custody: { loopRepeats: 0, stallMs: 1 } });
+    try {
+      const { a } = await seedInFlight(h);
+      const before = h.po.dispatched.length;
+      for (let i = 0; i < 9; i++) toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
+      await sleep(20);
+      expect(h.po.dispatched).toHaveLength(before); // 循环关
+      writeLedger(a.conversationId, [{ type: 'message', role: 'agent', content: 'x' }]);
+      backdate(a.conversationId, 5_000);
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1); // 停滞照扫 → nudge
+      expect(ticketOf(a.ticketId!).interventions[0]).toMatchObject({ level: 'nudge', kind: 'stall' });
+    } finally { await h.dispose(); }
+  });
+});
+
+// cr-1604 B8 G4：timers 行 action.to='reception' 的落点——唤醒投通道判定会话。
+// 验收（tickets-plan §六 B8）：投到判定会话键；投递方式 queue（无 delivery 字段 =
+// 事件缺省——判定 run 在跑时排队而非注入）；委派账开卷 §2.3 timer 委派账
+//（reception/delegations/<uuid>，发起方 timer 无域、随通道端同卷）。
+describe('cr-1604 B8：timer 唤醒投判定会话（deliverTimerWakeup）', () => {
+  it('投到本通道判定会话键（uuid + 判定 Agent + origin timer）、queue（无 delivery）、委派账同卷', async () => {
+    const h = await boot();
+    try {
+      const conv = h.svc.status()[0]!.receptionConversationId as string;
+      expect(await h.svc.deliverTimerWakeup('qq', '巡检前台\n第二行', 't-abc')).toBe(true);
+      expect(h.po.dispatched).toHaveLength(1);
+      const env = h.po.dispatched[0] as { uuid: string; to: string; origin: string; text: string; requestId: string; delivery?: unknown; sender?: unknown; payload?: { meta?: Record<string, unknown> } };
+      expect(env.uuid).toBe(conv);
+      expect(env.to).toBe('admin');
+      expect(env.origin).toBe('timer');
+      expect(env.text).toBe('巡检前台\n第二行');
+      expect(env.requestId).toBe('t-abc');
+      expect(env.delivery).toBeUndefined(); // queue：事件缺省——判定 run 在跑时排队不注入
+      expect(env.sender).toBeUndefined(); // 事件没有发送方
+      // G7 执行面边界：唤醒信不是入站来源——不携带绑定键（带了，判定 run 的
+      // reply / dispatch 就会锚到一条与本次唤醒无关的配对条目）
+      expect(env.payload?.meta?.inboundRequestId).toBeUndefined();
+      // 委派账：reception/delegations/<uuid>（与通道端通信账同卷——§2.3 timer 委派账）
+      const dfile = path.join(ROOT, 'reception', 'delegations', conv, 'messages.jsonl');
+      await waitUntil(() => fs.existsSync(dfile) && fs.readFileSync(dfile, 'utf8').includes('[timer 唤醒]'));
+      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      const wake = lines.find((l) => String(l.content).startsWith('[timer 唤醒]'));
+      expect(wake).toMatchObject({ origin: 'timer', agent_id: 'timer', uuid: conv, requestId: 't-abc' });
+      expect(wake.content).toBe('[timer 唤醒] 巡检前台'); // 首行摘要
+    } finally { await h.dispose(); }
+  });
+
+  it('通道未运行 → false 零投递；邮局抛错 → false（timers 行按投递失败退避）', async () => {
+    const h = await boot();
+    try {
+      expect(await h.svc.deliverTimerWakeup('nope', 'x', 't-1')).toBe(false);
+      expect(h.po.dispatched).toHaveLength(0);
+      h.po.failWith = 'boom';
+      expect(await h.svc.deliverTimerWakeup('qq', 'x', 't-2')).toBe(false);
+      expect(h.po.dispatched).toHaveLength(0);
     } finally { await h.dispose(); }
   });
 });

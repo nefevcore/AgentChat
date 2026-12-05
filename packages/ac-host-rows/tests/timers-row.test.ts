@@ -782,6 +782,99 @@ describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
   }, 20_000);
 });
 
+describe('cr-1604 B8：唤醒投到通道判定会话（action.to=reception）', () => {
+  const recepEntry = (over: Record<string, unknown> = {}): TimerEntry => ({
+    id: 'rp', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 60).toISOString() }],
+    action: { text: '巡检前台', to: 'reception', channel: 'qq' }, ...over,
+  }) as TimerEntry;
+
+  /** 起 timers 行 + 假 inbound 服务（捕获 deliverTimerWakeup 调用） */
+  async function bootWithInbound(deliver: (channelId: string, text: string, requestId: string) => Promise<boolean>) {
+    const po = new PostOffice({ dataRoot: ROOT });
+    const calls: Array<{ channelId: string; text: string; requestId: string }> = [];
+    const ctx = new Context();
+    ctx.provide('inbound', { deliverTimerWakeup: async (channelId: string, text: string, requestId: string) => { calls.push({ channelId, text, requestId }); return deliver(channelId, text, requestId); } });
+    const f1 = ctx.plugin(TimerService);
+    const f2 = ctx.plugin(class extends ConfigService {
+      constructor(c: Context) { super(c, { root: ROOT }); }
+    });
+    const f3 = ctx.plugin(makeTimersHostRow({ dataRoot: ROOT, postOffice: po, heartbeatMs: 40 }));
+    await Promise.all([f1, f2, f3]);
+    const timers = (ctx as unknown as { timers: HostTimersService }).timers;
+    return {
+      calls, timers,
+      async dispose() {
+        for (const f of [f3, f2, f1].reverse()) await f.dispose();
+        await po.close();
+      },
+    };
+  }
+
+  it('全局条目 → 经通道行服务面投判定会话（不自己拼信封、不经邮局 steer）', async () => {
+    seedAgent('alpha', []);
+    const h = await bootWithInbound(async () => true);
+    try {
+      expect(h.timers.save(GLOBAL_TIMER_OWNER, [recepEntry()]).ok).toBe(true);
+      await waitUntil(() => h.calls.length >= 1);
+      expect(h.calls).toHaveLength(1);
+      expect(h.calls[0]!.channelId).toBe('qq');
+      expect(h.calls[0]!.text).toBe('巡检前台');
+      expect(h.calls[0]!.requestId).toMatch(/^t-/);
+      // 审计行如实记 queue（未配 to 的条目仍 steer——见 cr-1520 C2 用例）
+      await waitUntil(() => fs.existsSync(path.join(ROOT, 'meta', 'timer', 'audit.jsonl')));
+      const audit = fs.readFileSync(path.join(ROOT, 'meta', 'timer', 'audit.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(audit[0]).toMatchObject({ owner: GLOBAL_TIMER_OWNER, entryId: 'rp', delivery: 'queue' });
+    } finally { await h.dispose(); }
+  }, 20_000);
+
+  it('通道行缺席 / 通道未运行 → 投递失败走退避（不回落自会话）', async () => {
+    seedAgent('alpha', []);
+    // 假通道行：通道未运行 → false
+    const h = await bootWithInbound(async () => false);
+    try {
+      h.timers.save(GLOBAL_TIMER_OWNER, [recepEntry()]);
+      const internals = h.timers as unknown as { lastError: Map<string, { streak: number }>; schedules: Map<string, () => void> };
+      await waitUntil(() => internals.lastError.has(GLOBAL_TIMER_OWNER + '/rp'), 5_000);
+      expect(internals.schedules.has(GLOBAL_TIMER_OWNER + '/rp')).toBe(true); // 退避重试已排
+    } finally { await h.dispose(); }
+  }, 20_000);
+
+  it('通道行完全缺席（未装 inbound 行）→ 投递失败', async () => {
+    seedAgent('alpha', []);
+    const po = new PostOffice({ dataRoot: ROOT });
+    const sent: unknown[] = [];
+    (po as unknown as { dispatch: (env: unknown) => Promise<unknown> }).dispatch = (env) => { sent.push(env); return Promise.resolve([]); };
+    const ctx = new Context();
+    const f1 = ctx.plugin(TimerService);
+    const f2 = ctx.plugin(class extends ConfigService {
+      constructor(c: Context) { super(c, { root: ROOT }); }
+    });
+    const f3 = ctx.plugin(makeTimersHostRow({ dataRoot: ROOT, postOffice: po, heartbeatMs: 40 }));
+    await Promise.all([f1, f2, f3]);
+    try {
+      const timers = (ctx as unknown as { timers: HostTimersService }).timers;
+      timers.save(GLOBAL_TIMER_OWNER, [recepEntry()]);
+      const internals = timers as unknown as { lastError: Map<string, { streak: number }> };
+      await waitUntil(() => internals.lastError.has(GLOBAL_TIMER_OWNER + '/rp'), 5_000);
+      expect(sent).toHaveLength(0); // 不经邮局投自会话
+    } finally {
+      for (const f of [f3, f2, f1].reverse()) await f.dispose();
+      await po.close();
+    }
+  }, 20_000);
+
+  it('Agent 私有条目指定 to=reception → save 拒（判定会话不属于任何 Agent）', async () => {
+    seedAgent('alpha', []);
+    const h = await bootWithInbound(async () => true);
+    try {
+      const res = h.timers.save('alpha', [recepEntry()]);
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('仅全局定时条目可用');
+      expect(h.timers.entries('alpha')).toHaveLength(0);
+    } finally { await h.dispose(); }
+  }, 20_000);
+});
+
 describe('cr-1459 错档补跑（missed = catchup-all）', () => {
   it('离线 3 格 → 逐格补跑到追平（不是只补一格、也不是全丢）', async () => {
     // every 2s + catchup-all：把 armedAt/lastFiredAt 拨回 7 秒前 ≈ 错过 3 格

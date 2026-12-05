@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   isSafeConversationKey,
+  lastWriteOfConversation,
   lastRunOf,
   listConversations,
   probePath,
@@ -108,12 +109,23 @@ describe('cr-1453 历史投影', () => {
 
 describe('cr-1599 任务账对账回读', () => {
   it('runEndOf：按 (会话, run) 取 run-end 行；未收束 / 账本缺席 / 非法键 = undefined（不猜）', () => {
-    expect(runEndOf(root, 'conv-1', 'run-9')).toEqual({ finish: 'completed' });
-    expect(runEndOf(root, 'conv-2', 'run-10')).toEqual({ finish: 'error' });
+    expect(runEndOf(root, 'conv-1', 'run-9')).toEqual({ finish: 'completed', usage: { steps: 7 } }); // usage 原样带出（cr-1603 看护预算面）
+    expect(runEndOf(root, 'conv-2', 'run-10')).toEqual({ finish: 'error' });                          // 行无 usage 即不带键
+
     expect(runEndOf(root, 'conv-1', 'run-live')).toBeUndefined(); // 该 run 未收束
     expect(runEndOf(root, 'recv-1', 'run-9')).toBeUndefined();    // 重定向真身可达，但无收束行
     expect(runEndOf(root, 'nope', 'run-9')).toBeUndefined();      // 账本缺席
     expect(runEndOf(root, '../etc', 'run-9')).toBeUndefined();    // 非法键
+  });
+
+  it('lastWriteOfConversation：账本最近写入时刻（看护停滞判据，cr-1603）——取各域最大 mtime；账本缺席 = 0', () => {
+    expect(lastWriteOfConversation(root, 'conv-1')).toBeGreaterThan(0);
+    expect(lastWriteOfConversation(root, 'nope')).toBe(0);
+    // 回拨 mtime → 「多久没写」随之变化
+    const file = path.join(root, 'agents', 'worker', 'sessions', 'conv-1', 'messages.jsonl');
+    const past = new Date(Date.now() - 60_000);
+    fs.utimesSync(file, past, past);
+    expect(Date.now() - lastWriteOfConversation(root, 'conv-1')).toBeGreaterThanOrEqual(59_000);
   });
 });
 

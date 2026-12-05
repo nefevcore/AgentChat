@@ -589,6 +589,12 @@ export class HostTimersService extends Service {
     try { valid = validateTimerEntries(entries); } catch (err: unknown) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+    // cr-1604：投判定会话只对全局条目开放——判定会话不属于任何 Agent，Agent
+    // 私有条目指定即越权（向别家前台注入唤醒）；落点不在 validateTimerEntries
+    //（纯库不知 owner），owner 在此在手。
+    if (owner !== GLOBAL_TIMER_OWNER && valid.some((e) => e.action.to === 'reception')) {
+      return { ok: false, error: "to='reception'（投到通道判定会话）仅全局定时条目可用" };
+    }
     const stored: TimerStoreEntry = { version: 3, entries: valid };
     if (owner === GLOBAL_TIMER_OWNER) {
       this.configService()?.set('timer.tasks', stored);
@@ -1348,6 +1354,16 @@ export class HostTimersService extends Service {
         await backup.run();
         return true;
       }
+      if (action.to === 'reception') {
+        // cr-1604 B8 G4：唤醒投通道判定会话——落点（判定会话键 + 判定 Agent +
+        // 委派账卷）全归通道行，本行只给「哪条通道、唤醒文本」。投递方式随之
+        // queue（判定 run 在跑时排队等收束——下方 steer 并入是在途 run 的语义，
+        // 对判定 run 会把唤醒塞进正在产出的判定里）。通道行缺席 / 通道未运行 =
+        // 投递失败（退避重试），不回落自会话——那是另一个 Agent 的另一次判定。
+        const inbound = this.ctx.get('inbound', false) as { deliverTimerWakeup?(channelId: string, text: string, requestId: string): Promise<boolean> } | undefined;
+        if (inbound?.deliverTimerWakeup === undefined) return false;
+        return await inbound.deliverTimerWakeup(action.channel!, action.text, 't-' + issueRequestId());
+      }
       if (!this.conversationAlive(entry)) {
         const prev = this.lastSkip.get(key);
         this.lastSkip.set(key, { at: localISO(undefined, this.tzOf(owner)), reason: 'conversation', streak: (prev?.reason === 'conversation' ? prev.streak : 0) + 1 });
@@ -1431,6 +1447,9 @@ export class HostTimersService extends Service {
       }
       fs.mkdirSync(path.dirname(this.auditFile), { recursive: true });
       const target = owner === GLOBAL_TIMER_OWNER ? (entry.action.target ?? '*') : owner;
+      // 实际投递方式（cr-1604）：reception 落点 = queue；其余 = steer 并入在途 run
+      // （cr-1543）——机制任务不投会话，不在此列
+      const delivery = entry.action.to === 'reception' ? 'queue' : 'steer';
       fs.appendFileSync(this.auditFile, JSON.stringify({
         at: new Date(at).toISOString(),
         owner,
@@ -1439,7 +1458,7 @@ export class HostTimersService extends Service {
         trigger: plan.trigger.kind,
         ...(seq !== undefined ? { seq } : {}),
         target,
-        delivery: 'steer', // cr-1543：定时唤醒显式 steer（并入在途 run）
+        delivery,
       }) + '\n', 'utf-8');
     } catch {
       /* 审计写失败不影响投递 */

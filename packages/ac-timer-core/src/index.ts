@@ -94,6 +94,14 @@ export interface TimerAction {
   task?: 'archive-all' | 'backup-all';
   /** 仅全局条目：目标 Agent（',' 分隔；'*'/缺席 = 全部常规 Agent） */
   target?: string;
+  /**
+   * 投递落点（cr-1604 B8 G4）：'reception' = 投到通道的判定会话（而非 Agent
+   * 自会话）——判定会话不属于任何 Agent，故仅全局条目可指定；须与 channel 同给。
+   * 投递方式随之改 queue（事件缺省）：判定 run 在跑时唤醒排队等收束，不注入。
+   */
+  to?: 'reception';
+  /** to='reception' 时的通道 id（判定会话键由通道行按它解析——每通道/每用户一条长滚动 uuid） */
+  channel?: string;
 }
 
 /** v3 条目（entries/timer.json 唯一持久形态） */
@@ -239,6 +247,12 @@ export function validateTimerEntries(raw: unknown): TimerEntry[] {
     if (a.conversationId !== undefined && (typeof a.conversationId !== 'string' || !a.conversationId)) errAt(i, 'action.conversationId', '须为非空字符串');
     if (a.task !== undefined && a.task !== 'archive-all' && a.task !== 'backup-all') errAt(i, 'action.task', '非法');
     if (a.target !== undefined && (typeof a.target !== 'string' || !a.target)) errAt(i, 'action.target', '须为非空字符串');
+    if (a.to !== undefined && a.to !== 'reception') errAt(i, 'action.to', "仅支持 'reception'（投到通道判定会话）");
+    if (a.to === 'reception' && (typeof a.channel !== 'string' || !a.channel)) errAt(i, 'action.channel', "to='reception' 须同给 channel（通道 id）");
+    if (a.to === 'reception' && (a.task !== undefined || a.conversationId !== undefined || a.target !== undefined)) {
+      errAt(i, 'action', "to='reception' 与 task / conversationId / target 互斥（落点由通道的判定会话决定）");
+    }
+    if (a.channel !== undefined && a.to === undefined) errAt(i, 'action.channel', 'channel 仅在 to=reception 时有意义');
     return {
       id: e.id, enabled: e.enabled,
       ...(typeof e.label === 'string' ? { label: e.label } : {}),
@@ -251,6 +265,8 @@ export function validateTimerEntries(raw: unknown): TimerEntry[] {
         ...(a.conversationId !== undefined ? { conversationId: a.conversationId as string } : {}),
         ...(a.task !== undefined ? { task: a.task as 'archive-all' | 'backup-all' } : {}),
         ...(a.target !== undefined ? { target: a.target as string } : {}),
+        ...(a.to !== undefined ? { to: a.to as 'reception' } : {}),
+        ...(a.channel !== undefined ? { channel: a.channel as string } : {}),
       },
     };
   });

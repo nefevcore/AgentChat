@@ -29,6 +29,13 @@ export interface Recipient {
   name?: string;
 }
 
+/**
+ * 作者类型（cr-1601 2026-12-05 B3 强度语义，tickets-plan §四 B3）：发言者是人还是机器。
+ * 缺省（未标注）按人处理——存量适配器零改动、行为不变；事件源适配器（B7）把 CI /
+ * 代码托管等机器作者映射到 'bot'。
+ */
+export type InboundAuthor = 'human' | 'bot';
+
 /** 附件（图片为平台鉴权 URL + 有效期——下载转存在行侧 image.ts，cr-1406） */
 export interface InboundAttachment {
   kind: 'image' | 'file';
@@ -54,6 +61,18 @@ export interface InboundMessage {
    *（群 openid 发到 C2C 端点必失败，且语义错）。
    */
   groupId?: string;
+  /**
+   * 作者类型（cr-1601 B3）：'bot' = inferred 触发——行侧强度 Gate 只登记 observed 票、
+   * 不起判定 run（机器作者不得命令判定，架构档 §三）；缺省 / 'human' 照常判定。
+   */
+  author?: InboundAuthor;
+  /**
+   * 线程键（cr-1602 2026-12-05 B6 结构化直通，架构档 G3）：适配器给的平台结构化关联键——
+   * 话题 / 群帖 / PR / issue 的 id，不透明字符串（行与任务账不解其语义，只做相等比较）。
+   * 同键的后续消息命中本 scope 已有的票即直通续投、不触发判定 run（tickets-plan §四 B6）；
+   * 无票照常判定，票诞生即继承该键。
+   */
+  thread?: string;
   raw?: unknown;
 }
 
@@ -173,6 +192,8 @@ export interface PairingRecord {
   dispatchEnvelopeId?: string;
   /** 人撤回时刻（cancelled 终态的时间锚——裁剪与诊断用） */
   cancelledAt?: number;
+  /** 触发它的入站消息的线程键（cr-1602 B6）：dispatch 登记时原样抄进票面（票诞生即继承）；行内续投 / 诊断用 */
+  thread?: string;
 }
 
 /** dispatch / 判定投递的登记入参 */
@@ -186,6 +207,7 @@ export interface RegisterPairingInput {
   digest?: boolean;
   ticketId?: string;
   dispatchEnvelopeId?: string;
+  thread?: string;
 }
 
 /** run 帧最小面（(conversationId, runId) 是终稿配对键） */
@@ -281,6 +303,7 @@ export class PairingTable {
     if (input.digest === true) record.digest = true;
     if (input.ticketId !== undefined) record.ticketId = input.ticketId;
     if (input.dispatchEnvelopeId !== undefined) record.dispatchEnvelopeId = input.dispatchEnvelopeId;
+    if (input.thread !== undefined) record.thread = input.thread;
     this.records.set(record.requestId, record);
     return snapshotOf(record);
   }
@@ -630,6 +653,8 @@ export class PairingTable {
       if (typeof r.ticketId === 'string') record.ticketId = r.ticketId;
       if (typeof r.dispatchEnvelopeId === 'string') record.dispatchEnvelopeId = r.dispatchEnvelopeId;
       if (typeof r.cancelledAt === 'number') record.cancelledAt = r.cancelledAt;
+      // cr-1602：线程键随表持久化（判定者 dispatch 时票面要继承它）
+      if (typeof r.thread === 'string') record.thread = r.thread;
       table.records.set(record.requestId, record);
     }
     return table;

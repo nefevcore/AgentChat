@@ -6,6 +6,7 @@
 // 的实质改进——P2 先支持 env: 形态，凭据服务接入待 P3）。
 // 非法项 fail-soft 跳过（单通道坏不拖全行）——与 fs-source 同口径。
 // ============================================================
+import { normalizeCustody, type CustodyConfig } from './custody.ts';
 
 /**
  * 路由模板（运营者预定义的会话配置组合——dispatch new/pair 形态的默认派活契约）。
@@ -171,6 +172,12 @@ export interface InboundChannelConfig {
    */
   ticketLedger?: { enabled: boolean };
   /**
+   * 任务看护（cr-1603 B4，tickets-plan §3.5）：enabled 缺省开；loopRepeats（循环判据阈值，缺省 3）/
+   * budgetTokens（票跨轮累计 token 预算，缺省 200 万）/ stallMs（在飞派活无账本写入的停滞阈值，缺省
+   * 10 分钟）。数值 0 = 关闭该检测；未配置 = 全缺省。解析即归一（normalizeCustody）。
+   */
+  custody?: CustodyConfig;
+  /**
    * 判定会话挂靠工作区（cr-1451）：判定会话（reception）本身挂靠的工作区 id。
    * 手册 skill 放该工作区约定目录（skills/ 或 .claude/skills/）——skill 跟
    * 工作区走（conversationWorkspaceRoot → discoverWorkspaceSkills），与入住
@@ -239,6 +246,9 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const ticketLedger = tl !== null && typeof tl === 'object' && !Array.isArray(tl)
       ? { enabled: (tl as Record<string, unknown>).enabled !== false }
       : undefined;
+    // 看护配置（cr-1603）：配置了对象才落键（归一在 custody.ts）；缺省在 service 用点取
+    const custody = c.custody !== null && typeof c.custody === 'object' && !Array.isArray(c.custody)
+      ? normalizeCustody(c.custody) : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};
     const allowedTargets = r.allowedTargets === '*' ? '*' as const
       : Array.isArray(r.allowedTargets) ? r.allowedTargets.filter((x): x is string => typeof x === 'string') : [];
@@ -270,6 +280,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(mergeMax !== undefined ? { mergeMax } : {}),
       ...(digestMode !== undefined ? { digestMode } : {}),
       ...(ticketLedger !== undefined ? { ticketLedger } : {}),
+      ...(custody !== undefined ? { custody } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),

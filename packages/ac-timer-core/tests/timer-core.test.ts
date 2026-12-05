@@ -248,6 +248,18 @@ describe('validateTimerEntries（set 静态校验单源）', () => {
     expect(() => validateTimerEntries([ok({ when: [{ kind: 'source', source: 's', view: 'v', on: 'rows-added', match: { field: 'a', op: 'regex', value: 'x' } }] })])).toThrow('op');
     expect(() => validateTimerEntries([ok({ when: [{ kind: 'source', source: 's', view: 'v', on: 'rows-added', match: { field: 'a', op: 'in', value: 'x' } }] })])).toThrow('in');
   });
+  // cr-1604 B8：投递落点 to='reception'（投到通道判定会话）——须同给 channel；
+  // 与 task / conversationId / target 互斥（落点由通道的判定会话决定，不得并存两套寻址）
+  it('to=reception：合法透传 / 缺 channel 拒 / 与 task·conversationId·target 互斥 / 裸 channel 拒', () => {
+    const recep = validateTimerEntries([ok({ action: { text: '巡检', to: 'reception', channel: 'qq' } })])[0]!;
+    expect(recep.action).toEqual({ text: '巡检', to: 'reception', channel: 'qq' });
+    expect(() => validateTimerEntries([ok({ action: { text: 'x', to: 'reception' } })])).toThrow('action.channel');
+    expect(() => validateTimerEntries([ok({ action: { text: 'x', to: 'reception', channel: 'qq', task: 'backup-all' } })])).toThrow('互斥');
+    expect(() => validateTimerEntries([ok({ action: { text: 'x', to: 'reception', channel: 'qq', conversationId: 'a~a' } })])).toThrow('互斥');
+    expect(() => validateTimerEntries([ok({ action: { text: 'x', to: 'reception', channel: 'qq', target: 'alpha' } })])).toThrow('互斥');
+    expect(() => validateTimerEntries([ok({ action: { text: 'x', channel: 'qq' } })])).toThrow('action.channel');
+    expect(() => validateTimerEntries([ok({ action: { text: 'x', to: 'inbox' } })])).toThrow('action.to');
+  });
 });
 
 describe('migrateLegacyEntry（§八映射表）', () => {

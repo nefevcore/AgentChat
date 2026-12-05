@@ -228,14 +228,23 @@ export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
  * 回读会话账本 messages.jsonl 里该 run 的 run-end 行。读不到（账本缺席 / 仍在飞 /
  * 超限读尾把该行落在窗外）= undefined——对账只补已落盘的收束，不猜。
  */
-export function runEndOf(dataRoot: string, conversationId: string, runId: string): { finish: string } | undefined {
+export function runEndOf(dataRoot: string, conversationId: string, runId: string): { finish: string; usage?: unknown } | undefined {
   for (const dir of resolveConversationDirs(dataRoot, conversationId)) {
     for (const row of readConversationFile(dir).rows) {
       if (row.type !== 'run-end' || row.run !== runId) continue;
-      return { finish: typeof row.finish === 'string' ? row.finish : '' };
+      // cr-1603：usage 原样带出（LoopRunUsage 累加轨由任务账投影——票跨轮累计的预算面）
+      return { finish: typeof row.finish === 'string' ? row.finish : '', ...(row.usage !== undefined ? { usage: row.usage } : {}) };
     }
   }
   return undefined;
+}
+
+/**
+ * 会话账本最近写入时刻（看护停滞判据，cr-1603——tickets-plan §3.5「在飞但超时无账本写入」）：
+ * 各域目录取最大 mtime；账本缺席 = 0（从未写过）。
+ */
+export function lastWriteOfConversation(dataRoot: string, conversationId: string): number {
+  return resolveConversationDirs(dataRoot, conversationId).reduce((latest, dir) => Math.max(latest, lastWriteOf(dir)), 0);
 }
 
 /** 账本最后写入时刻（活跃度判据——mtime 比解析行更便宜且等价） */

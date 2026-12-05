@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import {
   TicketRejectedError,
   TicketTable,
+  usageOf,
   type RegisterInput,
   type TicketScope,
   type TicketTableOptions,
@@ -683,7 +684,7 @@ describe('序列化往返（toJSON / fromJSON）', () => {
     const ok = {
       ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
       dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }],
-      blockers: [], createdAt: 1,
+      blockers: [], interventions: [], createdAt: 1,
     };
     expect(() => TicketTable.fromJSON({})).toThrow('非数组');
     expect(() => TicketTable.fromJSON(['x'])).toThrow('非对象');
@@ -706,7 +707,7 @@ describe('序列化往返（toJSON / fromJSON）', () => {
     expect(back.get('t-1')).toEqual({
       ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
       dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }],
-      blockers: [], createdAt: 42,
+      blockers: [], interventions: [], createdAt: 42,
     });
   });
 
@@ -720,5 +721,184 @@ describe('序列化往返（toJSON / fromJSON）', () => {
       .flatMap((f) => [...readFileSync(join(pkgDir, 'src', f), 'utf8').matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]));
     expect(specifiers.length).toBeGreaterThan(0);
     expect(specifiers.every((s) => s.startsWith('node:'))).toBe(true);
+  });
+});
+
+describe('来源索引：seenOrigin（cr-1601 强度 Gate 幂等）', () => {
+  it('register / observe 的 origin 进索引（续投追加）；往返后可用；未知 → false', () => {
+    const t = newTable();
+    expect(t.seenOrigin('in-1')).toBe(false);
+    newTicket(t, 'R1', { origin: 'in-1' });
+    expect(t.seenOrigin('in-1')).toBe(true);
+    t.observe({ scope: SCOPE, decision: '只登记', origin: 'in-9' });
+    expect(t.seenOrigin('in-9')).toBe(true);
+    register(t, 'R2', { ticketId: t.toJSON()[0].ticketId, origin: 'in-2' });
+    expect(t.seenOrigin('in-2')).toBe(true);
+    const back = reload(t);
+    expect(back.seenOrigin('in-1')).toBe(true);
+    expect(back.seenOrigin('in-9')).toBe(true);
+    expect(back.seenOrigin('in-nope')).toBe(false);
+  });
+});
+
+describe('线程键（cr-1602 B6 结构化直通）', () => {
+  it('register / observe 铸新即继承 thread；续投只补缺不覆写；序列化往返保全', () => {
+    const t = newTable();
+    const a = register(t, 'R1', { decision: '修 PR', thread: 'pr-42' });
+    expect(a.thread).toBe('pr-42');
+    expect(t.observe({ scope: SCOPE, decision: 'CI 失败', thread: 'pr-42' }).thread).toBe('pr-42');
+    expect(register(t, 'R2', { ticketId: a.ticketId, thread: 'pr-99' }).thread).toBe('pr-42'); // 不覆写
+    const c = newTicket(t, 'R3', { decision: '无键票' });
+    expect(c.thread).toBeUndefined();
+    expect(register(t, 'R4', { ticketId: c.ticketId, thread: 'issue-7' }).thread).toBe('issue-7'); // 补缺
+    expect(reload(t).toJSON()).toEqual(t.toJSON());
+  });
+
+  it('byThread：scope 内带键且有派活的最新票；observed 票不算归属；撤回照样返回；跨通道 / 用户 / 未知不命中', () => {
+    const t = newTable();
+    t.observe({ scope: SCOPE, decision: '只登记', thread: 'pr-1' });
+    expect(t.byThread('pr-1', 'qq', 'op-1')).toBeUndefined(); // observed 无会话可续投
+    const a = newTicket(t, 'R1', { thread: 'pr-1' });
+    expect(t.byThread('pr-1', 'qq', 'op-1')!.ticketId).toBe(a.ticketId);
+    tick(5);
+    const b = newTicket(t, 'R2', { thread: 'pr-1' });
+    expect(t.byThread('pr-1', 'qq', 'op-1')!.ticketId).toBe(b.ticketId); // 最新
+    expect(t.byThread('pr-1', 'qq')!.ticketId).toBe(b.ticketId);
+    expect(t.byThread('pr-1', 'wechat', 'op-1')).toBeUndefined();
+    expect(t.byThread('pr-1', 'qq', 'op-2')).toBeUndefined();
+    expect(t.byThread('pr-nope')).toBeUndefined();
+    t.cancel(b.ticketId);
+    expect(t.byThread('pr-1', 'qq', 'op-1')).toMatchObject({ ticketId: b.ticketId, status: 'cancelled' });
+  });
+
+  it('forScope 按线程过滤（第四参）；投影带 thread（在场才投影）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1', { thread: 'pr-1' });
+    tick(1);
+    newTicket(t, 'R2', { thread: 'pr-2' });
+    tick(1);
+    newTicket(t, 'R3');
+    const view = t.forScope('qq', 'op-1', undefined, 'pr-1');
+    expect(view.tickets.map((p) => p.ticketId)).toEqual([a.ticketId]);
+    expect(view.tickets[0].thread).toBe('pr-1');
+    expect(t.forScope('qq').tickets.map((p) => p.thread)).toEqual([undefined, 'pr-2', 'pr-1']); // 新→旧
+    expect(t.forScope('qq', undefined, 1, 'pr-2')).toMatchObject({ tickets: [{ thread: 'pr-2' }], omitted: 0 });
+  });
+
+  it('坏形状线程键读侧丢弃（存量盘面无此键照样载入）', () => {
+    const ok = {
+      ticketId: 't-1', scope: SCOPE, status: 'observed', round: 0, origin: [], decision: 'x',
+      dispatches: [], blockers: [], createdAt: 1, thread: 7,
+    };
+    expect(TicketTable.fromJSON([ok]).get('t-1')!.thread).toBeUndefined();
+  });
+});
+
+describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 限定对账）', () => {
+  it('用量随结算落派活（帧 usage / 对账 usage）；ticketUsage 跨轮累计（totalAccumulated 缺席按 prompt + completion）；显式 settle 无用量；往返保全', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    const u1 = { promptAccumulated: 100, completion: 50, steps: 3 };
+    const u2 = { promptAccumulated: 1000, completion: 100, totalAccumulated: 1300, steps: 7 };
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop', usage: u1 })!.status).toBe('done');
+    expect(t.get(a.ticketId)!.dispatches[0].usage).toEqual(u1);
+    expect(t.ticketUsage(a.ticketId)).toBe(150);
+    register(t, 'R2', { ticketId: a.ticketId });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-2', ticketId: a.ticketId });
+    expect(t.reconcile(() => ({ finish: 'completed', usage: u2 }))).toHaveLength(1);
+    expect(t.get(a.ticketId)!.dispatches[1].usage).toEqual(u2);
+    expect(t.ticketUsage(a.ticketId)).toBe(1450);
+    expect(reload(t).ticketUsage(a.ticketId)).toBe(1450);
+    register(t, 'R3', { ticketId: a.ticketId });
+    expect(t.ticketUsage(a.ticketId)).toBe(1450); // 在飞不计
+    t.settle('R3', 'timeout');
+    expect(t.get(a.ticketId)!.dispatches[2].usage).toBeUndefined();
+    expect(t.ticketUsage('t-nope')).toBe(0);
+    // 返回快照：改返回值不污染账
+    expect(t.forScope().tickets[0].interventions).toBe(0);
+  });
+
+  it('recordIntervention 三级阶梯（按轮）：nudge → escalate → stop；预算恒 escalate 且不占阶梯；续投开新轮重置；append-only；未知票 null', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    expect(t.recordIntervention('t-nope', 'loop', 'x')).toBeNull();
+    expect(t.recordIntervention(a.ticketId, 'loop', 'd1')).toEqual({ level: 'nudge', kind: 'loop', round: 1, at: clock, detail: 'd1' });
+    expect(t.recordIntervention(a.ticketId, 'stall', 'd2')!.level).toBe('escalate');
+    expect(t.recordIntervention(a.ticketId, 'loop', 'd3')!.level).toBe('stop');
+    expect(t.recordIntervention(a.ticketId, 'stall', 'd4')!.level).toBe('stop');
+    const first = t.recordIntervention(a.ticketId, 'loop', 'd5')!;
+    (first as unknown as { level: string }).level = 'nudge';
+    expect(t.get(a.ticketId)!.interventions.at(-1)!.level).toBe('stop');
+    // 预算：恒 escalate，不计入阶梯
+    const b = newTicket(t, 'R9');
+    expect(t.recordIntervention(b.ticketId, 'budget', 'd')!.level).toBe('escalate');
+    expect(t.recordIntervention(b.ticketId, 'loop', 'd')!.level).toBe('nudge');
+    // 续投开新轮 → 阶梯重置
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
+    register(t, 'R2', { ticketId: a.ticketId });
+    expect(t.recordIntervention(a.ticketId, 'stall', 'd6')!.level).toBe('nudge');
+    expect(t.get(a.ticketId)!.interventions.map((i) => [i.round, i.level])).toEqual([
+      [1, 'nudge'], [1, 'escalate'], [1, 'stop'], [1, 'stop'], [1, 'stop'], [2, 'nudge'],
+    ]);
+    expect(t.forScope().tickets.find((p) => p.ticketId === a.ticketId)!.interventions).toBe(6);
+    expect(reload(t).get(a.ticketId)!.interventions).toEqual(t.get(a.ticketId)!.interventions);
+  });
+
+  it('boundRun / boundDispatches：只含在飞已绑派活（绑定序）；结算 / 取消后退出；快照不污染', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    expect(t.boundDispatches()).toEqual([]);
+    expect(t.boundRun(CONV, 'run-1')).toBeUndefined();
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId });
+    const hit = t.boundRun(CONV, 'run-1')!;
+    expect(hit).toMatchObject({ ticket: { ticketId: a.ticketId, status: 'working' }, dispatch: { requestId: 'R1', runId: 'run-1' } });
+    hit.dispatch.runId = 'hacked';
+    hit.ticket.status = 'done';
+    expect(t.boundRun(CONV, 'run-1')!.dispatch.runId).toBe('run-1');
+    expect(t.boundDispatches().map((x) => x.dispatch.requestId)).toEqual(['R1', 'R2']);
+    t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
+    expect(t.boundRun(CONV, 'run-1')).toBeUndefined();
+    expect(t.boundDispatches().map((x) => x.dispatch.requestId)).toEqual(['R2']);
+    t.cancel(a.ticketId);
+    expect(t.boundDispatches()).toEqual([]);
+  });
+
+  it('reconcile 限定派活（停滞扫只回读嫌疑）：其余在飞不问不动', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId });
+    const asked: string[] = [];
+    const out = t.reconcile((c, r) => { asked.push(c + '/' + r); return { finish: 'completed' }; }, [{ conversationId: CONV_B, runId: 'run-2' }]);
+    expect(asked).toEqual([CONV_B + '/run-2']);
+    expect(out.map((s) => s.requestId)).toEqual(['R2']);
+    expect(t.get(a.ticketId)!.dispatches[0].outcome).toBeUndefined();
+    expect(t.get(a.ticketId)!.status).toBe('working');
+  });
+
+  it('usageOf：LoopRunUsage 累加轨投影；非对象 / 计数缺失 → undefined；坏形状落盘 fail-loud；存量盘面（无 interventions / usage）照样载入', () => {
+    expect(usageOf({ prompt: 10, completion: 5, promptAccumulated: 30, total: 40, totalAccumulated: 50, steps: 2 }))
+      .toEqual({ promptAccumulated: 30, completion: 5, totalAccumulated: 50, steps: 2 });
+    expect(usageOf({ prompt: 1, completion: 1, steps: 1 })).toBeUndefined();
+    expect(usageOf({ promptAccumulated: 1, completion: 1, steps: Number.NaN })).toBeUndefined();
+    expect(usageOf(null)).toBeUndefined();
+    expect(usageOf('x')).toBeUndefined();
+    const ok = {
+      ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
+      dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }], blockers: [], createdAt: 1,
+    };
+    expect(() => TicketTable.fromJSON([{ ...ok, dispatches: [{ ...ok.dispatches[0], usage: 'bad' }] }])).toThrow('usage');
+    expect(() => TicketTable.fromJSON([{ ...ok, interventions: [{ level: 'nudge' }] }])).toThrow('介入');
+    expect(() => TicketTable.fromJSON([{ ...ok, interventions: [{ level: 'pause', kind: 'loop', round: 1, at: 1, detail: 'x' }] }])).toThrow('级别');
+    const back = TicketTable.fromJSON([ok]);
+    expect(back.get('t-1')!.interventions).toEqual([]);
+    expect(back.forScope().tickets[0].interventions).toBe(0);
+    expect(TicketTable.fromJSON([{ ...ok, interventions: [{ level: 'nudge', kind: 'loop', round: 1, at: 1, detail: 'x' }] }]).get('t-1')!.interventions)
+      .toEqual([{ level: 'nudge', kind: 'loop', round: 1, at: 1, detail: 'x' }]);
   });
 });

@@ -14,6 +14,10 @@
 //       onRunStarted · onRunSettled · onInteraction          帧与交互分流
 //       reconcile（回读补结局）· settle（投递失败 / 看护）
 //       cancel（人撤回）
+//     cr-1602 线程键（B6）：票诞生即继承来源消息的 thread，byThread 找所属票（结构化直通）；
+//     cr-1603 看护（B4）：派活 usage 随结算落条目（ticketUsage 跨轮累计 = 预算面）、
+//       interventions[] append-only（recordIntervention 三级阶梯）、boundRun / boundDispatches
+//       （帧面归属与停滞扫候选）、reconcile 可限定派活（先对账再介入）；cr-1601 seenOrigin（强度 Gate 幂等）。
 //     四路结局（收束帧 / 显式 settle / 对账 / 取消）全部经同一结算单点落五态；
 //     forScope 出判定输入投影，chainPending 派生派活序（I14）。
 // 装配行、持久化（meta/inbound-tickets.json）、开关与 inbound/tickets RPC
@@ -82,6 +86,8 @@ export interface TicketDispatch {
   outcome?: DispatchOutcome;
   /** 显式 settle 的原因（投递失败 / 超时 / 通道停用…）——帧结算无 */
   reason?: string;
+  /** run 收束时的用量（帧 usage / 对账回读；cr-1603）——预算看护的累计面 */
+  usage?: TicketUsage;
 }
 
 /** 等人事实：在飞派活上未关闭的 interaction（不参与结算，只投影置顶） */
@@ -89,6 +95,41 @@ export interface TicketBlocker {
   readonly interactionId: string;
   /** 归属的派活（按 key = conversationId 查「在飞且已绑 run」的派活） */
   readonly requestId: string;
+}
+
+/**
+ * 派活用量（cr-1603 2026-12-05 B4 预算看护）：会话账本 run-end 行 usage（LoopRunUsage）的累加轨
+ * 投影——收束时落条目，票的累计 = 各派活之和（跨轮累计，计划档 §3.5 预算判据）。
+ */
+export interface TicketUsage {
+  /** 全部步 prompt 之和 */
+  promptAccumulated: number;
+  /** 补全输出 token（累加） */
+  completion: number;
+  /** 全部步 total 之和；缺席时累计按 promptAccumulated + completion 计 */
+  totalAccumulated?: number;
+  /** ReAct 步数 */
+  steps: number;
+}
+
+/** 看护检测种类（计划档 §3.5）：循环（tool/result 帧）/ 停滞（定时扫）/ 预算（收束对账） */
+export type CustodyKind = 'loop' | 'stall' | 'budget';
+
+/** 介入三级（计划档 §3.5）：nudge 执行会话 → escalate 判定会话 → stop 转移 cancel */
+export type CustodyLevel = 'nudge' | 'escalate' | 'stop';
+
+/**
+ * 介入记录（append-only，按 ticketId 键——计划档 §3.5）：level 由本轮此前介入次数派生
+ * （阶梯按轮计——续投开新轮即重置，判定者决定续投 = 新一轮尝试从 nudge 起）。
+ */
+export interface TicketIntervention {
+  readonly level: CustodyLevel;
+  readonly kind: CustodyKind;
+  /** 介入时的票面轮次 */
+  readonly round: number;
+  readonly at: number;
+  /** 事实摘要（重复的错误 / 停顿时长 / 累计用量） */
+  readonly detail: string;
 }
 
 export interface Ticket {
@@ -105,6 +146,14 @@ export interface Ticket {
   dispatches: TicketDispatch[];
   /** 在飞派活上未关闭的 interaction */
   blockers: TicketBlocker[];
+  /** 看护介入记录（cr-1603 B4）：append-only，只经 recordIntervention 写 */
+  interventions: TicketIntervention[];
+  /**
+   * 线程键（cr-1602 B6 结构化直通，架构档 G3）：触发它的入站消息带来的平台结构化关联键
+   * （话题 / PR / issue…，不透明）。票诞生即继承（续投补缺、不覆写）；同键后续消息命中本票
+   * 即直通续投、不经判定（行侧 byThread）。
+   */
+  thread?: string;
   readonly createdAt: number;
   /** 离开在飞（done / recoverable / cancelled）的时刻——保留策略的裁剪锚；续投开新轮清空 */
   endedAt?: number;
@@ -127,6 +176,8 @@ export interface RegisterInput {
   decision?: string;
   /** 触发 / 续投它的来源 requestId（入站消息 / 事件） */
   origin?: string;
+  /** 来源入站消息的线程键：铸新即继承；续投只在票面缺键时补（不覆写） */
+  thread?: string;
 }
 
 /** observe 入参（inbound 强度 Gate：inferred 触发——无 run 的事实，只登记） */
@@ -135,6 +186,7 @@ export interface ObserveInput {
   /** 所见事实的一句话描述 */
   decision: string;
   origin?: string;
+  thread?: string;
 }
 
 /** run-started 帧（runMeta.ticketId 在场才分流到本账）：填派活 runId、建索引 */
@@ -152,6 +204,8 @@ export interface RunSettledFrame {
   conversationId: string;
   runId: string;
   finish: RunFinish;
+  /** 帧 usage（run-end 行计量，cr-1603）；缺席 / 形状不对 = 不计 */
+  usage?: TicketUsage;
 }
 
 /** 结算产物：行据此投结束通知（判定会话一封信：ticketId + 结局）或告警 */
@@ -177,6 +231,8 @@ export interface InteractionEvent {
 /** 会话账本 run-end 行的最小面（reconcile 回读） */
 export interface RunEndRow {
   finish: RunEndFinish;
+  /** run-end 行 usage（cr-1603：对账补结局时一并落派活） */
+  usage?: TicketUsage;
 }
 
 /** 回读器：run 仍在飞 / 读不到 → undefined（对账只补已落盘的收束，不猜） */
@@ -199,6 +255,10 @@ export interface TicketProjection {
   waiting: boolean;
   /** 同票有在飞且已绑 run 的派活——续投到该会话将排在其后（「不可续投」） */
   chainPending: boolean;
+  /** 线程键在场才投影（判定者据它把同线程的消息归到本票） */
+  thread?: string;
+  /** 看护介入总次数（cr-1603；>0 即票曾被看护盯上——判定者据它决定是否续投） */
+  interventions: number;
   dispatches: DispatchLine[];
 }
 
@@ -256,6 +316,7 @@ function snapshotOf(ticket: Ticket): Ticket {
     origin: [...ticket.origin],
     dispatches: ticket.dispatches.map((d) => ({ ...d })),
     blockers: ticket.blockers.map((b) => ({ ...b })),
+    interventions: ticket.interventions.map((i) => ({ ...i })),
   };
 }
 
@@ -263,6 +324,8 @@ export class TicketTable {
   private readonly tickets = new Map<string, Ticket>();
   /** (conversationId, runId) → 派活：收束帧的命中索引——只含在飞且已绑 run 的派活，插入序 = 绑定序 */
   private readonly runIndex = new Map<string, { ticket: Ticket; dispatch: TicketDispatch }>();
+  /** 来源 requestId 全集（register / observe 的 origin）——强度 Gate 的幂等判据（cr-1601：bot 消息不登记配对，配对表去重对它失明） */
+  private readonly originIndex = new Set<string>();
   private readonly now: () => number;
   private readonly issueId: () => string;
 
@@ -294,10 +357,15 @@ export class TicketTable {
 
     const at = this.now();
     const ticket = existing ?? this.mint(input.scope, decision, input.origin, at);
+    // 线程键：铸新即继承；续投只补缺不覆写（线程身份在诞生时确立）
+    if (input.thread !== undefined && ticket.thread === undefined) ticket.thread = input.thread;
     // 轮次：无在飞（observed / 已收束）→ 开新轮；有在飞 → 同轮扇出
     if (!ticket.dispatches.some((d) => this.inFlight(ticket, d))) ticket.round += 1;
     if (decision !== '') ticket.decision = decision;
-    if (input.origin !== undefined && !ticket.origin.includes(input.origin)) ticket.origin.push(input.origin);
+    if (input.origin !== undefined) {
+      this.originIndex.add(input.origin);
+      if (!ticket.origin.includes(input.origin)) ticket.origin.push(input.origin);
+    }
     ticket.dispatches.push({
       requestId: input.requestId,
       conversationId: input.conversationId,
@@ -314,7 +382,34 @@ export class TicketTable {
    */
   observe(input: ObserveInput): Ticket {
     if (input.decision.trim() === '') throw new Error('observe 缺所见描述');
-    return snapshotOf(this.mint(input.scope, input.decision, input.origin, this.now()));
+    if (input.origin !== undefined) this.originIndex.add(input.origin);
+    const ticket = this.mint(input.scope, input.decision, input.origin, this.now());
+    if (input.thread !== undefined) ticket.thread = input.thread;
+    return snapshotOf(ticket);
+  }
+
+  /**
+   * 线程归属（cr-1602 B6 结构化直通）：scope 内带该线程键、且有派活（explicit——有会话可续投）
+   * 的最新一张票（同刻取后铸的）。observed 票（只登记、无会话）不算归属；已撤回的照样返回——
+   * 调用方据 status 回落判定（register 拒 cancelled 票）。未知 → undefined。
+   */
+  byThread(thread: string, channel?: string, openid?: string): Ticket | undefined {
+    let hit: Ticket | undefined;
+    for (const ticket of this.tickets.values()) {
+      if (ticket.thread !== thread || ticket.dispatches.length === 0) continue;
+      if (channel !== undefined && ticket.scope.channel !== channel) continue;
+      if (openid !== undefined && ticket.scope.openid !== openid) continue;
+      if (hit === undefined || ticket.createdAt >= hit.createdAt) hit = ticket;
+    }
+    return hit === undefined ? undefined : snapshotOf(hit);
+  }
+
+  /**
+   * 来源 requestId 是否已进过账（register / observe 的 origin）——inbound 强度 Gate 据此对
+   * bot 消息幂等（cr-1601：它不登记配对，配对表的去重对它失明）。
+   */
+  seenOrigin(requestId: string): boolean {
+    return this.originIndex.has(requestId);
   }
 
   /**
@@ -344,7 +439,7 @@ export class TicketTable {
   onRunSettled(frame: RunSettledFrame): DispatchSettled | null {
     const hit = this.runIndex.get(runKey(frame.conversationId, frame.runId));
     if (hit === undefined) return null;
-    return this.settleDispatch(hit.ticket, hit.dispatch, outcomeOf(frame.finish), frame.finish);
+    return this.settleDispatch(hit.ticket, hit.dispatch, outcomeOf(frame.finish), frame.finish, undefined, frame.usage);
   }
 
   /**
@@ -378,19 +473,61 @@ export class TicketTable {
    * 仍在飞，不动——先对账确认仍在飞才介入（架构档 §4.2 #1），否则会 cancel
    * 一个已成功的任务。未绑 run 的派活无从回读，跳过。返回补上的结局。
    */
-  reconcile(readEnd: RunEndReader): DispatchSettled[] {
+  reconcile(readEnd: RunEndReader, only?: ReadonlyArray<{ conversationId: string; runId: string }>): DispatchSettled[] {
     const out: DispatchSettled[] = [];
     for (const ticket of this.tickets.values()) {
       for (const dispatch of ticket.dispatches) {
         if (dispatch.runId === undefined || !this.inFlight(ticket, dispatch)) continue;
+        if (only !== undefined && !only.some((o) => o.conversationId === dispatch.conversationId && o.runId === dispatch.runId)) continue;
         const row = readEnd(dispatch.conversationId, dispatch.runId);
         if (row === undefined) continue;
         // 账本行词表 → 帧词表（completed → stop）：条目上的 finish 单一词表
         const finish: RunFinish = row.finish === 'completed' ? 'stop' : row.finish;
-        out.push(this.settleDispatch(ticket, dispatch, outcomeOf(finish), finish));
+        out.push(this.settleDispatch(ticket, dispatch, outcomeOf(finish), finish, undefined, row.usage));
       }
     }
     return out;
+  }
+
+  /**
+   * 看护介入登记（cr-1603 B4，计划档 §3.5 介入三级）：append-only 落一条，level 由本轮此前介入
+   * 次数派生——第 1 次 nudge 执行会话、第 2 次 escalate 判定会话、第 3 次起 stop（cancel 转移）；
+   * 预算越线没有可 nudge 的活跃 run，恒 escalate（去重由调用方按轮判）。未知票 → null。
+   */
+  recordIntervention(ticketId: string, kind: CustodyKind, detail: string): TicketIntervention | null {
+    const ticket = this.tickets.get(ticketId);
+    if (ticket === undefined) return null;
+    const prior = ticket.interventions.filter((i) => i.round === ticket.round && i.kind !== 'budget').length; // 预算不占阶梯
+    const level: CustodyLevel = kind === 'budget' ? 'escalate' : prior === 0 ? 'nudge' : prior === 1 ? 'escalate' : 'stop';
+    const record: TicketIntervention = { level, kind, round: ticket.round, at: this.now(), detail };
+    ticket.interventions.push(record);
+    return { ...record };
+  }
+
+  /** 票的累计用量（跨轮：各派活之和，totalAccumulated 缺席按 prompt + completion 计；cr-1603） */
+  ticketUsage(ticketId: string): number {
+    const ticket = this.tickets.get(ticketId);
+    if (ticket === undefined) return 0;
+    let total = 0;
+    for (const d of ticket.dispatches) {
+      if (d.usage === undefined) continue;
+      total += d.usage.totalAccumulated ?? (d.usage.promptAccumulated + d.usage.completion);
+    }
+    return total;
+  }
+
+  /**
+   * 按 (conversationId, runId) 找在飞已绑派活（看护的帧面归属：tool/result 帧只带这两个键，
+   * cr-1603）；不是本账的 run → undefined。
+   */
+  boundRun(conversationId: string, runId: string): { ticket: Ticket; dispatch: TicketDispatch } | undefined {
+    const hit = this.runIndex.get(runKey(conversationId, runId));
+    return hit === undefined ? undefined : { ticket: snapshotOf(hit.ticket), dispatch: { ...hit.dispatch } };
+  }
+
+  /** 在飞且已绑 run 的派活全集（看护停滞扫的候选集，cr-1603）：插入序 = 绑定序 */
+  boundDispatches(): Array<{ ticket: Ticket; dispatch: TicketDispatch }> {
+    return [...this.runIndex.values()].map((hit) => ({ ticket: snapshotOf(hit.ticket), dispatch: { ...hit.dispatch } }));
   }
 
   /**
@@ -455,10 +592,11 @@ export class TicketTable {
    * 最老的；同刻保持铸账序）；每派活一行（会话键末 8 位 · 状态 · 轮次）；decision
    * 不截断；limit = 按任务数截断，omitted 计省略数。
    */
-  forScope(channel?: string, openid?: string, limit?: number): ScopeProjection {
+  forScope(channel?: string, openid?: string, limit?: number, thread?: string): ScopeProjection {
     const matched = [...this.tickets.values()]
       .filter((t) => (channel === undefined || t.scope.channel === channel)
-        && (openid === undefined || t.scope.openid === openid))
+        && (openid === undefined || t.scope.openid === openid)
+        && (thread === undefined || t.thread === thread))
       .sort((a, b) => Number(this.isWaiting(b)) - Number(this.isWaiting(a)) || b.createdAt - a.createdAt);
     const shown = limit === undefined ? matched : matched.slice(0, Math.max(limit, 0));
     return {
@@ -469,6 +607,8 @@ export class TicketTable {
         decision: t.decision,
         waiting: this.isWaiting(t),
         chainPending: this.hasChainPending(t),
+        ...(t.thread !== undefined ? { thread: t.thread } : {}),
+        interventions: t.interventions.length,
         dispatches: t.dispatches.map((d) => ({
           conversation: d.conversationId.slice(-8),
           state: d.outcome ?? 'in-flight',
@@ -501,6 +641,7 @@ export class TicketTable {
       const ticket = parseTicket(raw, table.now());
       if (table.tickets.has(ticket.ticketId)) throw new Error('任务账反序列化失败：重复主键 ' + ticket.ticketId);
       table.tickets.set(ticket.ticketId, ticket);
+      for (const origin of ticket.origin) table.originIndex.add(origin);
       for (const dispatch of ticket.dispatches) {
         if (dispatch.runId !== undefined && table.inFlight(ticket, dispatch)) {
           table.runIndex.set(runKey(dispatch.conversationId, dispatch.runId), { ticket, dispatch });
@@ -521,6 +662,7 @@ export class TicketTable {
       decision,
       dispatches: [],
       blockers: [],
+      interventions: [],
       createdAt: at,
     };
     this.tickets.set(ticket.ticketId, ticket);
@@ -574,10 +716,12 @@ export class TicketTable {
     outcome: DispatchOutcome,
     finish?: RunFinish,
     reason?: string,
+    usage?: TicketUsage,
   ): DispatchSettled {
     dispatch.outcome = outcome;
     if (finish !== undefined) dispatch.finish = finish;
     if (reason !== undefined) dispatch.reason = reason;
+    if (usage !== undefined) dispatch.usage = { ...usage };
     ticket.blockers = ticket.blockers.filter((b) => b.requestId !== dispatch.requestId);
     if (dispatch.runId !== undefined) this.runIndex.delete(runKey(dispatch.conversationId, dispatch.runId));
     this.settleStatus(ticket, this.now());
@@ -649,7 +793,42 @@ function parseDispatch(raw: unknown, id: string): TicketDispatch {
   if (d.outcome !== undefined) dispatch.outcome = enumOf<DispatchOutcome>(d.outcome, OUTCOME_SET, '未知 outcome', id);
   const reason = str(d.reason);
   if (reason !== undefined) dispatch.reason = reason;
+  if (d.usage !== undefined) dispatch.usage = parseUsage(d.usage, id);
   return dispatch;
+}
+
+/** run-end 行 usage（LoopRunUsage 累加轨）→ 票面投影；形状不对（非对象 / 计数非有限数）→ undefined（不计，不猜） */
+export function usageOf(raw: unknown): TicketUsage | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const u = raw as Record<string, unknown>;
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  if (!num(u.promptAccumulated) || !num(u.completion) || !num(u.steps)) return undefined;
+  return {
+    promptAccumulated: u.promptAccumulated,
+    completion: u.completion,
+    ...(num(u.totalAccumulated) ? { totalAccumulated: u.totalAccumulated } : {}),
+    steps: u.steps,
+  };
+}
+
+function parseUsage(raw: unknown, id: string): TicketUsage {
+  if (raw === null || typeof raw !== 'object') bad('usage 非对象', id);
+  const u = usageOf(raw);
+  if (u === undefined) bad('usage 形状不对', id);
+  return u!;
+}
+
+function parseIntervention(raw: unknown, id: string): TicketIntervention {
+  const i = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : bad('介入记录非对象', id);
+  if (i.level !== 'nudge' && i.level !== 'escalate' && i.level !== 'stop') bad('未知介入级别 ' + String(i.level), id);
+  if (i.kind !== 'loop' && i.kind !== 'stall' && i.kind !== 'budget') bad('未知介入种类 ' + String(i.kind), id);
+  return {
+    level: i.level,
+    kind: i.kind,
+    round: typeof i.round === 'number' ? i.round : bad('介入记录缺 round', id),
+    at: typeof i.at === 'number' ? i.at : bad('介入记录缺 at', id),
+    detail: str(i.detail) ?? bad('介入记录缺 detail', id),
+  };
 }
 
 function parseBlocker(raw: unknown, id: string): TicketBlocker {
@@ -679,8 +858,13 @@ function parseTicket(raw: unknown, now: number): Ticket {
       .map((d) => parseDispatch(d, id)),
     blockers: (Array.isArray(r.blockers) ? r.blockers : bad('blockers 非数组', id))
       .map((b) => parseBlocker(b, id)),
+    // cr-1603：介入记录可选（存量盘面无此键 = 从未介入）
+    interventions: Array.isArray(r.interventions) ? r.interventions.map((i) => parseIntervention(i, id)) : [],
     createdAt: typeof r.createdAt === 'number' ? r.createdAt : now,
   };
   if (typeof r.endedAt === 'number') ticket.endedAt = r.endedAt;
+  // cr-1602：线程键可选（存量盘面无此键）
+  const thread = str(r.thread);
+  if (thread !== undefined) ticket.thread = thread;
   return ticket;
 }
