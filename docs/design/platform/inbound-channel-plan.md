@@ -533,7 +533,7 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 | receptionTimeoutMs / pendingTimeoutMs | 判定 run 超时 / 分派任务过期（取代原 runTimeoutMs 桥接同步模型）；行内定时器驱动 |
 | maxRepliesPerPending | 单 pending 内 reply 工具次数上限（防刷屏） |
 | ticketLedger.enabled | 任务账开关（缺省 true）；false = 不记账、判定输入退化为仅配对表，IM 链路不变（§4.3） |
-| custody | 任务看护（cr-1603，tickets-plan §3.5）：`enabled`（缺省 true）/ `loopRepeats`（缺省 3）/ `budgetTokens`（票跨轮累计，缺省 200 万）/ `stallMs`（在飞无账本写入，缺省 10 分钟）；数值 0 = 关该检测 |
+| custody | 任务看护（cr-1603，tickets-plan §3.5）：`enabled`（缺省 true）/ `loopRepeats`（缺省 3）/ `budgetTokens`（票跨轮累计观测阈值，**缺省 0 = 不限**——cr-1608：缺省不判越线不介入，显式正值也只登记 + 日志，不投信不终止）/ `stallMs`（在飞无账本写入，缺省 10 分钟）；数值 0 = 关该检测 |
 | credentialsRef | 凭据一律走凭据服务，不落明文（相对桥接读 push.json 的实质改进） |
 | route.defaultTarget | 缺省路由（判定可推翻——缺省非规则） |
 | route.allowedTargets | 目标白名单："*" = 全量会话；清单形态 = 显式列举 |

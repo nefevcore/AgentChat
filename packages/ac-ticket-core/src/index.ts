@@ -492,7 +492,8 @@ export class TicketTable {
   /**
    * 看护介入登记（cr-1603 B4，计划档 §3.5 介入三级）：append-only 落一条，level 由本轮此前介入
    * 次数派生——第 1 次 nudge 执行会话、第 2 次 escalate 判定会话、第 3 次起 stop（cancel 转移）；
-   * 预算越线没有可 nudge 的活跃 run，恒 escalate（去重由调用方按轮判）。未知票 → null。
+   * 预算记录恒 escalate 且不占阶梯（cr-1608 起只作观测记录，不派生任何介入动作；去重由调用方按轮判）。
+   * 未知票 → null。
    */
   recordIntervention(ticketId: string, kind: CustodyKind, detail: string): TicketIntervention | null {
     const ticket = this.tickets.get(ticketId);

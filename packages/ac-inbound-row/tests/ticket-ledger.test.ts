@@ -1393,41 +1393,49 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('预算：派活收束带 usage → 落条目；票跨轮累计越线 → escalate 判定会话（每轮一次、不占阶梯）；对账补结算同样计', async () => {
+  it('预算（cr-1608）：缺省不限——用量再大也不判越线不介入；显式阈值只登记越线（不投信、不终止）；用量记账照旧', async () => {
+    // 缺省（未配置 budgetTokens）→ 0 = 不限：累计用量超旧缺省 200 万也零记录、零信封
+    const d = await boot();
+    try {
+      const { a } = await seedInFlight(d);
+      runSettled(d, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 1, completion: 300_000, promptAccumulated: 2_500_000, steps: 900 } });
+      await sleep(40);
+      expect(d.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2_800_000); // 记账照旧
+      expect(ticketOf(a.ticketId!).interventions).toEqual([]); // 不限 → 不判越线
+      expect(custodyLetters(d)).toEqual([]);
+    } finally { await d.dispose(); }
+    // 显式阈值：越线只落一条观测记录 + 日志，绝不投判定会话 / 终止 run
     const h = await boot({ custody: { budgetTokens: 1000 } });
     try {
       const { a, inId } = await seedInFlight(h);
       runSettled(h, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 10, completion: 300, promptAccumulated: 700, steps: 4 } });
       await sleep(40);
       expect(dispatchOf(ticketOf(a.ticketId!), a.requestId).usage).toEqual({ promptAccumulated: 700, completion: 300, steps: 4 });
-      expect(custodyLetters(h)).toEqual([]); // 1000 ≤ 1000 未越线
-      // 续投开新轮：再收束 500 → 累计 1500 > 1000 → escalate
+      expect(ticketOf(a.ticketId!).interventions).toEqual([]); // 1000 ≤ 1000 未越线
+      // 续投开新轮：再收束 500 → 累计 1500 > 1000 → 只登记
       const b = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v2', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
       runStarted(h, a.conversationId, 'run-2', { inboundRequestId: b.requestId, ticketId: a.ticketId });
       runSettled(h, a.conversationId, 'run-2', 'stop', 'v2', { usage: { prompt: 1, completion: 200, promptAccumulated: 300, totalAccumulated: 500, steps: 2 } });
       await sleep(40);
-      expect(custodyLetters(h)).toHaveLength(1);
-      const letter = custodyLetters(h)[0];
-      expect(letter.to).toBe('admin');
-      expect(letter.text).toContain('（修 bug）预算越线——累计用量 1500 tokens 超预算 1000（跨轮累计）');
-      expect(letter.text).toContain('- 累计用量 1500 tokens，预算 1000（跨轮累计）——续投请权衡');
-      expect(letter.text).not.toContain('再介入一次将撤回');
-      expect(ticketOf(a.ticketId!).interventions).toEqual([expect.objectContaining({ level: 'escalate', kind: 'budget', round: 2 })]);
-      // 第 3 轮扇出两条：d 帧结算（越线 → 本轮第一封）；c 的帧丢了、账本有 run-end usage → 对账补结算计用量，同轮不重复提醒
+      expect(custodyLetters(h)).toEqual([]); // 关键：越线不再投判定会话（不 steer）
+      expect(ticketOf(a.ticketId!).status).not.toBe('cancelled'); // 不终止 run / 不 cancel（本票可正常收束为 done）
+      expect(ticketOf(a.ticketId!).interventions).toEqual([
+        expect.objectContaining({ level: 'escalate', kind: 'budget', round: 2, detail: '累计用量 1500 tokens 超阈值 1000（跨轮累计，仅观测）' }),
+      ]);
+      // 第 3 轮扇出两条：d 帧结算（越线 → 本轮第一条观测记录）；c 的帧丢了、账本有 run-end usage → 对账补结算计用量，同轮不重复记录
       const c = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v3', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
-      const d = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v4', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
+      const dd = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v4', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
       runStarted(h, a.conversationId, 'run-3', { inboundRequestId: c.requestId, ticketId: a.ticketId });
-      runStarted(h, a.conversationId, 'run-4', { inboundRequestId: d.requestId, ticketId: a.ticketId });
+      runStarted(h, a.conversationId, 'run-4', { inboundRequestId: dd.requestId, ticketId: a.ticketId });
       writeLedger(a.conversationId, [{ type: 'run-end', run: 'run-3', finish: 'completed', usage: { prompt: 1, completion: 100, promptAccumulated: 400, steps: 3 } }]);
-      expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(1500); // 帧未到，未计
+      expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(1500); // run-3 帧未到，不计其账本 usage
       runSettled(h, a.conversationId, 'run-4', 'stop', 'v4', { usage: { prompt: 1, completion: 100, promptAccumulated: 500, steps: 2 } });
       await sleep(40);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2100);
-      expect(custodyLetters(h)).toHaveLength(2);
       expect(h.svc['tickets']!.reconcile(h.svc['runEndReader']()).map((s) => s.requestId)).toEqual([c.requestId]);
       await sleep(40);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2600);
-      expect(custodyLetters(h)).toHaveLength(2); // 第 3 轮已提醒过
+      expect(custodyLetters(h)).toEqual([]); // 全程零看护信
       expect(ticketOf(a.ticketId!).interventions.map((i) => [i.kind, i.round])).toEqual([['budget', 2], ['budget', 3]]);
     } finally { await h.dispose(); }
   });
@@ -1513,7 +1521,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
 
   it('单检测关闭：loopRepeats=0 只关循环（停滞照扫）；配置归一（非法回缺省、0 = 关、未配置 = 全缺省）', async () => {
     expect(normalizeCustody(undefined)).toEqual(DEFAULT_CUSTODY);
-    expect(normalizeCustody({ loopRepeats: -3, budgetTokens: 'x', stallMs: 1200.7, enabled: 'no' })).toEqual({ enabled: true, loopRepeats: 0, budgetTokens: 2_000_000, stallMs: 1200 });
+    expect(normalizeCustody({ loopRepeats: -3, budgetTokens: 'x', stallMs: 1200.7, enabled: 'no' })).toEqual({ enabled: true, loopRepeats: 0, budgetTokens: 0, stallMs: 1200 });
     const cfg = parseInboundConfig({ channels: [{ ...CHANNEL, id: 'qq', custody: { budgetTokens: 0 } }] }).channels[0];
     expect(cfg.custody).toEqual({ enabled: true, loopRepeats: 3, budgetTokens: 0, stallMs: 600_000 });
     expect(parseInboundConfig({ channels: [{ ...CHANNEL, id: 'qq' }] }).channels[0].custody).toBeUndefined();

@@ -24,6 +24,8 @@
 //   B6 线程键（cr-1602）：同线程键的后续事件直通所属票（threadPassthrough，与 dispatch 同一事务尾）；
 //   B4 看护（cr-1603，custody.ts 纯逻辑）：循环 / 预算走帧面、停滞走定时扫（先 reconcile 再介入），
 //   介入三级 nudge → escalate → stop（记录 append-only 落票面）。
+//   cr-1608：预算缺省不限——只观测不介入（任务中断成本 > 超量 token 成本）；显式阈值也只登记
+//   越线 + 日志，绝不 steer / 投判定会话 / 终止 run；用量记账照旧。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -1302,7 +1304,7 @@ export class InboundService extends Service {
       // 各写各的；结算产物供下方结束通知带任务账（配对表未命中时它就是通知的路由依据）
       const ticketSettled = this.ticketRunSettled(a.conversationId, a.run, typeof a.finish === 'string' ? a.finish : '', usageOf(a.usage));
       this.loops.forget(runKeyOf(a.conversationId, a.run)); // 看护：run 收束即释放循环计数
-      // 预算对账推到本帧的同步处理之后（配对条目已落终态——升级信的回程锚取得到）
+      // 预算观测推到本帧的同步处理之后（cr-1608：缺省不限；仅显式阈值下降级记一条越线，不投信）
       if (ticketSettled !== null) queueMicrotask(() => this.custodyBudget(ticketSettled));
       const rawText = typeof a.text === 'string' ? a.text : '';
       // cr-1422：run 异常收束（finish=error/interrupted/max-steps）且无正文时，
@@ -2848,7 +2850,12 @@ export class InboundService extends Service {
     }
   }
 
-  /** 看护·预算（事件路径：派活收束触发对账）：用量随结算落条目，票跨轮累计越线 → escalate，每轮一次 */
+  /**
+   * 看护·预算（事件路径：派活收束触发观测，cr-1608 起**不介入**）：用量随结算落条目
+   * （记账与闸无关）；票跨轮累计超阈值时只登记一条介入记录 + 日志，每轮一次。
+   * 缺省 `budgetTokens = 0` = 不限预算——不判越线、不记录、不投信。
+   * 显式阈值同样不 steer / 不投判定会话 / 不终止 run（中断成本 > 超量 token 成本）。
+   */
   private custodyBudget(settled: DispatchSettled): void {
     const tickets = this.tickets;
     const ticket = tickets?.get(settled.ticketId);
@@ -2858,15 +2865,16 @@ export class InboundService extends Service {
     if (ticket.interventions.some((i) => i.kind === 'budget' && i.round === ticket.round)) return;
     const used = tickets.ticketUsage(ticket.ticketId);
     if (used <= cfg.budgetTokens) return;
-    const dispatch = ticket.dispatches.find((d) => d.requestId === settled.requestId);
-    void this.custodyIntervene(ticket.ticketId, 'budget', '累计用量 ' + used + ' tokens 超预算 ' + cfg.budgetTokens + '（跨轮累计）',
-      { conversationId: dispatch?.conversationId ?? '', runId: dispatch?.runId, requestId: settled.requestId });
+    tickets.recordIntervention(ticket.ticketId, 'budget', '累计用量 ' + used + ' tokens 超阈值 ' + cfg.budgetTokens + '（跨轮累计，仅观测）');
+    this.persistTickets();
+    this.ctx.logger.info('[inbound] 预算观测：票 ' + ticket.ticketId + ' 累计用量 ' + used + ' tokens 超阈值 ' + cfg.budgetTokens + '（只记录，不介入）');
   }
 
   /**
-   * 看护介入（§3.5 介入三级，按票本轮阶梯——预算不占阶梯、恒 escalate）：登记（append-only）后按级别
-   * 落动作——nudge 投执行会话（事件信）/ escalate 投判定会话 / stop 转移 cancel（ticketStop：两账
-   * cancelled + 活壳 interrupt）。全部介入走信封，不操纵任何 Agent 的内部状态（P4）。
+   * 看护介入（§3.5 介入三级，按票本轮阶梯）：登记（append-only）后按级别落动作——nudge 投执行
+   * 会话（事件信）/ escalate 投判定会话 / stop 转移 cancel（ticketStop：两账 cancelled + 活壳
+   * interrupt）。全部介入走信封，不操纵任何 Agent 的内部状态（P4）。
+   * cr-1608 起预算不走本路径（只观测不介入；循环 / 停滞照旧）。
    */
   private async custodyIntervene(ticketId: string, kind: CustodyKind, detail: string, target: { conversationId: string; runId?: string; requestId: string }): Promise<void> {
     const tickets = this.tickets;
@@ -2925,13 +2933,10 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] 看护升级信无回程锚，不投：票 ' + ticket.ticketId + '（配对条目已裁剪 / 在飞 / 通知在飞）');
       return;
     }
-    const cfg = this.custodyOf(ticket.scope.channel);
     const lines = [
       '【任务看护】需要你注意：票 ' + ticket.ticketId + '（' + ticket.decision + '）' + CUSTODY_KIND_WORD[record.kind] + '——' + record.detail,
       '- 派活：' + target.requestId + ' · 会话 ' + target.conversationId + (target.runId !== undefined ? ' · run ' + target.runId : '') + ' · 第 ' + ticket.round + ' 轮',
-      record.kind === 'budget'
-        ? '- 累计用量 ' + (this.tickets?.ticketUsage(ticket.ticketId) ?? 0) + ' tokens，预算 ' + cfg.budgetTokens + '（跨轮累计）——续投请权衡；需终止 → reply 告知用户并停止续投'
-        : '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；再介入一次将撤回该任务（stop）',
+      '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；再介入一次将撤回该任务（stop）',
     ];
     try {
       await this.po.dispatch(makeEventEnvelope({

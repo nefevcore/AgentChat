@@ -4,6 +4,10 @@
 // 看护是任务账旁的策略模块（inbound 行内，已订阅帧面），不是另一个行：循环 / 预算走事件，
 // 停滞走定时扫——无事件是停滞的症状，纯事件驱动对停滞失明。本文件只放零 IO 的判据与配置
 // 归一；订阅点、定时扫、介入动作（信封 / stop）在 service.ts。
+//
+// cr-1608 2026-12-05：预算缺省不限（budgetTokens = 0）——任务中断成本 > 超量 token 成本，
+// 缺省不判越线、不介入、不投信；用量记账照旧（票累计是统计基础）。显式配置正预算时阈值
+// 仍生效，但只登记越线 + 日志，绝不 steer / 投判定会话 / 终止 run。
 // ============================================================
 import { createHash } from 'node:crypto';
 
@@ -12,16 +16,19 @@ export interface CustodyConfig {
   enabled: boolean;
   /** 循环判据：同一错误在窗口内重复 / 同一步骤连续重复达此次数 → 一次检测；0 = 关 */
   loopRepeats: number;
-  /** 预算判据：票跨轮累计 token 超此值 → escalate 判定会话（每轮一次）；0 = 关 */
+  /** 预算观测阈值：票跨轮累计 token 超此值 → 只登记 + 日志（每轮一次，不介入）；0 = 不限（缺省） */
   budgetTokens: number;
   /** 停滞判据：在飞已绑派活超过此时长无账本写入 → 嫌疑（先 reconcile 再介入）；0 = 关 */
   stallMs: number;
 }
 
-/** 缺省：循环 3 次 / 预算 200 万 token（跨轮）/ 停滞 10 分钟（须短于 pendingTimeoutMs 缺省 30 分钟才抢在超时前介入） */
-export const DEFAULT_CUSTODY: CustodyConfig = { enabled: true, loopRepeats: 3, budgetTokens: 2_000_000, stallMs: 600_000 };
+/**
+ * 缺省：循环 3 次 / **预算不限（0）** / 停滞 10 分钟（须短于 pendingTimeoutMs 缺省 30 分钟才抢在超时前介入）。
+ * 预算缺省 0 是 cr-1608 的裁决：宁烧过量 token 不中断任务；用量记账不受影响。
+ */
+export const DEFAULT_CUSTODY: CustodyConfig = { enabled: true, loopRepeats: 3, budgetTokens: 0, stallMs: 600_000 };
 
-/** 配置归一：缺失 / 非法项回缺省；数值项取非负整数，0 = 关闭该检测 */
+/** 配置归一：缺失 / 非法项回缺省；数值项取非负整数，0 = 关闭该检测（预算 = 不限） */
 export function normalizeCustody(raw: unknown): CustodyConfig {
   const c = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const count = (v: unknown, dflt: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : dflt);
