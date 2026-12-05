@@ -1,6 +1,6 @@
 {
- "scannedHead": "78b47d0347fe180042f064925cbca26825e19440",
- "generatedAt": "2026-12-05T09:52:18.491Z",
+ "scannedHead": "df47e2bd929af1b0a8686be6f207b4169d71cae3",
+ "generatedAt": "2026-12-05T09:54:18.669Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8475,6 +8475,11 @@
     "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
     "date": "2026-12-03",
     "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
+   },
+   {
+    "sha": "df47e2bd929af1b0a8686be6f207b4169d71cae3",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1606）"
    }
   ],
   "1544": [
@@ -8982,6 +8987,11 @@
     "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
     "date": "2026-12-05",
     "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   },
+   {
+    "sha": "df47e2bd929af1b0a8686be6f207b4169d71cae3",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1606）"
    }
   ],
   "1597": [
@@ -9086,6 +9096,23 @@
     "sha": "aa4d235612b45a652acdb4672df2a5a96860776a",
     "date": "2026-12-05",
     "subject": "feat(webui,inbound): cr-1605 任务账 B5——注意力面板前端行 ac-client-ui-tickets"
+   },
+   {
+    "sha": "3b4ca87615657db724c964ce3353c24cfccdb71f",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1605）"
+   }
+  ],
+  "1606": [
+   {
+    "sha": "df47e2bd929af1b0a8686be6f207b4169d71cae3",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1606）"
+   },
+   {
+    "sha": "7366655257c6cdc9731cb4ef4b603af6773c0bff",
+    "date": "2026-12-05",
+    "subject": "test(shell,host-webui): cr-1606 任务账 G7——执行面边界补测试（worker runMeta 不含 inboundRequestId）"
    }
   ]
  }
