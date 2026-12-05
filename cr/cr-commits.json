@@ -1,6 +1,6 @@
 {
- "scannedHead": "91f3ea2327e975bd4e5bf29d9f9b535ca7d5331f",
- "generatedAt": "2026-12-05T03:58:15.450Z",
+ "scannedHead": "d8a0195e7796b99f635da1a54eec44430751273f",
+ "generatedAt": "2026-12-05T04:32:58.632Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9011,6 +9011,23 @@
     "sha": "e1f897563eb077e134d760fae4a4673b023a2c7c",
     "date": "2026-12-05",
     "subject": "feat(inbound): cr-1598 任务账 B0——ac-ticket-core 纯库（Ticket / TicketTable：register 铸新·续投 / observe / run-started 绑定 / run-settled 结算 / interaction 归属 / reconcile 补结局 / settle / cancel、五态结算单点、forScope 投影、chainPending 派生、toJSON·fromJSON；零 cordis 依赖，51 用例）"
+   },
+   {
+    "sha": "0020bf7baf76311b720e19df1706986d3a885182",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1598）"
+   }
+  ],
+  "1599": [
+   {
+    "sha": "d8a0195e7796b99f635da1a54eec44430751273f",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1599）"
+   },
+   {
+    "sha": "89c3adb87bb4c9f2903068213bfeca2821dbb323",
+    "date": "2026-12-05",
+    "subject": "feat(inbound): cr-1599 任务账 B1——inbound 行装配账：TicketTable 持有 + meta/inbound-tickets.json 持久化（tmp+rename，坏文件=空表+告警）+ ticketLedger.enabled 开关（任一运行通道要账即载入，全关即卸载）+ 帧/interaction 既有订阅点分流·只观察（run-started 绑 run / run-settled 结算 / 等人 blocker 出账认 replied∪closed）+ inbound/tickets RPC（list 等人置顶 / stop 账面撤回 / retry 投判定会话重试信）+ 启动 reconcile（回读会话账本 run-end 行）；派活路径零改动（dispatch/receptionText/onInbound 逐字节一致），18+2 用例"
    }
   ]
  }
