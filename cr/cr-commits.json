@@ -1,6 +1,6 @@
 {
- "scannedHead": "6daa613d02e333f7a01c5828102ab67075c22a99",
- "generatedAt": "2026-12-05T05:12:49.421Z",
+ "scannedHead": "78b47d0347fe180042f064925cbca26825e19440",
+ "generatedAt": "2026-12-05T09:52:18.491Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3649,6 +3649,11 @@
   ],
   "696": [
    {
+    "sha": "c054cc4ff4cd1c7089d9abf156e9202c9a8562dd",
+    "date": "2026-12-04",
+    "subject": "fix(llm,webui): cr-1580 视觉能力元数据链断点——llm/probe-vision 补注册（cr-696 旧树退役丢失的死链：新发现模型不再自动标视觉 → 附件在适配层被 fail-closed 剥离）+ llm/models 发现回写合并保留 vision/hidden/manual + probeVision 鉴权头走 authHeaders 单源"
+   },
+   {
     "sha": "08034c9df94b26bbafde76e56219e33cb08759de",
     "date": "2026-11-10",
     "subject": "fix(jobs): cr-992 job 完成通知回投链路随迁补齐——ac-jobs 行内 wakeup 模块（job/settled → conversation.deliver）：digest 5s 窗口聚合 / killedBy=owner 且非 failed 跳过 / sub owner 无会话键跳过；旧 ac-job-wakeup cr-696 退役时随迁未落，注释四处漂移订正 + tool-catalog 快照重生成"
@@ -3667,11 +3672,6 @@
     "sha": "f2d89cd245887881d71a6ac15a4c8cd590750512",
     "date": "2026-10-25",
     "subject": "refactor(cutover): cr-696 ◐c 旧树退役批——ac-client-ui-* 31 包迁出 preview/packages + A 类 24 包删除 + 类型墓碑 + cordis.yml/ac-app 退役"
-   },
-   {
-    "sha": "c054cc4ff4cd1c7089d9abf156e9202c9a8562dd",
-    "date": "2026-12-04",
-    "subject": "fix(llm,webui): cr-1580 视觉能力元数据链断点——llm/probe-vision 补注册（cr-696 旧树退役丢失的死链：新发现模型不再自动标视觉 → 附件在适配层被 fail-closed 剥离）+ llm/models 发现回写合并保留 vision/hidden/manual + probeVision 鉴权头走 authHeaders 单源"
    }
   ],
   "697": [
@@ -3798,14 +3798,14 @@
   ],
   "712": [
    {
-    "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
-    "date": "2026-12-03",
-    "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
-   },
-   {
     "sha": "baa637a0cbe032b2e5a93b48b790dedf36f405c8",
     "date": "2026-12-04",
     "subject": "fix(conversation,subagent): cr-1576 同壳任务完成回执断链——sender=自身致 replyTargetOf 自回环返 null，postReply 永不调用、completion 标记永不上信，发起会话零回执（completed/error 皆然）"
+   },
+   {
+    "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
+    "date": "2026-12-03",
+    "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
    }
   ],
   "726": [
@@ -4122,14 +4122,14 @@
   ],
   "946": [
    {
-    "sha": "7fddca6d78d2edf3cced6e52813430103ca45828",
-    "date": "2026-11-08",
-    "subject": "fix(conversation): cr-946 会话投影顺序修复——机制行轮边界 / 跨 run 拆轮 / 相位序落盘 / seq 单写者"
-   },
-   {
     "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   },
+   {
+    "sha": "7fddca6d78d2edf3cced6e52813430103ca45828",
+    "date": "2026-11-08",
+    "subject": "fix(conversation): cr-946 会话投影顺序修复——机制行轮边界 / 跨 run 拆轮 / 相位序落盘 / seq 单写者"
    }
   ],
   "947": [
@@ -4682,11 +4682,6 @@
   ],
   "1038": [
    {
-    "sha": "b45eef7618d1de6af7630d26d7f34d0ca6a800c5",
-    "date": "2026-11-12",
-    "subject": "docs(platform): cr-1038 super-agent 大计划成文——对标 OpenAI Dots 与 DeepSeek dsh/dsh-superagent-prototype 的差距研究收敛为八线分批路线（P0 底稿固化 sandbox/research 两份入库解 gap-backlog §五.8 挂账 → P1 按 source 降档安全前置〔gap-backlog §A.1，seam 现成〕 → P2 compaction 会话压缩硬前提〔ac-compaction-core + epoch 语义〕 → P3-P6 cr-835 域层 B1-B4 既定序 → P7 体验线 E1 渐进披露/E2 PTY 持久 shell/E3 plan mode）；§二底座已覆盖八项勿重复建设（Worker 层/异步全双工/KV-cache 纪律/事件溯源账本/审批链路等）；§四 Dots 差异五项标有意取舍，Spaces 形态共享产物空间为唯一真空白进开放裁决；批次表按 cr-1026 两层验收（测试标准过程门 + 验证目标目的态）；不动底层（信封路由/状态机/编排零改动）；cr check 六锁全绿"
-   },
-   {
     "sha": "c1ba734ddda40b7f11c1927c72689a4d67ec00a7",
     "date": "2026-12-05",
     "subject": "chore(cr): 台账攒批 (cr-1592~1596 + cr-1038 drop)"
@@ -4695,6 +4690,11 @@
     "sha": "8d1d4e6efcc530b165146e653f09aa0fa85b5c50",
     "date": "2026-12-05",
     "subject": "docs(design): superagent 任务账归 reception——五批重写 + 会话链契约 (cr-1592~1596)"
+   },
+   {
+    "sha": "b45eef7618d1de6af7630d26d7f34d0ca6a800c5",
+    "date": "2026-11-12",
+    "subject": "docs(platform): cr-1038 super-agent 大计划成文——对标 OpenAI Dots 与 DeepSeek dsh/dsh-superagent-prototype 的差距研究收敛为八线分批路线（P0 底稿固化 sandbox/research 两份入库解 gap-backlog §五.8 挂账 → P1 按 source 降档安全前置〔gap-backlog §A.1，seam 现成〕 → P2 compaction 会话压缩硬前提〔ac-compaction-core + epoch 语义〕 → P3-P6 cr-835 域层 B1-B4 既定序 → P7 体验线 E1 渐进披露/E2 PTY 持久 shell/E3 plan mode）；§二底座已覆盖八项勿重复建设（Worker 层/异步全双工/KV-cache 纪律/事件溯源账本/审批链路等）；§四 Dots 差异五项标有意取舍，Spaces 形态共享产物空间为唯一真空白进开放裁决；批次表按 cr-1026 两层验收（测试标准过程门 + 验证目标目的态）；不动底层（信封路由/状态机/编排零改动）；cr check 六锁全绿"
    }
   ],
   "1039": [
@@ -5365,14 +5365,14 @@
   ],
   "1132": [
    {
-    "sha": "31d1f72ba24e62a247a47c6972b04a72c4a24664",
-    "date": "2026-11-16",
-    "subject": "fix(session): cr-1132/1133/1134 注入卡挂靠结构修复 + viewer 镜像域归一 + user 域正主回迁 →cr-1131"
-   },
-   {
     "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   },
+   {
+    "sha": "31d1f72ba24e62a247a47c6972b04a72c4a24664",
+    "date": "2026-11-16",
+    "subject": "fix(session): cr-1132/1133/1134 注入卡挂靠结构修复 + viewer 镜像域归一 + user 域正主回迁 →cr-1131"
    }
   ],
   "1134": [
@@ -6193,6 +6193,11 @@
   ],
   "1202": [
    {
+    "sha": "80b90861379aa6c8366751ea11b089bf5271ad28",
+    "date": "2026-12-03",
+    "subject": "refactor(settings): cr-1561 设置分层解析单源——ac-agents-core settings-layers（pickLayered / settingLayers）收口「会话→Agent→全局→缺省」手写链"
+   },
+   {
     "sha": "2a60431b3dfe621ea0e81892b0389a11477b4b32",
     "date": "2026-11-22",
     "subject": "fix(host-rows): cr-1203 workspace-files 全局设置层死键清理——agents.settings → settings（与 cr-1202 同款漂移，security.workdir 全局层语义补通）"
@@ -6201,23 +6206,18 @@
     "sha": "9708ed7562c787cfd5da9d6f56c1339309912338",
     "date": "2026-11-22",
     "subject": "fix(host-rows): cr-1202 timers-row 全局设置层死键修复——agents.settings → settings（与 ac-agents settingsOf 主线同键）：时区落 config.json settings.timers.timezone 的宿主消费链补通（cr-1053 词汇 + cr-1199 写面已就绪，本 CR 修唯一断点）"
-   },
-   {
-    "sha": "80b90861379aa6c8366751ea11b089bf5271ad28",
-    "date": "2026-12-03",
-    "subject": "refactor(settings): cr-1561 设置分层解析单源——ac-agents-core settings-layers（pickLayered / settingLayers）收口「会话→Agent→全局→缺省」手写链"
    }
   ],
   "1203": [
    {
-    "sha": "2a60431b3dfe621ea0e81892b0389a11477b4b32",
-    "date": "2026-11-22",
-    "subject": "fix(host-rows): cr-1203 workspace-files 全局设置层死键清理——agents.settings → settings（与 cr-1202 同款漂移，security.workdir 全局层语义补通）"
-   },
-   {
     "sha": "80b90861379aa6c8366751ea11b089bf5271ad28",
     "date": "2026-12-03",
     "subject": "refactor(settings): cr-1561 设置分层解析单源——ac-agents-core settings-layers（pickLayered / settingLayers）收口「会话→Agent→全局→缺省」手写链"
+   },
+   {
+    "sha": "2a60431b3dfe621ea0e81892b0389a11477b4b32",
+    "date": "2026-11-22",
+    "subject": "fix(host-rows): cr-1203 workspace-files 全局设置层死键清理——agents.settings → settings（与 cr-1202 同款漂移，security.workdir 全局层语义补通）"
    }
   ],
   "1204": [
@@ -7121,14 +7121,14 @@
   ],
   "1339": [
    {
-    "sha": "1a5133dd982d9426f0d88941cb026568684efc10",
-    "date": "2026-11-27",
-    "subject": "fix(webui): cr-1339 语境路由前端/直播未读轴归一——message-received 帧带会话键 + single 桶未读不再误记对桶轴"
-   },
-   {
     "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
     "date": "2026-12-03",
     "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
+   },
+   {
+    "sha": "1a5133dd982d9426f0d88941cb026568684efc10",
+    "date": "2026-11-27",
+    "subject": "fix(webui): cr-1339 语境路由前端/直播未读轴归一——message-received 帧带会话键 + single 桶未读不再误记对桶轴"
    }
   ],
   "1340": [
@@ -7215,14 +7215,14 @@
   ],
   "1396": [
    {
-    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
-    "date": "2026-11-28",
-    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
-   },
-   {
     "sha": "baa637a0cbe032b2e5a93b48b790dedf36f405c8",
     "date": "2026-12-04",
     "subject": "fix(conversation,subagent): cr-1576 同壳任务完成回执断链——sender=自身致 replyTargetOf 自回环返 null，postReply 永不调用、completion 标记永不上信，发起会话零回执（completed/error 皆然）"
+   },
+   {
+    "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
+    "date": "2026-11-28",
+    "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
    }
   ],
   "1398": [
@@ -7515,6 +7515,11 @@
   ],
   "1455": [
    {
+    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
+    "date": "2026-12-03",
+    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
+   },
+   {
     "sha": "f213183eb5babee808c14794ef1dbf164c6d420b",
     "date": "2026-11-29",
     "subject": "fix(inbound): cr-1456 合并缓冲持久性——cr-1455 的 1.2s 内存窗口在强杀/断电时丢消息（自制新风险）：① 正文先落盘 meta/inbound-buffer.json（同步原子写）再登记配对；② 投递成功才出盘（此前先出盘再投，优雅退出时异步 dispatch 未完成则消息既不在盘也未投出）；③ 启动期 recoverBuffers 重投，去重判据=超龄/已终结/已绑 run 丢弃、配对缺席补登记；④ 恢复投递 0 延迟 + 正文标注「崩溃恢复补投」；⑤ SIGKILL 真机实验（experiments/cr1456：强杀进程 → 重启后 1 次合并投递、3 条正文齐、requestId 无重复、盘清空）+ 4 条回归锁；文档 §9.6 持久性边界与退出路径矩阵 + 用户裁决记录"
@@ -7523,11 +7528,6 @@
     "sha": "841b5af986123360d1c4615afe45ce50cd5c764d",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1455 合并投递（防连发冲垮判定会话）——同用户 1.2s 窗内多条合并为一次判定投递：合并只在投递面（每条仍独立登记配对表/通信账/幂等键，requestId 与逐条时间戳全保留），上限 5 条超出 0ms 转下一批，通道停止/重载 flush 缓冲不吞消息，userIsolation 按 openid 分桶不跨用户合并；配套 run-started 批量绑定（meta.inboundRequestIds）+ settleRun 批次收口（batchClosed，防余条挂到超时）；正文给合并判定须知（同话题合并/异话题分派/闲聊合并回复/逐条判重）；config mergeWindowMs·mergeMax（0=关闭）；+7 用例（合并/上限转批/窗口外不合并/须知在场/跨用户不合并/批次收口/单条无 batchClosed）"
-   },
-   {
-    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
-    "date": "2026-12-03",
-    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
    }
   ],
   "1456": [
@@ -8311,6 +8311,11 @@
   ],
   "1530": [
    {
+    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+    "date": "2026-12-03",
+    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
+   },
+   {
     "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
@@ -8319,11 +8324,6 @@
     "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
     "date": "2026-12-02",
     "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
-   },
-   {
-    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
-    "date": "2026-12-03",
-    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
    }
   ],
   "1531": [
@@ -8352,38 +8352,38 @@
   ],
   "1533": [
    {
-    "sha": "117f9397c629fb975914dba48df0949c26dcd195",
-    "date": "2026-12-02",
-    "subject": "fix(shell): cr-1533 inbox 恢复面定义域收敛为收信前快照——不再把本代在途标记当上代遗留重投"
-   },
-   {
     "sha": "592fcfea0fa26aa27c5aa489bbe64ac0710da0ac",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1533 + cr-commits 投影同步"
+   },
+   {
+    "sha": "117f9397c629fb975914dba48df0949c26dcd195",
+    "date": "2026-12-02",
+    "subject": "fix(shell): cr-1533 inbox 恢复面定义域收敛为收信前快照——不再把本代在途标记当上代遗留重投"
    }
   ],
   "1534": [
    {
-    "sha": "aeb1e68da691b0da57200e47cb90a732c6c59860",
-    "date": "2026-12-02",
-    "subject": "fix(session): cr-1534 用户会话判据单源化——账本头名册含 user（singles/list 分向 / 未读 uuid 轴 / 运行跟踪跳转同问），非用户 uuid 会话不再并入 viewer 面；注册表 v3 一次性重判；update/archive 重建 meta 保留登记面字段"
-   },
-   {
     "sha": "0a6590fffaacd010200addc0de5313a9aba713fa",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1534 + cr-commits 投影同步"
+   },
+   {
+    "sha": "aeb1e68da691b0da57200e47cb90a732c6c59860",
+    "date": "2026-12-02",
+    "subject": "fix(session): cr-1534 用户会话判据单源化——账本头名册含 user（singles/list 分向 / 未读 uuid 轴 / 运行跟踪跳转同问），非用户 uuid 会话不再并入 viewer 面；注册表 v3 一次性重判；update/archive 重建 meta 保留登记面字段"
    }
   ],
   "1535": [
    {
-    "sha": "b67f477dba7afcc0b7b8eae86b8645a092d0294f",
-    "date": "2026-12-02",
-    "subject": "fix(conv): cr-1535 会话事件行改容器居中+内容左对齐——时间与正文共用容器内衬左边线（主区 ≥420px 与轮次文本列齐平），插播变体内衬沿用基础行与延续轮 is-cont 同线"
-   },
-   {
     "sha": "b91710d13a4b68f79b686588f97497aef5b14b35",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1535 + cr-commits 投影同步"
+   },
+   {
+    "sha": "b67f477dba7afcc0b7b8eae86b8645a092d0294f",
+    "date": "2026-12-02",
+    "subject": "fix(conv): cr-1535 会话事件行改容器居中+内容左对齐——时间与正文共用容器内衬左边线（主区 ≥420px 与轮次文本列齐平），插播变体内衬沿用基础行与延续轮 is-cont 同线"
    }
   ],
   "1536": [
@@ -8402,14 +8402,14 @@
   ],
   "1538": [
    {
-    "sha": "dd5b3a5fbe78eabc000bb33e475bdbde5f43e035",
-    "date": "2026-12-03",
-    "subject": "fix(webui): cr-1538 弹层裁切根修——kit Tooltip 改 Teleport body + fixed 视口锚定（贴边翻转/水平夹紧/z 随宿主层/滚动跟随重定位），.ui-dd-menu 增 .right 右锚定变体并归一侧栏新建/工作区/头部更多三处手写 left:auto（AgentList 新建菜单 right:0 被配方 left:0 过约束压掉，右溢出 134px 被 overflow:hidden 裁）；hostZIndex 并源 kit float.ts（Select/DatePicker/OpenWithButton 三份收编）"
-   },
-   {
     "sha": "f351c6ada222abbb3e8fa0b661186bcdc1c05d9d",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1538~1541 + cr-commits 投影同步"
+   },
+   {
+    "sha": "dd5b3a5fbe78eabc000bb33e475bdbde5f43e035",
+    "date": "2026-12-03",
+    "subject": "fix(webui): cr-1538 弹层裁切根修——kit Tooltip 改 Teleport body + fixed 视口锚定（贴边翻转/水平夹紧/z 随宿主层/滚动跟随重定位），.ui-dd-menu 增 .right 右锚定变体并归一侧栏新建/工作区/头部更多三处手写 left:auto（AgentList 新建菜单 right:0 被配方 left:0 过约束压掉，右溢出 134px 被 overflow:hidden 裁）；hostZIndex 并源 kit float.ts（Select/DatePicker/OpenWithButton 三份收编）"
    }
   ],
   "1539": [
@@ -8435,9 +8435,14 @@
   ],
   "1542": [
    {
-    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
     "date": "2026-12-03",
-    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+   },
+   {
+    "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
+    "date": "2026-12-03",
+    "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
    },
    {
     "sha": "fe803bab64ce3ff05ab4487b0cb512c13aaed032",
@@ -8445,26 +8450,16 @@
     "subject": "chore(cr): 台账登记 cr-1542~1543 + cr-commits 投影同步"
    },
    {
-    "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
+    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
     "date": "2026-12-03",
-    "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
-   },
-   {
-    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
-    "date": "2026-12-03",
-    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
+    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
    }
   ],
   "1543": [
    {
-    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
-    "date": "2026-12-03",
-    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
-   },
-   {
-    "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
-    "date": "2026-12-03",
-    "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
+    "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
+    "date": "2026-12-04",
+    "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
    },
    {
     "sha": "b5b02f1a4f7dc84482fea747be9e11bf3ee5272e",
@@ -8472,12 +8467,22 @@
     "subject": "feat(session): cr-1562 群成员流 LLM 回放补说话人标注。壳侧 foldLlmReplay 把非 viewer 发言行投成裸 {role:'user'}（steer 注入同）——cr-1543 合并消费 + cr-1560 queue 裁决后一个 run 一次看 k 条群消息成主路，k 条匿名 user 轮易张冠李戴。载体裁决：LlmMessage.name 不能用（provider 侧是工具名语义——Gemini functionResponse.name、OpenAI 多数模型忽略），说话人进 content 前缀。归位回放投影层（账本行落裸正文，IM/轨迹视图不受影响）：FoldLlmOptions.speakerOf 钩子（fold 不认识群，调用方按会话语义决定；缺席=零漂移）+ ac-core-utils 两个新词法 memberStreamGroupOf（成员流键判定，键面不可辨问名册；GroupShim.isMemberStream 收口同单源）/ groupSpeakerLabelOf（[成员 <id>] / [用户]）。只标 speech 行：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。范围仅群成员流（1v1 对桶「对面说的」在 user 位无歧义，标了是噪声）。零新依赖（ac-ledger → ac-core-utils 既有）。验证：core-utils/ledger/group-shim 定向 33 文件、fold.test、全量 unit 534 文件 4246 例、integration 99/99、typecheck/check:deps/定向 eslint/cr-git check 全绿。"
    },
    {
-    "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
-    "date": "2026-12-04",
-    "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
+    "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
+    "date": "2026-12-03",
+    "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
+   },
+   {
+    "sha": "f40d88731ec1079e2909626321bdfedb7745b267",
+    "date": "2026-12-03",
+    "subject": "refactor(envelope): cr-1542+cr-1543 投递方式 delivery 单轴取代 lane/placement/budget，事件发信点按经济账显式 steer，链跑 queue 合并消费"
    }
   ],
   "1544": [
+   {
+    "sha": "8695a238f7ffc8bc762d14d7cc0e66faef267b0f",
+    "date": "2026-12-03",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1544"
+   },
    {
     "sha": "265e4d2c8d8461a1489046ab665081f5aa61a760",
     "date": "2026-12-03",
@@ -8487,38 +8492,38 @@
     "sha": "f3380242d698ed3bc1ec7180be33a816a3e3f558",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1544 新消息架构分组复核落地——turn-keyed-grouping 补 7 例行为锁（合并消费/排队 sentAt/事件信封 steer·queue/群链/keyedBreak 折叠/mergedCount 透传链）+ keyedBreak 恒冗余折叠 + 合并回复标注（run-end 落 inboundRequestIds〔仅 N≥2〕→ fold 投影终稿行 mergedCount → 群链同步 → 链栏「合并回复 N 条」；排队行按 sentAt 落在轮前的因果视觉关系由此补回）；账本侧 view.test 增 2 例端到端锁；真实数据根 1621 会话巡检 0 误标"
-   },
-   {
-    "sha": "8695a238f7ffc8bc762d14d7cc0e66faef267b0f",
-    "date": "2026-12-03",
-    "subject": "chore(cr): cr-commits 投影同步 cr-1544"
    }
   ],
   "1545": [
    {
-    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
-    "date": "2026-12-03",
-    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
-   },
-   {
     "sha": "0e96eb98485e0cf0f2ad93b5360472e2b1406505",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1545（drop）/cr-1546 + cr-commits 投影同步"
+   },
+   {
+    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+    "date": "2026-12-03",
+    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
    }
   ],
   "1546": [
    {
-    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
-    "date": "2026-12-03",
-    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
-   },
-   {
     "sha": "0e96eb98485e0cf0f2ad93b5360472e2b1406505",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1545（drop）/cr-1546 + cr-commits 投影同步"
+   },
+   {
+    "sha": "880e3ec88f4d96b879bc861d0a6b12c7333a3237",
+    "date": "2026-12-03",
+    "subject": "feat(webui): cr-1546 轮内步骤链折叠中间——「显示更多」分段由「头部 + 链尾追加」改为头尾双窗 + 两段式展开（首建头尾各 14 卡 → 第一次点击各 48 卡 → 第二次全量；文案「显示更多（中间 N 步）」→「显示全部（剩余 M 步）」）；切分抽成纯函数 Message/stepWindow.ts（预算按工具卡数计，沿用 cr-1530 成本口径）+ 7 例单测；shownSteps 改按原索引寻址（isThinkingStreamingNow/injectsByStep/stepKey 不再受 slice 下标影响）。cr-1545 为误读对象（会话消息列表窗口化）已 drop 回退，详情见 logs"
    }
   ],
   "1547": [
+   {
+    "sha": "f20da9e67876fd1fa2714a2fda1d523e302f3e90",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1547…cr-1559（IM 视图 user 账本直读线 / 归档预算解析链 / 群 IM 契约与沉默标记）+ cr-commits 投影同步 + 交接文档"
+   },
    {
     "sha": "0d6a6cc4d781838a47ee9adde564445369a35549",
     "date": "2026-12-03",
@@ -8538,11 +8543,6 @@
     "sha": "496ab804141d9c56f5a1f13f822b291c22c6168a",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1547 IM 视图 = user 账本直读 + 群视图纯 IM 语义收口——群 group/history 与 1v1 view:im 共用 assembleUserImView（单域读 user 账本，foldUserIm 替代白名单/排除法双模）；user 域补群写面（UserStub.writeOutbound + 群扇出补投 user 端点 + ask 作答出站行）；群终稿不进群 IM 账本（终稿 ≠ 投递事实，replyTargetOf 广播分支维持 null）；存量不迁移（用户裁决）。真缺陷：user 出站行不落——group 行由宿主 boot 自动装配早于 web 表面，首稿重复装配两个实例都注册 group/* RPC；修 = createUserStub 工厂先建桩再注入群行、web 表面复用。设计档四份同步（dual-view §1.2/§2 域分工、render-contract im 档直读、user-domain-ledger 群账本入域）"
-   },
-   {
-    "sha": "f20da9e67876fd1fa2714a2fda1d523e302f3e90",
-    "date": "2026-12-03",
-    "subject": "chore(cr): 台账登记 cr-1547…cr-1559（IM 视图 user 账本直读线 / 归档预算解析链 / 群 IM 契约与沉默标记）+ cr-commits 投影同步 + 交接文档"
    }
   ],
   "1548": [
@@ -8634,6 +8634,11 @@
   ],
   "1559": [
    {
+    "sha": "f20da9e67876fd1fa2714a2fda1d523e302f3e90",
+    "date": "2026-12-03",
+    "subject": "chore(cr): 台账登记 cr-1547…cr-1559（IM 视图 user 账本直读线 / 归档预算解析链 / 群 IM 契约与沉默标记）+ cr-commits 投影同步 + 交接文档"
+   },
+   {
     "sha": "0d6a6cc4d781838a47ee9adde564445369a35549",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1558 群成员流未发言 run 收束后静默信封自注——delivery:silent 首个活案例。群广播入站的 run 说了话却没调 send_group：那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮回放就是「我说过」的假事实，模型永远不知道自己没发出去（neko 连直答三轮的根因 = 失败无反馈）。修 = 收束点判 broadcast ∧ 终稿非空 ∧ !runCalledSendGroup → 向自己成员流投 EventEnvelope{origin:mechanism, delivery:silent}（壳内直达 receiveEnvelope 不经邮局；requestId 锚 runId 幂等）：落 context 行 source:event、不唤起不进 inbox 零 LLM 调用，下轮 historyMessagesFor 以 system-reminder 包裹进 user 位。runCalledSendGroup 导出纯函数两面看（顶层 toolCalls + run_code 结果 summary.trace——tc-programmatic 档下 send_group 恒为子调用，只看顶层全漏）。真机：四成员各落一条便签、回放命中。便签措辞双向：既纠正「以为说了其实没说」，也教静默形态（cr-1559 起指向 send_group silent=true）"
@@ -8642,35 +8647,30 @@
     "sha": "c93c87298c53e141e5370df750a80426436cc1fd",
     "date": "2026-12-03",
     "subject": "feat(messaging): cr-1554/1557/1559 send_group 显式沉默标记 + 群契约通讯系统视角 + 委托会话私信 user。cr-1554：a~b 委托会话里 send_agent(to:user) 放行——落 pairKey(from,user) 与自会话同语义，DIRECT_IM_CONTRACT 注入面扩到委托桶（用户推翻 cr-1339：等同主动发送消息给 user）。cr-1557：GROUP_CONTRACT 文案三次收敛——通讯系统视角（先锚定「当前处于群聊」再讲通道），「直接输出的文本」改「不经工具调用的输出」（Agent 的动作词汇里调没调工具是最清晰二分），精简 171→98 字；实测 cr-1550 文案对 news/neko 仍直答，归档清空上下文后依旧——根因是文案视角而非范例强化。cr-1559：send_group 增 silent=true 显式沉默标记（不扇出不落账不触发成员，回执确认）——静默有动作形态，「（沉默）」旁白与静默不再混淆；真机四成员首 run 全部回到 send_group，后续轮 2/4 首轮即自发采用 silent。附 face-shell ask 作答出站行（cr-1547 遗漏）与 inbound 测试谓词轮询（cr-1552 遗漏）"
-   },
-   {
-    "sha": "f20da9e67876fd1fa2714a2fda1d523e302f3e90",
-    "date": "2026-12-03",
-    "subject": "chore(cr): 台账登记 cr-1547…cr-1559（IM 视图 user 账本直读线 / 归档预算解析链 / 群 IM 契约与沉默标记）+ cr-commits 投影同步 + 交接文档"
    }
   ],
   "1560": [
    {
-    "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
-    "date": "2026-12-03",
-    "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
-   },
-   {
     "sha": "b5b02f1a4f7dc84482fea747be9e11bf3ee5272e",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1562 群成员流 LLM 回放补说话人标注。壳侧 foldLlmReplay 把非 viewer 发言行投成裸 {role:'user'}（steer 注入同）——cr-1543 合并消费 + cr-1560 queue 裁决后一个 run 一次看 k 条群消息成主路，k 条匿名 user 轮易张冠李戴。载体裁决：LlmMessage.name 不能用（provider 侧是工具名语义——Gemini functionResponse.name、OpenAI 多数模型忽略），说话人进 content 前缀。归位回放投影层（账本行落裸正文，IM/轨迹视图不受影响）：FoldLlmOptions.speakerOf 钩子（fold 不认识群，调用方按会话语义决定；缺席=零漂移）+ ac-core-utils 两个新词法 memberStreamGroupOf（成员流键判定，键面不可辨问名册；GroupShim.isMemberStream 收口同单源）/ groupSpeakerLabelOf（[成员 <id>] / [用户]）。只标 speech 行：inject 行（steer 落账）与 live 注入须同字节，不在回放侧单边改写。范围仅群成员流（1v1 对桶「对面说的」在 user 位无歧义，标了是噪声）。零新依赖（ac-ledger → ac-core-utils 既有）。验证：core-utils/ledger/group-shim 定向 33 文件、fold.test、全量 unit 534 文件 4246 例、integration 99/99、typecheck/check:deps/定向 eslint/cr-git check 全绿。"
+   },
+   {
+    "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
+    "date": "2026-12-03",
+    "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
    }
   ],
   "1561": [
    {
-    "sha": "80b90861379aa6c8366751ea11b089bf5271ad28",
-    "date": "2026-12-03",
-    "subject": "refactor(settings): cr-1561 设置分层解析单源——ac-agents-core settings-layers（pickLayered / settingLayers）收口「会话→Agent→全局→缺省」手写链"
-   },
-   {
     "sha": "34f9479289a86113ac4abc58339a956d36e325f4",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账攒批——cr-1561 登记与收口 + cr↔commit 投影同步"
+   },
+   {
+    "sha": "80b90861379aa6c8366751ea11b089bf5271ad28",
+    "date": "2026-12-03",
+    "subject": "refactor(settings): cr-1561 设置分层解析单源——ac-agents-core settings-layers（pickLayered / settingLayers）收口「会话→Agent→全局→缺省」手写链"
    }
   ],
   "1562": [
@@ -8704,9 +8704,9 @@
   ],
   "1564": [
    {
-    "sha": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
-    "date": "2026-12-03",
-    "subject": "fix(tools): cr-1564 ISSUE-46 路径不存在纠偏提示——grep/glob/read/edit 的 ENOENT 不再回裸文案。"
+    "sha": "37187aef76ea051d209792767861fe62394c10cf",
+    "date": "2026-12-05",
+    "subject": "docs(cr): 台账登记（cr-1564 追加、cr-1583~1591）"
    },
    {
     "sha": "3f81cc17a660c883be87b12143747122bd198664",
@@ -8714,45 +8714,45 @@
     "subject": "chore(cr): 台账登记 cr-1564（ISSUE-46 路径不存在纠偏提示，done）+ cr-commits 投影同步"
    },
    {
-    "sha": "37187aef76ea051d209792767861fe62394c10cf",
-    "date": "2026-12-05",
-    "subject": "docs(cr): 台账登记（cr-1564 追加、cr-1583~1591）"
+    "sha": "3d3e616e3f1565e82a8cf8ff2a9bca488fdacd84",
+    "date": "2026-12-03",
+    "subject": "fix(tools): cr-1564 ISSUE-46 路径不存在纠偏提示——grep/glob/read/edit 的 ENOENT 不再回裸文案。"
    }
   ],
   "1565": [
    {
-    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
-    "date": "2026-12-03",
-    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
-   },
-   {
     "sha": "67095c07e57edb9cb31e0e4c51b54dff8ce77c29",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1565（事件分隔行判定改按 delivery 矩阵，done）/ cr-1566（cr 工具元数据静默丢失根修，done）+ 存量标签/引用补录 62 条（经 cr-1566 新 set 面回填：标签 100 / 引用 23，状态不动）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "549f41f723a14e70398e02923c2d42e8bcf340cf",
+    "date": "2026-12-03",
+    "subject": "feat(session): cr-1565 事件分隔行判定改按 delivery 矩阵——分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡。"
    }
   ],
   "1566": [
    {
-    "sha": "a6c35183dcba99cdeddf83f9d8bbd9d0855bf181",
-    "date": "2026-12-03",
-    "subject": "fix(cr): cr-1566 CR 工具元数据静默丢失根修——PowerShell 未引号 #标签 被当注释吞参（连带其后参数全丢）：append 回执回显标签/引用、set 增补标签/引用面、锁内 die 不泄漏 cr.lock"
-   },
-   {
     "sha": "67095c07e57edb9cb31e0e4c51b54dff8ce77c29",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1565（事件分隔行判定改按 delivery 矩阵，done）/ cr-1566（cr 工具元数据静默丢失根修，done）+ 存量标签/引用补录 62 条（经 cr-1566 新 set 面回填：标签 100 / 引用 23，状态不动）+ cr-commits 投影同步"
+   },
+   {
+    "sha": "a6c35183dcba99cdeddf83f9d8bbd9d0855bf181",
+    "date": "2026-12-03",
+    "subject": "fix(cr): cr-1566 CR 工具元数据静默丢失根修——PowerShell 未引号 #标签 被当注释吞参（连带其后参数全丢）：append 回执回显标签/引用、set 增补标签/引用面、锁内 die 不泄漏 cr.lock"
    }
   ],
   "1567": [
    {
-    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
-    "date": "2026-12-03",
-    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
-   },
-   {
     "sha": "b8adfd4f197725e4bf2ea782da54c43cb3663967",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1567（Token 用量面板拖动根修 + 原生 SVG 重绘，done）/ cr-1570（用量面板信息架构重排：负载热力图 + 模型份额折线，done）+ cr-1571~1575 迭代条目 + cr-commits 投影同步"
+   },
+   {
+    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+    "date": "2026-12-03",
+    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
    }
   ],
   "1568": [
@@ -8781,26 +8781,26 @@
   ],
   "1570": [
    {
-    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
-    "date": "2026-12-03",
-    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
-   },
-   {
     "sha": "b8adfd4f197725e4bf2ea782da54c43cb3663967",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1567（Token 用量面板拖动根修 + 原生 SVG 重绘，done）/ cr-1570（用量面板信息架构重排：负载热力图 + 模型份额折线，done）+ cr-1571~1575 迭代条目 + cr-commits 投影同步"
+   },
+   {
+    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+    "date": "2026-12-03",
+    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
    }
   ],
   "1571": [
    {
-    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
-    "date": "2026-12-03",
-    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
-   },
-   {
     "sha": "b8adfd4f197725e4bf2ea782da54c43cb3663967",
     "date": "2026-12-03",
     "subject": "chore(cr): 台账登记 cr-1567（Token 用量面板拖动根修 + 原生 SVG 重绘，done）/ cr-1570（用量面板信息架构重排：负载热力图 + 模型份额折线，done）+ cr-1571~1575 迭代条目 + cr-commits 投影同步"
+   },
+   {
+    "sha": "a6f3297f2824ba84a414139e4351fb95a5b59129",
+    "date": "2026-12-03",
+    "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
    }
   ],
   "1576": [
@@ -8986,6 +8986,11 @@
   ],
   "1597": [
    {
+    "sha": "7ac4c8c5e1152276677e5b4b6ba39b554d4e0921",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1597）"
+   },
+   {
     "sha": "31e738b840bfa8f93c757bf5df41119cf967f10d",
     "date": "2026-12-05",
     "subject": "chore(cr): 台账登记（cr-1597）"
@@ -8994,14 +8999,14 @@
     "sha": "715d4093a60da3737a87051df6973c5b754a8637",
     "date": "2026-12-05",
     "subject": "feat(inbound,host-rows): dispatch→会话链契约落地（cr-1597）"
-   },
-   {
-    "sha": "7ac4c8c5e1152276677e5b4b6ba39b554d4e0921",
-    "date": "2026-12-05",
-    "subject": "chore(cr): cr-commits 投影同步（cr-1597）"
    }
   ],
   "1598": [
+   {
+    "sha": "0020bf7baf76311b720e19df1706986d3a885182",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1598）"
+   },
    {
     "sha": "91f3ea2327e975bd4e5bf29d9f9b535ca7d5331f",
     "date": "2026-12-05",
@@ -9011,14 +9016,19 @@
     "sha": "e1f897563eb077e134d760fae4a4673b023a2c7c",
     "date": "2026-12-05",
     "subject": "feat(inbound): cr-1598 任务账 B0——ac-ticket-core 纯库（Ticket / TicketTable：register 铸新·续投 / observe / run-started 绑定 / run-settled 结算 / interaction 归属 / reconcile 补结局 / settle / cancel、五态结算单点、forScope 投影、chainPending 派生、toJSON·fromJSON；零 cordis 依赖，51 用例）"
-   },
-   {
-    "sha": "0020bf7baf76311b720e19df1706986d3a885182",
-    "date": "2026-12-05",
-    "subject": "chore(cr): cr-commits 投影同步（cr-1598）"
    }
   ],
   "1599": [
+   {
+    "sha": "78b47d0347fe180042f064925cbca26825e19440",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   },
+   {
+    "sha": "fd74eac61a71baade19a41e8f9a2d8c7088fe1b5",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1599）"
+   },
    {
     "sha": "d8a0195e7796b99f635da1a54eec44430751273f",
     "date": "2026-12-05",
@@ -9028,14 +9038,19 @@
     "sha": "89c3adb87bb4c9f2903068213bfeca2821dbb323",
     "date": "2026-12-05",
     "subject": "feat(inbound): cr-1599 任务账 B1——inbound 行装配账：TicketTable 持有 + meta/inbound-tickets.json 持久化（tmp+rename，坏文件=空表+告警）+ ticketLedger.enabled 开关（任一运行通道要账即载入，全关即卸载）+ 帧/interaction 既有订阅点分流·只观察（run-started 绑 run / run-settled 结算 / 等人 blocker 出账认 replied∪closed）+ inbound/tickets RPC（list 等人置顶 / stop 账面撤回 / retry 投判定会话重试信）+ 启动 reconcile（回读会话账本 run-end 行）；派活路径零改动（dispatch/receptionText/onInbound 逐字节一致），18+2 用例"
-   },
-   {
-    "sha": "fd74eac61a71baade19a41e8f9a2d8c7088fe1b5",
-    "date": "2026-12-05",
-    "subject": "chore(cr): cr-commits 投影同步（cr-1599）"
    }
   ],
   "1600": [
+   {
+    "sha": "78b47d0347fe180042f064925cbca26825e19440",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   },
+   {
+    "sha": "baa720891494c1afc0502fcf4d3e9e1b40c44cee",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1600）"
+   },
    {
     "sha": "6daa613d02e333f7a01c5828102ab67075c22a99",
     "date": "2026-12-05",
@@ -9045,6 +9060,32 @@
     "sha": "2f08a36ee501f83ba6f74257213d1b702167887d",
     "date": "2026-12-05",
     "subject": "feat(inbound): cr-1600 任务账 B2——dispatch 接登记：dispatchNew/dispatchContinue 过三闸后在铸会话之后、配对登记之前 TicketTable.register（插入点落位；记账失败照投无票 P8，语义拒绝〔续投已撤回 / 越 scope 的票〕拒派零副作用）+ 信封 meta 与配对条目带 ticketId / dispatchEnvelopeId + 判定输入并入任务段（forScope：等人置顶 + 新→旧、上限 20 省略计数）+ pendingInteractions 改 FIFO（多任务并发 ask 先开先答）+ 取消协作（配对表新终态 cancelled + 活壳 queue-remove / run-state 对拍 interrupt，shellControl 端口经 rowOptionsFor 接入）+ 结束通知带任务账行（配对命中随既有通知信 / 未命中走任务收束信）+ steer 并入随主结算（settleMerged）+ 投递失败·超时·停通道三路 settle + dispatch 增 ticket/summary 参数、dispatch_status 增 ticket_id 维度，13+2+2+2+1 用例"
+   }
+  ],
+  "1601": [
+   {
+    "sha": "78b47d0347fe180042f064925cbca26825e19440",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   }
+  ],
+  "1602": [
+   {
+    "sha": "78b47d0347fe180042f064925cbca26825e19440",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   }
+  ],
+  "1605": [
+   {
+    "sha": "78b47d0347fe180042f064925cbca26825e19440",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1605；同卷含 cr-1601~1604 已交付批次登记）"
+   },
+   {
+    "sha": "aa4d235612b45a652acdb4672df2a5a96860776a",
+    "date": "2026-12-05",
+    "subject": "feat(webui,inbound): cr-1605 任务账 B5——注意力面板前端行 ac-client-ui-tickets"
    }
   ]
  }
