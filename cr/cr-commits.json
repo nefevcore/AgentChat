@@ -1,6 +1,6 @@
 {
- "scannedHead": "d8a0195e7796b99f635da1a54eec44430751273f",
- "generatedAt": "2026-12-05T04:32:58.632Z",
+ "scannedHead": "6daa613d02e333f7a01c5828102ab67075c22a99",
+ "generatedAt": "2026-12-05T05:12:49.421Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9028,6 +9028,23 @@
     "sha": "89c3adb87bb4c9f2903068213bfeca2821dbb323",
     "date": "2026-12-05",
     "subject": "feat(inbound): cr-1599 任务账 B1——inbound 行装配账：TicketTable 持有 + meta/inbound-tickets.json 持久化（tmp+rename，坏文件=空表+告警）+ ticketLedger.enabled 开关（任一运行通道要账即载入，全关即卸载）+ 帧/interaction 既有订阅点分流·只观察（run-started 绑 run / run-settled 结算 / 等人 blocker 出账认 replied∪closed）+ inbound/tickets RPC（list 等人置顶 / stop 账面撤回 / retry 投判定会话重试信）+ 启动 reconcile（回读会话账本 run-end 行）；派活路径零改动（dispatch/receptionText/onInbound 逐字节一致），18+2 用例"
+   },
+   {
+    "sha": "fd74eac61a71baade19a41e8f9a2d8c7088fe1b5",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1599）"
+   }
+  ],
+  "1600": [
+   {
+    "sha": "6daa613d02e333f7a01c5828102ab67075c22a99",
+    "date": "2026-12-05",
+    "subject": "chore(cr): 台账登记（cr-1600）"
+   },
+   {
+    "sha": "2f08a36ee501f83ba6f74257213d1b702167887d",
+    "date": "2026-12-05",
+    "subject": "feat(inbound): cr-1600 任务账 B2——dispatch 接登记：dispatchNew/dispatchContinue 过三闸后在铸会话之后、配对登记之前 TicketTable.register（插入点落位；记账失败照投无票 P8，语义拒绝〔续投已撤回 / 越 scope 的票〕拒派零副作用）+ 信封 meta 与配对条目带 ticketId / dispatchEnvelopeId + 判定输入并入任务段（forScope：等人置顶 + 新→旧、上限 20 省略计数）+ pendingInteractions 改 FIFO（多任务并发 ask 先开先答）+ 取消协作（配对表新终态 cancelled + 活壳 queue-remove / run-state 对拍 interrupt，shellControl 端口经 rowOptionsFor 接入）+ 结束通知带任务账行（配对命中随既有通知信 / 未命中走任务收束信）+ steer 并入随主结算（settleMerged）+ 投递失败·超时·停通道三路 settle + dispatch 增 ticket/summary 参数、dispatch_status 增 ticket_id 维度，13+2+2+2+1 用例"
    }
   ]
  }
