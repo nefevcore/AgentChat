@@ -137,6 +137,12 @@ function processSession(s, isDry) {
   if (header === null && rows.length === 0) {
     return sidecars.length > 0 ? { status: 'journal-only' } : { status: 'empty' };
   }
+  // cr-1589/cr-1590：账本行时刻统一 epoch ms——行面仍是 ISO 串 = 时刻键未迁移；
+  // 本链的归一化按数字面读（串归 0，静默丢时刻）。fail-loud：先跑时刻键迁移。
+  const iso = rows.find((r) => typeof r.timestamp === 'string');
+  if (iso !== undefined) {
+    throw new Error('行时刻仍为 ISO 串（' + String(iso.timestamp).slice(0, 32) + '）——先执行 node scripts/migrate-ledger-time-keys.mjs <dataRoot> --yes（cr-1590）再跑本链');
+  }
   // cr-1308：无头但行在（cr-1306 归一工具曾丢头的现场）——按 v2 行面判定：
   // 行面是 v2 事件行 = 丢头现场 → 需经迁移边升格 v2 头（幂等键恢复），不能
   // 落回 version ?? 1 被当 v1 会话重迁/变造（裸行判别会误吞 v2 行）。
