@@ -1627,4 +1627,11 @@
 - 【cr-1606 2026-12-05 任务账 G7：执行面边界补测试——worker run 的 runMeta 不含 inboundRequestId（dispatch 信封正向基线；WebUI 直聊 / timer 事件唤醒 / 同会话追问三种负例；壳侧成形点 + 宿主 stream-bridge 真链）】
 - 【cr-1607 2026-12-05 任务账 B7：事件源适配器纯库 ac-event-source（CI / 代码托管事件拉取 → InboundMessage + 游标持久化断点续拉 + 作者类型映射强度）】
 - 【cr-1608 2026-12-05 任务账预算闸退役：看护预算缺省不限（budgetTokens=0），越线不再 escalate/投信/终止；显式阈值只登记+日志，用量记账保留】
+- 【cr-1609 2026-12-06 run 生命周期收口与 runState 分桶：ask_questions 去挂起（提问即返、回复唤起）+ loop/run-idle 接缝退役 + run-state 按会话分桶带相位（queued/thinking/acting，经 peek 透传至 runs/snapshot）+ 看护按相位判定、第三级降为只通知——设计成文】
+- 【cr-1610 2026-12-06 run-state 分桶批 A：ask_questions 去挂起（提问即返、run 收束、回答唤起新 run）+ loop/run-idle 接缝退役 + 无人会话期限退役 + 子 Agent asking 态退役】
+- 【cr-1611 2026-12-06 run-state 分桶批 B：循环暴露 phaseOf（thinking/acting 相位打点）+ 壳 runState 按会话分桶（run/queue/pending）+ 宿主镜像 RunStateSnapshot 单源与 peek 透传（老壳回填）+ runs/snapshot 出 activity[] 与指纹纳相位】
+- 【cr-1612 2026-12-06 run-state 分桶批 C：任务看护第三级降为只通知——三级不再自动撤回（票不落 cancelled、在飞 run 不中断），改投升级信注明「已连续 N 次介入未改善、未自动撤回」；撤回权留给人（面板手动 stop 不变）】
+- 【cr-1613 2026-12-06 run-state 分桶批 D：看护按相位判定——删账本写入时长判据（stallMs），读壳状态镜像：pending 非空不判停滞、acting 不按时间判、thinking / queued 超阈值先对账再介入；任务账等人归属改按会话最近派活】
+- 【cr-1614 2026-12-06 run-state 分桶批 E：前端迁移——运行视图域投影读 runs/snapshot 的 activity[]（运行中取 run 在场的桶、新增排队中 / 等人中两组），跟踪面板显示排队中、等人中】
+- 【cr-1615 2026-12-06 run-state 分桶批 F：收尾——全量测试与构建、文档回写（看护相位判据与只通知 / 等人定义 / 状态行）、设计档状态改已实施、计划档归档】
 
