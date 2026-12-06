@@ -1637,4 +1637,5 @@
 - 【cr-1616 2026-12-06 run 收束词表统一批 1：五词贯通——循环结果 / 壳收束 / 账本读写面 / 收束帧 / 票面 / 前端同拼写（completed / max-steps / veto / error / interrupted），废止 stop · ok 别名与三处折叠点（壳 L1207 / 账本写面 / 帧投影）；票面载入归一与账本校验扫归批 2】
 - 【cr-1617 2026-12-06 run 收束词表统一交接档：批 1 落成面 / 开工须知 / 未竟批次（批 2 消费端、批 4 步级改名）与接力入口】
 - 【cr-1618 2026-12-06 run 收束词表统一批 2（消费端）：veto 收束兜底匹配票（run-end 行带驱动信封 requestId → 收束帧投影 → 未绑条目补绑，不再等配对超时）；结束通知写明失败原因（收束词可读标注单源 + 显式结算 reason 进文案）；非 completed 的读侧投影标注 + 前端链栏可读词】
+- 【cr-1619 2026-12-06 run 收束词表统一批 4：步级 finish 改名 stopReason 并立步级词表（LlmStreamChunk / LlmChatResult / LoopStepRecord + 四模型适配器 + 流 end 帧随之）；interruptReason 入账本 run-end 行（settle / settleRun 尾参收编为 facts 对象）】
 
