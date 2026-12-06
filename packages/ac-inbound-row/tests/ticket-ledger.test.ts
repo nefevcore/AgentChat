@@ -194,6 +194,14 @@ function writeLedger(conversationId: string, rows: Array<Record<string, unknown>
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
 }
 
+/** 账本收束切片（writer.settle 同形：终稿 message 行 + run-end 行同批）——对账补结回读的就是它 */
+function settledSlice(run: string, finish: string, text = '', extra: Record<string, unknown> = {}): Array<Record<string, unknown>> {
+  return [
+    { type: 'message', role: 'agent', run, content: text, timestamp: 1 },
+    { type: 'run-end', run, finish, timestamp: 2, ...extra },
+  ];
+}
+
 interface ListResult { disabled: boolean; tickets?: Ticket[]; omitted?: number }
 interface ActResult { disabled?: boolean; ok?: boolean; error?: string; revoked?: string[] }
 const list = async (h: Harness, p: Record<string, unknown> = {}): Promise<ListResult> => (await h.tickets(p)) as ListResult;
@@ -409,7 +417,7 @@ describe('任务账 B1：持久化与启动恢复（§3.7）', () => {
     } finally { await h2.dispose(); }
   });
 
-  it('启动对账：重启窗口内收束的 run（帧已丢）回读账本 run-end 行补结局；读不到 / 词外 = 仍在飞不猜', async () => {
+  it('对账补结·任务账单边（cr-1622）：派活在飞而已无在飞配对条目，账本已有收束行 → 60s 扫补结局（无回程锚不投信）；读不到 / 词外 = 不猜', async () => {
     seedFile((t) => {
       t.onRunStarted({ conversationId: 'conv-a', runId: 'r-ok', ticketId: 'tk-1' });
       t.register({ ticketId: 'tk-1', scope: SCOPE, requestId: 'qd-2', conversationId: 'conv-b', delivery: 'queue' });
@@ -418,20 +426,33 @@ describe('任务账 B1：持久化与启动恢复（§3.7）', () => {
       t.onRunStarted({ conversationId: 'conv-c', runId: 'r-weird', ticketId: 'tk-1', requestId: 'qd-3' });
       t.register({ ticketId: 'tk-1', scope: SCOPE, requestId: 'qd-4', conversationId: 'conv-d', delivery: 'queue' });
       t.onRunStarted({ conversationId: 'conv-d', runId: 'r-live', ticketId: 'tk-1', requestId: 'qd-4' });
+      t.register({ ticketId: 'tk-1', scope: SCOPE, requestId: 'qd-5', conversationId: 'conv-e', delivery: 'queue' });
+      t.onRunStarted({ conversationId: 'conv-e', runId: 'r-bare', ticketId: 'tk-1', requestId: 'qd-5' });
     });
-    writeLedger('conv-a', [{ type: 'run-end', run: 'r-ok', finish: 'completed' }]);
-    writeLedger('conv-b', [{ type: 'run-end', run: 'r-int', finish: 'interrupted' }]);
-    writeLedger('conv-c', [{ type: 'run-end', run: 'r-weird', finish: 'weird' }]);
+    writeLedger('conv-a', settledSlice('r-ok', 'completed', '结果'));
+    writeLedger('conv-b', settledSlice('r-int', 'interrupted'));
+    writeLedger('conv-c', [{ type: 'run-end', run: 'r-weird', finish: 'weird' }]); // 词外
     writeLedger('conv-d', [{ type: 'message', role: 'agent', content: '还在跑' }]); // 无收束行
-    const h = await boot();
+    writeLedger('conv-e', [{ type: 'run-end', run: 'r-bare', finish: 'completed' }]); // 无终稿行：票面只记结局事实，无回程可丢
+    const warns: string[] = [];
+    const h = await boot({}, (ctx) => {
+      vi.spyOn(ctx.logger, 'warn').mockImplementation((m: string) => { warns.push(m); });
+    });
     try {
+      expect(dispatchOf(ticketOf('tk-1'), 'qd-1').outcome).toBeUndefined(); // 载入时不单边结算——等 60s 扫连回程一起办
+      h.svc['sweepExpired']();
+      await sleep(20);
       const t = ticketOf('tk-1');
       expect(dispatchOf(t, 'qd-1')).toMatchObject({ outcome: 'ok', finish: 'completed' });
       expect(dispatchOf(t, 'qd-2')).toMatchObject({ outcome: 'failed', finish: 'interrupted' });
       expect(dispatchOf(t, 'qd-3').outcome).toBeUndefined(); // 词外不猜
       expect(dispatchOf(t, 'qd-4').outcome).toBeUndefined(); // 仍在飞
-      expect(t.status).toBe('working'); // 仍有在飞
-    } finally { await h.dispose(); }
+      expect(dispatchOf(t, 'qd-5')).toMatchObject({ outcome: 'ok', finish: 'completed' }); // 收束行在场即成立（终稿行缺席只影响回程）
+      expect(t.status).toBe('working');
+      // 来源条目不在配对表 → 任务收束信无回程锚，不投（warn 留痕）
+      expect(h.po.dispatched).toHaveLength(0);
+      expect(warns.filter((w) => w.includes('任务收束信无回程锚'))).toHaveLength(3);
+    } finally { await h.dispose(); vi.restoreAllMocks(); }
   });
 });
 
@@ -1362,7 +1383,7 @@ describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
   });
 });
 
-// ---------------- B4（cr-1603）：看护——循环 / 预算走帧面，停滞走定时扫（先 reconcile 再介入） ----------------
+// ---------------- B4（cr-1603）：看护——循环 / 预算走帧面，停滞走定时扫（对账补结之后才判） ----------------
 
 /** tool/result 帧（宿主观察面；载荷 = step/tool-call-result 行投影：conversationId / run / name / arguments / result） */
 function toolResult(h: Harness, conversationId: string, run: string, result: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
@@ -1530,12 +1551,14 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       const dd = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v4', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
       runStarted(h, a.conversationId, 'run-3', { inboundRequestId: c.requestId, ticketId: a.ticketId });
       runStarted(h, a.conversationId, 'run-4', { inboundRequestId: dd.requestId, ticketId: a.ticketId });
-      writeLedger(a.conversationId, [{ type: 'run-end', run: 'run-3', finish: 'completed', usage: { prompt: 1, completion: 100, promptAccumulated: 400, steps: 3 } }]);
+      writeLedger(a.conversationId, settledSlice('run-3', 'completed', 'v3', { usage: { prompt: 1, completion: 100, promptAccumulated: 400, steps: 3 } }));
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(1500); // run-3 帧未到，不计其账本 usage
       runSettled(h, a.conversationId, 'run-4', 'completed', 'v4', { usage: { prompt: 1, completion: 100, promptAccumulated: 500, steps: 2 } });
       await sleep(40);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2100);
-      expect(h.svc['tickets']!.reconcile(h.svc['runEndReader']()).map((s) => s.requestId)).toEqual([c.requestId]);
+      h.svc['sweepExpired'](); // run-3 的收束帧丢了 → 对账补结（cr-1622）
+      await sleep(40);
+      expect(h.svc.pairingOf(c.requestId)?.status).toBe('sent'); // 连回程一起办（off 档直发）
       await sleep(40);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2600);
       expect(custodyLetters(h)).toEqual([]); // 全程零看护信
@@ -1543,20 +1566,21 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·先对账（cr-1613）：镜像报 thinking 超时但账本已有 run-end 行（丢帧）→ reconcile 补结局（含 usage），不介入、不误 cancel、零信封', async () => {
+  it('相位扫·丢帧先补结（cr-1622）：镜像报 thinking 超时但账本已有收束切片 → 对账补结（含 usage）连回程一起办，零看护介入、零看护信、不误 cancel', async () => {
     const h = await boot({ custody: { thinkingMs: 1 } });
     try {
       const { a } = await seedInFlight(h);
-      writeLedger(a.conversationId, [{ type: 'message', role: 'agent', content: 'x' }, { type: 'run-end', run: 'run-1', finish: 'completed', usage: { prompt: 1, completion: 50, promptAccumulated: 100, steps: 2 } }]);
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed', 'x', { usage: { prompt: 1, completion: 50, promptAccumulated: 100, steps: 2 } }));
       h.mirror.snapshot = mirrorOf(a.conversationId, { run: { runId: 'run-1', phase: 'thinking', since: Date.now() - 5_000 } });
       const before = h.po.dispatched.length;
       h.svc['sweepExpired']();
       await sleep(20);
       expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'completed', usage: { promptAccumulated: 100, completion: 50, steps: 2 } });
       expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done', interventions: [] });
+      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'sent' }); // 回程照办（off 档直发）——不再等配对超时
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: 'x', msgRef: 'm-1' }]);
       expect(h.po.dispatched).toHaveLength(before);
       expect(h.shell.frames).toHaveLength(0);
-      expect(h.svc.pairingOf(a.requestId)?.status).not.toBe('cancelled');
     } finally { await h.dispose(); }
   });
 
@@ -1655,7 +1679,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·壳报 run 不在飞而账面未收束（cr-1613）：连续两拍才成立（镜像滞后一拍，宁漏不误）→ 先对账——有 run-end 行补结局不介入；无则介入', async () => {
+  it('相位扫·壳报 run 不在飞而账面未收束（cr-1613）：连续两拍才成立（镜像滞后一拍，宁漏不误）——账本有收束切片的已由对账补结（不介入），无的才介入', async () => {
     // 分支一：首拍只记首见；账本随后落了 run-end 行（丢帧）→ 第二拍先补结局，不介入
     const h = await boot({ custody: { thinkingMs: 1 } });
     try {
@@ -1666,10 +1690,11 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       await sleep(30);
       expect(h.po.dispatched).toHaveLength(before); // 首拍不介入（刚起跑的 run 可能尚未入镜像）
       expect(ticketOf(a.ticketId!).interventions).toEqual([]);
-      writeLedger(a.conversationId, [{ type: 'run-end', run: 'run-1', finish: 'completed' }]);
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed'));
       h.svc['sweepExpired']();
       await sleep(30);
       expect(ticketOf(a.ticketId!).status).toBe('done');
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('sent'); // 连回程一起办
       expect(h.po.dispatched).toHaveLength(before);
     } finally { await h.dispose(); }
     // 分支二：无 run-end 行（中断丢失）→ 第二拍介入
@@ -1727,6 +1752,220 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
   });
 });
 
+// ---------------- 配对表对账补结（cr-1622）：帧是通知不是账本——收束帧丢失的条目按账本收束切片重放 ----------------
+
+describe('配对表对账补结（cr-1622）', () => {
+  it('已绑 run 只丢收束帧（off 档）：按账本切片重放——配对条目 sent、终稿回发用户、票 done（含 usage）；不等配对超时', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('pending');
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed', '周报好了', { usage: { prompt: 1, completion: 10, promptAccumulated: 100, steps: 2 } }));
+      const before = h.po.dispatched.length;
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'sent', text: '周报好了' });
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '周报好了', msgRef: 'm-1' }]);
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'completed', usage: { promptAccumulated: 100, completion: 10, steps: 2 } });
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+      expect(h.po.dispatched).toHaveLength(before); // off 档：零信封
+    } finally { await h.dispose(); }
+  });
+
+  it('always 档：对账补结走结束通知——判定会话收【结束通知】带任务账行（一次收束恒一封），条目 settled + 通知在飞锚', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      const { a } = await seedInFlight(h);
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed', '结果'));
+      const before = h.po.dispatched.length;
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const notice = envelopeAt(h, before);
+      expect(notice.text).toContain('【结束通知】');
+      expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok → 票面 done（第 1 轮）');
+      expect(notice.payload?.meta?.inboundRequestId).toBe(a.requestId);
+      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'settled', notifiedAt: expect.any(Number) });
+      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
+    } finally { await h.dispose(); }
+  });
+
+  it('迟到帧幂等：补结后同 run 的收束帧才到——查不到在飞条目，零重复出向、零重复通知；下一拍不重放', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      const dispatched = h.po.dispatched.length;
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed', '周报好了'));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.adapter.sent).toHaveLength(1);
+      runSettled(h, a.conversationId, 'run-1', 'completed', '周报好了'); // 帧迟到
+      h.svc['sweepExpired'](); // 下一拍：条目已终态，不重放
+      await sleep(40);
+      expect(h.adapter.sent).toHaveLength(1);
+      expect(h.po.dispatched).toHaveLength(dispatched);
+    } finally { await h.dispose(); }
+  });
+
+  it('未绑 run 的派活（run-started / 收束两帧都丢）：按 run-end 行的驱动信封 id 结构命中——补绑、两账结算、回发；信封 id 不符的不动', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h, { bind: false });
+      const envId = h.svc.pairingOf(a.requestId)!.dispatchEnvelopeId!;
+      expect(h.svc.pairingOf(a.requestId)?.runId).toBeUndefined();
+      writeLedger(a.conversationId, settledSlice('run-' + envId, 'veto', 'x', { envelopeId: 'inbound-other' }));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('pending'); // 信封 id 不符：不绑不动
+      writeLedger(a.conversationId, settledSlice('run-' + envId, 'veto', '拦截说明', { envelopeId: envId }));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'sent', runId: 'run-' + envId });
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'failed', finish: 'veto', runId: 'run-' + envId });
+      expect(ticketOf(a.ticketId!).status).toBe('recoverable');
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '拦截说明', msgRef: 'm-1' }]); // 拦截说明照发用户
+    } finally { await h.dispose(); }
+  });
+
+  it('无在飞配对条目的任务账派活（条目已超时）：补结局 + 投【任务收束】信——结果此前没人办过', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      // 账停用期间的形态：条目按超龄 expired、票面没跟着结算（夹具直接落 expired——PairingTable 的时钟注入不到行）
+      Object.assign(h.svc['table']['records'].get(a.requestId)!, { status: 'expired', expiredAt: Date.now() });
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed', '结果'));
+      const before = h.po.dispatched.length;
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'completed' });
+      expect(ticketOf(a.ticketId!).status).toBe('done');
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      expect(envelopeAt(h, before).text).toContain('【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 ' + a.ticketId);
+      expect(envelopeAt(h, before).payload?.meta?.inboundRequestId).toBe(a.requestId);
+      expect(h.adapter.sent).toHaveLength(0); // 配对表无在飞条目：不直发
+    } finally { await h.dispose(); }
+  });
+
+  it('无在飞配对条目的任务账派活（条目 settled / sent）：回程已由帧路径办过（账停用期间收束）——只静默结算票面，不重复投信', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      h.svc['table'].settleRun({ conversationId: a.conversationId, runId: 'run-1', text: '结果' });
+      h.svc['table'].markSent(a.requestId);
+      writeLedger(a.conversationId, settledSlice('run-1', 'completed', '结果'));
+      const before = h.po.dispatched.length;
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done' }); // 票面不再卡 working / 不可续投
+      expect(h.po.dispatched).toHaveLength(before);
+      expect(h.adapter.sent).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('不猜：账本无收束行 / 词外 / completed 无终稿行（压缩收束、读尾截断）→ 条目不动、仍走超时', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      writeLedger(a.conversationId, [
+            { type: 'compaction', run: 'cmp', timestamp: 1 }, { type: 'run-end', run: 'cmp', finish: 'completed', timestamp: 2 }, // 不是本条目的 run
+            { type: 'message', role: 'agent', run: 'run-1', content: 'x', timestamp: 3 }, { type: 'run-end', run: 'run-1', finish: 'weird', timestamp: 4 }, // 词外
+      ]);
+      h.svc['sweepExpired']();
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('pending');
+      writeLedger(a.conversationId, [{ type: 'run-end', run: 'run-1', finish: 'completed', timestamp: 1 }]); // 无终稿行
+      h.svc['sweepExpired']();
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('pending');
+      expect(ticketOf(a.ticketId!).status).toBe('working');
+      expect(h.adapter.sent).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('对账不受任务账开关影响：账停用时判定 run（无票）的收束帧丢失照补——判定终稿回发用户', async () => {
+    const h = await boot({ ticketLedger: { enabled: false } });
+    try {
+      const inId = await inbound(h);
+      const conv = h.svc.pairingOf(inId)!.conversationId;
+      runStarted(h, conv, 'rt-1', { inboundRequestId: inId });
+      writeLedger(conv, settledSlice('rt-1', 'completed', '这是回复'));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.svc.pairingOf(inId)?.status).toBe('sent');
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '这是回复', msgRef: 'm-1' }]);
+    } finally { await h.dispose(); }
+  });
+
+  it('异常收束无正文：对账补结照发可读失败文案（cr-1422 口径），不静默标记 sent', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      writeLedger(a.conversationId, settledSlice('run-1', 'error', ''));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('sent');
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '处理这条消息时出错了。可以重发一次；若反复出现，请换一种说法或拆分需求。', msgRef: 'm-1' }]);
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'failed', finish: 'error' });
+    } finally { await h.dispose(); }
+  });
+
+  it('判定 run 起跑 / 收束两帧都丢（cr-1623）：判定信封 id 落条目——对账按信封 id 结构命中，判定直答回发用户；不等判定超时告知', async () => {
+    const h = await boot();
+    try {
+      const inId = await inbound(h, 'm-1', '今天天气怎么样');
+      const conv = h.svc.pairingOf(inId)!.conversationId;
+      const env = h.po.dispatched[0] as { requestId: string; uuid: string };
+      expect(h.svc.pairingOf(inId)?.dispatchEnvelopeId).toBe(env.requestId); // 判定信封 id 已落条目
+      expect(env.uuid).toBe(conv);
+      expect(h.svc.pairingOf(inId)?.runId).toBeUndefined(); // 两帧都丢：条目未绑 run
+      writeLedger(conv, settledSlice('jr-lost', 'completed', '今天晴，25°C', { envelopeId: env.requestId }));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.svc.pairingOf(inId)).toMatchObject({ status: 'sent', runId: 'jr-lost' });
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '今天晴，25°C', msgRef: 'm-1' }]);
+    } finally { await h.dispose(); }
+  });
+
+  it('合并批两帧都丢（cr-1623）：一批 N 条落同一个判定信封 id——对账一次补绑整批并收口（归宿与帧路径逐字一致：主条目 sent、其余 settled、终稿只回发一次）', async () => {
+    const h = await boot({ mergeWindowMs: 40 });
+    try {
+      const first = await inbound(h, 'm-1', '帮我查一下天气');
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '顺便看看新闻' }));
+      await sleep(200); // 等合并窗口过、批次投出
+      const second = h.svc.pairingOf('qqb-m-2')!;
+      const judge = h.po.dispatched.filter((x) => (x as { uuid?: string }).uuid === second.conversationId);
+      expect(judge).toHaveLength(1); // 一个信封驱动一批
+      const env = judge[0] as { requestId: string };
+      expect(h.svc.pairingOf(first)?.dispatchEnvelopeId).toBe(env.requestId);
+      expect(second.dispatchEnvelopeId).toBe(env.requestId);
+      writeLedger(second.conversationId, settledSlice('jr-batch', 'completed', '晴；头条是…', { envelopeId: env.requestId }));
+      const before = h.adapter.sent.length;
+      h.svc['sweepExpired']();
+      await sleep(40);
+      // 批次收口是既有语义（cr-1455：settleRun 批次收口只标 settled、不各自发送——N 条消息一个答复，
+      // 不发 N 遍；非主条目留在 settled 等通知链路兜底）。对账重放与帧路径同形，此处断言的就是它
+      expect(h.svc.pairingOf(first)).toMatchObject({ status: 'sent', runId: 'jr-batch' });
+      expect(h.svc.pairingOf('qqb-m-2')).toMatchObject({ status: 'settled', runId: 'jr-batch' });
+      expect(h.adapter.sent).toHaveLength(before + 1); // 同一终稿：只回发一次
+      expect(h.adapter.sent.at(-1)?.text).toBe('晴；头条是…');
+    } finally { await h.dispose(); }
+  });
+
+  it('通知 / 重试 run 的收束帧丢失不误补（cr-1623）：它们带的 inboundRequestId 指向终态条目——对账只认在飞条目，零重复出向', async () => {
+    const h = await boot();
+    try {
+      const { a } = await seedInFlight(h);
+      runSettled(h, a.conversationId, 'run-1', 'completed', '结果'); // 派活收束（off 档直发）
+      await sleep(40);
+      expect(h.adapter.sent).toHaveLength(1);
+      // 判定者事后对同一来源发 reply（run 由通知 / 重试类信封驱动，帧丢失）——账本有收束切片
+      const origin = h.svc.pairingOf('qqb-m-1')!;
+      writeLedger(origin.conversationId, settledSlice('jr-reply', 'completed', '补充说明', { envelopeId: 'inbound-digest-xyz' }));
+      h.svc['sweepExpired']();
+      await sleep(40);
+      expect(h.adapter.sent).toHaveLength(1); // 来源条目已 sent：不重放
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+});
 // cr-1604 B8 G4：timers 行 action.to='reception' 的落点——唤醒投通道判定会话。
 // 验收（tickets-plan §六 B8）：投到判定会话键；投递方式 queue（无 delivery 字段 =
 // 事件缺省——判定 run 在跑时排队而非注入）；委派账开卷 §2.3 timer 委派账

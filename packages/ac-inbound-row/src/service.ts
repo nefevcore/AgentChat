@@ -24,8 +24,11 @@
 //   判定输入并入任务段；派活收束投判定会话结束通知（配对表未命中时以任务账为路由依据）。
 //   B3 强度 Gate（cr-1601）：bot 作者只登记 observed 票、不起判定 run；
 //   B6 线程键（cr-1602）：同线程键的后续事件直通所属票（threadPassthrough，与 dispatch 同一事务尾）；
-//   B4 看护（cr-1603，custody.ts 纯逻辑）：循环 / 预算走帧面、停滞走定时扫（先 reconcile 再介入），
+//   B4 看护（cr-1603，custody.ts 纯逻辑）：循环 / 预算走帧面、停滞走定时扫（对账补结之后才判），
 //   介入三级 nudge → escalate → stop（记录 append-only 落票面）。
+//   对账补结（cr-1622，sweepReconcile——60s 扫首位）：帧是通知不是账本，宿主重启窗口 / 壳连接
+//   中断时收束帧永久丢失；回读会话账本收束切片，按收束帧同形重进 onFrame——两账结算、回程、
+//   结束通知与帧路径逐字同一条，不再等配对超时。
 //   cr-1608：预算缺省不限——只观测不介入（任务中断成本 > 超量 token 成本）；显式阈值也只登记
 //   越线 + 日志，绝不 steer / 投判定会话 / 终止 run；用量记账照旧。
 // ============================================================
@@ -40,12 +43,12 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Sour
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
-import { readWorkspaces, runEndOf } from './history.ts';
+import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter, RUN_FINISH_LABEL } from 'ac-ledger-core';
-import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
+import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
 /**
@@ -1113,6 +1116,11 @@ export class InboundService extends Service {
     // （首见固化），effectiveConfigOf 合成覆写 config.rows → 判定会话工具面恒
     // 为此清单，与判定者行集无关。快照在场后续投递不再重写（改配置需清快照）。
     const tools = cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS;
+    // 判定信封 id 回填本批条目（cr-1623）：条目登记在入站时、信封在投递时才铸——合并批共享
+    // 一个信封，逐条回填同一个 id。run 起跑 / 收束两帧都丢时，对账补结与收束兜底按它结构命中
+    //（run-end 行带驱动信封 id，cr-1618），不再等判定超时（receptionTimeoutMs）才告知用户。
+    const envelopeId = 'inbound-' + issueRequestId();
+    if (this.table.markEnvelope(batch.map((it) => it.requestId), envelopeId) > 0) this.persist();
     try {
       // cr-1520 C1：判定投递是事件（外部 IM 到达这台机器点的火——没有发送方），
       // 走 EventEnvelope；判定终稿的消费者是宿主终稿捕获（配对表命中 → outbound
@@ -1122,7 +1130,7 @@ export class InboundService extends Service {
       // 判定 run 当素材，而非排队再起一轮（原缺省 steer，事件缺省改 queue 后须显式）。
       await this.po.dispatch(makeEventEnvelope({
         uuid: receptionConv,
-        requestId: 'inbound-' + issueRequestId(),
+        requestId: envelopeId,
         to: cfg.receptionAgentId,
         origin: 'inbound',
         text,
@@ -1696,15 +1704,81 @@ export class InboundService extends Service {
   }
 
   /**
+   * 对账补结（cr-1622，60s 扫首位——先于相位扫与 expire）：帧是通知不是账本（架构档 §4.2 #1）。
+   * 宿主重启窗口 / 壳 uplink 断连窗口内收束的 run，收束帧永久丢失（B3 瞬态语义，不重放）——
+   * 此前配对条目只能等 pendingTimeoutMs 超时：worker 结果送不到用户，用户还收到一条假「超时」。
+   * 账本才是事实：回读在飞条目所在会话的收束切片（runEndsOf），按收束帧同形重进 onFrame
+   * ——两账结算、回程、结束通知与帧路径逐字同一条。三类覆盖：
+   *   · 已绑 run 的在飞条目 → 按 runId 命中；
+   *   · 未绑 run 的派活条目（run-started / 收束两帧都丢，或起跑前拦截本就无 run-started）→ 按
+   *     run-end 行的驱动信封 id 结构命中（同 cr-1618 收束兜底的键；steer 并入条目无独立 run，不参与）；
+   *   · 无在飞配对条目的任务账派活 → 任务账结算：条目已超时 / 已裁剪的投任务收束信（§3.6）；
+   *     条目 settled / sent 的回程帧路径办过，只静默结算票面（账停用期间收束的形态）。
+   * 不猜：账本读不到 / 收束词词外 / completed 却无终稿行（压缩与机制收束、读尾截断）一律不动，
+   * 仍走超时。迟到帧幂等：补结后的条目已非在飞，同 run 的收束帧查不到它 → 零重复出向。
+   */
+  private sweepReconcile(): void {
+    const endsByConv = new Map<string, RunEndSlice[]>();
+    const endsOf = (conversationId: string): RunEndSlice[] => {
+      let ends = endsByConv.get(conversationId);
+      if (ends === undefined) {
+        ends = runEndsOf(this.dataRoot, conversationId);
+        endsByConv.set(conversationId, ends);
+      }
+      return ends;
+    };
+    for (const rec of this.table.toJSON()) {
+      // 快照可能已被本拍更早一条的重放收口（同 run 的合并批次）——以现况为准
+      const live = this.table.get(rec.requestId);
+      if (live === undefined || live.mergedInto !== undefined || (live.status !== 'pending' && live.status !== 'awaiting_answer')) continue;
+      const ends = endsOf(live.conversationId);
+      const runId = live.runId;
+      const envelopeId = live.dispatchEnvelopeId;
+      const end = runId !== undefined
+        ? ends.find((e) => e.run === runId)
+        : envelopeId === undefined ? undefined : ends.find((e) => envelopeIdsOf(e).includes(envelopeId));
+      // completed 的收束切片必带终稿行（writer.settle）；定位不到 = 切片不完整——补结会让空正文
+      // 走「无事可报 → sent」，结果静默消失，不如留给超时告知
+      if (end === undefined || !RUN_FINISH_WORDS.has(end.finish) || (end.finish === 'completed' && end.text === undefined)) continue;
+      this.ctx.logger.info('[inbound] 对账补结：条目 ' + live.requestId + ' ← run ' + end.run + '（' + end.finish + '）——收束帧丢失，按账本收束切片重放');
+      this.onFrame({
+        agentId: '',
+        frame: {
+          type: 'run/settled',
+          data: { args: [{ conversationId: live.conversationId, run: end.run, text: end.text ?? '', finish: end.finish, usage: end.usage, envelopeId: end.envelopeId, inboundRequestIds: end.inboundRequestIds }] },
+        },
+      });
+    }
+    const tickets = this.tickets;
+    if (tickets === undefined) return;
+    for (const { dispatch } of tickets.inFlightDispatches()) {
+      if (dispatch.runId === undefined) continue;
+      const rec = this.table.get(dispatch.requestId);
+      // 在飞条目归上一段（连回程）；已撤回的票随撤回收口
+      if (rec !== undefined && rec.status !== 'settled' && rec.status !== 'sent' && rec.status !== 'expired') continue;
+      const end = endsOf(dispatch.conversationId).find((e) => e.run === dispatch.runId);
+      if (end === undefined || !RUN_FINISH_WORDS.has(end.finish)) continue;
+      const settled = this.ticketRunSettled(dispatch.conversationId, dispatch.runId, end.finish, usageOf(end.usage));
+      if (settled === null) continue;
+      queueMicrotask(() => this.custodyBudget(settled));
+      // 条目已超时 / 已裁剪：结果没人办过——投任务收束信（§3.6；回程锚同重试信，无锚不发）
+      if (rec === undefined || rec.status === 'expired') void this.notifyTicketSettled(settled, end.text ?? '');
+    }
+  }
+
+  /**
    * 超时扫描（行内定时器）：expired → **告知用户**（§4.2「告知用户，可「继续」重查」）。
    * 判定 pending 用 receptionTimeoutMs、分派用 pendingTimeoutMs（记录级 timeoutMs）；
    * 两档超时文案不同——判定超时意味着这条消息没被处理，分派超时是任务没跑完。
+   * 对账补结恒在首位（cr-1622）：先补上账本里已落盘的收束，相位扫与 expire 看到的才是现况
+   * ——否则一个早已完成的任务会被判停滞 / 被告知超时。
    */
   private sweepExpired(): void {
+    this.sweepReconcile(); // 对账补结（cr-1622：收束帧丢失的条目按账本收束切片重放）
     // 终态条文留痕期裁剪（cr-1416：此前表只增不减——长期运行膨胀 + 隐私留存）
     this.sweepImages(); // 图片保留期清理（cr-1420）
     this.sweepDigesting(); // cr-1450 摘要在飞兜底（超时直发防零通知）
-    this.sweepPhases(); // 看护·相位扫（cr-1613：读壳状态镜像，先 reconcile 再介入）
+    this.sweepPhases(); // 看护·相位扫（cr-1613：读壳状态镜像判相位——丢帧已在本拍首位补结）
     const pruned = this.table.prune(PAIRING_RETENTION_MS);
     if (pruned > 0) {
       this.persist();
@@ -2459,14 +2533,9 @@ export class InboundService extends Service {
       return;
     }
     this.tickets = this.loadTickets();
-    // 启动恢复（§3.7）：帧是通知不是账本——宿主重启窗口内收束的 run 帧已丢，回读会话
-    // 账本 run-end 行补结局；读不到 = 仍在飞，不动（架构档 §4.2 #1）
-    const settled = this.tickets.reconcile(this.runEndReader());
-    if (settled.length > 0) {
-      this.persistTickets();
-      this.ctx.logger.info('[inbound] 任务账启动对账：补结局 ' + settled.length + ' 条派活（重启窗口内收束、帧已丢）');
-    }
-    for (const s of settled) this.custodyBudget(s);
+    // 启动恢复（§3.7）不在载入时单边结算：帧是通知不是账本——宿主重启窗口内收束的 run 帧已丢，
+    // 由 60s 扫首位的对账补结（sweepReconcile，cr-1622）连同配对表回程一起办；单边先结算会撤掉
+    // run 索引，重放时补不回任务账行。
   }
 
   /** 任务账盘面（与配对表同目录——同根不同卷，§4.3；两账互不读字段） */
@@ -2849,19 +2918,6 @@ export class InboundService extends Service {
     return this.runtimes.get(channelId)?.cfg.custody ?? DEFAULT_CUSTODY;
   }
 
-  /**
-   * 对账回读器（启动恢复 / 看护停滞扫共用）：会话账本 run-end 行与任务账同拼写（cr-1616）；
-   * 词外 / 读不到 = undefined（仍在飞，不猜）；usage 经 usageOf 投影（形状不对不计）。
-   */
-  private runEndReader(): (conversationId: string, runId: string) => RunEndRow | undefined {
-    return (conversationId: string, runId: string): RunEndRow | undefined => {
-      const row = runEndOf(this.dataRoot, conversationId, runId);
-      if (row === undefined || !RUN_FINISH_WORDS.has(row.finish)) return undefined;
-      const usage = usageOf(row.usage);
-      return { finish: runFinishWordOf(row.finish), ...(usage !== undefined ? { usage } : {}) };
-    };
-  }
-
   /** 看护·循环（事件路径）：tool/result 帧归属到本账在飞已绑派活才计数；命中 → 介入阶梯 */
   private onToolResult(a: Record<string, unknown>): void {
     const tickets = this.tickets;
@@ -2888,8 +2944,9 @@ export class InboundService extends Service {
   /**
    * 看护·相位定时扫（cr-1613，设计 §六；挂行内 60s 超时扫）：在飞派活逐个对照宿主壳状态镜像
    * （runStateSnapshot——poller 每 2 秒整份替换）按相位判（judgePhase）：pending 非空 = 等人不判；
-   * acting 时长无关；thinking / 排队超阈值、或壳报 run 已不在飞而账面未收束 → 嫌疑 → **先 reconcile**
-   * （帧是通知不是账本：丢帧 / 重启窗口内收束的先补结局，架构档 §4.2 #1）→ 仍在飞才介入。
+   * acting 时长无关；thinking / 排队超阈值、或壳报 run 已不在飞而账面未收束 → 嫌疑。
+   * 帧是通知不是账本（架构档 §4.2 #1）：丢帧 / 重启窗口内收束的派活已由本拍首位的对账补结
+   * （sweepReconcile，cr-1622）办掉——走到这里的在飞派活都是回读过的「仍在飞」，直接介入。
    * 介入冷却：距本票本轮最近一次介入不足该判据阈值不再介入（三级靠时间拉开）。排队超时直升
    * 判定会话（nudge 对排队中的派活无目标），赶在配对表过期（pendingTimeoutMs）之前。「run 不在飞」
    * 须连续两拍成立（镜像滞后一拍，宁漏不误）。
@@ -2921,18 +2978,7 @@ export class InboundService extends Service {
       suspects.push({ ticket, dispatch, suspect });
     }
     this.goneSeen = nextGone;
-    if (suspects.length === 0) return;
-    const settled = tickets.reconcile(this.runEndReader(), suspects.flatMap((s) => s.dispatch.runId !== undefined
-      ? [{ conversationId: s.dispatch.conversationId, runId: s.dispatch.runId }]
-      : []));
-    if (settled.length > 0) {
-      this.persistTickets();
-      this.ctx.logger.info('[inbound] 看护对账：' + settled.length + ' 条嫌疑实为已收束（丢帧 / 重启窗口）——补结局，不介入');
-    }
-    const done = new Set(settled.map((s) => s.requestId));
-    for (const s of settled) this.custodyBudget(s);
     for (const { ticket, dispatch, suspect } of suspects) {
-      if (done.has(dispatch.requestId)) continue;
       void this.custodyIntervene(ticket.ticketId, 'stall', suspect.detail,
         { conversationId: dispatch.conversationId, runId: dispatch.runId, requestId: dispatch.requestId },
         suspect.reason === 'queued' ? 'escalate' : 'nudge');

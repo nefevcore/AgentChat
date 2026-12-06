@@ -15,7 +15,7 @@ import {
   projectHistory,
   readConversationFile,
   resolveConversationDirs,
-  runEndOf,
+  runEndsOf,
   searchConversations,
   titleOf,
 } from '../src/history.ts';
@@ -106,18 +106,40 @@ describe('cr-1453 历史投影', () => {
   });
 });
 
-describe('cr-1599 任务账对账回读', () => {
-  it('runEndOf：按 (会话, run) 取 run-end 行；未收束 / 账本缺席 / 非法键 = undefined（不猜）', () => {
-    expect(runEndOf(root, 'conv-1', 'run-9')).toEqual({ finish: 'completed', usage: { steps: 7 } }); // usage 原样带出（cr-1603 看护预算面）
-    expect(runEndOf(root, 'conv-2', 'run-10')).toEqual({ finish: 'error' });                          // 行无 usage 即不带键
-
-    expect(runEndOf(root, 'conv-1', 'run-live')).toBeUndefined(); // 该 run 未收束
-    expect(runEndOf(root, 'recv-1', 'run-9')).toBeUndefined();    // 重定向真身可达，但无收束行
-    expect(runEndOf(root, 'nope', 'run-9')).toBeUndefined();      // 账本缺席
-    expect(runEndOf(root, '../etc', 'run-9')).toBeUndefined();    // 非法键
+describe('cr-1622 收束切片回读（对账补结的读面）', () => {
+  it('runEndsOf：会话内全部收束切片——finish / usage 原样、终稿正文取同切片终稿行、驱动信封 id 直通', () => {
+    writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-3', 'messages.jsonl'), [
+      { seq: 1, type: 'message', role: 'agent', run: 'run-a', content: '跑的中途发言', timestamp: 1000 },
+      { seq: 2, type: 'step/tool-call-result', run: 'run-a', toolCallId: 'tc', result: { ok: true } },
+      { seq: 3, type: 'message', role: 'agent', run: 'run-a', content: '周报好了', timestamp: 2000 },
+      { seq: 4, type: 'run-end', run: 'run-a', finish: 'completed', usage: { steps: 2 }, envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'], timestamp: 3000 },
+      // error 切片：终稿行 + context/error 行 + run-end 行（writer.settle 同批）
+      { seq: 5, type: 'message', role: 'agent', run: 'run-b', content: '', timestamp: 4000 },
+      { seq: 6, type: 'context', role: 'context', source: 'error', run: 'run-b', content: 'boom', timestamp: 4000 },
+      { seq: 7, type: 'run-end', run: 'run-b', finish: 'error', errorMessage: 'boom', timestamp: 5000 },
+      // 压缩收束（compactionFor）：只有 compaction + run-end，无终稿行
+      { seq: 8, type: 'compaction', run: 'cmp-1', boundarySeq: 7, timestamp: 6000 },
+      { seq: 9, type: 'run-end', run: 'cmp-1', finish: 'completed', timestamp: 6000 },
+    ]);
+    expect(runEndsOf(root, 'conv-3')).toEqual([
+      { run: 'run-a', finish: 'completed', usage: { steps: 2 }, text: '周报好了', envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'] },
+      { run: 'run-b', finish: 'error', text: '' },
+      { run: 'cmp-1', finish: 'completed' },
+    ]);
   });
 
-
+  it('终稿行不认错：run-end 前紧邻的不是本 run 的 agent 终稿行 → 切片无终稿行；账本缺席 / 非法键 = 空数组', () => {
+    // 既有夹具 conv-1：终稿行不带本 run 的 run 键 → 不认
+    expect(runEndsOf(root, 'conv-1')).toEqual([{ run: 'run-9', finish: 'completed', usage: { steps: 7 } }]);
+    writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-4', 'messages.jsonl'), [
+      { seq: 1, type: 'message', role: 'agent', run: 'run-x', content: '别的 run 的话', timestamp: 1000 },
+      { seq: 2, type: 'run-end', run: 'run-y', finish: 'interrupted', timestamp: 2000 },
+    ]);
+    expect(runEndsOf(root, 'conv-4')).toEqual([{ run: 'run-y', finish: 'interrupted' }]);
+    expect(runEndsOf(root, 'nope')).toEqual([]);   // 账本缺席
+    expect(runEndsOf(root, '../etc')).toEqual([]); // 非法键
+    expect(runEndsOf(root, 'recv-1')).toEqual([]); // 重定向真身可达，但无收束行
+  });
 });
 
 describe('cr-1453 会话清单与检索', () => {

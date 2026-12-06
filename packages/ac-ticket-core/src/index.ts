@@ -12,13 +12,14 @@
 //   · TicketTable —— 状态唯一写入口 = 事件表（计划档 §3.1）：
 //       register（铸新 / 续投）· observe（inferred 触发）    显式写
 //       onRunStarted · onRunSettled · onInteraction          帧与交互分流
-//       reconcile（回读补结局）· settle（投递失败 / 看护）
+//       settle（投递失败 / 超时 / 通道停用）
 //       cancel（人撤回）
 //     cr-1602 线程键（B6）：票诞生即继承来源消息的 thread，byThread 找所属票（结构化直通）；
 //     cr-1603 看护（B4）：派活 usage 随结算落条目（ticketUsage 跨轮累计 = 预算面）、
 //       interventions[] append-only（recordIntervention 三级阶梯）、boundRun / inFlightDispatches
-//       （帧面归属与停滞扫候选）、reconcile 可限定派活（先对账再介入）；cr-1601 seenOrigin（强度 Gate 幂等）。
-//     四路结局（收束帧 / 显式 settle / 对账 / 取消）全部经同一结算单点落五态；
+//       （帧面归属与停滞扫候选）；cr-1601 seenOrigin（强度 Gate 幂等）。
+//     三路结局（收束帧 / 显式 settle / 取消）全部经同一结算单点落五态；丢帧的收束由行侧对账
+//     按帧同形重放进 onRunSettled（cr-1622——本库不读账本）；
 //     forScope 出判定输入投影，chainPending 派生派活序（I14）。
 // 装配行、持久化（meta/inbound-tickets.json）、开关与 inbound/tickets RPC
 // 在 ac-inbound-row（B1 起）。
@@ -228,16 +229,6 @@ export interface InteractionEvent {
   key?: string;
 }
 
-/** 会话账本 run-end 行的最小面（reconcile 回读） */
-export interface RunEndRow {
-  finish: RunFinish;
-  /** run-end 行 usage（cr-1603：对账补结局时一并落派活） */
-  usage?: TicketUsage;
-}
-
-/** 回读器：run 仍在飞 / 读不到 → undefined（对账只补已落盘的收束，不猜） */
-export type RunEndReader = (conversationId: string, runId: string) => RunEndRow | undefined;
-
 /** 判定输入的单派活行：会话键末 8 位 · 状态 · 轮次 */
 export interface DispatchLine {
   conversation: string;
@@ -434,8 +425,8 @@ export class TicketTable {
 
   /**
    * run 收束（run/settled 帧）：按 (conversationId, runId) 查索引——未命中
-   * = 不是本账的 run（或帧迟到于结算 / 取消），返回 null 静默。帧是通知
-   * 不是账本（无重放）：丢帧由 reconcile 补，不在这里猜。
+   * = 不是本账的 run（或帧迟到于结算 / 取消），返回 null 静默。帧是通知不是
+   * 账本（无重放）：丢帧由行侧对账按帧同形重放补（cr-1622），不在这里猜。
    */
   onRunSettled(frame: RunSettledFrame): DispatchSettled | null {
     const hit = this.runIndex.get(runKey(frame.conversationId, frame.runId));
@@ -466,26 +457,6 @@ export class TicketTable {
       hit.ticket.blockers.push({ interactionId: event.interactionId, requestId: hit.dispatch.requestId });
     }
     return true;
-  }
-
-  /**
-   * 对账（启动恢复 / 看护停滞嫌疑）：在飞且已绑 run 的派活逐个回读会话
-   * 账本 run-end 行，已收束 → 补结局（与收束帧同一结算单点）。读不到 =
-   * 仍在飞，不动——先对账确认仍在飞才介入（架构档 §4.2 #1），否则会 cancel
-   * 一个已成功的任务。未绑 run 的派活无从回读，跳过。返回补上的结局。
-   */
-  reconcile(readEnd: RunEndReader, only?: ReadonlyArray<{ conversationId: string; runId: string }>): DispatchSettled[] {
-    const out: DispatchSettled[] = [];
-    for (const ticket of this.tickets.values()) {
-      for (const dispatch of ticket.dispatches) {
-        if (dispatch.runId === undefined || !this.inFlight(ticket, dispatch)) continue;
-        if (only !== undefined && !only.some((o) => o.conversationId === dispatch.conversationId && o.runId === dispatch.runId)) continue;
-        const row = readEnd(dispatch.conversationId, dispatch.runId);
-        if (row === undefined) continue;
-        out.push(this.settleDispatch(ticket, dispatch, outcomeOf(row.finish), row.finish, undefined, row.usage));
-      }
-    }
-    return out;
   }
 
   /**

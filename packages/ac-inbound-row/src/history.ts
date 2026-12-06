@@ -224,19 +224,52 @@ export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
 }
 
 /**
- * 某 run 的收束行（任务账对账回读，cr-1599 B1——tickets-plan §3.1 reconcile）：
- * 回读会话账本 messages.jsonl 里该 run 的 run-end 行。读不到（账本缺席 / 仍在飞 /
- * 超限读尾把该行落在窗外）= undefined——对账只补已落盘的收束，不猜。
+ * 会话账本里一条已落盘的收束（对账回读面，cr-1622——帧是通知不是账本，丢帧的收束由它补）。
  */
-export function runEndOf(dataRoot: string, conversationId: string, runId: string): { finish: string; usage?: unknown } | undefined {
+export interface RunEndSlice {
+  run: string;
+  finish: string;
+  /** run-end 行 usage 原样带出（LoopRunUsage 累加轨由任务账投影——票跨轮累计的预算面，cr-1603） */
+  usage?: unknown;
+  /**
+   * 同切片的终稿行正文；缺席 = 切片无终稿行（压缩 / 机制收束的 run-end，或读尾截断把终稿行
+   * 切在窗外）。在场的空串才是「终稿为空」。
+   */
+  text?: string;
+  /** 驱动信封 id + 合并消费批信封 id 集（cr-1618：未绑派活条目的结构命中键） */
+  envelopeId?: string;
+  inboundRequestIds?: string[];
+}
+
+/**
+ * 某会话账本里全部已落盘的收束（对账回读——一次读盘，多候选共用）。
+ * 终稿行定位 = settle 切片结构（ac-ledger writer.settle：终稿 message 行 +〔error 时
+ * context/error 行〕+ run-end 行同批原子追加）：自 run-end 向前跳过本 run 的错误行，紧邻须是
+ * 本 run 的 agent 终稿行。压缩收束（compactionFor）只落 compaction + run-end，无终稿行。
+ * 账本缺席 / 非法会话键 = 空数组（不猜）。
+ */
+export function runEndsOf(dataRoot: string, conversationId: string): RunEndSlice[] {
+  const out: RunEndSlice[] = [];
   for (const dir of resolveConversationDirs(dataRoot, conversationId)) {
-    for (const row of readConversationFile(dir).rows) {
-      if (row.type !== 'run-end' || row.run !== runId) continue;
-      // cr-1603：usage 原样带出（LoopRunUsage 累加轨由任务账投影——票跨轮累计的预算面）
-      return { finish: typeof row.finish === 'string' ? row.finish : '', ...(row.usage !== undefined ? { usage: row.usage } : {}) };
+    const rows = readConversationFile(dir).rows;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.type !== 'run-end' || typeof row.run !== 'string') continue;
+      let k = i - 1;
+      while (k >= 0 && rows[k].type === 'context' && rows[k].source === 'error' && rows[k].run === row.run) k--;
+      const finalRow = k >= 0 ? rows[k] : undefined; // run-end 是首行时 k = -1（下标 -1 运行时为 undefined，类型面看不出）
+      const located = finalRow !== undefined && finalRow.type === 'message' && finalRow.role === 'agent' && finalRow.run === row.run;
+      out.push({
+        run: row.run,
+        finish: typeof row.finish === 'string' ? row.finish : '',
+        ...(row.usage !== undefined ? { usage: row.usage } : {}),
+        ...(located ? { text: typeof finalRow.content === 'string' ? finalRow.content : '' } : {}),
+        ...(typeof row.envelopeId === 'string' ? { envelopeId: row.envelopeId } : {}),
+        ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}),
+      });
     }
   }
-  return undefined;
+  return out;
 }
 
 

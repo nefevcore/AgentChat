@@ -1,7 +1,7 @@
 # 入向通道行与前台路由层设计（inbound channel & reception）
 
 > 性质：域深设计——QQ/微信等外部 IM 消息进入 AgentChat 的通道机制与前台路由层的完整形态
-> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）
+> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）
 > 读者：实施 ac-inbound-core / ac-inbound-row / 前台路由层的开发者；配置通道的运营者（启用步骤见 [inbound-enablement.md](inbound-enablement.md)；设计条款 → 代码落点对照见 [inbound-implementation-map.md](inbound-implementation-map.md)）
 
 ## 名词表
@@ -244,7 +244,7 @@ pending ──run-started 帧（conversationId 命中 + meta.requestId 命中）
 | 绑定键 = 投递 meta 内的 requestId（行内执行体写入 `meta.inboundRequestId`，随信封 payload.meta → LoopRunRequest.meta → run-started 帧 runMeta 全程透传） | 三段透明通道均现成（conversation.deliver options.meta / loop.run meta / boot run-started 帧 runMeta），零核心改动 |
 | 多任务并存：键为 requestId，非 per-openid 单任务 | 单窗口多任务并行场景（文件+新闻） |
 | 回程乱序 = 预期行为 | 目标终稿各自配对回发，与消息到达序无关 |
-| pending 关闭唯一条件 = 已绑 run 的 run/settled | 判定终稿回发/判定 run 收束均不关闭（ack 与结果异步双回）；未绑 run 的 pending 只有超时一条路 |
+| pending 关闭唯一条件 = 已绑 run 的 run 收束（`run/settled` 帧；或对账补结回读账本收束切片、按收束帧同形重放——同一收束路径，cr-1622） | 判定终稿回发/判定 run 收束均不关闭（ack 与结果异步双回）；未绑 run 的 pending 只有超时一条路——例外：条目带驱动信封 id（派活条目 cr-1600 / 判定条目 cr-1623）且 run-end 行也带（cr-1618）时按它结构命中，由收束兜底 / 对账补结补绑（cr-1622） |
 | 未绑定 run 的终稿不回发 | 多源驱动同一会话：外来 run 不携带 meta.requestId，不绑不回发——宁漏不误由结构保证，非时间戳启发式 |
 | 判定终稿 text 为空 = 不回发 | 无事可报（上下文碎片类消息） |
 | 超时驱动 = 行内定时器 | receptionTimeoutMs / pendingTimeoutMs 由宿主行计时，不在任何 run 内（原 runTimeoutMs 桥接同步模型废弃） |
@@ -433,7 +433,9 @@ allowFrom 空 = 全拒；非白名单消息丢弃 + 记日志，不回任何内�
 | 终稿事件 | 壳发射 | ledger append 投影 run/settled 帧（同批终稿 message 行的 text）→ 壳 uplink 旁带 → 宿主 stream-bridge 投影 → **emit 钩子（P2 前置新增）** → 通道行 |
 
 壳重启丢失在途 run：post-office outbox at-least-once 承载投递；配对状态
-已落盘，终稿事件缺失走 expired 路径（用户「继续」重查）,
+已落盘。终稿帧丢失（宿主重启窗口 / 壳连接中断——帧不重放）由行内对账补结
+回读账本收束切片、按帧同形重放（cr-1622，60s 扫首位，≤60s）；壳崩溃致账本
+无 run-end 行的仍走 expired 路径（用户「继续」重查）,
 
 ### 7.2 终稿捕获：事件驱动（否定轮询）
 
@@ -457,7 +459,8 @@ allowFrom 空 = 全拒；非白名单消息丢弃 + 记日志，不回任何内�
 其余全部复用现有透明通道。
 
 会话历史查询（session/history RPC）仅作补投兜底（expired 后「继续」重查），
-不作主路径。
+不作主路径。终稿帧丢失的主路径恢复是行内对账补结（cr-1622）：读会话账本
+文件里的收束切片（终稿行 + run-end 行），按收束帧同形重进同一收束路径。
 
 实施前提（P2 验证项）：壳 uplink 的 ledger 帧全量经宿主广播——结构上成立
 （`ac-post-office/post-office.ts` 注释已承认旁带 stream 帧在壳连接上混走），

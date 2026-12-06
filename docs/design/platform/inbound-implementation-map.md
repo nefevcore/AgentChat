@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）；cr-1622 2026-12-06 配对表对账补结（六之十）；cr-1623 2026-12-06 判定条目落驱动信封 id（六之十）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -120,7 +120,7 @@
 | 开关 `ticketLedger.enabled`（缺省 true） | `config.ts` 解析；`syncTicketLedger`——任一运行通道要账即载入，全部关闭即卸载（不加载、不写文件、RPC `disabled`） | 「开关关闭…」「开关热切换（行摘除语义）」 |
 | 同一帧订阅两账各写各的（§3.1 / §7.2） | 既有 `onFrame` 订阅点分流：`ticketRunStarted`（`runMeta.ticketId` 在场才进账）/ `ticketRunSettled`（索引命中才结算）——不新增帧订阅 | 「同一帧两账各写各的」「未命中不结算」「结局口径」 |
 | interaction 开 / 关 | `onInteractionOpened` 首行 `ticketInteraction('opened')`；`durable-interaction/replied` ∪ `closed` 两订阅出账 | 「interaction：开 → … replied 出账 … closed 出账」 |
-| 启动恢复：载入后对在飞派活跑一次 reconcile | `syncTicketLedger` 载入后 `reconcile`；回读面 `history.ts` `runEndOf`（会话账本 run-end 行；读不到 = 仍在飞不猜） | 「启动对账：…」 |
+| 启动恢复（cr-1622 改：载入时不单边结算） | `syncTicketLedger` 载入即用；丢帧的收束由 60s 扫首位的对账补结连回程一起办（六之十）——原载入后 `reconcile` 退役 | 「对账补结·任务账单边…」 |
 | `inbound/tickets` RPC（§9：读面 + stop / retry；停用返回 disabled） | `ticketsRpc`：`list`（`forScope` 等人置顶 + 完整票面）/ `stop`（`ticketStop`）/ `retry`（`ticketRetry`：投判定会话重试信） | 「list：…」「stop：…」「retry：…」「retry 拒绝面…」「入参面…」 |
 | 派活路径零改动（B1 边界） | `dispatchNew` / `dispatchContinue` / `receptionText` / `deliverReception` / `onInbound` 与改前逐字节一致（register / observe 接入是 B2 / B3） | 既有 140 用例全绿（账缺省在场） |
 
@@ -149,7 +149,7 @@
 | B6：`InboundMessage` 线程键；Ticket `thread?`；`inbound/tickets` 按线程查询；同线程键后续事件直通所属票 | `InboundMessage.thread?` / `PairingRecord.thread?`；`Ticket.thread?`（诞生即继承、续投补缺）+ `TicketTable.byThread` + `forScope` 线程过滤；`service.ts` `threadPassthrough`（`continueGates` 三闸 + `dispatchQueued` 事务尾——与判定者 dispatch 共用；入站键即派活条目；steer / queue 按目标会话活跃 pending 选）；判定输入 `[线程]` 行 + 任务段「线程 <键>」；RPC `list` 增 `thread` | B6 段 7 用例；`ticket-core.test.ts` 线程键 4 用例 |
 | B4：行内策略模块；循环 / 预算订阅帧面；停滞定时扫 + 先 reconcile 再介入；介入三级 | `custody.ts`（`CustodyConfig` / `normalizeCustody` / `LoopTracker`）；`service.ts`：`onFrame` `tool/result` 分流 → `onToolResult`（`boundRun` 归属）→ `custodyIntervene`；收束 `usage` 落派活（`usageOf`）→ `custodyBudget`（cr-1608：缺省不限、只观测不介入，显式阈值只登记不投信）；`sweepExpired` 挂 `sweepStall`（`boundDispatches` → mtime 判据 → `reconcile` 限定嫌疑 → 仍在飞才介入；等人豁免；冷却）；`recordIntervention` 三级（nudge `custodyNudge` / escalate `custodyEscalate` / stop → `ticketStop`）；配置 `custody` | B4 段 7 用例；`ticket-core.test.ts` 看护账面 5 用例；`history.test.ts` lastWriteOfConversation |
 
-> 未落地面（如实记录）：配对表侧无对账——停滞扫补上结局的派活其配对条目仍 pending 到超时告知；`qqbot` 适配器未标注 `author`（QQ 事件无可靠 bot 标志，缺省按人）与 `thread`（C2C 无话题键）——两者由 B7 事件源适配器映射（cr-1607 落地，见六之七）。
+> 未落地面（如实记录）：配对表侧对账已随 cr-1622 落地（六之十——原「停滞扫补上结局的派活，其配对条目仍 pending 到超时告知」闭环）；`qqbot` 适配器未标注 `author`（QQ 事件无可靠 bot 标志，缺省按人）与 `thread`（C2C 无话题键）——两者由 B7 事件源适配器映射（cr-1607 落地，见六之七）。
 
 ## 六之七、事件源适配器 B7（cr-1607）
 
@@ -170,7 +170,7 @@
 | 结束通知写明失败原因 | `dispatchCauseOf`（显式结算 `reason` 原样 / 收束词取 `RUN_FINISH_LABEL`）；`requestDigest` 收束态按词写明；`ticketNoticeLines` / `notifyTicketSettled` 带原因括注 + `roundRestLine`（同轮其余已结算派活连同原因）；`ticketRetry` 同源；`DispatchSettled.reason` 随结算产物带出 | 同上「结束通知写明原因…」「veto 收束兜底（always 档）」+ 既有通知用例断言对齐；`ticket-core.test.ts` settle 带 reason |
 | 非 completed 的历史投影标注 | `ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`（终稿行 / 盲区行）；前端 `historyApi.ts` → `feed.ts` → `TurnDisplayItem.vue`（链栏段 / 纯文本轮注） | `ac-ledger/tests/view.test.ts`「cr-1618 非正常收束标注」；`ac-client-ui-conversation/tests/turn-keyed-grouping.test.ts`「finishLabel 透传链」 |
 
-> 边界（如实记录）：兜底只覆盖派活条目（配对条目记 `dispatchEnvelopeId`）；判定投递的配对条目不记信封 id，其 run 被拦截仍走判定超时告知。宿主重启窗口内的 veto 收束帧不重放（对账回读只补已绑 run 的派活）。
+> 边界（如实记录）：判定投递的配对条目原不记信封 id——cr-1623 起也落（`deliverReception` 投出前 `markEnvelope` 回填本批条目），其 run 两帧都丢同样由对账补结命中（六之十）。宿主重启窗口内的 veto 收束帧不重放——cr-1622 起由对账补结按驱动信封 id 命中（六之十）。
 ## 六之九、配对状态词撞名消解（cr-1620）
 
 | 项 | 落点 | 测试 |
@@ -179,6 +179,23 @@
 | 盘面旧词兼容读：升级时待发 / 通知在飞的条目不因换名整表载入失败（行侧坏文件 = 空表，等于把用户在飞的消息静默丢掉） | `PairingTable.fromJSON`：`LEGACY_PAIRING_STATUS`（`completed` → `settled`，只在反序列化处）；落盘只出新词，留痕期 24h 自然轮换 | `ac-inbound-core`「旧词兼容读（cr-1620）」；`ac-inbound-row/tests/service.test.ts`「已判定终结的条目不再重投」用旧词盘面夹具 |
 
 > 核义纠偏：交接档原记「意为被合并、建议改 `merged`」与源码和 inbound-channel-plan §4.2 状态图不符（`settleRun` 落 `settledAt` + 状态、`markSent` 才转 sent），故取 `settled`。
+
+## 六之十、配对表对账补结（cr-1622）
+
+帧是通知不是账本：宿主重启窗口 / 壳连接中断内收束的 run，收束帧永久丢失（B3 瞬态语义，不重放）。此前配对条目只能等 `pendingTimeoutMs` 超时——worker 结果送不到用户，用户还收到一条假「超时」；任务账单边补结局但不通知。
+
+| 要求（superagent-tickets-plan §3.7 对账补结） | 落点 | 测试（`tests/ticket-ledger.test.ts`「配对表对账补结（cr-1622）」） |
+|---|---|---|
+| 收束帧丢失的条目按账本收束切片重放，两账结算 / 回程 / 结束通知与帧路径同一条 | `sweepExpired` 首位 `sweepReconcile`：在飞配对条目（steer 并入除外）所在会话经 `history.ts` `runEndsOf` 回读（终稿行按 settle 切片结构定位；带 `envelopeId` / `inboundRequestIds`），按收束帧同形重进 `onFrame` | 「已绑 run 只丢收束帧…」「always 档…」「异常收束无正文…」；`history.test.ts`「cr-1622 收束切片回读」 |
+| 未绑 run 的派活结构命中 | run-end 行驱动信封 id ∈ 条目 `dispatchEnvelopeId`（同 cr-1618 收束兜底的键）→ 重放时 `bindUnstarted` 补绑 | 「未绑 run 的派活…」 |
+| 无在飞配对条目的任务账派活 | 条目已超时 / 已裁剪 → `ticketRunSettled` + `notifyTicketSettled`；条目 settled / sent（回程帧路径办过）→ 只结算票面 | 「无在飞配对条目的任务账派活…」两例 |
+| 不猜 / 幂等 | 读不到 / 词外 / completed 无终稿行（压缩收束、读尾截断）→ 不动；迟到帧查不到在飞条目 → 零重复出向；账停用时配对表对账照常 | 「不猜…」「迟到帧幂等…」「对账不受任务账开关影响…」 |
+| 退役 | 任务账单边 `reconcile`（启动 / 相位扫内）、`runEndReader`、`runEndOf`、`TicketTable.reconcile` / `RunEndRow` / `RunEndReader` | 相应纯库用例删除；行内用例改走扫 |
+| **判定条目也落信封 id（cr-1623）** | 条目登记在入站时、信封在投递时才铸（合并批共享一个）——`deliverReception` 投出前 `PairingTable.markEnvelope` 把本批每条待飞条目的 `dispatchEnvelopeId` 回填为实际信封 id，再用同一 id 投递。判定 run 起跑 / 收束两帧都丢 → 对账补结按信封 id 结构命中（闭环 cr-1618 记的「判定投递的配对条目不记信封 id」边界） | `inbound-core.test.ts`「驱动信封回填 markEnvelope」；「判定 run 起跑 / 收束两帧都丢…」「合并批两帧都丢…」「通知 / 重试 run 的收束帧丢失不误补…」 |
+
+> 既有语义留痕（cr-1623 探针实证）：合并批的批次收口只把非主条目标 `settled`、不各自发送——N 条消息一个答复，终稿只回发一次（主条目 `sent`）。帧路径与对账重放同形；此前无既有用例断言到这一步。
+
+> 核义记录：真实账本探针（400 个会话文件 / 1556 条 run-end 行）显示「终稿行紧邻 run-end 行」在现行格式下恒成立（12-04 之后带终稿行的 82 条全部命中；未命中的 83 条均为压缩收束，本就无终稿行）；旧格式另有 11 条无终稿行的 error 收束——故取行规则按 settle 切片结构（跳过本 run 的 `context/error` 行后紧邻须是本 run 的 agent 终稿行），不按「最近一条发言」取。
 
 ## 七、未落地面（如实记录）
 
