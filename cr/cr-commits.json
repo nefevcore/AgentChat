@@ -1,6 +1,6 @@
 {
- "scannedHead": "f8998ff87dacae7cb253038407fa4913878a057c",
- "generatedAt": "2026-12-06T04:03:12.779Z",
+ "scannedHead": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
+ "generatedAt": "2026-12-06T04:08:30.205Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9188,6 +9188,16 @@
     "sha": "f8998ff87dacae7cb253038407fa4913878a057c",
     "date": "2026-12-06",
     "subject": "chore(cr): 台账登记（cr-1609~1615）"
+   },
+   {
+    "sha": "bed6abc4d631ba8f2de212668ca383880adfa3ac",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1609~1615）"
+   },
+   {
+    "sha": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-1609 台账收口（状态行改已实施、计划档路径随归档修正）"
    }
   ],
   "1610": [
@@ -9200,6 +9210,11 @@
     "sha": "e255f92c36e5e7392436fba8df785cbeb73e9130",
     "date": "2026-12-06",
     "subject": "feat(agent-loop,ask-questions,host-webui): run-state 分桶批 A/B（cr-1610 / cr-1611）——ask_questions 去挂起、loop/run-idle 退役；循环相位打点 + 壳 runState 按会话分桶 + runs/snapshot 出 activity[]"
+   },
+   {
+    "sha": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-1609 台账收口（状态行改已实施、计划档路径随归档修正）"
    }
   ],
   "1611": [
@@ -9235,6 +9250,11 @@
     "sha": "f3409c92013c15416bd781ef3330aa33adf91826",
     "date": "2026-12-06",
     "subject": "docs(design): run-state 分桶批 F（cr-1615）——文档回写、设计档与计划档归档"
+   },
+   {
+    "sha": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-1609 台账收口（状态行改已实施、计划档路径随归档修正）"
    }
   ]
  }
