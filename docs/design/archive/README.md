@@ -17,7 +17,7 @@
 | 域 | 篇数 | 代表档案 |
 |---|---|---|
 | [assembly/](assembly/) | 10 | `per-agent-instance-architecture.html`（per-Agent 实例架构终稿图）、`host-generation-takeover.md`（宿主换代接管）、`host-shell-read-face-audit.md`（读面审计）、`shell-orphan-process-postmortem.md`（孤儿进程复盘）、`agent-assembly.md`（差量求值装配，已被 menu-assembly.md 取代）、`menu-assembly-handoff.md`（菜单代数交接）、`tool-source-unification-plan.md`（工具源统一）——后三件 cr-1467 归档 |
-| [session/](session/) | 29 | `message-pipeline-analysis.md` + `message-pipeline-graph.html`（消息管线全景）、`session-event-log-unification-plan.md`（事件日志统一）、`live-pipeline-event-projection-plan.md`（直播管线 B 案）、`security-access-tier-plan.md`（安全档位）、`endpoint-session-unification-plan.md` + `-rollout.md`（端点会话统一：subagent 特化消解七批实施，cr-1359~1374——统一律现行档在 `../session/endpoint-session-model.md`）、`access-retirement-plan.md` / `conv-scope-plan.md` / `permission-gate-plan.md` / `unread-counter-plan.md` 等已实施篇目——cr-1467 批 7 件 |
+| [session/](session/) | 30 | `message-pipeline-analysis.md` + `message-pipeline-graph.html`（消息管线全景）、`session-event-log-unification-plan.md`（事件日志统一）、`live-pipeline-event-projection-plan.md`（直播管线 B 案）、`security-access-tier-plan.md`（安全档位）、`endpoint-session-unification-plan.md` + `-rollout.md`（端点会话统一：subagent 特化消解七批实施，cr-1359~1374——统一律现行档在 `../session/endpoint-session-model.md`）、`access-retirement-plan.md` / `conv-scope-plan.md` / `permission-gate-plan.md` / `unread-counter-plan.md` 等已实施篇目——cr-1467 批 7 件、`run-state-conversation-buckets-plan.md`（run 生命周期收口与 runState 分桶实施计划——A–F 六批实施完毕，cr-1615 归档；设计正本见 `../session/run-state-conversation-buckets.md`） |
 | [webui/](webui/) | 19 | `m27-webui-slot-refactor-plan.md`（槽位重构）、`webui-v3` 前身系列、`ui-plugin-selfhost.md`（自持产物，已被 v3 取代）、`open-with-app-plan.md`（打开方式） |
 | [plugin/](plugin/) | 5 | **`plugin-architecture-v2.md`（v2.1 实施规范，已被 cr-1006 新稿取代——查现行规范请到 `../plugin/plugin-architecture.md`）**、`plugin-face-unification-plan.md`、`plugin-dev-skill-plan.md`、`preset-identity-convergence-plan.md`、`plugin-dev-paradigm-plan.md` |
 | [llm/](llm/) | 3 | `llm-protocol-extensibility.md`（协议扩展性）、`llm-provider-model-plan.md`（提供商模型）、`cloud-provider-api-key-adoption.md`（云部署 key 化） |
@@ -36,3 +36,4 @@
 - 2026-11-29（cr-1467）：文档事实整理批——14 件按收官判据归档（session 7 / assembly 3 / webui 1 / platform 1 + 2 图件），全仓引用同步；审计依据存 `sandbox/doc-audit-*.md`。
 - 2026-11-30（cr-1478）：presence-aware-scheduling.md 及其草案归档——本体重定位（在场度 → 用户日程），正本见 `../platform/schedule-domain.md`。
 - 2026-12-03（cr-1568 / cr-1569）：superagent 双计划归档——Router 层已由 inbound 前台（reception）落地；概念正本见 `../platform/superagent-architecture.md`（域深设计，无后缀）。
+- 2026-12-06（cr-1615）：run-state-conversation-buckets-plan.md 归档——A–F 六批实施完毕（cr-1610 ~ cr-1614），设计正本见 `../session/run-state-conversation-buckets.md`。

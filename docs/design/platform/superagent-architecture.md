@@ -1,7 +1,7 @@
 # Super-agent 架构（superagent-architecture）
 
 > 性质：域深设计——super-agent 的结构、不变量与边界：以判定会话（前台，reception）为中枢、reception 持有任务账的事件驱动多 Agent 架构。本文只写决策与理由；实现细节在 [superagent-tickets-plan.md](superagent-tickets-plan.md)，通道机制在 [inbound-channel-plan.md](inbound-channel-plan.md)。
-> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）。
+> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）。
 > 读者：动判定会话 / 任务账 / 配对表 / 事件接入的人；评估「系统里哪些路径受结构化分派保护」的人。
 
 ## 〇、一句话
@@ -77,7 +77,7 @@ ticket ↔ conversation 关联不另设表：`dispatches[].conversationId` 即�
 
 | # | 不变量 |
 |---|---|
-| I1 | 无人在场的触发，执行 run 之前必经一次判定；**唯一豁免：挂起交互的答复**（它驱动已判定 run 的续走，再判 = 等人的 run 永远等不到答案）。两条不违 I1 的路径：bot 作者不起执行 run（inferred → 只登记，cr-1601）；线程键命中已判定的票是**续投不是新触发**——票在诞生那次已过判定，结构化直通只是省掉对同一件事的重复判定（cr-1602） |
+| I1 | 无人在场的触发，执行 run 之前必经一次判定；**唯一豁免：等人交互的答复**（它驱动已判定任务的后续 run——cr-1610 起提问后 run 即收束、回答唤起新 run；再判 = 等人的任务永远等不到答案）。两条不违 I1 的路径：bot 作者不起执行 run（inferred → 只登记，cr-1601）；线程键命中已判定的票是**续投不是新触发**——票在诞生那次已过判定，结构化直通只是省掉对同一件事的重复判定（cr-1602） |
 | I3 | 任务身份是 ticketId，不是会话、不是执行者、不是某条消息；一个任务可以换会话、换 run、开新轮 |
 | I8 | 人可撤回任一在飞任务：账上 cancelled（确定）+ 作废配对表里未起派活（`ac-conversation.removeQueued`，确定）+ 已起 run 经 stop 面中断（尽力） |
 | I14 | 同会话多派活有序由 conversation 的 queue 保证；任务账只派生 `chainPending` 供判定输入标注，不放行、不拦截 |
@@ -87,7 +87,7 @@ ticket ↔ conversation 关联不另设表：`dispatches[].conversationId` 即�
 | 触发源 | 经判定 | 理由 |
 |---|---|---|
 | IM 新消息 | 是 | 人在远端，不在任何会话现场 |
-| IM 挂起交互的答复 | **否（显式豁免）** | I1 的唯一例外 |
+| IM 等人交互的答复 | **否（显式豁免）** | I1 的唯一例外 |
 | IM 线程后续事件（命中已有票） | 否（结构化直通，cr-1602） | 同一件事的续投：票已过判定；无归属 / 已撤回照常判定 |
 | IM bot 作者 | 不起判定 run（cr-1601） | inferred 强度：机器作者不得命令判定，只登记 observed 票供判定者与面板看见 |
 | 代码托管 / CI / 环境事件 | 是（cr-1607 接入：`ac-event-source` 拉取式适配器；作者 bot → observed） | 无人触发、高频、作者可为机器 |
@@ -104,7 +104,7 @@ ticket ↔ conversation 关联不另设表：`dispatches[].conversationId` 即�
 | 登记 | dispatch 过三闸后行内调 `TicketTable.register`，拿 ticketId，塞进信封 meta 与配对条目。三闸拒不登记；**记账失败照投**（P8） |
 | 收束 | 同一 `run/settled` 订阅分发给两账：配对表关 pending 回发；任务账按 (conversationId, runId) 查索引记结局。五态由此单点结算：`working` 有在飞 / `recoverable` 本轮有 failed / `done` 本轮全 ok / `observed` 只登记 / `cancelled` 已撤回 |
 | 取消 | 任务账标 cancelled；同一行内作废配对表里 meta.ticketId 命中、pending 且未绑 run 的条目；已绑 run 的是会话当前 run 才 stop |
-| 等人 | 按 key 找「该会话在飞且已绑 run 的派活」——配对表据此转发问题，任务账据此记 blocker，是同一个归属函数。`working ∧ blockers 非空` 即等人 |
+| 等人 | 等人是**会话的待办事实**，不是 run 的状态（cr-1610 / cr-1613：提问后 run 即收束，回答到达唤起新 run）。任务账按 key 找「该会话最近的派活」记 blocker——run 收束不出账，只随交互关闭出账；`working ∧ blockers 非空` 即等人。配对表侧转发问题仍按该会话的在飞条目 |
 
 ### 4.1 Ticket 形状
 
@@ -117,7 +117,7 @@ Ticket
   origin[]      触发 / 续投它的 requestId（只增）
   decision      判定摘要（兼一句话任务描述）
   dispatches[]  { requestId, conversationId, delivery, round, runId?, finish?, outcome?, usage? }
-  blockers[]    在飞派活上未关闭的 interactionId
+  blockers[]    派活所在会话上未关闭的 interaction（归属 = 该会话最近的派活；run 收束不清，随交互关闭出账）
   thread?       来源消息的线程键（cr-1602——同键后续消息直通本票）
   interventions[]  看护介入记录（append-only：level / kind / round / at / detail，cr-1603）
 ```
@@ -130,17 +130,17 @@ Ticket
 
 | # | 规则 | 要点 |
 |---|---|---|
-| 1 | **帧是通知，不是账本** | `run/settled` 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 `working`。停滞嫌疑**先对账**（回读会话账本 run-end 行补结局）再介入，否则会 cancel 一个已成功的任务 |
-| 2 | **写入面收窄** | 显式写只有四类：register（dispatch 行内）、observe（inferred，无 run 的事实）、settle（投递失败 / 看护）、cancel（面板 / 看护）；其余由帧与 interaction 自动结算 |
+| 1 | **帧是通知，不是账本** | `run/settled` 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 `working`。相位嫌疑**先对账**（回读会话账本 run-end 行补结局）再介入，否则会对一个已成功的任务投看护信（cr-1612 起介入不再 cancel） |
+| 2 | **写入面收窄** | 显式写只有四类：register（dispatch 行内）、observe（inferred，无 run 的事实）、settle（投递失败 / 通道停用）、cancel（面板）；其余由帧与 interaction 自动结算——cr-1612 起看护不写账（三级只通知） |
 | 3 | **宁可多开，不可错并** | 入站重投由配对表拦；判定重放的重复铸账不去重；续投遇到未知 ticketId（已裁剪 / 编造）按铸新 |
 | 4 | **结局口径** | `ok ⇔ finish = stop`；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列 |
 | 5 | **终态与保留** | done 可续投开新轮；cancelled 不可续；已收束与 observed 按 endedAt / createdAt 裁剪，裁掉的票不可续投 |
 
 ### 4.3 看护
 
-看护是任务账旁的策略模块（inbound 行内，已订阅帧面），不是另一个行。循环 / 预算走事件，停滞走定时扫——无事件是停滞的症状，纯事件驱动对停滞失明。
+看护是任务账旁的策略模块（inbound 行内，已订阅帧面），不是另一个行。循环 / 预算走事件，相位超时走定时扫（读宿主壳状态镜像）——账本写入时长判据已退役（cr-1613）：账本只在一步结束后才写，一步跑得久（全量测试、构建、等子 Agent）与真卡死同形；壳自己知道每个 run 在干什么（相位模型见 [run-state-conversation-buckets.md](../session/run-state-conversation-buckets.md)）。
 
-落地（cr-1603）：纯逻辑住 `ac-inbound-row/src/custody.ts`（判据 + 配置归一），接线在 service（`tool/result` 帧分流、收束预算对账、60s 超时扫上的停滞扫——先 reconcile 再介入）；介入记录 append-only 落票面 `interventions[]`，三级阶梯按本轮计。判据与阈值见 [superagent-tickets-plan.md](superagent-tickets-plan.md) §3.5 落地细则。**预算缺省不限（cr-1608）**：任务中断成本 > 超量 token 成本——缺省不判越线、不介入；显式阈值也只登记 + 日志，不 steer / 不终止；用量记账恒保留。
+落地（cr-1603 / cr-1612 / cr-1613）：纯逻辑住 `ac-inbound-row/src/custody.ts`（判据 + 配置归一），接线在 service（`tool/result` 帧分流、收束预算对账、60s 超时扫上的相位扫——读 poller 镜像、先 reconcile 再介入）；介入记录 append-only 落票面 `interventions[]`，三级阶梯按本轮计。**三级只通知（cr-1612）**：中断丢失的是上下文与半截状态，等待只多花时间——第 3 次起同样投判定会话（写明未自动撤回），撤回权留给人（面板 stop）。判据与阈值见 [superagent-tickets-plan.md](superagent-tickets-plan.md) §3.5 落地细则。**预算缺省不限（cr-1608）**：任务中断成本 > 超量 token 成本——缺省不判越线、不介入；显式阈值也只登记 + 日志，不 steer / 不终止；用量记账恒保留。
 
 ## 五、缺口
 
@@ -163,11 +163,11 @@ Ticket
 |---|---|
 | 任务账读配对表字段 | 两账一旦互读，消息账的裁剪与字段演进就绑死任务账（P7） |
 | 另建 Router / Engine | 判定会话已是中枢；账是纯库 + 行内一张表 |
-| 给交互答复加判定 | 加判定 = 等人的 run 等不到答案 |
+| 给交互答复加判定 | 加判定 = 等人的任务等不到答案 |
 | 把 timer / source 判为端点 | 它们无应答能力；G4 改的是投递落点，不是端点身份 |
 
 ## 七、参考
 
 概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）；原型 Ticket 自带 Engine / 事务 / SQLite 并独立成域，本档只取一张账。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`；各版裁决的来龙去脉见 `cr/logs/cr-1582` / `cr-1584` / `cr-1592`。
 
-> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）。
+> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）。

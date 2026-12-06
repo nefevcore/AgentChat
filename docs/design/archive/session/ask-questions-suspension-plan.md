@@ -3,6 +3,7 @@
 > 2026-02-00 立项。把 ask_questions 从「工具体内长阻塞等待」重构为「发起即返 +
 > 系统（loop）持有等待」的挂起形态——等待脱离工具执行环境，run 在自然停点
 > 挂起而非收束，用户作答后**同 run** 续走。
+> 状态：已被 [run-state-conversation-buckets.md](../../session/run-state-conversation-buckets.md) 取代（cr-1609 2026-12-06——裁决 #5「同 run 续走」撤销：提问后 run 收束，回答到达唤起新 run；cr-1610 2026-12-06 挂起形态已实施退役——`loop/run-idle` 接缝与挂起监听器已删。正文冻结原样）。
 
 ## 一、动机与形态
 
