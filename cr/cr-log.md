@@ -1640,4 +1640,6 @@
 - 【cr-1619 2026-12-06 run 收束词表统一批 4：步级 finish 改名 stopReason 并立步级词表（LlmStreamChunk / LlmChatResult / LoopStepRecord + 四模型适配器 + 流 end 帧随之）；interruptReason 入账本 run-end 行（settle / settleRun 尾参收编为 facts 对象）】
 - 【cr-1620 2026-12-06 配对条目状态 completed 撞名消解：改名 settled（它陈述「终稿已配对、待回发 / 通知在飞」，与 run 收束词 completed 自然收束异义——非交接档所记「被合并」）；盘面旧词 fromJSON 兼容读；dispatch_status 判词与文档同步】
 - 【cr-1621 2026-12-06 run 收束词表统一三批（cr-1618 批 2 / cr-1619 批 4 / cr-1620 撞名）收口：交接档归档入 archive/session/、README 索引同步、运行时验证结果入档（宿主 session/history live 返回 finish/finishLabel）】
+- 【cr-1622 2026-12-06 配对表对账：60s 扫首位回读会话账本收束切片，与收束帧走同一收束路径补结（重启窗口 / 断连丢帧不再等配对超时——结果照常回程、结束通知照投）；未绑派活按驱动信封 id 结构命中；无在飞配对条目的任务账派活经同一 pass 投任务收束信；任务账单边 reconcile（启动 / 相位扫）与 runEndOf 回读器退役】
+- 【cr-1623 2026-12-06 配对表对账补结边界一：判定投递的驱动信封 id 落到本批配对条目（dispatchEnvelopeId 语义扩为「驱动本条目的信封」）——判定 run 起跑 / 收束两帧都丢时由对账按信封 id 结构命中，不再等判定超时；合并批整批补绑】
 
