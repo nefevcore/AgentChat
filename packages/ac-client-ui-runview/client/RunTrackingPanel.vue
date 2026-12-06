@@ -6,7 +6,10 @@
 //      无运行数徽标——运行态常驻入口 = 辅助活动栏徽章 + 「运行中」节点）
 //   3. 运行中（树节点）→ 运行中会话叶节点（点击进入对应会话 = 主区由侧边栏
 //      选择驱动；viewer 参与的 1v1 → 直答聊天，Agent↔Agent/自会话 → pair
-//      只读视角——矩阵格子同款入口，运行中流式实时可见）
+//      只读视角——矩阵格子同款入口，运行中流式实时可见）；紧随两组同形节点
+//      （cr-1614，数据 = runs/snapshot 的 activity[]：run 缺席的会话桶）——
+//      「排队中」（消息已投、run 未起）/「等人中」（会话有未答复提问 / 审批：
+//      等人是会话的待办事实，不是 run 的状态；点击进会话回答）
 //   4. 后台任务（树节点）→ bash 后台等任务清单：运行中（时长 + 终止）
 //      + 最近终态（DSH job_list 同款；stores/jobs 事件驱动刷新）
 //   5. 子Agent 调用（树节点）→ subagent 委派清单（ctx.subagentBoard 域
@@ -29,10 +32,10 @@ import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
 import { useChatStore } from 'ac-client-ui-conversation/client/chatStore.ts';
 import { useThemeStore } from 'ac-client-ui-theme/client/themeStore.ts';
 import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
-import { starColor } from '@agentchat/webui-kit';
+import { formatDurationMs, starColor } from '@agentchat/webui-kit';
 import { traceSwitch } from 'ac-client-ui-conversation/client/switchTrace.ts';
 import { interruptRun, jumpTargetOf } from './index.ts';
-import type { JumpTarget, RunsRunningEntry } from './index.ts';
+import type { JumpTarget, RunsPendingEntry, RunsQueuedEntry, RunsRunningEntry } from './index.ts';
 // ctx.subagentBoard 类型身份（声明合并 type-only——运行时零依赖；本面板
 // 子Agent 区数据源，2026-09-22 持久化清单主源化）
 import type {} from 'ac-client-ui-subagent/client/board.ts';
@@ -76,7 +79,19 @@ const snapshot = computed(() => runSvc?.snapshot.value ?? null);
 const loadError = computed(() => runSvc?.loadError.value ?? '');
 const running = computed<RunsRunningEntry[]>(() =>
   [...(snapshot.value?.running ?? [])].sort((a, b) => a.startedAt - b.startedAt));
+// cr-1614：排队中 / 等人中——run 缺席的会话桶（分桶一贯到载荷），按最早时刻升序。
+// 时长不走 RunDuration 秒针（秒针只在 running 非空时走表）：渲染时现算，随每次
+// 快照刷新（事件驱动 / 兜底轮询）更新
+const queued = computed<RunsQueuedEntry[]>(() =>
+  [...(snapshot.value?.queued ?? [])].sort((a, b) => a.since - b.since));
+const pending = computed<RunsPendingEntry[]>(() =>
+  [...(snapshot.value?.pending ?? [])].sort((a, b) => a.since - b.since));
+const ageOf = (since: number): string => formatDurationMs(Math.max(0, Date.now() - since));
+/** 等人交互种类词（tooltip 用） */
+const kindWord = (k: 'ask' | 'approval'): string => (k === 'ask' ? '提问' : '审批');
 const coverage = computed(() => snapshot.value?.coverage);
+/** 会话引用（三组条目的公共面：视图键 + 分类 + Agent） */
+type ConvRef = Pick<RunsRunningEntry, 'convKey' | 'kind' | 'agentId'>;
 
 // ── 后台任务清单（ctx.jobBoard 域投影：job/started·settled 帧驱动——
 //    子Agent 调用已迁 subagentBoard 主源，本区只渲染 bash 后台任务）──
@@ -189,7 +204,7 @@ function memberAvatar(id: string): string | null {
   return roster.getAgentAvatar(id);
 }
 
-function sessionTitle(r: RunsRunningEntry): string {
+function sessionTitle(r: ConvRef): string {
   if (r.kind === 'chat') {
     const seg = r.convKey.split('~').slice(1);
     const other = seg.filter(s => s !== r.agentId)[0] ?? r.agentId;
@@ -220,7 +235,7 @@ function sessionTitle(r: RunsRunningEntry): string {
 /** 该运行会话能否在主区打开（jumpTargetOf 纯函数——single 分支按 singles
  *  清单 presence 判用户会话，cr-1534：子 Agent / Agent 间任务会话的 uuid 运行
  *  行不走 single 视角；清单未就绪 / 域件缺席 = 放行，与未读门控同语义）。 */
-function jumpTarget(r: RunsRunningEntry): JumpTarget | null {
+function jumpTarget(r: ConvRef): JumpTarget | null {
   return jumpTargetOf(r, VIEWER_ID.value, (sid) => {
     const board = singlesBoard;
     return board === undefined || !board.loaded.value || board.singles.value.some((s) => s.id === sid);
@@ -233,7 +248,7 @@ function jumpTarget(r: RunsRunningEntry): JumpTarget | null {
  *  此前面板跳转只切选中不加载，跳到从未打开过的 Agent 是空白会话）。
  *  pair 分支（Agent↔Agent/自会话）= 矩阵格子同款：openPairView 单点
  *  互斥（收矩阵 + 清 subagent 视角），无返回联动。 */
-async function jumpTo(r: RunsRunningEntry) {
+async function jumpTo(r: ConvRef) {
   const t = jumpTarget(r);
   if (!t) return;
   if (t.kind === 'pair') {
@@ -350,6 +365,44 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- 3b. 排队中（cr-1614：消息已投、run 未起——会话桶 queue 面；零条不列空态，
+           节点常驻便于发现） -->
+      <div class="tree-node ui-row" @click="toggleNode('queued')">
+        <span class="node-icon"><Icon :name="collapsed.has('queued') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
+        <span class="node-icon kind-queued"><Icon name="clock" :size="14" /></span>
+        <span class="node-name">排队中</span>
+        <span v-if="queued.length > 0" class="ui-badge info node-badge">{{ queued.length }}</span>
+      </div>
+      <div v-if="!collapsed.has('queued') && queued.length > 0" class="node-children">
+        <div v-for="q in queued" :key="q.convKey" class="tree-leaf jumpable ui-row"
+          :title="`${sessionTitle(q)}\n${q.convKey}\n排队 ${q.count} 条（run 未起）· 点击进入会话`"
+          @click="jumpTo(q)">
+          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(q.agentId)" :name="memberName(q.agentId)" :size="15" :color="colorOf(q.agentId)" fallback-icon="bot" /></div>
+          <span class="leaf-name">{{ sessionTitle(q) }}</span>
+          <span class="leaf-dur">{{ ageOf(q.since) }}</span>
+          <span class="leaf-status st-queued">排队 {{ q.count }}</span>
+        </div>
+      </div>
+
+      <!-- 3c. 等人中（cr-1614：会话有未答复提问 / 审批——等人是会话的待办事实，
+           不是 run 的状态；点击进会话回答） -->
+      <div class="tree-node ui-row" @click="toggleNode('pending')">
+        <span class="node-icon"><Icon :name="collapsed.has('pending') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
+        <span class="node-icon kind-pending"><Icon name="help-circle" :size="14" /></span>
+        <span class="node-name">等人中</span>
+        <span v-if="pending.length > 0" class="ui-badge info node-badge">{{ pending.length }}</span>
+      </div>
+      <div v-if="!collapsed.has('pending') && pending.length > 0" class="node-children">
+        <div v-for="p in pending" :key="p.convKey" class="tree-leaf jumpable ui-row"
+          :title="`${sessionTitle(p)}\n${p.convKey}\n等待回答 ${p.count} 项（${p.kinds.map(kindWord).join(' / ')}）· 点击进入会话回答`"
+          @click="jumpTo(p)">
+          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(p.agentId)" :name="memberName(p.agentId)" :size="15" :color="colorOf(p.agentId)" fallback-icon="bot" /></div>
+          <span class="leaf-name">{{ sessionTitle(p) }}</span>
+          <span class="leaf-dur">{{ ageOf(p.since) }}</span>
+          <span class="leaf-status st-pending">等人 {{ p.count }}</span>
+        </div>
+      </div>
+
       <!-- 4. 后台任务（bash 后台等；运行中 + 最近终态） -->
       <div class="tree-node ui-row" @click="toggleNode('jobs')">
         <span class="node-icon"><Icon :name="collapsed.has('jobs') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
@@ -458,6 +511,8 @@ onMounted(() => {
 .node-icon.kind-running{color:#f59e0b}
 .node-icon.kind-job{color:#0ea5e9}
 .node-icon.kind-sub{color:#8b5cf6}
+.node-icon.kind-queued{color:#64748b}
+.node-icon.kind-pending{color:#f43f5e}
 .node-name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1);line-height:20px}
 /* 计数徽章（运行中数）：形态归 L0 .ui-badge info（cr-127；原自建红底胶囊退役——
    计数非错误态，红只留给阻断/错误）；本地只留行尾不收缩 + 等宽数字 */
@@ -493,6 +548,9 @@ onMounted(() => {
 .st-timeout{color:var(--warn-status)}
 .st-stopped{color:var(--text-3)}
 .st-idle{color:var(--text-3)}
+/* 排队中 / 等人中（cr-1614）：排队 = 中性等待；等人 = 需人回应，与 kind-pending 同色 */
+.st-queued{color:var(--text-3)}
+.st-pending{color:#f43f5e}
 .st-deleted{color:var(--text-3);text-decoration:line-through}
 
 /* 中断按钮：hover 浮现 */

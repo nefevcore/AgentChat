@@ -85,11 +85,40 @@ export interface RunsRunningEntry {
   startedAt: number;
 }
 
+/** 排队中会话（cr-1614：消息已投、run 未起——会话桶 queue 面；一个会话桶只归一组） */
+export interface RunsQueuedEntry {
+  convKey: string;
+  kind: 'chat' | 'group' | 'single';
+  agentId: string;
+  /** 最早入队时刻 */
+  since: number;
+  /** 排队条数 */
+  count: number;
+}
+
+/** 等人中会话（cr-1614：等人是会话的待办事实，不是 run 的状态——会话桶 pending 面） */
+export interface RunsPendingEntry {
+  convKey: string;
+  kind: 'chat' | 'group' | 'single';
+  agentId: string;
+  /** 最早发起时刻 */
+  since: number;
+  /** 未答复交互数 */
+  count: number;
+  /** 交互种类（ask / approval 去重） */
+  kinds: Array<'ask' | 'approval'>;
+}
+
 export interface RunsSnapshot {
   generatedAt: string;
   members: RunsMember[];
   pairs: RunsPairSession[];
   running: RunsRunningEntry[];
+  // cr-1614：运行 / 排队 / 等人三组同源于 runs/snapshot 的 activity[]（分桶一贯
+  // 到底）——run 在场 = 运行中；run 缺席时等人优先于排队（提问挡住了后面的
+  // 消息），会话桶只归一组
+  queued: RunsQueuedEntry[];
+  pending: RunsPendingEntry[];
   // 覆盖面统计（矩阵视图与面板入口 tooltip 消费）。客户端投影恒定值：
   // groupSessions/singleSessions/runningSingles 恒 0（群不入矩阵、singles
   // 恒空、runningSingles 无读侧）、unknownMembers 恒 []——保留 pairSessions
@@ -111,7 +140,15 @@ export interface PRunsSnapshot {
     /** 热力时间窗（后端按记录时间戳统计；缺失 = 旧后端，UI 回退总量色阶） */
     windows?: WindowCounts;
   }>;
-  running: Array<{ agentId: string; conversationId: string; handle: string; startedAt: number }>;
+  /** 会话活动桶（cr-1614 取代 running[]：run / queue / pending 三面同形透传） */
+  activity: Array<{
+    agentId: string;
+    conversationId: string;
+    handle: string;
+    run?: { runId: string | null; startedAt: number; phase?: 'thinking' | 'acting'; since?: number; step?: number; tools?: Array<{ name: string; startedAt: number }> };
+    queue: Array<{ id: string; enqueuedAt: number; source: string }>;
+    pending: Array<{ id: string; kind: 'ask' | 'approval'; since: number }>;
+  }>;
   groups: Array<{ groupId: string; name: string; memberCount: number }>;
 }
 
@@ -120,6 +157,23 @@ export interface RosterAgentView {
   id: string;
   name?: string;
   description?: string;
+}
+
+/** 会话桶 → 视图分类（M19）：群 gid → group~gid；对桶 'a~b'（含 user~agent 与
+ *  a~a）→ chat~<桶名>；其余（独立会话 sid）→ single~sid。运行中 / 排队中 /
+ *  等人中三组共用（cr-1614）。 */
+function classifyConversation(conversationId: string, agentId: string, groupIds: ReadonlySet<string>): { convKey: string; kind: 'chat' | 'group' | 'single' } {
+  const isGroup = groupIds.has(conversationId);
+  // 键词法单源（cr-1238 B4）；src convKey（chat~/group~/single~）是前端
+  // 视图命名空间（表 A 注记），前缀解析局部保留 parseConvKey
+  const isPair = !isGroup && parseKey(conversationId).shape === 'pair';
+  const kind: 'chat' | 'group' | 'single' = isGroup ? 'group' : isPair ? 'chat' : 'single';
+  const convKey = isGroup
+    ? `group~${conversationId}${agentId && agentId !== conversationId ? `~${agentId}` : ''}`
+    : isPair
+      ? `chat~${conversationId}`
+      : `single~${conversationId}`;
+  return { convKey, kind };
 }
 
 /**
@@ -156,6 +210,7 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
         ...(c.windows ? { windows: c.windows } : {}),
       };
     });
+  const activity = projectActivity(s.activity, groupIds);
   return {
     generatedAt: new Date().toISOString(),
     members: [
@@ -167,27 +222,33 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
       ...agentMembers,
     ],
     pairs,
-    running: s.running.map((r) => {
-      // 分类（M19）：群 gid → group~gid；对桶 'a~b'（含 user~agent 与
-      // a~a）→ chat~<桶名>；其余（独立会话 sid）→ single~sid
-      const conv = r.conversationId;
-      const isGroup = groupIds.has(conv);
-      // 键词法单源（cr-1238 B4）；src convKey（chat~/group~/single~）是前端
-      // 视图命名空间（表 A 注记），前缀解析局部保留 parseConvKey
-      const isPair = !isGroup && parseKey(conv).shape === 'pair';
-      const kind: 'chat' | 'group' | 'single' = isGroup ? 'group' : isPair ? 'chat' : 'single';
-      const convKey = isGroup
-        ? `group~${conv}${r.agentId && r.agentId !== conv ? `~${r.agentId}` : ''}`
-        : isPair
-          ? `chat~${conv}`
-          : `single~${conv}`;
-      return { convKey, kind, agentId: r.agentId, startedAt: r.startedAt };
-    }),
+    running: activity.running,
+    queued: activity.queued,
+    pending: activity.pending,
     coverage: {
       pairSessions: pairs.length, // 群不入矩阵（2026-09-21 收窄）——矩阵只认对桶
-      runningTotal: s.running.length,
+      runningTotal: activity.running.length, // 口径不变：run 在场的会话数
     },
   };
+}
+
+/** activity[] → 运行中 / 排队中 / 等人中三组（cr-1614；旧宿主无 activity = 三组皆空） */
+function projectActivity(activity: PRunsSnapshot['activity'] | undefined, groupIds: ReadonlySet<string>): Pick<RunsSnapshot, 'running' | 'queued' | 'pending'> {
+  const running: RunsRunningEntry[] = [];
+  const queued: RunsQueuedEntry[] = [];
+  const pending: RunsPendingEntry[] = [];
+  for (const a of activity ?? []) {
+    const view = classifyConversation(a.conversationId, a.agentId, groupIds);
+    if (a.run !== undefined) {
+      running.push({ ...view, agentId: a.agentId, startedAt: a.run.startedAt });
+    } else if (a.pending.length > 0) {
+      // 等人优先于排队：提问挡住了后面的消息——会话桶只归一组
+      pending.push({ ...view, agentId: a.agentId, since: Math.min(...a.pending.map((p) => p.since)), count: a.pending.length, kinds: [...new Set(a.pending.map((p) => p.kind))] });
+    } else if (a.queue.length > 0) {
+      queued.push({ ...view, agentId: a.agentId, since: Math.min(...a.queue.map((q) => q.enqueuedAt)), count: a.queue.length });
+    }
+  }
+  return { running, queued, pending };
 }
 
 /** 运行中条目 → 主区跳转目标（RunTrackingPanel 消费）：single / 群 / 1v1
@@ -199,7 +260,7 @@ export type JumpTarget =
   | { kind: 'single' | 'group' | 'agent'; id: string }
   | { kind: 'pair'; a: string; b: string };
 
-export function jumpTargetOf(r: RunsRunningEntry, viewer: string, isUserSingle: (sid: string) => boolean): JumpTarget | null {
+export function jumpTargetOf(r: Pick<RunsRunningEntry, 'convKey' | 'kind'>, viewer: string, isUserSingle: (sid: string) => boolean): JumpTarget | null {
   if (r.kind === 'single') {
     const sid = convKeyToId(r.convKey);
     return isUserSingle(sid) ? { kind: 'single', id: sid } : null;

@@ -1,0 +1,46 @@
+// ============================================================
+// ac-client-ui-runview/tests/activity-projection.test.ts —— activity[] 分桶投影（cr-1614）
+//
+// runs/snapshot 载荷自 running[] 改 activity[]（壳 → 镜像 → RPC 分桶一贯到底）：
+//   · run 在场 = 运行中（矩阵运行中格与 runningTotal 口径不变）
+//   · run 缺席：等人优先于排队（提问挡住了后面的消息），会话桶只归一组
+//   · 旧宿主（无 activity 字段）→ 三组皆空
+// ============================================================
+import { describe, it, expect } from 'vitest';
+import { toRunsSnapshot, type PRunsSnapshot } from '../client/index.ts';
+
+const AGENTS = [{ id: 'user' }, { id: 'alpha' }, { id: 'beta' }];
+
+describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
+  it('run 在场 = 运行中；run 缺席时等人优先于排队；会话桶只归一组；分类复用 M19 规则', () => {
+    const s = toRunsSnapshot({
+      conversations: [],
+      groups: [{ groupId: 'g-1', name: '群一', memberCount: 2 }],
+      activity: [
+        { agentId: 'alpha', conversationId: 'user~alpha', handle: 'user~alpha', run: { runId: 'r1', startedAt: 10, phase: 'acting', since: 11, step: 1, tools: [{ name: 'pwsh', startedAt: 11 }] }, queue: [{ id: 'q9', enqueuedAt: 12, source: 'user' }], pending: [] },
+        { agentId: 'beta', conversationId: 'uuid-1', handle: 'uuid-1~beta', queue: [{ id: 'q1', enqueuedAt: 20, source: 'user' }, { id: 'q2', enqueuedAt: 25, source: 'agent' }], pending: [] },
+        { agentId: 'alpha', conversationId: 'alpha~beta', handle: 'alpha~beta~alpha', queue: [{ id: 'q3', enqueuedAt: 30, source: 'user' }], pending: [{ id: 'dur-1', kind: 'ask', since: 28 }, { id: 'dur-2', kind: 'approval', since: 26 }] },
+        { agentId: 'alpha', conversationId: 'g-1', handle: 'g-1~alpha', queue: [], pending: [{ id: 'dur-3', kind: 'ask', since: 40 }] },
+      ],
+    } satisfies PRunsSnapshot, AGENTS);
+    // 运行中：口径与改前一致（带排队的在跑会话仍只在运行中组）
+    expect(s.running).toEqual([{ convKey: 'chat~user~alpha', kind: 'chat', agentId: 'alpha', startedAt: 10 }]);
+    expect(s.coverage.runningTotal).toBe(1);
+    // 排队中：最早入队时刻 + 条数
+    expect(s.queued).toEqual([{ convKey: 'single~uuid-1', kind: 'single', agentId: 'beta', since: 20, count: 2 }]);
+    // 等人中：最早发起时刻 + 条数 + 种类去重；同时有排队的会话只归等人组
+    expect(s.pending).toEqual([
+      { convKey: 'chat~alpha~beta', kind: 'chat', agentId: 'alpha', since: 26, count: 2, kinds: ['ask', 'approval'] },
+      { convKey: 'group~g-1~alpha', kind: 'group', agentId: 'alpha', since: 40, count: 1, kinds: ['ask'] },
+    ]);
+  });
+
+  it('旧宿主（无 activity 字段）→ 三组皆空，矩阵对桶投影不受影响', () => {
+    const legacy = { conversations: [{ conversationId: 'user~alpha', messageCount: 3, updatedAt: 5 }], groups: [] } as unknown as PRunsSnapshot;
+    const s = toRunsSnapshot(legacy, AGENTS);
+    expect(s.running).toEqual([]);
+    expect(s.queued).toEqual([]);
+    expect(s.pending).toEqual([]);
+    expect(s.coverage).toEqual({ pairSessions: 1, runningTotal: 0 });
+  });
+});
