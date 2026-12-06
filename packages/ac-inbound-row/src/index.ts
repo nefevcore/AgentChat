@@ -19,6 +19,7 @@ export { makeInboundFaceRows, conversationsView } from './face.ts';
 export type { InboundFaceOptions } from './face.ts';
 export { credentialsOf, parseInboundConfig } from './config.ts';
 export type { InboundChannelConfig, InboundConfig, RouteTemplate } from './config.ts';
+export type { CustodyBucket } from './custody.ts'; // 看护读的会话活动桶子集（宿主行装配接镜像端口用，cr-1613）
 
 /** 插件入口（loader 形态） */
 export function apply(ctx: Context, options: InboundRowOptions = { dataRoot: process.env.AGENTCHAT_DATA_ROOT ?? './data' }): void {

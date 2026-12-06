@@ -9,7 +9,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   isSafeConversationKey,
-  lastWriteOfConversation,
   lastRunOf,
   listConversations,
   probePath,
@@ -118,15 +117,7 @@ describe('cr-1599 任务账对账回读', () => {
     expect(runEndOf(root, '../etc', 'run-9')).toBeUndefined();    // 非法键
   });
 
-  it('lastWriteOfConversation：账本最近写入时刻（看护停滞判据，cr-1603）——取各域最大 mtime；账本缺席 = 0', () => {
-    expect(lastWriteOfConversation(root, 'conv-1')).toBeGreaterThan(0);
-    expect(lastWriteOfConversation(root, 'nope')).toBe(0);
-    // 回拨 mtime → 「多久没写」随之变化
-    const file = path.join(root, 'agents', 'worker', 'sessions', 'conv-1', 'messages.jsonl');
-    const past = new Date(Date.now() - 60_000);
-    fs.utimesSync(file, past, past);
-    expect(Date.now() - lastWriteOfConversation(root, 'conv-1')).toBeGreaterThanOrEqual(59_000);
-  });
+
 });
 
 describe('cr-1453 会话清单与检索', () => {

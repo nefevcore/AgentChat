@@ -66,6 +66,11 @@ export interface HostRowOptions {
    * 活壳，不拉起；编排面未就绪 = null）
    */
   shellPort?: () => { handles(): Map<string, { control(frame: Record<string, unknown>): Promise<unknown> }> } | null;
+  /**
+   * 壳状态镜像读端口（cr-1613：inbound 看护按相位判定——会话活动桶的结构子集；宿主以 poller
+   * 快照满足，编排面缺席 / 本拍无数据 = null）
+   */
+  pollerSnapshot?: () => Map<string, { conversations: ReadonlyArray<CustodyBucket> }> | null;
 }
 
 /**
@@ -176,7 +181,7 @@ export type { PluginRegistryHostRowOptions, PluginRowsView, HostRowsView, Instal
 //    聚合（贡献行 timer-face / profile-face 向 hostFaceRegistry 自报），
 //    host-face 行不再持有工具清单 ——
 import { makeHostFaceRow, makeTimerFaceRow, makeProfileFaceRow } from 'ac-host-face';
-import { makeInboundHostRow, makeInboundFaceHostRow } from 'ac-inbound-row';
+import { makeInboundHostRow, makeInboundFaceHostRow, type CustodyBucket } from 'ac-inbound-row';
 export type { HostFaceRowOptions, HostFaceContribution } from 'ac-host-face';
 export { makeTimerFaceRow, makeProfileFaceRow };
 
@@ -262,6 +267,8 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
           return handle === undefined ? null : handle.control(frame);
         },
       } : {}),
+      // cr-1613：看护读壳状态镜像（与 shellControl 同一接线口；镜像由 poller 订阅养活，行只读）
+      ...(opts.pollerSnapshot !== undefined ? { runStateSnapshot: opts.pollerSnapshot } : {}),
     };
     out['inbound-face'] = { dataRoot: opts.dataRoot };
   }

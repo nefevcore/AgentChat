@@ -174,8 +174,9 @@ export interface InboundChannelConfig {
   /**
    * 任务看护（cr-1603 B4，tickets-plan §3.5）：enabled 缺省开；loopRepeats（循环判据阈值，缺省 3）/
    * budgetTokens（票跨轮累计 token 观测阈值，**缺省 0 = 不限**——cr-1608：任务中断成本 > 超量
-   * token 成本，缺省不判越线不介入；显式正值也只登记越线 + 日志，不投信不终止）/ stallMs（在飞
-   * 派活无账本写入的停滞阈值，缺省 10 分钟）。数值 0 = 关闭该检测；未配置 = 全缺省。
+   * token 成本，缺省不判越线不介入；显式正值也只登记越线 + 日志，不投信不终止）/ thinkingMs
+   * （模型调用相位超时，缺省 10 分钟）/ queuedMs（派活排队未起 run 的超时，缺省 10 分钟；cr-1613
+   * 起按壳状态镜像的相位判，账本写入时长判据退役）。数值 0 = 关闭该检测；未配置 = 全缺省。
    * 解析即归一（normalizeCustody）。
    */
   custody?: CustodyConfig;

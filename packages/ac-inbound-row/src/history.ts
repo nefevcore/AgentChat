@@ -239,13 +239,6 @@ export function runEndOf(dataRoot: string, conversationId: string, runId: string
   return undefined;
 }
 
-/**
- * 会话账本最近写入时刻（看护停滞判据，cr-1603——tickets-plan §3.5「在飞但超时无账本写入」）：
- * 各域目录取最大 mtime；账本缺席 = 0（从未写过）。
- */
-export function lastWriteOfConversation(dataRoot: string, conversationId: string): number {
-  return resolveConversationDirs(dataRoot, conversationId).reduce((latest, dir) => Math.max(latest, lastWriteOf(dir)), 0);
-}
 
 /** 账本最后写入时刻（活跃度判据——mtime 比解析行更便宜且等价） */
 export function lastWriteOf(dir: string): number {

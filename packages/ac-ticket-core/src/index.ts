@@ -16,7 +16,7 @@
 //       cancel（人撤回）
 //     cr-1602 线程键（B6）：票诞生即继承来源消息的 thread，byThread 找所属票（结构化直通）；
 //     cr-1603 看护（B4）：派活 usage 随结算落条目（ticketUsage 跨轮累计 = 预算面）、
-//       interventions[] append-only（recordIntervention 三级阶梯）、boundRun / boundDispatches
+//       interventions[] append-only（recordIntervention 三级阶梯）、boundRun / inFlightDispatches
 //       （帧面归属与停滞扫候选）、reconcile 可限定派活（先对账再介入）；cr-1601 seenOrigin（强度 Gate 幂等）。
 //     四路结局（收束帧 / 显式 settle / 对账 / 取消）全部经同一结算单点落五态；
 //     forScope 出判定输入投影，chainPending 派生派活序（I14）。
@@ -90,10 +90,10 @@ export interface TicketDispatch {
   usage?: TicketUsage;
 }
 
-/** 等人事实：在飞派活上未关闭的 interaction（不参与结算，只投影置顶） */
+/** 等人事实：派活所在会话上未关闭的 interaction（cr-1613：等人是会话的待办事实，run 收束不出账；不参与结算，只投影置顶） */
 export interface TicketBlocker {
   readonly interactionId: string;
-  /** 归属的派活（按 key = conversationId 查「在飞且已绑 run」的派活） */
+  /** 归属的派活（按 key = conversationId 查「该会话最近的派活」） */
   readonly requestId: string;
 }
 
@@ -115,7 +115,7 @@ export interface TicketUsage {
 /** 看护检测种类（计划档 §3.5）：循环（tool/result 帧）/ 停滞（定时扫）/ 预算（收束对账） */
 export type CustodyKind = 'loop' | 'stall' | 'budget';
 
-/** 介入三级（计划档 §3.5）：nudge 执行会话 → escalate 判定会话 → stop 转移 cancel */
+/** 介入三级（计划档 §3.5）：nudge 执行会话 → escalate 判定会话 → stop（级别词沿用账面历史；cr-1612 起三级只通知不撤回） */
 export type CustodyLevel = 'nudge' | 'escalate' | 'stop';
 
 /**
@@ -224,7 +224,7 @@ export interface InteractionEvent {
   /** opened = 记 blocker；closed = 出账 */
   phase: 'opened' | 'closed';
   interactionId: string;
-  /** DurableInteraction.key（= conversationId）——开时按它找「该会话在飞且已绑 run 的派活」；关时按 interactionId 出账，可省 */
+  /** DurableInteraction.key（= conversationId）——开时按它找「该会话最近的派活」；关时按 interactionId 出账，可省 */
   key?: string;
 }
 
@@ -292,6 +292,8 @@ export interface TicketTableOptions {
 const TICKET_STATUS_SET = new Set<string>(['observed', 'working', 'recoverable', 'done', 'cancelled']);
 const OUTCOME_SET = new Set<string>(['ok', 'failed', 'cancelled']);
 const RUN_FINISH_SET = new Set<string>(['stop', 'interrupted', 'error']);
+/** 介入级别的高低序（recordIntervention 的 floor 抬升用） */
+const LEVEL_RANK: Record<CustodyLevel, number> = { nudge: 0, escalate: 1, stop: 2 };
 
 /** 结局口径（架构档 §4.2 #4）：ok ⇔ 自然收束；其余一律 failed */
 function outcomeOf(finish: RunFinish): DispatchOutcome {
@@ -443,10 +445,10 @@ export class TicketTable {
   }
 
   /**
-   * interaction 开 / 关：开 → 按 key 找「该会话在飞且已绑 run 的派活」记
-   * blocker（与配对表转发问题是同一个归属函数）；无主（run 未绑 / 会话
-   * 未知）→ false 不记。关 → 按 interactionId 出账。不参与结算——等人只
-   * 影响投影置顶，不动五态。
+   * interaction 开 / 关：开 → 按 key 找「该会话最近的派活」记 blocker（cr-1613：
+   * 等人是会话的待办事实——run 收束后等人仍在，提问可由收束后的新 run 发起）；无主
+   * （会话无派活 / 票已撤回）→ false 不记。关 → 按 interactionId 出账。不参与结算
+   * ——等人只影响投影置顶，不动五态；派活结算不清账（出账只随交互关闭 / 票撤回）。
    */
   onInteraction(event: InteractionEvent): boolean {
     if (event.phase === 'closed') {
@@ -491,15 +493,17 @@ export class TicketTable {
 
   /**
    * 看护介入登记（cr-1603 B4，计划档 §3.5 介入三级）：append-only 落一条，level 由本轮此前介入
-   * 次数派生——第 1 次 nudge 执行会话、第 2 次 escalate 判定会话、第 3 次起 stop（cancel 转移）；
+   * 次数派生——第 1 次 nudge 执行会话、第 2 次 escalate 判定会话、第 3 次起 stop（cr-1612 起只投升级信，不转移 cancel）；
    * 预算记录恒 escalate 且不占阶梯（cr-1608 起只作观测记录，不派生任何介入动作；去重由调用方按轮判）。
+   * floor = 调用方给的下限（cr-1613：排队超时直升判定会话——nudge 对排队中的派活无目标）。
    * 未知票 → null。
    */
-  recordIntervention(ticketId: string, kind: CustodyKind, detail: string): TicketIntervention | null {
+  recordIntervention(ticketId: string, kind: CustodyKind, detail: string, floor: CustodyLevel = 'nudge'): TicketIntervention | null {
     const ticket = this.tickets.get(ticketId);
     if (ticket === undefined) return null;
     const prior = ticket.interventions.filter((i) => i.round === ticket.round && i.kind !== 'budget').length; // 预算不占阶梯
-    const level: CustodyLevel = kind === 'budget' ? 'escalate' : prior === 0 ? 'nudge' : prior === 1 ? 'escalate' : 'stop';
+    const derived: CustodyLevel = kind === 'budget' ? 'escalate' : prior === 0 ? 'nudge' : prior === 1 ? 'escalate' : 'stop';
+    const level: CustodyLevel = LEVEL_RANK[derived] >= LEVEL_RANK[floor] ? derived : floor;
     const record: TicketIntervention = { level, kind, round: ticket.round, at: this.now(), detail };
     ticket.interventions.push(record);
     return { ...record };
@@ -526,9 +530,17 @@ export class TicketTable {
     return hit === undefined ? undefined : { ticket: snapshotOf(hit.ticket), dispatch: { ...hit.dispatch } };
   }
 
-  /** 在飞且已绑 run 的派活全集（看护停滞扫的候选集，cr-1603）：插入序 = 绑定序 */
-  boundDispatches(): Array<{ ticket: Ticket; dispatch: TicketDispatch }> {
-    return [...this.runIndex.values()].map((hit) => ({ ticket: snapshotOf(hit.ticket), dispatch: { ...hit.dispatch } }));
+  /**
+   * 在飞派活全集（看护相位扫的候选集，cr-1613）：含未绑 run 的（排队判据）与已绑的（相位判据）；
+   * 票序 × 派活登记序。 */
+  inFlightDispatches(): Array<{ ticket: Ticket; dispatch: TicketDispatch }> {
+    const out: Array<{ ticket: Ticket; dispatch: TicketDispatch }> = [];
+    for (const ticket of this.tickets.values()) {
+      for (const dispatch of ticket.dispatches) {
+        if (this.inFlight(ticket, dispatch)) out.push({ ticket: snapshotOf(ticket), dispatch: { ...dispatch } });
+      }
+    }
+    return out;
   }
 
   /**
@@ -694,15 +706,18 @@ export class TicketTable {
   }
 
   /**
-   * 等人归属函数：该会话在飞且已绑 run 的派活。索引只含在飞已绑派活、
-   * 插入序 = 绑定序——同会话多候选（上一 run 的收束帧丢失、下一 run 已起）
-   * 取最近绑定者：交互属于当前 run。
+   * 等人归属函数（cr-1613）：该会话**最近**的派活——不再要求在飞且已绑 run（等人是会话的
+   * 待办事实：run 收束后等人仍在，提问可由收束后的新 run 发起）。票已撤回 / 派活已撤回的
+   * 不算（撤回即等人出账）。同会话多候选取后登记的。
    */
   private attribute(key: string): { ticket: Ticket; dispatch: TicketDispatch } | undefined {
     let hit: { ticket: Ticket; dispatch: TicketDispatch } | undefined;
-    for (const entry of this.runIndex.values()) {
-      if (entry.dispatch.conversationId !== key || !this.inFlight(entry.ticket, entry.dispatch)) continue;
-      hit = entry;
+    for (const ticket of this.tickets.values()) {
+      if (ticket.status === 'cancelled') continue;
+      for (const dispatch of ticket.dispatches) {
+        if (dispatch.conversationId !== key || dispatch.outcome === 'cancelled') continue;
+        hit = { ticket, dispatch };
+      }
     }
     return hit;
   }
@@ -723,7 +738,7 @@ export class TicketTable {
     if (finish !== undefined) dispatch.finish = finish;
     if (reason !== undefined) dispatch.reason = reason;
     if (usage !== undefined) dispatch.usage = { ...usage };
-    ticket.blockers = ticket.blockers.filter((b) => b.requestId !== dispatch.requestId);
+    // 等人不出账（cr-1613）：run 收束不等于提问已答——blockers 只随交互关闭 / 票撤回清
     if (dispatch.runId !== undefined) this.runIndex.delete(runKey(dispatch.conversationId, dispatch.runId));
     this.settleStatus(ticket, this.now());
     return {

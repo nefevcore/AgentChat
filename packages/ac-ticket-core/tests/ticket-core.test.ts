@@ -288,7 +288,7 @@ describe('帧：run-started 绑定 / run/settled 结算', () => {
     expect(t.get(a.ticketId)!.dispatches[0].outcome).toBe('ok');
   });
 
-  it('收束后该派活的未关闭 interaction 出账（他派活的等人不受影响）', () => {
+  it('收束后等人仍在（cr-1613）：run 收束不清该派活的未关闭 interaction——出账只随交互关闭', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
@@ -297,17 +297,19 @@ describe('帧：run-started 绑定 / run/settled 结算', () => {
     t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
     t.onInteraction({ phase: 'opened', key: CONV_B, interactionId: 'dur-2' });
     t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
+    expect(t.get(a.ticketId)!.blockers).toEqual([{ interactionId: 'dur-1', requestId: 'R1' }, { interactionId: 'dur-2', requestId: 'R2' }]);
+    t.onInteraction({ phase: 'closed', interactionId: 'dur-1' });
     expect(t.get(a.ticketId)!.blockers).toEqual([{ interactionId: 'dur-2', requestId: 'R2' }]);
   });
 });
 
 describe('等人：onInteraction（不参与结算）', () => {
-  it('开：按 key 归属到「该会话在飞且已绑 run」的派活；未绑 run / 会话未知 → 无主不记', () => {
+  it('开：按 key 归属到「该会话最近的派活」（cr-1613：不要求在飞已绑 run）；会话未知 / 无 key → 无主不记', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
-    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(false); // run 未绑
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true); // run 未绑也归最近派活
     t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
-    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true);
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-2' })).toBe(true);
     expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-2' })).toBe(true);
     expect(t.onInteraction({ phase: 'opened', key: 'nobody~x', interactionId: 'dur-3' })).toBe(false);
     expect(t.onInteraction({ phase: 'opened', interactionId: 'dur-4' })).toBe(false); // 无 key
@@ -319,7 +321,7 @@ describe('等人：onInteraction（不参与结算）', () => {
     expect(tk.status).toBe('working'); // 等人不动五态
   });
 
-  it('同会话多票：交互归最近绑定的派活（上一 run 收束帧丢失、下一 run 已起）', () => {
+  it('同会话多票：交互归最近登记的派活；最近者的票已撤回 → 归次近的（撤回即等人出账）', () => {
     const t = newTable();
     const a = newTicket(t, 'RA');
     const b = newTicket(t, 'RB');
@@ -328,6 +330,26 @@ describe('等人：onInteraction（不参与结算）', () => {
     expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true);
     expect(t.get(a.ticketId)!.blockers).toEqual([]);
     expect(t.get(b.ticketId)!.blockers).toEqual([{ interactionId: 'dur-1', requestId: 'RB' }]);
+    t.cancel(b.ticketId);
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-2' })).toBe(true);
+    expect(t.get(a.ticketId)!.blockers).toEqual([{ interactionId: 'dur-2', requestId: 'RA' }]);
+    expect(t.get(b.ticketId)!.blockers).toEqual([]);
+  });
+
+  it('收束后新开的交互仍归属该会话最近的派活（cr-1613：run 收束后等人仍在）', () => {
+    const t = newTable();
+    const a = newTicket(t, 'R1');
+    t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
+    t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
+    t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
+    expect(t.get(a.ticketId)!.blockers).toEqual([{ interactionId: 'dur-1', requestId: 'R1' }]);
+    expect(t.get(a.ticketId)!.status).toBe('done'); // 等人不动五态
+    // 收束后由回答唤起的新 run（未绑派活）再提问 → 仍归最近派活
+    expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-2' })).toBe(true);
+    expect(t.get(a.ticketId)!.blockers.map((b) => b.interactionId)).toEqual(['dur-1', 'dur-2']);
+    t.onInteraction({ phase: 'closed', interactionId: 'dur-1' });
+    t.onInteraction({ phase: 'closed', interactionId: 'dur-2' });
+    expect(t.get(a.ticketId)!.blockers).toEqual([]);
   });
 
   it('重复 opened 不重复记；关：按 interactionId 出账', () => {
@@ -482,7 +504,7 @@ describe('reconcile：补结局（帧是通知不是账本）', () => {
     expect(out).toEqual([{ ticketId: a.ticketId, requestId: 'R1', outcome: 'ok', finish: 'stop', status: 'done' }]);
     const tk = t.get(a.ticketId)!;
     expect(tk.dispatches[0]).toMatchObject({ runId: 'run-1', finish: 'stop', outcome: 'ok' });
-    expect(tk.blockers).toEqual([]);
+    expect(tk.blockers).toEqual([{ interactionId: 'dur-1', requestId: 'R1' }]); // 补结局同样不清等人（cr-1613）
     // 补上的结局与帧同源：同帧再来不重复结算
     expect(t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' })).toBeNull();
   });
@@ -580,11 +602,10 @@ describe('forScope：判定输入投影（§3.4）', () => {
     const a = newTicket(t, 'RA');
     newTicket(t, 'RB');
     const c = newTicket(t, 'RC');
-    newTicket(t, 'RD');
-    t.onRunStarted({ conversationId: CONV, runId: 'run-c', ticketId: c.ticketId });
+    const d = newTicket(t, 'RD'); // 同会话最近登记的派活——交互归它（cr-1613）
     t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
     const view = t.forScope('qq', 'op-1', 2);
-    expect(view.tickets.map((p) => p.ticketId)).toEqual([c.ticketId, a.ticketId]);
+    expect(view.tickets.map((p) => p.ticketId)).toEqual([d.ticketId, a.ticketId]); // 其余保持铸账序（同刻）
     expect(view.omitted).toBe(2);
     expect(t.forScope('qq', 'op-1', 0)).toEqual({ tickets: [], omitted: 4 });
   });
@@ -834,6 +855,11 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 限
     const b = newTicket(t, 'R9');
     expect(t.recordIntervention(b.ticketId, 'budget', 'd')!.level).toBe('escalate');
     expect(t.recordIntervention(b.ticketId, 'loop', 'd')!.level).toBe('nudge');
+    // floor 下限（cr-1613）：排队超时直升判定会话；派生级别更高时不压低
+    const c = newTicket(t, 'RC');
+    expect(t.recordIntervention(c.ticketId, 'stall', 'q1', 'escalate')!.level).toBe('escalate');
+    expect(t.recordIntervention(c.ticketId, 'stall', 'q2', 'nudge')!.level).toBe('escalate'); // 派生 escalate，floor nudge 不压低
+    expect(t.recordIntervention(c.ticketId, 'stall', 'q3', 'nudge')!.level).toBe('stop');
     // 续投开新轮 → 阶梯重置
     t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
     t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
@@ -846,11 +872,11 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 限
     expect(reload(t).get(a.ticketId)!.interventions).toEqual(t.get(a.ticketId)!.interventions);
   });
 
-  it('boundRun / boundDispatches：只含在飞已绑派活（绑定序）；结算 / 取消后退出；快照不污染', () => {
+  it('boundRun 只认在飞已绑派活；inFlightDispatches = 在飞全集（含未绑 run，cr-1613 看护相位扫候选）；结算 / 取消后退出；快照不污染', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
-    expect(t.boundDispatches()).toEqual([]);
+    expect(t.inFlightDispatches().map((x) => x.dispatch.requestId)).toEqual(['R1', 'R2']); // 未绑也在册
     expect(t.boundRun(CONV, 'run-1')).toBeUndefined();
     t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
     t.onRunStarted({ conversationId: CONV_B, runId: 'run-2', ticketId: a.ticketId });
@@ -859,12 +885,12 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 限
     hit.dispatch.runId = 'hacked';
     hit.ticket.status = 'done';
     expect(t.boundRun(CONV, 'run-1')!.dispatch.runId).toBe('run-1');
-    expect(t.boundDispatches().map((x) => x.dispatch.requestId)).toEqual(['R1', 'R2']);
+    expect(t.inFlightDispatches().map((x) => x.dispatch.requestId)).toEqual(['R1', 'R2']);
     t.onRunSettled({ conversationId: CONV, runId: 'run-1', finish: 'stop' });
     expect(t.boundRun(CONV, 'run-1')).toBeUndefined();
-    expect(t.boundDispatches().map((x) => x.dispatch.requestId)).toEqual(['R2']);
+    expect(t.inFlightDispatches().map((x) => x.dispatch.requestId)).toEqual(['R2']);
     t.cancel(a.ticketId);
-    expect(t.boundDispatches()).toEqual([]);
+    expect(t.inFlightDispatches()).toEqual([]);
   });
 
   it('reconcile 限定派活（停滞扫只回读嫌疑）：其余在飞不问不动', () => {

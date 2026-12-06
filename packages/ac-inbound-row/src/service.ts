@@ -38,13 +38,13 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Sour
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
-import { lastWriteOfConversation, readWorkspaces, runEndOf } from './history.ts';
+import { readWorkspaces, runEndOf } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter } from 'ac-ledger-core';
-import { TicketRejectedError, TicketTable, usageOf, type CustodyKind, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
-import { DEFAULT_CUSTODY, LoopTracker, runKeyOf, type CustodyConfig } from './custody.ts';
+import { TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
+import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
 /**
  * 任务账登记的来源面（cr-1602 B6）：配对条目的子集——判定者 dispatch 传入站条目本身，线程直通
@@ -80,6 +80,11 @@ export interface InboundRowOptions {
    * 与配对表的 cancelled 已确定，只是队列条目留在壳里——其 run 起跑后收束帧也回发不出去）。
    */
   shellControl?: (agentId: string, frame: Record<string, unknown>) => Promise<unknown> | null;
+  /**
+   * 壳状态镜像读端口（cr-1613 看护按相位判定）：宿主 poller 快照（agentId → 会话活动桶）。
+   * 缺席 / 返回 null = 本拍无数据——看护不判（未知不猜）。镜像由宿主侧订阅养活，本行只读。
+   */
+  runStateSnapshot?: () => Map<string, { conversations: ReadonlyArray<CustodyBucket> }> | null;
 }
 
 /** 每次 reload 的通道运行时 */
@@ -375,6 +380,8 @@ export class InboundService extends Service {
   private readonly desk: InboundRowOptions['desk'];
   /** 壳控制面（取消协作，cr-1600）：缺席 = 不作废壳内队列 / run（账面与配对表照常 cancelled） */
   private readonly shellControl: InboundRowOptions['shellControl'];
+  /** 壳状态镜像读端口（看护相位扫，cr-1613）：缺席 = 不判停滞 */
+  private readonly runStateSnapshot: InboundRowOptions['runStateSnapshot'];
   /** 行集目录（判定 Agent 配置读取口径） */
   private readonly catalogFile: string | undefined;
   private table: PairingTable;
@@ -385,6 +392,9 @@ export class InboundService extends Service {
   private tickets: TicketTable | undefined;
   /** 看护·循环计数（cr-1603）：按 (conversationId, runId) 键，只记本账在飞已绑的 run */
   private readonly loops = new LoopTracker();
+  /** 'gone' 嫌疑首见时刻（requestId → at）：连续两拍成立才介入——壳状态镜像至多滞后一拍
+   *  （2s），刚起跑的 run 可能尚未入镜像（宁漏不误）。每拍重建，不再嫌疑的条目自然出表 */
+  private goneSeen = new Map<string, number>();
   private readonly runtimes = new Map<string, ChannelRuntime>();
   /** channelId → 判定会话 uuid（持久化在 pairings 同目录） */
   private readonly receptionConvs = new Map<string, string>();
@@ -454,6 +464,7 @@ export class InboundService extends Service {
     this.po = options.postOffice;
     this.desk = options.desk;
     this.shellControl = options.shellControl;
+    this.runStateSnapshot = options.runStateSnapshot;
     this.catalogFile = options.catalogFile;
     this.factories = { ...DEFAULT_FACTORIES, ...(options.adapterFactories ?? {}) };
     this.table = this.loadTable();
@@ -1651,7 +1662,7 @@ export class InboundService extends Service {
     // 终态条文留痕期裁剪（cr-1416：此前表只增不减——长期运行膨胀 + 隐私留存）
     this.sweepImages(); // 图片保留期清理（cr-1420）
     this.sweepDigesting(); // cr-1450 摘要在飞兜底（超时直发防零通知）
-    this.sweepStall(); // 看护·停滞扫（cr-1603：先 reconcile 再介入）
+    this.sweepPhases(); // 看护·相位扫（cr-1613：读壳状态镜像，先 reconcile 再介入）
     const pruned = this.table.prune(PAIRING_RETENTION_MS);
     if (pruned > 0) {
       this.persist();
@@ -2580,8 +2591,8 @@ export class InboundService extends Service {
   }
 
   /**
-   * 分流点·interaction：开 → 按 key（= conversationId）找「该会话在飞且已绑 run 的派活」记
-   * blocker（与配对表转发同一个归属函数）；出账认 replied ∪ closed——审批卡消费方
+   * 分流点·interaction：开 → 按 key（= conversationId）找「该会话最近的派活」记 blocker（cr-1613：
+   * 等人是会话的待办事实——run 收束后等人仍在，不再要求在飞且已绑 run）；出账认 replied ∪ closed——审批卡消费方
    * （ac-permission-gate）答复后不 close（只超时才关），只认 closed 会让等人置顶在用户
    * 批准后仍挂着：人已回应即不等人。
    */
@@ -2677,11 +2688,14 @@ export class InboundService extends Service {
           continue;
         }
         const st = await this.shellControl?.(agentId, { ctrl: 'admin', agentId, op: 'run-state' }) as
-          | { busy?: unknown; conversationId?: unknown; runId?: unknown; runs?: Array<{ conversationId?: unknown; runId?: unknown }> }
+          | { busy?: unknown; conversationId?: unknown; runId?: unknown; runs?: Array<{ conversationId?: unknown; runId?: unknown }>; conversations?: Array<{ conversationId?: unknown; run?: { runId?: unknown } | null }> }
           | null | undefined;
-        const hit = Array.isArray(st?.runs)
-          ? st.runs.some((r) => r.conversationId === rec.conversationId && r.runId === rec.runId)
-          : st?.busy === true && st.conversationId === rec.conversationId && st.runId === rec.runId;
+        // cr-1611 分桶回执优先；老壳回执（cr-746 runs 数组 / 顶层单 run 字段）兼容
+        const hit = Array.isArray(st?.conversations)
+          ? st.conversations.some((c) => c.conversationId === rec.conversationId && c.run?.runId === rec.runId)
+          : Array.isArray(st?.runs)
+            ? st.runs.some((r) => r.conversationId === rec.conversationId && r.runId === rec.runId)
+            : st?.busy === true && st.conversationId === rec.conversationId && st.runId === rec.runId;
         if (!hit) {
           this.ctx.logger.info('[inbound] 取消作废：派活 ' + requestId + ' 的 run ' + rec.runId + ' 已非会话当前 run——不中断');
           continue;
@@ -2815,38 +2829,56 @@ export class InboundService extends Service {
   }
 
   /**
-   * 看护·停滞定时扫（§3.5，挂行内 60s 超时扫）：在飞且已绑 run 的派活超过 stallMs 无账本写入 → 嫌疑 →
-   * **先 reconcile**（帧是通知不是账本：丢帧 / 重启窗口内收束的先补结局，架构档 §4.2 #1）→ 回读确认仍在飞
-   * 才介入。等人（该派活有未关闭交互）不介入——等人是一等事实，不是停滞。介入冷却：距本票本轮最近一次
-   * 介入不足 stallMs 不再介入（三级靠时间拉开，一次停滞不连跳）。
+   * 看护·相位定时扫（cr-1613，设计 §六；挂行内 60s 超时扫）：在飞派活逐个对照宿主壳状态镜像
+   * （runStateSnapshot——poller 每 2 秒整份替换）按相位判（judgePhase）：pending 非空 = 等人不判；
+   * acting 时长无关；thinking / 排队超阈值、或壳报 run 已不在飞而账面未收束 → 嫌疑 → **先 reconcile**
+   * （帧是通知不是账本：丢帧 / 重启窗口内收束的先补结局，架构档 §4.2 #1）→ 仍在飞才介入。
+   * 介入冷却：距本票本轮最近一次介入不足该判据阈值不再介入（三级靠时间拉开）。排队超时直升
+   * 判定会话（nudge 对排队中的派活无目标），赶在配对表过期（pendingTimeoutMs）之前。「run 不在飞」
+   * 须连续两拍成立（镜像滞后一拍，宁漏不误）。
    */
-  private sweepStall(): void {
+  private sweepPhases(): void {
     const tickets = this.tickets;
-    if (tickets === undefined) return;
+    const read = this.runStateSnapshot?.() ?? null;
+    if (tickets === undefined || read === null) return;
     const now = Date.now();
-    const suspects: Array<{ ticket: Ticket; dispatch: TicketDispatch }> = [];
-    for (const { ticket, dispatch } of tickets.boundDispatches()) {
+    const suspects: Array<{ ticket: Ticket; dispatch: TicketDispatch; suspect: PhaseSuspect }> = [];
+    const nextGone = new Map<string, number>();
+    for (const { ticket, dispatch } of tickets.inFlightDispatches()) {
       const cfg = this.custodyOf(ticket.scope.channel);
-      if (!cfg.enabled || cfg.stallMs <= 0) continue;
-      if (ticket.blockers.some((b) => b.requestId === dispatch.requestId)) continue;
+      if (!cfg.enabled) continue;
+      // 壳不在镜像（未观测 / 探测失败）= 未知——judgePhase 不判
+      const agentId = agentOfConversation(this.dataRoot, dispatch.conversationId);
+      const suspect = judgePhase(agentId === null ? undefined : read.get(agentId)?.conversations, dispatch, cfg, now);
+      if (suspect === undefined) continue;
+      // run 不在飞：连续两拍成立才介入（镜像滞后一拍——刚起跑的 run 可能尚未入镜像）
+      if (suspect.reason === 'gone') {
+        if (!this.goneSeen.has(dispatch.requestId)) {
+          nextGone.set(dispatch.requestId, now);
+          continue;
+        }
+        nextGone.set(dispatch.requestId, this.goneSeen.get(dispatch.requestId)!);
+      }
       const last = ticket.interventions.filter((i) => i.round === ticket.round).at(-1);
-      if (last !== undefined && now - last.at < cfg.stallMs) continue;
-      if (now - lastWriteOfConversation(this.dataRoot, dispatch.conversationId) <= cfg.stallMs) continue;
-      suspects.push({ ticket, dispatch });
+      if (last !== undefined && now - last.at < suspect.threshold) continue;
+      suspects.push({ ticket, dispatch, suspect });
     }
+    this.goneSeen = nextGone;
     if (suspects.length === 0) return;
-    const settled = tickets.reconcile(this.runEndReader(), suspects.map((s) => ({ conversationId: s.dispatch.conversationId, runId: s.dispatch.runId! })));
+    const settled = tickets.reconcile(this.runEndReader(), suspects.flatMap((s) => s.dispatch.runId !== undefined
+      ? [{ conversationId: s.dispatch.conversationId, runId: s.dispatch.runId }]
+      : []));
     if (settled.length > 0) {
       this.persistTickets();
-      this.ctx.logger.info('[inbound] 看护对账：' + settled.length + ' 条停滞嫌疑实为已收束（丢帧 / 重启窗口）——补结局，不介入');
+      this.ctx.logger.info('[inbound] 看护对账：' + settled.length + ' 条嫌疑实为已收束（丢帧 / 重启窗口）——补结局，不介入');
     }
     const done = new Set(settled.map((s) => s.requestId));
     for (const s of settled) this.custodyBudget(s);
-    for (const { ticket, dispatch } of suspects) {
+    for (const { ticket, dispatch, suspect } of suspects) {
       if (done.has(dispatch.requestId)) continue;
-      const silent = now - lastWriteOfConversation(this.dataRoot, dispatch.conversationId);
-      void this.custodyIntervene(ticket.ticketId, 'stall', '在飞 ' + formatSpan(silent) + ' 无账本写入',
-        { conversationId: dispatch.conversationId, runId: dispatch.runId!, requestId: dispatch.requestId });
+      void this.custodyIntervene(ticket.ticketId, 'stall', suspect.detail,
+        { conversationId: dispatch.conversationId, runId: dispatch.runId, requestId: dispatch.requestId },
+        suspect.reason === 'queued' ? 'escalate' : 'nudge');
     }
   }
 
@@ -2872,21 +2904,28 @@ export class InboundService extends Service {
 
   /**
    * 看护介入（§3.5 介入三级，按票本轮阶梯）：登记（append-only）后按级别落动作——nudge 投执行
-   * 会话（事件信）/ escalate 投判定会话 / stop 转移 cancel（ticketStop：两账 cancelled + 活壳
-   * interrupt）。全部介入走信封，不操纵任何 Agent 的内部状态（P4）。
-   * cr-1608 起预算不走本路径（只观测不介入；循环 / 停滞照旧）。
+   * 会话（事件信）；escalate 与三级都投判定会话。cr-1612：**三级只通知不撤回**（级别词沿用
+   * 账面历史的 stop）——中断丢失的是上下文与半截状态，等待只多花时间，两者损失不对等（与
+   * cr-1608 预算闸退役同一原则）；升级信写明「已连续 N 次介入未改善、未自动撤回」，由判定者
+   * 决定是否向用户汇报。撤回权留给人：面板手动 stop（ticketStop）路径不变。
+   * 全部介入走信封，不操纵任何 Agent 的内部状态（P4）。cr-1608 起预算不走本路径（只观测）。
    */
-  private async custodyIntervene(ticketId: string, kind: CustodyKind, detail: string, target: { conversationId: string; runId?: string; requestId: string }): Promise<void> {
+  private async custodyIntervene(ticketId: string, kind: CustodyKind, detail: string, target: { conversationId: string; runId?: string; requestId: string }, floor: CustodyLevel = 'nudge'): Promise<void> {
     const tickets = this.tickets;
     const ticket = tickets?.get(ticketId);
     if (tickets === undefined || ticket === undefined || ticket.status === 'cancelled') return;
-    const record = tickets.recordIntervention(ticketId, kind, detail);
+    const record = tickets.recordIntervention(ticketId, kind, detail, floor);
     if (record === null) return;
     this.persistTickets();
     this.ctx.logger.warn('[inbound] 看护介入（' + record.level + ' · ' + kind + '）：票 ' + ticketId + ' · 派活 ' + target.requestId + ' · ' + detail);
-    if (record.level === 'nudge') await this.custodyNudge(ticket, kind, detail, target);
-    else if (record.level === 'escalate') await this.custodyEscalate(ticket, record, target);
-    else this.ticketStop(tickets, ticketId); // stop 转移 cancel：账面 + 配对表 + 活壳 interrupt（尽力）
+    if (record.level === 'nudge') {
+      await this.custodyNudge(ticket, kind, detail, target);
+      return;
+    }
+    // 本轮阶梯介入次数（预算不占阶梯——与 recordIntervention 的级别派生同口径）：ticket 是
+    // 登记前取的快照，本条自加一
+    const streak = ticket.interventions.filter((i) => i.round === ticket.round && i.kind !== 'budget').length + 1;
+    await this.custodyEscalate(ticket, record, streak, target);
   }
 
   /** 一级 nudge：投执行会话一封事件信（steer 注入在跑的 run；run 已不在则由会话服务按常规消费） */
@@ -2909,8 +2948,8 @@ export class InboundService extends Service {
         text: [
           '【看护提醒】你正在执行的任务（' + ticket.decision + '）' + CUSTODY_KIND_WORD[kind] + '：' + detail,
           kind === 'stall'
-            ? '若在等待外部结果，请改用可收束的方式（说明当前进展后结束，结果到了再续）；若已无事可做，请直接收束——持续无进展将升级给判定者，再不改善会被撤回。'
-            : '请换一种做法或缩小范围；若任务无法完成，说明原因后收束——继续重复将升级给判定者，再不改善会被撤回。',
+            ? '若在等待外部结果，请改用可收束的方式（说明当前进展后结束，结果到了再续）；若已无事可做，请直接收束——持续无进展会升级给判定者。'
+            : '请换一种做法或缩小范围；若任务无法完成，说明原因后收束——继续重复会升级给判定者。',
         ].join('\n'),
         delivery: 'steer',
         // 不带入站绑定键 / ticketId：这不是派活——不得绑上任何配对条目或派活（meta 仅作成因标记）
@@ -2921,8 +2960,11 @@ export class InboundService extends Service {
     }
   }
 
-  /** 二级 escalate：投判定会话一封信（锚同重试信——无锚不发：dispatch / reply 都取不到入站来源） */
-  private async custodyEscalate(ticket: Ticket, record: TicketIntervention, target: { conversationId: string; runId?: string; requestId: string }): Promise<void> {
+  /**
+   * 升级信（二级 escalate / 三级）：投判定会话一封信（锚同重试信——无锚不发：dispatch / reply
+   * 都取不到入站来源）。三级 = 只通知（cr-1612）：写明已连续 N 次介入未改善、未自动撤回。
+   */
+  private async custodyEscalate(ticket: Ticket, record: TicketIntervention, streak: number, target: { conversationId: string; runId?: string; requestId: string }): Promise<void> {
     const rt = this.runtimes.get(ticket.scope.channel);
     if (rt === undefined || this.po === undefined) {
       this.ctx.logger.warn('[inbound] 看护升级信无处投（通道已停 / 邮局缺席）：票 ' + ticket.ticketId);
@@ -2933,10 +2975,15 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] 看护升级信无回程锚，不投：票 ' + ticket.ticketId + '（配对条目已裁剪 / 在飞 / 通知在飞）');
       return;
     }
+    const final = record.level === 'stop'; // 三级：只通知不撤回
     const lines = [
-      '【任务看护】需要你注意：票 ' + ticket.ticketId + '（' + ticket.decision + '）' + CUSTODY_KIND_WORD[record.kind] + '——' + record.detail,
+      (final
+        ? '【任务看护】已连续 ' + streak + ' 次介入未改善：票 '
+        : '【任务看护】需要你注意：票 ') + ticket.ticketId + '（' + ticket.decision + '）' + CUSTODY_KIND_WORD[record.kind] + '——' + record.detail,
       '- 派活：' + target.requestId + ' · 会话 ' + target.conversationId + (target.runId !== undefined ? ' · run ' + target.runId : '') + ' · 第 ' + ticket.round + ' 轮',
-      '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；再介入一次将撤回该任务（stop）',
+      final
+        ? '- 未自动撤回：在飞 run 未中断、票未取消（中断会丢失上下文与半截状态——撤回留给人）。持续出问题，请判定并处理：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；确需撤回 → 面板 stop'
+        : '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；再介入一次会再次升级（不自动撤回）',
     ];
     try {
       await this.po.dispatch(makeEventEnvelope({
