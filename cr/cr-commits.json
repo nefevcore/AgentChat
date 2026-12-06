@@ -1,6 +1,6 @@
 {
- "scannedHead": "a3a6ab443d6904dd7d4305eefc69965880a5bd3f",
- "generatedAt": "2026-12-06T13:03:01.110Z",
+ "scannedHead": "88f28ff2316556f713e11ac2f79d96a092042f3a",
+ "generatedAt": "2026-12-06T13:30:06.384Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9239,6 +9239,11 @@
     "sha": "334151c0a640d2369440b3322a2617e48ca4c506",
     "date": "2026-12-06",
     "subject": "feat(inbound,ticket-core,host-rows): run-state 分桶批 C/D（cr-1612 / cr-1613）——看护三级只通知；看护按相位判定"
+   },
+   {
+    "sha": "780a94261508d632fa81d4567c8e50996a144b32",
+    "date": "2026-12-06",
+    "subject": "docs(platform): cr-1624 任务账文档对齐现码——架构档 §三 定时唤醒行与 §五 G0 / G4 / G7 补落地标注、§1.2 缺席态措辞；计划档 §二 / §3.1 等人归属改「该会话最近的派活」（cr-1613）、§3.5 相位行「先 reconcile」改本拍首位对账补结、§四 B0 与 §六 B0 去 reconcile（已随 cr-1622 退役）、§四 B4 改相位定时扫并补 cr-1612 / cr-1613、§六 B4 改对账补结、§五 / §六 B5 的 build:channel 纠正为 pnpm --filter ac-ui-app build:channel（根无该脚本）；实现对照六之六 B4 行对齐现码（sweepPhases / judgePhase / 三级只通知，用例数 10 + 4）"
    }
   ],
   "1613": [
@@ -9246,6 +9251,16 @@
     "sha": "334151c0a640d2369440b3322a2617e48ca4c506",
     "date": "2026-12-06",
     "subject": "feat(inbound,ticket-core,host-rows): run-state 分桶批 C/D（cr-1612 / cr-1613）——看护三级只通知；看护按相位判定"
+   },
+   {
+    "sha": "849d6e8d413c49ec12d52066444186b8a1801652",
+    "date": "2026-12-06",
+    "subject": "docs(platform,inbound): cr-1625 任务账图解页刷新 + 等人归属注释对齐——superagent-architecture.html 对齐落地后现码：边界页补线程直通 / bot 作者行、CI 事件与定时唤醒改已落地、等人语义改回答唤起新 run；账怎么管规则 1 改对账补结（cr-1622）；分批交付表增落地列、B0 去 reconcile、B4 改相位扫与三级只通知；待你确认页改「补充裁决的归宿」；文档链接页状态改 G0–G7 已全部落地。service.ts onInteractionOpened 注释改「该会话最近的派活」（cr-1613）并修正已不存在的 onInteractionReply 指向（实际处理体 tryAnswerInteraction）；docs/README 索引行同步"
+   },
+   {
+    "sha": "780a94261508d632fa81d4567c8e50996a144b32",
+    "date": "2026-12-06",
+    "subject": "docs(platform): cr-1624 任务账文档对齐现码——架构档 §三 定时唤醒行与 §五 G0 / G4 / G7 补落地标注、§1.2 缺席态措辞；计划档 §二 / §3.1 等人归属改「该会话最近的派活」（cr-1613）、§3.5 相位行「先 reconcile」改本拍首位对账补结、§四 B0 与 §六 B0 去 reconcile（已随 cr-1622 退役）、§四 B4 改相位定时扫并补 cr-1612 / cr-1613、§六 B4 改对账补结、§五 / §六 B5 的 build:channel 纠正为 pnpm --filter ac-ui-app build:channel（根无该脚本）；实现对照六之六 B4 行对齐现码（sweepPhases / judgePhase / 三级只通知，用例数 10 + 4）"
    }
   ],
   "1614": [
@@ -9399,6 +9414,21 @@
     "sha": "bd0bebcd511ed188962881adef4aa49104ba5bc7",
     "date": "2026-12-06",
     "subject": "chore(cr): cr-commits 投影同步（cr-1622 / cr-1623）"
+   },
+   {
+    "sha": "849d6e8d413c49ec12d52066444186b8a1801652",
+    "date": "2026-12-06",
+    "subject": "docs(platform,inbound): cr-1625 任务账图解页刷新 + 等人归属注释对齐——superagent-architecture.html 对齐落地后现码：边界页补线程直通 / bot 作者行、CI 事件与定时唤醒改已落地、等人语义改回答唤起新 run；账怎么管规则 1 改对账补结（cr-1622）；分批交付表增落地列、B0 去 reconcile、B4 改相位扫与三级只通知；待你确认页改「补充裁决的归宿」；文档链接页状态改 G0–G7 已全部落地。service.ts onInteractionOpened 注释改「该会话最近的派活」（cr-1613）并修正已不存在的 onInteractionReply 指向（实际处理体 tryAnswerInteraction）；docs/README 索引行同步"
+   },
+   {
+    "sha": "780a94261508d632fa81d4567c8e50996a144b32",
+    "date": "2026-12-06",
+    "subject": "docs(platform): cr-1624 任务账文档对齐现码——架构档 §三 定时唤醒行与 §五 G0 / G4 / G7 补落地标注、§1.2 缺席态措辞；计划档 §二 / §3.1 等人归属改「该会话最近的派活」（cr-1613）、§3.5 相位行「先 reconcile」改本拍首位对账补结、§四 B0 与 §六 B0 去 reconcile（已随 cr-1622 退役）、§四 B4 改相位定时扫并补 cr-1612 / cr-1613、§六 B4 改对账补结、§五 / §六 B5 的 build:channel 纠正为 pnpm --filter ac-ui-app build:channel（根无该脚本）；实现对照六之六 B4 行对齐现码（sweepPhases / judgePhase / 三级只通知，用例数 10 + 4）"
+   },
+   {
+    "sha": "8af7cf57fb01f4c099172311544e3b0b2bed32bb",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1622 / cr-1623 功能提交）"
    }
   ],
   "1623": [
@@ -9421,6 +9451,35 @@
     "sha": "bd0bebcd511ed188962881adef4aa49104ba5bc7",
     "date": "2026-12-06",
     "subject": "chore(cr): cr-commits 投影同步（cr-1622 / cr-1623）"
+   },
+   {
+    "sha": "8af7cf57fb01f4c099172311544e3b0b2bed32bb",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1622 / cr-1623 功能提交）"
+   }
+  ],
+  "1624": [
+   {
+    "sha": "88f28ff2316556f713e11ac2f79d96a092042f3a",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1624 / cr-1625）"
+   },
+   {
+    "sha": "780a94261508d632fa81d4567c8e50996a144b32",
+    "date": "2026-12-06",
+    "subject": "docs(platform): cr-1624 任务账文档对齐现码——架构档 §三 定时唤醒行与 §五 G0 / G4 / G7 补落地标注、§1.2 缺席态措辞；计划档 §二 / §3.1 等人归属改「该会话最近的派活」（cr-1613）、§3.5 相位行「先 reconcile」改本拍首位对账补结、§四 B0 与 §六 B0 去 reconcile（已随 cr-1622 退役）、§四 B4 改相位定时扫并补 cr-1612 / cr-1613、§六 B4 改对账补结、§五 / §六 B5 的 build:channel 纠正为 pnpm --filter ac-ui-app build:channel（根无该脚本）；实现对照六之六 B4 行对齐现码（sweepPhases / judgePhase / 三级只通知，用例数 10 + 4）"
+   }
+  ],
+  "1625": [
+   {
+    "sha": "88f28ff2316556f713e11ac2f79d96a092042f3a",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1624 / cr-1625）"
+   },
+   {
+    "sha": "849d6e8d413c49ec12d52066444186b8a1801652",
+    "date": "2026-12-06",
+    "subject": "docs(platform,inbound): cr-1625 任务账图解页刷新 + 等人归属注释对齐——superagent-architecture.html 对齐落地后现码：边界页补线程直通 / bot 作者行、CI 事件与定时唤醒改已落地、等人语义改回答唤起新 run；账怎么管规则 1 改对账补结（cr-1622）；分批交付表增落地列、B0 去 reconcile、B4 改相位扫与三级只通知；待你确认页改「补充裁决的归宿」；文档链接页状态改 G0–G7 已全部落地。service.ts onInteractionOpened 注释改「该会话最近的派活」（cr-1613）并修正已不存在的 onInteractionReply 指向（实际处理体 tryAnswerInteraction）；docs/README 索引行同步"
    }
   ]
  }
