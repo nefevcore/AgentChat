@@ -1644,4 +1644,6 @@
 - 【cr-1623 2026-12-06 配对表对账补结边界一：判定投递的驱动信封 id 落到本批配对条目（dispatchEnvelopeId 语义扩为「驱动本条目的信封」）——判定 run 起跑 / 收束两帧都丢时由对账按信封 id 结构命中，不再等判定超时；合并批整批补绑】
 - 【cr-1624 2026-12-06 任务账文档回写：架构档 §三 / §五 补 G0 / G4 / G7 落地标注与 timer 投递现状（cr-1604 / cr-1606）；计划档 §3.5 / §四 / §六 退役 reconcile 字样、build:channel 命令名纠正（根无该脚本）】
 - 【cr-1625 2026-12-06 任务账图解页刷新：superagent-architecture.html 对齐现码（边界页补线程直通 / bot 作者行，CI 事件与定时唤醒改已落地，等人语义改回答唤起新 run；批次页 B4 行与看护页改相位扫 / 三级只通知）+ service.ts 等人归属注释对齐（在飞且已绑 run → 最近的派活）】
+- 【cr-1626 2026-12-06 任务账精简（回顾 B0–B8 / G7 全部开发内容，行为不变）：inbound 行三封判定信（任务收束 / 重试 / 看护升级）共用投递面 sendTicketLetter、判定来信 meta 单源 judgeMeta（五处同形并源）；registerTicket 拒派改返回值（两处 dispatch 的 try/catch 并源）；预算观测并入结算点 ticketRunSettled；判定会话键三处同式并源 receptionConvOfSender；ticket-core 结算单点注释对齐 cr-1613 / cr-1622；面板行恒空表达式 [#ticket】
+- 【cr-1627 2026-12-06 结束通知落点统一：requestDigest / escalateDigest 投发件人的判定会话（与任务账三封信同源 sendTicketLetter），userIsolation 通道不再落共享会话；清 sandbox 里 cr1456 实验残留副本】
 
