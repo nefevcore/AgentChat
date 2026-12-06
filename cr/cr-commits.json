@@ -1,6 +1,6 @@
 {
- "scannedHead": "041e5405d2ff7070a28ac0feb5a23d609405b228",
- "generatedAt": "2026-12-06T10:00:28.787Z",
+ "scannedHead": "e9b116368ee5e0d3b42b026c27fb94c8ea69c224",
+ "generatedAt": "2026-12-06T10:40:32.031Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9289,6 +9289,23 @@
     "sha": "2a5e0bf64a767c78e5db438df51981646065c8b2",
     "date": "2026-12-06",
     "subject": "docs(design): cr-1617 run 收束词表统一交接档（批 1 已收口；批 2 / 批 4 接力入口）"
+   },
+   {
+    "sha": "f21e98a3cef7f819cff8ee98694c0e1f19909bd5",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1617）"
+   }
+  ],
+  "1618": [
+   {
+    "sha": "e9b116368ee5e0d3b42b026c27fb94c8ea69c224",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1618）"
+   },
+   {
+    "sha": "f1422af8e45fcc43c9f058ba5cd982b5f7341d38",
+    "date": "2026-12-06",
+    "subject": "feat(session,ledger,ticket): cr-1618 run 收束词表统一批 2（消费端）——veto 收束兜底：run-end 行带驱动信封 envelopeId（独立键，不复用行级 requestId）→ 收束帧直通 → 配对表 bindUnstarted 按 dispatchEnvelopeId 结构补绑，两账当场结算（不再等配对超时）；结束通知写明失败原因：收束态按收束词写明（max-steps 不再读成正常完成）、失败派活带原因括注（收束词标注 / 显式结算 reason）、同轮其余已结算派活连同原因进文案、DispatchSettled 带 reason、veto 无正文失败文案；非 completed 的读侧投影标注：ViewRow.finish / finishLabel（终稿行与盲区行）+ 前端透传链与链栏 / 纯文本轮可读词；收束词人读标注单源 RUN_FINISH_LABEL；主档规则 6 / 7 与映射点、实现对照六之八、计划档 §3.6 同步；新增 11 个用例"
    }
   ]
  }
