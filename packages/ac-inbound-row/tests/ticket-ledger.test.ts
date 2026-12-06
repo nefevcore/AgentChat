@@ -864,6 +864,31 @@ describe('任务账 B2：结束通知（§3.6）', () => {
     } finally { await h.dispose(); }
   });
 
+  it('userIsolation：结束通知落发件人的判定会话（不落通道共享键）——与任务账三封信同源（cr-1627）', async () => {
+    const h = await boot({ userIsolation: true, allowFrom: ['u1', 'u2'], digestMode: 'always' });
+    try {
+      // u1 入站 → 判定 → dispatch；u2 另起一条入站，保证两条 per-openid 判定会话都已铸出
+      const inId = await inbound(h, 'm-1');
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', from: { id: 'u2', name: '小红' }, text: '另一件事' }));
+      await sleep(40);
+      const u1Conv = h.svc.pairingOf(inId)!.conversationId;
+      const u2Conv = h.svc.pairingOf('qqb-m-2')!.conversationId;
+      expect(u1Conv).not.toBe(u2Conv);
+      const shared = h.svc.status()[0].receptionConversationId; // 通道共享键（rt.receptionConv）
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      const before = h.po.dispatched.length;
+      runSettled(h, a.conversationId, 'r1', 'completed', '结果');
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const notice = h.po.dispatched[before] as { text: string; uuid: string };
+      expect(notice.text).toContain('【结束通知】');
+      expect(notice.uuid).toBe(u1Conv); // 发件人 u1 的判定会话
+      expect(notice.uuid).not.toBe(shared); // 不再落通道共享键（修前：多用户通道上通知落进无该用户上下文的会话）
+      expect(notice.uuid).not.toBe(u2Conv);
+    } finally { await h.dispose(); }
+  });
+
   it('配对表未命中的收束：以任务账为路由依据投【任务收束】信（锚 = 已收束的来源配对条目）；无锚不发 + warn', async () => {
     seedFile((t) => {
       t.register({ scope: SCOPE, requestId: 'qd-2', conversationId: 'conv-z', delivery: 'queue', decision: '乙的任务', origin: 'qqb-m-9' }); // tk-2：无锚

@@ -135,7 +135,7 @@
 | steer 并入随主结算 | `onFrame` run/settled：配对表 `steerClosed` → `TicketTable.settleMerged`（结局与收束词随主） | 「续投同票…steer 并入派活随主收束」 |
 | 派活结算三路 | 投递失败 / 配对超时（`sweepExpired`）/ 通道停用（`stopChannel`）→ `settle` failed | 「投递失败 → …」「派活条目超时 → …」 |
 | §3.4 判定输入任务段 | `receptionText` pending 表后 `ticketSection`：`forScope`（等人置顶 + 新→旧）上限 20；账停用无此段 | 「判定输入任务段…」 |
-| §3.6 结束通知 | 配对命中：`requestDigest` 信带 `ticketNoticeLines`；配对未命中：`notifyTicketSettled` 独立信（锚 = `judgeAnchorOf`，无锚不发） | 「digestMode always：…」「配对表未命中的收束…」+ e2e |
+| §3.6 结束通知 | 配对命中：`requestDigest` 信带 `ticketNoticeLines`；配对未命中：`notifyTicketSettled` 独立信（锚 = `judgeAnchorOf`，无锚不发）。落点统一（cr-1627）：结束通知 / 异常分析升级通知 / 任务账三封信一律投**发件人的**判定会话（`convOfRecord` / `receptionConvOfSender`——userIsolation 时 per-openid），不再落通道共享键 | 「digestMode always：…」「配对表未命中的收束…」「userIsolation：结束通知落发件人的判定会话」+ e2e |
 | §3.2 取消协作 | `ticketStop`：配对表 `cancel`（新终态 `cancelled`）+ `revokeDispatches`（活壳 queue-remove / run-state 对拍 interrupt）；`InboundRowOptions.shellControl` ← `rowOptionsFor` ← boot `shellPort`（只取句柄池活壳） | 「未起派活 → …」「run 已非会话当前 run → …」+ `ac-inbound-core` cancel 两用例 |
 | `pendingInteractions` FIFO | `Map<openid, 条目[]>`：开 → 队尾；答 → 队首；answered / closed 按 id 出队 | 「pendingInteractions FIFO…」 |
 | `dispatch_status` 增任务维度 | `face.ts`：`ticket_id` 过滤 + `ticketView` 票面 + verdict `cancelled`；`dispatch` 工具增 `ticket` / `summary` 参数与指引 | `face.test.ts`「dispatch_status 任务维度」「dispatch：ticket / summary 透传」 |

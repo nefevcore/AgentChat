@@ -370,6 +370,21 @@ function dispatchCauseOf(d: { outcome?: DispatchOutcome; finish?: RunFinish; rea
 }
 
 /**
+ * 判定来信的 meta（判定会话收到的每封信同款）：回程锚 inboundRequestId（判定 run 的 dispatch /
+ * reply 按它取入站来源）+ 工具面固化（cr-1437 / cr-1453——与首投同清单，通知 / 重试 / 升级 run
+ * 也在判定会话）。
+ */
+function judgeMeta(rt: ChannelRuntime, anchor: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    inboundRequestId: anchor,
+    ...extra,
+    tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
+    toolMode: 'tc-base',
+    toolsOverride: true,
+  };
+}
+
+/**
  * observed 票的所见描述上限（cr-1601 B3）：判定输入的票面行要一眼可读——事件载荷
  * （CI 日志 / JSON）不整段进账，取正文压一行后的前段。
  */
@@ -1357,14 +1372,12 @@ export class InboundService extends Service {
       }
       // 任务账分流（cr-1599 B1 / cr-1600 B2）：(conversationId, runId) 索引命中才结算——两账
       // 各写各的；结算产物供下方结束通知带任务账（配对表未命中时它就是通知的路由依据）
-      const ticketSettled = this.ticketRunSettled(a.conversationId, a.run, typeof a.finish === 'string' ? a.finish : '', usageOf(a.usage));
+      const finish = typeof a.finish === 'string' ? a.finish : '';
+      const ticketSettled = this.ticketRunSettled(a.conversationId, a.run, finish, usageOf(a.usage));
       this.loops.forget(runKeyOf(a.conversationId, a.run)); // 看护：run 收束即释放循环计数
-      // 预算观测推到本帧的同步处理之后（cr-1608：缺省不限；仅显式阈值下降级记一条越线，不投信）
-      if (ticketSettled !== null) queueMicrotask(() => this.custodyBudget(ticketSettled));
       const rawText = typeof a.text === 'string' ? a.text : '';
       // cr-1422：run 异常收束（finish=error/interrupted/max-steps）且无正文时，
       // 不能静默标记 sent —— 用户会以为「消息石沉大海」。给可读的失败文案。
-      const finish = typeof a.finish === 'string' ? a.finish : '';
       // cr-1616 起帧带五词：max-steps / veto 不再被并成自然收束，无正文时同样给可读文案
       const text = rawText.trim() === '' && finish !== '' && finish !== 'completed'
         ? this.failureNoticeOf(finish)
@@ -1384,7 +1397,7 @@ export class InboundService extends Service {
       }
       // steer 并入派活随主收束（cr-1600）：配对表 cascade 的任务账镜像——steer 无独立 run，
       // 不随主结算会永远在飞（票面卡 working）
-      if (out.steerClosed.length > 0) this.ticketMergedSettled(out.steerClosed, typeof a.finish === 'string' ? a.finish : '');
+      if (out.steerClosed.length > 0) this.ticketMergedSettled(out.steerClosed, finish);
       this.persist();
       this.ctx.logger.info('[inbound] 终稿命中：' + out.requestId + '（steer 并入 ' + out.steerClosed.length + ' 条）');
       // cr-1491 通知链路（digestMode）：'always' = pending 收束恒投判定会话结束
@@ -1432,6 +1445,9 @@ export class InboundService extends Service {
 
   /**
    * digest 出口（cr-1450 → cr-1491 通知链路）：worker 终稿收束投判定会话。
+   * 落点 = **发件人的**判定会话（convOfRecord——userIsolation 时 per-openid，cr-1627 统一：
+   * 此前投通道共享键，多用户通道上结束通知会落进没有该用户判定上下文的会话；与任务账三封信
+   * 〔sendTicketLetter〕同源）。
    * · mode='always'（cr-1491 缺省）：投**结束通知**（不携终稿全文）——判定者
    *   read_conversation 自读 worker 会话（终稿 + 近上下文），按长短分流：
    *   短终稿原样转发、长终稿摘要 + 全文指引，reply 回用户。判定会话上下文
@@ -1482,21 +1498,13 @@ export class InboundService extends Service {
     try {
       // delivery:steer（cr-1542 §1.2）：digest 并批可接受（判定会话 busy 时并入）
       await this.po.dispatch(makeEventEnvelope({
-        uuid: rt.receptionConv,
+        uuid: this.convOfRecord(rec),
         requestId: 'inbound-digest-' + issueRequestId(),
         to: rt.cfg.receptionAgentId,
         origin: 'inbound',
         text: mode === 'always' ? alwaysText : explicitText,
         delivery: 'steer',
-        payload: {
-          meta: {
-            inboundRequestId: out.requestId,
-            // 与判定投递同款（cr-1437）：工具面固化——摘要 run 也在判定会话
-            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
-            toolMode: 'tc-base',
-            toolsOverride: true,
-          },
-        },
+        payload: { meta: judgeMeta(rt, out.requestId) },
       }));
     } catch (err: unknown) {
       // 投递失败退直发（fail-safe：摘要链路自身故障不吞用户结果）
@@ -1761,7 +1769,6 @@ export class InboundService extends Service {
       if (end === undefined || !RUN_FINISH_WORDS.has(end.finish)) continue;
       const settled = this.ticketRunSettled(dispatch.conversationId, dispatch.runId, end.finish, usageOf(end.usage));
       if (settled === null) continue;
-      queueMicrotask(() => this.custodyBudget(settled));
       // 条目已超时 / 已裁剪：结果没人办过——投任务收束信（§3.6；回程锚同重试信，无锚不发）
       if (rec === undefined || rec.status === 'expired') void this.notifyTicketSettled(settled, end.text ?? '');
     }
@@ -1888,9 +1895,9 @@ export class InboundService extends Service {
       return;
     }
     try {
-      // delivery:steer（cr-1542 §1.2）：升级通知并入在途判定 run
+      // delivery:steer（cr-1542 §1.2）：升级通知并入在途判定 run（落点同 requestDigest——发件人的判定会话）
       await this.po.dispatch(makeEventEnvelope({
-        uuid: rt.receptionConv,
+        uuid: this.convOfRecord(rec),
         requestId: 'inbound-digest-' + issueRequestId(),
         to: rt.cfg.receptionAgentId,
         origin: 'inbound',
@@ -1901,16 +1908,12 @@ export class InboundService extends Service {
           '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
         ].join('\n'),
         payload: {
-          meta: {
-            inboundRequestId: requestId,
+          meta: judgeMeta(rt, requestId, {
             // cr-1501：升级 run 标记——收束分流用。升级通知的语义是「让判定者
             // 判断要不要处理」，其终稿是判断结论（可以是不回），不等于给用户的
             // 内容——不得走直答兜底出向。判定者要发必须显式 reply。
             escalation: true,
-            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
-            toolMode: 'tc-base',
-            toolsOverride: true,
-          },
+          }),
         },
       }));
     } catch (err: unknown) {
@@ -2166,21 +2169,13 @@ export class InboundService extends Service {
   private convOfRecord(rec: PairingRecord | undefined): string {
     if (rec === undefined) return '';
     const rt = this.runtimes.get(rec.source.channel);
-    if (rt === undefined) return '';
-    return rt.cfg.userIsolation === true
-      ? this.receptionConvOf(rt.cfg.id + ':' + rec.source.openid)
-      : rt.receptionConv;
+    return rt === undefined ? '' : this.receptionConvOfSender(rt, rec.source.openid);
   }
 
-  /** notify 出向记账定位：按 inboundRequestId 反查，缺席回共享键 */
+  /** notify 出向记账定位：按 inboundRequestId 反查，缺席回发件人的判定会话 */
   private convOfNotify(rt: ChannelRuntime, openid: string, inboundRequestId: string | undefined): string {
-    if (inboundRequestId !== undefined) {
-      const rec = this.table.get(inboundRequestId);
-      if (rec !== undefined) return this.convOfRecord(rec);
-    }
-    return rt.cfg.userIsolation === true
-      ? this.receptionConvOf(rt.cfg.id + ':' + openid)
-      : rt.receptionConv;
+    const rec = inboundRequestId !== undefined ? this.table.get(inboundRequestId) : undefined;
+    return rec !== undefined ? this.convOfRecord(rec) : this.receptionConvOfSender(rt, openid);
   }
 
   /**
@@ -2449,16 +2444,15 @@ export class InboundService extends Service {
   // ---------------- 任务账（cr-1599 B1 装配 / cr-1600 B2 派活登记与取消协作） ----------------
 
   /**
-   * 派活登记（计划档 §3.0：过三闸、铸会话之后、配对登记之前）。返回 ticketId，随信封 meta 与
-   * 配对条目下发；账停用 = undefined。语义拒绝（续投已撤回 / 越 scope 的票）抛
-   * TicketRejectedError 交调用方拒派——判定者给错了票，不是账坏了；其余失败告警后照投无票
-   * （P8：账是增强不是依赖）。
+   * 派活登记（计划档 §3.0：过三闸、铸会话之后、配对登记之前）。ticketId 随信封 meta 与
+   * 配对条目下发；账停用 / 记账失败 = 无票照投（P8：账是增强不是依赖，后者告警）。语义拒绝
+   * （续投已撤回 / 越 scope 的票）→ ok:false：判定者给错了票，不是账坏了——调用方拒派且零副作用。
    */
   private registerTicket(origin: TicketOrigin, input: {
     requestId: string; conversationId: string; delivery: string; ticketId?: string; decision?: string;
-  }): string | undefined {
+  }): { ok: true; ticketId?: string } | { ok: false; error: string } {
     const tickets = this.tickets;
-    if (tickets === undefined) return undefined;
+    if (tickets === undefined) return { ok: true };
     try {
       const ticket = tickets.register({
         ...(input.ticketId !== undefined ? { ticketId: input.ticketId } : {}),
@@ -2473,12 +2467,14 @@ export class InboundService extends Service {
       this.persistTickets();
       this.ctx.logger.info('[inbound] 任务账登记：票 ' + ticket.ticketId + ' ← 派活 ' + input.requestId
         + '（' + ticket.status + ' · 第 ' + ticket.round + ' 轮' + (input.ticketId !== undefined ? ' · 续投' : '') + '）');
-      return ticket.ticketId;
+      return { ok: true, ticketId: ticket.ticketId };
     } catch (err: unknown) {
-      if (err instanceof TicketRejectedError) throw err;
+      if (err instanceof TicketRejectedError) {
+        return { ok: false, error: err.message + '——要重新开始该任务请不带 ticket（铸新票）' };
+      }
       this.ctx.logger.warn('[inbound] 任务账登记失败，派活照投无票（' + input.requestId + '）：'
         + (err instanceof Error ? err.message : String(err)));
-      return undefined;
+      return { ok: true };
     }
   }
 
@@ -2610,6 +2606,8 @@ export class InboundService extends Service {
     if (settled === null) return null;
     this.persistTickets();
     this.ctx.logger.info('[inbound] 任务账派活收束：' + settled.requestId + ' → ' + settled.outcome + '（票 ' + settled.ticketId + ' · ' + settled.status + '）');
+    // 预算观测推到本次结算的同步处理之后（cr-1608：缺省不限；仅显式阈值下降级记一条越线，不投信）
+    queueMicrotask(() => this.custodyBudget(settled));
     return settled;
   }
 
@@ -2665,23 +2663,12 @@ export class InboundService extends Service {
   /**
    * 任务收束信（§3.6 结束通知——路由依据 = 任务账）：配对表未命中（条目已超时 / 已裁剪 /
    * 记账后投递失败）而任务账有结算时，仍投判定会话一封信（ticketId + 结局），由判定者决定
-   * 续投或向来源汇报。回程锚同重试信（无锚不发——判定 run 取不到入站来源，dispatch /
-   * reply 都不可用）。与配对表命中的通知路径互斥——一次收束恒一封信。
+   * 续投或向来源汇报。与配对表命中的通知路径互斥——一次收束恒一封信。
    */
   private async notifyTicketSettled(settled: DispatchSettled, text: string): Promise<void> {
     const tickets = this.tickets;
     const ticket = tickets?.get(settled.ticketId);
     if (tickets === undefined || ticket === undefined) return;
-    const rt = this.runtimes.get(ticket.scope.channel);
-    if (rt === undefined || this.po === undefined) return;
-    const anchor = this.judgeAnchorOf(ticket);
-    if (anchor === undefined) {
-      this.ctx.logger.warn('[inbound] 任务收束信无回程锚，不投：票 ' + settled.ticketId + '（配对条目已裁剪 / 在飞 / 通知在飞）');
-      return;
-    }
-    const receptionConv = rt.cfg.userIsolation === true
-      ? this.receptionConvOf(rt.cfg.id + ':' + ticket.scope.openid)
-      : rt.receptionConv;
     const dispatch = ticket.dispatches.find((d) => d.requestId === settled.requestId);
     const lines = [
       '【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 ' + settled.ticketId,
@@ -2694,28 +2681,12 @@ export class InboundService extends Service {
       '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需续投 → dispatch 带 ticket='
         + settled.ticketId + '；需告知用户 → reply',
     ];
-    try {
-      await this.po.dispatch(makeEventEnvelope({
-        uuid: receptionConv,
-        requestId: 'inbound-ticket-settled-' + issueRequestId(),
-        to: rt.cfg.receptionAgentId,
-        origin: 'inbound',
-        text: lines.join('\n'),
-        delivery: 'steer',
-        payload: {
-          meta: {
-            inboundRequestId: anchor,
-            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
-            toolMode: 'tc-base',
-            toolsOverride: true,
-          },
-        },
-      }));
-    } catch (err: unknown) {
-      this.ctx.logger.warn('[inbound] 任务收束信投递失败（票 ' + settled.ticketId + '）：' + (err instanceof Error ? err.message : String(err)));
+    const sent = await this.sendTicketLetter('任务收束信', ticket, 'inbound-ticket-settled-' + issueRequestId(), lines.join('\n'));
+    if (!sent.ok) {
+      this.ctx.logger.warn('[inbound] ' + sent.error);
       return;
     }
-    this.ctx.logger.info('[inbound] 任务收束信已投：票 ' + settled.ticketId + '（' + settled.outcome + '）→ 判定会话 ' + receptionConv);
+    this.ctx.logger.info('[inbound] 任务收束信已投：票 ' + settled.ticketId + '（' + settled.outcome + '）→ 判定会话 ' + sent.conv);
   }
 
   /**
@@ -2848,16 +2819,6 @@ export class InboundService extends Service {
     if (ticket.status !== 'recoverable' && ticket.status !== 'done') {
       return { ok: false, error: '仅已收束的票可重试（recoverable / done），当前 ' + ticket.status };
     }
-    const rt = this.runtimes.get(ticket.scope.channel);
-    if (rt === undefined) return { ok: false, error: '通道未运行：' + ticket.scope.channel };
-    if (this.po === undefined) return { ok: false, error: '邮局未注入——重试信无投递面' };
-    const anchor = this.judgeAnchorOf(ticket);
-    if (anchor === undefined) {
-      return { ok: false, error: '无回程锚：该票的派活 / 来源配对条目已裁剪、在飞或通知在飞——判定 run 取不到入站来源（dispatch / reply 均不可用），重试信不发' };
-    }
-    const receptionConv = rt.cfg.userIsolation === true
-      ? this.receptionConvOf(rt.cfg.id + ':' + ticket.scope.openid)
-      : rt.receptionConv;
     const text = [
       '【任务重试】运营者请求重试任务 ' + ticket.ticketId + '（' + ticket.status + '，第 ' + ticket.round + ' 轮已收束）',
       '- 任务：' + ticket.decision,
@@ -2868,33 +2829,14 @@ export class InboundService extends Service {
       '- 可续投 → dispatch（continue 回原会话，或 new），正文说明这是重试',
       '- 不可续投 / 需用户补充信息 → reply 告知用户原因与下一步',
     ].join('\n');
-    try {
-      // 与结束通知同形（cr-1491 requestDigest）：steer 并批 + 工具面固化 + 回程锚
-      await this.po.dispatch(makeEventEnvelope({
-        uuid: receptionConv,
-        requestId: 'inbound-retry-' + issueRequestId(),
-        to: rt.cfg.receptionAgentId,
-        origin: 'inbound',
-        text,
-        delivery: 'steer',
-        payload: {
-          meta: {
-            inboundRequestId: anchor,
-            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
-            toolMode: 'tc-base',
-            toolsOverride: true,
-          },
-        },
-      }));
-    } catch (err) {
-      return { ok: false, error: '重试信投递失败：' + (err instanceof Error ? err.message : String(err)) };
-    }
-    this.ctx.logger.info('[inbound] 任务重试信已投：' + ticketId + ' → 判定会话 ' + receptionConv);
-    return { ok: true, ticketId, dispatchedTo: receptionConv };
+    const sent = await this.sendTicketLetter('重试信', ticket, 'inbound-retry-' + issueRequestId(), text);
+    if (!sent.ok) return { ok: false, error: sent.error };
+    this.ctx.logger.info('[inbound] 任务重试信已投：' + ticketId + ' → 判定会话 ' + sent.conv);
+    return { ok: true, ticketId, dispatchedTo: sent.conv };
   }
 
   /**
-   * 判定信（重试信 / 任务收束信）的回程锚（meta.inboundRequestId）：dispatch / reply 工具都按
+   * 任务账侧判定信（sendTicketLetter）的回程锚（meta.inboundRequestId）：dispatch / reply 工具都按
    * 本 run 的这个键取入站来源（无键 = 「dispatch 仅在入向判定 run 内可用」拒绝），故无锚不
    * 发信。候选 = 派活条目（新→旧）回落来源入站条目。仍在飞（pending / awaiting_answer）与
    * 通知在飞（notifiedAt）的条目不作锚——判定 run 的 run-started 会绑上 / 回记它们，其终稿
@@ -2910,6 +2852,38 @@ export class InboundService extends Service {
       return id;
     }
     return undefined;
+  }
+
+  /**
+   * 任务账侧三封判定信（任务收束 / 重试 / 看护升级）共用的投递面：投发件人的判定会话
+   * （userIsolation 时 per-openid），回程锚同重试信（judgeAnchorOf——无锚不发：判定 run 的
+   * dispatch / reply 都按 meta.inboundRequestId 取入站来源，无键两者均不可用）。失败不抛，
+   * 返回整句原因（调用方记日志或回 RPC 错误）；成功返回判定会话键。
+   */
+  private async sendTicketLetter(name: string, ticket: Ticket, requestId: string, text: string): Promise<{ ok: true; conv: string } | { ok: false; error: string }> {
+    const rt = this.runtimes.get(ticket.scope.channel);
+    if (rt === undefined || this.po === undefined) {
+      return { ok: false, error: name + '无处投（' + (rt === undefined ? '通道未运行：' + ticket.scope.channel : '邮局未注入') + '）：票 ' + ticket.ticketId };
+    }
+    const anchor = this.judgeAnchorOf(ticket);
+    if (anchor === undefined) {
+      return { ok: false, error: name + '无回程锚，不投：票 ' + ticket.ticketId + '（该票的派活 / 来源配对条目已裁剪、在飞或通知在飞——判定 run 取不到入站来源，dispatch / reply 均不可用）' };
+    }
+    const conv = this.receptionConvOfSender(rt, ticket.scope.openid);
+    try {
+      await this.po.dispatch(makeEventEnvelope({
+        uuid: conv,
+        requestId,
+        to: rt.cfg.receptionAgentId,
+        origin: 'inbound',
+        text,
+        delivery: 'steer', // 判定 run 在跑时并入（同判定投递并批语义）
+        payload: { meta: judgeMeta(rt, anchor) },
+      }));
+    } catch (err: unknown) {
+      return { ok: false, error: name + '投递失败（票 ' + ticket.ticketId + '）：' + (err instanceof Error ? err.message : String(err)) };
+    }
+    return { ok: true, conv };
   }
 
   // ---------------- 看护（cr-1603 B4，tickets-plan §3.5）——任务账旁的策略模块 ----------------
@@ -3065,20 +3039,10 @@ export class InboundService extends Service {
   }
 
   /**
-   * 升级信（二级 escalate / 三级）：投判定会话一封信（锚同重试信——无锚不发：dispatch / reply
-   * 都取不到入站来源）。三级 = 只通知（cr-1612）：写明已连续 N 次介入未改善、未自动撤回。
+   * 升级信（二级 escalate / 三级）：投判定会话一封信（sendTicketLetter——回程锚同重试信）。
+   * 三级 = 只通知（cr-1612）：写明已连续 N 次介入未改善、未自动撤回。
    */
   private async custodyEscalate(ticket: Ticket, record: TicketIntervention, streak: number, target: { conversationId: string; runId?: string; requestId: string }): Promise<void> {
-    const rt = this.runtimes.get(ticket.scope.channel);
-    if (rt === undefined || this.po === undefined) {
-      this.ctx.logger.warn('[inbound] 看护升级信无处投（通道已停 / 邮局缺席）：票 ' + ticket.ticketId);
-      return;
-    }
-    const anchor = this.judgeAnchorOf(ticket);
-    if (anchor === undefined) {
-      this.ctx.logger.warn('[inbound] 看护升级信无回程锚，不投：票 ' + ticket.ticketId + '（配对条目已裁剪 / 在飞 / 通知在飞）');
-      return;
-    }
     const final = record.level === 'stop'; // 三级：只通知不撤回
     const lines = [
       (final
@@ -3089,26 +3053,8 @@ export class InboundService extends Service {
         ? '- 未自动撤回：在飞 run 未中断、票未取消（中断会丢失上下文与半截状态——撤回留给人）。持续出问题，请判定并处理：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；确需撤回 → 面板 stop'
         : '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；再介入一次会再次升级（不自动撤回）',
     ];
-    try {
-      await this.po.dispatch(makeEventEnvelope({
-        uuid: this.receptionConvOfSender(rt, ticket.scope.openid),
-        requestId: 'inbound-custody-' + issueRequestId(),
-        to: rt.cfg.receptionAgentId,
-        origin: 'inbound',
-        text: lines.join('\n'),
-        delivery: 'steer',
-        payload: {
-          meta: {
-            inboundRequestId: anchor,
-            tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
-            toolMode: 'tc-base',
-            toolsOverride: true,
-          },
-        },
-      }));
-    } catch (err: unknown) {
-      this.ctx.logger.warn('[inbound] 看护升级信投递失败（票 ' + ticket.ticketId + '）：' + (err instanceof Error ? err.message : String(err)));
-    }
+    const sent = await this.sendTicketLetter('看护升级信', ticket, 'inbound-custody-' + issueRequestId(), lines.join('\n'));
+    if (!sent.ok) this.ctx.logger.warn('[inbound] ' + sent.error);
   }
 
   // ---------------- dispatch（判定 run → 目标会话） ----------------
@@ -3215,16 +3161,12 @@ export class InboundService extends Service {
     const envelopeId = 'inbound-dispatch-' + issueRequestId();
     // 任务账登记（cr-1600，契约档 §三插入点：三闸之后、配对登记之前）。语义拒绝 = 判定者给错了
     // 票（已撤回 / 越 scope）→ 拒派且零副作用；其余失败照投无票（P8：账是增强不是依赖）
-    let ticketId: string | undefined;
-    try {
-      ticketId = this.registerTicket(origin, {
-        requestId, conversationId: input.conversationId, delivery: input.delivery, ticketId: input.ticketId,
-        decision: input.decision,
-      });
-    } catch (err: unknown) {
-      if (!(err instanceof TicketRejectedError)) throw err;
-      return { ok: false, error: err.message + '——要重新开始该任务请不带 ticket（铸新票）' };
-    }
+    const registered = this.registerTicket(origin, {
+      requestId, conversationId: input.conversationId, delivery: input.delivery, ticketId: input.ticketId,
+      decision: input.decision,
+    });
+    if (!registered.ok) return registered;
+    const ticketId = registered.ticketId;
     this.table.register({
       requestId,
       source: { ...origin.source }, // 终稿回发同一用户（跨端连续）
@@ -3440,16 +3382,12 @@ export class InboundService extends Service {
     const envelopeId = 'inbound-dispatch-' + issueRequestId();
     // 任务账登记（cr-1600，契约档 §三插入点：铸会话之后、配对登记之前——票诞生即带会话键）。
     // 语义拒绝 = 判定者给错了票（已撤回 / 越 scope）→ 拒派；其余失败照投无票（P8）
-    let ticketId: string | undefined;
-    try {
-      ticketId = this.registerTicket(origin, {
-        requestId, conversationId: uuid, delivery: 'queue', ticketId: input.ticketId,
-        decision: this.decisionOf(input.summary, input.text, input.ticketId),
-      });
-    } catch (err: unknown) {
-      if (!(err instanceof TicketRejectedError)) throw err;
-      return { ok: false, error: err.message + '——要重新开始该任务请不带 ticket（铸新票）' };
-    }
+    const registered = this.registerTicket(origin, {
+      requestId, conversationId: uuid, delivery: 'queue', ticketId: input.ticketId,
+      decision: this.decisionOf(input.summary, input.text, input.ticketId),
+    });
+    if (!registered.ok) return registered;
+    const ticketId = registered.ticketId;
     this.table.register({
       requestId,
       source: { ...origin.source },

@@ -143,7 +143,7 @@ export interface Ticket {
   /** 判定摘要（兼一句话任务描述——判定者理解「这件事是什么」的唯一线索）；续投带则覆写 */
   decision: string;
   dispatches: TicketDispatch[];
-  /** 在飞派活上未关闭的 interaction */
+  /** 未关闭的 interaction（按会话归「该会话最近的派活」，cr-1613；只投影置顶，不参与结算） */
   blockers: TicketBlocker[];
   /** 看护介入记录（cr-1603 B4）：append-only，只经 recordIntervention 写 */
   interventions: TicketIntervention[];
@@ -691,8 +691,8 @@ export class TicketTable {
   }
 
   /**
-   * 结算单点：派活落结局 → 该派活的未关闭 interaction 出账 → 撤 run 索引
-   * → 票面五态收口。四路结局（收束帧 / 显式 settle / 对账 / 取消）全部经此。
+   * 结算单点：派活落结局 → 撤 run 索引 → 票面五态收口；等人不出账（cr-1613）。
+   * 三路结局（收束帧〔含行侧对账按帧同形重放〕/ 显式 settle / 取消）全部经此。
    */
   private settleDispatch(
     ticket: Ticket,

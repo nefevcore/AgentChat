@@ -81,7 +81,6 @@ function emitStop(): void {
       <template v-else>
         <Button v-if="stoppable" variant="danger" size="sm" :disabled="!rpcPresent" title="撤回任务：未起派活作废，在飞 run 尽力中断" @click="confirming = true">停止</Button>
         <Button v-if="retryable" variant="ghost" size="sm" :disabled="!rpcPresent" title="请判定者续投该任务" @click="emit('retry', ticket)">重试</Button>
-        <span v-if="!stoppable && !retryable" class="tk-idle">{{ ticket.status === 'working' ? '执行中' : '' }}</span>
       </template>
     </div>
   </div>
