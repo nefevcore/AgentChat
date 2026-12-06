@@ -58,6 +58,10 @@ const showFork = computed(() => props.canFork === true && !!finalMsg.value?.pers
 const plainMsg = computed<ChatMessage | null>(() =>
   finalMsg.value ?? (props.turn.steps.at(-1)?.assistant ?? null));
 
+/** 纯文本轮的非正常收束标注（cr-1618）：零步形态（起跑前拦截 veto——终稿即拦截说明）
+ *  没有链栏可挂，标在气泡下方；收束重拉后在场（直播期缺席） */
+const plainFinishLabel = computed(() => plainMsg.value?.finishLabel);
+
 /** final 消息视图（由 messageViews 注册表解析） */
 const finalViewId = computed(() => resolveMessageView(props.turn, finalMsg.value));
 
@@ -159,10 +163,16 @@ const chainLabel = computed(() => {
   // ——排队行按 sentAt 落在轮前，回复与所答条目的因果视觉关系由此补回。
   // 取首步 mergedCount（历史终稿行首步在场——runMs 同款挂法）；直播期缺席。
   const mergedCount = steps.at(0)?.assistant.mergedCount;
+  // 非正常收束标注（cr-1618）：run 以 max-steps / veto / error / interrupted 收束——读侧
+  // 投影派生、收束重拉补齐（直播期缺席）。取轮内首个带标注的步（纯正文首步可能不入链，
+  // 故扫全量步而非链步）；标注是词表单源的直出，前端不自建词表
+  const finishLabel = props.turn.steps
+    .find((s) => typeof s.assistant.finishLabel === 'string' && s.assistant.finishLabel)?.assistant.finishLabel;
   // 形态（段间统一以「·」连接——与思考行/工具卡同款构造）：
-  // 思考过程 · X 步 · 合并回复 N 条 · 用时 99h59m59s · 速率 12.3 t/s（各段按数据在场省略）
+  // 思考过程 · X 步 · 合并回复 N 条 · 步数预算耗尽 · 用时 99h59m59s · 速率 12.3 t/s（各段按数据在场省略）
   const parts = [`思考过程 · ${cnt} 步`];
   if (typeof mergedCount === 'number' && mergedCount > 1) parts.push(`合并回复 ${mergedCount} 条`);
+  if (finishLabel) parts.push(finishLabel);
   if (elapsed > 0) parts.push(`用时 ${fmtElapsed(elapsed)}`);
   if (apiMs > 0) parts.push(`速率 ${(apiCompletion / (apiMs / 1000)).toFixed(1)} t/s`);
   return parts.join(' · ');
@@ -342,6 +352,9 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
           @fork="finalMsg?.persistedMsgId ? emit('forkFromMessage', finalMsg.persistedMsgId) : undefined"
         />
       </div>
+      <!-- 非正常收束标注（cr-1618）：零步轮（起跑前拦截）无链栏可挂——标在气泡下方；
+           .turn-item 按左右对齐（flex-end / flex-start），标注随侧 -->
+      <div v-if="plainFinishLabel" class="turn-finish-note" :class="{ 'is-cont': continuation }">{{ plainFinishLabel }}</div>
     </template>
 
     <!-- ═══ 含折叠栏 ═══ -->
@@ -506,7 +519,10 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
 }
 /* 延续轮（前仅隔插播 event 的同 agent 轮）：不重复头像/名称，内容列对齐
    原块（头像 32 + 间距 10）——与上一段读作同一 run 的连续片段 */
-.turn-chain-row.is-cont, .turn-bubble.is-cont { padding-left: 42px; }
+.turn-chain-row.is-cont, .turn-bubble.is-cont, .turn-finish-note.is-cont { padding-left: 42px; }
+/* 非正常收束标注（cr-1618）：与链栏 header 同款小字弱色——只陈述收束事实，不用语义红
+   （红只留给阻断/错误；error 收束另有红条行） */
+.turn-finish-note { font-size: 12px; color: var(--text-2); padding: 0 2px; }
 .turn-chain-col {
   flex: 1;
   min-width: 0;

@@ -1,7 +1,7 @@
 # run 收束词表（run-finish-vocabulary）
 
 > 性质：规约——run 级收束词 `finish` 的全链唯一词表与读写规则（循环结果 / 账本行 / 收束帧 / 任务账 / 前端同拼写）。
-> 状态：现行 · cr-1616 2026-12-06 成文（词表统一批 1：废止 `stop` · `ok` 别名与三处折叠点）
+> 状态：现行 · cr-1616 2026-12-06 成文（批 1：废止 `stop` · `ok` 别名与三处折叠点）· cr-1618 2026-12-06 批 2（消费端：收束兜底 / 结束通知写明原因 / 读侧投影标注）
 > 读者：改 run 收束路径（循环、壳收束、账本、帧投影、任务账、前端收束态）的人；给新消费方加 `finish` 分支的人。
 
 ## 一、词表
@@ -27,6 +27,8 @@
 | 3 | **读侧不猜**：盘面词缺席 / 词外表落 `error`（不可当完成），不再归 `completed` | `runFinishOf`（ledger-core）、`finishOf`（wire-format）、`runFinishWordOf`（inbound-row） |
 | 4 | **写侧校验枚举**，词外拒写 fail-loud | `LedgerWriter.settle` / `runEnd`；票面结算（词外不落盘——落了即坏文件） |
 | 5 | **`finish` 专指 run 级**；模型单步为何停是另一个事实（`LoopStepRecord.finish`，改名 `stopReason` 归统一批 4） | — |
+| 6 | **标注是词的函数**（cr-1618）：人读标注取单源 `RUN_FINISH_LABEL`，消费端不各写一套——读侧投影的视图行标注、通道行结束通知与失败文案都从它出 | `ac-ledger-core` `RUN_FINISH_LABEL`；`ac-ledger/src/fold.ts` `finishMarksOf`；`ac-inbound-row` `dispatchCauseOf` |
+| 7 | **起跑前拦截的派活归属**（cr-1618）：veto 不发 run-started，派活条目绑不上 run；run-end 行带驱动信封 `envelopeId`，收束帧按它对 `dispatchEnvelopeId` 结构相等补绑——任意收束词同办（run-started 帧丢失的窗口同理受益），兜底后结算 / 回发 / 通知与常规路径同一条 | 壳 `settleRun` 落 `envelopeId`（独立键，不复用行级 `requestId`）→ 帧 `envelopeId` / `inboundRequestIds` → `ac-inbound-core` `bindUnstarted` ← `ac-inbound-row` `onFrame` |
 
 对拍用例：`packages/ac-host-rows/tests/run-finish-vocabulary.test.ts`（账本 ≡ 收束帧 ≡ 循环结果）、`packages/ac-inbound-row/tests/ticket-ledger.test.ts`（票面 ≡ 账本）。
 
@@ -39,7 +41,9 @@
 | 自然收束 | `finish === 'completed'`——唯一判据；终稿当回答、前端成功态、后台唤回都取它 | 前端 `feed-core.ts` `run/settled` 分支；`ac-goal` / `ac-bench` |
 | 派活结局 `outcome` | `completed` → `ok`；其余四词与未经 run 的结算（投递失败 / 配对超时 / 通道停用）→ `failed`；人撤回 → `cancelled` | `ac-ticket-core` `outcomeOf`（[superagent-architecture.md](../platform/superagent-architecture.md) §4.2 #4） |
 | 未闭合步的工具调用 | 非 `completed` 收束下，没有结果的工具调用一律记失败（未开始 / 结果未知） | 账本读侧 `fold-core.ts` / `session-chain.ts` |
-| 用户可见失败文案 | 非 `completed` 且无正文时给可读文案（含 `max-steps`） | `ac-inbound-row` `failureNoticeOf` |
+| 用户可见失败文案 | 非 `completed` 且无正文时给可读文案（含 `max-steps` / `veto`） | `ac-inbound-row` `failureNoticeOf` |
+| 判定者可见的结束通知 | 收束态按词写明（非 `completed` 不再按正文有无推「正常完成」——`max-steps` 的末步旁白非空）；任务账行给失败派活带原因括注（收束词标注 / 显式结算 `reason`），同轮其余已结算派活连同原因另起一行 | `ac-inbound-row` `requestDigest` / `ticketNoticeLines` / `notifyTicketSettled` / `roundRestLine` |
+| 历史视图标注 | 非 `completed` 的 run 在历史里有可读标注，刷新后仍在（标注落读侧投影——帧上标的会被收束重拉覆盖） | `ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`；前端 `TurnDisplayItem.vue` 链栏段 / 纯文本轮注 |
 
 ## 四、与代码的映射点
 
@@ -47,11 +51,12 @@
 |---|---|---|
 | 循环结果 | `packages/ac-agent-loop/src/contract.ts` `LoopFinish` | 产生五词 |
 | 壳收束 | `packages/ac-shell-conversation/src/service.ts`（`agentLoop.run` 之后） | 原样入账；`recentSettled` 同词 |
-| 账本写面 | `packages/ac-ledger/src/writer.ts` `settle` / `runEnd` | 枚举校验后落 run-end 行 |
+| 账本写面 | `packages/ac-ledger/src/writer.ts` `settle` / `runEnd` | 枚举校验后落 run-end 行；`settle` 带驱动信封 `envelopeId`（cr-1618） |
 | 账本读面 | `packages/ac-ledger-core/src/events-core.ts` `RunFinish` / `runFinishOf` | 类型与词集单源；v1 `journal-settled` 的 `ok` 只在 v1→v2 归一处映射 |
-| 收束帧 | `packages/ac-wire-format/src/ledger-projection.ts` `finishOf` | run-end 行 → `run/settled` 帧原样 |
-| 任务账 | `packages/ac-ticket-core/src/index.ts` `outcomeOf`；`packages/ac-inbound-row/src/service.ts` `runFinishWordOf` | 帧 / 账本行词 → 结局 |
-| 前端 | `packages/ac-client-ui-conversation/client/feed-core.ts` `run/settled` 分支 | 五词分支；终稿对 `completed` / `max-steps` / `veto` 照显示 |
+| 收束帧 | `packages/ac-wire-format/src/ledger-projection.ts` `finishOf` | run-end 行 → `run/settled` 帧原样（`envelopeId` / `inboundRequestIds` 直通） |
+| 读侧投影 | `packages/ac-ledger/src/fold.ts` `finishMarksOf`；`view.ts` `ViewRow.finish` / `finishLabel` | 非 completed 的 run 主投影行（终稿行 / 盲区行）带词与标注；completed 与在飞 run 不带 |
+| 任务账 | `packages/ac-ticket-core/src/index.ts` `outcomeOf`；`packages/ac-inbound-row/src/service.ts` `runFinishWordOf` / `dispatchCauseOf` | 帧 / 账本行词 → 结局；失败原因括注 |
+| 前端 | `packages/ac-client-ui-conversation/client/feed-core.ts` `run/settled` 分支；`Message/TurnDisplayItem.vue` | 五词分支；终稿对 `completed` / `max-steps` / `veto` 照显示；历史标注直出 `finishLabel`（不自建词表） |
 | 宿主对账 | `apps/host/boot.ts` poller `run-settled` | 壳 `recentSettled` 的词原样入帧 |
 
 ## 五、存量与迁移
@@ -72,4 +77,4 @@
 | harness 网关的 `stop` / `timeout` / `aborted` | 外部 CLI 回合的词，另一族 |
 | usage 审计行的 `finish` | 透传字段，无读方分支 |
 
-> 变更登记：cr-1616 2026-12-06 成文。
+> 变更登记：cr-1616 2026-12-06 成文；cr-1618 2026-12-06 批 2（规则 6 / 7、派生判断两行、映射点增读侧投影）。

@@ -10,6 +10,8 @@
 //   带 inboundRequestId + origin:'inbound'）→ 判定 run 起跑
 //   run-started 帧（宿主已观察）→ meta.inboundRequestId 命中 → 绑定 runId
 //   run/settled 帧 → (conversationId, runId) 精确命中 → outbound 回发 → completed
+//   （起跑前拦截 veto 不发 run-started：收束帧带驱动信封 id——run-end 行 envelopeId——
+//   按它补绑未绑的派活条目，两账当场结算；cr-1618）
 //
 // 宿主观察面 = ac-post-office stream-bridge 投影处的 post-office/frame-projected
 // 通知（cr-1403 P1.5 ② 铺底，cr-1404 消费）。
@@ -42,8 +44,8 @@ import { readWorkspaces, runEndOf } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
-import { ExternalLedgerWriter } from 'ac-ledger-core';
-import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
+import { ExternalLedgerWriter, RUN_FINISH_LABEL } from 'ac-ledger-core';
+import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
 /**
@@ -341,6 +343,27 @@ const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C
  */
 function runFinishWordOf(finish: string): RunFinish {
   return RUN_FINISH_WORDS.has(finish) ? (finish as RunFinish) : 'error';
+}
+
+/**
+ * 收束帧的驱动信封 id 集（cr-1618）：envelopeId = 驱动本 run 的信封，inboundRequestIds =
+ * 合并消费批的信封 id 集（run-end 行同键投影）。去重保序；非字符串 / 空串剔除。
+ */
+function envelopeIdsOf(frame: { envelopeId?: unknown; inboundRequestIds?: unknown }): string[] {
+  const ids = [frame.envelopeId, ...(Array.isArray(frame.inboundRequestIds) ? frame.inboundRequestIds : [])]
+    .filter((x): x is string => typeof x === 'string' && x !== '');
+  return [...new Set(ids)];
+}
+
+/**
+ * 派活失败原因的可读括注（cr-1618 结束通知写明原因）：显式结算的原因（投递失败 / 超时 /
+ * 通道停用）原样；run 收束词取词表标注单源（RUN_FINISH_LABEL——此前只拼收束词，判定者要
+ * 自己解 max-steps 一类词）。ok / 撤回 / 无原因 = 空串。
+ */
+function dispatchCauseOf(d: { outcome?: DispatchOutcome; finish?: RunFinish; reason?: string }): string {
+  if (d.outcome !== 'failed') return '';
+  if (d.reason !== undefined) return '（' + d.reason + '）';
+  return d.finish !== undefined ? '（' + RUN_FINISH_LABEL[d.finish] + '）' : '';
 }
 
 /**
@@ -1309,8 +1332,21 @@ export class InboundService extends Service {
       return;
     }
     if (frame.type === 'run/settled') {
-      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown; usage?: unknown };
+      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown; usage?: unknown; envelopeId?: unknown; inboundRequestIds?: unknown };
       if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
+      // 收束兜底（cr-1618）：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上 run，两账的
+      // (会话, runId) 索引都查不到，此前只能等配对超时（票面记「超时」、用户收超时告知）。收束帧
+      // 带驱动信封 id 时按它补绑未绑的待飞条目（结构命中，任意收束词同办——run-started 帧
+      // 丢失的窗口同理受益），此后结算 / 回发 / 通知与常规路径同一条。
+      const lateBound = this.table.bindUnstarted(a.conversationId, a.run, envelopeIdsOf(a));
+      for (const rec of lateBound) {
+        if (rec.ticketId !== undefined) this.ticketRunStarted(a.conversationId, a.run, { ticketId: rec.ticketId, inboundRequestId: rec.requestId });
+      }
+      if (lateBound.length > 0) {
+        this.persist();
+        this.ctx.logger.info('[inbound] 收束兜底：run 未经 run-started 帧即收束，按驱动信封补绑 '
+          + lateBound.map((r) => r.requestId).join('，') + ' → ' + a.run + '（' + a.finish + '）');
+      }
       // 任务账分流（cr-1599 B1 / cr-1600 B2）：(conversationId, runId) 索引命中才结算——两账
       // 各写各的；结算产物供下方结束通知带任务账（配对表未命中时它就是通知的路由依据）
       const ticketSettled = this.ticketRunSettled(a.conversationId, a.run, typeof a.finish === 'string' ? a.finish : '', usageOf(a.usage));
@@ -1356,7 +1392,7 @@ export class InboundService extends Service {
       if (!isJudge1491 && (out.digest === true || (mode1491 === 'always' && rec1491 !== undefined))) {
         // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态；
         // 任务账行随通知同信（§3.6 结束通知：ticketId + 结局——不另发第二封）
-        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined);
+        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined, runFinishWordOf(finish));
         return;
       }
       if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
@@ -1372,6 +1408,8 @@ export class InboundService extends Service {
     if (finish === 'error') return '处理这条消息时出错了。可以重发一次；若反复出现，请换一种说法或拆分需求。';
     if (finish === 'interrupted') return '任务被中断了（可能另一条消息触发了新的处理）。如需继续请重新说明需求。';
     if (finish === 'max-steps') return '任务步骤用尽仍未完成——需求可能过于复杂。建议拆成几个小问题分别提问。';
+    // cr-1618：起跑前拦截的终稿就是拦截说明（照发用户）；拦截器给了空文本时才有本兜底
+    if (finish === 'veto') return '任务在起跑前被拦截，没有开始处理。可以重发一次；若反复出现，请换一种说法。';
     return '任务没有正常完成。可以重发一次或换种说法。';
   }
 
@@ -1394,7 +1432,7 @@ export class InboundService extends Service {
    * 内存索引 digesting 记录在飞通知（reply 出向命中即收口；超时两级兜底
    * 见 sweepDigesting）。
    */
-  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled): Promise<void> {
+  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled, finish: RunFinish = 'completed'): Promise<void> {
     const rec = this.table.get(out.requestId);
     const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
     if (rt === undefined || this.po === undefined) {
@@ -1411,7 +1449,10 @@ export class InboundService extends Service {
     const ticketLines = this.ticketNoticeLines(ticket);
     const alwaysText = [
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
-      '- 收束态：' + (out.text.trim() !== '' ? '正常完成' : '无正文（见收束说明）') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
+      // 收束态（cr-1618）：按收束词写明——max-steps 的末步旁白非空，按正文有无推「正常完成」
+      // 会把步数耗尽读成完成；标注取词表单源（RUN_FINISH_LABEL）
+      '- 收束态：' + (finish === 'completed' ? '正常完成' : RUN_FINISH_LABEL[finish])
+        + (out.text.trim() === '' ? '（无正文）' : '') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
       ...ticketLines,
       '请用 read_conversation 读取该会话（缺省读最新页即可），然后 reply 回用户：',
       '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
@@ -2522,20 +2563,33 @@ export class InboundService extends Service {
     if (hit) this.persistTickets();
   }
 
-  /** 结束通知的任务账行（§3.6：ticketId + 本派活结局 + 票面；recoverable 点明续投路径） */
+  /**
+   * 结束通知的任务账行（§3.6：ticketId + 本派活结局 + 票面；recoverable 点明续投路径）。
+   * cr-1618：失败写明原因——本派活的括注取 dispatchCauseOf（收束词标注 / 显式结算原因），
+   * 同轮其余已结算派活另起一行（扇出多派时判定者据整票决定续投还是汇报——此前只拼本派活
+   * 的收束词，同轮超时 / 投递失败的派活进不了文案）。
+   */
   private ticketNoticeLines(settled: DispatchSettled | undefined): string[] {
     if (settled === undefined) return [];
-    const round = this.tickets?.get(settled.ticketId)?.round;
-    const head = '- 任务账：票 ' + settled.ticketId + ' · 本派活 ' + settled.outcome
-      + (settled.finish !== undefined ? '（' + settled.finish + '）' : '') + ' → 票面 ' + settled.status
-      + (round !== undefined ? '（第 ' + round + ' 轮）' : '');
+    const ticket = this.tickets?.get(settled.ticketId);
+    const round = ticket?.round;
+    const head = '- 任务账：票 ' + settled.ticketId + ' · 本派活 ' + settled.outcome + dispatchCauseOf(settled)
+      + ' → 票面 ' + settled.status + (round !== undefined ? '（第 ' + round + ' 轮）' : '');
+    const rest = ticket !== undefined ? this.roundRestLine(ticket, settled.requestId) : [];
     if (settled.status === 'recoverable') {
-      return [head + '——本轮有失败：可 dispatch 带 ticket=' + settled.ticketId + ' 续投（同票开新轮），或 reply 告知用户失败原因与下一步'];
+      return [head + '——本轮有失败：可 dispatch 带 ticket=' + settled.ticketId + ' 续投（同票开新轮），或 reply 告知用户失败原因与下一步', ...rest];
     }
     if (settled.status === 'done') {
-      return [head + '——任务完成；用户若要补充 / 重做，dispatch 带 ticket=' + settled.ticketId + '（同票续投，不铸新）'];
+      return [head + '——任务完成；用户若要补充 / 重做，dispatch 带 ticket=' + settled.ticketId + '（同票续投，不铸新）', ...rest];
     }
-    return [head + '——同票另有在飞派活，任务尚未结束'];
+    return [head + '——同票另有在飞派活，任务尚未结束', ...rest];
+  }
+
+  /** 本轮其余已结算派活的结局与原因行（cr-1618 结束通知写明整票；无 = 空数组） */
+  private roundRestLine(ticket: Ticket, exceptRequestId: string): string[] {
+    const rest = ticket.dispatches.filter((d) => d.round === ticket.round && d.requestId !== exceptRequestId && d.outcome !== undefined);
+    if (rest.length === 0) return [];
+    return ['- 本轮其余派活：' + rest.map((d) => '会话 ' + d.conversationId + ' · ' + d.outcome + dispatchCauseOf(d)).join('；')];
   }
 
   /**
@@ -2562,9 +2616,11 @@ export class InboundService extends Service {
     const lines = [
       '【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 ' + settled.ticketId,
       '- 任务：' + ticket.decision,
-      '- 结局：会话 ' + (dispatch?.conversationId ?? '(未知)') + ' · ' + settled.outcome
-        + (settled.finish !== undefined ? '（' + settled.finish + '）' : '') + ' → 票面 ' + settled.status + '（第 ' + ticket.round + ' 轮）',
-      '- 终稿：' + (text.trim() !== '' ? '用 read_conversation 读该会话最新页' : '无正文（见收束词）'),
+      // cr-1618：失败原因写明（收束词标注 / 显式结算原因）+ 同轮其余派活结局
+      '- 结局：会话 ' + (dispatch?.conversationId ?? '(未知)') + ' · ' + settled.outcome + dispatchCauseOf(settled)
+        + ' → 票面 ' + settled.status + '（第 ' + ticket.round + ' 轮）',
+      ...this.roundRestLine(ticket, settled.requestId),
+      '- 终稿：' + (text.trim() !== '' ? '用 read_conversation 读该会话最新页' : '无正文（见收束说明）'),
       '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需续投 → dispatch 带 ticket='
         + settled.ticketId + '；需告知用户 → reply',
     ];
@@ -2736,8 +2792,7 @@ export class InboundService extends Service {
       '【任务重试】运营者请求重试任务 ' + ticket.ticketId + '（' + ticket.status + '，第 ' + ticket.round + ' 轮已收束）',
       '- 任务：' + ticket.decision,
       '- 上轮结局：' + ticket.dispatches.filter((d) => d.round === ticket.round)
-        .map((d) => '会话 ' + d.conversationId + ' · ' + (d.outcome ?? 'in-flight')
-          + (d.reason !== undefined ? '（' + d.reason + '）' : d.finish !== undefined ? '（' + d.finish + '）' : ''))
+        .map((d) => '会话 ' + d.conversationId + ' · ' + (d.outcome ?? 'in-flight') + dispatchCauseOf(d))
         .join('；'),
       '请判定并处理（本 run 已锚定原入站来源，dispatch / reply 可用）：',
       '- 可续投 → dispatch（continue 回原会话，或 new），正文说明这是重试',

@@ -22,6 +22,7 @@ export {
   type SessionFold,
 } from 'ac-ledger-core/src/fold-core.ts';
 import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
+import { RUN_FINISH_LABEL, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 // foldStepsOf 依赖注入卡（core reader-core）——壳内继续可用
 import { injectSubcallCards } from 'ac-ledger-core/src/reader-core.ts';
 
@@ -297,6 +298,15 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     const ids = fold.runs.get(run)?.end?.inboundRequestIds;
     return ids !== undefined && ids.length > 1 ? ids.length : undefined;
   };
+  // cr-1618：非 completed 收束标注——run-end 行 finish 派生到 run 的主投影行（终稿行 /
+  // 盲区行）。标注落在读侧投影而非帧处理：收束后视图以账本重拉为准，帧上标的会被重拉
+  // 覆盖（刷新即丢）。completed 与在飞 run 不标；标注取词表单源 RUN_FINISH_LABEL。
+  const finishMarksOf = (run: string): { finish: RunFinish; finishLabel: string } | undefined => {
+    const end = fold.runs.get(run)?.end;
+    return end !== undefined && end.finish !== 'completed'
+      ? { finish: end.finish, finishLabel: RUN_FINISH_LABEL[end.finish] }
+      : undefined;
+  };
   const replay = foldUserReplay(fold);
   // 注入卡归口（run 键）
   const injectRowsOf = new Map<string, ViewRow[]>();
@@ -373,6 +383,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   }
   for (const r of replay) {
     const projected = r.role === 'peer' && r.run !== undefined ? stepsFor(r.agentId, r.run) : null;
+    const finishMarks = r.run !== undefined ? finishMarksOf(r.run) : undefined;
     if (r.run !== undefined) {
       viewerRuns.add(r.run);
       all.push(...(injectRowsOf.get(r.run) ?? []));
@@ -395,6 +406,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       // 读侧投影到终稿行；前端链栏标注（排队行按 sentAt 落在轮前，因果
       // 视觉关系由此补回）
       ...(r.run !== undefined && mergedCountOf(r.run) !== undefined ? { mergedCount: mergedCountOf(r.run) } : {}),
+      // cr-1618：非正常收束标注（max-steps / veto / error / interrupted）
+      ...(finishMarks ?? {}),
       ...(r.seq !== undefined ? { seq: r.seq } : {}),
       // cr-1588：送达时刻透传（排序键；排队行的发言时刻早于落账时刻）
       ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}),
@@ -461,6 +474,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       steps: p.steps,
       ...(p.partial ? { partial: true } : {}),
       ...(lastTs > 0 ? { timestamp: lastTs } : {}),
+      ...(finishMarksOf(run) ?? {}), // cr-1618：终稿行缺席（空正文）时标注随盲区行
     });
   }
   // 尾段行族（cr-1132 时间全序契约）：error 红条 / 直落 context / 机制

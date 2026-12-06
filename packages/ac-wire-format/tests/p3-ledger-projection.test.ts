@@ -93,6 +93,14 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     }
   });
 
+  it('run/settled 带驱动信封 id（cr-1618）：run-end 行 envelopeId / inboundRequestIds 直通——入向通道收束兜底匹配键；行上缺席即帧上不带键', () => {
+    const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'veto', envelopeId: 'env-1', inboundRequestIds: ['env-1', 'env-2'], timestamp: 1, seq: 20 }]);
+    expect(f[0]!.args[0]).toMatchObject({ finish: 'veto', envelopeId: 'env-1', inboundRequestIds: ['env-1', 'env-2'] });
+    const bare = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1, seq: 21 }]);
+    expect(bare[0]!.args[0]).not.toHaveProperty('envelopeId');
+    expect(bare[0]!.args[0]).not.toHaveProperty('inboundRequestIds');
+  });
+
   it('step/journaled：rows 原样直通 + 步末计量挂末行（聚合归前端）', () => {
     const rows = [
       { type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 900, timestamp: 1, seq: 1 },

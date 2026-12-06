@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { RunFinish } from 'ac-ledger-core';
 import { assembleSessionView, historyView } from '../src/view.ts';
 import { foldLlmReplay, foldSession } from '../src/fold.ts';
 import { LedgerWriter, sessionDir } from '../src/writer.ts';
@@ -156,6 +157,39 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
     expect(out.find((r) => r.role === 'assistant' && r.content === '答')!.mergedCount).toBeUndefined();
     const raw = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8');
     expect(raw).not.toContain('inboundRequestIds');
+  });
+});
+
+// cr-1618：非 completed 收束标注——run-end 行 finish 派生到 run 主投影行的 finish / finishLabel。
+// 标注落读侧投影而非帧处理：收束后视图以账本重拉为准，帧上标的会被重拉覆盖。
+describe('cr-1618 非正常收束标注（读侧投影派生）', () => {
+  const writer = (conv: string) => new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+
+  it('max-steps / veto / error：终稿行带 finish + 词表标注；completed 行不带（常态不标）', async () => {
+    const w = writer('finish-marks');
+    const cases: Array<[RunFinish, string, string]> = [['max-steps', '步数预算耗尽', '末步旁白'], ['veto', '起跑前被拦截', '拦截说明'], ['error', '运行出错', '出错了']];
+    for (const [i, [finish, label, text]] of cases.entries()) {
+      await w.deliver({ role: 'agent', content: '问' + i, agent_id: 'user', requestId: 'q' + i, uuid: 'finish-marks' });
+      await w.settle({ role: 'agent', content: text, agent_id: 'alpha', requestId: 'reply-q' + i, uuid: 'finish-marks', run: 'run-q' + i }, 'run-q' + i, finish);
+    }
+    await w.deliver({ role: 'agent', content: '再问', agent_id: 'user', requestId: 'qc', uuid: 'finish-marks' });
+    await w.settle({ role: 'agent', content: '正常答', agent_id: 'alpha', requestId: 'reply-qc', uuid: 'finish-marks', run: 'run-qc' }, 'run-qc', 'completed');
+    const out = assembleSessionView(ROOT, 'finish-marks');
+    for (const [finish, label, text] of cases) {
+      expect(out.find((r) => r.content === text)).toMatchObject({ finish, finishLabel: label });
+    }
+    const ok = out.find((r) => r.content === '正常答')!;
+    expect(ok.finish).toBeUndefined();
+    expect(ok.finishLabel).toBeUndefined();
+  });
+
+  it('空正文的非 completed 收束：终稿行被终稿层剔除——标注随盲区 steps 行（interrupted）', async () => {
+    const w = writer('finish-blind');
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: 'finish-blind' });
+    await w.appendEvents([{ type: 'step/content', run: 'run-q1', step: 0, text: '半途', timestamp: 1 }]);
+    await w.settle({ role: 'agent', content: '', agent_id: 'alpha', requestId: 'reply-q1', uuid: 'finish-blind', run: 'run-q1' }, 'run-q1', 'interrupted');
+    const out = assembleSessionView(ROOT, 'finish-blind');
+    expect(out.find((r) => r.run === 'run-q1' && Array.isArray(r.steps))).toMatchObject({ role: 'assistant', finish: 'interrupted', finishLabel: '被中断' });
   });
 });
 

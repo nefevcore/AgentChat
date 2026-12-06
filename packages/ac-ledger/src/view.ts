@@ -69,6 +69,14 @@ export interface ViewRow {
   /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并
    *  消费下一次 run 消费 N 条排队信；仅 N≥2 投影）。读侧派生，不另落盘。 */
   mergedCount?: number;
+  /**
+   * run 收束词（cr-1618 读侧派生，不落盘）：仅非 completed 的 run 的主投影行携带
+   * （终稿行 / 盲区行）——历史视图据此标注「这一轮不是正常收束」。completed 与在飞
+   * run 缺席（常态不标）。词表单源 ac-ledger-core RunFinish。
+   */
+  finish?: import('ac-ledger-core/src/events-core.ts').RunFinish;
+  /** 收束词的人读标注（RUN_FINISH_LABEL 单源——前端链栏直出，不自建词表） */
+  finishLabel?: string;
   /** 投递方式（cr-1565：事件信封 context/error 行透传——前端渲染归位判据：
    *  分隔行 ⟺ 事件行且 delivery≠silent；旧行缺席 = queue 语义） */
   delivery?: 'steer' | 'queue' | 'silent';

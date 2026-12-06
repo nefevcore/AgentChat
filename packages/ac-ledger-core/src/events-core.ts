@@ -51,6 +51,18 @@ export function runFinishOf(v: unknown): RunFinish {
   return isRunFinish(v) ? v : 'error';
 }
 
+/**
+ * 收束词的人读标注（cr-1618 消费端同源）：读侧投影的视图行标注、入向通道的结束通知
+ * 与失败文案都取本表——词是事实，标注只是它的展示，消费端不各写一套（两处各写迟早走散）。
+ */
+export const RUN_FINISH_LABEL: Readonly<Record<RunFinish, string>> = {
+  completed: '自然收束',
+  'max-steps': '步数预算耗尽',
+  veto: '起跑前被拦截',
+  error: '运行出错',
+  interrupted: '被中断',
+};
+
 /** 发言行（终稿 / 入站 / 通知——v2 type='message'；v1 role 判别行同构） */
 export interface SpeechEvent {
   kind: 'speech';
@@ -167,6 +179,16 @@ export interface RunEndEvent {
   /** 合并消费（cr-1543）一次 run 消费的排队信 id 集（cr-1544 落盘——读侧
    *  投影给终稿行：前端链栏「合并回复 N 条」标注） */
   inboundRequestIds?: string[];
+  /**
+   * 驱动本 run 的信封 requestId（cr-1618）：run 由哪封信触发。入向通道收束兜底匹配的
+   * 结构键——起跑前拦截（veto）不发 run-started 帧，派活条目绑不上 run，收束帧带本键
+   * 即按它命中。机制 run 与 cr-1618 前的存量行缺席。
+   *
+   * 键名不复用行级 `requestId`：那个键在发言/上下文行上的语义是「本行即该信封的投递」
+   * （幂等键——按它定位/删除消息行的读方不少），run-end 行是 run 事实不是投递，同键
+   * 会让「按 requestId 删一行」连带删掉 run-end（run 变未闭合）。
+   */
+  envelopeId?: string;
   /** 收束时刻（epoch ms） */
   timestamp: number;
   seq?: number;
@@ -277,7 +299,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

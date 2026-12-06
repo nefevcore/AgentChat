@@ -188,7 +188,7 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
       ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ conversationId: out.conversationId, run: 'run-w', text: '周报好了', finish: 'completed' }] } } });
       await waitFor(() => dispatched.length > 2);
       expect(dispatched[2]!.text).toContain('【结束通知】');
-      expect(dispatched[2]!.text).toContain('任务账：票 ' + out.ticketId + ' · 本派活 ok（completed） → 票面 done（第 1 轮）');
+      expect(dispatched[2]!.text).toContain('任务账：票 ' + out.ticketId + ' · 本派活 ok → 票面 done（第 1 轮）');
       expect(dispatched[2]!.uuid).toBe(svc.status()[0]!.receptionConversationId);
       const tickets = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'inbound-tickets.json'), 'utf8')) as Array<{
         ticketId: string; status: string; decision: string; dispatches: Array<{ requestId: string; runId?: string; outcome?: string; finish?: string }>;

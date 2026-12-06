@@ -270,6 +270,8 @@ export class LedgerWriter {
    * + run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
    * prune（步级事实已在事件流，run-end 即唯一收束信号）。
    * meter（cr-538）：run 级用量聚合随 run-end 落账。
+   * envelopeId（cr-1618）：驱动本 run 的信封 id——随 run-end 行落盘（收束兜底匹配键；
+   * 独立键名，不复用行级 requestId——那是投递行的幂等键，见 RunEndEvent.envelopeId）。
    */
   async settle(
     finalRow: LedgerDeliverRow,
@@ -279,6 +281,7 @@ export class LedgerWriter {
     errorMessage?: string,
     origin?: string,
     inboundRequestIds?: string[],
+    envelopeId?: string,
   ): Promise<void> {
     // v2 收束（cr-974）：终稿 message 行 +（error 时 context/error 行）+
     // run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
@@ -337,6 +340,9 @@ export class LedgerWriter {
         // 投影给终稿行（前端链栏「合并回复 N 条」标注：排队行按 sentAt 落在
         // 轮前，回复与所答条目的因果视觉关系由此补回）
         ...(inboundRequestIds !== undefined && inboundRequestIds.length > 1 ? { inboundRequestIds } : {}),
+        // cr-1618：驱动信封 id 持久锚——收束帧投影带出，入向通道据此兜底命中
+        // 未绑 run 的派活条目（起跑前拦截 veto 不发 run-started 帧）
+        ...(envelopeId !== undefined ? { envelopeId } : {}),
         timestamp: Date.now(),
         seq: this.allocSeq(),
       };

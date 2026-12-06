@@ -813,6 +813,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       await b.conv.receiveEnvelope(msg(UUID, 'f4', '被拦截一问'), { fresh: true });
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f4', finish: 'veto' }));
+      // cr-1618：驱动信封 id 随 run-end 落账——veto 无 run-started 帧，入向通道收束
+      // 兜底补绑派活条目全靠它（收束帧带 envelopeId）
+      expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f4', envelopeId: 'f4' }));
     } finally {
       await dispose(b.fibers);
     }

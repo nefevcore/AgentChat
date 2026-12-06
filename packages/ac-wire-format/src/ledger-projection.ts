@@ -114,6 +114,11 @@ function runSettledFrame(meta: ProjectionMeta, rows: Array<Record<string, unknow
       ...(end.usage !== undefined ? { usage: end.usage } : {}),
       ...(str(end.model) !== undefined ? { model: str(end.model) } : {}),
       ...(num(end.runMs) !== undefined ? { runMs: num(end.runMs) } : {}),
+      // 驱动信封 id 直通（cr-1618）：envelopeId = 驱动本 run 的信封；inboundRequestIds =
+      // 合并消费批的信封 id 集（N≥2 落键）。入向通道收束兜底匹配键——起跑前拦截
+      //（veto）不发 run-started 帧，派活条目未绑 run，收束帧按它结构命中
+      ...(str(end.envelopeId) !== undefined ? { envelopeId: str(end.envelopeId) } : {}),
+      ...(Array.isArray(end.inboundRequestIds) ? { inboundRequestIds: end.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}),
       ...(num(end.timestamp) !== undefined ? { ts: num(end.timestamp) } : {}),
     }],
   };

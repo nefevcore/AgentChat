@@ -113,4 +113,21 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
       expect(rows.filter((r) => r.type === 'run-end')).toHaveLength(words.length);
     } finally { await h.stop(); }
   });
+
+  it('驱动信封 id 随 run-end 落账（cr-1618）：独立键 envelopeId（不复用行级 requestId）；缺席不落键；读侧事件带出', async () => {
+    const h = await bootLedger(ROOT, 'p3f');
+    try {
+      const ledger = h.ctx.ledger as unknown as {
+        settleRun(u: string, p: string[], k: string, row: unknown, runId: string, finish: string, err?: string, origin?: string, inboundRequestIds?: string[], envelopeId?: string): Promise<void>;
+      };
+      await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '拦截说明', agent_id: 'p3f', requestId: 'reply-q1' }, 'run-e1', 'veto', undefined, 'viewer', undefined, 'env-1');
+      await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '答', agent_id: 'p3f', requestId: 'reply-q2' }, 'run-e2', 'completed');
+      const ends = h.got.flatMap((p) => p.rows).filter((r) => r.type === 'run-end');
+      expect(ends.map((r) => [r.run, r.envelopeId, r.requestId])).toEqual([['run-e1', 'env-1', undefined], ['run-e2', undefined, undefined]]);
+      const { readDomainFacts } = await import('../src/events-v2.ts');
+      const facts = readDomainFacts(sessionDir(ROOT, 'p3f', uuid), 'p3f');
+      expect(facts.runs.get('run-e1')?.end).toMatchObject({ finish: 'veto', envelopeId: 'env-1' });
+      expect(facts.runs.get('run-e2')?.end?.envelopeId).toBeUndefined();
+    } finally { await h.stop(); }
+  });
 });

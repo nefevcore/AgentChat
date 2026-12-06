@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -160,6 +160,17 @@
 | 作者类型映射到强度（机器作者 → inferred → observed） | `mapping.ts` `authorOfEvent`：缺省 / `actor.type==='bot'` → `'bot'`（行侧强度 Gate → `observeInbound`）；`'human'` 照常判定 | B7 集成用例（人 → 判定投递；bot → observed、零配对） |
 | 行本体零改动（挂适配器即可） | 只经 `InboundRowOptions.adapterFactories` 注入（既有挂载点）；`ac-inbound-row` 源码零改动（仅 devDependency + 集成测试） | 集成用例用真适配器 + 真 `InboundService` |
 
+## 六之八、收束词表批 2：消费端（cr-1618）
+
+词表与规则见 [run-finish-vocabulary.md](../session/run-finish-vocabulary.md)（规则 6 / 7）。
+
+| 要求 | 落点 | 测试 |
+|---|---|---|
+| veto 收束匹配到票：起跑前拦截不发 run-started，派活条目绑不上 run——收束帧带驱动信封 id 时补绑，两账当场结算（此前等配对超时、票面记「超时」） | 壳 `settleRun` 落 run-end 行 `envelopeId`（`ac-ledger/src/writer.ts`，独立键不复用行级 `requestId`）→ `ac-wire-format` `run/settled` 帧直通 `envelopeId` / `inboundRequestIds` → `ac-inbound-core` `PairingTable.bindUnstarted`（`dispatchEnvelopeId` 结构相等 + 会话一致 + 未绑待飞；守卫同 `bindRun`）← `service.ts` `onFrame` 收束帧首段（补绑后照常 `ticketRunStarted` → `ticketRunSettled` → `settleRun`） | `ticket-ledger.test.ts`「收束词表批 2（cr-1618）」4 用例；`ac-inbound-core` `bindUnstarted` 2 用例；`ac-ledger` `p3-event-appended` / `ac-wire-format` `p3-ledger-projection` / `ac-shell-conversation` `service.test` 的 envelopeId 落账与投影 |
+| 结束通知写明失败原因 | `dispatchCauseOf`（显式结算 `reason` 原样 / 收束词取 `RUN_FINISH_LABEL`）；`requestDigest` 收束态按词写明；`ticketNoticeLines` / `notifyTicketSettled` 带原因括注 + `roundRestLine`（同轮其余已结算派活连同原因）；`ticketRetry` 同源；`DispatchSettled.reason` 随结算产物带出 | 同上「结束通知写明原因…」「veto 收束兜底（always 档）」+ 既有通知用例断言对齐；`ticket-core.test.ts` settle 带 reason |
+| 非 completed 的历史投影标注 | `ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`（终稿行 / 盲区行）；前端 `historyApi.ts` → `feed.ts` → `TurnDisplayItem.vue`（链栏段 / 纯文本轮注） | `ac-ledger/tests/view.test.ts`「cr-1618 非正常收束标注」；`ac-client-ui-conversation/tests/turn-keyed-grouping.test.ts`「finishLabel 透传链」 |
+
+> 边界（如实记录）：兜底只覆盖派活条目（配对条目记 `dispatchEnvelopeId`）；判定投递的配对条目不记信封 id，其 run 被拦截仍走判定超时告知。宿主重启窗口内的 veto 收束帧不重放（对账回读只补已绑 run 的派活）。
 
 ## 七、未落地面（如实记录）
 
@@ -188,5 +199,6 @@
 | cr-1408 | §5.1 低权校验 |
 | cr-1425 | **§8 settings 分层开关**（全局总开关 + Agent 接受开关） |
 | cr-1409 | 审批卡答复形态修复 |
+| cr-1618 | **veto 收束兜底补绑派活条目**（run-end 行带驱动信封 id）· 结束通知写明失败原因 · veto 无正文失败文案 |
 
 以上均在 `packages/ac-inbound-row/tests/`（72 用例）与 `ac-inbound-core/tests/`（35 用例）有回归锁。

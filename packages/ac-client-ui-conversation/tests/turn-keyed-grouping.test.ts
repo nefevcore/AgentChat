@@ -247,6 +247,19 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(turns[0]!.steps[0]!.assistant.mergedCount).toBe(2);
   });
 
+  // cr-1618：非正常收束标注透传链（读侧投影 finish / finishLabel → 历史首步 → 轮步；
+  // 零步终稿行〔起跑前拦截〕直接挂行）。标注是词表单源的直出，前端不自建词表。
+  it('finishLabel 透传链（cr-1618）：首步挂载 → historyRowToChatMessage → buildTurns steps；无步终稿行直接挂', () => {
+    const rows = toHistoryMessages([{ role: 'assistant', content: '', agent_id: 'a', run: 'run-x', turnId: 'run-x', finish: 'max-steps', finishLabel: '步数预算耗尽', message_id: 'f', timestamp: T0, steps: [{ content: '答', stepId: 'run-x:0', ts: T0 }, { content: '', stepId: 'run-x:1', ts: T0 + 1 }] }] as never, 'a~user');
+    expect(rows[0]).toMatchObject({ finish: 'max-steps', finishLabel: '步数预算耗尽' }); // 首步
+    expect(rows[1]?.finishLabel).toBeUndefined(); // 非首步不挂
+    const cm = historyRowToChatMessage({ role: 'agent', content: '答', agent_id: 'a', runId: 'run-x', turnId: 'run-x', finish: 'max-steps', finishLabel: '步数预算耗尽', message_id: 'f', timestamp: T0 });
+    expect(cm).toMatchObject({ finish: 'max-steps', finishLabel: '步数预算耗尽' });
+    expect(buildTurns([cm], false)[0]!.steps[0]!.assistant.finishLabel).toBe('步数预算耗尽');
+    const [plain] = toHistoryMessages([{ role: 'assistant', content: '拦截说明', agent_id: 'a', run: 'run-v', turnId: 'run-v', finish: 'veto', finishLabel: '起跑前被拦截', message_id: 'fv', timestamp: T0 }] as never, 'a~user');
+    expect(plain).toMatchObject({ content: '拦截说明', finish: 'veto', finishLabel: '起跑前被拦截' });
+  });
+
   // cr-1588：排队信（run 在途时发出、消费点落账）的发送时刻早于落账时刻——
   // 展示排序键 = deliveredAt ?? timestamp，否则它会插到在途 run 的终稿之前
   // （展示序 ≠ 落账序）。

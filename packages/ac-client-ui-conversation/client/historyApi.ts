@@ -64,6 +64,14 @@ export interface PSessionRecord {
   /** 合并回复计数（cr-1544：run-end 行 inboundRequestIds 长度——cr-1543 合并消费
    *  下一次 run 消费 N 条排队信；仅 N≥2 投影）。历史链栏「合并回复 N 条」源。 */
   mergedCount?: number;
+  /**
+   * run 收束词与可读标注（cr-1618 读侧投影派生——服务端 ViewRow.finish / finishLabel；
+   * 仅非 completed 的 run 的主投影行在场）。历史「非正常收束」段的数据源：链栏取首步、
+   * 纯文本轮取 final 行；标注是词表单源（RUN_FINISH_LABEL）的直出，前端不自建词表。
+   * completed / 在飞 / 存量行缺席。
+   */
+  finish?: string;
+  finishLabel?: string;
   /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（服务端
    *  fold 透传——白名单模式会话的行身份观察面；存量行缺席） */
   delivered?: boolean | 'final';
@@ -228,6 +236,8 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
             // 合并回复计数（cr-1544）：挂首步——链栏标注源（直播期缺席，
             // 收束重拉补齐；流式轮无标注是设计内）
             ...(r.mergedCount !== undefined && i === 0 ? { mergedCount: r.mergedCount } : {}),
+            // 非正常收束标注（cr-1618）：挂首步——链栏段源（直播期缺席，收束重拉补齐）
+            ...(r.finishLabel !== undefined && i === 0 ? { finish: r.finish, finishLabel: r.finishLabel } : {}),
             ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
             agent_id: agentId,
             // 真实收束行 id（服务端锚点）+ 合成 sid（渲染 key 去重——
@@ -275,6 +285,8 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
         ...(r.turnId !== undefined ? { turnId: r.turnId } : {}),
         // 合并回复计数透传（cr-1544）
         ...(r.mergedCount !== undefined ? { mergedCount: r.mergedCount } : {}),
+        // 非正常收束标注透传（cr-1618——无步终稿行：起跑前拦截 veto 的零步形态走此分支）
+        ...(r.finishLabel !== undefined ? { finish: r.finish, finishLabel: r.finishLabel } : {}),
         // 投递标记透传（cr-1332 终稿观察面）
         ...(r.delivered !== undefined ? { delivered: r.delivered } : {}),
         // reasoning 单份存储读侧投影：行级缺场（新数据）从 steps[].reasoning

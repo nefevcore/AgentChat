@@ -1,7 +1,7 @@
 # run 收束词表统一交接（run-finish-vocabulary-handoff）
 
 > 性质：交接——run 收束词表统一（批 1 已收口）的现场快照：词表与落点、存量迁移结果、未竟批次与接力入口。本档是起点索引，不是二次事实源。
-> 状态：现行 · cr-1616 2026-12-06 · 主档 [run-finish-vocabulary.md](run-finish-vocabulary.md)（词表 + 规则 + 映射点）。**批 1 已实施并提交（c2cfb1ce / 27c566f0 / 74ade317，未 push）；批 2 / 批 4 未开工，见 §三。**
+> 状态：现行 · cr-1616 / cr-1618 2026-12-06 · 主档 [run-finish-vocabulary.md](run-finish-vocabulary.md)（词表 + 规则 + 映射点）。cr-1618 2026-12-06 批 2（消费端）落地。**批 1 已实施并提交（c2cfb1ce / 27c566f0 / 74ade317，未 push）；批 2 已实施（cr-1618，§三 #1–#3 ☑）；批 4 未开工，见 §三。**
 > 读者：接手后续批次的会话（开工前通读本文 + 主档；动某一批前再读对应落点）。
 
 ## 一、批 1 落成面
@@ -37,9 +37,9 @@
 
 | # | 项 | 现状与落点 | 前置 |
 |---|---|---|---|
-| 1 | **批 2 · 非 completed 的历史投影标注** | 帧处理里标会被收束重拉覆盖——标注应落在读侧投影（账本 → 视图行），前端再呈现「步数预算耗尽」「起跑前被拦截」一类可读词 | 批 1 |
-| 2 | **批 2 · 结束通知写明失败原因** | `ticketNoticeLines` / `notifyTicketSettled`（`ac-inbound-row/src/service.ts`）目前只拼收束词括注，`reason`（投递失败 / 超时 / 通道停用）未进文案 | 批 1 |
-| 3 | **批 2 · veto 收束匹配到票** | 起跑前拦截不发 run-started，票面 run 索引按（会话， runId）建，收束帧查不到——派活要等配对超时（缺省 30 分钟，`config.ts` `pendingTimeoutMs`）才由 `sweepExpired` 记 failed，原因成「超时」且用户收到超时告知。方向：run-end 行带驱动它的 requestId（writer 已有 `inboundRequestIds` 先例），投影到帧做兜底匹配 | 批 1 |
+| 1 | ☑ **批 2 · 非 completed 的历史投影标注**（cr-1618） | 已落成：`ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`（终稿行 / 盲区行）；前端链栏段 + 纯文本轮注直出标注 | — |
+| 2 | ☑ **批 2 · 结束通知写明失败原因**（cr-1618） | 已落成：`dispatchCauseOf`（收束词标注 / 显式结算 reason）+ 收束态按词写明 + `roundRestLine`（同轮其余派活连同原因）；标注单源 `RUN_FINISH_LABEL` | — |
+| 3 | ☑ **批 2 · veto 收束匹配到票**（cr-1618） | 已落成：run-end 行带驱动信封 `envelopeId`（独立键——复用行级 `requestId` 会撞 `deleteConversationRow` 的按键删行）→ 收束帧直通 → `PairingTable.bindUnstarted` 结构补绑 → 两账当场结算。边界：只覆盖派活条目；重启窗口内的 veto 收束帧不重放 | — |
 | 4 | **批 4 · 步级 `finish` 改名 `stopReason`** | 步级词（`stop` / `length` / `tool_calls`…）现仍叫 `finish`（`LoopStepRecord.finish`、`ac-llm/src/contract.ts` 两处 `finish?: string`）；流 `end` 帧（`ac-envelope-core/src/stream.ts`）仍是 `ok / interrupted / error`。纯改名，面宽（各模型适配器），可缓 | 批 1 |
 | 5 | `interruptReason` 入账本行 | 循环产出了 `interruptReason`，壳收束没带进账本行；带进去之后才能区分「人停」与「停机」，届时再议前者是否记 `cancelled`（现 `interrupted` 记 failed） | 可并入批 4 |
 | 6 | 相邻撞名 | 配对条目状态 `completed` 意为「被合并」（`ac-inbound-core/src/index.ts` `PairingStatus`），建议改 `merged`；harness 网关的 `stop / timeout / aborted` 是外部 CLI 回合的词，另一族，不动 | 独立 |

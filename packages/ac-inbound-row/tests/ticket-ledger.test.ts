@@ -513,7 +513,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       expect(env.text).toContain('【任务重试】');
       expect(env.text).toContain('tk-1');
       expect(env.text).toContain('整理周报');
-      expect(env.text).toContain('conv-a · failed（interrupted）');
+      expect(env.text).toContain('conv-a · failed（被中断）'); // cr-1618：收束词按词表标注写明
       expect(env.payload.meta.inboundRequestId).toBe('qd-1'); // dispatch / reply 按它取入站来源
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before); // 账面零写入
 
@@ -826,7 +826,8 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(notice.uuid).toBe(h.svc.status()[0].receptionConversationId);
       expect(notice.delivery).toBe('steer');
       expect(notice.text).toContain('【结束通知】');
-      expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok（completed） → 票面 done（第 1 轮）');
+      expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok → 票面 done（第 1 轮）');
+      expect(notice.text).toContain('- 收束态：正常完成');
       expect(notice.text).toContain('同票续投');
       expect(notice.payload.meta.inboundRequestId).toBe(a.requestId);
       expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
@@ -836,7 +837,8 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       runSettled(h, b.conversationId, 'r2', 'error', '');
       await sleep(40);
       const notice2 = h.po.dispatched.at(-1) as { text: string };
-      expect(notice2.text).toContain('本派活 failed（error） → 票面 recoverable');
+      expect(notice2.text).toContain('本派活 failed（运行出错） → 票面 recoverable'); // cr-1618：失败原因按词表标注写明
+      expect(notice2.text).toContain('- 收束态：运行出错');
       expect(notice2.text).toContain('dispatch 带 ticket=' + b.ticketId + ' 续投');
     } finally { await h.dispose(); }
   });
@@ -867,7 +869,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(letter.delivery).toBe('steer');
       expect(letter.text).toContain('【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 tk-1');
       expect(letter.text).toContain('- 任务：整理周报');
-      expect(letter.text).toContain('会话 conv-w · failed（interrupted） → 票面 recoverable（第 1 轮）');
+      expect(letter.text).toContain('会话 conv-w · failed（被中断） → 票面 recoverable（第 1 轮）');
       expect(letter.text).toContain('dispatch 带 ticket=tk-1');
       expect(letter.payload.meta.inboundRequestId).toBe('qqb-m-1');
       expect(h.adapter.sent).toHaveLength(0); // 配对表无此 run：不直发
@@ -880,6 +882,85 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(warns.some((w) => w.includes('任务收束信无回程锚'))).toBe(true);
       expect(ticketOf('tk-2').status).toBe('done');
     } finally { await h.dispose(); vi.restoreAllMocks(); }
+  });
+});
+
+describe('收束词表批 2（cr-1618）：veto 收束兜底 + 结束通知写明原因', () => {
+  it('veto 收束兜底：run 起跑前被拦截不发 run-started——收束帧带驱动信封 id，按它补绑未绑的派活条目；两账当场结算（failed + veto），不等配对超时', async () => {
+    const h = await boot();
+    try {
+      const inId = await inbound(h);
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      const envelopeId = h.svc.pairingOf(a.requestId)!.dispatchEnvelopeId!;
+      expect(h.svc.pairingOf(a.requestId)?.runId).toBeUndefined(); // 未绑（无 run-started 帧）
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId).runId).toBeUndefined();
+      const run = 'run-' + envelopeId;
+      // 无 run-started 帧（veto 不发）；收束帧带 run-end 行投影的 envelopeId
+      runSettled(h, a.conversationId, run, 'veto', '本会话起跑前被策略拦截', { envelopeId });
+      await sleep(40);
+      // 配对表：补绑 → completed → 拦截说明照发用户（off 直发）→ sent；不再等超时告知
+      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ runId: run, status: 'sent' });
+      expect(h.adapter.sent).toEqual([{ to: 'u1', text: '本会话起跑前被策略拦截', msgRef: 'm-1' }]);
+      // 任务账：run 绑定 + 当场结算 failed（veto）→ recoverable（此前：等配对超时才记「超时」）
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ runId: run, outcome: 'failed', finish: 'veto' });
+      expect(ticketOf(a.ticketId!).status).toBe('recoverable');
+    } finally { await h.dispose(); }
+  });
+
+  it('veto 收束兜底（always 档）：结束通知写明「起跑前被拦截」——收束态与任务账行都按词表标注；拦截器空文本时给用户可读兜底', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      const inId = await inbound(h);
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      const run = 'run-' + h.svc.pairingOf(a.requestId)!.dispatchEnvelopeId!;
+      const before = h.po.dispatched.length;
+      runSettled(h, a.conversationId, run, 'veto', '', { envelopeId: h.svc.pairingOf(a.requestId)!.dispatchEnvelopeId });
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const notice = h.po.dispatched[before] as { text: string };
+      expect(notice.text).toContain('- 收束态：起跑前被拦截');
+      expect(notice.text).toContain('本派活 failed（起跑前被拦截） → 票面 recoverable（第 1 轮）');
+      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
+      // 判定会话读得到空正文的事实：任务账侧收束词原样留存
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'failed', finish: 'veto' });
+    } finally { await h.dispose(); }
+  });
+
+  it('兜底是结构命中：信封 id 不符 / 会话不符的收束帧不绑——账面与配对表不变、零出向', async () => {
+    const h = await boot();
+    try {
+      const inId = await inbound(h);
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      const envelopeId = h.svc.pairingOf(a.requestId)!.dispatchEnvelopeId!;
+      const before = fs.readFileSync(TICKETS_FILE, 'utf8');
+      runSettled(h, a.conversationId, 'run-foreign', 'completed', '外来终稿', { envelopeId: 'inbound-dispatch-other' }); // 信封 id 不符
+      runSettled(h, 'conv-other', 'run-x', 'veto', 'x', { envelopeId }); // 会话不符
+      expect(h.svc.pairingOf(a.requestId)?.runId).toBeUndefined();
+      expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before);
+      expect(h.adapter.sent).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('结束通知写明原因：步数耗尽 → 收束态与任务账行写「步数预算耗尽」（末步旁白非空不再读成正常完成）；同轮其余派活的显式原因（超时）进文案', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      const inId = await inbound(h);
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      // 同轮扇出（a 在飞时续投同票）：b 另派一个会话，随后按超时显式结算（sweepExpired 同一入口）
+      const b = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '乙', summary: '乙', ticketId: a.ticketId })).result as DispatchOut;
+      expect(b.ticketId).toBe(a.ticketId);
+      expect(ticketOf(a.ticketId!).round).toBe(1);
+      h.svc['ticketSettleFailed']([b.requestId], '超时');
+      runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      const before = h.po.dispatched.length;
+      runSettled(h, a.conversationId, 'r1', 'max-steps', '末步旁白');
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const notice = h.po.dispatched[before] as { text: string };
+      expect(notice.text).toContain('- 收束态：步数预算耗尽');
+      expect(notice.text).toContain('本派活 failed（步数预算耗尽） → 票面 recoverable（第 1 轮）');
+      expect(notice.text).toContain('- 本轮其余派活：会话 ' + b.conversationId + ' · failed（超时）');
+    } finally { await h.dispose(); }
   });
 });
 

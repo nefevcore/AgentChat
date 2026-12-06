@@ -221,7 +221,7 @@ export interface RunStartedFrame extends RunFrame {
   requestId: string;
 }
 
-/** run/settled 帧：text 随帧（缺席 = 重拉权威）；不携带 requestId——配对靠已绑 runId */
+/** run/settled 帧：text 随帧（缺席 = 重拉权威）；配对靠已绑 runId（未绑条目的兜底绑定见 bindUnstarted） */
 export interface RunSettledFrame extends RunFrame {
   text: string;
 }
@@ -323,6 +323,24 @@ export class PairingTable {
     if (record.status !== 'pending') return false;
     record.runId = frame.runId;
     return true;
+  }
+
+  /**
+   * 收束兜底绑定（cr-1618）：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上
+   * run，终稿配对与任务账的 (conversationId, runId) 索引都查不到，此前只能等配对超时。
+   * 收束帧带驱动信封 id（run-end 行 envelopeId）时按它补绑「未绑的待飞派活条目」，
+   * 返回补绑的条目。命中键 = 条目的 dispatchEnvelopeId 与信封 id 精确相等 + 会话一致
+   * （结构命中，非启发式：只有该信封驱动的 run 才带这个 id）；其余守卫与 bindRun 同款
+   * （steer 并入 / 已绑 / 非待飞 → 不绑）。常规路径（run-started 已绑）恒空。
+   */
+  bindUnstarted(conversationId: string, runId: string, envelopeIds: readonly string[]): PairingRecord[] {
+    const wanted = new Set(envelopeIds);
+    const out: PairingRecord[] = [];
+    for (const record of this.records.values()) {
+      if (record.dispatchEnvelopeId === undefined || !wanted.has(record.dispatchEnvelopeId)) continue;
+      if (this.bindRun({ conversationId, requestId: record.requestId, runId })) out.push(snapshotOf(record));
+    }
+    return out;
   }
 
   /**

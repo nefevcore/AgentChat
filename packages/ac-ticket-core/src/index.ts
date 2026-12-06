@@ -213,6 +213,8 @@ export interface DispatchSettled {
   outcome: DispatchOutcome;
   /** run 收束词；显式 settle / 取消无 */
   finish?: RunFinish;
+  /** 显式 settle 的原因（投递失败 / 超时 / 通道停用…）；帧结算 / 取消无——结束通知写明失败原因的数据源 */
+  reason?: string;
   /** 结算后的票面状态 */
   status: TicketStatus;
 }
@@ -743,6 +745,7 @@ export class TicketTable {
       requestId: dispatch.requestId,
       outcome,
       ...(word !== undefined ? { finish: word } : {}),
+      ...(reason !== undefined ? { reason } : {}),
       status: ticket.status,
     };
   }

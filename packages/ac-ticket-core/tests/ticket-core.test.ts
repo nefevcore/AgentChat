@@ -372,7 +372,7 @@ describe('显式 settle：投递失败 / 看护', () => {
     const a = newTicket(t, 'R1');
     tick(10);
     expect(t.settle('R1', 'delivery-failed')).toEqual({
-      ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', status: 'recoverable',
+      ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', reason: 'delivery-failed', status: 'recoverable', // reason 随结算产物带出（cr-1618 结束通知写明原因）
     });
     const tk = t.get(a.ticketId)!;
     expect(tk.dispatches[0]).toEqual({

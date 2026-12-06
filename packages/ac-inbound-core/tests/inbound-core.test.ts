@@ -103,6 +103,38 @@ describe('run 绑定（run-started 帧）', () => {
   });
 });
 
+describe('收束兜底绑定 bindUnstarted（cr-1618——起跑前拦截 veto 不发 run-started 帧）', () => {
+  it('按派活信封 id 结构命中：dispatchEnvelopeId 相等 + 会话一致 + 未绑待飞 → 补绑；合并消费批一次补绑多条', () => {
+    const t = newTable();
+    t.register({ requestId: 'D1', source: SRC, conversationId: 'conv-a', dispatchEnvelopeId: 'env-1' });
+    t.register({ requestId: 'D2', source: SRC2, conversationId: 'conv-a', dispatchEnvelopeId: 'env-2' });
+    t.register({ requestId: 'D3', source: SRC, conversationId: 'conv-b', dispatchEnvelopeId: 'env-3' });
+    expect(t.bindUnstarted('conv-a', 'run-x', ['nobody'])).toEqual([]);
+    expect(t.bindUnstarted('conv-b', 'run-x', ['env-1'])).toEqual([]); // 会话不符
+    const bound = t.bindUnstarted('conv-a', 'run-merged', ['env-1', 'env-2', 'env-3']);
+    expect(bound.map((r) => r.requestId)).toEqual(['D1', 'D2']); // env-3 属 conv-b：会话不符不绑
+    expect(t.get('D1')?.runId).toBe('run-merged');
+    expect(t.get('D2')?.runId).toBe('run-merged');
+    expect(t.get('D3')?.runId).toBeUndefined();
+    // 补绑后终稿配对走常规路径；同 run 的批次收口一并关闭 D2
+    const out = t.settleRun({ conversationId: 'conv-a', runId: 'run-merged', text: '拦截说明' });
+    expect(out?.requestId).toBe('D1');
+    expect(out?.batchClosed).toEqual(['D2']);
+  });
+
+  it('守卫与 bindRun 同款：steer 并入 / 已绑（常规路径）/ 已收束 → 不绑', () => {
+    const t = newTable();
+    t.register({ requestId: 'D1', source: SRC, conversationId: 'conv-a', dispatchEnvelopeId: 'env-1' });
+    t.register({ requestId: 'S1', source: SRC, conversationId: 'conv-a', mergedInto: 'D1', dispatchEnvelopeId: 'env-s' });
+    expect(t.bindUnstarted('conv-a', 'run-1', ['env-s'])).toEqual([]); // steer 并入恒不绑
+    expect(t.bindRun({ conversationId: 'conv-a', requestId: 'D1', runId: 'run-1' })).toBe(true);
+    expect(t.bindUnstarted('conv-a', 'run-9', ['env-1'])).toEqual([]); // 已绑不覆盖
+    expect(t.get('D1')?.runId).toBe('run-1');
+    t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' });
+    expect(t.bindUnstarted('conv-a', 'run-9', ['env-1'])).toEqual([]); // 非待飞
+  });
+});
+
 describe('终稿配对与 pending 关闭解耦', () => {
   it('未绑 run 的终稿不回发（同会话外来 run / 会话不符均静默）', () => {
     const t = newTable();

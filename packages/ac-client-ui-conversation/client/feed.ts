@@ -211,6 +211,9 @@ interface FeedAgentMsg {
   runMs?: number;
   /** 合并回复计数（cr-1544 历史透传——终稿行 mergedCount；链栏标注源） */
   mergedCount?: number;
+  /** run 收束词与可读标注（cr-1618 历史透传——非 completed 的 run 才在场；链栏 / 纯文本轮标注源） */
+  finish?: string;
+  finishLabel?: string;
   /** 轮身份键（cr-1286 P4-1）：轮分组权威键——flush 时随产物写 Turn */
   turnId?: string;
   /** 投递标记（cr-1332 历史行透传——final 物化随行携带，徽标显示面） */
@@ -295,6 +298,7 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
       ...(t.apiCompletion !== undefined ? { apiCompletion: t.apiCompletion } : {}),
       ...(t.runMs !== undefined ? { runMs: t.runMs } : {}),
       ...(t.mergedCount !== undefined ? { mergedCount: t.mergedCount } : {}),
+      ...(t.finishLabel !== undefined ? { finish: t.finish, finishLabel: t.finishLabel } : {}),
       ...(t.runCalibMs !== undefined && t.runCalibAt !== undefined ? { runCalibMs: t.runCalibMs, runCalibAt: t.runCalibAt } : {}),
       ...(t.reasoningStartAt !== undefined ? { reasoningStartAt: t.reasoningStartAt } : {}),
       ...(t.runStartAt !== undefined ? { runStartAt: t.runStartAt } : {}),
@@ -659,6 +663,8 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         ...(typeof (msg as any).runMs === 'number' ? { runMs: (msg as any).runMs } : {}),
         // 合并回复计数透传（cr-1544）
         ...(msg.mergedCount !== undefined ? { mergedCount: msg.mergedCount } : {}),
+        // 非正常收束标注透传（cr-1618）
+        ...(msg.finishLabel !== undefined ? { finish: msg.finish, finishLabel: msg.finishLabel } : {}),
         // 投递标记透传（cr-1332：终稿行 final 物化随行——徽标显示面）
         ...(msg.delivered !== undefined ? { delivered: msg.delivered } : {}),
         // 透传原始 id/附件/身份/锚点：final 沿用（edit/regenerate/delete 按 id 命中、
@@ -968,6 +974,9 @@ export interface HistoryRow {
   turnId?: string;
   /** 合并回复计数（cr-1544——见 ChatMessage.mergedCount） */
   mergedCount?: number;
+  /** run 收束词与可读标注（cr-1618——见 ChatMessage.finish / finishLabel） */
+  finish?: string;
+  finishLabel?: string;
   /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（运行时未知键 tolerated——投影扩字段零改动即透传，此处声明词汇） */
   delivered?: boolean | 'final';
   /** 投递方式 / 成因词（cr-1565——见 ChatMessage.delivery / origin） */
@@ -1064,6 +1073,8 @@ export function historyRowToChatMessage(
     ...(typeof m.turnId === 'string' && m.turnId ? { turnId: m.turnId } : {}),
     // 合并回复计数透传（cr-1544）：历史首步在场——链栏标注源
     ...(typeof m.mergedCount === 'number' ? { mergedCount: m.mergedCount } : {}),
+    // 非正常收束标注透传（cr-1618）：历史首步 / 无步终稿行在场——链栏与纯文本轮标注源
+    ...(typeof m.finishLabel === 'string' && m.finishLabel ? { finish: m.finish, finishLabel: m.finishLabel } : {}),
     // 投递标记透传（cr-1332）：白名单模式会话的行集判据/终稿标记显示面
     ...(m.delivered !== undefined ? { delivered: m.delivered as ChatMessage['delivered'] } : {}),
     // 投递方式 + 成因词透传（cr-1565）：事件行渲染归位判据 / 卡语义图标

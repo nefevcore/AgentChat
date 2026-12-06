@@ -245,6 +245,13 @@ export interface ChatMessage {
    * 链栏「合并回复 N 条」段：一次 run 消费的排队信数（cr-1543 合并消费）。
    * 直播期缺席（run-end 落账前的流式窗口），收束重拉补齐。 */
   mergedCount?: number;
+  /**
+   * run 收束词与可读标注（cr-1618；历史终稿行首步在场——投影行 finish / finishLabel
+   * 取源；仅非 completed 的 run 携带）。链栏 / 纯文本轮的「非正常收束」段：步数预算
+   * 耗尽 / 起跑前被拦截 / 运行出错 / 被中断。直播期缺席，收束重拉补齐。
+   */
+  finish?: string;
+  finishLabel?: string;
   isStreaming?: boolean;
   status?: 'running' | 'success' | 'error';
   isError?: boolean;
