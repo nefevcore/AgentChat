@@ -140,7 +140,7 @@ function dispatchRecordView(dataRoot: string, rec: DispatchRecordLike): Record<s
   } else if (rec.status === 'cancelled') {
     // 人撤回（cr-1600 任务账 stop 的配对侧协作）：run 可能仍在收尾，终稿不再回发
     verdict = 'cancelled';
-  } else if (rec.status === 'sent' || rec.status === 'completed') {
+  } else if (rec.status === 'sent' || rec.status === 'settled') { // 配对状态词 settled（cr-1620 自 completed 改名——与下一行 run 收束词 completed 分开）
     verdict = run !== null && run.finish !== 'completed' ? 'failed' : 'done';
   } else if (rec.runId === undefined) {
     // 分派已受理但目标 run 从未起（权限门拦下 / 壳未拉起 / 通道投递失败）

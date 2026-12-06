@@ -664,7 +664,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
         [first.requestId, 'ok', 'completed'], [out2.requestId, 'failed', 'error'], [out3.requestId, 'failed', 'error'],
       ]);
       expect(after.status).toBe('recoverable');
-      expect(h.svc.pairingOf(out3.requestId)?.status).toBe('completed'); // 配对表 cascade 照旧
+      expect(h.svc.pairingOf(out3.requestId)?.status).toBe('settled'); // 配对表 cascade 照旧
     } finally { await h.dispose(); }
   });
 
@@ -898,7 +898,7 @@ describe('收束词表批 2（cr-1618）：veto 收束兜底 + 结束通知写�
       // 无 run-started 帧（veto 不发）；收束帧带 run-end 行投影的 envelopeId
       runSettled(h, a.conversationId, run, 'veto', '本会话起跑前被策略拦截', { envelopeId });
       await sleep(40);
-      // 配对表：补绑 → completed → 拦截说明照发用户（off 直发）→ sent；不再等超时告知
+      // 配对表：补绑 → settled → 拦截说明照发用户（off 直发）→ sent；不再等超时告知
       expect(h.svc.pairingOf(a.requestId)).toMatchObject({ runId: run, status: 'sent' });
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '本会话起跑前被策略拦截', msgRef: 'm-1' }]);
       // 任务账：run 绑定 + 当场结算 failed（veto）→ recoverable（此前：等配对超时才记「超时」）

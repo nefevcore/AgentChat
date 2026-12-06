@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -171,6 +171,14 @@
 | 非 completed 的历史投影标注 | `ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`（终稿行 / 盲区行）；前端 `historyApi.ts` → `feed.ts` → `TurnDisplayItem.vue`（链栏段 / 纯文本轮注） | `ac-ledger/tests/view.test.ts`「cr-1618 非正常收束标注」；`ac-client-ui-conversation/tests/turn-keyed-grouping.test.ts`「finishLabel 透传链」 |
 
 > 边界（如实记录）：兜底只覆盖派活条目（配对条目记 `dispatchEnvelopeId`）；判定投递的配对条目不记信封 id，其 run 被拦截仍走判定超时告知。宿主重启窗口内的 veto 收束帧不重放（对账回读只补已绑 run 的派活）。
+## 六之九、配对状态词撞名消解（cr-1620）
+
+| 项 | 落点 | 测试 |
+|---|---|---|
+| `PairingStatus.completed` → `settled`：它陈述「终稿已配对、待回发 / 通知在飞」，与 run 收束词 `completed`（自然收束）异义——`dispatch_status` 判词处两词同屏（`rec.status === 'completed'` ∧ `run.finish !== 'completed'`） | `ac-inbound-core` `PairingStatus` / `STEER_RANK` / `settleRun` / `markSent` / `digestingFor` / `markNotified`；`ac-inbound-row` `face.ts` `dispatchRecordView` | `ac-inbound-core`「settled → markSent → sent」等既有用例随改名对齐 |
+| 盘面旧词兼容读：升级时待发 / 通知在飞的条目不因换名整表载入失败（行侧坏文件 = 空表，等于把用户在飞的消息静默丢掉） | `PairingTable.fromJSON`：`LEGACY_PAIRING_STATUS`（`completed` → `settled`，只在反序列化处）；落盘只出新词，留痕期 24h 自然轮换 | `ac-inbound-core`「旧词兼容读（cr-1620）」；`ac-inbound-row/tests/service.test.ts`「已判定终结的条目不再重投」用旧词盘面夹具 |
+
+> 核义纠偏：交接档原记「意为被合并、建议改 `merged`」与源码和 inbound-channel-plan §4.2 状态图不符（`settleRun` 落 `settledAt` + 状态、`markSent` 才转 sent），故取 `settled`。
 
 ## 七、未落地面（如实记录）
 

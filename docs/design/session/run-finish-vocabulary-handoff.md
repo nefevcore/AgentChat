@@ -42,7 +42,7 @@
 | 3 | ☑ **批 2 · veto 收束匹配到票**（cr-1618） | 已落成：run-end 行带驱动信封 `envelopeId`（独立键——复用行级 `requestId` 会撞 `deleteConversationRow` 的按键删行）→ 收束帧直通 → `PairingTable.bindUnstarted` 结构补绑 → 两账当场结算。边界：只覆盖派活条目；重启窗口内的 veto 收束帧不重放 | — |
 | 4 | ☑ **批 4 · 步级 `finish` 改名 `stopReason`**（cr-1619） | 已落成：`LlmStreamChunk` / `LlmChatResult` / `LoopStepRecord` 与四适配器的 `finish` → `stopReason`（只改名不改值）；流 `end` 帧字段同名、值保持 `ok / interrupted / error`；步级词表与适配器归一现状立主档 §六。harness 族与 `ac-bench` 的 run 级 `finish` 不动 | — |
 | 5 | ☑ `interruptReason` 入账本行（cr-1619） | 已落成：`SettleFacts.interruptReason` ← 壳收束 `result.interruptReason` → run-end 行 → `RunEndEvent.interruptReason`；`settle` / `settleRun` 的可选尾参随之收编为 `SettleFacts` 对象。`type` 现仅 `user-abort`（一切 signal 中止同词）——按来源分词、以及「人停是否记 cancelled」仍另议 | — |
-| 6 | 相邻撞名 | 配对条目状态 `completed` 意为「被合并」（`ac-inbound-core/src/index.ts` `PairingStatus`），建议改 `merged`；harness 网关的 `stop / timeout / aborted` 是外部 CLI 回合的词，另一族，不动 | 独立 |
+| 6 | ☑ 相邻撞名（cr-1620） | 已落成：配对条目状态 `completed` → `settled`。**核义纠偏**：它陈述「终稿已配对、待回发 / 通知在飞」（与 `settledAt` 同源，见 inbound-channel-plan §4.2 状态图），不是「被合并」——故未取 `merged` 而取 `settled`；盘面旧词 `fromJSON` 兼容读（留痕期 24h 自然轮换）。harness 网关的 `stop / timeout / aborted` 另一族，不动 | — |
 
 任务账侧另有两个与词表无关的欠项，出处见 `docs/design/platform/inbound-implementation-map.md` 六之四的「未落地面」：票面保留策略无归属批次（现靠读面上限 200 + omitted 兜底）；配对表侧无对账（停滞扫补上结局的派活，其配对条目仍 pending 到超时告知）。
 

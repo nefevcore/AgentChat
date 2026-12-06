@@ -199,8 +199,8 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | 消息无任何反应 | `allowFrom` 不含你的 openid | 加进去（日志有「非白名单丢弃」） |
 | 有回复但内容不对 | 判定 Agent 误判落点 | 看它的 run 轨迹；可在 `route.templates` 收紧 |
 | 群消息无反应 | 群会话语义**未接通**（明确拒收，日志有记录） | 当前仅支持私聊 |
-| 消息无回复、配对表却显示 `sent` / 出向账有 `delivered` | 修复前（cr-1463 之前）适配器 `{ok:false}` 被当成功；修复后此形态不再出现——拒收时条目留 `completed`、日志有 `outbound 发送失败` + 平台原文 | 修复后看日志拒收原因：超 4.2 分钟被动窗口的回发走主动消息，QQ 官方 bot 主动消息受配额限制，被拒是常态——长任务应在窗口内先 `reply` 一句受理回执（cr-1463） |
-| 消息无回复、配对表条目 `completed`/`expired` 且带 `undelivered` | 出向被平台拒收（cr-1466 起拒收落条目：`undelivered.error` 带通道/片序/平台原文，`undelivered.text` 是未送达正文）——不再是「只留一行 warn 日志」 | **等该用户下一条消息**：它带来的新鲜被动锚会自动补发（前缀「【补发】此前未能送达的回复」，成功即 `sent` + `undelivered` 清）。想立刻看原因：读 `meta/inbound-pairings.json` 该条目的 `undelivered.error`，不再需要翻日志 |
+| 消息无回复、配对表却显示 `sent` / 出向账有 `delivered` | 修复前（cr-1463 之前）适配器 `{ok:false}` 被当成功；修复后此形态不再出现——拒收时条目留 `settled`（原名 completed，cr-1620）、日志有 `outbound 发送失败` + 平台原文 | 修复后看日志拒收原因：超 4.2 分钟被动窗口的回发走主动消息，QQ 官方 bot 主动消息受配额限制，被拒是常态——长任务应在窗口内先 `reply` 一句受理回执（cr-1463） |
+| 消息无回复、配对表条目 `settled`/`expired` 且带 `undelivered` | 出向被平台拒收（cr-1466 起拒收落条目：`undelivered.error` 带通道/片序/平台原文，`undelivered.text` 是未送达正文）——不再是「只留一行 warn 日志」 | **等该用户下一条消息**：它带来的新鲜被动锚会自动补发（前缀「【补发】此前未能送达的回复」，成功即 `sent` + `undelivered` 清）。想立刻看原因：读 `meta/inbound-pairings.json` 该条目的 `undelivered.error`，不再需要翻日志 |
 | 审批卡没人回 → 超时拒 | IM 审批恒单次档（§6.3） | 属预期安全行为 |
 
 ## 6. 安全边界（必读）
@@ -329,7 +329,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | 每条消息**独立登记**（配对表 requestId / 通信账 / 幂等键） | 合并只发生在 `deliverReception`，`table.register` 与 `recordChannelInbound` 仍逐条 |
 | 每条 requestId **不丢** | 正文逐条分节头 `requestId = …`；信封 `meta.inboundRequestIds` 携带全量；`meta.inboundRequestId` = 首条（回程默认锚） |
 | 每条**时间戳不丢** | 分节内「平台接收 / 首次受理」逐条给；批次头只给本次投递时刻 |
-| 一次判定 run **收口全部 N 条** | `run-started` 帧按 `meta.inboundRequestIds` 逐条 `bindRun`；`settleRun` 把同 `runId` 的其余条目一并 completed（`batchClosed`）——否则余下会挂到超时（用户看到「判完还在飞」） |
+| 一次判定 run **收口全部 N 条** | `run-started` 帧按 `meta.inboundRequestIds` 逐条 `bindRun`；`settleRun` 把同 `runId` 的其余条目一并 settled（`batchClosed`）——否则余下会挂到超时（用户看到「判完还在飞」） |
 | **不丢消息** | 通道停止/重载时 `flushAllBuffers` 立即投出缓冲；超上限余量 0ms 转下一批 |
 | 迟到的单条**不被吞** | 窗口外到达 → 不合并，各自成批 |
 
@@ -403,7 +403,7 @@ flush:
 | 条件 | 处置 | 理由 |
 |---|---|---|
 | 超龄（> `receptionTimeoutMs`） | 丢弃条目 | 配对表 `sweepExpired` 会给用户超时告知 |
-| 配对状态已终结（completed/expired…） | 丢弃条目 | 已判定过 |
+| 配对状态已终结（settled/expired…） | 丢弃条目 | 已判定过 |
 | **配对已绑 `runId`** | 丢弃条目 | 上代投递成功且判定 run 已起 → 「投递后-出盘前」崩溃窗口的去重判据 |
 | 配对缺席（盘上有、表没登记） | 补登记后投递 | 崩溃在 register 之前的极端时序 |
 | 其余（pending 且未绑 run） | 重投（0 延迟，不额外等窗口） | 正常恢复 |

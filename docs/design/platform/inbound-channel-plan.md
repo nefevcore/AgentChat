@@ -213,7 +213,7 @@ requestId（qqb-<msgId> / wxb-<msgId> / webui- 前缀按通道铸造）
       来源三元组: { channel, openid, msgRef },
       目标: conversationId,
       绑定: runId?（run-started 帧回传后填入；steer 形态恒空）,
-      状态: pending | awaiting_answer | completed | sent | expired,
+      状态: pending | awaiting_answer | settled | sent | expired | cancelled（settled 原名 completed——cr-1620 撞名消解；cancelled = 人撤回，cr-1600）
       判定摘要: 分派依据（判定 Agent 换人后的连续性供给）
     }
 ```
@@ -223,7 +223,7 @@ requestId（qqb-<msgId> / wxb-<msgId> / webui- 前缀按通道铸造）
 ```
 pending ──run-started 帧（conversationId 命中 + meta.requestId 命中）──► 填 runId
    │
-   ├─ 已绑 runId ──run/settled(run===runId)──► completed ──分片发送──► sent
+   ├─ 已绑 runId ──run/settled(run===runId)──► settled ──分片发送──► sent
    ├─ 未绑 runId 的 steer 形态（判定声明「并入 P<n>」）：不独立关闭，随被并入的 pending 一起走
    ├─ 目标 run 命中 ask/approval → awaiting_answer
    │   （问题/审批卡经通道转发，用户回复经 interaction/reply 回投，续走 pending）
@@ -463,7 +463,7 @@ allowFrom 空 = 全拒；非白名单消息丢弃 + 记日志，不回任何内�
 （`ac-post-office/post-office.ts` 注释已承认旁带 stream 帧在壳连接上混走），
 验证方式：P2 开工时先加 emit 钩子，用探针确认非 WebUI 触发的壳 run 其
 run-started / run/settled 帧宿主可观察；若某壳的帧不广播，该壳终稿配对
-静默断链（pending 永不到 completed）。
+静默断链（pending 永不到 settled）。
 
 ### 7.3 awaiting_answer 事件源
 

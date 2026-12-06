@@ -1192,7 +1192,7 @@ describe('cr-1423 inbound/list 分页与过滤', () => {
       const handler = calls.get('inbound/list')!;
       const byChan = handler({ channel: 'qq' }) as { recent: Array<{ source: { channel: string } }> };
       expect(byChan.recent.every((r) => r.source.channel === 'qq')).toBe(true);
-      const byStatus = handler({ status: 'completed' }) as { recent: unknown[] };
+      const byStatus = handler({ status: 'settled' }) as { recent: unknown[] };
       expect(byStatus.recent.length).toBeGreaterThanOrEqual(2);
     } finally { await f2.dispose(); await f1.dispose(); }
   });
@@ -2757,7 +2757,8 @@ describe('cr-1456 缓冲持久性（崩溃/强杀可恢复）', () => {
 
   it('已判定终结的条目不再重投（防重复）', async () => {
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
-    // 预置：配对表里该条已 completed（上代已判过）+ 缓冲盘残留
+    // 预置：配对表里该条已 settled（上代已判过）+ 缓冲盘残留。盘面写旧词 completed——
+    // cr-1620 换名后的兼容读：升级时在飞 / 待发条目不因换名整表载入失败
     fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-pairings.json'), JSON.stringify([{
       requestId: 'qqb-done1',
       source: { channel: 'qq', openid: 'u1' },
@@ -2777,6 +2778,7 @@ describe('cr-1456 缓冲持久性（崩溃/强杀可恢复）', () => {
       await new Promise((r) => setTimeout(r, 400));
       expect(h.po.dispatched.length).toBe(0); // 不重投
       expect(fs.existsSync(path.join(ROOT, 'meta', 'inbound-buffer.json'))).toBe(false); // 残留清掉
+      expect(h.svc.pairingOf('qqb-done1')?.status).toBe('settled'); // 旧词读入即归一（不是空表）
     } finally { await h.dispose(); }
   });
 });
@@ -2937,20 +2939,20 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
     return fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.payload?.direction === 'out');
   }
 
-  it('终稿被平台拒收（{ok:false}）→ 条目留在 completed、不记出向账、不冒充 sent', async () => {
+  it('终稿被平台拒收（{ok:false}）→ 条目留在 settled、不记出向账、不冒充 sent', async () => {
     const h = await boot();
     try {
       h.adapter.rejectWith = 'sendC2C 400 msg id expired';
       await settle(h, '这是回复');
       expect(h.adapter.sent).toHaveLength(1); // 确实尝试发了
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      expect(rec.status).toBe('completed'); // 此前：被标 sent
+      expect(rec.status).toBe('settled'); // 此前：被标 sent
       expect(rec.sentAt).toBeUndefined();
       expect(outboundRows(rec.conversationId)).toHaveLength(0); // 此前：记了 delivered:true
     } finally { await h.dispose(); }
   });
 
-  it('分片中途被拒 → 整段视为未送达（不记任何出向行），状态留 completed', async () => {
+  it('分片中途被拒 → 整段视为未送达（不记任何出向行），状态留 settled', async () => {
     const h = await boot({ maxReplyChars: 10 });
     try {
       // 第 1 片成功、第 2 片被拒
@@ -2962,7 +2964,7 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
       };
       await settle(h, '0123456789abcdefghij');
       expect(h.adapter.sent).toHaveLength(2);
-      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('completed');
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('settled');
       expect(outboundRows(h.svc.pairingOf('qqb-m-1')!.conversationId)).toHaveLength(0);
     } finally { await h.dispose(); }
   });
@@ -2972,7 +2974,7 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
     try {
       h.adapter.rejectWith = 'sendC2C 500';
       await settle(h, '第一次', 'run-a');
-      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('completed');
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('settled');
       h.adapter.rejectWith = null;
       const r = await h.svc.replyToSource('qqb-m-1', '补发的回复');
       expect(r.ok).toBe(true);
@@ -3046,7 +3048,7 @@ describe('cr-1466 未送达出向：拒收留痕 + 下一条入站补发', () =>
       h.adapter.rejectWith = 'sendC2C 400 msg id expired';
       await settle(h, '这是回复');
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      expect(rec.status).toBe('completed');
+      expect(rec.status).toBe('settled');
       // 原因 = sendParts 包装文（通道/片序 + 平台原文）——比裸适配器文案更可定位
       expect(rec.undelivered).toEqual({ text: '这是回复', error: '通道 qq 发送第 1/1 片被拒：sendC2C 400 msg id expired', at: expect.any(Number) });
       // 平台恢复 + 用户发来新消息（新鲜被动锚）
@@ -3083,7 +3085,7 @@ describe('cr-1466 未送达出向：拒收留痕 + 下一条入站补发', () =>
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.sent.slice(before)).toHaveLength(1); // 只试了一次（不循环重试）
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      expect(rec.status).toBe('completed');
+      expect(rec.status).toBe('settled');
       expect(rec.undelivered?.error).toBe('通道 qq 发送第 1/1 片被拒：sendC2C 429 quota');
       expect(outboundRows(rec.conversationId)).toHaveLength(0); // 没发出去 = 不记
       h.adapter.rejectWith = null;

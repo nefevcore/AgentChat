@@ -44,7 +44,7 @@
 | 未闭合步的工具调用 | 非 `completed` 收束下，没有结果的工具调用一律记失败（未开始 / 结果未知） | 账本读侧 `fold-core.ts` / `session-chain.ts` |
 | 用户可见失败文案 | 非 `completed` 且无正文时给可读文案（含 `max-steps` / `veto`） | `ac-inbound-row` `failureNoticeOf` |
 | 判定者可见的结束通知 | 收束态按词写明（非 `completed` 不再按正文有无推「正常完成」——`max-steps` 的末步旁白非空）；任务账行给失败派活带原因括注（收束词标注 / 显式结算 `reason`），同轮其余已结算派活连同原因另起一行 | `ac-inbound-row` `requestDigest` / `ticketNoticeLines` / `notifyTicketSettled` / `roundRestLine` |
-| 中断归因 | `interruptReason.type` 现仅 `user-abort`（一切 signal 中止同词：人停 / 取消协作 / 看护超时，`reason` 带细节）；无 run-end 行 = 在飞或孤儿（停机）。要按来源分词须由中止发起方给不同的 reason（另议） | run-end 行 `interruptReason`；发起方 `ac-shell-conversation` `interrupt()` |
+| 中断归因 | `interruptReason.type` 现仅 `user-abort`（一切 signal 中止同词：人停 / 取消协作 / 看护超时，`reason` 带细节）；无 run-end 行 = 在飞或孤儿（停机）。按来源分词不在现行词表内（须由中止发起方给不同的 reason） | run-end 行 `interruptReason`；发起方 `ac-shell-conversation` `interrupt()` |
 | 历史视图标注 | 非 `completed` 的 run 在历史里有可读标注，刷新后仍在（标注落读侧投影——帧上标的会被收束重拉覆盖） | `ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`；前端 `TurnDisplayItem.vue` 链栏段 / 纯文本轮注 |
 
 ## 四、与代码的映射点
@@ -89,13 +89,13 @@
 | Gemini | `mapGeminiFinishReason`：`STOP` → `stop`；请求级 `promptFeedback.blockReason` 原值 | `MAX_TOKENS` 与安全拦截词原值 |
 | Ollama | 无停因字段：done 行按有无工具调用给 `tool_calls` / `stop` | — |
 
-循环不按停因词分支（工具步看 `toolCalls.length`、自然收束看「无工具调用」），故未归一不影响行为；要按词分支须先归一（另立批次）。
+循环不按停因词分支（工具步看 `toolCalls.length`、自然收束看「无工具调用」），故未归一不影响行为；现行无按词分支的消费方，将来若要按词分支，须先归一。
 
 ## 七、不在本词表内
 
 | 词汇 | 归属 |
 |---|---|
-| 配对条目状态 `completed`（意为「被合并」） | 消息账状态机，建议改 `merged` |
+| 配对条目状态 `settled`（终稿已配对、待回发——cr-1620 自 `completed` 改名：与收束词 `completed` 在同一表达式里同屏异义；盘面旧词兼容读） | 消息账状态机（`ac-inbound-core` `PairingStatus`），不是 run 事实 |
 | harness 网关的 `stop` / `timeout` / `aborted` | 外部 CLI 回合的词，另一族 |
 | usage 审计行的 `finish` | run 收束词透传（`usage-run` 信），无读方分支 |
 

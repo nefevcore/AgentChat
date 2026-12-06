@@ -119,16 +119,22 @@ export interface ChannelAdapter {
 // ============================================================
 
 /**
- * 配对状态：pending →（已绑 run 的 run/settled）→ completed →（分片发送后）→ sent；awaiting_answer = ask/审批卡在途；
+ * 配对状态：pending →（已绑 run 的 run/settled）→ settled →（分片发送后）→ sent；awaiting_answer = ask/审批卡在途；
  * expired = 超时（告知用户，可「继续」重查）；cancelled = 人撤回（任务账 stop 的配对侧协作，cr-1600——
- * 终态：收束帧不再回发、不超时告知）
+ * 终态：收束帧不再回发、不超时告知）。
+ *
+ * settled 原名 completed（cr-1620 改名）：它陈述「终稿已配对、待回发 / 通知在飞」（与条目上的
+ * settledAt 同源），和 run 收束词 completed（自然收束）不是一回事——两词曾在同一表达式里同屏
+ * 异义（`rec.status === 'completed' && run.finish !== 'completed'`）。盘面旧词由 fromJSON 兼容读。
  */
-export type PairingStatus = 'pending' | 'awaiting_answer' | 'completed' | 'sent' | 'expired' | 'cancelled';
+export type PairingStatus = 'pending' | 'awaiting_answer' | 'settled' | 'sent' | 'expired' | 'cancelled';
 
-const PAIRING_STATUS_SET = new Set<string>(['pending', 'awaiting_answer', 'completed', 'sent', 'expired', 'cancelled']);
+const PAIRING_STATUS_SET = new Set<string>(['pending', 'awaiting_answer', 'settled', 'sent', 'expired', 'cancelled']);
+/** 盘面旧词（cr-1620 前 settled 落盘为 completed）——只在反序列化处映射，留痕期（24h）内自然轮换 */
+const LEGACY_PAIRING_STATUS: Readonly<Record<string, PairingStatus>> = { completed: 'settled' };
 const ACTIVE_STATUSES = new Set<PairingStatus>(['pending', 'awaiting_answer']);
-/** 状态次序（steer 级联用）：在飞 1 → completed 2 → 终态 3 */
-const STEER_RANK: Record<PairingStatus, number> = { pending: 1, awaiting_answer: 1, completed: 2, sent: 3, expired: 3, cancelled: 3 };
+/** 状态次序（steer 级联用）：在飞 1 → settled 2 → 终态 3 */
+const STEER_RANK: Record<PairingStatus, number> = { pending: 1, awaiting_answer: 1, settled: 2, sent: 3, expired: 3, cancelled: 3 };
 
 /** 来源三元组（outbound 回程路由键）：channel + openid + msgRef（被动回复锚） */
 export interface SourceTriple {
@@ -167,10 +173,10 @@ export interface PairingRecord {
    * 「待补发」事实——正文 + 拒收原因 + 时刻。补发时机 = 该用户下一条入站
    * 消息到达（其 msgRef 是新鲜的被动锚——主动消息配额被拒后唯一可靠的
    * 送达通道）；补发成功即清。在此之前它是「用户零回复」的唯一可查证据
-   * （配对表 status=completed 看不出原因——此前拒收只留一行 warn 日志）。
+   * （配对表 status=settled 看不出原因——此前拒收只留一行 warn 日志）。
    */
   undelivered?: { text: string; error: string; at: number };
-  // cr-1500（层2 最小登记）：通知在飞锚。成员资格可派生（status=completed ∧
+  // cr-1500（层2 最小登记）：通知在飞锚。成员资格可派生（status=settled ∧
   // 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），但投出时刻与通知 run 的
   // 键值对是「存活/在途」事实——规约§五：纯计算判不出编排方存活，登记补空隙。
   // notifiedAt 同时是两级超时（sweepDigesting 10 分钟）的计时锚——durable 后
@@ -353,24 +359,24 @@ export class PairingTable {
     const record = this.findByRun(frame.conversationId, frame.runId);
     if (record === undefined) return null;
     const at = this.now();
-    record.status = 'completed';
+    record.status = 'settled';
     record.settledAt = at;
     record.text = frame.text; // cr-1500：终稿正文落行（undelivered 原文/sweep 单源——不再第二载体）
-    // cr-1455 批次收口：同 runId 的其余条目一并 completed（它们与本条由同一次
+    // cr-1455 批次收口：同 runId 的其余条目一并 settled（它们与本条由同一次
     // 合并投递产生、经同一 run 判定——不关会挂到超时，用户看到「判完还在飞」）
     const batchClosed: string[] = [];
     for (const other of this.records.values()) {
       if (other.requestId === record.requestId) continue;
       if (other.runId !== frame.runId) continue;
       if (other.conversationId !== frame.conversationId) continue;
-      if (other.status === 'completed' || other.status === 'expired') continue;
-      other.status = 'completed';
+      if (other.status === 'settled' || other.status === 'expired') continue;
+      other.status = 'settled';
       other.settledAt = at;
       batchClosed.push(other.requestId);
     }
     return {
       requestId: record.requestId,
-      steerClosed: this.cascade(record.requestId, 'completed', 'settledAt', at),
+      steerClosed: this.cascade(record.requestId, 'settled', 'settledAt', at),
       ...(batchClosed.length > 0 ? { batchClosed } : {}),
       source: { ...record.source },
       text: frame.text,
@@ -408,10 +414,10 @@ export class PairingTable {
     return this.cascade(requestId, 'cancelled', 'cancelledAt', at);
   }
 
-  /** completed →（分片发送完成后）sent；级联 steer 并入条目，返回一并 sent 的键 */
+  /** settled →（分片发送完成后）sent；级联 steer 并入条目，返回一并 sent 的键 */
   markSent(requestId: string): string[] {
     const record = this.records.get(requestId);
-    if (record === undefined || record.status !== 'completed') return [];
+    if (record === undefined || record.status !== 'settled') return [];
     const at = this.now();
     record.status = 'sent';
     record.sentAt = at;
@@ -420,8 +426,8 @@ export class PairingTable {
 
   /**
    * 未送达登记（cr-1466）：终稿/告知分片被平台拒收 → 正文与原因留在条目上
-   * （status 不动：completed/expired 各自语义不变；「有没有送达」由本字段
-   * 单独承载——不再让审计从 completed 猜）。幂等覆盖（重试再败刷新原因）。
+   * （status 不动：settled/expired 各自语义不变；「有没有送达」由本字段
+   * 单独承载——不再让审计从 settled 猜）。幂等覆盖（重试再败刷新原因）。
    */
   markUndelivered(requestId: string, text: string, error: string): void {
     const record = this.records.get(requestId);
@@ -536,14 +542,14 @@ export class PairingTable {
   }
 
   /**
-   * 通知在飞集合（cr-1500 层1 派生）：status=completed ∧ 无 sentAt ∧ 无
+   * 通知在飞集合（cr-1500 层1 派生）：status=settled ∧ 无 sentAt ∧ 无
    * undelivered ∧ notifiedAt 在场——成员资格恒可从盘面重建，替代原内存
    * Map（digesting）。表即真相源，进程重启零恢复代码。
    */
   digestingFor(): PairingRecord[] {
     const out: PairingRecord[] = [];
     for (const record of this.records.values()) {
-      if (record.status !== 'completed' || record.sentAt !== undefined) continue;
+      if (record.status !== 'settled' || record.sentAt !== undefined) continue;
       if (record.undelivered !== undefined || record.notifiedAt === undefined) continue;
       out.push(snapshotOf(record));
     }
@@ -553,7 +559,7 @@ export class PairingTable {
   /** 通知投出登记（cr-1500 层2）：notifiedAt=计时锚（两级超时 durable 不清零），notifiedRun=对账键 */
   markNotified(requestId: string, at: number): boolean {
     const record = this.records.get(requestId);
-    if (record === undefined || record.status !== 'completed') return false;
+    if (record === undefined || record.status !== 'settled') return false;
     record.notifiedAt = at;
     return true;
   }
@@ -570,7 +576,7 @@ export class PairingTable {
    *  无需 conv 过滤（条目挂 worker conv，通知 run 开在判定 conv——按 conv 滤恒不命中）。 */
   notifyHit(runKey: string): PairingRecord | undefined {
     for (const record of this.records.values()) {
-      if (record.status !== 'completed' || record.sentAt !== undefined) continue;
+      if (record.status !== 'settled' || record.sentAt !== undefined) continue;
       if (record.undelivered !== undefined || record.notifiedAt === undefined) continue;
       if (record.notifiedRun === runKey) return snapshotOf(record);
     }
@@ -598,7 +604,7 @@ export class PairingTable {
   }
 
   /**
-   * 按终态时效裁剪（cr-1416）：终态条目（completed/sent/expired）超过 ttlMs
+   * 按终态时效裁剪（cr-1416）：终态条目（settled/sent/expired）超过 ttlMs
    * 即删——诊断面留痕够用，不无限累积（每条含来源三元组/会话键/任务描述，
    * 长期留存既膨胀又是隐私面）。在飞条目恒不裁。返回删除条数。
    * cr-1466：带 undelivered 的条目同样不裁——它们是「待补发事实」，裁掉
@@ -634,7 +640,9 @@ export class PairingTable {
       if (src === undefined || typeof src.channel !== 'string' || typeof src.openid !== 'string') {
         throw new Error('配对表反序列化失败：来源三元组缺失（' + r.requestId + '）');
       }
-      const status = r.status;
+      // 旧词兼容读（cr-1620：completed → settled）——升级时在飞条目不因换名整表载入失败
+      const rawStatus = r.status;
+      const status = typeof rawStatus === 'string' ? (LEGACY_PAIRING_STATUS[rawStatus] ?? rawStatus) : rawStatus;
       if (typeof status !== 'string' || !PAIRING_STATUS_SET.has(status)) {
         throw new Error('配对表反序列化失败：未知状态 ' + String(status));
       }

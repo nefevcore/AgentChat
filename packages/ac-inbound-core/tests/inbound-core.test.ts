@@ -50,8 +50,8 @@ describe('配对状态机：登记与多任务并存', () => {
     expect(t.get('R1')?.status).toBe('pending');
     const first = t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: '文件已改' });
     expect(first?.requestId).toBe('R1');
-    expect(t.get('R2')?.status).toBe('completed');
-    expect(t.get('R1')?.status).toBe('completed');
+    expect(t.get('R2')?.status).toBe('settled');
+    expect(t.get('R1')?.status).toBe('settled');
   });
 });
 
@@ -163,7 +163,7 @@ describe('终稿配对与 pending 关闭解耦', () => {
     const out = t.settleRun({ conversationId: 'reception', runId: 'run-j', text: '   ' });
     expect(out?.send).toBe(false);
     expect(out?.text).toBe('   ');
-    expect(t.get('R0')?.status).toBe('completed');
+    expect(t.get('R0')?.status).toBe('settled');
   });
 
   it('重复 settled 帧（at-least-once 投递）幂等：第二次 null', () => {
@@ -174,7 +174,7 @@ describe('终稿配对与 pending 关闭解耦', () => {
     expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' })).toBeNull();
   });
 
-  it('completed → markSent → sent', () => {
+  it('settled → markSent → sent', () => {
     const t = newTable();
     t.register({ requestId: 'R1', source: SRC, conversationId: 'conv-a' });
     t.bindRun({ conversationId: 'conv-a', requestId: 'R1', runId: 'run-1' });
@@ -196,7 +196,7 @@ describe('awaiting_answer', () => {
     expect(t.resumePending('R1')).toBe(true);
     expect(t.get('R1')?.status).toBe('pending');
     expect(t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'done' })?.requestId).toBe('R1');
-    expect(t.get('R1')?.status).toBe('completed');
+    expect(t.get('R1')?.status).toBe('settled');
   });
 
   it('awaiting_answer 同样受超时管辖（分派任务过期含等答案过久）', () => {
@@ -210,7 +210,7 @@ describe('awaiting_answer', () => {
 });
 
 describe('steer 并入', () => {
-  it('恒不绑 run，随主 pending 一起 completed/sent', () => {
+  it('恒不绑 run，随主 pending 一起 settled/sent', () => {
     const t = newTable();
     t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a' });
     t.bindRun({ conversationId: 'conv-a', requestId: 'P1', runId: 'run-1' });
@@ -219,7 +219,7 @@ describe('steer 并入', () => {
     const out = t.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: '已按补充说明处理' });
     expect(out?.requestId).toBe('P1');
     expect(out?.steerClosed).toEqual(['P2']);
-    expect(t.get('P2')?.status).toBe('completed');
+    expect(t.get('P2')?.status).toBe('settled');
     expect(t.markSent('P1')).toEqual(['P2']);
     expect(t.get('P2')?.status).toBe('sent');
   });
@@ -319,6 +319,20 @@ describe('序列化（行持久化面）', () => {
     expect(restored.get('R1')?.status).toBe('pending');
     expect(restored.pendingSummary()[0].dispatchNote).toBe('文件任务');
     expect(restored.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' })?.requestId).toBe('R1');
+  });
+
+  // cr-1620：settled 原名 completed——盘面旧词兼容读。升级时待发 / 通知在飞的条目若因换名
+  // 载入失败，行侧按「坏文件 = 空表」兜底，等于把用户在飞的消息静默丢掉。
+  it('旧词兼容读（cr-1620）：盘面 status=completed 读入即 settled、可续走 markSent；toJSON 只出新词', () => {
+    const t = PairingTable.fromJSON([
+      { requestId: 'L1', source: SRC, conversationId: 'conv-a', status: 'completed', createdAt: 1, settledAt: 2 },
+      { requestId: 'L2', source: SRC, conversationId: 'conv-a', status: 'settled', createdAt: 1, settledAt: 2 },
+    ]);
+    expect(t.get('L1')?.status).toBe('settled');
+    expect(t.get('L2')?.status).toBe('settled');
+    expect(t.markSent('L1')).toEqual([]);
+    expect(t.get('L1')?.status).toBe('sent');
+    expect(t.toJSON().map((r) => r.status)).toEqual(['sent', 'settled']); // 落盘只出新词——留痕期内自然轮换
   });
 
   it('fromJSON 负例：非数组/重复主键/未知状态', () => {
@@ -433,7 +447,7 @@ describe('BackoffCalculator（退避策略计算）', () => {
   });
 });
 
-describe('cr-1455 批次收口（同 run 多条 pending 一并 completed）', () => {
+describe('cr-1455 批次收口（同 run 多条 pending 一并 settled）', () => {
   it('绑定同 run 的多条 → settle 时全部关闭（不挂到超时）', () => {
     const t = newTable();
     for (const id of ['b-1', 'b-2', 'b-3']) {
@@ -446,9 +460,9 @@ describe('cr-1455 批次收口（同 run 多条 pending 一并 completed）', ()
     // 主条目 = findByRun 命中者（不在 batchClosed 里）；其余两条在
     const closed = [...(out!.batchClosed ?? []), out!.requestId].sort();
     expect(closed).toEqual(['b-1', 'b-2', 'b-3']);
-    // 全部 completed（无 pending 残留——不能挂到超时）
+    // 全部 settled（无 pending 残留——不能挂到超时）
     expect(t.pendingSummary('qq')).toHaveLength(0);
-    expect(t.toJSON().filter((r) => r.status === 'completed')).toHaveLength(3);
+    expect(t.toJSON().filter((r) => r.status === 'settled')).toHaveLength(3);
   });
 
   it('单条形态（无批次）不产生 batchClosed', () => {
@@ -497,7 +511,7 @@ describe('cr-1466 未送达出向（undelivered）：登记 / 按来源检索 / 
     const t = newTable();
     t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
     t.register({ requestId: 'b', source: SRC, conversationId: 'conv-a' });
-    // 两条都推到 completed（bindRun + settleRun）
+    // 两条都推到 settled（bindRun + settleRun）
     t.bindRun({ conversationId: 'conv-a', requestId: 'a', runId: 'run-A' });
     t.settleRun({ conversationId: 'conv-a', runId: 'run-A', text: '回复 a' });
     t.bindRun({ conversationId: 'conv-a', requestId: 'b', runId: 'run-B' });
