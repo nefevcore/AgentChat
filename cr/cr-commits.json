@@ -1,6 +1,6 @@
 {
- "scannedHead": "bece0d2c49a8e84bf2292caa3636ab8767068020",
- "generatedAt": "2026-12-06T11:04:55.977Z",
+ "scannedHead": "f06d1fb62b6501fdaa643409ff691bac47913021",
+ "generatedAt": "2026-12-06T11:08:50.297Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9340,6 +9340,28 @@
     "sha": "112fc209bce9a9cd25bae58fe3d1505a26659b1f",
     "date": "2026-12-06",
     "subject": "refactor(inbound): cr-1620 配对条目状态 completed → settled（撞名消解——它陈述「终稿已配对、待回发 / 通知在飞」，与 run 收束词 completed 在 dispatch_status 判词处同屏异义；核义纠偏：非「被合并」，故不取 merged）；PairingStatus / STEER_RANK / settleRun / markSent / digestingFor / markNotified 同词；fromJSON 兼容读盘面旧词（升级时在飞 / 待发条目不因换名整表载入失败，落盘只出新词）；dispatch_status 判词与文档同步（主档 §七、计划档 §4.2 状态图、排障表、实现对照六之九）"
+   },
+   {
+    "sha": "144ccb7501e09235fee61e2472c5696a2c6fb041",
+    "date": "2026-12-06",
+    "subject": "docs(session): cr-1621 run 收束词表统一三批收口——交接档归档入 archive/session/（头三行转已冻结归档、接力入口改写为收官记录 + 遗留边界，git mv 保 blame）；README session 行索引同步（主档补步级停因词表与四批 CR 号）；主档变更登记补 cr-1620 / cr-1621；运行时验证入档（宿主 WS RPC session/history 实测非 completed 收束行返回 finish / finishLabel）"
+   },
+   {
+    "sha": "29924b378219db52e3b388651dad218df8658752",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1620）"
+   }
+  ],
+  "1621": [
+   {
+    "sha": "f06d1fb62b6501fdaa643409ff691bac47913021",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1621）"
+   },
+   {
+    "sha": "144ccb7501e09235fee61e2472c5696a2c6fb041",
+    "date": "2026-12-06",
+    "subject": "docs(session): cr-1621 run 收束词表统一三批收口——交接档归档入 archive/session/（头三行转已冻结归档、接力入口改写为收官记录 + 遗留边界，git mv 保 blame）；README session 行索引同步（主档补步级停因词表与四批 CR 号）；主档变更登记补 cr-1620 / cr-1621；运行时验证入档（宿主 WS RPC session/history 实测非 completed 收束行返回 finish / finishLabel）"
    }
   ]
  }
