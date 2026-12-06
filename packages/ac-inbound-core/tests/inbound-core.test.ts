@@ -134,6 +134,31 @@ describe('收束兜底绑定 bindUnstarted（cr-1618——起跑前拦截 veto �
     expect(t.bindUnstarted('conv-a', 'run-9', ['env-1'])).toEqual([]); // 非待飞
   });
 });
+describe('驱动信封回填 markEnvelope（cr-1623 判定条目）', () => {
+  it('本批待飞条目回填为实际信封 id（合并批共享一个信封）；未知 / 非待飞的不改；回填后收束兜底按它结构命中', () => {
+    const t = newTable();
+    t.register({ requestId: 'J1', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'J2', source: SRC2, conversationId: 'conv-a' });
+    t.register({ requestId: 'J3', source: SRC, conversationId: 'conv-a' });
+    t.register({ requestId: 'D1', source: SRC, conversationId: 'conv-b', dispatchEnvelopeId: 'env-dispatch' });
+    t.bindRun({ conversationId: 'conv-a', requestId: 'J3', runId: 'run-3' });
+    t.settleRun({ conversationId: 'conv-a', runId: 'run-3', text: 'x' }); // J3 先收口（非待飞）
+    expect(t.get('J3')?.status).toBe('settled');
+    expect(t.markEnvelope(['J1', 'J2', 'J3', 'nope'], 'env-judge')).toBe(2); // 只回填待飞
+    expect(t.get('J1')?.dispatchEnvelopeId).toBe('env-judge');
+    expect(t.get('J2')?.dispatchEnvelopeId).toBe('env-judge');
+    expect(t.get('J3')?.dispatchEnvelopeId).toBeUndefined();
+    expect(t.get('D1')?.dispatchEnvelopeId).toBe('env-dispatch'); // 未在入参里的条目不动
+    // 回填后：run 起跑 / 收束两帧都丢 → 收束兜底按信封 id 一次补绑整批，批次收口一并关闭
+    const bound = t.bindUnstarted('conv-a', 'run-j', ['env-judge']);
+    expect(bound.map((r) => r.requestId)).toEqual(['J1', 'J2']);
+    const out = t.settleRun({ conversationId: 'conv-a', runId: 'run-j', text: '判定直答' });
+    expect(out?.requestId).toBe('J1');
+    expect(out?.batchClosed).toEqual(['J2']);
+    expect(PairingTable.fromJSON(JSON.parse(JSON.stringify(t.toJSON()))).get('J1')?.dispatchEnvelopeId).toBe('env-judge'); // 随表持久化
+  });
+});
+
 
 describe('终稿配对与 pending 关闭解耦', () => {
   it('未绑 run 的终稿不回发（同会话外来 run / 会话不符均静默）', () => {

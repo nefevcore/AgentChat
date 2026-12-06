@@ -192,8 +192,12 @@ export interface PairingRecord {
    */
   ticketId?: string;
   /**
-   * 派活信封的 requestId（cr-1600）：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键——
-   * 取消作废未起派活时据此定位 next-turn 队列条目（run 未起时配对表尚无 runId）。
+   * 驱动本条目的信封 requestId——结构命中键：
+   *   · 派活条目（cr-1600）：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键——取消作废
+   *     未起派活时据此定位 next-turn 队列条目（run 未起时配对表尚无 runId）；
+   *   · 判定条目（cr-1623）：驱动它的判定投递信封（合并批的每条入站条目落同一个信封 id）。
+   * run-end 行带驱动信封 id（cr-1618）——run-started / 收束两帧都丢时，对账补结与收束兜底
+   * （bindUnstarted）按本键结构命中未绑的待飞条目，不再等配对超时。
    */
   dispatchEnvelopeId?: string;
   /** 人撤回时刻（cancelled 终态的时间锚——裁剪与诊断用） */
@@ -315,6 +319,22 @@ export class PairingTable {
   }
 
   /**
+   * 驱动信封回填（cr-1623 判定条目）：判定投递的信封 id 投递时才知道（合并批共享一个信封，
+   * 入站条目却逐条登记）——投出前把本批每条待飞条目的 dispatchEnvelopeId 回填为实际信封 id。
+   * 已非待飞（投出前已被收口 / 撤回）的不改。返回回填的条数。
+   */
+  markEnvelope(requestIds: readonly string[], envelopeId: string): number {
+    let marked = 0;
+    for (const requestId of requestIds) {
+      const record = this.records.get(requestId);
+      if (record === undefined || !ACTIVE_STATUSES.has(record.status)) continue;
+      record.dispatchEnvelopeId = envelopeId;
+      marked += 1;
+    }
+    return marked;
+  }
+
+  /**
    * run 绑定步（run-started 帧）：conversationId 命中 + meta.requestId
    * 命中才填 runId。未知键 / 会话不一致 / steer 形态（恒空）/ 已绑
    * （幂等不覆盖）/ 非待飞态 → false 不绑——绑定前竞态窗内的外来 run
@@ -334,8 +354,9 @@ export class PairingTable {
   /**
    * 收束兜底绑定（cr-1618）：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上
    * run，终稿配对与任务账的 (conversationId, runId) 索引都查不到，此前只能等配对超时。
-   * 收束帧带驱动信封 id（run-end 行 envelopeId）时按它补绑「未绑的待飞派活条目」，
-   * 返回补绑的条目。命中键 = 条目的 dispatchEnvelopeId 与信封 id 精确相等 + 会话一致
+   * 收束帧带驱动信封 id（run-end 行 envelopeId）时按它补绑「未绑的待飞条目」
+   * （派活条目 / 判定条目——cr-1623 起判定投递的信封 id 也落条目），返回补绑的条目。
+   * 命中键 = 条目的 dispatchEnvelopeId 与信封 id 精确相等 + 会话一致
    * （结构命中，非启发式：只有该信封驱动的 run 才带这个 id）；其余守卫与 bindRun 同款
    * （steer 并入 / 已绑 / 非待飞 → 不绑）。常规路径（run-started 已绑）恒空。
    */
