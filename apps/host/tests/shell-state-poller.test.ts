@@ -33,10 +33,21 @@ async function seedLiveShell(agentId: string, state: () => unknown): Promise<Ret
 }
 
 describe('peek 只读探测（cr-748——绝不拉起）', () => {
-  it('活壳 run-state 快照：runs 投影 + recentSettled 尾巴 + 可达回登记', async () => {
+  it('活壳 run-state 快照：会话桶（run 相位 / queue / pending）逐字段抄写 + 老壳回填 + recentSettled 尾巴 + 可达回登记', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
-    let snapshot: Record<string, unknown> = { busy: true, runs: [{ conversationId: 'c1', runId: 'run-1', startedAt: 5 }] };
+    const bucket = {
+      conversationId: 'c1',
+      run: { runId: 'run-1', startedAt: 5, phase: 'acting', since: 6, step: 1, tools: [{ name: 'pwsh', startedAt: 6 }] },
+      queue: [{ id: 'q1', enqueuedAt: 7, source: 'user' }],
+      pending: [{ id: 'dur-1', kind: 'ask', since: 8 }],
+    };
+    // 坏条目混在中间（cr-1611 抄写面）：缺 conversationId / 非对象 → 丢弃；
+    // 相位半套（有 phase 无 since）→ 整体按无相位；未知交互种类 → 不进 pending
+    let snapshot: Record<string, unknown> = {
+      busy: true,
+      conversations: [bucket, { run: { runId: 'x' } }, null, { conversationId: 'c2', run: { runId: 'run-2', startedAt: 9, phase: 'thinking' }, queue: [], pending: [{ id: 'dur-9', kind: 'webhook', since: 1 }] }],
+    };
     const server = await seedLiveShell('alpha', () => snapshot);
     const orch = createOrchestrator({
       dataRoot: ROOT, catalogFile: 'c.json', bootFile: 'b.ts', postOffice: po, reach,
@@ -47,11 +58,18 @@ describe('peek 只读探测（cr-748——绝不拉起）', () => {
       expect(out.has('alpha')).toBe(true);
       const snap = out.get('alpha')!;
       expect(snap.busy).toBe(true);
-      expect(snap.runs).toEqual([{ conversationId: 'c1', runId: 'run-1', startedAt: 5 }]);
+      expect(snap.conversations).toEqual([bucket, { conversationId: 'c2', run: { runId: 'run-2', startedAt: 9 }, queue: [], pending: [] }]);
+      // 回执是外部输入——镜像持抄写件（回执事后变异不污染镜像）
+      (bucket.run as { phase: string }).phase = 'thinking';
+      expect(snap.conversations[0]!.run?.phase).toBe('acting');
       // 可达回登记：孤壳回表（消息路径不依赖下一封信）
       expect(reach.hintFor('alpha')).toBe(socketPathFor(path.resolve(ROOT), 'alpha'));
+      // 老壳回执（cr-1611 前的 runs[] 形状）→ 回填为无相位的桶；缺会话键的条目丢弃
+      snapshot = { busy: true, runs: [{ conversationId: 'c1', runId: 'run-1', startedAt: 5 }, { conversationId: '', runId: 'bad' }] };
+      const outOld = await orch.peek();
+      expect(outOld.get('alpha')!.conversations).toEqual([{ conversationId: 'c1', run: { runId: 'run-1', startedAt: 5 }, queue: [], pending: [] }]);
       // 尾巴随快照携带
-      snapshot = { busy: false, runs: [], recentSettled: [{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'ok' }] };
+      snapshot = { busy: false, conversations: [], recentSettled: [{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'ok' }] };
       const out2 = await orch.peek();
       expect(out2.get('alpha')!.recentSettled).toEqual([{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'ok' }]);
     } finally {

@@ -184,8 +184,8 @@ export class LedgerService extends Service {
         timestamp: Date.now(),
       }]);
     });
-    // 注入消费点落账（cr-1251）：loop/inject-consumed（四通道统一事件——
-    // steer/durable/before-run/run-idle）→ journalInject 落账 + 直播帧事件。
+    // 注入消费点落账（cr-1251）：loop/inject-consumed（三通道统一事件——
+    // steer/durable/before-run）→ journalInject 落账 + 直播帧事件。
     // 落位 = 消息实际进入模型消息数组的位置（账本文件序 = 模型消息序，
     // cr-971 原则全通道兑现）。cr-707 事件先于落盘语义在 subscribe 序内自然
     // 成立（emit 同步扇出，落账 await 在其后）。宿主直调 run（agent 缺席）

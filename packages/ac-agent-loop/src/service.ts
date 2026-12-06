@@ -19,8 +19,6 @@
 //   · loop/before-step（waterfall）—— 改写本步消息
 //   · loop/step-started（emit）—— step 开始通知（before-step 通过后）
 //   · loop/after-step（emit）—— 步级订阅
-//   · loop/run-idle（waterfall，2026-02-00）—— 自然停点拦截：领域行可注入
-//     材料续走同 run（ask_questions 答案等待）；全体空手 → 收束照旧
 // 工具执行走 ctx.tools.execute → 自动获得 tool/before-execute
 // 拦截链（veto/改写）与 tool/after-execute 通知 —— 循环不重新实现拦截。
 // 中断（ADR-2 最小方案）：request.signal 在 step 边界检查 →
@@ -38,6 +36,8 @@ import type {
   FrozenPromptSection,
   LoopInterruptReason,
   LoopRunCall,
+  LoopRunPhase,
+  LoopRunPhaseFact,
   LoopRunRequest,
   LoopRunResult,
   LoopRunTransform,
@@ -162,7 +162,7 @@ interface SteerQueue {
 
   durable: Array<{ message: LlmMessage; meta?: InjectMeta }>;
 
-  /** before-run / run-idle 注入面登记（cr-1251——waterfall 期间经 call.inject 受理） */
+  /** before-run 注入面登记（cr-1251——waterfall 期间经 call.inject 受理） */
   face: Array<{ message: LlmMessage; meta: InjectMeta }>;
 
   sealed: boolean;
@@ -172,6 +172,8 @@ interface SteerQueue {
 export class AgentLoopService extends Service {
   /** 活跃 run 的 steer 队列（runAddress → 队列）；随 run 生灭 */
   private steerQueues = new Map<string, SteerQueue>();
+  /** 活跃 run 的相位事实（runAddress → {conversationId, fact}）；随 run 生灭（cr-1611） */
+  private readonly phases = new Map<string, { conversationId: string; fact: LoopRunPhaseFact }>();
 
   /** system prompt 段注册表（cr-881 注册制；cr-944 动态化）：段名 → 贡献。
    *  注册随 fiber 归属自动回收（ctx.fiber.effect）；同名重复注册抛错。 */
@@ -414,6 +416,7 @@ export class AgentLoopService extends Service {
     return promise.finally(() => {
       if (this.steerQueues.get(address) !== queue) return;
       this.steerQueues.delete(address);
+      this.phases.delete(address); // 相位随 run 生灭（cr-1611）
       // D3 残余观测：封口前已入队但未被消费（before-run veto 窗口）——
       // 消息已经 conversation/steered 事件入账/进视图，下一条自然 run
       // 可见（自愈）；发射通知供观测。不自动重投：next-turn 重投会经
@@ -465,6 +468,29 @@ export class AgentLoopService extends Service {
     return true;
   }
 
+  /**
+   * 相位同步读（cr-1611）：该会话在途 run 的当前相位事实；无在途 run = undefined。
+   * 相位是循环的状态而非通知——让壳去订阅多个细粒度事件再折叠一遍，等于在
+   * 远离定义的地方复述定义。按 conversationId 寻址（会话态的对桶键）；返回
+   * 不可变快照（转移整体替换，消费方无需复制）。
+   */
+  phaseOf(conversationId: string): LoopRunPhaseFact | undefined {
+    for (const entry of this.phases.values()) {
+      if (entry.conversationId === conversationId) return entry.fact;
+    }
+    return undefined;
+  }
+
+  /** 相位打点：每次调用即一次转移（进入模型调用前 → thinking；工具执行前 → acting） */
+  private markPhase(request: LoopRunRequest, phase: LoopRunPhase, step: number, tools: Array<{ name: string; startedAt: number }> = []): void {
+    const address = runAddress(request.agent, request.conversationId);
+    if (address === undefined) return;
+    this.phases.set(address, {
+      conversationId: request.conversationId ?? '',
+      fact: { runId: request.runId ?? '', phase, since: Date.now(), step, tools },
+    });
+  }
+
   private async execute(
     request: LoopRunRequest,
     steerQueue: SteerQueue | undefined,
@@ -498,10 +524,6 @@ export class AgentLoopService extends Service {
     let interruptReason: LoopInterruptReason | undefined;
 
     try {
-      // 预算计数（2026-02-00 idle 续走改造）：budget 只数模型自主步；idle 注入的
-      // 续走步不占预算（外部输入的接续，不是自主推理延长——见 events.ts
-      // run-idle 契约注）。index 恒自然递增（步序唯一——settlement 折叠键）。
-      let budget = 0;
       for (let index = 0; ; index++) {
         // step 边界中断检查（含首步之前）：已中止 → 保留已完成步收尾
         if (request.signal?.aborted) {
@@ -539,6 +561,8 @@ export class AgentLoopService extends Service {
               ...(s.sender !== undefined ? { sender: s.sender } : {}),
             })));
         }
+        // 相位打点（cr-1611）：进入模型调用前 → thinking（已完成步数 = index）
+        this.markPhase(request, 'thinking', index);
         const step = await this.step(request, index, messages, specs, steerQueue);
         steps.push(step);
         if (step.usage) usage = mergeUsage(usage, step.usage, step.elapsedMs);
@@ -562,54 +586,13 @@ export class AgentLoopService extends Service {
         }
 
         // 自然收束条件：无工具调用且无待消费 steer（末轮 steer 不丢失）。
-        // 自然停点拦截（2026-02-00 ask 挂起重构）：break 之前交给 loop/run-idle
-        // waterfall——领域行（ask_questions 的答案等待）可注入材料续走同 run；
-        // 全体空手 → 照旧 break。续走步不占 maxSteps（外部输入的接续，见
-        // events.ts run-idle 契约注）。
+        // cr-1610：自然停点无拦截 seam（ask 挂起态的自然停点拦截已退役）——
+        // 「等人」是会话的待办事实而非 run 的状态，run 停下即收束；外部材料
+        // 经 steer / durable 队列在步边界进入。
         const pendingSteer = steerQueue !== undefined && steerQueue.items.length > 0;
-        if (step.toolCalls.length === 0 && !pendingSteer) {
-          const idleCall: LoopRunCall = { request };
-          // cr-1251 注入面：idle 住户经 call.inject 声明注入（元数据随行）；
-          //    兼容窗——返回 LlmMessage[] 的旧姿势照常并入（无元数据，缺省档）。
-          const faceBase = steerQueue?.face.length ?? 0;
-          idleCall.inject = steerQueue !== undefined && request.dryRun !== true ? (message, meta) => {
-            steerQueue.face.push({ message, meta: { replay: 'wrapper', ...meta, injectionId: meta.injectionId ?? 'inj-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8) } });
-            return true;
-          } : undefined;
-          const injected = await this.ctx.waterfall('loop/run-idle', idleCall, async () => [] as LlmMessage[]);
-          // 挂起中被中止（监听器自查 signal 空手返回）→ interrupted 收束，
-          // 不把中止后的注入材料交给模型
-          if (request.signal?.aborted) {
-            finish = 'interrupted';
-            const text = abortText(request.signal);
-            interruptReason = { type: 'user-abort', ...(text ? { reason: text } : {}) };
-            break;
-          }
-          const faceInjected = steerQueue !== undefined && steerQueue.face.length > faceBase;
-          if (!faceInjected && injected.length === 0) break;
-          // 尾部注入（2026-09-21 修正，session f5adb5d9 实测暴露：头部 splice
-          // 使三次 LLM 调用 cacheHit 恒 5888、miss 30→425——system 后已缓存
-          // 前缀整体后移；且答案在位置上先于用户原始消息，模型时序感知被
-          // 扰乱）。自然停步的 assistant 终文本先补进工作数组（此前仅带
-          // tool_calls 的步入数组——续走时停步文本缺席，run 内序与回放序
-          // 分叉），注入材料尾部追加其后：run 内消息序与 settlement 回放
-          // 序一致，跨 run 前缀可继承。契约注释见 events.ts
-          messages.push(this.assistantOf(step));
-          if (faceInjected) {
-            // 注入面材料统一消费（cr-1251）：并入 + 消费点发射（只取 idle 新增段——
-            // before-run 已消费段不在此列）。
-            const consumed = steerQueue!.face.splice(faceBase);
-            messages.push(...consumed.map((c) => ({ ...c.message, content: c.meta.replay === 'wrapper' ? wrapSystemReminder(c.message.content) : c.message.content })));
-            this.ctx.emit('loop/inject-consumed', request.agent, request.conversationId, request.runId, consumed.map((c) => ({ message: c.message, meta: c.meta })));
-          }
-          if (injected.length > 0) {
-            // cr-1101 live 对齐续记:idle 注入与 steer 消费同口径统一包裹(烘焙 passthrough)
-            messages.push(...injected.map((m) => ({ ...m, content: m.role === 'user' ? wrapSystemReminder(m.content) : m.content })));
-          }
-          continue; // 续走步不占预算（budget 不加；index 自然递增保步序唯一）
-        }
-        budget++;
-        if (budget >= maxSteps) {
+        if (step.toolCalls.length === 0 && !pendingSteer) break;
+        // 预算按步序计（index 0 起：已完成步数 = index + 1）
+        if (index + 1 >= maxSteps) {
           // 预算耗尽：模型还想继续（带工具调用）→ max-steps；
           // 已给出终文本但 steer 仍待消费 → stop（steer 留给下一 run，
           // 由 ac-conversation 的会话上下文视图延续）
@@ -617,6 +600,10 @@ export class AgentLoopService extends Service {
           break;
         }
         messages.push(this.assistantOf(step));
+        // 相位打点（cr-1611）：工具执行前 → acting（并发一组同时起跑；全部结束后
+        // 下一轮循环的自然打点切回 thinking）
+        const actingAt = Date.now();
+        this.markPhase(request, 'acting', index, step.toolCalls.map((tc) => ({ name: tc.name, startedAt: actingAt })));
         // 工具执行（M11）：执行身份随 call 装配（agentId/conversationId/
         // toolCallId + signal 透传）；同一步并发执行（mapLimit 5，对齐 src），
         // 结果按 tool_calls 序回填。access（cr-1082 两态化）：run 档位
@@ -774,7 +761,7 @@ export class AgentLoopService extends Service {
   }
 
   /**
-   * 步 → assistant wire 消息（tool_calls 原样映射；idle 续走补停步文本复用）。
+   * 步 → assistant wire 消息（tool_calls 原样映射）。
    * thinking 回放（cr-98）：reasoning + thinkingSignature 透传——Anthropic
    * 协议适配层（toAnthropicMessages）据此重建 thinking 块，其余协议忽略。
    */

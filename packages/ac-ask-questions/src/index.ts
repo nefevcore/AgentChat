@@ -1,16 +1,16 @@
 // ============================================================
-// ac-ask-questions/src/index.ts —— ask_questions 工具行（挂起形态）
+// ac-ask-questions/src/index.ts —— ask_questions 工具行（发起体 + 唤醒分流）
 //
-// 2026-02-00 挂起重构（docs/design/archive/session/ask-questions-suspension-plan.md）+ 2026-09-22 steer 对齐：
-// 工具体不再等待——execute 是发起体（校验归一 → open 落盘 → context 行
-// → 即时返回 awaiting 标记），等待由系统持有，答案注入按 run 状态三态分流：
-//   · 忙步中作答 → replied 监听器 steer 步边界即时注入（对齐用户插话语义，
-//     2026-09-22：不再干等自然停点——立案现场 run 连续 39 分钟不停步）；
-//   · 挂起中作答（自然停点 idle await）→ loop/run-idle 监听器事件半边注入，
-//     同 run 续走（消息数组连续，KV 前缀稳定）；
-//   · run 死后作答（late-reply）→ deliver 唤醒新 run，答案纯 context 行
-//     （裁决 #4：不走 backfillToolResult）。
-// 三路产出相同的会话转录形状（ask 步 + context 答案行）。
+// execute 是发起体（校验归一 → open 落盘 → context 行 → 即时返回）：run 不为
+// 等人吊着——「等人」是会话的待办事实（交互存储里的 pending 记录），不是 run
+// 的状态（cr-1610，run-state-conversation-buckets 设计；2026-02-00 挂起重构的
+// run 挂起态随之退役）。模型提问后照常收束，答案按 run 状态两态分流：
+//   · run 仍活着 → replied 监听器 steer 步边界即时注入（对齐用户插话语义，
+//     2026-09-22：不等自然停点——立案现场 run 连续 39 分钟不停步）；
+//   · run 已收束 → deliver 唤醒新 run（late-reply），答案纯 context 行
+//     （不走 backfillToolResult）。
+// 两路产出相同的会话转录形状（ask 步 + context 答案行）。提问不设期限——无人
+// 会话的 10 分钟无回音期限（cr-1148）随挂起态退役：run 不吊着，无需兜底。
 //
 // 历史（2026-09-17 自 ac-durable-interaction 拆出的核/行分离不变）：
 // 核（open/reply/close 状态机 + 三事件）被 ac-security（approval）、
@@ -24,27 +24,8 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import { NO_REPLY_TIMEOUT_MS, type DurableInteraction } from 'ac-durable-interaction';
+import type { DurableInteraction } from 'ac-durable-interaction';
 import { runAddress } from 'ac-core-utils'; // run 寻址——cr-318 下沉纯库
-import { respondersOf } from 'ac-agents'; // 应答者判定单源（cr-1366——键形 + run 成因；cr-1079/cr-1148 兜底路由轴）
-
-/** 挂起等待的轮询双保险间隔（replied 事件之外——store 可能被外部进程回复） */
-const WAIT_POLL_MS = 150;
-
-/**
- * 本 run 未消费交互登记表：id → {agent, conversationId}。
- * 写入 = 发起体（execute）；清除 = 消费点（idle observe / replied steer 注入）。
- * replied 监听器按在场与否分流：在场 = run 活着（再按 suspending 分挂起/忙步），
- * 缺席 = run 已死（late-reply 回投）。
- */
-const openByRun = new Map<string, { agent: string; conversationId: string }>();
-
-/**
- * 挂起中交互集合（idle 监听器 await 期间写入，resolve 时清除）：replied
- * 事件到达时在场 = idle 半边会自取注入 → replied 监听器不双投（登记表在场
- * 判定 run 活着，但注入归 idle——本集合是三态分流的第二态键）。
- */
-const suspending = new Set<string>();
 
 export const name = 'ac-ask-questions';
 
@@ -53,7 +34,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'ask-questions',
   label: '用户提问工具',
-  description: 'ask_questions 工具（发起体 + loop/run-idle 挂起等待 + late-reply 唤醒；基于 durable-interaction 核，kind=ask_questions）',
+  description: 'ask_questions 工具（发起体 + 唤醒分流：run 在跑步边界注入 / 已收束唤起新 run；基于 durable-interaction 核，kind=ask_questions）',
 };
 
 export const inject = ['tools', 'durableInteraction', 'agentLoop'];
@@ -66,19 +47,18 @@ interface ConversationLike {
 }
 
 /**
- * session 可选能力面（软依赖；窄类型避免行耦合）——recordContext 落 context 行：
- * 提问行（execute 发起时）与答案/超时行（idle 监听器 resolved 后——
- * 2026-09-21 修正：答案此前只进 run 内消息数组不落账，run 收束后转录
- * 缺席，跨 run 语义丢失；见 idle 监听器注释）。
+ * session 可选能力面（软依赖；窄类型避免行耦合）——recordContext 落提问
+ * context 行（execute 发起时）。答案行不经本面：steer 注入由 loop 消费点经
+ * inject-consumed 落账，late-reply 由 conversation.deliver 入账。
  */
 interface SessionLike {
   recordContext(conversationId: string, agentId: string, content: string, extra: { source: string; label?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } }): string;
 }
 
 /**
- * agentLoop 可选能力面（窄类型，软依赖）：steer 步边界注入——忙态作答的
- * 即时通道（2026-09-22 steer 对齐）。行未装 = 注入通道缺席，replied 监听器
- * 回落 late-reply deliver。
+ * agentLoop 可选能力面（窄类型，软依赖）：steer 步边界注入——run 活着时
+ * 作答的即时通道（2026-09-22 steer 对齐）。返回 false = 该地址无活跃 run /
+ * 已封口（replied 监听器据此回落 late-reply deliver）；行未装同此。
  */
 interface AgentLoopLike {
   steer(handle: string, message: { role: 'user'; content: string }, meta?: { sender?: string; source?: string }, injectMeta?: { injectSource: string; label?: string; payload?: unknown }): boolean;
@@ -111,19 +91,14 @@ export function answerNotice(record: DurableInteraction): string {
   return `[系统通知] 你此前发起的提问（interaction ${record.id}）已收到用户回答：\n${answerLines(record).join('\n')}\n请基于以上回答继续之前的任务。`;
 }
 
-/** 交互记录 → 问题列表（问答卡 Q 段数据面——cr-765 #4） */
-function askQuestionsOf(record: DurableInteraction): Array<{ question: string; options?: string[]; multi?: boolean }> {
+/** 交互记录 → 问答卡结构化载荷（Q + A；outcome 恒 answered——提问无超时路径。正文仍单源 answerNotice） */
+function askPayload(record: DurableInteraction): { questions: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome: 'answered' } {
   const payload = record.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }> } | null;
-  return Array.isArray(payload?.questions) ? payload!.questions! : [];
-}
-
-/** 交互记录 → 问答卡结构化载荷（Q + A + 终态——正文仍单源 answerNotice） */
-function askPayload(record: DurableInteraction, outcome: 'answered' | 'timeout'): { questions: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome: 'answered' | 'timeout' } {
   const answer = record.answer as { answers?: Array<string | string[] | null> } | null;
   return {
-    questions: askQuestionsOf(record),
+    questions: Array.isArray(payload?.questions) ? payload!.questions! : [],
     ...(Array.isArray(answer?.answers) ? { answers: answer!.answers } : {}),
-    outcome,
+    outcome: 'answered',
   };
 }
 
@@ -148,11 +123,11 @@ export function apply(ctx: Context) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('ask_questions')) return '';
-      return '不可逆操作前询问：删除、覆盖、花钱、对外发言等不可逆或涉及授权的操作（含 git push --force / reset --hard / checkout -- 等破坏性命令与递归删除），先 ask_questions 征求确认，不要擅自替用户决定。主动但不越权：允许在任务范围内主动推进（含合理的后续动作），但超出用户要求范围的动作（新建文件外的产出、对外发布、扩大改动面）先问再动。工作中收到用户新消息，默认理解为补充/纠正当前任务（继续推进），除非明确取消或要求换目标。无人值守会话（任务会话/Agent 间对话）里提问会转达发起方 Agent 代答，10 分钟无回音按未响应收束——能自主决断的事不必问。';
+      return '不可逆操作前询问：删除、覆盖、花钱、对外发言等不可逆或涉及授权的操作（含 git push --force / reset --hard / checkout -- 等破坏性命令与递归删除），先 ask_questions 征求确认，不要擅自替用户决定。主动但不越权：允许在任务范围内主动推进（含合理的后续动作），但超出用户要求范围的动作（新建文件外的产出、对外发布、扩大改动面）先问再动。工作中收到用户新消息，默认理解为补充/纠正当前任务（继续推进），除非明确取消或要求换目标。无人值守会话（任务会话/Agent 间对话）里提问会转达发起方 Agent 代答——能自主决断的事不必问。';
     },
   }, 'ac-ask-questions');
 
-  // 消费对账（cr-747）：答案一旦注入任何路径（steer/idle/late-reply）即
+  // 消费对账（cr-747）：答案一旦注入任何路径（steer/late-reply）即
   // close('consumed')——answered 悬置会让 boot 重放面（cr-636）每次重启
   // 重投同一条 notice（二次唤醒现场 dur-mvrrebv9：row7 inject 消费 +
   // row10 重放双投）。close 幂等（applyClose 对 closed 返回 undefined）。
@@ -160,50 +135,18 @@ export function apply(ctx: Context) {
     try { service.close(id, 'consumed'); } catch { /* 尽力对账——重放面比对兜底 */ }
   };
 
-  // ---- 忙态作答即时注入（2026-09-22 steer 对齐）：replied 且 run 仍活着且在忙 ----
-  // 答案对齐用户 steer 插话语义——步边界即时注入活跃 run，不再干等自然停点
-  // （立案现场 f08798fb：答案 8.7 秒到达，run 连续 39 分钟不停步，答案直到
-  // 终报告后的首个自然停点才消费）。三态分流（replied 事件单点）：
-  //   · 登记表在场 = run 活着：
-  //       - 挂起中（idle await）→ 不打扰——idle 监听器事件半边自取注入（本
-  //         run 消息数组连续，transcript 与 steer 注入同形）；
-  //       - 忙步中 → 清登记 + agentLoop.steer 步边界注入 + recordContext 落账
-  //         （与 idle 注入同正文/同 source/同 label——转录形状两路一致）；
-  //   · 登记表缺席 = run 已死（收束后清账 / 崩溃重启）→ late-reply deliver
-  //     回投重开新 run（原路径不变）。
-  // steer 落空（收束竞态/D3 封口后）→ 回落 late-reply deliver（消息不丢，
-  // 一次入账）。会话行未装（组合可选）→ 只落记录，登记照清（作答已终态）。
+  // ---- 作答分流（replied 事件单点；cr-1610 两态）：run 活着 → steer 步边界即时注入；
+  // run 已收束 → late-reply deliver 唤醒新 run ----
+  // 活性判定 = agentLoop.steer 的返回值（该地址无活跃 run / 已封口 = false）——
+  // 不设「本 run 未消费交互」登记表：挂起等待退役后它只剩分流一个用途，而
+  // steer 落空本身就是「run 已死」的权威信号；且等人归属会话而非发起它的
+  // 那个 run（裁决 #1）——同会话若有新 run 在跑，迟到的回答照样步边界注入。
   ctx.on('durable-interaction/replied', async (record) => {
     if (record.kind !== 'ask_questions') return; // approval 等其他交互各有等待方
     const owner = record.owner;
     const convKey = record.key;
     if (!owner || !convKey) return; // 旧记录缺执行身份——无处回投
-    const entry = openByRun.get(record.id);
-    if (entry === undefined) {
-      // run 已死 → late-reply 回投（重开 run 闭环）
-      const conversation = ctx.get('conversation', false) as ConversationLike | undefined;
-      if (!conversation) return; // 会话行未装——作答只落记录（组合可选）
-      // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——run 已死、作答
-      // 迟到，机器重开 run 闭环；此前凑 sender=owner + source:'event'）
-      void conversation
-        .deliver(owner, answerNotice(record), {
-          origin: 'interaction',
-          conversationId: convKey,
-        })
-        .then(() => consume(record.id))
-        .catch((err: unknown) => {
-          ctx.logger.warn(`[ask-questions] late-reply 唤醒 ${owner}（${convKey}）失败: ${String(err)}`);
-        });
-      return;
-    }
-    // run 活着：挂起等待中（idle 监听器 await）→ 它的事件半边自取，不双投
-    if (suspending.has(record.id)) return;
-    // 忙步中：清登记 + steer 即时注入（idle 监听器不再等它——want 集里缺席
-    // 就是不缺，无需提前对账）+ context 行落账（transcript 形状与 idle 注入
-    // 一致：同正文/同 source/同 label；run 活跃时落 journal 注入行，消费点
-    // 真序由 settlement 提升）
-    openByRun.delete(record.id);
-    const handle = runAddress(entry.agent, entry.conversationId);
+    const handle = runAddress(owner, convKey);
     const agentLoop = ctx.get('agentLoop', false) as AgentLoopLike | undefined;
     const steered =
       handle !== undefined &&
@@ -212,134 +155,34 @@ export function apply(ctx: Context) {
         handle,
         { role: 'user', content: answerNotice(record) },
         { sender: owner, source: 'event' },
-        // cr-1251：meta 随队列 item 走——步边界消费点统一落账（同 idle 注入形状）
-        { injectSource: 'durable-interaction', label: '已收到用户回答', payload: askPayload(record, 'answered') },
+        // cr-1251：meta 随队列 item 走——步边界消费点统一落账（账本文件序 =
+        // 模型消息序），答案行跨 run 存活
+        { injectSource: 'durable-interaction', label: '已收到用户回答', payload: askPayload(record) },
       );
-    if (!steered) {
-      // 收束竞态（steer 封口后作答）：登记已清 → late-reply deliver 回落。
-      // D3 语义：消息入账一次不丢不重——deliver 的 next-run 等待与入账由
-      // ac-conversation 承担，本行只负责发起回投。
-      const conversation = ctx.get('conversation', false) as ConversationLike | undefined;
-      if (conversation) {
-        void conversation
-          .deliver(owner, answerNotice(record), {
-            origin: 'interaction',
-            conversationId: convKey,
-          })
-          .then(() => consume(record.id))
-          .catch((err: unknown) => {
-            ctx.logger.warn(`[ask-questions] steer 落空回落 late-reply ${owner}（${convKey}）失败: ${String(err)}`);
-          });
-      }
+    if (steered) {
+      consume(record.id);
       return;
     }
-    // steer 注入成功（cr-1251）：落账归消费点——steer 调用带 injectMeta（label/payload
-    // 随队列 item 走，步边界消费时统一发射 loop/inject-consumed → ac-ledger 落账，
-    // 与 idle 注入同形状）
-    consume(record.id);
-  }, { description: '作答注入：忙步 steer 即时注入（meta 随行消费点落账）/ 挂起留给 idle 半边 / run 已死 late-reply 回投' });
+    // steer 落空（run 已收束 / 收束竞态封口后 / 注入通道缺席）→ late-reply
+    // 回投：D3 语义——消息入账一次不丢不重，deliver 的 next-run 等待与入账
+    // 由 ac-conversation 承担，本行只负责发起回投。会话行未装（组合可选）
+    // → 作答只落记录。
+    const conversation = ctx.get('conversation', false) as ConversationLike | undefined;
+    if (!conversation) return;
+    // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——run 已死、
+    // 作答迟到，机器重开 run 闭环；此前凑 sender=owner + source:'event'）
+    void conversation
+      .deliver(owner, answerNotice(record), {
+        origin: 'interaction',
+        conversationId: convKey,
+      })
+      .then(() => consume(record.id))
+      .catch((err: unknown) => {
+        ctx.logger.warn(`[ask-questions] late-reply 唤醒 ${owner}（${convKey}）失败: ${String(err)}`);
+      });
+  }, { description: '作答分流：run 活着 steer 步边界注入（消费点落账）/ run 已收束 late-reply 回投唤起新 run' });
 
-  // ---- loop/run-idle 监听器：自然停点挂起等待本 run 未消费的 ask 交互 ----
-  // 只认本 run 打开的交互（发起体写入登记表）；等待 = replied/closed 事件 +
-  // 轮询双保险（2026-09-21 deadline_ms 移除后轮询只做外部终态对账，不再
-  // 自查超时——等待无期限，收口归调用方 signal）+ signal abort。resolved 后
-  // 注入答案 context 消息（同 run 续走）。
-  ctx.on('loop/run-idle', async (call, next) => {
-    const rest = await next(); // 组合可选：其他 idle 住户的材料照常透传
-    const agent = call.request.agent;
-    const conversationId = call.request.conversationId;
-    if (agent === undefined || conversationId === undefined) return rest;
-    const mine = [...openByRun.entries()].filter(
-      ([, v]) => v.agent === agent && v.conversationId === conversationId,
-    );
-    if (mine.length === 0) return rest;
-    // 挂起：等待全部本 run 交互终态（并行 ask 场景），signal abort 空手返回。
-    // suspending 集合标记「idle 半边正在等」——期间作答由本监听器事件半边
-    // 消费（replied 监听器看到在场即不打扰，防 steer 双投）
-    const settled = await new Promise<Array<{ record: DurableInteraction; outcome: 'answered' | 'closed' }>>((resolve) => {
-      const want = new Set(mine.map(([id]) => id));
-      for (const id of want) suspending.add(id);
-      const out: Array<{ record: DurableInteraction; outcome: 'answered' | 'closed' }> = [];
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        clearInterval(poller);
-        disposeListener();
-        disposeClosed();
-        call.request.signal?.removeEventListener('abort', onAbort);
-        // 收尾清账：suspending 全清 + 剩余登记清账（run 即将收束/继续，
-        // 之后作答走 late-reply / steer 路径）
-        for (const id of want) {
-          suspending.delete(id);
-          openByRun.delete(id);
-        }
-        resolve(out);
-      };
-      const observe = (record: DurableInteraction) => {
-        if (!want.has(record.id)) return;
-        // 先出队再 consume：close 同步 emit closed 事件会重入 observe（closed
-        // 监听器也在听）——want 先删即幂等闸（cr-747）
-        want.delete(record.id);
-        openByRun.delete(record.id); // 消费对账：late-reply 不会再回投
-        suspending.delete(record.id); // 已由本半边消费——replied 监听器不再需要
-        if (record.state === 'answered') consume(record.id); // 答案已注入本 run（cr-747）
-        out.push({ record, outcome: record.state === 'answered' ? 'answered' : 'closed' });
-        if (want.size === 0) finish();
-      };
-      const disposeListener = ctx.on('durable-interaction/replied', (r) => observe(r), { description: 'ask idle 等待（replied）' });
-      const disposeClosed = ctx.on('durable-interaction/closed', (r) => observe(r), { description: 'ask idle 等待（closed）' });
-      const poller = setInterval(() => {
-        for (const id of [...want]) {
-          const cur = service.get(id);
-          if (cur && cur.state !== 'pending') {
-            observe(cur);
-            continue;
-          }
-          // cr-1148 无人桶无回音兜底：payload 自带 deadline 且已超龄 →
-          // close('timeout')。closed 事件回流本监听器 observe → 注入
-          // 「用户未响应——请自行决断」续走（零新注入机制）；有人桶
-          // payload 无 deadline，此门恒不过。
-          const deadline = (cur?.payload as { noReplyDeadlineMs?: unknown } | null | undefined)?.noReplyDeadlineMs;
-          if (typeof deadline === 'number' && Date.now() > deadline) {
-            try { service.close(id, 'timeout'); } catch { /* 对账尽力——observe 半边兜底 */ }
-          }
-        }
-        if (call.request.signal?.aborted || want.size === 0) finish();
-      }, WAIT_POLL_MS);
-      const onAbort = () => finish();
-      call.request.signal?.addEventListener('abort', onAbort, { once: true });
-      // 立即查一次：用户在模型收尾步期间已秒答（answered 在场——事件早发了）
-      for (const id of [...want]) {
-        const cur = service.get(id);
-        if (cur && cur.state !== 'pending') observe(cur);
-      }
-      if (want.size === 0) finish();
-    });
-    if (settled.length === 0) return rest; // abort / 无终态 → 空手（loop 收束路径接管）
-    // 答案/超时注入（user 语义位——projectRecord 对注入行同款回放）。
-    // cr-1251 注入面：经 call.inject 声明（元数据随行——消费点统一落账，
-    // 答案跨 run/重启存活与忙步 steer 同形状）；面缺席（宿主直调）回落
-    // 返回值通道（无元数据）。
-    const injected = settled.map(({ record, outcome }) =>
-      outcome === 'answered'
-        ? { role: 'user' as const, content: answerNotice(record) }
-        : { role: 'user' as const, content: `[系统通知] 你此前发起的提问（interaction ${record.id}）用户未响应（${record.closedReason ?? 'closed'}）——请自行决断是否继续等待或另寻方案。` },
-    );
-    if (call.inject !== undefined) {
-      for (let i = 0; i < settled.length; i++) {
-        call.inject(injected[i], {
-          injectSource: 'durable-interaction',
-          label: settled[i].outcome === 'answered' ? '已收到用户回答' : '提问未获响应',
-          payload: settled[i].outcome === 'answered' ? askPayload(settled[i].record, 'answered') : { questions: askQuestionsOf(settled[i].record), outcome: 'timeout' },
-        });
-      }
-      return rest.length > 0 ? [...rest] : [];
-    }
-    return [...injected, ...rest];
-  }, { description: 'ask_questions 挂起等待：run 自然停点等用户回答，注入续走同 run' });
-
-  // ---- ask_questions：向用户批量提问（发起体——即时返回，等待归 loop/run-idle） ----
+  // ---- ask_questions：向用户批量提问（发起体——即时返回；答案经 replied 分流到达） ----
 
   /**
    * 选项/问题文本归一（2026-09-15 反馈修复：模型发 {label, description}
@@ -436,7 +279,7 @@ export function apply(ctx: Context) {
   ctx.tools.register({
     name: 'ask_questions',
     requiresInteraction: true, // 交互轴：self 会话（机制 run）自动排除（formDeniedBy 单源）
-    description: '向用户提问并等待回答（发起后本 run 挂起，用户回答到达后自动继续）。用于需要用户决策或确认的场景。无人值守会话（agent 端点的任务会话、agent~agent 对话等）：能自主决断就别问——确需决策时提问会转达发起方 Agent 代答（发起方壳体收到提问通知并回投作答），10 分钟无回音自动按「未响应」收束自行决断。',
+    description: '向用户提问并等待回答。提问即时生效：本 run 照常收束，回答到达时自动唤起新 run 继续（run 仍在跑则在下一步注入答案）。用于需要用户决策或确认的场景。无人值守会话（agent 端点的任务会话、agent~agent 对话等）：能自主决断就别问——确需决策时提问会转达发起方 Agent 代答（发起方壳体收到提问通知并回投作答）；提问不设期限，回答到达前依赖它的工作不会推进。',
     parameters: {
       type: 'object',
       properties: {
@@ -483,7 +326,8 @@ export function apply(ctx: Context) {
       }
       const agentId = call.agentId !== undefined ? String(call.agentId) : undefined;
 
-      // write-ahead：open 先落盘再通知（opened 事件随 open 发出）
+      // write-ahead：open 先落盘再通知（opened 事件随 open 发出；无人桶的 peer
+      // 提问路由由 ac-shell-conversation 订阅 opened 驱动——cr-1148 / cr-1366）
       const record = service.open({
         key: String(conversationId),
         kind: 'ask_questions',
@@ -494,29 +338,14 @@ export function apply(ctx: Context) {
           // 继承走 conv-settings access 会话键（deliver 边界合成）；
           // 留痕仅作诊断。放 payload（types 契约的展示/处理数据区）。
           ...(call.access ? { access: call.access } : {}),
-          // cr-1148 无人桶兜底：peer 提问路由（发起壳 opened 通知对端）+
-          // 超时 deadline（挂起等待对账超龄 close——回答者永远缺席的 run
-          // 不得无限挂死）。有人桶两样都不带（形态不变）。
-          // cr-1366：判定读 respondersOf（键形 + run 成因）——uuid 任务会话
-          //（origin=task 等）不再被误判「有人」。
-          ...(respondersOf(String(conversationId), call.origin) ? {} : {
-            noReply: true,
-            noReplyDeadlineMs: Date.now() + NO_REPLY_TIMEOUT_MS,
-          }),
         },
         ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
         ...(agentId !== undefined ? { owner: agentId } : {}),
       });
 
-      // 登记表：idle 监听器对账粒度（本 run 未消费交互）+ late-reply 防双投
-      if (agentId !== undefined) {
-        openByRun.set(record.id, { agent: agentId, conversationId: String(conversationId) });
-      }
-
       // context 行（会话流留痕——LLM 回放 user 语义位、UI 按 source 呈现）。
-      // session 软依赖（可选能力面）：缺席时降级——返回结果仍可用（弹窗照常
-      // 由 interactions.jsonl 驱动），但无 context 行、无 idle 挂起（等待退化为
-      // 「模型读 notice 自行收尾 → late-reply」形态）。
+      // session 软依赖（可选能力面）：缺席时降级——返回结果仍可用（提问卡照常
+      // 由 interactions.jsonl 驱动），但无 context 行（转录缺提问留痕）。
       const session = ctx.get('session', false) as SessionLike | undefined;
       if (session) {
         try {
@@ -533,14 +362,15 @@ export function apply(ctx: Context) {
       }
 
 
-      // 即时返回：发起体契约——等待归 loop/run-idle（同 run）或 late-reply（run 死后）
+      // 即时返回：发起体契约——run 照常收束；回答到达时 run 在跑则步边界注入，
+      // 已收束则唤起新 run（replied 分流）
       return {
         ok: true,
         output: {
           status: 'awaiting_user',
           interaction_id: record.id,
           questions: qs,
-          notice: '已向用户发起提问。本 run 将在空闲时挂起等待，收到回答后自动继续——你现在可以给出收尾说明（或继续做不依赖答案的工作），不要重复发起同一提问。',
+          notice: '已向用户发起提问。本 run 收束后，回答到达会自动唤起继续——你现在可以给出收尾说明（或继续做不依赖答案的工作），不要重复发起同一提问。',
         },
       };
     },

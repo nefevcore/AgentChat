@@ -9,7 +9,7 @@
 // 设计要点：
 //   · 循环是能力调用（ctx.agentLoop.run），不是事件接收方；
 //   · 边界事件（before-run/before-step waterfall + after-run/after-step
-//     emit + run-idle 自然停点拦截）见 events.ts —— 拦截与通知分离；
+//     emit）见 events.ts —— 拦截与通知分离；
 //   · 工具执行走 ctx.tools.execute，自动获得 tool/before-execute
 //     拦截链 —— 循环不重新实现工具拦截。
 // ============================================================
@@ -191,7 +191,7 @@ export interface InjectMeta {
 }
 
 /**
- * 注入面（cr-1251）：before-run / run-idle waterfall 上的统一注入口——
+ * 注入面（cr-1251）：before-run waterfall 上的统一注入口——
  * 生产方只声明「注什么」，消息进数组的位置与时机由 loop 决定，
  * 消费点统一发射 loop/inject-consumed（落账对齐模型消息序）。返真 = 注入
  * 受理（dryRun 拒收——预览不落账不注水）。
@@ -208,6 +208,29 @@ export interface LoopRunCall {
    * 在场性由 loop 装配（无 steerQueue 场景〔宿主直调〕缺席 = 只读 call）。
    */
   inject?: InjectFace;
+}
+
+/**
+ * run 相位（cr-1611，run-state-conversation-buckets §二）：run 只在三件事之间
+ * 切换——排队（未起 run，归会话队列）/ thinking（模型调用在途）/ acting
+ * （工具执行中）。**没有等人态**：等人是会话的待办事实，不是 run 的状态。
+ */
+export type LoopRunPhase = 'thinking' | 'acting';
+
+/**
+ * 相位事实（agentLoop.phaseOf 同步读——相位是循环的状态而非通知，不另发
+ * 事件）。每次转移整体替换（不可变快照，消费方读到的恒为某一相位的定值）；
+ * run 收束即清除，不落盘（壳崩了在途相位随 run 消失——孤儿 run 由账本识别）。
+ */
+export interface LoopRunPhaseFact {
+  runId: string;
+  phase: LoopRunPhase;
+  /** 进入当前相位的时刻 */
+  since: number;
+  /** 已完成步数 */
+  step: number;
+  /** phase = acting 时非空：在途工具（同一步可并发一组，全部结束才切回 thinking） */
+  tools: Array<{ name: string; startedAt: number }>;
 }
 
 export interface LoopStepRecord {

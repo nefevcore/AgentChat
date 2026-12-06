@@ -1,7 +1,7 @@
 // ============================================================
 // cr-1148 无人值守会话 ask_questions 两道防线验收：
-//   C —— 无人桶超时兜底：发起体记 noReplyDeadlineMs；挂起等待超龄
-//        close('timeout') → closed 注入支线「用户未响应——请自行决断」。
+//   C —— 无人桶不设期限（cr-1610：10 分钟无回音期限随挂起态退役——提问后
+//        run 收束，等人是会话待办；payload 不带 noReply / noReplyDeadlineMs）。
 //   B —— peer 提问路由（cr-1366 统一词汇）：agent~agent 无人桶 ask opened
 //        → interactionOpened 信封通知对端；对端壳登记代答桥，该会话终稿
 //        （postReply）自动投 interactionReply → 发起侧 store.answered。
@@ -75,33 +75,8 @@ type DiFace = {
   list(filter?: Record<string, unknown>): Array<{ id: string; state: string; key: string; owner?: string; payload?: unknown }>;
 };
 
-describe('cr-1148 C：无人桶超时兜底', () => {
-  it('无人桶发起 → payload 记 noReplyDeadlineMs；有人桶不记', async () => {
-    const { ctx, fibers } = await bootAsker();
-    try {
-      const di = ctx.get('durableInteraction', false) as unknown as DiFace;
-      const unattended = di.open({
-        key: 'alpha~beta', kind: 'ask_questions', owner: 'alpha',
-        payload: { questions: [{ question: '怎么办？', options: ['甲', '乙'] }], noReply: true, noReplyDeadlineMs: Date.now() + 60_000 },
-      });
-      const attended = di.open({
-        key: 'user~alpha', kind: 'ask_questions', owner: 'alpha',
-        payload: { questions: [{ question: '选哪个？', options: ['A', 'B'] }] },
-      });
-      const p1 = (di.get(unattended.id)?.payload as { noReplyDeadlineMs?: unknown }).noReplyDeadlineMs;
-      expect(typeof p1).toBe('number');
-      const p2 = (di.get(attended.id)?.payload as { noReplyDeadlineMs?: unknown }).noReplyDeadlineMs;
-      expect(p2).toBeUndefined();
-      // 判据单源：发起体落 payload 的条件与 humanPresentOf 对齐
-      const { humanPresentOf } = await import('ac-agents');
-      expect(humanPresentOf('alpha~beta')).toBe(false);
-      expect(humanPresentOf('user~alpha')).toBe(true);
-    } finally {
-      await dispose(fibers);
-    }
-  }, 15_000);
-
-  it('工具发起：无人桶会话键自动获得 deadline，有人桶没有', async () => {
+describe('cr-1148 C：无人桶提问不设期限', () => {
+  it('工具发起：无人桶 / 有人桶 payload 均无 noReply / noReplyDeadlineMs——等人是会话待办，run 不吊着', async () => {
     const { ctx, fibers } = await bootAsker();
     try {
       const args = { questions: [{ question: '怎么处置？', options: ['修', '等'] }] };
@@ -114,10 +89,17 @@ describe('cr-1148 C：无人桶超时兜底', () => {
       });
       expect(withHuman.ok).toBe(true);
       const di = ctx.get('durableInteraction', false) as unknown as DiFace;
-      const p1 = (di.get(noHuman.output.interaction_id)?.payload as { noReplyDeadlineMs?: unknown }).noReplyDeadlineMs;
-      expect(typeof p1).toBe('number');
-      const p2 = (di.get(withHuman.output.interaction_id)?.payload as { noReplyDeadlineMs?: unknown }).noReplyDeadlineMs;
-      expect(p2).toBeUndefined();
+      for (const id of [noHuman.output.interaction_id, withHuman.output.interaction_id]) {
+        const rec = di.get(id) as { state: string; deadline?: unknown; payload: Record<string, unknown> };
+        expect(rec.state).toBe('pending');
+        expect(rec.deadline).toBeUndefined();
+        expect(rec.payload.noReply).toBeUndefined();
+        expect(rec.payload.noReplyDeadlineMs).toBeUndefined();
+      }
+      // 无人桶判定仍成立（B 组的 peer 路由轴照常）
+      const { humanPresentOf } = await import('ac-agents');
+      expect(humanPresentOf('alpha~beta')).toBe(false);
+      expect(humanPresentOf('user~alpha')).toBe(true);
     } finally {
       await dispose(fibers);
     }

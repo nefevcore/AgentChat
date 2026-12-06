@@ -380,20 +380,24 @@ describe('cr-1391 F5/F6：同壳任务的 await 查询语义与代答', () => {
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('F6：子任务 ask_questions → status=asking，父 answer 后子继续收束', async () => {
+  it('F6：子任务 ask_questions → run 收束（state=idle 带待答提问载荷），父 answer 后唤起新 run 续跑', async () => {
     seedAgent('papa', { rows: ['ask-questions'], settings: { subagent: { inProcess: true } } });
     const t = await bootTree('papa', undefined, true); // withGate 树才发 tool_calls
     try {
       const out = await t.sub.spawnOp({ task: 'F6 代答' });
       const id = out.childId as string;
-      await waitFor(() => { try { return t.sub.childBriefOf(id).state === 'asking'; } catch { return false; } }, 8000);
+      const agentRows = (): number => readLedger(path.join(sessionsDir(), id)).rows.filter((r) => typeof r.run === 'string' && r.role === 'agent').length;
+      // 子提问后 run 即收束（cr-1610：无 asking 态）——idle + 待答提问载荷
+      await waitFor(() => { try { return (t.sub.childBriefOf(id) as { interaction_id?: string }).interaction_id !== undefined; } catch { return false; } }, 8000);
       const brief = t.sub.childBriefOf(id) as { state: string; interaction_id?: string; questions?: Array<{ question: string; options: string[] }> };
-      expect(brief.state).toBe('asking');
+      expect(brief.state).toBe('idle');
       expect(brief.interaction_id).toBeTruthy();
+      const before = agentRows();
+      expect(before).toBeGreaterThan(0); // 首 run 终稿已落（收束，非挂起）
       const ans = await t.sub.answerOp(id, brief.questions!.map((q) => q.options[0] ?? ''), brief.interaction_id);
       expect(ans.status).toBe('answered');
-      // 子继续收束
-      await waitFor(() => readLedger(path.join(sessionsDir(), id)).rows.filter((r) => typeof r.run === 'string' && r.role === 'agent').length > 0, 10000);
+      // 回答到达 → late-reply 唤醒新 run → 续跑收束（终稿数增长）
+      await waitFor(() => agentRows() > before, 10000);
     } finally { await dispose(t); }
   }, 60_000);
 });

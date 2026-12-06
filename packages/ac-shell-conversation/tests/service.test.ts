@@ -960,14 +960,16 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       const first = conv.receiveEnvelope(msg('conv-a', 'a1', '慢问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
-      expect(conv.runState().runs.map((r: { conversationId: string }) => r.conversationId)).toEqual(['conv-a']);
+      expect(conv.runState().conversations.map((c) => c.conversationId)).toEqual(['conv-a']);
       // 会话 B 的信：B 门空闲 → 直接 run（旧单门：steer 落空 → 转投队列等 A）
       const second = conv.receiveEnvelope(msg('conv-b', 'b1', '跨会话信'), { fresh: true });
       // B 的首流入闸 = B run 已在途（与 A 并行）
       await new Promise((r) => setTimeout(r, 200));
-      const rs = conv.runState().runs;
-      expect(rs.map((r: { conversationId: string }) => r.conversationId).sort()).toEqual(['conv-a', 'conv-b']);
-      expect(rs.find((r: { conversationId: string }) => r.conversationId === 'conv-b')!.runId).toBe('run-b1');
+      const rs = conv.runState().conversations;
+      expect(rs.map((c) => c.conversationId).sort()).toEqual(['conv-a', 'conv-b']);
+      expect(rs.find((c) => c.conversationId === 'conv-b')!.run!.runId).toBe('run-b1');
+      // cr-1611 相位：首流挂起 = 模型调用在途 → thinking（已完成步数 0）
+      expect(rs.find((c) => c.conversationId === 'conv-b')!.run).toMatchObject({ phase: 'thinking', step: 0, tools: [] });
       // 各自收束互不干扰
       gates[1]!.resolve(); // 放行 B
       await second;
@@ -978,7 +980,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       const tail = conv.runState().recentSettled.map((s) => [s.conversationId, s.runId, s.finish]);
       expect(tail).toContainEqual(['conv-a', 'run-a1', 'ok']);
       expect(tail).toContainEqual(['conv-b', 'run-b1', 'ok']);
-      // 活跃集已空——尾巴与 runs 独立（收束后仍可读）
+      // 活跃集已空——尾巴与会话桶独立（收束后仍可读）
       expect(conv.runState().busy).toBe(false);
       // 两会话账本各自闭环
       for (const [cid, text] of [['conv-a', '慢问题'], ['conv-b', '跨会话信']] as const) {
@@ -993,7 +995,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
   }, 20_000);
 
   // cr-745 语义在 per-门下（cr-746）的同会话形态：next-turn 排队 → 收束点
-  // 链跑消费，runState 的 runs 数组随 run 换届（runId 正确归属会话）。
+  // 链跑消费，runState 的会话桶随 run 换届（runId 正确归属会话）。
   it('同会话链跑交接（cr-745×746）：排队 turn 的 run 在 runState 报正确 runId', async () => {
     seedAgent('alpha');
     const gates = [0, 1].map(() => {
@@ -1006,19 +1008,19 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       // 会话 conv-a 首 run 占门（首流挂起）
       const first = conv.receiveEnvelope(msg('conv-a', 'a1', '第一问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
-      expect(conv.runState()).toMatchObject({ busy: true, conversationId: 'conv-a', runId: 'run-a1' });
+      expect(conv.runState()).toMatchObject({ busy: true, conversations: [{ conversationId: 'conv-a', run: { runId: 'run-a1' } }] });
       // 同会话第二封 queue 排队（busy → delivery=queue 入队）
       await conv.receiveEnvelope(msg('conv-a', 'a2', '第二问', 'user', 'queue'), { fresh: true });
       expect(conv.queue('conv-a')).toHaveLength(1);
       // 放行首 run → 收束 → 链跑拉起 a2 run（第二流挂起）
       gates[0]!.resolve();
-      for (let i = 0; i < 100 && conv.runState().runId !== 'run-a2'; i++) {
+      for (let i = 0; i < 100 && conv.runState().conversations[0]?.run?.runId !== 'run-a2'; i++) {
         await new Promise((r) => setTimeout(r, 50));
       }
       const st = conv.runState();
       expect(st.busy).toBe(true);
-      expect(st.conversationId).toBe('conv-a');
-      expect(st.runId).toBe('run-a2'); // runId 随链跑换届（cr-745 交接语义）
+      expect(st.conversations[0]?.conversationId).toBe('conv-a');
+      expect(st.conversations[0]?.run?.runId).toBe('run-a2'); // runId 随链跑换届（cr-745 交接语义）
       gates[1]!.resolve();
       await first;
       expect(conv.isBusy()).toBe(false);
@@ -1026,6 +1028,55 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       // 行序（cr-1345 消费点落账）：a2 入站行在 a1 终稿后落（消费点真序），
       // a1 终稿在收束时——文件序 = 真实轮序
       expect(rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject').map((x) => x.content)).toEqual(['第一问', '[回复 第一问]', '第二问', '[回复 第二问]']);
+    } finally {
+      gates[0]!.resolve();
+      gates[1]!.resolve();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  // cr-1611（run-state-conversation-buckets §3.1）：runState 按会话分桶——
+  // run（门在途 + 循环相位）/ queue（排队未起 run）/ pending（等人挂会话，不挂 run）。
+  it('runState 分桶（cr-1611）：在跑会话 run+相位、同会话排队 queue、等人会话 pending；收束清空', async () => {
+    seedAgent('alpha');
+    const gates = [0, 1].map(() => {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => { resolve = r; });
+      return { promise, resolve };
+    });
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, undefined, gates.map((g) => g.promise));
+    try {
+      const first = conv.receiveEnvelope(msg('conv-a', 'a1', '慢问题'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      // 同会话第二封排队（未起 run——挂在会话桶的 queue 面）
+      await conv.receiveEnvelope(msg('conv-a', 'a2', '第二问', 'user', 'queue'), { fresh: true });
+      // 等人会话：无 run、无排队，只有一条未答复提问（cr-1610：提问后 run 收束，等人是会话事实）
+      const di = ctx.get('durableInteraction', false) as unknown as {
+        open(i: Record<string, unknown>): { id: string };
+        close(id: string, reason?: string): boolean;
+      };
+      const rec = di.open({ key: 'conv-b', kind: 'ask_questions', owner: 'alpha', payload: { questions: [{ question: 'q', options: ['x'] }] } });
+      const st = conv.runState();
+      expect(st.busy).toBe(true); // busy 只看在途 run——等人不算
+      // 最早活动在前（conv-a 的 run 起于 conv-b 的提问之前）
+      expect(st.conversations.map((c) => c.conversationId)).toEqual(['conv-a', 'conv-b']);
+      const a = st.conversations[0]!;
+      expect(a.run).toMatchObject({ runId: 'run-a1', phase: 'thinking', step: 0 });
+      expect(typeof a.run?.startedAt).toBe('number');
+      expect(typeof a.run?.since).toBe('number');
+      expect(a.queue).toEqual([expect.objectContaining({ id: 'a2', source: 'user' })]);
+      expect(typeof a.queue[0]?.enqueuedAt).toBe('number');
+      expect(a.pending).toEqual([]);
+      const b = st.conversations[1]!;
+      expect(b.run).toBeUndefined(); // run 缺席 = 只有等人
+      expect(b.queue).toEqual([]);
+      expect(b.pending).toEqual([{ id: rec.id, kind: 'ask', since: expect.any(Number) }]);
+      // 收束 + 提问终态 → 两桶皆空
+      gates[0]!.resolve();
+      gates[1]!.resolve();
+      await first;
+      di.close(rec.id, 'consumed');
+      expect(conv.runState()).toMatchObject({ busy: false, conversations: [] });
     } finally {
       gates[0]!.resolve();
       gates[1]!.resolve();
@@ -1216,7 +1267,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       const first = conv.receiveEnvelope(msg('conv-a', 'a1', '慢问题'), { fresh: true });
       const second = conv.receiveEnvelope(msg('conv-b', 'b1', '并行问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 200));
-      expect(conv.runState().runs.map((r: { conversationId: string }) => r.conversationId).sort()).toEqual(['conv-a', 'conv-b']);
+      expect(conv.runState().conversations.map((c) => c.conversationId).sort()).toEqual(['conv-a', 'conv-b']);
       expect(conv.requestRestart('conv-a')).toBe(true);
       expect(conv.requestRestart('conv-b')).toBe(true);
       gates[1]!.resolve(); // B 先收束——A 仍在途，全闲未到

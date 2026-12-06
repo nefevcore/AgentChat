@@ -92,25 +92,26 @@ export interface SubagentReply {
   text: string;
 }
 
-/** 子域 pending 提问投影（await 面——cr-729：子等回答时 await 直达可见） */
-export interface SubagentAsking {
+/** 子会话待答提问投影（answer 代答定位 / brief 引导载荷 / subagents/ask 事件载荷的数据面） */
+interface PendingAsk {
   childId: string;
   interactionId: string;
   questions: Array<{ question: string; options: string[]; multi?: true }>;
 }
 
 /** 子状态快照（引导返回）：await 落空 / send(sync) 无回执时的引导载荷——
- *  七态 + hint 下一步，调用方据此决策而非猜测子运行状态。判据单源
- *  childBriefOf（全复用既有信号，无新状态源）。 */
+ *  六态 + hint 下一步，调用方据此决策而非猜测子运行状态。判据单源
+ *  childBriefOf（全复用既有信号，无新状态源）。cr-1610：无 asking 态——
+ *  子一提问即收束（等人不是 run 的状态），待答提问以 idle + 提问载荷表达。 */
 export interface SubagentChildBrief {
-  state: 'running' | 'asking' | 'idle' | 'exited' | 'aborted' | 'detached' | 'archived';
+  state: 'running' | 'idle' | 'exited' | 'aborted' | 'detached' | 'archived';
   /** 已收束 run 数（0 = 从未出终稿） */
   settled_runs: number;
   /** 下一步引导（据 state 生成） */
   hint: string;
-  /** [asking] 待答交互 id */
+  /** 待答交互 id（子已提问并收束、回答未到——answer 代答后自动唤起续跑） */
   interaction_id?: string;
-  /** [asking] 问题载荷（与 answer 的 answers 顺序一致） */
+  /** 待答提问载荷（与 answer 的 answers 顺序一致） */
   questions?: Array<{ question: string; options: string[]; multi?: true }>;
   /** [aborted/exited] 死因投影 */
   exit?: { code: number | null; signal: string | null; aborted: boolean };
@@ -672,9 +673,9 @@ export class ShellSubagentService extends Service {
   /** 等新终稿（baseline = 投递时的终稿数；超时 = null）。不在场 = 抛错
    *（fail-loud——同主线 await 对未知 id 的早期校验语义；换代后句柄面空
    * 但物化域仍在管，cr-856 放宽 ownsChild——盘读面照常可用）。
-   * 无终稿但子域有 pending 提问（cr-729）→ 返回 asking 载荷——子的
-   * ask_questions 挂起对父此前不可见（父永轮 pending、子永等回答）。 */
-  async awaitOp(childId: string, timeoutMs: number, signal?: AbortSignal): Promise<SubagentReply | SubagentAsking | null> {
+   * 只返回终稿或 null（cr-1610：子一提问即收束——待答提问经 childBriefOf 的
+   * 引导载荷可见，await 无 asking 返回形态）。 */
+  async awaitOp(childId: string, timeoutMs: number, signal?: AbortSignal): Promise<SubagentReply | null> {
     if (!this.ownsChild(childId)) {
       throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
     }
@@ -688,20 +689,11 @@ export class ShellSubagentService extends Service {
       const last = this.lastSettled(childId, this.sessionDirOf(childId), 0);
       if (last !== null) return last;
     }
-    return this.awaitReplyThenAsk(childId, timeoutMs, signal);
+    return this.awaitReply(childId, timeoutMs, this.settledCount(childId), signal);
   }
 
-  private async awaitReplyThenAsk(childId: string, timeoutMs: number, signal?: AbortSignal): Promise<SubagentReply | SubagentAsking | null> {
-    const reply = await this.awaitReply(childId, timeoutMs, this.settledCount(childId), signal);
-    if (reply !== null) return reply;
-    // 等待落空（超时/中止）——子仍在等回答时优先回报 asking（比 pending 有信息量；
-    // 终稿已在前一行优先返回，两态不冲突）
-    return this.pendingAskOf(childId);
-  }
-
-  /** 子域 pending 提问投影（盘读 children/<id>/interactions.jsonl——子进程
-   * 持有自己的交互 store，父侧只读可见性；作答走 answerOp 控制帧）。 */
-  private pendingAskOf(childId: string): SubagentAsking | null {
+  /** 子会话待答提问投影（盘读交互账本——父侧只读可见性；作答走 answerOp）。 */
+  private pendingAskOf(childId: string): PendingAsk | null {
     // 同壳任务（cr-1391 F6）：交互记录落 **agent 级**文件（子 run 在本壳跑，
     // durableInteraction 行的 store 是 agents/<C>/interactions.jsonl），按 key=子 uuid
     // 过滤——铸子路径才读 children/<id>/ 的子域 store
@@ -780,14 +772,17 @@ export class ShellSubagentService extends Service {
     const progressFields = derived.available
       ? { progress: derived.value, progress_available: true as const }
       : { progress_available: false as const, progress_unavailable_reason: derived.reason };
-    const asking = this.pendingAskOf(uuid);
-    if (asking !== null) {
-      return { state: 'asking', settled_runs: settled, ...progressFields, interaction_id: asking.interactionId, questions: asking.questions,
-        hint: '任务已发起提问并挂起——用 action=answer 代答（无人值守场景下它会按 deadline 超时 fail-closed）。' };
-    }
     if (running) {
       return { state: 'running', settled_runs: settled, ...progressFields,
         hint: '任务正在本壳执行（per-门独立，不阻塞父会话）——完成通知自动到达；可 stop 中止。' };
+    }
+    // 已收束但提问仍待答（cr-1610：等人不是 run 的状态——子提问后 run 收束，
+    // 提问是会话待办）：状态如实 idle，引导面带提问载荷——answer 代答后回答
+    // 唤起新 run 续跑
+    const asking = this.pendingAskOf(uuid);
+    if (asking !== null) {
+      return { state: 'idle', settled_runs: settled, ...progressFields, interaction_id: asking.interactionId, questions: asking.questions,
+        hint: '任务已发起提问并收束，等待回答——用 action=answer 逐题代答，回答到达会自动唤起它续跑；不答它不会继续。' };
     }
     return { state: 'idle', settled_runs: settled, ...progressFields,
       hint: '任务已收束（无活跃 run）——await 等不到新终稿；要继续用 send 派新任务，不再需要时 delete 收割。' };
@@ -795,19 +790,19 @@ export class ShellSubagentService extends Service {
 
   /** 代答子 Agent 的 pending 提问（cr-729）：恒走 interactionReply 信封
    *（cr-1365 B1：控制帧 interaction-reply admin op 分支退役——在管/换管同一
-   * 信封协议，子壳收信面转 durableInteraction.reply → replied 事件 → 三态
-   * 注入全在子进程内闭环）。投递结构与 sendOp 同构：在管句柄直投，死链/
+   * 信封协议，子壳收信面转 durableInteraction.reply → replied 事件 → 两态
+   * 分流〔run 在跑步边界注入 / 已收束唤起新 run〕全在本壳闭环）。投递结构与 sendOp 同构：在管句柄直投，死链/
    * 无句柄降级 deliver() 盘面会合。duplicate / not-found 在子侧 store 判，
    * 信封单向——父侧 status 恒 'answered'（信封投出即返回）。落 inbox =
    * 挂起方（子进程）已死、代答无消费面——fail-loud（对齐 cr-736 文案面）。 */
   async answerOp(childId: string, answers: Array<string | string[] | null>, interactionId?: string): Promise<{ interactionId: string; status: string }> {
     const asking = this.pendingAskOf(childId);
     const id = interactionId !== undefined && interactionId !== '' ? interactionId : asking?.interactionId;
-    if (id === undefined) throw new Error('子 Agent 无待答提问（answer 前可 await 查看 asking 状态）');
+    if (id === undefined) throw new Error('子 Agent 无待答提问（status 可查待答提问——子须先发起提问并收束）');
     if (!this.ownsChild(childId)) throw new Error('子 Agent 不在管理面：' + childId + '（list 查询在场清单）');
     // cr-1391 F6 / cr-1396 E2：子 run 在本壳挂起等 durable 应答——**同进程同
     // store，直接 reply**（不经信封绕圈：conv 收 interactionReply 也是转
-    // durableInteraction.reply，这里省掉那一跳）。replied 事件三态续走既有。
+    // durableInteraction.reply，这里省掉那一跳）。replied 事件两态分流既有。
     if (!this.isInProcessTask(childId)) {
       throw new Error('存量子 Agent（' + childId + '）为旧铸子路径产物，无运行面可代答（cr-1396）');
     }
@@ -1154,7 +1149,7 @@ export class ShellSubagentService extends Service {
       name: 'subagent',
       description:
         '派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。'
-        + 'spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/queue 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/asking/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。'
+        + 'spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/queue 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。'
         + '注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。'
         + '长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。',
       parameters: {
@@ -1169,7 +1164,7 @@ export class ShellSubagentService extends Service {
           subagent_id: { type: 'string', description: '[send/await/answer/stop/delete] 目标子 Agent ID（spawn 返回的 subagent_id，可 list 查询；勿凭记忆复写）' },
           message: { type: 'string', description: '[send] 给该子 Agent 的消息内容（自包含，或基于该子 Agent 已有进展的追问/补充指示）——不是给其他 Agent 或用户发消息' },
           mode: { type: 'string', enum: ['async', 'sync', 'steer', 'queue'], description: '[send] 投递语义：async（缺省）立即返回，忙时排队；sync 阻塞到消费本条消息的 run 收束并返回结果（超时无回执返回 status=no_reply_yet + 子状态快照）；steer 注入当前 run 的下一步（空闲则开新 run）；queue 排队到当前 run 收束后独立执行（async 忙时同此）' },
-          timeout_s: { type: 'number', description: '[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/asking/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后终稿自动回投发起会话，拿到 pending 即收手转做其他工作）。子 Agent 有 pending 提问时返回 asking + 问题载荷——用 action=answer 代答，否则子会一直等', minimum: 0 },
+          timeout_s: { type: 'number', description: '[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后终稿自动回投发起会话，拿到 pending 即收手转做其他工作）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 action=answer 代答，回答到达自动唤起它续跑', minimum: 0 },
           answers: { type: 'array', items: { type: ['string', 'array', 'null'] }, description: '[answer] 对子 Agent pending 提问的逐题回答（与提问顺序一一对应；单选 = 选项文本或 null 跳过，多选 = 文本数组）' },
           wait_time: { type: 'number', description: '[spawn] 正值 = 阻塞等首条任务终稿（秒；超时返回已转后台，结果稍后 await 查询）', minimum: 0 },
           query: { type: 'string', description: '[list] 按 id/名称子串过滤' },
@@ -1272,21 +1267,8 @@ export class ShellSubagentService extends Service {
             const timeoutS = Math.max(0, Number(args.timeout_s ?? 0));
             const childId = childOf();
             const reply = await this.awaitOp(childId, timeoutS * 1000, call.signal);
-            // 落空（超时/中止）：附子状态快照引导（running/asking/exited 等 + hint），不让调用方猜
+            // 落空（超时/中止）：附子状态快照引导（running/idle/exited 等 + hint），不让调用方猜
             if (reply === null) return { ok: true, output: { action: 'await', status: 'pending', waited_seconds: timeoutS, ...this.childBriefOf(childId) } };
-            if ('interactionId' in reply && 'questions' in reply) {
-              return {
-                ok: true,
-                output: {
-                  action: 'await',
-                  status: 'asking',
-                  settled_runs: this.settledCount(childId),
-                  interaction_id: reply.interactionId,
-                  questions: reply.questions,
-                  note: '子 Agent 已发起提问并挂起等待——用 action=answer 逐题作答（answers 与 questions 顺序一致）；不答它不会继续',
-                },
-              };
-            }
             return { ok: true, output: { action: 'await', status: 'settled', result: { text: reply.text } } };
           }
           case 'answer': {
@@ -1297,7 +1279,7 @@ export class ShellSubagentService extends Service {
               childOf(), answers as Array<string | string[] | null>,
               typeof args.interaction_id === 'string' && args.interaction_id !== '' ? args.interaction_id : undefined,
             );
-            return { ok: true, output: { action: 'answer', ...out, note: '作答已投递（子侧 store 判重/判存——重复或过期作答不报错）——子 Agent 将自动继续（忙时步边界注入/挂起中即时续走）；终稿稍后 await 收取' } };
+            return { ok: true, output: { action: 'answer', ...out, note: '作答已投递（子侧 store 判重/判存——重复或过期作答不报错）——子 Agent 将自动继续（run 在跑则步边界注入 / 已收束则唤起新 run）；终稿稍后 await 收取' } };
           }
           case 'status': {
             // 主动查状态（零等待）：childBriefOf 七态快照 + 进度统计 + name/pid

@@ -1,11 +1,7 @@
 // ============================================================
-// ac-ask-questions：ask_questions 工具（发起体 + loop/run-idle 挂起等待）
-// + late-reply 唤醒（run 死后纯 context 行回投）
-//
-// 2026-02-00 挂起重构：execute 即返 awaiting 标记；等待语义 =
-//   · loop/run-idle 监听器（同 run 续走——本文件 mock loop 不真跑，
-//     经「工具层登记 + 事件对账」间接断言）
-//   · late-reply（run 死后 deliver 回投——登记表缺席判定）
+// ac-ask-questions：ask_questions 工具（发起体）+ 作答分流
+// （run 在跑 steer 步边界注入 / 已收束 late-reply 回投——本文件无活跃 run，
+// steer 恒落空，断言 late-reply 路径；全链路见 settle-wake.integration.test.ts）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -81,7 +77,7 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     expect(qs[0].options).toEqual(['方案A —— 最快', '纯字符串选项', '只有标签']);
   });
 
-  it('发起即返：awaiting 标记 + interaction 落盘 + correlationId=toolCallId；open 保持 pending（等待归 loop）', async () => {
+  it('发起即返：awaiting 标记 + interaction 落盘 + correlationId=toolCallId；open 保持 pending（等人是会话待办）', async () => {
     const { ctx } = await boot({ backend: 'memory' });
     const r = await exec(ctx, {
       name: 'ask_questions',
@@ -320,7 +316,7 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     expect((open2!.payload as { access?: string }).access).toBeUndefined();
   });
 
-  it('deadline 已移除（2026-09-21）：open 不带 deadline——等待无超时，直到用户回答', async () => {
+  it('open 不带 deadline——提问不设期限，直到用户回答', async () => {
     const { ctx } = await boot({ backend: 'memory' });
     await exec(ctx, {
       name: 'ask_questions',
@@ -329,13 +325,13 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
       conversationId: 'helper',
     });
     const open = ctx.durableInteraction.listOpen({ key: 'helper' })[0];
-    expect(open.deadline).toBeUndefined(); // 不再落盘（idle 挂起等待，无超时）
+    expect(open.deadline).toBeUndefined(); // 不落盘（cr-1610：run 不挂起，等人无期限）
   });
 
 
 });
 
-describe('late-reply 唤醒（run 已死时的作答回投——登记表缺席判定）', () => {
+describe('late-reply 唤醒（run 已收束时的作答回投——steer 落空判定）', () => {
   async function bootWithConversation(
     deliveries: Array<{ agentId: string; message: string; options: Record<string, unknown> }>,
   ) {
@@ -365,7 +361,7 @@ describe('late-reply 唤醒（run 已死时的作答回投——登记表缺席�
     return ctx;
   }
 
-  it('answered 且登记表缺席（run 已死——重启后场景）→ conversation.deliver 回投（sender:event）', async () => {
+  it('answered 且无活跃 run（run 已收束——重启后场景）→ conversation.deliver 回投（origin:interaction）', async () => {
     const deliveries: Array<{ agentId: string; message: string; options: Record<string, unknown> }> = [];
     const ctx = await bootWithConversation(deliveries);
     const rec = ctx.durableInteraction.open({
@@ -382,11 +378,11 @@ describe('late-reply 唤醒（run 已死时的作答回投——登记表缺席�
     expect(deliveries[0]!.message).toContain('A');
   });
 
-  it('登记表在场且 agentLoop 行未装（组合可选：无 steer 通道）→ 回落 late-reply deliver', async () => {
+  it('无活跃 run（steer 落空）→ 回落 late-reply deliver', async () => {
     const deliveries: Array<{ agentId: string; message: string; options: Record<string, unknown> }> = [];
     const ctx = await bootWithConversation(deliveries);
-    // 发起体路径写入登记表（agentId 在场）；本装配无 loop/agentLoop 行——
-    // 挂起不存在，忙步 steer 通道缺席 → 回落 deliver 回投（答案不丢）
+    // 发起体路径照常（agentId 在场）；本装配无活跃 run——steer 落空
+    // → 回落 deliver 回投（答案不丢）
     await exec(ctx, {
       name: 'ask_questions',
       args: { questions: [{ question: 'q', options: ['x'] }] },

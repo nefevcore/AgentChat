@@ -37,7 +37,7 @@ import { PostOffice } from 'ac-post-office';
 import { readActivationLock } from 'ac-envelope-core';
 import { assembleWebServer, attachWebSurface, type WebRing } from 'ac-host-webui';
 import { createUserStub } from 'ac-host-app/user-stub';
-import { createOrchestrator, type OrchestratorHandle } from './orchestrator.ts';
+import { createOrchestrator, type OrchestratorHandle, type RunStateSnapshot } from './orchestrator.ts';
 import { createShellStatePoller, type ShellStatePoller } from './shell-state-poller.ts';
 import { createAdminPreview } from './admin-preview.ts';
 import { resolveAnchors } from './anchors.ts';
@@ -253,7 +253,7 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
   // 壳内服务面端口持有器（web 面先装配、orchestrator 后创建——惰性回填，cr-569）
   const shellPort: { port: OrchestratorHandle | null } = { port: null };
   // cr-824 批二：poller 惰性容器（poller 创建晚于 web 表面装配——同 shellPort 回填模式）
-  const pollerRef: { snap: (() => Map<string, { runs: Array<{ conversationId: string; runId: string | null; startedAt: number }> }> | null) | null } = { snap: null };
+  const pollerRef: { snap: (() => Map<string, RunStateSnapshot> | null) | null } = { snap: null };
   // 宿主代数（cr-1532）：boot 入口取值——WS_READY epoch（web-server 行）与
   // host-facts bootAt（boot 尾落盘）同一常量。此前 epoch 读盘取上一代的值
   //（文件晚于 web-server 装配才写），落盘面须与此处同一来源。
@@ -305,6 +305,8 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
       user,
       // cr-1600：inbound 取消协作的壳控制面（惰性回填——编排面晚于行装配创建）
       shellPort: () => shellPort.port,
+      // cr-1613：inbound 看护读壳状态镜像（poller 惰性回填同款）
+      pollerSnapshot: ringOptions.pollerSnapshot,
       ...(mounted.has('preset-builtin') ? { templatesDir: ANCHORS.templatesDir } : {}),
     });
     for (const id of derived.rowIds) {

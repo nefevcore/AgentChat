@@ -8,7 +8,7 @@
 // SDK 投影注入住 prompt.ts（2026-09-21 注入轴重构——经系统提示，不经
 // 工具体传 worker）。
 //
-// 预算冻结（2026-02-00 ask 挂起重构后，子调用挂起源主要是 approval；ask_questions 已即返）：本 run 子调用挂起 durable-interaction（
+// 预算冻结（cr-1610：豁免源 = 审批卡——ask_questions 发起即返、run 不挂起）：本 run 子调用挂起 durable-interaction（
 // approval——均以 correlationId=子调用 toolCallId 落盘）期间，墙钟看门狗
 // 暂停、子调用计费剔除冻结区间——预算约束机器时间，人的应答时间不是
 // 机器时间（「审批等待不计 compute」口径的执行化）。
@@ -525,8 +525,8 @@ export async function executeRunCode(
   let workerReady = false;
 
   // —— 预算冻结（软依赖 durableInteraction；缺席 = 行为同旧版）——
-  // 冻结区间（毫秒墙钟）：本 run 挂起 durable 交互的等待期（2026-02-00 ask 挂起
-  // 重构后主要源 = approval；ask_questions 已即返）。区间内墙钟不计
+  // 冻结区间（毫秒墙钟）：本 run 挂起 durable 交互的等待期（豁免源 = 审批卡；
+  // cr-1610 起 ask_questions 发起即返、无挂起）。区间内墙钟不计
   // maxWallMs（看门狗暂停）、不进子调用计费。区间由 opened/replied/closed
   // 三事件对账（圈定键 = correlationId 前缀 execId#——桥接层拼子调用
   // toolCallId 的既有约定，挂起工具的 open 均按它落盘）。

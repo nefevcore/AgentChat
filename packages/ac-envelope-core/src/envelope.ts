@@ -64,7 +64,7 @@ export interface Envelope {
    *   completion=true 完成回执标记：不作会话发言，只投回发起会话（cr-712）
    *   notice=true     通知信：不触发回信（不入回信直投面）
    *   broadcast=true  群广播扇出标记：收方终稿不回投发送方（cr-712 方案 A）
-   *   interactionOpened 交互开启通知 { record }：ask 挂起时通知应答方（子域面 =
+   *   interactionOpened 交互开启通知 { record }：ask 提问发起时通知应答方（子域面 =
    *                   父壳、peer 面 = 委托对端），与 interactionReply 成对；
    *                   cr-1366 起为现行词（原 childAsk / peerAsk 两套并一）；
    *                   不用 interaction-opened——旁带流帧 kind 已占用，三层同名必混

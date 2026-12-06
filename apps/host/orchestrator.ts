@@ -124,12 +124,112 @@ export interface OrchestratorHandle {
 /**
  * 宿主 app 编排面：句柄池 + 按需拉起 + re-tap + 邮局钩子。
  */
-/** 活壳 run-state 快照（壳侧 conversation.runState 投影——cr-748 对账面数据源） */
+/** run 活动桶（壳侧 conversation.runState 的 run 面——cr-1611）。相位字段缺席 =
+ *  老壳回执回填 / 首 step 前窗口；消费方遇未知相位不做时间判定（宁漏不误）。 */
+export interface RunStateRunBucket {
+  runId: string | null;
+  startedAt: number;
+  /** 循环相位（词表归 ac-agent-loop 的 LoopRunPhase——宿主不依赖壳行包，镜像侧按线协议字面量书写） */
+  phase?: 'thinking' | 'acting';
+  /** 进入当前相位的时刻 */
+  since?: number;
+  /** 已完成步数 */
+  step?: number;
+  /** phase = acting 时非空：在途工具 */
+  tools?: Array<{ name: string; startedAt: number }>;
+}
+
+/** 会话活动桶：run / queue / pending 三面——run 缺席 = 该会话此刻只有排队或等人 */
+export interface RunStateConversationBucket {
+  conversationId: string;
+  run?: RunStateRunBucket;
+  /** 排队中、未起 run */
+  queue: Array<{ id: string; enqueuedAt: number; source: string }>;
+  /** 该会话未答复的交互（等人事实——挂在会话上，不挂在 run 上） */
+  pending: Array<{ id: string; kind: 'ask' | 'approval'; since: number }>
+}
+
+/** 活壳 run-state 快照（壳侧 conversation.runState 投影——cr-748 对账面数据源）。
+ *  cr-1611 分桶形状，**镜像类型单源**：poller / boot 镜像端口 / ac-host-webui
+ *  （ac-host-app/orchestrator 导出面）共用本定义，不再各处手写。 */
 export interface RunStateSnapshot {
   bootId: string;
   busy: boolean;
-  runs: Array<{ conversationId: string; runId: string | null; startedAt: number }>;
+  conversations: RunStateConversationBucket[];
   recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: string }>;
+}
+
+// —— run-state 回执抄写（壳侧回执是外部输入：逐字段重建、不持引用——宿主对自身
+//    内存的保护；形状不符的条目/字段丢弃而非透传） ——
+const strOf = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+const numOf = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
+
+function copyRunBucket(r: Record<string, unknown>): RunStateRunBucket {
+  const phase = r.phase === 'thinking' || r.phase === 'acting' ? r.phase : undefined;
+  const since = numOf(r.since);
+  return {
+    runId: strOf(r.runId) ?? null,
+    startedAt: numOf(r.startedAt) ?? 0,
+    // 相位与进入时刻同进同出（半套 = 坏回执，整体按无相位处理）
+    ...(phase !== undefined && since !== undefined
+      ? {
+        phase,
+        since,
+        step: numOf(r.step) ?? 0,
+        tools: Array.isArray(r.tools)
+          ? r.tools.flatMap((t) => {
+            const name = strOf((t as Record<string, unknown> | null)?.name);
+            const startedAt = numOf((t as Record<string, unknown> | null)?.startedAt);
+            return name !== undefined && startedAt !== undefined ? [{ name, startedAt }] : [];
+          })
+          : [],
+      }
+      : {}),
+  };
+}
+
+function copyConversationBuckets(raw: unknown[]): RunStateConversationBucket[] {
+  const out: RunStateConversationBucket[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object') continue;
+    const c = item as Record<string, unknown>;
+    const conversationId = strOf(c.conversationId);
+    if (conversationId === undefined) continue;
+    out.push({
+      conversationId,
+      ...(c.run !== null && typeof c.run === 'object' ? { run: copyRunBucket(c.run as Record<string, unknown>) } : {}),
+      queue: Array.isArray(c.queue)
+        ? c.queue.flatMap((q) => {
+          const id = strOf((q as Record<string, unknown> | null)?.id);
+          const enqueuedAt = numOf((q as Record<string, unknown> | null)?.enqueuedAt);
+          return id !== undefined && enqueuedAt !== undefined
+            ? [{ id, enqueuedAt, source: strOf((q as Record<string, unknown>).source) ?? 'agent' }]
+            : [];
+        })
+        : [],
+      pending: Array.isArray(c.pending)
+        ? c.pending.flatMap((p) => {
+          const id = strOf((p as Record<string, unknown> | null)?.id);
+          const kind = (p as Record<string, unknown> | null)?.kind;
+          const since = numOf((p as Record<string, unknown> | null)?.since);
+          return id !== undefined && (kind === 'ask' || kind === 'approval') && since !== undefined ? [{ id, kind, since }] : [];
+        })
+        : [],
+    });
+  }
+  return out;
+}
+
+/** 老壳回执（cr-1611 前的 runs[] 形状）回填为无相位的桶——跨代兼容：新宿主 × 老壳 */
+function backfillConversationBuckets(runs: unknown): RunStateConversationBucket[] {
+  if (!Array.isArray(runs)) return [];
+  const out: RunStateConversationBucket[] = [];
+  for (const r of runs as Array<Record<string, unknown> | null>) {
+    const conversationId = strOf(r?.conversationId);
+    if (r === null || conversationId === undefined) continue;
+    out.push({ conversationId, run: { runId: strOf(r.runId) ?? null, startedAt: numOf(r.startedAt) ?? 0 }, queue: [], pending: [] });
+  }
+  return out;
 }
 
 export function createOrchestrator(options: OrchestratorOptions): OrchestratorHandle {
@@ -442,7 +542,7 @@ export function createOrchestrator(options: OrchestratorOptions): OrchestratorHa
       }
       try {
         const st = await manageCall(lock.hint, { ctrl: 'admin', op: 'run-state' }, manageProbeMs) as
-          | { busy?: unknown; runs?: unknown; recentSettled?: unknown }
+          | { busy?: unknown; conversations?: unknown; runs?: unknown; recentSettled?: unknown }
           | null
           | undefined;
         // 双源喂活（换代接管 D1）：探测成功 = 第二心跳源喂池内句柄——
@@ -452,15 +552,10 @@ export function createOrchestrator(options: OrchestratorOptions): OrchestratorHa
         out.set(agentId, {
           bootId: lock.bootId,
           busy: st?.busy === true,
-          runs: Array.isArray(st?.runs)
-            ? (st.runs as Array<Record<string, unknown>>)
-                .filter((r) => typeof r.conversationId === 'string' && r.conversationId !== '')
-                .map((r) => ({
-                  conversationId: r.conversationId as string,
-                  runId: typeof r.runId === 'string' && r.runId !== '' ? r.runId : null,
-                  startedAt: typeof r.startedAt === 'number' ? r.startedAt : 0,
-                }))
-            : [],
+          // cr-1611：新壳回执 conversations[] 逐字段抄写；老壳（runs[]）回填无相位桶
+          conversations: Array.isArray(st?.conversations)
+            ? copyConversationBuckets(st.conversations)
+            : backfillConversationBuckets(st?.runs),
           recentSettled: Array.isArray(st?.recentSettled)
             ? (st.recentSettled as Array<Record<string, unknown>>)
                 .filter((r) => typeof r.runId === 'string' && typeof r.conversationId === 'string')

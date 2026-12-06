@@ -12,6 +12,7 @@ import type { Context } from '@agentchat/cordis';
 import { registerOpsFace } from '../src/face-ops.ts';
 import { writeAgentConfig } from 'ac-agents-core';
 import type { ShellAdminPort } from '../src/face-shell.ts';
+import type { RunStateSnapshot } from 'ac-host-app/orchestrator';
 
 type Handler = (params: unknown) => unknown;
 
@@ -267,7 +268,8 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
       expect(typeof snap.digest).toBe('string');
       expect(snap.groups).toEqual([]);
-      expect(snap.running).toEqual([{ agentId: 'a1', conversationId: 'c1', runId: 'r1', handle: 'c1~a1', startedAt: 42 }]);
+      // cr-1611：活跃面 = activity[]（分桶一贯到载荷）；老壳顶层单 run 回执回填为桶
+      expect(snap.activity).toEqual([{ agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: { runId: 'r1', startedAt: 42 }, queue: [], pending: [] }]);
       const convs = snap.conversations as Array<Record<string, unknown>>;
       expect(convs).toHaveLength(2);
       const c1 = convs.find((c) => c.conversationId === 'c1')!;
@@ -294,7 +296,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  it('观测失败（cr-802）：全部壳探测失败 → unchanged 轻载荷（running 不清空）；恢复后正常步进', async () => {
+  it('观测失败（cr-802）：全部壳探测失败 → unchanged 轻载荷（activity 不清空）；恢复后正常步进', async () => {
     const root = tmpRoot('snap-observe-fail');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -314,12 +316,12 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       const { web, handlers } = collect();
       registerOpsFace(web, ctx, { dataRoot: root, shellPort: () => port });
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
-      expect((snap.running as unknown[]).length).toBe(1);
-      // 观测失败拍：unchanged 轻载荷——running 投影不清空（光环不闪）
+      expect((snap.activity as unknown[]).length).toBe(1);
+      // 观测失败拍：unchanged 轻载荷——activity 投影不清空（光环不闪）
       fail = true;
       const degraded = await handlers.get('runs/snapshot')!({ digest: snap.digest }) as Record<string, unknown>;
       expect(degraded.unchanged).toBe(true);
-      // 观测恢复：正常投影（run 真收束后 digest 步进、running 清空）
+      // 观测恢复：正常投影（run 真收束后 digest 步进、activity 清空）
       fail = false;
       const settled: ShellAdminPort = {
         async ensureAgent() { throw new Error('不该拉起壳'); },
@@ -330,14 +332,15 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       registerOpsFace(w2, ctx, { dataRoot: root, shellPort: () => settled });
       const third = await h2.get('runs/snapshot')!({ digest: snap.digest }) as Record<string, unknown>;
       expect(third.unchanged).toBeUndefined();
-      expect(third.running).toEqual([]);
+      expect(third.activity).toEqual([]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
   // cr-824 批二：poller 镜像优先——在场时读镜像（零现探），缺席退回现探。
-  it('runningOf（cr-824 批二）：pollerSnapshot 在场 → 读镜像不走 run-state 帧；缺席 → 现探退路', async () => {
+  // cr-1611：activity[] 分桶载荷 + 指纹纳相位 / 工具名 / since / 排队 id / 等人 id（step 不进）。
+  it('activityOf（cr-824 批二 / cr-1611）：读镜像出分桶；相位转移与排队 / 等人入指纹、step 不进；缺席 → 现探退路（老壳回执回填）', async () => {
     const root = tmpRoot('snap-poller');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -348,24 +351,66 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       liveShellIds: () => ['a1'],
       async control() { throw new Error('镜像在场不得现探'); },
     };
-    const mirror = new Map([
-      ['a1', { bootId: 'b1', busy: true, runs: [{ conversationId: 'c1', runId: 'r1', startedAt: 42 }], recentSettled: [] }],
-    ]);
+    let mirrorState: RunStateSnapshot = {
+      bootId: 'b1', busy: true,
+      conversations: [{ conversationId: 'c1', run: { runId: 'r1', startedAt: 42 }, queue: [], pending: [] }],
+      recentSettled: [],
+    };
+    const mirror = new Map<string, RunStateSnapshot>([['a1', mirrorState]]);
+    const refresh = (): void => { mirror.set('a1', mirrorState); };
     try {
       const { web, handlers } = collect();
       registerOpsFace(web, ctx, { dataRoot: root, shellPort: () => port, pollerSnapshot: () => mirror });
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
-      expect(snap.running).toEqual([{ agentId: 'a1', conversationId: 'c1', runId: 'r1', handle: 'c1~a1', startedAt: 42 }]);
-      // 镜像端口返回 null（orchestrate:false 形态）→ 退回现探（port 仍可答）
+      expect(snap.activity).toEqual([{ agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: { runId: 'r1', startedAt: 42 }, queue: [], pending: [] }]);
+      const of = async (digest: string): Promise<Record<string, unknown>> => await handlers.get('runs/snapshot')!({ digest }) as Record<string, unknown>;
+      const acting = (step: number) => ({ runId: 'r1', startedAt: 42, phase: 'acting' as const, since: 50, step, tools: [{ name: 'pwsh', startedAt: 50 }] });
+      // 相位转移（run 不变）→ digest 步进，载荷带相位与工具名
+      mirrorState = { ...mirrorState, conversations: [{ conversationId: 'c1', run: acting(1), queue: [], pending: [] }] };
+      refresh();
+      const phaseSnap = await of(snap.digest as string);
+      expect(phaseSnap.unchanged).toBeUndefined();
+      expect(phaseSnap.digest).not.toBe(snap.digest);
+      expect((phaseSnap.activity as Array<{ run: { phase: string } }>)[0]!.run.phase).toBe('acting');
+      // step 递增 → digest 不变（否则每步推整份载荷）
+      mirrorState = { ...mirrorState, conversations: [{ conversationId: 'c1', run: acting(7), queue: [], pending: [] }] };
+      refresh();
+      expect(await of(phaseSnap.digest as string)).toMatchObject({ unchanged: true });
+      // 排队 id / 等人 id 入指纹；等人会话成桶（run 缺席）
+      mirrorState = {
+        ...mirrorState,
+        conversations: [
+          { conversationId: 'c1', run: acting(7), queue: [{ id: 'q1', enqueuedAt: 60, source: 'user' }], pending: [{ id: 'dur-1', kind: 'ask', since: 61 }] },
+          { conversationId: 'c9', queue: [], pending: [{ id: 'dur-9', kind: 'approval', since: 62 }] },
+        ],
+      };
+      refresh();
+      const queued = await of(phaseSnap.digest as string);
+      expect(queued.unchanged).toBeUndefined();
+      expect(queued.activity).toEqual([
+        { agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: acting(7), queue: [{ id: 'q1', enqueuedAt: 60, source: 'user' }], pending: [{ id: 'dur-1', kind: 'ask', since: 61 }] },
+        { agentId: 'a1', conversationId: 'c9', handle: 'c9~a1', queue: [], pending: [{ id: 'dur-9', kind: 'approval', since: 62 }] },
+      ]);
+      // 镜像端口返回 null（orchestrate:false 形态）→ 退回现探：新壳分桶回执原样成条
       const probe: ShellAdminPort = {
         async ensureAgent() { throw new Error('不该拉起壳'); },
         liveShellIds: () => ['a1'],
-        async control() { return { runs: [{ conversationId: 'c1', runId: 'r2', startedAt: 7 }] }; },
+        async control() { return { busy: true, conversations: [{ conversationId: 'c1', run: { runId: 'r2', startedAt: 7, phase: 'thinking', since: 8, step: 0, tools: [] }, queue: [], pending: [] }] }; },
       };
       const { web: w2, handlers: h2 } = collect();
       registerOpsFace(w2, ctx, { dataRoot: root, shellPort: () => probe, pollerSnapshot: () => null });
       const snap2 = await h2.get('runs/snapshot')!({}) as Record<string, unknown>;
-      expect(snap2.running).toEqual([{ agentId: 'a1', conversationId: 'c1', runId: 'r2', handle: 'c1~a1', startedAt: 7 }]);
+      expect(snap2.activity).toEqual([{ agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: { runId: 'r2', startedAt: 7, phase: 'thinking', since: 8, step: 0, tools: [] }, queue: [], pending: [] }]);
+      // 老壳回执（runs[]）→ 回填无相位的桶
+      const oldShell: ShellAdminPort = {
+        async ensureAgent() { throw new Error('不该拉起壳'); },
+        liveShellIds: () => ['a1'],
+        async control() { return { runs: [{ conversationId: 'c1', runId: 'r4', startedAt: 9 }] }; },
+      };
+      const { web: w3, handlers: h3 } = collect();
+      registerOpsFace(w3, ctx, { dataRoot: root, shellPort: () => oldShell, pollerSnapshot: () => null });
+      const snap3 = await h3.get('runs/snapshot')!({}) as Record<string, unknown>;
+      expect(snap3.activity).toEqual([{ agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: { runId: 'r4', startedAt: 9 }, queue: [], pending: [] }]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -396,7 +441,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  it('多 run 壳（cr-746 per-门）：run-state runs 数组逐条入活跃集；旧单 run 形状兼容', async () => {
+  it('多 run 壳（cr-746 per-门）：老壳 runs 数组 / 顶层单 run 字段回填为会话桶，新壳 conversations 分桶透传', async () => {
     const root = tmpRoot('snap-multirun');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q1', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -417,13 +462,25 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
         },
         // 旧形状：单 run 顶层字段（升级壳共存期）
         a2: { busy: true, conversationId: 'c3', runId: 'r3', startedAt: 30, queuedTurns: 0 },
+        // cr-1611 新形状：分桶回执（在跑会话 + 仅等人会话）
+        a3: {
+          busy: true,
+          conversations: [
+            { conversationId: 'c5', run: { runId: 'r5', startedAt: 40, phase: 'acting', since: 41, step: 2, tools: [{ name: 'read', startedAt: 41 }] }, queue: [{ id: 'q5', enqueuedAt: 45, source: 'agent' }], pending: [] },
+            { conversationId: 'c6', queue: [], pending: [{ id: 'dur-6', kind: 'ask', since: 46 }] },
+          ],
+        },
       });
       registerOpsFace(web, ctx, { dataRoot: root, shellPort: () => port });
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
-      expect((snap.running as Array<Record<string, unknown>>).sort((x, y) => String(x.startedAt) < String(y.startedAt) ? -1 : 1)).toEqual([
-        { agentId: 'a1', conversationId: 'c1', runId: 'r1', handle: 'c1~a1', startedAt: 10 },
-        { agentId: 'a1', conversationId: 'c2', runId: 'r2', handle: 'c2~a1', startedAt: 20 },
-        { agentId: 'a2', conversationId: 'c3', runId: 'r3', handle: 'c3~a2', startedAt: 30 },
+      // 最早活动在前（在跑看 run 起始；仅等人看提问时刻）
+      const startedOf = (c: Record<string, unknown>): number => (c.run as { startedAt: number } | undefined)?.startedAt ?? (c.pending as Array<{ since: number }>)[0]?.since ?? 0;
+      expect([...(snap.activity as Array<Record<string, unknown>>)].sort((x, y) => startedOf(x) - startedOf(y))).toEqual([
+        { agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: { runId: 'r1', startedAt: 10 }, queue: [], pending: [] },
+        { agentId: 'a1', conversationId: 'c2', handle: 'c2~a1', run: { runId: 'r2', startedAt: 20 }, queue: [], pending: [] },
+        { agentId: 'a2', conversationId: 'c3', handle: 'c3~a2', run: { runId: 'r3', startedAt: 30 }, queue: [], pending: [] },
+        { agentId: 'a3', conversationId: 'c5', handle: 'c5~a3', run: { runId: 'r5', startedAt: 40, phase: 'acting', since: 41, step: 2, tools: [{ name: 'read', startedAt: 41 }] }, queue: [{ id: 'q5', enqueuedAt: 45, source: 'agent' }], pending: [] },
+        { agentId: 'a3', conversationId: 'c6', handle: 'c6~a3', queue: [], pending: [{ id: 'dur-6', kind: 'ask', since: 46 }] },
       ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -439,7 +496,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       const { web, handlers } = collect();
       registerOpsFace(web, ctx, { dataRoot: root });
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
-      expect(snap.running).toEqual([]);
+      expect(snap.activity).toEqual([]);
       expect(snap.conversations).toHaveLength(1);
       expect(snap.usageTotals).toBeUndefined(); // usage 行缺席 = 不垫假数
     } finally {

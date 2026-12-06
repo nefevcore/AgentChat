@@ -42,6 +42,7 @@ import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, archiveMaxTokensOfConvSettings, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
 import { normalizePoolModels } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）
 import { OpenAICompletions, type CompletionsOptions } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）
+import type { RunStateRunBucket, RunStateSnapshot } from 'ac-host-app/orchestrator'; // 宿主镜像类型单源（cr-1611）
 
 interface WebFace {
   registerRpc(method: string, handler: (params: unknown) => unknown): void;
@@ -57,9 +58,10 @@ export interface FaceOpsDeps {
   /** 编排面惰性端口（runs/snapshot 活跃集——活壳 run-state 帧；缺席 = 无活跃面） */
   shellPort?: () => ShellAdminPort | null;
   /** 宿主壳状态镜像（cr-824 批二：poller 每拍 peek 的宿主内存镜像——
-   *  在场时活跃集读它（零现探、无观测失败态——永阻塞不了）；缺席 = 退回
-   *  collectRunning 现探（独立形态/旧接线兼容）。 */
-  pollerSnapshot?: () => Map<string, { runs: Array<{ conversationId: string; runId: string | null; startedAt: number }> }> | null;
+   *  在场时活跃面读它（零现探、无观测失败态——永阻塞不了）；缺席 = 退回
+   *  collectActivity 现探（独立形态/旧接线兼容）。类型 = 宿主镜像单源
+   *  RunStateSnapshot（cr-1611——不再手写形状）。 */
+  pollerSnapshot?: () => Map<string, RunStateSnapshot> | null;
 }
 
 /** 仓库根解析：AGENTCHAT_VERSION_JSON（bundle 形态 env 注入）> 包相对缺省。
@@ -82,36 +84,96 @@ function optStr(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined;
 }
 
-/** 活跃 run 聚集（活壳逐个 run-state 帧——busy 壳才成条，闲壳在跑不算）。
- * cr-598 提为共享件：runs/snapshot 与 conversation/stats / session/history
- * 活投影同源（stats 曾硬编码空壳——前端 resume 与流式静默探针两链全断）。
+/** 会话活动条目（runs/snapshot 的 activity[] 载荷——cr-1611 分桶一贯到底：壳 →
+ *  镜像 → RPC 同形，不在中途拍平）。run 缺席 = 该会话此刻只有排队或等人。 */
+export interface ActivityEntry {
+  agentId: string;
+  conversationId: string;
+  /** 门地址（runAddress：自会话 = agentId，其余 = conversationId~agentId） */
+  handle: string;
+  run?: RunStateRunBucket;
+  /** 排队中、未起 run */
+  queue: Array<{ id: string; enqueuedAt: number; source: string }>;
+  /** 该会话未答复的交互（等人事实——挂在会话上，不挂在 run 上） */
+  pending: Array<{ id: string; kind: 'ask' | 'approval'; since: number }>;
+}
+
+/** 活跃面投影（活壳逐个 run-state 帧——有活动的会话才成桶，闲壳在跑不算）。
  * 观测态三值（cr-802 光环偶发消失根修）：port 缺席 = []（无编排面是稳定部署
  * 形态——确定无活跃面）；探测全部失败（有壳在场但一帧未答）= null（本拍无
  * 活跃面数据——观测失败≠没在跑；此前聚成空集会让 runs/snapshot digest 步进，
  * 前端把运行中条目清掉 = 光环消失，下一拍观测恢复才回来——「偶发」形态的
  * 宿主侧源头）。部分失败 = 精确集（成功壳照答，退出中壳本拍缺席）。 */
-export type RunningProjection = Array<{ agentId: string; conversationId: string; runId: string | null; startedAt: number }> | null;
+export type ActivityProjection = ActivityEntry[] | null;
 
-/** 活跃集读面单源（cr-824 批二）：poller 镜像在场 → 读它（宿主内存，零现探、
- *  无观测失败态——cr-802 的 null 两难随失败态一起消解：镜像不会 null）；
- *  缺席 → collectRunning 现探（独立形态/旧接线）。runs/snapshot、
- *  conversation/stats、session/history 三消费点共用本口。 */
-export function runningOf(deps: FaceOpsDeps): Promise<RunningProjection> {
+function activityEntry(agentId: string, conversationId: string, run: RunStateRunBucket | undefined, queue: ActivityEntry['queue'], pending: ActivityEntry['pending']): ActivityEntry {
+  return {
+    agentId,
+    conversationId,
+    handle: conversationId === agentId ? agentId : conversationId + '~' + agentId,
+    ...(run !== undefined ? { run } : {}),
+    queue,
+    pending,
+  };
+}
+
+/** 活跃面读面单源（cr-598 提为共享件；cr-824 批二）：poller 镜像在场 → 读它
+ *  （宿主内存，零现探、无观测失败态——cr-802 的 null 两难随失败态一起消解：
+ *  镜像不会 null）；缺席 → collectActivity 现探（独立形态/旧接线）。
+ *  runs/snapshot 直接出分桶；conversation/stats、session/history 经 activeRunsOf
+ *  拍平。 */
+export function activityOf(deps: FaceOpsDeps): Promise<ActivityProjection> {
   if (deps.pollerSnapshot !== undefined) {
     const snap = deps.pollerSnapshot();
     if (snap !== null) {
-      const running: Array<{ agentId: string; conversationId: string; runId: string | null; startedAt: number }> = [];
+      const activity: ActivityEntry[] = [];
       for (const [agentId, s] of snap) {
-        for (const r of s.runs) running.push({ agentId, ...r });
+        // 镜像件是每拍整体替换的不可变快照——直接引用，不复制
+        for (const c of s.conversations) activity.push(activityEntry(agentId, c.conversationId, c.run, c.queue, c.pending));
       }
-      return Promise.resolve(running);
+      return Promise.resolve(activity);
     }
   }
-  return collectRunning(deps);
+  return collectActivity(deps);
 }
 
-export async function collectRunning(deps: FaceOpsDeps): Promise<RunningProjection> {
-  const running: Array<{ agentId: string; conversationId: string; runId: string | null; startedAt: number }> = [];
+/** 在跑 run 集（分桶拍平——只取 run 在场的桶）：conversation/stats 与
+ *  session/history 的活跃集口径（cr-1611：两读面载荷形状不变，只换数据源）。 */
+export async function activeRunsOf(deps: FaceOpsDeps): Promise<Array<{ agentId: string; conversationId: string; runId: string | null; startedAt: number }> | null> {
+  const activity = await activityOf(deps);
+  if (activity === null) return null;
+  return activity.flatMap((a) => a.run !== undefined
+    ? [{ agentId: a.agentId, conversationId: a.conversationId, runId: a.run.runId, startedAt: a.run.startedAt }]
+    : []);
+}
+
+/** run-state 回执 → 会话活动条目（现探退路的容错抄写——镜像路径不经此处）：
+ *  cr-1611 分桶回执 conversations[] 优先；老壳 runs[]（cr-746 per-门）回填无相位
+ *  的桶；更老的单 run 顶层字段兼容。形状不符的条目丢弃。 */
+function bucketsOfRunState(st: { busy?: unknown; conversationId?: unknown; runId?: unknown; startedAt?: unknown; runs?: unknown; conversations?: unknown } | null, agentId: string): ActivityEntry[] {
+  if (Array.isArray(st?.conversations)) {
+    return (st.conversations as Array<Record<string, unknown> | null>).flatMap((c) => {
+      if (c === null || typeof c !== 'object' || typeof c.conversationId !== 'string' || c.conversationId === '') return [];
+      return [activityEntry(agentId, c.conversationId,
+        c.run !== null && typeof c.run === 'object' ? c.run as RunStateRunBucket : undefined,
+        Array.isArray(c.queue) ? (c.queue as ActivityEntry['queue']) : [],
+        Array.isArray(c.pending) ? (c.pending as ActivityEntry['pending']) : [])];
+    });
+  }
+  const runs: unknown = Array.isArray(st?.runs)
+    ? st.runs
+    : st?.busy === true && typeof st.conversationId === 'string' && st.conversationId !== ''
+      ? [{ conversationId: st.conversationId, runId: st.runId, startedAt: st.startedAt }]
+      : [];
+  return (runs as Array<Record<string, unknown>>).flatMap((r) => typeof r.conversationId === 'string' && r.conversationId !== ''
+    ? [activityEntry(agentId, r.conversationId,
+      { runId: typeof r.runId === 'string' && r.runId !== '' ? r.runId : null, startedAt: typeof r.startedAt === 'number' ? r.startedAt : 0 },
+      [], [])]
+    : []);
+}
+
+export async function collectActivity(deps: FaceOpsDeps): Promise<ActivityProjection> {
+  const activity: ActivityEntry[] = [];
   const port = deps.shellPort?.() ?? null;
   if (port === null) return [];
   // 活壳清单 + 控制通道（cr-675）：优先编排面统一入口（盘上活锁壳——宿主换代
@@ -130,33 +192,14 @@ export async function collectRunning(deps: FaceOpsDeps): Promise<RunningProjecti
   let probed = 0;
   for (const { agentId, control } of shells) {
     try {
-      const st = await control({ ctrl: 'admin', agentId, op: 'run-state' }) as
-        | { busy?: unknown; conversationId?: unknown; runId?: unknown; startedAt?: unknown; runs?: unknown }
-        | null;
+      const st = await control({ ctrl: 'admin', agentId, op: 'run-state' }) as Parameters<typeof bucketsOfRunState>[0];
       probed += 1;
-      // cr-746 per-门后壳可多 run：优先读 runs 数组（每会话一条）；
-      // 旧壳单 run 形状（busy/conversationId 顶层字段）兼容回退。
-      const list = Array.isArray(st?.runs)
-        ? (st.runs as Array<{ conversationId?: unknown; runId?: unknown; startedAt?: unknown }>)
-            .filter((r) => typeof r.conversationId === 'string' && r.conversationId !== '')
-            .map((r) => ({
-              conversationId: r.conversationId as string,
-              runId: typeof r.runId === 'string' && r.runId !== '' ? r.runId : null,
-              startedAt: typeof r.startedAt === 'number' ? r.startedAt : 0,
-            }))
-        : st?.busy === true && typeof st.conversationId === 'string' && st.conversationId !== ''
-          ? [{
-            conversationId: st.conversationId,
-            runId: typeof st.runId === 'string' && st.runId !== '' ? st.runId : null,
-            startedAt: typeof st.startedAt === 'number' ? st.startedAt : 0,
-          }]
-          : [];
-      for (const r of list) running.push({ agentId, ...r });
+      activity.push(...bucketsOfRunState(st, agentId));
     } catch { /* 壳在退出/本拍不可观测——跳过（观测失败≠没在跑） */ }
   }
   // 有壳在场但一帧未答 = 本拍无活跃面数据（null）——调用方沿用上一拍投影
   if (shells.length > 0 && probed === 0) return null;
-  return running;
+  return activity;
 }
 
 /** 定时任务面（ctx.timers = 宿主 timers 行；行缺席 = fail-loud） */
@@ -1052,7 +1095,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   });
 
   // 运行矩阵快照（主线 runs/snapshot 同构）：指纹阶段只 stat（零文件读）；
-  // 活跃集 = 活壳 run-state 帧（busy 壳才成条——闲壳在跑不等于有 run）。
+  // 活跃面 = 活壳 run-state 帧（有活动的会话才成桶——run / 排队 / 等人；闲壳在跑不算）。
   // digest 短路：请求带上一轮 digest 且当前一致 → unchanged 轻载荷。
   // cr-980 性能收口（perf-followups 2026-11-10 #1-#3）：
   //   · single-flight——冷启动期并发调用共享同一趟扫描（曾 5 路并发各 ~8s
@@ -1073,7 +1116,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     | {
       digest: string; generatedAt: number;
       conversations: Array<{ conversationId: string; messageCount: number; size: number; updatedAt: number }>;
-      running: Array<{ agentId: string; conversationId: string; handle: string; startedAt: number }>;
+      activity: ActivityEntry[];
       groups: Array<{ groupId: string; name: string; memberCount: number; members: string[] }>;
       usageTotals?: unknown;
     }
@@ -1082,18 +1125,16 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     const dirsByConv = scanConversationDirs(deps.dataRoot);
     // 群面（cr-579）：groups/<gid>/group.json 扫描（主线 ctx.group.list 同源形状）
     const groups = listGroupConfigs(deps.dataRoot);
-    // 活跃 run 集（cr-598 共享件；cr-824 批二改 runningOf——poller 镜像
-    // 优先，现探仅退路）。观测失败（null，cr-802——仅现探退路可达）= 本拍
-    // 无活跃面数据：跳过 digest 步进、响应沿用上次 running 投影——观测抖动
-    // 不得表现成「运行中条目清空再回来」的光环闪烁。
-    const runningRaw = await runningOf(deps);
-    if (runningRaw === null) {
+    // 活跃面（cr-598 共享件；cr-824 批二 poller 镜像优先、现探仅退路；cr-1611
+    // 分桶：run / queue / pending 一贯到载荷）。观测失败（null，cr-802——仅现探
+    // 退路可达）= 本拍无活跃面数据：跳过 digest 步进、响应沿用上次投影——观测
+    // 抖动不得表现成「运行中条目清空再回来」的光环闪烁。
+    const activity = await activityOf(deps);
+    if (activity === null) {
       return { unchanged: true, digest: lastRunsDigest ?? '', generatedAt: Date.now() };
     }
-    const running: Array<{ agentId: string; conversationId: string; handle: string; startedAt: number }> = runningRaw.map((r) => ({
-      ...r,
-      handle: r.conversationId === r.agentId ? r.agentId : r.conversationId + '~' + r.agentId,
-    }));
+    // 在跑 run 面（run 在场的桶）——余温 / 指纹变更面的「running 集」口径不变
+    const running = activity.filter((a) => a.run !== undefined);
 
     // ---- 会话清单与指纹源（cr-973 viewer 停写）：agent 域账本是事实源 ----
     // sessionIndex 行在场 → files 表账面聚合（零盘 IO）+ 变更面定向 stat
@@ -1150,7 +1191,14 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 
     const fingerprint = [
       convsMeta.map((c) => c.cid + ':' + c.size + ':' + c.mtimeMs).sort().join('|'),
-      running.map((r) => r.agentId + '@' + r.conversationId + '#' + r.startedAt).sort().join('|'),
+      // cr-1611：相位 / 工具名 / since / 排队 id / 等人 id 进指纹（只在转移时变）；
+      // step 不进（否则每步推整份载荷）
+      activity.map((a) => a.agentId + '@' + a.conversationId + '#'
+        + (a.run !== undefined
+          ? [a.run.runId ?? '', a.run.startedAt, a.run.phase ?? '-', a.run.since ?? 0, a.run.tools?.map((t) => t.name).join(',') ?? ''].join(',')
+          : '-')
+        + '|q:' + a.queue.map((q) => q.id).join(',')
+        + '|p:' + a.pending.map((p) => p.id).join(',')).sort().join('|'),
       groups.map((g) => g.id + ':' + g.members.length + ':' + g.name).sort().join('|'),
     ].join('::');
     const digest = hashFingerprint(fingerprint);
@@ -1177,7 +1225,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       digest,
       generatedAt: Date.now(),
       conversations,
-      running,
+      activity,
       // 群面（cr-579）：主线 runs/snapshot groups 同形（矩阵视图成员轴 + 名册合成）
       groups: groups.map((g) => ({
         groupId: g.id,

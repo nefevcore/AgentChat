@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T01:51:57.995Z",
+  "generatedAt": "2026-12-06T02:45:01.556Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -1373,7 +1373,7 @@
     },
     {
       "name": "ask_questions",
-      "description": "向用户提问并等待回答（发起后本 run 挂起，用户回答到达后自动继续）。用于需要用户决策或确认的场景。无人值守会话（agent~agent 对话等）慎用：用户大概率不在场——能自主决断就别问；确需决策转投用户在场的会话；实在要问，对端 Agent 会收到代答通知，10 分钟无回音自动按「未响应」收束自行决断。",
+      "description": "向用户提问并等待回答。提问即时生效：本 run 照常收束，回答到达时自动唤起新 run 继续（run 仍在跑则在下一步注入答案）。用于需要用户决策或确认的场景。无人值守会话（agent 端点的任务会话、agent~agent 对话等）：能自主决断就别问——确需决策时提问会转达发起方 Agent 代答（发起方壳体收到提问通知并回投作答）；提问不设期限，回答到达前依赖它的工作不会推进。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2078,7 +2078,7 @@
     },
     {
       "name": "read_image",
-      "description": "读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:\"injected\" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。",
+      "description": "读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:\"injected\" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）；宽或高超 8192px 的图会被拒物化为文本占位（provider 硬限，cr-1468）——超长截图请先缩小或分段。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2228,13 +2228,13 @@
     },
     {
       "name": "send_agent",
-      "description": "给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落当前用户会话），无自动回复；群会话内不可用（对用户说话请用 send_group），Agent 间委托会话内会被拒绝。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。",
+      "description": "给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落在用户与你的 1v1 对话里——无论你当前在哪个会话：自会话 / 委托会话 / single 会话），无自动回复；群会话内不可用（对群里的用户说话请用 send_group）。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。",
       "parameters": {
         "type": "object",
         "properties": {
           "to": {
             "type": "string",
-            "description": "目标 Agent ID（含虚拟端点如 user；已 spawn 子 Agent 的 sub_ id 亦可）"
+            "description": "目标 Agent ID（含虚拟端点如 user）"
           },
           "message": {
             "type": "string",
@@ -2259,7 +2259,7 @@
     },
     {
       "name": "send_group",
-      "description": "在群组里发消息，群内其他成员会自主决定是否回应。group_id 可省略——群会话内缺省发到当前群。",
+      "description": "在群组里发消息，群内其他成员会自主决定是否回应。group_id 可省略——群会话内缺省发到当前群。silent=true 表示本轮决定保持沉默：不发送任何消息、不触发其他成员，仅作标记（message 仍需提供占位）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2269,7 +2269,11 @@
           },
           "message": {
             "type": "string",
-            "description": "消息内容"
+            "description": "消息内容（silent=true 时忽略，可填占位）"
+          },
+          "silent": {
+            "type": "boolean",
+            "description": "true = 本轮保持沉默（不发送、不触发成员；显式沉默标记）"
           }
         },
         "required": [
@@ -2349,7 +2353,7 @@
     },
     {
       "name": "subagent",
-      "description": "派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/next-run 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/asking/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——journal 现算零成本，直观确认子确实在前进〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。",
+      "description": "派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/queue 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2373,14 +2377,18 @@
           },
           "name": {
             "type": "string",
-            "description": "[spawn] 子 Agent 名称"
+            "description": "[spawn] 子 Agent 名称（仅铸子路径——与 target 同传即报错：身份名是 agent 级）"
           },
           "tools": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "[spawn] 子 Agent 可用的工具名清单（须是你有权分派的能力的子集，越权名会被过滤；subagent/run_code 一律拒绝——子 Agent 不能再派子孙/再开编排层）。缺省不传 = 继承你的工具面；传空数组 [] = 纯推理子 Agent"
+            "description": "[spawn] 子 Agent 可用的**行 id**清单（如 fs-tools / shell-tools / math——不是工具名 read/pwsh；传工具名会按行集过滤掉并提示）。须是你有权分派的能力的子集，越权词会被过滤；subagent/run_code 一律拒绝——子 Agent 不能再派子孙/再开编排层。缺省不传 = 继承你的工具面；传空数组 [] = 纯推理子 Agent（零工具）。仅铸子路径——与 target 同传即报错（行集是 agent 级）"
+          },
+          "target": {
+            "type": "string",
+            "description": "[spawn] 目标 = 既有 Agent id 或预设 id（如 __standard__）：向该端点开新会话并投首条任务，不新建身份（该 Agent 直接以自己的身份与人设服务）。与 name/tools 互斥；system 对 target 形态是**本会话专属的人格覆写**（不失效、不改该 Agent 的身份）"
           },
           "system": {
             "type": "string",
@@ -2400,13 +2408,13 @@
               "async",
               "sync",
               "steer",
-              "next-run"
+              "queue"
             ],
-            "description": "[send] 投递语义：async（缺省）立即返回，忙时排队；sync 阻塞到消费本条消息的 run 收束并返回结果（超时无回执返回 status=no_reply_yet + 子状态快照）；steer 注入当前 run 的下一步（空闲则开新 run）；next-run 排队到当前 run 收束后独立执行（async 忙时同此）"
+            "description": "[send] 投递语义：async（缺省）立即返回，忙时排队；sync 阻塞到消费本条消息的 run 收束并返回结果（超时无回执返回 status=no_reply_yet + 子状态快照）；steer 注入当前 run 的下一步（空闲则开新 run）；queue 排队到当前 run 收束后独立执行（async 忙时同此）"
           },
           "timeout_s": {
             "type": "number",
-            "description": "[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/asking/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后终稿自动回投发起会话，拿到 pending 即收手转做其他工作）。子 Agent 有 pending 提问时返回 asking + 问题载荷——用 action=answer 代答，否则子会一直等",
+            "description": "[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后终稿自动回投发起会话，拿到 pending 即收手转做其他工作）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 action=answer 代答，回答到达自动唤起它续跑",
             "minimum": 0
           },
           "answers": {
@@ -2432,6 +2440,14 @@
           "all": {
             "type": "boolean",
             "description": "[list] true = 列全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "initiated",
+              "served"
+            ],
+            "description": "[list] 会话实例清单分向：initiated = 我发起的（子 Agent + 我向他人开的任务会话）；served = 他人向我开的任务会话。缺省按会话域列子 Agent"
           }
         },
         "required": [
@@ -2804,6 +2820,17 @@
       ]
     },
     {
+      "name": "conversation/run-settled",
+      "listeners": [
+        {
+          "owner": "shell-archive-row",
+          "prepend": false,
+          "global": false,
+          "description": "归档触发检测（会话门收口后——机制注册式）"
+        }
+      ]
+    },
+    {
       "name": "durable-interaction/closed",
       "listeners": [
         {
@@ -2835,7 +2862,7 @@
           "owner": "ac-ask-questions",
           "prepend": false,
           "global": false,
-          "description": "作答注入：忙步 steer 即时注入（meta 随行消费点落账）/ 挂起留给 idle 半边 / run 已死 late-reply 回投"
+          "description": "作答分流：run 活着 steer 步边界注入（消费点落账）/ run 已收束 late-reply 回投唤起新 run"
         },
         {
           "owner": "root",
@@ -2941,12 +2968,6 @@
           "global": false
         },
         {
-          "owner": "shell-archive-row",
-          "prepend": false,
-          "global": false,
-          "description": "归档触发检测（run 收束后——机制注册式）"
-        },
-        {
           "owner": "SkillsService",
           "row": "ac-skill",
           "prepend": false,
@@ -2995,7 +3016,7 @@
           "owner": "ac-datetime",
           "prepend": false,
           "global": false,
-          "description": "日期锚 + 间隔时间信息注入（cr-1182 → cr-1251 注入面单写）"
+          "description": "时间行注入：间隔超阈值注时间信息行，否则同日首条注日期锚（cr-1462）"
         },
         {
           "owner": "ac-env-pulse",
@@ -3028,6 +3049,13 @@
           "row": "ac-skill",
           "prepend": false,
           "global": false,
+          "description": "已加载技能变更通知（cr-1465：磁盘版本 ≠ 在场版本 → 注入 [技能变更]，Agent 自行重载）"
+        },
+        {
+          "owner": "SkillsService",
+          "row": "ac-skill",
+          "prepend": false,
+          "global": false,
           "description": "/name 手势 before-run 判定 + 注入面持久化注入（每消息一次）"
         },
         {
@@ -3053,7 +3081,7 @@
           "row": "ac-skill",
           "prepend": false,
           "global": false,
-          "description": "run_code 子调用技能注入（run 级驻留 + meta 随行——消费点落账）"
+          "description": "load_skill 技能增量驻留注入（只注入本 run 新增——已注入者后续步继承）"
         }
       ]
     },
@@ -3069,17 +3097,6 @@
           "owner": "shell-conversation-row",
           "prepend": false,
           "global": false
-        }
-      ]
-    },
-    {
-      "name": "loop/run-idle",
-      "listeners": [
-        {
-          "owner": "ac-ask-questions",
-          "prepend": false,
-          "global": false,
-          "description": "ask_questions 挂起等待：run 自然停点等用户回答，注入续走同 run"
         }
       ]
     },
@@ -3195,8 +3212,8 @@
     {
       "owner": "datetime",
       "event": "loop/before-run",
-      "description": "per-run 落日期 context 行 + 间隔超阈值注入时间信息行",
-      "role": "日期落盘与时间信息注入",
+      "description": "间隔超阈值注时间信息行，否则同日首条注日期锚行",
+      "role": "时间行注入",
       "source": "builtin"
     },
     {
@@ -3253,8 +3270,8 @@
     {
       "owner": "skill",
       "event": "loop/after-run",
-      "description": "run 收束时 pending 仍有未落账指纹（load 后无下一步的形态）→ 收束行后直落 context 行兜底（正文在场）",
-      "role": "run_code 技能收束兜底",
+      "description": "run 收束清 pending（durable 队列未消费 = 正文未进模型数组，如实不落账；跨 run 持久性由下次 load 时 recordedSkillHashes 判重承担）",
+      "role": "load_skill 待注入清单清账",
       "source": "builtin"
     },
     {
@@ -3267,15 +3284,15 @@
     {
       "owner": "skill",
       "event": "loop/before-step",
-      "description": "本 run 内 load_skill 子调用新登记的技能，指纹首见时经 injectDurable 驻留注入 + context 行切分落账；已落账技能跨 run 不重注",
-      "role": "run_code 子调用技能驻留注入",
+      "description": "本 run 内 load_skill（直调/子调用）新登记的技能经 injectDurable 驻留注入——只注入本 run 新增（__injected__ 记账，已注入者后续步自然继承，不重拼全量）；落账归消费点 loop/inject-consumed",
+      "role": "load_skill 技能增量驻留注入",
       "source": "builtin"
     },
     {
       "owner": "skill",
       "event": "tool/after-execute",
-      "description": "load_skill 子调用成功后现读正文登记 pending（已落账在场判定——跨 run 重复 load 不再登记）",
-      "role": "run_code 子调用 load_skill 登记",
+      "description": "load_skill 成功后现读正文登记 pending（已落账且版本相同 → 跨 run 重复 load 不再登记）",
+      "role": "load_skill 登记（直调/子调用）",
       "source": "builtin"
     }
   ]

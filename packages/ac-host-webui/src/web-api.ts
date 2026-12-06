@@ -27,7 +27,7 @@ import { pairIncludes, isAgentIdentity } from 'ac-conv-keys'; // 端点谓词/�
 import { respondersOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1366 单源）
 import { pairKey, takeUnread, clearUnread } from 'ac-core-utils';
 import type { Delivery } from 'ac-envelope-core';
-import { registerOpsFace, runningOf, DEFAULT_CATALOG_FILE, type FaceOpsDeps } from './face-ops.ts';
+import { registerOpsFace, activeRunsOf, DEFAULT_CATALOG_FILE, type FaceOpsDeps } from './face-ops.ts';
 import {
   avatarPathOf,
   guessContentType,
@@ -296,7 +296,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
           // 观测失败（null，cr-802——仅现探退路可达）= 视同无运行中
           // （undefined）——活投影门控全关（保守：宁可少显示进行中步，
           // 不虚假点亮已收束的 run）。
-          running: (await runningOf(deps)) ?? undefined,
+          running: (await activeRunsOf(deps)) ?? undefined,
           ...(index !== undefined ? {
             subcallsOf: (domain: string, run: string) =>
               index.subcallLines(conversationId, domain, run) as JournalToolResult[] | undefined,
@@ -596,14 +596,14 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
       // conversation/stats：前端 chat-core / feed-core 两链消费（cr-598 接真
       // 数据源——此前硬编码空壳曾令 resume 恢复不拉 history、流式静默探针
       //〔feed-core 分区静默超阈查权威〕误判流死拆直播分区 =「流式不稳定」根因）。
-      // 活跃集 = runningOf（cr-824 批二：poller 镜像优先——stats 的观测抖动
+      // 活跃集 = activeRunsOf（cr-824 批二：poller 镜像优先——stats 的观测抖动
       // 根因即每次 RPC 现探；镜像无观测失败态，conservative 清空两难自然消解）。
       // spawning（cr-840）：编排面拉壳在飞集——运行状态卡「正在启动 Agent 壳」
       // 相位；缺席（旧编排面/无编排面）不带字段，前端按无细分处理。
       web.registerRpc('conversation/stats', async () => {
         const spawning = deps.shellPort?.()?.spawningIds?.();
         return {
-          running: ((await runningOf(deps)) ?? []).map((r) => ({ agentId: r.agentId, conversationId: r.conversationId })),
+          running: ((await activeRunsOf(deps)) ?? []).map((r) => ({ agentId: r.agentId, conversationId: r.conversationId })),
           ...(spawning !== undefined ? { spawning } : {}),
         };
       });

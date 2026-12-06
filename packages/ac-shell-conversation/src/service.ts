@@ -28,7 +28,7 @@ import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（c
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化
-import type { FrozenPromptSection, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
+import type { FrozenPromptSection, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
 
 /** approval 合法值（cr-1393——与 ac-conv-settings 契约 approval 键同词表） */
 const APPROVAL_VALUES: ReadonlySet<string> = new Set(['allow-sandbox', 'allow-full', 'ask', 'deny', 'allow']);
@@ -251,6 +251,22 @@ export function deliveryOf(env: AnyEnvelope): Delivery {
 /** 主线 loop 的 step 事件载荷词汇（type-only——同 ac-ledger loop-events） */
 import type { LlmMessage } from 'ac-llm';
 import type { ConversationQueuedItem } from 'ac-conversation';
+
+/** run 活动桶（cr-1611）：在途 run + 循环相位（agentLoop.phaseOf 同步读）。
+ *  相位字段缺席 = 首 step 前窗口（门已占、循环尚未打点）——看护遇未知相位
+ *  不做时间判定（宁漏不误）。 */
+export type RunActivity = { runId: string | null; startedAt: number } & Partial<Pick<LoopRunPhaseFact, 'phase' | 'since' | 'step' | 'tools'>>;
+
+/** 会话活动桶（run-state-conversation-buckets §3.1）：run / queue / pending 三面。
+ *  一个会话至多一个 run；run 缺席 = 该会话此刻只有排队或等人。 */
+export interface ConversationActivity {
+  conversationId: string;
+  run?: RunActivity;
+  /** 排队中、未起 run */
+  queue: Array<{ id: string; enqueuedAt: number; source: string }>;
+  /** 该会话未答复的交互（等人事实——挂在会话上，不挂在 run 上） */
+  pending: Array<{ id: string; kind: 'ask' | 'approval'; since: number }>;
+}
 
 export class ConversationService extends Service {
   private dataRoot: string;
@@ -1603,8 +1619,8 @@ export class ConversationService extends Service {
    * boot 恢复面（cr-636）：answered ask_questions 交互跨壳重放。
    *
    * 断链场景：作答时发起 run 已死且壳已换代（原 run interrupted 崩溃/宿主
-   * 重启窗口）——主线 late-reply deliver 只在壳内事件面消费，新壳 boot 后
-   * openByRun 内存登记恒空、无人重投，答案永久滞留盘上（dur-mvjk1ook
+   * 重启窗口）——主线 late-reply deliver 只在壳内 replied 事件面消费，作答时
+   * 无活壳在场即无人重投，答案永久滞留盘上（dur-mvjk1ook
    * 实锤：answered 落盘正确、转录有答案行但无任何 run 跟随）。
    *
    * 重放口径 = 主线 late-reply 同款：answerNotice 正文（单源 import）经
@@ -1633,7 +1649,7 @@ export class ConversationService extends Service {
       // interrupted——落账了但 run 未拉起）仍重放。
       const notice = answerNoticeOf(record);
       // 比对扫原始账本行而非 historyFor 投影（cr-747）：replayView 滤掉
-      // source='inject' 行（run 回放防双计），而 steer/挂起注入路径消费的
+      // source='inject' 行（run 回放防双计），而 steer 注入路径消费的
       // notice 恒落 inject 行——投影比对恒失配，已消费答案被误判未消费、
       // 每次重启重放（现场 dur-mvrrebv9：row7 inject 消费 + row10 重放双投）。
       const rows = readLedger(this.ctx.ledger.sessionDirOf(uuid)).rows;
@@ -1642,7 +1658,7 @@ export class ConversationService extends Service {
       // cr-1520 C8：作答回投是话语（user 的回答迟到投递——A 类语义），不是机制事件：
       // 此前带 source:'event' 被打 mechanism 标记落 context 行；类型分离后容忍面会
       // 把它分流成事件（replyTo 丢失 → cr-638 自激回环），故去 source——按 sender
-      // 的发言行落账（与 ac-ask-questions idle 注入路径的 transcript 同形），保 replyTo。
+      // 的发言行落账（与 ac-ask-questions 作答注入路径的 transcript 同形），保 replyTo。
       await this.deliver(this.agentId, notice, {
         sender: this.agentId,
         conversationId: uuid,
@@ -1658,35 +1674,66 @@ export class ConversationService extends Service {
     return replayed;
   }
 
-  /** 在途 run 会话面（admin run-state 帧消费——宿主 runs/snapshot 活跃集数据源）。
-   *  cr-746 per-门后一壳可多 run：主形状 = runs 数组（含各自 machine 的门态）；
-   *  兼容面 = busy/startedAt 取最早 run、runId/queuedTurns 取最早门的值
-   *  （旧单 run 消费方读形状不变——runs/interrupt 等已改读 runs 数组）。 */
+  /**
+   * 会话活动快照（admin run-state 帧应答——宿主镜像 / runs/snapshot 活跃集数据源）。
+   * cr-1611：按会话分桶（会话态按 conversationId 对桶键寻址——队列、run、等人
+   * 都属于会话）。每桶三面：run（门在途 + 循环相位）/ queue（会话机排队，未起
+   * run）/ pending（本壳交互存储里该会话未答复的 ask / approval）。只有「有
+   * 活动」的会话成桶；一个会话至多一个 run。busy = 有在途 run——与等人的会话
+   * 无关（等人不是 run 的状态）。
+   */
   runState(): {
-    busy: boolean; conversationId: string | null; runId: string | null; startedAt: number | null; queuedTurns: number;
-    runs: Array<{ conversationId: string; runId: string | null; startedAt: number; queuedTurns: number }>;
-    /** cr-748：最近收束尾巴（旧壳消费方缺省忽略——可选字段零破坏） */
+    busy: boolean;
+    conversations: ConversationActivity[];
+    /** cr-748：最近收束尾巴 */
     recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: 'ok' | 'interrupted' | 'error' }>;
   } {
-    const runs = [...this.activeRuns.entries()].map(([key, r]) => {
-      const st = this.machines.get(key)?.state();
-      return {
-        conversationId: r.conversationId,
-        runId: st?.currentRun ?? null,
+    const buckets = new Map<string, ConversationActivity>();
+    const bucketOf = (conversationId: string): ConversationActivity => {
+      let b = buckets.get(conversationId);
+      if (b === undefined) {
+        b = { conversationId, queue: [], pending: [] };
+        buckets.set(conversationId, b);
+      }
+      return b;
+    };
+    for (const [key, r] of this.activeRuns) {
+      const runId = this.machines.get(key)?.state().currentRun ?? null;
+      const fact = runId === null ? undefined : this.ctx.agentLoop.phaseOf(r.conversationId);
+      bucketOf(r.conversationId).run = {
+        runId,
         startedAt: r.startedAt,
-        queuedTurns: st?.queuedTurns ?? 0,
+        // 相位只认当前 run 的（链跑换届窗口里循环尚未打点 = 无相位，不借用旧 run 的）
+        ...(fact !== undefined && fact.runId === runId
+          ? { phase: fact.phase, since: fact.since, step: fact.step, tools: fact.tools.map((t) => ({ ...t })) }
+          : {}),
       };
-    }).sort((a, b) => a.startedAt - b.startedAt);
-    const first = runs.length > 0
-      ? runs[0]
-      : { conversationId: null as string | null, runId: null as string | null, startedAt: null as number | null, queuedTurns: 0 };
+    }
+    for (const m of this.machines.values()) {
+      for (const t of m.queued()) {
+        if (t.conversationId === undefined) continue;
+        bucketOf(t.conversationId).queue.push({ id: t.id, enqueuedAt: t.queuedAt, source: t.source ?? (t.sender === 'user' ? 'user' : 'agent') });
+      }
+    }
+    const di = this.ctx.get('durableInteraction', false) as
+      | { listOpen(): Array<{ id: string; key: string; kind: string; createdAt: number }> }
+      | undefined;
+    if (di !== undefined) {
+      for (const rec of di.listOpen()) {
+        const kind = rec.kind === 'ask_questions' ? 'ask' : rec.kind === 'approval' ? 'approval' : undefined;
+        if (kind === undefined || rec.key === '') continue; // 其他交互种类各有等待方
+        bucketOf(rec.key).pending.push({ id: rec.id, kind, since: rec.createdAt });
+      }
+    }
+    /** 桶的最早活动时刻（排序键）：run 起始 > 最早入队 > 最早等人——桶恒有活动 */
+    const sinceOf = (b: ConversationActivity): number => {
+      if (b.run !== undefined) return b.run.startedAt;
+      if (b.queue.length > 0) return b.queue[0]!.enqueuedAt;
+      return b.pending[0]!.since;
+    };
     return {
-      busy: runs.length > 0,
-      conversationId: first.conversationId,
-      runId: first.runId,
-      startedAt: first.startedAt,
-      queuedTurns: first.queuedTurns,
-      runs,
+      busy: this.activeRuns.size > 0,
+      conversations: [...buckets.values()].sort((a, b) => sinceOf(a) - sinceOf(b)),
       recentSettled: [...this.recentSettled],
     };
   }

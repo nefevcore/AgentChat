@@ -739,12 +739,15 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     for (const shell of liveShells()) {
       try {
         const st = await shell.control({ ctrl: 'admin', agentId: shell.agentId, op: 'run-state' }) as
-          | { busy?: unknown; conversationId?: unknown; runs?: unknown }
+          | { busy?: unknown; conversationId?: unknown; runs?: unknown; conversations?: unknown }
           | null;
-        // cr-746 per-门：多 run 壳按 runs 数组对拍（旧壳顶层单 run 字段兼容）
-        const hit = Array.isArray(st?.runs)
-          ? (st.runs as Array<{ conversationId?: unknown }>).some((r) => r.conversationId === conversationId)
-          : st?.busy === true && st.conversationId === conversationId;
+        // cr-1611 分桶回执：该会话有在途 run 即命中；老壳回执（cr-746 runs 数组 /
+        // 顶层单 run 字段）兼容
+        const hit = Array.isArray(st?.conversations)
+          ? (st.conversations as Array<{ conversationId?: unknown; run?: unknown }>).some((c) => c.conversationId === conversationId && c.run != null)
+          : Array.isArray(st?.runs)
+            ? (st.runs as Array<{ conversationId?: unknown }>).some((r) => r.conversationId === conversationId)
+            : st?.busy === true && st.conversationId === conversationId;
         if (!hit) continue;
         const out = await shell.control({ ctrl: 'interrupt', conversationId }) as { interrupted?: unknown } | null;
         if (out?.interrupted === true) aborted += 1;
