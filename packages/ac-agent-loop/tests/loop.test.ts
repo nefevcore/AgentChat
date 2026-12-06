@@ -26,14 +26,14 @@ function scriptedProvider(scripts: Script[]) {
 }
 
 function textChunks(text: string, usage = { prompt: 1, completion: 1 }): LlmStreamChunk[] {
-  return [{ delta: text.slice(0, 1) }, { delta: text.slice(1) }, { delta: '', finish: 'stop', usage }];
+  return [{ delta: text.slice(0, 1) }, { delta: text.slice(1) }, { delta: '', stopReason: 'stop', usage }];
 }
 
 function toolCallChunks(id: string, name: string, args: string): LlmStreamChunk[] {
   return [
     { delta: '', toolCalls: [{ index: 0, id, name }] },
     { delta: '', toolCalls: [{ index: 0, argumentsDelta: args }] },
-    { delta: '', finish: 'tool_calls' },
+    { delta: '', stopReason: 'tool_calls' },
   ];
 }
 
@@ -137,7 +137,7 @@ describe('ac-agent-loop 循环', () => {
       calls: [],
       chunks: () => [
         ...toolCallChunks('c1', 'echo', '{}').slice(0, 2),
-        { delta: '', finish: 'tool_calls', usage: { prompt: 10, completion: 2, cacheHit: 4, cacheMiss: 6 } },
+        { delta: '', stopReason: 'tool_calls', usage: { prompt: 10, completion: 2, cacheHit: 4, cacheMiss: 6 } },
       ],
     };
     const s2: Script = {
@@ -145,7 +145,7 @@ describe('ac-agent-loop 循环', () => {
       chunks: () => [
         { delta: '完' },
         { delta: '成', usage: undefined },
-        { delta: '', finish: 'stop', usage: { prompt: 20, completion: 3, total: 25, cacheHit: 6, cacheMiss: 14 } },
+        { delta: '', stopReason: 'stop', usage: { prompt: 20, completion: 3, total: 25, cacheHit: 6, cacheMiss: 14 } },
       ],
     };
     const { ctx } = await boot([s1, s2]);

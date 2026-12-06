@@ -90,7 +90,7 @@ describe('cr-1437 真投递链（merge 面回归锁）', () => {
         c.llm.register('mock', () => ({
           stream: async function* () {
             yield { delta: 'ok' };
-            yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+            yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
           },
         }), { models: ['mock-1'] });
       },

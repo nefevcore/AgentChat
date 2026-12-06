@@ -291,14 +291,14 @@ export class LlmService extends Service {
 
   /**
    * chat 是 stream 的聚合语法糖：拼接 delta/reasoning，聚合 toolCalls，收尾
-   * finish/usage；并记步内相位序（textBeforeTools——正文/工具分片首见先后，
+   * stopReason/usage；并记步内相位序（textBeforeTools——正文/工具分片首见先后，
    * 前端思考过程卡片的步内渲染序依据）。
    */
   async chat(input: LlmChatInput): Promise<LlmChatResult> {
     const call: LlmChatCall = { input };
     let text = '';
     let reasoning = '';
-    let finish: string | undefined;
+    let stopReason: string | undefined;
     let usage: LlmUsage | undefined;
     let thinkingSignature: string | undefined;
     const toolCalls = new Map<number, { id: string; name: string; args: string; signature?: string }>();
@@ -354,7 +354,7 @@ export class LlmService extends Service {
           if (frag.signature) acc.signature = frag.signature;
           toolCalls.set(frag.index, acc);
         }
-        if (chunk.finish) finish = chunk.finish;
+        if (chunk.stopReason) stopReason = chunk.stopReason;
         if (chunk.usage) usage = chunk.usage;
         if (chunk.thinkingSignature !== undefined) thinkingSignature = chunk.thinkingSignature;
       }
@@ -392,7 +392,7 @@ export class LlmService extends Service {
       ...(reasoningMs !== undefined ? { reasoningMs } : {}),
       ...(textStartAt ? { textMs: Math.max(1, Date.now() - textStartAt) } : {}),
       ...(call.elapsedMs !== undefined ? { elapsedMs: call.elapsedMs } : {}),
-      ...(finish ? { finish } : {}),
+      ...(stopReason ? { stopReason } : {}),
       ...(usage ? { usage } : {}),
       ...(thinkingSignature !== undefined ? { thinkingSignature } : {}),
     };

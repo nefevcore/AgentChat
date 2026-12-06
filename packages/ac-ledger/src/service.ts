@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { LedgerWriter } from './writer.ts';
+import { LedgerWriter, type SettleFacts } from './writer.ts';
 import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
@@ -512,12 +512,12 @@ export class LedgerService extends Service {
    *（cr-538——meter 取 after-run 缓存，消费即清）。cr-807：error 收束补落
    * 错误行——错误文案只在瞬态帧（run-settled.message → 前端红条），刷新/
    * 错过帧即蒸发，落盘行补齐两路径。 */
-  async settleRun(uuid: string, participants: string[], kind: string, row: LedgerDeliverRow, runId: string, finish: RunFinish, errorMessage?: string, origin?: string, inboundRequestIds?: string[], envelopeId?: string): Promise<void> {
+  async settleRun(uuid: string, participants: string[], kind: string, row: LedgerDeliverRow, runId: string, finish: RunFinish, facts?: Omit<SettleFacts, 'meter'>): Promise<void> {
     const meter = this.runMeters.get(runId);
     this.runMeters.delete(runId);
-    await this.writerFor(uuid, participants, kind).settle(row, runId, finish, meter, errorMessage, origin, inboundRequestIds, envelopeId);
+    await this.writerFor(uuid, participants, kind).settle(row, runId, finish, { ...facts, ...(meter !== undefined ? { meter } : {}) });
     if (meter !== undefined && this.postOfficeAddress !== undefined) {
-      void this.reportUsage(runId, meter, finish, origin);
+      void this.reportUsage(runId, meter, finish, facts?.origin);
     }
   }
 

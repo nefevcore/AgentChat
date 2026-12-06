@@ -100,7 +100,7 @@ describe('createGeminiChunkMapper', () => {
     expect(m({ candidates: [{ content: { parts: [{ text: 'hi' }] } }] })).toEqual({ delta: 'hi' });
     expect(m({ candidates: [{ content: { parts: [{ text: 'th', thought: true }] } }] })).toEqual({ delta: '', reasoning: 'th' });
     expect(m({ candidates: [{ content: { parts: [{ functionCall: { name: 'read', args: { a: 1 } } }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2 } })).toEqual({
-      delta: '', toolCalls: [{ index: 0, id: 'call_0', name: 'read', argumentsDelta: '{"a":1}' }], finish: 'stop', usage: { prompt: 2, completion: 0 },
+      delta: '', toolCalls: [{ index: 0, id: 'call_0', name: 'read', argumentsDelta: '{"a":1}' }], stopReason: 'stop', usage: { prompt: 2, completion: 0 },
     });
     expect(m({ candidates: [{}] })).toBeNull();
   });
@@ -111,11 +111,11 @@ describe('createGeminiChunkMapper', () => {
       .toMatchObject({ toolCalls: [{ index: 0, signature: 'sig-xyz' }] });
   });
 
-  it('cr-442 · promptFeedback.blockReason（请求级安全拦截）→ finish 原值透传，不再静默空成功', () => {
+  it('cr-442 · promptFeedback.blockReason（请求级安全拦截）→ stopReason 原值透传，不再静默空成功', () => {
     const m = createGeminiChunkMapper();
-    expect(m({ candidates: [{ finishReason: 'SAFETY' }] })).toEqual({ delta: '', finish: 'SAFETY' });
-    expect(m({ promptFeedback: { blockReason: 'SAFETY' } })).toEqual({ delta: '', finish: 'SAFETY' });
-    expect(m({ promptFeedback: { blockReason: 'BLOCKLIST' }, usageMetadata: { promptTokenCount: 5 } })).toEqual({ delta: '', finish: 'BLOCKLIST' });
+    expect(m({ candidates: [{ finishReason: 'SAFETY' }] })).toEqual({ delta: '', stopReason: 'SAFETY' });
+    expect(m({ promptFeedback: { blockReason: 'SAFETY' } })).toEqual({ delta: '', stopReason: 'SAFETY' });
+    expect(m({ promptFeedback: { blockReason: 'BLOCKLIST' }, usageMetadata: { promptTokenCount: 5 } })).toEqual({ delta: '', stopReason: 'BLOCKLIST' });
   });
 });
 
@@ -141,7 +141,7 @@ describe('GeminiCompletions.stream（SSE 全链路）', () => {
     expect(body.systemInstruction).toBe('s');
     expect(body.generationConfig).toEqual({ temperature: 0.7 });
     expect(body.contents).toEqual([{ role: 'user', parts: [{ text: 'hi' }] }]);
-    expect(chunks.at(-1)).toMatchObject({ finish: 'stop', usage: { prompt: 3, completion: 2 } });
+    expect(chunks.at(-1)).toMatchObject({ stopReason: 'stop', usage: { prompt: 3, completion: 2 } });
   });
 
   it('传输层键剥离不进 body；模型名 URL 编码', async () => {
@@ -202,19 +202,19 @@ describe('GeminiCompletions.chat（cr-442 聚合）', () => {
       model: 'gemini-2.5-pro',
       text: '查一下',
       toolCalls: [{ id: 'call_0', name: 'read', arguments: '{"a":1}', signature: 'sig-1' }],
-      finish: 'stop',
+      stopReason: 'stop',
       usage: { prompt: 10, completion: 4, total: 14 },
     });
   });
 
-  it('promptFeedback.blockReason 聚合为 finish（端到端）', async () => {
+  it('promptFeedback.blockReason 聚合为 stopReason（端到端）', async () => {
     const client = new GeminiCompletions({
       fetchImpl: (async () => sseResponse([
         { promptFeedback: { blockReason: 'SAFETY' } },
       ])) as unknown as typeof fetch,
     });
     const res = await client.chat({ model: 'm', messages: [{ role: 'user', content: 'hi' }] });
-    expect(res.finish).toBe('SAFETY');
+    expect(res.stopReason).toBe('SAFETY');
     expect(res.text).toBe('');
   });
 });

@@ -663,7 +663,7 @@ describe('archive 行（cr-1189 V3）', () => {
       const dir = path.join(ROOT, 'agents', 'lambda', 'sessions', 'user~lambda');
       // cr-1527 触发钩子 = 会话门收口（conversation/run-settled）——失败收束的
       // run 同样进入阈值检测（阈值是资源事实，与 run 成败无关）
-      await h.ledger.settleRun('user~lambda', ['lambda'], 'user', { role: 'agent', content: '', agent_id: 'lambda', requestId: 'reply-err', uuid: 'user~lambda', run: 'run-t-err' }, 'run-t-err', 'error', undefined, 'LLM 400');
+      await h.ledger.settleRun('user~lambda', ['lambda'], 'user', { role: 'agent', content: '', agent_id: 'lambda', requestId: 'reply-err', uuid: 'user~lambda', run: 'run-t-err' }, 'run-t-err', 'error', { errorMessage: 'LLM 400' });
       (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void })
         .emit('conversation/run-settled', { agentId: 'lambda', conversationId: 'user~lambda', run: 'run-t-err' });
       // 轮询看 pending 而非读文件：读句柄与 writer 的 renameSync 在 Windows 上互斥

@@ -114,20 +114,26 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
     } finally { await h.stop(); }
   });
 
-  it('驱动信封 id 随 run-end 落账（cr-1618）：独立键 envelopeId（不复用行级 requestId）；缺席不落键；读侧事件带出', async () => {
+  it('驱动信封 id 随 run-end 落账（cr-1618）：独立键 envelopeId（不复用行级 requestId）；缺席不落键；读侧事件带出；中断原因入账（cr-1619）', async () => {
     const h = await bootLedger(ROOT, 'p3f');
     try {
       const ledger = h.ctx.ledger as unknown as {
-        settleRun(u: string, p: string[], k: string, row: unknown, runId: string, finish: string, err?: string, origin?: string, inboundRequestIds?: string[], envelopeId?: string): Promise<void>;
+        settleRun(u: string, p: string[], k: string, row: unknown, runId: string, finish: string, facts?: Record<string, unknown>): Promise<void>;
       };
-      await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '拦截说明', agent_id: 'p3f', requestId: 'reply-q1' }, 'run-e1', 'veto', undefined, 'viewer', undefined, 'env-1');
+      await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '拦截说明', agent_id: 'p3f', requestId: 'reply-q1' }, 'run-e1', 'veto', { origin: 'viewer', envelopeId: 'env-1' });
       await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '答', agent_id: 'p3f', requestId: 'reply-q2' }, 'run-e2', 'completed');
+      // cr-1619：中断原因入账（facts.interruptReason）——run-end 行与读侧事件都带
+      await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '', agent_id: 'p3f', requestId: 'reply-q3' }, 'run-e3', 'interrupted',
+        { envelopeId: 'env-3', interruptReason: { type: 'user-abort', reason: 'stop 请求' } });
       const ends = h.got.flatMap((p) => p.rows).filter((r) => r.type === 'run-end');
-      expect(ends.map((r) => [r.run, r.envelopeId, r.requestId])).toEqual([['run-e1', 'env-1', undefined], ['run-e2', undefined, undefined]]);
+      expect(ends.map((r) => [r.run, r.envelopeId, r.requestId])).toEqual([['run-e1', 'env-1', undefined], ['run-e2', undefined, undefined], ['run-e3', 'env-3', undefined]]);
+      expect(ends[2]).toMatchObject({ finish: 'interrupted', interruptReason: { type: 'user-abort', reason: 'stop 请求' } });
+      expect(ends[0]).not.toHaveProperty('interruptReason');
       const { readDomainFacts } = await import('../src/events-v2.ts');
       const facts = readDomainFacts(sessionDir(ROOT, 'p3f', uuid), 'p3f');
       expect(facts.runs.get('run-e1')?.end).toMatchObject({ finish: 'veto', envelopeId: 'env-1' });
       expect(facts.runs.get('run-e2')?.end?.envelopeId).toBeUndefined();
+      expect(facts.runs.get('run-e3')?.end).toMatchObject({ finish: 'interrupted', interruptReason: { type: 'user-abort', reason: 'stop 请求' } });
     } finally { await h.stop(); }
   });
 });

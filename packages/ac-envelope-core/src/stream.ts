@@ -23,7 +23,8 @@ export type StreamFrame =
     /** 工具调用分片直播（cr-586：同 chunk.toolCalls——前端 preparing 卡）。 */
     toolCalls?: unknown[];
   }
-  | { stream: StreamId; kind: 'end'; finish: 'ok' | 'interrupted' | 'error'; meta?: StreamMeta }
+  /** 流结束（步级）：stopReason = 这一步的流怎么停的（ok / interrupted / error——词表见 streamFrameFromDelta；cr-1619 自 finish 改名，与 run 级收束词分开） */
+  | { stream: StreamId; kind: 'end'; stopReason: 'ok' | 'interrupted' | 'error'; meta?: StreamMeta }
   /** run 启动通知（cr-592）：宿主桥接成主线 loop/run-started 前端帧
    * （前端 run 级忙态点亮 + run 计时锚重置）。stream = runId。 */
   | { stream: StreamId; kind: 'run-started'; meta?: StreamMeta }
@@ -101,13 +102,13 @@ export interface StreamMeta {
 /**
  * llm/delta 事件参数 → 旁带帧序列（壳发射面纯函数，8.5d）：
  * delta 增量（含 reasoning / toolCalls 分片——cr-586 思考与工具直播）与
- * finish 收束同流发射；stepId 缺席（无身份贯通 meta）、空帧（全分片空）
- * 或无分片只有 finish 时不出 delta 帧。finish 词汇映射：stop→ok、
+ * 流结束同流发射；stepId 缺席（无身份贯通 meta）、空帧（全分片空）不出 delta 帧。
+ * end 帧的流级词由步级停因映射（cr-1619 自 finish 改名）：stop→ok、
  * error→error、其余（length 等）→interrupted。
  */
 export function streamFrameFromDelta(
   meta: StreamMeta | undefined,
-  chunk: { delta?: string; reasoning?: string; toolCalls?: unknown[]; finish?: string },
+  chunk: { delta?: string; reasoning?: string; toolCalls?: unknown[]; stopReason?: string },
 ): StreamFrame[] {
   const stream = meta?.stepId ?? meta?.runId;
   if (stream === undefined) return [];
@@ -125,11 +126,11 @@ export function streamFrameFromDelta(
       ...(meta !== undefined ? { meta } : {}),
     });
   }
-  if (chunk.finish !== undefined) {
+  if (chunk.stopReason !== undefined) {
     out.push({
       stream,
       kind: 'end',
-      finish: chunk.finish === 'error' ? 'error' : chunk.finish === 'stop' ? 'ok' : 'interrupted',
+      stopReason: chunk.stopReason === 'error' ? 'error' : chunk.stopReason === 'stop' ? 'ok' : 'interrupted',
       ...(meta !== undefined ? { meta } : {}),
     });
   }
@@ -142,7 +143,7 @@ export function isStreamFrame(payload: unknown): payload is StreamFrame {
   const f = payload as { stream?: unknown; kind?: unknown };
   if (typeof f.stream !== 'string' || f.stream.length === 0) return false;
   if (f.kind === 'delta' && typeof (f as { text?: unknown }).text === 'string') return true;
-  if (f.kind === 'end' && typeof (f as { finish?: unknown }).finish === 'string') return true;
+  if (f.kind === 'end' && typeof (f as { stopReason?: unknown }).stopReason === 'string') return true;
   if (f.kind === 'run-started') return true;
   if (f.kind === 'tool-started' && 'call' in f) return true;
   if (f.kind === 'tool-progress' && typeof (f as { chunk?: unknown }).chunk === 'string') return true;
@@ -179,11 +180,11 @@ export class StreamEmitter {
     this.send({ stream: this.streamId, kind: 'delta', text });
   }
 
-  /** end 帧（run 收束——finish 与 settlement finish 同词汇） */
-  end(finish: 'ok' | 'interrupted' | 'error'): void {
+  /** end 帧（流结束——stopReason 取流级三词） */
+  end(stopReason: 'ok' | 'interrupted' | 'error'): void {
     if (this.ended) return;
     this.ended = true;
-    this.send({ stream: this.streamId, kind: 'end', finish });
+    this.send({ stream: this.streamId, kind: 'end', stopReason });
   }
 
   private readonly streamId: StreamId = crypto.randomUUID();

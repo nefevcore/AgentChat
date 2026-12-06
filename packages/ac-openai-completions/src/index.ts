@@ -123,7 +123,8 @@ export interface CompletionsChunk {
   reasoning?: string;
   /** 工具调用分片（arguments 跨分片拼接，按 index 聚合） */
   toolCalls?: CompletionsToolCallDelta[];
-  finish?: string;
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名）：OpenAI finish_reason 原值 */
+  stopReason?: string;
   usage?: CompletionsUsage;
 }
 
@@ -132,7 +133,8 @@ export interface CompletionsChatResult {
   text: string;
   reasoning?: string;
   toolCalls?: CompletionsToolCall[];
-  finish?: string;
+  /** 步级停因（见 CompletionsChunk.stopReason） */
+  stopReason?: string;
   usage?: CompletionsUsage;
 }
 
@@ -607,12 +609,12 @@ export class OpenAICompletions {
     }
   }
 
-  /** stream 的聚合语法糖：拼接 delta/reasoning，聚合 toolCalls，收尾 finish/usage */
+  /** stream 的聚合语法糖：拼接 delta/reasoning，聚合 toolCalls，收尾 stopReason/usage */
   async chat(params: CompletionsRequest): Promise<CompletionsChatResult> {
     const model = params.model ?? this.defaultModel ?? '';
     let text = '';
     let reasoning = '';
-    let finish: string | undefined;
+    let stopReason: string | undefined;
     let usage: CompletionsUsage | undefined;
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
     for await (const chunk of this.stream(params)) {
@@ -625,7 +627,7 @@ export class OpenAICompletions {
         if (frag.argumentsDelta) acc.args += frag.argumentsDelta;
         toolCalls.set(frag.index, acc);
       }
-      if (chunk.finish) finish = chunk.finish;
+      if (chunk.stopReason) stopReason = chunk.stopReason;
       if (chunk.usage) usage = chunk.usage;
     }
     const calls = [...toolCalls.entries()]
@@ -636,7 +638,7 @@ export class OpenAICompletions {
       text,
       ...(reasoning ? { reasoning } : {}),
       ...(calls.length ? { toolCalls: calls } : {}),
-      ...(finish ? { finish } : {}),
+      ...(stopReason ? { stopReason } : {}),
       ...(usage ? { usage } : {}),
     };
   }
@@ -931,7 +933,7 @@ function mapResponsesUsage(raw: unknown): CompletionsUsage | undefined {
  *     id+name 分片，arguments 经 function_call_arguments.delta 增量）；
  *     output_item.done 兜底——只发 done 不发 arguments 增量的网关按整段
  *     arguments 补发一次（index 未见过增量才补，防重复）；
- *   · response.completed / incomplete 收尾 finish+usage（工具调用在场 →
+ *   · response.completed / incomplete 收尾 stopReason+usage（工具调用在场 →
  *     'tool_calls'；incomplete → 'length'）；failed / error 事件抛错。
  */
 export function createResponsesChunkMapper(): (json: unknown) => CompletionsChunk | null {
@@ -983,8 +985,8 @@ export function createResponsesChunkMapper(): (json: unknown) => CompletionsChun
         if (finished) return null;
         finished = true;
         const usage = mapResponsesUsage(e.response?.usage);
-        const finish = e.type === 'response.incomplete' ? 'length' : sawToolCalls ? 'tool_calls' : 'stop';
-        return { delta: '', finish, ...(usage !== undefined ? { usage } : {}) };
+        const stopReason = e.type === 'response.incomplete' ? 'length' : sawToolCalls ? 'tool_calls' : 'stop';
+        return { delta: '', stopReason, ...(usage !== undefined ? { usage } : {}) };
       }
       case 'response.failed':
         throw new Error(`LLM Responses 失败: ${JSON.stringify(e.response?.error ?? e).slice(0, 300)}`);
@@ -1049,9 +1051,9 @@ export function mapChunk(json: any): CompletionsChunk | null {
     }
     if (frags.length) chunk.toolCalls = frags;
   }
-  if (choice?.finish_reason) chunk.finish = String(choice.finish_reason);
+  if (choice?.finish_reason) chunk.stopReason = String(choice.finish_reason);
   if (usage) chunk.usage = usage;
-  if (!chunk.delta && chunk.reasoning === undefined && !chunk.toolCalls && !chunk.finish && !chunk.usage) {
+  if (!chunk.delta && chunk.reasoning === undefined && !chunk.toolCalls && !chunk.stopReason && !chunk.usage) {
     return null;
   }
   return chunk;

@@ -34,7 +34,7 @@ describe('sseDataEvents', () => {
 });
 
 describe('mapChunk', () => {
-  it('content / reasoning_content / finish / usage 映射，空片返回 null', () => {
+  it('content / reasoning_content / stopReason / usage 映射，空片返回 null', () => {
     expect(mapChunk({ choices: [{ delta: { content: '嗨' }, finish_reason: null }] })).toEqual({ delta: '嗨' });
     expect(mapChunk({ choices: [{ delta: { reasoning_content: '思考' } }] })).toEqual({ delta: '', reasoning: '思考' });
     expect(
@@ -42,7 +42,7 @@ describe('mapChunk', () => {
         choices: [{ delta: {}, finish_reason: 'stop' }],
         usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 },
       }),
-    ).toEqual({ delta: '', finish: 'stop', usage: { prompt: 3, completion: 4, total: 7 } });
+    ).toEqual({ delta: '', stopReason: 'stop', usage: { prompt: 3, completion: 4, total: 7 } });
     expect(mapChunk({ choices: [{ delta: {} }] })).toBeNull();
     expect(mapChunk({ usage: { prompt_tokens: 1, completion_tokens: 1 } })).toEqual({
       delta: '',
@@ -79,7 +79,7 @@ describe('OpenAICompletions', () => {
         ]),
       ),
     });
-    const chunks: Array<{ delta: string; finish?: string }> = [];
+    const chunks: Array<{ delta: string; stopReason?: string }> = [];
     for await (const chunk of client.stream({ model: 'x-1', messages: [{ role: 'user', content: 'hi' }] })) {
       chunks.push(chunk);
     }
@@ -91,7 +91,7 @@ describe('OpenAICompletions', () => {
       stream_options: { include_usage: true },
     });
     expect(chunks.map((c) => c.delta).join('')).toBe('你好');
-    expect(chunks.at(-1)?.finish).toBe('stop');
+    expect(chunks.at(-1)?.stopReason).toBe('stop');
   });
 
   it('请求体 lone surrogate 清洗（cr-415 防线3）：孤立转义替换为替换符，成对转义不动', async () => {
@@ -137,7 +137,7 @@ describe('OpenAICompletions', () => {
       model: 'm-1',
       text: '答案',
       reasoning: '想一想',
-      finish: 'stop',
+      stopReason: 'stop',
       usage: { prompt: 1, completion: 2 },
     });
   });

@@ -54,7 +54,8 @@ export interface OllamaChunk {
   delta: string;
   reasoning?: string;
   toolCalls?: OllamaToolCallDelta[];
-  finish?: string;
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名） */
+  stopReason?: string;
   usage?: OllamaUsage;
 }
 
@@ -63,7 +64,8 @@ export interface OllamaChatResult {
   text: string;
   reasoning?: string;
   toolCalls?: Array<{ id: string; name: string; arguments: string }>;
-  finish?: string;
+  /** 步级停因（见 OllamaChunk.stopReason） */
+  stopReason?: string;
   usage?: OllamaUsage;
 }
 
@@ -170,7 +172,7 @@ export function mapOllamaUsage(raw: unknown): OllamaUsage | undefined {
 //   · message.content → delta；message.thinking → reasoning；
 //   · message.tool_calls 整段 → toolCalls 分片（arguments 已是 JSON
 //     字符串或对象——统一 stringify；index 递增）；
-//   · done:true 终行 → finish + usage（prompt_eval_count/eval_count）。
+//   · done:true 终行 → stopReason + usage（prompt_eval_count/eval_count）。
  */
 export function createOllamaChunkMapper(): (json: unknown) => OllamaChunk | null {
   let tcCount = 0;
@@ -199,11 +201,11 @@ export function createOllamaChunkMapper(): (json: unknown) => OllamaChunk | null
     }
     if (r.done === true) {
       const usage = mapOllamaUsage(r);
-      const finish = toolCalls.length > 0 ? 'tool_calls' : 'stop';
+      const stopReason = toolCalls.length > 0 ? 'tool_calls' : 'stop';
       if (delta === '' && reasoning === '' && toolCalls.length === 0) {
-        return usage !== undefined ? { delta: '', finish, usage } : null;
+        return usage !== undefined ? { delta: '', stopReason, usage } : null;
       }
-      return { delta, ...(reasoning !== '' ? { reasoning } : {}), ...(toolCalls.length > 0 ? { toolCalls } : {}), finish, ...(usage !== undefined ? { usage } : {}) };
+      return { delta, ...(reasoning !== '' ? { reasoning } : {}), ...(toolCalls.length > 0 ? { toolCalls } : {}), stopReason, ...(usage !== undefined ? { usage } : {}) };
     }
     if (delta === '' && reasoning === '' && toolCalls.length === 0) return null;
     const chunk: OllamaChunk = { delta };
@@ -325,7 +327,7 @@ export class OllamaCompletions {
     const model = params.model ?? this.defaultModel ?? '';
     let text = '';
     let reasoning = '';
-    let finish: string | undefined;
+    let stopReason: string | undefined;
     let usage: OllamaUsage | undefined;
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
     for await (const chunk of this.stream(params)) {
@@ -338,7 +340,7 @@ export class OllamaCompletions {
         if (frag.argumentsDelta) acc.args += frag.argumentsDelta;
         toolCalls.set(frag.index, acc);
       }
-      if (chunk.finish) finish = chunk.finish;
+      if (chunk.stopReason) stopReason = chunk.stopReason;
       if (chunk.usage) usage = { ...usage, ...chunk.usage };
     }
     const calls = [...toolCalls.entries()]
@@ -349,7 +351,7 @@ export class OllamaCompletions {
       text,
       ...(reasoning ? { reasoning } : {}),
       ...(calls.length ? { toolCalls: calls } : {}),
-      ...(finish ? { finish } : {}),
+      ...(stopReason ? { stopReason } : {}),
       ...(usage !== undefined ? { usage } : {}),
     };
   }

@@ -15,7 +15,7 @@ interface Script {
 }
 
 function textChunks(text: string): LlmStreamChunk[] {
-  return [{ delta: text }, { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } }];
+  return [{ delta: text }, { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } }];
 }
 
 function toolCallChunks(...specs: Array<{ id: string; name: string; args: string }>): LlmStreamChunk[] {
@@ -24,7 +24,7 @@ function toolCallChunks(...specs: Array<{ id: string; name: string; args: string
   for (let i = 0; i < specs.length; i++) {
     chunks.push({ delta: '', toolCalls: [{ index: i, argumentsDelta: specs[i].args }] });
   }
-  chunks.push({ delta: '', finish: 'tool_calls' });
+  chunks.push({ delta: '', stopReason: 'tool_calls' });
   return chunks;
 }
 

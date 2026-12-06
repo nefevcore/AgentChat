@@ -934,7 +934,7 @@ export async function bootShell(
             if (Number.isFinite(delay) && delay > 0) await new Promise((r) => setTimeout(r, delay));
             const last = input.messages.filter((m) => m.role === 'user').at(-1);
             yield { delta: '[mock 回复 ' + (last?.content ?? '') + ']' };
-            yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+            yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
           },
         }), { models: ['mock'] });
       },

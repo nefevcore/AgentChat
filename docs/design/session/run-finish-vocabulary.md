@@ -1,7 +1,7 @@
 # run 收束词表（run-finish-vocabulary）
 
 > 性质：规约——run 级收束词 `finish` 的全链唯一词表与读写规则（循环结果 / 账本行 / 收束帧 / 任务账 / 前端同拼写）。
-> 状态：现行 · cr-1616 2026-12-06 成文（批 1：废止 `stop` · `ok` 别名与三处折叠点）· cr-1618 2026-12-06 批 2（消费端：收束兜底 / 结束通知写明原因 / 读侧投影标注）
+> 状态：现行 · cr-1616 2026-12-06 成文（批 1：废止 `stop` · `ok` 别名与三处折叠点）· cr-1618 2026-12-06 批 2（消费端：收束兜底 / 结束通知写明原因 / 读侧投影标注）· cr-1619 2026-12-06 批 4（步级 `finish` 改名 `stopReason` 并立步级词表；`interruptReason` 入账本行）
 > 读者：改 run 收束路径（循环、壳收束、账本、帧投影、任务账、前端收束态）的人；给新消费方加 `finish` 分支的人。
 
 ## 一、词表
@@ -26,9 +26,10 @@
 | 2 | **合并只发生在消费端**：事实链上不并词——账本是持久事实，落账前折叠即永久丢失 | 壳收束 `ac-shell-conversation/src/service.ts` 原样透传；账本写面与帧投影不再改写 |
 | 3 | **读侧不猜**：盘面词缺席 / 词外表落 `error`（不可当完成），不再归 `completed` | `runFinishOf`（ledger-core）、`finishOf`（wire-format）、`runFinishWordOf`（inbound-row） |
 | 4 | **写侧校验枚举**，词外拒写 fail-loud | `LedgerWriter.settle` / `runEnd`；票面结算（词外不落盘——落了即坏文件） |
-| 5 | **`finish` 专指 run 级**；模型单步为何停是另一个事实（`LoopStepRecord.finish`，改名 `stopReason` 归统一批 4） | — |
+| 5 | **`finish` 专指 run 级**：模型单步为何停是另一个事实 `stopReason`（cr-1619 自 `finish` 改名——全仓不再有第二处叫 `finish` 的步级字段；词表见 §六） | `ac-llm` `LlmStreamChunk.stopReason` / `LlmChatResult.stopReason`；`LoopStepRecord.stopReason` |
 | 6 | **标注是词的函数**（cr-1618）：人读标注取单源 `RUN_FINISH_LABEL`，消费端不各写一套——读侧投影的视图行标注、通道行结束通知与失败文案都从它出 | `ac-ledger-core` `RUN_FINISH_LABEL`；`ac-ledger/src/fold.ts` `finishMarksOf`；`ac-inbound-row` `dispatchCauseOf` |
 | 7 | **起跑前拦截的派活归属**（cr-1618）：veto 不发 run-started，派活条目绑不上 run；run-end 行带驱动信封 `envelopeId`，收束帧按它对 `dispatchEnvelopeId` 结构相等补绑——任意收束词同办（run-started 帧丢失的窗口同理受益），兜底后结算 / 回发 / 通知与常规路径同一条 | 壳 `settleRun` 落 `envelopeId`（独立键，不复用行级 `requestId`）→ 帧 `envelopeId` / `inboundRequestIds` → `ac-inbound-core` `bindUnstarted` ← `ac-inbound-row` `onFrame` |
+| 8 | **中断原因随收束词入账**（cr-1619）：循环产出的 `interruptReason` 原样落 run-end 行，只在 `finish=interrupted` 时在场——不并进 `finish`、不另立词表；读侧据此分辨「谁停的」 | `ac-ledger/src/writer.ts` `SettleFacts.interruptReason` ← 壳收束点 `result.interruptReason`；`RunEndEvent.interruptReason` |
 
 对拍用例：`packages/ac-host-rows/tests/run-finish-vocabulary.test.ts`（账本 ≡ 收束帧 ≡ 循环结果）、`packages/ac-inbound-row/tests/ticket-ledger.test.ts`（票面 ≡ 账本）。
 
@@ -43,6 +44,7 @@
 | 未闭合步的工具调用 | 非 `completed` 收束下，没有结果的工具调用一律记失败（未开始 / 结果未知） | 账本读侧 `fold-core.ts` / `session-chain.ts` |
 | 用户可见失败文案 | 非 `completed` 且无正文时给可读文案（含 `max-steps` / `veto`） | `ac-inbound-row` `failureNoticeOf` |
 | 判定者可见的结束通知 | 收束态按词写明（非 `completed` 不再按正文有无推「正常完成」——`max-steps` 的末步旁白非空）；任务账行给失败派活带原因括注（收束词标注 / 显式结算 `reason`），同轮其余已结算派活连同原因另起一行 | `ac-inbound-row` `requestDigest` / `ticketNoticeLines` / `notifyTicketSettled` / `roundRestLine` |
+| 中断归因 | `interruptReason.type` 现仅 `user-abort`（一切 signal 中止同词：人停 / 取消协作 / 看护超时，`reason` 带细节）；无 run-end 行 = 在飞或孤儿（停机）。要按来源分词须由中止发起方给不同的 reason（另议） | run-end 行 `interruptReason`；发起方 `ac-shell-conversation` `interrupt()` |
 | 历史视图标注 | 非 `completed` 的 run 在历史里有可读标注，刷新后仍在（标注落读侧投影——帧上标的会被收束重拉覆盖） | `ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`；前端 `TurnDisplayItem.vue` 链栏段 / 纯文本轮注 |
 
 ## 四、与代码的映射点
@@ -51,7 +53,7 @@
 |---|---|---|
 | 循环结果 | `packages/ac-agent-loop/src/contract.ts` `LoopFinish` | 产生五词 |
 | 壳收束 | `packages/ac-shell-conversation/src/service.ts`（`agentLoop.run` 之后） | 原样入账；`recentSettled` 同词 |
-| 账本写面 | `packages/ac-ledger/src/writer.ts` `settle` / `runEnd` | 枚举校验后落 run-end 行；`settle` 带驱动信封 `envelopeId`（cr-1618） |
+| 账本写面 | `packages/ac-ledger/src/writer.ts` `settle` / `runEnd` | 枚举校验后落 run-end 行；`settle(row, runId, finish, facts)` 的随行事实收编为 `SettleFacts` 对象（cr-1619）：计量 / 错误文本 / 成因 / 合并批 / `envelopeId`（cr-1618）/ `interruptReason` |
 | 账本读面 | `packages/ac-ledger-core/src/events-core.ts` `RunFinish` / `runFinishOf` | 类型与词集单源；v1 `journal-settled` 的 `ok` 只在 v1→v2 归一处映射 |
 | 收束帧 | `packages/ac-wire-format/src/ledger-projection.ts` `finishOf` | run-end 行 → `run/settled` 帧原样（`envelopeId` / `inboundRequestIds` 直通） |
 | 读侧投影 | `packages/ac-ledger/src/fold.ts` `finishMarksOf`；`view.ts` `ViewRow.finish` / `finishLabel` | 非 completed 的 run 主投影行（终稿行 / 盲区行）带词与标注；completed 与在飞 run 不带 |
@@ -68,13 +70,33 @@
 | 票面 `meta/inbound-tickets.json` | 派活 `finish: 'stop'` | 一次性迁移为 `completed`（新码枚举校验下 `stop` 即坏文件） |
 | 被并掉的 `max-steps` / `veto` | 落盘即成 `completed`，无从恢复 | 本机无 Agent 配步数预算，实际不存在 |
 
-## 六、不在本词表内
+## 六、步级停因 `stopReason`（相邻词表，不属本词表）
+
+模型**这一步**为何停是步级事实，与 run 为什么停下（`finish`）分开命名——cr-1619 自 `finish` 改名（原名与本词表撞名），只改名不改值。
+
+| 层 | 位置 | 词汇 |
+|---|---|---|
+| 流内分片 / 单次调用结果 | `packages/ac-llm/src/contract.ts` `LlmStreamChunk.stopReason` / `LlmChatResult.stopReason` | 中性三词 `stop`（自然停）/ `length`（截断）/ `tool_calls`（要调工具）；其余为适配器原值透传 |
+| 步记录 | `packages/ac-agent-loop/src/contract.ts` `LoopStepRecord.stopReason` | 同上（取自 `LlmChatResult.stopReason`；不落账本） |
+| 流 `end` 帧 | `packages/ac-envelope-core/src/stream.ts` | 流级三词 `ok` / `interrupted` / `error`——由步级停因映射（`stop`→`ok`、`error`→`error`、其余→`interrupted`）；桥接只判帧形不读词 |
+
+适配器归一现状（2026-12-06 盘点）：
+
+| 适配器 | 映射 | 未归一的差异 |
+|---|---|---|
+| OpenAI（completions / responses） | `finish_reason` 原值；responses 的 `response.incomplete` → `length` | — |
+| Anthropic | `mapFinishReason`：`tool_use` → `tool_calls` | `end_turn` / `max_tokens` 原值（与 OpenAI 的 `stop` / `length` 不同名） |
+| Gemini | `mapGeminiFinishReason`：`STOP` → `stop`；请求级 `promptFeedback.blockReason` 原值 | `MAX_TOKENS` 与安全拦截词原值 |
+| Ollama | 无停因字段：done 行按有无工具调用给 `tool_calls` / `stop` | — |
+
+循环不按停因词分支（工具步看 `toolCalls.length`、自然收束看「无工具调用」），故未归一不影响行为；要按词分支须先归一（另立批次）。
+
+## 七、不在本词表内
 
 | 词汇 | 归属 |
 |---|---|
-| 模型单步的 `finish`（`stop` / `length` / `tool_calls`…）与流 `end` 帧的 `ok` | 步级事实，统一批 4 改名 `stopReason` |
 | 配对条目状态 `completed`（意为「被合并」） | 消息账状态机，建议改 `merged` |
 | harness 网关的 `stop` / `timeout` / `aborted` | 外部 CLI 回合的词，另一族 |
-| usage 审计行的 `finish` | 透传字段，无读方分支 |
+| usage 审计行的 `finish` | run 收束词透传（`usage-run` 信），无读方分支 |
 
-> 变更登记：cr-1616 2026-12-06 成文；cr-1618 2026-12-06 批 2（规则 6 / 7、派生判断两行、映射点增读侧投影）。
+> 变更登记：cr-1616 2026-12-06 成文；cr-1618 2026-12-06 批 2（规则 6 / 7、派生判断两行、映射点增读侧投影）；cr-1619 2026-12-06 批 4（规则 5 落地、规则 8、§六步级词表）。

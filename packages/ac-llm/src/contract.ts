@@ -188,7 +188,14 @@ export interface LlmStreamChunk {
   thinkingSignature?: string;
   /** 工具调用分片（本 chunk 携带的增量） */
   toolCalls?: LlmToolCallDelta[];
-  finish?: string;
+  /**
+   * 步级停因（cr-1619：模型这一步为何停——原键名 `finish` 与 run 级收束词撞名，改名
+   * `stopReason`）。中性词：`stop` 自然停 / `length` 截断 / `tool_calls` 要调工具；其余为
+   * 适配器原值透传（Anthropic `end_turn` · `max_tokens`、Gemini `SAFETY` 等——归一
+   * 现状见各适配器映射函数）。与 run 为什么停下（LoopRunResult.finish，词表
+   * docs/design/session/run-finish-vocabulary.md）是两个事实。
+   */
+  stopReason?: string;
   usage?: LlmUsage;
 }
 
@@ -240,7 +247,8 @@ export interface LlmChatResult {
    * 耗时（工具执行、loop 编排），只有流时间进分母。
    */
   elapsedMs?: number;
-  finish?: string;
+  /** 步级停因（见 LlmStreamChunk.stopReason——流内末个带停因的 chunk 的值） */
+  stopReason?: string;
   usage?: LlmUsage;
   /** 思考块签名（cr-98 Anthropic 回放；见 LlmStreamChunk 同名字段） */
   thinkingSignature?: string;

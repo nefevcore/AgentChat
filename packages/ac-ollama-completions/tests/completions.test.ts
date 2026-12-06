@@ -44,16 +44,16 @@ describe('mapOllamaUsage', () => {
 });
 
 describe('createOllamaChunkMapper', () => {
-  it('content/thinking/tool_calls/done 终行 finish+usage', () => {
+  it('content/thinking/tool_calls/done 终行 stopReason+usage', () => {
     const m = createOllamaChunkMapper();
     expect(m({ message: { role: 'assistant', content: 'hi' } })).toEqual({ delta: 'hi' });
     expect(m({ message: { role: 'assistant', content: '', thinking: 'th' } })).toEqual({ delta: '', reasoning: 'th' });
     const toolChunk = m({ message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'read', arguments: { a: 1 } } }] }, done: true, prompt_eval_count: 3, eval_count: 4 });
     expect(toolChunk).toEqual({
-      delta: '', toolCalls: [{ index: 0, id: 'call_0', name: 'read', argumentsDelta: '{"a":1}' }], finish: 'tool_calls', usage: { prompt: 3, completion: 4, total: 7 },
+      delta: '', toolCalls: [{ index: 0, id: 'call_0', name: 'read', argumentsDelta: '{"a":1}' }], stopReason: 'tool_calls', usage: { prompt: 3, completion: 4, total: 7 },
     });
     expect(m({ message: { role: 'assistant', content: 'ok' }, done: true, prompt_eval_count: 1, eval_count: 2 })).toEqual({
-      delta: 'ok', finish: 'stop', usage: { prompt: 1, completion: 2, total: 3 },
+      delta: 'ok', stopReason: 'stop', usage: { prompt: 1, completion: 2, total: 3 },
     });
     expect(m({ done: false })).toBeNull();
   });
@@ -83,7 +83,7 @@ describe('OllamaCompletions.stream（NDJSON 全链路）', () => {
     const body = JSON.parse(captured.init.body);
     expect(body).toMatchObject({ model: 'llama4', stream: true, options: { temperature: 0.3 } });
     expect(body.messages).toEqual([{ role: 'user', content: 'hi' }]);
-    expect(chunks.at(-1)).toMatchObject({ finish: 'stop', usage: { prompt: 6, completion: 2 } });
+    expect(chunks.at(-1)).toMatchObject({ stopReason: 'stop', usage: { prompt: 6, completion: 2 } });
   });
 
   it('api_key 单次覆盖 → Bearer；provider/headers 剥离', async () => {
@@ -125,7 +125,7 @@ describe('OllamaCompletions.listModels', () => {
   });
 });
 describe('OllamaCompletions.chat（聚合语法糖）', () => {
-  it('text/reasoning/toolCalls/finish/usage 聚合（tool_calls 整段 + 终行 usage）', async () => {
+  it('text/reasoning/toolCalls/stopReason/usage 聚合（tool_calls 整段 + 终行 usage）', async () => {
     const NL = String.fromCharCode(10);
     const client = new OllamaCompletions({
       fetchImpl: (async () =>
@@ -145,7 +145,7 @@ describe('OllamaCompletions.chat（聚合语法糖）', () => {
       text: '算一下',
       reasoning: '想',
       toolCalls: [{ id: 'call_0', name: 'add', arguments: '{"a":1}' }],
-      finish: 'tool_calls',
+      stopReason: 'tool_calls',
       usage: { prompt: 4, completion: 6, total: 10 },
     });
   });

@@ -126,7 +126,7 @@ describe('chat 聚合：中止收敛（cr-766）', () => {
         yield { delta: '', reasoning: '想' };
         yield { delta: '正', waitMs: undefined } as LlmStreamChunk;
         await sleep(60);
-        yield { delta: '文', finish: 'stop' };
+        yield { delta: '文', stopReason: 'stop' };
       },
     };
     const ctx = await boot([providerRow('texter', texter)]);

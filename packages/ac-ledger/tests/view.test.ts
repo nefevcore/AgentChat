@@ -37,7 +37,7 @@ describe('cr-807 error 收束错误行读面透传', () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '用户问', agent_id: 'user', requestId: 'q1', uuid: conv });
     await w.appendEvents([{ type: 'step/content', run: 'run-q1', step: 0, text: '半途', timestamp: 1 }]);
-    await w.settle({ role: 'agent', content: '', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'error', undefined, 'LLM 响应超时');
+    await w.settle({ role: 'agent', content: '', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'error', { errorMessage: 'LLM 响应超时' });
     const out = assembleSessionView(ROOT, conv, {});
     // 盲区 steps 行（cr-628/698 既有）+ 错误行（cr-807 新增）
     const errRow = out.find((r) => r.role === 'error');
@@ -139,7 +139,7 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', uuid: conv });
     await w.deliver({ role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', uuid: conv });
-    await w.settle({ role: 'agent', content: '一并回答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed', undefined, undefined, 'viewer', ['q1', 'q2']);
+    await w.settle({ role: 'agent', content: '一并回答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed', { origin: 'viewer', inboundRequestIds: ['q1', 'q2'] });
     const out = assembleSessionView(ROOT, conv);
     const final = out.find((r) => r.role === 'assistant' && r.content === '一并回答')!;
     expect(final.mergedCount).toBe(2);
@@ -152,7 +152,7 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
     const conv = 'merge-1';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv });
-    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed', undefined, undefined, 'viewer', ['q1']);
+    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed', { origin: 'viewer', inboundRequestIds: ['q1'] });
     const out = assembleSessionView(ROOT, conv);
     expect(out.find((r) => r.role === 'assistant' && r.content === '答')!.mergedCount).toBeUndefined();
     const raw = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8');

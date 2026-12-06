@@ -306,11 +306,11 @@ describe('ac-bench 端到端（脚本化冒烟）', () => {
             stream: async function* (input: { messages: Array<{ role: string }> }) {
               if (input.messages.at(-1)?.role === 'tool') {
                 yield { delta: 'done' };
-                yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+                yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
                 return;
               }
               yield { delta: '', toolCalls: [{ index: 0, id: 'c1', name: 'get_stock_price', argumentsDelta: '{"symbol":"TSLA"}' }] };
-              yield { delta: '', finish: 'tool_calls', usage: { prompt: 1, completion: 1 } };
+              yield { delta: '', stopReason: 'tool_calls', usage: { prompt: 1, completion: 1 } };
             },
           }),
           { models: ['wrong-model'] },

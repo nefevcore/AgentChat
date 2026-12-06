@@ -58,7 +58,8 @@ export interface AnthropicChunk {
   delta: string;
   reasoning?: string;
   toolCalls?: AnthropicToolCallDelta[];
-  finish?: string;
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名） */
+  stopReason?: string;
   usage?: AnthropicUsage;
   /** 思考块签名（cr-98 回放；cr-440 形态校准）：signature_delta 增量累积、thinking 块收束时发射——重建历史 thinking 块必需 */
   thinkingSignature?: string;
@@ -69,7 +70,8 @@ export interface AnthropicChatResult {
   text: string;
   reasoning?: string;
   toolCalls?: Array<{ id: string; name: string; arguments: string }>;
-  finish?: string;
+  /** 步级停因（见 AnthropicChunk.stopReason） */
+  stopReason?: string;
   usage?: AnthropicUsage;
 }
 
@@ -88,7 +90,7 @@ const DEFAULT_BASE_URL = 'https://api.anthropic.com';
 const DEFAULT_TIMEOUT_MS = 180_000;
 const ANTHROPIC_VERSION = '2023-06-01';
 
-/** Anthropic stop_reason → 中性 finish（tool_use 统一 tool_calls） */
+/** Anthropic stop_reason → 中性停因 stopReason（tool_use 统一 tool_calls；其余原值透传） */
 export function mapFinishReason(stopReason: string | null | undefined): string | undefined {
   if (!stopReason) return undefined;
   if (stopReason === 'tool_use') return 'tool_calls';
@@ -272,7 +274,7 @@ export function createAnthropicChunkMapper(): (json: unknown) => AnthropicChunk 
       }
       case 'message_start': {
         // message_start 的 message.usage 携带输入侧计数——入合并态透传
-        // （finish 留给 message_delta）
+        // （停因留给 message_delta）
         const usage = mergeUsage(e.message?.usage);
         return usage !== undefined ? { delta: '', usage } : null;
       }
@@ -280,10 +282,10 @@ export function createAnthropicChunkMapper(): (json: unknown) => AnthropicChunk 
         // 真实线格式：stop_reason 在事件顶层 delta 子对象、usage 在事件
         // 顶层（官方 SDK 事件形态）；兼容 message.stop_reason 旧读法
         const d = e.delta as { stop_reason?: unknown } | undefined;
-        const finish = mapFinishReason((d?.stop_reason ?? e.message?.stop_reason) as string | undefined);
+        const stopReason = mapFinishReason((d?.stop_reason ?? e.message?.stop_reason) as string | undefined);
         const usage = mergeUsage(e.usage ?? e.message?.usage);
-        if (finish === undefined && usage === undefined) return null;
-        return { delta: '', ...(finish !== undefined ? { finish } : {}), ...(usage !== undefined ? { usage } : {}) };
+        if (stopReason === undefined && usage === undefined) return null;
+        return { delta: '', ...(stopReason !== undefined ? { stopReason } : {}), ...(usage !== undefined ? { usage } : {}) };
       }
       case 'error': {
         throw new Error('Anthropic SSE error 事件: ' + JSON.stringify(e).slice(0, 300));
@@ -427,7 +429,7 @@ export class AnthropicCompletions {
     const model = params.model ?? this.defaultModel ?? '';
     let text = '';
     let reasoning = '';
-    let finish: string | undefined;
+    let stopReason: string | undefined;
     let usage: AnthropicUsage | undefined;
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
     for await (const chunk of this.stream(params)) {
@@ -440,7 +442,7 @@ export class AnthropicCompletions {
         if (frag.argumentsDelta) acc.args += frag.argumentsDelta;
         toolCalls.set(frag.index, acc);
       }
-      if (chunk.finish) finish = chunk.finish;
+      if (chunk.stopReason) stopReason = chunk.stopReason;
       if (chunk.usage) usage = chunk.usage;
     }
     const calls = [...toolCalls.entries()]
@@ -451,7 +453,7 @@ export class AnthropicCompletions {
       text,
       ...(reasoning ? { reasoning } : {}),
       ...(calls.length ? { toolCalls: calls } : {}),
-      ...(finish ? { finish } : {}),
+      ...(stopReason ? { stopReason } : {}),
       ...(usage !== undefined ? { usage } : {}),
     };
   }

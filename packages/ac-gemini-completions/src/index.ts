@@ -61,7 +61,8 @@ export interface GeminiChunk {
   delta: string;
   reasoning?: string;
   toolCalls?: GeminiToolCallDelta[];
-  finish?: string;
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名） */
+  stopReason?: string;
   usage?: GeminiUsage;
 }
 
@@ -70,7 +71,8 @@ export interface GeminiChatResult {
   text: string;
   reasoning?: string;
   toolCalls?: Array<{ id: string; name: string; arguments: string; signature?: string }>;
-  finish?: string;
+  /** 步级停因（见 GeminiChunk.stopReason） */
+  stopReason?: string;
   usage?: GeminiUsage;
 }
 
@@ -88,7 +90,7 @@ export interface GeminiRequest {
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com';
 const DEFAULT_TIMEOUT_MS = 180_000;
 
-/** Gemini finishReason → 中性 finish（STOP 统一 stop；MALFORMED 等原值
+/** Gemini finishReason → 中性停因 stopReason（STOP 统一 stop；MALFORMED 等原值
  * 透传——调用方可诊断） */
 export function mapGeminiFinishReason(reason: string | null | undefined): string | undefined {
   if (!reason) return undefined;
@@ -243,20 +245,20 @@ export function createGeminiChunkMapper(): (json: unknown) => GeminiChunk | null
         toolCalls.push(frag);
       }
     }
-    const finish = mapGeminiFinishReason(candidate?.finishReason as string | undefined);
+    const stopReason = mapGeminiFinishReason(candidate?.finishReason as string | undefined);
     const usage = mapGeminiUsage(r.usageMetadata);
     // 请求级安全拦截（cr-442）：promptFeedback.blockReason 在场即整请求被
-    // 拦（candidates 缺席/空）——映射为中性 finish 原值透传（SAFETY/RECITATION/
-    // BLOCKLIST/PROHIBITED_CONTENT/SEXUAL/...），调用方（loop/前端）按 finish
+    // 拦（candidates 缺席/空）——映射为中性停因原值透传（SAFETY/RECITATION/
+    // BLOCKLIST/PROHIBITED_CONTENT/SEXUAL/...），调用方（loop/前端）按 stopReason
     // 诊断；不映射 = 空文本静默成功，用户侧无任何解释。
-    if (finish === undefined && typeof r.promptFeedback?.blockReason === 'string' && r.promptFeedback.blockReason) {
-      return { delta: '', finish: r.promptFeedback.blockReason };
+    if (stopReason === undefined && typeof r.promptFeedback?.blockReason === 'string' && r.promptFeedback.blockReason) {
+      return { delta: '', stopReason: r.promptFeedback.blockReason };
     }
-    if (delta === '' && reasoning === '' && toolCalls.length === 0 && finish === undefined && usage === undefined) return null;
+    if (delta === '' && reasoning === '' && toolCalls.length === 0 && stopReason === undefined && usage === undefined) return null;
     const chunk: GeminiChunk = { delta };
     if (reasoning !== '') chunk.reasoning = reasoning;
     if (toolCalls.length > 0) chunk.toolCalls = toolCalls;
-    if (finish !== undefined) chunk.finish = finish;
+    if (stopReason !== undefined) chunk.stopReason = stopReason;
     if (usage !== undefined) chunk.usage = usage;
     return chunk;
   };
@@ -382,7 +384,7 @@ export class GeminiCompletions {
     const model = params.model ?? this.defaultModel ?? '';
     let text = '';
     let reasoning = '';
-    let finish: string | undefined;
+    let stopReason: string | undefined;
     let usage: GeminiUsage | undefined;
     const toolCalls = new Map<number, { id: string; name: string; args: string; signature?: string }>();
     for await (const chunk of this.stream(params)) {
@@ -396,7 +398,7 @@ export class GeminiCompletions {
         if (frag.signature) acc.signature = frag.signature;
         toolCalls.set(frag.index, acc);
       }
-      if (chunk.finish) finish = chunk.finish;
+      if (chunk.stopReason) stopReason = chunk.stopReason;
       if (chunk.usage) usage = chunk.usage;
     }
     const calls = [...toolCalls.entries()]
@@ -407,7 +409,7 @@ export class GeminiCompletions {
       text,
       ...(reasoning ? { reasoning } : {}),
       ...(calls.length ? { toolCalls: calls } : {}),
-      ...(finish ? { finish } : {}),
+      ...(stopReason ? { stopReason } : {}),
       ...(usage !== undefined ? { usage } : {}),
     };
   }

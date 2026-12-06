@@ -108,7 +108,7 @@ async function bootTree(agentId: string): Promise<Boot> {
           models.push(input.model ?? '');
           const last = input.messages.filter((m) => m.role === 'user').at(-1);
           yield { delta: '[回复]' };
-          yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+          yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
         },
       }), { models: ['mock-1', 'mock-2'], visionModels: ['mock-1'] });
     },

@@ -36,7 +36,7 @@ function scriptedProvider() {
     stream: async function* (input: LlmChatInput): AsyncIterable<LlmStreamChunk> {
       captured.push(input);
       yield { delta: 'ok' };
-      yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+      yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
     },
   });
 }

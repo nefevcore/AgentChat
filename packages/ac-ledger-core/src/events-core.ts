@@ -63,6 +63,17 @@ export const RUN_FINISH_LABEL: Readonly<Record<RunFinish, string>> = {
   interrupted: '被中断',
 };
 
+/**
+ * run 中断原因（run-end 行 interruptReason；finish=interrupted 时在场，cr-1619）：循环产出
+ * 的 LoopInterruptReason 同形（`type` 开放词汇，现仅 `user-abort`；`reason` 人读细节）。
+ * 账本不依赖循环包，形状并存——入账后读侧可区分「谁停的」（此前只有 finish=interrupted
+ * 一个词，人停 / 看护超时 / 停机前中止无从分辨）。
+ */
+export interface RunInterruptReason {
+  type: string;
+  reason?: string;
+}
+
 /** 发言行（终稿 / 入站 / 通知——v2 type='message'；v1 role 判别行同构） */
 export interface SpeechEvent {
   kind: 'speech';
@@ -189,6 +200,8 @@ export interface RunEndEvent {
    * 会让「按 requestId 删一行」连带删掉 run-end（run 变未闭合）。
    */
   envelopeId?: string;
+  /** 中断原因（cr-1619：finish=interrupted 时在场——循环 interruptReason 原样入账） */
+  interruptReason?: RunInterruptReason;
   /** 收束时刻（epoch ms） */
   timestamp: number;
   seq?: number;
@@ -299,7 +312,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

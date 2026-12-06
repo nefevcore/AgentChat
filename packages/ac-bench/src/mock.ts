@@ -85,11 +85,11 @@ export function scriptedBenchRow() {
                 argumentsDelta: JSON.stringify(c.args),
               })),
             };
-            yield { delta: '', finish: 'tool_calls', usage: { prompt: 10, completion: 5 } };
+            yield { delta: '', stopReason: 'tool_calls', usage: { prompt: 10, completion: 5 } };
             return;
           }
           yield { delta: 'BENCH_DONE' };
-          yield { delta: '', finish: 'stop', usage: { prompt: 10, completion: 5 } };
+          yield { delta: '', stopReason: 'stop', usage: { prompt: 10, completion: 5 } };
         },
       }), { models: [MOCK_MODEL] });
     },

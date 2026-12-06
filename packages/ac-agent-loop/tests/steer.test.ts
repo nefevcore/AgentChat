@@ -29,14 +29,14 @@ function scriptedProvider(scripts: Script[]) {
 }
 
 function textChunks(text: string, usage = { prompt: 1, completion: 1 }): LlmStreamChunk[] {
-  return [{ delta: text.slice(0, 1) }, { delta: text.slice(1) }, { delta: '', finish: 'stop', usage }];
+  return [{ delta: text.slice(0, 1) }, { delta: text.slice(1) }, { delta: '', stopReason: 'stop', usage }];
 }
 
 function toolCallChunks(id: string, name: string, args: string): LlmStreamChunk[] {
   return [
     { delta: '', toolCalls: [{ index: 0, id, name }] },
     { delta: '', toolCalls: [{ index: 0, argumentsDelta: args }] },
-    { delta: '', finish: 'tool_calls' },
+    { delta: '', stopReason: 'tool_calls' },
   ];
 }
 
@@ -371,7 +371,7 @@ describe('finish:interrupted（ADR-2 最小中断方案）', () => {
           e.name = 'AbortError';
           throw e;
         }
-        yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+        yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
       },
     }), { models: ['abort-1'] });
     const controller = new AbortController();

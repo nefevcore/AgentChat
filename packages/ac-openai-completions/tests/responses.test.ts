@@ -111,7 +111,7 @@ describe('buildResponsesBody（参数改名与方言剥离）', () => {
 });
 
 describe('OpenAICompletions（api:responses）事件流', () => {
-  it('工具调用端到端：added→arguments 增量→completed（finish tool_calls + usage 缓存归一）', async () => {
+  it('工具调用端到端：added→arguments 增量→completed（stopReason tool_calls + usage 缓存归一）', async () => {
     const captured: { url?: unknown; init?: any } = {};
     const client = new OpenAICompletions({
       api: 'responses',
@@ -155,11 +155,11 @@ describe('OpenAICompletions（api:responses）事件流', () => {
     // 结果聚合：与 chat/completions 同一 CompletionsChatResult 契约
     expect(result.text).toBe('先读文件');
     expect(result.toolCalls).toEqual([{ id: 'call_1', name: 'read', arguments: '{"file_path":"a"}' }]);
-    expect(result.finish).toBe('tool_calls');
+    expect(result.stopReason).toBe('tool_calls');
     expect(result.usage).toEqual({ prompt: 10, completion: 4, total: 14, cacheHit: 6, cacheMiss: 4 });
   });
 
-  it('reasoning 增量 → reasoning 聚合；无工具调用 → finish stop', async () => {
+  it('reasoning 增量 → reasoning 聚合；无工具调用 → stopReason stop', async () => {
     const client = new OpenAICompletions({
       api: 'responses',
       fetchImpl: jsonFetch({}, () =>
@@ -173,7 +173,7 @@ describe('OpenAICompletions（api:responses）事件流', () => {
     const result = await client.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }] });
     expect(result.text).toBe('答案');
     expect(result.reasoning).toBe('想一想');
-    expect(result.finish).toBe('stop');
+    expect(result.stopReason).toBe('stop');
     expect(result.usage).toEqual({ prompt: 1, completion: 1 });
   });
 
@@ -192,12 +192,12 @@ describe('OpenAICompletions（api:responses）事件流', () => {
     expect(result.toolCalls).toEqual([{ id: 'call_1', name: 'read', arguments: '{"x":1}' }]);
   });
 
-  it('incomplete → finish length；failed 事件 → 抛错', async () => {
+  it('incomplete → stopReason length；failed 事件 → 抛错', async () => {
     const cut = new OpenAICompletions({
       api: 'responses',
       fetchImpl: jsonFetch({}, () => sseResponse([{ type: 'response.incomplete', response: {} }])),
     });
-    expect((await cut.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }] })).finish).toBe('length');
+    expect((await cut.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }] })).stopReason).toBe('length');
     const boom = new OpenAICompletions({
       api: 'responses',
       fetchImpl: jsonFetch({}, () =>

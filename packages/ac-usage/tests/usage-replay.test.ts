@@ -38,7 +38,7 @@ async function boot(root: string) {
           () => ({
             stream: async function* (_input: LlmChatInput): AsyncIterable<LlmStreamChunk> {
               yield { delta: '好' };
-              yield { delta: '', finish: 'stop', usage: { prompt: 10, completion: 3, total: 13 } };
+              yield { delta: '', stopReason: 'stop', usage: { prompt: 10, completion: 3, total: 13 } };
             },
           }),
           { models: ['mock-1'] },

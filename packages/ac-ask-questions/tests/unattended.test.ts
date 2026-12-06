@@ -47,7 +47,7 @@ async function bootAsker(): Promise<{ ctx: Context; fibers: Fiber[]; conv: Conve
         stream: async function* (input: { messages: Array<{ role: string; content: string }> }) {
           const last = input.messages.filter((m) => m.role === 'user').at(-1);
           yield { delta: '[回复 ' + (last?.content ?? '') + ']' };
-          yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+          yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
         },
       }), { models: ['mock-1'] });
     },
@@ -177,7 +177,7 @@ describe('cr-1148 B：peer 提问路由（cr-1366 interactionOpened 统一通道
             stream: async function* (input: { messages: Array<{ role: string; content: string }> }) {
               const last = input.messages.filter((m) => m.role === 'user').at(-1);
               yield { delta: '[beta 回复 ' + (last?.content ?? '') + ']' };
-              yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+              yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
             },
           }), { models: ['mock-1'] });
         },

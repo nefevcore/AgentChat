@@ -68,7 +68,7 @@ async function bootTree(agentId: string, chatModels?: string[], gate?: Promise<v
           chatMessages?.push(input.messages.map((m) => ({ role: m.role, content: m.content, ...((m as { attachments?: unknown }).attachments !== undefined ? { attachments: (m as { attachments?: unknown }).attachments } : {}) })));
           const last = input.messages.filter((m) => m.role === 'user').at(-1);
           yield { delta: '[回复 ' + (last?.content ?? '') + ']' };
-          yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+          yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
         },
       }), { models: ['mock-1'] });
     },
@@ -791,7 +791,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
         stream: async function* () {
           yield { delta: '', toolCalls: [{ index: 0, id: 'c1', name: 'math' }] };
           yield { delta: '', toolCalls: [{ index: 0, argumentsDelta: JSON.stringify({ expression: '1+1' }) }] };
-          yield { delta: '', finish: 'tool_calls' };
+          yield { delta: '', stopReason: 'tool_calls' };
         },
       }), { models: ['mock-tc-1'] });
       await a.conv.receiveEnvelope(msg(UUID, 'f3', '预算截断一问'), { fresh: true });
@@ -818,6 +818,41 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f4', envelopeId: 'f4' }));
     } finally {
       await dispose(b.fibers);
+    }
+  }, 30_000);
+
+  // cr-1619：中断原因入账——循环产出 interruptReason，壳收束此前没带进 run-end 行，读侧只有
+  // finish=interrupted 一个词（人停 / 看护超时 / 停机前中止无从分辨）。
+  it('中断原因入账（cr-1619）：用户 stop → run-end 行 finish=interrupted + interruptReason（type / reason 原样）', async () => {
+    seedAgent('alpha', { model: 'mock-slow-1' });
+    const a = await bootTree('alpha');
+    try {
+      // 慢 mock：流出半句后挂起，直到 signal 中止（按 signal.reason 拒绝——真适配器同形）
+      let entered!: () => void;
+      const inFlight = new Promise<void>((resolve) => { entered = resolve; });
+      const llm = a.ctx.get('llm', false) as unknown as {
+        register(name: string, factory: () => { stream(input: { signal?: AbortSignal }): AsyncIterable<Record<string, unknown>> }, opts: { models: string[] }): void;
+      };
+      llm.register('mock-slow', () => ({
+        stream: (input: { signal?: AbortSignal }) => (async function* () {
+          yield { delta: '半句' };
+          entered();
+          await new Promise<never>((_resolve, reject) => {
+            input.signal?.addEventListener('abort', () => reject(input.signal?.reason), { once: true });
+          });
+        })(),
+      }), { models: ['mock-slow-1'] });
+      const delivering = a.conv.receiveEnvelope(msg(UUID, 'i1', '慢一问'), { fresh: true });
+      await inFlight;
+      expect(a.conv.interrupt(UUID)).toBe(true);
+      await delivering;
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      expect(rows).toContainEqual(expect.objectContaining({
+        type: 'run-end', run: 'run-i1', finish: 'interrupted',
+        interruptReason: { type: 'user-abort', reason: 'stop 请求' },
+      }));
+    } finally {
+      await dispose(a.fibers);
     }
   }, 30_000);
 });

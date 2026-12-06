@@ -34,14 +34,14 @@ function scriptedProvider(scripts: Script[]) {
 }
 
 function textChunks(text: string): LlmStreamChunk[] {
-  return [{ delta: text.slice(0, 1) }, { delta: text.slice(1) }, { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } }];
+  return [{ delta: text.slice(0, 1) }, { delta: text.slice(1) }, { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } }];
 }
 
 function toolCallChunks(id: string, name: string, args: string): LlmStreamChunk[] {
   return [
     { delta: '', toolCalls: [{ index: 0, id, name }] },
     { delta: '', toolCalls: [{ index: 0, argumentsDelta: args }] },
-    { delta: '', finish: 'tool_calls' },
+    { delta: '', stopReason: 'tool_calls' },
   ];
 }
 

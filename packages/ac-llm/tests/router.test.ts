@@ -22,7 +22,7 @@ function scriptedFactory(script: string[], calls: FactoryCalls, fail = false): (
       stream: async function* (input: LlmChatInput): AsyncIterable<LlmStreamChunk> {
         if (fail) throw new Error('provider boom');
         for (const piece of script) yield { delta: piece.replace('{model}', input.model) };
-        yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: script.length } };
+        yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: script.length } };
       },
       close: () => {
         calls.closed += 1;
@@ -68,7 +68,7 @@ afterEach(async () => {
 });
 
 describe('ac-llm 路由', () => {
-  it('chat 聚合：provider 直连 + finish/usage', async () => {
+  it('chat 聚合：provider 直连 + stopReason/usage', async () => {
     const calls: FactoryCalls = { factory: 0, closed: 0 };
     const { ctx } = await boot([
       providerRow('alpha', ['a-1'], scriptedFactory(['你', '好({model})'], calls)),
@@ -76,7 +76,7 @@ describe('ac-llm 路由', () => {
     const result = await ctx.llm.chat({ provider: 'alpha', model: 'a-1', messages: USER });
     expect(result.text).toBe('你好(a-1)');
     expect(result.provider).toBe('alpha');
-    expect(result.finish).toBe('stop');
+    expect(result.stopReason).toBe('stop');
     expect(result.usage).toEqual({ prompt: 1, completion: 2 });
   });
 
@@ -87,7 +87,7 @@ describe('ac-llm 路由', () => {
     const chunks: LlmStreamChunk[] = [
       { delta: '', toolCalls: [{ index: 0, id: 'call_real', name: 'read', argumentsDelta: '{"file_path":"a"}' }] },
       { delta: '', toolCalls: [{ index: 1 }] }, // 空冲洗片：仅 index，无任何内容
-      { delta: '', finish: 'tool_calls' },
+      { delta: '', stopReason: 'tool_calls' },
     ];
     const { ctx } = await boot([
       providerRow('ghost', ['g-1'], () => ({
@@ -108,19 +108,19 @@ describe('ac-llm 路由', () => {
       { delta: '', reasoning: '想想' },
       { delta: '我先看看再调工具' },
       { delta: '', toolCalls: [{ index: 0, id: 'c1', name: 'read', argumentsDelta: '{}' }] },
-      { delta: '', finish: 'tool_calls' },
+      { delta: '', stopReason: 'tool_calls' },
     ];
     // 形态二（常见）：reasoning → 工具调用（正文只在其后/为空）→ 不标 true
     const toolsFirst: LlmStreamChunk[] = [
       { delta: '', reasoning: '想想' },
       { delta: '', toolCalls: [{ index: 0, id: 'c2', name: 'bash', argumentsDelta: '{}' }] },
       { delta: '查完了' },
-      { delta: '', finish: 'tool_calls' },
+      { delta: '', stopReason: 'tool_calls' },
     ];
     // 形态三：纯文本步（无工具）→ 无标记（缺省不落键）
     const textOnly: LlmStreamChunk[] = [
       { delta: '直接回答' },
-      { delta: '', finish: 'stop' },
+      { delta: '', stopReason: 'stop' },
     ];
     const { ctx } = await boot([
       providerRow('phase', ['p-1'], () => ({
@@ -234,17 +234,17 @@ describe('ac-llm 事件（cordis 事件系统）', () => {
 });
 
 describe('ac-llm 流式细分事件（llm/delta-*）', () => {
-  it('chat：delta-start → delta×N（含 finish chunk）→ delta-end，顺序保证', async () => {
+  it('chat：delta-start → delta×N（含停因 chunk）→ delta-end，顺序保证', async () => {
     const calls: FactoryCalls = { factory: 0, closed: 0 };
     const { ctx } = await boot([
       providerRow('s', ['s-1'], scriptedFactory(['你', '好'], calls)),
     ]);
     const trace: string[] = [];
     ctx.on('llm/delta-start', () => trace.push('start'));
-    ctx.on('llm/delta', (_i, chunk) => trace.push(chunk.delta || (chunk.finish ? `finish:${chunk.finish}` : '?')));
+    ctx.on('llm/delta', (_i, chunk) => trace.push(chunk.delta || (chunk.stopReason ? `stopReason:${chunk.stopReason}` : '?')));
     ctx.on('llm/delta-end', () => trace.push('end'));
     await ctx.llm.chat({ model: 's-1', messages: USER });
-    expect(trace).toEqual(['start', '你', '好', 'finish:stop', 'end']);
+    expect(trace).toEqual(['start', '你', '好', 'stopReason:stop', 'end']);
   });
 
   it('stream：逐 chunk 发射 delta（消费节奏即发射节奏）', async () => {
@@ -257,7 +257,7 @@ describe('ac-llm 流式细分事件（llm/delta-*）', () => {
     for await (const _chunk of ctx.llm.stream({ model: 's-2', messages: USER })) {
       // 消费一个 chunk，应恰好看到一个 delta 事件
     }
-    // 末个 chunk 是 finish 载体（delta 为空串）——事件如实发射
+    // 末个 chunk 是停因载体（delta 为空串）——事件如实发射
     expect(seen).toEqual(['a', 'b', 'c', '']);
   });
 
@@ -327,7 +327,7 @@ describe('裸模型名路由确定性（cr-99）', () => {
       apply(c: Context) {
         c.llm.register(name, () => ({
           stream: async function* (): AsyncIterable<LlmStreamChunk> {
-            yield { delta: name, finish: 'stop' };
+            yield { delta: name, stopReason: 'stop' };
           },
         }), { models });
       },
@@ -373,7 +373,7 @@ describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
               calls.attempts += 1;
               if (calls.attempts <= failTimes) throw makeErr();
               yield { delta: 'ok' };
-              yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+              yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
             },
           }),
           { models: ['f-1'] },
@@ -490,7 +490,7 @@ describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
                 throw undiciError();
               }
               yield { delta: 'ok' };
-              yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+              yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
             },
           }),
           { models: ['a-1'] },

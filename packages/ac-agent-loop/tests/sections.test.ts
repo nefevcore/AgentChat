@@ -99,7 +99,7 @@ describe('registerPromptSection 注册面', () => {
       name: 'mock-provider',
       inject: ['llm'],
       apply(c: Context) {
-        c.llm.register('mock', () => ({ stream: async function* () { yield { delta: 'ok', finish: 'stop' as const, usage: { prompt: 1, completion: 1 } }; } }), { models: ['mock-1'] });
+        c.llm.register('mock', () => ({ stream: async function* () { yield { delta: 'ok', stopReason: 'stop' as const, usage: { prompt: 1, completion: 1 } }; } }), { models: ['mock-1'] });
       },
     },
     loopRow,

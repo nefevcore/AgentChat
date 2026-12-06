@@ -55,7 +55,7 @@ declare module '@agentchat/cordis' {
     'llm/delta'(input: LlmChatInput, chunk: LlmStreamChunk, meta?: LlmStreamMeta): void;
 
     /**
-     * 流式结束（finish/usage 已随末个 chunk 发射；UI 收气泡）。
+     * 流式结束（stopReason/usage 已随末个 chunk 发射；UI 收气泡）。
      * @mode emit
      * @scope run
      */

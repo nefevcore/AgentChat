@@ -1239,10 +1239,17 @@ export class ConversationService extends Service {
           // cr-1544：合并消费批的入站信 id 集（驱动 + 合并——cr-1543）随 run-end
           // 落账（writer 侧仅 N≥2 落键）：读侧投影终稿行 mergedCount，前端链栏
           // 「合并回复 N 条」标注
-        // cr-1618：驱动信封 id 随 run-end 落账——入向通道收束兜底匹配键（veto 不发
-        // run-started 帧，派活条目绑不上 run；收束帧带它即按它命中）
-        }, runId, finish, finish === 'error' ? (result.error || '未知错误') : undefined, runOrigin,
-        mergedEnv.length > 0 ? [env.requestId, ...mergedEnv.map((m) => m.requestId)] : undefined, env.requestId);
+          // cr-1618：驱动信封 id 随 run-end 落账——入向通道收束兜底匹配键（veto 不发
+          // run-started 帧，派活条目绑不上 run；收束帧带它即按它命中）
+        }, runId, finish, {
+          ...(finish === 'error' ? { errorMessage: result.error || '未知错误' } : {}),
+          origin: runOrigin,
+          ...(mergedEnv.length > 0 ? { inboundRequestIds: [env.requestId, ...mergedEnv.map((m) => m.requestId)] } : {}),
+          envelopeId: env.requestId,
+          // cr-1619：中断原因入账（循环 interruptReason 原样）——读侧据此分辨「谁停的」；
+          // 此前只有 finish=interrupted 一个词
+          ...(result.interruptReason !== undefined ? { interruptReason: result.interruptReason } : {}),
+        });
         // 在途标记收束即清（cr-639）：run 已 settle = 消息已消费。此后任何
         // 失败（postReply 断链等）不重跑整轮——run 锚缺口归 cr-628
         // anchorableRuns boot 补投面，不归消息重投面。

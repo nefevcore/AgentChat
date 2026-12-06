@@ -24,6 +24,25 @@ import { isRunFinish, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { readLedger } from './reader.ts';
 
+/**
+ * run-end 行的随行事实（cr-1619：原五个可选尾参收编为对象——可选键在场才落行）。
+ * meter 由服务面从 run 计量取，其余由壳收束点给。
+ */
+export interface SettleFacts {
+  /** run 级用量聚合 + 模型名（cr-538） */
+  meter?: { usage: RunUsage; model: string };
+  /** error 收束的错误文本（context/error 行与 run-end errorMessage） */
+  errorMessage?: string;
+  /** run 成因（cr-1238 B5） */
+  origin?: string;
+  /** 合并消费批的入站信 id 集（cr-1543 / cr-1544——N≥2 才落键） */
+  inboundRequestIds?: string[];
+  /** 驱动信封 id（cr-1618） */
+  envelopeId?: string;
+  /** 中断原因（finish=interrupted 时在场——循环 interruptReason 原样入账，cr-1619） */
+  interruptReason?: { type: string; reason?: string };
+}
+
 /** 写侧枚举校验（cr-1616）：盘面只落词表内的收束词——词外即调用方 bug，拒写 fail-loud */
 function assertRunFinish(finish: RunFinish): void {
   if (!isRunFinish(finish)) throw new Error('run 收束词词外，拒写：' + String(finish));
@@ -270,19 +289,11 @@ export class LedgerWriter {
    * + run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
    * prune（步级事实已在事件流，run-end 即唯一收束信号）。
    * meter（cr-538）：run 级用量聚合随 run-end 落账。
-   * envelopeId（cr-1618）：驱动本 run 的信封 id——随 run-end 行落盘（收束兜底匹配键；
-   * 独立键名，不复用行级 requestId——那是投递行的幂等键，见 RunEndEvent.envelopeId）。
+   * facts（SettleFacts）：计量 / 错误文本 / 成因 / 合并批 / 驱动信封 id（cr-1618，独立键
+   * envelopeId——不复用行级 requestId，见 RunEndEvent.envelopeId）/ 中断原因（cr-1619）。
    */
-  async settle(
-    finalRow: LedgerDeliverRow,
-    runId: string,
-    finish: RunFinish,
-    meter?: { usage: RunUsage; model: string },
-    errorMessage?: string,
-    origin?: string,
-    inboundRequestIds?: string[],
-    envelopeId?: string,
-  ): Promise<void> {
+  async settle(finalRow: LedgerDeliverRow, runId: string, finish: RunFinish, facts?: SettleFacts): Promise<void> {
+    const { meter, errorMessage, origin, inboundRequestIds, envelopeId, interruptReason } = facts ?? {};
     // v2 收束（cr-974）：终稿 message 行 +（error 时 context/error 行）+
     // run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
     // prune（步级事实已在事件流，run-end 即唯一收束信号）
@@ -343,6 +354,7 @@ export class LedgerWriter {
         // cr-1618：驱动信封 id 持久锚——收束帧投影带出，入向通道据此兜底命中
         // 未绑 run 的派活条目（起跑前拦截 veto 不发 run-started 帧）
         ...(envelopeId !== undefined ? { envelopeId } : {}),
+        ...(interruptReason !== undefined ? { interruptReason } : {}),
         timestamp: Date.now(),
         seq: this.allocSeq(),
       };

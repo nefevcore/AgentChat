@@ -65,7 +65,7 @@ describe('createAnthropicChunkMapper', () => {
       delta: '', toolCalls: [{ index: 0, argumentsDelta: '{"a":1}' }],
     });
     expect(m({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 7 } })).toEqual({
-      delta: '', finish: 'tool_calls', usage: { prompt: 3, completion: 7, total: 10 },
+      delta: '', stopReason: 'tool_calls', usage: { prompt: 3, completion: 7, total: 10 },
     });
     expect(m({ type: 'ping' })).toBeNull();
   });
@@ -98,7 +98,7 @@ describe('AnthropicCompletions.stream（SSE 全链路）', () => {
     expect(body.system).toBe('s');
     expect(body.messages).toEqual([{ role: 'user', content: 'hi' }]);
     expect(body.max_tokens).toBe(4096);
-    expect(chunks.at(-1)).toEqual({ delta: '', finish: 'stop', usage: { prompt: 10, completion: 2, total: 12 } });
+    expect(chunks.at(-1)).toEqual({ delta: '', stopReason: 'stop', usage: { prompt: 10, completion: 2, total: 12 } });
   });
 
   it('api_key 传输层键单次覆盖；provider/headers 剥离不进 body', async () => {

@@ -29,7 +29,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({ stream: 's1', kind: 'delta', text: 'a', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
     bridge.ingest({ stream: 's1', kind: 'delta', text: 'b' });
-    bridge.ingest({ stream: 's1', kind: 'end', finish: 'ok', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
+    bridge.ingest({ stream: 's1', kind: 'end', stopReason: 'ok', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
     // 首帧直发 + 第二帧入窗 → end flushNow 保序下发
     const batches = frames.filter((f) => f.type === LLM_DELTA_BATCH);
     expect(batches).toHaveLength(2);
@@ -54,7 +54,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
       },
     });
     bridge.ingest({ stream: 's1', kind: 'delta', text: 'x', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
-    bridge.ingest({ stream: 's1', kind: 'end', finish: 'ok', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
+    bridge.ingest({ stream: 's1', kind: 'end', stopReason: 'ok', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
     bridge.close();
     expect(sent.length).toBeGreaterThan(0); // 广播照发（首帧直发 + end 帧 + close flush）
     expect(seen).toEqual(sent); // 观察面与广播面同帧同序
@@ -76,10 +76,10 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(texts).toEqual(['x', 'y']);
   });
 
-  it('end 无 meta：仍产出 delta-end 帧（finish 词汇映射）', () => {
+  it('end 无 meta：仍产出 delta-end 帧（stopReason 词汇映射）', () => {
     const frames: FrontendFrame[] = [];
     const batcher = new LlmDeltaBatcher((args) => frames.push({ type: LLM_DELTA_BATCH, data: { args: [args] } }));
-    streamFrameToFrontend({ stream: 'r1', kind: 'end', finish: 'error' }, batcher, (f) => frames.push(f));
+    streamFrameToFrontend({ stream: 'r1', kind: 'end', stopReason: 'error' }, batcher, (f) => frames.push(f));
     const ends = frames.filter((f) => f.type === 'llm/delta-end');
     expect(ends).toHaveLength(1);
   });

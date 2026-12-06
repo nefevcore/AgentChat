@@ -1,7 +1,7 @@
 # run 收束词表统一交接（run-finish-vocabulary-handoff）
 
 > 性质：交接——run 收束词表统一（批 1 已收口）的现场快照：词表与落点、存量迁移结果、未竟批次与接力入口。本档是起点索引，不是二次事实源。
-> 状态：现行 · cr-1616 / cr-1618 2026-12-06 · 主档 [run-finish-vocabulary.md](run-finish-vocabulary.md)（词表 + 规则 + 映射点）。cr-1618 2026-12-06 批 2（消费端）落地。**批 1 已实施并提交（c2cfb1ce / 27c566f0 / 74ade317，未 push）；批 2 已实施（cr-1618，§三 #1–#3 ☑）；批 4 未开工，见 §三。**
+> 状态：现行 · cr-1616 / cr-1618 / cr-1619 2026-12-06 · 主档 [run-finish-vocabulary.md](run-finish-vocabulary.md)（词表 + 规则 + 映射点）。cr-1618 2026-12-06 批 2（消费端）与 cr-1619 2026-12-06 批 4（步级改名 + 中断原因入账）落地。**批 1 已实施并提交（c2cfb1ce / 27c566f0 / 74ade317，未 push）；批 2（cr-1618）、批 4（cr-1619）已实施——§三 #1–#5 ☑；#6 见该行。**
 > 读者：接手后续批次的会话（开工前通读本文 + 主档；动某一批前再读对应落点）。
 
 ## 一、批 1 落成面
@@ -30,7 +30,7 @@
 1. 先加载仓库开发技能（`agentchat-dev`）与 `cr` 技能：**每批动手前 `node cr/cr.mjs append … --status doing`**，收口 `set <N> done` + 写 `cr/logs/cr-N.md`；功能提交与台账提交分开。
 2. 改了宿主侧装载行 → `restart_host`；改了壳侧装载行 → `restart_shell`。账本是双面装载包（写面在壳、读面在宿主），动它两侧都要换。
 3. 动了 `ac-client-ui-*` 的 client 面跑 `pnpm --filter ac-ui-app build:channel`；动了 `apps/ui/client/shared-modules.ts` 共享面（含 `feed-core.ts`）须与 `pnpm webui:build` 成对跑。
-4. 没核到的两处（接手时先查，别当事实用）：`apps/` 下是否有代码消费流 `end` 帧（批 4 相关）；各模型适配器对步级 `finish` 的归一现状。
+4. ~~没核到的两处~~（cr-1619 已核）：`apps/` 下无代码消费流 `end` 帧的词（只有 `apps/host/tests/e2e-webui.test.ts` 断言帧透传；桥接只判帧形）；各适配器对步级停因的归一现状见主档 §六。
 5. 工作区有两处与本交接无关的既有内容，不要顺手提交：`cr/logs/cr-1317.md` 的在途修改、未跟踪的 `scripts/brief-gap-check.cjs`。
 
 ## 三、未竟事项
@@ -40,8 +40,8 @@
 | 1 | ☑ **批 2 · 非 completed 的历史投影标注**（cr-1618） | 已落成：`ac-ledger/src/fold.ts` `finishMarksOf` → `ViewRow.finish` / `finishLabel`（终稿行 / 盲区行）；前端链栏段 + 纯文本轮注直出标注 | — |
 | 2 | ☑ **批 2 · 结束通知写明失败原因**（cr-1618） | 已落成：`dispatchCauseOf`（收束词标注 / 显式结算 reason）+ 收束态按词写明 + `roundRestLine`（同轮其余派活连同原因）；标注单源 `RUN_FINISH_LABEL` | — |
 | 3 | ☑ **批 2 · veto 收束匹配到票**（cr-1618） | 已落成：run-end 行带驱动信封 `envelopeId`（独立键——复用行级 `requestId` 会撞 `deleteConversationRow` 的按键删行）→ 收束帧直通 → `PairingTable.bindUnstarted` 结构补绑 → 两账当场结算。边界：只覆盖派活条目；重启窗口内的 veto 收束帧不重放 | — |
-| 4 | **批 4 · 步级 `finish` 改名 `stopReason`** | 步级词（`stop` / `length` / `tool_calls`…）现仍叫 `finish`（`LoopStepRecord.finish`、`ac-llm/src/contract.ts` 两处 `finish?: string`）；流 `end` 帧（`ac-envelope-core/src/stream.ts`）仍是 `ok / interrupted / error`。纯改名，面宽（各模型适配器），可缓 | 批 1 |
-| 5 | `interruptReason` 入账本行 | 循环产出了 `interruptReason`，壳收束没带进账本行；带进去之后才能区分「人停」与「停机」，届时再议前者是否记 `cancelled`（现 `interrupted` 记 failed） | 可并入批 4 |
+| 4 | ☑ **批 4 · 步级 `finish` 改名 `stopReason`**（cr-1619） | 已落成：`LlmStreamChunk` / `LlmChatResult` / `LoopStepRecord` 与四适配器的 `finish` → `stopReason`（只改名不改值）；流 `end` 帧字段同名、值保持 `ok / interrupted / error`；步级词表与适配器归一现状立主档 §六。harness 族与 `ac-bench` 的 run 级 `finish` 不动 | — |
+| 5 | ☑ `interruptReason` 入账本行（cr-1619） | 已落成：`SettleFacts.interruptReason` ← 壳收束 `result.interruptReason` → run-end 行 → `RunEndEvent.interruptReason`；`settle` / `settleRun` 的可选尾参随之收编为 `SettleFacts` 对象。`type` 现仅 `user-abort`（一切 signal 中止同词）——按来源分词、以及「人停是否记 cancelled」仍另议 | — |
 | 6 | 相邻撞名 | 配对条目状态 `completed` 意为「被合并」（`ac-inbound-core/src/index.ts` `PairingStatus`），建议改 `merged`；harness 网关的 `stop / timeout / aborted` 是外部 CLI 回合的词，另一族，不动 | 独立 |
 
 任务账侧另有两个与词表无关的欠项，出处见 `docs/design/platform/inbound-implementation-map.md` 六之四的「未落地面」：票面保留策略无归属批次（现靠读面上限 200 + omitted 兜底）；配对表侧无对账（停滞扫补上结局的派活，其配对条目仍 pending 到超时告知）。

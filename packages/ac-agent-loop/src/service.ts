@@ -889,7 +889,7 @@ export class AgentLoopService extends Service {
         ...(res.thinkingSignature !== undefined ? { thinkingSignature: res.thinkingSignature } : {}),
         ...(res.elapsedMs !== undefined ? { elapsedMs: res.elapsedMs } : {}),
         ...(res.usage ? { usage: res.usage } : {}),
-        ...(res.finish ? { finish: res.finish } : {}),
+        ...(res.stopReason ? { stopReason: res.stopReason } : {}),
       } satisfies LoopStepRecord;
     });
     // transform-step 终值（seam 语义见 events.ts 目录）：入档与通知均为变换后值

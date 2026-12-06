@@ -22,7 +22,7 @@ function providerRow(name: string, baseUrl: string | undefined) {
       ctx.llm.register(name, () => ({
         stream: async function* (): AsyncIterable<LlmStreamChunk> {
           calls.stream += 1;
-          yield { delta: 'ok', finish: 'stop' };
+          yield { delta: 'ok', stopReason: 'stop' };
         },
       } satisfies LlmProvider), { ...(baseUrl ? { baseUrl } : {}), models: ['m-1'] });
     },

@@ -7,7 +7,7 @@ import { isStreamFrame, StreamEmitter, streamFrameFromDelta, encodeFrame, FrameD
 describe('M7.2 B3 流式旁带', () => {
   it('isStreamFrame 判别：delta/end 合法，信封/ack/杂物非法', () => {
     expect(isStreamFrame({ stream: 's1', kind: 'delta', text: 'hi' })).toBe(true);
-    expect(isStreamFrame({ stream: 's1', kind: 'end', finish: 'ok' })).toBe(true);
+    expect(isStreamFrame({ stream: 's1', kind: 'end', stopReason: 'ok' })).toBe(true);
     // cr-976 B 案（D3-3）：run-settled / step-started / after-step /
     // tool-result 帧族退役——判别面拒识（旧词汇旁带帧不再合法）
     expect(isStreamFrame({ stream: 'r1', kind: 'run-settled', finish: 'error', text: '', message: '连接超时' })).toBe(false);
@@ -62,7 +62,7 @@ describe('M7.2 B3 流式旁带', () => {
     emitter.end('error');
     expect(sent).toHaveLength(3);
     expect(sent[0]).toEqual({ stream: expect.any(String), kind: 'delta', text: '你' });
-    expect(sent[2]).toEqual({ stream: expect.any(String), kind: 'end', finish: 'ok' });
+    expect(sent[2]).toEqual({ stream: expect.any(String), kind: 'end', stopReason: 'ok' });
     // 帧编码往返（B2 长度前缀帧）
     const decoder = new FrameDecoder();
     const back = decoder.push(encodeFrame(sent[1]));
@@ -87,13 +87,13 @@ describe('M7.2 B3 流式旁带', () => {
     // 工具调用分片
     const [tool] = streamFrameFromDelta(meta, { toolCalls: [{ index: 0, name: 'hello' }] });
     expect(tool).toMatchObject({ kind: 'delta', text: '', toolCalls: [{ index: 0, name: 'hello' }] });
-    // 正文 + finish 同 chunk → 两帧
-    const both = streamFrameFromDelta(meta, { delta: '你好', finish: 'stop' });
+    // 正文 + 停因同 chunk → 两帧
+    const both = streamFrameFromDelta(meta, { delta: '你好', stopReason: 'stop' });
     expect(both).toEqual([
       { stream: 's1', kind: 'delta', text: '你好', meta },
-      { stream: 's1', kind: 'end', finish: 'ok', meta },
+      { stream: 's1', kind: 'end', stopReason: 'ok', meta },
     ]);
-    // 全空且无 finish → 零帧；stepId/runId 双缺 → 零帧
+    // 全空且无停因 → 零帧；stepId/runId 双缺 → 零帧
     expect(streamFrameFromDelta(meta, { delta: '' })).toEqual([]);
     expect(streamFrameFromDelta(undefined, { delta: 'x' })).toEqual([]);
   });

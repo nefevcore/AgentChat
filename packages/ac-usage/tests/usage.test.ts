@@ -41,7 +41,7 @@ async function boot(root: string) {
               yield { delta: '好' };
               yield {
                 delta: '',
-                finish: 'completed',
+                stopReason: 'stop', // 步级停因（cr-1619：原误写成 run 级词 completed）
                 usage: { prompt: 10, completion: 3, total: 13, cacheHit: 6, cacheMiss: 4 },
               };
             },

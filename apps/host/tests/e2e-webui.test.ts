@@ -81,7 +81,7 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     seedConfig('beta');
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'beta', catalogFile: CATALOG });
     // 宿主 tap 订阅旁带（真 ipc 连接——与投递信封同监听地址）
-    const frames: Array<{ stream: string; kind: string; text?: string; finish?: string }> = [];
+    const frames: Array<{ stream: string; kind: string; text?: string; stopReason?: string }> = [];
     const tap = await tapShellStream(boot.transportHint, (f) => frames.push(f as { stream: string; kind: string }));
     await new Promise((r) => setTimeout(r, 50)); // tap 就位
     // run 模拟（M5 e2e 同构：步进发射——emitStream = shell-loop observer 接线面）
@@ -92,7 +92,7 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     await new Promise((r) => setTimeout(r, 150));
     // 收束：end 帧 + 账本终稿对齐（账本兜底；cr-973 终稿行落 agent 域，
     // 回放走读时投影）
-    boot.emitStream({ stream: 'st-1', kind: 'end', finish: 'ok' });
+    boot.emitStream({ stream: 'st-1', kind: 'end', stopReason: 'ok' });
     await new Promise((r) => setTimeout(r, 100));
     const bw = new LedgerWriter(sessionDir(ROOT, 'beta', 'u-e2e-b'), { participants: ['beta', 'user'], kind: 'user' });
     await bw.deliver({ role: 'agent', content: '流式终稿', agent_id: 'beta', uuid: 'u-e2e-b', run: 'st-1', requestId: 'rr-b1' });
@@ -117,7 +117,7 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     expect(boot.emitStream({ stream: 'st-1', kind: 'delta', text: '死后' })).toBe(false);
     // 帧序断言：delta×2 + end（同 stream id）
     expect(frames.filter((f) => f.kind === 'delta').map((f) => f.text)).toEqual(['思考', '…终稿前']);
-    expect(frames.filter((f) => f.kind === 'end')).toEqual([{ stream: 'st-1', kind: 'end', finish: 'ok' }]);
+    expect(frames.filter((f) => f.kind === 'end')).toEqual([{ stream: 'st-1', kind: 'end', stopReason: 'ok' }]);
   }, 30_000);
 
   it('③ 通道：假插件 manifest → boot graph 注入 → 静态路由取资产', async () => {

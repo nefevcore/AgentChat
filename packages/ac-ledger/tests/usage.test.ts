@@ -21,7 +21,7 @@ describe('writer settle 计量（run-end 事件行——R2）', () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
     await w.settle({
       role: 'agent', content: '终稿', agent_id: 'alpha', requestId: 'reply-r1', uuid,
-    }, 'run-r1', 'completed', meter);
+    }, 'run-r1', 'completed', { meter });
     const rows = readLedger(sessionDir(ROOT, 'alpha', uuid)).rows as unknown as Array<Record<string, unknown>>;
     const end = rows.find((r) => r.type === 'run-end');
     expect(end).toMatchObject({ run: 'run-r1', finish: 'completed', model: 'mock' });

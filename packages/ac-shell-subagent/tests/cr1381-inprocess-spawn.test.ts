@@ -62,7 +62,7 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
           const wantAsk = withGate && typeof last?.content === 'string' && last.content.includes('F6 代答');
           if (wantAsk && last?.role !== 'tool') {
             yield { delta: '', toolCalls: [{ index: 0, id: 'tc-ask', name: 'ask_questions', argumentsDelta: JSON.stringify({ questions: [{ question: 'F6 选一个', options: ['A', 'B'] }] }) }] } as never;
-            yield { delta: '', finish: 'tool_calls', usage: { prompt: 1, completion: 1 } } as never;
+            yield { delta: '', stopReason: 'tool_calls', usage: { prompt: 1, completion: 1 } } as never;
             return;
           }
           if (withGate && last?.role !== 'tool') {
@@ -70,11 +70,11 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
             yield { delta: '', toolCalls: viaRunCode
               ? [{ index: 0, id: 'tc-rc', name: 'run_code', argumentsDelta: JSON.stringify({ code: "const r = await tools.ask_probe({}); return { r: r.ok };" }) }]
               : [{ index: 0, id: 'tc-probe', name: 'ask_probe', argumentsDelta: '{}' }] } as never;
-            yield { delta: '', finish: 'tool_calls', usage: { prompt: 1, completion: 1 } } as never;
+            yield { delta: '', stopReason: 'tool_calls', usage: { prompt: 1, completion: 1 } } as never;
             return;
           }
           yield { delta: '[子执行 ' + (last?.content ?? '') + ']' };
-          yield { delta: '', finish: 'stop', usage: { prompt: 1, completion: 1 } };
+          yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
         },
       }), { models: ['mock-1'] });
     },

@@ -67,7 +67,7 @@ afterEach(async () => {
 
 describe('chat 聚合：思考相位时长 reasoningMs', () => {
   // waitMs 语义 = 产出该 piece 前等待（模拟该片到达延迟）——测间隔时挂在
-  // 收束片（正文/工具/finish）上，起点片即时到达。
+  // 收束片（正文/工具/停因）上，起点片即时到达。
   it('reasoning → 正文：耗时 = 首个 reasoning 片到首个 delta 的间隔', async () => {
     const ctx = await boot([
       providerRow('thinker', scriptedProvider([
@@ -99,7 +99,7 @@ describe('chat 聚合：思考相位时长 reasoningMs', () => {
     const ctx = await boot([
       providerRow('pure', scriptedProvider([
         { chunk: { delta: '', reasoning: '只思考' } },
-        { chunk: { delta: '', finish: 'stop' }, waitMs: 120 },
+        { chunk: { delta: '', stopReason: 'stop' }, waitMs: 120 },
       ])),
     ]);
     const result = await ctx.llm.chat({ provider: 'pure', model: 'pure', messages: USER });

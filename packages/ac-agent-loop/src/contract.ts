@@ -294,7 +294,12 @@ export interface LoopStepRecord {
    */
   thinkingSignature?: string;
   usage?: LlmUsage;
-  finish?: string;
+  /**
+   * 步级停因（cr-1619：模型这一步为何停——原键名 `finish` 与 run 级收束词撞名；取自
+   * LlmChatResult.stopReason，词表与归一现状见 ac-llm LlmStreamChunk.stopReason）。
+   * 与 run 为什么停下（LoopRunResult.finish）是两个事实。
+   */
+  stopReason?: string;
   /**
    * 步完成时刻（epoch ms；loop 在步收束时盖章）。落盘步级时序锚：
    * 收束行把整轮 run 折叠为单行 steps[]，中途插行（send_agent 投递/
@@ -381,7 +386,7 @@ export interface LoopRunUsage {
  * run 收束词（cr-1616 全链同一词表：账本 run-end 行 / 收束帧 / 任务账同拼写，
  * 契约见 docs/design/session/run-finish-vocabulary.md；类型单源在 ac-ledger-core
  * RunFinish——本包受依赖方向限制不反向引用，字面量并存由 ac-ledger 用例对拍）。
- * 只陈述循环为何停下，不评价任务成没成；与步级 LoopStepRecord.finish（模型这一步
+ * 只陈述循环为何停下，不评价任务成没成；与步级 LoopStepRecord.stopReason（模型这一步
  * 为何停）是两个事实。
  */
 export type LoopFinish = 'completed' | 'max-steps' | 'veto' | 'error' | 'interrupted';
