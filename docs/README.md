@@ -28,7 +28,7 @@
 | plugin/ | 插件体系规范与开发范式 | **plugin-architecture.md（现行规范，cr-1006）**、auth-registry-data-format.md |
 | llm/ | 模型协议、连接池、提供商接入 | llm-pool-hardening-cr99.md |
 | ops/ | 发版 CI、性能、事故复盘、安全 | release-ci-postmortem.md、perf-followups-2026-11-10.md |
-| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照）、schedule-domain.md（用户日程域正本，cr-1478）、settings-layers.md（设置分层解析：会话→Agent→全局→缺省取值链的词汇 / 读取器契约，cr-1561）、superagent-architecture.md（super-agent 架构正本：判定中枢 + reception 任务账，cr-1569 / 1592）、superagent-tickets-plan.md（任务账实施计划，cr-1585 / 1592）、superagent-architecture.html（设计图解幻灯片，11 页，cr-1594）、dispatch-session-contract.md（dispatch→会话链契约：会话先在 / origin+channel / 配对时序，cr-1596） |
+| platform/ | 跨域横切：提示词机制、技能注入、信封锁协议、入向通道、远程接入、平台增量 | rpc-transitional-audit.md、remote-client-relay-plan.md、skill-injection-and-storage-vocab.md、inbound-channel-plan.md（入向通道设计正本）、inbound-enablement.md（启用手册）、inbound-implementation-map.md（实现对照）、schedule-domain.md（用户日程域正本，cr-1478）、settings-layers.md（设置分层解析：会话→Agent→全局→缺省取值链的词汇 / 读取器契约，cr-1561）、superagent-architecture.md（super-agent 架构正本：判定中枢 + reception 任务账，cr-1569 / 1592）、superagent-tickets-plan.md（任务账实施计划，cr-1585 / 1592）、superagent-architecture.html（设计图解幻灯片，11 页，cr-1594 / 1625 对齐现码）、dispatch-session-contract.md（dispatch→会话链契约：会话先在 / origin+channel / 配对时序，cr-1596） |
 | meta/ | 文档与流程自身的规约、活清单 | epoch-marking-convention.md、cr-tool-v2.md、state-lifecycle-conventions.md、gap-backlog.md |
 
 > 边界拿不准 → platform/；批内执行可微调落位，落位后本表同步。

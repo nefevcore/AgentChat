@@ -1,4 +1,4 @@
-<!-- 图解页（cr-1594 / 1595）：super-agent 设计的直观理解用，内容从属于三份设计档，不一致时以设计档为准。无外部依赖，双击即可打开。 -->
+<!-- 图解页（cr-1594 / 1595 成文，cr-1625 对齐落地后现码）：super-agent 设计的直观理解用，内容从属于三份设计档，不一致时以设计档为准。无外部依赖，双击即可打开。 -->
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -82,7 +82,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <li><a href="#s7">07 判定边界</a></li>
 <li><a href="#s8">08 撤掉的旧设计</a></li>
 <li><a href="#s9">09 分批交付</a></li>
-<li><a href="#s10">10 待你确认</a></li>
+<li><a href="#s10">10 补充裁决的归宿</a></li>
 <li><a href="#s11">11 三档链接</a></li>
 </ol>
 <div class="keys">↑ ↓ / PgUp PgDn 翻页<br>Home / End 首末页</div>
@@ -93,7 +93,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <h1>任务账归 reception</h1>
 <div class="rule"></div>
 <p class="lead">super-agent 的设计可以压成一张图：<b style="color:#fff">一个判定中枢，两本账</b>。本页组用 11 张幻灯片讲完。</p>
-<p class="sm" style="margin-top:26px">决策正本 superagent-architecture.md · 规格与分批 superagent-tickets-plan.md · 通道机制 inbound-channel-plan.md · 会话契约 dispatch-session-contract.md · 2026-12-05</p>
+<p class="sm" style="margin-top:26px">决策正本 superagent-architecture.md · 规格与分批 superagent-tickets-plan.md · 通道机制 inbound-channel-plan.md · 会话契约 dispatch-session-contract.md · 2026-12-06（G0–G7 已全部落地）</p>
 </section>
 <section class="slide" id="s2">
 <div class="num">02 / 11</div>
@@ -113,7 +113,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <div class="flow">
 <div class="node"><b>触发源</b><small>IM · timer · CI 事件</small></div>
 <div class="arr">→</div>
-<div class="node"><b>判定会话（reception）</b><small>每条消息恒过一次判定；产出 dispatch 或直答</small></div>
+<div class="node"><b>判定会话（reception）</b><small>每条消息恒过一次判定（等人答复、线程续投、bot 作者除外）；产出 dispatch 或直答</small></div>
 <div class="arr">→</div>
 <div class="node"><b>目标会话 run</b><small>照常执行，零通道知识</small></div>
 </div>
@@ -135,7 +135,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 </div>
 </div>
 <p class="sm" style="margin-top:14px">跨账关联只经三个键：<code>requestId</code>（派活身份）、<code>(conversationId, runId)</code>（帧结算）、<code>ticketId</code>（随信封 meta 跨壳）。</p>
-<div class="note warn" style="margin-top:10px">任务账缺席时 IM 链路不变：记账失败照投，判定输入退化为「只有 pending 表」。这是 B1 / B2 的验证目标。</div>
+<div class="note warn" style="margin-top:10px">任务账缺席时 IM 链路不变：记账失败照投，判定输入退化为「只有 pending 表」——开关 <code>ticketLedger.enabled</code>，账停用时无 <code>meta/inbound-tickets.json</code>（B1 / B2 已验证）。</div>
 </section>
 <section class="slide" id="s4">
 <div class="num">04 / 11</div>
@@ -144,7 +144,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <div class="cols" style="margin-top:8px">
 <div>
 <h3>判据：系统摘掉它还剩什么</h3>
-<p class="lead">任务账缺席的今天，IM 收发 / 判定 / 派活 / 回发完整运行。需要它的是业务诉求，不是 harness 的结构需要。</p>
+<p class="lead">任务账缺席时（<code>ticketLedger.enabled = false</code> 即此态），IM 收发 / 判定 / 派活 / 回发完整运行。需要它的是业务诉求，不是 harness 的结构需要。</p>
 <div class="note" style="margin-top:14px">归 reception，因为触发、判定、派活、回程都在这里——账跟着派活走。</div>
 </div>
 <div>
@@ -168,11 +168,11 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <div class="num">05 / 11</div>
 <div class="tag">账怎么管</div>
 <h2>账怎么管 · 五条</h2>
-<h3>帧是通知不是账本，所以账的干净靠「先对账」与「窄写入面」</h3>
+<h3>帧是通知不是账本，所以账的干净靠「对账补结」与「窄写入面」</h3>
 <table>
 <tr><th style="width:40px">#</th><th style="width:210px">规则</th><th>要点</th></tr>
-<tr><td>1</td><td><b>帧是通知，不是账本</b></td><td><code>run/settled</code> 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 <code>working</code>。停滞嫌疑<b>先对账</b>（回读会话账本 run-end 行补结局）再介入，否则会 cancel 一个已成功的任务</td></tr>
-<tr><td>2</td><td><b>写入面收窄</b></td><td>显式写只有四类：<code>register</code> / <code>observe</code> / <code>settle</code> / <code>cancel</code>；其余由帧与 interaction 自动结算</td></tr>
+<tr><td>1</td><td><b>帧是通知，不是账本</b></td><td><code>run/settled</code> 无重放，宿主重启窗口 / 壳断连窗口内收束的 run 帧会丢。<b>对账补结</b>（cr-1622）：60s 扫首位回读会话账本收束切片，按收束帧同形重进同一收束路径——两账结算、回程、结束通知一并补办，配对条目不再等到超时</td></tr>
+<tr><td>2</td><td><b>写入面收窄</b></td><td>显式写只有四类：<code>register</code> / <code>observe</code> / <code>settle</code> / <code>cancel</code>；其余由帧与 interaction 自动结算；看护不写账（三级只通知，cr-1612）</td></tr>
 <tr><td>3</td><td><b>宁可多开，不可错并</b></td><td>入站重投由配对表拦；判定重放的重复铸账不去重；续投遇未知 ticketId 按铸新</td></tr>
 <tr><td>4</td><td><b>结局口径</b></td><td><code>ok ⇔ finish = completed</code>；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列（cr-1616 收束词全链同拼写）</td></tr>
 <tr><td>5</td><td><b>终态与保留</b></td><td>done 可续投开新轮；cancelled 不可续；已收束与 observed 按时间裁剪，裁掉的票不可续投</td></tr>
@@ -185,13 +185,13 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <h2>一个任务的旅程</h2>
 <h3>从一条 IM 消息到任务收束，两本账各自记了什么</h3>
 <div class="steps">
-<div><b>消息到达</b><span>白名单过滤后投判定会话，配对表登记消息</span></div>
+<div><b>消息到达</b><span>白名单过滤后投判定会话，配对表登记消息；bot 作者只登记 observed、线程键命中已有票则直通续投（不起判定 run）</span></div>
 <div><b>判定</b><span>读 pending 表 + 任务账投影，决定 dispatch 或直答</span></div>
 <div><b>开票</b><span>铸会话后开票：票诞生即带会话（C1）；记账失败照投</span></div>
 <div><b>起跑</b><span><code>run-started</code> 帧带回 ticketId → 任务账填 runId</span></div>
-<div><b>等人</b><span>interaction 开启 → 任务账记 blocker，配对表把问题转发回 IM</span></div>
-<div><b>答复</b><span>用户答复驱动原 run 续走——豁免判定，不再重判</span></div>
-<div><b>收束</b><span><code>run/settled</code> → 配对表关 pending 并回发终稿；任务账记结局</span></div>
+<div><b>等人</b><span>interaction 开启 → 任务账记 blocker（归该会话最近的派活），配对表把问题转发回 IM；提问后 run 即收束，等人留在账上</span></div>
+<div><b>答复</b><span>用户答复唤起新 run——豁免判定，不再重判：它驱动的是已判定任务，再判 = 等人的任务永远等不到答案</span></div>
+<div><b>收束</b><span><code>run/settled</code> → 配对表关 pending 并回发终稿；任务账记结局；帧丢了由 60s 扫首位的对账补结补办</span></div>
 <div><b>通知</b><span>收束后投判定会话一封信（ticketId + 结局），由判定者定续投或汇报</span></div>
 </div>
 <p class="sm" style="margin:12px 0 6px">五态流转：</p>
@@ -212,9 +212,11 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <table style="margin-top:4px">
 <tr><th style="width:260px">触发源</th><th style="width:140px">经判定</th><th>理由</th></tr>
 <tr><td>IM 新消息</td><td>是</td><td>人在远端，不在任何会话现场</td></tr>
-<tr><td>IM 挂起交互的答复</td><td><b style="color:var(--amber)">否（唯一豁免）</b></td><td>它驱动已判定 run 的续走，再判 = 等人的 run 永远等不到答案</td></tr>
-<tr><td>代码托管 / CI / 环境事件</td><td>是（待接）</td><td>无人触发、高频、作者可为机器</td></tr>
-<tr><td>定时唤醒</td><td>应是（现为否）</td><td>现直接投自会话由 Agent 自判——恰是委派不稳定的形态</td></tr>
+<tr><td>IM 等人交互的答复</td><td><b style="color:var(--amber)">否（唯一豁免）</b></td><td>它驱动已判定任务的后续 run，再判 = 等人的任务永远等不到答案</td></tr>
+<tr><td>IM 线程后续事件（命中已有票）</td><td>否（结构化直通，cr-1602）</td><td>同一件事的续投：票已过判定；无归属 / 已撤回照常判定</td></tr>
+<tr><td>IM bot 作者</td><td>不起判定 run（cr-1601）</td><td>机器作者不得命令判定，只登记 observed 票供判定者与面板看见</td></tr>
+<tr><td>代码托管 / CI / 环境事件</td><td>是（cr-1607 已接入）</td><td><code>ac-event-source</code> 拉取式适配器；无人触发、高频、作者可为机器（bot → observed）</td></tr>
+<tr><td>定时唤醒</td><td>是，须显式配置（cr-1604）</td><td>全局条目 <code>to:'reception'</code> 投判定会话、缺省 queue；未配的仍直投自会话由 Agent 自判——恰是委派不稳定的形态</td></tr>
 <tr><td>agent → agent / subagent</td><td>否</td><td>发起方是运营者配置的智能，再过判定等于不信任它</td></tr>
 <tr><td>WebUI 直聊</td><td>否</td><td>人在场</td></tr>
 </table>
@@ -240,32 +242,32 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <div class="num">09 / 11</div>
 <div class="tag">交付</div>
 <h2>分批交付</h2>
-<h3>B1 只观察不改派活路径；B2 才接登记——每批都有「账不在场链路仍通」的验证</h3>
+<h3>B1 只观察不改派活路径；B2 才接登记——每批都有「账不在场链路仍通」的验证；G0–G7 已全部落地</h3>
 <table>
-<tr><th style="width:70px">批</th><th>内容</th><th style="width:90px">前置</th></tr>
-<tr><td><b>B0</b></td><td><code>ac-ticket-core</code> 纯库：<code>TicketTable</code> 的 register / observe / 收束 / 对账 / 取消 / 投影</td><td>—</td></tr>
-<tr><td><b>B1</b></td><td>inbound 行装配账：持久化、开关、帧订阅分流、<code>inbound/tickets</code> RPC。<b style="color:var(--amber)">此批账只观察，不参与派活</b></td><td>B0</td></tr>
-<tr><td><b>B2</b></td><td>dispatch 接登记（fail-soft）、信封与配对条目带 ticketId、判定输入并入任务段、取消协作、结束通知</td><td>B1</td></tr>
-<tr><td>B3</td><td>强度语义：bot 作者的消息只产生 <code>observed</code>，不起判定 run</td><td>B2</td></tr>
-<tr><td>B4</td><td>看护：循环 / 预算走事件，停滞走定时扫 + 对账；介入逐级升级到判定会话</td><td>B1</td></tr>
-<tr><td>B5</td><td>注意力面板：等人置顶；stop / retry</td><td>B1</td></tr>
-<tr><td>B6</td><td>线程键：同线程的后续事件直接续投到所属 ticket</td><td>B2</td></tr>
-<tr><td>B7</td><td>事件源适配器（CI / 代码托管）</td><td>B3</td></tr>
-<tr><td>B8</td><td>timer 唤醒投到判定会话，排队而非注入</td><td>B2</td></tr>
-<tr><td>独立</td><td>执行面边界：补测试锁住「worker run 不带 inboundRequestId」</td><td>—</td></tr>
+<tr><th style="width:70px">批</th><th>内容</th><th style="width:90px">前置</th><th style="width:110px">落地</th></tr>
+<tr><td><b>B0</b></td><td><code>ac-ticket-core</code> 纯库：<code>TicketTable</code> 的 register / observe / 收束 / 取消 / 投影</td><td>—</td><td>cr-1598</td></tr>
+<tr><td><b>B1</b></td><td>inbound 行装配账：持久化、开关、帧订阅分流、<code>inbound/tickets</code> RPC。<b style="color:var(--amber)">此批账只观察，不参与派活</b></td><td>B0</td><td>cr-1599</td></tr>
+<tr><td><b>B2</b></td><td>dispatch 接登记（fail-soft）、信封与配对条目带 ticketId、判定输入并入任务段、取消协作、结束通知</td><td>B1</td><td>cr-1600</td></tr>
+<tr><td>B3</td><td>强度语义：bot 作者的消息只产生 <code>observed</code>，不起判定 run</td><td>B2</td><td>cr-1601</td></tr>
+<tr><td>B4</td><td>看护：循环 / 预算走事件，相位超时走定时扫；介入 nudge → escalate → 三级只通知（不撤回）</td><td>B1</td><td>cr-1603</td></tr>
+<tr><td>B5</td><td>注意力面板：等人置顶；stop / retry</td><td>B1</td><td>cr-1605</td></tr>
+<tr><td>B6</td><td>线程键：同线程的后续事件直接续投到所属 ticket</td><td>B2</td><td>cr-1602</td></tr>
+<tr><td>B7</td><td>事件源适配器（CI / 代码托管）</td><td>B3</td><td>cr-1607</td></tr>
+<tr><td>B8</td><td>timer 唤醒投到判定会话，排队而非注入</td><td>B2</td><td>cr-1604</td></tr>
+<tr><td>独立</td><td>执行面边界：补测试锁住「worker run 不带 inboundRequestId」</td><td>—</td><td>cr-1606</td></tr>
 </table>
 </section>
 <section class="slide" id="s10">
 <div class="num">10 / 11</div>
-<div class="tag">待裁决</div>
-<h2>待你确认</h2>
-<h3>三处是我补的裁决，不是原文档既有的</h3>
-<div class="open">
-<div class="card"><h4>WebUI 直聊默认不进账</h4><p>依据：人在场，不需要注意力置顶。要让 WebUI 任务也进面板，需另开一个经 reception 的登记入口。</p></div>
-<div class="card"><h4>hold / release 判为冗余</h4><p>依据只有 <code>ac-conversation</code> 里 queue 的注释与分支。若存在「同会话多 ticket 派活要非 FIFO 交错」的场景，得加回来。</p></div>
-<div class="card"><h4>配对条目带 ticketId</h4><p>用途：取消时定位未起派活、结束通知带票号。但任务账有自己的 runId 索引，<b style="color:#fff">不是必须</b>——倾向配对表干净可去掉。</p></div>
+<div class="tag">裁决</div>
+<h2>补充裁决的归宿</h2>
+<h3>三处是图解页初版（cr-1594）补的裁决——此后均已定案并落地</h3>
+<div class="cols3">
+<div class="card"><h4>WebUI 直聊默认不进账</h4><p>现行（架构档 §2.2）：人在场，不需要注意力置顶。要让 WebUI 任务也进面板，需另开一个经 reception 的登记入口（预留面，现无需求）。</p></div>
+<div class="card"><h4>hold / release 判为冗余</h4><p>现行（不变量 I14）：同会话多派活有序由 conversation 的 queue 保证；任务账只派生 <code>chainPending</code> 供判定输入标「不可续投」，不放行、不拦截。</p></div>
+<div class="card"><h4>配对条目带 ticketId</h4><p>当时倾向去掉，现行保留（cr-1596 / cr-1600）：关联只住 <code>dispatches[]</code>，配对条目上的 ticketId 只为取消时定位未起派活；两账不互读其余字段（P7）。</p></div>
 </div>
-<div class="note warn" style="margin-top:22px">另有两处已写进设计、如不认同请指出：先对账再介入（否则会误 cancel 已成功的任务）；续投遇未知 ticketId 按铸新。</div>
+<div class="note warn" style="margin-top:22px">另两处也已落地：先对账再介入 → 60s 扫首位的对账补结（cr-1622）；续投遇未知 ticketId 按铸新（架构档 §4.2 #3）。</div>
 </section>
 <section class="slide" id="s11">
 <div class="num">11 / 11</div>
@@ -273,15 +275,15 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <h2>文档链接</h2>
 <h3>本页只做直观理解，细节以设计档为准</h3>
 <table>
-<tr><th style="width:300px">文档</th><th>内容</th><th style="width:110px">规模</th></tr>
-<tr><td><a href="superagent-architecture.md" style="color:var(--teal)">superagent-architecture.md</a></td><td>决策与理由：一句话定位、一行两账、三个关联键、不变量、账怎么管</td><td>166 行</td></tr>
-<tr><td><a href="superagent-tickets-plan.md" style="color:var(--teal)">superagent-tickets-plan.md</a></td><td>实施规格：事件表、取消边界、投影、看护、容错开关、分批与验证目标</td><td>165 行</td></tr>
-<tr><td><a href="inbound-channel-plan.md" style="color:var(--teal)">inbound-channel-plan.md</a></td><td>通道机制；本次新增 §4.3 任务账（两账分工）</td><td>定点修订</td></tr>
-<tr><td><a href="dispatch-session-contract.md" style="color:var(--teal)">dispatch-session-contract.md</a></td><td>dispatch→会话链契约：会话先在 / origin+channel 双字段 / 配对先于投递</td><td>新增</td></tr>
+<tr><th style="width:300px">文档</th><th>内容</th><th style="width:110px">体裁</th></tr>
+<tr><td><a href="superagent-architecture.md" style="color:var(--teal)">superagent-architecture.md</a></td><td>决策与理由：一句话定位、一行两账、三个关联键、不变量、账怎么管</td><td>域深设计</td></tr>
+<tr><td><a href="superagent-tickets-plan.md" style="color:var(--teal)">superagent-tickets-plan.md</a></td><td>实施规格：事件表、取消边界、投影、看护、容错开关、分批与验证目标</td><td>实施计划</td></tr>
+<tr><td><a href="inbound-channel-plan.md" style="color:var(--teal)">inbound-channel-plan.md</a></td><td>通道机制正本；§4.3 任务账（两账分工）</td><td>设计正本</td></tr>
+<tr><td><a href="dispatch-session-contract.md" style="color:var(--teal)">dispatch-session-contract.md</a></td><td>dispatch→会话链契约：会话先在 / origin+channel 双字段 / 配对先于投递</td><td>契约</td></tr>
 </table>
 <div class="cols" style="margin-top:22px">
-<div class="card"><h4>变更登记</h4><p><code>cr-1592</code> 任务回归账定位 · <code>cr-1593</code> 精简 · <code>cr-1594</code> 本图解页 · <code>cr-1595</code> 命名统一 ticket · <code>cr-1596</code> 会话链契约。详情在 <code>cr/logs/</code>。</p></div>
-<div class="card"><h4>状态</h4><p>未动代码。设计档与 CR 记录均未提交 git。<code>ac-ticket-core</code> 尚不存在——B0 起步。</p></div>
+<div class="card"><h4>变更登记</h4><p><code>cr-1592</code> 任务回归账定位 · <code>cr-1593</code> 精简 · <code>cr-1594</code> 本图解页 · <code>cr-1595</code> 命名统一 ticket · <code>cr-1596</code> 会话链契约 · <code>cr-1598</code> ~ <code>cr-1607</code> B0–B8 / G7 落地 · <code>cr-1622</code> / <code>cr-1623</code> 对账补结 · <code>cr-1625</code> 本页对齐现码。详情在 <code>cr/logs/</code>。</p></div>
+<div class="card"><h4>状态</h4><p>G0–G7 已全部落地：<code>ac-ticket-core</code> 纯库 + inbound 行装配 + <code>ac-client-ui-tickets</code> 面板 + <code>ac-event-source</code> 事件源。落地后的补强（预算闸退役、看护三级只通知、收束词表、对账补结）见架构档状态行。</p></div>
 </div>
 <p class="sm" style="margin-top:auto;padding-top:20px">翻页：↑ ↓ / PgUp PgDn · Home / End 首末页</p>
 </section>

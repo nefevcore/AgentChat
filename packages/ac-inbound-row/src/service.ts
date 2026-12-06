@@ -1587,11 +1587,12 @@ export class InboundService extends Service {
 
   /**
    * awaiting_answer（§7.3）：目标 run 命中 ask/审批卡 → pending 转
-   * awaiting_answer + 问题文本经通道转发（用户回复即答案，见 onInteractionReply）。
+   * awaiting_answer + 问题文本经通道转发（用户回复即答案，见 tryAnswerInteraction）。
    * 只处理绑定到本表 pending 的会话（无绑定 = 与本通道无关）。
    */
   private onInteractionOpened(record: InteractionRecord): void {
-    // 任务账分流（cr-1599 B1）：该会话在飞且已绑 run 的派活记 blocker——先于配对表判断，两账各写各的
+    // 任务账分流（cr-1599 B1）：该会话最近的派活记 blocker（cr-1613：等人是会话的待办事实——run 收束后
+    // 等人仍在；下方配对表转发仍按在飞条目）——先于配对表判断，两账各写各的
     this.ticketInteraction('opened', record);
     const rec = this.table.byConversation(record.key);
     if (rec === undefined) return; // 非本通道发起的会话
