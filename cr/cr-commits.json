@@ -1,6 +1,6 @@
 {
- "scannedHead": "e9b116368ee5e0d3b42b026c27fb94c8ea69c224",
- "generatedAt": "2026-12-06T10:40:32.031Z",
+ "scannedHead": "f0add3e37e306ad7df714680e132bee9a21872f9",
+ "generatedAt": "2026-12-06T10:56:53.895Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9306,6 +9306,23 @@
     "sha": "f1422af8e45fcc43c9f058ba5cd982b5f7341d38",
     "date": "2026-12-06",
     "subject": "feat(session,ledger,ticket): cr-1618 run 收束词表统一批 2（消费端）——veto 收束兜底：run-end 行带驱动信封 envelopeId（独立键，不复用行级 requestId）→ 收束帧直通 → 配对表 bindUnstarted 按 dispatchEnvelopeId 结构补绑，两账当场结算（不再等配对超时）；结束通知写明失败原因：收束态按收束词写明（max-steps 不再读成正常完成）、失败派活带原因括注（收束词标注 / 显式结算 reason）、同轮其余已结算派活连同原因进文案、DispatchSettled 带 reason、veto 无正文失败文案；非 completed 的读侧投影标注：ViewRow.finish / finishLabel（终稿行与盲区行）+ 前端透传链与链栏 / 纯文本轮可读词；收束词人读标注单源 RUN_FINISH_LABEL；主档规则 6 / 7 与映射点、实现对照六之八、计划档 §3.6 同步；新增 11 个用例"
+   },
+   {
+    "sha": "2113ad3484f697dae99260b1c49ab3cb0ca5380c",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1618）"
+   }
+  ],
+  "1619": [
+   {
+    "sha": "f0add3e37e306ad7df714680e132bee9a21872f9",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1619）"
+   },
+   {
+    "sha": "9a911efb169397ccfa732a956c8e65829cca24c3",
+    "date": "2026-12-06",
+    "subject": "refactor(session,llm,ledger): cr-1619 run 收束词表统一批 4——步级 finish 改名 stopReason（LlmStreamChunk / LlmChatResult / LoopStepRecord + 四模型适配器 + 流 end 帧；只改名不改值），主档 §六 立步级停因词表与适配器归一现状；interruptReason 入账 run-end 行（RunEndEvent.interruptReason ← 壳收束 result.interruptReason）；settle / settleRun 的可选尾参收编为 SettleFacts 对象；34 个测试文件与内置 mock 对齐，新增「中断原因入账」真链路用例"
    }
   ]
  }
