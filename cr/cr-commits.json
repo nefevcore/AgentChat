@@ -1,6 +1,6 @@
 {
- "scannedHead": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
- "generatedAt": "2026-12-06T04:08:30.205Z",
+ "scannedHead": "27c566f04316d2c3265bfe1ed3782f25f0d53e7d",
+ "generatedAt": "2026-12-06T09:58:41.938Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9198,6 +9198,11 @@
     "sha": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
     "date": "2026-12-06",
     "subject": "chore(cr): cr-1609 台账收口（状态行改已实施、计划档路径随归档修正）"
+   },
+   {
+    "sha": "34fd53224968e9e72ffd6a3ca355b88eb664999c",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1609）"
    }
   ],
   "1610": [
@@ -9255,6 +9260,18 @@
     "sha": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
     "date": "2026-12-06",
     "subject": "chore(cr): cr-1609 台账收口（状态行改已实施、计划档路径随归档修正）"
+   }
+  ],
+  "1616": [
+   {
+    "sha": "27c566f04316d2c3265bfe1ed3782f25f0d53e7d",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1616）"
+   },
+   {
+    "sha": "c2cfb1ce417d71f612a90d280fef03ae3f0987a6",
+    "date": "2026-12-06",
+    "subject": "feat(session,ledger): cr-1616 run 收束词表统一批 1——五词贯通（completed / max-steps / veto / error / interrupted）：废止 stop · ok 别名与三处折叠点（壳收束 / 账本写面 / 帧投影）；账本读写面五词单源（读侧词外表落 error、写侧枚举校验拒写）；票面词表合一（ok ⇔ completed）+ 通道行归一与对账回读对齐；宿主对账事件原样入帧；前端收束五词分支（completed 才算完成，max-steps / veto 终稿照显示）；goal / bench 判词对齐；新增契约档 run-finish-vocabulary.md + 真链路 / 写面 / 投影 / 三处词表对拍用例；45 个测试夹具对齐"
    }
   ]
  }
