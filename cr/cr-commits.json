@@ -1,6 +1,6 @@
 {
- "scannedHead": "7e4a9b4b33d37734717d5b67f831d6ccbde3b959",
- "generatedAt": "2026-12-05T12:26:29.534Z",
+ "scannedHead": "f8998ff87dacae7cb253038407fa4913878a057c",
+ "generatedAt": "2026-12-06T04:03:12.779Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9164,6 +9164,77 @@
     "sha": "80b22b7574977eb1bf1d62d667d6a3ff7bb5b4a6",
     "date": "2026-12-05",
     "subject": "feat(inbound,event-source): cr-1607 任务账 B7——事件源适配器纯库 ac-event-source（拉取式 provider + 游标落盘断点续拉 + 作者类型映射）"
+   },
+   {
+    "sha": "7162de088777f7665c9bf206e050cbfa2e5d1e5f",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1607）"
+   }
+  ],
+  "1608": [
+   {
+    "sha": "ec4ca628993bdc61f46b9f313136e5fb5d541dae",
+    "date": "2026-12-05",
+    "subject": "chore(cr): cr-1608 台账"
+   },
+   {
+    "sha": "ecbd2580abe04245c75c35dee337dfd7b37e3338",
+    "date": "2026-12-05",
+    "subject": "fix(inbound): cr-1608 看护预算闸退役——缺省不限、只观测不介入"
+   }
+  ],
+  "1609": [
+   {
+    "sha": "f8998ff87dacae7cb253038407fa4913878a057c",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1609~1615）"
+   }
+  ],
+  "1610": [
+   {
+    "sha": "f8998ff87dacae7cb253038407fa4913878a057c",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1609~1615）"
+   },
+   {
+    "sha": "e255f92c36e5e7392436fba8df785cbeb73e9130",
+    "date": "2026-12-06",
+    "subject": "feat(agent-loop,ask-questions,host-webui): run-state 分桶批 A/B（cr-1610 / cr-1611）——ask_questions 去挂起、loop/run-idle 退役；循环相位打点 + 壳 runState 按会话分桶 + runs/snapshot 出 activity[]"
+   }
+  ],
+  "1611": [
+   {
+    "sha": "e255f92c36e5e7392436fba8df785cbeb73e9130",
+    "date": "2026-12-06",
+    "subject": "feat(agent-loop,ask-questions,host-webui): run-state 分桶批 A/B（cr-1610 / cr-1611）——ask_questions 去挂起、loop/run-idle 退役；循环相位打点 + 壳 runState 按会话分桶 + runs/snapshot 出 activity[]"
+   }
+  ],
+  "1612": [
+   {
+    "sha": "334151c0a640d2369440b3322a2617e48ca4c506",
+    "date": "2026-12-06",
+    "subject": "feat(inbound,ticket-core,host-rows): run-state 分桶批 C/D（cr-1612 / cr-1613）——看护三级只通知；看护按相位判定"
+   }
+  ],
+  "1613": [
+   {
+    "sha": "334151c0a640d2369440b3322a2617e48ca4c506",
+    "date": "2026-12-06",
+    "subject": "feat(inbound,ticket-core,host-rows): run-state 分桶批 C/D（cr-1612 / cr-1613）——看护三级只通知；看护按相位判定"
+   }
+  ],
+  "1614": [
+   {
+    "sha": "1e54a22c03fadeb92adcabd42aeb27395fccad4b",
+    "date": "2026-12-06",
+    "subject": "feat(client-ui-runview): run-state 分桶批 E（cr-1614）——运行视图读 activity[]，跟踪面板新增排队中 / 等人中"
+   }
+  ],
+  "1615": [
+   {
+    "sha": "f3409c92013c15416bd781ef3330aa33adf91826",
+    "date": "2026-12-06",
+    "subject": "docs(design): run-state 分桶批 F（cr-1615）——文档回写、设计档与计划档归档"
    }
   ]
  }
