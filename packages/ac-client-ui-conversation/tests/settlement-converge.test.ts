@@ -38,7 +38,7 @@ describe('run-settled 事件驱动收敛（cr-94）', () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1' }]);
-    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'stop', text: '' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'completed', text: '' }]);
     await new Promise((r) => setTimeout(r, 80));
     expect(rpc.calls.length).toBeGreaterThanOrEqual(1);
     expect(rpc.calls[0]).toBeLessThan(50); // 即时档（非 500ms 兜底）
@@ -47,7 +47,7 @@ describe('run-settled 事件驱动收敛（cr-94）', () => {
   it('非用户会话（未知群桶词形）→ 不重拉', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
-    feed.ingestFrame('run/settled', [{ agent: 'beta', conversationId: 'beta~gamma', run: 'r3', finish: 'stop', text: '' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'beta', conversationId: 'beta~gamma', run: 'r3', finish: 'completed', text: '' }]);
     await new Promise((r) => setTimeout(r, 80));
     // beta~gamma 非已知群 → routeDialog 判 pair:beta|gamma（矩阵只读视角）——
     // 该分区无 viewer 写口，重拉对矩阵视角仍是合法读（loadHistory 会被调，

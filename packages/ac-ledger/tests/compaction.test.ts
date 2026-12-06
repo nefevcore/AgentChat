@@ -36,9 +36,9 @@ async function seed(w: LedgerWriter): Promise<void> {
     { type: 'step/content', run: 'run-1', step: 0, stepId: 'run-1:0', text: '旧答步', timestamp: 1 },
   ]);
   await w.runEnd('run-1', 'completed');
-  await w.settle({ role: 'agent', content: '旧答', agent_id: AGENT, requestId: 'a1', uuid: UUID, run: 'run-1' } as never, 'run-1', 'ok');
+  await w.settle({ role: 'agent', content: '旧答', agent_id: AGENT, requestId: 'a1', uuid: UUID, run: 'run-1' } as never, 'run-1', 'completed');
   await w.deliver({ role: 'agent', content: '新问', agent_id: 'user', requestId: 'q2', uuid: UUID, timestamp: Date.parse('2026-11-09T11:00:01.000Z') });
-  await w.settle({ role: 'agent', content: '新答', agent_id: AGENT, requestId: 'a2', uuid: UUID, run: 'run-2' } as never, 'run-2', 'ok');
+  await w.settle({ role: 'agent', content: '新答', agent_id: AGENT, requestId: 'a2', uuid: UUID, run: 'run-2' } as never, 'run-2', 'completed');
 }
 
 function readRows(dir: string): Array<Record<string, unknown>> {
@@ -150,7 +150,7 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     const seqOf = (c: string) => rows.find((r) => r.content === c)?.seq as number;
     await w.compaction('cmp-1', { summary: '此前，第一轮。', shadowedSeq: seqOf('旧答') });
     await w.deliver({ role: 'agent', content: '第三问', agent_id: 'user', requestId: 'q3', uuid: UUID, timestamp: Date.parse('2026-11-09T12:00:01.000Z') });
-    await w.settle({ role: 'agent', content: '第三答', agent_id: AGENT, requestId: 'a3', uuid: UUID, run: 'run-3' } as never, 'run-3', 'ok');
+    await w.settle({ role: 'agent', content: '第三答', agent_id: AGENT, requestId: 'a3', uuid: UUID, run: 'run-3' } as never, 'run-3', 'completed');
     await w.compaction('cmp-2', { summary: '此前，两轮。', shadowedSeq: seqOf('新答') });
     const fold = foldSession(ROOT, UUID);
     expect(fold.compactions.length).toBe(2);
@@ -170,7 +170,7 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     const seqOf = (c: string) => rows.find((r) => r.content === c)?.seq as number;
     await w.compaction('cmp-1', { summary: '此前，第一轮。', shadowedSeq: seqOf('旧答') });
     await w.deliver({ role: 'agent', content: '第三问', agent_id: 'user', requestId: 'q3', uuid: UUID, timestamp: Date.parse('2026-11-09T12:00:01.000Z') });
-    await w.settle({ role: 'agent', content: '第三答', agent_id: AGENT, requestId: 'a3', uuid: UUID, run: 'run-3' } as never, 'run-3', 'ok');
+    await w.settle({ role: 'agent', content: '第三答', agent_id: AGENT, requestId: 'a3', uuid: UUID, run: 'run-3' } as never, 'run-3', 'completed');
     await w.compaction('cmp-2', { shadowedSeq: seqOf('新答') }); // 无 summary
     const fold = foldSession(ROOT, UUID);
     expect(fold.compactions.length).toBe(2);

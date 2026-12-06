@@ -16,7 +16,7 @@
 
 export { createBridgeCatalog, type BridgeEvent, type BridgeCatalog, type CatalogDeps } from './bridge-events.ts';
 export {
-  projectLedgerAppend, RUN_SETTLED_FRAME, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME,
+  projectLedgerAppend, RUN_SETTLED_FRAME, RUN_FINISH_WORDS, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME,
   type ProjectedFrame, type ProjectionMeta,
 } from './ledger-projection.ts';
 // cr-1157：未读轴键归一（frame → 计数器轴键的投影；宿主 tap 桥与 webui 前端同源）

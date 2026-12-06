@@ -79,7 +79,7 @@ describe('ac-agent-loop 循环', () => {
     const s1: Script = { calls: [], chunks: () => textChunks('你好') };
     const { ctx } = await boot([s1]);
     const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('嗨') });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(1);
     expect(result.text).toBe('你好');
     // 双轨 usage：单步时覆盖轨 = 累加轨（M12 契约）；elapsedMs（API 计时）为正
@@ -202,7 +202,7 @@ describe('ac-agent-loop 循环', () => {
     ctx.tools.register({ name: 'echo', execute: () => ({ ok: true }) });
     // maxSteps: 0 显式不限（trigger/receive 双模式对齐 src）
     const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q'), maxSteps: 0 });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(2);
   });
 
@@ -348,7 +348,7 @@ describe('ac-agent-loop 事件', () => {
     await ctx.agentLoop.run({ agent: 'a1', model: 'mock-1', messages: USER('q') });
     expect(steps).toHaveLength(2);
     expect(steps[0].toolResults).toEqual([{ ok: true }]);
-    expect(runs).toEqual(['mock-1:stop']);
+    expect(runs).toEqual(['mock-1:completed']);
   });
 
   it('跨域组合：tool/before-execute veto 生效于循环内工具执行', async () => {
@@ -416,7 +416,7 @@ describe('loop transform 事件（安全审查/脱敏 seam）', () => {
     ctx.on('loop/transform-run', () => Promise.resolve({
       steps: [],
       text: '[短路替换]',
-      finish: 'stop' as const,
+      finish: 'completed' as const,
       usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
     }));
     ctx.on('loop/transform-run', (payload, next) => {

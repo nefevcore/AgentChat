@@ -63,7 +63,7 @@ describe('run 收束通知（run/settled 触发点）', () => {
     win.__agentchatNotifyQueue = [];
     const feed = makeFeed();
     feed.ingestFrame('run/settled', [
-      { agent: 'alpha', conversationId: 'alpha~user', run: 'r1', finish: 'stop', text: '任务完成，产物在 x.ts' },
+      { agent: 'alpha', conversationId: 'alpha~user', run: 'r1', finish: 'completed', text: '任务完成，产物在 x.ts' },
     ]);
     expect(win.__agentchatNotifyQueue).toHaveLength(1);
     expect(win.__agentchatNotifyQueue![0]).toMatchObject({

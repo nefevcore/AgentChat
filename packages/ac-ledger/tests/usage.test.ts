@@ -21,7 +21,7 @@ describe('writer settle 计量（run-end 事件行——R2）', () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
     await w.settle({
       role: 'agent', content: '终稿', agent_id: 'alpha', requestId: 'reply-r1', uuid,
-    }, 'run-r1', 'ok', meter);
+    }, 'run-r1', 'completed', meter);
     const rows = readLedger(sessionDir(ROOT, 'alpha', uuid)).rows as unknown as Array<Record<string, unknown>>;
     const end = rows.find((r) => r.type === 'run-end');
     expect(end).toMatchObject({ run: 'run-r1', finish: 'completed', model: 'mock' });
@@ -32,7 +32,7 @@ describe('writer settle 计量（run-end 事件行——R2）', () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'beta', uuid), { participants: ['beta', 'user'], kind: 'user' });
     await w.settle({
       role: 'agent', content: '终稿', agent_id: 'beta', requestId: 'reply-r2', uuid,
-    }, 'run-r2', 'ok');
+    }, 'run-r2', 'completed');
     const rows = readLedger(sessionDir(ROOT, 'beta', uuid)).rows as unknown as Array<Record<string, unknown>>;
     const end = rows.find((r) => r.type === 'run-end');
     expect('usage' in end!).toBe(false);
@@ -42,7 +42,7 @@ describe('writer settle 计量（run-end 事件行——R2）', () => {
 
 describe('usage.report 帧 payload schema（envelope-core）', () => {
   const payload = {
-    subject: 'usage-run' as const, agent: 'alpha', model: 'mock', finish: 'ok',
+    subject: 'usage-run' as const, agent: 'alpha', model: 'mock', finish: 'completed',
     usage: { prompt: 1, completion: 1, promptAccumulated: 2, steps: 1 },
     conversationId: 'user~alpha', runId: 'run-r1',
   };

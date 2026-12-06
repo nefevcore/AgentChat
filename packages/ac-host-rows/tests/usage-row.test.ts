@@ -27,7 +27,7 @@ const report = (desk: HostServiceDesk, payload: unknown): Promise<unknown> =>
   desk.handle({ svc: 'usage.report', reqId: undefined, payload }, null);
 
 const meterPayload = (runId: string) => ({
-  subject: 'usage-run' as const, agent: 'alpha', model: 'mock', finish: 'ok',
+  subject: 'usage-run' as const, agent: 'alpha', model: 'mock', finish: 'completed',
   usage: { prompt: 100, completion: 20, promptAccumulated: 150, steps: 2 },
   conversationId: 'user~alpha', runId,
 });

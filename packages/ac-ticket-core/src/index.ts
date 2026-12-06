@@ -54,17 +54,15 @@ export type TicketStatus = 'observed' | 'working' | 'recoverable' | 'done' | 'ca
 export type DispatchOutcome = 'ok' | 'failed' | 'cancelled';
 
 /**
- * run 收束词——帧 run/settled 的 finish 词表（ac-wire-format
- * ledger-projection finishOf：账本 run-end 行 completed → 帧 stop）。
- * 架构档 §4.2 #4「ok ⇔ finish = stop」在本词表上成立。loop 侧的 max-steps /
- * veto 到不了本账：ac-shell-conversation 落账时已把它们折进 ok / completed
- * （settle 前的 finish 归一），故本账看到的步数耗尽 / 拦截收束与自然收束
- * 同形，记 ok。
+ * run 收束词（cr-1616 全链同一词表：循环结果 / 账本 run-end 行 / 收束帧 / 本账
+ * 同拼写，契约见 docs/design/session/run-finish-vocabulary.md）。纯库零依赖，字面量与
+ * ac-ledger-core RunFinish 并存，由用例对拍。只陈述循环为何停下：架构档 §4.2 #4
+ * 的结局口径是它的函数（outcomeOf）——ok ⇔ completed，其余四词一律 failed。
  */
-export type RunFinish = 'stop' | 'interrupted' | 'error';
+export type RunFinish = 'completed' | 'max-steps' | 'veto' | 'error' | 'interrupted';
 
-/** 会话账本 run-end 行的 finish 词表（ac-ledger writer.runEnd / settle）——reconcile 回读面 */
-export type RunEndFinish = 'completed' | 'interrupted' | 'error';
+/** 收束词全集（行侧归一帧词 / 对账回读词共用） */
+export const RUN_FINISH_WORDS: ReadonlySet<string> = new Set<RunFinish>(['completed', 'max-steps', 'veto', 'error', 'interrupted']);
 
 /**
  * 派活 = 票 → 会话的边（两层 N:M：成员关系从 dispatches[] 派生；收束帧只带
@@ -230,7 +228,7 @@ export interface InteractionEvent {
 
 /** 会话账本 run-end 行的最小面（reconcile 回读） */
 export interface RunEndRow {
-  finish: RunEndFinish;
+  finish: RunFinish;
   /** run-end 行 usage（cr-1603：对账补结局时一并落派活） */
   usage?: TicketUsage;
 }
@@ -291,13 +289,12 @@ export interface TicketTableOptions {
 
 const TICKET_STATUS_SET = new Set<string>(['observed', 'working', 'recoverable', 'done', 'cancelled']);
 const OUTCOME_SET = new Set<string>(['ok', 'failed', 'cancelled']);
-const RUN_FINISH_SET = new Set<string>(['stop', 'interrupted', 'error']);
 /** 介入级别的高低序（recordIntervention 的 floor 抬升用） */
 const LEVEL_RANK: Record<CustodyLevel, number> = { nudge: 0, escalate: 1, stop: 2 };
 
-/** 结局口径（架构档 §4.2 #4）：ok ⇔ 自然收束；其余一律 failed */
+/** 结局口径（架构档 §4.2 #4）：ok ⇔ 自然收束（completed）；其余四词一律 failed */
 function outcomeOf(finish: RunFinish): DispatchOutcome {
-  return finish === 'stop' ? 'ok' : 'failed';
+  return finish === 'completed' ? 'ok' : 'failed';
 }
 
 /** run 索引键的分隔符：NUL 不在会话键 / runId 词汇表内（fromCharCode 表达——源码可安全嵌入模板串） */
@@ -483,9 +480,7 @@ export class TicketTable {
         if (only !== undefined && !only.some((o) => o.conversationId === dispatch.conversationId && o.runId === dispatch.runId)) continue;
         const row = readEnd(dispatch.conversationId, dispatch.runId);
         if (row === undefined) continue;
-        // 账本行词表 → 帧词表（completed → stop）：条目上的 finish 单一词表
-        const finish: RunFinish = row.finish === 'completed' ? 'stop' : row.finish;
-        out.push(this.settleDispatch(ticket, dispatch, outcomeOf(finish), finish, undefined, row.usage));
+        out.push(this.settleDispatch(ticket, dispatch, outcomeOf(row.finish), row.finish, undefined, row.usage));
       }
     }
     return out;
@@ -735,7 +730,9 @@ export class TicketTable {
     usage?: TicketUsage,
   ): DispatchSettled {
     dispatch.outcome = outcome;
-    if (finish !== undefined) dispatch.finish = finish;
+    // 词外表不落盘（cr-1616）：落了即 poisoned——下次载入枚举校验抛错，整账按坏文件清空
+    const word = finish !== undefined && RUN_FINISH_WORDS.has(finish) ? finish : undefined;
+    if (word !== undefined) dispatch.finish = word;
     if (reason !== undefined) dispatch.reason = reason;
     if (usage !== undefined) dispatch.usage = { ...usage };
     // 等人不出账（cr-1613）：run 收束不等于提问已答——blockers 只随交互关闭 / 票撤回清
@@ -745,7 +742,7 @@ export class TicketTable {
       ticketId: ticket.ticketId,
       requestId: dispatch.requestId,
       outcome,
-      ...(finish !== undefined ? { finish } : {}),
+      ...(word !== undefined ? { finish: word } : {}),
       status: ticket.status,
     };
   }
@@ -789,7 +786,7 @@ function strArray(v: unknown, what: string, id: string): string[] {
   return v as string[];
 }
 
-function enumOf<T extends string>(v: unknown, set: Set<string>, what: string, id: string): T {
+function enumOf<T extends string>(v: unknown, set: ReadonlySet<string>, what: string, id: string): T {
   if (typeof v !== 'string' || !set.has(v)) bad(what + ' ' + String(v), id);
   return v as T;
 }
@@ -805,7 +802,7 @@ function parseDispatch(raw: unknown, id: string): TicketDispatch {
   };
   const runId = str(d.runId);
   if (runId !== undefined) dispatch.runId = runId;
-  if (d.finish !== undefined) dispatch.finish = enumOf<RunFinish>(d.finish, RUN_FINISH_SET, '未知 finish', id);
+  if (d.finish !== undefined) dispatch.finish = enumOf<RunFinish>(d.finish, RUN_FINISH_WORDS, '未知 finish', id);
   if (d.outcome !== undefined) dispatch.outcome = enumOf<DispatchOutcome>(d.outcome, OUTCOME_SET, '未知 outcome', id);
   const reason = str(d.reason);
   if (reason !== undefined) dispatch.reason = reason;

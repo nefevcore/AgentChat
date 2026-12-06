@@ -43,7 +43,7 @@ import { saveImagesIntoText } from './image.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter } from 'ac-ledger-core';
-import { TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
+import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchSettled, type RunEndRow, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
 /**
@@ -336,11 +336,11 @@ function isExplicitConversationId(id: unknown): id is string {
 const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch 禁用）';
 
 /**
- * 帧 finish 词 → 任务账词表（cr-1600）：ac-wire-format finishOf 三值即本账词表；缺席 / 词外
- * 按 error 记 failed（ok ⇔ stop，架构档 §4.2 #4）。
+ * 收束词归一（cr-1600 / cr-1616）：收束帧与账本 run-end 行同拼写，词表内原样；缺席 / 词外
+ * 按 error 记 failed（ok ⇔ completed，架构档 §4.2 #4）。
  */
 function runFinishWordOf(finish: string): RunFinish {
-  return finish === 'stop' || finish === 'interrupted' ? finish : 'error';
+  return RUN_FINISH_WORDS.has(finish) ? (finish as RunFinish) : 'error';
 }
 
 /**
@@ -1321,7 +1321,8 @@ export class InboundService extends Service {
       // cr-1422：run 异常收束（finish=error/interrupted/max-steps）且无正文时，
       // 不能静默标记 sent —— 用户会以为「消息石沉大海」。给可读的失败文案。
       const finish = typeof a.finish === 'string' ? a.finish : '';
-      const text = rawText.trim() === '' && finish !== '' && finish !== 'stop'
+      // cr-1616 起帧带五词：max-steps / veto 不再被并成自然收束，无正文时同样给可读文案
+      const text = rawText.trim() === '' && finish !== '' && finish !== 'completed'
         ? this.failureNoticeOf(finish)
         : rawText;
       const out = this.table.settleRun({ conversationId: a.conversationId, runId: a.run, text });
@@ -2505,7 +2506,8 @@ export class InboundService extends Service {
   private ticketMergedSettled(requestIds: readonly string[], finish: string): void {
     const tickets = this.tickets;
     if (tickets === undefined) return;
-    const settled = tickets.settleMerged(requestIds, runFinishWordOf(finish) === 'stop' ? 'ok' : 'failed', runFinishWordOf(finish));
+    const word = runFinishWordOf(finish);
+    const settled = tickets.settleMerged(requestIds, word === 'completed' ? 'ok' : 'failed', word);
     if (settled.length === 0) return;
     this.persistTickets();
     this.ctx.logger.info('[inbound] 任务账 steer 并入随主收束：' + settled.map((s) => s.requestId + ' → ' + s.outcome).join('，'));
@@ -2793,15 +2795,15 @@ export class InboundService extends Service {
   }
 
   /**
-   * 对账回读器（启动恢复 / 看护停滞扫共用）：会话账本 run-end 行 → 任务账词表（completed → stop）；
+   * 对账回读器（启动恢复 / 看护停滞扫共用）：会话账本 run-end 行与任务账同拼写（cr-1616）；
    * 词外 / 读不到 = undefined（仍在飞，不猜）；usage 经 usageOf 投影（形状不对不计）。
    */
   private runEndReader(): (conversationId: string, runId: string) => RunEndRow | undefined {
     return (conversationId: string, runId: string): RunEndRow | undefined => {
       const row = runEndOf(this.dataRoot, conversationId, runId);
-      if (row === undefined || (row.finish !== 'completed' && row.finish !== 'interrupted' && row.finish !== 'error')) return undefined;
+      if (row === undefined || !RUN_FINISH_WORDS.has(row.finish)) return undefined;
       const usage = usageOf(row.usage);
-      return { finish: row.finish, ...(usage !== undefined ? { usage } : {}) };
+      return { finish: runFinishWordOf(row.finish), ...(usage !== undefined ? { usage } : {}) };
     };
   }
 

@@ -50,7 +50,7 @@ describe('cr-974 v2 写面 → 读回恒等（service 全链：相位/结果/注
       await svc.journalStep(uid, 'run-1', { index: 1, text: '终稿正文', toolCalls: [], toolResults: [] });
       await svc.settleRun(uid, ['v2rw', 'user'], 'user', {
         role: 'agent', content: '终稿正文', agent_id: 'v2rw', requestId: 'reply-1', uuid: uid, run: 'run-1', runMs: 3000,
-      }, 'run-1', 'ok');
+      }, 'run-1', 'completed');
       // 单文件事件日志：journal/subcalls 零写入；头行 version:2
       const dir = sessionDir(ROOT, 'v2rw', uid);
       expect(readJournal(dir)).toHaveLength(0);
@@ -242,7 +242,7 @@ describe('cr-772 历史耗时落盘：journal-step 计时字段 + 终稿行 runM
       expect(p.steps[0]).toMatchObject({ stepId: 'run-d:0', reasoningMs: 1234, elapsedMs: 5678, usage: { prompt: 10, completion: 20 } });
       await svc.settleRun(uid, ['dur', 'user'], 'user', {
         role: 'agent', content: '终稿', agent_id: 'dur', run: 'run-d', runMs: 4242,
-      }, 'run-d', 'ok');
+      }, 'run-d', 'completed');
       // 终稿 message 行带 runMs（历史链栏「用时」段持久锚）
       const rows = readLedger(dir).rows;
       expect(rows.find((r) => r.run === 'run-d' && (r as unknown as Record<string, unknown>).type === 'message')).toMatchObject({ runMs: 4242 });
@@ -279,10 +279,10 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
           { text: '', toolCalls: [], toolResults: [], usage: { prompt: 110, completion: 1, cacheHit: 80, cacheMiss: 20 }, ts: 222 },
           { text: '', toolCalls: [], toolResults: [] }, // 无计量步不入
         ],
-        text: '', finish: 'stop',
+        text: '', finish: 'completed',
         usage: { prompt: 210, completion: 2, promptAccumulated: 210, cacheHit: 170, cacheMiss: 30, steps: 2 },
       } as never);
-      await svc.settleRun('user~sga', ['sga', 'user'], 'user', { role: 'agent', content: 'ok', agent_id: 'sga', requestId: 'reply-k1' }, 'run-k1', 'ok', undefined, 'archive');
+      await svc.settleRun('user~sga', ['sga', 'user'], 'user', { role: 'agent', content: 'ok', agent_id: 'sga', requestId: 'reply-k1' }, 'run-k1', 'completed', undefined, 'archive');
       await new Promise((res) => setTimeout(res, 50)); // reportUsage fire-and-forget
       expect(sent).toHaveLength(1);
       const payload = sent[0] as Record<string, unknown>;
@@ -346,7 +346,7 @@ describe('读方配平（D-3——cr-628 孤儿收口已随 cr-974 退役）', (
       };
       await svc.journalStep(uuid, 'run-x', { index: 0, text: '死于中途', toolCalls: [], toolResults: [] });
       await svc.journalStep(uuid, 'run-y', { index: 0, text: '已收束', toolCalls: [], toolResults: [] });
-      await svc.settleMechanismFor(uuid, 'run-y', 'ok');
+      await svc.settleMechanismFor(uuid, 'run-y', 'completed');
       const dir = sessionDir(ROOT, 'orphan-1', uuid);
       const rows = readLedger(dir).rows as unknown as Array<Record<string, unknown>>;
       // 未闭合 run 零回写（append-only 不补写——配平是 fold 的职责）；
@@ -392,7 +392,7 @@ describe('轨迹读面（cr-658——fold 单源）', () => {
       fs.appendFileSync(path.join(sessionDir(ROOT, 'traj-3', uuid), 'messages.jsonl'), JSON.stringify({
         role: 'agent', content: '先读文档', message_id: 'seg-run-q1-1', timestamp: 'T', agent_id: 'traj-3', uuid, run: 'run-q1', seq: 99,
       }) + '\n');
-      await svc.settleRun(uuid, ['traj-3', 'user'], 'user', { role: 'agent', content: '终稿', agent_id: 'traj-3', requestId: 'reply-q1', uuid, run: 'run-q1' }, 'run-q1', 'ok');
+      await svc.settleRun(uuid, ['traj-3', 'user'], 'user', { role: 'agent', content: '终稿', agent_id: 'traj-3', requestId: 'reply-q1', uuid, run: 'run-q1' }, 'run-q1', 'completed');
       const out = svc.historyMessagesFor(uuid);
       expect(out).toEqual([
         { role: 'user', content: '任务' },
@@ -502,7 +502,7 @@ describe('续跑读面（cr-667）', () => {
       };
       await svc.journalStep(uuid, 'run-a1', { index: 0, text: '中途', toolCalls: [], toolResults: [] });
       await svc.journalStep(uuid, 'run-a2', { index: 0, text: '收束', toolCalls: [], toolResults: [] });
-      await svc.settleMechanismFor(uuid, 'run-a2', 'ok');
+      await svc.settleMechanismFor(uuid, 'run-a2', 'completed');
       svc.inboxStore(uuid, { requestId: 'a1', sender: 'user' });
       svc.inboxStore(uuid, { requestId: 'zz', sender: 'user' });
       expect([...svc.pendingInboxRequestIds()].sort()).toEqual(['a1', 'zz']);

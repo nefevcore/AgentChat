@@ -115,7 +115,7 @@ describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只�
       // v2 事件行（只有数字 ts，无 role/timestamp）——真实形态
       row({ type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 100, timestamp: stepTs, seq: 2 }),
       row({ type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: stepTs + 1000, seq: 3 }),
-      row({ type: 'run-end', run: 'r1', finish: 'stop', timestamp: stepTs + 2000, seq: 4 }),
+      row({ type: 'run-end', run: 'r1', finish: 'completed', timestamp: stepTs + 2000, seq: 4 }),
     ]);
     const idx = newIndex();
     const m = idx.sessionMeta(root, UUID)!;
@@ -142,7 +142,7 @@ describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只�
       row({ role: 'agent', agent_id: 'beta', content: '回复', message_id: 'm1', timestamp: Date.parse('2026-11-13T08:00:00.000Z'), seq: 1, run: 'r1' }),
       // 次日只有 step 活动（无发言）
       row({ type: 'step/content', run: 'r2', step: 0, text: '静默产出', timestamp: d2, seq: 2 }),
-      row({ type: 'run-end', run: 'r2', finish: 'stop', timestamp: d2 + 5000, seq: 3 }),
+      row({ type: 'run-end', run: 'r2', finish: 'completed', timestamp: d2 + 5000, seq: 3 }),
     ]);
     const idx = newIndex();
     const m = idx.sessionMeta(root, 'beta~user')!;

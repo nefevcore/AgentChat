@@ -47,9 +47,12 @@ function num(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 }
 
-/** run-end finish 词汇映射：日志 completed → 前端 stop（after-run 旧词汇沿用） */
-function finishOf(v: unknown): 'stop' | 'interrupted' | 'error' {
-  return v === 'error' || v === 'interrupted' ? v : 'stop';
+/** run 收束词表（cr-1616：与 ac-ledger-core RunFinish 同拼写——本包不依赖账本域，字面量并存由 ac-host-rows 用例对拍） */
+export const RUN_FINISH_WORDS = new Set(['completed', 'max-steps', 'veto', 'error', 'interrupted']);
+
+/** run-end finish 原样入帧（帧 = 事实的视图，不并词）；缺席 / 词外表落 error（不可当完成） */
+function finishOf(v: unknown): string {
+  return typeof v === 'string' && RUN_FINISH_WORDS.has(v) ? v : 'error';
 }
 
 /** step/* 相位行批 → step/journaled 载荷（rows 原样直通——行序即步内序，

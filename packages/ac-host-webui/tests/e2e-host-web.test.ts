@@ -483,7 +483,7 @@ describe('8.5a 宿主 web 面接线', () => {
       JSON.stringify({ type: 'journal-inject', run: 'run-i', content: '[系统通知] …已收到用户回答：…', injectionId: 'inj-e2e', injectSource: 'durable-interaction', label: '已收到用户回答', ts }),
       JSON.stringify({ type: 'journal-step', run: 'run-i', step: 1, content: '后步', reasoning: '再想', ts: ts + 1000 }),
     ].join('\n') + '\n', 'utf-8');
-    await w.settle({ role: 'agent', content: '终稿', agent_id: 'alpha', uuid: conv, requestId: 'rq-inj', run: 'run-i' }, 'run-i', 'ok');
+    await w.settle({ role: 'agent', content: '终稿', agent_id: 'alpha', uuid: conv, requestId: 'rq-inj', run: 'run-i' }, 'run-i', 'completed');
 
     const history = await rpc<{
       records: Array<{ role: string; content: string; label?: string; source?: string; message_id?: string; timestamp?: string; steps?: unknown[] }>;
@@ -523,7 +523,7 @@ describe('8.5a 宿主 web 面接线', () => {
       // 机制注入（无 requestId——recordContext 形态）
       { type: 'inject', run: 'run-x', content: '已收到用户回答', injectionId: 'inj-m', injectSource: 'durable-interaction', label: '已收到用户回答', timestamp: 1_700_000_002_000 },
     ]);
-    await w.settle({ role: 'agent', content: '终稿', agent_id: 'alpha', uuid: conv, requestId: 'rq-x', run: 'run-x' }, 'run-x', 'ok');
+    await w.settle({ role: 'agent', content: '终稿', agent_id: 'alpha', uuid: conv, requestId: 'rq-x', run: 'run-x' }, 'run-x', 'completed');
 
     host = await bootHostWeb({ dataRoot: ROOT });
     const { ws } = await connect(host.port);

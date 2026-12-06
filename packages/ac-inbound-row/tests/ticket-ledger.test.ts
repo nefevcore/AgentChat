@@ -16,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { Context } from '@agentchat/cordis';
 import { ConfigService } from 'ac-config';
 import { writeAgentConfig } from 'ac-agents-core';
-import { TicketTable, type Ticket, type TicketDispatch } from 'ac-ticket-core';
+import { RUN_FINISH_WORDS, TicketTable, type Ticket, type TicketDispatch } from 'ac-ticket-core';
+import { RUN_FINISH_WORDS as LEDGER_RUN_FINISH_WORDS } from 'ac-ledger-core';
 import type { ChannelAdapter, InboundMessage } from 'ac-inbound-core';
 import { InboundService, type PostOfficeLike } from '../src/service.ts';
 import { DEFAULT_CUSTODY, normalizeCustody, type CustodyBucket } from '../src/custody.ts';
@@ -146,7 +147,7 @@ async function imRoundTrip(h: Harness): Promise<void> {
   await sleep(50);
   const conv = h.svc.pairingOf('qqb-m-1')!.conversationId;
   runStarted(h, conv, 'rt-1', { inboundRequestId: 'qqb-m-1' });
-  runSettled(h, conv, 'rt-1', 'stop', '这是回复');
+  runSettled(h, conv, 'rt-1', 'completed', '这是回复');
   await sleep(50);
 }
 
@@ -222,7 +223,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
       }
       // 关闭期间帧 / 交互 / 入站消息照常流动：账面零动作、零报错
       runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1' });
-      runSettled(h, 'conv-a', 'r1', 'stop', 'x');
+      runSettled(h, 'conv-a', 'r1', 'completed', 'x');
       h.ctx.emit('durable-interaction/opened', interaction('ask-1'));
       h.ctx.emit('durable-interaction/replied', interaction('ask-1'));
       h.ctx.emit('durable-interaction/closed', interaction('ask-1'));
@@ -238,7 +239,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
     const before = fs.readFileSync(TICKETS_FILE, 'utf8');
     const h = await boot({ ticketLedger: { enabled: false } });
     try {
-      runSettled(h, 'conv-a', 'r1', 'stop', 'x');
+      runSettled(h, 'conv-a', 'r1', 'completed', 'x');
       await act(h, { action: 'stop', ticketId: 'tk-1' });
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before);
     } finally { await h.dispose(); }
@@ -255,7 +256,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
       expect(await h.tickets({})).toEqual({ disabled: true });
       expect(h.adapter.started).toBe(true); // 通道不因账开关重启
       const snap = fs.readFileSync(TICKETS_FILE, 'utf8');
-      runSettled(h, 'conv-a', 'r1', 'stop', 'x');
+      runSettled(h, 'conv-a', 'r1', 'completed', 'x');
       await imRoundTrip(h);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '这是回复', msgRef: 'm-1' }]);
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(snap);
@@ -297,19 +298,21 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
       let t = ticketOf('tk-1');
       expect(dispatchOf(t, 'qd-1').runId).toBe('r1');
       expect(t.status).toBe('working');
-      runSettled(h, 'conv-a', 'r1', 'stop', '结果');
+      runSettled(h, 'conv-a', 'r1', 'completed', '结果');
       t = ticketOf('tk-1');
-      expect(dispatchOf(t, 'qd-1')).toMatchObject({ runId: 'r1', outcome: 'ok', finish: 'stop' });
+      expect(dispatchOf(t, 'qd-1')).toMatchObject({ runId: 'r1', outcome: 'ok', finish: 'completed' });
       expect(t.status).toBe('done');
       expect(h.adapter.sent).toHaveLength(0); // 账的结算零出向（配对表无此 run）
     } finally { await h.dispose(); }
   });
 
-  it('结局口径：ok ⇔ stop——interrupted / error 记 failed；max-steps / 缺席按 error 记 failed → recoverable；再派开新轮', async () => {
+  // 收束词自 cr-1616 全链同拼写、事实链上不并词：循环结果 → 账本 run-end 行的原样入账锁在
+  // ac-shell-conversation 用例，行 → 帧锁在 ac-wire-format 用例——本用例锁行侧。
+  it('结局口径：ok ⇔ completed——interrupted / error / max-steps / veto 记 failed 且收束词原样留存；缺席按 error 记 failed → recoverable；再派开新轮', async () => {
     seedFile();
     const h = await boot();
     try {
-      const cases = [['interrupted', 'interrupted'], ['error', 'error'], ['max-steps', 'error'], ['', 'error']] as const;
+      const cases = [['interrupted', 'interrupted'], ['error', 'error'], ['max-steps', 'max-steps'], ['veto', 'veto'], ['', 'error']] as const;
       for (const [i, [frame, word]] of cases.entries()) {
         const round = i + 1;
         runStarted(h, 'conv-a', 'r' + round, { ticketId: 'tk-1' });
@@ -326,6 +329,10 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
     } finally { await h.dispose(); }
   });
 
+  it('收束词表对拍（cr-1616）：票面词表 ≡ 账本词表（ac-ticket-core 与 ac-ledger-core 零依赖并存，任一处改词另一处没跟上即红）', () => {
+    expect([...RUN_FINISH_WORDS].sort()).toEqual([...LEDGER_RUN_FINISH_WORDS].sort());
+  });
+
   it('未命中不结算：无 ticketId / 未知票 / 会话不符 / 已绑幂等——账面不变', async () => {
     seedFile();
     const h = await boot();
@@ -333,12 +340,12 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
       const before = fs.readFileSync(TICKETS_FILE, 'utf8');
       runStarted(h, 'conv-a', 'foreign', { inboundRequestId: 'qd-1' }); // 无 ticketId：不是本账的 run
       runStarted(h, 'conv-a', 'r9', { ticketId: 'tk-unknown' });       // 未知票
-      runSettled(h, 'conv-a', 'r9', 'stop', 'x');                       // 索引无此 run
+      runSettled(h, 'conv-a', 'r9', 'completed', 'x');                       // 索引无此 run
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before);
       runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1' });
       const bound = fs.readFileSync(TICKETS_FILE, 'utf8');
       runStarted(h, 'conv-a', 'r2', { ticketId: 'tk-1' }); // 已绑：幂等不覆盖
-      runSettled(h, 'conv-b', 'r1', 'stop', 'x');          // 会话不符：不命中
+      runSettled(h, 'conv-b', 'r1', 'completed', 'x');          // 会话不符：不命中
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(bound);
       expect(dispatchOf(ticketOf('tk-1'), 'qd-1').runId).toBe('r1');
     } finally { await h.dispose(); }
@@ -353,11 +360,11 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
       runStarted(h, 'conv-w', 'r1', { inboundRequestId: 'qd-1', ticketId: 'tk-1' });
       expect(h.svc.pairingOf('qd-1')?.runId).toBe('r1');
       expect(dispatchOf(ticketOf('tk-1'), 'qd-1').runId).toBe('r1');
-      runSettled(h, 'conv-w', 'r1', 'stop', '任务结果');
+      runSettled(h, 'conv-w', 'r1', 'completed', '任务结果');
       await sleep(50);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '任务结果', msgRef: 'm-9' }]);
       expect(h.svc.pairingOf('qd-1')?.status).toBe('sent');
-      expect(dispatchOf(ticketOf('tk-1'), 'qd-1')).toMatchObject({ outcome: 'ok', finish: 'stop' });
+      expect(dispatchOf(ticketOf('tk-1'), 'qd-1')).toMatchObject({ outcome: 'ok', finish: 'completed' });
       expect(ticketOf('tk-1').status).toBe('done');
     } finally { await h.dispose(); }
   });
@@ -375,7 +382,7 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
       h.ctx.emit('durable-interaction/closed', interaction('ask-2'));
       expect(ticketOf('tk-1').blockers).toEqual([]);
       // 结算后（run 收束）再开的交互仍归该会话最近的派活——等人是会话事实，不动五态
-      runSettled(h, 'conv-a', 'r1', 'stop');
+      runSettled(h, 'conv-a', 'r1', 'completed');
       h.ctx.emit('durable-interaction/opened', interaction('ap-3'));
       expect(ticketOf('tk-1').blockers).toEqual([{ interactionId: 'ap-3', requestId: 'qd-1' }]);
       expect(ticketOf('tk-1').status).toBe('done');
@@ -395,7 +402,7 @@ describe('任务账 B1：持久化与启动恢复（§3.7）', () => {
     try {
       expect((await list(h2)).tickets).toEqual(before);
       // fromJSON 重建 run 索引：重启后同 run 的收束帧仍命中
-      runSettled(h2, 'conv-a', 'r1', 'stop');
+      runSettled(h2, 'conv-a', 'r1', 'completed');
       const t = ticketOf('tk-1');
       expect(t.status).toBe('done');
       expect(t.blockers).toEqual([{ interactionId: 'ask-1', requestId: 'qd-1' }]); // 收束不清等人（cr-1613）
@@ -419,7 +426,7 @@ describe('任务账 B1：持久化与启动恢复（§3.7）', () => {
     const h = await boot();
     try {
       const t = ticketOf('tk-1');
-      expect(dispatchOf(t, 'qd-1')).toMatchObject({ outcome: 'ok', finish: 'stop' });
+      expect(dispatchOf(t, 'qd-1')).toMatchObject({ outcome: 'ok', finish: 'completed' });
       expect(dispatchOf(t, 'qd-2')).toMatchObject({ outcome: 'failed', finish: 'interrupted' });
       expect(dispatchOf(t, 'qd-3').outcome).toBeUndefined(); // 词外不猜
       expect(dispatchOf(t, 'qd-4').outcome).toBeUndefined(); // 仍在飞
@@ -437,7 +444,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       t.onInteraction({ phase: 'opened', interactionId: 'ask-1', key: 'conv-a' }); // tk-1 等人
       t.register({ scope: SCOPE, requestId: 'qd-3', conversationId: 'conv-c', delivery: 'queue', decision: '第三件' });
       t.onRunStarted({ conversationId: 'conv-c', runId: 'r3', ticketId: 'tk-3' });
-      t.onRunSettled({ conversationId: 'conv-c', runId: 'r3', finish: 'stop' });
+      t.onRunSettled({ conversationId: 'conv-c', runId: 'r3', finish: 'completed' });
     });
     const h = await boot();
     try {
@@ -447,7 +454,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       expect(all.tickets!.map((t) => t.ticketId)).toEqual(['tk-1', 'tk-2', 'tk-3']); // 等人置顶，其余保持铸账序
       expect(dispatchOf(all.tickets![0], 'qd-1')).toMatchObject({ requestId: 'qd-1', conversationId: 'conv-a', runId: 'r1' });
       expect(all.tickets![2]).toMatchObject({ status: 'done', decision: '第三件', scope: SCOPE });
-      expect(dispatchOf(all.tickets![2], 'qd-3')).toMatchObject({ outcome: 'ok', finish: 'stop' });
+      expect(dispatchOf(all.tickets![2], 'qd-3')).toMatchObject({ outcome: 'ok', finish: 'completed' });
       const u2 = await list(h, { channel: 'qq', openid: 'u2' });
       expect(u2.tickets!.map((t) => t.ticketId)).toEqual(['tk-2']);
       const cut = await list(h, { limit: 2 });
@@ -468,7 +475,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       expect(t.blockers).toEqual([]);
       expect(dispatchOf(t, 'qd-1').outcome).toBe('cancelled');
       const snap = fs.readFileSync(TICKETS_FILE, 'utf8');
-      runSettled(h, 'conv-a', 'r1', 'stop', 'x'); // 索引已撤 → 不结算
+      runSettled(h, 'conv-a', 'r1', 'completed', 'x'); // 索引已撤 → 不结算
       h.ctx.emit('durable-interaction/opened', interaction('ask-2'));
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(snap);
       // 幂等；未知票拒
@@ -512,7 +519,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
 
       // 重试 run 起跑 / 收束：配对表零出向（锚条目非在飞、非通知在飞——终稿不当答复发）
       runStarted(h, env.uuid, 'rr-1', { inboundRequestId: 'qd-1' });
-      runSettled(h, env.uuid, 'rr-1', 'stop', '重试 run 的终稿');
+      runSettled(h, env.uuid, 'rr-1', 'completed', '重试 run 的终稿');
       await sleep(30);
       expect(h.adapter.sent).toHaveLength(0);
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before);
@@ -524,7 +531,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       t.observe({ scope: SCOPE, decision: '只登记' }); // tk-2：observed（无派活）
       t.register({ scope: SCOPE, requestId: 'qd-3', conversationId: 'conv-c', delivery: 'queue', decision: '第三件' });
       t.onRunStarted({ conversationId: 'conv-c', runId: 'r3', ticketId: 'tk-3' });
-      t.onRunSettled({ conversationId: 'conv-c', runId: 'r3', finish: 'stop' }); // tk-3：done，配对表无条目
+      t.onRunSettled({ conversationId: 'conv-c', runId: 'r3', finish: 'completed' }); // tk-3：done，配对表无条目
       t.register({ scope: { channel: 'zz', openid: 'u1' }, requestId: 'zd-1', conversationId: 'conv-z', delivery: 'queue', decision: '别通道' });
       t.onRunStarted({ conversationId: 'conv-z', runId: 'rz', ticketId: 'tk-4' });
       t.onRunSettled({ conversationId: 'conv-z', runId: 'rz', finish: 'error' }); // tk-4：recoverable，通道未配置
@@ -612,9 +619,9 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       runStarted(h, out.conversationId, 'run-' + env.requestId, { inboundRequestId: out.requestId, ticketId: out.ticketId });
       expect(dispatchOf(ticketOf(out.ticketId!), out.requestId).runId).toBe('run-' + env.requestId);
       expect(h.svc.pairingOf(out.requestId)?.runId).toBe('run-' + env.requestId);
-      runSettled(h, out.conversationId, 'run-' + env.requestId, 'stop', '周报已整理');
+      runSettled(h, out.conversationId, 'run-' + env.requestId, 'completed', '周报已整理');
       await sleep(40);
-      expect(dispatchOf(ticketOf(out.ticketId!), out.requestId)).toMatchObject({ outcome: 'ok', finish: 'stop' });
+      expect(dispatchOf(ticketOf(out.ticketId!), out.requestId)).toMatchObject({ outcome: 'ok', finish: 'completed' });
       expect(ticketOf(out.ticketId!).status).toBe('done');
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '周报已整理', msgRef: 'm-1' }]); // 回发分毫不变（off 直发）
       expect(h.shell.frames).toHaveLength(0);
@@ -627,7 +634,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       const inId = await inbound(h);
       const first = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '写方案', summary: '写发布方案' })).result as DispatchOut;
       runStarted(h, first.conversationId, 'r1', { inboundRequestId: first.requestId, ticketId: first.ticketId });
-      runSettled(h, first.conversationId, 'r1', 'stop', '方案 v1');
+      runSettled(h, first.conversationId, 'r1', 'completed', '方案 v1');
       await sleep(30);
       expect(ticketOf(first.ticketId!).status).toBe('done');
       // 已收束再派 = 开新轮；summary 缺省沿用票面；回执带 ticketId
@@ -654,7 +661,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       runSettled(h, first.conversationId, 'r2', 'error'); // 主异常收束 → steer 随主 failed → 本轮有失败 → recoverable
       const after = ticketOf(first.ticketId!);
       expect(after.dispatches.map((d) => [d.requestId, d.outcome, d.finish])).toEqual([
-        [first.requestId, 'ok', 'stop'], [out2.requestId, 'failed', 'error'], [out3.requestId, 'failed', 'error'],
+        [first.requestId, 'ok', 'completed'], [out2.requestId, 'failed', 'error'], [out3.requestId, 'failed', 'error'],
       ]);
       expect(after.status).toBe('recoverable');
       expect(h.svc.pairingOf(out3.requestId)?.status).toBe('completed'); // 配对表 cascade 照旧
@@ -728,7 +735,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       expect('ticketId' in env.payload.meta).toBe(false);
       expect((h.po.dispatched[0] as { text: string }).text).not.toContain('[任务账]');
       runStarted(h, out.conversationId, 'r1', { inboundRequestId: out.requestId, ticketId: 'tk-ghost' });
-      runSettled(h, out.conversationId, 'r1', 'stop', '结果');
+      runSettled(h, out.conversationId, 'r1', 'completed', '结果');
       await sleep(40);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '结果', msgRef: 'm-1' }]);
       expect(await act(h, { action: 'stop', ticketId: 'tk-ghost' })).toEqual({ disabled: true });
@@ -812,14 +819,14 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
       runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
       const before = h.po.dispatched.length;
-      runSettled(h, a.conversationId, 'r1', 'stop', '结果');
+      runSettled(h, a.conversationId, 'r1', 'completed', '结果');
       await sleep(40);
       expect(h.po.dispatched).toHaveLength(before + 1);
       const notice = h.po.dispatched[before] as { text: string; uuid: string; delivery: string; payload: { meta: Record<string, unknown> } };
       expect(notice.uuid).toBe(h.svc.status()[0].receptionConversationId);
       expect(notice.delivery).toBe('steer');
       expect(notice.text).toContain('【结束通知】');
-      expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok（stop） → 票面 done（第 1 轮）');
+      expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok（completed） → 票面 done（第 1 轮）');
       expect(notice.text).toContain('同票续投');
       expect(notice.payload.meta.inboundRequestId).toBe(a.requestId);
       expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
@@ -867,7 +874,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(ticketOf('tk-1').status).toBe('recoverable');
       // 无锚（派活 / 来源条目都不在配对表）→ 不发信、记 warn；账面照常结算
       const before2 = h.po.dispatched.length;
-      runSettled(h, 'conv-z', 'rz', 'stop', 'x');
+      runSettled(h, 'conv-z', 'rz', 'completed', 'x');
       await sleep(40);
       expect(h.po.dispatched).toHaveLength(before2);
       expect(warns.some((w) => w.includes('任务收束信无回程锚'))).toBe(true);
@@ -903,7 +910,7 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
       expect(h.shell.frames[2]).toMatchObject({ agentId: 'worker', frame: { ctrl: 'interrupt', conversationId: a.conversationId } });
       // 迟到收束帧：两账零动作、零回发；判定输入里派活不再在飞
       const snap = fs.readFileSync(TICKETS_FILE, 'utf8');
-      runSettled(h, a.conversationId, 'run-b', 'stop', '迟到的结果');
+      runSettled(h, a.conversationId, 'run-b', 'completed', '迟到的结果');
       await sleep(30);
       expect(h.adapter.sent).toHaveLength(0);
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(snap);
@@ -1137,7 +1144,7 @@ describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
     try {
       const { a } = await seedThreadTicket(h);
       runStarted(h, a.conversationId, 'run-1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
-      runSettled(h, a.conversationId, 'run-1', 'stop', '改好了');
+      runSettled(h, a.conversationId, 'run-1', 'completed', '改好了');
       await sleep(40);
       expect(ticketOf(a.ticketId!).status).toBe('done');
       h.adapter.sent.length = 0;
@@ -1166,7 +1173,7 @@ describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
       // worker 收束：帧绑定入站键、终稿回发用户（off 直发）、票面 done
       runStarted(h, a.conversationId, 'run-2', { inboundRequestId: 'qqb-m-2', ticketId: a.ticketId });
       expect(h.svc.pairingOf('qqb-m-2')?.runId).toBe('run-2');
-      runSettled(h, a.conversationId, 'run-2', 'stop', '测试也修好了');
+      runSettled(h, a.conversationId, 'run-2', 'completed', '测试也修好了');
       await sleep(40);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '测试也修好了', msgRef: 'm-2' }]);
       expect(ticketOf(a.ticketId!).status).toBe('done');
@@ -1186,9 +1193,9 @@ describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
       expect(env.delivery).toBe('steer');
       expect(h.svc.pairingOf('qqb-m-2')).toMatchObject({ status: 'pending', mergedInto: a.requestId });
       expect(ticketOf(a.ticketId!).dispatches.map((d) => [d.requestId, d.round, d.delivery])).toEqual([[a.requestId, 1, 'queue'], ['qqb-m-2', 1, 'steer']]); // 有在飞 → 同轮扇出
-      runSettled(h, a.conversationId, 'run-1', 'stop', '改好了');
+      runSettled(h, a.conversationId, 'run-1', 'completed', '改好了');
       await sleep(40);
-      expect(ticketOf(a.ticketId!).dispatches.find((d) => d.requestId === 'qqb-m-2')).toMatchObject({ outcome: 'ok', finish: 'stop' }); // 随主
+      expect(ticketOf(a.ticketId!).dispatches.find((d) => d.requestId === 'qqb-m-2')).toMatchObject({ outcome: 'ok', finish: 'completed' }); // 随主
       expect(ticketOf(a.ticketId!).status).toBe('done');
       h.adapter.sent.length = 0;
       const before2 = h.po.dispatched.length;
@@ -1290,7 +1297,7 @@ async function seedInFlight(h: Harness, opts: { bind?: boolean } = {}): Promise<
   const inId = await inbound(h);
   const recep = String(h.svc.status()[0].receptionConversationId);
   runStarted(h, recep, 'jr-1', { inboundRequestId: inId });
-  runSettled(h, recep, 'jr-1', 'stop', '已交给 worker 处理');
+  runSettled(h, recep, 'jr-1', 'completed', '已交给 worker 处理');
   await sleep(30);
   const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '改代码', summary: '修 bug' })).result as DispatchOut;
   if (opts.bind !== false) runStarted(h, a.conversationId, 'run-1', { inboundRequestId: a.requestId, ticketId: a.ticketId }); // bind=false：派活已投、run 未起（排队判据）
@@ -1399,7 +1406,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       expect(envelopeAt(h, before + 1).text).toContain('疑似循环——同一步骤（grep）连续重复 3 次');
       expect(ticketOf(a.ticketId!).interventions.map((i) => [i.level, i.kind])).toEqual([['nudge', 'loop'], ['escalate', 'loop']]);
       // run 收束 → 计数释放、帧不再归属（已非在飞）
-      runSettled(h, a.conversationId, 'run-1', 'stop', '完成');
+      runSettled(h, a.conversationId, 'run-1', 'completed', '完成');
       await sleep(40);
       for (let i = 0; i < 6; i++) toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
       await sleep(20);
@@ -1413,7 +1420,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     const d = await boot();
     try {
       const { a } = await seedInFlight(d);
-      runSettled(d, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 1, completion: 300_000, promptAccumulated: 2_500_000, steps: 900 } });
+      runSettled(d, a.conversationId, 'run-1', 'completed', 'v1', { usage: { prompt: 1, completion: 300_000, promptAccumulated: 2_500_000, steps: 900 } });
       await sleep(40);
       expect(d.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2_800_000); // 记账照旧
       expect(ticketOf(a.ticketId!).interventions).toEqual([]); // 不限 → 不判越线
@@ -1423,14 +1430,14 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     const h = await boot({ custody: { budgetTokens: 1000 } });
     try {
       const { a, inId } = await seedInFlight(h);
-      runSettled(h, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 10, completion: 300, promptAccumulated: 700, steps: 4 } });
+      runSettled(h, a.conversationId, 'run-1', 'completed', 'v1', { usage: { prompt: 10, completion: 300, promptAccumulated: 700, steps: 4 } });
       await sleep(40);
       expect(dispatchOf(ticketOf(a.ticketId!), a.requestId).usage).toEqual({ promptAccumulated: 700, completion: 300, steps: 4 });
       expect(ticketOf(a.ticketId!).interventions).toEqual([]); // 1000 ≤ 1000 未越线
       // 续投开新轮：再收束 500 → 累计 1500 > 1000 → 只登记
       const b = (await h.svc.dispatchContinue({ inboundRequestId: inId, conversationId: a.conversationId, text: 'v2', delivery: 'queue', ticketId: a.ticketId })).result as DispatchOut;
       runStarted(h, a.conversationId, 'run-2', { inboundRequestId: b.requestId, ticketId: a.ticketId });
-      runSettled(h, a.conversationId, 'run-2', 'stop', 'v2', { usage: { prompt: 1, completion: 200, promptAccumulated: 300, totalAccumulated: 500, steps: 2 } });
+      runSettled(h, a.conversationId, 'run-2', 'completed', 'v2', { usage: { prompt: 1, completion: 200, promptAccumulated: 300, totalAccumulated: 500, steps: 2 } });
       await sleep(40);
       expect(custodyLetters(h)).toEqual([]); // 关键：越线不再投判定会话（不 steer）
       expect(ticketOf(a.ticketId!).status).not.toBe('cancelled'); // 不终止 run / 不 cancel（本票可正常收束为 done）
@@ -1444,7 +1451,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       runStarted(h, a.conversationId, 'run-4', { inboundRequestId: dd.requestId, ticketId: a.ticketId });
       writeLedger(a.conversationId, [{ type: 'run-end', run: 'run-3', finish: 'completed', usage: { prompt: 1, completion: 100, promptAccumulated: 400, steps: 3 } }]);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(1500); // run-3 帧未到，不计其账本 usage
-      runSettled(h, a.conversationId, 'run-4', 'stop', 'v4', { usage: { prompt: 1, completion: 100, promptAccumulated: 500, steps: 2 } });
+      runSettled(h, a.conversationId, 'run-4', 'completed', 'v4', { usage: { prompt: 1, completion: 100, promptAccumulated: 500, steps: 2 } });
       await sleep(40);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2100);
       expect(h.svc['tickets']!.reconcile(h.svc['runEndReader']()).map((s) => s.requestId)).toEqual([c.requestId]);
@@ -1464,7 +1471,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       const before = h.po.dispatched.length;
       h.svc['sweepExpired']();
       await sleep(20);
-      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'stop', usage: { promptAccumulated: 100, completion: 50, steps: 2 } });
+      expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'completed', usage: { promptAccumulated: 100, completion: 50, steps: 2 } });
       expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done', interventions: [] });
       expect(h.po.dispatched).toHaveLength(before);
       expect(h.shell.frames).toHaveLength(0);
@@ -1607,7 +1614,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       for (let i = 0; i < 9; i++) toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
       h.mirror.snapshot = mirrorOf(a.conversationId, { run: { runId: 'run-1', phase: 'thinking', since: Date.now() - 5_000 } });
       h.svc['sweepExpired']();
-      runSettled(h, a.conversationId, 'run-1', 'stop', 'v1', { usage: { prompt: 1, completion: 50, promptAccumulated: 50, steps: 1 } });
+      runSettled(h, a.conversationId, 'run-1', 'completed', 'v1', { usage: { prompt: 1, completion: 50, promptAccumulated: 50, steps: 1 } });
       await sleep(40);
       expect(h.po.dispatched).toHaveLength(before);
       expect(ticketOf(a.ticketId!).interventions).toEqual([]);

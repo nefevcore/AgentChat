@@ -86,7 +86,7 @@ describe('agentLoop.phaseOf：run 相位同步读', () => {
     const request: LoopRunRequest = { model: 'mock-1', agent: 'bot', conversationId: 'conv-p', messages: [{ role: 'user', content: 'go' }] };
     expect(ctx.agentLoop.phaseOf('conv-p')).toBeUndefined(); // 未起 run
     const result = await ctx.agentLoop.run(request);
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     // 模型调用前：thinking（步 0 → 步 1，已完成步数随步进）
     expect(seenInModel.map((p) => p?.phase)).toEqual(['thinking', 'thinking']);
     expect(seenInModel.map((p) => p?.step)).toEqual([0, 1]);

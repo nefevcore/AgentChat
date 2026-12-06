@@ -20,8 +20,14 @@ import * as zlib from 'node:zlib';
 import { deliverTimestampOf, type LedgerRow, type LedgerHeader, type LedgerDeliverRow, type RunUsage } from './records.ts';
 import { AdmissionGate } from 'ac-envelope-core';
 import { tailMaxSeq } from 'ac-ledger-core/src/external-writer.ts'; // seq 种子单源（cr-1510）
+import { isRunFinish, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { readLedger } from './reader.ts';
+
+/** 写侧枚举校验（cr-1616）：盘面只落词表内的收束词——词外即调用方 bug，拒写 fail-loud */
+function assertRunFinish(finish: RunFinish): void {
+  if (!isRunFinish(finish)) throw new Error('run 收束词词外，拒写：' + String(finish));
+}
 
 /** 会话目录：agents/<agentId>/sessions/<uuid>/ */
 export function sessionDir(dataRoot: string, agentId: string, uuid: string): string {
@@ -236,12 +242,13 @@ export class LedgerWriter {
    */
   async runEnd(
     runId: string,
-    finish: 'completed' | 'interrupted' | 'error',
+    finish: RunFinish,
     meter?: { usage: RunUsage; model: string },
     errorMessage?: string,
     runMs?: number,
     origin?: string,
   ): Promise<void> {
+    assertRunFinish(finish);
     await this.appendEvents([{
       type: 'run-end',
       run: runId,
@@ -267,7 +274,7 @@ export class LedgerWriter {
   async settle(
     finalRow: LedgerDeliverRow,
     runId: string,
-    finish: 'ok' | 'interrupted' | 'error',
+    finish: RunFinish,
     meter?: { usage: RunUsage; model: string },
     errorMessage?: string,
     origin?: string,
@@ -278,6 +285,7 @@ export class LedgerWriter {
     // prune（步级事实已在事件流，run-end 即唯一收束信号）
     // cr-1332：finalRow.delivered（settle 写面 origin 门控产物）经 spread
     // 落盘——白名单词汇透传单点。
+    assertRunFinish(finish);
     await this.enqueue(() => {
       this.ensureHeader();
       const appended: Array<Record<string, unknown>> = [];
@@ -318,7 +326,7 @@ export class LedgerWriter {
       const endLine = {
         type: 'run-end',
         run: runId,
-        finish: finish === 'ok' ? 'completed' : finish,
+        finish,
         ...(meter !== undefined ? { usage: meter.usage, model: meter.model } : {}),
         ...(errorMessage !== undefined ? { errorMessage } : {}),
         ...(finalRow.runMs !== undefined ? { runMs: finalRow.runMs } : {}),
@@ -346,8 +354,8 @@ export class LedgerWriter {
    * 退役标记：整理轮改普通 run 语义（终稿照常落账）后本面无生产消费方——
    * 保留为存量读兼容薄壳（恢复面收口等残余调用形态），不再新增调用。
    */
-  async settleMechanism(runId: string, finish: 'ok' | 'interrupted' | 'error'): Promise<void> {
-    await this.runEnd(runId, finish === 'ok' ? 'completed' : finish);
+  async settleMechanism(runId: string, finish: RunFinish): Promise<void> {
+    await this.runEnd(runId, finish);
   }
 
   // —— 归档重写（D11：archive 行编排调用——物理面归账本 writer） ——

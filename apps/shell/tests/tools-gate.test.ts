@@ -72,7 +72,7 @@ async function bootWithMcp(agentId: string, writeAuth?: (root: string) => void) 
 /** 触发 run 边界（门在 loop/before-run 清投影缓存——吊销生效时点） */
 async function runBoundary(ctx: Context): Promise<void> {
   await ctx.waterfall('loop/before-run', { request: { agent: 'x', model: 'mock', messages: [] } } as never,
-    async () => ({ finish: 'stop' }) as never);
+    async () => ({ finish: 'completed' }) as never);
 }
 
 describe('M8.6 tools 授权门（A14：投影 per-run 现算 + 工具 waterfall 硬闸）', () => {

@@ -2764,8 +2764,9 @@ export function createFeedCore(
       case 'run/settled': {
         // cr-976 B 案：run 收束 = run-end 行 durable 落盘的投影（E-2 根治
         // ——「落盘通知」与「重拉权威」合为一条因果链，无第二触发源）。
-        // finish 词汇 completed→stop 已在投影层映射；text = 同批终稿 message
-        // 行（对账补投形缺席 = ''，终稿以重拉权威行为准）。
+        // finish = 账本 run-end 行的收束词原样（cr-1616 五词：completed / max-steps /
+        // veto / error / interrupted）；text = 同批终稿 message 行（对账补投形缺席
+        // = ''，终稿以重拉权威行为准）。
         const [p] = args as [{ agent?: string; conversationId?: string; run?: string; seq?: number; finish?: string; text?: string; error?: string } | undefined];
         const agent = frameAgentId(p?.agent);
         if (!isUserConversation(agent, p?.conversationId)) return;
@@ -2775,14 +2776,16 @@ export function createFeedCore(
         // cr-1189 V3：整理轮收尾清"正在整理"标记（请求卡点亮、run 收束
         // 熄灭 + archive/completed 双保险收口；非整理分区本无标记，等价）。
         markArchiveReview(keys.dialogId, false);
-        const finish = String(p?.finish ?? 'stop');
+        const finish = String(p?.finish ?? 'error'); // 缺席不猜成成功（收束帧恒带 finish）
         if (finish === 'interrupted') {
           onInterrupted(keys.dialogId, isForActiveAgent(keys));
         } else if (finish === 'error') {
           onMessageError(keys.dialogId, { content: `生成失败：${errText(p?.error)}` }, isForActiveAgent(keys));
         }
         const active = isForActiveAgent(keys);
-        onChatEnd(keys.dialogId, { content: finish === 'stop' ? String(p?.text ?? '') : '' }, active);
+        // 终稿文本对 completed / max-steps / veto 照显示（末步文本、拦截说明都是可读事实）；
+        // error / interrupted 已有各自的红条 / 中断收口，不重复落终稿
+        onChatEnd(keys.dialogId, { content: finish === 'error' || finish === 'interrupted' ? '' : String(p?.text ?? '') }, active);
         // cr-1135：收束信号（活跃会话）——token 仪表锚点采样重取驱动
         if (active) lastRunSettledAt.value = Date.now();
         // run 收束后台唤回（cr-291）：独立会话/直答的长任务在后台跑完——
@@ -2790,7 +2793,7 @@ export function createFeedCore(
         // 正常完成时唤回；正在看的会话直播已可见，不打扰）。「正看该会话」
         // 用 activeDialogId 直比——isForActiveAgent 是 UI 信号门控语义，无激活
         // 上下文恒 true，不表达「用户是否在看」
-        if (finish === 'stop' && keys.dialogId !== activeDialogId.value && pageHidden()) {
+        if (finish === 'completed' && keys.dialogId !== activeDialogId.value && pageHidden()) {
           const text = String(p?.text ?? '');
           notifyUser({
             title: `${agentDisplayName(agent)} · 已完成`,

@@ -3,7 +3,7 @@
 // 帧序 ≡ 事件行序（P3-1 验收 #1）。性质：任一 run 的落账批次序列经
 // projectLedgerAppend 产出的帧，其携带的 seq 严格单调且与日志行序一致；
 // 步相位批产单 step/journaled（rows 直通）；工具结果行产 tool/result；
-// 收束批产唯一 run/settled（text 取同批终稿行，completed→stop）。
+// 收束批产唯一 run/settled（text 取同批终稿行，finish 五词原样——cr-1616）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { projectLedgerAppend, RUN_SETTLED_FRAME, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME } from '../src/ledger-projection.ts';
@@ -60,20 +60,37 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(anchors).toEqual([2, 3, 4, 7]);
   });
 
-  it('run/settled：text 取同批终稿 message 行；completed→stop；error 载 errorMessage→error', () => {
+  it('run/settled：text 取同批终稿 message 行；finish 五词原样（cr-1616 不并词）；error 载 errorMessage→error', () => {
     const ok = projectLedgerAppend(meta, [
       { type: 'message', role: 'agent', content: '终稿', run: 'r1', seq: 8 },
       { type: 'run-end', run: 'r1', finish: 'completed', runMs: 42, timestamp: 1, seq: 9 },
     ]);
     expect(ok).toHaveLength(1);
     expect(ok[0]!.type).toBe(RUN_SETTLED_FRAME);
-    expect(ok[0]!.args[0]).toMatchObject({ finish: 'stop', text: '终稿', runMs: 42, seq: 9 });
+    expect(ok[0]!.args[0]).toMatchObject({ finish: 'completed', text: '终稿', runMs: 42, seq: 9 });
     const err = projectLedgerAppend(meta, [
       { type: 'message', role: 'agent', content: '', run: 'r1', seq: 10 },
       { type: 'context', role: 'context', source: 'error', content: '超时', run: 'r1', seq: 11 },
       { type: 'run-end', run: 'r1', finish: 'error', errorMessage: '连接超时', timestamp: 2, seq: 12 },
     ]);
     expect(err[0]!.args[0]).toMatchObject({ finish: 'error', text: '', error: '连接超时' });
+  });
+
+  it('run/settled 收束词（cr-1616）：max-steps / veto / interrupted 原样入帧；缺席与词外表（含旧别名 stop · ok）落 error——不把未知猜成成功', () => {
+    for (const word of ['max-steps', 'veto', 'interrupted']) {
+      const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: word, timestamp: 3, seq: 13 }]);
+      expect(f[0]!.args[0]).toMatchObject({ finish: word });
+    }
+    for (const row of [
+      { type: 'run-end', run: 'r1', timestamp: 4, seq: 14 },
+      { type: 'run-end', run: 'r1', finish: 'stop', timestamp: 4, seq: 14 },
+      { type: 'run-end', run: 'r1', finish: 'ok', timestamp: 4, seq: 14 },
+      { type: 'run-end', run: 'r1', finish: '', timestamp: 4, seq: 14 },
+      { type: 'run-end', run: 'r1', finish: 7, timestamp: 4, seq: 14 },
+    ]) {
+      const f = projectLedgerAppend(meta, [row]);
+      expect(f[0]!.args[0]).toMatchObject({ finish: 'error' });
+    }
   });
 
   it('step/journaled：rows 原样直通 + 步末计量挂末行（聚合归前端）', () => {

@@ -112,7 +112,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       const sArgs = settledFrame.data.args[0] as { agent?: string; conversationId?: string; finish?: string };
       expect(sArgs.agent).toBe('alpha');
       expect(sArgs.conversationId).toBe(uuid);
-      expect(sArgs.finish).toBe('stop');
+      expect(sArgs.finish).toBe('completed');
       // 帧形对拍（前端 feed-core 可路由性）：args = [input(投影), chunk, meta]
       const batch = frames.find((f) => f.type === 'llm/delta-batch')!;
       const deltas = (batch.data.args[0] as { deltas: unknown[][] }).deltas;
@@ -139,7 +139,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       const settled = frames.filter((f) => f.type === 'run/settled');
       expect(settled).toHaveLength(1);
       const sp = settled[0]!.data.args[0] as { agent?: string; conversationId?: string; run?: string; seq?: number; finish?: string; text?: string };
-      expect(sp).toMatchObject({ agent: 'alpha', conversationId: uuid, finish: 'stop' });
+      expect(sp).toMatchObject({ agent: 'alpha', conversationId: uuid, finish: 'completed' });
       expect(typeof sp.seq).toBe('number');
       expect(sp.text).toContain('[mock 回复');
       // 帧锚 seq ≡ 日志 run-end 行 seq（durable 因果实证：帧 = 事实的视图）

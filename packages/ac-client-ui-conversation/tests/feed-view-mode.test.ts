@@ -88,7 +88,7 @@ describe('cr-1326 P2：视图档切换', () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     const settled: [string, unknown[]] = ['run/settled', [{
-      agent: 'alpha', conversationId: 'alpha~user', run: 'r1', finish: 'stop', text: '终稿正文',
+      agent: 'alpha', conversationId: 'alpha~user', run: 'r1', finish: 'completed', text: '终稿正文',
     }]];
     // trace 档：收束帧携带的最终内容补出气泡（增量帧丢失兜底）
     feed.ensureById(DIRECT as never);
@@ -174,7 +174,7 @@ describe('cr-1326 P2：视图档切换', () => {
     // 全程不建行（IM 纯净性不变）
     expect(feed.getRaw(DIRECT as never).some((m) => m.role === 'tool' || m.isStreaming)).toBe(false);
     // run 收束：streaming 熄灭 + 相位整清
-    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'stop', text: '终稿' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'completed', text: '终稿' }]);
     expect(d.streaming).toBe(false);
     expect(d.phase).toBeUndefined();
     await new Promise((r) => setTimeout(r, 30)); // 收束重拉定时器排空

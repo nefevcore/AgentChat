@@ -97,7 +97,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
       messages: USER('开始'),
       conversationId: 'a1',
     });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(2);
     const contents = s2.calls[0].messages.map((m) => m.content);
     expect(contents).toContain(wrapSystemReminder('中途插入指令')); // cr-1101：消费点统一包裹
@@ -155,7 +155,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
       messages: USER('开始'),
       conversationId: 'a1',
     });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     // 消费事件恰一次、requestId 随行、时序 = 步2 请求前（注入已在步2 消息里）
     expect(events).toEqual([{ at: 'consumed', requestId: 'req-1' }]);
     expect(s2.calls[0].messages.map((m) => m.content)).toContain(wrapSystemReminder('插话'));
@@ -191,7 +191,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
       messages: USER('q'),
       conversationId: 'g1',
     });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(s2.calls[0].messages.map((m) => m.content)).toContain(wrapSystemReminder('给 a1 的'));
   });
 
@@ -222,7 +222,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
       messages: USER('q'),
       conversationId: 'a1',
     });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(late).toEqual([false]); // 封口拒绝——调用方（ac-conversation）回落 next-run
     expect(dropped).toEqual([]); // 拒绝的注入不进残余观测
   });
@@ -279,7 +279,7 @@ describe('loop/run-started 与 loop/step-started（emit 通知）', () => {
       messages: USER('q'),
       conversationId: 'a1',
     });
-    expect(order).toEqual(['run:a1:a1', 'step:0', 'step:1', 'after:stop']);
+    expect(order).toEqual(['run:a1:a1', 'step:0', 'step:1', 'after:completed']);
     expect(stepMessages).toBeGreaterThan(0); // 载荷 = 实际送入模型的消息
   });
 

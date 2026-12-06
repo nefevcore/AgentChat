@@ -519,7 +519,7 @@ export class AgentLoopService extends Service {
     // 动态进面（run 期间新注册工具）：每步现算注册面 − 基线——插件安装等
     // 中途启用即自动进放行集，无需预知
     const dynamicFace = () => new Set(this.ctx.tools.list().map((t) => t.name).filter((n) => !baselineFace.has(n)));
-    let finish: LoopRunResult['finish'] = 'stop';
+    let finish: LoopRunResult['finish'] = 'completed';
     let error: string | undefined;
     let interruptReason: LoopInterruptReason | undefined;
 
@@ -594,7 +594,7 @@ export class AgentLoopService extends Service {
         // 预算按步序计（index 0 起：已完成步数 = index + 1）
         if (index + 1 >= maxSteps) {
           // 预算耗尽：模型还想继续（带工具调用）→ max-steps；
-          // 已给出终文本但 steer 仍待消费 → stop（steer 留给下一 run，
+          // 已给出终文本但 steer 仍待消费 → completed（steer 留给下一 run，
           // 由 ac-conversation 的会话上下文视图延续）
           if (step.toolCalls.length > 0) finish = 'max-steps';
           break;

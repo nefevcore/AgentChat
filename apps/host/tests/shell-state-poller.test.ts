@@ -69,9 +69,9 @@ describe('peek 只读探测（cr-748——绝不拉起）', () => {
       const outOld = await orch.peek();
       expect(outOld.get('alpha')!.conversations).toEqual([{ conversationId: 'c1', run: { runId: 'run-1', startedAt: 5 }, queue: [], pending: [] }]);
       // 尾巴随快照携带
-      snapshot = { busy: false, conversations: [], recentSettled: [{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'ok' }] };
+      snapshot = { busy: false, conversations: [], recentSettled: [{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'completed' }] };
       const out2 = await orch.peek();
-      expect(out2.get('alpha')!.recentSettled).toEqual([{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'ok' }]);
+      expect(out2.get('alpha')!.recentSettled).toEqual([{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'completed' }]);
     } finally {
       orch.close();
       await server.close();
@@ -114,7 +114,7 @@ describe('收束对拍（poller 事件面）', () => {
     let phase = 0;
     const state = () => phase === 0
       ? { busy: true, runs: [{ conversationId: 'c1', runId: 'run-1', startedAt: 5 }] }
-      : { busy: false, runs: [], recentSettled: [{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'ok' }] };
+      : { busy: false, runs: [], recentSettled: [{ runId: 'run-1', conversationId: 'c1', finishedAt: 9, finish: 'completed' }] };
     const server = await seedLiveShell('alpha', state);
     const orch = createOrchestrator({
       dataRoot: ROOT, catalogFile: 'c.json', bootFile: 'b.ts', postOffice: po, reach,
@@ -137,7 +137,7 @@ describe('收束对拍（poller 事件面）', () => {
       await new Promise((r) => setTimeout(r, 30));
       const settled = events.filter((e) => e.type === 'run-settled');
       expect(settled).toHaveLength(1);
-      expect(settled[0]).toMatchObject({ agentId: 'alpha', runId: 'run-1', conversationId: 'c1', finish: 'ok' });
+      expect(settled[0]).toMatchObject({ agentId: 'alpha', runId: 'run-1', conversationId: 'c1', finish: 'completed' });
       phase = 1;
       tick(); // 同尾巴再拍——不重投
       await new Promise((r) => setTimeout(r, 30));

@@ -462,7 +462,7 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
           agent: event.agentId,
           conversationId: event.conversationId,
           run: event.runId,
-          finish: event.finish === 'ok' ? 'stop' : event.finish,
+          finish: event.finish,
           text: '',
         }],
       });

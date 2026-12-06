@@ -80,7 +80,7 @@ export interface OrchestratorOptions {
 
 /** cr-748 状态对账事件（宿主侧动作面） */
 export type ReconcileEvent =
-  | { type: 'run-settled'; agentId: string; runId: string; conversationId: string; finish: 'ok' | 'interrupted' | 'error'; finishedAt: number }
+  | { type: 'run-settled'; agentId: string; runId: string; conversationId: string; finish: string; finishedAt: number } // finish = 壳 recentSettled 的 run 收束词原样（cr-1616 五词）
   | { type: 'shell-emerged'; agentId: string }; // 盘上出现活锁壳而可达表缺席（多见于宿主换代后的孤壳）
 
 export interface OrchestratorHandle {
@@ -558,12 +558,13 @@ export function createOrchestrator(options: OrchestratorOptions): OrchestratorHa
             : backfillConversationBuckets(st?.runs),
           recentSettled: Array.isArray(st?.recentSettled)
             ? (st.recentSettled as Array<Record<string, unknown>>)
-                .filter((r) => typeof r.runId === 'string' && typeof r.conversationId === 'string')
+                // finish 缺席的条目不猜成成功——直接不产对账事件（读侧不替写面编事实）
+                .filter((r) => typeof r.runId === 'string' && typeof r.conversationId === 'string' && typeof r.finish === 'string')
                 .map((r) => ({
                   runId: r.runId as string,
                   conversationId: r.conversationId as string,
                   finishedAt: typeof r.finishedAt === 'number' ? r.finishedAt : 0,
-                  finish: typeof r.finish === 'string' ? r.finish : 'ok',
+                  finish: r.finish as string,
                 }))
             : [],
         });

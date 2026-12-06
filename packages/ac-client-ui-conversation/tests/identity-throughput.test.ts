@@ -39,7 +39,7 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     // step 1（工具执行窗口后——新步 delta 惰性建新载体）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId, stepId: `${runId}:1` } }, { delta: '第二步' }]);
     feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 1, stepId: `${runId}:1`, seq: 11, rows: [{ type: 'step/content', text: '第二步', timestamp: 2 }] }]);
-    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: runId, finish: 'stop', text: '第二步' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: runId, finish: 'completed', text: '第二步' }]);
 
     const raw = feed.getRaw(`pair:${['alpha', 'user'].sort().join('|')}` as never);
     const agents = raw.filter((m: any) => m.role === 'agent' && m.stepId);
@@ -79,7 +79,7 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' } }, { delta: '流' }]);
     // keyless 步收束（step/journaled 无 stepId → lastStreaming 回落关闭）
     feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'run-x4', rows: [{ type: 'step/content', text: '旧式流', timestamp: 1 }] }]);
-    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-x4', finish: 'stop', text: '旧式流' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-x4', finish: 'completed', text: '旧式流' }]);
     const raw = feed.getRaw(`pair:${['alpha', 'user'].sort().join('|')}` as never);
     const asst = raw.find((m: any) => m.role === 'agent' && m.content === '旧式流');
     expect(asst).toBeTruthy();

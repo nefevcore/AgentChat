@@ -377,6 +377,15 @@ export interface LoopRunUsage {
   elapsedMs?: number;
 }
 
+/**
+ * run 收束词（cr-1616 全链同一词表：账本 run-end 行 / 收束帧 / 任务账同拼写，
+ * 契约见 docs/design/session/run-finish-vocabulary.md；类型单源在 ac-ledger-core
+ * RunFinish——本包受依赖方向限制不反向引用，字面量并存由 ac-ledger 用例对拍）。
+ * 只陈述循环为何停下，不评价任务成没成；与步级 LoopStepRecord.finish（模型这一步
+ * 为何停）是两个事实。
+ */
+export type LoopFinish = 'completed' | 'max-steps' | 'veto' | 'error' | 'interrupted';
+
 export interface LoopRunResult {
   steps: LoopStepRecord[];
   /** 最后一步的文本（无步时为空） */
@@ -388,10 +397,10 @@ export interface LoopRunResult {
    */
   wallMs?: number;
   /**
-   * stop 自然收束 · max-steps 步数预算耗尽 · veto before-run 拦截 ·
+   * completed 自然收束 · max-steps 步数预算耗尽 · veto before-run 拦截 ·
    * error 循环异常 · interrupted 外部 signal 中止（ADR-2 最小中断方案）
    */
-  finish: 'stop' | 'max-steps' | 'veto' | 'error' | 'interrupted';
+  finish: LoopFinish;
   error?: string;
   /** finish='interrupted' 时的中断原因（ADR-2） */
   interruptReason?: LoopInterruptReason;

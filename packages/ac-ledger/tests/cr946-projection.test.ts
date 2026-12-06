@@ -55,7 +55,7 @@ describe('cr-946 ① 相位序落盘链路（cr-974 v2：textBeforeTools 字段�
       // settle = message 行 + run-end（无物化段行）；读面组装（fold）仍带标记
       await svc.settleRun(uid, ['alpha', 'user'], 'user', {
         role: 'agent', content: '终稿', agent_id: 'alpha', requestId: 'reply-p', uuid: uid, run: 'run-p',
-      }, 'run-p', 'ok');
+      }, 'run-p', 'completed');
       expect(readLedger(dir).rows.some((r) => r.source === 'segment')).toBe(false);
       const view = assembleSessionView(ROOT, uid).find((r) => Array.isArray(r.steps));
       expect((view!.steps as Array<{ textBeforeTools?: boolean }>)[0]!.textBeforeTools).toBe(true);

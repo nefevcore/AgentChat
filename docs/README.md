@@ -23,7 +23,7 @@
 | 域 | 收什么 | 代表档（批后落位） |
 |---|---|---|
 | assembly/ | 装配、行集、进程模型、数据根分层 | menu-assembly.md、host-shell-row-manifest.md、host-shell-decisions.md、data-root-layers.md、migration-chain-completeness.md、config-upgrade.md（agent-assembly.md 已归档——被 menu-assembly.md 取代，cr-1467） |
-| session/ | 会话状态机、运行生命周期、信封投递、子 Agent、权限模型 | session-design.md、endpoint-session-model.md（统一律；实施计划与推进手册已于 cr-1374 归档至 archive/session/）、run-status-state-machine.md、permission-gate-handoff.md、conv-settings-conventions.md（会话键契约，§11 未读权威源已并入）、run-state-conversation-buckets.md（run 相位模型与 run-state 按会话分桶：等人归会话、看护按相位判定，cr-1609 成文、cr-1610~1615 实施——计划档已归档 archive/session/）——permission-gate-plan / conv-scope-plan / access-retirement-plan / subagent-recovery-matrix 等已实施篇目已归档（cr-1467） |
+| session/ | 会话状态机、运行生命周期、信封投递、子 Agent、权限模型 | session-design.md、endpoint-session-model.md（统一律；实施计划与推进手册已于 cr-1374 归档至 archive/session/）、run-status-state-machine.md、permission-gate-handoff.md、conv-settings-conventions.md（会话键契约，§11 未读权威源已并入）、run-state-conversation-buckets.md（run 相位模型与 run-state 按会话分桶：等人归会话、看护按相位判定，cr-1609 成文、cr-1610~1615 实施——计划档已归档 archive/session/）、run-finish-vocabulary.md（run 收束词表：循环结果 / 账本行 / 收束帧 / 任务账 / 前端同拼写，cr-1616）——permission-gate-plan / conv-scope-plan / access-retirement-plan / subagent-recovery-matrix 等已实施篇目已归档（cr-1467） |
 | webui/ | WebUI 装载模型、行/席、控件标准、UI 计划 | webui-v3.md、ui-rows-and-slots.md、webui-standard-controls.md |
 | plugin/ | 插件体系规范与开发范式 | **plugin-architecture.md（现行规范，cr-1006）**、auth-registry-data-format.md |
 | llm/ | 模型协议、连接池、提供商接入 | llm-pool-hardening-cr99.md |

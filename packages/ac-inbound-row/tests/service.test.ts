@@ -1122,7 +1122,7 @@ describe('cr-1420/1421/1422 自审：图片清理 / 启动重试 / 失败告知'
       await new Promise((r) => setTimeout(r, 60));
       const rec = h.svc.pairingOf('qqb-ok-1')!;
       h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: rec.conversationId, run: 'ro', meta: { inboundRequestId: 'qqb-ok-1' } }] } } });
-      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: rec.conversationId, run: 'ro', text: '  ', finish: 'stop' }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: rec.conversationId, run: 'ro', text: '  ', finish: 'completed' }] } } });
       await new Promise((r) => setTimeout(r, 60));
       expect(h.adapter.sent).toHaveLength(0);
     } finally { await h.dispose(); }

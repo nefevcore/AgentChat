@@ -174,7 +174,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <tr><td>1</td><td><b>帧是通知，不是账本</b></td><td><code>run/settled</code> 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 <code>working</code>。停滞嫌疑<b>先对账</b>（回读会话账本 run-end 行补结局）再介入，否则会 cancel 一个已成功的任务</td></tr>
 <tr><td>2</td><td><b>写入面收窄</b></td><td>显式写只有四类：<code>register</code> / <code>observe</code> / <code>settle</code> / <code>cancel</code>；其余由帧与 interaction 自动结算</td></tr>
 <tr><td>3</td><td><b>宁可多开，不可错并</b></td><td>入站重投由配对表拦；判定重放的重复铸账不去重；续投遇未知 ticketId 按铸新</td></tr>
-<tr><td>4</td><td><b>结局口径</b></td><td><code>ok ⇔ finish = stop</code>；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列</td></tr>
+<tr><td>4</td><td><b>结局口径</b></td><td><code>ok ⇔ finish = completed</code>；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列（cr-1616 收束词全链同拼写）</td></tr>
 <tr><td>5</td><td><b>终态与保留</b></td><td>done 可续投开新轮；cancelled 不可续；已收束与 observed 按时间裁剪，裁掉的票不可续投</td></tr>
 </table>
 <p class="sm" style="margin-top:12px">五态由此结算：<code>working</code> 有在飞 · <code>recoverable</code> 本轮有 failed · <code>done</code> 本轮全 ok · <code>observed</code> 只登记 · <code>cancelled</code> 已撤回</p>

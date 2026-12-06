@@ -75,8 +75,8 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
           }
           await c.ledger.settleRun(uuid, [agentId], 'user', {
             role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + (options?.requestId ?? 'x'), uuid, run: runId,
-          }, runId, 'ok');
-          return { kind: 'run', result: { text: '整理完成', finish: 'stop' } };
+          }, runId, 'completed');
+          return { kind: 'run', result: { text: '整理完成', finish: 'completed' } };
         };
       });
     },
@@ -365,8 +365,8 @@ describe('archive 行（cr-1189 V3）', () => {
       // 通过 settleRun 落两个 run（带 run-end）——cr-1510 起 run-end 行 durable
       // 落盘即触发检测：第二个 run-end 让 run-count 命中，归档异步启动
       //（requestArchive 后台执行）；显式 requestArchive 同拍幂等直回
-      await h.ledger.settleRun('delta~delta', ['delta'], 'user', { role: 'agent', content: 'r1', agent_id: 'delta', requestId: 'sr-1', uuid: 'delta~delta', run: 'run-sr-1' }, 'run-sr-1', 'ok');
-      await h.ledger.settleRun('delta~delta', ['delta'], 'user', { role: 'agent', content: 'r2', agent_id: 'delta', requestId: 'sr-2', uuid: 'delta~delta', run: 'run-sr-2' }, 'run-sr-2', 'ok');
+      await h.ledger.settleRun('delta~delta', ['delta'], 'user', { role: 'agent', content: 'r1', agent_id: 'delta', requestId: 'sr-1', uuid: 'delta~delta', run: 'run-sr-1' }, 'run-sr-1', 'completed');
+      await h.ledger.settleRun('delta~delta', ['delta'], 'user', { role: 'agent', content: 'r2', agent_id: 'delta', requestId: 'sr-2', uuid: 'delta~delta', run: 'run-sr-2' }, 'run-sr-2', 'completed');
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
       for (let i = 0; i < 100 && !pendingOf().has('delta~delta'); i++) await new Promise((r) => setTimeout(r, 20)); // 等触发检测置位
       await h.archive.requestArchive('delta~delta');
@@ -529,7 +529,7 @@ describe('archive 行（cr-1189 V3）', () => {
       });
       await h.ledger.settleRun('user~eta', ['eta', 'user'], 'user', {
         role: 'agent', content: '好的，收到。你随时可以发起压缩归档。', agent_id: 'eta', requestId: 'reply-q1', uuid: 'user~eta', run: 'run-q1',
-      }, 'run-q1', 'ok');
+      }, 'run-q1', 'completed');
       await h.archive.requestArchive('user~eta');
       const dir = path.join(ROOT, 'agents', 'eta', 'sessions', 'user~eta');
       const after = readLedger(dir);
@@ -830,10 +830,10 @@ describe('archive 行（cr-1189 V3）', () => {
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
       const emit = (name: string, ...args: unknown[]) => (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit(name, ...args);
       // 旧钩子 after-run（agentLoop.run() 内 emit、早于 settleRun）：不触发
-      emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'stop' });
+      emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'completed' });
       // cr-1510 旧钩子 run-end 行落盘（settleRun 内 emit）：不再触发——彼时
       // driveRun 门未清（01a2346f 现场：归档信撞 busy 门排队 → 整理轮跑了无人收尾）
-      await h.ledger.settleRun('user~rho1510', ['rho1510'], 'user', { role: 'agent', content: '终稿', agent_id: 'rho1510', requestId: 'reply-1', uuid: 'user~rho1510', run: 'run-t-1' }, 'run-t-1', 'ok');
+      await h.ledger.settleRun('user~rho1510', ['rho1510'], 'user', { role: 'agent', content: '终稿', agent_id: 'rho1510', requestId: 'reply-1', uuid: 'user~rho1510', run: 'run-t-1' }, 'run-t-1', 'completed');
       await new Promise((r) => setTimeout(r, 100));
       expect(pendingOf().has('user~rho1510')).toBe(false);
       // 新钩子：门收口 → 触发检测 → 超阈 → pending 置位 → 直达整理轮 → 边界
@@ -871,7 +871,7 @@ describe('archive 行（cr-1189 V3）', () => {
         agentId: 'tau1527', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
         name: 'session_digest', runCodeSubcall: true, args: { text: digestText },
       }, { ok: true, output: { committed: true } });
-      await gen1.ledger.settleRun(uuid, ['tau1527'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'tau1527', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'ok');
+      await gen1.ledger.settleRun(uuid, ['tau1527'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'tau1527', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed');
     } finally {
       await gen1.dispose();
     }
@@ -922,7 +922,7 @@ describe('archive 行（cr-1189 V3）', () => {
       for (let i = 0; i < 100 && !pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 20));
       // 在途 run 在请求后收束（settle 晚于请求——现场形态）；旧判据「任一 run endTs ≥ requestedAt」
       // 下一轮即被骗过并落边界
-      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '在途 run 终稿', agent_id: 'sigma1510', requestId: 'reply-inflight', uuid, run: 'run-inflight' }, 'run-inflight', 'ok');
+      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '在途 run 终稿', agent_id: 'sigma1510', requestId: 'reply-inflight', uuid, run: 'run-inflight' }, 'run-inflight', 'completed');
       await new Promise((r) => setTimeout(r, 1200));
       const early = readLedger(path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid)).rows
         .find((r) => (r as { type?: string }).type === 'compaction');
@@ -932,7 +932,7 @@ describe('archive 行（cr-1189 V3）', () => {
       const runId = 'run-' + String(queued!.options.requestId);
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
       await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'sigma1510', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.options.meta as Record<string, unknown> });
-      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '整理完成', agent_id: 'sigma1510', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'ok');
+      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '整理完成', agent_id: 'sigma1510', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
       const dir = path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid);
       const after = readLedger(dir).rows;

@@ -41,7 +41,7 @@ async function boot(root: string) {
               yield { delta: '好' };
               yield {
                 delta: '',
-                finish: 'stop',
+                finish: 'completed',
                 usage: { prompt: 10, completion: 3, total: 13, cacheHit: 6, cacheMiss: 4 },
               };
             },
@@ -127,7 +127,7 @@ describe('ac-usage 双轨记账', () => {
       .split('\n')
       .map((l) => JSON.parse(l));
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatchObject({ agent: 'a', model: 'mock-1', finish: 'stop' });
+    expect(lines[0]).toMatchObject({ agent: 'a', model: 'mock-1', finish: 'completed' });
   });
 
   it('无 agent 的 run 记入 (anonymous) 桶', async () => {
@@ -296,7 +296,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(tl[1]).toMatchObject({ ts: 200, hit: 70, prompt: 51_000 });
     // 收束信到达（reportMeter 入正式账）→ pending 接管清理（不重复）
     ctx.usage.reportMeter({
-      agent: 'b', model: 'mock-1', finish: 'ok', conversationId: 'b~user',
+      agent: 'b', model: 'mock-1', finish: 'completed', conversationId: 'b~user',
       usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 2, cacheHit: 130, cacheMiss: 70 },
       stepCache: [{ ts: 100, hit: 60, miss: 40 }, { ts: 200, hit: 70, miss: 30 }],
     });
@@ -321,7 +321,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
         { text: '', toolCalls: [], toolResults: [], usage: { prompt: 100, completion: 1, cacheHit: 90, cacheMiss: 10 }, ts: ts1 },
         { text: '', toolCalls: [], toolResults: [], usage: { prompt: 110, completion: 1, cacheHit: 100, cacheMiss: 10 }, ts: ts2 },
       ],
-      text: '', finish: 'stop',
+      text: '', finish: 'completed',
       usage: { prompt: 210, completion: 2, promptAccumulated: 210, cacheHit: 190, cacheMiss: 20, steps: 2 },
     } as never);
     tl = ctx.usage.conversationTimeline('a~user');
@@ -336,7 +336,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(1);
     // 整理 run 收束（带标记）：不记账但清 pending
     ctx.emit('loop/after-run', { agent: 'a', model: 'mock-1', conversationId: 'a~user', sender: 'a', source: 'event', meta: { [ARCHIVE_REVIEW_META]: true }, messages: [] } as never, {
-      steps: [], text: '', finish: 'stop', usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
+      steps: [], text: '', finish: 'completed', usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
     } as never);
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
   });
@@ -346,7 +346,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     const { ctx } = await boot(root);
     ctx.emit('loop/after-step', 'a', { text: '', toolCalls: [], toolResults: [], usage: { prompt: 720_000, completion: 1, cacheHit: 700_000, cacheMiss: 20_000 }, ts: Date.now() } as never, { conversationId: 'a~user' } as never);
     ctx.emit('loop/after-run', { agent: 'a', model: 'mock-1', conversationId: 'a~user', sender: 'a', source: 'event', meta: { origin: 'archive' }, messages: [] } as never, {
-      steps: [], text: '总结已提交', finish: 'stop', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 },
+      steps: [], text: '总结已提交', finish: 'completed', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 },
     } as never);
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
     expect(ctx.usage.byConversation()['a~user']).toBeUndefined();
@@ -357,7 +357,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     // 手写旧形态流水：usage 带 cacheHit/miss、无 stepCache 键
     fs.mkdirSync(path.join(root, 'usage'), { recursive: true });
     fs.writeFileSync(path.join(root, 'usage', 'usage-2026-10-05.jsonl'), [
-      JSON.stringify({ timestamp: '2026-10-05T10:00:00.000Z', agent: 'a', model: 'm', finish: 'stop', usage: { prompt: 1000, completion: 5, promptAccumulated: 1000, cacheHit: 800, cacheMiss: 200, steps: 1 }, conversationId: 'a~user' }),
+      JSON.stringify({ timestamp: '2026-10-05T10:00:00.000Z', agent: 'a', model: 'm', finish: 'completed', usage: { prompt: 1000, completion: 5, promptAccumulated: 1000, cacheHit: 800, cacheMiss: 200, steps: 1 }, conversationId: 'a~user' }),
       '',
     ].join('\n'));
     const { ctx } = await boot(root);

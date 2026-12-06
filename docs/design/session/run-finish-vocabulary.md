@@ -1,0 +1,75 @@
+# run 收束词表（run-finish-vocabulary）
+
+> 性质：规约——run 级收束词 `finish` 的全链唯一词表与读写规则（循环结果 / 账本行 / 收束帧 / 任务账 / 前端同拼写）。
+> 状态：现行 · cr-1616 2026-12-06 成文（词表统一批 1：废止 `stop` · `ok` 别名与三处折叠点）
+> 读者：改 run 收束路径（循环、壳收束、账本、帧投影、任务账、前端收束态）的人；给新消费方加 `finish` 分支的人。
+
+## 一、词表
+
+`finish` 只陈述**循环为什么停下**，不评价任务成没成——任务成败是判定者读终稿后的判断，不是 run 的属性。
+
+| 词 | 事实 | 起跑 | 模型被调用 | 终稿是什么 |
+|---|---|---|---|---|
+| `completed` | 自然收束：模型给出不含工具调用的回答 | 是 | 是 | 终答 |
+| `max-steps` | 预算截断：步数达上限时模型仍在调工具 | 是 | 是 | 末步旁白，不是终答 |
+| `veto` | 起跑前拦截：before-run 否决 | 否 | 否 | 拦截说明 |
+| `error` | 循环异常 | 是 | 可能 | 错误文本 |
+| `interrupted` | 外部中止：停止信号（人停或停机） | 是 | 是 | 已完成的步 |
+
+没有 run-end 行 = 在飞或孤儿，不是第六个词。
+
+## 二、规则
+
+| # | 规则 | 落点 |
+|---|---|---|
+| 1 | **一个事实一个词**：五处同拼写；`stop`、`ok` 两个旧别名废止 | 类型单源 `ac-ledger-core` `RunFinish`；`ac-agent-loop` `LoopFinish` 与 `ac-wire-format` / `ac-ticket-core` 的字面量受依赖方向限制并存，由对拍用例锁同集 |
+| 2 | **合并只发生在消费端**：事实链上不并词——账本是持久事实，落账前折叠即永久丢失 | 壳收束 `ac-shell-conversation/src/service.ts` 原样透传；账本写面与帧投影不再改写 |
+| 3 | **读侧不猜**：盘面词缺席 / 词外表落 `error`（不可当完成），不再归 `completed` | `runFinishOf`（ledger-core）、`finishOf`（wire-format）、`runFinishWordOf`（inbound-row） |
+| 4 | **写侧校验枚举**，词外拒写 fail-loud | `LedgerWriter.settle` / `runEnd`；票面结算（词外不落盘——落了即坏文件） |
+| 5 | **`finish` 专指 run 级**；模型单步为何停是另一个事实（`LoopStepRecord.finish`，改名 `stopReason` 归统一批 4） | — |
+
+对拍用例：`packages/ac-host-rows/tests/run-finish-vocabulary.test.ts`（账本 ≡ 收束帧 ≡ 循环结果）、`packages/ac-inbound-row/tests/ticket-ledger.test.ts`（票面 ≡ 账本）。
+
+## 三、派生判断
+
+派生词不另立词表，是 `finish` 的函数：
+
+| 派生 | 规则 | 落点 |
+|---|---|---|
+| 自然收束 | `finish === 'completed'`——唯一判据；终稿当回答、前端成功态、后台唤回都取它 | 前端 `feed-core.ts` `run/settled` 分支；`ac-goal` / `ac-bench` |
+| 派活结局 `outcome` | `completed` → `ok`；其余四词与未经 run 的结算（投递失败 / 配对超时 / 通道停用）→ `failed`；人撤回 → `cancelled` | `ac-ticket-core` `outcomeOf`（[superagent-architecture.md](../platform/superagent-architecture.md) §4.2 #4） |
+| 未闭合步的工具调用 | 非 `completed` 收束下，没有结果的工具调用一律记失败（未开始 / 结果未知） | 账本读侧 `fold-core.ts` / `session-chain.ts` |
+| 用户可见失败文案 | 非 `completed` 且无正文时给可读文案（含 `max-steps`） | `ac-inbound-row` `failureNoticeOf` |
+
+## 四、与代码的映射点
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 循环结果 | `packages/ac-agent-loop/src/contract.ts` `LoopFinish` | 产生五词 |
+| 壳收束 | `packages/ac-shell-conversation/src/service.ts`（`agentLoop.run` 之后） | 原样入账；`recentSettled` 同词 |
+| 账本写面 | `packages/ac-ledger/src/writer.ts` `settle` / `runEnd` | 枚举校验后落 run-end 行 |
+| 账本读面 | `packages/ac-ledger-core/src/events-core.ts` `RunFinish` / `runFinishOf` | 类型与词集单源；v1 `journal-settled` 的 `ok` 只在 v1→v2 归一处映射 |
+| 收束帧 | `packages/ac-wire-format/src/ledger-projection.ts` `finishOf` | run-end 行 → `run/settled` 帧原样 |
+| 任务账 | `packages/ac-ticket-core/src/index.ts` `outcomeOf`；`packages/ac-inbound-row/src/service.ts` `runFinishWordOf` | 帧 / 账本行词 → 结局 |
+| 前端 | `packages/ac-client-ui-conversation/client/feed-core.ts` `run/settled` 分支 | 五词分支；终稿对 `completed` / `max-steps` / `veto` 照显示 |
+| 宿主对账 | `apps/host/boot.ts` poller `run-settled` | 壳 `recentSettled` 的词原样入帧 |
+
+## 五、存量与迁移
+
+| 面 | 存量形态（2026-12-06 本机盘点） | 处置 |
+|---|---|---|
+| 账本 run-end 行 | 11319 行全是 `completed` / `error` / `interrupted`（活账本 6187 + 归档段 5132） | 零改写；批 2 出校验扫 |
+| v1 `journal-settled` 行 | `ok`，只存在于 `.migrated` 遗留文件 | 不迁；读入层 v1→v2 归一处映射 |
+| 票面 `meta/inbound-tickets.json` | 派活 `finish: 'stop'` | 一次性迁移为 `completed`（新码枚举校验下 `stop` 即坏文件） |
+| 被并掉的 `max-steps` / `veto` | 落盘即成 `completed`，无从恢复 | 本机无 Agent 配步数预算，实际不存在 |
+
+## 六、不在本词表内
+
+| 词汇 | 归属 |
+|---|---|
+| 模型单步的 `finish`（`stop` / `length` / `tool_calls`…）与流 `end` 帧的 `ok` | 步级事实，统一批 4 改名 `stopReason` |
+| 配对条目状态 `completed`（意为「被合并」） | 消息账状态机，建议改 `merged` |
+| harness 网关的 `stop` / `timeout` / `aborted` | 外部 CLI 回合的词，另一族 |
+| usage 审计行的 `finish` | 透传字段，无读方分支 |
+
+> 变更登记：cr-1616 2026-12-06 成文。

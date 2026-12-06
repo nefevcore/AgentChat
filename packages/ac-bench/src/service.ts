@@ -191,7 +191,7 @@ export class BenchService extends Service {
     }
 
     const verdict = compareCalls(benchCase.expected, actual);
-    const cleanFinish = finish === 'stop' && !error;
+    const cleanFinish = finish === 'completed' && !error;
     return {
       id: benchCase.id,
       ...(benchCase.category ? { category: benchCase.category } : {}),

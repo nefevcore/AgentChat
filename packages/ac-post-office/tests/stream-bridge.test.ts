@@ -105,7 +105,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(settled).toHaveLength(1);
     expect(settled[0].data.args).toEqual([{
       agent: 'alpha', conversationId: 'u~alpha', run: 'run-r1', seq: undefined,
-      finish: 'stop', text: '终稿全文', runMs: 4200, ts: 1,
+      finish: 'completed', text: '终稿全文', runMs: 4200, ts: 1,
     }]);
   });
 

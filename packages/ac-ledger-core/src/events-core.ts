@@ -29,8 +29,27 @@ function msOf(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** run 终态（run-end.finish；v1 settled.finish ok → completed） */
-export type RunFinish = 'completed' | 'interrupted' | 'error';
+/**
+ * run 收束词（run-end.finish；cr-1616 全链单源——循环结果 / 收束帧 / 任务账同拼写，
+ * 契约见 docs/design/session/run-finish-vocabulary.md）。只陈述循环为何停下；v1
+ * journal-settled.finish 的 ok 只在 v1→v2 归一处（下方 domainFactsOf）映射。
+ */
+export type RunFinish = 'completed' | 'max-steps' | 'veto' | 'error' | 'interrupted';
+
+export const RUN_FINISH_WORDS: ReadonlySet<string> = new Set<RunFinish>(['completed', 'max-steps', 'veto', 'error', 'interrupted']);
+
+/** 收束词判别（写面枚举校验用） */
+export function isRunFinish(v: unknown): v is RunFinish {
+  return typeof v === 'string' && RUN_FINISH_WORDS.has(v);
+}
+
+/**
+ * 盘面收束词归一：词表内原样；缺席 / 词外表落 error——读侧不把未知猜成成功
+ *（此前词外一律归 completed，max-steps 一类新词会被读成自然收束）。
+ */
+export function runFinishOf(v: unknown): RunFinish {
+  return isRunFinish(v) ? v : 'error';
+}
 
 /** 发言行（终稿 / 入站 / 通知——v2 type='message'；v1 role 判别行同构） */
 export interface SpeechEvent {
@@ -258,7 +277,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: row.finish === 'interrupted' || row.finish === 'error' ? row.finish : 'completed', ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

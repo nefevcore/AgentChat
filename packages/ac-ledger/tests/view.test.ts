@@ -138,7 +138,7 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', uuid: conv });
     await w.deliver({ role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', uuid: conv });
-    await w.settle({ role: 'agent', content: '一并回答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'ok', undefined, undefined, 'viewer', ['q1', 'q2']);
+    await w.settle({ role: 'agent', content: '一并回答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed', undefined, undefined, 'viewer', ['q1', 'q2']);
     const out = assembleSessionView(ROOT, conv);
     const final = out.find((r) => r.role === 'assistant' && r.content === '一并回答')!;
     expect(final.mergedCount).toBe(2);
@@ -151,7 +151,7 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
     const conv = 'merge-1';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv });
-    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'ok', undefined, undefined, 'viewer', ['q1']);
+    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed', undefined, undefined, 'viewer', ['q1']);
     const out = assembleSessionView(ROOT, conv);
     expect(out.find((r) => r.role === 'assistant' && r.content === '答')!.mergedCount).toBeUndefined();
     const raw = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8');
@@ -211,7 +211,7 @@ describe('cr-1588 送达时刻排序（排队信展示序 = 落账序）', () =>
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     // 常规落账（缺省）：不落 deliveredAt——否则迁移/物化等事后补写会整体排到末尾
     await w.deliver({ role: 'agent', content: '常规问', agent_id: 'user', requestId: 'q1', uuid: conv });
-    await w.settle({ role: 'agent', content: '常规答', agent_id: 'alpha', requestId: 'r1', uuid: conv, run: 'run-q1' }, 'run-q1', 'ok');
+    await w.settle({ role: 'agent', content: '常规答', agent_id: 'alpha', requestId: 'r1', uuid: conv, run: 'run-q1' }, 'run-q1', 'completed');
     // 消费点补落（显式——deliverQueuedRow 的形态）：保留声明值
     await w.deliver({ role: 'agent', content: '排队问', agent_id: 'user', requestId: 'q2', uuid: conv, timestamp: Date.parse('2026-12-04T10:00:00.000Z'), deliveredAt: 1796400000000 });
     const rows = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', conv), 'messages.jsonl'), 'utf-8')

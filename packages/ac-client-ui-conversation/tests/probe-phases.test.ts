@@ -54,7 +54,7 @@ describe('agentic run 全相位状态序列（cr-744 回归）', () => {
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1', stepId: 'r1:1' } }, { delta: '回复' }]);
     seq.push(st(feed)); // replying（流式输出正确显示回复中）
     feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 1, stepId: 'r1:1', seq: 11, rows: [{ type: 'step/content', text: '回复内容', timestamp: 2 }] }]);
-    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'stop', text: '回复内容' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'completed', text: '回复内容' }]);
     seq.push(st(feed)); // hidden（收束）
     expect(seq).toEqual([
       'waking', 'calling', 'calling', 'thinking', 'thinking',

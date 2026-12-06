@@ -776,6 +776,47 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       await dispose(ok.fibers);
     }
   }, 30_000);
+
+  // cr-1616：收束词原样入账。此前壳收束把循环结果并成三词（非 error / interrupted 即 ok），
+  // max-steps / veto 落盘即 completed——下游（任务账）把步数耗尽的派活读成自然收束。
+  it('收束词原样入账（cr-1616）：max-steps / veto 的 run-end 行不并成 completed', async () => {
+    // max-steps：步数预算 1 × 模型每步都要工具 → 循环判预算截断（工具不执行）
+    seedAgent('alpha', { maxSteps: 1, model: 'mock-tc-1' });
+    const a = await bootTree('alpha');
+    try {
+      const llm = a.ctx.get('llm', false) as unknown as {
+        register(name: string, factory: () => { stream(): AsyncGenerator<Record<string, unknown>> }, opts: { models: string[] }): void;
+      };
+      llm.register('mock-tc', () => ({
+        stream: async function* () {
+          yield { delta: '', toolCalls: [{ index: 0, id: 'c1', name: 'math' }] };
+          yield { delta: '', toolCalls: [{ index: 0, argumentsDelta: JSON.stringify({ expression: '1+1' }) }] };
+          yield { delta: '', finish: 'tool_calls' };
+        },
+      }), { models: ['mock-tc-1'] });
+      await a.conv.receiveEnvelope(msg(UUID, 'f3', '预算截断一问'), { fresh: true });
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f3', finish: 'max-steps' }));
+      expect(a.conv.runState().recentSettled.map((s) => [s.runId, s.finish])).toContainEqual(['run-f3', 'max-steps']);
+    } finally {
+      await dispose(a.fibers);
+    }
+
+    // veto：before-run 拦截器不调 next——模型未被调用，循环结果即拦截器给的 finish=veto
+    seedAgent('alpha');
+    const b = await bootTree('alpha');
+    try {
+      b.ctx.on('loop/before-run', () => Promise.resolve({
+        steps: [], text: '[被策略拦截]', finish: 'veto',
+        usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
+      }));
+      await b.conv.receiveEnvelope(msg(UUID, 'f4', '被拦截一问'), { fresh: true });
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f4', finish: 'veto' }));
+    } finally {
+      await dispose(b.fibers);
+    }
+  }, 30_000);
 });
 
 describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () => {
@@ -978,8 +1019,8 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       expect(conv.isBusy()).toBe(false);
       // cr-748 收束尾巴：两会话的 run 各入 recentSettled（runId 归属正确）
       const tail = conv.runState().recentSettled.map((s) => [s.conversationId, s.runId, s.finish]);
-      expect(tail).toContainEqual(['conv-a', 'run-a1', 'ok']);
-      expect(tail).toContainEqual(['conv-b', 'run-b1', 'ok']);
+      expect(tail).toContainEqual(['conv-a', 'run-a1', 'completed']);
+      expect(tail).toContainEqual(['conv-b', 'run-b1', 'completed']);
       // 活跃集已空——尾巴与会话桶独立（收束后仍可读）
       expect(conv.runState().busy).toBe(false);
       // 两会话账本各自闭环
@@ -1706,7 +1747,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     try {
       // deliver 是本服务公开方言叶（真 run 面另测）——此处只验信封构造
       const spy = vi.spyOn(conv2 as unknown as { deliver: (...a: unknown[]) => Promise<unknown> }, 'deliver')
-        .mockResolvedValue({ kind: 'run', result: { steps: [], text: '', finish: 'stop', usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 } } });
+        .mockResolvedValue({ kind: 'run', result: { steps: [], text: '', finish: 'completed', usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 } } });
       expect(await conv2.replayAnsweredInteractions()).toBe(1);
       expect(spy).toHaveBeenCalledTimes(1);
       const opts = spy.mock.calls[0]![2] as { sender: string; replyTo?: string; requestId: string };

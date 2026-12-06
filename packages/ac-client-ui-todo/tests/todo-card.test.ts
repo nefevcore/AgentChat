@@ -120,7 +120,7 @@ describe('todoRefreshTrigger（dock 刷新帧判定——cr-976 B 案帧族，cr
   });
 
   it('run/settled：同桶收束兜底 → 触发', () => {
-    expect(todoRefreshTrigger('run/settled', [{ conversationId: CONV, finish: 'stop' }], CONV)).toBe(true);
+    expect(todoRefreshTrigger('run/settled', [{ conversationId: CONV, finish: 'completed' }], CONV)).toBe(true);
     expect(todoRefreshTrigger('run/settled', [{ conversationId: 'b2~user' }], CONV)).toBe(false);
   });
 

@@ -46,7 +46,7 @@ async function cliTurn(
     const reply = '[' + agentId + ' 回复 ' + envelope.content + ']';
     await writer.settle(
       { role: 'agent', content: reply, agent_id: agentId, uuid, run: runId },
-      runId, 'ok',
+      runId, 'completed',
     );
     machine.runSettled();
     return reply;

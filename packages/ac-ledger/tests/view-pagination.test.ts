@@ -107,7 +107,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
       { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc-1', result: { ok: true, output: 'ok' }, timestamp: 3 },
       { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: FINAL, timestamp: 4 },
     ]);
-    await w.settle({ role: 'agent', content: FINAL, agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
+    await w.settle({ role: 'agent', content: FINAL, agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'completed');
     const sum = assembleSessionView(ROOT, conv, { steps: 'summary' }).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!;
     expect(sum.stepsSummary).toBe(true);
     expect(sum.steps![0]!.content).toHaveLength(STEP_SUMMARY.contentChars); // 非末步照截
@@ -145,7 +145,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:00.000Z') });
     await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, stepId: 'run-1:0', text: LONG, timestamp: 1 }, { type: 'step/content', run: 'run-1', step: 0, text: '答', timestamp: 2 }]);
-    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
+    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'completed');
     const full = assembleSessionView(ROOT, conv);
     const sum = assembleSessionView(ROOT, conv, { steps: 'summary' });
     const fullStepped = full.find((r) => Array.isArray(r.steps))!;
@@ -160,7 +160,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     const conv = 'sum-2';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.appendEvents([{ type: 'step/reasoning', run: 'run-1', step: 0, text: LONG, timestamp: 1 }, { type: 'step/content', run: 'run-1', step: 0, text: '答', timestamp: 2 }]);
-    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'ok');
+    await w.settle({ role: 'agent', content: '答', agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'completed');
     const fromView = assembleSessionView(ROOT, conv).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!.steps!;
     const lazy = runStepsOf(ROOT, conv, 'run-1');
     expect(lazy).toEqual(fromView);

@@ -111,7 +111,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     feed.ingestFrame('llm/delta', [{ meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'run-k', stepId: 'run-k:0' } }, { delta: '旧式' }]);
     feed.ingestFrame('llm/delta', [{ meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' } }, { delta: '流' }]);
     feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'run-k', rows: [{ type: 'step/content', text: '旧式流', timestamp: 1 }] }]);
-    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-k', finish: 'stop', text: '旧式流' }]);
+    feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-k', finish: 'completed', text: '旧式流' }]);
     const raw = feed.getRaw(DIALOG);
     const asst = raw.find((m: any) => m.role === 'agent' && m.content === '旧式流');
     expect(asst).toBeTruthy();

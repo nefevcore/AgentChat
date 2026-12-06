@@ -69,7 +69,7 @@ describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () =>
   const rows = [
     { type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 't1', name: 'x', arguments: '{}', timestamp: 1000, seq: 1, usage: { prompt: 3, completion: 5, total: 8 }, elapsedMs: 120 },
     { type: 'step/reasoning', run: 'r1', step: 1, text: '想', timestamp: 1100, seq: 2, usage: { prompt: 10, completion: 2, total: 12 } },
-    { type: 'run-end', run: 'r1', finish: 'ok', usage: { prompt: 10, completion: 7, total: 12, steps: 2 }, timestamp: 1200, seq: 3 },
+    { type: 'run-end', run: 'r1', finish: 'completed', usage: { prompt: 10, completion: 7, total: 12, steps: 2 }, timestamp: 1200, seq: 3 },
   ] as unknown as LedgerRow[];
 
   it('tool-call 行携带的计量进 meters（此前后者只认 reasoning/content → 整步丢失）', () => {

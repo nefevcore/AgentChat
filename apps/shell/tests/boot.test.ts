@@ -121,14 +121,14 @@ describe('run 节拍壳侧直写（cr-740 → cr-1127/cr-1129 批4：TSV 信号�
       boot.ctx.emit('loop/after-run', {
         runId: 'r1', conversationId: 'conv-1', source: 'user', model: 'mock', messages: [],
       }, {
-        finish: 'stop', text: '', steps: [],
+        finish: 'completed', text: '', steps: [],
         usage: { prompt: 10, completion: 5, promptAccumulated: 10, steps: 2, elapsedMs: 1200 },
       });
       const log = fs.readFileSync(path.join(ROOT, '.runtime', 'logs', 'runbeat-rb1.log'), 'utf-8');
       const rows = log.trim().split('\n');
       expect(rows).toHaveLength(2);
       expect(rows[0]).toMatch(/ run\.started\tr1\tconv-1\tuser\tmock$/);
-      expect(rows[1]).toMatch(/ run\.settled\tr1\tconv-1\tstop\t2\t10\t1200$/);
+      expect(rows[1]).toMatch(/ run\.settled\tr1\tconv-1\tcompleted\t2\t10\t1200$/);
     } finally {
       await boot.close();
     }

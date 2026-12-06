@@ -15,6 +15,7 @@ import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
 import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
+import type { RunFinish } from 'ac-ledger-core';
 import { readDomainFacts, type RunFactsV2 } from './events-v2.ts';
 import { readAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { normalizeAttachments, type LedgerRow, type LedgerDeliverRow, type LedgerAttachment, type JournalInject, type RunUsage } from './records.ts';
@@ -511,7 +512,7 @@ export class LedgerService extends Service {
    *（cr-538——meter 取 after-run 缓存，消费即清）。cr-807：error 收束补落
    * 错误行——错误文案只在瞬态帧（run-settled.message → 前端红条），刷新/
    * 错过帧即蒸发，落盘行补齐两路径。 */
-  async settleRun(uuid: string, participants: string[], kind: string, row: LedgerDeliverRow, runId: string, finish: 'ok' | 'interrupted' | 'error', errorMessage?: string, origin?: string, inboundRequestIds?: string[]): Promise<void> {
+  async settleRun(uuid: string, participants: string[], kind: string, row: LedgerDeliverRow, runId: string, finish: RunFinish, errorMessage?: string, origin?: string, inboundRequestIds?: string[]): Promise<void> {
     const meter = this.runMeters.get(runId);
     this.runMeters.delete(runId);
     await this.writerFor(uuid, participants, kind).settle(row, runId, finish, meter, errorMessage, origin, inboundRequestIds);
@@ -808,7 +809,7 @@ export class LedgerService extends Service {
 
   /** 机制 run 收束（cr-1189 V3 退役标记：整理轮改普通 run 语义后无生产
    *  消费方——保留薄壳供恢复面收口等残余形态，不再新增调用） */
-  async settleMechanismFor(uuid: string, runId: string, finish: 'ok' | 'interrupted' | 'error'): Promise<void> {
+  async settleMechanismFor(uuid: string, runId: string, finish: RunFinish): Promise<void> {
     await this.writerFor(uuid, [this.agentId], 'user').settleMechanism(runId, finish);
   }
 

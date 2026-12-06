@@ -125,7 +125,7 @@ describe('ask_questions 收束-唤醒全链路', () => {
       messages: [{ role: 'user', content: '帮我选' }],
     });
     // run 正常收束：ask 步 + 收尾步两步即止——不存在「挂起中」的 run
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(2);
     expect(result.text).toBe('等你回复');
     const open = ctx.durableInteraction.listOpen({ key: 'conv1' })[0];
@@ -180,7 +180,7 @@ describe('ask_questions 收束-唤醒全链路', () => {
     ctx.durableInteraction.reply(open.id, { answers: ['A'] });
     const result = await running;
     // 同 run 收束（无回投）：终文本来自答案注入后的续走步
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(3);
     expect(result.text).toBe('收到答案，继续');
     expect(deliveries).toHaveLength(0);
@@ -227,7 +227,7 @@ describe('ask_questions 收束-唤醒全链路', () => {
     const s2: Script = { calls: [], chunks: () => textChunks('等你回复') };
     const { ctx } = await boot([s1, s2]);
     const result = await ctx.agentLoop.run({ model: 'mock-1', agent: 'bot', conversationId: 'conv-nosess', messages: [{ role: 'user', content: '选' }] });
-    expect(result.finish).toBe('stop');
+    expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(2);
     expect(ctx.durableInteraction.listOpen({ key: 'conv-nosess' })[0]).toBeTruthy();
   });

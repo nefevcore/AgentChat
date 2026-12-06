@@ -65,7 +65,7 @@ describe('useGoalTracking（cr-976 B 案帧族刷新——cr-1143）', () => {
     const t = await mountTracking('a1', CONV, goalSnapshot);
     await new Promise((r) => setTimeout(r, 10));
     t.calls.length = 0;
-    t.emit('run/settled', [{ conversationId: CONV, finish: 'stop' }]);
+    t.emit('run/settled', [{ conversationId: CONV, finish: 'completed' }]);
     await new Promise((r) => setTimeout(r, 10));
     expect(t.calls.filter((c) => c.method === 'goal/get')).toHaveLength(1);
   });

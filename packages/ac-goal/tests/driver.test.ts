@@ -66,7 +66,7 @@ afterEach(async () => {
 /** 模拟一次 run 收束（loop/after-run emit——驱动面唯一入口） */
 function runSettles(
   ctx: Context,
-  finish: 'stop' | 'max-steps' | 'error' | 'interrupted' = 'stop',
+  finish: 'completed' | 'max-steps' | 'error' | 'interrupted' = 'completed',
   meta?: Record<string, unknown>,
 ) {
   ctx.emit('loop/after-run',
@@ -101,7 +101,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     const { ctx } = await boot();
     const goal = ctx.goals.create('a', 'user~a', '完成目标');
     expect(goal.roundsDone ?? 0).toBe(0);
-    runSettles(ctx, 'stop', { 'goal-round': 1 });
+    runSettles(ctx, 'completed', { 'goal-round': 1 });
     await new Promise((r) => setTimeout(r, 20));
     // 轮次记账 +1（壳侧 meta 贯通后 LoopRunRequest.meta 到达此处）
     expect(ctx.goals.currentOf('a', 'user~a')!.roundsDone).toBe(1);
@@ -173,7 +173,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
   it('轮次上限 → 自动暂停（回归：maxRounds 达到不投轮）', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标', undefined, 1);
-    runSettles(ctx, 'stop', { 'goal-round': 1 });
+    runSettles(ctx, 'completed', { 'goal-round': 1 });
     await new Promise((r) => setTimeout(r, 20));
     expect(delivered).toHaveLength(0);
     expect(ctx.goals.currentOf('a', 'user~a')!.status).toBe('paused');

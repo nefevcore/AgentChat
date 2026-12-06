@@ -1,7 +1,7 @@
 # Super-agent 架构（superagent-architecture）
 
 > 性质：域深设计——super-agent 的结构、不变量与边界：以判定会话（前台，reception）为中枢、reception 持有任务账的事件驱动多 Agent 架构。本文只写决策与理由；实现细节在 [superagent-tickets-plan.md](superagent-tickets-plan.md)，通道机制在 [inbound-channel-plan.md](inbound-channel-plan.md)。
-> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）。
+> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）· cr-1616 2026-12-06 结局口径改词 `completed`（§4.2 #4——run 收束词表统一）。
 > 读者：动判定会话 / 任务账 / 配对表 / 事件接入的人；评估「系统里哪些路径受结构化分派保护」的人。
 
 ## 〇、一句话
@@ -133,7 +133,7 @@ Ticket
 | 1 | **帧是通知，不是账本** | `run/settled` 无重放，宿主重启窗口内收束的 run 帧会丢，账停在 `working`。相位嫌疑**先对账**（回读会话账本 run-end 行补结局）再介入，否则会对一个已成功的任务投看护信（cr-1612 起介入不再 cancel） |
 | 2 | **写入面收窄** | 显式写只有四类：register（dispatch 行内）、observe（inferred，无 run 的事实）、settle（投递失败 / 通道停用）、cancel（面板）；其余由帧与 interaction 自动结算——cr-1612 起看护不写账（三级只通知） |
 | 3 | **宁可多开，不可错并** | 入站重投由配对表拦；判定重放的重复铸账不去重；续投遇到未知 ticketId（已裁剪 / 编造）按铸新 |
-| 4 | **结局口径** | `ok ⇔ finish = stop`；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列 |
+| 4 | **结局口径** | `ok ⇔ finish = completed`；max-steps / veto / error / interrupted 记 failed；cancelled 是人撤回，与 failed 分列。收束词全链同拼写、事实链上不并词（cr-1616，词表见 [run-finish-vocabulary.md](../session/run-finish-vocabulary.md)） |
 | 5 | **终态与保留** | done 可续投开新轮；cancelled 不可续；已收束与 observed 按 endedAt / createdAt 裁剪，裁掉的票不可续投 |
 
 ### 4.3 看护
@@ -170,4 +170,4 @@ Ticket
 
 概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）；原型 Ticket 自带 Engine / 事务 / SQLite 并独立成域，本档只取一张账。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`；各版裁决的来龙去脉见 `cr/logs/cr-1582` / `cr-1584` / `cr-1592`。
 
-> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）。
+> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）；cr-1616 结局口径改词 completed（§4.2 #4——run 收束词表统一）。

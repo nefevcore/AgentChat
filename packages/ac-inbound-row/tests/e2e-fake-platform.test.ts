@@ -125,7 +125,7 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
 
       // 模拟 run 收束 → 真适配器应把终稿发回假平台 REST
       ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: rec.conversationId, run: 'run-e2e', meta: { inboundRequestId: 'qqb-plat-msg-1' } }] } } });
-      ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: rec.conversationId, run: 'run-e2e', text: '**今天晴**，25°C', finish: 'stop' }] } } });
+      ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: rec.conversationId, run: 'run-e2e', text: '**今天晴**，25°C', finish: 'completed' }] } } });
       await waitFor(() => restSends.length > 0);
       const sent = restSends[0]!;
       expect(sent.openid).toBe('u-e2e');
@@ -185,17 +185,17 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
       expect(svc.pairingOf(out.requestId)?.ticketId).toBe(out.ticketId);
       // worker 收束：绑 run → 记 outcome；缺省 always → 结束通知投判定会话，带任务账行
       ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'loop/run-started', data: { args: [{ conversationId: out.conversationId, run: 'run-w', meta: { inboundRequestId: out.requestId, ticketId: out.ticketId } }] } } });
-      ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ conversationId: out.conversationId, run: 'run-w', text: '周报好了', finish: 'stop' }] } } });
+      ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ conversationId: out.conversationId, run: 'run-w', text: '周报好了', finish: 'completed' }] } } });
       await waitFor(() => dispatched.length > 2);
       expect(dispatched[2]!.text).toContain('【结束通知】');
-      expect(dispatched[2]!.text).toContain('任务账：票 ' + out.ticketId + ' · 本派活 ok（stop） → 票面 done（第 1 轮）');
+      expect(dispatched[2]!.text).toContain('任务账：票 ' + out.ticketId + ' · 本派活 ok（completed） → 票面 done（第 1 轮）');
       expect(dispatched[2]!.uuid).toBe(svc.status()[0]!.receptionConversationId);
       const tickets = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'inbound-tickets.json'), 'utf8')) as Array<{
         ticketId: string; status: string; decision: string; dispatches: Array<{ requestId: string; runId?: string; outcome?: string; finish?: string }>;
       }>;
       expect(tickets).toHaveLength(1);
       expect(tickets[0]).toMatchObject({ ticketId: out.ticketId, status: 'done', decision: '缺陷周报' });
-      expect(tickets[0]!.dispatches[0]).toMatchObject({ requestId: out.requestId, runId: 'run-w', outcome: 'ok', finish: 'stop' });
+      expect(tickets[0]!.dispatches[0]).toMatchObject({ requestId: out.requestId, runId: 'run-w', outcome: 'ok', finish: 'completed' });
     } finally { await f2.dispose(); await f1.dispose(); }
   }, 30_000);
 });

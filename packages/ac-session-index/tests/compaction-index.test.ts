@@ -55,7 +55,7 @@ describe('cr-1160 压缩 V2 索引面（generation/est_tokens/compactions）', (
   it('单事件入 compactions 表 + 单事件行不进 records 聚合 + 活跃代合计', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '第一问', agent_id: 'user', requestId: 'q1', uuid });
-    await w.settle({ role: 'agent', content: '第一答', agent_id: 'alpha', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'ok');
+    await w.settle({ role: 'agent', content: '第一答', agent_id: 'alpha', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'completed');
     const dir = sessionDir(ROOT, 'alpha', uuid);
     const rows = fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf-8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>);
     const boundary = Number((rows.find((r) => r.content === '第一答') ?? {}).seq ?? 0);
@@ -86,12 +86,12 @@ describe('cr-1160 压缩 V2 索引面（generation/est_tokens/compactions）', (
   it('多轮压缩：代推进 + 旧代不计活跃合计', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'beta', uuid), { participants: ['beta', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问一', agent_id: 'user', requestId: 'q1', uuid });
-    await w.settle({ role: 'agent', content: '答一', agent_id: 'beta', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'ok');
+    await w.settle({ role: 'agent', content: '答一', agent_id: 'beta', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'completed');
     const dir = sessionDir(ROOT, 'beta', uuid);
     const seqOf = (c: string) => Number((fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf-8').split('\n').map((l) => { try { return JSON.parse(l) as Record<string, unknown>; } catch { return {}; } }).find((r) => r.content === c) ?? {}).seq ?? 0);
     await w.compaction('cmp-1', { summary: '此前，一。', shadowedSeq: seqOf('答一') });
     await w.deliver({ role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', uuid });
-    await w.settle({ role: 'agent', content: '答二', agent_id: 'beta', requestId: 'a2', uuid, run: 'run-2' } as never, 'run-2', 'ok');
+    await w.settle({ role: 'agent', content: '答二', agent_id: 'beta', requestId: 'a2', uuid, run: 'run-2' } as never, 'run-2', 'completed');
     await w.compaction('cmp-2', { summary: '此前，二。', shadowedSeq: seqOf('答二') });
     await w.deliver({ role: 'agent', content: '问三', agent_id: 'user', requestId: 'q3', uuid });
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
@@ -124,7 +124,7 @@ describe('cr-1160 est_tokens 口径同源（subcall 不计）', () => {
       { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1#1', subcall: true, name: 'read', arguments: '{}', result: { ok: true, output: bigResult }, timestamp: Date.now() },
     ]);
     await w.runEnd('run-1', 'completed');
-    await w.settle({ role: 'agent', content: '结果如上', agent_id: 'gamma', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'ok');
+    await w.settle({ role: 'agent', content: '结果如上', agent_id: 'gamma', requestId: 'a1', uuid, run: 'run-1' } as never, 'run-1', 'completed');
     const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
     try {
       const active = idx.activeContextTokens(ROOT, uuid);

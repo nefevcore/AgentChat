@@ -3,7 +3,7 @@
 // 发口（cr-291 移动端后台唤回）
 //
 // 触发面：Agent 私信到达（showInbound）、独立会话/直答 run 收束
-//（loop/after-run finish='stop'）——用户不在看时（页面后台或非当前
+//（收束词 completed）——用户不在看时（页面后台或非当前
 // 会话）经系统通知唤回。双通道：
 //   · Web Notification API（桌面浏览器/已授权壳）直弹；
 //   · 安卓壳桥队列（window.__agentchatNotifyQueue + dirty 置位）：壳内

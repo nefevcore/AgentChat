@@ -28,7 +28,7 @@ import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（c
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化
-import type { FrozenPromptSection, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
+import type { FrozenPromptSection, LoopFinish, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
 
 /** approval 合法值（cr-1393——与 ac-conv-settings 契约 approval 键同词表） */
 const APPROVAL_VALUES: ReadonlySet<string> = new Set(['allow-sandbox', 'allow-full', 'ask', 'deny', 'allow']);
@@ -307,7 +307,7 @@ export class ConversationService extends Service {
    * 轮询对拍「活跃集消失但从未见 settled 帧」的短命 run；纯内存，容量 8，
    * 旧条目随新收束挤出（活壳视角的对齐面，非持久面——壳死即蒸发，崩溃
    * 兜底归孤儿收口/inbox 恢复既有链） */
-  private readonly recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: 'ok' | 'interrupted' | 'error' }> = [];
+  private readonly recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: LoopFinish }> = [];
   /** 跨壳发信面（惰性连接邮局） */
   private outbound: { send(env: AnyEnvelope): Promise<unknown>; close(): void } | null = null;
   /** 本代服务创建时刻（reconcileUndelivered 行龄门——只收上代死信，cr-666） */
@@ -913,7 +913,7 @@ export class ConversationService extends Service {
       result: {
         steps: [],
         text: last?.role === 'assistant' ? last.content : '',
-        finish: 'stop',
+        finish: 'completed',
         usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
       },
     };
@@ -1204,7 +1204,9 @@ export class ConversationService extends Service {
           signal: abort.signal,
         });
         // settle（终稿 + journal-settled；error 文本如实入账）
-        const finish = result.finish === 'error' ? 'error' : result.finish === 'interrupted' ? 'interrupted' : 'ok';
+        // 收束词原样入账（cr-1616）：run 为何停下是事实，任务成没成由判定者读终稿判断——
+        // 此前在此并成三词，max-steps / veto 落盘即成 completed、无从分辨
+        const finish = result.finish;
         if (finish === 'error') process.stderr.write('[conversation] run 以 error 收束（' + runId + '）：' + (result.error ?? '无错误文本') + '\n');
         // cr-1251：收束兜底落账退役——sealed 后到达的 steer 永不被消费
         //（消息没进模型数组 = 不落账，无消费点语义如实）；inbox durable
@@ -1686,7 +1688,7 @@ export class ConversationService extends Service {
     busy: boolean;
     conversations: ConversationActivity[];
     /** cr-748：最近收束尾巴 */
-    recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: 'ok' | 'interrupted' | 'error' }>;
+    recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: LoopFinish }>;
   } {
     const buckets = new Map<string, ConversationActivity>();
     const bucketOf = (conversationId: string): ConversationActivity => {
@@ -1740,7 +1742,7 @@ export class ConversationService extends Service {
 
   /** 收束尾巴入列（cr-748）：容量 8 环形挤出。finishedAt 域与 startedAt 同源
    *  （Date.now()——新旧 run 起收时序可比） */
-  private noteSettled(runId: string, conversationId: string, finish: 'ok' | 'interrupted' | 'error'): void {
+  private noteSettled(runId: string, conversationId: string, finish: LoopFinish): void {
     this.recentSettled.push({ runId, conversationId, finishedAt: Date.now(), finish });
     if (this.recentSettled.length > 8) this.recentSettled.shift();
   }
@@ -2051,7 +2053,7 @@ export class ConversationService extends Service {
     if (assembled !== undefined) request.system = assembled;
     const call = { request };
     await this.ctx.waterfall('loop/before-run', call, async () =>
-      ({ steps: [], text: '', finish: 'stop', usage: null }) as never);
+      ({ steps: [], text: '', finish: 'completed', usage: null }) as never);
     // 读载体 call.request（拦截器以替换 request 的方式变异载体——本地别名仍是旧对象）
     return call.request.system ?? '';
   }

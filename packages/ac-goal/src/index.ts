@@ -255,7 +255,7 @@ export class GoalsService extends Service {
         this.setRounds(agentId, conversationId, roundsDone);
       }
 
-      if (result.finish !== 'stop' && result.finish !== 'max-steps') {
+      if (result.finish !== 'completed' && result.finish !== 'max-steps') {
         // 异常收束（error/interrupted；veto = 被 before-run 拦截不动）：
         // 自动暂停——防"用户打断后又自己跑起来"
         this.autoPause(agentId, conversationId, `第 ${roundsDone + 1} 轮异常收束（finish=${result.finish}）`);

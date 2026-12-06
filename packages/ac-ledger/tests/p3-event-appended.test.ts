@@ -60,8 +60,8 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
     const h = await bootLedger(ROOT, 'p3b');
     try {
       await (h.ctx.ledger as unknown as {
-        settleRun(u: string, p: string[], k: string, row: unknown, runId: string, finish: 'ok' | 'interrupted' | 'error', err?: string): Promise<void>;
-      }).settleRun(uuid, ['p3b', 'user'], 'user', { role: 'agent', content: '终稿', agent_id: 'p3b' }, 'run-s', 'ok');
+        settleRun(u: string, p: string[], k: string, row: unknown, runId: string, finish: 'completed' | 'interrupted' | 'error', err?: string): Promise<void>;
+      }).settleRun(uuid, ['p3b', 'user'], 'user', { role: 'agent', content: '终稿', agent_id: 'p3b' }, 'run-s', 'completed');
       // settle 切片之前无其他批（首写即收束）
       const batch = h.got.at(-1)!;
       expect(batch.rows.map((r) => r.type)).toEqual(['message', 'run-end']);
@@ -93,6 +93,24 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
       const hit = h.got.find((p) => p.rows.some((r) => r.type === 'inject'));
       expect(hit).toBeDefined();
       expect(hit!.rows[0]).toMatchObject({ run: 'run-i', content: '插话', requestId: 'steer-1' });
+    } finally { await h.stop(); }
+  });
+
+  it('收束词写面（cr-1616）：五词原样落 run-end 行；词外拒写、盘面不留行', async () => {
+    const h = await bootLedger(ROOT, 'p3e');
+    try {
+      const ledger = h.ctx.ledger as unknown as { settleMechanismFor(u: string, r: string, f: string): Promise<void> };
+      const words = ['completed', 'max-steps', 'veto', 'error', 'interrupted'];
+      for (const [i, word] of words.entries()) await ledger.settleMechanismFor(uuid, 'run-' + i, word);
+      const ends = h.got.flatMap((p) => p.rows).filter((r) => r.type === 'run-end');
+      expect(ends.map((r) => [r.run, r.finish])).toEqual(words.map((w, i) => ['run-' + i, w]));
+      // 词外拒写（fail-loud）：旧别名 ok / stop 与任意词外串都进不了盘面
+      for (const bad of ['ok', 'stop', '']) {
+        await expect(ledger.settleMechanismFor(uuid, 'run-bad', bad)).rejects.toThrow(/收束词词外/);
+      }
+      const { readLedger } = await import('../src/reader.ts');
+      const rows = readLedger(sessionDir(ROOT, 'p3e', uuid)).rows as unknown as Array<Record<string, unknown>>;
+      expect(rows.filter((r) => r.type === 'run-end')).toHaveLength(words.length);
     } finally { await h.stop(); }
   });
 });
