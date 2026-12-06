@@ -1,6 +1,6 @@
 {
- "scannedHead": "bead065df1b76fc0a85b891ce1b35de6e9dab9fd",
- "generatedAt": "2026-12-06T13:02:19.258Z",
+ "scannedHead": "a3a6ab443d6904dd7d4305eefc69965880a5bd3f",
+ "generatedAt": "2026-12-06T13:03:01.110Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7528,6 +7528,11 @@
     "sha": "841b5af986123360d1c4615afe45ce50cd5c764d",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1455 合并投递（防连发冲垮判定会话）——同用户 1.2s 窗内多条合并为一次判定投递：合并只在投递面（每条仍独立登记配对表/通信账/幂等键，requestId 与逐条时间戳全保留），上限 5 条超出 0ms 转下一批，通道停止/重载 flush 缓冲不吞消息，userIsolation 按 openid 分桶不跨用户合并；配套 run-started 批量绑定（meta.inboundRequestIds）+ settleRun 批次收口（batchClosed，防余条挂到超时）；正文给合并判定须知（同话题合并/异话题分派/闲聊合并回复/逐条判重）；config mergeWindowMs·mergeMax（0=关闭）；+7 用例（合并/上限转批/窗口外不合并/须知在场/跨用户不合并/批次收口/单条无 batchClosed）"
+   },
+   {
+    "sha": "a3a6ab443d6904dd7d4305eefc69965880a5bd3f",
+    "date": "2026-12-06",
+    "subject": "feat(inbound-core): cr-1623 判定条目落驱动信封 id——PairingRecord.dispatchEnvelopeId 语义扩为「驱动本条目的信封」（原只指派活信封）；新增 markEnvelope(requestIds, envelopeId) 把一批待飞条目回填为实际信封 id（投出前已收口 / 撤回的不改）。判定 run 起跑 / 收束两帧都丢时由对账补结按信封 id 结构命中（cr-1622 的 pass 零改动——落了信封 id 即成为候选），不再等判定超时"
    }
   ],
   "1456": [
@@ -9311,6 +9316,11 @@
     "sha": "2113ad3484f697dae99260b1c49ab3cb0ca5380c",
     "date": "2026-12-06",
     "subject": "chore(cr): cr-commits 投影同步（cr-1618）"
+   },
+   {
+    "sha": "dc5b3f2b315df9f8f99c240f648e250c4818e871",
+    "date": "2026-12-06",
+    "subject": "feat(inbound,ticket-core): cr-1622 配对表对账补结——60s 扫首位回读会话账本收束切片（runEndsOf：终稿正文 + 驱动信封 id，终稿行按 settle 切片结构定位——真实账本探针 1556 条 run-end 实证现行格式恒成立），按收束帧同形重进 onFrame：两账结算 / 回程 / 结束通知与帧路径逐字同一条，丢帧的收束不再等配对超时；未绑派活按 run-end 行驱动信封 id 结构命中（闭环 cr-1618 重启窗口 veto 边界）；无在飞配对条目的任务账派活经同一 pass 结算（条目已超时投任务收束信，条目已回程只静默结算票面）；不猜：读不到 / 词外 / completed 无终稿行不动；任务账单边 reconcile（启动 / 相位扫内）、runEndReader、runEndOf 与 TicketTable.reconcile / RunEndRow / RunEndReader 退役"
    }
   ],
   "1619": [
@@ -9374,6 +9384,21 @@
     "sha": "bead065df1b76fc0a85b891ce1b35de6e9dab9fd",
     "date": "2026-12-06",
     "subject": "chore(cr): 台账登记（cr-1622 / cr-1623）"
+   },
+   {
+    "sha": "a3a6ab443d6904dd7d4305eefc69965880a5bd3f",
+    "date": "2026-12-06",
+    "subject": "feat(inbound-core): cr-1623 判定条目落驱动信封 id——PairingRecord.dispatchEnvelopeId 语义扩为「驱动本条目的信封」（原只指派活信封）；新增 markEnvelope(requestIds, envelopeId) 把一批待飞条目回填为实际信封 id（投出前已收口 / 撤回的不改）。判定 run 起跑 / 收束两帧都丢时由对账补结按信封 id 结构命中（cr-1622 的 pass 零改动——落了信封 id 即成为候选），不再等判定超时"
+   },
+   {
+    "sha": "dc5b3f2b315df9f8f99c240f648e250c4818e871",
+    "date": "2026-12-06",
+    "subject": "feat(inbound,ticket-core): cr-1622 配对表对账补结——60s 扫首位回读会话账本收束切片（runEndsOf：终稿正文 + 驱动信封 id，终稿行按 settle 切片结构定位——真实账本探针 1556 条 run-end 实证现行格式恒成立），按收束帧同形重进 onFrame：两账结算 / 回程 / 结束通知与帧路径逐字同一条，丢帧的收束不再等配对超时；未绑派活按 run-end 行驱动信封 id 结构命中（闭环 cr-1618 重启窗口 veto 边界）；无在飞配对条目的任务账派活经同一 pass 结算（条目已超时投任务收束信，条目已回程只静默结算票面）；不猜：读不到 / 词外 / completed 无终稿行不动；任务账单边 reconcile（启动 / 相位扫内）、runEndReader、runEndOf 与 TicketTable.reconcile / RunEndRow / RunEndReader 退役"
+   },
+   {
+    "sha": "bd0bebcd511ed188962881adef4aa49104ba5bc7",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1622 / cr-1623）"
    }
   ],
   "1623": [
@@ -9381,6 +9406,21 @@
     "sha": "bead065df1b76fc0a85b891ce1b35de6e9dab9fd",
     "date": "2026-12-06",
     "subject": "chore(cr): 台账登记（cr-1622 / cr-1623）"
+   },
+   {
+    "sha": "a3a6ab443d6904dd7d4305eefc69965880a5bd3f",
+    "date": "2026-12-06",
+    "subject": "feat(inbound-core): cr-1623 判定条目落驱动信封 id——PairingRecord.dispatchEnvelopeId 语义扩为「驱动本条目的信封」（原只指派活信封）；新增 markEnvelope(requestIds, envelopeId) 把一批待飞条目回填为实际信封 id（投出前已收口 / 撤回的不改）。判定 run 起跑 / 收束两帧都丢时由对账补结按信封 id 结构命中（cr-1622 的 pass 零改动——落了信封 id 即成为候选），不再等判定超时"
+   },
+   {
+    "sha": "dc5b3f2b315df9f8f99c240f648e250c4818e871",
+    "date": "2026-12-06",
+    "subject": "feat(inbound,ticket-core): cr-1622 配对表对账补结——60s 扫首位回读会话账本收束切片（runEndsOf：终稿正文 + 驱动信封 id，终稿行按 settle 切片结构定位——真实账本探针 1556 条 run-end 实证现行格式恒成立），按收束帧同形重进 onFrame：两账结算 / 回程 / 结束通知与帧路径逐字同一条，丢帧的收束不再等配对超时；未绑派活按 run-end 行驱动信封 id 结构命中（闭环 cr-1618 重启窗口 veto 边界）；无在飞配对条目的任务账派活经同一 pass 结算（条目已超时投任务收束信，条目已回程只静默结算票面）；不猜：读不到 / 词外 / completed 无终稿行不动；任务账单边 reconcile（启动 / 相位扫内）、runEndReader、runEndOf 与 TicketTable.reconcile / RunEndRow / RunEndReader 退役"
+   },
+   {
+    "sha": "bd0bebcd511ed188962881adef4aa49104ba5bc7",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1622 / cr-1623）"
    }
   ]
  }
