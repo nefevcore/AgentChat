@@ -1,6 +1,6 @@
 {
- "scannedHead": "f0add3e37e306ad7df714680e132bee9a21872f9",
- "generatedAt": "2026-12-06T10:56:53.895Z",
+ "scannedHead": "bece0d2c49a8e84bf2292caa3636ab8767068020",
+ "generatedAt": "2026-12-06T11:04:55.977Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9323,6 +9323,23 @@
     "sha": "9a911efb169397ccfa732a956c8e65829cca24c3",
     "date": "2026-12-06",
     "subject": "refactor(session,llm,ledger): cr-1619 run 收束词表统一批 4——步级 finish 改名 stopReason（LlmStreamChunk / LlmChatResult / LoopStepRecord + 四模型适配器 + 流 end 帧；只改名不改值），主档 §六 立步级停因词表与适配器归一现状；interruptReason 入账 run-end 行（RunEndEvent.interruptReason ← 壳收束 result.interruptReason）；settle / settleRun 的可选尾参收编为 SettleFacts 对象；34 个测试文件与内置 mock 对齐，新增「中断原因入账」真链路用例"
+   },
+   {
+    "sha": "4a2581eeeaa53c9f51fb6cdf9cdaf9a483b507d9",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1619）"
+   }
+  ],
+  "1620": [
+   {
+    "sha": "bece0d2c49a8e84bf2292caa3636ab8767068020",
+    "date": "2026-12-06",
+    "subject": "chore(cr): 台账登记（cr-1620）"
+   },
+   {
+    "sha": "112fc209bce9a9cd25bae58fe3d1505a26659b1f",
+    "date": "2026-12-06",
+    "subject": "refactor(inbound): cr-1620 配对条目状态 completed → settled（撞名消解——它陈述「终稿已配对、待回发 / 通知在飞」，与 run 收束词 completed 在 dispatch_status 判词处同屏异义；核义纠偏：非「被合并」，故不取 merged）；PairingStatus / STEER_RANK / settleRun / markSent / digestingFor / markNotified 同词；fromJSON 兼容读盘面旧词（升级时在飞 / 待发条目不因换名整表载入失败，落盘只出新词）；dispatch_status 判词与文档同步（主档 §七、计划档 §4.2 状态图、排障表、实现对照六之九）"
    }
   ]
  }
