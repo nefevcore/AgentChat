@@ -1,7 +1,7 @@
 # 任务账实施计划（superagent-tickets-plan）
 
 > 性质：实施计划——reception 任务账（`ac-ticket-core` 纯库 + inbound 行装配）与各缺口的交付项、分批切分与验证目标。结构裁决在 [superagent-architecture.md](superagent-architecture.md)，本文不重复论证。
-> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）· cr-1600 2026-12-05 B2 落地（§3.0 拒派裁决 / §3.2 配对表 cancelled / §3.6 通知同信 / §3.7 派活结算三路）· cr-1601 2026-12-05 B3 落地（强度 Gate，§二 处理序行 / §3.7 闸门语义）· cr-1602 2026-12-05 B6 落地（线程键，§3.0 线程直通 / §3.1 / §3.4 标注）· cr-1603 2026-12-05 B4 落地（看护，§3.5 落地细则 / §3.7 看护配置）· cr-1604 2026-12-05 B8 落地（§二 timer 行 / §四 B8 落地细则 / §六 B8 验证目标）· cr-1605 2026-12-05 B5 落地（§四 B5 前端行 / §六 B5 验证目标补 RPC 契约）· cr-1606 2026-12-05 G7 执行面边界测试落地（§四 / §六）· cr-1607 2026-12-05 B7 落地（§四 B7 落地细则 / §六 B7 验证目标）· cr-1608 2026-12-05 预算闸退役（§3.5：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位（§3.1 cancel 行、§3.5 检测表与落地细则、§3.7 等人归属）· cr-1616 2026-12-06 run 收束词表统一（§二 run finish 取值行）· cr-1622 2026-12-06 配对表对账补结（§3.1 对账补结行、§3.5 残留行闭环、§3.7 启动恢复与对账补结两行；任务账单边 reconcile 退役）· cr-1623 2026-12-06 判定条目落驱动信封 id（§3.7 对账补结行——判定 run 两帧都丢同样补结）。
+> 状态：现行 · cr-1585 2026-12-04 成文（从 superagent-architecture.md 下潜）· cr-1592 2026-12-05 按账定位重写（账由 inbound 行装配、登记 fail-soft、增对账与开关）· cr-1593 2026-12-05 精简（规则以架构档 §4.2 为准，批次重排为 B0–B8）· cr-1595 2026-12-05 命名统一 ticket，本档改名 superagent-tickets-plan.md · cr-1596 dispatch 事务序契约化（§3.0 插入点）· cr-1599 2026-12-05 B1 落地（§3.7 增装配细则：开关生效 / interaction 出账 / stop·retry 语义）· cr-1600 2026-12-05 B2 落地（§3.0 拒派裁决 / §3.2 配对表 cancelled / §3.6 通知同信 / §3.7 派活结算三路）· cr-1601 2026-12-05 B3 落地（强度 Gate，§二 处理序行 / §3.7 闸门语义）· cr-1602 2026-12-05 B6 落地（线程键，§3.0 线程直通 / §3.1 / §3.4 标注）· cr-1603 2026-12-05 B4 落地（看护，§3.5 落地细则 / §3.7 看护配置）· cr-1604 2026-12-05 B8 落地（§二 timer 行 / §四 B8 落地细则 / §六 B8 验证目标）· cr-1605 2026-12-05 B5 落地（§四 B5 前端行 / §六 B5 验证目标补 RPC 契约）· cr-1606 2026-12-05 G7 执行面边界测试落地（§四 / §六）· cr-1607 2026-12-05 B7 落地（§四 B7 落地细则 / §六 B7 验证目标）· cr-1608 2026-12-05 预算闸退役（§3.5：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位（§3.1 cancel 行、§3.5 检测表与落地细则、§3.7 等人归属）· cr-1616 2026-12-06 run 收束词表统一（§二 run finish 取值行）· cr-1622 2026-12-06 配对表对账补结（§3.1 对账补结行、§3.5 残留行闭环、§3.7 启动恢复与对账补结两行；任务账单边 reconcile 退役）· cr-1623 2026-12-06 判定条目落驱动信封 id（§3.7 对账补结行——判定 run 两帧都丢同样补结）· cr-1624 2026-12-06 对齐现码（§二 等人归属行、§3.1 interaction 行、§3.5 相位行、§四 B0 / B4、§五 / §六 B5 命令名、§六 B0 / B4）。
 > 读者：实施 G0–G7 任一批次的人；对照现码找落点的人。
 
 ## 一、背景与根因
@@ -19,7 +19,7 @@
 | 帧面发出方 | `packages/ac-host-webui/src/host-web.ts` L286 `post-office/frame-projected` | inbound 行已为终稿捕获消费同一事件：在既有订阅点分流两账 |
 | 配对表持久化 | `packages/ac-inbound-row/src/service.ts` `pairingsFile()` L1621 → `meta/inbound-pairings.json`；tmp + rename 原子写 L1638；坏文件 = 空表 L1633 | 任务账照此形态：`meta/inbound-tickets.json` |
 | RPC 注册点 | 同上 `registerRpc()` L365：`webServer.registerRpc('inbound/*')` | `inbound/tickets` 挂同一注册点 |
-| `DurableInteraction` 无 runId，只有 `key`（= conversationId） | `packages/ac-durable-interaction/src/types.ts` L50 | 等人归属只能按会话推——配对表转发与任务账记 blocker 共用同一归属函数 |
+| `DurableInteraction` 无 runId，只有 `key`（= conversationId） | `packages/ac-durable-interaction/src/types.ts` L50 | 等人归属只能按会话推。cr-1613 起两账归属分开：配对表转发按该会话的在飞条目，任务账 blocker 按该会话最近的派活（§3.7 interaction 行） |
 | `ac-conversation.removeQueued(agentId, conv, id)` | `packages/ac-conversation/src/service.ts` L513（持久化 + 广播） | 取消「未起派活」的撤回面 |
 | 同会话 `delivery=queue`：繁忙即入队、当前 run 结束后消费 | 同上 L399；`contract.ts` L93 | 同会话派活有序的既有保证（架构档 I14） |
 | run `finish` 取值 | `packages/ac-agent-loop/src/contract.ts` `LoopFinish`：`completed / max-steps / veto / error / interrupted`（cr-1616 全链同拼写，词表见 [run-finish-vocabulary.md](../session/run-finish-vocabulary.md)） | 结局口径的依据（架构档 §4.2 #4：ok ⇔ completed） |
@@ -58,7 +58,7 @@ register 失败照投无票（架构档 P8）；关联只住 `dispatches[]`，�
 | tool/result 帧 | 帧订阅分流（cr-1603） | 归属到在飞已绑派活 → 循环判据计数；命中 → 介入（§3.5） |
 | run-started 帧 | 帧订阅分流 | `runMeta.ticketId` 在场 → 填派活 runId、建索引 |
 | run/settled 帧 | 帧订阅分流 | 索引命中 → 记 outcome、`finish` 落条目；未关闭 interaction 出账 |
-| interaction 开 / 关 | 既有 interaction 管线分流 | 按 `key` 查「该会话在飞且已绑 run 的派活」归属 blocker；不参与结算 |
+| interaction 开 / 关 | 既有 interaction 管线分流 | 开：按 `key` 归「该会话最近的派活」记 blocker（cr-1613——等人是会话的待办事实，不再要求在飞且已绑 run）；关：`replied` ∪ `closed` 出账（§3.7）；不参与结算 |
 | 对账补结 | 60s 扫首位（`sweepReconcile`；启动恢复同路，cr-1622） | 回读会话账本收束切片，按收束帧同形重进 `onFrame`——两账结算、回程、结束通知与帧路径同一条（§3.7） |
 | settle | inbound（投递失败 / 配对超时 / 通道停用） | 记 outcome + 原因 |
 | cancel | `inbound/tickets` RPC（面板 stop；cr-1612 起看护三级只通知、不再 cancel） | → cancelled；作废配对表未起派活（§3.2） |
@@ -113,7 +113,7 @@ done          无在飞，本轮全部 ok
 |---|---|---|
 | 循环 | 事件（`tool/result` 帧） | 同一错误重复 N 次 / 同一步骤反复 |
 | 预算（缺省不限，cr-1608） | 事件（`run/settled` 触发观测） | 派活 runId → 会话账本 usage，跨轮累计；缺省 0 = 不判越线 |
-| 相位超时（cr-1613） | 定时扫（读宿主壳状态镜像） | thinking 持续超阈值 / 排队超阈值 / 壳报 run 不在飞而账面未收束 ⇒ 先 reconcile，确认仍在飞才介入；等人（会话桶 pending 非空）不判、acting 时长无关 |
+| 相位超时（cr-1613） | 定时扫（读宿主壳状态镜像） | thinking 持续超阈值 / 排队超阈值 / 壳报 run 不在飞而账面未收束 ⇒ 丢帧的收束已由本拍首位的对账补结办掉（cr-1622），相位扫只对回读过的在飞派活判；等人（会话桶 pending 非空）不判、acting 时长无关 |
 
 | 介入 | 去向 |
 |---|---|
@@ -166,11 +166,11 @@ done          无在飞，本轮全部 ok
 
 | 批 | 内容 | 前置 |
 |---|---|---|
-| **B0** | `ac-ticket-core` 纯库：`Ticket` / `TicketTable`——register / observe / onRunStarted / onRunSettled / onInteraction / reconcile / settle / cancel / 结算单点 / `forScope` 投影 / `chainPending` 派生 / `toJSON`·`fromJSON` | — |
+| **B0** | `ac-ticket-core` 纯库：`Ticket` / `TicketTable`——register / observe / onRunStarted / onRunSettled / onInteraction / settle / cancel / 结算单点 / `forScope` 投影 / `chainPending` 派生 / `toJSON`·`fromJSON` | — |
 | **B1** | inbound 行装配账：持有 `TicketTable`、`meta/inbound-tickets.json` 持久化、开关、帧与 interaction 订阅点分流、`inbound/tickets` RPC（读面 + stop / retry）。**此批不改派活路径**——账只观察 | B0 |
 | **B2** | dispatch 接登记：执行体接 `ticket` / `summary`；铸会话后、配对登记前 register（fail-soft，插入点见 §3.0）；信封 meta 与配对条目带 ticketId；判定输入并入任务段；`pendingInteractions` 改 FIFO；`dispatch_status` 增任务维度；取消协作；结束通知 | B1 |
 | B3 | G1 强度：`InboundMessage` 作者类型标注；inbound 强度 Gate（幂等之后）；inferred → `observe`（落地 cr-1601） | B2 |
-| B4 | G5 看护：行内策略模块——循环 / 预算订阅帧面、停滞定时扫 + reconcile；介入三级（落地 cr-1603） | B1 |
+| B4 | G5 看护：行内策略模块——循环 / 预算订阅帧面、相位定时扫（扫首位的对账补结之后，§3.5）；介入三级（落地 cr-1603；三级只通知 cr-1612、判据改相位 cr-1613） | B1 |
 | B5 | G6 面板：前端行读 `inbound/tickets`；stop / retry 调同一 RPC | B1 |
 | B6 | G3 线程键：`InboundMessage` 增线程键；Ticket 增 `thread?`；`inbound/tickets` 增按线程查询；同线程键后续事件直通续投（落地 cr-1602） | B2 |
 | B7 | G2 事件源：新适配器包（纯库）+ 游标持久化；作者类型映射到强度。落地（cr-1607）：`ac-event-source`——`EventSourceProvider` 拉批契约 + 文件游标存储（tmp + rename 原子写，坏文件按空表）+ `createEventSourceAdapter`（ChannelAdapter；先投递后推进游标、首启缺省只落水位、失败退避 / 连败熔断）+ GitHub Actions runs provider；事件 → `InboundMessage`（`from.id` = 事件源身份，如 `git`；机器作者 → `author:'bot'` 复用 B3 强度 Gate；PR 号 → 线程键）。装配经 inbound 行既有 `adapterFactories` 注入点，**行本体零改动** | B3 |
@@ -187,7 +187,7 @@ B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600、B3 落地 cr-1601、
 | B1 | + `pnpm test` 全量（动了宿主侧装载行源码）；不增行、不动 `host.yml` |
 | B2 | + `pnpm test:integration`（动了派活链路） |
 | B3 / B6 / B4 | 定向 vitest（`ac-inbound-core` / `ac-ticket-core` / `ac-inbound-row`）+ `pnpm test` 全量（动了契约与宿主侧装载行源码；`pnpm test` = all 档含 integration） |
-| B5 | + `pnpm webui:typecheck` + `pnpm build:channel` |
+| B5 | + `pnpm webui:typecheck` + `pnpm --filter ac-ui-app build:channel`（命令住 `apps/ui`，根无 `build:channel` 脚本） |
 | B7 | 定向 vitest（`ac-event-source` 单测 + `ac-inbound-row` 全包）+ `pnpm typecheck` + `pnpm check:deps`（纯库 + 行仅测试依赖，不增行、不动 `host.yml`） |
 | B1 / B2 落地后运行时验证 | `restart_host`（ac-inbound-row 是宿主侧装载行） |
 
@@ -195,15 +195,15 @@ B0 落地 cr-1598、B1 落地 cr-1599、B2 落地 cr-1600、B3 落地 cr-1601、
 
 | 批 | 做完后世界应有的样子 |
 |---|---|
-| B0 | `TicketTable` 单测覆盖：铸账 / 续投 / 未知票铸新 / 五态结算 / 取消拒后续 register / reconcile 补结局 / `forScope` 隔离 / `chainPending` 派生 / 序列化往返——零 cordis 依赖 |
+| B0 | `TicketTable` 单测覆盖：铸账 / 续投 / 未知票铸新 / 五态结算 / 取消拒后续 register / `forScope` 隔离 / `chainPending` 派生 / 序列化往返——零 cordis 依赖 |
 | B1 | 账在场、派活路径未改：IM 链路行为与改前逐项一致；开关关闭：无 `meta/inbound-tickets.json`、`inbound/tickets` 返回 disabled；坏文件不阻断通道行启动；宿主重启后账面不变 |
 | B2 | 一条 IM 消息 → 判定 → dispatch → 有 ticket；worker 收束 → 记 outcome；register 抛错时派活照投；开关关闭时同一链路 e2e 仍通、回发不变；取消后账面与配对表一致 |
 | B3 | bot 作者的 IM 消息只产生 `observed` ticket，不起判定 run |
-| B4 | 人为让 worker 循环 → 判定会话收到注意信；人为丢一帧 settle → 定时扫 reconcile 补结局而非误 cancel |
-| B5 | 面板显示等人 ticket 置顶；stop 后该 ticket 的未起派活不再执行；retry 经判定者 register 续投（前端行 `ac-client-ui-tickets`：纯派生与 RPC 契约单测 + `pnpm webui:typecheck` + `pnpm build:channel`） |
+| B4 | 人为让 worker 循环 → 看护按阶梯介入（nudge 投执行会话 → escalate 投判定会话 → 三级只通知，不撤回）；人为丢一帧收束 → 60s 扫首位的对账补结连回程一起补、票面记结局，相位扫不误判为停滞（cr-1622） |
+| B5 | 面板显示等人 ticket 置顶；stop 后该 ticket 的未起派活不再执行；retry 经判定者 register 续投（前端行 `ac-client-ui-tickets`：纯派生与 RPC 契约单测 + `pnpm webui:typecheck` + `pnpm --filter ac-ui-app build:channel`） |
 | B6 | 同线程键的后续事件不触发判定 run，直接续投到所属 ticket |
 | B7 | CI 事件进判定；作者类型 bot → observed。落地（cr-1607）：人作者 CI 事件 → 判定投递（配对条目按事件 id 幂等）/ 机器作者 → 只登记 observed（无配对、无判定 run）；游标落盘跨重启续拉、已投递事件不重拉；适配器纯库、行本体零改动（只经 `adapterFactories` 挂载） |
 | B8 | timer 唤醒投到判定会话；判定 run 在跑时唤醒排队而非注入（信封无 `delivery` 字段 = 事件缺省 queue）；委派账随通道端同卷 `reception/delegations/<uuid>`；未配 `to` 的条目行为逐字不变（仍 steer + 自会话键 + `agents/<t>/delegations` 卷） |
 | G7 | 测试断言 worker `runMeta` 无 `inboundRequestId`（cr-1606：`ac-shell-conversation` 壳侧成形点 + `ac-host-webui` stream-bridge 真链） |
 
-> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）；cr-1600 B2 落地（§3.0 拒派裁决与结算三路、§3.2 配对表 cancelled 与壳侧作废细则、§3.6 通知同信、§3.7 stop / 结算 / 任务段三行）；cr-1601 B3 落地（§二 处理序行、§3.7 强度 Gate 与账开关）；cr-1602 B6 落地（§3.0 线程直通、§3.1 / §3.4 线程键）；cr-1603 B4 落地（§3.1 帧分流与介入事件、§3.4 介入标注、§3.5 落地细则、§3.7 看护配置）；cr-1604 B8 落地（§二 timer 行基线补落点形态、§四 B8 落地细则、§六 B8 验证目标补卷宗与兼容）；cr-1605 B5 落地（前端行 ac-client-ui-tickets：aux 选区读 inbound/tickets + stop/retry 控面；webui 基座重生成 v6）；cr-1606 G7 执行面边界测试落地；cr-1607 B7 落地（`ac-event-source` 事件源适配器纯库：provider 拉批 + 游标落盘断点续拉 + 作者类型映射，挂载经 adapterFactories 行本体零改动）；cr-1608 预算闸退役（缺省不限、只观测不介入；用量记账保留；§3.5 检测 / 配置 / 预算三行）；cr-1612 / cr-1613 2026-12-06 看护三级只通知、停滞判据改相位、等人归属改最近派活（§3.1 cancel 行 / §3.5 / §3.7）；cr-1616 2026-12-06 run 收束词表统一——结局口径改词 `completed`，max-steps / veto 自壳收束起原样入账、到得了任务账（§二 run finish 取值行；run-state 分桶计划标出的「独立欠项」就此闭环）；cr-1622 2026-12-06 配对表对账补结——60s 扫首位回读会话账本收束切片、按收束帧同形重进 `onFrame`（两账结算 / 回程 / 结束通知与帧路径同一条，不再等配对超时）；未绑派活按驱动信封 id 结构命中；无在飞配对条目的任务账派活经同一 pass 结算；任务账单边 reconcile（启动 / 相位扫）与 `runEndOf` 回读器退役（§二 帧行、§3.1 事件表、§3.5 相位行与残留行、§3.7 启动恢复与对账补结两行）；cr-1623 2026-12-06 判定投递的驱动信封 id 落本批配对条目（`PairingTable.markEnvelope`）——判定 run 起跑 / 收束两帧都丢由对账补结按信封 id 命中，不再等判定超时（§3.7 对账补结行）。
+> 变更登记：cr-1585 成文（从 superagent-architecture.md 下潜）；cr-1592 按账定位重写；cr-1593 精简（§3.2 规则表并入架构档 §4.2、删与架构档的对应表、批次重排 B0–B8）；cr-1595 命名统一 ticket，本档改名 superagent-tickets-plan.md；cr-1596 dispatch 事务序契约化（§3.0 插入点，关联只住 dispatches[]）；cr-1599 B1 落地（§3.7 增装配细则四行）；cr-1600 B2 落地（§3.0 拒派裁决与结算三路、§3.2 配对表 cancelled 与壳侧作废细则、§3.6 通知同信、§3.7 stop / 结算 / 任务段三行）；cr-1601 B3 落地（§二 处理序行、§3.7 强度 Gate 与账开关）；cr-1602 B6 落地（§3.0 线程直通、§3.1 / §3.4 线程键）；cr-1603 B4 落地（§3.1 帧分流与介入事件、§3.4 介入标注、§3.5 落地细则、§3.7 看护配置）；cr-1604 B8 落地（§二 timer 行基线补落点形态、§四 B8 落地细则、§六 B8 验证目标补卷宗与兼容）；cr-1605 B5 落地（前端行 ac-client-ui-tickets：aux 选区读 inbound/tickets + stop/retry 控面；webui 基座重生成 v6）；cr-1606 G7 执行面边界测试落地；cr-1607 B7 落地（`ac-event-source` 事件源适配器纯库：provider 拉批 + 游标落盘断点续拉 + 作者类型映射，挂载经 adapterFactories 行本体零改动）；cr-1608 预算闸退役（缺省不限、只观测不介入；用量记账保留；§3.5 检测 / 配置 / 预算三行）；cr-1612 / cr-1613 2026-12-06 看护三级只通知、停滞判据改相位、等人归属改最近派活（§3.1 cancel 行 / §3.5 / §3.7）；cr-1616 2026-12-06 run 收束词表统一——结局口径改词 `completed`，max-steps / veto 自壳收束起原样入账、到得了任务账（§二 run finish 取值行；run-state 分桶计划标出的「独立欠项」就此闭环）；cr-1622 2026-12-06 配对表对账补结——60s 扫首位回读会话账本收束切片、按收束帧同形重进 `onFrame`（两账结算 / 回程 / 结束通知与帧路径同一条，不再等配对超时）；未绑派活按驱动信封 id 结构命中；无在飞配对条目的任务账派活经同一 pass 结算；任务账单边 reconcile（启动 / 相位扫）与 `runEndOf` 回读器退役（§二 帧行、§3.1 事件表、§3.5 相位行与残留行、§3.7 启动恢复与对账补结两行）；cr-1623 2026-12-06 判定投递的驱动信封 id 落本批配对条目（`PairingTable.markEnvelope`）——判定 run 起跑 / 收束两帧都丢由对账补结按信封 id 命中，不再等判定超时（§3.7 对账补结行）；cr-1624 2026-12-06 对齐现码——§二 等人归属行补两账分开（cr-1613）、§3.1 interaction 行改「该会话最近的派活」、§3.5 相位行「先 reconcile」改为本拍首位对账补结、§四 B0 与 §六 B0 去 `reconcile`（已随 cr-1622 退役）、§四 B4 改相位定时扫并补 cr-1612 / cr-1613、§六 B4 改对账补结、§五 / §六 B5 的 `build:channel` 纠正为 `pnpm --filter ac-ui-app build:channel`（根无该脚本）。

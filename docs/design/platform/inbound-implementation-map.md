@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）；cr-1622 2026-12-06 配对表对账补结（六之十）；cr-1623 2026-12-06 判定条目落驱动信封 id（六之十）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）；cr-1622 2026-12-06 配对表对账补结（六之十）；cr-1623 2026-12-06 判定条目落驱动信封 id（六之十）；cr-1624 2026-12-06 六之六 B4 行对齐现码（相位扫 / 三级只通知 / 对账补结）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -147,7 +147,7 @@
 |---|---|---|
 | B3：`InboundMessage` 作者类型标注；强度 Gate 插在幂等之后；bot → `observe` | `ac-inbound-core` `InboundAuthor` / `InboundMessage.author?`；`service.ts` `onInbound` 幂等块之后 `msg.author === 'bot'` → `observeInbound`（不登记配对、不进合并缓冲、不起判定 run；幂等按 `TicketTable.seenOrigin`）；账停用 / 登记失败 → 丢弃记日志不回落判定 | `ticket-ledger.test.ts` B3 段 7 用例；`ticket-core.test.ts` seenOrigin |
 | B6：`InboundMessage` 线程键；Ticket `thread?`；`inbound/tickets` 按线程查询；同线程键后续事件直通所属票 | `InboundMessage.thread?` / `PairingRecord.thread?`；`Ticket.thread?`（诞生即继承、续投补缺）+ `TicketTable.byThread` + `forScope` 线程过滤；`service.ts` `threadPassthrough`（`continueGates` 三闸 + `dispatchQueued` 事务尾——与判定者 dispatch 共用；入站键即派活条目；steer / queue 按目标会话活跃 pending 选）；判定输入 `[线程]` 行 + 任务段「线程 <键>」；RPC `list` 增 `thread` | B6 段 7 用例；`ticket-core.test.ts` 线程键 4 用例 |
-| B4：行内策略模块；循环 / 预算订阅帧面；停滞定时扫 + 先 reconcile 再介入；介入三级 | `custody.ts`（`CustodyConfig` / `normalizeCustody` / `LoopTracker`）；`service.ts`：`onFrame` `tool/result` 分流 → `onToolResult`（`boundRun` 归属）→ `custodyIntervene`；收束 `usage` 落派活（`usageOf`）→ `custodyBudget`（cr-1608：缺省不限、只观测不介入，显式阈值只登记不投信）；`sweepExpired` 挂 `sweepStall`（`boundDispatches` → mtime 判据 → `reconcile` 限定嫌疑 → 仍在飞才介入；等人豁免；冷却）；`recordIntervention` 三级（nudge `custodyNudge` / escalate `custodyEscalate` / stop → `ticketStop`）；配置 `custody` | B4 段 7 用例；`ticket-core.test.ts` 看护账面 5 用例；`history.test.ts` lastWriteOfConversation |
+| B4：行内策略模块；循环 / 预算订阅帧面；相位定时扫；介入三级（三级只通知） | `custody.ts`（`CustodyConfig` / `normalizeCustody` / `LoopTracker` / `judgePhase`）；`service.ts`：`onFrame` `tool/result` 分流 → `onToolResult`（`boundRun` 归属）→ `custodyIntervene`；收束 `usage` 落派活（`usageOf`）→ `custodyBudget`（cr-1608：缺省不限、只观测不介入，显式阈值只登记不投信）；`sweepExpired` 首位 `sweepReconcile`（对账补结，六之十）→ 挂 `sweepPhases`（cr-1613：`inFlightDispatches` → 读壳状态镜像 `judgePhase`——thinking / 排队超阈值、run 不在飞连续两拍 → 嫌疑；等人豁免；冷却；走到这里的都是回读过的「仍在飞」，直接介入）；`custodyIntervene` 三级（nudge `custodyNudge` / escalate 与三级 `custodyEscalate`——三级只通知不撤回，cr-1612；撤回只走面板 `ticketStop`）；配置 `custody` | 「任务账 B4：看护」段 10 用例；`ticket-core.test.ts`「看护账面」段 4 用例 |
 
 > 未落地面（如实记录）：配对表侧对账已随 cr-1622 落地（六之十——原「停滞扫补上结局的派活，其配对条目仍 pending 到超时告知」闭环）；`qqbot` 适配器未标注 `author`（QQ 事件无可靠 bot 标志，缺省按人）与 `thread`（C2C 无话题键）——两者由 B7 事件源适配器映射（cr-1607 落地，见六之七）。
 
