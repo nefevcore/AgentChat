@@ -745,39 +745,48 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
 });
 
 describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
+  /** 唤醒 n 次即终结的网格条目。cr-1639：不用 onceNear——once 的 at 在 seed 时定死，
+   *  armedAt 却落在行 boot 装载时；满载下 boot 慢过 at，条目即按 expired 归档
+   *  （lastDueMs：at ≤ armedAt 不算错过）、永不投递，waitUntil 必然超时（全量红、
+   *  隔离绿）。every 的下一刻由行在 arm 时自算，与 boot 耗时无关。 */
+  const wakeEntry = (n: number): TimerEntry => ({
+    id: 'w', enabled: true, when: [{ kind: 'every', iv: '250ms' }], until: { count: n }, action: { text: 'hi' },
+  });
+  interface LedgerLine { type?: string; participants?: string[]; content?: unknown; origin?: string; seq?: number }
+  /** 卷行读取（文件缺席/未写完 = null——谓词轮询用）。开卷首写只有 session-header：
+   *  「文件存在」≠「唤醒行已落卷」，开卷判据须落到唤醒行本体 */
+  const readLedger = (file: string): LedgerLine[] | null => {
+    try { return fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as LedgerLine); } catch { return null; }
+  };
+  const isWake = (l: LedgerLine): boolean => String(l.content).startsWith('[timer 唤醒]');
+
   it('唤醒投递 → agents/<owner>/delegations/<owner>~<owner> 开卷（timer 为发起方的委派账）', async () => {
-    seedAgent('alpha', [onceNear(50)]);
+    seedAgent('alpha', [wakeEntry(1)]);
     const h = await boot();
     try {
       const dfile = path.join(ROOT, 'agents', 'alpha', 'delegations', 'alpha~alpha', 'messages.jsonl');
-      await waitUntil(() => h.received.length >= 1 && fs.existsSync(dfile));
+      await waitUntil(() => h.received.length >= 1 && (readLedger(dfile)?.some(isWake) ?? false));
       expect(h.received.length).toBeGreaterThanOrEqual(1);
-      expect(fs.existsSync(dfile)).toBe(true);
-      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-      expect(lines[0].type).toBe('session-header');
-      expect(lines[0].participants).toEqual(['alpha', 'alpha']);
-      const wake = lines.find((l) => String(l.content).startsWith('[timer 唤醒]'));
+      const lines = readLedger(dfile)!;
+      expect(lines[0]!.type).toBe('session-header');
+      expect(lines[0]!.participants).toEqual(['alpha', 'alpha']);
+      const wake = lines.find(isWake);
       expect(wake).toBeDefined();
-      expect(wake.origin).toBe('timer');
+      expect(wake!.origin).toBe('timer');
     } finally { await h.dispose(); }
   });
 
   it('同会话二次唤醒 → 同卷续行（seq 不回退）', async () => {
-    seedAgent('beta', [
-      { ...onceNear(80), id: 'w1' },
-      { ...onceNear(400), id: 'w2' },
-    ]);
+    seedAgent('beta', [wakeEntry(2)]);
     const h = await boot(['beta']);
     try {
-      await waitUntil(() => h.received.length >= 2, 6_000);
-      expect(h.received.length).toBe(2);
       const dfile = path.join(ROOT, 'agents', 'beta', 'delegations', 'beta~beta', 'messages.jsonl');
-      expect(fs.existsSync(dfile)).toBe(true);
-      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-      const wakes = lines.filter((l) => String(l.content).startsWith('[timer 唤醒]'));
+      await waitUntil(() => h.received.length >= 2 && (readLedger(dfile)?.filter(isWake).length ?? 0) >= 2, 6_000);
+      expect(h.received.length).toBe(2);
+      const wakes = readLedger(dfile)!.filter(isWake);
       expect(wakes.length).toBeGreaterThanOrEqual(2);
       const seqs = wakes.map((l) => l.seq);
-      expect(seqs.every((s, i) => i === 0 || s > seqs[i - 1])).toBe(true);
+      expect(seqs.every((s, i) => i === 0 || s! > seqs[i - 1]!)).toBe(true);
     } finally { await h.dispose(); }
   }, 20_000);
 });
