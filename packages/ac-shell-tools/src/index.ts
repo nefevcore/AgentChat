@@ -24,7 +24,7 @@ import { widenToolsForGating } from 'ac-agents';
 import { settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { createAgentSandboxCache, isLowRiskCommand, type SandboxResolverOptions, type SandboxWorkdirSource } from 'ac-sandbox-core';
 import { extraLowRiskListOf, hitsAllowlist } from './allowlist.ts';
-import { bashSpec, prepareBash, preparePwsh, pwshSpec, type ShellSpec } from './shells.ts';
+import { bashSpec, prepareBash, preparePwsh, pwshSpec } from './shells.ts';
 import { executeShellCommand, type ExecLimits } from './executor.ts';
 import * as fs from 'node:fs';
 import { isProcessAlive, tailLogFile } from './process.ts';
@@ -147,8 +147,10 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // ---- 单平台命令工具注册（Windows → pwsh；Unix → bash） ----
   // A3 门禁语义原样：requiredTags ['shell'] + needPermission（无人审时
   // 档位门兜底——sandbox 软边界内自由，base 有人桶询问/无人桶拒绝）。
-  const spec: ShellSpec | null =
-    process.platform === 'win32' ? pwshSpec() : bashSpec();
+  // cr-1629 2026-12-07：注册门只看平台——可执行体探测（起进程跑 $true，
+  // pwsh 冷启动 ~300ms 同步阻塞）移到首次执行时做并缓存；此前探测在
+  // apply 期，每个壳 boot 都付这笔钱（含从不执行命令的壳）。
+  const shellTool: 'pwsh' | 'bash' = process.platform === 'win32' ? 'pwsh' : 'bash';
 
   // ---- ENV_HOST 段 + GUIDELINES_SHELL 段（cr-881，自 ac-system-prompt 迁）----
   // [宿主环境] 行 = 命令工具的宿主事实（翻译面/分轨/进程清理纪律——
@@ -158,10 +160,10 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     name: 'ENV_HOST',
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
-      if (spec?.family === 'pwsh' && names.has('pwsh')) {
+      if (shellTool === 'pwsh' && names.has('pwsh')) {
         return '[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）会自动翻译为等价写法（结果里的 translated_command 字段是实际执行的命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）最可靠。结果分轨汇报：output 为两流按时序的合流，stdout / stderr 为各自流的分轨视图（空流为空串）。命令工具（pwsh）只做文件工具办不到的事（组合命令、进程、环境）。路径分隔符用 \\ 或 / 均可。清理进程请勿终止宿主进程——即 AgentChat 后端本身（承载所有会话，含当前对话；它同为 node 进程，按进程名杀 node/pnpm 会将其连带终止）。';
       }
-      if (spec?.family === 'bash' && names.has('bash')) {
+      if (shellTool === 'bash' && names.has('bash')) {
         return '[宿主环境] 命令实际由 bash 执行。结果分轨汇报：output 为两流按时序的合流，stdout / stderr 为各自流的分轨视图（空流为空串）。命令工具（bash）只做文件工具办不到的事（组合命令、进程、环境）。清理进程请勿终止宿主进程——即 AgentChat 后端本身（承载所有会话，含当前对话；它同为 node 进程，按进程名杀 node/pnpm 会将其连带终止）。';
       }
       return '';
@@ -187,42 +189,43 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     },
   }, 'ac-shell-tools');
 
-  if (spec) {
-    const isWin = spec.family === 'pwsh';
-    const deps = {
-      sandboxOf,
-      agentsOf,
-      jobs: ctx.jobs,
-      family: spec.family,
-      toolName: spec.family,
-      ...(options.logDir !== undefined ? { logDir: options.logDir } : {}),
-    };
-    const def = {
-      name: spec.family,
-      needPermission: true,
-      // 执行超时交本行自管（cr-1384）：工具自身有 timeout 参数（缺省分钟级）
-      // 且 onAbort 杀进程树——外层 race 会与它打架（更短的值提前掐断长命令）
-      timeoutMs: 0,
-      // risk 自评（cr-1078 遗留项①A + cr-1217 面1）：纯查看 + 测试构建
-      // 白名单 → allow（不弹审批卡，沙箱轴照拦）；运营者设置化白名单
-      // （settings['shell-tools'].extraLowRisk 全文匹配）→ allow；其余
-      // 写动词/重定向/替换/解释器 → ask。
-      risk: (args: Record<string, unknown>, call?: { agentId?: string }) => {
-        const command = String(args.command ?? '');
-        return isLowRiskCommand(command) || hitsAllowlist(command, extraLowRiskOf(call?.agentId))
-          ? 'allow'
-          : 'ask';
-      },
-      description: isWin
-        ? '在 PowerShell 中执行命令并返回输出（常见 Unix 命令自动 fail-closed 翻译；background=true 转后台任务）。需要 shell 能力标签。枚举/检索文件优先用 glob/grep 工具——shell 里 Get-ChildItem -Recurse 递归整棵目录再管道过滤在本仓库是准死循环（node_modules 照爬、CPU 满载且长时间零输出，cr-382 孤儿事故 8 例中占 6）。'
-        : '在 bash 中执行命令并返回输出（background=true 转后台任务）。需要 shell 能力标签。枚举/检索文件优先用 glob/grep 工具。',
-      parameters: COMMAND_TOOL_PARAMETERS,
-      async execute(args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> {
-        return executeShellCommand(ctx, deps, spec, isWin ? preparePwsh : prepareBash, args, call, limitsOf(call.agentId));
-      },
-    };
-    ctx.tools.register(def);
-  }
+  const isWin = shellTool === 'pwsh';
+  const deps = {
+    sandboxOf,
+    agentsOf,
+    jobs: ctx.jobs,
+    family: shellTool,
+    toolName: shellTool,
+    ...(options.logDir !== undefined ? { logDir: options.logDir } : {}),
+  };
+  ctx.tools.register({
+    name: shellTool,
+    needPermission: true,
+    // 执行超时交本行自管（cr-1384）：工具自身有 timeout 参数（缺省分钟级）
+    // 且 onAbort 杀进程树——外层 race 会与它打架（更短的值提前掐断长命令）
+    timeoutMs: 0,
+    // risk 自评（cr-1078 遗留项①A + cr-1217 面1）：纯查看 + 测试构建
+    // 白名单 → allow（不弹审批卡，沙箱轴照拦）；运营者设置化白名单
+    // （settings['shell-tools'].extraLowRisk 全文匹配）→ allow；其余
+    // 写动词/重定向/替换/解释器 → ask。
+    risk: (args: Record<string, unknown>, call?: { agentId?: string }) => {
+      const command = String(args.command ?? '');
+      return isLowRiskCommand(command) || hitsAllowlist(command, extraLowRiskOf(call?.agentId))
+        ? 'allow'
+        : 'ask';
+    },
+    description: isWin
+      ? '在 PowerShell 中执行命令并返回输出（常见 Unix 命令自动 fail-closed 翻译；background=true 转后台任务）。需要 shell 能力标签。枚举/检索文件优先用 glob/grep 工具——shell 里 Get-ChildItem -Recurse 递归整棵目录再管道过滤在本仓库是准死循环（node_modules 照爬、CPU 满载且长时间零输出，cr-382 孤儿事故 8 例中占 6）。'
+      : '在 bash 中执行命令并返回输出（background=true 转后台任务）。需要 shell 能力标签。枚举/检索文件优先用 glob/grep 工具。',
+    parameters: COMMAND_TOOL_PARAMETERS,
+    async execute(args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> {
+      const spec = isWin ? pwshSpec() : bashSpec();
+      if (spec === null) {
+        return { ok: false, error: '本机无可用 PowerShell（pwsh / powershell.exe 均不可执行）——命令工具不可用' };
+      }
+      return executeShellCommand(ctx, deps, spec, isWin ? preparePwsh : prepareBash, args, call, limitsOf(call.agentId));
+    },
+  });
 
   // ---- job：后台任务管理（list/kill/logs；owner = 执行身份） ----
   // shell 标签（2026-09-16 全量标签化）：job 是命令工具的后台伴生面，

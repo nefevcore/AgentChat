@@ -14,7 +14,7 @@ import { readAgentConfig, settingsOf, deepMerge, type ToolModeDef } from 'ac-age
 import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定）
 import { readUserMetaObject } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
-import { readCredential, credentialKey, deriveKey, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
+import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
 import { humanPresentOf } from 'ac-agents';
 
 /**
@@ -197,12 +197,25 @@ class AgentStoreShim extends Service {
  */
 class CredentialsShim extends Service {
   private dataRoot: string;
-  private key: Buffer;
+  /**
+   * 派生密钥（PBKDF2 600k 迭代——同步派生阻塞事件循环数百毫秒）。cr-1629
+   * 2026-12-07：移出 boot 关键路径——构造期线程池异步预热（首个 LLM run
+   * 前通常已就绪），首读早于预热完成则同步派生兜底；两路同参同值。
+   */
+  private key: Buffer | null = null;
 
   constructor(ctx: Context, dataRoot: string) {
     super(ctx, 'credentials');
     this.dataRoot = dataRoot;
-    this.key = deriveKey(machineMaterial());
+    void deriveKeyAsync(machineMaterial()).then((key) => {
+      this.key = key;
+    }, () => {
+      // 预热失败（crypto 层错误，实际不可达）——首读走同步派生兜底
+    });
+  }
+
+  private keyOf(): Buffer {
+    return (this.key ??= deriveKey(machineMaterial()));
   }
   getGlobal(provider: string): string {
     return this.read(credentialKey(GLOBAL_AGENT_ID, provider));
@@ -218,7 +231,7 @@ class CredentialsShim extends Service {
 
   private read(name: string): string {
     try {
-      return readCredential(this.dataRoot, this.key, name) ?? '';
+      return readCredential(this.dataRoot, this.keyOf(), name) ?? '';
     } catch {
       return '';
     }

@@ -35,6 +35,7 @@ agents/<id>/
   entries/              # 条目数据
   children/             # 子壳域（影子形态）
   interactions.jsonl    # 在途交互追加账
+  archive-verdicts.json # 归档批量面触发评估缓存（派生——可删可重建；cr-1629）
   activation.lock       # 单壳互斥锁
 ```
 

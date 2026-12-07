@@ -1494,7 +1494,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       // 模拟「扫描到达前实时路径已写标记」）
       const live = msg('conv-r', 'r1', '本代在途标记');
       const running = conv2.receiveEnvelope(live, { fresh: true });
-      const n = await conv2.recoverPendingInbox(new Set(['q1']));
+      const n = await conv2.recoverPendingInbox(new Map([['conv-q', ['q1']]]));
       expect(n).toBe(1); // 只恢复快照内的上代遗留
       await running;
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-r'));
@@ -1508,37 +1508,127 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       await dispose(f2);
     }
   }, 20_000);
-  // cr-666（leftovers C2）：crash 窗口「只落账未执行」的入站信——无 run 轨迹、
-  // 不在队列/收件箱 → reconcileUndelivered 确定性补投；有轨迹/在途则不动。
-  it('reconcileUndelivered：末段无 run 轨迹的入站行补投；有终稿/在途不动', async () => {
+  // cr-1630：inbox durable 先于落账——根除 cr-666 的崩溃窗口「只落账未执行」
+  //（账本有 / inbox 无 / 无 run 轨迹：三面都不认领，此前靠 boot 收尾对账
+  // 全量扫账本打捞）。不变式：标记从 run/steer/queue 决策点起在盘，直到收束
+  // / 注入消费 / 队列删除才清——每个崩溃点都落进 recoverPendingInbox：重投
+  // → 恢复面补行门（行缺席才落，cr-639）→ run。对账面随之退役。
+  type LedgerFace = {
+    deliverRow(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean>;
+    inboxStore(uuid: string, env: unknown): void;
+  };
+  const inboxFile = (uuid: string, id: string) => path.join(ROOT, 'agents', 'alpha', 'sessions', uuid, 'inbox', id + '.json');
+  const waitIdle = async (conv: ConversationService): Promise<void> => {
+    for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+  };
+  /** 记录每次 deliverRow 调用时刻该 requestId 的 inbox 标记是否已在盘 */
+  const spyDeliverOrder = (ctx: Context): Map<string, boolean> => {
+    const seen = new Map<string, boolean>();
+    const ledger = ctx.get('ledger', false) as unknown as LedgerFace;
+    const orig = ledger.deliverRow.bind(ledger);
+    ledger.deliverRow = async (uuid, participants, kind, row) => {
+      const req = row.requestId;
+      if (typeof req === 'string') seen.set(req, fs.existsSync(inboxFile(uuid, req)));
+      return orig(uuid, participants, kind, row);
+    };
+    return seen;
+  };
+  it('inbox 先于落账（cr-1630）：run 态入站行落账时刻在途标记已在盘；收束即清', async () => {
     seedAgent('alpha');
-    // 第一代：一轮正常收束（对照会话 conv-d，末行终稿）+ 一封只落账未执行
-    // 的信（conv-e：deliverRow 已达、plan/queue/inbox 未落——crash 窗口等价物）
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      const seen = spyDeliverOrder(ctx);
+      await conv.receiveEnvelope(msg(UUID, 'o-run', '顺序信'), { fresh: true });
+      expect(seen.get('o-run')).toBe(true);
+      expect(fs.existsSync(inboxFile(UUID, 'o-run'))).toBe(false);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows;
+      expect(rows.filter((r) => r.requestId === 'o-run')).toHaveLength(1);
+    } finally { await dispose(fibers); }
+  }, 20_000);
+  it('崩溃窗口「标记已打、行未落」（cr-1630）：落账抛错不泄漏门；下代恢复面补行 + run 恰一次', async () => {
+    seedAgent('alpha');
     {
       const { ctx, fibers, conv } = await bootTree('alpha');
       try {
-        await conv.receiveEnvelope(msg('conv-d', 'd1', '正常问题'), { fresh: true });
-        const ledger = ctx.get('ledger', false) as unknown as { deliverRow(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean> };
-        await ledger.deliverRow('conv-e', ['alpha', 'user'], 'user', { role: 'agent', content: '对账补投信', agent_id: 'user', requestId: 'e1', uuid: 'conv-e' });
-      } finally {
-        await dispose(fibers);
-      }
+        const ledger = ctx.get('ledger', false) as unknown as LedgerFace;
+        ledger.deliverRow = async () => { throw new Error('模拟落账失败'); };
+        await expect(conv.receiveEnvelope(msg('conv-x', 'x1', '窗口信'), { fresh: true })).rejects.toThrow('模拟落账失败');
+        expect(fs.existsSync(inboxFile('conv-x', 'x1'))).toBe(true); // 标记先于落账已在盘
+        expect(conv.isBusy()).toBe(false); // plan 占的门随落账失败释放——会话不卡死
+      } finally { await dispose(fibers); }
     }
-    // 第二代：对账 → conv-e 补投起 run；conv-d 末行终稿 → 不动
     const { fibers: f2, conv: conv2 } = await bootTree('alpha');
     try {
-      const n = await conv2.reconcileUndelivered();
-      expect(n).toBe(1);
-      for (let i = 0; i < 100 && conv2.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
-      const rowsE = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-e')).rows;
-      // 补投幂等：入站行不双写 + run 真跑（终稿在场）
-      expect(rowsE.filter((r) => r.content === '对账补投信')).toHaveLength(1);
-      expect(rowsE.some((r) => r.agent_id === 'alpha' && r.content === '[回复 对账补投信]')).toBe(true);
-      // 再跑一次对账：末行已是终稿 → 零补投（收敛不动集）
-      expect(await conv2.reconcileUndelivered()).toBe(0);
-    } finally {
-      await dispose(f2);
+      expect(await conv2.recoverPendingInbox()).toBe(1);
+      await waitIdle(conv2);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-x')).rows;
+      expect(rows.filter((r) => r.requestId === 'x1' && r.content === '窗口信')).toHaveLength(1); // 补行恰一次
+      expect(rows.some((r) => r.agent_id === 'alpha' && r.content === '[回复 窗口信]')).toBe(true); // run 真跑
+      expect(fs.existsSync(inboxFile('conv-x', 'x1'))).toBe(false);
+      expect(await conv2.recoverPendingInbox()).toBe(0); // 收敛
+    } finally { await dispose(f2); }
+  }, 20_000);
+  it('崩溃窗口「标记与行都在盘、run 未起」（cr-1630）：下代重投不双写行', async () => {
+    seedAgent('alpha');
+    {
+      const lctx = new Context();
+      const lf = lctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
+      await lf;
+      const ledger = lctx.get('ledger', false) as unknown as LedgerFace;
+      await ledger.deliverRow('conv-y', ['alpha', 'user'], 'user', { role: 'agent', content: '已落账信', agent_id: 'user', requestId: 'y1', uuid: 'conv-y' });
+      ledger.inboxStore('conv-y', msg('conv-y', 'y1', '已落账信'));
+      await lf.dispose();
     }
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      expect(await conv.recoverPendingInbox()).toBe(1);
+      await waitIdle(conv);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-y')).rows;
+      expect(rows.filter((r) => r.requestId === 'y1')).toHaveLength(1);
+      expect(rows.some((r) => r.agent_id === 'alpha' && r.content === '[回复 已落账信]')).toBe(true);
+      expect(fs.existsSync(inboxFile('conv-y', 'y1'))).toBe(false);
+    } finally { await dispose(fibers); }
+  }, 20_000);
+  it('预写不扩面（cr-1630）：silent / deduped / completion 回执不入 inbox', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      expect(await conv.receiveEnvelope(msg(UUID, 'n-silent', '静默便签', 'user', 'silent'), { fresh: true })).toBe('ledger-only');
+      expect(await conv.receiveEnvelope(msg(UUID, 'n-dup', '重发', 'user', 'silent'), { fresh: false })).toBe('deduped');
+      const done = makeEnvelope({ uuid: 'alpha~beta', requestId: 'reply-n1', sender: 'beta', to: 'alpha', payload: { text: '回执', replyConversation: 'user~alpha', completion: true } });
+      expect(await conv.receiveEnvelope(done, { fresh: true })).toBe('ledger-only');
+      await waitIdle(conv); // completion 转投发起会话的 run 收束
+      const names = (d: string) => (fs.existsSync(d) ? fs.readdirSync(d) : []);
+      expect(names(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID, 'inbox')).filter((n) => n.startsWith('n-'))).toEqual([]);
+      expect(names(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta', 'inbox'))).toEqual([]);
+      expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows.some((r) => r.requestId === 'n-silent')).toBe(true); // 静默便签只落账
+    } finally { await dispose(fibers); }
+  }, 20_000);
+  it('链跑消费窗口（cr-1630）：排队信出队不清标记——消费点落账时刻标记仍在盘，收束清整批', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate);
+    try {
+      const seen = spyDeliverOrder(ctx);
+      const first = conv.receiveEnvelope(msg(UUID, 'c-1', '占门信'), { fresh: true });
+      for (let i = 0; i < 100 && !conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 10));
+      await conv.receiveEnvelope(msg(UUID, 'c-2', '排队信甲'), { fresh: true });
+      await conv.receiveEnvelope(msg(UUID, 'c-3', '排队信乙'), { fresh: true });
+      expect(fs.existsSync(inboxFile(UUID, 'c-2'))).toBe(true);
+      expect(fs.existsSync(inboxFile(UUID, 'c-3'))).toBe(true);
+      release();
+      await first;
+      await waitIdle(conv);
+      expect(seen.get('c-2')).toBe(true); // deliverQueuedRow 落账时刻：标记未被出队清掉
+      expect(seen.get('c-3')).toBe(true);
+      expect(fs.existsSync(inboxFile(UUID, 'c-2'))).toBe(false); // 收束清整批（驱动 + 合并）
+      expect(fs.existsSync(inboxFile(UUID, 'c-3'))).toBe(false);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows;
+      expect(rows.filter((r) => r.requestId === 'c-2')).toHaveLength(1);
+      expect(rows.filter((r) => r.requestId === 'c-3')).toHaveLength(1);
+      expect(rows.some((r) => r.run === 'run-c-2' && r.role === 'agent')).toBe(true);
+    } finally { release(); await dispose(fibers); }
   }, 20_000);
   // cr-667（A1）：中断 run 原地续跑——不再从 step 0 重做：前缀（含未提交调用
   // 合成「结果未知」）进模型 messages、同 runId 收束恰一次、resume 标注。

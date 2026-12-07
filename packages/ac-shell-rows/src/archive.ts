@@ -128,6 +128,26 @@ const LEDGER_BYTES_PER_TOKEN = 8;
  */
 const MIN_BYTES_PER_TOKEN = 3;
 
+/**
+ * 批量面触发评估缓存（cr-1629）：评估是纯函数——输入 = 会话目录文件（账本 /
+ * journal / subcalls）× 生效阈值，输入未变则结论不变。此前 archiveAll 每次
+ * （每个新壳 boot 自愈 + 周期唤醒信）对每个超阈会话折叠估算全量重算（本机
+ * 600 会话实测 33s CPU——与来件争抢事件循环，boot 后首 run 起跑被拖到数秒
+ * 后）。条目按会话 uuid 落 agents/<id>/archive-verdicts.json（跨壳换代复用；
+ * 会话消亡即剔除）。失效面：会话目录任一文件 mtime/size 变化、阈值变化、
+ * 格式版本变化；自定义触发器在场即整表停用（其输入面不可知）。
+ */
+const VERDICT_VERSION = 1;
+
+interface TriggerVerdict {
+  v: number;
+  /** 评估输入身份：会话目录文件指纹 + 生效阈值（见 ArchiveShellService.sessionFingerprint） */
+  fp: string;
+  threshold: number;
+  hit: boolean;
+  at: number;
+}
+
 /** 归档编排便（单会话串行——同桶并发触发幂等去重） */
 export class ArchiveShellService extends Service {
   private dataRoot: string;
@@ -154,6 +174,11 @@ export class ArchiveShellService extends Service {
   /** digest 调用登记簿（uuid → text；工具观察面填、收束捞取消费——
    * 键控会话防多桶并发归档时串味） */
   private digestCommits = new Map<string, string>();
+  /** 批量面触发评估缓存（cr-1629）：uuid → 判定；惰性载入，遍历结束落盘 */
+  private verdicts: Map<string, TriggerVerdict> | null = null;
+  private verdictsDirty = false;
+  /** 自定义触发器在场（registerTrigger）——输入面不可知，评估缓存停用 */
+  private customTrigger = false;
 
   constructor(ctx: Context, options: ArchiveRowOptions) {
     super(ctx, 'archive');
@@ -352,7 +377,80 @@ export class ArchiveShellService extends Service {
 
   /** 触发器注册（registerPromptSection 范式——随行 fiber 归属自动回收） */
   registerTrigger(trigger: ArchiveTrigger): void {
+    this.customTrigger = true;
     this.triggers.push(trigger);
+  }
+
+  // ---- 批量面触发评估缓存（cr-1629） ----
+
+  private verdictFile(): string {
+    return path.join(this.dataRoot, 'agents', this.agentId, 'archive-verdicts.json');
+  }
+
+  /** 缓存读面（惰性载入；缺席 / 损坏 / 版本不符的条目 = 未命中，评估后重建） */
+  private verdictsOf(): Map<string, TriggerVerdict> {
+    if (this.verdicts !== null) return this.verdicts;
+    const out = new Map<string, TriggerVerdict>();
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.verdictFile(), 'utf-8')) as unknown;
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('bad verdict cache');
+      for (const [uuid, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (v !== null && typeof v === 'object' && (v as { v?: unknown }).v === VERDICT_VERSION) out.set(uuid, v as TriggerVerdict);
+      }
+    } catch {
+      // 缓存缺席/损坏 = 空表（下次评估重建）
+    }
+    return (this.verdicts = out);
+  }
+
+  /**
+   * 评估输入身份：会话目录顶层文件 + journal/ 文件的「名:mtimeMs:size」有序
+   * 串——覆盖评估读的全部盘面（messages.jsonl / journal/partials.jsonl /
+   * subcalls.jsonl；多计入的文件只会多触发一次重评，方向安全）。
+   */
+  private sessionFingerprint(uuid: string): string {
+    const dir = this.sessionDir(uuid);
+    const parts: string[] = [];
+    for (const [base, prefix] of [[dir, ''], [path.join(dir, 'journal'), 'journal/']] as Array<[string, string]>) {
+      let names: string[] = [];
+      try {
+        names = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
+      } catch {
+        continue; // 子目录缺席
+      }
+      for (const name of names) {
+        try {
+          const st = fs.statSync(path.join(base, name));
+          parts.push(prefix + name + ':' + st.mtimeMs + ':' + st.size);
+        } catch {
+          // 枚举与 stat 之间被删——不入指纹
+        }
+      }
+    }
+    return parts.join('|');
+  }
+
+  /** 缓存落盘（遍历收尾：剔除已消亡会话的条目；有变化才写，原子 tmp+rename） */
+  private flushVerdicts(live: ReadonlySet<string>): void {
+    let changed = this.verdictsDirty;
+    this.verdictsDirty = false;
+    if (this.verdicts === null) return;
+    for (const uuid of this.verdicts.keys()) {
+      if (!live.has(uuid)) {
+        this.verdicts.delete(uuid);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    try {
+      const file = this.verdictFile();
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = file + '.' + process.pid + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.verdicts)) + '\n', 'utf-8');
+      fs.renameSync(tmp, file);
+    } catch {
+      // 写失败只损失下次的省算——不反噬批量面
+    }
   }
 
   /** 活跃上下文估算（cr-1160 P4 三口径收敛——阈值检测口径）。
@@ -964,28 +1062,59 @@ export class ArchiveShellService extends Service {
     }
     // 目录即归属边界（agents/<本 agent>/sessions/），会话键不再设门（cr-1458：
     // 去掉 pairIncludes——uuid 形会话〔同壳任务 / singles〕此前在此全被 continue）
-    for (const uuid of uuids) {
-      if (this.pending.has(uuid)) {
-        report.push({ conversationId: uuid, skipped: true, reason: 'pending' });
-        continue;
-      }
-      // cr-1458 剪枝（去门后枚举面从「全部 pair 会话」扩到「全部会话」）：token
-      // 估算须 foldSession 读全文——本机 1729 个账本 / 867MB，逐个全读会在壳内
-      // 同步阻塞事件循环。字节是 token 的上界来源（tokens ≤ bytes/5）且本身也是
-      // ledger-bytes 触发器的直接判据：字节 ≤ 阈值×5 时两个触发器都不可能命中，
-      // 一次 stat 即可排除，无需读账本。
-      if (this.ledgerBytesOf(uuid) <= thresholdOf(this.budgetsFor(uuid)) * MIN_BYTES_PER_TOKEN) {
-        report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
-        continue;
-      }
-      if (!this.triggers.some((t) => (t.appliesTo?.(uuid) ?? true) && t.shouldTrigger(this.triggerCtxOf(uuid)))) {
-        report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
-        continue;
-      }
+    const fire = (uuid: string): void => {
       void this.requestArchive(uuid).catch((err: unknown) => {
         this.ctx.logger.warn('[archive] 批量归档失败（' + uuid + '）: ' + String(err));
       });
-      report.push({ conversationId: uuid });
+    };
+    try {
+      for (const uuid of uuids) {
+        // cr-1629：逐会话让出事件循环——触发检测要 foldSession 读全文估算，
+        // boot 后到达的来件不得等全量扫完才起 run。判定与执行语义不变，只是切片。
+        await new Promise<void>((r) => setImmediate(r));
+        if (this.pending.has(uuid)) {
+          report.push({ conversationId: uuid, skipped: true, reason: 'pending' });
+          continue;
+        }
+        const threshold = thresholdOf(this.budgetsFor(uuid));
+        // cr-1458 剪枝（去门后枚举面从「全部 pair 会话」扩到「全部会话」）：token
+        // 估算须 foldSession 读全文——本机 1729 个账本 / 867MB，逐个全读会在壳内
+        // 同步阻塞事件循环。字节是 token 的上界来源（tokens ≤ bytes/5）且本身也是
+        // ledger-bytes 触发器的直接判据：字节 ≤ 阈值×5 时两个触发器都不可能命中，
+        // 一次 stat 即可排除，无需读账本。
+        if (this.ledgerBytesOf(uuid) <= threshold * MIN_BYTES_PER_TOKEN) {
+          report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
+          continue;
+        }
+        // cr-1629 评估缓存：输入（会话目录文件 × 阈值）未变 → 沿用上次判定，不重算
+        const fp = this.sessionFingerprint(uuid);
+        const cached = this.customTrigger ? undefined : this.verdictsOf().get(uuid);
+        if (cached !== undefined && cached.fp === fp && cached.threshold === threshold) {
+          if (cached.hit) {
+            report.push({ conversationId: uuid }); // 仍超阈 → 照旧触发（pending 幂等去重）
+            fire(uuid);
+          } else {
+            report.push({ conversationId: uuid, skipped: true, reason: 'verdict-cached' });
+          }
+          continue;
+        }
+        // 触发 ctx 按需算一次（cr-1629：此前写在 some 回调里——每个触发器各折叠
+        // 估算一遍，缺省两个触发器 = 每会话双倍开销）
+        let ctx: ReturnType<ArchiveShellService['triggerCtxOf']> | undefined;
+        const hit = this.triggers.some((t) => (t.appliesTo?.(uuid) ?? true) && t.shouldTrigger((ctx ??= this.triggerCtxOf(uuid))));
+        if (!this.customTrigger) {
+          this.verdictsOf().set(uuid, { v: VERDICT_VERSION, fp, threshold, hit, at: Date.now() });
+          this.verdictsDirty = true;
+        }
+        if (!hit) {
+          report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
+          continue;
+        }
+        fire(uuid);
+        report.push({ conversationId: uuid });
+      }
+    } finally {
+      this.flushVerdicts(new Set(uuids));
     }
     return report;
   }

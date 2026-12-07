@@ -443,6 +443,38 @@ describe('inbox durable', () => {
       path.join(sessionDir(ROOT, 'epsilon', uuid), 'inbox', 'r2.json'), 'utf-8'));
     expect(raw).toEqual({ requestId: 'r2', payload: { text: 'yo' } });
   });
+  // cr-1630：服务面 inbox 操作按目录直写、不经 writer——writer 首建即钉会话头
+  // 名册（participants/kind 首建生效），新会话若 inbox 先于 deliverRow 触碰
+  //（壳侧决策点预写），头不得被占位 [agent]/'user' 钉错；且落盘须同步（返回即在盘）。
+  it('服务面 inbox 先于落账触碰新会话：不钉会话头名册；store 同步落盘（cr-1630）', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const { readLedgerHeader } = await import('../src/reader.ts');
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'hdr' }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        inboxStore(u: string, e: { requestId: string }): void;
+        inboxList(u: string): Array<{ requestId: string; envelope: unknown }>;
+        inboxClear(u: string, id: string): void;
+        sessionDirOf(u: string): string;
+        deliverRow(u: string, p: string[], k: string, row: Record<string, unknown>): Promise<boolean>;
+      };
+      const fresh = '0192aaaa-bbbb-7ccc-8ddd-eeeeffff1630';
+      svc.inboxStore(fresh, { requestId: 'h1' }); // 新会话首笔触碰 = inbox
+      expect(fs.existsSync(path.join(svc.sessionDirOf(fresh), 'inbox', 'h1.json'))).toBe(true);
+      expect(svc.inboxList(fresh)).toEqual([{ requestId: 'h1', envelope: { requestId: 'h1' } }]);
+      await svc.deliverRow(fresh, ['hdr', 'user'], 'private', { role: 'agent', content: 'hi', agent_id: 'user', requestId: 'h1', uuid: fresh });
+      const header = readLedgerHeader(svc.sessionDirOf(fresh));
+      expect(header?.participants).toEqual(['hdr', 'user']);
+      expect(header?.kind).toBe('private');
+      svc.inboxClear(fresh, 'h1');
+      expect(svc.inboxList(fresh)).toEqual([]);
+    } finally {
+      await fiber.dispose();
+    }
+  });
 });
 
 describe('壳死账本在（A5）', () => {

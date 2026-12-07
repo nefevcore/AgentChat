@@ -25,6 +25,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as mcpRow from '../src/index';
 import type { McpRowOptions, McpServerDef } from '../src/index';
+import { defHashOf, writeDiscoveryCache } from '../src/discovery-cache.ts';
 import * as toolsRow from 'ac-tools';
 import type { McpConnection, McpToolDef } from 'ac-mcp-core';
 
@@ -47,8 +48,9 @@ interface FakeHandle {
   def: McpServerDef;
 }
 
-/** 假服务器（clientFactory 注入——零网络零子进程；delayMs 拉长建连窗口测并发） */
-function fakeServer(name: string, tools: McpToolDef[], opts: { fail?: boolean; delayMs?: number } = {}): FakeHandle {
+/** 假服务器（clientFactory 注入——零网络零子进程；delayMs 拉长建连窗口测并发；
+ *  gate = 建连闸门——测试手动放行，模拟远端迟迟未应答） */
+function fakeServer(name: string, tools: McpToolDef[], opts: { fail?: boolean; delayMs?: number; gate?: Promise<void> } = {}): FakeHandle {
   const state = { connected: false, closed: 0, connectCount: 0, calls: [] as Array<{ toolName: string; args: Record<string, unknown> }> };
   const connection: McpConnection = {
     serverName: name,
@@ -58,6 +60,7 @@ function fakeServer(name: string, tools: McpToolDef[], opts: { fail?: boolean; d
     async connect() {
       state.connectCount += 1;
       if (opts.delayMs) await new Promise((resolve) => setTimeout(resolve, opts.delayMs));
+      if (opts.gate) await opts.gate;
       if (opts.fail) throw new Error('连不上');
       state.connected = true;
     },
@@ -147,6 +150,48 @@ describe('ac-mcp 懒建连与工具注册', () => {
     const r = await ctx.tools.execute({ name: 'echo', args: { text: 'x' } });
     expect(r).toEqual({ ok: true, output: 'srv:echo' });
     expect(fake.state.calls).toEqual([{ toolName: 'echo', args: { text: 'x' } }]);
+  });
+
+  it('承诺面自缓存（cr-1629）：首 run 不等远端校验——缓存面全程可见，对账后台落地；无缓存仍阻塞发现', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const fake = fakeServer('srv', [ECHO], { gate });
+    const ctx = new Context();
+    const fibers = await boot(ctx, baseRows());
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-cache-'));
+    try {
+      ctx.plugin(class extends Service {
+        constructor(c: Context) { super(c, 'workspace'); }
+        root = root;
+      });
+      // 上一代壳留下的发现缓存（承诺面来源）
+      writeDiscoveryCache(root, 'srv', defHashOf(fake.def), [{
+        name: 'echo', finalName: 'echo', description: '回声',
+        parameters: { type: 'object', properties: ECHO.inputSchema.properties, required: ECHO.inputSchema.required },
+      }]);
+      const mcpFiber = ctx.plugin(mcpRow, { servers: [fake.def] });
+      await mcpFiber;
+      fibers.push(mcpFiber);
+      expect(ctx.tools.has('echo')).toBe(true); // 承诺面在册（零建连）
+      expect(fake.state.connectCount).toBe(0);
+      // 远端校验挂在闸门上——run 不等它（修前：首 run 一直卡到建连 + tools/list 返回）
+      await ctx.agentLoop.run({ model: 'mock-1', messages: USER });
+      expect(fake.state.connectCount).toBe(1); // 校验已在后台起跑
+      expect(fake.state.connected).toBe(false); // 闸门未放——远端仍未应答
+      expect(ctx.tools.has('echo')).toBe(true); // run 全程缓存面可见
+      // 校验在飞期间的下一条 run 同样不等（修前：在飞分支 await——第二条消息卡到远端应答）
+      await ctx.agentLoop.run({ model: 'mock-1', messages: USER });
+      expect(fake.state.connected).toBe(false);
+      expect(fake.state.connectCount).toBe(1); // 单飞：未重入
+      release();
+      await ctx.mcp.sync(); // 等后台对账收尾（在飞单飞复用）
+      expect(fake.state.connected).toBe(true);
+      expect(ctx.tools.has('echo')).toBe(true); // 缓存 = 真值：面不变
+      expect(ctx.mcp.listServers()).toEqual([{ name: 'srv', enabled: true, connected: true, toolCount: 1 }]);
+    } finally {
+      release();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('并发 run 单飞：懒建连窗口内双 sync 不双建连、不撞名拆台', async () => {

@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { subjectFingerprint } from '../src/subject.ts';
+import { fingerprintEntryOnDisk } from '../src/disk.ts';
 
 const ROOT = path.join('sandbox', 'test-subject-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
@@ -50,6 +51,31 @@ describe('M6.2 主体指纹组合', () => {
     const f2 = subjectFingerprint({ ...base, configJson: JSON.stringify({ id: 'beta' }), rows: [{ id: 'row-a', root: rowA }] });
     const f3 = subjectFingerprint({ ...base, catalogJson: JSON.stringify({ rows: [] }), rows: [{ id: 'row-a', root: rowA }] });
     expect(new Set([f1.root, f2.root, f3.root]).size).toBe(3);
+  });
+
+  it('同包根多 entry（依赖闭包共享叶）：子指纹与盘上单行逐根计算一致，且异 id 异指纹（cr-1629）', () => {
+    const rowA = seedRow('row-a', { 'src/index.ts': 'export const x = 1;\n', 'src/deep/util.ts': 'export const y = 2;\n' });
+    const shared = subjectFingerprint({
+      ...base,
+      rows: [
+        { id: 'row-a', root: rowA },
+        { id: 'row-b/ac-row-a', root: rowA },
+      ],
+    });
+    expect(shared.entries['row-a']).toBe(fingerprintEntryOnDisk('row-a', rowA).digest);
+    expect(shared.entries['row-b/ac-row-a']).toBe(fingerprintEntryOnDisk('row-b/ac-row-a', rowA).digest);
+    expect(shared.entries['row-a']).not.toBe(shared.entries['row-b/ac-row-a']);
+    // 共享叶内容变更 → 两个 entry 同步漂移（共享的是一次计算，不是一份陈旧快照）
+    seedRow('row-a', { 'src/index.ts': 'export const x = 2;\n' });
+    const drifted = subjectFingerprint({
+      ...base,
+      rows: [
+        { id: 'row-a', root: rowA },
+        { id: 'row-b/ac-row-a', root: rowA },
+      ],
+    });
+    expect(drifted.entries['row-a']).not.toBe(shared.entries['row-a']);
+    expect(drifted.entries['row-b/ac-row-a']).not.toBe(shared.entries['row-b/ac-row-a']);
   });
 
   it('EOL 差异不漂移（CRLF 与 LF 同内容同根——两侧跨平台对拍前提）', () => {

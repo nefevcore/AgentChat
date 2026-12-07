@@ -56,15 +56,26 @@ export function fileDigest(file: NormalizedFile): string {
   return sha256(file.path + '\u0000' + normalizeEol(file.content));
 }
 
-/** 单行（entry）内容子指纹：文件按路径排序后逐文件哈希再聚合 */
+/** 文件集内容面：路径序逐文件摘要行（与 entry id 无关——同包根多 entry 可共享） */
+export function contentDigestLines(files: NormalizedFile[]): string[] {
+  return [...files]
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .map((f) => fileDigest(f) + '\n');
+}
+
+/** 单行（entry）内容子指纹：内容面（contentDigestLines）+ entry id 聚合 */
 export function entryDigest(id: string, files: NormalizedFile[]): EntryFingerprint {
-  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return entryDigestOf(id, contentDigestLines(files));
+}
+
+/** 单行（entry）内容子指纹——内容面已算好的形态（entry id 进哈希，同内容异 id 异指纹） */
+export function entryDigestOf(id: string, lines: readonly string[]): EntryFingerprint {
   const h = createHash('sha256');
   h.update(id + '\u0000');
-  for (const f of sorted) {
-    h.update(fileDigest(f) + '\n');
+  for (const line of lines) {
+    h.update(line);
   }
-  return { id, digest: h.digest('hex'), fileCount: files.length };
+  return { id, digest: h.digest('hex'), fileCount: lines.length };
 }
 
 /** 主体聚合根：行子指纹按 id 排序 → 根哈希（git 注释性伴随不进根） */

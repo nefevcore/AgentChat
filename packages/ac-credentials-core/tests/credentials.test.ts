@@ -7,7 +7,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  encryptValue, decryptValue, deriveKey, machineMaterial,
+  encryptValue, decryptValue, deriveKey, deriveKeyAsync, machineMaterial,
   credentialKey, GLOBAL_AGENT_ID, PBKDF2_ITERATIONS,
 } from '../src/crypto.ts';
 import {
@@ -39,6 +39,11 @@ describe('加密算法半边', () => {
     const k = deriveKey(machineMaterial());
     expect(k).toHaveLength(32);
     expect(decryptValue(k, encryptValue(k, 'roundtrip'))).toBe('roundtrip');
+  }, 20_000);
+
+  it('异步派生与同步派生同值（cr-1629：boot 期预热 + 首读同步兜底两路等价）', async () => {
+    const material = machineMaterial();
+    expect((await deriveKeyAsync(material)).equals(deriveKey(material))).toBe(true);
   }, 20_000);
 
   it('key 词形：<agentId>_<provider>_API_KEY 大写；全局前缀', () => {

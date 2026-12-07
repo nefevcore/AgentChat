@@ -29,6 +29,16 @@ export function deriveKey(material: string): Buffer {
   return crypto.pbkdf2Sync(material, SALT, PBKDF2_ITERATIONS, KEY_LENGTH, 'sha512');
 }
 
+/** 密钥派生（异步形——线程池执行不阻塞事件循环；与 deriveKey 同参同值，供 boot 期预热） */
+export function deriveKeyAsync(material: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.pbkdf2(material, SALT, PBKDF2_ITERATIONS, KEY_LENGTH, 'sha512', (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+}
+
 /** 加密 → "v1:<base64(iv|tag|ciphertext)>" */
 export function encryptValue(key: Buffer, plaintext: string): string {
   const iv = crypto.randomBytes(IV_LENGTH);

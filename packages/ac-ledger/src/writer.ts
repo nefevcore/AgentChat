@@ -445,35 +445,51 @@ export class LedgerWriter {
   }
 
   // —— inbox durable（投递未消费；activation 消费后清） ——
+  // 文件面为模块级函数（inboxStoreAt 等按目录操作）：ledger 服务面直调、不经
+  // writer 实例（cr-1630：writer 首建即钉会话头名册〔participants/kind 首建
+  // 生效〕，inbox 面若以占位名册构造 writer 会把新会话的头钉错——inbox 预写
+  // 先于 deliverRow 的场景下必现）。实例方法保留为薄转发（单源不变）。
 
   async inboxStore(envelope: { requestId: string; payload?: unknown }): Promise<void> {
-    await this.enqueue(() => {
-      const dir = path.join(this.dir, INBOX);
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, envelope.requestId + '.json');
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(envelope), 'utf-8');
-      fs.renameSync(tmp, file);
-    });
+    inboxStoreAt(this.dir, envelope);
   }
 
   inboxList(): Array<{ requestId: string }> {
-    const dir = path.join(this.dir, INBOX);
-    try {
-      return fs.readdirSync(dir)
-        .filter((n) => n.endsWith('.json'))
-        .map((n) => ({ requestId: n.slice(0, -5) }));
-    } catch {
-      return [];
-    }
+    return inboxListAt(this.dir);
   }
 
   inboxClear(requestId: string): void {
-    try {
-      fs.rmSync(path.join(this.dir, INBOX, requestId + '.json'), { force: true });
-    } catch {
-      // 缺席即无操作
-    }
+    inboxClearAt(this.dir, requestId);
+  }
+}
+
+/** inbox durable 落盘：tmp + rename 同步写——返回即在盘（cr-1630 决策点预写
+ *  先于落账的 durable 序靠此保证，不入 writer 串行队列：与 messages.jsonl
+ *  追加是不同文件，无互斥关系） */
+export function inboxStoreAt(dir: string, envelope: { requestId: string; payload?: unknown }): void {
+  const inboxDir = path.join(dir, INBOX);
+  fs.mkdirSync(inboxDir, { recursive: true });
+  const file = path.join(inboxDir, envelope.requestId + '.json');
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(envelope), 'utf-8');
+  fs.renameSync(tmp, file);
+}
+
+export function inboxListAt(dir: string): Array<{ requestId: string }> {
+  try {
+    return fs.readdirSync(path.join(dir, INBOX))
+      .filter((n) => n.endsWith('.json'))
+      .map((n) => ({ requestId: n.slice(0, -5) }));
+  } catch {
+    return [];
+  }
+}
+
+export function inboxClearAt(dir: string, requestId: string): void {
+  try {
+    fs.rmSync(path.join(dir, INBOX, requestId + '.json'), { force: true });
+  } catch {
+    // 缺席即无操作
   }
 }
 

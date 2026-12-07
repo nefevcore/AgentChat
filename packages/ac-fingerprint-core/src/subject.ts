@@ -11,7 +11,7 @@
 // ============================================================
 
 import { collectFiles } from './disk.ts';
-import { entryDigest, subjectRoot } from './merkle.ts';
+import { contentDigestLines, entryDigest, entryDigestOf, subjectRoot } from './merkle.ts';
 import type { EntryFingerprint, SubjectFingerprint } from './merkle.ts';
 
 /** 主体身份件（虚拟行——config.json / row-catalog.json 的盘面形态） */
@@ -35,8 +35,17 @@ export function subjectFingerprint(input: SubjectInput): SubjectFingerprint {
     entryDigest(CONFIG_ENTRY, [{ path: './config.json', content: input.configJson }]),
     entryDigest(CATALOG_ENTRY, [{ path: './row-catalog.json', content: input.catalogJson }]),
   ];
+  // cr-1629 2026-12-07：同包根多 entry（依赖闭包共享叶——每行闭包都带
+  // rowset-core / agents-core 等纯库，实测 75 根被访问 528 次）共享一次
+  // 读盘 + 逐文件哈希：内容面与 entry id 无关，entry 指纹值与逐根重算一致
+  const contentByRoot = new Map<string, string[]>();
   for (const row of input.rows) {
-    entries.push(entryDigest(row.id, collectFiles(row.root)));
+    let lines = contentByRoot.get(row.root);
+    if (lines === undefined) {
+      lines = contentDigestLines(collectFiles(row.root));
+      contentByRoot.set(row.root, lines);
+    }
+    entries.push(entryDigestOf(row.id, lines));
   }
   return subjectRoot(entries, input.gitNote);
 }

@@ -51,7 +51,6 @@ import * as runCodeRow from 'ac-run-code';
 import * as mathRow from 'ac-math';
 import * as webToolsRow from 'ac-web-tools';
 import * as issueToolsRow from 'ac-issue-tools';
-import * as sapAdtRow from 'ac-sap-adt';
 import * as mcpRow from 'ac-mcp';
 // 第三批：依赖链行（jobs 零依赖；shell-tools/harness-tools 依赖之。
 // conv-settings 已于 cr-565 改树入宿主——壳侧改由垫片只读直取，
@@ -99,7 +98,7 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   'web-tools': webToolsRow as unknown as Plugin,
   'browser': webToolsRow as unknown as Plugin,
   'issue-tools': issueToolsRow as unknown as Plugin,
-  'sap-adt': sapAdtRow as unknown as Plugin,
+  // sap-adt 不在静态导入面——按需装载，见 assembleSapAdtRow（cr-1629）
   'mcp': mcpRow as unknown as Plugin,
   // 第三批：依赖链行
   'jobs': jobsRow as unknown as Plugin,
@@ -125,6 +124,18 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
  * 清单 / 影子域），boot.ts 装配行集后直接挂 makeToolsGateRow（无门禁壳
  * 非合法降级，manifest R2 tools 行「授权门」半边的物理载体）。
  */
+/**
+ * 按需装载的沿用行（cr-1629）：行 id → 模块加载器。sap-adt 的依赖闭包拖
+ * @abaplint/core（1500+ 模块——实测占壳启动模块装载的 2/3），此前经
+ * IMPORTED_ROWS 静态导入，每个壳的模块图都背上它（绝大多数 Agent 行集并不
+ * 含该行）。boot 在装配循环**开始前**对点名的行预取（循环内不留宏任务间隙
+ * ——行 apply 期挂的定时器不得在装配未完时触发），非点名壳零装载成本。
+ * 入列判据 = 行包依赖闭包含大体积第三方引擎。
+ */
+export const ON_DEMAND_ROWS: Record<string, () => Promise<Plugin>> = {
+  'sap-adt': () => import('ac-sap-adt') as unknown as Promise<Plugin>,
+};
+
 export const COMPANION_ROWS: Record<string, { plugin: Plugin; optionsKey: string }> = {
   'fs-tools': { plugin: fileSnapshotsRow as unknown as Plugin, optionsKey: 'file-snapshots' },
 };

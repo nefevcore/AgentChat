@@ -21,7 +21,7 @@ import { pairKey } from 'ac-core-utils';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope-core';
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
-import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
+import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type InboxSnapshot, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
 import { effectiveToolMode, discoverTools, narrowToolsByMode, respondersOf, isSessionOrigin } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 无人桶判定（cr-1148 peer 提问路由轴）
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（cr-636 恢复面重放口径与主线 late-reply 同源）
@@ -310,8 +310,6 @@ export class ConversationService extends Service {
   private readonly recentSettled: Array<{ runId: string; conversationId: string; finishedAt: number; finish: LoopFinish }> = [];
   /** 跨壳发信面（惰性连接邮局） */
   private outbound: { send(env: AnyEnvelope): Promise<unknown>; close(): void } | null = null;
-  /** 本代服务创建时刻（reconcileUndelivered 行龄门——只收上代死信，cr-666） */
-  private readonly bootedAtMs = Date.now();
 
   constructor(ctx: Context, options: ConversationRowOptions) {
     super(ctx, 'conversation');
@@ -462,9 +460,31 @@ export class ConversationService extends Service {
     // historyFor 复读语义不变；崩溃安全链不变（inbox durable + 恢复面 run
     // 路径补行门）；queue-remove 删除不再需要回滚入站行（行从未落过）。
     const queued = plan.action === 'queue';
+    // inbox durable 先于一切（cr-1630）：run / steer / queue 决策一经作出即打
+    // 在途标记，落账随其后。此前「先落账、run 起步才打标记（driveRun）」的窗口
+    // 里壳死 = 账本有 / inbox 无 / 无 run 轨迹——三面都不认领的死信，靠 boot
+    // 收尾对账全量扫账本打捞（cr-666；cr-1629 曾做尾部读优化）。标记先行后每个
+    // 崩溃点都落进 recoverPendingInbox：重投 → 恢复面补行门（行缺席才落，
+    // cr-639）→ run；落账本身失败也留下标记（at-least-once：下代重投，此前 =
+    // 丢信）。写入序有保证：ledger.inboxStore 按会话目录直写（tmp + rename
+    // 同步落盘，返回即在盘；cr-1630 起不经 writer——writer 首建会钉会话头名册），
+    // 之后才 await deliverRow。silent 只落账
+    //（cr-1542 §2.3）；ledger-only / deduped 无 run 面不预写。标记存活到收束 /
+    // 注入消费 / 队列删除（cr-548 孤儿形态的对称面从「起步打」前移到「决策打」）。
+    if (this.inboxWorthy(env) && (plan.action === 'run' || plan.action === 'steer' || queued)) {
+      ledger.inboxStore(uuid, env);
+    }
     if (plan.action !== 'steer' && !queued
       && (opts.recovered !== true || !ledger.hasInboundRow(uuid, env.requestId))) {
-      await ledger.deliverRow(uuid, [this.agentId, env.sender], this.ledgerKindOf(env), this.inboundRowOf(env, text));
+      try {
+        await ledger.deliverRow(uuid, [this.agentId, env.sender], this.ledgerKindOf(env), this.inboundRowOf(env, text));
+      } catch (err) {
+        // plan=run 决策即占门（state.ts），落账抛错发生在 driveRun 的 finally
+        // 之外——不释放则会话本代恒 busy（既有泄漏，随预写一并兜住：标记已在
+        // 盘、下代恢复面重投；本代会话仍可接信）。steer 的门属于活跃 run，不动。
+        if (plan.action === 'run') this.machineFor(uuid).releaseGate();
+        throw err;
+      }
     }
     // 完成回执收束（cr-711 子 Agent / cr-712 跨壳委托同款）：对桶只落账
     //（子/委托会话保留任务与终稿事实），结果转投发起会话——不占串行化门
@@ -474,13 +494,8 @@ export class ConversationService extends Service {
       return 'ledger-only';
     }
     // 队列快照推送（cr-579）：plan=queue = 队列新增点——权威快照 emit
+    //（inbox durable 已在上方随决策预写——cr-1630）
     if (plan.action === 'queue') this.emitQueueChanged(uuid);
-    // inbox durable（A4：busy 排队的信才进 inbox——plan=run 本轮直接消费、
-    // plan=steer 注入活跃 run，均无排队事实；收束链跑只消费机器队列成员，
-    // plan=run 信封入 inbox 即成孤儿〔idle 探针恒忙根因，cr-548〕）
-    if (plan.action === 'queue' && delivery !== 'silent') {
-      ledger.inboxStore(uuid, env);
-    }
     if (plan.action === 'run' || plan.action === 'steer') {
       const outcome = await this.driveRun(uuid, env, plan, opts.resume);
       // 恢复面消费即清（cr-629）：run/steered = 已消费——inbox 剔行防下代
@@ -522,12 +537,22 @@ export class ConversationService extends Service {
       source: 'event',
     });
     // 收信落账门与话语路径同款（steer / busy 排队不收信落账——消费点真序，cr-1119；
-    // 恢复面盘面查重，cr-639）
+    // 恢复面盘面查重，cr-639）。inbox durable 先于落账（cr-1630，话语路径同款
+    // 不变式：标记从决策点起在盘，存活到收束 / 注入消费 / 队列删除）。
     const queued = plan.action === 'queue';
+    if (this.inboxWorthy(env) && (plan.action === 'run' || plan.action === 'steer' || queued)) {
+      ledger.inboxStore(uuid, env);
+    }
     if (plan.action !== 'steer' && !queued
       && (opts.recovered !== true || !ledger.hasInboundRow(uuid, env.requestId))) {
       const row = this.inboundRowOf(env, text);
-      await ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), row);
+      try {
+        await ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), row);
+      } catch (err) {
+        // 话语路径同款：plan=run 决策即占门，落账抛错释放门（标记已在盘，下代重投）
+        if (plan.action === 'run') this.machineFor(uuid).releaseGate();
+        throw err;
+      }
       // cr-1565：silent 便签直播可见——不开 run 无收束重拉驱动，落账即发
       // context-injected（injectionId = requestId：事件行 message_id 同键，
       // 刷新投影行与直播行同锚去重——recordContext 同款模式）。delivery 随帧
@@ -541,10 +566,7 @@ export class ConversationService extends Service {
         });
       }
     }
-    if (queued) {
-      this.emitQueueChanged(uuid);
-      ledger.inboxStore(uuid, env);
-    }
+    if (queued) this.emitQueueChanged(uuid); // inbox durable 已随决策预写（cr-1630）
     if (plan.action === 'run' || plan.action === 'steer') {
       const outcome = await this.driveRun(uuid, env, plan, opts.resume);
       if (opts.recovered === true && outcome !== 'queued') this.ctx.ledger.inboxClear(uuid, env.requestId);
@@ -1056,16 +1078,17 @@ export class ConversationService extends Service {
         ...(steerAttachments !== undefined ? { attachments: steerAttachments } : {}),
       }, { ...this.senderMetaOf(env), requestId: env.requestId }, eventMeta);
       if (injected) {
-        // cr-1251：落账归 ac-ledger（消费点统一落账——loop/inject-consumed）；
-        // 壳侧只登记 inbox durable。崩溃安全：不进机器队列（收束链跑不消费）；
-        // 消费点落账后壳侧对账即清；壳死于窗口内 → 下代 boot 重投为独立 run。
-        if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
+        // cr-1251：落账归 ac-ledger（消费点统一落账——loop/inject-consumed）。
+        // 崩溃安全：不进机器队列（收束链跑不消费）；inbox durable 标记已在
+        // receiveEnvelope 决策点预写（cr-1630），消费点落账后壳侧对账即清；
+        // 壳死于窗口内 → 下代 boot 重投为独立 run。
         return 'steered';
       }
       // steer 落空（cr-627 语义在 per-门下收敛，cr-746）：本会话活跃 run
       // 收束封口后迟到（busy 判定已 per-门——不再有「活跃 run 属其他会话」
-      // 形态；跨会话信在自己门是空闲，plan 恒为 run）。转投：inbox durable
-      // + 本会话 turnQueue 补入队尾，当前 run 收束点链跑消费。
+      // 形态；跨会话信在自己门是空闲，plan 恒为 run）。转投：本会话 turnQueue
+      // 补入队尾，当前 run 收束点链跑消费；inbox durable 标记已在
+      // receiveEnvelope 决策点预写（cr-1630——此前「先落账后打标记」）。
       // cr-713：入站行在转投点补落（steer 分支不再预落）——队信消费靠
       // historyMessagesFor 复读当前消息，行缺席 = 模型失明当前消息。
       // cr-1588/cr-1591：送达时刻——本行在 run 收束封口后的异步窗口内补落
@@ -1074,7 +1097,6 @@ export class ConversationService extends Service {
       // 的终稿之前。
       const text = this.textOf(env);
       await this.ctx.ledger.deliverRow(uuid, this.rosterOf(env), this.ledgerKindOf(env), { ...this.inboundRowOf(env, text), deliveredAt: Date.now() });
-      if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
       this.machineFor(uuid).requeue({
         requestId: env.requestId,
         conversationId: uuid,
@@ -1119,12 +1141,12 @@ export class ConversationService extends Service {
         });
       }
       for (;;) {
-        // 在途标记（cr-639 at-least-once）：run 起步即入 inbox durable、收束
-        // 即清——壳被硬杀（无 restart 回队面：外部杀进程/崩溃）时在途信不再
-        // 随进程蒸发，下代 boot recoverPendingInbox 重投续跑（run 7vmy 实锤：
-        // interrupted 收束后无重投，消息整轮丢失）。链跑每轮同理（队信消费
-        // 后 takeFromInbox 已清，起步重打标记）。事件信封恒 durable（cr-1520）。
-        if (this.inboxWorthy(env)) this.ctx.ledger.inboxStore(uuid, env);
+        // 在途标记（cr-639 at-least-once）已在 receiveEnvelope / receiveEvent
+        // 决策点预写（cr-1630）、收束即清——壳被硬杀（无 restart 回队面：外部
+        // 杀进程/崩溃）时在途信不再随进程蒸发，下代 boot recoverPendingInbox
+        // 重投续跑（run 7vmy 实锤：interrupted 收束后无重投，消息整轮丢失）。
+        // 链跑每轮同理：出队不清标记（takeQueuedBatch 非破坏性——cr-1630），
+        // 标记从入队起一直在盘，收束清整批。事件信封恒 durable（cr-1520）。
         // run 装配覆盖面（cr-1520）：话语信封携 model/access 覆盖；事件信封无此
         // 两位（节律与装配归因果机器 / 会话快照）——传空对象（≠ null：null 是干跑）
         const overrides: RunOverrides = isEventEnvelope(env) ? {} : env;
@@ -1252,8 +1274,10 @@ export class ConversationService extends Service {
         });
         // 在途标记收束即清（cr-639）：run 已 settle = 消息已消费。此后任何
         // 失败（postReply 断链等）不重跑整轮——run 锚缺口归 cr-628
-        // anchorableRuns boot 补投面，不归消息重投面。
+        // anchorableRuns boot 补投面，不归消息重投面。合并批一并清（cr-1630：
+        // 出队不再清 durable，批内合并信的标记从入队起一直在盘，至此才清）。
         this.ctx.ledger.inboxClear(uuid, env.requestId);
+        for (const m of mergedEnv) this.ctx.ledger.inboxClear(uuid, m.requestId);
         this.noteSettled(runId, uuid, finish); // cr-748 收束尾巴（对账面）
         // run 收束通知（cr-591）随 cr-976 B 案退役：前端收敛信号 = run-end
         // 行 durable 落盘（ledger/event-appended 投影 run/settled 帧——与
@@ -1378,8 +1402,10 @@ export class ConversationService extends Service {
    * 空数组 = 无可跑条目。合并判据见 mergeGroupOf。
    */
   private async takeQueuedBatch(machine: ConversationMachine, uuid: string): Promise<AnyEnvelope[]> {
-    // 两段式：先按队列快照非破坏性（inboxRead）算出可跑批次，再破坏性取信
-    //（takeFromInbox 清 durable）——判据要看信封，QueuedTurn 只带 requestId。
+    // 按队列快照非破坏性读信（inboxRead——判据要看信封，QueuedTurn 只带
+    // requestId）。出队**不清** inbox durable（cr-1630）：标记从入队起一直在盘，
+    // 直到该轮 run 收束才清——此前「出队即清、落账后再重打」的窗口里壳死 =
+    // 账本有 / inbox 无 / 无轨迹的死信（且出队→落账之间壳死连账本都没有）。
     const snapshot = machine.queued(uuid);
     const batch: Array<{ turn: ReturnType<ConversationMachine['queued']>[number]; env: AnyEnvelope }> = [];
     let group: string | undefined;
@@ -1397,18 +1423,14 @@ export class ConversationService extends Service {
       this.emitQueueChanged(uuid);
       return [];
     }
-    // 破坏性出队：批内条目 + 批前被跳过的死信，按队列序移除（到批尾止）
+    // 机器队列破坏性出队（inbox durable 不清——见上）：批内条目 + 批前被跳过
+    // 的死信，按队列序移除（到批尾止）
     for (const t of snapshot) {
       machine.removeQueued(t.id);
       if (t.id === batch.at(-1)!.turn.id) break;
     }
-    const out: AnyEnvelope[] = [];
-    for (const b of batch) {
-      const env = this.takeFromInbox(uuid, b.turn.id);
-      if (env !== null) out.push(env);
-    }
     this.emitQueueChanged(uuid); // 队列缩减点（链跑消费 / 死信出队）
-    return out;
+    return batch.map((b) => b.env);
   }
 
   /**
@@ -1514,26 +1536,20 @@ export class ConversationService extends Service {
    * 逐封串行（每封可能是整轮 run）；信封损坏跳过（fail-soft——恢复面
    * 不得因单封坏信拒绝整域续跑）。返回恢复封数。
    *
-   * 定义域 = 上代遗留面（cr-1533）：pending 入参 = boot 收信前拍下的 inbox
-   * 快照 id 集，只重投快照内的信。此前按盘面实时枚举——与实时收信并发：
+   * 定义域 = 上代遗留面（cr-1533）：snapshot 入参 = boot 收信前拍下的 inbox
+   * 快照（ledger.inboxSnapshot——uuid → 信 id 集），只重投快照内的信；
+   * 未传 = 现拍现用（测试/直调形态）。此前按盘面实时枚举——与实时收信并发：
    * 宿主见 boot.ready 即投（拉起壳的那封信起 run 即打在途标记进 inbox，
    * cr-639），恢复面逐封 await 整轮 run 扫到该会话时标记已在盘 → 当作
    * 上代遗留重投 → 忙 → steer 注入活跃 run，终稿被改写成重复提示
    *（admin 判定会话实锤：一条 QQ 消息投两次）。快照后出现的行必是本代
    * 自己写的（在途标记 / busy 排队 / steer 转投），不归恢复面。
    */
-  async recoverPendingInbox(pending?: ReadonlySet<string>): Promise<number> {
-    // 会话根并集（cr-1380 A2）：sessions/ + delegations/——委派方视角的 inbox 同样要恢复
-    const uuids: string[] = [];
-    for (const root of this.ctx.ledger.sessionRoots()) {
-      try { uuids.push(...readdirSync(root)); } catch { /* 根缺席 */ }
-    }
+  async recoverPendingInbox(snapshot?: InboxSnapshot): Promise<number> {
+    // 快照即定义域（cr-1629）：boot 拍下的快照直接消费，不再二扫会话目录
     let recovered = 0;
-    for (const uuid of uuids) {
-      const inboxDir = path.join(this.ctx.ledger.sessionDirOf(uuid), 'inbox');
-      let ids: string[] = [];
-      try { ids = readdirSync(inboxDir).filter((n: string) => n.endsWith('.json')).map((n: string) => n.slice(0, -5)); } catch { continue; }
-      for (const id of (pending === undefined ? ids : ids.filter((id) => pending.has(id)))) {
+    for (const [uuid, ids] of snapshot ?? this.ctx.ledger.inboxSnapshot()) {
+      for (const id of ids) {
         const env = this.ctx.ledger.inboxRead(uuid, id) as AnyEnvelope | null; // 话语 / 事件两形（cr-1520：事件排队也 durable）
         if (env === null || typeof env.requestId !== 'string') continue;
         // 续跑分支（cr-667，A1）：run 有步行且无 settled → 原地续跑（前缀重建、
@@ -1565,65 +1581,6 @@ export class ConversationService extends Service {
       }
     }
     return recovered;
-  }
-
-  /**
-   * boot 收尾一致性对账（cr-666，leftovers C2）：crash 窗口「只落账未执行」
-   * 的入站信收敛——deliverRow 落账后、plan 队列/inbox durable 落盘前壳死，
-   * 该信既无 run 轨迹也不在 inbox（recoverPendingInbox 只扫 inbox durable）
-   * → 死信直到下一条消息带出（cr-648 观测一次，本面把「观察一次」变成
-   * 确定性收敛）。判据全取盘上事实：会话末段连续入站 user 行（requestId 非
-   * reply- 前缀）× journal 无 run-<requestId> 轨迹且无同 requestId 注入行
-   * × 不在机器队列 × 不在 inbox durable → 经 deliver 补投（落账幂等由
-   * requestId 承担；replyTo=user 防 postReply 自激——cr-638 同款）。
-   */
-  async reconcileUndelivered(): Promise<number> {
-    // 会话根并集（cr-1380 A2）：同 recoverPendingInbox
-    const uuids: string[] = [];
-    for (const root of this.ctx.ledger.sessionRoots()) {
-      try { uuids.push(...readdirSync(root)); } catch { /* 根缺席 */ }
-    }
-    let redelivered = 0;
-    for (const uuid of uuids) {
-      const dir = this.ctx.ledger.sessionDirOf(uuid);
-      const { rows } = readLedger(dir);
-      const lines = readJournal(dir);
-      // 逆序收敛末段未决入站（遇首条已消费形态行止：终稿 / 回执 / 机制行）。
-      // 行龄门（cr-666 实测修正）：只收 boot 前落账的行——死信恒为上代壳所写；
-      // 本代进行中的写入（旁路 writer / 在途 run）落账晚于服务创建，误收会
-      // 把进行中消息当死信补投（e2e-cli 实锤：reconcile 竞态多出一行 error 回执）。
-      // cr-1589：结构止行判据在行龄门**之前**——时刻键统一后轨迹行（step/* ·
-      // run-end）也带 timestamp，门在前会让逆扫越过本代终稿/收束行、把上一代
-      // 已消费的入站行当死信重投（对账回归实锤：二次对账多补投一轮）。
-      for (let i = rows.length - 1; i >= 0; i--) {
-        const row = rows[i]!;
-        if (row.role !== 'agent' || row.agent_id === this.agentId) break; // 终稿行止
-        if (row.timestamp > this.bootedAtMs) continue; // 本代写入——不动
-        const req = row.requestId;
-        if (typeof req !== 'string' || req === '' || req.startsWith('reply-')) break;
-        if (row.agent_id !== 'user') break; // receipt 等机制行天然无 run——不收敛
-        const runKey = 'run-' + req;
-        const hasTrace = lines.some((l) => l.run === runKey
-          || (l.type === 'journal-inject' && l.requestId === req));
-        const queued = this.machineFor(uuid).queued(uuid).some((t) => t.id === req); // 队列快照 id = requestId
-        const inInbox = this.ctx.ledger.inboxRead(uuid, req) !== null;
-        if (hasTrace || queued || inInbox) continue; // 在途——由既有恢复面消费
-        // recovered 语义补投：落账行盘面查重（行已在 = 短路不双写——writer
-        // 幂等门在内存，跨树重建不防双写，cr-639 同因）；replyTo=user 防回投
-        // 自激（cr-638）。
-        await this.receiveEnvelope({
-          uuid,
-          requestId: req,
-          sender: row.agent_id,
-          to: this.agentId,
-          kind: 'message',
-          payload: { text: row.content },
-          replyTo: 'user',
-        }, { fresh: true }, { recovered: true });
-        redelivered += 1;
-      }
-    }
-    return redelivered;
   }
 
   /**
@@ -2389,15 +2346,6 @@ export class ConversationService extends Service {
       if (this.allRowIds?.has(token) === true) return []; // 无工具行——滤除
       return [token]; // 工具名/动态注册词形——透传（visible 收敛）
     }))];
-  }
-
-  /** inbox 取信（链跑消费） */
-  private takeFromInbox(uuid: string, requestId: string): AnyEnvelope | null {
-    const stored = this.ctx.ledger.inboxRead(uuid, requestId);
-    if (stored === null) return null;
-    const env = stored as AnyEnvelope;
-    this.ctx.ledger.inboxClear(uuid, requestId);
-    return env;
   }
 
   /** 跨壳回复（邮局投递——sender 端点可达性由邮局路由判定） */

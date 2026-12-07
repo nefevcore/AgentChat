@@ -231,12 +231,18 @@ export class McpService extends Service {
    * 并发到达（群聊多参与者 / subagent 与主会话同窗）时重入会双建连
    * 泄漏旧连接 + 二次注册撞名触发 teardown 拆台。单服务器失败 warn 不炸。
    */
-  async sync(): Promise<void> {
+  async sync(opts: { backgroundIfCached?: boolean } = {}): Promise<void> {
     this.reconcile(); // 配置层对账（settings.mcp——便宜：内存读 + 名集 diff）
     for (const entry of this.servers.values()) {
       if (entry.def.enabled === false) continue;
       if (entry.synced) continue;
+      // cr-1629：承诺面在册的服务器——远端校验转后台，本 run 不等建连 +
+      // tools/list（远程服务器实测把首个 run 的模型调用拖后 3~4s）。缓存面
+      // 已可见，陈旧期语义见 ServerEntry.fromCache（对账落地即修正）。无
+      // 缓存面 = 冷启动盲窗，仍阻塞发现（否则本 run 没有 MCP 工具）。
+      const backgroundable = opts.backgroundIfCached === true && entry.fromCache && entry.tools.size > 0;
       if (entry.syncing) {
+        if (backgroundable) continue; // 校验在飞——同上不拦 run（单飞语义不受影响）
         await entry.syncing; // 首飞收尾（成功置 synced / 失败已 teardown）；本 run 不再重试
         continue;
       }
@@ -248,6 +254,7 @@ export class McpService extends Service {
         .finally(() => {
           entry.syncing = null;
         });
+      if (backgroundable) continue;
       await entry.syncing;
     }
   }
@@ -558,7 +565,7 @@ export class McpService extends Service {
    * 服务器清单」内的可见（缺省 = 全局池；差异层 servers 覆盖）。
    */
   private async prepareRun(request: { agent?: string; tools?: string[] }): Promise<void> {
-    await this.sync();
+    await this.sync({ backgroundIfCached: true });
     await this.scopeForAgent(request);
   }
 

@@ -8,8 +8,9 @@
 // ⑤ fs 无关性 + 存量兼容（v2 事件摘要代回放头不回退）；
 // ⑥ archive-all 批量面 + 二次压缩（逻辑代叠加 + 物理解耦）。
 // ⑦ uuid 形会话进归档（cr-1458：去 pairIncludes 门——同壳任务 / singles 已是主形态）。
+// ⑧ archive-all 触发评估缓存（cr-1629：输入未变不重算；阈值 / 文件变更重评；换代沿用）。
 // ============================================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
@@ -484,6 +485,57 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 30_000);
+
+  // cr-1629：批量面触发评估缓存——评估是纯函数（会话目录文件 × 生效阈值），
+  // 输入未变不重算；阈值变更 / 文件变更后重评；跨壳换代（新服务实例）沿用。
+  // 夹具取确定带：阈值 100 token（200 × 0.5）× 一行 200 字符 ASCII（估算 60
+  // token——未超阈；落盘 ~420 字节 > 阈值×3 ——过字节剪枝线，进评估面）。
+  it('⑧ archive-all 评估缓存：输入未变不重算；阈值 / 文件变更后重评；换代沿用（cr-1629）', async () => {
+    seedAgent('kappa', { archive: { maxContextTokens: 200, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = '0192f3bb-7c1e-7d52-9b3e-5a6b7c8d9e11';
+    type Probe = { triggerCtxOf(u: string): unknown; pending: Map<string, string> };
+    const row = (r: Array<{ conversationId: string; skipped?: boolean; reason?: string }>) => r.find((x) => x.conversationId === uuid);
+    let h: Awaited<ReturnType<typeof bootShellRows>> | null = await bootShellRows('kappa', { digestText: '缓存用例总结。' });
+    try {
+      await h.ledger.deliverRow(uuid, ['kappa', 'user'], 'user', {
+        role: 'agent', content: 'x'.repeat(200), agent_id: 'user', requestId: 'c1', uuid,
+      });
+      const evals = vi.spyOn(h.archive as unknown as Probe, 'triggerCtxOf');
+      const first = await h.archive.archiveAll();
+      expect(evals.mock.calls.length).toBe(1); // 首评：真评估（每会话每次评估恰算一次触发 ctx）
+      expect(row(first)).toEqual({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
+      // 输入未变 → 不重算
+      expect(row(await h.archive.archiveAll())).toEqual({ conversationId: uuid, skipped: true, reason: 'verdict-cached' });
+      expect(evals.mock.calls.length).toBe(1);
+      await h.dispose();
+      h = null;
+      // 换代（新服务实例 = 下一次 boot）：缓存从盘面载入，同样不重算
+      h = await bootShellRows('kappa', { digestText: '缓存用例总结。' });
+      const evals2 = vi.spyOn(h.archive as unknown as Probe, 'triggerCtxOf');
+      expect(row(await h.archive.archiveAll())?.reason).toBe('verdict-cached');
+      expect(evals2.mock.calls.length).toBe(0);
+      // 阈值变更（只改配置，会话文件不动）→ 重评
+      fs.writeFileSync(path.join(ROOT, 'agents', 'kappa', 'archive.json'), JSON.stringify({ maxContextTokens: 150, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 }), 'utf-8');
+      const raised = await h.archive.archiveAll();
+      expect(evals2.mock.calls.length).toBe(1);
+      expect(row(raised)).toEqual({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
+      expect(row(await h.archive.archiveAll())?.reason).toBe('verdict-cached');
+      expect(evals2.mock.calls.length).toBe(1);
+      // 会话文件变更（新增 300 字符 → 估算 150 token > 阈值 75）→ 重评并真触发
+      await h.ledger.deliverRow(uuid, ['kappa', 'user'], 'user', {
+        role: 'agent', content: 'y'.repeat(300), agent_id: 'user', requestId: 'c2', uuid,
+      });
+      const grown = await h.archive.archiveAll();
+      expect(evals2.mock.calls.length).toBe(2);
+      expect(row(grown)?.skipped).toBeFalsy();
+      // 等整理轮闭环再拆树（编排收束——不留给 dispose 竞态）
+      for (let i = 0; i < 40 && ((h.archive as unknown as Probe).pending.size > 0); i++) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    } finally {
+      await h?.dispose();
+    }
+  }, 40_000);
 
   it('cr-1190 续修：v1 头行 + v2 事件行混合会话走 v2 语义——边界落代 + 摘要行 + 物理回收', async () => {
     seedAgent('iota', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });

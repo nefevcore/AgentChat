@@ -34,11 +34,11 @@ import { readRegistryFailSoft } from 'ac-plugin-core';
 import { DEV_MODE } from 'ac-sandbox-core';
 import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, displayNameOf, type ConfigMigrationEdge } from 'ac-agents-core';
 import { subjectFingerprint } from 'ac-fingerprint-core';
-import { IMPORTED_ROWS, COMPANION_ROWS, COMPANION_ROW_ROOTS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, guardPluginModule } from 'ac-shell-rows';
+import { IMPORTED_ROWS, COMPANION_ROWS, COMPANION_ROW_ROOTS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule } from 'ac-shell-rows';
 import { makeHostFaceClientRow } from 'ac-host-face-client';
 import { handleAdminFrame, type AdminFrame } from './admin-frame.ts';
 import { shellSelfRoot, startHostRevive } from './host-revive.ts';
-import { makeLedgerRow } from 'ac-ledger';
+import { makeLedgerRow, type InboxSnapshot } from 'ac-ledger';
 import { scriptedBenchRow, type BenchRunOptions, type BenchReport } from 'ac-bench';
 import { makeConversationRow } from 'ac-shell-conversation';
 import { makeSubagentRow } from 'ac-shell-subagent';
@@ -88,30 +88,6 @@ function ledgerHasPendingInbox(ledger: { inboxList(uuid: string): unknown[] } & 
     }
   } catch { /* 根目录缺席 */ }
   return false;
-}
-
-/** 收信前 inbox 快照（cr-1533 恢复面定义域）：会话根全集中已存在的
- * inbox 信 id 集——这些是上代遗留（本代尚未收信，盘上的一切都不是本代
- * 写的）。恢复面只重投快照内的信；快照后出现的行 = 本代在途标记 /
- * busy 排队 / steer 转投，不归恢复面（boot 时序：listen 之前拍）。 */
-function inboxIdsSnapshot(ctx: Context): ReadonlySet<string> {
-  const out = new Set<string>();
-  const ledger = ctx.get('ledger', false) as
-    | { sessionRoots?: () => string[] }
-    | undefined;
-  const roots = ledger?.sessionRoots?.();
-  if (roots === undefined) return out;
-  for (const root of roots) {
-    let uuids: string[] = [];
-    try { uuids = fs.readdirSync(root); } catch { continue; }
-    for (const uuid of uuids) {
-      const inboxDir = path.join(root, uuid, 'inbox');
-      let names: string[] = [];
-      try { names = fs.readdirSync(inboxDir); } catch { continue; }
-      for (const name of names) if (name.endsWith('.json')) out.add(name.slice(0, -5));
-    }
-  }
-  return out;
 }
 
 // —— argv 契约 ——
@@ -211,9 +187,12 @@ export interface ShellMenuRowset {
 
 /** workspace 依赖闭包（cr-1022 批3 指纹足迹面）：包根 → 自身 + 递归
  * package.json dependencies（workspace:/link: 协议——运行时足迹；dev
- * 依赖不入）。环安全（visited）；解析失败链路原样保留（坏 package.json
- * 不阻断 boot——该包根自身仍入指纹）。 */
-export function workspaceClosureRoots(pkgRoot: string): string[] {
+ * 依赖不入）。环安全；解析失败链路原样保留（坏 package.json 不阻断
+ * boot——该包根自身仍入指纹）。memo（cr-1629）：包根 → 该包闭包子树，调用方
+ * 跨多次调用传入同一张表——每行闭包都带同一批纯库（34 行 = 528 节点 /
+ * 75 唯一根），逐行重走 = 同一份 package.json 读 7 遍；表只在单次计算内
+ * 有效（依赖声明在两次计算之间可变，不做进程级缓存）。 */
+export function workspaceClosureRoots(pkgRoot: string, memo?: Map<string, string[]>): string[] {
   const repoRoot = (() => {
     let dir = pkgRoot;
     for (let i = 0; i < 8; i++) {
@@ -224,13 +203,15 @@ export function workspaceClosureRoots(pkgRoot: string): string[] {
     }
     return pkgRoot;
   })();
-  const out: string[] = [];
-  const visited = new Set<string>();
-  const walk = (dir: string): void => {
+  const table = memo ?? new Map<string, string[]>();
+  // 子树 = 自身 + 各 workspace 依赖的子树（去重）。进行中即入表（环安全：
+  // 环回到进行中的节点只拿到其已累积的部分子树——均为合法闭包成员）
+  const walk = (dir: string): string[] => {
     const resolved = path.resolve(dir);
-    if (visited.has(resolved)) return;
-    visited.add(resolved);
-    out.push(resolved);
+    const cached = table.get(resolved);
+    if (cached !== undefined) return cached;
+    const subtree = [resolved];
+    table.set(resolved, subtree);
     let deps: Record<string, string> = {};
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(resolved, 'package.json'), 'utf-8')) as {
@@ -238,7 +219,7 @@ export function workspaceClosureRoots(pkgRoot: string): string[] {
       };
       deps = pkg.dependencies ?? {};
     } catch {
-      return; // 无/坏 package.json——叶节点
+      return subtree; // 无/坏 package.json——叶节点
     }
     for (const [name, spec] of Object.entries(deps)) {
       if (!spec.startsWith('workspace:') && !spec.startsWith('link:')) continue;
@@ -246,14 +227,14 @@ export function workspaceClosureRoots(pkgRoot: string): string[] {
       // workspace 惯例 packages/<name>（apps 域回退）
       for (const cand of [path.join(repoRoot, 'packages', name), path.join(repoRoot, 'apps', name)]) {
         if (fs.existsSync(path.join(cand, 'package.json'))) {
-          walk(cand);
+          for (const root of walk(cand)) if (!subtree.includes(root)) subtree.push(root);
           break;
         }
       }
     }
+    return subtree;
   };
-  walk(pkgRoot);
-  return out;
+  return [...walk(pkgRoot)];
 }
 
 /** 目录行 → 菜单行定义（name = link: 装载路径——installed 行 = link: 安装目录） */
@@ -548,7 +529,11 @@ export async function assembleRows(
   // 装配终检（cr-521）：排空至定点。PENDING fiber 的 await 立即返回不报错
   //（依赖未到——闭包/装配序缺口的静默面）——统一排空后断言 ACTIVE：倒序
   // 装配的瞬态在此收敛，行集闭包缺口（依赖行被排除/目录漂移）fail-loud。
-  for (const fiber of fibers) await fiber;
+  // cr-1629：经 fiber.await() 排空而非 `await fiber`——ctx.plugin 返回的包装
+  // 是 thenable，但 rowAssemblers 路径落表的是裸 Fiber（await 裸 Fiber 不
+  // 等待），依赖未到即注册的行此前从未被真正排空（靠别的行排空耗时顺带
+  // 激活——按需装载行接入装配器面后现形）。
+  for (const fiber of fibers) await fiber.await();
   for (const fiber of fibers) {
     if (fiber.state !== FiberStates.ACTIVE) {
       throw new Error(
@@ -801,6 +786,10 @@ export async function bootShell(
   // 现算（listWithOwner 按 fiber 归属分组 → fiber 名经 fiberNames 桥回行 id）。
   // boot 回填只剩审计快照职责（boot-graph.json 落盘——非承重面）。
   const allRowIds: string[] = rowset.rowIds;
+  // fiber 名桥（assembleRows 回填）：rowToolFace 是活查询，行 apply 期挂的
+  // 定时器回调（如 memory 迁移的 agents.list）可能在回填前调到——先声明后
+  // 赋值，未回填 = 空桥（行词原样透传，cr-1629）
+  let fiberNames: Record<string, string> = {};
   const rowToolFace = (): Record<string, string[]> => {
     const toolsSvc = ctx.get('tools', false) as
       | { listWithOwner(): Array<{ name: string; owner: string }> }
@@ -889,7 +878,16 @@ export async function bootShell(
     shellRows: rowset.rows, // cr-1022 批4：活装配行集（spawn 词面/子物化定义源）
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
   })));
-  const { ready: rowsReady, fibers, fiberNames } = await assembleRows(rowset.rowIds, ctx, {
+  // 按需装载行（cr-1629）：点名的重依赖行在装配循环**开始前**预取——循环内
+  // 不留宏任务间隙（行 apply 期挂的定时器不得在装配未完时触发：run 不得见到
+  // 半装的工具面）；装载后的 Plugin 经同步装配器接入。替换行跳过——替换件
+  // 装配器已由上方 replace 循环注册。
+  for (const id of rowset.rowIds) {
+    if (!Object.hasOwn(ON_DEMAND_ROWS, id) || rowset.replacedIds.has(id)) continue;
+    const plugin = await ON_DEMAND_ROWS[id]();
+    registerRowAssembler(id, (c) => (c as Context).plugin(plugin));
+  }
+  const { ready: rowsReady, fibers, fiberNames: assembledFiberNames } = await assembleRows(rowset.rowIds, ctx, {
     // durable-interaction 等 per-agent 域行随 agent 域锚定（影子 = 物化域，
     // 与 ledger agentDirOverride 同源——D4 每实例只写自己域）；fs/shell 族
     // 沙箱基准单源 = WorkspaceShim（files/<agentId> 懒建——cr-754 退役
@@ -902,6 +900,7 @@ export async function bootShell(
     },
     customImplIds: rowset.replacedIds,
   });
+  fiberNames = assembledFiberNames;
   // 审计快照（cr-1114 批1 改动6）：rowTools 回填退役为 boot-graph 专用——
   // 承重路径（垫片/conversation）已换 rowToolFace 活查询，此处一次性快照仅审计落盘。
   writeBootGraphSnapshot(path.resolve(args.dataRoot), args.agentId, rowset, rowToolFace());
@@ -956,6 +955,8 @@ export async function bootShell(
 
   // 主体指纹自报（R-7：入指纹 = 行集推导一切——config + catalog + 行包内容；
   // 无 path 的占位行不入行集指纹面〔未实现 = 未生效〕）。boot.ready 第四域。
+  // cr-1629：闭包 walk 跨行共用一张记忆表（见 workspaceClosureRoots）。
+  const closureMemo = new Map<string, string[]>();
   const fingerprint = subjectFingerprint({
     // cr-918/920：身份源 = readAgentConfig（patch 赢 + 单元文件合成——
     // config.json 镜像退役后裸读必 ENOENT；指纹值随身份形态换代漂移一次
@@ -968,9 +969,9 @@ export async function bootShell(
     rows: rowset.rows
       .filter((row) => row.path !== undefined)
       .flatMap((row) => {
-        const roots = [...workspaceClosureRoots(path.resolve(row.path!))];
+        const roots = workspaceClosureRoots(path.resolve(row.path!), closureMemo);
         const companion = row.id in COMPANION_ROW_ROOTS ? COMPANION_ROW_ROOTS[row.id] : undefined;
-        if (companion !== undefined) roots.push(...workspaceClosureRoots(path.resolve(companion)));
+        if (companion !== undefined) roots.push(...workspaceClosureRoots(path.resolve(companion), closureMemo));
         return roots.map((root, i) => ({ id: i === 0 ? row.id : row.id + '/' + path.basename(root), root }));
       }),
   });
@@ -1305,10 +1306,11 @@ export async function bootShell(
   // 枚举与本代实时收信并发，会把本代刚打上的在途标记当上代遗留重投
   // → steer 注入活跃 run；快照后出现的行必是本代自己写的）。快照在
   // server.listen 之前拍——listen 后宿主即可投递。fire-and-forget：恢复
-  // run 走正常事件面，不阻塞 boot 返回。
-  const inboxSnapshot = inboxIdsSnapshot(ctx);
+  // run 走正常事件面，不阻塞 boot 返回。快照枚举单源 = ledger.inboxSnapshot
+  //（cr-1629：恢复面直接消费快照，不再二扫会话目录）。
+  const inboxSnapshot = (ctx.get('ledger', false) as { inboxSnapshot(): InboxSnapshot } | undefined)?.inboxSnapshot();
   const convSvc = ctx.get('conversation', false) as
-    | { recoverPendingInbox?(pending?: ReadonlySet<string>): Promise<number>; reconcileUndelivered?(): Promise<number>; replayAnsweredInteractions?(): Promise<number>; receiveEnvelope?(env: unknown, ack: { fresh: boolean }): Promise<unknown> }
+    | { recoverPendingInbox?(snapshot?: InboxSnapshot): Promise<number>; replayAnsweredInteractions?(): Promise<number>; receiveEnvelope?(env: unknown, ack: { fresh: boolean }): Promise<unknown> }
     | undefined;
   const inboxRecovery: Promise<void> = convSvc?.recoverPendingInbox !== undefined
     ? convSvc.recoverPendingInbox(inboxSnapshot)
@@ -1320,17 +1322,9 @@ export async function bootShell(
           if (n > 0) process.stderr.write('[shell] inbox 恢复补投：' + n + ' 封\n');
         })
     : Promise.resolve();
-  // ④ 收尾一致性对账（cr-666，leftovers C2）：crash 窗口「只落账未执行」
-  // 的入站信（无 run 轨迹、不在队列/收件箱）确定性补投——兜在 inbox 恢复
-  // 之后（在途信先由既有恢复面消费，对账只收残余死信）。
-  if (convSvc?.reconcileUndelivered !== undefined) {
-    void inboxRecovery
-      .then(() => convSvc.reconcileUndelivered!())
-      .then((n) => { if (n > 0) process.stderr.write('[shell] 收尾对账补投：' + n + ' 封\n'); })
-      .catch((err: unknown) => {
-        process.stderr.write('[shell] 收尾对账补投失败：' + String(err) + '\n');
-      });
-  }
+  // ④ 收尾一致性对账（cr-666）已退役（cr-1630）：inbox durable 改为在
+  // run/steer/queue 决策点预写、先于落账——「只落账未执行」的崩溃窗口不复
+  // 存在，此类信恒落在 inbox 里由上方恢复面消费；不再全量扫账本。
   // 归档跨壳代自愈（cr-1527）：上一代壳的整理轮可能已跑完并 committed，但
   // 编排（等待窗 → 落边界）随壳换代蒸发（restart_shell / idle-exit / 崩溃）
   // ——恢复面跑完（恢复的整理轮此时已收束、digest 在账本 run 事实里）后对

@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { LedgerWriter, type SettleFacts } from './writer.ts';
+import { LedgerWriter, inboxClearAt, inboxListAt, inboxStoreAt, type SettleFacts } from './writer.ts';
 import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
@@ -104,6 +104,12 @@ export interface LedgerRowOptions {
  * delegation = 委派方管理账（dispatch/回执）。视角选择是显式调用语义，
  * 不靠盘面副作用分流（cr-1381 铁律不变）。 */
 export type SessionRole = 'session' | 'delegation';
+
+/** inbox 盘面快照（cr-1629）：会话 uuid → inbox 信 id 集（readdir 序，仅 .json） */
+export type InboxSnapshot = ReadonlyMap<string, readonly string[]>;
+
+/** 会话重定向表（meta/session-redirects.json 读面形状——cr-1437 寻址契约） */
+type RedirectTable = Map<string, { session?: string; delegation?: string }>;
 
 export class LedgerService extends Service {
   private dataRoot: string;
@@ -323,7 +329,13 @@ export class LedgerService extends Service {
    *  表由宿主通道行写（如 reception 真身），本壳只读——表只增不改，
    *  缓存 miss 重读盘面（新会话低频，一次读可忽略）。 */
   resolveDir(role: SessionRole, uuid: string): string {
-    const hit = this.redirectTable().get(uuid);
+    return this.resolveDirIn(this.redirectTable(), role, uuid);
+  }
+
+  /** resolveDir 本体（表已取好）：批量枚举面（inboxSnapshot）对全量 uuid 复用
+   *  同一份表——redirectTable 每次调用都 stat 表文件，逐 uuid 取表 = 会话数次 stat */
+  private resolveDirIn(table: RedirectTable, role: SessionRole, uuid: string): string {
+    const hit = table.get(uuid);
     const dir = role === 'session' ? hit?.session : hit?.delegation;
     return dir ?? path.join(this.layoutRoot(role), uuid);
   }
@@ -332,7 +344,7 @@ export class LedgerService extends Service {
    *  见 cr-1437）：轻缓存——载入后表增长靠 miss 重读（载入时刻 + 3s 节流，
    *  防扫描循环高频重读）。表缺席/损坏 = 空（回退布局根——不 fail，旧
    *  会话照常；缺席的后果由通道行启动一致性校验兜底）。 */
-  private redirectTable(): Map<string, { session?: string; delegation?: string }> {
+  private redirectTable(): RedirectTable {
     const file = path.join(this.dataRoot, 'meta', 'session-redirects.json');
     try {
       const stat = fs.statSync(file);
@@ -815,12 +827,15 @@ export class LedgerService extends Service {
 
   // —— inbox durable（A4：投递未消费消息；队列事实源——收束后链跑消费） ——
 
+  // 按会话目录直操作（cr-1630）：不经 writerFor——writer 首建即钉会话头名册
+  //（participants/kind 首建生效），inbox 面以占位 [agent]/'user' 构造 writer
+  // 会把新会话的头钉错；且 inboxStore 先于 deliverRow 落盘须同步 durable。
   inboxStore(uuid: string, envelope: { requestId: string; payload?: unknown }): void {
-    this.writerFor(uuid, [this.agentId], 'user').inboxStore(envelope);
+    inboxStoreAt(this.sessionDirOf(uuid), envelope);
   }
 
   inboxList(uuid: string): Array<{ requestId: string; envelope: unknown }> {
-    return this.writerFor(uuid, [this.agentId], 'user').inboxList()
+    return inboxListAt(this.sessionDirOf(uuid))
       .map(({ requestId }) => ({ requestId, envelope: this.inboxRead(uuid, requestId) }));
   }
 
@@ -836,7 +851,34 @@ export class LedgerService extends Service {
   }
 
   inboxClear(uuid: string, requestId: string): void {
-    this.writerFor(uuid, [this.agentId], 'user').inboxClear(requestId);
+    inboxClearAt(this.sessionDirOf(uuid), requestId);
+  }
+
+  /**
+   * inbox 盘面快照（cr-1629）：会话根全集（sessionRoots——布局双根 + 重定向
+   * 域）× 每会话 inbox/*.json 一次枚举。boot 恢复面定义域（cr-1533 收信前
+   * 快照）的枚举单源——此前 boot 快照与 recoverPendingInbox 各扫一遍会话
+   * 目录。会话目录恒经 sessionDirOf 解析（重定向会话同样入快照）；同 uuid
+   * 多根命中（C,C 短任务两视角）只取一份——两视角解析到同一目录，重复枚举
+   * 只会把同一 inbox 列两遍。只列不读：信封体仍经 inboxRead 现读。
+   */
+  inboxSnapshot(): InboxSnapshot {
+    const out = new Map<string, string[]>();
+    const table = this.redirectTable();
+    for (const root of this.sessionRoots()) {
+      let uuids: string[] = [];
+      try { uuids = fs.readdirSync(root); } catch { continue; }
+      for (const uuid of uuids) {
+        if (out.has(uuid)) continue;
+        try {
+          const ids = fs.readdirSync(path.join(this.resolveDirIn(table, 'session', uuid), 'inbox'))
+            .filter((n) => n.endsWith('.json'))
+            .map((n) => n.slice(0, -5));
+          if (ids.length > 0) out.set(uuid, ids);
+        } catch { /* 无 inbox 目录——不入快照 */ }
+      }
+    }
+    return out;
   }
 }
 
