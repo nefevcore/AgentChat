@@ -1650,3 +1650,6 @@
 - 【cr-1629 2026-12-07 perf(shell): 壳启动开销优化——主体指纹按包根去重 / pwsh 探测惰性化 / 凭据密钥惰性派生 / inbox 快照与恢复面扫描合一 / sap-adt 行懒装载】
 - 【cr-1630 2026-12-07 inbox durable 先于落账（根除「只落账未执行」崩溃窗口）——退役 boot 收尾对账 reconcileUndelivered 与 readLedgerTail】
 - 【cr-1632 2026-12-07 restart_shell 续跑撞归档整理轮失效：boot 续跑注入前按会话状态先收口达阈归档（requestArchive 合并在途编排）；排队整理指令行回放改随驱动 run 轮位（驱动行绑定）；整理轮等待窗判据改 exact run】
+- 【cr-1633 2026-12-07 事件信封 run 按会话模型：driveRun 模型解析补 conv-settings 会话 model（信封显式 > 会话模型 > 快照/Agent 默认）——此前事件轮恒落 Agent 默认，restart_shell 续跑轮由另一档模型执行且与用户轮交替触发快照重算】
+- 【cr-1634 2026-12-07 deliverOutcomeOf 排队如实回报：receiveEnvelope 返 queued 映射 kind:queued（此前落 run 分支——空 result + 账本末行当终稿，send_agent wait=false 把已排队当已回复）】
+- 【cr-1635 2026-12-07 会话视图驱动行归口：无 run 键 context 行的 requestId 命中 run-<id> 且该 run 有事实 → 归口注入卡（排队的归档请求卡挂整理轮，不再显示在在途轮步流中间）】
