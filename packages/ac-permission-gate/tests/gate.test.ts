@@ -696,3 +696,204 @@ describe('per-step 生效（cr-1259）：会话键 approval 选择即写 → 门
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1); // 无新卡
   });
 });
+
+// cr-1643：等待面与 call.signal 竞速——等审批处 stop 即生效（此前等待面不看
+// signal，run 停在 mapLimit 的 Promise.all 上无人能收束）。甲曾按 CLI 族「stop
+// 即关卡」实施；乙 A′（现行）：stop 不关卡——卡片是可恢复检查点，批准后由续跑
+// run 以回放步兑现。
+describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () => {
+  const stopReason = () => new DOMException('stop 请求', 'AbortError');
+
+  it('等审批处 abort → 限时返回 aborted；卡**仍 pending**（检查点留存，I2）；after-execute 恰一次带「未执行」；工具体未执行', async () => {
+    const { ctx } = await boot();
+    const probe = await reg(ctx, { name: 'probe-abort', needPermission: true });
+    const events: Array<{ call: Record<string, unknown>; result: Record<string, unknown> }> = [];
+    ctx.on('tool/after-execute', (call: Record<string, unknown>, result: Record<string, unknown>) => {
+      events.push({ call, result });
+    });
+    const ctrl = new AbortController();
+    const p = ctx.tools.execute({
+      name: 'probe-abort', args: {}, conversationId: 'user~probe', agentId: 'probe-agent',
+      runId: 'run-a1', toolCallId: 'call_a1', signal: ctrl.signal,
+    });
+    for (let i = 0; i < 100; i++) {
+      if (ctx.durableInteraction.listOpen({ kind: 'approval' }).length > 0) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(1);
+    expect(probe.executed).toBe(0);
+    ctrl.abort(stopReason());
+    const r = await Promise.race([p, new Promise((res) => setTimeout(() => res('TIMEOUT'), 1000))]);
+    expect(r).not.toBe('TIMEOUT');
+    const out = r as { ok: boolean; error?: string };
+    expect(out.ok).toBe(false);
+    expect(String(out.error)).toContain('审批等待期间 run 被中断');
+    expect(String(out.error)).toContain('工具未执行');
+    expect(probe.executed).toBe(0); // 门在工具体之前：确定未执行
+    // cr-1498 同款：veto 路径补发 after-execute → 账本落显式结果行
+    expect(events).toHaveLength(1);
+    expect(events[0]!.call.toolCallId).toBe('call_a1');
+    expect(String(events[0]!.result.error)).toContain('工具未执行');
+    // 乙 A′（I2）：stop 不关卡——卡片 pending 留存 = 可恢复检查点；run 随之
+    // interrupted 收束（veto 落未执行结果行）
+    const rec = ctx.durableInteraction.list({ kind: 'approval' })[0]!;
+    expect(rec.state).toBe('pending');
+    expect((rec.payload as { checkpoint?: unknown }).checkpoint).toEqual({ run: 'run-a1', step: -1, toolCallId: 'call_a1' });
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(1);
+  });
+
+  it('进入等待前 signal 已中止 → 不开卡直接 veto（无悬置卡）', async () => {
+    const { ctx } = await boot();
+    const probe = await reg(ctx, { name: 'probe-pre-abort', needPermission: true });
+    const ctrl = new AbortController();
+    ctrl.abort(stopReason());
+    const r = await ctx.tools.execute({
+      name: 'probe-pre-abort', args: {}, conversationId: 'user~probe', agentId: 'probe-agent',
+      runId: 'run-a2', toolCallId: 'call_a2', signal: ctrl.signal,
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('审批等待期间 run 被中断');
+    expect(probe.executed).toBe(0);
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('批准先于中止到达 → 中止不关卡（done 已落定），放行语义不变', async () => {
+    const { ctx } = await boot();
+    const probe = await reg(ctx, { name: 'probe-race', needPermission: true });
+    const ctrl = new AbortController();
+    const p = ctx.tools.execute({
+      name: 'probe-race', args: {}, conversationId: 'user~probe', agentId: 'probe-agent',
+      runId: 'run-a3', toolCallId: 'call_a3', signal: ctrl.signal,
+    });
+    for (let i = 0; i < 100; i++) {
+      if (ctx.durableInteraction.listOpen({ kind: 'approval' }).length > 0) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const open = ctx.durableInteraction.listOpen({ kind: 'approval' })[0]!;
+    ctx.durableInteraction.reply(open.id, { approved: true, scope: 'call' } as never); // replied 同步消费 → finish(approved)
+    ctrl.abort(stopReason()); // 之后到达的中止：onAbort 见 done 直接返回
+    const r = await p;
+    expect(r.ok).toBe(true);
+    expect(probe.executed).toBe(1);
+    expect(ctx.durableInteraction.get(open.id)!.state).toBe('answered'); // 未被关卡
+  });
+
+  it('无 signal 的调用照常等待——存量直调路径不变', async () => {
+    const { ctx } = await boot();
+    const probe = await reg(ctx, { name: 'probe-nosig', needPermission: true });
+    const r = await runWithReply(ctx, { name: 'probe-nosig', args: {}, conversationId: 'user~probe', runId: 'run-a4' });
+    expect(r.ok).toBe(true);
+    expect(probe.executed).toBe(1);
+    expect(ctx.durableInteraction.list({ kind: 'approval' })[0]!.state).toBe('answered');
+  });
+});
+
+// cr-1643 乙 A′ §3.2：按身份附着（I3）——同身份（会话键 + 工具名 + 参数深等）的
+// 未关闭卡在场 → 复用，不开新卡。
+describe('cr-1643 乙：按身份附着', () => {
+  it('另一 run 重发同身份调用 → 附着到同一张卡；批准后两个等待方各自放行', async () => {
+    const { ctx } = await boot();
+    const probe = await reg(ctx, { name: 'probe-attach', needPermission: true });
+    const p1 = ctx.tools.execute({
+      name: 'probe-attach', args: { a: 1 }, conversationId: 'user~attach', agentId: 'probe-agent',
+      runId: 'run-at1', toolCallId: 'call_at1',
+    });
+    for (let i = 0; i < 100; i++) {
+      if (ctx.durableInteraction.listOpen({ kind: 'approval' }).length > 0) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const p2 = ctx.tools.execute({
+      name: 'probe-attach', args: { a: 1 }, conversationId: 'user~attach', agentId: 'probe-agent',
+      runId: 'run-at2', toolCallId: 'call_at2',
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(1);
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(1);
+    ctx.durableInteraction.reply(ctx.durableInteraction.listOpen({ kind: 'approval' })[0]!.id, { approved: true, scope: 'call' } as never);
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(probe.executed).toBe(2); // 各自的调用各执行一次（附着 ≠ 转授：两个等待方都是真实的在途调用）
+  });
+});
+
+// cr-1643 乙 B §3.3：兑现分支——回放步的调用带 meta.approvalOf。
+describe('cr-1643 乙：兑现分支', () => {
+  /** 预置一张 answered-批准卡（带 checkpoint） */
+  function seedApproved(ctx: Context, over: Record<string, unknown> = {}): string {
+    const rec = ctx.durableInteraction.open({
+      key: 'user~redeem', kind: 'approval', owner: 'probe-agent',
+      payload: { tool: 'probe-redeem', args: { cmd: 'dir' }, checkpoint: { run: 'run-x', step: 0, toolCallId: 'call_x' }, ...over } as never,
+      correlationId: 'call_x',
+    });
+    ctx.durableInteraction.reply(rec.id, { approved: true, scope: 'call' });
+    return rec.id;
+  }
+  it('合法 → 兑现：close(consumed) + 工具体可见 full-access + 执行恰一次；二次重放 → veto「已失效」', async () => {
+    const { ctx } = await boot();
+    let access: unknown;
+    const f = ctx.plugin({
+      name: 'ac-test-redeem',
+      inject: ['tools'],
+      apply(c: Context) {
+        c.tools.register({ name: 'probe-redeem', needPermission: true, execute: (_a: unknown, call: { access?: unknown }) => { access = call.access; return { ok: true }; } });
+      },
+    });
+    await f;
+    booted.at(-1)!.fibers.push(f);
+    const id = seedApproved(ctx);
+    const r = await ctx.tools.execute({
+      name: 'probe-redeem', args: { cmd: 'dir' }, conversationId: 'user~redeem', agentId: 'probe-agent',
+      runId: 'run-redeem', toolCallId: 'call_new', meta: { approvalOf: id },
+    });
+    expect(r.ok).toBe(true);
+    expect(access).toBe('full-access');
+    expect(ctx.durableInteraction.get(id)).toMatchObject({ state: 'closed', closedReason: 'consumed' });
+    // 二次重放（同 id 再来）：记录已关闭 → veto，不二次执行
+    const r2 = await ctx.tools.execute({
+      name: 'probe-redeem', args: { cmd: 'dir' }, conversationId: 'user~redeem', agentId: 'probe-agent',
+      runId: 'run-redeem2', toolCallId: 'call_new2', meta: { approvalOf: id },
+    });
+    expect(r2.ok).toBe(false);
+    expect(String(r2.error)).toContain('批准已失效');
+  });
+  it('非法四态 → veto：无 checkpoint / 身份不符（改参）/ 非 answered-批准 / 记录缺席', async () => {
+    const { ctx } = await boot();
+    await reg(ctx, { name: 'probe-redeem', needPermission: true });
+    const noCp = seedApproved(ctx, { checkpoint: undefined });
+    // 改参：approvalOf 指向批准记录，但本次调用参数不同 → 身份不一致
+    const r1 = await ctx.tools.execute({
+      name: 'probe-redeem', args: { cmd: 'other' }, conversationId: 'user~redeem', agentId: 'probe-agent',
+      runId: 'run-r1', toolCallId: 'c1', meta: { approvalOf: noCp },
+    });
+    expect(r1.ok).toBe(false);
+    expect(String(r1.error)).toContain('批准已失效');
+    // 纯「身份不符」：带 checkpoint 但参数不同
+    const withCp = seedApproved(ctx);
+    const r2 = await ctx.tools.execute({
+      name: 'probe-redeem', args: { cmd: 'other' }, conversationId: 'user~redeem', agentId: 'probe-agent',
+      runId: 'run-r2', toolCallId: 'c2', meta: { approvalOf: withCp },
+    });
+    expect(r2.ok).toBe(false);
+    expect(String(r2.error)).toContain('批准已失效');
+    // 非 answered-批准（拒绝）
+    const rec = ctx.durableInteraction.open({
+      key: 'user~redeem', kind: 'approval', owner: 'probe-agent',
+      payload: { tool: 'probe-redeem', args: { cmd: 'dir' }, checkpoint: { run: 'run-y', step: 0, toolCallId: 'call_y' } } as never,
+    });
+    ctx.durableInteraction.reply(rec.id, { approved: false });
+    const r3 = await ctx.tools.execute({
+      name: 'probe-redeem', args: { cmd: 'dir' }, conversationId: 'user~redeem', agentId: 'probe-agent',
+      runId: 'run-r3', toolCallId: 'c3', meta: { approvalOf: rec.id },
+    });
+    expect(r3.ok).toBe(false);
+    expect(String(r3.error)).toContain('批准已失效');
+    // 记录缺席
+    const r4 = await ctx.tools.execute({
+      name: 'probe-redeem', args: { cmd: 'dir' }, conversationId: 'user~redeem', agentId: 'probe-agent',
+      runId: 'run-r4', toolCallId: 'c4', meta: { approvalOf: 'dur-absent' },
+    });
+    expect(r4.ok).toBe(false);
+    expect(String(r4.error)).toContain('批准已失效');
+  });
+});

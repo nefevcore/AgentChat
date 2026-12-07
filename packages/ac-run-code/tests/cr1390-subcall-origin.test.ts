@@ -26,7 +26,7 @@ async function boot(capture: Array<Record<string, unknown>>) {
         name: 'probe', description: '捕获 call 身份字段',
         parameters: { type: 'object', properties: {} },
         execute: (_args, call) => {
-          capture.push({ agentId: call.agentId, conversationId: call.conversationId, runId: call.runId, origin: call.origin, runCodeSubcall: call.runCodeSubcall });
+          capture.push({ agentId: call.agentId, conversationId: call.conversationId, runId: call.runId, step: call.step, origin: call.origin, runCodeSubcall: call.runCodeSubcall });
           return { ok: true };
         },
       });
@@ -57,5 +57,22 @@ describe('cr-1390 F1：run_code 子调用透传 origin', () => {
     expect(capture[0]!.runCodeSubcall).toBe(true);
     expect(capture[0]!.runId).toBe('run-f1');
     expect(capture[0]!.agentId).toBe('tester');
+  });
+
+  // cr-1644：子调用透传宿主的模型步序——权限门开卡 checkpoint.step 的归组键。
+  // 修前漏传 → checkpoint.step 恒 -1（活体 01a250f7 / 01a25102 实测），同一步
+  // 多个子调用各自卡审批时被当成不同组，cr-1643 D7 步级续跑失准。
+  it('cr-1644：宿主 call.step 原样到达子调用 ToolCall（审批卡 checkpoint.step 归组键）', { timeout: 15000 }, async () => {
+    const capture: Array<Record<string, unknown>> = [];
+    const { ctx } = await boot(capture);
+    const r = await ctx.tools.execute({
+      name: 'run_code', args: { code: 'await tools.probe({}); await tools.probe({}); return { done: true };' },
+      agentId: 'tester', conversationId: '01a2222c-0000-7000-8000-000000000002', toolCallId: 'tc-step',
+      runId: 'run-step', step: 3, origin: 'viewer',
+    });
+    expect(r.ok).toBe(true);
+    expect(capture).toHaveLength(2);
+    expect(capture[0]!.step).toBe(3); // 修前：undefined → 门开卡 checkpoint.step 记 -1
+    expect(capture[1]!.step).toBe(3); // 同一宿主步的多个子调用同组
   });
 });

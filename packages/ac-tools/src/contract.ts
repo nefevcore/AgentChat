@@ -143,6 +143,12 @@ export interface ToolCall {
    */
   runId?: string;
   /**
+   * 模型步序（cr-1643 乙）：本调用所属模型步的 index——与账本 step/* 行的
+   * step 同值。loop 装配 call 时透传；权限门的开卡 checkpoint 归组键
+   *（同一步的多个审批调用 = 同一 checkpoint 组，步级续跑的单位）。
+   */
+  step?: number;
+  /**
    * 中止信号（M11）：长任务工具体应尊重（bash 杀进程 / 浏览器停止加载）。
    * loop 把 request.signal 透传到这里；直接调用方可自带。
    */

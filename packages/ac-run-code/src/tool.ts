@@ -695,6 +695,11 @@ export async function executeRunCode(
             // 装配的 runId 原样继承——tool/started·after-execute 帧据此把
             // 子调用按键归属到宿主 run 的步载体（前缀匹配升格为判据）
             ...(call.runId !== undefined ? { runId: call.runId } : {}),
+            // 模型步序透传（cr-1644）：子调用与宿主同属一步——权限门开卡时
+            // checkpoint.step 据此归组（cr-1643 D7 步级续跑：同一步多个子调用
+            // 各自卡审批 → 同一 checkpoint 组，批准后一条 assistant 消息整体
+            // 回放）。此前漏传 → checkpoint.step 恒 -1，各组独立、步级归组失准。
+            ...(call.step !== undefined ? { step: call.step } : {}),
             // 会话来由透传（cr-1390 F1 修，P1 安全）：子调用此前**丢 origin** →
             // permission-gate / ask_questions 的 respondersOf(uuid, undefined) 走
             // 存量降级「判有人」→ 需审批工具在无人子任务里直接放行（tester 实测：

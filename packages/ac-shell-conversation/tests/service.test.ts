@@ -15,6 +15,7 @@ import * as loopRow from 'ac-agent-loop';
 import type { LoopRunCall, LoopRunResult } from 'ac-agent-loop';
 import { makeLedgerRow, readLedger, readJournal } from 'ac-ledger';
 import * as durableInteractionRow from 'ac-durable-interaction';
+import * as gateRow from 'ac-permission-gate';
 import { makeConversationRow, replyTargetOf, runCalledSendGroup, type ConversationService } from 'ac-shell-conversation';
 import { isEventEnvelope, makeEnvelope, makeEventEnvelope, socketPathFor, listenIpc, type Envelope } from 'ac-envelope-core';
 import { writeAgentConfig, writeAgentPatchV3At } from 'ac-agents-core';
@@ -1686,6 +1687,398 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       await dispose(fibers);
     }
   }, 20_000);
+
+  // cr-1643 甲②③ → 乙 C：上代遗留审批卡——等待方随壳蒸发（审批等待住在工具
+  // 执行栈上）。带 checkpoint 的卡（乙开卡即带）是可恢复检查点：留作等人，答复
+  // 到达由 replayAnsweredInteractions 步级判定唤起；无 checkpoint 的遗留卡（升级
+  // 前 / 宿主直调）按甲语义关闭。其调用一律补落「未执行」结果行：续跑前缀不再是
+  // 「结果未知」。ask_questions 不在此面。
+  it('cr-1643 乙 C：壳死于审批等待点 → 不原地续跑、不重投（模型零噪音）、补「未执行」行、卡 pending 等人；无 checkpoint 遗留卡照旧关闭', async () => {
+    seedAgent('alpha');
+    const conv2Key = 'conv-orphan';
+    // 预置崩溃现场：入站行 + 中断 run（已提交步 + 等审批的调用步，无结果行）+ inbox 在途标记
+    {
+      const { Context } = await import('@agentchat/cordis');
+      const { makeLedgerRow } = await import('ac-ledger');
+      const lctx = new Context();
+      const lf = lctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
+      await lf;
+      try {
+        const ledger = lctx.ledger as unknown as {
+          deliverRow(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean>;
+          journalStep(uuid: string, run: string, step: unknown): Promise<void>;
+          inboxStore(uuid: string, env: unknown): void;
+        };
+        await ledger.deliverRow(conv2Key, ['alpha', 'user'], 'user', { role: 'agent', content: '原任务', agent_id: 'user', requestId: 'o1', uuid: conv2Key });
+        await ledger.journalStep(conv2Key, 'run-o1', { index: 0, text: '已完成的分析', toolCalls: [], toolResults: [] });
+        await ledger.journalStep(conv2Key, 'run-o1', { index: 1, text: '建目录', toolCalls: [{ id: 'c-orph', name: 'pwsh', arguments: '{}' }], toolResults: [] });
+        // 活体形态（01a250f7）：run_code 体内卡在子调用 write 的审批等待——宿主调用
+        // 行在场、无结果行；子调用 write 无调用行
+        await ledger.journalStep(conv2Key, 'run-o1', { index: 2, text: '', toolCalls: [{ id: 'c-host', name: 'run_code', arguments: '{}' }], toolResults: [] });
+        ledger.inboxStore(conv2Key, makeEnvelope({ uuid: conv2Key, requestId: 'o1', sender: 'user', to: 'alpha', payload: { text: '原任务' } }));
+      } finally {
+        await lf.dispose();
+      }
+      // 孤儿卡：本 run 等审批的 pending 卡 + 另一（已收束 run 的）answered 卡；
+      // 对照：ask_questions pending 不在此面
+      const { JsonlDurableInteractionStore } = await import('ac-durable-interaction');
+      const di = new JsonlDurableInteractionStore(path.join(ROOT, 'agents', 'alpha', 'interactions.jsonl'));
+      // 带 checkpoint 的卡（乙形态）——对照：留存不关
+      di.open({ id: 'dur-orph-cp', key: conv2Key, kind: 'approval', payload: { tool: 'pwsh', args: { cmd: 'cp' }, checkpoint: { run: 'run-o1', step: 1, toolCallId: 'c-cp' } }, correlationId: 'c-cp', owner: 'alpha' });
+      di.open({ id: 'dur-orph-sub', key: conv2Key, kind: 'approval', payload: { tool: 'write', args: { file_path: 'x.txt' }, checkpoint: { run: 'run-o1', step: -1, toolCallId: 'c-host#1' } }, correlationId: 'c-host#1', owner: 'alpha' });
+      di.open({ id: 'dur-orph-1', key: conv2Key, kind: 'approval', payload: { tool: 'pwsh', args: {} }, correlationId: 'c-orph', owner: 'alpha' });
+      di.open({ id: 'dur-orph-2', key: conv2Key, kind: 'approval', payload: { tool: 'pwsh', args: {} }, correlationId: 'c-other-run', owner: 'alpha' });
+      di.reply('dur-orph-2', { approved: true, scope: 'call' });
+      di.open({ id: 'dur-ask-keep', key: conv2Key, kind: 'ask_questions', payload: { questions: [{ question: '继续？', options: ['是', '否'] }] }, owner: 'alpha' });
+      di.dispose();
+    }
+    // 第二代：恢复面——本 run 死在审批点（带 checkpoint 的卡指向 run-o1）
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const n = await conv.recoverPendingInbox();
+      await new Promise((r) => setTimeout(r, 150));
+      // 核心（活体实测 13 步噪音的根治）：模型**没有被唤醒**——不原地续跑、不重投。
+      // 原 run 的下一步只能是「等审批」，续跑等于把 run 重新吊在门上。
+      expect(chatMessages).toHaveLength(0);
+      expect(conv.isBusy()).toBe(false);
+      expect(n).toBe(1); // 已收口（不是死信）
+      const di2 = ctx.get('durableInteraction', false) as unknown as { get(id: string): { state: string; closedReason?: string } | undefined };
+      // 带 checkpoint 的卡：pending 留存等人（批准后由 §3.4 唤起续跑）
+      expect(di2.get('dur-orph-cp')).toMatchObject({ state: 'pending' });
+      expect(di2.get('dur-ask-keep')).toMatchObject({ state: 'pending' });
+      // 无 checkpoint 的遗留卡照旧关闭（甲语义）
+      expect(di2.get('dur-orph-1')).toMatchObject({ state: 'closed', closedReason: 'aborted' });
+      expect(di2.get('dur-orph-2')).toMatchObject({ state: 'closed', closedReason: 'discarded' });
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', conv2Key)).rows.map((r) => r as unknown as Record<string, unknown>);
+      // 本 run 的调用 c-orph 补「未执行」行（文案带「批准后自动续跑」——等人态）
+      const orph = rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-orph');
+      expect(orph).toHaveLength(1);
+      expect(String((orph[0]!.result as { error?: string }).error)).toContain('批准后自动续跑');
+      expect(rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-other-run')).toHaveLength(0);
+      expect(rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-cp')).toHaveLength(0); // 调用行不在事实流
+      // 宿主 run_code 调用补「未执行」行（子调用卡在审批等待 = 程序未产生副作用）；
+      // 子调用 c-host#1 自身无调用行 → 不写（甲③边界：子调用未执行 ≠ 程序无副作用，
+      // 此处结论由宿主行承担）
+      const host = rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-host');
+      expect(host).toHaveLength(1);
+      expect(String((host[0]!.result as { error?: string }).error)).toContain('run_code 程序体在审批等待处挂起');
+      expect(rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-host#1')).toHaveLength(0);
+      // 续跑前缀里宿主调用是「未执行」而非「结果未知」
+      const resume = (ctx.get('ledger', false) as unknown as { resumeStateFor(u: string, r: string): { messages: Array<{ role: string; content: string }> } | null }).resumeStateFor(conv2Key, 'run-o1');
+      const hostMsg = resume!.messages.find((m) => m.role === 'tool' && m.content.includes('c-host') || (m.role === 'tool' && m.content.includes('挂起')));
+      expect(hostMsg).toBeDefined();
+      expect(hostMsg!.content).not.toContain('未确认');
+      // 无 resume 标注、无 run-end（原 run 保持孤儿态——cr-974 不回写）
+      expect(rows.some((r) => r.source === 'resume')).toBe(false);
+      expect(rows.some((r) => r.type === 'run-end' && r.run === 'run-o1')).toBe(false);
+      // 在途标记已清（消息已被原 run 消费到审批点）；再跑恢复面不再处理
+      const inboxDir = path.join(ROOT, 'agents', 'alpha', 'sessions', conv2Key, 'inbox');
+      expect(fs.existsSync(inboxDir) ? fs.readdirSync(inboxDir) : []).toEqual([]);
+      expect(await conv.recoverPendingInbox()).toBe(0);
+      // 幂等：带 checkpoint 的卡仍进补行清单（不关）；补行由 journalToolResult 窄闸保证不重写
+      expect(conv.closeOrphanApprovals().map((o) => o.id)).toEqual(['dur-orph-cp', 'dur-orph-sub']);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  // 甲语义回归锁：死在审批点的判定只认「带 checkpoint 的卡指向本 run」——无 checkpoint
+  // 的遗留卡（升级前记录 / 宿主直调）不触发，cr-667 原地续跑照旧。
+  it('cr-1643 甲：无 checkpoint 遗留卡不改变 cr-667 原地续跑——前缀「未执行」而非「未确认」', async () => {
+    seedAgent('alpha');
+    const key = 'conv-orph-legacy';
+    {
+      const { Context } = await import('@agentchat/cordis');
+      const { makeLedgerRow } = await import('ac-ledger');
+      const lctx = new Context();
+      const lf = lctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
+      await lf;
+      try {
+        const ledger = lctx.ledger as unknown as {
+          deliverRow(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean>;
+          journalStep(uuid: string, run: string, step: unknown): Promise<void>;
+          inboxStore(uuid: string, env: unknown): void;
+        };
+        await ledger.deliverRow(key, ['alpha', 'user'], 'user', { role: 'agent', content: '原任务', agent_id: 'user', requestId: 'l1', uuid: key });
+        await ledger.journalStep(key, 'run-l1', { index: 0, text: '', toolCalls: [{ id: 'c-legacy', name: 'pwsh', arguments: '{}' }], toolResults: [] });
+        ledger.inboxStore(key, makeEnvelope({ uuid: key, requestId: 'l1', sender: 'user', to: 'alpha', payload: { text: '原任务' } }));
+      } finally {
+        await lf.dispose();
+      }
+      const { JsonlDurableInteractionStore } = await import('ac-durable-interaction');
+      const di = new JsonlDurableInteractionStore(path.join(ROOT, 'agents', 'alpha', 'interactions.jsonl'));
+      di.open({ id: 'dur-legacy-1', key, kind: 'approval', payload: { tool: 'pwsh', args: {} }, correlationId: 'c-legacy', owner: 'alpha' });
+      di.dispose();
+    }
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      await conv.recoverPendingInbox();
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(chatMessages).toHaveLength(1); // 原地续跑：模型被唤醒一次
+      const tool = chatMessages[0]!.find((m) => m.role === 'tool')!;
+      expect(tool.content).toContain('工具未执行');
+      expect(tool.content).not.toContain('未确认');
+      const di2 = ctx.get('durableInteraction', false) as unknown as { get(id: string): { state: string; closedReason?: string } | undefined };
+      expect(di2.get('dur-legacy-1')).toMatchObject({ state: 'closed', closedReason: 'aborted' });
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  // cr-1643 甲①：等审批处 stop 端到端——真门行 + 真工具链 + 真会话机。此前
+  // interrupt() 只 abort.abort()，门的等待面不看 signal，loop 停在 mapLimit 的
+  // Promise.all 上无人能收束（run 不收束、串行化门不释放、后续消息全排队、
+  // 再点停止无效——直到有人答卡）。
+  it('cr-1643 乙：等审批处 stop → run 立即 interrupted 收束、门释放、卡留存为检查点；批准 → 续跑 run 以回放步执行原调用', async () => {
+    seedAgent('alpha', { model: 'mock-gated-1' });
+    const a = await bootTree('alpha');
+    // bootTree 缺省不装门行——本用例装真行（真 ac-tools + 真 durable-interaction 已在树）
+    const gateFiber = a.ctx.plugin(gateRow as never, undefined as never);
+    await gateFiber;
+    a.fibers.push(gateFiber);
+    try {
+      let executed = 0;
+      // 工具名取请求面内的 pwsh（bootTree 的 rowToolFace 静态样例列了它；真 shell-tools
+      // 行不在树——此处注册同名桩：needPermission 让门走弹卡；面外名字会被 cr-5 请求面
+      // 硬闸拦截、不经门）
+      a.ctx.tools.register({ name: 'pwsh', needPermission: true, execute: () => { executed += 1; return { ok: true, output: 'ran' }; } });
+      const llm = a.ctx.get('llm', false) as unknown as {
+        register(name: string, factory: () => { stream(): AsyncGenerator<Record<string, unknown>> }, opts: { models: string[] }): void;
+      };
+      let streamN = 0;
+      llm.register('mock-gated', () => ({
+        stream: async function* () {
+          if (streamN++ === 0) { // 首流：模型要调需审批的工具（此后各流直出终稿）
+            yield { delta: '', toolCalls: [{ index: 0, id: 'g1', name: 'pwsh' }] };
+            yield { delta: '', toolCalls: [{ index: 0, argumentsDelta: JSON.stringify({ cmd: 'dir' }) }] };
+            yield { delta: '', stopReason: 'tool_calls' };
+            return;
+          }
+          yield { delta: '[回复 完毕]', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
+        },
+      }), { models: ['mock-gated-1'] });
+      const di = a.ctx.get('durableInteraction', false) as unknown as {
+        listOpen(f: { kind: string }): Array<{ id: string }>;
+        list(f: { kind: string }): Array<{ id: string; state: string; closedReason?: string }>;
+      };
+      const delivering = a.conv.receiveEnvelope(msg(UUID, 'g1', '列目录'), { fresh: true });
+      for (let i = 0; i < 200 && di.listOpen({ kind: 'approval' }).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(di.listOpen({ kind: 'approval' })).toHaveLength(1);
+      expect(a.conv.isBusy()).toBe(true); // run 悬在审批等待（有人在跑）
+      expect(executed).toBe(0);
+      // stop：此前无效（等待面不监听 signal）；甲：等待面与 signal 竞速 → 立即收束
+      expect(a.conv.interrupt(UUID)).toBe(true);
+      const settled = await Promise.race([delivering, new Promise((r) => setTimeout(() => r('TIMEOUT'), 8000))]);
+      expect(settled).not.toBe('TIMEOUT');
+      expect(a.conv.isBusy()).toBe(false); // 串行化门释放
+      expect(executed).toBe(0); // 门在工具体之前：确定未执行
+      // 乙 A′（I2）：stop 不关卡——卡片 pending 留存，payload 带 checkpoint
+      expect(di.list({ kind: 'approval' })[0]!.state).toBe('pending');
+      expect((di.list({ kind: 'approval' })[0] as unknown as { payload: { checkpoint: unknown } }).payload.checkpoint).toEqual({ run: 'run-g1', step: 0, toolCallId: 'g1' });
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-g1', finish: 'interrupted' }));
+      // 显式「未执行」结果行（veto 补发 after-execute，cr-1498）——读侧不再合成「结果未知」
+      expect(rows).toContainEqual(expect.objectContaining({
+        type: 'step/tool-call-result', run: 'run-g1', toolCallId: 'g1',
+        result: expect.objectContaining({ ok: false, error: expect.stringContaining('工具未执行') }),
+      }));
+      // 批准到达 → 无等待方 → 步级齐备 → 一个续跑事件（origin=interaction）→ 新 run
+      // 第 0 步 = 回放步：原调用按批准执行（参数逐字节等于开卡参数）→ 模型接着干
+      const card = di.list({ kind: 'approval' })[0]!;
+      const diSvc = a.ctx.get('durableInteraction', false) as unknown as { reply(id: string, answer: unknown): void };
+      const before = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'run-end').length;
+      diSvc.reply(card.id, { approved: true, scope: 'call' });
+      for (let i = 0; i < 200 && !a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 300 && a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(executed).toBe(1); // 恰一次
+      expect(di.list({ kind: 'approval' })[0]).toMatchObject({ state: 'closed', closedReason: 'consumed' });
+      const rows2 = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows.map((r) => r as unknown as Record<string, unknown>);
+      expect(rows2.filter((r) => r.type === 'run-end').length).toBe(before + 1); // 续跑 run 已收束
+      // 回放步落账：step 0 调用行 + 结果行（toolCallId 新 id，run = 续跑 run）
+      const resumeRun = rows2.filter((r) => r.type === 'run-end').at(-1)!.run;
+      expect(rows2.some((r) => r.type === 'step/tool-call' && r.run === resumeRun && r.step === 0 && String(r.toolCallId).startsWith('replay-'))).toBe(true);
+      expect(rows2.some((r) => r.type === 'step/tool-call-result' && r.run === resumeRun && r.result !== undefined && (r.result as { ok: boolean }).ok === true)).toBe(true);
+      // 事件行（origin=interaction）在场：模型在续跑 run 的首步看到通知
+      expect(rows2.some((r) => r.source === 'event' && r.origin === 'interaction')).toBe(true);
+      expect(a.conv.isBusy()).toBe(false);
+    } finally {
+      await dispose(a.fibers);
+    }
+  }, 30_000);
+
+  /** 乙用例公共脚手架：真门行 + 两个需审批工具（pwsh / write）+ 首流发 N 个并行
+   *  工具调用的 mock（此后各流直出终稿）。返回执行计数与审批服务面。 */
+  async function bootGatedMulti(agentId: string, calls: Array<{ id: string; name: string; args: Record<string, unknown> }>) {
+    const a = await bootTree(agentId);
+    const gateFiber = a.ctx.plugin(gateRow as never, undefined as never);
+    await gateFiber;
+    a.fibers.push(gateFiber);
+    const executed: Record<string, Array<Record<string, unknown>>> = {};
+    for (const name of new Set(calls.map((c) => c.name))) {
+      executed[name] = [];
+      a.ctx.tools.register({ name, needPermission: true, execute: (args: Record<string, unknown>) => { executed[name]!.push(args); return { ok: true, output: 'ran' }; } });
+    }
+    const llm = a.ctx.get('llm', false) as unknown as {
+      register(name: string, factory: () => { stream(): AsyncGenerator<Record<string, unknown>> }, opts: { models: string[] }): void;
+    };
+    let streamN = 0;
+    llm.register('mock-gated', () => ({
+      stream: async function* () {
+        if (streamN++ === 0) {
+          for (const [i, c] of calls.entries()) {
+            yield { delta: '', toolCalls: [{ index: i, id: c.id, name: c.name }] };
+            yield { delta: '', toolCalls: [{ index: i, argumentsDelta: JSON.stringify(c.args) }] };
+          }
+          yield { delta: '', stopReason: 'tool_calls' };
+          return;
+        }
+        yield { delta: '[回复 完毕]', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
+      },
+    }), { models: ['mock-gated-1'] });
+    const di = a.ctx.get('durableInteraction', false) as unknown as {
+      listOpen(f: { kind: string }): Array<{ id: string }>;
+      list(f: { kind: string }): Array<{ id: string; state: string; closedReason?: string; payload: { checkpoint?: { run: string; step: number }; tool: string } }>,
+      reply(id: string, answer: unknown): void;
+    };
+    return { ...a, executed, di };
+  }
+
+  // cr-1643 乙 D7（用户裁决 2026-12-07）：同一步多个调用各自等审批 → 至多一个
+  // 续跑事件、批准的在一条 assistant 消息里整体回放。逐卡各唤起一个续跑 = 把一步
+  // 的并行调用拆散成多步，LLM API 不支持（同一步 tool_use/tool_result 配对被拆坏）。
+  it('cr-1643 乙 D7：同一步两个审批调用——只批一张不唤起；两张都批 → 恰一个续跑 run、回放步带两个调用（一条 assistant 消息）', async () => {
+    seedAgent('alpha', { model: 'mock-gated-1' });
+    const key = 'conv-step';
+    const a = await bootGatedMulti('alpha', [
+      { id: 'm1', name: 'pwsh', args: { cmd: 'dir' } },
+      { id: 'm2', name: 'write', args: { path: 'a.txt' } },
+    ]);
+    try {
+      const delivering = a.conv.receiveEnvelope(msg(key, 's1', '并行两件事'), { fresh: true });
+      for (let i = 0; i < 200 && a.di.listOpen({ kind: 'approval' }).length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.di.listOpen({ kind: 'approval' })).toHaveLength(2);
+      expect(a.conv.isBusy()).toBe(true);
+      expect(a.conv.interrupt(key)).toBe(true);
+      await Promise.race([delivering, new Promise((r) => setTimeout(() => r('TIMEOUT'), 8000))]);
+      expect(a.conv.isBusy()).toBe(false);
+      const cards = a.di.list({ kind: 'approval' });
+      expect(cards).toHaveLength(2);
+      expect(cards.every((c) => c.state === 'pending')).toBe(true);
+      expect(new Set(cards.map((c) => c.payload.checkpoint!.run + ':' + c.payload.checkpoint!.step)).size).toBe(1); // 同一步
+      // 只批一张 → 不齐备 → 不唤起
+      const first = cards.find((c) => c.payload.tool === 'pwsh')!;
+      const before = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'run-end').length;
+      a.di.reply(first.id, { approved: true, scope: 'call' });
+      await new Promise((r) => setTimeout(r, 150));
+      expect(a.conv.isBusy()).toBe(false);
+      expect(a.executed['pwsh']).toHaveLength(0);
+      expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'run-end').length).toBe(before);
+      expect(a.di.list({ kind: 'approval' }).find((c) => c.id === first.id)!.state).toBe('answered'); // 已批未兑现（等待齐备）
+      // 两张都批 → 齐备 → 恰一个续跑 run；回放步带两个调用（一条 assistant 消息）
+      const second = cards.find((c) => c.payload.tool === 'write')!;
+      a.di.reply(second.id, { approved: true, scope: 'call' });
+      // 续跑事件是 fire-and-forget 投递：先等 run 起步（busy），再等它收束
+      for (let i = 0; i < 200 && !a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 300 && a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.executed['pwsh']).toEqual([{ cmd: 'dir' }]); // 参数逐字节等于开卡参数
+      expect(a.executed['write']).toEqual([{ path: 'a.txt' }]);
+      const after = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
+      const resumeRuns = after.filter((r) => r.type === 'run-end' && r.origin === 'interaction');
+      expect(resumeRuns).toHaveLength(1); // 恰一个续跑 run（D7 核心断言）
+      const resumeRun = resumeRuns[0]!.run;
+      expect(a.di.list({ kind: 'approval' }).every((c) => c.state === 'closed' && c.closedReason === 'consumed')).toBe(true);
+      // 回放步：step 0 的两个调用行同 run 同 step（= 一条 assistant{tool_calls[2]}），各带结果行
+      const replayCalls = after.filter((r) => r.type === 'step/tool-call' && r.run === resumeRun && r.step === 0);
+      expect(replayCalls).toHaveLength(2);
+      expect(new Set(replayCalls.map((r) => String(r.toolCallId))).size).toBe(2);
+      const replayResults = after.filter((r) => r.type === 'step/tool-call-result' && r.run === resumeRun);
+      expect(replayResults).toHaveLength(2);
+      expect(replayResults.every((r) => (r.result as { ok: boolean }).ok === true)).toBe(true);
+      // 模型步自 step 1 起（回放步不占模型步序）
+      expect(after.some((r) => r.type === 'step/content' && r.run === resumeRun && r.step === 1)).toBe(true);
+    } finally {
+      await dispose(a.fibers);
+    }
+  }, 30_000);
+
+  // cr-1643 乙 C（§3.6）：停机期间答复——壳死于等待期（卡片 pending 留盘），停机期间
+  // 用户在他端答复；新壳 boot 的 replayAnsweredInteractions 按步级齐备唤起续跑，
+  // 回放步兑现。两张卡（同一步）都批 → 一个事件。
+  it('cr-1643 乙 C：壳死于等待期 + 停机期间两张都批 → boot 后恰一个续跑 run、回放步带两个调用', async () => {
+    seedAgent('alpha', { model: 'mock-gated-1' });
+    const key = 'conv-crash';
+    // 第一代：真链路开两张卡后硬杀（dispose 不 settle）
+    {
+      const a = await bootGatedMulti('alpha', [
+        { id: 'k1', name: 'pwsh', args: { cmd: 'dir' } },
+        { id: 'k2', name: 'write', args: { path: 'b.txt' } },
+      ]);
+      void a.conv.receiveEnvelope(msg(key, 'k0', '硬杀场景'), { fresh: true }).catch(() => 'killed');
+      for (let i = 0; i < 200 && a.di.listOpen({ kind: 'approval' }).length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.di.listOpen({ kind: 'approval' })).toHaveLength(2);
+      await dispose(a.fibers); // 壳死：等待方蒸发，卡 pending 留盘
+      // 停机期间：用户答复两张（直接写盘——壳不在场）
+      const { JsonlDurableInteractionStore } = await import('ac-durable-interaction');
+      const di = new JsonlDurableInteractionStore(path.join(ROOT, 'agents', 'alpha', 'interactions.jsonl'));
+      for (const r of di.list({ kind: 'approval', state: 'pending' })) di.reply(r.id, { approved: true, scope: 'call' });
+      di.dispose();
+    }
+    // 第二代：boot 恢复面
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const b = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const gateFiber = b.ctx.plugin(gateRow as never, undefined as never);
+      await gateFiber;
+      b.fibers.push(gateFiber);
+      let executed = 0;
+      const seen: Record<string, unknown>[] = [];
+      b.ctx.tools.register({ name: 'pwsh', needPermission: true, execute: (args: Record<string, unknown>) => { executed += 1; seen.push(args); return { ok: true }; } });
+      b.ctx.tools.register({ name: 'write', needPermission: true, execute: (args: Record<string, unknown>) => { executed += 1; seen.push(args); return { ok: true }; } });
+      await b.conv.recoverPendingInbox();
+      for (let i = 0; i < 100 && b.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      const n = await b.conv.replayAnsweredInteractions();
+      expect(n).toBe(1); // 一个事件（两张卡同一步）
+      for (let i = 0; i < 200 && !b.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 300 && b.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(executed).toBe(2); // 两个批准各兑现一次
+      expect(seen).toEqual([{ cmd: 'dir' }, { path: 'b.txt' }]);
+      const di2 = b.ctx.get('durableInteraction', false) as unknown as { list(f: { kind: string }): Array<{ state: string; closedReason?: string }> };
+      expect(di2.list({ kind: 'approval' }).every((c) => c.state === 'closed' && c.closedReason === 'consumed')).toBe(true);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
+      expect(rows.filter((r) => r.type === 'run-end' && r.origin === 'interaction')).toHaveLength(1); // 恰一个续跑 run
+      // 原 run 孤儿态：续跑前缀补了「未执行」行（甲③）而非「结果未知」
+      expect(rows.some((r) => r.type === 'step/tool-call-result' && (r.result as { error?: string })?.error?.includes('工具未执行'))).toBe(true);
+      // 幂等：再扫一次无卡可重放（全部 consumed）
+      expect(await b.conv.replayAnsweredInteractions()).toBe(0);
+    } finally {
+      await dispose(b.fibers);
+    }
+  }, 30_000);
+
+  // cr-1643 乙 D（§3.7）：等审批处 restart_shell——审批停点没有自然收束（等人不归
+  // run），此前 restart 永不兑现。改中断语义：卡片留存为检查点，批准后新壳续跑。
+  it('cr-1643 乙 D：等审批处 requestRestart → 停点 run 被中断（run interrupted、卡 pending 留存）、restart-ready 兑现', async () => {
+    seedAgent('alpha', { model: 'mock-gated-1' });
+    const key = 'conv-restart';
+    const a = await bootGatedMulti('alpha', [{ id: 'r1', name: 'pwsh', args: { cmd: 'dir' } }]);
+    try {
+      const restartReady = new Promise<void>((resolve) => a.ctx.on('conversation/restart-ready', () => resolve()));
+      void a.conv.receiveEnvelope(msg(key, 'q1', '重启场景'), { fresh: true }).catch(() => 'restarted');
+      for (let i = 0; i < 200 && a.di.listOpen({ kind: 'approval' }).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.conv.isBusy()).toBe(true);
+      expect(a.conv.requestRestart(key)).toBe(true); // 有在途 run：restart-ready 在收束后到达
+      await Promise.race([restartReady, new Promise((r) => setTimeout(() => r('TIMEOUT'), 8000))]);
+      for (let i = 0; i < 100 && a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.conv.isBusy()).toBe(false);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
+      expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-q1', finish: 'interrupted' }));
+      expect(a.di.list({ kind: 'approval' })[0]!.state).toBe('pending'); // 检查点留存（新壳批准后续跑）
+    } finally {
+      await dispose(a.fibers);
+    }
+  }, 30_000);
 
   // cr-636：answered ask_questions 交互跨壳重放——作答时发起 run 已死且壳已
   // 代（dur-mvjk1ook 形态：答案落盘正确、无人消费），新壳 boot 恢复面重投。

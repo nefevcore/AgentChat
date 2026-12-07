@@ -490,6 +490,40 @@ export class LedgerService extends Service {
     });
   }
 
+  /**
+   * 补落工具结果行（cr-1643 甲③）：崩溃恢复面对「卡在审批等待的调用」补
+   * 显式「未执行」结果——审批等待住在工具执行栈上（门在 before-execute
+   * waterfall 里 await），壳死则等待方蒸发、结果行永不出现，读侧
+   *（resumeFromFacts / foldStepsOf）只能合成「结果未知」；而门在工具体之前，
+   * 该调用确定未执行。
+   * 写入条件（皆满足才写，否则返回 false 不动盘）：① 本 run 事实流里有该
+   * toolCallId 的调用行（step/tool-call）——子调用无调用行、天然排除（run_code
+   * 主调用的「结果未知」是准确的：子调用未执行 ≠ 程序无副作用）；② 该调用尚无
+   * 结果行（有则已落账，不覆盖真实结果）；③ run 未收束（cr-974 未闭合 run 不
+   * 回写的同一精神——已收束 run 的事实不再变）。
+   */
+  async journalToolResult(uuid: string, run: string, toolCallId: string, name: string, result: ToolResultLike): Promise<boolean> {
+    if (run === '' || toolCallId === '') return false;
+    let rf: RunFactsV2 | undefined;
+    try {
+      rf = readDomainFacts(this.sessionDirOf(uuid), this.agentId).runs.get(run);
+    } catch {
+      return false; // 域目录级不可读（缺席等）——无可补之行
+    }
+    if (rf === undefined || rf.end !== undefined) return false;
+    if (!rf.events.some((ev) => ev.kind === 'tool-call' && ev.toolCallId === toolCallId)) return false;
+    if (rf.events.some((ev) => ev.kind === 'tool-call-result' && ev.toolCallId === toolCallId)) return false;
+    await this.writerFor(uuid, [this.agentId], 'user').appendEvents([{
+      type: 'step/tool-call-result',
+      run,
+      toolCallId,
+      name,
+      result: { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) },
+      timestamp: Date.now(),
+    }]);
+    return true;
+  }
+
   /** steer 注入事件（cr-974 v2 type:'inject'——按消费点真序落）。
    * extra（cr-707）：注入身份/来源/文案随行落盘——injectionId（直播行
    * 同锚）、injectSource（UI 卡片 kind）与 label（流式与刷新两路径同

@@ -24,7 +24,8 @@
 //     ——问人不可达）→ 拒（D7 fail-closed：仅压「要弹卡」这一格，预授权
 //     层照常生效）；有人桶 → durableInteraction approval 审批卡 → 批准
 //     （call/run）→ 变异 call.access='full-access' 放行（弹卡 payload 含
-//     完整命令 = 知情授权，弹卡 full 注入点）/ 拒绝·超时 → 拒。
+//     完整命令 = 知情授权，弹卡 full 注入点）/ 拒绝·超时 → 拒 / run 中止
+//     （等待面与 call.signal 竞速，cr-1643）→ 卡片留存（可恢复检查点）+ 拒。
 // run 级批准缓存：Map<runId>，loop/before-run 清（批准一次本轮 ask 全免）。
 // 门缺席 = dontAsk 化（D9：沙箱边界轴照拦——workdir/命令级扫描在工具内）。
 // ============================================================
@@ -162,11 +163,29 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    * 若放开无人路径）。open 带 noReplyDeadlineMs，轮询超龄即 close('timeout')，
    * closed 事件回流 observe → 拒（fail-closed：无人 = 不执行），不再永久挂死 run。
    * origin === 'viewer' = 确证用户直答，维持现状（无 deadline，等用户）。
+   *
+   * cr-1643 甲：等待面与 call.signal 竞速——run 的中止（用户 stop）到达即
+   * 以 aborted 退出并 close('aborted')。此前等待面不看 signal：loop 停在
+   * mapLimit 的 Promise.all 上，走不到步边界的中止检查——等审批处 stop 无效
+   *（run 不收束、串行化门不释放、后续消息全排队）。进入前 signal 已中止 →
+   * 不开卡直接返回。批准先于中止到达（finish 已落定）→ 中止不关卡（在途
+   * 批准语义不变）。**甲（对齐 CLI）已翻回乙 A′（cr-1643 I2）**：中止不关
+   * 卡片——stop = 在审批点暂停，卡片是可恢复检查点，批准到达后由续跑 run
+   * 以回放步兑现。
    */
-  async function askApproval(call: ToolCall): Promise<{ approved: boolean; scopeRun: boolean }> {
+  async function askApproval(call: ToolCall): Promise<{ approved: boolean; scopeRun: boolean; aborted?: boolean }> {
     const key = call.conversationId ?? call.agentId ?? 'gate';
-    const degraded = call.origin !== 'viewer';
-    const deadlineMs = Date.now() + NO_REPLY_TIMEOUT_MS;
+    if (call.signal?.aborted === true) return { approved: false, scopeRun: false, aborted: true };
+    // §3.2 按身份附着（I3）：同身份（会话键 + 工具名 + 参数深等）的未关闭卡
+    // 在场 → 复用该记录（等待方挂到它的 replied / closed 上），不开新卡。覆盖
+    // 两种重发：同 run 内模型重复发问、中断后的新 run 重发（卡片是会话事实）。
+    const identity = JSON.stringify(call.args ?? {});
+    const existing = ctx.durableInteraction.listOpen({ kind: 'approval', key }).find((r) => {
+      const p = r.payload as { tool?: string; args?: unknown } | null | undefined;
+      const pArgs: unknown = p?.args;
+      return p?.tool === call.name && JSON.stringify(pArgs ?? {}) === identity;
+    });
+    if (existing !== undefined) return await waitForDecision(existing, call);
     const record = ctx.durableInteraction.open({
       key,
       kind: 'approval',
@@ -174,17 +193,39 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
         tool: call.name,
         args: call.args ?? {},
         need: approvalNeedText(call.name, call.args ?? {}),
-        ...(degraded ? { noReply: true, noReplyDeadlineMs: deadlineMs } : {}),
+        ...(call.origin !== 'viewer' ? { noReply: true, noReplyDeadlineMs: Date.now() + NO_REPLY_TIMEOUT_MS } : {}),
+        // cr-1643 乙：检查点标记（I2 / I6）——同一步的多个审批调用同组（step
+        // = 归组键），stop 后卡片留作可恢复检查点；升级前遗留 answered 记录
+        // 无此键，永不兑现（D6——防历史批准被当授权重放）
+        ...(call.runId !== undefined && call.toolCallId !== undefined
+          ? { checkpoint: { run: call.runId, step: call.step ?? -1, toolCallId: call.toolCallId } }
+          : {}),
       } as unknown as JsonValue,
       ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
       ...(call.agentId !== undefined ? { owner: call.agentId } : {}),
     });
+    return await waitForDecision(record, call);
+  }
+
+  /**
+   * 等待面（cr-1643 乙：开卡与附着共用）：事件 + 轮询双保险等待 → 批准（scope
+   * run 记缓存）/ 拒绝 / 超时 / closed / run 中止（aborted——乙不关卡，卡片留作
+   * 可恢复检查点）。
+   */
+  async function waitForDecision(record: DurableInteraction, call: ToolCall): Promise<{ approved: boolean; scopeRun: boolean; aborted?: boolean }> {
+    awaiting.add(record.id);
+    // 超时兜底只对开卡时未确证有人的记录生效（cr-1366——payload 带 noReply
+    // 即当时是 degraded；附着到别人的卡不重置 deadline）
+    const degraded = (record.payload as { noReply?: unknown } | null)?.noReply === true;
+    const deadlineMs = (record.payload as { noReplyDeadlineMs?: unknown } | null)?.noReplyDeadlineMs as number | undefined ?? 0;
     return await new Promise((resolve) => {
       let done = false;
-      const finish = (v: { approved: boolean; scopeRun: boolean }) => {
+      const finish = (v: { approved: boolean; scopeRun: boolean; aborted?: boolean }) => {
         if (done) return;
         done = true;
+        awaiting.delete(record.id);
         clearInterval(poller);
+        call.signal?.removeEventListener('abort', onAbort);
         dispose();
         resolve(v);
       };
@@ -203,12 +244,24 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       };
       const disposeReplied = ctx.on('durable-interaction/replied', observe);
       const disposeClosed = ctx.on('durable-interaction/closed', observe);
+      // 行卸载 / 壳收束（ctx 失活）时的等待方清理：此前仅靠 finish 清 poller——
+      // 无人 abort 的 dispose（壳被 idle 收割、测试 teardown）会让轮询回调访问
+      // 已失活的 ctx 服务而抛未捕获异常，Promise 永久悬挂。effect 随 fiber 回收。
+      ctx.fiber.effect(() => () => { finish({ approved: false, scopeRun: false, aborted: true }); }, 'gate.approval-wait');
+      // cr-1643：中止竞速——run 的 abort 到达即退出等待（等待方让位）。乙 A′
+      //（I2）：**不关卡片**——stop = 在审批点暂停，卡片留作可恢复检查点，
+      // 批准到达由 §3.4 分流唤起续跑。done 已落定（批准/拒绝先到）则不动。
+      const onAbort = () => {
+        if (done) return;
+        finish({ approved: false, scopeRun: false, aborted: true });
+      };
+      call.signal?.addEventListener('abort', onAbort, { once: true });
       const poller = setInterval(() => {
         const cur = ctx.durableInteraction.get(record.id);
         if (cur && cur.state !== 'pending') { observe(cur); return; }
         // 超时兜底（cr-1366）：未确证有人的 run——超龄 close('timeout')，
         // closed 事件回流 observe → 拒（fail-closed）。对 answered 幂等空操作。
-        if (degraded && Date.now() > deadlineMs) {
+        if (degraded && Date.now() > deadlineMs) { // deadlineMs 取自记录（附着形态沿用原卡时刻）
           try { ctx.durableInteraction.close(record.id, 'timeout'); } catch { /* observe 半边兜底 */ }
         }
       }, 150);
@@ -230,6 +283,78 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     return out;
   }
 
+  // ---- 批准到达的分流（cr-1643 乙 §3.4）----
+  // 有附着等待方 → 等待方处理（replied 事件同步扇出，等待方先注册——此处只
+  // 处理「无等待方」：原 run 已在审批点被中断、卡片留作检查点）。步级齐备
+  // 判定（I6 / D7）：同 checkpoint.{run, step} 的全部审批卡 state ≠ pending
+  // ∧ 至少一张 answered-批准 → 恰一个续跑事件，批准的调用在同一条 assistant
+  // 消息里整体回放。拒绝也推进齐备（其余卡都已答复时由拒绝触发唤起——已批准
+  // 的调用照常兑现，被拒的不在 items 里）。
+  const awaiting = new Set<string>(); // 有在途等待方的交互 id
+  ctx.on('durable-interaction/replied', (record: DurableInteraction) => {
+    if (record.kind !== 'approval' || awaiting.has(record.id)) return;
+    try {
+      const item = redeemableOf(record);
+      const itemOk = item !== null && record.state === 'answered' && (record.answer as ApprovalAnswer | null)?.approved === true;
+      const siblings = siblingCardsOf(record);
+      const allAnswered = siblings.every((r) => r.state !== 'pending');
+      const anyApproved = siblings.some((r) => r.state === 'answered' && (r.answer as ApprovalAnswer | null)?.approved === true && redeemableOf(r) !== null);
+      if (itemOk && allAnswered && anyApproved) {
+        const conversation = ctx.get('conversation', false) as
+          | { deliver(agentId: string, text: string, options: Record<string, unknown>): Promise<unknown> }
+          | undefined;
+        if (conversation !== undefined) {
+          const cp = (record.payload as { checkpoint?: { run?: string; step?: number } } | null)?.checkpoint;
+          const items = siblings.filter((r) => r.state === 'answered' && (r.answer as ApprovalAnswer | null)?.approved === true && redeemableOf(r) !== null)
+            .map((r) => ({ id: r.id, tool: String((r.payload as { tool?: unknown }).tool), args: (r.payload as { args?: unknown }).args, toolCallId: String(redeemableOf(r)?.toolCallId), scope: (r.answer as ApprovalAnswer).scope }));
+          void conversation.deliver(
+            record.owner ?? record.key,
+            approvalNotice(items),
+            { origin: 'interaction', conversationId: record.key, delivery: 'queue', requestId: 'approval-' + cp?.run + '-' + cp?.step + '-' + Math.random().toString(36).slice(2, 8), meta: { approval: { run: cp?.run, step: cp?.step, items } } },
+          ).catch(() => undefined);
+        }
+      }
+      // 无等待方的拒绝 → 关卡（乙：拒绝即终止，不唤起）
+      if (record.state === 'answered' && (record.answer as ApprovalAnswer | null)?.approved !== true) {
+        try { ctx.durableInteraction.close(record.id, 'rejected'); } catch { /* 尽力 */ }
+      }
+    } catch { /* 分流面尽力而为——记录状态兜底 */ }
+    }, { description: '审批答复分流：步级齐备 → 续跑事件；拒绝 → 关卡' });
+
+  /** 续跑通知正文（落 context 行、进模型回放）——已批准的工具名清单 + 被拒的 */
+  function approvalNotice(items: Array<{ tool: string }>): string {
+    return `[系统通知] 用户已批准此前被中断的工具调用 ${items.map((i) => i.tool).join('、')}，已按批准执行，结果见随后的工具结果；请继续之前的任务。`;
+  }
+
+  /** 交互记录 → 可兑现项（null = 无检查点 / 非本面卡） */
+  function redeemableOf(record: DurableInteraction): { toolCallId: string } | null {
+    const cp = (record.payload as { checkpoint?: unknown } | null)?.checkpoint;
+    if (cp === null || cp === undefined || typeof cp !== 'object') return null;
+    const c = cp as { run?: unknown; toolCallId?: unknown };
+    return typeof c.toolCallId === 'string' ? { toolCallId: c.toolCallId } : null;
+  }
+
+  /** 记录的 checkpoint（null = 无 / 形状不合法——升级前记录、宿主直调） */
+  function checkpointOf(record: DurableInteraction): { run: string; step: number; toolCallId: string } | null {
+    const payload = record.payload as { checkpoint?: unknown } | null | undefined;
+    const cp = payload?.checkpoint;
+    if (cp === null || typeof cp !== 'object') return null;
+    const c = cp as { run?: unknown; step?: unknown; toolCallId?: unknown };
+    return typeof c.run === 'string' && typeof c.toolCallId === 'string'
+      ? { run: c.run, step: typeof c.step === 'number' ? c.step : -1, toolCallId: c.toolCallId }
+      : null;
+  }
+
+  /** 同 checkpoint 组的全部审批卡（含自身；无 checkpoint 的卡自成一组） */
+  function siblingCardsOf(record: DurableInteraction): DurableInteraction[] {
+    const cp = checkpointOf(record);
+    if (cp === null) return [record];
+    return ctx.durableInteraction.list({ kind: 'approval', key: record.key }).filter((r) => {
+      const c = checkpointOf(r);
+      return c !== null && c.run === cp.run && c.step === cp.step;
+    });
+  }
+
   // run 级批准缓存清理：run 边界（gate 同款形态——loop/before-run）
   ctx.on('loop/before-run', (_call: LoopRunCall, next: () => Promise<LoopRunResult>) => {
     runApproved.clear();
@@ -244,6 +369,33 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       return next();
     }
     const call = execution.call;
+    // cr-1643 乙 §3.3 兑现分支：回放步的调用带 meta.approvalOf——按交互 id
+    // 兑现此前被中断、已获批准的调用。校验（任一不满足 → veto「批准已失效」）：
+    // 记录 answered ∧ 批准 ∧ 未关闭 ∧ 带 checkpoint ∧ 身份一致（工具名 / 参数 /
+    // owner / key）。兑现即 close('consumed')（I4：一次批准恰被一次执行兑现——
+    // 与后续决策序是否放行无关：工具此时自评 deny 则拒绝生效、批准作废）。
+    const approvalOf = typeof call.meta?.approvalOf === 'string' ? call.meta.approvalOf : undefined;
+    let redeemed = false;
+    if (approvalOf !== undefined) {
+      const rec = ctx.durableInteraction.get(approvalOf);
+      const payload = rec?.payload as { tool?: string; args?: unknown; checkpoint?: unknown } | null | undefined;
+      const cp = payload?.checkpoint as { run?: unknown; step?: unknown; toolCallId?: unknown } | null | undefined;
+      const cpOk = cp !== null && cp !== undefined && typeof cp === 'object'
+        && typeof cp.run === 'string' && typeof cp.toolCallId === 'string';
+      const a = rec?.answer as ApprovalAnswer | null | undefined;
+      const recArgs: unknown = payload?.args;
+      const sameIdentity = rec !== undefined
+        && payload?.tool === call.name
+        && JSON.stringify(recArgs ?? {}) === JSON.stringify(call.args ?? {})
+        && rec.owner === call.agentId
+        && rec.key === (call.conversationId ?? call.agentId ?? 'gate');
+      if (rec === undefined || rec.state !== 'answered' || a?.approved !== true || cpOk === false
+        || sameIdentity === false) {
+        return veto(execution, `工具 ${call.name} 的批准已失效或已被兑现（interaction ${approvalOf} 不在场 / 非 answered-批准 / 无检查点标记 / 身份不一致）——操作已取消。`);
+      }
+      try { ctx.durableInteraction.close(approvalOf, 'consumed'); } catch { /* 尽力对账 */ }
+      redeemed = true;
+    }
     // 决策序 1：信任面——不可信建议恒 'ask'（覆盖，risk 恒 allow 不直通）
     const advice: 'allow' | 'ask' | 'deny' = trusted(def.owner)
       ? rawAdvice(def, call.args ?? {}, call)
@@ -253,6 +405,12 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       return veto(execution, `工具 ${call.name} 自评风险 deny（自愿收紧）——权限门拒绝（设置不可放宽）。`);
     }
     if (advice === 'allow') return next();
+    // cr-1643 乙：兑现分支已关卡（redeemed）——决策序照走（工具自评 deny 则
+    // 拒绝生效、批准作废；卸载 → unknown tool），放行时注入 full-access
+    if (redeemed) {
+      execution.call = { ...call, access: 'full-access' };
+      return next();
+    }
     // 决策序 5：ask → 设置链先行（预授权在无人桶同样生效——问不出的
     // 问题不问，cr-1079 D7 修订：无人桶只压「要弹卡」这一格）
     const s = onAskOf(call);
@@ -291,6 +449,13 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       return next();
     }
     const decision = await askApproval(call);
+    if (decision.aborted === true) {
+      // cr-1643：等审批处 run 被中断——工具确定未执行（门在工具体之前），
+      // 卡片仍待处理（I2：stop 不关卡——审批点暂停，批准后自动续跑）。veto
+      // 路径补发 after-execute（cr-1498）→ 账本落显式「未执行」结果行，读侧
+      // 不再合成「结果未知」。
+      return veto(execution, `工具 ${call.name} 的审批等待期间 run 被中断（stop/中止）——工具未执行；审批卡仍待处理，批准后自动续跑。`);
+    }
     if (!decision.approved) {
       return veto(execution, `工具 ${call.name} 的审批请求未获批准（拒绝/超时）——操作已取消。`);
     }

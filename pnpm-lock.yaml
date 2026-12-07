@@ -3623,6 +3623,9 @@ importers:
       ac-durable-interaction:
         specifier: workspace:*
         version: link:../ac-durable-interaction
+      ac-permission-gate:
+        specifier: workspace:*
+        version: link:../ac-permission-gate
       ac-tools:
         specifier: workspace:*
         version: link:../ac-tools

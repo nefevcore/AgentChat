@@ -105,6 +105,14 @@ export function apply(ctx: Context, options: EnvPulseRowOptions = {}) {
     }
     const delta = readSystemEventsSince(dataRoot, since);
     if (delta.length === 0) return next();
+    // cr-1643：审批续跑 run（origin=interaction——用户批准后由回放步兑现）不注
+    // 系统状态。它的第一条上下文已是「用户已批准此前被中断的工具调用…」；再灌
+    // 「宿主重启 / 壳重启」会让模型从「重启」推断「副作用未落盘」而多一轮核查
+    //（活体实测）。水位照推进到 delta 尾——事件已过，不留给下一轮。
+    if (req.origin === 'interaction') {
+      setAnchor(agentId, convId, maxSeqOfEvents(delta));
+      return next();
+    }
     // 作用域过滤（per-agent 事件只对本 Agent 可见——别的 Agent 的壳拉起不注入）
     const text = renderSystemEvents(delta, agentId);
     if (text === undefined) {

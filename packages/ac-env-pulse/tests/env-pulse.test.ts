@@ -144,6 +144,38 @@ describe('env-pulse 注入链', () => {
     expect((JSON.parse(fs.readFileSync(anchor, 'utf-8')) as Record<string, number>).c2).toBe(2);
   });
 
+  // cr-1643：审批续跑 run（origin=interaction）不注系统状态——它的第一条上下文
+  // 已是「用户已批准此前被中断的工具调用…」；再灌「宿主重启 / 壳重启」会让模型
+  // 从「重启」推断「副作用未落盘」而多一轮核查（活体 01a250f7 实测）。水位照推进。
+  it('cr-1643：origin=interaction 的 run → 不注入 [系统状态]；水位照推进（事件不留给下一轮）', async () => {
+    captured.length = 0;
+    recorded.length = 0;
+    const root = freshRoot();
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c6',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    appendSystemEvent(root, 'shell-start', { pid: 200 }, '__standard__');
+    captured.length = 0;
+    recorded.length = 0;
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c6',
+      origin: 'interaction',
+      messages: [{ role: 'user', content: '[系统通知] 用户已批准此前被中断的工具调用 write' }],
+    });
+    expect(recorded).toHaveLength(0);
+    expect(captured[0]!.messages.some((m) => String(m.content).includes('[系统状态]'))).toBe(false);
+    const anchor = path.join(root, 'files', '__standard__', 'env-pulse', '.anchors.json');
+    expect((JSON.parse(fs.readFileSync(anchor, 'utf-8')) as Record<string, number>).c6).toBe(1); // 已消费
+    // 下一轮普通 run：事件已过水位，不再重注
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c6',
+      messages: [{ role: 'user', content: 'next' }],
+    });
+    expect(recorded).toHaveLength(0);
+  });
   it('cr-1233 dryRun（previewSystemPrompt 干跑）→ 不初始化水位、后续真实 run 照常收 delta', async () => {
     captured.length = 0;
     recorded.length = 0;

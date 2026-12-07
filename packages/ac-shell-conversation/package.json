@@ -27,6 +27,7 @@
   "devDependencies": {
     "ac-tools": "workspace:*",
     "ac-durable-interaction": "workspace:*",
+    "ac-permission-gate": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

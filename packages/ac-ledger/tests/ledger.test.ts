@@ -637,3 +637,87 @@ describe('cr-1562 群成员流回放说话人标注', () => {
     }
   });
 });
+
+// cr-1643 甲③：崩溃恢复面补落「未执行」结果行——卡在审批等待的调用（等待方
+// 随壳蒸发，门在工具体之前 = 确定未执行）由恢复面显式落结果，续跑前缀 /
+// 读侧不再是合成的「结果未知」。写面窄闸：只对「有调用行 ∧ 无结果行 ∧ run
+// 未收束」写。
+describe('cr-1643 journalToolResult：崩溃恢复面补落工具结果行', () => {
+  const uid = 'user~jtr';
+  const NOT_EXECUTED = { ok: false, error: '审批等待期间壳中断，工具未执行', output: { tool: 'pwsh', vetoedBy: 'permission-gate' } };
+  async function boot() {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'jtr' }));
+    await fiber;
+    const svc = ctx.ledger as unknown as {
+      journalStep(u: string, run: string, step: unknown): Promise<void>;
+      journalToolResult(u: string, run: string, toolCallId: string, name: string, result: { ok: boolean; error?: string; output?: unknown }): Promise<boolean>;
+      settleRun(u: string, p: string[], k: string, row: Record<string, unknown>, runId: string, finish: string): Promise<void>;
+      resumeStateFor(u: string, runId: string): { messages: Array<{ role: string; content: string }>; committedSteps: number } | 'degraded' | null;
+    };
+    return { svc, fiber };
+  }
+  const resultRows = (run: string, toolCallId: string) =>
+    readDomainFacts(sessionDir(ROOT, 'jtr', uid), 'jtr').runs.get(run)!.events
+      .filter((ev) => ev.kind === 'tool-call-result' && ev.toolCallId === toolCallId);
+
+  it('正常写入：调用行在场、无结果行 → 落 step/tool-call-result；续跑前缀读到「未执行」（非「未确认」）且该步计入 committedSteps', async () => {
+    const { svc, fiber } = await boot();
+    try {
+      await svc.journalStep(uid, 'run-1', { index: 0, text: '建目录', toolCalls: [{ id: 'c1', name: 'pwsh', arguments: '{}' }], toolResults: [] });
+      // 写入前：读侧只能合成「结果未知」
+      const before = svc.resumeStateFor(uid, 'run-1') as { messages: Array<{ role: string; content: string }>; committedSteps: number };
+      expect(before.messages.find((m) => m.role === 'tool')!.content).toContain('未确认');
+      expect(before.committedSteps).toBe(0);
+      expect(await svc.journalToolResult(uid, 'run-1', 'c1', 'pwsh', NOT_EXECUTED)).toBe(true);
+      expect(resultRows('run-1', 'c1')).toHaveLength(1);
+      const after = svc.resumeStateFor(uid, 'run-1') as { messages: Array<{ role: string; content: string }>; committedSteps: number };
+      const tool = after.messages.find((m) => m.role === 'tool')!;
+      expect(tool.content).toContain('工具未执行');
+      expect(tool.content).not.toContain('未确认');
+      // 模型确实发过这一步：计入续跑额度基数
+      expect(after.committedSteps).toBe(1);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  it('幂等：已有结果行 → 不写、不覆盖真实结果', async () => {
+    const { svc, fiber } = await boot();
+    try {
+      await svc.journalStep(uid, 'run-2', { index: 0, text: '', toolCalls: [{ id: 'c2', name: 'read', arguments: '{}' }], toolResults: [{ ok: true, output: '真实结果' }] });
+      expect(await svc.journalToolResult(uid, 'run-2', 'c2', 'read', NOT_EXECUTED)).toBe(false);
+      expect(resultRows('run-2', 'c2')).toHaveLength(1);
+      expect(JSON.stringify(resultRows('run-2', 'c2')[0])).toContain('真实结果');
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  it('无该调用行 → 不写（子调用无 step/tool-call 行、天然排除：run_code 主调用的「结果未知」是准确的）', async () => {
+    const { svc, fiber } = await boot();
+    try {
+      await svc.journalStep(uid, 'run-3', { index: 0, text: '', toolCalls: [{ id: 'rc1', name: 'run_code', arguments: '{}' }], toolResults: [] });
+      expect(await svc.journalToolResult(uid, 'run-3', 'rc1#1', 'pwsh', NOT_EXECUTED)).toBe(false);
+      expect(await svc.journalToolResult(uid, 'run-3', 'nope', 'pwsh', NOT_EXECUTED)).toBe(false);
+      expect(readDomainFacts(sessionDir(ROOT, 'jtr', uid), 'jtr').runs.get('run-3')!.events.filter((ev) => ev.kind === 'tool-call-result')).toHaveLength(0);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  it('run 不存在 / 已收束 → 不写（cr-974：已收束 run 的事实不再变）', async () => {
+    const { svc, fiber } = await boot();
+    try {
+      expect(await svc.journalToolResult(uid, 'run-absent', 'c9', 'pwsh', NOT_EXECUTED)).toBe(false);
+      await svc.journalStep(uid, 'run-4', { index: 0, text: '', toolCalls: [{ id: 'c4', name: 'pwsh', arguments: '{}' }], toolResults: [] });
+      await svc.settleRun(uid, ['jtr', 'user'], 'user', { role: 'agent', content: '终稿', agent_id: 'jtr', requestId: 'r-4', uuid: uid, run: 'run-4' }, 'run-4', 'interrupted');
+      expect(await svc.journalToolResult(uid, 'run-4', 'c4', 'pwsh', NOT_EXECUTED)).toBe(false);
+      expect(resultRows('run-4', 'c4')).toHaveLength(0);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+});

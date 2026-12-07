@@ -147,6 +147,15 @@ export interface LoopRunRequest {
    */
   access?: 'sandbox-access' | 'full-access';
   /**
+   * 回放步（cr-1643 乙 §3.5）：run 的第 0 步不是模型步——按批准记录原样执行
+   * 此前被中断的工具调用（工具名 + 开卡时落盘的参数），把 assistant{tool_calls}
+   * + tool 协议对追加进工作数组后进入正常模型步。调用方 = ac-shell-conversation
+   *（续跑事件 meta.approval → 本字段）；门据 meta.approvalOf 兑现。
+   * 全部项在**一个**回放步里执行（I6 步级续跑——同一步的并行调用不拆步，
+   * LLM API 不支持一步的 tool_use/tool_result 配对被拆散到多步）。
+   */
+  replay?: Array<{ name: string; args: Record<string, unknown>; approvalOf: string }>;
+  /**
    * 外部中止信号：循环在每个 step 边界检查（含首步之前）——已中止即
    * finish='interrupted' + interruptReason{type:'user-abort'}，已完成的步保留。
    * M11 起 signal 同时透传给工具调用（bash 超时/取消、长任务可中止）；

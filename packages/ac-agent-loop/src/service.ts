@@ -523,8 +523,53 @@ export class AgentLoopService extends Service {
     let error: string | undefined;
     let interruptReason: LoopInterruptReason | undefined;
 
+    let indexOffset = 0;
     try {
-      for (let index = 0; ; index++) {
+      // 回放步（cr-1643 乙 §3.5）：第 0 步按批准记录原样执行被中断的调用。
+      // 合成一个步记录（index 0、text ''、toolCalls 全部项各带**新 id**），
+      // 与正常步同序：调用行先落（after-step，副作用前 durable——cr-596），
+      // 结果行由 tool/after-execute 落。请求面硬闸基线已含工具；signal 已中止
+      // → 跳过回放（下方首步边界检查照常收束 interrupted）。
+      if (request.replay !== undefined && request.replay.length > 0 && !(request.signal?.aborted === true)) {
+        const replayStep: LoopStepRecord = {
+          index: 0,
+          stepId: (request.runId ?? '') + ':0',
+          text: '',
+          toolCalls: request.replay.map((r, i) => ({ id: 'replay-' + (request.runId ?? 'run') + '-' + i, name: r.name, arguments: JSON.stringify(r.args) })),
+          toolResults: [],
+        };
+        this.markPhase(request, 'acting', 0, replayStep.toolCalls.map((tc) => ({ name: tc.name, startedAt: Date.now() })));
+        // 调用行先落（副作用前 durable）：账本订阅 loop/after-step 落 step/tool-call
+        // 行，而工具结果经 tool/after-execute 即时落——调用行若等本段末尾才发，
+        // 结果行已先在盘。journalStep 对步内调用无结果 → 不落 result 行（正常
+        // 步同形），终值 after-step（下方）不再重复落调用行（读侧按 step 首见归并）。
+        this.ctx.emit('loop/after-step', request.agent, { ...replayStep, toolResults: [] }, { conversationId: request.conversationId, ...(request.runId !== undefined ? { runId: request.runId } : {}), ...(request.sender !== undefined ? { sender: request.sender } : {}), ...(request.source !== undefined ? { source: request.source } : {}) });
+        const replayCalls = await mapLimit(request.replay, 5, async (r, i) => {
+          const base: ToolCall = {
+            name: r.name,
+            args: r.args,
+            ...(request.agent !== undefined ? { agentId: request.agent } : {}),
+            ...(request.conversationId !== undefined ? { conversationId: request.conversationId } : {}),
+            ...(request.runId !== undefined ? { runId: request.runId } : {}),
+            toolCallId: replayStep.toolCalls[i]!.id,
+            step: 0,
+            ...(request.origin !== undefined ? { origin: request.origin } : {}),
+            ...(request.signal ? { signal: request.signal } : {}),
+            ...(request.access ? { access: request.access } : {}),
+            meta: { ...(request.meta ?? {}), approvalOf: r.approvalOf },
+          };
+          return await this.ctx.tools.execute(base);
+        });
+        for (let i = 0; i < replayCalls.length; i++) replayStep.toolResults.push(replayCalls[i]!);
+        steps.push(replayStep);
+        messages.push(this.assistantOf(replayStep));
+        for (let i = 0; i < replayStep.toolCalls.length; i++) {
+          messages.push({ role: 'tool', tool_call_id: replayStep.toolCalls[i]!.id, content: JSON.stringify(replayStep.toolResults[i]) });
+        }
+        // 模型步自 index = 1 起
+        indexOffset = 1;
+      }
+      for (let index = indexOffset; ; index++) {
         // step 边界中断检查（含首步之前）：已中止 → 保留已完成步收尾
         if (request.signal?.aborted) {
           finish = 'interrupted';
@@ -635,6 +680,7 @@ export class AgentLoopService extends Service {
               : {}),
             ...(request.runId !== undefined ? { runId: request.runId } : {}),
             ...(tc.id ? { toolCallId: tc.id } : {}),
+            step: index, // cr-1643 乙：权限门 checkpoint 归组键（同一步多调用同组）
             // run 成因透传（cr-1366）：应答者判定面（respondersOf）的唯一输入源
             ...(request.origin !== undefined ? { origin: request.origin } : {}),
             // run 机制标记透传（cr-1404）：入向通道工具读 meta.inboundRequestId

@@ -285,6 +285,8 @@ export class ConversationService extends Service {
   /** 在途 run 表（键 = 门键 runAddress(agent, conversationId)——值含中止信号
    * 与会话面；interrupt 按 run 中止、runState 多 run 投影） */
   private readonly activeRuns = new Map<string, { conversationId: string; startedAt: number; abort: AbortController }>();
+  /** 审批停点（cr-1643 乙 D）：会话键集——有 run 正停在本壳 approval 卡的等待上 */
+  private readonly approvalWaiting = new Set<string>();
   // （订阅 loop/inject-consumed 消费点统一落账，文件序 = 消型消息序；壳侧
   //  仅剩 inbox 对账〔注入消费即清 durable，防下代重投〕。崩溃安全 =
   //  inbox durable 不变——壳死于受理未消费窗口，下代 boot 重投独立 run。）
@@ -345,6 +347,21 @@ export class ConversationService extends Service {
         process.stderr.write('[shell] peer 提问信封推送失败（' + record.id + '）：' + String(err) + '\n');
       });
     });
+    // 审批停点登记（cr-1643 乙 D §3.7）：本壳的 approval 卡打开 = 该会话的 run
+    // 停在审批等待（门在 before-execute waterfall 里 await，等人不归 run——没有
+    // 自然收束）。requestRestart 据此把重启改为中断语义（可恢复续跑使中断无损）。
+    // 等待方退出（replied / closed / 中止）即摘除；卡片本身可跨 run 存活（I2），
+    // 但「有 run 停在这里」这件事随等待方结束。
+    this.ctx.on('durable-interaction/opened', (record) => {
+      if (record.kind !== 'approval' || record.owner !== this.agentId) return;
+      this.approvalWaiting.add(record.key);
+    });
+    for (const evt of ['durable-interaction/replied', 'durable-interaction/closed'] as const) {
+      this.ctx.on(evt, (record: { kind?: string; key?: string }) => {
+        if (record.kind !== 'approval') return;
+        this.approvalWaiting.delete(record.key!);
+      });
+    }
     // steer 注入消费对账（cr-971 → cr-1251）：落账归 ac-ledger（订阅
     // loop/inject-consumed 统一消费点落账——文件序 = 模型消息序）；壳侧只清
     // inbox durable（落账 durable 即消费完成，防下代重投双份）。
@@ -1229,6 +1246,12 @@ export class ConversationService extends Service {
         // config.system 作 CALLER 前缀段，并经 request.meta 标记静音 PERSONA 段
         const effSystem = this.effectiveSystemOf(config, uuid);
         const runMeta = effSystem.overridden ? { ...(meta ?? {}), systemOverride: true } : meta;
+        // cr-1643 乙 §3.5 回放步：续跑事件（origin=interaction，meta.approval 在场）
+        // → run 第 0 步按批准记录原样执行被中断的调用。续跑（resume 非空——cr-667
+        // 原地续跑）不重传：已提交的回放步在前缀里，重传会二次兑现（I4）。
+        const approvalReplay = resume === null && meta?.approval !== undefined && Array.isArray((meta.approval as { items?: unknown }).items)
+          ? (meta.approval as { items: Array<{ id: string; tool: string; args: Record<string, unknown>; toolCallId: string; scope?: unknown }> }).items.map((it) => ({ name: it.tool, args: it.args, approvalOf: it.id }))
+          : undefined;
         // 续跑前缀（cr-667）：中断 run 无终稿行 → history 天然不含其轨迹，
         // 拼接无双计；maxSteps 按剩余额度（已用尽 → 1 步收尾轮逼收束）。
         const result = await this.ctx.agentLoop.run({
@@ -1260,6 +1283,7 @@ export class ConversationService extends Service {
           // access 合成（主线 deliver 边界已做只升不降与 sanitize——壳侧信封
           // 值即终值；无信封档位时按会话键补齐，每步装配进 ToolCall.access）。
           ...(runAccess !== undefined ? { access: runAccess } : {}),
+          ...(approvalReplay !== undefined ? { replay: approvalReplay } : {}),
           signal: abort.signal,
         });
         // settle（终稿 + journal-settled；error 文本如实入账）
@@ -1492,7 +1516,10 @@ export class ConversationService extends Service {
     const accounting = typeof meta['goal-round'] !== 'undefined' || meta.escalation === true ? 'acct:' + env.requestId : '';
     // cr-1560：归档整理轮独占一 run（session_digest 授权绑定 run meta——合并即失权）
     const maintenance = meta['archive-review-request'] === true ? 'maint:' + env.requestId : '';
-    return [userGroup, model, task, accounting, maintenance].join('|');
+    // cr-1643 乙：审批续跑事件独占一 run——回放步必须位于 run 起点（I5 / D5），
+    // 合并进别的 run 会让回放步不再是第 0 步
+    const approval = meta.approval !== undefined ? 'approval:' + env.requestId : '';
+    return [userGroup, model, task, accounting, maintenance, approval].join('|');
   }
 
   /** run 请求 meta（cr-1543）：驱动信封 meta + 合并条目的 inboundRequestId 并成复数键
@@ -1554,15 +1581,69 @@ export class ConversationService extends Service {
    * cr-1159：conversationId = 发起方会话键（多会话并发各调各记，通知链
    * 不再被后收束会话顶替）；缺席 = 无会话上下文（测试/外部调用）——空
    * 键集直发，marker 兜多键注入。
+   * cr-1643 乙 D：停在审批等待的 run 是例外——等人不归 run，没有自然收束，
+   * 改为中断语义（卡片是可恢复检查点，批准到达后新壳续跑）。
    */
   requestRestart(conversationId?: string): boolean {
     if (conversationId !== undefined) this.restartOrigins.add(conversationId);
+    // cr-1643 乙 D（§3.7）：停在审批等待的 run 没有自然收束（等人不归 run），
+    // 维持「不中断」会让重启永不兑现。可恢复续跑使中断无损——卡片是检查点，
+    // 批准到达后新壳续跑。故对审批停点的 run 改中断语义；其余在途 run 照旧。
+    for (const run of [...this.activeRuns.values()]) {
+      if (!this.approvalWaiting.has(run.conversationId)) continue;
+      run.abort.abort(new DOMException('restart 请求（审批停点）', 'AbortError'));
+    }
     if (this.activeRuns.size > 0) return true;
     // 空闲直发（与收束点同构：键集清零 + emit——单一兑现形态）
     const origins = [...this.restartOrigins];
     this.restartOrigins.clear();
     this.ctx.emit('conversation/restart-ready', { agentId: this.agentId, ...(origins.length > 0 ? { conversationIds: origins } : {}) });
     return false;
+  }
+
+  /**
+   * boot 恢复面（cr-1643 甲②）：关闭上代遗留的审批卡，返回可对账到调用的
+   * 卡片身份（供恢复面补落「未执行」结果行——甲③）。
+   *
+   * 审批等待住在工具执行栈上（门在 before-execute waterfall 里 await）——壳
+   * 死则等待方蒸发，卡片永久悬置：pending 卡阻止 idle-exit、批它无人消费；
+   * answered 卡的批准无人兑现。boot 时本壳尚无 run 在跑（activation.lock 辖
+   * 域 agent 级——拿到锁 = 上代已死），全部 open 的 approval 卡都是孤儿：
+   * pending → close('aborted')，answered → close('discarded')。ask_questions 不
+   * 在此面（cr-1609：等人是会话事实，答复经 replayAnsweredInteractions 重放）。
+   *
+   * 乙 C（cr-1643 §3.6）：**带 checkpoint 的卡是可恢复检查点，不在关闭面**——
+   * pending 留作等人，answered 由 replayAnsweredInteractions 步级判定唤起续跑。
+   * 只关无 checkpoint 的遗留卡（升级前记录 / 宿主直调——无检查点即无续跑面）。
+   *
+   * 返回值 = **补行清单**（与关卡解耦）：全部可对账到调用的遗留卡（含带
+   * checkpoint 的——它们的调用同样确定未执行：壳死于等待期，等待方蒸发）。
+   * 恢复面据此补落「未执行」结果行，续跑前缀 / 读侧不再合成「结果未知」。
+   */
+  closeOrphanApprovals(): Array<{ key: string; id: string; toolCallId: string; name: string; run?: string; checkpoint: boolean }> {
+    const di = this.ctx.get('durableInteraction', false) as
+      | {
+          list(filter?: { kind?: string; state?: string }): Array<{ id: string; key: string; kind: string; state: string; correlationId?: string; payload?: unknown }>;
+          close(id: string, reason?: string): boolean;
+        }
+      | undefined;
+    if (di === undefined) return []; // 行集不含 durable-interaction 行——无此面
+    const out: Array<{ key: string; id: string; toolCallId: string; name: string; run?: string; checkpoint: boolean }> = [];
+    for (const [state, reason] of [['pending', 'aborted'], ['answered', 'discarded']] as const) {
+      for (const record of di.list({ kind: 'approval', state })) {
+        const cp = (record.payload as { checkpoint?: unknown } | null)?.checkpoint;
+        // 带 checkpoint = 可恢复检查点（乙 C）：不关，但**进补行清单**（调用未执行是事实）
+        if (cp === undefined || cp === null) di.close(record.id, reason);
+        const name = (record.payload as { tool?: unknown } | null)?.tool;
+        // 无 correlationId / 工具名的卡（宿主直调等）关卡但不进补行清单——
+        // 无调用行可对账
+        if (record.correlationId !== undefined && typeof name === 'string') {
+          const cpRun = cp !== null && typeof cp === 'object' ? (cp as { run?: unknown }).run : undefined;
+          out.push({ key: record.key, id: record.id, toolCallId: record.correlationId, name, checkpoint: cp !== null && cp !== undefined, ...(typeof cpRun === 'string' ? { run: cpRun } : {}) });
+        }
+      }
+    }
+    return out;
   }
 
   /**
@@ -1585,6 +1666,10 @@ export class ConversationService extends Service {
   async recoverPendingInbox(snapshot?: InboxSnapshot): Promise<number> {
     // 快照即定义域（cr-1629）：boot 拍下的快照直接消费，不再二扫会话目录
     let recovered = 0;
+    // cr-1643 甲②③：上代遗留的审批卡全部关闭（等待方随进程蒸发）；其调用
+    // 确定未执行（门在工具体之前）——下方逐 run 补落「未执行」结果行，续跑
+    // 前缀不再是合成的「结果未知」，模型直接重问、重新开卡。
+    const orphanApprovals = this.closeOrphanApprovals();
     for (const [uuid, ids] of snapshot ?? this.ctx.ledger.inboxSnapshot()) {
       for (const id of ids) {
         const env = this.ctx.ledger.inboxRead(uuid, id) as AnyEnvelope | null; // 话语 / 事件两形（cr-1520：事件排队也 durable）
@@ -1592,7 +1677,45 @@ export class ConversationService extends Service {
         // 续跑分支（cr-667，A1）：run 有步行且无 settled → 原地续跑（前缀重建、
         // 同 runId、剩余额度——不再从 step 0 重做）；degraded（轨迹损坏）/
         // null（无轨迹或已收束）→ 常规重投（cr-658 语义——轨迹经读面进上下文）。
-        const resume = this.ctx.ledger.resumeStateFor(uuid, 'run-' + env.requestId);
+        // 甲③：孤儿卡的调用补「未执行」结果行（写面自带窄闸：仅本 run 有该调用
+        // 行 ∧ 无结果行时写——不覆盖真实结果、不误写进非所属 run）
+        // 乙 C（§3.6）：本 run 有带 checkpoint 的审批卡 = 死在审批等待点。
+        // 不原地续跑（原 run 的下一步只能是「等审批」——续跑等于把 run 重新
+        // 吊在门上，模型看不到卡就去重新分析一轮：活体实测 13 步噪音）；也
+        // 不重投（消息已被原 run 消费到审批点）。补「未执行」行、清在途标记，
+        // 卡片留作会话事实——pending 等人，批准到达由 §3.4 唤起续跑。
+        const runId = 'run-' + env.requestId;
+        const heldAtApproval = orphanApprovals.some((o) => o.key === uuid && o.run === runId && o.checkpoint === true);
+        const notRunError = heldAtApproval
+          ? '审批等待期间壳中断，工具未执行；审批卡仍待处理，批准后自动续跑。'
+          : '审批等待期间壳中断（崩溃/被杀），工具未执行；如需执行请重新发起，将重新请求审批。';
+        for (const o of orphanApprovals) {
+          if (o.key !== uuid) continue;
+          await this.ctx.ledger.journalToolResult(uuid, runId, o.toolCallId, o.name, {
+            ok: false,
+            error: notRunError,
+            output: { tool: o.name, vetoedBy: 'permission-gate', approvalId: o.id },
+          }).catch(() => false);
+          // 宿主调用补行（活体实测：run_code 体内卡在审批等待——子调用 id 形如
+          // <hostCallId>#<n>；宿主调用本身无结果行，读侧只能合成「结果未知」）。
+          // 审批等待在子调用工具体之前、worker 挂在 await 上——整个程序未产生
+          // 副作用，「未执行」是准确事实。窄闸天然生效（宿主调用有调用行 ∧ 无
+          // 结果行）；子调用无调用行、journalToolResult 直接跳过（甲③的边界不变）。
+          const hash = o.toolCallId.lastIndexOf('#');
+          if (hash <= 0) continue;
+          const hostId = o.toolCallId.slice(0, hash);
+          await this.ctx.ledger.journalToolResult(uuid, runId, hostId, 'run_code', {
+            ok: false,
+            error: notRunError + '（run_code 程序体在审批等待处挂起，后续步骤均未执行）',
+            output: { tool: 'run_code', vetoedBy: 'permission-gate', approvalId: o.id, subcall: o.toolCallId },
+          }).catch(() => false);
+        }
+        if (heldAtApproval) {
+          this.ctx.ledger.inboxClear(uuid, id);
+          recovered += 1; // 已收口（不是死信）——但不计重投
+          continue;
+        }
+        const resume = this.ctx.ledger.resumeStateFor(uuid, runId);
         if (resume === 'degraded') {
           this.ctx.emit('session/context-injected', uuid, this.agentId, { source: 'resume', label: '上一轮被中断，已按摘要继续', injectionId: 'resume-degraded-' + env.requestId });
           // cr-1111 同源落账(词归 'resume'——UI 文案差异走 label)
@@ -1674,6 +1797,81 @@ export class ConversationService extends Service {
         replyTo: 'user',
       });
       di.close(record.id, 'consumed');
+      replayed += 1;
+    }
+    replayed += await this.replayAnsweredApprovals();
+    return replayed;
+  }
+
+  /**
+   * boot 恢复面（cr-1643 乙 C §3.6）：停机期间答复的审批卡跨壳重放。
+   *
+   * 场景：run 在审批点被中断（或壳死于等待期）后壳换代，停机期间用户在 IM /
+   * 他端答复了卡片——门行（壳内）的 replied 监听器不在场，答复无人兑现。
+   * 口径与门行 §3.4 同款**步级齐备判定**：同 checkpoint.{run, step} 的全部卡
+   * 离开 pending ∧ 至少一张批准 → 恰一个续跑事件（origin=interaction、
+   * meta.approval.items 全带）；拒绝 → close('rejected')。带 checkpoint 才是
+   * 本面（遗留无检查点记录由 closeOrphanApprovals 收口）。
+   * 幂等：兑现即 closed——同一步的卡一旦被回放步消费（consumed），下次扫描
+   * 不再齐备；排队中的续跑事件（队列在场）跳过。
+   */
+  private async replayAnsweredApprovals(): Promise<number> {
+    const di = this.ctx.get('durableInteraction', false) as
+      | {
+          list(filter?: { kind?: string; owner?: string; state?: string }): Array<{ id: string; key: string; kind: string; state: string; owner?: string; payload?: unknown; answer?: unknown }>;
+          close(id: string, reason?: string): boolean;
+        }
+      | undefined;
+    if (di === undefined) return 0;
+    const answered = di.list({ kind: 'approval', owner: this.agentId, state: 'answered' })
+      .filter((r) => {
+        const cp = (r.payload as { checkpoint?: unknown } | null)?.checkpoint;
+        return cp !== undefined && cp !== null;
+      });
+    if (answered.length === 0) return 0;
+    // 拒绝 → 关卡（无 run 唤起）
+    for (const r of answered) {
+      if ((r.answer as { approved?: unknown } | null)?.approved !== true) di.close(r.id, 'rejected');
+    }
+    // 按 checkpoint 组归并，逐组做步级齐备判定
+    const groups = new Map<string, typeof answered>();
+    for (const r of answered) {
+      if ((r.answer as { approved?: unknown } | null)?.approved !== true) continue;
+      const cp = (r.payload as { checkpoint: { run: string; step: number } }).checkpoint;
+      const gk = JSON.stringify([r.key, cp.run, cp.step]);
+      const arr = groups.get(gk) ?? [];
+      arr.push(r);
+      groups.set(gk, arr);
+    }
+    let replayed = 0;
+    for (const approved of groups.values()) {
+      const first = approved[0]!;
+      const uuid = first.key;
+      const cp = (first.payload as { checkpoint: { run: string; step: number } }).checkpoint;
+      // 同组全部卡（含 pending / closed）——须全部离开 pending 才齐备
+      const siblings = di.list({ kind: 'approval', owner: this.agentId }).filter((r) => {
+        const c = (r.payload as { checkpoint?: { run?: string; step?: number } | null } | null | undefined)?.checkpoint;
+        return r.key === uuid && c != null && c.run === cp.run && c.step === cp.step;
+      });
+      if (siblings.some((r) => r.state === 'pending')) continue; // 不齐备——等人
+      // 仍在等待的卡齐备后由 replied 监听器（壳内）或下次 boot 扫描处理
+      // 已兑现的组（consumed）：全部 closed → 不再唤起（approved 里已滤掉 closed）
+      if (this.machineFor(uuid).queued(uuid).some((t) => t.preview.includes('已批准此前被中断的工具调用'))) continue; // 续跑事件在队列
+      const items = approved.map((r) => ({
+        id: r.id,
+        tool: String((r.payload as { tool?: unknown }).tool),
+        args: (r.payload as { args?: unknown }).args as Record<string, unknown>,
+        toolCallId: String((r.payload as { checkpoint?: { toolCallId?: unknown } }).checkpoint?.toolCallId ?? ''),
+        scope: (r.answer as { scope?: unknown }).scope,
+      }));
+      const notice = `[系统通知] 用户已批准此前被中断的工具调用 ${items.map((i) => i.tool).join('、')}，已按批准执行，结果见随后的工具结果；请继续之前的任务。`;
+      await this.deliver(this.agentId, notice, {
+        origin: 'interaction',
+        conversationId: uuid,
+        delivery: 'queue',
+        requestId: 'approval-' + cp.run + '-' + cp.step + '-' + Math.random().toString(36).slice(2, 8),
+        meta: { approval: { run: cp.run, step: cp.step, items } },
+      });
       replayed += 1;
     }
     return replayed;
@@ -1764,6 +1962,16 @@ export class ConversationService extends Service {
       const removed: QueuedTurn | null = m.removeQueued(id);
       if (removed !== null) {
         if (removed.conversationId !== undefined) {
+          // cr-1643 乙：拔出的是审批续跑事件 → 其批准未被兑现，卡片同步
+          // close('discarded')（否则下次 boot 重放会再唤起，或卡片永久悬置）
+          const env = this.ctx.ledger.inboxRead(removed.conversationId, id) as { payload?: { meta?: { approval?: { items?: Array<{ id: string }> } } } } | null;
+          const items = env?.payload?.meta?.approval?.items;
+          if (Array.isArray(items)) {
+            const di = this.ctx.get('durableInteraction', false) as { close(id: string, reason?: string): boolean } | undefined;
+            if (di !== undefined) {
+              for (const it of items) { try { di.close(it.id, 'discarded'); } catch { /* 已关闭幂等 */ } }
+            }
+          }
           this.ctx.ledger.inboxClear(removed.conversationId, id);
           this.emitQueueChanged(removed.conversationId); // 队列缩减点
         }
