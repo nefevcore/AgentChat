@@ -11,6 +11,12 @@
 // 最小集三事件全宿主进程内生产。timer 变更不进（写面 per-agent、作用域
 // per-agent、已有 timer 域状态文件为正位——全局公告流错配）。
 //
+// 折叠裁决（cr-1648）：渲染层按 kind 折叠换代类事件（host-boot / shell-start
+// 同 kind ≥ 2 → 一行：首末时刻 ×N + 末代载荷）——长离线窗里十几行「壳重启」
+// 同义句是纯噪声，模型只需要「重启过几次、当前哪一代」。日志本体不折叠
+//（append-only 审计面，每代照记）；非换代类（rowset-changed / 生态扩展）载荷
+// 各异，逐条保留。
+//
 // 事件形状：{ seq, ts, kind, ...payload }——seq 文件内单调 +1（行序即
 // 真序，seq 为身份锚/水位用）；ts 纪元毫秒（与账本 timestamp 同口径）。
 // ============================================================
@@ -115,25 +121,55 @@ export function readSystemEventsSince(dataRoot: string, since: number): SystemEv
   return out;
 }
 
-/** 事件 → 人读句（注入行渲染用；未知 kind 原样带 kind 名——开放词汇的
- * 容错面：生态扩展事件缺渲染词时仍可读） */
-export function renderSystemEvent(ev: SystemEvent): string {
-  const t = new Date(ev.ts);
-  const hhmm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+/** 时刻戳（本地时区 HH:mm；withDate = 前置 MM-DD——折叠跨度跨天时用） */
+function stampOf(ts: number, withDate = false): string {
+  const t = new Date(ts);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return (withDate ? pad(t.getMonth() + 1) + '-' + pad(t.getDate()) + ' ' : '') + pad(t.getHours()) + ':' + pad(t.getMinutes());
+}
+
+/**
+ * 事件 → 人读句（不含时刻前缀；未知 kind 原样带 kind 名——开放词汇的容错面：
+ * 生态扩展事件缺渲染词时仍可读）。count = 同 kind 折叠条数（1 = 单条）：≥ 2 时
+ * 带 ×N、载荷取末代——中间代次 pid 已死，只有末代是现行进程（「新代」→「当前代」）。
+ */
+function describeSystemEvent(ev: SystemEvent, count: number): string {
   const p = ev.payload ?? {};
   const str = (k: string): string | undefined => (typeof p[k] === 'string' ? p[k] as string : undefined);
+  const repeat = count > 1;
+  const times = repeat ? ' ×' + String(count) : '';
   switch (ev.kind) {
     case 'host-boot':
-      return hhmm + ' 宿主重启完成（新代 pid ' + String(p.pid ?? '?') + (str('rowsetFp') !== undefined ? '，行集指纹 ' + str('rowsetFp') : '') + '）';
+      return '宿主重启完成' + times + '（' + (repeat ? '当前代' : '新代') + ' pid ' + String(p.pid ?? '?') + (str('rowsetFp') !== undefined ? '，行集指纹 ' + str('rowsetFp') : '') + '）';
     case 'shell-start':
       // per-agent 事件（读侧已按 viewer 过滤）——本 Agent 壳重启 = 会话状态被重置。
       // pid 缺席（存量行）不渲染该段，勿输出占位符噪声。
-      return hhmm + ' 你的 Agent 壳重启（' + (p.pid !== undefined ? '新代 pid ' + String(p.pid) + '，' : '') + '进程内会话状态已重置）';
+      return '你的 Agent 壳重启' + times + '（' + (repeat
+        ? '进程内会话状态已重置' + (p.pid !== undefined ? '；当前代 pid ' + String(p.pid) : '')
+        : (p.pid !== undefined ? '新代 pid ' + String(p.pid) + '，' : '') + '进程内会话状态已重置') + '）';
     case 'rowset-changed':
-      return hhmm + ' 行集变化：' + (str('summary') ?? '指纹 ' + (str('rowsetFp') ?? '?'));
+      return '行集变化：' + (str('summary') ?? '指纹 ' + (str('rowsetFp') ?? '?'));
     default:
-      return hhmm + ' [系统事件] ' + ev.kind;
+      return '[系统事件] ' + ev.kind;
   }
+}
+
+/** 单条渲染（注入行渲染用） */
+export function renderSystemEvent(ev: SystemEvent): string {
+  return stampOf(ev.ts) + ' ' + describeSystemEvent(ev, 1);
+}
+
+/** 换代类事件：重复发生只有次数与末代有意义（宿主/壳重启——中间代次 pid 已死）。
+ *  同 kind ≥ 2 条折叠成一行；其余 kind（rowset-changed / 生态扩展）载荷各异，逐条保留。 */
+const GENERATIONAL_KINDS = new Set(['host-boot', 'shell-start']);
+
+/** 折叠行（同 kind ≥ 2）：首–末时刻 + ×N + 末代载荷。跨天时两端带日期——长离线窗
+ *  正是折叠的触发场景，裸 HH:mm 会把 23:50–00:10 读成倒流。 */
+function renderRepeatedSystemEvents(items: SystemEvent[]): string {
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  const withDate = new Date(first.ts).toDateString() !== new Date(last.ts).toDateString();
+  return stampOf(first.ts, withDate) + '–' + stampOf(last.ts, withDate) + ' ' + describeSystemEvent(last, items.length);
 }
 
 /**
@@ -151,7 +187,26 @@ export function filterEventsFor(events: SystemEvent[], viewerAgentId?: string): 
 export function renderSystemEvents(events: SystemEvent[], viewerAgentId?: string): string | undefined {
   const visible = filterEventsFor(events, viewerAgentId);
   if (visible.length === 0) return undefined;
-  return '[系统状态] 自你上次活跃后系统发生如下变化：\n' + visible.map((e) => '- ' + renderSystemEvent(e)).join('\n');
+  // 换代类收齐 delta 内同 kind 全部事件（宿主/壳交替重启时同 kind 不相邻），
+  // ≥ 2 条才成组——折叠行落在该 kind 首现位置，其余行的相对次序不动；
+  // 单条不成组，渲染与既有逐条形态分毫不变
+  const groups = new Map<string, SystemEvent[]>();
+  for (const ev of visible) {
+    if (!GENERATIONAL_KINDS.has(ev.kind)) continue;
+    const items = groups.get(ev.kind);
+    if (items === undefined) groups.set(ev.kind, [ev]);
+    else items.push(ev);
+  }
+  for (const [kind, items] of groups) {
+    if (items.length < 2) groups.delete(kind);
+  }
+  const lines: string[] = [];
+  for (const ev of visible) {
+    const items = groups.get(ev.kind);
+    if (items === undefined) lines.push(renderSystemEvent(ev));
+    else if (items[0] === ev) lines.push(renderRepeatedSystemEvents(items));
+  }
+  return '[系统状态] 自你上次活跃后系统发生如下变化：\n' + lines.map((l) => '- ' + l).join('\n');
 }
 
 /** 事件数组尾 seq（水位推进用；空 = 0） */

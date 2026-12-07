@@ -102,6 +102,77 @@ describe('渲染', () => {
   });
 });
 
+describe('折叠渲染（cr-1648）：同 kind 换代事件 ≥ 2 → 一行', () => {
+  // 直写 jsonl：appendSystemEvent 取 Date.now()，同毫秒多条分不出首末——固定 ts 才能断言跨度
+  const writeEvents = (rows: Array<Record<string, unknown>>): void => {
+    const file = systemEventsFile(root);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  };
+  const at = (hour: number, minute: number, day = 8): number => new Date(2026, 11, day, hour, minute).getTime();
+  const render = (viewer?: string): string => renderSystemEvents(readSystemEventsSince(root, 0), viewer)!;
+
+  it('同 kind 多条折叠：首–末时刻 ×N + 末代载荷；中间代 pid / 旧指纹不出现', () => {
+    writeEvents([
+      { seq: 1, ts: at(21, 0), kind: 'host-boot', payload: { pid: 1, rowsetFp: 'fp-a' } },
+      { seq: 2, ts: at(21, 5), kind: 'shell-start', payload: { pid: 10 } },
+      { seq: 3, ts: at(21, 30), kind: 'shell-start', payload: { pid: 11 } },
+      { seq: 4, ts: at(22, 0), kind: 'host-boot', payload: { pid: 2, rowsetFp: 'fp-b' } },
+      { seq: 5, ts: at(22, 10), kind: 'shell-start', payload: { pid: 12 } },
+    ]);
+    expect(render().split('\n')).toEqual([
+      '[系统状态] 自你上次活跃后系统发生如下变化：',
+      '- 21:00–22:00 宿主重启完成 ×2（当前代 pid 2，行集指纹 fp-b）',
+      '- 21:05–22:10 你的 Agent 壳重启 ×3（进程内会话状态已重置；当前代 pid 12）',
+    ]);
+  });
+
+  it('单条不折叠：文案与既有逐条形态一致', () => {
+    writeEvents([{ seq: 1, ts: at(9, 0), kind: 'host-boot', payload: { pid: 7, rowsetFp: 'fp' } }]);
+    expect(render()).toBe('[系统状态] 自你上次活跃后系统发生如下变化：\n- 09:00 宿主重启完成（新代 pid 7，行集指纹 fp）');
+  });
+
+  it('非换代类逐条保留、位置不变；换代类折叠行落在首现位置', () => {
+    writeEvents([
+      { seq: 1, ts: at(9, 0), kind: 'rowset-changed', payload: { summary: '新增行 a' } },
+      { seq: 2, ts: at(9, 1), kind: 'host-boot', payload: { pid: 1 } },
+      { seq: 3, ts: at(9, 2), kind: 'plugin-installed', payload: { name: 'x' } },
+      { seq: 4, ts: at(9, 3), kind: 'host-boot', payload: { pid: 2 } },
+    ]);
+    expect(render().split('\n').slice(1)).toEqual([
+      '- 09:00 行集变化：新增行 a',
+      '- 09:01–09:03 宿主重启完成 ×2（当前代 pid 2）',
+      '- 09:02 [系统事件] plugin-installed',
+    ]);
+  });
+
+  it('跨天：两端带 MM-DD 日期', () => {
+    writeEvents([
+      { seq: 1, ts: at(23, 50, 7), kind: 'shell-start', payload: { pid: 1 } },
+      { seq: 2, ts: at(0, 10, 8), kind: 'shell-start', payload: { pid: 2 } },
+    ]);
+    expect(render()).toBe('[系统状态] 自你上次活跃后系统发生如下变化：\n- 12-07 23:50–12-08 00:10 你的 Agent 壳重启 ×2（进程内会话状态已重置；当前代 pid 2）');
+  });
+
+  it('折叠形态下 pid 缺席（存量行）不渲染 pid 段', () => {
+    writeEvents([
+      { seq: 1, ts: at(9, 0), kind: 'shell-start' },
+      { seq: 2, ts: at(9, 5), kind: 'shell-start' },
+    ]);
+    expect(render()).toContain('- 09:00–09:05 你的 Agent 壳重启 ×2（进程内会话状态已重置）');
+  });
+
+  it('作用域过滤先于折叠：他方壳重启不计入本 Agent 的条数', () => {
+    writeEvents([
+      { seq: 1, ts: at(9, 0), kind: 'shell-start', agentId: 'bob', payload: { pid: 1 } },
+      { seq: 2, ts: at(9, 5), kind: 'shell-start', agentId: 'alice', payload: { pid: 2 } },
+      { seq: 3, ts: at(9, 6), kind: 'shell-start', agentId: 'bob', payload: { pid: 3 } },
+    ]);
+    expect(render('alice')).toBe('[系统状态] 自你上次活跃后系统发生如下变化：\n- 09:05 你的 Agent 壳重启（新代 pid 2，进程内会话状态已重置）');
+    expect(render('bob')).toContain('- 09:00–09:06 你的 Agent 壳重启 ×2（进程内会话状态已重置；当前代 pid 3）');
+  });
+});
+
 describe('水位与指纹', () => {
   it('maxSeqOfEvents：空 = 0；非空 = 尾 seq', () => {
     expect(maxSeqOfEvents([])).toBe(0);

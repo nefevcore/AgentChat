@@ -176,6 +176,36 @@ describe('env-pulse 注入链', () => {
     });
     expect(recorded).toHaveLength(0);
   });
+  // cr-1648：同 kind 换代事件 ≥ 2 折叠为一行——长离线窗里宿主/壳反复重启不再逐条灌十几行
+  it('cr-1648：宿主/壳交替重启多轮 → [系统状态] 按 kind 折叠成两行；水位推进到尾', async () => {
+    recorded.length = 0;
+    const root = freshRoot();
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), restartToolsRow(), sessionStubRow(), envPulseRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c8',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    for (let i = 0; i < 4; i++) {
+      appendSystemEvent(root, 'host-boot', { pid: 100 + i });
+      appendSystemEvent(root, 'shell-start', { pid: 200 + i }, '__standard__');
+    }
+    recorded.length = 0;
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c8',
+      messages: [{ role: 'user', content: 'again' }],
+    });
+    expect(recorded).toHaveLength(1);
+    const lines = recorded[0].content.split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain('宿主重启完成 ×4（当前代 pid 103）');
+    expect(lines[2]).toContain('你的 Agent 壳重启 ×4（进程内会话状态已重置；当前代 pid 203）');
+    expect(recorded[0].content).not.toContain('pid 100');
+    expect(recorded[0].content).not.toContain('pid 200');
+    const anchor = path.join(root, 'files', '__standard__', 'env-pulse', '.anchors.json');
+    expect((JSON.parse(fs.readFileSync(anchor, 'utf-8')) as Record<string, number>).c8).toBe(8);
+  });
+
   it('cr-1233 dryRun（previewSystemPrompt 干跑）→ 不初始化水位、后续真实 run 照常收 delta', async () => {
     captured.length = 0;
     recorded.length = 0;
