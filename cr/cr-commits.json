@@ -1,6 +1,6 @@
 {
- "scannedHead": "64015bbc7f1fcbc1fb9d67435a0a0caf012177e5",
- "generatedAt": "2026-12-06T15:05:40.406Z",
+ "scannedHead": "09024a76490a8dcad9bf5aee75888f3561df676e",
+ "generatedAt": "2026-12-07T01:47:37.377Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9512,6 +9512,11 @@
     "sha": "2be9cbf41d8ff4b308d47e3c20a7fddde430f67a",
     "date": "2026-12-06",
     "subject": "refactor(inbound,ticket): cr-1626 任务账精简（行为不变）+ cr-1627 结束通知落点统一"
+   },
+   {
+    "sha": "091c0b7940d79a92d72b4ac473d51627f5de43fd",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1626 / cr-1627）"
    }
   ],
   "1627": [
@@ -9524,6 +9529,35 @@
     "sha": "2be9cbf41d8ff4b308d47e3c20a7fddde430f67a",
     "date": "2026-12-06",
     "subject": "refactor(inbound,ticket): cr-1626 任务账精简（行为不变）+ cr-1627 结束通知落点统一"
+   },
+   {
+    "sha": "091c0b7940d79a92d72b4ac473d51627f5de43fd",
+    "date": "2026-12-06",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1626 / cr-1627）"
+   }
+  ],
+  "1629": [
+   {
+    "sha": "09024a76490a8dcad9bf5aee75888f3561df676e",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账登记（cr-1629 / cr-1630）"
+   },
+   {
+    "sha": "c45710247974577b7d45c9fadab4e336bb661835",
+    "date": "2026-12-07",
+    "subject": "perf(shell,ledger,conversation): cr-1629 壳启动开销优化 + cr-1630 inbox durable 先于落账"
+   }
+  ],
+  "1630": [
+   {
+    "sha": "09024a76490a8dcad9bf5aee75888f3561df676e",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账登记（cr-1629 / cr-1630）"
+   },
+   {
+    "sha": "c45710247974577b7d45c9fadab4e336bb661835",
+    "date": "2026-12-07",
+    "subject": "perf(shell,ledger,conversation): cr-1629 壳启动开销优化 + cr-1630 inbox durable 先于落账"
    }
   ]
  }
