@@ -1,6 +1,6 @@
 {
- "scannedHead": "446249c7f1ccbb7a282ec98660aeb80d4f1c11d6",
- "generatedAt": "2026-12-07T07:48:22.058Z",
+ "scannedHead": "99a5033b1824cf094b96ed497f29c54592ff2c4c",
+ "generatedAt": "2026-12-07T16:12:48.050Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -5591,6 +5591,11 @@
     "sha": "ccf7ff392b66d929437438ac0966dfa46d5b67d5",
     "date": "2026-11-18",
     "subject": "fix(memory): cr-1154/1155/1156 记忆水位私有化 + ledger 读面三修——注入锚迁时间线私有 .anchors.json（per-Agent×会话，账本行回归纯回放材料）；recordsFor 无 seq v1 行归位最旧 + archive 僵尸行按位置出清；回放压缩边界加时刻维度（seq 空间倒挂期事件后落账行恒放行——admin~user 用户消息静默不可见根治）"
+   },
+   {
+    "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
    }
   ],
   "1157": [
@@ -5896,6 +5901,11 @@
     "sha": "15f8856509db48f6681c87a323bb093cde0bb04d",
     "date": "2026-11-21",
     "subject": "feat(context-injection): cr-1182 上下文注入改造——datetime 落盘 + 系统事件日志 + 环境脉搏注入"
+   },
+   {
+    "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
    }
   ],
   "1183": [
@@ -6044,6 +6054,16 @@
     "sha": "043aea39085e03bb0858c9f9189c9e2314ea43f9",
     "date": "2026-11-21",
     "subject": "fix(session): cr-1191 压缩后续用双缺陷根修——① 技能加载失效：recordsFor 不滤压缩边界，被 shadow 的旧技能注入行（本会话 seq=176 vs boundary 1084 实测）仍被 ac-skill 跨 run 去重看见→误判「已注入」→ load_skill 回执 injected 而正文永不重注；修：recordsFor 加 rowShadowedBy 单源过滤（回放口径在场判定）；② 占用读数新旧跳变：回落路径 replayTokensOf 全量盘读不滤 shadowed（650K）与索引 activeContextTokens（149K）口径分叉 + 锚点跨代毒对（P=451K 旧代/E=149K 新代→r=3.03 落钳制带内被采信，与归档清锚值来回拉锯）+ KV 尾点旧代 prompt 残留；修：回落路径滤边界（与 archive.estimateOf activeOnly 同型）、V3 摘要单源（digest 行在场不再加 summary 头防双计——estimateOf 同步）、TokenGauge 锚点跨代守卫（P/E 超界弃样不钳制采信）+ 归档清 kvPoints。测试：recordsFor 压缩过滤用例 + face-runs 压缩回落路径用例；3437/3437 绿 + typecheck/webui build/lint/check:deps 全绿"
+   },
+   {
+    "sha": "5a33a6325d51b3b6c094956e79d163580f93fb42",
+    "date": "2026-12-08",
+    "subject": "docs(session): cr-1645 设计档同步——引导注入行压缩后在场按回放口径；cr-1249 / cr-1191 勘误"
+   },
+   {
+    "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
    }
   ],
   "1192": [
@@ -6575,6 +6595,21 @@
     "sha": "5d334a3d7bd9b1dc208f92803b90bc67f464f0be",
     "date": "2026-11-22",
     "subject": "feat(skill): cr-1249 技能目录注入改造——<available_skills> 移出 system prompt（SKILLS 段退役，位号不回收），before-run 指纹注入（datetime/env-pulse 同构：变化才注 + .anchors 私有判重）+ catalog 七用例（src 实现随 cr-1251 注入面单写一并提交）"
+   },
+   {
+    "sha": "5a33a6325d51b3b6c094956e79d163580f93fb42",
+    "date": "2026-12-08",
+    "subject": "docs(session): cr-1645 设计档同步——引导注入行压缩后在场按回放口径；cr-1249 / cr-1191 勘误"
+   },
+   {
+    "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
+   },
+   {
+    "sha": "62f89db3ced5f20a2f26740ec923c8c60b5cdea5",
+    "date": "2026-12-07",
+    "subject": "fix(skill): cr-1640 全局技能目录进程级缓存致新装技能须重启壳才可见——cache/refresh 退役，全局目录与工作区/专属组同口径每次消费现扫；refresh() 生产零调用方，目录指纹（cr-1249）与变更通知（cr-1465）对全局组增删此前永远算不出变化"
    }
   ],
   "1250": [
@@ -7251,6 +7286,13 @@
     "subject": "fix(deps): cr-1401 check-deps 包发现根修复——walk(ROOT/src) 是 cr-703 前布局，src/ 不存在致包图恒空、R1-R7 空转恒绿（含 CI 门）；改按 pnpm-workspace 同源枚举 + 存量 122 项入基线棘轮"
    }
   ],
+  "1402": [
+   {
+    "sha": "53e63551649cde73b46077a901ed2a997fbfb4a9",
+    "date": "2026-12-07",
+    "subject": "refactor(webui): cr-1642 编译通道重划——共享面契约化（client/api 公开面 + 模块表生成化 + 构建对第三方开放）"
+   }
+  ],
   "1403": [
    {
     "sha": "befacbf0a55b2b21f2b45159d270fb3edf044fe4",
@@ -7668,6 +7710,16 @@
     "sha": "2e55899a5abffbb35d37e97464cd6049fcc3033f",
     "date": "2026-11-30",
     "subject": "feat(skill): cr-1465 技能变更通知代替重注——已加载技能 SKILL.md 正文指纹（bodyHashOf，只认正文：存量注入体无属性同样可比）≠ 历史注入体在场版本 → before-run 注入 [技能变更] 通知行（wrapper 档，系统状态变化同构）让 Agent 自行重新 load_skill；同一变更按锚 loaded:name→目标指纹 只提一次；不自动重注正文（重注=双份正文在场+剥夺判断权）。配套：目录指纹纳入正文指纹（描述/正文改动也重注目录卡）；跨 run 去重改「同名且同版本在场才跳过」（版本不同=重新加载，放行）；锚结构化 {catalog, loaded}（存量纯字符串读侧归一）。根因：目录指纹只算名/位置 + 去重按名 → 手册改三版判定会话仍用 15:43 旧版，cr-1464 红线对存量会话不生效。+7 用例（通知形态/不重复/重载后零通知/存量锚兼容/不可见不通知/目录重注/去重放行）+ 文档 §1/§3/§10（随 cr-1467 批入库）"
+   },
+   {
+    "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
+   },
+   {
+    "sha": "62f89db3ced5f20a2f26740ec923c8c60b5cdea5",
+    "date": "2026-12-07",
+    "subject": "fix(skill): cr-1640 全局技能目录进程级缓存致新装技能须重启壳才可见——cache/refresh 退役，全局目录与工作区/专属组同口径每次消费现扫；refresh() 生产零调用方，目录指纹（cr-1249）与变更通知（cr-1465）对全局组增删此前永远算不出变化"
    }
   ],
   "1466": [
@@ -7907,6 +7959,11 @@
     "sha": "d21f65230364b18b9ec94dcb51cb23776e17811e",
     "date": "2026-12-01",
     "subject": "fix(conversation): cr-1488 IM 视图状态卡恒显 calling——相位信号与渲染行解耦"
+   },
+   {
+    "sha": "53e63551649cde73b46077a901ed2a997fbfb4a9",
+    "date": "2026-12-07",
+    "subject": "refactor(webui): cr-1642 编译通道重划——共享面契约化（client/api 公开面 + 模块表生成化 + 构建对第三方开放）"
    }
   ],
   "1489": [
@@ -9716,6 +9773,112 @@
     "sha": "93c93e9ae3770e122ad3afa6ae8a664f697320ba",
     "date": "2026-12-07",
     "subject": "fix(test): cr-1639 timers-row cr-1438 用例全量跑时序 flake——once 种子 at 在 seed 时定死而 armedAt 落在行 boot 装载时，满载下 boot 慢过 at 即按 expired 静默归档不投递（waitUntil 5s 超时，隔离恒绿）；种子改网格触发器（every 250ms + until.count，下一刻 arm 时自算与 boot 耗时无关），开卷判据落到唤醒行本体（session-header 与唤醒行两次 fsync，文件存在 ≠ 唤醒行已落卷）"
+   },
+   {
+    "sha": "c50c7c1d2c1f49140ccb6d01fcc99542961e8bc6",
+    "date": "2026-12-07",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1639）"
+   }
+  ],
+  "1640": [
+   {
+    "sha": "62f89db3ced5f20a2f26740ec923c8c60b5cdea5",
+    "date": "2026-12-07",
+    "subject": "fix(skill): cr-1640 全局技能目录进程级缓存致新装技能须重启壳才可见——cache/refresh 退役，全局目录与工作区/专属组同口径每次消费现扫；refresh() 生产零调用方，目录指纹（cr-1249）与变更通知（cr-1465）对全局组增删此前永远算不出变化"
+   }
+  ],
+  "1641": [
+   {
+    "sha": "956344e9f4b308f13c261127777ca36f8c354687",
+    "date": "2026-12-08",
+    "subject": "fix(webui): cr-1641/cr-1646/cr-1647 上翻历史不加载——分页状态改落地定稿（首屏在途不预清、更早页按同键重叠保留、续拉游标落地推进），首屏收口补判顶部阈值"
+   },
+   {
+    "sha": "9492a4ce33c03cf1d9843deebfc326d11b3378cb",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账同步 cr-1642（cr-log.md + cr-meta.json）"
+   }
+  ],
+  "1642": [
+   {
+    "sha": "956344e9f4b308f13c261127777ca36f8c354687",
+    "date": "2026-12-08",
+    "subject": "fix(webui): cr-1641/cr-1646/cr-1647 上翻历史不加载——分页状态改落地定稿（首屏在途不预清、更早页按同键重叠保留、续拉游标落地推进），首屏收口补判顶部阈值"
+   },
+   {
+    "sha": "9492a4ce33c03cf1d9843deebfc326d11b3378cb",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账同步 cr-1642（cr-log.md + cr-meta.json）"
+   },
+   {
+    "sha": "53e63551649cde73b46077a901ed2a997fbfb4a9",
+    "date": "2026-12-07",
+    "subject": "refactor(webui): cr-1642 编译通道重划——共享面契约化（client/api 公开面 + 模块表生成化 + 构建对第三方开放）"
+   }
+  ],
+  "1643": [
+   {
+    "sha": "c7e369120eae364d08841bf10a0280cd5554be9e",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账同步 cr-1643 / cr-1644（cr-log.md + cr-meta.json + logs）"
+   },
+   {
+    "sha": "a763431b5cff0e27ad021134db45b3354847ff8f",
+    "date": "2026-12-07",
+    "subject": "feat(session): cr-1643 审批可恢复续跑——审批卡升格为可恢复检查点；cr-1644 run_code 子调用透传 step"
+   }
+  ],
+  "1644": [
+   {
+    "sha": "c7e369120eae364d08841bf10a0280cd5554be9e",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账同步 cr-1643 / cr-1644（cr-log.md + cr-meta.json + logs）"
+   },
+   {
+    "sha": "a763431b5cff0e27ad021134db45b3354847ff8f",
+    "date": "2026-12-07",
+    "subject": "feat(session): cr-1643 审批可恢复续跑——审批卡升格为可恢复检查点；cr-1644 run_code 子调用透传 step"
+   }
+  ],
+  "1645": [
+   {
+    "sha": "99a5033b1824cf094b96ed497f29c54592ff2c4c",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1645 / cr-1646 / cr-1647（cr-log.md + cr-meta.json）"
+   },
+   {
+    "sha": "5a33a6325d51b3b6c094956e79d163580f93fb42",
+    "date": "2026-12-08",
+    "subject": "docs(session): cr-1645 设计档同步——引导注入行压缩后在场按回放口径；cr-1249 / cr-1191 勘误"
+   },
+   {
+    "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
+   }
+  ],
+  "1646": [
+   {
+    "sha": "99a5033b1824cf094b96ed497f29c54592ff2c4c",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1645 / cr-1646 / cr-1647（cr-log.md + cr-meta.json）"
+   },
+   {
+    "sha": "956344e9f4b308f13c261127777ca36f8c354687",
+    "date": "2026-12-08",
+    "subject": "fix(webui): cr-1641/cr-1646/cr-1647 上翻历史不加载——分页状态改落地定稿（首屏在途不预清、更早页按同键重叠保留、续拉游标落地推进），首屏收口补判顶部阈值"
+   }
+  ],
+  "1647": [
+   {
+    "sha": "99a5033b1824cf094b96ed497f29c54592ff2c4c",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1645 / cr-1646 / cr-1647（cr-log.md + cr-meta.json）"
+   },
+   {
+    "sha": "956344e9f4b308f13c261127777ca36f8c354687",
+    "date": "2026-12-08",
+    "subject": "fix(webui): cr-1641/cr-1646/cr-1647 上翻历史不加载——分页状态改落地定稿（首屏在途不预清、更早页按同键重叠保留、续拉游标落地推进），首屏收口补判顶部阈值"
    }
   ]
  }
