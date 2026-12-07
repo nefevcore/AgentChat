@@ -750,3 +750,70 @@ describe('resume 收编（cr-1111 渲染契约切片 C）', () => {
     expect(row?.bytes).toBe('上一轮被中断，已原地续跑'.length); // 视图在场(label/bytes 数据面)——刷新可恢复
   });
 });
+
+describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮轨迹压住）', () => {
+  const T = (s: string): number => Date.parse('2026-12-07T01:05:' + s + '.000Z');
+  /** 现场回放（01a24c1b）：restart_shell 续跑轮在途时归档请求行落账（busy →
+   *  机制信排队），续跑轮收束后整理轮才消费——请求行 = 整理轮的入站指令 */
+  // settled=false：整理轮尚无任何行（其首步读历史时的盘面——run 事实未起步）
+  function seedDriven(conv: string, settled = true): void {
+    const dir = sessionDir(ROOT, AGENT, conv);
+    fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: T('00'), seq: 1, delivered: true },
+      { type: 'step/content', run: 'run-cont', step: 0, stepId: 'run-cont:0', text: '续跑前段步', timestamp: T('20'), seq: 2 },
+      { role: 'context', source: 'archive-review-request', content: '[归档整理] 请提交总结', label: '归档整理请求', agent_id: AGENT, requestId: 'archive-run-1', message_id: 'archive-run-1', timestamp: T('30'), seq: 3 },
+      { type: 'step/content', run: 'run-cont', step: 1, stepId: 'run-cont:1', text: '续跑后段步', timestamp: T('31'), seq: 4 },
+      { type: 'message', role: 'agent', content: '续跑终稿', agent_id: AGENT, requestId: 'reply-restarted-1', run: 'run-cont', message_id: 'reply-restarted-1', timestamp: T('53'), seq: 5, delivered: 'final' },
+      { type: 'run-end', run: 'run-cont', finish: 'completed', origin: 'mechanism', envelopeId: 'restarted-1', timestamp: T('53'), seq: 6 },
+      ...(settled ? [
+        { type: 'step/content', run: 'run-archive-run-1', step: 0, stepId: 'run-archive-run-1:0', text: '整理中间步', timestamp: T('55'), seq: 7 },
+        { type: 'message', role: 'agent', content: '整理完成', agent_id: AGENT, requestId: 'reply-archive-run-1', run: 'run-archive-run-1', message_id: 'reply-archive-run-1', timestamp: T('56'), seq: 8 },
+        { type: 'run-end', run: 'run-archive-run-1', finish: 'completed', origin: 'archive', envelopeId: 'archive-run-1', timestamp: T('56'), seq: 9 },
+      ] : []),
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  }
+  const REQ = '[归档整理] 请提交总结';
+  const idxOf = (llm: Array<{ content: string }>, s: string): number => llm.findIndex((m) => m.content.includes(s));
+
+  it('后续 run 回放：排队落账的指令行排在其驱动 run 轨迹之前、在途续跑轮整段轨迹之后', () => {
+    seedDriven('conv-driven');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-driven'), AGENT, ROOT, 'conv-driven');
+    // 旧序（行自身时刻）：请求行排在续跑轮步流之前——整理轮把上一终稿当对话末尾
+    // 新序：续跑轮整段轨迹（前段步/后段步/终稿）→ 指令行 → 整理轮轨迹
+    expect(idxOf(llm, '续跑前段步')).toBeLessThan(idxOf(llm, REQ));
+    expect(idxOf(llm, '续跑后段步')).toBeLessThan(idxOf(llm, REQ));
+    expect(idxOf(llm, '续跑终稿')).toBeLessThan(idxOf(llm, REQ));
+    expect(idxOf(llm, REQ)).toBeLessThan(idxOf(llm, '整理中间步'));
+    expect(idxOf(llm, '整理中间步')).toBeLessThan(idxOf(llm, '整理完成'));
+  });
+
+  it('整理轮自身回放（excludeRun）：指令行 = 时间线末（当前轮入站）', () => {
+    seedDriven('conv-driven-x', false);
+    const fold = foldSession(ROOT, 'conv-driven-x');
+    const llm = foldLlmReplay(fold, AGENT, ROOT, 'conv-driven-x', undefined, { excludeRun: 'run-archive-run-1' });
+    // 盘面无整理 run 事实（首步读历史的形态）——绑定不依赖 fold.runs 在场
+    expect(fold.runs.has('run-archive-run-1')).toBe(false);
+    expect(idxOf(llm, '续跑终稿')).toBe(llm.length - 2); // 续跑轮整段轨迹在前
+    expect(llm.at(-1)?.content).toBe('<system-reminder>' + REQ + '</system-reminder>');
+  });
+
+  it('直达形态零漂移：指令行与自身轨迹之间无别的轮末位 → 保持行自身排序键（与 live 数组同序）', () => {
+    const dir = sessionDir(ROOT, AGENT, 'conv-direct');
+    fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: T('00'), seq: 1, delivered: true },
+      { role: 'context', source: 'event', content: '[定时] 到期做事', agent_id: AGENT, requestId: 'timer-1', message_id: 'timer-1', timestamp: T('10'), seq: 2 },
+      { role: 'context', source: 'memory-snapshot', content: '记忆快照', agent_id: AGENT, message_id: 'mem-1', timestamp: T('11'), seq: 3 },
+      { type: 'step/content', run: 'run-timer-1', step: 0, stepId: 'run-timer-1:0', text: '定时中间步', timestamp: T('12'), seq: 4 },
+      { type: 'message', role: 'agent', content: '定时终稿', agent_id: AGENT, requestId: 'reply-timer-1', run: 'run-timer-1', message_id: 'reply-timer-1', timestamp: T('20'), seq: 5 },
+      { type: 'run-end', run: 'run-timer-1', finish: 'completed', origin: 'timer', envelopeId: 'timer-1', timestamp: T('20'), seq: 6 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-direct'), AGENT, ROOT, 'conv-direct');
+    expect(idxOf(llm, '[定时] 到期做事')).toBeLessThan(idxOf(llm, '记忆快照'));
+    expect(idxOf(llm, '记忆快照')).toBeLessThan(idxOf(llm, '定时中间步'));
+    expect(idxOf(llm, '定时中间步')).toBeLessThan(idxOf(llm, '定时终稿'));
+  });
+});

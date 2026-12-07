@@ -3298,6 +3298,52 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 20_000);
+
+  // cr-1632 现场回放（01a24c1b）：restart_shell 兑现后新壳的「已重启」续跑轮在途时，boot
+  // 自愈 archiveAll 的归档请求撞 busy 排队——续跑轮收束后链跑消费。整理轮首读的消息
+  // 数组末条必须是归档指令（驱动行绑定：ac-ledger foldLlmReplay——此前请求行按落账
+  // 时刻排进续跑轮轨迹之前，模型把上一终稿当对话末尾、不调 session_digest）。
+  it('cr-1632：归档请求撞续跑轮 busy 排队 → 链跑消费的整理轮，消息数组末条 = 归档指令（不被在途轮轨迹压住）', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const started: string[] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate, undefined, undefined, chatMessages);
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    try {
+      const C = 'u-cr1632-restart';
+      // 新壳 boot 的「已重启」续跑注入（apps/shell/boot.ts restartedNoteDelivery 同形）——续跑轮占门
+      const first = conv.receiveEnvelope(makeEventEnvelope({
+        uuid: C, requestId: 'restarted-1', to: 'alpha', origin: 'mechanism', text: '壳已重启完成', delivery: 'steer',
+      }), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(conv.isBusy()).toBe(true);
+      // archiveAll 自愈扫到本会话：requestArchive 同形——请求行落账 + 机制信 deliver（撞 busy → 排队）
+      const ledger = ctx.get('ledger', false) as unknown as { deliverRow(uuid: string, roster: string[], kind: string, row: Record<string, unknown>): Promise<unknown> };
+      await ledger.deliverRow(C, ['alpha'], 'user', {
+        role: 'context', source: 'archive-review-request', content: '[归档整理] 请提交总结', label: '归档整理请求',
+        agent_id: 'alpha', requestId: 'archive-run-1', uuid: C,
+      });
+      await conv.deliver('alpha', '[归档整理] 请提交总结', {
+        origin: 'archive', conversationId: C, requestId: 'archive-run-1',
+        meta: { origin: 'archive', 'archive-review-request': true },
+      });
+      expect(conv.queue(C)).toHaveLength(1); // 撞 busy → 排队
+      expect(started).toEqual(['run-restarted-1']); // 整理轮未起跑（排队）
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(started).toEqual(['run-restarted-1', 'run-archive-run-1']); // 续跑轮收束后链跑消费，整理轮独占一轮
+      // 整理轮（第 2 次 LLM 调用）所见消息数组：续跑轮终稿在前、归档指令 = 末条
+      const review = chatMessages[1]!;
+      expect(review.at(-2)?.content).toBe('[回复 <system-reminder>壳已重启完成</system-reminder>]');
+      expect(review.at(-1)).toEqual({ role: 'user', content: '<system-reminder>[归档整理] 请提交总结</system-reminder>' });
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
 });
 
 // cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7 / inbound-channel-plan.md §4.2 绑定键）：

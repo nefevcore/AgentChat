@@ -630,12 +630,20 @@ export function replayAnsweredAfterInbox(
  * 未投键 = 必然还挂在恢复面队列里。退出路径同步 take：未投键并入本次重
  * 启 marker（下代投递）——通知跨代恰好一次，进程内不再有能在关闭窗起跑
  * 的游离起跑点（cr-1159 现场根修：注入撞 exit-42 关闭窗被杀 → error 假红）。
+ *
+ * 投递前收口（cr-1632）：settle 在场时每键先 await settle(uuid) 再注入——
+ * boot 传入 archive.maybeArchive（按会话状态判达阈即先归档并等到落边界）。
+ * 此前续跑注入与 boot 自愈 archiveAll 同挂 inboxRecovery、彼此无序（01a24c1b
+ * 现场：续跑轮先起跑 → 归档请求撞 busy 排队 → 整理轮空转、无总结压缩）。
+ * settle 期间本键未起投（delivering 仍 null）——退出路径 take 会把它取走并入
+ * marker，下代重投；收口失败不阻断注入（归档是维护面，续跑是正事）。
  */
 export function restartedNoteDelivery(
   keys: string[],
   inboxRecovery: Promise<void>,
   receive: (uuid: string) => Promise<unknown>,
   emit: (msg: string) => void,
+  settle?: (uuid: string) => Promise<void>,
 ): { take(): string[] } {
   let pending = [...keys];
   if (pending.length === 0) return { take: () => [] };
@@ -646,7 +654,17 @@ export function restartedNoteDelivery(
   let delivering: string | null = null;
   void inboxRecovery.then(async () => {
     while (pending.length > 0) {
-      delivering = pending[0]!;
+      const key = pending[0]!;
+      if (settle !== undefined) {
+        try {
+          await settle(key);
+        } catch (err) {
+          emit('「已重启」注入前归档收口失败（' + key + '）：' + String(err));
+        }
+        // 收口期间被退出路径 take 取走（未投键已并入 marker，下代投递）——不再投
+        if (pending[0] !== key) continue;
+      }
+      delivering = key;
       try {
         await receive(delivering);
         pending.shift();
@@ -1330,7 +1348,9 @@ export async function bootShell(
   // ——恢复面跑完（恢复的整理轮此时已收束、digest 在账本 run 事实里）后对
   // 本域会话跑一次触发检测：仍超阈的未完成归档经 requestArchive 的 stale
   // digest 回捞直接落边界，不重跑整理轮。fire-and-forget，不阻塞 boot。
-  const archiveSvc = ctx.get('archive', false) as { archiveAll(): Promise<unknown> } | undefined;
+  const archiveSvc = ctx.get('archive', false) as
+    | { archiveAll(): Promise<unknown>; maybeArchive(uuid: string): Promise<void> }
+    | undefined;
   if (archiveSvc !== undefined) {
     void inboxRecovery
       .then(() => archiveSvc.archiveAll())
@@ -1344,6 +1364,10 @@ export async function bootShell(
   // 读面，模型按上一轮终稿继续）。兜在 inbox 恢复之后：排队信先消费，
   // 注入不插队。cr-1163：注入经 delivery 面（带 take 契约）——本代退出时
   // 未投键由退出路径取走并入 marker，跨代恰好一次。
+  // cr-1632：注入前按会话状态先收口达阈归档（settle = archive.maybeArchive）
+  // ——续跑轮不再与上方 archiveAll 自愈竞态：达阈 → 整理轮直达起跑（指令行在
+  // 回放末）、落边界后再续跑（续跑拿到的是压缩后的上下文）；未达阈 → 立即注入。
+  // 归档在途时 maybeArchive 合并等待（requestArchive 收束承诺），不重复起整理轮。
   const restartedDelivery = typeof convSvc?.receiveEnvelope === 'function'
     ? restartedNoteDelivery(
         restartedConversations,
@@ -1362,6 +1386,7 @@ export async function bootShell(
           delivery: 'steer',
         }), { fresh: true }),
         (msg) => process.stderr.write('[shell] ' + msg + '\n'),
+        archiveSvc?.maybeArchive.bind(archiveSvc),
       )
     : undefined;
   // cr-1129 批 4：重放计数走 stderr 诊断（stdout 信号面退役；纯域函数签名不变）

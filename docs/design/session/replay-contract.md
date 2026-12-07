@@ -33,7 +33,8 @@
 2. **孤儿/未收束 run 轨迹进回放**：轨迹展开的锚从「speech 终稿行带 run 键」扩为「任何 run facts」——无终稿行的 run（settle 前崩溃）按其首事实 timestamp（epoch ms，cr-1589 前为 ts）插入时间线；未收束调用的结果按 interrupted 口径合成（未启动 → TOOL_NOT_STARTED，已发未果 → TOOL_OUTCOME_UNKNOWN——与 resumeStateFor 同语义）。
 3. **活动 run 排除（excludeRun）**：driveRun 传当前 runId，foldLlmReplay 排除之——防轮间重派生把在途 run 自己的轨迹喂回自己（双喂）。续跑（resume）前缀与回放由此各管一半：回放管「其他 run 的一切事实」，resume 前缀管「本 run 的前缀」，无交集。
 4. **回放时包裹**：inject 事件（轨迹内）与 context 行（时间线）回放统一过 `wrapForReplay`；**存量烘焙识别**——content 已以 `<system-reminder>` 开头的行原样回放（v2 存量 70 条 skill 行、v1 存量不动）。写面新增非 user/agent 落盘裸正文（生产点逐批迁移；skill 的外层烘焙剥离随渲染契约批收口，本批不动写面）。
-5. **判重 v1 门控**：cr-713 的 inject/requestId 判重（防入站行与注入行双喂）只在 `fold.version === 1` 时生效。实证：v1 数据根 202 对同 requestId 双写（cr-713 时代遗产），v2 为 0（写面三重幂等：machine 准入 / writer requestId 门 / 恢复面盘面查重——service.ts:310）。判重是全局一次性（非每 step），回放顺序 ≈ 落盘序（timeline 按_timestamp 稳定归并），判重只为双写兜底、非顺序矫正。
+5. **驱动行绑定**（cr-1632）：context 行的 requestId 是某 run 的信封 id（`run-<requestId>`）= 该 run 的入站指令，回放位不得被**请求时刻仍在途的其他 run 轨迹**压住——活动 run（excludeRun）读 → 时间线末（当前轮入站；行已落、run 事实尚未起步，不依赖 fold.runs 在场）；已收束 → 自身位与轮位锚（首条带 run 键的 speech 槽 / 孤儿末事实）之间夹着别的轮末位时提到轮位锚之前，否则保持行自身排序键（直达形态零漂移）。背景：busy 排队的机制指令行（归档请求）在请求时刻落账，而在途 run 轨迹锚在其终稿行——按时刻排会把指令排进那段轨迹之前，整理轮消费时模型看不见当前指令（01a24c1b 现场）。
+6. **判重 v1 门控**：cr-713 的 inject/requestId 判重（防入站行与注入行双喂）只在 `fold.version === 1` 时生效。实证：v1 数据根 202 对同 requestId 双写（cr-713 时代遗产），v2 为 0（写面三重幂等：machine 准入 / writer requestId 门 / 恢复面盘面查重——service.ts:310）。判重是全局一次性（非每 step），回放顺序 ≈ 落盘序（timeline 按_timestamp 稳定归并），判重只为双写兜底、非顺序矫正。
 
 ## 四、KV 前缀声明（session-design §S-KV 纪律）
 

@@ -678,22 +678,23 @@ export function foldLlmReplay(
   // 行 = 机制 run（归档整理三不）仍排除；活动 run 由 excludeRun 排除。
   // at = 排序键（cr-1588：orderKeyOf——送达时刻 deliveredAt ?? 发言时刻）；ts
   // 保留发言时刻（压缩边界时刻维判据沿用）。
-  type Slot = { at: number; ord: number; speech?: SpeechEvent; notice?: ContextEvent; orphan?: string; orphanSeq?: number };
-  const timeline: Slot[] = [];
-  let ord = 0;
-  for (const s of fold.speech) timeline.push({ at: orderKeyOf(s), ord: ord++, speech: s });
-  // cr-1106 全量准入:一切 context 行进时间线(词 → 回放档由声明分派:
-  // none 跳过、original 裸文、缺省 wrapper)——拆掉「非 event 词天生 once」
-  // 的结构坑。v1 存量 skill/memory/durable context 行随之恢复跨 run 回放
-  // (原则 1:曾进入 run 的事实必须回放);数据根实证 context/inject 零双写。
-  for (const c of fold.contexts) {
-    if (c.content.trim() !== '') timeline.push({ at: orderKeyOf(c), ord: ord++, notice: c });
-  }
+  type Slot = { at: number; ord: number; speech?: SpeechEvent; notice?: ContextEvent; orphan?: string; orphanSeq?: number; lead?: boolean };
+  // 轮位锚（cr-1632）：run → 其轨迹在时间线上的发出位——有终稿行的 run 锚在
+  // 首条带 run 键的 speech 槽（轨迹随该槽发出，下方 traced 判重）；孤儿 run 锚在
+  // 末事实 ts。turnEnds = 这些槽的排序键集（驱动行压埋判定面，见下方 context 循环）。
   const anchored = new Set<string>();
+  const turnAt = new Map<string, number>();
+  const turnEnds: number[] = [];
   for (const s of fold.speech) {
     const r0 = s.run ?? s.sourceRun;
-    if (r0 !== undefined && r0 !== '') anchored.add(r0);
+    if (r0 === undefined || r0 === '') continue;
+    anchored.add(r0);
+    const at = orderKeyOf(s);
+    turnEnds.push(at);
+    const prev = turnAt.get(r0);
+    if (prev === undefined || at < prev) turnAt.set(r0, at);
   }
+  const orphanSeqOf = new Map<string, number>();
   for (const [run, rf] of fold.runs) {
     if (anchored.has(run) || run === opts.excludeRun || rf.end !== undefined) continue;
     const hasFacts = rf.events.some((ev) => ev.kind !== 'tool-call-result') || rf.aggregated !== undefined;
@@ -706,11 +707,49 @@ export function foldLlmReplay(
       if (ev.seq !== undefined && ev.seq > (lastSeq ?? 0)) lastSeq = ev.seq;
     }
     if (lastTs <= 0) continue; // 无 ts 事实（极端存量）——无锚不插
-    timeline.push({ at: lastTs, ord: ord++, orphan: run, ...(lastSeq !== undefined ? { orphanSeq: lastSeq } : {}) });
+    turnAt.set(run, lastTs);
+    turnEnds.push(lastTs);
+    if (lastSeq !== undefined) orphanSeqOf.set(run, lastSeq);
+  }
+  const timeline: Slot[] = [];
+  let ord = 0;
+  for (const s of fold.speech) timeline.push({ at: orderKeyOf(s), ord: ord++, speech: s });
+  // cr-1106 全量准入:一切 context 行进时间线(词 → 回放档由声明分派:
+  // none 跳过、original 裸文、缺省 wrapper)——拆掉「非 event 词天生 once」
+  // 的结构坑。v1 存量 skill/memory/durable context 行随之恢复跨 run 回放
+  // (原则 1:曾进入 run 的事实必须回放);数据根实证 context/inject 零双写。
+  for (const c of fold.contexts) {
+    if (c.content.trim() === '') continue;
+    // 驱动行绑定（cr-1632）：context 行的 requestId 是某 run 的信封 id
+    //（run-<requestId>）= 该行是那个 run 的入站指令，回放位不得被**请求时刻
+    // 仍在途的其他 run 轨迹**压住——在途 run 的轨迹锚在其终稿行（晚于本行
+    // 落账），按行自身时刻排会把指令排进那段轨迹之前：整理轮消费时模型把
+    // 上一终稿当对话末尾、看不见当前指令（01a24c1b 现场：归档请求行落在
+    // restart_shell 续跑轮步流中间 → 不调 session_digest、空转收束、无总结压缩）。
+    //   · 活动 run（excludeRun）= 时间线末（当前轮入站——行已落、run 事实尚未
+    //     起步，不能依赖 fold.runs 在场）；
+    //   · 已收束且自身位与轮位锚之间夹着别的轮末位 → 提到自身轮位锚之前
+    //     （紧邻轨迹）；否则保持行自身排序键（直达形态零漂移——与 live 数组
+    //     同序，KV 前缀不动）。
+    const driven = c.requestId !== undefined ? 'run-' + c.requestId : undefined;
+    let boundAt: number | undefined;
+    if (driven !== undefined) {
+      if (driven === opts.excludeRun) boundAt = Number.MAX_SAFE_INTEGER;
+      else {
+        const anchorAt = turnAt.get(driven);
+        const ownAt = orderKeyOf(c);
+        if (anchorAt !== undefined && ownAt < anchorAt && turnEnds.some((t) => t > ownAt && t < anchorAt)) boundAt = anchorAt;
+      }
+    }
+    timeline.push({ at: boundAt ?? orderKeyOf(c), ord: ord++, notice: c, ...(boundAt !== undefined ? { lead: true } : {}) });
+  }
+  for (const [run, at] of turnAt) {
+    if (anchored.has(run)) continue; // 有终稿行锚——轨迹随终稿 speech 槽发出
+    timeline.push({ at, ord: ord++, orphan: run, ...(orphanSeqOf.has(run) ? { orphanSeq: orphanSeqOf.get(run) } : {}) });
   }
   // cr-1588：按排序键排（送达时刻优先——只按发言时刻排队信会被抬到在途 run
-  // 终稿之前）
-  timeline.sort((a, b) => a.at - b.at || a.ord - b.ord);
+  // 终稿之前）；cr-1632：绑定行（lead）排在其 run 的轮位槽之前（轨迹随该槽发出）
+  timeline.sort((a, b) => a.at - b.at || Number(b.lead === true) - Number(a.lead === true) || a.ord - b.ord);
   // 压缩边界过滤（cr-1160 P2：多轮叠加 + 三级裁决谓词 rowShadowedBy）。
   // 单维 seq → 双维 (seq, endTs)：位置维精确（v2 行恒带 seq），时刻维兜
   // 物理/事件后落账行（cr-1156 正式化）；v1 无 seq 行的第三级文件位置维

@@ -998,4 +998,124 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 20_000);
+
+  // ---- cr-1632：restart_shell 续跑 × 归档整理轮（现场 01a24c1b 12-07：续跑注入与
+  // boot 自愈 archiveAll 无序竞态 → 归档请求撞 busy 排队 → 整理轮空转收束、
+  // 边界照落、数十万 token 无总结出清）----
+
+  it('cr-1632 现场回放：续跑轮在途时归档请求排队 → 续跑轮收束后整理轮首读历史，指令行在时间线末（不被在途轮轨迹压住）', async () => {
+    seedAgent('omega1632', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const digestText = '续跑轮之后提交的整理总结。';
+    let h: Awaited<ReturnType<typeof bootShellRows>>;
+    h = await bootShellRows('omega1632', { digestText });
+    try {
+      const uuid = 'user~omega1632';
+      await seedBulkyConversation(h.ledger, uuid, 'omega1632', 6);
+      // 新壳 boot 后「已重启」续跑轮在途（有注入事实、未收束）
+      await h.ledger.journalInject(uuid, 'run-restarted-1', '壳已重启完成（续跑注入）', 'inj-restarted-1');
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, unknown> }).pending;
+      // archiveAll 自愈的归档请求撞 busy：机制信只登记不执行（排队）
+      let queued: { agentId: string; inbound: string; options: Record<string, unknown> } | undefined;
+      (h.conversation as unknown as { deliver: (agentId: string, inbound: string, options?: Record<string, unknown>) => Promise<unknown> }).deliver =
+        async (agentId: string, inbound: string, options?: Record<string, unknown>) => {
+          queued = { agentId, inbound, options: options ?? {} };
+          return { kind: 'queued', handle: uuid };
+        };
+      void h.archive.requestArchive(uuid);
+      for (let i = 0; i < 100 && !(pendingOf().has(uuid) && queued !== undefined); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(queued).toBeDefined();
+      // 续跑轮收束（终稿行 + run-end）——排队信此后才被链跑消费
+      await h.ledger.settleRun(uuid, ['omega1632'], 'user', { role: 'agent', content: '续跑终稿', agent_id: 'omega1632', requestId: 'reply-restarted-1', uuid, run: 'run-restarted-1' }, 'run-restarted-1', 'completed');
+      const runId = 'run-' + String(queued!.options.requestId);
+      // 整理轮首步读历史（自身 run 事实尚未起步——excludeRun 同 driveRun 口径）
+      const hist = h.ledger.historyMessagesFor(uuid, { excludeRun: runId });
+      const last = hist.at(-1)?.content ?? '';
+      // 旧序：请求行按落账时刻排进续跑轮步流之前，末条 = 续跑终稿——模型看不见当前指令
+      expect(last).toContain('[归档整理]');
+      expect(hist.at(-2)?.content).toContain('续跑终稿');
+      // 整理轮跑完（真工具链提交 digest）→ 摘要行落账、边界在其后
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'omega1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
+      await h.ledger.settleRun(uuid, ['omega1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'omega1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
+      const after = readLedger(path.join(ROOT, 'agents', 'omega1632', 'sessions', uuid)).rows;
+      const sumRow = after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined;
+      expect(sumRow?.content).toBe(digestText);
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1632 等待窗判据 = 整理轮自身 run-end：请求后才起步的无关 run 收束不再被当作整理轮完成', async () => {
+    // cr-1480 旧判据「任一请求后收束的 run」+ cr-1510 在途快照排除 → 换 exact run
+    seedAgent('psi1632', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const digestText = '无关轮之后整理轮提交的总结。';
+    let h: Awaited<ReturnType<typeof bootShellRows>>;
+    h = await bootShellRows('psi1632', { digestText });
+    try {
+      const uuid = 'user~psi1632';
+      await seedBulkyConversation(h.ledger, uuid, 'psi1632', 6);
+      let queued: { options: Record<string, unknown> } | undefined;
+      (h.conversation as unknown as { deliver: (agentId: string, inbound: string, options?: Record<string, unknown>) => Promise<unknown> }).deliver =
+        async (_agentId: string, _inbound: string, options?: Record<string, unknown>) => {
+          queued = { options: options ?? {} };
+          return { kind: 'queued', handle: uuid };
+        };
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, unknown> }).pending;
+      void h.archive.requestArchive(uuid);
+      for (let i = 0; i < 100 && !(pendingOf().has(uuid) && queued !== undefined); i++) await new Promise((r) => setTimeout(r, 20));
+      const dir = path.join(ROOT, 'agents', 'psi1632', 'sessions', uuid);
+      const compactionOf = () => readLedger(dir).rows.find((r) => (r as { type?: string }).type === 'compaction');
+      // 请求之后才起步的无关 run 收束——不是整理轮信号
+      await h.ledger.settleRun(uuid, ['psi1632'], 'user', { role: 'agent', content: '无关轮终稿', agent_id: 'psi1632', requestId: 'reply-unrelated', uuid, run: 'run-unrelated' }, 'run-unrelated', 'completed');
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(compactionOf()).toBeUndefined(); // 旧判据此刻已落边界（请求行被 shadow → 整理轮空跑）
+      const runId = 'run-' + String(queued!.options.requestId);
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
+      await h.ledger.settleRun(uuid, ['psi1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'psi1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(compactionOf()).toBeDefined();
+      expect((readLedger(dir).rows.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined)?.content).toBe(digestText);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1632 requestArchive 合并在途编排：并发请求与 maybeArchive 等到同一次编排收束（不再静默即返）', async () => {
+    seedAgent('chi1632', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const h = await bootShellRows('chi1632', { digestText: '合并编排的总结。' });
+    try {
+      const uuid = 'user~chi1632';
+      await seedBulkyConversation(h.ledger, uuid, 'chi1632', 6);
+      // 整理轮投递先挂起（在途），放行后照常跑 stub 整理轮
+      const orig = h.conversation.deliver;
+      let deliverCalls = 0;
+      (h.conversation as unknown as { deliver: typeof orig }).deliver = async (agentId: string, inbound: string, options?: DeliverOptions) => {
+        deliverCalls += 1;
+        await gate;
+        return orig(agentId, inbound, options);
+      };
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, unknown> }).pending;
+      const p1 = h.archive.requestArchive(uuid);
+      let joinedDone = false;
+      const p2 = h.archive.requestArchive(uuid).then(() => { joinedDone = true; });
+      const p3 = h.archive.maybeArchive(uuid).then(() => { joinedDone = true; });
+      for (let i = 0; i < 100 && !(pendingOf().has(uuid) && deliverCalls === 1); i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(deliverCalls).toBe(1); // 同会话至多一次整理轮
+      expect(joinedDone).toBe(false); // 旧实现后到者静默即返（此刻已 done）——分不清「已收束」与「在途」
+      release();
+      await Promise.all([p1, p2, p3]);
+      const after = readLedger(path.join(ROOT, 'agents', 'chi1632', 'sessions', uuid)).rows;
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(deliverCalls).toBe(1);
+    } finally {
+      release();
+      await h.dispose();
+    }
+  }, 20_000);
 });

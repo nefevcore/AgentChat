@@ -1,7 +1,7 @@
 # 信封投递方式实施计划（delivery 单轴取代 lane / placement / budget）
 
 > 性质：实施计划——把「这封信以什么形态进入会话」收成信封本体的单轴三值字段 `delivery`，退役话语信封的两轴 `lane` + `placement` 与防自激预算 `budget`；事件信封补同一字段。
-> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏 · cr-1565 2026-12-03 渲染归位（§1.4：分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡）
+> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏 · cr-1565 2026-12-03 渲染归位（§1.4：分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡）· cr-1632 2026-12-07 restart_shell 续跑注入前按会话状态先收口达阈归档（§1.2 表注，不与 boot 自愈 archiveAll 竞态）
 > 读者：实施本计划的人；改 `ac-envelope-core` / `ac-shell-conversation` 状态机 / 任何投递入口（前端 send、判定者 dispatch、subagent send、宿主侧机制发信点）的人。
 
 ## 一、背景与根因
@@ -27,7 +27,7 @@ cr-1520 分形后 `EventEnvelope` 类型本体无时机字段，消费面 `recei
 | 发信点 | origin | 终态 delivery | 依据 |
 |---|---|---|---|
 | `apps/host/boot.ts:507` restart_host 通知 | mechanism | **steer** | 通知到达时原 run 多数仍 busy，Agent 会自己查换代结果——并入省一次唤醒（cr-1099 的「被当素材消费」正是所要）；idle 时 steer/queue 无差别 |
-| `apps/shell/boot.ts:1355` restart_shell 续跑 | mechanism | **steer** | 与 host 侧对称 |
+| `apps/shell/boot.ts:1355` restart_shell 续跑 | mechanism | **steer** | 与 host 侧对称。cr-1632：投递前先 `archive.maybeArchive(uuid)`（达阈先归档、等到落边界再注入）——此前与 boot 自愈 archiveAll 无序，归档先起跑时本信 steered 进整理轮（边总结边续跑），续跑先起跑时归档请求撞 busy 排队（排队形态回放位见 `compaction-v3-injection.md` §8 #9） |
 | `timers-row.ts:1374` 定时唤醒 | timer | **steer** | 「到期做一件事」并入在途 run；当年「隐藏机制 run 回答被丢」是 M20 隐藏 run 的事，cr-1520 后 timer 事件是一等 context 行，约束不存在 |
 | `ac-jobs/wakeup.ts:114/150` job 收束回投 | job | **steer** | 发起方在途时顺手读终稿转发，省一轮 |
 | `ac-goal/index.ts:304` goal 轮 | goal | queue（缺省） | **硬约束**：`GOAL_ROUND_META` 挂 run 请求 meta 按轮计数（`ac-goal:253`）——并入即漏计一轮，`maxRounds` 失准 |

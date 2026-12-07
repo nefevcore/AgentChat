@@ -154,8 +154,13 @@ export class ArchiveShellService extends Service {
   private agentId: string;
   private timeoutMs: number;
   private defaults: ArchiveBudgets;
-  /** 进行中的归档（uuid → 机制信封 requestId——编排等待窗 + 幂等去重） */
-  private pending = new Map<string, string>();
+  /**
+   * 进行中的归档编排（uuid → 收束承诺）：同会话并发请求合并到同一次编排
+   *（cr-1632）——此前只登记 requestId、后到者静默即返，调用方无从区分「归档
+   * 已收束」与「已在途、结果未知」；boot 续跑注入前要等归档真正落边界，
+   * 必须能 join。等待窗幂等去重职责不变。
+   */
+  private pending = new Map<string, Promise<void>>();
   /** 最近一次压缩事件落账时刻（cr-1245 B5 触发冷却——防循环归档） */
   private lastCompactionAt = new Map<string, number>();
   /** 触发器注册表（cr-1189 机制注册式——token 阈值缺省注册，V2 口径平移） */
@@ -341,7 +346,8 @@ export class ArchiveShellService extends Service {
    *  估算兜底的硬事实面）。token-threshold 缺省注册 = V2 阈值口径平移
    *  （行为等价回归锚）；ledger-bytes 缺省注册 = 估算判据失效时的兜底。 */
   async maybeArchive(uuid: string): Promise<void> {
-    if (this.pending.has(uuid)) return; // 同拍去重（同一会话同拍至多一次）
+    const running = this.pending.get(uuid);
+    if (running !== undefined) return running; // 在途编排：合并等待（同拍至多一次）
     // cr-1245 B5 触发冷却（防 cr-1229 循环归档）：上次压缩收束后 10 分钟内
     // 不再重复触发整编（计量违例/估算失真的止损闸——归档后仍超阈说明口径
     // 有病，重复归档只会越滚越大；冷却窗给诊断留时间）。
@@ -481,136 +487,137 @@ export class ArchiveShellService extends Service {
   }
 
   /**
-   * 请求归档（幂等，cr-1189 V3 注入驱动 + 结构化提交）：
+   * 请求归档（幂等——同会话并发请求合并到同一次编排，cr-1632）：返回的承诺在
+   * 该会话本次归档编排收束时兑现，join 在途编排同样等到收束——此前后到者
+   * 静默即返，调用方无从区分「已收束」与「在途、结果未知」（boot 续跑注入前
+   * 要等归档真正落边界，必须能 join）。编排步骤见 orchestrate。
+   */
+  async requestArchive(uuid: string): Promise<void> {
+    const running = this.pending.get(uuid);
+    if (running !== undefined) return running;
+    const done = this.orchestrate(uuid).finally(() => { this.pending.delete(uuid); });
+    this.pending.set(uuid, done);
+    return done;
+  }
+
+  /**
+   * 归档编排（单次执行——合并 / 去重归 requestArchive；cr-1189 V3 注入驱动 +
+   * 结构化提交）：
    * ⓪ 跨壳代收尾（cr-1527）：上一代壳的整理轮已跑完并 committed（run 事实
    *     在账本），但编排随壳换代蒸发——先回捞未被任何一代压缩消费的
    *     digest，捞到 = 直接 archiveAndRebuild，不重跑整理轮；
    * ① 落请求注入行（context + source=archive-review-request——机制材料
-   *     非 shadowed 面待压缩边界出清；wrapper 档进回放，压缩轮复读即见指令）
-   *  → ② 机制信封经 conversation.deliver 投递（plan=run/queue/steered 随机
+   *     非 shadowed 面待压缩边界出清；wrapper 档进回放，压缩轮复读即见指令
+   *     ——排队形态下指令行不被在途轮轨迹压住，由驱动行绑定保证：ac-ledger
+   *     foldLlmReplay cr-1632）
+   *  → ② 机制信封经 conversation.deliver 投递（plan=run/queue 随机
    *     器自判——busy 时 next-turn 排队不抢用户 run；requestId 同键幂等）
    *  → ③ 等待整理轮收束（等待窗 = 超时 + 宽限；不 abort——自然收束语义）。
-   *     前提：①②③ 只在会话已 durable 收束后进入（触发钩子 = run-end 行
-   *     落盘）；手工归档经 admin 帧可能撞 busy——机制信排队、由在途 run 收束
-   *     后的链跑消费，等待窗以「请求时刻在途 run 快照」排除其在途收束的
-   *     干扰（cr-1510）
+   *     判据 = run-<requestId> 自身的 run-end 行（会话状态——见 waitForReviewRun，
+   *     cr-1632）；手工归档 / boot 自愈可能撞 busy——机制信排队、由在途 run 收束
+   *     后的链跑消费
    *  → ④ 从 run 事实捞 session_digest 调用参数（digestCommits ∪ run 事实
    *     回捞）→ 捞到落摘要注入行（archive-summary，单一事实源）；没捞到
    *     = 无新总结压缩（合法态）
    *  → ⑤ archiveAndRebuild（边界 + stats 落 compaction 事件——无 summary 字段）
    *  → ⑥ 完成广播。
-   * pending 标记生命周期：① 置位（uuid → requestId）、⑤ 前消费清除；
-   * 工具守卫据它判定压缩轮上下文。
+   * pending 生命周期：requestArchive 置位（uuid → 收束承诺）、编排收束即清。
    */
-  async requestArchive(uuid: string): Promise<void> {
-    if (this.pending.has(uuid)) return;
+  private async orchestrate(uuid: string): Promise<void> {
     const requestId = 'archive-run-' + Date.now();
-    this.pending.set(uuid, requestId);
-    try {
-      const requestedAt = Date.now();
-      // 跨壳代收尾（cr-1527）：整理轮跑了、编排没跑完（restart_shell / idle-exit
-      // / 崩溃）——digest 仍在 run 事实里，直接落边界；不再投递整理轮。
-      const stale = this.staleDigestOf(uuid);
-      if (stale !== undefined) {
-        const archived = await this.archiveAndRebuild(uuid, requestedAt, { text: stale, requestId: requestId + '-summary' });
-        this.completedOf(uuid, archived);
-        return;
-      }
-      // cr-1510：请求时刻的在途 run 快照（账本里已存在且未收束）——等待窗
-      // 的排除集（它们的收束不是整理轮信号，见 waitForReviewRun）
-      const inflight = new Set<string>();
-      for (const [run, rf] of readDomainFacts(this.sessionDir(uuid), this.agentId).runs) {
-        if (rf.end === undefined) inflight.add(run);
-      }
-      const conv = this.ctx.get('conversation', false) as
-        | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; origin?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; delivery?: string; meta?: Record<string, unknown> }): Promise<unknown> }
-        | undefined;
-      // 请求注入行落账（压缩轮指令的 durable 面——run 上下文复读自带）
-      await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {
-        role: 'context',
-        source: 'archive-review-request',
-        content: this.reviewPrompt(uuid),
-        label: '归档整理请求',
-        agent_id: this.agentId,
-        requestId,
-        uuid,
-      });
-      let runId = 'run-' + requestId;
-      if (conv !== undefined) {
-        try {
-          // cr-1520 C4：整理轮 = 事件（origin:'archive'——deliver 合成 EventEnvelope；
-          // sender / source / mechanism / budget 四项随类型分离删除）。
-          // 入站事件行与上方请求行同 requestId：writer admission 幂等把它去重
-          //（不落第二行）——请求行即入站行（V3 指令面单源，设计如此；receiveEvent
-          // 的 hasInboundRow / 恢复面补行门 / 链跑 deliverQueuedRow 同键自洽）。
-          await conv.deliver(this.agentId, this.reviewPrompt(uuid), {
-            origin: 'archive',
-            conversationId: uuid,
-            requestId,
-            timeoutMs: this.timeoutMs,
-            // cr-1480：meta 双键——origin 成因声明（cr-1238 B5；ac-usage 整理轮守卫
-            // 读 request.meta.origin——会话身份已知时 request.origin 会被盖成会话来由）
-            // + 请求标记
-            //（授权绑定面：消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
-            // session_digest 守卫据此判定「本 run 是整理轮」）
-            meta: { origin: 'archive', [ARCHIVE_REVIEW_REQUEST_META]: true },
-          });
-        } catch (err: unknown) {
-          this.ctx.logger.warn('[archive] 整理轮投递失败（' + uuid + '）: ' + String(err));
-        }
-        await this.waitForReviewRun(uuid, runId, requestedAt, inflight);
-      } else {
-        this.ctx.logger.warn('[archive] conversation 服务缺席——整理不可用，直接归档（总结不动）');
-      }
-      // digest 捞取：登记簿（壳内观察面）∪ run 事实回捞（跨重启/多路径兜底）。
-      // cr-1192 调序：摘要行不在此落——编排内 compaction 事件先落（分界线锚
-      // 自身位置），摘要随后落新代首行（详见 archiveAndRebuild）。
-      const digest = this.takeDigestOf(uuid, runId);
-      const archived = await this.archiveAndRebuild(
-        uuid,
-        requestedAt,
-        digest !== undefined ? { text: digest, requestId: requestId + '-summary' } : undefined,
-      );
-      this.completedOf(uuid, archived); // cr-1188 完成广播——前端 pending 收口 / 会话流刷新
-    } finally {
-      this.pending.delete(uuid);
+    const requestedAt = Date.now();
+    // 跨壳代收尾（cr-1527）：整理轮跑了、编排没跑完（restart_shell / idle-exit
+    // / 崩溃）——digest 仍在 run 事实里，直接落边界；不再投递整理轮。
+    const stale = this.staleDigestOf(uuid);
+    if (stale !== undefined) {
+      const archived = await this.archiveAndRebuild(uuid, requestedAt, { text: stale, requestId: requestId + '-summary' });
+      this.completedOf(uuid, archived);
+      return;
     }
+    const conv = this.ctx.get('conversation', false) as
+      | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; origin?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; delivery?: string; meta?: Record<string, unknown> }): Promise<unknown> }
+      | undefined;
+    // 请求注入行落账（压缩轮指令的 durable 面——run 上下文复读自带）
+    await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {
+      role: 'context',
+      source: 'archive-review-request',
+      content: this.reviewPrompt(uuid),
+      label: '归档整理请求',
+      agent_id: this.agentId,
+      requestId,
+      uuid,
+    });
+    const runId = 'run-' + requestId;
+    if (conv !== undefined) {
+      try {
+        // cr-1520 C4：整理轮 = 事件（origin:'archive'——deliver 合成 EventEnvelope；
+        // sender / source / mechanism / budget 四项随类型分离删除）。
+        // 入站事件行与上方请求行同 requestId：writer admission 幂等把它去重
+        //（不落第二行）——请求行即入站行（V3 指令面单源，设计如此；receiveEvent
+        // 的 hasInboundRow / 恢复面补行门 / 链跑 deliverQueuedRow 同键自洽）。
+        await conv.deliver(this.agentId, this.reviewPrompt(uuid), {
+          origin: 'archive',
+          conversationId: uuid,
+          requestId,
+          timeoutMs: this.timeoutMs,
+          // cr-1480：meta 双键——origin 成因声明（cr-1238 B5；ac-usage 整理轮守卫
+          // 读 request.meta.origin——会话身份已知时 request.origin 会被盖成会话来由）
+          // + 请求标记
+          //（授权绑定面：消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
+          // session_digest 守卫据此判定「本 run 是整理轮」）
+          meta: { origin: 'archive', [ARCHIVE_REVIEW_REQUEST_META]: true },
+        });
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[archive] 整理轮投递失败（' + uuid + '）: ' + String(err));
+      }
+      await this.waitForReviewRun(uuid, runId, requestedAt);
+    } else {
+      this.ctx.logger.warn('[archive] conversation 服务缺席——整理不可用，直接归档（总结不动）');
+    }
+    // digest 捞取：登记簿（壳内观察面）∪ run 事实回捞（跨重启/多路径兜底）。
+    // cr-1192 调序：摘要行不在此落——编排内 compaction 事件先落（分界线锚
+    // 自身位置），摘要随后落新代首行（详见 archiveAndRebuild）。
+    const digest = this.takeDigestOf(uuid, runId);
+    if (digest === undefined) {
+      // cr-1632 诊断：无提交退化是合法态，但此前零日志——现场（整理轮空转收束、
+      // 边界照落、数十万 token 无总结出清）只能靠账本回放反推
+      this.ctx.logger.info('[archive] 整理轮未提交总结（' + uuid + ' ' + runId + '）——无新总结压缩，回放头沿用上一代');
+    }
+    const archived = await this.archiveAndRebuild(
+      uuid,
+      requestedAt,
+      digest !== undefined ? { text: digest, requestId: requestId + '-summary' } : undefined,
+    );
+    this.completedOf(uuid, archived); // cr-1188 完成广播——前端 pending 收口 / 会话流刷新
   }
 
   /**
-   * 等待整理轮收束（自然收束语义——不 abort）：等待窗 = timeoutMs + 宽限。
-   * cr-1480 判据修正：不再按 `'run-' + requestId` 前缀猜 runId（busy 排队时
-   * 消费方是下一个普通 run〔run-t-* 等〕，拼接名永不出现 = 必然空等 11
-   * 分钟超窗）。等待窗内 500ms 轮询 run 事实：本会话任一**请求之后才启动
-   * 且已收束**的 run 即视为整理轮完成窗（直达形态 = 整理轮自身 run；
-   * 排队形态 = 消费机制信的下一个 run——两者都在请求之后起步）。收束/超窗/
-   * 异常都放行（超窗 = 兜底落边界，与原语义一致；run 若仍在途，其后落账的
-   * digest 行属下一代语境，回放头由边界时刻维保护不误入）。
-   * cr-1510 判据补维：此前只看「收束时刻 ≥ requestedAt」——请求发出时仍在
-   * 途的 run（触发钩子早于 settle，或手工归档撞 busy）其 run-end 恰在请求后
-   * 落账即被骗过，边界先于整理轮落 → 请求行被本代边界 shadow → 整理轮
-   * 看不到指令（mathematician~user 现场）。排除法：请求时刻快照账本里
-   * **已存在且未收束**的 run（inflight）——它们的收束不是整理轮的信号；
-   * 快照后新出现的 run 一经收束即完成窗（直达 = 整理轮自身；排队 = 消费
-   * 机制信的下一个 run）。
+   * 等待整理轮收束（自然收束语义——不 abort）：等待窗 = timeoutMs + 宽限，
+   * 500ms 轮询账本 run 事实，判据 = **整理轮自身**（run-<requestId>）的
+   * run-end 行（cr-1632 换维——按会话状态判，不再按时刻启发式猜）。
+   * 依据：cr-1543 合并消费 + cr-1560 整理轮独占组键（maint:<requestId>）后，
+   * 整理信封恒是自己那轮的驱动信封——直达 / busy 排队后链跑消费 / 崩溃恢复
+   * 面重投（原地续跑同 runId）三形态同构，runId = 'run-' + requestId 确定。
+   * 此前两代时刻判据随之退役：cr-1480「任一请求后收束的 run」（无关 run 的
+   * 收束被误认成整理轮完成 → 边界先落 → 请求行被本代边界 shadow → 整理轮
+   * 空跑，mathematician~user 现场）与 cr-1510 的在途 run 快照排除补丁。
+   * 超窗 = 兜底落边界（排队信迟迟不被消费——在途 run 长时间不收束），与原
+   * 语义一致；run 若仍在途，其后落账的 digest 行属下一代语境（回放头由边界
+   * 时刻维保护不误入）。
    */
-  private async waitForReviewRun(uuid: string, runId: string, requestedAt: number, inflight: ReadonlySet<string>): Promise<void> {
+  private async waitForReviewRun(uuid: string, runId: string, requestedAt: number): Promise<void> {
     const deadline = requestedAt + this.timeoutMs + REVIEW_GRACE_MS;
     const dir = this.sessionDir(uuid);
     let seenMtime = 0;
     while (Date.now() < deadline) {
-      // stat 门：mtime 未变不重解析账本（readDomainFacts 全文件解析，
-      // 等待窗内 500ms 轮询 × 分钟级窗口的读放大闸——原语义平移）
+      // stat 门：mtime 未变不重解析账本（readDomainFacts 全文件解析，等待窗内
+      // 500ms 轮询 × 分钟级窗口的读放大闸——原语义平移）
       const file = path.join(dir, 'messages.jsonl');
       let mtime = 0;
       try { mtime = fs.statSync(file).mtimeMs; } catch { /* 文件缺席 = run 未起步 */ }
       if (mtime !== 0 && mtime !== seenMtime) {
         seenMtime = mtime;
-        const facts = readDomainFacts(dir, this.agentId);
-        for (const [run, rf] of facts.runs) {
-          if (inflight.has(run)) continue;
-          if ((rf.end?.timestamp ?? 0) >= requestedAt) return; // 请求后新 run 收束 = 整理轮完成窗
-        }
+        if (readDomainFacts(dir, this.agentId).runs.get(runId)?.end !== undefined) return;
       }
       await new Promise((r) => setTimeout(r, 500));
     }

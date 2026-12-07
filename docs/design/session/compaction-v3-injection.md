@@ -1,7 +1,7 @@
 # 会话压缩 V3：注入驱动整理轮 + session_digest 结构化提交（compaction-v3-injection）
 
 > 性质：域深设计——压缩机制 V2（cr-1160）之后对「整理轮驱动方式」与「概要提交协议」的重设计（用户裁决 2026-11-21）。
-> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）。
+> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）。
 > 读者：动 ac-shell-rows archive 行 / ac-conversation 注入面 / ac-ledger 压缩事件 / session-index 入账白名单的人；实施前必读。
 
 ---
@@ -186,7 +186,7 @@ eval 时机：run 收束（loop/after-run）——遍历注册表，任一触发
 | Q1 | 首轮压缩实测是否撞模型上限 | news~news 型会话（70 万 token 活跃代）验证；撞限则补 history 截断或分代整理 |
 | Q2 | archive-summary 行的 token 计量 | 是否计入 activeContextTokens（倾向计——它是新代头部事实）；口径与 est_tokens 同源 |
 | Q3 | 存量 v2 会话（compaction 事件带摘要）的读面 | foldSummaryOf 兼容读已覆盖；新代起不再产生事件摘要 |
-| Q4 | 压缩轮被用户 steer 插话 | deliver 排队语义应已覆盖；验证用例锁定 |
+| Q4 | 压缩轮被用户 steer 插话 | deliver 排队语义应已覆盖；验证用例锁定（cr-1632 收口：排队形态的回放位由驱动行绑定保证，见 §8 #9；cr-1560 起整理轮独占一 run 不被合并） |
 
 ## 6. 测试标准与验证目标
 
@@ -229,3 +229,6 @@ eval 时机：run 收束（loop/after-run）——遍历注册表，任一触发
 | 6 | 整理轮事实与会话增长 | 整理轮 = 普通 run（终稿/工具结果/机制信落账）——这些行计入下一代 shadowed 集 | §1 未显式讨论；后果 = 第二轮压缩的 shadowed 估算偏大（多搬一轮整理轮事实，语义无害——它们确属旧代） |
 | 7 | session-index 请求行 | archive-review-request 行 est_tokens 不计（机制行非会话载荷）；摘要行计入 | Q2 裁定计入的实施面 |
 | 8 | 整理 hint「整理工作文件」条目 | **删除**（cr-1190 续修，writer 实证驱动） | 主线 ac-archive 时代遗物：TODO 归 todo 工具、知识库归 memory 行，归档轮插手 = 双事实源 + 每轮固定 2-3 步开销（DONE.md 滚至 268KB 无出清机制——Agent 自己标 "historical ledger, keep"）。归档轮职责收窄至总结提交 + 边界（V3 单一事实源原则的自然延伸） |
+| 9 | busy 排队形态的指令行回放位 | **驱动行绑定**（ac-ledger `foldLlmReplay`，cr-1632）：context 行的 requestId 是某 run 的信封 id（`run-<requestId>`）= 该 run 的入站指令——活动 run 读 → 时间线末；已收束 → 紧邻其轨迹之前（仅当自身位与轮位锚之间夹着别的轮末位才重排，直达形态零漂移） | §2.1 称「排队/steer 语义免费」不成立：请求行在请求时刻落账，撞 busy 时在途 run 的轨迹锚在其终稿行（晚于请求行）——指令被整段轨迹压在前头，整理轮消费时模型把上一终稿当对话末尾、不调 session_digest（01a24c1b 现场：restart_shell 续跑轮在途 → 归档请求排队 → 整理轮 1 步空转 → 51.5 万 token 无总结出清）。写面不动（请求行即入站行的设计保留），读侧按「行是哪个 run 的入站」定位 |
+| 10 | 整理轮等待窗判据 | **exact run**：`run-<requestId>` 自身的 run-end 行（cr-1632） | §2.1/本表 #4 的等待窗原按时刻启发式猜（cr-1480「任一请求后收束的 run」+ cr-1510 在途快照排除）：无关 run 的收束被误认成整理轮完成 → 边界先落 → 请求行被本代边界 shadow。cr-1543 合并消费 + cr-1560 独占组键后整理信封恒是自己那轮的驱动信封（直达 / 排队后链跑消费 / 崩溃恢复重投三形态同构），runId 确定——按会话状态判，两代时刻补丁退役 |
+| 11 | restart_shell 续跑 × 归档的定序 | **按会话状态定序**（`apps/shell/boot.ts` `restartedNoteDelivery` settle 钩子 = `archive.maybeArchive`，cr-1632）：达阈 → 整理轮直达起跑、落边界后再注入「已重启」续跑；未达阈 → 立即续跑 | §4「触发时机保持 run 收束 + 阈值」在 restart 兑现轮有例外：兑现轮不发 run-settled（交新壳 archiveAll 自愈，cr-1527）→ 自愈与续跑注入同挂 inboxRecovery 彼此无序：续跑先起跑即 #9 的排队形态；归档先起跑则续跑注入（steer）并进整理轮——「边总结边续跑」。`requestArchive` 随之改**收束承诺**语义（同会话并发请求合并到同一次编排；此前后到者静默即返，调用方分不清「已收束」与「在途」） |

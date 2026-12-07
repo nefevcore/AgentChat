@@ -383,3 +383,58 @@ describe('「已重启」注入取消契约（cr-1163：退出 take 未投键）
     expect(delivery.take()).toEqual([]);
   });
 });
+
+describe('「已重启」注入前收口（cr-1632：按会话状态先处理达阈归档）', () => {
+  it('每键先 settle 再注入；settle 未放行前不注入', async () => {
+    const events: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const delivery = restartedNoteDelivery(
+      ['conv-a'],
+      Promise.resolve(),
+      async (uuid) => { events.push('receive:' + uuid); },
+      () => {},
+      async (uuid) => { events.push('settle:' + uuid); await gate; },
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(events).toEqual(['settle:conv-a']); // 归档收口中——续跑注入未起跑
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(events).toEqual(['settle:conv-a', 'receive:conv-a']);
+    expect(delivery.take()).toEqual([]); // 已投键不回marker
+  });
+
+  it('settle 失败不阻断注入（归档是维护面，续跑是正事）', async () => {
+    const events: string[] = [];
+    const delivery = restartedNoteDelivery(
+      ['conv-a'],
+      Promise.resolve(),
+      async (uuid) => { events.push('receive:' + uuid); },
+      (msg) => events.push('emit:' + msg),
+      async () => { throw new Error('归档编排炸了'); },
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(events[0]).toContain('emit:');
+    expect(events[0]).toContain('归档编排炸了');
+    expect(events[1]).toBe('receive:conv-a');
+    expect(delivery.take()).toEqual([]);
+  });
+
+  it('收口期间被 take 取走（退出路径）：该键不再注入、留待下代', async () => {
+    const events: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const delivery = restartedNoteDelivery(
+      ['conv-a'],
+      Promise.resolve(),
+      async (uuid) => { events.push('receive:' + uuid); },
+      () => {},
+      async () => { await gate; },
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(delivery.take()).toEqual(['conv-a']); // 未起投——全量取走并入 marker
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(events).toEqual([]);
+  });
+});
