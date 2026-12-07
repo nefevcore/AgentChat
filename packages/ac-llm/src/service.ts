@@ -21,6 +21,9 @@
 //     （docs/llm-protocol-extensibility §五）。
 //   · 事件：llm/before-chat（waterfall 拦截，改写输入或短路）、
 //     llm/chat-error（emit，监控/降级订阅）。
+//   · 首字延迟遥测（cr-1631）：dispatch 按尝试计时——请求发起 → 首个
+//     有效载荷片（非空正文/推理/工具分片）到达，按 provider 入滚动窗口
+//     （lastErrors 同族的健康面），stats 透出 lastMs/p50Ms/p95Ms。
 //
 // 关键语义：路由发生在拦截【之后】——拦截器改写 input.model 即改写路由。
 // 升级 llm provider = 换一行：inject 的依赖方 fiber 由 cordis 自动回滚重载。
@@ -81,6 +84,26 @@ export interface LlmRouteQuery {
   model?: string;
 }
 
+/**
+ * 首字延迟（TTFT，time to first token）遥测快照（cr-1631）：dispatch 层
+ * 按尝试计时——请求发起 → 首个有效载荷片（非空正文/推理/工具分片）到达。
+ * 不含拦截链（离线闸预检/凭据注入）、重试退避与失败尝试（失败尝试无
+ * 首字）；stream/chat 两路径同计。窗口 = 该 provider 最近 TTFT_WINDOW 次
+ * 成功出首字的调用——诊断快照口径（近期手感），非全量统计。
+ */
+export interface LlmTtftStats {
+  /** 窗口内样本数（≤ TTFT_WINDOW） */
+  samples: number;
+  /** 最近一次首字延迟（毫秒） */
+  lastMs: number;
+  /** 窗口中位数（毫秒，最近秩） */
+  p50Ms: number;
+  /** 窗口 p95（毫秒，最近秩） */
+  p95Ms: number;
+  /** 最近一次样本时刻（epoch 毫秒） */
+  at: number;
+}
+
 /** provider 诊断快照（UI/冒烟用） */
 export interface LlmProviderStats {
   name: string;
@@ -97,6 +120,8 @@ export interface LlmProviderStats {
   protocol?: string;
   /** 最近错误健康态（cr-99：AUTH/QUOTA/RATE_LIMIT/SERVER/INVALID/UNKNOWN + 时间 + 摘要；前端徽章数据源） */
   lastError?: { kind: string; at: number; message: string };
+  /** 首字延迟遥测（cr-1631；该 provider 尚无成功出首字的调用 = 缺席） */
+  ttft?: LlmTtftStats;
 }
 
 /**
@@ -108,6 +133,27 @@ function modelMatchesPatterns(model: string, patterns: string[] | undefined): bo
   if (!patterns || patterns.length === 0) return false;
   if (patterns.includes(model) || patterns.includes('*')) return true;
   return patterns.some((m) => model.startsWith(`${m}-`) || model.startsWith(`${m}/`));
+}
+
+/**
+ * 首字延迟样本窗口（cr-1631）：每 provider 保留最近 N 次成功出首字的调用
+ * ——滚动覆盖最旧。
+ */
+export const TTFT_WINDOW = 64;
+
+/**
+ * 首字判定（cr-1631）：片携带实际产出——非空正文 / 非空推理 / 工具调用
+ * 分片。只带 usage / stopReason / 签名的片不算首字：Anthropic message_start
+ * 的 {usage} 片先于任何内容到达，空响应的收尾片亦然——按「首块 chunk」
+ * 计时会把它们误记成首字。
+ */
+function carriesOutput(chunk: LlmStreamChunk): boolean {
+  return !!chunk.delta || !!chunk.reasoning || !!chunk.toolCalls?.length;
+}
+
+/** 最近秩百分位（nearest rank）：升序样本取第 ceil(p% × n) 位 */
+function percentileOf(sorted: number[], p: number): number {
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
 /** 瞬时网络错误重试策略（首块 chunk 产出前的建连/握手失败） */
@@ -208,6 +254,7 @@ export class LlmService extends Service {
       ...(meta.modelMeta && Object.keys(meta.modelMeta).length > 0 ? { modelMeta: meta.modelMeta } : {}),
       ...(meta.visionModels && meta.visionModels.length > 0 ? { visionModels: meta.visionModels } : {}),
       ...(this.lastErrors.get(name) ? { lastError: this.lastErrors.get(name) } : {}),
+      ...(this.ttft.has(name) ? { ttft: this.ttftOf(name) } : {}),
     }));
   }
 
@@ -412,6 +459,13 @@ export class LlmService extends Service {
   private readonly lastErrors = new Map<string, { kind: string; at: number; message: string }>();
 
   /**
+   * 首字延迟样本窗（cr-1631）：provider → { samples（时间序，最近 N 次）,
+   * at（最近样本时刻） }。随 provider 名存活、重挂不清——与 lastErrors
+   * 同款：历史诊断信息，窗口滚动自然淘汰。
+   */
+  private readonly ttft = new Map<string, { samples: number[]; at: number }>();
+
+  /**
    * 分发到 provider 实例，含瞬时网络错误退避重试（2026-09-05 nana 事故）：
    * 仅【首块 chunk 产出前】的失败可重试——重放已部分输出的流会向
    * chat()/stream() 消费方重复产出（文本翻倍）。退避等待可被调用方
@@ -437,10 +491,17 @@ export class LlmService extends Service {
       // delivered = 已向下游产出过 chunk。置位先于 yield：即便首块
       // 投递时消费方抛错（throw-in），也已过可重试点
       let delivered = false;
+      // 首字取时点（cr-1631 遥测）：本次尝试首个有效载荷片到达；0 = 尚未
+      // 出首字。按尝试各自起算——失败尝试无首字，退避等待不计入
+      let firstTokenAt = 0;
       const attemptStart = Date.now();
       try {
         for await (const chunk of instance.stream(providerInput)) {
           delivered = true;
+          if (!firstTokenAt && carriesOutput(chunk)) {
+            firstTokenAt = Date.now();
+            this.recordTtft(provider, firstTokenAt - attemptStart, firstTokenAt);
+          }
           yield chunk;
         }
         call.elapsedMs = elapsedAcc + (Date.now() - attemptStart);
@@ -479,6 +540,29 @@ export class LlmService extends Service {
   private recordError(provider: string, err: unknown): void {
     const kind = err instanceof LlmHttpError ? err.kind : 'UNKNOWN';
     this.lastErrors.set(provider, { kind, at: Date.now(), message: describeError(err).slice(0, 200) });
+  }
+
+  /** 首字样本入窗（dispatch 在首个有效载荷片到达时调用；超窗逐最旧） */
+  private recordTtft(provider: string, ms: number, at: number): void {
+    const w = this.ttft.get(provider) ?? { samples: [], at: 0 };
+    w.samples.push(ms);
+    if (w.samples.length > TTFT_WINDOW) w.samples.shift();
+    w.at = at;
+    this.ttft.set(provider, w);
+  }
+
+  /** 首字延迟快照（stats 透出：时间序留 lastMs，分位数走升序副本） */
+  private ttftOf(name: string): LlmTtftStats | undefined {
+    const w = this.ttft.get(name);
+    if (w === undefined) return undefined;
+    const sorted = [...w.samples].sort((a, b) => a - b);
+    return {
+      samples: sorted.length,
+      lastMs: w.samples[w.samples.length - 1],
+      p50Ms: percentileOf(sorted, 50),
+      p95Ms: percentileOf(sorted, 95),
+      at: w.at,
+    };
   }
 
   private instance(name: string): LlmProvider {

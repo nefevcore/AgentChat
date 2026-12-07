@@ -1,7 +1,7 @@
 # 模型池加固记录（llm-pool-hardening-cr99）
 
 > 性质：域深设计——模型池（`ac-llm-pool`）加固记录：三脆弱点 + 三缺口的修法与边界裁决（cr-99，2026-10-01）。
-> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
+> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
 > 读者：动模型池、路由消歧、传输键或连接健康面的开发者。
 
 背景：模型池设计评估（对齐 pi-ai 对照）识别出三个真实缺口与三个结构性
@@ -55,6 +55,18 @@ stats 透出（观测面）。发现端点容量回写（协议库 listModels �
 失败时记录（LlmHttpError 结构化分类，其余 UNKNOWN），`LlmProviderStats.lastError`
 透出。前端徽章消费（AUTH=换 key / RATE_LIMIT=稍后 / QUOTA=充值）待 UI 批次。
 
+首字延迟遥测（cr-1631）：`LlmProviderStats.ttft`（`LlmTtftStats`）——
+dispatch 按尝试计时，请求发起 → 首个有效载荷片到达；按 provider 入滚动
+窗口（`TTFT_WINDOW` = 最近 64 次），透出 lastMs / p50Ms / p95Ms（最近秩）/
+samples / at。边界裁决：
+
+| 问题 | 裁决 |
+|---|---|
+| 计时起点 | 本次尝试的请求发起——不含拦截链、失败尝试与退避等待（失败尝试无首字；重试归调用编排域，混入会把网络抖动记成 provider 慢） |
+| 首字判定 | 首个有效载荷片（非空正文 / 推理 / 工具分片），非首块 chunk——Anthropic `message_start` 的 `{usage}` 片先于任何内容到达，空响应的收尾片亦然 |
+| 粒度 | provider（连接）级，与 lastError 同键——同一连接多模型混成一个分布 |
+| 生命周期 | 随 provider 名存活、重挂不清（与 lastError 同款：历史诊断信息，窗口滚动自然淘汰）；不落盘，进程内快照 |
+
 ### ④ 同名模型静默歧义（缺口④）
 
 由脆弱点 C 修复覆盖（字典序 + warn）。
@@ -63,7 +75,7 @@ stats 透出（观测面）。发现端点容量回写（协议库 listModels �
 
 - per-route 重试策略（transientRetry 仍服务级全局量）
 - 发现端点容量回写（listModels 返回对象化）
-- 健康面前端徽章呈现
+- 健康面前端徽章呈现：运行期健康态（`lastError` / `ttft`）住各壳进程的 `LlmService`；宿主侧 `llm/providers` RPC 自 `config.json` 投影、无 `ctx.llm`（`packages/ac-host-webui/src/face-ops.ts` 的 `registerLlm`），呈现需先补壳→宿主通道
 - 改名引用自动迁移（需用户确认交互设计）
 - `llm/pool-references` 后端注册（缺口①遗留，见上注记）
 
@@ -72,3 +84,8 @@ stats 透出（观测面）。发现端点容量回写（协议库 listModels �
 typecheck ✓ check:deps ✓ 单测 2312 通过（新增 8 用例：消歧 1 / 传输键含于既有 /
 观测分离 1 / 健康面 1 / 容量 1 / pool mock 语义更新 4）✓ webui:typecheck ✓
 定向 lint ✓ smoke ✓
+
+cr-1631：typecheck ✓ check:deps ✓ `npx vitest run packages/ac-llm`（含 ac-llm-pool）
+90 用例全绿（新增 6：`packages/ac-llm/tests/ttft.test.ts`）✓ 全量 `pnpm test` 两轮
+均 4643/4644——各 1 例互不相同的负载敏感用例（timers-row 委派账开卷 / sap-adt
+bigobject）在全量并发下超时，隔离复跑均通过，与本改动无装载面交集。
