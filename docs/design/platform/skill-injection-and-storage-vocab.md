@@ -11,6 +11,7 @@
 > cr-1249（2026-11-22）追加：技能目录注入第四通道（§1.5）——SKILLS 段退役，`<available_skills>` 移出 system prompt。
 > cr-1465（2026-11-29）修订：目录指纹纳入 SKILL.md 正文指纹；已加载技能**变更通知**（不自动重注）+ 跨 run 去重改「同名且同版本在场才跳过」（§3a / §10）。
 > cr-1587（2026-12-04）修订：同 run 多次 load_skill 改**增量注入**——`__injected__` 记账只拼本 run 新增（durable 注入由后续步继承，不再全量重拼）；同 run 内正文变更则摘账重注入。
+> cr-1645（2026-12-07）修订：目录注入判重补**回放在场**——私有锚只判「目录变没变」，不判「模型手里还有没有」：压缩边界 shadow 旧目录行而锚不动 = 压缩后目录永久失忆（现场 01a2500c）。锚命中但回放读面（`session.records`，cr-1191 起滤压缩边界）无同字节目录行即重注；同根修补 ac-memory 快照（S=H 稳态判定）与 ac-datetime 日期锚（日内幂等）。
 > 本版**保留裁决链**：历史裁决不是待办，勿顺手恢复。
 
 ## 1. 结论速览（当前事实态，2026-10-06 实测）
@@ -20,7 +21,7 @@
   `journal/partials.jsonl` run 台账（收束即清）。`subcalls.jsonl` 子调用永久档案（cr-803
   复活——收束时补行分流至此，段行 steps 不再内联，读面 `stepsOfLedger` 联查注入）。
 - **技能注入三通道**：① 手势 `/name`（before-run 判定 + 落账 + 同字节双写）；② 直调 load_skill；③ run_code 子调用（登记 → run 级驻留注入 → 落账 → after-run 兜底）。同 run 多次 load 只注入新增技能（cr-1587 增量注入，已注入者后续步继承、不重拼）。
-- **目录注入第四通道（cr-1249）**：`<available_skills>` 目录不再以 SKILLS 段常驻 system——before-run 目录指纹（三源可见集 + 各 SKILL.md 正文指纹的 sha256，cr-1465 纳入正文）变化才落 context 行（source='skill'）+ 同字节 user 行双写（datetime/env-pulse 同构）；判重 = 私有状态 `files/<agentId>/skill/.anchors.json`（回放行可能被归档压缩，扫描判重不可靠）。
+- **目录注入第四通道（cr-1249）**：`<available_skills>` 目录不再以 SKILLS 段常驻 system——before-run 目录指纹（三源可见集 + 各 SKILL.md 正文指纹的 sha256，cr-1465 纳入正文）变化才落 context 行（source='skill'）+ 同字节 user 行双写（datetime/env-pulse 同构）；判重 = 私有状态 `files/<agentId>/skill/.anchors.json`（判「变没变」）**+ 回放在场**（cr-1645：`session.records` 读面里有同字节目录行才判「已注入」——锚不随账本出清，仅凭锚 = 压缩后目录永久失忆；读面缺席回落锚-only）。
 - **已加载技能变更通知（cr-1465）**：before-run 对账「模型手里版本」（历史 `<skill_content>` 注入体正文指纹，records 读面）vs「磁盘当前版本」——不一致且该变更未通知过 → 注入 `[技能变更]` 通知行（source='skill'，wrapper 档，系统状态变化同构），Agent 自行决定重新 `load_skill`；**不自动重注正文**（重注 = 双份正文在场 + 剥夺 Agent 判断权）。通知锚 per-(agent×会话)：name → 已通知的目标指纹，同一变更只提一次。
 - **load_skill 返回值已轻量化**：`SkillLoadOutput = { name, scope, baseDir, status: 'injected' }`——正文不随返回值走（防"返回一份 + 注入一份"双份冗余与搬运诱饵）。
 - **UI**：context 注入行渲染为注入卡（`ContextInjectCard.vue`），数据层挂轮（`Turn.injects` / `afterStep`），不走 event 分隔符通道。
