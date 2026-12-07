@@ -53,6 +53,23 @@ export function formatElapsed(ms: number): string {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
+/**
+ * 日期行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起滤
+ * 压缩边界，物理在场 ≠ 回放在场）里存在 source='datetime' 的行。读面缺席
+ * （session 行未装 / 无 records）或读失败 → true（无法证伪即维持锚判定）。
+ */
+async function datetimeInReplay(ctx: Context, conversationId: string): Promise<boolean> {
+  const session = ctx.get('session', false) as
+    | { records?(id: string): Promise<Array<{ source?: string }>> }
+    | undefined;
+  if (!session || typeof session.records !== 'function') return true;
+  try {
+    return (await session.records(conversationId)).some((r) => r.source === 'datetime');
+  } catch {
+    return true;
+  }
+}
+
 /** 某时刻在某时区的中文周几（Intl weekday 直取——UTC 构造近似法在非整日
  *  时区边界会错位一天；与日期字段同源同 tz） */
 function zonedWeekday(date: Date, tz: string): string {
@@ -88,7 +105,7 @@ export const extension: ExtensionMeta = {
   name: 'datetime',
   label: '日期注入',
   description:
-    '全形态统一 loop/before-run（cr-1182 → cr-1462 单判定树）：每 run 至多一条时间行——距 agent 最后回复 ≥1h 注时间信息行（日期+时刻+距上次回复间隔；基准由 loop/after-run 记入私有状态文件），否则同会话同日首次注日期锚行（日内幂等）；无会话键不注入',
+    '全形态统一 loop/before-run（cr-1182 → cr-1462 单判定树）：每 run 至多一条时间行——距 agent 最后回复 ≥1h 注时间信息行（日期+时刻+距上次回复间隔；基准由 loop/after-run 记入私有状态文件），否则同会话同日首次注日期锚行（日内幂等；cr-1645：锚命中但回放读面无日期行〔压缩出清〕即重注）；无会话键不注入',
   listeners: [
     { event: 'loop/before-run', role: '时间行注入', description: '间隔超阈值注时间信息行，否则同日首条注日期锚行' },
     { event: 'loop/after-run', role: '最后回复时刻记录', description: 'run 收束记最后回复时刻（间隔注入基准）' },
@@ -100,8 +117,9 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
 
   // ---- 私有状态（per-agent；tmp+rename 原子写）----
   // .last-reply.json：{ lastReplyAt }——间隔注入基准
-  // .day-anchor.json：{ <会话键>: <已锚定日期行> }——日期锚幂等（信封回放是
-  //   wrapper 包裹形态且可能被压缩截断，扫描判重不可靠——私有状态单源）。
+  // .day-anchor.json：{ <会话键>: <已锚定日期行> }——日期锚幂等（判「变没变」
+  //   走私有状态单源；判「模型手里还有没有」走回放读面——cr-1645：压缩边界
+  //   shadow 旧日期行而锚不动，仅凭锚 = 压缩后当日余下 run 全无日期）。
   //   键值恒为纯日期行（时间信息行落账时也写日期行——幂等键按日比对，不含时刻）
   const stateDir = (agentId: string): string => path.join(dataRoot, 'files', agentId, 'datetime');
   const readLastReply = (agentId: string): number | undefined => {
@@ -156,7 +174,7 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
   }, { description: '记录最后回复时刻（datetime 间隔注入基准）' });
 
   // ---- before-run：日期锚 + 间隔注入（cr-1251 统一注入面——单写） ----
-  ctx.on('loop/before-run', (call, next) => {
+  ctx.on('loop/before-run', async (call, next) => {
     // 无会话键/agent（子 Agent / loop 直连）：不注入（提示词全静态）
     const req = call.request;
     // cr-1233 干跑（previewSystemPrompt）：只读预览不落账——早退防凭空
@@ -171,7 +189,10 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     );
     const now = new Date();
     const line = datetimeLine(now, tz);
-    const anchored = readAnchoredDay(agentId, convId);
+    // cr-1645 回放在场：锚命中但回放读面无 datetime 行（压缩出清）= 视为
+    // 未锚，重走判定树（间隔 <1h 时补纯日期行）；读面缺席/读失败维持锚判定
+    let anchored = readAnchoredDay(agentId, convId);
+    if (anchored !== undefined && !(await datetimeInReplay(ctx, convId))) anchored = undefined;
     // 单判定树（cr-1462：两形态合一——时间信息行 ⊇ 日期锚行，并注即冗余）：
     //   ① 间隔 ≥ 阈值 → 完整时间行（时刻 + 距上次回复），同日重注合法（间隔语义）
     //   ② 否则同日未锚 → 纯日期行（日内幂等）

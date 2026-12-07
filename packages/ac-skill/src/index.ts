@@ -7,12 +7,13 @@
 //
 // 目录注入形态（cr-1249，2026-11-22 用户裁决）：SKILLS 段退役——
 // <available_skills> 移出 system prompt，随 cr-1182 批式（datetime
-// 全形态统一 / env-pulse）改 loop/before-run 注入：目录指纹变化时
-// recordContext 落 context 行（source='skill'，跨 run 永久回放、
-// 归档压缩周期自然重注）+ 同字节 user 行追加（当前 run 即刻可见）。
+// 全形态统一 / env-pulse）改 loop/before-run 注入：目录指纹变化时经
+// 注入面落 user 行（source='skill'，跨 run 永久回放）。
 // 判重 = 目录指纹（Node crypto sha256，16 hex；含三源可见技能全名
 // 清单与 location 前缀）比对私有状态 files/<agentId>/skill/.anchors.json
-// ——回放行可能被归档压缩，扫描判重不可靠（cr-1182 同结论）。
+// （只判「变没变」）+ 回放在场判定（cr-1645：session.records 读面里有
+// 同字节目录行才判「已注入」——压缩边界 shadow 旧行而锚不动，仅凭锚
+// = 压缩后目录永久失忆）。读面缺席回落锚-only。
 //
 // 形态差异（地图 §3.2）：
 //   · 全局技能目录 <root>/skills/<dirName>/SKILL.md（src 为
@@ -233,8 +234,14 @@ export class SkillsService extends Service {
 
     // ---- 目录注入（cr-1249）：before-run 指纹比对——变化才落 context 行
     //      + 同字节 user 行双写（datetime/env-pulse 同构）。SKILLS 段退役，
-    //      system prompt 对技能行全静态。----
-    this.ctx.on('loop/before-run', (call, next) => {
+    //      system prompt 对技能行全静态。
+    //      cr-1645：锚指纹只答「目录变没变」，不答「模型手里还有没有」——
+    //      压缩边界 shadow 旧目录行而私有锚不动（锚不随账本出清），仅凭锚
+    //      = 压缩后目录永久失忆（现场 01a2500c：boundary 452 出清 seq=3
+    //      目录行，下一代 run 无 <available_skills>）。锚命中且回放读面无
+    //      同字节目录行 → 重注（落新代尾；压缩本已整段失效前缀，零边际
+    //      KV 代价）。----
+    this.ctx.on('loop/before-run', async (call, next) => {
       const req = call.request;
       // cr-1233 干跑（previewSystemPrompt）：只读预览不落账、不写锚——
       // 预览吃掉指纹 = 真实 run 丢目录（dryRun 已无本行段贡献，纯防副作用）
@@ -247,8 +254,8 @@ export class SkillsService extends Service {
       const groups = this.agentSkillViewGroups(state);
       if (groups.length === 0) return next(); // 三源全空：不注入（load_skill 有空态线索兜底）
       const fp = this.catalogFingerprint(groups);
-      if (this.readAnchor(agentId, convId) === fp) return next(); // 可见集未变：不重注
       const block = buildSkillsBlock(groups);
+      if (this.readAnchor(agentId, convId) === fp && await this.catalogInReplay(convId, block)) return next(); // 可见集未变且回放在场：不重注
       // cr-1251 注入面单写：消费点统一落账（首步相位行之前），不再双写
       call.inject({ role: 'user', content: block }, { injectSource: 'skill', label: '技能目录' });
       this.writeAnchor(agentId, convId, { ...this.readAnchorFull(agentId, convId), catalog: fp });
@@ -758,6 +765,23 @@ export class SkillsService extends Service {
     return out;
   }
 
+  /**
+   * 目录行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起
+   * 滤压缩边界，物理在场 ≠ 回放在场）里存在 source='skill' 且正文与待注入
+   * 块同字节的行。读面缺席（session 行未装 / 无 records）或读失败 → true：
+   * 无法证伪即维持锚-only 旧口径（无账本组合不逐 run 重注）。
+   */
+  private async catalogInReplay(conversationId: string, block: string): Promise<boolean> {
+    const session = this.ctx.get('session', false) as SessionRecordFace | undefined;
+    if (!session || typeof session.records !== 'function') return true;
+    try {
+      const records = await session.records(conversationId);
+      return records.some((r) => r.source === 'skill' && r.content === block);
+    } catch {
+      return true;
+    }
+  }
+
   /** 已落账技能注入体：技能名 → 注入时的正文指纹（跨 run 在场判定）：扫
    *  session.records() 统一读面 source='skill' 且 content 含 <skill_content
    *  name="<name>"> 的行。cr-1103：v2 壳内技能落账实际是 inject 事件
@@ -850,8 +874,9 @@ declare module '@agentchat/cordis' {
 
 // KV Cache effect（M21/D9 声明纪律）: Prefix-stable —— system prompt 对
 // 本行全静态（SKILLS 段 cr-1249 退役，目录不再进 system）。目录注入走
-// before-run 落账 context 行 + user 行双写：追加语义，零 system 失效；
-// 指纹未变 → 零注入。load_skill 正文经 durable 注入（仅追加历史），
+// before-run 注入面（消费点落账）：追加语义，零 system 失效；指纹未变且
+// 回放在场 → 零注入，压缩出清后重注落新代尾（cr-1645——压缩本已整段
+// 失效前缀，零边际失效）。load_skill 正文经 durable 注入（仅追加历史），
 // 不参与 system 前缀。
 
 export const name = 'ac-skill';
@@ -861,7 +886,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'skill',
   label: '技能注入',
-  description: '技能目录指纹注入（cr-1249：before-run 指纹变化才落 context 行 + user 行双写——SKILLS 段退役，system 全静态）+ load_skill 按名加载 + /name 用户显式调用确定性注入',
+  description: '技能目录指纹注入（cr-1249：before-run 指纹变化才落 context 行 + user 行双写——SKILLS 段退役，system 全静态；cr-1645：锚命中但回放读面无目录行〔压缩出清〕即重注）+ load_skill 按名加载 + /name 用户显式调用确定性注入',
   fields: [
     { name: 'whitelist', type: 'list', description: '全局技能白名单——留空 = 全部全局技能可见；本 Agent 专属技能不受此约束；每行一个技能名' },
   ],

@@ -56,6 +56,12 @@ class FakeSession extends Service {
       this.rows.set(conversationId, list);
     });
   }
+
+  /** 回放读面（cr-1645）：账本最小面——rows 即回放口径投影（压缩出清 =
+   *  用例直接改写 rows） */
+  async records(conversationId: string) {
+    return this.rows.get(conversationId) ?? [];
+  }
 }
 
 interface BootOpts {
@@ -359,8 +365,11 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     fibers2.push(fiber2);
     booted.push({ ctx: ctx2, fibers: fibers2 });
     const s2 = ctx2.get('session') as unknown as FakeSession;
+    // 账本随数据根持久（FakeSession 是内存替身）：搬运注入行 = 重启后回放在场
+    //（cr-1645 起稳态判定同时看锚与回放——只搬锚不搬行 = 压缩出清形态）
+    s2.rows.set('alice~a1', s1.rows.get('alice~a1') ?? []);
     await ctx2.agentLoop.run({ agent: 'a1', model: 'mock-1', system: 'BASE', messages: USER, conversationId: 'alice~a1' });
-    expect(s2.rows.get('alice~a1')).toBeUndefined(); // 锚存活 → H=S 稳态，不注入
+    expect(s2.rows.get('alice~a1')).toHaveLength(1); // 锚存活且回放在场 → H=S 稳态，不注入
     // 锚文件确实在盘上
     expect(existsSync(join(root, 'files', 'a1', 'memory', '.anchors.json'))).toBe(true);
   });
@@ -370,6 +379,25 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     const session = ctx.get('session') as unknown as FakeSession;
     await runOnce(ctx, 'a1', 'alice~a1');
     expect(session.rows.get('alice~a1')).toBeUndefined();
+  });
+
+  it('cr-1645：压缩出清记忆行（回放读面无本 Agent 记忆行，锚仍 S=H）→ 视为无锚 → 快照重定基线；他 Agent 的记忆行不算在场', async () => {
+    const ctx = await bootSession();
+    const session = ctx.get('session') as unknown as FakeSession;
+    ctx.memory.write('a1', { content: '记忆一' });
+    await runOnce(ctx, 'a1', 'alice~a1'); // 快照 + 锚
+    await runOnce(ctx, 'a1', 'alice~a1'); // 稳态
+    expect(session.rows.get('alice~a1')).toHaveLength(1);
+    // 压缩：记忆行被边界 shadow，读面不再投影；共桶里只剩他 Agent 的记忆行
+    session.rows.set('alice~a1', [{ role: 'context', source: 'memory-snapshot', content: '他 Agent 的快照', agent_id: 'someone-else' }]);
+    await runOnce(ctx, 'a1', 'alice~a1');
+    const rows = session.rows.get('alice~a1')!;
+    expect(rows).toHaveLength(2);
+    expect(rows[1].source).toBe('memory-snapshot'); // 无锚语义 → 快照重定基线（非 delta）
+    expect(rows[1].agent_id).toBe('a1');
+    expect(rows[1].content).toContain('记忆一');
+    await runOnce(ctx, 'a1', 'alice~a1'); // 重注行回放在场 → 回到稳态
+    expect(session.rows.get('alice~a1')).toHaveLength(2);
   });
 
 });

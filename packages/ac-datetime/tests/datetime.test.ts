@@ -191,6 +191,44 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     });
     expect(recorded).toHaveLength(0);
   });
+
+  it('cr-1645：锚命中但回放读面无日期行（压缩出清）→ 重注日期行；回放在场 → 同日不重注', async () => {
+    captured.length = 0;
+    recorded.length = 0;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    // 回放读面替身（账本最小面）：records() 按回放口径投影——被压缩边界
+    // shadow 的行不出现（ac-ledger recordsFor，cr-1191）；消费点行经
+    // loop/inject-consumed 入账。
+    const replay: Array<{ source: string; content: string }> = [];
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), {
+      name: 'session-replay-stub',
+      apply(c: Context) {
+        c.provide('session', { records: async () => [...replay] });
+        c.on('loop/inject-consumed', (_a: string | undefined, _c: string | undefined, _r: string | undefined, items: Array<{ message: { content?: unknown }; meta: { injectSource: string } }>) => {
+          for (const c of items) replay.push({ source: c.meta.injectSource, content: String(c.message.content) });
+        });
+      },
+    }, datetimeRow], { root });
+    const times = () => captured.at(-1)!.messages.filter((m) => String(m.content).includes('[当前时间]'));
+    const run = (text: string) => ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c8',
+      messages: [{ role: 'user', content: text }],
+    });
+    await run('hi');
+    expect(times()).toHaveLength(1); // 首注日期锚
+    await run('again');
+    expect(times()).toHaveLength(0); // 同日已锚且回放在场 → 不注
+    replay.length = 0; // 压缩：日期行被边界 shadow（.day-anchor 仍命中今日）
+    await run('after-compaction');
+    expect(times()).toHaveLength(1); // 重注
+    const text = String(times()[0]!.content);
+    expect(text.startsWith('<system-reminder>[当前时间] ')).toBe(true); // 包裹形态进模型数组
+    expect(text.endsWith('</system-reminder>')).toBe(true);
+    expect(text).not.toContain('距上次回复'); // 间隔 <1h → 纯日期行
+    await run('next');
+    expect(times()).toHaveLength(0); // 重注行回放在场 → 同日稳态
+  });
 });
 
 describe('间隔注入（状态文件基准）', () => {

@@ -76,7 +76,7 @@ function mkSkill(root: string, name: string): void {
   fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ' + name + '\ndescription: ' + name + ' 测试技能\n---\n正文', 'utf-8');
 }
 
-async function boot(root: string) {
+async function boot(root: string, sessionRow: unknown = sessionStubRow()) {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const row of [toolsRow, llmRow, {
@@ -85,7 +85,7 @@ async function boot(root: string) {
     apply(c: Context) {
       c.llm.register('mock', scriptedProvider(), { models: ['mock-1'] });
     },
-  }, agentsStubRow(), loopRow, sessionStubRow()]) {
+  }, agentsStubRow(), loopRow, sessionRow]) {
     const fiber = ctx.plugin(row as any);
     await fiber;
     fibers.push(fiber);
@@ -251,5 +251,42 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     });
     expect(recorded).toHaveLength(0);
     expect(fs.existsSync(path.join(root, 'files', 'a1', 'skill', '.anchors.json'))).toBe(false);
+  });
+
+  it('cr-1645：锚命中但回放读面无目录行（压缩出清）→ 重注同字节目录；读面在场 → 不重注', async () => {
+    captured.length = 0;
+    recorded.length = 0;
+    const root = tmpRoot();
+    mkSkill(root, 'demo-skill');
+    // 回放读面替身（账本最小面）：records() 按回放口径投影——被压缩边界
+    // shadow 的行不再出现（ac-ledger recordsFor，cr-1191）；消费点行经
+    // loop/inject-consumed 入账。
+    const replay: Array<{ source: string; content: string }> = [];
+    const ctx = await boot(root, {
+      name: 'session-replay-stub',
+      apply(c: Context) {
+        c.provide('session', { records: async () => [...replay] });
+        c.on('loop/inject-consumed', (_a: string | undefined, _c: string | undefined, _r: string | undefined, items: Array<{ message: { content?: unknown }; meta: { injectSource: string } }>) => {
+          for (const c of items) replay.push({ source: c.meta.injectSource, content: String(c.message.content) });
+        });
+      },
+    });
+    const blocks: string[] = [];
+    ctx.on('loop/inject-consumed', (_a, _c, _r, items) => {
+      for (const c of items) blocks.push(String(c.message.content));
+    });
+    const run = (text: string) => ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: 'a1', conversationId: 'u~a1',
+      messages: [{ role: 'user', content: text }],
+    });
+    await run('hi');
+    await run('again');
+    expect(blocks).toHaveLength(1); // 首注；第二 run 锚命中且回放在场 → 不重注
+    replay.length = 0; // 压缩：目录行被边界 shadow，读面不再投影（锚仍命中）
+    await run('after-compaction');
+    expect(blocks).toHaveLength(2);
+    expect(blocks[1]).toBe(blocks[0]); // 同字节目录重注（落新代尾）
+    await run('next');
+    expect(blocks).toHaveLength(2); // 重注行已回放在场 → 回到稳态
   });
 });

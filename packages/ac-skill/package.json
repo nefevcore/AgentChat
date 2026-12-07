@@ -27,6 +27,7 @@
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
     "ac-extension-core": "workspace:*",
+    "ac-ledger": "workspace:*",
     "ac-llm": "workspace:*",
     "ac-agents": "workspace:*",
     "ac-tools": "workspace:*",

@@ -44,7 +44,9 @@ function scriptedProvider(captured: LlmChatInput[]) {
   });
 }
 
-/** 带历史读面的 session 替身：records() 回放 recordContext 落过的行（账本最小面） */
+/** 带历史读面的 session 替身（账本最小面）：records() 回放 recordContext 落过的行
+ *  + 注入面消费点行（订阅 loop/inject-consumed——模拟 ac-ledger 落账；cr-1645 起
+ *  目录注入的回放在场判定依赖此读面） */
 function sessionStubRow() {
   return {
     name: 'session-stub',
@@ -57,6 +59,12 @@ function sessionStubRow() {
           list.push({ role: 'context', source: extra.source, agent_id: agent, content });
           rows.set(id, list);
         },
+      });
+      c.on('loop/inject-consumed', (agent: string | undefined, conversationId: string | undefined, _runId: string | undefined, consumed: Array<{ message: { content?: unknown }; meta: { injectSource: string } }>) => {
+        if (conversationId === undefined) return;
+        const list = rows.get(conversationId) ?? [];
+        for (const c of consumed) list.push({ role: 'context', source: c.meta.injectSource, agent_id: agent ?? '', content: String(c.message.content) });
+        rows.set(conversationId, list);
       });
     },
   };

@@ -3906,6 +3906,9 @@ importers:
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
+      ac-ledger:
+        specifier: workspace:*
+        version: link:../ac-ledger
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm

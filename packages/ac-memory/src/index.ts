@@ -149,6 +149,11 @@ export class MemoryService extends Service {
     // 病灶是同一桶重复注）。判定退化为纯函数：
     //   无锚 或 S>H → 快照重定基线；H>S → delta=(S,H] 过滤本会话 origin；
     //   H=S → 稳态不注入。
+    // cr-1645 回放在场：锚只答「上次注入到哪」，不答「模型手里还有没有」
+    // ——压缩边界 shadow 旧记忆行而私有锚不动，S=H「稳态」判定让快照在
+    // 压缩后永久失忆（原设计「无记忆行 = 新会话/压缩裁掉锚 → 注入快照」
+    // 被水位私有化打断）。回放读面无本 Agent 记忆行 = 视为无锚（S=0 →
+    // 快照重定基线，落新代头）；读面缺席/读失败维持锚判定。
     // 账本注入行降级为纯回放材料——recordContext 失败 fail-soft（只丢该次
     // 回放行），不影响水位推进；锚文件 tmp+rename 原子写，崩溃窗口最坏
     // = 注入成功但锚未落 → 下次重注同 delta 一次（幂等收敛）。
@@ -164,7 +169,8 @@ export class MemoryService extends Service {
       // 条目 maxSeq 不变 ⇒ 稳态零重注；存量顺编迁移后 maxSeq == 旧 length 值，
       // 锚无缝。delta 过滤 seq > S 照常（不连续 seq 空间下语义不变）。
       const H = entries.reduce((m, e) => (e.seq > m ? e.seq : m), 0);
-      const S = this.anchorOf(agentId, conversationId);
+      let S = this.anchorOf(agentId, conversationId);
+      if (S > 0 && S <= H && !(await this.memoryInReplay(agentId, conversationId))) S = 0; // cr-1645：回放无记忆行（压缩出清）= 无锚
       const maxTokens = this.maxTokensFor(agentId);
       /** cr-1251 注入面单写：消息进数组 + 消费点落账（包裹同源）由 loop
        * 统一承担 + 锚推进（S 单调不降——cr-1154：水位归本服务私有，
@@ -205,6 +211,26 @@ export class MemoryService extends Service {
   /** 锚文件路径：与 timeline.md 同目录（.anchors.json） */
   private anchorFileOf(agentId: string): string {
     return path.join(path.dirname(this.timelineFileOf(agentId)), '.anchors.json');
+  }
+
+  /**
+   * 记忆行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起
+   * 滤压缩边界，物理在场 ≠ 回放在场）里存在本 Agent 的 snapshot/delta 行。
+   * 读面缺席（session 行未装 / 无 records）或读失败 → true（无法证伪即
+   * 维持锚判定）。
+   */
+  private async memoryInReplay(agentId: string, conversationId: string): Promise<boolean> {
+    const session = this.ctx.get('session', false) as
+      | { records?(id: string): Promise<Array<{ source?: string; agent_id?: string }>> }
+      | undefined;
+    if (!session || typeof session.records !== 'function') return true;
+    try {
+      const rows = await session.records(conversationId);
+      return rows.some((r) => (r.source === MEMORY_SNAPSHOT_SOURCE || r.source === MEMORY_DELTA_SOURCE)
+        && (r.agent_id === undefined || r.agent_id === agentId));
+    } catch {
+      return true;
+    }
   }
 
   /** 读水位：无锚 = 0（新会话语义）。读失败/坏文件 = 0（fail-soft：

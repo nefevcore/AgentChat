@@ -792,13 +792,19 @@ export class LedgerService extends Service {
     // 回放口径——物理在场≠回放在场。V3 压缩后旧技能注入行物理在账本但
     // 已 shadow，不去重过滤会让 load_skill 回执 injected 而正文永不重注
     //（本会话活体复现：seq=176 技能行 vs boundary 1084）。谓词单源
-    // rowShadowedBy（时刻放行 → seq 位置维 → 时刻维）；v1 无 seq 无数字
-    // timestamp 行保守放行（无位置信息——与 estimateOf 口径一致）。
+    // rowShadowedBy（时刻放行 → seq 位置维 → 时刻维）——与 foldLlmReplay
+    // 同谓词同入参：context 行时刻经 msOf 归一恒数字（缺 = 0，cr-1589），
+    // v1 无 seq 行按时刻维判；无 seq 且无时刻（仅 v1 journal 注入行可能）
+    // 保守放行。
+    // cr-1645：时刻维此前因键名笔误失效（简写 `{ ts }` ≠ 谓词读的
+    // `row.timestamp`）——v1 无 seq 行一律放行，回放已 shadow 的旧行仍投影
+    // 「在场」（editor~user 现场：v1 memory-snapshot 行 → ac-memory 回放
+    // 在场误判 → 压缩后快照永不重注）。
     const boundaries = facts.compactions;
     const shadowedOf = (seq: number | undefined, ts: number | undefined): boolean => {
       if (boundaries.length === 0 || (seq === undefined && ts === undefined)) return false;
       return boundaries.some((b) => rowShadowedBy(
-        { ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { ts } : {}) }, b,
+        { ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) }, b,
       ));
     };
     const out: Array<LedgerRecordRow & { seq?: number }> = [];

@@ -94,4 +94,36 @@ describe('recordsFor（cr-1102/1103 统一行读面）', () => {
     expect(rows.some((r) => r.content.includes('fresh-skill'))).toBe(true);
     expect(boundary).toBeGreaterThan(0);
   });
+
+  it('cr-1645：v1 无 seq 的 context 行按时刻维 shadow（此前键名笔误 { ts } 让时刻维失效、一律放行）——与 LLM 回放（foldLlmReplay）同口径', async () => {
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
+    fibers.push(fiber);
+    await fiber;
+    const svc = ctx.ledger as unknown as {
+      compactionFor(u: string, run: string, opts?: { shadowedSeq?: number }): Promise<number>;
+      recordsFor(u: string): Array<{ source?: string; seq?: number; content: string }>;
+      historyMessagesFor(u: string): Array<{ role: string; content: unknown }>;
+    };
+    const uid = 'user~alpha';
+    const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', uid);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'messages.jsonl');
+    // 直接文件预置 v1 行（写面已恒 v2 形态）：带数字 timestamp 的旧行 + 无 timestamp 行
+    //（读侧 msOf 归 0——cr-1589：缺时刻的裸行按最旧判）
+    fs.writeFileSync(file, [
+      JSON.stringify({ role: 'context', source: 'memory-snapshot', agent_id: 'alpha', content: 'v1 带时间戳旧行', timestamp: Date.now() - 60_000 }),
+      JSON.stringify({ role: 'context', source: 'memory-delta', agent_id: 'alpha', content: 'v1 无时间戳行' }),
+      '',
+    ].join('\n'), 'utf-8');
+    await svc.compactionFor(uid, 'run-c', {}); // 边界时刻 = 现在 → 两行时刻均 ≤ endTs
+    // 口径锚：LLM 回放（模型真实所见）两行皆不进时间线
+    const replay = svc.historyMessagesFor(uid).map((m) => String(m.content));
+    expect(replay.some((t) => t.includes('带时间戳旧行'))).toBe(false);
+    expect(replay.some((t) => t.includes('无时间戳行'))).toBe(false);
+    // recordsFor 与回放同口径（此前两行都被投影「在场」——在场判定类消费被误导）
+    const rows = svc.recordsFor(uid);
+    expect(rows.some((r) => r.content.includes('带时间戳旧行'))).toBe(false);
+    expect(rows.some((r) => r.content.includes('无时间戳行'))).toBe(false);
+  });
 });
