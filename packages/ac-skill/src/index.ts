@@ -46,9 +46,10 @@
 //     自行决定重新 load_skill；不自动重注正文（重注 = 双份正文在场 + 剥夺
 //     Agent 判断权）。跨 run 去重同步改「同名且同版本在场才跳过」。
 //
-// 懒扫描：首次消费（list/注入）才读目录并缓存；refresh() 重扫
-// （技能目录增删后调用，webui/管理面的刷新口）。本 Agent 专属技能
-// 目录随每次注入/加载现扫（目录小、且随 Agent 沙箱内容演进）。
+// 现扫不缓存（cr-1640）：全局 / 本 Agent 专属 / 会话工作区三源同口径
+// ——每次消费（注入/加载/指纹）现读目录。此前的进程级缓存让新装全局
+// 技能直到重启壳才可见（refresh 口生产零调用方）；cr-1249 目录指纹与
+// cr-1465 变更通知都以「发现面反映磁盘现状」为前提，缓存是其断点。
 // ============================================================
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -209,7 +210,6 @@ export class SkillsService extends Service {
   private dataRoot: string;
   private skillsRoot: string;
   private locationPrefix: string;
-  private cache: SkillManifest[] | null = null;
   /** run_code 子调用技能待注入清单：键 = <agentId>|<conversationId>，
    *  值 = 本 run 内新登记的技能（name → 注入正文；after-execute 登记
    *  （已落账在场判定——重复 load 不重登记），before-step 只对新增名做
@@ -464,16 +464,9 @@ export class SkillsService extends Service {
     });
   }
 
-  /** 已发现全局技能清单（懒扫描：首次调用触发；按名称排序） */
+  /** 全局技能清单（每次现扫、按名称排序——与专属/工作区组同口径，cr-1640） */
   list(): SkillManifest[] {
-    if (this.cache === null) this.refresh();
-    return this.cache ?? [];
-  }
-
-  /** 重扫全局技能目录（目录增删后的刷新口） */
-  refresh(): SkillManifest[] {
-    this.cache = discoverSkills(this.skillsRoot);
-    return this.cache;
+    return discoverSkills(this.skillsRoot);
   }
 
   /** 某 Agent 可见的全局（白名单过滤）+ 本 Agent 专属技能（供注入/管理面） */

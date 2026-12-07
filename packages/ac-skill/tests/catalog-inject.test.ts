@@ -150,7 +150,7 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     expect(String(last?.content)).toBe('again'); // 尾部仍是用户消息——未注入
   });
 
-  it('目录新增技能（指纹变化）：重注新目录', async () => {
+  it('目录新增技能（指纹变化）：下一 run 直接可见并重注（cr-1640：无缓存，无需 refresh/重启）', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = tmpRoot();
@@ -165,7 +165,6 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     mkSkill(root, 'another-skill');
-    (ctx.get('skills') as unknown as { refresh(): unknown }).refresh();
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: 'a1', conversationId: 'u~a1',
       messages: [{ role: 'user', content: 'new' }],

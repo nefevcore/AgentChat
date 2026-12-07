@@ -179,7 +179,6 @@ describe('ac-skill 已加载技能变更通知（cr-1465）', () => {
     await runOnce(ctx);
     expect(labels.filter((l) => l === '技能目录')).toHaveLength(1);
     mkSkill(root, 'demo-skill', 'v2');
-    (ctx.get('skills') as unknown as { refresh(): unknown }).refresh();
     await runOnce(ctx, 'again');
     expect(labels.filter((l) => l === '技能目录')).toHaveLength(2);
     await runOnce(ctx, 'third');
