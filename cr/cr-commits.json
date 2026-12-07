@@ -1,6 +1,6 @@
 {
- "scannedHead": "e3f62bd80522e3b3c81246eefc8d0e13aceb923d",
- "generatedAt": "2026-12-07T03:49:11.516Z",
+ "scannedHead": "0a6575a6a799f59c0d323cfc5474bc060a6cb7a8",
+ "generatedAt": "2026-12-07T07:26:31.922Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9660,6 +9660,35 @@
     "sha": "1581f2bb4baa0495b9cef272adc4a0babc2cecd0",
     "date": "2026-12-07",
     "subject": "fix(conversation,messaging): cr-1636 deliver 回执 ledger-only 如实回报 kind:ledgered（不唤起的落账——silent 便签 / 控制面 / 完成回执 / 代答——不再并入 queued）；send_agent 回执类型补齐壳方言叶 sent/ledgered，deduped / sent / ledgered 文案各自如实"
+   },
+   {
+    "sha": "b46bbcd052954400b264447a293d4e92eccc6989",
+    "date": "2026-12-07",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1636）"
+   }
+  ],
+  "1637": [
+   {
+    "sha": "0a6575a6a799f59c0d323cfc5474bc060a6cb7a8",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账登记（cr-1637 / cr-1638）"
+   },
+   {
+    "sha": "b09257bb688066aa9e1d0f4867497300b269b158",
+    "date": "2026-12-07",
+    "subject": "feat(archive): cr-1637 归档整理指令换轴——以保留正确的行动轨迹为主线（做了什么 / 具体怎么做 / 结果如何确认，完整先于精炼；弯路只记教训；既有总结仍有效部分带入），删请求指令篇幅建议值 + cr-1638 提交回执去精炼引导（「偏长，下次可更精炼」退役；digestTokenCap / SUMMARY_TOKEN_CAP / digestCapOf 随之删除）"
+   }
+  ],
+  "1638": [
+   {
+    "sha": "0a6575a6a799f59c0d323cfc5474bc060a6cb7a8",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账登记（cr-1637 / cr-1638）"
+   },
+   {
+    "sha": "b09257bb688066aa9e1d0f4867497300b269b158",
+    "date": "2026-12-07",
+    "subject": "feat(archive): cr-1637 归档整理指令换轴——以保留正确的行动轨迹为主线（做了什么 / 具体怎么做 / 结果如何确认，完整先于精炼；弯路只记教训；既有总结仍有效部分带入），删请求指令篇幅建议值 + cr-1638 提交回执去精炼引导（「偏长，下次可更精炼」退役；digestTokenCap / SUMMARY_TOKEN_CAP / digestCapOf 随之删除）"
    }
   ]
  }
