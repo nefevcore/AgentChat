@@ -3,9 +3,9 @@
 // truncate（单次原子）、附件随重发保留。
 import { describe, it, expect, vi } from 'vitest';
 import { ref } from 'vue';
-import { createChatCore } from 'ac-client-ui-conversation/client/chat-core.ts';
-import type { FeedView } from 'ac-client-ui-conversation/client/feed-core.ts';
-import type { ChatMessage } from 'ac-client-ui-conversation/client/types.ts';
+import { createChatCore } from '../client/chat-core.ts';
+import type { FeedView } from '../client/feed-core.ts';
+import type { ChatMessage } from '../client/types.ts';
 
 function mockFeed(raws: Record<string, ChatMessage[]>) {
   const store = raws; // 引用共享：外部可断言 setRaw 结果

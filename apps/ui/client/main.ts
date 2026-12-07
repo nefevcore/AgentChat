@@ -18,9 +18,9 @@ import '@agentchat/webui-kit/badge.css';
 import { createApp } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { CLIENT_CONTEXT_KEY, setClientRuntime } from 'ac-client-runtime';
-import { bindPerspectives } from 'ac-client-ui-layout/client/perspectives.ts';
-import { bindMessageViews } from 'ac-client-ui-conversation/client/messageViews.ts';
-import { bindToolResultViews } from 'ac-client-ui-tool/client/toolResultViews.ts';
+import { bindPerspectives } from 'ac-client-ui-layout/client/api';
+import { bindMessageViews } from 'ac-client-ui-conversation/client/api';
+import { bindToolResultViews } from 'ac-client-ui-tool/client/api';
 import { bootUiClientV3 } from './boot-v3.ts';
 import { wireRpcBrowser } from './rpc-wire.ts';
 

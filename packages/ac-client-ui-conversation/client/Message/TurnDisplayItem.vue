@@ -3,7 +3,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useFeedStore } from '../feedStore.ts';
 import { VIEWER_ID } from '../viewer.ts';
 import AssistantMessage from './AssistantMessage.vue';

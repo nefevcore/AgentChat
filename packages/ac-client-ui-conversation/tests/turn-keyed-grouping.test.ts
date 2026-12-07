@@ -7,10 +7,10 @@
 // 上的既有语义或其键化修正——修正点即行为提升面，逐例锁定）
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildTurns, historyRowToChatMessage } from 'ac-client-ui-conversation/client/feed.ts';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
-import type { ChatMessage, Turn } from 'ac-client-ui-conversation/client/types.ts';
-import { readFallbackProbes, resetFallbackProbes } from 'ac-client-ui-conversation/client/fallback-probes.ts';
+import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
+import type { ChatMessage, Turn } from '../client/types.ts';
+import { readFallbackProbes, resetFallbackProbes } from '../client/fallback-probes.ts';
 
 function agentMsg(p: Partial<ChatMessage> & { content: string }): ChatMessage {
   const { content, ...rest } = p;

@@ -21,7 +21,7 @@
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent, ref, type Ref } from 'vue';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/auxSidebarViews.ts';
+import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 import FilePreviewHost from './FilePreviewHost.vue';
 import WorkspaceTreeHost from './WorkspaceTreeHost.vue';
 import { usePreviewTabsStore } from './previewTabs.ts';

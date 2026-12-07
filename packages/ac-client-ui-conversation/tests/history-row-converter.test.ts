@@ -10,8 +10,8 @@
 //      直播行按键控吸收（stepId 配对）在 pair 路径可用。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { historyRowToChatMessage, buildTurns, mergeHistoryPage } from 'ac-client-ui-conversation/client/feed.ts';
-import { toHistoryMessages, fetchPairHistory, fetchGroupHistory } from 'ac-client-ui-conversation/client/historyApi.ts';
+import { historyRowToChatMessage, buildTurns, mergeHistoryPage } from '../client/feed.ts';
+import { toHistoryMessages, fetchPairHistory, fetchGroupHistory } from '../client/historyApi.ts';
 
 describe('P3-3 单源等价：同一投影行三视角恒同一 ChatMessage', () => {
   it('single/direct 与 pair 视角输出逐项相等（idPrefix/fallback 仅在键缺席时生效）', () => {

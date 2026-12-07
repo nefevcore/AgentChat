@@ -8,8 +8,8 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import PluginLibraryPane from './PluginLibraryPane.vue';
 import * as pluginApi from './pluginApi.ts';
-import type { PluginCatalog, PluginLibrary, PluginPermissionsView, EventChainEntry, EventDescriptionEntry } from 'ac-client-ui-settings/client/types.ts';
-import { getEventPolicy } from 'ac-client-ui-settings/client/api.ts';
+import type { PluginCatalog, PluginLibrary, PluginPermissionsView, EventChainEntry, EventDescriptionEntry } from 'ac-client-ui-settings/client/api';
+import { getEventPolicy } from 'ac-client-ui-settings/client/api';
 import { useClientContext } from 'ac-client-runtime';
 
 const rpc = useClientContext()?.rpc ?? null;

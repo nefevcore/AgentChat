@@ -1,8 +1,8 @@
 // buildTurns final 派生透传 persistedMsgId（分支按钮门控回归——2026-09-21 分支功能）：
 // 历史/收束行的 final 必须携带服务端锚点，否则按行定位的操作（分支）永远不可见。
 import { describe, it, expect } from 'vitest';
-import { buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
-import type { ChatMessage } from 'ac-client-ui-conversation/client/types.ts';
+import { buildTurns } from '../client/feed.ts';
+import type { ChatMessage } from '../client/types.ts';
 
 const base = { role: 'agent', isStreaming: false } as const;
 

@@ -5,8 +5,8 @@
 // apiMs/apiCompletion 不丢、速率可算（与直播同源）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
-import { buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
+import { buildTurns } from '../client/feed.ts';
 
 describe('速率持久化：历史回放链路（切走再切回）', () => {
   it('toHistoryMessages：steps[] 携带 elapsedMs/usage → 展开 agent 气泡带 apiMs/apiCompletion', () => {

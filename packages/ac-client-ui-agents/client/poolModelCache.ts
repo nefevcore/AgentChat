@@ -7,9 +7,9 @@
 // 条目 models 裸 string 清单）。模型选项只列真实存在的模型（静态缺省
 // 清单不进选项——P5 口径）。
 // ============================================================
-import { fetchLlmProviders, type LlmProviderStat } from './index.ts';
+import { fetchLlmProviders, type LlmProviderStat } from './rosterApi.ts';
 import { fetchPools } from './rosterApi.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 
 /** provider 注册面 + 池发现模型缓存（Agent 快建/引导创建的模型下拉数据源） */
 export interface PoolModelCache {

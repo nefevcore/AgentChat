@@ -8,7 +8,7 @@
 // 树随会话定位后点击路径相对基准，预览读面同基准推导。
 // ============================================================
 import WorkspaceTree from './WorkspaceTree.vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 
 const ui = useUiStore();
 

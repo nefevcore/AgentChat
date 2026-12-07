@@ -16,7 +16,7 @@
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 import { VIEWER_ID } from 'ac-client-runtime';
-import type { AgentConfigViews } from 'ac-client-ui-settings/client/types.ts';
+import type { AgentConfigViews } from 'ac-client-ui-settings/client/api';
 
 type Rpc = Pick<RpcClientFace, 'call'>;
 
@@ -232,3 +232,73 @@ export async function fetchPools(
 //  visibleModelNames/fetchAgentModels → ui-llm-pool/client/poolApi.ts
 //  〔fetchPoolModels——池域词汇语义归位〕，消费方 AgentPane/ChatInput/
 //  PoolManager 已换源）
+
+// ---- 头像（preview 真实 HTTP multipart 面，浏览器直连——M27.2-2
+//      settings 件出包随件迁；原 webui api/roster.ts 门面已退役〔M28 §4.2〕） ----
+
+export function uploadAvatar(agentId: string, file: File): Promise<{ success?: boolean; version?: string; error?: string }> {
+  const form = new FormData();
+  form.append('file', file);
+  return fetch(`/api/agents/${encodeURIComponent(agentId)}/avatar`, { method: 'POST', body: form }).then(async (resp) => {
+    if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).error ?? `HTTP ${resp.status}`);
+    return resp.json() as Promise<{ success?: boolean; version?: string; error?: string }>;
+  });
+}
+
+export async function deleteAvatar(agentId: string): Promise<{ success?: boolean; deleted?: boolean; error?: string }> {
+  const resp = await fetch(`/api/agents/${encodeURIComponent(agentId)}/avatar`, { method: 'DELETE' });
+  if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).error ?? `HTTP ${resp.status}`);
+  return resp.json() as Promise<{ success?: boolean; deleted?: boolean; error?: string }>;
+}
+
+
+/** Agent 头像 URL（版本化——cr-82：v=avatarVersion〔size:mtimeMs〕恒 immutable
+ *  长缓存；无版本〔旧后端/初始装载〕退时间戳防缓存粘连）。名册合成与上传
+ *  成功后的即时同步共用单源（cr-329 并源——此前四处内联已出现旧后端回退
+ *  参数〔t= vs ?t=〕细节走散） */
+export function avatarUrl(agentId: string, version?: string): string {
+  const q = version ? `v=${encodeURIComponent(version)}` : `t=${Date.now()}`;
+  return `/api/agents/${encodeURIComponent(agentId)}/avatar?${q}`;
+}
+
+// ---- 名册写面 + Provider 注册面（M27.2-2 sidebar 面板壳随件迁；
+//      原 webui api/roster.ts 门面已退役〔M28 §4.2〕） ----
+
+/** 创建 Agent（src 形状 → preview AgentConfig 白名单）。cr-953：tags 透传
+ *  退役——授权 = 行装载；system 可选透传（cr-300 首启向导第 4 步人格字段） */
+export async function createAgent(
+  payload: { id?: string; name?: string; provider?: string; llm?: Record<string, unknown>; tools?: unknown; system?: string },
+  rpc: Pick<RpcClientFace, 'call'>,
+): Promise<{ success?: boolean; agentId?: string; error?: string }> {
+  const config: Record<string, unknown> = {};
+  if (payload.id) config.id = payload.id;
+  if (payload.name) config.name = payload.name;
+  if (payload.provider) config.provider = payload.provider;
+  const model = (payload.llm as Record<string, unknown> | undefined)?.model;
+  if (typeof model === 'string' && model) config.model = model;
+  if (payload.tools !== undefined) config.tools = payload.tools;
+  if (payload.system && payload.system.trim()) config.system = payload.system;
+  const r = await rpc.call<{ config?: { id?: string } }>('agents/create', { config });
+  return { success: true, agentId: r.config?.id ?? payload.id };
+}
+
+/** Provider 注册面快照（llm/providers：名称/模型缓存/连接锚点——
+ *  AgentList 建档下拉与 AgentPane provider 选择器数据源） */
+export interface LlmProviderStat {
+  name: string;
+  models: string[];
+  instantiated?: boolean;
+  description?: string;
+  baseUrl?: string;
+  /** 模型能力元数据（探测/手配：vision/hidden——徽章与下拉过滤消费） */
+  modelMeta?: Record<string, { vision?: boolean; hidden?: boolean }>;
+}
+
+export async function fetchLlmProviders(
+  rpc: Pick<RpcClientFace, 'call'>,
+): Promise<{ providers: string[]; stats: LlmProviderStat[] }> {
+  return rpc.call<{ providers?: string[]; stats?: LlmProviderStat[] }>('llm/providers').then((r) => ({
+    providers: r.providers ?? [],
+    stats: r.stats ?? [],
+  }));
+}

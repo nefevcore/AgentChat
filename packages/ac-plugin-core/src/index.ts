@@ -14,3 +14,4 @@ export * from './fsx.ts';
 export * from './audit.ts';
 export * from './reserved.ts';
 export * from './load-health.ts';
+export * from './build.ts';

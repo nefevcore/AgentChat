@@ -10,10 +10,10 @@
 // ============================================================
 import { computed, inject } from 'vue';
 import { Avatar, Icon, FeedbackNotice, Tooltip } from '@agentchat/webui-kit';
-import SlotOutlet from 'ac-client-ui-renderer/client/SlotOutlet.vue';
+import { SlotOutlet } from 'ac-client-ui-renderer/client/api';
 import { useChatStore } from '../chatStore.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useFeedStore } from '../feedStore.ts';
 import type { HeaderWidgetOwnerData } from '../useConversationIdentity.ts';
 

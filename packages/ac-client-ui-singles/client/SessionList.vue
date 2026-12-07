@@ -17,23 +17,23 @@
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, onUnmounted } from 'vue';
 
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useClientContext } from 'ac-client-runtime';
-import { useFeedStore } from 'ac-client-ui-conversation/client/feedStore.ts';
-import { useChatStore } from 'ac-client-ui-conversation/client/chatStore.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useThemeStore } from 'ac-client-ui-theme/client/themeStore.ts';
+import { useFeedStore } from 'ac-client-ui-conversation/client/api';
+import { useChatStore } from 'ac-client-ui-conversation/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useThemeStore } from 'ac-client-ui-theme/client/api';
 import { StarAvatar, Modal, Icon, PullToRefresh, BusyRing, Tooltip, toastError } from '@agentchat/webui-kit';
 import { starColor } from '@agentchat/webui-kit';
-import { singleDialog } from 'ac-client-ui-conversation/client/feed.ts';
-import { traceSwitch } from 'ac-client-ui-conversation/client/switchTrace.ts';
-import { loadComposePrefs } from 'ac-client-ui-conversation/client/composePrefs.ts';
+import { singleDialog } from 'ac-client-ui-conversation/client/api';
+import { traceSwitch } from 'ac-client-ui-conversation/client/api';
+import { loadComposePrefs } from 'ac-client-ui-conversation/client/api';
 import { loadCollapsed, saveCollapsed } from './sessionTreePrefs.ts';
 import { bucketByTime, bucketLimitOf, growBucket, resetGroupReveal, toggleBucketHead, BUCKET_PAGE_SIZE, type RevealMap, type TimeBucket } from './sessionTimeBuckets.ts';
 import { formatRelativeTime } from '@agentchat/webui-kit';
-import EntryPickerModal from 'ac-client-ui-workspace/client/EntryPickerModal.vue';
-import { pickFolder, openLocalDir } from 'ac-client-ui-workspace/client/fileApi.ts';
-import { baseNameOf } from 'ac-client-ui-workspace/client/filePreviewContent.ts';
+import { EntryPickerModal } from 'ac-client-ui-workspace/client/api';
+import { pickFolder, openLocalDir } from 'ac-client-ui-workspace/client/api';
+import { baseNameOf } from 'ac-client-ui-workspace/client/api';
 import type { Workspace } from 'ac-client-ui-workspace/client';
 
 

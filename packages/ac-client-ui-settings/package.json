@@ -8,7 +8,7 @@
     ".": "./src/index.ts",
     "./src/*": "./src/*",
     "./client": "./client/index.ts",
-    "./client/*": "./client/*"
+    "./client/api": "./client/api.ts"
   },
   "scripts": {
     "test": "node ../../scripts/run-tests.mjs ."
@@ -22,7 +22,12 @@
     }
   },
   "ac": {
-    "configDomains": ["llm", "settings", "ui", "session"],
+    "configDomains": [
+      "llm",
+      "settings",
+      "ui",
+      "session"
+    ],
     "faces": {
       "web": {
         "entry": "./client/dist/index.js",

@@ -13,13 +13,13 @@
 // 回写——调用方并入池落盘）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
-import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/types.ts';
+import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
 import { Button, Input, Icon, Select } from '@agentchat/webui-kit';
-import SettingField from 'ac-client-ui-settings/client/components/SettingField.vue';
-import ConfirmDialog from 'ac-client-ui-settings/client/components/ConfirmDialog.vue';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { SettingField } from 'ac-client-ui-settings/client/api';
+import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 import { fetchPoolModels, probeLlmModels, probeLlmVision, poolModelEntries, providerIconOf, providerIconColor, fetchPoolReferences, type PoolModelMeta } from './poolApi.ts';
-import { LLM_PROVIDER_TEMPLATES } from 'ac-client-ui-settings/client/api.ts';
+import { LLM_PROVIDER_TEMPLATES } from 'ac-client-ui-settings/client/api';
 
 const props = defineProps<{
   /** 池数据快照（守门/条目引用判读） */

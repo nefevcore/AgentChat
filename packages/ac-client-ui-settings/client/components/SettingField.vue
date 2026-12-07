@@ -7,7 +7,7 @@
 // ============================================================
 import { computed, ref } from 'vue';
 import type { FieldMeta } from '../types.ts';
-import * as api from '../api.ts';
+import * as api from '../settingsApi.ts';
 import { parseNum, formatRatio } from '../schema.ts';
 import { Checkbox, Input, PasswordInput, Select, Slider } from '@agentchat/webui-kit';
 

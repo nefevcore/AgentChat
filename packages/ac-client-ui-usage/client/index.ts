@@ -14,8 +14,8 @@
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/auxSidebarViews.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 
 // 用量面板宿主（异步：node 环境消费本模块不求值 .vue 视图链）
 const TokenUsageHostAsync = defineAsyncComponent(() => import('./TokenUsageHost.vue'));

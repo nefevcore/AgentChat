@@ -8,7 +8,7 @@
 // ============================================================
 import { ref } from 'vue';
 import { toastBusy, toastOk, toastError } from '@agentchat/webui-kit';
-import { backupNow, fetchVersion, simulateUpdateChannel } from 'ac-client-ui-system/client/systemApi.ts';
+import { backupNow, fetchVersion, simulateUpdateChannel } from 'ac-client-ui-system/client/api';
 
 type Rpc = { call<T>(m: string, p?: Record<string, unknown>): Promise<T> };
 

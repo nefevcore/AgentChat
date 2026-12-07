@@ -8,8 +8,8 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { ref } from 'vue';
-import { createChatCore } from 'ac-client-ui-conversation/client/chat-core.ts';
-import type { FeedView } from 'ac-client-ui-conversation/client/feed-core.ts';
+import { createChatCore } from '../client/chat-core.ts';
+import type { FeedView } from '../client/feed-core.ts';
 
 function mockFeed(opts: { activeDialogId: string | null; dialogs?: Record<string, { streaming: boolean }>; turnInProgress?: boolean }) {
   return {

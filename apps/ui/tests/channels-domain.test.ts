@@ -16,7 +16,6 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkUiManifest, readChannelManifest } from 'ac-webui-core';
 import { HOST_MODULE_SPECS } from '../scripts/host-module-table.ts';
-import { sharedModules } from '../client/shared-modules.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiRoot = join(here, '..');
@@ -61,9 +60,8 @@ describe('8.5c / cr-920 · 31 通道包（真身包直构）', () => {
     }
   });
 
-  it('client 源跨包说明符：宿主表覆盖（外部化）或包依赖已声明（可打包）', () => {
-    const covered = new Set([...Object.keys(sharedModules()), 'vue', 'pinia', '@agentchat/cordis', 'ac-client-runtime', 'ac-client-slots', '@agentchat/webui-kit']);
-    const hostKeys = new Set([...covered, ...HOST_MODULE_SPECS]);
+  it('client 源跨包说明符：只许 <pkg>/client/api（或骨架包级词）——深路径即红', () => {
+    const hostKeys = new Set(HOST_MODULE_SPECS);
     const drift: string[] = [];
     for (const name of webPackages) {
       const deps = new Set(Object.keys(JSON.parse(readFileSync(join(pkgRoot, PKG_PREFIX + name, 'package.json'), 'utf-8')).dependencies ?? {}));
@@ -87,7 +85,9 @@ describe('8.5c / cr-920 · 31 通道包（真身包直构）', () => {
             for (const m of text.matchAll(/(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g)) specs.add(m[1]);
             for (const spec of specs) {
               if (spec.startsWith('.') || spec.startsWith('#')) continue;
-              if (!hostKeys.has(spec) && !depCovered(spec)) drift.push(name + ' → ' + spec);
+              if (depCovered(spec)) continue; // 包自引（含 tests 相对路径不在此面）
+              if (hostKeys.has(spec)) continue; // <pkg>/client/api 或骨架包级词
+              drift.push(name + ' → ' + spec + '（跨包只许 /client/api——webui-channel-split §3）');
             }
           }
         }

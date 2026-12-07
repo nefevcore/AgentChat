@@ -5,7 +5,7 @@
 // FileEditsPanel——feed 驱动自动重算）
 // ============================================================
 import { watch } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import FileEditsPanel from './FileEditsPanel.vue';
 
 const ui = useUiStore();

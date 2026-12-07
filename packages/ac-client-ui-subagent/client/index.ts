@@ -14,7 +14,7 @@
 // ============================================================
 import { clientPlugin, clientRuntime, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent, watch } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { SubagentBoardService } from './board.ts';
 
 // 卡片组件（异步：node 环境消费本模块不求值 .vue 视图链）

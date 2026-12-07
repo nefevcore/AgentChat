@@ -9,8 +9,8 @@
 //   不会覆盖 B（每个 pane 独立 seq 域，互不干扰）。
 // ============================================================
 import { ref, computed, watch, getCurrentInstance } from 'vue';
-import { useMarkdown } from 'ac-client-ui-renderer/client/useMarkdown.ts';
-import { hljs, ensureHljsLanguage, hljsLanguageVersion } from 'ac-client-ui-renderer/client/hljs-languages.ts';
+import { useMarkdown } from 'ac-client-ui-renderer/client/api';
+import { hljs, ensureHljsLanguage, hljsLanguageVersion } from 'ac-client-ui-renderer/client/api';
 import { fetchWorkspaceFile, type ReadContext } from './workspaceFile.ts';
 import { preparePreviewHtml, rewriteHtmlRefs, dirOf, markdownPreviewDoc } from './htmlPreviewRefs.ts';
 

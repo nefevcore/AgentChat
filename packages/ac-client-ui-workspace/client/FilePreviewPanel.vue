@@ -10,7 +10,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Button, DocTabs, IconAction } from '@agentchat/webui-kit';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { usePreviewTabsStore } from './previewTabs.ts';
 import type { PreviewViewMode } from './filePreviewContent.ts';
 import FilePreviewTabPane from './FilePreviewTabPane.vue';

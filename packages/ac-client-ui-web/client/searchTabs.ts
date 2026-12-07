@@ -15,7 +15,7 @@
 // ============================================================
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 
 /** 搜索结果单项（快照形状——web_search 输出 results 元素子集） */
 export interface SearchHit {

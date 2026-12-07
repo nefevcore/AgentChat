@@ -31,10 +31,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { IconAction, Icon, Select, Tooltip, toastError } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { countLineChanges } from 'ac-edit-core/src/diff.ts';
-import { openLocalFile, openWith } from 'ac-client-ui-workspace/client/fileApi.ts';
-import { useOpenWithMenu, optionsFor, effectiveMainChoice } from 'ac-client-ui-workspace/client/openWithMenu.ts';
-import OpenWithButton from 'ac-client-ui-workspace/client/OpenWithButton.vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { openLocalFile, openWith } from 'ac-client-ui-workspace/client/api';
+import { useOpenWithMenu, optionsFor, effectiveMainChoice } from 'ac-client-ui-workspace/client/api';
+import { OpenWithButton } from 'ac-client-ui-workspace/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { parseDialogId } from './feed.ts';
 import { useFeedStore } from './feedStore.ts';
 import {

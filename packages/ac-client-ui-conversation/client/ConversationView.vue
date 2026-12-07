@@ -32,9 +32,9 @@ import { ref, computed, inject, watch, onMounted, onBeforeUnmount, type Ref } fr
 import type { Turn } from './types.ts';
 import { VIEWER_ID } from './viewer.ts';
 import { useChatStore } from './chatStore.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useClientContext } from 'ac-client-runtime';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { bucketKey } from './feed.ts';
 import { useQueueSeat } from './useQueuedMessages.ts';
 import TranscriptList from './TranscriptList.vue';

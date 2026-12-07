@@ -8,7 +8,7 @@
 // keepAlive 语义：选区让位不卸载（图表/筛选状态保留），由
 // AuxSidebarHost 的 keepAlive 旗标管；本宿主只做宽度绑线。
 // ============================================================
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import TokenUsage from './TokenUsage.vue';
 
 const ui = useUiStore();

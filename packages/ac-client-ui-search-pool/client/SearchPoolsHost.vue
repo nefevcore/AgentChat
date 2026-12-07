@@ -8,9 +8,9 @@
 // ============================================================
 import { onMounted } from 'vue';
 import SearchPoolManager from './SearchPoolManager.vue';
-import { useSettings } from 'ac-client-ui-settings/client/useSettings.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
-import { applySearchPoolDefault } from 'ac-client-ui-settings/client/schema.ts';
+import { useSettings } from 'ac-client-ui-settings/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
+import { applySearchPoolDefault } from 'ac-client-ui-settings/client/api';
 import { toastError } from '@agentchat/webui-kit';
 import { saveSearchPoolDomain } from './searchPoolApi.ts';
 

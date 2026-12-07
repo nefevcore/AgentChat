@@ -4,7 +4,7 @@
 //（宽度绑线 + 通用意图消费〔panel='timers' 帧〕；聚合内容住 TimersPanel）
 // ============================================================
 import { watch } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import TimersPanel from './TimersPanel.vue';
 
 const ui = useUiStore();

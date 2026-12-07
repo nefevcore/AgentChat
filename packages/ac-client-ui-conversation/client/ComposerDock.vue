@@ -7,7 +7,7 @@
   agentId/conversationId，D16-③）。零包裹纪律（D23-A）：无容器 div，
   dock 卡纵向节奏（6px 底距）由各卡自带。 -->
 <script setup lang="ts">
-import SlotOutlet from 'ac-client-ui-renderer/client/SlotOutlet.vue';
+import { SlotOutlet } from 'ac-client-ui-renderer/client/api';
 
 const props = defineProps<{
   /** 桶归属 Agent（直答 = 激活 Agent；独立会话 = 会话登记 Agent） */

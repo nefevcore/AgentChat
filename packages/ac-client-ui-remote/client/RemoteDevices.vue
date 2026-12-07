@@ -5,7 +5,7 @@
 <!-- ============================================================ -->
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue';
-import { defaultRpc as rpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { defaultRpc as rpc } from 'ac-client-ui-settings/client/api';
 import { Button, Input, StatusDot } from '@agentchat/webui-kit';
 import PairingQr from './PairingQr.vue';
 

@@ -12,10 +12,10 @@ import { ref } from 'vue';
 let SingleBoardService: typeof import('../client/index.ts').SingleBoardService;
 let PENDING_SINGLE_ID: typeof import('../client/index.ts').PENDING_SINGLE_ID;
 let loadPending: typeof import('../client/index.ts').loadPending;
-let parkDraft: typeof import('ac-client-ui-conversation/client/draftParking.ts').parkDraft;
-let takeDraft: typeof import('ac-client-ui-conversation/client/draftParking.ts').takeDraft;
-let restoreDrafts: typeof import('ac-client-ui-conversation/client/draftParking.ts').restoreDrafts;
-let clearParked: typeof import('ac-client-ui-conversation/client/draftParking.ts').__clearParkedForTest;
+let parkDraft: typeof import('ac-client-ui-conversation/client/api').parkDraft;
+let takeDraft: typeof import('ac-client-ui-conversation/client/api').takeDraft;
+let restoreDrafts: typeof import('ac-client-ui-conversation/client/api').restoreDrafts;
+let clearParked: typeof import('ac-client-ui-conversation/client/api').__clearParkedForTest;
 
 class MemoryStorage {
   private map = new Map<string, string>();
@@ -61,7 +61,7 @@ beforeAll(async () => {
   SingleBoardService = idx.SingleBoardService;
   PENDING_SINGLE_ID = idx.PENDING_SINGLE_ID;
   loadPending = idx.loadPending;
-  const dp = await import('ac-client-ui-conversation/client/draftParking.ts');
+  const dp = await import('ac-client-ui-conversation/client/api');
   parkDraft = dp.parkDraft;
   takeDraft = dp.takeDraft;
   restoreDrafts = dp.restoreDrafts;

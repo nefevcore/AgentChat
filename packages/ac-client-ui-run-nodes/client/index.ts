@@ -9,8 +9,8 @@
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/auxSidebarViews.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 
 const RunNodesPanelHostAsync = defineAsyncComponent(() => import('./RunNodesPanelHost.vue'));
 

@@ -9,12 +9,12 @@
 //（壳刷新模型状态 + 本步 ✓）。
 // ============================================================
 import { onMounted, ref } from 'vue';
-import type { PoolEntry } from 'ac-client-ui-settings/client/types.ts';
+import type { PoolEntry } from 'ac-client-ui-settings/client/api';
 import { FeedbackNotice } from '@agentchat/webui-kit';
-import { getPools } from 'ac-client-ui-settings/client/api.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
-import { saveLlmPoolDomain } from 'ac-client-ui-llm-pool/client/poolApi.ts';
-import PoolEntryForm from 'ac-client-ui-llm-pool/client/PoolEntryForm.vue';
+import { getPools } from 'ac-client-ui-settings/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
+import { saveLlmPoolDomain } from 'ac-client-ui-llm-pool/client/api';
+import { PoolEntryForm } from 'ac-client-ui-llm-pool/client/api';
 
 const emit = defineEmits<{ (e: 'llm-saved'): void }>();
 

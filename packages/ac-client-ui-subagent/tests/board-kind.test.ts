@@ -7,7 +7,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { fetchSubagents } from '../client/board.ts';
-import { subagentMeta } from 'ac-client-ui-jobs/client/index.ts';
+import { subagentMeta } from 'ac-client-ui-jobs/client/api';
 
 const rpcOf = (subs: Array<Record<string, unknown>>) => ({
   call: async <T,>() => ({ subs }) as unknown as T,

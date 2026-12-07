@@ -9,7 +9,7 @@
 -->
 <script setup lang="ts">
 import { watch } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { usePreviewTabsStore } from './previewTabs.ts';
 
 const ui = useUiStore();

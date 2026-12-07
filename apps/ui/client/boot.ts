@@ -1,42 +1,13 @@
 // ============================================================
 // boot.ts —— 骨架面共享件（cr-933 收窄：旧 bootUiClient 装载序列随
-// webui-v3 cutover 退役〔cr-932/933〕；本文件只保留 boot-v3 与对账锁
-// 消费的骨架件：skeletonPlugins / skeletonModuleHost / loadChannelCss）
+// webui-v3 cutover 退役〔cr-932/933〕；cr-1642 再收窄：skeletonModuleHost
+// 退役——种子面单源 = client/seeds-v3.ts，对账锁改锁生成器）。
+// 本文件只剩 boot-v3 消费的骨架件：skeletonPlugins / loadChannelCss。
 // ============================================================
 import type { ClientPluginObject } from 'ac-client-runtime';
 import { themeClientPlugin } from 'ac-client-ui-theme/client';
 import { rendererClientPlugin } from 'ac-client-ui-renderer/client';
 import { layoutClientPlugin } from 'ac-client-ui-layout/client';
-import * as vue from 'vue';
-import * as pinia from 'pinia';
-import * as cordis from '@agentchat/cordis';
-import * as clientRuntime from 'ac-client-runtime';
-import * as clientSlots from 'ac-client-slots';
-// 骨架包本体 + webui-kit（toast 全局栈等模块级单例——多 bundle 各持副本即各弹各的）
-import * as clientUiTheme from 'ac-client-ui-theme/client';
-import * as clientUiRenderer from 'ac-client-ui-renderer/client';
-import * as clientUiLayout from 'ac-client-ui-layout/client';
-import * as webuiKit from '@agentchat/webui-kit';
-import { sharedModules } from './shared-modules.ts';
-
-/** 共享基座模块注册表（种子词→壳活实例；宿主模块表对账锁的面——
- * v3 装载面单源 = client/seeds-v3.ts，本表仅锁「构建面 ≡ 骨架收集面」） */
-export type ModuleHost = Record<string, unknown>;
-
-export function skeletonModuleHost(): ModuleHost {
-  return {
-    vue,
-    pinia,
-    '@agentchat/cordis': cordis,
-    'ac-client-runtime': clientRuntime,
-    'ac-client-slots': clientSlots,
-    '@agentchat/webui-kit': webuiKit,
-    'ac-client-ui-theme/client': clientUiTheme,
-    'ac-client-ui-renderer/client': clientUiRenderer,
-    'ac-client-ui-layout/client': clientUiLayout,
-    ...sharedModules(),
-  };
-}
 
 /** 已注入的通道样式表（href 去重——wire 重载不重复挂） */
 const channelCssLoaded = new Set<string>();

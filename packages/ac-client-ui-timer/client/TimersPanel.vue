@@ -14,7 +14,7 @@
 import { computed, ref, watch } from 'vue';
 import { Button, Icon } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { getAgentTimers, saveAgentTimers, type TimerEntry } from './timerApi.ts';
 import TimerPane from './TimerPane.vue';
 import GlobalTimerHost from './GlobalTimerHost.vue';

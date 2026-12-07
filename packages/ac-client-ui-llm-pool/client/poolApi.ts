@@ -14,7 +14,7 @@
 //（全局配置域 + 通用 kit）；此处收【写/探测/发现】面。
 // ============================================================
 
-import { callGuarded } from 'ac-client-ui-settings/client/api.ts';
+import { callGuarded } from 'ac-client-ui-settings/client/api';
 
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 

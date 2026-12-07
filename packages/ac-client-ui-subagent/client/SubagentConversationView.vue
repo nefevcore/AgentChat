@@ -18,19 +18,19 @@ import { computed, inject, ref, watch, nextTick } from 'vue';
 import { Icon, StarAvatar, BusyRing, FeedbackNotice, Tooltip } from '@agentchat/webui-kit';
 import { starColor } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useThemeStore } from 'ac-client-ui-theme/client/themeStore.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useThemeStore } from 'ac-client-ui-theme/client/api';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import {
   toHistoryMessages,
   type PSessionRecord,
-} from 'ac-client-ui-conversation/client/historyApi.ts';
-import { historyRowToChatMessage, buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
-import { useTurnDisplayItems } from 'ac-client-ui-conversation/client/useTurnDisplayItems.ts';
-import TranscriptList from 'ac-client-ui-conversation/client/TranscriptList.vue';
+} from 'ac-client-ui-conversation/client/api';
+import { historyRowToChatMessage, buildTurns } from 'ac-client-ui-conversation/client/api';
+import { useTurnDisplayItems } from 'ac-client-ui-conversation/client/api';
+import { TranscriptList } from 'ac-client-ui-conversation/client/api';
 import { subStatusLabel } from 'ac-client-ui-jobs/client';
-import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
-import type { Turn } from 'ac-client-ui-conversation/client/types.ts';
+import { VIEWER_ID } from 'ac-client-ui-conversation/client/api';
+import type { Turn } from 'ac-client-ui-conversation/client/api';
 
 const props = defineProps<{
   subId: string;

@@ -5,7 +5,7 @@
 // 覆盖纯函数面（透传不丢）；帧驱动写入面由 after-step 处理逻辑保障。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
+import { buildTurns } from '../client/feed.ts';
 
 describe('链栏耗时校准：消息 → turn.steps[].assistant 透传', () => {
   it('runCalibMs/runCalibAt 在场 → 透传到 assistant（chainLabel 数据源）', () => {

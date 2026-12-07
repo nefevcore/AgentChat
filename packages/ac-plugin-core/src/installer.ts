@@ -21,6 +21,7 @@ import { findReservedConflict, reservedConflictError } from './reserved.ts';
 import { grantPermissions, missingPermissions, type PluginManifest, type PluginPermission, type PluginSource } from './manifest.ts';
 import { readPluginPackage, evaluateEngines, type PluginPackage } from './pkg.ts';
 import { readInstalledDoc, writeInstalledDoc, type InstalledEntry } from './installed.ts';
+import { buildWebFace } from './build.ts';
 import {
   effectiveStateOf, needsReinstallOf,
   type InstallResultAxis, type EffectiveStateAxis, type LiveProcess, type ProcKind,
@@ -169,8 +170,22 @@ export async function installPackage(input: {
     };
   }
   const pkg = admission.pkg;
-    try {
-      // 事务：stage（hash 定格）→ approve（补偿链 + registry 落账）
+  // cr-1642：web 面先构建再 stage（产物随 hash 定格进事务——stage 后再建 =
+  // 清单与指纹脱节）。无 web 声明直通；构建器不可达/失败 = failed 回执
+  const web = await buildWebFace(input.sourceDir);
+  if (!web.ok) {
+    return {
+      name: pkg.name,
+      version: pkg.version,
+      result: 'failed' as const,
+      scope: 'webui' as const,
+      effective: 'live' as const,
+      reasons: web.reasons,
+      form: pkg.form,
+    };
+  }
+  try {
+    // 事务：stage（hash 定格）→ approve（补偿链 + registry 落账）
       const staged = await stagePlugin(input.root, input.sourceDir, input.owner, input.source, {
         uiIsolatedDefault: true,
       });

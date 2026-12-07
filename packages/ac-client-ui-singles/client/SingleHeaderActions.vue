@@ -10,7 +10,7 @@
 import { computed, ref, toRef } from 'vue';
 import { ConfirmBody, Icon, Modal, useAnchoredMenu } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { SingleSession } from './index.ts';
 
 const props = defineProps<{

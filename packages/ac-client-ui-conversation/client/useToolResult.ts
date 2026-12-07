@@ -4,7 +4,7 @@
 // ============================================================
 
 import { computed, type Ref } from 'vue';
-import { resolveToolResultView } from 'ac-client-ui-tool/client/toolResultViews.ts';
+import { resolveToolResultView } from 'ac-client-ui-tool/client/api';
 
 interface ToolResultData {
   status: 'success' | 'error' | 'warning' | 'info' | 'blocked' | 'launched';

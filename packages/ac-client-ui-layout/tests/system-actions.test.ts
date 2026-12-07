@@ -21,7 +21,7 @@ vi.mock('@agentchat/webui-kit', () => ({
   toastError: mocks.toastError,
 }));
 // systemApi mock（RPC 边界外置——只测执行器编排）
-vi.mock('ac-client-ui-system/client/systemApi.ts', () => ({
+vi.mock('ac-client-ui-system/client/api', () => ({
   backupNow: mocks.backupNow,
   fetchVersion: mocks.fetchVersion,
   simulateUpdateChannel: mocks.simulateUpdateChannel,

@@ -10,8 +10,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { reactive } from 'vue';
 import { RosterCore } from 'ac-client-ui-agents/client';
-import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
-import { bucketKey } from 'ac-client-ui-conversation/client/feed.ts';
+import { VIEWER_ID } from '../client/viewer.ts';
+import { bucketKey } from '../client/feed.ts';
 
 let feedCore: typeof import('../client/feed-core.ts');
 let chatCore: typeof import('../client/chat-core.ts');

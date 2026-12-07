@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount, onUnmounted } from 'vue';
 import { useChatStore } from './chatStore.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useClientContext } from 'ac-client-runtime';
 import { useFeedStore, offlineRpc } from './feedStore.ts';
-import { fetchPools } from 'ac-client-ui-agents/client/rosterApi.ts';
+import { fetchPools } from 'ac-client-ui-agents/client/api';
 // 池模型归一化经 ui-llm-pool（2026-09-11 语义归位：池域词汇——模型菜单
 // 消费；base→domain 契约词汇边，白名单显式裁决）
-import { poolModelEntries, providerIconOf, providerIconColor } from 'ac-client-ui-llm-pool/client/poolApi.ts';
+import { poolModelEntries, providerIconOf, providerIconColor } from 'ac-client-ui-llm-pool/client/api';
 import { VIEWER_ID } from './viewer.ts';
 import type { FileAttachment } from './types.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
@@ -23,9 +23,9 @@ import { chatPresence } from './chatOps.ts';
 import { parkDraft, takeDraft } from './draftParking.ts';
 import { ensurePasteName } from './clipboardFile.ts';
 import { isImageRef, filePreviewUrl, contentHash12, maybeCompressImage } from './media.ts';
-import { fetchSkills, type SkillsResult } from 'ac-client-ui-skill/client/skillsApi.ts';
+import { fetchSkills, type SkillsResult } from 'ac-client-ui-skill/client/api';
 import { detectMention, replaceMentionToken, mentionMatches, formatFileMention, buildSessionMentionCandidates, type MentionTrigger } from './mention.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { loadComposePrefs, saveComposePrefs, type ComposeEffort } from './composePrefs.ts';
 
 import InputMention, { type MentionItem, type MentionGroup } from './InputMention.vue';

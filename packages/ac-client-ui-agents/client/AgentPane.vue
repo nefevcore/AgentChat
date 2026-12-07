@@ -8,21 +8,22 @@
 // 展示读 effective（后端解析），编辑写 raw（差异）
 // ============================================================
 import { ref, computed, watch } from 'vue';
-import type { FieldMeta, AssemblyData, AssemblyPatch } from 'ac-client-ui-settings/client/types.ts';
+import type { FieldMeta, AssemblyData, AssemblyPatch } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
 import { assemblyOf, type AgentBrief } from './useAgentSettings.ts';
-import { toFields, filterFields } from 'ac-client-ui-settings/client/schema.ts';
+import { toFields, filterFields } from 'ac-client-ui-settings/client/api';
 import { Button, Checkbox, FieldRow, Icon, IconAction, Input, Select, StatusDot, Tabs, Textarea } from '@agentchat/webui-kit';
-import SettingField from 'ac-client-ui-settings/client/components/SettingField.vue';
-import TimerPane from 'ac-client-ui-timer/client/TimerPane.vue';
-import ExtToolsPane from 'ac-client-ui-plugin-registry/client/ExtToolsPane.vue';
+import { SettingField } from 'ac-client-ui-settings/client/api';
+import { TimerPane } from 'ac-client-ui-timer/client/api';
+import { ExtToolsPane } from 'ac-client-ui-plugin-registry/client/api';
 // 数据面直连（M29 P1-3b：dataFaces 再导出层随迁除役——本包函数 + rpc seam）；
 // 模型发现/池模型归一化经 ui-llm-pool（2026-09-11 语义归位：池域词汇，
 // Agent 面消费 = domain→domain 契约词汇边，白名单显式裁决）
-import { fetchPoolModels, poolModelEntries, modelOnProviderSwitch, poolDefaultModel } from 'ac-client-ui-llm-pool/client/poolApi.ts';
-import { uploadAvatar, deleteAvatar, fetchLlmProviders, avatarUrl, type LlmProviderStat } from './index.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
-import { sortedAgentSettingsTabs, resolveTabProps } from 'ac-client-ui-settings/client/extensionTabs.ts';
+import { fetchPoolModels, poolModelEntries, modelOnProviderSwitch, poolDefaultModel } from 'ac-client-ui-llm-pool/client/api';
+import { fetchLlmProviders, type LlmProviderStat } from './rosterApi.ts';
+import { uploadAvatar, deleteAvatar, avatarUrl } from './rosterApi.ts';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
+import { sortedAgentSettingsTabs, resolveTabProps } from 'ac-client-ui-settings/client/api';
 
 const props = defineProps<{
   agentId: string;

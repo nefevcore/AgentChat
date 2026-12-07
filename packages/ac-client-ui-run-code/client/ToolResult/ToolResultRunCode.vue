@@ -12,11 +12,11 @@
 //             programHash, value?, error? }（trace 数据面保留——协议形状
 //             镜像，卡内不再逐条渲染）
 import { computed, ref } from 'vue';
-import { useMarkdown } from 'ac-client-ui-renderer/client/useMarkdown.ts';
-import ScrollableViewport from 'ac-client-ui-renderer/client/ScrollableViewport.vue';
+import { useMarkdown } from 'ac-client-ui-renderer/client/api';
+import { ScrollableViewport } from 'ac-client-ui-renderer/client/api';
 import { Icon } from '@agentchat/webui-kit';
-import { fenceOf } from 'ac-client-ui-renderer/client/codeFence.ts';
-import CodeCard from 'ac-client-ui-renderer/client/CodeCard.vue';
+import { fenceOf } from 'ac-client-ui-renderer/client/api';
+import { CodeCard } from 'ac-client-ui-renderer/client/api';
 
 const props = defineProps<{ data: Record<string, unknown>; loading?: boolean; errorText?: string }>();
 

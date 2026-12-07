@@ -44,8 +44,8 @@ const FileEditsPanelHostAsync = defineAsyncComponent(() => import('./FileEditsPa
 // ------------------------------------------------------------
 
 import { SLOT_KEY, type MessageViewDef } from './messageViews.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/auxSidebarViews.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 
 /** 内置 final 消息视图出厂清单（user/assistant——内置 id 无 renderer，
  * 走 TurnDisplayItem 内建分支；与 webui messageViews 旧 BUILTIN 同源） */

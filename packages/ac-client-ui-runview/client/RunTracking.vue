@@ -18,15 +18,15 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { Avatar, Icon, Segmented } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useChatStore } from 'ac-client-ui-conversation/client/chatStore.ts';
-import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useChatStore } from 'ac-client-ui-conversation/client/api';
+import { VIEWER_ID } from 'ac-client-ui-conversation/client/api';
 import type {
   RunsSnapshot, RunsMember, RunsPairSession, WindowCounts,
 } from './index.ts';
 import { formatFileSize, formatRelativeTime } from '@agentchat/webui-kit';
-import { traceSwitch } from 'ac-client-ui-conversation/client/switchTrace.ts';
+import { traceSwitch } from 'ac-client-ui-conversation/client/api';
 
 const roster = useRosterCore();
 const groupSvc = useClientContext()?.groups; // deselectGroup（进 1v1 前清群选中）

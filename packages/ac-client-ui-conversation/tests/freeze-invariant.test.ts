@@ -11,8 +11,8 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { ref, reactive } from 'vue';
-import { freezeMsg, buildTurns, closeAllStreaming, closeRunningToolCalls } from 'ac-client-ui-conversation/client/feed.ts';
-import type { ChatMessage } from 'ac-client-ui-conversation/client/types.ts';
+import { freezeMsg, buildTurns, closeAllStreaming, closeRunningToolCalls } from '../client/feed.ts';
+import type { ChatMessage } from '../client/types.ts';
 
 const liveMsg = (id: string, withTools = true): ChatMessage => ({
   id, role: 'agent', content: '直播正文', timestamp: 1000, agent_id: 'a',

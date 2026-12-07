@@ -18,7 +18,7 @@
 // ============================================================
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Button, Checkbox, DatePicker, Select, Tabs, Tooltip } from '@agentchat/webui-kit';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { fetchUsageTokens, type UsageRangeParams, type UsageSummary } from './usageApi.ts';
 import { formatNumber, formatPct, paletteColor } from './usageChart.ts';
 import AgentChord from './AgentChord.vue';

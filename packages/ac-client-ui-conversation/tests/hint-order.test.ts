@@ -6,7 +6,7 @@
 // hint 排在正确步位（此前铸造时刻晚于全部步 ts → hint 排到终稿后）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
 
 const STEP1_TS = 1789835279246;
 const INJECT_TS = 1789835280000; // 步1 后、步2 前

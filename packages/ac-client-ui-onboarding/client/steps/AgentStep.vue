@@ -14,9 +14,9 @@
 // ============================================================
 import { computed, onMounted, ref } from 'vue';
 import { Button, FeedbackNotice, Input, Select, Textarea } from '@agentchat/webui-kit';
-import { loadPoolModelCache } from 'ac-client-ui-agents/client/poolModelCache.ts';
-import { createAgent } from 'ac-client-ui-agents/client/index.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { loadPoolModelCache } from 'ac-client-ui-agents/client/api';
+import { createAgent } from 'ac-client-ui-agents/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 const emit = defineEmits<{ (e: 'agent-created'): void }>();
 
 // ── 表单状态 ──（cr-953：能力标签选择退役——授权 = 行装载，Agent 装配走预设模板 rows）

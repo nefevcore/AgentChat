@@ -7,8 +7,8 @@
 // 挂到该 run 时间线上所属位置（其后第一个 agent 轮头）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
-import { readFallbackProbes, resetFallbackProbes } from 'ac-client-ui-conversation/client/fallback-probes.ts';
+import { buildTurns } from '../client/feed.ts';
+import { readFallbackProbes, resetFallbackProbes } from '../client/fallback-probes.ts';
 
 /** 注入 event 行（帧行 run 键同形——cr-1285） */
 const liveInj = (id: string, ts: number, runId: string) => ({

@@ -2,8 +2,8 @@
 // 每步 message_id = 收束行真实 id（服务端锚——fork/truncate 命中），sid 承担
 // 渲染 key 唯一；mergeHistoryPage 双键去重不吞同锚步行。
 import { describe, it, expect } from 'vitest';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
-import { mergeHistoryPage } from 'ac-client-ui-conversation/client/feed.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
+import { mergeHistoryPage } from '../client/feed.ts';
 
 describe('多步轮步行锚点与去重', () => {
   it('步行 message_id = 收束行 id；sid 唯一；tool 行不受影响', () => {

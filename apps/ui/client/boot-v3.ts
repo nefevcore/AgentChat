@@ -6,7 +6,8 @@
 //      ClientModuleSystem（lazy CJS 模块表 + 种子词表）逐行物化 →
 //      default export 插件对象 ctx.plugin → 席位渲染。
 //      importmap / __ac_channel_modules__ / shared-modules 收集 / 
-//      installChannelImportmap 全部退役（裁决二）——种子词即解析面。
+//      installChannelImportmap 全部退役（裁决二）——种子词即解析面；
+//      cr-1642：跨行引用一律经 <pkg>/client/api 种子，__deep 深导出面退役。
 //   更新 = WS wire/graph·wire/rebuilt 帧（rpc-wire 同通道）→ 重拉全量
 //      wire + 失效 memo 重物化（断连重拉语义，切片①后续接线）。
 // 骨架 3 件仍 in-bundle 直载（协议持有者）；isolated 行走 isolated-host-v3
@@ -66,17 +67,11 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
   const wire = await fetchWire();
   traceSwitch('boot-wire', `wire 拉取 ${Date.now() - tWire}ms（${wire.rows.length} 行）`);
   const rowsById = new Map<string, WireRow>(wire.rows.map((r) => [r.id, r]));
-  // 深路径归一（<pkg>/client... → <pkg> 行）：仅命中 wire 行 id 的前缀词
-  const rowsOf = (spec: string): string | undefined => {
-    for (const id of rowsById.keys()) {
-      if (spec === id || spec.startsWith(id + '/client')) return id;
-    }
-    return undefined;
-  };
+  // cr-1642：深路径归一（<pkg>/client... → <pkg> 行）退役——跨行引用一律经
+  // <pkg>/client/api 种子（提供方声明面）；wire 行只按行 id 物化。
   const modules = createClientModuleSystem({
     seeds: options.seeds ?? skeletonSeedsV3(),
     rowOf: (id) => rowsById.get(id),
-    rowsOf,
     ...(options.loadScript !== undefined ? { loadScript: options.loadScript } : {}),
   });
 

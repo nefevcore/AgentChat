@@ -13,19 +13,18 @@
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, clientRuntime, resyncRetry, type ClientContext, type RpcClientFace } from 'ac-client-runtime';
 import { defineAsyncComponent, ref, watch, type Ref } from 'vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
-import type { MainViewDef } from 'ac-client-ui-layout/client/mainViews.ts';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/auxSidebarViews.ts';
+import type { MainViewDef } from 'ac-client-ui-layout/client/api';
+import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 
-// pair 视角组件（静态跨包引用——ConversationView 内核经 domain→base
-// 引用：v3 构建期外部化为 require，物化期命中壳种子表单例；vitest
-// 全局 vue 插件下 node 求值安全。会话区重构 A 路线并入：原
-// PairDialogView 独立组件退役，pair = 内核 readonly 形态（a/b 端点 +
-// readonly:true——仅阅读消息，禁止编辑类操作；与 talk/group/single
-// 同组件原地切换，语义统一）〔旧裸 import 异步词形随 crash-hardening 退役〕
-import * as ConversationViewNS from 'ac-client-ui-conversation/client/ConversationView.vue';
-const ConversationView = ConversationViewNS.default;
+// pair 视角组件（静态跨包引用——经 conversation 的 client/api 公开面取
+// ConversationView 组件：v3 构建期外部化为 require，物化期命中壳种子表
+// 单例〔cr-1642：共享面由提供方声明〕；vitest 全局 vue 插件下 node 求值
+// 安全。会话区重构 A 路线并入：原 PairDialogView 独立组件退役，pair = 内核
+// readonly 形态（a/b 端点 + readonly:true——仅阅读消息，禁止编辑类操作；
+// 与 talk/group/single 同组件原地切换，语义统一）
+import { ConversationView } from 'ac-client-ui-conversation/client/api';
 // 运行矩阵大画布 + 运行跟踪面板（M28 P1-3 随域迁入；异步——node 环境
 // 消费本模块不求值 .vue 视图链）
 const RunTrackingAsync = defineAsyncComponent(() => import('./RunTracking.vue'));

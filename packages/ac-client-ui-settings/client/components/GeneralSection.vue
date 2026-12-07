@@ -28,7 +28,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { getGlobalConfig, saveSettingsDomain } from '../api.ts';
+import { getGlobalConfig, saveSettingsDomain } from '../settingsApi.ts';
 
 const devMode = ref(false);
 const saving = ref(false);

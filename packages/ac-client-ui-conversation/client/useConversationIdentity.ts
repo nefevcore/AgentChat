@@ -13,7 +13,7 @@ import { computed } from 'vue';
 import type { GroupInfo, ChatMessage } from './types.ts';
 import { VIEWER_ID } from './viewer.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useFeedStore } from './feedStore.ts';
 import { directDialog, groupDialog, singleDialog, pairDialog, bucketKey } from './feed.ts';
 

@@ -14,7 +14,7 @@
 // ============================================================
 import { ref, computed, watch } from 'vue';
 import { CardFrame, Chip } from '@agentchat/webui-kit';
-import MarkdownCard from 'ac-client-ui-renderer/client/MarkdownCard.vue';
+import { MarkdownCard } from 'ac-client-ui-renderer/client/api';
 import type { FileAttachment, InjectCard } from '../types.ts';
 import { isImageRef, filePreviewUrl } from '../media.ts';
 

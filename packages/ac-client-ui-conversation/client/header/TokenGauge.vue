@@ -13,7 +13,7 @@
 import { computed, ref, watch } from 'vue';
 import { BusyRing, RingProgress, Tooltip } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
-import { fetchSessionTokens } from 'ac-client-ui-agents/client/rosterApi.ts';
+import { fetchSessionTokens } from 'ac-client-ui-agents/client/api';
 import { downsampleKvSteps, fetchKvTimeline, type KvSample, type KvTimelinePoint } from '../tokens.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
 import { useChatStore } from '../chatStore.ts';

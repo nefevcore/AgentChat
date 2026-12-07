@@ -11,8 +11,8 @@
 import { computed, watch } from 'vue';
 import { BusyRing, Icon, Tooltip } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useChatStore } from './chatStore.ts';
 
 const ctx = useClientContext();

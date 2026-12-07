@@ -79,7 +79,7 @@ describe('crash-hardening · 防线② 出口三态契约（dead cell 崩溃面�
     const ctx = await makeCtx();
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     ctx.slots.register('root', { id: 'app-frame', component: Boom });
-    const { default: SlotOutlet } = await import('ac-client-ui-renderer/client/SlotOutlet.vue');
+    const { SlotOutlet } = await import('ac-client-ui-renderer/client/api');
     const un = mountWith(ctx, () => h(SlotOutlet, { name: 'root' }));
     await nextTick(); await nextTick();
     try {
@@ -101,7 +101,7 @@ describe('crash-hardening · 防线③ PerspectiveHost 视角级降级（async l
     // 事故词形对位：defineAsyncComponent + 拒绝的 loader（Vue info 标签 =
     // 'async component loader'——2026-11-07 事故正是该类错误穿过过滤器）
     const BadAsync = defineAsyncComponent(() => Promise.reject(
-      new TypeError("Failed to resolve module specifier 'ac-client-ui-conversation/client/ConversationView.vue'"),
+      new TypeError("Failed to resolve module specifier 'ac-client-ui-conversation/client/api'"),
     ));
     registerPerspective({ id: 'boom', label: 'Boom', order: 10, active: () => true, component: BadAsync });
     const { default: PerspectiveHost } = await import('../client/PerspectiveHost.vue');

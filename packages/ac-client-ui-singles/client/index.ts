@@ -18,16 +18,14 @@
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext, type RpcClientFace, loadLastContext, saveLastContext, clearLastContextIf, resyncRetry } from 'ac-client-runtime';
 import { PENDING_SINGLE_ID } from './pending.ts';
-import { takeDraft, parkDraft, restoreDrafts } from 'ac-client-ui-conversation/client/draftParking.ts';
-import { loadComposePrefs } from 'ac-client-ui-conversation/client/composePrefs.ts';
+import { takeDraft, parkDraft, restoreDrafts } from 'ac-client-ui-conversation/client/api';
+import { loadComposePrefs } from 'ac-client-ui-conversation/client/api';
 import { defineAsyncComponent, ref, computed, type ComputedRef, type Ref } from 'vue';
 
-// single 视角组件（静态跨包引用——v3 模块系统同源单例：构建期外部化
-// 为 require，物化期命中壳种子表 sharedModules 的 in-bundle 实例；
-// vitest 全局 vue 插件下 node 求值安全〔旧 defineAsyncComponent 裸
-// import 词形已随 crash-hardening 退役——native import 无解析面必炸〕）
-import * as ConversationViewNS from 'ac-client-ui-conversation/client/ConversationView.vue';
-const ConversationView = ConversationViewNS.default;
+// single 视角组件（静态跨包引用——经 conversation 的 client/api 公开面取
+// ConversationView 组件：v3 模块系统同源单例，构建期外部化为 require，物化期
+// 命中壳种子表 in-bundle 实例〔cr-1642〕；vitest 全局 vue 插件下 node 求值安全）
+import { ConversationView } from 'ac-client-ui-conversation/client/api';
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-singles） ----
 

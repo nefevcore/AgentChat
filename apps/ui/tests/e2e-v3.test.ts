@@ -7,7 +7,7 @@
 //   席位渲染（ctx.plugin → slots 贡献）。真 ac-client-ui-todo 包 + 真
 //   build-channel v3 产物——全链无 mock（rpc wire 拒绝桩除外）。
 // ② 全量通（切片②）：真基座文档（apps/catalog/profile 31 行）→ 浏览器
-//   侧两段装载（ensure 到达 → 按序物化）+ 深路径跨行解析（__deep 面）。
+//   侧两段装载（ensure 到达 → 按序物化）+ 跨行共享经 <pkg>/client/api 种子（cr-1642）。
 // ============================================================
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -60,6 +60,8 @@ let port = 0;
 
 beforeAll(async () => {
   // 产物就位（真构建器——本测自足，不依赖仓库预构建态）。
+  // cr-1642：单遍构建器是确定性的（同源码同字节同 rev——tests/build-determinism
+  // 锁定），故此处重建不再污染生产 rev（cr-1488「测试改写通道产物」根因消解）。
   // cr-1386：**异步 execFile**，不是 spawnSync——同步调用会阻塞 worker 事件
   // 循环，hookTimeout 对它无效（实测构建卡住让该 worker 死等 68.8 分钟、
   // 拖垮整轮全量）。异步后 timeout 真正生效，失败带 stderr 便于定位。
@@ -123,7 +125,7 @@ describe('webui-v3 切片① · todo 一件通', () => {
 });
 
 describe('webui-v3 切片② · 全量通（真基座文档 31 行）', () => {
-  it('浏览器侧 31 行物化（两段装载 + 深路径跨行解析）', async () => {
+  it('浏览器侧全量行物化（两段装载 + 跨行共享经 client/api 种子）', async () => {
     const h2 = await bootHost(repoRoot + 'apps/catalog/profile', pathToFileURL(repoRoot).href);
     hosts.push(h2.svc as WebServerService);
     const base = 'http://127.0.0.1:' + h2.port;

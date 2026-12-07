@@ -9,8 +9,8 @@
 // ============================================================
 import { onMounted } from 'vue';
 import PoolManager from './PoolManager.vue';
-import { useSettings } from 'ac-client-ui-settings/client/useSettings.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { useSettings } from 'ac-client-ui-settings/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 import { toastError } from '@agentchat/webui-kit';
 import { saveLlmPoolDomain } from './poolApi.ts';
 

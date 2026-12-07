@@ -11,7 +11,7 @@
 import { computed, onMounted, ref } from 'vue';
 import type { Component } from 'vue';
 import { Button, Icon } from '@agentchat/webui-kit';
-import { getPools } from 'ac-client-ui-settings/client/api.ts';
+import { getPools } from 'ac-client-ui-settings/client/api';
 import ProfileStep from './steps/ProfileStep.vue';
 import LlmStep from './steps/LlmStep.vue';
 import SearchStep from './steps/SearchStep.vue';

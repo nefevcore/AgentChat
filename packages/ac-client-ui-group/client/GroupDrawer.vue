@@ -18,8 +18,8 @@ import type { GroupInfo } from './index.ts';
 import { VIEWER_ID } from 'ac-client-runtime';
 import { useClientContext } from 'ac-client-runtime';
 import { updateGroup, deleteGroup } from './groupApi.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { Avatar, Button, ConfirmBody, Icon, Modal } from '@agentchat/webui-kit';
 
 const roster = useRosterCore();

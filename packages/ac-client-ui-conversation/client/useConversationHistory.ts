@@ -13,7 +13,7 @@ import { VIEWER_ID } from './viewer.ts';
 import { traceSwitch } from './switchTrace.ts';
 import { useChatStore } from './chatStore.ts';
 import { useFeedStore } from './feedStore.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { parkView, takeParkedView, clearParkedView, captureViewAnchor } from './viewParking.ts';
 import type { ScrollMode } from './useChatShell.ts';
 import type { ConversationViewProps, ConversationIdentity } from './useConversationIdentity.ts';

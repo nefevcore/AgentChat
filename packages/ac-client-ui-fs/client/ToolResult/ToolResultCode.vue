@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import ScrollableViewport from 'ac-client-ui-renderer/client/ScrollableViewport.vue';
+import { ScrollableViewport } from 'ac-client-ui-renderer/client/api';
 import { BusyRing, Tooltip } from '@agentchat/webui-kit';
-import CodeCard from 'ac-client-ui-renderer/client/CodeCard.vue';
+import { CodeCard } from 'ac-client-ui-renderer/client/api';
 
 // ---- 语言检测（fs Code 卡专属词条：扩展名 → fence 语言名/显示名） ----
 const EXT_LANGS: Record<string, string> = {

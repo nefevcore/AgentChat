@@ -11,11 +11,11 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { computed } from 'vue';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
-import { buildTurns, historyRowToChatMessage } from 'ac-client-ui-conversation/client/feed.ts';
-import { registerInjectCardView } from 'ac-client-ui-conversation/client/injectCardViews.ts';
-import { useTurnDisplayItems } from 'ac-client-ui-conversation/client/useTurnDisplayItems.ts';
-import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
+import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
+import { registerInjectCardView } from '../client/injectCardViews.ts';
+import { useTurnDisplayItems } from '../client/useTurnDisplayItems.ts';
+import { VIEWER_ID } from '../client/viewer.ts';
 
 const INJ_BODY = '<system-reminder>技能正文</system-reminder>';
 
@@ -251,7 +251,7 @@ describe('真实管线回归：historyRowToChatMessage 透传', () => {
 
 describe('锚挂靠（cr-1132——投影层锚定，启发式坍缩）', () => {
   /** 历史路径消息（historyRowToChatMessage 产物形态——persistedMsgId/anchor 在场） */
-  const histMsg = (o: Partial<import('ac-client-ui-conversation/client/types.ts').ChatMessage> & { id: string; role: string; timestamp: number }): any => ({
+  const histMsg = (o: Partial<import('../client/types.ts').ChatMessage> & { id: string; role: string; timestamp: number }): any => ({
     agent_id: 'a', ...o,
   });
 

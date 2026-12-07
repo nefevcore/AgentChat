@@ -3,13 +3,13 @@
 import { ref, computed, watch, nextTick } from 'vue';
 import type { ChatMessage } from '../types.ts';
 import { useToolResult } from '../useToolResult.ts';
-import { toolDisplayLabel, toolDiffStat } from 'ac-client-ui-tool/client/toolLabel.ts';
+import { toolDisplayLabel, toolDiffStat } from 'ac-client-ui-tool/client/api';
 import { fmtElapsed } from '../feed.ts';
-import { toolIconName } from 'ac-client-ui-tool/client/toolIcon.ts';
-import { resolveToolLabelAction } from 'ac-client-ui-tool/client/toolResultViews.ts';
+import { toolIconName } from 'ac-client-ui-tool/client/api';
+import { resolveToolLabelAction } from 'ac-client-ui-tool/client/api';
 import { Icon, RawCard } from '@agentchat/webui-kit';
-import CodeCard from 'ac-client-ui-renderer/client/CodeCard.vue';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { CodeCard } from 'ac-client-ui-renderer/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 
 const props = defineProps<{
     message: ChatMessage;

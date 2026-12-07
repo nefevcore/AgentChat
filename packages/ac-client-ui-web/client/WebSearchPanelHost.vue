@@ -7,7 +7,7 @@
 //  ——缺省 volatile，区域收起即卸载，tab 状态住 pinia store 不丢，
 //  重开恢复〔同 preview 选区姿势〕）
 // ============================================================
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import WebSearchPanel from './WebSearchPanel.vue';
 
 const ui = useUiStore();

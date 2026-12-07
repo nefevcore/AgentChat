@@ -12,8 +12,8 @@
 import { ref } from 'vue';
 import { Avatar, Button, FeedbackNotice, Icon } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
-import { uploadAvatar, deleteAvatar } from 'ac-client-ui-agents/client/index.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { uploadAvatar, deleteAvatar } from 'ac-client-ui-agents/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 
 const emit = defineEmits<{ (e: 'done'): void }>();
 

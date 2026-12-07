@@ -27,18 +27,18 @@
 import { computed, ref, onMounted, inject } from 'vue';
 import { Icon, StarAvatar } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
-import { useChatStore } from 'ac-client-ui-conversation/client/chatStore.ts';
-import { useThemeStore } from 'ac-client-ui-theme/client/themeStore.ts';
-import { VIEWER_ID } from 'ac-client-ui-conversation/client/viewer.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
+import { useChatStore } from 'ac-client-ui-conversation/client/api';
+import { useThemeStore } from 'ac-client-ui-theme/client/api';
+import { VIEWER_ID } from 'ac-client-ui-conversation/client/api';
 import { formatDurationMs, starColor } from '@agentchat/webui-kit';
-import { traceSwitch } from 'ac-client-ui-conversation/client/switchTrace.ts';
+import { traceSwitch } from 'ac-client-ui-conversation/client/api';
 import { interruptRun, jumpTargetOf } from './index.ts';
 import type { JumpTarget, RunsPendingEntry, RunsQueuedEntry, RunsRunningEntry } from './index.ts';
 // ctx.subagentBoard 类型身份（声明合并 type-only——运行时零依赖；本面板
 // 子Agent 区数据源，2026-09-22 持久化清单主源化）
-import type {} from 'ac-client-ui-subagent/client/board.ts';
+import type {} from 'ac-client-ui-subagent/client/api';
 import RunDuration from './RunDuration.vue';
 import {
   jobIsSubagent,

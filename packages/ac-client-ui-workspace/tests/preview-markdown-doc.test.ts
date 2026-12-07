@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { markdownPreviewDoc, rewriteHtmlRefs, dirOf } from '../client/htmlPreviewRefs.ts';
-import { useMarkdown } from 'ac-client-ui-renderer/client/useMarkdown.ts';
+import { useMarkdown } from 'ac-client-ui-renderer/client/api';
 
 describe('markdownPreviewDoc', () => {
   it('完整文档壳：doctype + base target + 亮/暗调色板 + markdown-body 包裹', () => {

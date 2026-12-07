@@ -101,17 +101,22 @@ for (const [name, { pkg }] of workspace) {
 }
 
 /**
- * R3 深路径判定（仅 @agentchat/* 域名包）：子路径超出包名且【不在】
- * exports 映射的非通配显式键上 = 绕过策展入口（'./src/*' 通配同样算
- * 深路径——入口自述与文件布局解耦才是 R3 的保护对象）。
- * 裸名 ac-* 不适用（UI 行 client/ 子路径 = 设计入口，M29 裁决豁免）。
+ * R3 深路径判定（@agentchat/* 域名包 + 裸名 ac-* 工作区包）：子路径超出
+ * 包名且【不在】exports 映射的非通配显式键上 = 绕过策展入口（'./src/*' /
+ * './client/*' 通配同样算深路径——入口自述与文件布局解耦才是 R3 的保护
+ * 对象）。
+ * cr-1642 撤 M29 对裸名 ac-* 的豁免：前端行跨包引用只许 exports 显式键
+ *（./client 插件面〔骨架〕/ ./client/api 共享面——webui-channel-split §四）。
+ * 外部 npm 裸名包（非工作区）无 exports 可查，不适用。
  */
 function isDeepPath(spec) {
-  if (!spec.startsWith('@agentchat/')) return false;
+  const isDomain = spec.startsWith('@agentchat/') || (workspace.has(packageNameOf(spec)) && /^ac-/.test(spec));
+  if (!isDomain) return false;
   const segments = spec.split('/');
-  if (segments.length <= 2) return false;
   const pkgName = packageNameOf(spec);
-  const subpath = `./${segments.slice(2).join('/')}`;
+  const head = pkgName.startsWith('@') ? 2 : 1; // @scope/name 占两段，裸名一段
+  if (segments.length <= head) return false;
+  const subpath = `./${segments.slice(head).join('/')}`;
   return !(explicitExports.get(pkgName)?.has(subpath) ?? false);
 }
 

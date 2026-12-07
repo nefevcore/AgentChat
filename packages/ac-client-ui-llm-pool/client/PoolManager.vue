@@ -12,10 +12,10 @@
 //   向导第 2 步共用）；本件保留列表 + Modal 外壳 + 保存落盘编排。
 // ============================================================
 import { ref } from 'vue';
-import type { PoolEntry } from 'ac-client-ui-settings/client/types.ts';
+import type { PoolEntry } from 'ac-client-ui-settings/client/api';
 import { Button, Icon, Modal, toastError, toastOk } from '@agentchat/webui-kit';
-import ConfirmDialog from 'ac-client-ui-settings/client/components/ConfirmDialog.vue';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 import { deleteLlmPoolCredential, fetchPoolModels, fetchPoolReferences, poolModelEntries } from './poolApi.ts';
 import PoolEntryForm from './PoolEntryForm.vue';
 

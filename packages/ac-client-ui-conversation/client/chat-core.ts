@@ -12,9 +12,9 @@
 import { ref, computed, toRefs } from 'vue';
 import { clientRuntime, type RpcClientFace } from 'ac-client-runtime';
 import type { ChatMessage } from './types.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { RosterCore } from 'ac-client-ui-agents/client';
-import { logger } from 'ac-client-ui-renderer/client/logger.ts';
+import { logger } from 'ac-client-ui-renderer/client/api';
 import { VIEWER_ID } from './viewer.ts';
 import { toToolDefs, chatPresence, pickAskQuestions, pickApproval, uid } from './chatOps.ts';
 import { directDialog, singleDialog, bucketKey, pairConversationKey, parseDialogId, splitAttachmentLines, pairPartnerOf, type DialogId } from './feed.ts';

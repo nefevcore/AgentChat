@@ -12,7 +12,7 @@ import ConfirmDialog from './ConfirmDialog.vue';
 import { sortedSettingsTabs, resolveTabProps } from '../extensionTabs.ts';
 import { deriveSectionLeaves } from '../sectionTree.ts';
 import { useClientContext } from 'ac-client-runtime';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import type { SlotEntry } from 'ac-client-slots';
 
 const props = defineProps<{ visible: boolean; initialAgentId?: string; initialSection?: string }>();

@@ -11,7 +11,7 @@
 
 // 缺省 rpc 锚并源 ac-client-ui-settings/client/rpcDefault（12 前端行同款先例；
 // cr-334 前本包私存一份功能等价副本——重复实现并源纪律）
-import { defaultRpc as wireRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { defaultRpc as wireRpc } from 'ac-client-ui-settings/client/api';
 import { isPairKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
 
 // ---- preview 形状（ac-usage 五查询的 RPC 结果镜像） ----

@@ -6,9 +6,9 @@
 import { ref, computed, watch } from 'vue';
 import type { AgentBrief } from './useAgentSettings.ts';
 import { Input, Modal, Button, SearchInput, Select, Tooltip } from '@agentchat/webui-kit';
-import ConfirmDialog from 'ac-client-ui-settings/client/components/ConfirmDialog.vue';
+import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 // 数据面直连（M29 P1-3b：dataFaces 再导出层随迁除役——本包函数 + rpc seam）
-import type { LlmProviderStat } from './index.ts';
+import type { LlmProviderStat } from './rosterApi.ts';
 import { loadPoolModelCache } from './poolModelCache.ts';
 
 const props = defineProps<{

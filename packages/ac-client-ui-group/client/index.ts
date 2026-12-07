@@ -22,8 +22,7 @@ import { defineAsyncComponent, ref, type Ref } from 'vue';
 // DialogView → ConversationView〕——v3 构建期外部化为 require，物化期
 // 命中壳种子表单例；vitest 全局 vue 插件下 node 求值安全〔旧裸 import
 // 异步词形随 crash-hardening 退役〕）
-import * as ConversationViewNS from 'ac-client-ui-conversation/client/ConversationView.vue';
-const ConversationView = ConversationViewNS.default;
+import { ConversationView } from 'ac-client-ui-conversation/client/api';
 // 建群弹窗宿主（异步：node 环境消费本模块不求值 .vue 链——webui-kit
 // Modal 等浏览器面组件，浏览器首渲染时装载）
 const CreateGroupHostAsync = defineAsyncComponent(() => import('./CreateGroupHost.vue'));

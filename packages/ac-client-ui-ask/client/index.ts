@@ -9,7 +9,7 @@
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
-import { registerInjectCardView } from 'ac-client-ui-conversation/client/injectCardViews.ts';
+import { registerInjectCardView } from 'ac-client-ui-conversation/client/api';
 
 const AskCardAsync = defineAsyncComponent(() => import('./AskCard.vue'));
 

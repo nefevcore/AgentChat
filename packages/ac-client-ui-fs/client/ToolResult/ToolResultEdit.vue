@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import CodeCard from 'ac-client-ui-renderer/client/CodeCard.vue';
+import { CodeCard } from 'ac-client-ui-renderer/client/api';
 import { BusyRing } from '@agentchat/webui-kit';
 
 const props = defineProps<{

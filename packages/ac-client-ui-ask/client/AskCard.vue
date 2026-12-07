@@ -12,7 +12,7 @@
 // ============================================================
 import { computed, ref } from 'vue';
 import { CardFrame } from '@agentchat/webui-kit';
-import type { InjectCard } from 'ac-client-ui-conversation/client/types.ts';
+import type { InjectCard } from 'ac-client-ui-conversation/client/api';
 
 const props = defineProps<{
   card: InjectCard;

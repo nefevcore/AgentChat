@@ -10,11 +10,11 @@
 //（null=新建）。emits：save(name, entry) / cancel。
 // ============================================================
 import { computed, ref, watch } from 'vue';
-import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/types.ts';
-import { toFields } from 'ac-client-ui-settings/client/schema.ts';
+import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
+import { toFields } from 'ac-client-ui-settings/client/api';
 import { Input, Button, Select } from '@agentchat/webui-kit';
-import SettingField from 'ac-client-ui-settings/client/components/SettingField.vue';
-import ConfirmDialog from 'ac-client-ui-settings/client/components/ConfirmDialog.vue';
+import { SettingField } from 'ac-client-ui-settings/client/api';
+import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 
 const props = defineProps<{
   /** 池数据快照 */

@@ -15,7 +15,7 @@
 //   · 顺序编辑已删除（D3）：waterfall 执行序 = 监听器注册序，不可配置。
 // ============================================================
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import type { ExtensionEntry, AgentToolInfo, PluginInfo, PluginPermissionsView, EventChainEntry, EventDescriptionEntry } from 'ac-client-ui-settings/client/types.ts';
+import type { ExtensionEntry, AgentToolInfo, PluginInfo, PluginPermissionsView, EventChainEntry, EventDescriptionEntry } from 'ac-client-ui-settings/client/api';
 import { useClientContext } from 'ac-client-runtime';
 import * as pluginApi from './pluginApi.ts';
 import { Button, Checkbox, Icon, Modal, SearchInput, Tabs } from '@agentchat/webui-kit';

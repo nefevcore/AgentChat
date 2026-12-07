@@ -10,8 +10,8 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 // cr-765 #6 回归（尾部注入 / 首条注入降级 / 归属透传——见末段 describe）
-import { mergeTimeOrdered, mergeHistoryPage, buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
+import { mergeTimeOrdered, mergeHistoryPage, buildTurns } from '../client/feed.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
 
 /** 直播步消息（与 showEventNotice/step 占位同形的内部形态） */
 const step = (id: string, ts: number, thinking = '思考') => ({

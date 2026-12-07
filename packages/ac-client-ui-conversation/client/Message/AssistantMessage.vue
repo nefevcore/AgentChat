@@ -1,7 +1,7 @@
 <!-- AssistantMessage.vue -->
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
-import { useMarkdown } from 'ac-client-ui-renderer/client/useMarkdown.ts';
+import { useMarkdown } from 'ac-client-ui-renderer/client/api';
 import { useChunkedMarkdown } from '../useChunkedMarkdown.ts';
 import { Avatar, Icon, IconAction, Tooltip } from '@agentchat/webui-kit';
 import { fmtElapsed } from '../feed.ts';

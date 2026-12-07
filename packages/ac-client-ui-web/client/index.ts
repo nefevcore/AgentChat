@@ -13,7 +13,7 @@
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/auxSidebarViews.ts';
+import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 import { useWebSearchTabsStore, openSearchPanel } from './searchTabs.ts';
 
 // 卡片组件（异步：node 环境消费本模块不求值 .vue 视图链）

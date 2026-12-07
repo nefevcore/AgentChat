@@ -9,9 +9,9 @@
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 
 // 资产面 re-export（消费方迁移期双径可用的过渡锚点——8.5c 收敛后唯一）
-export { useMarkdown, parseFrontmatterEntries } from 'ac-client-ui-renderer/client/useMarkdown.ts';
-export { default as ScrollableViewport } from 'ac-client-ui-renderer/client/ScrollableViewport.vue';
-export { katexVersion } from 'ac-client-ui-renderer/client/markdownMath.ts';
+export { useMarkdown, parseFrontmatterEntries } from 'ac-client-ui-renderer/client/api';
+export { ScrollableViewport } from 'ac-client-ui-renderer/client/api';
+export { katexVersion } from 'ac-client-ui-renderer/client/api';
 
 /** markdown-render 行插件（无服务面——纯资产模块，装载即注册渲染策略） */
 export const markdownRenderPlugin = clientPlugin({

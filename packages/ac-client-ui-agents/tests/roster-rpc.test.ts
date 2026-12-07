@@ -7,7 +7,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { fetchAgents } from '../client/index.ts';
-import { fetchGroups } from 'ac-client-ui-group/client/index.ts';
+import { fetchGroups } from 'ac-client-ui-group/client/api';
 
 type Rpc = Parameters<typeof fetchAgents>[0];
 

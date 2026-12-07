@@ -10,12 +10,13 @@
 // 合法向取用）+ wire 热刷新，全部自理。
 // ============================================================
 import { ref, computed } from 'vue';
-import type { AgentConfigViews, AssemblyData, AssemblyPatch } from 'ac-client-ui-settings/client/types.ts';
+import type { AgentConfigViews, AssemblyData, AssemblyPatch } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
-import { getAssembly, saveAssembly, getLlmSchemas, getPools } from 'ac-client-ui-settings/client/api.ts';
-import { fetchAgents, createAgent as createAgentRpc } from './index.ts';
+import { getAssembly, saveAssembly, getLlmSchemas, getPools } from 'ac-client-ui-settings/client/api';
+import { fetchAgents } from './index.ts';
+import { createAgent as createAgentRpc } from './rosterApi.ts';
 import { deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
 import { resyncRetry } from 'ac-client-runtime';
 
 /** 定时任务数据面注入口（M29 P1-3c：timerApi 归 ui-timer——本包 .ts 不直连

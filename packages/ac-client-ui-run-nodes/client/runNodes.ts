@@ -8,7 +8,7 @@
 // 在流式（turns 尾向扫描，无 run 边界帧可依时的保守判定）。
 // ============================================================
 import { VIEWER_ID } from 'ac-client-runtime';
-import type { Turn } from 'ac-client-ui-conversation/client/types.ts';
+import type { Turn } from 'ac-client-ui-conversation/client/api';
 
 /** 面板节点（run 骨架的用户消息侧投影） */
 export interface RunNode {

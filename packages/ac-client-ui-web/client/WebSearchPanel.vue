@@ -12,7 +12,7 @@
 import { ref } from 'vue';
 import { computed } from 'vue';
 import { DocTabs, Icon, Tooltip } from '@agentchat/webui-kit';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useWebSearchTabsStore, type SearchTab } from './searchTabs.ts';
 
 const ui = useUiStore();

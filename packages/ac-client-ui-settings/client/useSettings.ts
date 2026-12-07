@@ -10,7 +10,7 @@
 // ============================================================
 
 import { ref, computed } from 'vue';
-import * as api from './api.ts';
+import * as api from './settingsApi.ts';
 import { sanitizeGlobalConfig } from './schema.ts';
 import type { PoolData } from './types.ts';
 import { defaultRpc as wireRpc } from './rpcDefault.ts';

@@ -11,8 +11,8 @@
 // 恒为一条思考链；跨 run / 无 run 键（直播/旧数据）维持原规则。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildTurns } from 'ac-client-ui-conversation/client/feed.ts';
-import type { ChatMessage } from 'ac-client-ui-conversation/client/types.ts';
+import { buildTurns } from '../client/feed.ts';
+import type { ChatMessage } from '../client/types.ts';
 
 function agentMsg(partial: Partial<ChatMessage> & { content: string }): ChatMessage {
   const { content, ...rest } = partial;

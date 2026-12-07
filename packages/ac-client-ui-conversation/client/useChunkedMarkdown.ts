@@ -19,8 +19,8 @@ import { ref, watch, onBeforeUnmount } from 'vue';
 import { splitStreamingContent } from './streamingMarkdown.ts';
 import { markActivity, noteCommit, scheduleFrame, whenIdle } from './frameScheduler.ts';
 
-import { hljsLanguageVersion, hljsLastRegistered } from 'ac-client-ui-renderer/client/hljs-languages.ts';
-import { katexVersion } from 'ac-client-ui-renderer/client/markdownMath.ts';
+import { hljsLanguageVersion, hljsLastRegistered } from 'ac-client-ui-renderer/client/api';
+import { katexVersion } from 'ac-client-ui-renderer/client/api';
 
 /** 流式 delta 静止多久后把待提交尾部并入渲染（ms） */
 const IDLE_COMMIT_MS = 600;

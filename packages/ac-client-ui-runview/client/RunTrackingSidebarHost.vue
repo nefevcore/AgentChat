@@ -8,7 +8,7 @@
 // 入口即壳层 aux rail 按钮直点（openAuxPanel 语义单点），无需意图
 // 通道消费；宿主职责 = 宽度绑线（auxPaneStyle 单源）。
 // ============================================================
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import RunTrackingPanel from './RunTrackingPanel.vue';
 
 const ui = useUiStore();

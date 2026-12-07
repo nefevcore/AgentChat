@@ -7,12 +7,12 @@
 //「最该跳过的一步」——不配不影响任何后续功能。
 // ============================================================
 import { onMounted, ref } from 'vue';
-import type { PoolEntry } from 'ac-client-ui-settings/client/types.ts';
+import type { PoolEntry } from 'ac-client-ui-settings/client/api';
 import { FeedbackNotice } from '@agentchat/webui-kit';
-import { getPools, getSearchSchemas } from 'ac-client-ui-settings/client/api.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/rpcDefault.ts';
-import { saveSearchPoolDomain } from 'ac-client-ui-search-pool/client/searchPoolApi.ts';
-import SearchEntryForm from 'ac-client-ui-search-pool/client/SearchEntryForm.vue';
+import { getPools, getSearchSchemas } from 'ac-client-ui-settings/client/api';
+import { defaultRpc } from 'ac-client-ui-settings/client/api';
+import { saveSearchPoolDomain } from 'ac-client-ui-search-pool/client/api';
+import { SearchEntryForm } from 'ac-client-ui-search-pool/client/api';
 
 const emit = defineEmits<{ (e: 'search-saved'): void }>();
 

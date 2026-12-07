@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as uiRunNodesRow from '../src/index.ts';
 import { runNodesOf } from '../client/runNodes.ts';
-import type { Turn } from 'ac-client-ui-conversation/client/types.ts';
+import type { Turn } from 'ac-client-ui-conversation/client/api';
 
 function turn(agent: string, ts: number, content: string, streaming = false, final = true): Turn {
   return {

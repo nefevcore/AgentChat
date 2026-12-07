@@ -7,7 +7,7 @@
 // ============================================================
 import { computed, ref } from 'vue';
 import { Icon, BusyRing } from '@agentchat/webui-kit';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { subStatusLabel } from 'ac-client-ui-jobs/client';
 import { inferKind } from './inferKind.ts';
 

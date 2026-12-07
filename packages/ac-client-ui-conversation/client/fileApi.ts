@@ -11,7 +11,7 @@ import {
   uploadFile as rawUploadFile,
   type BrowseDirsResult,
   type UploadResult,
-} from 'ac-client-ui-workspace/client/fileApi.ts';
+} from 'ac-client-ui-workspace/client/api';
 import { chatPresence } from './chatOps.ts';
 
 export type { BrowseDirsResult, UploadResult };

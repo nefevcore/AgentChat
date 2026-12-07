@@ -8,12 +8,15 @@
 //   finalize <dir> --data-root <r> --owner <id>   定型物化（统一安装器
 //                                                 代写 installed 行 owner 锚）
 //   dev [--dir <d>]   watch 热试跑（门禁 + 装载冒烟；壳内试跑用 register_plugin）
+//   build [--dir <d>]   web 面构建（cr-1642：ac.faces.web 在场的包 → 统一构建器
+//                       产 client/dist；install/finalize 已自动构建，此命令供
+//                       作者显式重建/排查）
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { admissionOf, installPackage } from '../packages/ac-plugin-core/src/index.ts';
+import { admissionOf, installPackage, buildWebFace, needsWebBuild } from '../packages/ac-plugin-core/src/index.ts';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -22,6 +25,7 @@ const opt = (name) => {
 };
 const die = (msg) => { console.error('[ac plugin] ' + msg); process.exit(1); };
 const TEMPLATE = fileURLToPath(new URL('./plugin-template/index.ts', import.meta.url));
+import { WEB_PLUGIN_TEMPLATE, WEB_PANEL_TEMPLATE } from './plugin-web-templates.mjs';
 
 // ---- init：零 PLACEHOLDER 脚手架（包形态——ac 字段单源） ----
 function init() {
@@ -33,23 +37,39 @@ function init() {
   const dir = path.resolve(opt('dir') ?? name);
   if (fs.existsSync(path.join(dir, 'package.json'))) die('目标已含 package.json：' + dir);
   const toolName = owner + '-' + name;
+  const web = args.includes('--web'); // cr-1642：UI 插件脚手架（席位贡献 + client/api 共享面消费示例）
   fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  if (web) fs.mkdirSync(path.join(dir, 'client'), { recursive: true });
   const pkg = {
     name,
     version: '0.1.0',
     description: '一句话说明这个工具做什么（客观描述能力，不写指令）',
     keywords: ['agentchat-plugin'],
     engines: { node: '>=23', agentchat: '^2' },
+    ...(web ? { exports: { '.': './src/index.ts', './client': './client/index.ts', './client/api': './client/api.ts' } } : {}),
     ac: {
-      faces: { node: { entry: './src/index.ts' } },
-      permissions: ['fs'],
+      faces: {
+        node: { entry: './src/index.ts' },
+        ...(web ? { web: { entry: './client/dist/index.js', seats: ['aux-sidebar'], isolated: false } } : {}),
+      },
+      permissions: [...(web ? ['ui'] : []), 'fs'],
       provides: { tools: [toolName] },
     },
   };
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + String.fromCharCode(10));
   const tpl = fs.readFileSync(TEMPLATE, 'utf-8').replaceAll('__OWNER__', owner).replaceAll('__TOOL__', toolName);
-  fs.writeFileSync(path.join(dir, 'src', 'index.ts'), tpl);
-  console.log('[ac plugin] 脚手架就绪：' + dir + '（工具名 ' + toolName + '——owner 私有）');
+  // web 插件的 node 半 = 零功能（webui-v3 §4.1：web 面行只携带 ac.faces.web 声明——
+  // 装配 = 图成员资格，不在 node 侧注册任何服务；工具行模板不适用）
+  fs.writeFileSync(path.join(dir, 'src', 'index.ts'), web
+    ? "// UI 插件 node 半（cr-1642）：零功能——web 面行只携带 package.json ac.faces.web\n// 声明进 webui fiber 域（装配 = 图成员资格）。工具/服务行请另建插件。\nexport function apply() {}\n"
+    : tpl);
+  if (web) {
+    const pascal = name.split('-').map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join('');
+    fs.writeFileSync(path.join(dir, 'client', 'index.ts'), WEB_PLUGIN_TEMPLATE.replaceAll('__NAME__', name));
+    fs.writeFileSync(path.join(dir, 'client', 'MyPanel.vue'), WEB_PANEL_TEMPLATE.replaceAll('__NAME__', name).replaceAll('__PASCAL__', pascal));
+    fs.writeFileSync(path.join(dir, 'client', 'api.ts'), '// 本包共享面声明（被别包引用的模块在此 re-export；无则留空）\n');
+  }
+  console.log('[ac plugin] 脚手架就绪：' + dir + '（工具名 ' + toolName + '——owner 私有' + (web ? '；web 面席位 aux-sidebar，装载前自动构建 client/dist' : '') + '）');
   console.log('[ac plugin] 下一步：ac plugin dev（热试跑）或 ac plugin publish（直发 npm）');
 }
 
@@ -124,11 +144,21 @@ async function checkOnce(dir, first) {
   }
 }
 
+// ---- build：web 面构建（cr-1642）——统一构建器，与第一方同形产物 ----
+async function build() {
+  const dir = path.resolve(opt('dir') ?? '.');
+  if (!needsWebBuild(dir)) die('包未声明 web 面（package.json ac.faces.web.entry / .theme 缺席）——纯 node 插件无需构建');
+  const r = await buildWebFace(dir);
+  if (!r.ok) die(r.reasons.join('；'));
+  console.log('[ac plugin] web 面构建完成 → ' + r.dist + '（install/finalize 自动构建；改源码后重跑即新 revision）');
+}
+
 (async () => {
   const cmd = args[0];
   if (cmd === 'init') init();
   else if (cmd === 'publish') publish();
   else if (cmd === 'finalize') await finalize();
   else if (cmd === 'dev') await dev();
-  else die('用法：ac plugin <init|publish|finalize> …（dev 随切片二）');
+  else if (cmd === 'build') await build();
+  else die('用法：ac plugin <init|build|publish|finalize|dev> …');
 })();

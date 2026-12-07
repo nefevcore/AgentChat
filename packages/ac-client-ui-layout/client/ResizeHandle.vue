@@ -8,7 +8,7 @@
 // 双击 = 还原默认宽度（ui.resetWidth——拖拽归零，与初始缺省同源）。
 // ============================================================
 
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from './uiStore.ts';
 
 const props = defineProps<{
   kind: 'primary' | 'aux';

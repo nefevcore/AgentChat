@@ -13,7 +13,7 @@ import { ConfirmBody, Icon, Modal, Tooltip, useAnchoredMenu } from '@agentchat/w
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from './rosterAccess.ts';
 import { deleteAgent } from './rosterApi.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 
 const props = defineProps<{
   /** 席位 owner 上下文透传（D16-③：ConversationView 经 SlotOutlet data 传入） */

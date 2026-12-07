@@ -8,7 +8,7 @@
     ".": "./src/index.ts",
     "./src/*": "./src/*",
     "./client": "./client/index.ts",
-    "./client/*": "./client/*"
+    "./client/api": "./client/api.ts"
   },
   "scripts": {
     "test": "node ../../scripts/run-tests.mjs ."

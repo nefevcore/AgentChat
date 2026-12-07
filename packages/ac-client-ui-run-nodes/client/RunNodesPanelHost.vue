@@ -3,7 +3,7 @@
 // client/RunNodesPanelHost.vue —— run-nodes aux 选区宿主
 //（宽度绑线；内容 = RunNodesPanel——feed 驱动自动重算，无意图消费）
 // ============================================================
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
 import RunNodesPanel from './RunNodesPanel.vue';
 
 const ui = useUiStore();

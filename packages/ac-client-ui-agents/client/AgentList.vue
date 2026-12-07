@@ -3,21 +3,21 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, inject, ref, computed, watch } from 'vue';
 
-import { useChatStore } from 'ac-client-ui-conversation/client/chatStore.ts';
-import { createAgent as apiCreateAgent, type LlmProviderStat } from './index.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
-import { loadPoolModelCache } from 'ac-client-ui-agents/client/poolModelCache.ts';
+import { useChatStore } from 'ac-client-ui-conversation/client/api';
+import { createAgent as apiCreateAgent, type LlmProviderStat } from './rosterApi.ts';
+import { useRosterCore } from './rosterAccess.ts';
+import { loadPoolModelCache } from './poolModelCache.ts';
 import { useClientContext } from 'ac-client-runtime';
-import { useFeedStore } from 'ac-client-ui-conversation/client/feedStore.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useThemeStore } from 'ac-client-ui-theme/client/themeStore.ts';
+import { useFeedStore } from 'ac-client-ui-conversation/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useThemeStore } from 'ac-client-ui-theme/client/api';
 import { Button, Icon, Input, Modal, PullToRefresh, SearchInput, Select, StarAvatar } from '@agentchat/webui-kit';
 import { starColor } from '@agentchat/webui-kit';
-import { directDialog } from 'ac-client-ui-conversation/client/feed.ts';
+import { directDialog } from 'ac-client-ui-conversation/client/api';
 // 未读徽章（cr-1157 计数器方案——sessions 服务面；缺服务 = 0 徽章降级）
 const unreadStore = (useClientContext()?.sessions ?? null)?.unread ?? null;
-import { traceSwitch } from 'ac-client-ui-conversation/client/switchTrace.ts';
-import type { AgentInfo, GroupInfo } from 'ac-client-ui-conversation/client/types.ts';
+import { traceSwitch } from 'ac-client-ui-conversation/client/api';
+import type { AgentInfo, GroupInfo } from 'ac-client-ui-conversation/client/api';
 
 const chatStore = useChatStore();
 const roster = useRosterCore();

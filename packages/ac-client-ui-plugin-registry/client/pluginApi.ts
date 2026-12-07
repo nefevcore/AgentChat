@@ -20,8 +20,8 @@ import type {
   StagingFileContent,
   EventChainEntry,
   EventDescriptionEntry,
-} from 'ac-client-ui-settings/client/types.ts';
-import { highRiskOf } from 'ac-client-ui-settings/client/slotCatalog.ts';
+} from 'ac-client-ui-settings/client/api';
+import { highRiskOf } from 'ac-client-ui-settings/client/api';
 
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 
@@ -327,7 +327,7 @@ export async function unloadSessionPlugin(name: string, rpc: Rpc): Promise<{ suc
 }
 
 /** ⑤ 权限词汇表（plugin/permissions → PluginPermissionsView） */
-export async function getPermissions(rpc: Rpc): Promise<import('ac-client-ui-settings/client/types.ts').PluginPermissionsView> {
+export async function getPermissions(rpc: Rpc): Promise<import('ac-client-ui-settings/client/api').PluginPermissionsView> {
   const r = await rpc.call<{
     permissions?: string[];
     defaultGrants?: string[];
@@ -335,9 +335,9 @@ export async function getPermissions(rpc: Rpc): Promise<import('ac-client-ui-set
     reviewExplicitRequired?: string[];
   }>('plugin/permissions');
   return {
-    vocabulary: (r.permissions ?? []) as import('ac-client-ui-settings/client/types.ts').PluginPermissionsView['vocabulary'],
-    defaultGranted: (r.defaultGrants ?? []) as import('ac-client-ui-settings/client/types.ts').PluginPermissionsView['defaultGranted'],
-    explicitRequired: [...(r.executionExplicitRequired ?? []), ...(r.reviewExplicitRequired ?? [])] as import('ac-client-ui-settings/client/types.ts').PluginPermissionsView['explicitRequired'],
+    vocabulary: (r.permissions ?? []) as import('ac-client-ui-settings/client/api').PluginPermissionsView['vocabulary'],
+    defaultGranted: (r.defaultGrants ?? []) as import('ac-client-ui-settings/client/api').PluginPermissionsView['defaultGranted'],
+    explicitRequired: [...(r.executionExplicitRequired ?? []), ...(r.reviewExplicitRequired ?? [])] as import('ac-client-ui-settings/client/api').PluginPermissionsView['explicitRequired'],
   };
 }
 

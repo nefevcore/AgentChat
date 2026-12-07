@@ -8,8 +8,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue';
 import { StatusDot, formatRelativeTime } from '@agentchat/webui-kit';
-import { useUiStore } from 'ac-client-ui-layout/client/uiStore.ts';
-import { useFeedStore } from 'ac-client-ui-conversation/client/feedStore.ts';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useFeedStore } from 'ac-client-ui-conversation/client/api';
 import { runNodesOf } from './runNodes.ts';
 
 const ui = useUiStore();

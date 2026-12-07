@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, onBeforeUnmount } from 'vue';
-import { useMarkdown } from 'ac-client-ui-renderer/client/useMarkdown.ts';
+import { useMarkdown } from 'ac-client-ui-renderer/client/api';
 import { useClientContext } from 'ac-client-runtime';
 import {
   fetchVersion as apiFetchVersion, fetchChangelog, runVersionUpdate,

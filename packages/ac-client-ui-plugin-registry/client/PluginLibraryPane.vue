@@ -22,16 +22,16 @@ import type {
   PluginInfo, PluginPermissionsView, StagingRecord,
   ExtensionEntry, AgentToolInfo, DevPluginInfo,
   EventChainEntry, EventDescriptionEntry, AssemblyRowInfo,
-} from 'ac-client-ui-settings/client/types.ts';
+} from 'ac-client-ui-settings/client/api';
 // 插件域数据面（M29 P1-3a 归域——rpc 必传）；治理面（get/setEventPolicy）
 // 与全局默认层（get/setGlobalSetting）留守 settings api（domain→base 合法）
 import * as api from './pluginApi.ts';
 import type { CatalogBuiltinRow, CatalogLocalRow, CatalogPendingRow, MarketResult } from './pluginApi.ts';
-import { getEventPolicy, setEventPolicy, getGlobalSettings, setGlobalSetting } from 'ac-client-ui-settings/client/api.ts';
+import { getEventPolicy, setEventPolicy, getGlobalSettings, setGlobalSetting } from 'ac-client-ui-settings/client/api';
 import { useClientContext } from 'ac-client-runtime';
 import { Button, Checkbox, Icon, Modal, SearchInput, Tabs, toastOk, toastError } from '@agentchat/webui-kit';
 import StagingReviewModal from './StagingReviewModal.vue';
-import ConfirmDialog from 'ac-client-ui-settings/client/components/ConfirmDialog.vue';
+import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 import ExtensionSettingsModal from './ExtensionSettingsModal.vue';
 
 const props = defineProps<{

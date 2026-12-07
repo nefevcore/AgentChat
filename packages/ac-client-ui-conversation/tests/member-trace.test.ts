@@ -5,7 +5,7 @@
 // member 恒最右键库规格）；缺席回落 pairKey sort 语义（现状不变）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { fetchPairHistory } from 'ac-client-ui-conversation/client/historyApi.ts';
+import { fetchPairHistory } from '../client/historyApi.ts';
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 const rpc = {

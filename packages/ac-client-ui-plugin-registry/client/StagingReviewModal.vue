@@ -4,7 +4,7 @@
 // 文件树 + 内容预览 + requiredGrants 强制勾选 + 批准/拒绝
 // ============================================================
 import { ref, watch } from 'vue';
-import type { StagingRecord, StagingFileInfo, PluginPermissionsView } from 'ac-client-ui-settings/client/types.ts';
+import type { StagingRecord, StagingFileInfo, PluginPermissionsView } from 'ac-client-ui-settings/client/api';
 import * as api from './pluginApi.ts';
 import { useClientContext } from 'ac-client-runtime';
 import { Modal, Button, Icon } from '@agentchat/webui-kit';

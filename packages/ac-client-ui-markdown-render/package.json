@@ -6,8 +6,7 @@
   "description": "markdown-render 骨架前端行（cr-920 通道壳退役迁入）：消息内容渲染策略模块——owning 声明（本包）+ 资产 re-export 主线 renderer（零副本）",
   "exports": {
     ".": "./client/index.ts",
-    "./client": "./client/index.ts",
-    "./client/*": "./client/*"
+    "./client": "./client/index.ts"
   },
   "ac": {
     "faces": {

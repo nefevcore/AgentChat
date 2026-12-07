@@ -10,7 +10,7 @@
 // ============================================================
 import { ref, computed } from 'vue';
 import { Button, Input, Modal, Select, Textarea } from '@agentchat/webui-kit';
-import { useSettings } from 'ac-client-ui-settings/client/useSettings.ts';
+import { useSettings } from 'ac-client-ui-settings/client/api';
 
 const settings = useSettings();
 

@@ -7,8 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*",
-    "./client": "./client/index.ts",
-    "./client/*": "./client/*"
+    "./client": "./client/index.ts"
   },
   "scripts": {
     "test": "node ../../scripts/run-tests.mjs ."

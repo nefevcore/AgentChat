@@ -758,9 +758,6 @@ importers:
       ac-client-ui-shell:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-shell
-      ac-client-ui-singles:
-        specifier: workspace:*
-        version: link:../../packages/ac-client-ui-singles
       ac-client-ui-skill:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-skill
@@ -819,6 +816,9 @@ importers:
       ac-client-ui-markdown-render:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-markdown-render
+      ac-plugin-core:
+        specifier: workspace:*
+        version: link:../../packages/ac-plugin-core
       jsdom:
         specifier: ^25.0.0
         version: 25.0.1(canvas@3.2.3)(supports-color@10.2.2)

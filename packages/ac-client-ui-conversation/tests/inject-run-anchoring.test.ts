@@ -7,9 +7,9 @@
 // afterStep）。旧后端帧（无 run 键）回落位置启发不回归。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildTurns, historyRowToChatMessage } from 'ac-client-ui-conversation/client/feed.ts';
-import { toHistoryMessages } from 'ac-client-ui-conversation/client/historyApi.ts';
-import { readFallbackProbes, resetFallbackProbes } from 'ac-client-ui-conversation/client/fallback-probes.ts';
+import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
+import { toHistoryMessages } from '../client/historyApi.ts';
+import { readFallbackProbes, resetFallbackProbes } from '../client/fallback-probes.ts';
 
 /** 直播注入行（showEventNotice 产物同形——cr-1285 起带 runId） */
 const liveInj = (id: string, ts: number, runId?: string) => ({
