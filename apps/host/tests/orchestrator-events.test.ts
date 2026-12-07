@@ -50,7 +50,7 @@ function shellOf(shells: FakeShell[]): FakeShell {
 }
 
 describe('壳拉起系统事件（cr-1182 批1）', () => {
-  it('首拉落一条 shell-start（归属位 = agentId；他人不可见）', async () => {
+  it('首拉落一条 shell-start（归属位 = agentId；他人不可见；载荷带本代 pid——cr-1649）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const shells: FakeShell[] = [];
     const orch = createOrchestrator({
@@ -62,6 +62,7 @@ describe('壳拉起系统事件（cr-1182 批1）', () => {
       const events = readSystemEventsSince(ROOT, 0).filter((e) => e.kind === 'shell-start');
       expect(events).toHaveLength(1);
       expect(events[0].agentId).toBe('alpha');
+      expect(events[0].payload).toEqual({ pid: shells[0].pid });
     } finally {
       orch.close();
     }
@@ -85,6 +86,8 @@ describe('壳拉起系统事件（cr-1182 批1）', () => {
       // 覆盖率断言：respawn 形态至少再落一条（不是只认 ensureAgent 的 spawn 点）
       expect(events.length).toBeGreaterThanOrEqual(2);
       expect(events.every((e) => e.agentId === 'beta')).toBe(true);
+      // 回调路径（未来 adoption）同样带 pid——每条事件对应各自那一代壳（cr-1649）
+      expect(events.map((e) => e.payload?.pid)).toEqual(shells.map((s) => s.pid));
     } finally {
       orch.close();
     }

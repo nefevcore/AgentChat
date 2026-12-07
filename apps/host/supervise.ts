@@ -70,7 +70,7 @@ export type LoadFailureSink = (name: string, error: string) => Promise<void>;
 
 /** 监护事件（宿主编排面消费——日志/告警面） */
 export type SuperviseEvent =
-  | { type: 'adopted'; agentId: string; bootId: string; transportHint: string }
+  | { type: 'adopted'; agentId: string; bootId: string; transportHint: string; pid: number }
   | { type: 'respawned'; agentId: string; attempt: number; delayMs: number }
   | { type: 'shell-exit'; agentId: string; code: number | null; signal?: string | null; stderrTail?: string[] }
   | { type: 'declared-dead'; agentId: string; reason: 'heartbeat-lost' | 'idle-exit' }
@@ -128,8 +128,9 @@ export interface SuperviseHandle {
    * 熔断态抛错（熔断 = 宿主重启入口解，不静默半拉起）。
    */
   restart(): Promise<void>;
-  /** adopted 订阅（每次拉起/重拉成功后回调——re-tap 面经此接线） */
-  onAdopted(cb: (hint: string) => void): void;
+  /** adopted 订阅（每次拉起/重拉成功后回调——re-tap 面经此接线；pid = 本代壳进程，
+   *  cr-1649 系统事件载荷用） */
+  onAdopted(cb: (hint: string, pid: number) => void): void;
   /**
    * socket 探测喂活（换代接管 D1 双源之二）：编排面 peek 成功后接线——
    * spawn 壳与接管壳共用（双源任一在喂即活）。
@@ -168,7 +169,7 @@ export async function superviseShell(
   const warden = new ShellWarden(input.agentId, config);
   const events: GuardianEvent[] = [];
   const superviseEvents: SuperviseEvent[] = [];
-  const adoptedCallbacks: Array<(hint: string) => void> = [];
+  const adoptedCallbacks: Array<(hint: string, pid: number) => void> = [];
   let attempt = 0;
   let stopped = false;
   let broken = false;
@@ -220,11 +221,11 @@ export async function superviseShell(
           warden.feedLine('boot.ready\t' + shell.bootId + '\t' + shell.transportHint
             + (adopted.fingerprintRoot !== undefined ? '\t' + adopted.fingerprintRoot : ''), now());
         }
-        pushEvent({ type: 'adopted', agentId: input.agentId, bootId: adopted.bootId, transportHint: adopted.transportHint });
+        pushEvent({ type: 'adopted', agentId: input.agentId, bootId: adopted.bootId, transportHint: adopted.transportHint, pid: shell.pid });
         // adopted 订阅面（cr-551 编排面）：re-tap 等消费方经此接线，每次
         // 拉起/重拉成功都触发（新壳新连接——旧 tap 由消费方幂等收旧）
         for (const cb of adoptedCallbacks) {
-          try { cb(adopted.transportHint); } catch { /* 订阅方异常不阻断监护链 */ }
+          try { cb(adopted.transportHint, shell.pid); } catch { /* 订阅方异常不阻断监护链 */ }
         }
       }
       // 装载失败回报（cr-543 → cr-1129 批4）：承载面 = boot-progress.json

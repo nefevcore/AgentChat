@@ -367,13 +367,16 @@ export function createOrchestrator(options: OrchestratorOptions): OrchestratorHa
         //  · 接管活壳（adoptLiveShells 的 socket-only 首拉）不算重启——壳没死，
         //    记了即假信息。takeoverAdoption 标记消费后跳过。
         // 已 adopted 的情形单独补记（回调只对未来生效），与 re-tap 同款两段式。
-        // fail-soft（纯库内吞写失败）。
-        const recordShellStart = (): void => {
+        // fail-soft（纯库内吞写失败）。载荷带本代 pid（cr-1649）：注入行直接告知
+        // 「当前代 pid」，Agent 据此确认自己跑在哪一代，不必再调工具探进程。
+        // spawn 的 child.pid 缺席边角以 -1 哨兵——不落（渲染侧按缺席处理，不出噪声）。
+        const recordShellStart = (pid: number): void => {
           if (takeoverAdoption.delete(agentId)) return; // 接管 ≠ 重启
-          appendSystemEvent(options.dataRoot, 'shell-start', {}, agentId);
+          appendSystemEvent(options.dataRoot, 'shell-start', pid > 0 ? { pid } : {}, agentId);
         };
-        handle.onAdopted(recordShellStart);
-        if (handle.superviseEvents.some((e) => e.type === 'adopted')) recordShellStart();
+        handle.onAdopted((_hint, pid) => recordShellStart(pid));
+        const adoptedNow = handle.superviseEvents.find((e) => e.type === 'adopted');
+        if (adoptedNow !== undefined) recordShellStart(adoptedNow.pid);
         if (options.tap !== undefined) {
           handle.onAdopted((hint) => { void options.tap!(agentId, hint); });
           const hint = handle.superviseEvents.find((e) => e.type === 'adopted')?.transportHint;
