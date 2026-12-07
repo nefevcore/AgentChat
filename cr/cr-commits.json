@@ -1,6 +1,6 @@
 {
- "scannedHead": "0a6575a6a799f59c0d323cfc5474bc060a6cb7a8",
- "generatedAt": "2026-12-07T07:26:31.922Z",
+ "scannedHead": "446249c7f1ccbb7a282ec98660aeb80d4f1c11d6",
+ "generatedAt": "2026-12-07T07:48:22.058Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7331,6 +7331,11 @@
     "sha": "46a2a5d7c44a96e863711edef62e3f26a3bddaec",
     "date": "2026-11-29",
     "subject": "feat(ledger): cr-1438 双端账本显式注册补全——三态记账模型（对等 a~b 两端各一 sessions 混记＝正确终态 / 委托 subagent 角色分流 / 通道 IM+timer 发起方无域→显式注册）+ ExternalLedgerWriter 纯核新面（域外机制记账：开卷+append+seq 续接+fsync+requestId 幂等；行协议与 LedgerWriter 同构——外卷是合法 v2 账本）+ 通道端通信账 reception/delegations（入向消息+出向回执同卷，通道为发起方）+ timer 委派账开卷（场景3 bug：全系统 delegations 原无自会话键卷，断链修复）+ 文档 §2.3 三态表与作用域原则"
+   },
+   {
+    "sha": "93c93e9ae3770e122ad3afa6ae8a664f697320ba",
+    "date": "2026-12-07",
+    "subject": "fix(test): cr-1639 timers-row cr-1438 用例全量跑时序 flake——once 种子 at 在 seed 时定死而 armedAt 落在行 boot 装载时，满载下 boot 慢过 at 即按 expired 静默归档不投递（waitUntil 5s 超时，隔离恒绿）；种子改网格触发器（every 250ms + until.count，下一刻 arm 时自算与 boot 耗时无关），开卷判据落到唤醒行本体（session-header 与唤醒行两次 fsync，文件存在 ≠ 唤醒行已落卷）"
    }
   ],
   "1440": [
@@ -9677,6 +9682,11 @@
     "sha": "b09257bb688066aa9e1d0f4867497300b269b158",
     "date": "2026-12-07",
     "subject": "feat(archive): cr-1637 归档整理指令换轴——以保留正确的行动轨迹为主线（做了什么 / 具体怎么做 / 结果如何确认，完整先于精炼；弯路只记教训；既有总结仍有效部分带入），删请求指令篇幅建议值 + cr-1638 提交回执去精炼引导（「偏长，下次可更精炼」退役；digestTokenCap / SUMMARY_TOKEN_CAP / digestCapOf 随之删除）"
+   },
+   {
+    "sha": "93751226b87e6a3f8ca802e64668ab39b8b246bf",
+    "date": "2026-12-07",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1637 / cr-1638）"
    }
   ],
   "1638": [
@@ -9689,6 +9699,23 @@
     "sha": "b09257bb688066aa9e1d0f4867497300b269b158",
     "date": "2026-12-07",
     "subject": "feat(archive): cr-1637 归档整理指令换轴——以保留正确的行动轨迹为主线（做了什么 / 具体怎么做 / 结果如何确认，完整先于精炼；弯路只记教训；既有总结仍有效部分带入），删请求指令篇幅建议值 + cr-1638 提交回执去精炼引导（「偏长，下次可更精炼」退役；digestTokenCap / SUMMARY_TOKEN_CAP / digestCapOf 随之删除）"
+   },
+   {
+    "sha": "93751226b87e6a3f8ca802e64668ab39b8b246bf",
+    "date": "2026-12-07",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1637 / cr-1638）"
+   }
+  ],
+  "1639": [
+   {
+    "sha": "446249c7f1ccbb7a282ec98660aeb80d4f1c11d6",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账登记（cr-1639）"
+   },
+   {
+    "sha": "93c93e9ae3770e122ad3afa6ae8a664f697320ba",
+    "date": "2026-12-07",
+    "subject": "fix(test): cr-1639 timers-row cr-1438 用例全量跑时序 flake——once 种子 at 在 seed 时定死而 armedAt 落在行 boot 装载时，满载下 boot 慢过 at 即按 expired 静默归档不投递（waitUntil 5s 超时，隔离恒绿）；种子改网格触发器（every 250ms + until.count，下一刻 arm 时自算与 boot 耗时无关），开卷判据落到唤醒行本体（session-header 与唤醒行两次 fsync，文件存在 ≠ 唤醒行已落卷）"
    }
   ]
  }
