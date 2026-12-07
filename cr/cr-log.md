@@ -1654,3 +1654,5 @@
 - 【cr-1634 2026-12-07 deliverOutcomeOf 排队如实回报：receiveEnvelope 返 queued 映射 kind:queued（此前落 run 分支——空 result + 账本末行当终稿，send_agent wait=false 把已排队当已回复）】
 - 【cr-1635 2026-12-07 会话视图驱动行归口：无 run 键 context 行的 requestId 命中 run-<id> 且该 run 有事实 → 归口注入卡（排队的归档请求卡挂整理轮，不再显示在在途轮步流中间）】
 - 【cr-1636 2026-12-07 deliver 回执 ledger-only 如实回报（kind:ledgered——不唤起的落账：silent 便签 / 控制面 / 完成回执 / 代答），不再并入 queued（「对方正忙，消息已入队」对不唤起的信是撒谎）；send_agent 回执文案跟进】
+- 【cr-1637 2026-12-07 归档整理指令换轴：请求指令去篇幅建议值（token 上限）、总结内容改以保留正确的行动轨迹为主线（可复现粒度、完整先于精炼、既有总结仍有效部分带入）；session_digest 参数说明同步】
+- 【cr-1638 2026-12-07 归档整理回执去精炼引导：session_digest 超长回执「偏长，下次可更精炼——建议 N token 内」退役（提交回执恒为已收录）；篇幅建议值机制整体退役（digestTokenCap 设置 / SUMMARY_TOKEN_CAP / digestCapOf 随之删除）】
