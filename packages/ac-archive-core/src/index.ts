@@ -147,10 +147,6 @@ export function replayTokensOf(m: ArchiveMessage, viewer?: string): number {
   return estimateTokens(m.content ?? '');
 }
 
-/** 总结长度建议值（cr-1189 V3：提交面结构化后格式门槛退役——无意图词
- *  校验、不限长度，超建议值仅提示引导；per-Agent settings['archive']
- *  .digestTokenCap 可调）。 */
-export const SUMMARY_TOKEN_CAP = 4000;
 // summaryCommittable 启发式校验随 V2 概要提交协议退役（cr-1189 §2.4）——
 // 工具参数 = 显式提交意图，无「误把汇报当摘要」的提取歧义。
 

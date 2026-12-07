@@ -13,7 +13,7 @@
 //   · 整理轮 = 机制信经 conversation.deliver 唤醒的普通 run（请求注入
 //     行 + 机制信封；排队/steer 语义免费），终稿照常落账进会话流；
 //   · 总结提交 = session_digest 工具参数（唯一提交面——零格式门槛，
-//     长度仅提示引导）；run 收束后从 run 事实捞调用参数落摘要注入行
+//     长度不设限也不引导）；run 收束后从 run 事实捞调用参数落摘要注入行
 //     （archive-summary，单一事实源——回放头随 fold 单源置首）；
 //   · 无 digest = 「无新总结压缩」（合法态）：边界照落、摘要行不落、
 //     回放头沿用上一代——亲写 summary.md 与终稿启发式随 V2 退役；
@@ -32,7 +32,6 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import {
   DEFAULT_ARCHIVE_BUDGETS,
-  SUMMARY_TOKEN_CAP,
   archiveBucketOf,
   archiveMaxTokensOfConvSettings,
   keepBudgetOf,
@@ -47,7 +46,6 @@ import {
   type ArchiveBudgets,
 } from 'ac-archive-core';
 import type { ToolCall, ToolResult } from 'ac-tools';
-import { estimateTokens } from 'ac-text-budget';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
@@ -222,14 +220,16 @@ export class ArchiveShellService extends Service {
 
     // session_digest 工具注册（cr-1189 §2.2——工具随 archive 行装配，
     // 全 Agent 恒有）：压缩轮 pending 标记在场时接收总结（唯一提交面），
-    // 否则无副作用提示返回（防会话内被名字诱骗误调用）。长度不设硬闸
-    // ——超建议值仅提示引导（per-Agent settings['archive'] 可调）。
+    // 否则无副作用提示返回（防会话内被名字诱骗误调用）。长度不设闸也
+    // 不引导——请求指令与提交回执都不写篇幅建议值 / 精炼提示（cr-1637 /
+    // cr-1638：总结以保留正确的行动轨迹为主线，完整先于精炼；篇幅引导
+    // 会让模型为压篇幅丢弃可复现的操作细节）。
     ctx.tools.register({
       name: 'session_digest',
       description: '仅在归档整理轮调用——收到压缩请求注入后，把整理结果作为唯一参数提交。会话内其他场景勿调用。',
       parameters: {
         type: 'object',
-        properties: { text: { type: 'string', description: '总结全文（自然语言；建议精炼覆盖关键决策、结论与待办）' } },
+        properties: { text: { type: 'string', description: '总结全文（自然语言；内容取舍按归档整理请求的指令——以正确的行动轨迹为主线，完整先于精炼）' } },
         required: ['text'],
       },
       execute: async (args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> => {
@@ -245,23 +245,9 @@ export class ArchiveShellService extends Service {
         const text = typeof args.text === 'string' ? args.text : '';
         if (text.trim() === '') return { ok: false, error: 'text 不能为空——把整理结果全文作为参数提交。' };
         this.digestCommits.set(uuid, text);
-        const cap = this.digestCapOf(uuid);
-        if (estimateTokens(text) > cap) {
-          return { ok: true, output: { committed: true, note: '总结已收录（偏长，下次可更精炼——建议 ' + cap + ' token 内）。' } };
-        }
         return { ok: true, output: { committed: true } };
       },
     });
-  }
-
-  /**
-   * 总结长度建议值（per-Agent settings['archive'].digestTokenCap 覆盖
-   * 行缺省——提示引导面，非硬闸）。
-   */
-  private digestCapOf(uuid: string): number {
-    const settings = this.archiveSettingsOf();
-    const v = (settings as { digestTokenCap?: unknown } | null)?.digestTokenCap;
-    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : SUMMARY_TOKEN_CAP;
   }
 
   /** 会话目录（本 agent 域——经 ledger.sessionDirOf 单源：cr-1380 A2 起
@@ -714,10 +700,13 @@ export class ArchiveShellService extends Service {
    * cr-1190 续修：删「整理工作文件」（TODO.md/DONE.md/note/）条目——主线
    * ac-archive 时代遗物：TODO 归 todo 工具、知识库归 memory 行，归档轮插手
    * = 双事实源 + 每轮固定 2-3 步开销（DONE.md 实测滚至 268KB 无出清机制）。
+   * cr-1637：内容引导换轴——删篇幅建议值（「建议 N token 内」会让模型为压
+   * 篇幅丢弃可复现的操作细节），新增专条引导以行动轨迹为主线、尽可能完整
+   * 保留其中正确的部分（做了什么 / 怎么做 / 结果如何确认）；既有总结里仍
+   * 有效的内容带入（旧摘要行随本次归档被 shadow——foldDigestOf 只认最新
+   * 未 shadow 行，不带入即丢）。
    */
   private reviewPrompt(uuid: string): string {
-    const budget = Math.max(400, Math.ceil(this.budgetsFor(uuid).maxContextTokens * 0.004));
-    const cap = this.digestCapOf(uuid);
     const self = uuid === this.agentId + '~' + this.agentId;
     // 对话方称呼（cr-1192 续修）：对桶键取对端 agent；single 会话键 = uuid
     // 形（无 ~、不含 agentId）——split('~') 单元素命中自身，此前把整段
@@ -725,15 +714,23 @@ export class ArchiveShellService extends Service {
     // 的对话方恒为用户，直呼「用户」。
     const s = parseKey(uuid);
     const other = s.shape === 'pair' ? (s.left !== this.agentId ? s.left : s.right !== this.agentId ? s.right : '用户') : '用户';
-    const subject = self
-      ? '自上次总结以来的全部运行日志（不只最近一轮——包括更早的机制触发记录与推送结论）的关键事件、推送结论、失败教训与待跟进事项'
-      : '自上次总结以来的整段会话（不只最近一轮——包括更早的多轮对话）的关键决策、重要结论、用户偏好和待办事项';
+    const scope = self
+      ? '自上次总结以来的全部运行日志（不只最近一轮——包括更早的机制触发记录与推送结论）'
+      : '自上次总结以来的整段会话（不只最近一轮——包括更早的多轮对话）';
+    // 轨迹的确认面与次要条目随会话形态分流：自会话无对话方，正确性只能由
+    // 验证与执行结果坐实；对桶会话另有对方的确认或纠正、用户的要求与偏好。
+    const confirm = self ? '验证通过、执行结果等事实' : '跑通的验证、对方的确认或纠正';
+    const extras = self
+      ? '关键事件、推送结论、失败情况与待跟进事项及其当前进度'
+      : '关键决策及其理由、用户的明确要求与偏好、待办事项及其当前进度';
     const head = self
       ? '[归档整理] 你的自会话运行日志（会话键 ' + uuid + '）需要滚动整理，早期机制触发记录即将移出会话流。请完成以下整理：'
       : '[归档整理] 你与「' + other + '」的会话（会话键 ' + uuid + '）已达到归档阈值，早期消息即将移出会话流。请在归档前完成以下整理：';
     return [
       head,
-      '1. 【提交会话总结】基于当前完整上下文与既有总结整理（不必逐条回读），把' + subject + '，整理为一段自然语言（建议 ' + Math.min(cap, budget) + ' token 内），调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。注意覆盖范围是自上次总结以来的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
+      '1. 【提交会话总结】基于当前完整上下文与既有总结整理（不必逐条回读），把' + scope + '整理为一段自然语言，调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。覆盖范围是这其间的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
+      '2. 【保留正确的行动轨迹】早期消息移出后，这份总结（接替既有总结）是你了解已归档内容的唯一来源，也是后续继续工作的依据。请如实依据前面会话中实际发生的内容，以你的行动轨迹为主线，尽可能完整地保留其中正确的部分：做了什么、具体怎么做的（改了哪些文件、用了什么命令或方案）、结果如何得到确认（' + confirm + '）——写到之后的你不必重新摸索即可照此接续的粒度，不要压缩成只剩抽象的决策与结论。篇幅以轨迹完整为先，不必为精炼牺牲可复现的细节。没走通的弯路与被否决的做法各用一句话记下教训（防止重走），不必展开过程。',
+      '3. 【其余要点】既有总结（如有）里仍然有效的内容（未被推翻的决策、仍需沿用的做法、未完成的事项）一并带入——旧总结随本次归档移出回放，不带入即丢失。另记下：' + extras + '。',
       'context 注入行（记忆快照/技能注入等）是机制材料，不属于会话事实，无需纳入总结。',
       '这是机制任务：不要发起对话、不要等待回复；提交总结后简短确认即可，系统会自动归档。',
     ].join('\n');

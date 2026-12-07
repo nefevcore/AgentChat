@@ -194,6 +194,20 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 10_000);
 
+  it('cr-1638 回执去精炼引导：整理轮内超长提交 → 回执恒为已收录，不带「偏长 / 更精炼」提示', async () => {
+    seedAgent('upsilon', { archive: { maxContextTokens: 1_000_000 } });
+    const h = await bootShellRows('upsilon');
+    try {
+      const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown> };
+      // 远超旧建议值（4k token）的总结——引导退役前此处回执带 note「偏长，下次可更精炼」
+      const out = await toolsSvc.execute({ name: 'session_digest', args: { text: '轨迹细节。'.repeat(4000) }, conversationId: 'user~upsilon', meta: { 'archive-review-request': true } });
+      expect((out as { ok: boolean }).ok).toBe(true);
+      expect((out as { output?: unknown }).output).toEqual({ committed: true });
+    } finally {
+      await h.dispose();
+    }
+  }, 10_000);
+
   it('cr-1480 幽灵指令回归：授权随 run meta 生灭——meta 在场放行、缺席拒绝（与 pending 时间窗解耦）', async () => {
     // 现场回放（2026-11-29 mathematician）：归档轮收束后注入行留在账本，晚间
     // 定时轮读到旧指令调 session_digest → 旧守卫拒（pending 已清）+ 文案推责
@@ -624,6 +638,31 @@ describe('archive 行（cr-1189 V3）', () => {
       // single：称「用户」，不把裸 uuid 当对方嵌进「你与「…」」
       expect(segTextAll.includes('你与「用户」的会话')).toBe(true);
       expect(segTextAll.includes('你与「single-uuid-key」')).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1637：reviewPrompt 不写篇幅建议值、以保留正确的行动轨迹为主线', async () => {
+    seedAgent('tau', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    let prompt = '';
+    const h = await bootShellRows('tau', { digestText: '总结。' });
+    try {
+      // 整理轮驱动信的正文即请求指令（与落账的 archive-review-request 行同串）
+      // ——包一层 conversation stub 的 deliver 截取入参
+      const inner = h.conversation.deliver;
+      h.conversation.deliver = async (agentId, inbound, options) => { prompt = inbound; return inner(agentId, inbound, options); };
+      await h.archive.requestArchive('user~tau');
+      expect(prompt).toContain('你与「user」的会话');
+      // 篇幅：指令面不给 token 建议值（提交回执面同样不引导——见 cr-1638 用例）
+      expect(prompt).not.toMatch(/token 内/);
+      // 内容：以行动轨迹为主线、完整先于精炼；既有总结仍有效的部分带入
+      expect(prompt).toContain('保留正确的行动轨迹');
+      expect(prompt).toContain('不必为精炼牺牲可复现的细节');
+      expect(prompt).toContain('旧总结随本次归档移出回放');
+      // 既有约束仍在：覆盖范围（cr-1350）/ 首轮膨胀缓解（V3 §2.6）
+      expect(prompt).toContain('不要只总结最近一次运行');
+      expect(prompt).toContain('不必逐条回读');
     } finally {
       await h.dispose();
     }
