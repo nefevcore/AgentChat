@@ -1649,3 +1649,4 @@
 
 - 【cr-1629 2026-12-07 perf(shell): 壳启动开销优化——主体指纹按包根去重 / pwsh 探测惰性化 / 凭据密钥惰性派生 / inbox 快照与恢复面扫描合一 / sap-adt 行懒装载】
 - 【cr-1630 2026-12-07 inbox durable 先于落账（根除「只落账未执行」崩溃窗口）——退役 boot 收尾对账 reconcileUndelivered 与 readLedgerTail】
+- 【cr-1632 2026-12-07 restart_shell 续跑撞归档整理轮失效：boot 续跑注入前按会话状态先收口达阈归档（requestArchive 合并在途编排）；排队整理指令行回放改随驱动 run 轮位（驱动行绑定）；整理轮等待窗判据改 exact run】
