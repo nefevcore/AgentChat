@@ -1653,3 +1653,4 @@
 - 【cr-1633 2026-12-07 事件信封 run 按会话模型：driveRun 模型解析补 conv-settings 会话 model（信封显式 > 会话模型 > 快照/Agent 默认）——此前事件轮恒落 Agent 默认，restart_shell 续跑轮由另一档模型执行且与用户轮交替触发快照重算】
 - 【cr-1634 2026-12-07 deliverOutcomeOf 排队如实回报：receiveEnvelope 返 queued 映射 kind:queued（此前落 run 分支——空 result + 账本末行当终稿，send_agent wait=false 把已排队当已回复）】
 - 【cr-1635 2026-12-07 会话视图驱动行归口：无 run 键 context 行的 requestId 命中 run-<id> 且该 run 有事实 → 归口注入卡（排队的归档请求卡挂整理轮，不再显示在在途轮步流中间）】
+- 【cr-1636 2026-12-07 deliver 回执 ledger-only 如实回报（kind:ledgered——不唤起的落账：silent 便签 / 控制面 / 完成回执 / 代答），不再并入 queued（「对方正忙，消息已入队」对不唤起的信是撒谎）；send_agent 回执文案跟进】
