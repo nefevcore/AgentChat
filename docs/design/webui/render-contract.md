@@ -100,6 +100,7 @@ A→B 顺序依赖;C/D 可与 A 并行。
 1. 带数据面的 event 行(如 singles 设置变更通知,label:'会话设置变更')从「event 分隔符」升为 inject-card——**待裁决 §六-2**;
 2. 无 run 锚的直落 context 行(cr-1106 兜底产物)从尾段直落行归入 inject-card 通道;
 3. v1 存量 skill context 行(无 run 键)从「尾段直落 context 行」变为 inject-card(带 label 数据面)——cr-1132 起这些行随时间全序自然落位、携带投影层 anchor,前端按锚挂轮(inject-card-anchoring-plan.md 已实施);
+4. 驱动行归口(cr-1635,2026-12-07):无 run 键的 context 行,其 requestId 是某 run 的信封 id(`run-<requestId>`)且该 run 已有事实 → 投影层归口到该 run(注入卡携带 run 键,前端按 run 键挂轮头——cr-1285 P3-4 主机制),不再按行时刻直落。适用面 = 归档请求行(请求行即入站行:请求时刻落账、整理轮撞 busy 排队后才消费——直落会落在在途轮步流中间,01a24c1b 现场);与 LLM 回放的驱动行绑定(compaction-v3-injection §8 #9)同构。run 尚无事实(请求刚落、整理轮未起步)= 维持直落卡,起跑后刷新归位;event 源行(分隔符语义)不归口。
 
 ## 六、待裁决
 

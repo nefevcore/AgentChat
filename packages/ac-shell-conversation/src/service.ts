@@ -926,6 +926,10 @@ export class ConversationService extends Service {
   /** deliver 结果映射：settled → run（终稿从账本回放取——settlement 已落） */
   private deliverOutcomeOf(uuid: string, handle: string, summary: Awaited<ReturnType<ConversationService['receiveEnvelope']>>): DeliverOutcome {
     if (summary === 'steered') return { kind: 'steered', handle };
+    // cr-1634：排队如实回报——此前落到下方 run 分支（空 result + 账本末行当
+    // 终稿）：send_agent wait=false 把「已排队」当「已投递并收到对方回复」，
+    // reply 字段是对端上一轮终稿。
+    if (summary === 'queued') return { kind: 'queued', handle };
     if (summary === 'deduped') return { kind: 'deduped', handle };
     if (summary === 'ledger-only') return { kind: 'queued', handle };
     const rows = this.ctx.ledger.historyFor(uuid);
@@ -1030,6 +1034,24 @@ export class ConversationService extends Service {
     const fallback = poolFallbackRef(this.readPoolConfig(), declared);
     if (fallback !== undefined) return { provider: declared ?? fallback.provider, model: fallback.model };
     return { ...(declared !== undefined ? { provider: declared } : {}), model: direct ?? 'mock' };
+  }
+
+  /**
+   * run 生效模型（cr-1633）：信封显式 model > 会话模型（conv-settings——用户在
+   * 该会话选定的模型。宿主发信合并点〔web-api send：显式入参 > conv-settings〕
+   * 已把它并入用户信封的显式位；事件信封无 model 位、存量 / agent 发的话语
+   * 信封也可能缺席——此前恒落末档 Agent 默认：restart_shell 续跑轮（「按终稿
+   * 继续」）由另一档模型执行，且与用户轮交替逐轮触发快照 ③ 重算〔指纹 model
+   * 域变〕）> 会话快照 / Agent 配置 + 池回落（effectiveModelRef）。
+   * 会话模型读 effective（cr-1083 conv-scope：无人桶恒 {}——自会话 / 任务
+   * 会话的残留值不压 Agent 配置）；垫片缺席（单测最小树）= 无会话模型。
+   */
+  private runModelRefOf(conversationId: string, config: AgentConfig, override: string | undefined): { provider?: string; model: string } {
+    const sessionModel = override !== undefined && override !== ''
+      ? override
+      : (this.ctx.get('convSettings', false) as { effective(id: string): Record<string, string> } | undefined)
+        ?.effective(conversationId).model;
+    return this.effectiveModelRef(config, sessionModel);
   }
 
   /**
@@ -1148,13 +1170,16 @@ export class ConversationService extends Service {
         // 链跑每轮同理：出队不清标记（takeQueuedBatch 非破坏性——cr-1630），
         // 标记从入队起一直在盘，收束清整批。事件信封恒 durable（cr-1520）。
         // run 装配覆盖面（cr-1520）：话语信封携 model/access 覆盖；事件信封无此
-        // 两位（节律与装配归因果机器 / 会话快照）——传空对象（≠ null：null 是干跑）
+        // 两位（节律归因果机器；模型取会话模型——下方 runModelRefOf，cr-1633）——传空对象（≠ null：null 是干跑）
         const overrides: RunOverrides = isEventEnvelope(env) ? {} : env;
+        // run 生效模型单点求值（cr-1633）：快照对账与 run 请求同引本值
+        //（红线：快照指纹 model ≡ request.model）。
+        const modelRef = this.runModelRefOf(uuid, config, overrides.model);
         // cr-888 singles 前缀快照对账（②diff 在 run 入口、history 派生之前）：
         // 变化通知行先落账——本 run messages 复读即自带（无需 splice 注入）。
         let frozen: FrozenPromptSection[] | undefined;
         if (this.isSingles(uuid)) {
-          frozen = await this.syncPrefixSnapshot(uuid, config, overrides, runId);
+          frozen = await this.syncPrefixSnapshot(uuid, config, modelRef, overrides, runId);
         }
         // run 有效档位单次求值（cr-947：信封 ?? 会话键——装配与下文同源）
         const runAccess = this.effectiveAccessOfEnv(uuid, overrides);
@@ -1197,7 +1222,7 @@ export class ConversationService extends Service {
         const result = await this.ctx.agentLoop.run({
           runId,
           agent: this.agentId,
-          ...this.effectiveModelRef(config, overrides.model),
+          ...modelRef,
           ...(effSystem.system !== undefined ? { system: effSystem.system } : {}),
           tools: this.llmToolFace(config, uuid),
           // cr-888：快照段集在场 = singles 冻结装配面（run() 入口跳过注册面求值）
@@ -1996,7 +2021,8 @@ export class ConversationService extends Service {
           ? { provider: snap.settingsFingerprint.provider }
           : {}),
       }
-      : this.modelRefOf(config);
+      // cr-1633：无快照 = 按未来首 run 的模型预览（含会话模型——与 driveRun 同解析）
+      : this.runModelRefOf(cid, config, undefined);
     const eff = this.effectiveSystemOf(config, cid);
     const request = {
       agent: this.agentId,
@@ -2168,11 +2194,11 @@ export class ConversationService extends Service {
    * 通知行落账 + 指纹更新。快照正文不因 ④ 重写（指纹字段更新 ≠ 重写正文）。
    * 崩溃顺序：先落账（await）后更新指纹——落账后崩 → 重复落同内容行
    *（requestId 幂等键收敛，冗余但如实）；反序则漏通知。
-   * env = null（干跑）→ 只读：不落通知、不更新指纹；事件信封传 {}（无
-   * model / access 覆盖位——它们不是事件信封的字段，cr-1520）。
+   * modelRef = 调用方的 run 生效模型（driveRun runModelRefOf——与本 run 请求
+   * 同值，cr-1633；干跑面 previewSystemPrompt 不经本函数）；事件信封的 env
+   * 传 {}（无 model / access 覆盖位——它们不是事件信封的字段，cr-1520）。
    */
-  private async syncPrefixSnapshot(sid: string, config: AgentConfig, env: RunOverrides | null, runId: string): Promise<FrozenPromptSection[]> {
-    const modelRef = env !== null ? this.effectiveModelRef(config, env.model) : this.modelRefOf(config);
+  private async syncPrefixSnapshot(sid: string, config: AgentConfig, modelRef: { provider?: string; model: string }, env: RunOverrides, runId: string): Promise<FrozenPromptSection[]> {
     const nextFp = this.fingerprintOf(sid, config, modelRef, env);
     const snap = readPrefixSnapshot(this.dataRoot, sid);
     // ③ 重算触发：无快照 / model 域变 / 正文域漂移。段位漂移判据 = 名集相等但
@@ -2203,7 +2229,6 @@ export class ConversationService extends Service {
       writePrefixSnapshot(this.dataRoot, sid, created);
       return created.sections;
     }
-    if (env === null) return snap.sections;
     const d = diffFingerprints(snap.settingsFingerprint, nextFp, { defaultWorkdir: this.defaultWorkdirOf() });
     if (d.notices.length > 0) {
       await this.ctx.ledger.deliverRow(sid, [this.agentId], 'user', {

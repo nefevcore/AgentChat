@@ -816,4 +816,23 @@ describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮�
     expect(idxOf(llm, '记忆快照')).toBeLessThan(idxOf(llm, '定时中间步'));
     expect(idxOf(llm, '定时中间步')).toBeLessThan(idxOf(llm, '定时终稿'));
   });
+
+  // cr-1635：会话视图同构——排队落账的归档请求行归口到整理轮（注入卡挂轮），不再按
+  // 行时刻直落在在途续跑轮步流中间。
+  it('视图（cr-1635）：请求行归口到驱动 run（run 键 = 整理轮），不重复投直落卡', () => {
+    seedDriven('conv-driven-view');
+    const view = foldViewRecords(foldSession(ROOT, 'conv-driven-view'), ROOT, 'conv-driven-view');
+    const reqRows = view.filter((r) => r.message_id === 'archive-run-1');
+    expect(reqRows).toHaveLength(1);
+    expect(reqRows[0]).toMatchObject({ role: 'context', run: 'run-archive-run-1', label: '归档整理请求' });
+    expect(reqRows[0]?.agent_id).toBe(AGENT);
+  });
+
+  it('视图（cr-1635）：驱动 run 尚无事实（请求刚落、整理轮未起步）→ 保持直落卡', () => {
+    seedDriven('conv-driven-view-x', false);
+    const view = foldViewRecords(foldSession(ROOT, 'conv-driven-view-x'), ROOT, 'conv-driven-view-x');
+    const reqRow = view.find((r) => r.message_id === 'archive-run-1');
+    expect(reqRow).toMatchObject({ role: 'context' });
+    expect(reqRow?.run).toBeUndefined();
+  });
 });

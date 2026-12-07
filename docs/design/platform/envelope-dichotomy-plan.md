@@ -169,7 +169,7 @@ receipt 信封的实际效果是**会话账本里一条来自 `host` 的空发�
 | B2 | 事件路径：`source:'event'`、`origin` 直通、`replyTargetOf` null、context 行落账、名册 `[agentId, to]`、`entersInbox` 恒 true、不经 `budgetAfterReceive` |
 | B3 | `registry.register` 对事件信封不传 sender：pair 键形反演名册；uuid 键形 defer（§2.4） |
 | B4 | `PostOffice.dispatch` 对事件信封不触发 ensureHook 例外（事件目标恒是可达 Agent，不可达照常落箱——与话语同语义） |
-| B5 | **`deliver` 方言叶**（`service.ts:640-744`）：`DeliverOptions` 增 `origin?: RunOrigin`；`origin` 在场 → 两条合成路径（跨壳 L667 / 壳内 L725）构造 `EventEnvelope`（text = content，payload = meta/attachments/lane/placement），**不打 `mechanism` 标记**（事件类型自带语义）；`source:'event'` 无 `origin` 时保持现行话语 + mechanism 标记（存量发信点过渡） |
+| B5 | **`deliver` 方言叶**（`service.ts:640-744`）：`DeliverOptions` 增 `origin?: RunOrigin`；`origin` 在场 → 两条合成路径（跨壳 L667 / 壳内 L725）构造 `EventEnvelope`（text = content，payload = meta/attachments/lane/placement），**不打 `mechanism` 标记**（事件类型自带语义）；`source:'event'` 无 `origin` 时保持现行话语 + mechanism 标记（存量发信点过渡）。续修：cr-1634（2026-12-07）`deliverOutcomeOf` 对 `receiveEnvelope` 返 `'queued'` 如实映射 `kind:'queued'`（此前落 run 分支——空 result + 账本末行当终稿，send_agent wait=false 把已排队当已回复）；cr-1633 同日事件信封无 model 位 → run 装配补读会话模型（`runModelRefOf`，见 host-shell-row-manifest conv-settings 行） |
 | 测试标准 | `ac-shell-conversation` / `ac-post-office` 单测 + 集成；`apps/host` / `apps/shell` 装配链 e2e（契约改动阶梯） |
 | 验证目标 | ① 事件信封驱动的 run：`loop/run-started` 帧 `source='event'`、`origin` 与信封一致；② 事件信封收束后零 `postReply`（账本无 reply 行、outbox 零新增）；③ `historyFor` 对事件 run 的回放形状与现行 timer 唤醒 run **逐字节一致**（KV 前缀不变的等价证明——承重点是 `fold.ts` 的 context 行投影与 `recordSessionOrigin`，两者都不读 sender）；④ 存量带 `mechanism:true` 的旧信封行为不变；⑤ 事件信 busy 排队后杀壳重启，信从 inbox 恢复不丢；⑥ deliver 传 `origin` 产出的信封过 `isEventEnvelope`，无 `sender` 键 |
 

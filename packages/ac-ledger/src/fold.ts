@@ -325,12 +325,26 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     bucket.push(row);
     injectRowsOf.set(run, bucket);
   };
+  // 驱动行归口（cr-1635）：无 run 键的 context 行，其 requestId 是某 run 的信封 id
+  //（run-<requestId>）且该 run 已有事实 = 它是那个 run 的入站指令（归档请求行：
+  // 请求行即入站行——archive 行在请求时刻落账，整理轮撞 busy 排队后才消费）。
+  // 直落卡按行时刻会落在在途轮步流中间（01a24c1b 现场）；归口到驱动 run 后前端
+  // 按 run 键挂到该轮头（cr-1285 P3-4）——与 foldLlmReplay 驱动行绑定（cr-1632）
+  // 同构。run 尚无事实（请求行刚落、整理轮未起步）= 保持直落卡（直播期位置即
+  // 请求时刻，起跑后刷新归位）。event 源行是分隔符语义（轮边界，cr-1565），不归口。
+  const drivenRunOf = (c: ContextEvent): string | undefined => {
+    if (c.run !== undefined || c.source === 'event' || c.source === 'error' || c.requestId === undefined) return undefined;
+    const run = 'run-' + c.requestId;
+    return fold.runs.has(run) ? run : undefined;
+  };
   for (const c of fold.contexts) {
     // cr-1110:恒等化写法修正(原 source==='inject'||source!=='error' 前项永真)
     // ——实际语义:非 error 的带 run 键 context 行进 run 归口;error 走尾段红条,
     // 无 run 键行走尾段直落。数据面透传判据在前端(historyApi 数据面在场)。
-    if (c.source === 'error' || c.run === undefined) continue;
-    projectInject(c.run, {
+    // cr-1635：无 run 键但命中驱动 run 的行同样归口（见 drivenRunOf）。
+    const ownRun = c.run ?? drivenRunOf(c);
+    if (c.source === 'error' || ownRun === undefined) continue;
+    projectInject(ownRun, {
       role: 'context',
       content: c.content,
       ...(c.label !== undefined ? { label: c.label } : c.source !== 'inject' && c.source !== 'event' ? { label: c.source } : {}),
@@ -342,7 +356,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       message_id: c.messageId,
       timestamp: c.timestamp,
       agent_id: c.agentId,
-      run: c.run,
+      run: ownRun,
       ...(c.requestId !== undefined ? { requestId: c.requestId } : {}),
       ...(c.seq !== undefined ? { seq: c.seq } : {}),
     });
@@ -497,7 +511,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   }
   const dropRows: ViewRow[] = [];
   for (const c of fold.contexts) {
-    if (c.source === 'event' || c.source === 'error' || c.run !== undefined) continue;
+    if (c.source === 'event' || c.source === 'error' || c.run !== undefined || drivenRunOf(c) !== undefined) continue;
     dropRows.push({
       role: 'context', content: c.content,
       label: c.label ?? c.source, source: c.source,

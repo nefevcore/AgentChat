@@ -3344,6 +3344,31 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 20_000);
+
+  // cr-1634：deliver 撞 busy 排队——回执如实为 queued（此前映射 kind:'run' + 空 result，
+  // 终稿取账本末行：send_agent wait=false 把「已排队」当「已投递并收到对方回复」）。
+  it('cr-1634：deliver 撞 busy 排队 → outcome kind=queued（无 result 字段）；排队信照常消费', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { fibers, conv } = await bootTree('alpha', undefined, gate);
+    try {
+      const C = 'u-cr1634-queued';
+      const first = conv.receiveEnvelope(msg(C, 'm0', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(conv.isBusy()).toBe(true);
+      const out = await conv.deliver('alpha', '排队问', { conversationId: C, requestId: 'q1', delivery: 'queue' });
+      expect(out).toEqual({ kind: 'queued', handle: C + '~alpha' });
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', C)).rows;
+      expect(rows.some((r) => r.requestId === 'reply-q1')).toBe(true); // 排队信链跑消费照常
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
 });
 
 // cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7 / inbound-channel-plan.md §4.2 绑定键）：

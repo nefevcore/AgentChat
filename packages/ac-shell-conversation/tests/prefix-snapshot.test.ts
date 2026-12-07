@@ -36,7 +36,8 @@ class SinglesShim extends Service {
   }
 }
 /** conv-settings 读面垫片（壳内 ConvSettingsShim 同款——直读 <root>/conv-settings/<sid>.json）。
- *  测试面 singles sid 有人桶——effective 与 get 同值 */
+ *  effective 带人类门（cr-1083 conv-scope，与真实垫片同语义：无人桶恒 {}）——
+ *  cr-1633 起会话模型进 run 装配，无人桶用例（agent~agent）须走真实门。 */
 class ConvSettingsShim extends Service {
   private dataRoot: string;
   constructor(ctx: Context, dataRoot: string) {
@@ -56,13 +57,14 @@ class ConvSettingsShim extends Service {
     }
   }
   effective(conversationId: string): Record<string, string> {
-    return this.get(conversationId);
+    return humanPresentOf(conversationId) ? this.get(conversationId) : {};
   }
 }
 import { makeConversationRow, type ConversationService } from 'ac-shell-conversation';
-import { makeEnvelope, type Envelope } from 'ac-envelope-core';
+import { makeEnvelope, makeEventEnvelope, type Envelope } from 'ac-envelope-core';
 import { readPrefixSnapshot, diffFingerprints } from '../src/prefix-snapshot.ts';
 import { writeAgentConfig } from 'ac-agents-core';
+import { humanPresentOf } from 'ac-agents';
 
 const ROOT = path.join('sandbox', 'test-prefix-snapshot-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
@@ -335,6 +337,46 @@ describe('cr-888 singles system prompt 物化', () => {
       fsmod.writeFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), JSON.stringify(broken));
       await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
       expect(readPrefixSnapshot(ROOT, SID)!.settingsFingerprint.model).toBe('mock-1');
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  // cr-1633：run 生效模型 = 信封显式 > 会话模型（conv-settings）> Agent 默认。事件信封
+  // 无 model 位——此前恒落 Agent 默认（restart_shell 续跑轮由另一档模型执行），且与
+  // 用户轮（会话模型）交替逐轮触发快照 ③ 重算（指纹 model 域变）。
+  it('cr-1633：会话模型对接事件轮 / 无 model 位的信封生效；快照指纹与 request.model 同值（不再交替重算）', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    seedConvSettings(SID, { model: 'mock-2' });
+    const { fibers, conv, models } = await bootTree('alpha');
+    try {
+      // 话语信封无 model 位（存量 / agent 发的形态）→ 会话模型
+      await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
+      expect(models).toEqual(['mock-2']);
+      const created = readPrefixSnapshot(ROOT, SID)!.createdAt;
+      // 事件轮（restart_shell 续跑注入同形：无 model 位）→ 会话模型；指纹 model 不变 → 不重算
+      await conv.receiveEnvelope(makeEventEnvelope({ uuid: SID, requestId: 'ev-1', to: 'alpha', origin: 'mechanism', text: '壳已重启完成', delivery: 'steer' }), { fresh: true });
+      expect(models).toEqual(['mock-2', 'mock-2']);
+      const snap = readPrefixSnapshot(ROOT, SID)!;
+      expect(snap.settingsFingerprint.model).toBe('mock-2'); // 红线：指纹 model ≡ request.model
+      expect(snap.createdAt).toBe(created);
+      // 信封显式 model 仍最高优先
+      await conv.receiveEnvelope(msg(SID, 'r2', '问二', 'mock-1'), { fresh: true });
+      expect(models.at(-1)).toBe('mock-1');
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  it('cr-1633：无人桶不受会话模型影响（cr-1083 conv-scope：残留值不压 Agent 配置）', async () => {
+    seedAgent('alpha');
+    const PAIR = 'alpha~beta';
+    seedConvSettings(PAIR, { model: 'mock-2' });
+    const { fibers, conv, models } = await bootTree('alpha');
+    try {
+      await conv.receiveEnvelope(makeEventEnvelope({ uuid: PAIR, requestId: 'ev-p', to: 'alpha', origin: 'mechanism', text: '机制轮', delivery: 'steer' }), { fresh: true });
+      expect(models).toEqual(['mock-1']); // Agent 默认
     } finally {
       for (const f of [...fibers].reverse()) await f.dispose();
     }
