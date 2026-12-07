@@ -1,6 +1,6 @@
 {
- "scannedHead": "99a5033b1824cf094b96ed497f29c54592ff2c4c",
- "generatedAt": "2026-12-07T16:12:48.050Z",
+ "scannedHead": "4ce0d5faa3912fe24d30df8677305b6b25be7f78",
+ "generatedAt": "2026-12-07T23:46:48.327Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7291,6 +7291,11 @@
     "sha": "53e63551649cde73b46077a901ed2a997fbfb4a9",
     "date": "2026-12-07",
     "subject": "refactor(webui): cr-1642 编译通道重划——共享面契约化（client/api 公开面 + 模块表生成化 + 构建对第三方开放）"
+   },
+   {
+    "sha": "ffb12d6cb8365a59e8c63ff22ecdcc654e08e7c5",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1402 / cr-1640 – cr-1647）"
    }
   ],
   "1403": [
@@ -9785,6 +9790,11 @@
     "sha": "62f89db3ced5f20a2f26740ec923c8c60b5cdea5",
     "date": "2026-12-07",
     "subject": "fix(skill): cr-1640 全局技能目录进程级缓存致新装技能须重启壳才可见——cache/refresh 退役，全局目录与工作区/专属组同口径每次消费现扫；refresh() 生产零调用方，目录指纹（cr-1249）与变更通知（cr-1465）对全局组增删此前永远算不出变化"
+   },
+   {
+    "sha": "ffb12d6cb8365a59e8c63ff22ecdcc654e08e7c5",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1402 / cr-1640 – cr-1647）"
    }
   ],
   "1641": [
@@ -9879,6 +9889,25 @@
     "sha": "956344e9f4b308f13c261127777ca36f8c354687",
     "date": "2026-12-08",
     "subject": "fix(webui): cr-1641/cr-1646/cr-1647 上翻历史不加载——分页状态改落地定稿（首屏在途不预清、更早页按同键重叠保留、续拉游标落地推进），首屏收口补判顶部阈值"
+   },
+   {
+    "sha": "ffb12d6cb8365a59e8c63ff22ecdcc654e08e7c5",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1402 / cr-1640 – cr-1647）"
+   }
+  ],
+  "1648": [
+   {
+    "sha": "3f223f2ccdbbbe4c55408fc5a345cddba90283f5",
+    "date": "2026-12-08",
+    "subject": "fix(session): cr-1648 env-pulse 系统状态注入折叠——同 kind 换代事件（host-boot/shell-start）≥2 条归并为一行（首–末时刻 ×N + 末代载荷，跨天带 MM-DD），折叠行落首现位置、其余行次序不动；单条不成组文案分毫不变；非换代类逐条保留。渲染拆时刻戳+人读句（stampOf/describeSystemEvent），日志写侧/水位零改动。+6 单测 +1 env-pulse 集成"
+   }
+  ],
+  "1649": [
+   {
+    "sha": "4ce0d5faa3912fe24d30df8677305b6b25be7f78",
+    "date": "2026-12-08",
+    "subject": "feat(host): cr-1649 shell-start 事件载荷带壳 pid——supervise adopted 事件 + onAdopted 回调透传 pid（既有单参订阅方零改动），orchestrator recordShellStart(pid) 写 { pid }（child.pid 缺席 -1 哨兵不落）；[系统状态] 注入行带「新代/当前代 pid」，Agent 不必再调工具探进程确认。首拉/respawn 两路径 pid 逐一对应断言"
    }
   ]
  }

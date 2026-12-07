@@ -1827,6 +1827,27 @@
    "refs": [
     1641
    ]
+  },
+  "1648": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#prompt"
+   ],
+   "refs": [
+    1182
+   ]
+  },
+  "1649": {
+   "status": "done",
+   "scopes": [
+    "#host",
+    "#session"
+   ],
+   "refs": [
+    1648,
+    1182
+   ]
   }
  }
 }
