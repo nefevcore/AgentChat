@@ -1,6 +1,6 @@
 {
- "scannedHead": "09024a76490a8dcad9bf5aee75888f3561df676e",
- "generatedAt": "2026-12-07T01:47:37.377Z",
+ "scannedHead": "52ceb47156695d6e295eb12faf17ae76b4da19e5",
+ "generatedAt": "2026-12-07T03:03:55.146Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9546,6 +9546,11 @@
     "sha": "c45710247974577b7d45c9fadab4e336bb661835",
     "date": "2026-12-07",
     "subject": "perf(shell,ledger,conversation): cr-1629 壳启动开销优化 + cr-1630 inbox durable 先于落账"
+   },
+   {
+    "sha": "92bbd4a624bbb1a3f9efdbd982e29a96d0f021f3",
+    "date": "2026-12-07",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1629 / cr-1630）"
    }
   ],
   "1630": [
@@ -9558,6 +9563,30 @@
     "sha": "c45710247974577b7d45c9fadab4e336bb661835",
     "date": "2026-12-07",
     "subject": "perf(shell,ledger,conversation): cr-1629 壳启动开销优化 + cr-1630 inbox durable 先于落账"
+   },
+   {
+    "sha": "92bbd4a624bbb1a3f9efdbd982e29a96d0f021f3",
+    "date": "2026-12-07",
+    "subject": "chore(cr): cr-commits 投影同步（cr-1629 / cr-1630）"
+   }
+  ],
+  "1631": [
+   {
+    "sha": "05740eb18db1bda0d762387040784c021974a3dd",
+    "date": "2026-12-07",
+    "subject": "feat(llm): cr-1631 provider 首字延迟（TTFT）遥测——dispatch 首个有效载荷片计时 + provider 滚动窗口经 stats 透出"
+   }
+  ],
+  "1632": [
+   {
+    "sha": "52ceb47156695d6e295eb12faf17ae76b4da19e5",
+    "date": "2026-12-07",
+    "subject": "chore(cr): 台账登记（cr-1632）"
+   },
+   {
+    "sha": "82237d9836f484a0b1f28d323c150f986045a62e",
+    "date": "2026-12-07",
+    "subject": "fix(shell,ledger,archive): cr-1632 restart_shell 续跑撞归档整理轮失效——续跑注入前按会话状态先收口达阈归档（requestArchive 收束承诺、并发请求合并）+ 排队整理指令行回放驱动行绑定（不被在途轮轨迹压住）+ 整理轮等待窗判据换 exact run"
    }
   ]
  }
