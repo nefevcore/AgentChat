@@ -3369,6 +3369,24 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 20_000);
+
+  // cr-1636：不唤起的落账经 deliver 回执如实为 ledgered（此前并入 queued——
+  // 「对方正忙，消息已入队」对 silent 便签撒谎：没有 run 会来处理它）。
+  it('cr-1636：deliver silent 便签 → outcome kind=ledgered（非 queued、非 run）；账本有行、零 LLM 调用', async () => {
+    seedAgent('alpha');
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const C = 'u-cr1636-silent';
+      const out = await conv.deliver('alpha', '便签：记一下', { conversationId: C, requestId: 'note-1', delivery: 'silent' });
+      expect(out).toEqual({ kind: 'ledgered', handle: C + '~alpha' });
+      expect(chatMessages).toHaveLength(0);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', C)).rows;
+      expect(rows.some((r) => r.requestId === 'note-1' && r.content === '便签：记一下')).toBe(true); // 只落账
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
 });
 
 // cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7 / inbound-channel-plan.md §4.2 绑定键）：

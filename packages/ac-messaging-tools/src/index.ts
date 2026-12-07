@@ -398,6 +398,12 @@ export function apply(ctx: Context) {
         // 限时语法糖——超时即返回引导说明，**不中断对方**（不透传
         // signal：对端 run 由对端域的钟管辖，发起方不跨域代管）。
         const waitMs = args.wait === true ? Math.max(0, Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : WAIT_TIMEOUT_MS) : 0;
+        // 回执类型（cr-1636）：主线 ConversationOutcome 五词 ∪ 壳方言叶两词
+        //（sent = 跨壳已发 / ledgered = 不唤起的落账——ac-shell-conversation
+        // DeliverOutcome）。此前按主线窄类型注解，两词在类型上不可达。
+        type DeliverOutcomeLike =
+          | { kind: 'run'; result: { text: string; finish: string; error?: string; steps: unknown[] } }
+          | { kind: 'steered' | 'queued' | 'ledgered' | 'timeout' | 'deduped' | 'sent'; handle: string };
         const outcomeP = ctx.conversation.deliver(to, message, {
           sender: from,
           source: 'agent',
@@ -408,7 +414,7 @@ export function apply(ctx: Context) {
           // 终稿回信据此转投发起会话（cr-711 同语义），不唤醒对桶互答。
           // 壳内自投（to=self）不携带：发起会话 = 对桶本身。
           ...(to !== fromForPair && call.conversationId ? { replyConversation: call.conversationId } : {}),
-        });
+        }) as Promise<DeliverOutcomeLike>;
 
         if (args.wait === true) {
           // 异步语法糖：限时等待对端 run 收束。超时不取消投递（deliver promise
@@ -486,9 +492,25 @@ export function apply(ctx: Context) {
             },
           };
         }
-        // 忙态受理即返（steered/queued）+ wait=true：限时等待未启用——对端在忙
-        // 无法承诺回复时机，返回受理事实（回复照常作为新消息送达，别重发）。
+        // 受理即返的事实回执（cr-1634 / cr-1636）：忙态 steered / queued +
+        // wait=true——对端在忙无法承诺回复时机，返回受理事实（回复照常作为新
+        // 消息送达，别重发）；ledgered = 不唤起的落账（send_agent 现行参数
+        // 不产出它——delivery 恒 steer/queue；留作 delivery 扩面时的如实分支）。
         const waited = args.wait === true;
+        if (outcome.kind === 'deduped' || outcome.kind === 'sent') {
+          // 同 requestId 已受理过（幂等短路）/ 跨壳已发——本回执无 run 结果可报
+          return {
+            ok: true,
+            output: {
+              to,
+              wait: waited,
+              outcome: outcome.kind,
+              message: outcome.kind === 'deduped'
+                ? '该消息此前已投递过（同 requestId 幂等命中），本次未重复投递——不要重发。'
+                : '已投递到对方（跨壳异步）：对方会自行处理，回复会作为新消息送达，不要重发或轮询等待。',
+            },
+          };
+        }
         return {
           ok: true,
           output: {
@@ -496,7 +518,9 @@ export function apply(ctx: Context) {
             wait: waited,
             outcome: outcome.kind,
             message:
-              outcome.kind === 'steered'
+              outcome.kind === 'ledgered'
+                ? '已落账，不唤起对方（静默投递）：不会有 run 处理这条消息，也不要期待回复。'
+                : outcome.kind === 'steered'
                 ? '对方正忙，消息已注入其当前 run 的下一步。'
                   + (waited ? '（忙态不进入限时等待：对方回复会作为新消息送达，不要重发或轮询等待）' : '')
                 : outcome.kind === 'queued'
@@ -504,7 +528,7 @@ export function apply(ctx: Context) {
                     + (waited ? '（忙态不进入限时等待：对方回复会作为新消息送达，不要重发或轮询等待）' : '')
                   : outcome.kind === 'timeout'
                     ? '对方持续繁忙，等待空闲超时——消息未投递。'
-                    : '已投递，对方回复会作为新消息送达。',
+                    : '已受理。',
           },
         };
       } catch (e: unknown) {

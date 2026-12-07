@@ -125,11 +125,18 @@ export interface DeliverOptions {
   origin?: RunOrigin;
 }
 
-/** deliver 方言叶的结果形状（主线 ConversationOutcome 近似——终稿从账本回放取） */
+/**
+ * deliver 方言叶的结果形状（主线 ConversationOutcome 近似——终稿从账本回放取）。
+ * `ledgered`（cr-1636）= 不唤起的落账（silent 便签 / 控制面 / 完成回执 /
+ * 代答）：与 `queued`（唤起已排队、对端空闲即跑）分开——此前并入 queued，
+ * 消费方把「不会有人回复」报成「对方正忙，消息已入队」。`sent` = 跨壳投递
+ * 已发（对端壳自行消费，本壳不知其 run 结果）。
+ */
 export type DeliverOutcome =
   | { kind: 'run'; result: { steps: unknown[]; text: string; finish: string; usage: { prompt: number; completion: number; promptAccumulated: number; steps: number } } }
   | { kind: 'steered'; handle: string }
   | { kind: 'queued'; handle: string }
+  | { kind: 'ledgered'; handle: string }
   | { kind: 'timeout'; handle: string }
   | { kind: 'deduped'; handle: string }
   | { kind: 'sent'; handle: string };
@@ -923,7 +930,10 @@ export class ConversationService extends Service {
     return this.deliverOutcomeOf(uuid, handle, await this.receiveEnvelope(env, { fresh: true }));
   }
 
-  /** deliver 结果映射：settled → run（终稿从账本回放取——settlement 已落） */
+  /**
+   * deliver 结果映射：settled → run（终稿从账本回放取——settlement 已落）；
+   * queued / ledger-only / deduped 各自如实（cr-1634 / cr-1636——前两者曾落 run 分支或并入 queued）。
+   */
   private deliverOutcomeOf(uuid: string, handle: string, summary: Awaited<ReturnType<ConversationService['receiveEnvelope']>>): DeliverOutcome {
     if (summary === 'steered') return { kind: 'steered', handle };
     // cr-1634：排队如实回报——此前落到下方 run 分支（空 result + 账本末行当
@@ -931,7 +941,9 @@ export class ConversationService extends Service {
     // reply 字段是对端上一轮终稿。
     if (summary === 'queued') return { kind: 'queued', handle };
     if (summary === 'deduped') return { kind: 'deduped', handle };
-    if (summary === 'ledger-only') return { kind: 'queued', handle };
+    // cr-1636：不唤起的落账如实回报——此前并入 queued（「已入队，对端空闲
+    // 即处理」对 silent 便签 / 完成回执是撒谎：没有 run 会来处理它）。
+    if (summary === 'ledger-only') return { kind: 'ledgered', handle };
     const rows = this.ctx.ledger.historyFor(uuid);
     const last = rows.at(-1);
     return {

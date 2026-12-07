@@ -15,7 +15,7 @@ type Tool = { execute: (args: Record<string, unknown>, call: Record<string, unkn
 const SID = '018f1e23-4567-7890-abcd-ef0123456789';
 
 /** ctx 桩：subagents 注册面按 id 集合判定（与真实 ownsChild 同语义——不看前缀） */
-function bootCtx(children: Record<string, string>) {
+function bootCtx(children: Record<string, string>, deliverOutcome: Record<string, unknown> = { kind: 'sent' }) {
   const registered = new Map<string, Tool>();
   const deliveries: Array<Record<string, unknown>> = [];
   const childSends: Array<{ id: string; parentId: string; text: string; conversationId?: string }> = [];
@@ -27,7 +27,7 @@ function bootCtx(children: Record<string, string>) {
       settingsOf: () => undefined,
       list: () => [],
     },
-    conversation: { deliver: async (_to: string, _m: string, options: Record<string, unknown>) => { deliveries.push(options); return { kind: 'sent' }; } },
+    conversation: { deliver: async (_to: string, _m: string, options: Record<string, unknown>) => { deliveries.push(options); return { ...deliverOutcome }; } },
     get: (name: string) => name === 'subagents' ? {
       get: (id: string) => (id in children ? { id, parentId: children[id] } : undefined),
       send: async (id: string, opts: { parentId: string; text: string; conversationId?: string }) => {
@@ -80,5 +80,30 @@ describe('send_agent 子 Agent 两分支——注册面判定（cr-1364）', () 
     const r = await registered.get('send_agent')!.execute({ to: 'sub-k3x9q2', message: 'x' }, call('alpha', SID));
     expect(r).toMatchObject({ ok: false });
     expect(deliveries).toEqual([]);
+  });
+});
+
+// cr-1634 / cr-1636：deliver 回执如实——send_agent 委托分支按 outcome 各自措辞
+//（ledgered = 不唤起的落账：此前被报成「对方正忙，消息已入队」）。
+describe('send_agent 委托分支回执措辞（outcome 如实）', () => {
+  const SID2 = '018f1e23-4567-7890-abcd-ef0123456799';
+  it('ledgered → 说明不唤起、不要期待回复（不再报「已入队」）', async () => {
+    const { registered } = bootCtx({}, { kind: 'ledgered', handle: 'x' });
+    const r = await registered.get('send_agent')!.execute({ to: 'beta', message: '便签' }, call('alpha', 'alpha~user')) as { output: { outcome: string; message: string } };
+    expect(r.output.outcome).toBe('ledgered');
+    expect(r.output.message).toContain('不唤起');
+    expect(r.output.message).not.toContain('已入队');
+  });
+  it('queued → 已入队；steered → 已注入当前 run', async () => {
+    const q = await bootCtx({}, { kind: 'queued', handle: 'x' }).registered.get('send_agent')!.execute({ to: 'beta', message: '问' }, call('alpha', 'alpha~user')) as { output: { message: string } };
+    expect(q.output.message).toContain('已入队');
+    const s = await bootCtx({}, { kind: 'steered', handle: 'x' }).registered.get('send_agent')!.execute({ to: 'beta', message: '问' }, call('alpha', 'alpha~user')) as { output: { message: string } };
+    expect(s.output.message).toContain('已注入其当前 run');
+  });
+  it('deduped → 幂等命中如实（不报「回复会送达」）', async () => {
+    const { registered } = bootCtx({}, { kind: 'deduped', handle: 'x' });
+    const r = await registered.get('send_agent')!.execute({ to: 'beta', message: '重发' }, call('alpha', SID2)) as { output: { outcome: string; message: string } };
+    expect(r.output.outcome).toBe('deduped');
+    expect(r.output.message).toContain('幂等命中');
   });
 });
