@@ -1647,3 +1647,5 @@
 - 【cr-1626 2026-12-06 任务账精简（回顾 B0–B8 / G7 全部开发内容，行为不变）：inbound 行三封判定信（任务收束 / 重试 / 看护升级）共用投递面 sendTicketLetter、判定来信 meta 单源 judgeMeta（五处同形并源）；registerTicket 拒派改返回值（两处 dispatch 的 try/catch 并源）；预算观测并入结算点 ticketRunSettled；判定会话键三处同式并源 receptionConvOfSender；ticket-core 结算单点注释对齐 cr-1613 / cr-1622；面板行恒空表达式 [#ticket】
 - 【cr-1627 2026-12-06 结束通知落点统一：requestDigest / escalateDigest 投发件人的判定会话（与任务账三封信同源 sendTicketLetter），userIsolation 通道不再落共享会话；清 sandbox 里 cr1456 实验残留副本】
 
+- 【cr-1629 2026-12-07 perf(shell): 壳启动开销优化——主体指纹按包根去重 / pwsh 探测惰性化 / 凭据密钥惰性派生 / inbox 快照与恢复面扫描合一 / sap-adt 行懒装载】
+- 【cr-1630 2026-12-07 inbox durable 先于落账（根除「只落账未执行」崩溃窗口）——退役 boot 收尾对账 reconcileUndelivered 与 readLedgerTail】
