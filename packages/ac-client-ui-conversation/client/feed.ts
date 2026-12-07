@@ -95,6 +95,14 @@ export function parseDialogId(id: DialogId): { kind: DialogKind; key: string } {
 
 // ── 历史分页合并（原 chat.ts 迁移，保持纯函数）──
 
+/** 行去重键（mergeHistoryPage / olderPrefixOf 同源）：persistedMsgId + id
+ *  双键——多步轮步行共享收束行 message_id（同锚）但 id（sid）各异，单键会把
+ *  同轮第二条起的步行全部吞掉；「锚 + 渲染 id 都相同」才判重。无服务端锚
+ *  （persistedMsgId 缺席）= 空键，不参与去重与重叠判定。 */
+function rowKeyOf(m: ChatMessage): string {
+  return m.persistedMsgId ? `${m.persistedMsgId}|${m.id}` : '';
+}
+
 /** 耗时格式：45s / 12m34s / 1h2m5s（时/分为 0 的前导单位隐藏，数字均
  *  不补零——99h59m59s 形态）。思考消息「已思考 · XmYs」与链栏耗时共用。 */
 export function fmtElapsed(sec: number): string {
@@ -124,7 +132,7 @@ export function mergeHistoryPage(
   // 重复投递的场景两者皆同，去重语义不回归）。
   const seen = new Set<string>();
   const merged = raw.filter((m) => {
-    const key = m.persistedMsgId ? `${m.persistedMsgId}|${m.id}` : '';
+    const key = rowKeyOf(m);
     if (key && seen.has(key)) return false;
     if (key) seen.add(key);
     return true;
@@ -142,6 +150,26 @@ export function mergeHistoryPage(
     .sort((a, b) => (a.t || 0) - (b.t || 0) || a.idx - b.idx)
     .map((e) => e.m);
   return ordered;
+}
+
+/**
+ * 首屏整体替换时保留的「更早页」行（cr-1646）：existing 中位于首屏区间之前
+ * 的行——已上翻续拉加载的更早页。首屏重载（run 收束重拉 / 重连对账 / 切回
+ * 重入）只换首屏区间，不把它们整段丢弃（此前整体替换：「上翻阅读中收束 →
+ * 历史塌回最近一页」）。
+ * 连续性判据 = 同键行重叠（键与 mergeHistoryPage 去重同源）：existing 中首个
+ * 与首屏同键的行之前 = 更早页。无重叠（切走期间追加整页以上的轮 / 行被
+ * 重写 / 本地行无服务端锚）= 无法对齐 → 不保留，调用方整体替换。
+ */
+export function olderPrefixOf(incoming: ChatMessage[], existing: ChatMessage[]): ChatMessage[] {
+  if (incoming.length === 0 || existing.length === 0) return [];
+  const incomingKeys = new Set(incoming.map(rowKeyOf).filter((k) => k !== ''));
+  if (incomingKeys.size === 0) return [];
+  const boundary = existing.findIndex((m) => {
+    const k = rowKeyOf(m);
+    return k !== '' && incomingKeys.has(k);
+  });
+  return boundary <= 0 ? [] : existing.slice(0, boundary);
 }
 
 /**

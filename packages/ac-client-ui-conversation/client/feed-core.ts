@@ -13,9 +13,9 @@ import { ref, computed, type ComputedRef, type Ref } from 'vue';
 import { resyncRetry, type RpcClientFace } from 'ac-client-runtime';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
 import type { ChatMessage, Turn } from './types.ts';
-import { useRosterCore } from 'ac-client-ui-agents/client/rosterAccess.ts';
+import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { RosterCore } from 'ac-client-ui-agents/client';
-import { logger } from 'ac-client-ui-renderer/client/logger.ts';
+import { logger } from 'ac-client-ui-renderer/client/api';
 import { VIEWER_ID } from './viewer.ts';
 import { fetchGroupHistory, fetchPairHistory, parseToolArgs, toHistoryMessages } from './historyApi.ts';
 import { probeHit, readFallbackProbes } from './fallback-probes.ts';
@@ -33,7 +33,7 @@ import { traceSwitch, histReqSentAt } from './switchTrace.ts';
 import {
   type DialogId, type DialogKind, directDialog, groupDialog, singleDialog, parseDialogId, pairDialog,
   pairPartnerOf, pairHasViewer, pairConversationKey, bucketKey, fmtElapsed,
-  mergeHistoryPage, mergeTimeOrdered, deriveTurns, type TurnsState, lastStreaming, closeAllStreaming, closeRunningToolCalls, freezeMsg,
+  mergeHistoryPage, olderPrefixOf, mergeTimeOrdered, deriveTurns, type TurnsState, lastStreaming, closeAllStreaming, closeRunningToolCalls, freezeMsg,
   historyRowToChatMessage, attachmentFilesOf, splitAttachmentLines, type HistoryRow,
 } from './feed.ts';
 
@@ -108,6 +108,10 @@ interface DialogFeed {
    * 剔注入卡/在途步）。切换 = 重拉历史（行键族同源，双视图行身份恒同）。
    */
   viewMode: 'trace' | 'im';
+  /** 首屏请求收口计数（cr-1647）：merged / unchanged / 失败皆 +1——视图侧
+   *  「被在途窗口挡下的上翻意图」据此补判顶部阈值。续拉落地不计（那由滚动
+   *  补偿接管，重触发会与空页响应成环）。 */
+  firstPageSettleCount: number;
   /**
    * 相位戳（cr-1488）：IM 档直播帧不建行（cr-1331/1336）——载体判据（占位
    * content/thinking/toolCalls）在 IM 档无源，deriveRunStatus 退化恒显
@@ -126,6 +130,7 @@ function blankDialog(id: DialogId, kind: DialogKind, partner: string | null): Di
     status: 'idle', hasMore: false, offset: 0,
     lastActivity: 0, lastMessage: null, streaming: false,
     viewMode: 'trace',
+    firstPageSettleCount: 0,
   };
 }
 
@@ -248,6 +253,11 @@ export function createFeedCore(
     dd.rawMessages[slot] = next;
     return next;
   }
+  /** 已落地的续拉页游标（轮），按 history 目标键（session ?? agentId）。请求
+   *  时刻不预推进（cr-1646）：续拉页合并落地才写（onHistory），首屏整体替换
+   *  落地归零（mergeHistory），清场归零（resetDialog）——此前请求时刻预推进，
+   *  响应被丢弃 / 失败时页未合并而游标已跳，下一页跳段。在途请求的首屏/续拉
+   *  身份另记（onHistory 的 firstPage 标记），不借游标兼任。 */
   const _historyOffset: Record<string, number> = {};
 
 
@@ -545,6 +555,7 @@ export function createFeedCore(
     d.slotOf.clear();
     d.hasMore = false;
     d.offset = 0;
+    _historyOffset[historyKeyOf(id)] = 0; // 轮游标同清：空分区的落地游标必为 0（cr-1646）
     d.status = 'idle';
     d.streaming = false;
     d.historyFingerprint = undefined; // 重置（归档 compact/编辑后）：下次首屏强制全量
@@ -582,6 +593,21 @@ export function createFeedCore(
   /** 分区当前视图档（无分区 = trace 缺省） */
   function viewOf(dialogId: DialogId): 'trace' | 'im' {
     return dialogs.value[dialogId]?.viewMode === 'im' ? 'im' : 'trace';
+  }
+  /** 分区 → history 请求目标键（session ?? 裸 agentId），与 loadHistory 的
+   *  寻址同词表。M19 对桶键统一后 direct 分区的 parsed.key 是对桶键
+   *  （alpha|user）：直传会把 conversationId 叠成 bucketKey(viewer, 对桶键)，
+   *  且响应路由 directDialog(对桶键) 落进不存在的分区 → mergeHistory 早退，
+   *  原分区 status 永久 'loading'——上翻卡「加载历史消息中…」根因（single
+   *  的 parsed.key 恰与 session 同值，未受影响）。 */
+  function historyKeyOf(dialogId: DialogId): string {
+    const { kind, key } = parseDialogId(dialogId);
+    return kind === 'single' ? key : agentKeyOf(dialogId);
+  }
+  /** 首屏请求收口（cr-1647）：merged / unchanged / 失败皆计——视图侧补判
+   *  顶部阈值的信号（见 DialogFeed.firstPageSettleCount）。 */
+  function noteFirstPageSettled(d: DialogFeed | undefined): void {
+    if (d) d.firstPageSettleCount += 1;
   }
   /** run 收束 → 重拉首屏。两驱动（cr-94 D1 收敛协议）：
    *  · session/run-settled 事件（settlement durable 落盘后端确证）→ delay=0
@@ -741,12 +767,17 @@ export function createFeedCore(
           traceSwitch('resp-drop', `${fpDialogId} 档位不符（${reqView} ≠ ${viewOf(fpDialogId)}）reqId=${reqId.slice(-6)}`);
           return;
         }
-        // 指纹命中：分区已是最新（status 回 ready；保留 rawMessages/未读）
+        // 指纹命中：分区已是最新（status 回 ready；rawMessages 与分页状态原样
+        // 保留——首屏在途期间它们本就未动，cr-1646）。迟到的旧首屏（同槽已有
+        // 更新的在途请求——重入的 loadHistory）不碰分区：置 ready 会提前解开
+        // 新请求的互斥，状态归新请求收口。
         if (r.unchanged === true) {
           histReqSentAt.delete(reqId);
+          if (_historyReq[slotKey(session ?? to, reqView)] !== reqId) return;
           const d = dialogs.value[fpDialogId];
           if (d && (d.status === 'loading' || d.status === 'converging')) d.status = 'ready';
           if (d && typeof r.fingerprint === 'string') d.historyFingerprint = r.fingerprint;
+          noteFirstPageSettled(d);
           return;
         }
         const records = (r.records ?? []) as Array<Record<string, unknown>>;
@@ -761,6 +792,10 @@ export function createFeedCore(
           agentId: to,
           ...(session ? { session } : {}),
           requestId: reqId,
+          // 首屏/续拉身份 + 轮游标随请求显式携带（cr-1646：此前借「轮游标 === 0」
+          // 判首屏——在途期间游标不再预清，不能兼任请求身份）
+          firstPage: srcOffset === 0,
+          turnOffset: srcOffset,
           // 服务端分页回显（M16）：hasMore = offset+limit < total（原始记录
           // 口径，精确）。透传给 mergeHistory 优先于页内 viewer 消息数
           // 启发式——single 机制驱动会话（timer/goal/子 Agent 接力）尾部
@@ -771,10 +806,17 @@ export function createFeedCore(
       })
       .catch((err: unknown) => {
         logger.warn('[FeedStore] 历史加载失败', err);
+        const reqView = histReqView.get(reqId) ?? 'trace';
         histReqView.delete(reqId); // cr-1336：失败路径同清档位表
         const dialogId = session ? singleDialog(session) : directDialog(to);
+        // 被更新的在途请求顶掉的旧请求失败：不碰分区（置 ready 会提前解开新
+        // 请求的互斥），状态归新请求收口。本地行与分页状态在途期间未动，失败
+        // 无需回滚（cr-1646）
         const d = dialogs.value[dialogId];
-        if (d && (d.status === 'loading' || d.status === 'converging')) d.status = 'ready';
+        if (_historyReq[slotKey(session ?? to, reqView)] === reqId) {
+          if (d && (d.status === 'loading' || d.status === 'converging')) d.status = 'ready';
+          if (srcOffset === 0) noteFirstPageSettled(d);
+        }
         // 首屏失败重试一次（2026-09-21 反馈 #3）：静默 ready + 空会话 = 刷新后
         // 「没回放前面 steps」的主要形态（run 进行中 journal 回放全依赖此
         // 请求）。重试复用同 reqId（stale 守卫天然放行）；再失败维持静默
@@ -788,13 +830,15 @@ export function createFeedCore(
       });
   }
 
+  /** 首屏装载入口（切会话 / 重连对账 / 收束收敛共用）。分页状态（hasMore /
+   *  轮游标）在途期间不动（cr-1646，取代 cr-1641 的「预清 + 未落地回滚」）：
+   *  它们是落地状态，由应答结局定稿——整体替换落地归零（mergeHistory）、
+   *  更早页保留时原样、unchanged / 失败时本地行未动故状态亦不动。在途互斥
+   *  由 status 挡（loadMoreHistory 不与对账竞写）。 */
   function loadHistory(dialogId: DialogId, from: string, to: string, session?: string, force = false, silent = false) {
     const d = ensureById(dialogId);
     d.status = silent ? 'converging' : 'loading';
-    d.hasMore = false;
-    d.offset = 0;
     const key = session ?? to;
-    _historyOffset[key] = 0;
     const reqId = uid('histreq');
     // cr-1336：请求身份含视图档（slotKey）——异档在途请求不互踩
     const vk = viewOf(dialogId);
@@ -903,35 +947,42 @@ export function createFeedCore(
   function loadMoreHistory(dialogId: DialogId) {
     const d = dialogs.value[dialogId];
     if (!d || d.status === 'loading' || d.status === 'converging' || !d.hasMore) return;
-    const parsed = parseDialogId(dialogId);
-    // 寻址与 loadHistory 同词表（session ?? 裸 agentId）——M19 对桶键统一后
-    // direct 分区的 parsed.key 是对桶键（alpha|user）：直传会把 conversationId
-    // 叠成 bucketKey(viewer, 对桶键) = alpha|user~user，且响应路由
-    // directDialog(对桶键) 落进不存在的分区 → mergeHistory 早退，原分区
-    // status 永久 'loading'——上翻卡"加载历史消息中…"根因（single 的
-    // parsed.key 恰与 session 同值，未受影响）。
-    const session = parsed.kind === 'single' ? parsed.key : undefined;
-    const to = session ?? agentKeyOf(dialogId);
+    // 寻址与 loadHistory 同词表（historyKeyOf）
+    const to = historyKeyOf(dialogId);
+    const session = parseDialogId(dialogId).kind === 'single' ? to : undefined;
     d.status = 'loading';
-    _historyOffset[to] = (_historyOffset[to] || 0) + HISTORY_PAGE_SIZE;
     const reqId = uid('histreq');
     const vk = viewOf(dialogId);
     _historyReq[slotKey(to, vk)] = reqId;
     histReqView.set(reqId, vk);
     histReqSentAt.set(reqId, performance.now());
-    traceSwitch('req-more', `offset=${_historyOffset[to]} ${dialogId} reqId=${reqId.slice(-6)}`);
-    requestHistoryPage(to, session, _historyOffset[to], reqId);
+    // 下一页起点现算：游标 = 已落地页，合并落地才推进（onHistory）
+    const turnOffset = (_historyOffset[to] || 0) + HISTORY_PAGE_SIZE;
+    traceSwitch('req-more', `offset=${turnOffset} ${dialogId} reqId=${reqId.slice(-6)}`);
+    requestHistoryPage(to, session, turnOffset, reqId);
   }
   function mergeHistory(dialogId: DialogId, msgs: ChatMessage[], isFirstPage: boolean, serverHasMore?: boolean): DialogFeed | null {
     const d = dialogs.value[dialogId];
     if (!d) return null;
     const mergeT0 = performance.now();
     d.status = 'ready';
-    // hasMore 判定：服务端回显（轮级分页 hasMore，精确）优先；旧后端无回显
-    // 时回落页内 viewer 消息数启发式（≥5 条 = 可能还有）。
-    d.hasMore = serverHasMore !== undefined
-      ? serverHasMore
-      : msgs.filter(m => m.agent_id === VIEWER_ID.value).length >= HISTORY_PAGE_SIZE;
+    // 更早页保留（cr-1646）：首屏只换首屏区间——已上翻续拉加载的更早页行原位
+    // 保留（run 收束重拉 / 重连对账 / 切回重入此前整体替换：「上翻阅读中收束
+    // → 历史塌回最近一页」）。连续性判据见 olderPrefixOf；无重叠 = 无法对齐 →
+    // 整体替换。
+    const older = isFirstPage ? olderPrefixOf(msgs, d.rawMessages) : [];
+    if (older.length === 0) {
+      // hasMore 判定：服务端回显（轮级分页 hasMore，精确）优先；旧后端无回显
+      // 时回落页内 viewer 消息数启发式（≥5 条 = 可能还有）。
+      d.hasMore = serverHasMore !== undefined
+        ? serverHasMore
+        : msgs.filter(m => m.agent_id === VIEWER_ID.value).length >= HISTORY_PAGE_SIZE;
+      // 首屏整体替换 = 分区重建：轮游标归零（落地时定稿）
+      if (isFirstPage) _historyOffset[historyKeyOf(dialogId)] = 0;
+    }
+    // older 在场（首屏重载 + 更早页保留）：分页状态原样——游标 / hasMore 描述
+    // 「已加载的全部页」，首屏重载不改变；新轮追加造成的页界漂移由续拉页的
+    // 重叠去重吸收。
     // 首屏整体替换前，保留活跃 run 的直播行。直播行是工具结果的【唯一】载体
     // ——后端 run 进行中只落 partial 检查点行（result 恒 null，结果在收束行
     // 才落盘），整体替换若丢直播行：已完成步的工具卡永久转圈、续流新步正常
@@ -1029,12 +1080,16 @@ export function createFeedCore(
     // 它必然是本 run 的触发消息；run 空闲时（切回快于落盘的窗口）同样以
     // 内容比对为准。比对规格与 showOwnEcho/mergeResumeSnapshot 一致：
     // splitAttachmentLines 剥 [附件] 行后的正文。
+    // 只保护本地行（persistedMsgId 缺席——chatStore 发送时刻意不设）：带服务端
+    // 锚的行来自历史页 = 已落盘，不在首屏只因分页（切走期间追加整页以上的轮，
+    // 页界漂移把它挤出首屏）——复制保护会在整体替换后留下一条无锚副本，上翻
+    // 到它真正的页时双现（cr-1646）。
     if (isFirstPage) {
       let anchor: ChatMessage | null = null;
       for (let i = d.rawMessages.length - 1; i >= 0; i--) {
         if (d.rawMessages[i].agent_id === VIEWER_ID.value) { anchor = d.rawMessages[i]; break; }
       }
-      if (anchor) {
+      if (anchor && anchor.persistedMsgId === undefined) {
         const anchorText = splitAttachmentLines(anchor.content).content;
         const inIncoming = msgs.some(m =>
           m.agent_id === VIEWER_ID.value
@@ -1058,7 +1113,8 @@ export function createFeedCore(
         }
       }
     }
-    const deduped = mergeHistoryPage(msgs, d.rawMessages, isFirstPage);
+    // 更早页保留时按续拉语义并集（首屏在前、更早页在后，去重 + 时序排序）
+    const deduped = mergeHistoryPage(msgs, older.length > 0 ? older : d.rawMessages, isFirstPage && older.length === 0);
     // 直播尾重取（P3-2 cr-1282）：filter 期间的吸收换身写进了分区槽位——
     // streamingTail 是换身前的旧引用切片，须按 id 重取新身防吸收丢失
     const tailFresh = streamingTail.map((m) => d.rawMessages[d.slotOf.get(m.id) ?? -1]?.id === m.id
@@ -1077,11 +1133,15 @@ export function createFeedCore(
         if (d.historySeqHigh === undefined || s > d.historySeqHigh) d.historySeqHigh = s;
       }
     }
-    // 首屏整体替换：重置 resume 合并标记（切走再切回/刷新竞态后允许按快照重新合并）
-    if (isFirstPage) resumeMerged.delete(dialogId);
+    // 首屏落地：重置 resume 合并标记（切走再切回/刷新竞态后允许按快照重新
+    // 合并）+ 收口计数（视图侧补判顶部阈值，cr-1647）
+    if (isFirstPage) {
+      resumeMerged.delete(dialogId);
+      noteFirstPageSettled(d);
+    }
     bump(dialogId);
     maybeEvict(); // A2：热集增长主路径——首屏/续拉合并后对账淘汰
-    traceSwitch('merge', `${dialogId} ${isFirstPage ? '首屏' : '续拉'} → ${nextRaw.length} 条，merge 耗时 ${(performance.now() - mergeT0).toFixed(1)}ms`);
+    traceSwitch('merge', `${dialogId} ${isFirstPage ? '首屏' : '续拉'}${older.length > 0 ? `（保留更早页 ${older.length} 条）` : ''} → ${nextRaw.length} 条，merge 耗时 ${(performance.now() - mergeT0).toFixed(1)}ms`);
     return d;
   }
 
@@ -1108,20 +1168,25 @@ export function createFeedCore(
       const data = await fetchGroupHistory(groupId, 0, 50, rpc);
       const msgs = data.messages.map(m => historyRowToChatMessage(m, { idPrefix: 'grp' }));
       const liveTail = d.rawMessages.slice(preLen);
+      // 更早页保留（cr-1646，同 mergeHistory）：已上翻加载的更早页不随首屏重载丢弃
+      const older = olderPrefixOf(msgs, d.rawMessages);
       // 活尾部与新页双键去重后时序归并（cr-1555：群行历史/直播同键 =
       // requestId——fetch 窗口内已上屏且已落账的行不双显）
-      d.rawMessages = mergeHistoryPage(msgs.map(freezeMsg), liveTail, false);
+      d.rawMessages = mergeHistoryPage(msgs.map(freezeMsg), [...older, ...liveTail], false);
       rebuildSlots(d);
-      d.offset = msgs.length;
-      // 只有拉满一页才可能还有更早历史；空群聊/短群聊 hasMore=false，
-      // 避免 direct 自动续拉逻辑在群聊空态无限递归（ConversationView 已另加守卫）。
-      d.hasMore = msgs.length >= GROUP_HISTORY_PAGE_SIZE;
+      d.offset = older.length + msgs.length; // 已加载行数（含保留的更早页）
+      if (older.length === 0) {
+        // 只有拉满一页才可能还有更早历史；空群聊/短群聊 hasMore=false，
+        // 避免 direct 自动续拉逻辑在群聊空态无限递归（ConversationView 已另加守卫）。
+        d.hasMore = msgs.length >= GROUP_HISTORY_PAGE_SIZE;
+      }
       d.status = 'ready';
       bump(dialogId);
       maybeEvict(); // A2：群历史整页装载同样计入热集
     } catch {
       d.status = 'ready';
     }
+    noteFirstPageSettled(d);
   }
 
   /** 上翻加载更早群组历史：前插并返回新增消息（调用方负责保持滚动位置） */
@@ -1159,15 +1224,20 @@ export function createFeedCore(
       const data = await fetchPairHistory(a, b, PAIR_HISTORY_PAGE_SIZE, 0, rpc, d.viewMode === 'im' ? 'im' : undefined, convKey);
       if (viewOf(dialogId) !== reqView) return; // 档位已变：整响应弃用
       const msgs = data.messages.map(m => historyRowToChatMessage(m, { idPrefix: 'pair', fallbackAgentId: a }));
-      d.rawMessages = msgs.map(freezeMsg);
+      // 更早页保留（cr-1646，同 mergeHistory）：已上翻加载的更早页不随首屏重载丢弃
+      const older = olderPrefixOf(msgs, d.rawMessages);
+      d.rawMessages = older.length > 0
+        ? mergeHistoryPage(msgs.map(freezeMsg), older, false)
+        : msgs.map(freezeMsg);
       rebuildSlots(d);
-      d.offset = msgs.length;
-      d.hasMore = msgs.length >= PAIR_HISTORY_PAGE_SIZE;
+      d.offset = older.length + msgs.length; // 已加载行数（含保留的更早页）
+      if (older.length === 0) d.hasMore = msgs.length >= PAIR_HISTORY_PAGE_SIZE;
       d.status = 'ready';
       bump(dialogId);
     } catch {
       d.status = 'ready';
     }
+    noteFirstPageSettled(d);
   }
 
   /** 上翻加载更早会话对历史：前插并返回新增消息（调用方保持滚动位置）；
@@ -2024,6 +2094,15 @@ export function createFeedCore(
     return Object.keys(_historyReq).some(k => k === key || k.startsWith(key + '#'));
   }
 
+  /** 历史页落地：合并 + 续拉游标推进（cr-1646——游标 = 已落地页，不随请求
+   *  预推进；首屏/续拉身份由请求携带，见 requestHistoryPage 的 firstPage） */
+  function landHistoryPage(key: string, dialogId: DialogId, msgs: ChatMessage[], data: any): boolean {
+    const isFirstPage = data.firstPage === true;
+    mergeHistory(dialogId, msgs, isFirstPage, typeof data.serverHasMore === 'boolean' ? data.serverHasMore : undefined);
+    if (!isFirstPage && typeof data.turnOffset === 'number') _historyOffset[key] = data.turnOffset;
+    return isFirstPage;
+  }
+
   function onHistory(data: any) {
     // 追踪：响应到达时刻 + 往返耗时（req 发出 → resp 到达）+ stale 判定
     const reqId = data?.requestId ? String(data.requestId) : '';
@@ -2040,8 +2119,7 @@ export function createFeedCore(
       const dialogId = singleDialog(sid);
       const msgs = (data.messages ?? []).map((m: HistoryRow) => historyRowToChatMessage(m));
       traceSwitch('resp', `single:${sid.slice(-8)} ${msgs.length} 条，${rtt}`);
-      const isFirstPage = (_historyOffset[sid] || 0) === 0;
-      mergeHistory(dialogId, msgs, isFirstPage, typeof data.serverHasMore === 'boolean' ? data.serverHasMore : undefined);
+      const isFirstPage = landHistoryPage(sid, dialogId, msgs, data);
       // 首屏加载后合并 resume 快照（single 当前轮未落盘部分；
       // 订阅响应先于历史到达时在此补合，与 direct 路径对齐）。
       // 快照带 session id 时精确匹配；旧载荷回退 agentId 比对
@@ -2063,8 +2141,7 @@ export function createFeedCore(
     const dialogId = directDialog(target);
     const msgs = (data.messages ?? []).map((m: HistoryRow) => historyRowToChatMessage(m));
     traceSwitch('resp', `${target} ${msgs.length} 条，${rtt}`);
-    const isFirstPage = (_historyOffset[target] || 0) === 0;
-    mergeHistory(dialogId, msgs, isFirstPage, typeof data.serverHasMore === 'boolean' ? data.serverHasMore : undefined);
+    const isFirstPage = landHistoryPage(target, dialogId, msgs, data);
     // 初次加载完成后，合并 resume 快照（当前轮未落盘消息）
     if (isFirstPage && resumeSnapshot && resumeSnapshot.agentId === target) {
       mergeResumeSnapshot(resumeSnapshot);

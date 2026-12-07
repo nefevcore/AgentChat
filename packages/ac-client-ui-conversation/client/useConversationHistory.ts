@@ -15,7 +15,7 @@ import { useChatStore } from './chatStore.ts';
 import { useFeedStore } from './feedStore.ts';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { parkView, takeParkedView, clearParkedView, captureViewAnchor } from './viewParking.ts';
-import type { ScrollMode } from './useChatShell.ts';
+import { TOP_THRESHOLD, type ScrollMode } from './useChatShell.ts';
 import type { ConversationViewProps, ConversationIdentity } from './useConversationIdentity.ts';
 
 /** TranscriptList expose 面的结构化声明（.ts 不导 .vue 组件类型）
@@ -47,6 +47,14 @@ export function useConversationHistory(opts: {
   // ── 历史加载（三路径：direct 续拉 / group 前插 / pair 前插）──
   const isLoadingMore = ref(false);
 
+  /** 首屏请求在途（用户可见装载 / 静默收敛）。此刻分页状态未定（应答可能
+   *  整体替换分区的首屏区间），上翻意图不立即执行；滚到顶的触发改由首屏收口
+   *  补判接管（下方 firstPageSettleCount watch，cr-1647）。 */
+  const firstPageBusy = computed(() => {
+    const status = feedDialog.value?.status;
+    return status === 'loading' || status === 'converging';
+  });
+
   /** A1 视图停靠：本次切换已按泊位原位复位的会话（抑制首载完成后的自动
    * 滚底——复位位优先于「新会话默认滚底」；direct 首载完成时清空，下次
    * 切换重新判定）。 */
@@ -56,7 +64,7 @@ export function useConversationHistory(opts: {
   async function triggerLoadMore() {
     if (isGroup.value || isPair.value) return; // 群/pair 走前插路径
     if (isLoadingMore.value) return;
-    if (!chatStore.hasMoreHistory || chatStore.loadingHistory) return;
+    if (!chatStore.hasMoreHistory || firstPageBusy.value) return;
     traceSwitch('load-more', `${dialogId.value}（内容不满一屏自动续拉 → 加载指示器再次出现）`);
     isLoadingMore.value = true;
     const container = transcript.value?.container();
@@ -248,11 +256,16 @@ export function useConversationHistory(opts: {
     transcript.value?.scrollToBottom();
   }, { immediate: true });
 
-  // 每次历史加载完成：首次加载 → 滚动到底部；续拉 → 保持位置。
+  // 每次历史请求收口（分区 loading / converging → ready）：首次加载 → 滚动到
+  // 底部；续拉 → 保持位置；内容不足一屏且还有更早历史 → 自动续拉。
   // 群聊不走此 direct 自动续拉逻辑（否则空群聊 hasMore=true + 内容不足一屏会无限递归
   // triggerLoadMore → 页面卡死）；群聊上翻由 loadOlderGroupHistory 按滚动触发。
-  watch(() => chatStore.loadingHistory, (loading, wasLoading) => {
-    if (isGroup.value || isPair.value || loading || !wasLoading) return;
+  // 收口按分区状态判，不按 loadingHistory 布尔翻转判（cr-1647）：静默收敛
+  //（converging）的落地同样可能让「不满一屏」的分区重新拥有更早历史——只认
+  // loading 翻转会漏掉它的自动续拉（不满一屏 = 滚不动 = 无滚动事件，上翻入口全死）。
+  watch(() => feedDialog.value?.status, (status, prev) => {
+    if (isGroup.value || isPair.value || status !== 'ready') return;
+    if (prev !== 'loading' && prev !== 'converging') return;
     traceSwitch('loading(false)', `${dialogId.value} 首屏=${isInitialHistoryLoad.value} hasMore=${chatStore.hasMoreHistory}`);
     if (isInitialHistoryLoad.value) {
       isInitialHistoryLoad.value = false;
@@ -268,6 +281,22 @@ export function useConversationHistory(opts: {
       });
     }
   });
+  // 首屏请求收口（merged / unchanged / 失败皆计——feed 分区 firstPageSettleCount）
+  // → 顶部阈值补判（cr-1647）。两种「视口停在阈值内、仍有更早历史、却无人
+  // 触发」的形态：① 收口前滚到顶——triggerLoadMore 被在途窗口挡下（分页状态
+  // 未定）且之后无重触发；② 泊位复位恰落在顶部——程序写 scrollTop 值未变时
+  // 不派发 scroll 事件。只在首屏收口时刻补判（四形态同口径，经 onTopThreshold
+  // 分发）：续拉落地由滚动补偿接管视口，在此重触发会与空页响应成环。
+  watch(
+    () => [dialogId.value, feedDialog.value?.firstPageSettleCount ?? 0] as const,
+    ([id, settled], [prevId, prevSettled]) => {
+      if (!id || id !== prevId || settled <= prevSettled) return;
+      nextTick(() => {
+        const el = transcript.value?.container();
+        if (el && el.scrollTop <= TOP_THRESHOLD && !isLoadingMore.value) void onTopThreshold();
+      });
+    },
+  );
   // loading=true 的时刻（加载指示器出现的时刻；click→此点 = 首帧未更新的时长）
   watch(() => chatStore.loadingHistory, (loading) => {
     if (loading && !isGroup.value && !isPair.value) traceSwitch('loading(true)', `${dialogId.value}（加载指示器应当出现）`);

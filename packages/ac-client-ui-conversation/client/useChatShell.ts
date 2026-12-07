@@ -39,6 +39,10 @@ interface ChatShellOptions {
  *  附近停留时距底被增量不断推远——阈值过小则用户「滚回底部附近」永远追不上
  *  生长速度，自动跟随恢复不了；3× 放宽让常规增量下滚回即恢复。 */
 const BOTTOM_EPS = 240;
+/** 顶部阈值（px）：scrollTop 不超过它即回调 onTopThreshold（滚动事件路径）。
+ *  视图侧的首屏收口补判（useConversationHistory）用同一阈值——两条触发路径
+ *  对「视口停在顶部」须同口径。 */
+export const TOP_THRESHOLD = 50;
 /** 缓动时间常数（ms）：指数追赶的速度衰减；~3τ（240ms）追平 95% */
 const GLIDE_TAU = 80;
 /** 缓动兜底超时（ms）：目标持续增长等极端情况下强制收尾贴底 */
@@ -320,7 +324,7 @@ export function useChatShell(opts: ChatShellOptions) {
     lastScrollHeight = scrollHeight;
     expectedScrollTop = scrollTop; // 用户滚动也记账，作为引擎帧级判定基线
 
-    if (scrollTop <= 50) {
+    if (scrollTop <= TOP_THRESHOLD) {
       opts.onTopThreshold();
     }
   }
