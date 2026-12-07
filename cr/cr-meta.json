@@ -1615,6 +1615,14 @@
     1501
    ]
   },
+  "1628": {
+   "status": "done",
+   "scopes": [
+    "#test",
+    "#llm-pool"
+   ],
+   "refs": []
+  },
   "1629": {
    "status": "done",
    "scopes": [
@@ -1632,6 +1640,16 @@
    "refs": [
     666,
     1629
+   ]
+  },
+  "1631": {
+   "status": "done",
+   "scopes": [
+    "#llm",
+    "#telemetry"
+   ],
+   "refs": [
+    99
    ]
   },
   "1632": {
@@ -1722,6 +1740,36 @@
    "refs": [
     1438,
     1552
+   ]
+  },
+  "1640": {
+   "status": "done",
+   "scopes": [
+    "#fix"
+   ],
+   "refs": [
+    1249,
+    1465
+   ]
+  },
+  "1641": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#session",
+    "#bugfix"
+   ],
+   "refs": []
+  },
+  "1642": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#build"
+   ],
+   "refs": [
+    923,
+    1310
    ]
   }
  }

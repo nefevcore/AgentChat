@@ -1646,9 +1646,10 @@
 - 【cr-1625 2026-12-06 任务账图解页刷新：superagent-architecture.html 对齐现码（边界页补线程直通 / bot 作者行，CI 事件与定时唤醒改已落地，等人语义改回答唤起新 run；批次页 B4 行与看护页改相位扫 / 三级只通知）+ service.ts 等人归属注释对齐（在飞且已绑 run → 最近的派活）】
 - 【cr-1626 2026-12-06 任务账精简（回顾 B0–B8 / G7 全部开发内容，行为不变）：inbound 行三封判定信（任务收束 / 重试 / 看护升级）共用投递面 sendTicketLetter、判定来信 meta 单源 judgeMeta（五处同形并源）；registerTicket 拒派改返回值（两处 dispatch 的 try/catch 并源）；预算观测并入结算点 ticketRunSettled；判定会话键三处同式并源 receptionConvOfSender；ticket-core 结算单点注释对齐 cr-1613 / cr-1622；面板行恒空表达式 [#ticket】
 - 【cr-1627 2026-12-06 结束通知落点统一：requestDigest / escalateDigest 投发件人的判定会话（与任务账三封信同源 sendTicketLetter），userIsolation 通道不再落共享会话；清 sandbox 里 cr1456 实验残留副本】
-
+- 【cr-1628 2026-12-06 测试禁触网（LLM 面）：ac-llm-pool pool.test「hidden 切换」用例补 fetch 桩——此前未打桩，chat 经瞬时错误重试真发 3 次外联（哑主机 https://a/v1，约 2s）；断网闸下全量复跑 561 文件 4627 用例全绿，确认无用例触达真实 LLM 厂商端点】
 - 【cr-1629 2026-12-07 perf(shell): 壳启动开销优化——主体指纹按包根去重 / pwsh 探测惰性化 / 凭据密钥惰性派生 / inbox 快照与恢复面扫描合一 / sap-adt 行懒装载】
 - 【cr-1630 2026-12-07 inbox durable 先于落账（根除「只落账未执行」崩溃窗口）——退役 boot 收尾对账 reconcileUndelivered 与 readLedgerTail】
+- 【cr-1631 2026-12-07 ac-llm：provider 首字延迟（TTFT）遥测——dispatch 计时（首个有效载荷片）+ provider 滚动窗口统计经 stats 透出】
 - 【cr-1632 2026-12-07 restart_shell 续跑撞归档整理轮失效：boot 续跑注入前按会话状态先收口达阈归档（requestArchive 合并在途编排）；排队整理指令行回放改随驱动 run 轮位（驱动行绑定）；整理轮等待窗判据改 exact run】
 - 【cr-1633 2026-12-07 事件信封 run 按会话模型：driveRun 模型解析补 conv-settings 会话 model（信封显式 > 会话模型 > 快照/Agent 默认）——此前事件轮恒落 Agent 默认，restart_shell 续跑轮由另一档模型执行且与用户轮交替触发快照重算】
 - 【cr-1634 2026-12-07 deliverOutcomeOf 排队如实回报：receiveEnvelope 返 queued 映射 kind:queued（此前落 run 分支——空 result + 账本末行当终稿，send_agent wait=false 把已排队当已回复）】
@@ -1657,3 +1658,7 @@
 - 【cr-1637 2026-12-07 归档整理指令换轴：请求指令去篇幅建议值（token 上限）、总结内容改以保留正确的行动轨迹为主线（可复现粒度、完整先于精炼、既有总结仍有效部分带入）；session_digest 参数说明同步】
 - 【cr-1638 2026-12-07 归档整理回执去精炼引导：session_digest 超长回执「偏长，下次可更精炼——建议 N token 内」退役（提交回执恒为已收录）；篇幅建议值机制整体退役（digestTokenCap 设置 / SUMMARY_TOKEN_CAP / digestCapOf 随之删除）】
 - 【cr-1639 2026-12-07 fix(test): timers-row cr-1438 用例全量跑时序 flake——once 种子 at 在 boot 前定死，满载下 boot 慢过 at 即按 expired 静默归档不投递；改网格触发器（every + until.count）+ 谓词等到唤醒行落卷】
+- 【cr-1640 2026-12-07 修 ac-skill 全局技能目录进程级缓存致新装技能不可见：cache/refresh 退役，全局目录与工作区/专属同口径每次消费现扫——新装/删除/改写全局 SKILL.md 下一 run 即进目录指纹（此前 refresh() 仅测试调用、生产零调用方，只能重启壳）】
+- 【cr-1641 2026-12-07 上翻历史不加载：首屏重入指纹 unchanged 短路后 hasMore/分页游标未复原】
+- 【cr-1642 2026-12-07 编译通道重划（webui 共享面契约化）：判据从「谁伸手引了它」换为「提供方声明的共享面」——client/api 公开面 + 模块表生成化 + 构建对第三方开放 + 边界规则恢复实效】
+
