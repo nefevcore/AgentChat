@@ -1,6 +1,6 @@
 {
- "scannedHead": "af234f158fbcf597b5d93791e5f94721323ce963",
- "generatedAt": "2026-12-08T09:26:19.535Z",
+ "scannedHead": "66d67629866cfce8d00fc5dbac2150484f0275a2",
+ "generatedAt": "2026-12-08T09:26:57.637Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10048,6 +10048,32 @@
     "subject": "chore(cr): 台账同步 cr-1658（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
+  "1659": [
+   {
+    "sha": "b40014d609f8d5cbfce2c743d01afb9e2bfadb97",
+    "date": "2026-12-08",
+    "subject": "fix(conversation): cr-1659 流式 idle-commit 切点回退守卫——已提交前缀只增不减，围栏代码块续流不再从 HTML 倒退回原始文本（往返振荡：闪烁 + 双倍 hljs）"
+   },
+   {
+    "sha": "793035bd61f75f762c89054de0e01437036a3b34",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1659~cr-1663（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1660": [
+   {
+    "sha": "c24de36b2bc72b943536a21eca47a14b3977777f",
+    "date": "2026-12-08",
+    "subject": "perf(conversation): cr-1660 收束重拉的分区相关性门控——空壳分区（从未发首屏）不预拉，后台会话收束不再灌 100–200KB 全量历史"
+   }
+  ],
+  "1661": [
+   {
+    "sha": "66d67629866cfce8d00fc5dbac2150484f0275a2",
+    "date": "2026-12-08",
+    "subject": "perf(ledger): cr-1661 session/history steps:summary 档剥离带 steps 行的行级 content——前端按步展开不读它、末步 content 已是同一份全文（终稿会话响应 125KB→27KB）"
+   }
+  ],
   "1662": [
    {
     "sha": "af234f158fbcf597b5d93791e5f94721323ce963",
@@ -10060,6 +10086,11 @@
     "sha": "af234f158fbcf597b5d93791e5f94721323ce963",
     "date": "2026-12-08",
     "subject": "fix(edit): cr-1662/cr-1663 readback 窗口修复 + edit 成功输出去 diff 文本体"
+   },
+   {
+    "sha": "793035bd61f75f762c89054de0e01437036a3b34",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1659~cr-1663（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ]
  }
