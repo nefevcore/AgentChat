@@ -34,6 +34,8 @@ export interface GroupPulse {
   total: number;
   mine: number;
   wake: { count: number; mentioned: number };
+  /** viewer 末位发言后有用户发言（本轮多半由用户触发——cr-1678） */
+  userWake?: boolean;
 }
 
 /** ctx.group 消费面（可选能力：get 必在；recentPosts 垫片独有——缺席则不注引导） */
@@ -91,17 +93,24 @@ function rhythmWindowLabel(): string {
 
 /**
  * 节奏引导行：`[引导 群聊节奏] 近 1 小时群内 N 条，你发了 M 条` + 超阈值
- * `，活跃度已失控，请注意`；有未回应的成员帖再接 `本次唤醒 K 条成员帖：A 条 @你，
- * B 条未提及你`，存在未提及时的沉默引导句。只陈述事实，回不回仍归群契约——
- * 全部 @你 / 无唤醒面时不出现沉默引导（点名就得回，不该劝沉默）。
+ * `，活跃度已失控，请注意`；唤醒面另起一句，**只陈述事实不给指令**：
+ *   · 本轮由用户发言唤醒（userWake）：「本轮由用户发言唤醒」——用户对全群说的
+ *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言，不给沉默提示；
+ *   · 否则成员帖面：「本次唤醒 K 条成员帖：A 条 @你，B 条未提及你」——仅在
+ *     存在未提及时附一句**提示**（「未提及你的帖通常是成员间对账，不必逐条接」），
+ *     不是「不是叫你」的定性也不是「保持沉默」的命令（cr-1678：首版措辞被
+ *     模型当硬规则执行，用户致谢全员沉默）。回不回仍归群契约。
  */
 export function rhythmGuideLine(pulse: GroupPulse, threshold: number): string {
   const warning = pulse.total > threshold ? '，活跃度已失控，请注意' : '';
   let line = `[引导 群聊节奏] 近 ${rhythmWindowLabel()}群内 ${pulse.total} 条，你发了 ${pulse.mine} 条${warning}`;
-  if (pulse.wake.count > 0) {
+  if (pulse.userWake === true) {
+    line += '。本轮由用户发言唤醒';
+    if (pulse.wake.count > 0) line += `（另有 ${pulse.wake.count} 条成员帖未回应）`;
+  } else if (pulse.wake.count > 0) {
     const unmentioned = pulse.wake.count - pulse.wake.mentioned;
     line += `。本次唤醒 ${pulse.wake.count} 条成员帖：${pulse.wake.mentioned} 条 @你，${unmentioned} 条未提及你`;
-    if (unmentioned > 0) line += '——未提及你的不是叫你，无话可说保持沉默';
+    if (unmentioned > 0) line += '——未提及你的帖通常是成员间对账，不必逐条接';
   }
   return line + '。';
 }

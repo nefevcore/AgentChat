@@ -125,13 +125,17 @@ describe('cr-712 垫片面（has / history / group）', () => {
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const { ctx, fibers, group } = await bootShell('alpha'); // AgentsShim 注册进 ctx → 显示名可解析
     try {
-      // alpha：窗内 7 帖（含 2 条用户帖；context 不计），自己 1；末位发言后 4 条成员帖，2 条 @ 自己
-      expect(group.recentPosts('g1', 'alpha', now - 3_600_000)).toEqual({ total: 7, mine: 1, wake: { count: 4, mentioned: 2 } });
+      // alpha：窗内 7 帖（含 2 条用户帖；context 不计），自己 1；末位发言后 4 条成员帖，2 条 @ 自己；
+      // 末位发言后有用户帖（u2）→ userWake（cr-1678）
+      expect(group.recentPosts('g1', 'alpha', now - 3_600_000)).toEqual({ total: 7, mine: 1, wake: { count: 4, mentioned: 2 }, userWake: true });
       // beta：末位发言 b1 之后 3 条成员帖（g1/g2/g3 都没 @ beta），自己的 b1 不算唤醒面
-      expect(group.recentPosts('g1', 'beta', now - 3_600_000)).toEqual({ total: 7, mine: 1, wake: { count: 3, mentioned: 0 } });
+      expect(group.recentPosts('g1', 'beta', now - 3_600_000)).toEqual({ total: 7, mine: 1, wake: { count: 3, mentioned: 0 }, userWake: true });
       // delta：从未发言 → 全部 6 条成员帖都是唤醒面
-      expect(group.recentPosts('g1', 'delta', now - 3_600_000)).toEqual({ total: 7, mine: 0, wake: { count: 6, mentioned: 0 } });
-      expect(group.recentPosts('g-ghost', 'alpha', now - 3_600_000)).toEqual({ total: 0, mine: 0, wake: { count: 0, mentioned: 0 } });
+      expect(group.recentPosts('g1', 'delta', now - 3_600_000)).toEqual({ total: 7, mine: 0, wake: { count: 6, mentioned: 0 }, userWake: true });
+      expect(group.recentPosts('g-ghost', 'alpha', now - 3_600_000)).toEqual({ total: 0, mine: 0, wake: { count: 0, mentioned: 0 }, userWake: false });
+      // alpha 末位发言 a1 之后没有用户帖的视角：gamma 发言在 u2 之前 → userWake 以各 viewer 末位发言为界
+      // （g3 是 gamma 末位发言，u2 在其后 → true；若 viewer 末位在 u2 之后则 false——用 b1 之后的时序另验）
+      expect(group.recentPosts('g1', 'user', now - 3_600_000)).toEqual({ total: 7, mine: 2, wake: { count: 0, mentioned: 0 }, userWake: false });
     } finally {
       await dispose(fibers);
     }

@@ -96,6 +96,7 @@ async function bootShell(agentId: string) {
         total: posts.filter((r) => r.timestamp >= sinceMs).length,
         mine: posts.filter((r) => r.timestamp >= sinceMs && r.agent_id === viewer).length,
         wake: { count: wake.length, mentioned: wake.filter((r) => names.some((n) => n !== '' && r.content.includes('@' + n))).length },
+        userWake: posts.some((r) => r.timestamp > lastOwnAt && r.agent_id === 'user'),
       };
     }
   }
@@ -170,7 +171,9 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       expect(guide).toHaveLength(1);
       expect(guide[0]!.content).toContain('近 1 小时群内 3 条，你发了 0 条');
       expect(guide[0]!.content).toContain('本次唤醒 3 条成员帖：1 条 @你，2 条未提及你');
-      expect(guide[0]!.content).toContain('无话可说保持沉默');
+      expect(guide[0]!.content).toContain('不必逐条接');
+      expect(guide[0]!.content).not.toContain('保持沉默'); // cr-1678：引导行不给指令
+      expect(guide[0]!.content).not.toContain('本轮由用户发言唤醒');
       expect(msgs.indexOf(guide[0]!)).toBeGreaterThan(msgs.findIndex((m) => m.content === '我来补充一点'));
       // 落账：inject 行进账本（消费点统一落账——收束后物化为 messages.jsonl 的 inject 行；
       // 下轮回放可见，字节 = run 内所见）
@@ -178,6 +181,30 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const injected = readLedger(dir).rows.filter((r) => (r as { injectSource?: string }).injectSource === GROUP_RHYTHM_SOURCE);
       expect(injected).toHaveLength(1);
       expect(String(injected[0]!.content)).toContain('[引导 群聊节奏]');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('用户发言触发（cr-1678：致谢场景）→ 引导行标「本轮由用户发言唤醒」，不出现「未提及你」/ 沉默提示', async () => {
+    seedAgent('news', '莉莉新闻');
+    seedGroup(GID, ['news', 'nana', 'neko']);
+    const now = Date.now();
+    seedPosts(GID, [
+      { content: '我来补充一点', from: 'nana', ts: now - 50_000 },
+      { content: '感谢大家今晚的验证', from: 'user', ts: now - 20_000 },
+    ]);
+    const { ctx, fibers, chatMessages } = await bootShell('news');
+    try {
+      const conv = ctx.get('conversation', false) as unknown as ConversationService;
+      const env = makeEnvelope({ uuid: GID + '~news', requestId: 'g-user-1', sender: 'user', to: 'news',
+        payload: { text: '感谢大家今晚的验证', broadcast: true, delivery: 'queue' } });
+      expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
+      const guide = chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
+      expect(guide).toHaveLength(1);
+      expect(guide[0]!.content).toContain('本轮由用户发言唤醒（另有 1 条成员帖未回应）');
+      expect(guide[0]!.content).not.toContain('未提及你');
+      expect(guide[0]!.content).not.toContain('不必逐条接');
     } finally {
       await dispose(fibers);
     }
@@ -199,14 +226,24 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
 });
 
 describe('rhythmGuideLine（纯函数）', () => {
-  it('三形态：超阈值告警 / 未超只报数 / 唤醒面 + 沉默引导（全部 @你 不附）', () => {
+  it('超阈值告警 / 未超只报数 / 无唤醒面不接提及句', () => {
     expect(rhythmGuideLine({ total: 118, mine: 14, wake: { count: 0, mentioned: 0 } }, 60))
       .toBe('[引导 群聊节奏] 近 1 小时群内 118 条，你发了 14 条，活跃度已失控，请注意。');
     expect(rhythmGuideLine({ total: 60, mine: 0, wake: { count: 0, mentioned: 0 } }, 60))
       .toBe('[引导 群聊节奏] 近 1 小时群内 60 条，你发了 0 条。');
+  });
+
+  it('成员帖面：几条 @你 / 几条未提及你；存在未提及时附提示（不是「不是叫你」、不是「保持沉默」——cr-1678）；全部点名时不附', () => {
     expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 5, mentioned: 1 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 5 条成员帖：1 条 @你，4 条未提及你——未提及你的不是叫你，无话可说保持沉默。');
+      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 5 条成员帖：1 条 @你，4 条未提及你——未提及你的帖通常是成员间对账，不必逐条接。');
     expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 2, mentioned: 2 } }, 60))
       .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 2 条成员帖：2 条 @你，0 条未提及你。');
+  });
+
+  it('userWake（cr-1678：用户致谢全员沉默复盘）：本轮由用户发言唤醒——只陈述，不出现「未提及你」与任何沉默提示', () => {
+    expect(rhythmGuideLine({ total: 111, mine: 26, wake: { count: 4, mentioned: 0 }, userWake: true }, 60))
+      .toBe('[引导 群聊节奏] 近 1 小时群内 111 条，你发了 26 条，活跃度已失控，请注意。本轮由用户发言唤醒（另有 4 条成员帖未回应）。');
+    expect(rhythmGuideLine({ total: 111, mine: 26, wake: { count: 0, mentioned: 0 }, userWake: true }, 60))
+      .toBe('[引导 群聊节奏] 近 1 小时群内 111 条，你发了 26 条，活跃度已失控，请注意。本轮由用户发言唤醒。');
   });
 });

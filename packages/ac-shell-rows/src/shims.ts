@@ -601,10 +601,13 @@ export class GroupShim extends Service {
    *     的面——合批消费的帖都在其中）count 条，其中正文 @ 了 viewer（id 或显示名，
    *     群内称呼约定用显示名）的 mentioned 条。用户发言不计入 wake（对本 Agent
    *     恒相关，没有「未提及」语义）。
+   *   · userWake：viewer 末位发言之后是否有用户发言（= 本轮多半由用户触发——
+   *     对用户的话没有「没被点名」可言，cr-1678：感谢 / 收尾 / 向全群说的话
+   *     不该被「未提及你保持沉默」压掉）。
    * 只认 user 域：成员流混有 run 轨迹且风暴期压缩频繁，按窗数帖要跨段拼。
    * 账本缺席（群行未经 user 桩落账）/ 不可读 = 零计数（引导行照常渲染 0）。
    */
-  recentPosts(groupId: string, viewer: string, sinceMs: number): { total: number; mine: number; wake: { count: number; mentioned: number } } {
+  recentPosts(groupId: string, viewer: string, sinceMs: number): { total: number; mine: number; wake: { count: number; mentioned: number }; userWake: boolean } {
     const rows = readLedgerTail(sessionDir(this.dataRoot, 'user', groupId), POSTS_TAIL_BYTES);
     let total = 0;
     let mine = 0;
@@ -621,12 +624,14 @@ export class GroupShim extends Service {
     const display = displayNameOf(this.ctx.get('agents', false)?.get(viewer));
     if (display !== undefined && display !== '' && display !== viewer) selfNames.push(display);
     const wake = { count: 0, mentioned: 0 };
+    let userWake = false;
     for (const r of rows) {
-      if (r.role !== 'agent' || r.timestamp <= lastOwnAt || r.agent_id === 'user' || r.agent_id === viewer) continue;
+      if (r.role !== 'agent' || r.timestamp <= lastOwnAt || r.agent_id === viewer) continue;
+      if (r.agent_id === 'user') { userWake = true; continue; }
       wake.count++;
       if (groupPostMentions(r.content, selfNames)) wake.mentioned++;
     }
-    return { total, mine, wake };
+    return { total, mine, wake, userWake };
   }
 
   /** 群内发言（广播扇出——受理即返回；参与者 run 由各自成员流串行化门承担） */
