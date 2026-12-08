@@ -7,8 +7,9 @@
 //
 // cr-944 裁决 A（2026-11-08）：动态注册机制——name 开放任意非空串、order 贡献方
 // 自报，无词表审批（对齐「包即插件」——生态行教用法不再需要上游划区）。两条边界：
-//   · order ∈ [0, 900)：900+ 为会话动态收尾区（CONVERSATION/DATETIME 核心保留）——
-//     「日期翻只失效日期行自身」的 KV 不变量要求日期行居尾，此为技术边界。
+//   · order ∈ [0, 900)：900+ 为会话动态收尾区（CONVERSATION 核心保留）——会话
+//     动态量居尾，其前静态段的 KV 前缀不被会话切换打死，此为技术边界。每 run
+//     动态量（日期、环境变化）不进 system（before-run 消息流注入——KV 纪律）。
 //   · SECTION_ORDER 降级为核心行共用惯例表（单源防魔法数字漂移），不构成注册
 //     白名单；生态段建议落 300-899 惯例带（指引 300-499 / 扩展 500+）。
 //
@@ -18,6 +19,9 @@
 // PTC_SDK 150→450：数 KB 参考块让出认知链框架位；词汇层聚簇 110/114/118/122。
 // SKILLS 30 位随 cr-1249 退役——<available_skills> 移出 system（before-run
 // 指纹注入，datetime/env-pulse 同构），位号不回收不复用。
+// DATETIME 910 位随 cr-1182 退役——日期行改 before-run 消息流注入（落账回放，
+// KV 零失效），system 全静态；位号不回收不复用（存量快照读面墓碑见
+// ac-shell-conversation/src/prefix-snapshot.ts）。
 //
 // 不引入（cr-881 延续）：complete 排他段、变量插值、PromptContext 快照化。
 // ============================================================
@@ -55,21 +59,19 @@ export const SECTION_ORDER = {
   GUIDELINES_ISSUE: 400, // 指引：问题反馈
   CONDUCT: 410, // 专业客观
   PTC_SDK: 450, // run_code SDK 投影（cr-944 D：150→450 参考材料让出框架位）
-  CONVERSATION: 900, // 对话信息块（会话动态）
-  DATETIME: 910, // 日期行（绝对收尾）
+  CONVERSATION: 900, // 对话信息块（会话动态；system 绝对收尾段——DATETIME 910 位已随 cr-1182 退役）
 } as const;
 
 /** 核心段名（SECTION_ORDER 键；cr-944 后仅为惯例表类型，注册面见 SectionName） */
 export type CoreSectionName = keyof typeof SECTION_ORDER;
 
-/** 会话动态收尾区下界（注册期硬边界：order ∈ [0, 900)——护「日期行居尾」KV 不变量） */
+/** 会话动态收尾区下界（注册期硬边界：order ∈ [0, 900)——会话动态量居尾，生态段不得越过） */
 export const DYNAMIC_ORDER_FLOOR = 900;
 
 /** 900+ 动态区核心保留名的 owner 白名单（生态不得注册——防撞名后以任意
  * order 落入动态区语义；核心 owner 行不受限）。 */
 const RESERVED_SECTION_OWNERS: Record<string, string | undefined> = {
   CONVERSATION: 'ac-conversation',
-  DATETIME: 'ac-datetime',
 };
 
 /** 核心保留名集合（owner 白名单键面——注册面豁免 900 上界用） */
@@ -86,8 +88,8 @@ export function validateSectionName(name: string, owner?: string): string {
 }
 
 /** order 校验（注册入口唯一通道）：[0, 900)——生态段永不越过会话动态收尾区。
- * reserved=true（核心保留名 owner——CONVERSATION/DATETIME）豁免上界：其位
- * 由 SECTION_ORDER 惯例表单源（900/910），非生态自报。 */
+ * reserved=true（核心保留名 owner——CONVERSATION）豁免上界：其位由
+ * SECTION_ORDER 惯例表单源（900），非生态自报。 */
 export function validateSectionOrder(order: number, reserved = false): number {
   if (!Number.isInteger(order) || order < 0 || (!reserved && order >= DYNAMIC_ORDER_FLOOR)) {
     throw new Error(`[prompt-section] order 越界（须整数 ∈ [0, ${DYNAMIC_ORDER_FLOOR})）: ${order}`);
@@ -104,7 +106,7 @@ export function sectionOrder(name: CoreSectionName): number {
  * provider 返回空串 = 本 run 不贡献。KV 纪律（cr-944 §8 判据）：自报段 text 须
  * per-run 稳定；会话动态内容不进自报段（900+ 区或 context 行是正位）。 */
 export interface SectionContribution {
-  /** 段名（生态任意非空串，建议 行名-前缀 防撞；CONVERSATION/DATETIME 保留） */
+  /** 段名（生态任意非空串，建议 行名-前缀 防撞；CONVERSATION 保留） */
   name: string;
   /** 段位（自报；[0,900)——按判据 v2 分层选位。核心惯例名（SECTION_ORDER 键）
    *  可缺省回落表值；动态段必填 */

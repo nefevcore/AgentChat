@@ -1,7 +1,7 @@
 # 迁移链完备性（migration-chain-completeness）
 
 > 性质：域深设计——版本化持久形态的换轨器统一组织：相邻边迁移链 + 完备性校验立法。
-> 状态：现行 · cr-1036 2026-11-12 立项，同日全批落地（批 1 链纯库 `ac-migration-core` + 批 2 agent.patch 链注册与 migrate 换轨 + 批 3 boot 惰性迁移与 config.json 收编退役）；cr-1037 批 1-2 增第二消费方（行内 config 迁移链——见 [config-upgrade.md](config-upgrade.md)）。下游依赖：[config-upgrade.md](config-upgrade.md) 的迁移边复用本链立法。
+> 状态：现行 · cr-1036 2026-11-12 立项，同日全批落地（批 1 链纯库 `ac-migration-core` + 批 2 agent.patch 链注册与 migrate 换轨 + 批 3 boot 惰性迁移与 config.json 收编退役）；cr-1037 批 1-2 增第二消费方（行内 config 迁移链——见 [config-upgrade.md](config-upgrade.md)）；cr-1658 2026-12-08 登记前缀快照退役段读面墓碑（非链边，见 §三）。下游依赖：[config-upgrade.md](config-upgrade.md) 的迁移边复用本链立法。
 > 读者：给任何持久形态（agent.patch.yml / 基座文档 / installed / 单元 config）做版本演进、写换轨器、跑 migrate 工具的人。姊妹校验器：[ledger-invariants-plan](../session/ledger-invariants-plan.md) 的 ledger doctor（cr-1245 裁决 D5：轻共基座——severity 词汇共享〔info/warn/error〕+ 文档互引；迁移链校验静态注册结构、doctor 对拍运行时数据，验证对象不同构不深合并）。
 
 ## 一、设计目标
@@ -57,6 +57,7 @@ DSH 先例（CompiledSessionFormatChain）：会话格式 v0→v4 每边独立�
 | gen 链 | 构建期跑链完备性校验——注册即红，不待运行 |
 | cr-1175 服务通道 | 非持久形态迁移（通信协议位）——六类宿主寄居信封退役为服务帧；HostInbox 转发 shim 是混布窗兼容件（随发版删），无盘上形态 |
 | scripts/migrate-ledger-time-keys.mjs（cr-1590） | ☑ 账本时刻键统一（cr-1589）的存量落地——一次性数据迁移脚本，**非链边**（§2.3 禁令的登记例外）：换的是值的类型与键名（ISO 串 → epoch ms、轨迹行 ts → timestamp）而非行结构版本，链边判据「同一读者两侧 facts 恒等」对类型变更不成立；脚本逐行幂等 + dry-run / 备份 / fail-loud，新代读者不兼容旧形态（先迁后启）。规格：[ledger-time-key-unification-plan](../session/ledger-time-key-unification-plan.md) |
+| ac-shell-conversation/src/prefix-snapshot.ts 退役段读面墓碑（cr-1658） | 读面剔除——**非链边**：快照形态版本不变（v1 仍 v1），只是已退役段（DATETIME，cr-1182）不得再被读出；`readPrefixSnapshot` 过滤，盘上快照由下次 ③ 重算（sectionTexts 键变）重写收编——无独立迁移入口 |
 
 ## 四、开放裁决
 

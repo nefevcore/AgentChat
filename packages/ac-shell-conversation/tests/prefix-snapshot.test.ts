@@ -318,6 +318,32 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
+  it('cr-1658：存量快照冻结的已退役段（DATETIME）读面剔除——预览不再带出旧日期行；真实 run ③ 重算收编盘上快照', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      await conv.receiveEnvelope(msg(SID, 'r1', '第一问'), { fresh: true });
+      // 模拟 cr-1182 前物化的存量快照：段数组尾部冻结旧日期行，指纹为旧注册面
+      const snap = readPrefixSnapshot(ROOT, SID)!;
+      const legacy = {
+        ...snap,
+        sections: [...snap.sections, { name: 'DATETIME', order: 910, text: '[当前时间] 2026-11-16 周一' }],
+        settingsFingerprint: { ...snap.settingsFingerprint, sectionTexts: 'legacy-registration-face' },
+      };
+      fs.writeFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), JSON.stringify(legacy));
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.some((s) => s.name === 'DATETIME')).toBe(false);
+      expect(await conv.previewSystemPrompt(SID)).not.toContain('[当前时间]');
+      // 真实 run：指纹 sectionTexts 键变 → ③ 重算，盘上快照收编（墓碑只兜读面窗口）
+      await conv.receiveEnvelope(msg(SID, 'r2', '第二问'), { fresh: true });
+      const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), 'utf-8')) as { sections: Array<{ name: string }> };
+      expect(raw.sections.some((s) => s.name === 'DATETIME')).toBe(false);
+      expect(readPrefixSnapshot(ROOT, SID)!.settingsFingerprint.sectionTexts).not.toBe('legacy-registration-face');
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
   it('红线：快照指纹缺 model 键 = ENV_MODEL 永久错误——物化必含 model 且与 request.model 一致', async () => {
     seedAgent('alpha');
     seedSingles(SID);

@@ -2421,12 +2421,12 @@ export class ConversationService extends Service {
   private async syncPrefixSnapshot(sid: string, config: AgentConfig, modelRef: { provider?: string; model: string }, env: RunOverrides, runId: string): Promise<FrozenPromptSection[]> {
     const nextFp = this.fingerprintOf(sid, config, modelRef, env);
     const snap = readPrefixSnapshot(this.dataRoot, sid);
-    // ③ 重算触发：无快照 / model 域变 / 正文域漂移。段位漂移判据 = 名集相等但
-    // 名+位序列变（名集增删走 ④ 通知——快照正文不含新段，system 不变，缓存
-    // 不死；仅既有段位变 = 快照正文序变 = 缓存域必死）。正文域漂移（cr-1114
-    // 批1）= ptcSdk / tools / sectionTexts 任一变——这些键承载正文字节，变 =
-    // KV cache 前缀必死，重算白纸无代价（④ 通知的对应句已不可达——见
-    // diffFingerprints 同批调整）。
+    // ③ 重算触发：无快照 / model 域变 / 正文域漂移。正文域漂移（cr-1114 批1）=
+    // ptcSdk / tools / sectionTexts 任一变——这些键承载正文字节，变 = KV cache
+    // 前缀必死，重算白纸无代价（④ 通知的对应句已不可达——见 diffFingerprints
+    // 同批调整）。sectionTexts 覆盖段名集 + 段位 + 段文本：段集增删与段位漂移
+    // 皆落此键（注册面已退役的段如 DATETIME 不靠旧快照续命）；orderDrift 是其
+    // 子集，留作段位漂移的显式判据。
     const fp = snap?.settingsFingerprint;
     const orderDrift = fp !== undefined
       && fp.sectionSet === nextFp.sectionSet

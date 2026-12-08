@@ -32,7 +32,8 @@
 // <数据根>/sap-adt/。demo 目的地（进程内 mock ADT 服务器）默认
 // 开启——零 SAP 系统即可端到端体验。
 //   6. 使用规约注入（cr-944：PromptSection 段注册 sap-adt-guide@500，原
-//      loop/before-run 尾部 append 退役——hack 落 DATETIME 之后破坏收尾不变量）：
+//      loop/before-run 尾部 append 退役——hack 落在当时的尾档日期行 DATETIME 之后
+//      破坏收尾不变量；DATETIME 位本身已随 cr-1182 退役）：
 //      生效工具集（widenToolsForGating 展开面）含 adt_* → 注入静态规约
 //      （先问后建/复用已有传输请求/删改前确认/先读后写）。
 //      判据只看工具名前缀 `adt_`（代际无关）；文案不引用具体工具名，
@@ -191,7 +192,8 @@ export async function apply(ctx: Context, options: SapAdtRowOptions = {}) {
   const rowHardOff = options.enabled === false;
 
   // ---- 使用规约段（cr-944 §2.3：before-run 尾部 append hack 退役 → 段注册制。
-  // 原 hack 落在 DATETIME 之后破「日期行绝对收尾」；且判据 request.tools ?? 全目录
+  // 原 hack 落在当时的尾档日期行（DATETIME，位已随 cr-1182 退役）之后破「日期行绝对收尾」；
+  // 且判据 request.tools ?? 全目录
   // 在 tc-programmatic 下（面收窄为 ['run_code']）静默漏注入——改用
   // widenToolsForGating 展开面判定（与 messaging-tools/fs-tools 各段同源单例：程序化
   // run 按能力面展开，模型经 run_code SDK 能调 adt_* 即教）。

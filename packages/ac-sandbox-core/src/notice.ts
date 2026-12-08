@@ -7,7 +7,7 @@
 //
 // 双落点共用单源文本（防漂移）：
 //   · 落点 A（开新 run）：ac-security 行监听 loop/before-run 主档
-//     push 收尾（system 块；尾档日期行绝对收尾不动）；
+//     push 收尾（system 块尾部）；
 //   · 落点 B（steer 注入活跃 run）：ac-conversation deliver 的 steer
 //     分支把 notice 块包装进消息内容（system 已装配不可中途加块）。
 // ============================================================

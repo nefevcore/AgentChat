@@ -52,7 +52,13 @@ export function snapshotFileOf(dataRoot: string, sid: string): string {
   return path.join(dataRoot, 'meta', 'prefix-snapshots', sid + '.json');
 }
 
-/** 读快照（缺席/损坏/形状非法 → null = 按 ① 重新物化，fail-safe） */
+/** 已退役段名（读面墓碑）：段退役后注册面不再产出，但退役前物化的存量快照仍
+ *  冻结着其正文——预览面（previewSystemPrompt）不经 ③ 重算，不剔除则陈旧正文
+ *  永驻 system（DATETIME：cr-1182 退役，存量快照冻结着物化当日的日期行）。
+ *  真实 run 的 ③ 重算（sectionTexts 键变）会重写盘上快照，墓碑只兜读面窗口。 */
+const RETIRED_SECTIONS: ReadonlySet<string> = new Set(['DATETIME']);
+
+/** 读快照（缺席/损坏/形状非法 → null = 按 ① 重新物化，fail-safe；退役段读面剔除） */
 export function readPrefixSnapshot(dataRoot: string, sid: string): PrefixSnapshot | null {
   let raw: unknown;
   try {
@@ -70,6 +76,7 @@ export function readPrefixSnapshot(dataRoot: string, sid: string): PrefixSnapsho
     if (s === null || typeof s !== 'object') return null;
     const sec = s as { name?: unknown; order?: unknown; text?: unknown };
     if (typeof sec.name !== 'string' || typeof sec.order !== 'number' || typeof sec.text !== 'string') return null;
+    if (RETIRED_SECTIONS.has(sec.name)) continue;
     sections.push({ name: sec.name, order: sec.order, text: sec.text });
   }
   const fp = r.settingsFingerprint;

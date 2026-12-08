@@ -16,6 +16,9 @@
 > GUIDELINES_TIMER 去 notSingle 门（singles 亦注入，远程段 cr-944 C）；
 > 段位重排（判据 v2）：TERMINOLOGY 250→122（词汇聚簇）、PTC_SDK 150→450
 > （参考材料让出认知链框架位）、REFERENCE_AGENT/SESSION 111/112→114/118（留缝）。
+>
+> cr-1658 增补（2026-12-08）：DATETIME 段随 cr-1182（2026-11-21）退役——日期行改 before-run
+> 消息流注入（SKILLS 同构），§3 表该行标退役；900+ 动态区仅余 CONVERSATION 保留名。
 
 ## 1. 机制：PromptSection 注册制（dsh 适配版）
 
@@ -61,7 +64,7 @@ ac-skill [引用约定] 词形锚点插入（insertSkillsBlock）。
 | GUIDELINES_FS / SHELL / JOBS / WEB / ARTIFACTS / COLLAB / TIMER / ASK / SUBAGENT / GOAL / TODO / ISSUE | 指引条目 | ac-fs-tools / ac-shell-tools（SHELL+JOBS——jobs 指引主体是后台命令生命周期，job 工具是 shell 伴生面）/ ac-web-tools / ac-artifacts / ac-collab-tools / **TIMER 遗留**（见 §6）/ ac-ask-questions / ac-shell-subagent / ac-goal / ac-todo / ac-issue-tools |
 | CONDUCT | 专业客观 | ac-conduct |
 | CONVERSATION | 对话信息块 | ac-conversation |
-| DATETIME | 日期行（绝对收尾） | ac-datetime |
+| DATETIME | ~~日期行（绝对收尾）~~（cr-1182 退役——before-run 消息流注入，SKILLS 同构；位号不回收） | ac-datetime |
 
 ## 4. 归属与废弃明细
 

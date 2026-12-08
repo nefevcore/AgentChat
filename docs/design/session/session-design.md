@@ -1,7 +1,7 @@
 # AgentChat Session 设计（域设计事实源）
 
 > 性质：域深设计——Session 域现行设计事实源（存储词汇 v2 + 事件词汇 v2、三种会话形态、消息链路与收敛协议、Run 生命周期、KV 缓存分析、裁决链）。
-> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注 · cr-1563 2026-12-03 §6.2 标注用显示名（user 同读面）。
+> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注 · cr-1563 2026-12-03 §6.2 标注用显示名（user 同读面） · cr-1658 2026-12-08 §4.4/§5.2 日期行全形态出 system 落档（cr-1182）+ 快照退役段读面墓碑。
 > 读者：动会话存储 / 回放投影 / 消息链路 / Run 生命周期的人（本文自身历史与裁决链见下方定位块）。
 
 > **定位**：Session 域的现行设计事实源——设计理念、消息定义（存储词汇 v2 + 事件词汇 v2）、落盘格式（单文件事件日志——cr-974 起；v1 三文件存量读兼容，写面 cr-998 退役），
@@ -418,13 +418,13 @@ collab-tools `send_agent`（委托桶）、timer（自会话桶）、web-api（�
 
 请求前缀的易变件现状：
 
-- **datetime**：其余会话 = system 尾部日期行（DATETIME 段——SECTION_ORDER 表尾，序与装配顺序无关，跨日只失效日期行自身）；独立会话 = 每日 user 快照行（进 history 不进 system）；
+- **datetime**（cr-1182）：全形态不进 system——每 run 至多一条时间行走 before-run 注入落消息流（距 agent 最后回复 ≥1h 注时间信息行，否则同会话同日首条注日期锚行；落账回放，KV 零失效）；DATETIME 段已退役，system 侧零日期；
 - **singles system 整体**（cr-888）：首 run 物化 `prefix-snapshot.json`（段数组 + 指纹），跨 run 跨重启字节恒定；变化不回写 system——十类清单变化走 ledger context 通知行（§5.2）；
 - **memory**：cr-4 起**彻底出 system**——记忆内容走会话流 context 行（checkpoint 快照 + delta 尾部追加，KV 零失效），system 侧只剩恒定静态指引；
 - **技能注入**：不再每 run 尾部重付——手势 pre-run 落 context 行、run_code 子调用收束落账（一次落账、跨 run 永久回放，成为前缀的一部分）；
 - **归档 rewrite**：显式 replace（§3.4），低频可审计。
 
-失效面 = 单桶、频率 = 日更/归档，实测无系统性低命中（§9.4）；本期接受、后续另议。
+失效面 = 单桶、频率 = 归档（日期自 cr-1182 起走消息流，system 不再日翻），实测无系统性低命中（§9.4）；本期接受、后续另议。
 
 ---
 
@@ -450,7 +450,7 @@ singles 是最自包含的形态（无对端 Agent、模型覆盖恒定 = 路由
 - **④ 注入**（十类清单变化）：ledger 落一条 context 通知行（role='context'、source='event'、label=`会话设置变更`、requestId 幂等键）+ 指纹更新。快照正文（人格层）**永不重写**——连「用户主动想刷新人格」也不提供入口（想换人格 = 开新会话）；指纹字段更新 ≠ 重写正文。
 - **崩溃顺序**：先落账（await）后更新指纹——落账后崩 → 重复落同内容行（requestId 幂等键收敛冗余，冗余但如实）；反序则漏通知。
 - **明确不注入**（裁决存档）：模型切换（③ 重算自明）/ persona / memory / Agent system 编辑（冻结即隔离——通知泄露「你被改过」破坏连续性）/ GUIDELINES 措辞漂移（散文引导无行为先验）/ maxSteps / llmParams / 归档（S5 显式 replace）/ agentId 变化（409 锁定后恒定）。
-- **易变件出 system、追加化**：datetime → singles 走每日 user 快照行（不变——DATETIME 段对 singles 恒空）；memory → cr-4 起走会话流 context 行（不再进 system，§4.4）。
+- **易变件出 system、追加化**：datetime → 全形态走消息流时间行（cr-1182——DATETIME 段退役；存量快照冻结的旧日期行由读面墓碑剔除，cr-1658）；memory → cr-4 起走会话流 context 行（不再进 system，§4.4）。
 - 上下文回放/视图与对桶同一套派生路径（sid 桶只是单读者特例）；归档照常走显式 replace。previewSystemPrompt（壳内干跑面）同步读快照——预览 = 真实 run 装配面镜像不破。
 
 ---
@@ -593,7 +593,7 @@ provider（DeepSeek 等）自动前缀缓存：请求前缀与近期请求字节
 | M1 append-only 会话 + **派生**历史 | 三文件落盘（§3.2）；每 run 从文件重派生（§4.2） | ✓ 已落地 |
 | M2a system 确定性组装 | persona/framework 分块拼接，输入不变则输出确定 | ✓ |
 | M2b 工具顺序规范化 | `normalizeToolSpecs` 按工具名**字典序**（与注册顺序/插件装卸解耦；测试锁定） | ✓ 已落地（原 2026-08-27 为 ✗，M21 步骤 3 收口） |
-| M3 易变内容追加化 | datetime：其余会话 system 尾档日期行（只失效自身）、singles 每日 user 快照行；**memory cr-4 起出 system**，走会话流 context 行（checkpoint+delta 尾部追加，KV 零失效） | ✓ 已落地 |
+| M3 易变内容追加化 | datetime：全形态走消息流时间行（cr-1182 起 system 零日期）；**memory cr-4 起出 system**，走会话流 context 行（checkpoint+delta 尾部追加，KV 零失效） | ✓ 已落地 |
 | M4 条件 reasoning 回传 | run 内 assistant 轮不回传 `reasoning_content`；跨 run 轨迹**缺省展开**（`replayTrajectory` 缺省 true，§2.6），关切即关 | ✓（切 thinking 系模型复核） |
 | M5 请求可重建不变量 | singles 修订键锚点 + run 终态核验（M5-lite，§5.2）+ golden 等价测试（进程内派生 ≡ 重派生） | ◐ 轻量版已落地 |
 | M6 compaction 唯一破坏者 + 自身复用缓存 | 归档/群轮转 = 唯一显式 replace（§3.4）；整理 run 前缀全命中（§4.3）；版本迁移是另一条显式通道（§2.7，频率更低） | ✓ |

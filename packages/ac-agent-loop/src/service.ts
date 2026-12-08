@@ -254,7 +254,7 @@ export class AgentLoopService extends Service {
 
   /**
    * 注册一条 system prompt 段（cr-881 次序数据化；cr-944 动态注册——name 任意
-   * 非空串（CONVERSATION/DATETIME 核心保留）、order 自报 [0,900)，无词表审批）。
+   * 非空串（CONVERSATION 核心保留）、order 自报 [0,900)，无词表审批）。
    * @param section 段名 + 段位 + 文本/provider + 自述
    * @returns 注销函数（显式注销可选；行卸载由 fiber 归属自动回收）
    */
@@ -267,7 +267,7 @@ export class AgentLoopService extends Service {
     if (order === undefined) {
       throw new Error('[prompt-section] 段位未声明且非核心惯例名（动态段须显式 order）: ' + section.name);
     }
-    // 核心保留名 owner（CONVERSATION/DATETIME）豁免 900 上界（位在惯例表 900/910）
+    // 核心保留名 owner（CONVERSATION）豁免 900 上界（位在惯例表 900）
     const reserved = RESERVED_SECTION_NAMES.has(section.name);
     validateSectionOrder(order, reserved);
     if (this.promptSections.has(section.name)) {
