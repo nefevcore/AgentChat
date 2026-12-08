@@ -6,6 +6,7 @@
 //   usage/tokens   → ctx.usage（ac-usage 行零改动导入）
 //   events/policy  → ctx.eventPolicy（ac-event-policy 行）
 //   fileSnapshots  → ac-file-snapshots 的 SnapshotStore（纯库，同一 owning 实现）
+//   fileVersions   → ac-file-snapshots 的 VersionStore（纯库，同一 owning 实现——cr-1664）
 //   agents/presets → 宿主模板目录（preset-builtin）
 //   skills/list    → 数据根技能目录直读（ac-skill 同布局：<root>/skills、files/<agent>/skills）
 //   system/version → 仓库 package.json + CHANGELOG.md
@@ -31,13 +32,15 @@ import { createPoolCredentials, maskSecrets } from './config-face.ts';
 import type { ShellAdminPort } from './face-shell.ts';
 import { readCatalogSnapshot } from './face-shell.ts';
 import { SnapshotStore, SNAPSHOT_MAX_BYTES } from 'ac-file-snapshots/src/store.ts';
+import { GC_DEFAULTS, VersionStore, versionPathKey } from 'ac-file-snapshots/src/versions.ts';
+import { generateDiffString } from 'ac-edit-core';
 import { runNativePickFolder } from 'ac-workspace/src/native-dialog.ts';
 import { runNativeOpen } from 'ac-workspace/src/native-open.ts';
 import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac-workspace/src/open-targets.ts';
 import { assocIconOfExt, folderIconOf } from 'ac-workspace/src/file-assoc-icons.ts';
 import { readCatalog } from 'ac-rowset-core';
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
-import { readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
+import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, archiveMaxTokensOfConvSettings, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
 import { normalizePoolModels } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）
@@ -330,6 +333,71 @@ function registerSnapshots(web: WebFace, ctx: Context, deps: FaceOpsDeps): void 
     const contents: Record<string, string | null> = {};
     for (const abs of paths.slice(0, 200)) contents[abs] = readCurrent(abs);
     return { contents };
+  });
+}
+
+/** pathKey（32 位）/ 内容哈希（64 位）的目录名形态闸——两者都作路径段拼进
+ *  <root>/file-versions/，形态不符即拒，杜绝 ../ 穿越（纯十六进制是 VersionStore 既有口径） */
+function reqHex(source: Record<string, unknown>, key: string, len: 32 | 64): string {
+  const v = reqStr(source, key);
+  if (v.length !== len || !/^[0-9a-f]+$/.test(v)) throw new Error('参数 ' + key + ' 形态非法（须为 ' + len + ' 位十六进制）');
+  return v;
+}
+
+/** 文件版本链读面（cr-1664）：同一 owning 实现 ac-file-snapshots 的 VersionStore，
+ *  直读落盘链——壳内 fileVersions 行不必在场（版本链是落盘事实）。面板「全时间线」
+ *  的数据源：跨会话/跨 Agent 的版本变迁 + 任两版 diff / 单版全文。
+ *  agentName 经 displayNameOf（name ?? description）解析；两者皆缺 / 外部修改
+ *（agent:null）不带该字段——前端回落 agent id / 「外部修改」。 */
+function registerFileVersions(web: WebFace, deps: FaceOpsDeps): void {
+  const store = new VersionStore({ root: path.join(deps.dataRoot, 'file-versions') });
+  web.registerRpc('fileVersions/chain', (params) => {
+    const p = obj(params);
+    // 路径口径：absPath 直用；path 绝对形态直用；相对形态按会话挂载工作区 /
+    // Agent 基准解析（resolveWorkspaceFile 单源——workspace/open-local 同源，
+    // cr-827）；定位不到 = 抛（前端视为无链）
+    const raw = optStr(p.absPath) ?? reqStr(p, 'path');
+    let absPath = raw;
+    if (!path.isAbsolute(raw)) {
+      const agentId = optStr(p.agentId);
+      const conversationId = optStr(p.conversationId);
+      absPath = resolveWorkspaceFile(
+        deps.dataRoot,
+        raw,
+        agentId !== undefined || conversationId !== undefined
+          ? { ...(agentId !== undefined ? { agentId } : {}), ...(conversationId !== undefined ? { conversationId } : {}) }
+          : undefined,
+      );
+    }
+    const pathKey = versionPathKey(absPath);
+    // 显示名按 agent 去重解析（readAgentConfig 是盘读——链上同一 Agent 多条只读一次）
+    const names = new Map<string, string | undefined>();
+    const nameOf = (agent: string): string | undefined => {
+      if (!names.has(agent)) names.set(agent, displayNameOf(readAgentConfig(deps.dataRoot, agent) ?? undefined));
+      return names.get(agent);
+    };
+    const entries = store.readChain(pathKey).map((e) => {
+      if (e.agent === null) return { ...e };
+      const name = nameOf(e.agent);
+      return { ...e, ...(name !== undefined ? { agentName: name } : {}) };
+    });
+    // limits = GC 双限单源（读面诚实性：链长达上限 / 整链临近保留期由前端据此标注）
+    return { pathKey, absPath, entries, limits: GC_DEFAULTS };
+  });
+  web.registerRpc('fileVersions/diff', (params) => {
+    const p = obj(params);
+    const pathKey = reqHex(p, 'pathKey', 32);
+    const before = store.readBlob(pathKey, reqHex(p, 'from', 64));
+    const after = store.readBlob(pathKey, reqHex(p, 'to', 64));
+    if (before === null || after === null) return { available: false };
+    // 上下文行数 3 = cr-1653 拒绝引导同口径
+    const r = generateDiffString(before, after, 3);
+    return { available: true, diff: r.diff, added: r.diffAdded, removed: r.diffRemoved };
+  });
+  web.registerRpc('fileVersions/content', (params) => {
+    const p = obj(params);
+    const content = store.readBlob(reqHex(p, 'pathKey', 32), reqHex(p, 'hash', 64));
+    return content === null ? { available: false } : { available: true, content };
   });
 }
 
@@ -1329,6 +1397,7 @@ export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): 
   registerIdentity(web);
   registerSkills(web, deps);
   registerSnapshots(web, ctx, deps);
+  registerFileVersions(web, deps);
   registerUsage(web, ctx);
   registerSystem(web, deps);
   registerEvents(web, ctx, deps);

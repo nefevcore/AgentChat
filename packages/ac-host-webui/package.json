@@ -24,6 +24,7 @@
     "ac-core-utils": "workspace:*",
     "ac-credentials-core": "workspace:*",
     "ac-durable-interaction": "workspace:*",
+    "ac-edit-core": "workspace:*",
     "ac-envelope-core": "workspace:*",
     "ac-file-snapshots": "workspace:*",
     "ac-goal": "workspace:*",

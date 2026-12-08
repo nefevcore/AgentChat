@@ -198,6 +198,16 @@ describe('宿主 boot（单树装配面）', () => {
     fs.writeFileSync(noteFile, '你好', 'utf-8');
     const current = await web.callRpc('fileSnapshots/read-current', { paths: [noteFile] }) as { contents: Record<string, string | null> };
     expect(current.contents[noteFile]).toBe('你好');
+    // 文件版本链读面（cr-1664）：三方法在册 + 空链往返（limits = GC 双限单源）+ blob 缺席
+    for (const method of ['fileVersions/chain', 'fileVersions/diff', 'fileVersions/content']) {
+      expect(methods).toContain(method);
+    }
+    const chain = await web.callRpc('fileVersions/chain', { absPath: noteFile }) as { pathKey: string; entries: unknown[]; limits: Record<string, number> };
+    expect(chain.pathKey).toMatch(/^[0-9a-f]{32}$/);
+    expect(chain.entries).toEqual([]);
+    expect(chain.limits).toMatchObject({ keepPerFile: expect.any(Number), maxAgeDays: expect.any(Number) });
+    expect(await web.callRpc('fileVersions/diff', { pathKey: chain.pathKey, from: '0'.repeat(64), to: '0'.repeat(64) })).toEqual({ available: false });
+    expect(await web.callRpc('fileVersions/content', { pathKey: chain.pathKey, hash: '0'.repeat(64) })).toEqual({ available: false });
     // 用量汇总：主线同形九维
     const usage = await web.callRpc('usage/tokens') as Record<string, unknown>;
     for (const key of ['byAgent', 'byModel', 'byDay', 'byDayModel', 'byDayPair', 'byConversation', 'byPair', 'bySelfSession', 'totals']) {
