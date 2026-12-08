@@ -1,6 +1,6 @@
 {
- "scannedHead": "99ca065298300d6e1bf359734d8e416493eff900",
- "generatedAt": "2026-12-08T02:44:01.086Z",
+ "scannedHead": "7d3a21e07dfce65ef3b3556aa73e302e6b43c68d",
+ "generatedAt": "2026-12-08T06:21:29.361Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9920,11 +9920,30 @@
     "subject": "chore(cr): 台账同步 cr-1648 / cr-1649（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
+  "1650": [
+   {
+    "sha": "e271de178af8ab43b99a839b3343fda1a0b8d65e",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1650 / cr-1651（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
   "1651": [
    {
     "sha": "99ca065298300d6e1bf359734d8e416493eff900",
     "date": "2026-12-08",
     "subject": "fix(run-code): cr-1651 归一化误伤根治——lexicalRegionEnd 正则识别失步把合法程序改坏（近 15 天全模型 84 次）：正则字面量改手写扫描 regexLiteralEnd + 除法消歧 isRegexStartPosition；worker 护栏（归一后擦除失败而原文可过即回退原文）；键名尾随引号归一；擦除/V8 编译/运行时错误附「程序第 N 行第 M 列」（vm.compileFunction）；hintSyntaxRecovery 按错误消息给定向提示（Windows 路径转义 / 串内引号）；guidance 补子调用失败取值链。全账本复算 B 类 84→0；+18 测试（含 2000 条真实合法程序语料零破坏 + 真实 worker 集成）"
+   },
+   {
+    "sha": "e271de178af8ab43b99a839b3343fda1a0b8d65e",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1650 / cr-1651（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1652": [
+   {
+    "sha": "7d3a21e07dfce65ef3b3556aa73e302e6b43c68d",
+    "date": "2026-12-08",
+    "subject": "refactor(run-code): cr-1652 normalize 链精简——预检并入共享骨架（修正则字面量误拒）+ lib/诊断/引导链提出可单测 + 死代码清理；补域稿"
    }
   ]
  }
