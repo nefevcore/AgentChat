@@ -120,12 +120,11 @@
   @media (prefers-reduced-motion: reduce) {
     /* 豁免功能性状态指示（「正在运行」运动即语义，静止则提示失效）：
        .run-spin / .ring-spin 头像与矩阵光环；.dot / .loading-dot 活动
-       dots——工具结果加载等；.tool-spin-ring / .think-spin-ring /
-       .chain-spin-ring 工具卡/思考卡/链栏行首旋转环（2026-09-13 running
-       态可见化统一选型，同语义——静止的环与静止的 dots 一样会被读作
-       "卡死"；任务清单 in_progress 行首环同语义，cr-129 起随 BusyRing
-       归一走 .busy-ring 豁免——原 .glyph-spin / .g-spin 自建环类随
-       cr-129 退役，cr-454 清出豁免表）。
+       dots——工具结果加载等；.busy-ring 忙指示环（kit 唯一源，静止的环
+       与静止的 dots 一样会被读作"卡死"：任务清单 in_progress 行首环
+       cr-129 起归一——原 .glyph-spin / .g-spin 自建环类随 cr-129 退役、
+       cr-454 清出豁免表；工具卡/思考卡/链栏行首环 cr-1667 起归一——原
+       .tool-spin-ring / .think-spin-ring / .chain-spin-ring 同批清出）。
        系统级关闭动画的机器（SPI client-area animation=0）浏览器报
        reduce，不豁免则「有指示无动画」（2026-09-04 反馈：
        chain-header dots 静止）。
@@ -133,7 +132,7 @@
        走它，静止的忙环同样被读作卡死）/ .ic-spin（v2 预览页图标旋转）
        cr-751 补：.rs-hand（run-status 状态卡时钟指针——旋转即「运行中」
        语义，同忙指示豁免家法） */
-    *:not(.run-spin):not(.ring-spin):not(.dot):not(.loading-dot):not(.tool-spin-ring):not(.think-spin-ring):not(.chain-spin-ring):not(.busy-ring):not(.ic-spin):not(.rs-hand),
+    *:not(.run-spin):not(.ring-spin):not(.dot):not(.loading-dot):not(.busy-ring):not(.ic-spin):not(.rs-hand),
     *::before,
     *::after {
       animation-duration: 0.01ms !important;

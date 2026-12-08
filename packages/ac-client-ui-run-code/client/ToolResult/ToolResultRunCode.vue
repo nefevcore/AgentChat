@@ -14,7 +14,7 @@
 import { computed, ref } from 'vue';
 import { useMarkdown } from 'ac-client-ui-renderer/client/api';
 import { ScrollableViewport } from 'ac-client-ui-renderer/client/api';
-import { Icon } from '@agentchat/webui-kit';
+import { BusyRing, Icon } from '@agentchat/webui-kit';
 import { fenceOf } from 'ac-client-ui-renderer/client/api';
 import { CodeCard } from 'ac-client-ui-renderer/client/api';
 
@@ -149,13 +149,13 @@ const errorText = computed(() => {
       </template>
     </CodeCard>
 
-    <!-- 执行中（无摘要返回时）：琥珀旋转环——2026-09-18 全前端"忙"指示统一
-         （tool-spin-ring 同款；类名复用以进 prefers-reduced-motion 豁免清单）。
+    <!-- 执行中（无摘要返回时）：忙指示环（kit BusyRing 唯一源——cr-1667 前为借
+         tool-spin-ring 类名进 reduce 豁免清单的自建环）。
          参数流式阶段（code 尚未到场——prep 占位 arguments 空，升级点在 delta-end）
          明示「程序体生成中」——此前该窗口只显示裸 spinner，观感即「代码面板被
          隐藏」（2026-09-21 前端反馈 #1）。 -->
     <div v-if="loading || (!summary && !errorText)" class="rc-running">
-      <span class="tool-spin-ring rc-spin" aria-hidden="true"></span>
+      <BusyRing :size="13" />
       <span class="rc-running-text">{{ code ? '程序执行中…（中间调用不回上下文，仅 return 值返回）' : '程序体生成中…（模型正在写代码/参数）' }}</span>
     </div>
 
@@ -303,18 +303,7 @@ const errorText = computed(() => {
   font-size: 11.5px;
   user-select: none;
 }
-/* 琥珀旋转环（tool-spin-ring 形态复刻——scoped 环境下样式自持；类名
-   复用使其进入 main.css prefers-reduced-motion 豁免选择器） */
-.rc-running .rc-spin {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 2px solid var(--primary-border-soft);
-  border-top-color: var(--primary);
-  animation: rcSpin 0.8s linear infinite;
-  flex-shrink: 0;
-}
-@keyframes rcSpin { to { transform: rotate(360deg); } }
+
 .rc-running-text { margin-left: 0; }
 
 /* 徽章独立行（程序体缺席分支；cr-129 R3：徽章 = ui-badge 族） */

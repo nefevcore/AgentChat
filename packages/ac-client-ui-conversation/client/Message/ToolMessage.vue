@@ -7,7 +7,7 @@ import { toolDisplayLabel, toolDiffStat } from 'ac-client-ui-tool/client/api';
 import { fmtElapsed } from '../feed.ts';
 import { toolIconName } from 'ac-client-ui-tool/client/api';
 import { resolveToolLabelAction } from 'ac-client-ui-tool/client/api';
-import { Icon, RawCard } from '@agentchat/webui-kit';
+import { BusyRing, Icon, RawCard } from '@agentchat/webui-kit';
 import { CodeCard } from 'ac-client-ui-renderer/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 
@@ -230,10 +230,9 @@ watch(isExpanded, (expanded) => {
                 @mouseenter="rowHover = true"
                 @mouseleave="rowHover = false"
             >
-                <!-- 行首图标位：运行中且非 hover → 琥珀旋转环（2026-09-13 统一
-                     选型：全前端"忙"指示同色同款——工具卡/思考卡/链栏一致）；
-                     hover 显示折叠箭头（交互优先） -->
-                <span v-if="isRunning && !rowHover" class="tool-spin-ring" aria-hidden="true"></span>
+                <!-- 行首图标位：运行中且非 hover → 忙指示环（kit BusyRing，与思考卡/
+                     链栏同源）；hover 显示折叠箭头（交互优先） -->
+                <BusyRing v-if="isRunning && !rowHover" :size="13" class="tool-spin" />
                 <Icon v-else :name="rowIcon" :size="14" class="tool-label-icon" />
                 <!-- 单行截断（容器窄时尾部省略不换行），title 悬浮看全文 -->
                 <span class="tool-label-name" :title="displayName">{{ noOutput ? displayName + ' · 无输出' : displayName }}</span>
@@ -440,20 +439,9 @@ watch(isExpanded, (expanded) => {
 /* 行首图标切换（工具图标 ⇄ 折叠箭头 ⇄ 运行中旋转环）：无位移的淡入淡出 */
 .tool-label-icon { transition: opacity 0.12s ease; }
 
-/* 运行中旋转环（2026-09-13 选型样式 2，后统一为琥珀）：替换行首工具图标位。
- * 琥珀与思考卡（think-spin-ring）/链栏（chain-spin-ring）同色同款——
- * 全前端"忙"指示统一（用户选型），环径与图标位（14px）同尺寸不跳动。 */
-.tool-spin-ring {
-    width: 13px;
-    height: 13px;
-    margin: 0.5px; /* 14px 图标位内居中（(14-13)/2） */
-    border-radius: 50%;
-    border: 2px solid var(--primary-border-soft);
-    border-top-color: var(--primary);
-    animation: toolSpin 0.8s linear infinite;
-    flex-shrink: 0;
-}
-@keyframes toolSpin { to { transform: rotate(360deg); } }
+/* 运行中忙指示环：替换行首工具图标位——形状/色/动效走 kit BusyRing（环径 13，
+ * 与图标位 14px 同档不跳动），本处只留居中外边距 */
+.tool-spin { margin: 0.5px; /* (14-13)/2 */ }
 
 .tool-body {
     margin-top: 4px;

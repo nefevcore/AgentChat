@@ -1,12 +1,13 @@
 // ============================================================
 // feed-history-rate.test.ts —— 速率数据持久化链路验证
 // 落盘步记录（elapsedMs/usage）→ toHistoryMessages 展开 → buildTurns
-// 分组 → TurnDisplayItem chainLabel 消费：切走再切回（历史回放）后
+// 分组 → chainLabelOf（链栏 label）消费：切走再切回（历史回放）后
 // apiMs/apiCompletion 不丢、速率可算（与直播同源）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { toHistoryMessages } from '../client/historyApi.ts';
-import { buildTurns } from '../client/feed.ts';
+import { buildTurns, chainSteps } from '../client/feed.ts';
+import { chainLabelOf } from '../client/Message/chainLabel.ts';
 
 describe('速率持久化：历史回放链路（切走再切回）', () => {
   it('toHistoryMessages：steps[] 携带 elapsedMs/usage → 展开 agent 气泡带 apiMs/apiCompletion', () => {
@@ -52,14 +53,10 @@ describe('速率持久化：历史回放链路（切走再切回）', () => {
     const turns = buildTurns(rows as any, false);
     const t = turns.find((x) => x.agent_id === 'a');
     expect(t).toBeTruthy();
-    const withRate = (t!.steps as any[]).filter((s) => typeof s.assistant.apiMs === 'number');
-    expect(withRate).toHaveLength(2);
-    // Σcompletion/Σms = 150/5 = 30 t/s（chainLabel 同款算法）
-    const apiMs = withRate.reduce((s, x) => s + x.assistant.apiMs, 0);
-    const apiCompletion = withRate.reduce((s, x) => s + x.assistant.apiCompletion, 0);
-    expect(apiMs).toBe(5000);
-    expect(apiCompletion).toBe(150);
-    expect((apiCompletion / (apiMs / 1000)).toFixed(1)).toBe('30.0');
+    expect((t!.steps as any[]).filter((s) => typeof s.assistant.apiMs === 'number')).toHaveLength(2);
+    // Σcompletion/Σms = 150/5 = 30 t/s——直调链栏 label 纯函数（cr-1667：测真实现，
+    // 不在测试里重写公式）
+    expect(chainLabelOf(t!, chainSteps(t!.steps), null)).toContain('速率 30.0 t/s');
   });
 
 

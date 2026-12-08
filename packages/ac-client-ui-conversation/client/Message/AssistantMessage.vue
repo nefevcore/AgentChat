@@ -3,7 +3,7 @@
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useMarkdown } from 'ac-client-ui-renderer/client/api';
 import { useChunkedMarkdown } from '../useChunkedMarkdown.ts';
-import { Avatar, Icon, IconAction, Tooltip } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Icon, IconAction, Tooltip } from '@agentchat/webui-kit';
 import { fmtElapsed } from '../feed.ts';
 import type { ChatMessage } from '../types.ts';
 
@@ -354,10 +354,9 @@ onBeforeUnmount(() => {
                         @mouseenter="rowHover = true"
                         @mouseleave="rowHover = false"
                     >
-                        <!-- 图标位：思考中且非 hover → 琥珀旋转环（2026-09-13 全前端
-                             统一选型：工具卡/思考卡/链栏同色同款"忙"指示）；
-                             hover 显示折叠箭头（交互优先） -->
-                        <span v-if="isThinkingLive && !rowHover" class="think-spin-ring" aria-hidden="true"></span>
+                        <!-- 图标位：思考中且非 hover → 忙指示环（kit BusyRing，与工具卡/
+                             链栏同源）；hover 显示折叠箭头（交互优先） -->
+                        <BusyRing v-if="isThinkingLive && !rowHover" :size="13" class="think-spin" />
                         <Icon v-else :name="rowIcon" :size="14" class="think-icon" />
                         <span class="think-label-text" :title="thinkingLabel">{{ thinkingLabel }}</span>
                     </div>
@@ -622,19 +621,8 @@ onBeforeUnmount(() => {
     transition: opacity 0.12s ease;
 }
 
-/* 思考中旋转环（2026-09-13 全前端统一选型）：琥珀——与工具卡
- * （tool-spin-ring）/链栏（chain-spin-ring）同色同款"忙"指示。 */
-.think-spin-ring {
-    width: 13px;
-    height: 13px;
-    margin: 0.5px; /* 14px 图标位内居中（(14-13)/2） */
-    border-radius: 50%;
-    border: 2px solid var(--primary-border-soft);
-    border-top-color: var(--primary);
-    animation: thinkSpin 0.8s linear infinite;
-    flex-shrink: 0;
-}
-@keyframes thinkSpin { to { transform: rotate(360deg); } }
+/* 思考中忙指示环：形状/色/动效走 kit BusyRing，本处只留 14px 图标位内的居中外边距 */
+.think-spin { margin: 0.5px; /* (14-13)/2 */ }
 
 .think-content-body {
     font-size: 12px;
