@@ -145,6 +145,21 @@ describe('StaleWriteDetector —— 票据与校验', () => {
     expect(det.check(writer, versionPathKey(fresh), fresh, 'strict', 'write', noDiff).ok).toBe(true);
   });
 
+  it('cr-1672 edit-anchor：无票据对已存在文件拒（old_string 现切无内容断言）；新建文件放行；有票据与 edit 同款', () => {
+    const det = new StaleWriteDetector(store);
+    const f = path.join(dir, 'anch.ts');
+    fs.writeFileSync(f, 'x');
+    const k = versionPathKey(f);
+    const writer = w('a1~c1');
+    const r = det.check(writer, k, f, 'strict', 'edit-anchor', noDiff);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.info.expected).toBe(''); // 无票据形态（与 write 同口）
+    const fresh = path.join(dir, 'fresh-anchor.ts');
+    expect(det.check(writer, versionPathKey(fresh), fresh, 'strict', 'edit-anchor', noDiff).ok).toBe(true);
+    det.noteRead(writer, k, hashFile(f)!);
+    expect(det.check(writer, k, f, 'strict', 'edit-anchor', noDiff).ok).toBe(true);
+  });
+
   it('有票据一致放行；不一致 strict 拒并附变更 + diff；写后票据更新', () => {
     const det = new StaleWriteDetector(store);
     const f = path.join(dir, 'b.ts');

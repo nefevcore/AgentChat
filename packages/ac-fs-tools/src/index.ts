@@ -36,7 +36,7 @@ import {
 import { sourceViewsOf } from 'ac-auth-core';
 import { isFullAccessCall, widenToolsForGating } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
-import { applyEditBatch, countLineChanges, withFileMutationQueue } from 'ac-edit-core';
+import { applyEditBatch, countLineChanges, normalizeToLF, withFileMutationQueue } from 'ac-edit-core';
 import { isSharedTo, validateShare, addShare, removeShare, isValidAgentId, type ShareError } from 'ac-agents-core';
 import { pathNotFoundHint } from 'ac-glob-core';
 import { estimateTokens, safeClipByTokens } from 'ac-text-budget';
@@ -125,7 +125,7 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
  */
 type VersionsFace = {
   noteRead(call: { agentId?: string; conversationId?: string }, absPath: string, content: string): boolean;
-  beforeWrite(call: { agentId?: string; conversationId?: string }, absPath: string, kind: 'edit' | 'write'):
+  beforeWrite(call: { agentId?: string; conversationId?: string }, absPath: string, kind: 'edit' | 'write' | 'edit-anchor'):
     | { ok: true; prev: string | null }
     | { ok: false; message: string };
   afterWrite(
@@ -569,15 +569,21 @@ type VersionsFace = {
     needPermission: true,
     // risk 自评（cr-1078 遗留项①A）——判定与 write 同款（详见 write 注释；含 cr-1654 共享预授权）
     risk: (args, call) => (isPlainRelativePath(readPathArg(args)) || sharedTo(call, readPathArg(args)) ? 'allow' : 'ask'),
-    description: '通过替换文本内容来编辑文本文件（old_string 必须唯一且从 read 输出原样复制，且须与 new_string 不同；行首缩进不同的文本会被拒绝；json/代码文件写回前做语法预检）。版本保护：文件自你上次 read 后被其他执行流/Agent/命令修改过则拒绝，返回变更归因与 diff——重新 read 后再编辑。',
+    description: '通过替换文本内容来编辑文本文件。两种定位方式二选一：①old_string（必须唯一且从 read 输出原样复制，须与 new_string 不同；行首缩进不同的文本会被拒绝）；②anchor 行范围 { from, to }（cr-1672）——old_string 由工具从磁盘按行现切，不经模型转录，缩进/Tab/Unicode 全保真；行号来自 read 输出，须先 read（anchor 形态无版本票据即拒）。json/代码文件写回前做语法预检。版本保护：文件自你上次 read 后被其他执行流/Agent/命令修改过则拒绝，返回变更归因与 diff——重新 read 后再编辑。',
     parameters: {
       type: 'object',
       properties: {
         file_path: { type: 'string', description: '文件路径' },
-        old_string: { type: 'string', description: '要替换的原文' },
-        new_string: { type: 'string', description: '替换后的文本（须与 old_string 不同）' },
+        old_string: { type: 'string', description: '要替换的原文（与 anchor 二选一）' },
+        anchor: {
+          type: 'object',
+          description: '行范围定位（与 old_string 二选一）：old_string 由工具从磁盘切出第 from..to 行（1 基、闭区间），不经模型转录',
+          properties: { from: { type: 'number', description: '起始行（1 基）' }, to: { type: 'number', description: '结束行（1 基、闭区间）' } },
+          required: ['from', 'to'],
+        },
+        new_string: { type: 'string', description: '替换后的文本（须与 old_string / anchor 切出的原文不同）' },
       },
-      required: ['file_path', 'old_string', 'new_string'],
+      required: ['file_path', 'new_string'],
     },
     async execute(args, call) {
       let filePath = '';
@@ -599,8 +605,23 @@ type VersionsFace = {
         filePath = readPathArg(args);
         const oldText = args.old_string ?? args.oldString;
         const newText = args.new_string ?? args.newString;
-        if (typeof oldText !== 'string' || oldText.length === 0) {
-          return { ok: false, error: '缺少 old_string 参数（要替换的原文，可从 read 输出复制）。' };
+        // cr-1672：anchor 行范围定位——old_string 由工具从磁盘现切（不经模型转录）。
+        // 与 old_string 互斥：都有 / 都无即拒；越界在切行处判（须 total_lines）。
+        const anchorRaw = args.anchor;
+        const anchor = anchorRaw !== null && typeof anchorRaw === 'object' && !Array.isArray(anchorRaw)
+          ? { from: Math.floor(Number((anchorRaw as Record<string, unknown>).from)), to: Math.floor(Number((anchorRaw as Record<string, unknown>).to)) }
+          : undefined;
+        if (anchorRaw !== undefined && anchor === undefined) {
+          return { ok: false, error: 'anchor 参数须为对象 { from, to }（行号 1 基、闭区间）' };
+        }
+        if (anchor !== undefined && oldText !== undefined) {
+          return { ok: false, error: 'anchor 与 old_string 只能给一个：anchor 按行号由工具切出原文，old_string 由你给出原文。' };
+        }
+        if (anchor === undefined && (typeof oldText !== 'string' || oldText.length === 0)) {
+          return { ok: false, error: '缺少 old_string 参数（要替换的原文，可从 read 输出复制）；或改用 anchor: { from, to } 行范围定位。' };
+        }
+        if (anchor !== undefined && (!Number.isInteger(anchor.from) || !Number.isInteger(anchor.to) || anchor.from < 1 || anchor.to < anchor.from)) {
+          return { ok: false, error: `anchor 行范围非法（from=${anchor.from}, to=${anchor.to}）：须为整数、from ≥ 1、to ≥ from（1 基闭区间）。` };
         }
         if (typeof newText !== 'string') {
           return { ok: false, error: '缺少 new_string 参数（替换后的新文本；传空字符串表示删除 old_string）。' };
@@ -622,14 +643,26 @@ type VersionsFace = {
         call.onProgress?.(`正在编辑: ${filePath}（1 处文本匹配）...\n`);
         const versions = versionsOf();
         let versionPrev: string | null = null;
+        // cr-1672 anchor 切行：在突变队列外读盘切行，lost-update 窗口由队列内的
+        // 版本票据校验兜底（beforeWrite 比对「当前磁盘 == read 时哈希」——切行后文件
+        // 若变即拒；anchor 形态无票据也拒，行号定位的可靠性全靠这张票据）。
+        let oldTextFinal = oldText;
+        if (anchor !== undefined) {
+          const disk = fs.readFileSync(file, 'utf-8');
+          const lines = normalizeToLF(disk).split('\n');
+          if (anchor.to > lines.length) {
+            return { ok: false, error: `anchor 行范围越界：to=${anchor.to} > 文件总行数 ${lines.length}（read 该文件核对行号）。` };
+          }
+          oldTextFinal = lines.slice(anchor.from - 1, anchor.to).join('\n');
+        }
         const { firstChangedLine, fuzzyMatches, diffAdded, diffRemoved, readback } = await applyEditBatch(file, {
-          textEdits: [{ oldText, newText }],
+          textEdits: [{ oldText: oldTextFinal as string, newText }],
           // cr-1653 版本保护：校验在队列内、先于 old_string 匹配（外部改了但
           // old_string 恰好仍匹配 = 静默成功——正是要堵的洞）。抛 VersionRejected
           // 由外层 catch 转为引导消息。
           beforeWrite: versions
             ? () => {
-                const gate = versions.beforeWrite(call, file, 'edit');
+                const gate = versions.beforeWrite(call, file, anchor !== undefined ? 'edit-anchor' : 'edit');
                 if (!gate.ok) throw new VersionRejectedError(gate.message);
                 versionPrev = gate.prev;
               }

@@ -325,6 +325,45 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     expect(r3.ok).toBe(true);
   });
 
+  it('cr-1672 anchor 三态：从未 read → 拒（edit 无票据放行、anchor 不放行）；read 后放行且落点正确；他人改后拒并提示行号失效', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'anch.ts');
+    fs.writeFileSync(target, 'l1\n\tl2 tab\nl3\nl4\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    // ① 无票据：anchor 拒（对比：old_string 形态的 edit 放行——old_string 自身是内容断言）
+    const r0 = await exec(ctx, {
+      name: 'edit', args: { file_path: 'anch.ts', anchor: { from: 2, to: 2 }, new_string: 'X' }, agentId: 'A', conversationId: 'c1',
+    });
+    expect(r0.ok).toBe(false);
+    expect(r0.error).toContain('从未 read');
+    expect(r0.error).toContain('anchor');
+    expect(fs.readFileSync(target, 'utf-8')).toBe('l1\n\tl2 tab\nl3\nl4\n');
+    // ② read 登记票据 → anchor 放行；切行保真（Tab 缩进原样进 old_string）
+    await exec(ctx, { name: 'read', args: { file_path: 'anch.ts' }, agentId: 'A', conversationId: 'c1' });
+    const r1 = await exec(ctx, {
+      name: 'edit', args: { file_path: 'anch.ts', anchor: { from: 2, to: 3 }, new_string: '\tL2\nL3' }, agentId: 'A', conversationId: 'c1',
+    });
+    expect(r1.ok).toBe(true);
+    expect(r1.output.fuzzy_matches).toBe(0); // 现切锚点精确匹配——不经模型转录
+    expect(r1.output.first_changed_line).toBe(2);
+    expect(fs.readFileSync(target, 'utf-8')).toBe('l1\n\tL2\nL3\nl4\n');
+    // ③ 他人改（另一流，old_string 形态无票据放行）→ A 的 anchor 拒，且点明行号已失效
+    await exec(ctx, {
+      name: 'edit', args: { file_path: 'anch.ts', old_string: 'l4', new_string: 'L4-other' }, agentId: 'B', conversationId: 'c2',
+    });
+    const r2 = await exec(ctx, {
+      name: 'edit', args: { file_path: 'anch.ts', anchor: { from: 1, to: 1 }, new_string: 'L1' }, agentId: 'A', conversationId: 'c1',
+    });
+    expect(r2.ok).toBe(false);
+    expect(r2.error).toContain('版本保护');
+    expect(r2.error).toContain('Agent B');
+    expect(r2.error).toContain('行号已失效');
+    expect(fs.readFileSync(target, 'utf-8')).toBe('l1\n\tL2\nL3\nL4-other\n');
+    // 版本链：read 锚点 → A 的 edit → B 的 edit
+    const chain = (ctx.fileVersions as FileVersionsService).chainOf(target);
+    expect(chain.map((e) => e.tool)).toEqual(['read', 'edit', 'edit']);
+  });
+
   it('同一步并行多个 edit 同文件：票据在每次成功写后更新——不被自己拒掉', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'multi.ts'), 'a\nb\nc\n', 'utf-8');

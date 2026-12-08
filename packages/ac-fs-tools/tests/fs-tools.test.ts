@@ -146,6 +146,46 @@ describe('ac-fs-tools', () => {
     expect(legacy.error).toContain('已移除');
   });
 
+  it('cr-1672 edit anchor：按行切原文（Tab/缩进保真、跨多行、文件末行）+ readback；互斥/越界/非法范围拒绝', async () => {
+    const root = tmpRoot();
+    const body = 'l1\n\tl2\n    l4 spaces\nl3 "q" `t` ${x}\n';
+    fs.writeFileSync(path.join(root, 'a.txt'), body);
+    const { ctx } = await boot(root);
+    // 单行（Tab 缩进保真）：old_string 由工具切出 "\tl2"——模型不必转录 Tab
+    const r1 = await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 2, to: 2 }, new_string: '\tL2' } });
+    expect(r1.ok).toBe(true);
+    expect(r1.output.fuzzy_matches).toBe(0);
+    expect(r1.output.first_changed_line).toBe(2);
+    expect(r1.output.readback).toContain('2 \tL2');
+    // 跨多行（含引号/反引号/${ 的行——不经模型转录即无转义问题）
+    const r2 = await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 3, to: 4 }, new_string: 'L3\nL4' } });
+    expect(r2.ok).toBe(true);
+    expect(r2.output.diff_removed).toBe(2);
+    expect(fs.readFileSync(path.join(root, 'a.txt'), 'utf-8')).toBe('l1\n\tL2\nL3\nL4\n');
+    // 文件末行（to == total_lines，含尾换行后的空行计数与 read 一致）
+    const r3 = await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 4, to: 4 }, new_string: 'LAST' } });
+    expect(r3.ok).toBe(true);
+    expect(fs.readFileSync(path.join(root, 'a.txt'), 'utf-8')).toBe('l1\n\tL2\nL3\nLAST\n');
+    // 互斥：anchor + old_string 都给 → 拒
+    const both = await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 1, to: 1 }, old_string: 'l1', new_string: 'X' } });
+    expect(both.ok).toBe(false);
+    expect(both.error).toContain('只能给一个');
+    // 都无 → 拒并指引 anchor
+    const none = await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', new_string: 'X' } });
+    expect(none.ok).toBe(false);
+    expect(none.error).toContain('anchor');
+    // 越界：to > 总行数
+    const over = await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 1, to: 99 }, new_string: 'X' } });
+    expect(over.ok).toBe(false);
+    expect(over.error).toContain('越界');
+    // 非法范围：from > to / from < 1
+    expect((await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 3, to: 1 }, new_string: 'X' } })).error).toContain('非法');
+    expect((await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: { from: 0, to: 1 }, new_string: 'X' } })).error).toContain('非法');
+    // 非对象 anchor
+    expect((await exec(ctx, { name: 'edit', args: { file_path: 'a.txt', anchor: [1, 2], new_string: 'X' } })).error).toContain('须为对象');
+    expect(fs.readFileSync(path.join(root, 'a.txt'), 'utf-8')).toBe('l1\n\tL2\nL3\nLAST\n');
+  });
+
   it('edit 文件不存在：回显原始路径；无分隔符时补「反斜杠可能被转义吃掉」提示（cr-1505 / ISSUE-42）', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);

@@ -100,7 +100,7 @@ describe('cr-1670 vars：键名校验（主线程 fail-fast）', () => {
   it('非对象 vars（数组 / null）：拒绝', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     expect((await run(ctx, 'return 1;', [1, 2] as unknown as Record<string, unknown>, 'tc-vars-bad5')).error).toContain('vars 参数须为对象');
-    const r = await ctx.tools.execute({ name: 'run_code', args: { code: 'return 1;', vars: null }, agentId: 'tester', conversationId: 'conv-1670', toolCallId: 'tc-vars-bad6' }) as Promise<R>;
+    const r = await (ctx.tools.execute({ name: 'run_code', args: { code: 'return 1;', vars: null }, agentId: 'tester', conversationId: 'conv-1670', toolCallId: 'tc-vars-bad6' }) as unknown as Promise<R>);
     expect(r.ok).toBe(false);
     expect(r.error).toContain('vars 参数须为对象');
   });
