@@ -232,9 +232,51 @@ export class SnapshotStore {
   }
 
   /**
+   * 按时间 GC（cr-1655）：会话目录的最新 meta.capturedAt 超过 maxAgeDays 天
+   * → 整目录删（会话内快照同时刻差不了多少，按会话整删最干净，复用
+   * dropConversation）。maxAgeDays <= 0 = 关闭。
+   * 返回 { scanned, pruned }——scanned = 扫过的会话目录数（含无 meta 的空
+   * 目录，它们按超龄处理），pruned = 实际删除数。
+   *
+   * 归属：删除级联已在宿主（cr-1208 跨进程不可达裁决），GC 同住宿主。
+   */
+  gc(maxAgeDays: number): { scanned: number; pruned: number } {
+    const out = { scanned: 0, pruned: 0 };
+    if (!(maxAgeDays > 0)) return out;
+    const cutoff = Date.now() - maxAgeDays * 86400_000;
+    let dirs: fs.Dirent[];
+    try {
+      dirs = fs.readdirSync(this.root, { withFileTypes: true });
+    } catch {
+      return out;
+    }
+    for (const d of dirs) {
+      if (!d.isDirectory()) continue;
+      out.scanned += 1;
+      const dir = path.join(this.root, d.name);
+      let newest = 0;
+      try {
+        for (const name of fs.readdirSync(dir)) {
+          if (!name.endsWith('.meta.json')) continue;
+          try {
+            const meta = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8')) as { capturedAt?: unknown };
+            if (typeof meta.capturedAt === 'number' && meta.capturedAt > newest) newest = meta.capturedAt;
+          } catch { /* 损坏 meta 不计龄——目录里若有其他新鲜 meta 仍保留 */ }
+        }
+      } catch {
+        continue; // 目录不可读——留给下轮
+      }
+      if (newest >= cutoff) continue;
+      if (this.dropConversation(decodeURIComponent(d.name)) > 0) out.pruned += 1;
+    }
+    return out;
+  }
+
+  /**
    * 删除会话全部快照（会话删除级联用；返回清理目录数——目录不存在 = 0，
    * 不虚报：调用方据 >0 打日志，虚报会刷噪音）。
    */
+
 
   dropConversation(conversationId: string): number {
     if (!conversationId) return 0;

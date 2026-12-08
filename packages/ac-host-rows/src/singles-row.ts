@@ -493,6 +493,26 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 会话快照纯库实例（cr-1208 级联：删除 RPC 同数据根直清——与
       // ac-host-webui face-ops 读面同一 owning 实现，无服务依赖）
       const snapshots = new SnapshotStore({ root: path.join(dataRoot, 'file-snapshots') });
+      // 快照按时间 GC（cr-1655）：启动一次 + 每小时；参数 settings.fileSnapshots.
+      // maxAgeDays（缺省 30，0 = 关闭）——与 maxBytes 同层热更（每轮现读）。
+      // 归宿主：删除级联已在此（cr-1208 跨进程不可达裁决），GC 同进程同 store。
+      const gcSnapshots = (): void => {
+        try {
+          const config = ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
+          const layer = config?.get<Record<string, unknown>>('settings.fileSnapshots');
+          const v = layer?.maxAgeDays;
+          const days = typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 30;
+          const r = snapshots.gc(days);
+          if (r.pruned > 0) ctx.logger.info('[file-snapshots] GC：清理 %C 个超龄会话目录（保留 %C 天）', r.pruned, days);
+        } catch (err) {
+          ctx.logger.warn('[file-snapshots] GC 失败（不影响服务）: %C', err);
+        }
+      };
+      gcSnapshots();
+      const gcTimer = setInterval(gcSnapshots, 60 * 60 * 1000);
+      gcTimer.unref();
+      ctx.effect(() => () => clearInterval(gcTimer));
+
       const emit = (view: SingleView, kind: 'created' | 'updated' | 'archived' | 'removed'): void => {
         web.broadcast('singles/updated', { args: [view, kind] });
       };

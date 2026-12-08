@@ -75,7 +75,7 @@
 
 ### 2.4 与首见快照的关系
 
-首见快照（`file-snapshots/<conv>/<absPath>`）原样保留——它服务前端「本会话改了什么」的初版→终版 diff，会话私有、随会话删除级联；版本链跨会话、按时间 GC。两者正交，同住 `ac-file-snapshots` 包。
+首见快照（`file-snapshots/<conv>/<absPath>`）原样保留——它服务前端「本会话改了什么」的初版→终版 diff，会话私有、随会话删除级联；另按时间 GC（cr-1655：会话目录最新 `capturedAt` 超 `settings.fileSnapshots.maxAgeDays`〔缺省 30，0 = 关闭〕天整目录删；住宿主 singles-row 启动钩子 + 每小时——与删除级联同进程）。版本链跨会话、按时间 GC。两者正交，同住 `ac-file-snapshots` 包。
 
 ## 三、与代码的映射点
 

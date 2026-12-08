@@ -32,7 +32,7 @@
 | `credentials/` | 第二层（特殊成员） | 加密凭据——独立隔离，备份策略不同 |
 | `viewer/` | 第三层（历史） | ~~纯投影树~~——cr-973 物化账本退役（终稿层改 ac-ledger 读时投影 projectUserReplay）、cr-998 存量迁移归零后**整树物理删除**；此行仅存档认知（root README 数据根段同口径：viewer/sessions 为历史投影存量树、读面退役可整删） |
 | `usage/` | 派生流水 | 半可重建（从账本重放近似恢复） |
-| `files/` `file-snapshots/` `sap-adt/` | 第一层附件 | 工作产物——必须备份 |
+| `files/` `file-snapshots/` `sap-adt/` | 第一层附件 | 工作产物——必须备份（`file-snapshots/` 自 cr-1655 起按时间 GC：会话最新快照超 `settings.fileSnapshots.maxAgeDays`〔缺省 30〕天整目录删，宿主启动 + 每小时） |
 | `file-versions/` | 第一层附件 | 文件版本链（cr-1653：`file-versions/<pathKey>/{versions.jsonl,<contentHash>}`——全文 blob 按内容寻址 + 原子版本日志；GC 双限 50 条/30 天；sandbox 双禁）——必须备份 |
 | `profile/` | 装配文档 | 生成物 + 用户编辑件（webui-custom.patch.yml 等——迁 meta/profile 后只剩生成物） |
 | `outbox/` | durable 队列 | **勿清！**在途 run（名字像运行态，实为持久队列） |

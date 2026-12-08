@@ -79,6 +79,65 @@ describe('SnapshotStore —— list / drop', () => {
   });
 });
 
+describe('SnapshotStore —— gc 按时间（cr-1655）', () => {
+  /** 把某会话目录下全部 meta 的 capturedAt 改写为指定时刻 */
+  const ageConv = (conv: string, ts: number): void => {
+    const d = path.join(dir, 'snapshots', encodeURIComponent(conv));
+    for (const name of fs.readdirSync(d)) {
+      if (!name.endsWith('.meta.json')) continue;
+      const f = path.join(d, name);
+      const meta = JSON.parse(fs.readFileSync(f, 'utf-8')) as Record<string, unknown>;
+      meta.capturedAt = ts;
+      fs.writeFileSync(f, JSON.stringify(meta), 'utf-8');
+    }
+  };
+
+  it('超龄会话整目录删、窗口内保留、按最新 capturedAt 判龄；0 = 关闭', () => {
+    const a = path.join(dir, 'old.ts');
+    const b = path.join(dir, 'fresh.ts');
+    const c = path.join(dir, 'mixed.ts');
+    fs.writeFileSync(a, 'a', 'utf-8');
+    fs.writeFileSync(b, 'b', 'utf-8');
+    fs.writeFileSync(c, 'c', 'utf-8');
+    store.ensure('conv~old', a);
+    store.ensure('conv~fresh', b);
+    store.ensure('conv~mixed', a);
+    store.ensure('conv~mixed', c);
+    const day = 86400_000;
+    const now = Date.now();
+    ageConv('conv~old', now - 40 * day);
+    ageConv('conv~mixed', now - 40 * day);
+    // mixed 的第二份快照新鲜——整目录保留（按最新 meta 判龄）
+    const mixedDir = path.join(dir, 'snapshots', encodeURIComponent('conv~mixed'));
+    const cMeta = encodeURIComponent(path.resolve(c)) + '.meta.json';
+    fs.writeFileSync(path.join(mixedDir, cMeta), JSON.stringify({ existed: true, capturedAt: now - 1000 }), 'utf-8');
+
+    // 0 = 关闭
+    expect(store.gc(0)).toEqual({ scanned: 0, pruned: 0 });
+    expect(store.list('conv~old')).toHaveLength(1);
+    const r = store.gc(30);
+    expect(r.scanned).toBe(3);
+    expect(r.pruned).toBe(1);
+    expect(store.list('conv~old')).toHaveLength(0);
+    expect(fs.existsSync(path.join(dir, 'snapshots', encodeURIComponent('conv~old')))).toBe(false);
+    expect(store.list('conv~fresh')).toHaveLength(1);
+    expect(store.list('conv~mixed')).toHaveLength(2); // 新鲜那份保住了整目录
+  });
+
+  it('无 meta 的空目录按超龄清；损坏 meta 不计龄', () => {
+    const emptyDir = path.join(dir, 'snapshots', encodeURIComponent('conv~empty'));
+    fs.mkdirSync(emptyDir, { recursive: true });
+    const x = path.join(dir, 'x.ts');
+    fs.writeFileSync(x, 'x', 'utf-8');
+    store.ensure('conv~broken', x);
+    const bDir = path.join(dir, 'snapshots', encodeURIComponent('conv~broken'));
+    for (const name of fs.readdirSync(bDir)) if (name.endsWith('.meta.json')) fs.writeFileSync(path.join(bDir, name), '{broken', 'utf-8');
+    const r = store.gc(30);
+    expect(r.pruned).toBe(2); // 空 + 全损坏——都按 newest=0 超龄
+    expect(fs.existsSync(emptyDir)).toBe(false);
+  });
+});
+
 describe('SnapshotStore —— 键编码安全', () => {
   it('Windows 绝对路径（盘符冒号 + 反斜杠）与会话键（| ~ :）安全往返', () => {
     const target = path.join(dir, 'deep', 'file name with spaces.ts');

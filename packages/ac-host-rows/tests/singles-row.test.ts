@@ -58,13 +58,38 @@ function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
   };
   const plugin = makeSinglesHostRow({ dataRoot: ROOT, ...(withDesk ? { desk } : {}) }) as unknown as { apply(ctx: unknown): void };
   // 桩 ctx：webServer + get + 最小事件面（conv-settings/updated 订阅——cordis on 形状）
-  plugin.apply({ webServer: web, get: (k: string) => (k === 'sessionIndex' ? sessionIndex ?? undefined : undefined), on: () => {} });
+  // cr-1655：桩补 effect（cordis 副作用面——立即执行，清理函数不收）与静默 logger
+  const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
+  plugin.apply({
+    webServer: web,
+    get: (k: string) => (k === 'sessionIndex' ? sessionIndex ?? undefined : k === 'logger' ? silentLogger : undefined),
+    on: () => {},
+    effect: (fn: () => unknown) => { fn(); },
+    logger: silentLogger,
+  });
   /** title.set 服务帧直投（request 档） */
   const send = (payload: Record<string, unknown>) => desk.handle({ svc: 'title.set', reqId: 'title-req', payload }, null);
   /** session.register 服务帧直投（cr-1368 B4） */
   const register = (payload: Record<string, unknown>) => desk.handle({ svc: 'session.register', reqId: 'reg-req', payload }, null);
   return { handlers, frames, send, register };
 }
+
+describe('cr-1655 快照按时间 GC（宿主 apply 启动钩子）', () => {
+  const seedSnap = (conv: string, ageDays: number): void => {
+    const d = path.join(ROOT, 'file-snapshots', encodeURIComponent(conv));
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, encodeURIComponent(path.join(ROOT, 'f.ts')) + '.meta.json'),
+      JSON.stringify({ existed: false, capturedAt: Date.now() - ageDays * 86400_000 }), 'utf-8');
+  };
+
+  it('启动即清超龄会话目录（缺省 30 天）；窗口内保留', () => {
+    seedSnap('conv~old', 45);
+    seedSnap('conv~fresh', 3);
+    boot(false);
+    expect(fs.existsSync(path.join(ROOT, 'file-snapshots', encodeURIComponent('conv~old')))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'file-snapshots', encodeURIComponent('conv~fresh')))).toBe(true);
+  });
+});
 
 const titleRequest = (conversationId: string, title: string): Record<string, unknown> => ({
   conversationId,
