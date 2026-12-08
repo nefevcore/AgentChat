@@ -1,6 +1,6 @@
 {
- "scannedHead": "7d3a21e07dfce65ef3b3556aa73e302e6b43c68d",
- "generatedAt": "2026-12-08T06:21:29.361Z",
+ "scannedHead": "97f41f926d97213cc258fd9c759737c4a271b108",
+ "generatedAt": "2026-12-08T07:56:26.662Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6278,6 +6278,11 @@
     "sha": "80a06ac76be100aa61ba6f92894331fe00014f20",
     "date": "2026-11-22",
     "subject": "fix(host-rows): cr-1208+1209 删除级联修复——快照级联死接线根治（cr-376 壳内事件订阅跨进程不可达，级联口归位删除 RPC 同进程直清 dropConversation：singles/group 删除与退群）+ agents/delete 会话面级联（D1 硬删全部：collectAgentTraces→removeAgent→cleanupAgentTraces 清 meta/对端副本/群名册成员流/快照，agent-cascade.ts 纯库 + boot 传 dataRoot）+ 单源下沉 writeGroupConfig/metaSessionsDir + dropConversation 诚实计数"
+   },
+   {
+    "sha": "8cb87debc40e39c1233deb9b26ae00733b502083",
+    "date": "2026-12-08",
+    "subject": "feat(fs): cr-1655 首见快照按时间 GC"
    }
   ],
   "1210": [
@@ -8620,6 +8625,11 @@
     "sha": "496ab804141d9c56f5a1f13f822b291c22c6168a",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1547 IM 视图 = user 账本直读 + 群视图纯 IM 语义收口——群 group/history 与 1v1 view:im 共用 assembleUserImView（单域读 user 账本，foldUserIm 替代白名单/排除法双模）；user 域补群写面（UserStub.writeOutbound + 群扇出补投 user 端点 + ask 作答出站行）；群终稿不进群 IM 账本（终稿 ≠ 投递事实，replyTargetOf 广播分支维持 null）；存量不迁移（用户裁决）。真缺陷：user 出站行不落——group 行由宿主 boot 自动装配早于 web 表面，首稿重复装配两个实例都注册 group/* RPC；修 = createUserStub 工厂先建桩再注入群行、web 表面复用。设计档四份同步（dual-view §1.2/§2 域分工、render-contract im 档直读、user-domain-ledger 群账本入域）"
+   },
+   {
+    "sha": "97f41f926d97213cc258fd9c759737c4a271b108",
+    "date": "2026-12-08",
+    "subject": "feat(group): cr-1650/cr-1657 群聊软节律——群节奏引导行 + 群块渲染修正"
    }
   ],
   "1548": [
@@ -8777,6 +8787,11 @@
     "sha": "e3f87827e55e41ede6ac41cb8c25003d42c9dcde",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1563 群成员流回放说话人标注用显示名（user 同款）。用户裁决：user 也用 [成员 风栗] 这样的昵称表述——cr-1562 首版 user 走专形 [用户]、成员只标 id，与 send_group 回执的「显示名 (id)」称呼不一致（模型在回放与工具结果里看到两套称呼）。词形收敛为 [成员 <显示名> (<id>)]，user 同款（user 是群成员——GROUP_CONTRACT「成员包括其他 Agent 和用户」）；显示名缺席 / 空白 / 与 id 同名回落 [成员 <id>]。显示名单源 readAgentConfig + displayNameOf（ac-agents-core）——user 档案住 agents/user/agent.json（{name:'风栗',virtual:true}）同一读面天然覆盖。注入方式：LedgerRowOptions.displayNameOf 由 boot 注入（账本行不认识 Agent 档案；依赖方向 ac-ledger → ac-agents-core 无环但归位上名字解析是装配知识）；按 id 缓存（readAgentConfig 解析 agent.patch.yml，每 run 每说话人重算不值得；改名走壳换代同指纹语义）。验证：定向 33 文件 + typecheck/check:deps（零新依赖）/定向 eslint；动了 shell boot 装配链 → pnpm test 全量 548 文件 4346 例全绿（含 shell+host e2e）；cr-git check ✓。"
+   },
+   {
+    "sha": "97f41f926d97213cc258fd9c759737c4a271b108",
+    "date": "2026-12-08",
+    "subject": "feat(group): cr-1650/cr-1657 群聊软节律——群节奏引导行 + 群块渲染修正"
    }
   ],
   "1564": [
@@ -9925,6 +9940,11 @@
     "sha": "e271de178af8ab43b99a839b3343fda1a0b8d65e",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1650 / cr-1651（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "97f41f926d97213cc258fd9c759737c4a271b108",
+    "date": "2026-12-08",
+    "subject": "feat(group): cr-1650/cr-1657 群聊软节律——群节奏引导行 + 群块渲染修正"
    }
   ],
   "1651": [
@@ -9944,6 +9964,66 @@
     "sha": "7d3a21e07dfce65ef3b3556aa73e302e6b43c68d",
     "date": "2026-12-08",
     "subject": "refactor(run-code): cr-1652 normalize 链精简——预检并入共享骨架（修正则字面量误拒）+ lib/诊断/引导链提出可单测 + 死代码清理；补域稿"
+   },
+   {
+    "sha": "1c5c256730450e8adb3d192e4e962a11b1a33ad8",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1652（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1653": [
+   {
+    "sha": "f2bd8dfe19913bf8506fdff20a533a1a7c3db56f",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1653/cr-1654/cr-1655 台账登记（版本保护 done / 共享授予 done / 快照 GC plan）"
+   },
+   {
+    "sha": "fe3b67a58578e7fab9e71d32b666afd2bcc00f6e",
+    "date": "2026-12-08",
+    "subject": "feat(fs): cr-1653/cr-1654 文件版本保护转正 + 共享授予"
+   }
+  ],
+  "1654": [
+   {
+    "sha": "f2bd8dfe19913bf8506fdff20a533a1a7c3db56f",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1653/cr-1654/cr-1655 台账登记（版本保护 done / 共享授予 done / 快照 GC plan）"
+   },
+   {
+    "sha": "fe3b67a58578e7fab9e71d32b666afd2bcc00f6e",
+    "date": "2026-12-08",
+    "subject": "feat(fs): cr-1653/cr-1654 文件版本保护转正 + 共享授予"
+   }
+  ],
+  "1655": [
+   {
+    "sha": "688ebd0fdf478cbdddabff8ddca6933e0261fe23",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1655 台账（plan → done）"
+   },
+   {
+    "sha": "8cb87debc40e39c1233deb9b26ae00733b502083",
+    "date": "2026-12-08",
+    "subject": "feat(fs): cr-1655 首见快照按时间 GC"
+   },
+   {
+    "sha": "f2bd8dfe19913bf8506fdff20a533a1a7c3db56f",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1653/cr-1654/cr-1655 台账登记（版本保护 done / 共享授予 done / 快照 GC plan）"
+   }
+  ],
+  "1656": [
+   {
+    "sha": "cbe8abc5af5537ca553cdc27b64f0317db421600",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1656 drop——SDK 投影已是活注册面派生（调研结论，无需改码）"
+   }
+  ],
+  "1657": [
+   {
+    "sha": "97f41f926d97213cc258fd9c759737c4a271b108",
+    "date": "2026-12-08",
+    "subject": "feat(group): cr-1650/cr-1657 群聊软节律——群节奏引导行 + 群块渲染修正"
    }
   ]
  }
