@@ -1,6 +1,6 @@
 {
- "scannedHead": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
- "generatedAt": "2026-12-08T15:30:34.206Z",
+ "scannedHead": "e6502ffd92cf34e1627b733723770200652e84b5",
+ "generatedAt": "2026-12-08T15:45:10.295Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9979,6 +9979,11 @@
     "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
     "date": "2026-12-08",
     "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
+   },
+   {
+    "sha": "e6502ffd92cf34e1627b733723770200652e84b5",
+    "date": "2026-12-08",
+    "subject": "fix(group): cr-1678 群节奏引导措辞——「未提及你」不等于「不是叫你」"
    }
   ],
   "1651": [
@@ -10167,6 +10172,11 @@
     "sha": "a8e543a237870b508462de3efe87530195dcd1e0",
     "date": "2026-12-08",
     "subject": "chore(cr): cr-1664 收口 done——台账（cr-meta）+ 实施记录（logs：三批提交、偏差裁决、运行时验证）+ 投影同步（cr-commits.json）"
+   },
+   {
+    "sha": "e8ab678b011e38ebd1e3c4a002c14ac3b6ddcfaf",
+    "date": "2026-12-08",
+    "subject": "fix(fs): cr-1677 shell 复哈希归因判据 + 连续编辑提示"
    }
   ],
   "1665": [
@@ -10268,11 +10278,52 @@
     "subject": "chore(cr): 台账 cr-1670/cr-1672 + 投影同步（cr-commits.json）"
    }
   ],
+  "1673": [
+   {
+    "sha": "5a2e24527054b9656fbb436524e14c498a8dd151",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1673~cr-1677（含 cr-1676 done；cr-log.md + cr-meta.json + cr-commits 投影——攒批含并行会话条目）"
+   }
+  ],
   "1676": [
    {
     "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
     "date": "2026-12-08",
     "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
+   },
+   {
+    "sha": "e6502ffd92cf34e1627b733723770200652e84b5",
+    "date": "2026-12-08",
+    "subject": "fix(group): cr-1678 群节奏引导措辞——「未提及你」不等于「不是叫你」"
+   },
+   {
+    "sha": "5a2e24527054b9656fbb436524e14c498a8dd151",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1673~cr-1677（含 cr-1676 done；cr-log.md + cr-meta.json + cr-commits 投影——攒批含并行会话条目）"
+   }
+  ],
+  "1677": [
+   {
+    "sha": "de9d049f6b64ed04ff57a9ce71cd403549e5a6f6",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1677 台账（doing → done）"
+   },
+   {
+    "sha": "e8ab678b011e38ebd1e3c4a002c14ac3b6ddcfaf",
+    "date": "2026-12-08",
+    "subject": "fix(fs): cr-1677 shell 复哈希归因判据 + 连续编辑提示"
+   },
+   {
+    "sha": "5a2e24527054b9656fbb436524e14c498a8dd151",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1673~cr-1677（含 cr-1676 done；cr-log.md + cr-meta.json + cr-commits 投影——攒批含并行会话条目）"
+   }
+  ],
+  "1678": [
+   {
+    "sha": "e6502ffd92cf34e1627b733723770200652e84b5",
+    "date": "2026-12-08",
+    "subject": "fix(group): cr-1678 群节奏引导措辞——「未提及你」不等于「不是叫你」"
    }
   ]
  }
