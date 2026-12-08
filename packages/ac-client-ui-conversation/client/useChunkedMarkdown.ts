@@ -13,6 +13,14 @@
 // 一直停在转义纯文本态直到 run 收束，等待时长 = 用户阅读作答时长；
 // 静止即提交让挂起期间也有完整 markdown 观感。守卫：committed 前缀与
 // 全量内容一致（无增量）时不触发，避免静止期反复全量渲染。
+//
+// 切点单调（cr-1659）：idle-commit 把 committed 推到全量后，下一片 delta
+// 重走 split 得到的安全切点（最后一个空行 / 围栏外换行）比 committed 短——
+// 此前无条件采纳，已渲染的整段（典型：围栏代码块）从 HTML 倒退回转义
+// 纯文本，600ms 后 idle-commit 再全量渲染——往返振荡（可见闪烁 + 双倍
+// hljs）。已提交前缀只增不减：committed 仍是新内容前缀（纯追加）时保留
+// 现有 HTML，pending 只挂增量；committed 不再是前缀（内容整体改写：
+// 重放/修订）才接受 split 的新切点。
 // ============================================================
 
 import { ref, watch, onBeforeUnmount } from 'vue';
@@ -57,7 +65,13 @@ export function useChunkedMarkdown(renderFn: (content: string) => string) {
       pendingText.value = '';
       return;
     }
-    const { committed: c, pending } = splitStreamingContent(content);
+    let { committed: c, pending } = splitStreamingContent(content);
+    // 切点单调守卫（cr-1659，见文件头）：idle-commit 后 committed 领先于
+    // split 切点且仍是新内容前缀 → 不回退（pending = committed 之后的增量）
+    if (c.length < committed.length && content.startsWith(committed)) {
+      c = committed;
+      pending = content.slice(committed.length);
+    }
     if (c !== committed) {
       committed = c;
       html.value = renderFn(c);

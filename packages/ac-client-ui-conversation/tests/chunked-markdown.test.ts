@@ -71,11 +71,13 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     await nextFrame();
     await vi.advanceTimersByTimeAsync(700); // idle-commit 并入
     expect(api.html.value).toBe(p1);
-    // 续流：delta 到来 → 重走 split，新尾部为 pending
+    // 续流：delta 到来 → 已提交前缀不倒退（cr-1659 切点单调：idle-commit
+    // 已把全文渲染，split 切点回落到「第一段」也不打回），新尾部为 pending
     const p2 = p1 + '继续追加的新内容';
     api.update(p2, true);
     await nextFrame();
-    expect(api.pendingText.value).toBe('第二段流式中继续追加的新内容');
+    expect(api.html.value).toBe(p1);
+    expect(api.pendingText.value).toBe('继续追加的新内容');
     // 流结束 → flush 全量
     api.flush(p2);
     expect(api.pendingText.value).toBe('');
@@ -94,6 +96,60 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     // idle-commit 无视围栏闭合性整体提交
     expect(api.pendingText.value).toBe('');
     expect(api.html.value).toBe(content);
+    scope.stop();
+  });
+
+  it('围栏代码块：idle-commit 后续流不把已渲染围栏打回原始文本（cr-1659 振荡）', async () => {
+    let renders = 0;
+    const { scope, api } = mount((x) => { renders++; return '<pre>' + x.length + '</pre>'; });
+    // 围栏未闭合且无空行：split 的安全切点停在最后一个空行（前言）之后，
+    // 整段围栏挂 pending；静止 → idle-commit 全量渲染
+    const pre = '说明：\n\n';
+    const p1 = pre + '```ts\nconst a = 1;\nconst b = 2;';
+    api.update(p1, true);
+    await nextFrame();
+    expect(api.html.value).toBe('<pre>' + pre.length + '</pre>');
+    await vi.advanceTimersByTimeAsync(700);
+    const htmlAfterIdle = api.html.value;
+    expect(htmlAfterIdle).toBe('<pre>' + p1.length + '</pre>');
+    const rendersAfterIdle = renders;
+    // 续流一行：此前 html 倒退回前言（围栏整段变原始文本），再等
+    // 600ms 才重新全量——现保持已渲染 HTML，只把新行挂 pending
+    const p2 = p1 + '\nconst c = 3;';
+    api.update(p2, true);
+    await nextFrame();
+    expect(api.html.value).toBe(htmlAfterIdle);
+    expect(api.pendingText.value).toBe('\nconst c = 3;');
+    expect(renders).toBe(rendersAfterIdle); // 本帧零渲染
+    // 围栏闭合但闭合行后无空行：split 的空行优先切点仍是前言（5），守卫
+    // 继续保住已渲染围栏；增量（含闭合行）挂 pending，静止后 idle-commit 并入
+    const p3 = p2 + '\n```\n后记';
+    api.update(p3, true);
+    await nextFrame();
+    expect(api.html.value).toBe(htmlAfterIdle);
+    expect(api.pendingText.value).toBe(p3.slice(p1.length));
+    await vi.advanceTimersByTimeAsync(700);
+    expect(api.html.value).toBe('<pre>' + p3.length + '</pre>');
+    expect(api.pendingText.value).toBe('');
+    // 收束 flush 一次性全量，与分块路径的最终态一致
+    api.flush(p3);
+    expect(api.html.value).toBe('<pre>' + p3.length + '</pre>');
+    scope.stop();
+  });
+
+  it('内容整体改写（committed 不再是新内容前缀）→ 接受 split 新切点，不卡死旧 HTML', async () => {
+    const { scope, api } = mount();
+    const p1 = '第一段已完整。\n\n第二段流式中';
+    api.update(p1, true);
+    await nextFrame();
+    await vi.advanceTimersByTimeAsync(700); // idle-commit：committed = p1 全文
+    expect(api.html.value).toBe(p1);
+    // 重放/修订：开头就被改写——p1 不再是前缀，守卫不得保留陈旧 HTML
+    const p2 = '完全不同的开头。\n\n第二段流式中';
+    api.update(p2, true);
+    await nextFrame();
+    expect(api.html.value).toBe('完全不同的开头。\n\n');
+    expect(api.pendingText.value).toBe('第二段流式中');
     scope.stop();
   });
 
