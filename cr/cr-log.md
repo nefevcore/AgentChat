@@ -1677,4 +1677,9 @@
 - 【cr-1656 2026-12-08 run_code SDK 投影改从活注册面派生：tools.* 类型清单不再静态硬编码，新注册工具（如 cr-1654 的 share/unshare）在程序化模式可直接调用——此前需手改 SDK 声明才可见】
 - 【cr-1657 2026-12-08 cr-1650 调整：群节奏行从 CONVERSATION（900）群块移到 loop/before-run 消息尾注入——system prompt 不承载每 run 变化的量（900 区一变即整段历史 KV 前缀失效）；帖级 [未提及你] 动态标注撤销（回放字节 ≠ 模型所见），改为注入行汇总「本次唤醒 K 条 / A 条 @你」】
 - 【cr-1658 2026-12-08 DATETIME 段退役收尾（cr-1182 后遗）：SECTION_ORDER 删 DATETIME 910 位与保留名 owner（SKILLS 先例——位号不回收不复用）；singles 前缀快照读面墓碑——存量快照冻结的旧日期行不再读出（预览面不经 ③ 重算，23 份陈旧快照曾让 [当前时间] 2026-11-1x 永驻 system 尾部）；注释与设计文档（段位生态 / 去中心化段位表 / 会话设计 / 迁移链登记）同步现行口径】
+- 【cr-1659 2026-12-08 fix(conversation): 流式 idle-commit 后下一片 delta 把已渲染内容打回原始文本的往返振荡——split 切点回退守卫】
+- 【cr-1660 2026-12-08 perf(conversation): run/settled 收束重拉只对已落首屏的分区生效——后台会话收束不再为未打开分区拉全量历史（定时任务会话每次收束 100–200KB）】
+- 【cr-1661 2026-12-08 perf(ledger): session/history steps:summary 档带 steps 的终稿行剥离行级 content——前端按步展开不读它、末步 content 已是同一份全文（响应体 -45%）】
+- 【cr-1662 2026-12-08 edit readback 窗口修复：编辑区按新内容坐标取行范围（原按起点 ±3 取——多行替换的块尾与后文缺失、多处编辑前处变长后处窗口漂移）】
+- 【cr-1663 2026-12-08 edit 成功输出去 diff 文本体与 edits_applied（模型自付 old/new 的复述、零活消费方；readback 修全后由其承担落点核验）——ac-edit-core 增量路径改为纯变更摘要，generateDiffString 保留供前端面板与版本保护消费】
 

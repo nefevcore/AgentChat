@@ -1,6 +1,6 @@
 {
- "scannedHead": "c6c02ec504b4a1167dbc1550b73eeb3270be2f62",
- "generatedAt": "2026-12-08T08:28:46.213Z",
+ "scannedHead": "af234f158fbcf597b5d93791e5f94721323ce963",
+ "generatedAt": "2026-12-08T09:26:19.535Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10041,6 +10041,25 @@
     "sha": "c6c02ec504b4a1167dbc1550b73eeb3270be2f62",
     "date": "2026-12-08",
     "subject": "fix(prompt): cr-1658 DATETIME 段退役收尾——段位表删位 + singles 前缀快照读面墓碑"
+   },
+   {
+    "sha": "af1b879a2056b32f24b468da38b4e35112148845",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1658（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1662": [
+   {
+    "sha": "af234f158fbcf597b5d93791e5f94721323ce963",
+    "date": "2026-12-08",
+    "subject": "fix(edit): cr-1662/cr-1663 readback 窗口修复 + edit 成功输出去 diff 文本体"
+   }
+  ],
+  "1663": [
+   {
+    "sha": "af234f158fbcf597b5d93791e5f94721323ce963",
+    "date": "2026-12-08",
+    "subject": "fix(edit): cr-1662/cr-1663 readback 窗口修复 + edit 成功输出去 diff 文本体"
    }
   ]
  }
