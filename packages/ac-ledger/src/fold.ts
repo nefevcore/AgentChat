@@ -262,7 +262,11 @@ function summaryRow(r: ViewRow): ViewRow {
   if (!Array.isArray(r.steps)) return r;
   const steps = r.steps as ProjectedStep[];
   const last = steps.length - 1;
-  return { ...r, steps: steps.map((s, i) => summarizeStep(s, i === last)), stepsSummary: true };
+  // cr-1661：行级 content 剥离——带 steps 的终稿行里它与末步 content 是同一份
+  // 全文（上方 cr-1519 注释自证：前端对带 steps 的行按步展开、不读行级
+  // content），summary 档每次重拉却序列化两遍（实测 125KB 响应里各占 ~58KB）。
+  // 末步全文保留（终稿主展示面），行级置空串。全量/lite 档不动（消费方契约）。
+  return { ...r, content: '', steps: steps.map((s, i) => summarizeStep(s, i === last)), stepsSummary: true };
 }
 
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {

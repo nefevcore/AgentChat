@@ -95,7 +95,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect((JSON.parse(s.toolCalls![0]!.arguments) as { p: string }).p).toHaveLength(STEP_SUMMARY.fieldChars); // 照裁
     expect(s.toolCalls![0]!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } });
   });
-  it('cr-1519：summary 投影的带 steps 行——末步 content 与行级终稿 content 等长；非末步照截', async () => {
+  it('cr-1519：summary 投影的带 steps 行——末步 content = 终稿全量、行级 content 剥离（cr-1661）；非末步照截', async () => {
     const conv = 'sum-final';
     const FINAL = '终'.repeat(2000); // > contentChars
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -111,8 +111,8 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     const sum = assembleSessionView(ROOT, conv, { steps: 'summary' }).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!;
     expect(sum.stepsSummary).toBe(true);
     expect(sum.steps![0]!.content).toHaveLength(STEP_SUMMARY.contentChars); // 非末步照截
-    expect(sum.steps!.at(-1)!.content).toBe(FINAL); // 末步 = 终稿全量
-    expect(sum.content).toBe(FINAL); // 与行级终稿一致（前端按步展开后 final 取末步 = 完整终稿）
+    expect(sum.steps!.at(-1)!.content).toBe(FINAL); // 末步 = 终稿全量（前端按步展开后 final 取末步 = 完整终稿）
+    expect(sum.content).toBe(''); // cr-1661：行级与末步同一份全文，summary 档剥离（前端对带 steps 行不读行级）
   });
   it('非信封 result（裸 output 形）整体换占位', () => {
     const s = summarizeStep({ content: '', toolCalls: [{ id: 'a', name: 'x', arguments: '{}', result: { status: 'success', data: LONG } }] });
