@@ -269,8 +269,11 @@ async function main(): Promise<void> {
     // 闭包三参数：tools / lib / log（log = 输出收集通道，复合返回协议）。
     // vm.compileFunction 替代 new Function（cr-1651）：filename + lineOffset:-1
     // 让运行时错误 stack 带程序体 行:列（new Function 的 eval 帧只有 <anonymous>）
-    const fn = compileFunction(`return ${js};`, ['tools', 'lib', 'log'], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, g: typeof log) => Promise<unknown>;
-    const value = await fn(tools, lib, log);
+    // vars 常量入参（cr-1670）：键名经主线程 isVarsKeySafe 校验，按名追加为
+    // 闭包参数——程序体零改动即可按名引用；不前置源码，lineOffset 不变。
+    const varKeys = Object.keys(init.vars ?? {});
+    const fn = compileFunction(`return ${js};`, ['tools', 'lib', 'log', ...varKeys], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, g: typeof log, ...vs: unknown[]) => Promise<unknown>;
+    const value = await fn(tools, lib, log, ...Object.values(init.vars ?? {}));
     checkAbort();
     if (value !== undefined && value !== null) {
       // return 有值（null 视为无值——走 log 回退）→ return 优先（复合协议上半）

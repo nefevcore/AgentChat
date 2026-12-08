@@ -16,7 +16,7 @@ import { indexCodeHash, snippetAt, HASH_HINT } from 'ac-run-code-core';
 export function hintSyntaxRecovery(code: string, msg = ''): string {
   const hints: string[] = [];
   if (code.includes('`')) {
-    hints.push("模板串内嵌反引号须转义（`用 \\`pwsh\\` 执行`）或改用单/双引号串");
+    hints.push("模板串内嵌反引号须转义（`用 \\`pwsh\\` 执行`）或改用单/双引号串；大段内容改经 vars 参数传入、代码里只写名字");
     hints.push("多行文本优先 ['行1', '行2'].join('\\n') 拼接，避免模板串跨行");
   }
   if (code.includes('$' + '{')) hints.push("模板串内 ${ 会按插值表达式解析——要输出字面 ${ 写 \\${");

@@ -34,6 +34,8 @@ export {
   indexCodeHash,
   findBannedModuleSyntax,
   scanFreeVariables,
+  LEXER_KEYWORDS,
+  isVarsKeySafe,
   snippetAt,
   HASH_HINT,
 } from './normalize.ts';
@@ -67,7 +69,7 @@ export const DEFAULT_GUIDANCE = [
   '- 注释一律 // 或 /* */——# 不是 TS 注释符（#x 是 class 私有字段语法，shell/Python 语感的 # 注释会导致校验失败）；',
   '- 注释只写代码事实（为什么这样做/非显然边界）；思考过程（计划、猜测、备选分析）不写入注释——结论经 return/log 回上下文，注释不是草稿纸；',
   '- 预算耗尽或中止时程序按 interrupted 收束，已完成的子调用如实计数；',
-  '- 字符串书写纪律（防擦除失败——模板串内嵌反引号是头号错误源）：反引号须转义（`用 \\`pwsh\\` 执行`）或改用单/双引号串；多行文本优先 [\'行1\', \'行2\'].join(\'\\n\') 拼接；模板串内字面 ${ 写 \\${。',
+  '- 内容书写纪律（cr-1670——防擦除失败）：多行或含引号/反斜杠/反引号/${ 的大段内容（HTML、Markdown 正文、代码片段、JSON 文本）一律经 vars 参数传入，代码里只写名字——不要塞进字符串字面量（引号、反引号、${、Windows 路径反斜杠都是擦除失败源，程序越大失败率越高：≥8k 字符的程序约 1/4 失败，主因即此）；单行无特殊字符的短串仍可内联。',
   '- 大文件改写纪律（防 read 截断 → write 回写半文）：read 大文件可能截断（size/total_lines 远超所读行数时警惕），把读到的片段当全文 write 回去会静默毁文件——同一文件禁用「read 全文 → 内存拼改 → write 整写」链路；改用 edit（old_string 精确替换，不触碰未读区段）或 pwsh 原生读改写，写前核对 total_lines 与预期一致。',
   '临时库（lib）：',
   '- 注册：lib.define(\'名\', 函数或源码串)——本程序起生效，同会话后续程序可用；源码串推荐具名 async function 名(...) {...} 或箭头 fn => …（匿名 function 表达式串不可用），程序体字符串按同步求值（可含 return 取预计算值，不能含 await——要调 tools 用 async 函数形态）；value 须为源码字符串或函数（对象/数组等数据本体无法注册——跨程序经序列化传递），resolve 取到的是调用即执行的结果，不是缓存数据。',

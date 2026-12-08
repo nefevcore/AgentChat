@@ -230,7 +230,7 @@ const LEXER_GLOBALS = new Set([
   // 闭包内置参数（库内可调工具）
   'tools', 'lib', 'log', 'arguments', 'this',
 ]);
-const LEXER_KEYWORDS = new Set([
+export const LEXER_KEYWORDS = new Set([
   'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue',
   'return', 'try', 'catch', 'finally', 'throw', 'new', 'typeof', 'instanceof', 'in', 'of',
   'delete', 'void', 'await', 'yield', 'async', 'function', 'class', 'const', 'let', 'var',
@@ -388,6 +388,15 @@ export function normalizeStringNewlines(src: string): string {
     i = end > i ? end : i + 1;
   }
   return pos === 0 ? src : out + src.slice(pos);
+}
+
+/**
+ * vars 键安全判定（cr-1670）：可作闭包参数名——标识符 + 非保留字 + 不撞
+ * 内置注入名（tools/lib/log）与 JS 全局名（撞了会把 Promise 等遮蔽成字符串，
+ * 后续子调用静默走坏）。
+ */
+export function isVarsKeySafe(key: string): boolean {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && !LEXER_KEYWORDS.has(key) && !LEXER_GLOBALS.has(key) && key !== 'tools' && key !== 'lib' && key !== 'log';
 }
 
 /**

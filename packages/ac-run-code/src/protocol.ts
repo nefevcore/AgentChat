@@ -13,7 +13,7 @@
  * 旧快照 protocolVersion < 当前 → 拒用并告警（宁可重试坏 dev 也让错误
  * 可见，防陈旧快照跑新协议消息出错）。
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** 主线程 → worker：启动载荷（worker 就绪后第一条消息） */
 export interface WorkerInit {
@@ -32,6 +32,11 @@ export interface WorkerInit {
    * 主线程 run 间持有（同 agent+conversation 命名空间），worker 即用即弃。
    */
   libSource?: Record<string, string>;
+  /**
+   * 常量入参（cr-1670）：键名经 isVarsKeySafe 校验——worker 侧按名注入闭包
+   * 参数，程序体直接按名引用（大内容不进字符串字面量）。
+   */
+  vars?: Record<string, unknown>;
 }
 
 /** 主线程 → worker：子调用结果回填 */

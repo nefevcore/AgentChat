@@ -83,11 +83,10 @@ describe('buildSdkProjection', () => {
     const out = buildSdkProjection([READ]);
     expect(out).toContain('# 不是 TS 注释符');
   });
-  it('guidance 含字符串书写纪律（模板串转义教学——backlog 立项②）', () => {
+  it('guidance 含内容书写纪律（cr-1670 vars 教学——大段内容经 vars 传入）', () => {
     const out = buildSdkProjection([READ]);
-    expect(out).toContain('内嵌反引号是头号错误源');
-    expect(out).toContain("['行1', '行2'].join('\\n')");
-    expect(out).toContain('\\${');
+    expect(out).toContain('一律经 vars 参数传入');
+    expect(out).toContain('擦除失败源');
   });
 
   it('guidance 含思考内容不入注释纪律（cr-187）', () => {

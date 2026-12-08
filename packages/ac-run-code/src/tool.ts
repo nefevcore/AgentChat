@@ -23,7 +23,7 @@ import { createRequire } from 'node:module';
 import type { Context } from '@agentchat/cordis';
 import type { ToolCall, ToolDefinition, ToolResult } from 'ac-tools';
 import { formDeniedBy } from 'ac-agents';
-import { validateInvoke } from 'ac-run-code-core';
+import { isVarsKeySafe, validateInvoke } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
 import { bootRunCodeWorker, refreshWorkerSnapshot, degradedNotice, __bootTestHooks } from './boot.ts';
 
@@ -202,6 +202,22 @@ export async function executeRunCode(
   // ——宿主侧单源，不进参数表（Agent 不可见/不可改）。定标依据见 DEFAULTS。
   const maxWallMs = options.defaultMaxWallMs ?? DEFAULTS.maxWallMs;
   const maxOutputBytes = num(args.max_output_bytes, options.defaultMaxOutputBytes ?? DEFAULTS.maxOutputBytes);
+  // vars 常量入参（cr-1670）：大段内容不进字符串字面量——主线程校验键名
+  // （isVarsKeySafe：标识符/非保留字/不撞 tools/lib/log/JS 全局名），
+  // 非对象或含坏键即整体拒绝（fail-fast，不静默丢部分键）。
+  const varsInput = args.vars;
+  let vars: Record<string, unknown> | undefined;
+  if (varsInput !== undefined) {
+    if (varsInput === null || typeof varsInput !== 'object' || Array.isArray(varsInput)) {
+      return { ok: false, error: 'vars 参数须为对象（键名 → 任意 JSON 值）' };
+    }
+    for (const key of Object.keys(varsInput as Record<string, unknown>)) {
+      if (!isVarsKeySafe(key)) {
+        return { ok: false, error: 'vars 键名不安全：' + key + '（须为合法标识符，且不是保留字/全局名/tools/lib/log）' };
+      }
+    }
+    vars = { ...(varsInput as Record<string, unknown>) };
+  }
 
   // 投影说明：模型可见面是 loop/before-run 注入的 system 块（见
   // prompt.ts——每次 run 同源现算）；工具体内不算投影（发送即丢弃
@@ -442,6 +458,7 @@ export async function executeRunCode(
         maxWallMs,
         maxOutputBytes,
         ...(libSource !== undefined ? { libSource } : {}),
+        ...(vars !== undefined ? { vars } : {}),
       } satisfies MainToWorker);
       workerReady = true;
       armWallTimer(); // boot 竞态补挂：看门狗若在 ready 前空转（回调空返回），此处按剩余重挂
