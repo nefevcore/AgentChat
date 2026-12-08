@@ -30,8 +30,10 @@ export interface Turn {
    * 挂靠注入卡（2026-09-26 注入卡·数据层归位）：buildTurns 中注入型
    * context 行不拆轮，原位挂进当前在场轮（afterStep = 挂靠时刻步数
    * ——run 中途注入落在两步之间，还原落盘序）；cur 为空/viewer 轮时
-   * 暂存挂下一 agent 轮头部。渲染在思考过程折叠链内（TurnDisplayItem
-   * 步循环按 afterStep 插卡）。
+   * 暂存挂下一 agent 轮头部。渲染位按 afterStep 分流（cr-1665）：链内
+   *（afterStep < 步数）在思考过程折叠链内按位插卡；链尾（afterStep ≥
+   * 步数 > 0 = run 收束后注入）在终稿气泡之后、不随链栏折叠；零步轮
+   *（纯文本轮）的卡是轮头材料，常显在回复之前（见 Message/injectSlots.ts）。
    */
   injects?: InjectCard[];
 }
@@ -40,8 +42,10 @@ export interface Turn {
  * 注入卡数据（Turn.injects 携带；独立降级卡 item 同形）：
  * label = 落账行 UI 文案（如「已加载技能 demo」）；content = 注入体原文
  * （缺席 = 直播行，仅收起态可看）；kind = 存储 source 决策词（降级位
- * 重建 event turn 用）；afterStep = 链内插入位（挂靠时刻所在轮已积步数
- * ——渲染时插在该步之后；0/缺省 = 链头，= steps.length = 链尾）。
+ * 重建 event turn 用）；afterStep = 挂靠时刻所在轮已积步数——渲染落位
+ * 判据（cr-1665）：< 步数 = 链内，插在该步之后（0/缺省 = 链头，随链栏
+ * 折叠）；≥ 步数（步数 > 0）= 链尾（run 收束后注入），渲染在终稿气泡
+ * 之后、常显；零步轮的卡 = 轮头，常显在回复之前。
  */
 export interface InjectCard {
   label: string;

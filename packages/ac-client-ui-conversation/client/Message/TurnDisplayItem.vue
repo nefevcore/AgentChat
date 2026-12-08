@@ -14,6 +14,7 @@ import { resolveMessageView, resolveMessageViewRenderer } from '../messageViews.
 import { noteChainExpanded, chainExpandInit } from '../viewParking.ts';
 import { chainSteps, fmtElapsed } from '../feed.ts';
 import { stepWindow } from './stepWindow.ts';
+import { splitInjectSlots } from './injectSlots.ts';
 import { Avatar, Icon } from '@agentchat/webui-kit';
 import type { InjectCard, Turn, ChatMessage } from '../types.ts';
 
@@ -288,18 +289,14 @@ function showMoreSteps(): void {
 // 1 次点击变 2 次、Label 列表（read/edit/grep）不再可扫——分段渲染
 // 已把展开成本切到「首建头尾各 14 卡 + 两段式显示更多」，子调用随步一起分段，无需再藏。
 
-// 挂靠注入卡（turn.injects——buildTurns 数据层归位）：按 afterStep 分组——
-// 渲染时插在步循环 {afterStep} 步之后（缺省 0 = 链头；= steps.length = 链尾）
-const injectsByStep = computed(() => {
-  const groups = new Map<number, InjectCard[]>();
-  for (const c of props.turn.injects ?? []) {
-    const at = Math.min(c.afterStep ?? 0, meaningfulSteps.value.length);
-    const list = groups.get(at) ?? [];
-    list.push(c);
-    groups.set(at, list);
-  }
-  return groups;
-});
+// 挂靠注入卡（turn.injects——buildTurns 数据层归位）按落位分流（cr-1665，判据见
+// injectSlots.ts）：链内卡随步循环插卡（afterStep=0 组在链头，其余在该步之后，
+// 随链栏折叠）；链尾卡（run 收束后注入）渲染在终稿气泡之后、不受折叠门控
+const injectSlots = computed(() => splitInjectSlots(props.turn.injects, meaningfulSteps.value.length));
+const injectsByStep = computed(() => injectSlots.value.inChain);
+/** 零步轮的轮头卡（日期锚 / 技能 / 系统状态——唤醒本轮的输入材料）：无链栏可挂，渲染在回复之前 */
+const injectsBeforeFinal = computed(() => injectSlots.value.beforeFinal);
+const injectsAfterFinal = computed(() => injectSlots.value.afterFinal);
 
 /**
  * 步内正文/工具卡的相对渲染序（2026-09-12 顺序反馈）：
@@ -324,37 +321,66 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
   <div class="turn-item" :class="isSelf ? 'turn-right' : 'turn-left'">
 
     <!-- ═══ 纯文本。final 强生命周期：loop 中悬置 → 渲染流式尾步（与收束后
-         final 同位）；收束后 → final ═══ -->
+         final 同位）；收束后 → final。
+         cr-1666：agent 轮行结构与链分支同构（外置头像列 + 内容列）——此前头像/
+         名称由 AssistantMessage 在气泡内自画，气泡外的轮头注入卡拿不到 42px
+         缩进、贴在头像行上方左缘。用户视图轮不套行结构：turn-item 的右对齐靠
+         align-items:flex-end，套 width:100% 的 flex 行会把气泡拉回左侧 -->
     <template v-if="!hasChain && plainMsg">
-      <!-- 插件 message-view 渲染器优先（仅收束后；内置 user/assistant 无 renderer） -->
-      <div v-if="finalRenderer && finalMsg" class="turn-bubble" :class="[isSelf ? 'turn-bubble-right' : 'turn-bubble-left', { 'is-cont': continuation }]">
-        <component :is="finalRenderer" :turn="turn" :final="finalMsg" />
+      <!-- 用户视图轮（注册面判定，出厂 = viewer）：插件 renderer / UserMessage 直出，
+           右对齐由 turn-item 承担 -->
+      <template v-if="finalViewId === 'user'">
+        <div v-if="finalRenderer && finalMsg" class="turn-bubble turn-bubble-right">
+          <component :is="finalRenderer" :turn="turn" :final="finalMsg" />
+        </div>
+        <div v-else-if="finalMsg" class="turn-bubble turn-bubble-right">
+          <UserMessage
+            :message="finalMsg"
+            :sender-avatar="senderAvatar" :sender-name="senderName"
+            :show-fork="showFork"
+            @edit="canEdit ? (id: any, c: any) => emit('edit', id, c) : undefined"
+            @fork="finalMsg?.persistedMsgId ? emit('forkFromMessage', finalMsg.persistedMsgId) : undefined"
+            @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
+          />
+        </div>
+      </template>
+      <!-- agent 轮：头像列 + 内容列（轮头卡 → 气泡 → 收束标注） -->
+      <div v-else class="turn-chain-row" :class="{ 'is-cont': continuation }">
+        <div v-if="!continuation" class="turn-avatar">
+          <Avatar :src="senderAvatar" :name="senderName" :size="32" fallback-icon="bot" plain-fallback />
+        </div>
+        <div class="turn-chain-col">
+          <div v-if="senderName && !continuation" class="turn-sender-name">{{ senderName }}</div>
+          <!-- 轮头注入卡（cr-1665）：零步轮无链栏——唤醒本轮的输入材料（日期锚 / 技能 /
+               系统状态）常显在回复之前，与链内 afterStep=0 同语义 -->
+          <InjectCardHost
+            v-for="c in injectsBeforeFinal"
+            :key="c.key"
+            :card="c"
+            :agent-id="turn.agent_id"
+            :conversation-id="conversationId"
+            @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
+          />
+          <!-- 插件 message-view 渲染器优先（仅收束后；内置 assistant 无 renderer） -->
+          <div v-if="finalRenderer && finalMsg" class="turn-bubble turn-bubble-left">
+            <component :is="finalRenderer" :turn="turn" :final="finalMsg" />
+          </div>
+          <div v-else class="turn-bubble turn-bubble-left">
+            <!-- 头像/名称由外置行画（与链分支终稿气泡同款）——不再传给 AssistantMessage 内画 -->
+            <AssistantMessage
+              :message="plainMsg" :is-streaming="finalIsStreaming"
+              :show-actions="showActions"
+              :show-fork="showFork"
+              @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
+              @regenerate="finalMsg && canRegenerate && showActions ? emit('regenerate', finalMsg.id) : undefined"
+              @delete-message="finalMsg && canRegenerate && showActions ? emit('deleteMessage', finalMsg.id) : undefined"
+              @fork="finalMsg?.persistedMsgId ? emit('forkFromMessage', finalMsg.persistedMsgId) : undefined"
+            />
+          </div>
+          <!-- 非正常收束标注（cr-1618）：零步轮（起跑前拦截）无链栏可挂——标在气泡下方 -->
+          <div v-if="plainFinishLabel" class="turn-finish-note">{{ plainFinishLabel }}</div>
+        </div>
       </div>
-      <div v-else-if="finalViewId === 'user' && finalMsg" class="turn-bubble turn-bubble-right">
-        <UserMessage
-          :message="finalMsg"
-          :sender-avatar="senderAvatar" :sender-name="senderName"
-          :show-fork="showFork"
-          @edit="canEdit ? (id: any, c: any) => emit('edit', id, c) : undefined"
-          @fork="finalMsg?.persistedMsgId ? emit('forkFromMessage', finalMsg.persistedMsgId) : undefined"
-          @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
-        />
-      </div>
-      <div v-else class="turn-bubble turn-bubble-left" :class="{ 'is-cont': continuation }">
-        <AssistantMessage
-          :message="plainMsg" :is-streaming="finalIsStreaming"
-          :sender-avatar="continuation ? null : senderAvatar" :sender-name="continuation ? undefined : senderName"
-          :show-actions="showActions"
-          :show-fork="showFork"
-          @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
-          @regenerate="finalMsg && canRegenerate && showActions ? emit('regenerate', finalMsg.id) : undefined"
-          @delete-message="finalMsg && canRegenerate && showActions ? emit('deleteMessage', finalMsg.id) : undefined"
-          @fork="finalMsg?.persistedMsgId ? emit('forkFromMessage', finalMsg.persistedMsgId) : undefined"
-        />
-      </div>
-      <!-- 非正常收束标注（cr-1618）：零步轮（起跑前拦截）无链栏可挂——标在气泡下方；
-           .turn-item 按左右对齐（flex-end / flex-start），标注随侧 -->
-      <div v-if="plainFinishLabel" class="turn-finish-note" :class="{ 'is-cont': continuation }">{{ plainFinishLabel }}</div>
     </template>
 
     <!-- ═══ 含折叠栏 ═══ -->
@@ -438,7 +464,7 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
             </div>
           </template>
           <!-- 挂靠注入卡（afterStep={sIdx+1} 组）：注入时刻落在该步之后的
-               mid-run 注入——原位还原落盘序（宿主分流同上） -->
+               mid-run 注入——原位还原落盘序（宿主分流同上；链尾卡见终稿气泡之后，cr-1665） -->
           <InjectCardHost
             v-for="c in injectsByStep.get(sIdx + 1)"
             :key="c.key"
@@ -466,6 +492,17 @@ function stepKey(step: { assistant: { id: string; timestamp: number } }, sIdx: n
               @fork="finalMsg?.persistedMsgId ? emit('forkFromMessage', finalMsg.persistedMsgId) : undefined"
             />
           </div>
+          <!-- 链尾注入卡（cr-1665）：run 收束后注入（归档总结行 / 收束后记忆写入 /
+               收束后到达的 silent 便签）——账本里排在终稿行之后，渲染序对齐：置于
+               终稿气泡之后；终稿缺席（纯工具收尾）时直接衔接链体。常显，不随链栏折叠 -->
+          <InjectCardHost
+            v-for="c in injectsAfterFinal"
+            :key="c.key"
+            :card="c"
+            :agent-id="turn.agent_id"
+            :conversation-id="conversationId"
+            @preview-file="(fp: string) => emit('previewFile', { filePath: fp, agentId: props.turn.agent_id, conversationId: props.conversationId })"
+          />
         </div>
       </div>
     </template>

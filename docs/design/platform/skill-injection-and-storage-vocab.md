@@ -141,7 +141,8 @@ subcalls.jsonl = 子调用永久档案（cr-803：收束时 subcall 补行分流
 
 - **原裁决**：label 条（收起态）+ 点击展开正文（max-height ~40vh + 滚动）。中间态（v2 落地时缩水）：渲染为 event 分隔行、正文在前端即丢弃、不可展开。
 - **2026-09-26 注入卡修订（挂轮形态）**：注入型 context 行（source 非机制词）渲染为工具卡样式的注入卡（`ContextInjectCard.vue`）——label 收起行 + 展开体（注入体原文纯文本，`--card-viewport-max` 统一限高令牌 ≈40vh 裁决落位）。
-- **挂轮不占位（数据层归位）**：`buildTurns` 把注入卡挂进**注入时刻在场的 agent 轮**（`Turn.injects`，`afterStep` = 已积步数——mid-run 注入原位落在两步之间还原落盘序；`cur` 为空 / viewer 轮 → 暂存挂下一 agent 轮头部；无轮可挂 → system 空轮降级承载，渲染层转独立卡 item）。**为什么不走渲染层缝合**：注入行此前走 event 分隔符通道会在 buildTurns 被 flush 拆轮——同一个 run 拆成两个"思考过程"轮、折叠态割裂（2026-09-26 流式实测反馈）；数据层不拆轮则流式/刷新一致、折叠态天然联动，Subagent 视图等经共享管线自动继承。`turnContentSig` 覆盖 injects（防增量复用漏判）。
+- **挂轮不占位（数据层归位）**：`buildTurns` 把注入卡挂进**注入时刻在场的 agent 轮**（`Turn.injects`，`afterStep` = 已积步数——mid-run 注入原位落在两步之间还原落盘序；`cur` 为空 / viewer 轮 → 暂存挂下一 agent 轮头部；无轮可挂 → system 空轮降级承载，渲染层转独立卡 item）。**渲染落位按 `afterStep` 分流（cr-1665 2026-12-08）**：`afterStep` < 步数 = 链内卡，随步循环插在链体内（受折叠门控）；`afterStep` ≥ 步数 = 链尾卡（run 收束后注入——归档总结行 / 收束后记忆写入 / 收束后到达的 silent 便签，账本里排在终稿行之后），渲染在终稿气泡之后、常显不折叠（`Message/injectSlots.ts`）——此前链尾卡也渲染在链体内，排在终稿之前且随链栏折叠隐藏（归档轮「归档总结」卡夹在 session_digest 卡与终稿之间，渲染序 ≠ 落盘序）；零步轮（纯文本轮，无链栏）的卡是**轮头材料**（日期锚 / 技能 / 系统状态——唤醒本轮的输入），常显在回复之前（此前完全不渲染；cr-1665 首版曾误归链尾，续修纠正）。
+- **为什么不走渲染层缝合**：注入行此前走 event 分隔符通道会在 buildTurns 被 flush 拆轮——同一个 run 拆成两个"思考过程"轮、折叠态割裂（2026-09-26 流式实测反馈）；数据层不拆轮则流式/刷新一致、折叠态天然联动，Subagent 视图等经共享管线自动继承。`turnContentSig` 覆盖 injects（防增量复用漏判）。
 - **机制行（source:event）与错误行（source:error）** 维持原分隔符 / 红条通道不变。
 - **正文贯通**：`toHistoryMessages` 对注入型行携带 `contextContent`（展示期不再丢弃）；直播帧维持不广播正文（瘦身纪律），settlement 重拉权威行补——窗口期注入卡仅收起态（不可展开）。
 
