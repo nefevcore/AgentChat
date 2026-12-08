@@ -1,6 +1,6 @@
 {
- "scannedHead": "bb6c6aa1b9968adaab68e1760dfc34207649204b",
- "generatedAt": "2026-12-08T10:58:22.720Z",
+ "scannedHead": "03228c4116e8f0a02308c6219ef3e9d713f9c88c",
+ "generatedAt": "2026-12-08T11:24:42.165Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10108,6 +10108,26 @@
     "sha": "bcd021e596a652a86b9db0cf0f4d775eb2313366",
     "date": "2026-12-08",
     "subject": "chore(cr): cr-1664 plan——文件编辑面板改文件视角（版本变迁读面）"
+   },
+   {
+    "sha": "03228c4116e8f0a02308c6219ef3e9d713f9c88c",
+    "date": "2026-12-08",
+    "subject": "fix(conversation): cr-1664 批3 续修——时间线行「与上一版」钮去掉 @click.stop（IconAction 的 click emit 不带原生事件，withModifiers 对 undefined 调 stopPropagation 崩席位；其根 button 已原生 stop 不冒泡到行点击）"
+   },
+   {
+    "sha": "6dbaad29e07004d7b85f032a7f884307d13cae7d",
+    "date": "2026-12-08",
+    "subject": "feat(conversation): cr-1664 批3 FileEditsPanel 全时间线视图——文件视角版本列表（跨会话/跨 Agent/外部修改，本会话段左缘高亮、Agent 显示名·时刻·工具·+N/-M）+ 右窗格任两版 diff / 单版全文（fileVersions/diff|content 按需取回）+ GC 截断标注 + blob 缺席禁用 + 窄面板上下堆叠"
+   },
+   {
+    "sha": "9ad9295b6a4e0615c80e3a97b1fff3d93f977e1e",
+    "date": "2026-12-08",
+    "subject": "feat(conversation): cr-1664 批2 fileEdits 纯函数层 buildTimeline/timelineSegments/timelineTruncation——文件视角时间线节点（滤 read 锚点 + 本会话标记）、按 inCurrentSession 连续段分组、GC 截断标注（链长上限 / 整链临近保留期）"
+   },
+   {
+    "sha": "c1e7956d8167bb9a2d49f7029474f952bd8591a8",
+    "date": "2026-12-08",
+    "subject": "feat(host): cr-1664 批1 fileVersions/chain|diff|content 宿主读面——VersionStore 同源直读落盘版本链（agentName 经 displayNameOf 解析、相对路径按会话挂载工作区定位、pathKey/hash 十六进制形态闸、limits 随链返回供截断标注）"
    }
   ],
   "1665": [
@@ -10115,6 +10135,11 @@
     "sha": "bb6c6aa1b9968adaab68e1760dfc34207649204b",
     "date": "2026-12-08",
     "subject": "fix(webui): cr-1665/cr-1666 注入卡渲染落位分流 + 纯文本轮外置头像行——"
+   },
+   {
+    "sha": "084efcbd554fb298a248a78643d98de091703f5c",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1665/cr-1666 + 投影同步（cr-commits.json）"
    }
   ],
   "1666": [
@@ -10122,6 +10147,11 @@
     "sha": "bb6c6aa1b9968adaab68e1760dfc34207649204b",
     "date": "2026-12-08",
     "subject": "fix(webui): cr-1665/cr-1666 注入卡渲染落位分流 + 纯文本轮外置头像行——"
+   },
+   {
+    "sha": "084efcbd554fb298a248a78643d98de091703f5c",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1665/cr-1666 + 投影同步（cr-commits.json）"
    }
   ]
  }
