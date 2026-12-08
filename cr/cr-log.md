@@ -1688,4 +1688,7 @@
 - 【cr-1667 2026-12-08 refactor(webui): TurnDisplayItem 精简批 1——chainLabel 派生抽纯函数（Message/chainLabel.ts + 单测，stepWindow/injectSlots 同款先例）并退役 label 文案正则回落；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing，main.css reduce 豁免表清三项；16 处内联事件处理器收口为 5 个函数】
 - 【cr-1668 2026-12-08 refactor(webui): TurnDisplayItem 精简批 2——纯文本轮与链轮模板合一（单骨架两开关：hasChain 出链栏、isSelf 定终稿侧）；终稿 AssistantMessage 块与 turn-chain-row 2→1，头像/名称门控统一 !isSelf】
 - 【cr-1669 2026-12-08 test(messaging-tools): 补预设 Agent 协作守卫单测——send_agent 预设拒绝 + list_agents 过滤 + 普通身份不误伤（cr-880 词形判定此前无回归锁）】
+- 【cr-1670 2026-12-08 run_code 新增 vars 常量入参（大内容经 JSON 层直传，闭包参数注入——消字符串字面量层的转义税与擦除失败）】
+- 【cr-1671 2026-12-08 修复 ac-run-code 壳崩：tool.ts 被写空致 resolveEffectiveTools 缺失；恢复并补 cr-1670 vars 主线程传递】
+- 【cr-1672 2026-12-08 edit 机器取锚：程序化模式下 old_string 由机器从文件现切（消模型重打锚点的失配）】
 

@@ -1,6 +1,6 @@
 {
- "scannedHead": "801fa99b2cd48359c1cedd619a608215a49e3196",
- "generatedAt": "2026-12-08T12:30:48.764Z",
+ "scannedHead": "11045f4c0516f9ca36fd64b2407bb19e551c8900",
+ "generatedAt": "2026-12-08T14:08:11.788Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10217,6 +10217,30 @@
     "sha": "801fa99b2cd48359c1cedd619a608215a49e3196",
     "date": "2026-12-08",
     "subject": "test(messaging-tools): cr-1669 预设 Agent 协作守卫回归锁——send_agent 预设拒绝 + list_agents 过滤 + 普通身份不误伤（cr-880 词形判定此前无回归锁）"
+   },
+   {
+    "sha": "0ba948413694a9c2d03ca1bcee8f85a5b1296963",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1669 + 投影同步（cr-commits.json；含 c209f959 台账提交自引用补挂）"
+   }
+  ],
+  "1670": [
+   {
+    "sha": "11045f4c0516f9ca36fd64b2407bb19e551c8900",
+    "date": "2026-12-08",
+    "subject": "feat(fs-tools): cr-1672 edit anchor 行范围定位——old_string 由工具从磁盘现切，不经模型转录"
+   },
+   {
+    "sha": "3c8c0d307c3ed8ef6e051f4b2f43d485ef0033c7",
+    "date": "2026-12-08",
+    "subject": "feat(run-code): cr-1670 vars 常量入参——大内容经 JSON 层直传、闭包参数注入，消字符串字面量层转义税"
+   }
+  ],
+  "1672": [
+   {
+    "sha": "11045f4c0516f9ca36fd64b2407bb19e551c8900",
+    "date": "2026-12-08",
+    "subject": "feat(fs-tools): cr-1672 edit anchor 行范围定位——old_string 由工具从磁盘现切，不经模型转录"
    }
   ]
  }
