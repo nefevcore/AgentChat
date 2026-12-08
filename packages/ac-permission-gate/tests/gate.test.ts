@@ -775,7 +775,10 @@ describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () 
     const r = await p;
     expect(r.ok).toBe(true);
     expect(probe.executed).toBe(1);
-    expect(ctx.durableInteraction.get(open.id)!.state).toBe('answered'); // 未被关卡
+    // cr-1679：批准已被等待方兑现 → close('consumed')（此前停在 answered——壳
+    // 重启后被 replayAnsweredApprovals 误重放）。中止本身仍不关卡：落定的是
+    // 批准，关卡的是兑现
+    expect(ctx.durableInteraction.get(open.id)).toMatchObject({ state: 'closed', closedReason: 'consumed' });
   });
 
   it('无 signal 的调用照常等待——存量直调路径不变', async () => {
@@ -784,7 +787,7 @@ describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () 
     const r = await runWithReply(ctx, { name: 'probe-nosig', args: {}, conversationId: 'user~probe', runId: 'run-a4' });
     expect(r.ok).toBe(true);
     expect(probe.executed).toBe(1);
-    expect(ctx.durableInteraction.list({ kind: 'approval' })[0]!.state).toBe('answered');
+    expect(ctx.durableInteraction.list({ kind: 'approval' })[0]).toMatchObject({ state: 'closed', closedReason: 'consumed' });
   });
 });
 
@@ -814,6 +817,9 @@ describe('cr-1643 乙：按身份附着', () => {
     expect(r1.ok).toBe(true);
     expect(r2.ok).toBe(true);
     expect(probe.executed).toBe(2); // 各自的调用各执行一次（附着 ≠ 转授：两个等待方都是真实的在途调用）
+    // cr-1679：附着的卡同被兑现 → consumed；关卡不改变另一等待方的结论
+    //（两方在同一 replied 扇出里各自 finish，closed 事件到达时 done 已落定）
+    expect(ctx.durableInteraction.list({ kind: 'approval' })[0]).toMatchObject({ state: 'closed', closedReason: 'consumed' });
   });
 });
 

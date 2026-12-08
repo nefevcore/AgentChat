@@ -175,7 +175,23 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    */
   async function askApproval(call: ToolCall): Promise<{ approved: boolean; scopeRun: boolean; aborted?: boolean }> {
     const key = call.conversationId ?? call.agentId ?? 'gate';
-    if (call.signal?.aborted === true) return { approved: false, scopeRun: false, aborted: true };
+    const decision = await askApprovalOf(key, call);
+    // cr-1679：正常路径批准即兑现——close('consumed')。此前只有回放步的兑现
+    // 分支关卡，等待方直接放行的批准让卡永远停在 answered：壳重启后
+    // replayAnsweredApprovals 把它当「停机期间答复、无人兑现」重放续跑事件
+    //（用户活体：正常审批通过的会话完成后、过一段时间有重启就再触发一次，
+    // 工具二次执行）。I4「一次批准恰被一次执行兑现」在等待方路径同样成立。
+    // 不在 finish 里关：finish 对 aborted / closed / 拒绝同样调用——拒绝由分流
+    // 器关卡，中止不关卡（检查点留存，I2）。附着的多个等待方在同一 replied 扇出
+    // 里各自 finish；随后的 closed 事件到达时 done 已落定，不改变其结论。
+    if (decision.approved === true && decision.aborted !== true) {
+      try { ctx.durableInteraction.close(decision.recordId, 'consumed'); } catch { /* 尽力对账 */ }
+    }
+    return { approved: decision.approved, scopeRun: decision.scopeRun, ...(decision.aborted !== undefined ? { aborted: decision.aborted } : {}) };
+  }
+
+  async function askApprovalOf(key: string, call: ToolCall): Promise<{ approved: boolean; scopeRun: boolean; aborted?: boolean; recordId: string }> {
+    if (call.signal?.aborted === true) return { approved: false, scopeRun: false, aborted: true, recordId: '' };
     // §3.2 按身份附着（I3）：同身份（会话键 + 工具名 + 参数深等）的未关闭卡
     // 在场 → 复用该记录（等待方挂到它的 replied / closed 上），不开新卡。覆盖
     // 两种重发：同 run 内模型重复发问、中断后的新 run 重发（卡片是会话事实）。
@@ -185,7 +201,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       const pArgs: unknown = p?.args;
       return p?.tool === call.name && JSON.stringify(pArgs ?? {}) === identity;
     });
-    if (existing !== undefined) return await waitForDecision(existing, call);
+    if (existing !== undefined) return { recordId: existing.id, ...(await waitForDecision(existing, call)) };
     const record = ctx.durableInteraction.open({
       key,
       kind: 'approval',
@@ -204,7 +220,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
       ...(call.agentId !== undefined ? { owner: call.agentId } : {}),
     });
-    return await waitForDecision(record, call);
+    return { recordId: record.id, ...(await waitForDecision(record, call)) };
   }
 
   /**

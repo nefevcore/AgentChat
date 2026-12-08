@@ -2062,8 +2062,60 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 30_000);
 
+  // cr-1679（用户活体 2026-12-09）：**正常**弹卡 → 批准 → 会话完成后，过一段
+  // 时间（期间有 restart_shell / restart_host）会话又被唤起——不是稳定出现。
+  // 根因：正常路径由等待方直接放行，卡永远停在 answered（close('consumed') 只在
+  // 回放步的兑现分支）；壳重启后 replayAnsweredApprovals 把它当「停机期间答复、
+  // 无人兑现」重放续跑事件 → 工具二次执行。「不稳定」= 每张卡只在它之后的第一次
+  // 壳重启触发一次（之后 consumed），不同会话的存量卡分散在不同重启里。
+  // 锁：正常批准的卡即 consumed；换代 boot 后 replayAnsweredInteractions = 0、
+  // 模型零唤醒、工具体不二次执行。
+  it('cr-1679：正常弹卡批准 → 会话完成 → 壳重启：不重放续跑（卡即 consumed、模型零唤醒、工具不二次执行）', async () => {
+    seedAgent('alpha', { model: 'mock-gated-1' });
+    const key = 'conv-normal-approval';
+    {
+      const a = await bootGatedMulti('alpha', [{ id: 'n1', name: 'pwsh', args: { cmd: 'dir' } }]);
+      const delivered = a.conv.receiveEnvelope(msg(key, 'n0', '列目录'), { fresh: true });
+      for (let i = 0; i < 200 && a.di.listOpen({ kind: 'approval' }).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.di.listOpen({ kind: 'approval' })).toHaveLength(1);
+      a.di.reply(a.di.listOpen({ kind: 'approval' })[0]!.id, { approved: true, scope: 'call' });
+      await Promise.race([delivered, new Promise((r) => setTimeout(() => r('TIMEOUT'), 8000))]);
+      for (let i = 0; i < 200 && a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(a.executed.pwsh).toHaveLength(1); // 正常路径：批准 → 等待方放行 → 执行恰一次
+      expect(a.conv.isBusy()).toBe(false); // 会话完成
+      // 卡即 consumed（修前停在 answered）
+      expect(a.di.list({ kind: 'approval' })[0]).toMatchObject({ state: 'closed', closedReason: 'consumed' });
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
+      expect(rows.filter((r) => r.type === 'run-end')).toHaveLength(1);
+      expect(rows.find((r) => r.type === 'run-end')!.finish).toBe('completed');
+      await dispose(a.fibers);
+    }
+    // 换代（restart_shell / restart_host 后 boot 恢复面）
+    const chatMessages: Array<Array<{ role: string; content: string }>> = [];
+    const b = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
+    try {
+      const gateFiber = b.ctx.plugin(gateRow as never, undefined as never);
+      await gateFiber;
+      b.fibers.push(gateFiber);
+      let executed = 0;
+      b.ctx.tools.register({ name: 'pwsh', needPermission: true, execute: () => { executed += 1; return { ok: true }; } });
+      await b.conv.recoverPendingInbox();
+      expect(await b.conv.replayAnsweredInteractions()).toBe(0); // ★ 修前：1（误重放）
+      await new Promise((r) => setTimeout(r, 300));
+      expect(chatMessages).toHaveLength(0); // 模型零唤醒
+      expect(executed).toBe(0); // 工具不二次执行
+      expect(b.conv.isBusy()).toBe(false);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
+      expect(rows.filter((r) => r.type === 'run-end')).toHaveLength(1); // 无新 run
+      expect(rows.some((r) => r.source === 'event' && r.origin === 'interaction')).toBe(false); // 无续跑事件行
+    } finally {
+      await dispose(b.fibers);
+    }
+  }, 30_000);
+
   // cr-1643 乙 D（§3.7）：等审批处 restart_shell——审批停点没有自然收束（等人不归
   // run），此前 restart 永不兑现。改中断语义：卡片留存为检查点，批准后新壳续跑。
+
   it('cr-1643 乙 D：等审批处 requestRestart → 停点 run 被中断（run interrupted、卡 pending 留存）、restart-ready 兑现', async () => {
     seedAgent('alpha', { model: 'mock-gated-1' });
     const key = 'conv-restart';
