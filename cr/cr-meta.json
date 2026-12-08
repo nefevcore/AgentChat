@@ -1907,6 +1907,16 @@
     "#gc"
    ],
    "refs": []
+  },
+  "1656": {
+   "status": "drop",
+   "scopes": [
+    "#run-code",
+    "#sdk"
+   ],
+   "refs": [
+    1654
+   ]
   }
  }
 }
