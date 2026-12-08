@@ -1685,4 +1685,6 @@
 - 【cr-1664 2026-12-08 文件编辑面板改文件视角：展示文件自身跨会话/跨 Agent 的版本变迁（宿主 fileVersions/chain + diff RPC、前端全时间线视图、本会话段高亮、截断标注）——读面给人类读，现有会话视角重放层保留】
 - 【cr-1665 2026-12-08 fix(webui): 收束后注入卡渲染序——链尾挂靠的注入卡（afterStep=步数：归档总结行/收束后记忆写入/silent 便签）此前随步循环渲染在链体内、排在终稿气泡之前且随链栏折叠隐藏（渲染序≠落盘序：归档总结卡夹在 session_digest 卡与「归档总结已提交」之间）；改渲染在终稿气泡之后、不受折叠门控】
 - 【cr-1666 2026-12-08 fix(webui): 纯文本轮改外置头像行——轮头注入卡（系统状态/日期锚/技能）此前挂在 turn-item 根下、在气泡外置头像行上方贴左，丢失 42px 左间隔；纯文本分支改与链分支同构的 turn-chain-row（头像列 + 内容列），轮头卡/气泡/收束标注进内容列，AssistantMessage 不再内画头像】
+- 【cr-1667 2026-12-08 refactor(webui): TurnDisplayItem 精简批 1——chainLabel 派生抽纯函数（Message/chainLabel.ts + 单测，stepWindow/injectSlots 同款先例）并退役 label 文案正则回落；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing，main.css reduce 豁免表清三项；16 处内联事件处理器收口为 5 个函数】
+- 【cr-1668 2026-12-08 refactor(webui): TurnDisplayItem 精简批 2——纯文本轮与链轮模板合一（单骨架两开关：hasChain 出链栏、isSelf 定终稿侧）；终稿 AssistantMessage 块与 turn-chain-row 2→1，头像/名称门控统一 !isSelf】
 

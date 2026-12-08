@@ -1,6 +1,6 @@
 {
- "scannedHead": "03228c4116e8f0a02308c6219ef3e9d713f9c88c",
- "generatedAt": "2026-12-08T11:24:42.165Z",
+ "scannedHead": "e4e41f195061dfd76f59a2a28a3f2c68751d2ce4",
+ "generatedAt": "2026-12-08T12:15:06.285Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10128,6 +10128,11 @@
     "sha": "c1e7956d8167bb9a2d49f7029474f952bd8591a8",
     "date": "2026-12-08",
     "subject": "feat(host): cr-1664 批1 fileVersions/chain|diff|content 宿主读面——VersionStore 同源直读落盘版本链（agentName 经 displayNameOf 解析、相对路径按会话挂载工作区定位、pathKey/hash 十六进制形态闸、limits 随链返回供截断标注）"
+   },
+   {
+    "sha": "a8e543a237870b508462de3efe87530195dcd1e0",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1664 收口 done——台账（cr-meta）+ 实施记录（logs：三批提交、偏差裁决、运行时验证）+ 投影同步（cr-commits.json）"
    }
   ],
   "1665": [
@@ -10152,6 +10157,20 @@
     "sha": "084efcbd554fb298a248a78643d98de091703f5c",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账 cr-1665/cr-1666 + 投影同步（cr-commits.json）"
+   }
+  ],
+  "1667": [
+   {
+    "sha": "e4e41f195061dfd76f59a2a28a3f2c68751d2ce4",
+    "date": "2026-12-08",
+    "subject": "refactor(webui): cr-1667/cr-1668 TurnDisplayItem 精简——chainLabel 派生抽纯函数 Message/chainLabel.ts + 单测（退役 label 文案正则回落）；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing、main.css reduce 豁免表清三项；16 处内联处理器收口；纯文本轮与链轮模板合一（单骨架两开关，showFinalBubble 显式门控）；663→544 行"
+   }
+  ],
+  "1668": [
+   {
+    "sha": "e4e41f195061dfd76f59a2a28a3f2c68751d2ce4",
+    "date": "2026-12-08",
+    "subject": "refactor(webui): cr-1667/cr-1668 TurnDisplayItem 精简——chainLabel 派生抽纯函数 Message/chainLabel.ts + 单测（退役 label 文案正则回落）；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing、main.css reduce 豁免表清三项；16 处内联处理器收口；纯文本轮与链轮模板合一（单骨架两开关，showFinalBubble 显式门控）；663→544 行"
    }
   ]
  }
