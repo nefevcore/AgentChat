@@ -1,6 +1,6 @@
 {
- "scannedHead": "e4e41f195061dfd76f59a2a28a3f2c68751d2ce4",
- "generatedAt": "2026-12-08T12:15:06.285Z",
+ "scannedHead": "d2e3c33f6a1a48020c49b46878fa63098b09e197",
+ "generatedAt": "2026-12-08T12:20:31.123Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9623,6 +9623,13 @@
     "subject": "chore(cr): cr-commits 投影同步（cr-1626 / cr-1627）"
    }
   ],
+  "1628": [
+   {
+    "sha": "d2e3c33f6a1a48020c49b46878fa63098b09e197",
+    "date": "2026-12-08",
+    "subject": "test(llm-pool): cr-1628 测试禁触网（LLM 面）——pool.test「hidden 切换」用例补 fetch 桩"
+   }
+  ],
   "1629": [
    {
     "sha": "09024a76490a8dcad9bf5aee75888f3561df676e",
@@ -10164,6 +10171,11 @@
     "sha": "e4e41f195061dfd76f59a2a28a3f2c68751d2ce4",
     "date": "2026-12-08",
     "subject": "refactor(webui): cr-1667/cr-1668 TurnDisplayItem 精简——chainLabel 派生抽纯函数 Message/chainLabel.ts + 单测（退役 label 文案正则回落）；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing、main.css reduce 豁免表清三项；16 处内联处理器收口；纯文本轮与链轮模板合一（单骨架两开关，showFinalBubble 显式门控）；663→544 行"
+   },
+   {
+    "sha": "59e56b773795bb7838d235daf88d7733bfd08c60",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1667/cr-1668 + 实施记录（logs：精简批 1 chainLabel 纯函数化/忙环归一、批 2 模板合一）+ 投影同步（cr-commits.json）"
    }
   ],
   "1668": [
@@ -10171,6 +10183,11 @@
     "sha": "e4e41f195061dfd76f59a2a28a3f2c68751d2ce4",
     "date": "2026-12-08",
     "subject": "refactor(webui): cr-1667/cr-1668 TurnDisplayItem 精简——chainLabel 派生抽纯函数 Message/chainLabel.ts + 单测（退役 label 文案正则回落）；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing、main.css reduce 豁免表清三项；16 处内联处理器收口；纯文本轮与链轮模板合一（单骨架两开关，showFinalBubble 显式门控）；663→544 行"
+   },
+   {
+    "sha": "59e56b773795bb7838d235daf88d7733bfd08c60",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1667/cr-1668 + 实施记录（logs：精简批 1 chainLabel 纯函数化/忙环归一、批 2 模板合一）+ 投影同步（cr-commits.json）"
    }
   ]
  }
