@@ -1,6 +1,6 @@
 {
- "scannedHead": "4ce0d5faa3912fe24d30df8677305b6b25be7f78",
- "generatedAt": "2026-12-07T23:46:48.327Z",
+ "scannedHead": "99ca065298300d6e1bf359734d8e416493eff900",
+ "generatedAt": "2026-12-08T02:44:01.086Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9901,6 +9901,11 @@
     "sha": "3f223f2ccdbbbe4c55408fc5a345cddba90283f5",
     "date": "2026-12-08",
     "subject": "fix(session): cr-1648 env-pulse 系统状态注入折叠——同 kind 换代事件（host-boot/shell-start）≥2 条归并为一行（首–末时刻 ×N + 末代载荷，跨天带 MM-DD），折叠行落首现位置、其余行次序不动；单条不成组文案分毫不变；非换代类逐条保留。渲染拆时刻戳+人读句（stampOf/describeSystemEvent），日志写侧/水位零改动。+6 单测 +1 env-pulse 集成"
+   },
+   {
+    "sha": "503f480016967bf5ffd5b66c0604bbabe7391a35",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1648 / cr-1649（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
   "1649": [
@@ -9908,6 +9913,18 @@
     "sha": "4ce0d5faa3912fe24d30df8677305b6b25be7f78",
     "date": "2026-12-08",
     "subject": "feat(host): cr-1649 shell-start 事件载荷带壳 pid——supervise adopted 事件 + onAdopted 回调透传 pid（既有单参订阅方零改动），orchestrator recordShellStart(pid) 写 { pid }（child.pid 缺席 -1 哨兵不落）；[系统状态] 注入行带「新代/当前代 pid」，Agent 不必再调工具探进程确认。首拉/respawn 两路径 pid 逐一对应断言"
+   },
+   {
+    "sha": "503f480016967bf5ffd5b66c0604bbabe7391a35",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1648 / cr-1649（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1651": [
+   {
+    "sha": "99ca065298300d6e1bf359734d8e416493eff900",
+    "date": "2026-12-08",
+    "subject": "fix(run-code): cr-1651 归一化误伤根治——lexicalRegionEnd 正则识别失步把合法程序改坏（近 15 天全模型 84 次）：正则字面量改手写扫描 regexLiteralEnd + 除法消歧 isRegexStartPosition；worker 护栏（归一后擦除失败而原文可过即回退原文）；键名尾随引号归一；擦除/V8 编译/运行时错误附「程序第 N 行第 M 列」（vm.compileFunction）；hintSyntaxRecovery 按错误消息给定向提示（Windows 路径转义 / 串内引号）；guidance 补子调用失败取值链。全账本复算 B 类 84→0；+18 测试（含 2000 条真实合法程序语料零破坏 + 真实 worker 集成）"
    }
   ]
  }
