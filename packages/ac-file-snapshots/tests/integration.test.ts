@@ -432,6 +432,60 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
   });
 });
 
+describe('cr-1677 —— shell 复哈希归因判据 + 连续编辑提示', () => {
+  it('P0：别的流已写入并落链 → 本流 pwsh 只读后复哈希：不落 pwsh 条目、票据刷新到新版本', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'shared.ts');
+    fs.writeFileSync(target, 'v1\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    const svc = ctx.fileVersions as FileVersionsService;
+    // neko read（票据 = v1）
+    await exec(ctx, { name: 'read', args: { file_path: 'shared.ts' }, agentId: 'neko', conversationId: 'c~neko' });
+    // news 改成 v2（落链归因 news）
+    await exec(ctx, { name: 'edit', args: { file_path: 'shared.ts', old_string: 'v1', new_string: 'v2' }, agentId: 'news', conversationId: 'c~news' });
+    // neko 用 pwsh 读了文件（未改）→ 复哈希
+    expect(svc.noteShellFinished({ agentId: 'neko', conversationId: 'c~neko' }, 'pwsh')).toBe(1);
+    const chain = svc.chainOf(target);
+    expect(chain.some((e) => e.tool === 'pwsh')).toBe(false); // 修复前：误记一条 neko/pwsh
+    expect(chain.filter((e) => e.tool === 'edit').map((e) => e.agent)).toEqual(['news']);
+    // 票据已刷新到 v2：neko 直接 edit 放行（修复前：strict 下被「陈旧」拒）
+    const r = await exec(ctx, { name: 'edit', args: { file_path: 'shared.ts', old_string: 'v2', new_string: 'v3' }, agentId: 'neko', conversationId: 'c~neko' });
+    expect(r.ok).toBe(true);
+  });
+
+  it('P0：本流 pwsh 真改了（链上无归因）→ 落归因本流 shell 的条目，票据不更新', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'own.ts');
+    fs.writeFileSync(target, 'a\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    const svc = ctx.fileVersions as FileVersionsService;
+    await exec(ctx, { name: 'read', args: { file_path: 'own.ts' }, agentId: 'me', conversationId: 'c~me' });
+    fs.writeFileSync(target, 'a\nvia-shell\n', 'utf-8'); // 本流 pwsh 直改
+    expect(svc.noteShellFinished({ agentId: 'me', conversationId: 'c~me' }, 'pwsh')).toBe(1);
+    const chain = svc.chainOf(target);
+    expect(chain.some((e) => e.tool === 'pwsh' && e.agent === 'me')).toBe(true);
+    // strict：票据仍是 a → edit 被拒（模型视图陈旧）
+    const r = await exec(ctx, { name: 'edit', args: { file_path: 'own.ts', old_string: 'a', new_string: 'A' }, agentId: 'me', conversationId: 'c~me' });
+    expect(r.ok).toBe(false);
+  });
+
+  it('P1：同文件 60 秒内连续 ≥5 次 edit → 第 5 次起返回合并提示', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'burst.md');
+    fs.writeFileSync(target, 'l0\nl1\nl2\nl3\nl4\nl5\nl6\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    await exec(ctx, { name: 'read', args: { file_path: 'burst.md' }, agentId: 'w', conversationId: 'c~w' });
+    const results = [];
+    for (let i = 0; i < 5; i++) {
+      results.push(await exec(ctx, { name: 'edit', args: { file_path: 'burst.md', old_string: `l${i}`, new_string: `L${i}` }, agentId: 'w', conversationId: 'c~w' }));
+    }
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results[3]!.output.note).toBeUndefined(); // 第 4 次：未达阈值
+    expect(results[4]!.output.note).toContain('连续编辑 5 次'); // 第 5 次：提示
+    expect(results[4]!.output.note).toContain('write 整段');
+  });
+});
+
 // cr-1208：会话删除级联已归位宿主删除 RPC（ac-host-rows singles/delete、
 // group/delete、group/leave 同数据根直调 SnapshotStore.dropConversation）——
 // 壳内事件订阅（cr-376）是跨进程不可达的死接线，已删除。级联验收随宿主行

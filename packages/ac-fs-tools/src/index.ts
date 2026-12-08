@@ -136,7 +136,7 @@ type VersionsFace = {
     content: string | null,
     added: number | null,
     removed: number | null,
-  ): void;
+  ): string | undefined; // 返回 = 连续编辑提示（cr-1677），undefined = 无
 };
 
   /**
@@ -643,6 +643,7 @@ type VersionsFace = {
         call.onProgress?.(`正在编辑: ${filePath}（1 处文本匹配）...\n`);
         const versions = versionsOf();
         let versionPrev: string | null = null;
+        let burstNote: string | undefined;
         // cr-1672 anchor 切行：在突变队列外读盘切行，lost-update 窗口由队列内的
         // 版本票据校验兜底（beforeWrite 比对「当前磁盘 == read 时哈希」——切行后文件
         // 若变即拒；anchor 形态无票据也拒，行号定位的可靠性全靠这张票据）。
@@ -670,7 +671,7 @@ type VersionsFace = {
           afterWrite: versions
             ? (written, prevRaw) => {
                 const stat = countLineChanges(prevRaw, written);
-                versions.afterWrite(call, file, 'edit', versionPrev, written, stat.added, stat.removed);
+                burstNote = versions.afterWrite(call, file, 'edit', versionPrev, written, stat.added, stat.removed);
               }
             : undefined,
         });
@@ -679,19 +680,19 @@ type VersionsFace = {
         call.onProgress?.(
           `编辑完成，1 处替换` + (fuzzyMatches > 0 ? `（含 ${fuzzyMatches} 处模糊匹配）` : '') + '\n',
         );
+        const notes = [
+          fuzzyMatches > 0
+            ? '⚠️ 本次编辑含归一化模糊匹配（old_string 非原文精确复制）：编辑落点可能偏离预期，请核对下方 readback 与预期位置是否一致；连续编辑同一文件时 old_string 必须重新 read 获取。'
+            : '',
+          burstNote ?? '',
+        ].filter(Boolean);
         return {
           ok: true,
           output: {
             path: filePath,
             file: path.basename(file),
             fuzzy_matches: fuzzyMatches,
-            ...(fuzzyMatches > 0
-              ? {
-                  note:
-                    '⚠️ 本次编辑含归一化模糊匹配（old_string 非原文精确复制）：编辑落点可能偏离预期，' +
-                    '请核对下方 readback 与预期位置是否一致；连续编辑同一文件时 old_string 必须重新 read 获取。',
-                }
-              : {}),
+            ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
             first_changed_line: firstChangedLine,
             diff_added: diffAdded,
             diff_removed: diffRemoved,

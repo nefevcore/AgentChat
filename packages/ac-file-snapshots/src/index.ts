@@ -315,9 +315,10 @@ export class FileVersionsService extends Service {
     content: string | null,
     added: number | null,
     removed: number | null,
-  ): void {
+  ): string | undefined {
     const next = content !== null ? hashOfText(content) : hashFile(absPath);
-    if (next === null) return;
+    if (next === null) return undefined;
+
     const pathKey = versionPathKey(absPath);
     this.store.append(pathKey, content, {
       agent: call.agentId ?? null,
@@ -336,30 +337,70 @@ export class FileVersionsService extends Service {
         next,
       );
     }
+    return this.burstHint(pathKey, call);
   }
+
+  /**
+   * 连续编辑风暴提示（cr-1677）：同文件 60 秒内本流已落 ≥5 条 edit 类条目 →
+   * 提示合并。群聊复盘（cr-1677 现场）：news 对一 30 KB 稿件 6 分钟 40 次
+   * +1/−1 串行 edit——每轮模型往返带整段 readback，token 成本远超改动量。
+   * 只提示不强制（可观测优先；同一步并行的多个 edit 是合法用法，不在此列
+   * ——并行落链时刻几乎相同，但 count 同样上升，故阈值取 5 而非 2）。
+   */
+  private burstHint(pathKey: string, call: VersionCall): string | undefined {
+    if (call.agentId === undefined) return undefined;
+    const chain = this.store.readChain(pathKey);
+    const cutoff = Date.now() - 60_000;
+    let n = 0;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const e = chain[i];
+      if (e.ts < cutoff) break;
+      if (e.agent === call.agentId && e.conv === (call.conversationId ?? null) && e.tool !== null && e.tool.startsWith('edit')) n++;
+    }
+    return n >= 5
+      ? `该文件 60 秒内已被你连续编辑 ${n} 次——逐句打磨请改为一次 write 整段（或合并多处为同一步并行 edit），每次 edit 都是一轮完整往返。`
+      : undefined;
+  }
+
 
   /** pathKey → absPath 反查（shell 结束后 read-set 复哈希要把键还原成路径） */
   private readonly pathOfKey = new Map<string, string>();
 
-  /** 单文件外部变更记账（哈希变化 → 落一条归因本流 shell 的条目；票据不更新） */
+  /**
+   * 单文件 shell 结束复哈希（cr-1677 归因判据）：
+   *   · 链上已有 current 哈希的工具归因 → 变化不是本命令改的（本流只是
+   *     pwsh 读了文件，别的流改了它）→ **不落条目**（此前误记为「本流经
+   *     pwsh 修改」——cr-1664 读面的毒数据），票据刷新到 current（模型经
+   *     shell 看到的就是新内容，下次写不该被「陈旧」拒）；
+   *   · 链上查无归因 → 本命令直改（sed/Set-Content 等）→ 落归因本流 shell
+   *     的条目，票据**不更新**（模型视图确实陈旧）。
+   * 返回 true = 有变化（调用方计数附感知提示）。
+   */
   private noteChangedByShell(
     call: VersionCall,
+    writer: { key: string; agent: string | null; conv: string | null },
     absPath: string,
     pathKey: string,
     expected: string,
     tool: string,
-  ): void {
+  ): boolean {
     const current = hashFile(absPath);
-    if (current === null || current === expected) return;
+    if (current === null || current === expected) return false;
+    if (this.store.writerOf(pathKey, current) !== null) {
+      // 别人的写入已在链上——本流只是观察到了，票据刷新
+      this.detector.noteWritten(writer, pathKey, current);
+      return true;
+    }
     this.store.append(pathKey, this.store.readCurrent(absPath), {
-      agent: call.agentId ?? null,
-      conv: call.conversationId ?? null,
+      agent: writer.agent,
+      conv: writer.conv,
       tool,
       prev: expected,
       next: current,
       added: null,
       removed: null,
     });
+    return true;
   }
 
   /**
@@ -378,10 +419,7 @@ export class FileVersionsService extends Service {
     for (const [pathKey, expected] of this.detector.ticketsOf(writer)) {
       const absPath = this.pathOfKey.get(pathKey);
       if (absPath === undefined) continue;
-      const before = hashFile(absPath);
-      if (before === null || before === expected) continue;
-      this.noteChangedByShell(call, absPath, pathKey, expected, tool);
-      changed += 1;
+      if (this.noteChangedByShell(call, writer, absPath, pathKey, expected, tool)) changed += 1;
     }
     return changed;
   }
