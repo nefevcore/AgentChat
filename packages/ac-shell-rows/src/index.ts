@@ -91,6 +91,7 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   'agent-loop': agentLoopRow as unknown as Plugin,
   // 工具面
   'fs-tools': fsToolsRow as unknown as Plugin,
+  'file-snapshots': fileSnapshotsRow as unknown as Plugin, // cr-1653 骨架行转正（原 fs-tools 伴生）
   'fs-search': fsSearchRow as unknown as Plugin,
   'str-replace-editor': sreRow as unknown as Plugin,
   'run-code': runCodeRow as unknown as Plugin,
@@ -136,15 +137,10 @@ export const ON_DEMAND_ROWS: Record<string, () => Promise<Plugin>> = {
   'sap-adt': () => import('ac-sap-adt') as unknown as Promise<Plugin>,
 };
 
-export const COMPANION_ROWS: Record<string, { plugin: Plugin; optionsKey: string }> = {
-  'fs-tools': { plugin: fileSnapshotsRow as unknown as Plugin, optionsKey: 'file-snapshots' },
-};
-
-/** 伴生行包根（cr-1022 批3 指纹足迹面——伴生 = 装配代码真值〔cr-1025
- * 裁决〕，非 package.json 依赖，闭包walk 不可达；与 COMPANION_ROWS 同源维护） */
-export const COMPANION_ROW_ROOTS: Record<string, string> = {
-  'fs-tools': 'packages/ac-file-snapshots',
-};
+// COMPANION_ROWS / COMPANION_ROW_ROOTS 已退役（cr-1653）：唯一例外
+// fs-tools × file-snapshots 转正为骨架行（shell.yml file-snapshots），
+// 「一行 = 一包 = 一插件」恢复（menu-assembly §六-8 收口）。伴生机制无
+// 其余用例，不保留空表——再有伴生需求时按骨架行或能力行归位，不重开例外。
 
 /**
  * 数据根行 options 工厂：行 id → config（构造参数注入——root 显式传，

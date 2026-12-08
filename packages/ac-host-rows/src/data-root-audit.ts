@@ -26,6 +26,7 @@ const KNOWN_DIRS = new Set([
   'usage', // 派生流水（半可重建）
   'files', // 第一层附件：工作产物（必须备份）
   'file-snapshots', // 第一层附件（必须备份）
+  'file-versions', // 第一层附件（必须备份；cr-1653 版本链 blob + 日志——可重建性同快照）
   'sap-adt', // 第一层附件（必须备份）
   'outbox', // durable 队列（勿清！在途 run）
   'profile', // 装配文档（生成物 + 用户编辑件）

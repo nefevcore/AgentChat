@@ -12,7 +12,9 @@
     "test": "node ../../scripts/run-tests.mjs ."
   },
   "dependencies": {
-    "@agentchat/cordis": "workspace:*"
+    "@agentchat/cordis": "workspace:*",
+    "ac-edit-core": "workspace:*",
+    "ac-plugin-core": "workspace:*"
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",

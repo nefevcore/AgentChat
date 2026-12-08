@@ -15,7 +15,6 @@ import {
 } from '../boot.ts';
 import { subjectFingerprint } from 'ac-fingerprint-core';
 import { readAgentConfig, writeAgentConfig, writeAgentProfileAt, writeAgentPatchV3At } from 'ac-agents-core';
-import { COMPANION_ROW_ROOTS } from 'ac-shell-rows';
 
 const ROOT = path.join('sandbox', 'test-shell-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../catalog/row-catalog.json', import.meta.url));
@@ -51,8 +50,6 @@ describe('M6.2 主体指纹自报（R-7 两形态同源）', () => {
         .filter((row) => row.path !== undefined)
         .flatMap((row) => {
           const roots = [...workspaceClosureRoots(path.resolve(row.path!))];
-          const companion = COMPANION_ROW_ROOTS[row.id] as string | undefined;
-          if (companion !== undefined) roots.push(...workspaceClosureRoots(path.resolve(companion)));
           return roots.map((root, i) => ({ id: i === 0 ? row.id : row.id + '/' + path.basename(root), root }));
         }),
     });

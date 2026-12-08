@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
 import { WorkspaceShim, AgentsShim } from '../src/shims.ts';
-import { writeAgentConfig, writeAgentPatchV3At, writePluginConfigAt } from 'ac-agents-core';
+import { writeAgentConfig, writeAgentPatchV3At, writePluginConfigAt, addShare, removeShare } from 'ac-agents-core';
 
 // cr-755：影子形态 config 物化在 children 嵌套域——get 顶层缺席须回落
 // （否则 tags 丢失 → run_code SDK 投影空）。
@@ -39,6 +39,23 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.sandboxWorkdir('neko')).toBe(path.join(ROOT, 'files', 'neko'));
     expect(fs.existsSync(path.join(ROOT, 'files', 'neko'))).toBe(true);
     expect(shim.sandboxAllowedPaths('neko', 'conv-a')).toEqual([WS_DIR]);
+  });
+
+  it('cr-1654 共享授予并入允许根：A 共享 → B 的 sandboxAllowedPaths 含该根；撤销即时生效；A 自己不并', () => {
+    fs.mkdirSync(path.join(ROOT), { recursive: true });
+    const shared = path.join(ROOT, 'agents', 'alpha', 'space');
+    fs.mkdirSync(shared, { recursive: true });
+    addShare(ROOT, 'alpha', shared, ['beta']);
+    const shim = new WorkspaceShim(new Context(), ROOT);
+    // B（成员）：未挂载会话 → 允许根 = 共享根（settings 无）
+    expect(shim.sandboxAllowedPaths('beta', undefined)).toEqual([shared]);
+    // A（所有者）：自己的共享不并根（本就在自己空间内）
+    expect(shim.sandboxAllowedPaths('alpha', undefined)).toEqual([]);
+    // 无身份：不并
+    expect(shim.sandboxAllowedPaths(undefined, undefined)).toEqual([]);
+    // 撤销即时生效（每 call 现算，无缓存）
+    removeShare(ROOT, 'alpha', shared, undefined);
+    expect(shim.sandboxAllowedPaths('beta', undefined)).toEqual([]);
   });
 
   it('cr-627 宿主 owning 写者真实形态：workspaces.json 顶层数组（非包装对象）', () => {

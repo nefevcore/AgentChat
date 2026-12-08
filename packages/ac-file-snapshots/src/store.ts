@@ -213,9 +213,29 @@ export class SnapshotStore {
   }
 
   /**
+   * 读文件当前磁盘内容（cr-1653 下沉：前端「磁盘终版 + 逆向回推初版」
+   * 重建的数据源 + 版本拒绝引导的兜底读——此前壳内服务与宿主 face-ops
+   * 各持一份同构复制）。准入与本库同款：普通文件、≤ maxBytes、文本嗅探。
+   * 不存在/不可读/超限/二进制 = null。
+   */
+  readCurrent(absPath: string): string | null {
+    try {
+      const resolved = path.resolve(absPath);
+      const st = fs.statSync(resolved);
+      if (!st.isFile()) return null;
+      if (this.max > 0 && st.size > this.max) return null;
+      const text = fs.readFileSync(resolved, 'utf-8');
+      return looksLikeText(text) ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * 删除会话全部快照（会话删除级联用；返回清理目录数——目录不存在 = 0，
    * 不虚报：调用方据 >0 打日志，虚报会刷噪音）。
    */
+
   dropConversation(conversationId: string): number {
     if (!conversationId) return 0;
     const dir = path.join(this.root, encodeKey(conversationId));

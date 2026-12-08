@@ -25,6 +25,18 @@ import type { ReplaceEdit } from './types.ts';
 /** 一次编辑批次：old_string 文本匹配编辑列表（单文件） */
 export interface EditBatch {
   textEdits: ReplaceEdit[];
+  /**
+   * 写前钩子（cr-1653 版本保护挂点）：在突变队列内、读完磁盘内容之后、
+   * 匹配之前调用——版本校验须先于 old_string 匹配（外部改了但 old_string
+   * 恰好仍匹配 = 静默成功，正是要堵的洞）。抛错 = 拒绝编辑、文件原状。
+   * 传入磁盘原始内容（BOM/行尾未处理），返回值透传给 afterWrite。
+   */
+  beforeWrite?: (rawContent: string) => unknown;
+  /**
+   * 写后钩子（cr-1653）：写盘成功后、队列内调用。prevRaw = 写前磁盘原文，
+   * written = 实际写入的最终文本，ctx = beforeWrite 的返回值。
+   */
+  afterWrite?: (written: string, prevRaw: string, ctx: unknown) => void;
 }
 
 export interface EditBatchResult {
@@ -67,6 +79,8 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     }
     const buffer = await fs.readFile(filePath);
     const rawContent = buffer.toString('utf-8'); // 保留原始（含 BOM/行尾），混合换行按行恢复用
+    // cr-1653：版本校验先于匹配（见 EditBatch.beforeWrite）——抛错即拒
+    const hookCtx = batch.beforeWrite?.(rawContent);
     const content = stripBom(rawContent);
     // 存量 CR 双写损伤修复（\r{2,}\n → \r\n）：既往事故的行尾损伤会让后续
     // 所有标准 CRLF old_string 失配——读入即修，一次损伤不再放大成连环失败
@@ -120,6 +134,7 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     // 写回终检：任何路径产出的 CR 双写形态在此归一（防御性保险，零成本）
     const { fixed: safeContent } = repairDuplicatedCr(finalContent);
     await fs.writeFile(filePath, safeContent, 'utf-8');
+    batch.afterWrite?.(safeContent, rawContent, hookCtx);
 
     // 6. readback 回显（P2）：编辑落点核验用，行号格式与 read 工具一致
     const readback =

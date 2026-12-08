@@ -87,6 +87,10 @@ export const PERSISTENCE_TREES: readonly string[] = [
   // 4cd1a90d：glob **/*run*code* 返回 48 条中约 40 条是快照路径——检索面
   // 纯噪音且量随会话数无界增长，收录标准与本表其余条目一致）
   'file-snapshots',
+  // 文件版本链（cr-1653：ac-file-snapshots 版本面 owning 数据目录——
+  // 全文 blob 按内容寻址 + 版本日志；Agent 经 fs 直写 = 伪造归因/篡改
+  // 票据比对基准，读写双禁）
+  'file-versions',
   // 旧数据根防御（cr-1081 已物理删除本地目录——远程/旧部署可能仍存在）
   'usage',
   'backups',
@@ -122,6 +126,9 @@ export const DEFAULT_READ_DENY: readonly string[] = [
 export const AUTHZ_FILE_PATTERNS: readonly string[] = [
   '**/permission-gate.json',
   '**/auth.json',
+  // 共享授予登记（cr-1654）：自写 = 把任意路径「授予」自己或他人——与授权
+  // 工件同等待遇，唯一写口 = share/unshare 工具（内部过四边界校验）
+  '**/shares.json',
 ];
 
 /**

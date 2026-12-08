@@ -30,7 +30,7 @@ import { validateTimerEntries } from 'ac-timer-core'; // cr-886 下沉单源（c
 import { createPoolCredentials, maskSecrets } from './config-face.ts';
 import type { ShellAdminPort } from './face-shell.ts';
 import { readCatalogSnapshot } from './face-shell.ts';
-import { SnapshotStore, SNAPSHOT_MAX_BYTES, looksLikeText } from 'ac-file-snapshots/src/store.ts';
+import { SnapshotStore, SNAPSHOT_MAX_BYTES } from 'ac-file-snapshots/src/store.ts';
 import { runNativePickFolder } from 'ac-workspace/src/native-dialog.ts';
 import { runNativeOpen } from 'ac-workspace/src/native-open.ts';
 import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac-workspace/src/open-targets.ts';
@@ -309,7 +309,8 @@ function registerSkills(web: WebFace, deps: FaceOpsDeps): void {
 function registerSnapshots(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   const store = new SnapshotStore({ root: path.join(deps.dataRoot, 'file-snapshots') });
   // 磁盘终版读取（无快照存量文件的重建数据源）：准入闸与 owning 行同源——
-  // 上限取 settings.fileSnapshots.maxBytes（缺省 SNAPSHOT_MAX_BYTES）+ 文本嗅探
+  // 上限取 settings.fileSnapshots.maxBytes（缺省 SNAPSHOT_MAX_BYTES）。
+  // cr-1653：实现下沉纯库 SnapshotStore.readCurrent（此前此处与壳内服务各一份）
   const limitOf = (): number => {
     const config = ctx.get('config') as { get<T>(key: string): T | undefined } | undefined;
     const layer = config?.get<Record<string, unknown>>('settings.fileSnapshots');
@@ -317,17 +318,8 @@ function registerSnapshots(web: WebFace, ctx: Context, deps: FaceOpsDeps): void 
     return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : SNAPSHOT_MAX_BYTES;
   };
   const readCurrent = (absPath: string): string | null => {
-    try {
-      const resolved = path.resolve(absPath);
-      const st = fs.statSync(resolved);
-      if (!st.isFile()) return null;
-      const limit = limitOf();
-      if (limit > 0 && st.size > limit) return null;
-      const text = fs.readFileSync(resolved, 'utf-8');
-      return looksLikeText(text) ? text : null;
-    } catch {
-      return null;
-    }
+    store.maxBytes = limitOf();
+    return store.readCurrent(absPath);
   };
   web.registerRpc('fileSnapshots/list', (params) => ({
     snapshots: store.list(reqStr(obj(params), 'conversationId')),

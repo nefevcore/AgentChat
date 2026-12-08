@@ -136,7 +136,7 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     denyOf({ agentId: 'x' });
     expect(fired).toBe(1);
     const d = denyOf({});
-    expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', 'D:/only']); // 系统部分缺失（best-effort）；恒禁保底（cr-1217）
+    expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json', 'D:/only']); // 系统部分缺失（best-effort）；恒禁保底（cr-1217；shares.json cr-1654）
     expect(d.readDeny).toEqual([...DEFAULT_READ_DENY]);
   });
 
@@ -148,7 +148,7 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
       const denyOf = factoryOf({ accessDenyPaths: ['D:/explicit'] }, mkSource('C:/data'));
       const d = denyOf({ agentId: 'a1' });
       // 默认表解除：仅追加项 + 授权工件恒禁（cr-1217 面2 不随 dev 解；恒禁前置）
-      expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', 'D:/explicit']);
+      expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json', 'D:/explicit']);
       expect(deniedOf(d.accessDeny, path.join('C:/data', 'meta', 'sessions', 'sid.json'))).toBe(false);
       expect(deniedOf(d.accessDeny, path.join('C:/data', 'agents', 'a1', 'messages.jsonl'))).toBe(false);
       expect(deniedOf(d.accessDeny, 'D:/explicit/sub/f.txt')).toBe(true);
@@ -182,11 +182,11 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
       vi.resetModules();
       const { createDenyListsFactory: factoryOf, isDeniedPath: deniedOf } = await import('../src/paths.ts');
       const devD = factoryOf({}, mkSource('C:/data'))({ agentId: 'a1' });
-      expect(devD.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json']); // 默认表解除仅剩恒禁
+      expect(devD.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json']); // 默认表解除仅剩恒禁（含 cr-1654 shares.json）
       expect(deniedOf(devD.accessDeny, path.join('C:/data', 'agents', 'a1', 'permission-gate.json'))).toBe(true);
       // workspace 缺失降级：追加项 only 的旧形态不再——恒禁表保底
       const degraded = factoryOf({}, mkSource(undefined))({ agentId: 'a1' });
-      expect(degraded.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json']);
+      expect(degraded.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json']);
     } finally {
       delete process.env.AGENTCHAT_DEV_MODE;
       vi.resetModules();

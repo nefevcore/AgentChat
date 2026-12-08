@@ -19,10 +19,21 @@
 // web.broadcast 不 emit 总线），已随批删除。对桶（a~b）无删除面——
 // 快照随数据根生命周期（无界增长已由 PERSISTENCE_TREES 收录承认）。
 // ============================================================
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { SnapshotStore, looksLikeText, SNAPSHOT_MAX_BYTES, type FileSnapshot } from './store.ts';
+import { generateDiffString } from 'ac-edit-core';
+import { SnapshotStore, SNAPSHOT_MAX_BYTES, type FileSnapshot } from './store.ts';
+import {
+  VersionStore,
+  StaleWriteDetector,
+  hashBytes,
+  hashFile,
+  versionPathKey,
+  GC_DEFAULTS,
+  type VersionEntry,
+  type VersioningMode,
+  type StaleWriteInfo,
+} from './versions.ts';
 
 /** 行配置 */
 export interface FileSnapshotsRowOptions {
@@ -102,24 +113,16 @@ export class FileSnapshotsService extends Service {
   }
 
   /**
-   * 读文件当前磁盘内容（前端「磁盘终版 + 逆向回推初版」重建的数据源——
-   * 无快照的存量文件兜底）。文件不存在/不可读 = null。
+   * 读文件当前磁盘内容（cr-1653 下沉纯库 SnapshotStore.readCurrent——
+   * 壳内服务与宿主 face-ops 此前各一份同构复制，此处转发）。
    *
    * 威胁模型说明：AgentChat 是本地单机宿主（webui 用户 = 本机用户，
    * 本就有文件系统全权）；本行本就持有 Agent 写路径的绝对路径读写面。
    */
   readCurrent(absPath: string): string | null {
-    try {
-      const resolved = path.resolve(absPath);
-      const st = fs.statSync(resolved);
-      if (!st.isFile()) return null;
-      if (this.store.maxBytes > 0 && st.size > this.store.maxBytes) return null;
-      const text = fs.readFileSync(resolved, 'utf-8');
-      return looksLikeText(text) ? text : null;
-    } catch {
-      return null;
-    }
+    return this.store.readCurrent(absPath);
   }
+
 
   /**
    * 会话删除级联清理（cr-1208：宿主删除 RPC 同进程直调）。返回清理
@@ -134,8 +137,11 @@ declare module '@agentchat/cordis' {
   interface Context {
     /** 会话文件首见快照服务（ac-file-snapshots 提供） */
     fileSnapshots: FileSnapshotsService;
+    /** 文件版本链服务（cr-1653：陈旧写检测 + 版本归因） */
+    fileVersions: FileVersionsService;
   }
 }
+
 
 export const name = 'ac-file-snapshots';
 
@@ -158,6 +164,312 @@ export const extension: ExtensionMeta = {
   ],
 };
 
-export function apply(ctx: Context, options: FileSnapshotsRowOptions = {}) {
-  ctx.plugin(FileSnapshotsService, options);
+/** 写入者身份透传面（ToolCall 子集——工具行传 call 即可） */
+export interface VersionCall {
+  agentId?: string;
+  conversationId?: string;
 }
+
+/** 工具写路径的版本钩子结果（拒绝时 ok=false） */
+export interface VersionGateResult {
+  ok: true;
+  /** 校验时磁盘哈希（调用方作 prev 落链） */
+  prev: string | null;
+}
+
+export interface VersionGateStale {
+  ok: false;
+  /** 面向模型的拒绝消息（含归因 + since-read diff + 指引） */
+  message: string;
+  info: StaleWriteInfo;
+}
+
+/**
+ * 文件版本链服务（ctx.fileVersions，cr-1653）：
+ *   · 工具行写路径：beforeWrite（校验，突变队列内）→ 写 → afterWrite
+ *     （落链 + 更新票据）——两步分开而非包装，因为 fs-tools edit 的
+ *     突变队列在 ac-edit-core 内部、sre 在自己的队列回调里；
+ *   · read 工具：noteRead 入票据，返回是否变更（分页洗白预警）；
+ *   · 档位：Agent 级 settings['fs-tools'].versioning（off/foreign/strict，
+ *     缺省 strict）；行配置 versioning 为全壳兜底（测试关掉用）。
+ */
+export class FileVersionsService extends Service {
+  private readonly store: VersionStore;
+  private readonly detector: StaleWriteDetector;
+  private defaultMode: VersioningMode;
+  private gcTimer: NodeJS.Timeout | undefined;
+
+  constructor(ctx: Context, options: FileVersionsRowOptions = {}) {
+    super(ctx, 'fileVersions');
+    const dataRoot = path.resolve(process.env.AGENTCHAT_DATA_ROOT ?? './data');
+    this.store = new VersionStore({
+      root: options.root ?? path.join(dataRoot, 'file-versions'),
+      maxBytes: options.maxBytes,
+    });
+    this.detector = new StaleWriteDetector(this.store);
+    this.defaultMode = options.versioning ?? 'strict';
+    this.ctx.on('config/changed', () => this.applySettings(), {
+      description: '版本准入上限热更（settings.fileVersions 全局层）',
+    });
+    this.applySettings();
+    // GC：启动一次 + 每小时一次（写路径不做 GC；壳常驻期按小时兜底）
+    const gc = () => this.gc();
+    gc();
+    this.gcTimer = setInterval(gc, 60 * 60 * 1000);
+    this.gcTimer.unref();
+  }
+
+  protected dispose(): void {
+    if (this.gcTimer !== undefined) clearInterval(this.gcTimer);
+  }
+
+  private applySettings(): void {
+    const config = this.ctx.get('config', false) as
+      | { get<T>(key: string): T | undefined }
+      | undefined;
+    if (!config) return;
+    const layer = config.get<Record<string, unknown>>('settings.fileVersions');
+    if (layer === undefined) return;
+    if (typeof layer !== 'object' || Array.isArray(layer)) {
+      this.ctx.logger.warn('[file-versions] settings.fileVersions 形状非法（保持现状）');
+      return;
+    }
+    const mb = layer.maxBytes;
+    if (typeof mb === 'number' && Number.isFinite(mb) && mb >= 0) this.store.maxBytes = mb;
+    const mode = layer.versioning;
+    if (mode === 'off' || mode === 'foreign' || mode === 'strict') this.defaultMode = mode;
+  }
+
+  /** 当前调用方的档位：Agent 级 settings['fs-tools'].versioning > 行/全局兜底 */
+  modeOf(call: VersionCall): VersioningMode {
+    const agents = this.ctx.get('agents', false) as
+      | { settingsOf?(id: string, name?: string): unknown }
+      | undefined;
+    const s = call.agentId !== undefined ? agents?.settingsOf?.(call.agentId, 'fs-tools') : undefined;
+    const mode = s !== null && typeof s === 'object' ? (s as { versioning?: unknown }).versioning : undefined;
+    return mode === 'off' || mode === 'foreign' || mode === 'strict' ? mode : this.defaultMode;
+  }
+
+  /**
+   * read 工具入票据：返回 true = 文件相对本流上次读取已变更（附警告用）。
+   *
+   * 观察锚点（cr-1653）：read 到的内容若在版本链上无对应 blob（首次接触
+   * 一个非工具写入的文件——用户已有文件、git checkout 产物），把当前
+   * 全文落一条 tool='read' 的锚点条目。它不是变更（changesSince 跳过），
+   * 只保证票据指向的版本有全文可 diff——否则拒绝引导只能是「请重读」。
+   */
+  noteRead(call: VersionCall, absPath: string, content: string): boolean {
+    const key = StaleWriteDetector.keyOf(call);
+    if (key === null) return false;
+    const pathKey = versionPathKey(absPath);
+    this.pathOfKey.set(pathKey, absPath);
+    const hash = hashFile(absPath) ?? hashOfText(content);
+    if (this.store.readBlob(pathKey, hash) === null) {
+      this.store.append(pathKey, content, {
+        agent: call.agentId ?? null,
+        conv: call.conversationId ?? null,
+        tool: 'read',
+        prev: null,
+        next: hash,
+        added: null,
+        removed: null,
+      });
+    }
+    return this.detector.noteRead(
+      { key, agent: call.agentId ?? null, conv: call.conversationId ?? null },
+      pathKey,
+      hash,
+    );
+  }
+
+  /**
+   * 写前校验（突变队列内、写盘前调用）。拒绝时返回面向模型的引导消息。
+   */
+  beforeWrite(
+    call: VersionCall,
+    absPath: string,
+    kind: 'edit' | 'write',
+  ): VersionGateResult | VersionGateStale {
+    const key = StaleWriteDetector.keyOf(call);
+    const r = this.detector.check(
+      { key, agent: call.agentId ?? null, conv: call.conversationId ?? null },
+      versionPathKey(absPath),
+      absPath,
+      this.modeOf(call),
+      kind,
+      (before, after) => generateDiffString(before, after, 3).diff,
+    );
+    if (r.ok) return { ok: true, prev: r.current };
+    return { ok: false, message: renderStaleMessage(absPath, r.info, kind), info: r.info };
+  }
+
+  /**
+   * 写后落链 + 更新票据（突变队列内、写盘后调用）。content = 写入后
+   * 全文（null = 不可得——只记哈希）。prev 取 beforeWrite 的返回值。
+   */
+  afterWrite(
+    call: VersionCall,
+    absPath: string,
+    tool: string,
+    prev: string | null,
+    content: string | null,
+    added: number | null,
+    removed: number | null,
+  ): void {
+    const next = content !== null ? hashOfText(content) : hashFile(absPath);
+    if (next === null) return;
+    const pathKey = versionPathKey(absPath);
+    this.store.append(pathKey, content, {
+      agent: call.agentId ?? null,
+      conv: call.conversationId ?? null,
+      tool,
+      prev,
+      next,
+      added,
+      removed,
+    });
+    const key = StaleWriteDetector.keyOf(call);
+    if (key !== null) {
+      this.detector.noteWritten(
+        { key, agent: call.agentId ?? null, conv: call.conversationId ?? null },
+        pathKey,
+        next,
+      );
+    }
+  }
+
+  /** pathKey → absPath 反查（shell 结束后 read-set 复哈希要把键还原成路径） */
+  private readonly pathOfKey = new Map<string, string>();
+
+  /** 单文件外部变更记账（哈希变化 → 落一条归因本流 shell 的条目；票据不更新） */
+  private noteChangedByShell(
+    call: VersionCall,
+    absPath: string,
+    pathKey: string,
+    expected: string,
+    tool: string,
+  ): void {
+    const current = hashFile(absPath);
+    if (current === null || current === expected) return;
+    this.store.append(pathKey, this.store.readCurrent(absPath), {
+      agent: call.agentId ?? null,
+      conv: call.conversationId ?? null,
+      tool,
+      prev: expected,
+      next: current,
+      added: null,
+      removed: null,
+    });
+  }
+
+  /**
+   * shell 命令结束后对本流 read-set 复哈希（cr-1653 shell-tools 接入点）：
+   * 哈希变化的文件各落一条归因本流 shell 的条目（工具名 pwsh/bash），
+   * 票据**不更新**（模型视图确实陈旧了——下一次写要么 strict 被拒重读，
+   * 要么 foreign 档识别「最后写入者是本流」放行）。只扫本流读过的文件，
+   * 不扫目录（递归扫工作区在本仓是准死循环——cr-382）。
+   * 返回变化文件数（调用方据 >0 在命令输出附感知提示）。
+   */
+  noteShellFinished(call: VersionCall, tool: string): number {
+    const key = StaleWriteDetector.keyOf(call);
+    if (key === null) return 0;
+    const writer = { key, agent: call.agentId ?? null, conv: call.conversationId ?? null };
+    let changed = 0;
+    for (const [pathKey, expected] of this.detector.ticketsOf(writer)) {
+      const absPath = this.pathOfKey.get(pathKey);
+      if (absPath === undefined) continue;
+      const before = hashFile(absPath);
+      if (before === null || before === expected) continue;
+      this.noteChangedByShell(call, absPath, pathKey, expected, tool);
+      changed += 1;
+    }
+    return changed;
+  }
+
+  /** 流结束清票据（防无界增长——loop 收束钩子调用） */
+  forgetStream(call: VersionCall): void {
+    const key = StaleWriteDetector.keyOf(call);
+    if (key !== null) this.detector.forgetStream({ key, agent: null, conv: null });
+  }
+
+  /** 版本链读面（RPC / 调试用） */
+  chainOf(absPath: string): VersionEntry[] {
+    return this.store.readChain(versionPathKey(absPath));
+  }
+
+  /** GC（幂等；返回统计） */
+  gc(): { prunedFiles: number; removedBlobs: number } {
+    try {
+      return this.store.gc(GC_DEFAULTS.keepPerFile, GC_DEFAULTS.maxAgeDays);
+    } catch (err) {
+      this.ctx.logger.warn('[file-versions] GC 失败（不影响工具执行）: %C', err);
+      return { prunedFiles: 0, removedBlobs: 0 };
+    }
+  }
+}
+
+/** 行配置（file-versions 面） */
+export interface FileVersionsRowOptions {
+  /** 版本根目录（缺省 <dataRoot>/file-versions） */
+  root?: string;
+  /** 全文 blob 准入上限（<=0 关闭） */
+  maxBytes?: number;
+  /** 全壳兜底档位（Agent 级 settings['fs-tools'].versioning 优先；测试关掉用） */
+  versioning?: VersioningMode;
+}
+
+/** 文本哈希（与 hashFile 的磁盘字节口径一致：utf-8 编码回环） */
+function hashOfText(content: string): string {
+  return hashBytes(Buffer.from(content, 'utf-8'));
+}
+
+/** 拒绝消息渲染：归因 + 变更摘要 + since-read diff + 指引 */
+function renderStaleMessage(absPath: string, info: StaleWriteInfo, kind: 'edit' | 'write'): string {
+  const file = path.basename(absPath);
+  if (info.expected === '') {
+    return [
+      `写入被拒绝（版本保护）：${file} 已存在，但本会话从未 read 过它。`,
+      'write 是整文件覆盖，没有任何兜底——覆盖一个你没看过的文件会抹掉他人/其他进程的在途修改。',
+      '请先 read 该文件（read 会登记版本票据），确认内容后再 write；或改用 edit 做局部修改。',
+    ].join('\n');
+  }
+  const who = describeWriters(info.changes);
+  const lines = [
+    `${kind === 'write' ? '写入' : '编辑'}被拒绝（版本保护）：${file} 在你上次 read 之后已被${who}修改。`,
+    `你看到的版本 ${info.expected.slice(0, 12)} ≠ 当前版本 ${info.actual.slice(0, 12)}。`,
+  ];
+  if (info.changes.length > 0) {
+    const parts = info.changes.map((c) => `${describeAgent(c.agent)}${c.tool ? ` 经 ${c.tool}` : ''}${c.added !== null ? `（+${c.added}/-${c.removed}）` : ''}`);
+    lines.push(`自你上次读取以来的变更：${parts.join('；')}`);
+  }
+  if (info.diff !== null && info.diff !== '' && info.diff !== '（无变更）') {
+    lines.push('--- 自你上次读取以来的 diff ---', info.diff, '--- diff 结束 ---');
+  } else {
+    lines.push('（无法生成 diff：变更前的全文未留档——请重新 read 获取当前内容）');
+  }
+  lines.push('请基于当前内容重新 read 后再编辑；若对方 Agent 仍在改此文件，可先 send_agent 协调分工。');
+  return lines.join('\n');
+}
+
+function describeAgent(agent: string | null): string {
+  return agent === null ? '外部修改（用户 IDE/git/未登记的命令）' : `Agent ${agent}`;
+}
+
+function describeWriters(changes: Array<{ agent: string | null }>): string {
+  const set = new Set(changes.map((c) => c.agent));
+  if (set.size === 0) return '其他进程';
+  if (set.size === 1) {
+    const a = [...set][0];
+    return a === null ? '外部（用户 IDE/git/未登记的命令）' : `Agent ${a}`;
+  }
+  return `多个写入者（${[...set].map((a) => (a === null ? '外部' : a)).join('、')}）`;
+}
+
+export function apply(ctx: Context, options: FileSnapshotsRowOptions & FileVersionsRowOptions = {}) {
+  const { root, maxBytes, versioning, ...snapRest } = options;
+  // 快照面与版本面各自的根：未显式给 root 时各用各的缺省（file-snapshots / file-versions）；
+  // 显式 root 只影响快照面（测试兼容——既有测试以 root 指快照目录）
+  ctx.plugin(FileSnapshotsService, { root, maxBytes, ...snapRest });
+  ctx.plugin(FileVersionsService, { maxBytes, versioning });
+}
+

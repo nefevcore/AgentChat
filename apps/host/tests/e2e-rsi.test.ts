@@ -92,12 +92,6 @@ function realShell(dataRoot: string, agentId: string) {
   };
 }
 
-/** 伴生行包根（boot.ts 指纹面的装配代码真值镜像——ac-shell-rows
- * COMPANION_ROW_ROOTS 冻结副本：host 测试不引 shell 行包依赖） */
-const COMPANION_ROW_ROOTS: Partial<Record<string, string>> = { // 键缺席 = undefined（索引签名如实——lint 不再视判空为多余）
-  'fs-tools': 'packages/ac-file-snapshots',
-};
-
 /** workspace 依赖闭包（boot.ts workspaceClosureRoots 的冻结镜像：包根 +
  * 递归 dependencies 中 workspace:/link: 协议包——运行时足迹） */
 function closureRoots(pkgRoot: string): string[] {
@@ -134,8 +128,6 @@ function hostSideRoot(dataRoot: string, agentId: string): string {
     .filter((r) => r.tree === 'shell' && r.path !== undefined && menuIds.has(r.id))
     .flatMap((r) => {
       const roots = closureRoots(r.path as string);
-      const companion = COMPANION_ROW_ROOTS[r.id];
-      if (companion !== undefined) roots.push(...closureRoots(companion));
       return roots.map((root, i) => ({ id: i === 0 ? r.id : r.id + '/' + path.basename(root), root: path.resolve(root) }));
     });
   const fp = subjectFingerprint({

@@ -33,6 +33,7 @@ import {
 } from 'ac-sandbox-core';
 import { isFullAccessCall } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
+import { isSharedTo } from 'ac-agents-core';
 import { countLineChanges, withFileMutationQueue } from 'ac-edit-core';
 
 export type StrReplaceEditorRowOptions = SandboxResolverOptions & DenyRowOptions;
@@ -214,6 +215,38 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
     svc?.ensure(call.conversationId, file);
   }
 
+  /** 共享授予预授权（cr-1654；与 ac-fs-tools sharedTo 同形） */
+  function sharedTo(call: { agentId?: string } | undefined, p: string): boolean {
+    if (call?.agentId === undefined) return false;
+    const ws = ctx.get('workspace') as { root?: unknown } | undefined;
+    if (typeof ws?.root !== 'string') return false;
+    return isSharedTo(ws.root, call.agentId, path.resolve(sandboxOf(call).workdir, p));
+  }
+
+  /**
+   * 文件版本服务软依赖面（cr-1653；与 ac-fs-tools VersionsFace 同形）：
+
+   * 行缺席 = 不检测，不阻断写。str_replace/insert = edit 类（有 old_str/行号
+   * 兜底）；create 只新建不覆盖，不经版本门（存在性检查已是它的保护）。
+   */
+  function versionsOf(): {
+    beforeWrite(call: { agentId?: string; conversationId?: string }, absPath: string, kind: 'edit' | 'write'):
+      | { ok: true; prev: string | null }
+      | { ok: false; message: string };
+    afterWrite(
+      call: { agentId?: string; conversationId?: string },
+      absPath: string,
+      tool: string,
+      prev: string | null,
+      content: string | null,
+      added: number | null,
+      removed: number | null,
+    ): void;
+  } | undefined {
+    return ctx.get('fileVersions', false) as ReturnType<typeof versionsOf> | undefined;
+  }
+
+
   /** per-call 两态判定（cr-1082 批B）：full 唯一来源 = 门注入的
    *  call.access——isFullAccessCall 单源；沙箱态 = 其余一切 */
   function isFull(call: { agentId?: string; access?: string }): boolean {
@@ -259,10 +292,11 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
     // risk 自评（cr-1078 遗留项①A）：view = 纯读面恒 allow；写命令
     // （create/str_replace/insert）与 write/edit 同款——朴素相对路径 →
     // allow（沙箱轴照拦），其余 ask。
-    risk: (args) => {
+    risk: (args, call) => {
       const cmd = String(args.command ?? '');
       if (cmd === 'view') return 'allow';
-      return isPlainRelativePath(String(args.path ?? '')) ? 'allow' : 'ask';
+      const p = String(args.path ?? '');
+      return isPlainRelativePath(p) || sharedTo(call, p) ? 'allow' : 'ask';
     },
     description:
       '四合一文件编辑器：view 查看文件（带行号）或目录、create 创建文件、str_replace 精确文本替换、insert 按行号插入。',
@@ -347,7 +381,10 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
             if (fs.existsSync(target)) return true;
             snapshotBefore(call, target); // 首见快照（方案 C；幂等）
             fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, eolNormalize(content, target), 'utf-8');
+            const written = eolNormalize(content, target);
+            fs.writeFileSync(target, written, 'utf-8');
+            // cr-1653：新建落链（prev=null）+ 票据——不经写前门（create 不覆盖）
+            versionsOf()?.afterWrite(call, target, 'str_replace_editor.create', null, written, written.split('\n').length, 0);
             return false;
           });
           if (existed) {
@@ -392,11 +429,20 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
                 error: `未执行替换：new_str 与 old_str 完全相同，替换后文件不会有任何变化。多半是笔误（写错了其中一侧）：new_str 填替换后的完整新文本。`,
               };
             }
+            // cr-1653 版本保护：写前校验（队列内、匹配通过之后、写盘之前）
+            const versions = versionsOf();
+            let versionPrev: string | null = null;
+            if (versions) {
+              const gate = versions.beforeWrite(call, target, 'edit');
+              if (!gate.ok) return { ok: false as const, error: gate.message };
+              versionPrev = gate.prev;
+            }
             snapshotBefore(call, target); // 首见快照（方案 C；幂等）
             const offset = offsets[0];
             const after = before.slice(0, offset) + eolNormalize(newValue, target) + before.slice(offset + eolNormalize(oldValue, target).length);
             fs.writeFileSync(target, after, 'utf-8');
             const { added, removed } = countLineChanges(before, after);
+            versions?.afterWrite(call, target, 'str_replace_editor.str_replace', versionPrev, after, added, removed);
             return {
               ok: true as const,
               output: { message: `已替换 ${pathInput} 中的 1 处匹配`, path: pathInput, replacements: 1, diff_added: added, diff_removed: removed },
@@ -420,9 +466,18 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
             if (insertLine < 0 || insertLine > lines.length) {
               return { ok: false as const, error: `无效的 insert_line ${insertLine}：应在文件行边界范围内 [0, ${lines.length}]` };
             }
+            // cr-1653 版本保护（与 str_replace 同款）
+            const versions = versionsOf();
+            let versionPrev: string | null = null;
+            if (versions) {
+              const gate = versions.beforeWrite(call, target, 'edit');
+              if (!gate.ok) return { ok: false as const, error: gate.message };
+              versionPrev = gate.prev;
+            }
             snapshotBefore(call, target); // 首见快照（方案 C；幂等）
             const after = [...lines.slice(0, insertLine), ...eolNormalize(value, target).split('\n'), ...lines.slice(insertLine)].join('\n');
             fs.writeFileSync(target, after, 'utf-8');
+            versions?.afterWrite(call, target, 'str_replace_editor.insert', versionPrev, after, value.split('\n').length, 0);
             // 位置双表述（自校验用；0/尾部分支单独措辞，避免"第 0 行之后"式歧义）
             const where =
               insertLine === 0

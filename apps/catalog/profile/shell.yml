@@ -1,4 +1,4 @@
-# ac-base-version: 10
+# ac-base-version: 11
 # shell 进程基座源文档（cr-902 / cr-1022 批2 双区化 / cr-1033 B3 能力
 # 定义归包后单区化）：本档只承载骨架区——会话循环结构性前提 + 平台设施
 #（恒装面，投影 zone=skeleton）。能力定义事实源 = 各能力包 package.json
@@ -75,3 +75,9 @@
 - id: jobs
   name: link:packages/ac-jobs
   description: 后台任务基座（worker 壳子进程设施）——平台设施裁级行（menu-assembly §三）
+- id: file-snapshots
+  name: link:packages/ac-file-snapshots
+  description: 文件首见快照 + 版本链（cr-1653 转正骨架行：陈旧写保护是正确性机制、出厂恒装——收口 COMPANION_ROWS 例外，menu-assembly §六-8）
+  requires:
+    - config
+

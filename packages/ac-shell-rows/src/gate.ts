@@ -2,8 +2,8 @@
 // gate.ts —— 壳 tools 授权门（M8.6 第一批 cr-527；manifest R2 tools 行
 //「授权门 = ac-auth-core 投影，每 run 前重读」——吸收 security-exec，
 // 裁决簿〈行资格判例〉3：「门 = 工具调用 waterfall，tools 行注册即得；
-// 无门禁壳非合法降级」。物理形态 = tools 行伴生件（COMPANION_ROWS 同
-// file-snapshots 先例——行集装配 tools 即得门）。
+// 无门禁壳非合法降级」。物理形态 = tools 行伴生件（boot 直挂——行集装配
+// tools 即得门；原 COMPANION_ROWS 先例已于 cr-1653 随 file-snapshots 转正退役）。
 //
 // 语义（授权草稿 C 节 + A14 + tag 解体五职能 ⑤）：
 //   · 每 run 前重读两层 auth → projectEffective 现算投影（缓存 run 级——

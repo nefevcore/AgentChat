@@ -10,12 +10,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { readAgentConfig, settingsOf, deepMerge, type ToolModeDef } from 'ac-agents-core';
-import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定）
-import { readUserMetaObject } from 'ac-ledger';
+import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
+import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定）
+import { readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
-import { humanPresentOf } from 'ac-agents';
+import { humanPresentOf, displayNameOf } from 'ac-agents';
 
 /**
  * 路径包含判定（cr-1279，垫片自足——不引入 ac-sandbox-core 的 fs 身份回退）：
@@ -359,6 +359,9 @@ export class WorkspaceShim extends Service {
     }
     const wsRoot = this.conversationWorkspaceRoot(conversationId);
     if (wsRoot !== null) out.push(wsRoot);
+    // cr-1654 共享授予：其他 Agent 共享给本 Agent 的根（每 call 现算——撤销
+    // 即时生效；createAgentSandboxCache 的缓存键随 granted 集分桶同拍）
+    if (agentId !== undefined) out.push(...grantedSharesFor(this.dataRoot, agentId).map((g) => g.path));
     return [...new Set(out)];
   }
 
@@ -533,6 +536,9 @@ export class SessionShim extends Service {
   }
 }
 
+/** 群账本尾读字节窗（cr-1650 recentPosts）：风暴期 ~260 帖/时 × p90 1.6KB ≈ 400KB，1 MiB 留足余量；超出即少计（已远超告警阈值，不影响判定） */
+const POSTS_TAIL_BYTES = 1 << 20;
+
 /**
  * ctx.group 垫片（cr-712：send_group/list_groups 壳内接通——群是 host 行
  * （groups/<gid>/group.json 由宿主写），壳侧此前无 group 服务，工具恒报
@@ -583,6 +589,44 @@ export class GroupShim extends Service {
    * cr-1562：判据下沉 memberStreamGroupOf 单源（ledger 群成员流回放同用）。 */
   isMemberStream(key: string): boolean {
     return memberStreamGroupOf(this.dataRoot, key) !== null;
+  }
+
+  /**
+   * 群节奏面（cr-1650——before-run 注入的数据面）：读 user 域群账本（cr-1547 群 IM
+   * 账本 = 投递事实流：user 出站行 + 成员发言入站行，恒只含帖、无 run 行故
+   * 不压缩）尾部 1 MiB。帖恒 role:'agent'（用户发言同形，agent_id='user'）；
+   * context 行不计。
+   *   · total / mine：窗内（≥ sinceMs）全部帖数 / viewer 发的帖数；
+   *   · wake：viewer 末位发言之后的成员帖（= 本次唤醒消费、尚无本 Agent 回应
+   *     的面——合批消费的帖都在其中）count 条，其中正文 @ 了 viewer（id 或显示名，
+   *     群内称呼约定用显示名）的 mentioned 条。用户发言不计入 wake（对本 Agent
+   *     恒相关，没有「未提及」语义）。
+   * 只认 user 域：成员流混有 run 轨迹且风暴期压缩频繁，按窗数帖要跨段拼。
+   * 账本缺席（群行未经 user 桩落账）/ 不可读 = 零计数（引导行照常渲染 0）。
+   */
+  recentPosts(groupId: string, viewer: string, sinceMs: number): { total: number; mine: number; wake: { count: number; mentioned: number } } {
+    const rows = readLedgerTail(sessionDir(this.dataRoot, 'user', groupId), POSTS_TAIL_BYTES);
+    let total = 0;
+    let mine = 0;
+    let lastOwnAt = 0;
+    for (const r of rows) {
+      if (r.role !== 'agent') continue;
+      if (r.timestamp >= sinceMs) total++;
+      if (r.agent_id === viewer) {
+        if (r.timestamp >= sinceMs) mine++;
+        if (r.timestamp > lastOwnAt) lastOwnAt = r.timestamp;
+      }
+    }
+    const selfNames = [viewer];
+    const display = displayNameOf(this.ctx.get('agents', false)?.get(viewer));
+    if (display !== undefined && display !== '' && display !== viewer) selfNames.push(display);
+    const wake = { count: 0, mentioned: 0 };
+    for (const r of rows) {
+      if (r.role !== 'agent' || r.timestamp <= lastOwnAt || r.agent_id === 'user' || r.agent_id === viewer) continue;
+      wake.count++;
+      if (groupPostMentions(r.content, selfNames)) wake.mentioned++;
+    }
+    return { total, mine, wake };
   }
 
   /** 群内发言（广播扇出——受理即返回；参与者 run 由各自成员流串行化门承担） */

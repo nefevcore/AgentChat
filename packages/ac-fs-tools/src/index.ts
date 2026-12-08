@@ -37,6 +37,7 @@ import { sourceViewsOf } from 'ac-auth-core';
 import { isFullAccessCall, widenToolsForGating } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
 import { applyEditBatch, countLineChanges, withFileMutationQueue } from 'ac-edit-core';
+import { isSharedTo, validateShare, addShare, removeShare, isValidAgentId, type ShareError } from 'ac-agents-core';
 import { pathNotFoundHint } from 'ac-glob-core';
 import { estimateTokens, safeClipByTokens } from 'ac-text-budget';
 import { runAddress } from 'ac-conv-keys';
@@ -70,7 +71,11 @@ function isNotExistError(err: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
+/** cr-1653：版本保护拒绝（applyEditBatch beforeWrite 钩子抛出；与编辑引擎错误分流） */
+class VersionRejectedError extends Error {}
+
 /** 兼容旧 camelCase 入参的兜底读取 */
+
 function runAddressOf(call: { agentId?: string; conversationId?: string }): string | undefined {
   return runAddress(call.agentId, call.conversationId);
 }
@@ -114,8 +119,29 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
   const agentsOf = (): { get(id: string): AgentConfig | undefined } | undefined =>
     ctx.get('agents', false) as { get(id: string): AgentConfig | undefined } | undefined;
 
+/**
+ * 文件版本服务软依赖面（cr-1653）：行缺席 / 无流身份 = 不检测，不阻断写。
+ * 与 snapshotBefore 同款探测——版本保护是正确性增强而非写路径前提。
+ */
+type VersionsFace = {
+  noteRead(call: { agentId?: string; conversationId?: string }, absPath: string, content: string): boolean;
+  beforeWrite(call: { agentId?: string; conversationId?: string }, absPath: string, kind: 'edit' | 'write'):
+    | { ok: true; prev: string | null }
+    | { ok: false; message: string };
+  afterWrite(
+    call: { agentId?: string; conversationId?: string },
+    absPath: string,
+    tool: string,
+    prev: string | null,
+    content: string | null,
+    added: number | null,
+    removed: number | null,
+  ): void;
+};
+
   /**
    * 文件首见快照软依赖（方案 C）：write/edit 写路径前调 ensure——
+
    * 会话×文件首见时存磁盘内容（前端文件编辑面板的存量初版 diff 底）。
    * 本行缺席（ctx.get 可选探测）/ 无会话上下文 = 静默跳过，不阻断写。
    */
@@ -126,6 +152,27 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
       | undefined;
     void svc?.ensure(call.conversationId, file);
   }
+
+  /** 版本服务软探测（cr-1653；见 VersionsFace） */
+  function versionsOf(): VersionsFace | undefined {
+    return ctx.get('fileVersions', false) as VersionsFace | undefined;
+  }
+
+  /**
+   * 共享授予预授权（cr-1654）：目标落在其他 Agent 共享给本 Agent 的根内
+   * → 写入是「知情协作」，与朴素相对路径同权放行（allow ≠ full-access，
+   * 沙箱轴仍管范围——共享根已由 WorkspaceShim 并入允许根）。不加这条，
+   * 成员写共享文件必用绝对路径 → ask → 无人协作（agent~agent）直接拒。
+   * dataRoot 取 workspace.root（与 deny 装配同源）。
+   */
+  function sharedTo(call: { agentId?: string } | undefined, p: string): boolean {
+    if (call?.agentId === undefined) return false;
+    const ws = ctx.get('workspace') as { root?: unknown } | undefined;
+    if (typeof ws?.root !== 'string') return false;
+    return isSharedTo(ws.root, call.agentId, path.resolve(sandboxOf(call).workdir, p));
+  }
+
+
 
   /** per-call 两态判定（cr-1082 批B）：full 唯一来源 = 门注入的
    *  call.access——isFullAccessCall 单源；沙箱态 = 其余一切 */
@@ -224,7 +271,7 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (names.has('read') && names.has('write') && names.has('edit')) {
-        return '文件操作：改现有文件用 edit，old_string 从 read 的输出中原样复制（自拟文本会匹配失败；连续编辑同一文件段落时必须重新 read 获取——上次编辑的产物 ≠ 记忆中的文本）；同一文件有多处独立修改时，并行发多个 edit 调用。write 是整文件覆盖，只用于新建文件。找文件用 glob，搜内容用 grep；不确定文件位置时先用 glob 确认，不要凭记忆拼路径。文件存在重复/相似文本块时优先用命令工具或 write 整段重写而非 edit。改动前发现文件已存在非本会话产物的未预期内容（他人/其他 Agent 的在途工作），先停下询问而非直接覆盖——宁可中断也不要毁掉别人的工作。';
+        return '文件操作：改现有文件用 edit，old_string 从 read 的输出中原样复制（自拟文本会匹配失败；连续编辑同一文件段落时必须重新 read 获取——上次编辑的产物 ≠ 记忆中的文本）；同一文件有多处独立修改时，并行发多个 edit 调用。write 是整文件覆盖，只用于新建文件；对已存在文件 write 前必须先 read（版本保护会拒绝覆盖你没读过的文件）。版本保护：read 登记文件版本，其他执行流/Agent/命令改了该文件后你的 edit/write 会被拒绝并附「谁改了什么」的 diff——按提示重新 read 再改，不要盲试；pwsh 改过自己 read 过的文件后同样要重读。找文件用 glob，搜内容用 grep；不确定文件位置时先用 glob 确认，不要凭记忆拼路径。文件存在重复/相似文本块时优先用命令工具或 write 整段重写而非 edit。改动前发现文件已存在非本会话产物的未预期内容（他人/其他 Agent 的在途工作），先停下询问而非直接覆盖——宁可中断也不要毁掉别人的工作。';
       }
       if (names.has('read') && names.has('write') && !names.has('edit')) {
         return '文件操作：edit 不可用，修改文件需先 read 再用 write 写入完整内容。';
@@ -239,7 +286,7 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
   ctx.tools.register({
     name: 'read',
     description:
-      '读取文本文件并返回带行号的内容（output: { path, content: "1:…\\n2:…", size, total_lines, … }）；'
+      '读取文本文件并返回带行号的内容（output: { path, content: "1:…\\n2:…", size, total_lines, … }）；read 同时登记文件版本票据——后续 edit/write 据此检测陈旧写（文件被其他执行流/命令改过则拒绝）；note 含「已被修改」= 相对你上次读取变了，此前读过的页可能过时。'
       + 'file_path 是目录时返回条目清单（output: { path, type: "directory", items: Array<{ name, type: "file"|"directory" }>, count }——目录在前、按名排序，条目是对象数组不是字符串数组）。',
     parameters: {
       type: 'object',
@@ -284,9 +331,15 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           });
           return { ok: true, output: { path: p, type: 'directory', items, count: items.length } };
         }
-        const content = displayEol(fs.readFileSync(file, 'utf-8'), file);
+        const rawText = fs.readFileSync(file, 'utf-8');
+        const content = displayEol(rawText, file);
         const lines = content.split('\n');
         const total = lines.length;
+        // cr-1653 版本票据：本次 read 的版本入表（后续 edit/write 写前比对）。
+        // 返回 true = 相对本流上次 read 已变更（别的流/外部改了）——分页读取
+        // 时附警告，防第 1 页旧内容 + 第 2 页新票据把陈旧视图洗白
+        const changedSinceLastRead = versionsOf()?.noteRead(call, file, rawText) ?? false;
+
 
         // 分段读取（offset 1 基；limit 缺省 2000）
         const start = Math.max(1, Math.floor(Number(args.offset) || 1));
@@ -303,12 +356,14 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           notes.push(`内容超出 token 预算（${READ_TOKEN_BUDGET}），已截断；用 offset/limit 分段读取`);
         }
         if (truncated) notes.push(`共 ${total} 行，仅返回 ${slice.length} 行；next_offset=${start + maxLines}`);
+        if (changedSinceLastRead) notes.push('⚠️ 此文件自你上次读取后已被修改（其他执行流/Agent/外部进程）——本页内容是当前磁盘版本，此前读过的页可能已过时');
 
         return {
           ok: true,
           output: {
             path: p,
             content: text,
+
             size: stat.size,
             total_lines: total,
             ...(notes.length > 0 ? { note: notes.join('；') } : {}),
@@ -439,9 +494,11 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
     needPermission: true,
     // risk 自评（cr-1078 遗留项①A）：朴素相对路径 → allow——直通后沙箱
     // 轴照拦（allow ≠ full-access，实权限比「批准→full-access」窄）；
-    // 其余（绝对路径/../.. 段）→ ask 上抛审批链。
-    risk: (args) => (isPlainRelativePath(readPathArg(args)) ? 'allow' : 'ask'),
-    description: '创建或覆盖文本文件。',
+    // 其余（绝对路径/../.. 段）→ ask 上抛审批链。cr-1654：落在他人共享给
+    // 本 Agent 的根内 → allow（知情协作预授权，见 sharedTo）。
+    risk: (args, call) => (isPlainRelativePath(readPathArg(args)) || sharedTo(call, readPathArg(args)) ? 'allow' : 'ask'),
+
+    description: '创建或覆盖文本文件。版本保护：覆盖已存在的文件前必须先 read（否则拒绝——write 没有兜底，会抹掉他人/其他进程的在途修改）；新建文件不受限。',
     parameters: {
       type: 'object',
       properties: {
@@ -473,7 +530,15 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           return { ok: false, error: '路径被访问黑名单拒绝（系统域读+写双禁，不随档位跳过）' + devTag + '：' + p };
         }
         snapshotBefore(call, file); // 首见快照（方案 C——覆盖写前存底；幂等）
-        await withFileMutationQueue(file, async () => {
+        const versions = versionsOf();
+        const rejection = await withFileMutationQueue(file, async (): Promise<string | undefined> => {
+          // cr-1653 版本保护：写前校验（队列内——与写同临界区）
+          let versionPrev: string | null = null;
+          if (versions) {
+            const gate = versions.beforeWrite(call, file, 'write');
+            if (!gate.ok) return gate.message;
+            versionPrev = gate.prev;
+          }
           fs.mkdirSync(path.dirname(file), { recursive: true });
           // 旧内容快照（行变更统计 +N/-M 数据源；不存在/二进制读失败按新建计）
           let prev = '';
@@ -486,7 +551,11 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           fs.writeFileSync(file, normalized, 'utf-8');
           const { added, removed } = existed ? countLineChanges(prev, normalized) : { added: normalized.split('\n').length, removed: 0 };
           writeDiffStat = { diff_added: added, diff_removed: removed };
+          // cr-1653：写后落链 + 票据更新
+          versions?.afterWrite(call, file, 'write', versionPrev, normalized, added, removed);
+          return undefined;
         });
+        if (rejection !== undefined) return { ok: false, error: rejection };
         return { ok: true, output: { message: `已写入 ${p}`, path: p, ...(writeDiffStat ?? {}) } };
       } catch (err: unknown) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -498,9 +567,9 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
   ctx.tools.register({
     name: 'edit',
     needPermission: true,
-    // risk 自评（cr-1078 遗留项①A）——判定与 write 同款（详见 write 注释）
-    risk: (args) => (isPlainRelativePath(readPathArg(args)) ? 'allow' : 'ask'),
-    description: '通过替换文本内容来编辑文本文件（old_string 必须唯一且从 read 输出原样复制，且须与 new_string 不同；行首缩进不同的文本会被拒绝；json/代码文件写回前做语法预检）。',
+    // risk 自评（cr-1078 遗留项①A）——判定与 write 同款（详见 write 注释；含 cr-1654 共享预授权）
+    risk: (args, call) => (isPlainRelativePath(readPathArg(args)) || sharedTo(call, readPathArg(args)) ? 'allow' : 'ask'),
+    description: '通过替换文本内容来编辑文本文件（old_string 必须唯一且从 read 输出原样复制，且须与 new_string 不同；行首缩进不同的文本会被拒绝；json/代码文件写回前做语法预检）。版本保护：文件自你上次 read 后被其他执行流/Agent/命令修改过则拒绝，返回变更归因与 diff——重新 read 后再编辑。',
     parameters: {
       type: 'object',
       properties: {
@@ -551,8 +620,26 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
         }
         snapshotBefore(call, file); // 首见快照（方案 C——编辑前存底；幂等）
         call.onProgress?.(`正在编辑: ${filePath}（1 处文本匹配）...\n`);
+        const versions = versionsOf();
+        let versionPrev: string | null = null;
         const { diff, firstChangedLine, fuzzyMatches, diffAdded, diffRemoved, readback } = await applyEditBatch(file, {
           textEdits: [{ oldText, newText }],
+          // cr-1653 版本保护：校验在队列内、先于 old_string 匹配（外部改了但
+          // old_string 恰好仍匹配 = 静默成功——正是要堵的洞）。抛 VersionRejected
+          // 由外层 catch 转为引导消息。
+          beforeWrite: versions
+            ? () => {
+                const gate = versions.beforeWrite(call, file, 'edit');
+                if (!gate.ok) throw new VersionRejectedError(gate.message);
+                versionPrev = gate.prev;
+              }
+            : undefined,
+          afterWrite: versions
+            ? (written, prevRaw) => {
+                const stat = countLineChanges(prevRaw, written);
+                versions.afterWrite(call, file, 'edit', versionPrev, written, stat.added, stat.removed);
+              }
+            : undefined,
         });
         const appliedCount = diff === '（无变更）' ? 0 : 1;
         call.onProgress?.(
@@ -580,8 +667,11 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           },
         };
       } catch (err: unknown) {
+        // cr-1653：版本保护拒绝——引导消息原样透出（含归因 + diff + 指引）
+        if (err instanceof VersionRejectedError) return { ok: false, error: err.message };
         let message = err instanceof Error ? err.message : String(err);
         if (/文件不存在/.test(message)) {
+
           // 纠偏提示（cr-1564 / ISSUE-46）：与 read/grep/glob 同源；abs 用 try 内已解析
           // 的值（未解析到即按锚点直解——resolve 抛错的消息不会命中「文件不存在」）
           message += await notFoundHint(call, filePath, fileAbs ?? path.resolve(sandboxOf(call).workdir, filePath));
@@ -597,6 +687,112 @@ export function apply(ctx: Context, options: FsToolsRowOptions = {}) {
           };
         }
         return { ok: false, error: message };
+      }
+    },
+  });
+
+  // ---- share / unshare：文件共享授予（cr-1654）----
+  // 自授语义：共享个人工作区的文件与在个人工作区写文件同权，只是让其他
+  // Agent 可访问。四边界在 validateShare 一次判齐（只能分享自己能碰的 /
+  // 不可转授 / deny 恒优先 / 登记文件恒禁 fs 直写——AUTHZ_FILE_PATTERNS）。
+  const SHARE_ERR_TEXT: Record<ShareError['kind'], string> = {
+    'not-allowed': '目标不在你的沙箱允许根内——只能共享你自己能访问的路径。',
+    denied: '目标命中访问黑名单（凭据/授权工件/系统域）——不可共享。',
+    're-share': '目标是其他 Agent 共享给你的——不可转授（防授权扩散）。让所有者直接共享给对方。',
+    'not-found': '该路径不在你的共享登记中。',
+    'bad-member': '成员 Agent id 非法（含路径组件或 ~）。',
+  };
+
+  /** 共享数据根（workspace.root——与 deny 装配同源） */
+  function sharesDataRoot(): string | undefined {
+    const ws = ctx.get('workspace') as { root?: unknown } | undefined;
+    return typeof ws?.root === 'string' ? ws.root : undefined;
+  }
+
+  ctx.tools.register({
+    name: 'share',
+    needPermission: true,
+    // 共享是授权动作：相对路径（共享自己空间内的东西）allow；绝对路径 ask
+    risk: (args) => (isPlainRelativePath(readPathArg(args)) ? 'allow' : 'ask'),
+    description:
+      '把你工作区内的一个文件或目录以读写方式共享给其他 Agent（cr-1654）。成员此后可直接 edit/write/pwsh 该路径（沙箱允许根并入 + 审批预授权）。只能共享你自己能访问的路径；不能转授他人共享给你的路径；撤销用 unshare。撤销对成员的下一次工具调用即时生效。',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: '要共享的文件或目录（相对你的工作区，或绝对路径）' },
+        members: { type: 'array', items: { type: 'string' }, description: '成员 Agent id 列表' },
+      },
+      required: ['file_path', 'members'],
+    },
+    async execute(args, call) {
+      try {
+        if (call.agentId === undefined) return { ok: false, error: '共享需要执行身份（agentId）——宿主直调不可用。' };
+        const dataRoot = sharesDataRoot();
+        if (dataRoot === undefined) return { ok: false, error: 'workspace 服务不可用——无法定位共享登记。' };
+        const p = readPathArg(args);
+        const members = Array.isArray(args.members) ? (args.members as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+        if (members.length === 0) return { ok: false, error: '缺少 members（成员 Agent id 列表，至少一个）。' };
+        const bad = members.find((m) => !isValidAgentId(m));
+        if (bad !== undefined) return { ok: false, error: SHARE_ERR_TEXT['bad-member'] + '：' + bad };
+        const self = members.find((m) => m === call.agentId);
+        if (self !== undefined) return { ok: false, error: '不能把自己列为成员。' };
+        // 不先过 sandbox.resolve：越界路径由 validateShare 的边界 1（只能分享
+        // 自己能碰的）给出针对性引导，而非泛化的「路径越界」
+        const sandbox = sandboxOf(call);
+        const target = path.resolve(sandbox.workdir, p);
+        const deny = denyListsOf(call);
+        const isDenied = (abs: string): boolean => isDeniedPath(deny.accessDeny, abs) || isDeniedPath(deny.readDeny, abs);
+        const v = validateShare(dataRoot, call.agentId, target, sandbox.allowedRoots, isDenied);
+        if (!v.ok) return { ok: false, error: '共享被拒绝：' + SHARE_ERR_TEXT[v.error.kind] + ' 目标：' + p };
+        if (!fs.existsSync(v.path)) return { ok: false, error: '目标不存在：' + p + '（共享要求路径已存在——先创建再共享）' };
+        const entry = addShare(dataRoot, call.agentId, v.path, members);
+        return {
+          ok: true,
+          output: {
+            message: `已共享 ${p} 给 ${members.join('、')}（读写）`,
+            path: p,
+            abs: v.path,
+            members: entry.members,
+            note: '成员需用绝对路径访问该目标；成员侧沙箱与审批已放行。撤销：unshare。',
+          },
+        };
+      } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  });
+
+  ctx.tools.register({
+    name: 'unshare',
+    needPermission: true,
+    risk: (args) => (isPlainRelativePath(readPathArg(args)) ? 'allow' : 'ask'),
+    description:
+      '撤销对某文件/目录的共享（cr-1654）。不给 members = 整条撤销；给 members = 只移出这些成员。对成员的下一次工具调用即时生效（表现为路径越界）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: '要撤销共享的文件或目录' },
+        members: { type: 'array', items: { type: 'string' }, description: '只移出的成员（省略 = 整条撤销）' },
+      },
+      required: ['file_path'],
+    },
+    async execute(args, call) {
+      try {
+        if (call.agentId === undefined) return { ok: false, error: '撤销共享需要执行身份（agentId）。' };
+        const dataRoot = sharesDataRoot();
+        if (dataRoot === undefined) return { ok: false, error: 'workspace 服务不可用——无法定位共享登记。' };
+        const p = readPathArg(args);
+        const members = Array.isArray(args.members) ? (args.members as unknown[]).filter((x): x is string => typeof x === 'string') : undefined;
+        // 不经 sandbox.resolve：撤销不该因路径被移出允许根而做不到（读自己的登记）
+        const target = path.resolve(sandboxOf(call).workdir, p);
+        const r = removeShare(dataRoot, call.agentId, target, members);
+        if (!r.ok) return { ok: false, error: '撤销失败：' + SHARE_ERR_TEXT[r.error.kind] + ' 目标：' + p };
+        return {
+          ok: true,
+          output: { message: r.removed === 'entry' ? `已撤销 ${p} 的共享` : `已从 ${p} 的共享中移出 ${members!.join('、')}`, path: p },
+        };
+      } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     },
   });

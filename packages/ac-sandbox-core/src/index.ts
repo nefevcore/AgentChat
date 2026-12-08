@@ -33,3 +33,4 @@ export { bashCommandViolation, hostKillViolation, stripHeredocPayloads, isLowRis
 export type { BashScanOptions } from './bash-scan.ts';
 export { makeSecretRedactor, redactSecretValue } from './redact.ts';
 export { securityNoticeText, wrapWithSecurityNotice } from './notice.ts';
+

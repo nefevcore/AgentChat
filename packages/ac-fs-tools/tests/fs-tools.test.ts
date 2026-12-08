@@ -13,6 +13,7 @@ import * as loopRow from 'ac-agent-loop';
 import * as fsToolsRow from 'ac-fs-tools';
 import * as fsSearchRow from 'ac-fs-search';
 import * as sreRow from 'ac-str-replace-editor';
+import { grantedSharesFor } from 'ac-agents-core';
 type ExecRes = { ok: boolean; output: any; error?: string; interrupt?: any };
 async function exec(ctx: Context, call: Record<string, unknown>): Promise<ExecRes> {
   return (await ctx.tools.execute(call as never)) as ExecRes;
@@ -394,11 +395,18 @@ class FakeWorkspaceService extends Service {
     options: {
       agents?: Record<string, { base?: string; grants?: string[]; agentDir?: string }>;
       sessions?: Record<string, string>;
+      root?: string;
     } = {},
   ) {
     super(ctx, 'workspace');
     this.table = options.agents ?? {};
     this.sessions = options.sessions ?? {};
+    this.rootValue = options.root;
+  }
+
+  private rootValue: string | undefined;
+  get root(): string | undefined {
+    return this.rootValue;
   }
 
   sandboxWorkdir(id?: string, conversationId?: string): string | undefined {
@@ -410,7 +418,9 @@ class FakeWorkspaceService extends Service {
   sandboxAllowedPaths(id?: string, conversationId?: string): string[] {
     const granted = (id !== undefined ? this.table[id]?.grants : undefined) ?? [];
     const session = conversationId !== undefined ? this.sessions[conversationId] : undefined;
-    return session ? [...granted, session] : granted;
+    // cr-1654：镜像 WorkspaceShim 的共享并根
+    const shared = id !== undefined && this.rootValue !== undefined ? grantedSharesFor(this.rootValue, id).map((g) => g.path) : [];
+    return session ? [...granted, ...shared, session] : [...granted, ...shared];
   }
 
   agentWorkdir(id?: string): string | undefined {
@@ -423,6 +433,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     root: string,
     agents: Record<string, { base?: string; grants?: string[]; agentDir?: string }>,
     sessions: Record<string, string> = {},
+    dataRoot?: string,
   ) {
     const ctx = new Context();
     const fibers: Fiber[] = [];
@@ -430,7 +441,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
       [toolsRow, undefined],
       [llmRow, undefined],
       [loopRow, undefined],
-      [FakeWorkspaceService, { agents, sessions }],
+      [FakeWorkspaceService, { agents, sessions, root: dataRoot }],
       [fsToolsRow, { workdir: root }],
     ];
     for (const [plugin, config] of rows) {
@@ -441,6 +452,55 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     booted.push({ ctx, fibers });
     return { ctx, fibers };
   }
+
+  it('cr-1654 共享授予端到端：A share → B 绝对路径写放行（沙箱并根 + risk allow）→ unshare → B 越界；转授/越界/deny 拒', async () => {
+    const root = tmpRoot();
+    const dataRoot = path.join(root, 'data');
+    const aBase = path.join(root, 'files', 'alpha');
+    const bBase = path.join(root, 'files', 'beta');
+    fs.mkdirSync(aBase, { recursive: true });
+    fs.mkdirSync(bBase, { recursive: true });
+    fs.mkdirSync(path.join(dataRoot, 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(aBase, 'shared.ts'), 'v1\n', 'utf-8');
+    fs.writeFileSync(path.join(aBase, '.env'), 'SECRET', 'utf-8');
+    const { ctx } = await bootWs(root, { alpha: { base: aBase }, beta: { base: bBase } }, {}, dataRoot);
+    // B 未获共享：A 的文件对 B 越界
+    const denied0 = await exec(ctx, { name: 'write', agentId: 'beta', args: { file_path: path.join(aBase, 'shared.ts'), content: 'x' } });
+    expect(denied0.ok).toBe(false);
+    expect(denied0.error).toContain('越界');
+    // A share 给 B（相对路径 = A 空间内）
+    const s = await exec(ctx, { name: 'share', agentId: 'alpha', args: { file_path: 'shared.ts', members: ['beta'] } });
+    expect(s.ok).toBe(true);
+    // B 用绝对路径 edit：沙箱并根放行 + risk 自评 allow
+    const w = ctx.tools.get('write')!;
+    expect(w.risk?.({ file_path: path.join(aBase, 'shared.ts'), content: 'x' }, { agentId: 'beta' })).toBe('allow');
+    const e1 = await exec(ctx, { name: 'edit', agentId: 'beta', conversationId: 'c-b', args: { file_path: path.join(aBase, 'shared.ts'), old_string: 'v1', new_string: 'v2' } });
+    expect(e1.ok).toBe(true);
+    expect(fs.readFileSync(path.join(aBase, 'shared.ts'), 'utf-8')).toBe('v2\n');
+    // deny 恒优先：.env 不可共享
+    const sEnv = await exec(ctx, { name: 'share', agentId: 'alpha', args: { file_path: '.env', members: ['beta'] } });
+    expect(sEnv.ok).toBe(false);
+    expect(sEnv.error).toContain('黑名单');
+    // 边界 1：B 不能共享 A 空间里自己碰不到的东西（shared.ts 之外的文件）
+    fs.writeFileSync(path.join(aBase, 'other.ts'), 'x', 'utf-8');
+    const sOther = await exec(ctx, { name: 'share', agentId: 'beta', args: { file_path: path.join(aBase, 'other.ts'), members: ['gamma'] } });
+    expect(sOther.ok).toBe(false);
+    expect(sOther.error).toContain('只能共享你自己');
+    // 边界 2：B 不可转授（shared.ts 是 A 共享给 B 的）
+    const sRe = await exec(ctx, { name: 'share', agentId: 'beta', args: { file_path: path.join(aBase, 'shared.ts'), members: ['gamma'] } });
+    expect(sRe.ok).toBe(false);
+    expect(sRe.error).toContain('不可转授');
+    // A unshare → B 再写越界（即时生效）
+    const u = await exec(ctx, { name: 'unshare', agentId: 'alpha', args: { file_path: 'shared.ts' } });
+    expect(u.ok).toBe(true);
+    const denied1 = await exec(ctx, { name: 'write', agentId: 'beta', args: { file_path: path.join(aBase, 'shared.ts'), content: 'x' } });
+    expect(denied1.ok).toBe(false);
+    expect(denied1.error).toContain('越界');
+    // shares.json 对 fs 工具恒禁（AUTHZ_FILE_PATTERNS）
+    const wShares = await exec(ctx, { name: 'write', agentId: 'alpha', args: { file_path: 'shares.json', content: '{}' } });
+    expect(wShares.ok).toBe(false);
+    expect(wShares.error).toContain('黑名单');
+  });
 
   it('授予根内绝对路径放行；授予外仍越界；相对路径仍锚专用空间；黑名单优先于授予', async () => {
     const root = tmpRoot();

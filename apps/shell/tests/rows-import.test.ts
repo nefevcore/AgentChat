@@ -133,9 +133,11 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       expect(boot.rowset.rowIds).toContain('shell-tools');
       expect(boot.rowset.rowIds).toContain('jobs'); // 骨架行恒在集（tools/jobs）
       expect(names).not.toContain('run_code'); // B−T：未点名的能力行出局
-      expect(boot.ctx.get('fileSnapshots', false)).toBeDefined(); // 伴生行（fs-tools 并入）
+      expect(boot.ctx.get('fileSnapshots', false)).toBeDefined(); // 骨架行（cr-1653 转正——原 fs-tools 伴生）
+      expect(boot.ctx.get('fileVersions', false)).toBeDefined();
+      expect(boot.rowset.rowIds).toContain('file-snapshots');
       // 主体指纹：菜单内全部有 path 行入指纹（cr-1022 批2 path 单包根——
-      // packs 数组退役，file-snapshots 足迹随批3 依赖闭包恢复）
+      // packs 数组退役；伴生根随 cr-1653 转正并入行本身）
       const fpRows = boot.rowset.rows.filter((r) => r.path !== undefined);
       const fsRow = fpRows.find((r) => r.id === 'fs-tools');
       expect(typeof fsRow!.path).toBe('string');

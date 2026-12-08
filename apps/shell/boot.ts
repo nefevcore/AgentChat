@@ -34,7 +34,7 @@ import { readRegistryFailSoft } from 'ac-plugin-core';
 import { DEV_MODE } from 'ac-sandbox-core';
 import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, displayNameOf, type ConfigMigrationEdge } from 'ac-agents-core';
 import { subjectFingerprint } from 'ac-fingerprint-core';
-import { IMPORTED_ROWS, COMPANION_ROWS, COMPANION_ROW_ROOTS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule } from 'ac-shell-rows';
+import { IMPORTED_ROWS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule } from 'ac-shell-rows';
 import { makeHostFaceClientRow } from 'ac-host-face-client';
 import { handleAdminFrame, type AdminFrame } from './admin-frame.ts';
 import { shellSelfRoot, startHostRevive } from './host-revive.ts';
@@ -503,14 +503,6 @@ export async function assembleRows(
         await fiber;
         fibers.push(fiber);
         fiberNames[id] = fiber.name;
-        // 伴生服务行（catalog 行内并入件——如 fs-tools 的 file-snapshots）
-        if (id in COMPANION_ROWS) {
-          const companion = COMPANION_ROWS[id];
-          const co = opts.rowOptions?.[companion.optionsKey];
-          const coFiber = co === undefined ? ctx.plugin(companion.plugin) : ctx.plugin(companion.plugin, co);
-          await coFiber;
-          fibers.push(coFiber);
-        }
       }
     } else {
       const assemble = rowAssemblers.get(id);
@@ -988,8 +980,6 @@ export async function bootShell(
       .filter((row) => row.path !== undefined)
       .flatMap((row) => {
         const roots = workspaceClosureRoots(path.resolve(row.path!), closureMemo);
-        const companion = row.id in COMPANION_ROW_ROOTS ? COMPANION_ROW_ROOTS[row.id] : undefined;
-        if (companion !== undefined) roots.push(...workspaceClosureRoots(path.resolve(companion), closureMemo));
         return roots.map((root, i) => ({ id: i === 0 ? row.id : row.id + '/' + path.basename(root), root }));
       }),
   });

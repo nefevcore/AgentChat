@@ -78,7 +78,38 @@ function outcomeTail(logFile: string): string {
 }
 
 /**
+ * 命令结束后对本流 read-set 复哈希（cr-1653 版本保护 shell 接入点）：
+ * 命令可能直改了本流 read 过的文件——逐个重算哈希，变化的落一条归因
+ * 本流 shell 的版本条目（票据不更新；strict 下一次写被拒重读，foreign
+ * 识别「最后写入者是本流」放行）。软依赖：fileVersions 行缺席 = no-op。
+ * 返回变化文件数（>0 时调用方在输出附感知提示）。
+ */
+function noteShellFinished(
+  ctx: Context,
+  call: { agentId?: string; conversationId?: string },
+  toolName: string,
+): number {
+  const versions = ctx.get('fileVersions', false) as
+    | { noteShellFinished(call: { agentId?: string; conversationId?: string }, tool: string): number }
+    | undefined;
+  if (!versions) return 0;
+  try {
+    return versions.noteShellFinished(call, toolName);
+  } catch {
+    return 0; // 归账失败不影响命令结果
+  }
+}
+
+/** 感知提示行（变化数 >0 才有） */
+function shellChangedNote(changed: number): string {
+  return changed > 0
+    ? `\n[版本保护] 本命令修改了你此前 read 过的 ${changed} 个文件——这些文件的你已读版本已过时，继续 edit/write 前请重新 read。`
+    : '';
+}
+
+/**
  * done promise 工厂（background/handoff 共用，cr-1323）：close → 终态
+
  * （completed/killed + detail）+ 尾部输出。first-wins 归 JobsService.settle。
  */
 function doneFromClose(child: ChildProcess, logFile: string): Promise<import('ac-jobs').JobOutcome> {
@@ -312,7 +343,14 @@ export function executeShellCommand(
         ...(call.agentId !== undefined ? { ownerAgentId: call.agentId } : {}),
         ...(call.conversationId ? { conversationId: call.conversationId } : {}),
         meta: { pid: child.pid, command, cwd: dir, logFile },
-        run: () => ({ cancel: () => killProcessTree(child.pid!), done: doneFromClose(child, logFile) }),
+        // cr-1653：close 后对本流 read-set 复哈希（后台命令落盘结束时刻）
+        run: () => ({
+          cancel: () => killProcessTree(child.pid!),
+          done: doneFromClose(child, logFile).then((o) => {
+            noteShellFinished(ctx, call, deps.toolName);
+            return o;
+          }),
+        }),
       });
       return Promise.resolve({
         ok: true,
@@ -487,7 +525,14 @@ export function executeShellCommand(
           ...(call.agentId !== undefined ? { ownerAgentId: call.agentId } : {}),
           ...(call.conversationId ? { conversationId: call.conversationId } : {}),
           meta: { pid: child.pid, command, cwd: dir, logFile },
-          run: () => ({ cancel: () => killProcessTree(child.pid!), done: doneFromClose(child, logFile) }),
+          // cr-1653：close 后对本流 read-set 复哈希（handoff 命令落盘结束时刻）
+          run: () => ({
+            cancel: () => killProcessTree(child.pid!),
+            done: doneFromClose(child, logFile).then((o) => {
+              noteShellFinished(ctx, call, deps.toolName);
+              return o;
+            }),
+          }),
         });
         handoff = { jobId, logFile, pid: child.pid! };
         // 立即收束前台（timedOut 分支读 handoff 组装结果）；子进程后续
@@ -522,6 +567,9 @@ export function executeShellCommand(
     };
 
     const finish = (code: number | null) => {
+      // cr-1653：进程已退出——对本流 read-set 复哈希（handoff 分支进程仍活，
+      // 由 job done 负责；此处 timedOut&&handoff 结果不带提示）
+      const changedNote = timedOut && limits.timeoutAction === 'handoff' ? '' : shellChangedNote(noteShellFinished(ctx, call, deps.toolName));
       if (timedOut) {
         if (limits.timeoutAction === 'handoff') {
           // handoff：命令仍活——把已累积输出做全预算快照随结果返回；完整体
@@ -549,7 +597,7 @@ export function executeShellCommand(
           settle({
             ok: false,
             error: `命令超时（${effectiveTimeout}ms${clamped ? `，传入 ${timeout}ms 已按上限 ${limits.maxTimeout}ms 截断——增大 timeout 无效，需调大本 Agent 的 maxTimeout 配置` : ''}）。建议增大 timeout 参数或改用 background 后台执行。`,
-            output: { command, cwd: dir, workdir: sandbox.workdir, cwd_is_default: dir === sandbox.workdir, timed_out: true, ...(clamped ? { timeout_clamped: { requested: timeout, effective: effectiveTimeout, max: limits.maxTimeout } } : {}) },
+            output: { command, cwd: dir, workdir: sandbox.workdir, cwd_is_default: dir === sandbox.workdir, timed_out: true, ...(changedNote ? { note: changedNote.trim() } : {}), ...(clamped ? { timeout_clamped: { requested: timeout, effective: effectiveTimeout, max: limits.maxTimeout } } : {}) },
           });
         }
         return;
@@ -615,6 +663,7 @@ export function executeShellCommand(
         const parts = [
           guidance,
           `命令退出码 ${exitCode}（command-feedback：命令按预期运行后的非零退出——如测试红灯/断言失败/无命中，属命令语义输出而非工具错误；输出已在 output 字段）`,
+          changedNote.trim(),
         ].filter(Boolean);
         settle({
           ok: true,
@@ -649,6 +698,7 @@ export function executeShellCommand(
           stderr: stderrView.text,
           exit_code: exitCode,
           ...(classification !== undefined ? { failure_class: classification } : {}),
+          ...(changedNote ? { note: changedNote.trim() } : {}),
           truncated,
           total_bytes: totalBytes,
         },

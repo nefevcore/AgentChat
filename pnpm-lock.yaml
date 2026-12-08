@@ -2409,6 +2409,12 @@ importers:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      ac-edit-core:
+        specifier: workspace:*
+        version: link:../ac-edit-core
+      ac-plugin-core:
+        specifier: workspace:*
+        version: link:../ac-plugin-core
     devDependencies:
       ac-agent-loop:
         specifier: workspace:*
@@ -2480,6 +2486,9 @@ importers:
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
+      ac-agents-core:
+        specifier: workspace:*
+        version: link:../ac-agents-core
       ac-auth-core:
         specifier: workspace:*
         version: link:../ac-auth-core
@@ -3955,6 +3964,9 @@ importers:
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
+      ac-agents-core:
+        specifier: workspace:*
+        version: link:../ac-agents-core
       ac-edit-core:
         specifier: workspace:*
         version: link:../ac-edit-core

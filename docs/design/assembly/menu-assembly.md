@@ -140,7 +140,7 @@ patch 内的定义副本会随出厂定义演进而过时。裁决：**行定义
 | 5 | ~~第一方包自述归一~~ 已落地（cr-1033）：能力定义迁各包 package.json `ac.rows`（词汇 id/description/requires——name 由聚合器按包根派生禁自写；多行包合法）；构建期聚合（aggregatePackageRows → gen-row-catalog.mjs）；readCatalog 合并语义（骨架归基座/能力归 JSON 投影，部署链随行物化 row-catalog.json）；shell.yml v5 单区骨架（双区读面退役，zone 变为投影派生词） | 收口（存量基线戳经 migrate --rebase 一次收敛，定义指纹零漂移） |
 | 6 | 旧 config.json 存量（模板物化窗口期产物）在迁移批的处置 | 随 §六-3 同批 |
 | 7 | requires 推导自包内 inject 导出（服务名→行映射 gen 期生成）——白名单内唯一可再降级的字段 | 后继方向；本档保留手写（它是静态闭包校验的本体输入，无运行时真值可抄） |
-| 8 | 伴生行立法回归：COMPANION_ROWS 例外（fs-tools × file-snapshots）收口——并包或转正为行，恢复「一行 = 一包 = 一插件」 | 随 §六-5 同域后继 |
+| 8 | ~~伴生行立法回归~~ 已收口（cr-1653）：COMPANION_ROWS / COMPANION_ROW_ROOTS 退役——fs-tools × file-snapshots 转正为壳骨架行 `file-snapshots`（版本保护是正确性机制、出厂恒装），「一行 = 一包 = 一插件」恢复；伴生机制无其余用例不保留空表 | 收口 |
 
 ## 七、迁移分批（概览）
 

@@ -18,7 +18,7 @@ import * as configRow from 'ac-config';
 import * as fsToolsRow from 'ac-fs-tools';
 import * as sreRow from 'ac-str-replace-editor';
 import * as snapshotsRow from 'ac-file-snapshots';
-import type { FileSnapshotsService } from 'ac-file-snapshots';
+import type { FileSnapshotsService, FileVersionsService } from 'ac-file-snapshots';
 
 type ExecRes = { ok: boolean; output: any; error?: string };
 async function exec(ctx: Context, call: Record<string, unknown>): Promise<ExecRes> {
@@ -258,6 +258,138 @@ describe('方案 C 挂点 —— 工具写路径 × 快照服务', () => {
     });
     expect(r.ok).toBe(true); // 无快照行——写路径不受影响
     expect(fs.readFileSync(path.join(root, 'a.ts'), 'utf-8')).toBe('v2\n');
+  });
+});
+
+describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict 缺省）', () => {
+  it('read 登记票据 → 他人改 → edit 被拒（含归因 + diff）；重新 read 后放行', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'shared.ts');
+    fs.writeFileSync(target, 'line-a\nline-b\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    // 流 A read（登记票据）
+    const r1 = await exec(ctx, { name: 'read', args: { file_path: 'shared.ts' }, agentId: 'A', conversationId: 'c1' });
+    expect(r1.ok).toBe(true);
+    // 流 B（另一 Agent 另一会话）改同一文件——B 没 read 过，edit 无票据放行（old_string 兜底）
+    const r2 = await exec(ctx, {
+      name: 'edit',
+      args: { file_path: 'shared.ts', old_string: 'line-b', new_string: 'line-B' },
+      agentId: 'B', conversationId: 'c2',
+    });
+    expect(r2.ok).toBe(true);
+    // 流 A 用陈旧视图 edit——拒绝，消息含归因与 diff
+    const r3 = await exec(ctx, {
+      name: 'edit',
+      args: { file_path: 'shared.ts', old_string: 'line-a', new_string: 'line-A' },
+      agentId: 'A', conversationId: 'c1',
+    });
+    expect(r3.ok).toBe(false);
+    expect(r3.error).toContain('版本保护');
+    expect(r3.error).toContain('Agent B');
+    // since-read diff（ac-edit-core generateDiffString 行号形态：`- 2 line-b`）
+    expect(r3.error).toContain('- 2 line-b');
+    expect(r3.error).toContain('+ 2 line-B');
+    expect(r3.error).toContain('自你上次读取以来的 diff');
+    expect(fs.readFileSync(target, 'utf-8')).toBe('line-a\nline-B\n'); // 文件原状
+    // 流 A 重新 read → 票据更新 → 放行；read 输出带变更警告
+    const r4 = await exec(ctx, { name: 'read', args: { file_path: 'shared.ts' }, agentId: 'A', conversationId: 'c1' });
+    expect(r4.output.note).toContain('已被修改');
+    const r5 = await exec(ctx, {
+      name: 'edit',
+      args: { file_path: 'shared.ts', old_string: 'line-a', new_string: 'line-A' },
+      agentId: 'A', conversationId: 'c1',
+    });
+    expect(r5.ok).toBe(true);
+    // 版本链：B 的写 + A 的写（归因可查）
+    const svc = ctx.fileVersions as FileVersionsService;
+    const chain = svc.chainOf(target);
+    // 链：read 锚点（A 首次 read——非工具写入文件的观察锚点）→ B 的 edit → A 的 edit
+    expect(chain.map((e) => e.tool)).toEqual(['read', 'edit', 'edit']);
+    expect(chain.slice(1).map((e) => e.agent)).toEqual(['B', 'A']);
+    expect(chain[2].prev).toBe(chain[1].next); // 哈希链连续
+    expect(chain.every((e) => e.blob)).toBe(true); // 全文 blob 在场（回滚能力预留）
+  });
+
+  it('write 覆盖从未 read 的已存在文件 → 拒（无兜底主口）；新建文件放行；read 后放行', async () => {
+    const root = tmpRoot();
+    fs.writeFileSync(path.join(root, 'exists.md'), 'old\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    const r1 = await exec(ctx, { name: 'write', args: { file_path: 'exists.md', content: 'new\n' }, agentId: 'A', conversationId: 'c1' });
+    expect(r1.ok).toBe(false);
+    expect(r1.error).toContain('从未 read');
+    expect(fs.readFileSync(path.join(root, 'exists.md'), 'utf-8')).toBe('old\n');
+    const r2 = await exec(ctx, { name: 'write', args: { file_path: 'fresh.md', content: 'x\n' }, agentId: 'A', conversationId: 'c1' });
+    expect(r2.ok).toBe(true); // 新建放行
+    await exec(ctx, { name: 'read', args: { file_path: 'exists.md' }, agentId: 'A', conversationId: 'c1' });
+    const r3 = await exec(ctx, { name: 'write', args: { file_path: 'exists.md', content: 'new\n' }, agentId: 'A', conversationId: 'c1' });
+    expect(r3.ok).toBe(true);
+  });
+
+  it('同一步并行多个 edit 同文件：票据在每次成功写后更新——不被自己拒掉', async () => {
+    const root = tmpRoot();
+    fs.writeFileSync(path.join(root, 'multi.ts'), 'a\nb\nc\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    await exec(ctx, { name: 'read', args: { file_path: 'multi.ts' }, agentId: 'A', conversationId: 'c1' });
+    const results = await Promise.all([
+      exec(ctx, { name: 'edit', args: { file_path: 'multi.ts', old_string: 'a', new_string: 'A' }, agentId: 'A', conversationId: 'c1' }),
+      exec(ctx, { name: 'edit', args: { file_path: 'multi.ts', old_string: 'b', new_string: 'B' }, agentId: 'A', conversationId: 'c1' }),
+      exec(ctx, { name: 'edit', args: { file_path: 'multi.ts', old_string: 'c', new_string: 'C' }, agentId: 'A', conversationId: 'c1' }),
+    ]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(fs.readFileSync(path.join(root, 'multi.ts'), 'utf-8')).toBe('A\nB\nC\n');
+  });
+
+  it('档位：Agent 级 settings[fs-tools].versioning=off 关闭；foreign 放行本流 shell 直改；strict 拒', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'mode.ts');
+    fs.writeFileSync(target, 'v1\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    const svc = ctx.fileVersions as FileVersionsService;
+    // 本流 read 后用 pwsh 直改（模拟：外部写，不经工具）
+    await exec(ctx, { name: 'read', args: { file_path: 'mode.ts' }, agentId: 'A', conversationId: 'c1' });
+    fs.writeFileSync(target, 'v1\nvia-shell\n', 'utf-8');
+    // strict（缺省）：拒
+    const r1 = await exec(ctx, { name: 'edit', args: { file_path: 'mode.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A', conversationId: 'c1' });
+    expect(r1.ok).toBe(false);
+    // 经 noteShellFinished 记账（shell-tools 命令结束接入点——对本流 read-set 复哈希）
+    expect(svc.noteShellFinished({ agentId: 'A', conversationId: 'c1' }, 'pwsh')).toBe(1);
+    expect(svc.chainOf(target).map((e) => e.tool)).toContain('pwsh'); // 落了归因本流 shell 的条目
+    // 没装 agents 服务：settings 档位读不到 → 用全壳兜底（行配置 versioning）验证 foreign
+    const root2 = tmpRoot();
+    const target2 = path.join(root2, 'mode2.ts');
+    fs.writeFileSync(target2, 'v1\n', 'utf-8');
+    const { ctx: ctx2 } = await boot(root2, path.join(root2, 'snaps2'), { versioning: 'foreign' } as never);
+    await exec(ctx2, { name: 'read', args: { file_path: 'mode2.ts' }, agentId: 'A', conversationId: 'c1' });
+    // foreign 档：本流 read → shell 直改（记账）→ 最后写入者是本流 → edit 放行
+    fs.writeFileSync(target2, 'v1\nvia-shell\n', 'utf-8');
+    (ctx2.fileVersions as FileVersionsService).noteShellFinished({ agentId: 'A', conversationId: 'c1' }, 'pwsh');
+    const r2 = await exec(ctx2, { name: 'edit', args: { file_path: 'mode2.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A', conversationId: 'c1' });
+    expect(r2.ok).toBe(true);
+    void svc;
+  });
+
+  it('str_replace_editor：str_replace/insert 同受保护；create 新建落链', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'sre.ts');
+    fs.writeFileSync(target, 'x\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    await exec(ctx, { name: 'read', args: { file_path: 'sre.ts' }, agentId: 'A', conversationId: 'c1' });
+    await exec(ctx, { name: 'edit', args: { file_path: 'sre.ts', old_string: 'x', new_string: 'y' }, agentId: 'B', conversationId: 'c2' });
+    const r = await exec(ctx, {
+      name: 'str_replace_editor',
+      args: { command: 'str_replace', path: 'sre.ts', old_str: 'y', new_str: 'z' },
+      agentId: 'A', conversationId: 'c1',
+    });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('版本保护');
+    const c = await exec(ctx, {
+      name: 'str_replace_editor',
+      args: { command: 'create', path: 'new.md', file_text: 'n\n' },
+      agentId: 'A', conversationId: 'c1',
+    });
+    expect(c.ok).toBe(true);
+    const chain = (ctx.fileVersions as FileVersionsService).chainOf(path.join(root, 'new.md'));
+    expect(chain.map((e) => e.tool)).toEqual(['str_replace_editor.create']);
   });
 });
 

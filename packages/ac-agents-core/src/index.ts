@@ -17,3 +17,4 @@ export * from './config-chain.ts';
 export * from './write.ts';
 export * from './fixture.ts';
 export * from './auth-shape.ts';
+export * from './shares.ts'; // 文件共享授予（cr-1654）

@@ -12,7 +12,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 describe('auditDataRootLayers（契约面）', () => {
   it('契约内全部顶层项不告警（分类表快照锁）', () => {
-    for (const d of ['agents', 'meta', 'credentials', 'viewer', 'usage', 'files', 'file-snapshots',
+    for (const d of ['agents', 'meta', 'credentials', 'viewer', 'usage', 'files', 'file-snapshots', 'file-versions',
       'sap-adt', 'outbox', 'profile', '.runtime', 'plugins', 'skills',
       // cr-1516 补录（平台写者在册）
       'index', 'reception', 'screenshots', 'browser-profile',

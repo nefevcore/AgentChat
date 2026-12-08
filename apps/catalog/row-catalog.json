@@ -326,6 +326,16 @@
       "path": "packages/ac-jobs"
     },
     {
+      "id": "file-snapshots",
+      "tree": "shell",
+      "zone": "skeleton",
+      "description": "文件首见快照 + 版本链（cr-1653 转正骨架行：陈旧写保护是正确性机制、出厂恒装——收口 COMPANION_ROWS 例外，menu-assembly §六-8）",
+      "requires": [
+        "config"
+      ],
+      "path": "packages/ac-file-snapshots"
+    },
+    {
       "id": "artifacts",
       "tree": "shell",
       "zone": "capability",
