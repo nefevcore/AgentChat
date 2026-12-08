@@ -1682,4 +1682,5 @@
 - 【cr-1661 2026-12-08 perf(ledger): session/history steps:summary 档带 steps 的终稿行剥离行级 content——前端按步展开不读它、末步 content 已是同一份全文（响应体 -45%）】
 - 【cr-1662 2026-12-08 edit readback 窗口修复：编辑区按新内容坐标取行范围（原按起点 ±3 取——多行替换的块尾与后文缺失、多处编辑前处变长后处窗口漂移）】
 - 【cr-1663 2026-12-08 edit 成功输出去 diff 文本体与 edits_applied（模型自付 old/new 的复述、零活消费方；readback 修全后由其承担落点核验）——ac-edit-core 增量路径改为纯变更摘要，generateDiffString 保留供前端面板与版本保护消费】
+- 【cr-1664 2026-12-08 文件编辑面板改文件视角：展示文件自身跨会话/跨 Agent 的版本变迁（宿主 fileVersions/chain + diff RPC、前端全时间线视图、本会话段高亮、截断标注）——读面给人类读，现有会话视角重放层保留】
 
