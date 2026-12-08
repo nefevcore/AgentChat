@@ -26,9 +26,14 @@
 // 方案 C（快照初版补全）：拉服务端首见快照（fileSnapshots/list）
 // 接管存量断链——会话开始前已存在的文件也能完整 diff（快照底 +
 // 会话内编辑链重放）。RPC 缺席/失败 = 回落方案 A 纯重放。
+//
+// 全时间线（cr-1664，文件视角）：视图下拉新增「全时间线」——左侧版本
+// 列表（跨会话 / 跨 Agent / 外部修改，本会话段高亮），右侧 = 选中两版
+// diff（fileVersions/diff）或单版全文（fileVersions/content）。数据源是
+// 宿主落盘版本链（fileVersions/chain），与上方会话视角重放并列不替换。
 // ============================================================
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { IconAction, Icon, Select, Tooltip, toastError } from '@agentchat/webui-kit';
+import { IconAction, Icon, Select, Tooltip, toastError, BusyRing } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { countLineChanges } from 'ac-edit-core/src/diff.ts';
 import { openLocalFile, openWith } from 'ac-client-ui-workspace/client/api';
@@ -40,9 +45,14 @@ import { useFeedStore } from './feedStore.ts';
 import {
   extractFileEdits, replayFiles, applySnapshots, applyDiskFinals, diffOfSummary,
   diffOfStep, editStepsOf, diffOfContent,
+  buildTimeline, timelineSegments, timelineTruncation,
   type FileEditSummary, type FileDiffResult, type FileEditStep,
   type RemoteSnapshot, type DiskContents,
+  type VersionEntryLike, type VersionNode, type VersionLimits, type TimelineTruncation,
 } from './fileEdits.ts';
+
+/** 绝对路径形态（Windows 盘符 / POSIX 根）——相对路径需会话工作区上下文才能寻址 */
+const ABS_PATH_RE = /^([a-zA-Z]:[\\/]|\/)/;
 
 const feed = useFeedStore();
 const ui = useUiStore();
@@ -121,7 +131,7 @@ async function refreshSnapshots(): Promise<void> {
 async function loadDiskForPartials(): Promise<void> {
   if (!rpc) { diskContents.value = {}; return; }
   const partialPaths = [...analysisOf().files.values()]
-    .filter((s) => s.partial && /^([a-zA-Z]:[\\/]|\/)/.test(s.path)) // 绝对路径形态
+    .filter((s) => s.partial && ABS_PATH_RE.test(s.path)) // 绝对路径形态
     .map((s) => s.path.replace(/\\/g, '/'));
   if (partialPaths.length === 0) {
     // 已空不再赋值：流式期 refreshSnapshots 频率上升（after-execute 逐工具
@@ -153,6 +163,7 @@ const offEvents = rpc?.onEvent((type: string, args: unknown[]) => {
     const [request] = args as Array<{ conversationId?: string } | undefined>;
     if (request?.conversationId && request.conversationId === conversationId.value) {
       void refreshSnapshots();
+      void refreshTimelineIfActive();
     }
     return;
   }
@@ -162,6 +173,9 @@ const offEvents = rpc?.onEvent((type: string, args: unknown[]) => {
     const tool = typeof call.name === 'string' ? call.name : '';
     if (tool !== 'write' && tool !== 'edit' && tool !== 'str_replace_editor') return;
     void refreshSnapshots();
+    // 版本链按工具落盘——其他会话 / 其他 Agent 的写入不带本会话键，走 loop/after-run
+    //（各自会话）刷新；本会话写工具完成即刻可见
+    void refreshTimelineIfActive();
   }
 }) ?? (() => undefined);
 onBeforeUnmount(() => offEvents());
@@ -281,8 +295,10 @@ const wrap = ref(false);
 // ── 逐次回放（视图选择）──
 // 选中态 per-path：'' = 总览（初版→终版——默认）；'content' = 当前内容
 // （终版全文直读——新建文件等 diff 基底缺失场景的内容可见面）；数字 =
-// 单次编辑步序（对应 editStepsOf 索引）。跨文件独立、重放数据变化时归零。
-const viewSel = ref<Map<string, number | 'content' | ''>>(new Map());
+// 单次编辑步序（对应 editStepsOf 索引）；'timeline' = 全时间线（cr-1664）。
+// 跨文件独立、重放数据变化时归零。
+type ViewSel = number | 'content' | '' | 'timeline';
+const viewSel = ref<Map<string, ViewSel>>(new Map());
 
 /** 单文件可回放步（时间序；comparable 文件至少 1 步） */
 function stepsOf(s: FileEditSummary): FileEditStep[] {
@@ -294,7 +310,7 @@ function stepsOf(s: FileEditSummary): FileEditStep[] {
  * 初版=终版）默认「当前内容」，展开即见内容无需手动切换；用户显式
  * 选择后（含选回总览）以选择为准。
  */
-function viewOf(path: string): number | 'content' | '' {
+function viewOf(path: string): ViewSel {
   const v = viewSel.value.get(path);
   if (v !== undefined) return v;
   const s = analysis.value.files.get(path);
@@ -303,12 +319,12 @@ function viewOf(path: string): number | 'content' | '' {
   }
   return '';
 }
-function setView(path: string, v: number | 'content' | '') {
+function setView(path: string, v: ViewSel) {
   viewSel.value = new Map(viewSel.value).set(path, v);
 }
 
 /** 当前生效视图：选中步失效（编辑序列变化——越界）时回落总览 */
-function effectiveView(s: FileEditSummary): number | 'content' | '' {
+function effectiveView(s: FileEditSummary): ViewSel {
   const v = viewOf(s.path);
   if (typeof v === 'number' && v >= stepsOf(s).length) return '';
   return v;
@@ -319,11 +335,13 @@ function effectiveView(s: FileEditSummary): number | 'content' | '' {
 function viewOptionOf(s: FileEditSummary): string {
   const v = effectiveView(s);
   if (v === 'content') return 'content';
+  if (v === 'timeline') return 'timeline';
   return v === '' ? '' : stepsOf(s)[v]?.event.callId ?? '';
 }
 function selectViewByOption(s: FileEditSummary, option: string) {
   if (option === '') { setView(s.path, ''); return; }
   if (option === 'content') { setView(s.path, 'content'); return; }
+  if (option === 'timeline') { setView(s.path, 'timeline'); return; }
   const idx = stepsOf(s).findIndex((st) => st.event.callId === option);
   setView(s.path, idx >= 0 ? idx : '');
 }
@@ -336,16 +354,18 @@ const viewOptions = computed(() => {
   const opts: Array<{ value: string; label: string }> = [{ value: '', label: '初版 → 终版' }];
   for (const st of stepsOf(s)) opts.push({ value: st.event.callId, label: stepOptionLabel(st) });
   if (s.finalContent !== null) opts.push({ value: 'content', label: '当前内容' });
+  opts.push({ value: 'timeline', label: '全时间线' });
   return opts;
 });
 
 /** 视图序列（线性化——上一/下一版本按钮的游标面）：[总览, 编辑
  * #1..#N, 当前内容（若有）]，与下拉选项同序同员。 */
-function viewSeq(s: FileEditSummary): Array<number | 'content' | ''> {
-  const seq: Array<number | 'content' | ''> = [''];
+function viewSeq(s: FileEditSummary): ViewSel[] {
+  const seq: ViewSel[] = [''];
   const steps = stepsOf(s);
   for (let i = 0; i < steps.length; i++) seq.push(i);
   if (s.finalContent !== null) seq.push('content');
+  seq.push('timeline');
   return seq;
 }
 
@@ -356,12 +376,19 @@ function viewCursor(s: FileEditSummary): number {
   return idx >= 0 ? idx : 0;
 }
 
-/** 上一/下一版本（边界钳制不动；点击即写入选中态——下拉/时间线联动同步） */
+/** 上一/下一版本（边界钳制不动；点击即写入选中态——下拉/时间线联动同步）。
+ *  全时间线视图内 = 步进时间线选中版本（不离开该视图）。 */
 function stepView(s: FileEditSummary, dir: -1 | 1): void {
+  if (effectiveView(s) === 'timeline') { stepTimeline(dir); return; }
   const seq = viewSeq(s);
   const next = viewCursor(s) + dir;
   if (next < 0 || next >= seq.length) return;
   setView(s.path, seq[next]);
+}
+/** 步进钮禁用态（视图序列游标边界 / 时间线版本游标边界） */
+function navDisabled(s: FileEditSummary, dir: -1 | 1): boolean {
+  if (effectiveView(s) === 'timeline') return tlNavDisabled(dir);
+  return dir < 0 ? viewCursor(s) === 0 : viewCursor(s) >= viewSeq(s).length - 1;
 }
 
 /** 当前视图 diff：总览 = diffOf 既有；单次 = diffOfStep；当前内容 = 全文 + 行。
@@ -374,8 +401,8 @@ const viewDiffByPath = computed(() => {
     const v = effectiveView(s);
     if (v === 'content') m.set(s.path, diffOfContent(s));
     else if (v === '') m.set(s.path, diffOf(analysis.value.diffs, s));
-    else {
-      const step = stepsOf(s).at(Number(v));
+    else if (typeof v === 'number') { // 'timeline' 不经此表（右窗格另取 fileVersions/*）
+      const step = stepsOf(s).at(v);
       m.set(s.path, step ? diffOfStep(step) : diffOf(analysis.value.diffs, s));
     }
   }
@@ -383,6 +410,222 @@ const viewDiffByPath = computed(() => {
 });
 function viewDiff(s: FileEditSummary): FileDiffResult {
   return viewDiffByPath.value.get(s.path) ?? diffOf(analysis.value.diffs, s);
+}
+
+// ── 全时间线（cr-1664）：文件视角——跨会话 / 跨 Agent 的版本变迁 ──
+// 数据源 = 宿主 fileVersions/chain（落盘版本链直读，不依赖会话消息流）；
+// 右窗格按需拉 fileVersions/diff|content（单版全文 / 任两版对比）。
+interface TimelineState {
+  pathKey: string;
+  /** 时间线节点（read 观察锚点已滤——buildTimeline） */
+  nodes: VersionNode[];
+  limits: VersionLimits;
+  truncation: TimelineTruncation;
+  /** 链上条目总数（含 read 锚点——节点空而有锚点 = 「仅读取、无写入」） */
+  rawCount: number;
+}
+const timeline = ref<TimelineState | null>(null);
+/** 拉取失败（路径定位不到 / RPC 缺席）——与「空链」分开展示 */
+const timelineFailed = ref(false);
+/** 选中版本（时间线节点下标）：单选（from null）= 该版全文；双选 = from→to 对比（恒 from < to） */
+const tlFrom = ref<number | null>(null);
+const tlTo = ref<number | null>(null);
+const isTimeline = computed(() => sel.value !== null && effectiveView(sel.value) === 'timeline');
+
+let timelineSeq = 0;
+/** 缺省选中 = 最近一次变更（前一版 → 最新版）；仅一版 = 该版全文 */
+function resetTlSelection(n: number): void {
+  tlTo.value = n > 0 ? n - 1 : null;
+  tlFrom.value = n > 1 ? n - 2 : null;
+}
+
+/** 拉选中文件的版本链。路径口径与宿主 fileVersions/chain 一致：绝对形态直传；
+ *  相对形态带会话上下文（readContext——openLocally 同源）由宿主按挂载工作区定位。 */
+async function refreshTimeline(): Promise<void> {
+  const s = sel.value;
+  const seq = ++timelineSeq;
+  if (!rpc || !s) { timeline.value = null; timelineFailed.value = false; return; }
+  const abs = ABS_PATH_RE.test(s.path) ? s.path.replace(/\\/g, '/') : null;
+  try {
+    const r = await rpc.call<{ pathKey: string; entries?: VersionEntryLike[]; limits: VersionLimits }>(
+      'fileVersions/chain',
+      abs !== null ? { absPath: abs } : { path: s.path, ...readContext.value },
+    );
+    if (seq !== timelineSeq) return; // 选中文件已换——丢弃迟到响应
+    const entries = Array.isArray(r.entries) ? r.entries : [];
+    const nodes = buildTimeline(entries, conversationId.value);
+    // 选中态保持：同下标节点哈希未变（链是追加式——刷新不抢用户正在看的版本）
+    const unchanged = (i: number | null): boolean => {
+      if (i === null) return false;
+      const before = timeline.value?.nodes[i]?.next;
+      return before !== undefined && before === nodes[i]?.next;
+    };
+    if (!unchanged(tlTo.value) || (tlFrom.value !== null && !unchanged(tlFrom.value))) resetTlSelection(nodes.length);
+    timeline.value = {
+      pathKey: r.pathKey,
+      nodes,
+      limits: r.limits,
+      truncation: timelineTruncation(entries, r.limits),
+      rawCount: entries.length,
+    };
+    timelineFailed.value = false;
+  } catch {
+    if (seq !== timelineSeq) return;
+    timeline.value = null;
+    timelineFailed.value = true;
+  }
+}
+function refreshTimelineIfActive(): void {
+  if (isTimeline.value) void refreshTimeline();
+}
+// 会话键入源：同路径文件跨会话仍选中时，本会话标记要随新会话重算
+watch([selected, isTimeline, conversationId], refreshTimelineIfActive, { immediate: true });
+
+/** 行点击：无选中 / 双选 → 单选该版；单选后再点另一版 → 两版对比；点已选行不动 */
+function clickNode(i: number): void {
+  const cur = tlTo.value;
+  if (cur === null || tlFrom.value !== null) { tlFrom.value = null; tlTo.value = i; return; }
+  if (i === cur) return;
+  tlFrom.value = Math.min(cur, i);
+  tlTo.value = Math.max(cur, i);
+}
+/** 与上一版对比（行尾快捷——i ≥ 1） */
+function diffWithPrev(i: number): void {
+  tlFrom.value = i - 1;
+  tlTo.value = i;
+}
+function tlNavDisabled(dir: -1 | 1): boolean {
+  const n = timeline.value?.nodes.length ?? 0;
+  const a = tlFrom.value;
+  const b = tlTo.value;
+  if (b === null) return true;
+  if (a !== null) return dir < 0 ? a === 0 : b >= n - 1; // 双选窗整体滑动
+  return dir < 0 ? b === 0 : b >= n - 1;
+}
+/** 上一/下一版本（时间线）：双选 = 窗口整体滑动（保持跨度）；单选 = 游标步进 */
+function stepTimeline(dir: -1 | 1): void {
+  if (tlNavDisabled(dir)) return;
+  tlTo.value = tlTo.value! + dir;
+  if (tlFrom.value !== null) tlFrom.value = tlFrom.value! + dir;
+}
+
+// ── 右窗格：选中两版 diff / 单版全文 ──
+/** fileVersions/diff|content 回执同形（available + 按需字段） */
+interface TlRpc { available: boolean; diff?: string; added?: number; removed?: number; content?: string }
+type TlPaneKind = 'none' | 'loading' | 'diff' | 'content' | 'unavailable';
+interface TlPane { kind: TlPaneKind; text: string; added?: number; removed?: number }
+const NONE_PANE: TlPane = { kind: 'none', text: '' };
+const tlPane = ref<TlPane>(NONE_PANE);
+let paneSeq = 0;
+/** 已取回的窗格内容（键 = pathKey:from:to；来回点选不重拉） */
+const paneCache = new Map<string, TlPane>();
+/** 窗格请求键：pathKey + 选中两版哈希（无选中 = null） */
+const tlPaneKey = computed<string | null>(() => {
+  const st = timeline.value;
+  const a = tlFrom.value;
+  const b = tlTo.value;
+  if (!st || b === null || b >= st.nodes.length) return null;
+  const from = a !== null && a < st.nodes.length ? st.nodes[a].next : '';
+  return st.pathKey + ':' + from + ':' + st.nodes[b].next;
+});
+watch(tlPaneKey, (key) => void loadPane(key), { immediate: true });
+async function loadPane(key: string | null): Promise<void> {
+  const st = timeline.value;
+  if (key === null || !st || !rpc) { tlPane.value = NONE_PANE; return; }
+  const seq = ++paneSeq; // 每次键变化都作废在途请求（缓存命中路径同理）
+  const cached = paneCache.get(key);
+  if (cached !== undefined) { tlPane.value = cached; return; }
+  const to = st.nodes[tlTo.value!];
+  const from = tlFrom.value !== null ? st.nodes[tlFrom.value] : null;
+  if (!to.blob || from?.blob === false) { tlPane.value = { kind: 'unavailable', text: '' }; return; }
+  tlPane.value = { kind: 'loading', text: '' };
+  try {
+    // 两 RPC 同形回执（available + 按需字段）——按选中态分派，统一一面类型
+    const r = from
+      ? await rpc.call<TlRpc>('fileVersions/diff', { pathKey: st.pathKey, from: from.next, to: to.next })
+      : await rpc.call<TlRpc>('fileVersions/content', { pathKey: st.pathKey, hash: to.next });
+    if (seq !== paneSeq) return;
+    const pane: TlPane = !r.available ? { kind: 'unavailable', text: '' }
+      : from ? { kind: 'diff', text: r.diff ?? '', added: r.added ?? 0, removed: r.removed ?? 0 }
+        : { kind: 'content', text: r.content ?? '' };
+    if (pane.kind !== 'unavailable') {
+      if (paneCache.size >= 100) paneCache.delete(paneCache.keys().next().value as string);
+      paneCache.set(key, pane);
+    }
+    tlPane.value = pane;
+  } catch {
+    if (seq === paneSeq) tlPane.value = { kind: 'unavailable', text: '' };
+  }
+}
+const tlPaneLabel = computed(() => {
+  const a = tlFrom.value;
+  const b = tlTo.value;
+  if (b === null) return '全时间线';
+  return a === null ? `版本 ${b + 1} 全文` : `版本 ${a + 1} → 版本 ${b + 1}`;
+});
+const tlLines = computed<DiffLine[]>(() => (tlPane.value.kind === 'diff' || tlPane.value.kind === 'content'
+  ? tlPane.value.text.split('\n').map((line) => parseDiffLine(line, tlPane.value.kind === 'content'))
+  : []));
+
+// ── 左列表：行模型（段界来自 timelineSegments——本会话段左缘竖条的起止）──
+interface TlRow { node: VersionNode; index: number; inCurrentSession: boolean; segStart: boolean; segEnd: boolean }
+const tlRows = computed<TlRow[]>(() => {
+  const nodes = timeline.value?.nodes ?? [];
+  let offset = 0;
+  return timelineSegments(nodes).flatMap((seg) => {
+    const start = offset;
+    offset += seg.nodes.length;
+    return seg.nodes.map((node, i): TlRow => ({
+      node, index: start + i, inCurrentSession: seg.inCurrentSession,
+      segStart: i === 0, segEnd: i === seg.nodes.length - 1,
+    }));
+  });
+});
+const tlHasSession = computed(() => tlRows.value.some((r) => r.inCurrentSession));
+/** 行类：本会话段（左缘竖条按段起止收圆角）+ 选中态（A/B 两版） */
+function rowClass(row: TlRow): Record<string, boolean> {
+  return {
+    'in-session': row.inCurrentSession,
+    'seg-start': row.segStart,
+    'seg-end': row.segEnd,
+    'is-selected': row.index === tlTo.value || row.index === tlFrom.value,
+  };
+}
+/** GC 截断标注（读面诚实性——cr-1664 方案 A：接受截断、如实标注） */
+const tlNotes = computed(() => {
+  const st = timeline.value;
+  if (!st) return [];
+  const out: string[] = [];
+  if (st.truncation.capped) {
+    out.push(`已达保留上限 ${st.limits.keepPerFile} 版——更早的版本可能已被清理，仅展示最近 ${st.nodes.length} 版`);
+  }
+  if (st.truncation.expiresInDays !== null) {
+    out.push(`整条版本链 ${st.truncation.expiresInDays} 天后超出保留期（${st.limits.maxAgeDays} 天）被清理`);
+  }
+  return out;
+});
+
+function agentLabel(n: VersionNode): string {
+  if (n.agent !== null) return n.agentName ?? n.agent;
+  return '外部修改';
+}
+function toolLabel(n: VersionNode): string {
+  return n.tool ?? 'IDE / git / 未登记命令';
+}
+/** 时间线时刻（timeOf 同一时分口径）：当天只显时分；跨天附月日；跨年附年 */
+function timeLabel(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const hm = timeOf(ts);
+  if (d.toDateString() === now.toDateString()) return hm;
+  const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`;
+}
+function rowTitle(n: VersionNode): string {
+  const who = n.agent === null ? '外部修改（用户 IDE / git / 未登记命令）' : `${n.agentName ?? n.agent}（${n.agent}）`;
+  const conv = n.conv === null ? '' : ` · 会话 ${n.conv}`;
+  const stat = n.added === null || n.removed === null ? '' : ` · +${n.added}/-${n.removed}`;
+  return `${timeLabel(n.ts)} · ${who}${conv} · ${toolLabel(n)}${stat}`;
 }
 
 // ── 分段链展示辅助（方案 B）：段界并入下拉选项文本（cr-192——optgroup
@@ -399,6 +642,7 @@ function unreplayableOf(s: FileEditSummary): number {
 function viewLabel(s: FileEditSummary): string {
   const v = effectiveView(s);
   if (v === 'content') return '文件当前内容';
+  if (v === 'timeline') return tlPaneLabel.value;
   if (v === '') return '初版 → 终版';
   const base = `编辑 #${v + 1}`;
   // 段首步（segment>0 且 segmentStep===0）= 外部修改后首步——附注
@@ -454,9 +698,13 @@ function parseDiffOf(path: string): DiffLine[] {
  *  border(1)，数字净宽 N×1ch 之外补 17px 常量。两列（del/ctx 或 add/ctx）
  *  同行共用一列渲染，取全行最大值即可。 */
 const NUM_COL_EXTRA_PX = 17;
+/** 当前视图的渲染行（会话视角 = 选中文件 diff 解析；全时间线 = 右窗格 diff/全文） */
+const activeLines = computed<DiffLine[]>(() => (sel.value !== null && effectiveView(sel.value) === 'timeline'
+  ? tlLines.value
+  : parseDiffOf(sel.value?.path ?? '')));
 const numColWidth = computed(() => {
   let max = 0;
-  for (const line of parseDiffOf(sel.value?.path ?? '')) {
+  for (const line of activeLines.value) {
     if (line.num.length > max) max = line.num.length;
   }
   return `calc(${Math.max(max, 2)}ch + ${NUM_COL_EXTRA_PX}px)`;
@@ -474,12 +722,11 @@ function dirLabel(s: FileEditSummary): string {
   const idx = Math.max(s.path.lastIndexOf('/'), s.path.lastIndexOf('\\'));
   return idx > 0 ? s.path.slice(0, idx + 1) : '';
 }
+const pad2 = (v: number): string => String(v).padStart(2, '0');
 function timeOf(ts: number): string {
   if (!ts) return '';
   const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 // ── 本地打开（系统默认程序；服务端按会话/Agent 工作区基准定位路径）──
 const openLocalPaths = ref(new Map<string, 'opening' | 'error'>());
@@ -550,6 +797,7 @@ function flashCopy(state: 'copied' | 'error') {
  *  编辑步取 step.after（该步后全文——editStepsOf 版本点形态） */
 function viewContentOf(s: FileEditSummary): string | null {
   const v = effectiveView(s);
+  if (v === 'timeline') return tlPane.value.kind === 'diff' || tlPane.value.kind === 'content' ? tlPane.value.text : null;
   if (v === 'content' || v === '') return s.finalContent;
   return stepsOf(s).at(Number(v))?.after ?? null;
 }
@@ -601,9 +849,8 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
             :title="sel.path"
             @update:model-value="(v) => selectFile(v)"
           />
-          <!-- 版本选择（当前内容 / 编辑次数 > 1 才有逐次视角）+ 步进 + 换行 -->
+          <!-- 版本选择（初版→终版 / 单次编辑 / 当前内容 / 全时间线）+ 步进 + 换行 -->
           <Select
-            v-if="sel.finalContent !== null || stepsOf(sel).length > 1"
             class="fe-view-select"
             :options="viewOptions"
             :model-value="viewOptionOf(sel)"
@@ -611,10 +858,10 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
           />
           <span class="fe-view-nav">
             <Tooltip text="上一版本" placement="top">
-              <IconAction icon="chevron-left" label="上一版本" :size="13" suppress-title :disabled="viewCursor(sel) === 0" @click="stepView(sel, -1)" />
+              <IconAction icon="chevron-left" label="上一版本" :size="13" suppress-title :disabled="navDisabled(sel, -1)" @click="stepView(sel, -1)" />
             </Tooltip>
             <Tooltip text="下一版本" placement="top">
-              <IconAction icon="chevron-right" label="下一版本" :size="13" suppress-title :disabled="viewCursor(sel) >= viewSeq(sel).length - 1" @click="stepView(sel, 1)" />
+              <IconAction icon="chevron-right" label="下一版本" :size="13" suppress-title :disabled="navDisabled(sel, 1)" @click="stepView(sel, 1)" />
             </Tooltip>
           </span>
           <!-- 自动换行（icon 开关 + on 态高亮） -->
@@ -655,18 +902,83 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
           </span>
         </div>
 
-        <!-- 断链提示（存量文件打头） -->
-        <div v-if="sel.diskBackfill" class="fe-partial-note">
-          此文件无会话首见快照——初版自磁盘终版逆向回推编辑记录（自会话内首次可回推点起算）
-        </div>
-        <div v-else-if="sel.partial" class="fe-partial-note">
-          <template v-if="sel.finalContent !== null">此文件在会话开始前已存在——diff 自会话内首次全量写入起算</template>
-          <template v-else>此文件在会话开始前已存在，会话内无全量写入——无法重建内容，仅展示编辑统计</template>
-        </div>
-        <div v-if="unreplayableOf(sel) > 0" class="fe-partial-note warn">有 {{ unreplayableOf(sel) }} 条编辑无法在重放中定位或回放（外部修改或消息流残缺）——终版可能与实际有偏差</div>
+        <!-- 断链提示（存量文件打头）——会话视角重放层的说明，全时间线视图不展示 -->
+        <template v-if="!isTimeline">
+          <div v-if="sel.diskBackfill" class="fe-partial-note">
+            此文件无会话首见快照——初版自磁盘终版逆向回推编辑记录（自会话内首次可回推点起算）
+          </div>
+          <div v-else-if="sel.partial" class="fe-partial-note">
+            <template v-if="sel.finalContent !== null">此文件在会话开始前已存在——diff 自会话内首次全量写入起算</template>
+            <template v-else>此文件在会话开始前已存在，会话内无全量写入——无法重建内容，仅展示编辑统计</template>
+          </div>
+          <div v-if="unreplayableOf(sel) > 0" class="fe-partial-note warn">有 {{ unreplayableOf(sel) }} 条编辑无法在重放中定位或回放（外部修改或消息流残缺）——终版可能与实际有偏差</div>
+        </template>
+
+        <!-- 全时间线（cr-1664，文件视角）：左版本列表（本会话段左缘竖条）+ 右 diff / 单版全文。
+             窄面板（<560px）上下堆叠——列表限高、diff 区吸收剩余 -->
+        <template v-if="isTimeline">
+          <div v-if="timelineFailed" class="fe-no-diff">无法读取版本链——文件路径无法定位到磁盘（相对路径需会话工作区上下文）</div>
+          <div v-else-if="!timeline" class="fe-tl-hint"><BusyRing label="读取版本链" /></div>
+          <div v-else-if="tlRows.length === 0" class="fe-no-diff">
+            <template v-if="timeline.rawCount > 0">此文件在版本链上只有读取记录，尚无工具写入的版本</template>
+            <template v-else>暂无版本链——自文件首次被工具写入起记录（版本链上线前的历史不留档）</template>
+          </div>
+          <div v-else class="fe-timeline" :class="{ stacked: ui.auxWidth < 560 }">
+            <div class="fe-tl-list">
+              <div v-for="note in tlNotes" :key="note" class="fe-tl-note">{{ note }}</div>
+              <div v-if="tlHasSession" class="fe-tl-note fe-tl-legend"><span class="fe-tl-bar"></span>本会话写入</div>
+              <div
+                v-for="row in tlRows"
+                :key="row.index"
+                class="fe-tl-row"
+                :class="rowClass(row)"
+                role="button" tabindex="0" :title="rowTitle(row.node)"
+                @click="clickNode(row.index)"
+                @keydown.enter.prevent="clickNode(row.index)"
+                @keydown.space.prevent="clickNode(row.index)"
+              >
+                <div class="fe-tl-l1">
+                  <span class="fe-tl-time">{{ timeLabel(row.node.ts) }}</span>
+                  <span class="fe-tl-agent">{{ agentLabel(row.node) }}</span>
+                  <span v-if="row.index === tlFrom" class="ui-badge dim">A</span>
+                  <span v-if="row.index === tlTo" class="ui-badge info">{{ tlFrom === null ? '选中' : 'B' }}</span>
+                </div>
+                <div class="fe-tl-l2">
+                  <span class="fe-tl-tool">{{ toolLabel(row.node) }}</span>
+                  <span v-if="row.node.added !== null && row.node.removed !== null" class="fe-tl-stat"><span class="fe-add-num">+{{ row.node.added }}</span><span class="fe-del-num">/-{{ row.node.removed }}</span></span>
+                  <span v-if="!row.node.blob" class="fe-tl-noblob">内容未留档</span>
+                  <IconAction v-if="row.index > 0" class="fe-tl-prev" icon="chevron-up" label="与上一版对比" :size="12" suppress-title @click.stop="diffWithPrev(row.index)" />
+                </div>
+              </div>
+            </div>
+            <div class="fe-tl-pane">
+              <div class="fe-diff-meta">
+                <span class="fe-view-label">{{ tlPaneLabel }}</span>
+                <span v-if="tlPane.kind === 'diff'" class="fe-diff-stat">+{{ tlPane.added }} / -{{ tlPane.removed }}</span>
+              </div>
+              <div class="fe-diff">
+                <template v-if="tlPane.kind === 'diff' || tlPane.kind === 'content'">
+                  <div
+                    v-for="(line, i) in tlLines.slice(0, 400)"
+                    :key="i"
+                    class="fe-diff-line"
+                    :class="[wrap ? 'wrap' : '', 'fe-' + line.kind]"
+                  ><span class="fe-diff-sign">{{ line.sign }}</span><span class="fe-diff-num" :style="{ width: numColWidth }">{{ line.num }}</span><span class="fe-diff-text">{{ line.text }}</span></div>
+                  <div v-if="tlLines.length > 400" class="fe-diff-line ctx">
+                    <span class="fe-diff-sign"></span><span class="fe-diff-num" :style="{ width: numColWidth }"></span>
+                    <span class="fe-diff-text">… 仅渲染前 400 行（共 {{ tlLines.length }} 行）——完整内容请本地打开</span>
+                  </div>
+                </template>
+                <div v-else-if="tlPane.kind === 'loading'" class="fe-tl-hint"><BusyRing label="读取版本内容" /></div>
+                <div v-else-if="tlPane.kind === 'unavailable'" class="fe-tl-hint">内容未留档——该版本写入时文件超出留存上限或为二进制，只记录了内容哈希，无法展示 diff / 全文</div>
+                <div v-else class="fe-tl-hint">点击左侧版本查看全文；再点另一版对比两者（相邻版可用行尾按钮直接对比）</div>
+              </div>
+            </div>
+          </div>
+        </template>
 
         <!-- diff 视图（可比对 / 当前内容视图） -->
-        <template v-if="diffOf(analysis.diffs, sel).comparable || sel.finalContent !== null">
+        <template v-else-if="diffOf(analysis.diffs, sel).comparable || sel.finalContent !== null">
           <div class="fe-diff-meta">
             <span class="fe-view-label">{{ viewLabel(sel) }}</span>
             <span class="fe-diff-stat">+{{ viewDiff(sel).added }} / -{{ viewDiff(sel).removed }}</span>
@@ -819,4 +1131,49 @@ export default { name: 'FileEditsPanel' };
 .fe-no-diff { font-size: 11px; color: var(--text-3); padding: 8px 4px; }
 
 .fe-shell-note { font-size: 11px; color: var(--text-3); text-align: center; padding: 8px 4px; border-top: 1px dashed var(--line); flex-shrink: 0; }
+
+/* ── 全时间线（cr-1664）：左版本列表 + 右 diff / 单版全文。半屏（comfyWidth
+   'half'）并排；窄面板（<560px，模板 stacked 类）上下堆叠——列表限高、diff
+   区吸收剩余。列表行用本源令牌（r-/fs-/space-），不复用会话视角的卡片样式 ── */
+.fe-timeline { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
+.fe-timeline.stacked { flex-direction: column; }
+.fe-tl-list {
+  flex: 0 0 232px; min-width: 0; overflow: auto;
+  display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-surface);
+}
+.fe-timeline.stacked .fe-tl-list { flex: 0 1 auto; max-height: 40%; }
+/* GC 截断标注 / 图例（读面诚实性——纯说明行，非警示） */
+.fe-tl-note { font-size: var(--fs-2xs); color: var(--text-3); padding: var(--space-1) var(--space-2); line-height: 1.5; }
+.fe-tl-legend { display: flex; align-items: center; gap: var(--space-1); border-top: 1px solid var(--line); }
+.fe-tl-bar { width: 3px; height: 12px; border-radius: 2px; background: var(--primary); flex-shrink: 0; }
+/* 版本行（可点：role=button）：两行——时刻 + 署名 / 工具 + 行级统计 + 对比上一版 */
+.fe-tl-row {
+  position: relative; display: flex; flex-direction: column; gap: 1px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-radius: var(--r-sm); cursor: pointer; min-width: 0; flex-shrink: 0;
+}
+.fe-tl-row:hover { background: var(--bg-hover); }
+.fe-tl-row:focus-visible { outline: none; background: var(--primary-light); }
+.fe-tl-row.is-selected { background: var(--role-selected-bg); }
+/* 本会话段：左缘主色竖条（timelineSegments 分组——段首/段尾收圆角成连续条） */
+.fe-tl-row.in-session::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--primary);
+}
+.fe-tl-row.in-session.seg-start::before { border-top-left-radius: var(--r-sm); border-top-right-radius: var(--r-sm); }
+.fe-tl-row.in-session.seg-end::before { border-bottom-left-radius: var(--r-sm); border-bottom-right-radius: var(--r-sm); }
+.fe-tl-l1 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--fs-xs); color: var(--text-1); }
+.fe-tl-time { flex-shrink: 0; font-family: 'SF Mono', 'Cascadia Code', monospace; color: var(--text-3); }
+.fe-tl-agent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-tl-l2 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--fs-2xs); color: var(--text-3); }
+.fe-tl-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-tl-stat { font-family: 'SF Mono', 'Cascadia Code', monospace; flex-shrink: 0; }
+.fe-tl-noblob { color: var(--warn); flex-shrink: 0; }
+/* 对比上一版：常显（触屏无 hover），行尾自右对齐 */
+.fe-tl-prev { margin-left: auto; flex-shrink: 0; }
+/* 右窗格：标题行 + 复用 .fe-diff 滚动区 */
+.fe-tl-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.fe-timeline.stacked .fe-tl-pane { flex: 1 1 0; }
+.fe-tl-hint { font-size: var(--fs-xs); color: var(--text-3); padding: var(--space-3); display: flex; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; min-height: 0; }
 </style>
