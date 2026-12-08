@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context, Service, type Fiber } from '@agentchat/cordis';
 import { AgentsShim, SessionShim, GroupShim } from '../src/shims.ts';
-import { makeLedgerRow, readLedger } from 'ac-ledger';
+import { makeLedgerRow, readLedger, sessionDir } from 'ac-ledger';
 import { writeAgentConfig } from 'ac-agents-core';
 import type { Envelope } from 'ac-envelope-core';
 
@@ -102,6 +102,39 @@ describe('cr-712 垫片面（has / history / group）', () => {
     expect(group.isMember('g1', 'alpha')).toBe(true);
     expect(group.isMember('g1', 'gamma')).toBe(false);
     expect(group.membersWithUser('g1')).toEqual(['alpha', 'beta', 'user']);
+  });
+
+  it('GroupShim.recentPosts（cr-1650 群节奏数据面）：user 域群账本尾读——total 含 user 帖、不计机制行；mine 只计 viewer；wake = viewer 末位发言后的成员帖及其中 @ 自己（id / 显示名）的数', async () => {
+    writeAgentConfig(ROOT, { id: 'alpha', model: 'mock-1', name: '小甲' }); // 显示名——@ 判定按群内称呼约定
+    const dir = sessionDir(ROOT, 'user', 'g1');
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.now();
+    const post = (content: string, agentId: string, id: string, ts: number) =>
+      ({ role: 'agent', content, agent_id: agentId, message_id: id, timestamp: ts });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 1, createdAt: 't', participants: ['user', 'g1'], kind: 'group' },
+      post('alpha 两小时前', 'alpha', 'a0', now - 2 * 3_600_000),
+      post('风栗说', 'user', 'u1', now - 10 * 60_000), // 用户帖同形 role:agent
+      post('alpha 一', 'alpha', 'a1', now - 5 * 60_000), // viewer 末位发言
+      post('beta 一', 'beta', 'b1', now - 60_000),
+      post('@小甲 显示名点名', 'gamma', 'g1', now - 50_000),
+      post('@alpha id 点名', 'gamma', 'g2', now - 40_000),
+      post('小甲 不带 @ 不算', 'gamma', 'g3', now - 30_000),
+      post('风栗又说', 'user', 'u2', now - 20_000), // 用户帖不进 wake
+      { role: 'context', content: '机制行不计', agent_id: 'user', message_id: 'c1', source: 'event', timestamp: now - 10_000 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const { ctx, fibers, group } = await bootShell('alpha'); // AgentsShim 注册进 ctx → 显示名可解析
+    try {
+      // alpha：窗内 7 帖（含 2 条用户帖；context 不计），自己 1；末位发言后 4 条成员帖，2 条 @ 自己
+      expect(group.recentPosts('g1', 'alpha', now - 3_600_000)).toEqual({ total: 7, mine: 1, wake: { count: 4, mentioned: 2 } });
+      // beta：末位发言 b1 之后 3 条成员帖（g1/g2/g3 都没 @ beta），自己的 b1 不算唤醒面
+      expect(group.recentPosts('g1', 'beta', now - 3_600_000)).toEqual({ total: 7, mine: 1, wake: { count: 3, mentioned: 0 } });
+      // delta：从未发言 → 全部 6 条成员帖都是唤醒面
+      expect(group.recentPosts('g1', 'delta', now - 3_600_000)).toEqual({ total: 7, mine: 0, wake: { count: 6, mentioned: 0 } });
+      expect(group.recentPosts('g-ghost', 'alpha', now - 3_600_000)).toEqual({ total: 0, mine: 0, wake: { count: 0, mentioned: 0 } });
+    } finally {
+      await dispose(fibers);
+    }
   });
 
   it('GroupShim.send（方案 A）：自留言落自己成员流 + 逐成员广播信封（broadcast 标记，不回投）+ 补投 user 端点（cr-1547）', async () => {

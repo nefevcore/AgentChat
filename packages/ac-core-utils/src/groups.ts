@@ -105,6 +105,15 @@ export function groupSpeakerLabelOf(agentId: string, displayName?: string): stri
 }
 
 /**
+ * 帖文是否 `@` 了给定名字之一（cr-1650 群节奏引导的提及判定；@ 紧贴全名，
+ * id 与显示名皆可——群内称呼约定用显示名）。群广播把每条帖扇给全体成员
+ * （被唤醒 ≠ 被点名）——判出「这几条里几条真的在叫我」归群域消费方。
+ */
+export function groupPostMentions(content: string, names: string[]): boolean {
+  return names.some((n) => n !== '' && content.includes('@' + n));
+}
+
+/**
  * 群配置写口（原子写 meta/groups/<gid>/group.json——写侧恒新位置）。
  * cr-1209 下沉：宿主 groups 行（create/join/leave/rename 等写点）与 agent 删除
  * 级联（成员移出名册）两处共用——各写一份原子写序必走散。

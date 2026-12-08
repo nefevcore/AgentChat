@@ -117,6 +117,47 @@ export function readLedger(dir: string): ReadResult {
   return { header, rows };
 }
 
+/**
+ * 尾读账本行（cr-1650）：只读 messages.jsonl 末尾至多 maxBytes 字节里的完整行
+ *（首行被字节窗截断即丢弃——UTF-8 多字节截断同在首行内消化；文件短于窗时
+ * 首行完整保留）。消费方 = 近窗计数类读面（群节奏行按小时数帖）：窗外的行
+ * 无需物化，整文件读在 MB 级账本上是纯浪费。目录缺席 = 空。
+ */
+export function readLedgerTail(dir: string, maxBytes: number): LedgerRow[] {
+  let fd: number;
+  try {
+    fd = fs.openSync(path.join(dir, 'messages.jsonl'), 'r');
+  } catch {
+    return [];
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - Math.max(0, maxBytes));
+    const buf = Buffer.allocUnsafe(size - start);
+    if (buf.length > 0) fs.readSync(fd, buf, 0, buf.length, start);
+    let text = buf.toString('utf8');
+    if (start > 0) {
+      const nl = text.indexOf('\n');
+      text = nl === -1 ? '' : text.slice(nl + 1);
+    }
+    const rows: LedgerRow[] = [];
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        continue; // 撕裂行跳过（readLedger 同款防御）
+      }
+      if ((parsed as { type?: string }).type === 'session-header') continue;
+      rows.push(parsed as LedgerRow);
+    }
+    return rows;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** 行类型判别（读侧路由——readJournal 读过滤私有） */
 function journalLineType(line: string): 'step' | 'inject' | 'tool-result' | 'settled' | null {
   const t = line.trimStart();
