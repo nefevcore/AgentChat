@@ -18,6 +18,7 @@ import { parentPort } from 'node:worker_threads';
 // stripTypeScriptTypes：Node ≥22.13 原生（engines ≥22.18 满足）；@types/node
 // 20 类型层缺失——运行时具名导入 + 类型侧声明合并补齐（strip-only 模式）。
 import * as nodeModule from 'node:module';
+import { compileFunction } from 'node:vm';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import type { MainToWorker, WorkerInvoke, WorkerToMain, RunSummary } from './protocol.ts';
 import { normalizeSource, indexCodeHash, findBannedModuleSyntax, scanFreeVariables, snippetAt, HASH_HINT, precheckInvokeArgs } from 'ac-run-code-core';
@@ -214,17 +215,60 @@ async function main(): Promise<void> {
    * 占失败 2/3，11-19 三次实证升回该修项）。源码特征对上给针对性正解，
    * 否则只给不可擦除语法通用指引。
    */
-  function hintSyntaxRecovery(code: string): string {
+  function hintSyntaxRecovery(code: string, msg = ''): string {
     const hints: string[] = [];
     if (code.includes('`')) {
       hints.push("模板串内嵌反引号须转义（`用 \\`pwsh\\` 执行`）或改用单/双引号串");
       hints.push("多行文本优先 ['行1', '行2'].join('\\n') 拼接，避免模板串跨行");
     }
     if (code.includes('$' + '{')) hints.push("模板串内 ${ 会按插值表达式解析——要输出字面 ${ 写 \\${");
+    // cr-1651：glm-5.4 高频形态——字符串内 \u/\U 后非 4 位 hex（Windows 路径
+    // 反斜杠未双写 "C:\Users" 即炸 Expected unicode escape）；串内双引号未转义
+    if (/escape/i.test(msg)) {
+      const bad = /(?<!\\)\\[uU](?![0-9a-fA-F]{4})(?!\{)/.exec(code);
+      if (bad !== null) hints.push(`字符串内 \\u/\\U 后须跟 4 位十六进制——Windows 路径的反斜杠须双写（"C:\\\\Users"）或改用正斜杠（"C:/Users"）（附近：${snippetAt(code, bad.index)}）`);
+    }
+    if (/string literal|got 'ident'|Unterminated string/i.test(msg) && code.includes('"')) {
+      hints.push('字符串内双引号须转义（写 \\"）或外层改用单引号；对象键名后不要多敲引号（offset": 是笔误，应为 offset:）');
+    }
     const hashAt = indexCodeHash(code);
     if (hashAt !== undefined) hints.push(`${HASH_HINT}（附近：${snippetAt(code, hashAt)}）`);
     const lead = hints.length > 0 ? `——常见嫌疑：${hints.join('；')}` : '';
     return `${lead}。enum/命名空间/参数属性不可擦除——改普通常量/对象/显式赋值`;
+  }
+
+  /** 错误消息首行（strip 的 message 带长枚举尾——截到首个句点/120 字符） */
+  function errText(err: Error): string {
+    const first = err.message.split('\n')[0] ?? '';
+    const cut = first.search(/\.\s|\.$/);
+    return first.length > 140 && cut > 20 ? first.slice(0, cut) : first.slice(0, 140);
+  }
+
+  /**
+   * 错误的代码帧 → 程序体行列（cr-1651）：strip / vm.compileFunction 的
+   * SyntaxError 在 stack 里带帧（`:行号` + 源行 + ^^^^ 指标），运行时错误
+   * stack 首帧带 `文件名:行:列`——此前只取 message，模型拿不到位置。
+   * 包裹首行是 `(async () => {`，程序体行号 = 帧行号 - 1。定位失败返回空串。
+   */
+  function frameOf(err: Error, code: string): string {
+    const stack = err.stack ?? '';
+    const lines = stack.split('\n');
+    const srcLines = code.split('\n');
+    let line = 0;
+    let col = 0;
+    // 帧首行两种形态：strip 的 `:行号`；vm.compileFunction 的 `文件名:行号`
+    const frameHead = /^(?:\S*:)?(\d+)\s*$/.exec(lines[0] ?? '');
+    if (frameHead !== null) {
+      line = Number(frameHead[1]) - 1;
+      const caret = lines.findIndex((l) => /^\s*\^/.test(l));
+      if (caret >= 0) col = Math.max(0, (lines[caret] ?? '').indexOf('^') + 1);
+    } else {
+      const at = /at \S+:(\d+):(\d+)/.exec(lines[1] ?? '');
+      if (at !== null) { line = Number(at[1]); col = Number(at[2]); }
+    }
+    if (line < 1 || line > srcLines.length) return '';
+    const text = (srcLines[line - 1] ?? '').trim().slice(0, 120);
+    return `\n〔位置：程序第 ${line} 行${col > 0 ? ` 第 ${col} 列` : ''}〕${text}`;
   }
 
   /** define 收到的 value 类型简述（错误信息用） */
@@ -301,7 +345,8 @@ async function main(): Promise<void> {
       const awaitHint = !isFnForm && /\bawait\b/.test(src)
         ? '——常见嫌疑：程序体形态按同步求值不能含 await，要调 tools 请改 async 函数形态（具名函数或箭头函数源码）'
         : '';
-      throw new Error(`lib.${name} 类型擦除失败（限可擦除 TS 语法）：${err instanceof Error ? err.message : String(err)}${awaitHint}${hintSyntaxRecovery(src)}`);
+      const e = err instanceof Error ? err : new Error(String(err));
+      throw new Error(`lib.${name} 类型擦除失败（限可擦除 TS 语法）：${errText(e)}${frameOf(e, src)}${awaitHint}${hintSyntaxRecovery(src, e.message)}`);
     }
     try {
       if (isFnForm) {
@@ -453,26 +498,46 @@ async function main(): Promise<void> {
   // 程序体：先包裹（async IIFE——顶层 return 合法化）再类型擦除。
   // 禁 import/require（静态 import 语法在 strip 后仍会触发模块语义——
   // 用源文本预检拒绝）。
-  const raw = normalizeSource(init.code);
+  let raw = normalizeSource(init.code);
   const banned = findBannedModuleSyntax(raw);
   if (banned !== undefined) {
     send({ type: 'done', ok: false, error: banned, summary: finishSummary(summary, wallStart) });
     return;
   }
+  // 包裹后擦除：raw 内的类型标注在函数体内被正常 strip（顶层 return
+  // 在 module 语境非法——先包裹即合法）。归一化护栏（cr-1651）：归一
+  // 只许救活不许改坏——归一化后擦除失败而原文可过即回退原文（归一层
+  // 词法失步的历史事故形态：合法程序被改坏、报错还被扭曲成与笔误无关
+  // 的消息，模型按错误提示去修根本不存在的 \u 转义）；两者都失败报
+  // 原文错误（真实病因）。
+  const wrap = (body: string): string => `(async () => {\n${body}\n})()`;
+  const stripTry = (body: string): { js: string } | { error: Error } => {
+    try { return { js: stripTypeScriptTypes(wrap(body), { mode: 'strip' }) }; } catch (err) { return { error: err instanceof Error ? err : new Error(String(err)) }; }
+  };
   let js: string;
-  try {
-    // 包裹后擦除：raw 内的类型标注在函数体内被正常 strip（顶层 return
-    // 在 module 语境非法——先包裹即合法）
-    js = stripTypeScriptTypes(`(async () => {\n${raw}\n})()`, { mode: 'strip' });
-  } catch (err: unknown) {
-    send({ type: 'done', ok: false, error: `程序体类型擦除失败（限可擦除 TS 语法）：${err instanceof Error ? err.message : String(err)}${hintSyntaxRecovery(raw)}`, summary: finishSummary(summary, wallStart) });
-    return;
+  const stripped = stripTry(raw);
+  if ('error' in stripped) {
+    const fallback = init.code !== raw ? stripTry(init.code) : undefined;
+    if (fallback !== undefined && 'js' in fallback) {
+      // 原文可过：回退原文（原文即模型本意——归一层词法失步的兜底）
+      raw = init.code;
+      js = fallback.js;
+    } else {
+      // 都失败：报原文错误（真实病因；原文 = 原始程序体未经归一）
+      const cause = fallback !== undefined && 'error' in fallback ? fallback.error : stripped.error;
+      raw = init.code;
+      send({ type: 'done', ok: false, error: `程序体类型擦除失败（限可擦除 TS 语法）：${errText(cause)}${frameOf(cause, raw)}${hintSyntaxRecovery(raw, cause.message)}`, summary: finishSummary(summary, wallStart) });
+      return;
+    }
+  } else {
+    js = stripped.js;
   }
-
   let result: { ok: boolean; value?: unknown; valueVia?: 'return' | 'logs'; error?: string; interrupted?: boolean };
   try {
-    // 闭包三参数：tools / lib / log（log = 输出收集通道，复合返回协议）
-    const fn = new Function('tools', 'lib', 'log', `return ${js};`) as (t: typeof tools, l: typeof lib, g: typeof log) => Promise<unknown>;
+    // 闭包三参数：tools / lib / log（log = 输出收集通道，复合返回协议）。
+    // vm.compileFunction 替代 new Function（cr-1651）：filename + lineOffset:-1
+    // 让运行时错误 stack 带程序体 行:列（new Function 的 eval 帧只有 <anonymous>）
+    const fn = compileFunction(`return ${js};`, ['tools', 'lib', 'log'], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, g: typeof log) => Promise<unknown>;
     const value = await fn(tools, lib, log);
     checkAbort();
     if (value !== undefined && value !== null) {
@@ -499,6 +564,8 @@ async function main(): Promise<void> {
   } catch (err: unknown) {
     // SyntaxError 且代码位残留 #（如 class 外 #x）——V8 报错无行号难定位，附提示
     let msg = err instanceof Error ? err.message : String(err);
+    // 错误带位置（cr-1651）：运行时错误「程序第 N 行第 M 列」+ 源行
+    msg += err instanceof Error ? frameOf(err, raw) : '';
     if (err instanceof SyntaxError) {
       const hashAt = indexCodeHash(raw);
       if (hashAt !== undefined) msg += `——${HASH_HINT}（附近：${snippetAt(raw, hashAt)}）`;

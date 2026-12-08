@@ -12,6 +12,61 @@
 // ── 词法骨架 + # 注释规范化（cr-59）──
 
 /**
+ * 正则字面量结束索引（cr-1651）：src[start] 为起始 `/`，按正则语法手写扫描——
+ * 首个未转义、不在字符类 [`…`] 内的 `/` 即结束，后随 flag 字母；不跨行。
+ * 旧实现用单条大正则识别：字符类 `[^*\n\\[…\r]` 排除 `*` 且贪婪回溯到
+ * 行内最后一个 `/`——`/ab.*$/` 这类含 `*` 的正则识别失败，结束斜杠被当新
+ * 正则起点、吞到同行字符串内的 `/`，引号奇偶翻转 → normalizeStringNewlines
+ * 把跨行代码当含裸换行的串改写（近 15 天账本全模型 84 次合法程序被改坏）。
+ * 与 V8 一致的边界：空正则 `//` 是行注释（由调用方分支处理，不进本函数）；
+ * 起始 `/` 后紧跟 `*` 为块注释（同上）。返回 undefined = 不是正则字面量。
+ */
+export function regexLiteralEnd(src: string, start: number): number | undefined {
+  let j = start + 1;
+  let inClass = false;
+  while (j < src.length) {
+    const ch = src[j];
+    if (ch === '\\') { j += 2; continue; }
+    if (ch === '\n' || ch === '\r') return undefined;
+    if (inClass) { if (ch === ']') inClass = false; }
+    else if (ch === '[') inClass = true;
+    else if (ch === '/') {
+      j += 1;
+      while (j < src.length && /[a-z]/.test(src[j])) j += 1;
+      return j;
+    }
+    j += 1;
+  }
+  return undefined;
+}
+
+/** 其后可接正则字面量的关键字（操作数位置） */
+const KEYWORDS_BEFORE_REGEX = new Set([
+  'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'case', 'do', 'else', 'yield', 'await', 'throw',
+]);
+
+/**
+ * `/` 是否为正则字面量起点（cr-1651 除法消歧）：按前一有效 token 判——
+ * 操作数结尾（标识符非关键字 / 数字 / `)` / `]` / 字符串结束 / 上一个正则
+ * 结束）→ 除法（false）；运算符 / 括号开头 / 关键字 / 文件头 → 正则（true）。
+ * `)` 后接正则（`if (x) /re/.test(y)`）与 `}` 后接正则均按除法——误判方向是
+ * 「不吞」（区域不被跳过，交给逐字符走查），零破坏。
+ */
+export function isRegexStartPosition(src: string, start: number): boolean {
+  let j = start - 1;
+  while (j >= 0 && /\s/.test(src[j])) j -= 1;
+  if (j < 0) return true;
+  const c = src[j];
+  if (/[\w$]/.test(c)) {
+    let k = j;
+    while (k > 0 && /[\w$]/.test(src[k - 1])) k -= 1;
+    return KEYWORDS_BEFORE_REGEX.has(src.slice(k, j + 1));
+  }
+  if (c === ')' || c === ']' || c === '"' || c === "'" || c === '`' || c === '/' || c === '}') return false;
+  return true;
+}
+
+/**
  * 词法骨架：src[i] 起若为字符串/模板/正则字面量或注释，返回其结束索引
  * （region 恰含首尾界定符）；否则返回 i。正则/除法二义按启发式判——
  * 误读仅导致该段被整体跳过（调用方按原文透传，零破坏）。
@@ -63,8 +118,14 @@ export function lexicalRegionEnd(src: string, i: number): number {
     return close === -1 ? src.length : close + 2;
   }
   if (c === '/') {
-    const m = /^\/((?:[^*\n\\[…\r]|\[(?:[^\]\\]|\\.)*\]|\\.)+)\/[a-z]*/.exec(src.slice(i));
-    if (m !== null) return i + m[0].length;
+    // 除法消歧（cr-1651）：前一有效 token 是操作数结尾（标识符/字面量/`)`/`]`）
+    // 则为除法，不是正则起点——`(p.c / p.s)` 曾被吞成正则字面量（账本
+    // 修复正则分支后仍残留的 25 例 B 类全部为此形态）。`return /re/` 类
+    // 关键字后仍判正则起点。
+    if (isRegexStartPosition(src, i)) {
+      const end = regexLiteralEnd(src, i);
+      if (end !== undefined) return end;
+    }
   }
   return i;
 }
@@ -345,9 +406,40 @@ export function normalizeStringNewlines(src: string): string {
 }
 
 /**
- * 擦除前总归一：# 注释 + 字符串裸换行（cr-59 + 本次扩展）。
+ * 对象键名尾随引号归一（cr-1651）：`{ offset": 2215 }` → `{ offset: 2215 }`。
+ *
+ * glm-5.4 特征性笔误（近 15 天账本 ~28 次）：写对象字面量时在键名后多敲
+ * 一个双引号。合法 JS 的代码位不可能出现 `标识符"` 紧跟 `:`——字符串键
+ * 的引号在标识符之前（`"offset":`），该形态只能是笔误，变换安全。
+ * 只在代码位匹配（词法骨架跳过字符串/模板/注释/正则）；单引号形态
+ * `offset':` 同理。仅处理 `"` 紧贴标识符且其后（可跨空白）为 `:` 的形态。
+ */
+export function normalizeKeyTrailingQuote(src: string): string {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const q = src[i];
+    // 键位判定须先于词法骨架：尾随引号会被骨架当成串起点、吞到下一个引号
+    if ((q === '"' || q === "'") && /[\w$]/.test(src[i - 1] ?? '') && /^\s*:/.test(src.slice(i + 1, i + 20))) {
+      i += 1; // 删除键名尾随引号
+      continue;
+    }
+    const end = lexicalRegionEnd(src, i);
+    if (end > i) {
+      out += src.slice(i, end);
+      i = end;
+      continue;
+    }
+    out += src[i];
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * 擦除前总归一：# 注释 + 字符串裸换行 + 键名尾随引号（cr-59 + cr-1651）。
  * 幂等：归一只重写确定性字面量区域，重复调用字节不变。
  */
 export function normalizeSource(src: string): string {
-  return normalizeStringNewlines(normalizeHashComments(src));
+  return normalizeKeyTrailingQuote(normalizeStringNewlines(normalizeHashComments(src)));
 }
