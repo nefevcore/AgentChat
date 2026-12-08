@@ -2827,6 +2827,9 @@ importers:
       ac-durable-interaction:
         specifier: workspace:*
         version: link:../ac-durable-interaction
+      ac-edit-core:
+        specifier: workspace:*
+        version: link:../ac-edit-core
       ac-envelope-core:
         specifier: workspace:*
         version: link:../ac-envelope-core
