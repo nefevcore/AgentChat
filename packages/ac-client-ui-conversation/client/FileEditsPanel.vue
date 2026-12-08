@@ -947,7 +947,9 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
                   <span class="fe-tl-tool">{{ toolLabel(row.node) }}</span>
                   <span v-if="row.node.added !== null && row.node.removed !== null" class="fe-tl-stat"><span class="fe-add-num">+{{ row.node.added }}</span><span class="fe-del-num">/-{{ row.node.removed }}</span></span>
                   <span v-if="!row.node.blob" class="fe-tl-noblob">内容未留档</span>
-                  <IconAction v-if="row.index > 0" class="fe-tl-prev" icon="chevron-up" label="与上一版对比" :size="12" suppress-title @click.stop="diffWithPrev(row.index)" />
+                  <!-- 不加 .stop：IconAction 的 click emit 不带原生事件（withModifiers 对 undefined 调 stopPropagation 即崩席位），
+                       其根 button 已 @click.stop——不再冒泡到行点击 -->
+                  <IconAction v-if="row.index > 0" class="fe-tl-prev" icon="chevron-up" label="与上一版对比" :size="12" suppress-title @click="diffWithPrev(row.index)" />
                 </div>
               </div>
             </div>
