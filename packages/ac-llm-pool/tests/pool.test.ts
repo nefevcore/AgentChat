@@ -142,8 +142,15 @@ describe('ac-llm-pool：热更与生命周期', () => {
 
   it('hidden 切换（观测变化）不重挂：replaceMeta 原位更新；models/门控变化仍重挂（cr-99）', async () => {
     const { ctx } = await boot(tmpRoot({ myds: { base_url: 'https://a/v1', models: ['a-1'] } }));
-    // 先实例化（懒加载——让「不换实例」有实际观察对象）
-    await ctx.llm.chat({ provider: 'myds', model: 'a-1', messages: [] }).catch(() => {});
+    // 先实例化（懒加载——让「不换实例」有实际观察对象）。fetch 必须打桩（cr-1628）：
+    // 不打桩则 chat 经瞬时错误重试真发 3 次外联（哑主机名也走真实 DNS/TCP，约 2s）
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('stub', { status: 404 })) as unknown as typeof fetch;
+    try {
+      await ctx.llm.chat({ provider: 'myds', model: 'a-1', messages: [] }).catch(() => {});
+    } finally {
+      globalThis.fetch = realFetch;
+    }
     expect(ctx.llm.stats().find((s) => s.name === 'myds')?.instantiated).toBe(true);
     // 观测变化：hidden 切换（前端下拉过滤——纯 UI 呈现语义；清单不变）
     ctx.config.set('llmProviders', { myds: { base_url: 'https://a/v1', models: [{ model: 'a-1', hidden: true }] } });
