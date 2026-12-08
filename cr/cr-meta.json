@@ -1879,6 +1879,34 @@
     "#refactor"
    ],
    "refs": []
+  },
+  "1653": {
+   "status": "done",
+   "scopes": [
+    "#fs-tools",
+    "#assembly",
+    "#versioning"
+   ],
+   "refs": []
+  },
+  "1654": {
+   "status": "done",
+   "scopes": [
+    "#fs-tools",
+    "#authz",
+    "#collab"
+   ],
+   "refs": [
+    1653
+   ]
+  },
+  "1655": {
+   "status": "plan",
+   "scopes": [
+    "#fs-tools",
+    "#gc"
+   ],
+   "refs": []
   }
  }
 }

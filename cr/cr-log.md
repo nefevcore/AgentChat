@@ -1671,4 +1671,7 @@
 - 【cr-1650 2026-12-08 群聊软节律：群节奏行（CONVERSATION 群块按小时计数 + 阈值告警）+ 非 @ 成员唤醒提示（群成员流回放对未见过且未提及自己的帖标注）】
 - 【cr-1651 2026-12-08 run_code 归一化误伤根治：lexicalRegionEnd 正则识别失步把合法程序改坏（B 类 32/15 天）——护栏回退原文 + 手写正则扫描 + 错误带代码帧位置 + 键名尾随引号归一】
 - 【cr-1652 2026-12-08 run_code normalize 链精简：banned 预检并入共享词法骨架（修正则字面量误拒）+ worker 纯函数提模块级 + 投影面 run 级缓存 + 死代码清理；补 normalize 域稿设计文档】
+- 【cr-1653 2026-12-08 文件版本机制转正：ac-file-snapshots 包内新增 fileVersions 服务（read-set 哈希票据 + 内容寻址 blob + 原子版本日志 + 双限 GC），withVersionedWrite 统一挂点接入 fs-tools/sre 写路径做陈旧写拒绝，file-snapshots 转正为壳骨架行并收口 COMPANION_ROWS 例外（menu-assembly §六-8），readCurrent 下沉纯库】
+- 【cr-1654 2026-12-08 文件共享授予：Agent 可把个人工作区内文件/目录 rw 共享给其他 Agent（自授 + 四边界：只能分享自己能碰的/不可转授/deny 恒优先/登记恒禁 fs 直写）——shares.json 并入成员沙箱允许根 + risk 自评放行共享根，cr-1653 后继】
+- 【cr-1655 2026-12-08 首见快照 file-snapshots/ GC：实测 86 天 220MB/26469 文件无界增长（PERSISTENCE_TREES 收录时已承认）——按会话删除级联之外的保留策略（时间/已归档会话）清理】
 
