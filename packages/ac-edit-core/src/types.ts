@@ -19,11 +19,11 @@ export interface FuzzyMatchResult {
 
 /** applyEditsToNormalizedContent 的返回结果 */
 export interface AppliedEditsResult {
-  /** 原始归一化内容（用于 diff 生成） */
+  /** 原始归一化内容（变更摘要的比对基线） */
   baseContent: string;
   /** 替换后的归一化内容 */
   newContent: string;
-  /** 每个 edit 在 baseContent 中的位置信息（用于增量 diff） */
+  /** 每个 edit 在 baseContent 中的位置信息（用于变更摘要与 readback 窗口） */
   editPositions: EditPosition[];
   /** 每个 edit 实际生效的匹配级别（0=精确, 1=归一化模糊；2 只定位不替换不会出现） */
   matchLevels: EditMatchLevel[];

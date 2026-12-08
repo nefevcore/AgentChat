@@ -122,7 +122,7 @@ describe('ac-fs-tools', () => {
     expect(denied.error).toContain('敏感文件黑名单');
   });
 
-  it('edit：old/new 替换 + diff + 模糊匹配；旧形态迁移引导', async () => {
+  it('edit：old/new 替换 + 增删统计 + readback；成功输出不带 diff 文本（cr-1663）；模糊匹配；旧形态迁移引导', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'e.txt'), 'alpha\n“quoted”\ngamma\n');
     const { ctx } = await boot(root);
@@ -135,6 +135,11 @@ describe('ac-fs-tools', () => {
     // 行级增删统计（Label +N -M 数据源）：单行改写 → +1 -1
     expect(r.output.diff_added).toBe(1);
     expect(r.output.diff_removed).toBe(1);
+    // cr-1663：diff 文本体与 edits_applied 不再回显（模型自付 old/new 的复述）；落点核验由 readback 承担
+    expect(r.output).not.toHaveProperty('diff');
+    expect(r.output).not.toHaveProperty('edits_applied');
+    expect(r.output.first_changed_line).toBe(2);
+    expect(r.output.readback).toContain('2 REPLACED');
     expect(fs.readFileSync(path.join(root, 'e.txt'), 'utf-8')).toBe('alpha\nREPLACED\ngamma\n');
     const legacy = await exec(ctx, { name: 'edit', args: { file_path: 'e.txt', input: '[x#1]' } });
     expect(legacy.ok).toBe(false);

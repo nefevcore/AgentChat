@@ -1,37 +1,32 @@
 // ============================================================
-// ac-edit-core/src/diff.ts —— unified diff 生成（src edit 原样继承）
+// ac-edit-core/src/diff.ts —— 变更摘要与 unified diff 文本
 //
-// 两条路径：
-//   1. generateIncrementalDiff —— 基于已知编辑位置，O(edits×contextLines)
-//   2. generateDiffString —— 全量 LCS 比对（混合编辑 / 兜底）
+//   · summarizeEdits     —— 编辑位置已知的变更摘要（首变更行 + 行级增删计数，O(edits)）
+//   · generateDiffString —— 全量逐行比对（Myers 内核）的 diff 文本——前端文件编辑面板 /
+//                          版本保护 since-read diff 消费；edit 成功路径不渲染（cr-1663）
+//   · countLineChanges   —— 整文件行级增删统计（write 覆盖 / str_replace_editor）
 // ============================================================
 
 import type { EditPosition } from './types.ts';
 
 // ============================================================
-// 增量 Diff 生成（基于编辑位置，避免 O(m×n) LCS）
+// 变更摘要（基于编辑位置，避免 O(m×n) 全量比对）
 // ============================================================
 
 /**
- * 基于编辑位置生成 unified diff。
+ * 基于已知编辑位置产出变更摘要：首变更行号 + 行级增删计数（工具卡 Label 的数据源）。
  *
- * 与 generateDiffString 不同，此函数利用 applyEditsToNormalizedContent
- * 已知的编辑位置，跳过全量 LCS 比对，直接定位变更区域。
- *
- * 时间复杂度 O(edits × contextLines)，原 LCS 方案 O(m×n)。
+ * 不渲染 diff 文本（cr-1663）：edit 成功路径的 diff 是模型自付 old/new 的复述，
+ * 零活消费方——落点核验由 readback 承担；需要 diff 文本的消费方走 generateDiffString。
  */
-export function generateIncrementalDiff(
+export function summarizeEdits(
   oldContent: string,
   newContent: string,
   editPositions: EditPosition[],
-  contextLines = 4,
-): { diff: string; firstChangedLine: number | undefined; diffAdded: number; diffRemoved: number } {
+): { firstChangedLine: number | undefined; diffAdded: number; diffRemoved: number } {
   if (editPositions.length === 0) {
-    return { diff: '（无变更）', firstChangedLine: undefined, diffAdded: 0, diffRemoved: 0 };
+    return { firstChangedLine: undefined, diffAdded: 0, diffRemoved: 0 };
   }
-
-  const oldLines = oldContent.split('\n');
-  const newLines = newContent.split('\n');
 
   // ── 计算 old 中每个编辑的行范围 ──
   // 使用前缀数组加速查找（一次遍历）
@@ -66,11 +61,15 @@ export function generateIncrementalDiff(
     cumulativeOffset += pos.newCharLen - pos.oldCharLen;
   }
 
-  // ── 合并相邻范围 ──
+  // ── 合并相邻范围 → 汇总（与 renderDiff 的 -/+ 行计数同口径）──
   const merged = mergeLineRanges(oldRanges, newRanges);
-
-  // ── 生成 diff ──
-  return renderDiff(oldLines, newLines, merged, contextLines);
+  let diffAdded = 0;
+  let diffRemoved = 0;
+  for (const m of merged) {
+    diffRemoved += m.oldEnd - m.oldStart;
+    diffAdded += m.newEnd - m.newStart;
+  }
+  return { firstChangedLine: merged[0].oldStart + 1, diffAdded, diffRemoved };
 }
 
 /** 查找所有换行符位置（用于 O(1) 字符→行号转换） */
@@ -142,7 +141,7 @@ function mergeLineRanges(oldRanges: LineRange[], newRanges: LineRange[]): Merged
 }
 
 // ============================================================
-// Diff 生成（全量 LCS —— 混合编辑 / 兜底）
+// Diff 文本生成（全量逐行比对——前端面板 / 版本保护消费）
 // ============================================================
 
 /**
@@ -319,7 +318,7 @@ function mergeAdjacentChanges(changes: Change[]): Change[] {
 }
 
 // ============================================================
-// 渲染（共享：增量与全量两条路径输出同格式）
+// 渲染（generateDiffString 专用——cr-1663 后 edit 成功路径不再渲染文本）
 // ============================================================
 
 function renderDiff(

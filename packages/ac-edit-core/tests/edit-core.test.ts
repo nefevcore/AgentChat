@@ -10,7 +10,7 @@ import {
   normalizeForFuzzyMatch,
   applyEditsToNormalizedContent,
   countLineChanges,
-  generateIncrementalDiff,
+  summarizeEdits,
   generateDiffString,
   withFileMutationQueue,
   applyEditBatch,
@@ -120,44 +120,42 @@ describe('applyEditsToNormalizedContent 校验', () => {
   });
 });
 
-describe('diff 生成', () => {
-  it('增量 diff：-/+ 行 + 行号 + 首变更行', () => {
+describe('变更摘要与 diff 文本（cr-1663：edit 成功路径只出摘要，不渲染 diff 文本）', () => {
+  it('变更摘要（增量路径）：单行改写 → 首变更行 +1 -1', () => {
     const r = applyEditsToNormalizedContent(
       'a\nb\nc\nd',
       [{ oldText: 'b', newText: 'B' }],
       'f.txt',
     );
-    const d = generateIncrementalDiff(r.baseContent, r.newContent, r.editPositions, 1);
+    const d = summarizeEdits(r.baseContent, r.newContent, r.editPositions);
     expect(d.firstChangedLine).toBe(2);
-    expect(d.diff).toContain('- 2 b');
-    expect(d.diff).toContain('+ 2 B');
-    expect(d.diff).toContain('  1 a');
-  });
-
-  it('全量 LCS diff（无编辑位置路径）', () => {
-    const d = generateDiffString('a\nb\nc', 'a\nX\nc', 0);
-    expect(d.firstChangedLine).toBe(2);
-    expect(d.diff).toContain('- 2 b');
-    expect(d.diff).toContain('+ 2 X');
-  });
-
-  // ── 行级增删统计（工具卡 Label +N -M 数据源）──
-  it('diff 统计：增量路径单行改写 → +1 -1', () => {
-    const r = applyEditsToNormalizedContent('a\nb\nc', [{ oldText: 'b', newText: 'X' }], 'f.txt');
-    const d = generateIncrementalDiff(r.baseContent, r.newContent, r.editPositions, 1);
     expect(d.diffAdded).toBe(1);
     expect(d.diffRemoved).toBe(1);
   });
 
-  it('diff 统计：多行替换多行 → 按行数计（+3 -2）', () => {
+  it('全量 diff 文本 generateDiffString（前端面板 / 版本保护 since-read 消费）：-/+ 行 + 行号 + 首变更行', () => {
+    const d = generateDiffString('a\nb\nc', 'a\nX\nc', 1);
+    expect(d.firstChangedLine).toBe(2);
+    expect(d.diff).toContain('  1 a'); // 上下文行
+    expect(d.diff).toContain('- 2 b');
+    expect(d.diff).toContain('+ 2 X');
+  });
+
+  it('变更摘要：无编辑位置 → 无变更（零值短路，不走全量比对）', () => {
+    expect(summarizeEdits('a\nb', 'a\nb', [])).toEqual({ firstChangedLine: undefined, diffAdded: 0, diffRemoved: 0 });
+  });
+
+  // ── 行级增删统计（工具卡 Label +N -M 数据源）──
+  it('变更摘要：多行替换多行 → 按行数计（+3 -2）', () => {
     const r = applyEditsToNormalizedContent(
       'a\nold1\nold2\nz',
       [{ oldText: 'old1\nold2', newText: 'n1\nn2\nn3' }],
       'f.txt',
     );
-    const d = generateIncrementalDiff(r.baseContent, r.newContent, r.editPositions, 1);
+    const d = summarizeEdits(r.baseContent, r.newContent, r.editPositions);
     expect(d.diffAdded).toBe(3);
     expect(d.diffRemoved).toBe(2);
+    expect(d.firstChangedLine).toBe(2);
   });
 
   it('countLineChanges：同内容 → 0/0；纯新增；改前缀共享尾', () => {
@@ -206,14 +204,17 @@ describe('文件突变队列', () => {
 });
 
 describe('applyEditBatch 统一管线', () => {
-  it('端到端：编辑 + diff + 写回 + 模糊计数', async () => {
+  it('端到端：编辑 + 变更摘要 + readback + 写回 + 模糊计数（结果无 diff 文本）', async () => {
     const file = tmpFile('alpha\nbeta\ngamma\n');
     const r = await applyEditBatch(file, {
       textEdits: [{ oldText: 'beta', newText: 'BETA' }],
     });
     expect(fs.readFileSync(file, 'utf-8')).toBe('alpha\nBETA\ngamma\n');
-    expect(r.diff).toContain('- 2 beta');
-    expect(r.diff).toContain('+ 2 BETA');
+    expect(r.firstChangedLine).toBe(2);
+    expect(r.diffAdded).toBe(1);
+    expect(r.diffRemoved).toBe(1);
+    expect(r.readback).toContain('2 BETA');
+    expect(r).not.toHaveProperty('diff');
     expect(r.fuzzyMatches).toBe(0);
   });
 
@@ -427,8 +428,8 @@ describe('P1：写回前语法预检', () => {
   it('.txt 不做语法预检（配平破坏也放行——非代码文件）', async () => {
     const file = tmpFile('记录：((( 备忘\n');
     const r = await applyEditBatch(file, { textEdits: [{ oldText: '备忘', newText: 'X))' }] });
-    // 整行 diff 渲染：文本里的括号不参与任何配平校验
-    expect(r.diff).toContain('X))');
+    // readback 回显新内容：文本里的括号不参与任何配平校验
+    expect(r.readback).toContain('记录：((( X))');
   });
 
   it('编辑前已损坏的 .ts → 修复编辑放行（基线比对防死锁）', async () => {
@@ -470,5 +471,43 @@ describe('P2：readback 回显', () => {
     expect(r.readback).toContain('2 b');
     expect(r.readback).toContain('8 h');
     expect(r.readback).not.toContain('1 a');
+  });
+
+  it('多行替换：readback 覆盖整个编辑区及其后 ~3 行（cr-1662——原按起点 ±3 取，块尾缺失）', async () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `l${i + 1}`);
+    const file = tmpFile(lines.join('\n') + '\n');
+    // 第 3-5 行（3 行）替换为 6 行
+    const r = await applyEditBatch(file, {
+      textEdits: [{ oldText: 'l3\nl4\nl5', newText: 'n3\nn4\nn5\nn6\nn7\nn8' }],
+    });
+    // 前文 1-2、编辑区 3-8、后文 9-11（原 l6-l8 顺移 +3）
+    expect(r.readback?.split('\n')).toEqual([
+      '1 l1', '2 l2',
+      '3 n3', '4 n4', '5 n5', '6 n6', '7 n7', '8 n8',
+      '9 l6', '10 l7', '11 l8',
+    ]);
+  });
+
+  it('多处编辑且前一处改变长度：后一处按新内容坐标取窗口（cr-1662）', async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => String.fromCharCode(97 + i));
+    const file = tmpFile(lines.join('\n') + '\n');
+    // 第 2 行 b → 3 行（+2）；原第 15 行 o → 新第 17 行
+    const r = await applyEditBatch(file, {
+      textEdits: [
+        { oldText: 'b', newText: 'B1\nB2\nB3' },
+        { oldText: 'o', newText: 'O' },
+      ],
+    });
+    expect(r.readback?.split('\n')).toEqual([
+      '1 a', '2 B1', '3 B2', '4 B3', '5 c', '6 d', '7 e',
+      '...',
+      '14 l', '15 m', '16 n', '17 O', '18 p', '19 q', '20 r',
+    ]);
+  });
+
+  it('纯删除：窗口锚在删除点（新内容中紧随其后的行）', async () => {
+    const file = tmpFile('a\nb\nc\nd\ne\nf\ng\nh\n');
+    const r = await applyEditBatch(file, { textEdits: [{ oldText: 'c\nd\n', newText: '' }] });
+    expect(r.readback?.split('\n')).toEqual(['1 a', '2 b', '3 e', '4 f', '5 g', '6 h']);
   });
 });

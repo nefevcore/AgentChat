@@ -622,7 +622,7 @@ type VersionsFace = {
         call.onProgress?.(`正在编辑: ${filePath}（1 处文本匹配）...\n`);
         const versions = versionsOf();
         let versionPrev: string | null = null;
-        const { diff, firstChangedLine, fuzzyMatches, diffAdded, diffRemoved, readback } = await applyEditBatch(file, {
+        const { firstChangedLine, fuzzyMatches, diffAdded, diffRemoved, readback } = await applyEditBatch(file, {
           textEdits: [{ oldText, newText }],
           // cr-1653 版本保护：校验在队列内、先于 old_string 匹配（外部改了但
           // old_string 恰好仍匹配 = 静默成功——正是要堵的洞）。抛 VersionRejected
@@ -641,16 +641,16 @@ type VersionsFace = {
               }
             : undefined,
         });
-        const appliedCount = diff === '（无变更）' ? 0 : 1;
+        // cr-1663：成功即单处替换已落盘（edits[] 已移除、old===new 前置拒绝）——输出不再带
+        // edits_applied 与 diff 文本（模型自付 old/new 的复述），落点核验由 readback 承担
         call.onProgress?.(
-          `编辑完成，${appliedCount} 处替换` + (fuzzyMatches > 0 ? `（含 ${fuzzyMatches} 处模糊匹配）` : '') + '\n',
+          `编辑完成，1 处替换` + (fuzzyMatches > 0 ? `（含 ${fuzzyMatches} 处模糊匹配）` : '') + '\n',
         );
         return {
           ok: true,
           output: {
             path: filePath,
             file: path.basename(file),
-            edits_applied: appliedCount,
             fuzzy_matches: fuzzyMatches,
             ...(fuzzyMatches > 0
               ? {
@@ -662,7 +662,6 @@ type VersionsFace = {
             first_changed_line: firstChangedLine,
             diff_added: diffAdded,
             diff_removed: diffRemoved,
-            diff,
             ...(readback !== undefined ? { readback } : {}),
           },
         };

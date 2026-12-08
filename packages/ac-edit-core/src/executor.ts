@@ -2,7 +2,7 @@
 // ac-edit-core/src/executor.ts —— edit 统一执行管线（src 原样继承，路径外置）
 //
 // 管线：读 → stripBom → 检测行尾 → 归一化 LF → old_string 文本匹配
-//   → diff（增量/兜底全量）→ 写回（恒 LF 收敛；*.bat/*.cmd 保持 CRLF——
+//   → 变更摘要（首变更行 + 增删计数）→ 写回（恒 LF 收敛；*.bat/*.cmd 保持 CRLF——
 //   cr-1000 行尾统一，与 .gitattributes 同款例外）。
 // 路径解析（沙箱校验）归调用方——本库零策略。
 // ============================================================
@@ -17,10 +17,10 @@ import {
   stripBom,
 } from './line-ending.ts';
 import { applyEditsToNormalizedContent } from './apply.ts';
-import { generateDiffString, generateIncrementalDiff, findLineBreaks, charToLine } from './diff.ts';
+import { summarizeEdits, findLineBreaks, charToLine } from './diff.ts';
 import { syntaxCheckBeforeWrite } from './syntax-check.ts';
 import { withFileMutationQueue } from './mutation-queue.ts';
-import type { ReplaceEdit } from './types.ts';
+import type { EditPosition, ReplaceEdit } from './types.ts';
 
 /** 一次编辑批次：old_string 文本匹配编辑列表（单文件） */
 export interface EditBatch {
@@ -39,8 +39,9 @@ export interface EditBatch {
   afterWrite?: (written: string, prevRaw: string, ctx: unknown) => void;
 }
 
+/** 变更摘要 + 落点回显（cr-1663：不再携带 diff 文本——成功路径的 diff 是模型自付
+ *  old/new 的复述、零活消费方；diff 文本的消费方〔前端面板 / 版本保护〕走 generateDiffString）*/
 export interface EditBatchResult {
-  diff: string;
   firstChangedLine: number | undefined;
   fuzzyMatches: number;
   /** 行级新增数（编辑区 `+ ` 行；工具卡 Label +N 数据源） */
@@ -60,7 +61,7 @@ export interface EditBatchResult {
  *   1. 读文件 → stripBom → 检测行尾 → 归一化 LF
  *   2. old_string 文本匹配（唯一性交叉校验；Level 2 拒绝编辑）
  *   3. 语法预检（json/括号配平，失败拒绝写回、文件保持原状）
- *   4. diff 生成（增量 / 兜底全量）
+ *   4. 变更摘要（首变更行 + 行级增删计数；不渲染 diff 文本——cr-1663）
  *   5. 写回（混合换行按行保留行尾）
  */
 export async function applyEditBatch(filePath: string, batch: EditBatch): Promise<EditBatchResult> {
@@ -123,11 +124,8 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
       );
     }
 
-    // 4. diff 生成
-    const { diff, firstChangedLine, diffAdded, diffRemoved } =
-      editPositions.length === 0
-        ? generateDiffString(normalized, currentContent)
-        : generateIncrementalDiff(normalized, currentContent, editPositions);
+    // 4. 变更摘要（无编辑位置 = 无变更，摘要自带零值短路）
+    const { firstChangedLine, diffAdded, diffRemoved } = summarizeEdits(normalized, currentContent, editPositions);
 
     // 5. 写回（恒 LF 收敛——非 bat/cmd 文件编辑一次即归一；cr-1000）
     const finalContent = restoreLineEndings(currentContent, lineEnding, filePath);
@@ -139,14 +137,13 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     // 6. readback 回显（P2）：编辑落点核验用，行号格式与 read 工具一致
     const readback =
       editPositions.length > 0
-        ? renderReadback(currentContent, editPositions.map((p) => p.oldCharStart))
+        ? renderReadback(currentContent, editPositions)
         : undefined;
 
     // fuzzy 统计（按实际生效的匹配级别：0=精确，1=归一化模糊）
     const fuzzyMatches = r.matchLevels.filter((lv) => lv >= 1).length;
 
     return {
-      diff,
       firstChangedLine,
       fuzzyMatches,
       diffAdded,
@@ -165,25 +162,33 @@ function describeLineEndings(s: string): string {
   return `CRLF=${crlf} LF=${lf} 孤立CR=${loneCr}`;
 }
 
-/** readback 渲染：编辑区前后各 ~3 行，`行号 文本`（与 read 工具输出同格式；
- *  换行符前缀数组与二分查打 diff.ts 并源共享） */
-function renderReadback(content: string, editStarts: number[]): string {
+/** readback 渲染：编辑区（新内容坐标）前后各 ~3 行，`行号 文本`（与 read 工具
+ *  输出同格式；换行符前缀数组与二分查打 diff.ts 并源共享） */
+function renderReadback(content: string, edits: EditPosition[]): string {
   const lines = content.split('\n');
   const breaks = findLineBreaks(content);
 
   const RANGE = 3;
   const selected = new Set<number>();
-  for (const start of editStarts) {
-    const line = charToLine(breaks, start);
-    for (let l = Math.max(0, line - RANGE); l <= Math.min(lines.length - 1, line + RANGE); l++) {
+  // cr-1662：oldCharStart 是写前坐标——前序编辑改变长度后在新内容里失准，须累加
+  // 偏移；窗口终点取编辑区末行（原按起点 ±3 取，多行替换的块尾与其后上下文缺失）
+  let offset = 0;
+  for (const e of edits) {
+    const start = e.oldCharStart + offset;
+    offset += e.newCharLen - e.oldCharLen;
+    const firstLine = charToLine(breaks, start);
+    // 终点 exclusive → 末字符所在行；纯删除（newCharLen=0）退化为起点行
+    const lastLine = charToLine(breaks, Math.max(start, start + e.newCharLen - 1));
+    for (let l = Math.max(0, firstLine - RANGE); l <= Math.min(lines.length - 1, lastLine + RANGE); l++) {
       selected.add(l);
     }
   }
 
   const out: string[] = [];
-  let prev = -2;
+  // cr-1662：首行之前不吐分隔符（原 prev=-2 初值让每个 readback 都以孤立的 `...` 开头）
+  let prev: number | undefined;
   for (const l of Array.from(selected).sort((a, b) => a - b)) {
-    if (l > prev + 1) out.push('...');
+    if (prev !== undefined && l > prev + 1) out.push('...');
     out.push(`${l + 1} ${lines[l]}`);
     prev = l;
   }
