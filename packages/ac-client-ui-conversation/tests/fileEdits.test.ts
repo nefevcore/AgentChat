@@ -11,8 +11,8 @@ import { countLineChanges } from 'ac-edit-core/src/diff.ts';
 import {
   extractFileEdits, replayFiles, fileEditsOf, diffOfSummary, fileEditsWithSnapshots, applySnapshots,
   applyDiskFinals, fileEditsFull, versionPointsOf, editStepsOf, diffOfStep, diffOfContent,
-  contentOfSummary,
-  type FileEditEvent,
+  contentOfSummary, buildTimeline, timelineSegments, timelineTruncation,
+  type FileEditEvent, type VersionEntryLike, type VersionNode,
 } from '../client/fileEdits.ts';
 import type { ChatMessage } from '../client/types.ts';
 
@@ -597,5 +597,81 @@ describe('versionPointsOf / editStepsOf / diffOfStep —— 逐次回放（查�
     // 与工具报告不同（工具把未变上下文行也计入了）
     expect(step.event.added).toBe(8);
     expect(step.event.removed).toBe(3);
+  });
+});
+
+// ── cr-1664 全时间线（文件视角）──
+/** 链条目构造（默认 = 带归因的写入，blob 在场） */
+function entry(over: Partial<VersionEntryLike> & { next: string }): VersionEntryLike {
+  return {
+    ts: 1000, agent: 'alpha', agentName: '甲', conv: 'alpha~user', tool: 'edit',
+    added: 1, removed: 0, blob: true, prev: null, ...over,
+  };
+}
+
+describe('buildTimeline / timelineSegments / timelineTruncation —— 文件视角全时间线（cr-1664）', () => {
+  it('read 观察锚点过滤（与 changesSince 同口径）；其余条目字段原样成节点', () => {
+    const entries = [
+      entry({ next: 'h1', tool: 'read', added: null, removed: null }),
+      entry({ next: 'h2', agent: null, agentName: undefined, conv: null, tool: null, added: null, removed: null }),
+      entry({ next: 'h3', agent: 'beta', agentName: undefined, conv: 'beta~user' }),
+    ];
+    const nodes = buildTimeline(entries, 'alpha~user');
+    expect(nodes.map((n) => n.next)).toEqual(['h2', 'h3']);
+    expect(nodes[0]).toEqual({ ...entries[1], inCurrentSession: false });
+  });
+
+  it('本会话标记 = conv 与当前会话键字符串全等；外部修改（conv null）/ 无活跃对话一律不标', () => {
+    const entries = [
+      entry({ next: 'h1', conv: 'alpha~user' }),
+      entry({ next: 'h2', conv: null }),
+      entry({ next: 'h3', conv: 'beta~user' }),
+      entry({ next: 'h4', conv: 'alpha~user' }),
+    ];
+    expect(buildTimeline(entries, 'alpha~user').map((n) => n.inCurrentSession)).toEqual([true, false, false, true]);
+    expect(buildTimeline(entries, 'beta~user').map((n) => n.inCurrentSession)).toEqual([false, false, true, false]);
+    expect(buildTimeline(entries, null).some((n) => n.inCurrentSession)).toBe(false);
+  });
+
+  it('分段 = 按 inCurrentSession 连续段分组（保持时间序；空链 = 空段）', () => {
+    const nodes: VersionNode[] = buildTimeline([
+      entry({ next: 'h1', conv: 'alpha~user' }),
+      entry({ next: 'h2', conv: 'alpha~user' }),
+      entry({ next: 'h3', conv: null }),
+      entry({ next: 'h4', conv: 'beta~user' }),
+      entry({ next: 'h5', conv: 'alpha~user' }),
+    ], 'alpha~user');
+    const segs = timelineSegments(nodes);
+    expect(segs.map((s) => [s.inCurrentSession, s.nodes.map((n) => n.next)])).toEqual([
+      [true, ['h1', 'h2']],
+      [false, ['h3', 'h4']],
+      [true, ['h5']],
+    ]);
+    // 段内节点即原节点引用（不复制——面板按键寻址稳定）
+    expect(segs[2].nodes[0]).toBe(nodes[4]);
+    expect(timelineSegments([])).toEqual([]);
+  });
+
+  it('截断标注：链长达 GC 上限 = capped（按落盘条数计，含 read 锚点）；整链临近保留期按链尾起算', () => {
+    const limits = { keepPerFile: 3, maxAgeDays: 30 };
+    const now = 100 * 86_400_000;
+    const fresh = [
+      entry({ next: 'h1', ts: now - 86_400_000 }),
+      entry({ next: 'h2', ts: now - 1000 }),
+    ];
+    // 未达上限 + 链尾新鲜 → 无标注
+    expect(timelineTruncation(fresh, limits, now)).toEqual({ capped: false, expiresInDays: null });
+    // 达上限（3 条，含 read 锚点）→ capped；链尾距今 1 天 → 距到期 30 天，不临近
+    const capped = [...fresh, entry({ next: 'h3', ts: now - 86_400_000, tool: 'read' })];
+    expect(timelineTruncation(capped, limits, now)).toEqual({ capped: true, expiresInDays: null });
+    // 链尾距今 25 天 → 5 天后到期（≤ 7 天 = 临近）；链首更老不影响（GC 无逐条过期）
+    const aging = [
+      entry({ next: 'h1', ts: now - 60 * 86_400_000 }),
+      entry({ next: 'h2', ts: now - 25 * 86_400_000 }),
+    ];
+    expect(timelineTruncation(aging, limits, now)).toEqual({ capped: false, expiresInDays: 5 });
+    // 已过期但 GC 未跑（链尾 40 天前）→ 0 而非负数；空链 = 无标注
+    expect(timelineTruncation([entry({ next: 'h9', ts: now - 40 * 86_400_000 })], limits, now).expiresInDays).toBe(0);
+    expect(timelineTruncation([], limits, now)).toEqual({ capped: false, expiresInDays: null });
   });
 });

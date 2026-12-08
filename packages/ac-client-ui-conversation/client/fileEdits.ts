@@ -22,6 +22,11 @@
 //      事件全部获得版本点，段边界 = 外部修改痕迹（如实展示）；
 //   5. contentOfSummary / diffOfContent —— 当前内容视图：终版全文
 //      直读（+ 行渲染）。新建文件等 diff 基底缺失场景的内容可见面。
+//   6. buildTimeline / timelineSegments / timelineTruncation（cr-1664）——
+//      文件视角「全时间线」：宿主 fileVersions/chain 的落盘版本链 → 节点
+//      （read 锚点过滤 + 本会话标记）→ 连续段（高亮分组）+ GC 截断标注。
+//      与会话视角重放层并列（不替换）：重放层答「本会话改了什么」，时间线
+//      答「这个文件被谁改过」——跨会话 / 跨 Agent / 外部修改。
 //
 // 覆盖工具面：write / edit（ac-fs-tools）+ str_replace_editor 的
 // create / str_replace / insert（ac-str-replace-editor）。bash 等
@@ -848,4 +853,101 @@ export function fileEditsFull(
   files = applyDiskFinals(files, events, disk);
   const diffs = [...files.values()].map((s) => diffOfSummary(s));
   return { events, files, diffs };
+}
+
+// ============================================================
+// 全时间线（cr-1664）——文件视角的版本变迁
+// 数据源 = 宿主 RPC fileVersions/chain（ac-file-snapshots VersionStore 落盘
+// 链：每次写入一条 {prev→next 哈希, 工具, 归因}；全文按内容哈希存 blob）。
+// ============================================================
+
+/** 链上单条（RPC entries[] 元素——VersionEntry 同形 + 宿主解析的 agentName） */
+export interface VersionEntryLike {
+  /** 写入时刻（epoch ms） */
+  ts: number;
+  /** 写入者 Agent（外部修改 = null） */
+  agent: string | null;
+  /** Agent 显示名（宿主 displayNameOf 解析；无名 / 外部修改缺席——回落 agent id） */
+  agentName?: string;
+  /** 写入者会话键（对桶原样 a~b；外部修改 = null） */
+  conv: string | null;
+  /** 工具名（外部修改 = null） */
+  tool: string | null;
+  /** 行级 +N（外部修改 / 无 prev 全文 = null） */
+  added: number | null;
+  /** 行级 -M */
+  removed: number | null;
+  /** 全文 blob 是否在场（超限 / 二进制只记哈希——diff / 全文不可用） */
+  blob: boolean;
+  /** 写入前内容哈希（新建 / 未知 = null） */
+  prev: string | null;
+  /** 写入后内容哈希（= blob 名；diff / 全文 RPC 的寻址键） */
+  next: string;
+}
+
+/** 时间线节点（read 观察锚点已滤——与 changesSince 同口径） */
+export interface VersionNode extends VersionEntryLike {
+  /** 写入者会话 = 当前会话（面板高亮段） */
+  inCurrentSession: boolean;
+}
+
+/** 版本链 GC 双限（RPC 随链返回的 limits——前端不自持常量） */
+export interface VersionLimits {
+  keepPerFile: number;
+  maxAgeDays: number;
+}
+
+/** 落盘链 → 时间线节点：滤 read 锚点，标本会话。
+ *  conv 匹配 = 字符串全等（面板 conversationId 与工具执行时 call.conversationId
+ *  同源：single = 会话 id，pair = 对桶键 a~b）；currentConversationId 为 null
+ *（无活跃对话）= 全部不标。 */
+export function buildTimeline(entries: VersionEntryLike[], currentConversationId: string | null): VersionNode[] {
+  const isCurrent = (conv: string | null): boolean => currentConversationId !== null && conv === currentConversationId;
+  return entries
+    .filter((e) => e.tool !== 'read')
+    .map((e) => ({ ...e, inCurrentSession: isCurrent(e.conv) }));
+}
+
+/** 连续段（按 inCurrentSession 分组——本会话段高亮的绘制单元） */
+export interface TimelineSegment {
+  inCurrentSession: boolean;
+  nodes: VersionNode[];
+}
+
+export function timelineSegments(nodes: VersionNode[]): TimelineSegment[] {
+  const out: TimelineSegment[] = [];
+  for (const n of nodes) {
+    const last = out.at(-1);
+    if (last !== undefined && last.inCurrentSession === n.inCurrentSession) last.nodes.push(n);
+    else out.push({ inCurrentSession: n.inCurrentSession, nodes: [n] });
+  }
+  return out;
+}
+
+/** 整链距保留期到期不足此天数 = 「临近」（列表顶部标注） */
+const RETENTION_WARN_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+/** GC 截断标注（读面诚实性——cr-1664 方案 A：读面接受截断、UI 标注、不改 GC）。
+ *  GC 语义（VersionStore.gc）：单文件链只保留最近 keepPerFile 条（按链尾截断）；
+ *  链尾（最近一次写入）超龄 maxAgeDays → 整目录清理（无逐条过期）。 */
+export interface TimelineTruncation {
+  /** 链长已达保留上限——更早的版本可能已被截尾（按落盘条数计，含 read 锚点） */
+  capped: boolean;
+  /** 整链距保留期到期的天数（链尾起算；≤ RETENTION_WARN_DAYS 才报，否则 null） */
+  expiresInDays: number | null;
+}
+
+export function timelineTruncation(
+  entries: Array<{ ts: number }>,
+  limits: VersionLimits,
+  now: number = Date.now(),
+): TimelineTruncation {
+  const tail = entries.at(-1);
+  if (tail === undefined) return { capped: false, expiresInDays: null };
+  const days = Math.ceil((tail.ts + limits.maxAgeDays * DAY_MS - now) / DAY_MS);
+  return {
+    capped: entries.length >= limits.keepPerFile,
+    expiresInDays: days <= RETENTION_WARN_DAYS ? Math.max(days, 0) : null,
+  };
 }
