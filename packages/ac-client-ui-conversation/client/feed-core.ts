@@ -626,8 +626,21 @@ export function createFeedCore(
   // after-run 的 500ms 兜底重拉跳过——兜底只服务「run-settled 事件丢失 /
   // 旧后端」的形态，durable 驱动已到场时它是纯冗余往返（fingerprint
   // 短路虽省读，RPC 往返与 requestId 竞态窗口仍在）。
+  //
+  // 分区相关性门控（cr-1660）：重拉只对【已落过首屏】的分区生效。后台会话
+  //（定时/子 Agent/别的 Agent 自会话）的收束帧同样广播到前端——此前无条件
+  // 为它重拉首屏：用户从未打开的分区被灌入全量历史（实测某定时会话
+  // messages 2.6MB、每次收束拉 100–200KB，随后台 run 频率线性发生，与用户
+  // 操作无关）。判据 = 空壳分区（status 仍为 blankDialog 的 idle：从未发过首屏
+  // 请求）→ 本地只有直播帧建的行，权威行由用户切入时的首屏请求自然换取，
+  // 无需在此预拉。不用 historyFingerprint 判「落过首屏」——它还合取了「服务端
+  // 支持指纹」（旧后端 / 桩下首屏落了也为空）。发过首屏的分区不跳（含失败
+  // 回落 ready 的）：在途首屏可能早于收束行落盘读文件，重拉顶掉它才能补
+  // persistedMsgId（上方 2026-09-21 原始问题）。
   const _durableReloadAt = new Map<DialogId, number>();
   function scheduleSettlementReload(dialogId: DialogId, conversationId: string | undefined, delayMs = 500) {
+    const target = dialogs.value[dialogId];
+    if (target !== undefined && target.status === 'idle') return;
     if (delayMs > 0) {
       const last = _durableReloadAt.get(dialogId);
       if (last !== undefined && Date.now() - last < 2000) return; // durable 驱动刚到：兜底冗余

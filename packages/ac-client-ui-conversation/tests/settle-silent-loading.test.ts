@@ -48,9 +48,16 @@ describe('收敛静默化（cr-793）', () => {
   it('run-settled 收敛重拉不点亮 loadingHistory（静默在途）', async () => {
     const rpc = pendingRpc();
     const feed = newFeed(rpc);
+    // 分区先落首屏（cr-1660：收束重拉只对已落首屏的分区生效）
+    const id0 = feedFns.directDialog('alpha');
+    feed.loadHistory(id0, 'user', 'alpha');
+    rpc.flush({ records: [], hasMore: false, fingerprint: 'fp0' });
+    await tick(10);
+    expect(feed.getDialog(id0)?.status).toBe('ready');
+    const before = rpc.calls.length;
     feed.ingestFrame('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', finish: 'completed', text: '' }]);
     await tick(30); // delay=0 定时器落火，请求在途
-    expect(rpc.calls.length).toBe(1); // 收敛请求已发出（对账语义保留）
+    expect(rpc.calls.length).toBe(before + 1); // 收敛请求已发出（对账语义保留）
     expect(feed.loadingHistory.value).toBe(false); // 关键：不点亮加载指示器
     const id = feedFns.directDialog('alpha');
     expect(feed.getDialog(id)?.status).toBe('converging'); // 在途态（互斥锁档位）

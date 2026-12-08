@@ -9,10 +9,12 @@ import { reactive } from 'vue';
 import { RosterCore } from 'ac-client-ui-agents/client';
 
 let feedCore: typeof import('../client/feed-core.ts');
+let feedFns: typeof import('../client/feed.ts');
 let chatCore: typeof import('../client/chat-core.ts');
 
 beforeAll(async () => {
   feedCore = await import('../client/feed-core.ts');
+  feedFns = await import('../client/feed.ts');
   chatCore = await import('../client/chat-core.ts');
 });
 
@@ -45,6 +47,9 @@ async function absorbWith(injectMeta: Record<string, unknown>, records: unknown[
   const core = chatCore.createChatCore(reactive(feed) as never, rpc as never, () => roster);
   core.init();
   roster.selectAgent('alpha');
+  // 用户在看的会话：先落首屏（cr-1660 起收束/注入重拉只对发过首屏的分区生效；
+  // 真实使用中切进会话即拉——此处补齐该前提，roster 桩不接视图 watch）
+  feed.loadHistory(feedFns.directDialog('alpha'), 'user', 'alpha');
   await new Promise((r) => setTimeout(r, 30));
   // ① run 进行中：流式步占位在场（inFlight 判定源：run-started 点亮分区 streaming）
   for (const h of rpc.eventHandlers) h('loop/run-started', [{ agent: 'alpha', conversationId: 'alpha~user', sender: 'user' }]);
