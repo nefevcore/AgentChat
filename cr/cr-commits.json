@@ -1,6 +1,6 @@
 {
- "scannedHead": "d2e3c33f6a1a48020c49b46878fa63098b09e197",
- "generatedAt": "2026-12-08T12:20:31.123Z",
+ "scannedHead": "801fa99b2cd48359c1cedd619a608215a49e3196",
+ "generatedAt": "2026-12-08T12:30:48.764Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3925,6 +3925,13 @@
     "sha": "b3515e74b242d940e04959a2007d1406ae95f827",
     "date": "2026-11-05",
     "subject": "feat(repo): cr-864~910 批量落地——v2.1 插件体系全六批 + 前序存量"
+   }
+  ],
+  "880": [
+   {
+    "sha": "801fa99b2cd48359c1cedd619a608215a49e3196",
+    "date": "2026-12-08",
+    "subject": "test(messaging-tools): cr-1669 预设 Agent 协作守卫回归锁——send_agent 预设拒绝 + list_agents 过滤 + 普通身份不误伤（cr-880 词形判定此前无回归锁）"
    }
   ],
   "886": [
@@ -9628,6 +9635,11 @@
     "sha": "d2e3c33f6a1a48020c49b46878fa63098b09e197",
     "date": "2026-12-08",
     "subject": "test(llm-pool): cr-1628 测试禁触网（LLM 面）——pool.test「hidden 切换」用例补 fetch 桩"
+   },
+   {
+    "sha": "c209f95931b985af480ddc862b15f4ca8ec43312",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 投影同步 cr-1628 对应 commit + cr-1667/cr-1668 台账提交补挂（cr-commits.json）"
    }
   ],
   "1629": [
@@ -10176,6 +10188,11 @@
     "sha": "59e56b773795bb7838d235daf88d7733bfd08c60",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账 cr-1667/cr-1668 + 实施记录（logs：精简批 1 chainLabel 纯函数化/忙环归一、批 2 模板合一）+ 投影同步（cr-commits.json）"
+   },
+   {
+    "sha": "c209f95931b985af480ddc862b15f4ca8ec43312",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 投影同步 cr-1628 对应 commit + cr-1667/cr-1668 台账提交补挂（cr-commits.json）"
    }
   ],
   "1668": [
@@ -10188,6 +10205,18 @@
     "sha": "59e56b773795bb7838d235daf88d7733bfd08c60",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账 cr-1667/cr-1668 + 实施记录（logs：精简批 1 chainLabel 纯函数化/忙环归一、批 2 模板合一）+ 投影同步（cr-commits.json）"
+   },
+   {
+    "sha": "c209f95931b985af480ddc862b15f4ca8ec43312",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 投影同步 cr-1628 对应 commit + cr-1667/cr-1668 台账提交补挂（cr-commits.json）"
+   }
+  ],
+  "1669": [
+   {
+    "sha": "801fa99b2cd48359c1cedd619a608215a49e3196",
+    "date": "2026-12-08",
+    "subject": "test(messaging-tools): cr-1669 预设 Agent 协作守卫回归锁——send_agent 预设拒绝 + list_agents 过滤 + 普通身份不误伤（cr-880 词形判定此前无回归锁）"
    }
   ]
  }

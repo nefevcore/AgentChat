@@ -1687,4 +1687,5 @@
 - 【cr-1666 2026-12-08 fix(webui): 纯文本轮改外置头像行——轮头注入卡（系统状态/日期锚/技能）此前挂在 turn-item 根下、在气泡外置头像行上方贴左，丢失 42px 左间隔；纯文本分支改与链分支同构的 turn-chain-row（头像列 + 内容列），轮头卡/气泡/收束标注进内容列，AssistantMessage 不再内画头像】
 - 【cr-1667 2026-12-08 refactor(webui): TurnDisplayItem 精简批 1——chainLabel 派生抽纯函数（Message/chainLabel.ts + 单测，stepWindow/injectSlots 同款先例）并退役 label 文案正则回落；忙环四副本（链栏/思考卡/工具卡/run_code 卡）归一 kit BusyRing，main.css reduce 豁免表清三项；16 处内联事件处理器收口为 5 个函数】
 - 【cr-1668 2026-12-08 refactor(webui): TurnDisplayItem 精简批 2——纯文本轮与链轮模板合一（单骨架两开关：hasChain 出链栏、isSelf 定终稿侧）；终稿 AssistantMessage 块与 turn-chain-row 2→1，头像/名称门控统一 !isSelf】
+- 【cr-1669 2026-12-08 test(messaging-tools): 补预设 Agent 协作守卫单测——send_agent 预设拒绝 + list_agents 过滤 + 普通身份不误伤（cr-880 词形判定此前无回归锁）】
 
