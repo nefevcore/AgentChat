@@ -1,9 +1,9 @@
 // ============================================================
-// ac-run-code 测试：cr-1670 vars 常量入参（回归锁）
-// · 键名注入：程序体按名引用、零字面量；非字符串值（对象/数字）按结构保真
-// · 大内容保真：反引号 / ${ / 反斜杠 / 引号 逐字直达（不进字符串字面量）
-// · 键名校验：全局名（Promise 等）/ 保留字 / 内置注入名（tools/lib/log）整体拒绝，
-//   不静默丢部分键；非法 vars 形态（数组/null）拒绝
+// ac-run-code 测试：cr-1670 vars 常量入参 → cr-1673 纯文本段格式（回归锁）
+// · 段名注入：程序体按名引用、零字面量；值恒为字符串（不再收 JSON 对象/任意类型）
+// · 大内容保真：反引号 / ${ / 反斜杠 / 引号 逐字直达子调用参数（不进字符串字面量、不套 JSON）
+// · 校验（主线程 fail-fast）：非字符串 vars / 段名不安全 / 首段前非空行 / 段名重复 /
+//   形似段头——整体拒绝、不执行程序，不静默丢段
 // · 无 vars 时行为不变（闭包三参数路径不受影响）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -13,7 +13,6 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as agentsRow from 'ac-agents';
 import * as diRow from 'ac-durable-interaction';
-import { isVarsKeySafe } from 'ac-run-code-core';
 import * as runCodeRow from '../src/index.ts';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -43,29 +42,31 @@ afterEach(async () => {
   }
 });
 type R = { ok: boolean; error?: string; output?: { value?: unknown } };
-const run = (ctx: Context, code: string, vars: Record<string, unknown> | undefined, id: string) =>
-  ctx.tools.execute({ name: 'run_code', args: vars === undefined ? { code } : { code, vars }, agentId: 'tester', conversationId: 'conv-1670', toolCallId: id }) as Promise<R>;
+const run = (ctx: Context, code: string, vars: string | undefined, id: string) =>
+  ctx.tools.execute({ name: 'run_code', args: vars === undefined ? { code } : { code, vars }, agentId: 'tester', conversationId: 'conv-1673', toolCallId: id }) as Promise<R>;
 
-describe('cr-1670 vars：键名注入', () => {
-  it('字符串/对象/数字按名可达，零字面量；对象结构保真', { timeout: 15000 }, async () => {
+describe('cr-1673 vars 纯文本：段名注入', () => {
+  it('多段按名可达、零字面量；值恒为字符串（结构化数据由程序 JSON.parse）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
-    const r = await run(ctx, 'return { pageLen: page.length, rows: cfg.rows.length, first: cfg.rows[0], n: n * 2 };',
-      { page: '<p>hi</p>', cfg: { rows: [{ id: 1, label: 'a"b' }] }, n: 21 }, 'tc-vars-1');
+    const vars = '=== page ===\n<p>hi</p>\n=== cfg ===\n{"rows":[{"id":1,"label":"a\\"b"}]}\n=== n ===\n21\n';
+    const r = await run(ctx, 'return { pageLen: page.length, rows: JSON.parse(cfg).rows.length, first: JSON.parse(cfg).rows[0], n: Number(n) * 2, types: [typeof page, typeof cfg, typeof n] };', vars, 'tc-vars-1');
     expect(r.ok).toBe(true);
-    expect(r.output?.value).toEqual({ pageLen: 9, rows: 1, first: { id: 1, label: 'a"b' }, n: 42 });
+    expect(r.output?.value).toEqual({ pageLen: 9, rows: 1, first: { id: 1, label: 'a"b' }, n: 42, types: ['string', 'string', 'string'] });
   });
 
-  it('大内容保真：反引号/${/反斜杠/引号逐字直达子调用参数', { timeout: 15000 }, async () => {
+  it('大内容保真：反引号/${/反斜杠/引号/纯等号线逐字直达子调用参数', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
     const page = [
       '<!DOCTYPE html>',
       '<script>const t = `<div>${1 + 2}</div>`;</script>',
-      "<p>It's a \"test\" — C:\\path\\f — \\n literal</p>",
+      "<p>It's a \"test\" — C:\\path\\f — a\\n literal</p>",
+      '==========',
       '</html>',
+      '',
     ].join('\n');
-    const r = await run(ctx, 'const e = await tools.sink({ body: page, tag: "html" }); return e.output;', { page }, 'tc-vars-2');
+    const r = await run(ctx, 'const e = await tools.sink({ body: page, tag: "html" }); return e.output;', '=== page ===\n' + page, 'tc-vars-2');
     expect(r.ok).toBe(true);
     expect(seen).toHaveLength(1);
     expect((seen[0] as { body: string }).body).toBe(page);
@@ -75,45 +76,44 @@ describe('cr-1670 vars：键名注入', () => {
   it('程序体内仍可配合 tools 调用与控制流（vars 与常规语法共存）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
-    const r = await run(ctx, 'const parts = items.map((x) => `<li>${x}</li>`).join("");\nawait tools.sink({ body: parts });\nreturn parts;',
-      { items: ['a', 'b'] }, 'tc-vars-3');
+    const r = await run(ctx, 'const parts = items.split("\\n").map((x) => `<li>${x}</li>`).join("");\nawait tools.sink({ body: parts });\nreturn parts;', '=== items ===\na\nb', 'tc-vars-3');
     expect(r.ok).toBe(true);
     expect(r.output?.value).toBe('<li>a</li><li>b</li>');
   });
 });
 
-describe('cr-1670 vars：键名校验（主线程 fail-fast）', () => {
-  it('全局名 Promise：整体拒绝、不执行程序（遮蔽会静默走坏）', { timeout: 15000 }, async () => {
+describe('cr-1673 vars 纯文本：校验（主线程 fail-fast）', () => {
+  it('JSON 对象 / 数组 / null：拒绝并指明纯文本格式，不执行程序', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
-    const r = await run(ctx, 'await tools.sink({ body: "ran" }); return 1;', { Promise: 'x' }, 'tc-vars-bad1');
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain('vars 键名不安全：Promise');
+    const call = (vars: unknown, id: string) => ctx.tools.execute({ name: 'run_code', args: { code: 'await tools.sink({ body: "ran" }); return 1;', vars }, agentId: 'tester', conversationId: 'conv-1673', toolCallId: id }) as Promise<R>;
+    for (const [i, bad] of ([{ html: 'x' }, ['a'], null] as unknown[]).entries()) {
+      const r = await call(bad, 'tc-vars-bad-obj' + i);
+      expect(r.ok, String(i)).toBe(false);
+      expect(r.error, String(i)).toContain('vars 参数须为纯文本字符串');
+    }
     expect(seen).toHaveLength(0);
   });
-  it('内置注入名 tools / 保留字 class / 非法标识符：拒绝并点名', { timeout: 15000 }, async () => {
-    const { ctx } = await boot();
-    expect((await run(ctx, 'return 1;', { tools: {} }, 'tc-vars-bad2')).error).toContain('vars 键名不安全：tools');
-    expect((await run(ctx, 'return 1;', { class: 1 }, 'tc-vars-bad3')).error).toContain('vars 键名不安全：class');
-    expect((await run(ctx, 'return 1;', { 'bad-key': 1 }, 'tc-vars-bad4')).error).toContain('vars 键名不安全：bad-key');
-  });
-  it('非对象 vars（数组 / null）：拒绝', { timeout: 15000 }, async () => {
-    const { ctx } = await boot();
-    expect((await run(ctx, 'return 1;', [1, 2] as unknown as Record<string, unknown>, 'tc-vars-bad5')).error).toContain('vars 参数须为对象');
-    const r = await (ctx.tools.execute({ name: 'run_code', args: { code: 'return 1;', vars: null }, agentId: 'tester', conversationId: 'conv-1670', toolCallId: 'tc-vars-bad6' }) as unknown as Promise<R>);
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain('vars 参数须为对象');
+
+  it('段名不安全 / 首段前非空行 / 段名重复 / 形似段头：整体拒绝、不执行程序', { timeout: 15000 }, async () => {
+    const seen: unknown[] = [];
+    const { ctx } = await boot(seen);
+    const bad = [
+      ['=== Promise ===\nx', 'vars 段名不安全：Promise'],
+      ['hello\n=== a ===\nx', '段头行开始'],
+      ['=== a ===\nx\n=== a ===\ny', 'vars 段名重复：a'],
+      ['=== bad-key ===\nx', '段头格式不对'],
+    ] as const;
+    for (const [i, [vars, needle]] of bad.entries()) {
+      const r = await run(ctx, 'await tools.sink({ body: "ran" }); return 1;', vars, 'tc-vars-bad' + i);
+      expect(r.ok, vars).toBe(false);
+      expect(r.error, vars).toContain(needle);
+    }
+    expect(seen).toHaveLength(0);
   });
 });
 
-describe('cr-1670 vars：isVarsKeySafe 纯函数 + 无 vars 兼容', () => {
-  it('isVarsKeySafe：合法标识符放行；全局名/内置名/保留字/非法形态拒绝', () => {
-    for (const k of ['html', 'PANEL', '_x', '$y', 'a1', 'true_']) expect(isVarsKeySafe(k)).toBe(true);
-    for (const k of ['bad-key', '', '1abc', 'with space', 'Promise', 'Object', 'JSON', 'process', 'Buffer', 'console',
-      'tools', 'lib', 'log', 'await', 'class', 'return', 'true', 'undefined', 'NaN', 'if', 'arguments', 'this']) {
-      expect(isVarsKeySafe(k), k).toBe(false);
-    }
-  });
+describe('cr-1673 vars：无 vars 兼容', () => {
   it('不传 vars：程序照常（闭包参数仅 tools/lib/log）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);

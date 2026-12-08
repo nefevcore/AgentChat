@@ -33,10 +33,11 @@ export interface WorkerInit {
    */
   libSource?: Record<string, string>;
   /**
-   * 常量入参（cr-1670）：键名经 isVarsKeySafe 校验——worker 侧按名注入闭包
-   * 参数，程序体直接按名引用（大内容不进字符串字面量）。
+   * 常量入参（cr-1670；cr-1673 改纯文本段格式）：主线程 parseVarsText 解析
+   * 「=== 名字 ===」段所得（段名经 isVarsKeySafe 校验，值恒为字符串）——
+   * worker 侧按名注入闭包参数，程序体直接按名引用（大内容不进字符串字面量）。
    */
-  vars?: Record<string, unknown>;
+  vars?: Record<string, string>;
 }
 
 /** 主线程 → worker：子调用结果回填 */

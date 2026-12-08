@@ -400,6 +400,69 @@ export function isVarsKeySafe(key: string): boolean {
 }
 
 /**
+ * vars 段头行（cr-1673）：`=== 名字 ===`——顶格、名字为单个标识符、等号与
+ * 名字间空白容忍。选 `===` 而非 Markdown 系的 `#`/`---`：正文（尤其 Markdown
+ * 文档）里几乎不会出现整行恰为此形的文本，段头与内容的冲突面最小；名字限定
+ * 标识符形态，`==========` 一类纯等号分隔线不会被误判成段头。
+ */
+const VARS_HEADER = /^===\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*===$/;
+
+/**
+ * vars 纯文本解析（cr-1673，取代 cr-1670 的 JSON 对象入参）：每个常量一段
+ * ——段头行 `=== 名字 ===`，其后直到下一段头的全部行即该常量的字符串值
+ * （逐字保留，行间以 \n 连接；段末留一空行 = 值以换行结尾）。
+ * 为什么不收 JSON 对象：工具调用参数本身已是 JSON，对象形态要求正文在其中
+ * 再套一层 JSON 字符串转义（\n/\"/\\）外加 JSON 结构（引号键/逗号/花括号）；
+ * 纯文本段格式下书写面只剩传输层那一道转义，不再有 JSON 结构可写错。
+ * 拒绝项（错误面向模型自修，fail-fast 不静默丢段）：首段头前出现非空行 /
+ * 段头形似但名字不是标识符 / 段名不安全（isVarsKeySafe 同口径）/ 段名重复 /
+ * 全文无段头。
+ */
+export function parseVarsText(text: string): { ok: true; vars: Record<string, string> } | { ok: false; error: string } {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const sections = new Map<string, string>();
+  let current: string | undefined;
+  let buf: string[] = [];
+  const flush = (): void => {
+    if (current !== undefined) sections.set(current, buf.join('\n'));
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const line = raw.trimEnd();
+    const m = VARS_HEADER.exec(line);
+    if (m !== null) {
+      flush();
+      const name = m[1];
+      if (!isVarsKeySafe(name)) {
+        return { ok: false, error: `vars 段名不安全：${name}（第 ${i + 1} 行——须为合法标识符，且不是保留字/全局名/tools/lib/log）` };
+      }
+      if (sections.has(name)) {
+        return { ok: false, error: `vars 段名重复：${name}（第 ${i + 1} 行）` };
+      }
+      current = name;
+      buf = [];
+      continue;
+    }
+    if (current === undefined) {
+      // 首段头之前：空行放行；形似段头（名字不是标识符）给格式提示，其余非空行报缺段头
+      if (/^===\s+\S+\s+===$/.test(line)) {
+        return { ok: false, error: `vars 段头格式不对（第 ${i + 1} 行）：须为「=== 名字 ===」，名字是单个标识符——${line.slice(0, 60)}` };
+      }
+      if (line.trim() !== '') {
+        return { ok: false, error: `vars 须以「=== 名字 ===」段头行开始（第 ${i + 1} 行在首个段头前出现了非空行）：${line.slice(0, 60)}` };
+      }
+      continue;
+    }
+    buf.push(raw);
+  }
+  flush();
+  if (sections.size === 0) {
+    return { ok: false, error: 'vars 文本没有任何「=== 名字 ===」段头' };
+  }
+  return { ok: true, vars: Object.fromEntries(sections) };
+}
+
+/**
  * 对象键名尾随引号归一（cr-1651）：`{ offset": 2215 }` → `{ offset: 2215 }`。
  *
  * glm-5.4 特征性笔误（近 15 天账本 ~28 次）：写对象字面量时在键名后多敲

@@ -74,7 +74,7 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
       properties: {
         description: { type: 'string', description: '本次程序的一句话意图（做什么/要什么结论）——工具卡 Label 用；程序内不必重复书写' },
         code: { type: 'string', description: '可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，最终结论经 return 或 log("…") 给出（无 return 值〔含 return null / undefined〕时 log 各行按序合成返回）' },
-        vars: { type: 'object', description: '常量入参：键名即程序内可见的常量名（任意 JSON 值）。多行或含引号/反斜杠/反引号/${ 的大段内容（文件正文等）经此传入、代码里只写名字——不进字符串字面量，无转义税、不触发擦除失败。键须为合法标识符，不得是 JS 保留字/全局名（Promise 等）或 tools/lib/log' },
+        vars: { type: 'string', description: '常量入参（纯文本字符串，cr-1673 起不收 JSON 对象）：每个常量一段——段头行「=== 名字 ===」顶格（名字 = 程序内常量名，单个标识符，不是保留字/全局名/tools/lib/log），其后直到下一段头的全部行逐字即该常量的字符串值（不写引号、不写 JSON 结构；值要以换行结尾就在下一段头前留一空行）。多行或含引号/反斜杠/反引号/${ 的大段内容（文件正文等）经此传入、代码里只写名字——不进字符串字面量、不套 JSON 结构。示例："=== page ===\\n<!DOCTYPE html>\\n<p>hi</p>\\n\\n=== title ===\\n你好" → 程序里 page、title 直接可用' },
         max_output_bytes: { type: 'number', minimum: 0, description: '输出字节上限（return 值与单条 log 共用口径；缺省 64KB；0 = 不限）' },
       },
       required: ['code'],
