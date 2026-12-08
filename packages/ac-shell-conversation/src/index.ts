@@ -12,3 +12,4 @@ export const name = 'ac-shell-conversation';
 
 export * from './state.ts';
 export * from './service.ts';
+export * from './group-rhythm.ts';

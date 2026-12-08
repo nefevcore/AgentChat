@@ -23,9 +23,6 @@ export const extension: ExtensionMeta = {
   label: '会话状态机',
   description: '会话状态机（ctx.conversation）：串行化门 + inbox 双队列（steer / next-turn 链跑 + 防自激）',
   automatic: true,
-  listeners: [
-    { event: 'loop/before-run', role: '群节奏引导注入', description: '群成员 run 注入 [引导 群聊节奏]（近窗帖数 / 本次唤醒提及面——cr-1650）' },
-  ],
 };
 
 export const inject = ['router', 'agentLoop'];
@@ -35,14 +32,11 @@ export function apply(ctx: Context, options: ConversationRowOptions = {}) {
   // CONVERSATION 段（cr-881：对话信息块自 ac-system-prompt 迁入——
   // 信封事实渲染是会话域职责）
   registerConversationSection(ctx);
-  // 群节奏引导（cr-1650）：群成员 run 的 before-run 注入——会话动态量不进
-  // system prompt（900 区一变即整段历史 KV 前缀失效），走消息数组尾部
-  registerGroupRhythmGuide(ctx);
 }
 
 export { ConversationService } from './service.ts';
-import { registerConversationSection, registerGroupRhythmGuide } from './conversation-block.ts';
-export { registerConversationSection, registerGroupRhythmGuide } from './conversation-block.ts';
+import { registerConversationSection } from './conversation-block.ts';
+export { registerConversationSection } from './conversation-block.ts';
 export type { ConversationRowOptions } from './service.ts';
 
 // agentOf 命名读取器（M25 §3.2：owning 包导出，类型锚定自家事件签名）

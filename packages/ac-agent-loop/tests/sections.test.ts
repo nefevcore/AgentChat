@@ -44,7 +44,8 @@ describe('SECTION_ORDER 核心惯例表（cr-944 动态化后为惯例单源，�
     expect(() => validateSectionName('bad name', 'x')).not.toThrow(); // 空格在中间合法（仅首尾空白与空串非法）
     expect(() => validateSectionName('  x', 'x')).toThrow();
     expect(() => validateSectionName('CONVERSATION', 'x')).toThrow();
-    expect(() => validateSectionName('CONVERSATION', 'ac-conversation')).not.toThrow();
+    expect(() => validateSectionName('CONVERSATION', 'ac-shell-conversation')).not.toThrow(); // cr-1676：壳侧承载
+    expect(() => validateSectionName('CONVERSATION', 'ac-conversation')).toThrow();
     expect(() => validateSectionOrder(899)).not.toThrow();
     expect(() => validateSectionOrder(900)).toThrow();
     expect(() => validateSectionOrder(-1)).toThrow();

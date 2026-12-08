@@ -259,8 +259,11 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // 每轮：当前消息恰好一份
       expect(chatMessages[0].filter((m) => m.role === 'user' && m.content === '第一问')).toHaveLength(1);
       expect(chatMessages[1].filter((m) => m.role === 'user' && m.content === '第二问')).toHaveLength(1);
-      // 第二轮完整历史 = 第一问 + 终稿 + 第二问（3 行，无重复）
-      expect(chatMessages[1].map((m) => m.content)).toEqual(['第一问', '[回复 第一问]', '第二问']);
+      // 第二轮完整历史 = 第一问 + 终稿 + 第二问（3 行，无重复）。cr-1676：壳侧
+      // CONVERSATION 段在位——system 首位带 [当前会话]（uuid 键无对端可反演），
+      // 剥掉后断言消息体（system 不是「当前消息」重复面）
+      expect(chatMessages[1].filter((m) => m.role !== 'system').map((m) => m.content)).toEqual(['第一问', '[回复 第一问]', '第二问']);
+      expect(String(chatMessages[1][0]?.content)).toContain('[当前会话] ' + UUID);
     } finally {
       await dispose(fibers);
     }
@@ -863,9 +866,11 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
-      // 无组装器时 = 载体原样直过（v3 组合读不产 system——cr-1036 批3 后恒空串）
+      // 无组装器时 = 载体原样直过（v3 组合读不产 system——cr-1036 批3 后恒空串）；
+      // cr-1676：壳侧 CONVERSATION 段在位——缺省键 pairKey('user', alpha) 渲染
+      // 对话对象行（此前段在壳内无注册方，预览恒空串）
       const system = await conv.previewSystemPrompt();
-      expect(system).toBe('');
+      expect(system).toBe('[当前对话对象] 你正在与 user（user）对话');
       // 干跑无副作用：不落账、不占门、无 run
       expect(conv.isBusy()).toBe(false);
       expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions'))).toBe(false);
@@ -891,7 +896,7 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
       fibers.push(asmFiber);
       await asmFiber;
       const system = await conv.previewSystemPrompt();
-      expect(system).toBe('\n[persona 块]'); // 空载体 + 组装器追加（v3 世代 system 恒缺席）
+      expect(system).toBe('[当前对话对象] 你正在与 user（user）对话\n[persona 块]'); // CONVERSATION 段（cr-1676）+ 组装器追加
     } finally {
       await dispose(fibers);
     }

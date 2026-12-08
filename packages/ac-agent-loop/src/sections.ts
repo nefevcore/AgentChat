@@ -69,9 +69,11 @@ export type CoreSectionName = keyof typeof SECTION_ORDER;
 export const DYNAMIC_ORDER_FLOOR = 900;
 
 /** 900+ 动态区核心保留名的 owner 白名单（生态不得注册——防撞名后以任意
- * order 落入动态区语义；核心 owner 行不受限）。 */
+ * order 落入动态区语义；核心 owner 行不受限）。CONVERSATION 的壳侧承载 =
+ * ac-shell-conversation（cr-1676：主线 ac-conversation 从未装进壳，段在壳内
+ * 一直无注册方）。 */
 const RESERVED_SECTION_OWNERS: Record<string, string | undefined> = {
-  CONVERSATION: 'ac-conversation',
+  CONVERSATION: 'ac-shell-conversation',
 };
 
 /** 核心保留名集合（owner 白名单键面——注册面豁免 900 上界用） */

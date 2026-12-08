@@ -28,6 +28,7 @@ import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（c
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化
+import { registerConversationSections } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导
 import type { FrozenPromptSection, LoopFinish, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
 
 /** approval 合法值（cr-1393——与 ac-conv-settings 契约 approval 键同词表） */
@@ -2821,6 +2822,9 @@ export function makeConversationRow(options: ConversationRowOptions): Plugin {
       ctx.plugin(class extends ConversationService {
         constructor(c: Context) { super(c, options); }
       });
+      // cr-1676：壳侧 CONVERSATION 段 + 群节奏引导——此前挂在未装进壳的主线
+      // ac-conversation 上，群成员 run 的 system prompt 从无群成员表/群简介
+      registerConversationSections(ctx);
     },
   } satisfies Plugin;
 }
