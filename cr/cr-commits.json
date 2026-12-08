@@ -1,6 +1,6 @@
 {
- "scannedHead": "11045f4c0516f9ca36fd64b2407bb19e551c8900",
- "generatedAt": "2026-12-08T14:08:11.788Z",
+ "scannedHead": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
+ "generatedAt": "2026-12-08T15:30:34.206Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4125,6 +4125,11 @@
     "sha": "6083d7ba7f69f0e7b113fb975915a6057a2ac66f",
     "date": "2026-11-08",
     "subject": "feat(prompt): cr-944 段位动态注册 + 快照漂移修复——生态段开放(order∈[0,900))/prepare 缝/指纹三键/段位重排"
+   },
+   {
+    "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
+    "date": "2026-12-08",
+    "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
    }
   ],
   "946": [
@@ -9969,6 +9974,11 @@
     "sha": "97f41f926d97213cc258fd9c759737c4a271b108",
     "date": "2026-12-08",
     "subject": "feat(group): cr-1650/cr-1657 群聊软节律——群节奏引导行 + 群块渲染修正"
+   },
+   {
+    "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
+    "date": "2026-12-08",
+    "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
    }
   ],
   "1651": [
@@ -10053,6 +10063,11 @@
     "sha": "d3982d95d6c2da28b2cec6561b46fac15cb1f85e",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1657（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
+    "date": "2026-12-08",
+    "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
    }
   ],
   "1658": [
@@ -10234,6 +10249,11 @@
     "sha": "3c8c0d307c3ed8ef6e051f4b2f43d485ef0033c7",
     "date": "2026-12-08",
     "subject": "feat(run-code): cr-1670 vars 常量入参——大内容经 JSON 层直传、闭包参数注入，消字符串字面量层转义税"
+   },
+   {
+    "sha": "035a1bc442ce8fdbaa9af0cdab445ec6bf519961",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1670/cr-1672 + 投影同步（cr-commits.json）"
    }
   ],
   "1672": [
@@ -10241,6 +10261,18 @@
     "sha": "11045f4c0516f9ca36fd64b2407bb19e551c8900",
     "date": "2026-12-08",
     "subject": "feat(fs-tools): cr-1672 edit anchor 行范围定位——old_string 由工具从磁盘现切，不经模型转录"
+   },
+   {
+    "sha": "035a1bc442ce8fdbaa9af0cdab445ec6bf519961",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账 cr-1670/cr-1672 + 投影同步（cr-commits.json）"
+   }
+  ],
+  "1676": [
+   {
+    "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
+    "date": "2026-12-08",
+    "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
    }
   ]
  }

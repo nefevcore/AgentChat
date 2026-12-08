@@ -1691,4 +1691,9 @@
 - 【cr-1670 2026-12-08 run_code 新增 vars 常量入参（大内容经 JSON 层直传，闭包参数注入——消字符串字面量层的转义税与擦除失败）】
 - 【cr-1671 2026-12-08 修复 ac-run-code 壳崩：tool.ts 被写空致 resolveEffectiveTools 缺失；恢复并补 cr-1670 vars 主线程传递】
 - 【cr-1672 2026-12-08 edit 机器取锚：程序化模式下 old_string 由机器从文件现切（消模型重打锚点的失配）】
+- 【cr-1673 2026-12-08 run_code vars 改为纯文本段格式（「=== 名字 ===」段头 + 正文逐字保留；不再收 JSON 对象/任意类型）】
+- 【cr-1674 2026-12-08 run_code 卡新增 vars 段区（纯文本段逐段 CodeCard，缺省折叠，卡头徽章切换；流式草稿同步；标签尾缀 vars N）】
+- 【cr-1675 2026-12-08 run_code 卡 vars 段区移到程序卡上方（定义 vars → 运行 code 的阅读序）】
+- 【cr-1676 2026-12-08 cr-1650/cr-1657 修复：群节奏引导与 CONVERSATION 群块挂错了包——ac-conversation 未装进壳（壳侧会话行 = ac-shell-conversation），成员流零注入落账；搬到 makeConversationRow.apply，ac-conversation 侧回滚。连带发现：CONVERSATION 段在壳里从未注册（群成员表/群简介对群成员 run 从未渲染）】
+- 【cr-1677 2026-12-08 版本链误归因修复（noteShellFinished：链上已有工具归因则不再记 pwsh 观察条目）+ 连续 edit 合并提示（同文件短窗高频串行 edit 时返回体 note 提示合并）——群聊高频打磨场景复盘】
 
