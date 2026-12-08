@@ -104,6 +104,8 @@ function argDetail(name: string, a: Record<string, unknown>): string {
       const comment = code.match(/^\s*\/\/\s*(.+)$/m);
       return (comment?.[1] ?? first ?? '').slice(0, 40);
     }
+
+
     case 'timer': {
       const action = str(a.action) || '?';
       if (action === 'set') return `set ${str(a.mode) || 'delay'} ${str(a.time) || str(a.delay)}`.trim();
@@ -225,5 +227,15 @@ export function toolDisplayLabel(name: string | undefined, label: string | undef
     : rawDetail;
   // 统一表述：label 与参数摘要以「·」连接（与思考行「已思考 · XmYs · 预览」
   // 同款构造）；摘要内部的子段亦用「·」连接（见 argDetail）
-  return detail ? `${base} · ${detail}` : base;
+  const head = detail ? `${base} · ${detail}` : base;
+  // cr-1674：run_code 带 vars 常量段（cr-1673 纯文本段格式）时尾缀段数——拼在
+  // 截断之后（不被 80 字符上限挤压掉；description 满长时尾缀仍可见）。
+  // 对象形态（cr-1670 历史行）不尾缀。
+  if (toolName === 'run_code') {
+    const a = asArgs(args);
+    const vars = typeof a.vars === 'string' ? a.vars : '';
+    const n = vars ? (vars.match(/^===\s*[A-Za-z_$][A-Za-z0-9_$]*\s*===$/gm) ?? []).length : 0;
+    if (n > 0) return `${head} · vars ${n}`;
+  }
+  return head;
 }

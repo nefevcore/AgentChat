@@ -2570,24 +2570,30 @@ export function createFeedCore(
             // 参数流式全程（数十秒）占位卡只有裸 spinner——粗提取已生成部分
             // 同步进 prep 条目与占位行，程序卡边生成边可见。终值由 delta-end
             // 的全量 arguments 覆盖。
+            // cr-1674：vars（cr-1673 起为纯文本段串）同款粗提取——vars 常是整份
+            // 文件正文、体量大于 code，不提取则参数阶段 vars 区空白。只增长才
+            // 更新（两字段独立比较，避免每 delta 重建消息）。
             if (acc.name === 'run_code') {
-              const draft = extractPartialJsonString(acc.buf, 'code');
-              if (draft !== undefined) {
-                const msgs2 = dialogs.value[keys.dialogId]?.rawMessages;
-                if (msgs2) {
-                  const asst2 = carrierOf(keys.dialogId, st, stepKeys?.stepId);
-                  const prep2 = asst2 ? ((asst2.toolCalls ?? []) as any[]).find((x: any) => x.preparing && x.name === 'run_code') : undefined;
-                  if (prep2) {
-                    const prevLen = typeof (prep2.arguments as any)?.code === 'string' ? (prep2.arguments as any).code.length : 0;
-                    if (draft.length > prevLen) {
-                      const nextArgs = { ...(prep2.arguments as object), code: draft };
-                      if (asst2) reviseMsg(keys.dialogId, asst2.id, (x) => ({ ...x, toolCalls: (x.toolCalls as any[]).map((e: any) => (e.preparing && e.name === 'run_code') ? { ...e, arguments: nextArgs } : e) }));
-                      const row2 = [...msgs2].reverse().find((m: any) => m.role === 'tool' && m.tool_call_id === prep2.id);
-                      if (row2) reviseMsg(keys.dialogId, row2.id, (x) => ({ ...x, arguments: nextArgs }));
-                      bump(keys.dialogId);
-                    }
-                  }
-                }
+              const codeDraft = extractPartialJsonString(acc.buf, 'code');
+              const varsDraft = extractPartialJsonString(acc.buf, 'vars');
+              const msgs2 = dialogs.value[keys.dialogId]?.rawMessages;
+              const prep2 = msgs2 ? (() => {
+                const asst2 = carrierOf(keys.dialogId, st, stepKeys?.stepId);
+                return asst2 ? ((asst2.toolCalls ?? []) as any[]).find((x: any) => x.preparing && x.name === 'run_code') : undefined;
+              })() : undefined;
+              const patch: Record<string, string> = {};
+              if (prep2) {
+                const prev = (prep2.arguments ?? {}) as Record<string, unknown>;
+                if (codeDraft !== undefined && codeDraft.length > (typeof prev.code === 'string' ? prev.code.length : 0)) patch.code = codeDraft;
+                if (varsDraft !== undefined && varsDraft.length > (typeof prev.vars === 'string' ? prev.vars.length : 0)) patch.vars = varsDraft;
+              }
+              if (prep2 && Object.keys(patch).length > 0) {
+                const nextArgs = { ...(prep2.arguments as object), ...patch };
+                const asst2 = carrierOf(keys.dialogId, st, stepKeys?.stepId);
+                if (asst2) reviseMsg(keys.dialogId, asst2.id, (x) => ({ ...x, toolCalls: (x.toolCalls as any[]).map((e: any) => (e.preparing && e.name === 'run_code') ? { ...e, arguments: nextArgs } : e) }));
+                const row2 = [...msgs2!].reverse().find((m: any) => m.role === 'tool' && m.tool_call_id === prep2.id);
+                if (row2) reviseMsg(keys.dialogId, row2.id, (x) => ({ ...x, arguments: nextArgs }));
+                bump(keys.dialogId);
               }
             }
           }

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// run_code 程序卡：三段式——程序体（TS）· 执行摘要徽章 · 返回值（return
-// 压缩结论；纯 string 按普通文本直显，其余走 JSON 代码块）/ 错误。
+// run_code 程序卡：四段式——vars 常量段（cr-1674，缺省折叠；cr-1675 置于程序卡之上
+// ——先定义再运行）· 程序体（TS）· 执行摘要徽章 · 返回值（return
 // 卡内逐条「工具调用」时间线已退役（cr-764）——每个子调用由紧随本卡的
 // subcall 平铺卡完整展示（图标/参数/结果/状态），卡内只留汇总徽章
 // （调用计数、串行数、机器耗时、被拒；被拒徽章是 denied 子调用
 // ——before-execute 被 veto、无 started/after-execute 帧——唯一的前端可见面）。
 // 数据面（useToolResult 三形归一后传入 data）：
-//   调用中：{ code, ... }（参数预览——程序体即时可见）
+//   调用中：{ code, vars?, ... }（参数预览——程序体即时可见；vars 为 cr-1673 纯文本段串）
 //   完成态：{ summary: { calls, ok, failed, computeMs, wallMs, denied,
 //             serialized, trace: SubcallTrace[], traceTruncated?, frozenMs?,
 //             programHash, value?, error? }（trace 数据面保留——协议形状
@@ -27,6 +27,52 @@ const code = computed(() => {
   const c = props.data.code;
   return typeof c === 'string' ? c : '';
 });
+
+// ---- vars 常量入参（cr-1674；格式归 ac-run-code-core parseVarsText——cr-1673 纯文本段）
+// 展示面只做切分不做校验：段头「=== 名字 ===」顶格；正文逐字。历史行（cr-1670
+// 对象形态）不是字符串 → 不渲染 vars 区（保持现状，不崩）。
+interface VarSection { name: string; value: string; lang: string; bytes: number }
+const VARS_HEADER = /^===\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*===$/;
+/** 语言推断（展示用，仅影响高亮）：html / json / markdown / text */
+function inferLang(v: string): string {
+  const t = v.trim();
+  const head = t.slice(0, 64).toLowerCase();
+  if (head.startsWith('<!doctype') || head.startsWith('<html')) return 'html';
+  if (t.startsWith('{') || t.startsWith('[')) {
+    try { JSON.parse(v); return 'json'; } catch { /* 非 JSON 文本按 text */ }
+  }
+  if (/^#{1,6}\s/m.test(v)) return 'markdown';
+  return 'text';
+}
+const varSections = computed<VarSection[]>(() => {
+  const raw = props.data.vars;
+  if (typeof raw !== 'string' || raw === '') return [];
+  const out: VarSection[] = [];
+  let cur: VarSection | undefined;
+  for (const line of raw.replace(/\r\n?/g, '\n').split('\n')) {
+    const m = VARS_HEADER.exec(line.trimEnd());
+    if (m !== null) {
+      cur = { name: m[1], value: '', lang: 'text', bytes: 0 };
+      out.push(cur);
+      continue;
+    }
+    if (cur === undefined) continue;
+    cur.value += line + '\n';
+  }
+  for (const s of out) {
+    // 逐行拼接恒带尾换行（含段末空行）——与 parseVarsText 的「段末空行 = 值以换行结尾」一致
+    s.lang = inferLang(s.value);
+    s.bytes = new TextEncoder().encode(s.value).length;
+  }
+  return out;
+});
+const varsBytesText = computed(() => {
+  const bytes = varSections.value.reduce((n, s) => n + s.bytes, 0);
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+});
+/** vars 区缺省折叠：常量多为整份文件正文（数百行），展开会把 return 区推到数屏外 */
+const varsExpanded = ref(false);
+
 
 // ---- 执行摘要 ----
 // 形状镜像 ac-run-code/src/protocol.ts（RunSummary/SubcallTrace）——RPC 结果
@@ -136,7 +182,18 @@ const errorText = computed(() => {
       </span>
     </div>
 
-    <!-- ============ ① 程序体（cr-765 #17A：CodeCard 统一形态） ============ -->
+    <!-- ============ ① vars 常量段（cr-1674：cr-1673 纯文本段格式逐段展示；缺省折叠——
+         切换钮独立一行；程序体缺席（历史行无 args 投影）时同样可见）。
+         cr-1675：置于程序卡之上——阅读序即执行序：先定义 vars，再运行 code ============ -->
+    <button v-if="varSections.length" type="button" class="rc-vars-toggle" :class="{ on: varsExpanded }" :title="varsExpanded ? '收起 vars 常量段' : `展开 vars 常量段（${varSections.map(s => s.name).join('、')}）`" @click="varsExpanded = !varsExpanded">
+      <Icon name="chevron-right" :size="12" class="rc-vars-chevron" :class="{ open: varsExpanded }" />
+      vars {{ varSections.length }} 段 · {{ varsBytesText }}
+    </button>
+    <div v-if="varSections.length && varsExpanded" class="rc-vars">
+      <CodeCard v-for="s in varSections" :key="s.name" class="rc-vars-card" :code="s.value" :lang="s.lang" :title="s.name" :meta-text="s.bytes < 1024 ? s.bytes + ' B' : (s.bytes / 1024).toFixed(1) + ' KB'" />
+    </div>
+
+    <!-- ============ ② 程序体（cr-765 #17A：CodeCard 统一形态） ============ -->
     <CodeCard v-if="code" class="rc-code-card" :code="code" lang="typescript" title="program.ts" :hash="programHash">
       <template #controls>
         <!-- cr-765 #10：调用徽章进卡头（被拒徽章是 denied 子调用唯一前端可见面，红色） -->
@@ -148,6 +205,8 @@ const errorText = computed(() => {
         </span>
       </template>
     </CodeCard>
+
+
 
     <!-- 执行中（无摘要返回时）：忙指示环（kit BusyRing 唯一源——cr-1667 前为借
          tool-spin-ring 类名进 reduce 豁免清单的自建环）。
@@ -219,6 +278,23 @@ const errorText = computed(() => {
 }
 /* CodeCard 程序段（#17A）：与 rc-section 同视觉位 */
 .rc-code-card { min-width: 0; }
+/* ---- vars 常量段（cr-1674）：切换钮（独立一行，chevron 旋转示态）+ 段区纵向排列 */
+.rc-vars-toggle {
+  display: inline-flex; align-items: center; gap: 4px;
+  align-self: flex-start;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg-inset); color: var(--text-3);
+  font-size: 11px; font-family: var(--font-mono);
+  cursor: pointer; padding: 2px 8px;
+  transition: all 0.15s; user-select: none;
+}
+.rc-vars-toggle:hover { color: var(--text-1); background: var(--bg-hover); }
+.rc-vars-toggle.on { color: var(--primary-strong); border-color: var(--primary-strong); }
+.rc-vars-chevron { transition: transform 0.15s; }
+.rc-vars-chevron.open { transform: rotate(90deg); }
+.rc-vars { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rc-vars-card { min-width: 0; }
+
 
 .rc-section {
   background: var(--bg-surface);
