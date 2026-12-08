@@ -1,6 +1,6 @@
 {
- "scannedHead": "66d67629866cfce8d00fc5dbac2150484f0275a2",
- "generatedAt": "2026-12-08T09:26:57.637Z",
+ "scannedHead": "bb6c6aa1b9968adaab68e1760dfc34207649204b",
+ "generatedAt": "2026-12-08T10:58:22.720Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10058,6 +10058,11 @@
     "sha": "793035bd61f75f762c89054de0e01437036a3b34",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1659~cr-1663（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "2cc5ce22a27dbe3750e02ad32729105c65ba003b",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 投影同步 cr-1659~cr-1661 对应 commit（cr-commits.json）"
    }
   ],
   "1660": [
@@ -10072,6 +10077,11 @@
     "sha": "66d67629866cfce8d00fc5dbac2150484f0275a2",
     "date": "2026-12-08",
     "subject": "perf(ledger): cr-1661 session/history steps:summary 档剥离带 steps 行的行级 content——前端按步展开不读它、末步 content 已是同一份全文（终稿会话响应 125KB→27KB）"
+   },
+   {
+    "sha": "2cc5ce22a27dbe3750e02ad32729105c65ba003b",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 投影同步 cr-1659~cr-1661 对应 commit（cr-commits.json）"
    }
   ],
   "1662": [
@@ -10091,6 +10101,27 @@
     "sha": "793035bd61f75f762c89054de0e01437036a3b34",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1659~cr-1663（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1664": [
+   {
+    "sha": "bcd021e596a652a86b9db0cf0f4d775eb2313366",
+    "date": "2026-12-08",
+    "subject": "chore(cr): cr-1664 plan——文件编辑面板改文件视角（版本变迁读面）"
+   }
+  ],
+  "1665": [
+   {
+    "sha": "bb6c6aa1b9968adaab68e1760dfc34207649204b",
+    "date": "2026-12-08",
+    "subject": "fix(webui): cr-1665/cr-1666 注入卡渲染落位分流 + 纯文本轮外置头像行——"
+   }
+  ],
+  "1666": [
+   {
+    "sha": "bb6c6aa1b9968adaab68e1760dfc34207649204b",
+    "date": "2026-12-08",
+    "subject": "fix(webui): cr-1665/cr-1666 注入卡渲染落位分流 + 纯文本轮外置头像行——"
    }
   ]
  }
