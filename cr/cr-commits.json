@@ -1,6 +1,6 @@
 {
- "scannedHead": "97f41f926d97213cc258fd9c759737c4a271b108",
- "generatedAt": "2026-12-08T07:56:26.662Z",
+ "scannedHead": "c6c02ec504b4a1167dbc1550b73eeb3270be2f62",
+ "generatedAt": "2026-12-08T08:28:46.213Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -5906,6 +5906,11 @@
     "sha": "460aad7a52dee842a07131fbb6fd1f4363928dd2",
     "date": "2026-12-08",
     "subject": "fix(session): cr-1645 压缩后引导注入行永久失忆——技能目录/记忆快照/日期锚的在场判定改按回放口径；recordsFor 时刻维键名笔误"
+   },
+   {
+    "sha": "c6c02ec504b4a1167dbc1550b73eeb3270be2f62",
+    "date": "2026-12-08",
+    "subject": "fix(prompt): cr-1658 DATETIME 段退役收尾——段位表删位 + singles 前缀快照读面墓碑"
    }
   ],
   "1183": [
@@ -10024,6 +10029,18 @@
     "sha": "97f41f926d97213cc258fd9c759737c4a271b108",
     "date": "2026-12-08",
     "subject": "feat(group): cr-1650/cr-1657 群聊软节律——群节奏引导行 + 群块渲染修正"
+   },
+   {
+    "sha": "d3982d95d6c2da28b2cec6561b46fac15cb1f85e",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1657（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1658": [
+   {
+    "sha": "c6c02ec504b4a1167dbc1550b73eeb3270be2f62",
+    "date": "2026-12-08",
+    "subject": "fix(prompt): cr-1658 DATETIME 段退役收尾——段位表删位 + singles 前缀快照读面墓碑"
    }
   ]
  }
