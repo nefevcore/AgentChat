@@ -12,24 +12,23 @@
 //   · 资源约束：maxWallMs/maxOutputBytes（墙钟唯一时间防线 + 输出体积；2026-09-23 compute 轴退役）；
 //   · log 收集：程序内 log(...) 按序收集——无 return 值时合成返回值；
 //   · 中止：主线程 abort 消息 → AbortController → 微任务边界检查。
-// 全部工具执行都在主线程（ctx.tools.execute），本文件零 cordis 面。
+// 子系统：lib 运行时住 lib-runtime.ts、错误归因住 diagnostics.ts（cr-1652 提出
+//——纯函数可单测；本文件顶层即要求 worker_threads 环境，住 main() 闭包内不可测）。
 // ============================================================
 import { parentPort } from 'node:worker_threads';
-// stripTypeScriptTypes：Node ≥22.13 原生（engines ≥22.18 满足）；@types/node
-// 20 类型层缺失——运行时具名导入 + 类型侧声明合并补齐（strip-only 模式）。
-import * as nodeModule from 'node:module';
+// stripTypeScriptTypes：Node ≥22.13 原生（engines ≥22.18 满足——不设兜底）；
+// @types/node 类型层缺失——类型侧声明合并补齐（strip-only 模式）。
+import { stripTypeScriptTypes } from 'node:module';
 import { compileFunction } from 'node:vm';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import type { MainToWorker, WorkerInvoke, WorkerToMain, RunSummary } from './protocol.ts';
-import { normalizeSource, indexCodeHash, findBannedModuleSyntax, scanFreeVariables, snippetAt, HASH_HINT, precheckInvokeArgs } from 'ac-run-code-core';
+import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs } from 'ac-run-code-core';
+import { createLibRuntime } from './lib-runtime.ts';
+import { errText, frameOf, hintSyntaxRecovery } from './diagnostics.ts';
 
 declare module 'node:module' {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function stripTypeScriptTypes(code: string, options?: { mode?: 'strip' | 'transform'; sourceMap?: boolean; sourceUrl?: boolean }): string;
+  function stripTypeScriptTypes(code: string, options?: { mode?: 'strip' | 'transform' }): string;
 }
-const stripTypeScriptTypes: (code: string, options?: { mode?: 'strip' | 'transform' }) => string =
-  (nodeModule as unknown as { stripTypeScriptTypes?: (code: string, options?: { mode?: 'strip' | 'transform' }) => string }).stripTypeScriptTypes
-  ?? ((code: string) => code); // 兜底：极老 Node——透传（可擦除语法仍可执行，类型标注会被 new Function 视为注释失败——正常环境不会走到）
 
 const port = parentPort;
 if (port === null) throw new Error('run_code worker 必须以 worker_threads 启动');
@@ -195,278 +194,11 @@ async function main(): Promise<void> {
     },
   });
 
-  // ── lib：会话级临时库（2026-09-17 扩展）──
-  // 生命周期：主线程在 run 间持源码注册表（同 agent+conversation 命名空间），
-  // init 注入 / done 快照带出；worker 侧每次前置求值成对象，经闭包第二参数
-  // 传入程序体：(async (tools, lib) => { … })(tools, lib)。
-  // 安全：① 源码过同款 findBannedModuleSyntax（防借道注入 eval 拼装）；
-  // ② define 试求值自检（自由变量在干净作用域即 ReferenceError——报「必须
-  // 自包含」）；③ 求值闭包只有 tools/lib（无 require/import 面）；④ 注册表
-  // 容量上限（源码总量 64KB + 条目 32——防注册表无限膨胀）。
-  const libRegistry = new Map<string, string>();
-  // 本程序内 define 成功的库名（P1：失败收束时宿主据此提示注册已丢弃）
-  const definedInRun = new Set<string>();
-  if (init.libSource !== undefined) {
-    for (const [name, src] of Object.entries(init.libSource)) libRegistry.set(name, src);
-  }
-  /**
-   * 类型擦除失败的修复提示（转义税治理——run-code-hardening-backlog 立项②）：
-   * 头号失败形态 = 模板串跨行文本（内嵌反引号/未转义 ${ ——09-20 画像 §②
-   * 占失败 2/3，11-19 三次实证升回该修项）。源码特征对上给针对性正解，
-   * 否则只给不可擦除语法通用指引。
-   */
-  function hintSyntaxRecovery(code: string, msg = ''): string {
-    const hints: string[] = [];
-    if (code.includes('`')) {
-      hints.push("模板串内嵌反引号须转义（`用 \\`pwsh\\` 执行`）或改用单/双引号串");
-      hints.push("多行文本优先 ['行1', '行2'].join('\\n') 拼接，避免模板串跨行");
-    }
-    if (code.includes('$' + '{')) hints.push("模板串内 ${ 会按插值表达式解析——要输出字面 ${ 写 \\${");
-    // cr-1651：glm-5.4 高频形态——字符串内 \u/\U 后非 4 位 hex（Windows 路径
-    // 反斜杠未双写 "C:\Users" 即炸 Expected unicode escape）；串内双引号未转义
-    if (/escape/i.test(msg)) {
-      const bad = /(?<!\\)\\[uU](?![0-9a-fA-F]{4})(?!\{)/.exec(code);
-      if (bad !== null) hints.push(`字符串内 \\u/\\U 后须跟 4 位十六进制——Windows 路径的反斜杠须双写（"C:\\\\Users"）或改用正斜杠（"C:/Users"）（附近：${snippetAt(code, bad.index)}）`);
-    }
-    if (/string literal|got 'ident'|Unterminated string/i.test(msg) && code.includes('"')) {
-      hints.push('字符串内双引号须转义（写 \\"）或外层改用单引号；对象键名后不要多敲引号（offset": 是笔误，应为 offset:）');
-    }
-    const hashAt = indexCodeHash(code);
-    if (hashAt !== undefined) hints.push(`${HASH_HINT}（附近：${snippetAt(code, hashAt)}）`);
-    const lead = hints.length > 0 ? `——常见嫌疑：${hints.join('；')}` : '';
-    return `${lead}。enum/命名空间/参数属性不可擦除——改普通常量/对象/显式赋值`;
-  }
-
-  /** 错误消息首行（strip 的 message 带长枚举尾——截到首个句点/120 字符） */
-  function errText(err: Error): string {
-    const first = err.message.split('\n')[0] ?? '';
-    const cut = first.search(/\.\s|\.$/);
-    return first.length > 140 && cut > 20 ? first.slice(0, cut) : first.slice(0, 140);
-  }
-
-  /**
-   * 错误的代码帧 → 程序体行列（cr-1651）：strip / vm.compileFunction 的
-   * SyntaxError 在 stack 里带帧（`:行号` + 源行 + ^^^^ 指标），运行时错误
-   * stack 首帧带 `文件名:行:列`——此前只取 message，模型拿不到位置。
-   * 包裹首行是 `(async () => {`，程序体行号 = 帧行号 - 1。定位失败返回空串。
-   */
-  function frameOf(err: Error, code: string): string {
-    const stack = err.stack ?? '';
-    const lines = stack.split('\n');
-    const srcLines = code.split('\n');
-    let line = 0;
-    let col = 0;
-    // 帧首行两种形态：strip 的 `:行号`；vm.compileFunction 的 `文件名:行号`
-    const frameHead = /^(?:\S*:)?(\d+)\s*$/.exec(lines[0] ?? '');
-    if (frameHead !== null) {
-      line = Number(frameHead[1]) - 1;
-      const caret = lines.findIndex((l) => /^\s*\^/.test(l));
-      if (caret >= 0) col = Math.max(0, (lines[caret] ?? '').indexOf('^') + 1);
-    } else {
-      const at = /at \S+:(\d+):(\d+)/.exec(lines[1] ?? '');
-      if (at !== null) { line = Number(at[1]); col = Number(at[2]); }
-    }
-    if (line < 1 || line > srcLines.length) return '';
-    const text = (srcLines[line - 1] ?? '').trim().slice(0, 120);
-    return `\n〔位置：程序第 ${line} 行${col > 0 ? ` 第 ${col} 列` : ''}〕${text}`;
-  }
-
-  /** define 收到的 value 类型简述（错误信息用） */
-  function describeLibValue(value: unknown): string {
-    if (value === null) return 'null';
-    if (Array.isArray(value)) return `数组（${value.length} 项）`;
-    if (typeof value === 'object') return '对象';
-    return `${typeof value} "${String(value).slice(0, 40)}"`;
-  }
-
-  // 调用期发现引用悬空的坏条目（立项③-C：done.libRotted 带出——主线程从
-  // 会话级注册表剔除，下 run 起不再注入）
-  const libRottedNames = new Set<string>();
-
-  /**
-   * 函数形态库值的包裹层（立项③-B）：把裸 ReferenceError 改写为指向
-   * define 闭包陷阱的可读错误，并记名（不管程序是否捕获异常，rot 事实
-   * 已发生——done 统一带出）。仅函数形态包裹；同步函数保持同步（Promise
-   * 结果挂 .catch 装饰，不改原函数的 sync/async 语义），length/name 透传。
-   */
-  function wrapCallable(name: string, value: unknown): unknown {
-    if (typeof value !== 'function') return value;
-    const rewrite = (err: unknown): unknown => {
-      if (err instanceof ReferenceError) {
-        libRottedNames.add(name);
-        return new Error(
-          `lib.${name} 调用报 ReferenceError（${err.message}）——该库注册时引用了外围变量（fn.toString() 只带走源码，不带闭包环境），跨程序调用必炸。` +
-          `修复：外部值经参数进入或内联为常量后重新 define 同名覆盖；本条目已记入待剔除清单。`,
-        );
-      }
-      return err;
-    };
-    const wrapper = function (...args: unknown[]): unknown {
-      try {
-        const out = (value as (...a: unknown[]) => unknown)(...args);
-        if (out instanceof Promise) return out.catch((err: unknown) => { throw rewrite(err); });
-        return out;
-      } catch (err: unknown) {
-        throw rewrite(err);
-      }
-    };
-    try {
-      Object.defineProperty(wrapper, 'name', { value: (value as { name?: string }).name ?? name, configurable: true });
-      Object.defineProperty(wrapper, 'length', { value: (value as { length?: number }).length ?? 0, configurable: true });
-    } catch { /* 透传失败不致命——包装语义优先 */ }
-    return wrapper;
-  }
-
-  /** 库源码形态判定（函数形 vs 程序体）：求值分支与 resolve() 摘要单源 */
-  function isFnFormSrc(src: string): boolean {
-    return /^\s*(async\s+)?(function\b|\(|[\w$]+\s*=>)/.test(src);
-  }
-
-  /** 单条库源码 → 值（函数直接求值；程序体形态包裹后求值取 return） */
-  function evalLibSource(name: string, src: string): unknown {
-    checkAbort();
-    const banned = findBannedModuleSyntax(src);
-    if (banned !== undefined) {
-      throw new Error(`lib.${name} 源码被拒：${banned.replace('程序体不允许', '库源码不允许')}`);
-    }
-    const isFnForm = isFnFormSrc(src);
-    let js: string;
-    try {
-      // 函数形态：括号包裹后 strip（表达式语境化）。裸 strip 对匿名 function
-      // 报 "Expected ident"（strip 只认语句位的函数声明——实测 9eaf3f03 复盘
-      // ①：匿名 fn 串与 fn.toString() 带类型的函数直传均炸，具名/箭头侥幸过），
-      // 包裹后匿名/具名/箭头/带类型一律成立；程序体形态：先包裹再 strip
-      //（顶层 return 在 module 语境非法——与主程序同坑，见上方包裹注释）
-      js = isFnForm
-        ? stripTypeScriptTypes(`(${src})`, { mode: 'strip' })
-        : stripTypeScriptTypes(`(function(){\n${src}\n})()`, { mode: 'strip' });
-    } catch (err: unknown) {
-      // 程序体形态含 await 是高頻误用（9eaf3f03 复盘：sync 包裹里 await 解析必炸）——给针对性正解
-      const awaitHint = !isFnForm && /\bawait\b/.test(src)
-        ? '——常见嫌疑：程序体形态按同步求值不能含 await，要调 tools 请改 async 函数形态（具名函数或箭头函数源码）'
-        : '';
-      const e = err instanceof Error ? err : new Error(String(err));
-      throw new Error(`lib.${name} 类型擦除失败（限可擦除 TS 语法）：${errText(e)}${frameOf(e, src)}${awaitHint}${hintSyntaxRecovery(src, e.message)}`);
-    }
-    try {
-      if (isFnForm) {
-        // 函数源码：直接 Function 求值（箭头函数同样成立）。返回值经
-        // wrapCallable 包裹（立项③-B）：调用期 ReferenceError → 可读错误
-        // （指向 define 闭包陷阱）+ 记入 libRotted（done 带出，主线程剔除）
-        const make = new Function('tools', `"use strict"; return (${js});`) as (t: typeof tools) => unknown;
-        return wrapCallable(name, make(tools));
-      }
-      // 程序体形态：包裹求值取 return（同步执行——库不应发起工具调用）
-      const make = new Function('tools', `"use strict"; return ${js};`) as (t: typeof tools) => unknown;
-      return make(tools);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const awaitHint = /await/.test(msg) ? '——await 仅 async 函数形态可用（具名/箭头函数源码须带 async）' : '';
-      throw new Error(`lib.${name} 求值失败：${msg}${awaitHint}——库必须自包含（外部值经参数或内联常量进入）`);
-    }
-  }
-  // 保留名（Proxy 不代理到注册表）：define/resolve 防被已注册库名遮蔽；
-  // then/catch/finally 防被当 Promise 探测（await lib 误入注册表查询）。
-  const LIB_RESERVED = new Set([
-    'define', 'resolve', 'then', 'catch', 'finally',
-    'toJSON', 'valueOf', 'toString', 'constructor',
-  ]);
-  const libMethods = {
-    /**
-     * 取用库：resolve('名') 返回求值本体（使用路径）；无参 = 清单（立项③-A，
-     * 2026-09-21 裁决：未指定执行函数则不予任何执行）——纯静态摘要，不执行
-     * 任何库源码（旧形态全量求值有两宗罪：查看行为带执行副作用；单条
-     * 坏库炸整次列举）。逐条 try/catch 隔离，摘要失败给 error 占位不炸整表。
-     */
-    resolve: (name?: string): unknown => {
-      if (name === undefined) {
-        const all: Record<string, unknown> = {};
-        for (const [n, src] of libRegistry.entries()) {
-          try {
-            all[n] = {
-              kind: isFnFormSrc(src) ? 'function' : 'program',
-              size: src.length,
-              preview: src.length > 120 ? src.slice(0, 120) + '…' : src,
-            };
-          } catch {
-            all[n] = { error: 'lib.' + n + ' 摘要生成失败' };
-          }
-        }
-        return all;
-      }
-      const src = libRegistry.get(name);
-      if (src === undefined) throw new Error('lib.' + name + ' 未注册（可用：' + ([...libRegistry.keys()].join('、') || '无') + '）');
-      return evalLibSource(name, src);
-    },
-    /**
-     * 注册临时库。value 为函数时取源码（fn.toString()，TS 标注原样保留）；
-     * 为程序体字符串时直接存。注册即试求值自检：自由变量在干净作用域会
-     * ReferenceError——库函数必须自包含（外部值经参数或内联常量进入）。
-     */
-    define: (name: string, value: unknown): { ok: boolean; registered: string; sizeBytes: number } => {
-      checkAbort();
-      if (typeof name !== 'string' || !/^[\w-$]{1,64}$/.test(name)) {
-        throw new Error(`lib 名必须为 1-64 位标识符（收到 ${String(name)}）`);
-      }
-      let src: string;
-      if (typeof value === 'function') src = value.toString();
-      else if (typeof value === 'string' && value.trim() !== '') src = value;
-      else
-        throw new Error(
-          `lib.define 第二参数须为函数或含 return 的程序体字符串（收到 ${describeLibValue(value)}）。` +
-            (typeof value === 'object' && value !== null
-              ? '对象/数组无法跨程序传递——注册读取/加工逻辑的函数（数据经参数进入、调用时现算），或把纯计算逻辑写成源码字符串；正确示例：lib.define("pick", "(obj, keys) => keys.map(k => obj[k]).join(\\" | \\")")'
-              : typeof value === 'string'
-                ? '空字符串不是有效源码——写函数源码或含 return 的程序体字符串'
-                : '正确示例：lib.define("pick", "(obj, keys) => keys.map(k => obj[k]).join(\\" | \\")")'),
-        );
-      src = normalizeSource(src);
-      const banned = findBannedModuleSyntax(src);
-      if (banned !== undefined) {
-        // define 失败 = 本程序收束 + 注册表不回写（tool.ts 失败回滚语义），后续 resolve 全部落空
-        throw new Error(`lib.${name} 源码被拒：${banned.replace('程序体不允许', '库源码不允许')}——本程序将失败收束，本程序内 define 的库全部不生效；先修好源码再定义`);
-      }
-      // 试求值自检（定义期发现自由变量，而非使用期）
-      evalLibSource(name, src);
-      // 自由变量词法告警（2026-09-21 lib DX 增强：防呆不拒绝）。函数体内的
-      // 外围引用试求值抓不到（只造函数不执行体）——词法扫描在 define 期露头：
-      // 注册/resolve/同程序直调原函数都成功（闭包活着），唯独跨程序 resolve
-      // 后调用炸 ReferenceError——「测试时好、复用时炸」的静默陷阱。
-      let warning: string | undefined;
-      const freeVars = scanFreeVariables(src);
-      if (freeVars.length > 0) {
-        warning =
-          'lib.' + name + ' 引用了外围变量 ' + freeVars.join('、') +
-          '——跨程序复用时这些变量不存在（fn.toString() 只带走源码，不带闭包环境），调用将报 ReferenceError。' +
-          '修复：外部值经参数进入（第二参数写 (n, LIMIT) => … 把外围值收为参数）或内联为常量。';
-      }
-      // 容量闸：源码总量 64KB / 条目 32
-      const prev = libRegistry.get(name);
-      const total = [...libRegistry.entries()].reduce((n, [k, v]) => n + (k === name ? 0 : v.length), 0) + src.length;
-      if (total > 64 * 1024) throw new Error(`lib 注册表超容量（总量 ${total}B > 64KB）——lib 存小型工具函数而非数据本体：请把「读取+加工」逻辑包成函数（数据经参数传入、调用时现算），或精简/复用已有库`);
-      if (libRegistry.size >= 32 && prev === undefined) throw new Error('lib 条目数超限（32）');
-      libRegistry.set(name, src);
-      definedInRun.add(name);
-      return { ok: true, registered: name, sizeBytes: src.length, ...(warning !== undefined ? { warning } : {}) };
-    },
-  };
-
-  // 直调糖（lib DX 增强）：lib.已注册名 与 lib.resolve('名') 同通道同结果
-  const lib = new Proxy(libMethods, {
-    get(target, prop: string | symbol) {
-      if (typeof prop === 'string' && !LIB_RESERVED.has(prop)) {
-        const src = libRegistry.get(prop);
-        if (src !== undefined) return evalLibSource(prop, src);
-        if (prop !== 'inspect' && prop !== 'nodejs.util.inspect.custom') {
-          throw new Error(
-            'lib.' + prop + ' 未注册（可用：' + ([...libRegistry.keys()].join('、') || '无') +
-            '）。注册：lib.define(\'' + prop + '\', fn)；取用：lib.resolve(\'' + prop + '\') 或直调 lib.' + prop + '(...)',
-          );
-        }
-      }
-      return Reflect.get(target, prop);
-    },
-  }) as typeof libMethods;
+  // ── lib：会话级临时库（2026-09-17 扩展）——运行时住 lib-runtime.ts（cr-1652）：
+  // 主线程 init 注入 / done 快照带出，闭包第二参数传入程序体；错误归因住
+  // diagnostics.ts。──
+  const { lib, registry: libRegistry, definedInRun, rottedNames: libRottedNames } =
+    createLibRuntime(init.libSource, tools, checkAbort, stripTypeScriptTypes);
 
   // ── log：输出收集通道（复合返回协议）——与 return 通道同预算口径 ──
   // 程序内 log(...) 按序收集；return 有值 → valueVia='return'（return 优先）；

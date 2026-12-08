@@ -7,7 +7,8 @@
 // workspace 依赖，dev/bundle 双形态无差）。
 //
 // 全部纯函数：零 cordis/node:worker_threads 依赖，共享 lexicalRegionEnd
-// 词法骨架。
+// 词法骨架——改写器逐字符走查与掩蔽器 maskLexicalRegions 同一判定单源
+//（cr-1652 起 findBannedModuleSyntax 亦经掩蔽器消费骨架，不再自带剥除扫描）。
 // ============================================================
 // ── 词法骨架 + # 注释规范化（cr-59）──
 
@@ -180,13 +181,34 @@ export function indexCodeHash(src: string): number | undefined {
   return undefined;
 }
 
-/** 词法区域（字符串/模板/正则/注释）等长掩蔽为空格——保留结构与行号 */
-function maskLexicalRegions(src: string): string {
+/** 等长空白：非换行字符抹为空格、换行原样（掩蔽不改行号，行首锚定正则仍可用） */
+function blank(s: string): string {
+  return s.replace(/[^\n]/g, ' ');
+}
+
+/**
+ * 词法区域（字符串/模板/正则/注释）等长掩蔽为空白——保留结构与行号。
+ * keepQuotes：串/模板区域保留首尾界定符（未闭合只留起始符）——调用检测
+ * 正则要看到 require('…') 的引号才能命中，全抹成空格会让 require('node:fs')
+ * 漏检（实测：动态 import('node:fs') 曾因此在 worker 里真跑通）。
+ */
+function maskLexicalRegions(src: string, keepQuotes = false): string {
   let out = '';
   let i = 0;
   while (i < src.length) {
     const end = lexicalRegionEnd(src, i);
-    if (end > i) { out += ' '.repeat(end - i); i = end; continue; }
+    if (end > i) {
+      const region = src.slice(i, end);
+      const q = region[0];
+      if (keepQuotes && (q === '"' || q === "'" || q === '`')) {
+        const closed = region.length >= 2 && region[region.length - 1] === q;
+        out += q + blank(closed ? region.slice(1, -1) : region.slice(1)) + (closed ? q : '');
+      } else {
+        out += blank(region);
+      }
+      i = end;
+      continue;
+    }
     out += src[i];
     i += 1;
   }
@@ -254,8 +276,7 @@ export function scanFreeVariables(src: string): string[] {
     const name = m[0];
     const before = stripped.slice(Math.max(0, m.index - 2), m.index);
     const after = stripped.slice(m.index + name.length).match(/^\s*:/);
-    if (/[.?]$/.test(before) && before !== ' ?.') continue; // .x / ?.x（无空格形态）
-    if (/\.\s*$/.test(before) || /\?\.$/.test(before)) continue;
+    if (/\.\s*$/.test(before) || /\?\.$/.test(before)) continue; // 属性访问 .x / ?.x
     if (after) continue; // 对象字面量 key（漏报方向：三元分支中段也误跳——可容忍）
     if (LEXER_KEYWORDS.has(name) || LEXER_GLOBALS.has(name) || bound.has(name)) continue;
     free.add(name);
@@ -272,53 +293,17 @@ export function scanFreeVariables(src: string): string[] {
  *   ① 静态 import——行首（含缩进）import …（from 'x' / 'x' / type）；
  *   ② 动态 require 调用——require('x' | "x") 字面量参数形态；
  *   ③ 动态 import 调用——同上。
- * 字符串/模板字面量/注释中出现的词不再命中（排除法：剥掉再测）。
+ * 字符串/模板字面量/注释/正则字面量中出现的词不再命中（词法区域掩蔽后再测；
+ * 掩蔽保留串首尾引号——调用形态检测需要引号在场）。
  * 恶意拼装（eval('req'+'uire')…）本就不防——containment 边界在工具桥，
  * 预检是防呆不是安全边界（worker 头注释口径）。
  */
 export function findBannedModuleSyntax(code: string): string | undefined {
-  // 剥除注释与字符串/模板字面量后再匹配——只测「代码」
-  let stripped = '';
   const rejectedAt = (kind: string, index: number): string =>
     `程序体不允许 ${kind}（工具调用经 tools.* 桥接）——命中位置：${snippetAt(code, index)}`;
-  for (let i = 0; i < code.length; ) {
-    const rest = code.slice(i);
-    // 行注释 / 块注释
-    if (rest.startsWith('//')) {
-      const nl = code.indexOf('\n', i);
-      const end = nl === -1 ? code.length : nl;
-      stripped += ' '.repeat(end - i);
-      i = end;
-      continue;
-    }
-    if (rest.startsWith('/*')) {
-      const close = code.indexOf('*/', i + 2);
-      const end = close === -1 ? code.length : close + 2;
-      stripped += ' '.repeat(end - i);
-      i = end;
-      continue;
-    }
-    // 字符串 / 模板字面量（保守：不解析模板内插值——${…} 里的代码
-    // 一并跳过；插值中写 require('x') 属拼装规避，不在防呆面内）。
-    // 掩蔽保留首尾引号、只抹内容（等长）：调用检测正则要看到
-    // require('…') 的引号才能命中——全抹成空格会让 require('node:fs')
-    // 漏检（实测：动态 import('node:fs') 曾因此在 worker 里真跑通）
-    const quote = rest[0];
-    if (quote === '"' || quote === "'" || quote === '`') {
-      let j = i + 1;
-      while (j < code.length) {
-        if (code[j] === '\\') { j += 2; continue; }
-        if (code[j] === quote) { j += 1; break; }
-        j += 1;
-      }
-      const closed = j - i >= 2 && code[j - 1] === quote;
-      stripped += quote + ' '.repeat(Math.max(0, j - i - (closed ? 2 : 1))) + (closed ? quote : '');
-      i = j;
-      continue;
-    }
-    stripped += code[i];
-    i += 1;
-  }
+  // 词法区域掩蔽后只测「代码」（模板串插值段一并掩蔽——插值中写 require('x')
+  // 属拼装规避，不在防呆面内）；等长掩蔽使命中索引与原文对齐
+  const stripped = maskLexicalRegions(code, true);
   // ① 静态 import：行首 import（模块语法在函数体内非法，但 strip 前
   // 源文本可判；strip 后模块语义会导致 new Function 编译错，预检给出
   // 更友好的报错）
@@ -409,8 +394,9 @@ export function normalizeStringNewlines(src: string): string {
  * 对象键名尾随引号归一（cr-1651）：`{ offset": 2215 }` → `{ offset: 2215 }`。
  *
  * glm-5.4 特征性笔误（近 15 天账本 ~28 次）：写对象字面量时在键名后多敲
- * 一个双引号。合法 JS 的代码位不可能出现 `标识符"` 紧跟 `:`——字符串键
- * 的引号在标识符之前（`"offset":`），该形态只能是笔误，变换安全。
+ * 一个双引号。安全性来自走查顺序：合法的字符串键 `"offset":` 以闭合串
+ * 形态从起始引号起被词法骨架整段跳过，不会走到「引号紧贴标识符」的键位
+ * 判定——能走到这里的 `标识符"` 紧跟 `:` 只能是笔误。
  * 只在代码位匹配（词法骨架跳过字符串/模板/注释/正则）；单引号形态
  * `offset':` 同理。仅处理 `"` 紧贴标识符且其后（可跨空白）为 `:` 的形态。
  */

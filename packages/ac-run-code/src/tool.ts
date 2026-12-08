@@ -18,19 +18,16 @@
 //   bundle= 同目录 worker.mjs（build-bundle 第二入口产物）
 //   回退  = 两处都不存在 → 报可诊断错误（eval 自举留异常部署）
 // ============================================================
-import { Worker } from 'node:worker_threads';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
+import type { Worker } from 'node:worker_threads';
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-const requireShim = createRequire(import.meta.url);
 import type { Context } from '@agentchat/cordis';
 import type { ToolCall, ToolDefinition, ToolResult } from 'ac-tools';
 import { formDeniedBy } from 'ac-agents';
-import { validateInvoke, lexicalRegionEnd } from 'ac-run-code-core';
-import { PROTOCOL_VERSION } from './protocol.ts';
+import { validateInvoke } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
+import { bootRunCodeWorker, refreshWorkerSnapshot, degradedNotice, __bootTestHooks } from './boot.ts';
+
+const requireShim = createRequire(import.meta.url);
 
 /**
  * 子调用并发分类词表（写路径 ∪ 命令类按提交序串行）。
@@ -191,144 +188,6 @@ export function resolveEffectiveTools(
   return face.filter((t) => allowed.has(t.name));
 }
 
-/**
- * ── worker 引导快照缓存（立项①防退化护栏）──
- *
- * 回退目标不依赖发布 bundle（dev 检出形态不存在）——改为「上次成功引导
- * 的 worker 源码快照」：每次 run 顺利收到 done（= worker 机制完整存活的
- * 证据），把 spawn 时读到的 dev worker.ts 源码经 stripTypeScriptTypes 擦除
- * 后缓存。双层：进程内存（本会话最新鲜）+ tmpdir 磁盘（跨重启；hash-gated
- * 写入，内容未变不重复写盘）。dev 会话里 run_code 高频使用，事故场景
- * （会话中途改坏 worker.ts）进程内早有成功引导记录——快照几乎总是新鲜。
- *
- * 时效性闸 = 协议版本：快照文件名含 PROTOCOL_VERSION，ready 握手互认——
- * 版本错配即拒用该快照并告警（宁可重试坏 dev 也让错误可见）。
- */
-/** 进程内最新快照（strip + import 绝对化后的 TS 源码；null = 本进程尚无成功引导） */
-let lastGoodWorkerJs: string | null = null;
-
-/** worker 候选入口点（单点收敛——测试钩子可覆写以模拟部署形态：
- * dev 检出（worker.ts 在场）/ bundle（仅 worker.mjs）/ 残缺形态） */
-let workerDevEntryFn: () => string = () => stripQuery_(new URL('./worker.ts', import.meta.url));
-let workerBundleEntryFn: () => string = () => stripQuery_(new URL('./worker.mjs', import.meta.url));
-function workerDevEntry(): string { return workerDevEntryFn(); }
-function workerBundleEntry(): string { return workerBundleEntryFn(); }
-
-/** 快照磁盘目录（tmpdir 下按进程用户隔离——OS 周期清理可接受：重启后丢
- * 快照 = 回到「无护栏」基线，不劣于现状） */
-function workerSnapshotDir(): string {
-  return joinPath(tmpdir(), 'agentchat-run-code-worker-cache');
-}
-
-/** entry 绝对路径 → 稳定短名（快照文件名；含协议版本——版本闸的一半） */
-function workerSnapshotFile(entry: string): string {
-  const h = createHash('sha256').update(entry).digest('hex').slice(0, 16);
-  return joinPath(workerSnapshotDir(), `v${PROTOCOL_VERSION}-${h}.ts`);
-}
-
-/** 极简 path.join（免 node:path 依赖形态——本文件既有 import 面窄） */
-function joinPath(a: string, b: string): string {
-  const aEnds = a.endsWith('/') || a.endsWith('\\');
-  return aEnds ? a + b : a + '/' + b;
-}
-
-/**
- * 成功引导后刷新快照（strip 校验 + 长度上限——防把坏源码/篡改内容写进
- * 缓存）。hash-gated：读盘比较，内容未变不重复写（省 tmpdir 写放大）。
- */
-function refreshWorkerSnapshot(devEntry: string, source: string): void {
-  const js = buildWorkerSnapshotJs(devEntry, source);
-  if (js === undefined) return; // 擦除失败不缓存（此时 worker 明明跑成了——文件刚被改；保守跳过）
-  lastGoodWorkerJs = js;
-  const file = workerSnapshotFile(devEntry);
-  try {
-    mkdirSync(workerSnapshotDir(), { recursive: true });
-    try {
-      if (readFileSync(file, 'utf8') === js) return; // 内容未变——不重写
-    } catch { /* 无既有文件 */ }
-    writeFileSync(file, js, 'utf8');
-  } catch {
-    // tmpdir 不可写等——内存快照仍有效（本进程内回退不受影响）
-  }
-}
-
-/**
- * 主线程侧 strip（快照缓存用——与 worker 侧同 API 同 mode）。主线程无
- * worker 环境的 @types/node 缺声明问题：any 一次性桥接。
- */
-function stripWorkerTypes(source: string): string {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const m = (requireShim('node:module') as any);
-  return m.stripTypeScriptTypes(source, { mode: 'strip' }) as string;
-}
-
-/**
- * 快照源码 import 说明符绝对化（降级链修复核心——自锁事故实测证伪）：
- * 快照是单文件源码落 tmpdir，相对（'./protocol.ts'）与裸包名
- * （'ac-run-code-core'）导入从快照位置无法解析——须指回真实源入口方能
- * 加载。走查共享词法骨架（与归一化层同判定单源）跳过字符串/模板/注释；
- * node:/file:/data:/# 说明符放行；副作用导入同样处理；裸名解析失败留原样
- * （spawn 报错可见）。export-from 形态不处理（worker 入口源无此形态）。
- */
-export function absolutizeSnapshotImports(js: string, baseUrl: string): string {
-  let out = '';
-  let pos = 0;
-  let i = 0;
-  while (i < js.length) {
-    const end = lexicalRegionEnd(js, i);
-    if (end > i) { i = end; continue; }
-    const atImport = js.startsWith('import', i) && (i === 0 || /[ \t\r\n;{)]/.test(js[i - 1] ?? ''));
-    if (atImport) {
-      const nl = js.indexOf('\n', i);
-      const segEnd = nl === -1 ? js.length : nl;
-      const seg = js.slice(i, segEnd);
-      const m = /^(import\s+(?:type\s+)?(?:[^'";]*?from\s*)?)(['"])([^'"]+)\2(\s*;?[ \t\r]*)$/.exec(seg);
-      if (m !== null) {
-        const spec = m[3];
-        let abs: string | undefined;
-        try {
-          if (spec.startsWith('./') || spec.startsWith('../')) abs = new URL(spec, baseUrl).href;
-          else if (!/^(?:node:|file:|data:|#)/.test(spec)) abs = pathToFileURL(requireShim.resolve(spec)).href;
-        } catch { /* 解析失败留裸名——spawn 期报错可见 */ }
-        if (abs !== undefined && abs !== spec) {
-          out += js.slice(pos, i) + m[1] + `'${abs}'` + m[4];
-          pos = i + seg.length;
-        }
-      }
-      i = segEnd;
-      continue;
-    }
-    i += 1;
-  }
-  return pos === 0 ? js : out + js.slice(pos);
-}
-
-/**
- * 快照源码构建（strip + import 绝对化）——refresh 落盘与测试种快照单源。
- * 返回 undefined = strip 失败（源码语法坏——不缓存）。
- */
-export function buildWorkerSnapshotJs(devEntry: string, source: string): string | undefined {
-  try {
-    return absolutizeSnapshotImports(stripWorkerTypes(source), pathToFileURL(devEntry).href);
-  } catch {
-    return undefined;
-  }
-}
-
-/** 读磁盘快照（无/坏/版本不符 → undefined） */
-function readWorkerSnapshot(devEntry: string): string | undefined {
-  try {
-    return readFileSync(workerSnapshotFile(devEntry), 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-/** URL → 本地路径（剥 ?v= 查询后缀——vitest/transformer 下 import.meta.url 可能带） */
-function stripQuery_(u: URL): string {
-  return fileURLToPath(new URL(u.pathname, 'file://'));
-}
-
 /** 工具体入口（ac-run-code/src/index.ts 注册进 ctx.tools） */
 export async function executeRunCode(
   ctx: Context,
@@ -352,168 +211,11 @@ export async function executeRunCode(
   // lib 注入：会话级注册表快照（非空才注入——省协议体积）
   const libStore = libStoreOf(call.agentId, call.conversationId);
   const libSource = libStore.size > 0 ? Object.fromEntries(libStore) : undefined;
-  // execArgv = 父进程继承集 ∪ --no-warnings：消音 stripTypeScriptTypes 的
-  // ExperimentalWarning（experimental 类警告无视 'warning' 监听器仍直写
-  // stderr——实测；进程级 flag 是唯一干净路径。worker 是受控执行体，
-  // 顺带静默其一切运行时警告可接受）。
-  // strip-types 补齐：快照候选是 .ts 真源（加载需 flag）；dev 候选父进程通常已带（显式补齐作无害防御）
-  const STRIP_FLAG = '--experimental-strip-types';
-  const withStrip = (argv: string[]): string[] => argv.includes(STRIP_FLAG) ? argv : [...argv, STRIP_FLAG];
-  const noWarn = process.execArgv.includes('--no-warnings') ? process.execArgv : [...process.execArgv, '--no-warnings'];
-  const execArgv = withStrip(noWarn);
-
-  // —— worker 引导链（立项①防退化护栏）——
-  // 候选序：dev worker.ts → 内存快照 → 磁盘快照。快速路径：spawn 前对 dev
-  // 源码试擦除，语法坏直接跳过 dev 候选（省一次 spawn 周期；strip 通过仍
-  // 可能运行期坏——握手检测兜底）。失败传递：候选在 ready 之前 error /
-  // 非零 exit / exit(0) / 握手超时 → terminate 换下一候选；全部失败 →
-  // 可诊断错误（指明恢复动作）。检测边界：仅 workerReady=false 阶段判死——
-  // 程序自身错误不触发降级（dev 行为不被护栏遮蔽）。
-  const devEntry = workerDevEntry();
-  const devExists = existsSync(devEntry);
-  let devSource: string | undefined;
-  if (devExists) {
-    try {
-      devSource = readFileSync(devEntry, 'utf8');
-    } catch { /* 读失败（权限/竞态）——当坏态处理，走快照 */ }
-  }
-  let devSyntacticallyOk = false;
-  if (devSource !== undefined) {
-    try {
-      stripWorkerTypes(devSource);
-      devSyntacticallyOk = true;
-    } catch { /* strip 失败 = 语法坏——跳过 dev 候选 */ }
-  }
-  const memSnapshot = lastGoodWorkerJs;
-  const diskSnapshot = devEntry !== '' ? readWorkerSnapshot(devEntry) : undefined;
-  // 握手超时（毫秒）：正常 worker 引导 <1s；10s 覆盖慢盘/冷启动且远小于
-  // maxWallMs 缺省（超时只是换候选，不占程序预算——boot 阶段 wallStart
-  // 尚未起算，语义干净）。
-  const BOOT_HANDSHAKE_MS = 10_000;
-  /** spawn 单候选并握手探测：ready（版本匹配）→ 成功；error/exit/超时/版本错配 → fail */
-  const bootCandidate = (kind: string, entryPath: string): Promise<{ worker: Worker } | { fail: string }> =>
-    new Promise((resolveBoot) => {
-      let settled = false;
-      const finish = (r: { worker: Worker } | { fail: string }): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        worker.off('message', onReady);
-        worker.off('error', onErr);
-        worker.off('exit', onExit);
-        resolveBoot(r);
-      };
-      let worker: Worker;
-      try {
-        worker = new Worker(entryPath, { execArgv });
-      } catch (err: unknown) {
-        resolveBoot({ fail: `候选 ${kind} 构造失败：${err instanceof Error ? err.message : String(err)}` });
-        return;
-      }
-      if (typeof worker.unref === 'function') worker.unref();
-      const timer = setTimeout(() => {
-        void worker.terminate();
-        finish({ fail: `候选 ${kind} 引导握手超时（${BOOT_HANDSHAKE_MS}ms 无 ready）` });
-      }, BOOT_HANDSHAKE_MS);
-      if (typeof timer.unref === 'function') timer.unref();
-      const onReady = (m: unknown): void => {
-        if (typeof m === 'object' && m !== null && (m as { type?: string }).type === 'ready') {
-          const v = (m as { protocolVersion?: number }).protocolVersion ?? 1;
-          if (v !== PROTOCOL_VERSION) {
-            void worker.terminate();
-            finish({ fail: `候选 ${kind} 协议版本错配（ready v${v} ≠ 当前 v${PROTOCOL_VERSION}）——快照过期，拒用` });
-            return;
-          }
-          finish({ worker });
-          return;
-        }
-      };
-      const onErr = (err: Error): void => {
-        finish({ fail: `候选 ${kind} 引导错误：${err.message}` });
-      };
-      const onExit = (c: number): void => {
-        finish({ fail: `候选 ${kind} 引导期退出（code=${c}）` });
-      };
-      worker.on('message', onReady);
-      worker.on('error', onErr);
-      worker.on('exit', onExit);
-    });
-  /** 内存快照落盘到临时文件再 spawn（ESM 静态 import 需真文件路径） */
-  const spawnMemSnapshot = (js: string): Promise<{ worker: Worker } | { fail: string }> => {
-    const file = joinPath(workerSnapshotDir(), `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.ts`);
-    try {
-      mkdirSync(workerSnapshotDir(), { recursive: true });
-      writeFileSync(file, js, 'utf8');
-    } catch (err: unknown) {
-      return Promise.resolve({ fail: `内存快照落盘失败：${err instanceof Error ? err.message : String(err)}` });
-    }
-    return bootCandidate('snapshot:mem', file);
-  };
-  const attempts: Array<{ kind: string; start: () => Promise<{ worker: Worker; bootedFrom: string } | { fail: string }> }> = [];
-  if (devExists && devSyntacticallyOk) {
-    attempts.push({
-      kind: 'dev',
-      start: () => bootCandidate('dev', devEntry).then((r) => ('worker' in r ? { worker: r.worker, bootedFrom: 'dev' } : r)),
-    });
-  } else if (devExists) {
-    ctx.logger.warn(`[run_code] dev worker.ts 语法预检失败（strip 不通过）——跳过 dev 候选直接走快照回退。恢复：修好 ${devEntry} 后重试`);
-  }
-  // bundle 候选（发布形态正源：dist/worker.mjs 与 agentchat.mjs 同目录——
-  // build-bundle 第二入口产物。1391f7a1 多候选链重写时误删，2026-09-22
-  // 线上 0.8.11 实测回归：bundle 形态首次运行无快照 → attempts 空 →
-  // 「部署形态不完整」假报错。候选序语义：bundle 是产物非源码，dev 在场
-  // 时优先（真源码可改），bundle 次之，快照垫底。)
-  const bundleEntry = workerBundleEntry();
-  if (existsSync(bundleEntry)) {
-    attempts.push({
-      kind: 'bundle',
-      start: () => bootCandidate('bundle', bundleEntry).then((r) => ('worker' in r ? { worker: r.worker, bootedFrom: 'bundle' } : r)),
-    });
-  }
-  if (memSnapshot !== null) {
-    attempts.push({
-      kind: 'snapshot:mem',
-      start: () => spawnMemSnapshot(memSnapshot).then((r) => ('worker' in r ? { worker: r.worker, bootedFrom: 'mem-snapshot' } : r)),
-    });
-  }
-  if (diskSnapshot !== undefined) {
-    const file = workerSnapshotFile(devEntry);
-    attempts.push({
-      kind: 'snapshot:disk',
-      start: () => bootCandidate('snapshot:disk', file).then((r) => ('worker' in r ? { worker: r.worker, bootedFrom: file } : r)),
-    });
-  }
-  if (attempts.length === 0) {
-    return {
-      ok: false,
-      error: 'run_code worker 引导文件缺失（dev ./worker.ts 或 bundle ./worker.mjs 均不存在，且无引导快照）——部署形态不完整',
-    };
-  }
-  let boot: { worker: Worker; bootedFrom: string } | undefined;
-  let bootError: string | undefined;
-  let bootDegradedNotice: string | undefined;
-  for (const attempt of attempts) {
-    const outcome = await attempt.start();
-    if ('fail' in outcome) {
-      bootError = outcome.fail;
-      ctx.logger.warn(`[run_code] worker 引导候选 ${attempt.kind} 失败：${outcome.fail}`);
-      continue;
-    }
-    boot = outcome;
-    // 降级路径（快照候选中选）→ 结果告警透出（验收形态：工具面不停摆 + 模型可见降级事实）；
-    // bundle 中选是发布形态正常路径（无 dev 源码可降），不告警
-    if (outcome.bootedFrom !== 'dev' && outcome.bootedFrom !== 'bundle') {
-      bootDegradedNotice = `dev worker 引导失败（${bootError ?? '未知错误'}），已降级至${outcome.bootedFrom === 'mem-snapshot' ? '进程内' : '磁盘'}快照回退——快照可能落后当前 worker.ts（协议版本 v${PROTOCOL_VERSION}）；修复 dev 文件后自动恢复`;
-    }
-    break;
-  }
-  if (boot === undefined) {
-    const recovery = devExists
-      ? `恢复：检查/修复 ${devEntry}（git checkout 该文件或手动修复语法）后重试`
-      : '恢复：确认部署形态（dev 检出应有 packages/ac-run-code/src/worker.ts；bundle 应有 worker.mjs）';
-    return { ok: false, error: `worker 引导失败（候选耗尽：${attempts.map((a) => a.kind).join(' → ')}）——${bootError ?? '未知错误'}。${recovery}` };
-  }
-  const worker = boot.worker;
+  // —— worker 引导链（候选序 / 握手 / 快照回退住 boot.ts）——
+  const boot = await bootRunCodeWorker(ctx.logger);
+  if (!boot.ok) return { ok: false, error: boot.error };
+  const { worker, devEntry, devSource } = boot;
+  const bootDegradedNotice = degradedNotice(boot.bootedFrom);
   if (typeof worker.unref === 'function') worker.unref();
   // 中止控制器（compute 预算 / 墙钟看门狗 / 用户 signal 共用——一处
   // abort 全链生效：子调用 signal + worker abort 消息）。run 级先行创建：
@@ -613,38 +315,32 @@ export async function executeRunCode(
   const summary: RunSummary = { calls: 0, ok: 0, failed: 0, computeMs: 0, wallMs: 0, denied: [], serialized: [], trace: [] };
   let traceTruncated = 0;
   let serialChain: Promise<void> = Promise.resolve();
+  // 投影同源面（cr-276）：run 开头解析一次——与 prompt.ts 注入面同一时点（run 级
+  // 工具面快照），校验面 = 注入面。此前逐子调用重算（ctx.tools.list + 全量
+  // formDeniedBy × 200 上限），纯算力浪费且 run 中途装卸工具时两面会走散。
+  const projectionFace = resolveEffectiveTools(ctx, call.agentId, call.conversationId);
 
-  /** 桥接层兜底收束（cr-1577）：子调用前置链抛错 → 计入失败 + 回程错误结果
-   *  （与下方前置校验拒绝分支同形；pending 在 worker 侧按 seq 对账，
-   *  回程缺席 = 程序悬挂到墙钟超时——所以必须回 result 而不是只记日志）。 */
-  const failInvoke = (seq: number, name: string, invokeArgs: Record<string, unknown>, err: unknown): void => {
-    const message = err instanceof Error ? err.message : String(err);
+  /** 子调用本地拒绝（前置校验不过 / 桥接链抛错）：计入失败 + 回程错误结果。
+ *  回程不可省——pending 在 worker 侧按 seq 对账，回程缺席 = 程序悬挂到墙钟超时。 */
+  const rejectSubcall = (seq: number, name: string, invokeArgs: Record<string, unknown>, error: string): void => {
     summary.calls++;
     summary.failed++;
     if (summary.trace.length < TRACE_LIMIT) {
-      summary.trace.push({ seq, name, ok: false, ms: 0, brief: subcallBrief(name, invokeArgs, undefined), error: ('子调用桥接异常：' + message).slice(0, 200) });
+      summary.trace.push({ seq, name, ok: false, ms: 0, brief: subcallBrief(name, invokeArgs, undefined), error: error.slice(0, 200) });
     } else {
       traceTruncated++;
     }
-    worker.postMessage({ type: 'result', seq, ok: false, error: '子调用桥接异常：' + message } satisfies MainToWorker);
+    worker.postMessage({ type: 'result', seq, ok: false, error } satisfies MainToWorker);
   };
 
   const invoke = (name: string, invokeArgs: Record<string, unknown>, seq: number): Promise<void> => {
-    // 前置校验（cr-276）：投影同源面（能力面直取）上拦截未知名/缺 required/
-    // enum 错值/additionalProperties:false 未知键——postMessage 回程前拒绝，
-    // 模型当场拿到可自修错误（省一轮真实执行往返）。拦截不逃逸 ctx.tools.execute
-    // 的既有门禁（能力轴逐调用复检照走——校验面宽 = fail-safe）。
-    const projectionFace = resolveEffectiveTools(ctx, call.agentId, call.conversationId);
+    // 前置校验（cr-276）：投影同源面上拦截未知名/缺 required/enum 错值/
+    // additionalProperties:false 未知键——postMessage 回程前拒绝，模型当场拿到
+    // 可自修错误（省一轮真实执行往返）。拦截不逃逸 ctx.tools.execute 的既有
+    // 门禁（能力轴逐调用复检照走——校验面宽 = fail-safe）。
     const invalid = validateInvoke(projectionFace, name, invokeArgs);
     if (invalid !== undefined) {
-      summary.calls++;
-      summary.failed++;
-      if (summary.trace.length < TRACE_LIMIT) {
-        summary.trace.push({ seq, name, ok: false, ms: 0, brief: subcallBrief(name, invokeArgs, undefined), error: invalid.slice(0, 200) });
-      } else {
-        traceTruncated++;
-      }
-      worker.postMessage({ type: 'result', seq, ok: false, error: invalid } satisfies MainToWorker);
+      rejectSubcall(seq, name, invokeArgs, invalid);
       return Promise.resolve();
     }
     const isSerial = SERIAL_LISTS.write.has(name) || SERIAL_LISTS.command.has(name);
@@ -734,8 +430,7 @@ export async function executeRunCode(
   ctx.logger.debug('[run_code] 程序体（%s）：\n%s', hashText(code), code);
   const done = await new Promise<WorkerDone>((resolveDone, rejectDone) => {
     // 引导链改造：ready 消息已被 bootCandidate 握手探针消费——主流程挂
-    // 监听后立即补发 init（不再等 ready）。sendInit 幂等（防御性保留 ready
-    // 分支：未来若改回不消费 ready 的引导形态，双路径均成立）。
+    // 监听后立即补发 init（不再等 ready）。
     let initSent = false;
     const sendInit = (): void => {
       if (initSent) return;
@@ -752,10 +447,7 @@ export async function executeRunCode(
       armWallTimer(); // boot 竞态补挂：看门狗若在 ready 前空转（回调空返回），此处按剩余重挂
     };
     worker.on('message', (m: WorkerToMain) => {
-      if (m.type === 'ready') {
-        sendInit();
-        return;
-      }
+      // ready 已被 bootCandidate 握手探针消费、init 在监听后立即补发——此处只处理 invoke / done
       if (m.type === 'invoke') {
         // cr-1577：桥接层兜底——子调用前置链任何同步抛错（校验/投影/参数面）
         // 都只许失败该次子调用，不得逃逸成进程级 uncaughtException（此前
@@ -763,14 +455,14 @@ export async function executeRunCode(
         // 在途 run 全丢）。回程按子调用失败收束，模型在程序内拿到可修错误。
         try {
           const p = invoke(m.name, m.args, m.seq);
-          void p.catch((err: unknown) => failInvoke(m.seq, m.name, m.args, err));
+          void p.catch((err: unknown) => rejectSubcall(m.seq, m.name, m.args, '子调用桥接异常：' + (err instanceof Error ? err.message : String(err))));
         } catch (err: unknown) {
-          failInvoke(m.seq, m.name, m.args, err);
+          rejectSubcall(m.seq, m.name, m.args, '子调用桥接异常：' + (err instanceof Error ? err.message : String(err)));
         }
         return;
       }
-      // 前两支已返回，此处 m 穷举至 done（WorkerToMain 三员联合）
-      resolveDone(m);
+      // ready 已被握手探针消费，非 done 即迟到 ready——忽略
+      if (m.type === 'done') resolveDone(m);
     });
     worker.on('error', (err) => {
       rejectDone(err);
@@ -841,7 +533,7 @@ export async function executeRunCode(
     summary: {
       ...done.summary,
       ...summary,
-      computeMs: Math.max(done.summary.computeMs, summary.computeMs),
+      computeMs: summary.computeMs, // 主线程为权威（worker 侧只填墙钟，computeMs 恒 0）
       wallMs: Math.max(done.summary.wallMs, summary.wallMs),
       ...(traceTruncated > 0 ? { traceTruncated } : {}),
     },
@@ -884,31 +576,10 @@ function hashText(text: string): string {
 
 // ── 测试钩子（仅集成测试消费——生产代码不引用）──
 // 事故场景无法直接复现（不能真改 worker.ts——会污染工作区），以钩子注入
-// 形态验证引导链：种快照/坏 store 条目/重置进程内状态。
+// 形态验证引导链 / lib store 坏条目。引导链钩子住 boot.ts（此处转发——测试
+// 消费面不变）；lib store 钩子属本文件。
 export const __runCodeTestHooks = {
-  /** 覆写进程内快照（null = 清空） */
-  setMemSnapshot(js: string | null): void {
-    lastGoodWorkerJs = js;
-  },
-  /** 种磁盘快照（写 tmpdir 快照文件——返回路径） */
-  seedDiskSnapshot(entry: string, js: string): string {
-    const file = workerSnapshotFile(entry);
-    mkdirSync(workerSnapshotDir(), { recursive: true });
-    writeFileSync(file, js, 'utf8');
-    return file;
-  },
-  /** 读进程内快照现状 */
-  getMemSnapshot(): string | null {
-    return lastGoodWorkerJs;
-  },
-  /** 覆写 worker 候选入口点（模拟部署形态；restore 还原——返回还原函数） */
-  overrideWorkerEntries(dev: () => string, bundle: () => string): () => void {
-    const prevDev = workerDevEntryFn;
-    const prevBundle = workerBundleEntryFn;
-    workerDevEntryFn = dev;
-    workerBundleEntryFn = bundle;
-    return () => { workerDevEntryFn = prevDev; workerBundleEntryFn = prevBundle; };
-  },
+  ...__bootTestHooks,
   /** 直接注入会话级 lib store（坏条目形态验证） */
   seedLibStore(agentId: string | undefined, conversationId: string | undefined, entries: Record<string, string>): void {
     const store = libStoreOf(agentId, conversationId);

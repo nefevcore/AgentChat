@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
-import { normalizeSource, normalizeKeyTrailingQuote, lexicalRegionEnd, isRegexStartPosition } from '../src/index.ts';
+import { normalizeSource, normalizeKeyTrailingQuote, lexicalRegionEnd, isRegexStartPosition, findBannedModuleSyntax } from '../src/index.ts';
 
 const strip = (nodeModule as unknown as { stripTypeScriptTypes: (code: string, o?: { mode?: 'strip' }) => string }).stripTypeScriptTypes;
 const stripOk = (code: string): boolean => {
@@ -90,11 +90,16 @@ describe('normalizeSource（cr-1651 零破坏回归）', () => {
 
 describe('normalizeSource（真实语料零破坏）', () => {
   it('账本合法程序抽样 ~2000 条：归一化后仍擦除通过（修复前应有破坏）', () => {
-    const file = new URL('../../../../sandbox/corpus/raw-ok-sample.json', import.meta.url);
+    // cr-1652 修正：此前多上一级（../../../../ 落到仓库外 Dev/sandbox/）——语料永远
+// 缺席、本用例一直静默跳过，零破坏守卫形同虚设
+    const file = new URL('../../../sandbox/corpus/raw-ok-sample.json', import.meta.url);
     let corpus: string[] = [];
     try { corpus = (JSON.parse(readFileSync(file, 'utf8')) as { programs: string[] }).programs; } catch { /* 语料缺席（沙箱外环境）——跳过 */ }
     if (corpus.length === 0) return;
     const broken = corpus.filter((c) => !stripOk(normalizeSource(c)));
     expect(broken.map((c) => c.slice(0, 160))).toEqual([]);
+    // cr-1652：合法语料同样不得被 import/require 预检误拒（预检并入共享骨架后锁定）
+    const rejected = corpus.filter((c) => findBannedModuleSyntax(normalizeSource(c)) !== undefined);
+    expect(rejected.map((c) => c.slice(0, 160))).toEqual([]);
   });
 });

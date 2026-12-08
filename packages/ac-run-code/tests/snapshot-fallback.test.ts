@@ -12,7 +12,8 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as agentsRow from 'ac-agents';
 import * as diRow from 'ac-durable-interaction';
-import { absolutizeSnapshotImports, buildWorkerSnapshotJs, __runCodeTestHooks } from '../src/tool.ts';
+import { absolutizeSnapshotImports, buildWorkerSnapshotJs } from '../src/boot.ts';
+import { __runCodeTestHooks } from '../src/tool.ts';
 import * as runCodeRow from '../src/index.ts';
 
 const REAL_WORKER = fileURLToPath(new URL('../src/worker.ts', import.meta.url));
