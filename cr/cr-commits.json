@@ -1,6 +1,6 @@
 {
- "scannedHead": "e6502ffd92cf34e1627b733723770200652e84b5",
- "generatedAt": "2026-12-08T15:45:10.295Z",
+ "scannedHead": "20ce3bb0d6790f493dbc7d8ce4954a0ae6ae4f7b",
+ "generatedAt": "2026-12-08T16:26:41.570Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9880,6 +9880,11 @@
     "sha": "a763431b5cff0e27ad021134db45b3354847ff8f",
     "date": "2026-12-07",
     "subject": "feat(session): cr-1643 审批可恢复续跑——审批卡升格为可恢复检查点；cr-1644 run_code 子调用透传 step"
+   },
+   {
+    "sha": "ea69bda653517bed32f6f4aefe435e887e5c6323",
+    "date": "2026-12-09",
+    "subject": "fix(permission): cr-1679 正常路径批准后关卡——壳重启 replayAnsweredApprovals 误重放续跑，工具二次执行"
    }
   ],
   "1644": [
@@ -10177,6 +10182,11 @@
     "sha": "e8ab678b011e38ebd1e3c4a002c14ac3b6ddcfaf",
     "date": "2026-12-08",
     "subject": "fix(fs): cr-1677 shell 复哈希归因判据 + 连续编辑提示"
+   },
+   {
+    "sha": "20ce3bb0d6790f493dbc7d8ce4954a0ae6ae4f7b",
+    "date": "2026-12-09",
+    "subject": "chore(deps): cr-1664 补挂 pnpm-lock——ac-host-webui 的 ac-edit-core workspace 链接（c1e7956d 加依赖时 lock 未同步）"
    }
   ],
   "1665": [
@@ -10264,6 +10274,16 @@
     "sha": "035a1bc442ce8fdbaa9af0cdab445ec6bf519961",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账 cr-1670/cr-1672 + 投影同步（cr-commits.json）"
+   },
+   {
+    "sha": "1e6fb6e9fa96115f549b6f309046cb5cd1ab65d4",
+    "date": "2026-12-09",
+    "subject": "feat(run-code): cr-1674 工具卡新增 vars 常量段区（每段一张 CodeCard、缺省折叠）+ 参数流式草稿提取 vars + 标签尾缀「· vars N」；cr-1675 段区移到程序卡上方"
+   },
+   {
+    "sha": "4b75d9080ef0d9ab71b4a5d7834e73d21e266970",
+    "date": "2026-12-09",
+    "subject": "feat(run-code): cr-1673 vars 改纯文本段格式——「=== 名字 ===」段头 + 正文，不再收 JSON 对象"
    }
   ],
   "1672": [
@@ -10283,6 +10303,30 @@
     "sha": "5a2e24527054b9656fbb436524e14c498a8dd151",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1673~cr-1677（含 cr-1676 done；cr-log.md + cr-meta.json + cr-commits 投影——攒批含并行会话条目）"
+   },
+   {
+    "sha": "1e6fb6e9fa96115f549b6f309046cb5cd1ab65d4",
+    "date": "2026-12-09",
+    "subject": "feat(run-code): cr-1674 工具卡新增 vars 常量段区（每段一张 CodeCard、缺省折叠）+ 参数流式草稿提取 vars + 标签尾缀「· vars N」；cr-1675 段区移到程序卡上方"
+   },
+   {
+    "sha": "4b75d9080ef0d9ab71b4a5d7834e73d21e266970",
+    "date": "2026-12-09",
+    "subject": "feat(run-code): cr-1673 vars 改纯文本段格式——「=== 名字 ===」段头 + 正文，不再收 JSON 对象"
+   }
+  ],
+  "1674": [
+   {
+    "sha": "1e6fb6e9fa96115f549b6f309046cb5cd1ab65d4",
+    "date": "2026-12-09",
+    "subject": "feat(run-code): cr-1674 工具卡新增 vars 常量段区（每段一张 CodeCard、缺省折叠）+ 参数流式草稿提取 vars + 标签尾缀「· vars N」；cr-1675 段区移到程序卡上方"
+   }
+  ],
+  "1675": [
+   {
+    "sha": "1e6fb6e9fa96115f549b6f309046cb5cd1ab65d4",
+    "date": "2026-12-09",
+    "subject": "feat(run-code): cr-1674 工具卡新增 vars 常量段区（每段一张 CodeCard、缺省折叠）+ 参数流式草稿提取 vars + 标签尾缀「· vars N」；cr-1675 段区移到程序卡上方"
    }
   ],
   "1676": [
@@ -10324,6 +10368,18 @@
     "sha": "e6502ffd92cf34e1627b733723770200652e84b5",
     "date": "2026-12-08",
     "subject": "fix(group): cr-1678 群节奏引导措辞——「未提及你」不等于「不是叫你」"
+   },
+   {
+    "sha": "a053360cf748530856d6f2a901a353045462e447",
+    "date": "2026-12-08",
+    "subject": "chore(cr): 台账同步 cr-1678（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1679": [
+   {
+    "sha": "ea69bda653517bed32f6f4aefe435e887e5c6323",
+    "date": "2026-12-09",
+    "subject": "fix(permission): cr-1679 正常路径批准后关卡——壳重启 replayAnsweredApprovals 误重放续跑，工具二次执行"
    }
   ]
  }

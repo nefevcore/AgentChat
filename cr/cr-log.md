@@ -1697,4 +1697,5 @@
 - 【cr-1676 2026-12-08 cr-1650/cr-1657 修复：群节奏引导与 CONVERSATION 群块挂错了包——ac-conversation 未装进壳（壳侧会话行 = ac-shell-conversation），成员流零注入落账；搬到 makeConversationRow.apply，ac-conversation 侧回滚。连带发现：CONVERSATION 段在壳里从未注册（群成员表/群简介对群成员 run 从未渲染）】
 - 【cr-1677 2026-12-08 版本链误归因修复（noteShellFinished：链上已有工具归因则不再记 pwsh 观察条目）+ 连续 edit 合并提示（同文件短窗高频串行 edit 时返回体 note 提示合并）——群聊高频打磨场景复盘】
 - 【cr-1678 2026-12-08 群节奏引导措辞修正：「未提及你的不是叫你，无话可说保持沉默」被模型当硬规则执行——用户致谢全员沉默；改为只陈述事实（「不必逐条接」提示而非命令）+ 用户发言触发的 run 标「本轮由用户发言唤醒」不给沉默提示】
+- 【cr-1679 2026-12-09 cr-1643 续：正常路径批准后卡停在 answered 无人关卡——壳重启后 replayAnsweredApprovals 误当「停机期间答复」重放续跑事件（工具二次执行）；waitForDecision 批准即 close(consumed)】
 
