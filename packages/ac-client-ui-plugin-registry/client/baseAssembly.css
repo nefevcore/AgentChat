@@ -1,0 +1,158 @@
+/* ============================================================
+   baseAssembly.css —— 基座装配四视图共享样式（cr-1682）
+   行卡底座 = kit .ui-row（铁律「行/徽章单源」）；此处只留各视图同构的
+   页头 / 横幅 / 过滤条 / 分段标题 / 行内芯片 / 键值表——四视图共用一份，
+   防 scoped 各写一遍走散。组件经 <style src> 引入（非 scoped：类名带
+   ba- 前缀，无冲突面）。
+   ============================================================ */
+
+/* 页头（原型 base-head：基座图标 + 标题 + 说明 + 继承胶囊） */
+.ba-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: none; }
+.ba-head-icon {
+  width: 36px; height: 36px; border-radius: var(--r-md); flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--primary-tint); color: var(--primary-strong);
+}
+.ba-head-title { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ba-head-title h3 { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight); display: flex; align-items: center; gap: 8px; color: var(--text-1); flex-wrap: wrap; }
+.ba-sub { font-size: var(--fs-xs); color: var(--text-3); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba-spacer { flex: 1; }
+.ba-inherit-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px;
+  border-radius: var(--r-full); background: var(--primary-tint); border: 1px solid var(--primary-border-soft);
+  color: var(--primary-strong); font-size: var(--fs-xs); white-space: nowrap;
+}
+
+/* 说明横幅（info 主色 / locked 警示） */
+.ba-banner {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin-top: 10px; flex: none;
+  border-radius: var(--r-md); background: var(--primary-tint); border: 1px solid var(--primary-border-soft);
+  font-size: var(--fs-sm); color: var(--text-2); line-height: var(--lh-loose);
+}
+.ba-banner > .ui-icon, .ba-banner > svg { color: var(--primary); margin-top: 3px; flex: none; }
+.ba-banner.locked { background: rgba(var(--warn-rgb), 0.08); border-color: rgba(var(--warn-rgb), 0.3); }
+.ba-banner.locked > .ui-icon, .ba-banner.locked > svg { color: var(--warn); }
+.ba-banner code, .ba-anno code, .ba-empty code, .ba-foot code {
+  font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
+  background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
+}
+
+/* 过滤条 */
+.ba-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; margin-top: 10px; }
+.ba-search { flex: 1; min-width: 0; max-width: 380px; }
+.ba-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
+.ba-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; flex: none; }
+.ba-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  border-radius: var(--r-full); border: 1px solid var(--line); background: transparent;
+  color: var(--text-2); cursor: pointer; font-size: var(--fs-xs); white-space: nowrap; font-family: var(--font-ui);
+}
+.ba-chip:hover { background: var(--bg-hover); color: var(--text-1); }
+.ba-chip.is-active { background: var(--role-selected-bg); border-color: var(--primary-border-soft); color: var(--text-1); }
+.ba-chip .n { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); }
+
+/* 滚动列表区 */
+.ba-scroll { flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.ba-list { display: flex; flex-direction: column; gap: 2px; }
+
+/* 段落标题 */
+.ba-section { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; font-size: var(--fs-xs); color: var(--text-3); letter-spacing: .3px; }
+.ba-section .n { font-family: var(--font-mono); }
+.ba-section .line { flex: 1; height: 1px; background: var(--line); }
+.ba-section .tail { font-family: var(--font-mono); font-size: var(--fs-2xs); }
+
+/* 行卡（底座 .ui-row） */
+.ba-row { padding: 8px 12px; }
+.ba-row.is-off { opacity: .6; }
+.ba-row.is-on { box-shadow: inset 2px 0 0 var(--primary); }
+.ba-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; }
+.ba-row-icon {
+  width: 30px; height: 30px; border-radius: var(--r-sm); flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-inset); color: var(--text-2);
+}
+.ba-row.is-on .ba-row-icon { background: rgba(var(--primary-rgb), .12); color: var(--primary-strong); }
+.ba-row-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.ba-row-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ba-row-name { font-weight: 600; color: var(--text-1); cursor: pointer; }
+.ba-row-name.is-static { cursor: default; }
+.ba-row-name:hover { color: var(--primary); }
+.ba-row-name.is-static:hover { color: var(--text-1); }
+.ba-row-id { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); }
+.ba-row-desc { font-size: var(--fs-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ba-row-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.ba-actions-note { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
+.ba-actions-note b { color: var(--primary-strong); font-weight: 600; }
+
+/* 来源徽章（面 → 基座；mono 小胶囊） */
+.ba-src {
+  display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: var(--fs-2xs);
+  line-height: 1; padding: 2px 7px; border-radius: var(--r-full); white-space: nowrap;
+}
+.ba-src.skel { color: var(--text-3); background: var(--bg-inset); }
+.ba-src.host { color: var(--warn); background: rgba(var(--warn-rgb), .12); }
+.ba-src.cap { color: var(--primary-strong); background: rgba(var(--primary-strong-rgb), .08); }
+.ba-src.agent { color: var(--primary-strong); background: rgba(var(--primary-strong-rgb), .12); border: 1px solid var(--primary-border-soft); }
+.ba-src.default { color: var(--text-3); background: var(--bg-inset); }
+.ba-src.inst { color: var(--ok); background: rgba(var(--ok-rgb), .12); }
+.ba-src.dim { color: var(--text-3); background: var(--bg-inset); border: 1px solid var(--line); }
+.ba-src.hot { color: var(--warn); background: rgba(var(--warn-rgb), .12); }
+.ba-src.cold { color: var(--text-3); background: var(--bg-inset); }
+
+/* 行内配置芯片 */
+.ba-cfg { display: flex; gap: 4px; flex-wrap: wrap; }
+.ba-kv {
+  display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: var(--fs-2xs);
+  padding: 2px 7px; border-radius: var(--r-sm); background: var(--bg-inset); color: var(--text-2); cursor: default;
+}
+.ba-kv b { font-weight: 600; color: var(--text-1); }
+
+/* 骨架折叠 */
+.ba-fold { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin-top: 4px; flex: none; }
+.ba-fold-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; user-select: none; background: var(--bg-surface); }
+.ba-fold-head:hover { background: var(--bg-hover); }
+.ba-fold-head .t { font-weight: 600; font-size: var(--fs-sm); }
+.ba-fold-head .caret { display: flex; color: var(--text-3); transition: transform var(--dur-fast); }
+.ba-fold-head .caret.open { transform: rotate(90deg); }
+.ba-fold-body { padding: 4px 6px; display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line); }
+
+/* 空态 / 脚注 / 注释 */
+.ba-empty { text-align: center; padding: 28px; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose); }
+.ba-empty-hint { font-size: var(--fs-xs); margin-top: 4px; }
+.ba-anno { font-size: var(--fs-xs); color: var(--text-3); line-height: 1.7; padding: 6px 12px; flex: none; }
+.ba-anno b { color: var(--text-2); font-weight: 500; }
+.ba-foot { flex: none; padding: 8px 0 0; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 8px; }
+
+/* 详情抽屉键值表 */
+.ba-kv-table { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px 12px; margin: 0; padding: 8px 0 12px; font-size: var(--fs-sm); }
+.ba-kv-table dt { color: var(--text-3); }
+.ba-kv-table dd { margin: 0; min-width: 0; color: var(--text-1); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.ba-kv-table dd code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--bg-inset); padding: 1px 6px; border-radius: 4px; word-break: break-all; }
+.ba-kv-text { display: block; line-height: var(--lh-loose); color: var(--text-2); }
+.ba-table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+.ba-table th { text-align: left; padding: 6px 8px; color: var(--text-3); font-weight: 500; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ba-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--text-2); vertical-align: top; }
+.ba-table tr:last-child td { border-bottom: none; }
+.ba-table td.mono { font-family: var(--font-mono); color: var(--text-1); }
+
+/* Agent 头像条（详情抽屉「装备情况」） */
+.ba-agents { display: flex; flex-wrap: wrap; gap: 6px; }
+.ba-av {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px;
+  border-radius: var(--r-full); border: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-2);
+  background: var(--bg-surface); cursor: default;
+}
+.ba-av.off { opacity: .5; border-style: dashed; }
+.ba-av.ov { border-color: var(--primary-border-soft); color: var(--primary-strong); }
+
+/* 配置表单（抽屉内） */
+.ba-field { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ba-field:last-child { border-bottom: none; }
+.ba-field-label { font-size: var(--fs-sm); font-weight: 500; color: var(--text-1); display: flex; align-items: center; gap: 6px; }
+.ba-field-label code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--bg-inset); padding: 1px 6px; border-radius: 999px; color: var(--text-2); }
+.ba-field-desc { font-size: var(--fs-xs); color: var(--text-2); line-height: var(--lh-loose); }
+.ba-field-meta { font-size: var(--fs-2xs); color: var(--text-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ba-field-meta code { font-family: var(--font-mono); }
+.ba-field-ctrl { display: flex; align-items: center; gap: 8px; }
+.ba-field-ctrl .ui-input, .ba-field-ctrl .ui-textarea { width: 100%; max-width: 360px; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.ba-field-ctrl .ui-sel { min-width: 200px; }

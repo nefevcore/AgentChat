@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // ============================================================
-// StagingReviewModal.vue —— 暂存插件人审（P3）
+// StagingReviewModal.vue —— 暂存插件人审（P3；cr-1682 换 kit 件）
 // 文件树 + 内容预览 + requiredGrants 强制勾选 + 批准/拒绝
+// 表单与按钮归 kit 标准件（Modal / Button / FieldRow / Checkbox / Icon）；
+// 勾选警示补 risk 词（permission-gate-handoff §②：人审 UI 须认识 risk）。
 // ============================================================
 import { ref, watch } from 'vue';
 import type { StagingRecord, StagingFileInfo, PluginPermissionsView } from 'ac-client-ui-settings/client/api';
 import * as api from './pluginApi.ts';
 import { useClientContext } from 'ac-client-runtime';
-import { Modal, Button, Icon } from '@agentchat/webui-kit';
+import { Button, Checkbox, FieldRow, Icon, Modal } from '@agentchat/webui-kit';
 
 const props = defineProps<{
   record: StagingRecord | null;
@@ -58,7 +60,7 @@ async function loadTree(id: string) {
     const data = await api.getStagingTree(id, rpc!);
     if (seq !== loadSeq) return;
     files.value = data.files;
-    if (files.value.length > 0) await openFile(files.value[0].path);
+    if (files.value.length > 0) await openFile(files.value[0]!.path);
   } catch (e: any) {
     if (seq !== loadSeq) return;
     fileError.value = `文件树加载失败: ${e.message}`;
@@ -122,44 +124,42 @@ async function reject() {
 
 const missingGrants = () =>
   (props.record?.requiredGrants ?? []).filter((p) => !grants.value.includes(p));
+
+/** 权限警示（人审 UI 认识 risk 词——permission-gate-handoff §②） */
+const GRANT_WARN: Record<string, string> = {
+  ui: 'UI 代码将在浏览器会话上下文中执行（同源信任）',
+  process: '高危：可执行任意进程',
+  shell: '高危：可执行任意命令',
+  risk: '此插件的风险自评将被采信——risk 自评为 allow 的工具调用直通审批门',
+};
 </script>
 
 <template>
   <Modal :visible="!!record" title="暂存插件人审" :width="760" :z-index="1250" @close="emit('close')">
     <div v-if="record" class="review-body">
-      <!-- 概览 -->
+      <!-- 概览（kit FieldRow——标签上、值下） -->
       <div class="review-overview">
-        <div class="review-line">
-          <span class="review-label">插件</span>
+        <FieldRow label="插件">
           <strong>{{ record.manifest.name }}</strong>
           <span class="review-ver">v{{ record.manifest.version }}</span>
           <span class="review-owner">owner: {{ record.owner }}</span>
-        </div>
-        <div class="review-line">
-          <span class="review-label">源目录</span>
-          <code>{{ record.sourceDir }}</code>
-        </div>
-        <div class="review-line">
-          <span class="review-label">哈希</span>
+        </FieldRow>
+        <FieldRow label="源目录"><code>{{ record.sourceDir }}</code></FieldRow>
+        <FieldRow label="哈希">
           <code class="review-hash" :title="record.hash">{{ record.hash.slice(0, 8) }}…</code>
-          <button class="review-copy" @click="copyHash">{{ copied ? '已复制' : '复制' }}</button>
-        </div>
-        <div class="review-line">
-          <span class="review-label">创建时间</span>
-          <span>{{ record.createdAt.replace('T', ' ').slice(0, 19) }}</span>
-        </div>
+          <Button variant="ghost" size="sm" @click="copyHash">{{ copied ? '已复制' : '复制' }}</Button>
+        </FieldRow>
+        <FieldRow label="创建时间"><span>{{ record.createdAt.replace('T', ' ').slice(0, 19) }}</span></FieldRow>
       </div>
 
       <!-- 授予勾选（高危权限缺省不勾） -->
       <div class="review-grants">
         <div class="review-grants-title">授予权限（人审确认）</div>
-        <div class="review-grants-desc">fs / network 默认授予；以下权限必须宿主显式勾选后才写入 registry 授予快照。</div>
-        <label v-for="p in record.requiredGrants" :key="p" class="review-grant">
-          <input v-model="grants" type="checkbox" :value="p" />
+        <div class="review-grants-desc">fs / network 默认授予；以下权限必须显式勾选后才写入授予快照。</div>
+        <Checkbox v-for="p in record.requiredGrants" :key="p" :model-value="grants.includes(p)" @update:model-value="(v: boolean) => { grants = v ? [...grants, p] : grants.filter((x) => x !== p) }">
           <code>{{ p }}</code>
-          <span v-if="p === 'ui'" class="grant-warn"><Icon name="alert-circle" :size="11" /> UI 代码将在浏览器会话上下文中执行（同源信任）</span>
-          <span v-else-if="p === 'process' || p === 'shell'" class="grant-warn">高危：可执行任意进程/命令</span>
-        </label>
+          <span v-if="GRANT_WARN[p]" class="grant-warn"><Icon name="alert-circle" :size="11" /> {{ GRANT_WARN[p] }}</span>
+        </Checkbox>
         <div v-if="record.requiredGrants.length === 0" class="review-grants-none">无需额外授予（仅 fs/network 默认权限）</div>
       </div>
 
@@ -167,14 +167,15 @@ const missingGrants = () =>
       <div class="review-files">
         <div class="review-files-tree">
           <div class="review-files-title">文件（{{ files.length }}）</div>
-          <div
+          <button
             v-for="f in files" :key="f.path"
-            class="review-file" :class="{ active: selected === f.path }"
+            type="button"
+            class="ui-row review-file" :class="{ 'is-selected': selected === f.path }"
             @click="openFile(f.path)"
           >
             <span class="review-file-path">{{ f.path }}</span>
             <span class="review-file-size">{{ f.size }} B</span>
-          </div>
+          </button>
           <div v-if="files.length === 0" class="review-files-empty">{{ fileError || '暂无文件' }}</div>
         </div>
         <pre class="review-file-content"><code>{{ content }}</code></pre>
@@ -194,32 +195,27 @@ const missingGrants = () =>
 
 <style scoped>
 .review-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow-y: auto; }
-.review-overview { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; background: var(--bg-base); }
-.review-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
-.review-label { width: 54px; flex-shrink: 0; color: var(--text-3); }
-.review-line code { font-family: var(--font-mono); font-size: 11px; color: var(--text-1); word-break: break-all; }
-.review-ver { font-size: 11px; color: var(--text-3); font-family: var(--font-mono); }
-.review-owner { font-size: 11px; color: var(--text-3); }
-.review-hash { cursor: default; }
-.review-copy { border: none; background: transparent; color: var(--primary); font-size: 11px; cursor: pointer; padding: 2px 6px; }
-.review-copy:hover { background: var(--primary-light); border-radius: var(--r-sm); }
+.review-overview { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.review-overview :deep(.ui-field) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 8px 12px; }
+.review-overview :deep(.ui-field:last-child) { border-bottom: 0; }
+.review-overview :deep(.ui-field-ctrl) { gap: 10px; font-size: var(--fs-sm); color: var(--text-2); flex-wrap: wrap; }
+.review-overview :deep(.ui-field-label-name) { font-size: var(--fs-xs); color: var(--text-3); font-weight: 400; }
+.review-ver { font-size: var(--fs-xs); color: var(--text-3); font-family: var(--font-mono); }
+.review-owner { font-size: var(--fs-xs); color: var(--text-3); }
+.review-overview code { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-1); word-break: break-all; }
 .review-grants { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; background: var(--bg-base); }
-.review-grants-title { font-size: 12px; font-weight: 600; color: var(--text-1); }
-.review-grants-desc, .review-grants-none { font-size: 11px; color: var(--text-3); }
-.review-grant { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
-.review-grant input { accent-color: var(--primary); }
-.review-grant code { font-family: var(--font-mono); font-size: 12px; }
-.grant-warn { font-size: 11px; color: var(--warn); display: inline-flex; align-items: center; gap: 4px; }
-.review-files { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; min-height: 200px; }
+.review-grants-title { font-size: var(--fs-sm); font-weight: 600; color: var(--text-1); }
+.review-grants-desc, .review-grants-none { font-size: var(--fs-xs); color: var(--text-3); }
+.review-grants code { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.grant-warn { font-size: var(--fs-xs); color: var(--warn); display: inline-flex; align-items: center; gap: 4px; }
+.review-files { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; min-height: 200px; }
 .review-files-tree { width: 240px; flex-shrink: 0; border-right: 1px solid var(--line); overflow-y: auto; max-height: 300px; background: var(--bg-base); }
-.review-files-title { padding: 8px 10px; font-size: 11px; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line); }
-.review-file { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 10px; cursor: pointer; font-size: 11px; color: var(--text-2); }
-.review-file:hover { background: var(--bg-hover); }
-.review-file.active { background: var(--primary-light); color: var(--primary); }
-.review-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.review-files-title { padding: 8px 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line); }
+.review-file { width: 100%; text-align: left; font: inherit; padding: 5px 10px; font-size: var(--fs-xs); color: var(--text-2); border: 0; }
+.review-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); flex: 1; min-width: 0; }
 .review-file-size { color: var(--text-3); flex-shrink: 0; }
-.review-files-empty { padding: 10px; font-size: 11px; color: var(--text-3); }
-.review-file-content { flex: 1; margin: 0; padding: 10px; overflow: auto; max-height: 300px; font-size: 11px; line-height: 1.5; background: var(--bg-base); }
+.review-files-empty { padding: 10px; font-size: var(--fs-xs); color: var(--text-3); }
+.review-file-content { flex: 1; margin: 0; padding: 10px; overflow: auto; max-height: 300px; font-size: var(--fs-xs); line-height: 1.5; background: var(--bg-base); }
 .review-file-content code { font-family: var(--font-mono); white-space: pre; }
-.review-error { color: var(--err); font-size: 12px; }
+.review-error { color: var(--err); font-size: var(--fs-sm); }
 </style>

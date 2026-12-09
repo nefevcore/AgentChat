@@ -77,9 +77,13 @@ import {
   hostPreferenceFile,
   mergeRowsetCatalog,
   pluginRowsOf,
+  readAssemblyPatch,
   readCatalog,
+  readWebuiDocIds,
   readHostPreferences,
+  writeAssemblyPatch,
   writeHostPreferences,
+  type AssemblyPatchEntryDoc,
   type HostRowPreference,
   type RowDescriptor,
 } from 'ac-rowset-core';
@@ -107,6 +111,37 @@ export interface HostRowsView {
   file: string;
   warnings: string[];
 }
+
+/** 行目录条目（cr-1682：设置 UI 基座装配视图的行清单面——RowDescriptor
+ * 原形直传，第三方行附来源包名） */
+export interface CatalogRowView {
+  id: string;
+  tree: 'host' | 'shell';
+  zone?: 'skeleton' | 'capability';
+  path?: string;
+  requires?: string[];
+  description?: string;
+  /** 行内 config 键面自述（包 ac.rows 声明聚合；缺席 = 行未自述） */
+  configKeys?: string[];
+  /** 第三方行 = 来源插件包名（installed manifest.rows 反向适配） */
+  plugin?: string;
+}
+
+/** 基座行目录视图（出厂行 ∪ 第三方行；cr-1682） */
+export interface BaseCatalogView {
+  rows: CatalogRowView[];
+  warnings: string[];
+}
+
+/** 用户层视图（<proc>.patch.yml 读写面——cr-1682）：entries = 停用 / 豁免 /
+ * config 三词形；replace 单列（读面拆半，本视图暂不开编辑）。 */
+export interface AssemblyLayerView {
+  entries: AssemblyPatchEntryDoc[];
+  replace: Record<string, string>;
+  file: string;
+  warnings: string[];
+}
+
 
 /** 批量返回（安装/卸载后行集随之刷新——调用方人审回执直接可见） */
 export interface InstalledView {
@@ -432,6 +467,92 @@ export class PluginRegistryHostService extends Service {
     return this.hostRows();
   }
 
+  // ---- ③b 基座装配视图面（cr-1682：行目录 + 用户层读写） ----
+
+  /**
+   * 基座行目录（出厂目录 ∪ 已安装插件行）：宿主 + 壳两树全量，附
+   * zone / requires / path / configKeys——设置 UI 基座装配视图的行清单。
+   * 第三方行带来源包名（撞名剔除与熔断剔除见 warnings，与 pluginRows 同口径）。
+   */
+  baseCatalog(): BaseCatalogView {
+    const base = readCatalog(this.catalogFile);
+    const dynamic = this.pluginRows();
+    const rows: CatalogRowView[] = base.rows.map((r) => ({
+      id: r.id,
+      tree: r.tree,
+      ...(r.zone !== undefined ? { zone: r.zone } : {}),
+      ...(r.path !== undefined ? { path: r.path } : {}),
+      ...(r.requires !== undefined ? { requires: [...r.requires] } : {}),
+      ...(r.description !== undefined ? { description: r.description } : {}),
+      ...(r.configKeys !== undefined ? { configKeys: [...r.configKeys] } : {}),
+    }));
+    for (const row of dynamic.rows) {
+      // 第三方行的来源包 = 物化目录名（plugins/<pkg>）
+      const pkg = row.path !== undefined ? path.basename(row.path) : undefined;
+      rows.push({
+        ...row,
+        requires: row.requires ?? [],
+        ...(pkg !== undefined ? { plugin: pkg } : {}),
+      });
+    }
+    return { rows, warnings: dynamic.warnings };
+  }
+
+  /**
+   * 读用户层（<proc>.patch.yml——停用 / 豁免 / 行内 config 三词形；
+   * replace 单列透出，本面不开编辑）。宿主无 Agent 维度：host 层的 except
+   * 读得出但不生效（引导文案由前端给）。
+   */
+  assemblyLayer(proc: 'host' | 'shell' | 'webui'): AssemblyLayerView {
+    const profileDir = path.join(this.dataRoot, 'profile');
+    const layer = readAssemblyPatch(profileDir, proc);
+    return {
+      entries: layer.entries.map((e) => ({ ...e })),
+      replace: Object.fromEntries(layer.replace),
+      file: path.join(profileDir, proc + '.patch.yml'),
+      warnings: layer.warnings,
+    };
+  }
+
+  /**
+   * 写用户层（整写——entries 即层全文；cr-1682 设置 UI 写口）。
+   * 防御：非 host 层拒写骨架行（骨架 = 恒装面，停用由引擎拒绝生效——
+   * 写面直接 fail-loud，不让用户保存一个注定不生效的开关）；点名不在
+   * 目录的行同样拒绝（定义入口禁入——静默忽略对 UI 是「保存了没反应」）。
+   * replace 词形不在写面（entries 不携带时清空——调用方经读面带回）。
+   */
+  writeAssemblyLayer(
+    proc: 'host' | 'shell' | 'webui',
+    entries: AssemblyPatchEntryDoc[],
+    keepReplace: boolean,
+  ): AssemblyLayerView {
+    const profileDir = path.join(this.dataRoot, 'profile');
+    // 行 id 合法集：host/shell = 行集目录对应树；webui = webui.yml 基座
+    // 文档点名 ∪ installed 登记（界面行非行集面——目录不收录）
+    const byTree: Array<{ id: string; zone?: 'skeleton' | 'capability' }> = proc === 'webui'
+      ? readWebuiDocIds(profileDir).map((id) => ({ id }))
+      : readCatalog(this.catalogFile).rows.filter((r) => r.tree === proc);
+    const ids = new Set(byTree.map((r) => r.id));
+    for (const e of entries) {
+      if (!ids.has(e.id)) throw new Error('行不在 ' + proc + ' 基座目录：' + e.id);
+      const row = byTree.find((r) => r.id === e.id)!;
+      if (e.disabled === true && row.zone === 'skeleton') {
+        throw new Error('骨架行不可停用（恒装面）：' + e.id);
+      }
+    }
+    const docs: AssemblyPatchEntryDoc[] = [...entries];
+    if (keepReplace) {
+      // 保留读面拆出的 replace 条目（写回原词形——id + replace）
+      for (const [id, name] of Object.entries(this.assemblyLayer(proc).replace)) {
+        docs.push({ id, replace: name });
+      }
+    }
+    writeAssemblyPatch(profileDir, proc, docs);
+    return this.assemblyLayer(proc);
+  }
+
+  // ---- 审计（install/uninstall/reject/load 四类，ac-plugin-core 流水） ----
+
   // ---- 审计（install/uninstall/reject/load 四类，ac-plugin-core 流水） ----
 
   private audit(entry: Omit<PluginAuditEntry, 'ts'>): Promise<void> {
@@ -665,6 +786,28 @@ export function makePluginRegistryRow(options: PluginRegistryHostRowOptions): Pl
       web.registerRpc('rows/reset', () => {
         const view = svc.resetRowPreferences();
         return { state: 'reset', restartRequired: true, ...view };
+      });
+
+      // —— ④ 基座装配视图面（cr-1682：行目录字段透出 + 用户层读写。
+      //      恒冷生效——与 rows/* 同纪律：写盘即落，重启后装载） ——
+      web.registerRpc('base/catalog', () => svc.baseCatalog());
+
+      const procs = ['host', 'shell', 'webui'] as const;
+      const procOf = (v: unknown): 'host' | 'shell' | 'webui' => {
+        const hit = procs.find((x) => x === v);
+        if (hit === undefined) throw new Error('参数 proc 须为 host / shell / webui');
+        return hit;
+      };
+      web.registerRpc('base/layer-get', (params) => {
+        const proc = procOf(obj(params).proc);
+        return { ...svc.assemblyLayer(proc), restartRequired: false };
+      });
+      web.registerRpc('base/layer-set', (params) => {
+        const p = obj(params);
+        const proc = procOf(p.proc);
+        if (!Array.isArray(p.entries)) throw new Error('参数 entries 须为数组（层全文）');
+        const view = svc.writeAssemblyLayer(proc, p.entries as AssemblyPatchEntryDoc[], p.keepReplace === true);
+        return { state: 'written', restartRequired: true, ...view };
       });
     },
   };

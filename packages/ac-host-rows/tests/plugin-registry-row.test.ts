@@ -226,6 +226,7 @@ describe('宿主 plugin-registry 行（装载裁决 + 编排）', () => {
     const h = await boot();
     try {
       expect([...h.web.handlers.keys()].sort()).toEqual([
+        'base/catalog', 'base/layer-get', 'base/layer-set',
         'plugin/approve', 'plugin/healthz', 'plugin/installed', 'plugin/load-failure', 'plugin/load-health',
         'plugin/load-health-clear', 'plugin/permissions', 'plugin/reject', 'plugin/rows',
         'plugin/stage', 'plugin/staging-file', 'plugin/staging-files', 'plugin/staging-list',
@@ -281,6 +282,101 @@ describe('v2 统一安装器换轨（cr-903 批2 切片四）', () => {
       expect(entry?.issues).toEqual([]);
       await svc.uninstall('dev-plugin-v2');
       expect(fs.readFileSync(path.join(ROOT, 'profile', 'installed.yml'), 'utf-8')).not.toContain('dev-plugin-v2');
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe('基座装配视图面（cr-1682：行目录字段透出 + 用户层读写）', () => {
+  /** 出厂目录换成带 shell 双区行的样本（目录在 boot 后改写——base/catalog 现读） */
+  function writeRichCatalog(): void {
+    fs.writeFileSync(path.join(ROOT, 'row-catalog.json'), JSON.stringify({
+      version: 1,
+      rows: [
+        { id: 'backup', tree: 'host', description: '数据轴备份' },
+        { id: 'tools', tree: 'shell', zone: 'skeleton' },
+        { id: 'browser', tree: 'shell', zone: 'capability', requires: ['tools'], path: 'packages/ac-web-tools', description: '浏览器' },
+        { id: 'math', tree: 'shell', zone: 'capability' },
+      ],
+    }, null, 2) + '\n', 'utf-8');
+  }
+
+  it('base/catalog：出厂行 zone/requires/path 透传；第三方行带来源包名', async () => {
+    const h = await boot();
+    try {
+      writeRichCatalog();
+      const dir = makePluginDir('ext-pkg', [{ id: 'ext-tools', description: '第三方行' }]);
+      const staging = await h.registry.stage(dir, 'user');
+      await h.registry.approve(staging.id);
+      const cat = await h.web.call('base/catalog') as { rows: Array<Record<string, unknown>>; warnings: string[] };
+      expect(cat.rows.find((r) => r.id === 'browser')).toMatchObject({
+        tree: 'shell', zone: 'capability', requires: ['tools'], path: 'packages/ac-web-tools',
+      });
+      expect(cat.rows.find((r) => r.id === 'ext-tools')!.plugin).toBe('ext-pkg');
+      expect(cat.rows.find((r) => r.id === 'backup')).toMatchObject({ tree: 'host' });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('用户层读写：停用 / 豁免 / config 落盘可读回；骨架行拒停；点名不在目录拒绝；层全文语义', async () => {
+    const h = await boot();
+    try {
+      writeRichCatalog();
+      const empty = await h.web.call('base/layer-get', { proc: 'shell' }) as { entries: unknown[]; file: string };
+      expect(empty.entries).toEqual([]);
+      expect(empty.file.endsWith('shell.patch.yml')).toBe(true);
+
+      const written = await h.web.call('base/layer-set', {
+        proc: 'shell',
+        entries: [
+          { id: 'browser', disabled: true, except: ['dev-1'] },
+          { id: 'math', config: { profile: 'full' } },
+        ],
+      }) as { state: string; restartRequired: boolean; entries: Array<Record<string, unknown>> };
+      expect(written.state).toBe('written');
+      expect(written.restartRequired).toBe(true); // 恒冷生效——与 rows/* 同纪律
+      expect(written.entries).toContainEqual({ id: 'browser', disabled: true, except: ['dev-1'] });
+      expect(written.entries).toContainEqual({ id: 'math', config: { profile: 'full' } });
+      // 盘上文件可被读回（与 agent.patch.yml 写侧同纪律：重写留一代备份）
+      const text = fs.readFileSync(path.join(ROOT, 'profile', 'shell.patch.yml'), 'utf-8');
+      expect(text).toContain('id: browser');
+      expect(fs.existsSync(path.join(ROOT, 'profile', 'shell.patch.yml.bak'))).toBe(false); // 首写无备份源
+
+      // 骨架行拒停（恒装面——写面 fail-loud，不让 UI 保存注定不生效的开关）
+      await expect(h.web.call('base/layer-set', { proc: 'shell', entries: [{ id: 'tools', disabled: true }] }))
+        .rejects.toThrow(/骨架行不可停用/);
+      // 点名不在目录拒绝（定义入口禁入）
+      await expect(h.web.call('base/layer-set', { proc: 'shell', entries: [{ id: 'ghost', disabled: true }] }))
+        .rejects.toThrow(/不在 shell 基座目录/);
+      await expect(h.web.call('base/layer-get', { proc: 'nope' })).rejects.toThrow(/proc/);
+      // 整写：再写只带 math —— browser 条目消失（层全文语义）；重写留一代备份
+      const again = await h.web.call('base/layer-set', { proc: 'shell', entries: [{ id: 'math' }] }) as { entries: unknown[] };
+      expect(again.entries).toEqual([{ id: 'math' }]);
+      expect(fs.readFileSync(path.join(ROOT, 'profile', 'shell.patch.yml.bak'), 'utf-8')).toContain('id: browser');
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('webui 层：合法集 = webui.yml 点名 ∪ installed；停用写入 webui.patch.yml', async () => {
+    const h = await boot();
+    try {
+      fs.mkdirSync(path.join(ROOT, 'profile'), { recursive: true });
+      fs.writeFileSync(
+        path.join(ROOT, 'profile', 'webui.yml'),
+        '# ac-base-version: 1\n- id: todo\n  name: link:packages/ac-client-ui-todo\n- id: settings\n  name: link:packages/ac-client-ui-settings\n',
+        'utf-8',
+      );
+      const view = await h.web.call('base/layer-set', {
+        proc: 'webui', entries: [{ id: 'todo', disabled: true }],
+      }) as { entries: Array<Record<string, unknown>>; file: string };
+      expect(view.entries).toEqual([{ id: 'todo', disabled: true }]);
+      expect(view.file.endsWith('webui.patch.yml')).toBe(true);
+      expect(fs.readFileSync(path.join(ROOT, 'profile', 'webui.patch.yml'), 'utf-8')).toContain('id: todo');
+      await expect(h.web.call('base/layer-set', { proc: 'webui', entries: [{ id: 'not-a-row', disabled: true }] }))
+        .rejects.toThrow(/不在 webui 基座目录/);
     } finally {
       await h.dispose();
     }

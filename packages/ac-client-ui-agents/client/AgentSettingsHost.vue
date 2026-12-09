@@ -119,8 +119,6 @@ async function removeAgent(agentId: string) {
       :agent-content="settings.agentContent.value"
       :agent-enabled="settings.agentEnabled.value"
       :timers="settings.agentTimers.value"
-      :assembly="settings.agentAssembly.value"
-      :assembly-error="settings.agentAssemblyError.value"
       :llm-schemas="settings.llmSchemas.value"
       :pools="settings.pools.value"
       :saving="savingConfig"

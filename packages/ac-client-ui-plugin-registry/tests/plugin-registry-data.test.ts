@@ -143,8 +143,58 @@ describe('pluginApi · 卸载与会话链', () => {
   });
 });
 
-describe('pluginApi · getCatalog 高危/非隔离透传（highRiskOf 回归锁）', () => {
-  it('manifest.ui.slots 含未收录 id 不崩（cr-328 可选链断根——五源合成不再被单个脏 manifest 拖崩）', async () => {
+describe('pluginApi · 包面直连（cr-1681：插件库 已安装 / 待审 / 健康对账）', () => {
+  it('getInstalled：安装记录原形直传 + 非隔离 / 高危 UI 透传 + warnings', async () => {
+    const { rpc } = rec({
+      'plugin/installed': {
+        installed: [{
+          manifest: { name: 'p1', version: '1.0.0', description: 'd', ui: { isolated: false, slots: ['perspective', 'made-up'] } },
+          dir: 'p1', owner: 'host', permissions: ['fs', 'network'], hash: 'h1', installedAt: '2026-12-09T01:02:03Z',
+        }],
+        warnings: ['w1'],
+      },
+    });
+    const r = await api.getInstalled(rpc);
+    expect(r.installed[0]).toMatchObject({
+      manifest: { name: 'p1', version: '1.0.0' }, permissions: ['fs', 'network'], hash: 'h1',
+      uiNonIsolated: true, uiHighRiskSlots: ['perspective'],
+    });
+    expect(r.warnings).toEqual(['w1']);
+    // 无 UI 声明 → 键缺省（不写 false / 空数组占位）
+    const plain = await api.getInstalled(rec({ 'plugin/installed': { installed: [{ manifest: { name: 'p2', version: '1' }, permissions: [] }] } }).rpc);
+    expect('uiNonIsolated' in plain.installed[0]).toBe(false);
+    expect('uiHighRiskSlots' in plain.installed[0]).toBe(false);
+  });
+
+  it('getStaging：暂存记录原形直传（来源锚定 / 申请权限 / 供给面）；缺字段兜底空数组', async () => {
+    const { rpc } = rec({
+      'plugin/staging-list': {
+        staging: [{
+          id: 'st-1', manifest: { name: 'p1', version: '1.0.0', description: 'd', provides: { tools: ['t1'] } },
+          hash: 'h1', owner: 'aiji', createdAt: '2026-12-09T00:00:00Z', requiredGrants: ['network'],
+          source: { kind: 'tarball', spec: 'npm:p1@1.0.0' },
+        }],
+      },
+    });
+    const r = await api.getStaging(rpc);
+    expect(r.staging[0]).toMatchObject({
+      id: 'st-1', requiredGrants: ['network'], manifest: { provides: { tools: ['t1'] } }, source: { spec: 'npm:p1@1.0.0' },
+    });
+    expect(await api.getStaging(rec({ 'plugin/staging-list': {} }).rpc)).toEqual({ staging: [] });
+  });
+
+  it('getHealth：健康对账透传；缺面容忍为空（包卡不出健康徽章，不阻断）', async () => {
+    const { rpc, calls } = rec({
+      'plugin/healthz': { entries: [{ name: 'p1', registered: true, loadDisabled: true, issues: ['装载熔断（连续失败停用）'] }], warnings: [] },
+    });
+    const r = await api.getHealth(rpc);
+    expect(r.entries[0]).toMatchObject({ name: 'p1', loadDisabled: true });
+    expect(await api.getHealth(rec({}).rpc)).toEqual({ entries: [], warnings: [] });
+    expect(calls.map((c) => c.method)).toEqual(['plugin/healthz']);
+  });
+});
+
+describe('pluginApi · getCatalog 高危/非隔离透传（highRiskOf 回归锁）', () => {  it('manifest.ui.slots 含未收录 id 不崩（cr-328 可选链断根——五源合成不再被单个脏 manifest 拖崩）', async () => {
     const { rpc } = rec({
       'plugin/loaded': {
         loaded: [{ name: 'dirty', manifest: { name: 'dirty', ui: { isolated: false, slots: ['perspective', 'made-up-slot'] } } }],
@@ -156,5 +206,59 @@ describe('pluginApi · getCatalog 高危/非隔离透传（highRiskOf 回归锁�
     const p = cat.plugins.find((x) => x.name === 'dirty')!;
     expect(p.uiNonIsolated).toBe(true);
     expect(p.uiHighRiskSlots).toEqual(['perspective']); // 收录高危项保留，未收录 id 静默过滤
+  });
+});
+
+describe('pluginApi · 基座装配面（cr-1682：行目录 / 用户层 / 界面行 / Agent 装配）', () => {
+  it('getBaseCatalog / getWebuiRows / listAgents：直传 + 缺字段兜底', async () => {
+    const { rpc } = rec({
+      'base/catalog': { rows: [{ id: 'browser', tree: 'shell', zone: 'capability', requires: ['tools'], path: 'packages/ac-web-tools' }], warnings: ['w'] },
+      'webui/rows': { rows: [{ id: 'todo', pkg: 'packages/ac-client-ui-todo', factory: true, disabled: false, installed: false }] },
+      'agents/list': { agents: [{ id: 'a1', name: '甲' }] },
+    });
+    expect((await api.getBaseCatalog(rpc)).rows[0]).toMatchObject({ id: 'browser', zone: 'capability', requires: ['tools'] });
+    expect((await api.getWebuiRows(rpc)).rows[0]).toMatchObject({ id: 'todo', factory: true });
+    expect((await api.listAgents(rpc)).agents).toEqual([{ id: 'a1', name: '甲' }]);
+    expect(await api.getBaseCatalog(rec({ 'base/catalog': {} }).rpc)).toEqual({ rows: [], warnings: [] });
+  });
+
+  it('getLayer / setLayer：proc 参数 + 层全文直传 + 回包兜底', async () => {
+    const { rpc, calls } = rec({
+      'base/layer-get': { entries: [{ id: 'browser', disabled: true, except: ['dev-1'] }], file: 'profile/shell.patch.yml', warnings: [] },
+      'base/layer-set': { entries: [{ id: 'browser', disabled: true }], file: 'profile/shell.patch.yml' },
+    });
+    const got = await api.getLayer(rpc, 'shell');
+    expect(got.entries[0]).toEqual({ id: 'browser', disabled: true, except: ['dev-1'] });
+    expect(calls[0]!.params).toEqual({ proc: 'shell' });
+    const set = await api.setLayer(rpc, 'webui', [{ id: 'todo', disabled: true }]);
+    expect(calls[1]!.params).toEqual({ proc: 'webui', entries: [{ id: 'todo', disabled: true }] });
+    expect(set.warnings).toEqual([]); // 回包缺 warnings 兜底
+    expect(await api.getLayer(rec({ 'base/layer-get': {} }).rpc, 'host')).toEqual({ entries: [], file: '', warnings: [] });
+  });
+
+  it('getAgentAssembly：tools.include = 菜单行 id；settings.configs = 差异层；工具目录归一', async () => {
+    const { rpc, calls } = rec({
+      'agents/assembly': {
+        assembly: {
+          tools: { include: ['tools', 'fs-tools', 'browser'], enabled: ['read'], catalog: [{ name: 'read', owner: 'ac-fs-tools' }, { name: 'glob' }] },
+          settings: { configs: { browser: { level: 'observe' } } },
+        },
+      },
+      'agents/assembly/update': {},
+    });
+    const a = await api.getAgentAssembly(rpc, 'dev-1');
+    expect(calls[0]!.params).toEqual({ agentId: 'dev-1' });
+    expect(a.rows).toEqual(['tools', 'fs-tools', 'browser']);
+    expect(a.settings).toEqual({ browser: { level: 'observe' } });
+    expect(a.tools).toEqual([{ name: 'read', owner: 'ac-fs-tools' }, { name: 'glob' }]);
+    // 写口透传 patch 形状后回读
+    const w = await api.setAgentAssembly(rpc, 'dev-1', { rows: { include: ['tools'] }, settings: { browser: null } });
+    expect(calls[1]!.params).toEqual({ agentId: 'dev-1', patch: { rows: { include: ['tools'] }, settings: { browser: null } } });
+    expect(w.rows).toEqual(['tools', 'fs-tools', 'browser']); // mock 回包同形
+  });
+
+  it('getGlobalSettings：config.get → settings 对象；非对象兜底空', async () => {
+    expect(await api.getGlobalSettings(rec({ 'config/get': { config: { settings: { browser: { level: 'full' } } } } }).rpc)).toEqual({ browser: { level: 'full' } });
+    expect(await api.getGlobalSettings(rec({ 'config/get': { config: { settings: 'x' } } }).rpc)).toEqual({});
   });
 });

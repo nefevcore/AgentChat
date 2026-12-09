@@ -10,6 +10,17 @@
 // settings/types.ts（弱依赖——契约词汇型面，运行时零依赖）。
 // 留守 settings 的域外函数：get/setEventPolicy（全局治理配置——
 // M29 开工裁决定留守）、get/setGlobalSetting（全局默认层 = config 域）。
+//
+// cr-1681：插件库视图收窄为 发现 / 已安装 / 待审——行偏好（rows/*）、反依赖
+// 图、事件链（events/*）、市场（market/*）、会话装载各面在此无视图消费方，
+// 但契约保留（契约锁见 tests/plugin-registry-data.test.ts）：基座装配视图
+// 回归时直连，勿当死代码清除。
+// cr-1682：基座装配视图落地——新增 ⑪ 基座装配面（base/catalog 行目录 +
+// base/layer-get|set 用户层 + webui/rows 界面行 + agents 名册 / 装配视图）。
+// getCatalog / getLibrary / getPluginCatalog 的宿主 RPC（plugin/loaded ·
+// plugin/extension-catalog · plugin/dev-scan）已不在宿主注册面——调用即
+// 抛；其消费视图（ExtToolsPane 插件视图）随 cr-1682 退役，函数与契约锁
+// 暂留（会话装载面 registerSessionPlugin 等仍由壳侧行使用）。
 // ============================================================
 import type {
   PluginCatalog,
@@ -176,6 +187,103 @@ export async function getLibrary(rpc: Rpc): Promise<PluginLibrary> {
     dev: (devR.dev ?? []) as PluginLibrary['dev'],
     ...(devR.root ? { root: devR.root } : {}),
   };
+}
+
+// ── ③a' 包面直连（cr-1681：插件库「已安装 / 待审」页签数据源）——安装记录与
+//    暂存记录走 plugin/installed · plugin/staging-list 原形直传（哈希 / 来源
+//    锚定 / 权限 / 供给面齐全——包卡与详情抽屉同源）；健康徽章走
+//    plugin/healthz（熔断 / 登记断裂 / 物化缺席对账） ──
+
+/** 包来源锚定（市场安装 = PluginSource 原形；本地免审定型可缺省） */
+export interface PkgSource {
+  kind: 'github' | 'local' | 'tarball';
+  repo?: string;
+  ref?: string;
+  commit?: string;
+  /** 原始定位串（npm:<name>@<ver> / github:<owner/repo>#<ref>） */
+  spec?: string;
+}
+
+/** 供给面声明（manifest.provides 原形——包卡「工具 N / 事件 N / 界面」摘要源） */
+export interface PkgProvides {
+  tools?: string[];
+  llmProviders?: string[];
+  events?: Array<string | { name: string }>;
+  ui?: boolean;
+  agents?: string[];
+}
+
+/** 安装记录（plugin/installed.installed——ac-plugin-core InstalledPluginRecord 原形） */
+export interface InstalledPkg {
+  manifest: {
+    name: string;
+    version: string;
+    description?: string;
+    provides?: PkgProvides;
+    ui?: { isolated?: boolean; slots?: string[] };
+  };
+  /** 相对插件库根的目录名（= manifest.name） */
+  dir: string;
+  owner: string;
+  /** 已授予的权限 */
+  permissions: string[];
+  hash: string;
+  installedAt: string;
+  source?: PkgSource;
+  /** 非隔离 UI（manifest.ui.isolated === false——可读会话流 / 以用户身份调 RPC） */
+  uiNonIsolated?: boolean;
+  /** 高危 UI 席位（M27 D13 ⚠ 名单：整面板替换） */
+  uiHighRiskSlots?: string[];
+}
+
+/** 暂存记录（plugin/staging-list——StagingRecord 超集：后端另带描述 / 供给面 / 来源锚定） */
+export type StagingPkg = StagingRecord & {
+  manifest: { description?: string; provides?: PkgProvides };
+  source?: PkgSource;
+};
+
+/** 安装态健康项（plugin/healthz——registry.json × plugins/ 物化 × installed.yml 三方对账） */
+export interface PkgHealth {
+  name: string;
+  version: string;
+  /** registry.json 记录在场 */
+  registered: boolean;
+  /** plugins/<name>/ 物化在场 */
+  materialized: boolean;
+  /** installed.yml 登记在场 */
+  documented: boolean;
+  /** 备份口径恢复钩子命中（物化缺席） */
+  needsReinstall: boolean;
+  /** 熔断（load-health 连败停用） */
+  loadDisabled: boolean;
+  /** 异常态汇总（空 = 健康） */
+  issues: string[];
+}
+
+export async function getInstalled(rpc: Rpc): Promise<{ installed: InstalledPkg[]; warnings: string[] }> {
+  const r = await rpc.call<{ installed?: InstalledPkg[]; warnings?: string[] }>('plugin/installed');
+  const slotsOf = (p: InstalledPkg): string[] => highRiskOf(p.manifest.ui?.slots);
+  return {
+    installed: (r.installed ?? []).map((p) => ({
+      ...p,
+      ...(p.manifest.ui?.isolated === false ? { uiNonIsolated: true } : {}),
+      ...(slotsOf(p).length > 0 ? { uiHighRiskSlots: slotsOf(p) } : {}),
+    })),
+    warnings: r.warnings ?? [],
+  };
+}
+
+export async function getStaging(rpc: Rpc): Promise<{ staging: StagingPkg[] }> {
+  const r = await rpc.call<{ staging?: StagingPkg[] }>('plugin/staging-list');
+  return { staging: r.staging ?? [] };
+}
+
+/** 健康对账缺面容忍（旧后端无此面 → 空清单：包卡不出健康徽章，不阻断） */
+export async function getHealth(rpc: Rpc): Promise<{ entries: PkgHealth[]; warnings: string[] }> {
+  const r = await rpc
+    .call<{ entries?: PkgHealth[]; warnings?: string[] }>('plugin/healthz')
+    .catch(() => ({}) as { entries?: PkgHealth[]; warnings?: string[] });
+  return { entries: r.entries ?? [], warnings: r.warnings ?? [] };
 }
 
 // ── ③b 目录信息架构（M24 P3/P4：plugin/catalog 两分组 + 待审并入） ──
@@ -427,3 +535,149 @@ export async function getEventDescriptions(
     chains: r.chains ?? {},
   };
 }
+
+// ── ⑪ 基座装配面（cr-1682：设置 → 插件与装配 的四基座视图——行目录 /
+//    用户层 / 界面行 / Agent 装配。宿主侧注册面：ac-host-rows plugin-registry
+//    行的 base/* + apps/ui webui-v3 行的 webui/rows + agent-admin 行的
+//    agents/assembly|update） ──
+
+/** 基座种类（host = 宿主进程 / shell = Agent 壳 / webui = 界面） */
+export type BaseProc = 'host' | 'shell' | 'webui';
+
+/** 行目录条目（base/catalog——出厂行 ∪ 第三方行；zone/requires/path 透传） */
+export interface BaseRow {
+  id: string;
+  tree: 'host' | 'shell';
+  /** 分区（仅壳行）：skeleton = 骨架恒装 / capability = 能力可装备 */
+  zone?: 'skeleton' | 'capability';
+  /** 包路径（去 link: 的仓库相对路径） */
+  path?: string;
+  requires?: string[];
+  description?: string;
+  /** 行内 config 键面自述（缺席 = 行未自述——配置面按键名推断） */
+  configKeys?: string[];
+  /** 第三方行 = 来源插件包名 */
+  plugin?: string;
+}
+
+export async function getBaseCatalog(rpc: Rpc): Promise<{ rows: BaseRow[]; warnings: string[] }> {
+  const r = await rpc.call<{ rows?: BaseRow[]; warnings?: string[] }>('base/catalog');
+  return { rows: Array.isArray(r.rows) ? r.rows : [], warnings: Array.isArray(r.warnings) ? r.warnings : [] };
+}
+
+/** 用户层条目（<proc>.patch.yml——停用 / 豁免 / 行内 config 三词形） */
+export interface LayerEntry {
+  id: string;
+  disabled?: boolean;
+  /** 停用豁免的 Agent id（仅 shell 层有意义——宿主 / 界面无 Agent 维度） */
+  except?: string[];
+  config?: Record<string, unknown>;
+  /** 实现替换（读面透出；本视图不开编辑——写回时原样保留） */
+  replace?: string;
+}
+
+export interface LayerView {
+  entries: LayerEntry[];
+  file: string;
+  warnings: string[];
+}
+
+export async function getLayer(rpc: Rpc, proc: BaseProc): Promise<LayerView> {
+  const r = await rpc.call<{ entries?: LayerEntry[]; file?: string; warnings?: string[] }>('base/layer-get', { proc });
+  return {
+    entries: Array.isArray(r.entries) ? r.entries : [],
+    file: typeof r.file === 'string' ? r.file : '',
+    warnings: Array.isArray(r.warnings) ? r.warnings : [],
+  };
+}
+
+/** 写用户层（整写——entries 即层全文；恒冷生效：宿主 / 界面 = 重启宿主，壳 = 重启受影响 Agent 壳） */
+export async function setLayer(rpc: Rpc, proc: BaseProc, entries: LayerEntry[]): Promise<LayerView> {
+  const r = await rpc.call<{ entries?: LayerEntry[]; file?: string; warnings?: string[] }>('base/layer-set', { proc, entries });
+  return {
+    entries: Array.isArray(r.entries) ? r.entries : [],
+    file: typeof r.file === 'string' ? r.file : '',
+    warnings: Array.isArray(r.warnings) ? r.warnings : [],
+  };
+}
+
+/** 界面行（webui/rows——基座点名 ∪ installed 登记 + 停用态） */
+export interface WebuiRow {
+  id: string;
+  pkg: string;
+  /** 出厂行（基座点名） */
+  factory: boolean;
+  /** 被用户层 / installed 登记 disabled——不进 wire */
+  disabled: boolean;
+  /** installed.yml 登记的第三方 web 行 */
+  installed: boolean;
+}
+
+export async function getWebuiRows(rpc: Rpc): Promise<{ rows: WebuiRow[]; warnings: string[] }> {
+  const r = await rpc.call<{ rows?: WebuiRow[]; warnings?: string[] }>('webui/rows');
+  return { rows: Array.isArray(r.rows) ? r.rows : [], warnings: Array.isArray(r.warnings) ? r.warnings : [] };
+}
+
+/** Agent 名册条目（agents/list——基座左树 Agent 子节点） */
+export interface AgentBriefInfo {
+  id: string;
+  name?: string;
+  virtual?: boolean;
+  hasAvatar?: boolean;
+  avatarVersion?: string;
+}
+
+export async function listAgents(rpc: Rpc): Promise<{ agents: AgentBriefInfo[] }> {
+  const r = await rpc.call<{ agents?: AgentBriefInfo[] }>('agents/list');
+  return { agents: Array.isArray(r.agents) ? r.agents : [] };
+}
+
+/** Agent 装配视图（agents/assembly——tools.include 即菜单行 id 清单；settings = 行内 config 差异层） */
+export interface AgentAssembly {
+  agentId: string;
+  /** 装备的行 id（含骨架行——由后端投影：骨架 ∪ 菜单片段） */
+  rows: string[];
+  /** 本 Agent 的行内 config（单元名 → 对象；只存差异项） */
+  settings: Record<string, unknown>;
+  /** 生效工具名（活壳注册面——不可知时为空） */
+  enabledTools: string[];
+  /** 工具目录（名称 → 注册方行 owner） */
+  tools: Array<{ name: string; owner?: string }>;
+}
+
+export async function getAgentAssembly(rpc: Rpc, agentId: string): Promise<AgentAssembly> {
+  const r = await rpc.call<{ assembly?: Record<string, unknown> }>('agents/assembly', { agentId });
+  const a = (r.assembly ?? {}) as {
+    tools?: { include?: unknown; enabled?: unknown; catalog?: unknown };
+    settings?: { configs?: unknown };
+  };
+  const strArray = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return {
+    agentId,
+    rows: strArray(a.tools?.include),
+    settings: a.settings?.configs && typeof a.settings.configs === 'object' && !Array.isArray(a.settings.configs)
+      ? { ...(a.settings.configs as Record<string, unknown>) }
+      : {},
+    enabledTools: strArray(a.tools?.enabled),
+    tools: (Array.isArray(a.tools?.catalog) ? a.tools!.catalog as Array<Record<string, unknown>> : [])
+      .map((t) => ({ name: String(t.name ?? ''), ...(typeof t.owner === 'string' && t.owner ? { owner: t.owner } : {}) })),
+  };
+}
+
+/** 写 Agent 装配（agents/assembly/update——rows 全量意图 + settings 单元补丁；null = 删单元） */
+export async function setAgentAssembly(
+  rpc: Rpc,
+  agentId: string,
+  patch: { rows?: { include?: string[]; exclude?: string[] }; settings?: Record<string, Record<string, unknown> | null> },
+): Promise<AgentAssembly> {
+  await rpc.call('agents/assembly/update', { agentId, patch });
+  return getAgentAssembly(rpc, agentId);
+}
+
+/** 全局默认层（config/get → settings；行内 config 的「全局默认」归因源——沿用 config 域通道） */
+export async function getGlobalSettings(rpc: Rpc): Promise<Record<string, unknown>> {
+  const r = await rpc.call<{ config?: Record<string, unknown> }>('config/get');
+  const s = r.config?.settings;
+  return s && typeof s === 'object' && !Array.isArray(s) ? { ...(s as Record<string, unknown>) } : {};
+}
+

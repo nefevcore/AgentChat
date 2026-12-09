@@ -1,21 +1,18 @@
 <script setup lang="ts">
 // ============================================================
-// AgentPane.vue —— Agent 配置（tabs：基本信息 / 模型 / 定时任务 / 插件配置）
-// 「插件配置」（原「装配」，2026-09-03 与插件库页签统一命名）：扩展行为/差异层
-// + 工具意图——与插件库「插件配置」同词汇（软停用 per-Agent 覆盖）；
-// 沙箱白名单（settings.security.allowedPaths）的配置入口也在此
-// （security 扩展卡片——原「安全」页签已收口并入）。
+// AgentPane.vue —— Agent 配置（tabs：基本信息 / 模型 / 定时任务）
+// 「插件配置」页签 cr-1682 退役：Agent 装配（行装备 / 行内 config 差异）改经
+// 设置 → 插件与装配 的 Agent 基座视图（左树 Agent 子节点）——原型二口径。
 // 展示读 effective（后端解析），编辑写 raw（差异）
 // ============================================================
 import { ref, computed, watch } from 'vue';
-import type { FieldMeta, AssemblyData, AssemblyPatch } from 'ac-client-ui-settings/client/api';
+import type { FieldMeta } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
-import { assemblyOf, type AgentBrief } from './useAgentSettings.ts';
+import type { AgentBrief } from './useAgentSettings.ts';
 import { toFields, filterFields } from 'ac-client-ui-settings/client/api';
 import { Button, Checkbox, FieldRow, Icon, IconAction, Input, Select, StatusDot, Tabs, Textarea } from '@agentchat/webui-kit';
 import { SettingField } from 'ac-client-ui-settings/client/api';
 import { TimerPane } from 'ac-client-ui-timer/client/api';
-import { ExtToolsPane } from 'ac-client-ui-plugin-registry/client/api';
 // 数据面直连（M29 P1-3b：dataFaces 再导出层随迁除役——本包函数 + rpc seam）；
 // 模型发现/池模型归一化经 ui-llm-pool（2026-09-11 语义归位：池域词汇，
 // Agent 面消费 = domain→domain 契约词汇边，白名单显式裁决）
@@ -33,8 +30,6 @@ const props = defineProps<{
   sysContent: string; sysEnabled: boolean;
   agentContent: string; agentEnabled: boolean;
   timers: TimerEntry[];
-  assembly: AssemblyData | null;
-  assemblyError?: string;
   llmSchemas: Record<string, any[]>;
   pools: { llmProviders: Record<string, any>; searchProviders: Record<string, any> };
   saving?: boolean;
@@ -58,12 +53,11 @@ const emit = defineEmits<{
 
 const tab = ref<string>('info');
 
-/** Tabs 数据面：内置 4 页签 + 插件页签（settings-tab:agent 排序已由扩展侧管） */
+/** Tabs 数据面：内置 3 页签 + 插件页签（settings-tab:agent 排序已由扩展侧管） */
 const tabItems = computed(() => [
   { id: 'info', label: '基本信息' },
   { id: 'llm', label: '模型' },
   { id: 'timer', label: '定时任务' },
-  { id: 'ext', label: '插件配置' },
   ...sortedAgentSettingsTabs.value.map((t) => ({ id: t.id, label: t.label })),
 ]);
 const llmModelsError = ref('');
@@ -104,21 +98,6 @@ const agentIndex = computed(() => props.agents.findIndex(a => a.id === props.age
 const prevAgent = computed(() => (agentIndex.value > 0 ? props.agents[agentIndex.value - 1] : null));
 const nextAgent = computed(() => (agentIndex.value >= 0 && agentIndex.value < props.agents.length - 1 ? props.agents[agentIndex.value + 1] : null));
 
-// ── 装配声明（M22 P2 + M24 X1）：tools/settings（具名设置对象）两字段 patch
-//（解析并源 assemblyOf——useAgentSettings 同款，与 dirty 基线/保存同形状。
-// AssemblyPatch 协议键 ◐b cr-691 改 rows——本地 raw 仍主线 AgentConfig.tools） ──
-const decl = computed(() => assemblyOf(props.raw));
-/** settings per-name 浅合并 / null 删除（服务端语义——M22 D5） */
-function patchDecl(patch: AssemblyPatch): void {
-  emit('update:raw', {
-    ...props.raw,
-    tools: {
-      include: patch.rows?.include ?? decl.value.tools.include,
-      exclude: patch.rows?.exclude ?? decl.value.tools.exclude,
-    },
-    settings: { ...decl.value.settings, ...(patch.settings ?? {}) },
-  });
-}
 // ── 模型配置（effective 展示 / raw 编辑） ──
 const llmEffective = computed<Record<string, any>>(() => {
   const raw = props.effective.llm;
@@ -581,17 +560,6 @@ async function removeAvatar() {
     <div v-else-if="tab === 'timer'">
       <TimerPane :entries="timers" :saving="saving" @update:entries="emit('update:timers', $event)" @save="emit('saveTimers')" />
     </div>
-
-        <!-- ====== 插件配置（扩展行 + 工具意图；M22 P2；原「装配」页签改名） ====== -->
-      <div v-else-if="tab === 'ext'" class="ext-pane">
-        <div v-if="assemblyError && !assembly" class="ext-legacy-banner error">{{ assemblyError }}</div>
-        <ExtToolsPane
-          :decl="decl"
-          :on-decl="patchDecl"
-          :tools="assembly ? { catalog: assembly.tools.catalog, enabled: assembly.tools.enabled, include: assembly.tools.include, exclude: assembly.tools.exclude } : { catalog: [], enabled: [], include: [], exclude: [] }"
-          :agent-id="agentId"
-        />
-      </div>
 
       <!-- ====== 插件 Agent 设置页签（settings-tab:agent slot） ====== -->
       <div v-else-if="pluginTab" class="agent-plugin-tab">

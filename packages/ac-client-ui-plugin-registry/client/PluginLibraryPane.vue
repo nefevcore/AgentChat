@@ -1,410 +1,182 @@
 <script setup lang="ts">
 // ============================================================
-// PluginLibraryPane.vue —— 插件库（三页签信息架构：启停两层分家）
-//   「插件目录」—— 行偏好层专页（强制停用）：
-//     宿主装配行清单（rows/list 全集 × 偏好合成）+ 每行行尾开关
-//     （写 host-rows.json 行偏好：恒冷生效，重启宿主后装载）
-//     + 批量还原（出厂装配）+ 急救（目录 RPC 阵亡时行偏好通道
-//     独立存活——rows/* 与目录面分属两行）
-//   「插件配置」—— 原「目录」：左导航（插件 / 工具 / 事件 三视图）+
-//     右面板（独立滚动——2026-08-30 起滚动收口在右侧清单区）：
-//     - 插件视图：内置组卡片（点击弹配置弹窗）+ 右侧软停用开关
-//       （settings.<configNs>.enabled 行为门控——跳过该插件行为、行仍
-//       装载、Agent 差异层可覆盖；与「插件目录」的强制停用分层不混淆）
-//       + 本地组 + 待审
-//     - 工具视图：requiredTags 徽章 + 参数表格化详情弹窗（非双 JSON 块）
-//     - 事件视图：树状结构（run/host 两根 → 事件 → 监听器叶节点）
-//   「插件市场」（M24 P5）：npm/github 搜索 + 暂存人审安装流（第三方
-//   供应链维持人审，与 Agent 自开发免审流分立）
+// PluginLibraryPane.vue —— 插件库（cr-1681 按原型二「基座装配 · 插件市场」
+// 节点重写：发现 / 已安装 / 待审三页签）
+//   「发现」—— 市场（npm / github）入口：当前留空面板，接入后续补充
+//     （数据面 marketSearch / marketStage 契约在 pluginApi，接入时直连）
+//   「已安装」—— 安装记录包卡（版本 / 来源锚定 / 权限 / 供给面 / 健康对账
+//     徽章）+ 详情抽屉 + 卸载；健康异常（熔断 / 登记断裂 / 物化缺席）行内呈现
+//   「待审」—— 暂存记录（申请者 / 申请权限 / 内容哈希）→ 审查文件与授予
+//     （StagingReviewModal 人审）/ 拒绝
+// 退场（裁决：待基座装配视图回归后再接入）：原「插件目录」（宿主行强制停用 /
+//   急救还原）与「插件配置」（内置行软停用 / 工具 / 事件视图）两页签——
+//   数据面契约仍住 pluginApi（rows/* · dep-graph · events/*）
 // ============================================================
-import { ref, computed, watch } from 'vue';
-import type {
-  PluginInfo, PluginPermissionsView, StagingRecord,
-  ExtensionEntry, AgentToolInfo, DevPluginInfo,
-  EventChainEntry, EventDescriptionEntry, AssemblyRowInfo,
-} from 'ac-client-ui-settings/client/api';
-// 插件域数据面（M29 P1-3a 归域——rpc 必传）；治理面（get/setEventPolicy）
-// 与全局默认层（get/setGlobalSetting）留守 settings api（domain→base 合法）
+import { computed, ref } from 'vue';
+import type { PluginPermissionsView } from 'ac-client-ui-settings/client/api';
 import * as api from './pluginApi.ts';
-import type { CatalogBuiltinRow, CatalogLocalRow, CatalogPendingRow, MarketResult } from './pluginApi.ts';
-import { getEventPolicy, setEventPolicy, getGlobalSettings, setGlobalSetting } from 'ac-client-ui-settings/client/api';
-import { useClientContext } from 'ac-client-runtime';
-import { Button, Checkbox, Icon, Modal, SearchInput, Tabs, toastOk, toastError } from '@agentchat/webui-kit';
-import StagingReviewModal from './StagingReviewModal.vue';
+import type { InstalledPkg, PkgHealth, PkgProvides, PkgSource, StagingPkg } from './pluginApi.ts';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
-import ExtensionSettingsModal from './ExtensionSettingsModal.vue';
+import { useClientContext } from 'ac-client-runtime';
+import { Button, Icon, SearchInput, Sheet, Tabs, toastOk } from '@agentchat/webui-kit';
+import StagingReviewModal from './StagingReviewModal.vue';
 
 const props = defineProps<{
-  /** 目录信息架构（M24 P3：plugin/catalog 两分组 + 待审并入） */
-  catalogBuiltin: CatalogBuiltinRow[];
-  catalogLocal: CatalogLocalRow[];
-  catalogPending: CatalogPendingRow[];
-  catalogNote?: string;
-  /** 目录装载失败（RPC 面不可用——行停用级联下线 ac-web-api 等）；
-   *  非空时清单区呈现错误横幅 + 手工急救指引（而非误导性"空清单"） */
-  catalogError?: string;
-  /** 数据根（plugin/dev-scan 透出；dev 路径提示用） */
-  root?: string;
-  session: PluginInfo[];
+  /** 安装记录（plugin/installed——已安装页签清单） */
+  installed: InstalledPkg[];
+  /** 暂存记录（plugin/staging-list——待审页签清单） */
+  staging: StagingPkg[];
+  /** 安装态健康对账（plugin/healthz——徽章与登记残留行数据源；空 = 面不可用） */
+  health: PkgHealth[];
+  /** 行集对账告警（plugin/installed.warnings ∪ healthz.warnings） */
+  warnings: string[];
+  /** 权限词汇表（人审授予勾选源） */
   permissions: PluginPermissionsView | null;
-  /** cordis 装配行清单（plugin/rows；行偏好开关锚点 entryId） */
-  rows: AssemblyRowInfo[];
-  /** 扩展目录（plugin/extension-catalog；配置弹窗数据源） */
-  extensions: ExtensionEntry[];
-  /** 工具目录（tools/list 只读；工具视图详情弹窗） */
-  tools: AgentToolInfo[];
-  /** 事件执行链（events/listeners；事件视图底座——listeners 附注册自述） */
-  eventChains?: EventChainEntry[];
-  /** 事件描述声明 × 执行链交叉（M25 P2：events/descriptions） */
-  eventDescriptions?: EventDescriptionEntry[];
-  eventChainsByEvent?: Record<string, EventChainEntry['listeners']>;
-  /** 治理停用集（M25 P2：events/policy-list） */
-  eventPolicy?: { disabled: string[]; live: string[] };
-  /** 安全模式（plugin/loaded.safeMode；顶部横幅） */
-  safeMode?: boolean;
+  /** 包面装载失败（非空 = 错误横幅——不呈现为误导性的「空库」） */
+  loadError?: string;
 }>();
 const emit = defineEmits<{ (e: 'refresh'): void }>();
 
 // rpc 契约面（M29 P1-3a：pluginApi rpc 必传——宿主 'rpc' 服务早退守卫）
 const rpc = useClientContext()?.rpc ?? null;
 
-const tab = ref<'directory' | 'config' | 'market'>('config');
-const view = ref<'plugins' | 'tools' | 'events'>('plugins');
+const tab = ref<'discover' | 'installed' | 'pending'>('installed');
+const query = ref('');
 const busyName = ref('');
 const error = ref('');
 const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
-const reviewRecord = ref<StagingRecord | null>(null);
+const reviewRecord = ref<StagingPkg | null>(null);
 
-/** 成功类瞬时反馈统一走全局 toast（同文案去重刷新，不占面板内联位） */
-function flash(msg: string) {
-  toastOk(msg);
-}
+/** kit Tabs 页签表：发现 / 已安装 / 待审（计数并入页签文本） */
+const tabs = computed<Array<{ id: string; label: string }>>(() => [
+  { id: 'discover', label: '发现' },
+  { id: 'installed', label: '已安装 ' + props.installed.length },
+  { id: 'pending', label: '待审 ' + props.staging.length },
+]);
 
-// ── 行集偏好层 host-rows.json（「插件目录」页签：强制停用开关；锚点 = 行 id） ──
-const rowPrefs = ref<api.RowPrefEntry[]>([]);
-const prefFile = ref('');
-const prefWarnings = ref<string[]>([]);
-async function loadPatches(): Promise<void> {
-  if (!rpc) return;
-  try {
-    const r = await api.getRowPrefs(rpc!);
-    rowPrefs.value = r.rows;
-    prefFile.value = r.file;
-    prefWarnings.value = r.warnings;
-  } catch {
-    /* fail-soft：无 rows 面 → 停用开关按缺省（全部启用）呈现 */
-  }
-}
-/** 行（包名 → yml 裸 id）解析：plugin/rows（已装载行）∪ plugin/catalog
- *  内置条目（含未装配/强制停用行——停用后 registry 无此行，目录页开关
- *  须继续可用，否则只能滚回顶部还原区，反直觉） */
-const entryIdOf = computed(() => {
-  const byName = new Map<string, string>();
-  for (const b of props.catalogBuiltin) {
-    if (b.entryId && !byName.has(b.name)) byName.set(b.name, b.entryId);
-  }
-  for (const r of props.rows) {
-    if (r.entryId && !byName.has(r.name)) byName.set(r.name, r.entryId);
-  }
-  return (pkgName: string): string | undefined => byName.get(pkgName);
-});
-/** 按行 id 查强制停用态（「插件目录」行开关锚点） */
-function patchDisabledById(id: string | undefined): boolean {
-  if (!id) return false;
-  return rowPrefs.value.find((p) => p.id === id)?.disabled === true;
-}
-/** 按包名查强制停用态（「插件配置」卡片置灰/徽章用） */
-function patchDisabled(pkgName: string): boolean {
-  const id = entryIdOf.value(pkgName);
-  const key = id ?? pkgName;
-  const entry = rowPrefs.value.find((p) => p.id === key || p.id === pkgName);
-  return entry?.disabled === true;
-}
-/** 反依赖图（M25 P3：停用承重行级联警告；目录页承重徽章 + 停用确认共用） */
-const depGraph = ref<Awaited<ReturnType<typeof api.getDepGraph>>['rows']>([]);
-async function loadDepGraph(): Promise<void> {
-  if (!rpc) return;
-  try {
-    depGraph.value = (await api.getDepGraph(rpc!)).rows;
-  } catch {
-    depGraph.value = []; // fail-soft：无此面 → 无级联提示（不阻断开关）
-  }
-}
-const PROTECTED_ROW_PKGS = new Set(['ac-security', 'ac-plugin-gates']);
-/** 软停用全局默认层现值（config.json → settings；「插件配置」卡片开关数据源）。
- *  声明先于 watch（immediate 回调经 loadGlobalSettings 触达，避免 TDZ） */
-const globalSettings = ref<Record<string, unknown>>({});
-
-/** 「插件目录」行模型：catalog（含未装配/强制停用行）∪ plugin/rows（已装载）
- *  ∪ patch 兜底（条目 id 未命中前两者——目录 RPC 阵亡/陈旧条目的急救形态） */
-interface DirectoryRow {
-  /** entryId ?? 包名（渲染 key / busy 锚点） */
-  key: string;
-  /** yml 裸行 id（强制停用开关锚点；undefined = 不在装配树，无开关） */
-  entryId?: string;
-  /** 装配行包名（兜底行 = 条目 id） */
-  pkgName: string;
-  label?: string;
-  version?: string;
-  description?: string;
-  /** 在当前装配清单（出厂装配 × 行偏好） */
-  assembled: boolean;
-  /** patch 兜底行（目录/装配清单未覆盖——急救形态） */
-  fallback: boolean;
-  /** 反依赖闭包（承重徽章 + 停用确认） */
-  dependents: string[];
-}
-const directoryRows = computed<DirectoryRow[]>(() => {
-  const byKey = new Map<string, DirectoryRow>();
-  const labelOf = (pkg: string) => props.extensions.find((e) => e.row === pkg)?.label;
-  for (const b of props.catalogBuiltin) {
-    const id = entryIdOf.value(b.name);
-    const key = id ?? b.name;
-    byKey.set(key, { key, entryId: id, pkgName: b.name, label: labelOf(b.name), version: b.version, description: b.description, assembled: b.assembled, fallback: false, dependents: [] });
-  }
-  for (const r of props.rows) {
-    // 动态行不经 patch 管道（ctx.plugin 直挂不建 Entry——E4 两层化），不进目录页
-    if (r.origin === 'dynamic') continue;
-    const key = r.entryId ?? r.name;
-    if (byKey.has(key)) continue;
-    byKey.set(key, { key, entryId: r.entryId, pkgName: r.name, version: r.version, description: r.description, assembled: true, fallback: false, dependents: [] });
-  }
-  for (const p of rowPrefs.value) {
-    if (byKey.has(p.id)) continue;
-    byKey.set(p.id, { key: p.id, entryId: p.id, pkgName: p.id, assembled: false, fallback: true, dependents: [] });
-  }
-  const dg = new Map(depGraph.value.map((r) => [r.name, r]));
-  const rows = [...byKey.values()];
-  for (const row of rows) row.dependents = dg.get(row.pkgName)?.dependents ?? [];
-  return rows.sort((a, b) => (a.fallback === b.fallback ? a.pkgName.localeCompare(b.pkgName) : a.fallback ? 1 : -1));
-});
-
-// ── 「插件目录」筛选栏（搜索 + 只看停用/未装配） ──
-const dirQuery = ref('');
-const dirOnlyOff = ref(false);
-const dirFiltered = computed(() => dirQuery.value.trim() !== '' || dirOnlyOff.value);
-/** 停用/异常口径：强制停用（行偏好）∪ 未装配（不在当前装配清单）∪ 目录外兜底行 */
-const visibleDirectoryRows = computed(() =>
-  directoryRows.value.filter((row) => {
-    if (dirOnlyOff.value && !(patchDisabledById(row.entryId ?? row.key) || !row.assembled || row.fallback)) return false;
-    return pluginHit(dirQuery.value, row.pkgName, row.label, row.description);
-  }),
-);
-
-// 页签数据装载（immediate：面板首次挂载即取——急救数据源不现空表）
-watch(tab, (t) => {
-  if (t === 'directory' || t === 'config') void loadPatches();
-  if (t === 'directory') void loadDepGraph();
-  if (t === 'config') void loadGlobalSettings();
-}, { immediate: true });
-watch(view, () => { if (tab.value === 'config') void loadPatches(); }, { immediate: true });
-/** 强制停用开关（「插件目录」行尾）：写 host-rows.json {id, disabled}——
- *  恒冷生效（重启宿主后该行不再装载）；与「插件配置」软停用分层 */
-async function toggleRowPatch(row: DirectoryRow, on: boolean): Promise<void> {
-  const id = row.entryId;
-  if (!id) {
-    error.value = `行 "${row.pkgName}" 无装配树 entry id（未装配包不可预写偏好）`;
-    return;
-  }
-  const name = row.pkgName;
-  // M25 P3：停用承重行级联警告（反依赖图 dependents 传递闭包）+ 保护行
-  // 二次确认特殊文案（不指望图——清单硬编码）
-  if (!on) {
-    if (depGraph.value.length === 0) await loadDepGraph();
-    const entry = depGraph.value.find((r) => r.name === name);
-    const cascades = entry?.dependents ?? [];
-    const isProtected = PROTECTED_ROW_PKGS.has(name);
-    // RPC 面自毁检测：级联闭包含 ac-web-api（或本行即 RPC 面行）→ 确认后
-    // 本设置界面的后端全部下线，UI 内无法恢复——确认弹窗必须给出急救
-    // 路径（2026-08-30 事故：停用 ac-agent-loop 级联 router→conversation→
-    // web-api，设置面板静默变空清单且无法自救）
-    const killsRpcFace =
-      name === 'ac-web-api' ||
-      name === 'ac-web-server' ||
-      cascades.includes('ac-web-api') ||
-      cascades.includes('ac-web-server');
-    if (isProtected || killsRpcFace || cascades.length > 0) {
-      const ok = await confirmRef.value?.ask({
-        title: killsRpcFace
-          ? `停用 ${name} 将关闭设置界面后端？`
-          : isProtected
-            ? `停用保护行 ${name}？`
-            : `停用 ${name}？`,
-        message: killsRpcFace
-          ? `级联断链 ${cascades.length} 个注入方（${cascades.join('、')}），其中包含 ac-web-api——重启后本设置界面的后端 RPC 大部分下线（目录清单消失）。恢复路径：「插件目录」页签对该行重新开启后重启宿主（行偏好通道独立存活），或编辑数据根下 host-rows.json 删除 id 为 "${id}" 的条目后重启。`
-          : isProtected
-            ? `${name} 是保护行（安全防线）。停用后全部 Agent 失去对应防线；级联断链：${cascades.length > 0 ? cascades.join('、') : '（无下游注入方）'}。自担风险。`
-            : `该行为承重行——停用将级联断链 ${cascades.length} 个注入方：${cascades.join('、')}。（声明式 inject 依赖；ctx.get 软依赖不在图内。停用重启宿主后生效。）`,
-        confirmLabel: killsRpcFace
-          ? '停用（重启后后端面将大幅下线，自担风险）'
-          : isProtected
-            ? '停用保护行（自担风险）'
-            : '停用（级联断链）',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-  }
-  busyName.value = row.key;
-  error.value = '';
-  try {
-    const result = await api.setRowPref(id, !on, rpc!);
-    rowPrefs.value = result.rows;
-    // 提示文案按用户视角写清两件事：做了什么（装配/停用哪个行）+ 何时生效
-    flash(`已记录${on ? '装配' : '停用'}「${name}」——重启宿主后生效`);
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `写入行偏好失败: ${e.message}`;
-  } finally {
-    busyName.value = '';
-  }
-}
-
-// ── 配置弹窗（全局默认层实例；Agent 差异层实例在 Agent「插件配置」页） ──
-const configEntry = ref<ExtensionEntry | null>(null);
-/** 内置行 → 可配置（扩展目录命中且带 configNs） */
-function extOf(pkgName: string): ExtensionEntry | undefined {
-  return props.extensions.find((e) => e.row === pkgName && e.configNs);
-}
-/** 行包 → 人类可读 label（ExtensionMeta.label；命名徽章用——不要求 configNs） */
-function rowLabelOf(pkgName: string): string | undefined {
-  return props.extensions.find((e) => e.row === pkgName)?.label;
-}
-const builtinWithExt = computed(() =>
-  props.catalogBuiltin.map((b) => ({ row: b, ext: extOf(b.name), label: rowLabelOf(b.name) })),
-);
-/** P1「只看可配置」过滤：命中参数面（enabled 以外的字段）的内置行——
- *  纯 enabled 行的"配置面"就是卡片软停用开关，不进过滤口径 */
-const onlyConfigurable = ref(false);
-/** 插件视图搜索（内置 + 本地 + 待审全视图；包名/label/描述命中，不区分大小写） */
-const pluginQuery = ref('');
-function pluginHit(query: string, ...fields: Array<string | undefined>): boolean {
-  const q = query.trim().toLowerCase();
+function hit(...fields: Array<string | undefined>): boolean {
+  const q = query.value.trim().toLowerCase();
   if (!q) return true;
   return fields.some((f) => f !== undefined && f.toLowerCase().includes(q));
 }
-/** 参数面字段数（除行为开关 enabled 外——过滤/⚙ 徽章/弹窗入口共用的判据） */
-function paramFieldsOf(ext: ExtensionEntry | undefined): number {
-  return (ext?.fields ?? []).filter((f) => (typeof f === 'string' ? f !== 'enabled' : f.name !== 'enabled')).length;
+/** 来源徽章文案：市场锚定按 kind / 定位串辨 npm 与 github；无锚定（本地免审定型）→ 本地 */
+function sourceLabel(s?: PkgSource): string {
+  if (!s) return '本地';
+  if (s.kind === 'github') return 'github';
+  if (s.kind === 'tarball') return s.spec?.startsWith('npm:') === true ? 'npm' : 'tarball';
+  return '本地';
 }
-function hasParams(b: { row: CatalogBuiltinRow; ext?: ExtensionEntry }): boolean {
-  return paramFieldsOf(b.ext) > 0;
+/** ISO 时间 → 本地日期（/ 时间）——后端存 UTC，直接截串会差时区 */
+function dateOf(iso: string, withTime = false): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return withTime ? `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}` : day;
 }
-const configurableCount = computed(() => builtinWithExt.value.filter((b) => hasParams(b)).length);
-/** 可见清单 = 搜索命中 ∩（可选）只看可配置 */
-const visibleBuiltin = computed(() => {
-  const list = builtinWithExt.value.filter((b) => pluginHit(pluginQuery.value, b.row.name, b.label, b.row.description));
-  return onlyConfigurable.value ? list.filter((b) => hasParams(b)) : list;
-});
-/** 搜索态下的本地组/待审组（同一搜索框全视图生效） */
-const visiblePending = computed(() => props.catalogPending.filter((p) => pluginHit(pluginQuery.value, p.name)));
-const visibleLocal = computed(() => props.catalogLocal.filter((l) => pluginHit(pluginQuery.value, l.name, l.description, l.dir)));
-function openCardConfig(b: { row: CatalogBuiltinRow; ext?: ExtensionEntry }): void {
-  if (b.ext && hasParams(b)) configEntry.value = b.ext;
-}
-
-// ── 软停用（「插件配置」卡片开关：settings.<configNs>.enabled 行为门控层） ──
-// 与「插件目录」的强制停用分层：软停用 = 跳过该插件行为、行仍装载、服务
-// 仍在；写 config.json 全局默认层（config/changed 热更），Agent 差异层
-// 可覆盖（Agent「插件配置」页弹窗 = 差异层编辑入口）。
-const PROTECTED_SOFT_PKGS = new Set(['ac-security']);
-async function loadGlobalSettings(): Promise<void> {
-  try {
-    globalSettings.value = await getGlobalSettings();
-  } catch {
-    globalSettings.value = {}; // fail-soft：无 config 面 → 软停用按缺省（启用）呈现
-  }
-}
-/** 卡片可软停用判定（数据驱动：扩展目录 fields 声明 enabled 才有此门控） */
-function softGateOf(b: { row: CatalogBuiltinRow; ext?: ExtensionEntry }): ExtensionEntry | undefined {
-  if (!b.ext) return undefined;
-  const names = (b.ext.fields ?? []).map((f) => (typeof f === 'string' ? f : f.name));
-  return names.includes('enabled') ? b.ext : undefined;
-}
-function softDisabled(b: { row: CatalogBuiltinRow; ext?: ExtensionEntry }): boolean {
-  const ext = softGateOf(b);
-  if (!ext) return false;
-  const v = globalSettings.value[ext.configNs ?? ext.name];
-  return typeof v === 'object' && v !== null && !Array.isArray(v) && (v as Record<string, unknown>).enabled === false;
-}
-async function toggleSoftDisable(b: { row: CatalogBuiltinRow; ext?: ExtensionEntry }, on: boolean): Promise<void> {
-  const ext = softGateOf(b);
-  if (!ext) return;
-  const ns = ext.configNs ?? ext.name;
-  // 保护行软停用 = 关全部 Agent 的安全防线（门禁/沙箱/脱敏）——二次确认
-  if (!on && PROTECTED_SOFT_PKGS.has(b.row.name)) {
-    const ok = await confirmRef.value?.ask({
-      title: `软停用保护行 ${b.row.name}？`,
-      message: `${b.row.name} 承担安全防线（门禁/沙箱/输出脱敏）。软停用后全部 Agent 失去该防线（行仍装载）；Agent 差异层可单独覆盖回开。自担风险。`,
-      confirmLabel: '软停用保护行（自担风险）',
-      danger: true,
-    });
-    if (!ok) return;
-  }
-  busyName.value = b.row.name;
-  error.value = '';
-  try {
-    const cur = globalSettings.value[ns];
-    const base = typeof cur === 'object' && cur !== null && !Array.isArray(cur) ? (cur as Record<string, unknown>) : {};
-    const next = { ...base, enabled: on };
-    await setGlobalSetting(ns, next);
-    globalSettings.value = { ...globalSettings.value, [ns]: next };
-    flash(on
-      ? `已启用「${ext.label}」行为——立即生效（config/changed 热更）`
-      : `已软停用「${ext.label}」——立即生效；行仍装载，Agent 差异层可覆盖`);
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `写入行为门控失败: ${e.message}`;
-  } finally {
-    busyName.value = '';
-  }
+/** 供给面摘要（manifest.provides——包卡 meta 与抽屉「供给面」同源） */
+function providesSummary(p?: PkgProvides): string[] {
+  if (!p) return [];
+  const out: string[] = [];
+  if (p.tools?.length) out.push(`工具 ×${p.tools.length}`);
+  if (p.llmProviders?.length) out.push(`provider ×${p.llmProviders.length}`);
+  if (p.events?.length) out.push(`事件 ×${p.events.length}`);
+  if (p.ui) out.push('界面');
+  if (p.agents?.length) out.push(`预设 Agent ×${p.agents.length}`);
+  return out;
 }
 
-// ── 本地组：状态徽章 + 动作 ──
-/** 徽章色调 = ui/badge.css 统一语言（ok/err/warn/info/dim） */
-const STATE_LABELS: Record<CatalogLocalRow['state'], { text: string; cls: string; title: string }> = {
-  loaded: { text: '已装载', cls: 'ok', title: '进程内已装载' },
-  installed: { text: '已安装·未装载', cls: 'dim', title: 'registry.json 安装态；boot 扫描恢复装载' },
-  failed: { text: '装载失败', cls: 'err', title: '最近一次装载失败（见 error）' },
-  skipped: { text: '已熔断', cls: 'warn', title: '连续装载失败熔断；复位 = bump version 重装 / 卸载 / 删 .load-health.json' },
-  dev: { text: '开发面', cls: 'info', title: 'devScan 扫描到、未安装——可装载试跑或暂存发布' },
-  pending: { text: '待审', cls: 'info', title: '暂存待人审' },
-};
-
-async function unloadLocal(l: CatalogLocalRow): Promise<void> {
-  const ok = await confirmRef.value?.ask({
-    title: '卸载装载？',
-    message: `插件 "${l.name}" 将从当前进程卸载（目录保留；已安装行重启后自动恢复装载，会话行重启即失）。`,
-    confirmLabel: '卸载装载',
-    danger: true,
-  });
-  if (!ok) return;
-  busyName.value = l.name;
-  error.value = '';
-  try {
-    await api.unloadSessionPlugin(l.name, rpc!);
-    flash(`"${l.name}" 已从当前进程卸载（目录保留）`);
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `卸载装载失败: ${e.message}`;
-  } finally {
-    busyName.value = '';
+interface HealthBadge { cls: string; text: string; title: string }
+/** 健康徽章：熔断 > 其他异常（登记断裂 / 物化缺席）> 三方一致；无对账项 = 不出徽章 */
+function healthBadge(h?: PkgHealth): HealthBadge {
+  if (!h) return { cls: '', text: '', title: '' };
+  if (h.loadDisabled) {
+    return { cls: 'warn', text: '已熔断', title: '连续装载失败停用——行集条目已剔除；复位 = bump version 重装 / 卸载重装 / 清 .load-health.json' };
   }
+  if (h.issues.length > 0) return { cls: 'err', text: '异常', title: h.issues.join('；') };
+  return { cls: 'ok', text: '已登记', title: '安装态健康：registry.json × plugins/ 物化 × installed.yml 登记三方一致' };
 }
 
-async function uninstallLocal(l: CatalogLocalRow): Promise<void> {
+const healthByName = computed(() => new Map(props.health.map((h) => [h.name, h] as const)));
+interface InstalledRow { pkg: InstalledPkg; badge: HealthBadge }
+/** 已安装清单（新装在前）× 健康对账 */
+const installedRows = computed<InstalledRow[]>(() =>
+  props.installed
+    .filter((p) => hit(p.manifest.name, p.manifest.description, p.owner))
+    .sort((a, b) => b.installedAt.localeCompare(a.installedAt))
+    .map((pkg) => ({ pkg, badge: healthBadge(healthByName.value.get(pkg.manifest.name)) })),
+);
+/** 登记残留：installed.yml 有登记但 registry 无记录（卸载半态）——不在安装记录里，单独成行 */
+const orphanRows = computed(() => props.health.filter((h) => !h.registered && hit(h.name)));
+/** 待审清单（新申请在前） */
+const pendingRows = computed(() =>
+  props.staging
+    .filter((p) => hit(p.manifest.name, p.manifest.description, p.owner))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+);
+
+/** 详情抽屉目标（包卡名称点击——已安装 / 待审同形；携带原记录供底栏动作） */
+interface DetailView {
+  kind: 'installed' | 'pending';
+  name: string;
+  version: string;
+  description?: string;
+  owner: string;
+  /** 已授（安装记录）/ 申请（暂存记录）的权限 */
+  permissions: string[];
+  hash: string;
+  /** 安装时间（已安装）/ 申请时间（待审） */
+  at: string;
+  source?: PkgSource;
+  provides?: PkgProvides;
+  health?: PkgHealth;
+  installed?: InstalledPkg;
+  pending?: StagingPkg;
+}
+const detail = ref<DetailView | null>(null);
+function openDetail(kind: DetailView['kind'], pkg: InstalledPkg | StagingPkg): void {
+  const m = pkg.manifest;
+  const pending = kind === 'pending' ? (pkg as StagingPkg) : undefined;
+  const inst = kind === 'installed' ? (pkg as InstalledPkg) : undefined;
+  const health = inst !== undefined ? healthByName.value.get(m.name) : undefined;
+  detail.value = {
+    kind,
+    name: m.name,
+    version: m.version,
+    ...(m.description !== undefined ? { description: m.description } : {}),
+    owner: pkg.owner,
+    permissions: pending !== undefined ? pending.requiredGrants : inst!.permissions,
+    hash: pkg.hash,
+    at: pending !== undefined ? pending.createdAt : inst!.installedAt,
+    ...(pkg.source !== undefined ? { source: pkg.source } : {}),
+    ...(m.provides !== undefined ? { provides: m.provides } : {}),
+    ...(health !== undefined ? { health } : {}),
+    ...(pending !== undefined ? { pending } : { installed: inst! }),
+  };
+}
+/** 抽屉底栏「审查」：关抽屉开人审弹窗（人审弹窗自带关闭——回到清单页） */
+function reviewFromDetail(): void {
+  const pkg = detail.value?.pending;
+  detail.value = null;
+  if (pkg) reviewRecord.value = pkg;
+}
+
+/** 永久卸载（移出安装态 + 旧版本进 .backup + installed.yml 撤销——壳重启后行不再装载） */
+async function uninstall(pkg: InstalledPkg): Promise<void> {
+  const name = pkg.manifest.name;
   const ok = await confirmRef.value?.ask({
     title: '永久卸载？',
-    message: `将把插件 "${l.name}" 从插件库移除（装载回收，目录移动到 .backup/<name>-<version>-<ts>）。`,
+    message: `将把插件 "${name}" 从插件库移除（装载回收，目录移动到 .backup/<name>-<version>-<ts>）；已装备其行的 Agent 重启壳后失去对应能力。`,
     confirmLabel: '永久卸载',
     danger: true,
   });
   if (!ok) return;
-  busyName.value = l.name;
+  busyName.value = name;
   error.value = '';
   try {
-    const result = await api.uninstallPlugin(l.name, rpc!);
-    flash(`已卸载 "${l.name}"${result.backupDir ? `，备份到 ${result.backupDir}` : ''}`);
+    const result = await api.uninstallPlugin(name, rpc!);
+    toastOk(`已卸载 "${name}"${result.backupDir ? `，备份到 ${result.backupDir}` : ''}`);
+    if (detail.value?.name === name) detail.value = null;
     emit('refresh');
   } catch (e: any) {
     error.value = `卸载失败: ${e.message}`;
@@ -412,71 +184,20 @@ async function uninstallLocal(l: CatalogLocalRow): Promise<void> {
     busyName.value = '';
   }
 }
-
-/** 开发面装载（dev 卡片注册：目录 → 会话级装载） */
-async function registerLocal(l: CatalogLocalRow): Promise<void> {
-  if (!l.dir) {
-    error.value = `开发插件 "${l.name}" 缺少目录信息`;
-    return;
-  }
-  busyName.value = l.name;
-  error.value = '';
-  try {
-    const result = await api.registerSessionPlugin(l.dir, l.owner, undefined, rpc!);
-    flash(`"${l.name}" 已装载（${result.status === 'replaced' ? '已替换旧实例' : '已加载'}；重启即失）。`);
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `装载失败: ${e.message}`;
-  } finally {
-    busyName.value = '';
-  }
-}
-
-/** 开发面暂存发布（dev → staging 人审） */
-async function stageLocal(l: CatalogLocalRow): Promise<void> {
-  if (!l.dir) {
-    error.value = `开发插件 "${l.name}" 缺少目录信息`;
-    return;
-  }
-  busyName.value = l.name;
-  error.value = '';
-  try {
-    const result = await api.stagePlugin(l.dir, l.owner ?? 'user', rpc!);
-    flash(`"${l.name}" 已暂存待审（id: ${result.staging.id}）`);
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `暂存失败: ${e.message}`;
-  } finally {
-    busyName.value = '';
-  }
-}
-
-// ── 待审暂存（M23 staging 组件复用） ──
-const pendingToStaging = (p: CatalogPendingRow): StagingRecord =>
-  ({
-    id: p.pendingId,
-    manifest: { name: p.name, version: p.version },
-    owner: p.owner,
-    createdAt: p.createdAt,
-    requiredGrants: p.requiredGrants as StagingRecord['requiredGrants'],
-    hash: '',
-    sourceDir: '',
-    stagedDir: '',
-  }) as unknown as StagingRecord;
-
-async function rejectPending(p: CatalogPendingRow): Promise<void> {
+async function rejectPending(pkg: StagingPkg): Promise<void> {
   const ok = await confirmRef.value?.ask({
     title: '拒绝暂存插件？',
-    message: `将拒绝插件 "${p.name}" 的安装请求并移除暂存记录。`,
+    message: `将拒绝插件 "${pkg.manifest.name}" 的安装请求并移除暂存记录。`,
     confirmLabel: '拒绝安装',
     danger: true,
   });
   if (!ok) return;
-  busyName.value = p.name;
+  busyName.value = pkg.manifest.name;
   error.value = '';
   try {
-    await api.rejectPlugin(p.pendingId, rpc!);
-    flash(`已拒绝 "${p.name}"`);
+    await api.rejectPlugin(pkg.id, rpc!);
+    toastOk(`已拒绝 "${pkg.manifest.name}"`);
+    if (detail.value?.name === pkg.manifest.name) detail.value = null;
     emit('refresh');
   } catch (e: any) {
     error.value = `拒绝失败: ${e.message}`;
@@ -484,935 +205,295 @@ async function rejectPending(p: CatalogPendingRow): Promise<void> {
     busyName.value = '';
   }
 }
-
-function onReviewDone(kind: 'approved' | 'rejected') {
+function onReviewDone(kind: 'approved' | 'rejected'): void {
   reviewRecord.value = null;
-  flash(kind === 'approved' ? '暂存插件已批准安装' : '暂存插件已拒绝');
+  toastOk(kind === 'approved' ? '暂存插件已批准安装' : '暂存插件已拒绝');
   emit('refresh');
 }
-
-// ── 工具视图：详情弹窗（参数表格化——JSON Schema object 形状） ──
-const toolDetail = ref<AgentToolInfo | null>(null);
-interface ToolParamRow {
-  name: string;
-  type: string;
-  required: boolean;
-  default?: string;
-  description?: string;
-  enumVals?: string[];
-}
-/** 标准 JSON Schema object → 参数表行；非标准形状返回 null（原文回落） */
-const toolParamRows = computed<ToolParamRow[] | null>(() => {
-  const p = toolDetail.value?.parameters as Record<string, unknown> | undefined;
-  if (!p || p.type !== 'object' || typeof p.properties !== 'object' || p.properties === null) return null;
-  const defs = p.properties as Record<string, Record<string, unknown>>;
-  const req = new Set(
-    Array.isArray(p.required) ? (p.required as unknown[]).filter((x): x is string => typeof x === 'string') : [],
-  );
-  return Object.entries(defs).map(([name, def]) => ({
-    name,
-    type: typeof def.type === 'string' ? def.type : '?',
-    required: req.has(name),
-    default: def.default === undefined ? undefined : JSON.stringify(def.default),
-    description: typeof def.description === 'string' ? def.description : undefined,
-    enumVals: Array.isArray(def.enum) ? (def.enum as unknown[]).map(String) : undefined,
-  }));
-});
-
-// ── 工具视图：按注册行分组折叠（owner = tools/list 附带的注册方行名——
-//    注册即归属的框架侧事实；同一行刷屏级数量（如 sap-adt 32 个 adt_*）收进
-//    一个可折叠组，普通行 1~7 个工具保持平铺不换面貌） ──
-/** 同行工具数 ≥ 此值才成组 */
-const TOOL_GROUP_MIN = 5;
-/** 组员 ≥ 此值的组默认收起 */
-const TOOL_GROUP_COLLAPSE = 8;
-
-/** owner（行包名 / settings 键）→ 扩展目录条目（组显示名交叉） */
-const extByOwnerKey = computed(() => {
-  const m = new Map<string, ExtensionEntry>();
-  for (const e of props.extensions) {
-    if (!m.has(e.row)) m.set(e.row, e);
-    if (!m.has(e.name)) m.set(e.name, e);
-  }
-  return m;
-});
-function toolOwnerLabel(owner: string): string {
-  return extByOwnerKey.value.get(owner)?.label ?? owner;
-}
-
-interface ToolGroupView { owner: string; label: string; tools: AgentToolInfo[] }
-/** 渲染模型：平铺工具在前，组段在后（组头 + 展开时的组员） */
-const toolRows = computed(() => {
-  const sorted = [...props.tools].sort((a, b) => a.name.localeCompare(b.name));
-  const byOwner = new Map<string, AgentToolInfo[]>();
-  for (const t of sorted) {
-    const owner = t.owner ?? '';
-    if (!byOwner.has(owner)) byOwner.set(owner, []);
-    byOwner.get(owner)!.push(t);
-  }
-  const flat: AgentToolInfo[] = [];
-  const groups: ToolGroupView[] = [];
-  for (const [owner, list] of byOwner) {
-    // owner 缺失（旧后端）不聚组，保持原平铺
-    if (owner && list.length >= TOOL_GROUP_MIN) groups.push({ owner, label: toolOwnerLabel(owner), tools: list });
-    else flat.push(...list);
-  }
-  groups.sort((a, b) => a.label.localeCompare(b.label));
-  const rows: Array<{ kind: 'tool'; tool: AgentToolInfo; grouped: boolean } | { kind: 'group'; group: ToolGroupView }> = [];
-  for (const tool of flat) rows.push({ kind: 'tool', tool, grouped: false });
-  for (const group of groups) {
-    rows.push({ kind: 'group', group });
-    if (toolGroupExpanded(group)) for (const tool of group.tools) rows.push({ kind: 'tool', tool, grouped: true });
-  }
-  return rows;
-});
-/** 组开合覆盖（owner → 展开；缺省 = 组员 < TOOL_GROUP_COLLAPSE） */
-const toolGroupState = ref(new Map<string, boolean>());
-function toolGroupExpanded(g: ToolGroupView): boolean {
-  return toolGroupState.value.get(g.owner) ?? g.tools.length < TOOL_GROUP_COLLAPSE;
-}
-function toggleToolGroup(g: ToolGroupView): void {
-  const next = new Map(toolGroupState.value);
-  next.set(g.owner, !toolGroupExpanded(g));
-  toolGroupState.value = next;
-}
-
-// ── 事件视图（M25 P2：树状结构 + 描述 + 治理开关） ──
-/** @scope 判定式（前端推断，与 owning 包 JSDoc 同口径）：run = loop/tool/router/llm 前缀 + conversation/steered·queue-changed */
-function scopeOfEvent(name: string): 'run' | 'host' {
-  if (/^(loop|tool|router|llm)\//.test(name) || name === 'conversation/steered' || name === 'conversation/queue-changed') return 'run';
-  return 'host';
-}
-/** 全量事件清单 = 声明目录（描述/角色/facet）∪ 执行链（零监听器声明事件也呈现） */
-const eventView = computed(() => {
-  const byEvent = new Map<string, { name: string; scope: 'run' | 'host'; descriptions: EventDescriptionEntry[]; listeners: EventChainEntry['listeners'] }>();
-  for (const ev of props.eventChains ?? []) {
-    byEvent.set(ev.name, {
-      name: ev.name,
-      scope: scopeOfEvent(ev.name),
-      descriptions: [],
-      listeners: ev.listeners,
-    });
-  }
-  for (const d of props.eventDescriptions ?? []) {
-    const cur = byEvent.get(d.event) ?? {
-      name: d.event,
-      scope: scopeOfEvent(d.event),
-      descriptions: [],
-      listeners: props.eventChainsByEvent?.[d.event] ?? [],
-    };
-    cur.descriptions.push(d);
-    byEvent.set(d.event, cur);
-  }
-  return [...byEvent.values()].sort((a, b) => a.name.localeCompare(b.name));
-});
-const runEvents = computed(() => eventView.value.filter((e) => e.scope === 'run'));
-const hostEvents = computed(() => eventView.value.filter((e) => e.scope === 'host'));
-
-/** 树开合（SessionList 同款：scope 根默认展开；事件节点默认收拢——点开看监听器） */
-const evtCollapsed = ref(new Set<string>());
-function toggleEvtNode(key: string): void {
-  const next = new Set(evtCollapsed.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  evtCollapsed.value = next;
-}
-const EVT_SCOPE_ROOTS = [
-  { key: '@run', label: 'run', hint: '发生在某 Agent 执行上下文内（可 per-Agent 门控：agentGate）', list: runEvents },
-  { key: '@host', label: 'host', hint: '宿主/进程生命周期（仅治理面——不可 per-Agent 门控）', list: hostEvents },
-];
-
-/** 描述查找：owner::event（声明目录角色注释——注册自述缺位时兜底） */
-function descOf(owner: string, event: string): EventDescriptionEntry | undefined {
-  return (props.eventDescriptions ?? []).find((d) => d.owner === owner && d.event === event);
-}
-/** 叶节点描述：注册时自述（events/listeners 附带）优先，声明目录 role 兜底 */
-function listenerDesc(l: { owner: string; description?: string }, event: string): string {
-  return l.description ?? descOf(l.owner, event)?.role ?? '';
-}
-/** 事件节点描述：首个带正文的真实声明（2026-08-30 反馈 #1：后端已去模板
- *  兜底——全无声明的事件不渲染描述行，行为角色注释仍在叶节点） */
-function eventDescOf(ev: { descriptions: EventDescriptionEntry[] }): string {
-  return ev.descriptions.find((d) => d.description)?.description ?? '';
-}
-/** 承重行判定（停用破坏插件内部不变量——UI 警示 + 二次确认补偿） */
-const BEARING_ROWS = new Set(['ac-session', 'ac-security', 'ac-usage', 'ac-archive', 'ac-plugin-gates', 'ac-event-policy']);
-/** 保护行（二次确认特殊文案——不指望反依赖图） */
-const PROTECTED_ROWS = new Set(['ac-security', 'ac-plugin-gates']);
-function isPolicyDisabled(owner: string, event: string): boolean {
-  return (props.eventPolicy?.disabled ?? []).includes(`${owner}::${event}`);
-}
-/** 治理停用确认弹窗（承重警示 + 保护行特殊文案 + 影响时机） */
-const govTarget = ref<{ owner: string; event: string } | null>(null);
-const govAck = ref(false);
-const govBusy = ref(false);
-function openGov(owner: string, event: string): void {
-  govAck.value = false;
-  govTarget.value = { owner, event };
-}
-async function applyGov(): Promise<void> {
-  const t = govTarget.value;
-  if (!t) return;
-  govBusy.value = true;
-  error.value = '';
-  try {
-    const next = await setEventPolicy(`${t.owner}::${t.event}`, !isPolicyDisabled(t.owner, t.event));
-    flash(`治理键已更新（停用集 ${next.disabledList.length} 条）——${next.note ?? ''}`);
-    govTarget.value = null;
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `治理写入失败: ${e.message}`;
-  } finally {
-    govBusy.value = false;
-  }
-}
-
-const resetBusy = ref<'factory' | ''>('');
-
-/** 批量还原：清空全部停用条目 → 出厂全量装配（恒冷生效——重启宿主后装载） */
-async function resetPatchMode(mode: 'factory'): Promise<void> {
-  const counts = `${rowPrefs.value.filter((p) => p.disabled).length} 条停用条目将全部清除`;
-  const ok = await confirmRef.value?.ask({
-    title: '还原出厂装配？',
-    message: `${counts}——回到出厂全量装配（所有行装载），重启宿主后生效，一键解困。`,
-    confirmLabel: '还原出厂',
-    danger: true,
-  });
-  if (!ok) return;
-  resetBusy.value = mode;
-  error.value = '';
-  try {
-    const result = await api.resetRowPrefs(rpc!);
-    rowPrefs.value = result.rows;
-    prefFile.value = result.file;
-    flash('出厂装配已写入——重启宿主后生效');
-    emit('refresh');
-  } catch (e: any) {
-    error.value = `还原失败: ${e.message}`;
-  } finally {
-    resetBusy.value = '';
-  }
-}
-
-// ── 插件市场（M24 P5） ──
-const marketQuery = ref('');
-const marketResults = ref<MarketResult[]>([]);
-const marketLoading = ref(false);
-const marketError = ref('');
-const installTarget = ref<MarketResult | null>(null);
-const installStaging = ref(false);
-
-async function runMarketSearch(): Promise<void> {
-  marketLoading.value = true;
-  marketError.value = '';
-  try {
-    const r = await api.marketSearch(marketQuery.value, rpc!);
-    marketResults.value = r.results;
-  } catch (e: any) {
-    marketError.value = `搜索失败: ${e.message}`;
-    marketResults.value = [];
-  } finally {
-    marketLoading.value = false;
-  }
-}
-void runMarketSearch(); // 打开即取默认结果（keywords:agentchat-plugin）
-
-/** 安装确认 → 暂存待审（第三方供应链维持人审） */
-async function stageFromMarket(): Promise<void> {
-  const target = installTarget.value;
-  if (!target) return;
-  installStaging.value = true;
-  marketError.value = '';
-  try {
-    const r = await api.marketStage(target.spec, 'user', rpc!);
-    flash(`"${target.name}" 已暂存待审（来源锚定 ${r.source.spec ?? target.spec}）——请到「插件配置 · 插件 · 本地」组审查`);
-    installTarget.value = null;
-    tab.value = 'config';
-    view.value = 'plugins';
-    emit('refresh');
-  } catch (e: any) {
-    marketError.value = `暂存失败: ${e.message}`;
-  } finally {
-    installStaging.value = false;
-  }
-}
-
-const SOURCE_LABELS: Record<string, string> = {
-  npm: 'npm',
-  github: 'github',
-};
-
-/** kit Tabs 页签表（cr-171）：插件目录 / 插件配置 / 插件市场 */
-const PL_TABS: Array<{ id: string; label: string }> = [
-  { id: 'directory', label: '插件目录' },
-  { id: 'config', label: '插件配置' },
-  { id: 'market', label: '插件市场' },
-];
-
-/** 插件配置页签左导航（kit Tabs pill）：计数并入页签文本（原 .pl-navcount 胶囊退役） */
-const configViewTabs = computed<Array<{ id: string; label: string }>>(() => [
-  { id: 'plugins', label: '插件 ' + (props.catalogBuiltin.length + props.catalogLocal.length + props.catalogPending.length) },
-  { id: 'tools', label: '工具 ' + props.tools.length },
-  { id: 'events', label: '事件 ' + (props.eventChains ?? []).length },
-]);
 </script>
 
 <template>
-  <div class="plugin-library">
-    <!-- 安全模式横幅（M23 L8：动态插件本次全部未装载） -->
-    <div v-if="safeMode" class="pl-safemode">
-      安全模式生效中——动态插件本次全部未装载（AGENTCHAT_SAFE_MODE 或 .safe-mode 标记）；yml 装配行不受影响。删除数据根下的 .safe-mode 文件并重启可恢复。
-    </div>
-
-    <!-- ══ 页签：插件目录 | 插件配置 | 插件市场（启停两层分家；kit Tabs line——cr-171） ══ -->
+  <div class="pl">
+    <!-- 页头：基座图标 + 标题 + 说明；刷新 -->
     <div class="pl-head">
-      <Tabs class="pl-tabs" variant="line" :items="PL_TABS" :model-value="tab" @update:model-value="tab = $event as 'directory' | 'config' | 'market'" />
+      <div class="pl-base-icon"><Icon name="store" :size="18" /></div>
+      <div class="pl-base-title">
+        <h3>插件库 <span class="pl-id">npm · github · 本地</span></h3>
+        <div class="pl-sub">发现与安装——<b>装完后进对应基座</b>：node 面 → Agent 壳 · web 面 → 界面 · data 面零装载 · 宿主面不开放</div>
+      </div>
       <Button variant="ghost" size="sm" icon="refresh-cw" title="刷新插件库" @click="emit('refresh')">刷新</Button>
     </div>
-    <div v-if="error" class="pl-error">{{ error }}</div>
+    <div class="pl-banner">
+      <span class="pl-banner-ic"><Icon name="info" :size="14" /></span>
+      <div>市场不是基座，是<b>安装入口</b>：安装 = 授权动作（第三方供应链人审：暂存 → 审查文件 / 哈希 / 权限 → 批准 → 登记 <code>installed.yml</code>）。<b>装了 ≠ 生效</b>：进 Agent 壳的行还要到 Agent 基座装备；进界面的行刷新即生效。</div>
+    </div>
+    <div v-if="loadError" class="pl-error">插件库数据面不可用（{{ loadError }}）——plugin-registry 行不在宿主行集，或 RPC 面下线；恢复后点「刷新」。</div>
+    <div v-else-if="error" class="pl-error">{{ error }}</div>
+    <div v-if="staging.length > 0 && tab !== 'pending'" class="pl-pending-note">
+      <Icon name="clock" :size="13" />
+      <span>{{ staging.length }} 个插件暂存待审——安装前请审查文件与授予权限</span>
+      <Button variant="ghost" size="sm" @click="tab = 'pending'">去审查</Button>
+    </div>
 
-    <!-- ══════ 页签 1：插件目录（patch 装配层专页——强制停用 / 急救 / 还原） ══════ -->
-    <div v-if="tab === 'directory'" class="pl-list pl-market">
-      <div class="pl-zone-title" :title="prefFile || '行偏好文件：数据根下 host-rows.json'">
-        装配行（{{ visibleDirectoryRows.length }}<template v-if="dirFiltered"> / {{ directoryRows.length }}</template>）—— 出厂装配 × 行偏好强制停用（重启宿主后生效）<template v-if="prefFile">；文件 {{ prefFile }}</template>
-      </div>
-      <!-- 筛选栏（搜索 + 只看停用/未装配——清单长时快速定位行；kit SearchInput/Checkbox——cr-171） -->
-      <div class="pl-filter-bar">
-        <SearchInput v-model="dirQuery" class="pl-search" placeholder="搜索装配行（包名 / 名称 / 描述）" />
-        <Checkbox v-model="dirOnlyOff" class="pl-check" title="只显示强制停用 / 未装配 / 目录外兜底行——快速定位异常行">只看停用/未装配</Checkbox>
-      </div>
-      <div v-if="prefWarnings.length" class="pl-warn">行偏好告警：{{ prefWarnings.join('；') }}</div>
-      <!-- 目录 RPC 阵亡兜底：清单自动并入偏好兜底行（急救开关仍可用——
-           行偏好通道独立存活，不随目录面死） -->
-      <div v-if="catalogError" class="pl-warn">
-        插件目录 RPC 面不可用（{{ catalogError }}）——以下清单自动并入行偏好兜底条目（"目录外"行，急救开关照常可用）。手工恢复：编辑数据根下 host-rows.json 删除停用条目后重启宿主。
-      </div>
+    <Tabs :items="tabs" :model-value="tab" @update:model-value="tab = $event as 'discover' | 'installed' | 'pending'" />
 
-      <!-- 批量还原：出厂装配（急救通道随行偏好层独立存活） -->
-      <div class="pl-reset-row">
-        <Button variant="ghost" size="sm" :disabled="resetBusy !== ''" title="清空全部停用条目，回到出厂全量装配——重启宿主后生效" @click="resetPatchMode('factory')">
-          {{ resetBusy === 'factory' ? '还原中…' : '还原出厂装配' }}
-        </Button>
-      </div>
-
-      <div v-for="row in visibleDirectoryRows" :key="row.key" class="plugin-item ui-row">
-        <div class="plugin-info">
-          <div class="plugin-title-row">
-            <!-- 主名 = 人类可读 label（普通用户视角；无 label 的行回落包名），
-                 包名弱化为次级 mono 标识（开发者锚点）——2026-09-05 后续反馈反转
-                 旧「包名主位」裁决：普通用户不在意包名 -->
-            <span class="plugin-name">{{ row.label ?? row.pkgName }}</span>
-            <span v-if="row.label && row.label !== row.pkgName" class="plugin-alias" :title="`装配行包名：${row.pkgName}`">{{ row.pkgName }}</span>
-            <span v-if="row.version" class="plugin-version">v{{ row.version }}</span>
-            <span v-if="patchDisabledById(row.entryId ?? row.key)" class="ui-badge dim" title="行偏好已停用——重启宿主后该行不再装载">强制停用</span>
-            <span v-else-if="!row.assembled" class="ui-badge dim" title="不在当前装配清单——恢复 = 「插件目录」页签行偏好开关">未装配</span>
-            <span v-if="row.fallback" class="ui-badge info" title="条目 id 未命中目录/装配清单（目录 RPC 阵亡或陈旧条目）——急救开关仍可用">目录外</span>
-            <span v-if="row.dependents.length" class="ui-badge warn" :title="`承重行——停用将级联断链注入方：${row.dependents.join('、')}`">承重·{{ row.dependents.length }}</span>
-          </div>
-          <div class="plugin-desc">{{ row.description ?? '（装配行）' }}</div>
-        </div>
-        <div class="plugin-actions">
-          <label
-            v-if="row.entryId"
-            class="ui-switch"
-            :title="patchDisabledById(row.entryId)
-              ? '强制停用开关（当前停用）：开启 = 记录装配（清除 host-rows.json 停用条目），重启宿主后装载'
-              : '强制停用开关（当前装载）：关闭 = 记录停用（写入 host-rows.json），重启宿主后不再装载'"
-          >
-            <input
-              type="checkbox"
-              :checked="!patchDisabledById(row.entryId)"
-              :disabled="busyName === row.key"
-              @change="toggleRowPatch(row, ($event.target as HTMLInputElement).checked)"
-            />
-            <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
-          </label>
-          <span v-else class="plugin-hint">不在装配树——无行偏好开关</span>
-        </div>
-      </div>
-      <div v-if="directoryRows.length === 0" class="pl-empty">无装配行信息（目录与行偏好清单均空）</div>
-      <div v-else-if="visibleDirectoryRows.length === 0" class="pl-empty">无命中的装配行——清除搜索或取消「只看停用/未装配」查看全部 {{ directoryRows.length }} 行</div>
-      <div class="pl-anno">
-        强制停用 = 行级装配开关：关闭写入 host-rows.json 偏好（重启宿主后不再装载）；"承重"徽章 = 停用将级联断链的注入方。
-        软停用（跳过行为、行仍装载、Agent 可覆盖）在「插件配置」页签——两者分层不混淆。
+    <!-- ══ 页签 1：发现（市场入口——当前留空面板，接入后续补充） ══ -->
+    <div v-if="tab === 'discover'" class="pl-body">
+      <div class="pl-empty">
+        <Icon name="store" :size="22" />
+        <div>插件市场（npm / github 发现）接入后续补充</div>
+        <div class="pl-empty-hint">本地插件可经 Agent 对话内的 <code>install_plugin</code> 定型安装，安装记录在「已安装」页签管理。</div>
       </div>
     </div>
 
-    <!-- ══════ 页签 2：插件配置（左导航三视图 + 右面板——右面板独立滚动） ══════ -->
-    <div v-else-if="tab === 'config'" class="pl-catalog">
-      <!-- 左导航（kit Tabs pill——cr-171；计数徽章跟在页签文本后） -->
-      <Tabs class="pl-leftnav" variant="pill" :items="configViewTabs" :model-value="view" @update:model-value="view = $event as 'plugins' | 'tools' | 'events'" />
-
-      <div class="pl-pane">
-        <!-- ▸ 视图：插件（内置组配置卡片 + 软停用开关 + 本地组 + 待审） -->
-        <div v-if="view === 'plugins'" class="pl-list">
-          <!-- 内置组：包源清单 × 装配交叉（Agent 清单同款行风格；右侧开关 = 软停用）
-               P1：只看可配置过滤（带参数面——enabled 行为开关不计）+ 过滤态计数 -->
-          <div class="pl-filter-row">
-            <SearchInput v-model="pluginQuery" class="pl-search" placeholder="搜索插件（包名 / 名称 / 描述）" />
-            <Checkbox v-model="onlyConfigurable" class="pl-check" title="只显示带参数面（enabled 行为开关以外有具体字段）的行——快速定位可配置插件">只看可配置</Checkbox>
-          </div>
-          <div class="pl-zone-title" :title="'软停用写 config.json 全局默认层（settings.<configNs>.enabled，config/changed 热更）；强制停用入口在「插件目录」页签'">
-            内置（{{ onlyConfigurable || pluginQuery ? `${visibleBuiltin.length} / ` : '' }}{{ catalogBuiltin.length }}）—— 包源清单；右侧开关 = 软停用（行为门控，行仍装载；Agent 可覆盖）
-          </div>
-          <div v-if="catalogBuiltin.length === 0 && catalogError" class="pl-error">
-            插件目录加载失败：{{ catalogError }}
-            ——常见原因：强制停用级联下线了设置后端（ac-web-api）。恢复路径：「插件目录」页签对该行重新开启（热恢复）。
-          </div>
-          <div v-else-if="catalogBuiltin.length === 0" class="pl-empty">{{ catalogNote ?? '内置目录为空（生产 bundle 首期不内置清单——仅开发形态可用）' }}</div>
-          <div v-else-if="visibleBuiltin.length === 0" class="pl-empty">无命中的内置行（{{ configurableCount }}/{{ catalogBuiltin.length }} 行带参数面）——调整搜索或取消「只看可配置」查看全部</div>
-          <div v-for="b in visibleBuiltin" :key="'b-' + b.row.name"
-            class="plugin-item ui-row"
-            :class="{ inactive: !b.row.assembled, clickable: hasParams(b) }"
-            :title="hasParams(b) ? '点击卡片配置（全局默认层）' : ''"
-            @click="openCardConfig(b)"
-          >
-            <div class="plugin-info">
-              <div class="plugin-title-row">
-                <!-- 主名 = 人类可读 label（普通用户视角；无 label 的行回落包名），
-                     包名弱化为次级 mono 标识——与「插件目录」清单/Agent 侧同款 -->
-                <span class="plugin-name">{{ b.label ?? b.row.name }}</span>
-                <span v-if="b.label && b.label !== b.row.name" class="plugin-alias" :title="`装配行包名：${b.row.name}`">{{ b.row.name }}</span>
-                <span v-if="b.row.version" class="plugin-version">v{{ b.row.version }}</span>
-                <span v-if="hasParams(b)" class="ui-badge info" title="带参数面（点击卡片配置）"><Icon name="settings" :size="10" />可配置</span>
-                <span v-if="patchDisabled(b.row.name)" class="ui-badge dim" title="行偏好已强制停用（重启宿主后不再装载）——软停用开关无意义；恢复入口在「插件目录」页签">强制停用</span>
-                <span v-else-if="!b.row.assembled" class="ui-badge dim" title="不在当前装配清单——恢复 = 「插件目录」页签行偏好开关">未装配</span>
-              </div>
-              <div class="plugin-desc">{{ b.row.description ?? '（行包无描述）' }}</div>
+    <!-- ══ 页签 2：已安装（安装记录包卡 × 健康对账 + 登记残留行 + 卸载） ══ -->
+    <div v-else-if="tab === 'installed'" class="pl-body">
+      <div class="pl-filter">
+        <SearchInput v-model="query" class="pl-search" placeholder="搜索已安装插件（名称 / 描述 / 安装者）" />
+        <span class="pl-count">{{ installedRows.length }} 个</span>
+      </div>
+      <div v-if="warnings.length > 0" class="pl-warn">行集对账告警：{{ warnings.join('；') }}</div>
+      <div v-if="installed.length === 0 && orphanRows.length === 0" class="pl-empty">
+        暂无已安装插件——市场安装或 Agent <code>install_plugin</code> 定型后在此管理
+      </div>
+      <div v-else-if="installedRows.length === 0 && orphanRows.length === 0" class="pl-empty">
+        无命中的已安装插件——清除搜索查看全部 {{ installed.length }} 个
+      </div>
+      <div v-for="row in installedRows" :key="row.pkg.manifest.name" class="ui-row pl-pkg">
+        <div class="pl-main">
+          <div class="pl-icon"><Icon name="package" :size="15" /></div>
+          <div class="pl-col">
+            <div class="pl-title">
+              <span class="pl-name" title="查看详情" @click="openDetail('installed', row.pkg)">{{ row.pkg.manifest.name }}</span>
+              <span v-if="row.pkg.manifest.version" class="pl-id">v{{ row.pkg.manifest.version }}</span>
+              <span class="ui-badge dim">{{ sourceLabel(row.pkg.source) }}</span>
+              <span v-if="row.badge.text" class="ui-badge" :class="row.badge.cls" :title="row.badge.title">{{ row.badge.text }}</span>
+              <span v-if="row.pkg.uiNonIsolated" class="ui-badge warn" title="携带非隔离 UI（可读会话流 / 以用户身份调 RPC）">非隔离 UI</span>
+              <span v-if="row.pkg.uiHighRiskSlots?.length" class="ui-badge warn" :title="`声明高危替换席位（${row.pkg.uiHighRiskSlots.join(' / ')}）——整面板替换将接管宿主语言`">高危席位</span>
             </div>
-            <div class="plugin-actions" @click.stop>
-              <label
-                v-if="softGateOf(b)"
-                class="ui-switch"
-                :title="patchDisabled(b.row.name)
-                  ? '行已被强制停用（host-rows.json 行偏好）——先在「插件目录」页签恢复装配并重启宿主'
-                  : softDisabled(b)
-                    ? '软停用开关（当前停用）：开启 = 恢复该插件行为（行本就装载，立即生效）'
-                    : '软停用开关（当前启用）：关闭 = 跳过该插件行为（行仍装载；写 settings 全局默认层，Agent 差异层可覆盖）'"
-              >
-                <input
-                  type="checkbox"
-                  :checked="!softDisabled(b)"
-                  :disabled="busyName === b.row.name || patchDisabled(b.row.name)"
-                  @change="toggleSoftDisable(b, ($event.target as HTMLInputElement).checked)"
-                />
-                <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
-              </label>
-              <Button
-                v-else
-                variant="ghost"
-                size="sm"
-                title="此行未声明行为门控（enabled），无软停用——行级强制停用在「插件目录」页签"
-                @click="tab = 'directory'"
-              >强制停用 →</Button>
-            </div>
-          </div>
-
-          <!-- 本地组：registry ∪ devScan ∪ 会话装载（待审暂存并入徽章态） -->
-          <div class="pl-zone-title">
-            本地（{{ pluginQuery ? `${visibleLocal.length + visiblePending.length} / ` : '' }}{{ catalogLocal.length + catalogPending.length }}）—— 扫描 &lt;数据根&gt;/plugins/（安装态 ∪ 开发面 ∪ 会话装载）
-          </div>
-          <div class="pl-dev-hint">
-            开发目录布局：<code>{{ root ?? '<数据根>' }}/plugins/&lt;agentId&gt;/&lt;name&gt;/</code>（含 manifest.json + 入口）
-          </div>
-
-          <!-- 待审（徽章态；市场/发布暂存在此人审） -->
-          <div v-for="p in visiblePending" :key="'p-' + p.pendingId" class="plugin-item ui-row">
-            <div class="plugin-info">
-              <div class="plugin-title-row">
-                <span class="plugin-name">{{ p.name }}</span>
-                <span class="plugin-version">v{{ p.version }}</span>
-                <span class="ui-badge info" title="暂存待人审">待审</span>
-                <span class="plugin-meta">owner: {{ p.owner }}</span>
-              </div>
-              <div class="plugin-desc">暂存待人审——安装前可查看全部文件（只读代理）与内容哈希</div>
-            </div>
-            <div class="plugin-actions" @click.stop>
-              <Button variant="ghost" size="sm" :disabled="busyName === p.name" @click="reviewRecord = pendingToStaging(p)">审查文件与授予</Button>
-              <Button variant="danger" size="sm" :disabled="busyName === p.name" @click="rejectPending(p)">拒绝</Button>
-            </div>
-          </div>
-
-          <!-- 本地行（六态徽章 + 动作） -->
-          <div v-if="catalogLocal.length === 0 && catalogPending.length === 0" class="pl-empty">暂无本地插件（安装 / 开发 / 会话装载均空）</div>
-          <div v-else-if="visibleLocal.length === 0 && visiblePending.length === 0" class="pl-empty">无命中的本地插件——清除搜索查看全部 {{ catalogLocal.length + catalogPending.length }} 项</div>
-          <div v-for="l in visibleLocal" :key="'l-' + l.name" class="plugin-item ui-row">
-            <div class="plugin-info">
-              <div class="plugin-title-row">
-                <span class="plugin-name">{{ l.name }}</span>
-                <span v-if="l.version" class="plugin-version">v{{ l.version }}</span>
-                <span class="ui-badge" :class="STATE_LABELS[l.state]?.cls" :title="STATE_LABELS[l.state]?.title">
-                  {{ STATE_LABELS[l.state]?.text ?? l.state }}
-                </span>
-                <span v-if="l.owner" class="plugin-meta" title="归属 Agent（开发/安装者）">owner: {{ l.owner }}</span>
-                <span v-if="l.sessionOnly" class="ui-badge warn" title="会话级装载（重启即失）">会话级</span>
-                <span v-if="l.uiNonIsolated" class="ui-badge warn" title="M23 F7：携带非隔离 UI（可读会话流/以用户身份调 RPC）">非隔离 UI</span>
-                <span v-if="l.uiHighRiskSlots?.length" class="ui-badge warn" :title="`M27 D13：声明高危替换席位（${l.uiHighRiskSlots.join('/')}）——整面板替换将接管宿主语言，须实现对应宿主行为`">高危席位</span>
-              </div>
-              <div class="plugin-desc">
-                {{ l.description ?? l.dir ?? '' }}
-                <span v-if="l.state === 'failed' && l.error" class="pl-fail-note" :title="l.error">（{{ l.error.slice(0, 80) }}）</span>
-                <span v-if="l.state === 'skipped' && l.reason" class="pl-fail-note">（{{ l.reason }}）</span>
-              </div>
-            </div>
-            <div class="plugin-actions" @click.stop>
-              <template v-if="l.state === 'dev'">
-                <Button variant="ghost" size="sm" :disabled="busyName === l.name" @click="registerLocal(l)">装载</Button>
-                <Button variant="ghost" size="sm" :disabled="busyName === l.name" @click="stageLocal(l)">暂存发布</Button>
-              </template>
-              <template v-else-if="l.state === 'loaded'">
-                <Button variant="ghost" size="sm" :disabled="busyName === l.name" @click="unloadLocal(l)">卸载装载</Button>
-                <Button variant="danger" size="sm" :disabled="busyName === l.name" @click="uninstallLocal(l)">永久卸载</Button>
-              </template>
-              <template v-else-if="l.state === 'installed' || l.state === 'failed' || l.state === 'skipped'">
-                <Button variant="danger" size="sm" :disabled="busyName === l.name" @click="uninstallLocal(l)">永久卸载</Button>
-              </template>
+            <div class="pl-desc" :title="row.pkg.manifest.description">{{ row.pkg.manifest.description ?? '（插件包无描述）' }}</div>
+            <div class="pl-meta">
+              <span>权限 {{ row.pkg.permissions.join(' / ') || '无' }}</span>
+              <span>{{ row.pkg.owner !== 'host' && row.pkg.owner !== 'user' ? `安装者 ${row.pkg.owner} · ` : '' }}{{ dateOf(row.pkg.installedAt) }}</span>
+              <span :title="row.pkg.hash">hash {{ row.pkg.hash.slice(0, 8) }}</span>
+              <span v-for="s in providesSummary(row.pkg.manifest.provides)" :key="s">{{ s }}</span>
             </div>
           </div>
         </div>
-
-        <!-- ▸ 视图：工具（requiredTags 徽章 + 参数表格化弹窗；同源行大组折叠） -->
-        <div v-else-if="view === 'tools'" class="pl-list">
-          <div class="pl-zone-title">工具目录（{{ tools.length }}）—— 详情看参数表；启停/暴露在 Agent「插件配置 · 工具」视图；同源行大组默认收起</div>
-          <div v-if="tools.length === 0" class="pl-empty">暂无工具</div>
-          <template v-for="row in toolRows" :key="row.kind === 'group' ? 'tg-' + row.group.owner : 'tool-' + row.tool.name">
-            <div
-              v-if="row.kind === 'group'"
-              class="tool-group-head"
-              :title="`同一装配行（${row.group.owner}）注册的 ${row.group.tools.length} 个工具——点击${toolGroupExpanded(row.group) ? '收起' : '展开'}`"
-              @click="toggleToolGroup(row.group)"
-            >
-              <span class="evt-caret"><Icon :name="toolGroupExpanded(row.group) ? 'chevron-down' : 'chevron-right'" :size="14" /></span>
-              <span class="tool-group-name">{{ row.group.label }}</span>
-              <span class="evt-row-count">{{ row.group.tools.length }}</span>
-            </div>
-            <div v-else class="plugin-item ui-row clickable" :class="{ 'tool-in-group': row.grouped }" @click="toolDetail = row.tool">
-              <div class="plugin-info">
-                <div class="plugin-title-row">
-                  <span class="plugin-name">{{ row.tool.label || row.tool.name }}</span>
-                  <span v-if="row.tool.label && row.tool.label !== row.tool.name" class="plugin-alias" :title="`id: ${row.tool.name}`">{{ row.tool.name }}</span>
-                  <span v-for="r in row.tool.requiredTags ?? []" :key="r" class="ui-badge tag" :class="'tt-' + r" title="能力标签（AND）——调用方能力集须全含才可用">{{ r }}</span>
-                </div>
-                <div class="plugin-desc">{{ row.tool.description }}</div>
-              </div>
-              <div class="plugin-actions">
-                <span class="plugin-hint">详情 <Icon name="chevron-right" :size="11" /></span>
-              </div>
-            </div>
-          </template>
+        <div class="pl-actions">
+          <Button variant="danger" size="sm" :disabled="busyName === row.pkg.manifest.name" @click="uninstall(row.pkg)">卸载</Button>
         </div>
-
-        <!-- ▸ 视图：事件（树状：scope 根 → 事件 → 监听器叶节点——SessionList 同款交互） -->
-        <div v-else class="pl-list">
-          <div class="pl-zone-title">
-            事件清单（{{ runEvents.length }} run + {{ hostEvents.length }} host）——
-            全量以声明目录为准；叶节点「停用」= 进程级治理（owner::event）
-          </div>
-
-          <div class="evt-tree">
-            <template v-for="root in EVT_SCOPE_ROOTS" :key="root.key">
-              <div class="evt-scope-node" :class="root.key === '@run' ? 'run' : 'host'" :title="root.hint" @click="toggleEvtNode(root.key)">
-                <span class="evt-caret"><Icon :name="evtCollapsed.has(root.key) ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
-                <span class="evt-row-name">@scope {{ root.label }}</span>
-                <span class="evt-row-count">{{ root.list.value.length }}</span>
-              </div>
-              <template v-if="!evtCollapsed.has(root.key)">
-                <template v-for="ev in root.list.value" :key="root.key + ev.name">
-                  <div class="evt-node" @click="toggleEvtNode(ev.name)">
-                    <span class="evt-caret"><Icon :name="evtCollapsed.has(ev.name) ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
-                    <span class="evt-row-name">{{ ev.name }}</span>
-                    <span class="evt-row-count">{{ ev.listeners?.length ?? 0 }} 监听</span>
-                    <span v-if="(ev.listeners ?? []).some((l) => l.prepend)" class="evt-pre-badge" title="链首有 prepend 监听器（插队执行）">prepend</span>
-                  </div>
-                  <div v-if="!evtCollapsed.has(ev.name)" class="evt-leaves">
-                    <div v-if="eventDescOf(ev)" class="evt-node-desc">{{ eventDescOf(ev) }}</div>
-                    <div v-for="(l, i) in ev.listeners" :key="i"
-                      class="evt-leaf"
-                      :class="{ dim: isPolicyDisabled(l.owner, ev.name) }"
-                    >
-                      <span class="evt-leaf-icon" title="监听器（owner 注册的事件监听）"><Icon name="activity" :size="13" /></span>
-                      <span class="evt-leaf-owner" :title="`owner: ${l.owner}${l.prepend ? '（prepend）' : ''}`">{{ l.row ?? l.owner }}</span>
-                      <span class="evt-leaf-desc">{{ listenerDesc(l, ev.name) }}</span>
-                      <span v-if="l.prepend" class="evt-leaf-tag">prepend</span>
-                      <span v-if="isPolicyDisabled(l.owner, ev.name)" class="evt-leaf-tag off">已停用 · 重启生效</span>
-                      <button
-                        v-if="!isPolicyDisabled(l.owner, ev.name)"
-                        class="evt-gov mini"
-                        title="停用该监听器（重启生效）——治理键 owner::event 写 config events.disabled"
-                        @click.stop="openGov(l.owner, ev.name)"
-                      ><Icon name="x" :size="10" />停用</button>
-                    </div>
-                    <div v-if="!ev.listeners?.length" class="evt-leaf-empty">零监听器——声明目录条目</div>
-                  </div>
-                </template>
-                <div v-if="root.list.value.length === 0" class="pl-empty">暂无 {{ root.label }} 域事件</div>
-              </template>
-            </template>
-          </div>
-
-          <div class="pl-anno">
-            治理键 = <code>owner::event</code>（owner 原文；停用集存 config <code>events.disabled</code>）。生效时机：注册期吞注册 + boot 末清扫——已注册条目需重启进程（yml 行）或重载插件。承重半边停用可破坏插件内部不变量（session 桶一致性、archive 三闸、供应链防线）——停用前看清角色注释。机械上不做监听器间依赖分析（数据流不可见）。
+      </div>
+      <!-- 登记残留（卸载半态）：无安装记录可操作——给出修复指引 -->
+      <div v-for="h in orphanRows" :key="'orphan-' + h.name" class="ui-row pl-pkg is-orphan">
+        <div class="pl-main">
+          <div class="pl-icon"><Icon name="package" :size="15" /></div>
+          <div class="pl-col">
+            <div class="pl-title">
+              <span class="pl-name">{{ h.name }}</span>
+              <span class="ui-badge err">登记残留</span>
+            </div>
+            <div class="pl-desc pl-desc-wrap">{{ h.issues.join('；') }}——重装该插件，或手工清理数据根 profile/installed.yml 的对应条目</div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ══════ 页签 3：插件市场（M24 P5） ══════ -->
-    <div v-else class="pl-list pl-market">
-      <div class="mkt-search">
-        <SearchInput
-          v-model="marketQuery"
-          class="mkt-input"
-          placeholder="搜索 npm / github（npm keywords:agentchat-plugin / github topic:agentchat-plugin）"
-          @keyup.enter="runMarketSearch"
-        />
-        <Button variant="ghost" size="sm" :disabled="marketLoading" @click="runMarketSearch">{{ marketLoading ? '搜索中…' : '搜索' }}</Button>
+    <!-- ══ 页签 3：待审（暂存记录 → 审查文件与授予 / 拒绝） ══ -->
+    <div v-else class="pl-body">
+      <div class="pl-filter">
+        <SearchInput v-model="query" class="pl-search" placeholder="搜索待审插件（名称 / 描述 / 申请者）" />
+        <span class="pl-count">{{ pendingRows.length }} 个</span>
       </div>
-      <div v-if="marketError" class="pl-error">{{ marketError }}</div>
-      <div v-if="!marketLoading && marketResults.length === 0" class="pl-empty">
-        无搜索结果。市场按 opt-in 发现标记检索：npm 包 keywords 加 <code>agentchat-plugin</code>、GitHub 仓库挂 topic <code>agentchat-plugin</code> 即可被搜到（不标则不出现）；安装一律走暂存人审。要分发自己的插件，发布时自标即可。
-      </div>
-      <div v-for="(r, i) in marketResults" :key="'m-' + i" class="plugin-item ui-row">
-        <div class="plugin-info">
-          <div class="plugin-title-row">
-            <span class="plugin-name">{{ r.name }}</span>
-            <span v-if="r.version" class="plugin-version">v{{ r.version }}</span>
-            <span class="ui-badge dim">{{ SOURCE_LABELS[r.source] ?? r.source }}</span>
-          </div>
-          <div class="plugin-desc">
-            {{ r.description ?? '（无描述）' }}
-            <span v-if="r.downloads !== undefined" class="plugin-meta"><Icon name="download" :size="10" /> {{ r.downloads }}/周</span>
-            <span v-if="r.stars !== undefined" class="plugin-meta"><Icon name="star" :size="10" /> {{ r.stars }}</span>
+      <div v-if="staging.length === 0" class="pl-empty">没有待审的插件</div>
+      <div v-else-if="pendingRows.length === 0" class="pl-empty">无命中的待审插件——清除搜索查看全部 {{ staging.length }} 个</div>
+      <div v-for="p in pendingRows" :key="p.id" class="ui-row pl-pkg is-pending">
+        <div class="pl-main">
+          <div class="pl-icon"><Icon name="package" :size="15" /></div>
+          <div class="pl-col">
+            <div class="pl-title">
+              <span class="pl-name" title="查看详情" @click="openDetail('pending', p)">{{ p.manifest.name }}</span>
+              <span class="pl-id">v{{ p.manifest.version }}</span>
+              <span class="ui-badge dim">{{ sourceLabel(p.source) }}</span>
+              <span class="ui-badge warn">待审</span>
+            </div>
+            <div class="pl-desc pl-desc-wrap">{{ p.manifest.description ?? '暂存待人审——安装前可查看全部文件（只读代理）与内容哈希' }}</div>
+            <div class="pl-meta">
+              <span>申请者 {{ p.owner }}</span>
+              <span>申请权限 {{ p.requiredGrants.join(' / ') || '无' }}</span>
+              <span>{{ dateOf(p.createdAt) }}</span>
+              <span :title="p.hash">hash {{ p.hash.slice(0, 8) }}</span>
+              <span v-for="s in providesSummary(p.manifest.provides)" :key="s">{{ s }}</span>
+            </div>
           </div>
         </div>
-        <div class="plugin-actions" @click.stop>
-          <a v-if="r.url" class="pl-link" :href="r.url" target="_blank" rel="noreferrer">来源</a>
-          <Button variant="primary" size="sm" @click="installTarget = r">安装</Button>
+        <div class="pl-actions">
+          <Button variant="ghost" size="sm" :disabled="busyName === p.manifest.name" @click="reviewRecord = p">审查文件与授予</Button>
+          <Button variant="danger" size="sm" :disabled="busyName === p.manifest.name" @click="rejectPending(p)">拒绝</Button>
         </div>
       </div>
-      <div class="pl-anno">安装流：第三方来源 = 供应链人审（M23 B2 裁决维持）——安装 → <b>暂存</b>进入「目录 · 插件 · 本地」组（待审徽章 + 审查文件弹窗：只读文件树 / 哈希 / 权限快照 / 来源锚定）→ 人审批准 → 安装装载。与 Agent 自开发免审流（install_plugin）分立。</div>
+      <div class="pl-anno">批准后自动登记 installed.yml，并按包声明的面进入对应基座；本地开发插件经 <code>install_plugin</code> 免审定型，不走人审。</div>
     </div>
 
-    <!-- 配置弹窗（全局默认层实例——插件库卡片专用；enabled 分区 = 行为门控） -->
-    <ExtensionSettingsModal
-      :entry="configEntry"
-      mode="global"
-      @close="configEntry = null"
-      @saved="emit('refresh')"
-    />
+    <div class="pl-foot">安装器单写 <code>profile/installed.yml</code> · 已登记 {{ installed.length }} · 待审 {{ staging.length }} · 装完到对应基座装备</div>
 
-    <!-- 工具详情弹窗（头部结构化 + 参数表格；非标准 schema 回落原文） -->
-    <Modal :visible="!!toolDetail" :title="toolDetail ? (toolDetail.label || toolDetail.name) + ' · 工具详情' : ''" :width="560" :z-index="1200" @close="toolDetail = null">
-      <div class="ext-modal-body">
-        <div class="ext-modal-desc">{{ toolDetail?.description }}</div>
-        <div v-if="toolDetail?.requiredTags?.length" class="tool-meta-row">
-          <span class="tool-meta-label">能力标签</span>
-          <span v-for="r in toolDetail.requiredTags" :key="r" class="ui-badge tag" :class="'tt-' + r" title="能力标签（AND）——调用方能力集（base ∪ tags ∪ agent:<id>）须全含才可用">{{ r }}</span>
-        </div>
-        <div v-if="toolDetail?.owner" class="tool-meta-row">
-          <span class="tool-meta-label">来源行</span>
-          <span class="plugin-alias" :title="`注册方装配行：${toolDetail.owner}`">{{ toolOwnerLabel(toolDetail.owner) }}</span>
-        </div>
-        <template v-if="toolParamRows">
-          <div class="tool-meta-label">参数（JSON Schema）</div>
-          <table class="tool-params">
-            <thead>
-              <tr><th>参数</th><th>类型</th><th>必填</th><th>默认</th><th>说明</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in toolParamRows" :key="p.name">
-                <td class="tp-name">{{ p.name }}</td>
-                <td class="tp-type">{{ p.type }}<span v-if="p.enumVals" class="tp-enum">（{{ p.enumVals.join(' | ') }}）</span></td>
-                <td :class="p.required ? 'tp-req' : ''">{{ p.required ? '必填' : '可选' }}</td>
-                <td class="tp-default">{{ p.default ?? '—' }}</td>
-                <td class="tp-desc">{{ p.description ?? '' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </template>
-        <template v-else>
-          <div class="tool-meta-label">参数 Schema（非标准形状，原文呈现）</div>
-          <pre class="pl-schema">{{ JSON.stringify(toolDetail?.parameters ?? {}, null, 2) }}</pre>
-        </template>
-        <div class="pl-anno">「能力标签」与调用方能力集交叉（base ∪ tags ∪ agent:&lt;id&gt;，AND 语义）；「必填」指模型调用时参数必给——两者是不同的门。</div>
-      </div>
-      <template #footer>
-        <Button variant="ghost" @click="toolDetail = null">关闭</Button>
-      </template>
-    </Modal>
-
-    <!-- 市场安装确认弹窗（来源与权限声明 + ui 高亮） -->
-    <Modal :visible="!!installTarget" :title="installTarget ? `安装 ${installTarget.name}${installTarget.version ? ' ' + installTarget.version : ''}？` : ''" :width="460" :z-index="1250" @close="installTarget = null">
-      <div class="ext-modal-body" v-if="installTarget">
-        <div class="mkt-warn">
-          来源：<code>{{ installTarget.source }}</code>（第三方供应链）· 定位 <code>{{ installTarget.spec }}</code><br />
-          第三方来源经<strong>暂存 → 人审 → 安装</strong>（与 Agent 自开发免审流分立）：安装将把包下载进暂存区并在「目录 · 插件 · 本地」生成待审条目；人审可查看全部文件（只读代理）与内容哈希。声明权限以暂存 manifest 快照为准（ui 权限 = 浏览器会话上下文执行，将高亮提示）。
+    <!-- 详情抽屉（已安装 / 待审同形：来源锚定 / 权限 / 哈希 / 供给面 / 安装态 / 生效时机） -->
+    <Sheet :visible="!!detail" :title="detail ? detail.name : ''" side="right" :side-width="520" :z-index="1150" @close="detail = null">
+      <div v-if="detail" class="pl-drawer">
+        <dl class="pl-kv">
+          <dt>版本</dt><dd>v{{ detail.version }}</dd>
+          <dt>描述</dt><dd class="pl-kv-text">{{ detail.description ?? '（无描述）' }}</dd>
+          <dt>来源</dt>
+          <dd>
+            <span class="ui-badge dim">{{ sourceLabel(detail.source) }}</span>
+            <code v-if="detail.source?.spec">{{ detail.source.spec }}</code>
+            <span v-if="detail.source?.commit" class="pl-id" :title="detail.source.commit">commit {{ detail.source.commit.slice(0, 8) }}</span>
+          </dd>
+          <dt>{{ detail.kind === 'installed' ? '已授权限' : '申请权限' }}</dt>
+          <dd>
+            <code v-for="x in detail.permissions" :key="x">{{ x }}</code>
+            <span v-if="detail.permissions.length === 0" class="pl-id">无</span>
+          </dd>
+          <dt>{{ detail.kind === 'installed' ? '安装者' : '申请者' }}</dt><dd>{{ detail.owner }}</dd>
+          <dt>{{ detail.kind === 'installed' ? '安装时间' : '申请时间' }}</dt><dd>{{ dateOf(detail.at, true) }}</dd>
+          <dt>内容哈希</dt><dd><code>{{ detail.hash }}</code></dd>
+          <dt>供给面</dt><dd class="pl-kv-text">{{ providesSummary(detail.provides).join(' · ') || '未声明' }}</dd>
+          <template v-if="detail.kind === 'installed'">
+            <dt>安装态</dt>
+            <dd class="pl-kv-text">{{ detail.health === undefined ? '未对账（健康面不可用）' : detail.health.issues.length > 0 ? detail.health.issues.join('；') : '健康：registry.json × plugins/ 物化 × installed.yml 登记三方一致' }}</dd>
+          </template>
+          <dt>流程</dt><dd class="pl-kv-text">安装 → 暂存 → 人审（文件 / 哈希 / 权限）→ 批准 → 登记 <code>installed.yml</code> → 基座反向适配</dd>
+          <dt>生效</dt>
+          <dd class="pl-kv-text">{{ detail.kind === 'installed' ? '装载发生在 Agent 壳 boot——装了 ≠ 生效：进 Agent 壳的行还要到 Agent 基座装备后重启壳；进界面的行刷新即生效。' : '批准后自动登记 installed.yml，并按包声明的面进入对应基座。' }}</dd>
+        </dl>
+        <div class="pl-drawer-foot">
+          <Button variant="ghost" @click="detail = null">关闭</Button>
+          <Button v-if="detail.kind === 'pending'" variant="primary" @click="reviewFromDetail">审查文件与授予</Button>
+          <Button v-else-if="detail.installed" variant="danger" :disabled="busyName === detail.name" @click="uninstall(detail.installed)">卸载</Button>
         </div>
       </div>
-      <template #footer>
-        <Button variant="ghost" @click="installTarget = null">取消</Button>
-        <Button variant="primary" :disabled="installStaging" @click="stageFromMarket">{{ installStaging ? '下载暂存中…' : '暂存并待审' }}</Button>
-      </template>
-    </Modal>
+    </Sheet>
 
-    <!-- 治理停用确认弹窗（承重警示 + 保护行特殊文案 + 影响时机——M25 P2；P6 措辞统一「停用」） -->
-    <Modal
-      :visible="!!govTarget"
-      :title="govTarget ? `停用 ${govTarget.owner} 的 ${govTarget.event} 监听？` : ''"
-      :width="460"
-      :z-index="1280"
-      @close="govTarget = null"
-    >
-      <div class="ext-modal-body" v-if="govTarget">
-        <div class="mkt-warn">
-          <template v-if="PROTECTED_ROWS.has(govTarget.owner)">
-            <Icon name="alert-circle" :size="12" /><strong>保护行：</strong>{{ govTarget.owner }} 承担安全防线（门禁/沙箱/供应链 gate）。停用后<strong>全部 Agent</strong> 失去该防线——自担风险。
-          </template>
-          <template v-else-if="BEARING_ROWS.has(govTarget.owner)">
-            <Icon name="alert-circle" :size="12" /><strong>承重警示：</strong>该监听器承担插件内部不变量（如会话桶一致性 / 用量记账）。停用可破坏对应功能。
-          </template>
-          <template v-else>
-            治理键 <code>{{ govTarget.owner }}::{{ govTarget.event }}</code>
-          </template>
-          <br /><br />
-          生效时机：注册期——已注册条目需重启进程（yml 行）或重载插件。吞注册 ≠ veto：剩余监听器自动构链照常跑。
-        </div>
-        <label class="evt-gov-ack" v-if="PROTECTED_ROWS.has(govTarget.owner) || BEARING_ROWS.has(govTarget.owner)">
-          <input v-model="govAck" type="checkbox" />
-          <span>我了解停用后果（{{ BEARING_ROWS.has(govTarget.owner) ? '承重行' : '保护行' }}），自担风险</span>
-        </label>
-      </div>
-      <template #footer>
-        <Button variant="ghost" @click="govTarget = null">取消</Button>
-        <Button
-          variant="danger"
-          :disabled="govBusy || ((PROTECTED_ROWS.has(govTarget?.owner ?? '') || BEARING_ROWS.has(govTarget?.owner ?? '')) && !govAck)"
-          @click="applyGov"
-        >{{ govBusy ? '写入中…' : '确认停用' }}</Button>
-      </template>
-    </Modal>
-
-    <!-- 暂存人审弹窗（M23 组件复用） -->
-    <StagingReviewModal
-      :record="reviewRecord"
-      :permissions="permissions"
-      @close="reviewRecord = null"
-      @done="onReviewDone"
-    />
+    <!-- 暂存人审弹窗（M23 组件复用：只读文件树 / 哈希 / 权限快照 / 来源锚定） -->
+    <StagingReviewModal :record="reviewRecord" :permissions="permissions" @close="reviewRecord = null" @done="onReviewDone" />
     <ConfirmDialog ref="confirmRef" />
   </div>
 </template>
 
 <style scoped>
-/* 根：填充高度 + 隐藏外溢——滚动收口在右侧清单区（左导航/页签头固定） */
-.plugin-library { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
-.pl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
-/* 页签/刷新钮已归 kit Tabs line + Button（cr-171）；.pl-tabs 只作定位类 */
-.pl-error { padding: 6px 10px; border-radius: var(--r-sm); background: rgba(var(--err-rgb), 0.1); color: var(--err); font-size: 12px; flex-shrink: 0; }
-/* 批量还原行（最小集 / 出厂）——「插件目录」页签 */
-.pl-reset-row { display: flex; gap: 8px; }
-.pl-safemode {
-  padding: 8px 12px; border-radius: var(--r-md); font-size: 12px; line-height: 1.5;
-  color: var(--warn);
-  border: 1px solid rgba(var(--warn-rgb), 0.45);
-  background: rgba(var(--warn-rgb), 0.1);
-  flex-shrink: 0;
-}
-.pl-warn { padding: 5px 10px; border-radius: var(--r-sm); font-size: 11px; color: var(--warn); background: rgba(var(--warn-rgb), 0.08); word-break: break-all; }
+/* 根：填充主区高度 + 隐藏外溢——滚动收口在页签体（页头 / 横幅 / 页签固定） */
+.pl { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 
-/* 目录布局：左导航固定 + 右面板独立滚动 */
-.pl-catalog { flex: 1; min-height: 0; display: flex; gap: 14px; align-items: stretch; }
-/* 左导航已归 kit Tabs pill（cr-171）；.pl-leftnav 只作定位类 */
-.pl-leftnav { width: 128px; flex: none; align-self: flex-start; }
-.pl-pane { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 2px; }
-.pl-list { display: flex; flex-direction: column; gap: 8px; }
-.pl-empty { text-align: center; padding: 18px; color: var(--text-3); font-size: 12px; line-height: 1.7; }
-.pl-empty code { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); background: var(--bg-inset); padding: 1px 5px; border-radius: 4px; }
-.pl-zone-title {
-  margin-top: 6px; padding: 3px 0; font-size: 11px; color: var(--text-3);
-  border-bottom: 1px dashed var(--line);
+/* 页头（原型 base-head：基座图标 + 标题 + 说明） */
+.pl-head { display: flex; align-items: center; gap: 12px; flex: none; }
+.pl-base-icon {
+  width: 36px; height: 36px; border-radius: var(--r-md); flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--primary-tint); color: var(--primary-strong);
 }
-.pl-zone-title:first-child { margin-top: 0; }
-/* P1「只看可配置」过滤行（复选 + 计数在 zone 标题） */
-.pl-filter-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-/* 筛选栏（目录页搜索 + 状态复选；ExtToolsPane .ext-filter-bar 同规格） */
-.pl-filter-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-/* 搜索框已归 kit SearchInput、复选归 kit Checkbox（cr-171）；.pl-search 定宽 */
-.pl-search { flex: 1; min-width: 160px; max-width: 260px; }
-.pl-check { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
-.pl-dev-hint { font-size: 11px; color: var(--text-3); word-break: break-all; }
-.pl-dev-hint code { font-family: var(--font-mono); }
-.pl-anno { font-size: 11px; color: var(--text-3); line-height: 1.7; margin-top: 6px; }
-.pl-fail-note { color: var(--err); font-size: 11px; }
-.pl-link { font-size: 11px; color: var(--primary); text-decoration: none; }
-.pl-link:hover { text-decoration: underline; }
-
-/* 市场页签：整页滚动收口在本区域 */
-.pl-market { flex: 1; min-height: 0; overflow-y: auto; }
-
-/* ── 插件卡片（C8 收敛 A 语言：底座 = ui/row.css .ui-row——透明底 /
-      hover 浮起；此处只剩本组件专属修饰） ── */
-.plugin-item { padding: 8px 12px; }
-.plugin-item.clickable { cursor: pointer; }
-.plugin-item.inactive { opacity: .6; }
-.plugin-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.plugin-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-/* 主名 = 人类可读 label（无 label 行回落包名）——普通用户视角 */
-.plugin-name { font-size: 12.5px; font-weight: 600; color: var(--text-1); }
-/* 版本徽章：胶囊（ui-badge 同规格的中性变体——版本不是状态，不占语义色） */
-.plugin-version {
-  display: inline-flex; align-items: center; line-height: 1;
-  font-family: var(--font-mono); font-size: 10px;
-  padding: 2px 7px; border-radius: 999px; white-space: nowrap;
-  color: var(--text-3); background: var(--bg-inset);
-  border: 1px solid var(--line);
+.pl-base-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pl-base-title h3 {
+  margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight);
+  display: flex; align-items: center; gap: 8px; color: var(--text-1);
 }
-/* 技术包名（label 主名旁的次级标识）：mono 小字淡色——普通用户不在意，
-   开发者仍可锚点定位（反转旧「包名主位」裁决，2026-09-05 后续反馈） */
-.plugin-alias { font-size: 10.5px; font-weight: 400; color: var(--text-3); font-family: var(--font-mono); }
-/* 徽章家族（状态/⚙ 可配置/能力标签）已统一迁 ui/badge.css .ui-badge——
-   组件 scoped 不再自建（防两份漂移） */
-.plugin-meta { font-size: 10px; color: var(--text-3); font-family: var(--font-mono); display: inline-flex; align-items: center; gap: 4px; }
-/* 描述提级 text-3 → text-2：主名弱化包名后，描述是普通用户的主要阅读面 */
-.plugin-desc {
-  font-size: 11px; color: var(--text-2);
+.pl-sub { font-size: var(--fs-xs); color: var(--text-3); }
+.pl-id { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
+
+/* 说明横幅 / 错误 / 待审提醒 */
+.pl-banner {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; flex: none;
+  border-radius: var(--r-md); background: var(--primary-tint); border: 1px solid var(--primary-border-soft);
+  font-size: var(--fs-sm); color: var(--text-2); line-height: var(--lh-loose);
+}
+.pl-banner-ic { display: flex; flex: none; margin-top: 3px; color: var(--primary); }
+.pl-banner code, .pl-empty code, .pl-anno code, .pl-foot code, .pl-desc-wrap code {
+  font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
+  background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
+}
+.pl-error {
+  padding: 8px 12px; border-radius: var(--r-md); flex: none;
+  background: rgba(var(--err-rgb), 0.1); color: var(--err); font-size: var(--fs-sm); line-height: var(--lh-base);
+}
+.pl-pending-note {
+  display: flex; align-items: center; gap: 10px; padding: 6px 12px; flex: none;
+  border-radius: var(--r-md); background: rgba(var(--warn-rgb), 0.1); border: 1px solid rgba(var(--warn-rgb), 0.4);
+  color: var(--warn); font-size: var(--fs-sm);
+}
+.pl-pending-note > span { flex: 1; min-width: 0; }
+.pl-warn {
+  padding: 6px 10px; border-radius: var(--r-sm); flex: none;
+  background: rgba(var(--warn-rgb), 0.08); color: var(--warn); font-size: var(--fs-xs); word-break: break-all;
+}
+
+/* 页签体：独立滚动 */
+.pl-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.pl-filter { display: flex; align-items: center; gap: 8px; flex: none; padding: 2px 0 6px; }
+.pl-search { flex: 1; min-width: 0; max-width: 380px; }
+.pl-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
+.pl-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 28px; text-align: center; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose);
+}
+.pl-empty-hint { font-size: var(--fs-xs); }
+.pl-anno { flex: none; padding: 8px 10px 0; font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-loose); }
+.pl-foot {
+  flex: none; padding-top: 8px; border-top: 1px solid var(--line);
+  font-size: var(--fs-xs); color: var(--text-3);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.plugin-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-shrink: 0; }
-.plugin-hint { font-size: 10.5px; color: var(--text-3); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; }
 
-/* ── 红绿 toggle（绿 = 开；红 = 关）——底座 = ui/row.css .ui-switch；
-      语义由使用处定义：插件目录 = 强制停用开关（patch 装配层），
-      插件配置 = 软停用开关（settings.enabled 行为门控层） ── */
+/* 包卡：底座 = kit .ui-row（透明扁平行）；此处只留专属修饰 */
+.pl-pkg { padding: 8px 10px; }
+/* 待审行：虚线警示框（outline 不占布局位——不破坏 .ui-row 无边框行高） */
+.pl-pkg.is-pending {
+  align-items: flex-start; margin-bottom: 6px;
+  outline: 1px dashed rgba(var(--warn-rgb), 0.55); outline-offset: -1px;
+  background: rgba(var(--warn-rgb), 0.06);
+}
+.pl-pkg.is-pending:hover { background: rgba(var(--warn-rgb), 0.1); }
+.pl-pkg.is-orphan { opacity: 0.85; }
+.pl-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.pl-pkg.is-pending .pl-main { align-items: flex-start; }
+.pl-icon {
+  width: 30px; height: 30px; border-radius: var(--r-sm); flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-inset); color: var(--text-2);
+}
+.pl-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.pl-name { font-weight: 600; color: var(--text-1); cursor: pointer; }
+.pl-name:hover { color: var(--primary); }
+.pl-desc {
+  font-size: var(--fs-xs); color: var(--text-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pl-desc-wrap { white-space: normal; }
+.pl-meta { display: flex; flex-wrap: wrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); }
+.pl-meta > span + span::before { content: '·'; margin: 0 6px; }
+.pl-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.pl-pkg.is-pending .pl-actions { padding-top: 3px; }
 
-/* 动作钮已全量归 kit Button（cr-171——soft/danger/primary 变体对应原
-   pl-btn / .danger / .primary 三态）；本块无存留样式 */
-
-/* ── 工具详情弹窗（结构化头部 + 参数表） ── */
-.tool-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tool-meta-label { font-size: 11px; letter-spacing: .5px; color: var(--text-3); font-weight: 600; }
-.tool-params { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.tool-params th {
-  text-align: left; padding: 5px 8px; color: var(--text-3); font-weight: 500;
-  border-bottom: 1px solid var(--line); white-space: nowrap;
+/* 详情抽屉（kit Sheet right）：键值表 + 吸底动作栏 */
+.pl-drawer { display: flex; flex-direction: column; min-height: 100%; padding: 0 16px; }
+.pl-kv {
+  flex: 1; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px 12px;
+  margin: 0; padding: 8px 0 12px; border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
 }
-.tool-params td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--text-2); vertical-align: top; }
-.tool-params tr:last-child td { border-bottom: none; }
-.tp-name { font-family: var(--font-mono); color: var(--text-1); white-space: nowrap; }
-/* P4 对比度：详情正文性文字（类型/默认值/枚举/说明）从 --text-3 升 --text-2；
-   表头保持 --text-3（字重已足够区分层级） */
-.tp-type { font-family: var(--font-mono); color: var(--text-2); white-space: nowrap; }
-.tp-enum { color: var(--text-2); font-size: 10px; }
-.tp-req { color: var(--warn); font-weight: 500; white-space: nowrap; }
-.tp-default { font-family: var(--font-mono); color: var(--text-2); white-space: nowrap; }
-.tp-desc { line-height: 1.5; color: var(--text-2); }
-
-/* ── 事件视图树（2026-08-30 反馈 #2：对齐运行跟踪（RunTrackingPanel）树
-      规格——30px 行高、透明底色、hover 浮起（bg + 边框 + 微影）、叶动作
-      按钮 hover 浮现；scope 根与事件节点共用一套行样式（.evt-scope-node,
-      .evt-node 同规则组），只以修饰类区分层级与着色） ── */
-.evt-tree { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
-.evt-scope-node, .evt-node {
-  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px;
-  border-radius: var(--r-md); border: 1px solid transparent;
-  cursor: pointer; user-select: none;
-  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
+.pl-kv dt { color: var(--text-3); }
+.pl-kv dd {
+  margin: 0; min-width: 0; color: var(--text-1);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
 }
-.evt-scope-node { margin-top: 6px; }
-.evt-node { padding-left: 22px; }
-.evt-scope-node:hover, .evt-node:hover {
-  background: var(--bg-hover); border-color: var(--line-strong);
-  box-shadow: var(--shadow-hover);
+.pl-kv dd code {
+  font-family: var(--font-mono); font-size: var(--fs-xs);
+  background: var(--bg-inset); padding: 1px 6px; border-radius: 4px; word-break: break-all;
 }
-.evt-caret { display: flex; align-items: center; justify-content: center; width: 16px; flex: none; color: var(--text-3); }
-.evt-row-name {
-  font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--text-1);
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
-}
-.evt-node .evt-row-name { font-size: 11.5px; font-weight: 500; }
-.evt-scope-node.run .evt-row-name { color: var(--primary); }
-.evt-scope-node.host .evt-row-name { color: var(--warn); }
-.evt-row-count {
-  font-size: 10px; color: var(--text-3); background: var(--bg-inset);
-  padding: 1px 7px; border-radius: 999px; font-family: var(--font-mono); flex: none;
-}
-.evt-pre-badge { font-size: 10px; color: var(--warn); white-space: nowrap; flex: none; }
-/* ── 工具视图：同源行大组折叠（组头行 + 组员缩进） ── */
-.tool-group-head {
-  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px;
-  margin-top: 4px;
-  border-radius: var(--r-md); border: 1px solid var(--line); background: var(--bg-surface);
-  cursor: pointer; user-select: none;
-  transition: background var(--dur-fast), border-color var(--dur-fast);
-}
-.tool-group-head:hover { background: var(--bg-hover); border-color: var(--line-strong); }
-.tool-group-name {
-  font-size: 12px; font-weight: 600; color: var(--text-1);
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
-}
-.tool-in-group { padding-left: 26px; }
-/* 监听器叶节点行（透明底；hover 才浮起——不再常显灰底） */
-.evt-leaves { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 6px 38px; }
-.evt-node-desc { font-size: 11px; color: var(--text-2); padding: 3px 8px 1px; line-height: 1.6; }
-.evt-leaf {
-  display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px;
-  border-radius: var(--r-md); border: 1px solid transparent;
-  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
-}
-.evt-leaf:hover {
-  background: var(--bg-hover); border-color: var(--line-strong);
-  box-shadow: var(--shadow-hover);
-}
-/* 叶级图标（运行跟踪 leaf-icon 同位）：占位与事件节点 caret 列对齐——
-   层级一眼可辨（caret 列 = 节点，activity 列 = 监听器叶） */
-.evt-leaf-icon { display: flex; align-items: center; justify-content: center; width: 16px; flex: none; color: var(--text-3); }
-.evt-leaf.dim .evt-leaf-icon { opacity: .5; }
-.evt-leaf.dim .evt-leaf-owner { text-decoration: line-through; opacity: .5; }
-.evt-leaf-owner {
-  font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--text-1);
-  white-space: nowrap; flex: none;
-}
-.evt-leaf-desc { font-size: 11px; color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.evt-leaf-tag {
-  font-size: 10px; color: var(--primary); font-family: var(--font-mono); white-space: nowrap; flex: none;
-}
-.evt-leaf-tag.off { color: var(--err); }
-.evt-leaf-empty { font-size: 11px; color: var(--text-3); padding: 3px 8px; }
-/* 叶节点「停用」按钮（icon + 文案；运行跟踪 leaf-stop 同款 hover 浮现） */
-.evt-gov.mini {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-full);
-  background: transparent; color: var(--text-2); font-size: 10px; cursor: pointer; flex: none;
-  opacity: 0; transition: opacity var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
-}
-.evt-leaf:hover .evt-gov.mini,
-.evt-leaf:focus-within .evt-gov.mini,
-.evt-gov.mini:focus-visible { opacity: 1; }
-.evt-gov.mini:hover { border-color: var(--err); color: var(--err); }
-.evt-gov-ack {
-  display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2);
-  padding: 4px 0;
-}
-.evt-gov-ack input { accent-color: var(--primary); }
-
-/* 市场页签（搜索已归 kit SearchInput——cr-171；.mkt-input 只作弹性布局类） */
-.mkt-search { display: flex; gap: 8px; flex-shrink: 0; }
-.mkt-input { flex: 1; min-width: 0; }
-.mkt-warn {
-  font-size: 12px; color: var(--text-2); line-height: 1.75; padding: 10px 12px;
-  border: 1px solid rgba(var(--warn-rgb), 0.4);
-  background: rgba(var(--warn-rgb), 0.08);
-  border-radius: var(--r-md);
-}
-.mkt-warn code { font-family: var(--font-mono); font-size: 11px; color: var(--text-1); }
-
-/* 弹窗 */
-.ext-modal-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
-.ext-modal-desc { font-size: 13px; color: var(--text-2); line-height: 1.5; }
-.pl-schema {
-  margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm);
-  background: var(--bg-base); color: var(--text-2);
-  font-family: var(--font-mono); font-size: 11px; line-height: 1.6;
-  overflow: auto; white-space: pre-wrap; word-break: break-all;
+.pl-kv-text { display: block; line-height: var(--lh-loose); color: var(--text-2); }
+.pl-drawer-foot {
+  position: sticky; bottom: 0; flex: none;
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 10px 0 4px; border-top: 1px solid var(--line); background: var(--bg-raised);
 }
 </style>
+

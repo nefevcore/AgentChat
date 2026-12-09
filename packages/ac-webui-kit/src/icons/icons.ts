@@ -124,6 +124,9 @@ import IconMilestone from '~icons/lucide/milestone';
 import IconGrid3x3 from '~icons/lucide/grid-3x3';
 // 实验性菜单/browser 工具卡象形（ChatInput 实验性按钮/ToolResultBrowser 动作元信息）
 import IconFlaskConical from '~icons/lucide/flask-conical';
+// 插件库页头 / 包卡象形（cr-1681：设置 · 插件库 发现 / 已安装 / 待审）
+import IconStore from '~icons/lucide/store';
+import IconPackage from '~icons/lucide/package';
 import IconPuzzle from '~icons/lucide/puzzle';
 import IconCircleDot from '~icons/lucide/circle-dot';
 import IconEye from '~icons/lucide/eye';
@@ -280,6 +283,9 @@ export const iconMap: Record<string, Component> = {
   // 实验性菜单/browser 工具卡象形（ChatInput 实验性按钮/ToolResultBrowser）
   'flask-conical': IconFlaskConical,
   puzzle: IconPuzzle,
+  // 插件库页头 / 包卡象形（见顶部 import 注释）
+  store: IconStore,
+  package: IconPackage,
   'circle-dot': IconCircleDot,
   eye: IconEye,
   list: IconList,

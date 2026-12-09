@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "plugin-registry 域前端行（M28 P2 §5.2 settings 退化）：插件库大件——PluginLibraryPane（目录/配置/市场三页签）+ StagingReviewModal（暂存人审）+ ExtensionSettingsModal（扩展配置弹窗）+ ExtToolsPane（Agent 插件配置三视图）经 settings:section 选举席贡献（pluginLibrary 节）；与 ac-plugin-registry 后端行经 RPC 契约面耦合，双向可独立摘除",
+"description": "plugin-registry 域前端行（cr-1682 基座装配视图）：设置「插件与装配」节——两级左树（宿主进程 / 界面 / Agent 壳 ▸ Agent 基座 · 插件市场）；四基座视图（行卡启停 / 全局停用与豁免 / Agent 装备与行内配置三层归因）+ 详情·配置抽屉（kit Sheet）+ 待生效栏；插件市场 = 原「插件库」（发现 / 已安装 / 待审）+ 暂存人审；经 settings:section 选举席贡献，与 ac-plugin-registry 后端行经 RPC 契约面耦合，双向可独立摘除",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*",
@@ -37,7 +37,7 @@
     "@agentchat/webui-kit": "workspace:*",
     "ac-client-runtime": "workspace:*",
     "ac-client-ui-settings": "workspace:*",
-    "ac-client-ui-workspace": "workspace:*",
+    "ac-client-ui-theme": "workspace:*",
     "vue": "^3.4.0"
   },
   "devDependencies": {

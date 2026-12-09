@@ -193,4 +193,27 @@ describe('webui v3 行（wire + 资产面）', () => {
     const wire = await (await fetch(`http://127.0.0.1:${port}/api/ui/wire`)).json() as { rows: unknown[] };
     expect(wire.rows).toEqual([]); // ghost 解析失败跳过；off 停用不装载
   });
+  it('webui/rows（cr-1682 基座装配取数面）：基座点名 ∪ installed + 停用态', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ac-webui-v3-'));
+    roots.push(root);
+    await writeProfile(root, [
+      { id: 'todo', name: 'link:packages/plug-todo' },
+      { id: 'off', name: 'link:packages/plug-off' },
+    ]);
+    await writeFile(join(root, 'profile', 'webui.patch.yml'), '- id: off\n  disabled: true\n');
+    await writeFile(join(root, 'profile', 'installed.yml'), '- id: third\n  name: link:packages/plug-third\n');
+    const ctx = new Context();
+    const svc = new WebServerService(ctx, { port: 0, heartbeatMs: 0 } as never);
+    servers.push(svc);
+    ctx.plugin(makeWebuiRowV3({ baseUrl: pathToFileURL(root).href + '/', profileDir: join(root, 'profile'), shellSeeds: {} }));
+    await settle({});
+
+    const rows = await svc.callRpc('webui/rows') as { rows: Array<Record<string, unknown>> };
+    expect(rows.rows).toEqual([
+      { id: 'todo', pkg: 'packages/plug-todo', factory: true, disabled: false, installed: false },
+      { id: 'off', pkg: 'packages/plug-off', factory: true, disabled: true, installed: false },
+      { id: 'third', pkg: 'packages/plug-third', factory: false, disabled: false, installed: true },
+    ]);
+  });
+
 });

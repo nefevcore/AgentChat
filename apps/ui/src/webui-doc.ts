@@ -51,6 +51,64 @@ export interface WebuiDocRow {
   factory: boolean;
 }
 
+/** 行清单条目（cr-1682 基座装配「界面」视图——含被停用行；停用态合成） */
+export interface WebuiRowListing {
+  id: string;
+  /** 包目录（link: 去 link: 的仓库相对路径；裸名 = 模块名原样） */
+  pkg: string;
+  /** 出厂行（基座点名） */
+  factory: boolean;
+  /** 被用户层 / installed 登记 disabled（不进 wire） */
+  disabled: boolean;
+  /** installed.yml 登记的第三方 web 行 */
+  installed: boolean;
+}
+
+/**
+ * 行清单（cr-1682 设置 UI 基座装配「界面」视图的取数面）：基座点名 ∪
+ * installed 登记（不看 face——装载入口判定，与 deriveWebuiRows 同口径），
+ * 附停用态。只读派生，不改求值语义。
+ */
+export function listWebuiRows(profileDir: string): { rows: WebuiRowListing[]; warnings: string[] } {
+  const warnings: string[] = [];
+  const base = readDoc(path.join(profileDir, 'webui.yml'));
+  if (base === null) return { rows: [], warnings: ['webui 基座文档缺席（部署链未跑？）'] };
+  const customAll = [...(readDoc(path.join(profileDir, 'webui.patch.yml')) ?? []), ...(readDoc(path.join(profileDir, 'webui-custom.patch.yml')) ?? [])];
+  let installed: InstalledEntry[] = [];
+  try {
+    const installedFile = fs.existsSync(path.join(profileDir, 'installed.yml'))
+      ? path.join(profileDir, 'installed.yml')
+      : path.join(profileDir, 'installed.patch.yml');
+    const raw = yaml.load(fs.readFileSync(installedFile, 'utf-8')) as unknown;
+    if (Array.isArray(raw)) installed = raw as InstalledEntry[];
+  } catch {
+    // installed 缺席 = 无第三方 web 面
+  }
+  const disabled = new Set([
+    ...customAll.filter((e) => e.disabled === true).map((e) => e.id),
+    ...installed.filter((e) => e.disabled === true).map((e) => e.id),
+  ]);
+  const rows: WebuiRowListing[] = base.map((e) => ({
+    id: e.id,
+    pkg: (e.name ?? e.id).replace(/^link:/, ''),
+    factory: true,
+    disabled: disabled.has(e.id),
+    installed: false,
+  }));
+  const seen = new Set(rows.map((r) => r.id));
+  for (const e of installed) {
+    if (seen.has(e.id)) continue; // 撞名：基座行优先
+    rows.push({
+      id: e.id,
+      pkg: (e.name ?? e.id).replace(/^link:/, ''),
+      factory: false,
+      disabled: disabled.has(e.id),
+      installed: true,
+    });
+  }
+  return { rows, warnings };
+}
+
 export interface WebuiDocResult {
   rows: WebuiDocRow[];
   warnings: string[];

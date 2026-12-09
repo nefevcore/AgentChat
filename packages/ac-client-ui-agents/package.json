@@ -42,7 +42,6 @@
     "ac-client-ui-layout": "workspace:*",
     "ac-client-ui-conversation": "workspace:*",
     "ac-client-ui-llm-pool": "workspace:*",
-    "ac-client-ui-plugin-registry": "workspace:*",
     "ac-client-ui-settings": "workspace:*",
     "ac-client-ui-theme": "workspace:*",
     "ac-client-ui-timer": "workspace:*",

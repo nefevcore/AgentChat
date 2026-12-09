@@ -23,7 +23,7 @@ import { HOST_MODULE_SPECS } from '../scripts/host-module-table.ts';
 import type { Plugin, Context } from '@agentchat/cordis';
 import { Loader } from '@agentchat/cordis-loader';
 import { WebuiWireGraph } from './webui-graph.ts';
-import { deriveWebuiRows, type WebuiDocRow } from './webui-doc.ts';
+import { deriveWebuiRows, listWebuiRows, type WebuiDocRow } from './webui-doc.ts';
 // webServer 契约增强（declare module 全局合并靠 include src 面闭合）
 import type {} from 'ac-web-server';
 
@@ -187,6 +187,13 @@ export function makeWebuiRowV3(options: WebuiRowV3Options): Plugin {
         call.res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         call.res.end(JSON.stringify(graph.wire()));
       });
+
+      // 界面行清单（cr-1682 设置 UI 基座装配「界面」视图取数面）：文档
+      // 意志读侧派生——基座点名 ∪ installed 登记 + 停用态。停用写面在
+      // plugin-registry 行（base/layer-set proc=webui——webui.patch.yml 与
+      // host/shell 用户层同文件族、同写者）；生效 = 宿主重扫（本行 boot 读
+      // 文档——写后需 restart_host 或下次 wire 重建）。
+      web.registerRpc('webui/rows', () => listWebuiRows(options.profileDir));
 
       // ---- 资产面：原位服务 + realpath 囚笼 + MIME 白名单 ----
       web.route('GET', '/ui-asset/:id/:rev/*', async (call) => {

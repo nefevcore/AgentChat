@@ -3,6 +3,8 @@
 // 词形扩展 / cr-1004 文件族改名：原 <proc>-custom.patch.yml——「patch」
 // 中缀专属差量文档，装配+管控混名的旧名退役）。写者 = 设置 UI/用户
 //（repo 不部署本文件——用户域；数据根 profile/ 下）。
+// cr-1682：writeAssemblyPatch 落地——设置 UI 的基座装配视图成为首个程序化
+// 写者（此前仅用户手写）；读面不变。
 //
 // 词形（cr-1004 §四——全层共用一套，cordis 方言邻接；层权限表在
 // assembly-governance.md §一）：
@@ -37,6 +39,16 @@ import * as path from 'node:path';
 import yaml from 'js-yaml';
 import { materializedDirOf, rowDescriptorsOfDir } from './installed-rows.ts';
 import type { RowDescriptor } from './rowset.ts';
+
+/** 用户层条目在盘上的完整词形（含 replace——读面拆成 entries + replace
+ * 两半，写面要整写回，故写侧用本形状） */
+export interface AssemblyPatchEntryDoc {
+  id: string;
+  disabled?: boolean;
+  except?: string[];
+  config?: Record<string, unknown>;
+  replace?: string;
+}
 
 /** 差量层条目（cr-1022 批2 起专属用户全局层 <base>.patch.yml——只做停用
  * 与 config；定义入口禁入。随 cr-1022 批3 存量迁移收口进一步收窄） */
@@ -106,6 +118,77 @@ export function readAssemblyPatch(profileDir: string, proc: 'host' | 'shell' | '
     entriesOut.push(entry);
   }
   return { entries: entriesOut, replace, warnings };
+}
+
+/**
+ * webui 基座文档点名行 id ∪ installed 登记（cr-1682——基座装配视图「界面」
+ * 写面的合法集：界面行非行集面，row-catalog 不收录，id 只在文档里）。
+ * 两文件缺席 / 坏形 = 空集（写面自然拒绝一切——fail-loud 由调用方给）。
+ */
+export function readWebuiDocIds(profileDir: string): string[] {
+  const ids: string[] = [];
+  const read = (file: string): void => {
+    try {
+      const data = yaml.load(fs.readFileSync(path.join(profileDir, file), 'utf-8')) as unknown;
+      if (!Array.isArray(data)) return;
+      for (const e of data) {
+        if (e !== null && typeof e === 'object' && typeof (e as { id?: unknown }).id === 'string') ids.push((e as { id: string }).id);
+      }
+    } catch { /* 缺席 / 坏形 = 无贡献 */ }
+  };
+  read('webui.yml');
+  read('installed.yml');
+  return ids;
+}
+
+/**
+ * 用户层文件位（cr-1682）：现名 <proc>.patch.yml 在场用现名；仅有旧名
+ * <proc>-custom.patch.yml（改名窗口期手写件）时沿用旧名位——写回旧位，
+ * 不制造两份层文件（读面新旧双读，写面单点）。
+ */
+export function assemblyPatchFile(profileDir: string, proc: 'host' | 'shell' | 'webui'): string {
+  const current = path.join(profileDir, proc + '.patch.yml');
+  if (fs.existsSync(current)) return current;
+  const legacy = path.join(profileDir, proc + '-custom.patch.yml');
+  return fs.existsSync(legacy) ? legacy : current;
+}
+
+/**
+ * 写用户层（cr-1682——设置 UI 基座装配视图的写口；此前本层仅用户手写）。
+ * 整写：entries 即层全文（调用方持读-改-写）。只写非缺省字段（undefined
+ * 不落键）；与 readAssemblyPatch 词形同构——读回等值是写面契约。
+ * 原子写（临时文件 + rename）+ 留一代备份 .bak（与 agent.patch.yml 写侧
+ * 同纪律：层文件是跨版本持久的用户数据）。目录缺席即建（数据根 profile/
+ * 由部署链物化，但独立形态 / 旧数据根可能缺）。
+ */
+export function writeAssemblyPatch(
+  profileDir: string,
+  proc: 'host' | 'shell' | 'webui',
+  entries: AssemblyPatchEntryDoc[],
+): string {
+  fs.mkdirSync(profileDir, { recursive: true });
+  const file = assemblyPatchFile(profileDir, proc);
+  const docs = entries.map((e) => {
+    const doc: Record<string, unknown> = { id: e.id };
+    if (e.disabled === true) {
+      doc.disabled = true;
+      if (e.except !== undefined && e.except.length > 0) doc.except = [...e.except];
+    }
+    if (e.config !== undefined && Object.keys(e.config).length > 0) doc.config = e.config;
+    if (e.replace !== undefined && e.replace !== '' && e.disabled !== true) doc.replace = e.replace;
+    return doc;
+  });
+  const header = '# ' + path.basename(file) + ' —— 用户全局层（数据根 profile/，用户域文件——repo 不部署）\n'
+    + '# 本层只做停用 / 豁免 / 行内 config（cr-1022 装配模型：定义入口禁入——点名新行会被忽略）。\n'
+    + '# cr-1682 起可经 设置 → 基座装配 视图编辑；也可手写。\n';
+  const body = header + (docs.length > 0 ? yaml.dump(docs, { lineWidth: 120, noRefs: true, flowLevel: 1 }) : '[]\n');
+  try {
+    fs.copyFileSync(file, file + '.bak'); // 留一代备份（首写无源 = 无备份）
+  } catch { /* 首写 */ }
+  const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
+  fs.writeFileSync(tmp, body, 'utf-8');
+  fs.renameSync(tmp, file);
+  return file;
 }
 
 /** 字符串数组字段（非数组/含非字符串/空 → undefined） */
