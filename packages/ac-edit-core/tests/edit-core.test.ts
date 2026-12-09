@@ -442,6 +442,55 @@ describe('P1：写回前语法预检', () => {
     expect(r.fuzzyMatches).toBe(0);
   });
 
+  it('.ts 关键字后的正则不当除号（账本误拦复现）→ 预检放行', async () => {
+    const file = tmpFile(
+      [
+        '/** 单条库源码 → 值（函数直接求值；程序体形态包裹后求值取 return） */',
+        'function evalLibSource(name: string, src: string): unknown {',
+        '  return src;',
+        '}',
+        '',
+      ].join('\n'),
+      'a.ts',
+    );
+    const r = await applyEditBatch(file, {
+      // 正则里的 \( 若被当代码扫描 → 栈里多一个永不闭合的 ( → 合法编辑被拒（cr-1685 前的实况）
+      textEdits: [{
+        oldText: '/** 单条库源码 → 值',
+        newText: [
+          '/** 库源码形态判定（函数形 vs 程序体） */',
+          'function isFnFormSrc(src: string): boolean {',
+          '  return /^\\s*(async\\s+)?(function\\b|\\(|[\\w$]+\\s*=>)/.test(src);',
+          '}',
+          '',
+          '/** 单条库源码 → 值',
+        ].join('\n'),
+      }],
+    });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('function isFnFormSrc');
+  });
+
+  it('.ts 控制括号后的 / 按正则处理；属性名与操作数之间的 / 仍是除号', async () => {
+    const file = tmpFile('function g() {}\n', 'a.ts');
+    const r = await applyEditBatch(file, {
+      // 条件括号后的 /[(]/ 若按除号 → [ 与 ( 入栈、] 弹到 ( → 误报不配对；
+      // obj.return / 2 若把属性名当关键字 → / 2); 被当跨行正则吞掉闭括号 → 误报 ( 未闭合
+      textEdits: [{
+        oldText: 'function g() {}',
+        newText: [
+          'function g(a: boolean, b: string, c: unknown, obj: { return: number }) {',
+          '  if (a) /[(]/.test(b);',
+          '  while (b) /{/.test(b);',
+          '  const t = f(obj.return / 2);',
+          '  const u = (c in {}) / 2;',
+          '}',
+        ].join('\n'),
+      }],
+    });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('if (a) /[(]/.test(b);');
+  });
+
+
   it('.txt 不做语法预检（配平破坏也放行——非代码文件）', async () => {
     const file = tmpFile('记录：((( 备忘\n');
     const r = await applyEditBatch(file, { textEdits: [{ oldText: '备忘', newText: 'X))' }] });

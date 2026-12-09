@@ -12,10 +12,10 @@
 //   .ts/.tsx/.js/.jsx/.mjs/.cjs/.mts/.cts/.vue/.css/.scss → 括号配平
 //   其余   → 不校验（返回 null 放行）
 //
-// 括号配平是字符串/模板/注释/正则感知的单遍状态机。启发式有已知盲区
-//（关键字后正则、跨行字符串等），但系统性误判会同时影响编辑前后两次
-// 扫描——pairedCheck 的基线比对使其自然放行；真实新增的配平破坏则会被
-// 拦下。文件编辑前已是损坏态时同样放行（修复编辑不该被旧伤锁死）。
+// 括号配平是字符串/模板/注释/正则感知的单遍状态机。启发式有残留盲区（跨行
+// 字符串等），但系统性误判会同时影响编辑前后两次扫描——pairedCheck 的基线比对
+// 使其自然放行；只出现在 new_string 里的误判（如关键字后正则——cr-1685 已修）
+// 则会拦下合法编辑。文件编辑前已是损坏态时同样放行（修复编辑不该被旧伤锁死）。
 // ============================================================
 
 /** 语法预检结果：null = 放行（无校验 / 通过 / 判定修复编辑） */
@@ -118,9 +118,10 @@ type StackEntry = '(' | '[' | '{' | 'T' | 'P';
 
 /** 配平扫描：返回带「行号 + 行预览」定位的错误描述（null = 配平） */
 function pairedScan(content: string): string | null {
-  const stack: Array<{ ch: StackEntry; pos: number }> = [];
+  const stack: Array<{ ch: StackEntry; pos: number; ctrl?: boolean }> = [];
   let inTemplate = false; // 当前在模板内部（只认 ` ${ \）
   let prev = ''; // 上一个有意义字符（正则/除号判定）
+  let afterControl = false; // 上一个有意义字符是否刚闭合了 if/for/while/with 的条件括号
 
   let i = 0;
   while (i < content.length) {
@@ -171,14 +172,15 @@ function pairedScan(content: string): string | null {
       i++;
       continue;
     }
-    if (c === '/' && isRegexStart(prev)) {
+    if (c === '/' && isRegexStart(content, i, prev, afterControl)) {
       i = skipRegex(content, i);
       prev = '/';
       continue;
     }
 
+    let ctrlClosed = false; // 本字符闭合了控制关键字的条件括号
     if (c === '(' || c === '[' || c === '{') {
-      stack.push({ ch: c, pos: i });
+      stack.push({ ch: c, pos: i, ctrl: c === '(' && CONTROL_KEYWORDS.has(wordBefore(content, i)) });
     } else if (c === ')' || c === ']') {
       const top = stack.pop();
       if (!top || top.ch !== (c === ')' ? '(' : '[')) {
@@ -186,6 +188,7 @@ function pairedScan(content: string): string | null {
           ? `${locate(content, i)}：'${c}' 无对应开括号`
           : `${locate(content, i)}：'${c}' 与 ${describeStackTop(top.ch)} 不配对`;
       }
+      ctrlClosed = c === ')' && top.ctrl === true;
     } else if (c === '}') {
       const top = stack.pop();
       if (top?.ch === 'P') {
@@ -199,7 +202,10 @@ function pairedScan(content: string): string | null {
       }
     }
 
-    if (!/\s/.test(c)) prev = c;
+    if (!/\s/.test(c)) {
+      prev = c;
+      afterControl = ctrlClosed;
+    }
     i++;
   }
 
@@ -237,10 +243,34 @@ function locate(content: string, pos: number): string {
   return preview ? `${at}（${preview}）` : at;
 }
 
-/** 正则判定启发式：前一有意义字符是操作数结尾（标识符/右括号/引号）→ 除号 */
-function isRegexStart(prev: string): boolean {
+/** 其后只能接表达式、不可能接除号的关键字（`return /re/`、`case /re/:`、`typeof /re/`） */
+const REGEX_KEYWORDS = new Set([
+  'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'case', 'do', 'else', 'yield', 'await', 'throw',
+]);
+
+/** 带条件括号的控制关键字：`if (c) /re/.test(x)`——条件括号后的 `/` 必为正则（语句不能以除号起头） */
+const CONTROL_KEYWORDS = new Set(['if', 'for', 'while', 'with']);
+
+/** pos 前紧邻的词（跳过其间空白）；非标识符或经 `.` 访问的属性名（`a.return / 2`）→ 空串 */
+function wordBefore(content: string, pos: number): string {
+  let end = pos;
+  while (end > 0 && /\s/.test(content[end - 1])) end--;
+  let start = end;
+  while (start > 0 && /[\w$]/.test(content[start - 1])) start--;
+  if (start === end || content[start - 1] === '.') return '';
+  return content.slice(start, end);
+}
+
+/**
+ * 正则/除号判定（cr-1685）：前一有意义字符是操作数结尾（标识符/右括号/引号）→ 除号。
+ * 两处例外按正则处理——账本实锤的误拦源：`return /^\s*…\(/.test(src)` 里的 `\(`
+ * 被当代码扫描，栈里多出一个永不闭合的 `(`，合法编辑被拒。
+ */
+function isRegexStart(content: string, pos: number, prev: string, afterControl: boolean): boolean {
   if (!prev) return true; // 文件开头
-  return !/[\w$)\]'"`]/.test(prev);
+  if (afterControl) return true;
+  if (!/[\w$]/.test(prev)) return !/[)\]'"`]/.test(prev);
+  return REGEX_KEYWORDS.has(wordBefore(content, pos));
 }
 
 /** 跳过字符串字面量，返回下一个待处理位置（闭合引号之后） */
