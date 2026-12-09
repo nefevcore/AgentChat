@@ -9,7 +9,8 @@
 // 范围（刻意轻量）：
 //   .json  → JSON.parse 严格校验
 //   .jsonc → 剥注释后 JSON.parse
-//   .ts/.tsx/.js/.jsx/.mjs/.cjs/.mts/.cts/.vue/.css/.scss → 括号配平
+//   .ts/.tsx/.js/.jsx/.mjs/.cjs/.mts/.cts/.css/.scss → 括号配平
+//   .vue   → 只校验顶层 <script>/<style> 块（模板段是 HTML，不参与）
 //   其余   → 不校验（返回 null 放行）
 //
 // 括号配平是字符串/模板/注释/正则感知的单遍状态机。启发式有残留盲区（跨行
@@ -25,7 +26,7 @@ export interface SyntaxCheckResult {
 }
 
 const PAIRED_EXTS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.css', '.scss',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.css', '.scss',
 ]);
 
 /**
@@ -45,6 +46,7 @@ export function syntaxCheckBeforeWrite(
     const beforeR = ext === '.json' ? jsonCheck(before) : jsonCheck(stripJsonComments(before));
     return beforeR !== null ? null : r;
   }
+  if (ext === '.vue') return sfcCheck(before, after);
   if (PAIRED_EXTS.has(ext)) return pairedCheck(before, after);
   return null;
 }
@@ -116,8 +118,14 @@ function stripJsonComments(text: string): string {
  */
 type StackEntry = '(' | '[' | '{' | 'T' | 'P';
 
-/** 配平扫描：返回带「行号 + 行预览」定位的错误描述（null = 配平） */
-function pairedScan(content: string): string | null {
+/** 配平扫描的出错点：下标 + 人话描述（定位文案由调用方按自己的坐标基准渲染） */
+interface ScanError {
+  pos: number;
+  message: string;
+}
+
+/** 配平扫描：返回出错点（null = 配平） */
+function pairedScan(content: string): ScanError | null {
   const stack: Array<{ ch: StackEntry; pos: number; ctrl?: boolean }> = [];
   let inTemplate = false; // 当前在模板内部（只认 ` ${ \）
   let prev = ''; // 上一个有意义字符（正则/除号判定）
@@ -133,7 +141,7 @@ function pairedScan(content: string): string | null {
         continue;
       }
       if (c === '`') {
-        if (stack.pop()?.ch !== 'T') return `${locate(content, i)}：模板字面量闭合错配`;
+        if (stack.pop()?.ch !== 'T') return { pos: i, message: '模板字面量闭合错配' };
         inTemplate = false;
         prev = '`';
         i++;
@@ -185,8 +193,8 @@ function pairedScan(content: string): string | null {
       const top = stack.pop();
       if (!top || top.ch !== (c === ')' ? '(' : '[')) {
         return top === undefined
-          ? `${locate(content, i)}：'${c}' 无对应开括号`
-          : `${locate(content, i)}：'${c}' 与 ${describeStackTop(top.ch)} 不配对`;
+          ? { pos: i, message: `'${c}' 无对应开括号` }
+          : { pos: i, message: `'${c}' 与 ${describeStackTop(top.ch)} 不配对` };
       }
       ctrlClosed = c === ')' && top.ctrl === true;
     } else if (c === '}') {
@@ -196,9 +204,9 @@ function pairedScan(content: string): string | null {
       } else if (top?.ch === '{') {
         // 正常闭合
       } else if (top === undefined) {
-        return `${locate(content, i)}：'}' 无对应开括号`;
+        return { pos: i, message: "'}' 无对应开括号" };
       } else {
-        return `${locate(content, i)}：'}' 与 ${describeStackTop(top.ch)} 不配对`;
+        return { pos: i, message: `'}' 与 ${describeStackTop(top.ch)} 不配对` };
       }
     }
 
@@ -211,9 +219,10 @@ function pairedScan(content: string): string | null {
 
   if (stack.length > 0) {
     const top = stack[stack.length - 1];
-    return top.ch === 'T'
-      ? `${locate(content, top.pos)}：模板字面量未闭合`
-      : `${locate(content, top.pos)}：${describeStackTop(top.ch)} 未闭合（其后直至文件结尾未见配对闭括号）`;
+    return {
+      pos: top.pos,
+      message: top.ch === 'T' ? '模板字面量未闭合' : `${describeStackTop(top.ch)} 未闭合（其后直至结尾未见配对闭括号）`,
+    };
   }
   return null;
 }
@@ -223,6 +232,11 @@ function describeStackTop(ch: StackEntry): string {
   if (ch === 'T') return '模板字面量 `';
   if (ch === 'P') return '模板占位符 ${';
   return `'${ch}'`;
+}
+
+/** 出错点 → 「第 N 行第 C 列（该行内容预览）：描述」 */
+function describeScanError(content: string, err: ScanError): string {
+  return `${locate(content, err.pos)}：${err.message}`;
 }
 
 /** 字符下标 → 「第 N 行第 C 列（该行内容预览）」；行号与 read 工具同口径（1 起） */
@@ -319,7 +333,81 @@ function pairedCheck(before: string, after: string): SyntaxCheckResult | null {
   if (pairedScan(before) !== null) return null; // 编辑前已损坏：放行修复编辑
   return {
     reason:
-      `括号配平预检失败：${err}。` +
+      `括号配平预检失败：${describeScanError(after, err)}。` +
       `行号按编辑后内容计（未写盘，现盘文件保持原状）；old_string 可能匹配错位。`,
   };
+}
+
+// ============================================================
+// .vue 单文件组件：按顶层块校验
+// ============================================================
+
+/** 顶层块（行首的 <script|style …>…</tag>——缩进的出现在模板里，不算） */
+const SFC_BLOCK_RE = /^[ \t]*<(script|style)\b[^>]*>([\s\S]*?)<\/\1\s*>/gm;
+const SFC_OPEN_RE = /^[ \t]*<(script|style)\b/gm;
+
+interface SfcBlock {
+  /** 同类第 n 块（`script#0`）——编辑前后据此配对取基线 */
+  key: string;
+  /** 开标签在全文中的下标 */
+  open: number;
+  /** 块体在全文中的起始下标 */
+  start: number;
+  text: string;
+}
+
+function sfcBlocks(text: string): SfcBlock[] {
+  const out: SfcBlock[] = [];
+  const seen = new Map<string, number>();
+  for (const m of text.matchAll(SFC_BLOCK_RE)) {
+    const tag = m[1];
+    out.push({
+      key: `${tag}#${seen.get(tag) ?? 0}`,
+      open: m.index,
+      start: m.index + m[0].indexOf('>') + 1,
+      text: m[2],
+    });
+    seen.set(tag, (seen.get(tag) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** .vue 的校验点：块体括号破坏，或顶层开标签丢了闭标签（key=null——丢闭标签的块体在块正则里配不出来，不能因此免检） */
+function sfcProblems(text: string): Array<ScanError & { key: string | null }> {
+  const blocks = sfcBlocks(text);
+  const out: Array<ScanError & { key: string | null }> = [];
+  const closed = new Set(blocks.map((b) => b.open));
+  for (const m of text.matchAll(SFC_OPEN_RE)) {
+    if (!closed.has(m.index)) {
+      out.push({ key: null, pos: m.index, message: `<${m[1]}> 块未闭合（其后未见 </${m[1]}>）` });
+    }
+  }
+  for (const b of blocks) {
+    const err = pairedScan(b.text);
+    if (err) out.push({ key: b.key, pos: b.start + err.pos, message: err.message });
+  }
+  return out;
+}
+
+/**
+ * .vue 校验：模板段是 HTML（属性值可跨行、{{ }} 插值），不参与校验；只校验顶层
+ * <script> 与 <style> 块的括号配平，同类第 n 块互为基线。账本实锤（cr-1685）：
+ * 整文件按脚本扫描时，跨行属性值 :class="{ … }" 的换行被当成未闭合字符串，吞掉
+ * 其中的 { → 误报「} 无对应开括号」。
+ */
+function sfcCheck(before: string, after: string): SyntaxCheckResult | null {
+  const base = new Map(sfcBlocks(before).map((b) => [b.key, b.text]));
+  for (const p of sfcProblems(after)) {
+    // 编辑前该块已损坏（或同样丢了闭标签）→ 放行修复编辑
+    const brokenBefore =
+      p.key === null ? sfcProblems(before).some((q) => q.key === null) : pairedScan(base.get(p.key) ?? '') !== null;
+    if (brokenBefore) continue;
+    const scope = p.key === null ? '' : `<${p.key.slice(0, p.key.indexOf('#'))}> 块内 `;
+    return {
+      reason:
+        `括号配平预检失败：${scope}${describeScanError(after, p)}。` +
+        `行号按编辑后内容计（未写盘，现盘文件保持原状）。`,
+    };
+  }
+  return null;
 }

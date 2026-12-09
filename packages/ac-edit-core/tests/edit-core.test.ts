@@ -498,6 +498,56 @@ describe('P1：写回前语法预检', () => {
     expect(r.readback).toContain('记录：((( X))');
   });
 
+  it('.vue 模板段不参与校验：跨行属性值（账本误拦复现）→ 预检放行', async () => {
+    const file = tmpFile(
+      ['<template>', '  <div class="row">x</div>', '</template>', '', '<script setup lang="ts">', 'const a = 1;', '</script>', ''].join('\n'),
+      'a.vue',
+    );
+    const r = await applyEditBatch(file, {
+      // 整文件按脚本扫描时 :class="{ 的换行 = 未闭合字符串 → 吞掉 { → 误报「} 无对应开括号」
+      textEdits: [{
+        oldText: '<div class="row">x</div>',
+        newText: ['<div', '  :class="{', '    stacked: a < 1,', '  }"', '>', '  x', '</div>'].join('\n'),
+      }],
+    });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('stacked: a < 1,');
+  });
+
+  it('.vue 模板里的括号破坏不拦（HTML，非校验对象）', async () => {
+    const file = tmpFile(['<template>', '  <p>{{ g() }}</p>', '</template>', ''].join('\n'), 'a.vue');
+    const r = await applyEditBatch(file, { textEdits: [{ oldText: '{{ g() }}', newText: '{{ g( }}' }] });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('{{ g( }}');
+  });
+
+  it('.vue <script> 块内括号破坏 → 拦截，行号按全文件计', async () => {
+    const before = [
+      '<template>', '  <p>{{ g() }}</p>', '</template>', '', '<script setup lang="ts">',
+      'function g(): number {', '  return 1;', '}', '</script>', '',
+    ].join('\n');
+    const file = tmpFile(before, 'a.vue');
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: '  return 1;\n}', newText: '  return 1;' }] }),
+    ).rejects.toThrow(/<script> 块内 第 6 行.*未闭合/);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+  });
+
+  it('.vue <style> 块内括号破坏 → 拦截', async () => {
+    const file = tmpFile(['<style scoped>', '.p { color: red; }', '</style>', ''].join('\n'), 'a.vue');
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: '.p { color: red; }', newText: '.p { color: red;' }] }),
+    ).rejects.toThrow(/<style> 块内 第 2 行.*未闭合/);
+  });
+
+  it('.vue 丢闭标签 </script> → 拦截（块体配不出来不等于免检）', async () => {
+    const file = tmpFile(
+      ['<template>x</template>', '', '<script setup lang="ts">', 'const a = 1;', '</script>', ''].join('\n'),
+      'a.vue',
+    );
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: 'const a = 1;\n</script>', newText: 'const a = 1;' }] }),
+    ).rejects.toThrow(/<script> 块未闭合/);
+  });
+
   it('编辑前已损坏的 .ts → 修复编辑放行（基线比对防死锁）', async () => {
     const before = 'interface T {\n  x?: number;\n'; // 本身缺闭括号
     const file = tmpFile(before, 'a.ts');
