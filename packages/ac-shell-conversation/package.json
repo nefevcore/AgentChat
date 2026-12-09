@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "会话状态机（preview 改造行，主线 ac-conversation 占名——cutover 随旧行退役回收名）：串行化门 + inbox 双队列 + budget 消费 + user 端点桩",
+  "description": "会话状态机（壳侧 conversation 行；包名避让已固化——cr-726，原主线 ac-conversation 于 cr-1680 退役删除）：串行化门 + inbox 双队列 + budget 消费 + user 端点桩",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

@@ -113,7 +113,6 @@
     "ac-config": "workspace:*",
     "ac-config-merge": "workspace:*",
     "ac-conv-settings": "workspace:*",
-    "ac-conversation": "workspace:*",
     "ac-core-utils": "workspace:*",
     "ac-datetime": "workspace:*",
     "ac-durable-interaction": "workspace:*",

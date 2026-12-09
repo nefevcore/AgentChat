@@ -61,7 +61,7 @@ describe('预设 Agent 协作守卫（词形判定单源 isPresetId——cr-880 
     expect(r).toMatchObject({ ok: true, output: { to: 'standard', outcome: 'sent' } });
     // 委托对桶 = pairKey 排序连接（ac-conv-keys 键词法）
     expect(deliveries).toHaveLength(1);
-    expect(deliveries[0]).toMatchObject({ conversationId: 'alpha~standard', sender: 'alpha', source: 'agent' });
+    expect(deliveries[0]).toMatchObject({ conversationId: 'alpha~standard', sender: 'alpha' });
   });
 
   it('list_agents → 预设不进协作清单（普通身份与虚拟端点照常列出）', async () => {

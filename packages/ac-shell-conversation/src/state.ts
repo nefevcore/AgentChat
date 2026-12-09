@@ -10,6 +10,7 @@
 // 真实靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案。
 // ============================================================
 
+import type { LoopSource } from 'ac-agent-loop';
 import type { Delivery } from 'ac-envelope-core';
 
 /** queue 队列条目（排队 UI 数据面 + 链跑消费双载体；steer 注入以 preview 为原文） */
@@ -22,6 +23,24 @@ export interface QueuedTurn {
   sender: string;
   /** 来源词（user / agent / event——展示面） */
   source?: string;
+  queuedAt: number;
+}
+
+/**
+ * 队列快照行（conversation/queue-changed 载荷——排队 UI 数据面的线上形状）。
+ * cr-1680 自主线 ac-conversation 契约归位（该包退役删除）。与 QueuedTurn 的差异：
+ * source 必填且收窄为拓扑词、不携带 conversationId（快照按会话发，会话键在帧上）。
+ */
+export interface ConversationQueuedItem {
+  /** 稳定条目 id（删除/插话操作的寻址键） */
+  id: string;
+  /** 单行预览（消息正文） */
+  preview: string;
+  /** 发送方端点 id */
+  sender: string;
+  /** 发送方拓扑类 */
+  source: LoopSource;
+  /** 入队时间（epoch ms） */
   queuedAt: number;
 }
 

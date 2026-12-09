@@ -8,13 +8,13 @@
 //   agents-core 直读配置 + 行集投影工具面 + system 装配链经
 //   loop/before-run waterfall 由 persona/system-prompt 行注入）→
 //   settle 终稿 + journal → 跨壳回复经邮局投递（send_agent 语义半边）。
-// 主线 ac-conversation 的 deliver 语义面（串行化门/steer/next-run/防自激）
-// 由 ConversationMachine + 本服务链跑循环承担——不复制主线 890 行实现，
-// 信封面（A6 统一载体）是新架构的输入边界。
+// 原主线 ac-conversation（cr-1680 退役删除——从未装进壳）的 deliver 语义面
+// （串行化门/steer/next-run/防自激）由 ConversationMachine + 本服务链跑循环
+// 承担，信封面（A6 统一载体）是新架构的输入边界。
 // ============================================================
 import * as crypto from 'node:crypto';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { ConversationMachine, type DeliverPlan, type QueuedTurn } from './state.ts';
+import { ConversationMachine, type ConversationQueuedItem, type DeliverPlan, type QueuedTurn } from './state.ts';
 import type {} from './events.ts';
 import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
@@ -258,7 +258,6 @@ export function deliveryOf(env: AnyEnvelope): Delivery {
 
 /** 主线 loop 的 step 事件载荷词汇（type-only——同 ac-ledger loop-events） */
 import type { LlmMessage } from 'ac-llm';
-import type { ConversationQueuedItem } from 'ac-conversation';
 
 /** run 活动桶（cr-1611）：在途 run + 循环相位（agentLoop.phaseOf 同步读）。
  *  相位字段缺席 = 首 step 前窗口（门已占、循环尚未打点）——看护遇未知相位
@@ -1544,7 +1543,7 @@ export class ConversationService extends Service {
     await this.driveRun(uuid, batch[0]!, { action: 'run' }, undefined, batch.slice(1));
   }
 
-  /** 队列变更权威快照 emit（主线 ac-conversation 同名事件同参序——boot 旁带发射） */
+  /** 队列变更权威快照 emit（conversation/queue-changed——声明住 ./events.ts，cr-1680 自主线 ac-conversation 归位；boot 旁带发射） */
   private emitQueueChanged(uuid: string): void {
     const handle = uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
     this.ctx.emit('conversation/queue-changed', this.agentId, uuid, handle,
@@ -2803,11 +2802,14 @@ export class ConversationService extends Service {
 
 }
 
-// 服务键 'conversation' 不重复 declare——主线 ac-conversation 已占用该键
-//（declare module 全局合并同键须同类型）；preview 运行时注册同名服务，
-// 方法面提供主线消费方言叶子集（deliver→ConversationOutcome）+ preview
-// 专属信封入站（receiveEnvelope——boot 收信面经 ctx.get 软取）。
-// cutover 后主线行退役，本行成为唯一提供者。
+// 服务键 'conversation' 的 Context 类型面由本包声明（cr-1680：主线 ac-conversation
+// 退役删除后本行是唯一提供者。此前不重复 declare——全局合并同键须同类型，键类型
+// 一直指向未装进壳的主线实现，消费方靠根 tsconfig 全包扫描间接拿到）。
+declare module '@agentchat/cordis' {
+  interface Context {
+    conversation: ConversationService;
+  }
+}
 
 /** conversation 行工厂（boot rowAssemblers 装配） */
 export function makeConversationRow(options: ConversationRowOptions): Plugin {

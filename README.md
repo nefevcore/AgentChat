@@ -182,7 +182,7 @@ WebUI（Vue 3，浏览器）── HTTP + WebSocket ── 宿主（web 面 + �
 ### 三层架构
 
 ```text
-会话状态机  ac-conversation —— 串行化门 + inbox 双队列 + 防自激 + 幂等准入
+会话状态机  ac-shell-conversation —— 串行化门 + inbox 双队列 + 防自激 + 幂等准入
 信封投递    ac-envelope-core（deliver 双层会合 + ipc 传输）/ ac-post-office / ac-ledger（+ 纯核 ac-ledger-core：行协议/事件词汇/fold 谓词/doctor——cr-1245 解释权单源）—— 纯转发、零会话态；Agent 是数据不是插件
 ReAct 编排  ac-agent-loop —— turn=run → [step → 推理/工具 → 收束]×N；steer 注入
 模型会话    ac-llm / ac-llm-pool —— 协议住纯库，连接池是唯一事实源
@@ -200,7 +200,7 @@ packages/                  全部活包（120+）
 ├── ac-shell-rows/         壳行装配表（会话/记忆/技能/子 Agent/…）
 ├── ac-client-ui-*/        浏览器域行（29 通道 + layout/renderer 基础件）
 ├── ac-client-runtime/…    浏览器运行时（slot 注册/隔离/通信）
-├── ac-{agent-loop,conversation,llm,llm-pool,agents,tools}/   核心链路
+├── ac-{agent-loop,llm,llm-pool,agents,tools}/ + ac-shell-conversation/   核心链路
 ├── ac-permission-gate/    权限门行（needPermission/risk 决策序 + approval 审批卡——cr-1066）
 ├── ac-{host-webui,webui,webui-core}/  web 面与 WebUI 服务半边
 ├── ac-webui-kit/          设计原语库（tokens + 基础组件）

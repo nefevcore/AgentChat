@@ -7,6 +7,7 @@
 // 壳内触发点（归档触发检测消费），不再是前端收敛信号（两者 durable 源
 // 仍是 run-end 行，勿再接旁带发射）。
 import type {} from '@agentchat/cordis';
+import type { ConversationQueuedItem } from './state.ts';
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -49,8 +50,19 @@ declare module '@agentchat/cordis' {
      * @scope run
      */
     'conversation/run-settled'(payload: { agentId: string; conversationId: string; run: string }): void;
-    // 'conversation/queue-changed' 不在此声明——主线 ac-conversation/src/
-    // events.ts 已是 owning 声明（四参序 + ConversationQueuedItem[]），
-    // 本包按其签名 emit（cr-579）。
+    /**
+     * 队列发生变更后的权威全量快照（排队 UI 数据面；boot 旁带桥接成前端
+     * queue-changed 帧，cr-579）。cr-1680 起由本包声明（谁 emit 谁声明——
+     * service.ts emitQueueChanged）：原声明住主线 ac-conversation（未装进壳，
+     * 仅经根 tsconfig 全包扫描带进类型面），该包同批退役删除。
+     * @mode emit
+     * @scope run
+     */
+    'conversation/queue-changed'(
+      agentId: string,
+      conversationId: string,
+      handle: string,
+      items: ConversationQueuedItem[],
+    ): void;
   }
 }

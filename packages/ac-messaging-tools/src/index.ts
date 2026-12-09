@@ -37,7 +37,6 @@ import { displayNameOf, formDeniedBy, resolveToolNames, widenToolsForGating } fr
 import { GROUP_CONTRACT_TEXT } from 'ac-core-utils'; // 群聊行为契约正典（M26——cr-712 复活）
 import { pairKey, parseKey, pairIncludes } from 'ac-conv-keys'; // 键词法单源（cr-1238）
 import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源（cr-880）
-import type {} from 'ac-conversation'; // ConversationOutcome（type-only）
 
 /** 本壳子 Agent 注册面（ac-shell-subagent 最小消费面——「是不是子」的权威判定，cr-1364） */
 interface OwnedChildFace {
@@ -361,7 +360,6 @@ export function apply(ctx: Context) {
           if (reject !== undefined || convKey === undefined) return err(reject ?? '投递目标会话键缺失——send_agent(user) 无法归一落桶');
           await ctx.conversation.deliver(to, message, {
             sender: from,
-            source: 'agent',
             conversationId: convKey,
           });
           return {
@@ -406,7 +404,6 @@ export function apply(ctx: Context) {
           | { kind: 'steered' | 'queued' | 'ledgered' | 'timeout' | 'deduped' | 'sent'; handle: string };
         const outcomeP = ctx.conversation.deliver(to, message, {
           sender: from,
-          source: 'agent',
           conversationId: convKey,
           delivery: args.wait === true ? 'queue' : 'steer',
           ...(history && history.length > 0 ? { history } : {}),

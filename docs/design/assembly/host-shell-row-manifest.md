@@ -80,7 +80,7 @@
 |---|---|---|---|---|
 | 基座 | logger-console / config | cordis-logger / ac-config | 日志、配置（timer 基座不进壳树——裁决簿〈timer 归属〉） | 沿用 |
 | 账本会话 | ledger | ac-ledger | **账本**：messages.jsonl + journal + inbox 消费 + settlement + usage 自报（journal 计量 + 事件信） | **新增**（ac-session 机制改 per-agent 账本语义；吸收 usage-report） |
-| 账本会话 | conversation | ac-shell-conversation（`ac-conversation` 仅存契约/类型面） | 会话状态机：串行化门 + 投递方式 delivery 三值（steer 注入 / queue 队列 / silent 便签，cr-1542 取代 lane/placement/budget）+ user 端点桩（激活仪式化，R-2）+ 信封面 → ctx.agentLoop 全量真身驱动（M8.2/cr-523：preview 侧 ac-shell-conversation 服务面落地；主线 router 的请求装配半边吸收进壳内；M8.4/cr-525：终稿回复恒投回 sender〔R-2 一次普通 send〕——user 终稿经邮局 local 通道回链 user 账本） | 改造 |
+| 账本会话 | conversation | ac-shell-conversation | 会话状态机：串行化门 + 投递方式 delivery 三值（steer 注入 / queue 队列 / silent 便签，cr-1542 取代 lane/placement/budget）+ user 端点桩（激活仪式化，R-2）+ 信封面 → ctx.agentLoop 全量真身驱动（M8.2/cr-523：preview 侧 ac-shell-conversation 服务面落地；主线 router 的请求装配半边吸收进壳内；M8.4/cr-525：终稿回复恒投回 sender〔R-2 一次普通 send〕——user 终稿经邮局 local 通道回链 user 账本） | 改造 |
 | 账本会话 | tools | ac-tools | 工具注册基座 + **授权门**（ac-auth-core 投影，每 run 前重读；M8.6/cr-527 preview 侧落地：gate.ts 伴生件——loop/before-run 投影缓存失效 + tool/before-execute MCP 服务器资产硬闸 fail-closed；「装了即可见」= 第一方行工具无第二闸〔声明面 = 行集引用，A7〕；children 物化快照域直读） | 改造（吸收 security-exec） |
 | 模型编排 | llm / llm-pool / agent-loop | ac-llm 族 / ac-agent-loop | 模型会话 + 连接池（凭据直读数据根，R-11 ③）+ ReAct 编排 | 沿用 |
 | 装配链 | persona / system-prompt / memory | ac-persona 等 | 装配链（persona 身份数据只读；memory 经验数据本壳写） | 沿用 |
@@ -111,7 +111,8 @@
 
 > 包名避让裁决（cr-491 / cr-504，2026-10-17）**结果**：避让名已固化——cutover 后未做回收，
 > 现行包名即 **ac-credentials-core** / **ac-shell-conversation**（cr-726 校正：原「cutover 时回收名」
-> 未发生，勿按 ac-credentials / ac-conversation 检索活包）。R-11 ③ 实质裁决（纯库两侧共用 +
+> 未发生，勿按 ac-credentials / ac-conversation 检索活包——后者已于 cr-1680 退役删除，契约面归位
+> ac-shell-conversation）。R-11 ③ 实质裁决（纯库两侧共用 +
 > 数据根物理单副本）不变。
 
 ## R3.2 壳 boot 编排骨架（编排代码，非行序）

@@ -29,7 +29,6 @@
     "ac-core-utils": "workspace:*"
   },
   "devDependencies": {
-    "ac-conversation": "workspace:*",
     "ac-tools": "workspace:*",
     "vitest": "^4.1.10"
   },
