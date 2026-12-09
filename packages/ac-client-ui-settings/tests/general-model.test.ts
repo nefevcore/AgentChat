@@ -1,0 +1,116 @@
+// ============================================================
+// general-model.test.ts —— 「通用」节声明驱动渲染的纯函数（cr-1684）
+// 声明字段 → 控件映射 / 点路径取值 / 默认态判定 / 提交类型闸。
+// ============================================================
+import { describe, it, expect } from 'vitest';
+import type { GlobalConfigField } from 'ac-extension-core';
+import {
+  boolOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, parseCommit, valueAt,
+} from '../client/generalModel.ts';
+
+const field = (over: Partial<GlobalConfigField>): GlobalConfigField =>
+  ({ key: 'settings.x.k', label: 'x', type: 'string', ...over }) as GlobalConfigField;
+
+describe('cr-1684 · 声明字段 → 控件映射', () => {
+  it('类型映射：number / enum→select / string→text / list·json·text→textarea / file→text', () => {
+    expect(fieldMetaOf(field({ type: 'number', min: 0, step: 5, default: 10 })))
+      .toEqual({ key: 'settings.x.k', label: 'x', description: '', type: 'number', min: 0, max: undefined, step: 5, placeholder: '缺省 10' });
+    expect(fieldMetaOf(field({ type: 'string', enum: ['ask', 'deny'], default: 'ask' })))
+      .toEqual({ key: 'settings.x.k', label: 'x', description: '', type: 'select', options: [{ label: 'ask', value: 'ask' }, { label: 'deny', value: 'deny' }], default: 'ask' });
+    expect(fieldMetaOf(field({ type: 'string', pattern: '^wss?://' })).type).toBe('text');
+    expect(fieldMetaOf(field({ type: 'string', pattern: '^wss?://' })).placeholder).toBeUndefined(); // 无声明缺省不造占位
+    expect(fieldMetaOf(field({ type: 'list' }))).toMatchObject({ type: 'textarea', rows: 4 });
+    expect(fieldMetaOf(field({ type: 'json' }))).toMatchObject({ type: 'textarea', rows: 5, placeholder: 'JSON' });
+    expect(fieldMetaOf(field({ type: 'text' }))).toMatchObject({ type: 'textarea', rows: 4 });
+    expect(fieldMetaOf(field({ type: 'file' })).type).toBe('text'); // 路径字符串——无原生文件对话框
+    expect(fieldMetaOf(field({ description: '说明' })).description).toBe('说明');
+  });
+
+  it('即时型判定：布尔 / 枚举下拉选择即写，其余失焦提交', () => {
+    expect(isInstant(field({ type: 'boolean' }))).toBe(true);
+    expect(isInstant(field({ type: 'string', enum: ['a'] }))).toBe(true);
+    expect(isInstant(field({ type: 'string' }))).toBe(false);
+    expect(isInstant(field({ type: 'number' }))).toBe(false);
+  });
+
+  it('生效时机文案：缺省即时 / new-shell / restart', () => {
+    expect(effectTextOf(field({}))).toBe('即时生效');
+    expect(effectTextOf(field({ effect: 'immediate' }))).toBe('即时生效');
+    expect(effectTextOf(field({ effect: 'new-shell' }))).toContain('新启动的 Agent 壳');
+    expect(effectTextOf(field({ effect: 'restart' }))).toContain('重启后端');
+  });
+});
+
+describe('cr-1684 · 现值与默认态', () => {
+  const config = { settings: { fileSnapshots: { maxBytes: 0 }, 'permission-gate': { onAsk: 'allow' }, devMode: false } };
+
+  it('valueAt：点路径取值（0 / false 是合法值；中途非对象 → undefined）', () => {
+    expect(valueAt(config, 'settings.fileSnapshots.maxBytes')).toBe(0);
+    expect(valueAt(config, 'settings.devMode')).toBe(false);
+    expect(valueAt(config, 'settings.permission-gate.onAsk')).toBe('allow'); // 段内连字符
+    expect(valueAt(config, 'settings.fileSnapshots.maxAgeDays')).toBeUndefined();
+    expect(valueAt(config, 'settings.devMode.x')).toBeUndefined();
+    expect(valueAt(undefined, 'a')).toBeUndefined();
+  });
+
+  it('isSet / isNonDefault：键在场即设置；偏离缺省才点亮左条', () => {
+    const f = field({ key: 'settings.fileSnapshots.maxBytes', type: 'number', default: 2097152 });
+    expect(isSet(config, f)).toBe(true);
+    expect(isNonDefault(config, f)).toBe(true);
+    const unset = field({ key: 'settings.fileSnapshots.maxAgeDays', type: 'number', default: 30 });
+    expect(isSet(config, unset)).toBe(false);
+    expect(isNonDefault(config, unset)).toBe(false);
+    const same = field({ key: 'settings.devMode', type: 'boolean', default: false });
+    expect(isSet(config, same)).toBe(true); // 显式写了缺省值：已设置但非「偏离」
+    expect(isNonDefault(config, same)).toBe(false);
+  });
+
+  it('boolOf：布尔值原样；未设置 / 非法值 → 声明缺省 → false', () => {
+    expect(boolOf(config, field({ key: 'settings.devMode', type: 'boolean', default: true }))).toBe(false);
+    expect(boolOf(config, field({ key: 'settings.nope', type: 'boolean', default: true }))).toBe(true);
+    expect(boolOf(config, field({ key: 'settings.fileSnapshots', type: 'boolean' }))).toBe(false); // 非布尔值
+  });
+
+  it('editTextOf：未设置空串；json 缩进；list 逐行；其余 String', () => {
+    expect(editTextOf(field({ type: 'json' }), undefined)).toBe('');
+    expect(editTextOf(field({ type: 'json' }), { a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}');
+    expect(editTextOf(field({ type: 'list' }), ['x', 'y'])).toBe('x\ny');
+    expect(editTextOf(field({ type: 'number' }), 0)).toBe('0');
+    expect(editTextOf(field({ type: 'file' }), 'mcp.json')).toBe('mcp.json');
+  });
+});
+
+describe('cr-1684 · 提交类型闸（parseCommit）', () => {
+  it('number：空 = 清空（删键，不是 0）；非数 / 越界拒绝；范围内通过', () => {
+    const f = field({ type: 'number', min: 0, max: 10, step: 1 });
+    expect(parseCommit(f, '')).toEqual({ kind: 'clear' });
+    expect(parseCommit(f, '  ')).toEqual({ kind: 'clear' });
+    expect(parseCommit(f, 'abc')).toMatchObject({ kind: 'invalid' });
+    expect(parseCommit(f, '11')).toEqual({ kind: 'invalid', error: '须在 0 ~ 10 之间' });
+    expect(parseCommit(f, '4.5')).toEqual({ kind: 'value', value: 4.5 });
+    expect(parseCommit(field({ type: 'number', min: 0 }), '-1')).toMatchObject({ kind: 'invalid' });
+  });
+
+  it('string：trim 写入、空串放行（清除语义）、pattern 只拦非空', () => {
+    const f = field({ type: 'string', pattern: '^wss?://' });
+    expect(parseCommit(f, ' wss://relay.example.com ')).toEqual({ kind: 'value', value: 'wss://relay.example.com' });
+    expect(parseCommit(f, '')).toEqual({ kind: 'value', value: '' });
+    expect(parseCommit(f, 'http://x')).toEqual({ kind: 'invalid', error: '格式不正确' });
+    expect(parseCommit(field({ type: 'file' }), ' mcp.json ')).toEqual({ kind: 'value', value: 'mcp.json' });
+  });
+
+  it('text：原样写入（多行文本不 trim）', () => {
+    expect(parseCommit(field({ type: 'text' }), ' a\n b ')).toEqual({ kind: 'value', value: ' a\n b ' });
+  });
+
+  it('list：逐行去空项；空文本 = 空数组', () => {
+    expect(parseCommit(field({ type: 'list' }), ' a \n\n b\n')).toEqual({ kind: 'value', value: ['a', 'b'] });
+    expect(parseCommit(field({ type: 'list' }), '')).toEqual({ kind: 'value', value: [] });
+  });
+
+  it('json：合法 JSON 解析为值；非法拒绝', () => {
+    expect(parseCommit(field({ type: 'json' }), '[{"id":"a"}]')).toEqual({ kind: 'value', value: [{ id: 'a' }] });
+    expect(parseCommit(field({ type: 'json' }), '')).toEqual({ kind: 'invalid', error: '须为合法 JSON' });
+    expect(parseCommit(field({ type: 'json' }), '{oops')).toMatchObject({ kind: 'invalid' });
+  });
+});

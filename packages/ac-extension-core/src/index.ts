@@ -74,3 +74,70 @@ export interface ExtensionMeta {
   /** 监听器级声明 */
   listeners?: ExtensionListenerMeta[];
 }
+
+// ── 全局配置声明契约（cr-1684 2026-12-10）──
+// 与 ExtensionMeta 的分界：ExtensionMeta 自述 per-Agent 配置面
+// （settings[name].*——Agent 差异层 / 全局默认层）；本面自述**实例级**
+// 全局配置键（config.json 点路径——不随 Agent / 行实例变化）。
+// 声明面：owning 包 package.json `ac.globalConfig: { module }` 指向包内
+// 声明模块（约定 src/global-config.ts，导出 globalConfig:
+// GlobalConfigGroup[]）——「读面在哪，声明就归谁」；缺省值直接引用实现
+// 兜底常量（防两处漂移）。构建期 ac-rowset-core aggregateGlobalConfig
+// 聚合进 row-catalog.json 顶层 globalConfig，运行时零扫描；设置「通用」
+// 节按目录泛化渲染，不在任何一处写死键清单。
+
+/** 全局配置字段控件类型（词汇与 ExtensionFieldMeta.type 同轴；无 password
+ *  ——config.json 不落机密，凭据走凭据库侧信道） */
+export type GlobalConfigFieldType = 'string' | 'text' | 'number' | 'boolean' | 'list' | 'json' | 'file';
+
+/** 生效时机（保存后的生效语义提示——行实现自持，声明只陈述） */
+export type GlobalConfigEffect = 'immediate' | 'new-shell' | 'restart';
+
+/** 全局配置字段声明（config.json 单键） */
+export interface GlobalConfigField {
+  /** config.json 点路径键（如 'settings.fileSnapshots.maxBytes'；首段 = 可写域） */
+  key: string;
+  /** 人类可读名 */
+  label: string;
+  /** 说明（含缺省行为与生效语义——面板直出） */
+  description?: string;
+  /** 控件类型（list = 字符串数组〔每行一项〕；file = 文件路径；json = 结构化值） */
+  type: GlobalConfigFieldType;
+  /** 枚举候选（type 'string' 可配——渲染下拉而非自由输入） */
+  enum?: string[];
+  /** 数字字段下界 */
+  min?: number;
+  /** 数字字段上界 */
+  max?: number;
+  /** 数字字段步进 */
+  step?: number;
+  /**
+   * 缺省值（键缺失时行实现的兜底值——声明直接引用实现侧同一常量，防两处
+   * 漂移；面板据此显示「非默认」态与「恢复缺省」参照）。渲染提示而非运行时
+   * 约束。
+   */
+  default?: unknown;
+  /** 生效时机（缺省 immediate——config/changed 热更链路即时生效） */
+  effect?: GlobalConfigEffect;
+  /** 值格式校验（正则源串——非空值须匹配；空串语义由 description 陈述） */
+  pattern?: string;
+}
+
+/** 全局配置声明组（一行 / 一单元一组——组内字段同归属） */
+export interface GlobalConfigGroup {
+  /** 组 id（跨包唯一；惯例 = 设置单元名，如 'fileSnapshots'） */
+  id: string;
+  /** 人类可读名（面板组标题） */
+  label: string;
+  /** 一句话说明（可省——组内字段描述已足够时不重复） */
+  description?: string;
+  /** 面板排序轴（升序稳定；缺省 100） */
+  order?: number;
+  /** 字段清单（非空） */
+  fields: GlobalConfigField[];
+}
+
+/** 目录投影条目（聚合产物：声明组 + owner = 声明包目录名——溯源锚；宿主 config/schema 载荷） */
+export interface GlobalConfigEntry extends GlobalConfigGroup {
+  owner: string;
+}

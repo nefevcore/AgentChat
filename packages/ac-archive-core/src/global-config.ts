@@ -1,0 +1,45 @@
+// ============================================================
+// global-config.ts —— 全局配置声明（cr-1684 2026-12-10）
+//
+// 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
+// 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
+// 宿主 config/schema RPC → 设置「通用」节泛化渲染（面板不写死键清单）。
+// 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
+// ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
+// ============================================================
+import type { GlobalConfigGroup } from 'ac-extension-core';
+import { BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
+
+/** 归档预算数值字段公共面（上限 = token 数 / 比例 = 0~1；说明逐字段给） */
+const budget = (key: string, label: string, value: number, ratio: boolean) => ({
+  key: 'settings.archive.' + key,
+  label,
+  type: 'number' as const,
+  min: 0,
+  ...(ratio ? { max: 1, step: 0.05 } : { step: 10_000 }),
+  default: value,
+});
+
+export const globalConfig: GlobalConfigGroup[] = [
+  {
+    id: 'archive',
+    label: '记忆归档预算',
+    description: '会话上下文超过阈值时自动归档为摘要——此处为全体 Agent 的全局打底值（Agent 设置可单独覆盖）。',
+    fields: [
+      {
+        ...budget('maxContextTokens', '上下文上限（token）', DEFAULT_ARCHIVE_BUDGETS.maxContextTokens, false),
+        description: '会话上下文 token 上限；估算超过「上限 × 触发比例」即触发归档。普通对话适用（自会话 / 群成员流 / 接待会话另见下方机制桶）。',
+      },
+      { ...budget('archiveTokenRatio', '归档触发比例', DEFAULT_ARCHIVE_BUDGETS.archiveTokenRatio, true),
+        description: '估算 token 超过「上下文上限 × 本比例」即触发归档。' },
+      { ...budget('keepRecentRatio', '归档后保留比例', DEFAULT_ARCHIVE_BUDGETS.keepRecentRatio, true),
+        description: '归档后近期消息的保留量（≤ 上限 × 触发比例 × 本比例的消息留在会话流）。' },
+      { ...budget(BUCKET_SETTING_KEYS.self, '自会话上下文上限（token）', BUCKET_DEFAULTS.self, false),
+        description: '机制桶：Agent 自会话（运行日志）的上下文上限——不随普通对话上限，缺省即收紧。' },
+      { ...budget(BUCKET_SETTING_KEYS.group, '群成员流上下文上限（token）', BUCKET_DEFAULTS.group, false),
+        description: '机制桶：群聊内每个成员流的上下文上限——群消息 ×N 成员各自 run，纯机制成本。' },
+      { ...budget(BUCKET_SETTING_KEYS.reception, '接待会话上下文上限（token）', BUCKET_DEFAULTS.reception, false),
+        description: '机制桶：入向通道判定会话的上下文上限。' },
+    ],
+  },
+];

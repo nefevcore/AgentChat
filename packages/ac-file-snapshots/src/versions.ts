@@ -296,6 +296,9 @@ export class VersionStore {
 /** 严格度档位（Agent 级 settings['fs-tools'].versioning；缺省 strict） */
 export type VersioningMode = 'off' | 'foreign' | 'strict';
 
+/** 陈旧写保护缺省档位（行配置 / settings.fileVersions.versioning 缺席时的全壳兜底） */
+export const DEFAULT_VERSIONING: VersioningMode = 'strict';
+
 /** 写入者身份（流键 = agentId × conversationId；两者皆无 = 宿主直调，不参与票据） */
 export interface VersionWriter {
   /** 流键（票据分桶键） */

@@ -20,7 +20,8 @@
     "vitest": "^4.1.10"
   },
   "ac": {
-    "configDomains": ["source"]
+    "configDomains": ["source"],
+    "globalConfig": { "module": "./src/global-config.ts" }
   },
   "agentchat": {
     "plugin": true

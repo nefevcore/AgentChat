@@ -15,7 +15,11 @@
     "ac-text-budget": "workspace:*",
     "ac-ledger-core": "workspace:*"
   },
+  "ac": {
+    "globalConfig": { "module": "./src/global-config.ts" }
+  },
   "devDependencies": {
+    "ac-extension-core": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

@@ -37,6 +37,7 @@ import { pickLayered, settingLayers, type SettingHit } from 'ac-agents-core'; //
 import { NO_REPLY_TIMEOUT_MS } from 'ac-durable-interaction';
 import type { JsonValue, DurableInteraction } from 'ac-durable-interaction';
 import { approvalNeedText } from './notice.ts';
+import { DEFAULT_ON_ASK, PERMISSION_GATE_UNIT } from './global-config.ts';
 
 export const name = 'ac-permission-gate';
 
@@ -147,8 +148,8 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     const sess = cid !== undefined ? layers.session().approval : undefined;
     const hit: SettingHit<ResolvedOnAsk> = pickLayered<ResolvedOnAsk>([
       { layer: '会话键 approval（' + cid + '）' + (sess === 'allow-full' ? ' = allow-full' : ''), value: sessionOnAsk(sess) },
-      ...layers.chain('permission-gate', 'onAsk').map((c) => ({ layer: c.layer, value: persistentOnAsk(c.value) })),
-    ], undefined, { value: 'ask' }, '缺省（四层均未配置）'); // 第四层：缺省问人（cr-1256）
+      ...layers.chain(PERMISSION_GATE_UNIT, 'onAsk').map((c) => ({ layer: c.layer, value: persistentOnAsk(c.value) })),
+    ], undefined, { value: DEFAULT_ON_ASK }, '缺省（四层均未配置）'); // 第四层：缺省问人（cr-1256）
     return { ...hit.value, layer: hit.layer };
   }
 

@@ -25,6 +25,9 @@
     "ac-ws-protocol": "workspace:*",
     "ws": "^8.18.0"
   },
+  "ac": {
+    "globalConfig": { "module": "./src/global-config.ts" }
+  },
   "devDependencies": {
     "ac-extension-core": "workspace:*",
     "vitest": "^4.1.10"

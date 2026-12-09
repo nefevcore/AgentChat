@@ -23,6 +23,9 @@
     "ac-extension-core": "workspace:*",
     "vitest": "^4.1.10"
   },
+  "ac": {
+    "globalConfig": { "module": "./src/global-config.ts" }
+  },
   "agentchat": {
     "plugin": true
   },

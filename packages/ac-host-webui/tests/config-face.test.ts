@@ -1,6 +1,6 @@
 // ============================================================
 // config-face.test.ts —— 全局配置写面词汇（cr-564；cr-1199 域集合
-// 参数化：九域 fixture 与生产 row-catalog 聚合同形）
+// 参数化：十域 fixture 与生产 row-catalog 聚合同形）
 //
 // 契约对照主线 ac-web-api config 段：掩码=不动 / ''=删（locked 守卫）/
 // 新值=存 / 改名迁移 / 白名单 fail-closed / save 的 replace 语义 / merge
@@ -24,9 +24,9 @@ import {
   type PoolCredentialFace,
 } from '../src/config-face.ts';
 
-/** 可写域集合（cr-1199：与 row-catalog.json configDomains 聚合同形） */
+/** 可写域集合（cr-1199：与 row-catalog.json configDomains 聚合同形；cr-1684 补 inbound） */
 const DOMAINS: ConfigDomains = new Set([
-  'llm', 'llmProviders', 'searchProviders', 'source', 'timer', 'tool', 'ui', 'session', 'settings',
+  'inbound', 'llm', 'llmProviders', 'searchProviders', 'source', 'timer', 'tool', 'ui', 'session', 'settings',
 ]);
 
 /** 内存配置面（ctx.config 结构子集——点路径首段即顶层键） */
@@ -113,6 +113,36 @@ describe('config-face：池 api_key 侧信道（config/set）', () => {
     expect(() => assertConfigKey(DOMAINS, 'source.fs')).not.toThrow();
     write(face, creds, 'source', { fs: { roots: [{ id: 'docs', root: 'D:/x' }], cadence: '60s' } });
     expect((face.data.source as { fs: { roots: unknown[] } }).fs.roots).toHaveLength(1);
+  });
+
+  it('删键后清理变空的祖先对象（路径建对象的逆操作——cr-1684）：逐级清到顶层域为止；兄弟键在场即停', () => {
+    // 点路径语义内存面（MemoryConfig 按整键存取，不适用嵌套键——此处按段导航，同 ConfigService.set/delete）
+    const data: Record<string, unknown> = {};
+    const face: ConfigFace = {
+      all: () => JSON.parse(JSON.stringify(data)) as Record<string, unknown>,
+      set(key, value) {
+        const parts = key.split('.');
+        let cur = data;
+        for (const p of parts.slice(0, -1)) {
+          if (cur[p] === null || typeof cur[p] !== 'object') cur[p] = {};
+          cur = cur[p] as Record<string, unknown>;
+        }
+        const last = parts[parts.length - 1];
+        if (value === undefined) delete cur[last];
+        else cur[last] = value;
+      },
+      delete(key) { this.set(key, undefined); },
+    };
+    face.set('settings.fileSnapshots.maxBytes', 1048576);
+    removeConfigKey(face, DOMAINS, 'settings.fileSnapshots.maxBytes');
+    expect(face.all()).toEqual({ settings: {} }); // 空单元对象清理；顶层域保留
+    face.set('settings.fileSnapshots.maxBytes', 1);
+    face.set('settings.fileSnapshots.maxAgeDays', 7);
+    removeConfigKey(face, DOMAINS, 'settings.fileSnapshots.maxBytes');
+    expect(face.all()).toEqual({ settings: { fileSnapshots: { maxAgeDays: 7 } } }); // 兄弟键在场即停
+    face.set('settings.persona', { text: 'x' });
+    removeConfigKey(face, DOMAINS, 'settings.persona');
+    expect(face.all()).toEqual({ settings: { fileSnapshots: { maxAgeDays: 7 } } }); // 两段键只删叶，域不清理
   });
 
   it('空域集合 fail-closed（未注册即不可写——cr-1199 注册化语义）', () => {

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { readBaseCatalog, projectBaseEntry } from '../packages/ac-rowset-core/src/base-docs.ts';
 import { aggregatePackageRows } from '../packages/ac-rowset-core/src/package-rows.ts';
 import { aggregateConfigDomains } from '../packages/ac-rowset-core/src/config-domains.ts';
+import { aggregateGlobalConfig } from '../packages/ac-rowset-core/src/global-config.ts';
 import { aggregateConfigChains } from '../packages/ac-agents-core/src/config-chain.ts';
 import { validateChain } from '../packages/ac-migration-core/src/chain.ts';
 
@@ -43,13 +44,17 @@ for (const [rowId, chain] of Object.entries(configChains.chains)) {
   }
 }
 
-const next = JSON.stringify({ version: 1, rows, configDomains: aggregateConfigDomains(REPO_ROOT) }, null, 2) + '\n';
+// 全局配置声明目录（cr-1684）：各包 ac.globalConfig 声明模块聚合——键首段
+// 可写域闸/撞名/形状闸都在聚合器内 fail-loud（gen 即红）
+const globalConfig = await aggregateGlobalConfig(REPO_ROOT);
+
+const next = JSON.stringify({ version: 1, rows, configDomains: aggregateConfigDomains(REPO_ROOT), globalConfig }, null, 2) + '\n';
 const prev = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf-8') : '';
 if (next === prev) {
-  console.log('row-catalog.json 已同步（' + rows.length + ' 行）');
+  console.log('row-catalog.json 已同步（' + rows.length + ' 行 / 全局配置 ' + globalConfig.length + ' 组）');
 } else {
   fs.writeFileSync(OUT, next, 'utf-8');
   console.log('row-catalog.json 已重生成：' + rows.length + ' 行（host '
     + rows.filter((r) => r.tree === 'host').length + ' + shell '
-    + rows.filter((r) => r.tree === 'shell').length + '；能力行源 = 包 ac.rows 聚合）');
+    + rows.filter((r) => r.tree === 'shell').length + '；能力行源 = 包 ac.rows 聚合；全局配置声明 ' + globalConfig.length + ' 组）');
 }

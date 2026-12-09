@@ -36,7 +36,7 @@ export interface FieldMeta {
   key: string;
   label: string;
   description?: string;
-  type: 'text' | 'password' | 'number' | 'ratio' | 'checkbox' | 'select' | 'file';
+  type: 'text' | 'password' | 'number' | 'ratio' | 'checkbox' | 'select' | 'file' | 'textarea';
   options?: Array<{ label: string; value: string | number }>;
   min?: number;
   max?: number;
@@ -47,6 +47,10 @@ export interface FieldMeta {
   sensitive?: boolean;
   accept?: string;
   showWhen?: Record<string, unknown>;
+  /** 输入占位提示（text / file / textarea） */
+  placeholder?: string;
+  /** 多行控件行数（type 'textarea'；缺省 3） */
+  rows?: number;
 }
 
 /** LLM 池条目 */

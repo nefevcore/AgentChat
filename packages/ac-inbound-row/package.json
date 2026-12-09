@@ -24,9 +24,14 @@
     "ac-sandbox-core": "workspace:*",
     "ac-ticket-core": "workspace:*"
   },
+  "ac": {
+    "configDomains": ["inbound"],
+    "globalConfig": { "module": "./src/global-config.ts" }
+  },
   "devDependencies": {
     "ac-config": "workspace:*",
     "ac-event-source": "workspace:*",
+    "ac-extension-core": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

@@ -17,3 +17,4 @@ export * from './plugin-rows.ts';
 export * from './menu.ts';
 export * from './package-rows.ts';
 export * from './config-domains.ts';
+export * from './global-config.ts';

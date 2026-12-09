@@ -32,7 +32,7 @@ import type { Plugin, Context } from '@agentchat/cordis';
 import { issueConversationId, validateTitleRequestPayload, type TitleRequestPayload } from 'ac-envelope-core';
 import { conversationDirs, forkConversation, isSingleSessionId, metaSessionsDir, projectUserReplay, sessionDir, sessionRostersOf, userMetaFile } from 'ac-ledger';
 import { readAgentConfig } from 'ac-agents-core';
-import { SnapshotStore } from 'ac-file-snapshots/src/store.ts';
+import { SnapshotStore, SNAPSHOT_MAX_AGE_DAYS } from 'ac-file-snapshots/src/store.ts';
 import { DATE_SNAPSHOT_PREFIX, TITLE_MAX_LEN, clearUnread, fallbackTitle } from 'ac-core-utils';
 import type { HostServiceDesk } from './service-desk.ts';
 
@@ -501,7 +501,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           const config = ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
           const layer = config?.get<Record<string, unknown>>('settings.fileSnapshots');
           const v = layer?.maxAgeDays;
-          const days = typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 30;
+          const days = typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : SNAPSHOT_MAX_AGE_DAYS;
           const r = snapshots.gc(days);
           if (r.pruned > 0) ctx.logger.info('[file-snapshots] GC：清理 %C 个超龄会话目录（保留 %C 天）', r.pruned, days);
         } catch (err) {

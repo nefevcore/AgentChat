@@ -38,9 +38,9 @@ import {
   type McpServerConfig,
   type McpToolDef,
 } from 'ac-mcp-core';
+// 缺省服务器清单文件名（存在即整体替换行基线——常量住全局配置声明模块，单源）
+import { DEFAULT_SERVERS_FILE } from './global-config.ts';
 
-/** 缺省服务器清单文件名（相对路径锚定数据根；存在即整体替换行基线） */
-const DEFAULT_SERVERS_FILE = 'mcp.json';
 
 /** MCP 工具声明 → 内部面形状（注册面/缓存面/对账面同构——单源转换） */
 function faceOf(tool: McpToolDef): { origName: string; description: string; parameters: Record<string, unknown> } {

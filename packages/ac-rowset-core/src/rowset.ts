@@ -8,6 +8,7 @@
 // ============================================================
 
 import type { AssemblyEntry } from './custom-layer.ts';
+import type { GlobalConfigEntry } from 'ac-extension-core';
 
 /** 目录内一行（静态描述——装载 = 授权动作，运行态不进目录） */
 export interface RowDescriptor {
@@ -34,6 +35,10 @@ export interface RowsetCatalog {
   /** 全局 config.json 可写域（域 → 声明包——cr-1199 注册化白名单单源；
    *  旧档缺席 = 未声明，消费面自决缺省） */
   configDomains?: Record<string, string>;
+  /** 实例级全局配置声明目录（cr-1684：各包 ac.globalConfig 声明模块的构建期
+   *  聚合投影——宿主 config/schema 直吐、设置「通用」节泛化渲染的数据源；
+   *  旧档缺席 = 未声明） */
+  globalConfig?: GlobalConfigEntry[];
 }
 
 // —— 宿主行集派生（偏好文件——宿主单例无实例差量层） ——

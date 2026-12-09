@@ -39,6 +39,12 @@ import * as path from 'node:path';
  */
 export const SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024;
 
+/**
+ * 快照时间 GC 缺省保留天数（cr-1655；settings.fileSnapshots.maxAgeDays 缺席
+ * 时的兜底——宿主 singles 行每小时一轮，0 = 关闭时间清理）
+ */
+export const SNAPSHOT_MAX_AGE_DAYS = 30;
+
 /** 文本嗅探窗口（字节）——与 ac-workspace readFile 的 binary 判定同窗 */
 const TEXT_SNIFF_BYTES = 8192;
 

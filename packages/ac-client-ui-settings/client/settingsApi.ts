@@ -24,6 +24,7 @@ import type {
   AssemblyData,
   AssemblyPatch,
 } from './types.ts';
+import type { GlobalConfigEntry } from 'ac-extension-core';
 import { toastWarn } from '@agentchat/webui-kit';
 import { defaultRpc as wireRpc } from './rpcDefault.ts';
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
@@ -236,15 +237,28 @@ export async function saveAssembly(agentId: string, patch: AssemblyPatch, rpc: R
   return getAssembly(agentId, rpc);
 }
 // ── ③d 全局默认层（M24 A1：config settings 域单键读写） ──
+// ── 全局配置声明面（cr-1684）──
 /**
- * settings 域单键整写（cr-1098）：走 config/set 只动 settings 键——
- * config/save 是白名单域全量 replace 语义（payload 缺的域删除），
- * 部分 payload 调用会误删 llmProviders/searchProviders 兄弟域
- * （cr-1097 GeneralSection 首发即踩）。携带完整 settings 对象。
+ * 声明目录（config/schema = row-catalog 顶层 globalConfig——各 owning 包
+ * ac.globalConfig 声明的构建期聚合）。「通用」节据此泛化渲染：面板不持
+ * 键清单，新增配置点 = owning 包加一条声明 + 重跑 gen，前端零改动。
  */
-export function saveSettingsDomain(settings: Record<string, unknown>, rpc: Rpc = wireRpc): Promise<{ set?: boolean; key?: string }> {
-  return callGuarded('config/set', { key: 'settings', value: settings }, rpc);
+export function getGlobalConfigSchema(rpc: Rpc = wireRpc): Promise<{ groups: GlobalConfigEntry[] }> {
+  return rpc.call('config/schema');
 }
+/**
+ * 声明键单键写（config/set 点路径）——只动这一个键，兄弟键零触碰。
+ *（cr-1097/1098 的 settings 整域读改写随声明面退役：点路径写天然无
+ * 读改写竞态，也不再需要「携带完整 settings 对象」的防御。）
+ */
+export function setConfigKey(key: string, value: unknown, rpc: Rpc = wireRpc): Promise<{ set?: boolean; key?: string }> {
+  return callGuarded('config/set', { key, value }, rpc);
+}
+/** 声明键删除（= 恢复缺省：删键后行实现回落自家兜底常量） */
+export function deleteConfigKey(key: string, rpc: Rpc = wireRpc): Promise<{ deleted?: boolean; key?: string }> {
+  return callGuarded('config/delete', { key }, rpc);
+}
+
 /** 读全局默认层全量（config.get → settings） */
 export async function getGlobalSettings(rpc: Rpc = wireRpc): Promise<Record<string, any>> {
   const r = await rpc.call<{ config?: Record<string, any> }>('config/get');

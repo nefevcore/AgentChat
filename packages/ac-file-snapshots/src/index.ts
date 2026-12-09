@@ -30,6 +30,7 @@ import {
   hashFile,
   versionPathKey,
   GC_DEFAULTS,
+  DEFAULT_VERSIONING,
   type VersionEntry,
   type VersioningMode,
   type StaleWriteInfo,
@@ -207,7 +208,7 @@ export class FileVersionsService extends Service {
       maxBytes: options.maxBytes,
     });
     this.detector = new StaleWriteDetector(this.store);
-    this.defaultMode = options.versioning ?? 'strict';
+    this.defaultMode = options.versioning ?? DEFAULT_VERSIONING;
     this.ctx.on('config/changed', () => this.applySettings(), {
       description: '版本准入上限热更（settings.fileVersions 全局层）',
     });

@@ -224,10 +224,32 @@ export function writeConfigKey(
   return warnings;
 }
 
-/** config/delete 单键写面（白名单同源；非池域键无凭据动作） */
+/**
+ * 删键后清理由此变空的祖先对象——路径建对象的逆操作：config/set 写深键时
+ * 中途建 {}（ConfigService.set），删叶后不留空壳。空壳不是无害噪音：
+ * 「已启用单元」类读面按 settings 下键集判定（Object.keys(config.settings)），
+ * 空单元对象会被当成在场（cr-1684 面板「恢复缺省」实测留
+ * settings.fileSnapshots = {}）。顶层域本身不删（域是在册可写域）；
+ * 祖先仍有兄弟键即停。
+ */
+function pruneEmptyAncestors(face: ConfigFace, key: string): void {
+  const parts = key.split('.');
+  while (parts.length > 2) {
+    parts.pop();
+    let cur: unknown = face.all();
+    for (const p of parts) {
+      cur = cur !== null && typeof cur === 'object' ? (cur as Record<string, unknown>)[p] : undefined;
+    }
+    if (cur === null || typeof cur !== 'object' || Array.isArray(cur) || Object.keys(cur).length > 0) return;
+    face.delete(parts.join('.'));
+  }
+}
+
+/** config/delete 单键写面（白名单同源；非池域键无凭据动作；空祖先随删清理） */
 export function removeConfigKey(face: ConfigFace, domains: ConfigDomains, key: string): void {
   assertConfigKey(domains, key);
   face.delete(key);
+  pruneEmptyAncestors(face, key);
 }
 
 /**

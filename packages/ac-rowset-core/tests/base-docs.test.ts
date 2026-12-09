@@ -21,10 +21,22 @@ import { deriveHostRowset, type RowsetCatalog } from '../src/rowset.ts';
 const PROFILE_DIR = fileURLToPath(new URL('../../../apps/catalog/profile/', import.meta.url));
 const REPO_CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
 const GENERATED = JSON.parse(fs.readFileSync(REPO_CATALOG, 'utf-8')) as RowsetCatalog;
+/** 生成物三面（行 / 可写域 / 全局配置声明）——readCatalog 合并语义的等值对照 */
+const PROJECTION = () => ({
+  rows: GENERATED.rows,
+  configDomains: GENERATED.configDomains,
+  globalConfig: GENERATED.globalConfig,
+});
 
 describe('投影等价（cr-1033 B2 合并语义：骨架归基座 / 能力归包聚合）', () => {
   it('readCatalog 合并 == row-catalog.json 生成物（逐行 deep equal——gen 再现锁）', () => {
-    expect(readCatalog(REPO_CATALOG)).toEqual({ rows: GENERATED.rows, configDomains: GENERATED.configDomains });
+    expect(readCatalog(REPO_CATALOG)).toEqual(PROJECTION());
+  });
+
+  it('全局配置声明新鲜度锁（cr-1684）：JSON globalConfig == 各包 ac.globalConfig 声明模块聚合（gen 忘跑即红）', async () => {
+    const { aggregateGlobalConfig } = await import('../src/global-config.ts');
+    const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+    expect(GENERATED.globalConfig).toEqual(await aggregateGlobalConfig(REPO_ROOT));
   });
 
   it('能力行新鲜度锁：JSON 能力区 == 包 ac.rows 聚合投影（gen 忘跑即红）', async () => {
@@ -91,7 +103,7 @@ describe('投影等价（cr-1033 B2 合并语义：骨架归基座 / 能力归�
 
 describe('readCatalog 双读 → 合并（cr-1033 B2）', () => {
   it('仓库目录：基座在场 → 宿主/骨架取基座 + 能力取 JSON 投影', () => {
-    expect(readCatalog(REPO_CATALOG)).toEqual({ rows: GENERATED.rows, configDomains: GENERATED.configDomains });
+    expect(readCatalog(REPO_CATALOG)).toEqual(PROJECTION());
   });
 
   it('合并语义：基座骨架赢 + JSON 能力区并入', () => {

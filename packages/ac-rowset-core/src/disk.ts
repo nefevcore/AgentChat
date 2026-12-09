@@ -30,6 +30,7 @@ export function readCatalog(catalogFile: string): RowsetCatalog {
       // configDomains（cr-1199）只住 JSON 投影（gen 产物）——基座缺席回退
       // 分支同样透传
       ...(json.configDomains !== undefined ? { configDomains: json.configDomains } : {}),
+      ...(json.globalConfig !== undefined ? { globalConfig: json.globalConfig } : {}),
     };
   }
   return json;
@@ -43,6 +44,7 @@ function readJsonCatalog(catalogFile: string): RowsetCatalog {
       return {
         rows: parsed.rows as RowsetCatalog['rows'],
         ...(parsed.configDomains !== undefined ? { configDomains: parsed.configDomains } : {}),
+        ...(parsed.globalConfig !== undefined ? { globalConfig: parsed.globalConfig } : {}),
       };
     }
   } catch {

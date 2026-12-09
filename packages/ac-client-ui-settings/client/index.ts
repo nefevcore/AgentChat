@@ -78,8 +78,10 @@ export const settingsClientPlugin = clientPlugin({
       description: '设置节选举席（SettingsPanel 按 selectedNode × meta.section 选举渲染；左树叶自贡献 meta.label + 顶层 order 派生——一节一叶同源，行装卸叶/节同步退场；M28 P2 / M30 D1 / 2026-09-11 左树数据化）',
       ownerProps: { noExtraTogglePath: true },
     });
-    // 「通用」节（cr-1097 开发者模式全局设置——settings.devMode；order 10
-    // 头位，域行大件节〔agents 20 / llmPools 20 / …〕之前）
+    // 「通用」节（order 10 头位，域行大件节〔agents 20 / llmPools 20 / …〕
+    // 之前）：实例级全局配置的声明驱动聚合面（cr-1684）——数据源 =
+    // config/schema（各 owning 包 ac.globalConfig 声明的构建期聚合），
+    // 本席零键清单；cr-1097 的 devMode 硬编码已随声明面退役
     ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-base-settings.general',

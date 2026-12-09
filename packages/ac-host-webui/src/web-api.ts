@@ -520,15 +520,19 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
       // 可写域集合（cr-1199 注册化）：row-catalog 顶层 configDomains
       // （事实源 = 各包 package.json ac.configDomains）——旧档缺席 = 空集
       //（fail-closed 全拒），新档随 gen 产出。
-      const domains: ConfigDomains = new Set(Object.keys(
-        readCatalog(deps.catalogFile ?? DEFAULT_CATALOG_FILE).configDomains ?? {},
-      ));
+      const catalog = readCatalog(deps.catalogFile ?? DEFAULT_CATALOG_FILE);
+      const domains: ConfigDomains = new Set(Object.keys(catalog.configDomains ?? {}));
 
       web.registerRpc('config/get', () => {
         const all = config().all();
         backfillPoolMasks(creds, all); // 池条目 api_key 掩码（'' = 未设置）
         return { config: maskSecrets(all) };
       });
+
+      // 全局配置声明目录（cr-1684）：catalog 顶层 globalConfig 直吐——各包
+      // ac.globalConfig 声明的构建期聚合，设置「通用」节据此泛化渲染（面板
+      // 不写死键清单）。静态投影注册时读一次；旧档缺席 = 空目录（面板空态）。
+      web.registerRpc('config/schema', () => ({ groups: catalog.globalConfig ?? [] }));
 
       web.registerRpc('config/set', (params) => {
         const p = obj(params);

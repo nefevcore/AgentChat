@@ -18,6 +18,7 @@ import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import { parseInterval } from 'ac-timer-core';
 import { materializeSnapshot, type FsSnapshotInput } from './materialize.ts';
+import { DEFAULT_CADENCE } from './global-config.ts';
 
 export { readMeta, readRowsSince, materializeSnapshot, MAX_SOURCE_ROWS } from './materialize.ts';
 export type { SourceMeta, FsSnapshotInput } from './materialize.ts';
@@ -47,7 +48,7 @@ interface FsSourceConfig {
   cadence?: string;
 }
 
-const DEFAULT_CADENCE_MS = 30_000;
+const DEFAULT_CADENCE_MS = parseInterval(DEFAULT_CADENCE) ?? 30_000;
 
 /** 读源配置（非法项跳过——fail-soft：采集面单源坏不拖全行） */
 function readFsConfig(raw: unknown): { roots: FsSourceConfig['roots']; cadenceMs: number } {

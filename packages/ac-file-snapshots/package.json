@@ -16,6 +16,9 @@
     "ac-edit-core": "workspace:*",
     "ac-plugin-core": "workspace:*"
   },
+  "ac": {
+    "globalConfig": { "module": "./src/global-config.ts" }
+  },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
     "ac-llm": "workspace:*",

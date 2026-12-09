@@ -136,6 +136,9 @@ import { makeSessionIndexRow } from 'ac-session-index';
 export { makeSessionIndexRow };
 export type { SessionIndexRowOptions } from 'ac-session-index';
 export { auditDataRootLayers } from './data-root-audit.ts';
+// 全局配置声明（cr-1684）：宿主侧实例级配置键的元数据单源——拉壳链读键
+//（apps/host boot devModeOf）与设置「通用」面板声明同引本常量
+export { DEV_MODE_CONFIG_KEY } from './global-config.ts';
 export type { SinglesHostRowOptions, SingleMeta, SingleView } from './singles-row.ts';
 
 // —— 群存储行（cr-576）：groups 行（groups/<gid>/group.json 成员表单写者 +

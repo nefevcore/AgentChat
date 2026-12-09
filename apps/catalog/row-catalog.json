@@ -587,6 +587,7 @@
     }
   ],
   "configDomains": {
+    "inbound": "ac-inbound-row",
     "llm": "ac-client-ui-settings",
     "llmProviders": "ac-llm-pool",
     "searchProviders": "ac-web-tools",
@@ -596,5 +597,258 @@
     "timer": "ac-host-rows",
     "tool": "ac-web-tools",
     "ui": "ac-client-ui-settings"
-  }
+  },
+  "globalConfig": [
+    {
+      "id": "devMode",
+      "label": "开发者模式",
+      "fields": [
+        {
+          "key": "settings.devMode",
+          "label": "开发者模式",
+          "type": "boolean",
+          "description": "解锁系统域访问（会话/账本/配置等路径可读写，便于开发迭代调试）。凭据与密钥文件仍受保护。",
+          "effect": "new-shell",
+          "default": false
+        }
+      ],
+      "order": 10,
+      "owner": "ac-host-rows"
+    },
+    {
+      "id": "archive",
+      "label": "记忆归档预算",
+      "fields": [
+        {
+          "key": "settings.archive.maxContextTokens",
+          "label": "上下文上限（token）",
+          "type": "number",
+          "description": "会话上下文 token 上限；估算超过「上限 × 触发比例」即触发归档。普通对话适用（自会话 / 群成员流 / 接待会话另见下方机制桶）。",
+          "min": 0,
+          "step": 10000,
+          "default": 1000000
+        },
+        {
+          "key": "settings.archive.archiveTokenRatio",
+          "label": "归档触发比例",
+          "type": "number",
+          "description": "估算 token 超过「上下文上限 × 本比例」即触发归档。",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "default": 0.5
+        },
+        {
+          "key": "settings.archive.keepRecentRatio",
+          "label": "归档后保留比例",
+          "type": "number",
+          "description": "归档后近期消息的保留量（≤ 上限 × 触发比例 × 本比例的消息留在会话流）。",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "default": 0.03
+        },
+        {
+          "key": "settings.archive.maxSelfContextTokens",
+          "label": "自会话上下文上限（token）",
+          "type": "number",
+          "description": "机制桶：Agent 自会话（运行日志）的上下文上限——不随普通对话上限，缺省即收紧。",
+          "min": 0,
+          "step": 10000,
+          "default": 120000
+        },
+        {
+          "key": "settings.archive.maxGroupContextTokens",
+          "label": "群成员流上下文上限（token）",
+          "type": "number",
+          "description": "机制桶：群聊内每个成员流的上下文上限——群消息 ×N 成员各自 run，纯机制成本。",
+          "min": 0,
+          "step": 10000,
+          "default": 120000
+        },
+        {
+          "key": "settings.archive.maxReceptionContextTokens",
+          "label": "接待会话上下文上限（token）",
+          "type": "number",
+          "description": "机制桶：入向通道判定会话的上下文上限。",
+          "min": 0,
+          "step": 10000,
+          "default": 120000
+        }
+      ],
+      "description": "会话上下文超过阈值时自动归档为摘要——此处为全体 Agent 的全局打底值（Agent 设置可单独覆盖）。",
+      "owner": "ac-archive-core"
+    },
+    {
+      "id": "fileSnapshots",
+      "label": "文件快照",
+      "fields": [
+        {
+          "key": "settings.fileSnapshots.maxBytes",
+          "label": "单文件快照上限（字节）",
+          "type": "number",
+          "description": "写工具首见磁盘内容存底的单文件上限；超过只落跳过标记不复制内容。0 = 关闭上限。改后即时生效，只影响后续首见快照。",
+          "min": 0,
+          "step": 1048576,
+          "default": 2097152
+        },
+        {
+          "key": "settings.fileSnapshots.maxAgeDays",
+          "label": "快照保留天数",
+          "type": "number",
+          "description": "按时间清理超龄会话快照目录（每小时一轮）。0 = 关闭时间清理。",
+          "min": 0,
+          "step": 1,
+          "default": 30
+        }
+      ],
+      "owner": "ac-file-snapshots"
+    },
+    {
+      "id": "fileVersions",
+      "label": "文件版本链",
+      "fields": [
+        {
+          "key": "settings.fileVersions.maxBytes",
+          "label": "版本准入上限（字节）",
+          "type": "number",
+          "description": "版本全文 blob 的单文件上限；超过只记哈希不存全文。0 = 关闭上限。",
+          "min": 0,
+          "step": 1048576,
+          "default": 2097152
+        },
+        {
+          "key": "settings.fileVersions.versioning",
+          "label": "陈旧写保护档位",
+          "type": "string",
+          "description": "全壳兜底档位（Agent 设置可单独覆盖）：strict = 读后被任何人改过即拒绝写入；foreign = 只拦外部改动；off = 关闭检测。",
+          "enum": [
+            "off",
+            "foreign",
+            "strict"
+          ],
+          "default": "strict"
+        }
+      ],
+      "owner": "ac-file-snapshots"
+    },
+    {
+      "id": "timers",
+      "label": "定时任务",
+      "fields": [
+        {
+          "key": "settings.timers.timezone",
+          "label": "时区",
+          "type": "string",
+          "description": "定时触发与时间展示使用的 IANA 时区（如 Asia/Shanghai、UTC）。Agent 设置可单独覆盖。",
+          "default": "Asia/Shanghai"
+        }
+      ],
+      "owner": "ac-host-rows"
+    },
+    {
+      "id": "inbound",
+      "label": "入向通道",
+      "fields": [
+        {
+          "key": "settings.inbound.enabled",
+          "label": "启用入向通道",
+          "type": "boolean",
+          "description": "总开关：关闭后全部外部 IM 通道停止启动（热生效）。关闭期间到达的消息按通道配置丢弃。",
+          "default": true
+        },
+        {
+          "key": "inbound.channels",
+          "label": "通道清单",
+          "type": "json",
+          "description": "JSON 数组，每项一个通道：id / adapter / receptionAgentId（判定 Agent）/ allowFrom（白名单，空 = 全拒）/ credentialsRef 等。凭据一律走凭据引用（env: 前缀或凭据服务），勿在此写明文。保存后热重载。",
+          "default": []
+        }
+      ],
+      "owner": "ac-inbound-row"
+    },
+    {
+      "id": "mcp",
+      "label": "MCP 服务器",
+      "fields": [
+        {
+          "key": "settings.mcp.enabled",
+          "label": "启用 MCP 暴露",
+          "type": "boolean",
+          "description": "false = 全局软停用（撤挂池内全部服务器；定义保留，Agent 差异层可复活重挂）。保存后热生效。",
+          "default": true
+        },
+        {
+          "key": "settings.mcp.file",
+          "label": "服务器清单文件",
+          "type": "file",
+          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一 run 生效。",
+          "default": "mcp.json"
+        }
+      ],
+      "owner": "ac-mcp"
+    },
+    {
+      "id": "permissionGate",
+      "label": "权限审批",
+      "fields": [
+        {
+          "key": "settings.permission-gate.onAsk",
+          "label": "工具需审批时的缺省处置",
+          "type": "string",
+          "description": "工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；allow = 预授权放行（保留沙箱检查）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项。",
+          "enum": [
+            "ask",
+            "allow",
+            "deny"
+          ],
+          "default": "ask"
+        }
+      ],
+      "owner": "ac-permission-gate"
+    },
+    {
+      "id": "remoteLink",
+      "label": "远程链路",
+      "fields": [
+        {
+          "key": "settings.remoteLink.relayUrl",
+          "label": "中继服务器地址",
+          "type": "string",
+          "description": "手机等远程客户端经中继连接本机（端到端加密）。ws:// 或 wss://；留空 = 清除（不连接）。保存即时生效：换地址会断开现有在线连接，设备无需重新配对。未设置时沿用行配置。当前生效值见「远程设备」节。",
+          "pattern": "^wss?://"
+        },
+        {
+          "key": "settings.remoteLink.tlsPin",
+          "label": "TLS 证书指纹",
+          "type": "string",
+          "description": "中继证书 sha256（64 位 hex）；配置后随配对二维码下发，手机端连接时校验证书指纹。留空 = 不校验 / 清除。",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        }
+      ],
+      "owner": "ac-remote-link"
+    },
+    {
+      "id": "fsSource",
+      "label": "文件采集源",
+      "fields": [
+        {
+          "key": "source.fs.roots",
+          "label": "采集根目录",
+          "type": "json",
+          "description": "JSON 数组，每项 { id, root, glob? }：id = 视图名（物化到 exports/fs/<id>/），root = 目录绝对路径，glob = 后缀过滤（如 \"*.md\"）。空数组 = 不采集。保存后热重载（增删源不重启）。",
+          "default": []
+        },
+        {
+          "key": "source.fs.cadence",
+          "label": "采集节奏",
+          "type": "string",
+          "description": "扫描间隔（区间词：30s / 5m / 1h）。",
+          "default": "30s"
+        }
+      ],
+      "description": "按节奏扫描目录、物化快照并发出 source/updated 事件——外部工具写目录即可触发定时任务。",
+      "owner": "ac-source-core"
+    }
+  ]
 }

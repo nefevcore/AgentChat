@@ -1,0 +1,33 @@
+// ============================================================
+// global-config.ts —— 全局配置声明（cr-1684 2026-12-10）
+//
+// 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
+// 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
+// 宿主 config/schema RPC → 设置「通用」节泛化渲染（面板不写死键清单）。
+// 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
+// ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
+// ============================================================
+import type { GlobalConfigGroup } from 'ac-extension-core';
+
+export const globalConfig: GlobalConfigGroup[] = [
+  {
+    id: 'inbound',
+    label: '入向通道',
+    fields: [
+      {
+        key: 'settings.inbound.enabled',
+        label: '启用入向通道',
+        type: 'boolean',
+        default: true,
+        description: '总开关：关闭后全部外部 IM 通道停止启动（热生效）。关闭期间到达的消息按通道配置丢弃。',
+      },
+      {
+        key: 'inbound.channels',
+        label: '通道清单',
+        type: 'json',
+        default: [],
+        description: 'JSON 数组，每项一个通道：id / adapter / receptionAgentId（判定 Agent）/ allowFrom（白名单，空 = 全拒）/ credentialsRef 等。凭据一律走凭据引用（env: 前缀或凭据服务），勿在此写明文。保存后热重载。',
+      },
+    ],
+  },
+];
