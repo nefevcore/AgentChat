@@ -2130,6 +2130,43 @@
    "refs": [
     1643
    ]
+  },
+  "1680": {
+   "status": "done",
+   "scopes": [
+    "#assembly",
+    "#shell"
+   ],
+   "refs": [
+    1676,
+    726
+   ]
+  },
+  "1681": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": []
+  },
+  "1682": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#plugin"
+   ],
+   "refs": [
+    1681
+   ]
+  },
+  "1683": {
+   "status": "done",
+   "scopes": [
+    "#edit"
+   ],
+   "refs": [
+    1672
+   ]
   }
  }
 }

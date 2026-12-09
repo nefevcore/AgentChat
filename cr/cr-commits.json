@@ -1,6 +1,6 @@
 {
- "scannedHead": "20ce3bb0d6790f493dbc7d8ce4954a0ae6ae4f7b",
- "generatedAt": "2026-12-08T16:26:41.570Z",
+ "scannedHead": "f3070354ab2671e3346daa3cd48b5f8790fe16e8",
+ "generatedAt": "2026-12-09T16:01:07.985Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9989,6 +9989,11 @@
     "sha": "e6502ffd92cf34e1627b733723770200652e84b5",
     "date": "2026-12-08",
     "subject": "fix(group): cr-1678 群节奏引导措辞——「未提及你」不等于「不是叫你」"
+   },
+   {
+    "sha": "9b0ecbe4c568e0b202121df62edccf7380fafd0e",
+    "date": "2026-12-10",
+    "subject": "refactor(shell): cr-1680 退役 ac-conversation——契约面归位 ac-shell-conversation"
    }
   ],
   "1651": [
@@ -10078,6 +10083,11 @@
     "sha": "7471165fde2c285a429cbd6186ac7bc52b2d667e",
     "date": "2026-12-08",
     "subject": "fix(shell): cr-1676 群节奏引导与 CONVERSATION 段挂错包——搬到壳侧会话行"
+   },
+   {
+    "sha": "9b0ecbe4c568e0b202121df62edccf7380fafd0e",
+    "date": "2026-12-10",
+    "subject": "refactor(shell): cr-1680 退役 ac-conversation——契约面归位 ac-shell-conversation"
    }
   ],
   "1658": [
@@ -10296,6 +10306,11 @@
     "sha": "035a1bc442ce8fdbaa9af0cdab445ec6bf519961",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账 cr-1670/cr-1672 + 投影同步（cr-commits.json）"
+   },
+   {
+    "sha": "ab0d5e7e47a207a348159e46eb44e94185080988",
+    "date": "2026-12-09",
+    "subject": "fix(edit): cr-1683 移除 anchor 行范围定位 + 唯一性校验改按实际生效级别"
    }
   ],
   "1673": [
@@ -10313,6 +10328,11 @@
     "sha": "4b75d9080ef0d9ab71b4a5d7834e73d21e266970",
     "date": "2026-12-09",
     "subject": "feat(run-code): cr-1673 vars 改纯文本段格式——「=== 名字 ===」段头 + 正文，不再收 JSON 对象"
+   },
+   {
+    "sha": "cc009f571c6a09675e8600c99086577b25420396",
+    "date": "2026-12-09",
+    "subject": "chore(cr): 台账同步 cr-1679（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1673~cr-1675/cr-1679 对应 commit）"
    }
   ],
   "1674": [
@@ -10327,6 +10347,11 @@
     "sha": "1e6fb6e9fa96115f549b6f309046cb5cd1ab65d4",
     "date": "2026-12-09",
     "subject": "feat(run-code): cr-1674 工具卡新增 vars 常量段区（每段一张 CodeCard、缺省折叠）+ 参数流式草稿提取 vars + 标签尾缀「· vars N」；cr-1675 段区移到程序卡上方"
+   },
+   {
+    "sha": "cc009f571c6a09675e8600c99086577b25420396",
+    "date": "2026-12-09",
+    "subject": "chore(cr): 台账同步 cr-1679（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1673~cr-1675/cr-1679 对应 commit）"
    }
   ],
   "1676": [
@@ -10344,6 +10369,11 @@
     "sha": "5a2e24527054b9656fbb436524e14c498a8dd151",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1673~cr-1677（含 cr-1676 done；cr-log.md + cr-meta.json + cr-commits 投影——攒批含并行会话条目）"
+   },
+   {
+    "sha": "9b0ecbe4c568e0b202121df62edccf7380fafd0e",
+    "date": "2026-12-10",
+    "subject": "refactor(shell): cr-1680 退役 ac-conversation——契约面归位 ac-shell-conversation"
    }
   ],
   "1677": [
@@ -10380,6 +10410,39 @@
     "sha": "ea69bda653517bed32f6f4aefe435e887e5c6323",
     "date": "2026-12-09",
     "subject": "fix(permission): cr-1679 正常路径批准后关卡——壳重启 replayAnsweredApprovals 误重放续跑，工具二次执行"
+   },
+   {
+    "sha": "cc009f571c6a09675e8600c99086577b25420396",
+    "date": "2026-12-09",
+    "subject": "chore(cr): 台账同步 cr-1679（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1673~cr-1675/cr-1679 对应 commit）"
+   }
+  ],
+  "1680": [
+   {
+    "sha": "9b0ecbe4c568e0b202121df62edccf7380fafd0e",
+    "date": "2026-12-10",
+    "subject": "refactor(shell): cr-1680 退役 ac-conversation——契约面归位 ac-shell-conversation"
+   }
+  ],
+  "1681": [
+   {
+    "sha": "f3070354ab2671e3346daa3cd48b5f8790fe16e8",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1681 cr-1682 插件域面板按原型二重写——插件库三页签 + 基座装配四视图"
+   }
+  ],
+  "1682": [
+   {
+    "sha": "f3070354ab2671e3346daa3cd48b5f8790fe16e8",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1681 cr-1682 插件域面板按原型二重写——插件库三页签 + 基座装配四视图"
+   }
+  ],
+  "1683": [
+   {
+    "sha": "ab0d5e7e47a207a348159e46eb44e94185080988",
+    "date": "2026-12-09",
+    "subject": "fix(edit): cr-1683 移除 anchor 行范围定位 + 唯一性校验改按实际生效级别"
    }
   ]
  }
