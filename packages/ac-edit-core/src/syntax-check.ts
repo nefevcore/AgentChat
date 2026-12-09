@@ -7,8 +7,7 @@
 // 本模块按扩展名做 O(n) 级校验，失败即拒绝写回、文件保持原状。
 //
 // 范围（刻意轻量）：
-//   .json  → JSON.parse 严格校验
-//   .jsonc → 剥注释后 JSON.parse
+//   .json  → JSON.parse 严格校验（tsconfig*.json / jsconfig.json / .jsonc 按 JSONC：去注释与尾逗号后解析）
 //   .ts/.tsx/.js/.jsx/.mjs/.cjs/.mts/.cts/.css/.scss → 括号配平
 //   .vue   → 只校验顶层 <script>/<style> 块（模板段是 HTML，不参与）
 //   其余   → 不校验（返回 null 放行）
@@ -25,6 +24,9 @@ export interface SyntaxCheckResult {
   reason: string;
 }
 
+/** 按 JSONC 读的配置文件：消费方（tsc / Vite / 语言服务）接受注释与尾逗号 */
+const JSONC_FILE_RE = /(?:^|[\\/])(?:tsconfig|jsconfig)[^\\/]*\.json$/i;
+
 const PAIRED_EXTS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.css', '.scss',
 ]);
@@ -40,11 +42,12 @@ export function syntaxCheckBeforeWrite(
   const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
 
   if (ext === '.json' || ext === '.jsonc') {
-    const r = ext === '.json' ? jsonCheck(after) : jsonCheck(stripJsonComments(after));
+    // 其余 .json 的消费方一律读严格 JSON（package.json 带注释 = pnpm 装不上——账本实锤，照拦）
+    const check = (s: string) => jsonCheck(ext === '.jsonc' || JSONC_FILE_RE.test(filePath) ? jsoncToStrictJson(s) : s);
+    const r = check(after);
     if (r === null) return null;
     // 基线也解析失败 → 判定修复编辑，放行（与配平预检同语义）
-    const beforeR = ext === '.json' ? jsonCheck(before) : jsonCheck(stripJsonComments(before));
-    return beforeR !== null ? null : r;
+    return check(before) !== null ? null : r;
   }
   if (ext === '.vue') return sfcCheck(before, after);
   if (PAIRED_EXTS.has(ext)) return pairedCheck(before, after);
@@ -63,6 +66,42 @@ function jsonCheck(content: string): SyntaxCheckResult | null {
   } catch (e) {
     return { reason: `JSON 解析失败（${e instanceof Error ? e.message : String(e)}）。` };
   }
+}
+
+/** JSONC → 严格 JSON：剥注释 + 去尾逗号 */
+function jsoncToStrictJson(text: string): string {
+  return dropTrailingCommas(stripJsonComments(text));
+}
+
+/** 去尾逗号（`,]` / `,}`）；字符串感知（`, }` 可以是字符串内容） */
+function dropTrailingCommas(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out += c;
+      if (c === '\\') {
+        out += text[i + 1] ?? '';
+        i++;
+      } else if (c === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (c === '"') {
+      inString = true;
+      out += c;
+      continue;
+    }
+    if (c === ',') {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (text[j] === '}' || text[j] === ']') continue;
+    }
+    out += c;
+  }
+  return out;
 }
 
 /** 剥 // 与块注释（保留字符串字面量内的注释符） */

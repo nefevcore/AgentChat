@@ -491,6 +491,38 @@ describe('P1：写回前语法预检', () => {
   });
 
 
+  it('tsconfig*.json / jsconfig.json / .jsonc 按 JSONC 读（消费方接受注释与尾逗号）→ 预检放行', async () => {
+    for (const name of ['tsconfig.json', 'tsconfig.spec.json', 'jsconfig.json', 'a.jsonc']) {
+      const file = tmpFile('{\n  "include": ["a"]\n}\n', name);
+      await applyEditBatch(file, {
+        // 账本实锤：往 tsconfig 写迁移说明注释被拒（cr-1685 前按严格 JSON 校验）
+        textEdits: [{
+          oldText: '  "include": ["a"]',
+          newText: ['  // 迁移批说明', '  "include": [', '    "a",', '    "b",', '  ],'].join('\n'),
+        }],
+      });
+      expect(fs.readFileSync(file, 'utf-8')).toContain('// 迁移批说明');
+    }
+  });
+
+  it('package.json 写入注释仍拦截（消费方读严格 JSON——账本实锤：带注释 = pnpm 装不上）', async () => {
+    const before = '{\n  "a": "1"\n}\n';
+    const file = tmpFile(before, 'package.json');
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: '  "a": "1"', newText: '  "a": "1", // 说明' }] }),
+    ).rejects.toThrow(/JSON 解析失败/);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+  });
+
+  it('.jsonc 尾逗号放行，真损坏（数组没闭合）仍拦', async () => {
+    const file = tmpFile('{\n  "x": "a, }",\n  "y": [1, 2,],\n}\n', 'a.jsonc');
+    const r = await applyEditBatch(file, { textEdits: [{ oldText: '"y": [1, 2,],', newText: '"y": [1, 2, 3,],' }] });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('"y": [1, 2, 3,],');
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: '"y": [1, 2, 3,],', newText: '"y": [1, 2, 3 ' }] }),
+    ).rejects.toThrow(/JSON 解析失败/);
+  });
+
   it('.txt 不做语法预检（配平破坏也放行——非代码文件）', async () => {
     const file = tmpFile('记录：((( 备忘\n');
     const r = await applyEditBatch(file, { textEdits: [{ oldText: '备忘', newText: 'X))' }] });
