@@ -399,29 +399,36 @@ describe('P1：写回前语法预检', () => {
         // JSDoc + 字段行 + 闭括号整体替换为新文本但丢失闭括号 → 配平失败
         textEdits: [{ oldText: '/** doc */\n  x?: number;\n}\n', newText: '/** doc */\n  x?: number;\n' }],
       }),
-    ).rejects.toThrow(/配平预检失败/);
+    ).rejects.toThrow(/语法解析失败：第 4 行第 1 列：'\}' expected/);
     expect(fs.readFileSync(file, 'utf-8')).toBe('interface T {\n  /** doc */\n  x?: number;\n}\n');
   });
 
-  it('.ts 配平报错带行号定位：多余闭括号 → 指向出错行', async () => {
+  it('.ts 解析报错带行号定位：多余闭括号 → 指向出错行（工具链同口径的诊断）', async () => {
     const file = tmpFile('const a = 1;\nconst b = 2;\nfoo();\n', 'a.ts');
     await expect(
       applyEditBatch(file, {
         textEdits: [{ oldText: 'foo();', newText: 'foo());' }],
       }),
-    ).rejects.toThrow(/第 3 行.*无对应开括号/);
+    ).rejects.toThrow(/语法解析失败：第 3 行第 6 列（foo\(\)\);）：';' expected/);
     expect(fs.readFileSync(file, 'utf-8')).toBe('const a = 1;\nconst b = 2;\nfoo();\n'); // 原状
   });
 
-  it('.ts 配平报错带行号定位：未闭合开括号 → 指向开启行', async () => {
-    const file = tmpFile('function f() {\n  return 1;\n}\nconst g = 2;\n', 'a.ts');
+  it('.ts 吞掉闭括号 → 解析器报它放弃的位置，括号计数线索点名少了的括号', async () => {
+    const before = 'function f() {\n  return 1;\n}\nconst g = 2;\n';
+    const file = tmpFile(before, 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: '}\nconst', newText: 'const' }] }).catch((e: Error) => e.message);
+    expect(err).toMatch(/语法解析失败：第 4 行第 1 列：'\}' expected/);
+    expect(err).toContain('括号计数（old_string→new_string）：{ 0→0、} 1→0'); // 被吞的 } 本在 old_string 里
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before); // 原状
+  });
+
+  it('.css 只做括号配平：未闭合开括号 → 定位指向开启行', async () => {
+    const before = '.a {\n  color: red;\n}\n.b { margin: 0; }\n';
+    const file = tmpFile(before, 'a.css');
     await expect(
-      applyEditBatch(file, {
-        // 吞掉 f 的闭括号 → '{' 未闭合，定位应指向第 1 行的开括号
-        textEdits: [{ oldText: '}\nconst', newText: 'const' }],
-      }),
-    ).rejects.toThrow(/第 1 行.*未闭合/);
-    expect(fs.readFileSync(file, 'utf-8')).toBe('function f() {\n  return 1;\n}\nconst g = 2;\n'); // 原状
+      applyEditBatch(file, { textEdits: [{ oldText: '}\n.b {', newText: '\n.b {' }] }),
+    ).rejects.toThrow(/配平预检失败：第 1 行.*'\{' 未闭合/);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
   });
 
   it('.ts 正常编辑（括号完好的代码含字符串/注释/模板/正则）→ 预检放行', async () => {
@@ -548,9 +555,68 @@ describe('P1：写回前语法预检', () => {
   it('old_string 自身起点在字符串里（同样被判未闭合）→ 不给裸换行提示', async () => {
     const file = tmpFile("const t = `it's\nhere`;\nconst b = f(1);\n", 'a.ts');
     const err = await applyEditBatch(file, { textEdits: [{ oldText: "it's\nhere`;\nconst b = f(1);", newText: "it's\nthere`;\nconst b = f(1;" }] }).catch((e: Error) => e.message);
-    expect(err).toMatch(/未闭合/);
+    expect(err).toMatch(/语法解析失败/);
     expect(err).toContain('括号计数（old_string→new_string）：( 1→1、) 1→0');
     expect(err).not.toContain('字符串未闭合即换行');
+  });
+
+  it('.ts 括号平衡但语法非法（关键字误用——括号扫描看不见的漏检类）→ 解析器拦截', async () => {
+    const before = 'const a = 1;\nconst b = 2;\n';
+    const file = tmpFile(before, 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: 'const b = 2;', newText: 'const const 2;' }] }).catch((e: Error) => e.message);
+    expect(err).toMatch(/语法解析失败：第 2 行第 7 列（const const 2;）：'const' is not allowed as a variable declaration name/);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+  });
+
+  it('.ts 字符串里的裸换行（括号没少——账本漏检的最大一类）→ 拦截并点名 new_string 的行号', async () => {
+    const before = "const s = 'x';\nconst t = 2;\n";
+    const file = tmpFile(before, 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: "'x'", newText: "'x\ny'" }] }).catch((e: Error) => e.message);
+    expect(err).toMatch(/语法解析失败：第 1 行.*Unterminated string literal/);
+    expect(err).toContain('new_string 第 1 行：字符串未闭合即换行');
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+  });
+
+  it('.tsx 括号扫描的启发式误判（JSX 文本里的撇号吞掉表达式开括号）→ 解析器放行', async () => {
+    const file = tmpFile("<p>it's</p>\n", 'a.tsx');
+    const r = await applyEditBatch(file, {
+      // 扫描器把撇号当字符串起点、吞掉 { 和 ( → 误报「) 无对应开括号」；TSX 解析器认定合法
+      textEdits: [{ oldText: "<p>it's</p>", newText: "<p>it's {f(\n  1)}</p>" }],
+    });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('{f(');
+    expect(r.fuzzyMatches).toBe(0);
+  });
+
+  it('.ts enum / 参数属性 / 装饰器等合法语法不被误拦（只解析，不做类型检查）', async () => {
+    const file = tmpFile(['enum E { A = 1, B }', 'class C { constructor(@dec private x: number) {} }', ''].join('\n'), 'a.ts');
+    const r = await applyEditBatch(file, { textEdits: [{ oldText: 'A = 1, B', newText: 'A = 1, B, C = 3' }] });
+    expect(fs.readFileSync(file, 'utf-8')).toContain('C = 3');
+    expect(r.fuzzyMatches).toBe(0);
+  });
+
+  it('编辑前就解析不过的文件（方言不归解析器管）→ 退回括号配平，仍拦得住', async () => {
+    // .ts 里写 JSX 不是合法 TS（靠工具链另有配置才成立）——解析器对这份文件无发言权
+    const before = 'export const A = <div>x</div>;\nfoo();\n';
+    const file = tmpFile(before, 'a.ts');
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: 'foo();', newText: 'foo());' }] }),
+    ).rejects.toThrow(/配平预检失败：第 2 行.*无对应开括号/);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+  });
+
+  it('超过解析上限的大文件 → 不解析，退回括号配平', async () => {
+    const file = tmpFile(`// ${'x'.repeat(2_000_000)}\nfoo();\n`, 'a.ts');
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: 'foo();', newText: 'foo());' }] }),
+    ).rejects.toThrow(/配平预检失败：第 2 行.*无对应开括号/);
+  });
+
+  it('.vue <script> 里括号平衡但语法非法 → 解析器拦截', async () => {
+    const before = ['<template>x</template>', '', '<script setup lang="ts">', "const s = 'a';", '</script>', ''].join('\n');
+    const file = tmpFile(before, 'a.vue');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: "const s = 'a';", newText: "const s = 'a\nb';" }] }).catch((e: Error) => e.message);
+    expect(err).toMatch(/语法解析失败：第 4 行.*Unterminated string literal/);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
   });
 
   it('.txt 不做语法预检（配平破坏也放行——非代码文件）', async () => {
@@ -589,7 +655,7 @@ describe('P1：写回前语法预检', () => {
     const file = tmpFile(before, 'a.vue');
     await expect(
       applyEditBatch(file, { textEdits: [{ oldText: '  return 1;\n}', newText: '  return 1;' }] }),
-    ).rejects.toThrow(/<script> 块内 第 6 行.*未闭合/);
+    ).rejects.toThrow(/语法解析失败：第 8 行第 1 列（<\/script>）：'\}' expected/); // 块体末尾 = </script> 所在行，按全文计
     expect(fs.readFileSync(file, 'utf-8')).toBe(before);
   });
 

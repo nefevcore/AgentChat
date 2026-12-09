@@ -60,7 +60,8 @@ export interface EditBatchResult {
  * 步骤：
  *   1. 读文件 → stripBom → 检测行尾 → 归一化 LF
  *   2. old_string 文本匹配（唯一性交叉校验；Level 2 拒绝编辑）
- *   3. 语法预检（json 解析/括号配平，失败拒绝写回、文件保持原状；原因附括号计数等增量线索）
+ *   3. 语法预检（json 解析 / JS·TS 真实解析器 / 括号配平，失败拒绝写回、文件保持原状；
+ *      原因附括号计数等增量线索）
  *   4. 变更摘要（首变更行 + 行级增删计数；不渲染 diff 文本——cr-1663）
  *   5. 写回（混合换行按行保留行尾）
  */
@@ -114,9 +115,10 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     const currentContent = r.newContent;
     const editPositions = r.editPositions;
 
-    // 3. 写回前语法预检（P1 fail-fast）：json/括号配平失败 → 拒绝编辑、文件保持原状。
-    //    编辑前已损坏的文件放行（修复编辑不该被旧伤锁死——事故连环修复期的护栏）
-    const syntax = syntaxCheckBeforeWrite(filePath, normalized, currentContent);
+    // 3. 写回前语法预检（P1 fail-fast）：json 解析 / JS·TS 真实解析器 / 括号配平失败 →
+    //    拒绝编辑、文件保持原状。编辑前已损坏的文件放行（修复编辑不该被旧伤锁死）。
+    //    解析器懒加载——首次校验代码文件时才付 typescript 的加载成本。
+    const syntax = await syntaxCheckBeforeWrite(filePath, normalized, currentContent);
     if (syntax) {
       // cr-1685：原建议「可改用 write 整段重写」等于教调用方绕开护栏——write 不做预检，
       // 账本 160 次拦截里 22 次最终走了 write。改为指向修正 new_string，并附增量线索。

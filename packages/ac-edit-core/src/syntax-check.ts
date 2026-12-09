@@ -4,19 +4,24 @@
 // 事故背景（docs/design/archive/ops/edit-tool-incident-report.md §2.3）：替换后的内容不经
 // 任何语法检查直接写回——TS 文件 interface 未闭合一类结构损坏要到下一轮
 // typecheck 才暴露，而那时调用方已基于损坏文件继续编辑，连环二次破坏。
-// 本模块按扩展名做 O(n) 级校验，失败即拒绝写回、文件保持原状。
+// 本模块按扩展名做写回前校验，失败即拒绝写回、文件保持原状。
 //
-// 范围（刻意轻量）：
+// 范围：
 //   .json  → JSON.parse 严格校验（tsconfig*.json / jsconfig.json / .jsonc 按 JSONC：去注释与尾逗号后解析）
-//   .ts/.tsx/.js/.jsx/.mjs/.cjs/.mts/.cts/.css/.scss → 括号配平
-//   .vue   → 只校验顶层 <script>/<style> 块（模板段是 HTML，不参与）
+//   .ts/.tsx/.js/.jsx/.mjs/.cjs/.mts/.cts → typescript 解析器裁决（仅语法层，不做类型检查）
+//   .vue   → 顶层 <script> 块同上；<style> 块括号配平；模板段是 HTML，不参与
+//   .css/.scss → 括号配平
 //   其余   → 不校验（返回 null 放行）
 //
-// 括号配平是字符串/模板/注释/正则感知的单遍状态机。启发式有残留盲区（跨行
-// 字符串等），但系统性误判会同时影响编辑前后两次扫描——pairedCheck 的基线比对
-// 使其自然放行；只出现在 new_string 里的误判（如关键字后正则——cr-1685 已修）
-// 则会拦下合法编辑。文件编辑前已是损坏态时同样放行（修复编辑不该被旧伤锁死）。
+// 两层校验的分工（cr-1685）：括号配平是字符串/模板/注释/正则感知的单遍状态机，
+// 看不见括号之外的损坏（关键字误用、非法字符——账本 30 例漏检全是这类），且有
+// 启发式盲区（正则/除号）；真实解析器两者都能断，但只对它认识的方言有发言权。
+// 所以 JS/TS 以解析器为准，解析器无发言权时（装不上 / 过大 / 编辑前就解析不过）
+// 退回括号配平。两层共用同一条基线规则：文件编辑前已是损坏态时放行（修复编辑
+// 不该被旧伤锁死）。
 // ============================================================
+
+import type { DiagnosticMessageChain, ScriptKind } from 'typescript';
 
 /** 语法预检结果：null = 放行（无校验 / 通过 / 判定修复编辑） */
 export interface SyntaxCheckResult {
@@ -34,11 +39,11 @@ const PAIRED_EXTS = new Set([
 /**
  * 写回前语法预检。返回 null 放行写回；返回 reason 则拒绝编辑、文件保持原状。
  */
-export function syntaxCheckBeforeWrite(
+export async function syntaxCheckBeforeWrite(
   filePath: string,
   before: string,
   after: string,
-): SyntaxCheckResult | null {
+): Promise<SyntaxCheckResult | null> {
   const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
 
   if (ext === '.json' || ext === '.jsonc') {
@@ -49,8 +54,14 @@ export function syntaxCheckBeforeWrite(
     // 基线也解析失败 → 判定修复编辑，放行（与配平预检同语义）
     return check(before) !== null ? null : r;
   }
-  if (ext === '.vue') return sfcCheck(before, after);
-  if (PAIRED_EXTS.has(ext)) return pairedCheck(before, after);
+  if (ext === '.vue') return sfcCheck(filePath, before, after);
+  if (PAIRED_EXTS.has(ext)) {
+    if (TS_PARSE_EXTS.has(ext)) {
+      const parsed = await parseCheck(filePath, ext, before, after);
+      if (parsed !== FALLBACK) return parsed;
+    }
+    return pairedCheck(before, after);
+  }
   return null;
 }
 
@@ -378,17 +389,103 @@ function skipRegex(content: string, start: number): number {
   return i;
 }
 
-/** 配平类扩展名：编辑后配平失败 + 基线通过 → 拒绝；基线也失败 → 判修复编辑放行 */
-function pairedCheck(before: string, after: string): SyntaxCheckResult | null {
+/** 配平裁决：编辑后配平 → null；基线也坏 → null（放行修复编辑）；否则返回编辑后内容的出错点 */
+function pairedVerdict(before: string, after: string): ScanError | null {
   const err = pairedScan(after);
   if (err === null) return null;
-  if (pairedScan(before) !== null) return null; // 编辑前已损坏：放行修复编辑
+  return pairedScan(before) !== null ? null : err;
+}
+
+/** 配平类扩展名：编辑后配平失败 + 基线通过 → 拒绝；基线也失败 → 判修复编辑放行 */
+function pairedCheck(before: string, after: string): SyntaxCheckResult | null {
+  const err = pairedVerdict(before, after);
+  if (err === null) return null;
   return {
     reason:
       `括号配平预检失败：${describeScanError(after, err)}。` +
       `行号按编辑后内容计（未写盘，现盘文件保持原状）；old_string 可能匹配错位。`,
   };
 }
+
+// ============================================================
+// 真实解析器（typescript，仅语法层——不做类型检查）
+// ============================================================
+
+/** 由解析器裁决的文件类型（.vue 的 <script> 块按 lang 属性折算进来） */
+const TS_PARSE_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+
+/** 超过此字符数不解析（生成物/打包产物：单次解析上百毫秒）——退回括号配平 */
+const PARSE_MAX_CHARS = 2_000_000;
+
+/** parseCheck 的第三种结论：解析器对这份文件没有发言权，交括号配平裁决 */
+const FALLBACK = 'fallback';
+
+type TsModule = typeof import('typescript');
+
+let tsLoader: Promise<TsModule | null> | null = null;
+
+/**
+ * 懒加载 typescript：冷加载约 230ms、常驻 +40MB——只在实际校验代码文件的进程里
+ * 付一次，不进启动路径。加载失败不致命：按「无发言权」降级为括号配平。
+ */
+function loadTs(): Promise<TsModule | null> {
+  tsLoader ??= import('typescript')
+    .then((m) => {
+      const mod = m as Partial<TsModule> & { default?: TsModule };
+      return mod.default ?? (mod as TsModule);
+    })
+    .catch((e: unknown) => {
+      console.warn(`[ac-edit-core] typescript 加载失败——语法预检降级为括号配平：${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+  return tsLoader;
+}
+
+/** 解析方言：按扩展名 */
+function scriptKind(ts: TsModule, ext: string): ScriptKind {
+  if (ext === '.tsx') return ts.ScriptKind.TSX;
+  if (ext === '.jsx') return ts.ScriptKind.JSX;
+  if (ext === '.js' || ext === '.mjs' || ext === '.cjs') return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
+/** createSourceFile 的语法诊断（公开类型未声明该字段，运行时自 TS 1.x 稳定存在；
+ *  公开替代 transpileModule 要连打印一起做，单次成本约两倍） */
+interface ParsedSource {
+  parseDiagnostics: Array<{ start?: number; messageText: string | DiagnosticMessageChain }>;
+}
+
+/**
+ * 解析裁决：编辑后解析无错 → 放行（null）；编辑前解析无错而编辑后有错 → 拒绝，
+ * 报首条诊断（其余多为连锁反应）。其余情况返回 FALLBACK：装不上 / 过大 /
+ * 编辑前就解析不过（这份文件的方言不归解析器管）。block = 这段文本所在的容器
+ * （.vue 的块体及其在全文中的起始下标）——给了就按全文坐标报行号。
+ */
+async function parseCheck(
+  filePath: string,
+  ext: string,
+  before: string,
+  after: string,
+  block?: { text: string; offset: number },
+): Promise<SyntaxCheckResult | null | typeof FALLBACK> {
+  if (before.length > PARSE_MAX_CHARS || after.length > PARSE_MAX_CHARS) return FALLBACK;
+  const ts = await loadTs();
+  if (ts === null) return FALLBACK;
+  const diagsOf = (text: string) =>
+    (ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, scriptKind(ts, ext)) as unknown as ParsedSource).parseDiagnostics;
+  const diags = diagsOf(after);
+  if (diags.length === 0) return null;
+  if (diagsOf(before).length > 0) return FALLBACK;
+  const first = diags[0];
+  const message = ts.flattenDiagnosticMessageText(first.messageText, ' ').replace(/\.$/, '');
+  const rest = diags.length > 1 ? `（另有 ${diags.length - 1} 处报错，多为连锁反应——先修第一处）` : '';
+  return {
+    reason:
+      `语法解析失败：${locate(block?.text ?? after, (block?.offset ?? 0) + (first.start ?? 0))}：${message}${rest}。` +
+      `行号按编辑后内容计（未写盘，现盘文件保持原状）。`,
+  };
+}
+
 
 // ============================================================
 // .vue 单文件组件：按顶层块校验
@@ -399,6 +496,7 @@ const SFC_BLOCK_RE = /^[ \t]*<(script|style)\b[^>]*>([\s\S]*?)<\/\1\s*>/gm;
 const SFC_OPEN_RE = /^[ \t]*<(script|style)\b/gm;
 
 interface SfcBlock {
+  tag: string;
   /** 同类第 n 块（`script#0`）——编辑前后据此配对取基线 */
   key: string;
   /** 开标签在全文中的下标 */
@@ -406,6 +504,8 @@ interface SfcBlock {
   /** 块体在全文中的起始下标 */
   start: number;
   text: string;
+  /** <script lang="…">；无则空串（按 JS 解析） */
+  lang: string;
 }
 
 function sfcBlocks(text: string): SfcBlock[] {
@@ -414,55 +514,70 @@ function sfcBlocks(text: string): SfcBlock[] {
   for (const m of text.matchAll(SFC_BLOCK_RE)) {
     const tag = m[1];
     out.push({
+      tag,
       key: `${tag}#${seen.get(tag) ?? 0}`,
       open: m.index,
       start: m.index + m[0].indexOf('>') + 1,
       text: m[2],
+      lang: /\blang\s*=\s*["']?([\w-]+)/.exec(m[0])?.[1] ?? '',
     });
     seen.set(tag, (seen.get(tag) ?? 0) + 1);
   }
   return out;
 }
 
-/** .vue 的校验点：块体括号破坏，或顶层开标签丢了闭标签（key=null——丢闭标签的块体在块正则里配不出来，不能因此免检） */
-function sfcProblems(text: string): Array<ScanError & { key: string | null }> {
-  const blocks = sfcBlocks(text);
-  const out: Array<ScanError & { key: string | null }> = [];
-  const closed = new Set(blocks.map((b) => b.open));
+/** 丢了闭标签的顶层块（块体因此配不出来——不能因此免检） */
+function unclosedSfcOpens(text: string): Array<{ tag: string; pos: number }> {
+  const closed = new Set(sfcBlocks(text).map((b) => b.open));
+  const out: Array<{ tag: string; pos: number }> = [];
   for (const m of text.matchAll(SFC_OPEN_RE)) {
-    if (!closed.has(m.index)) {
-      out.push({ key: null, pos: m.index, message: `<${m[1]}> 块未闭合（其后未见 </${m[1]}>）` });
-    }
-  }
-  for (const b of blocks) {
-    const err = pairedScan(b.text);
-    if (err) out.push({ key: b.key, pos: b.start + err.pos, message: err.message });
+    if (!closed.has(m.index)) out.push({ tag: m[1], pos: m.index });
   }
   return out;
 }
 
+/** <script> 的 lang 属性 → 解析方言对应的扩展名 */
+const SFC_LANG_EXT: Record<string, string> = { ts: '.ts', mts: '.ts', tsx: '.tsx', jsx: '.jsx' };
+
 /**
- * .vue 校验：模板段是 HTML（属性值可跨行、{{ }} 插值），不参与校验；只校验顶层
- * <script> 与 <style> 块的括号配平，同类第 n 块互为基线。账本实锤（cr-1685）：
- * 整文件按脚本扫描时，跨行属性值 :class="{ … }" 的换行被当成未闭合字符串，吞掉
- * 其中的 { → 误报「} 无对应开括号」。
+ * .vue 校验：模板段是 HTML（属性值可跨行、{{ }} 插值），不参与；只看顶层块，同类
+ * 第 n 块互为基线。<script> 交给真实解析器（无发言权时退回括号配平），<style>
+ * 只做括号配平。账本实锤（cr-1685）：整文件按脚本扫描时，跨行属性值
+ * :class="{ … }" 的换行被当成未闭合字符串，吞掉其中的 { → 误报「} 无对应开括号」。
  */
-function sfcCheck(before: string, after: string): SyntaxCheckResult | null {
+async function sfcCheck(filePath: string, before: string, after: string): Promise<SyntaxCheckResult | null> {
   const base = new Map(sfcBlocks(before).map((b) => [b.key, b.text]));
-  for (const p of sfcProblems(after)) {
-    // 编辑前该块已损坏（或同样丢了闭标签）→ 放行修复编辑
-    const brokenBefore =
-      p.key === null ? sfcProblems(before).some((q) => q.key === null) : pairedScan(base.get(p.key) ?? '') !== null;
-    if (brokenBefore) continue;
-    const scope = p.key === null ? '' : `<${p.key.slice(0, p.key.indexOf('#'))}> 块内 `;
+  // 顶层块丢了闭标签：编辑前同样丢过 → 放行（修复编辑不被旧伤锁死）
+  const unclosed = unclosedSfcOpens(after);
+  if (unclosed.length > 0 && unclosedSfcOpens(before).length === 0) {
+    const u = unclosed[0];
     return {
       reason:
-        `括号配平预检失败：${scope}${describeScanError(after, p)}。` +
+        `括号配平预检失败：${locate(after, u.pos)}：<${u.tag}> 块未闭合（其后未见 </${u.tag}>）。` +
         `行号按编辑后内容计（未写盘，现盘文件保持原状）。`,
     };
   }
+  for (const b of sfcBlocks(after)) {
+    const prev = base.get(b.key) ?? '';
+    if (b.tag === 'script') {
+      const parsed = await parseCheck(filePath, SFC_LANG_EXT[b.lang] ?? '.js', prev, b.text, { text: after, offset: b.start });
+      if (parsed !== FALLBACK) {
+        if (parsed !== null) return parsed;
+        continue; // 解析器放行即为定论——括号扫描对脚本块的启发式没有否决权
+      }
+    }
+    const err = pairedVerdict(prev, b.text);
+    if (err) {
+      return {
+        reason:
+          `括号配平预检失败：<${b.tag}> 块内 ${describeScanError(after, { pos: b.start + err.pos, message: err.message })}。` +
+          `行号按编辑后内容计（未写盘，现盘文件保持原状）。`,
+      };
+    }
+  }
   return null;
 }
+
 // ============================================================
 // 增量诊断：拒绝原因的补充线索（只提示，不参与放行判定）
 // ============================================================
