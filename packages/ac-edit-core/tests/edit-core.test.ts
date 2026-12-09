@@ -523,6 +523,36 @@ describe('P1：写回前语法预检', () => {
     ).rejects.toThrow(/JSON 解析失败/);
   });
 
+  it('拒绝原因附括号计数，且恢复建议不再引导改用 write 绕过', async () => {
+    const file = tmpFile('const a = f(1);\nconst b = 2;\n', 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: 'f(1);', newText: 'f(1;' }] }).catch((e: Error) => e.message);
+    expect(err).toContain('括号计数（old_string→new_string）：( 1→1、) 1→0'); // 只列净差不为零的括号对
+    expect(err).toContain('修正 new_string 后重试 edit');
+    expect(err).toMatch(/write 不做语法预检/);
+    expect(err).not.toMatch(/改用 write 整段重写/);
+  });
+
+  it('括号线索只列净差不为零的括号对（成对平衡的新增不是线索）', async () => {
+    const file = tmpFile('const a = f(x[0]);\nconst b = 2;\n', 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: 'f(x[0]);', newText: 'f(x[0' }] }).catch((e: Error) => e.message);
+    expect(err).toContain('括号计数（old_string→new_string）：( 1→1、) 1→0；[ 1→1、] 1→0');
+  });
+
+  it('拒绝原因点名 new_string 里未闭合即换行的字符串（括号没少、是裸换行）', async () => {
+    const file = tmpFile('call(a);\nconst b = 2;\n', 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: 'call(a);', newText: "call('x\ny');" }] }).catch((e: Error) => e.message);
+    expect(err).toContain('new_string 第 1 行：字符串未闭合即换行');
+    expect(err).not.toContain('括号计数'); // 括号收支是对的——不给误导线索
+  });
+
+  it('old_string 自身起点在字符串里（同样被判未闭合）→ 不给裸换行提示', async () => {
+    const file = tmpFile("const t = `it's\nhere`;\nconst b = f(1);\n", 'a.ts');
+    const err = await applyEditBatch(file, { textEdits: [{ oldText: "it's\nhere`;\nconst b = f(1);", newText: "it's\nthere`;\nconst b = f(1;" }] }).catch((e: Error) => e.message);
+    expect(err).toMatch(/未闭合/);
+    expect(err).toContain('括号计数（old_string→new_string）：( 1→1、) 1→0');
+    expect(err).not.toContain('字符串未闭合即换行');
+  });
+
   it('.txt 不做语法预检（配平破坏也放行——非代码文件）', async () => {
     const file = tmpFile('记录：((( 备忘\n');
     const r = await applyEditBatch(file, { textEdits: [{ oldText: '备忘', newText: 'X))' }] });

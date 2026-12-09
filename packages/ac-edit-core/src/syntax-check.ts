@@ -199,13 +199,12 @@ function pairedScan(content: string): ScanError | null {
 
     // —— 代码模式 ——
     if (c === '/' && content[i + 1] === '/') {
-      while (i < content.length && content[i] !== '\n') i++;
+      i = skipLineComment(content, i);
       continue; // '\n' 留给主循环按空白处理
     }
+
     if (c === '/' && content[i + 1] === '*') {
-      i += 2;
-      while (i + 1 < content.length && !(content[i] === '*' && content[i + 1] === '/')) i++;
-      i = Math.min(i + 2, content.length);
+      i = skipBlockComment(content, i);
       continue;
     }
     if (c === '"' || c === "'") {
@@ -324,6 +323,20 @@ function isRegexStart(content: string, pos: number, prev: string, afterControl: 
   if (afterControl) return true;
   if (!/[\w$]/.test(prev)) return !/[)\]'"`]/.test(prev);
   return REGEX_KEYWORDS.has(wordBefore(content, pos));
+}
+
+/** 跳过 // 行注释，返回换行符下标（留给调用方按空白处理） */
+function skipLineComment(content: string, start: number): number {
+  let i = start;
+  while (i < content.length && content[i] !== '\n') i++;
+  return i;
+}
+
+/** 跳过块注释，返回闭合符之后的位置（未闭合则到文件尾） */
+function skipBlockComment(content: string, start: number): number {
+  let i = start + 2;
+  while (i + 1 < content.length && !(content[i] === '*' && content[i + 1] === '/')) i++;
+  return Math.min(i + 2, content.length);
 }
 
 /** 跳过字符串字面量，返回下一个待处理位置（闭合引号之后） */
@@ -449,4 +462,64 @@ function sfcCheck(before: string, after: string): SyntaxCheckResult | null {
     };
   }
   return null;
+}
+// ============================================================
+// 增量诊断：拒绝原因的补充线索（只提示，不参与放行判定）
+// ============================================================
+
+/**
+ * old_string → new_string 的增量线索（cr-1685）。账本 110 例 JS/TS 真错里：85 例
+ * 括号计数对不上（少写/多写闭括号），20 例括号没少、是字符串里的裸换行把其后
+ * 代码吞成了字符串内容。括号只数不判语境（字符串/注释里的也计入），且只列净差
+ * 不为零的括号对——成对平衡的插入/删除（大段新增代码）不是线索。
+ */
+export function editDeltaHint(oldText: string, newText: string): string {
+  const count = (s: string, ch: string) => s.split(ch).length - 1;
+  const lines: string[] = [];
+  const changed = (['()', '[]', '{}'] as const).filter(
+    ([o, c]) => count(oldText, o) - count(oldText, c) !== count(newText, o) - count(newText, c),
+  );
+  if (changed.length > 0) {
+    lines.push(
+      `括号计数（old_string→new_string）：${changed.map(([o, c]) => `${o} ${count(oldText, o)}→${count(newText, o)}、${c} ${count(oldText, c)}→${count(newText, c)}`).join('；')}`,
+    );
+  }
+  // 片段起点若本就在字符串里（如模板字面量内的撇号），old/new 会同样被判未闭合——基线比对压掉
+  const line = unterminatedStringLine(newText);
+  if (line > 0 && unterminatedStringLine(oldText) === 0) {
+    lines.push(`new_string 第 ${line} 行：字符串未闭合即换行（字符串里的换行须写成 \\n 转义，或改用反引号模板字面量）`);
+  }
+  return lines.join('\n');
+}
+
+/** 片段里首个「未闭合即换行」的字符串所在行（1 起）；无则 0 */
+function unterminatedStringLine(text: string): number {
+  let prev = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      i = skipLineComment(text, i);
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      i = skipBlockComment(text, i);
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      const end = skipQuoted(text, i, c);
+      if (text[end] === '\n') return text.slice(0, i).split('\n').length;
+      i = end;
+      prev = '"';
+      continue;
+    }
+    if (c === '/' && isRegexStart(text, i, prev, false)) {
+      i = skipRegex(text, i);
+      prev = '/';
+      continue;
+    }
+    if (!/\s/.test(c)) prev = c;
+    i++;
+  }
+  return 0;
 }

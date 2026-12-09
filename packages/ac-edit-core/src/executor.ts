@@ -18,7 +18,7 @@ import {
 } from './line-ending.ts';
 import { applyEditsToNormalizedContent } from './apply.ts';
 import { summarizeEdits, findLineBreaks, charToLine } from './diff.ts';
-import { syntaxCheckBeforeWrite } from './syntax-check.ts';
+import { syntaxCheckBeforeWrite, editDeltaHint } from './syntax-check.ts';
 import { withFileMutationQueue } from './mutation-queue.ts';
 import type { EditPosition, ReplaceEdit } from './types.ts';
 
@@ -60,7 +60,7 @@ export interface EditBatchResult {
  * 步骤：
  *   1. 读文件 → stripBom → 检测行尾 → 归一化 LF
  *   2. old_string 文本匹配（唯一性交叉校验；Level 2 拒绝编辑）
- *   3. 语法预检（json/括号配平，失败拒绝写回、文件保持原状）
+ *   3. 语法预检（json 解析/括号配平，失败拒绝写回、文件保持原状；原因附括号计数等增量线索）
  *   4. 变更摘要（首变更行 + 行级增删计数；不渲染 diff 文本——cr-1663）
  *   5. 写回（混合换行按行保留行尾）
  */
@@ -118,9 +118,17 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     //    编辑前已损坏的文件放行（修复编辑不该被旧伤锁死——事故连环修复期的护栏）
     const syntax = syntaxCheckBeforeWrite(filePath, normalized, currentContent);
     if (syntax) {
+      // cr-1685：原建议「可改用 write 整段重写」等于教调用方绕开护栏——write 不做预检，
+      // 账本 160 次拦截里 22 次最终走了 write。改为指向修正 new_string，并附增量线索。
+      const hint = editDeltaHint(
+        textEdits.map((e) => e.oldText).join('\n'),
+        textEdits.map((e) => e.newText).join('\n'),
+      );
       throw new Error(
         `编辑被拒绝（写回前语法预检）：${syntax.reason}\n` +
-          `恢复建议：用 read 重新读取目标段落核对 old_string 落点；确认无误后可改用 write 整段重写。`,
+          (hint ? `${hint}\n` : '') +
+          `恢复建议：用 read 重新读取目标段落核对 old_string 落点，修正 new_string 后重试 edit。` +
+          `不要改用 write 绕过——write 不做语法预检，会把同样的错误原样写进文件。`,
       );
     }
 
