@@ -19,8 +19,9 @@ import type { AppliedEditsResult, EditMatchLevel, EditPosition, FuzzyMatchResult
  *   2. 仅 Level 0/1 可落编辑（Level 1 = NFKC + trimEnd + 引号/破折号归一化，
  *      覆盖 Unicode 噪声主场景）；Level 2（trim 行首空白）只定位不替换——
  *      行首缩进是代码语义的一部分，trim 归一化在重复文本文件里错位率过高
- *   3. 唯一性按最宽松级别交叉校验：lenientCount > 1 即拒绝（归一化空间里
- *      与多处文本趋同的 old_string 不可信），不再只在选定级别内计数
+ *   3. 唯一性按**实际生效级别**计数（cr-1683）：精确命中要求精确文本全文件唯一，
+ *      归一化命中要求归一化文本唯一。精确唯一即落点确定——不再因更宽松级别下
+ *      与别处趋同而误拒（分隔注释、`});`、仅缩进不同的孪生块是高发误拒形态）
  *   4. 多个 edit 的匹配范围不能重叠
  *
  * 替换策略：从后往前替换，保证前面的偏移量不变。
@@ -85,21 +86,21 @@ export function applyEditsToNormalizedContent(
       );
     }
 
-    // 4. 唯一性交叉校验：按最宽松级别（trim 全归一化）计数——归一化空间里
-    //    与多处文本趋同的 old_string 不可信（含「扩大上下文会把更多重复内容
-    //    包进来、越改越不唯一」的场景）。三级计数仍是报错文案的数据源，
-    //    但拒绝判定只看 lenientCount：trim 投影两侧同步、非重叠计数单调
-    //    不减，lenient 恒为三者最大值，max/levelName 挑选链是漂移产物。
+    // 4. 唯一性校验按实际生效级别（cr-1683）：fuzzyLevel 0 查精确计数、
+    //    fuzzyLevel 1 查归一化计数。更宽松级别下的趋同不影响落点——命中文本在
+    //    该级别全文件唯一，替换位置就是确定的。
     const { exactCount, strictCount, lenientCount } = countOccurrencesByLevel(normalizedContent, edit.oldText);
+    const countAtLevel = matchResult.fuzzyLevel === 0 ? exactCount : strictCount;
 
-    if (lenientCount > 1) {
+    if (countAtLevel > 1) {
       throw new Error(
-        `在 "${filePath}" 中 old_string 有歧义：全归一化（trim）形态下出现 ${lenientCount} 次（精确 ${exactCount} / 归一化 ${strictCount} / 全归一化 ${lenientCount}）。` +
+        `在 "${filePath}" 中 old_string 有歧义：出现 ${countAtLevel} 次（精确 ${exactCount} / 归一化 ${strictCount} / 全归一化 ${lenientCount}）。` +
           `\n重复文本："""\n${edit.oldText.slice(0, 300)}"""` +
           (edit.oldText.length > 300 ? '\n...（已截断）' : '') +
-          `\n恢复建议：归一化后与多处文本趋同，扩大 old_string 上下文可能把更多重复内容包进来；文件存在同前缀重复文本块时，改用 write 整段重写或命令行行级操作。`,
+          `\n恢复建议：扩大 old_string 上下文（多带几行前后文）使其唯一；文件存在同前缀重复文本块时，改用 write 整段重写或命令行行级操作。`,
       );
     }
+
 
     // 计算匹配文本在原始 content 中的实际长度
     // 模糊匹配 trimEnd 会截短 oldText，所以 matchedLen < edit.oldText.length

@@ -230,7 +230,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
    * 兜底）；create 只新建不覆盖，不经版本门（存在性检查已是它的保护）。
    */
   function versionsOf(): {
-    beforeWrite(call: { agentId?: string; conversationId?: string }, absPath: string, kind: 'edit' | 'write' | 'edit-anchor'):
+    beforeWrite(call: { agentId?: string; conversationId?: string }, absPath: string, kind: 'edit' | 'write'):
       | { ok: true; prev: string | null }
       | { ok: false; message: string };
     afterWrite(

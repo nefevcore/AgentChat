@@ -72,7 +72,7 @@ export const DEFAULT_GUIDANCE = [
   '- 预算耗尽或中止时程序按 interrupted 收束，已完成的子调用如实计数；',
   '- 内容书写纪律（cr-1670——防擦除失败）：多行或含引号/反斜杠/反引号/${ 的大段内容（HTML、Markdown 正文、代码片段、JSON 文本）一律经 vars 参数传入，代码里只写名字——不要塞进字符串字面量（引号、反引号、${、Windows 路径反斜杠都是擦除失败源，程序越大失败率越高：≥8k 字符的程序约 1/4 失败，主因即此）；单行无特殊字符的短串仍可内联。',
   '- vars 是纯文本字符串（cr-1673 起不收 JSON 对象）：每个常量一段——段头行「=== 名字 ===」顶格，名字即程序内常量名（单个标识符，不是保留字/全局名/tools/lib/log），其后直到下一段头的全部行逐字即该常量的字符串值（不写引号、不写 JSON 结构；值要以换行结尾就在下一段头前留一空行）。示例：vars = "=== page ===\\n<!DOCTYPE html>\\n<p>It\'s `raw` ${x}</p>\\n\\n=== title ===\\n你好" → 程序里 page / title 直接可用（结构化数据在程序体里 JSON.parse(文本) 或就地写小字面量）。',
-  '- edit 锚点纪律（cr-1672——防 old_string 失配）：定位用 anchor: { from, to } 行范围（行号取自 read 输出，old_string 由工具从磁盘现切，缩进/Tab 全保真），替换文本 new_string 经 vars 传入——两者都不进字符串字面量；anchor 形态须先 read（无版本票据即拒）。old_string 形态仅用于无法用行号表达的定位。',
+  '- edit 锚点纪律（防 old_string 失配）：old_string 从 read 输出原样复制（缩进/Tab/Unicode 全保真），须在文件中唯一——精确唯一即可，仅当 old_string 自身重复时才扩大上下文；替换文本 new_string 经 vars 传入，不进字符串字面量。连续编辑同一文件时，上一次编辑的产物 ≠ 记忆中的文本——old_string 须按 readback 或重新 read 获取。',
   '- 大文件改写纪律（防 read 截断 → write 回写半文）：read 大文件可能截断（size/total_lines 远超所读行数时警惕），把读到的片段当全文 write 回去会静默毁文件——同一文件禁用「read 全文 → 内存拼改 → write 整写」链路；改用 edit（old_string 精确替换，不触碰未读区段）或 pwsh 原生读改写，写前核对 total_lines 与预期一致。',
   '临时库（lib）：',
   '- 注册：lib.define(\'名\', 函数或源码串)——本程序起生效，同会话后续程序可用；源码串推荐具名 async function 名(...) {...} 或箭头 fn => …（匿名 function 表达式串不可用），程序体字符串按同步求值（可含 return 取预计算值，不能含 await——要调 tools 用 async 函数形态）；value 须为源码字符串或函数（对象/数组等数据本体无法注册——跨程序经序列化传递），resolve 取到的是调用即执行的结果，不是缓存数据。',

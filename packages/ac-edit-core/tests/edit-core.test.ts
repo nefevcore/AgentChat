@@ -327,26 +327,43 @@ describe('P0：模糊匹配护栏', () => {
     expect(fs.readFileSync(file, 'utf-8')).toBe('line1\nindented code\nline3\n'); // 文件未被破坏
   });
 
-  it('交叉校验：精确唯一但全归一化（trim）下趋同 → 拒绝（事故主形态）', () => {
-    // 两个仅缩进不同的块；old_string 精确匹配第二块，但在 trim 空间与第一块趋同
-    const content = [
-      'if (a) {',
-      '  doWork();',
-      '}',
-      'if (b) {',
-      'doWork();',
-      '}',
-    ].join('\n');
-    expect(() =>
-      applyEditsToNormalizedContent(content, [{ oldText: 'doWork();\n}', newText: 'X' }], 'f.ts'),
-    ).toThrow(/全归一化（trim）.*2 次|有歧义/);
+  it('精确唯一但全归一化（trim）下趋同 → 放行（cr-1683：落点由精确文本确定）', () => {
+    // 两行内容相同、仅缩进不同；old_string 带第二行的行首缩进——精确文本全文件
+    // 只出现一次（第一行行首是 4 空格，不是制表符），但 trim 空间下两处趋同
+    const content = 'function a() {\n    doWork();\n}\nfunction b() {\n\tdoWork();\n}\n';
+    const oldText = '\tdoWork();\n}';
+    const r = applyEditsToNormalizedContent(content, [{ oldText, newText: 'X' }], 'f.ts');
+    expect(r.newContent).toBe('function a() {\n    doWork();\n}\nfunction b() {\nX\n');
+    // 反向：old_string 用 4 空格缩进 → 精确命中第一处
+    const r2 = applyEditsToNormalizedContent(content, [{ oldText: '    doWork();\n}', newText: 'Y' }], 'f.ts');
+    expect(r2.newContent).toBe('function a() {\nY\nfunction b() {\n\tdoWork();\n}\n');
   });
 
-  it('归一化后趋同的重复块：报错指引不再建议盲目扩大上下文', () => {
-    const content = '/** 注释 v1 */\nconst a = 1;\n/** 注释 v1 */\nconst b = 2;\n';
+  it('精确文本自身重复（与缩进无关的整行相同）→ 仍拒绝：落点不确定', () => {
+    // 换行处起匹配会跳过前导空白——'doWork();\n}' 在两个块里都精确出现
+    const content = 'function a() {\n  doWork();\n}\nfunction b() {\ndoWork();\n}\n';
     expect(() =>
-      applyEditsToNormalizedContent(content, [{ oldText: '/** 注释 v1 */', newText: 'X' }], 'f.ts'),
-    ).toThrow(/整段重写|行级操作/);
+      applyEditsToNormalizedContent(content, [{ oldText: 'doWork();\n}', newText: 'X' }], 'f.ts'),
+    ).toThrow(/有歧义.*出现 2 次/);
+  });
+
+
+  it('精确文本自身重复 → 仍拒绝（落点不确定，与级别无关）', () => {
+    const content = '/** 注释 */\nconst a = 1;\n/** 注释 */\nconst b = 2;\n';
+    expect(() =>
+      applyEditsToNormalizedContent(content, [{ oldText: '/** 注释 */', newText: 'X' }], 'f.ts'),
+    ).toThrow(/有歧义.*出现 2 次/);
+    expect(() => applyEditsToNormalizedContent(content, [{ oldText: '/** 注释 */', newText: 'X' }], 'f.ts')).toThrow(/扩大 old_string 上下文/);
+  });
+
+  it('归一化（Level 1）命中：归一化后唯一才放行，重复则拒', () => {
+    // 弯引号 vs 直引号——精确不命中，Level 1 归一化后命中
+    const unique = "const s = “hello”;\n";
+    expect(applyEditsToNormalizedContent(unique, [{ oldText: 'const s = "hello";', newText: 'X' }], 'f.ts').newContent).toBe('X\n');
+    const dup = "const s = “hello”;\nconst s = “hello”;\n";
+    expect(() =>
+      applyEditsToNormalizedContent(dup, [{ oldText: 'const s = "hello";', newText: 'X' }], 'f.ts'),
+    ).toThrow(/有歧义/);
   });
 
   it('清晰唯一的精确编辑不受影响（护栏零误伤回归）', async () => {

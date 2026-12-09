@@ -380,8 +380,8 @@ export class StaleWriteDetector {
     pathKey: string,
     absPath: string,
     mode: VersioningMode,
-    /** 工具形态：edit 类有 old_string 兜底；write 类整文件覆盖无兜底；edit-anchor 行号定位（old_string 由工具从磁盘现切、永远匹配——无内容断言能力，无票据即拒，cr-1672） */
-    kind: 'edit' | 'write' | 'edit-anchor',
+    /** 工具形态：edit 类有 old_string 兜底；write 类整文件覆盖无兜底 */
+    kind: 'edit' | 'write',
     /** diff 渲染（expected→actual）——调用方注入，纯库不依赖编辑引擎 */
     renderDiff: (before: string, after: string) => string,
   ): VersionCheckResult {
@@ -389,10 +389,9 @@ export class StaleWriteDetector {
     const current = hashFile(absPath);
     const expected = this.ticketOf(writer, pathKey);
     if (expected === undefined) {
-      // 无票据：write 类对已存在文件拒绝（无任何兜底的 lost update 主口）；edit-anchor
-      // 同拒（行号定位的可靠性完全依赖「文件自 read 后未变」，old_string 现切无兜底）；
+      // 无票据：write 类对已存在文件拒绝（无任何兜底的 lost update 主口）；
       // 新建文件（current null）/ edit 类放行
-      if ((kind === 'write' || kind === 'edit-anchor') && current !== null) {
+      if (kind === 'write' && current !== null) {
         return {
           ok: false,
           info: { expected: '', actual: current, changes: [], diff: null },

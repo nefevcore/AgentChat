@@ -288,7 +288,7 @@ export class FileVersionsService extends Service {
   beforeWrite(
     call: VersionCall,
     absPath: string,
-    kind: 'edit' | 'write' | 'edit-anchor',
+    kind: 'edit' | 'write',
   ): VersionGateResult | VersionGateStale {
     const key = StaleWriteDetector.keyOf(call);
     const r = this.detector.check(
@@ -462,16 +462,10 @@ function hashOfText(content: string): string {
 }
 
 /** 拒绝消息渲染：归因 + 变更摘要 + since-read diff + 指引 */
-function renderStaleMessage(absPath: string, info: StaleWriteInfo, kind: 'edit' | 'write' | 'edit-anchor'): string {
+function renderStaleMessage(absPath: string, info: StaleWriteInfo, kind: 'edit' | 'write'): string {
   const file = path.basename(absPath);
   if (info.expected === '') {
-    if (kind === 'edit-anchor') {
-      return [
-        `编辑被拒绝（版本保护）：${file} 已存在，但本会话从未 read 过它。`,
-        'anchor 按行号定位，old_string 由工具从磁盘现切——它只能保证「改的是这几行」，不能保证「这几行是你以为的内容」；文件没 read 过就没有这个保证。',
-        '请先 read 该文件拿到行号与版本票据，再以 anchor 编辑。',
-      ].join('\n');
-    }
+
     return [
       `写入被拒绝（版本保护）：${file} 已存在，但本会话从未 read 过它。`,
       'write 是整文件覆盖，没有任何兜底——覆盖一个你没看过的文件会抹掉他人/其他进程的在途修改。',
@@ -480,7 +474,7 @@ function renderStaleMessage(absPath: string, info: StaleWriteInfo, kind: 'edit' 
   }
   const who = describeWriters(info.changes);
   const lines = [
-    `${kind === 'write' ? '写入' : '编辑'}被拒绝（版本保护）：${file} 在你上次 read 之后已被${who}修改${kind === 'edit-anchor' ? '——anchor 行号已失效，须按新内容重新定位' : ''}。`,
+    `${kind === 'write' ? '写入' : '编辑'}被拒绝（版本保护）：${file} 在你上次 read 之后已被${who}修改。`,
     `你看到的版本 ${info.expected.slice(0, 12)} ≠ 当前版本 ${info.actual.slice(0, 12)}。`,
   ];
   if (info.changes.length > 0) {
