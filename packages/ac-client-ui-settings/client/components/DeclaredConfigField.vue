@@ -132,8 +132,9 @@ function commitText(): void {
 
 <style scoped>
 /* 布尔开关行：与 kit FieldRow 同规格的描边行；非默认态 = 左 4px 主色分栏条
-  （cr-164 分栏语义——开关行不走 FieldRow，配方在此对齐） */
-.dc-row { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+  （cr-164 分栏语义——开关行不走 FieldRow，配方在此对齐）；box-shadow 同随
+  FieldRow（cr-1696） */
+.dc-row { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-input); }
 .dc-row.is-non-default { border-radius: 4px var(--r-sm) var(--r-sm) 4px; overflow: hidden; }
 .dc-row.is-non-default::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primary); }
 .dc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

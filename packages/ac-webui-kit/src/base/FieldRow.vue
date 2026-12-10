@@ -30,6 +30,8 @@ withDefaults(defineProps<{
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--line); border-radius: var(--r-sm);
+  /* cr-1696 2026-12-10：容器浮起影（输入卡档——浮起可感不抢眼；两主题随令牌） */
+  box-shadow: var(--shadow-input);
   position: relative;
 }
 /* cr-164/167：非默认态 = 左 4px 分栏条 + 容器左角收窄（条区独立小圆角视觉） */
