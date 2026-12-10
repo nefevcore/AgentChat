@@ -83,8 +83,9 @@ export interface ExtensionMeta {
 // 声明模块（约定 src/global-config.ts，导出 globalConfig:
 // GlobalConfigGroup[]）——「读面在哪，声明就归谁」；缺省值直接引用实现
 // 兜底常量（防两处漂移）。构建期 ac-rowset-core aggregateGlobalConfig
-// 聚合进 row-catalog.json 顶层 globalConfig，运行时零扫描；设置「通用」
-// 节按目录泛化渲染，不在任何一处写死键清单。
+// 聚合进 row-catalog.json 顶层 globalConfig，运行时零扫描；设置面板按
+// 目录泛化渲染（缺省落「通用」节，字段可声明 section 路由到其他节），
+// 不在任何一处写死键清单。
 
 /** 全局配置字段控件类型（词汇与 ExtensionFieldMeta.type 同轴；无 password
  *  ——config.json 不落机密，凭据走凭据库侧信道） */
@@ -127,6 +128,12 @@ export interface GlobalConfigField {
   effect?: GlobalConfigEffect;
   /** 值格式校验（正则源串——非空值须匹配；空串语义由 description 陈述） */
   pattern?: string;
+  /**
+   * 设置面板落点（`settings:section` 选举键，如 'sessionDefaults'）；缺省 =
+   * 通用节。只改控件归属——数据面与生效语义不变（仍是实例级配置键）；目标
+   * 节缺席（行卸载）时回落通用节渲染，设置项不随行装卸静默消失（cr-1690）。
+   */
+  section?: string;
 }
 
 /** 全局配置声明组（一行 / 一单元一组——组内字段同归属） */

@@ -144,6 +144,16 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
     await expect(validate(field('pattern: "("'))).rejects.toThrow('pattern 非合法正则');
   });
 
+  it('section 面板路由（cr-1690）：单段词通过并归一保留；缺省不带键；非字符串 / 多段 / 空串 fail-loud', async () => {
+    const field = (body: string) => 'export const globalConfig = [{ id: "g", label: "G", fields: [{ key: "a.b", label: "x", type: "string", ' + body + ' }] }];';
+    await expect(validate(field('section: "sessionDefaults"'))).resolves.toMatchObject([{ fields: [{ section: 'sessionDefaults' }] }]);
+    const plain = await validate(field('default: "a"'));
+    expect(plain[0].fields[0]).not.toHaveProperty('section'); // 缺省 = 通用节，不落键
+    await expect(validate(field('section: 7'))).rejects.toThrow('section 须为单段词');
+    await expect(validate(field('section: "a.b"'))).rejects.toThrow('section 须为单段词');
+    await expect(validate(field('section: ""'))).rejects.toThrow('section 须为单段词');
+  });
+
   it('空字段清单 / 空 label fail-loud', async () => {
     await expect(validate('export const globalConfig = [{ id: "g", label: "G", fields: [] }];')).rejects.toThrow('fields 须为非空数组');
     await expect(validate('export const globalConfig = [{ id: "g", label: " ", fields: [{ key: "a.b", label: "x", type: "string" }] }];'))

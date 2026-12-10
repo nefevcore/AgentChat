@@ -1,7 +1,7 @@
 # 全局配置声明契约（global-config-declaration）
 
 > 性质：域深设计——实例级全局配置键的元数据单源（owning 包自述）、构建期聚合投影，与设置「通用」节的声明驱动渲染；附全仓全局配置点普查与分流裁决。
-> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`
+> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节
 > 读者：要新增或修改 `config.json` 实例级配置键的行包作者；要给「通用」面板加配置点的人。
 
 ## 一、设计目标
@@ -9,7 +9,7 @@
 | 项 | 内容 |
 |---|---|
 | 根因 | 全局配置键的元数据（键路径 / 标签 / 类型 / 缺省 / 生效时机）无源：UI 各处写死（cr-1097 GeneralSection 的 devMode），或按键面并集 + 现值推断控件（cr-1682）；键改名的 CR 会静默打断面板。声明者可在壳进程、面板在宿主——运行时注册表扫描跨进程不可达（extension-catalog RPC 随 cr-1682 退场即此因） |
-| 目标 | 一个契约（`GlobalConfigGroup` / `GlobalConfigField`，住 ac-extension-core）+ 一个声明面（`package.json` `ac.globalConfig` 指向包内声明模块）+ 一个聚合器（ac-rowset-core `aggregateGlobalConfig` → `row-catalog.json` 顶层 `globalConfig`）+ 一个读面（`config/schema` RPC）+ 一个泛化渲染（GeneralSection 零键清单） |
+| 目标 | 一个契约（`GlobalConfigGroup` / `GlobalConfigField`，住 ac-extension-core）+ 一个声明面（`package.json` `ac.globalConfig` 指向包内声明模块）+ 一个聚合器（ac-rowset-core `aggregateGlobalConfig` → `row-catalog.json` 顶层 `globalConfig`）+ 一个读面（`config/schema` RPC）+ 一个泛化渲染（声明驱动设置节共用件 `DeclaredConfigField`，零键清单；缺省落通用节，字段可声明 `section` 路由） |
 | 归位 | 契约 = 纯类型（行包 type-import）；聚合 = 行集目录纯库（与 `ac.rows` / `ac.configDomains` 聚合同居）；读面 = 宿主 web RPC；渲染 = settings 前端行（设置域 owning）。「读面在哪，声明就归谁」——新增配置点不改面板 |
 
 ## 二、与相邻配置面的分界
@@ -37,6 +37,7 @@
 | `default` | 与类型自洽的值 | 键缺失时行实现的兜底值——**声明直接引用实现侧同一常量** |
 | `effect` | `immediate`（缺省）/ `new-shell` / `restart` | 保存后的生效语义提示（行实现自持，声明只陈述） |
 | `pattern` | 正则源串 | 非空值须匹配；空串语义由 `description` 陈述 |
+| `section` | 单段词（`settings:section` 选举键，如 `sessionDefaults`） | 面板落点；缺省 = 通用节。只改控件归属——数据面与生效语义不变；目标节缺席（行卸载）回落通用节（cr-1690） |
 
 目录投影条目 = 组 + `owner`（声明包目录名——溯源锚）。
 
@@ -53,7 +54,7 @@
 | 闸 | 判据 |
 |---|---|
 | 声明 | `ac.globalConfig` 白名单 `{ module }`；模块路径 = 包内 `./src/<file>.ts` |
-| 形状 | 组 / 字段词汇白名单；`key` 点路径；`enum` 在 `string` 上；`enumLabels` 须带 `enum`、键 ⊆ `enum`、文案非空；数值约束在 `number` 上 |
+| 形状 | 组 / 字段词汇白名单；`key` 点路径；`enum` 在 `string` 上；`enumLabels` 须带 `enum`、键 ⊆ `enum`、文案非空；数值约束在 `number` 上；`section` 须为单段词 |
 | 缺省自洽 | `default` 与 `type` / `enum` / `min-max` / `pattern` 一致、JSON 可序列化 |
 | 撞名 | 跨包组 `id`、字段 `key` 唯一 |
 | 可写域 | 字段 `key` 首段 ∈ `ac.configDomains` 聚合集（「声明了却写不进去」是 cr-1168 同类缺口） |
@@ -69,7 +70,7 @@
 | 写 | `config/set { key, value }` | 点路径单键写——只动声明的那个键 |
 | 恢复缺省 | `config/delete { key }` | 删键后行实现回落自家兜底常量；变空的祖先对象随删清理（`config-face` `removeConfigKey`——路径建对象的逆操作，空单元对象会被「已启用单元」读面当成在场；顶层域保留） |
 
-### 3.5 面板行为（`ac-client-ui-settings` GeneralSection）
+### 3.5 面板行为（声明驱动设置节：通用节 `GeneralSection` / 默认会话设置节 `SessionDefaultsSection`——字段行共用件 `DeclaredConfigField`）
 
 | 项 | 规格 |
 |---|---|
@@ -79,6 +80,7 @@
 | 提交 | 布尔 / 枚举选择即写；文本类失焦提交（数值空 = 删键；格式闸不过 = toast + 回显现值；与现值相同 = 空操作） |
 | 默认态 | 键在场 = 已设置（出现「恢复缺省」）；显式值 ≠ 声明缺省 = 非默认（左主色分栏条） |
 | 反馈 | 保存 / 恢复缺省 → toast（带生效时机文案）；在途写期间控件禁用 |
+| 路由 | 字段 `section` 指向的节在场 → 归该节渲染；缺席（行卸载 / 路由写错）→ 回落通用节——设置项不随行装卸静默消失（cr-1690；全仓对账门 `packages/ac-client-ui-settings/tests/declared-field-routing.test.ts`） |
 
 ## 四、全仓全局配置点普查与分流（cr-1684）
 
@@ -87,7 +89,7 @@
 | 键 | 读面 | 原 UI | 声明包 |
 |---|---|---|---|
 | `settings.devMode` | 宿主拉壳链（`apps/host/boot.ts` → 壳 env） | GeneralSection 写死 | ac-host-rows（宿主侧配置声明的包级落点） |
-| `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层——四档：allow / allow-full〔全权放行，cr-1688〕/ ask / deny | 无 | ac-permission-gate |
+| `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层——四档：allow / allow-full〔全权放行，cr-1688〕/ ask / deny | 无 | ac-permission-gate（`section: 'sessionDefaults'`——设置项落「默认会话设置」节，cr-1690） |
 | `settings.fileSnapshots.maxBytes` / `maxAgeDays` | ac-file-snapshots（壳）/ ac-host-rows singles GC（宿主） | 无 | ac-file-snapshots |
 | `settings.fileVersions.maxBytes` / `versioning` | ac-file-snapshots（壳） | 无 | ac-file-snapshots |
 | `settings.remoteLink.relayUrl` / `tlsPin` | ac-remote-link（宿主） | 远程设备节内联编辑器 | ac-remote-link |
@@ -125,12 +127,14 @@
 | `packages/ac-host-webui/src/web-api.ts` | `config/schema` RPC |
 | `packages/*/src/global-config.ts` | 各 owning 包声明模块（§四清单） |
 | `packages/ac-client-ui-settings/client/generalModel.ts` | 声明 → 控件映射 / 取值 / 默认态 / 提交类型闸（纯函数）；单测 `tests/general-model.test.ts` |
-| `packages/ac-client-ui-settings/client/components/GeneralSection.vue` | 声明驱动聚合渲染 |
+| `packages/ac-client-ui-settings/client/components/GeneralSection.vue` | 通用节：声明驱动聚合渲染 + 路由分流（目标节缺席回落） |
+| `packages/ac-client-ui-settings/client/components/DeclaredConfigField.vue` | 声明字段行共用件（控件 / 提交 / 默认态 / 反馈——通用节与默认会话设置节同一份实现） |
+| `packages/ac-client-ui-settings/client/configWriter.ts` | 声明键单键写编排（串行化 + 回读现值 + 反馈） |
 | `packages/ac-client-ui-settings/client/settingsApi.ts` | `getGlobalConfigSchema` / `setConfigKey` / `deleteConfigKey` |
 
 ## 六、反模式与已知债
 
-**反模式**（发现即改）：面板或视图写死键清单 / 键路径字面量（声明之外的第二份键名）；声明模块引入口模块或带装载副作用；缺省值写字面量而不引实现常量；声明未注册域的键（gen 即红）；手改 `row-catalog.json`。
+**反模式**（发现即改）：面板或视图写死键清单 / 键路径字面量（声明之外的第二份键名）；声明模块引入口模块或带装载副作用；缺省值写字面量而不引实现常量；声明未注册域的键（gen 即红）；手改 `row-catalog.json`；在共用件之外直连 `config/set` 渲染声明字段（两节各写一份迟早走散）。
 
 **已知债**：远程设备节内联编辑器（`RemoteDevices.vue`）仍持 `relayUrl` / `tlsPin` 字面量与校验正则——声明已含 `pattern`，后续可改读 `config/schema`；第三方已装包不进仓库目录聚合（声明面随构建期聚合——经 installed 反向适配进目录留后续批）。
 
@@ -145,3 +149,4 @@
 | 单键点路径写（非整域读改写） | cr-1098 整域 replace 事故面；点路径写无读改写竞态 |
 | 不并行开设插槽通道 | 现有配置点全部有 owning 包可声明，UI 行同样可声明（`ui` 域）——单实现抽象不预埋 |
 | 补注册 `inbound` 可写域 | 读面在哪写面归谁注册（cr-1168 / cr-1199）；声明的键必须可写（gen 闸） |
+| 设置项落点由声明 `section` 路由，数据面不变 | 权限审批缺省处置语义是「会话的缺省」→ 归默认会话设置节（用户裁决 cr-1690）；它同时约束无人会话，仍是实例级配置键——不改成新会话初值（会话键）；目标节缺席回落通用节 = 行可摘除且不丢设置 |

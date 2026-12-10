@@ -10,6 +10,9 @@
   交互同「通用」节：选择即写 + toast；显式设置过的项左条点亮 + 恢复缺省。
   失效项（Agent 已删 / 工作区已删 / 模型连接已删）就地提示——新会话按缺省
   处理（消费方用前回落），此处重新选择或恢复缺省即可。
+  声明路由（cr-1690）：owning 包声明 section = 'sessionDefaults' 的实例级配置键
+  （如权限审批的缺省处置）也渲染在本节——数据面走 config 单键写（服务端配置），
+  控件与提交与「通用」节同源（settings 的 DeclaredConfigField）。
   ============================================================ -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
@@ -17,6 +20,15 @@ import { FeedbackNotice, FieldRow, IconAction, Select, toastOk } from '@agentcha
 import { useClientContext } from 'ac-client-runtime';
 import { fetchPools, useRosterCore } from 'ac-client-ui-agents/client/api';
 import { discoverPoolModels, poolModelGroups, poolModelReachable } from 'ac-client-ui-llm-pool/client/api';
+import {
+  DeclaredConfigField,
+  getGlobalConfig,
+  getGlobalConfigSchema,
+  groupsForSection,
+  rowLabelOf,
+  useConfigWriter,
+  type GlobalConfigEntry,
+} from 'ac-client-ui-settings/client/api';
 import {
   BROWSER_TIER_OPTIONS,
   EFFORT_OPTIONS,
@@ -130,9 +142,27 @@ const stale = computed(() => [
     : []),
 ]);
 
+// ── 声明路由到本节的实例级缺省项（cr-1690）：数据面 = config 单键写（服务端
+//    配置，非浏览器本地），生效语义随声明（权限审批 = 即时、对现有会话同样
+//    生效）。目录 RPC 失败 = 该块不渲染（通用节另有错误态）──
+const declaredEntries = ref<GlobalConfigEntry[]>([]);
+const config = ref<Record<string, unknown>>({});
+const writer = useConfigWriter(async () => {
+  config.value = (await getGlobalConfig()).config;
+});
+const declaredFields = computed(() =>
+  groupsForSection(declaredEntries.value, 'sessionDefaults')
+    .flatMap((g) => g.fields.map((f) => ({ field: f, label: rowLabelOf(g, f) }))));
+
 onMounted(() => {
   void roster.requestAgents();
   if (wsBoard && !wsBoard.loaded.value) void wsBoard.refresh();
+  void Promise.all([getGlobalConfigSchema(), getGlobalConfig()])
+    .then(([schema, cfg]) => {
+      declaredEntries.value = schema.groups;
+      config.value = cfg.config;
+    })
+    .catch(() => undefined);
   if (!rpc) return;
   // 预载池数据 + 无发现清单的连接补拉一次（同输入栏模型菜单——未配置的连接选了也没意义）
   void fetchPools(rpc)
@@ -191,10 +221,25 @@ onMounted(() => {
       <Select :options="browserTierOptions" :model-value="defaults.browserTier ?? ''" @update:model-value="set('browserTier', ($event || undefined) as ComposeBrowserTier | undefined)" />
       <IconAction v-if="isSet('browserTier')" icon="rotate-ccw" label="恢复缺省" @click="set('browserTier', undefined)" />
     </FieldRow>
+
+    <!-- 声明路由到本节的实例级缺省项（cr-1690）：控件 / 提交 / 默认态与通用节同源 -->
+    <template v-if="declaredFields.length > 0">
+      <div class="sd-group-title">实例级缺省项——保存即落盘，对所有会话生效（含现有会话）；生效时机见各项说明</div>
+      <DeclaredConfigField
+        v-for="item in declaredFields"
+        :key="item.field.key"
+        :field="item.field"
+        :label="item.label"
+        :config="config"
+        :writer="writer"
+      />
+    </template>
   </div>
 </template>
 
 <style scoped>
 .sd-section { display: flex; flex-direction: column; gap: var(--space-4); }
 .sd-sub { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
+/* 实例级缺省项分块标题：与上方「新会话初值」用分隔线划开（语义不同——对全部会话生效） */
+.sd-group-title { padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 </style>

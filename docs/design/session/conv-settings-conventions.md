@@ -1,7 +1,7 @@
 # 会话键契约（conv-settings-conventions）
 
 > 性质：规约——会话设置键（conv-settings）从注册到消费的全生命周期统一契约；新键作者的单一入口档。
-> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）。
+> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）· cr-1690 2026-12-10：权限审批缺省处置的设置项自通用节迁入默认会话设置节（声明 `section` 路由；数据面与四层链不变）。
 > 读者：要新增或修改会话键的人（内置键 owning 侧 / 生态扩展键作者 / 消费方行作者）；落笔任何键前通读全文。
 
 ## 一、键的旅程与生效模型
@@ -107,7 +107,7 @@
 | toolMode | `tc-*` 开放词 | `effectiveToolMode`（收窄 LLM 工具面） | 专用控件（三档钮） |
 | browserTier | observe/manipulate/inject/disabled | web-tools 分层门禁：disabled 直读拦截；层级判定 = max(Agent levels.browser, 本键)（cr-1092 直读合一——与 grants 注入恒等，并集只升不降） | 专用控件（实验性二级） |
 | issueSubmit | enabled/disabled | **enabled = no-op**（def 无 grants，注入从未发生）；disabled = issue-tools 直读前置拦截 | 泛写口 |
-| approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与全局 config〔cr-1688〕；Agent 层 onAsk 维持三值） | 泛写口（immediate——选择即写，cr-1259） |
+| approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与全局 config〔cr-1688〕；Agent 层 onAsk 维持三值） | 泛写口（immediate——选择即写，cr-1259）；全局层缺省处置 = 设置「默认会话设置」节（声明路由，cr-1690） |
 | ~~harnessTier~~（生态） | — | **已整键退役（cr-1094）**：原为壳内 registerKey 注册键（宿主侧键目录不可见 = 双树裂痕）+ grants 零消费（cr-1092 已删），disabled 拦截臂是唯一活闸而写面到不了宿主——死键双向空转。会话级禁用改由 Agent 行卸载表达；`run_harness` 工具本体保留 | ——（不再出现在实验目录） |
 
 ### 运行中切换语义（cr-1093 后；cr-1259 增补）
@@ -160,4 +160,5 @@ cr-1087 实测的三种涌现语义（approval 半个 run 生效 / toolMode 下�
 - **表单不跨会话残留**：思考强度是消息级参数（不随会话落盘），每次进入会话（single / direct）与草稿就地重建都回默认初值；空壳草稿就地重建时哨兵 id 不变、ChatInput 不重挂，`board` 以草稿视图的 `draftEpoch` 计数通知表单重置（否则「新增」后工具栏还留着上一份草稿里改过的档位）。
 - **失效用前回落**（默认值是「设好就不看」的持久数据，失效必须无感）：默认 Agent 不在名册/预设目录、默认工作区不在登记表 → 视为未设置；默认模型的连接已删 / 模型下架 → 草稿位清覆盖（`ChatInput.dropUnreachableDraftModel`，判定 = `poolModelReachable`，拿不准不动）；设置节对失效项就地提示。
 - 存量 `agentchat.composePrefs` 不迁移：升级即回到出厂缺省。
+- **实例级缺省项经声明路由进本节**（cr-1690）：权限审批的缺省处置（`settings.permission-gate.onAsk`）由 ac-permission-gate 在全局配置声明上标 `section: 'sessionDefaults'`，设置项落本节渲染。它**不是新会话初值**（不写会话键）——仍是四层取值链的全局兜底层（登记表 approval 行），对现有会话与无人会话同样即时生效，会话键与 Agent 设置优先于它；控件 / 提交与通用节同源（settings 的 `DeclaredConfigField`），契约见 [../platform/global-config-declaration.md](../platform/global-config-declaration.md)。
 

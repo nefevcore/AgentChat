@@ -10,4 +10,10 @@ export * from './slotCatalog.ts';
 export * from './extensionTabs.ts';
 export * from './useSettings.ts';
 export { default as ConfirmDialog } from './components/ConfirmDialog.vue';
+export { default as DeclaredConfigField } from './components/DeclaredConfigField.vue';
 export { default as SettingField } from './components/SettingField.vue';
+export * from './configWriter.ts';
+export * from './generalModel.ts';
+// 声明契约类型经本包公开面转出：消费方（如默认会话设置节）不直连 ac-extension-core
+// ——通道包 client 面跨包只许 <pkg>/client/api（webui-channel-split §3，cr-1690）
+export type { GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup } from 'ac-extension-core';

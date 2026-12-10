@@ -53,6 +53,7 @@
     "ac-client-ui-layout": "workspace:*",
     "ac-client-ui-llm-pool": "workspace:*",
     "ac-client-ui-renderer": "workspace:*",
+    "ac-client-ui-settings": "workspace:*",
     "ac-client-ui-singles": "workspace:*",
     "ac-client-ui-skill": "workspace:*",
     "ac-client-ui-tool": "workspace:*",

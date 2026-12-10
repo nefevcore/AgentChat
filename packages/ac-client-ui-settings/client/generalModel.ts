@@ -1,11 +1,12 @@
 // ============================================================
-// generalModel.ts —— 「通用」节声明驱动渲染的纯函数（cr-1684 2026-12-10）
+// generalModel.ts —— 声明驱动设置节的纯函数（通用节 cr-1684；面板路由
+// cr-1690——默认会话设置节同源消费）
 //
 // 输入 = 声明目录条目（config/schema——各 owning 包 ac.globalConfig 的构建期
 // 聚合）与 config/get 现值；本模块只做映射与类型闸，零 RPC、零 Vue——
 // node 环境可测。控件复用 SettingField（schema 驱动表单原子）。
 // ============================================================
-import type { GlobalConfigField } from 'ac-extension-core';
+import type { GlobalConfigEntry, GlobalConfigField } from 'ac-extension-core';
 import type { FieldMeta } from './types.ts';
 
 /** 生效时机文案（保存反馈 + 行内提示；缺省 immediate） */
@@ -145,4 +146,45 @@ export function parseCommit(field: GlobalConfigField, text: string): CommitParse
       return { kind: 'value', value: v };
     }
   }
+}
+
+// ── 面板路由（cr-1690）：声明字段的落点 = section（缺省通用节）；目标节缺席
+//    （行卸载 / 路由写错）时回落通用节——设置项不随行装卸静默消失 ──
+
+/** 通用节的选举键（settings 基础件贡献 meta.section = 'general'） */
+export const GENERAL_SECTION = 'general';
+
+/** 字段的面板落点（声明 section；缺省 = 通用节） */
+export function sectionOf(field: GlobalConfigField): string {
+  return field.section ?? GENERAL_SECTION;
+}
+
+/**
+ * 声明目录 → 指定落点的组：字段按 section 分流，分流后空组剔除（组内字段数
+ * 即「单字段组」判定依据，须按分流后的组算）。present = 当前在场的节键集
+ * （settings:section 贡献的 meta.section）——通用节调用时传入：路由目标不在场
+ * 的字段回落通用节；其余节不传（目标不符即不落）。
+ */
+export function groupsForSection(
+  groups: readonly GlobalConfigEntry[],
+  section: string,
+  present?: ReadonlySet<string>,
+): GlobalConfigEntry[] {
+  const out: GlobalConfigEntry[] = [];
+  for (const g of groups) {
+    const fields = g.fields.filter((f) => {
+      const target = sectionOf(f);
+      return target === section || (section === GENERAL_SECTION && present !== undefined && !present.has(target));
+    });
+    if (fields.length > 0) out.push({ ...g, fields });
+  }
+  return out;
+}
+
+/** 行标签：字段名；单字段组且组名不同 → 组名作前缀（「定时任务 · 时区」） */
+export function rowLabelOf(
+  group: Pick<GlobalConfigEntry, 'label'> & { fields: readonly unknown[] },
+  field: Pick<GlobalConfigField, 'label'>,
+): string {
+  return group.fields.length === 1 && group.label !== field.label ? group.label + ' · ' + field.label : field.label;
 }
