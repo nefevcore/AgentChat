@@ -1,6 +1,6 @@
 {
- "scannedHead": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
- "generatedAt": "2026-12-10T15:13:50.599Z",
+ "scannedHead": "9f226338c0cc85788cfcecfa2bcdd931b472938a",
+ "generatedAt": "2026-12-10T15:28:15.569Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10633,6 +10633,11 @@
     "sha": "6e068b7154aa6694880653312392dfea33d91aae",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1691 ~ cr-1693（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
   "1693": [
@@ -10652,6 +10657,11 @@
     "sha": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
     "date": "2026-12-10",
     "subject": "feat(webui): cr-1692 默认会话设置新增「工具审批」新会话初值——新会话按它落会话键 approval（压过模式 / Agent 审批设置，委派子任务继承）；cr-1694 权限审批缺省处置设置项迁回「通用」节；cr-1698 声明字段 section 面板路由机制退役——默认会话设置回归纯粹的新会话初值"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
   "1695": [
@@ -10659,6 +10669,35 @@
     "sha": "f16105d29648e05b5c91493e30ce96cb557ff4d8",
     "date": "2026-12-10",
     "subject": "fix(goal): cr-1695 job/settled 补位改挂门收口点——会话有在途 run 时不再即时投轮（每 kill 一次多排一条 goal_round 的根修）"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1696": [
+   {
+    "sha": "6de186443db1f1cd2b633270be249bccfddf4ee1",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1696 设置配置项容器加浮起影——kit FieldRow 与声明字段布尔开关行取 --shadow-input（视觉试验：配置项行浮起可感不抢眼，两主题随令牌）"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1697": [
+   {
+    "sha": "7e6160c3771ad75670ed66b79ce4edf1f8d308fd",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1697 设置配置项改分组列表形态——kit 新增 FieldGroup 组容器（描边 + 轻一档影 --shadow-dock，无底色），组内字段行归平、行间细线分割；「通用」「默认会话设置」两节启用"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
   "1698": [
@@ -10666,6 +10705,23 @@
     "sha": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
     "date": "2026-12-10",
     "subject": "feat(webui): cr-1692 默认会话设置新增「工具审批」新会话初值——新会话按它落会话键 approval（压过模式 / Agent 审批设置，委派子任务继承）；cr-1694 权限审批缺省处置设置项迁回「通用」节；cr-1698 声明字段 section 面板路由机制退役——默认会话设置回归纯粹的新会话初值"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1699": [
+   {
+    "sha": "9f226338c0cc85788cfcecfa2bcdd931b472938a",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1699 设置表单统一分组形态——推开到 Agent 编辑视图三页签 / 新建 Agent 弹窗 / 插件暂存评审弹窗（评审弹窗手写归平规则收编）；行附属的脚注 / 反馈收进行内；新增全仓对账门（字段行一律装组）"
+   },
+   {
+    "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ]
  }
