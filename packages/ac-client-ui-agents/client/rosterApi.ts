@@ -37,10 +37,16 @@ function llmPoolRefOf(pools: Record<string, any>, provider: unknown): string | u
   return entry && typeof entry === 'object' ? provider : undefined;
 }
 
+/** Agent 配置双视图 + 菜单行清单（rows = 骨架 ∪ 装备行 id——v3 读面投影恒为
+ *  include 形态，数组形态容忍存量；档位可编辑性等 UI 判定消费，cr-1687） */
+export interface AgentConfigView extends AgentConfigViews {
+  rows: string[];
+}
+
 /** Agent 配置双视图（get-config + SYSTEM/AGENTS.md 双 read-doc 并取 + 池名回显）。
  *  persona 文档双名同义（2026-09-16 对齐生态事实标准 AGENTS.md）：读序
  *  AGENTS.md 优先、AGENT.md（存量名）回退；保存归一写 AGENTS.md。 */
-export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentConfigViews> {
+export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentConfigView> {
   const agentDoc = await rpc
     .call<{ content?: string }>('agents/read-doc', { agentId, name: 'AGENTS.md' })
     .catch(() => ({ content: undefined }));
@@ -82,6 +88,8 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
     effective: view,
     sysContent: sysR.content ?? '',
     agentContent: agentDoc.content ?? agentLegacyR.content ?? '',
+    rows: (Array.isArray(c.rows) ? c.rows : Array.isArray(c.rows?.include) ? c.rows.include : [])
+      .filter((r: unknown): r is string => typeof r === 'string'),
   };
 }
 

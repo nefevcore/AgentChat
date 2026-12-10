@@ -1,61 +1,104 @@
 <script setup lang="ts">
 // ============================================================
-// AgentListPane.vue —— Agent 池（列表 + 添加 + 删除）
-// 形态与模型/搜索池一致：点击条目进入该 Agent 配置（AgentPane）
+// AgentListPane.vue —— Agent 设置 · 列表页（cr-1687 2026-12-10 重写）
+//
+// 页头（图标 + 标题 + 计数 + 新建）/ 搜索 / 行卡清单 / 页脚。行卡底座 =
+// kit .ui-row、徽章 = .ui-badge 族、头像 = kit Avatar——tag 时代的自建标签
+// 胶囊（agent-pool-tag + 色相表）随 tag 退役（cr-953 / cr-1082）清零；行卡
+// 改陈述结构化事实：档位徽章（人话词面，agentVocab 单源）+ 生效模型摘要。
+// 取数与增删编排归宿主（useAgentSettings）——本件只管过滤、行卡呈现与新建表单。
 // ============================================================
-import { ref, computed, watch } from 'vue';
-import type { AgentBrief } from './useAgentSettings.ts';
-import { Input, Modal, Button, SearchInput, Select, Tooltip } from '@agentchat/webui-kit';
+import { computed, ref } from 'vue';
+import { Avatar, BusyRing, Button, FieldRow, Icon, Input, Modal, SearchInput, Select } from '@agentchat/webui-kit';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
-// 数据面直连（M29 P1-3b：dataFaces 再导出层随迁除役——本包函数 + rpc seam）
 import type { LlmProviderStat } from './rosterApi.ts';
 import { loadPoolModelCache } from './poolModelCache.ts';
+import type { AgentBrief, CreateAgentPayload } from './useAgentSettings.ts';
+import { browserBadgeOf, toolModeBadgeOf } from './agentVocab.ts';
+import { modelSummaryOf, modelSummaryText, type ModelPools } from './modelSummary.ts';
 
 const props = defineProps<{
   agents: AgentBrief[];
-  llmSchemas: Record<string, any[]>;
+  /** 模型池读面（行卡「生效模型」摘要的连接默认 / 全局默认解析） */
+  pools: ModelPools;
+  /** 清单装载中（首载空表不闪「暂无 Agent」的误导空态） */
+  loading?: boolean;
 }>();
 const emit = defineEmits<{
   (e: 'edit', agentId: string): void;
-  (e: 'create', payload: { id?: string; name: string; provider?: string; llm?: Record<string, any> }): void;
+  (e: 'create', payload: CreateAgentPayload): void;
   (e: 'delete', agentId: string): void;
 }>();
 
-const showCreate = ref(false);
-const error = ref('');
-const searchQuery = ref('');
+const query = ref('');
 
-const filteredAgents = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return props.agents;
-  return props.agents.filter(a =>
-    (a.name || '').toLowerCase().includes(q) ||
-    a.id.toLowerCase().includes(q)
-  );
+interface Row {
+  agent: AgentBrief;
+  displayName: string;
+  modeBadge: ReturnType<typeof toolModeBadgeOf>;
+  browserBadge: ReturnType<typeof browserBadgeOf>;
+  /** 生效模型摘要；空串 = 不显示（未配置模型走徽章；虚拟身份不跑循环不判） */
+  modelText: string;
+  noModel: boolean;
+}
+
+const rows = computed<Row[]>(() => props.agents.map((agent) => {
+  const summary = modelSummaryOf({ provider: agent.provider, model: agent.model }, props.pools);
+  return {
+    agent,
+    displayName: agent.name || agent.id,
+    modeBadge: toolModeBadgeOf(agent.toolMode),
+    browserBadge: browserBadgeOf(agent.levels),
+    modelText: summary.source === 'none' ? '' : modelSummaryText(summary),
+    // 虚拟身份不跑 LLM 循环——「未配置模型」对其不是问题
+    noModel: summary.source === 'none' && !agent.virtual,
+  };
+}));
+
+const filteredRows = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) return rows.value;
+  return rows.value.filter((r) => r.displayName.toLowerCase().includes(q) || r.agent.id.toLowerCase().includes(q));
 });
 
-// 创建弹窗（P5：provider × model 双字段——数据源 = llm/providers 注册面；
-// 模型选项 = 池发现缓存【只列真实存在的模型】，静态缺省清单不进选项）
-const draftId = ref('');
+// ── 删除确认（危险动作——ConfirmDialog 替代原生 confirm） ──
+const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
+async function requestDelete(r: Row): Promise<void> {
+  const ok = await confirmRef.value?.ask({
+    title: '删除 Agent？',
+    message: `确定删除「${r.displayName}」吗？\n将删除其全部配置、会话历史与凭据，不可恢复。`,
+    confirmLabel: '永久删除',
+    danger: true,
+  });
+  if (ok) emit('delete', r.agent.id);
+}
+
+// ── 新建弹窗（模型 = 连接 × 模型双下拉；数据源 = llm/providers 注册面 +
+//    池发现缓存【只列真实存在的模型】，静态缺省清单不进选项） ──
+const showCreate = ref(false);
+const createError = ref('');
 const draftName = ref('');
+const draftId = ref('');
 const draftProvider = ref('');
 const draftModel = ref('');
 const providerStats = ref<LlmProviderStat[]>([]);
-const providerOptions = computed(() => providerStats.value.map((s) => s.name));
-/** kit Select 选项表（cr-169） */
-const providerSelectOptions = computed(() => [
-  { value: '', label: '继承全局' },
-  ...providerOptions.value.map((p) => ({ value: p, label: p })),
-]);
 const poolModels = ref<Record<string, string[]>>({});
 const draftModels = computed(() => poolModels.value[draftProvider.value] ?? []);
+const providerOptions = computed(() => [
+  { value: '', label: '继承全局默认连接' },
+  ...providerStats.value.map((s) => ({ value: s.name, label: s.description ? `${s.name} · ${s.description}` : s.name })),
+]);
+const modelOptions = computed(() => [
+  { value: '', label: '默认（该连接的默认模型）' },
+  ...draftModels.value.map((m) => ({ value: m, label: m })),
+]);
 
 function openCreate() {
-  draftId.value = '';
   draftName.value = '';
+  draftId.value = '';
   draftProvider.value = '';
   draftModel.value = '';
-  error.value = '';
+  createError.value = '';
   showCreate.value = true;
   // provider 注册面 + 池发现缓存（并源 poolModelCache——与首启向导共用，cr-300）
   if (providerStats.value.length === 0) {
@@ -67,142 +110,95 @@ function openCreate() {
 }
 function onProviderChange(p: string) {
   draftProvider.value = p;
-  draftModel.value = draftModels.value[0] ?? '';
+  // 不预钉首个模型：留「默认」= 跟随该连接的默认模型（连接热更即跟随）
+  draftModel.value = '';
 }
 function submitCreate() {
   const name = draftName.value.trim();
-  if (!name) { error.value = '请输入 Agent 名称'; return; }
-  const id = draftId.value.trim() || undefined;
-  const payload: { id?: string; name: string; provider?: string; llm?: Record<string, any> } = { id, name };
+  if (!name) { createError.value = '请输入 Agent 名称'; return; }
+  const id = draftId.value.trim();
+  const payload: CreateAgentPayload = { name, ...(id ? { id } : {}) };
   if (draftProvider.value) {
     payload.provider = draftProvider.value;
-    payload.llm = { provider: draftProvider.value };
-    if (draftModel.value.trim()) payload.llm.model = draftModel.value.trim();
+    payload.llm = { provider: draftProvider.value, ...(draftModel.value ? { model: draftModel.value } : {}) };
   }
   emit('create', payload);
   showCreate.value = false;
 }
-
-async function requestDelete(agentId: string, name: string) {
-  const ok = await confirmRef.value?.ask({
-    title: '删除 Agent？',
-    message: `确定删除 Agent "${name}" 吗？\n此操作将删除该 Agent 的所有配置、会话历史和凭据。`,
-    confirmLabel: '永久删除',
-    danger: true,
-  });
-  if (!ok) return;
-  emit('delete', agentId);
-}
-
-/** 通用确认弹窗（删除 Agent 用，替代原生 confirm） */
-const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
-
-/** 组件生命周期内稳定的缓存破坏时间戳（避免上传头像后列表显示旧缓存） */
-const avatarTs = Date.now();
-function avatarOf(a: AgentBrief): string {
-  // a.avatar 为 null（hasAvatar=false）时调用方不渲染 <img>，此兜底仅旧数据形态
-  const base = a.avatar ?? `/api/agents/${encodeURIComponent(a.id)}/avatar`;
-  // brief 可能已带 ?t=（刚上传/删除后的即时同步）——不再叠 query
-  return base.includes('?') ? base : `${base}?t=${avatarTs}`;
-}
-
-/** 头像加载失败集合（无头像 404 / 破图 → 卸载 <img> 回退首字）。
- *  命令式内联 style.display='none' 在 Vue patch 后永不清理，会让新头像也
- *  不显示；改响应式集合，某 Agent 的头像 URL 变化（如刚上传）时复位重探。 */
-const avatarFailed = ref(new Set<string>());
-watch(
-  () => props.agents.map(a => [a.id, a.avatar ?? ''] as const),
-  (list, old) => {
-    const prev = new Map(old);
-    for (const [id, avatar] of list) {
-      if (prev.get(id) !== avatar) avatarFailed.value.delete(id);
-    }
-  },
-);
-
-/** 模式徽章（cr-953：能力 tags 退役；cr-1082：access 档位徽章随轴退役） */
-const TIER_HINTS: Record<string, string> = {
-  'tc-programmatic': '程序化模式（run_code 单入口）',
-  'tc-none': '无工具模式（纯聊天）',
-};
-/** Agent 模式徽章清单（toolMode 非缺省时显示） */
-function tierBadgesOf(a: AgentBrief): string[] {
-  const out: string[] = [];
-  if (a.toolMode === 'tc-programmatic' || a.toolMode === 'tc-none') out.push(a.toolMode);
-  return out;
-}
 </script>
 
 <template>
-  <div class="agent-pool">
-    <div class="agent-pool-head">
-      <span class="agent-pool-title">Agent 设置</span>
-      <button class="agent-pool-add" @click="openCreate">+ 添加 Agent</button>
+  <div class="al">
+    <!-- 页头：图标 + 标题 + 计数 + 新建 -->
+    <div class="as-head">
+      <div class="as-head-icon"><Icon name="bot" :size="18" /></div>
+      <div class="as-head-title">
+        <h3>Agent 设置 <span v-if="agents.length > 0" class="as-count">{{ agents.length }} 个</span></h3>
+        <div class="as-sub">身份、档位、模型与人格文档在此配置；行的装备与行内配置在「插件与装配」的 Agent 基座</div>
+      </div>
+      <Button variant="primary" size="sm" icon="plus" @click="openCreate">新建 Agent</Button>
     </div>
-    <div class="agent-pool-desc">管理所有 Agent。点击条目进入配置；虚拟 Agent（如 user）无配置文件，仅作路由端点。</div>
 
-    <div class="agent-pool-search">
-      <SearchInput v-model="searchQuery" placeholder="搜索 Agent（名称 / ID / 标签）" />
+    <div v-if="agents.length > 0" class="as-filter">
+      <SearchInput v-model="query" class="as-search" placeholder="搜索 Agent（名称 / ID）" />
+      <span class="as-filter-count">{{ query.trim() ? `${filteredRows.length} / ${agents.length}` : `${agents.length} 个` }}</span>
     </div>
 
-    <div v-if="agents.length === 0" class="agent-pool-empty">暂无 Agent，点击"+ 添加 Agent"创建</div>
-    <div v-else-if="filteredAgents.length === 0" class="agent-pool-empty">未找到匹配的 Agent</div>
-    <div v-else class="agent-pool-list">
-      <div v-for="a in filteredAgents" :key="a.id" class="agent-pool-item ui-row" @click="emit('edit', a.id)">
-        <div class="agent-pool-avatar">
-          <!-- hasAvatar=false（后端探测注入）不产 URL——无 404 探测；破图仍本地回退 -->
-          <img v-if="a.avatar !== null && (a.avatar || !a.virtual) && !avatarFailed.has(a.id)" :src="avatarOf(a)" :alt="a.name || a.id" @error="avatarFailed.add(a.id)" />
-          <span class="agent-pool-ph">{{ (a.name || a.id).charAt(0).toUpperCase() }}</span>
-        </div>
-        <div class="agent-pool-info">
-          <span class="agent-pool-name">{{ a.name || a.id }}</span>
-          <span class="agent-pool-id">
-            {{ a.id }}
-            <span v-if="a.virtual" class="ui-badge dim agent-pool-badge">虚拟</span>
-          </span>
-          <div v-if="tierBadgesOf(a).length > 0" class="agent-pool-tags">
-            <span
-              v-for="t in tierBadgesOf(a)" :key="t"
-              class="agent-pool-tag" :class="'tag-' + t"
-              :title="TIER_HINTS[t] ?? t"
-            >{{ t }}</span>
+    <div v-if="loading && agents.length === 0" class="as-empty"><BusyRing :size="16" label="加载 Agent 清单" /></div>
+    <div v-else-if="agents.length === 0" class="as-empty">
+      <span>暂无 Agent</span>
+      <Button variant="primary" size="sm" icon="plus" @click="openCreate">新建第一个 Agent</Button>
+    </div>
+    <div v-else-if="filteredRows.length === 0" class="as-empty">无匹配的 Agent——清除搜索查看全部 {{ agents.length }} 个</div>
+    <div v-else class="al-list">
+      <!-- 行卡：主区是原生 button（点击 / 回车进入配置），删除钮在主区外 -->
+      <div v-for="r in filteredRows" :key="r.agent.id" class="ui-row as-row">
+        <button type="button" class="as-row-main" @click="emit('edit', r.agent.id)">
+          <Avatar :src="r.agent.avatar" :name="r.displayName" :size="36" />
+          <div class="as-row-body">
+            <div class="as-row-title">
+              <span class="as-row-name">{{ r.displayName }}</span>
+              <span v-if="r.agent.virtual" class="ui-badge dim" title="虚拟身份——不跑 LLM 循环，仅作会话路由端点">虚拟</span>
+              <span v-if="r.modeBadge" class="ui-badge info" :title="r.modeBadge.title">{{ r.modeBadge.label }}</span>
+              <span
+                v-if="r.noModel"
+                class="ui-badge warn"
+                title="未指定模型，且模型池没有可用连接——到「模型管理」添加连接，或进入本 Agent 的「模型」页签选择"
+              >未配置模型</span>
+            </div>
+            <div class="as-row-meta">
+              <!-- 分隔点写进条目内：窄屏折行时「· 模型摘要」整体换行，不留行尾孤点 -->
+              <span class="as-mono">{{ r.agent.id }}</span>
+              <span v-if="r.modelText">· {{ r.modelText }}</span>
+              <span v-if="r.browserBadge" :title="r.browserBadge.title">· {{ r.browserBadge.label }}</span>
+            </div>
           </div>
-        </div>
-        <div class="agent-pool-actions" @click.stop>
-          <Tooltip text="进入配置" placement="top">
-            <button class="agent-pool-btn" @click="emit('edit', a.id)">编辑</button>
-          </Tooltip>
-          <Tooltip text="永久删除" placement="top">
-            <button class="agent-pool-btn danger" @click="requestDelete(a.id, a.name || a.id)">删除</button>
-          </Tooltip>
+        </button>
+        <div class="as-row-actions">
+          <Button variant="danger" size="sm" icon="trash" :title="`删除「${r.displayName}」`" @click="requestDelete(r)">删除</Button>
+          <Icon name="chevron-right" :size="14" class="as-row-chev" />
         </div>
       </div>
     </div>
 
-    <!-- 创建弹窗（ui/Modal 统一外壳） -->
-    <Modal :visible="showCreate" title="新建 Agent" :width="440" :z-index="1200" @close="showCreate = false">
-      <div class="ap-modal-body">
-        <div class="ap-row">
-          <label>名称</label>
-          <Input v-model="draftName" placeholder="Agent 显示名称" />
-        </div>
-        <div class="ap-row">
-          <label>ID</label>
-          <Input v-model="draftId" placeholder="留空自动生成（字母/数字/连字符/下划线）" />
-        </div>
-        <div class="ap-row">
-          <label>模型 Provider</label>
-          <div class="ap-desc">可选；留空则继承全局默认模型</div>
-          <Select :options="providerSelectOptions" :model-value="draftProvider" @update:model-value="onProviderChange" />
-        </div>
-        <div v-if="draftProvider" class="ap-row">
-          <label>模型</label>
-          <Input v-model="draftModel" placeholder="模型 ID（留空 = 该连接默认）" list="ap-model-options" />
-          <datalist id="ap-model-options">
-            <option v-for="m in draftModels" :key="m" :value="m" />
-          </datalist>
-        </div>
-        <div v-if="error" class="ap-error">{{ error }}</div>
+    <div class="as-foot">点击行卡进入配置 · 档案写入 <code>agents/&lt;id&gt;/agent.json</code> · 模型连接在「模型管理」定义</div>
+
+    <!-- 新建弹窗（kit Modal + FieldRow 表单） -->
+    <Modal :visible="showCreate" title="新建 Agent" :width="460" :z-index="1200" @close="showCreate = false">
+      <div class="al-form">
+        <FieldRow label="名称" description="会话侧栏与消息气泡显示的名字">
+          <Input v-model="draftName" placeholder="如：ABAP 开发顾问" @keyup.enter="submitCreate" />
+        </FieldRow>
+        <FieldRow label="ID" description="留空则按名称自动生成（字母 / 数字 / 连字符 / 下划线）">
+          <Input v-model="draftId" placeholder="可选" />
+        </FieldRow>
+        <FieldRow label="模型连接" description="可选——连接的 baseUrl 与 API Key 在「模型管理」定义">
+          <Select :options="providerOptions" :model-value="draftProvider" @update:model-value="onProviderChange" />
+        </FieldRow>
+        <FieldRow v-if="draftProvider" label="模型" description="默认 = 该连接的默认模型；清单来自连接的模型发现">
+          <Select :options="modelOptions" :model-value="draftModel" @update:model-value="draftModel = $event" />
+        </FieldRow>
+        <div v-if="createError" class="al-form-error">{{ createError }}</div>
       </div>
       <template #footer>
         <Button variant="ghost" @click="showCreate = false">取消</Button>
@@ -210,91 +206,14 @@ function tierBadgesOf(a: AgentBrief): string[] {
       </template>
     </Modal>
 
-    <!-- 删除 Agent 确认弹窗 -->
     <ConfirmDialog ref="confirmRef" />
   </div>
 </template>
 
 <style scoped>
-.agent-pool { display: flex; flex-direction: column; gap: 12px; }
-.agent-pool-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-.agent-pool-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
-.agent-pool-add {
-  padding: 5px 14px; border: 1px solid var(--primary); border-radius: var(--r-md);
-  background: transparent; color: var(--primary); font-size: 12px; cursor: pointer; transition: all var(--dur-fast);
-}
-.agent-pool-add:hover { background: var(--primary-light); }
-.agent-pool-desc { font-size: 11px; color: var(--text-3); }
-/* cr-169：搜索框已归 kit SearchInput */
-.agent-pool-search { display: flex; align-items: center; }
-.agent-pool-empty { text-align: center; padding: 24px; color: var(--text-3); font-size: 13px; }
-
-.agent-pool-list { display: flex; flex-direction: column; gap: 6px; }
-.agent-pool-item {
-  /* C8 收敛 A 语言：底座 = ui/row.css .ui-row（透明底 / hover 浮起） */
-  padding: 8px 12px; cursor: pointer;
-}
-.agent-pool-avatar {
-  width: 38px; height: 38px; border-radius: var(--r-full); overflow: hidden; flex-shrink: 0;
-  background: var(--primary-light); display: flex; align-items: center; justify-content: center; position: relative;
-}
-.agent-pool-avatar img { width: 100%; height: 100%; object-fit: cover; position: relative; z-index: 1; }
-.agent-pool-ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--primary); }
-.agent-pool-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.agent-pool-name { font-size: 13px; font-weight: 500; color: var(--text-1); }
-.agent-pool-id { font-size: 11px; color: var(--text-3); font-family: var(--font-mono); }
-/* 「虚拟」标记 = ui-badge.dim（badge.css 统一徽章语言），本处只留间距修饰 */
-.agent-pool-badge {
-  margin-left: 6px;
-}
-.agent-pool-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-/* 标签胶囊（现代柔和）：轻染底 + 细描边 + 柔字色，色相由 --tag-hue 驱动
-   （无专属色系的自定义标签回落中性灰）——与 AgentPane 能力徽章同源 */
-.agent-pool-tag {
-  padding: 2px 9px; border-radius: var(--r-full);
-  background: rgba(var(--tag-hue-rgb, var(--text-3-rgb)), 0.07);
-  border: 1px solid rgba(var(--tag-hue-rgb, var(--text-3-rgb)), 0.16);
-  /* 回退（cr-32：无 color-mix 的运行时取本色，支持者取混色）——标签文字色 */
-  color: var(--tag-hue, var(--text-3));
-  color: color-mix(in srgb, var(--tag-hue, var(--text-3)) 72%, var(--text-1));
-  font-size: 11px; line-height: 1.5; cursor: default;
-  transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
-}
-.agent-pool-tag:hover {
-  background: rgba(var(--tag-hue-rgb, var(--text-3-rgb)), 0.12);
-  border-color: rgba(var(--tag-hue-rgb, var(--text-3-rgb)), 0.24);
-  color: var(--tag-hue, var(--text-3)); /* 回退（cr-32） */
-  color: color-mix(in srgb, var(--tag-hue, var(--text-3)) 85%, var(--text-1));
-}
-/* 标签色相表（与 AgentPane tb-* 同源；base/agent 已退役）——能力标签 = 分类色板
-   （每词一色，非语义档），按指南 R1「分类色板保持独立色板」保留字面色值。
-   待裁决：与 badge.css 的 tt-* 双档色相类并存，是否收编见 P2 报告。 */
-.agent-pool-tag.tag-fs { --tag-hue: var(--primary); }
-.agent-pool-tag.tag-collab { --tag-hue: #6366f1; }
-.agent-pool-tag.tag-infra { --tag-hue: #0891b2; }
-.agent-pool-tag.tag-admin { --tag-hue: #dc2626; }
-.agent-pool-tag.tag-dev { --tag-hue: #059669; }
-.agent-pool-tag.tag-shell { --tag-hue: #b45309; }
-.agent-pool-tag.tag-delegation { --tag-hue: #7c3aed; }
-.agent-pool-tag.tag-web { --tag-hue: #2563eb; }
-.agent-pool-tag.tag-observe { --tag-hue: #0d9488; }
-.agent-pool-tag.tag-manipulate { --tag-hue: #ea580c; }
-.agent-pool-tag.tag-inject { --tag-hue: #be123c; }
-.agent-pool-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.agent-pool-btn {
-  padding: 4px 11px; border: none; border-radius: var(--r-md);
-  background: transparent; color: var(--text-2); font-size: 11px; cursor: pointer; transition: all var(--dur-fast);
-}
-.agent-pool-btn:hover { background: var(--bg-hover); color: var(--text-1); }
-/* 危险动作（删除）——同名块两处合并：0.08 为后者实际生效值（保留观察等价）；
-   原 border-color 在 border:none 的按钮上无渲染效果，随合并去除 */
-.agent-pool-btn.danger { color: var(--err); }
-.agent-pool-btn.danger:hover { background: rgba(var(--err-rgb), 0.08); color: var(--err); }
-
-/* cr-169：表单控件已归 kit（Input/Select），此处留弹窗编排 */
-.ap-modal-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
-.ap-row { display: flex; flex-direction: column; gap: 4px; }
-.ap-row label { font-size: 12px; color: var(--text-2); }
-.ap-desc { font-size: 11px; color: var(--text-3); }
-.ap-error { color: var(--err); font-size: 12px; }
+.al { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.al-list { display: flex; flex-direction: column; gap: 2px; }
+/* 新建弹窗表单：kit FieldRow 栈 */
+.al-form { padding: 14px 20px; display: flex; flex-direction: column; gap: 8px; }
+.al-form-error { color: var(--err); font-size: var(--fs-sm); }
 </style>

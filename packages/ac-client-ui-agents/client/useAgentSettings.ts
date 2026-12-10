@@ -1,23 +1,31 @@
 // ============================================================
-// ac-client-ui-agents/client/useAgentSettings.ts —— Agent 设置节编排
+// client/useAgentSettings.ts —— Agent 设置节编排（列表 / 编辑器共用）
 //（M29 P1-3b 自 settings/useSettings 的 agent 编辑半边归域迁入）
 //
-// 动机（复审 F3 + M28 P2.5 遗留修复）：M28 P2.5 把 Agent 设置节迁入
-// 本行时，编辑编排仍留 settings 的 useSettings——每 useSettings() 调用
-// 是独立闭包，节宿主实例无人 loadMeta/saveAll 断链（列表空/编辑不可
-// 保存的静默回归）。归域后本 composable 自足：agent CRUD（rosterApi
-// 同宿）+ 装配视图 + schemas/pools 元数据（settings api 经 domain→base
-// 合法向取用）+ wire 热刷新，全部自理。
+// 动机（复审 F3 + M28 P2.5 遗留修复）：节迁入本行时编辑编排曾留 settings 的
+// useSettings——每 useSettings() 调用是独立闭包，节宿主实例无人 loadMeta /
+// save 断链（列表空 / 编辑不可保存的静默回归）。归域后本 composable 自足：
+// agent CRUD（rosterApi 同宿）+ schemas / pools 元数据 + 定时任务 + wire 热刷新。
+//
+// cr-1687 2026-12-10 随面板重写收口三点：
+//   · 装配通道（agents/assembly 读写）只在第三方插件页签在场时走——页签组件
+//     经 raw.tools / raw.settings 读写装配差异是其唯一消费方；面板自有的装配
+//     UI 已随 cr-1682 迁「插件与装配 → Agent 基座」。此前无条件加载：
+//     agents/assembly 的工具目录要经编排面到壳内干跑，开一次编辑器可能拉起
+//     该 Agent 的壳。
+//   · 动作回执：loadAgent 失败回 false（宿主留在列表并呈现错误）；createAgent
+//     回服务端派生 id（自动 id 的新建也能直进编辑器）。
+//   · 装配热刷新只替换 tools / settings 两键时同步改写脏检测基线的同两键——
+//     不再把未保存的档案编辑（名称等）静默基线化。
 // ============================================================
 import { ref, computed } from 'vue';
-import type { AgentConfigViews, AssemblyData, AssemblyPatch } from 'ac-client-ui-settings/client/api';
+import type { AgentConfigViews, AssemblyData, AssemblyPatch, PoolData } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
-import { getAssembly, saveAssembly, getLlmSchemas, getPools } from 'ac-client-ui-settings/client/api';
-import { fetchAgents } from './index.ts';
-import { createAgent as createAgentRpc } from './rosterApi.ts';
-import { deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
-import { defaultRpc } from 'ac-client-ui-settings/client/api';
+import { defaultRpc, getAssembly, getLlmSchemas, getPools, saveAssembly, sortedAgentSettingsTabs } from 'ac-client-ui-settings/client/api';
 import { resyncRetry } from 'ac-client-runtime';
+import { fetchAgents } from './index.ts';
+import { createAgent as createAgentRpc, deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
+import type { AgentConfigView } from './rosterApi.ts';
 
 /** 定时任务数据面注入口（M29 P1-3c：timerApi 归 ui-timer——本包 .ts 不直连
  *  domain 行数据面〔R6〕，由宿主 .vue 注入 ui-timer 的 timerApi） */
@@ -26,8 +34,30 @@ export interface AgentTimerFace {
   saveAgentTimers(agentId: string, entries: TimerEntry[], rpc: { call: unknown }): Promise<{ entries: TimerEntry[] }>;
 }
 
-/** Agent 基本信息（树节点/列表用——settings useSettings 旧词汇原样） */
-export interface AgentBrief { id: string; name: string; virtual?: boolean; avatar?: string | null; access?: string; toolMode?: string }
+/** Agent 清单条目（agents/list → fetchAgents 投影；列表页行卡数据源） */
+export interface AgentBrief {
+  id: string;
+  name: string;
+  virtual?: boolean;
+  avatar?: string | null;
+  /** 工具调用模式（缺省档 tc-base 时可缺席） */
+  toolMode?: string;
+  /** 行内档位（levels.browser 等） */
+  levels?: Record<string, unknown>;
+  /** 模型配置（缺席 = 跟随连接 / 全局默认） */
+  model?: string;
+  provider?: string;
+}
+
+/** 新建 Agent 的表单载荷（列表页新建弹窗 → createAgent） */
+export interface CreateAgentPayload {
+  id?: string;
+  name: string;
+  provider?: string;
+  llm?: Record<string, unknown>;
+}
+
+type Raw = Record<string, any>;
 
 function strArrayOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -45,69 +75,66 @@ function toolOverridesOf(v: unknown): { include: string[]; exclude: string[] } {
 function settingsConfigsOf(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? { ...(v as Record<string, unknown>) } : {};
 }
-// 导出供 AgentPane 共用（decl 视图 + 本文件 dirty 基线/保存——装配解析单源，
-// cr-329 并源：此前两份实现已现细节走散——本份 strArray 对 include 严格
-// string 过滤，AgentPane 旧份不做，双视图不对称的温床）
-export function assemblyOf(raw: Record<string, any>): {
-  tools: { include: string[]; exclude: string[] };
-  settings: Record<string, unknown>;
-} {
-  return {
-    tools: toolOverridesOf(raw.tools),
-    settings: settingsConfigsOf(raw.settings),
-  };
+/** 装配差异（raw.tools / raw.settings 双形态归一——保存补丁与脏检测共用） */
+function assemblyOf(raw: Raw): { tools: { include: string[]; exclude: string[] }; settings: Record<string, unknown> } {
+  return { tools: toolOverridesOf(raw.tools), settings: settingsConfigsOf(raw.settings) };
+}
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 export function useAgentSettings(timerApi: AgentTimerFace) {
-  // ── 元数据（schemas / pools——AgentPane 模型页签数据源） ──
+  // ── 元数据（schemas / pools——编辑器模型页签数据源；agents——列表页） ──
   const llmSchemas = ref<Record<string, any[]>>({});
-  const pools = ref<{ llmProviders: Record<string, any>; searchProviders: Record<string, any> }>({ llmProviders: {}, searchProviders: {} });
+  const pools = ref<PoolData>({ llmProviders: {}, searchProviders: {} });
   const agents = ref<AgentBrief[]>([]);
   const loading = ref(false);
+  /** 最近一次动作的错误（宿主就地渲染 FeedbackNotice；每次动作开头清空——
+   *  此前只写不渲染，保存 / 加载失败对用户不可见） */
   const error = ref('');
 
-  // ── 当前 Agent（双视图 + 装配视图 + 定时任务） ──
+  // ── 当前 Agent（编辑器状态：双视图 + 菜单行 + 文档 + 定时任务 + 装配） ──
   const agentId = ref('');
-  const agentRaw = ref<Record<string, any>>({});
-  const agentEffective = ref<Record<string, any>>({});
+  const agentRaw = ref<Raw>({});
+  const agentEffective = ref<Raw>({});
+  /** 菜单内行 id（骨架 ∪ 装备——档位可编辑性判定用） */
+  const agentRows = ref<string[]>([]);
   const sysContent = ref('');
   const sysEnabled = ref(false);
   const agentContent = ref('');
   const agentEnabled = ref(false);
   const agentTimers = ref<TimerEntry[]>([]);
+  /** 配置脏检测基线（'' = 未装载） */
   const agentSaved = ref('');
   const agentTimersSaved = ref('');
   const agentAssembly = ref<AssemblyData | null>(null);
   const agentAssemblySaved = ref('');
   const agentAssemblyError = ref('');
 
-  const agentDirty = computed(() => {
-    const cfgDirty = agentSaved.value !== '' && agentStateKey() !== agentSaved.value;
-    const timersDirty = agentTimersSaved.value !== '' && JSON.stringify(agentTimers.value) !== agentTimersSaved.value;
-    return cfgDirty || timersDirty;
-  });
-
-  function agentAssemblyKey(): string {
-    const a = assemblyOf(agentRaw.value);
-    return JSON.stringify({ tools: a.tools, settings: a.settings });
-  }
-
-  const agentAssemblyDirty = computed(() => {
-    if (agentAssemblySaved.value === '') return false;
-    return agentAssemblyKey() !== agentAssemblySaved.value;
-  });
-
-  function agentStateKey(): string {
+  function stateKey(): string {
     return JSON.stringify({
       config: agentRaw.value,
       sysEnabled: sysEnabled.value, sysContent: sysContent.value,
       agentEnabled: agentEnabled.value, agentContent: agentContent.value,
     });
   }
+  function assemblyKey(): string {
+    const a = assemblyOf(agentRaw.value);
+    return JSON.stringify({ tools: a.tools, settings: a.settings });
+  }
+
+  const agentDirty = computed(() => (agentSaved.value !== '' && stateKey() !== agentSaved.value)
+    || (agentTimersSaved.value !== '' && JSON.stringify(agentTimers.value) !== agentTimersSaved.value));
+
+  const agentAssemblyDirty = computed(() => agentAssemblySaved.value !== '' && assemblyKey() !== agentAssemblySaved.value);
+
+  /** 第三方插件页签在场（settings-tab:agent 槽）——装配通道的唯一消费方 */
+  const assemblyWanted = (): boolean => sortedAgentSettingsTabs.value.length > 0;
 
   // ── 加载 ──
   async function loadMeta(): Promise<void> {
     loading.value = true;
+    error.value = '';
     try {
       const [llmR, poolR, agentsR] = await Promise.allSettled([
         getLlmSchemas(),
@@ -119,102 +146,142 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
       if (agentsR.status === 'fulfilled') agents.value = agentsR.value.agents;
       const failed = [llmR, poolR, agentsR].filter(r => r.status === 'rejected') as PromiseRejectedResult[];
       if (failed.length > 0) {
-        error.value = `部分元数据加载失败（${failed.length}/3 项）：${failed.map(f => f.reason?.message ?? String(f.reason)).join('; ')}`;
+        error.value = `部分元数据加载失败（${failed.length}/3 项）：${failed.map(f => errMsg(f.reason)).join('; ')}`;
       }
     } finally {
       loading.value = false;
     }
   }
 
-  /** 加载 Agent 配置（双视图 + 定时任务 + 装配视图）。
-   *  竞态守卫：快速切换 Agent 时在途请求的晚到响应会覆盖新 Agent 的数据
-   *  （A 的配置显示到 B，dirty 基线错乱）——按请求序号丢弃过期响应。 */
-  let agentLoadSeq = 0;
-  async function loadAgent(id: string): Promise<void> {
-    const seq = ++agentLoadSeq;
-    agentId.value = id;
+  /** 重拉 Agent 清单（保存成功后——列表的名称 / 档位徽章即时反映落盘结果；
+   *  失败保留旧数据） */
+  async function loadAgents(): Promise<void> {
+    try {
+      agents.value = (await fetchAgents(defaultRpc)).agents;
+    } catch { /* ignore */ }
+  }
+
+  /** 清空编辑态字段（不动请求序号——loadAgent 失败分支用；使在途请求过期见 resetAgent） */
+  function clearAgentState(): void {
+    agentId.value = '';
+    agentRaw.value = {};
+    agentEffective.value = {};
+    agentRows.value = [];
+    sysContent.value = '';
+    sysEnabled.value = false;
+    agentContent.value = '';
+    agentEnabled.value = false;
+    agentTimers.value = [];
+    agentSaved.value = '';
+    agentTimersSaved.value = '';
     agentAssembly.value = null;
     agentAssemblySaved.value = '';
     agentAssemblyError.value = '';
+  }
+
+  let agentLoadSeq = 0;
+
+  /** 加载 Agent 配置（双视图 + 定时任务 + 装配视图）。回 false = 未装载成
+   *  （失败，或已被更晚的请求取代）——宿主据此不进编辑器。
+   *  竞态守卫：快速切换 Agent 时在途请求的晚到响应会覆盖新 Agent 的数据
+   *  （dirty 基线错乱）——按请求序号丢弃过期响应。 */
+  async function loadAgent(id: string): Promise<boolean> {
+    const seq = ++agentLoadSeq;
+    // 装载窗口：先撤基线与易串台的状态（上一位的定时任务 / 装配视图）——窗口内
+    // 不可保存、不残留他人定时任务；档案字段留到新数据到达再整体替换（上下
+    // 切换时编辑器不闪空表单）
+    agentSaved.value = '';
+    agentTimers.value = [];
+    agentTimersSaved.value = '';
+    agentAssembly.value = null;
+    agentAssemblySaved.value = '';
+    agentAssemblyError.value = '';
+    error.value = '';
     try {
       const data = await getAgentConfig(id, defaultRpc);
-      if (seq !== agentLoadSeq) return; // 已切走：丢弃过期响应
-      applyAgentViews(data);
-    } catch (e: any) {
-      if (seq !== agentLoadSeq) return;
-      error.value = `加载 Agent 配置失败: ${e.message}`;
+      if (seq !== agentLoadSeq) return false; // 已切走：丢弃过期响应
+      applyAgentViews(id, data);
+    } catch (e) {
+      if (seq !== agentLoadSeq) return false;
+      clearAgentState();
+      error.value = `加载 Agent 配置失败: ${errMsg(e)}`;
+      return false;
     }
     try {
       const t = await timerApi.getAgentTimers(id, defaultRpc);
-      if (seq !== agentLoadSeq) return;
+      if (seq !== agentLoadSeq) return false;
       agentTimers.value = t.entries;
       agentTimersSaved.value = JSON.stringify(agentTimers.value);
     } catch { /* ignore */ }
-    try {
-      await loadAssembly(id, seq);
-    } catch (e: any) {
-      if (seq !== agentLoadSeq) return;
-      agentAssembly.value = null;
-      agentAssemblySaved.value = '';
-      agentAssemblyError.value = `装配视图加载失败: ${e.message}`;
+    // 装配视图：仅第三方插件页签在场时取（agents/assembly 经活壳干跑——见文件头）
+    if (assemblyWanted()) {
+      try {
+        const data = await getAssembly(id);
+        if (seq !== agentLoadSeq) return false;
+        agentAssembly.value = data.assembly;
+        agentAssemblyError.value = '';
+        syncAssemblyFields(data.assembly);
+      } catch (e) {
+        if (seq !== agentLoadSeq) return false;
+        agentAssembly.value = null;
+        agentAssemblySaved.value = '';
+        agentAssemblyError.value = `装配视图加载失败: ${errMsg(e)}`;
+      }
     }
+    return true;
   }
 
-  function applyAgentViews(data: AgentConfigViews): void {
+  function applyAgentViews(id: string, data: AgentConfigView): void {
+    agentId.value = id;
     agentRaw.value = data.raw;
     agentEffective.value = data.effective;
+    agentRows.value = data.rows;
     sysContent.value = data.sysContent;
     sysEnabled.value = data.sysContent.trim().length > 0;
     agentContent.value = data.agentContent;
     agentEnabled.value = data.agentContent.trim().length > 0;
-    agentSaved.value = agentStateKey();
+    agentSaved.value = stateKey();
   }
 
-
-  /** 加载装配视图（agents/assembly）；把 tools/settings 同步进 raw。 */
-  async function loadAssembly(id: string, seq?: number): Promise<void> {
-    const guard = seq ?? agentLoadSeq;
-    const data = await getAssembly(id);
-    if (guard !== agentLoadSeq) return; // 已切走：丢弃过期响应
-    agentAssembly.value = data.assembly;
-    agentAssemblyError.value = '';
-    syncRawFromAssembly(data.assembly);
-    agentAssemblySaved.value = agentAssemblyKey();
+  /** 装配两键（tools / settings）写回编辑态；脏检测基线同步只改这两键——
+   *  装载晚到 / 热刷新不吞掉期间已有的档案编辑（名称等）。
+   *  两侧都按「剥旧两键 → 尾部追加」重排，键序一致才有字符串等值可比。 */
+  function syncAssemblyFields(assembly: AssemblyData): void {
+    const tools = { include: [...assembly.tools.include], exclude: [...assembly.tools.exclude] };
+    const settings = { ...assembly.settings.configs };
+    const { tools: _t, settings: _s, ...restRaw } = agentRaw.value;
+    agentRaw.value = { ...restRaw, tools, settings };
+    if (agentSaved.value !== '') {
+      const saved = JSON.parse(agentSaved.value) as { config: Raw };
+      const { tools: _t0, settings: _s0, ...restSaved } = saved.config;
+      saved.config = { ...restSaved, tools, settings };
+      agentSaved.value = JSON.stringify(saved);
+    }
+    agentAssemblySaved.value = assemblyKey();
   }
 
-  function syncRawFromAssembly(assembly: AssemblyData): void {
-    const next = { ...agentRaw.value };
-    next.tools = { include: [...assembly.tools.include], exclude: [...assembly.tools.exclude] };
-    next.settings = { ...assembly.settings.configs };
-    agentRaw.value = next;
-    agentSaved.value = agentStateKey();
-  }
-
-  /** WS agent.assembly.changed / plugin 事件后的刷新；本地有未保存编辑时不覆盖 raw */
+  /** WS agents/updated / plugin 事件后的刷新；本地有装配编辑时不覆盖 raw——
+   *  否则后端热重载事件会把未保存的装配编辑基线化。装配通道未启用时零请求。 */
   async function refreshAssembly(id: string): Promise<void> {
-    if (!id) return;
+    if (!id || !assemblyWanted()) return;
     try {
       const data = await getAssembly(id);
       if (id !== agentId.value) return; // 已切走：丢弃过期响应
       agentAssembly.value = data.assembly;
       agentAssemblyError.value = '';
-      if (!agentAssemblyDirty.value) {
-        syncRawFromAssembly(data.assembly);
-        agentAssemblySaved.value = agentAssemblyKey();
-      }
-      // 注意：本地有装配编辑时只更新视图，**不**前移 agentAssemblySaved——
-      // 否则后端热重载事件会把"未保存的编辑"基线化，dirty 检测失效、编辑静默丢失。
-    } catch (e: any) {
+      if (!agentAssemblyDirty.value) syncAssemblyFields(data.assembly);
+    } catch (e) {
       // 后端可能正在重启；已有视图时保留旧数据，无视图时给出可诊断错误
-      if (!agentAssembly.value) agentAssemblyError.value = `装配视图刷新失败: ${e.message}`;
+      if (!agentAssembly.value) agentAssemblyError.value = `装配视图刷新失败: ${errMsg(e)}`;
     }
   }
 
   // ── 保存 ──
-  /** 保存 Agent 配置；装配字段（tools/settings）单独走 assembly 契约。
+  /** 保存 Agent 配置；装配字段（tools / settings）单独走 assembly 契约。
    *  身份快照：进入即固定目标 agentId 与数据快照——保存进行中用户切换 Agent 时，
    *  后续 await 恢复后重读 agentId.value 会把 A 的配置写给 B（数据损坏级串台）。 */
   async function saveAgent(): Promise<boolean> {
+    error.value = '';
     const targetId = agentId.value;
     const rawSnapshot = agentRaw.value;
     const sysSnap = sysEnabled.value ? sysContent.value : '';
@@ -234,11 +301,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
         const saved = await saveAssembly(targetId, patch);
         if (targetId !== agentId.value) return false; // 保存期间已切走：不回写他人状态
         agentAssembly.value = saved.assembly;
-        const next = { ...agentRaw.value };
-        next.tools = { include: [...saved.assembly.tools.include], exclude: [...saved.assembly.tools.exclude] };
-        next.settings = { ...saved.assembly.settings.configs };
-        agentRaw.value = next;
-        agentAssemblySaved.value = agentAssemblyKey();
+        syncAssemblyFields(saved.assembly);
       }
 
       // 其余 Agent 配置仍走 agents/update-config；装配字段不重复写。
@@ -257,9 +320,8 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
         agentContent: agentSnap,
       }, defaultRpc);
       if (targetId !== agentId.value) return false; // 保存期间已切走：不回写他人基线
-      // 其他字段（如 tags）也会影响工具烘焙：刷新装配快照保证 tools.enabled 一致
-      if (agentAssembly.value) await refreshAssembly(targetId);
-      agentSaved.value = agentStateKey();
+      if (agentAssembly.value !== null) await refreshAssembly(targetId);
+      agentSaved.value = stateKey();
       if (timersDirtyOnEntry) {
         const ok = await saveTimersFor(targetId, timersSnapshot);
         if (!ok) {
@@ -268,13 +330,14 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
         }
       }
       return true;
-    } catch (e: any) {
-      error.value = `保存失败: ${e.message}`;
+    } catch (e) {
+      error.value = `保存失败: ${errMsg(e)}`;
       return false;
     }
   }
 
   async function saveTimers(): Promise<boolean> {
+    error.value = '';
     return saveTimersFor(agentId.value, agentTimers.value);
   }
 
@@ -291,51 +354,42 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
       }
       agentTimersSaved.value = JSON.stringify(agentTimers.value);
       return true;
-    } catch (e: any) {
-      error.value = e.message;
+    } catch (e) {
+      error.value = errMsg(e);
       return false;
     }
   }
 
-  // ── Agent 池（创建/删除——agent CRUD 单宿主 rosterApi/index 同包直连） ──
-  async function createAgent(payload: { id?: string; name?: string; provider?: string; llm?: Record<string, any> }): Promise<boolean> {
+  // ── Agent 增删（RPC 经 rosterApi 同宿直连；成功后重拉元数据刷新清单） ──
+  /** 回新建 Agent 的 id（服务端派生——未传 id 时按名称生成）；失败回 '' */
+  async function createAgent(payload: CreateAgentPayload): Promise<string> {
+    error.value = '';
     try {
-      await createAgentRpc(payload, defaultRpc);
+      const r = await createAgentRpc(payload, defaultRpc);
       await loadMeta();
-      return true;
-    } catch (e: any) {
-      error.value = e.message;
-      return false;
+      return r.agentId ?? '';
+    } catch (e) {
+      error.value = errMsg(e);
+      return '';
     }
   }
 
   async function removeAgent(id: string): Promise<boolean> {
+    error.value = '';
     try {
       await deleteAgentRpc(id, defaultRpc);
       await loadMeta();
       return true;
-    } catch (e: any) {
-      error.value = e.message;
+    } catch (e) {
+      error.value = errMsg(e);
       return false;
     }
   }
 
-  /** 重置 Agent 编辑态（节宿主卸载/面板关闭时调用——「已放弃」的编辑不复活）。 */
+  /** 重置 Agent 编辑态（离开编辑器 / 节宿主卸载时调用——「已放弃」的编辑不复活） */
   function resetAgent(): void {
     agentLoadSeq++; // 使在途 loadAgent 响应全部过期
-    agentId.value = '';
-    agentRaw.value = {};
-    agentEffective.value = {};
-    sysContent.value = '';
-    sysEnabled.value = false;
-    agentContent.value = '';
-    agentEnabled.value = false;
-    agentTimers.value = [];
-    agentSaved.value = '';
-    agentTimersSaved.value = '';
-    agentAssembly.value = null;
-    agentAssemblySaved.value = '';
-    agentAssemblyError.value = '';
+    clearAgentState();
   }
 
   // ── wire 订阅（装配热刷新；宿主卸载时 dispose） ──
@@ -346,7 +400,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
       return;
     }
     if (type === 'plugin/updated') {
-      // 插件域变化会改变工具/钩子烘焙：当前 Agent 装配视图刷新
+      // 插件域变化会改变装配视图：当前 Agent 刷新（装配通道启用时）
       if (agentId.value) void refreshAssembly(agentId.value);
     }
   });
@@ -361,7 +415,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     });
     // refreshAssembly 吞错写 agentAssemblyError（已有视图时保留旧数据）——
     // 重试链经该标志感知失败
-    if (agentId.value) void resyncRetry('agentSettings.assembly', async () => {
+    if (agentId.value && assemblyWanted()) void resyncRetry('agentSettings.assembly', async () => {
       await refreshAssembly(agentId.value);
       if (agentAssemblyError.value) throw new Error(agentAssemblyError.value);
     });
@@ -373,12 +427,12 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     // 状态
     llmSchemas, pools, agents,
     loading, error,
-    agentId, agentRaw, agentEffective,
+    agentId, agentRaw, agentEffective, agentRows,
     sysContent, sysEnabled, agentContent, agentEnabled,
     agentTimers, agentDirty,
     agentAssembly, agentAssemblyDirty, agentAssemblyError,
     // 动作
-    loadMeta, loadAgent,
+    loadMeta, loadAgents, loadAgent,
     saveAgent, saveTimers, resetAgent,
     createAgent, removeAgent,
     disposeWs, disposeOpen, disposeEpoch,
