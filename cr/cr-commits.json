@@ -1,6 +1,6 @@
 {
- "scannedHead": "f3070354ab2671e3346daa3cd48b5f8790fe16e8",
- "generatedAt": "2026-12-09T16:01:07.985Z",
+ "scannedHead": "79141f75bbd512917592c0db0448f155e836b809",
+ "generatedAt": "2026-12-10T00:04:35.609Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10422,6 +10422,11 @@
     "sha": "9b0ecbe4c568e0b202121df62edccf7380fafd0e",
     "date": "2026-12-10",
     "subject": "refactor(shell): cr-1680 退役 ac-conversation——契约面归位 ac-shell-conversation"
+   },
+   {
+    "sha": "092c4b34d1b686667b44712b546855e8636ca58e",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1680 ~ cr-1683（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1680 详情）"
    }
   ],
   "1681": [
@@ -10429,6 +10434,11 @@
     "sha": "f3070354ab2671e3346daa3cd48b5f8790fe16e8",
     "date": "2026-12-10",
     "subject": "feat(webui): cr-1681 cr-1682 插件域面板按原型二重写——插件库三页签 + 基座装配四视图"
+   },
+   {
+    "sha": "092c4b34d1b686667b44712b546855e8636ca58e",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1680 ~ cr-1683（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1680 详情）"
    }
   ],
   "1682": [
@@ -10436,6 +10446,11 @@
     "sha": "f3070354ab2671e3346daa3cd48b5f8790fe16e8",
     "date": "2026-12-10",
     "subject": "feat(webui): cr-1681 cr-1682 插件域面板按原型二重写——插件库三页签 + 基座装配四视图"
+   },
+   {
+    "sha": "092c4b34d1b686667b44712b546855e8636ca58e",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1680 ~ cr-1683（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1680 详情）"
    }
   ],
   "1683": [
@@ -10443,6 +10458,45 @@
     "sha": "ab0d5e7e47a207a348159e46eb44e94185080988",
     "date": "2026-12-09",
     "subject": "fix(edit): cr-1683 移除 anchor 行范围定位 + 唯一性校验改按实际生效级别"
+   },
+   {
+    "sha": "092c4b34d1b686667b44712b546855e8636ca58e",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1680 ~ cr-1683（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1680 详情）"
+   }
+  ],
+  "1684": [
+   {
+    "sha": "636647d4d06e321147e7dc95605980e94ecc3729",
+    "date": "2026-12-10",
+    "subject": "feat(config): cr-1684 全局配置声明契约 ac.globalConfig——owning 包自述实例级配置键，构建期聚合进 row-catalog，设置「通用」节声明驱动泛化渲染（devMode 硬编码退役）"
+   }
+  ],
+  "1685": [
+   {
+    "sha": "79141f75bbd512917592c0db0448f155e836b809",
+    "date": "2026-12-10",
+    "subject": "feat(edit): cr-1685 批5 JS/TS 改由 typescript 解析器裁决——补上括号扫描看不见的损坏（账本 30 例漏检拦下 29 例），扫描器启发式误判随之放行；装不上/过大/编辑前就解析不过时退回括号配平"
+   },
+   {
+    "sha": "4ff5c5256b3f32127294a79b2023be87712bbd5a",
+    "date": "2026-12-10",
+    "subject": "fix(edit): cr-1685 批4 预检拒绝话术——不再引导改用 write 绕过护栏；原因附增量线索（括号计数净差 / new_string 裸换行字符串），账本 110 例真错 103 例可点名"
+   },
+   {
+    "sha": "123288482a6f4ec63dd7a528c87ebd6eae906559",
+    "date": "2026-12-10",
+    "subject": "fix(edit): cr-1685 批3 tsconfig*.json / jsconfig.json / .jsonc 按 JSONC 读（注释与尾逗号合法，对齐 tsc 口径）；其余 .json 仍严格"
+   },
+   {
+    "sha": "cc98d1023171dc2d8afd191e9e6c89815bc1bcaa",
+    "date": "2026-12-10",
+    "subject": "fix(edit): cr-1685 批2 .vue 按顶层块校验——模板段不参与（跨行属性值误拦），script/style 块各自取基线，丢闭标签也拦"
+   },
+   {
+    "sha": "5def4e815f5344bdb0c10f238fd3898baa705de0",
+    "date": "2026-12-10",
+    "subject": "fix(edit): cr-1685 批1 语法预检正则盲区——关键字后与控制括号后的 / 按正则处理（return /re/.test 合法编辑被误拦）"
    }
   ]
  }
