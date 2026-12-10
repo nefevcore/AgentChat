@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { LedgerWriter, inboxClearAt, inboxListAt, inboxStoreAt, type SettleFacts } from './writer.ts';
 import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
-import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, rowShadowedBy } from './fold.ts';
+import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, isArchiveReviewResidue, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
 import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
 import type { RunFinish } from 'ac-ledger-core';
@@ -800,16 +800,18 @@ export class LedgerService extends Service {
     // `row.timestamp`）——v1 无 seq 行一律放行，回放已 shadow 的旧行仍投影
     // 「在场」（editor~user 现场：v1 memory-snapshot 行 → ac-memory 回放
     // 在场误判 → 压缩后快照永不重注）。
+    // cr-1702：整理轮残留（归档整理请求行 + 整理轮自身的行）带 residue 标记
+    // ——按时刻随本代压缩出清，与 foldLlmReplay 同谓词。
     const boundaries = facts.compactions;
-    const shadowedOf = (seq: number | undefined, ts: number | undefined): boolean => {
+    const shadowedOf = (seq: number | undefined, ts: number | undefined, residue = false): boolean => {
       if (boundaries.length === 0 || (seq === undefined && ts === undefined)) return false;
       return boundaries.some((b) => rowShadowedBy(
-        { ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) }, b,
+        { ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { timestamp: ts } : {}), residue }, b,
       ));
     };
     const out: Array<LedgerRecordRow & { seq?: number }> = [];
     for (const c of facts.contexts) {
-      if (shadowedOf(c.seq, c.timestamp)) continue;
+      if (shadowedOf(c.seq, c.timestamp, isArchiveReviewResidue({ source: c.source, run: c.run }))) continue;
       out.push({
         role: 'context', source: c.source, agent_id: c.agentId, content: c.content,
         ...(c.injectSource !== undefined ? { injectSource: c.injectSource } : {}),
@@ -822,7 +824,7 @@ export class LedgerService extends Service {
     for (const rf of facts.runs.values()) {
       for (const ev of rf.events) {
         if (ev.kind !== 'inject') continue;
-        if (shadowedOf(ev.seq, ev.timestamp)) continue;
+        if (shadowedOf(ev.seq, ev.timestamp, isArchiveReviewResidue({ run: ev.run }))) continue;
         out.push({
           role: 'context', source: ev.injectSource ?? 'inject', agent_id: this.agentId, content: ev.content,
           ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}),

@@ -10,7 +10,7 @@
 // 依赖方向：ac-archive-core → ac-ledger-core（纯库 → 纯库）。
 // ============================================================
 import { estimateReplayTokens, type ArchiveMessage } from './index.ts';
-import { rowShadowedBy, foldStepsOf, foldDigestOf, type SessionFold, type DomainFacts, type CompactionFacts } from 'ac-ledger-core';
+import { rowShadowedBy, foldStepsOf, foldDigestOf, isArchiveReviewResidue, archiveReviewRunShadowed, type SessionFold, type DomainFacts, type CompactionFacts } from 'ac-ledger-core';
 import type { LedgerRow, ProjectedStep } from 'ac-ledger-core';
 
 /**
@@ -31,11 +31,14 @@ export function rowTsOf(r: { timestamp?: unknown }): number | undefined {
 }
 
 /**
- * run 级 shadow 判定（与 foldLlmReplay orphan slot 同源）：末事实 seq +
+ * run 级 shadow 判定（与 foldLlmReplay 孤儿槽同源）：末事实 seq +
  * 末时刻（事件 timestamp + 步 ts 并入）——整 run 属压缩前代则伪行不计。
+ * 整理轮（cr-1702 残留）例外：archiveReviewRunShadowed 整轮判——起步不
+ * 晚于某代压缩收束时刻即随该代出清，不看末事实（与 foldLlmReplay 同口径）。
  */
-export function runShadowedOf(rf: DomainFacts['runs'] extends Map<string, infer R> ? R : never, boundaries: CompactionFacts[]): boolean {
+export function runShadowedOf(rf: DomainFacts['runs'] extends Map<string, infer R> ? R : never, run: string, boundaries: CompactionFacts[]): boolean {
   if (boundaries.length === 0) return false;
+  if (isArchiveReviewResidue({ run })) return archiveReviewRunShadowed(rf, boundaries);
   let runSeq: number | undefined;
   let runTs: number | undefined;
   for (const ev of rf.events) {
@@ -74,19 +77,30 @@ export function replayProjection(
   opts: { activeOnly?: boolean; viewer: string } = { viewer: '' },
 ): ReplayProjection {
   const boundaries = opts.activeOnly === true ? facts.compactions : [];
-  const shadowed = (seq: number | undefined, ts: number | undefined): boolean =>
-    boundaries.some((b) => rowShadowedBy({ ...(seq !== undefined ? { seq } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) }, b));
+  // cr-1702：整理轮残留随本代压缩出清，与 foldLlmReplay 同口径（估算 = 注入
+  // 口径）——请求行带 residue 标记按时刻判；整理轮的行随 run 级判定整轮出清
+  const residueRuns = new Set<string>();
+  if (boundaries.length > 0) {
+    for (const [run, rf] of facts.runs) {
+      if (isArchiveReviewResidue({ run }) && runShadowedOf(rf, run, boundaries)) residueRuns.add(run);
+    }
+  }
+  const shadowed = (r: LedgerRow): boolean => residueRuns.has(String(r.run)) || boundaries.some((b) => rowShadowedBy({
+    ...(typeof r.seq === 'number' ? { seq: r.seq } : {}),
+    ...(rowTsOf(r) !== undefined ? { timestamp: rowTsOf(r)! } : {}),
+    residue: isArchiveReviewResidue({ source: r.source }),
+  }, b));
   const pseudo: ArchiveMessage[] = [];
   if (facts.version >= 2 || hasV2RowFace(rows)) {
     for (const [run, rf] of facts.runs) {
       const steps = foldStepsOf(rf, facts.subcallArchive.filter((s) => s.run === run))?.steps ?? [];
       if (steps.length === 0) continue;
-      if (boundaries.length > 0 && runShadowedOf(rf, boundaries)) continue;
+      if (boundaries.length > 0 && runShadowedOf(rf, run, boundaries)) continue;
       pseudo.push({ role: 'agent', content: '', agent_id: facts.domain, steps: steps as unknown as ArchiveMessage['steps'], message_id: 'v2-' + run });
     }
   }
   const picked = boundaries.length > 0
-    ? rows.filter((r) => !shadowed(typeof r.seq === 'number' ? r.seq : undefined, rowTsOf(r)))
+    ? rows.filter((r) => !shadowed(r))
     : rows;
   return { picked, pseudo, summary: foldSummary };
 }

@@ -19,9 +19,10 @@ import type { ViewRow } from './view.ts';
 export {
   foldStepsOf, foldFromFacts, emptyFold, rowShadowedBy,
   foldDigestOf, foldUserReplay, foldTextReplay, ARCHIVE_SUMMARY_SOURCE,
+  ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_RUN_PREFIX, isArchiveReviewResidue, archiveReviewRunShadowed,
   type SessionFold,
 } from 'ac-ledger-core/src/fold-core.ts';
-import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
+import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, isArchiveReviewResidue, archiveReviewRunShadowed, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
 import { RUN_FINISH_LABEL, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 // foldStepsOf 依赖注入卡（core reader-core）——壳内继续可用
 import { injectSubcallCards } from 'ac-ledger-core/src/reader-core.ts';
@@ -772,12 +773,32 @@ export function foldLlmReplay(
   // 单维 seq → 双维 (seq, endTs)：位置维精确（v2 行恒带 seq），时刻维兜
   // 物理/事件后落账行（cr-1156 正式化）；v1 无 seq 行的第三级文件位置维
   // 由索引批消费（此处保守放行——与既有口径等价）。
+  // cr-1702 整理轮残留随本代压缩出清——整理指令行与整理轮自身的轨迹/终稿
+  // 排在保留尾部、seq 大于边界，不处理则压缩后仍占活跃上下文：
+  //   · 请求行（notice）：带 residue 标记，谓词内按时刻判；例外 = 活动 run
+  //     自己的入站指令（超窗兜底后整理轮仍在途时，指令就是本轮任务——与
+  //     驱动行绑定的 excludeRun 同口径）；
+  //   · 整理轮 run（轨迹 / 终稿 / 孤儿槽）：整轮判（archiveReviewRunShadowed）
+  //     ——不看行自身时刻，压缩收束后落账的后半也不留在下一代。
+  const reviewRunShadowed = (s: Slot): boolean => {
+    const run = s.orphan ?? s.speech?.run ?? s.speech?.sourceRun;
+    if (run === undefined || run === opts.excludeRun || !isArchiveReviewResidue({ run })) return false;
+    const rf = fold.runs.get(run);
+    // run 事实缺席（仅终稿行、步事件已随归档段搬走）→ 以终稿行时刻判
+    return rf === undefined
+      ? s.speech !== undefined && fold.compactions.some((b) => b.endTs > 0 && s.speech!.timestamp <= b.endTs)
+      : archiveReviewRunShadowed(rf, fold.compactions);
+  };
   const bounded = fold.compactions.length > 0
     ? timeline.filter((s) => {
+        if (reviewRunShadowed(s)) return false;
         const seq = s.speech?.seq ?? s.notice?.seq ?? s.orphanSeq;
         const rowTs = s.speech?.timestamp ?? s.notice?.timestamp;
+        const residue = s.notice !== undefined
+          && !(s.notice.requestId !== undefined && 'run-' + s.notice.requestId === opts.excludeRun)
+          && isArchiveReviewResidue({ source: s.notice.source, run: s.notice.run });
         return !fold.compactions.some((b) => rowShadowedBy(
-          { ...(seq !== undefined ? { seq } : {}), ...(rowTs !== undefined ? { timestamp: rowTs } : {}) },
+          { ...(seq !== undefined ? { seq } : {}), ...(rowTs !== undefined ? { timestamp: rowTs } : {}), residue },
           b,
         ));
       })

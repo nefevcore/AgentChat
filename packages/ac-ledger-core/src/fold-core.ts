@@ -179,13 +179,21 @@ export function emptyFold(): SessionFold {
  *  ② 时刻维（行无 seq、行有数字 timestamp）：timestamp ≤ endTs → shadowed；
  *  ③ 文件位置维（v1 无 seq 无数字 ts 行的兜底）：调用方已知该行在文件中
  *     出现于 compaction 事件行之前（beforeEvent = true）→ shadowed；
- *     未给 → kept（保守放行——与既有口径等价）。 */
+ *     未给 → kept（保守放行——与既有口径等价）。
+ *
+ * 整理轮残留（row.residue，cr-1702）：落在压缩收束时刻之前 → shadowed。
+ * 带 seq 的行只按 seq 判，而残留（归档整理请求行 + 整理轮自身的行）在
+ * 时间线末尾、seq 恒大于边界——边界取自归档集，残留在保留尾部——按 seq
+ * 判永不出清，压缩后仍占活跃上下文。残留是压缩的机制材料，随它触发的
+ * 那一代出清（时刻放行前置照旧：超窗兜底时仍在途的整理轮，事件后落账的
+ * 后半属下一代语境）。 */
 export function rowShadowedBy(
-  row: { seq?: number; timestamp?: number },
+  row: { seq?: number; timestamp?: number; residue?: boolean },
   boundary: { boundarySeq: number; endTs: number },
   beforeEvent?: boolean,
 ): boolean {
   if (typeof row.timestamp === 'number' && boundary.endTs > 0 && row.timestamp > boundary.endTs) return false;
+  if (row.residue === true && typeof row.timestamp === 'number' && boundary.endTs > 0) return true;
   if (typeof row.seq === 'number') return row.seq <= boundary.boundarySeq;
   if (typeof row.timestamp === 'number' && boundary.endTs > 0) return row.timestamp <= boundary.endTs;
   return beforeEvent === true;
@@ -193,6 +201,47 @@ export function rowShadowedBy(
 
 /** V3 归档摘要行 source 词（cr-1189）——archive-summary context 行判别键 */
 export const ARCHIVE_SUMMARY_SOURCE = 'archive-summary';
+
+/** V3 归档整理请求行 source 词（cr-1189）——archive-review-request context 行判别键 */
+export const ARCHIVE_REVIEW_REQUEST_SOURCE = 'archive-review-request';
+
+/** 整理轮机制信封 requestId 前缀（archive 行生成——run 键 = 'run-' + requestId） */
+export const ARCHIVE_REVIEW_REQUEST_PREFIX = 'archive-run-';
+
+/** 整理轮 runId 前缀（'run-' + 机制信封 requestId 前缀——由前者派生，防两处字面量走散） */
+export const ARCHIVE_REVIEW_RUN_PREFIX = 'run-' + ARCHIVE_REVIEW_REQUEST_PREFIX;
+
+/**
+ * 归档整理轮残留（cr-1702）：请求注入行 + 整理轮自身的行（步事件 / 终稿 /
+ * run-end / 轨迹伪行）。它们是压缩的机制材料——产物只有摘要行，回放与计量
+ * 随它触发的那一代压缩出清：请求行走 rowShadowedBy 的 residue 标记，整理轮
+ * 走 archiveReviewRunShadowed 整轮判。
+ */
+export function isArchiveReviewResidue(x: { source?: unknown; run?: unknown }): boolean {
+  return x.source === ARCHIVE_REVIEW_REQUEST_SOURCE
+    || (typeof x.run === 'string' && x.run.startsWith(ARCHIVE_REVIEW_RUN_PREFIX));
+}
+
+/**
+ * 整理轮 run 级出清判据（cr-1702）：起步时刻不晚于某代压缩收束时刻 → 整轮
+ * 随该代出清。起步时刻 = 首条带时刻的非结果事实 / 聚合步 ts；步事件已随
+ * 归档段搬走时（主日志只剩终稿与 run-end）回落收束时刻——收束早于压缩
+ * 收束，起步必然更早。不按末事实判：整理轮若在压缩收束后仍有落账（超窗
+ * 兜底时仍在途），其后半不该留在下一代回放里——产物（摘要行）另有单源，
+ * 轨迹只是提交过程。非整理轮的 run 仍按末事实判（跨压缩代的 run 轨迹必须
+ * 整轮回放），不经过本判据。
+ */
+export function archiveReviewRunShadowed(rf: RunFactsV2, boundaries: CompactionFacts[]): boolean {
+  let firstTs: number | undefined = rf.end?.timestamp;
+  for (const ev of rf.events) {
+    if (ev.kind === 'tool-call-result' || ev.timestamp === undefined) continue;
+    if (firstTs === undefined || ev.timestamp < firstTs) firstTs = ev.timestamp;
+  }
+  for (const s of rf.aggregated ?? []) {
+    if (typeof s.ts === 'number' && (firstTs === undefined || s.ts < firstTs)) firstTs = s.ts;
+  }
+  return firstTs !== undefined && boundaries.some((b) => b.endTs > 0 && firstTs <= b.endTs);
+}
 
 /**
  * 会话最新摘要文本（cr-1189 V3 单一事实源）：最新未被任一压缩代

@@ -836,3 +836,51 @@ describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮�
     expect(reqRow?.run).toBeUndefined();
   });
 });
+
+describe('整理轮残留随本代压缩出清（cr-1702——请求行与整理轮轨迹不占活跃上下文）', () => {
+  const T = (sec: string): number => Date.parse('2026-12-10T15:16:00.000Z') + Math.round(Number(sec) * 1000);
+  const REQ = '[归档整理] 请提交总结';
+  /** 现场形态（01a25fd7）：boundarySeq 在残留之前——请求行与整理轮整轮落在
+   *  保留尾部，seq 恒大于边界；压缩收束时刻晚于全部残留 */
+  /** inFlight = 超窗兜底形态：压缩事件落地时整理轮仍在途（无终稿 / 无 run-end） */
+  function seedResidue(conv: string, inFlight = false): void {
+    const dir = sessionDir(ROOT, AGENT, conv);
+    fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'message', role: 'agent', content: '已归档的旧问', agent_id: 'user', requestId: 'q-old', message_id: 'q-old', timestamp: T('0'), seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '近期对话终稿', agent_id: AGENT, requestId: 'reply-keep', run: 'run-keep', message_id: 'reply-keep', timestamp: T('10'), seq: 2, delivered: 'final' },
+      { type: 'run-end', run: 'run-keep', finish: 'completed', timestamp: T('10'), seq: 3 },
+      { role: 'context', source: 'archive-review-request', content: REQ, label: '归档整理请求', agent_id: AGENT, requestId: 'archive-run-1', message_id: 'archive-run-1', timestamp: T('12'), seq: 4 },
+      { type: 'step/content', run: 'run-archive-run-1', step: 0, stepId: 'run-archive-run-1:0', text: '整理中间步（含总结全文的调用）', timestamp: T('53'), seq: 5 },
+      // 在途形态无摘要行（无提交压缩）；收束形态整理轮终稿 / run-end 在压缩事件之前
+      ...(inFlight ? [] : [
+        { type: 'message', role: 'agent', content: '整理完成', agent_id: AGENT, requestId: 'reply-archive-run-1', run: 'run-archive-run-1', message_id: 'reply-archive-run-1', timestamp: T('59'), seq: 6, delivered: 'final' },
+        { type: 'run-end', run: 'run-archive-run-1', finish: 'completed', origin: 'archive', envelopeId: 'archive-run-1', timestamp: T('59'), seq: 7 },
+      ]),
+      { type: 'compaction', run: 'c1', boundarySeq: 1, timestamp: T('59.5'), seq: 8 },
+      { role: 'context', source: 'archive-summary', content: '会话总结正文', label: '归档总结', agent_id: AGENT, requestId: 'archive-run-1-summary', message_id: 'archive-run-1-summary', timestamp: T('59.9'), seq: 9 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  }
+  it('后续 run 回放：整理指令、整理轮轨迹与终稿随本代压缩出清；预算内的近期对话与摘要行在场', () => {
+    seedResidue('conv-residue');
+    const fold = foldSession(ROOT, 'conv-residue');
+    const text = foldLlmReplay(fold, AGENT, ROOT, 'conv-residue').map((m) => String(m.content));
+    expect(text.some((t) => t.includes('已归档的旧问'))).toBe(false); // 旧代（seq ≤ 边界）
+    expect(text.some((t) => t.includes('近期对话终稿'))).toBe(true); // 保留尾部不受残留规则牵连
+    expect(text.some((t) => t.includes(REQ))).toBe(false);
+    expect(text.some((t) => t.includes('整理中间步'))).toBe(false);
+    expect(text.some((t) => t.includes('整理完成'))).toBe(false);
+    expect(text.some((t) => t.includes('会话总结正文'))).toBe(true);
+    // 视图照常（透明性裁决不变——出清只作用于 LLM 回放与计量）
+    const view = foldViewRecords(fold, ROOT, 'conv-residue');
+    expect(view.some((r) => r.content === '整理完成')).toBe(true);
+  });
+  it('整理轮自身回放（excludeRun）：入站指令行不随边界出清（超窗兜底后整理轮仍在途——指令就是本轮任务）', () => {
+    seedResidue('conv-residue-x', true);
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-residue-x'), AGENT, ROOT, 'conv-residue-x', undefined, { excludeRun: 'run-archive-run-1' });
+    expect(llm.at(-1)?.content).toBe('<system-reminder>' + REQ + '</system-reminder>');
+    expect(llm.some((m) => String(m.content).includes('整理中间步'))).toBe(false); // 自身轨迹不双喂
+
+  });
+});

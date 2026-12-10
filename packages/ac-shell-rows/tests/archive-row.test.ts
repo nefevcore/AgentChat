@@ -16,7 +16,8 @@ import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { Context, Service } from '@agentchat/cordis';
 import { ArchiveShellService, makeArchiveRow } from '../src/archive.ts';
-import { makeLedgerRow, readLedger, foldSession, foldDigestOf, ARCHIVE_SUMMARY_SOURCE, LedgerService } from 'ac-ledger';
+import { makeLedgerRow, readLedger, readDomainFacts, foldSession, foldDigestOf, ARCHIVE_SUMMARY_SOURCE, ARCHIVE_REVIEW_REQUEST_SOURCE, LedgerService } from 'ac-ledger';
+import { replayProjection, replayTokensFor } from 'ac-archive-core';
 import * as toolsRow from 'ac-tools';
 import { makeShimsRow } from '../src/shims.ts';
 
@@ -643,7 +644,7 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 20_000);
 
-  it('cr-1637：reviewPrompt 不写篇幅建议值、以保留正确的行动轨迹为主线', async () => {
+  it('cr-1637 / cr-1701：reviewPrompt 不写篇幅建议值；总结是交接快照——重写而非续写、按接续需要取舍', async () => {
     seedAgent('tau', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     let prompt = '';
     const h = await bootShellRows('tau', { digestText: '总结。' });
@@ -656,10 +657,17 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(prompt).toContain('你与「user」的会话');
       // 篇幅：指令面不给 token 建议值（提交回执面同样不引导——见 cr-1638 用例）
       expect(prompt).not.toMatch(/token 内/);
-      // 内容：以行动轨迹为主线、完整先于精炼；既有总结仍有效的部分带入
-      expect(prompt).toContain('保留正确的行动轨迹');
-      expect(prompt).toContain('不必为精炼牺牲可复现的细节');
-      expect(prompt).toContain('旧总结随本次归档移出回放');
+      // cr-1701：只增不减的病灶——旧总结原样搬运、逐份叠加（news~news 9.5 万 token）
+      expect(prompt).toContain('重写，不是续写');
+      expect(prompt).toContain('不原样搬运旧总结');
+      expect(prompt).toContain('篇幅与未完成的工作量相称，不与历史长度相称');
+      expect(prompt).toContain('已经收口、不再影响后续的工作只留一行结论');
+      expect(prompt).toContain('不要写本次整理动作本身');
+      // 旧表述退役（「尽可能完整保留」+「仍有效的内容带入」= 只增不减的指令面根源）
+      expect(prompt).not.toContain('保留正确的行动轨迹');
+      // cr-1637 的目标不变：未收口的工作保留可复现粒度
+      expect(prompt).toContain('可照着接续的粒度');
+      expect(prompt).toContain('改了哪些文件、用了什么命令或方案');
       // 既有约束仍在：覆盖范围（cr-1350）/ 首轮膨胀缓解（V3 §2.6）
       expect(prompt).toContain('不要只总结最近一次运行');
       expect(prompt).toContain('不必逐条回读');
@@ -668,7 +676,69 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 20_000);
 
+  it('cr-1701：自会话形态指令——确认面与必记条目分流（例行事务合并、待跟进在场、称「用户」）', async () => {
+    seedAgent('self1701', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    let prompt = '';
+    const h = await bootShellRows('self1701', { digestText: '总结。' });
+    try {
+      const inner = h.conversation.deliver;
+      h.conversation.deliver = async (agentId, inbound, options) => { prompt = inbound; return inner(agentId, inbound, options); };
+      await h.archive.requestArchive('self1701~self1701');
+      expect(prompt).toContain('你的自会话运行日志');
+      expect(prompt).toContain('验证通过、执行结果等事实');
+      expect(prompt).toContain('待跟进事项及其当前进度');
+      expect(prompt).toContain('重复的例行事务只留异常、变化与教训');
+      expect(prompt).not.toContain('关键决策及其理由');
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1702：整理轮残留不占保留尾部、随本代压缩出清——保留预算留给真实的近期对话', async () => {
+    // 现场形态（01a25fd7 / quant~quant）：请求行与整理轮整轮落在保留尾部，
+    // 倒取预算时先被吃掉（残留 ≈ 总结全文 + 指令），且 seq 大于边界——压缩后
+    // 活跃上下文 = 整理指令 + 含总结全文的调用 + 回执 + 摘要行，近期对话被归档。
+    seedAgent('mu1702', { archive: { maxContextTokens: 2000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } }); // keep 窗口 60 token
+    const h = await bootShellRows('mu1702', { digestText: '总结。' });
+    try {
+      await seedBulkyConversation(h.ledger, 'user~mu1702', 'mu1702', 8);
+      await h.archive.requestArchive('user~mu1702');
+      const dir = path.join(ROOT, 'agents', 'mu1702', 'sessions', 'user~mu1702');
+      const after = readLedger(dir);
+      const cmp = after.rows.find((r) => (r as { type?: string }).type === 'compaction') as { boundarySeq?: number } | undefined;
+      const tailRow = after.rows.find((r) => typeof r.content === 'string' && r.content.includes('回复 7')) as { seq?: number } | undefined;
+      expect(tailRow?.seq).toBeDefined();
+      // 边界不被残留推高（推高 = 连带 shadow 掉预算内的真实尾行）
+      expect(cmp?.boundarySeq ?? 0).toBeLessThan(tailRow?.seq ?? 0);
+      // 残留随本代物理回收进归档段（旧实现：残留不在归档集 → 按 seq 判不中
+      // 边界，滞留主日志到下一代才被搬走）
+      const segTextAll = fs.readdirSync(path.join(dir, 'archive'))
+        .filter((n) => n.startsWith('history_'))
+        .map((n) => {
+          const raw = fs.readFileSync(path.join(dir, 'archive', n));
+          return n.endsWith('.gz') ? zlib.gunzipSync(raw).toString('utf-8') : raw.toString('utf-8');
+        })
+        .join('\n');
+      expect(segTextAll.includes('archive-review-request')).toBe(true);
+      expect(after.rows.some((r) => (r as { source?: string }).source === ARCHIVE_REVIEW_REQUEST_SOURCE)).toBe(false);
+
+      const text = h.ledger.historyMessagesFor('user~mu1702').map((m) => String(m.content));
+      // 保留尾部 = 真实的近期对话（末条小行进得来；旧实现该位被残留占用）
+      expect(text.some((t) => t.includes('回复 7'))).toBe(true);
+      // 残留出清：整理指令 / 整理轮终稿不进回放；总结全文只余摘要行一份
+      expect(text.some((t) => t.includes('[归档整理]'))).toBe(false);
+      expect(text.some((t) => t.includes('整理完成'))).toBe(false);
+      expect(text.filter((t) => t.includes('总结。'))).toHaveLength(1);
+      // 阈值估算同口径（残留不计活跃——不再被残留推着重新触发）
+      const proj = replayProjection(after.rows, readDomainFacts(dir, 'mu1702'), null, { activeOnly: true, viewer: 'mu1702' });
+      expect(replayTokensFor(proj, 'mu1702')).toBeLessThan(100);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
   it('cr-1192 同源：单事件 compaction 行永留主日志（多代叠加时旧代事件不随归档段搬离）', async () => {
+
     // 旧谓词只匹配 'compaction/' 前缀（三连形态）——单事件 type='compaction'
     // 漏判 → 可能计入 archivedOriginal 推高 boundary，或随归档段搬走致
     // fold.compactions 少代。多代场景锁：两代事件都在主日志。

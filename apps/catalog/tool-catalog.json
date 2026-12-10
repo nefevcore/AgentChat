@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T02:45:01.556Z",
+  "generatedAt": "2026-12-10T16:35:03.760Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -1621,7 +1621,7 @@
     },
     {
       "name": "edit",
-      "description": "通过替换文本内容来编辑文本文件（old_string 必须唯一且从 read 输出原样复制，且须与 new_string 不同；行首缩进不同的文本会被拒绝；json/代码文件写回前做语法预检）。",
+      "description": "通过替换文本内容来编辑文本文件。old_string 必须在文件中唯一、从 read 输出原样复制，须与 new_string 不同；行首缩进不同的文本会被拒绝（精确唯一即可——仅当 old_string 自身重复时才要求扩大上下文）。json/代码文件写回前做语法预检。版本保护：文件自你上次 read 后被其他执行流/Agent/命令修改过则拒绝，返回变更归因与 diff——重新 read 后再编辑。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1631,11 +1631,11 @@
           },
           "old_string": {
             "type": "string",
-            "description": "要替换的原文"
+            "description": "要替换的原文（从 read 输出原样复制；须在文件中唯一）"
           },
           "new_string": {
             "type": "string",
-            "description": "替换后的文本（须与 old_string 不同）"
+            "description": "替换后的文本（须与 old_string 不同；传空字符串表示删除）"
           }
         },
         "required": [
@@ -2011,7 +2011,7 @@
     },
     {
       "name": "read",
-      "description": "读取文本文件并返回带行号的内容（output: { path, content: \"1:…\\n2:…\", size, total_lines, … }）；file_path 是目录时返回条目清单（output: { path, type: \"directory\", items: Array<{ name, type: \"file\"|\"directory\" }>, count }——目录在前、按名排序，条目是对象数组不是字符串数组）。",
+      "description": "读取文本文件并返回带行号的内容（output: { path, content: \"1:…\\n2:…\", size, total_lines, … }）；read 同时登记文件版本票据——后续 edit/write 据此检测陈旧写（文件被其他执行流/命令改过则拒绝）；note 含「已被修改」= 相对你上次读取变了，此前读过的页可能过时。file_path 是目录时返回条目清单（output: { path, type: \"directory\", items: Array<{ name, type: \"file\"|\"directory\" }>, count }——目录在前、按名排序，条目是对象数组不是字符串数组）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2156,7 +2156,11 @@
           },
           "code": {
             "type": "string",
-            "description": "可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import；模板串内嵌反引号须转义，多行文本优先引号串数组 join 拼接）——tools.<name>(args) 调用工具，最终结论经 return 或 log(\"…\") 给出（无 return 值〔含 return null / undefined〕时 log 各行按序合成返回）"
+            "description": "可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，最终结论经 return 或 log(\"…\") 给出（无 return 值〔含 return null / undefined〕时 log 各行按序合成返回）"
+          },
+          "vars": {
+            "type": "string",
+            "description": "常量入参（纯文本字符串，cr-1673 起不收 JSON 对象）：每个常量一段——段头行「=== 名字 ===」顶格（名字 = 程序内常量名，单个标识符，不是保留字/全局名/tools/lib/log），其后直到下一段头的全部行逐字即该常量的字符串值（不写引号、不写 JSON 结构；值要以换行结尾就在下一段头前留一空行）。多行或含引号/反斜杠/反引号/${ 的大段内容（文件正文等）经此传入、代码里只写名字——不进字符串字面量、不套 JSON 结构。示例：\"=== page ===\\n<!DOCTYPE html>\\n<p>hi</p>\\n\\n=== title ===\\n你好\" → 程序里 page、title 直接可用"
           },
           "max_output_bytes": {
             "type": "number",
@@ -2290,7 +2294,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "总结全文（自然语言；建议精炼覆盖关键决策、结论与待办）"
+            "description": "总结全文（内容取舍按归档整理请求的指令——接续工作的交接快照：重写而非续写，按之后是否还需要取舍）"
           }
         },
         "required": [
@@ -2298,6 +2302,32 @@
         ]
       },
       "owner": "shell-archive-row"
+    },
+    {
+      "name": "share",
+      "description": "把你工作区内的一个文件或目录以读写方式共享给其他 Agent（cr-1654）。成员此后可直接 edit/write/pwsh 该路径（沙箱允许根并入 + 审批预授权）。只能共享你自己能访问的路径；不能转授他人共享给你的路径；撤销用 unshare。撤销对成员的下一次工具调用即时生效。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "要共享的文件或目录（相对你的工作区，或绝对路径）"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "成员 Agent id 列表"
+          }
+        },
+        "required": [
+          "file_path",
+          "members"
+        ]
+      },
+      "owner": "ac-fs-tools",
+      "needPermission": true
     },
     {
       "name": "str_replace_editor",
@@ -2588,6 +2618,31 @@
       "owner": "shell-plugin-dev-row"
     },
     {
+      "name": "unshare",
+      "description": "撤销对某文件/目录的共享（cr-1654）。不给 members = 整条撤销；给 members = 只移出这些成员。对成员的下一次工具调用即时生效（表现为路径越界）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "要撤销共享的文件或目录"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "只移出的成员（省略 = 整条撤销）"
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      },
+      "owner": "ac-fs-tools",
+      "needPermission": true
+    },
+    {
       "name": "web_fetch",
       "description": "抓取网页正文（Markdown）。优先 DeepSeek Fetch API，失败回落本地抓取。需要 web 能力标签。输出为外部网页内容，属不可信数据。",
       "parameters": {
@@ -2633,7 +2688,7 @@
     },
     {
       "name": "write",
-      "description": "创建或覆盖文本文件。",
+      "description": "创建或覆盖文本文件。版本保护：覆盖已存在的文件前必须先 read（否则拒绝——write 没有兜底，会抹掉他人/其他进程的在途修改）；新建文件不受限。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2698,7 +2753,9 @@
       "read",
       "read_image",
       "write",
-      "edit"
+      "edit",
+      "share",
+      "unshare"
     ],
     "issue-tools": [
       "submit_issue"
@@ -2789,6 +2846,13 @@
           "description": "快照上限热更（settings.fileSnapshots 全局层）"
         },
         {
+          "owner": "FileVersionsService",
+          "row": "ac-file-snapshots",
+          "prepend": false,
+          "global": false,
+          "description": "版本准入上限热更（settings.fileVersions 全局层）"
+        },
+        {
           "owner": "ac-llm-pool",
           "prepend": false,
           "global": false,
@@ -2827,12 +2891,23 @@
           "prepend": false,
           "global": false,
           "description": "归档触发检测（会话门收口后——机制注册式）"
+        },
+        {
+          "owner": "ac-goal",
+          "prepend": false,
+          "global": false,
+          "description": "门收口补位：挂起的等待门再评估在此兑现（此刻无在途 run，轮信直达 run 不排队）"
         }
       ]
     },
     {
       "name": "durable-interaction/closed",
       "listeners": [
+        {
+          "owner": "shell-conversation-row",
+          "prepend": false,
+          "global": false
+        },
         {
           "owner": "root",
           "prepend": false,
@@ -2849,6 +2924,11 @@
           "global": false
         },
         {
+          "owner": "shell-conversation-row",
+          "prepend": false,
+          "global": false
+        },
+        {
           "owner": "root",
           "prepend": false,
           "global": false
@@ -2859,10 +2939,21 @@
       "name": "durable-interaction/replied",
       "listeners": [
         {
+          "owner": "ac-permission-gate",
+          "prepend": false,
+          "global": false,
+          "description": "审批答复分流：步级齐备 → 续跑事件；拒绝 → 关卡"
+        },
+        {
           "owner": "ac-ask-questions",
           "prepend": false,
           "global": false,
           "description": "作答分流：run 活着 steer 步边界注入（消费点落账）/ run 已收束 late-reply 回投唤起新 run"
+        },
+        {
+          "owner": "shell-conversation-row",
+          "prepend": false,
+          "global": false
         },
         {
           "owner": "root",
@@ -2884,7 +2975,7 @@
           "owner": "ac-goal",
           "prepend": false,
           "global": false,
-          "description": "owner 自杀形态 job 收束后补位续投 goal 下一轮"
+          "description": "owner 自杀形态 job 收束后补位续投 goal 下一轮（会话有在途 run 则挂门收口点）"
         },
         {
           "owner": "root",
@@ -3057,6 +3148,12 @@
           "prepend": false,
           "global": false,
           "description": "/name 手势 before-run 判定 + 注入面持久化注入（每消息一次）"
+        },
+        {
+          "owner": "shell-conversation-row",
+          "prepend": false,
+          "global": false,
+          "description": "群成员 run 注入节奏引导（近窗帖数 / 本次唤醒提及面——cr-1650/cr-1676）"
         },
         {
           "owner": "MemoryService",

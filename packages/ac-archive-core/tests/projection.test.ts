@@ -47,4 +47,24 @@ describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', 
     expect(proj.picked.some((r) => (r as { message_id?: string }).message_id === 'new')).toBe(true);
     expect(proj.picked.some((r) => (r as { message_id?: string }).message_id === 'old')).toBe(false);
   });
+  it('整理轮残留随本代压缩出清（cr-1702）——请求行与整理轮的行/伪行不进活跃投影（按时刻，不看 seq）', () => {
+    const t0 = Date.parse('2026-12-10T15:00:00.000Z');
+    const rows: LedgerRow[] = [
+      { type: 'message', role: 'agent', content: '近期对话', agent_id: 'a', message_id: 'm-keep', timestamp: t0 + 1000, seq: 2 } as LedgerRow,
+      { role: 'context', source: 'archive-review-request', content: '[归档整理] 请提交总结', agent_id: 'a', message_id: 'archive-run-1', timestamp: t0 + 2000, seq: 3 } as unknown as LedgerRow,
+      { type: 'step/content', run: 'run-archive-run-1', step: 0, text: '整理中间步', timestamp: t0 + 3000, seq: 4 } as unknown as LedgerRow,
+      { type: 'message', role: 'agent', content: '整理完成', agent_id: 'a', message_id: 'reply-archive-run-1', run: 'run-archive-run-1', timestamp: t0 + 4000, seq: 5 } as unknown as LedgerRow,
+      // 边界在残留之前（残留在保留尾部）——按 seq 判残留恒活跃
+      { type: 'compaction', run: 'c1', boundarySeq: 1, timestamp: t0 + 5000, seq: 6 } as unknown as LedgerRow,
+    ];
+    const facts = domainFactsOf('a', 2, rows, [], []);
+    const proj = replayProjection(rows, facts, null, { activeOnly: true, viewer: 'a' });
+    // 请求行 / 整理轮终稿出清（compaction 事件行自身不经 shadow 谓词——排除面在消费方）
+    expect(proj.picked.filter((r) => r.message_id).map((r) => r.message_id)).toEqual(['m-keep']);
+    expect(proj.pseudo).toHaveLength(0); // 整理轮轨迹伪行出清
+    // 压缩未发生（非 activeOnly）时照常投影——出清由压缩边界驱动，不是词面黑名单
+    const full = replayProjection(rows, facts, null, { viewer: 'a' });
+    expect(full.picked).toHaveLength(5);
+    expect(full.pseudo).toHaveLength(1);
+  });
 });

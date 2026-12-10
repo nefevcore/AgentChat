@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { compactionBoundaryOf, domainFactsOf } from '../src/events-core.ts';
 import { foldStepsOf } from '../src/fold-core.ts';
-import { rowShadowedBy } from '../src/fold-core.ts';
+import { rowShadowedBy, isArchiveReviewResidue, archiveReviewRunShadowed, ARCHIVE_REVIEW_RUN_PREFIX } from '../src/fold-core.ts';
 import type { LedgerRow } from '../src/records.ts';
 
 describe('compactionBoundaryOf（cr-1245 B1 单源——cr-1192/cr-1156 回归锚）', () => {
@@ -39,6 +39,30 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
   it('文件位置维兜底：v1 无 seq 无 timestamp 行按 beforeEvent（保守放行）', () => {
     expect(rowShadowedBy({}, b, true)).toBe(true);
     expect(rowShadowedBy({}, b)).toBe(false);
+  });
+  it('整理轮残留（cr-1702）：seq 大于边界仍按时刻随本代出清；事件后落账的残留照旧放行', () => {
+    // 残留在保留尾部——按 seq 判不中边界（旧病灶），带 residue 标记改按时刻
+    expect(rowShadowedBy({ seq: 105, timestamp: 995 }, b)).toBe(false); // 不标记 = 原口径不变
+    expect(rowShadowedBy({ seq: 105, timestamp: 995, residue: true }, b)).toBe(true);
+    expect(rowShadowedBy({ seq: 105, timestamp: 1001, residue: true }, b)).toBe(false); // 时刻放行前置照旧
+  });
+  it('整理轮残留判别（isArchiveReviewResidue）：请求行 source + 整理轮 run 前缀', () => {
+    expect(isArchiveReviewResidue({ source: 'archive-review-request' })).toBe(true);
+    expect(isArchiveReviewResidue({ run: ARCHIVE_REVIEW_RUN_PREFIX + '1' })).toBe(true);
+    expect(isArchiveReviewResidue({ source: 'archive-summary' })).toBe(false); // 摘要行永留
+    expect(isArchiveReviewResidue({ run: 'run-send-1' })).toBe(false);
+  });
+  it('整理轮 run 级出清（archiveReviewRunShadowed，cr-1702）：起步不晚于压缩收束即整轮出清；步事件已搬走时回落收束时刻', () => {
+    const step = { type: 'step/content', run: 'run-archive-run-1', step: 0, text: '整理', timestamp: 990, seq: 5 } as unknown as LedgerRow;
+    const end = { type: 'run-end', run: 'run-archive-run-1', finish: 'completed', timestamp: 995, seq: 6 } as unknown as LedgerRow;
+    const full = domainFactsOf('a', 2, [step, end], [], []).runs.get('run-archive-run-1')!;
+    // 仅剩终态（步事件随归档段搬走——news~news 现场形态）
+    const bare = domainFactsOf('a', 2, [end], [], []).runs.get('run-archive-run-1')!;
+    const gen = { run: 'c', summary: '', boundarySeq: 1, endTs: 1000 };
+    expect(archiveReviewRunShadowed(full, [gen])).toBe(true);
+    expect(archiveReviewRunShadowed(bare, [gen])).toBe(true);
+    // 压缩收束早于整理轮起步（该整理轮的编排尚未落边界）→ 不出清
+    expect(archiveReviewRunShadowed(full, [{ ...gen, endTs: 900 }])).toBe(false);
   });
 });
 

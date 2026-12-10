@@ -17,6 +17,9 @@
 //     （archive-summary，单一事实源——回放头随 fold 单源置首）；
 //   · 无 digest = 「无新总结压缩」（合法态）：边界照落、摘要行不落、
 //     回放头沿用上一代——亲写 summary.md 与终稿启发式随 V2 退役；
+//   · 整理轮残留（请求行 + 整理轮自身的轨迹/终稿）不占保留尾部、随本代
+//     压缩出清（cr-1702——rowShadowedBy 的 residue 规则，词汇单源
+//     ac-ledger-core isArchiveReviewResidue）；
 //   · 归档重建 = splitForArchive 分割 + ctx.ledger.compactFor（物理
 //     面归账本 writer——写权 = 账本所有权 D4，本壳只写自己域）；
 //   · 批量唤醒信（archive-all，timers 机制任务）：枚举本域会话逐桶
@@ -40,6 +43,7 @@ import {
   rowTsOf,
   replayTokensOf,
   resolveArchiveBudgets,
+  runShadowedOf,
   splitForArchive,
   truncateTail,
   thresholdOf,
@@ -48,7 +52,7 @@ import {
 import type { ToolCall, ToolResult } from 'ac-tools';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
-import { ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
+import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -94,8 +98,6 @@ export interface ArchiveRowOptions {
 const REVIEW_TIMEOUT_MS = 10 * 60_000;
 /** 编排等待窗超时后的缓冲（run 自然收束的宽限——超时兜底不 abort，只等） */
 const REVIEW_GRACE_MS = 60_000;
-/** 整理轮 runId 前缀（机制信封 requestId 'archive-run-*' → run-*）——触发检测跳过自身 */
-const REVIEW_RUN_PREFIX = 'run-archive-run-';
 /**
  * 归档整理轮请求标记（cr-1480 授权绑定键）：requestArchive 投递机制信时
  * 经 deliver.meta 携带，消费该信的 run 装配 ToolCall 时透传（cr-1404 链）；
@@ -103,7 +105,7 @@ const REVIEW_RUN_PREFIX = 'run-archive-run-';
  * 取代 pending 时间窗（内存 Map ≤11 分钟、重启清零，与账本指令行的寿命
  * 错配 = 幽灵指令根因，inc-20261126-1）。
  */
-const ARCHIVE_REVIEW_REQUEST_META = 'archive-review-request';
+const ARCHIVE_REVIEW_REQUEST_META = ARCHIVE_REVIEW_REQUEST_SOURCE; // 请求标记与请求行 source 同词（词汇单源 ac-ledger-core）
 /** readDomainFacts 的单 run 事实（RunFactsV2——按读面派生，不另引 core 包） */
 type RunFacts = ReturnType<typeof readDomainFacts>['runs'] extends Map<string, infer V> ? V : never;
 
@@ -209,10 +211,10 @@ export class ArchiveShellService extends Service {
     // restart 兑现轮不发该事件（driveRun 尾判定）——归档交新壳 boot 自愈。
     // 失败 run（finish=error）同样进入阈值检测（2026-11-22 P1）：LLM 上下文
     // 超限后每次 run 都以 400 收束——若失败 run 不触发，归档永无入口；阈值
-    // 是资源事实，与 run 成败无关。整理轮自身收束不触发（REVIEW_RUN_PREFIX）。
+    // 是资源事实，与 run 成败无关。整理轮自身收束不触发（ARCHIVE_REVIEW_RUN_PREFIX）。
     ctx.on('conversation/run-settled', (payload: { agentId: string; conversationId: string; run: string }) => {
       if (payload.agentId !== this.agentId) return;
-      if (payload.run.startsWith(REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
+      if (payload.run.startsWith(ARCHIVE_REVIEW_RUN_PREFIX)) return; // 整理轮与会话增长无关
       void this.maybeArchive(payload.conversationId).catch((err: unknown) => {
         this.ctx.logger.warn('[archive] 触发检测失败（' + payload.conversationId + '）: ' + String(err));
       });
@@ -222,14 +224,15 @@ export class ArchiveShellService extends Service {
     // 全 Agent 恒有）：压缩轮 pending 标记在场时接收总结（唯一提交面），
     // 否则无副作用提示返回（防会话内被名字诱骗误调用）。长度不设闸也
     // 不引导——请求指令与提交回执都不写篇幅建议值 / 精炼提示（cr-1637 /
-    // cr-1638：总结以保留正确的行动轨迹为主线，完整先于精炼；篇幅引导
-    // 会让模型为压篇幅丢弃可复现的操作细节）。
+    // cr-1638 / cr-1701：总结的体量靠请求指令的取舍规则约束——交接快照、
+    // 重写而非续写、篇幅与未完成的工作量相称；数字引导会让模型为压篇幅
+    // 丢弃可复现的操作细节）。
     ctx.tools.register({
       name: 'session_digest',
       description: '仅在归档整理轮调用——收到压缩请求注入后，把整理结果作为唯一参数提交。会话内其他场景勿调用。',
       parameters: {
         type: 'object',
-        properties: { text: { type: 'string', description: '总结全文（自然语言；内容取舍按归档整理请求的指令——以正确的行动轨迹为主线，完整先于精炼）' } },
+        properties: { text: { type: 'string', description: '总结全文（内容取舍按归档整理请求的指令——接续工作的交接快照：重写而非续写，按之后是否还需要取舍）' } },
         required: ['text'],
       },
       execute: async (args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> => {
@@ -510,7 +513,7 @@ export class ArchiveShellService extends Service {
    * pending 生命周期：requestArchive 置位（uuid → 收束承诺）、编排收束即清。
    */
   private async orchestrate(uuid: string): Promise<void> {
-    const requestId = 'archive-run-' + Date.now();
+    const requestId = ARCHIVE_REVIEW_REQUEST_PREFIX + Date.now();
     const requestedAt = Date.now();
     // 跨壳代收尾（cr-1527）：整理轮跑了、编排没跑完（restart_shell / idle-exit
     // / 崩溃）——digest 仍在 run 事实里，直接落边界；不再投递整理轮。
@@ -526,7 +529,7 @@ export class ArchiveShellService extends Service {
     // 请求注入行落账（压缩轮指令的 durable 面——run 上下文复读自带）
     await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {
       role: 'context',
-      source: 'archive-review-request',
+      source: ARCHIVE_REVIEW_REQUEST_SOURCE,
       content: this.reviewPrompt(uuid),
       label: '归档整理请求',
       agent_id: this.agentId,
@@ -654,7 +657,7 @@ export class ArchiveShellService extends Service {
    * 跨壳代回捞（cr-1527）：上一代壳的整理轮已跑完并 committed（run 事实在
    * 账本），但编排（等待窗 → archiveAndRebuild）随壳换代蒸发——restart_shell
    * / idle-exit / 崩溃后整理轮白跑、边界永不落（01a2346f 现场）。判据：
-   * 整理轮 run（REVIEW_RUN_PREFIX）**已收束**且收束时刻晚于最新压缩代 endTs
+   * 整理轮 run（ARCHIVE_REVIEW_RUN_PREFIX）**已收束**且收束时刻晚于最新压缩代 endTs
    * = 该 digest 尚未被任何一代归档消费（已消费的 digest 其 run 必在上一代
    * compaction 之前收束）。多取按收束序取最后一次（末次为终态）。未收束的
    * 整理轮不取——它可能正被本壳在途编排等待（pending 去重已挡住重入）。
@@ -665,7 +668,7 @@ export class ArchiveShellService extends Service {
     let last: string | undefined;
     let lastTs = 0;
     for (const [run, rf] of facts.runs) {
-      if (!run.startsWith(REVIEW_RUN_PREFIX)) continue;
+      if (!run.startsWith(ARCHIVE_REVIEW_RUN_PREFIX)) continue;
       const endTs = rf.end?.timestamp ?? 0;
       if (endTs <= lastEnd || endTs <= lastTs) continue;
       const digest = this.digestFromRun(rf);
@@ -705,6 +708,13 @@ export class ArchiveShellService extends Service {
    * 保留其中正确的部分（做了什么 / 怎么做 / 结果如何确认）；既有总结里仍
    * 有效的内容带入（旧摘要行随本次归档被 shadow——foldDigestOf 只认最新
    * 未 shadow 行，不带入即丢）。
+   * cr-1701：「尽可能完整保留 + 既有总结仍有效的内容带入」被读成只增不减
+   * ——旧总结原样搬运、逐份叠加（news~news 237 代滚至 9.5 万 token，超过
+   * 自会话桶阈值；模型为提交超长全文自建脚本分片）。换轴为交接快照：重写
+   * 而非续写、按「之后是否还需要」取舍、篇幅与未完成的工作量相称；未收口
+   * 的工作仍写到可照着接续的粒度（cr-1637 的目标不变），已收口的压成结论。
+   * 分节清单借自 DeepSeek Harness 压缩提示词的 checkpoint 结构（状态快照
+   * 而非叙事）；不采纳其「空节写 (none)」「仅输出英文」——空节省略。
    */
   private reviewPrompt(uuid: string): string {
     const self = uuid === this.agentId + '~' + this.agentId;
@@ -717,20 +727,25 @@ export class ArchiveShellService extends Service {
     const scope = self
       ? '自上次总结以来的全部运行日志（不只最近一轮——包括更早的机制触发记录与推送结论）'
       : '自上次总结以来的整段会话（不只最近一轮——包括更早的多轮对话）';
-    // 轨迹的确认面与次要条目随会话形态分流：自会话无对话方，正确性只能由
-    // 验证与执行结果坐实；对桶会话另有对方的确认或纠正、用户的要求与偏好。
+    // 确认面与必记条目随会话形态分流：自会话无对话方，正确性只能由验证与
+    // 执行结果坐实；对桶会话另有对方的确认或纠正、用户的要求与偏好。
     const confirm = self ? '验证通过、执行结果等事实' : '跑通的验证、对方的确认或纠正';
     const extras = self
-      ? '关键事件、推送结论、失败情况与待跟进事项及其当前进度'
+      ? '关键事件、推送结论、失败情况、待跟进事项及其当前进度'
       : '关键决策及其理由、用户的明确要求与偏好、待办事项及其当前进度';
     const head = self
       ? '[归档整理] 你的自会话运行日志（会话键 ' + uuid + '）需要滚动整理，早期机制触发记录即将移出会话流。请完成以下整理：'
       : '[归档整理] 你与「' + other + '」的会话（会话键 ' + uuid + '）已达到归档阈值，早期消息即将移出会话流。请在归档前完成以下整理：';
     return [
       head,
-      '1. 【提交会话总结】基于当前完整上下文与既有总结整理（不必逐条回读），把' + scope + '整理为一段自然语言，调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。覆盖范围是这其间的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
-      '2. 【保留正确的行动轨迹】早期消息移出后，这份总结（接替既有总结）是你了解已归档内容的唯一来源，也是后续继续工作的依据。请如实依据前面会话中实际发生的内容，以你的行动轨迹为主线，尽可能完整地保留其中正确的部分：做了什么、具体怎么做的（改了哪些文件、用了什么命令或方案）、结果如何得到确认（' + confirm + '）——写到之后的你不必重新摸索即可照此接续的粒度，不要压缩成只剩抽象的决策与结论。篇幅以轨迹完整为先，不必为精炼牺牲可复现的细节。没走通的弯路与被否决的做法各用一句话记下教训（防止重走），不必展开过程。',
-      '3. 【其余要点】既有总结（如有）里仍然有效的内容（未被推翻的决策、仍需沿用的做法、未完成的事项）一并带入——旧总结随本次归档移出回放，不带入即丢失。另记下：' + extras + '。',
+      '1. 【提交会话总结】基于当前上下文与既有总结整理（不必逐条回读），把' + scope + '写成一份总结，调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。覆盖范围是这其间的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
+      '2. 【总结是交接快照】早期消息移出后，这份总结是你接续工作的唯一依据。它的价值在于让之后的你够用，不在于记了多少——请如实依据前面会话中实际发生的内容，按「之后是否还需要」取舍：',
+      '- 尚未收口的工作写到可照着接续的粒度：做到了哪一步、关键改动（改了哪些文件、用了什么命令或方案）、结果如何得到确认（' + confirm + '）、还差什么。',
+      '- 仍然生效的要求与决定：' + extras + '；用户的纠正与要紧的要求照原意记，措辞关键处保留原话。',
+      '- 没走通的路与被否决的做法各用一句话记教训（防止重走），不展开过程；已不再适用的旧教训删掉。',
+      '- 已经收口、不再影响后续的工作只留一行结论（做了什么、结果在哪）——细节去文件与记录里读，不要复述；重复的例行事务只留异常、变化与教训，正常轮次并成一句。',
+      '3. 【重写，不是续写】新总结整体取代既有总结：以既有总结与此后的内容为素材重新写一份，不原样搬运旧总结、不在旧总结末尾追加——同一件事只保留最新状态，旧总结里已经完成、被取代或不再相关的内容就此丢掉。篇幅与未完成的工作量相称，不与历史长度相称：例行运行越久，总结不应越长。文件路径、命令、报错原文、标识符、数值照原样写准；不要写本次整理动作本身（怎么整理、怎么提交）。',
+      '4. 【组织方式】按「进行中的工作 / 待办与下一步（含紧接着要做的一件事）/ 要求与决定 / 教训 / 已收口事项 / 背景事实（接续需要的环境、口径、他方状态）」分节，没有内容的节省略，节内自由展开。',
       'context 注入行（记忆快照/技能注入等）是机制材料，不属于会话事实，无需纳入总结。',
       '这是机制任务：不要发起对话、不要等待回复；提交总结后简短确认即可，系统会自动归档。',
     ].join('\n');
@@ -789,6 +804,10 @@ export class ArchiveShellService extends Service {
       // 这批伪行全部落到「尾部兜底」，正是上一版的病灶（带 journal 的实测
       // 复现：keep 被吃光、boundary 吃到全表、回放只剩摘要）。
       const facts = readDomainFacts(dir, this.agentId);
+      // cr-1702 整理轮残留判别（归档整理请求行 + 整理轮自身的行/伪行——词汇
+      // 单源 ac-ledger-core isArchiveReviewResidue）
+      const isReviewResidue = (r: { source?: unknown; run?: unknown }): boolean =>
+        isArchiveReviewResidue({ source: r.source, run: r.run });
       const pseudoByRun = new Map<string, LedgerRow>();
       const seqKeyByRun = new Map<string, number>();
       const tsKeyByRun = new Map<string, number>();
@@ -866,7 +885,16 @@ export class ArchiveShellService extends Service {
       // 轨迹全在 steps）est=0——truncateTail 零成本吃完全表 → archive 恒空、
       // boundary=0（user~writer 实锤：伪行真实体积 32.5 万 token 全漏计）。
       // 传 viewer 后尾部预算按回放口径（轨迹展开）计量，与 estimateOf 同源。
-      let split = splitForArchive<LedgerRow>(enriched, budgets, lastArchived, { viewer: this.agentId });
+      // cr-1702：整理轮残留（请求行 + 整理轮自身的行与伪行）不进分割——保留
+      // 尾部的预算留给真实的近期对话。残留按时间序在 enriched 末尾（整理轮
+      // 是边界前最后一个 run），倒取预算时先被吃掉（自会话桶 keep 窗口 5400
+      // token，残留 = 总结全文 + 指令 ≈ 4 千）：真正的近期对话被挤出保留尾部，
+      // 而残留 seq 大于边界、压缩后仍占活跃上下文。残留不进归档集也不进
+      // 保留集——逻辑出清与物理回收走 rowShadowedBy 的 residue 规则（按时刻
+      // 随本代压缩，见下方 recycleRows），不推高 boundary（推高 = 连带
+      // shadow 掉预算内的真实尾行）。
+      const tailRows = enriched.filter((r) => !isReviewResidue(r));
+      let split = splitForArchive<LedgerRow>(tailRows, budgets, lastArchived, { viewer: this.agentId });
       // 兜底闸（cr-1206）：keep 里没有一条真实行 = 尾部被伪行占满。伪行不可
       // 持久（物理回收后只能由 run 事实重建，而事实随行进段）→ 这样的 keep
       // 落盘即空，回放只剩旧摘要。此时改按真实行重算尾部：伪行一律进归档集
@@ -876,10 +904,10 @@ export class ArchiveShellService extends Service {
       if (!split.keep.some((r) => !pseudoSet.has(r))) {
         // 只保留最近的少量真实行（不是按预算重算）：真实 v2 事件行的
         // content 多为空，其体积全在伪行上，单按行计量会一路吃回上百行。
-        const keepReal = rows.slice(-20);
+        const keepReal = rows.filter((r) => !isReviewResidue(r)).slice(-20);
         const keepSet = new Set<unknown>(keepReal);
         split = {
-          archive: enriched.filter((r) => !keepSet.has(r)),
+          archive: tailRows.filter((r) => !keepSet.has(r)),
           keep: keepReal,
           cutoff: split.cutoff,
           truncStart: split.truncStart,
@@ -998,13 +1026,19 @@ export class ArchiveShellService extends Service {
       const eventIdx = rowsNow.findIndex((r) => (r as unknown as Record<string, unknown>).run === genRun && String((r as unknown as Record<string, unknown>).type ?? '') === 'compaction');
       // cr-1510：行时刻经 rowTsOf 归一（与 replayProjection 同谓词；cr-1589 起
       // 账本行恒 timestamp = epoch ms——此前 deliver 写的行只有 ISO 串，时刻放行
-      // 前置曾对其形同虚设）。
+      // 前置曾对其形同虚设）。cr-1702：整理轮残留带 residue 标记——不占保留
+      // 集却按 seq 判不中边界，不标记则永踞主日志到下一代；整理轮的行随
+      // run 级判定（起步不晚于某代压缩收束）整轮进回收集，与逻辑出清同集。
+      const residueRuns = new Set<string>();
+      for (const [run, rf] of factsNow.runs) {
+        if (isReviewResidue({ run }) && runShadowedOf(rf, run, factsNow.compactions)) residueRuns.add(run);
+      }
       const recycleRows = rowsNow.filter((r: LedgerRow, i) => !isCompactionRow(r)
-        && rowShadowedBy(
-          { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { timestamp: rowTsOf(r)! } : {}) },
+        && (residueRuns.has(String(r.run)) || rowShadowedBy(
+          { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { timestamp: rowTsOf(r)! } : {}), residue: isReviewResidue(r) },
           factsNow.compactions.at(-1)!,
           eventIdx >= 0 && i < eventIdx,
-        ));
+        )));
       const shadowedStock = this.estimateOf(uuid) - this.estimateOf(uuid, { activeOnly: true });
       if (shadowedStock <= keepBudgetOf(budgetsNow) * 2) return archivedOriginal.length; // 未超回收阈——只落事件（行已逻辑 shadow，回放排除）
       if (recycleRows.length === 0) return 0; // 零移出（尾部水位未越）——只滚摘要

@@ -670,8 +670,9 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       const { web: w2, handlers: h2 } = collect();
       registerShellFace(w2, ctx, { dataRoot: rootDir, port: () => absent, catalogFile: REPO + '/apps/catalog/row-catalog.json' });
       const out = await h2.get('agents/tool-defs')!({ agentId: 'a1' }) as { names: string[]; defs: Array<{ name: string }> };
-      // cr-1352：fs-tools 行现含 read_image（注入型多模态读图）
-      expect(out.names.sort()).toEqual(['edit', 'read', 'read_image', 'write']);
+      // cr-1352：fs-tools 行现含 read_image（注入型多模态读图）；cr-1654：share / unshare
+      //（tool-catalog 快照重生成后入列——此前快照停留在其加入之前）
+      expect(out.names.sort()).toEqual(['edit', 'read', 'read_image', 'share', 'unshare', 'write']);
       expect(ensured).toEqual([]); // 读面零拉起（cr-825 批三——估算不 spawn 壳）
       await expect(h2.get('agents/tool-defs')!({})).rejects.toThrow(/agentId/);
     } finally {
