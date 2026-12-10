@@ -5,7 +5,8 @@
 export { default as ConversationView } from './ConversationView.vue';
 export { default as TranscriptList } from './TranscriptList.vue';
 export * from './chatStore.ts';
-export * from './composePrefs.ts';
+export * from './composeOptions.ts';
+export * from './sessionDefaults.ts';
 export * from './draftParking.ts';
 export * from './feed.ts';
 export * from './feedStore.ts';

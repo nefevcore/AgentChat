@@ -1,6 +1,6 @@
 // ============================================================
 // draft-single.test.ts —— 单例草稿态（cr-894 幻影壳层退役）board
-// 服务面单测：startDraft（唯一草稿/偏好补位/零 RPC）/ dispatchDraft
+// 服务面单测：startDraft（唯一草稿 / 身份初值取默认会话设置 cr-1689 / 零 RPC）/ dispatchDraft
 //（首发签发 id + 失败留存同 id 重试 + 真值接管 + 会话键搬运 cr-1084）/
 // discardDraft / 留存恢复 + 真值接管清理（cr-849 同义收敛）。
 // 桩 = 真 cordis Context + 手挂最小 ClientContext 面（同款姿势）。
@@ -30,7 +30,7 @@ let rpcCalls: Array<{ method: string; params: unknown }>;
 /** singles/list 桩数据源（真值列表——对账用例填充） */
 const boardTrueListRef = ref<Array<Record<string, unknown>>>([]);
 
-function makeBoard() {
+function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
   const ctx = new Context() as unknown as Record<string, unknown>;
   const activeSingleId = ref('');
   ctx.sessions = {
@@ -38,7 +38,11 @@ function makeBoard() {
     chat: { setSingleContext: (id: string, agent: string) => { activeSingleId.value = id; }, clearSingleContext: () => { activeSingleId.value = ''; } },
     trackKnownSingle: () => undefined,
   };
-  ctx.roster = { defaultPresetId: ref('__standard__') };
+  ctx.roster = {
+    defaultPresetId: ref('__standard__'),
+    agents: ref((opts.agents ?? []).map((id) => ({ id }))),
+    presets: ref((opts.presets ?? []).map((id) => ({ id }))),
+  };
   ctx.rpc = {
     onEvent: () => () => undefined,
     onOpen: undefined,
@@ -51,7 +55,7 @@ function makeBoard() {
     },
   };
   const board = new SingleBoardService(ctx as never);
-  return { board, activeSingleId };
+  return { board, activeSingleId, ctx };
 }
 
 beforeAll(async () => {
@@ -77,19 +81,21 @@ beforeEach(() => {
 });
 
 describe('单例草稿态（cr-894）', () => {
-  it('startDraft：零 RPC 即进入草稿位（哨兵 id 激活）；重复 start = 回到同一草稿（偏好补位不覆盖显式选择）', () => {
+  it('startDraft：零 RPC 即进入草稿位（哨兵 id 激活）；身份初值 = 默认会话设置（cr-1689：不再继承上次会话）；重复 start = 回到同一草稿，改过的身份不回跳', () => {
     const { board, activeSingleId } = makeBoard();
     const v = board.startDraft();
     expect(rpcCalls).toHaveLength(0);
     expect(v.id).toBe('__pending__');
     expect(activeSingleId.value).toBe(PENDING_SINGLE_ID);
-    // 偏好补位（cr-850 同义）：agentId 首次随偏好进，再次 start 不覆盖显式改过的值
-    board.startDraft({ agentId: 'alpha', model: 'gpt-x' });
-    expect(board.pending.value).toMatchObject({ agentId: 'alpha', model: 'gpt-x' });
-    board.updateSession(PENDING_SINGLE_ID, { agentId: 'beta' });
-    expect(board.pending.value!.agentId).toBe('beta'); // 显式选择不回跳
-    board.startDraft({ agentId: 'gamma' });
-    expect(board.pending.value!.agentId).toBe('beta');
+    // 无默认设置 = 出厂缺省身份（默认预设 / 无模型覆盖 / 工作区未选择）
+    expect(board.pending.value).toMatchObject({ agentId: '' });
+    expect(board.pending.value?.model).toBeUndefined();
+    expect(board.pending.value?.workspaceId).toBeUndefined();
+    // 草稿位显式改过身份、写了半截后再次 start：回到同一草稿，不回跳
+    board.updateSession(PENDING_SINGLE_ID, { agentId: 'beta', model: 'gpt-x' });
+    parkDraft('single:' + PENDING_SINGLE_ID, '半截话');
+    board.startDraft({ inheritWorkspaceOfSelected: true });
+    expect(board.pending.value).toMatchObject({ agentId: 'beta', model: 'gpt-x' });
   });
 
   it('草稿不占列表行（activeSingles = 真值）；activeSingle 经哨兵可见；title 不从草稿正文派生（cr-937：正文预览不得顶掉「新会话」）', () => {
@@ -102,8 +108,9 @@ describe('单例草稿态（cr-894）', () => {
   });
 
   it('dispatchDraft：首发签发 id；create 带同 id；成功后草稿退役 + 切到真值行', async () => {
+    storage.setItem('agentchat.sessionDefaults', JSON.stringify({"agentId":"alpha","workspaceId":"ws1"})); // 身份初值取默认会话设置（cr-1689）
     const { board, activeSingleId } = makeBoard();
-    board.startDraft({ agentId: 'alpha', workspaceId: 'ws1' });
+    board.startDraft();
     await board.dispatchDraft();
     expect(rpcCalls.filter(c => c.method === 'singles/create')).toHaveLength(1);
     const created = rpcCalls.find(c => c.method === 'singles/create')!.params as Record<string, unknown>;
@@ -116,7 +123,7 @@ describe('单例草稿态（cr-894）', () => {
 
   it('cr-1093 草稿物化零 conv-settings 写：会话键归 ChatInput 发送链（暂存面已退役）', async () => {
     const { board } = makeBoard();
-    board.startDraft({ agentId: 'alpha' });
+    board.startDraft();
     await board.dispatchDraft();
     // 物化不再搬运会话键——写发生在 ChatInput.flushConvSettings（表单脏值一次 patch）
     expect(rpcCalls.filter(c => c.method === 'conv-settings/set')).toHaveLength(0);
@@ -159,7 +166,7 @@ describe('单例草稿态（cr-894）', () => {
 
   it('留存恢复 + 真值接管清理：pendingId 已在服务端 → refresh 退役（cr-849 同义）', async () => {
     const { board } = makeBoard();
-    board.startDraft({ agentId: 'alpha' });
+    board.startDraft();
     // 模拟：create 实际成功但响应丢失（pendingId 留存，服务端已有同 id 真值）
     await board.dispatchDraft().catch(() => undefined);
     // 直接构造：把 pendingId 写回并留存（等效失败窗口形态）
@@ -258,8 +265,9 @@ describe('单例草稿态（cr-894）', () => {
   });
 
   it('留存：刷新形态（新 board 实例）后 loadPending 恢复', () => {
+    storage.setItem('agentchat.sessionDefaults', JSON.stringify({"agentId":"alpha"})); // 身份初值取默认会话设置（cr-1689）
     const { board } = makeBoard();
-    board.startDraft({ agentId: 'alpha' });
+    board.startDraft();
     expect(storage.getItem('agentchat.pendingSingle')).toContain('alpha');
     expect(loadPending()?.agentId).toBe('alpha');
   });
@@ -276,6 +284,127 @@ describe('单例草稿态（cr-894）', () => {
   });
 });
 
+/** 带工作区板桩的 board（生产码经 ctx.get 可选探测 workspaceBoard——桩须经 ctx.provide 进 reflect store） */
+async function makeBoardWithWorkspaces(ids: string[]) {
+  const made = makeBoard();
+  await (made.ctx as unknown as { plugin: (row: unknown) => Promise<unknown> }).plugin({
+    name: 'ws-board-stub',
+    apply(c: { provide: (name: string, value: unknown) => void }) {
+      c.provide('workspaceBoard', { loaded: ref(true), workspaces: ref(ids.map((id) => ({ id }))) });
+    },
+  });
+  return made;
+}
+
+describe('默认会话设置继承（cr-1689：新会话不再继承上次会话）', () => {
+  const KEY = 'agentchat.sessionDefaults';
+  const session = (id: string, workspaceId?: string) => ({
+    id, status: 'active', agentId: '', ...(workspaceId ? { workspaceId } : {}),
+    createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z',
+  });
+
+  it('新草稿身份 = 默认会话设置（Agent / 模型 / 工作区）；无默认设置 = 出厂缺省', () => {
+    const blank = makeBoard().board;
+    blank.startDraft();
+    expect(blank.pending.value).toMatchObject({ agentId: '' });
+    expect(blank.pending.value?.model).toBeUndefined();
+    storage.setItem(KEY, JSON.stringify({ agentId: 'alpha', model: 'gpt-x', workspaceId: 'ws1' }));
+    const { board } = makeBoard();
+    board.startDraft();
+    expect(board.pending.value).toMatchObject({ agentId: 'alpha', model: 'gpt-x', workspaceId: 'ws1' });
+  });
+
+  it('工作区落点三级：入口显式 > 默认设置 > 当前所在会话的工作区；三级皆无 = 未选择（fresh 门禁，cr-1058）', async () => {
+    storage.setItem(KEY, JSON.stringify({ workspaceId: 'ws-default' }));
+    const { board, activeSingleId } = makeBoard();
+    boardTrueListRef.value = [session('s1', 'ws-selected')];
+    await board.refresh();
+    // ① 默认设置 > 所在会话（顶部新增）
+    activeSingleId.value = 's1';
+    board.startDraft({ inheritWorkspaceOfSelected: true });
+    expect(board.pending.value?.workspaceId).toBe('ws-default');
+    board.discardDraft();
+    // ② 入口显式 > 默认设置（工作区 + 号）
+    board.startDraft({ workspaceId: 'ws-clicked' });
+    expect(board.pending.value?.workspaceId).toBe('ws-clicked');
+    board.discardDraft();
+    // ③ 无默认设置 → 所在会话的工作区
+    storage.setItem(KEY, '{}');
+    activeSingleId.value = 's1';
+    board.startDraft({ inheritWorkspaceOfSelected: true });
+    expect(board.pending.value?.workspaceId).toBe('ws-selected');
+    board.discardDraft();
+    // ④ 三级皆无
+    board.startDraft({ inheritWorkspaceOfSelected: true });
+    expect(board.pending.value?.workspaceId).toBeUndefined();
+  });
+
+  it('失效回落：默认 Agent 不在名册/预设目录、默认工作区不在登记表 → 视为未设置；清单未装载（冷启动窗口）不校验', async () => {
+    storage.setItem(KEY, JSON.stringify({ agentId: 'ghost', model: 'gpt-x', workspaceId: 'ws-gone' }));
+    // 名册未装载（空名册 + 空预设）：不校验，照原值透传
+    const cold = makeBoard().board;
+    cold.startDraft();
+    expect(cold.pending.value).toMatchObject({ agentId: 'ghost', workspaceId: 'ws-gone' });
+    // 名册已装载且不含 ghost → 回落默认预设；模型不经此校验（失效回落住 ChatInput）
+    const loaded = makeBoard({ agents: ['real'] }).board;
+    loaded.startDraft();
+    expect(loaded.pending.value).toMatchObject({ agentId: '', model: 'gpt-x' });
+    // 预设目录命中同样有效
+    storage.setItem(KEY, JSON.stringify({ agentId: '__abap_dev__' }));
+    expect(makeBoard({ presets: ['__abap_dev__'] }).board.startDraft().agentId).toBe('__abap_dev__');
+    // 工作区登记表已装载且不含 ws-gone → 回落（不指定）
+    storage.setItem(KEY, JSON.stringify({ workspaceId: 'ws-gone' }));
+    const withWs = await makeBoardWithWorkspaces(['ws-live']);
+    withWs.board.startDraft();
+    expect(withWs.board.pending.value?.workspaceId).toBeUndefined();
+    // 默认「未分组」（''）是有效设置值——登记表已装载也保留（不当作失效）
+    storage.setItem(KEY, JSON.stringify({ workspaceId: '' }));
+    const ungrouped = await makeBoardWithWorkspaces(['ws-live']);
+    ungrouped.board.startDraft();
+    expect(ungrouped.board.pending.value?.workspaceId).toBe('');
+  });
+
+  it('已有草稿：回到它，身份不回填（默认预设 / 无覆盖本是合法选择）；入口显式工作区重挂', () => {
+    const { board } = makeBoard();
+    board.startDraft(); // 无默认设置 → 出厂缺省身份
+    parkDraft('single:' + PENDING_SINGLE_ID, '半截话'); // 有实义（写了半截）才算既有草稿
+    storage.setItem(KEY, JSON.stringify({ agentId: 'alpha', model: 'gpt-x', workspaceId: 'ws-default' }));
+    board.startDraft(); // 后来才设置的默认值不套到既有草稿上
+    expect(board.pending.value).toMatchObject({ agentId: '' });
+    expect(board.pending.value?.model).toBeUndefined();
+    expect(board.pending.value?.workspaceId).toBeUndefined();
+    board.startDraft({ workspaceId: 'ws-clicked' }); // 工作区 + 号：显式重挂
+    expect(board.pending.value?.workspaceId).toBe('ws-clicked');
+  });
+
+  it('空壳草稿（空正文、无续发 id）视同无草稿：新建照常套默认会话设置——不让遗留空草稿挡住「新增从默认设置继承」', () => {
+    const { board } = makeBoard();
+    board.startDraft(); // 升级前遗留 / 上次点了新增没写的空草稿
+    expect(board.pending.value?.agentId).toBe('');
+    storage.setItem(KEY, JSON.stringify({ agentId: 'alpha', workspaceId: 'ws-default' }));
+    board.startDraft({ inheritWorkspaceOfSelected: true });
+    expect(board.pending.value).toMatchObject({ agentId: 'alpha', workspaceId: 'ws-default' });
+    parkDraft('single:' + PENDING_SINGLE_ID, '写了半截'); // 有正文后：身份保持，不再重建
+    storage.setItem(KEY, JSON.stringify({ agentId: 'gamma' }));
+    board.startDraft();
+    expect(board.pending.value?.agentId).toBe('alpha');
+  });
+  it('空壳草稿就地重建：哨兵 id 不变但 draftEpoch +1（ChatInput 据此把组合表单重置为默认初值）；有实义的草稿不 bump', () => {
+    const { board } = makeBoard();
+    const e0 = board.startDraft().draftEpoch;
+    expect(board.startDraft().draftEpoch).toBe(e0! + 1); // 空壳：重建
+    parkDraft('single:' + PENDING_SINGLE_ID, '半截话');
+    expect(board.startDraft().draftEpoch).toBe(e0! + 1); // 有实义：回到它，不重建
+  });
+
+  it('新建入口不再透传上次会话选择：SessionList 只交代入口工作区上下文（静态对拍）', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../client/SessionList.vue', import.meta.url), 'utf8');
+    expect(src).not.toContain('ComposePrefs');
+    expect(src).toContain('singlesBoard?.startDraft(workspaceId');
+    expect(src).toContain(': { inheritWorkspaceOfSelected: true });');
+  });
+});
 describe('refresh 在途共享（cr-980 perf #4）', () => {
   it('refreshFlight 用例：并发 refresh 只发一趟 singles/list', async () => {
     const { board } = makeBoard();

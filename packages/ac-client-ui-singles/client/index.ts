@@ -19,7 +19,7 @@ import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext, type RpcClientFace, loadLastContext, saveLastContext, clearLastContextIf, resyncRetry } from 'ac-client-runtime';
 import { PENDING_SINGLE_ID } from './pending.ts';
 import { takeDraft, parkDraft, restoreDrafts } from 'ac-client-ui-conversation/client/api';
-import { loadComposePrefs } from 'ac-client-ui-conversation/client/api';
+import { loadSessionDefaults } from 'ac-client-ui-conversation/client/api';
 import { defineAsyncComponent, ref, computed, type ComputedRef, type Ref } from 'vue';
 
 // single 视角组件（静态跨包引用——经 conversation 的 client/api 公开面取
@@ -41,6 +41,9 @@ export interface SingleSession {
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
+  /** 草稿视图专用：草稿身份重建计数（board.startDraft 对空壳草稿按默认会话设置
+   *  就地重建时 +1——哨兵 id 不变，ChatInput 据此把组合表单重置为默认初值，cr-1689） */
+  draftEpoch?: number;
 }
 
 export interface SingleCreatePayload {
@@ -276,6 +279,7 @@ export class SingleBoardService extends Service {
     const now = new Date().toISOString();
     return {
       id: PENDING_SINGLE_ID,
+      draftEpoch: this.draftEpoch,
       agentId: p.agentId,
       ...(p.model !== undefined ? { model: p.model } : {}),
       ...(p.workspaceId !== undefined ? { workspaceId: p.workspaceId } : {}),
@@ -314,6 +318,9 @@ export class SingleBoardService extends Service {
   private readonly own: ClientContext;
   /** 草稿留存已恢复标记（一次性——refresh 重复调用不重放） */
   private pendingRestored = false;
+  /** 草稿身份重建计数（空壳草稿就地按默认会话设置重建时 +1——哨兵 id 不变，
+   *  ChatInput 据 draftEpoch 把组合表单重置为默认初值，cr-1689） */
+  private draftEpoch = 0;
 
   constructor(ctx: Context) {
     super(ctx, 'singleBoard');
@@ -419,24 +426,65 @@ export class SingleBoardService extends Service {
     }
   }
 
+  /** 默认会话设置 → 新草稿的身份初值（cr-1689；失效项用前回落）：默认 Agent
+   *  须在名册/预设目录内、默认工作区须在工作区登记表内——对应清单未装载
+   *  （冷启动窗口 / 行缺席）时不校验，照原值透传。模型覆盖的失效回落住
+   *  ChatInput（池数据在彼处：dropUnreachableDraftModel）。 */
+  private defaultsForDraft(): { agentId: string; model?: string; workspaceId?: string } {
+    const d = loadSessionDefaults();
+    const roster = this.own.roster;
+    const rosterLoaded = roster.agents.value.length > 0 || roster.presets.value.length > 0;
+    const wsBoard = this.own.get('workspaceBoard') as { loaded: Ref<boolean>; workspaces: Ref<Array<{ id: string }>> } | undefined;
+    // '' = 未分组（有效设置值）；非空 id 须在登记表内——表未装载不校验
+    const wsKnown = (id: string): boolean => id === ''
+      || wsBoard === undefined
+      || !wsBoard.loaded.value
+      || wsBoard.workspaces.value.some((w) => w.id === id);
+    return {
+      agentId: !rosterLoaded
+        || roster.agents.value.some((a) => a.id === d.agentId)
+        || roster.presets.value.some((p) => p.id === d.agentId)
+        ? (d.agentId ?? '')
+        : '',
+      ...(d.model ? { model: d.model } : {}),
+      ...(d.workspaceId !== undefined && wsKnown(d.workspaceId) ? { workspaceId: d.workspaceId } : {}),
+    };
+  }
+
+  /** 当前选中会话所属工作区（未选中 / 未挂 = undefined——落回入口缺省） */
+  private workspaceIdOfSelected(): string | undefined {
+    const sid = this.activeSingleId.value;
+    return sid ? this.allSingles.value.find((s) => s.id === sid)?.workspaceId || undefined : undefined;
+  }
+
   /**
    * 进入草稿位（新建会话入口，cr-894）：无草稿即建（身份字段就地），
-   * 有草稿 = 回到它——服务端零往返零落盘，id 延迟到首次发送签发。
+   * 有草稿 = 回到它——服务端零往返零落盘，id 延迟到首次发送签发（有实义
+   * 的草稿才算：空正文、无续发 id 的空壳草稿视同无草稿，不让它挡住新建）。
+   * 新草稿身份初值 = 默认会话设置（cr-1689：取代「上次会话选择」回放——
+   * 新会话不再继承上一会话的 Agent/模型/工作区）。工作区落点三级：入口
+   * 显式（工作区 + 号）> 默认设置 > inheritWorkspaceOfSelected 时当前所在
+   * 会话的工作区（顶部新增）；三级皆无 = 未选择（fresh 门禁，cr-1058）。
    * 不比较配置回到唯一草稿（cr-848 裁决沿用）：草稿的 Agent/模型/工作区
    * 可随后在会话里改，按配置匹配会让「写了半截换过 Agent」的草稿漏网。
    */
-  startDraft(payload: { agentId?: string; model?: string; workspaceId?: string } = {}): SingleSession {
-    // 已有草稿 = 回到它（偏好补位同 cr-850 语义：显式工作区重挂；Agent/
-    // 模型只在草稿尚无显式选择时补——用户改过则尊重不回跳）
+  startDraft(payload: { workspaceId?: string; inheritWorkspaceOfSelected?: boolean } = {}): SingleSession {
     const existing = this.pending.value;
-    const next: PendingMeta = existing ?? { agentId: payload.agentId ?? '', ...(payload.model ? { model: payload.model } : {}), ...(payload.workspaceId ? { workspaceId: payload.workspaceId } : {}) };
-    if (existing) {
-      const ws = payload.workspaceId;
-      Object.assign(next, {
-        ...(ws !== undefined && ws !== '' ? { workspaceId: ws } : {}),
-        ...(existing.agentId === '' && payload.agentId ? { agentId: payload.agentId } : {}),
-        ...(existing.model === undefined && payload.model ? { model: payload.model } : {}),
-      });
+    let next: PendingMeta;
+    if (existing !== null && hasPendingSubstance(existing)) {
+      // 已有草稿 = 回到它：只有入口显式工作区重挂，身份不回填（'' / 无覆盖
+      // 本是合法选择，与「尚未选择」不可区分——回填会覆盖用户的显式选择）
+      next = payload.workspaceId ? { ...existing, workspaceId: payload.workspaceId } : existing;
+    } else {
+      if (existing !== null) this.draftEpoch++; // 空壳草稿就地重建：哨兵 id 不变，表单须随之重置
+      const d = this.defaultsForDraft();
+      const workspaceId = payload.workspaceId ?? d.workspaceId
+        ?? (payload.inheritWorkspaceOfSelected ? this.workspaceIdOfSelected() : undefined);
+      next = {
+        agentId: d.agentId,
+        ...(d.model ? { model: d.model } : {}),
+        ...(workspaceId !== undefined ? { workspaceId } : {}),
+      };
     }
     this.pending.value = next;
     this.savePending();
@@ -564,7 +612,7 @@ export class SingleBoardService extends Service {
    * 启动进入 single 会话（首启体验：开箱即会话页）。三级回落：
    *   ① lastContext 有 single 记录 → 恢复上次选中（restoreLastSingle 原语义）；
    *   ② 无任何上下文记录（首次启动）→ 选中最近活跃的独立会话；
-   *   ③ 列表为空 → 草稿位开局（延迟落盘：偏好在 ChatInput 挂载时回放）。
+   *   ③ 列表为空 → 草稿位开局（延迟落盘；身份初值取默认会话设置）。
    * lastContext 有 agent/group 记录（上次不在独立会话）→ 不动，沿用户
    * 上次所在的上下文恢复。草稿优先于最近会话（未发送的草稿比「上次的
    * 对话」更要紧——用户刷新前正在写的那个会话应原位回来）。
@@ -583,7 +631,7 @@ export class SingleBoardService extends Service {
       this.selectSingle(recent.id);
       return recent.id;
     }
-    // 列表为空 → 草稿位开局（偏好在 ChatInput 挂载时回放，发送时以草稿为准）
+    // 列表为空 → 草稿位开局（身份取默认会话设置，发送时以草稿为准）
     return this.startDraft().id;
   }
 

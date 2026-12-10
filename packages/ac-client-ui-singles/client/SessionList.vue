@@ -27,7 +27,6 @@ import { StarAvatar, Modal, Icon, PullToRefresh, BusyRing, Tooltip, toastError }
 import { starColor } from '@agentchat/webui-kit';
 import { singleDialog } from 'ac-client-ui-conversation/client/api';
 import { traceSwitch } from 'ac-client-ui-conversation/client/api';
-import { loadComposePrefs } from 'ac-client-ui-conversation/client/api';
 import { loadCollapsed, saveCollapsed } from './sessionTreePrefs.ts';
 import { bucketByTime, bucketLimitOf, growBucket, resetGroupReveal, toggleBucketHead, BUCKET_PAGE_SIZE, type RevealMap, type TimeBucket } from './sessionTimeBuckets.ts';
 import { formatRelativeTime } from '@agentchat/webui-kit';
@@ -198,7 +197,7 @@ const treeGroups = computed<WorkspaceGroup[]>(() => {
 });
 
 // ── 展开/收起（默认展开；记住用户折叠状态——localStorage 持久化，
-//    切换视图/刷新不丢；与 composePrefs 同款降级手法）──
+//    切换视图/刷新不丢；与 sessionDefaults 同款降级手法）──
 const collapsed = ref(loadCollapsed());
 
 function toggleGroup(key: string) {
@@ -258,29 +257,16 @@ function bucketHiddenOf(group: WorkspaceGroup, bucket: TimeBucket<SessionItem>):
 
 function timeOf(ts: number): string { return formatRelativeTime(ts); }
 
-// ── 新建会话：顶部按钮 = 未分组空会话；工作区节点 + = 挂该工作区 ──
+// ── 新建会话：顶部按钮 / 工作区节点 +（身份初值 = 默认会话设置）──
 // 延迟落盘（cr-894）：新建 = 进入草稿位（零 RPC 零落盘），首条消息发送
-// 时才落会话。未发送草稿全局唯一——已有草稿时点新增 = 跳回继续写。工作
-// 区上下文：显式参数 > 激活工作区；Agent/模型偏好由 ChatInput 挂载时
-// 回放（草稿身份跟随，发送时落盘）。
+// 时才落会话。未发送草稿全局唯一——已有草稿时点新增 = 跳回继续写。
+// Agent/模型/工作区的取值与失效回落住 board.startDraft（cr-1689：不再
+// 继承上次会话的选择）；本处只交代入口上下文——工作区 + 号显式挂该
+// 工作区，顶部新增在没有默认工作区时跟随当前所在会话的工作区。
 function createSession(workspaceId?: string) {
-  const wsCtx = workspaceId ?? activeWorkspaceIdOfSelected();
-  // 组合偏好透传（与旧 create 链同语义，cr-850）：Agent/模型随草稿身份
-  // 继承（显示 + 发送时落盘）；模式（toolMode）不经此——挂载 watch 按
-  // 会话键回放偏好并写 conv-settings（草稿哨兵即会话键，链路天然覆盖）
-  const prefs = loadComposePrefs();
-  singlesBoard?.startDraft({
-    ...(wsCtx ? { workspaceId: wsCtx } : {}),
-    ...(prefs?.agentId ? { agentId: prefs.agentId } : {}),
-    ...(prefs?.model ? { model: prefs.model } : {}),
-  });
-}
-
-/** 选中会话所在工作区 id（未选中/未挂 = ''——新建落在未分组） */
-function activeWorkspaceIdOfSelected(): string {
-  const sid = activeSingleId.value;
-  if (!sid) return '';
-  return singlesBoard?.allSingles.value.find(s => s.id === sid)?.workspaceId || '';
+  singlesBoard?.startDraft(workspaceId
+    ? { workspaceId }
+    : { inheritWorkspaceOfSelected: true });
 }
 
 /** 进入独立会话：清 Agent/群组选中（互斥），列表只切上下文，历史由 ConversationView 加载。

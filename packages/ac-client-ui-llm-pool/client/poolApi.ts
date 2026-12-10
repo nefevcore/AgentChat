@@ -150,6 +150,79 @@ export async function fetchPoolModels(
   return { models: r.models ?? [] };
 }
 
+/** 模型菜单分组（连接 × 发现清单——ChatInput 模型菜单与设置「默认会话设置」
+ *  节共用的选项形态；icon = provider 品牌 logo，cr-203） */
+export interface PoolModelGroup {
+  name: string;
+  icon?: string;
+  iconColor?: string;
+  models: Array<{ model: string; isDefault: boolean; vision: boolean }>;
+}
+
+/** 池连接 → 模型菜单分组：只列有可见发现清单的连接（$ 前缀内部键与 hidden
+ *  模型不进选项——未配置/调不通的连接选了也没意义，P5 口径）。 */
+export function poolModelGroups(pools: unknown): PoolModelGroup[] {
+  if (pools === null || typeof pools !== 'object') return [];
+  const out: PoolModelGroup[] = [];
+  for (const [name, raw] of Object.entries(pools as Record<string, unknown>)) {
+    if (name.startsWith('$')) continue;
+    const entry = (raw ?? {}) as { models?: unknown; defaultModel?: unknown; base_url?: unknown };
+    const models = poolModelEntries(entry.models).filter((m) => m.hidden !== true);
+    if (models.length === 0) continue;
+    const defaultModel = typeof entry.defaultModel === 'string' ? entry.defaultModel : '';
+    const icon = providerIconOf(entry.base_url);
+    out.push({
+      name,
+      ...(icon ? { icon, iconColor: providerIconColor(icon) ?? '' } : {}),
+      models: models.map((m) => ({ model: m.model, isDefault: m.model === defaultModel, vision: m.vision === true })),
+    });
+  }
+  return out;
+}
+
+/** 发现清单缺失的连接补拉（llm/models——不带 refresh：命中缓存即回，未缓存
+ *  才真拉取并回写 config）。attempted = 调用方持有的「已尝试连接」集（每连接
+ *  每页一次；可达性判定「在池无缓存：探测结算即不可达」同读此集）；逐连接
+ *  回调 onDiscovered（渐进上屏，不等最慢的连接）。失败静默：该连接保持无
+ *  清单，不出现在选项里。 */
+export function discoverPoolModels(
+  pools: unknown,
+  attempted: Set<string>,
+  call: (name: string) => Promise<{ models?: string[] }>,
+  onDiscovered: (name: string, models: string[]) => void,
+): void {
+  if (pools === null || typeof pools !== 'object') return;
+  for (const [name, entry] of Object.entries(pools as Record<string, { models?: unknown } | null>)) {
+    if (name.startsWith('$') || attempted.has(name)) continue;
+    const cached = entry?.models;
+    if (Array.isArray(cached) && cached.length > 0) continue;
+    attempted.add(name);
+    void call(name)
+      .then((r) => {
+        if (Array.isArray(r.models) && r.models.length > 0) onDiscovered(name, r.models);
+      })
+      .catch(() => undefined);
+  }
+}
+
+/** 模型引用可达性（保守：拿不准 = 可达——失效回落只作用于确证失效的引用）：
+ *  `name@model` 的连接不在池、或连接有发现清单而清单不含该模型 = 不可达；
+ *  裸名 = 全部连接都有发现清单而无一含它才不可达。池为空（未装载/未配置）
+ *  与连接在池但无清单（未探测）都不作失效证据。 */
+export function poolModelReachable(pools: unknown, ref: string): boolean {
+  const entries = Object.entries((pools ?? {}) as Record<string, unknown>).filter(([k]) => !k.startsWith('$'));
+  if (entries.length === 0) return true;
+  const lists = entries.map(([, e]) => poolModelEntries((e as { models?: unknown } | null)?.models).map((m) => m.model));
+  const at = ref.indexOf('@');
+  if (at > 0) {
+    const idx = entries.findIndex(([k]) => k === ref.slice(0, at));
+    if (idx === -1) return false; // 连接不在池
+    const list = lists[idx]!;
+    return list.length === 0 || list.includes(ref.slice(at + 1));
+  }
+  return !(lists.every((l) => l.length > 0) && !lists.some((l) => l.includes(ref)));
+}
+
 /** provider 品牌图标（cr-203 模型菜单）：按 base_url 域名匹配 simple-icons
  *  logo（si- 名住 webui-kit icons.ts）；未命中 undefined——消费方回退 cpu。
  *  映射面与 LLM_PROVIDER_TEMPLATES 同源维护（settings/api.ts）。 */

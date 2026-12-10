@@ -81,4 +81,28 @@ describe('cr-1093 发送时写（ChatInput 写时机接线）', () => {
     expect(modelBody).toContain("updateSession(props.single.id, { model: value || null })");
     expect(modelBody).not.toContain('conv-settings/set');
   });
+
+  it('默认会话设置只读不写（cr-1689）：会话内的选择不写回默认——初值只取默认会话设置', () => {
+    expect(src).toContain("import { loadSessionDefaults } from './sessionDefaults.ts';");
+    expect(src).not.toContain('saveSessionDefaults(');
+    expect(src).not.toContain('ComposePrefs');
+    expect(src).not.toMatch(/偏好/); // 「组合偏好 / 上次选择」语义整体退场
+    // 思考强度是消息级参数、不随会话落盘：进入会话（single / direct）与草稿就地重建都回默认初值
+    expect(src).toContain('const reasoningEffort = ref<ComposeEffort>(effortDefault());');
+    expect(src.match(/reasoningEffort\.value = effortDefault\(\);/g)).toHaveLength(3);
+    expect(src).toContain('watch(() => (onDraft.value ? props.single?.draftEpoch : undefined), (epoch, prev) => {');
+    // 词汇单源：三组选项文案来自 composeOptions（与设置「默认会话设置」节共用）
+    expect(src).toContain("TOOL_MODE_OPTIONS as TOOL_MODE_BASE, type ComposeEffort, type ComposeBrowserTier, type ComposeToolMode } from './composeOptions.ts';");
+    expect(src).not.toMatch(/const (EFFORT_OPTIONS|BROWSER_TIER_OPTIONS)/);
+    // 模型选项与可达性经池域助手（与设置节同源）
+    expect(src).toContain('const modelGroups = computed(() => poolModelGroups(llmPools.value));');
+    expect(src).toContain('    discoveryAttempted,\n    (name) => rpc.call<{ models?: string[] }>(\'llm/models\', { name }),');
+  });
+
+  it('草稿位模型失效回落（cr-1689）：挂载预载池后判一次可达性，确证失效才清覆盖并提示', () => {
+    expect(src).toContain('    dropUnreachableDraftModel();\n  });');
+    expect(src).toContain('if (!onDraft.value || !selModel.value || !poolsLoaded.value) return;');
+    expect(src).toContain('if (poolModelReachable(llmPools.value, selModel.value)) return;');
+    expect(src).toContain("void board.updateSession(id, { model: null }).then(() => {");
+  });
 });

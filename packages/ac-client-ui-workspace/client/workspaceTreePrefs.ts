@@ -1,6 +1,6 @@
 // ============================================================
 // client/workspaceTreePrefs.ts —— 工作区树展开态持久化
-//（刷新保持——与 composePrefs/lastContext 同款裁决归位 workspace 行）
+//（刷新保持——与 sessionDefaults/lastContext 同款裁决归位 workspace 行）
 //
 // 记录什么：各树基准（key = 'c:<conversationId>' / 'a:<agentId>'
 // / '' 全局——workspaceTreeStore.contextKey 同源）的展开目录路径

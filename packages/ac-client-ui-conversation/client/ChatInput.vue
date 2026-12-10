@@ -7,7 +7,7 @@ import { useFeedStore, offlineRpc } from './feedStore.ts';
 import { fetchPools } from 'ac-client-ui-agents/client/api';
 // 池模型归一化经 ui-llm-pool（2026-09-11 语义归位：池域词汇——模型菜单
 // 消费；base→domain 契约词汇边，白名单显式裁决）
-import { poolModelEntries, providerIconOf, providerIconColor } from 'ac-client-ui-llm-pool/client/api';
+import { discoverPoolModels, poolModelEntries, poolModelGroups, poolModelReachable } from 'ac-client-ui-llm-pool/client/api';
 import { VIEWER_ID } from './viewer.ts';
 import type { FileAttachment } from './types.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
@@ -17,7 +17,7 @@ import type { SingleSession } from 'ac-client-ui-singles/client';
 // fail-loud；对拍防线住 singles 侧 draft-single.test.ts（静态读源对拍内联副本）。
 const PENDING_SINGLE_ID = '__pending__';
 import { singleDialog } from './feed.ts';
-import { Avatar, BusyRing, Chip, Icon, Tooltip, toastError, hostZIndex } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Chip, Icon, Tooltip, toastError, toastWarn, hostZIndex } from '@agentchat/webui-kit';
 import { uploadFile, browseDirs, type BrowseDirsResult } from './fileApi.ts';
 import { chatPresence } from './chatOps.ts';
 import { parkDraft, takeDraft } from './draftParking.ts';
@@ -26,7 +26,8 @@ import { isImageRef, filePreviewUrl, contentHash12, maybeCompressImage } from '.
 import { fetchSkills, type SkillsResult } from 'ac-client-ui-skill/client/api';
 import { detectMention, replaceMentionToken, mentionMatches, formatFileMention, buildSessionMentionCandidates, type MentionTrigger } from './mention.ts';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
-import { loadComposePrefs, saveComposePrefs, type ComposeEffort } from './composePrefs.ts';
+import { loadSessionDefaults } from './sessionDefaults.ts';
+import { BROWSER_TIER_OPTIONS, EFFORT_OPTIONS, TOOL_MODE_OPTIONS as TOOL_MODE_BASE, type ComposeEffort, type ComposeBrowserTier, type ComposeToolMode } from './composeOptions.ts';
 
 import InputMention, { type MentionItem, type MentionGroup } from './InputMention.vue';
 import PromptEditor from './PromptEditor.vue';
@@ -75,10 +76,8 @@ const inputText = ref('');
  *  composer 测高）经 defineExpose 显式取，不走 $el） */
 const cardEl = ref<HTMLElement | null>(null);
 defineExpose({ cardEl });
-/** 上次组合偏好（agentId/model 在新建会话处消费；effort 在此回放） */
-const lastPrefs = loadComposePrefs();
-/** 思考强度：回放上次选择（缺省 high；''=关闭思考；P4：取代独立"深度思考" toggle） */
-const reasoningEffort = ref<'' | 'low' | 'high' | 'max'>((lastPrefs?.effort ?? 'high') as ComposeEffort);
+/** 思考强度：初值取默认会话设置（effortDefault；''=关闭思考；P4：取代独立"深度思考" toggle） */
+const reasoningEffort = ref<ComposeEffort>(effortDefault());
 //（cr-1082：快捷提权选档随 access 轴退役——持久授权正路 = 会话键
 // approval=allow（「实验性 → 工具审批」档）或 Agent settings onAsk）
 /** 工具调用模式（2026-09-17 tc-* 标签轴统一重构：与提权档位同构——
@@ -185,24 +184,19 @@ async function loadPools() {
  */
 const discoveryAttempted = new Set<string>();
 function ensureDiscovered(): void {
-  for (const [name, entry] of Object.entries(llmPools.value)) {
-    if (name.startsWith('$') || discoveryAttempted.has(name)) continue;
-    const cached = (entry as { models?: unknown }).models;
-    if (Array.isArray(cached) && cached.length > 0) continue;
-    discoveryAttempted.add(name);
-    if (!rpc) return;
-    void rpc
-      .call<{ models?: string[] }>('llm/models', { name })
-      .then((r) => {
-        if (!Array.isArray(r.models) || r.models.length === 0) return;
-        // 本地联动（服务端已回写 config 缓存——下次 fetchPools 自然带出）
-        llmPools.value = {
-          ...llmPools.value,
-          [name]: { ...((llmPools.value[name] ?? {}) as Record<string, unknown>), models: r.models },
-        };
-      })
-      .catch(() => undefined); // 未配置/网络不通：静默——不可选项
-  }
+  if (!rpc) return;
+  discoverPoolModels(
+    llmPools.value,
+    discoveryAttempted,
+    (name) => rpc.call<{ models?: string[] }>('llm/models', { name }),
+    // 本地联动（服务端已回写 config 缓存——下次 fetchPools 自然带出）
+    (name, models) => {
+      llmPools.value = {
+        ...llmPools.value,
+        [name]: { ...((llmPools.value[name] ?? {}) as Record<string, unknown>), models },
+      };
+    },
+  );
 }
 
 /** 会话元数据 → 本地选择态（PATCH 刷新后校准）。会话内切换工作区/
@@ -244,6 +238,7 @@ watch(() => [props.single?.id, props.single?.agentId], ([id, agent], old) => {
     const to = currentDraftKey();
     parkAndRestoreDraft(lastDraftKey.value, to);
     lastDraftKey.value = to;
+    reasoningEffort.value = effortDefault(); // 换会话回默认会话设置（cr-1689：不继承上一个会话的档位）
   } else if (agent !== prevAgent) {
     // 会话内换 Agent：草稿保留，附件弃（上传路径按旧 Agent 目录解析）
     attachedFiles.value = [];
@@ -260,6 +255,7 @@ watch(() => feed.activeDialogId, (dialog) => {
   const to = dialog ?? null;
   parkAndRestoreDraft(lastDraftKey.value, to);
   lastDraftKey.value = to;
+  reasoningEffort.value = effortDefault(); // 换会话回默认会话设置（同 single 分支）
 }, { immediate: true });
 
 // 输入实时暂存（cr-847 草稿留存）：打字即存——刷新/崩溃任意时刻草稿都在
@@ -401,7 +397,7 @@ function toggleExperimentalMenu() {
 }
 
 /** 选择 Agent：即时 PATCH（''=清空待选；空会话发送前必须选；已有消息锁定禁选）。
- *  选择写回组合偏好（新开会话回放）。 */
+ *  只改本会话——不写回默认会话设置（cr-1689：新会话不继承上次会话的选择）。 */
 function selectAgent(id: string) {
   agentMenuOpen.value = false; // 身份类选择即关整组
   agentPanel.value = 'root';
@@ -409,7 +405,6 @@ function selectAgent(id: string) {
   const prev = selAgent.value;
   if (id === prev) return;
   selAgent.value = id;
-  saveComposePrefs({ agentId: id });
   if (!props.single) return;
   void singlesBoard?.updateSession(props.single.id, { agentId: id }).catch((err: any) => {
     toastError('预设切换未保存：' + (err?.message ?? err));
@@ -417,33 +412,10 @@ function selectAgent(id: string) {
   });
 }
 
-/** 分组模型选项——【只列真实存在的模型】：池条目的发现缓存
- *  （/models 拉取过并回写 config 的清单）。静态缺省清单（种子注册面
- *  meta.models）刻意不进选项——未配置/调不通的连接选了也没意义。
- *  值 = name@model 单值引用（router 边界拆分，跨 provider 快速切换）。
- *  【能力元数据】models 宽容双形态（裸名 | {model,vision?,hidden?}）
- *  归一 + hidden 过滤（隐藏 = 纯 UI 呈现语义——已选该模型的会话不受
- *  影响，只是不再出现在下拉里）；元数据随行供选项徽章（defaultModel
- *  → 默认徽；vision → 视觉徽）。 */
-const modelGroups = computed(() => {
-  return Object.entries(llmPools.value)
-    .filter(([name, entry]) => !name.startsWith('$') && poolModelEntries((entry as { models?: unknown }).models).length > 0)
-    .map(([name, entry]) => {
-      const models = poolModelEntries((entry as { models?: unknown }).models);
-      const defaultModel = typeof (entry as { defaultModel?: unknown }).defaultModel === 'string'
-        ? (entry as { defaultModel?: string }).defaultModel
-        : '';
-      // 元数据随行（徽章语义）：default = 该池 defaultModel；vision = 能力探测确认收图；
-      // icon = provider 品牌 logo（base_url 域名匹配，cr-203；未命中回退 cpu）
-      const icon = providerIconOf((entry as { base_url?: unknown }).base_url);
-      return {
-        name,
-        ...(icon ? { icon, iconColor: providerIconColor(icon) ?? '' } : {}),
-        models: models.filter((m) => m.hidden !== true).map((m) => ({ model: m.model, isDefault: m.model === defaultModel, vision: m.vision === true })),
-      };
-    })
-    .filter((g) => g.models.length > 0);
-});
+/** 分组模型选项（poolModelGroups——与设置「默认会话设置」节同源）：只列真实
+ *  存在的模型（池条目的发现缓存），值 = name@model 单值引用；徽章元数据
+ *  （默认 / 视觉）与 provider 品牌图标随行。 */
+const modelGroups = computed(() => poolModelGroups(llmPools.value));
 
 /** 选择模型（'' = 清除覆盖）。两域分流（contract.ts 既有裁决，cr-1093 复核）：
  *  · singles → session.json 域（updateSession）**即时写**：单条消息的信封模型
@@ -451,13 +423,12 @@ const modelGroups = computed(() => {
  *    元数据双源（模型分流例外）。
  *  · 1v1 直答 → conv-settings 域，**只改表单**：发送边界一次 patch 落盘
  *    （deliver 侧 storedModelOf 读盘合并——写必须赶在消息出门前，发送链 await）。
- *  选择一律写回组合偏好（新开会话表单初值来源）。 */
+ *  只改本会话——不写回默认会话设置（cr-1689）。 */
 function selectModel(value: string) {
   modelPanel.value = 'root'; // 参数类选择回一级（可连续调整）
   const prev = selModel.value;
   if (value === prev) return;
   selModel.value = value;
-  saveComposePrefs({ model: value });
   if (props.single) {
     void singlesBoard?.updateSession(props.single.id, { model: value || null }).catch((err: any) => {
       toastError('模型切换未保存：' + (err?.message ?? err));
@@ -494,7 +465,7 @@ const toolModeConvKey = computed(() => {
 
 /** 草稿位判定（cr-1084/cr-1093）：新会话未发送——真实 sid 尚未签发。
  *  草稿位无服务端读面（哨兵键上可能有存量脏值，不得回显）：表单初值 =
- *  组合偏好、基线全空；发送边界连同表单脏值一次 patch 写到签发后的真实 sid
+ *  默认会话设置、基线全空；发送边界连同表单脏值一次 patch 写到签发后的真实 sid
  *  （不再有草稿暂存面与物化搬运）。 */
 const onDraft = computed(() => props.single?.id === PENDING_SINGLE_ID && singlesBoard?.isPending() === true);
 
@@ -573,21 +544,22 @@ const agentToolMode = computed<'tc-base' | 'tc-programmatic' | 'tc-none'>(() => 
  *  选：形态是选择非授权门槛；行未装时覆盖由 router 惰性 warn 兜底）。 */
 const programmaticAvailable = computed(() => agentToolMode.value !== 'tc-none');
 
+/** 工具调用模式初值（默认会话设置；Agent 无可选档时程序化不预置——跟随态兜底） */
+function defaultToolMode(): ComposeToolMode {
+  const pref = loadSessionDefaults().toolMode ?? '';
+  return pref === 'tc-programmatic' && !programmaticAvailable.value ? '' : pref;
+}
+
 /** 挂载/会话切换：回读会话工具调用模式覆盖（conv-settings toolMode）填表单，
- *  并把已存值记为基线。会话无显式键（含草稿位）= **表单初值取组合偏好**
- *  （cr-1093：偏好只做初值，不落写——发送边界才写该会话）。Agent 不支持
+ *  并把已存值记为基线。会话无显式键（含草稿位）= **表单初值取默认会话设置**
+ *  （cr-1093：初值不落写——发送边界才写该会话）。Agent 不支持
  *  目标档（如程序化无行）时不预置：跟随态兜底（防「假象继承」）。 */
 watch(toolModeConvKey, async (conversationId) => {
   convBaseline.toolMode = '';
   if (!conversationId || !rpc) { toolMode.value = ''; return; }
-  const prefOf = (): '' | 'tc-base' | 'tc-programmatic' | 'tc-none' => {
-    const pref = loadComposePrefs()?.toolMode ?? '';
-    // Agent 无可选档：程序化对其惰性——不预置（跟随态兜底）
-    return pref === 'tc-programmatic' && !programmaticAvailable.value ? '' : pref;
-  };
-  // 草稿位（cr-1084）：无服务端读面（哨兵键存量脏值不回显）——表单 = 偏好
+  // 草稿位（cr-1084）：无服务端读面（哨兵键存量脏值不回显）——表单 = 默认会话设置
   if (onDraft.value) {
-    const pref = prefOf();
+    const pref = defaultToolMode();
     toolMode.value = pref;
     store.setConvToolMode(pref);
     return;
@@ -602,8 +574,8 @@ watch(toolModeConvKey, async (conversationId) => {
       store.setConvToolMode(stored); // 会话切换回读也同步快照（预览面 watch）
       return;
     }
-    // 无显式键：表单初值 = 偏好（基线留空 → 发送边界写这条偏好）
-    const pref = prefOf();
+    // 无显式键：表单初值 = 默认会话设置（基线留空 → 发送边界写这条初值）
+    const pref = defaultToolMode();
     toolMode.value = pref;
     store.setConvToolMode(pref);
   } catch {
@@ -611,17 +583,8 @@ watch(toolModeConvKey, async (conversationId) => {
   }
 }, { immediate: true });
 
-/** 思考强度档位（''=关闭思考） */
-const EFFORT_OPTIONS: Array<{ value: '' | 'low' | 'high' | 'max'; label: string }> = [
-  { value: '', label: '思考·关' },
-  { value: 'low', label: 'Low' },
-  { value: 'high', label: 'High' },
-  { value: 'max', label: 'Max' },
-];
-
-function selectEffort(v: '' | 'low' | 'high' | 'max') {
+function selectEffort(v: ComposeEffort) {
   reasoningEffort.value = v;
-  saveComposePrefs({ effort: v });
   modelPanel.value = 'root'; // 参数类选择回一级（可连续调整）
 }
 
@@ -636,12 +599,11 @@ function selectEffort(v: '' | 'low' | 'high' | 'max') {
 /** 选择工具调用模式：**只改表单**（cr-1093 消息边界生效——发送时一次 patch
  *  落盘，进行中的 run 不受干扰；'' = 删键回跟随态）。快照 bump 在写入成功后
  *  由发送链做（预览/估算面重取）——表单值即未生效态，不提前改快照。 */
-function selectToolMode(v: '' | 'tc-base' | 'tc-programmatic' | 'tc-none') {
+function selectToolMode(v: ComposeToolMode) {
   // 菜单保持开——扁平选项列表可连续调整
   if (toolMode.value === v) return;
   if (v === 'tc-programmatic' && !programmaticAvailable.value) return; // 无标签禁选（惰性对齐）
   toolMode.value = v;
-  saveComposePrefs({ toolMode: v }); // 新会话表单初值来源
 }
 
 // ── 浏览器能力档（2026-09-26「实验性 → 浏览器」——会话键复用 toolModeConvKey：
@@ -649,10 +611,9 @@ function selectToolMode(v: '' | 'tc-base' | 'tc-programmatic' | 'tc-none') {
 
 /** 选择浏览器档位：**只改表单**（cr-1093 消息边界生效；'' = 删键回跟随态
  *  ——Agent tags browser-tier 抉择组）。快照 bump 由发送链在写入成功后做。 */
-function selectBrowserTier(v: '' | 'observe' | 'manipulate' | 'inject' | 'disabled') {
+function selectBrowserTier(v: ComposeBrowserTier) {
   if (browserTier.value === v) return;
   browserTier.value = v;
-  saveComposePrefs({ browserTier: v }); // 新会话表单初值来源
 }
 
 /** Agent 的 browser 档（跟随态实际生效档显示——cr-953 结构化 levels.browser；
@@ -668,13 +629,6 @@ const agentBrowserTier = computed<'' | 'observe' | 'manipulate' | 'inject'>(() =
 const agentBrowserTierLabel = computed(() =>
   agentBrowserTier.value ? ({ observe: 'observe', manipulate: 'manipulate', inject: 'inject' } as const)[agentBrowserTier.value] : '不可用（未授权）');
 
-const BROWSER_TIER_OPTIONS: Array<{ value: '' | 'observe' | 'manipulate' | 'inject' | 'disabled'; label: string; icon: string; detail: string; title: string }> = [
-  { value: '', label: '默认浏览器档', icon: 'globe', detail: '', title: '按 Agent tags 决定的档位执行（observe ⊂ manipulate ⊂ inject）——持久授权请到 Agent 配置的 browser-tier 抉择组' },
-  { value: 'observe', label: '只读浏览', icon: 'eye', detail: 'open/read/logs', title: '本会话临时授权 observe 层：打开页面、读正文/元素索引、查日志、截图——不点击不输入（只升不降，高于 Agent 自有档时生效）' },
-  { value: 'manipulate', label: '交互操作', icon: 'mouse-pointer-click', detail: '可点击/输入', title: '本会话临时授权 manipulate 层：observe 全部 + 点击/输入/按键/滚动（只升不降）' },
-  { value: 'inject', label: 'JS 注入', icon: 'zap', detail: '含 eval', title: '本会话临时授权 inject 层：manipulate 全部 + eval 执行任意 JS——最高档，慎用' },
-  { value: 'disabled', label: '禁用浏览器', icon: 'ban', detail: '本会话不可用', title: '本会话整体禁用 browser 工具（Agent 有标签也拦）——防误用/省 token' },
-];
 const browserTierBtn = computed(() => {
   const opt = BROWSER_TIER_OPTIONS.find(o => o.value === browserTier.value);
   return { icon: opt?.icon ?? 'flask-conical', label: opt?.label ?? '默认浏览器档' };
@@ -737,16 +691,16 @@ async function selectExtKey(key: string, value: string) {
 }
 
 /** 挂载/会话切换：回读会话实验键（browserTier 内置 + 注册扩展键）+ 拉目录填
- *  表单，并把已存值记为基线。无显式键（含草稿位）= 表单初值取组合偏好
- *  （cr-1093：偏好只做初值不落写；'' 偏好 = 跟随态）。 */
+ *  表单，并把已存值记为基线。无显式键（含草稿位）= 表单初值取默认会话设置
+ *  （cr-1093：初值不落写；'' = 跟随态）。 */
 watch(toolModeConvKey, async (conversationId) => {
   await loadExperimentalKeys(); // 先汇合目录——扩展键值回填依赖 experimentalKeys 就位
   convBaseline.browserTier = '';
   for (const k of experimentalKeys.value) if (k.key !== 'browserTier') convBaseline[k.key] = '';
   if (!conversationId || !rpc) { browserTier.value = ''; return; }
   const applyPrefs = (): void => {
-    // 无显式键：表单初值 = 偏好（基线留空 → 发送边界写这条偏好）
-    const pref = loadComposePrefs()?.browserTier ?? '';
+    // 无显式键：表单初值 = 默认会话设置（基线留空 → 发送边界写这条初值）
+    const pref = loadSessionDefaults().browserTier ?? '';
     browserTier.value = pref;
     store.setConvBrowserTier(pref);
   };
@@ -784,21 +738,33 @@ watch(toolModeConvKey, async (conversationId) => {
   }
 }, { immediate: true });
 
-/** 工具调用模式档位词表（跟随项 detail 按 Agent tags 档分流显示；程序化
- *  覆盖项在 Agent 无 tc-programmatic 标签时禁选） */
-const TOOL_MODE_OPTIONS = computed<Array<{ value: '' | 'tc-base' | 'tc-programmatic' | 'tc-none'; label: string; icon: string; detail: string; title: string; disabled?: boolean }>>(() => [
-  {
-    value: '',
-    label: '默认工具调用',
-    icon: 'settings-2',
-    detail: agentToolModeLabel.value,
-    title: `按 Agent tags 决定的模式执行（当前：${agentToolModeLabel.value}）——程序化持久生效请给 Agent 配 tc-programmatic 标签`,
-  },
-  { value: 'tc-base', label: '标准工具调用', icon: 'mouse-pointer-click', detail: '逐个调用', title: '本会话覆盖为标准档：模型逐个调用工具（每个工具独立 schema，直接直调）——压制 Agent 的 tc-programmatic/tc-none 标签档' },
+/** 思考强度初值（默认会话设置；未设置 = high）：消息级参数不随会话落盘——
+ *  每次进入会话 / 草稿重建都从这里取，不继承上一个会话里改过的档位。 */
+function effortDefault(): ComposeEffort {
+  return loadSessionDefaults().effort ?? 'high';
+}
+
+/** 草稿身份就地重建（cr-1689：board.startDraft 对空壳草稿按默认会话设置重建）：
+ *  哨兵 id 不变、本件不重挂——组合表单须同步回到默认会话设置初值，否则
+ *  「新增」之后工具栏还留着上一份草稿里改过的档位与身份回显。 */
+watch(() => (onDraft.value ? props.single?.draftEpoch : undefined), (epoch, prev) => {
+  if (epoch === undefined || epoch === prev) return;
+  reasoningEffort.value = effortDefault();
+  syncDraft();
+  toolMode.value = defaultToolMode();
+  store.setConvToolMode(toolMode.value);
+  browserTier.value = loadSessionDefaults().browserTier ?? '';
+  store.setConvBrowserTier(browserTier.value);
+});
+
+/** 工具调用模式档位（静态词表 composeOptions.ts；跟随项 detail 按 Agent tags *  档分流显示，程序化覆盖项在 Agent 无 tc-programmatic 标签时禁选） */
+const TOOL_MODE_OPTIONS = computed<Array<{ value: ComposeToolMode; label: string; icon: string; detail: string; title: string; disabled?: boolean }>>(() => [
+  { ...TOOL_MODE_BASE[0], detail: agentToolModeLabel.value, title: `按 Agent tags 决定的模式执行（当前：${agentToolModeLabel.value}）——程序化持久生效请给 Agent 配 tc-programmatic 标签` },
+  TOOL_MODE_BASE[1],
   programmaticAvailable.value
-    ? { value: 'tc-programmatic', label: '程序化工具调用', icon: 'braces', detail: '代码编排，省 token', title: '本会话覆盖为程序化档：工具面收窄为 run_code 单入口——模型写一段 TypeScript 程序经 tools.* API 编排成批工具调用，只有最终返回值回上下文（大幅降低 token 消耗）。run 间隙生效' }
-    : { value: 'tc-programmatic', label: '程序化工具调用', icon: 'braces', detail: '需 infra 标签', title: '当前 Agent（含预设）未授予 infra 能力标签（run_code 不可见）——程序化对其惰性（勾选不生效，后端 warn 并回落）。请到 Agent 设置添加该标签，或换用已授权的 Agent', disabled: true },
-  { value: 'tc-none', label: '无工具调用', icon: 'message-circle', detail: '纯聊天', title: '本会话覆盖为无工具档：移除 LLM 工具面（纯聊天——模型只输出文本，不调用任何工具）' },
+    ? TOOL_MODE_BASE[2]
+    : { ...TOOL_MODE_BASE[2], detail: '需 infra 标签', title: '当前 Agent（含预设）未授予 infra 能力标签（run_code 不可见）——程序化对其惰性（勾选不生效，后端 warn 并回落）。请到 Agent 设置添加该标签，或换用已授权的 Agent', disabled: true },
+  TOOL_MODE_BASE[3],
 ]);
 
 /** Agent tags 档显示词（跟随态的实际生效档） */
@@ -956,13 +922,31 @@ function onMenuViewportChange() {
   });
 }
 
+/** 草稿位模型覆盖失效回落（cr-1689）：默认会话设置的模型、或留存草稿的模型，
+ *  其连接已删 / 模型已下架 → 清掉草稿身份的覆盖，回落 Agent 原配置模型——
+ *  否则每个新会话都带着一个发送必败的覆盖。拿不准（池未装载 / 连接未探测）
+ *  不动；只在草稿位上做（已物化会话的覆盖是用户对该会话的显式设置）。 */
+function dropUnreachableDraftModel(): void {
+  if (!onDraft.value || !selModel.value || !poolsLoaded.value) return;
+  if (poolModelReachable(llmPools.value, selModel.value)) return;
+  const board = singlesBoard;
+  const id = props.single?.id;
+  if (!board || !id) return;
+  void board.updateSession(id, { model: null }).then(() => {
+    toastWarn('模型覆盖已不可用（连接已删除或模型已下架），本会话回落为默认模型');
+  }).catch(() => undefined);
+}
+
 onMounted(() => {
   document.addEventListener('click', onDocClick);
   window.addEventListener('scroll', onMenuViewportChange, true);
   window.addEventListener('resize', onMenuViewportChange);
   // 预载池数据 + 探测无缓存连接：未配置警示态挂载即可见且自动结算
   // （删除连接后无需打开菜单即翻警示；失败静默——不可选不显示）
-  void loadPools().then(() => ensureDiscovered());
+  void loadPools().then(() => {
+    ensureDiscovered();
+    dropUnreachableDraftModel();
+  });
 });
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick);

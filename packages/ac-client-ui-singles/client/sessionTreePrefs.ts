@@ -13,7 +13,7 @@
 //
 // 失效防御：工作区删除后旧 key 不再命中列表——集合里的幽灵 key
 // 无害（只是渲染层不再出现）；写侧全量替换，幽灵随下次交互自然
-// 淘汰。与 composePrefs/workspaceTreePrefs 同款手法（storage 面
+// 淘汰。与 sessionDefaults/workspaceTreePrefs 同款手法（storage 面
 // import 时捕获；不引 DOM lib——本包进根 tsc 程序）。
 // ============================================================
 

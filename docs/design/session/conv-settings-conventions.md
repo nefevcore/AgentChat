@@ -1,7 +1,7 @@
 # 会话键契约（conv-settings-conventions）
 
 > 性质：规约——会话设置键（conv-settings）从注册到消费的全生命周期统一契约；新键作者的单一入口档。
-> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）。
+> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）。
 > 读者：要新增或修改会话键的人（内置键 owning 侧 / 生态扩展键作者 / 消费方行作者）；落笔任何键前通读全文。
 
 ## 一、键的旅程与生效模型
@@ -27,7 +27,7 @@
 
 ```
 控件（专用控件 / 泛写口 selectExtKey——conv-settings/keys 目录驱动）
-  │  只改表单 reactive 值（+ saveComposePrefs 记偏好：新会话表单初值来源）
+  │  只改表单 reactive 值（初值取默认会话设置，cr-1689）
   ▼
 发送链 prepareSend（ChatInput send / sendNow 共用）
   ├─ 草稿位（哨兵 __pending__）：dispatchDraft 签发真实 sid（幂等锚）
@@ -63,7 +63,7 @@
 
 **双树裂痕（现行已知）**：宿主/壳分树下，壳内行经垫片注册的键在宿主侧键目录缺席（`conv-settings/keys` 只回宿主注册表；回读键域过滤已随 cr-1091 退役，写面不再被静默清）。harnessTier 曾是此类键（cr-1066 记录）——已随 cr-1094 **整键退役**，当前无活案例。因此**内置语义键一律进 `BUILTIN_KEYS`**；生态键跨树可见性问题若再现，先查 `docs/design/session/permission-gate-handoff.md` 遗留项④。
 
-**键目录树（目标态）**：输入框工具栏最多两级——分组 → 会话属性 → 可选值。workspace / agent 是草稿身份字段（PendingMeta，随 singles/create 走，不进 conv-settings 文件）；model 值域动态（池菜单），需 def 增 dynamic 标记；reasoning_effort 现为消息级参数（组合偏好，不落盘），进树即会话键化 = 产品裁决，均未实施。
+**键目录树（目标态）**：输入框工具栏最多两级——分组 → 会话属性 → 可选值。workspace / agent 是草稿身份字段（PendingMeta，随 singles/create 走，不进 conv-settings 文件）；model 值域动态（池菜单），需 def 增 dynamic 标记；reasoning_effort 现为消息级参数（初值取默认会话设置，不落盘），进树即会话键化 = 产品裁决，均未实施。
 
 ## 三、写路径：从控件到落盘
 
@@ -74,7 +74,7 @@
 
 ### 唯一写点（cr-1093）
 
-`flushConvSettings`（ChatInput）是前端唯一写边界——`conv-settings/set` RPC 直写面全局仅此一处（回归锁：`packages/ac-client-ui-conversation/tests/draft-conv-settings.test.ts` 断言直写面恰好 1 处、蒸发物不回流）。控件不再各自发起 RPC：选择只改表单 + 记组合偏好；发送边界按「表单 vs 基线」diff 出脏值一次 patch（§一）。服务端哨兵闸降级为纯保险丝（防旧前端，代码保留）。
+`flushConvSettings`（ChatInput）是前端唯一写边界——`conv-settings/set` RPC 直写面全局仅此一处（回归锁：`packages/ac-client-ui-conversation/tests/draft-conv-settings.test.ts` 断言直写面恰好 1 处、蒸发物不回流）。控件不再各自发起 RPC：选择只改表单（初值取默认会话设置，§八）；发送边界按「表单 vs 基线」diff 出脏值一次 patch（§一）。服务端哨兵闸降级为纯保险丝（防旧前端，代码保留）。
 
 例外：model 的 singles 分流（独立会话写 session.json，非本域——防双源，见 `contract.ts` 头注；该域即时写，理由见 §一例外段）。
 
@@ -143,4 +143,21 @@ cr-1087 实测的三种涌现语义（approval 半个 run 生效 / toolMode 下�
 批次①~④全部落地后，键定义契约收敛为：**一个纯 UI 元数据的 def**（group/label/order/options/enum-as-选项列表 + description），值域与消费完全是后端自己的事——键作者零校验心智。
 
 统一目录树（分组两级：workspace/agent 草稿身份字段、model dynamic 标记、reasoning_effort 会话键化裁决）并入①或独立批次，实施前定案。文档随实施逐节翻转目标态 → 现行实况。**逐批改动面/文件行号锚点/测试重锁清单/建议顺序（④→②→①→③）见交接档 [conv-settings-simplify-handoff.md](conv-settings-simplify-handoff.md)（cr-1090）。**
+## 八、默认会话设置（会话初值来源，cr-1689）
+
+新会话的初值不再取「上次会话的选择」（composePrefs 回放已退役）：设置面板的「默认会话设置」节（`ac-client-ui-conversation` 经 `settings:section` 贡献，order 12）是唯一写方，数据面 = `packages/ac-client-ui-conversation/client/sessionDefaults.ts`（localStorage 单键 `agentchat.sessionDefaults`，整份读写）。
+
+| 项 | 初值落点 | 消费方 |
+|---|---|---|
+| Agent / 预设 · 模型 · 工作区 | 独立会话草稿身份（PendingMeta，首次发送随 `singles/create` 落盘） | `singles` 行 `board.startDraft` |
+| 思考强度 | 输入栏表单初值（消息级参数，不落盘） | `ChatInput` |
+| 工具调用模式 · 浏览器档 | 输入栏表单初值——会话无显式键时的表单值，发送边界按「表单 vs 基线」写入该会话（§一） | `ChatInput` |
+
+规则：
+
+- **键缺席 = 出厂缺省**（默认预设 / Agent 原配置模型 / 思考 High / 跟随 Agent 档 / 工作区不指定）；会话内的选择只属于该会话，任何控件都不写回默认设置（回归锁：`packages/ac-client-ui-conversation/tests/draft-conv-settings.test.ts`）。
+- **工作区落点三级**（`board.startDraft`）：入口显式（工作区 + 号）> 默认设置 > 顶部新增时当前所在会话的工作区；三级皆无 = 未选择（fresh 门禁，cr-1058）。已有**有实义**（有正文 / 续发 id）的未发送草稿时点新增 = 回到该草稿，身份不回填（'' / 无覆盖本是合法选择，与「尚未选择」不可区分）；空壳草稿（空正文、无续发 id）视同无草稿，新建照常套默认设置。
+- **表单不跨会话残留**：思考强度是消息级参数（不随会话落盘），每次进入会话（single / direct）与草稿就地重建都回默认初值；空壳草稿就地重建时哨兵 id 不变、ChatInput 不重挂，`board` 以草稿视图的 `draftEpoch` 计数通知表单重置（否则「新增」后工具栏还留着上一份草稿里改过的档位）。
+- **失效用前回落**（默认值是「设好就不看」的持久数据，失效必须无感）：默认 Agent 不在名册/预设目录、默认工作区不在登记表 → 视为未设置；默认模型的连接已删 / 模型下架 → 草稿位清覆盖（`ChatInput.dropUnreachableDraftModel`，判定 = `poolModelReachable`，拿不准不动）；设置节对失效项就地提示。
+- 存量 `agentchat.composePrefs` 不迁移：升级即回到出厂缺省。
 
