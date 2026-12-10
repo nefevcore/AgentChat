@@ -1,6 +1,6 @@
 {
- "scannedHead": "7b95b7aa8dd79982c0af72892fd3f1ed8b4e783d",
- "generatedAt": "2026-12-10T03:32:19.042Z",
+ "scannedHead": "ec4019f275ac77f5c54fd45c7071fedfc65d0516",
+ "generatedAt": "2026-12-10T06:37:29.407Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6796,6 +6796,16 @@
     "sha": "710db0f341765d46ced2fed7421b1828744241ff",
     "date": "2026-11-23",
     "subject": "feat(permission-gate): cr-1261 approval 四档化 + cr-1262 堵 update_agent_profile 提权口——会话键 approval 拆 allow-sandbox/allow-full（allow-full 免卡注 full-access 越沙箱生效，仅会话层合法；Agent/全局 onAsk 维持三值 cr-1248 语义；存量 allow 读侧映射 allow-sandbox 零迁移）；update_agent_profile settings 禁写授权工件键 security/permission-gate（fail-loud，运营者手编文件不受影响）；门测试 +1 四档三态用例 + host-face +1 禁写用例 + 规约登记"
+   },
+   {
+    "sha": "ec4019f275ac77f5c54fd45c7071fedfc65d0516",
+    "date": "2026-12-10",
+    "subject": "feat(permission-gate): cr-1688 全局层 onAsk 开放第四档 allow-full——免卡注 full-access（用户裁决推翻 cr-1261「持久层无 full 档」的全局层部分）；Agent 层维持三值、委派子任务臂不继承"
+   },
+   {
+    "sha": "8b3c3934858341f556b61ee842ea701561dcabfa",
+    "date": "2026-12-10",
+    "subject": "fix(settings): cr-1686 通用设置枚举下拉回显不跟随现值——即时型控件恒绑 undefined → SettingField 回落声明缺省（写已落盘而显示不动，实测「切不动」）；全局配置声明增 enumLabels 候选文案；权限审批缺省处置对齐会话档位词面"
    }
   ],
   "1262": [
@@ -7268,6 +7278,13 @@
     "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
     "date": "2026-11-28",
     "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   }
+  ],
+  "1393": [
+   {
+    "sha": "ec4019f275ac77f5c54fd45c7071fedfc65d0516",
+    "date": "2026-12-10",
+    "subject": "feat(permission-gate): cr-1688 全局层 onAsk 开放第四档 allow-full——免卡注 full-access（用户裁决推翻 cr-1261「持久层无 full 档」的全局层部分）；Agent 层维持三值、委派子任务臂不继承"
    }
   ],
   "1396": [
@@ -10509,11 +10526,40 @@
     "subject": "chore(cr): 台账同步 cr-1684 ~ cr-1685（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1685 详情）"
    }
   ],
+  "1686": [
+   {
+    "sha": "8b3c3934858341f556b61ee842ea701561dcabfa",
+    "date": "2026-12-10",
+    "subject": "fix(settings): cr-1686 通用设置枚举下拉回显不跟随现值——即时型控件恒绑 undefined → SettingField 回落声明缺省（写已落盘而显示不动，实测「切不动」）；全局配置声明增 enumLabels 候选文案；权限审批缺省处置对齐会话档位词面"
+   },
+   {
+    "sha": "62073153ad78fb360c04469e0afc7644a0e30559",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1686 ~ cr-1688（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1687 对应 commit）"
+   }
+  ],
   "1687": [
    {
     "sha": "7b95b7aa8dd79982c0af72892fd3f1ed8b4e783d",
     "date": "2026-12-10",
     "subject": "feat(webui): cr-1687 Agent 设置面板按 tag 退役后模型重写——列表页与编辑器整件重写（kit 标准件 + 原型二设置语言：页头 / ui-row 行卡 / 四页签「基本信息 / 人格 / 模型 / 定时任务」，档位抉择改 Segmented + 选中档说明）；tag 色相残留清零（agent-pool-tag / tier-opt / --tag-hue / color-mix）；加载与保存失败就地反馈 + 保存 toast；离开编辑器的未保存守护；装配读写仅在第三方插件页签在场时走；新建按服务端派生 id 直进编辑器"
+   },
+   {
+    "sha": "62073153ad78fb360c04469e0afc7644a0e30559",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1686 ~ cr-1688（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1687 对应 commit）"
+   }
+  ],
+  "1688": [
+   {
+    "sha": "ec4019f275ac77f5c54fd45c7071fedfc65d0516",
+    "date": "2026-12-10",
+    "subject": "feat(permission-gate): cr-1688 全局层 onAsk 开放第四档 allow-full——免卡注 full-access（用户裁决推翻 cr-1261「持久层无 full 档」的全局层部分）；Agent 层维持三值、委派子任务臂不继承"
+   },
+   {
+    "sha": "62073153ad78fb360c04469e0afc7644a0e30559",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1686 ~ cr-1688（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1687 对应 commit）"
    }
   ]
  }
