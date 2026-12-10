@@ -105,6 +105,12 @@ export interface GlobalConfigField {
   type: GlobalConfigFieldType;
   /** 枚举候选（type 'string' 可配——渲染下拉而非自由输入） */
   enum?: string[];
+  /**
+   * 枚举候选的显示文案（值 → 文案；未覆盖的候选回落裸值）——下拉选项 label
+   * 的单源，面板不写死映射（cr-1686：值词须与实现 / 盘上词汇一致，裸词对
+   * 使用者不可读）。
+   */
+  enumLabels?: Record<string, string>;
   /** 数字字段下界 */
   min?: number;
   /** 数字字段上界 */

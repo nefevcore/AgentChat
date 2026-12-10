@@ -41,7 +41,7 @@ export function fieldMetaOf(field: GlobalConfigField): FieldMeta {
       return { ...base, type: 'number', min: field.min, max: field.max, step: field.step, placeholder: defaultPlaceholder(field) };
     case 'string':
       return field.enum !== undefined
-        ? { ...base, type: 'select', options: field.enum.map((v) => ({ label: v, value: v })), default: field.default }
+        ? { ...base, type: 'select', options: field.enum.map((v) => ({ label: field.enumLabels?.[v] ?? v, value: v })), default: field.default }
         : { ...base, type: 'text', placeholder: defaultPlaceholder(field) };
     case 'list':
       return { ...base, type: 'textarea', placeholder: '每行一项', rows: 4 };
@@ -89,6 +89,19 @@ export function editTextOf(field: GlobalConfigField, value: unknown): string {
     case 'list': return Array.isArray(value) ? value.join('\n') : String(value);
     default: return String(value);
   }
+}
+
+/**
+ * 控件绑定值（v-model 侧单源，cr-1686）。即时型（下拉）绑**现值**——未设置
+ * = undefined，由 SettingField 回落声明缺省。此前即时型恒绑 undefined：已落盘
+ * 的值在下拉上永不显现（写成功而显示不动 = 「切不动」，且显示与实际生效值
+ * 相反）。文本型绑草稿，无草稿回落现值的编辑文本。
+ */
+export function controlValueOf(
+  field: GlobalConfigField, config: unknown, drafts: Record<string, string | undefined>,
+): unknown {
+  const current = valueAt(config, field.key);
+  return isInstant(field) ? current : (drafts[field.key] ?? editTextOf(field, current));
 }
 
 export type CommitParse =

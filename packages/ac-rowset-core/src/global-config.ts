@@ -33,7 +33,7 @@ export interface PackageGlobalConfigDecl {
 const DECL_KEYS: readonly string[] = ['module'];
 const GROUP_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 'fields'];
 const FIELD_KEYS: readonly string[] = [
-  'key', 'label', 'description', 'type', 'enum', 'min', 'max', 'step', 'default', 'effect', 'pattern',
+  'key', 'label', 'description', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern',
 ];
 const FIELD_TYPES: readonly string[] = ['string', 'text', 'number', 'boolean', 'list', 'json', 'file'];
 const EFFECTS: readonly string[] = ['immediate', 'new-shell', 'restart'];
@@ -147,6 +147,17 @@ function validateField(raw: unknown, where: string): GlobalConfigField {
       fail(where + ' ' + key, 'enum 须为 type string 上的非空去重字符串数组');
     }
     field.enum = e as string[];
+  }
+  if (raw.enumLabels !== undefined) {
+    const m = raw.enumLabels;
+    if (type !== 'string' || field.enum === undefined || !isPlainObject(m)) {
+      fail(where + ' ' + key, 'enumLabels 须为带 enum 的 type string 字段上的 { 值: 文案 } 映射');
+    }
+    for (const [v, text] of Object.entries(m)) {
+      if (!field.enum.includes(v)) fail(where + ' ' + key, 'enumLabels 含 enum 之外的值：' + v);
+      if (typeof text !== 'string' || text.trim() === '') fail(where + ' ' + key, 'enumLabels[' + v + '] 须为非空字符串');
+    }
+    field.enumLabels = m as Record<string, string>;
   }
   for (const name of ['min', 'max', 'step'] as const) {
     const v = raw[name];

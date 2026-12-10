@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import type { GlobalConfigField } from 'ac-extension-core';
 import {
-  boolOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, parseCommit, valueAt,
+  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, parseCommit, valueAt,
 } from '../client/generalModel.ts';
 
 const field = (over: Partial<GlobalConfigField>): GlobalConfigField =>
@@ -38,6 +38,11 @@ describe('cr-1684 · 声明字段 → 控件映射', () => {
     expect(effectTextOf(field({ effect: 'immediate' }))).toBe('即时生效');
     expect(effectTextOf(field({ effect: 'new-shell' }))).toContain('新启动的 Agent 壳');
     expect(effectTextOf(field({ effect: 'restart' }))).toContain('重启后端');
+  });
+
+  it('枚举候选文案（cr-1686）：enumLabels 为 label 单源；未覆盖的候选回落裸值', () => {
+    const meta = fieldMetaOf(field({ type: 'string', enum: ['allow', 'ask'], enumLabels: { allow: '沙箱内自动放行' }, default: 'ask' }));
+    expect(meta.options).toEqual([{ label: '沙箱内自动放行', value: 'allow' }, { label: 'ask', value: 'ask' }]);
   });
 });
 
@@ -77,6 +82,23 @@ describe('cr-1684 · 现值与默认态', () => {
     expect(editTextOf(field({ type: 'list' }), ['x', 'y'])).toBe('x\ny');
     expect(editTextOf(field({ type: 'number' }), 0)).toBe('0');
     expect(editTextOf(field({ type: 'file' }), 'mcp.json')).toBe('mcp.json');
+  });
+});
+
+describe('cr-1686 · 控件绑定值（controlValueOf）——下拉回显跟随落盘值', () => {
+  const select = field({ key: 'settings.permission-gate.onAsk', type: 'string', enum: ['allow', 'ask', 'deny'], default: 'ask' });
+  const num = field({ key: 'settings.fileSnapshots.maxBytes', type: 'number', default: 2097152 });
+  const config = { settings: { 'permission-gate': { onAsk: 'allow' }, fileSnapshots: { maxBytes: 0 } } };
+
+  it('即时型（下拉）绑现值本体：已设置 = 落盘值；未设置 = undefined（SettingField 回落声明缺省）', () => {
+    expect(controlValueOf(select, config, {})).toBe('allow'); // 曾恒绑 undefined——写成功而下拉永显缺省
+    expect(controlValueOf(select, {}, {})).toBeUndefined();
+  });
+
+  it('文本型：草稿优先；无草稿 = 现值的编辑文本（0 是合法值；未设置为空串）', () => {
+    expect(controlValueOf(num, config, { 'settings.fileSnapshots.maxBytes': '4096' })).toBe('4096');
+    expect(controlValueOf(num, config, {})).toBe('0');
+    expect(controlValueOf(num, {}, {})).toBe('');
   });
 });
 

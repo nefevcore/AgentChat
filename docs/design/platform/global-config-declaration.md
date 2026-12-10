@@ -1,7 +1,7 @@
 # 全局配置声明契约（global-config-declaration）
 
 > 性质：域深设计——实例级全局配置键的元数据单源（owning 包自述）、构建期聚合投影，与设置「通用」节的声明驱动渲染；附全仓全局配置点普查与分流裁决。
-> 状态：现行 · cr-1684 2026-12-10
+> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值
 > 读者：要新增或修改 `config.json` 实例级配置键的行包作者；要给「通用」面板加配置点的人。
 
 ## 一、设计目标
@@ -32,6 +32,7 @@
 | 字段 `key` | 点路径 ≥ 2 段 | 首段 = `config.json` 顶层可写域（如 `settings.fileSnapshots.maxBytes`） |
 | 字段 `type` | `string` / `text` / `number` / `boolean` / `list` / `json` / `file` | 控件类型；`list` = 字符串数组（每行一项），`file` = 路径字符串；无 `password`（config.json 不落机密） |
 | `enum` | 非空去重 `string[]` | 仅 `type: 'string'`——渲染下拉 |
+| `enumLabels` | `{ 值: 文案 }` | 仅带 `enum` 的 `string` 字段——下拉选项显示文案（键 ⊆ `enum`、文案非空；未覆盖的候选回落裸值；cr-1686） |
 | `min` / `max` / `step` | 有限数 | 仅 `type: 'number'` |
 | `default` | 与类型自洽的值 | 键缺失时行实现的兜底值——**声明直接引用实现侧同一常量** |
 | `effect` | `immediate`（缺省）/ `new-shell` / `restart` | 保存后的生效语义提示（行实现自持，声明只陈述） |
@@ -52,7 +53,7 @@
 | 闸 | 判据 |
 |---|---|
 | 声明 | `ac.globalConfig` 白名单 `{ module }`；模块路径 = 包内 `./src/<file>.ts` |
-| 形状 | 组 / 字段词汇白名单；`key` 点路径；`enum` 在 `string` 上；数值约束在 `number` 上 |
+| 形状 | 组 / 字段词汇白名单；`key` 点路径；`enum` 在 `string` 上；`enumLabels` 须带 `enum`、键 ⊆ `enum`、文案非空；数值约束在 `number` 上 |
 | 缺省自洽 | `default` 与 `type` / `enum` / `min-max` / `pattern` 一致、JSON 可序列化 |
 | 撞名 | 跨包组 `id`、字段 `key` 唯一 |
 | 可写域 | 字段 `key` 首段 ∈ `ac.configDomains` 聚合集（「声明了却写不进去」是 cr-1168 同类缺口） |
@@ -74,7 +75,7 @@
 |---|---|
 | 数据 | `config/schema` + `config/get` 并行加载；目录 RPC 失败 = 错误态；零组 = 空态 |
 | 组 / 行 | 多字段组画组标题（label + owner 徽章）；单字段组不画标题，组名与字段名不同时作前缀（「定时任务 · 时区」） |
-| 控件 | 布尔 = 开关行（kit `.ui-switch` 配方）；其余 = kit `FieldRow` + `SettingField`（声明 → `FieldMeta` 映射；`file` 走文本输入） |
+| 控件 | 布尔 = 开关行（kit `.ui-switch` 配方）；其余 = kit `FieldRow` + `SettingField`（声明 → `FieldMeta` 映射；`file` 走文本输入）；绑定值走 `controlValueOf`——即时型绑现值（未设置回落声明缺省），文本型绑草稿 |
 | 提交 | 布尔 / 枚举选择即写；文本类失焦提交（数值空 = 删键；格式闸不过 = toast + 回显现值；与现值相同 = 空操作） |
 | 默认态 | 键在场 = 已设置（出现「恢复缺省」）；显式值 ≠ 声明缺省 = 非默认（左主色分栏条） |
 | 反馈 | 保存 / 恢复缺省 → toast（带生效时机文案）；在途写期间控件禁用 |
@@ -87,6 +88,7 @@
 |---|---|---|---|
 | `settings.devMode` | 宿主拉壳链（`apps/host/boot.ts` → 壳 env） | GeneralSection 写死 | ac-host-rows（宿主侧配置声明的包级落点） |
 | `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层 | 无 | ac-permission-gate |
+
 | `settings.fileSnapshots.maxBytes` / `maxAgeDays` | ac-file-snapshots（壳）/ ac-host-rows singles GC（宿主） | 无 | ac-file-snapshots |
 | `settings.fileVersions.maxBytes` / `versioning` | ac-file-snapshots（壳） | 无 | ac-file-snapshots |
 | `settings.remoteLink.relayUrl` / `tlsPin` | ac-remote-link（宿主） | 远程设备节内联编辑器 | ac-remote-link |

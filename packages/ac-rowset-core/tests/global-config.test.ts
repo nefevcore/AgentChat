@@ -34,7 +34,7 @@ function writePkg(dir: string, moduleSrc: string, domains: string[] = ['settings
 const GOOD = [
   "{ id: 'snaps', label: '快照', order: 10, fields: [",
   "  { key: 'settings.snaps.maxBytes', label: '上限', type: 'number', min: 0, step: 1048576, default: 2097152 },",
-  "  { key: 'settings.snaps.mode', label: '档位', type: 'string', enum: ['off', 'strict'], default: 'strict', effect: 'new-shell' },",
+  "  { key: 'settings.snaps.mode', label: '档位', type: 'string', enum: ['off', 'strict'], enumLabels: { strict: '严格' }, default: 'strict', effect: 'new-shell' },",
   "  { key: 'settings.snaps.enabled', label: '启用', type: 'boolean', default: true },",
   "  { key: 'settings.snaps.url', label: '地址', type: 'string', pattern: '^wss?://', description: '留空 = 清除' },",
   "  { key: 'settings.snaps.paths', label: '清单', type: 'list', default: [] },",
@@ -80,7 +80,7 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
     ]);
     expect(groups[0].fields[1]).toEqual({
       key: 'settings.snaps.mode', label: '档位', type: 'string', enum: ['off', 'strict'],
-      default: 'strict', effect: 'new-shell',
+      enumLabels: { strict: '严格' }, default: 'strict', effect: 'new-shell',
     });
   });
 
@@ -111,6 +111,15 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
       .rejects.toThrow('enum 须为 type string');
     await expect(validate('export const globalConfig = [{ id: "g", label: "G", fields: [{ key: "a.b", label: "x", type: "string", enum: ["a", "a"] }] }];'))
       .rejects.toThrow('enum 须为 type string');
+  });
+
+  it('enumLabels：带 enum 的 string 上的 { 值: 文案 }——enum 外的值 / 空文案 / 无 enum fail-loud（cr-1686）', async () => {
+    const field = (body: string) => 'export const globalConfig = [{ id: "g", label: "G", fields: [{ key: "a.b", label: "x", type: "string", ' + body + ' }] }];';
+    await expect(validate(field('enum: ["a", "b"], enumLabels: { a: "甲" }')))
+      .resolves.toMatchObject([{ fields: [{ enumLabels: { a: '甲' } }] }]);
+    await expect(validate(field('enum: ["a"], enumLabels: { c: "丙" }'))).rejects.toThrow('enumLabels 含 enum 之外的值：c');
+    await expect(validate(field('enum: ["a"], enumLabels: { a: " " }'))).rejects.toThrow('enumLabels[a] 须为非空字符串');
+    await expect(validate(field('enumLabels: { a: "甲" }'))).rejects.toThrow('enumLabels 须为');
   });
 
   it('min/max/step 须在 number 上', async () => {

@@ -18,7 +18,7 @@ import { FeedbackNotice, FieldRow, IconAction, toastError, toastOk } from '@agen
 import SettingField from './SettingField.vue';
 import { deleteConfigKey, getGlobalConfig, getGlobalConfigSchema, setConfigKey } from '../settingsApi.ts';
 import {
-  boolOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, parseCommit, valueAt,
+  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, parseCommit, valueAt,
 } from '../generalModel.ts';
 
 const groups = ref<GlobalConfigEntry[]>([]);
@@ -56,10 +56,6 @@ function solo(g: GlobalConfigEntry): boolean {
 /** 行标签：字段名；单字段组且组名不同 → 组名作前缀（「定时任务 · 时区」） */
 function rowLabel(g: GlobalConfigEntry, f: GlobalConfigField): string {
   return solo(g) && g.label !== f.label ? g.label + ' · ' + f.label : f.label;
-}
-
-function editOf(f: GlobalConfigField): string {
-  return drafts[f.key] ?? editTextOf(f, valueAt(config.value, f.key));
 }
 
 /** 提交成功后的面内收尾：回读现值（写后面貌以服务端为准）→ 解锁 → 反馈。
@@ -174,7 +170,7 @@ function commitText(f: GlobalConfigField): void {
               <SettingField
                 :key="f.key + ':' + (remount[f.key] ?? 0)"
                 :field="fieldMetaOf(f)"
-                :model-value="isInstant(f) ? undefined : editOf(f)"
+                :model-value="controlValueOf(f, config, drafts)"
                 @update:model-value="onUpdate(f, $event)"
               />
               <IconAction v-if="isSet(config, f)" icon="rotate-ccw" label="恢复缺省" @click="reset(f)" />
