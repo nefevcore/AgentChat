@@ -1,7 +1,7 @@
 # 全局配置声明契约（global-config-declaration）
 
 > 性质：域深设计——实例级全局配置键的元数据单源（owning 包自述）、构建期聚合投影，与设置「通用」节的声明驱动渲染；附全仓全局配置点普查与分流裁决。
-> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值
+> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`
 > 读者：要新增或修改 `config.json` 实例级配置键的行包作者；要给「通用」面板加配置点的人。
 
 ## 一、设计目标
@@ -87,8 +87,7 @@
 | 键 | 读面 | 原 UI | 声明包 |
 |---|---|---|---|
 | `settings.devMode` | 宿主拉壳链（`apps/host/boot.ts` → 壳 env） | GeneralSection 写死 | ac-host-rows（宿主侧配置声明的包级落点） |
-| `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层 | 无 | ac-permission-gate |
-
+| `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层——四档：allow / allow-full〔全权放行，cr-1688〕/ ask / deny | 无 | ac-permission-gate |
 | `settings.fileSnapshots.maxBytes` / `maxAgeDays` | ac-file-snapshots（壳）/ ac-host-rows singles GC（宿主） | 无 | ac-file-snapshots |
 | `settings.fileVersions.maxBytes` / `versioning` | ac-file-snapshots（壳） | 无 | ac-file-snapshots |
 | `settings.remoteLink.relayUrl` / `tlsPin` | ac-remote-link（宿主） | 远程设备节内联编辑器 | ac-remote-link |

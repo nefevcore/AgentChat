@@ -12,12 +12,16 @@ import type { GlobalConfigGroup } from 'ac-extension-core';
 /** 全局层设置单元名（settings 域键——历史键不带 ac- 前缀；veto 归因文案同词） */
 export const PERMISSION_GATE_UNIT = 'permission-gate';
 
+/** 全权档词（与会话键 approval 同词：会话层 cr-1261 首创，全局层 cr-1688 开放） */
+export const ON_ASK_FULL_VALUE = 'allow-full';
+
 /**
- * 持久层 onAsk 值域（会话 / Agent / 全局三层同词；会话层另有 allow-sandbox /
- * allow-full 档——full 仅会话键合法，cr-1261）。声明序由宽到严，与会话档位
- * 下拉同序（cr-1686）。
+ * 全局层 onAsk 值域（cr-1688 四档——用户裁决推翻 cr-1261「持久层无 full
+ * 档」的全局层部分）：allow = 沙箱内自动放行 / allow-full = 全权放行 / ask /
+ * deny。声明序同会话档位下拉（由宽到严，cr-1686）。Agent 层（agents/<id>/
+ * permission-gate.json）仍三值——手写 allow-full 门不认（跳层）。
  */
-export const ON_ASK_VALUES = ['allow', 'ask', 'deny'] as const;
+export const ON_ASK_VALUES = ['allow', ON_ASK_FULL_VALUE, 'ask', 'deny'] as const;
 
 /** 四层设置链均未配置时的终值（决策序第四层，cr-1256——问人；无人桶由 fail-closed 格承担） */
 export const DEFAULT_ON_ASK = 'ask';
@@ -32,10 +36,11 @@ export const globalConfig: GlobalConfigGroup[] = [
         label: '工具需审批时的缺省处置',
         type: 'string',
         enum: [...ON_ASK_VALUES],
-        // 面板文案与会话档位同词根（allow ≡ 会话 allow-sandbox）——值词不变，只补可读文案（cr-1686）
-        enumLabels: { allow: '沙箱内自动放行', ask: '每次询问（缺省）', deny: '一律拒绝' },
+        // 面板文案与会话档位同词根（allow ≡ 会话 allow-sandbox）——值词不变，只补可读
+        // 文案（cr-1686 / cr-1688）；候选短文案受下拉宽度约束，细则在 description
+        enumLabels: { allow: '沙箱内自动放行', [ON_ASK_FULL_VALUE]: '全权放行（慎用）', ask: '每次询问（缺省）', deny: '一律拒绝' },
         default: DEFAULT_ON_ASK,
-        description: '工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：allow = 沙箱内自动放行（预授权免弹卡，保留沙箱检查）；ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项；「全权放行」仅会话级可选（持久预授权不含越沙箱全权）。',
+        description: '工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：allow = 沙箱内自动放行（免弹卡，保留沙箱检查）；allow-full = 全权放行（免弹卡且越过沙箱——含沙箱外路径与机密文件；对未单独配置审批单元的全体 Agent 生效，含自会话 / Agent 间 / 群成员流等无人会话，慎用）；ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项；委派子任务只认发起会话的 approval、不继承本项。防自杀、授权工件与控制面写等恒拦闸不随全权放行跳过。',
       },
     ],
   },

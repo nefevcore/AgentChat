@@ -70,6 +70,16 @@ export interface SettingScope {
 export interface ChainOptions {
   /** 会话层键名（conv-settings 键空间扁平，与单元键不同名——approval ↔ permission-gate.onAsk）；不传 = 无会话层 */
   sessionKey?: string;
+  /**
+   * 逐层归一（cr-1688）：各层值域不同时在候选构造处归一——入参 = 该层
+   * 原值，返回 undefined = 本层不认该值（跳层继续向下）。按层分给，归一
+   * 函数无须知道自己在哪一层；未给的层原值透传。
+   */
+  normalize?: {
+    session?: (value: unknown) => unknown;
+    agent?: (value: unknown) => unknown;
+    global?: (value: unknown) => unknown;
+  };
 }
 
 /** 四层原值读取器（settingLayers 返回面） */
@@ -150,12 +160,15 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
       : undefined);
   /** 标准候选链（层名全仓同形——veto 归因文案单源） */
   const chain = (unitName: string, key: string, opts: ChainOptions = {}): SettingCandidate[] => {
+    const norm = opts.normalize;
+    /** 逐层归一应用（未给该层归一 = 原值透传） */
+    const via = (f: ((v: unknown) => unknown) | undefined, v: unknown): unknown => (f !== undefined ? f(v) : v);
     const out: SettingCandidate[] = [];
     if (opts.sessionKey !== undefined && scope.conversationId !== undefined) {
-      out.push({ layer: `会话键 ${opts.sessionKey}（${scope.conversationId}）`, value: session()[opts.sessionKey] });
+      out.push({ layer: `会话键 ${opts.sessionKey}（${scope.conversationId}）`, value: via(norm?.session, session()[opts.sessionKey]) });
     }
-    out.push({ layer: `Agent 设置（agents/${scope.agentId ?? '?'}/${unitName}.json）`, value: keyOf(agentUnit(unitName), key) });
-    out.push({ layer: `全局 config（config.json settings.${unitName}.${key}）`, value: keyOf(globalUnit(unitName), key) });
+    out.push({ layer: `Agent 设置（agents/${scope.agentId ?? '?'}/${unitName}.json）`, value: via(norm?.agent, keyOf(agentUnit(unitName), key)) });
+    out.push({ layer: `全局 config（config.json settings.${unitName}.${key}）`, value: via(norm?.global, keyOf(globalUnit(unitName), key)) });
     return out;
   };
   return { session, agentUnit, globalUnit, globalPath, unit, chain };

@@ -32,14 +32,14 @@ describe('pickLayered', () => {
         : v === 'allow' || v === 'allow-sandbox' ? { onAsk: 'allow' }
           : v === 'ask' || v === 'deny' ? { onAsk: v } : undefined;
     const fromPersistent = (v: unknown): OnAsk | undefined =>
-      v === 'allow' || v === 'ask' || v === 'deny' ? { onAsk: v } : undefined; // 持久层无 full 档
+      v === 'allow' || v === 'ask' || v === 'deny' ? { onAsk: v } : undefined; // Agent 层无 full 档（全局层自 cr-1688 认——见 settingLayers 的 chain normalize 用例）
     const hit = pickLayered<OnAsk>([
       { layer: '会话', value: fromSession('allow-full') },
       { layer: 'Agent', value: fromPersistent('deny') },
     ], undefined, { onAsk: 'ask' });
     expect(hit).toEqual({ value: { onAsk: 'allow', strength: 'full' }, layer: '会话' });
     expect(pickLayered<OnAsk>([{ layer: 'Agent', value: fromPersistent('allow-full') }], undefined, { onAsk: 'ask' }).layer)
-      .toBe(DEFAULT_LAYER); // 持久层出现 full 词 = 不认，回落缺省
+      .toBe(DEFAULT_LAYER); // Agent 层出现 full 词 = 不认，回落缺省
   });
 });
 
@@ -112,6 +112,21 @@ describe('settingLayers', () => {
     expect(r.chain('timers', 'timezone')).toEqual([
       { layer: 'Agent 设置（agents/a/timers.json）', value: 'Agent TZ' },
       { layer: '全局 config（config.json settings.timers.timezone）', value: 'Global TZ' },
+    ]);
+  });
+
+  it('chain normalize（cr-1688）：逐层归一——不认的值 → undefined（跳层）；未给的层原值透传', () => {
+    const unit = { 'permission-gate': { onAsk: 'allow-full' } };
+    const config = { get: (key: string) => (key === 'settings' ? unit : undefined) };
+    const r = settingLayers(envOf({
+      agents: { get: () => ({ id: 'a', settings: { 'permission-gate': { onAsk: 'allow-full' } } }) }, config, convSettings: conv,
+    }), { agentId: 'a', conversationId: 'u~a' });
+    const three = (v: unknown) => (v === 'allow' || v === 'ask' || v === 'deny' ? v : undefined); // Agent 层：三值
+    const four = (v: unknown) => (v === 'allow-full' ? 'full' : three(v)); // 全局层：四档
+    expect(r.chain('permission-gate', 'onAsk', { sessionKey: 'approval', normalize: { agent: three, global: four } }).map((c) => [c.layer, c.value])).toEqual([
+      ['会话键 approval（u~a）', 'deny'], // 未给 session 归一 → 原值透传
+      ['Agent 设置（agents/a/permission-gate.json）', undefined], // Agent 层不认 full 词
+      ['全局 config（config.json settings.permission-gate.onAsk）', 'full'],
     ]);
   });
 

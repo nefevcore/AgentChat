@@ -76,10 +76,11 @@ export interface ConvSettings {
   /**
    * 权限门审批归宿（cr-1066；cr-1079 语义修订；cr-1261 四档）：ask 建议
    * 在设置链第一层的归宿——allow-sandbox 免卡注 sandbox-access（沙箱照拦）/
-   * allow-full 免卡注 full-access（越沙箱生效，仅本层合法——用户显式选择）/
+   * allow-full 免卡注 full-access（越沙箱生效；全权档合法层 = 会话键与
+   * 全局 config〔cr-1688〕——用户 / 运营者显式选择）/
    * ask 弹审批卡（无人桶 fail-closed 拒）/ deny 拒绝。存量 'allow' 读侧
-   * 映射 allow-sandbox。下层链（三值，allow = sandbox 档）：Agent settings >
-   * 全局 config ['permission-gate'].onAsk > 缺省 deny。
+   * 映射 allow-sandbox。下层链：Agent settings（三值，allow = sandbox 档）>
+   * 全局 config ['permission-gate'].onAsk（四档，同词）> 缺省 ask（cr-1256）。
    */
   approval?: 'allow-sandbox' | 'allow-full' | 'ask' | 'deny' | 'allow';
   /** 生态扩展键（registerKey 注册的键以 string 值透出——索引签名尾巴） */

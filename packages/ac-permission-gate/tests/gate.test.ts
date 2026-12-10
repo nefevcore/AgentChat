@@ -697,6 +697,71 @@ describe('per-step 生效（cr-1259）：会话键 approval 选择即写 → 门
   });
 });
 
+// cr-1688：全局层第四档 allow-full（用户裁决推翻 cr-1261「持久层无 full 档」的
+// 全局层部分）——运营者在通用设置显式选的全权预授权：免卡注 full-access。
+// Agent 层维持三值；委派子任务臂（cr-1393 / cr-1394）不继承 Agent / 全局层。
+describe('cr-1688 全局层 allow-full：免卡注 full-access', () => {
+  const fullGlobal = { settings: { 'permission-gate': { onAsk: 'allow-full' } } };
+
+  /** 注册 ask 级探针——工体内记录 call.access（门注入的档位对工具体可见） */
+  async function accessProbe(ctx: Context, name: string): Promise<{ accesses: unknown[] }> {
+    const accesses: unknown[] = [];
+    const f = ctx.plugin({ name: 'ac-test-' + name, inject: ['tools'], apply(c: Context) {
+      c.tools.register({ name, risk: () => 'ask', execute: (_a, call) => { accesses.push(call.access); return { ok: true }; } });
+    } });
+    await f; booted.at(-1)!.fibers.push(f);
+    return { accesses };
+  }
+
+  it('有人会话与无人桶同款：无卡直通 + full-access（工具体可见）', async () => {
+    const { ctx } = await boot({ globalConfig: fullGlobal });
+    const { accesses } = await accessProbe(ctx, 'gfull');
+    const human = await ctx.tools.execute({ name: 'gfull', args: {}, conversationId: 'user~a' });
+    expect(human.ok).toBe(true);
+    const unattended = await ctx.tools.execute({ name: 'gfull', args: {}, conversationId: 'g-abc~news' });
+    expect(unattended.ok).toBe(true); // 预授权在无人桶同样生效（D7 修订语义不变）
+    expect(accesses).toEqual(['full-access', 'full-access']);
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('更特异的层胜：会话键显式 ask → 照常弹卡；Agent 层 allow → 强度钉回 sandbox-access', async () => {
+    {
+      const { ctx } = await boot({ convSettings: { 'user~a': { approval: 'ask' } }, globalConfig: fullGlobal });
+      await reg(ctx, { name: 'gfull-sess', risk: () => 'ask' });
+      const r = await runWithReply(ctx, { name: 'gfull-sess', args: {}, conversationId: 'user~a' });
+      expect(r.ok).toBe(true);
+      expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1); // 会话键 ask 压过全局全权
+    }
+    {
+      const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow' } }, globalConfig: fullGlobal });
+      const { accesses } = await accessProbe(ctx, 'gfull-agent');
+      const r = await ctx.tools.execute({ name: 'gfull-agent', args: {}, conversationId: 'user~a', agentId: 'alice' });
+      expect(r.ok).toBe(true);
+      expect(accesses).toEqual(['sandbox-access']);
+    }
+  });
+
+  it('Agent 层不认 allow-full（第二层维持三值）：跳层回落——全局空 → 缺省 ask → 无人桶拒', async () => {
+    const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow-full' } }, globalConfig: {} });
+    await reg(ctx, { name: 'gfull-nope', risk: () => 'ask' });
+    const r = await ctx.tools.execute({ name: 'gfull-nope', args: {}, conversationId: 'alice~alice', agentId: 'alice' });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('缺省（四层均未配置）'); // 归因缺省层 = Agent 层的 full 词未被采信
+  });
+
+  it('委派子任务不继承（cr-1394 收紧不变）：快照未设 → ask → 无人桶 fail-closed', async () => {
+    const { ctx } = await boot({ globalConfig: fullGlobal, conversationSnapshots: { '01a23188-0000-4000-8000-000000000000': {} } });
+    await reg(ctx, { name: 'gfull-sub', risk: () => 'ask' });
+    const r = await ctx.tools.execute({
+      name: 'gfull-sub', args: {}, conversationId: '01a23188-0000-4000-8000-000000000000', agentId: 'probe-agent', origin: 'subagent',
+    });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('未设——'); // 归因快照层——全局全权未参与裁决
+    expect(r.error).toContain('无人类参与');
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
+  });
+});
+
 // cr-1643：等待面与 call.signal 竞速——等审批处 stop 即生效（此前等待面不看
 // signal，run 停在 mapLimit 的 Promise.all 上无人能收束）。甲曾按 CLI 族「stop
 // 即关卡」实施；乙 A′（现行）：stop 不关卡——卡片是可恢复检查点，批准后由续跑

@@ -93,7 +93,9 @@ const BUILTIN_KEYS: ConvSettingsKeyDef[] = [
     // cr-1066 权限门：ask 建议的归宿键。cr-1261 会话层四档：allow-sandbox
     // （免卡，沙箱照拦）/ allow-full（免卡全权——越沙箱与机密读默认表）/
     // ask（弹卡，缺省）/ deny（拒）。存量 'allow' 读侧映射 allow-sandbox
-    // （保守兼容）；第二/三层（Agent/全局 onAsk）维持三值不受本键值域影响。
+    // （保守兼容）；第二层（Agent onAsk）维持三值不受本键值域影响；第三层
+    // （全局 onAsk，cr-1688）四档与本键同词——allow-full 同样免卡注 full-access。
+
     // 进内置键而非门行 registerKey：壳/宿主分树下垫片注册的键宿主 set 面
     // 不认识，内置注册打通宿主读写链全链。
     key: 'approval',

@@ -1,7 +1,7 @@
 # 设置分层解析（settings-layers）
 
 > 性质：域深设计——「会话 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
-> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）
+> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）
 > 读者：要读任何一层设置（approval / timezone / archive 预算 / 行单元配置…）的消费方作者；新增设置键或新设置消费点前读。
 
 ## 一、设计目标
@@ -29,7 +29,7 @@
 | 标量键首见合法值 | `pickLayered(reader.chain(unit, key, { sessionKey }), accept?, 缺省, 缺省层名?)` | approval.onAsk / timezone / archive 档键 / inbound.enabled——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值天然回落） |
 | 单元对象合成 | `reader.unit(unit)`（纯函数 `settingsOf(global, agent, unit)`：全局层打底、Agent 层覆盖，deepMerge——各层原值由读取器自取，不经服务 `settingsOf` 口） | 行单元配置（shell-tools / memory / skill / mcp…）——逐字段校验回落缺省由消费方自持 |
 
-`pickLayered` 规则：按特异性自外向内取首个 `accept` 非 undefined 的候选；`accept` 缺省 = 非 undefined 即合法（0 / false / '' 是合法值，不按 falsy 判）；全不命中回落缺省并归因到缺省层名。**各层值域不同时（会话四档 / 持久层三值），归一放候选构造处，不放 accept**——否则归一需要知道层，又回到手写链。
+`pickLayered` 规则：按特异性自外向内取首个 `accept` 非 undefined 的候选；`accept` 缺省 = 非 undefined 即合法（0 / false / '' 是合法值，不按 falsy 判）；全不命中回落缺省并归因到缺省层名。**各层值域不同时（会话四档 / Agent 三值 / 全局四档），归一放候选构造处，不放 accept**——否则归一需要知道层，又回到手写链。逐层归一经 `chain` 的 `normalize` 按层分给（cr-1688）：归一函数只看值、返回 undefined 即跳层，层名仍由读取器单源产出。
 
 ## 四、读取器契约（`settingLayers(env, scope)`）
 
@@ -42,7 +42,7 @@
 | `globalUnit(unit)` | 全局层单元原值 | config 缺席 / settings 非对象 → undefined |
 | `globalPath(path)` | 全局层点路径值（与 `ConfigService.get` 点路径同语义，中途非对象 → undefined） | 同上 |
 | `unit(unit)` | 合成单元（纯函数 `settingsOf`：全局层打底、Agent 层覆盖）；非对象单元值 → undefined（对象守卫内置） | 无 agentId → undefined；agents 面缺席 / 未知 id → 仅全局层 |
-| `chain(unit, key, { sessionKey? })` | 标准候选序列（层名同形） | 各层空即候选值 undefined |
+| `chain(unit, key, { sessionKey?, normalize? })` | 标准候选序列（层名同形；`normalize` 逐层归一——未给的层原值透传） | 各层空即候选值 undefined |
 
 `recordOf(v)`：对象守卫词汇（普通对象原样，其余 → undefined）——消费方持原值层（`agentUnit` / `globalUnit`）时用。
 
@@ -67,7 +67,7 @@
 
 | 消费点 | 形态 |
 |---|---|
-| `ac-permission-gate` `onAskOf` | 会话快照臂（subagent / inbound）+ 标准链（会话键 approval 四档归一 → Agent → 全局 → 缺省 ask）；各层值域不同——归一在候选构造处 |
+| `ac-permission-gate` `onAskOf` | 会话快照臂（subagent / inbound）+ 标准链（会话键 approval 四档 → Agent 三值 → 全局四档〔cr-1688〕→ 缺省 ask）；各层值域不同——会话键候选自构（层名附 full 档标注），Agent / 全局经 `chain` 的 `normalize` |
 | `ac-inbound-row` `tzOf` / `globalInboundEnabled` / `agentAcceptsInbound` | 两层 `??`（通道 config → 全局层）；总开关 + Agent 层是 **AND 组合**非分层链（全局 false 压过 Agent true，inbound-channel-plan §8）——只换取数 |
 | `ac-shell-rows/src/archive.ts` `budgetsFor` + `ac-host-webui/src/face-ops.ts` `archiveBudgetOf` | 全局层经 `globalUnit('archive')`；Agent 层两侧保持单元文件直读（配置轴 = 文件文集，同源）；会话级读 **get 非 effective**（运营侧预算，机制桶也生效——有意例外）；解析归 `resolveArchiveBudgets` 单源（ac-archive-core 零依赖，不引本库） |
 | `ac-shell-tools` `limitsOf` / `extraLowRiskOf` | `unit('shell-tools')` 合成后逐字段回落基线 |
@@ -89,3 +89,4 @@
 | 两层链不必套 pickLayered | 直白优先——`??` 一行可读时不引入候选数组 |
 | 会话快照臂不入读取器 | 仅 approval 一键 + 按 origin 分流 + subagent 终局语义——通用化无第二消费方 |
 | 读取器 Agent 层只要求 `ctx.agents.get`，`unit()` 由读取器自合成（cr-1586） | `agents` 槽的宿主实现（`AgentsEditService`）与壳垫片（`AgentsShim`）唯一同形面是 `get`；依赖 `settingsOf` 等于假定主线 `AgentsService` 仍在位——宿主内 TypeError → 入口未接 → unhandledRejection → 宿主进程退出 |
+| `chain` 增 `normalize` 逐层归一，不给候选加层种类标记（cr-1688） | 同一单元键的 Agent 层三值 / 全局层四档值域分叉；按下标区分候选 = 隐式耦合链序，候选带层种类枚举 = 为单一消费方扩契约——按层分给归一则归一函数无层知识、层名单源不破 |
