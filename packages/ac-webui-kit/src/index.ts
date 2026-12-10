@@ -29,6 +29,7 @@ export { default as Textarea } from './base/Textarea.vue';
 export { default as Checkbox } from './base/Checkbox.vue';
 export { default as Slider } from './base/Slider.vue';
 export { default as FieldRow } from './base/FieldRow.vue';
+export { default as FieldGroup } from './base/FieldGroup.vue';
 export { default as SearchInput } from './base/SearchInput.vue';
 export { default as PasswordInput } from './base/PasswordInput.vue';
 export { default as OptionRow } from './base/OptionRow.vue';

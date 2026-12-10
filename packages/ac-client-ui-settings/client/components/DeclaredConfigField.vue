@@ -132,10 +132,19 @@ function commitText(): void {
 
 <style scoped>
 /* 布尔开关行：与 kit FieldRow 同规格的描边行；非默认态 = 左 4px 主色分栏条
-  （cr-164 分栏语义——开关行不走 FieldRow，配方在此对齐）；box-shadow 同随
-  FieldRow（cr-1696） */
-.dc-row { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-input); }
-.dc-row.is-non-default { border-radius: 4px var(--r-sm) var(--r-sm) 4px; overflow: hidden; }
+  （cr-164 分栏语义——开关行不走 FieldRow，配方在此对齐）。形态三件与 FieldRow
+  读同一组 --field-* 变量（cr-1697）——kit FieldGroup 组内与本件其余字段的
+  FieldRow 一并归平 */
+.dc-row {
+  position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 10px 12px;
+  border: var(--field-border, 1px solid var(--line));
+  border-radius: var(--field-radius, var(--r-sm));
+  box-shadow: var(--field-shadow, var(--shadow-input));
+}
+.dc-row.is-non-default {
+  border-radius: var(--field-radius-bar, 4px) var(--field-radius, var(--r-sm)) var(--field-radius, var(--r-sm)) var(--field-radius-bar, 4px);
+  overflow: hidden;
+}
 .dc-row.is-non-default::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primary); }
 .dc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dc-name { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }

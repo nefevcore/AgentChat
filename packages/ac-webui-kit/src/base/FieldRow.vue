@@ -3,6 +3,7 @@
   归一：AgentPane llm-item 等表单的「标签+描述+控件」行。
   is-non-default：非默认值态——左侧 4px 主色分栏条 + 容器左角收窄（cr-167 非对称圆角）。
   cr-327：原 Label 标准件（cr-173）散表单零消费退役，配方收回本件内联。
+  cr-1697：描边 / 圆角 / 影经 --field-* 变量可覆写——FieldGroup 组内归平；独立形态缺省不变。
 -->
 <script setup lang="ts">
 withDefaults(defineProps<{
@@ -29,13 +30,18 @@ withDefaults(defineProps<{
 .ui-field {
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: var(--r-sm);
-  /* cr-1696 2026-12-10：容器浮起影（输入卡档——浮起可感不抢眼；两主题随令牌） */
-  box-shadow: var(--shadow-input);
+  /* 形态三件经变量可覆写：FieldGroup 组内下发归平值（cr-1697）；缺省 = 独立形态
+     （描边 + 圆角 + 浮起影——cr-1696：输入卡档，浮起可感不抢眼；两主题随令牌） */
+  border: var(--field-border, 1px solid var(--line));
+  border-radius: var(--field-radius, var(--r-sm));
+  box-shadow: var(--field-shadow, var(--shadow-input));
   position: relative;
 }
 /* cr-164/167：非默认态 = 左 4px 分栏条 + 容器左角收窄（条区独立小圆角视觉） */
-.ui-field.is-non-default { border-radius: 4px var(--r-sm) var(--r-sm) 4px; overflow: hidden; }
+.ui-field.is-non-default {
+  border-radius: var(--field-radius-bar, 4px) var(--field-radius, var(--r-sm)) var(--field-radius, var(--r-sm)) var(--field-radius-bar, 4px);
+  overflow: hidden;
+}
 .ui-field.is-non-default::before {
   content: ''; position: absolute; left: 0; top: 0; bottom: 0;
   width: 4px; background: var(--primary);

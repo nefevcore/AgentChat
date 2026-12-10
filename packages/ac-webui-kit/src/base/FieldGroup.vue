@@ -1,0 +1,27 @@
+<!--
+  webui-kit/src/base/FieldGroup.vue —— 设置字段组容器标准件（cr-1697）
+  分组列表形态：组 = 一个描边圆角容器（轻一档影 --shadow-dock，无底色）；组内字段行
+  归平（无描边 / 无影 / 无圆角），行间细线分割——分层由组容器承担，字段行不再各自
+  成框（独立形态每行一框，见 FieldRow）。
+  行归平不经行选择器：容器下发四个可继承变量（--field-border / --field-radius /
+  --field-radius-bar / --field-shadow），FieldRow 与读同名变量的同配方行（业务自建）
+  自动归平——容器不认行的类名。
+-->
+<template>
+  <div class="ui-field-group"><slot /></div>
+</template>
+
+<style scoped>
+.ui-field-group {
+  --field-border: 0;
+  --field-radius: 0px;
+  --field-radius-bar: 0px;
+  --field-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-dock);
+  overflow: hidden; /* 首末行的非默认分栏条随容器圆角收角 */
+}
+/* 行间细线：首子项不画（容器顶缘已有描边）。特异性须压过行自身的 border 简写 */
+.ui-field-group > :deep(*:not(:first-child)) { border-top: 1px solid var(--line); }
+</style>

@@ -8,12 +8,13 @@
   包加一条声明 + 重跑 gen，前端零改动（cr-1097 的 devMode 硬编码随本面退役，
   cr-1684）。实例级配置项一律住本节（字段 section 路由到其他设置节的机制
   cr-1698 退役）。
-  字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField 共用件。
+  字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField 共用件，按组装进 kit
+  FieldGroup 组容器（描边 + 行间细线 + 轻影，无底色——cr-1697）。
   ============================================================ -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import type { GlobalConfigEntry } from 'ac-extension-core';
-import { FeedbackNotice } from '@agentchat/webui-kit';
+import { FeedbackNotice, FieldGroup } from '@agentchat/webui-kit';
 import DeclaredConfigField from './DeclaredConfigField.vue';
 import { getGlobalConfig, getGlobalConfigSchema } from '../settingsApi.ts';
 import { rowLabelOf } from '../generalModel.ts';
@@ -55,13 +56,14 @@ const groups = computed(() => entries.value);
     <div v-else-if="loading" class="gs-status">加载中…</div>
     <div v-else-if="groups.length === 0" class="gs-status">暂无可配置的全局项</div>
     <section v-for="g in groups" :key="g.id" class="gs-group">
-      <!-- 多字段组画组标题（label + owner 徽章）；单字段组不画标题，owner 徽章随行 -->
+      <!-- 多字段组画组标题（label + owner 徽章）；单字段组不画标题，owner 徽章随行；
+           字段行装进 FieldGroup——组容器承担分层，行本身归平（cr-1697） -->
       <header v-if="g.fields.length > 1" class="gs-head">
         <span class="gs-head-title">{{ g.label }}</span>
         <span class="ui-badge dim" :title="'声明方：' + g.owner">{{ g.owner }}</span>
       </header>
       <p v-if="g.fields.length > 1 && g.description" class="gs-head-desc">{{ g.description }}</p>
-      <div class="gs-fields">
+      <FieldGroup>
         <DeclaredConfigField
           v-for="f in g.fields"
           :key="f.key"
@@ -71,7 +73,7 @@ const groups = computed(() => entries.value);
           :config="config"
           :writer="writer"
         />
-      </div>
+      </FieldGroup>
     </section>
   </div>
 </template>
@@ -81,10 +83,9 @@ const groups = computed(() => entries.value);
 .gs-sub { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
 .gs-status { padding: var(--space-6) 0; text-align: center; color: var(--text-3); font-size: var(--fs-md); }
 
-/* 组：标题行 + 字段列（单字段组不画标题——见 rowLabelOf 前缀规则） */
+/* 组：标题行 + 字段组容器（kit FieldGroup；单字段组不画标题——见 rowLabelOf 前缀规则） */
 .gs-group { display: flex; flex-direction: column; gap: var(--space-2); }
 .gs-head { display: flex; align-items: center; gap: var(--space-2); padding-top: var(--space-2); }
 .gs-head-title { font-size: var(--fs-lg); font-weight: 600; color: var(--text-1); }
 .gs-head-desc { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
-.gs-fields { display: flex; flex-direction: column; gap: var(--space-2); }
 </style>
