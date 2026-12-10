@@ -5,14 +5,14 @@
   Agent 设置之后、模型管理之前）。数据面 = sessionDefaults（localStorage 单
   键，整份读写）；本节是唯一写方。新会话从默认设置取初值，不再继承上次
   会话：Agent/预设 · 模型 · 工作区 = 独立会话的草稿身份（singles
-  board.startDraft），思考强度 · 工具调用模式 · 浏览器档 = 输入栏组合初值
-  （ChatInput）。
+  board.startDraft），思考强度 · 工具调用模式 · 浏览器档 · 工具审批 = 输入栏
+  组合初值（ChatInput；工具审批为新会话落会话键 approval，cr-1692）。
   交互同「通用」节：选择即写 + toast；显式设置过的项左条点亮 + 恢复缺省。
   失效项（Agent 已删 / 工作区已删 / 模型连接已删）就地提示——新会话按缺省
   处理（消费方用前回落），此处重新选择或恢复缺省即可。
-  声明路由（cr-1690）：owning 包声明 section = 'sessionDefaults' 的实例级配置键
-  （如权限审批的缺省处置）也渲染在本节——数据面走 config 单键写（服务端配置），
-  控件与提交与「通用」节同源（settings 的 DeclaredConfigField）。
+  本节只有新会话初值，不承载实例级配置项——cr-1690 曾让声明 section 的字段
+  路由进本节，cr-1698 整体退役（cr-1694 权限审批缺省处置迁回通用节后机制零
+  使用；实例级配置一律住「通用」节）。
   ============================================================ -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
@@ -21,18 +21,11 @@ import { useClientContext } from 'ac-client-runtime';
 import { fetchPools, useRosterCore } from 'ac-client-ui-agents/client/api';
 import { discoverPoolModels, poolModelGroups, poolModelReachable } from 'ac-client-ui-llm-pool/client/api';
 import {
-  DeclaredConfigField,
-  getGlobalConfig,
-  getGlobalConfigSchema,
-  groupsForSection,
-  rowLabelOf,
-  useConfigWriter,
-  type GlobalConfigEntry,
-} from 'ac-client-ui-settings/client/api';
-import {
+  APPROVAL_OPTIONS,
   BROWSER_TIER_OPTIONS,
   EFFORT_OPTIONS,
   TOOL_MODE_OPTIONS,
+  type ComposeApproval,
   type ComposeBrowserTier,
   type ComposeEffort,
   type ComposeToolMode,
@@ -124,10 +117,11 @@ function pickWorkspace(v: string): void {
   set('workspaceId', v === WS_UNSPECIFIED ? undefined : v);
 }
 
-// ── 组合初值（思考强度 / 工具调用模式 / 浏览器档——词汇单源 composeOptions.ts）──
+// ── 组合初值（思考强度 / 工具调用模式 / 浏览器档 / 工具审批——词汇单源 composeOptions.ts）──
 const effortOptions = EFFORT_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 const toolModeOptions = TOOL_MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 const browserTierOptions = BROWSER_TIER_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+const approvalOptions = APPROVAL_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 
 /** 失效的缺省项（对应清单已装载才判定——未装载不误报）；新会话按缺省处理 */
 const stale = computed(() => [
@@ -142,27 +136,9 @@ const stale = computed(() => [
     : []),
 ]);
 
-// ── 声明路由到本节的实例级缺省项（cr-1690）：数据面 = config 单键写（服务端
-//    配置，非浏览器本地），生效语义随声明（权限审批 = 即时、对现有会话同样
-//    生效）。目录 RPC 失败 = 该块不渲染（通用节另有错误态）──
-const declaredEntries = ref<GlobalConfigEntry[]>([]);
-const config = ref<Record<string, unknown>>({});
-const writer = useConfigWriter(async () => {
-  config.value = (await getGlobalConfig()).config;
-});
-const declaredFields = computed(() =>
-  groupsForSection(declaredEntries.value, 'sessionDefaults')
-    .flatMap((g) => g.fields.map((f) => ({ field: f, label: rowLabelOf(g, f) }))));
-
 onMounted(() => {
   void roster.requestAgents();
   if (wsBoard && !wsBoard.loaded.value) void wsBoard.refresh();
-  void Promise.all([getGlobalConfigSchema(), getGlobalConfig()])
-    .then(([schema, cfg]) => {
-      declaredEntries.value = schema.groups;
-      config.value = cfg.config;
-    })
-    .catch(() => undefined);
   if (!rpc) return;
   // 预载池数据 + 无发现清单的连接补拉一次（同输入栏模型菜单——未配置的连接选了也没意义）
   void fetchPools(rpc)
@@ -222,24 +198,17 @@ onMounted(() => {
       <IconAction v-if="isSet('browserTier')" icon="rotate-ccw" label="恢复缺省" @click="set('browserTier', undefined)" />
     </FieldRow>
 
-    <!-- 声明路由到本节的实例级缺省项（cr-1690）：控件 / 提交 / 默认态与通用节同源 -->
-    <template v-if="declaredFields.length > 0">
-      <div class="sd-group-title">实例级缺省项——保存即落盘，对所有会话生效（含现有会话）；生效时机见各项说明</div>
-      <DeclaredConfigField
-        v-for="item in declaredFields"
-        :key="item.field.key"
-        :field="item.field"
-        :label="item.label"
-        :config="config"
-        :writer="writer"
-      />
-    </template>
+    <!-- 工具审批（cr-1692）：新会话初值——与上方组合初值同模型（输入栏草稿位取
+         初值、首条消息写会话键 approval）；实例级兜底「权限审批 · 工具需审批时
+         的缺省处置」住「通用」节（cr-1694；本节不承载实例级配置项，cr-1698） -->
+    <FieldRow label="工具审批" description="新会话的初始档位，首次发送时写入会话；缺省跟随模式 / Agent 审批设置（均未设置时用「通用」设置的权限审批缺省处置）" :non-default="isSet('approval')">
+      <Select :options="approvalOptions" :model-value="defaults.approval ?? ''" @update:model-value="set('approval', ($event || undefined) as ComposeApproval | undefined)" />
+      <IconAction v-if="isSet('approval')" icon="rotate-ccw" label="恢复缺省" @click="set('approval', undefined)" />
+    </FieldRow>
   </div>
 </template>
 
 <style scoped>
 .sd-section { display: flex; flex-direction: column; gap: var(--space-4); }
 .sd-sub { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
-/* 实例级缺省项分块标题：与上方「新会话初值」用分隔线划开（语义不同——对全部会话生效） */
-.sd-group-title { padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 </style>

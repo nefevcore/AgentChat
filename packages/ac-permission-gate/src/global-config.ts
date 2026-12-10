@@ -3,8 +3,10 @@
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
 // 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
-// 宿主 config/schema RPC → 设置面板泛化渲染（面板不写死键清单；本组字段经
-// section 路由落「默认会话设置」节——会话未单独设置时的缺省处置归那里，cr-1690）。
+// 宿主 config/schema RPC → 设置面板「通用」节泛化渲染（面板不写死键清单。
+// cr-1690 曾把本组字段路由到「默认会话设置」节，cr-1694 迁回通用节——该节另有
+// 新会话初值「工具审批」行，两个审批项并列易混）。
+
 // 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
 // ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
 // ============================================================
@@ -36,13 +38,12 @@ export const globalConfig: GlobalConfigGroup[] = [
         key: 'settings.' + PERMISSION_GATE_UNIT + '.onAsk',
         label: '工具需审批时的缺省处置',
         type: 'string',
-        section: 'sessionDefaults',
         enum: [...ON_ASK_VALUES],
         // 面板文案与会话档位同词根（allow ≡ 会话 allow-sandbox）——值词不变，只补可读
         // 文案（cr-1686 / cr-1688）；候选短文案受下拉宽度约束，细则在 description
         enumLabels: { allow: '沙箱内自动放行', [ON_ASK_FULL_VALUE]: '全权放行（慎用）', ask: '每次询问（缺省）', deny: '一律拒绝' },
         default: DEFAULT_ON_ASK,
-        description: '工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：allow = 沙箱内自动放行（免弹卡，保留沙箱检查）；allow-full = 全权放行（免弹卡且越过沙箱——含沙箱外路径与机密文件；对未单独配置审批单元的全体 Agent 生效，含自会话 / Agent 间 / 群成员流等无人会话，慎用）；ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项；委派子任务只认发起会话的 approval、不继承本项；修改后对现有会话同样即时生效。防自杀、授权工件与控制面写等恒拦闸不随全权放行跳过。',
+        description: '工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：allow = 沙箱内自动放行（免弹卡，保留沙箱检查）；allow-full = 全权放行（免弹卡且越过沙箱——含沙箱外路径与机密文件；对未单独配置审批单元的全体 Agent 生效，含自会话 / Agent 间 / 群成员流等无人会话，慎用）；ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项（新会话的初始 approval 档位在「默认会话设置 → 工具审批」另设）；委派子任务只认发起会话的 approval、不继承本项；修改后对现有会话同样即时生效。防自杀、授权工件与控制面写等恒拦闸不随全权放行跳过。',
       },
     ],
   },

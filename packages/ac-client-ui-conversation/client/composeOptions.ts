@@ -2,8 +2,9 @@
 // ac-client-ui-conversation/client/composeOptions.ts —— 输入栏组合
 // 词汇单源
 //
-// 三组会话组合项的取值词汇 + 静态选项文案（思考强度 · 工具调用模式 · 浏览器
-// 档）：ChatInput 工具栏控件与设置「默认会话设置」节（SessionDefaultsSection）
+// 四组会话组合项的取值词汇 + 静态选项文案（思考强度 · 工具调用模式 · 浏览器
+// 档 · 工具审批）：ChatInput 工具栏控件与设置「默认会话设置」节
+// （SessionDefaultsSection）
 // 共用——两边各写一份迟早走散。跟当前会话 Agent 联动的文案不在此（工具调用
 // 模式「默认」项的实际档位、程序化项的可用性）——那是 ChatInput 按会话上下文
 // 求值的，缺省值面没有这个上下文，只用静态项。
@@ -15,6 +16,9 @@ export type ComposeEffort = '' | 'low' | 'high' | 'max';
 export type ComposeToolMode = '' | 'tc-base' | 'tc-programmatic' | 'tc-none';
 /** 浏览器档（实验性钮词汇；''=跟随 Agent tags browser-tier 抉择组） */
 export type ComposeBrowserTier = '' | 'observe' | 'manipulate' | 'inject' | 'disabled';
+/** 工具审批（会话键 approval 词汇，cr-1692；''=跟随——不落会话键，审批落
+ *  模式 / Agent 审批设置 > 实例级缺省 > 每次询问链） */
+export type ComposeApproval = '' | 'allow-sandbox' | 'allow-full' | 'ask' | 'deny';
 
 export const EFFORT_OPTIONS: ReadonlyArray<{ value: ComposeEffort; label: string }> = [
   { value: '', label: '思考·关' },
@@ -99,4 +103,16 @@ export const BROWSER_TIER_OPTIONS: ReadonlyArray<ComposeOption<ComposeBrowserTie
     detail: '会话内不可用',
     title: '会话内整体禁用 browser 工具（Agent 有标签也拦）——防误用/省 token',
   },
+];
+
+/** 工具审批选项（cr-1692 新会话初值——设置「默认会话设置」节 + sessionDefaults
+ *  读侧词表）。非空词与会话键 approval 的 enum 同序（ac-conv-settings
+ *  BUILTIN_KEYS，有对账测试）；输入栏实验性菜单的档位文案走服务端键目录，
+ *  不用本表。 */
+export const APPROVAL_OPTIONS: ReadonlyArray<{ value: ComposeApproval; label: string }> = [
+  { value: '', label: '跟随模式 / Agent 审批设置' },
+  { value: 'allow-sandbox', label: '沙箱内自动放行' },
+  { value: 'allow-full', label: '全权放行（慎用）' },
+  { value: 'ask', label: '每次询问' },
+  { value: 'deny', label: '一律拒绝' },
 ];

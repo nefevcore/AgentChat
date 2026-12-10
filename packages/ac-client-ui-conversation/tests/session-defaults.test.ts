@@ -9,6 +9,11 @@
 // 捕获 globalThis.localStorage，故桩须先于被测模块注入——动态 import）。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 /** 内存 localStorage 桩（Map 语义） */
 class MemoryStorage {
@@ -64,6 +69,27 @@ describe('sessionDefaults：新会话初值', () => {
   it('wire 宽容：非法档位值与未知键忽略（不进设置）', () => {
     storage.setItem(KEY, JSON.stringify({ agentId: 7, model: 'zai@glm-5.3', effort: 'ultra', toolMode: 'tc-foo', browserTier: 'root', access: 'full-access' }));
     expect(sd.loadSessionDefaults()).toEqual({ model: 'zai@glm-5.3' });
+  });
+
+  it('工具审批初值（cr-1692）：四档词 round-trip；\'\'（跟随）与存量三值词归一为键缺席', () => {
+    storage.clear();
+    for (const v of ['allow-sandbox', 'allow-full', 'ask', 'deny'] as const) {
+      sd.saveSessionDefaults({ approval: v });
+      expect(sd.loadSessionDefaults()).toEqual({ approval: v });
+    }
+    storage.setItem(KEY, JSON.stringify({ approval: '' }));
+    expect(sd.loadSessionDefaults()).toEqual({});
+    storage.setItem(KEY, JSON.stringify({ approval: 'allow' })); // 存量会话键三值词不是初值词汇（跟随 = 键缺席）
+    expect(sd.loadSessionDefaults()).toEqual({});
+  });
+
+  it('工具审批词汇与会话键 approval 的 enum 同源（两份词表防走散）', async () => {
+    const service = readFileSync(join(here, '..', '..', 'ac-conv-settings', 'src', 'service.ts'), 'utf-8');
+    const enumSrc = service.match(/key: 'approval',\s*enum: \[([^\]]*)\]/)?.[1] ?? '';
+    const serverEnum = [...enumSrc.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
+    const { APPROVAL_OPTIONS } = await import('../client/composeOptions.ts');
+    expect(serverEnum).toEqual(['allow-sandbox', 'allow-full', 'ask', 'deny']);
+    expect(APPROVAL_OPTIONS.map((o) => o.value).filter((v) => v !== '')).toEqual(serverEnum);
   });
 
   it('旧键 agentchat.composePrefs（上次会话选择记录）不读不迁移——升级回到出厂缺省', () => {

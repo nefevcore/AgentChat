@@ -504,14 +504,20 @@ function dirtyConvPatch(): Record<string, string | null> | null {
  *  发送：不回滚表单、不弹 toast（表单即真相，下次发送重试；消费方天然回落
  *  兜底）。成功 = 基线追平 + bump 装配面快照（预览/估算面重取）。
  */
-async function flushConvSettings(conversationId: string | null): Promise<void> {
+async function flushConvSettings(conversationId: string | null, draftKey?: string): Promise<void> {
   if (!conversationId || !rpc) return;
   let patch = dirtyConvPatch();
   // 草稿位暂存的 immediate 键合入（cr-1263）：dirtyConvPatch 排除了 immediate
-  // 键，草稿期选择的值只活在暂存里——此处是其唯一落盘出口（覆盖合入：
-  // 暂存是用户最新选择，优先于任何迟到重置）。
-  for (const [key, value] of Object.entries(pendingImmediate)) {
-    (patch ??= {})[key] = value === '' ? null : value;
+  // 键，草稿期的值（显式选择 / cr-1692 默认播种）只活在暂存里——此处是其
+  // 唯一落盘出口（覆盖合入：暂存是用户最新选择，优先于任何迟到重置）。
+  // cr-1692 属主闸：草稿物化的那次发送（draftKey = 哨兵 id）认领草稿暂存并
+  // 把属主改签为真实 sid（首写失败重试仍认）；此外只合入属主 = 本会话的
+  // 暂存——此前无属主判定，草稿里选 / 播种的档位会串写进切去后发送的别的会话。
+  if (draftKey !== undefined && pendingImmediateFor === draftKey) pendingImmediateFor = conversationId;
+  if (pendingImmediateFor === conversationId) {
+    for (const [key, value] of Object.entries(pendingImmediate)) {
+      (patch ??= {})[key] = value === '' ? null : value;
+    }
   }
   if (patch === null) return;
   try {
@@ -657,6 +663,20 @@ const extKeyValues = reactive<Record<string, string>>({});
  *  切换 watch 重置影响——物化瞬间 toolModeConvKey 变化可能先于 flush
  *  清空表单，竞态免疫），flush 成功后清位。 */
 const pendingImmediate = reactive<Record<string, string>>({});
+/** 暂存属主会话键（cr-1692）：草稿位 = 哨兵 id，物化后改签真实 sid——flush 只
+ *  合入属主 = 本会话的暂存（无属主时草稿里的档位会串写别的会话） */
+let pendingImmediateFor: string | null = null;
+/** 草稿位暂存一笔（属主 = 草稿）；'' = 显式选回跟随（落盘 = 删键） */
+function stashImmediate(key: string, value: string): void {
+  pendingImmediateFor = PENDING_SINGLE_ID;
+  pendingImmediate[key] = value;
+}
+/** 草稿位 immediate 键初值（cr-1692）：内置 approval 取默认会话设置（'' = 跟随
+ *  ——不落会话键，审批落模式 / Agent 设置 > 实例级缺省 > 每次询问链）；其余键
+ *  无初值。只作新会话初值：已有会话走服务端回读，不被默认改写 */
+function draftImmediateDefault(key: string): string {
+  return key === 'approval' ? (loadSessionDefaults().approval ?? '') : '';
+}
 function extKeyOf(key: string): ExpKeyDef | undefined {
   return experimentalKeys.value.find(k => k.key === key);
 }
@@ -677,7 +697,7 @@ async function selectExtKey(key: string, value: string) {
   // 草稿位/无键：写不了 → 暂存随发送边界落盘（cr-1263——immediate 键被
   // dirtyConvPatch 排除，不暂存则值悬空、物化回读后回落默认）
   if (!conversationId || onDraft.value || !rpc) {
-    if (onDraft.value) pendingImmediate[key] = value;
+    if (onDraft.value) stashImmediate(key, value);
     return;
   }
   const patch: Record<string, string | null> = { [key]: value === '' ? null : value };
@@ -712,7 +732,14 @@ watch(toolModeConvKey, async (conversationId) => {
     applyPrefs();
     for (const k of experimentalKeys.value) {
       if (k.key === 'browserTier') continue;
-      extKeyValues[k.key] = k.immediate ? (pendingImmediate[k.key] ?? '') : '';
+      if (!k.immediate) { extKeyValues[k.key] = ''; continue; }
+      // cr-1692：immediate 键初值 = 默认会话设置；草稿暂存（属主 = 草稿）里
+      // 有的以暂存为准（显式选择优先）。非空初值播种暂存——随首条消息落到
+      // 签发后的真实会话键（新会话才写；已有会话走下方回读，不被默认改写）
+      const stashed = pendingImmediateFor === PENDING_SINGLE_ID ? pendingImmediate[k.key] : undefined;
+      const v = stashed ?? draftImmediateDefault(k.key);
+      extKeyValues[k.key] = v;
+      if (stashed === undefined && v !== '') stashImmediate(k.key, v);
     }
     return;
   }
@@ -755,6 +782,11 @@ watch(() => (onDraft.value ? props.single?.draftEpoch : undefined), (epoch, prev
   store.setConvToolMode(toolMode.value);
   browserTier.value = loadSessionDefaults().browserTier ?? '';
   store.setConvBrowserTier(browserTier.value);
+  // cr-1692：工具审批同回默认初值——上一份空壳草稿里的显式选择不带入新草稿
+  const approval = draftImmediateDefault('approval');
+  extKeyValues.approval = approval;
+  if (approval !== '') stashImmediate('approval', approval);
+  else delete pendingImmediate.approval;
 });
 
 /** 工具调用模式档位（静态词表 composeOptions.ts；跟随项 detail 按 Agent tags *  档分流显示，程序化覆盖项在 Agent 无 tc-programmatic 标签时禁选） */
@@ -962,13 +994,15 @@ onUnmounted(() => {
  */
 async function prepareSend(): Promise<boolean> {
   let conversationId = toolModeConvKey.value;
+  let draftKey: string | undefined;
   // 判据同 cr-1060：只在草稿位上派发（全局草稿态不牵连其他会话的发送）
   if (props.single?.id === PENDING_SINGLE_ID && singlesBoard?.isPending()) {
     let session: { id: string } | null = null;
     try { session = await singlesBoard.dispatchDraft(); } catch { return false; }
     conversationId = session?.id ?? conversationId;
+    draftKey = PENDING_SINGLE_ID; // 本次发送 = 草稿物化：认领草稿暂存（cr-1692）
   }
-  await flushConvSettings(conversationId);
+  await flushConvSettings(conversationId, draftKey);
   return true;
 }
 

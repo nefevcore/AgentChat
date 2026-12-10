@@ -363,8 +363,10 @@ export const conversationClientPlugin = clientPlugin({
       }),
     );
     // 设置「默认会话设置」节（cr-1689）：新会话身份与组合初值的显式缺省——
-    // 数据面 sessionDefaults，节宿主随行装卸（settings:section 选举席贡献，
-    // order 12：通用 / Agent 设置之后、模型管理之前）
+    // 数据面 sessionDefaults（浏览器本地），节宿主随行装卸（settings:section
+    // 选举席贡献，order 12：通用 / Agent 设置之后、模型管理之前）。本节只有
+    // 新会话初值——声明字段 section 路由已退役（cr-1698），实例级配置项一律
+    // 住「通用」节
     ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-base-conversation.session-defaults',

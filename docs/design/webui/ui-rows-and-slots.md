@@ -44,10 +44,11 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 
 | 包 | 行 id | 职责 | 声明席位数 |
 |---|---|---|---|
-| `ac-client-ui-conversation` | ui-conversation | 会话域：ctx.sessions（FeedCore/ChatCore）+ talk 视角 + 会话头 / dock / 消息视图三席声明 + settings:section#sessionDefaults(12) + queue·approval·interaction dock 与 token-gauge 头部、System Prompt·文件编辑 aux 选区出厂贡献 + ConversationView 四形态内核族（TranscriptList/ComposerDock）+ 设置「默认会话设置」节（sessionDefaults 数据面 cr-1689 + 声明 `section` 路由的实例级配置项 cr-1690） | 4 |
+| `ac-client-ui-conversation` | ui-conversation | 会话域：ctx.sessions（FeedCore/ChatCore）+ talk 视角 + 会话头 / dock / 消息视图三席声明 + settings:section#sessionDefaults(12) + queue·approval·interaction dock 与 token-gauge 头部、System Prompt·文件编辑 aux 选区出厂贡献 + ConversationView 四形态内核族（TranscriptList/ComposerDock）+ 设置「默认会话设置」节（sessionDefaults 数据面 cr-1689；只有新会话初值——声明 `section` 路由 cr-1698 退役） | 4 |
+
 | `ac-client-ui-layout` | ui-layout | 应用壳：root 席 + AppFrame + 全骨架席位声明（13 席）+ 视角 / 主面板 / 选区选举解析面 + 左栏两壳（活动栏 / 主侧边栏）+ 辅助活动栏 + uiStore | 13 |
 | `ac-client-ui-renderer` | ui-renderer | 渲染地基：vueRenderer / slotRender + SlotOutlet / SlotOutletItem 族 + markdown 管线（useMarkdown / abap-hljs）+ logger + ScrollableViewport（零席位贡献） | 0 |
-| `ac-client-ui-settings` | ui-settings | 设置面板纯壳：左树（叶自 `settings:section` 贡献派生）+ 全局配置保存编排 + schema 引擎 + 设置 UI kit（SettingField / ConfirmDialog / 声明字段行共用件 DeclaredConfigField）+ 通用节（声明驱动，路由字段缺席回退）+ 3 席声明 + overlay 出厂贡献；外域数据面 import 清零 | 3 |
+| `ac-client-ui-settings` | ui-settings | 设置面板纯壳：左树（叶自 `settings:section` 贡献派生）+ 全局配置保存编排 + schema 引擎 + 设置 UI kit（SettingField / ConfirmDialog / 声明字段行共用件 DeclaredConfigField）+ 通用节（声明驱动聚合——实例级配置项一律在此节；字段 `section` 路由 cr-1698 退役）+ 3 席声明 + overlay 出厂贡献；外域数据面 import 清零 | 3 |
 | `ac-client-ui-theme` | ui-theme | 主题行：tokens 双主题 + themeStore（零席位贡献） | 0 |
 | `ac-client-ui-tool` | ui-tool | 工具卡席位宿主：`tool-card:result-view` 声明 + toolLabel / toolIcon / toolResultViews 解析面 + 选举语义（零内联卡） | 1 |
 

@@ -29,7 +29,7 @@ describe('cr-1093 发送时写（ChatInput 写时机接线）', () => {
   it('发送边界机制三件在场：基线 / 脏值 patch / 一次落盘', () => {
     expect(src).toContain('const convBaseline = reactive<Record<string, string>>({});');
     expect(src).toContain('function dirtyConvPatch(): Record<string, string | null> | null {');
-    expect(src).toContain('async function flushConvSettings(conversationId: string | null): Promise<void> {');
+    expect(src).toContain('async function flushConvSettings(conversationId: string | null, draftKey?: string): Promise<void> {');
     expect(src).toContain('async function prepareSend(): Promise<boolean> {');
   });
 
@@ -53,7 +53,7 @@ describe('cr-1093 发送时写（ChatInput 写时机接线）', () => {
 
   it('草稿位 immediate 键暂存接线（cr-1263）：暂存在场 + flush 合入 + 成功清位', () => {
     expect(src).toContain('const pendingImmediate = reactive<Record<string, string>>({});');
-    expect(src).toContain('if (onDraft.value) pendingImmediate[key] = value;');
+    expect(src).toContain('if (onDraft.value) stashImmediate(key, value);');
     expect(src).toContain("(patch ??= {})[key] = value === '' ? null : value;");
     expect(src).toContain('delete pendingImmediate[key]; // 已落盘，暂存清位（失败保留重试）');
   });
@@ -97,6 +97,31 @@ describe('cr-1093 发送时写（ChatInput 写时机接线）', () => {
     // 模型选项与可达性经池域助手（与设置节同源）
     expect(src).toContain('const modelGroups = computed(() => poolModelGroups(llmPools.value));');
     expect(src).toContain('    discoveryAttempted,\n    (name) => rpc.call<{ models?: string[] }>(\'llm/models\', { name }),');
+  });
+
+  it('工具审批新会话初值（cr-1692）：草稿位 immediate 键取默认会话设置并播种暂存——只落新建会话，已有会话走服务端回读', () => {
+    expect(src).toContain("return key === 'approval' ? (loadSessionDefaults().approval ?? '') : '';");
+    expect(src).toContain('const v = stashed ?? draftImmediateDefault(k.key);');
+    const seed = "if (stashed === undefined && v !== '') stashImmediate(k.key, v);";
+    const draftBranch = src.indexOf('if (onDraft.value) {\n    applyPrefs();');
+    const seedAt = src.indexOf(seed);
+    const readBack = src.indexOf("const r = await rpc.call<{ settings?: Record<string, string> }>('conv-settings/get', { conversationId });");
+    expect(draftBranch).toBeGreaterThan(-1);
+    expect(seedAt).toBeGreaterThan(draftBranch); // 播种在草稿位分支内
+    expect(readBack).toBeGreaterThan(seedAt); // 其后才是续聊位的服务端回读（不被默认改写）
+    // 空壳草稿就地重建：工具审批同回默认初值（显式选择不带入新草稿）
+    expect(src).toContain("const approval = draftImmediateDefault('approval');");
+    expect(src).toContain("else delete pendingImmediate.approval;");
+  });
+
+  it('草稿暂存属主闸（cr-1692）：flush 只合入属主 = 本会话的暂存，草稿物化那次发送经 draftKey 认领——不串写切去后发送的别的会话', () => {
+    expect(src).toContain('let pendingImmediateFor: string | null = null;');
+    expect(src).toContain('if (draftKey !== undefined && pendingImmediateFor === draftKey) pendingImmediateFor = conversationId;');
+    expect(src).toContain('if (pendingImmediateFor === conversationId) {');
+    expect(src).toContain('await flushConvSettings(conversationId, draftKey);');
+    expect(src).toContain('draftKey = PENDING_SINGLE_ID;');
+    // 草稿位读暂存须认属主：别的会话（已物化）留下的暂存不作本草稿初值
+    expect(src).toContain('const stashed = pendingImmediateFor === PENDING_SINGLE_ID ? pendingImmediate[k.key] : undefined;');
   });
 
   it('草稿位模型失效回落（cr-1689）：挂载预载池后判一次可达性，确证失效才清覆盖并提示', () => {

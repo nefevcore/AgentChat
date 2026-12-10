@@ -6,19 +6,17 @@
   package.json ac.globalConfig 自述的实例级配置键，构建期聚合）+ config/get
   现值。本组件零键清单：面板长什么样由声明目录决定——新增配置点 = owning
   包加一条声明 + 重跑 gen，前端零改动（cr-1097 的 devMode 硬编码随本面退役，
-  cr-1684）。
-  面板路由（cr-1690）：声明 section 指向其他节的字段不在本节渲染；目标节
-  缺席（行卸载 / 路由写错）时回落本节——设置项不随行装卸静默消失。
+  cr-1684）。实例级配置项一律住本节（字段 section 路由到其他设置节的机制
+  cr-1698 退役）。
   字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField 共用件。
   ============================================================ -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import type { GlobalConfigEntry } from 'ac-extension-core';
 import { FeedbackNotice } from '@agentchat/webui-kit';
-import { clientRuntime } from 'ac-client-runtime';
 import DeclaredConfigField from './DeclaredConfigField.vue';
 import { getGlobalConfig, getGlobalConfigSchema } from '../settingsApi.ts';
-import { GENERAL_SECTION, groupsForSection, rowLabelOf } from '../generalModel.ts';
+import { rowLabelOf } from '../generalModel.ts';
 import { useConfigWriter } from '../configWriter.ts';
 
 const entries = ref<GlobalConfigEntry[]>([]);
@@ -30,22 +28,6 @@ async function reload(): Promise<void> {
   config.value = (await getGlobalConfig()).config;
 }
 const writer = useConfigWriter(reload);
-
-// ── 声明字段的面板路由在场判定：settings:section 贡献的 meta.section（版本
-//    计数轴 D14——域行装卸 → 在场集即时变化）──
-const runtime = clientRuntime();
-const sectionVersion = ref(runtime?.slots.version('settings:section') ?? 0);
-const offSectionSlot = runtime?.on('slots/changed', (key: string) => {
-  if (key === 'settings:section') sectionVersion.value++;
-});
-onBeforeUnmount(() => offSectionSlot?.());
-const presentSections = computed<ReadonlySet<string>>(() => {
-  void sectionVersion.value; // 依赖锚
-  const keys = (clientRuntime()?.slots.entries('settings:section') ?? [])
-    .map((e) => e.meta?.section)
-    .filter((s): s is string => typeof s === 'string' && s !== '');
-  return new Set(keys);
-});
 
 async function load(): Promise<void> {
   try {
@@ -62,8 +44,8 @@ async function load(): Promise<void> {
 
 onMounted(() => { void load(); });
 
-/** 本节渲染的组：未路由 / 路由到本节 / 路由目标缺席（回落）的字段 */
-const groups = computed(() => groupsForSection(entries.value, GENERAL_SECTION, presentSections.value));
+/** 本节渲染的组 = 声明目录全量（实例级配置项一律住本节） */
+const groups = computed(() => entries.value);
 </script>
 
 <template>

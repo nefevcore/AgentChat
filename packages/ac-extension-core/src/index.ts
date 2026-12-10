@@ -128,12 +128,6 @@ export interface GlobalConfigField {
   effect?: GlobalConfigEffect;
   /** 值格式校验（正则源串——非空值须匹配；空串语义由 description 陈述） */
   pattern?: string;
-  /**
-   * 设置面板落点（`settings:section` 选举键，如 'sessionDefaults'）；缺省 =
-   * 通用节。只改控件归属——数据面与生效语义不变（仍是实例级配置键）；目标
-   * 节缺席（行卸载）时回落通用节渲染，设置项不随行装卸静默消失（cr-1690）。
-   */
-  section?: string;
 }
 
 /** 全局配置声明组（一行 / 一单元一组——组内字段同归属） */

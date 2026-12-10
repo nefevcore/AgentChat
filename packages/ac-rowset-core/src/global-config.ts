@@ -5,9 +5,8 @@
 // 元数据单源 = 各 owning 包的声明模块：package.json ac.globalConfig
 // { module } 指向包内模块（约定 ./src/global-config.ts，导出
 // globalConfig: GlobalConfigGroup[]——契约类型住 ac-extension-core）。
-// 「读面在哪，声明就归谁」——设置面板按本目录泛化渲染（缺省「通用」节，
-// 字段可声明 section 路由到其他节），任何一处不写死键清单（cr-1097
-// GeneralSection devMode 硬编码即本面要消的双源）。
+// 「读面在哪，声明就归谁」——设置面板按本目录泛化渲染（「通用」节），任何
+// 一处不写死键清单（cr-1097 GeneralSection devMode 硬编码即本面要消的双源）。
 //
 // 形态同 config-chain（cr-1037）：缺省值要引用实现侧兜底常量——值进
 // 不了 package.json JSON，模块路径声明是发现面单源；构建期 dynamic
@@ -34,7 +33,7 @@ export interface PackageGlobalConfigDecl {
 const DECL_KEYS: readonly string[] = ['module'];
 const GROUP_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 'fields'];
 const FIELD_KEYS: readonly string[] = [
-  'key', 'label', 'description', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern', 'section',
+  'key', 'label', 'description', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern',
 ];
 const FIELD_TYPES: readonly string[] = ['string', 'text', 'number', 'boolean', 'list', 'json', 'file'];
 const EFFECTS: readonly string[] = ['immediate', 'new-shell', 'restart'];
@@ -178,12 +177,6 @@ function validateField(raw: unknown, where: string): GlobalConfigField {
     if (typeof raw.pattern !== 'string') fail(where + ' ' + key, 'pattern 须为正则源串');
     try { new RegExp(raw.pattern); } catch (err) { fail(where + ' ' + key, 'pattern 非合法正则：' + String(err)); }
     field.pattern = raw.pattern;
-  }
-  if (raw.section !== undefined) {
-    if (typeof raw.section !== 'string' || !GROUP_ID_RE.test(raw.section)) {
-      fail(where + ' ' + key, 'section 须为单段词（设置节选举键，如 sessionDefaults）');
-    }
-    field.section = raw.section;
   }
   // 缺省自洽闸置于全部约束就位之后——enum / min-max / pattern 都参与缺省值判定
   if (raw.default !== undefined) {

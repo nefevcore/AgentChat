@@ -1,7 +1,7 @@
 # 会话键契约（conv-settings-conventions）
 
 > 性质：规约——会话设置键（conv-settings）从注册到消费的全生命周期统一契约；新键作者的单一入口档。
-> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）· cr-1690 2026-12-10：权限审批缺省处置的设置项自通用节迁入默认会话设置节（声明 `section` 路由；数据面与四层链不变）。
+> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）· cr-1690 2026-12-10：权限审批缺省处置的设置项自通用节迁入默认会话设置节（声明 `section` 路由；数据面与四层链不变）· cr-1692 2026-12-10：「默认会话设置」增「工具审批」新会话初值（§八——首条消息写会话键；草稿暂存带属主）· cr-1694 2026-12-10：权限审批缺省处置的设置项迁回「通用」节（与「工具审批」行分置两节）· cr-1698 2026-12-10：声明字段 `section` 路由机制退役——本节只有新会话初值，实例级配置项一律住「通用」节（§八）。
 > 读者：要新增或修改会话键的人（内置键 owning 侧 / 生态扩展键作者 / 消费方行作者）；落笔任何键前通读全文。
 
 ## 一、键的旅程与生效模型
@@ -107,7 +107,7 @@
 | toolMode | `tc-*` 开放词 | `effectiveToolMode`（收窄 LLM 工具面） | 专用控件（三档钮） |
 | browserTier | observe/manipulate/inject/disabled | web-tools 分层门禁：disabled 直读拦截；层级判定 = max(Agent levels.browser, 本键)（cr-1092 直读合一——与 grants 注入恒等，并集只升不降） | 专用控件（实验性二级） |
 | issueSubmit | enabled/disabled | **enabled = no-op**（def 无 grants，注入从未发生）；disabled = issue-tools 直读前置拦截 | 泛写口 |
-| approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与全局 config〔cr-1688〕；Agent 层 onAsk 维持三值） | 泛写口（immediate——选择即写，cr-1259）；全局层缺省处置 = 设置「默认会话设置」节（声明路由，cr-1690） |
+| approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与全局 config〔cr-1688〕；Agent 层 onAsk 维持三值） | 泛写口（immediate——选择即写，cr-1259）；全局层缺省处置 = 设置「通用」节「权限审批 · 工具需审批时的缺省处置」（cr-1690 曾迁默认会话设置节，cr-1694 迁回）；新会话初值 = 设置「默认会话设置」节「工具审批」行（浏览器本地 `sessionDefaults`，首条消息写入会话键——cr-1692，§八） |
 | ~~harnessTier~~（生态） | — | **已整键退役（cr-1094）**：原为壳内 registerKey 注册键（宿主侧键目录不可见 = 双树裂痕）+ grants 零消费（cr-1092 已删），disabled 拦截臂是唯一活闸而写面到不了宿主——死键双向空转。会话级禁用改由 Agent 行卸载表达；`run_harness` 工具本体保留 | ——（不再出现在实验目录） |
 
 ### 运行中切换语义（cr-1093 后；cr-1259 增补）
@@ -118,7 +118,8 @@ cr-1087 实测的三种涌现语义（approval 半个 run 生效 / toolMode 下�
 
 ## 六、反模式与防复发
 
-**反模式清单**（发现即改）：直写 `conv-settings/set` 绕过 `flushConvSettings` 发送链（immediate 键泛写口分流除外）；非 immediate 键控件里「选择即写」；**给 run 装配点读的键标 immediate**（读时机不对齐——制造「改了没生效」模糊态）；草稿位读服务端；消费方内联 `humanPresentOf` 判定；前端写死键目录不走 `conv-settings/keys`；给哨兵键写任何值；壳内写会话设置；**新键给 def 加 grants 字段（字段已随 cr-1092 删除）**。
+**反模式清单**（发现即改）：直写 `conv-settings/set` 绕过 `flushConvSettings` 发送链（immediate 键泛写口分流除外）；非 immediate 键控件里「选择即写」；**给 run 装配点读的键标 immediate**（读时机不对齐——制造「改了没生效」模糊态）；草稿位读服务端；消费方内联 `humanPresentOf` 判定；前端写死键目录不走 `conv-settings/keys`；给哨兵键写任何值；壳内写会话设置；**flush 不认属主合入草稿暂存**（串写别的会话，cr-1692）；
+**新键给 def 加 grants 字段（字段已随 cr-1092 删除）**。
 
 | 事故 | 根因 | 沉淀为 |
 |---|---|---|
@@ -128,6 +129,7 @@ cr-1087 实测的三种涌现语义（approval 半个 run 生效 / toolMode 下�
 | cr-1066 | 垫片注册键宿主 set 面不认（读写链静默断） | §二双树裂痕 + 内置语义键进 BUILTIN_KEYS |
 | cr-953/2026-09-26 | requiredTags 门禁退役留 toolAllowedFor 恒 true 过渡形状；browserTier 会话授权到不了执行层 | 恒 true 链已随 cr-1092 清零；可见性断层修复实况见 web-tools 门禁 |
 | cr-911 | 前端包靠 hoisting 隐式生效 | （跨域先例，此处适用）依赖显式声明 |
+| cr-1263 → cr-1692 | 草稿 immediate 暂存扁平无属主：暂存随任意一次发送落盘——草稿里选 / 播种的档位串写进切去后发送的别的会话（显式选择时代偶发；默认播种后必现，实现期发现） | §八暂存属主闸（`pendingImmediateFor` + 物化 `draftKey` 认领） |
 
 新键作者 checklist（按站点，现行）：① 注册（def = 纯 UI 元数据，无值域/无 grants，§二）→ ② UI 自动（实验目录驱动 + 泛写口，§二/§三）→ ③ 写时机免管（发送边界自动，§一/§三）→ ④ 服务端闸与持久化（自动，§三）→ ⑤ 消费方直读定型（一问，§五）。
 
@@ -152,13 +154,15 @@ cr-1087 实测的三种涌现语义（approval 半个 run 生效 / toolMode 下�
 | Agent / 预设 · 模型 · 工作区 | 独立会话草稿身份（PendingMeta，首次发送随 `singles/create` 落盘） | `singles` 行 `board.startDraft` |
 | 思考强度 | 输入栏表单初值（消息级参数，不落盘） | `ChatInput` |
 | 工具调用模式 · 浏览器档 | 输入栏表单初值——会话无显式键时的表单值，发送边界按「表单 vs 基线」写入该会话（§一） | `ChatInput` |
+| 工具审批 | 输入栏表单初值（草稿位暂存）——首条消息物化时随 patch 写会话键 `approval`；**只落新建会话**（已有会话走服务端回读，无显式键也不被默认改写） | `ChatInput` |
 
 规则：
 
-- **键缺席 = 出厂缺省**（默认预设 / Agent 原配置模型 / 思考 High / 跟随 Agent 档 / 工作区不指定）；会话内的选择只属于该会话，任何控件都不写回默认设置（回归锁：`packages/ac-client-ui-conversation/tests/draft-conv-settings.test.ts`）。
+- **键缺席 = 出厂缺省**（默认预设 / Agent 原配置模型 / 思考 High / 跟随 Agent 档 / 审批跟随 / 工作区不指定）；会话内的选择只属于该会话，任何控件都不写回默认设置（回归锁：`packages/ac-client-ui-conversation/tests/draft-conv-settings.test.ts`）。
+- **工具审批 = 新会话初值，落会话键**（cr-1692；与「通用」节的实例级缺省处置分置两节——cr-1694；本节不承载实例级配置项——cr-1698）：草稿位 immediate 键初值取默认会话设置并**播种草稿暂存**（`stashImmediate`），首条消息物化时随 patch 写会话键 `approval`——四层链第一层，压过模式 / Agent 审批设置（`agents/<id>/permission-gate.json` 的 allow = 沙箱档），委派子任务经发起会话快照继承（cr-1393）。实例级缺省处置是第三层兜底，对带 Agent 层覆盖的模式 / Agent 被遮蔽——两项并存、各管一段。**暂存带属主会话键**：草稿 = 哨兵 id，物化那次发送经 `draftKey` 认领并改签真实 sid（首写失败重试仍认）；`flushConvSettings` 只合入属主 = 本会话的暂存。空壳草稿就地重建时审批同回默认初值。
 - **工作区落点三级**（`board.startDraft`）：入口显式（工作区 + 号）> 默认设置 > 顶部新增时当前所在会话的工作区；三级皆无 = 未选择（fresh 门禁，cr-1058）。已有**有实义**（有正文 / 续发 id）的未发送草稿时点新增 = 回到该草稿，身份不回填（'' / 无覆盖本是合法选择，与「尚未选择」不可区分）；空壳草稿（空正文、无续发 id）视同无草稿，新建照常套默认设置。
 - **表单不跨会话残留**：思考强度是消息级参数（不随会话落盘），每次进入会话（single / direct）与草稿就地重建都回默认初值；空壳草稿就地重建时哨兵 id 不变、ChatInput 不重挂，`board` 以草稿视图的 `draftEpoch` 计数通知表单重置（否则「新增」后工具栏还留着上一份草稿里改过的档位）。
 - **失效用前回落**（默认值是「设好就不看」的持久数据，失效必须无感）：默认 Agent 不在名册/预设目录、默认工作区不在登记表 → 视为未设置；默认模型的连接已删 / 模型下架 → 草稿位清覆盖（`ChatInput.dropUnreachableDraftModel`，判定 = `poolModelReachable`，拿不准不动）；设置节对失效项就地提示。
 - 存量 `agentchat.composePrefs` 不迁移：升级即回到出厂缺省。
-- **实例级缺省项经声明路由进本节**（cr-1690）：权限审批的缺省处置（`settings.permission-gate.onAsk`）由 ac-permission-gate 在全局配置声明上标 `section: 'sessionDefaults'`，设置项落本节渲染。它**不是新会话初值**（不写会话键）——仍是四层取值链的全局兜底层（登记表 approval 行），对现有会话与无人会话同样即时生效，会话键与 Agent 设置优先于它；控件 / 提交与通用节同源（settings 的 `DeclaredConfigField`），契约见 [../platform/global-config-declaration.md](../platform/global-config-declaration.md)。
+- **实例级缺省项不进本节，声明字段 `section` 路由机制已退役**（cr-1694 分置两节 → cr-1698 退役机制；取代 cr-1690 的落点迁移）：本节只有新会话初值（浏览器本地 `sessionDefaults`），不消费声明目录、不依赖 settings 公开面。实例级配置项一律渲染在「通用」节——含权限审批的缺省处置（`settings.permission-gate.onAsk`）：它**不是新会话初值**（不写会话键）——仍是四层取值链的全局兜底层（登记表 approval 行），对现有会话与无人会话同样即时生效，会话键与 Agent 设置优先于它。两种设置的分界 = 实例级配置（服务端 `config.json`、对现有会话与无人会话生效）归通用节，新会话初值（只对新会话生效）归本节；契约见 [../platform/global-config-declaration.md](../platform/global-config-declaration.md)。
 

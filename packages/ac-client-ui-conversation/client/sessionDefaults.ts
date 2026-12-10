@@ -3,9 +3,9 @@
 //
 // 新会话的显式缺省（设置 →「默认会话设置」节写入；localStorage 单键
 // agentchat.sessionDefaults）：新建独立会话的身份字段（Agent/预设 · 模型 ·
-// 工作区）与输入栏组合初值（思考强度 · 工具调用模式 · 浏览器档）都取初值
-// 于此。cr-1689 起取代「上次会话选择」回放（composePrefs）——会话内的选择
-// 只属于该会话、不再写回：新会话不继承上一会话的任何设置。
+// 工作区）与输入栏组合初值（思考强度 · 工具调用模式 · 浏览器档 · 工具审批）
+// 都取初值于此。cr-1689 起取代「上次会话选择」回放（composePrefs）——会话内
+// 的选择只属于该会话、不再写回：新会话不继承上一会话的任何设置。
 //
 // 归位：本件住 conversation 行 client（组合表单的 owning 件）。写方 = 设置节
 // SessionDefaultsSection（本行）；读方 = ChatInput〔组合初值〕与 singles 行的
@@ -18,7 +18,9 @@
 //     Agent 档 / 工作区不指定）。'' 只对 effort（思考关闭）与 workspaceId
 //     （未分组）是有效设置值；其余键的 '' 读侧归一为键缺席（与缺省同义）。
 //   · 初值只作初值：Agent/模型/工作区随草稿身份在首次发送时落盘，组合项
-//     在发送边界写会话键（cr-1093）。
+//     在发送边界写会话键（cr-1093）；工具审批（cr-1692）只落新建会话——
+//     首条消息写会话键 approval，压过模式 / Agent 审批设置，委派子任务继承；
+//     已有会话无显式键时不被默认改写（输入栏回读服务端）。
 //   · 失效的缺省值由消费方用前回落：Agent 不在名册/预设目录、工作区不在
 //     登记表 → 视为未设置（singles board.defaultsForDraft）；模型连接已删 /
 //     模型下架 → 草稿位清覆盖（ChatInput.dropUnreachableDraftModel）。
@@ -27,9 +29,11 @@
 // ============================================================
 
 import {
+  APPROVAL_OPTIONS,
   BROWSER_TIER_OPTIONS,
   EFFORT_OPTIONS,
   TOOL_MODE_OPTIONS,
+  type ComposeApproval,
   type ComposeBrowserTier,
   type ComposeEffort,
   type ComposeToolMode,
@@ -50,6 +54,9 @@ export interface SessionDefaults {
   toolMode?: ComposeToolMode;
   /** 浏览器档初值（缺席 = 跟随 Agent 档） */
   browserTier?: ComposeBrowserTier;
+  /** 工具审批初值（cr-1692）：新会话的会话键 approval 初值；缺席 = 跟随
+   *  （不落会话键——审批落模式 / Agent 审批设置 > 实例级缺省 > 每次询问链） */
+  approval?: ComposeApproval;
 }
 
 /** 结构化 localStorage 面（jsdom/node 环境缺省 undefined——既有 try/catch 兜底） */
@@ -82,6 +89,7 @@ export function loadSessionDefaults(): SessionDefaults {
     if (inVocab(EFFORT_OPTIONS, v.effort)) out.effort = v.effort;
     if (inVocab(TOOL_MODE_OPTIONS, v.toolMode) && v.toolMode !== '') out.toolMode = v.toolMode;
     if (inVocab(BROWSER_TIER_OPTIONS, v.browserTier) && v.browserTier !== '') out.browserTier = v.browserTier;
+    if (inVocab(APPROVAL_OPTIONS, v.approval) && v.approval !== '') out.approval = v.approval;
     return out;
   } catch {
     return {}; // 损坏/不可用：出厂缺省

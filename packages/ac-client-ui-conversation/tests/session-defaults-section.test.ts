@@ -41,14 +41,26 @@ describe('默认会话设置节（cr-1689）', () => {
     expect(section).toContain('tone="error"');
   });
 
-  it('声明路由（cr-1690）：owning 包声明 section = sessionDefaults 的实例级配置项（权限审批缺省处置）在本节渲染——控件经 settings 共用件、数据面走 config 单键写；本节不写死键清单', () => {
-    // 契约类型经 settings 公开面转出——通道包 client 面跨包只许 <pkg>/client/api（不直连 ac-extension-core）
-    expect(section).not.toContain("from 'ac-extension-core'");
-    expect(section).toContain("  useConfigWriter,\n  type GlobalConfigEntry,\n} from 'ac-client-ui-settings/client/api';");
-    expect(section).toContain("groupsForSection(declaredEntries.value, 'sessionDefaults')");
-    expect(section).toContain('  DeclaredConfigField,\n  getGlobalConfig,\n  getGlobalConfigSchema,');
-    expect(section).toContain(':writer="writer"');
-    expect(section).not.toContain('permission-gate'); // 落点由 owning 包的声明决定
-    expect(section).not.toContain('setConfigKey('); // 写入只有共用件一份实现
+  it('工具审批初值行（cr-1692）：选项来自 composeOptions（APPROVAL_OPTIONS）、选择即整份写回、恢复缺省删键——本节唯一的审批项（实例级兜底「工具需审批时的缺省处置」住「通用」节，cr-1694）', () => {
+    expect(section).toContain('const approvalOptions = APPROVAL_OPTIONS.map((o) => ({ value: o.value, label: o.label }));');
+    expect(section).toContain('<FieldRow label="工具审批"');
+    expect(section).toContain(`:model-value="defaults.approval ?? ''" @update:model-value="set('approval', ($event || undefined) as ComposeApproval | undefined)"`);
+    expect(section).toContain(`label="恢复缺省" @click="set('approval', undefined)"`);
+  });
+
+  it('组合初值词汇单源：四组选项均来自 composeOptions（APPROVAL_OPTIONS 在列）', () => {
+    for (const name of ['EFFORT_OPTIONS', 'TOOL_MODE_OPTIONS', 'BROWSER_TIER_OPTIONS', 'APPROVAL_OPTIONS']) {
+      expect(section).toContain(name);
+    }
+  });
+
+  it('本节只有新会话初值：不承载实例级配置项（字段 section 路由 cr-1698 退役）——无声明字段分块、不依赖 settings 公开面', () => {
+    expect(section).not.toContain('DeclaredConfigField');
+    expect(section).not.toContain('groupsForSection');
+    expect(section).not.toContain('sd-group-title'); // 「实例级缺省项」分块标题随机制退役
+    expect(section).not.toContain("from 'ac-client-ui-settings/client/api'");
+    expect(section).not.toContain('getGlobalConfig');
+    // 本节全部数据面 = sessionDefaults（浏览器本地）的唯一写方
+    expect(section.match(/saveSessionDefaults\(/g)).toHaveLength(1);
   });
 });
