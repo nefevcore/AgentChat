@@ -9,7 +9,7 @@
 // 取数与增删编排归宿主（useAgentSettings）——本件只管过滤、行卡呈现与新建表单。
 // ============================================================
 import { computed, ref } from 'vue';
-import { Avatar, BusyRing, Button, FieldRow, Icon, Input, Modal, SearchInput, Select } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Button, FieldGroup, FieldRow, Icon, Input, Modal, SearchInput, Select } from '@agentchat/webui-kit';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 import type { LlmProviderStat } from './rosterApi.ts';
 import { loadPoolModelCache } from './poolModelCache.ts';
@@ -183,21 +183,23 @@ function submitCreate() {
 
     <div class="as-foot">点击行卡进入配置 · 档案写入 <code>agents/&lt;id&gt;/agent.json</code> · 模型连接在「模型管理」定义</div>
 
-    <!-- 新建弹窗（kit Modal + FieldRow 表单） -->
+    <!-- 新建弹窗（kit Modal + FieldGroup 表单——字段行装组，cr-1699） -->
     <Modal :visible="showCreate" title="新建 Agent" :width="460" :z-index="1200" @close="showCreate = false">
       <div class="al-form">
-        <FieldRow label="名称" description="会话侧栏与消息气泡显示的名字">
-          <Input v-model="draftName" placeholder="如：ABAP 开发顾问" @keyup.enter="submitCreate" />
-        </FieldRow>
-        <FieldRow label="ID" description="留空则按名称自动生成（字母 / 数字 / 连字符 / 下划线）">
-          <Input v-model="draftId" placeholder="可选" />
-        </FieldRow>
-        <FieldRow label="模型连接" description="可选——连接的 baseUrl 与 API Key 在「模型管理」定义">
-          <Select :options="providerOptions" :model-value="draftProvider" @update:model-value="onProviderChange" />
-        </FieldRow>
-        <FieldRow v-if="draftProvider" label="模型" description="默认 = 该连接的默认模型；清单来自连接的模型发现">
-          <Select :options="modelOptions" :model-value="draftModel" @update:model-value="draftModel = $event" />
-        </FieldRow>
+        <FieldGroup>
+          <FieldRow label="名称" description="会话侧栏与消息气泡显示的名字">
+            <Input v-model="draftName" placeholder="如：ABAP 开发顾问" @keyup.enter="submitCreate" />
+          </FieldRow>
+          <FieldRow label="ID" description="留空则按名称自动生成（字母 / 数字 / 连字符 / 下划线）">
+            <Input v-model="draftId" placeholder="可选" />
+          </FieldRow>
+          <FieldRow label="模型连接" description="可选——连接的 baseUrl 与 API Key 在「模型管理」定义">
+            <Select :options="providerOptions" :model-value="draftProvider" @update:model-value="onProviderChange" />
+          </FieldRow>
+          <FieldRow v-if="draftProvider" label="模型" description="默认 = 该连接的默认模型；清单来自连接的模型发现">
+            <Select :options="modelOptions" :model-value="draftModel" @update:model-value="draftModel = $event" />
+          </FieldRow>
+        </FieldGroup>
         <div v-if="createError" class="al-form-error">{{ createError }}</div>
       </div>
       <template #footer>
@@ -213,7 +215,7 @@ function submitCreate() {
 <style scoped>
 .al { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .al-list { display: flex; flex-direction: column; gap: 2px; }
-/* 新建弹窗表单：kit FieldRow 栈 */
+/* 新建弹窗表单：kit FieldGroup（字段行装组，cr-1699）；gap = 组与错误提示的间距 */
 .al-form { padding: 14px 20px; display: flex; flex-direction: column; gap: 8px; }
 .al-form-error { color: var(--err); font-size: var(--fs-sm); }
 </style>

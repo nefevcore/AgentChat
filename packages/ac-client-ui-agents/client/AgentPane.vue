@@ -18,7 +18,7 @@ import type { FieldMeta } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
 import type { AgentBrief } from './useAgentSettings.ts';
 import { defaultRpc, filterFields, resolveTabProps, SettingField, sortedAgentSettingsTabs, toFields } from 'ac-client-ui-settings/client/api';
-import { Avatar, BusyRing, Button, Checkbox, FeedbackNotice, FieldRow, Icon, IconAction, Input, Segmented, Select, StatusDot, Tabs, Textarea } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Button, Checkbox, FeedbackNotice, FieldGroup, FieldRow, Icon, IconAction, Input, Segmented, Select, StatusDot, Tabs, Textarea } from '@agentchat/webui-kit';
 import { TimerPane } from 'ac-client-ui-timer/client/api';
 // 模型发现 / 池模型归一化经 ui-llm-pool（池域词汇，domain→domain 契约边）
 import { fetchPoolModels, modelOnProviderSwitch, poolDefaultModel, poolModelEntries } from 'ac-client-ui-llm-pool/client/api';
@@ -447,46 +447,51 @@ async function removeAvatar() {
     <div class="ap-body">
       <!-- ====== 基本信息 ====== -->
       <div v-if="tab === 'info'" class="ap-fields">
-        <FieldRow label="名称" description="会话侧栏、消息气泡与会话头显示的名字；点击左侧头像更换（PNG / JPEG / WebP / SVG，不超过 2MB）">
-          <button type="button" class="ap-avatar" :disabled="avatarUploading" title="点击更换头像" @click="pickAvatar">
-            <Avatar :src="avatarSrc" :name="agentName" :size="40" />
-          </button>
-          <input
-            ref="avatarInput"
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml"
-            hidden
-            @change="onAvatarFile"
-          >
-          <Input
-            :model-value="raw.name ?? ''"
-            placeholder="输入 Agent 名称"
-            class="ap-name-input"
-            @update:model-value="emit('update:raw', { ...raw, name: $event })"
-          />
-          <IconAction v-if="avatarSrc" icon="trash" label="移除头像" @click="removeAvatar" />
-          <FeedbackNotice v-if="avatarUploading" text="上传中…" tone="busy" />
-        </FieldRow>
-        <FeedbackNotice v-if="avatarError" class="ap-notice" :text="avatarError" tone="error" />
-
-        <FieldRow label="工具调用模式" description="LLM 工具面的形态——会话输入框可临时覆盖本档">
-          <div class="ap-choice">
-            <Segmented :items="modeItems" :model-value="modeValue" @update:model-value="setToolMode" />
-            <div class="ap-choice-desc">{{ modeVocab.description }}</div>
-          </div>
-        </FieldRow>
-
-        <FieldRow label="浏览器层级" description="browser 工具的能力面：只读 ⊂ 交互 ⊂ 注入——会话输入框可临时提档或禁用">
-          <div class="ap-choice">
-            <Segmented :items="browserItems" :model-value="browserValue" @update:model-value="setBrowserLevel" />
-            <div v-if="!browserEquipped" class="ap-choice-note">
-              <Icon name="info" :size="12" />
-              <span>browser 行未装备——层级随行生效。到「插件与装配 → Agent 壳」下本 Agent 的基座视图装备 browser 行后可设。</span>
+        <!-- 页签体 = 一组（kit FieldGroup，cr-1699）；名称行的上载 / 失败反馈随行
+             （组容器的直系子元素一律视作行、画行间细线——脚注 / 反馈不夹在行间） -->
+        <FieldGroup>
+          <FieldRow label="名称" description="会话侧栏、消息气泡与会话头显示的名字；点击左侧头像更换（PNG / JPEG / WebP / SVG，不超过 2MB）">
+            <div class="ap-field-body">
+              <div class="ap-name-ctrl">
+                <button type="button" class="ap-avatar" :disabled="avatarUploading" title="点击更换头像" @click="pickAvatar">
+                  <Avatar :src="avatarSrc" :name="agentName" :size="40" />
+                </button>
+                <input
+                  ref="avatarInput"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  hidden
+                  @change="onAvatarFile"
+                >
+                <Input
+                  :model-value="raw.name ?? ''"
+                  placeholder="输入 Agent 名称"
+                  class="ap-name-input"
+                  @update:model-value="emit('update:raw', { ...raw, name: $event })"
+                />
+                <IconAction v-if="avatarSrc" icon="trash" label="移除头像" @click="removeAvatar" />
+              </div>
+              <FeedbackNotice v-if="avatarUploading" text="上传中…" tone="busy" />
+              <FeedbackNotice v-if="avatarError" :text="avatarError" tone="error" />
             </div>
-            <div v-else class="ap-choice-desc">{{ browserVocab.description }}</div>
-          </div>
-        </FieldRow>
-
+          </FieldRow>
+          <FieldRow label="工具调用模式" description="LLM 工具面的形态——会话输入框可临时覆盖本档">
+            <div class="ap-choice">
+              <Segmented :items="modeItems" :model-value="modeValue" @update:model-value="setToolMode" />
+              <div class="ap-choice-desc">{{ modeVocab.description }}</div>
+            </div>
+          </FieldRow>
+          <FieldRow label="浏览器层级" description="browser 工具的能力面：只读 ⊂ 交互 ⊂ 注入——会话输入框可临时提档或禁用">
+            <div class="ap-choice">
+              <Segmented :items="browserItems" :model-value="browserValue" @update:model-value="setBrowserLevel" />
+              <div v-if="!browserEquipped" class="ap-choice-note">
+                <Icon name="info" :size="12" />
+                <span>browser 行未装备——层级随行生效。到「插件与装配 → Agent 壳」下本 Agent 的基座视图装备 browser 行后可设。</span>
+              </div>
+              <div v-else class="ap-choice-desc">{{ browserVocab.description }}</div>
+            </div>
+          </FieldRow>
+        </FieldGroup>
         <div class="as-anno">行的装备与行内配置不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图。配置保存后下次运行生效。</div>
       </div>
 
@@ -496,43 +501,41 @@ async function removeAvatar() {
           <Icon name="book-open" :size="14" />
           <div><b>AGENTS.md</b> 是人格文档（persona 行装载进提示词）；<b>SYSTEM.md</b> 覆盖平台装配的系统提示词（进阶）。未启用 = 不使用自定义内容。</div>
         </div>
-        <FieldRow label="AGENTS.md" description="定义 Agent 的角色、行为和能力边界">
-          <div class="ap-doc">
-            <Checkbox :model-value="agentEnabled" @update:model-value="emit('update:agentEnabled', $event)">启用自定义内容</Checkbox>
-            <Textarea
-              v-if="agentEnabled"
-              code
-              :rows="14"
-              :model-value="agentContent"
-              placeholder="输入 AGENTS.md 内容…"
-              @update:model-value="emit('update:agentContent', $event)"
-            />
-          </div>
-        </FieldRow>
-        <FieldRow label="SYSTEM.md" description="覆盖平台装配的系统提示词——进阶，留空即用平台默认">
-          <div class="ap-doc">
-            <Checkbox :model-value="sysEnabled" @update:model-value="emit('update:sysEnabled', $event)">启用自定义内容</Checkbox>
-            <Textarea
-              v-if="sysEnabled"
-              code
-              :rows="14"
-              :model-value="sysContent"
-              placeholder="输入 SYSTEM.md 内容…"
-              @update:model-value="emit('update:sysContent', $event)"
-            />
-          </div>
-        </FieldRow>
+        <FieldGroup>
+          <FieldRow label="AGENTS.md" description="定义 Agent 的角色、行为和能力边界">
+            <div class="ap-doc">
+              <Checkbox :model-value="agentEnabled" @update:model-value="emit('update:agentEnabled', $event)">启用自定义内容</Checkbox>
+              <Textarea
+                v-if="agentEnabled"
+                code
+                :rows="14"
+                :model-value="agentContent"
+                placeholder="输入 AGENTS.md 内容…"
+                @update:model-value="emit('update:agentContent', $event)"
+              />
+            </div>
+          </FieldRow>
+          <FieldRow label="SYSTEM.md" description="覆盖平台装配的系统提示词——进阶，留空即用平台默认">
+            <div class="ap-doc">
+              <Checkbox :model-value="sysEnabled" @update:model-value="emit('update:sysEnabled', $event)">启用自定义内容</Checkbox>
+              <Textarea
+                v-if="sysEnabled"
+                code
+                :rows="14"
+                :model-value="sysContent"
+                placeholder="输入 SYSTEM.md 内容…"
+                @update:model-value="emit('update:sysContent', $event)"
+              />
+            </div>
+          </FieldRow>
+        </FieldGroup>
       </div>
 
       <!-- ====== 模型 ====== -->
       <div v-else-if="tab === 'llm'" class="ap-fields">
         <template v-if="llmFields.length > 0">
-          <!-- 连接选择（连接定义归模型管理——此处只选用；「默认」= 跟随模型池
-               默认连接，不写 provider / model 覆盖） -->
-          <FieldRow label="模型连接" description="选择模型连接（baseUrl / API Key 在「模型管理」定义，Agent 面不可覆盖）；「默认」= 跟随模型池的默认连接">
-            <Select class="ap-llm-conn" :options="llmProviderOptions" :model-value="llmProvider" @update:model-value="selectLlmProvider" />
-          </FieldRow>
-          <!-- 当前生效读出（配置态在场信息，非动作结果反馈——两段结构不压平） -->
+          <!-- 当前生效读出（配置态在场信息，非动作结果反馈——两段结构不压平）：
+               置于组前——页签顶部常驻，不随字段多寡滚出视野 -->
           <div class="ap-llm-effective">
             <StatusDot :size="6" status="ok" />
             <span class="ap-llm-effective-txt">
@@ -540,42 +543,47 @@ async function removeAvatar() {
               <span class="ap-llm-src"> · {{ llmSummary.provider || '自动路由' }} · {{ MODEL_SOURCE_LABEL[llmSummary.source] }}</span>
             </span>
           </div>
-          <!-- 字段平铺（cr-173 分组标题退役：字段序即 schema 序） -->
-          <template v-for="f in llmVisible" :key="f.key">
-            <FieldRow :label="f.label" :description="f.description" :non-default="isLlmOverridden(f.key)">
-              <div class="ap-llm-ctrl">
-                <span class="ui-badge" :class="isLlmOverridden(f.key) ? 'info' : 'dim'">{{ isLlmOverridden(f.key) ? '本 Agent' : '继承' }}</span>
-                <!-- 模型 ID：纯下拉（「默认」= 按全局设置的默认模型处理；清单 =
-                     连接发现缓存 ∪ 自动读取，无手输无「读取」按钮） -->
-                <Select
-                  v-if="f.key === 'model'"
-                  class="ap-llm-models"
-                  :options="llmModelSelectOptions"
-                  :model-value="(typeof llmRaw.model === 'string' && llmRaw.model) || ''"
-                  @update:model-value="setLLM('model', $event)"
-                />
-                <!-- 推理力度：与会话输入框同词汇（无 / low / high / max；无 = 关闭思考输出） -->
-                <Select
-                  v-else-if="f.key === 'reasoning_effort'"
-                  class="ap-llm-models"
-                  :options="effortOptions"
-                  :model-value="effortSelectValue"
-                  @update:model-value="setLLM('reasoning_effort', $event)"
-                />
-                <SettingField v-else :field="f" :model-value="getLLM(f.key)" @update:model-value="setLLM(f.key, $event)" />
-                <!-- 原生 title（cr-226）：kit Tooltip 的提示节点在滚动 / 裁剪祖先内
-                     会溢出；IconAction 自带 title + aria-label 双通道 -->
-                <IconAction v-if="isLlmOverridden(f.key)" icon="rotate-ccw" :label="revertLabelOf(f.key)" @click="revertLlmToInherit(f.key)" />
+          <FieldGroup>
+            <!-- 连接选择（连接定义归模型管理——此处只选用；「默认」= 跟随模型池
+                 默认连接，不写 provider / model 覆盖） -->
+            <FieldRow label="模型连接" description="选择模型连接（baseUrl / API Key 在「模型管理」定义，Agent 面不可覆盖）；「默认」= 跟随模型池的默认连接">
+              <Select class="ap-llm-conn" :options="llmProviderOptions" :model-value="llmProvider" @update:model-value="selectLlmProvider" />
+            </FieldRow>
+            <!-- 字段平铺（cr-173 分组标题退役：字段序即 schema 序）；模型行的默认值
+                 脚注 / 清单读取错误随行（组内行间不夹非行元素，cr-1699） -->
+            <FieldRow v-for="f in llmVisible" :key="f.key" :label="f.label" :description="f.description" :non-default="isLlmOverridden(f.key)">
+              <div class="ap-field-body">
+                <div class="ap-llm-ctrl">
+                  <span class="ui-badge" :class="isLlmOverridden(f.key) ? 'info' : 'dim'">{{ isLlmOverridden(f.key) ? '本 Agent' : '继承' }}</span>
+                  <!-- 模型 ID：纯下拉（「默认」= 按全局设置的默认模型处理；清单 =
+                       连接发现缓存 ∪ 自动读取，无手输无「读取」按钮） -->
+                  <Select
+                    v-if="f.key === 'model'"
+                    class="ap-llm-models"
+                    :options="llmModelSelectOptions"
+                    :model-value="(typeof llmRaw.model === 'string' && llmRaw.model) || ''"
+                    @update:model-value="setLLM('model', $event)"
+                  />
+                  <!-- 推理力度：与会话输入框同词汇（无 / low / high / max；无 = 关闭思考输出） -->
+                  <Select
+                    v-else-if="f.key === 'reasoning_effort'"
+                    class="ap-llm-models"
+                    :options="effortOptions"
+                    :model-value="effortSelectValue"
+                    @update:model-value="setLLM('reasoning_effort', $event)"
+                  />
+                  <SettingField v-else :field="f" :model-value="getLLM(f.key)" @update:model-value="setLLM(f.key, $event)" />
+                  <!-- 原生 title（cr-226）：kit Tooltip 的提示节点在滚动 / 裁剪祖先内
+                       会溢出；IconAction 自带 title + aria-label 双通道 -->
+                  <IconAction v-if="isLlmOverridden(f.key)" icon="rotate-ccw" :label="revertLabelOf(f.key)" @click="revertLlmToInherit(f.key)" />
+                </div>
+                <template v-if="f.key === 'model'">
+                  <div v-if="!isLlmOverridden('model') && llmModelDefaultHint" class="ap-hint">{{ llmModelDefaultHint }}</div>
+                  <FeedbackNotice v-if="!llmModelOptionsMerged.length && llmModelsError" :text="llmModelsError" tone="error" />
+                </template>
               </div>
             </FieldRow>
-            <div v-if="f.key === 'model' && !isLlmOverridden('model') && llmModelDefaultHint" class="ap-hint">{{ llmModelDefaultHint }}</div>
-            <FeedbackNotice
-              v-if="f.key === 'model' && !llmModelOptionsMerged.length && llmModelsError"
-              class="ap-notice"
-              :text="llmModelsError"
-              tone="error"
-            />
-          </template>
+          </FieldGroup>
         </template>
         <div v-else class="as-empty">{{ llmFiltered.length === 0 ? '未找到匹配的设置' : '当前模型无可用配置项' }}</div>
       </div>
@@ -603,8 +611,10 @@ async function removeAvatar() {
 .ap-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
 .ap-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .ap-fields { display: flex; flex-direction: column; gap: 8px; }
-.ap-notice { align-self: flex-start; max-width: 100%; }
-.ap-hint { font-size: var(--fs-xs); color: var(--text-3); margin: -2px 0 0 2px; }
+.ap-hint { font-size: var(--fs-xs); color: var(--text-3); margin-left: 2px; }
+/* 行内附属内容随行（cr-1699：组容器的直系子元素一律视作行——脚注 / 反馈不能夹在
+   行间）：控件位 = 纵向列，首行控件横排，其后是该行的脚注 / 反馈 */
+.ap-field-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 
 /* 名称行：头像（可点换图的原生 button——键盘可达）+ 名称输入 + 移除 */
 .ap-avatar {
@@ -612,6 +622,7 @@ async function removeAvatar() {
   border-radius: var(--r-full); line-height: 0; flex: none;
 }
 .ap-avatar:disabled { cursor: progress; opacity: 0.7; }
+.ap-name-ctrl { align-self: stretch; display: flex; align-items: center; gap: 8px; }
 .ap-name-input { flex: 1; min-width: 0; }
 
 /* 抉择组：Segmented + 选中档说明 / 前置条件提示（FieldRow 控件位内独占一列） */
@@ -631,7 +642,7 @@ async function removeAvatar() {
 .ap-llm-conn { min-width: 180px; max-width: 280px; }
 .ap-llm-models { flex: 1; min-width: 140px; max-width: 320px; }
 /* 字段行控件列（徽章 + 控件 + 复位钮）：徽章恒在控件左侧，不随宽度折行 */
-.ap-llm-ctrl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.ap-llm-ctrl { align-self: stretch; display: flex; align-items: center; gap: 6px; }
 .ap-llm-ctrl > .ui-badge, .ap-llm-ctrl > .ui-icon-action { flex: none; }
 .ap-llm-effective {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%;

@@ -2,14 +2,14 @@
 // ============================================================
 // StagingReviewModal.vue —— 暂存插件人审（P3；cr-1682 换 kit 件）
 // 文件树 + 内容预览 + requiredGrants 强制勾选 + 批准/拒绝
-// 表单与按钮归 kit 标准件（Modal / Button / FieldRow / Checkbox / Icon）；
+// 表单与按钮归 kit 标准件（Modal / Button / FieldGroup / FieldRow / Checkbox / Icon）；
 // 勾选警示补 risk 词（permission-gate-handoff §②：人审 UI 须认识 risk）。
 // ============================================================
 import { ref, watch } from 'vue';
 import type { StagingRecord, StagingFileInfo, PluginPermissionsView } from 'ac-client-ui-settings/client/api';
 import * as api from './pluginApi.ts';
 import { useClientContext } from 'ac-client-runtime';
-import { Button, Checkbox, FieldRow, Icon, Modal } from '@agentchat/webui-kit';
+import { Button, Checkbox, FieldGroup, FieldRow, Icon, Modal } from '@agentchat/webui-kit';
 
 const props = defineProps<{
   record: StagingRecord | null;
@@ -137,8 +137,8 @@ const GRANT_WARN: Record<string, string> = {
 <template>
   <Modal :visible="!!record" title="暂存插件人审" :width="760" :z-index="1250" @close="emit('close')">
     <div v-if="record" class="review-body">
-      <!-- 概览（kit FieldRow——标签上、值下） -->
-      <div class="review-overview">
+      <!-- 概览（kit FieldGroup + FieldRow——组容器描边 / 行间细线；行内标签上、值下） -->
+      <FieldGroup class="review-overview">
         <FieldRow label="插件">
           <strong>{{ record.manifest.name }}</strong>
           <span class="review-ver">v{{ record.manifest.version }}</span>
@@ -150,7 +150,7 @@ const GRANT_WARN: Record<string, string> = {
           <Button variant="ghost" size="sm" @click="copyHash">{{ copied ? '已复制' : '复制' }}</Button>
         </FieldRow>
         <FieldRow label="创建时间"><span>{{ record.createdAt.replace('T', ' ').slice(0, 19) }}</span></FieldRow>
-      </div>
+      </FieldGroup>
 
       <!-- 授予勾选（高危权限缺省不勾） -->
       <div class="review-grants">
@@ -195,9 +195,10 @@ const GRANT_WARN: Record<string, string> = {
 
 <style scoped>
 .review-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow-y: auto; }
-.review-overview { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
-.review-overview :deep(.ui-field) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 8px 12px; }
-.review-overview :deep(.ui-field:last-child) { border-bottom: 0; }
+/* 概览组（kit FieldGroup 收编原手写归平规则，cr-1699）：圆角随弹窗内同级块（r-md，
+   选择器带 .review-body 压过组容器缺省值——不赌打包顺序）；行密度比设置表单紧一档 */
+.review-body .review-overview { border-radius: var(--r-md); }
+.review-overview :deep(.ui-field) { padding: 8px 12px; }
 .review-overview :deep(.ui-field-ctrl) { gap: 10px; font-size: var(--fs-sm); color: var(--text-2); flex-wrap: wrap; }
 .review-overview :deep(.ui-field-label-name) { font-size: var(--fs-xs); color: var(--text-3); font-weight: 400; }
 .review-ver { font-size: var(--fs-xs); color: var(--text-3); font-family: var(--font-mono); }

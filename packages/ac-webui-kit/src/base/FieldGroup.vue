@@ -6,6 +6,8 @@
   行归平不经行选择器：容器下发四个可继承变量（--field-border / --field-radius /
   --field-radius-bar / --field-shadow），FieldRow 与读同名变量的同配方行（业务自建）
   自动归平——容器不认行的类名。
+  cr-1699：设置表单的统一形态——仓内全部字段行消费方装组（对账门 tests/field-group-
+  form.test.ts）。直系子元素一律视作行：行附属的脚注 / 反馈须留在行内，不夹在行间。
 -->
 <template>
   <div class="ui-field-group"><slot /></div>
