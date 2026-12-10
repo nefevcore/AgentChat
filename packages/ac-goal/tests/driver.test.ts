@@ -1,5 +1,6 @@
 // ============================================================
-// ac-goal goal-round 驱动（cr-1050）：轮次记账 meta 贯通 + 等待态门。
+// ac-goal goal-round 驱动（cr-1050）：轮次记账 meta 贯通 + 等待态门；
+// 补位点（cr-1695）：job/settled 补位在会话有在途 run 时挂到门收口点。
 // 编排：真 cordis 树（tools/agent-loop/agentStore/jobs/goal）× 假
 // conversation（记录投递）——驱动面收束即验，不跑真 LLM。
 // ============================================================
@@ -14,10 +15,17 @@ import * as goalRow from '../src/index.ts';
 const booted: { ctx: Context; fibers: Fiber[] }[] = [];
 let delivered: Array<{ agent: string; message: string; options: Record<string, unknown> }> = [];
 
-/** 假 conversation：记录 goal-round 投递（deliver 形状——主线/壳两方言叶同构） */
+/** 假 conversation 实例登记（取用绕开 ctx.get 的服务代理形态） */
+const fakes: FakeConversationService[] = [];
+
+/** 假 conversation：记录 goal-round 投递（deliver 形状——主线/壳两方言叶同构）。
+ *  active = 该会话有在途 run（isRunActive 面——cr-1695 补位点选择；置 undefined = 无该面的旧方言叶） */
 class FakeConversationService extends Service {
+  active = false;
+  isRunActive: (() => boolean) | undefined = () => this.active;
   constructor(ctx: Context) {
     super(ctx, 'conversation');
+    fakes.push(this);
   }
   deliver(agent: string, message: string, options: Record<string, unknown> = {}) {
     delivered.push({ agent, message, options });
@@ -41,6 +49,7 @@ class FakeAgentStoreService extends Service {
 
 async function boot(opts: { withJobs?: boolean } = {}) {
   delivered = [];
+  fakes.length = 0;
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const rows: Array<unknown> = [toolsRow, llmRow, loopRow, FakeAgentStoreService, FakeConversationService];
@@ -62,6 +71,25 @@ afterEach(async () => {
     }
   }
 });
+
+/** 假 conversation 取用（isRunActive 面驱动） */
+function conversationOf(): FakeConversationService {
+  return fakes[0]!;
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+/** 会话门收口（conversation/run-settled emit——driveRun 收束尾、链跑已尽） */
+function gateEmpties(ctx: Context) {
+  ctx.emit('conversation/run-settled', { agentId: 'a', conversationId: 'user~a', run: 'run-x' });
+}
+
+/** owner 自杀一次：登记手动收束 job → jobs.kill（记 killedBy='owner'）→ 兑现 killed */
+function ownerKills(ctx: Context, ownerAgentId: string, conversationId?: string) {
+  const job = manualJob(ctx, ownerAgentId, conversationId, { status: 'killed', detail: 'signal: SIGKILL' });
+  ctx.jobs.kill(ctx.jobs.list(ownerAgentId).at(-1)!.id, ownerAgentId);
+  job.settle();
+}
 
 /** 模拟一次 run 收束（loop/after-run emit——驱动面唯一入口） */
 function runSettles(
@@ -187,4 +215,61 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(delivered).toHaveLength(0);
   });
+
+  it('cr-1695：在途 run 内 owner 自杀 → 补位不投（不排在它后面）；该 run 收束后由 after-run 主路径恰投一轮', async () => {
+    const { ctx } = await boot();
+    ctx.goals.create('a', 'user~a', '完成目标');
+    const conversation = conversationOf();
+    conversation.active = true; // 杀任务的 run 在途
+    for (let i = 0; i < 3; i++) {
+      ownerKills(ctx, 'a', 'user~a');
+      await tick(); // 现场形态：逐次 kill（上一个 job 已收束再杀下一个）
+    }
+    // 回归：此前每 kill 一次即投一轮——3 条同号轮信排进该 run 的 next-turn 队列
+    expect(delivered).toHaveLength(0);
+    // run 收束：after-run 主路径评估等待门（job 已终态）→ 恰投一轮
+    conversation.active = false;
+    runSettles(ctx);
+    await tick();
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.message).toContain('Round: 1/20');
+    // 轮信入队被链跑消费、链跑至目标收口 → 门收口：挂起的再评估不重复投
+    ctx.goals.update('a', 'user~a', { status: 'completed' });
+    gateEmpties(ctx);
+    await tick();
+    expect(delivered).toHaveLength(1);
+  });
+
+  it('cr-1695：after-run 已评估过门（job 在途 → 暂缓）、job 才收束 → 门收口补位恰投一轮（缺口唤醒不丢）', async () => {
+    const { ctx } = await boot();
+    ctx.goals.create('a', 'user~a', '完成目标');
+    const conversation = conversationOf();
+    conversation.active = true;
+    const job = manualJob(ctx, 'a', 'user~a', { status: 'killed', detail: 'signal: SIGKILL' });
+    ctx.jobs.kill(ctx.jobs.list('a')[0]!.id, 'a'); // stopping——job 在途
+    runSettles(ctx); // after-run：等待门拦截（job 在途）不催轮
+    await tick();
+    expect(delivered).toHaveLength(0);
+    job.settle(); // after-run 已过、run 收束尾仍在途 → 挂起不投
+    await tick();
+    expect(delivered).toHaveLength(0);
+    conversation.active = false;
+    gateEmpties(ctx); // 门收口 → 兑现再评估：门开即投
+    await tick();
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.message).toContain('Round: 1/20');
+    gateEmpties(ctx); // 挂起一次性：兑现即摘
+    await tick();
+    expect(delivered).toHaveLength(1);
+  });
+
+  it('cr-1695：conversation 无 isRunActive 面（旧方言叶）→ 即时补位，行为不变', async () => {
+    const { ctx } = await boot();
+    ctx.goals.create('a', 'user~a', '完成目标');
+    conversationOf().isRunActive = undefined;
+    ownerKills(ctx, 'a', 'user~a');
+    await tick();
+    expect(delivered).toHaveLength(1);
+  });
 });
+

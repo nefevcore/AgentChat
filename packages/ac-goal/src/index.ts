@@ -11,7 +11,8 @@
 //     后又自己跑起来）。
 //   · 等待态门（cr-1050）：收束时本 Agent 有活跃 job/busy 子 Agent →
 //     暂缓开新轮——完成通知回投唤醒的 run 收束点再评估，门开即投
-//     （owner 自杀形态无通知，由 job/settled 监听补位）。
+//     （owner 自杀形态无通知，由 job/settled 监听补位；该会话有在途
+//     run 时补位挂到门收口点，cr-1695）。
 //   · 轮次记账：goal-round run（信封 meta[GOAL_ROUND_META]）收束时
 //     roundsDone+1；达到 maxRounds（创建时可设，缺省 20，上限 200）
 //     → 自动暂停并注明。MAX_AUTO_WAKES 只约束单 deliver 链内的
@@ -127,6 +128,11 @@ function isGoalStatus(v: unknown): v is GoalStatus {
   return v === 'active' || v === 'paused' || v === 'completed' || v === 'blocked';
 }
 
+/** 门收口再评估挂号键（cr-1695）：owner × 会话桶——NUL 分隔（端点 / 会话键词表不含该字符） */
+function recheckKeyOf(agentId: string, conversationId: string): string {
+  return agentId + '\u0000' + conversationId;
+}
+
 /**
  * goal-round 投递消息（状态经消息面到达模型）。
  * DSH 同款单块形态（dsh-goal-round-driver prompt 模板）：
@@ -180,6 +186,8 @@ interface ConversationLike {
     inbound: string,
     options: { origin: 'goal'; conversationId: string; meta?: Record<string, unknown> },
   ): Promise<unknown>;
+  /** 单会话门活跃判定（cr-1390 F3）：该会话键是否有在途 run——补位点选择（cr-1695） */
+  isRunActive?(conversationId: string): boolean;
 }
 
 /**
@@ -211,6 +219,9 @@ function activeWaitOf(ctx: Context, agentId: string, conversationId: string): st
 }
 
 export class GoalsService extends Service {
+  /** 门收口再评估挂号（cr-1695）：job/settled 补位时该会话有在途 run 的桶键集——conversation/run-settled 兑现即摘 */
+  private readonly gateRecheck = new Set<string>();
+
   constructor(ctx: Context) {
     super(ctx, 'goals');
 
@@ -224,12 +235,30 @@ export class GoalsService extends Service {
     // 无完成通知可依赖）由本面补位投轮；正常完成的通知 run 收束会重新
     // 评估等待门（after-run 主路径），此处再投只会 steer 注入通知 run——
     // 不计轮数、白耗一轮执行，故收窄到缺口形态。
+    // cr-1695：补位点 = 该会话无在途 run 的时刻。owner 自杀发生在本会话
+    // 一个 run 的工具步内——run 在途时投轮只会排进它后面的 next-turn
+    // 队列，而该 run 收束点的 after-run 主路径还会再投一轮：每 kill 一次
+    // 多积一条同号轮信，逐条被链跑消费成整轮执行（2026-12-10 实证：一个
+    // run 内 kill 5 次，排队积起 5 条 goal_round）。在途 run 在场 → 挂到
+    // conversation/run-settled（门已收口、链跑已尽）再评估——既不与
+    // after-run 重复，也不丢「after-run 已评估过门、job 才收束」的唤醒。
     this.ctx.on('job/settled', (job) => {
       const owner = job.ownerAgentId;
       if (owner === undefined) return;
       if (!(job.killedBy === 'owner' && job.status !== 'failed')) return;
-      void this.deliverNextRound(owner, job.conversationId ?? owner + '~' + owner);
-    }, { description: 'owner 自杀形态 job 收束后补位续投 goal 下一轮' });
+      const conversationId = job.conversationId ?? owner + '~' + owner;
+      const conversation = this.ctx.get('conversation', false) as ConversationLike | undefined;
+      if (conversation?.isRunActive?.(conversationId) === true) {
+        this.gateRecheck.add(recheckKeyOf(owner, conversationId));
+        this.ctx.logger.info('[goals] goal-round 补位挂门收口（conv=%C，job=%C）：会话有在途 run——其收束点自会评估等待门', conversationId, job.id);
+        return;
+      }
+      void this.deliverNextRound(owner, conversationId);
+    }, { description: 'owner 自杀形态 job 收束后补位续投 goal 下一轮（会话有在途 run 则挂门收口点）' });
+    this.ctx.on('conversation/run-settled', (payload: { agentId: string; conversationId: string }) => {
+      if (!this.gateRecheck.delete(recheckKeyOf(payload.agentId, payload.conversationId))) return;
+      void this.deliverNextRound(payload.agentId, payload.conversationId);
+    }, { description: '门收口补位：挂起的等待门再评估在此兑现（此刻无在途 run，轮信直达 run 不排队）' });
   }
 
   // ============================================================
@@ -276,7 +305,7 @@ export class GoalsService extends Service {
 
   /**
    * 投递下一轮 goal-round（无目标/非 active/有等待态 = 静默不投）。
-   * after-run 主路径与 job/settled 再评估共用——等待门判定单源。
+   * after-run 主路径与 job/settled 再评估（即时 / 门收口点，cr-1695）共用——等待门判定单源。
    */
   private async deliverNextRound(agentId: string, conversationId: string): Promise<void> {
     try {
