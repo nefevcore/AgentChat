@@ -1,6 +1,6 @@
 {
- "scannedHead": "79141f75bbd512917592c0db0448f155e836b809",
- "generatedAt": "2026-12-10T00:04:35.609Z",
+ "scannedHead": "7b95b7aa8dd79982c0af72892fd3f1ed8b4e783d",
+ "generatedAt": "2026-12-10T03:32:19.042Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10470,6 +10470,11 @@
     "sha": "636647d4d06e321147e7dc95605980e94ecc3729",
     "date": "2026-12-10",
     "subject": "feat(config): cr-1684 全局配置声明契约 ac.globalConfig——owning 包自述实例级配置键，构建期聚合进 row-catalog，设置「通用」节声明驱动泛化渲染（devMode 硬编码退役）"
+   },
+   {
+    "sha": "33772fdbaba7d7ec522058a7570d71431203a439",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1684 ~ cr-1685（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1685 详情）"
    }
   ],
   "1685": [
@@ -10497,6 +10502,18 @@
     "sha": "5def4e815f5344bdb0c10f238fd3898baa705de0",
     "date": "2026-12-10",
     "subject": "fix(edit): cr-1685 批1 语法预检正则盲区——关键字后与控制括号后的 / 按正则处理（return /re/.test 合法编辑被误拦）"
+   },
+   {
+    "sha": "33772fdbaba7d7ec522058a7570d71431203a439",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1684 ~ cr-1685（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1685 详情）"
+   }
+  ],
+  "1687": [
+   {
+    "sha": "7b95b7aa8dd79982c0af72892fd3f1ed8b4e783d",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1687 Agent 设置面板按 tag 退役后模型重写——列表页与编辑器整件重写（kit 标准件 + 原型二设置语言：页头 / ui-row 行卡 / 四页签「基本信息 / 人格 / 模型 / 定时任务」，档位抉择改 Segmented + 选中档说明）；tag 色相残留清零（agent-pool-tag / tier-opt / --tag-hue / color-mix）；加载与保存失败就地反馈 + 保存 toast；离开编辑器的未保存守护；装配读写仅在第三方插件页签在场时走；新建按服务端派生 id 直进编辑器"
    }
   ]
  }

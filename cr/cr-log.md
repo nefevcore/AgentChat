@@ -1704,4 +1704,7 @@
 - 【cr-1683 2026-12-09 edit 移除 anchor 行范围定位（cr-1672 实测效果不佳：22 次失败 7 次，行号漂移致每改一处须重读）+ 唯一性校验改精确匹配优先（仅归一化后重复不再直接拒）】
 - 【cr-1684 2026-12-10 全局配置声明契约 ac.globalConfig：各 owning 包自述实例级配置键（package.json 指向包内声明模块，缺省值引用实现常量）→ gen 聚合进 row-catalog 顶层 globalConfig → 宿主 config/schema RPC → 设置「通用」节声明驱动泛化渲染（GeneralSection devMode 硬编码退役）】
 - 【cr-1685 2026-12-10 edit 写回前语法预检升级（账本实证驱动，分 5 批）：关键字后正则盲区 / .vue 分段校验 / tsconfig 按 JSONC / 报错话术不再引导绕 write / JS·TS 改真实解析器】
+- 【cr-1686 2026-12-10 通用设置枚举下拉回显不跟随现值修复（GeneralSection 即时型控件恒绑 undefined → SettingField 回落声明缺省：写已落盘而显示不动，实测「切不动」）+ 全局配置声明增 enumLabels 候选文案（契约 / 聚合闸 / 面板映射）+ 权限审批缺省处置对齐会话档位词汇（沙箱内自动放行 / 每次询问 / 一律拒绝，声明序由宽到严；full 档仍仅会话级——cr-1261 裁决不动） #config #webui #permission-gate →cr-1684 →cr-1261】
+- 【cr-1687 2026-12-10 Agent 设置面板按 tag 退役后模型重写（kit 标准件 + 原型二设置语言）：列表页（页头 + 搜索计数 + ui-row 行卡：Avatar + 模式徽章人话词面 + 生效模型摘要）与编辑器（基本信息 / 人格 / 模型 / 定时任务四页签，档位抉择改 kit Segmented + 选中档动态说明）；tag 色相残留清零（agent-pool-tag / tier-opt / --tag-hue 死色相表 / color-mix×3）；保存与加载失败就地反馈 + 保存 toast；离开编辑器的未保存守护（返回 / 上下切换）；装配读写仅在第三方插件页签在场时走（开编辑器不再为算装配拉活壳）；新建后按服务端派生 id 进编辑器】
+- 【cr-1688 2026-12-10 权限门全局层 onAsk 开放第四档 allow-full（用户裁决推翻 cr-1261 第三层部分：全局 config 可选全权放行——免卡注 full-access；Agent 层维持三值、子任务臂不继承）+ 通用节四档文案 #permission-gate #config #webui →cr-1261 →cr-1686】
 
