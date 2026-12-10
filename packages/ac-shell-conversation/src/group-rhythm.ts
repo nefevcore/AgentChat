@@ -93,13 +93,17 @@ function rhythmWindowLabel(): string {
 
 /**
  * 节奏引导行：`[引导 群聊节奏] 近 1 小时群内 N 条，你发了 M 条` + 超阈值
- * `，活跃度已失控，请注意`；唤醒面另起一句，**只陈述事实不给指令**：
+ * `，活跃度已失控，请注意`；唤醒面另起一句，**只有计数，计数之后不接解释**：
  *   · 本轮由用户发言唤醒（userWake）：「本轮由用户发言唤醒」——用户对全群说的
- *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言，不给沉默提示；
- *   · 否则成员帖面：「本次唤醒 K 条成员帖：A 条 @你，B 条未提及你」——仅在
- *     存在未提及时附一句**提示**（「未提及你的帖通常是成员间对账，不必逐条接」），
- *     不是「不是叫你」的定性也不是「保持沉默」的命令（cr-1678：首版措辞被
- *     模型当硬规则执行，用户致谢全员沉默）。回不回仍归群契约。
+ *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言；
+ *   · 否则成员帖面：「本次唤醒 K 条成员帖：A 条 @你，B 条未提及你」。
+ *
+ * 计数之后为什么什么都不接（cr-1650 → cr-1678 → cr-1691 → cr-1693 四轮）：本行
+ * 手里只有计数，破折号后能写的只有两类——关于帖内容的断言（「通常是成员间对账」
+ * 是风暴特写，科普 / 例行简报 / 不 @ 却在回你的帖都被误标），或许可与指令（「不是
+ * 叫你」「保持沉默」「不必逐条接」）。模型要么花推理推翻它，要么照着它把自己该
+ * 接的帖判成沉默。「没被 @」这个事实由计数本身给出；「不必回应每条消息」群契约
+ *（GROUP_CONTRACT_TEXT）已经写了，本行不重复。回不回，归模型与群契约。
  */
 export function rhythmGuideLine(pulse: GroupPulse, threshold: number): string {
   const warning = pulse.total > threshold ? '，活跃度已失控，请注意' : '';
@@ -110,7 +114,6 @@ export function rhythmGuideLine(pulse: GroupPulse, threshold: number): string {
   } else if (pulse.wake.count > 0) {
     const unmentioned = pulse.wake.count - pulse.wake.mentioned;
     line += `。本次唤醒 ${pulse.wake.count} 条成员帖：${pulse.wake.mentioned} 条 @你，${unmentioned} 条未提及你`;
-    if (unmentioned > 0) line += '——未提及你的帖通常是成员间对账，不必逐条接';
   }
   return line + '。';
 }
