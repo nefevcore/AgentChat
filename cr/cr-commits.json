@@ -1,6 +1,6 @@
 {
- "scannedHead": "9f226338c0cc85788cfcecfa2bcdd931b472938a",
- "generatedAt": "2026-12-10T15:28:15.569Z",
+ "scannedHead": "869c7e687aa2303b806e1ea90925e174f1cafbc4",
+ "generatedAt": "2026-12-10T16:51:31.876Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9810,6 +9810,11 @@
     "sha": "93751226b87e6a3f8ca802e64668ab39b8b246bf",
     "date": "2026-12-07",
     "subject": "chore(cr): cr-commits 投影同步（cr-1637 / cr-1638）"
+   },
+   {
+    "sha": "869c7e687aa2303b806e1ea90925e174f1cafbc4",
+    "date": "2026-12-11",
+    "subject": "fix(archive): cr-1702 整理轮残留出清 + cr-1701 总结换轴为交接快照"
    }
   ],
   "1638": [
@@ -10686,6 +10691,11 @@
     "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "2bb4b4ae4bf7cd435ff1945dcf8343819f88e18a",
+    "date": "2026-12-10",
+    "subject": "chore(cr): cr-commits 投影同步——cr-1696（6de18644）/ cr-1697（7e6160c3）/ cr-1699（9f226338）三条功能提交入反向索引"
    }
   ],
   "1697": [
@@ -10698,6 +10708,11 @@
     "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "2bb4b4ae4bf7cd435ff1945dcf8343819f88e18a",
+    "date": "2026-12-10",
+    "subject": "chore(cr): cr-commits 投影同步——cr-1696（6de18644）/ cr-1697（7e6160c3）/ cr-1699（9f226338）三条功能提交入反向索引"
    }
   ],
   "1698": [
@@ -10722,6 +10737,25 @@
     "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "2bb4b4ae4bf7cd435ff1945dcf8343819f88e18a",
+    "date": "2026-12-10",
+    "subject": "chore(cr): cr-commits 投影同步——cr-1696（6de18644）/ cr-1697（7e6160c3）/ cr-1699（9f226338）三条功能提交入反向索引"
+   }
+  ],
+  "1701": [
+   {
+    "sha": "869c7e687aa2303b806e1ea90925e174f1cafbc4",
+    "date": "2026-12-11",
+    "subject": "fix(archive): cr-1702 整理轮残留出清 + cr-1701 总结换轴为交接快照"
+   }
+  ],
+  "1702": [
+   {
+    "sha": "869c7e687aa2303b806e1ea90925e174f1cafbc4",
+    "date": "2026-12-11",
+    "subject": "fix(archive): cr-1702 整理轮残留出清 + cr-1701 总结换轴为交接快照"
    }
   ]
  }
