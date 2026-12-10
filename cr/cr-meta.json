@@ -2239,7 +2239,7 @@
    ]
   },
   "1692": {
-   "status": "doing",
+   "status": "done",
    "scopes": [
     "#webui",
     "#session",
@@ -2259,6 +2259,69 @@
    ],
    "refs": [
     1691
+   ]
+  },
+  "1694": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#config",
+    "#permission-gate"
+   ],
+   "refs": [
+    1690,
+    1692
+   ]
+  },
+  "1695": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#fix"
+   ],
+   "refs": [
+    1050
+   ]
+  },
+  "1696": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    168
+   ]
+  },
+  "1697": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1696
+   ]
+  },
+  "1698": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#config",
+    "#permission-gate"
+   ],
+   "refs": [
+    1690,
+    1694,
+    1692
+   ]
+  },
+  "1699": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1697,
+    1687
    ]
   }
  }

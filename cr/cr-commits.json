@@ -1,6 +1,6 @@
 {
- "scannedHead": "f4078f67f744f9f31e4d40184c794afc3171b81b",
- "generatedAt": "2026-12-10T12:54:00.207Z",
+ "scannedHead": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
+ "generatedAt": "2026-12-10T15:13:50.599Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10616,6 +10616,23 @@
     "sha": "f4078f67f744f9f31e4d40184c794afc3171b81b",
     "date": "2026-12-10",
     "subject": "fix(group): cr-1693 群节奏引导行回到纯计数——计数之后不接任何解释句（cr-1691 许可句一并了结）"
+   },
+   {
+    "sha": "6e068b7154aa6694880653312392dfea33d91aae",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1691 ~ cr-1693（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1692": [
+   {
+    "sha": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1692 默认会话设置新增「工具审批」新会话初值——新会话按它落会话键 approval（压过模式 / Agent 审批设置，委派子任务继承）；cr-1694 权限审批缺省处置设置项迁回「通用」节；cr-1698 声明字段 section 面板路由机制退役——默认会话设置回归纯粹的新会话初值"
+   },
+   {
+    "sha": "6e068b7154aa6694880653312392dfea33d91aae",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1691 ~ cr-1693（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
   "1693": [
@@ -10623,6 +10640,32 @@
     "sha": "f4078f67f744f9f31e4d40184c794afc3171b81b",
     "date": "2026-12-10",
     "subject": "fix(group): cr-1693 群节奏引导行回到纯计数——计数之后不接任何解释句（cr-1691 许可句一并了结）"
+   },
+   {
+    "sha": "6e068b7154aa6694880653312392dfea33d91aae",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1691 ~ cr-1693（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1694": [
+   {
+    "sha": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1692 默认会话设置新增「工具审批」新会话初值——新会话按它落会话键 approval（压过模式 / Agent 审批设置，委派子任务继承）；cr-1694 权限审批缺省处置设置项迁回「通用」节；cr-1698 声明字段 section 面板路由机制退役——默认会话设置回归纯粹的新会话初值"
+   }
+  ],
+  "1695": [
+   {
+    "sha": "f16105d29648e05b5c91493e30ce96cb557ff4d8",
+    "date": "2026-12-10",
+    "subject": "fix(goal): cr-1695 job/settled 补位改挂门收口点——会话有在途 run 时不再即时投轮（每 kill 一次多排一条 goal_round 的根修）"
+   }
+  ],
+  "1698": [
+   {
+    "sha": "251dd8b3a1e808683d65be055f10c09dd1a07eb1",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1692 默认会话设置新增「工具审批」新会话初值——新会话按它落会话键 approval（压过模式 / Agent 审批设置，委派子任务继承）；cr-1694 权限审批缺省处置设置项迁回「通用」节；cr-1698 声明字段 section 面板路由机制退役——默认会话设置回归纯粹的新会话初值"
    }
   ]
  }
