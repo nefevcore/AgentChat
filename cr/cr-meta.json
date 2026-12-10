@@ -2204,6 +2204,29 @@
     1082,
     1682
    ]
+  },
+  "1689": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#session"
+   ],
+   "refs": [
+    1093,
+    1058
+   ]
+  },
+  "1690": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#config",
+    "#permission-gate"
+   ],
+   "refs": [
+    1689,
+    1684
+   ]
   }
  }
 }

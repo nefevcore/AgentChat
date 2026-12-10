@@ -1,6 +1,6 @@
 {
- "scannedHead": "ec4019f275ac77f5c54fd45c7071fedfc65d0516",
- "generatedAt": "2026-12-10T06:37:29.407Z",
+ "scannedHead": "4eec8a5ff2e9b9d0c50233aa37d96cf8b3d9cd85",
+ "generatedAt": "2026-12-10T09:20:23.420Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10536,6 +10536,11 @@
     "sha": "62073153ad78fb360c04469e0afc7644a0e30559",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1686 ~ cr-1688（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1687 对应 commit）"
+   },
+   {
+    "sha": "68fe0350efe468e55cf86b877dee3337cab434be",
+    "date": "2026-12-10",
+    "subject": "chore(cr): cr-commits 投影同步——cr-1686（8b3c3934）/ cr-1688（ec4019f2）两条功能提交入反向索引"
    }
   ],
   "1687": [
@@ -10560,6 +10565,30 @@
     "sha": "62073153ad78fb360c04469e0afc7644a0e30559",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1686 ~ cr-1688（cr-log.md + cr-meta.json + cr-commits 投影——含 cr-1687 对应 commit）"
+   },
+   {
+    "sha": "68fe0350efe468e55cf86b877dee3337cab434be",
+    "date": "2026-12-10",
+    "subject": "chore(cr): cr-commits 投影同步——cr-1686（8b3c3934）/ cr-1688（ec4019f2）两条功能提交入反向索引"
+   }
+  ],
+  "1689": [
+   {
+    "sha": "4eec8a5ff2e9b9d0c50233aa37d96cf8b3d9cd85",
+    "date": "2026-12-10",
+    "subject": "feat(config): cr-1690 全局配置声明字段增 section 面板路由（缺省通用；目标节缺席回落通用）——「工具需审批时的缺省处置」自「通用」节迁入「默认会话设置」节；数据面与生效语义不变"
+   },
+   {
+    "sha": "4b1959e4b0cb700219972e51493036f754b9df3b",
+    "date": "2026-12-10",
+    "subject": "feat(webui): cr-1689 前端新增「默认会话设置」——新会话从默认设置取初值，不再继承上一个会话里的选择；工作区 + 号新建的会话挂所点击的工作区"
+   }
+  ],
+  "1690": [
+   {
+    "sha": "4eec8a5ff2e9b9d0c50233aa37d96cf8b3d9cd85",
+    "date": "2026-12-10",
+    "subject": "feat(config): cr-1690 全局配置声明字段增 section 面板路由（缺省通用；目标节缺席回落通用）——「工具需审批时的缺省处置」自「通用」节迁入「默认会话设置」节；数据面与生效语义不变"
    }
   ]
  }
