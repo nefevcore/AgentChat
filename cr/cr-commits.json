@@ -1,6 +1,6 @@
 {
- "scannedHead": "4eec8a5ff2e9b9d0c50233aa37d96cf8b3d9cd85",
- "generatedAt": "2026-12-10T09:20:23.420Z",
+ "scannedHead": "f4078f67f744f9f31e4d40184c794afc3171b81b",
+ "generatedAt": "2026-12-10T12:54:00.207Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10011,6 +10011,11 @@
     "sha": "9b0ecbe4c568e0b202121df62edccf7380fafd0e",
     "date": "2026-12-10",
     "subject": "refactor(shell): cr-1680 退役 ac-conversation——契约面归位 ac-shell-conversation"
+   },
+   {
+    "sha": "f4078f67f744f9f31e4d40184c794afc3171b81b",
+    "date": "2026-12-10",
+    "subject": "fix(group): cr-1693 群节奏引导行回到纯计数——计数之后不接任何解释句（cr-1691 许可句一并了结）"
    }
   ],
   "1651": [
@@ -10420,6 +10425,11 @@
     "sha": "a053360cf748530856d6f2a901a353045462e447",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1678（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "f4078f67f744f9f31e4d40184c794afc3171b81b",
+    "date": "2026-12-10",
+    "subject": "fix(group): cr-1693 群节奏引导行回到纯计数——计数之后不接任何解释句（cr-1691 许可句一并了结）"
    }
   ],
   "1679": [
@@ -10582,6 +10592,11 @@
     "sha": "4b1959e4b0cb700219972e51493036f754b9df3b",
     "date": "2026-12-10",
     "subject": "feat(webui): cr-1689 前端新增「默认会话设置」——新会话从默认设置取初值，不再继承上一个会话里的选择；工作区 + 号新建的会话挂所点击的工作区"
+   },
+   {
+    "sha": "4f7183e750d35e94afaf2264305858c521599622",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1689 ~ cr-1690（cr-log.md + cr-meta.json + cr-commits 投影）"
    }
   ],
   "1690": [
@@ -10589,6 +10604,25 @@
     "sha": "4eec8a5ff2e9b9d0c50233aa37d96cf8b3d9cd85",
     "date": "2026-12-10",
     "subject": "feat(config): cr-1690 全局配置声明字段增 section 面板路由（缺省通用；目标节缺席回落通用）——「工具需审批时的缺省处置」自「通用」节迁入「默认会话设置」节；数据面与生效语义不变"
+   },
+   {
+    "sha": "4f7183e750d35e94afaf2264305858c521599622",
+    "date": "2026-12-10",
+    "subject": "chore(cr): 台账同步 cr-1689 ~ cr-1690（cr-log.md + cr-meta.json + cr-commits 投影）"
+   }
+  ],
+  "1691": [
+   {
+    "sha": "f4078f67f744f9f31e4d40184c794afc3171b81b",
+    "date": "2026-12-10",
+    "subject": "fix(group): cr-1693 群节奏引导行回到纯计数——计数之后不接任何解释句（cr-1691 许可句一并了结）"
+   }
+  ],
+  "1693": [
+   {
+    "sha": "f4078f67f744f9f31e4d40184c794afc3171b81b",
+    "date": "2026-12-10",
+    "subject": "fix(group): cr-1693 群节奏引导行回到纯计数——计数之后不接任何解释句（cr-1691 许可句一并了结）"
    }
   ]
  }

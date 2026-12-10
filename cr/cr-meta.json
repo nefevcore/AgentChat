@@ -2227,6 +2227,39 @@
     1689,
     1684
    ]
+  },
+  "1691": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#prompt"
+   ],
+   "refs": [
+    1678
+   ]
+  },
+  "1692": {
+   "status": "doing",
+   "scopes": [
+    "#webui",
+    "#session",
+    "#permission-gate"
+   ],
+   "refs": [
+    1689,
+    1690,
+    1688
+   ]
+  },
+  "1693": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#prompt"
+   ],
+   "refs": [
+    1691
+   ]
   }
  }
 }
