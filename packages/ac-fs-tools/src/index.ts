@@ -455,6 +455,8 @@ type VersionsFace = {
         }
         // 注入：run 级 durable（与 skill 正文同通道——进工作数组一次、后续
         // 步继承；落账经 loop/inject-consumed → ac-ledger，attachments 随行）
+        // cr-1704：attachments 带 filename——降级占位/跳过说明按名指认（缺省回落
+        // ref = 绝对路径长串，与回执里的文件名对不上）
         const loop = ctx.get('agentLoop', false) as
           | { injectDurable(handle: string, message: { role: string; content: string; attachments?: unknown[] }, meta?: { injectSource: string; label?: string }): boolean }
           | undefined;
@@ -468,7 +470,7 @@ type VersionsFace = {
           {
             role: 'user',
             content: '已注入图片 ' + names + '（read_image 调用回执）——图片本体随本消息的附件投递，请基于图片内容继续任务。',
-            attachments: images.map((i) => ({ kind: 'image', ref: i.ref, mime: i.mime, ...(detail !== undefined ? { detail } : {}) })),
+            attachments: images.map((i) => ({ kind: 'image', ref: i.ref, mime: i.mime, filename: i.name, ...(detail !== undefined ? { detail } : {}) })),
           },
           { injectSource: 'image', label: '已注入图片 ' + names },
         );

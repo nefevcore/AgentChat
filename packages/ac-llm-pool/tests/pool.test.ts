@@ -299,7 +299,12 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
         messages: [{ role: 'user', content: 'q', attachments: [{ kind: 'image', ref: 'files/user/_tmp/bad.exe', filename: 'bad.exe' }] }],
       }).catch(() => undefined);
       const b4 = bodies[3].messages[0].content as any[];
-      expect(b4[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义）: bad.exe]' });
+      expect(b4[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: bad.exe]' });
+      // cr-1704：注入后文件被删 → 同 ref 后续轮降级占位（LRU 缓存不给已删文件
+      // 续命——删除/撤权须即时生效）；占位自带回放语境（此前观察仍有效）
+      fs.rmSync(path.join(root, up.path));
+      await ctx.llm.chat({ model: 'v-1', messages: [{ role: 'user', content: 'q', attachments: att }] }).catch(() => undefined);
+      expect(bodies[4].messages[0].content[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: files/user/_tmp/dot.png]' });
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -335,7 +340,7 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
         messages: [{ role: 'user', content: 'q', attachments: [{ kind: 'image', ref: 'files/user/_tmp/tall.png', filename: 'tall.png' }] }],
       }).catch(() => undefined);
       const tall = bodies[0].messages[0].content as any[];
-      expect(tall[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义）: tall.png]' });
+      expect(tall[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: tall.png]' });
 
       await ctx.llm.chat({
         model: 'v-1',

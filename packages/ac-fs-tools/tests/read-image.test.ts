@@ -96,11 +96,12 @@ describe('read_image（cr-1352）', () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]!.message.role).toBe('user');
     expect(captured[0]!.message.content).toContain('dot.png');
-    const atts = captured[0]!.message.attachments as Array<{ kind: string; ref: string; mime: string }>;
+    const atts = captured[0]!.message.attachments as Array<{ kind: string; ref: string; mime: string; filename?: string }>;
     expect(atts).toHaveLength(1);
     expect(atts[0]!.kind).toBe('image');
     expect(atts[0]!.ref).toContain('dot.png');
     expect(atts[0]!.mime).toBe('image/png');
+    expect(atts[0]!.filename).toBe('dot.png'); // cr-1704：filename 随行（降级占位按名指认）
     expect(captured[0]!.meta?.injectSource).toBe('image');
     void orig;
     void loop;

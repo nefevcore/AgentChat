@@ -373,7 +373,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     );
     expect(messages[0].content).toEqual([
       { type: 'text', text: '查' },
-      { type: 'text', text: '[文件不可用（文件缺失或超限，重试无意义）: gone.pdf]' },
+      { type: 'text', text: '[文件不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: gone.pdf]' },
     ]);
   });
 
@@ -384,7 +384,24 @@ describe('attachments 物化（多模态传输边界）', () => {
     );
     expect(messages[0].content).toEqual([
       { type: 'text', text: '看' },
-      { type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义）: gone.png]' },
+      { type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: gone.png]' },
+    ]);
+  });
+
+  it('cr-1704 注入后文件被删：同一引用首轮成图、次轮降级——占位自带回放语境', async () => {
+    let present = true;
+    const options = {
+      visionModels: ['vision-x'],
+      resolveMedia: async () => (present ? 'data:image/png;base64,zz' : undefined),
+    };
+    const msgs = [{ role: 'user', content: '已注入图片 a.png（read_image 调用回执）', attachments: [{ kind: 'image', ref: 'files/a/_tmp/a.png', filename: 'a.png' }] }];
+    const first = await bodyMessagesOf(options, msgs);
+    expect(JSON.stringify(first[0].content)).toContain('image_url');
+    present = false; // 注入后临时文件被清理——次轮起 resolver 拿不到文件
+    const second = await bodyMessagesOf(options, msgs);
+    expect(second[0].content).toEqual([
+      { type: 'text', text: '已注入图片 a.png（read_image 调用回执）' },
+      { type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: a.png]' },
     ]);
   });
 
