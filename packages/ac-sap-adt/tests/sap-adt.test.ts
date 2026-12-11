@@ -72,7 +72,7 @@ afterEach(() => {
 });
 
 describe('ac-sap-adt 行装配', () => {
-  it('注册全部 adt_* 工具并携带 sap-adt 能力标签（AND 门禁词汇）', async () => {
+  it('注册全部 adt_* 工具（cr-953 起能力标签门禁已退役，判据是行在不在集里）', async () => {
     const { ctx } = await boot();
     expect(ctx.tools.has('adt_search')).toBe(true);
     expect(ctx.tools.has('adt_object_read')).toBe(true);
@@ -82,13 +82,18 @@ describe('ac-sap-adt 行装配', () => {
     // 参数 schema 是标准 JSON Schema（引擎 defineTool 已转换）
     expect(def?.parameters?.type).toBe('object');
     expect(def?.parameters?.required).toContain('query');
-    // 工具目录规模（引擎 0.10 实测 32：28 专用 + 4 fs_ops 门面——0.8 起
+    // 工具目录规模（引擎 0.13 实测 37：33 专用 + 4 fs_ops 门面——0.8 起
     // CRUD 时代 A 组 9 名退位为内部路由引擎；0.9 起整合批次再收敛：
     // 调试器五件套→adt_debug、ATC/dumps/transports 的 list+get 对→
-    // 单工具、textelements→adt_object_read {part}；与 ac-plugin-core
-    // reserved.ts 占名名单精确一致——reserved-consistency 锁定）
+    // 单工具、textelements→adt_object_read {part}；0.13 补 5 个（cr-1706）：
+    // atc_exemption/transport_diff/object_types/quickfix/gateway_errors；
+    // 与 ac-plugin-core reserved.ts 占名名单精确一致——reserved-consistency 锁定）
     const adtNames = (ctx as any).tools.list().filter((d: { name: string }) => d.name.startsWith('adt_'));
-    expect(adtNames.length).toBeGreaterThanOrEqual(32);
+    expect(adtNames.length).toBeGreaterThanOrEqual(37);
+    // 0.13 新增面：逐一在场（数量断言挡不住「多了几个、少了那几个」）
+    for (const name of ['adt_atc_exemption', 'adt_transport_diff', 'adt_object_types', 'adt_quickfix', 'adt_gateway_errors']) {
+      expect(ctx.tools.has(name)).toBe(true);
+    }
   });
 
   it('enabled: false 硬停 —— 不注册任何工具', async () => {

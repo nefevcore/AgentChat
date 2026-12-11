@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SAP ABAP ADT 工具行：32 个 adt_* 工具（搜索/读写/激活/单测/ATC/传输/调试器/$batch…）直连 SAP ADT REST 协议，引擎 = @nefevcore/abap-adt-core 纯内核；工具需 sap-adt 能力标签；demo 目的地（进程内 mock）开箱即用",
+  "description": "SAP ABAP ADT 工具行：37 个 adt_* 工具（搜索/读写/激活/单测/ATC/传输/调试器/$batch…）直连 SAP ADT REST 协议，引擎 = @nefevcore/abap-adt-core 纯内核；工具需 sap-adt 能力标签；demo 目的地（进程内 mock）开箱即用",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -22,7 +22,7 @@
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
     "@agentchat/schemastery": "workspace:*",
-    "@nefevcore/abap-adt-core": "^0.12.0",
+    "@nefevcore/abap-adt-core": "file:../../dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz",
     "ac-sandbox-core": "workspace:*"
   },
   "devDependencies": {

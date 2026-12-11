@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-10T16:35:03.760Z",
+  "generatedAt": "2026-12-11T04:54:51.597Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
       "name": "adt_activate",
-      "description": "Activate ABAP development objects (CLAS, INTF, PROG + includes, FUGR, DDLS, TABL, …) on the system. Returns per-object status; syntax errors block activation. IMPORTANT: activate ALL related objects in ONE call — `objects` accepts a list. Most backends do NOT cascade activation from a PROG main program (or FUGR) to its includes (TOP/SCR/...): a successful result for the main object alone does NOT mean the program is fully active. Pass the main object AND its includes together, and verify leftovers with adt_version_diff (saved vs active). Also note adt_check passing does NOT guarantee activation succeeds — the activation preaudit has a wider scope (cross-object consistency, main program + includes joint check, duplicate declarations). Pass `transport` when the objects' package requires a transport request (see adt_transports).",
+      "description": "Activate ABAP development objects (CLAS, INTF, PROG + includes, FUGR, DDLS, TABL, …) on the system. Returns per-object status; syntax errors block activation. IMPORTANT: activate ALL related objects in ONE call — `objects` accepts a list. Most backends do NOT cascade activation from a PROG main program (or FUGR) to its includes (TOP/SCR/...): a successful result for the main object alone does NOT mean the program is fully active. Pass the main object AND its includes together, and verify leftovers with adt_version_diff (saved vs active). Also note adt_check passing does NOT guarantee activation succeeds — the activation preaudit has a wider scope (cross-object consistency, main program + includes joint check, duplicate declarations). Pass `transport` when the objects' package requires a transport request (see adt_transports). [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -54,8 +54,69 @@
       "owner": "ac-sap-adt"
     },
     {
+      "name": "adt_atc_exemption",
+      "description": "ATC exemption workflow (governance — an exemption is REQUESTED, a human approves it). action=findings + `runId`: the run's worklist findings with their quickfixInfo (= markerId) and checksum. action=proposal + `markerId`: the prefilled exemption request (finding, package, proposed approver, reason, restrictions) — read-only. action=approvers: candidate approvers (system users feed). action=reasons: valid exemption reasons + mandatory-justification flags. action=submit + `markerId` + `justification` (+ approver/reason/notify): POST the amended proposal — requires confirm:true; the release/exemption APPROVAL itself stays a human decision outside this tool family. [MUTATING — policy-checked; verify adt_permissions before use]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "findings",
+              "proposal",
+              "approvers",
+              "reasons",
+              "submit"
+            ],
+            "description": "Which exemption step to run."
+          },
+          "runId": {
+            "type": "string",
+            "description": "findings: the stored run's display id (from adt_atc_runs)."
+          },
+          "markerId": {
+            "type": "string",
+            "description": "proposal/submit: the finding's quickfixInfo (from action=findings)."
+          },
+          "approver": {
+            "type": "string",
+            "description": "submit: approver user name (from action=approvers)."
+          },
+          "reason": {
+            "type": "string",
+            "description": "submit: reason code (from action=reasons; often FPOS or OTHR)."
+          },
+          "justification": {
+            "type": "string",
+            "description": "submit: free-text justification (mandatory on most systems)."
+          },
+          "notify": {
+            "type": "string",
+            "enum": [
+              "never",
+              "on_rejection",
+              "always"
+            ],
+            "description": "submit: notify the approver (backend default when omitted)."
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "submit: must be explicitly true — the request is visible to the approver."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination name (configured in the plugin config). Omit to use the default destination."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "owner": "ac-sap-adt"
+    },
+    {
       "name": "adt_atc_runs",
-      "description": "Inspect ATC (ABAP Test Cockpit) runs STORED on the system. WITHOUT `displayId`: list existing runs — each shows its display id, creator, timestamp, state and P1–P4 finding aggregates. Backend support varies: many systems require a filter (the logged-on user is sent by default), but subset implementations accept a PARAMETERLESS query only and reject every filter with HTTP 400 — rejected filters are automatically retried without parameters. When accurate P1–P4 counts matter, prefer the list over re-parsing a single result. WITH `displayId`: fetch that run result — findings with severity, check and source position. POSITION MAPPING: backends often nest ALL findings of a program under the MAIN program name while `line` counts in the INCLUDE the finding really points at — check each finding's `uri` (the object the line belongs to) before jumping to a line in the main program. P1–P4 aggregates come from the result body when it carries them, otherwise they are derived from the finding priorities; the LIST form remains the authoritative source for aggregates.",
+      "description": "Inspect ATC (ABAP Test Cockpit) runs STORED on the system. WITHOUT `displayId`: list existing runs — each shows its display id, creator, timestamp, state and P1–P4 finding aggregates. Backend support varies: many systems require a filter (the logged-on user is sent by default), but subset implementations accept a PARAMETERLESS query only and reject every filter with HTTP 400 — rejected filters are automatically retried without parameters. When accurate P1–P4 counts matter, prefer the list over re-parsing a single result. WITH `displayId`: fetch that run result — findings with severity, check and source position. POSITION MAPPING: backends often nest ALL findings of a program under the MAIN program name while `line` counts in the INCLUDE the finding really points at — check each finding's `uri` (the object the line belongs to) before jumping to a line in the main program. P1–P4 aggregates come from the result body when it carries them, otherwise they are derived from the finding priorities; the LIST form remains the authoritative source for aggregates. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -203,7 +264,7 @@
     },
     {
       "name": "adt_cochange",
-      "description": "Find what usually changes together with the given ABAP objects (transport co-occurrence, a slice of change-impact analysis): reads each object's version history for the transport requests it was saved into, fetches those requests' item lists, and ranks the objects that shared them by co-occurrence count. Use it to scope regression tests or reviews before a change (CLAS/PROG/DDLS/… that ride the same transports as your object). Read-only. Data face: version feeds + transport items — objects whose save history recorded no transport stay invisible (young objects, pure transports from other systems).",
+      "description": "Find what usually changes together with the given ABAP objects (transport co-occurrence, a slice of change-impact analysis): reads each object's version history for the transport requests it was saved into, fetches those requests' item lists, and ranks the objects that shared them by co-occurrence count. Use it to scope regression tests or reviews before a change (CLAS/PROG/DDLS/… that ride the same transports as your object). Read-only. Data face: version feeds + transport items — objects whose save history recorded no transport stay invisible (young objects, pure transports from other systems). [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -247,7 +308,7 @@
     },
     {
       "name": "adt_create_destination",
-      "description": "Create (or update) an ADT destination in the session WORKSPACE file destinations.yaml (in the session workspace anchor) — hot-applies to every following adt_* call in this workspace. Every option left unset is written into the file as a commented line with its default, so the user can hand-edit the file later. Two modes: (1) import a SAP GUI connection — pass `guiUuid` from adt_list_gui_connections (url/client/language/username default from the GUI entry; override any of them explicitly). When the url is DERIVED this way, the common candidates (443<nn>, 443, 80<nn>, 80) are probed credential-lessly and the first responding one is used; when NO candidate shows a working ADT endpoint, the creation is REFUSED with concrete guidance (VPN/firewall; saprouter-only systems need a web-dispatcher url — HTTP cannot ride the GUI's saprouter). force: true saves an unverified destination anyway. With `ping: true` the destination is pinged WITH credentials BEFORE saving: a connect-level failure also refuses (force overrides), while an HTTP-level failure (e.g. 401) proves the url alive and only warns. (2) manual — pass at least `name` and `url`. Permission policy can be set per destination via enableTransports / allowedTransports / allowTransportableEdits / allowedPackages / allowExecution / allowBatchWrites / allowDebugger / allowDebugVariables / blockedTablesProfile / blockedTables / allowedTables (written into the entry `policy:` block; keys not passed fall back to the global config / SAP_* env vars / built-in defaults). The environment tier travels as `profile` (dev default; qa defaults execution/batchWrites/debugger to off; prd hard-denies them). Passwords: pass `password` and it is stored in the AgentChat encrypted credential store (referenced from the file via `passwordEnv` — never written to destinations.yaml); when no credential service is available, or `passwordInFile: true`, the password is written plaintext into destinations.yaml (avoid committing that file). Without `password`, maintain the credential yourself under the ADT_<NAME>_PASSWORD reference. After creating, verify with adt_ping.,",
+      "description": "Create (or update) an ADT destination in the session WORKSPACE file destinations.yaml (in the session workspace anchor) — hot-applies to every following adt_* call in this workspace. Every option left unset is written into the file as a commented line with its default, so the user can hand-edit the file later. Two modes: (1) import a SAP GUI connection — pass `guiUuid` from adt_list_gui_connections (url/client/language/username default from the GUI entry; override any of them explicitly). When the url is DERIVED this way, the common candidates (443<nn>, 443, 80<nn>, 80) are probed credential-lessly and the first responding one is used; when NO candidate shows a working ADT endpoint, the creation is REFUSED with concrete guidance (VPN/firewall; saprouter-only systems need a web-dispatcher url — HTTP cannot ride the GUI's saprouter). force: true saves an unverified destination anyway. With `ping: true` the destination is pinged WITH credentials BEFORE saving: a connect-level failure also refuses (force overrides), while an HTTP-level failure (e.g. 401) proves the url alive and only warns. (2) manual — pass at least `name` and `url`. Permission policy can be set per destination via enableTransports / allowedTransports / allowTransportableEdits / allowedPackages / allowExecution / allowBatchWrites / allowDebugger / allowDebugVariables / blockedTablesProfile / blockedTables / allowedTables (written into the entry `policy:` block; keys not passed fall back to the global config / SAP_* env vars / built-in defaults). The environment tier travels as `profile` (dev default; qa defaults execution/batchWrites/debugger to off; prd hard-denies them). Passwords: pass `password` and it is stored in the AgentChat encrypted credential store (referenced from the file via `passwordEnv` — never written to destinations.yaml); when no credential service is available, or `passwordInFile: true`, the password is written plaintext into destinations.yaml (avoid committing that file). Without `password`, maintain the credential yourself under the ADT_<NAME>_PASSWORD reference. After creating, verify with adt_ping., [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -364,6 +425,22 @@
             "type": "string",
             "description": "uuid of a connection from adt_list_gui_connections to import."
           },
+          "bridgeAshost": {
+            "type": "string",
+            "description": "RFC bridge (managed): SAP application server host as the system sees it. Selects the ADT-over-RFC transport (SAProuter-only systems); `url` is not required then. Activation/debugger are hard-blocked on this transport (objects stay saved-as-inactive)."
+          },
+          "bridgeSysnr": {
+            "type": "string",
+            "description": "RFC bridge instance number (default 00)."
+          },
+          "bridgeSaprouter": {
+            "type": "string",
+            "description": "SAProuter route string (/H/<router>/S/3299). Stored for forward-compatibility; the managed bridge cannot route through it yet — use bridgeUrl (external bridge) for saprouter-only systems."
+          },
+          "bridgeUrl": {
+            "type": "string",
+            "description": "RFC bridge (external): base URL of an ALREADY-RUNNING ADT-over-RFC bridge, e.g. http://127.0.0.1:8410."
+          },
           "probe": {
             "type": "boolean",
             "description": "When the url is DERIVED from the GUI entry: probe the common port candidates and use the first that responds (default true). Explicitly passed urls are never probed — use `ping` for those."
@@ -394,7 +471,7 @@
     },
     {
       "name": "adt_data_preview",
-      "description": "Read rows from a database table / CDS view (SE16/SE16N-style data browser) or run a freestyle SELECT via the ADT Data Preview API. Provide `name` + `kind` (same type codes as everywhere: TABL, VIEW, STRU for DDIC entities, DDLS for CDS views; default TABL) or `sql` (freestyle — SELECT statements only; anything else is rejected). `top`/`offset` page the rows. Read-only. Read governance: destinations may set blockedTablesProfile — reads of sensitive tables (e.g. customer/bank/HR data like KNA1, LFA1, BUT000, USR02) are then refused with the reason BEFORE any request is sent. Note: ABAP Cloud (BTP) blocks direct database-table preview; CDS views and freestyle SQL work there. The sql dialect is ADAPTED automatically: DESC/ASC→DESCENDING/ASCENDING, LIMIT n→the `length` param, alias.col→alias~col, <>→!=, long lines wrapped (every rewrite shows in the note). JOINs, aggregates (COUNT/SUM/MIN/MAX/AVG), GROUP BY/HAVING and IN (SELECT …) are COMPILED client-side: each table is fetched single-table (predicates pushed down) and joined/aggregated locally — exact over small sets, approximate beyond the row cap (noted in the output). OR+LIKE and multiple LIKEs are refused (parser limit; run one SELECT per pattern). No mandt column in the SELECT list. To learn a table's real columns, preview it with name+kind and length=1 and read the `columns` list.",
+      "description": "Read rows from a database table / CDS view (SE16/SE16N-style data browser) or run a freestyle SELECT via the ADT Data Preview API. Provide `name` + `kind` (same type codes as everywhere: TABL, VIEW, STRU for DDIC entities, DDLS for CDS views; default TABL) or `sql` (freestyle — SELECT statements only; anything else is rejected). `top`/`offset` page the rows. Read-only. Read governance: destinations may set blockedTablesProfile — reads of sensitive tables (e.g. customer/bank/HR data like KNA1, LFA1, BUT000, USR02) are then refused with the reason BEFORE any request is sent. Note: ABAP Cloud (BTP) blocks direct database-table preview; CDS views and freestyle SQL work there. The sql dialect is ADAPTED automatically: DESC/ASC→DESCENDING/ASCENDING, LIMIT n→the `length` param, alias.col→alias~col, <>→!=, long lines wrapped (every rewrite shows in the note). JOINs, aggregates (COUNT/SUM/MIN/MAX/AVG), GROUP BY/HAVING and IN (SELECT …) are COMPILED client-side: each table is fetched single-table (predicates pushed down) and joined/aggregated locally — exact over small sets, approximate beyond the row cap (noted in the output). OR+LIKE and multiple LIKEs are refused (parser limit; run one SELECT per pattern). No mandt column in the SELECT list. To learn a table's real columns, preview it with name+kind and length=1 and read the `columns` list. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -446,7 +523,7 @@
     },
     {
       "name": "adt_debug",
-      "description": "Debug ABAP code live over the standard ADT debugger (SE37-style new debugger, /sap/bc/adt/debugger) — one tool, nine actions. Loop: set the breakpoint FIRST (`setBreakpoint` — external scope, fires for the target user; standard-code breakpoints often do NOT trigger because SAP defaults to customer-code-only debugging), trigger the code path, then `listen` (long-poll) for the hit. While stopped: `variables` reads values, `stack` the call stack (absent on BASIS < ~7.51 — reported as unavailable), `step` advances (F5/F6/F7/F8 or terminateDebuggee), `setVariable` overrides a value (DANGEROUS — double opt-in: allowDebugger AND allowDebugVariables). `status` shows the session + backend listener state; `deleteBreakpoint` removes one by id; ALWAYS end with `detach` — one debug session per destination, and after detach you cannot re-attach (a fresh listen gets fresh state). Gated by the allowDebugger policy (off by default — the debugger stops live processes).",
+      "description": "Debug ABAP code live over the standard ADT debugger (SE37-style new debugger, /sap/bc/adt/debugger) — one tool, nine actions. Loop: set the breakpoint FIRST (`setBreakpoint` — external scope, fires for the target user; standard-code breakpoints often do NOT trigger because SAP defaults to customer-code-only debugging), trigger the code path, then `listen` (long-poll) for the hit. While stopped: `variables` reads values, `stack` the call stack (absent on BASIS < ~7.51 — reported as unavailable), `step` advances (F5/F6/F7/F8 or terminateDebuggee), `setVariable` overrides a value (DANGEROUS — double opt-in: allowDebugger AND allowDebugVariables). `status` shows the session + backend listener state; `deleteBreakpoint` removes one by id; ALWAYS end with `detach` — one debug session per destination, and after detach you cannot re-attach (a fresh listen gets fresh state). Gated by the allowDebugger policy (off by default — the debugger stops live processes). [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -528,7 +605,7 @@
     },
     {
       "name": "adt_dumps",
-      "description": "List ABAP runtime dumps (short dumps, ST22) from the target system, or read one in full. WITHOUT `dumpId`: the filtered feed — filter by user, time range (from/to, YYYYMMDD or YYYYMMDDHHMMSS) and page with top/skip. Use after a program/class/unit run failed with a runtime error to find the exact dump. WITH `dumpId` (from the feed): `view` default = structured sections (error type, program, user, error analysis); summary = HTML overview; formatted = plain-text analysis view. Read-only.",
+      "description": "List ABAP runtime dumps (short dumps, ST22) from the target system, or read one in full. WITHOUT `dumpId`: the filtered feed — filter by user, time range (from/to, YYYYMMDD or YYYYMMDDHHMMSS) and page with top/skip. Use after a program/class/unit run failed with a runtime error to find the exact dump. WITH `dumpId` (from the feed): `view` default = structured sections (error type, program, user, error analysis); summary = HTML overview; formatted = plain-text analysis view. Read-only. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -575,7 +652,7 @@
     },
     {
       "name": "adt_execute",
-      "description": "Run ABAP code on the SAP system and return its console output. `kind=PROG` runs an executable program (SA38/F8 equivalent); `kind=CLAS` runs a class implementing if_oo_adt_classrun (its main( ) executes; out->write lines come back as text). The write→activate→execute→observe loop is how an agent verifies behavior end-to-end. Execution can change system state — guarded by the `allowExecution` policy knob (see adt_permissions); prd-profile destinations hard-deny it. Output beyond 20k chars is truncated — filter inside the ABAP (write only what you need).",
+      "description": "Run ABAP code on the SAP system and return its console output. `kind=PROG` runs an executable program (SA38/F8 equivalent); `kind=CLAS` runs a class implementing if_oo_adt_classrun (its main( ) executes; out->write lines come back as text). The write→activate→execute→observe loop is how an agent verifies behavior end-to-end. Execution can change system state — guarded by the `allowExecution` policy knob (see adt_permissions); prd-profile destinations hard-deny it. Output beyond 20k chars is truncated — filter inside the ABAP (write only what you need). [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -605,7 +682,7 @@
     },
     {
       "name": "adt_export_objects",
-      "description": "Export the sources of ABAP objects (CLAS, INTF, PROG, FUGR/FUNC, DDLS, TABL, STRU, DOMA, DTEL, TTYP, MSAG — by package DEVC or explicit list) into a local folder as abaplint-compatible .abap files — enabling git-style versioning, offline review and backups. Writes through the DSH filesystem (sandbox-aware).",
+      "description": "Export the sources of ABAP objects (CLAS, INTF, PROG, FUGR/FUNC, DDLS, TABL, STRU, DOMA, DTEL, TTYP, MSAG — by package DEVC or explicit list) into a local folder as abaplint-compatible .abap files — enabling git-style versioning, offline review and backups. Writes through the DSH filesystem (sandbox-aware). [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -649,8 +726,50 @@
       "owner": "ac-sap-adt"
     },
     {
+      "name": "adt_gateway_errors",
+      "description": "List SAP Gateway error log entries (OData/ICF request failures) from the target system, or read one in full — the OData counterpart of adt_dumps. Use when an OData service / service binding / ICF request fails and the short-dump feed shows nothing. WITHOUT `type`+`transactionId`: the filtered feed — filter by user, time range (from/to, YYYYMMDD or YYYYMMDDHHMMSS) and page with top/skip. WITH `type` AND `transactionId` (both from the feed): one error in full — failing service info (namespace, name, version, group), error context with raised exceptions, the source excerpt around the error line, and the ABAP call stack. Read-only. [READ-ONLY — no policy gate, never changes system state]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "One error in full: the entry type (feed `type` field). Requires `transactionId` too. Omit to list."
+          },
+          "transactionId": {
+            "type": "string",
+            "description": "One error in full: the transaction id (feed `transactionId` field). Requires `type` too."
+          },
+          "user": {
+            "type": "string",
+            "description": "Feed: only errors of this user (default: all users)."
+          },
+          "from": {
+            "type": "string",
+            "description": "Feed: time-range start, YYYYMMDD or YYYYMMDDHHMMSS."
+          },
+          "to": {
+            "type": "string",
+            "description": "Feed: time-range end, YYYYMMDD or YYYYMMDDHHMMSS."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Feed: max entries to return (default 20, clamped to 1–100)."
+          },
+          "skip": {
+            "type": "integer",
+            "description": "Feed: skip the first N feed entries (server-side paging)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination name (configured in the plugin config). Omit to use the default destination."
+          }
+        }
+      },
+      "owner": "ac-sap-adt"
+    },
+    {
       "name": "adt_list_destinations",
-      "description": "List the configured ABAP ADT destinations and their connectivity status. Use this first to discover which SAP systems are available and reachable. Destinations come from the session workspace file (destinations.yaml (in the session workspace anchor)) layered over the global config.",
+      "description": "List the configured ABAP ADT destinations and their connectivity status. Use this first to discover which SAP systems are available and reachable. Destinations come from the session workspace file (destinations.yaml (in the session workspace anchor)) layered over the global config. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -659,7 +778,7 @@
     },
     {
       "name": "adt_list_gui_connections",
-      "description": "Search the LOCAL SAP GUI (SAP Logon) connection list — SAPUILandscape.xml / saplogon.ini of this machine — for systems to reuse as ADT destinations. Use it when the user wants a connection configured and may already have it in SAP GUI: search by name/system id/client (e.g. query \"impc\"), present the matches, and after the user picks one call adt_create_destination with its uuid. The port-convention adtUrl in each match is an UNVERIFIED guess (the GUI only proves the DIAG port; saprouter entries usually cannot be reached directly), so every match with a host is PROBED: the common candidates (443<nn>, 443, 80<nn>, 80) get a credential-less request and the report says which url actually responded (probe.verifiedUrl — use THAT for importing) or why none did (VPN/firewall/saprouter/web dispatcher — then ask the user for an explicit url). \"group\" entries cannot yield a URL and need an explicit one.",
+      "description": "Search the LOCAL SAP GUI (SAP Logon) connection list — SAPUILandscape.xml / saplogon.ini of this machine — for systems to reuse as ADT destinations. Use it when the user wants a connection configured and may already have it in SAP GUI: search by name/system id/client (e.g. query \"impc\"), present the matches, and after the user picks one call adt_create_destination with its uuid. The port-convention adtUrl in each match is an UNVERIFIED guess (the GUI only proves the DIAG port; saprouter entries usually cannot be reached directly), so every match with a host is PROBED: the common candidates (443<nn>, 443, 80<nn>, 80) get a credential-less request and the report says which url actually responded (probe.verifiedUrl — use THAT for importing) or why none did (VPN/firewall/saprouter/web dispatcher — then ask the user for an explicit url). \"group\" entries cannot yield a URL and need an explicit one. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -685,7 +804,7 @@
     },
     {
       "name": "adt_local_check",
-      "description": "Run abaplint (offline static analysis) over a directory of ABAP sources (.abap). Pairs with adt_export_objects: export a package, check it locally before anything touches SAP, fix findings, then write + activate + transport in one pass. Real ATC lives in the SAP backend and cannot run offline; abaplint is the local stand-in. Note: syntax errors are reported by the `parser_error` rule — a custom .abaplint.json that omits it also silences syntax errors.",
+      "description": "Run abaplint (offline static analysis) over a directory of ABAP sources (.abap). Pairs with adt_export_objects: export a package, check it locally before anything touches SAP, fix findings, then write + activate + transport in one pass. Real ATC lives in the SAP backend and cannot run offline; abaplint is the local stand-in. Note: syntax errors are reported by the `parser_error` rule — a custom .abaplint.json that omits it also silences syntax errors. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -723,7 +842,7 @@
     },
     {
       "name": "adt_lock_info",
-      "description": "Read an object's lock state: whether it is locked for editing and by whom. Check before adt_write_object to avoid edit conflicts. Read-only (never acquires a lock). Some backends do not expose lock state in metadata — the tool reports locked=null with a note then, meaning concurrent editors CANNOT be detected there; rely on the post-write `persisted` verification of adt_edit_object / adt_write_object / adt_push_object instead.",
+      "description": "Read an object's lock state: whether it is locked for editing and by whom. Check before adt_write_object to avoid edit conflicts. Read-only (never acquires a lock). Some backends do not expose lock state in metadata — the tool reports locked=null with a note then, meaning concurrent editors CANNOT be detected there; rely on the post-write `persisted` verification of adt_edit_object / adt_write_object / adt_push_object instead. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -749,7 +868,7 @@
     },
     {
       "name": "adt_object_delete",
-      "description": "Delete an ABAP object (irreversible). The delete verb is independent of the write/edit cells: a GUI-only type may still be deletable — the matrix says per row.",
+      "description": "Delete an ABAP object (irreversible). The delete verb is independent of the write/edit cells: a GUI-only type may still be deletable — the matrix says per row. [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -775,7 +894,7 @@
     },
     {
       "name": "adt_object_edit",
-      "description": "Modify an EXISTING object (read-then-patch): source types take full new source (or block/method surgery — P2) and require a prior adt_object_read snapshot (OCC); structured types take explicit field patches (properties/fixedValues/labels/messages/description).",
+      "description": "Modify an EXISTING object (read-then-patch): source types take full new source (or block/method surgery — P2) and require a prior adt_object_read snapshot (OCC); structured types take explicit field patches (properties/fixedValues/labels/messages/description). [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -829,6 +948,10 @@
             "type": "string",
             "description": "Description patch (any type)."
           },
+          "packageName": {
+            "type": "string",
+            "description": "Policy hint only: the package of the EXISTING object, used when the backend cannot report it (search unavailable). Never changes the object's package."
+          },
           "transport": {
             "type": "string",
             "description": "Transport request number (write/edit/delete)."
@@ -847,7 +970,7 @@
     },
     {
       "name": "adt_object_read",
-      "description": "Read an ABAP object: source types → source (with OCC snapshot), structured types (DOMA/DTEL/TTYP/MSAG) → typed JSON, DEVC → package content. `part:\"textelements\"` (PROG/REPT) returns the program's textpool rows (text symbols / selection texts / list headings). No `name` → the fs capability matrix card (what write/read/edit/delete work per type).",
+      "description": "Read an ABAP object: source types → source (with OCC snapshot), structured types (DOMA/DTEL/TTYP/MSAG) → typed JSON, DEVC → package content. `part:\"textelements\"` (PROG/REPT) returns the program's textpool rows (text symbols / selection texts / list headings). No `name` → the fs capability matrix card (what write/read/edit/delete work per type). [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -888,8 +1011,46 @@
       "owner": "ac-sap-adt"
     },
     {
+      "name": "adt_object_types",
+      "description": "Creation-side discovery. WITHOUT `name`: the backend's authoritative catalog of object types this system version supports (labels, max name lengths, URI templates, capabilities like create/validate per type — the answer to \"which types can I create HERE\"). WITH `name` + `type`: the per-type creation VALIDATION (server-side dry run BEFORE adt_write_object — catches name clashes, namespace and reserved-name violations; SEVERITY=ERROR means the create would fail). Read-only — validation never writes. [READ-ONLY — no policy gate, never changes system state]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Validate mode: the object name you plan to create. Omit to list the type catalog."
+          },
+          "type": {
+            "type": "string",
+            "description": "Validate mode: object type (short or ADT form), e.g. CLAS, TABL, PROG/P."
+          },
+          "description": {
+            "type": "string",
+            "description": "Validate mode: planned description."
+          },
+          "packageName": {
+            "type": "string",
+            "description": "Validate mode: target package."
+          },
+          "parentName": {
+            "type": "string",
+            "description": "Validate mode: parent object (function group for FUNC children)."
+          },
+          "category": {
+            "type": "string",
+            "description": "List mode: only types of this category (as reported by the catalog)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination name (configured in the plugin config). Omit to use the default destination."
+          }
+        }
+      },
+      "owner": "ac-sap-adt"
+    },
+    {
       "name": "adt_object_versions",
-      "description": "Read the version history (Atom feed) of a source object. Each version carries the transport request (or open task) it was saved into — a read-only way to map objects to transports without locking. Gated by the enableTransports policy knob (the feed exposes transport request numbers — audit P3).",
+      "description": "Read the version history (Atom feed) of a source object. Each version carries the transport request (or open task) it was saved into — a read-only way to map objects to transports without locking. Gated by the enableTransports policy knob (the feed exposes transport request numbers — audit P3). [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -915,7 +1076,7 @@
     },
     {
       "name": "adt_object_write",
-      "description": "Create (or, with override:true, overwrite) an ABAP object in one call: type + name + description/packageName + content (source | fields | properties/fixedValues/labels, by type). Empty content = placeholder. DDIC/CDS types activate in the same call by default. Endpoint resolution is the tool's job — you never pass URIs.",
+      "description": "Create (or, with override:true, overwrite) an ABAP object in one call: type + name + description/packageName + content (source | fields | properties/fixedValues/labels, by type). Empty content = placeholder. DDIC/CDS types activate in the same call by default. Endpoint resolution is the tool's job — you never pass URIs. [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -987,7 +1148,7 @@
     },
     {
       "name": "adt_permissions",
-      "description": "Show the effective ADT permission policy: whether transports are enabled, which transport request numbers are allowed, whether edits of transportable (non-$TMP) packages are permitted, which development packages may be edited, whether program/class execution is allowed, whether write parts inside adt_batch are allowed, whether the ABAP debugger family (adt_debug_*) and debugger variable writes are allowed, the destination environment profile (dev/qa/prd — prd hard-denies execution, batch writes and the debugger), and the read-side governance of adt_data_preview (blockedTablesProfile tiers off/minimal/standard/strict, custom blockedTables, allowedTables exemptions) — as GLOBAL defaults plus the effective values per destination (a destination `policy:` block overrides the globals for that system). Read this before any mutating adt_* call to know what will be denied.",
+      "description": "Show the effective ADT permission policy: whether transports are enabled, which transport request numbers are allowed, whether edits of transportable (non-$TMP) packages are permitted, which development packages may be edited, whether program/class execution is allowed, whether write parts inside adt_batch are allowed, whether the ABAP debugger family (adt_debug_*) and debugger variable writes are allowed, the destination environment profile (dev/qa/prd — prd hard-denies execution, batch writes and the debugger), and the read-side governance of adt_data_preview (blockedTablesProfile tiers off/minimal/standard/strict, custom blockedTables, allowedTables exemptions) — as GLOBAL defaults plus the effective values per destination (a destination `policy:` block overrides the globals for that system). Read this before any mutating adt_* call to know what will be denied. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -996,7 +1157,7 @@
     },
     {
       "name": "adt_ping",
-      "description": "Probe an ADT destination: verifies reachability and authentication (uses the discovery service).",
+      "description": "Probe an ADT destination: verifies reachability and authentication (uses the discovery service). [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1005,6 +1166,51 @@
             "description": "Destination name (configured in the plugin config). Omit to use the default destination."
           }
         }
+      },
+      "owner": "ac-sap-adt"
+    },
+    {
+      "name": "adt_quickfix",
+      "description": "Evaluate and apply ADT quickfixes at a source position — the automatic-fix engine behind ATC/syntax findings. STEP 1 (evaluate): pass object + `line`/`column` (1-based, the finding position from adt_check / adt_atc_runs) — returns the quickfix proposals the backend offers there (label + description + proposal uri). STEP 2 (apply): pass the chosen `proposalUri` back — returns text-replacement deltas AND the already-patched source. The quickfix service NEVER writes to the system: persist the patched source with adt_edit_object / adt_write_object (their policy/lock chains stay the only write path). Deltas whose ranges fall outside the source are reported as skipped. [READ-ONLY — no policy gate, never changes system state]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "objectUri": {
+            "type": "string",
+            "description": "Exact ADT object URI (from search/read results), e.g. /sap/bc/adt/oo/classes/zcl_demo."
+          },
+          "name": {
+            "type": "string",
+            "description": "Object name, e.g. ZCL_DEMO."
+          },
+          "type": {
+            "type": "string",
+            "description": "Object type (short or ADT form), e.g. CLAS, INTF, PROG, DDLS."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination name (configured in the plugin config). Omit to use the default destination."
+          },
+          "proposalUri": {
+            "type": "string",
+            "description": "APPLY step: the proposal uri returned by the evaluate step. Omit to evaluate."
+          },
+          "userContent": {
+            "type": "string",
+            "description": "APPLY step: the proposal's userContent echo (from the evaluate step) — pass it through verbatim."
+          },
+          "line": {
+            "type": "integer",
+            "description": "Evaluate/apply: 1-based source line of the finding position."
+          },
+          "column": {
+            "type": "integer",
+            "description": "Evaluate/apply: 1-based source column of the finding position (default 1)."
+          }
+        },
+        "required": [
+          "line"
+        ]
       },
       "owner": "ac-sap-adt"
     },
@@ -1157,7 +1363,7 @@
     },
     {
       "name": "adt_search",
-      "description": "Search ABAP development objects and source code on the SAP system (Repository Information System, SE84/SE80-style). Returns objects whose name/description match — classes (CLAS), interfaces (INTF), programs/includes (PROG), CDS views (DDLS), tables (TABL), domains (DOMA), data elements (DTEL), packages (DEVC), … — and (for full-text search) source excerpts. Use `operation` to narrow: \"quickSearch\" (both, default), \"objectSearch\" (names only), \"quickSearchSource\" (source text only); use `packageName` to restrict object hits to one package and `offset`/`maxResults` to page.",
+      "description": "Search ABAP development objects and source code on the SAP system (Repository Information System, SE84/SE80-style). Returns objects whose name/description match — classes (CLAS), interfaces (INTF), programs/includes (PROG), CDS views (DDLS), tables (TABL), domains (DOMA), data elements (DTEL), packages (DEVC), … — and (for full-text search) source excerpts. Use `operation` to narrow: \"quickSearch\" (both, default), \"objectSearch\" (names only), \"quickSearchSource\" (source text only); use `packageName` to restrict object hits to one package and `offset`/`maxResults` to page. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1203,7 +1409,7 @@
     },
     {
       "name": "adt_selfcheck",
-      "description": "Capability sweep of this destination (READ-ONLY — never writes, never executes code): runs every read-only capability against a probe object and reports a verdict per capability — answered / empty / absent (backend lacks the service) / refused (policy) / dead (returned nothing while an independent oracle says there is something to find) / broken (our error). Use it to verify a new system connection, a plugin upgrade, or to explain why a capability returns nothing. The probe object defaults to the first Z*-class the search finds; pass `name`(+`type`) to probe a specific object. The report also names every registered tool the sweep does NOT cover (mutating/executing tools are out by principle).",
+      "description": "Capability sweep of this destination (READ-ONLY — never writes, never executes code): runs every read-only capability against a probe object and reports a verdict per capability — answered / empty / absent (backend lacks the service) / refused (policy) / dead (returned nothing while an independent oracle says there is something to find) / broken (our error). Use it to verify a new system connection, a plugin upgrade, or to explain why a capability returns nothing. The probe object defaults to the first Z*-class the search finds; pass `name`(+`type`) to probe a specific object. The report also names every registered tool the sweep does NOT cover (mutating/executing tools are out by principle). [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1229,7 +1435,7 @@
     },
     {
       "name": "adt_system_info",
-      "description": "Read system information of an ADT destination: SAP system id, release, ABAP Cloud status, feature flags and advertised services.",
+      "description": "Read system information of an ADT destination: SAP system id, release, ABAP Cloud status, feature flags and advertised services. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1242,8 +1448,40 @@
       "owner": "ac-sap-adt"
     },
     {
+      "name": "adt_transport_diff",
+      "description": "Unified diff of what a transport request CHANGED — the review material before the (human) release decision. For every object in the request: fetch its version history, pick the version saved into this request and its predecessor, and diff the two sources. Read-only; releasing stays a human decision (adt_release_transport is deliberately not a tool). DDIC non-source objects (DOMA/DTEL/TABL metadata, packages) have no plain source — they are listed as changed without a text diff. `objects` narrows to specific object names. [READ-ONLY — no policy gate, never changes system state]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "description": "Transport request number, e.g. S4HK900001 (or a task number)."
+          },
+          "objects": {
+            "type": "array",
+            "description": "Optional allowlist of object names (case-insensitive) — omit to diff every object.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "context": {
+            "type": "integer",
+            "description": "Unified-diff context lines (default 3, clamped to 0–10)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination name (configured in the plugin config). Omit to use the default destination."
+          }
+        },
+        "required": [
+          "number"
+        ]
+      },
+      "owner": "ac-sap-adt"
+    },
+    {
       "name": "adt_transports",
-      "description": "Transport requests (CTO, Transport Organizer / SE10 / SE09). WITHOUT `number`: the list of the current user's requests — number, status, category, owner and (optionally) contained objects. Use `status: \"modifiable\"` (or the backend code \"D\") to show only open (unreleased) requests — the ones still being worked on. Useful before activation or release operations. WITH `number`: one request including its contained objects (items). NOTE: version histories (adt_object_versions) record TASK-level numbers; querying a task number returns its PARENT request — compare `number` in the output with what you asked for and use the returned parent number for follow-ups. Semantic status words are translated to the backend letter codes, and the result is additionally filtered client-side; when a backend rejects the server-side status parameter the list is re-fetched unfiltered and filtered locally — but ALWAYS cross-check with the one-request form / adt_object_versions before concluding a request does not exist.",
+      "description": "Transport requests (CTO, Transport Organizer / SE10 / SE09). WITHOUT `number`: the list of the current user's requests — number, status, category, owner and (optionally) contained objects. Use `status: \"modifiable\"` (or the backend code \"D\") to show only open (unreleased) requests — the ones still being worked on. Useful before activation or release operations. WITH `number`: one request including its contained objects (items). NOTE: version histories (adt_object_versions) record TASK-level numbers; querying a task number returns its PARENT request — compare `number` in the output with what you asked for and use the returned parent number for follow-ups. Semantic status words are translated to the backend letter codes, and the result is additionally filtered client-side; when a backend rejects the server-side status parameter the list is re-fetched unfiltered and filtered locally — but ALWAYS cross-check with the one-request form / adt_object_versions before concluding a request does not exist. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1269,7 +1507,7 @@
     },
     {
       "name": "adt_unlock_all",
-      "description": "Release residual ABAP edit locks held by this user. ADT locks can survive a crashed or interrupted tool call, blocking later edits with HTTP 403 EU510 until removed in SM12. Replays the plugin's persistent lock ledger (every lock this plugin acquired, across sessions) plus any explicit `objects`, unlocking with the recorded handle and falling back to a handle-less unlock where accepted. Locks still not releasable (e.g. held by another user) are reported — those need SM12. Set `dryRun: true` to only LIST the candidate locks without releasing anything.",
+      "description": "Release residual ABAP edit locks held by this user. ADT locks can survive a crashed or interrupted tool call, blocking later edits with HTTP 403 EU510 until removed in SM12. Replays the plugin's persistent lock ledger (every lock this plugin acquired, across sessions) plus any explicit `objects`, unlocking with the recorded handle and falling back to a handle-less unlock where accepted. Locks still not releasable (e.g. held by another user) are reported — those need SM12. Set `dryRun: true` to only LIST the candidate locks without releasing anything. [MUTATING — policy-checked; verify adt_permissions before use]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1309,7 +1547,7 @@
     },
     {
       "name": "adt_version_diff",
-      "description": "Compare two versions of an object and return a unified diff. DEFAULT: saved (current source, inactive when one exists) vs active (last activated version) — i.e. exactly the changes that are NOT yet activated; use it to verify activation leftovers after writing/activating (includes of a program too). Pass versionFrom/versionTo (ids from adt_object_versions or this tool's `versions` output; keywords \"saved\" and \"active\") to compare historical versions. Read-only.",
+      "description": "Compare two versions of an object and return a unified diff. DEFAULT: saved (current source, inactive when one exists) vs active (last activated version) — i.e. exactly the changes that are NOT yet activated; use it to verify activation leftovers after writing/activating (includes of a program too). Pass versionFrom/versionTo (ids from adt_object_versions or this tool's `versions` output; keywords \"saved\" and \"active\") to compare historical versions. Read-only. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1343,7 +1581,7 @@
     },
     {
       "name": "adt_where_used",
-      "description": "Find where an ABAP object is used (where-used list / impact analysis, SE80/ADT Where-Used-In): find objects that reference or depend on the given object — classes (CLAS), interfaces (INTF), programs/includes (PROG), CDS views (DDLS), tables (TABL), data elements (DTEL), domains (DOMA), message classes (MSAG) and more. Run before changing an object to understand the blast radius. Read-only.",
+      "description": "Find where an ABAP object is used (where-used list / impact analysis, SE80/ADT Where-Used-In): find objects that reference or depend on the given object — classes (CLAS), interfaces (INTF), programs/includes (PROG), CDS views (DDLS), tables (TABL), data elements (DTEL), domains (DOMA), message classes (MSAG) and more. Run before changing an object to understand the blast radius. Read-only. [READ-ONLY — no policy gate, never changes system state]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2801,8 +3039,12 @@
       "adt_run_unit_tests",
       "adt_run_atc",
       "adt_atc_runs",
+      "adt_atc_exemption",
       "adt_object_versions",
       "adt_transports",
+      "adt_transport_diff",
+      "adt_object_types",
+      "adt_quickfix",
       "adt_batch",
       "adt_export_objects",
       "adt_local_check",
@@ -2814,6 +3056,7 @@
       "adt_release_gate",
       "adt_permissions",
       "adt_dumps",
+      "adt_gateway_errors",
       "adt_execute",
       "adt_selfcheck",
       "adt_debug",

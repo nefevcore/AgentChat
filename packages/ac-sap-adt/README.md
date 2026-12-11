@@ -1,6 +1,6 @@
 # ac-sap-adt — SAP ABAP ADT 工具行
 
-AgentChat 的 **SAP ABAP 开发工具面**：32 个 `adt_*` 工具直连 SAP ADT REST 协议
+AgentChat 的 **SAP ABAP 开发工具面**：37 个 `adt_*` 工具直连 SAP ADT REST 协议
 （`/sap/bc/adt`，不依赖任何 SAP 闭源库），覆盖完整开发闭环
 *搜索 → 读 → 改 → 激活 → 单测 → ATC → 传输 → 执行 → 调试 → 错误分析*，
 外加代理尺度能力（协议级 `$batch`、整包发布门禁、DDIC 结构化编辑器、
@@ -18,11 +18,35 @@ list 面可见——Agent 起名的连接不再需要看名字猜用途）；FUG
 本行只做宿主适配（工具形状归一、能力门禁、fs/credentials/config 三缝），
 **不含任何业务逻辑**——升级内核即升级两宿主。
 
+## 本地制品（cr-1706：0.13.0 未发布 npm 期间的唯一来源）
+
+内核 0.13.0 目前只在源仓库 `WorkDev/adt` 工作树里（`@nefevcore/abap-adt-*`
+在 npm 的 `latest` 仍是 0.12.2，`0.13.0` 查 404），本行因此消费本地
+`pnpm pack` 制品——**不发 npm 也照常升级**：
+
+```
+# 1) 源仓库打包（三个包都要：core 直接依赖，mock/protocol 是它改写不了的
+#    0.13.0 传递依赖）
+cd <WorkDev>/adt
+pnpm --filter @nefevcore/abap-adt-protocol pack --pack-destination <AgentChat>/dist-tarballs
+pnpm --filter @nefevcore/abap-adt-mock     pack --pack-destination <AgentChat>/dist-tarballs
+pnpm --filter @nefevcore/abap-adt-core     pack --pack-destination <AgentChat>/dist-tarballs
+# 2) 接回仓库
+cd <AgentChat> && pnpm install
+```
+
+- `dist-tarballs/` 是**不入库**的本地制品位（`.gitignore` 拦）；
+- 解析入口：本包 `dependencies` 的 `file:../../dist-tarballs/…core-0.13.0.tgz`
+  + `pnpm-workspace.yaml` 的 `overrides`（mock/protocol 同指过去）；
+- 改了源仓库 lib 后：**重打 tarball → `pnpm install`**（pnpm 按 tarball
+  内容哈希识别，同版本号重打也会被认出）；
+- npm 发布 0.13.0 后：删 `overrides` 整段，本包规格改回 `^0.13.0` 再 install。
+
 ## 启用方式
 
 工具带 `requiredTags: ['sap-adt']` 门禁——只有 `tags` 里显式加了
 `sap-adt` 的 Agent 可见/可调用（对齐 DSH 侧"默认不加载、按会话启用"的哲学；
-未授权 Agent 的工具列表不会被 32 个工具淹没）：
+未授权 Agent 的工具列表不会被 37 个工具淹没）：
 
 ```json
 // <数据根>/agents/<id>/config.json

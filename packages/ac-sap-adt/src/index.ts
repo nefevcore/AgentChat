@@ -1,5 +1,5 @@
 // ============================================================
-// ac-sap-adt —— SAP ABAP ADT 工具行（32 个 adt_* 工具）
+// ac-sap-adt —— SAP ABAP ADT 工具行（37 个 adt_* 工具）
 //
 // 引擎复用 @nefevcore/abap-adt-core 纯内核（与 DeepSeek Harness 适配层
 // 同源——单一事实源，290 项内核测试在源仓库锁定行为）。本行只做宿主适配：
@@ -10,7 +10,7 @@
 //       undefined——模型边界是 JSON 而非 JS）
 //   2. 能力门禁：全部工具 requiredTags ['sap-adt']——只有 tags 里
 //      显式加了 sap-adt 的 Agent 可见/可调（对齐 DSH 侧"默认不加载、
-//      按需启用"的哲学；普通 Agent 的工具列表不被 32 个工具淹没）
+//      按需启用"的哲学；普通 Agent 的工具列表不被 37 个工具淹没）
 //   3. 启停：行 config `enabled:false` = 进程级硬停（boot 不注册工具）；
 //      per-Agent 不装 = 行出集（cr-794 软门退役——「不装即无」）
 //   4. 服务缝：fs → <数据根>/sap-adt/ 子树内的 node:fs 适配器
@@ -144,7 +144,7 @@ export const extension: ExtensionMeta = {
   name: 'sap-adt',
   label: 'SAP ABAP ADT 工具行',
   description:
-    '32 个 adt_* 工具直连 SAP ADT REST（搜索/读写/激活/单测/ATC/传输/调试器/$batch）；' +
+    '37 个 adt_* 工具直连 SAP ADT REST（搜索/读写/激活/单测/ATC/传输/调试器/$batch）；' +
     '需 sap-adt 能力标签；引擎配置走行 config 与 config.json `sap-adt:` 段（热生效）；' +
     'demo 目的地（进程内 mock）默认可用',
   listeners: [

@@ -167,6 +167,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@nefevcore/abap-adt-core': file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
+  '@nefevcore/abap-adt-mock': file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz
+  '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
+
 importers:
 
   .:
@@ -3537,8 +3542,8 @@ importers:
         specifier: workspace:*
         version: link:../vendor/schemastery
       '@nefevcore/abap-adt-core':
-        specifier: ^0.12.0
-        version: 0.12.0
+        specifier: file:../../dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
+        version: file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
       ac-sandbox-core:
         specifier: workspace:*
         version: link:../ac-sandbox-core
@@ -4451,11 +4456,11 @@ packages:
     resolution: {integrity: sha512-QxULHAm7cNu72w97JUNCBFODFaXpbDg+dP8b/oWFAZ2MTRppA3U00Y2L1HqaS4J6yBqxwa/Y3nMBaxVKbB/NsA==}
     engines: {node: '>=20.19.0'}
 
-  '@deepseek-ai/cosmokit@1.8.3':
-    resolution: {integrity: sha512-qBo+ronVM6Eu2WNVJXi8JcMiqZ19T9BRIpV+5qJUFPXjGH/Z0QKcQMC/IZJ7L394YTOtJgcovbk9qP0w2GsBXQ==}
+  '@deepseek-ai/cosmokit@1.9.0':
+    resolution: {integrity: sha512-5O1S53mZiJyZYcvxxD0Qv1EY7qFPSxbGyD8CbVK6gw7W9FvcXZj2YIX1ZkOqyQQ3Xt2rFkZDHJv0+V3Zmmp8CA==}
 
-  '@deepseek-ai/schemastery@3.18.2':
-    resolution: {integrity: sha512-njDtZsznjYxok7KLLlHOPyuv2efdWVbSflAHgztSfbMsg+CVraEoRe2DjOCgClYv3ZCSm7WXoaUkbB/+RY7tWQ==}
+  '@deepseek-ai/schemastery@3.19.0':
+    resolution: {integrity: sha512-bDXoYQa7ghAhmdYD5VPlzKxEzJV/aKkz5l4V5h1u06z8GAPN1ROewSjvR9WiXhpa52E9fng8lpH5QdCRIQgnyQ==}
 
   '@electron/asar@3.4.1':
     resolution: {integrity: sha512-i4/rNPRS84t0vSRa2HorerGRXWyF4vThfHesw0dmcWHp+cspK743UanA0suA5Q5y8kzY2y6YKrvbIUn69BCAiA==}
@@ -5241,16 +5246,19 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@nefevcore/abap-adt-core@0.12.0':
-    resolution: {integrity: sha512-v5sx4hBiiHpzsvo3VilVlgfbOxmb52OqixPcNTTBUJ+XMwMfgJjKMfVRC2XYvQS8EvqwbQeySMD21RMdA8nmHg==}
+  '@nefevcore/abap-adt-core@file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz':
+    resolution: {integrity: sha512-mJb9os4d1FxaVoV77wpy5c80MV6FgIs/oBnsnCM/gLdkmbh9YaIqlf++JI7B22Vf8tzw0jaL8GF09dCVwB+jog==, tarball: file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz}
+    version: 0.13.0
     engines: {node: '>=20'}
 
-  '@nefevcore/abap-adt-mock@0.12.0':
-    resolution: {integrity: sha512-m2/B/jQRSI8kb5wbyQwaCBgh0qQLLrSYVdFvneu8Ndlo1dlTXm/IFe8dSrB0O0u56nF5+5BUP8TkpJYHinpMEA==}
+  '@nefevcore/abap-adt-mock@file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz':
+    resolution: {integrity: sha512-HbxrnZJsVz1GWgcnJ6qrxzZ8PG3KhGWSnhb/vvOf4XFce//6v0+lLUbUueYLEiksdGKf7m6MjzrR5EsEKo7FPQ==, tarball: file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz}
+    version: 0.13.0
     engines: {node: '>=20'}
 
-  '@nefevcore/abap-adt-protocol@0.12.0':
-    resolution: {integrity: sha512-hgojBvIzjbBP9rDnSYUcsGyze32OOqRwpJ0WWqHkwh1EHzlqljdnYkI242ob+Zd1m8q7jD00iOlfWHcyGDwWTA==}
+  '@nefevcore/abap-adt-protocol@file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz':
+    resolution: {integrity: sha512-+J2wIkW1aa8SkuA6jgb6+Drm7jBvjUuNtgklsEI03O8crpv59tsLYlBd82sHUUICL/zCFljX3zAfirX82nvsPA==, tarball: file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz}
+    version: 0.13.0
     engines: {node: '>=20'}
 
   '@noble/hashes@1.4.0':
@@ -7255,6 +7263,10 @@ packages:
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
 
+  open-rfc@0.2.6:
+    resolution: {integrity: sha512-jKkRWQJKrIX2NO1Cuq96smQaVVYbLgNeCnsFTSvBG4vjvSaiWcPzzqsS0QHyB0bHULlXN/x34rQ4JRVLF+SbfQ==}
+    engines: {node: ^22.14.0 || ^24.0.0}
+
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
@@ -8420,11 +8432,11 @@ snapshots:
   '@csstools/css-tokenizer@4.0.0':
     optional: true
 
-  '@deepseek-ai/cosmokit@1.8.3': {}
+  '@deepseek-ai/cosmokit@1.9.0': {}
 
-  '@deepseek-ai/schemastery@3.18.2':
+  '@deepseek-ai/schemastery@3.19.0':
     dependencies:
-      '@deepseek-ai/cosmokit': 1.8.3
+      '@deepseek-ai/cosmokit': 1.9.0
       '@standard-schema/spec': 1.1.0
 
   '@electron/asar@3.4.1':
@@ -8975,20 +8987,21 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@nefevcore/abap-adt-core@0.12.0':
+  '@nefevcore/abap-adt-core@file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz':
     dependencies:
       '@abaplint/core': 2.120.42
-      '@deepseek-ai/cosmokit': 1.8.3
-      '@deepseek-ai/schemastery': 3.18.2
-      '@nefevcore/abap-adt-mock': 0.12.0
-      '@nefevcore/abap-adt-protocol': 0.12.0
+      '@deepseek-ai/cosmokit': 1.9.0
+      '@deepseek-ai/schemastery': 3.19.0
+      '@nefevcore/abap-adt-mock': file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz
+      '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
+      open-rfc: 0.2.6
       yaml: 2.9.0
 
-  '@nefevcore/abap-adt-mock@0.12.0':
+  '@nefevcore/abap-adt-mock@file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz':
     dependencies:
-      '@nefevcore/abap-adt-protocol': 0.12.0
+      '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
 
-  '@nefevcore/abap-adt-protocol@0.12.0':
+  '@nefevcore/abap-adt-protocol@file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz':
     dependencies:
       undici: 7.29.0
 
@@ -11151,6 +11164,8 @@ snapshots:
   once@1.4.0:
     dependencies:
       wrappy: 1.0.2
+
+  open-rfc@0.2.6: {}
 
   optionator@0.9.4:
     dependencies:

@@ -115,3 +115,8 @@ apps/host/.runtime
 apps/ui/tests/__screenshots__/*.diff.png
 # agent 工作区整体不入库（技能/会话产物均为本机态；sandbox = Agent 临时工作区，cr-262）
 /.dsh/
+
+# 本地制品（cr-1706 起）：@nefevcore/abap-adt-* 0.13.0 尚未发布 npm，
+# pnpm-workspace.yaml overrides 以 file: 指向此处 tarball（pnpm pack 产出）——
+# 制品不入库，需重打时见 packages/ac-sap-adt/README.md「本地制品」
+/dist-tarballs/
