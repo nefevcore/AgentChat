@@ -1,6 +1,6 @@
 {
- "scannedHead": "8904529351e507bbe8b82493266671ac379e291c",
- "generatedAt": "2026-12-11T00:09:40.453Z",
+ "scannedHead": "616c2acb75bfd6970888cea285e246f88c636605",
+ "generatedAt": "2026-12-11T01:12:45.501Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10790,6 +10790,11 @@
     "sha": "69205d8144ef25ff043ffc0b9cedf7d0e9de32d1",
     "date": "2026-12-11",
     "subject": "chore(cr): 台账同步 cr-1700 / cr-1703 / cr-1704（cr-log.md + cr-meta.json + cr-commits 投影——cr-1704（836ad057）入反向索引）"
+   },
+   {
+    "sha": "322835959d48131205a17685179ba34436592eea",
+    "date": "2026-12-11",
+    "subject": "chore(cr): cr-commits 投影同步——cr-1703（89045293）入反向索引"
    }
   ],
   "1704": [
@@ -10802,6 +10807,13 @@
     "sha": "69205d8144ef25ff043ffc0b9cedf7d0e9de32d1",
     "date": "2026-12-11",
     "subject": "chore(cr): 台账同步 cr-1700 / cr-1703 / cr-1704（cr-log.md + cr-meta.json + cr-commits 投影——cr-1704（836ad057）入反向索引）"
+   }
+  ],
+  "1705": [
+   {
+    "sha": "616c2acb75bfd6970888cea285e246f88c636605",
+    "date": "2026-12-11",
+    "subject": "fix(webui): cr-1705 aux 让位主栏补恢复路径——让位只有发生没有结束（primaryYielded 标志无消费方）：关掉半屏图片/文件预览后左侧主侧边栏一直收着。让位因消失即恢复（区域收起——auxVisible 迁移处单点守恒，覆盖域面板关闭钮直写 / 选区切回窄形态），手动收起不动，拖拽手势内仍只收不展；openAux 展开单点补让位判别（恢复后沿用残留超宽须重新让位）；+5 回归用例"
    }
   ]
  }
