@@ -11,7 +11,7 @@
 // ============================================================
 
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { auxSidebarPanelDefs, type AuxSidebarPanelDef } from './auxSidebarViews.ts';
 
 /** 窄屏断点单源（cr-29）：CSS @media 768 与 JS narrow 同值——matchMedia 响应式，
@@ -55,9 +55,11 @@ function maxAux(): number {
 }
 
 /** aux 超宽让位阈：aux 拖过视口 30% → 主侧边栏自动收起（主区让位——
- *  半屏预览/监视场景主栏是空间冗余）。只收不展：拖回窄宽不自动展开，
- *  下次展开（活动栏图标点击 = togglePrimary/openPrimaryPanel）恢复——
- *  用户显式动作优先于隐式让位。窄屏（≤768 抽屉形态）不适用。 */
+ *  半屏预览/监视场景主栏是空间冗余）。让位可逆（cr-1705）：让位因消失
+ *  （区域收起 / 选区切回窄形态）即恢复，见 restoreYieldedPrimary；唯拖拽
+ *  手势内只收不展——把手在阈值附近来回会把主栏抖着开关，拖回窄宽由用户
+ *  显式展开（活动栏图标点击 = togglePrimary/openPrimaryPanel）。
+ *  窄屏（≤768 抽屉形态）不适用。 */
 const AUX_YIELD_RATIO = 0.3;
 function auxYieldAt(): number {
   return Math.floor(window.innerWidth * AUX_YIELD_RATIO);
@@ -281,10 +283,14 @@ export const useUiStore = defineStore('ui', () => {
       openAux();
     }
   }
-  /** 展开右侧区域（不换选区、不动宽度——选区切换与宽度重整走 openAuxPanel/
-   *  selectAuxPanel/applyAuxPanelWidth 单点；aux 意图消费面 watch 后展开用）。 */
+  /** 展开右侧区域——区域展开的唯一写点（openAuxPanel / toggleAux 展开支 /
+   *  aux 意图消费宿主均经此；不换选区、不动宽度——选区切换与宽度重整走
+   *  selectAuxPanel/applyAuxPanelWidth 单点）。展开即按当前宽度判让位：区域
+   *  收起时让位已复位，直开沿用的残留超宽（此前拖宽/铺开值）须重新让位，
+   *  否则主栏 + 超宽把主区压没。 */
   function openAux() {
     auxVisible.value = true;
+    yieldPrimaryIfWide();
   }
   /** 显式选择 aux 选区（切换条按钮点击；null = 回落谓词选举）——写回持久化（刷新保持） */
   function selectAuxPanel(id: string | null) {
@@ -299,7 +305,7 @@ export const useUiStore = defineStore('ui', () => {
     def.rail?.activate?.();
     selectAuxPanel(def.id);
     applyAuxPanelWidth(def.id);
-    auxVisible.value = true;
+    openAux();
   }
   /** 收起辅助区域（移动端全屏 Sheet 关闭/返回键消费共用） */
   function closeAux() { auxVisible.value = false; }
@@ -326,15 +332,31 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   /** 超宽让位（拖拽与铺开共用的唯一规则，cr-1567）：aux 超过视口 30% →
-   *  收起主栏——半屏预览 / 监视场景主栏是空间冗余；只收不展（恢复走用户
-   *  显式动作：活动栏图标点击）。不抽此函数则铺开路径绕过视口保底
-   *  （840 铺开 + 主栏 260 在 1280 屏把主区压到 88px）。 */
+   *  收起主栏——半屏预览 / 监视场景主栏是空间冗余。不抽此函数则铺开路径
+   *  绕过视口保底（840 铺开 + 主栏 260 在 1280 屏把主区压到 88px）。 */
   function yieldPrimaryIfWide() {
     if (isNarrow() || auxWidth.value <= auxYieldAt()) return;
     if (!primaryVisible.value) return;
     primaryVisible.value = false;
     primaryYielded.value = true;
   }
+
+  /** 让位恢复（yieldPrimaryIfWide 的另一半，cr-1705）：让位是替 aux 超宽
+   *  腾位的隐式收起，让位因消失即回展开——此前只收不展且 primaryYielded
+   *  无消费方，关掉半屏预览后主栏一直收着。只恢复让位收起的：手动收起
+   *  （标志为假）不动；显式展开已自行复位标志，不会二次翻转。 */
+  function restoreYieldedPrimary() {
+    if (!primaryYielded.value) return;
+    primaryYielded.value = false;
+    primaryVisible.value = true;
+  }
+
+  // 让位因消失①：区域收起。在状态所有者处按 auxVisible 迁移守恒，不依赖
+  // 调用方走 closeAux——域面板关闭钮直写 ui.auxVisible = false（预览/搜索/
+  // 文件编辑/工作区）。sync：收起与恢复同一拍完成（同 tick 直读即恢复态）。
+  watch(auxVisible, (visible, was) => {
+    if (was && !visible) restoreYieldedPrimary();
+  }, { flush: 'sync' });
 
   /** 按选区 id 重整宽度（选区切换路径统一入口——壳 togglePanel 与意图
    *  消费共用）：查该选区的 comfyWidth 声明（auxSidebarViews def）铺开
@@ -355,7 +377,10 @@ export const useUiStore = defineStore('ui', () => {
       auxWidth.value = DEFAULT_AUX;
     }
     persistAuxWidth(auxWidth.value);
-    yieldPrimaryIfWide();
+    // 让位因消失②：选区切回窄形态（离散动作，非拖拽手势——拖拽回窄仍只
+    // 收不展）。两侧对称：铺开超宽让位 / 切回窄形态恢复。
+    if (auxWidth.value > auxYieldAt()) yieldPrimaryIfWide();
+    else restoreYieldedPrimary();
   }
 
   function openAgentSettings(agentId: string) {
@@ -395,7 +420,8 @@ export const useUiStore = defineStore('ui', () => {
   let resizeStartX = 0;
   let resizeStartW = 0;
   /** 主栏让位标志：aux 超宽收起主栏时置真——区分「让位收起」与「用户手动
-   *  收起」（活动栏 toggle 语义同——下次展开照常；标志只供诊断/测试断言） */
+   *  收起」：让位收起在让位因消失时自动恢复（restoreYieldedPrimary），手动
+   *  收起不动；显式展开（togglePrimary/openPrimaryPanel）即复位。 */
   const primaryYielded = ref(false);
 
   /** 双击把手：还原默认宽度（primary 260 / aux 280——与初始缺省同源常量） */

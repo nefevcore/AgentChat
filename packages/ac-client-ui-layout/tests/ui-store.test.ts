@@ -8,6 +8,8 @@
 //   · aux 宽度形态解析（applyAuxPanelWidth：half/number/缺省三态）
 //   · localStorage 持久化往返（primaryPanel/auxPanel/auxWidth）
 //   · resize 数学边界（MIN/maxAux 钳制 + 让位阈 + 双击还原 = 导出常量）
+//   · aux 让位恢复（cr-1705：区域收起 / 选区切回窄形态回展开；手动收起不动）
+//
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容——同包内既有测试）。
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -140,14 +142,15 @@ describe('aux 区域 · 选区与宽度形态', () => {
   });
 });
 
-describe('resize 数学边界（拖拽/双击还原）', () => {
-  function drag(ui: ReturnType<typeof useUiStore>, kind: 'primary' | 'aux', delta: number) {
-    const down = { clientX: 500, buttons: 1, preventDefault: () => {} } as MouseEvent;
-    ui.startResize(kind, down);
-    docStub.dispatchEvent('mousemove', { buttons: 1, clientX: 500 + delta });
-    docStub.dispatchEvent('mouseup', { buttons: 0 });
-  }
+/** 拖拽模拟（resize 数学 / 让位恢复两组共用）：mousedown@500 → mousemove → mouseup */
+function drag(ui: ReturnType<typeof useUiStore>, kind: 'primary' | 'aux', delta: number) {
+  const down = { clientX: 500, buttons: 1, preventDefault: () => {} } as MouseEvent;
+  ui.startResize(kind, down);
+  docStub.dispatchEvent('mousemove', { buttons: 1, clientX: 500 + delta });
+  docStub.dispatchEvent('mouseup', { buttons: 0 });
+}
 
+describe('resize 数学边界（拖拽/双击还原）', () => {
   it('primary 拖拽：MIN 160 保底 + 视口上限钳制', () => {
     const ui = useUiStore();
     drag(ui, 'primary', -600); // 260-600 → 钳到 160
@@ -177,6 +180,78 @@ describe('resize 数学边界（拖拽/双击还原）', () => {
     drag(ui, 'aux', -100);
     ui.resetWidth('aux');
     expect(ui.auxWidth).toBe(DEFAULT_AUX);
+  });
+});
+
+describe('aux 让位恢复（cr-1705：让位因消失即回展开，手动收起不动）', () => {
+  it('区域收起 → 让位的主栏恢复：closeAux / toggleAux / 域面板直写三路同', () => {
+    const ui = useUiStore();
+    drag(ui, 'aux', -200); // 280 → 480 > 384：让位收起
+    expect(ui.primaryVisible).toBe(false);
+    expect(ui.primaryYielded).toBe(true);
+    ui.openAux();
+    ui.closeAux(); // 窄屏 Sheet 关闭 / 返回键路径
+    expect(ui.auxVisible).toBe(false);
+    expect(ui.primaryVisible).toBe(true);
+    expect(ui.primaryYielded).toBe(false);
+
+    drag(ui, 'aux', -200); // 480 → 680：再让位
+    expect(ui.primaryVisible).toBe(false);
+    ui.openAux();
+    ui.toggleAux(); // 辅助活动栏二次点击收起
+    expect(ui.auxVisible).toBe(false);
+    expect(ui.primaryVisible).toBe(true);
+
+    drag(ui, 'aux', -200); // 680 → 880 → 钳 872：再让位
+    expect(ui.primaryVisible).toBe(false);
+    ui.openAux();
+    ui.auxVisible = false; // 域面板关闭钮直写（FilePreviewPanel/WebSearchPanel/…）
+    expect(ui.primaryVisible).toBe(true);
+    expect(ui.primaryYielded).toBe(false);
+  });
+
+  it('手动收起的主栏不因区域收起而展开', () => {
+    const ui = useUiStore();
+    ui.openPrimaryPanel(ui.primaryPanel); // 活动栏点当前页签 = 收起（用户显式动作）
+    expect(ui.primaryVisible).toBe(false);
+    expect(ui.primaryYielded).toBe(false);
+    ui.openAux();
+    ui.closeAux();
+    expect(ui.primaryVisible).toBe(false);
+  });
+
+  it('让位期间经活动栏显式展开（标志复位）→ 其后收起区域不翻转', () => {
+    const ui = useUiStore();
+    ui.openAux();
+    drag(ui, 'aux', -200);
+    expect(ui.primaryVisible).toBe(false);
+    ui.openPrimaryPanel('agents');
+    expect(ui.primaryVisible).toBe(true);
+    expect(ui.primaryYielded).toBe(false);
+    ui.closeAux();
+    expect(ui.primaryVisible).toBe(true);
+  });
+
+  it('选区切回窄形态（applyAuxPanelWidth）→ 恢复让位主栏', () => {
+    const ui = useUiStore();
+    ui.openAux();
+    drag(ui, 'aux', -200);
+    expect(ui.primaryVisible).toBe(false);
+    ui.applyAuxPanelWidth('nope'); // 无 comfyWidth 声明 = 窄面板 280（≤ 让位阈 384）
+    expect(ui.auxWidth).toBe(DEFAULT_AUX);
+    expect(ui.primaryVisible).toBe(true);
+    expect(ui.primaryYielded).toBe(false);
+  });
+
+  it('收起恢复后再展开：沿用残留超宽 → 重新让位', () => {
+    const ui = useUiStore();
+    ui.openAux();
+    drag(ui, 'aux', -200);
+    ui.closeAux();
+    expect(ui.primaryVisible).toBe(true);
+    ui.openAux(); // 宽度未重整的直开路径（toggleAux 展开支）
+    expect(ui.primaryVisible).toBe(false);
+    expect(ui.primaryYielded).toBe(true);
   });
 });
 
