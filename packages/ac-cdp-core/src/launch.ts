@@ -6,15 +6,23 @@
 // · --remote-debugging-port=0 由 OS 分配（自选随机端口有竞态：
 //   Windows 残留进程占端口是高频事故），真实端口轮询读
 //   user-data-dir 下 DevToolsActivePort 文件（puppeteer 手法）
+// · 探活走 node:http 而非 fetch（cr-1708）：随机调试口可能恰落 Fetch
+//   规范的禁用端口，fetch 恒报 bad port——浏览器就绪却判启动超时
 // · user-data-dir 必为自定义目录——Chrome 136+ 在默认目录上
 //   静默忽略调试端口开关（反 infostealer；无任何报错），
 //   自定义目录不是可选项而是端口能开启的前提
 // · 树杀（taskkill /T /F 语义）——Node kill 不杀树，Chrome 子
 //   进程会残留并锁住 profile
+// · profile 家目录（cr-1707）：每代浏览器一个专属目录
+//   browser-profile/p-<拥有者 pid>-<序号>——目录与其生命周期所有者
+//   一一对应，跨壳/跨代不共享；boot 前回收已无拥有者的遗留目录
 // ============================================================
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
+import { get as httpGet } from 'node:http';
 import * as path from 'node:path';
+import { CdpClient } from './client.ts';
 
 /** /json/version 应答（截取用到的字段） */
 export interface CdpVersionInfo {
@@ -33,8 +41,6 @@ export interface LaunchOptions {
   userDataDir: string;
   /** ready 握手超时毫秒（缺省 30000） */
   bootTimeoutMs?: number;
-  /** HTTP 探活 fetch（测试注入；缺省全局 fetch） */
-  fetchImpl?: typeof fetch;
 }
 
 export interface LaunchedBrowser {
@@ -84,6 +90,15 @@ function detectBrowser(executablePath?: string): string | undefined {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** DevToolsActivePort 两行形（端口 + 浏览器级 ws 路径）解析——非法返回 undefined */
+function parseDevToolsActivePort(raw: string): { port: number; browserPath: string } | undefined {
+  const [portLine, ...rest] = raw.trim().split('\n');
+  const port = Number(portLine);
+  return Number.isInteger(port) && port > 0 && port <= 65535
+    ? { port, browserPath: rest[0] ?? '' }
+    : undefined;
+}
+
 /** 轮询读 DevToolsActivePort 文件（两行：端口 + 浏览器 ws 路径） */
 async function waitDevToolsActivePort(
   userDataDir: string,
@@ -94,13 +109,10 @@ async function waitDevToolsActivePort(
   let lastErr: Error | undefined;
   while (Date.now() < deadline) {
     try {
-      const raw = readFileSync(file, 'utf-8').trim();
-      const [portLine, ...rest] = raw.split('\n');
-      const port = Number(portLine);
-      if (Number.isInteger(port) && port > 0 && port <= 65535) {
-        return { port, browserPath: rest[0] ?? '' };
-      }
-      lastErr = new Error(`DevToolsActivePort 内容非法: "${raw.slice(0, 50)}"`);
+      const raw = readFileSync(file, 'utf-8');
+      const parsed = parseDevToolsActivePort(raw);
+      if (parsed) return parsed;
+      lastErr = new Error(`DevToolsActivePort 内容非法: "${raw.trim().slice(0, 50)}"`);
     } catch {
       lastErr = undefined; // 文件未就绪——继续轮询
     }
@@ -112,15 +124,43 @@ async function waitDevToolsActivePort(
   );
 }
 
-/** /json/version 探活（附带回送浏览器级 ws endpoint） */
-async function fetchVersion(port: number, fetchImpl: typeof fetch, timeoutMs: number): Promise<CdpVersionInfo> {
+/**
+ * GET /json/version（cr-1708：走 node:http 而非 fetch——调试口由 OS 随机
+ * 分配，恰落 Fetch 规范的禁用端口〔如 6666〕时 fetch 恒报 bad port：浏览器
+ * 已就绪却被判启动超时，失败路径还留下孤儿）。导出仅供行为锁直测，不进包公开面。
+ */
+export function getJsonVersion(port: number, timeoutMs: number): Promise<CdpVersionInfo> {
+  return new Promise((resolve, reject) => {
+    const req = httpGet({ host: '127.0.0.1', port, path: '/json/version' }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode}`));
+        return;
+      }
+      let body = '';
+      res.setEncoding('utf-8');
+      res.on('data', (chunk: string) => { body += chunk; });
+      res.on('error', reject);
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(body) as CdpVersionInfo);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`探活请求超时（${timeoutMs}ms）`)));
+    req.on('error', reject);
+  });
+}
+
+/** /json/version 探活（附带回送浏览器级 ws endpoint；未监听则轮询到超时） */
+async function fetchVersion(port: number, timeoutMs: number): Promise<CdpVersionInfo> {
   const deadline = Date.now() + timeoutMs;
   let lastErr: unknown;
   while (Date.now() < deadline) {
     try {
-      const res = await fetchImpl(`http://127.0.0.1:${port}/json/version`);
-      if (res.ok) return (await res.json()) as CdpVersionInfo;
-      lastErr = new Error(`HTTP ${res.status}`);
+      return await getJsonVersion(port, Math.max(1, Math.min(2_000, deadline - Date.now())));
     } catch (err: unknown) {
       lastErr = err; // 未监听——继续轮询
     }
@@ -170,10 +210,9 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
     killTree(child);
     throw err;
   });
-  const fetchImpl = options.fetchImpl ?? fetch;
   let version: CdpVersionInfo;
   try {
-    version = await fetchVersion(port, fetchImpl, Math.max(3_000, bootTimeout));
+    version = await fetchVersion(port, Math.max(3_000, bootTimeout));
   } catch (err) {
     killTree(child);
     throw err;
@@ -181,27 +220,167 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
   return { child, webSocketDebuggerUrl: version.webSocketDebuggerUrl };
 }
 
-/** profile 目录清理（fail-loud）：重试后仍锁即抛错——boot 开路通道用。
- * cr-1250：与 removeProfile 分立两语义——残留锁 = 上代清理竞态未落定，
- * 静默继续会让新代浏览器与残留 profile 互踩，可读失败优于带残留开新代。 */
-export function clearProfile(dir: string): void {
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+// ---- profile 家目录生命周期（cr-1707 / ISSUE-47） ----
+// 旧模型共享单一 browser-profile/：目录按平台命名，生命周期却归单个服务
+// 实例所有——别的壳（每 Agent 一个进程）持有浏览器期间，本方 boot 开路
+// 清空即 EPERM（cr-1250 只断进程内两代竞态，跨进程这一面从未覆盖）；且
+// 共享路径下「别人的活会话」与「自己的残留」无法区分，模型自救杀进程即互杀。
+
+/** 同进程内的目录序号（每代浏览器取一个——同 pid 下多实例/多代不重名） */
+let profileSeq = 0;
+
+/** 每代浏览器的专属 profile 目录：家目录之下 p-<拥有者 pid>-<序号> */
+export function profileHomeDir(profileRoot: string, pid: number): string {
+  return path.join(profileRoot, `p-${pid}-${++profileSeq}`);
 }
 
-/** profile 目录清理（容忍）：Windows 上浏览器进程句柄延迟释放是常态——
- * 重试后仍失败仅告警不抛（dispose 收尾通道：不因清理失败砸毁收尾流）。 */
-export function removeProfile(dir: string, logger?: { warn: (msg: string) => void }): void {
+export interface SweepStaleProfilesOptions {
+  /** pid 存活判定（测试注入；缺省 = 信号 0 探活） */
+  isAlive?: (pid: number) => boolean;
+  logger?: { info: (msg: string) => void; warn: (msg: string) => void };
+}
+
+/** 名下 pid 仍存活的目录：老化到此时长之前一律按现役浏览器对待、不碰 */
+const FOREIGN_PROFILE_MAX_AGE_MS = 24 * 60 * 60_000;
+
+/** 家目录子目录名形 p-<pid>-<序号> 的解析——不合规名（非本机制产物）返回 undefined */
+function parseProfileHome(name: string): { pid: number } | undefined {
+  const m = /^p-(\d+)-\d+$/.exec(name);
+  return m ? { pid: Number(m[1]) } : undefined;
+}
+
+function pidAlive(pid: number): boolean {
   try {
-    clearProfile(dir);
-  } catch (err: unknown) {
-    logger?.warn(`[browser] profile 目录清理失败（进程句柄延迟）：${dir}（${err instanceof Error ? err.message : String(err)}）`);
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== 'ESRCH'; // 无权限 ≠ 已退出
+  }
+}
+
+/** 读 profile 目录的端口文件（浏览器启动时写出、退出时自删） */
+function readActivePort(dir: string): { port: number; browserPath: string } | undefined {
+  try {
+    return parseDevToolsActivePort(readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf-8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 端口文件记录的浏览器是否仍在应答；在则返回其浏览器级 ws endpoint。
+ * 端口文件第二行必须与应答的 ws 路径逐字相等——端口被别的浏览器复用时
+ * 不等，据此绝不关错人（ws endpoint 即 bearer token，不落日志）。
+ */
+async function recordedBrowserUrl(active: { port: number; browserPath: string }): Promise<string | undefined> {
+  if (!active.browserPath.startsWith('/devtools/browser/')) return undefined;
+  try {
+    const url = (await getJsonVersion(active.port, 1_500)).webSocketDebuggerUrl;
+    return new URL(url).pathname === active.browserPath ? url : undefined;
+  } catch {
+    return undefined; // 无浏览器应答
+  }
+}
+
+/** 经 CDP 优雅关浏览器并等其调试端口停止应答（关闭途中的浏览器此时仍可能
+ *  写回 profile——目录删除由 removeProfileSettled 收尾） */
+async function closeAndAwaitExit(wsUrl: string, active: { port: number; browserPath: string }): Promise<void> {
+  try {
+    const client = await CdpClient.connect(wsUrl, { connectTimeoutMs: 2_000, commandTimeoutMs: 3_000 });
+    try { await client.send('Browser.close', {}, undefined, 3_000); } catch { /* 关闭中回执丢失是常态 */ }
+    client.close();
+  } catch {
+    return; // 连不上：浏览器已在退出——交给目录删除的重试
+  }
+  for (let waited = 150; waited <= 3_000; waited += 150) {
+    await sleep(150);
+    if (!(await recordedBrowserUrl(active))) return;
+  }
+}
+
+/**
+ * 回收一个已无拥有者的 profile 目录（尽力而为，失败不阻断 boot）：浏览器
+ * 若还在（硬退壳留下的孤儿）先优雅关再删；仍在别的存活进程名下的不碰。
+ */
+async function retireProfileHome(dir: string, foreign: boolean, options: SweepStaleProfilesOptions): Promise<void> {
+  const active = readActivePort(dir);
+  const wsUrl = active ? await recordedBrowserUrl(active) : undefined;
+  // 仍有浏览器持有、且其拥有者进程存活 = 别的壳的现役浏览器——不碰
+  if (wsUrl && foreign) return;
+  if (active && wsUrl) {
+    await closeAndAwaitExit(wsUrl, active);
+    options.logger?.info(`[browser] 已回收遗留浏览器 profile：${path.basename(dir)}`);
+  }
+  await removeProfileSettled(dir, 5_000, options.logger);
+}
+
+/**
+ * 删除 profile 目录并确认它不再出现（容忍：收尾/回收通道，不因清理失败砸毁
+ * 调用方）。Windows 上浏览器进程句柄延迟释放是常态，且关闭途中（调试端口
+ * 先停、进程后退）仍会写回 profile 重建目录——故删到稳定为止，超时仅告警。
+ */
+export async function removeProfileSettled(dir: string, timeoutMs: number, logger?: { warn: (msg: string) => void }): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (!existsSync(dir)) return; // 已不存在（并发回收 / 重复收尾）
+    let failed: unknown;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (err: unknown) {
+      failed = err;
+    }
+    if (failed === undefined) {
+      await sleep(300); // 再等一拍：确认没有被关闭途中的浏览器写回
+      if (!existsSync(dir)) return;
+      continue;
+    }
+    if (Date.now() >= deadline) {
+      const reason = failed instanceof Error ? failed.message : String(failed);
+      logger?.warn(`[browser] profile 目录回收未完成（进程句柄延迟）：${dir}（${reason}）`);
+      return;
+    }
+    await sleep(300);
+  }
+}
+
+/**
+ * 回收家目录下已无拥有者的 profile（每次 boot 前调用）。拥有者 = 目录名里的
+ * pid：仍存活且目录未老化的按别的壳的现役浏览器对待；其余（硬退壳留下的
+ * 孤儿浏览器与残留目录、本进程前代容忍删除的残留）回收。判不准的目录留给
+ * 下一次——「不碰现役」优先于「清干净」。「本进程 pid = 本实例前代」的前提
+ * 是同进程内 browser 服务实例唯一（生产行装配恒如此；一壳一行一实例）。
+ */
+export async function sweepStaleProfiles(profileRoot: string, options: SweepStaleProfilesOptions = {}): Promise<void> {
+  const isAlive = options.isAlive ?? pidAlive;
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(profileRoot, { withFileTypes: true });
+  } catch {
+    return; // 家目录尚不存在：首次 boot
+  }
+  for (const entry of entries) {
+    const owner = entry.isDirectory() ? parseProfileHome(entry.name) : undefined;
+    if (!owner) continue;
+    const dir = path.join(profileRoot, entry.name);
+    let mtimeMs: number;
+    try {
+      mtimeMs = statSync(dir).mtimeMs;
+    } catch {
+      continue; // 已被并发回收（另一壳同时在扫）
+    }
+    const foreign = owner.pid !== process.pid && isAlive(owner.pid);
+    // 名下 pid 存活但目录已老化 = pid 多半已被无关进程复用，按无拥有者核验
+    if (foreign && Date.now() - mtimeMs < FOREIGN_PROFILE_MAX_AGE_MS) continue;
+    await retireProfileHome(dir, foreign, options);
   }
 }
 
 /** 树杀（Windows taskkill /T /F；POSIX 进程组负 pid）。启动器进程已自退时
  * 优先 Browser.close 优雅关（ws 连接在时），killTree 仅兜底。 */
 export function killTree(child: ChildProcess): void {
-  if (child.pid === undefined) return;
+  // 启动器进程已退出（Chrome/Edge fork 出真浏览器后自退是常态）即不树杀：
+  // 其 pid 已可被系统复用，按它树杀会命中无关进程；真浏览器归 Browser.close
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   try {
     if (process.platform === 'win32') {
       spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });

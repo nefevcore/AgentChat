@@ -17,7 +17,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import {
-  CdpClient, CdpPage, killTree, launchBrowser, clearProfile, removeProfile,
+  CdpClient, CdpPage, killTree, launchBrowser, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
   extractElements, extractText, serializeElements,
   type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
@@ -74,7 +74,8 @@ export class BrowserService extends Service {
   private endpointOverride?: string;
   /** 数据根（profile/截图落位）——workspace root → ./data（或 options.dataRoot） */
   private dataRoot?: string;
-
+  /** 本代浏览器的专属 profile 目录（cr-1707）；null = 本代未开目录或已回收 */
+  private profileHome: string | null = null;
   private launched: LaunchedBrowser | null = null;
   private client: CdpClient | null = null;
   private page: CdpPage | null = null;
@@ -118,19 +119,16 @@ export class BrowserService extends Service {
     return this.dataRoot;
   }
 
-  private profileDir(): string {
-    return path.join(this.root(), 'browser-profile');
-  }
 
   private screenshotDir(): string {
     return path.join(this.root(), 'screenshots');
   }
 
   /**
-   * 惰性启动（并发共享一次 boot；fail-loud）。流程：清 profile（ephemeral
-   * 语义——Chrome 136+ 自定义 user-data-dir 是调试端口开关生效的前提，
-   * 恰由 ephemeral 清空兜底）→ spawn → DevToolsActivePort 轮询 →
-   * /json/version → ws 连接 → 开页面会话。
+   * 惰性启动（并发共享一次 boot；fail-loud）。流程：回收无拥有者的遗留
+   * profile → 取本代专属目录（全新目录即 ephemeral 语义——Chrome 136+
+   * 自定义 user-data-dir 是调试端口开关生效的前提）→ spawn →
+   * DevToolsActivePort 轮询 → /json/version → ws 连接 → 开页面会话。
    */
   private boot(): Promise<void> {
     if (this.running) return Promise.resolve();
@@ -155,14 +153,19 @@ export class BrowserService extends Service {
       return;
     }
     // 上一代清理落定后再开新代（cr-1250）：idle 回收/失败 teardown 是异步
-    // 清理，不等即「上代句柄未释放 × 本代 profile 清理」竞态（Windows EPERM）
+    // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     await this.teardownPromise;
-    // ephemeral：boot 清空 profile（fail-loud——重试后仍锁即启动失败可读报
-    // 错）+ 截图目录确保
-    clearProfile(this.profileDir());
+    // 每代浏览器一个专属 profile 目录（cr-1707 / ISSUE-47）：目录与生命周期
+    // 所有者一一对应，别的壳持有什么都与本代无关——boot 开路不再清空共享
+    // 目录。家目录（browser-profile/）下已无拥有者的遗留目录（硬退壳的
+    // 孤儿浏览器 + profile）先行回收。
+    const profileRoot = path.join(this.root(), 'browser-profile');
+    fs.mkdirSync(profileRoot, { recursive: true });
+    await sweepStaleProfiles(profileRoot, { logger: this.ctx.logger });
+    this.profileHome = profileHomeDir(profileRoot, process.pid);
     fs.mkdirSync(this.screenshotDir(), { recursive: true });
     this.launched = await launchBrowser({
-      userDataDir: this.profileDir(),
+      userDataDir: this.profileHome,
       executablePath: this.launchCfg.executablePath,
       headless: !this.launchCfg.headful,
       bootTimeoutMs: this.launchCfg.bootTimeoutMs,
@@ -205,23 +208,25 @@ export class BrowserService extends Service {
     // 优雅关优先（Browser.close 让浏览器进程自退——启动器进程早已自退时
     // killTree 的 pid 是无效的，树杀兜底也够不到真浏览器进程）。
     // cr-1250：清理链记账（teardownPromise）——boot 开新代前 await 落定，
-    // 防「上一代句柄未释放 × 本代 profile 清理」竞态（Windows EPERM）
+    // 防「上一代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     const client = this.client;
     this.client = null;
     this.page = null;
     this.lastElements = [];
     const child = this.launched?.child;
     this.launched = null;
+    const profileHome = this.profileHome;
+    this.profileHome = null;
     const done = (async () => {
       if (client && !client.closed) {
         try { await client.send('Browser.close', {}, undefined, 3_000); } catch { /* 已亡 */ }
         client.close();
       }
       if (child) killTree(child);
-      removeProfile(this.profileDir(), this.ctx.logger);
+      if (profileHome) await removeProfileSettled(profileHome, 5_000, this.ctx.logger);
     })();
-    // 自吞错（调用方多为 fire-and-forget，不落 unhandled）；真失败由下次
-    // boot 的 clearProfile fail-loud 兜出
+    // 自吞错（调用方多为 fire-and-forget，不落 unhandled）；删除失败的残留
+    // 目录由下次 boot 的 sweepStaleProfiles 回收
     this.teardownPromise = done.catch(() => undefined);
     return this.teardownPromise;
   }

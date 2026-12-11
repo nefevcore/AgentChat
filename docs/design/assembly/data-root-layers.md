@@ -6,6 +6,7 @@
 > cr-1008 2026-11-11 批1 检阅：viewer 语义按 cr-973/cr-998 更新（物化账本退役、投影树物理删除）。
 > cr-1206 2026-11-22 检阅：§三规则 2 必须备份清单补 `config.json`（第二层文件形，此前遗漏）。
 > cr-1516 2026-12-01 补录：`index/` `reception/` `screenshots/` `browser-profile/` `mcp.json` 五项写者在册、分类表与 doctor 清单此前双漏（boot 每次 5 条未知项刷屏）。
+> cr-1707 2026-12-11 更新：`browser-profile/` 改为家目录——每代浏览器一个专属子目录 `p-<pid>-<序号>/`（ISSUE-47 根修）。
 > 读者：新增数据域的写者（要么进本契约、要么住 meta/）、做数据根备份/清理操作的人。
 > 机器面：boot doctor（ac-host-rows data-root-audit `auditDataRootLayers`）——顶层未知项 warn。
 
@@ -44,7 +45,7 @@
 | `index/` | 第三层投影 | `session-index.db`——ac-session-index 派生索引（cr-1516 补录：整目录可删重建） |
 | `reception/` | 第一层真值 | inbound 判定会话账本——ac-inbound-row 写 `reception/sessions/<uuid>/` 与 `reception/delegations/`（cr-1516 补录：必须备份；孤儿会话检测见 inbound-row boot） |
 | `screenshots/` | 第一层附件 | browser 截图——ac-web-tools `browser screenshot` 工作产物（cr-1516 补录：必须备份） |
-| `browser-profile/` | 第三层运行态 | browser 临时 Chrome profile——ac-web-tools 惰性自建、每次启动清空（cr-1516 补录：随时可丢） |
+| `browser-profile/` | 第三层运行态 | browser 临时 Chrome profile 家目录——每代浏览器一个专属子目录 `p-<拥有者 pid>-<序号>/`（ac-web-tools 惰性自建、回收时只删自己那一代；硬退壳遗留的目录由下次启动回收）。cr-1516 补录随时可丢，cr-1707 由「单一目录每次启动清空」改为按代专属 |
 | `mcp.json` | 第二层文件形 | MCP 服务器清单——ac-mcp 全局层：文件存在即整体替换基线（cr-1516 补录：必须备份，与 `config.json` 同策略） |
 
 ### meta/ 内部（第二层主存储）

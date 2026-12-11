@@ -6,7 +6,17 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Fixed（browser profile 全平台共享 ⟹ 并发 EPERM 与互杀：ISSUE-47 根修，cr-1707）
+- 现场：`browser` 工具的 Chrome profile 目录恒为 `browser-profile/`（全平台唯一），而每个 Agent 各有一个壳进程——别的壳持有浏览器期间（含最后一次调用后的 5 分钟空闲回收窗），本方启动开路的「清空 profile」即 `EPERM`；报错没有出口，模型转而按 `browser-profile` 匹配去「清理遗留 Edge」，共享路径下别人的活会话与自己的残留无法区分，于是互杀。台账重建：12-04 两个 run 互杀 80 例 / 40.7 分钟，12-07、12-08、12-09 复发（含硬退壳留下的孤儿浏览器持有目录的形态）。
+- 根因：目录按平台命名，生命周期却归单个服务实例所有——cr-1250 只断了进程内两代竞态，跨进程这一面从未覆盖。
+- 修法：每代浏览器一个专属目录 `browser-profile/p-<拥有者 pid>-<序号>/`（ac-cdp-core `profileHomeDir`），目录与所有者一一对应，启动不再清空；收尾只删自己那一代（`removeProfileSettled`——删到稳定为止，浏览器关闭途中会写回 profile）。每次启动前回收已无拥有者的遗留目录（`sweepStaleProfiles`）：拥有者 pid 仍存活且目录未老化的不碰；否则浏览器仍在应答时，核对端口文件记录的 ws 路径与应答逐字相等（端口被别的浏览器复用时绝不关错人）后经 CDP 优雅关，再删目录。`killTree` 对已退出的启动器 pid 不再树杀（pid 可被系统复用）。
+
+### Fixed（browser 启动探活对 Fetch 禁用端口恒败：浏览器已就绪却判「探活超时」，cr-1708）
+- 现场：调试口 `--remote-debugging-port=0` 由 OS 随机分配，恰落 Fetch 规范的禁用端口（如 6666）时全局 `fetch` 恒报 `bad port`——2026-12-11 集成测试现场：Edge 正常监听 `127.0.0.1:6666`，探活 30s 超时并把已启动的浏览器留成孤儿。
+- 修法：`/json/version` 探活（启动握手与遗留回收共用）改走 `node:http`。
+
 ### Changed（账本时刻键统一：timestamp ISO→epoch ms + 轨迹行 ts→timestamp，cr-1589）
+
 - 现场：账本行时刻词汇「三词两型」——`message`/`context` 行 `timestamp`（ISO 串）、轨迹行（step/* · inject · run-end · compaction*）`ts`（epoch ms）；全仓 27 处 `Date.parse` 往返，`sentAt`（ms）→ `toISOString()` → 读面再 parse。根因：三个时刻词由三个 CR 各自引入，没有「账本时刻词汇表」单源。
 - 修法：一词一型——账本行时刻唯一键 `timestamp: number`（epoch ms）。写面（壳入站/出站/终稿行、群自留言、user 桩、writer 缺省）直赋 ms；读面（fold 单源 / session-chain / doctor / 归档估算 / 会话索引 / 判定读面）删 `Date.parse` 往返直接比较；`orderKeyOf = deliveredAt ?? timestamp`（无效值哨兵退役）；wire `PSessionRecord.timestamp: number`，前端删 `typeof number` 防御分支；归一化边界 `msOf` 把缺时刻的早期裸行归 0。词汇表单源与裁决：`docs/design/session/ledger-time-key-unification-plan.md`（cr-1591）；ts 判定清单与不动项见 `cr/logs/cr-1589.md`。
 - 行为修正（执行中回归实锤）：`reconcileUndelivered` 止行判据前置到行龄门之前——时刻键统一后轨迹行也带 `timestamp`，门在前会让逆扫越过本代终稿、把上一代已消费入站行当死信重投。
