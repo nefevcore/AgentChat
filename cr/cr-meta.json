@@ -2393,6 +2393,35 @@
     "#sap-adt"
    ],
    "refs": []
+  },
+  "1707": {
+   "status": "done",
+   "scopes": [
+    "#browser",
+    "#ac-web-tools",
+    "#ac-cdp-core"
+   ],
+   "refs": [
+    1250,
+    1516
+   ]
+  },
+  "1708": {
+   "status": "done",
+   "scopes": [
+    "#browser",
+    "#ac-cdp-core"
+   ],
+   "refs": [
+    1707
+   ]
+  },
+  "1709": {
+   "status": "done",
+   "scopes": [
+    "#inbound"
+   ],
+   "refs": []
   }
  }
 }

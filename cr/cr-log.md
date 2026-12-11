@@ -1725,4 +1725,7 @@
 - 【cr-1704 2026-12-11 fix(media): cr-1470 续修——失效附件降级占位补回放语境：read_image 注入后文件被删，后续轮占位与「已注入」回执并置被模型读成系统异常误报（占位自述附件逐轮加载+此前观察仍有效）】
 - 【cr-1705 2026-12-11 fix(webui): aux 让位主栏补恢复路径——区域收起 / 选区切回窄形态时，被超宽让位收起的主侧边栏自动回展开（此前让位只收不展：关掉图片预览后左侧栏一直收着，只能手动点开）；拖拽手势内仍只收不展】
 - 【cr-1706 2026-12-11 ac-sap-adt 升 0.13.0（本地制品路线）：@nefevcore/abap-adt-{core,mock,protocol} 0.13.0 未发布 npm，pnpm pack 出 tarball 放 dist-tarballs/ 并以 pnpm-workspace.yaml overrides(file:) 接入；tools 32→37；abap-dev/__abap_dev__ 装配 sap-adt 行】
+- 【cr-1707 2026-12-11 fix(web-tools): ISSUE-47 browser profile 按代专属目录（p-<pid>-<世代>）+ 死 pid 遗留回收，断跨壳共享目录 EPERM 与互杀】
+- 【cr-1708 2026-12-11 fix(cdp-core): browser 启动探活改 node:http——调试口由 OS 随机分配，恰落 fetch 规范禁用端口（如 6666）时 fetch 恒报 bad port，浏览器已就绪却判启动超时并遗留孤儿】
+- 【cr-1709 2026-12-11 fix(inbound): 派活会话的提问/审批卡转发与 IM 代答在生产拓扑断链——入站行订阅的 durable-interaction/* 事件与 durableInteraction 服务都只存在于壳进程，宿主侧永不触发；改走宿主唯一观察面 post-office/frame-projected 的交互帧 + interaction/reply RPC（与 WebUI 同一应答实现），单测改按生产帧形驱动】
 

@@ -1,6 +1,6 @@
 {
- "scannedHead": "616c2acb75bfd6970888cea285e246f88c636605",
- "generatedAt": "2026-12-11T01:12:45.501Z",
+ "scannedHead": "6c82094b591888438a1f385ca12f93f66071a3d2",
+ "generatedAt": "2026-12-11T13:11:02.747Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7347,6 +7347,11 @@
     "sha": "befacbf0a55b2b21f2b45159d270fb3edf044fe4",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1403 P1.5 宿主前置三处——① inbound 入 RunOrigin+SESSION_ORIGINS（respondersOf 判无人）② stream-bridge 投影处 onFrame 钩子 + post-office/frame-projected 事件（宿主行可订阅，终稿捕获观察面）③ spawnToTarget 快照面 model/approval/tools/levels 经信封 meta 贯通 + ToolCall.meta 透传 + HostToolIdentity 扩 runId/meta；run-started 帧投影补 runId（配对绑定键）"
+   },
+   {
+    "sha": "6c82094b591888438a1f385ca12f93f66071a3d2",
+    "date": "2026-12-11",
+    "subject": "fix(inbound): cr-1709 §7.3 事件源纠偏——派活会话的提问/审批卡转发与 IM 代答在生产拓扑断链"
    }
   ],
   "1404": [
@@ -7354,6 +7359,11 @@
     "sha": "57857ae9c6f4b30023b91bcf9cfca5ba902bfa58",
     "date": "2026-12-01",
     "subject": "fix(archive): cr-1480 session_digest 幽灵指令修复——授权从 pending 时间窗改 run meta 绑定（cr-1404 通道：deliver.meta → LoopRunRequest.meta → ToolCall.meta，run_code 子调用继承）；拒绝文案可行动化（旧指令已失效勿重试）；waitForReviewRun 弃 runId 前缀猜测改收束时刻判据（busy 排队不再必然空等 11 分钟）"
+   },
+   {
+    "sha": "6c82094b591888438a1f385ca12f93f66071a3d2",
+    "date": "2026-12-11",
+    "subject": "fix(inbound): cr-1709 §7.3 事件源纠偏——派活会话的提问/审批卡转发与 IM 代答在生产拓扑断链"
    }
   ],
   "1434": [
@@ -10814,6 +10824,44 @@
     "sha": "616c2acb75bfd6970888cea285e246f88c636605",
     "date": "2026-12-11",
     "subject": "fix(webui): cr-1705 aux 让位主栏补恢复路径——让位只有发生没有结束（primaryYielded 标志无消费方）：关掉半屏图片/文件预览后左侧主侧边栏一直收着。让位因消失即恢复（区域收起——auxVisible 迁移处单点守恒，覆盖域面板关闭钮直写 / 选区切回窄形态），手动收起不动，拖拽手势内仍只收不展；openAux 展开单点补让位判别（恢复后沿用残留超宽须重新让位）；+5 回归用例"
+   },
+   {
+    "sha": "bf727becd6942f9c6a5465816f4e1c925c9ca254",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1705（cr-log.md + cr-meta.json + cr-commits 投影——cr-1705（616c2acb）入反向索引）"
+   }
+  ],
+  "1706": [
+   {
+    "sha": "be81a238b25c477824b82deb77780f4c3e134cb3",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1706（ac-sap-adt 升 0.13.0 本地制品路线 + abap-dev 装配 sap-adt 行）"
+   },
+   {
+    "sha": "c40cab02b2339bd7483acaf7a3196edf0cd20436",
+    "date": "2026-12-11",
+    "subject": "feat(sap-adt): cr-1706 升内核 0.13.0（本地制品路线，32→37 工具）"
+   }
+  ],
+  "1707": [
+   {
+    "sha": "7f2d7f9405a565c6a94ff4593e708e7a193f9583",
+    "date": "2026-12-11",
+    "subject": "fix(web-tools): cr-1707 ISSUE-47 browser profile 按代专属目录（p-<pid>-<序号>）+ 死 pid 遗留回收，断跨壳共享目录 EPERM 与互杀；cr-1708 启动探活改 node:http"
+   }
+  ],
+  "1708": [
+   {
+    "sha": "7f2d7f9405a565c6a94ff4593e708e7a193f9583",
+    "date": "2026-12-11",
+    "subject": "fix(web-tools): cr-1707 ISSUE-47 browser profile 按代专属目录（p-<pid>-<序号>）+ 死 pid 遗留回收，断跨壳共享目录 EPERM 与互杀；cr-1708 启动探活改 node:http"
+   }
+  ],
+  "1709": [
+   {
+    "sha": "6c82094b591888438a1f385ca12f93f66071a3d2",
+    "date": "2026-12-11",
+    "subject": "fix(inbound): cr-1709 §7.3 事件源纠偏——派活会话的提问/审批卡转发与 IM 代答在生产拓扑断链"
    }
   ]
  }
