@@ -1724,4 +1724,5 @@
 - 【cr-1703 2026-12-11 fix(sandbox): bash-scan 删除八进制转义剥离——Windows 路径「分隔符+数字开头目录」（\03.lowcode、\2024、\7-Zip）被当转义吃掉：盘符路径根内误拦且报错路径失真，..\04x 与 D:\7-Zip 形漏拦；规则 2 自 cr-1258 起取原文轨，剥离已无存在理由】
 - 【cr-1704 2026-12-11 fix(media): cr-1470 续修——失效附件降级占位补回放语境：read_image 注入后文件被删，后续轮占位与「已注入」回执并置被模型读成系统异常误报（占位自述附件逐轮加载+此前观察仍有效）】
 - 【cr-1705 2026-12-11 fix(webui): aux 让位主栏补恢复路径——区域收起 / 选区切回窄形态时，被超宽让位收起的主侧边栏自动回展开（此前让位只收不展：关掉图片预览后左侧栏一直收着，只能手动点开）；拖拽手势内仍只收不展】
+- 【cr-1706 2026-12-11 ac-sap-adt 升 0.13.0（本地制品路线）：@nefevcore/abap-adt-{core,mock,protocol} 0.13.0 未发布 npm，pnpm pack 出 tarball 放 dist-tarballs/ 并以 pnpm-workspace.yaml overrides(file:) 接入；tools 32→37；abap-dev/__abap_dev__ 装配 sap-adt 行】
 

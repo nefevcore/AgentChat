@@ -2385,6 +2385,14 @@
    "refs": [
     1567
    ]
+  },
+  "1706": {
+   "status": "done",
+   "scopes": [
+    "#plugin",
+    "#sap-adt"
+   ],
+   "refs": []
   }
  }
 }
