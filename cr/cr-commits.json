@@ -1,6 +1,6 @@
 {
- "scannedHead": "836ad0573a4b3d2959f0541f2f46dac8abd2c1db",
- "generatedAt": "2026-12-11T00:06:27.125Z",
+ "scannedHead": "8904529351e507bbe8b82493266671ac379e291c",
+ "generatedAt": "2026-12-11T00:09:40.453Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6760,6 +6760,11 @@
     "sha": "93f56b2626783b5485bd00184019d2215a450422",
     "date": "2026-11-23",
     "subject": "fix(sandbox): cr-1257 cr-1258 沙箱引号语义两修复（ISSUE-31）"
+   },
+   {
+    "sha": "8904529351e507bbe8b82493266671ac379e291c",
+    "date": "2026-12-11",
+    "subject": "fix(sandbox): cr-1703 bash-scan 删除八进制转义剥离——Windows 路径「分隔符+数字开头目录」（\\03.lowcode、\\2024、\\7-Zip）被当转义吃掉：盘符路径根内误拦且报错路径失真，..\\04x 与 D:\\7-Zip 形漏拦"
    }
   ],
   "1259": [
@@ -10744,6 +10749,13 @@
     "subject": "chore(cr): cr-commits 投影同步——cr-1696（6de18644）/ cr-1697（7e6160c3）/ cr-1699（9f226338）三条功能提交入反向索引"
    }
   ],
+  "1700": [
+   {
+    "sha": "69205d8144ef25ff043ffc0b9cedf7d0e9de32d1",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1700 / cr-1703 / cr-1704（cr-log.md + cr-meta.json + cr-commits 投影——cr-1704（836ad057）入反向索引）"
+   }
+  ],
   "1701": [
    {
     "sha": "869c7e687aa2303b806e1ea90925e174f1cafbc4",
@@ -10768,11 +10780,28 @@
     "subject": "chore(cr): cr-commits 投影同步——cr-1701 / cr-1702（869c7e68）入反向索引"
    }
   ],
+  "1703": [
+   {
+    "sha": "8904529351e507bbe8b82493266671ac379e291c",
+    "date": "2026-12-11",
+    "subject": "fix(sandbox): cr-1703 bash-scan 删除八进制转义剥离——Windows 路径「分隔符+数字开头目录」（\\03.lowcode、\\2024、\\7-Zip）被当转义吃掉：盘符路径根内误拦且报错路径失真，..\\04x 与 D:\\7-Zip 形漏拦"
+   },
+   {
+    "sha": "69205d8144ef25ff043ffc0b9cedf7d0e9de32d1",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1700 / cr-1703 / cr-1704（cr-log.md + cr-meta.json + cr-commits 投影——cr-1704（836ad057）入反向索引）"
+   }
+  ],
   "1704": [
    {
     "sha": "836ad0573a4b3d2959f0541f2f46dac8abd2c1db",
     "date": "2026-12-11",
     "subject": "fix(media): cr-1704 失效附件降级占位补回放语境——read_image 注入后文件被删时「已注入」回执与「不可用」占位并置被模型读成系统异常误报；占位自述附件逐轮按文件现状加载、此前观察仍有效，read_image attachments 带 filename（占位按名指认）；+2 回归用例（首轮成图次轮降级 / 真实 workspace 注入→删文件→降级，锁 LRU 不给已删文件续命）"
+   },
+   {
+    "sha": "69205d8144ef25ff043ffc0b9cedf7d0e9de32d1",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1700 / cr-1703 / cr-1704（cr-log.md + cr-meta.json + cr-commits 投影——cr-1704（836ad057）入反向索引）"
    }
   ]
  }
