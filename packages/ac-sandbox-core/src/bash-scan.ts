@@ -135,14 +135,17 @@ export function bashCommandViolation(command: string, options: BashScanOptions =
   const roots =
     options.roots && options.roots.length > 0 ? options.roots.map((r) => path.resolve(r)) : [base];
   // 载荷先行剥离（数据非命令），其余照旧归一化反斜杠后分段扫描。
-  // 反斜杠归一前先剥 shell 八进制转义（printf "\033[31m…" 颜色序列）：
-  // \033 归一后会变作 /033 —— 恰好构成「空白后的 Unix 绝对路径」假 token
-  // （/ 开头且首字符为数字，不落 Windows 开关豁免），Unix 下彩色输出命令
-  // 被整体误拦（2026-09-13 CI：ANSI 清理用例 Linux 分支翻车）。
-  const stripped = stripHeredocPayloads(command);
-  const raw = stripped.replace(/\\[0-7]{1,3}/g, '');
   // 双轨（cr-1258）：norm 反斜杠归一（规则 1/3/4 用）；raw 保留原文反斜杠
   // （规则 2 用——正则转义 \d 与路径 \ 在原文层天然分离，见下）。
+  // 不做八进制转义剥离（cr-1703 2026-12-11）：2026-09-13 为 printf
+  // "\033[31m" 归一成 /033 假 Unix 路径 token 引入过 `\[0-7]{1,3}` 剥离，
+  // cr-1258 规则 2 改取原文轨后它已无作用面，只剩破坏面——Windows 路径的
+  // \03 是「分隔符 + 数字开头目录名」（\03.lowcode、\2024、\7-Zip），被吃掉
+  // 后路径粘连成另一条词形：盘符路径按粘连词形判定（根内误拦 + 报错路径
+  // 失真）、`..\04x` 粘成 `...x` 根内相对路径而漏拦、`D:\7-Zip` 吃散成
+  // 非盘符形态而漏拦。printf 转义无需剥离：规则 2 的 token 在原文轨取，
+  // 转义序列在原文层无 /，不构成 Unix 绝对路径。
+  const raw = stripHeredocPayloads(command);
   const norm = raw.replace(/\\/g, '/');
   /** 目标是否落在允许根内（与 resolveSafePath 同一判定：词法 + 身份回退） */
   const contains = createRootsContainment(roots);

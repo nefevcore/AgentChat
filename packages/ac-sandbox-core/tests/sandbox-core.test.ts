@@ -542,12 +542,36 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
   });
 
   it('printf 八进制转义不误判为 Unix 绝对路径（2026-09-13 CI：Unix 彩色输出被整体误拦）', () => {
-    // \\033 归一成 /033 后恰好构成「空白后 / 开头」假路径 token——首字符数字
-    // 不落 Windows 开关豁免 → 整条命令被拦。转义序列是数据非路径，剥离后再扫。
+    // \033 归一成 /033 后恰好构成「空白后 / 开头」假路径 token——首字符数字
+    // 不落 Windows 开关豁免 → 整条命令被拦。现行防线 = 规则 2 取原文轨
+    // （cr-1258）：转义序列在原文层无 /，不构成路径 token——八进制剥离已随
+    // cr-1703 删除（Windows 路径 \03 = 分隔符 + 数字开头目录名，见源码注释）。
     expect(bashCommandViolation('printf "begin\\033[31m× fail\\033[0m end\\n"', opts)).toBeNull();
     expect(bashCommandViolation("echo -e '\\033[32mOK\\033[0m done'", opts)).toBeNull();
-    // 转义剥离不影响真路径拦截
+    // 转义序列不豁免真路径拦截
     expect(bashCommandViolation('printf "x\\033[0m"; cat /etc/passwd', opts)).toMatch(/Unix 绝对路径/);
+  });
+
+  it('cr-1703：Windows「分隔符 + 数字开头目录」不被当八进制转义吃掉（\\03.lowcode / \\2024 / \\7-Zip）', ({ skip }) => {
+    if (!IS_WIN) {
+      skip('反斜杠分隔符仅 win32 是路径语义');
+      return;
+    }
+    const digitDir = path.join(WS_ROOT, '03.lowcode');
+    // 根内盘符路径：逐字参与判定，不再粘连成根外词形而误拦（用户实录：
+    // \03 被吃 → 「允许范围外的绝对路径（…\root.lowcode\…）」）
+    expect(bashCommandViolation(`Get-Content ${digitDir}\\a.md`, opts)).toBeNull();
+    expect(bashCommandViolation(`Get-Content "${digitDir}\\7zip\\x.md"`, opts)).toBeNull();
+    expect(bashCommandViolation(`Get-ChildItem ${WS_ROOT}\\2024-12\\summary`, opts)).toBeNull();
+    expect(bashCommandViolation(`cd ${digitDir}; ls`, opts)).toBeNull();
+    // 根外照拦，且报错点名真实路径（此前 \03 被吃 → 报错路径失真成 …\other.x\…）
+    const v = bashCommandViolation('Get-Content D:\\other\\03.x\\a.md', opts);
+    expect(v).toMatch(/允许范围外的绝对路径（D:\/other\/03\.x\/a\.md）/);
+    expect(v).not.toContain('other.x');
+    // 漏拦同步封死：剥离曾把 `..\04x` 粘成 `...x` 根内相对路径、
+    // 把 `D:\7-Zip` 吃散成非盘符形态（两条根外路径都不受检）
+    expect(bashCommandViolation('Get-Content ..\\04other\\secret.txt', opts)).toMatch(/相对路径引用/);
+    expect(bashCommandViolation('Get-ChildItem D:\\7-Zip\\7z.exe', opts)).toMatch(/允许范围外的绝对路径（D:\/7-Zip\/7z\.exe）/);
   });
 
   it('stripHeredocPayloads：PS here-string 剥离', () => {
