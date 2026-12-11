@@ -2324,6 +2324,17 @@
     1687
    ]
   },
+  "1700": {
+   "status": "doing",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1687,
+    1682,
+    1699
+   ]
+  },
   "1701": {
    "status": "done",
    "scopes": [
@@ -2344,6 +2355,25 @@
    "refs": [
     1189,
     1632
+   ]
+  },
+  "1703": {
+   "status": "done",
+   "scopes": [
+    "#sandbox",
+    "#bugfix"
+   ],
+   "refs": [
+    1258
+   ]
+  },
+  "1704": {
+   "status": "done",
+   "scopes": [
+    "#media"
+   ],
+   "refs": [
+    1470
    ]
   }
  }
