@@ -1,7 +1,7 @@
 # 入向通道实现对照（design ↔ code）
 
 > 性质：实现对照清单——逐条把 inbound-channel-plan.md 的设计要求对到代码落点与测试。
-> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）；cr-1622 2026-12-06 配对表对账补结（六之十）；cr-1623 2026-12-06 判定条目落驱动信封 id（六之十）；cr-1624 2026-12-06 六之六 B4 行对齐现码（相位扫 / 三级只通知 / 对账补结）
+> 状态：现行 · cr-1424 2026-11-29（P1~P4 落地后成文；随实现演进而维护）；cr-1499 2026-12-01 模板契约 fail-loud 对照；cr-1599 2026-12-05 任务账 B1 对照（六之四）；cr-1600 2026-12-05 任务账 B2 对照（六之五）；cr-1601 / cr-1602 / cr-1603 2026-12-05 任务账 B3 / B6 / B4 对照（六之六）；cr-1618 2026-12-06 收束词表批 2 对照（六之八）；cr-1620 2026-12-06 配对状态词撞名消解（六之九）；cr-1622 2026-12-06 配对表对账补结（六之十）；cr-1623 2026-12-06 判定条目落驱动信封 id（六之十）；cr-1624 2026-12-06 六之六 B4 行对齐现码（相位扫 / 三级只通知 / 对账补结）；cr-1709 2026-12-11 §7.3 事件源纠偏（六之十一）
 > 读者：要确认「设计提到的每一处都做了吗」的人；接手维护者查落点用。
 
 ## 一、§4.2 配对状态机硬性约束（8/8）
@@ -44,7 +44,7 @@
 |---|---|
 | 事件驱动（非轮询） | 订阅 `post-office/frame-projected`（cr-1403 铺底，cr-1404 消费） |
 | 宿主可观察 run-started/run-settled | e2e 实证（`e2e-stream.test.ts` 加订阅断言） |
-| §7.3 awaiting_answer | 订阅 `durable-interaction/opened` → 状态转移 + 问题/审批卡转发 |
+| §7.3 awaiting_answer | 帧观察：`onFrame` 的 `durable-interaction/opened` 帧 → 状态转移 + 问题/审批卡转发；IM 代答走 `interaction/reply` RPC（六之十一，cr-1709） |
 | §7.4 outbound 按来源三元组 | `sendOutbound` 按 `source.channel` 找适配器 |
 
 ## 五、§8 配置面 / §9 RPC（5/5）
@@ -119,7 +119,7 @@
 | 持有 `TicketTable` / `meta/inbound-tickets.json`（§3.7） | `InboundService.tickets`；`loadTickets`（缺席 = 空表，坏文件 = 空表 + 告警）/ `persistTickets`（tmp + rename，写失败只告警） | 「坏文件不阻断通道行启动」「宿主重启后账面不变」 |
 | 开关 `ticketLedger.enabled`（缺省 true） | `config.ts` 解析；`syncTicketLedger`——任一运行通道要账即载入，全部关闭即卸载（不加载、不写文件、RPC `disabled`） | 「开关关闭…」「开关热切换（行摘除语义）」 |
 | 同一帧订阅两账各写各的（§3.1 / §7.2） | 既有 `onFrame` 订阅点分流：`ticketRunStarted`（`runMeta.ticketId` 在场才进账）/ `ticketRunSettled`（索引命中才结算）——不新增帧订阅 | 「同一帧两账各写各的」「未命中不结算」「结局口径」 |
-| interaction 开 / 关 | `onInteractionOpened` 首行 `ticketInteraction('opened')`；`durable-interaction/replied` ∪ `closed` 两订阅出账 | 「interaction：开 → … replied 出账 … closed 出账」 |
+| interaction 开 / 关 | `onInteractionOpened` 首行 `ticketInteraction('opened')`；`durable-interaction/replied` ∪ `closed` 两帧（`onFrame`，六之十一）出账 | 「interaction：开 → … replied 出账 … closed 出账」 |
 | 启动恢复（cr-1622 改：载入时不单边结算） | `syncTicketLedger` 载入即用；丢帧的收束由 60s 扫首位的对账补结连回程一起办（六之十）——原载入后 `reconcile` 退役 | 「对账补结·任务账单边…」 |
 | `inbound/tickets` RPC（§9：读面 + stop / retry；停用返回 disabled） | `ticketsRpc`：`list`（`forScope` 等人置顶 + 完整票面）/ `stop`（`ticketStop`）/ `retry`（`ticketRetry`：投判定会话重试信） | 「list：…」「stop：…」「retry：…」「retry 拒绝面…」「入参面…」 |
 | 派活路径零改动（B1 边界） | `dispatchNew` / `dispatchContinue` / `receptionText` / `deliverReception` / `onInbound` 与改前逐字节一致（register / observe 接入是 B2 / B3） | 既有 140 用例全绿（账缺省在场） |
@@ -197,13 +197,28 @@
 
 > 核义记录：真实账本探针（400 个会话文件 / 1556 条 run-end 行）显示「终稿行紧邻 run-end 行」在现行格式下恒成立（12-04 之后带终稿行的 82 条全部命中；未命中的 83 条均为压缩收束，本就无终稿行）；旧格式另有 11 条无终稿行的 error 收束——故取行规则按 settle 切片结构（跳过本 run 的 `context/error` 行后紧邻须是本 run 的 agent 终稿行），不按「最近一条发言」取。
 
+## 六之十一、§7.3 事件源纠偏：交互转发与 IM 代答（cr-1709）
+
+现象（2026-12-11 实证）：派活会话里 Agent 发起 `ask_questions` / 审批卡后，IM 侧收不到「【需要你确认】」，任务账不记「等人」，用户的回复照常进判定 run；WebUI 待答卡一直挂着。根因：`ac-inbound-row` 是宿主行，却在宿主进程订阅 `durable-interaction/opened` 等事件、取 `ctx.durableInteraction` 服务——两者都随 `durable-interaction` 壳行只存在于壳进程，cordis 事件不出进程，宿主侧永不触发（单测直发宿主 ctx 事件、进程内 provide 服务，测的是生产不存在的路径）。
+
+| 要求 | 落点 | 测试（`tests/service.test.ts`「cr-1709 交互转发链」+ 既有用例改按帧驱动） |
+|---|---|---|
+| 交互开启 / 答复 / 关闭可观察 | 宿主唯一观察面 `post-office/frame-projected`：`onFrame` 增 `durable-interaction/opened` → `onInteractionOpened`、`replied` ∪ `closed` → 出账 + 出队；原三个 `ctx.on('durable-interaction/*')` 订阅删除（单一事件源，防重复转发） | 「awaiting_answer：目标 run 开 ask（opened 帧）…」「单一事件源…」 |
+| ask wire 形可读 | `interactionRecordOf`：opened 帧的 ask_questions 载荷是前端 wire 形（`questions` 上提顶层、`payload` 剥除——`ac-post-office` stream-bridge `interactionWireOf`），在观察边界还原 payload 形 | 同上（测试助手 `interactionFrame` 按同一规则整形，与生产帧逐字段同形） |
+| IM 代答可达持有方 | `tryAnswerInteraction` 经 `webServer.callRpc('interaction/reply', { id, answer })`——与 WebUI 待答卡同一实现（`ac-host-webui` face-shell：活壳枚举 → 盘上定位持有 Agent 拉起重投 → user 账本落作答行）；`closed` / `not-found` → 出队，本条消息走正常判定 | 「…用户回复经 interaction/reply 回投为答案」「应答面回 closed…」「无 web-server 行…」 |
+| 没送到不吞消息 | 转发被平台拒收 → 撤出挂起队列 + 配对态回 `pending`（交互仍 pending，WebUI 待答卡可答；任务账 blocker 不动）；无可转发文本不入队 | 「转发被平台拒收 → …」 |
+| 审批卡文案可读 | 第二行取审批卡 `need` 文案（`ac-permission-gate` `approvalNeedText`），缺席回落工具名；args 仍原样（§6.3） | 「审批卡「同意」…」（断言 need + 参数全文） |
+
+> 边界（如实记录）：挂起队列 `pendingInteractions` 是进程内存态，宿主重启即丢——未答的转发提问此后回落判定路由（判定输入的 `[任务账]` 段仍标「等人中」，WebUI 待答卡仍可答）。ask 无超时：转发后用户一直不答，其下一条 IM 消息仍按设计（§7.3）被当作答案。
+
 ## 七、未落地面（如实记录）
 
 | 项 | 状态 | 原因 |
 |---|---|---|
 | QQ 真机收发 | ✅ 已实测（2026-11-29） | 配对表实证 54 条真机闭环（52 sent：直答/分派/终稿回发/图片/表情/连发合并——`meta/inbound-pairings.json`、`cr/logs/cr-1445.md`〔msg_seq 去重〕、cr-1455〔合并投递〕、cr-1457:75〔宿主重启后 `[inbound/qq-main] 已上线`〕、cr-1460〔真机图片〕、cr-1461〔表情实测〕）；凭据 = appId+clientSecret（用户已确认无独立 token 法），经通道配置 credentialsRef |
 | 群会话语义（g- 键） | ⛔ 不支持 | 群消息**明确拒收**（cr-1410，不静默错投）；接通需 QQ 群发送 API 实测依据 |
-| 审批卡真机回投 | ⏸ 逻辑已修（cr-1409），真机未验 | 同上（凭据） |
+| 审批卡真机回投 | ⏸ 逻辑已修（cr-1409）；生产拓扑断链已修（cr-1709，六之十一），真机未验 | 同上（凭据） |
+| 提问 / 审批卡转发到 IM（生产拓扑） | ⏸ cr-1709 前从未生效（交互事件不出壳进程），已修；真机未验 | 需 QQ 真机发一条会触发 `ask_questions` 的派活任务验证 |
 
 ## 八、自审补强项（设计未明写但真实场景必需）
 

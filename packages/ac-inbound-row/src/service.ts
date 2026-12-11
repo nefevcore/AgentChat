@@ -14,7 +14,9 @@
 //   按它补绑未绑的派活条目，两账当场结算；cr-1618）
 //
 // 宿主观察面 = ac-post-office stream-bridge 投影处的 post-office/frame-projected
-// 通知（cr-1403 P1.5 ② 铺底，cr-1404 消费）。
+// 通知（cr-1403 P1.5 ② 铺底，cr-1404 消费）。交互（ask_questions / 审批卡）同走该面：
+// durable-interaction/opened·replied·closed 帧（cr-1709——cordis 事件不出进程，壳行的
+// durable-interaction 事件宿主侧收不到）。
 //
 // 任务账（cr-1599 B1 / cr-1600 B2，tickets-plan §3.0–§3.7）：reception 的第二本账——
 //   dispatch 过三闸 → 行内 register（铸会话之后、配对登记之前；记账失败照投，P8）
@@ -110,6 +112,19 @@ export interface InteractionRecord {
   key: string;
   kind: string;
   payload: unknown;
+}
+
+/**
+ * 交互帧载荷 → 记录形（cr-1709）：ask_questions 的前端 wire 形把 payload.questions 上提
+ * 顶层并剥除 payload（ac-post-office stream-bridge interactionWireOf，主线 ws-bridge 同义）
+ * ——本行收到的是投影后的前端帧，在此还原 payload 形；其余 kind 帧载荷即记录形。
+ */
+function interactionRecordOf(wire: unknown): InteractionRecord {
+  const w = wire as Partial<InteractionRecord> & { questions?: unknown };
+  if (w.payload === undefined && Array.isArray(w.questions)) {
+    return { ...w, payload: { questions: w.questions } } as InteractionRecord;
+  }
+  return w as InteractionRecord;
 }
 
 /** 帧通知载荷（ac-post-office events.ts） */
@@ -443,7 +458,8 @@ export class InboundService extends Service {
   /**
    * openid → 挂起交互队列（用户下一条消息即答案——§7.3）。cr-1600 B2 改 FIFO：多任务并发
    * ask 时先开先答——此前单槽 set 覆盖，前一张 ask 的回投入口被后一张顶掉（它只能超时）。
-   * answered / closed 事件按 id 出队，队首恒是仍在等的最早一张。
+   * answered / closed 帧按 id 出队（onFrame 观察面，cr-1709），队首恒是仍在等的最早一张。
+   * 进程内存态：宿主重启即丢——未答的转发提问此后回落判定路由（WebUI 待答卡仍可答）。
    */
   private readonly pendingInteractions = new Map<string, Array<{ id: string; requestId: string; kind: string }>>();
   /** requestId → reply 次数（频控 maxRepliesPerPending） */
@@ -512,12 +528,10 @@ export class InboundService extends Service {
     this.loadReceptionConvs();
     // 宿主侧帧观察面（终稿捕获 §7.2）
     ctx.on('post-office/frame-projected', (payload: FrameProjectedPayload) => this.onFrame(payload));
-    // 目标 run 命中 ask/审批卡 → 经通道转发（§7.3）；用户回复经 inbound 回投
-    ctx.on('durable-interaction/opened', (record: InteractionRecord) => { this.onInteractionOpened(record); });
-    // 任务账分流（cr-1599 B1）：交互答 / 关 → blocker 出账（配对表不消费这两面——仅账）；
-    // cr-1600：同时出挂起队列（WebUI 代答 / 超时关闭后，用户下一条消息不该再被当作它的答案）
-    ctx.on('durable-interaction/replied', (record: InteractionRecord) => { this.ticketInteraction('closed', record); this.forgetInteraction(record.id); });
-    ctx.on('durable-interaction/closed', (record: InteractionRecord) => { this.ticketInteraction('closed', record); this.forgetInteraction(record.id); });
+    // 目标 run 命中 ask/审批卡 → 经通道转发（§7.3）；用户回复经 inbound 回投。观察源是
+    // onFrame 的 durable-interaction/opened·replied·closed 帧（cr-1709）：cordis 事件不出
+    // 进程——durable-interaction 是壳行，其事件只在壳进程内发射，宿主侧 ctx.on 永不触发
+    //（改前生产拓扑下 §7.3 整条断链，单测直发宿主 ctx 事件才绿）。
     ctx.on('config/changed', () => this.reload());
     // 超时扫描（行内定时器——不在任何 run 内）
     this.expireTimer = setInterval(() => this.sweepExpired(), 60_000);
@@ -1318,6 +1332,20 @@ export class InboundService extends Service {
     const { frame } = payload;
     const arg = Array.isArray(frame.data.args) ? frame.data.args[0] : undefined;
     if (arg === null || typeof arg !== 'object') return;
+    // 交互三帧（cr-1709）：壳内 durable-interaction/opened·replied·closed 经旁带流投影到宿主
+    //（apps/shell/boot.ts cr-625 旁带 → ac-post-office stream-bridge → 本观察面）——§7.3 唯一事件源
+    if (frame.type === 'durable-interaction/opened') {
+      this.onInteractionOpened(interactionRecordOf(arg));
+      return;
+    }
+    if (frame.type === 'durable-interaction/replied' || frame.type === 'durable-interaction/closed') {
+      // 任务账分流（cr-1599 B1）：交互答 / 关 → blocker 出账（配对表不消费这两面——仅账）；
+      // cr-1600：同时出挂起队列（WebUI 代答 / 超时关闭后，用户下一条消息不该再被当作它的答案）
+      const record = arg as InteractionRecord;
+      this.ticketInteraction('closed', record);
+      this.forgetInteraction(record.id);
+      return;
+    }
     if (frame.type === 'loop/run-started') {
       const a = arg as { conversationId?: unknown; run?: unknown; meta?: Record<string, unknown> };
       if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
@@ -1612,22 +1640,27 @@ export class InboundService extends Service {
     this.persist();
     const rt = this.runtimes.get(rec.source.channel);
     if (rt === undefined) return;
+    const text = this.interactionText(record);
+    // 无可转发的文本 = 用户看不到问题——不入队（入队即吞其下一条消息作答案，cr-1709）
+    if (text === '') return;
     // cr-1600 FIFO：追加队尾（先开先答），不覆盖前一张
     const queue = this.pendingInteractions.get(rec.source.openid) ?? [];
     queue.push({ id: record.id, requestId: rec.requestId, kind: record.kind });
     this.pendingInteractions.set(rec.source.openid, queue);
-    const text = this.interactionText(record);
-    if (text !== '') {
-      // 交互可能在数分钟后才开启——同样受被动窗口约束
-      void this.sendParts(rt, rec.source.openid, [text], this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
-        this.ctx.logger.warn('[inbound] ask 转发失败：' + (err instanceof Error ? err.message : String(err)));
-      });
-    }
+    // 交互可能在数分钟后才开启——同样受被动窗口约束（超窗 = 主动消息，平台可拒）
+    void this.sendParts(rt, rec.source.openid, [text], this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
+      // cr-1709：没送到 = 用户没看到问题——回滚入队与配对态，否则其下一条消息被无声吞作
+      // 答案。等人事实不变：交互仍 pending（WebUI 待答卡可答），任务账 blocker 不动。
+      this.forgetInteraction(record.id);
+      this.table.resumePending(rec.requestId);
+      this.persist();
+      this.ctx.logger.warn('[inbound] ask 转发失败（已撤出挂起队列，改由 WebUI 作答）：' + (err instanceof Error ? err.message : String(err)));
+    });
   }
 
   /** 交互记录 → IM 可读文本（ask_questions 逐题 + 选项；审批卡原样 args——§6.3 知情面不摘要） */
   private interactionText(record: InteractionRecord): string {
-    const p = record.payload as { questions?: Array<{ question?: string; options?: string[]; multi?: boolean }>; command?: unknown; args?: unknown } | null;
+    const p = record.payload as { questions?: Array<{ question?: string; options?: string[]; multi?: boolean }>; command?: unknown; tool?: unknown; need?: unknown; args?: unknown } | null;
     if (Array.isArray(p?.questions)) {
       const lines = p.questions.map((q, i) => {
         const opts = Array.isArray(q.options) && q.options.length > 0
@@ -1638,17 +1671,25 @@ export class InboundService extends Service {
       return ['【需要你确认】', ...lines, '', '直接回复答案即可（选项可写字母或内容）。'].join('\n');
     }
     if (p?.command !== undefined || p?.args !== undefined) {
-      return ['【需要你审批】', String(p.command ?? ''), JSON.stringify(p.args ?? {}), '', '回复「同意」或「拒绝」（本次仅一次有效）。'].join('\n');
+      // 第二行 = 审批卡自带的 need 文案（ac-permission-gate approvalNeedText：工具 + 操作语义），
+      // 缺席回落工具名（cr-1709：改前恒空行，用户只看到一串参数 JSON）。args 仍原样（§6.3 不摘要）。
+      const head = typeof p.need === 'string' && p.need !== '' ? p.need : String(p.command ?? p.tool ?? '');
+      return ['【需要你审批】', head, JSON.stringify(p.args ?? {}), '', '回复「同意」或「拒绝」（本次仅一次有效）。'].join('\n');
     }
     return '';
   }
 
-  /** 用户回复 → 若该用户有挂起交互则作为答案回投（在 onInbound 前判定） */
+  /**
+   * 用户回复 → 若该用户有挂起交互则作为答案回投（在 onInbound 前判定）。应答面 =
+   * `interaction/reply` RPC（cr-1709：与 WebUI 待答卡同一实现——ac-host-webui face-shell：
+   * 活壳枚举 → 盘上定位持有 Agent 拉起重投 → user 账本落作答行）。改前取 ctx.durableInteraction
+   * ——那是壳进程内的服务，宿主侧恒 undefined，本函数恒 false（入站行的 IM 代答从未生效）。
+   */
   private async tryAnswerInteraction(cfg: InboundChannelConfig, msg: InboundMessage): Promise<boolean> {
     const record = this.pendingInteractions.get(msg.from.id)?.[0]; // FIFO：最早开的一张先答
     if (record === undefined) return false;
-    const svc = this.ctx.get('durableInteraction') as { reply?(id: string, answer: unknown): { status: string } } | undefined;
-    if (svc?.reply === undefined) return false;
+    const web = this.ctx.get('webServer', false) as { callRpc?(method: string, params?: unknown): Promise<unknown> } | undefined;
+    if (web?.callRpc === undefined) return false; // web-api 行缺席 = 无应答面
     // 答案形态按交互种类分派（cr-1409 修：此前恒发 {answers}，审批卡消费方
     // ac-permission-gate 只认 {approved,scope} → 用户回「同意」也被判拒）
     let payload: unknown;
@@ -1667,8 +1708,16 @@ export class InboundService extends Service {
     } else {
       payload = { answers: this.parseAnswer(msg.text) };
     }
-    const outcome = svc.reply(record.id, payload);
+    let outcome: { status?: string };
+    try {
+      outcome = await web.callRpc('interaction/reply', { id: record.id, answer: payload }) as { status?: string };
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] 答案回投异常（' + record.id + '）：' + (err instanceof Error ? err.message : String(err)));
+      return false;
+    }
     if (outcome.status !== 'ok' && outcome.status !== 'duplicate') {
+      // 已关闭 / 查无此条（WebUI 已答后帧丢失、超时关闭）→ 出队：其下一条消息走正常判定（cr-1709）
+      if (outcome.status === 'closed' || outcome.status === 'not-found') this.forgetInteraction(record.id);
       this.ctx.logger.warn('[inbound] 答案回投失败（' + outcome.status + '）：' + record.id);
       return false;
     }
@@ -3255,7 +3304,7 @@ export class InboundService extends Service {
    * meta.inboundRequestId / ticketId。事务序与双字段词形见 dispatch-session-contract.md
    * （cr-1596 C1/C4）。新会话的
    * ask 走「无人」路径（origin 非 viewer），由 durable-interaction/opened
-   * 订阅转发到 IM。
+   * 帧经 onFrame 转发到 IM（cr-1709）。
    */
   async dispatchNew(input: {
     inboundRequestId: string;

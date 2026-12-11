@@ -118,6 +118,21 @@ const MSG = (over: Partial<InboundMessage> = {}): InboundMessage => ({
 /** 分派 / 通知信封的注入正文（cr-1520 C1 起为事件信封——text 是本体字段，不在 payload） */
 const textOf = (e: unknown): string => String((e as { text?: unknown } | null | undefined)?.text ?? '');
 
+/**
+ * 交互帧面（cr-1709）：壳内 durable-interaction/* 经旁带流 + stream-bridge 投影到宿主观察面
+ * （post-office/frame-projected）的前端帧——§7.3 的唯一事件源（cordis 事件不出进程）。
+ * opened 的 ask_questions 载荷按 stream-bridge interactionWireOf 整形：questions 上提顶层、
+ * payload 剥除——与生产帧逐字段同形。
+ */
+function interactionFrame(h: Harness, type: 'opened' | 'replied' | 'closed', record: Record<string, unknown>): void {
+  const { payload, ...rest } = record;
+  const p = payload as { questions?: unknown } | undefined;
+  const wire = type === 'opened' && record.kind === 'ask_questions' && Array.isArray(p?.questions)
+    ? { ...rest, questions: p.questions }
+    : record;
+  h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'durable-interaction/' + type, data: { args: [wire] } } });
+}
+
 describe('入站 → 判定投递', () => {
   it('白名单消息：登记配对 + 投递信封（meta.meta.inboundRequestId + origin:inbound）', async () => {
     const h = await boot();
@@ -384,18 +399,21 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
     } finally { await h.dispose(); }
   });
 
-  it('awaiting_answer：目标 run 开 ask → 转 awaiting_answer + 问题转发；用户回复回投为答案', async () => {
+  it('awaiting_answer：目标 run 开 ask（opened 帧）→ 转 awaiting_answer + 问题转发；用户回复经 interaction/reply 回投为答案', async () => {
     const h = await boot();
-    const replies: Array<{ id: string; answer: unknown }> = [];
-    (h.ctx as unknown as { get(k: string): unknown }).get = () => undefined; // 不遮蔽真实 get
+    const calls: Array<{ method: string; params: unknown }> = [];
+    // 应答面桩 = interaction/reply RPC（cr-1709：与 WebUI 待答卡同一入口）
+    h.ctx.provide('webServer', {
+      callRpc: async (method: string, params?: unknown) => { calls.push({ method, params }); return { status: 'ok' }; },
+    } as never);
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
       const rec = h.svc.pairingOf('qqb-m-1')!;
       h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: rec.conversationId, run: 'run-9', meta: { inboundRequestId: 'qqb-m-1' } }] } } });
       expect(h.svc.pairingOf('qqb-m-1')?.runId).toBe('run-9');
-      // 交互开启 → 转发问题 + 状态转移
-      h.ctx.emit('durable-interaction/opened', {
+      // 交互开启（宿主观察面 opened 帧——wire 形：questions 上提顶层、无 payload）→ 转发问题 + 状态转移
+      interactionFrame(h, 'opened', {
         id: 'int-1', key: rec.conversationId, kind: 'ask_questions', state: 'pending',
         payload: { questions: [{ question: '选哪个？', options: ['A 方案', 'B 方案'] }] },
         createdAt: Date.now(), updatedAt: Date.now(),
@@ -404,7 +422,12 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
       expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('awaiting_answer');
       expect(h.adapter.sent.some((s) => s.text.includes('选哪个？'))).toBe(true);
       expect(h.adapter.sent.some((s) => s.text.includes('A. A 方案'))).toBe(true);
-      void replies;
+      // 用户回复 → 经 interaction/reply RPC 回投（载荷与 WebUI 作答同形）→ 配对续走 pending
+      h.adapter.onMessage!(MSG({ text: 'B 方案', msgId: 'ans-1' }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(calls).toEqual([{ method: 'interaction/reply', params: { id: 'int-1', answer: { answers: ['B 方案'] } } }]);
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('pending');
+      expect(h.po.dispatched).toHaveLength(1); // 答案消息不另起判定 run
     } finally { await h.dispose(); }
   });
 });
@@ -540,12 +563,15 @@ describe('cr-1409 审批卡答复形态（ac-permission-gate ApprovalAnswer 同�
   async function withInteraction(): Promise<{ h: Harness; replies: Array<{ id: string; answer: unknown }> }> {
     const h = await boot();
     const replies: Array<{ id: string; answer: unknown }> = [];
-    // 替换 durableInteraction 服务（fake：记录 reply 载荷）
-    const realGet = h.ctx.get.bind(h.ctx) as (k: string, d?: boolean) => unknown;
-    (h.ctx as unknown as { get: (k: string, d?: boolean) => unknown }).get = (k: string, d?: boolean): unknown =>
-      (k === 'durableInteraction'
-        ? { reply: (id: string, answer: unknown): { status: string } => { replies.push({ id, answer }); return { status: 'ok' }; } }
-        : realGet(k, d));
+    // 应答面桩 = interaction/reply RPC（cr-1709：与 WebUI 待答卡同一入口；记录 reply 载荷）
+    h.ctx.provide('webServer', {
+      callRpc: async (method: string, params?: unknown) => {
+        if (method !== 'interaction/reply') throw new Error('unknown method: ' + method);
+        const { id, answer } = params as { id: string; answer: unknown };
+        replies.push({ id, answer });
+        return { status: 'ok' };
+      },
+    } as never);
     h.adapter.onMessage!(MSG());
     await new Promise((r) => setTimeout(r, 50));
     const rec = h.svc.pairingOf('qqb-m-1')!;
@@ -557,12 +583,16 @@ describe('cr-1409 审批卡答复形态（ac-permission-gate ApprovalAnswer 同�
     const { h, replies } = await withInteraction();
     try {
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      h.ctx.emit('durable-interaction/opened', {
+      interactionFrame(h, 'opened', {
         id: 'ap-1', key: rec.conversationId, kind: 'approval', state: 'pending',
         payload: { tool: 'pwsh', args: { command: 'ls' }, need: '执行命令' },
         createdAt: Date.now(), updatedAt: Date.now(),
       });
       await new Promise((r) => setTimeout(r, 30));
+      // 转发文案（cr-1709）：need 文案作首行 + 参数全文——改前首行恒空，用户只看到一串参数 JSON
+      const card = h.adapter.sent.find((s) => s.text.includes('【需要你审批】'))!;
+      expect(card.text).toContain('执行命令');
+      expect(card.text).toContain('"command":"ls"');
       h.adapter.onMessage!(MSG({ text: '同意', msgId: 'ans-1' }));
       await new Promise((r) => setTimeout(r, 50));
       expect(replies).toHaveLength(1);
@@ -575,7 +605,7 @@ describe('cr-1409 审批卡答复形态（ac-permission-gate ApprovalAnswer 同�
     const { h, replies } = await withInteraction();
     try {
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      h.ctx.emit('durable-interaction/opened', { id: 'ap-2', key: rec.conversationId, kind: 'approval', state: 'pending', payload: { tool: 'pwsh' }, createdAt: Date.now(), updatedAt: Date.now() });
+      interactionFrame(h, 'opened', { id: 'ap-2', key: rec.conversationId, kind: 'approval', state: 'pending', payload: { tool: 'pwsh', args: { command: 'ls' } }, createdAt: Date.now(), updatedAt: Date.now() });
       await new Promise((r) => setTimeout(r, 30));
       h.adapter.onMessage!(MSG({ text: '拒绝', msgId: 'ans-2' }));
       await new Promise((r) => setTimeout(r, 50));
@@ -587,7 +617,7 @@ describe('cr-1409 审批卡答复形态（ac-permission-gate ApprovalAnswer 同�
     const { h, replies } = await withInteraction();
     try {
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      h.ctx.emit('durable-interaction/opened', { id: 'ap-3', key: rec.conversationId, kind: 'approval', state: 'pending', payload: { tool: 'pwsh' }, createdAt: Date.now(), updatedAt: Date.now() });
+      interactionFrame(h, 'opened', { id: 'ap-3', key: rec.conversationId, kind: 'approval', state: 'pending', payload: { tool: 'pwsh', args: { command: 'ls' } }, createdAt: Date.now(), updatedAt: Date.now() });
       await new Promise((r) => setTimeout(r, 30));
       const before = h.adapter.sent.length;
       h.adapter.onMessage!(MSG({ text: '随便说点什么', msgId: 'ans-3' }));
@@ -601,11 +631,93 @@ describe('cr-1409 审批卡答复形态（ac-permission-gate ApprovalAnswer 同�
     const { h, replies } = await withInteraction();
     try {
       const rec = h.svc.pairingOf('qqb-m-1')!;
-      h.ctx.emit('durable-interaction/opened', { id: 'ask-1', key: rec.conversationId, kind: 'ask_questions', state: 'pending', payload: { questions: [{ question: '选哪个？', options: ['A', 'B'] }] }, createdAt: Date.now(), updatedAt: Date.now() });
+      interactionFrame(h, 'opened', { id: 'ask-1', key: rec.conversationId, kind: 'ask_questions', state: 'pending', payload: { questions: [{ question: '选哪个？', options: ['A', 'B'] }] }, createdAt: Date.now(), updatedAt: Date.now() });
       await new Promise((r) => setTimeout(r, 30));
       h.adapter.onMessage!(MSG({ text: 'A', msgId: 'ans-4' }));
       await new Promise((r) => setTimeout(r, 50));
       expect(replies[0].answer).toEqual({ answers: ['A'] });
+    } finally { await h.dispose(); }
+  });
+});
+describe('cr-1709 交互转发链：宿主观察面 = frame-projected（cordis 事件不出进程）', () => {
+  const ASK = (key: string): Record<string, unknown> => ({
+    id: 'ask-x', key, kind: 'ask_questions', state: 'pending',
+    payload: { questions: [{ question: '选哪个？', options: ['A', 'B'] }] },
+    createdAt: Date.now(), updatedAt: Date.now(),
+  });
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const forwarded = (h: Harness): number => h.adapter.sent.filter((s) => s.text.includes('【需要你确认】')).length;
+
+  /** IM 往返到「派活 run 在飞」：入站 → 判定投递 → run 绑定（ask 只在已绑 run 的派活上转发）→ 返回会话键 */
+  async function inFlight(h: Harness): Promise<string> {
+    h.adapter.onMessage!(MSG());
+    await sleep(50);
+    const rec = h.svc.pairingOf('qqb-m-1')!;
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: rec.conversationId, run: 'run-a', meta: { inboundRequestId: 'qqb-m-1' } }] } } });
+    return rec.conversationId;
+  }
+
+  it('单一事件源：进程内 durable-interaction 事件零效果（壳进程内才发射）——只认帧，不重复转发、不重复入队', async () => {
+    const h = await boot();
+    try {
+      const conv = await inFlight(h);
+      // 进程内事件契约类型归 ac-durable-interaction（本包不依赖它）——按结构直发
+      (h.ctx as unknown as { emit(name: string, payload: unknown): void }).emit('durable-interaction/opened', ASK(conv));
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('pending');
+      expect(h.adapter.sent).toHaveLength(0);
+      interactionFrame(h, 'opened', ASK(conv));
+      await sleep(30);
+      expect(forwarded(h)).toBe(1);
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('awaiting_answer');
+    } finally { await h.dispose(); }
+  });
+
+  it('转发被平台拒收 → 撤出挂起队列 + 配对态回 pending：下一条消息走正常判定，不被无声吞作答案', async () => {
+    const h = await boot();
+    const calls: unknown[] = [];
+    h.ctx.provide('webServer', { callRpc: async (m: string, p?: unknown) => { calls.push({ m, p }); return { status: 'ok' }; } } as never);
+    try {
+      const conv = await inFlight(h);
+      h.adapter.rejectWith = '主动消息超出配额'; // 开启时已超被动窗口 → 主动消息被平台拒
+      interactionFrame(h, 'opened', ASK(conv));
+      await sleep(40);
+      expect(forwarded(h)).toBe(1); // 确实尝试过转发（被拒）
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('pending'); // 配对态回滚（区别于「从未转发」）
+      h.adapter.rejectWith = null;
+      h.adapter.onMessage!(MSG({ text: '这不是答案，是新需求', msgId: 'n-1' }));
+      await sleep(50);
+      expect(calls).toHaveLength(0); // 没被吞作答案
+      expect(h.po.dispatched).toHaveLength(2); // 走正常判定投递
+    } finally { await h.dispose(); }
+  });
+
+  it('应答面回 closed（WebUI 已答后帧丢失 / 超时关闭）→ 出队：本条与其后消息都走正常判定', async () => {
+    const h = await boot();
+    h.ctx.provide('webServer', { callRpc: async () => ({ status: 'closed' }) } as never);
+    try {
+      const conv = await inFlight(h);
+      interactionFrame(h, 'opened', ASK(conv));
+      await sleep(30);
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('awaiting_answer');
+      h.adapter.onMessage!(MSG({ text: 'A', msgId: 'a-1' }));
+      await sleep(50);
+      h.adapter.onMessage!(MSG({ text: 'A', msgId: 'a-2' }));
+      await sleep(50);
+      expect(h.po.dispatched).toHaveLength(3); // 首条投递 + 两条都走判定
+      expect(h.adapter.sent.some((s) => s.text.includes('已收到你的答复'))).toBe(false);
+    } finally { await h.dispose(); }
+  });
+
+  it('无 web-server 行（无应答面）→ 挂起期间的回复照常走判定投递（不吞、不丢）', async () => {
+    const h = await boot(); // 夹具不装 webServer
+    try {
+      const conv = await inFlight(h);
+      interactionFrame(h, 'opened', ASK(conv));
+      await sleep(30);
+      expect(h.svc.pairingOf('qqb-m-1')?.status).toBe('awaiting_answer');
+      h.adapter.onMessage!(MSG({ text: 'A', msgId: 'a-1' }));
+      await sleep(50);
+      expect(h.po.dispatched).toHaveLength(2);
     } finally { await h.dispose(); }
   });
 });

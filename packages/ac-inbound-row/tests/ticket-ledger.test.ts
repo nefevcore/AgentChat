@@ -70,6 +70,8 @@ interface Harness {
   po: FakePostOffice;
   /** inbound/tickets RPC 往返（webServer 桩收集的处理器） */
   tickets(p?: unknown): Promise<unknown>;
+  /** webServer 桩的 RPC 表：registerRpc 注册面与 callRpc 调用面共用（与真 webServer 同一张表）；用例据此注入 interaction/reply 应答桩（cr-1709） */
+  rpc: Map<string, (p: unknown) => unknown>;
   setInbound(over: Record<string, unknown>): void;
   /** 壳控制面桩（cr-1600 取消协作）：fn = null = 无活壳 / 无编排面（降级路径）；frames 收全部控制帧 */
   shell: {
@@ -98,7 +100,16 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   const po = new FakePostOffice();
   const ctx = new Context();
   const calls = new Map<string, (p: unknown) => unknown>();
-  ctx.provide('webServer', { registerRpc: (n: string, h: (p: unknown) => unknown) => { calls.set(n, h); } } as never);
+  // 进程内 RPC 桩（cr-1709）：callRpc 与注册面共用一张表、未注册抛 unknown-method——与真
+  // webServer.callRpc 同义（inbound 行经它调 interaction/reply，与 WebUI 待答卡同一入口）
+  ctx.provide('webServer', {
+    registerRpc: (n: string, h: (p: unknown) => unknown) => { calls.set(n, h); },
+    callRpc: async (m: string, p?: unknown) => {
+      const handler = calls.get(m);
+      if (handler === undefined) throw new Error('unknown method: ' + m);
+      return handler(p);
+    },
+  } as never);
   setup?.(ctx);
   const shell: Harness['shell'] = { fn: null, frames: [] };
   const mirror: Harness['mirror'] = { snapshot: null };
@@ -131,7 +142,7 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   };
   setInbound(over);
   return {
-    ctx, svc: ctx.get('inbound') as InboundService, adapter, po, setInbound, shell, regs, mirror,
+    ctx, svc: ctx.get('inbound') as InboundService, adapter, po, setInbound, shell, regs, mirror, rpc: calls,
     tickets: (p?: unknown) => Promise.resolve(calls.get('inbound/tickets')!(p)),
     async dispose() { await f2.dispose(); await f1.dispose(); },
   };
@@ -184,8 +195,23 @@ function runSettled(h: Harness, conversationId: string, run: string, finish: str
   h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId, run, finish, text, ...extra }] } } });
 }
 const interaction = (id: string, key = 'conv-a', kind = 'ask_questions') => ({
-  id, key, kind, payload: {}, state: 'pending' as const, createdAt: 1, updatedAt: 1, // DurableInteraction 全字段（ctx.emit 按事件契约校验）
+  id, key, kind, payload: {}, state: 'pending' as const, createdAt: 1, updatedAt: 1, // DurableInteraction 全字段（记录形；帧 wire 整形由 interactionFrame 做）
 });
+
+/**
+ * 交互帧面（cr-1709）：壳内 durable-interaction/* 经旁带流 + stream-bridge 投影到宿主观察面
+ * （post-office/frame-projected）的前端帧——§7.3 的唯一事件源（cordis 事件不出进程）。
+ * opened 的 ask_questions 载荷按 stream-bridge interactionWireOf 整形：questions 上提顶层、
+ * payload 剥除——与生产帧逐字段同形（改前用例直发宿主 ctx 事件，测的是生产不存在的路径）。
+ */
+function interactionFrame(h: Harness, type: 'opened' | 'replied' | 'closed', record: Record<string, unknown>): void {
+  const { payload, ...rest } = record;
+  const p = payload as { questions?: unknown } | undefined;
+  const wire = type === 'opened' && record.kind === 'ask_questions' && Array.isArray(p?.questions)
+    ? { ...rest, questions: p.questions }
+    : record;
+  h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'durable-interaction/' + type, data: { args: [wire] } } });
+}
 
 /** 会话账本（对账回读面）：agents/<agent>/sessions/<conv>/messages.jsonl */
 function writeLedger(conversationId: string, rows: Array<Record<string, unknown>>): void {
@@ -232,9 +258,9 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
       // 关闭期间帧 / 交互 / 入站消息照常流动：账面零动作、零报错
       runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1' });
       runSettled(h, 'conv-a', 'r1', 'completed', 'x');
-      h.ctx.emit('durable-interaction/opened', interaction('ask-1'));
-      h.ctx.emit('durable-interaction/replied', interaction('ask-1'));
-      h.ctx.emit('durable-interaction/closed', interaction('ask-1'));
+      interactionFrame(h, 'opened', interaction('ask-1'));
+      interactionFrame(h, 'replied', interaction('ask-1'));
+      interactionFrame(h, 'closed', interaction('ask-1'));
       await imRoundTrip(h);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '这是回复', msgRef: 'm-1' }]);
       expect(fs.existsSync(TICKETS_FILE)).toBe(false); // 全程无 meta/inbound-tickets.json
@@ -381,17 +407,17 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
     seedFile((t) => t.onRunStarted({ conversationId: 'conv-a', runId: 'r1', ticketId: 'tk-1' }));
     const h = await boot();
     try {
-      h.ctx.emit('durable-interaction/opened', interaction('ap-1', 'conv-a', 'approval'));
+      interactionFrame(h, 'opened', interaction('ap-1', 'conv-a', 'approval'));
       expect(ticketOf('tk-1').blockers).toEqual([{ interactionId: 'ap-1', requestId: 'qd-1' }]);
-      h.ctx.emit('durable-interaction/replied', interaction('ap-1', 'conv-a', 'approval'));
+      interactionFrame(h, 'replied', interaction('ap-1', 'conv-a', 'approval'));
       expect(ticketOf('tk-1').blockers).toEqual([]);
-      h.ctx.emit('durable-interaction/opened', interaction('ask-2'));
+      interactionFrame(h, 'opened', interaction('ask-2'));
       expect(ticketOf('tk-1').blockers).toHaveLength(1);
-      h.ctx.emit('durable-interaction/closed', interaction('ask-2'));
+      interactionFrame(h, 'closed', interaction('ask-2'));
       expect(ticketOf('tk-1').blockers).toEqual([]);
       // 结算后（run 收束）再开的交互仍归该会话最近的派活——等人是会话事实，不动五态
       runSettled(h, 'conv-a', 'r1', 'completed');
-      h.ctx.emit('durable-interaction/opened', interaction('ap-3'));
+      interactionFrame(h, 'opened', interaction('ap-3'));
       expect(ticketOf('tk-1').blockers).toEqual([{ interactionId: 'ap-3', requestId: 'qd-1' }]);
       expect(ticketOf('tk-1').status).toBe('done');
     } finally { await h.dispose(); }
@@ -402,7 +428,7 @@ describe('任务账 B1：持久化与启动恢复（§3.7）', () => {
   it('宿主重启后账面不变：帧 / 交互写入已落盘，重建服务后账面一致、run 索引可用', async () => {
     seedFile((t) => t.onRunStarted({ conversationId: 'conv-a', runId: 'r1', ticketId: 'tk-1' }));
     const h = await boot();
-    h.ctx.emit('durable-interaction/opened', interaction('ask-1'));
+    interactionFrame(h, 'opened', interaction('ask-1'));
     expect(ticketOf('tk-1').blockers).toHaveLength(1);
     await h.dispose();
     const before = rawTickets();
@@ -488,7 +514,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     seedFile((t) => t.onRunStarted({ conversationId: 'conv-a', runId: 'r1', ticketId: 'tk-1' }));
     const h = await boot();
     try {
-      h.ctx.emit('durable-interaction/opened', interaction('ask-1'));
+      interactionFrame(h, 'opened', interaction('ask-1'));
       expect(ticketOf('tk-1').blockers).toHaveLength(1);
       expect(await act(h, { action: 'stop', ticketId: 'tk-1' })).toEqual({ ok: true, ticketId: 'tk-1', revoked: ['qd-1'] });
       const t = ticketOf('tk-1');
@@ -497,7 +523,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       expect(dispatchOf(t, 'qd-1').outcome).toBe('cancelled');
       const snap = fs.readFileSync(TICKETS_FILE, 'utf8');
       runSettled(h, 'conv-a', 'r1', 'completed', 'x'); // 索引已撤 → 不结算
-      h.ctx.emit('durable-interaction/opened', interaction('ask-2'));
+      interactionFrame(h, 'opened', interaction('ask-2'));
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(snap);
       // 幂等；未知票拒
       expect(await act(h, { action: 'stop', ticketId: 'tk-1' })).toEqual({ ok: true, ticketId: 'tk-1', revoked: [] });
@@ -799,7 +825,7 @@ describe('任务账 B2：判定输入任务段（§3.4）', () => {
       const long = '一句话任务描述。'.repeat(30);
       const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: long })).result as DispatchOut;
       runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
-      h.ctx.emit('durable-interaction/opened', interaction('ask-1', a.conversationId)); // 等人
+      interactionFrame(h, 'opened', interaction('ask-1', a.conversationId)); // 等人
       const b = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '乙', summary: '乙的任务' })).result as DispatchOut;
       h.svc['tickets']!.register({ scope: { channel: 'qq', openid: 'u2' }, requestId: 'qd-u2', conversationId: 'conv-u2', delivery: 'queue', decision: '别人的任务' });
       await inbound(h, 'm-2', '第二句');
@@ -1076,10 +1102,12 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
 
   it('pendingInteractions FIFO：多任务并发 ask 先开先答（不覆盖）；答复消息不另起判定 run；closed 出队后下一条消息走正常判定', async () => {
     const replied: Array<[string, unknown]> = [];
-    const h = await boot({}, (ctx) => {
-      ctx.provide('durableInteraction', {
-        reply: (id: string, answer: unknown) => { replied.push([id, answer]); return { status: 'ok' }; },
-      });
+    const h = await boot();
+    // 应答面桩 = interaction/reply RPC（与 WebUI 待答卡同一入口）
+    h.rpc.set('interaction/reply', (p) => {
+      const { id, answer } = p as { id: string; answer: unknown };
+      replied.push([id, answer]);
+      return { status: 'ok' };
     });
     try {
       await inbound(h);
@@ -1090,8 +1118,8 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
       const ask = (id: string, key: string): ReturnType<typeof interaction> => ({
         ...interaction(id, key), payload: { questions: [{ question: '用哪个方案？', options: ['A', 'B'] }] },
       });
-      h.ctx.emit('durable-interaction/opened', ask('ask-1', 'conv-a'));
-      h.ctx.emit('durable-interaction/opened', ask('ask-2', 'conv-b'));
+      interactionFrame(h, 'opened', ask('ask-1', 'conv-a'));
+      interactionFrame(h, 'opened', ask('ask-2', 'conv-b'));
       expect(h.adapter.sent.map((s) => s.text)).toEqual([expect.stringContaining('【需要你确认】'), expect.stringContaining('【需要你确认】')]);
       h.adapter.sent.length = 0;
       h.adapter.onMessage!(MSG({ msgId: 'a-1', text: '第一个答案' }));
@@ -1105,8 +1133,8 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
       expect(replied.map((r) => r[0])).toEqual(['ask-1', 'ask-2']);
       expect(h.po.dispatched).toHaveLength(1);
       // 挂起中的 ask 被 WebUI 代答 / 超时关闭 → 出队：用户下一条消息走正常判定
-      h.ctx.emit('durable-interaction/opened', interaction('ask-3', 'conv-a'));
-      h.ctx.emit('durable-interaction/closed', interaction('ask-3', 'conv-a'));
+      interactionFrame(h, 'opened', ask('ask-3', 'conv-a'));
+      interactionFrame(h, 'closed', interaction('ask-3', 'conv-a'));
       h.adapter.onMessage!(MSG({ msgId: 'a-3', text: '这不是答案' }));
       await sleep(40);
       expect(replied).toHaveLength(2);
@@ -1207,16 +1235,17 @@ describe('任务账 B3：强度 Gate（§二处理序 / §六 B3）', () => {
 
   it('处理序：交互答复在强度 Gate 之前（I1 豁免）——挂起 ask 时 bot 消息先作答案回投，不登记 observed', async () => {
     const replied: Array<[string, unknown]> = [];
-    const h = await boot({}, (ctx) => {
-      ctx.provide('durableInteraction', {
-        reply: (id: string, answer: unknown) => { replied.push([id, answer]); return { status: 'ok' }; },
-      });
+    const h = await boot();
+    h.rpc.set('interaction/reply', (p) => {
+      const { id, answer } = p as { id: string; answer: unknown };
+      replied.push([id, answer]);
+      return { status: 'ok' };
     });
     try {
       await inbound(h);
       h.svc['table'].register({ requestId: 'qd-0', source: { channel: 'qq', openid: 'u1' }, conversationId: 'conv-a', timeoutMs: 600_000 });
       h.svc['table'].bindRun({ conversationId: 'conv-a', requestId: 'qd-0', runId: 'run-0' });
-      h.ctx.emit('durable-interaction/opened', interaction('ask-1', 'conv-a'));
+      interactionFrame(h, 'opened', { ...interaction('ask-1', 'conv-a'), payload: { questions: [{ question: '用哪个方案？', options: ['A', 'B'] }] } });
       h.adapter.onMessage!(MSG({ msgId: 'b-1', text: 'A', author: 'bot' }));
       await sleep(40);
       expect(replied).toEqual([['ask-1', { answers: ['A'] }]]);
