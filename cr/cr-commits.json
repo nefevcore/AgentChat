@@ -1,6 +1,6 @@
 {
- "scannedHead": "6c82094b591888438a1f385ca12f93f66071a3d2",
- "generatedAt": "2026-12-11T13:11:02.747Z",
+ "scannedHead": "f19d4ccf456786a9565365efb20de1e349125e7f",
+ "generatedAt": "2026-12-12T04:35:25.110Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -788,6 +788,13 @@
     "sha": "5ff656d79a9d15b96c137489691cb1262f33f54d",
     "date": "2026-10-11",
     "subject": "cr-327: webui-kit 深审收口（审计清单#11，P2 精简）——「零测试」指控勘误（kit 测试住 webui/tests：toast 12 用例/kit-datepicker/kit-select-z/kit-tooltip/pull-to-refresh + contrast-tokens 8 契约锁 + preview-kit-sync 注入守门，非零测试包）；假执行裁决补执行：StarCard/PulseTrace 删除（cr-116 判「已删除」实未执行——文件俱在零消费，唯二命中系组件内用法示例注释；star/ 只剩 StarAvatar）；死件三连删：Dropdown 容器件（业务全部自控开合直引 .ui-dd-* 类名，Select/DatePicker 弹层只用 menu 容器配方）/Label（cr-173 增补件散表单零消费，配方收回 FieldRow 内联 .ui-field-label）/PickTag（cr-157 归一对象 label-badge 原样居 group 从未迁移）；icons.ts 137 注册名逐名全仓扫描剪 7 死行（grip-vertical/menu/brain-circuit/file-code/panel-right/shield-check/si-aliyun）+ thought 涟漪别名归并 ThinkingIcon（ThoughtIcon.vue 退役，AssistantMessage 消费链零改动）；注释漂移订正（dropdown.css/row.css 头注释、gallery 陈列格与注入标记、注入脚本文案、package 描述、README 布局行、Skill 规范表 webui-style.md、webui-standard-controls.md 补 cr-327 补遗）；toastInfo/toastWarn 出口求证清白保留（测试/settings api 消费）；验证：typecheck/webui:typecheck/check:deps/全仓 2504 测（三跑，首轮 todo 与次轮 desktop-update/sap-adt 失败均定向复跑通过判并发偶发，第三轮全绿）/定向 lint/注入 --check 全绿"
+   }
+  ],
+  "174": [
+   {
+    "sha": "2fcc40300a25e0ebd597b43cd74a9f1f371ffc62",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1715 设置面板借鉴原型刻度（批一）——短控件行在宽容器并排、留白校正、滑块填充轨道、切节回顶与左树键盘可达"
    }
   ],
   "175": [
@@ -10728,6 +10735,11 @@
     "sha": "2bb4b4ae4bf7cd435ff1945dcf8343819f88e18a",
     "date": "2026-12-10",
     "subject": "chore(cr): cr-commits 投影同步——cr-1696（6de18644）/ cr-1697（7e6160c3）/ cr-1699（9f226338）三条功能提交入反向索引"
+   },
+   {
+    "sha": "2fcc40300a25e0ebd597b43cd74a9f1f371ffc62",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1715 设置面板借鉴原型刻度（批一）——短控件行在宽容器并排、留白校正、滑块填充轨道、切节回顶与左树键盘可达"
    }
   ],
   "1698": [
@@ -10848,6 +10860,11 @@
     "sha": "7f2d7f9405a565c6a94ff4593e708e7a193f9583",
     "date": "2026-12-11",
     "subject": "fix(web-tools): cr-1707 ISSUE-47 browser profile 按代专属目录（p-<pid>-<序号>）+ 死 pid 遗留回收，断跨壳共享目录 EPERM 与互杀；cr-1708 启动探活改 node:http"
+   },
+   {
+    "sha": "b639a292da999c16a3b641545694e14c60963e1c",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1709（cr-log.md + cr-meta.json + cr-commits 投影——cr-1709（6c82094b）入反向索引；同批带上 cr-1707 / cr-1708 索引行）"
    }
   ],
   "1708": [
@@ -10855,6 +10872,11 @@
     "sha": "7f2d7f9405a565c6a94ff4593e708e7a193f9583",
     "date": "2026-12-11",
     "subject": "fix(web-tools): cr-1707 ISSUE-47 browser profile 按代专属目录（p-<pid>-<序号>）+ 死 pid 遗留回收，断跨壳共享目录 EPERM 与互杀；cr-1708 启动探活改 node:http"
+   },
+   {
+    "sha": "b639a292da999c16a3b641545694e14c60963e1c",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1709（cr-log.md + cr-meta.json + cr-commits 投影——cr-1709（6c82094b）入反向索引；同批带上 cr-1707 / cr-1708 索引行）"
    }
   ],
   "1709": [
@@ -10862,6 +10884,25 @@
     "sha": "6c82094b591888438a1f385ca12f93f66071a3d2",
     "date": "2026-12-11",
     "subject": "fix(inbound): cr-1709 §7.3 事件源纠偏——派活会话的提问/审批卡转发与 IM 代答在生产拓扑断链"
+   },
+   {
+    "sha": "b639a292da999c16a3b641545694e14c60963e1c",
+    "date": "2026-12-11",
+    "subject": "chore(cr): 台账同步 cr-1709（cr-log.md + cr-meta.json + cr-commits 投影——cr-1709（6c82094b）入反向索引；同批带上 cr-1707 / cr-1708 索引行）"
+   }
+  ],
+  "1715": [
+   {
+    "sha": "2fcc40300a25e0ebd597b43cd74a9f1f371ffc62",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1715 设置面板借鉴原型刻度（批一）——短控件行在宽容器并排、留白校正、滑块填充轨道、切节回顶与左树键盘可达"
+   }
+  ],
+  "1716": [
+   {
+    "sha": "f19d4ccf456786a9565365efb20de1e349125e7f",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1716 设置面板节头（批二）——settings:section 贡献 meta.description，壳画「节名 + 一句说明」"
    }
   ]
  }

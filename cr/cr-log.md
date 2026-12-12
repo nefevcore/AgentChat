@@ -1728,4 +1728,11 @@
 - 【cr-1707 2026-12-11 fix(web-tools): ISSUE-47 browser profile 按代专属目录（p-<pid>-<世代>）+ 死 pid 遗留回收，断跨壳共享目录 EPERM 与互杀】
 - 【cr-1708 2026-12-11 fix(cdp-core): browser 启动探活改 node:http——调试口由 OS 随机分配，恰落 fetch 规范禁用端口（如 6666）时 fetch 恒报 bad port，浏览器已就绪却判启动超时并遗留孤儿】
 - 【cr-1709 2026-12-11 fix(inbound): 派活会话的提问/审批卡转发与 IM 代答在生产拓扑断链——入站行订阅的 durable-interaction/* 事件与 durableInteraction 服务都只存在于壳进程，宿主侧永不触发；改走宿主唯一观察面 post-office/frame-projected 的交互帧 + interaction/reply RPC（与 WebUI 同一应答实现），单测改按生产帧形驱动】
+- 【cr-1710 2026-12-11 fix(webui): markdown 公式误判——模板占位符 ${字段} 被 texmath dollars 规则跨段配成行内公式，KaTeX 解析失败后两占位符之间整段以 --err 错误色输出（消息气泡红字）并伴断行错位；公式规则链前插 md_dollar_brace：开定界符后紧跟左花括号按字面文本消费，不再参与公式配对】
+- 【cr-1711 2026-12-11 设置配置项行新增 hover 底色：kit FieldGroup 下发 --field-hover（取 --bg-hover——与 .ui-row / 设置左树叶同一 hover 令牌），FieldRow 与声明字段布尔开关行读变量着色（组外回退透明，独立形态不变）；插件评审弹窗的只读概览组关闭 hover】
+- 【cr-1712 2026-12-12 fix(web-tools): browser open 不再把 file:// 改写成 https://——地址归一改「显式协议透传（限 http/https/file）+ 无协议才补 https」，盘符路径转 file URL；本地文件打开上抛审批链（risk ask）】
+- 【cr-1713 2026-12-12 群节奏引导行：唤醒面只有显式 @ 才写——无 @ 不再写「0 条 @你，K 条未提及你」（计数本身把「没被点名」摆到眼前，偏向静默）】
+- 【cr-1714 2026-12-12 群节奏引导行：userWake 分支去掉「另有 K 条成员帖未回应」——「未回应」暗示回应义务，同一类不中立】
+- 【cr-1715 2026-12-12 设置面板借鉴原型刻度（批一）：短控件行在宽容器并排（FieldGroup 容器查询 + FieldRow short-control，控件列贴右、窄容器自动回落上下）+ 留白校正（壳内边距 20/24、组间 24、行内 12×16）+ 字段说明字号 fs-sm + FieldGroup 圆角 r-md + 滑块填充轨道 + 切节回顶与左树叶键盘可达】
+- 【cr-1716 2026-12-12 设置面板节头（批二，承 cr-1715）：settings:section 贡献 meta.description → 壳在内容区顶部画「节名 + 一句说明」——通用 / 默认会话设置 / 远程设备 / 存储管理四节的引导句上移为节头说明；窄屏节名由头部下拉承担、只留说明；自带头部的域节不贡献不重复画】
 

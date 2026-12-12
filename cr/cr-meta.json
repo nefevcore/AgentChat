@@ -2422,6 +2422,74 @@
     "#inbound"
    ],
    "refs": []
+  },
+  "1710": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#bugfix"
+   ],
+   "refs": []
+  },
+  "1711": {
+   "status": "drop",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1699
+   ]
+  },
+  "1712": {
+   "status": "done",
+   "scopes": [
+    "#browser",
+    "#ac-web-tools"
+   ],
+   "refs": [
+    1078
+   ]
+  },
+  "1713": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#prompt"
+   ],
+   "refs": [
+    1693,
+    1650
+   ]
+  },
+  "1714": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#prompt"
+   ],
+   "refs": [
+    1713
+   ]
+  },
+  "1715": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1697,
+    1699,
+    174
+   ]
+  },
+  "1716": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1715
+   ]
   }
  }
 }
