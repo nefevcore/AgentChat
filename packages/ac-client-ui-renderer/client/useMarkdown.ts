@@ -443,6 +443,28 @@ let katexReady = false;
 let katexLoading: Promise<void> | null = null;
 
 /**
+ * `${` 不作行内公式开定界符（cr-1710）。
+ *
+ * texmath 的 dollars 行内规则以单个 `$` 起始、与同一行最近的非空格前导 `$`
+ * 配对，中间内容整体交给 KaTeX。模板占位符 `${字段}` 的 `$` 同样满足起始
+ * 条件——两个占位符之间的整段正文被配成一条公式。本规则插在 math_inline
+ * 之前：`$` 后紧跟 `{` 即按字面文本消费这两个字符，占位符的 `$` 不再参与
+ * 公式配对。
+ *
+ * 代价：以裸花括号组开头的行内公式（`${a}+b$`）不再识别，需改写表达式或
+ * 改用 `$$…$$`。行内代码 / 围栏代码内的 `${…}` 不经行内规则，本就字面。
+ */
+function exemptTemplatePlaceholder(md: MarkdownIt): void {
+    md.inline.ruler.before('math_inline', 'dollar_brace', (state: any, silent: boolean) => {
+        if (state.src[state.pos] !== '$' || state.src[state.pos + 1] !== '{') return false;
+        if (!silent) state.pending += '${';
+        state.pos += 2;
+        return true;
+    });
+}
+
+
+/**
  * 按需装配 KaTeX 数学渲染（首次遇到公式时调用，幂等）。
  * 变更前 katex + markdown-it-texmath 是静态 import：无公式的会话也要付
  * ~270KB(min) 的下载/解析/执行成本，且随渲染管线一起落在首屏。此处移到
@@ -471,6 +493,9 @@ function ensureKatex(): Promise<void> {
                         strict: 'ignore',
                     },
                 } as never);
+                // cr-1710：模板占位符 `${字段}` 的 $ 不作公式开定界符——须在
+                // texmath 装配之后插（锚点 math_inline 由 texmath 注册）
+                exemptTemplatePlaceholder(getMarkdownInstance());
                 katexReady = true;
                 katexVersion.value++;
             })

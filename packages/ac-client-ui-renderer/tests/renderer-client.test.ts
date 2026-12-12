@@ -4,7 +4,7 @@
 //（M27.2-2：ctx.vueRenderer 服务面 + markdown 管线资产〔useMarkdown
 // 模块求值期读 document 主题态——需 jsdom〕）
 // ============================================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 describe('M27.2 · ac-client-ui-renderer client 半边（服务面 + markdown 管线资产）', () => {
   it('插件装载 → ctx.vueRenderer 服务（boot-once install + renderSlot 面）', async () => {
@@ -240,5 +240,39 @@ http://example.com
     // 已是 raw 端点形（相对形态，LLM 也可能输出）——不二次包裹
     expect(render('![已直链](/api/workspace/raw?path=files/a.jpg)'))
       .toContain('src="/api/workspace/raw?path=files/a.jpg"');
+  });
+
+  // ---- 行内公式 × 模板占位符（cr-1710：`${` 不作公式开定界符）----
+  it('math：`${字段}` 模板占位符不成公式——引擎就绪后逐字原样，无 katex-error', async () => {
+    const { useMarkdown } = await import('../client/useMarkdown.ts');
+    const { katexVersion } = await import('../client/markdownMath.ts');
+    const { render } = useMarkdown();
+    // cr-1710 实测场景复刻（同一行——texmath 行内公式不跨行配对）：消息里的
+    // $ 全是打印模板占位符。此前首尾两个占位符的 $ 跨段配成一条公式，
+    // KaTeX 解析失败 → 中间整段正文以 --err 错误色输出（气泡红字）
+    const text = '第 2 行 单位名称：/ ${单位（部门）} / 结算期间：/ ${结算期间}；第 3 行表头 序号 | 消费额；第 4 行明细（${系统打印序号} / ${消费额}，按子表行数展开）';
+    render(text); // 命中 $ → 懒装配 KaTeX（本次回落原文，引擎就绪后重渲染）
+    await vi.waitFor(() => expect(katexVersion.value).toBeGreaterThan(0), { timeout: 5000 });
+    const html = render(text);
+    expect(html).not.toContain('katex-error');
+    expect(html).not.toContain('<eq>');
+    for (const placeholder of ['${单位（部门）}', '${结算期间}', '${系统打印序号}', '${消费额}']) {
+      expect(html).toContain(placeholder);
+    }
+  });
+
+  it('math：正常公式照常渲染（$…$ / $$…$$）；行内代码内的 ${…} 保持字面', async () => {
+    const { useMarkdown } = await import('../client/useMarkdown.ts');
+    const { katexVersion } = await import('../client/markdownMath.ts');
+    const { render } = useMarkdown();
+    const text = '设 $x^2 + y_1 = z$，分式 $$\\frac{a}{b}$$，命令 `export TOKEN=${TOKEN}` 原样。';
+    render(text);
+    await vi.waitFor(() => expect(katexVersion.value).toBeGreaterThan(0), { timeout: 5000 });
+    const html = render(text);
+    expect(html).toContain('<eq><span class="katex">');
+    expect(html).toContain('<section><eqn><span class="katex-display">');
+    expect(html).not.toContain('katex-error');
+    // 行内代码不经行内公式规则——${…} 字面保留
+    expect(html).toContain('<code>export TOKEN=${TOKEN}</code>');
   });
 });
