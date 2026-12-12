@@ -9,8 +9,9 @@
 //
 // 方法面（主线 ac-agent-admin 方法面平移——服务面换 AgentsEditService）：
 //   agents/get-config   读档（缺席 = 未知身份 fail-loud）
-//   agents/create       创建（白名单 + model 引用归一 + id 派生）
-//   agents/update-config 局部补丁（补丁合成 + 变更键报告）
+//   agents/create       创建（白名单 + model 引用归一 + id 派生；id 主键闸 +
+//                       名称唯一性闸，cr-1727）
+//   agents/update-config 局部补丁（补丁合成 + 变更键报告；改名过名称唯一性闸）
 //   agents/delete       删整树（父删除级联杀子 = agents 树自含语义）
 //   agents/save-doc     文档写口（空内容 = 删——主线 writeMDFile 语义）
 //   agents/read-doc     文档读
@@ -29,12 +30,14 @@ import type { Plugin, Context } from '@agentchat/cordis';
 import { statSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import {
+  agentNameKey,
   applyAssemblyPatch,
   applyConfigPatch,
   changedConfigKeysOf,
   configFromPatch,
   sanitizeAgentInput,
   type AgentConfig,
+  type SanitizeOptions,
 } from 'ac-agents-core';
 import { avatarContentType } from './agents-row.ts';
 import { cleanupAgentTraces, collectAgentTraces } from './agent-cascade.ts';
@@ -64,6 +67,15 @@ function reqStr(source: Record<string, unknown>, key: string): string {
   const value = source[key];
   if (typeof value !== 'string' || value === '') throw new Error(`参数 ${key} 缺失或非非空字符串`);
   return value;
+}
+
+/** 同名持有者查询（名称唯一性闸）：非 virtual 身份；改名时排除自身（exceptId） */
+function nameHolderOf(agents: AgentsEditFace, name: string, exceptId?: string): string | undefined {
+  return agents.agentIds().find((id) => {
+    if (id === exceptId) return false;
+    const config = agents.getAgent(id);
+    return config !== undefined && config.virtual !== true && agentNameKey(config.name) === name;
+  });
 }
 
 /** 读档（缺席 = 未知身份 fail-loud——写侧不静默造档） */
@@ -101,6 +113,12 @@ export function makeAgentAdminRow(options: AgentAdminRowOptions = {}): Plugin {
       const web = ctx.webServer;
       // 服务实例经 ctx 取用（同一 ctx 内 agents 行已 active——inject 声明保证）
       const agents = (ctx as unknown as { agents: AgentsEditFace }).agents;
+      // 唯一性闸的注册表视图（cr-1727）：id 是主键——有身份目录即占用（config 损坏的
+      // 身份树仍在，不得被新建覆盖）；名称唯一的持有者查询
+      const uniqueness: SanitizeOptions = {
+        idTaken: (id) => agents.agentIds().includes(id),
+        nameHolder: (name, exceptId) => nameHolderOf(agents, name, exceptId),
+      };
 
       web.registerRpc('agents/get-config', (params) => ({
         config: requireAgent(agents, reqStr(obj(params), 'agentId')),
@@ -108,9 +126,7 @@ export function makeAgentAdminRow(options: AgentAdminRowOptions = {}): Plugin {
 
       web.registerRpc('agents/create', (params) => {
         const input = obj(obj(params).config);
-        const patch = sanitizeAgentInput(input, undefined, {
-          idTaken: (id) => agents.getAgent(id) !== undefined,
-        });
+        const patch = sanitizeAgentInput(input, undefined, uniqueness);
         const config = configFromPatch(patch);
         agents.saveAgent(config);
         return { config };
@@ -120,7 +136,7 @@ export function makeAgentAdminRow(options: AgentAdminRowOptions = {}): Plugin {
         const p = obj(params);
         const agentId = reqStr(p, 'agentId');
         const current = requireAgent(agents, agentId);
-        const patch = sanitizeAgentInput(obj(p.patch), current);
+        const patch = sanitizeAgentInput(obj(p.patch), current, uniqueness);
         const config = applyConfigPatch(current, patch);
         const changed = changedConfigKeysOf(
           config as unknown as Record<string, unknown>,

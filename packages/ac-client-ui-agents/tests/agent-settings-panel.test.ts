@@ -201,7 +201,7 @@ describe('cr-1700 · 清单列（AgentListPane）', () => {
 });
 
 describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
-  it('名称必填校验（拦截在前不发请求）；提交走 agents/create，成功 emit created（服务端派生 id）并关闭（Modal 传送 body）', async () => {
+  it('名称与 ID 至少填一项（拦截在前不发请求）；提交走 agents/create，成功 emit created（服务端派生 id）并关闭（Modal 传送 body）', async () => {
     const rt = installRuntime({ routes: { 'agents/create': { config: { id: 'server-derived' } } } });
     const created: string[] = [];
     let closed = 0;
@@ -214,15 +214,28 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
 
     btn('创建')!.click();
     await tick();
-    expect(document.body.textContent).toContain('请输入 Agent 名称');
+    expect(document.body.textContent).toContain('名称与 ID 至少填一项'); // cr-1727：字段皆可省，但至少一项
+    expect(rt.calls()).not.toContain('agents/create'); // 校验拦截在前，不发请求
     typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!, '新同学');
     await tick();
-    expect(rt.calls()).not.toContain('agents/create'); // 校验拦截在前，不发请求
     btn('创建')!.click();
     await settle();
     expect(rt.log.filter((l) => l.method === 'agents/create').map((l) => l.params)).toEqual([{ config: { name: '新同学' } }]);
     expect(created).toEqual(['server-derived']);
     expect(closed).toBe(1);
+  });
+
+  it('名称可省（cr-1727）：只填 ID → 载荷只带 id（服务端不派生），回执照常', async () => {
+    const rt = installRuntime({ routes: { 'agents/create': { config: { id: 'manual-id' } } } });
+    const created: string[] = [];
+    mount(AgentCreateDialog, { visible: true }, { onCreated: (id: string) => created.push(id) });
+    await tick();
+    typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="留空则按名称自动生成"]')!, 'manual-id');
+    await tick();
+    btn('创建')!.click();
+    await settle();
+    expect(rt.log.filter((l) => l.method === 'agents/create').map((l) => l.params)).toEqual([{ config: { id: 'manual-id' } }]);
+    expect(created).toEqual(['manual-id']);
   });
 
   it('提交自管（cr-1726）：在途重复提交只发一次 agents/create（回车路径不经创建钮的禁用态）', async () => {
@@ -251,8 +264,9 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     expect(closed).toBe(1);
   });
 
-  it('失败不关窗（cr-1726）：agents/create 抛错 → 错误就地呈现、输入保留、不 emit created、忙态回落可重试', async () => {
-    installRuntime({ routes: { 'agents/create': new Error('Agent id "dup" 已存在') } });
+  it('失败不关窗（cr-1726）：agents/create 被拒（如重名）→ 错误就地呈现、输入保留、不 emit created、忙态回落可重试', async () => {
+    // cr-1727：重名由服务端写面闸裁决（单源）——弹窗只负责就地呈现
+    installRuntime({ routes: { 'agents/create': new Error('名称「新同学」已被 Agent「old」使用——名称须唯一') } });
     const created: string[] = [];
     let closed = 0;
     mount(AgentCreateDialog, { visible: true }, { onCreated: (id: string) => created.push(id), onClose: () => { closed++; } });
@@ -262,7 +276,7 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     await tick();
     btn('创建')!.click();
     await settle();
-    expect(document.body.textContent).toContain('创建失败: Agent id "dup" 已存在');
+    expect(document.body.textContent).toContain('创建失败: 名称「新同学」已被 Agent「old」使用——名称须唯一');
     expect(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!.value).toBe('新同学');
     expect(created).toEqual([]);
     expect(closed).toBe(0);

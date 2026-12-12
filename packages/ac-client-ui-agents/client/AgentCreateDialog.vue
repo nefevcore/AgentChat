@@ -10,6 +10,8 @@
 // 一个表单、组不承载分组信息，只剩框中框）。字段说明不常驻：创建时字段语义自明，
 // 「可选 / 留空自动生成」进标签与占位符（占位符恰在需要提示的空值态可见；常驻
 // 说明是设置页形态）。
+// 字段皆可省（cr-1727）：名称非必填（未命名身份在名册 / 表单头回落显示 ID），但名称与
+// ID 至少填一项；名称唯一 / ID 已占用 / ID 词法由服务端写面闸裁决（单源），失败就地呈现。
 // 模型 = 单下拉按连接分组（cr-1723：连接 × 模型双下拉合并；数据面 modelPicker，
 // 选项表与 Agent 设置模型行同源）。
 // 提交自管（cr-1726）：弹窗自己调 agents/create——创建钮忙态 + 在途守卫（重复
@@ -51,9 +53,9 @@ watch(() => props.visible, (open) => {
 async function submit() {
   if (creating.value) return; // 在途守卫：重复提交会创建两个 Agent
   const name = draftName.value.trim();
-  if (!name) { createError.value = '请输入 Agent 名称'; return; }
   const id = draftId.value.trim();
-  const payload: CreateAgentPayload = { name, ...(id ? { id } : {}), ...modelPickerPayload(draftModel.value) };
+  if (!name && !id) { createError.value = '名称与 ID 至少填一项'; return; }
+  const payload: CreateAgentPayload = { ...(name ? { name } : {}), ...(id ? { id } : {}), ...modelPickerPayload(draftModel.value) };
   creating.value = true;
   createError.value = '';
   try {

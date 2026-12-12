@@ -58,6 +58,34 @@ describe('sanitizeAgentInput', () => {
     const patch = sanitizeAgentInput({ id: 'ignored', description: '新简介' }, current);
     expect(patch).toEqual({ id: 'real', description: '新简介' });
   });
+  it('cr-1727 主键闸：create 的显式 id 已被占用即拒绝（不覆盖既有身份）；未占用照常，派生 id 仍避让', () => {
+    const idTaken = (id: string) => id === 'taken' || id === 'dup';
+    expect(() => sanitizeAgentInput({ id: 'taken', name: '甲' }, undefined, { idTaken })).toThrow(/"taken" 已存在/);
+    expect(sanitizeAgentInput({ id: 'fresh', name: '甲' }, undefined, { idTaken }).id).toBe('fresh');
+    expect(sanitizeAgentInput({ name: 'dup' }, undefined, { idTaken }).id).toBe('dup-2');
+  });
+
+  it('cr-1727 create 须有 id 或 name（两者皆无不再落随机 id）；空白名 = 未命名（缺键）', () => {
+    expect(() => sanitizeAgentInput({})).toThrow(/create 须携带 id 或 name/);
+    expect(() => sanitizeAgentInput({ name: '   ' })).toThrow(/create 须携带 id 或 name/);
+    expect('name' in sanitizeAgentInput({ id: 'a', name: '  ' })).toBe(false);
+    expect(sanitizeAgentInput({ id: 'a' })).toEqual({ id: 'a' });
+    expect(() => sanitizeAgentInput({ id: 'a', name: 123 })).toThrow(/name 须为字符串/);
+  });
+
+  it('cr-1727 名称唯一性闸：create 重名拒绝并指出持有者（首尾空白不计）；update 仅改名时判、排除自身、virtual 不判', () => {
+    // 注册表视图：非 virtual 的 b 持有「甲」；c 是与 b 重名的存量身份
+    const nameHolder = (name: string, exceptId?: string) => (exceptId !== 'b' && name === '甲' ? 'b' : undefined);
+    expect(() => sanitizeAgentInput({ id: 'x', name: ' 甲 ' }, undefined, { nameHolder })).toThrow(/名称「甲」已被 Agent「b」使用/);
+    expect(sanitizeAgentInput({ id: 'x', name: '乙' }, undefined, { nameHolder }).name).toBe('乙');
+    // update：改成他人名拒绝
+    expect(() => sanitizeAgentInput({ name: '甲' }, { id: 'a', name: '原名' }, { nameHolder })).toThrow(/已被 Agent「b」使用/);
+    // update：名称未变不判——存量重名身份（c）提交同名放行（判了就会撞 b）
+    expect(sanitizeAgentInput({ name: '甲' }, { id: 'c', name: '甲' }, { nameHolder }).name).toBe('甲');
+    // update：virtual 身份（user 档案）不参与
+    expect(sanitizeAgentInput({ name: '甲' }, { id: 'user', name: '旧', virtual: true }, { nameHolder }).name).toBe('甲');
+  });
+
 });
 
 describe('applyConfigPatch / changedConfigKeysOf', () => {

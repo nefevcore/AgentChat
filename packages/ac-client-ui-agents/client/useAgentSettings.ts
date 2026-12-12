@@ -55,10 +55,13 @@ export interface AgentBrief {
   provider?: string;
 }
 
-/** 新建 Agent 的表单载荷（AgentCreateDialog → rosterApi.createAgent） */
+/** 新建 Agent 的表单载荷（AgentCreateDialog → rosterApi.createAgent）——名称与 ID
+ *  皆可省但至少一项；名称唯一 / ID 未占用由服务端写面闸裁决（cr-1727） */
 export interface CreateAgentPayload {
+  /** 未命名身份在名册 / 表单头回落显示 ID */
+  name?: string;
+  /** 缺省按名称派生 */
   id?: string;
-  name: string;
   provider?: string;
   llm?: Record<string, unknown>;
 }

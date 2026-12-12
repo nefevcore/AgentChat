@@ -7,7 +7,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { Context, FiberStates, Service, type Fiber } from '@agentchat/cordis';
-import { readAgentConfig } from 'ac-agents-core';
+import { readAgentConfig, writeAgentConfig } from 'ac-agents-core';
 import { makeAgentAdminRow } from '../src/agent-admin-row.ts';
 import { makeAgentsHostRow } from '../src/agents-row.ts';
 
@@ -236,6 +236,33 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(result.changed).toEqual([]);
     expect(fs.statSync(file).mtimeMs).toBe(before);
   });
+  it('cr-1727 主键闸：create 已存在的 id 拒绝，既有身份配置原样（此前静默覆盖）', async () => {
+    const { web } = await boot();
+    await web.call('agents/create', { config: { id: 'primary', name: '原名', description: '既有配置' } });
+    await expect(web.call('agents/create', { config: { id: 'primary', name: '覆盖者' } })).rejects.toThrow(/"primary" 已存在/);
+    expect(readAgentConfig(ROOT, 'primary')).toMatchObject({ id: 'primary', name: '原名', description: '既有配置' });
+  });
+
+  it('cr-1727 名称唯一性闸：create 重名拒绝；update 改成他人名拒绝、名称未变放行；virtual 档案（user）不受限', async () => {
+    const { web } = await boot();
+    await web.call('agents/create', { config: { id: 'first', name: '顾问' } });
+    await expect(web.call('agents/create', { config: { id: 'second', name: ' 顾问 ' } })).rejects.toThrow(/名称「顾问」已被 Agent「first」使用/);
+    expect(fs.existsSync(path.join(ROOT, 'agents', 'second'))).toBe(false);
+    await web.call('agents/create', { config: { id: 'second', name: '乙' } });
+    await expect(web.call('agents/update-config', { agentId: 'second', patch: { name: '顾问' } })).rejects.toThrow(/已被 Agent「first」使用/);
+    expect(readAgentConfig(ROOT, 'second')?.name).toBe('乙');
+    writeAgentConfig(ROOT, { id: 'user', name: '我', virtual: true });
+    await web.call('agents/update-config', { agentId: 'user', patch: { name: '顾问' } });
+    expect(readAgentConfig(ROOT, 'user')?.name).toBe('顾问');
+  });
+
+  it('cr-1727 create 须有 id 或 name（两者皆无拒绝）；仅 id 的未命名身份照常', async () => {
+    const { web } = await boot();
+    await expect(web.call('agents/create', { config: { name: '  ' } })).rejects.toThrow(/create 须携带 id 或 name/);
+    const r = await web.call('agents/create', { config: { id: 'nameless' } }) as { config: { id: string } };
+    expect(r.config.id).toBe('nameless');
+  });
+
 
   it('文档写口：空内容 = 删；未知身份 fail-loud', async () => {
     const { web } = await boot();
