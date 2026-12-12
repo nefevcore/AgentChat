@@ -93,27 +93,28 @@ function rhythmWindowLabel(): string {
 
 /**
  * 节奏引导行：`[引导 群聊节奏] 近 1 小时群内 N 条，你发了 M 条` + 超阈值
- * `，活跃度已失控，请注意`；唤醒面另起一句，**只有计数，计数之后不接解释**：
+ * `，活跃度已失控，请注意`；唤醒面另起一句，计数之后不接解释：
  *   · 本轮由用户发言唤醒（userWake）：「本轮由用户发言唤醒」——用户对全群说的
- *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言；
- *   · 否则成员帖面：「本次唤醒 K 条成员帖：A 条 @你，B 条未提及你」。
+ *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言；也不接「另有 K 条成员帖未
+ *     回应」（cr-1714）——「未回应」暗示回应义务，同一类不中立；
+ *   · 否则**有显式 @ 才写**：「本次唤醒 K 条成员帖，其中 A 条 @你」；没有 @ 时
+ *     不写唤醒面，本行只有近窗计数。
  *
- * 计数之后为什么什么都不接（cr-1650 → cr-1678 → cr-1691 → cr-1693 四轮）：本行
- * 手里只有计数，破折号后能写的只有两类——关于帖内容的断言（「通常是成员间对账」
- * 是风暴特写，科普 / 例行简报 / 不 @ 却在回你的帖都被误标），或许可与指令（「不是
- * 叫你」「保持沉默」「不必逐条接」）。模型要么花推理推翻它，要么照着它把自己该
- * 接的帖判成沉默。「没被 @」这个事实由计数本身给出；「不必回应每条消息」群契约
- *（GROUP_CONTRACT_TEXT）已经写了，本行不重复。回不回，归模型与群契约。
+ * 沿革（cr-1650 → cr-1678 → cr-1691 → cr-1693 → cr-1713 五轮）：前三轮在计数之后
+ * 找一句「合适的话」——命令、内容断言、许可，都不中立，cr-1693 删净。但计数本身
+ * 「0 条 @你，K 条未提及你」同样不中立：它把「没被点名」摆到模型眼前，成了现成
+ * 的沉默理由（cr-1693 复核：silent 的理由由模型自给，「未点名」居其一，更有成员
+ * 的归档总结把它固化成「未点名就静默」的纪律）。陈述什么本身就是引导：没被 @ 时
+ * 不写；被 @ 时写，且只写 @ 的条数。「不必回应每条消息」群契约（GROUP_CONTRACT_TEXT）
+ * 已经写了，本行不重复；其余帖回不回，归模型与群契约。
  */
 export function rhythmGuideLine(pulse: GroupPulse, threshold: number): string {
   const warning = pulse.total > threshold ? '，活跃度已失控，请注意' : '';
   let line = `[引导 群聊节奏] 近 ${rhythmWindowLabel()}群内 ${pulse.total} 条，你发了 ${pulse.mine} 条${warning}`;
   if (pulse.userWake === true) {
     line += '。本轮由用户发言唤醒';
-    if (pulse.wake.count > 0) line += `（另有 ${pulse.wake.count} 条成员帖未回应）`;
-  } else if (pulse.wake.count > 0) {
-    const unmentioned = pulse.wake.count - pulse.wake.mentioned;
-    line += `。本次唤醒 ${pulse.wake.count} 条成员帖：${pulse.wake.mentioned} 条 @你，${unmentioned} 条未提及你`;
+  } else if (pulse.wake.mentioned > 0) {
+    line += `。本次唤醒 ${pulse.wake.count} 条成员帖，其中 ${pulse.wake.mentioned} 条 @你`;
   }
   return line + '。';
 }
@@ -197,5 +198,5 @@ export function registerConversationSections(ctx: Context): void {
     const pulse = group.recentPosts(gid, agentId, Date.now() - RHYTHM_WINDOW_MS);
     call.inject({ role: 'user', content: rhythmGuideLine(pulse, rhythmThresholdOf(ctx, agentId)) }, { injectSource: GROUP_RHYTHM_SOURCE, label: '群聊节奏' });
     return next();
-  }, { description: '群成员 run 注入节奏引导（近窗帖数 / 本次唤醒提及面——cr-1650/cr-1676）' });
+  }, { description: '群成员 run 注入节奏引导（近窗帖数 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713）' });
 }

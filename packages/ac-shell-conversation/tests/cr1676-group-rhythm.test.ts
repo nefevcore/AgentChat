@@ -170,8 +170,9 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const guide = msgs.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
       expect(guide).toHaveLength(1);
       expect(guide[0]!.content).toContain('近 1 小时群内 3 条，你发了 0 条');
-      expect(guide[0]!.content).toContain('本次唤醒 3 条成员帖：1 条 @你，2 条未提及你');
-      expect(guide[0]!.content).toMatch(/未提及你。(<\/system-reminder>)?$/); // cr-1693：计数之后不接解释句（外层 system-reminder 包装除外）
+      expect(guide[0]!.content).toContain('本次唤醒 3 条成员帖，其中 1 条 @你');
+      expect(guide[0]!.content).not.toContain('未提及你');
+      expect(guide[0]!.content).toMatch(/@你。(<\/system-reminder>)?$/); // cr-1713：@ 计数之后不接「未提及你」（外层 system-reminder 包装除外）
       expect(guide[0]!.content).not.toContain('本轮由用户发言唤醒');
       expect(msgs.indexOf(guide[0]!)).toBeGreaterThan(msgs.findIndex((m) => m.content === '我来补充一点'));
       // 落账：inject 行进账本（消费点统一落账——收束后物化为 messages.jsonl 的 inject 行；
@@ -180,6 +181,32 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const injected = readLedger(dir).rows.filter((r) => (r as { injectSource?: string }).injectSource === GROUP_RHYTHM_SOURCE);
       expect(injected).toHaveLength(1);
       expect(String(injected[0]!.content)).toContain('[引导 群聊节奏]');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('群广播入站、无显式 @（cr-1713）→ 引导行只有近窗计数：不写唤醒面，不出现「未提及你」/「@你」', async () => {
+    seedAgent('news', '莉莉新闻');
+    seedGroup(GID, ['news', 'nana', 'neko']);
+    const now = Date.now();
+    seedPosts(GID, [
+      { content: '大家觉得呢', from: 'neko', ts: now - 50_000 },
+      { content: '我来补充一点', from: 'nana', ts: now - 40_000 },
+      { content: '莉莉新闻 不带 @ 不算点名', from: 'neko', ts: now - 30_000 },
+    ]);
+    const { ctx, fibers, chatMessages } = await bootShell('news');
+    try {
+      const conv = ctx.get('conversation', false) as unknown as ConversationService;
+      const env = makeEnvelope({ uuid: GID + '~news', requestId: 'g-in-2', sender: 'nana', to: 'news',
+        payload: { text: '我来补充一点', broadcast: true, delivery: 'queue' } });
+      expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
+      const guide = chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
+      expect(guide).toHaveLength(1);
+      expect(guide[0]!.content).toContain('[引导 群聊节奏] 近 1 小时群内 3 条，你发了 0 条。');
+      expect(guide[0]!.content).not.toContain('本次唤醒');
+      expect(guide[0]!.content).not.toContain('未提及你');
+      expect(guide[0]!.content).not.toContain('@你');
     } finally {
       await dispose(fibers);
     }
@@ -201,7 +228,9 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
       const guide = chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
       expect(guide).toHaveLength(1);
-      expect(guide[0]!.content).toContain('本轮由用户发言唤醒（另有 1 条成员帖未回应）');
+      // 另有 1 条成员帖且没 @：仍只到「本轮由用户发言唤醒」——不接「未回应」（cr-1714）
+      expect(guide[0]!.content).toMatch(/本轮由用户发言唤醒。(<\/system-reminder>)?$/);
+      expect(guide[0]!.content).not.toContain('未回应');
       expect(guide[0]!.content).not.toContain('未提及你');
     } finally {
       await dispose(fibers);
@@ -231,18 +260,19 @@ describe('rhythmGuideLine（纯函数）', () => {
       .toBe('[引导 群聊节奏] 近 1 小时群内 60 条，你发了 0 条。');
   });
 
-  it('成员帖面：几条 @你 / 几条未提及你——只有计数，计数之后不接解释句（cr-1693）', () => {
+  it('成员帖面：有显式 @ 才写——「本次唤醒 K 条成员帖，其中 A 条 @你」，不接「未提及你」计数（cr-1713）', () => {
     expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 5, mentioned: 1 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 5 条成员帖：1 条 @你，4 条未提及你。');
+      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 5 条成员帖，其中 1 条 @你。');
     expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 2, mentioned: 2 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 2 条成员帖：2 条 @你，0 条未提及你。');
-
+      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。本次唤醒 2 条成员帖，其中 2 条 @你。');
+    // 无显式 @：不写唤醒面——「0 条 @你，K 条未提及你」把「没被点名」摆到眼前，偏向静默
+    expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 4, mentioned: 0 } }, 60))
+      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条。');
   });
 
-  it('userWake（cr-1678：用户致谢全员沉默复盘）：本轮由用户发言唤醒——只陈述，不出现「未提及你」与任何沉默提示', () => {
+  it('userWake（cr-1678 / cr-1714：用户致谢全员沉默复盘）：本轮由用户发言唤醒——只陈述；另有成员帖也不接「未回应」，不出现「未提及你」与任何沉默提示', () => {
+    // 另有 4 条成员帖且都没 @：「未回应」暗示回应义务，不写（cr-1714）
     expect(rhythmGuideLine({ total: 111, mine: 26, wake: { count: 4, mentioned: 0 }, userWake: true }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 111 条，你发了 26 条，活跃度已失控，请注意。本轮由用户发言唤醒（另有 4 条成员帖未回应）。');
-    expect(rhythmGuideLine({ total: 111, mine: 26, wake: { count: 0, mentioned: 0 }, userWake: true }, 60))
       .toBe('[引导 群聊节奏] 近 1 小时群内 111 条，你发了 26 条，活跃度已失控，请注意。本轮由用户发言唤醒。');
   });
 });
