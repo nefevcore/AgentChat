@@ -1,6 +1,6 @@
 {
- "scannedHead": "f19d4ccf456786a9565365efb20de1e349125e7f",
- "generatedAt": "2026-12-12T04:35:25.110Z",
+ "scannedHead": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+ "generatedAt": "2026-12-12T10:57:09.522Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10677,6 +10677,11 @@
     "sha": "6e068b7154aa6694880653312392dfea33d91aae",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1691 ~ cr-1693（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "52c26d741bc51538b714d59b8f90c93e1c61c4cf",
+    "date": "2026-12-12",
+    "subject": "fix(group): cr-1713 / cr-1714 群节奏引导行——唤醒面只有显式 @ 才写，无 @ 不写「0 条 @你，K 条未提及你」；userWake 分支去掉「另有 K 条成员帖未回应」"
    }
   ],
   "1694": [
@@ -10776,6 +10781,11 @@
     "sha": "69205d8144ef25ff043ffc0b9cedf7d0e9de32d1",
     "date": "2026-12-11",
     "subject": "chore(cr): 台账同步 cr-1700 / cr-1703 / cr-1704（cr-log.md + cr-meta.json + cr-commits 投影——cr-1704（836ad057）入反向索引）"
+   },
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
    }
   ],
   "1701": [
@@ -10891,11 +10901,61 @@
     "subject": "chore(cr): 台账同步 cr-1709（cr-log.md + cr-meta.json + cr-commits 投影——cr-1709（6c82094b）入反向索引；同批带上 cr-1707 / cr-1708 索引行）"
    }
   ],
+  "1710": [
+   {
+    "sha": "7d8f77afad410db913e0bd88acf42171c3526a21",
+    "date": "2026-12-12",
+    "subject": "fix(webui): cr-1710 markdown 公式误判——模板占位符 ${字段} 被 texmath 配成行内公式（消息气泡红字）"
+   },
+   {
+    "sha": "04285984d923e25f0bd96f7cd63ff4c6b5f044c4",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1715 / cr-1716（cr-log.md + cr-meta.json + cr-commits 投影——cr-1715（2fcc4030）/ cr-1716（f19d4ccf）入反向索引；同批带上 cr-1710~1714 索引行）"
+   }
+  ],
+  "1711": [
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   }
+  ],
+  "1712": [
+   {
+    "sha": "6a4ab59453e9aba36b21af291cc1feee3335f82b",
+    "date": "2026-12-12",
+    "subject": "fix(assembly): cr-1717 browser 行拆独立包 ac-browser 成真开关——ac-web-tools 同包双行共享插件致未装备行也注册 browser 工具；assembleRows 同包去重退役，行↔插件 1:1"
+   }
+  ],
+  "1713": [
+   {
+    "sha": "52c26d741bc51538b714d59b8f90c93e1c61c4cf",
+    "date": "2026-12-12",
+    "subject": "fix(group): cr-1713 / cr-1714 群节奏引导行——唤醒面只有显式 @ 才写，无 @ 不写「0 条 @你，K 条未提及你」；userWake 分支去掉「另有 K 条成员帖未回应」"
+   },
+   {
+    "sha": "6a4ab59453e9aba36b21af291cc1feee3335f82b",
+    "date": "2026-12-12",
+    "subject": "fix(assembly): cr-1717 browser 行拆独立包 ac-browser 成真开关——ac-web-tools 同包双行共享插件致未装备行也注册 browser 工具；assembleRows 同包去重退役，行↔插件 1:1"
+   }
+  ],
+  "1714": [
+   {
+    "sha": "52c26d741bc51538b714d59b8f90c93e1c61c4cf",
+    "date": "2026-12-12",
+    "subject": "fix(group): cr-1713 / cr-1714 群节奏引导行——唤醒面只有显式 @ 才写，无 @ 不写「0 条 @你，K 条未提及你」；userWake 分支去掉「另有 K 条成员帖未回应」"
+   }
+  ],
   "1715": [
    {
     "sha": "2fcc40300a25e0ebd597b43cd74a9f1f371ffc62",
     "date": "2026-12-12",
     "subject": "feat(webui): cr-1715 设置面板借鉴原型刻度（批一）——短控件行在宽容器并排、留白校正、滑块填充轨道、切节回顶与左树键盘可达"
+   },
+   {
+    "sha": "04285984d923e25f0bd96f7cd63ff4c6b5f044c4",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1715 / cr-1716（cr-log.md + cr-meta.json + cr-commits 投影——cr-1715（2fcc4030）/ cr-1716（f19d4ccf）入反向索引；同批带上 cr-1710~1714 索引行）"
    }
   ],
   "1716": [
@@ -10903,6 +10963,60 @@
     "sha": "f19d4ccf456786a9565365efb20de1e349125e7f",
     "date": "2026-12-12",
     "subject": "feat(webui): cr-1716 设置面板节头（批二）——settings:section 贡献 meta.description，壳画「节名 + 一句说明」"
+   },
+   {
+    "sha": "04285984d923e25f0bd96f7cd63ff4c6b5f044c4",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1715 / cr-1716（cr-log.md + cr-meta.json + cr-commits 投影——cr-1715（2fcc4030）/ cr-1716（f19d4ccf）入反向索引；同批带上 cr-1710~1714 索引行）"
+   }
+  ],
+  "1717": [
+   {
+    "sha": "6a4ab59453e9aba36b21af291cc1feee3335f82b",
+    "date": "2026-12-12",
+    "subject": "fix(assembly): cr-1717 browser 行拆独立包 ac-browser 成真开关——ac-web-tools 同包双行共享插件致未装备行也注册 browser 工具；assembleRows 同包去重退役，行↔插件 1:1"
+   }
+  ],
+  "1718": [
+   {
+    "sha": "6a4ab59453e9aba36b21af291cc1feee3335f82b",
+    "date": "2026-12-12",
+    "subject": "fix(assembly): cr-1717 browser 行拆独立包 ac-browser 成真开关——ac-web-tools 同包双行共享插件致未装备行也注册 browser 工具；assembleRows 同包去重退役，行↔插件 1:1"
+   }
+  ],
+  "1719": [
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   }
+  ],
+  "1720": [
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   }
+  ],
+  "1721": [
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   }
+  ],
+  "1722": [
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   }
+  ],
+  "1723": [
+   {
+    "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
    }
   ]
  }
