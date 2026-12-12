@@ -14,6 +14,11 @@
 //     文件即注册的写面里键存在性本身有语义，故清除 = 删键单轨。
 //   · 缺 model 的非 virtual 身份不物化默认连接（缺键 = 跟随全局默认）：写口
 //     固化创建时点的默认模型会让全局换默认对存量身份失效。
+//
+// cr-1729：settings 单元拆文件存储——本文件两个 apply* 只管内存档（删键 / 删
+// 单元），落盘的删除半边归编辑面调用方（writeAgentConfig 只写不删；宿主
+// agent-admin 行按「现值有、合成后无」显式删单元文件）。返回档是「写什么」，
+// 不是盘上终态的全部。
 // ============================================================
 import { assertAgentId, isAgentIdentity, isReservedEndpointId } from './tree.ts';
 import { isPresetId } from './config.ts';

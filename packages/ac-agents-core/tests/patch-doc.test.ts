@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readAgentConfig, writeAgentConfig, agentDir } from '../src/tree.ts';
-import { readAgentPatch, patchToConfig, configToPatch, writeAgentPatch, readAgentPatchV3At, readAgentProfileAt, PATCH_FILE, readPluginConfig, writePluginConfig, readPluginConfigs, pluginConfigFile } from '../src/patch-doc.ts';
+import { readAgentPatch, patchToConfig, configToPatch, writeAgentPatch, readAgentPatchV3At, readAgentProfileAt, PATCH_FILE, readPluginConfig, writePluginConfig, removePluginConfig, readPluginConfigs, pluginConfigFile } from '../src/patch-doc.ts';
 import type { AgentConfig } from '../src/config.ts';
 
 const ROOT = path.join('sandbox', 'test-agent-patch-' + process.pid);
@@ -128,6 +128,18 @@ describe('插件配置拆分（cr-906 批4 切片二）', () => {
     writePluginConfig(ROOT, ID, 'mcp', { servers: [1] });
     expect(readPluginConfig(ROOT, ID, 'mcp')).toEqual({ servers: [1] });
     expect(fs.existsSync(path.join(agentDir(ROOT, ID), 'config.json'))).toBe(false);
+  });
+
+  it('删单元（cr-1729）：文件移除、读面不再合成；缺席 = 无操作；保留字拒绝', () => {
+    writePluginConfig(ROOT, ID, 'mcp', { servers: [1] });
+    const file = path.join(agentDir(ROOT, ID), 'mcp.json');
+    expect(fs.existsSync(file)).toBe(true);
+    removePluginConfig(ROOT, ID, 'mcp');
+    expect(fs.existsSync(file)).toBe(false);
+    expect(readPluginConfig(ROOT, ID, 'mcp')).toBeUndefined();
+    expect(readPluginConfigs(ROOT, ID)).not.toHaveProperty('mcp');
+    expect(() => removePluginConfig(ROOT, ID, 'mcp')).not.toThrow(); // 缺席 = 无操作
+    expect(() => removePluginConfig(ROOT, ID, 'config')).toThrow('保留字');
   });
 });
 

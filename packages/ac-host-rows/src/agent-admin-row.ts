@@ -11,7 +11,8 @@
 //   agents/get-config   读档（缺席 = 未知身份 fail-loud）
 //   agents/create       创建（白名单 + model 引用归一 + id 派生；id 主键闸 +
 //                       名称唯一性闸，cr-1727）
-//   agents/update-config 局部补丁（补丁合成 + 变更键报告；改名过名称唯一性闸）
+//   agents/update-config 局部补丁（补丁合成 + 变更键报告；改名过名称唯一性闸；
+//                       补丁删掉的设置单元同步删文件，cr-1729）
 //   agents/delete       删整树（父删除级联杀子 = agents 树自含语义）
 //   agents/save-doc     文档写口（空内容 = 删——主线 writeMDFile 语义）
 //   agents/read-doc     文档读
@@ -20,7 +21,7 @@
 //   agents/assembly      装配视图（工具目录 = 壳内投影；plugins = 宿主
 //   pluginRegistry 安装态；settings = AgentConfig.settings 直读）
 //   agents/assembly/update 装配写口（applyAssemblyPatch 纯函数 + 编辑面
-//   唯一写口落盘——宿主本地完成，无需壳往返）
+//   唯一写口落盘——宿主本地完成，无需壳往返；单元删除同步删文件，cr-1729）
 //
 // 预设写口拦截的去向：主线 assertNotPreset 存在的前提是「预设物化进注册表」；
 // 新架构预设 = preset-builtin 静态模板集（不进 agents/ 树本体）——该类撞名在
@@ -46,6 +47,8 @@ import { cleanupAgentTraces, collectAgentTraces } from './agent-cascade.ts';
 export interface AgentsEditFace {
   getAgent(id: string): AgentConfig | undefined;
   saveAgent(config: AgentConfig): void;
+  /** 删设置单元文件（cr-1729：补丁删掉的单元——saveAgent 只写不删） */
+  removeUnit(id: string, unit: string): void;
   removeAgent(id: string): boolean;
   agentIds(): string[];
   saveDoc(id: string, name: string, content: string): void;
@@ -83,6 +86,18 @@ function requireAgent(agents: AgentsEditFace, agentId: string): AgentConfig {
   const config = agents.getAgent(agentId);
   if (config === undefined) throw new Error(`unknown agent: ${agentId}`);
   return config;
+}
+
+/** 落盘合成档 + 删掉补丁移除的设置单元（cr-1729）。settings 单元拆文件存储，
+ *  writeAgentConfig 只写不删——合成档里消失的单元不显式删文件就在盘上留存、
+ *  下次读回复活（「null = 删单元」此前只在内存档成立）。删除集 = 现值有、合成
+ *  后无的单元：现值读面恒并集全部单元文件，差集即补丁的删除意图（不按「合成
+ *  档没带」推断——create / 物化路径传的是局部档，不走本口）。 */
+function saveWithUnitRemovals(agents: AgentsEditFace, agentId: string, current: AgentConfig, next: AgentConfig): void {
+  agents.saveAgent(next);
+  for (const unit of Object.keys(current.settings ?? {})) {
+    if (!(unit in (next.settings ?? {}))) agents.removeUnit(agentId, unit);
+  }
 }
 
 /** 预览面（cr-552 跨进程 dry-run）：编排面控制帧往返的最小注入面 */
@@ -143,7 +158,7 @@ export function makeAgentAdminRow(options: AgentAdminRowOptions = {}): Plugin {
           current as unknown as Record<string, unknown>,
         );
         // 零变更不落盘（时间戳/排列抖动不写盘——文件即注册的写面只记实质变更）
-        if (changed.length > 0) agents.saveAgent(config);
+        if (changed.length > 0) saveWithUnitRemovals(agents, agentId, current, config);
         return { config, changed };
       });
 
@@ -231,7 +246,7 @@ export function makeAgentAdminRow(options: AgentAdminRowOptions = {}): Plugin {
         const current = requireAgent(agents, agentId);
         const { config, changed } = applyAssemblyPatch(current, obj(p.patch));
         // 零变更不落盘（写面只记实质变更——与 update-config 同纪律）
-        if (changed.length > 0) agents.saveAgent(config);
+        if (changed.length > 0) saveWithUnitRemovals(agents, agentId, current, config);
         return { config, changed };
       });
 

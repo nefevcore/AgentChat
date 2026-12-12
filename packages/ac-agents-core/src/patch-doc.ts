@@ -237,6 +237,14 @@ export function writePluginConfig(dataRoot: string, agentId: string, unit: strin
   fs.renameSync(tmp, file);
 }
 
+/** 删单份插件配置（cr-1729：「null = 删单元」的落盘半边——writeAgentConfig 只写
+ *  不删，合成档里消失的单元须由编辑面显式删文件，否则盘上留存、读回复活）。
+ *  文件缺席 = 无操作。 */
+export function removePluginConfig(dataRoot: string, agentId: string, unit: string): void {
+  assertAgentId(agentId);
+  fs.rmSync(pluginConfigFile(dataRoot, agentId, unit), { force: true });
+}
+
 /** 读全部插件配置（扫 <unit>.json——非保留字、可解析；合成 settings 形状）。
  * 目录实体寻址版（children 域共用——主身份 readPluginConfigs 的内核） */
 export function readPluginConfigsAt(dir: string): Record<string, unknown> {

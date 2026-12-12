@@ -53,6 +53,22 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
     }
   });
 
+  it('cr-1729 removeUnit：删设置单元文件（saveAgent 只写不删的删除半边）；缺席 = 无操作', async () => {
+    const h = await boot(null);
+    try {
+      h.agents.saveAgent({ id: 'alpha', model: 'mock', settings: { 'permission-gate': { onAsk: 'allow' }, memory: { enabled: true } } });
+      // 只写不删：合成档去掉单元后盘上文件仍在、读回复活——删除须经 removeUnit
+      h.agents.saveAgent({ id: 'alpha', model: 'mock', settings: { memory: { enabled: true } } });
+      expect(h.agents.getAgent('alpha')?.settings?.['permission-gate']).toEqual({ onAsk: 'allow' });
+      h.agents.removeUnit('alpha', 'permission-gate');
+      expect(h.agents.getAgent('alpha')?.settings).toEqual({ memory: { enabled: true } });
+      expect(() => h.agents.removeUnit('alpha', 'ghost-unit')).not.toThrow();
+      expect(() => h.agents.removeUnit('alpha', 'config')).toThrow('保留字');
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('cr-1586 get 契约面：设置读取器在宿主 agents 面上取 Agent 层（此前缺此方法 → 宿主进程内 TypeError）', async () => {
     const h = await boot(null);
     try {

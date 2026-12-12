@@ -29,6 +29,7 @@ import {
   isReservedEndpointId,
   listAgentIds,
   readAgentConfig,
+  removePluginConfig,
   writeAgentConfig,
   type AgentConfig,
 } from 'ac-agents-core';
@@ -133,6 +134,12 @@ export class AgentsEditService extends Service {
   /** 写身份（全量；原子写 config.json） */
   saveAgent(config: AgentConfig): void {
     writeAgentConfig(this.dataRoot, config);
+  }
+
+  /** 删设置单元文件（cr-1729：saveAgent 只写合成档里的单元、不删盘上多出来的
+   *  ——删哪些由调用方按补丁语义判定，本面不按「缺席」推断） */
+  removeUnit(id: string, unit: string): void {
+    removePluginConfig(this.dataRoot, id, unit);
   }
 
   /**

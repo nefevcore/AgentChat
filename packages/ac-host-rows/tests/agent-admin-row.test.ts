@@ -236,6 +236,44 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(result.changed).toEqual([]);
     expect(fs.statSync(file).mtimeMs).toBe(before);
   });
+  it('cr-1729 补丁删单元落盘：update-config 的单元级 null → 单元文件移除、读回不再合成（此前只改内存档，文件留存读回复活）', async () => {
+    const { web } = await boot();
+    await web.call('agents/create', {
+      config: { id: 'units', settings: { 'permission-gate': { onAsk: 'allow' }, memory: { enabled: true } } },
+    });
+    const dir = path.join(ROOT, 'agents', 'units');
+    expect(fs.existsSync(path.join(dir, 'permission-gate.json'))).toBe(true);
+    const r = await web.call('agents/update-config', {
+      agentId: 'units', patch: { settings: { 'permission-gate': null } },
+    }) as { changed: string[] };
+    expect(r.changed).toEqual(['settings']);
+    expect(fs.existsSync(path.join(dir, 'permission-gate.json'))).toBe(false);
+    expect(readAgentConfig(ROOT, 'units')?.settings).toEqual({ memory: { enabled: true } }); // 兄弟单元不动
+    // 删不存在的单元 = 零变更，不落盘
+    const file = path.join(dir, 'agent.patch.yml');
+    const before = fs.statSync(file).mtimeMs;
+    const zero = await web.call('agents/update-config', {
+      agentId: 'units', patch: { settings: { 'permission-gate': null } },
+    }) as { changed: string[] };
+    expect(zero.changed).toEqual([]);
+    expect(fs.statSync(file).mtimeMs).toBe(before);
+  });
+
+  it('cr-1729 assembly/update：单元级 null 与「清空到无字段」都删单元文件', async () => {
+    const { web } = await boot();
+    await web.call('agents/create', {
+      config: { id: 'au', settings: { persona: { enabled: true }, memory: { enabled: true, k: 1 } } },
+    });
+    const dir = path.join(ROOT, 'agents', 'au');
+    const r = await web.call('agents/assembly/update', {
+      agentId: 'au', patch: { settings: { persona: null, memory: { enabled: null, k: null } } },
+    }) as { changed: string[] };
+    expect(r.changed).toEqual(['settings']);
+    expect(fs.existsSync(path.join(dir, 'persona.json'))).toBe(false); // null = 删整段
+    expect(fs.existsSync(path.join(dir, 'memory.json'))).toBe(false); // 清空到无字段 = 删 name
+    expect(readAgentConfig(ROOT, 'au')?.settings).toBeUndefined();
+  });
+
   it('cr-1727 主键闸：create 已存在的 id 拒绝，既有身份配置原样（此前静默覆盖）', async () => {
     const { web } = await boot();
     await web.call('agents/create', { config: { id: 'primary', name: '原名', description: '既有配置' } });

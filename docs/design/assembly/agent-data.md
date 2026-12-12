@@ -59,7 +59,10 @@ rebase 收窄为定义面指纹校准 + config 保留，origin 策略面只余 c
 
 机制单源：**各插件自定自读**——框架不解释内容；单元文件赢、装配文档内联
 为窗口兜底；单元名 param-case、锁保留字（config/auth/agent.patch/preset-origin）；
-读写经 ac-agents-core readPluginConfig/writePluginConfig（原子写）。
+读写经 ac-agents-core readPluginConfig/writePluginConfig（原子写）。**删除是
+显式动作**（cr-1729）：writeAgentConfig 只写不删——宿主编辑面两个补丁写口
+（update-config / assembly/update）按「现值有、合成后无」调 removePluginConfig
+删单元文件；此前「null = 删单元」只改内存档，文件留存、下次读回复活。
 
 各插件的数据形态（独立小节，随插件演进各自维护）：
 
