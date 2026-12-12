@@ -23,7 +23,7 @@ import { BusyRing, Button, FeedbackNotice, IconAction, Select, toastOk } from '@
 import AgentPane from './AgentPane.vue';
 import AgentListPane from './AgentListPane.vue';
 import AgentCreateDialog from './AgentCreateDialog.vue';
-import { useAgentSettings, type CreateAgentPayload } from './useAgentSettings.ts';
+import { useAgentSettings } from './useAgentSettings.ts';
 import { useRosterCore } from './rosterAccess.ts';
 import { avatarUrl } from './rosterApi.ts';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
@@ -162,9 +162,10 @@ function onAgentAvatarChanged(agentId: string, present: boolean, version?: strin
   };
 }
 
-async function createAgent(payload: CreateAgentPayload): Promise<void> {
-  const id = await settings.createAgent(payload);
-  // 新建即选中（服务端派生 id——未命名的也能进表单）；新建无编辑可丢，免离开确认
+/** 新建成功回执（弹窗自管提交与失败呈现，cr-1726）：清单重拉后新建即选中——
+ *  服务端派生 id 经回执带回；新建无编辑可丢，免离开确认 */
+async function onAgentCreated(id: string): Promise<void> {
+  await settings.loadMeta();
   if (id) await selectAgent(id, { force: true });
 }
 
@@ -268,7 +269,7 @@ watch(
         </div>
       </div>
     </div>
-    <AgentCreateDialog :visible="showCreate" @close="showCreate = false" @create="createAgent" />
+    <AgentCreateDialog :visible="showCreate" @close="showCreate = false" @created="onAgentCreated" />
     <ConfirmDialog ref="confirmRef" />
   </div>
 </template>

@@ -1,8 +1,8 @@
 // ============================================================
 // client/modelPicker.ts —— 新建 Agent 弹窗的「模型」单下拉数据面（cr-1723）
 //
-// 两处新建弹窗共用：清单列「新建 Agent」（AgentCreateDialog）与窄容器快建
-// 弹窗（AgentList）。选项表并源池域 poolModelPickerOptions——与 Agent 设置
+// 消费方 = 新建 Agent 弹窗（AgentCreateDialog——Agent 设置清单列与聊天名册两个
+// 入口共用一件，cr-1726）。选项表并源池域 poolModelPickerOptions——与 Agent 设置
 // 模型行同一张（默认项 / 按连接分组 / 组首「连接默认」/ 空态说明项）：新建时
 // 选的形态与之后在设置页看到的形态一致，不出现「新建时选了连接、设置页却显示
 // 另一种写法」的错位。

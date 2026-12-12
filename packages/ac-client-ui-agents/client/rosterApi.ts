@@ -291,7 +291,7 @@ export async function createAgent(
 }
 
 /** Provider 注册面快照（llm/providers：名称/模型缓存/连接锚点——
- *  Agent 快建弹窗〔AgentList / AgentCreateDialog〕的连接下拉数据源） */
+ *  poolModelCache 的数据源：首启向导 Agent 步骤的模型下拉） */
 export interface LlmProviderStat {
   name: string;
   models: string[];

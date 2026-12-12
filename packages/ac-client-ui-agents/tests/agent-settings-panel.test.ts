@@ -15,6 +15,8 @@
 // （连接 × 模型双下拉合并）；cr-1723：两处新建弹窗的模型选择同样合并单下拉。
 // cr-1725：新建弹窗改平铺表单（FieldGroup flat——组不自框；字段说明不常驻，提示进
 // 标签 / 占位符）。
+// cr-1726：新建弹窗是两处入口的唯一实现并自管提交（agents/create / 忙态守卫 / 失败
+// 不关窗）——聊天名册（AgentList）内联表单退役，经源码对拍锁定。
 
 // 承 cr-1687：抉择组写回结构化字段（toolMode / levels.browser）且保留其余
 // levels 键；browser 行未装备时层级抉择置灰。
@@ -199,10 +201,11 @@ describe('cr-1700 · 清单列（AgentListPane）', () => {
 });
 
 describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
-  it('名称必填校验；提交 emit create 载荷并关闭（Modal 传送 body）', async () => {
-    const created: unknown[] = [];
+  it('名称必填校验（拦截在前不发请求）；提交走 agents/create，成功 emit created（服务端派生 id）并关闭（Modal 传送 body）', async () => {
+    const rt = installRuntime({ routes: { 'agents/create': { config: { id: 'server-derived' } } } });
+    const created: string[] = [];
     let closed = 0;
-    mount(AgentCreateDialog, { visible: true }, { onCreate: (p: unknown) => created.push(p), onClose: () => { closed++; } });
+    mount(AgentCreateDialog, { visible: true }, { onCreated: (id: string) => created.push(id), onClose: () => { closed++; } });
     await tick();
     // cr-1725：平铺表单——组不自框；字段说明不常驻，「留空自动生成」进占位符（空值态可见）
     expect(document.body.querySelector('.ui-field-group')?.classList.contains('is-flat')).toBe(true);
@@ -214,21 +217,66 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     expect(document.body.textContent).toContain('请输入 Agent 名称');
     typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!, '新同学');
     await tick();
+    expect(rt.calls()).not.toContain('agents/create'); // 校验拦截在前，不发请求
     btn('创建')!.click();
-    await tick();
-    expect(created).toEqual([{ name: '新同学' }]);
+    await settle();
+    expect(rt.log.filter((l) => l.method === 'agents/create').map((l) => l.params)).toEqual([{ config: { name: '新同学' } }]);
+    expect(created).toEqual(['server-derived']);
     expect(closed).toBe(1);
   });
 
+  it('提交自管（cr-1726）：在途重复提交只发一次 agents/create（回车路径不经创建钮的禁用态）', async () => {
+    let release: () => void = () => undefined;
+    const rt = installRuntime({ routes: {
+      'agents/create': () => new Promise<unknown>((resolve) => { release = () => resolve({ config: { id: 'async-id' } }); }),
+    } });
+    const created: string[] = [];
+    let closed = 0;
+    mount(AgentCreateDialog, { visible: true }, { onCreated: (id: string) => created.push(id), onClose: () => { closed++; } });
+    await tick();
+    const name = document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!;
+    typeInto(name, '新同学');
+    await tick();
+    const enter = () => name.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+    enter();
+    await tick();
+    expect(btn('创建')!.disabled).toBe(true); // 在途：创建钮忙态
+    enter(); // 在途再提交
+    await tick();
+    expect(rt.calls().filter((m) => m === 'agents/create')).toHaveLength(1);
+    expect(closed).toBe(0);
+    release();
+    await settle();
+    expect(created).toEqual(['async-id']);
+    expect(closed).toBe(1);
+  });
+
+  it('失败不关窗（cr-1726）：agents/create 抛错 → 错误就地呈现、输入保留、不 emit created、忙态回落可重试', async () => {
+    installRuntime({ routes: { 'agents/create': new Error('Agent id "dup" 已存在') } });
+    const created: string[] = [];
+    let closed = 0;
+    mount(AgentCreateDialog, { visible: true }, { onCreated: (id: string) => created.push(id), onClose: () => { closed++; } });
+    await tick();
+    typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="留空则按名称自动生成"]')!, 'dup');
+    typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!, '新同学');
+    await tick();
+    btn('创建')!.click();
+    await settle();
+    expect(document.body.textContent).toContain('创建失败: Agent id "dup" 已存在');
+    expect(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!.value).toBe('新同学');
+    expect(created).toEqual([]);
+    expect(closed).toBe(0);
+    expect(btn('创建')!.hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('模型单下拉（cr-1723）：只有「模型」一行、按连接分组；选择写进创建载荷的三种形态', async () => {
-    installRuntime({ routes: {
+    const rt = installRuntime({ routes: {
       'config/get': { config: { llmProviders: {
         zai: { defaultModel: 'glm-4.6', models: ['glm-4.6', 'glm-5'] },
         gw: { models: ['g-1'] },
       } } },
     } });
-    const created: unknown[] = [];
-    mount(AgentCreateDialog, { visible: true }, { onCreate: (p: unknown) => created.push(p) });
+    mount(AgentCreateDialog, { visible: true });
     await settle();
     expect(Array.from(document.body.querySelectorAll('.ui-field-label-name'), (t) => t.textContent?.trim())).toEqual(['名称', 'ID（可选）', '模型']);
     expect(document.body.querySelectorAll('.ui-sel')).toHaveLength(1); // 无「连接」下拉
@@ -245,7 +293,7 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     await toggle(); // 关（未选）
     const picks = [
       ['连接默认（glm-4.6）', { name: '新同学', provider: 'zai' }], // 跟随该连接默认模型（引用）
-      ['glm-5', { name: '新同学', provider: 'zai', llm: { model: 'glm-5' } }], // 钉死
+      ['glm-5', { name: '新同学', provider: 'zai', model: 'glm-5' }], // 钉死
       ['默认（全局默认模型）', { name: '新同学' }], // 不指定
     ] as const;
     for (const [label, expected] of picks) {
@@ -254,17 +302,18 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
       await settle();
       expect(menuOf()).toBeNull(); // 选中即关
       btn('创建')!.click();
-      expect(created.at(-1)).toEqual(expected);
+      await settle();
+      // 载荷经 rosterApi.createAgent 落成 agents/create 的 config（provider / model 双字段）
+      expect(rt.log.filter((l) => l.method === 'agents/create').map((l) => (l.params as { config: unknown }).config).at(-1)).toEqual(expected);
     }
   });
 
-  it('窄容器快建弹窗（AgentList）接同一数据面：单下拉、无「Provider」行、载荷经 modelPickerPayload（源码对拍——该件依赖五个 store，不整挂）', () => {
+  it('两处入口共用一件（cr-1726）：聊天名册（AgentList）不再内联新建表单——挂 AgentCreateDialog，创建成功重拉名册（源码对拍——该件依赖五个 store，不整挂）', () => {
     const src = readFileSync(join(here, '../client/AgentList.vue'), 'utf-8');
-    expect(src).toContain("import { modelPickerPayload, useModelPicker } from './modelPicker.ts';");
-    expect(src).toContain("const { options: dialogModelOptions, ensureLoaded: ensureModelOptions } = useModelPicker('默认（全局默认模型）');");
-    expect(src).toContain('<label>模型</label><Select :options="dialogModelOptions" :model-value="selModel" @update:model-value="selModel = $event" />');
-    expect(src).toContain('Object.assign(body, modelPickerPayload(selModel.value));');
-    for (const gone of ['<label>Provider</label>', 'dialogProviderOptions', 'onDialogProviderChange', 'loadPoolModelCache', 'selProvider', 'poolModels']) {
+    expect(src).toContain("import AgentCreateDialog from './AgentCreateDialog.vue';");
+    expect(src).toContain('<AgentCreateDialog :visible="showAddDialog" @close="showAddDialog = false" @created="onAgentCreated" />');
+    expect(src).toContain('function onAgentCreated() { roster.requestAgents(); }');
+    for (const gone of ['<Modal', '<FieldRow', 'newAgentId', 'newAgentName', 'selModel', 'dialogModelOptions', 'apiCreateAgent', 'modelPickerPayload', 'useModelPicker', 'loadPoolModelCache']) {
       expect(src).not.toContain(gone);
     }
   });

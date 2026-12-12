@@ -13,14 +13,16 @@
 //     UI 已随 cr-1682 迁「插件与装配 → Agent 基座」。此前无条件加载：
 //     agents/assembly 的工具目录要经编排面到壳内干跑，开一次表单可能拉起
 //     该 Agent 的壳。
-//   · 动作回执：loadAgent 失败回 false（宿主留在列表并呈现错误）；createAgent
-//     回服务端派生 id（自动 id 的新建也能直进表单）。
+//   · 动作回执：loadAgent 失败回 false（宿主留在列表并呈现错误）。
 //   · 装配热刷新只替换 tools / settings 两键时同步改写脏检测基线的同两键——
 //     不再把未保存的档案编辑（名称等）静默基线化。
 //
 // cr-1700 2026-12-12 随面板改「清单 + 表单」单屏双栏：页头常驻「撤销更改」
 // （revertAgent——草稿回到保存基线）；定时任务并入统一保存（表单不再单独出
 // 定时保存钮——saveAgent 本就携带定时任务）。
+// cr-1726 2026-12-12 新建的 RPC 归 AgentCreateDialog 自管（忙态 / 在途守卫 / 失败
+// 就地呈现——聊天名册与设置清单列共用一件），本 composable 的 createAgent 退役：
+// 宿主接弹窗 created 回执后 loadMeta + 选中。
 // ============================================================
 import { ref, computed } from 'vue';
 import type { AgentConfigViews, AssemblyData, AssemblyPatch, PoolData } from 'ac-client-ui-settings/client/api';
@@ -28,7 +30,7 @@ import type { TimerEntry } from 'ac-timer-core';
 import { defaultRpc, getAssembly, getLlmSchemas, getPools, saveAssembly, sortedAgentSettingsTabs } from 'ac-client-ui-settings/client/api';
 import { resyncRetry } from 'ac-client-runtime';
 import { fetchAgents } from './index.ts';
-import { createAgent as createAgentRpc, deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
+import { deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
 import type { AgentConfigView } from './rosterApi.ts';
 
 /** 定时任务数据面注入口（M29 P1-3c：timerApi 归 ui-timer——本包 .ts 不直连
@@ -53,7 +55,7 @@ export interface AgentBrief {
   provider?: string;
 }
 
-/** 新建 Agent 的表单载荷（新建弹窗 → createAgent） */
+/** 新建 Agent 的表单载荷（AgentCreateDialog → rosterApi.createAgent） */
 export interface CreateAgentPayload {
   id?: string;
   name: string;
@@ -358,20 +360,8 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     }
   }
 
-  // ── Agent 增删（RPC 经 rosterApi 同宿直连；成功后重拉元数据刷新清单） ──
-  /** 回新建 Agent 的 id（服务端派生——未传 id 时按名称生成）；失败回 '' */
-  async function createAgent(payload: CreateAgentPayload): Promise<string> {
-    error.value = '';
-    try {
-      const r = await createAgentRpc(payload, defaultRpc);
-      await loadMeta();
-      return r.agentId ?? '';
-    } catch (e) {
-      error.value = errMsg(e);
-      return '';
-    }
-  }
-
+  // ── Agent 删除（RPC 经 rosterApi 同宿直连；成功后重拉元数据刷新清单——
+  //    新建的 RPC 归 AgentCreateDialog 自管，cr-1726） ──
   async function removeAgent(id: string): Promise<boolean> {
     error.value = '';
     try {
@@ -449,7 +439,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     // 动作
     loadMeta, loadAgents, loadAgent,
     saveAgent, resetAgent, revertAgent,
-    createAgent, removeAgent,
+    removeAgent,
     disposeWs, disposeOpen, disposeEpoch,
   };
 }

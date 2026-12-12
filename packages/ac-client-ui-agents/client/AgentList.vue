@@ -4,14 +4,13 @@
 import { onMounted, onUnmounted, inject, ref, computed, watch } from 'vue';
 
 import { useChatStore } from 'ac-client-ui-conversation/client/api';
-import { createAgent as apiCreateAgent } from './rosterApi.ts';
 import { useRosterCore } from './rosterAccess.ts';
-import { modelPickerPayload, useModelPicker } from './modelPicker.ts';
 import { useClientContext } from 'ac-client-runtime';
 import { useFeedStore } from 'ac-client-ui-conversation/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useThemeStore } from 'ac-client-ui-theme/client/api';
-import { Button, Icon, Input, Modal, PullToRefresh, SearchInput, Select, StarAvatar } from '@agentchat/webui-kit';
+import { Icon, PullToRefresh, SearchInput, StarAvatar } from '@agentchat/webui-kit';
+import AgentCreateDialog from './AgentCreateDialog.vue';
 import { starColor } from '@agentchat/webui-kit';
 import { directDialog } from 'ac-client-ui-conversation/client/api';
 // 未读徽章（cr-1157 计数器方案——sessions 服务面；缺服务 = 0 徽章降级）
@@ -22,8 +21,6 @@ import type { AgentInfo, GroupInfo } from 'ac-client-ui-conversation/client/api'
 const chatStore = useChatStore();
 const roster = useRosterCore();
 const singlesBoard = useClientContext()?.singleBoard;
-// rpc 契约面（宿主 'rpc' 服务——建档/池发现经此）
-const rpc = useClientContext()?.rpc ?? null;
 const feedStore = useFeedStore();
 const ui = useUiStore();
 const themeStore = useThemeStore();
@@ -65,22 +62,12 @@ const props = defineProps<{
 
 const searchQuery = ref('');
 const showCreateMenu = ref(false);
+/** 新建 Agent 弹窗（AgentCreateDialog——与 Agent 设置清单列共用一件，cr-1726） */
 const showAddDialog = ref(false);
-const newAgentId = ref('');
-const newAgentName = ref('');
-/** 模型单下拉（cr-1723：连接 × 模型双下拉合并——数据面与清单列新建弹窗共用
- *  modelPicker，选项表与 Agent 设置模型行同源） */
-const selModel = ref('');
-const { options: dialogModelOptions, ensureLoaded: ensureModelOptions } = useModelPicker('默认（全局默认模型）');
-const addError = ref('');
 
 function toggleCreateMenu() { showCreateMenu.value = !showCreateMenu.value; if (showCreateMenu.value) showAddDialog.value = false; }
-function openAddAgentDialog() { showCreateMenu.value = false; openAddDialog(); }
+function openAddAgentDialog() { showCreateMenu.value = false; showAddDialog.value = true; }
 function openCreateGroup() { showCreateMenu.value = false; emit('createGroup'); }
-function openAddDialog() {
-  showAddDialog.value = true; selModel.value = '';
-  if (rpc) ensureModelOptions(rpc);
-}
 
 interface UnifiedItem { type: 'agent' | 'group'; id: string; name: string; lastActivity: number; agent?: AgentInfo; group?: GroupInfo; }
 
@@ -166,21 +153,8 @@ function selectGroup(groupId: string) { roster.activeAgentId.value = ''; singles
 
 function formatLastMessage(lm: AgentInfo['lastMessage']): string { if (!lm?.content) return ''; return (lm.agent_id === 'user' ? '你: ' : '') + lm.content; }
 
-const adding = ref(false);
-async function createAgent() {
-  if (adding.value) return; // 双击守卫：重复提交会创建两个 Agent
-  adding.value = true;
-  addError.value = ''; const id = newAgentId.value.trim();
-  if (!rpc) { addError.value = 'RPC 不可用'; adding.value = false; return; }
-  try {
-    const body: Record<string, any> = {}; if (id) body.id = id; if (newAgentName.value.trim()) body.name = newAgentName.value.trim();
-    // 模型单下拉 → provider / model 双字段（形态见 modelPickerPayload）
-    Object.assign(body, modelPickerPayload(selModel.value));
-    await apiCreateAgent(body, rpc);
-    showAddDialog.value = false; newAgentId.value = ''; newAgentName.value = ''; addError.value = ''; roster.requestAgents();
-  } catch (err: any) { addError.value = `创建失败: ${err.message}`; }
-  finally { adding.value = false; }
-}
+/** 新建成功回执（弹窗自管提交与失败呈现，cr-1726）：名册重拉即见 */
+function onAgentCreated() { roster.requestAgents(); }
 
 interface PAv { avatar: string | null; name: string; }
 function getGroupAvatars(g: GroupInfo): PAv[] { return g.participants.slice(0, 9).map(id => ({ avatar: roster.getAgentAvatar(id), name: roster.getAgentName(id) })); }
@@ -196,7 +170,7 @@ async function refreshAll() {
   <div class="agent-list">
     <div class="header">
       <div class="search-box"><SearchInput v-model="searchQuery" placeholder="搜索 Agent / 群组..." /></div>
-      <div class="add-btn-wrap"><button class="add-btn" aria-label="新建" @click.stop="toggleCreateMenu"><Icon name="plus" :size="16" /></button><Transition name="menu-fade"><div v-if="showCreateMenu" class="ui-dd-menu right create-menu" @click.stop><button class="ui-dd-opt" @click="openAddAgentDialog"><span class="ui-dd-opt-icon"><Icon name="bot" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">新增 Agent</span></span></button><button class="ui-dd-opt" @click="openCreateGroup"><span class="ui-dd-opt-icon"><Icon name="users" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">创建群组</span></span></button></div></Transition></div>
+      <div class="add-btn-wrap"><button class="add-btn" aria-label="新建" @click.stop="toggleCreateMenu"><Icon name="plus" :size="16" /></button><Transition name="menu-fade"><div v-if="showCreateMenu" class="ui-dd-menu right create-menu" @click.stop><button class="ui-dd-opt" @click="openAddAgentDialog"><span class="ui-dd-opt-icon"><Icon name="bot" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">新建 Agent</span></span></button><button class="ui-dd-opt" @click="openCreateGroup"><span class="ui-dd-opt-icon"><Icon name="users" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">创建群组</span></span></button></div></Transition></div>
 
     </div>
     <PullToRefresh ref="listScrollRef" class="list-scroll" :on-refresh="refreshAll" @pointerdown="freezeOrder" @pointerup="unfreezeOrderSoon" @pointerleave="unfreezeOrderSoon" @pointercancel="unfreezeOrderSoon">
@@ -210,7 +184,7 @@ async function refreshAll() {
       </div>
       <div v-if="filteredItems.length === 0 && unifiedList.length > 0" class="empty">无匹配项</div><div v-else-if="unifiedList.length === 0" class="empty">暂无 Agent / 群组</div>
     </PullToRefresh>
-    <Modal :visible="showAddDialog" :width="360" @close="showAddDialog = false"><div class="dialog-panel"><h4>新增 Agent</h4><div class="form-group"><label>Agent ID <span class="optional-hint">（可选，留空自动生成）</span></label><Input v-model="newAgentId" placeholder="如 my_agent，留空则自动生成 UUID" @keyup.enter="createAgent" /></div><div class="form-group"><label>显示名称</label><Input v-model="newAgentName" placeholder="如 我的助手" @keyup.enter="createAgent" /></div><div class="form-group"><label>模型</label><Select :options="dialogModelOptions" :model-value="selModel" @update:model-value="selModel = $event" /></div><div v-if="addError" class="error-text">{{ addError }}</div><div class="dialog-actions"><Button variant="ghost" @click="showAddDialog = false" :disabled="adding">取消</Button><Button variant="primary" :loading="adding" @click="createAgent">{{ adding ? '创建中…' : '创建' }}</Button></div></div></Modal>
+    <AgentCreateDialog :visible="showAddDialog" @close="showAddDialog = false" @created="onAgentCreated" />
   </div>
 </template>
 
@@ -265,11 +239,4 @@ html.dark .list-scroll::-webkit-scrollbar-track{background:var(--bg-base)}
 .group-avatar-cell{width:100%;height:100%;object-fit:cover;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:var(--on-primary);background:var(--primary);min-width:0;min-height:0}
 .group-avatar-placeholder{text-transform:uppercase;line-height:1}
 .empty{padding:var(--space-lg);text-align:center;color:var(--text-3);font-size:14px}
-.dialog-panel{padding:20px 24px}
-.dialog-panel h4{margin:0 0 14px;font-size:15px;font-weight:600;color:var(--text-1)}
-.dialog-panel .form-group{margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
-.dialog-panel label{font-size:12px;font-weight:500;color:var(--text-2)}
-/* 表单控件与动作钮已归 kit Input/Select/Button（cr-171） */
-.error-text{font-size:12px;color:var(--err);margin-bottom:8px}
-.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 </style>

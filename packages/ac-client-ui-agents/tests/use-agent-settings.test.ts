@@ -4,8 +4,7 @@
 // 锁随面板重写收口的行为：
 //   ① 装配通道（agents/assembly）只在第三方插件页签在场时走——此前无条件
 //      加载，开一次编辑器可能为算装配拉起该 Agent 的壳；
-//   ② 动作回执：loadAgent 失败回 false（宿主留列表）、createAgent 回派生 id、
-//      保存失败回 false + 错误文案；
+//   ② 动作回执：loadAgent 失败回 false（宿主留列表）、保存失败回 false + 错误文案；
 //   ③ 装配热刷新不吞未保存的档案编辑（基线只同步 tools / settings 两键）
 //      + 装载窗口不残留上一位的定时任务；
 //   ④ cr-1700 撤销：草稿回到保存基线（配置 / 双文档 / 定时任务 / 装配差异）。
@@ -91,7 +90,6 @@ function routesOf(): Record<string, unknown> {
     'agents/assembly/update': {},
     'agents/update-config': {},
     'agents/save-doc': {},
-    'agents/create': { config: { id: 'derived-id' } },
     'agents/delete': {},
     'agents/list': { agents: [] },
     'conversation/stats': { running: [] },
@@ -160,15 +158,6 @@ describe('cr-1687 · 动作回执', () => {
     expect(s.error.value).toContain('加载 Agent 配置失败');
     expect(s.agentId.value).toBe('');
     expect(s.agentDirty.value).toBe(false);
-    s.disposeWs();
-  });
-
-  it('createAgent 回服务端派生 id，并重拉清单', async () => {
-    const rt = installRuntime({ routes: routesOf(), tabs: [] });
-    const s = useAgentSettings(timerFace());
-    expect(await s.createAgent({ name: '新同学' })).toBe('derived-id');
-    expect(rt.calls).toContain('agents/list');
-    expect(s.error.value).toBe('');
     s.disposeWs();
   });
 
