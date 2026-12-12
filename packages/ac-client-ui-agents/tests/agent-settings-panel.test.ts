@@ -13,6 +13,9 @@
 // （其余字段仅存量覆盖保显）；删除入口在清单行（表单无页脚）。
 // cr-1721：表单头不出「移除头像」钮；cr-1722：模型行 = 单下拉按连接分组
 // （连接 × 模型双下拉合并）；cr-1723：两处新建弹窗的模型选择同样合并单下拉。
+// cr-1725：新建弹窗改平铺表单（FieldGroup flat——组不自框；字段说明不常驻，提示进
+// 标签 / 占位符）。
+
 // 承 cr-1687：抉择组写回结构化字段（toolMode / levels.browser）且保留其余
 // levels 键；browser 行未装备时层级抉择置灰。
 // ============================================================
@@ -201,7 +204,11 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     let closed = 0;
     mount(AgentCreateDialog, { visible: true }, { onCreate: (p: unknown) => created.push(p), onClose: () => { closed++; } });
     await tick();
-    expect(document.body.textContent).toContain('留空则按名称自动生成');
+    // cr-1725：平铺表单——组不自框；字段说明不常驻，「留空自动生成」进占位符（空值态可见）
+    expect(document.body.querySelector('.ui-field-group')?.classList.contains('is-flat')).toBe(true);
+    expect(document.body.querySelector('.ui-field-label-desc')).toBeNull();
+    expect(document.body.querySelector('input[placeholder="留空则按名称自动生成"]')).not.toBeNull();
+
     btn('创建')!.click();
     await tick();
     expect(document.body.textContent).toContain('请输入 Agent 名称');
@@ -223,7 +230,7 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     const created: unknown[] = [];
     mount(AgentCreateDialog, { visible: true }, { onCreate: (p: unknown) => created.push(p) });
     await settle();
-    expect(Array.from(document.body.querySelectorAll('.ui-field-label-name'), (t) => t.textContent?.trim())).toEqual(['名称', 'ID', '模型']);
+    expect(Array.from(document.body.querySelectorAll('.ui-field-label-name'), (t) => t.textContent?.trim())).toEqual(['名称', 'ID（可选）', '模型']);
     expect(document.body.querySelectorAll('.ui-sel')).toHaveLength(1); // 无「连接」下拉
     typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!, '新同学');
     /** 弹层 Teleport 到 body：开（已开则复用）/ 关；选中即关 */

@@ -4,9 +4,13 @@
 //
 // 自 AgentListPane 上提为独立件：清单列的「新建」与窄容器选择条的「新建」
 // 两个入口共用；零 Agent 空态（清单列不在场）也要能新建——弹窗归属随之上移。
-// 表单 = kit Modal + FieldGroup（字段行装组，cr-1699）；模型 = 单下拉按连接
-// 分组（cr-1723：连接 × 模型双下拉合并；数据面与窄容器快建弹窗共用
-// modelPicker，选项表与 Agent 设置模型行同源）。
+// 表单 = kit Modal + FieldGroup flat（cr-1725：平铺形态——弹窗面板自身已是成框面，
+// 组不自框、不画行间线；cr-1699 曾把它随设置表单收编成分组列表，但弹窗里只有
+// 一个表单、组不承载分组信息，只剩框中框）。字段说明不常驻：创建时字段语义自明，
+// 「可选 / 留空自动生成」进标签与占位符（占位符恰在需要提示的空值态可见；常驻
+// 说明是设置页形态）。
+// 模型 = 单下拉按连接分组（cr-1723：连接 × 模型双下拉合并；数据面与窄容器快建弹窗
+// 共用 modelPicker，选项表与 Agent 设置模型行同源）。
 // 提交只 emit 载荷（创建编排归宿主——失败经宿主 notice 就地呈现）。
 // ============================================================
 import { ref, watch } from 'vue';
@@ -51,14 +55,14 @@ function submit() {
 <template>
   <Modal :visible="visible" title="新建 Agent" :width="460" :z-index="1200" @close="emit('close')">
     <div class="acd-form">
-      <FieldGroup>
-        <FieldRow label="名称" description="会话侧栏与消息气泡显示的名字">
+      <FieldGroup flat>
+        <FieldRow label="名称">
           <Input v-model="draftName" placeholder="如：ABAP 开发顾问" @keyup.enter="submit" />
         </FieldRow>
-        <FieldRow label="ID" description="留空则按名称自动生成（字母 / 数字 / 连字符 / 下划线）">
-          <Input v-model="draftId" placeholder="可选" />
+        <FieldRow label="ID（可选）">
+          <Input v-model="draftId" placeholder="留空则按名称自动生成" />
         </FieldRow>
-        <FieldRow label="模型" description="可选——缺省跟随全局默认连接与模型；连接在「模型管理」定义">
+        <FieldRow label="模型">
           <Select :options="modelOptions" :model-value="draftModel" @update:model-value="draftModel = $event" />
         </FieldRow>
       </FieldGroup>
@@ -72,6 +76,6 @@ function submit() {
 </template>
 
 <style scoped>
-.acd-form { padding: 14px 20px; display: flex; flex-direction: column; gap: 8px; }
+.acd-form { padding: 20px; display: flex; flex-direction: column; gap: 8px; }
 .acd-error { color: var(--err); font-size: var(--fs-sm); }
 </style>

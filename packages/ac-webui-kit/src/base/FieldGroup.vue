@@ -14,16 +14,26 @@
   cr-1720：compact = 紧凑语境（窄栏里的设置表单，如 Agent 设置的表单列）——并排阈值
   自组内容宽 700 下调到 520，控件列缺省自 240px 收到 200px。阈值进不了变量（容器查询
   的条件不收 var()）：组追加第二个具名容器 field-group-compact，FieldRow 按两名任一匹配。
+  cr-1725：flat = 平铺形态——所在面已是成框容器（弹窗面板 / 卡片）时用：分层由外层
+  承担，组不再自框（描边 / 圆角 / 影 / 行间线全免），只承担行归平与行距（flex 列 +
+  gap）；行内边距经第五个变量 --field-pad 归零（内边距归所在面）。不裁切——行贴边后
+  控件的聚焦光晕 / 非默认左条要溢出组边界。具名查询容器照旧：短控件行在够宽的
+  弹窗里照常并排。
 -->
+
 <script setup lang="ts">
 defineProps<{
   /** 紧凑语境：窄栏表单——并排阈值下调（组内容宽 520）、控件列收窄（200px） */
   compact?: boolean;
+  /** 平铺形态：所在面已是成框容器（弹窗面板 / 卡片）——组不自框、不画行间线、行内边距归零 */
+  flat?: boolean;
 }>();
+
 </script>
 
 <template>
-  <div class="ui-field-group" :class="{ 'is-compact': compact }"><slot /></div>
+  <div class="ui-field-group" :class="{ 'is-compact': compact, 'is-flat': flat }"><slot /></div>
+
 </template>
 
 <style scoped>
@@ -46,6 +56,15 @@ defineProps<{
   container-name: field-group field-group-compact;
   --field-ctrl-w: 200px;
 }
-/* 行间细线：首子项不画（容器顶缘已有描边）。特异性须压过行自身的 border 简写 */
-.ui-field-group > :deep(*:not(:first-child)) { border-top: 1px solid var(--line); }
+/* 平铺形态（cr-1725）：所在面已是成框容器——组不自框、不画行间线，只排行距；行内边距
+   归零（内边距归所在面）；不裁切（控件聚焦光晕 / 非默认左条溢出组边界） */
+.ui-field-group.is-flat {
+  --field-pad: 0px;
+  display: flex; flex-direction: column; gap: var(--space-4);
+  border: 0; border-radius: 0; box-shadow: none; overflow: visible;
+}
+/* 行间细线：首子项不画（容器顶缘已有描边）；平铺形态不画（无框可依附，cr-1725）。
+   特异性须压过行自身的 border 简写 */
+.ui-field-group:not(.is-flat) > :deep(*:not(:first-child)) { border-top: 1px solid var(--line); }
+
 </style>

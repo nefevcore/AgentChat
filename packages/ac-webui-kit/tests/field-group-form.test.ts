@@ -129,5 +129,14 @@ describe('cr-1699 · 字段行一律装组（FieldGroup）', () => {
     const query = /@container\s+([^{]+)\{/.exec(read('FieldRow.vue'))?.[1] ?? '';
     for (const name of names) expect(query).toContain(name);
   });
+
+  it('cr-1725 · 平铺形态（flat）：行间线只在成框形态画，行内边距经 --field-pad 下发', () => {
+    const read = (p: string) => fs.readFileSync(path.join(REPO, 'packages/ac-webui-kit/src/base', p), 'utf-8');
+    // jsdom 不求值 scoped css，锁源码：行间线选择器缺 :not(.is-flat) 守卫 = 平铺组里行间仍有线；
+    // FieldRow 的 padding 不读 --field-pad = 组无法把行内边距归零（平铺行不贴所在面）
+    expect(read('FieldGroup.vue')).toMatch(/\.ui-field-group:not\(\.is-flat\) > :deep\(\*:not\(:first-child\)\)\s*\{\s*border-top/);
+    expect(read('FieldGroup.vue')).toMatch(/\.ui-field-group\.is-flat\s*\{[^}]*--field-pad:\s*0px/);
+    expect(read('FieldRow.vue')).toMatch(/padding:\s*var\(--field-pad,/);
+  });
 });
 

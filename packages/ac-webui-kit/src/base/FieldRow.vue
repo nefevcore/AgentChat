@@ -14,7 +14,11 @@
   cr-1720：并排规则按两个容器名任一匹配——缺省名 field-group 阈值 700；紧凑
   语境（FieldGroup compact——窄栏里的设置表单）追加名 field-group-compact、
   阈值 520。阈值进不了变量（容器查询的条件不收 var()），故以容器名区分语境。
+  cr-1725：内边距读 --field-pad（缺省 12×16 不变）——所在 FieldGroup 标 flat（平铺
+  形态：弹窗面板等已成框面）时下发 0，内边距归所在面；与形态三件同一通道：组不认行
+  的类名，经变量下发。
 -->
+
 <script setup lang="ts">
 withDefaults(defineProps<{
   label: string;
@@ -41,7 +45,7 @@ withDefaults(defineProps<{
 <style scoped>
 .ui-field {
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--field-pad, var(--space-3) var(--space-4));
   /* 形态三件经变量可覆写：FieldGroup 组内下发归平值（cr-1697）；缺省 = 独立形态
      （描边 + 圆角 + 浮起影——cr-1696：输入卡档，浮起可感不抢眼；两主题随令牌） */
   border: var(--field-border, 1px solid var(--line));
