@@ -1,6 +1,6 @@
 {
- "scannedHead": "c8b29895696f75df9d0e3d7b8c7b17d5839c3205",
- "generatedAt": "2026-12-12T12:24:01.437Z",
+ "scannedHead": "5ddc4a7a0f93e4795b83b1f120001d596a2962fb",
+ "generatedAt": "2026-12-12T15:45:48.358Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10670,6 +10670,11 @@
     "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "5ddc4a7a0f93e4795b83b1f120001d596a2962fb",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1730 Agent 设置面板「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行（Agent 层审批单元，三值 + 跟随全局，恢复继承 = 删单元）；同批补「沙箱 → 允许路径」行（cr-1732：settings.security.allowedPaths 的编辑面）"
    }
   ],
   "1693": [
@@ -11049,6 +11054,11 @@
     "sha": "c4f54b531bfaf04ed7d33c8b95e40b3277a94927",
     "date": "2026-12-12",
     "subject": "refactor(assembly): cr-1724 移除 __dsh_minimal__ 预设（极简模式模板退役）——预设集收缩为标准 / 创造 / ABAP 开发三件"
+   },
+   {
+    "sha": "fb1f26a0dc49669e8891a1dfe18ba2cd1bf3a7f9",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1724 ~ cr-1727（cr-log.md + cr-meta.json + cr-commits 投影——cr-1724~1727 随本批功能提交入反向索引）"
    }
   ],
   "1725": [
@@ -11070,6 +11080,78 @@
     "sha": "c8b29895696f75df9d0e3d7b8c7b17d5839c3205",
     "date": "2026-12-12",
     "subject": "fix(agents): cr-1727 Agent 创建校验根修（写面闸）——id 是主键：agents/create 对已存在的显式 id 拒绝（此前落 saveAgent 静默覆盖既有 Agent 整份配置）；名称非必填但须唯一（非 virtual、首尾空白不计；update 仅改名时判并排除自身）；create 须有 id 或 name；新建弹窗名称改可选（名称与 ID 至少填一项）"
+   },
+   {
+    "sha": "fb1f26a0dc49669e8891a1dfe18ba2cd1bf3a7f9",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1724 ~ cr-1727（cr-log.md + cr-meta.json + cr-commits 投影——cr-1724~1727 随本批功能提交入反向索引）"
+   }
+  ],
+  "1728": [
+   {
+    "sha": "64ce9cdb7e65d97695ef55674018c4775423dafb",
+    "date": "2026-12-12",
+    "subject": "feat(group): cr-1731 群节奏刻度改按 token 消耗——档位与失控线从窗内帖数换成窗内群 token 总量（读 usage 审计流水，与用量看板同一笔账）"
+   },
+   {
+    "sha": "413ac6b4231d6ca77d49ec5efc4b24d4c280ec26",
+    "date": "2026-12-12",
+    "subject": "fix(group): cr-1728 群节奏档位化——四档刻度 + 失控档唤醒熔断（成员帖超线只落账不唤醒；引导行五轮改措辞未能堵住风暴）"
+   }
+  ],
+  "1729": [
+   {
+    "sha": "5ddc4a7a0f93e4795b83b1f120001d596a2962fb",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1730 Agent 设置面板「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行（Agent 层审批单元，三值 + 跟随全局，恢复继承 = 删单元）；同批补「沙箱 → 允许路径」行（cr-1732：settings.security.allowedPaths 的编辑面）"
+   },
+   {
+    "sha": "219d3c4d9b6af19c102c4b81ce48815a3429dad3",
+    "date": "2026-12-12",
+    "subject": "fix(agents): cr-1729 settings 单元删除落盘根修——「null = 删单元」此前只改内存档：agents/update-config 与 agents/assembly/update 回包报 changed、单元文件盘上留存、下次读回复活；编辑面增 removeUnit，两个补丁写口按「现值有、合成后无」显式删单元文件"
+   },
+   {
+    "sha": "413ac6b4231d6ca77d49ec5efc4b24d4c280ec26",
+    "date": "2026-12-12",
+    "subject": "fix(group): cr-1728 群节奏档位化——四档刻度 + 失控档唤醒熔断（成员帖超线只落账不唤醒；引导行五轮改措辞未能堵住风暴）"
+   }
+  ],
+  "1730": [
+   {
+    "sha": "5ddc4a7a0f93e4795b83b1f120001d596a2962fb",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1730 Agent 设置面板「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行（Agent 层审批单元，三值 + 跟随全局，恢复继承 = 删单元）；同批补「沙箱 → 允许路径」行（cr-1732：settings.security.allowedPaths 的编辑面）"
+   },
+   {
+    "sha": "219d3c4d9b6af19c102c4b81ce48815a3429dad3",
+    "date": "2026-12-12",
+    "subject": "fix(agents): cr-1729 settings 单元删除落盘根修——「null = 删单元」此前只改内存档：agents/update-config 与 agents/assembly/update 回包报 changed、单元文件盘上留存、下次读回复活；编辑面增 removeUnit，两个补丁写口按「现值有、合成后无」显式删单元文件"
+   }
+  ],
+  "1731": [
+   {
+    "sha": "2e758c1b07ea8c739c8e105a205e633e422f8306",
+    "date": "2026-12-12",
+    "subject": "feat(group): cr-1733 群节奏刻度改按计费口径——缓存命中 × 0.02、输出 × 4 加权（以未命中输入价为 1），失控线降到 100 万；冷却期消息轨迹不丢"
+   },
+   {
+    "sha": "64ce9cdb7e65d97695ef55674018c4775423dafb",
+    "date": "2026-12-12",
+    "subject": "feat(group): cr-1731 群节奏刻度改按 token 消耗——档位与失控线从窗内帖数换成窗内群 token 总量（读 usage 审计流水，与用量看板同一笔账）"
+   }
+  ],
+  "1732": [
+   {
+    "sha": "5ddc4a7a0f93e4795b83b1f120001d596a2962fb",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1730 Agent 设置面板「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行（Agent 层审批单元，三值 + 跟随全局，恢复继承 = 删单元）；同批补「沙箱 → 允许路径」行（cr-1732：settings.security.allowedPaths 的编辑面）"
+   }
+  ],
+  "1733": [
+   {
+    "sha": "2e758c1b07ea8c739c8e105a205e633e422f8306",
+    "date": "2026-12-12",
+    "subject": "feat(group): cr-1733 群节奏刻度改按计费口径——缓存命中 × 0.02、输出 × 4 加权（以未命中输入价为 1），失控线降到 100 万；冷却期消息轨迹不丢"
    }
   ]
  }

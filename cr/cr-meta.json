@@ -2601,6 +2601,76 @@
     1175,
     1707
    ]
+  },
+  "1728": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#session",
+    "#prompt"
+   ],
+   "refs": [
+    1714,
+    1650
+   ]
+  },
+  "1729": {
+   "status": "done",
+   "scopes": [
+    "#fix",
+    "#agents",
+    "#session"
+   ],
+   "refs": [
+    906
+   ]
+  },
+  "1730": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#agents"
+   ],
+   "refs": [
+    1700,
+    1692,
+    1729
+   ]
+  },
+  "1731": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#session",
+    "#prompt"
+   ],
+   "refs": [
+    1728,
+    1650
+   ]
+  },
+  "1732": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#agents"
+   ],
+   "refs": [
+    1730,
+    1729
+   ]
+  },
+  "1733": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#session",
+    "#prompt"
+   ],
+   "refs": [
+    1731,
+    1728
+   ]
   }
  }
 }
