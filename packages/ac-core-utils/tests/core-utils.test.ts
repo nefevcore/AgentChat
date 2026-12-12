@@ -12,9 +12,12 @@ import {
   GROUP_HINT_META,
   groupSpeakerLabelOf,
   GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT,
+  GROUP_RHYTHM_WEIGHTS_DEFAULT,
   GROUP_RHYTHM_WINDOW_MS,
-  groupRhythmTokenThresholdOf,
+  billingEquivalentOf,
   groupRhythmTierOf,
+  groupRhythmTokenThresholdOf,
+  groupRhythmWeightsOf,
   isArchiveReviewRun,
   isGroupHint,
   maxSeqOf,
@@ -240,40 +243,53 @@ describe('会话标题词法（cr-672 下沉：生成面与派生面同口径）
   });
 });
 
-describe('群节奏档位（cr-1728 / cr-1731 token 刻度）', () => {
-  it('窗 = 1 小时；失控线缺省 1200 万 token，settings.group.rhythmTokenThreshold 正数覆盖，缺席 / 非正数 / 非数值回落', () => {
+describe('群节奏档位（cr-1728 / cr-1731 / cr-1733 计费口径）', () => {
+  it('窗 = 1 小时；失控线缺省 100 万（计费等效 token），settings.group.rhythmTokenThreshold 正数覆盖，缺席 / 非正数 / 非数值回落', () => {
     expect(GROUP_RHYTHM_WINDOW_MS).toBe(3_600_000);
-    expect(GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT).toBe(12_000_000);
-    expect(groupRhythmTokenThresholdOf(undefined)).toBe(12_000_000);
-    expect(groupRhythmTokenThresholdOf({})).toBe(12_000_000);
-    expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: 0 })).toBe(12_000_000);
-    expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: -5 })).toBe(12_000_000);
-    expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: '9e6' })).toBe(12_000_000);
+    expect(GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT).toBe(1_000_000);
+    expect(groupRhythmTokenThresholdOf(undefined)).toBe(1_000_000);
+    expect(groupRhythmTokenThresholdOf({})).toBe(1_000_000);
+    expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: 0 })).toBe(1_000_000);
+    expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: -5 })).toBe(1_000_000);
+    expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: '9e6' })).toBe(1_000_000);
     expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: 9_000_000 })).toBe(9_000_000);
     expect(groupRhythmTokenThresholdOf({ rhythmTokenThreshold: 1.5 })).toBe(1.5);
   });
 
-  it('档位：超线 storm；线内按 1/3、2/3 等分——分界取右开（恰在 1/3、2/3 与线本值都不进上一档）', () => {
-    const tier = (tokens: number) => groupRhythmTierOf(tokens, 12_000_000);
-    expect(tier(0)).toBe('calm');
-    expect(tier(1_470_000)).toBe('calm');
-    expect(tier(4_000_000)).toBe('calm'); // 恰在 1/3：tokens*3 = 线，不大于
-    expect(tier(4_000_001)).toBe('lively');
-    expect(tier(8_000_000)).toBe('lively'); // 恰在 2/3
-    expect(tier(8_000_001)).toBe('heated');
-    expect(tier(10_400_000)).toBe('heated'); // 非风暴段峰值的量级
-    expect(tier(12_000_000)).toBe('heated'); // 恰在线上：未超 → 不熔断
-    expect(tier(12_000_001)).toBe('storm');
-    expect(tier(361_000_000)).toBe('storm');
+  it('计费权重：缺省命中 0.02 / 输出 4（deepseek-flash 闲时 ¥0.02 / ¥1 / ¥4 的比例）；settings.group.rhythmWeights 逐键非负有限数覆盖，其余回落', () => {
+    expect(GROUP_RHYTHM_WEIGHTS_DEFAULT).toEqual({ cacheHit: 0.02, completion: 4 });
+    expect(groupRhythmWeightsOf(undefined)).toEqual({ cacheHit: 0.02, completion: 4 });
+    expect(groupRhythmWeightsOf({})).toEqual({ cacheHit: 0.02, completion: 4 });
+    expect(groupRhythmWeightsOf({ rhythmWeights: { cacheHit: 0.1, completion: 3 } })).toEqual({ cacheHit: 0.1, completion: 3 });
+    expect(groupRhythmWeightsOf({ rhythmWeights: { cacheHit: 0 } })).toEqual({ cacheHit: 0, completion: 4 }); // 0 是合法权重（命中不计费）
+    expect(groupRhythmWeightsOf({ rhythmWeights: { cacheHit: -1, completion: Number.NaN } })).toEqual({ cacheHit: 0.02, completion: 4 });
+    expect(groupRhythmWeightsOf({ rhythmWeights: 'x' })).toEqual({ cacheHit: 0.02, completion: 4 });
   });
 
-  it('非整数线不因取整漂移：线 5M → 分界 1666666.67 / 3333333.33 / 5M', () => {
-    expect(groupRhythmTierOf(1_666_666, 5_000_000)).toBe('calm');
-    expect(groupRhythmTierOf(1_666_667, 5_000_000)).toBe('lively');
-    expect(groupRhythmTierOf(3_333_333, 5_000_000)).toBe('lively');
-    expect(groupRhythmTierOf(3_333_334, 5_000_000)).toBe('heated');
-    expect(groupRhythmTierOf(5_000_000, 5_000_000)).toBe('heated');
-    expect(groupRhythmTierOf(5_000_001, 5_000_000)).toBe('storm');
+  it('计费等效量 = 未命中输入 + 命中 × 0.02 + 输出 × 4：全命中的大上下文很便宜，长输出贵', () => {
+    expect(billingEquivalentOf({ cacheHit: 1_000_000, cacheMiss: 0, completion: 0 })).toBe(20_000);
+    expect(billingEquivalentOf({ cacheHit: 0, cacheMiss: 1_000_000, completion: 0 })).toBe(1_000_000);
+    expect(billingEquivalentOf({ cacheHit: 0, cacheMiss: 0, completion: 1_000_000 })).toBe(4_000_000);
+    // 今晚风暴峰值窗的真实读面实测（2026-12-12 21:58，近 1 小时 1099 run）：命中 3.57 亿 /
+    // 未命中 262 万 / 输出 108 万 = 2,618,082 + 7,145,989（命中 × 0.02）+ 4,325,840（输出 × 4）
+    expect(billingEquivalentOf({ cacheHit: 357_299_456, cacheMiss: 2_618_082, completion: 1_081_460 })).toBeCloseTo(14_089_911.12, 2);
+    // 自定义权重（如某模型命中 1/10、输出 2）
+    expect(billingEquivalentOf({ cacheHit: 100, cacheMiss: 100, completion: 100 }, { cacheHit: 0.1, completion: 2 })).toBe(310);
+  });
+
+  it('档位：超线 storm；线内按 1/3、2/3 等分——分界取右开（恰在 1/3、2/3 与线本值都不进上一档）；小数刻度不漂移', () => {
+    const tier = (cost: number) => groupRhythmTierOf(cost, 1_000_000);
+    expect(tier(0)).toBe('calm');
+    expect(tier(333_333.33)).toBe('calm');
+    expect(tier(333_333.34)).toBe('lively'); // 1M/3 = 333333.33（浮点）之上
+    expect(tier(666_666.66)).toBe('lively');
+    expect(tier(666_666.67)).toBe('heated');
+    expect(tier(913_967)).toBe('heated'); // 非风暴段窗内峰值（12-12 13 时那段）：线内最热的一段，不熔断
+    expect(tier(1_000_000)).toBe('heated'); // 恰在线上：未超 → 不熔断
+    expect(tier(1_000_000.01)).toBe('storm');
+    expect(tier(1_423_672)).toBe('storm'); // 12-11 19 时那场 68 帖风暴的窗内峰值——最轻的一场也拦
+    expect(tier(29_984_271)).toBe('storm'); // 12-08 历史峰值窗
   });
 });
+
 

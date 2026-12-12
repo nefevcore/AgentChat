@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
-import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, groupRhythmTokenThresholdOf, groupRhythmTierOf, readTailLines, utcDayKey } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
+import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
 import { readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -546,7 +546,12 @@ interface UsageFlowLine {
   timestamp?: unknown;
   agent?: unknown;
   conversationId?: unknown;
-  usage?: { totalAccumulated?: unknown; promptAccumulated?: unknown; completion?: unknown } | null;
+  usage?: {
+    promptAccumulated?: unknown;
+    completion?: unknown;
+    cacheHit?: unknown;
+    cacheMiss?: unknown;
+  } | null;
 }
 
 /** 流水文件集：按 UTC 日切片（usage-<日>.jsonl，行按自身时间戳归日）——统计窗跨 UTC 零点时要连前一日那片一起读 */
@@ -558,12 +563,23 @@ function usageFlowFilesOf(dataRoot: string, sinceMs: number, nowMs: number): str
   return out;
 }
 
-/** 行内 token 总量——用量看板「总 token」同口径（totalAccumulated，缺省 promptAccumulated + completion；缺字段 / 非数值 = 0） */
-function tokensOfFlowLine(line: UsageFlowLine): number {
+/**
+ * 流水行三桶（cr-1733）：命中 / 未命中 / 输出。provider 归一化口径下
+ * cacheMiss = prompt − cacheHit（ac-openai / ac-anthropic 同款推导），与
+ * completion 是累加轨；无缓存字段的行未命中回落 promptAccumulated（全价，
+ * 宁高不低——2026-12-12 实测存量流水 100% 带缓存字段，回落只是防御）。
+ * 缺字段 / 非数值 = 0。
+ */
+function bucketsOfFlowLine(line: UsageFlowLine): TokenBuckets {
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const u = line.usage;
-  if (u === null || u === undefined || typeof u !== 'object') return 0;
-  return num(u.totalAccumulated) || num(u.promptAccumulated) + num(u.completion);
+  if (u === null || u === undefined || typeof u !== 'object') return { cacheHit: 0, cacheMiss: 0, completion: 0 };
+  const hit = num(u.cacheHit);
+  return {
+    cacheHit: hit,
+    cacheMiss: u.cacheMiss === undefined ? Math.max(0, num(u.promptAccumulated) - hit) : num(u.cacheMiss),
+    completion: num(u.completion),
+  };
 }
 /**
  * ctx.group 垫片（cr-712：send_group/list_groups 壳内接通——群是 host 行
@@ -654,16 +670,21 @@ export class GroupShim extends Service {
   }
 
   /**
-   * 群节奏 token 数据面（cr-1731）：读宿主 usage 行的审计流水（<root>/usage/
-   * usage-<UTC 日>.jsonl——与用量看板同一笔账；一行 = 一次 run 的收束计量，带
-   * 会话键）尾部，会话键落在本群成员流（gid~member）的行按窗求 token 总量；
-   * mineTokens 只计 viewer 的 run。流水是尽力面（收束信丢失由宿主 boot 对账
-   * 回填；2026-12-12 实测缺额 2–3%）——缺席 / 截窗 / 坏行 = 少计，闸偏松不失灵。
+   * 群节奏计费刻度的数据面（cr-1731 / cr-1733）：读宿主 usage 行的审计流水
+   *（<root>/usage/usage-<UTC 日>.jsonl——与用量看板同一笔账；一行 = 一次 run 的
+   * 收束计量，带会话键）尾部，会话键落在本群成员流（gid~member）的行按窗累加
+   * 三桶（命中 / 未命中 / 输出）。cost / mineCost = 窗内计费等效量（权重取
+   * viewer 的 settings.group.rhythmWeights，以未命中输入价为 1）；raw = 不加权
+   * 的 token 总量（引导行括号里给模型对照）。流水是尽力面（收束信丢失由宿主
+   * boot 对账回填；2026-12-12 实测缺额 2–3%）——缺席 / 截窗 / 坏行 = 少计，
+   * 闸偏松不失灵。
    */
-  recentSpend(groupId: string, viewer: string, sinceMs: number, nowMs = Date.now()): { tokens: number; mineTokens: number } {
+  recentSpend(groupId: string, viewer: string, sinceMs: number, nowMs = Date.now()): { cost: number; mineCost: number; raw: number } {
+    const weights = groupRhythmWeightsOf((this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined)?.settingsOf?.(viewer, 'group'));
     const keyPrefix = '"conversationId":"' + groupId + '~';
-    let tokens = 0;
-    let mineTokens = 0;
+    let cost = 0;
+    let mineCost = 0;
+    let raw = 0;
     for (const file of usageFlowFilesOf(this.dataRoot, sinceMs, nowMs)) {
       // 先串滤再解析：全实例流水里他群 / 他会话的行不物化
       for (const line of readTailLines(file, USAGE_TAIL_BYTES)) {
@@ -676,13 +697,14 @@ export class GroupShim extends Service {
         }
         const ts = typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : Number.NaN;
         if (!(ts >= sinceMs) || !(ts <= nowMs)) continue;
-        const t = tokensOfFlowLine(r);
-        if (t <= 0) continue;
-        tokens += t;
-        if (r.agent === viewer) mineTokens += t;
+        const b = bucketsOfFlowLine(r);
+        const c = billingEquivalentOf(b, weights);
+        raw += b.cacheHit + b.cacheMiss + b.completion;
+        cost += c;
+        if (r.agent === viewer) mineCost += c;
       }
     }
-    return { tokens, mineTokens };
+    return { cost, mineCost, raw };
   }
 
   /**
@@ -690,7 +712,8 @@ export class GroupShim extends Service {
    * cr-1728：发送时刻群节奏已是 storm 档 → 回执带 cooled——扇出照常（各成员流
    * 要落账），但收方会话机对本帖只落账不唤醒（ac-shell-conversation
    * groupWakeMuted）；回执如实说明，模型不把「发了没人接」读成被无视。档位与
-   * 收方同源判定（刻度 = 窗内群 token，cr-1731）；收方判定在帖到达时刻——其间
+   * 收方同源判定（刻度 = 窗内群计费等效量，cr-1731 / cr-1733）；收方判定在帖到达
+   * 时刻——其间
    * 若有 run 收束入账，两侧可差一档。
    */
   async send(groupId: string, from: string, content: string): Promise<{ triggered: string[]; cooled?: true }> {
@@ -713,7 +736,7 @@ export class GroupShim extends Service {
     const sentAt = Date.now();
     const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined;
     const cooled = groupRhythmTierOf(
-      this.recentSpend(groupId, from, sentAt - GROUP_RHYTHM_WINDOW_MS, sentAt).tokens,
+      this.recentSpend(groupId, from, sentAt - GROUP_RHYTHM_WINDOW_MS, sentAt).cost,
       groupRhythmTokenThresholdOf(agents?.settingsOf?.(from, 'group')),
     ) === 'storm';
 

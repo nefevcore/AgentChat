@@ -33,10 +33,15 @@ function seedUsage(lines: Array<Record<string, unknown>>, day = new Date()): voi
     lines.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
 }
 
-const flow = (conversationId: string, agent: string, tokens: number, ts: number) => ({
-  timestamp: new Date(ts).toISOString(), agent, model: 'mock', finish: 'completed', conversationId,
-  usage: { prompt: 1, completion: 1, promptAccumulated: tokens - 1, totalAccumulated: tokens, cacheHit: 0, cacheMiss: 0, steps: 1 },
-});
+/** 流水行（cr-1733）：全未命中输入——计费等效 = tokens；cacheHit / completion 可选出桶 */
+const flow = (conversationId: string, agent: string, tokens: number, ts: number, buckets: { cacheHit?: number; completion?: number } = {}) => {
+  const cacheHit = buckets.cacheHit ?? 0;
+  const completion = buckets.completion ?? 0;
+  return {
+    timestamp: new Date(ts).toISOString(), agent, model: 'mock', finish: 'completed', conversationId,
+    usage: { prompt: 1, completion, promptAccumulated: tokens, totalAccumulated: tokens + completion, cacheHit, cacheMiss: tokens - cacheHit, steps: 1 },
+  };
+};
 
 /** 假 conversation 服务（捕获 sendEnvelope——群扇出投递面） */
 class FakeConversation extends Service {
@@ -152,7 +157,7 @@ describe('cr-712 垫片面（has / history / group）', () => {
     }
   });
 
-  it('GroupShim.recentSpend（cr-1731 群节奏 token 数据面）：usage 流水里会话键落在本群成员流的行按窗求和；他群 / 他会话 / 窗外不计；mineTokens 只计 viewer', async () => {
+  it('GroupShim.recentSpend（cr-1731 / cr-1733 计费刻度数据面）：usage 流水里会话键落在本群成员流的行按窗累加；他群 / 他会话 / 窗外不计；mineCost 只计 viewer；raw = 不加权总量', async () => {
     seedGroup('g1', ['alpha', 'beta']);
     const now = Date.now();
     const usageDir = path.join(ROOT, 'usage');
@@ -169,11 +174,12 @@ describe('cr-712 垫片面（has / history / group）', () => {
     ].map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n', 'utf-8');
     const ctx = new Context();
     const group = new GroupShim(ctx, ROOT);
-    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ tokens: 12_500_000, mineTokens: 7_500_000 });
-    expect(group.recentSpend('g1', 'beta', now - 3_600_000, now)).toEqual({ tokens: 12_500_000, mineTokens: 5_000_000 });
+    // 全未命中输入行：计费等效 = token 总量
+    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ cost: 12_500_000, mineCost: 7_500_000, raw: 12_500_000 });
+    expect(group.recentSpend('g1', 'beta', now - 3_600_000, now)).toEqual({ cost: 12_500_000, mineCost: 5_000_000, raw: 12_500_000 });
     // 流水缺席（usage 目录不存在）= 零计数
     fs.rmSync(usageDir, { recursive: true, force: true });
-    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ tokens: 0, mineTokens: 0 });
+    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ cost: 0, mineCost: 0, raw: 0 });
   });
 
   it('GroupShim.recentSpend 跨 UTC 零点（cr-1731）：统计窗跨日切片时两片都读', async () => {
@@ -185,21 +191,42 @@ describe('cr-712 垫片面（has / history / group）', () => {
     seedUsage([flow('g1~beta', 'beta', 3_000_000, midnight + 5 * 60_000)], new Date(midnight + 60_000));
     const ctx = new Context();
     const group = new GroupShim(ctx, ROOT);
-    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ tokens: 5_000_000, mineTokens: 0 });
+    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ cost: 5_000_000, mineCost: 0, raw: 5_000_000 });
     // 只在当日片内：前一日那片不计
-    expect(group.recentSpend('g1', 'alpha', midnight, now)).toEqual({ tokens: 3_000_000, mineTokens: 0 });
+    expect(group.recentSpend('g1', 'alpha', midnight, now)).toEqual({ cost: 3_000_000, mineCost: 0, raw: 3_000_000 });
   });
 
-  it('GroupShim.recentSpend totalAccumulated 缺席的旧行（cr-1731）：回落 promptAccumulated + completion（用量看板同口径）', async () => {
+  it('GroupShim.recentSpend 计费加权（cr-1733）：命中 × 0.02 + 未命中 × 1 + 输出 × 4——全命中的大上下文便宜、长输出贵；无缓存字段的旧行未命中回落 promptAccumulated（全价）', async () => {
     seedGroup('g1', ['alpha', 'beta']);
     const now = Date.now();
-    seedUsage([{
-      timestamp: new Date(now - 60_000).toISOString(), agent: 'beta', model: 'mock', finish: 'completed', conversationId: 'g1~beta',
-      usage: { prompt: 10, completion: 30, promptAccumulated: 1_000, steps: 2 },
-    }]);
+    seedUsage([
+      flow('g1~beta', 'beta', 1_000_000, now - 50 * 60_000, { cacheHit: 1_000_000 }), // 全命中：1M 输入只值 2 万
+      flow('g1~beta', 'beta', 1_000_000, now - 40 * 60_000), // 全未命中：原价
+      flow('g1~beta', 'beta', 1_000_000, now - 30 * 60_000, { cacheHit: 990_000, completion: 100_000 }), // 命中 99 万 + 未命中 1 万 + 输出 10 万
+      { // 旧行：无缓存字段——未命中回落 promptAccumulated（1,000），输出 30
+        timestamp: new Date(now - 60_000).toISOString(), agent: 'beta', model: 'mock', finish: 'completed', conversationId: 'g1~beta',
+        usage: { prompt: 10, completion: 30, promptAccumulated: 1_000, steps: 2 },
+      },
+    ]);
     const ctx = new Context();
     const group = new GroupShim(ctx, ROOT);
-    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ tokens: 1_030, mineTokens: 0 });
+    // 20,000 + 1,000,000 + (1 万 + 99 万 × 0.02 + 10 万 × 4 = 429,800) + 1,120 = 1,450,920
+    expect(group.recentSpend('g1', 'alpha', now - 3_600_000, now)).toEqual({ cost: 1_450_920, mineCost: 0, raw: 1_000_000 + 1_000_000 + 1_100_000 + 1_030 });
+    expect(group.recentSpend('g1', 'beta', now - 3_600_000, now).mineCost).toBe(1_450_920);
+  });
+
+  it('GroupShim.recentSpend 权重可调（cr-1733）：settings.group.rhythmWeights 覆盖缺省（命中 0.02 / 输出 4）', async () => {
+    seedGroup('g1', ['alpha', 'beta']);
+    const now = Date.now();
+    seedUsage([flow('g1~beta', 'beta', 1_000_000, now - 60_000, { cacheHit: 1_000_000 })]); // 缺省权重：2 万
+    const ctx = new Context();
+    class AgentsStub extends Service {
+      constructor(c: Context) { super(c, 'agents'); }
+      settingsOf(_id: string, name?: string) { return name === 'group' ? { rhythmWeights: { cacheHit: 0.5 } } : undefined; }
+    }
+    await ctx.plugin(AgentsStub); // 等服务就绪——settingsOf 才读得到
+    const group = new GroupShim(ctx, ROOT);
+    expect(group.recentSpend('g1', 'beta', now - 3_600_000, now)).toEqual({ cost: 500_000, mineCost: 500_000, raw: 1_000_000 }); // 命中权重 0.5：输出权重仍取缺省
   });
 
   it('GroupShim.send（方案 A）：自留言落自己成员流 + 逐成员广播信封（broadcast 标记，不回投）+ 补投 user 端点（cr-1547）', async () => {
@@ -227,18 +254,18 @@ describe('cr-712 垫片面（has / history / group）', () => {
     }
   });
 
-  it('GroupShim.send（cr-1728 / cr-1731）：发送时刻窗内群 token 超 storm 档 → 回执带 cooled，扇出照常（各成员流仍要落账）；线内无 cooled', async () => {
+  it('GroupShim.send（cr-1728 / cr-1731 / cr-1733）：发送时刻窗内群计费等效量超 storm 档 → 回执带 cooled，扇出照常（各成员流仍要落账）；线内无 cooled', async () => {
     seedAgent('alpha');
     seedGroup('g1', ['alpha', 'beta', 'gamma']);
     const now = Date.now();
-    // 线上 1200 万（未超线）→ 无 cooled
-    seedUsage([flow('g1~beta', 'beta', 6_000_000, now - 20 * 60_000), flow('g1~gamma', 'gamma', 6_000_000, now - 10 * 60_000)]);
+    // 线上 100 万（未超线）→ 无 cooled
+    seedUsage([flow('g1~beta', 'beta', 500_000, now - 20 * 60_000), flow('g1~gamma', 'gamma', 500_000, now - 10 * 60_000)]);
     const { fibers, group, conversation } = await bootShell('alpha');
     try {
       const inline = await group.send('g1', 'alpha', '线内发言');
       expect(inline).not.toHaveProperty('cooled');
       expect(inline.triggered).toEqual(['beta', 'gamma']);
-      // 入账到 1200 万零 1 → storm 档：回执带 cooled，扇出信封照常（两成员 + user 端点）
+      // 入账到 100 万零 1 → storm 档：回执带 cooled，扇出信封照常（两成员 + user 端点）
       seedUsage([flow('g1~beta', 'beta', 1, now - 60_000)]);
       expect(await group.send('g1', 'alpha', '超线发言')).toEqual({ triggered: ['beta', 'gamma'], cooled: true });
       expect(conversation.sent.slice(-3).map((e) => e.to)).toEqual(['beta', 'gamma', 'user']);
@@ -251,13 +278,14 @@ describe('cr-712 垫片面（has / history / group）', () => {
     seedAgent('alpha');
     seedGroup('g1', ['alpha', 'beta', 'gamma']);
     const now = Date.now();
-    seedUsage([flow('g1~beta', 'beta', 3_000_000, now - 60_000)]); // 缺省线 1200 万：远在线内
+    seedUsage([flow('g1~beta', 'beta', 500_000, now - 60_000)]); // 缺省线 100 万：线内（自定义线 20 万才超）
     const { fibers, group } = await bootShell('alpha');
     try {
       expect(await group.send('g1', 'alpha', '缺省线内')).not.toHaveProperty('cooled');
       // settings.group ↔ agents/<id>/group.json（cr-906 插件配置拆分：设置单元独立文件）
-      fs.writeFileSync(path.join(ROOT, 'agents', 'alpha', 'group.json'), JSON.stringify({ rhythmTokenThreshold: 2_000_000 }), 'utf-8');
-      expect(await group.send('g1', 'alpha', '自定义线超')).toEqual({ triggered: ['beta', 'gamma'], cooled: true });
+      fs.writeFileSync(path.join(ROOT, 'agents', 'alpha', 'group.json'), JSON.stringify({ rhythmTokenThreshold: 200_000 }), 'utf-8');
+      expect(await group.send(
+'g1', 'alpha', '自定义线超')).toEqual({ triggered: ['beta', 'gamma'], cooled: true });
     } finally {
       await dispose(fibers);
     }

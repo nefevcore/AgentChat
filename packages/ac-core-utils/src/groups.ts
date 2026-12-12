@@ -114,25 +114,34 @@ export function groupPostMentions(content: string, names: string[]): boolean {
 }
 
 // ============================================================
-// 群节奏档位（cr-1728；cr-1731 刻度改 token）——刻度 = 窗内群 token 消耗总量。
+// 群节奏档位（cr-1728；cr-1731 刻度改 token；cr-1733 刻度改计费口径）——刻度 =
+// 窗内群 token 的**计费等效量**（以缓存未命中输入价为 1）。
 // 帖数只数「说了几句」，数不出上下文大小：风暴期单 run 上下文越滚越大，同样
-// 的帖数花的钱差数倍。档位词汇现由壳侧会话行（失控档唤醒熔断 + 引导行分档）
-// 与群垫片（send_group 回执的冷却说明）两处消费：垫片 import 会话行包会多出
-// 一条行间依赖，故与群配置读面同册下沉纯库。
+// 的帖数花的钱差数倍。token 总量又数不出钱：群内缓存命中 97–99%，命中价是
+// 未命中价的 1/50、输出价是 4 倍——2026-11-24 至 2026-12-12 群累计 16 亿 token
+// 里计费等效只有 1.9 亿（12%）。档位词汇现由壳侧会话行（失控档唤醒熔断 + 引导
+// 行分档）与群垫片（send_group 回执的冷却说明）两处消费：垫片 import 会话行包
+// 会多出一条行间依赖，故与群配置读面同册下沉纯库。
 // ============================================================
 
 /** 群节奏窗（近窗群 token 消耗的统计窗）——行文「近 1 小时」由此派生 */
 export const GROUP_RHYTHM_WINDOW_MS = 60 * 60 * 1000;
 
 /**
- * 群节奏失控线缺省（窗内群 token 总量；settings.group.rhythmTokenThreshold
- * 覆盖）。口径 = 用量看板「总 token」（usage.totalAccumulated，缺省
- * promptAccumulated + completion）。实测（四人群 2026-11-24 至 2026-12-12 的
- * 39 个活动段）：非风暴段窗内峰值 ≤ 10.4M，风暴段 ≥ 12.6M——12M 恰分开两类
- *（帖数线 60 帖标出的 9 场风暴全部跨线，2026-12-12 12:33 那段 45 帖的
- * 正常热聊不跨）。
+ * 计费权重缺省（以缓存未命中输入价为 1）：命中输入 / 输出。依据 deepseek-flash
+ * 官方价（闲时 ¥0.02 / ¥1 / ¥4 每百万；高峰同比例 ×2——权重只看比例，不随
+ * 时段变）：命中 0.02、输出 4。其他模型比例不同（settings.group.rhythmWeights
+ * 覆盖）——刻度量的是「花掉多少个未命中输入价」，不是金额。
  */
-export const GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT = 12_000_000;
+export const GROUP_RHYTHM_WEIGHTS_DEFAULT = { cacheHit: 0.02, completion: 4 } as const;
+
+/**
+ * 群节奏失控线缺省（窗内群计费等效 token；settings.group.rhythmTokenThreshold
+ * 覆盖）。实测（四成员群 2026-11-24 至 2026-12-12 的 11 个活动段，按真实读面
+ * GroupShim.recentSpend 逐 run 收束时刻回放）：非风暴段窗内峰值 ≤ 0.914M，
+ * 风暴段 ≥ 1.424M——1M 恰分开两类。
+ */
+export const GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT = 1_000_000;
 
 /** 群节奏档位：storm = 超失控线（唤醒熔断）；其下三档只报刻度 */
 export type GroupRhythmTier = 'calm' | 'lively' | 'heated' | 'storm';
@@ -143,14 +152,39 @@ export function groupRhythmTokenThresholdOf(groupSettings: unknown): number {
   return typeof value === 'number' && value > 0 ? value : GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT;
 }
 
+/** 计费权重取值（settings.group 节；逐键非负有限数覆盖，其余回落缺省） */
+export function groupRhythmWeightsOf(groupSettings: unknown): { cacheHit: number; completion: number } {
+  const w = (groupSettings as { rhythmWeights?: unknown } | undefined)?.rhythmWeights;
+  const pick = (key: 'cacheHit' | 'completion'): number => {
+    const v = (w as Record<string, unknown> | null | undefined)?.[key];
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : GROUP_RHYTHM_WEIGHTS_DEFAULT[key];
+  };
+  return { cacheHit: pick('cacheHit'), completion: pick('completion') };
+}
+
+/** token 三桶（一次 run 的 usage 累加轨；缺省 0） */
+export interface TokenBuckets {
+  /** 缓存命中的输入 token */
+  cacheHit: number;
+  /** 缓存未命中的输入 token */
+  cacheMiss: number;
+  /** 输出 token */
+  completion: number;
+}
+
+/** 计费等效量 = 未命中输入 + 命中输入 × 命中权重 + 输出 × 输出权重 */
+export function billingEquivalentOf(b: TokenBuckets, weights: { cacheHit: number; completion: number } = GROUP_RHYTHM_WEIGHTS_DEFAULT): number {
+  return b.cacheMiss + b.cacheHit * weights.cacheHit + b.completion * weights.completion;
+}
+
 /**
- * 档位判定：超线 = storm；线内按线的 1/3、2/3 等分三档。整数乘法比较——
- * 非整数线（如 5M 的 1/3）的分界不因取整漂移。
+ * 档位判定：超线 = storm；线内按线的 1/3、2/3 等分三档。比较式两侧同乘 3——
+ * 计费等效量是小数（命中 × 0.02），不用整数乘法。
  */
-export function groupRhythmTierOf(tokens: number, threshold: number): GroupRhythmTier {
-  if (tokens > threshold) return 'storm';
-  if (tokens * 3 > threshold * 2) return 'heated';
-  if (tokens * 3 > threshold) return 'lively';
+export function groupRhythmTierOf(cost: number, threshold: number): GroupRhythmTier {
+  if (cost > threshold) return 'storm';
+  if (cost * 3 > threshold * 2) return 'heated';
+  if (cost * 3 > threshold) return 'lively';
   return 'calm';
 }
 

@@ -169,7 +169,8 @@ describe('send_group 冷却回执（cr-1728 / cr-1731 token 刻度）', () => {
     expect(r.output.triggered).toEqual([]); // 如实：没有参与者会被本帖唤起
     expect(r.output.cooled).toBe(true);
     expect(r.output.message).toContain('群聊冷却中');
-    expect(r.output.message).toContain('token 消耗超失控线');
+    expect(r.output.message).toContain('计费 token 消耗超失控线');
+    expect(r.output.message).toContain('下次被唤醒时读到'); // 轨迹不丢——回执如实
     expect(r.output.message).not.toContain('触发'); // 不再写「触发 N 个参与者」
     expect(groupSends).toHaveLength(1); // 扇出照常——各成员流仍要落账
   });

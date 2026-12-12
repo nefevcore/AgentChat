@@ -41,10 +41,11 @@
 //     groupSpeakerLabelOf —— 成员流回放说话人标注词法（ledger fold 消费；
 //     cr-1563 接显示名——词形对齐 send_group 回执「显示名 (id)」）
 //   · GROUP_RHYTHM_WINDOW_MS / GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT /
-//     groupRhythmTokenThresholdOf / groupRhythmTierOf —— 群节奏档位词法（刻度 =
-//     窗内群 token 消耗，cr-1728 / cr-1731：壳侧会话行〔失控档唤醒熔断 + 引导
-//     行分档〕与群垫片〔send_group 回执冷却说明〕同判一个档位——两处各写一份
-//     必走散）
+//     GROUP_RHYTHM_WEIGHTS_DEFAULT / groupRhythmTokenThresholdOf /
+//     groupRhythmWeightsOf / TokenBuckets / billingEquivalentOf / groupRhythmTierOf
+//     —— 群节奏档位词法（刻度 = 窗内群 token 的计费等效量，cr-1728 / cr-1731 /
+//     cr-1733：壳侧会话行〔失控档唤醒熔断 + 引导行分档〕与群垫片〔send_group
+//     回执冷却说明〕同判一个档位——两处各写一份必走散）
 //   · readTailLines —— 追加日志尾读原语（cr-1731 自 ac-ledger reader 下沉：
 //     账本按窗数帖与 usage 流水按窗累加 token 两处共用——各写一份必走散）
 //   · WorkspaceRegistration / listWorkspaces / registerWorkspace / …
