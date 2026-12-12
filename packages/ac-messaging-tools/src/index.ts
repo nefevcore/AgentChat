@@ -613,7 +613,7 @@ export function apply(ctx: Context) {
               group_name: gCool?.name ?? gid,
               triggered: [],
               cooled: true,
-              message: `已投递到群「${gCool?.name ?? gid}」：群聊冷却中（近 1 小时群帖数超失控线），本条只入群账本、不唤醒其他成员；帖数回落到线内后恢复。`,
+              message: `已投递到群「${gCool?.name ?? gid}」：群聊冷却中（近 1 小时群内 token 消耗超失控线），本条只入群账本、不唤醒其他成员；token 消耗回落到线内后恢复。`,
             },
           };
         }

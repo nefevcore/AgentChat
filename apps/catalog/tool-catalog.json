@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T08:51:23.016Z",
+  "generatedAt": "2026-12-12T14:47:33.023Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -3398,7 +3398,7 @@
           "owner": "shell-conversation-row",
           "prepend": false,
           "global": false,
-          "description": "群成员 run 注入节奏引导（近窗帖数 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713）"
+          "description": "群成员 run 注入节奏引导（近窗 token 消耗 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713/cr-1731）"
         },
         {
           "owner": "MemoryService",

@@ -161,7 +161,7 @@ describe('send_group silent 显式沉默标记（cr-1559）', () => {
     expect(groupSends[0]!.message).toBe('大家好');
   });
 });
-describe('send_group 冷却回执（cr-1728）', () => {
+describe('send_group 冷却回执（cr-1728 / cr-1731 token 刻度）', () => {
   it('群垫片回执带 cooled（storm 档）→ 如实：不触发成员、说明只入群账本；扇出调用照常（各成员流仍要落账）', async () => {
     const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' }, sendResult: { triggered: ['beta', 'gamma'], cooled: true } });
     const r = await registered.get('send_group')!.execute({ message: '继续讨论' }, call('alpha', GID + '~alpha')) as { ok: boolean; output: { triggered: string[]; cooled?: boolean; message: string } };
@@ -169,6 +169,7 @@ describe('send_group 冷却回执（cr-1728）', () => {
     expect(r.output.triggered).toEqual([]); // 如实：没有参与者会被本帖唤起
     expect(r.output.cooled).toBe(true);
     expect(r.output.message).toContain('群聊冷却中');
+    expect(r.output.message).toContain('token 消耗超失控线');
     expect(r.output.message).not.toContain('触发'); // 不再写「触发 N 个参与者」
     expect(groupSends).toHaveLength(1); // 扇出照常——各成员流仍要落账
   });

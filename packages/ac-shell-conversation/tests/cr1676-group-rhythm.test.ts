@@ -10,6 +10,8 @@
 // cr-1728：档位化 + 失控档熔断的装配链断言——熔断在 receiveEnvelope 决策点
 //（成员帖超线 → 只落账）：同一棵真树里验「不起 run」「用户帖豁免」「线内照常」
 //「线可调」。
+// cr-1731：刻度改 token——群服务桩按「usage 流水 → recentSpend」同口径实现，
+// 帖数不再影响档位（专设「帖多 token 少不熔断」用例）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -22,16 +24,18 @@ import { makeLedgerRow, readLedger } from 'ac-ledger';
 import { makeConversationRow, type ConversationService } from 'ac-shell-conversation';
 import { makeEnvelope, makeEventEnvelope } from 'ac-envelope-core';
 import { writeAgentConfig } from 'ac-agents-core';
-import { rhythmGuideLine, GROUP_RHYTHM_SOURCE } from '../src/group-rhythm.ts';
+import { rhythmGuideLine, formatTokensZh, GROUP_RHYTHM_SOURCE } from '../src/group-rhythm.ts';
 
 const ROOT = path.join('sandbox', 'test-cr1676-' + process.pid);
-beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
+beforeEach(() => { fs.mkdirSync(ROOT, { recursive: true }); usageFlow = []; });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 const SHELL_ROWS = ['fs-tools', 'shell-tools'].map((id) => ({ id, tree: 'shell' as const, zone: 'capability' as const }));
 const GID = 'g-room';
-/** settings.group 注入位（cr-1728：rhythmThreshold 覆盖用例） */
+/** settings.group 注入位（cr-1728 / cr-1731：rhythmTokenThreshold 覆盖用例） */
 let rhythmSettings: Record<string, unknown> | undefined;
+/** usage 流水注入位（cr-1731——GroupStub.recentSpend 的数据源） */
+let usageFlow: Array<{ conversationId: string; agent: string; tokens: number; ts: number }>;
 
 function seedAgent(agentId: string, name?: string): void {
   writeAgentConfig(ROOT, { id: agentId, model: 'mock-1', ...(name !== undefined ? { name } : {}) } as never, { shellRows: SHELL_ROWS });
@@ -43,7 +47,7 @@ function seedGroup(gid: string, members: string[], description?: string): void {
     JSON.stringify({ id: gid, name: '愉快玩耍', members, createdAt: 1, ...(description !== undefined ? { description } : {}) }), 'utf-8');
 }
 
-/** 群账本（user 域——recentPosts 的读面）直写帖 */
+/** 群账本（user 域——recentPosts 唤醒面的读面）直写帖 */
 function seedPosts(gid: string, posts: Array<{ content: string; from: string; ts: number }>): void {
   const dir = path.join(ROOT, 'agents', 'user', 'sessions', gid);
   fs.mkdirSync(dir, { recursive: true });
@@ -51,6 +55,18 @@ function seedPosts(gid: string, posts: Array<{ content: string; from: string; ts
     { type: 'session-header', version: 1, createdAt: 't', participants: ['user'], kind: 'user' },
     ...posts.map((p, i) => ({ role: 'agent', content: p.content, agent_id: p.from, message_id: 'p' + i, timestamp: p.ts })),
   ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+}
+
+/** usage 流水种子（cr-1731）：三成员轮流出账 tokens 总量，全落在 1 小时窗内 */
+function seedSpend(tokens: number): void {
+  const now = Date.now();
+  const runs = 12;
+  usageFlow = Array.from({ length: runs }, (_, i) => ({
+    conversationId: GID + '~' + ['nana', 'neko', 'tester'][i % 3]!,
+    agent: ['nana', 'neko', 'tester'][i % 3]!,
+    tokens: Math.floor(tokens / runs) + (i === 0 ? tokens % runs : 0),
+    ts: now - 3_000_000 + i * 1_000,
+  }));
 }
 
 type ChatMessage = { role: string; content: string };
@@ -77,7 +93,7 @@ async function bootShell(agentId: string) {
   }));
   fibers.push(ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId })));
   // agents / group 服务面：最小桩（ac-shell-rows 依赖本包——测试不能反向引）。
-  // 形状对齐壳垫片消费口：agents.get / settingsOf；group.get / recentPosts。
+  // 形状对齐壳垫片消费口：agents.get / settingsOf；group.get / recentSpend / recentPosts。
   class AgentsStub extends Service {
     constructor(c: Context) { super(c, 'agents'); }
     get(id: string) { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', id, 'agent.json'), 'utf-8')); } catch { return undefined; } }
@@ -86,6 +102,10 @@ async function bootShell(agentId: string) {
   class GroupStub extends Service {
     constructor(c: Context) { super(c, 'group'); }
     get(id: string) { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'groups', id, 'group.json'), 'utf-8')); } catch { return undefined; } }
+    recentSpend(gid: string, viewer: string, sinceMs: number) {
+      const mine = usageFlow.filter((r) => r.conversationId.startsWith(gid + '~') && r.ts >= sinceMs);
+      return { tokens: mine.reduce((s, r) => s + r.tokens, 0), mineTokens: mine.filter((r) => r.agent === viewer).reduce((s, r) => s + r.tokens, 0) };
+    }
     recentPosts(gid: string, viewer: string, sinceMs: number) {
       // 与 GroupShim.recentPosts 同算法（读 user 域群账本）——这里文件小，全读
       const file = path.join(ROOT, 'agents', 'user', 'sessions', gid, 'messages.jsonl');
@@ -99,8 +119,6 @@ async function bootShell(agentId: string) {
       const d = (this.ctx.get('agents', false) as { get(id: string): { name?: string } | undefined } | undefined)?.get(viewer)?.name;
       if (d !== undefined && d !== '') names.push(d);
       return {
-        total: posts.filter((r) => r.timestamp >= sinceMs).length,
-        mine: posts.filter((r) => r.timestamp >= sinceMs && r.agent_id === viewer).length,
         wake: { count: wake.length, mentioned: wake.filter((r) => names.some((n) => n !== '' && r.content.includes('@' + n))).length },
         userWake: posts.some((r) => r.timestamp > lastOwnAt && r.agent_id === 'user'),
       };
@@ -118,6 +136,8 @@ async function dispose(fibers: Fiber[]): Promise<void> {
     if (fiber.uid !== null) await fiber.dispose();
   }
 }
+
+const guideOf = (msgs: ChatMessage[]): string[] => msgs.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]')).map((m) => m.content);
 
 describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConversationRow 真实生效', () => {
   it('system prompt（900 区）含群块：成员流键查册 → [当前群聊]/[群聊成员]/[群聊简介]/[群聊称呼]；不含节奏数字', async () => {
@@ -154,7 +174,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
     }
   }, 20_000);
 
-  it('群广播入站 → 模型消息末位含 [引导 群聊节奏]（含唤醒提及面）+ 账本落 inject 行（injectSource）', async () => {
+  it('群广播入站 → 模型消息末位含 [引导 群聊节奏]（token 刻度 + 唤醒提及面）+ 账本落 inject 行（injectSource）', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko']);
     const now = Date.now();
@@ -163,6 +183,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       { content: '大家觉得呢', from: 'neko', ts: now - 40_000 },
       { content: '我来补充一点', from: 'nana', ts: now - 30_000 },
     ]);
+    seedSpend(6_000_000);
     const { ctx, fibers, chatMessages } = await bootShell('news');
     try {
       const conv = ctx.get('conversation', false) as unknown as ConversationService;
@@ -173,14 +194,15 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const msgs = chatMessages[0]!;
       expect(String(msgs[0]?.content)).toContain('[当前群聊] 愉快玩耍'); // system 首位
       // 引导行在触发消息之后（消息数组尾部），不在 system
-      const guide = msgs.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
+      const guide = guideOf(msgs);
       expect(guide).toHaveLength(1);
-      expect(guide[0]!.content).toContain('近 1 小时群内 3 条，你发了 0 条');
-      expect(guide[0]!.content).toContain('本次唤醒 3 条成员帖，其中 1 条 @你');
-      expect(guide[0]!.content).not.toContain('未提及你');
-      expect(guide[0]!.content).toMatch(/@你。(<\/system-reminder>)?$/); // cr-1713：@ 计数之后不接「未提及你」（外层 system-reminder 包装除外）
-      expect(guide[0]!.content).not.toContain('本轮由用户发言唤醒');
-      expect(msgs.indexOf(guide[0]!)).toBeGreaterThan(msgs.findIndex((m) => m.content === '我来补充一点'));
+      // 出账的是 nana / neko / tester，viewer（news）本窗没跑 →「其中你 0」
+      expect(guide[0]).toContain('[引导 群聊节奏] 近 1 小时群内消耗 600 万 token（其中你 0），档位：活跃。');
+      expect(guide[0]).toContain('本次唤醒 3 条成员帖，其中 1 条 @你');
+      expect(guide[0]).not.toContain('未提及你');
+      expect(guide[0]).toMatch(/@你。(<\/system-reminder>)?$/); // cr-1713：@ 计数之后不接「未提及你」（外层 system-reminder 包装除外）
+      expect(guide[0]).not.toContain('本轮由用户发言唤醒');
+      expect(msgs.findIndex((m) => m.content === guide[0])).toBeGreaterThan(msgs.findIndex((m) => m.content === '我来补充一点'));
       // 落账：inject 行进账本（消费点统一落账——收束后物化为 messages.jsonl 的 inject 行；
       // 下轮回放可见，字节 = run 内所见）
       const dir = path.join(ROOT, 'agents', 'news', 'sessions', GID + '~news');
@@ -192,7 +214,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
     }
   }, 20_000);
 
-  it('群广播入站、无显式 @（cr-1713）→ 引导行只有近窗计数：不写唤醒面，不出现「未提及你」/「@你」', async () => {
+  it('群广播入站、无显式 @（cr-1713）→ 引导行只有近窗刻度：不写唤醒面，不出现「未提及你」/「@你」', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko']);
     const now = Date.now();
@@ -207,12 +229,12 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const env = makeEnvelope({ uuid: GID + '~news', requestId: 'g-in-2', sender: 'nana', to: 'news',
         payload: { text: '我来补充一点', broadcast: true, delivery: 'queue' } });
       expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
-      const guide = chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
+      const guide = guideOf(chatMessages[0]!);
       expect(guide).toHaveLength(1);
-      expect(guide[0]!.content).toContain('[引导 群聊节奏] 近 1 小时群内 3 条，你发了 0 条，档位：平静。');
-      expect(guide[0]!.content).not.toContain('本次唤醒');
-      expect(guide[0]!.content).not.toContain('未提及你');
-      expect(guide[0]!.content).not.toContain('@你');
+      expect(guide[0]).toContain('[引导 群聊节奏] 近 1 小时群内消耗 0 token（其中你 0），档位：平静。');
+      expect(guide[0]).not.toContain('本次唤醒');
+      expect(guide[0]).not.toContain('未提及你');
+      expect(guide[0]).not.toContain('@你');
     } finally {
       await dispose(fibers);
     }
@@ -232,19 +254,19 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const env = makeEnvelope({ uuid: GID + '~news', requestId: 'g-user-1', sender: 'user', to: 'news',
         payload: { text: '感谢大家今晚的验证', broadcast: true, delivery: 'queue' } });
       expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
-      const guide = chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
+      const guide = guideOf(chatMessages[0]!);
       expect(guide).toHaveLength(1);
       // 另有 1 条成员帖且没 @：仍只到「本轮由用户发言唤醒」——不接「未回应」（cr-1714）
-      expect(guide[0]!.content).toMatch(/本轮由用户发言唤醒。(<\/system-reminder>)?$/);
-      expect(guide[0]!.content).not.toContain('未回应');
-      expect(guide[0]!.content).not.toContain('未提及你');
+      expect(guide[0]).toMatch(/本轮由用户发言唤醒。(<\/system-reminder>)?$/);
+      expect(guide[0]).not.toContain('未回应');
+      expect(guide[0]).not.toContain('未提及你');
     } finally {
       await dispose(fibers);
     }
   }, 20_000);
 
-  /** cr-1728：窗内 n 帖的风暴种子（三成员轮发，全落在 1 小时窗内）；extra 追加其后的帖 */
-  function seedStorm(n: number, extra: Array<{ content: string; from: string; ts: number }> = []): void {
+  /** cr-1728：窗内 n 帖的种子（三成员轮发，全落在 1 小时窗内）；extra 追加其后的帖 */
+  function seedPostsStorm(n: number, extra: Array<{ content: string; from: string; ts: number }> = []): void {
     const now = Date.now();
     seedPosts(GID, [
       ...Array.from({ length: n }, (_, i) => ({
@@ -254,10 +276,10 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
     ]);
   }
 
-  it('失控档熔断（cr-1728）：窗内群帖超线 → 成员帖只落账不唤醒——不起 run、不耗模型，行已在成员流账本、inbox 无在途标记', async () => {
+  it('失控档熔断（cr-1728 / cr-1731）：窗内群 token 超线 → 成员帖只落账不唤醒——不起 run、不耗模型，行已在成员流账本、inbox 无在途标记', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko', 'tester']);
-    seedStorm(61);
+    seedSpend(12_000_001);
     const { ctx, fibers, chatMessages } = await bootShell('news');
     try {
       const conv = ctx.get('conversation', false) as unknown as ConversationService;
@@ -274,10 +296,29 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       await dispose(fibers);
     }
   }, 20_000);
+
+  it('帖多 token 少不熔断（cr-1731）：刻度不看帖数——窗内 300 帖但 token 在线内，成员帖照常起 run、引导行如实报帖数外的 token 刻度', async () => {
+    seedAgent('news', '莉莉新闻');
+    seedGroup(GID, ['news', 'nana', 'neko', 'tester']);
+    seedPostsStorm(300);
+    seedSpend(1_200_000);
+    const { ctx, fibers, chatMessages } = await bootShell('news');
+    try {
+      const conv = ctx.get('conversation', false) as unknown as ConversationService;
+      expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-many-posts', sender: 'nana', to: 'news',
+        payload: { text: '短帖续聊', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
+      const guide = guideOf(chatMessages[0]!);
+      expect(guide[0]).toContain('近 1 小时群内消耗 120 万 token（其中你 0），档位：平静。');
+      expect(guide[0]).not.toContain('冷却');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
   it('熔断前已排队的在途标记（cr-1728）：壳换代后恢复面重投到熔断 → 只落账并清标记（不滞留 inbox、不起 run）', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko', 'tester']);
-    seedStorm(61);
+    seedSpend(12_000_001);
     const { ctx, fibers, chatMessages } = await bootShell('news');
     try {
       const ledger = ctx.get('ledger', false) as unknown as { inboxStore(uuid: string, env: unknown): void; inboxSnapshot(): { size: number } };
@@ -296,49 +337,48 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
     }
   }, 20_000);
 
-
   it('失控档不熔断用户发言（cr-1728）：同一风暴窗内用户帖照常起 run；引导行 = 已失控档 + 冷却事实 + 本轮由用户发言唤醒', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko', 'tester']);
-    seedStorm(70, [{ content: '先别刷屏', from: 'user', ts: 0 }]);
+    seedPostsStorm(70, [{ content: '先别刷屏', from: 'user', ts: 0 }]);
+    seedSpend(361_000_000);
     const { ctx, fibers, chatMessages } = await bootShell('news');
     try {
       const conv = ctx.get('conversation', false) as unknown as ConversationService;
       expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-storm-user', sender: 'user', to: 'news',
         payload: { text: '先别刷屏', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
-      expect(chatMessages).toHaveLength(1);
-      const guide = chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
+      const guide = guideOf(chatMessages[0]!);
       expect(guide).toHaveLength(1);
-      expect(guide[0]!.content).toContain('近 1 小时群内 71 条，你发了 0 条，档位：已失控。');
-      expect(guide[0]!.content).toContain('群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群帖数回落到 60 条以内后恢复');
-      expect(guide[0]!.content).toMatch(/本轮由用户发言唤醒。(<\/system-reminder>)?$/);
+      expect(guide[0]).toContain('近 1 小时群内消耗 3.61 亿 token（其中你 0），档位：已失控。');
+      expect(guide[0]).toContain('群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内 token 消耗回落到 1200 万以内后恢复');
+      expect(guide[0]).toMatch(/本轮由用户发言唤醒。(<\/system-reminder>)?$/);
     } finally {
       await dispose(fibers);
     }
   }, 20_000);
 
-  it('线内不熔断（cr-1728）：窗内恰在线上（未超）成员帖照常起 run、引导行标「热烈」无冷却句；settings.group.rhythmThreshold 可调线', async () => {
+  it('线内不熔断（cr-1728 / cr-1731）：窗内恰在线上（未超）成员帖照常起 run、引导行标「热烈」无冷却句；settings.group.rhythmTokenThreshold 可调线', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko', 'tester']);
-    seedStorm(60);
+    seedSpend(12_000_000);
     const first = await bootShell('news');
     try {
       const conv = first.ctx.get('conversation', false) as unknown as ConversationService;
       expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-inline', sender: 'nana', to: 'news',
         payload: { text: '线内帖', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
-      const guide = first.chatMessages[0]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
-      expect(guide[0]!.content).toContain('近 1 小时群内 60 条，你发了 0 条，档位：热烈。');
-      expect(guide[0]!.content).not.toContain('冷却');
+      const guide = guideOf(first.chatMessages[0]!);
+      expect(guide[0]).toContain('近 1 小时群内消耗 1200 万 token（其中你 0），档位：热烈。');
+      expect(guide[0]).not.toContain('冷却');
     } finally {
       await dispose(first.fibers);
     }
-    // 线可调：rhythmThreshold = 50 → 同一窗（60 帖）已超线 → 熔断
-    rhythmSettings = { rhythmThreshold: 50 };
+    // 线可调：rhythmTokenThreshold = 600 万 → 同一窗（1200 万）已超线 → 熔断
+    rhythmSettings = { rhythmTokenThreshold: 6_000_000 };
     try {
       const second = await bootShell('news');
       try {
         const conv = second.ctx.get('conversation', false) as unknown as ConversationService;
-        expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-inline-50', sender: 'nana', to: 'news',
+        expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-inline-6m', sender: 'nana', to: 'news',
           payload: { text: '超线帖', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('ledger-only');
         expect(second.chatMessages).toHaveLength(0);
       } finally {
@@ -352,7 +392,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
   it('熔断只作用于群成员帖（cr-1728）：同一风暴窗内 1v1 信封与事件信封照常起 run（非 broadcast 不经熔断闸）', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko', 'tester']);
-    seedStorm(80);
+    seedSpend(20_000_000);
     const { ctx, fibers, chatMessages } = await bootShell('news');
     try {
       const conv = ctx.get('conversation', false) as unknown as ConversationService;
@@ -360,12 +400,33 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       expect(await conv.receiveEnvelope(makeEventEnvelope({ uuid: GID + '~news', requestId: 'ev-storm', to: 'news', origin: 'timer', text: '定时唤醒', sentAt: Date.now() }), { fresh: true })).toBe('settled');
       expect(chatMessages).toHaveLength(2);
       // 事件轮照常拿到引导行：如实标已失控（熔断的是「成员帖不唤醒」，不是「本 run 不该跑」）
-      const guide = chatMessages[1]!.filter((m) => m.role === 'user' && m.content.includes('[引导 群聊节奏]'));
-      expect(guide[0]!.content).toContain('档位：已失控');
+      const guide = guideOf(chatMessages[1]!);
+      expect(guide[0]).toContain('档位：已失控');
     } finally {
       await dispose(fibers);
     }
   }, 20_000);
+
+  it('群服务无 token 计量面（cr-1731 降级）：recentSpend 缺席 → 不注引导、不熔断（闸偏松不失灵）', async () => {
+    seedAgent('news', '莉莉新闻');
+    seedGroup(GID, ['news', 'nana', 'neko']);
+    seedPostsStorm(500);
+    const { ctx, fibers, chatMessages } = await bootShell('news');
+    try {
+      // 摘掉 token 计量面：群服务只剩读面 + 帖计数（模拟旧垫片 / 行未装 usage 读面）——
+      // 方法在原型上，delete 删不掉；实例属性遮蔽
+      const group = ctx.get('group', false) as unknown as { recentSpend?: unknown };
+      Object.defineProperty(group, 'recentSpend', { value: undefined, configurable: true });
+      expect(group.recentSpend).toBeUndefined();
+      const conv = ctx.get('conversation', false) as unknown as ConversationService;
+      expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-no-spend', sender: 'nana', to: 'news',
+        payload: { text: '无计量面帖', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
+      expect(chatMessages[0]!.some((m) => m.content.includes('群聊节奏'))).toBe(false);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
   it('非群会话不注入；干跑（previewSystemPrompt）不注入', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana']);
@@ -381,33 +442,42 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
   }, 20_000);
 });
 
-describe('rhythmGuideLine（纯函数）', () => {
-  it('四档刻度（cr-1728）：线 60 → 20 平静 / 40 活跃 / 60 热烈 / 超线已失控 + 熔断事实；线值随行文给出', () => {
-    expect(rhythmGuideLine({ total: 20, mine: 1, wake: { count: 0, mentioned: 0 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 20 条，你发了 1 条，档位：平静。');
-    expect(rhythmGuideLine({ total: 40, mine: 6, wake: { count: 0, mentioned: 0 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 40 条，你发了 6 条，档位：活跃。');
-    expect(rhythmGuideLine({ total: 60, mine: 0, wake: { count: 0, mentioned: 0 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 60 条，你发了 0 条，档位：热烈。'); // 恰在线上：未超，不熔断
-    expect(rhythmGuideLine({ total: 118, mine: 14, wake: { count: 0, mentioned: 0 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 118 条，你发了 14 条，档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群帖数回落到 60 条以内后恢复。');
-    expect(rhythmGuideLine({ total: 200, mine: 3, wake: { count: 0, mentioned: 0 } }, 120))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 200 条，你发了 3 条，档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群帖数回落到 120 条以内后恢复。');
+describe('rhythmGuideLine / formatTokensZh（纯函数）', () => {
+  it('四档刻度（cr-1728 / cr-1731）：线 1200 万 → 400 万平静 / 800 万活跃 / 1200 万热烈 / 超线已失控 + 熔断事实；线值随行文给出', () => {
+    expect(rhythmGuideLine({ tokens: 2_000_000, mineTokens: 200_000, wake: { count: 0, mentioned: 0 } }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 200 万 token（其中你 20 万），档位：平静。');
+    expect(rhythmGuideLine({ tokens: 6_000_000, mineTokens: 900_000, wake: { count: 0, mentioned: 0 } }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 600 万 token（其中你 90 万），档位：活跃。');
+    expect(rhythmGuideLine({ tokens: 12_000_000, mineTokens: 0, wake: { count: 0, mentioned: 0 } }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 1200 万 token（其中你 0），档位：热烈。'); // 恰在线上：未超，不熔断
+    expect(rhythmGuideLine({ tokens: 118_000_000, mineTokens: 14_000_000, wake: { count: 0, mentioned: 0 } }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 1.18 亿 token（其中你 1400 万），档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内 token 消耗回落到 1200 万以内后恢复。');
+    expect(rhythmGuideLine({ tokens: 624_440_000, mineTokens: 30_000_000, wake: { count: 0, mentioned: 0 } }, 200_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 6.24 亿 token（其中你 3000 万），档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内 token 消耗回落到 2 亿以内后恢复。');
+  });
+
+  it('formatTokensZh：中文量级词（亿 / 万）——万以下取整；小数尾零修整', () => {
+    expect(formatTokensZh(0)).toBe('0');
+    expect(formatTokensZh(9_999)).toBe('9999');
+    expect(formatTokensZh(10_000)).toBe('1 万');
+    expect(formatTokensZh(1_470_000)).toBe('147 万');
+    expect(formatTokensZh(2_450_000)).toBe('245 万');
+    expect(formatTokensZh(99_950_000)).toBe('9995 万'); // 万档上限：不足一亿仍用万
+    expect(formatTokensZh(100_000_000)).toBe('1 亿');
+    expect(formatTokensZh(361_000_000)).toBe('3.61 亿');
+    expect(formatTokensZh(120_000_000)).toBe('1.2 亿'); // "1.20" → "1.2"
   });
 
   it('成员帖面：有显式 @ 才写——「本次唤醒 K 条成员帖，其中 A 条 @你」，不接「未提及你」计数（cr-1713）', () => {
-    expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 5, mentioned: 1 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条，档位：活跃。本次唤醒 5 条成员帖，其中 1 条 @你。');
-    expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 2, mentioned: 2 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条，档位：活跃。本次唤醒 2 条成员帖，其中 2 条 @你。');
+    expect(rhythmGuideLine({ tokens: 6_000_000, mineTokens: 2_000_000, wake: { count: 5, mentioned: 1 } }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 600 万 token（其中你 200 万），档位：活跃。本次唤醒 5 条成员帖，其中 1 条 @你。');
     // 无显式 @：不写唤醒面——「0 条 @你，K 条未提及你」把「没被点名」摆到眼前，偏向静默
-    expect(rhythmGuideLine({ total: 23, mine: 7, wake: { count: 4, mentioned: 0 } }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 23 条，你发了 7 条，档位：活跃。');
+    expect(rhythmGuideLine({ tokens: 6_000_000, mineTokens: 2_000_000, wake: { count: 4, mentioned: 0 } }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 600 万 token（其中你 200 万），档位：活跃。');
   });
 
-  it('userWake（cr-1678 / cr-1714：用户致谢全员沉默复盘）：本轮由用户发言唤醒——只陈述；另有成员帖也不接「未回应」，不出现「未提及你」与任何沉默提示', () => {
-    // 另有 4 条成员帖且都没 @：「未回应」暗示回应义务，不写（cr-1714）
-    expect(rhythmGuideLine({ total: 111, mine: 26, wake: { count: 4, mentioned: 0 }, userWake: true }, 60))
-      .toBe('[引导 群聊节奏] 近 1 小时群内 111 条，你发了 26 条，档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群帖数回落到 60 条以内后恢复。本轮由用户发言唤醒。');
+  it('userWake（cr-1678 / cr-1714）：本轮由用户发言唤醒——只陈述；另有成员帖也不接「未回应」，不出现「未提及你」与任何沉默提示', () => {
+    expect(rhythmGuideLine({ tokens: 111_000_000, mineTokens: 26_000_000, wake: { count: 4, mentioned: 0 }, userWake: true }, 12_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 1.11 亿 token（其中你 2600 万），档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内 token 消耗回落到 1200 万以内后恢复。本轮由用户发言唤醒。');
   });
 });

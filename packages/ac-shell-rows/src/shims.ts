@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
-import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, groupRhythmThresholdOf, groupRhythmTierOf } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 节奏档位）
+import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, groupRhythmTokenThresholdOf, groupRhythmTierOf, readTailLines, utcDayKey } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
 import { readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -538,7 +538,33 @@ export class SessionShim extends Service {
 
 /** 群账本尾读字节窗（cr-1650 recentPosts）：风暴期 ~260 帖/时 × p90 1.6KB ≈ 400KB，1 MiB 留足余量；超出即少计（已远超告警阈值，不影响判定） */
 const POSTS_TAIL_BYTES = 1 << 20;
+/** usage 审计流水尾读字节窗（cr-1731）：风暴小时全实例 ~0.5 MB（2026-12-12 实测，含其它会话的长 run 行），4 MiB 留足余量；超出即少计（已远超失控线，不影响判定） */
+const USAGE_TAIL_BYTES = 4 << 20;
 
+/** usage 审计流水行（cr-1731——宿主 usage 行 UsageAuditLine 的消费面子集；行词法归 ac-usage，此处只记读到的键） */
+interface UsageFlowLine {
+  timestamp?: unknown;
+  agent?: unknown;
+  conversationId?: unknown;
+  usage?: { totalAccumulated?: unknown; promptAccumulated?: unknown; completion?: unknown } | null;
+}
+
+/** 流水文件集：按 UTC 日切片（usage-<日>.jsonl，行按自身时间戳归日）——统计窗跨 UTC 零点时要连前一日那片一起读 */
+function usageFlowFilesOf(dataRoot: string, sinceMs: number, nowMs: number): string[] {
+  const first = utcDayKey(sinceMs);
+  const last = utcDayKey(nowMs);
+  const out = [path.join(dataRoot, 'usage', 'usage-' + last + '.jsonl')];
+  if (first !== last) out.push(path.join(dataRoot, 'usage', 'usage-' + first + '.jsonl'));
+  return out;
+}
+
+/** 行内 token 总量——用量看板「总 token」同口径（totalAccumulated，缺省 promptAccumulated + completion；缺字段 / 非数值 = 0） */
+function tokensOfFlowLine(line: UsageFlowLine): number {
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const u = line.usage;
+  if (u === null || u === undefined || typeof u !== 'object') return 0;
+  return num(u.totalAccumulated) || num(u.promptAccumulated) + num(u.completion);
+}
 /**
  * ctx.group 垫片（cr-712：send_group/list_groups 壳内接通——群是 host 行
  * （groups/<gid>/group.json 由宿主写），壳侧此前无 group 服务，工具恒报
@@ -592,11 +618,10 @@ export class GroupShim extends Service {
   }
 
   /**
-   * 群节奏面（cr-1650——before-run 注入的数据面）：读 user 域群账本（cr-1547 群 IM
+   * 群节奏唤醒面（cr-1650——before-run 注入的数据面）：读 user 域群账本（cr-1547 群 IM
    * 账本 = 投递事实流：user 出站行 + 成员发言入站行，恒只含帖、无 run 行故
    * 不压缩）尾部 1 MiB。帖恒 role:'agent'（用户发言同形，agent_id='user'）；
    * context 行不计。
-   *   · total / mine：窗内（≥ sinceMs）全部帖数 / viewer 发的帖数；
    *   · wake：viewer 末位发言之后的成员帖（= 本次唤醒消费、尚无本 Agent 回应
    *     的面——合批消费的帖都在其中）count 条，其中正文 @ 了 viewer（id 或显示名，
    *     群内称呼约定用显示名）的 mentioned 条。用户发言不计入 wake（对本 Agent
@@ -604,21 +629,15 @@ export class GroupShim extends Service {
    *   · userWake：viewer 末位发言之后是否有用户发言（= 本轮多半由用户触发——
    *     对用户的话没有「没被点名」可言，cr-1678：感谢 / 收尾 / 向全群说的话
    *     不该被「未提及你保持沉默」压掉）。
-   * 只认 user 域：成员流混有 run 轨迹且风暴期压缩频繁，按窗数帖要跨段拼。
-   * 账本缺席（群行未经 user 桩落账）/ 不可读 = 零计数（引导行照常渲染 0）。
+   * 窗内帖数不计（cr-1731：节奏刻度改 token，归 recentSpend）。只认 user 域：
+   * 成员流混有 run 轨迹且风暴期压缩频繁。账本缺席（群行未经 user 桩落账）/
+   * 不可读 = 零计数。
    */
-  recentPosts(groupId: string, viewer: string, sinceMs: number): { total: number; mine: number; wake: { count: number; mentioned: number }; userWake: boolean } {
+  recentPosts(groupId: string, viewer: string, sinceMs: number): { wake: { count: number; mentioned: number }; userWake: boolean } {
     const rows = readLedgerTail(sessionDir(this.dataRoot, 'user', groupId), POSTS_TAIL_BYTES);
-    let total = 0;
-    let mine = 0;
     let lastOwnAt = 0;
     for (const r of rows) {
-      if (r.role !== 'agent') continue;
-      if (r.timestamp >= sinceMs) total++;
-      if (r.agent_id === viewer) {
-        if (r.timestamp >= sinceMs) mine++;
-        if (r.timestamp > lastOwnAt) lastOwnAt = r.timestamp;
-      }
+      if (r.role === 'agent' && r.agent_id === viewer && r.timestamp > lastOwnAt) lastOwnAt = r.timestamp;
     }
     const selfNames = [viewer];
     const display = displayNameOf(this.ctx.get('agents', false)?.get(viewer));
@@ -631,7 +650,39 @@ export class GroupShim extends Service {
       wake.count++;
       if (groupPostMentions(r.content, selfNames)) wake.mentioned++;
     }
-    return { total, mine, wake, userWake };
+    return { wake, userWake };
+  }
+
+  /**
+   * 群节奏 token 数据面（cr-1731）：读宿主 usage 行的审计流水（<root>/usage/
+   * usage-<UTC 日>.jsonl——与用量看板同一笔账；一行 = 一次 run 的收束计量，带
+   * 会话键）尾部，会话键落在本群成员流（gid~member）的行按窗求 token 总量；
+   * mineTokens 只计 viewer 的 run。流水是尽力面（收束信丢失由宿主 boot 对账
+   * 回填；2026-12-12 实测缺额 2–3%）——缺席 / 截窗 / 坏行 = 少计，闸偏松不失灵。
+   */
+  recentSpend(groupId: string, viewer: string, sinceMs: number, nowMs = Date.now()): { tokens: number; mineTokens: number } {
+    const keyPrefix = '"conversationId":"' + groupId + '~';
+    let tokens = 0;
+    let mineTokens = 0;
+    for (const file of usageFlowFilesOf(this.dataRoot, sinceMs, nowMs)) {
+      // 先串滤再解析：全实例流水里他群 / 他会话的行不物化
+      for (const line of readTailLines(file, USAGE_TAIL_BYTES)) {
+        if (!line.includes(keyPrefix)) continue;
+        let r: UsageFlowLine;
+        try {
+          r = JSON.parse(line) as UsageFlowLine;
+        } catch {
+          continue; // 撕裂行跳过
+        }
+        const ts = typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : Number.NaN;
+        if (!(ts >= sinceMs) || !(ts <= nowMs)) continue;
+        const t = tokensOfFlowLine(r);
+        if (t <= 0) continue;
+        tokens += t;
+        if (r.agent === viewer) mineTokens += t;
+      }
+    }
+    return { tokens, mineTokens };
   }
 
   /**
@@ -639,7 +690,8 @@ export class GroupShim extends Service {
    * cr-1728：发送时刻群节奏已是 storm 档 → 回执带 cooled——扇出照常（各成员流
    * 要落账），但收方会话机对本帖只落账不唤醒（ac-shell-conversation
    * groupWakeMuted）；回执如实说明，模型不把「发了没人接」读成被无视。档位与
-   * 收方同源判定；本帖恰使窗内数超线的临界情形两侧可差一档，下一帖即一致。
+   * 收方同源判定（刻度 = 窗内群 token，cr-1731）；收方判定在帖到达时刻——其间
+   * 若有 run 收束入账，两侧可差一档。
    */
   async send(groupId: string, from: string, content: string): Promise<{ triggered: string[]; cooled?: true }> {
     const group = this.get(groupId);
@@ -661,9 +713,10 @@ export class GroupShim extends Service {
     const sentAt = Date.now();
     const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined;
     const cooled = groupRhythmTierOf(
-      this.recentPosts(groupId, from, sentAt - GROUP_RHYTHM_WINDOW_MS).total,
-      groupRhythmThresholdOf(agents?.settingsOf?.(from, 'group')),
+      this.recentSpend(groupId, from, sentAt - GROUP_RHYTHM_WINDOW_MS, sentAt).tokens,
+      groupRhythmTokenThresholdOf(agents?.settingsOf?.(from, 'group')),
     ) === 'storm';
+
     // 发送方自留言（自己成员流——群读面 = 全成员流合并，缺此行则自己
     // 的发言在群聊里不可见）；不触发自己的 run（自己的发言不是自己的入站）
     if (ledger !== undefined) {
