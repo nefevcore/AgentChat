@@ -1,6 +1,6 @@
 {
- "scannedHead": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
- "generatedAt": "2026-12-12T10:57:09.522Z",
+ "scannedHead": "c8b29895696f75df9d0e3d7b8c7b17d5839c3205",
+ "generatedAt": "2026-12-12T12:24:01.437Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4201,6 +4201,11 @@
     "sha": "21355db6988dd2a6acf39b6bee99a6552bfb9a4a",
     "date": "2026-11-08",
     "subject": "refactor: cr-953 AgentConfig.tags 全链退役（cr-484 终态收口）"
+   },
+   {
+    "sha": "c4f54b531bfaf04ed7d33c8b95e40b3277a94927",
+    "date": "2026-12-12",
+    "subject": "refactor(assembly): cr-1724 移除 __dsh_minimal__ 预设（极简模式模板退役）——预设集收缩为标准 / 创造 / ABAP 开发三件"
    }
   ],
   "954": [
@@ -10786,6 +10791,11 @@
     "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
     "date": "2026-12-12",
     "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   },
+   {
+    "sha": "927c897bfd28070ac329be04c882237ea2845a5c",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1717 ~ cr-1723（cr-log.md + cr-meta.json + cr-commits 投影——cr-1710~1714 / cr-1717~1723 随本批功能提交入反向索引；cr-1700 状态 doing→done）"
    }
   ],
   "1701": [
@@ -10911,6 +10921,11 @@
     "sha": "04285984d923e25f0bd96f7cd63ff4c6b5f044c4",
     "date": "2026-12-12",
     "subject": "chore(cr): 台账同步 cr-1715 / cr-1716（cr-log.md + cr-meta.json + cr-commits 投影——cr-1715（2fcc4030）/ cr-1716（f19d4ccf）入反向索引；同批带上 cr-1710~1714 索引行）"
+   },
+   {
+    "sha": "927c897bfd28070ac329be04c882237ea2845a5c",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1717 ~ cr-1723（cr-log.md + cr-meta.json + cr-commits 投影——cr-1710~1714 / cr-1717~1723 随本批功能提交入反向索引；cr-1700 状态 doing→done）"
    }
   ],
   "1711": [
@@ -10975,6 +10990,11 @@
     "sha": "6a4ab59453e9aba36b21af291cc1feee3335f82b",
     "date": "2026-12-12",
     "subject": "fix(assembly): cr-1717 browser 行拆独立包 ac-browser 成真开关——ac-web-tools 同包双行共享插件致未装备行也注册 browser 工具；assembleRows 同包去重退役，行↔插件 1:1"
+   },
+   {
+    "sha": "927c897bfd28070ac329be04c882237ea2845a5c",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1717 ~ cr-1723（cr-log.md + cr-meta.json + cr-commits 投影——cr-1710~1714 / cr-1717~1723 随本批功能提交入反向索引；cr-1700 状态 doing→done）"
    }
   ],
   "1718": [
@@ -11017,6 +11037,39 @@
     "sha": "4f6046dcf80e8cd2a197ad1d1b1ebd2636f735aa",
     "date": "2026-12-12",
     "subject": "feat(webui): cr-1700 Agent 设置面板改「清单 + 表单」单屏双栏——列表页 ⇄ 编辑器页切页与页签分布取消；验收后微调同批：cr-1719 / cr-1720 / cr-1721 / cr-1722 / cr-1723"
+   },
+   {
+    "sha": "927c897bfd28070ac329be04c882237ea2845a5c",
+    "date": "2026-12-12",
+    "subject": "chore(cr): 台账同步 cr-1717 ~ cr-1723（cr-log.md + cr-meta.json + cr-commits 投影——cr-1710~1714 / cr-1717~1723 随本批功能提交入反向索引；cr-1700 状态 doing→done）"
+   }
+  ],
+  "1724": [
+   {
+    "sha": "c4f54b531bfaf04ed7d33c8b95e40b3277a94927",
+    "date": "2026-12-12",
+    "subject": "refactor(assembly): cr-1724 移除 __dsh_minimal__ 预设（极简模式模板退役）——预设集收缩为标准 / 创造 / ABAP 开发三件"
+   }
+  ],
+  "1725": [
+   {
+    "sha": "7767e2d60feb59d8ec546d593a82932a7f5397b9",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1725 新建 Agent 弹窗去掉分组容器形态——kit FieldGroup 增 flat 平铺形态（所在面已成框时组不自框 / 不画行间线，行内边距经 --field-pad 归零）；新建弹窗改平铺表单，字段说明退进标签 / 占位符"
+   }
+  ],
+  "1726": [
+   {
+    "sha": "377c5ad27f0e27152648a282e43afdeb4eed5b85",
+    "date": "2026-12-12",
+    "subject": "feat(webui): cr-1726 新建 Agent 两处入口统一复用 AgentCreateDialog——聊天名册内联快建弹窗退役；弹窗自管提交（agents/create + 忙态守卫 + 失败不关窗），成功 emit created 交宿主；useAgentSettings.createAgent 退役"
+   }
+  ],
+  "1727": [
+   {
+    "sha": "c8b29895696f75df9d0e3d7b8c7b17d5839c3205",
+    "date": "2026-12-12",
+    "subject": "fix(agents): cr-1727 Agent 创建校验根修（写面闸）——id 是主键：agents/create 对已存在的显式 id 拒绝（此前落 saveAgent 静默覆盖既有 Agent 整份配置）；名称非必填但须唯一（非 virtual、首尾空白不计；update 仅改名时判并排除自身）；create 须有 id 或 name；新建弹窗名称改可选（名称与 ID 至少填一项）"
    }
   ]
  }

@@ -2558,6 +2558,49 @@
     1722,
     1700
    ]
+  },
+  "1724": {
+   "status": "done",
+   "scopes": [
+    "#assembly",
+    "#platform"
+   ],
+   "refs": []
+  },
+  "1725": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1699,
+    1700,
+    1697,
+    1723
+   ]
+  },
+  "1726": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1725,
+    1700,
+    1723
+   ]
+  },
+  "1727": {
+   "status": "done",
+   "scopes": [
+    "#agents",
+    "#webui"
+   ],
+   "refs": [
+    1726,
+    1175,
+    1707
+   ]
   }
  }
 }
