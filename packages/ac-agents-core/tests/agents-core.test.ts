@@ -164,7 +164,7 @@ describe('children 嵌套解析（R-5 物化即快照）', () => {
 describe('预设词形判定（cr-880 单源）', () => {
   it('isPresetId：连字符/下划线键命中；普通 id/子身份/会话域不命中', () => {
     expect(isPresetId('__standard__')).toBe(true);
-    expect(isPresetId('__dsh_minimal__')).toBe(true); // 历史 id 冻结下划线（cr-812 漏网之鱼的断根）
+    expect(isPresetId('__dsh_minimal__')).toBe(true); // 已退役预设（cr-1724 模板删除）：存量安装的孤儿物化体仍须判预设
     expect(isPresetId('__abap_dev__')).toBe(true);
     expect(isPresetId('standard')).toBe(false);
     expect(isPresetId('sub-abc')).toBe(false);
@@ -174,7 +174,6 @@ describe('预设词形判定（cr-880 单源）', () => {
   });
 
   it('presetTemplateKeyOf：_ → - 归一化（模板目录查找口）', () => {
-    expect(presetTemplateKeyOf('__dsh_minimal__')).toBe('dsh-minimal');
     expect(presetTemplateKeyOf('__abap_dev__')).toBe('abap-dev');
     expect(presetTemplateKeyOf('__standard__')).toBe('standard');
     expect(presetTemplateKeyOf('standard')).toBeUndefined();

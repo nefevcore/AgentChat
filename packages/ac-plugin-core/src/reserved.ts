@@ -88,10 +88,10 @@ export const BUILTIN_AGENT_IDS: readonly string[] = [
   'user',
   'admin',
   '__standard__',
-  '__dsh_minimal__',
   '__creator__', // 创造模式（ac-agent-presets-builtin，2026-09-21 插件开发预设）
   // ac-sap-adt/preset 子行注入的 ABAP 开发模式
   '__abap_dev__',
+  // __dsh_minimal__（极简模式）已随模板退役摘表（cr-1724 2026-12-12）
   // __programmatic__ 已随开关化退役（2026-09-17 research §十：程序化 =
   // 会话级开关 conv-settings.programmatic + router 收窄，非预设身份）
 ];

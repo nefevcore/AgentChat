@@ -66,8 +66,10 @@ export interface AgentConfig {
 /**
  * 预设身份词形（保留字）：__<模板键>__——id 即类属（cr-880 判定单源：模板
  * 物化到保留字 id = 预设；同一模板物化到用户 id = 普通身份。类属出生定型
- * 终身不变，不随 config 可变字段漂移——cr-812 重置事故的断根）。历史 id
- * 冻结下划线键（__dsh_minimal__），字符类吃 _。
+ * 终身不变，不随 config 可变字段漂移——cr-812 重置事故的断根）。id 侧
+ * 下划线键（__abap_dev__ ↔ 模板 abap-dev），字符类吃 _。判定只看词形、
+ * 不查模板在场：已退役预设（__dsh_minimal__，cr-1724）的存量孤儿物化体
+ * 仍按预设处置。
  */
 const PRESET_ID = /^__([a-z0-9_-]+)__$/;
 
@@ -77,8 +79,8 @@ export function isPresetId(id: string): boolean {
 }
 
 /**
- * 预设 id → 模板键（_ 归一为 -——历史 id __dsh_minimal__ ↔ 模板目录
- * dsh-minimal；cr-880 修复下划线 miss 暗坑：首启物化与 boot 升级通路的
+ * 预设 id → 模板键（_ 归一为 -——id __abap_dev__ ↔ 模板目录
+ * abap-dev；cr-880 修复下划线 miss 暗坑：首启物化与 boot 升级通路的
  * 模板查找口）。非预设 id = undefined。
  */
 export function presetTemplateKeyOf(id: string): string | undefined {

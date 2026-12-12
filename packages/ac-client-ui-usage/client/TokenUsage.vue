@@ -233,7 +233,7 @@ const modelSeries = computed(() => modelRank.value.map(({ label, color, values }
 
 // ── 协作弦图口径：self / 群聊 / 预设 / 名册外端点恒排除；user 视勾选 ──
 const isGroupCp = (id: string) => id.startsWith('group') || id.startsWith('room');
-/** 预设 Agent（标准/极简模式等）：用户单会话的运行模式，不是协作端点 */
+/** 预设 Agent（标准/创造模式等）：用户单会话的运行模式，不是协作端点 */
 const isPresetCp = (id: string) => roster.isPreset(id);
 /** 端点白名单 = 名册 Agent（'user' 结构性端点恒可用）；名册外一律剔除——实测
  *  by_pair 混有迁移期会话 UUID 与遗留预设 id。名册拉取失败（空）时不启用，避免整图误杀 */

@@ -11,10 +11,10 @@
 // （同文件并行编辑交错风险收敛——与 read/write/edit 共享同一把锁；
 // cr-364：读改写整段进队列——队列外先读再队列内写仍有 lost update 窗口）。
 //
-// 能力门禁（2026-09-03 裁决）：requiredTags ['fs_minimal']——移出默认工具
-// 面（与 read/write/edit 功能重叠，DSH 兼容定位）；仅显式声明该标签的
-// Agent 可用（如 __dsh_minimal__ 极简预设）。缺标签调用被 ac-security
-// 能力门禁 veto（include 不可绕过）。
+// 默认工具面之外（与 read/write/edit 功能重叠，DSH 兼容定位；原 fs_minimal
+// 标签门禁随 requiredTags 退役——cr-953 起授权 = 行装载单闸）：不在任何
+// 内置模板（最后一个引用方 __dsh_minimal__ 极简预设已退役，cr-1724），
+// Agent 显式加装 str-replace-editor 行才装载。
 // access-tier：needPermission=true（写面工具——权限轴档位门）；写基线
 // 档位感知（full/审批 access 跳过沙箱白名单，accessDeny 不跳过）。
 // ============================================================
@@ -186,7 +186,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'str-replace-editor',
   label: '精准编辑器',
-  description: 'str_replace_editor 工具行（精准字符串替换原子改写；fs_minimal 标签门禁）',
+  description: 'str_replace_editor 工具行（精准字符串替换原子改写；默认工具面之外，Agent 显式加装才装载）',
 };
 
 export const inject = ['tools'];
@@ -285,8 +285,8 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
 
   ctx.tools.register({
     name: 'str_replace_editor',
-    // fs_minimal：极简文件面标签——默认不启用（与 read/write/edit 重叠），
-    // 仅显式声明该标签的 Agent（如 __dsh_minimal__）可用
+    // 默认不启用（与 read/write/edit 重叠）：不在任何内置模板，Agent 显式
+    // 加装 str-replace-editor 行才装载（授权 = 行装载单闸，cr-953）
     // 权限轴（access-tier §3.3）：写面工具——无人审时需要档位门
     needPermission: true,
     // risk 自评（cr-1078 遗留项①A）：view = 纯读面恒 allow；写命令

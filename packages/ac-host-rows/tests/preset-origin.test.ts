@@ -22,15 +22,15 @@ const tplV2Skills = [{ dirName: 'plugin-dev', content: '# 技能 v2\n' }];
 function mkDir(): string { return fs.mkdtempSync(path.join(os.tmpdir(), 'ac-preset-origin-')); }
 
 describe('预设词形（cr-880 判定单源 ac-agents-core）', () => {
-  it('__key__ 命中（含下划线历史键）；普通身份/子域不命中', () => {
+  it('__key__ 命中（含下划线键）；普通身份/子域不命中', () => {
     expect(isPresetId('__creator__')).toBe(true);
-    expect(isPresetId('__dsh_minimal__')).toBe(true); // cr-812 漏网之鱼词形（下划线）
+    expect(isPresetId('__abap_dev__')).toBe(true); // 下划线键词形
     expect(isPresetId('creator')).toBe(false);
     expect(isPresetId('sub-abc~def')).toBe(false);
   });
 
   it('presetTemplateKeyOf：_ 归一 -（模板目录查找口）', () => {
-    expect(presetTemplateKeyOf('__dsh_minimal__')).toBe('dsh-minimal');
+    expect(presetTemplateKeyOf('__abap_dev__')).toBe('abap-dev');
     expect(presetTemplateKeyOf('__creator__')).toBe('creator');
   });
 });

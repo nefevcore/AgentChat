@@ -22,7 +22,7 @@ const ROSTER = [
   { id: 'standard' }, // 同一模板物化到用户 id = 普通身份（cr-880：类属由 id 词形承载）
   { id: '__standard__' },
   { id: '__creator__' },
-  { id: '__dsh_minimal__' }, // 历史冻结下划线键
+  { id: '__abap_dev__' }, // 下划线键词形
   { id: 'user', virtual: true },
 ];
 
@@ -44,8 +44,8 @@ function bootCtx() {
 const call = (agentId: string, conversationId: string | undefined) => ({ agentId, conversationId });
 
 describe('预设 Agent 协作守卫（词形判定单源 isPresetId——cr-880 回归锁）', () => {
-  it('send_agent 给预设（当前模板键 + 历史冻结下划线键）→ 拒，且不落委托 pair 桶', async () => {
-    for (const to of ['__standard__', '__creator__', '__dsh_minimal__']) {
+  it('send_agent 给预设（连字符键 + 下划线键）→ 拒，且不落委托 pair 桶', async () => {
+    for (const to of ['__standard__', '__creator__', '__abap_dev__']) {
       const { registered, deliveries } = bootCtx();
       const r = await registered.get('send_agent')!.execute({ to, message: '在吗' }, call('alpha', 'alpha~user'));
       expect(r).toMatchObject({ ok: false });

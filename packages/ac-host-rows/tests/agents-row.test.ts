@@ -140,11 +140,11 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       h.agents.saveAgent({ ...h.agents.getAgent('helper')!, name: '我的助手' });
       const again = h.agents.createFromTemplate('standard', 'helper');
       expect(again.name).toBe('我的助手');
-      // 覆盖项（如模型引用）在模板之上生效
-      const overridden = h.agents.createFromTemplate('dsh-minimal', 'mini', { model: 'mock-1', provider: 'p1' });
+      // 覆盖项（如模型引用）在模板之上生效，行集仍取模板
+      const overridden = h.agents.createFromTemplate('standard', 'mini', { model: 'mock-1', provider: 'p1' });
       expect(overridden.model).toBe('mock-1');
       expect(overridden.provider).toBe('p1');
-      expect(overridden.rows).toEqual(['str-replace-editor', 'shell-tools']); // cr-794：datetime 移出模板行集（settings 停用 → 行出集）
+      expect(overridden.rows).toEqual(created.rows);
       expect(() => h.agents.createFromTemplate('nope', 'x')).toThrow(/模板不存在/);
       // cr-810：模板自带文档随物化落地（skip-if-present——用户编辑优先）
       const guide = h.agents.createFromTemplate('creator', 'plug-dev');
@@ -164,7 +164,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
   it('模板面清单（preset-builtin 行注入）', async () => {
     const h = await boot();
     try {
-      expect(h.agents.templates().map((t) => t.id)).toEqual(['standard', 'dsh-minimal', 'creator', 'abap-dev']);
+      expect(h.agents.templates().map((t) => t.id)).toEqual(['standard', 'creator', 'abap-dev']);
     } finally {
       await h.dispose();
     }

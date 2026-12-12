@@ -40,7 +40,7 @@ export interface TemplateSkill {
 
 /** 模板 = 元数据 + 身份配置（创建时物化为真实身份，preset 标志剥除） */
 export interface AgentTemplate {
-  /** 模板键（= 目录名，如 standard / dsh-minimal / creator） */
+  /** 模板键（= 目录名，如 standard / creator / abap-dev） */
   id: string;
   label: string;
   description?: string;

@@ -13,12 +13,12 @@ import { readCatalog } from 'ac-rowset-core';
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
 
 describe('内置模板静态配置集（preset-builtin 行数据面）', () => {
-  it('四模板全量解析：键/标签/次序/default 与身份配置', () => {
+  it('三模板全量解析：键/标签/次序/default 与身份配置', () => {
     const templates = listTemplates();
-    expect(templates.map((t) => t.id)).toEqual(['standard', 'dsh-minimal', 'creator', 'abap-dev']);
-    expect(templates.map((t) => t.label)).toEqual(['标准模式', '极简模式', '创造模式', 'ABAP开发模式']);
+    expect(templates.map((t) => t.id)).toEqual(['standard', 'creator', 'abap-dev']);
+    expect(templates.map((t) => t.label)).toEqual(['标准模式', '创造模式', 'ABAP开发模式']);
     expect(templates.filter((t) => t.default === true).map((t) => t.id)).toEqual(['standard']);
-    expect(templates.map((t) => t.config.id)).toEqual(['__standard__', '__dsh_minimal__', '__creator__', '__abap_dev__']);
+    expect(templates.map((t) => t.config.id)).toEqual(['__standard__', '__creator__', '__abap_dev__']);
     for (const template of templates) {
       // cr-880：模板 config 不再携带 preset 字段——类属由物化目标 id 词形承载
       expect('preset' in template.config).toBe(false);
