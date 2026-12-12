@@ -9,6 +9,7 @@
   组合初值（ChatInput；工具审批为新会话落会话键 approval，cr-1692）。
   交互同「通用」节：选择即写 + toast；显式设置过的项左条点亮 + 恢复缺省。
   七行皆下拉（短控件）：行标 short-control——宽面板里标签与下拉并排、窄屏回落上下（cr-1715）。
+  默认模型行 = 单下拉按连接分组（cr-1722：连接 × 模型双下拉合并，与输入栏模型菜单同源）。
   节的引导句住席位 meta.description——壳画节头（cr-1716），本组件不再自画。
   失效项（Agent 已删 / 工作区已删 / 模型连接已删）就地提示——新会话按缺省
   处理（消费方用前回落），此处重新选择或恢复缺省即可。
@@ -22,7 +23,7 @@ import { computed, onMounted, ref } from 'vue';
 import { FeedbackNotice, FieldGroup, FieldRow, IconAction, Select, toastOk } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { fetchPools, useRosterCore } from 'ac-client-ui-agents/client/api';
-import { discoverPoolModels, poolModelGroups, poolModelReachable } from 'ac-client-ui-llm-pool/client/api';
+import { discoverPoolModels, poolModelGroups, poolModelReachable, poolModelSelectOptions, poolModelRefLabel, type PoolModelSelectOption } from 'ac-client-ui-llm-pool/client/api';
 import {
   APPROVAL_OPTIONS,
   BROWSER_TIER_OPTIONS,
@@ -69,40 +70,29 @@ const agentOptions = computed(() => {
   ];
 });
 
-// ── 默认模型（两级：连接 → 模型；设置页只写 name@model 显式连接形态）──
+// ── 默认模型（单下拉按连接分组，值 = name@model 显式连接形态——cr-1722：连接 ×
+//    模型双下拉合并；选项与输入栏模型菜单同源）──
 const pools = ref<Record<string, unknown>>({});
 const poolsLoaded = ref(false);
 const modelGroups = computed(() => poolModelGroups(pools.value));
-const modelRef = computed(() => defaults.value.model ?? '');
-const modelPool = computed(() => {
-  const at = modelRef.value.indexOf('@');
-  return at > 0 ? modelRef.value.slice(0, at) : '';
-});
-const modelName = computed(() => (modelPool.value ? modelRef.value.slice(modelPool.value.length + 1) : modelRef.value));
-const poolOptions = computed(() => [
-  { value: '', label: '默认模型（Agent 原配置）' },
-  ...modelGroups.value.map((g) => ({ value: g.name, label: g.name, icon: g.icon, iconColor: g.iconColor })),
-  // 已保存的连接不在可选清单（已删 / 未发现模型）——保留原值可见，标「不可用」
-  ...(modelPool.value && !modelGroups.value.some((g) => g.name === modelPool.value)
-    ? [{ value: modelPool.value, label: modelPool.value + '（不可用）' }]
-    : []),
-]);
-const modelOptions = computed(() => {
-  const options = (modelGroups.value.find((g) => g.name === modelPool.value)?.models ?? []).map((m) => ({ value: m.model, label: m.model }));
-  return modelName.value && !options.some((o) => o.value === modelName.value)
-    ? [...options, { value: modelName.value, label: modelName.value + '（不可用）' }]
-    : options;
+const modelOptions = computed<PoolModelSelectOption[]>(() => {
+  const opts: PoolModelSelectOption[] = [
+    { value: '', label: '默认模型（Agent 原配置）' },
+    ...poolModelSelectOptions(modelGroups.value),
+  ];
+  // 已保存的引用不在可选清单（连接已删 / 模型下架 / 清单未出的连接）——保留原值
+  // 可见可改；确证不可达才归「已不可用」组（判据同失效提示 poolModelReachable）
+  const cur = defaults.value.model ?? '';
+  if (cur && !opts.some((o) => o.value === cur)) {
+    const gone = !poolModelReachable(pools.value, cur);
+    opts.push(gone ? { value: cur, label: poolModelRefLabel(cur), group: '已不可用' } : { value: cur, label: poolModelRefLabel(cur) });
+  }
+  return opts;
 });
 
-/** 选连接即落该连接的默认模型（无默认取清单首项）——两步选择中途离开也不留半截 */
-function pickPool(name: string): void {
-  const group = modelGroups.value.find((g) => g.name === name);
-  if (!group) return; // 「不可用」占位项（已是现值）与默认项之外的空清单连接：无动作
-  set('model', name ? name + '@' + (group.models.find((m) => m.isDefault)?.model ?? group.models[0].model) : undefined);
-}
-
-function pickModel(model: string): void {
-  if (modelPool.value) set('model', modelPool.value + '@' + model);
+/** 选择即整份写回（'' = 恢复缺省——删除覆盖） */
+function pickModel(value: string): void {
+  set('model', value || undefined);
 }
 
 // ── 默认工作区 ──
@@ -176,10 +166,9 @@ onMounted(() => {
         <IconAction v-if="isSet('agentId')" icon="rotate-ccw" label="恢复缺省" @click="set('agentId', undefined)" />
       </FieldRow>
 
-      <!-- 连接 + 模型双下拉：控件列加宽——两枚下拉各占半列（缺省列宽 240px 放不下） -->
-      <FieldRow label="默认模型" description="新会话的模型覆盖；缺省 = Agent 原配置的模型" :non-default="isSet('model')" short-control style="--field-ctrl-w: 400px">
-        <Select :options="poolOptions" :model-value="modelPool" @update:model-value="pickPool" />
-        <Select :options="modelOptions" :model-value="modelName" :disabled="!modelPool" placeholder="模型" @update:model-value="pickModel" />
+      <!-- 默认模型：单下拉按连接分组（cr-1722——组 = 连接；与输入栏模型菜单同源） -->
+      <FieldRow label="默认模型" description="新会话的模型覆盖；缺省 = Agent 原配置的模型" :non-default="isSet('model')" short-control>
+        <Select :options="modelOptions" :model-value="defaults.model ?? ''" @update:model-value="pickModel" />
         <IconAction v-if="isSet('model')" icon="rotate-ccw" label="恢复缺省" @click="set('model', undefined)" />
       </FieldRow>
 

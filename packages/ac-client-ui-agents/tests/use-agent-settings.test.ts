@@ -7,7 +7,8 @@
 //   ② 动作回执：loadAgent 失败回 false（宿主留列表）、createAgent 回派生 id、
 //      保存失败回 false + 错误文案；
 //   ③ 装配热刷新不吞未保存的档案编辑（基线只同步 tools / settings 两键）
-//      + 装载窗口不残留上一位的定时任务。
+//      + 装载窗口不残留上一位的定时任务；
+//   ④ cr-1700 撤销：草稿回到保存基线（配置 / 双文档 / 定时任务 / 装配差异）。
 // runtime 经 setClientRuntime 注入 rpc / slots 桩（defaultRpc 与页签解析面的
 // 读取口）。node 环境。
 // ============================================================
@@ -243,6 +244,53 @@ describe('cr-1687 · 装载窗口不串台', () => {
     expect(s.agentId.value).toBe('b');
     expect(s.agentTimers.value).toEqual([]);
     expect(s.agentDirty.value).toBe(false);
+    s.disposeWs();
+  });
+});
+
+describe('cr-1700 · 撤销（revertAgent——页头常驻「撤销更改」）', () => {
+  it('草稿回到保存基线：配置 / 双文档 / 定时任务全部还原，脏态清除', async () => {
+    installRuntime({ routes: routesOf(), tabs: [] });
+    const timer = { id: 't1', label: 'A 的任务', enabled: true, when: [], action: { text: 'x' } };
+    const s = useAgentSettings(timerFace({ a: [timer] }));
+    await s.loadAgent('a');
+    s.agentRaw.value = { ...s.agentRaw.value, name: '改名未保存' };
+    s.agentEnabled.value = true;
+    s.agentContent.value = '# 人格';
+    s.agentTimers.value = [];
+    await nextTick();
+    expect(s.agentDirty.value).toBe(true);
+    s.revertAgent();
+    await nextTick();
+    expect(s.agentRaw.value.name).toBe('名-a');
+    expect(s.agentEnabled.value).toBe(false);
+    expect(s.agentContent.value).toBe('');
+    expect(s.agentTimers.value).toEqual([timer]);
+    expect(s.agentDirty.value).toBe(false);
+    s.disposeWs();
+  });
+
+  it('插件页签在场：装配差异的未保存编辑随撤销回位（基线键序同步，不误报脏）', async () => {
+    installRuntime({ routes: routesOf(), tabs: PLUGIN_TAB });
+    const s = useAgentSettings(timerFace());
+    await s.loadAgent('a');
+    s.agentRaw.value = { ...s.agentRaw.value, settings: { foo: { a: 2 } } };
+    await nextTick();
+    expect(s.agentAssemblyDirty.value).toBe(true);
+    s.revertAgent();
+    await nextTick();
+    expect(s.agentRaw.value.settings).toEqual({ foo: { a: 1 } });
+    expect(s.agentAssemblyDirty.value).toBe(false);
+    expect(s.agentDirty.value).toBe(false);
+    s.disposeWs();
+  });
+
+  it('未装载（无基线）：撤销零动作', () => {
+    installRuntime({ routes: routesOf(), tabs: [] });
+    const s = useAgentSettings(timerFace());
+    s.revertAgent();
+    expect(s.agentRaw.value).toEqual({});
+    expect(s.agentId.value).toBe('');
     s.disposeWs();
   });
 });

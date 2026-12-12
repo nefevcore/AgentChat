@@ -126,17 +126,6 @@ export function poolDefaultModel(entry: unknown): string | undefined {
   return [...visible].sort((a, b) => b.localeCompare(a))[0];
 }
 
-/** 切换 Provider 时的模型落点：当前模型在新连接清单中（跨连接同名模型，
- *  含 hidden——保显语义）→ 保持；否则落新连接默认模型（poolDefaultModel
- *  口径，含 model 未选场景——「provider 显式 + model 空」是无意义态：投递
- *  侧默认池连接整体胜出，provider 覆盖无效）；无清单无默认 → 保持现值
- *  （由清单自动读取或连接默认补齐） */
-export function modelOnProviderSwitch(entry: unknown, cur: unknown): string | undefined {
-  const curModel = typeof cur === 'string' && cur ? cur : '';
-  const names = poolModelEntries((entry as { models?: unknown } | undefined)?.models).map((e) => e.model);
-  if (curModel && names.includes(curModel)) return curModel;
-  return poolDefaultModel(entry) ?? (curModel || undefined);
-}
 
 /** 模型发现（llm/models 真 /models 代理：后端附加 pool:<name> 凭据；
  *  refresh = 强制拉取并回写发现缓存——下拉随刷新联动。消费者：
@@ -150,8 +139,8 @@ export async function fetchPoolModels(
   return { models: r.models ?? [] };
 }
 
-/** 模型菜单分组（连接 × 发现清单——ChatInput 模型菜单与设置「默认会话设置」
- *  节共用的选项形态；icon = provider 品牌 logo，cr-203） */
+/** 模型菜单分组（连接 × 发现清单——ChatInput 模型菜单、设置「默认会话设置」节与
+ *  Agent 设置模型行共用的选项形态；icon = provider 品牌 logo，cr-203） */
 export interface PoolModelGroup {
   name: string;
   icon?: string;
@@ -178,6 +167,57 @@ export function poolModelGroups(pools: unknown): PoolModelGroup[] {
     });
   }
   return out;
+}
+
+/** 表单单下拉的平铺选项（cr-1722：连接 × 模型双下拉合并为按连接分组的单下拉——
+ *  kit Select 选项形态；分组随行：group 只在组首项带，Select 在组名变化处画组标题，
+ *  调用方在组首项之前插入的同类项带上同一 group 名即并入同组） */
+export interface PoolModelSelectOption {
+  /** name@model 单值引用（与输入栏模型菜单同引用形态） */
+  value: string;
+  label: string;
+  group?: string;
+  icon?: string;
+  iconColor?: string;
+  disabled?: boolean;
+}
+
+/** 模型分组 → kit Select 平铺选项（Agent 设置模型行与设置「默认会话设置」节共用） */
+export function poolModelSelectOptions(groups: PoolModelGroup[]): PoolModelSelectOption[] {
+  return groups.flatMap((g) => g.models.map((m, i) => ({
+    value: `${g.name}@${m.model}`,
+    label: m.model,
+    ...(i === 0 ? { group: g.name } : {}),
+    ...(g.icon ? { icon: g.icon, iconColor: g.iconColor } : {}),
+  })));
+}
+
+/** 模型引用的读出文案：'p@m' → 'p · m'；'p@' → 'p 的默认模型'；裸名原样 */
+export function poolModelRefLabel(ref: string): string {
+  const at = ref.indexOf('@');
+  if (at < 0) return ref;
+  const pool = ref.slice(0, at);
+  const model = ref.slice(at + 1);
+  return model ? `${pool} · ${model}` : `${pool} 的默认模型`;
+}
+
+/** 「模型」单下拉的完整选项表（cr-1723：Agent 设置模型行与新建 Agent 弹窗共用）：
+ *  默认项 + 按连接分组（组首「连接默认（模型）」= 跟随该连接默认模型——provider
+ *  显式 + model 空的引用形态 'p@'；其后逐个模型 'p@m'）+ 无可选模型时的禁选说明项。
+ *  defaultLabel = 默认项文案（各消费方按语境措辞） */
+export function poolModelPickerOptions(pools: unknown, defaultLabel: string): PoolModelSelectOption[] {
+  const opts: PoolModelSelectOption[] = [{ value: '', label: defaultLabel }];
+  const entries = (pools ?? {}) as Record<string, unknown>;
+  for (const g of poolModelGroups(pools)) {
+    const brand = g.icon ? { icon: g.icon, iconColor: g.iconColor } : {};
+    const dm = poolDefaultModel(entries[g.name]); // 组内可见清单非空 ⇒ 必可解析
+    opts.push({ value: `${g.name}@`, label: dm ? `连接默认（${dm}）` : '连接默认', group: g.name, ...brand });
+    opts.push(...poolModelSelectOptions([g]));
+  }
+  if (opts.length === 1) {
+    opts.push({ value: '__none__', label: '暂无可选模型（连接未配置或未发现清单——到「模型管理」读取）', disabled: true });
+  }
+  return opts;
 }
 
 /** 发现清单缺失的连接补拉（llm/models——不带 refresh：命中缓存即回，未缓存

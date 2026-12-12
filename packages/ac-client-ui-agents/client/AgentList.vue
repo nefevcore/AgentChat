@@ -4,9 +4,9 @@
 import { onMounted, onUnmounted, inject, ref, computed, watch } from 'vue';
 
 import { useChatStore } from 'ac-client-ui-conversation/client/api';
-import { createAgent as apiCreateAgent, type LlmProviderStat } from './rosterApi.ts';
+import { createAgent as apiCreateAgent } from './rosterApi.ts';
 import { useRosterCore } from './rosterAccess.ts';
-import { loadPoolModelCache } from './poolModelCache.ts';
+import { modelPickerPayload, useModelPicker } from './modelPicker.ts';
 import { useClientContext } from 'ac-client-runtime';
 import { useFeedStore } from 'ac-client-ui-conversation/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
@@ -68,44 +68,18 @@ const showCreateMenu = ref(false);
 const showAddDialog = ref(false);
 const newAgentId = ref('');
 const newAgentName = ref('');
-/** 模型选择（P5：provider × model 双字段——连接定义归模型管理） */
-const providerStats = ref<LlmProviderStat[]>([]);
-/** 池发现缓存（config.llmProviders[x].models——【只列真实存在的模型】，
- *  静态缺省清单不进选项：未配置/调不通的模型选了没意义） */
-const poolModels = ref<Record<string, string[]>>({});
-const selProvider = ref('');
+/** 模型单下拉（cr-1723：连接 × 模型双下拉合并——数据面与清单列新建弹窗共用
+ *  modelPicker，选项表与 Agent 设置模型行同源） */
 const selModel = ref('');
+const { options: dialogModelOptions, ensureLoaded: ensureModelOptions } = useModelPicker('默认（全局默认模型）');
 const addError = ref('');
 
 function toggleCreateMenu() { showCreateMenu.value = !showCreateMenu.value; if (showCreateMenu.value) showAddDialog.value = false; }
 function openAddAgentDialog() { showCreateMenu.value = false; openAddDialog(); }
 function openCreateGroup() { showCreateMenu.value = false; emit('createGroup'); }
-async function openAddDialog() {
-  showAddDialog.value = true; selProvider.value = ''; selModel.value = '';
-  // provider 注册面 + 池发现缓存（并源 poolModelCache——与 AgentListPane/首启向导
-  // 共用，cr-299 建立时的第三处遗漏收口）
-  if (providerStats.value.length === 0) {
-    const c = await loadPoolModelCache();
-    providerStats.value = c.stats;
-    poolModels.value = c.models;
-  }
-}
-
-/** 所选 provider 的模型选项（发现缓存；空 = 交给服务端默认连接物化） */
-const dialogModels = computed(() => poolModels.value[selProvider.value] ?? []);
-/** kit Select 选项表（cr-171）：Provider / 模型 */
-const dialogProviderOptions = computed(() => [
-  { value: '', label: '默认（全局连接）' },
-  ...providerStats.value.map((stat) => ({ value: stat.name, label: stat.description ? stat.name + ' · ' + stat.description : stat.name })),
-]);
-const dialogModelOptions = computed(() => [
-  { value: '', label: '默认（该连接的默认模型）' },
-  ...dialogModels.value.map((m) => ({ value: m, label: m })),
-]);
-/** 选 provider 未选 model 时的默认模型（首个已发现模型） */
-function onDialogProviderChange(name: string) {
-  selProvider.value = name;
-  selModel.value = dialogModels.value[0] ?? '';
+function openAddDialog() {
+  showAddDialog.value = true; selModel.value = '';
+  if (rpc) ensureModelOptions(rpc);
 }
 
 interface UnifiedItem { type: 'agent' | 'group'; id: string; name: string; lastActivity: number; agent?: AgentInfo; group?: GroupInfo; }
@@ -200,9 +174,8 @@ async function createAgent() {
   if (!rpc) { addError.value = 'RPC 不可用'; adding.value = false; return; }
   try {
     const body: Record<string, any> = {}; if (id) body.id = id; if (newAgentName.value.trim()) body.name = newAgentName.value.trim();
-    // provider+model 双字段提交（服务端物化/引用拆分同语义）
-    if (selProvider.value) body.provider = selProvider.value;
-    if (selModel.value) body.llm = { model: selModel.value };
+    // 模型单下拉 → provider / model 双字段（形态见 modelPickerPayload）
+    Object.assign(body, modelPickerPayload(selModel.value));
     await apiCreateAgent(body, rpc);
     showAddDialog.value = false; newAgentId.value = ''; newAgentName.value = ''; addError.value = ''; roster.requestAgents();
   } catch (err: any) { addError.value = `创建失败: ${err.message}`; }
@@ -237,7 +210,7 @@ async function refreshAll() {
       </div>
       <div v-if="filteredItems.length === 0 && unifiedList.length > 0" class="empty">无匹配项</div><div v-else-if="unifiedList.length === 0" class="empty">暂无 Agent / 群组</div>
     </PullToRefresh>
-    <Modal :visible="showAddDialog" :width="360" @close="showAddDialog = false"><div class="dialog-panel"><h4>新增 Agent</h4><div class="form-group"><label>Agent ID <span class="optional-hint">（可选，留空自动生成）</span></label><Input v-model="newAgentId" placeholder="如 my_agent，留空则自动生成 UUID" @keyup.enter="createAgent" /></div><div class="form-group"><label>显示名称</label><Input v-model="newAgentName" placeholder="如 我的助手" @keyup.enter="createAgent" /></div><div class="form-group"><label>Provider</label><Select :options="dialogProviderOptions" :model-value="selProvider" @update:model-value="onDialogProviderChange" /></div><div class="form-group"><label>模型</label><Select :options="dialogModelOptions" :model-value="selModel" :disabled="!selProvider" @update:model-value="selModel = $event" /></div><p v-if="!selProvider" class="default-hint">将使用全局默认连接与模型</p><div v-if="addError" class="error-text">{{ addError }}</div><div class="dialog-actions"><Button variant="ghost" @click="showAddDialog = false" :disabled="adding">取消</Button><Button variant="primary" :loading="adding" @click="createAgent">{{ adding ? '创建中…' : '创建' }}</Button></div></div></Modal>
+    <Modal :visible="showAddDialog" :width="360" @close="showAddDialog = false"><div class="dialog-panel"><h4>新增 Agent</h4><div class="form-group"><label>Agent ID <span class="optional-hint">（可选，留空自动生成）</span></label><Input v-model="newAgentId" placeholder="如 my_agent，留空则自动生成 UUID" @keyup.enter="createAgent" /></div><div class="form-group"><label>显示名称</label><Input v-model="newAgentName" placeholder="如 我的助手" @keyup.enter="createAgent" /></div><div class="form-group"><label>模型</label><Select :options="dialogModelOptions" :model-value="selModel" @update:model-value="selModel = $event" /></div><div v-if="addError" class="error-text">{{ addError }}</div><div class="dialog-actions"><Button variant="ghost" @click="showAddDialog = false" :disabled="adding">取消</Button><Button variant="primary" :loading="adding" @click="createAgent">{{ adding ? '创建中…' : '创建' }}</Button></div></div></Modal>
   </div>
 </template>
 
@@ -297,7 +270,6 @@ html.dark .list-scroll::-webkit-scrollbar-track{background:var(--bg-base)}
 .dialog-panel .form-group{margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
 .dialog-panel label{font-size:12px;font-weight:500;color:var(--text-2)}
 /* 表单控件与动作钮已归 kit Input/Select/Button（cr-171） */
-.default-hint{font-size:12px;color:var(--text-3);margin:-4px 0 4px;font-style:italic}
 .error-text{font-size:12px;color:var(--err);margin-bottom:8px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 </style>

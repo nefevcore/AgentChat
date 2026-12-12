@@ -1,12 +1,15 @@
 // ============================================================
 // client/modelSummary.ts —— Agent 生效模型摘要（cr-1687 2026-12-10 并源）
 //
-// 列表行卡与编辑器「当前生效」读出共用，与投递侧 poolFallbackRef 同口径：
+// 清单列「未配置模型」判定与表单模型行说明位的默认解析共用，与投递侧
+// poolFallbackRef 同口径：
 //   · model 显式          → 本 Agent 配置（provider 空 = 裸名路由）
 //   · model 空 + 连接显式  → 该连接的默认模型（引用——连接热更即跟随）
 //   · 双空                → 全局默认连接（default:true 优先，缺省首条）
 //   · 模型池无连接         → 未配置
-// 此前摘要是编辑器内联私有：列表要显示模型就得再抄一份——抽成纯函数单源。
+// cr-1687 自编辑器内联抽成纯函数单源；cr-1700 清单列只陈述身份，行摘要文案
+// （modelSummaryText）随「一次显式大量」的列表页形态退役；cr-1720 表单「当前
+// 生效」读出条退役（来源词表随之退场）——默认解析改写在模型行的说明位。
 // 纯模块（零 vue）：tests/model-summary.test.ts 直测。
 // ============================================================
 import { poolDefaultModel } from 'ac-client-ui-llm-pool/client/api';
@@ -29,14 +32,6 @@ export interface ModelSummary {
   model: string;
   source: ModelSource;
 }
-
-/** 摘要来源词（编辑器「当前生效」读出） */
-export const MODEL_SOURCE_LABEL: Record<ModelSource, string> = {
-  agent: '本 Agent 配置',
-  connection: '连接默认',
-  pool: '全局默认',
-  none: '无可用连接',
-};
 
 function connectionEntries(pools: ModelPools): Array<[string, Record<string, unknown>]> {
   return Object.entries(pools.llmProviders).filter(
@@ -63,15 +58,3 @@ export function modelSummaryOf(ref: ModelRef, pools: ModelPools): ModelSummary {
   if (conn === null) return { provider: '', model: '', source: 'none' };
   return { provider: conn.provider, model: conn.model, source: provider ? 'connection' : 'pool' };
 }
-
-/** 行卡摘要文案（一行）：来源随文可辨——显式配置写「连接 / 模型」、连接默认
- *  与全局默认各带来源词（同一模型名下「跟随默认」与「显式钉定」是两件事）；
- *  连接未设默认模型时如实说，不编造模型名。 */
-export function modelSummaryText(s: ModelSummary): string {
-  if (s.source === 'none') return '未配置模型';
-  if (!s.model) return s.provider + '（未设默认模型）';
-  if (s.source === 'agent') return s.provider ? s.provider + ' / ' + s.model : s.model + ' · 自动路由';
-  if (s.source === 'connection') return s.provider + ' · 默认 ' + s.model;
-  return '全局默认 ' + s.provider + ' / ' + s.model;
-}
-

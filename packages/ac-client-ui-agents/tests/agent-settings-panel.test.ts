@@ -1,22 +1,92 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-agents/tests/agent-settings-panel.test.ts —— Agent 设置面板
-// 渲染验收（cr-1687）
+// 渲染验收（cr-1687 建立；cr-1700 改「清单 + 表单」单屏双栏）
 //
-// 列表页 / 编辑器页真 vue 渲染（项目惯例 createApp 直 mount——@vue/test-utils
-// 不可用）。锁定 tag 退役后的呈现契约：行卡出人话档位徽章（不出原词
-// tc-programmatic）与带来源的模型摘要；抉择组写回结构化字段（toolMode /
-// levels.browser）且保留其余 levels 键；browser 行未装备时层级抉择置灰。
+// 清单列 / 新建弹窗 / 表单列真 vue 渲染（项目惯例 createApp 直 mount——
+// @vue/test-utils 不可用）+ 宿主编排（选中 / 守护 / 撤销 / 删除 / 新建；
+// runtime 经 setClientRuntime 注入 rpc 桩，布局 store 以模块桩代——不引 pinia）。
+// 锁定 cr-1700 的形态契约：清单行只陈述身份；表单分区同屏纵排、无页签；
+// 撤销 / 保存常驻表单头；定时任务并入统一保存（本区无保存钮）。
+// cr-1720：名称与头像并入表单头（名称是标题样式的输入框，头像带换图徽章）；
+// 字段行左右布局（短控件行装紧凑组）；模型区收敛为「模型」+「思考强度」两行
+// （其余字段仅存量覆盖保显）；删除入口在清单行（表单无页脚）。
+// cr-1721：表单头不出「移除头像」钮；cr-1722：模型行 = 单下拉按连接分组
+// （连接 × 模型双下拉合并）；cr-1723：两处新建弹窗的模型选择同样合并单下拉。
+// 承 cr-1687：抉择组写回结构化字段（toolMode / levels.browser）且保留其余
+// levels 键；browser 行未装备时层级抉择置灰。
 // ============================================================
-import { describe, it, expect, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
+import { resetClientRuntime, setClientRuntime } from 'ac-client-runtime';
+import { initSettingsTabs } from 'ac-client-ui-settings/client/api';
+import AgentSettingsHost from '../client/AgentSettingsHost.vue';
 import AgentListPane from '../client/AgentListPane.vue';
+import AgentCreateDialog from '../client/AgentCreateDialog.vue';
 import AgentPane from '../client/AgentPane.vue';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** 布局 store 桩：宿主经 uiStore 读面板可见性 / 定位目标、发布 dirty——本包不
+ *  依赖 pinia，用模块桩代之（用例直接改字段模拟入口定位） */
+const ui = vi.hoisted(() => ({ globalSettingsVisible: false, settingsAgentTarget: '', agentEditorDirty: false }));
+vi.mock('ac-client-ui-layout/client/api', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useUiStore: () => ui,
+}));
 
 const unmounts: Array<() => void> = [];
-afterEach(() => { for (const off of unmounts.splice(0)) off(); });
+afterEach(() => {
+  for (const off of unmounts.splice(0)) off();
+  resetClientRuntime();
+  ui.globalSettingsVisible = false;
+  ui.settingsAgentTarget = '';
+  ui.agentEditorDirty = false;
+});
 
 async function tick(n = 4): Promise<void> { for (let i = 0; i < n; i++) await nextTick(); }
+/** 等异步编排落定（RPC 桩在微任务内落定；跨多拍） */
+async function settle(rounds = 3): Promise<void> {
+  for (let i = 0; i < rounds; i++) { await new Promise<void>((r) => setTimeout(r, 10)); await tick(); }
+}
+
+type Handler = (type: string, args: unknown[]) => void;
+
+/** runtime 桩：rpc 按 method 路由到预置载荷（未知方法回空载荷——元数据类调用
+ *  容忍；函数形态接 params），slots 供插件分区解析（agent-pane:tab） */
+function installRuntime(opts: { routes?: Record<string, unknown>; tabs?: unknown[] } = {}) {
+  const log: Array<{ method: string; params: unknown }> = [];
+  const handlers: Handler[] = [];
+  const routes = opts.routes ?? {};
+  const rpc = {
+    call: async (method: string, params?: Record<string, unknown>) => {
+      log.push({ method, params });
+      const hit = routes[method];
+      if (hit === undefined) return {};
+      if (hit instanceof Error) throw hit;
+      return typeof hit === 'function' ? (hit as (p: Record<string, unknown>) => unknown)(params ?? {}) : hit;
+    },
+    onEvent: (h: Handler) => { handlers.push(h); return () => undefined; },
+    onOpen: () => () => undefined,
+    onClose: () => () => undefined,
+    onEpoch: () => () => undefined,
+  };
+  const slots = {
+    entries: (key: string) => (key === 'agent-pane:tab' ? opts.tabs ?? [] : []),
+    version: () => 0,
+  };
+  // 页签解析面（extensionTabs）的缓存失效轴 = slots/changed 版本计数——安装后
+  // bump 一次，computed 重读桩（同 use-agent-settings.test）
+  const slotHandlers: Array<(key: string) => void> = [];
+  const ctx = { rpc, slots, on: (_event: 'slots/changed', cb: (key: string) => void) => { slotHandlers.push(cb); return () => undefined; } };
+  setClientRuntime(ctx as never);
+  initSettingsTabs(ctx as never);
+  for (const h of slotHandlers) h('agent-pane:tab');
+  return { log, calls: () => log.map((l) => l.method), routes };
+}
 
 /** 挂载组件（props + 监听器合并成 h 的第二参）；返回根节点 */
 function mount(component: unknown, props: Record<string, unknown>, listeners: Record<string, (...a: never[]) => void> = {}): HTMLElement {
@@ -41,64 +111,95 @@ function typeInto(input: HTMLInputElement, value: string): void {
 
 const POOLS = { llmProviders: { zai: { defaultModel: 'glm-4.6' } } };
 
-describe('cr-1687 · 列表页（AgentListPane）', () => {
+describe('cr-1700 · 清单列（AgentListPane）', () => {
   const agents = [
     { id: 'abap-dev', name: 'ABAP 开发顾问', toolMode: 'tc-programmatic', model: 'glm-4.6', provider: 'zai', levels: { browser: 'manipulate' } },
     { id: 'plain', name: '普通助手' },
   ];
 
-  it('行卡：人话档位徽章 + 浏览器层级 + 带来源的模型摘要；不出原词 tc-programmatic', async () => {
-    const root = mount(AgentListPane, { agents, pools: POOLS });
+  it('行只陈述身份（名称 / ID）：档位徽章 / 模型摘要随列表页形态退役；选中位高亮', async () => {
+    const selects: string[] = [];
+    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: 'abap-dev' }, { onSelect: (id: string) => selects.push(id) });
     await tick();
     const text = root.textContent ?? '';
-    expect(text).toContain('Agent 设置');
     expect(text).toContain('ABAP 开发顾问');
-    expect(text).toContain('程序化');
-    expect(text).toContain('浏览器 · 交互');
-    expect(text).toContain('zai / glm-4.6');
-    // 跟随全局默认（plain）与显式钉定（abap-dev）是两件事——来源词可辨
-    expect(text).toContain('全局默认 zai / glm-4.6');
-    expect(text).not.toContain('tc-programmatic');
-    expect(text).not.toContain('标签'); // 搜索占位不再承诺按标签搜
+    expect(text).toContain('abap-dev');
+    expect(text).toContain('2 个 Agent');
+    for (const gone of ['程序化', '浏览器 · 交互', 'glm-4.6', '标签']) expect(text).not.toContain(gone);
+    const rows = root.querySelectorAll<HTMLButtonElement>('.as-row-main');
+    expect(rows).toHaveLength(2);
+    // 选中态落在行底座（底色 + 删除钮常显），主区持 aria-current
+    expect(rows[0]!.closest('.as-row')?.classList.contains('is-selected')).toBe(true);
+    expect(rows[0]!.getAttribute('aria-current')).toBe('true');
+    expect(rows[1]!.getAttribute('aria-current')).toBeNull();
+    rows[1]!.click();
+    expect(selects).toEqual(['plain']);
   });
 
-  it('点行卡主区进入配置（emit edit）；搜索按名称 / ID 过滤并出计数', async () => {
-    const edits: string[] = [];
-    const root = mount(AgentListPane, { agents, pools: POOLS }, { onEdit: (id: string) => edits.push(id) });
+  it('行内删除（cr-1720）：删除钮在主区外——点击 emit delete 且不触发选中；只有选中行的钮进 Tab 序', async () => {
+    const selects: string[] = [];
+    const deletes: string[] = [];
+    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: 'abap-dev' }, {
+      onSelect: (id: string) => selects.push(id),
+      onDelete: (id: string) => deletes.push(id),
+    });
     await tick();
-    const mains = root.querySelectorAll<HTMLButtonElement>('.as-row-main');
-    expect(mains).toHaveLength(2);
-    mains[0]!.click();
-    expect(edits).toEqual(['abap-dev']);
+    const dels = root.querySelectorAll<HTMLButtonElement>('.as-row-del');
+    expect(dels).toHaveLength(2);
+    expect(dels[0]!.getAttribute('aria-label')).toBe('删除「ABAP 开发顾问」');
+    expect(dels[0]!.hasAttribute('tabindex')).toBe(false); // 选中行：键盘可达
+    expect(dels[1]!.getAttribute('tabindex')).toBe('-1'); // 未选中行：悬停可点，不占 Tab 序
+    dels[1]!.click();
+    expect(deletes).toEqual(['plain']);
+    expect(selects).toEqual([]);
+    // 主区仍是 button（键盘可达）；删除钮不在其内（button 不可嵌套）
+    expect(dels[0]!.closest('.as-row-main')).toBeNull();
+  });
+
+  it('搜索按名称 / ID 过滤，脚注出计数；无匹配有提示', async () => {
+    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: '' });
+    await tick();
     typeInto(root.querySelector<HTMLInputElement>('input')!, 'abap');
     await tick();
-    expect(root.querySelectorAll('.as-row-main')).toHaveLength(1);
-    expect(root.textContent).toContain('1 / 2');
+    expect(root.querySelectorAll('.as-row')).toHaveLength(1);
+    expect(root.textContent).toContain('1 / 2 个');
+    typeInto(root.querySelector<HTMLInputElement>('input')!, 'zzz');
+    await tick();
+    expect(root.querySelectorAll('.as-row')).toHaveLength(0);
+    expect(root.textContent).toContain('无匹配的 Agent');
   });
 
-  it('未配置模型警示：无模型且池无连接出 warn 徽章；虚拟身份不判', async () => {
+  it('滚动条悬停显隐（cr-1720）：指针进出滚动区切 scroll-visible 类', async () => {
+    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: '' });
+    await tick();
+    const scroller = root.querySelector<HTMLElement>('.as-scroll')!;
+    expect(scroller.classList.contains('scroll-visible')).toBe(false);
+    scroller.dispatchEvent(new MouseEvent('mouseenter'));
+    await tick();
+    expect(scroller.classList.contains('scroll-visible')).toBe(true);
+    scroller.dispatchEvent(new MouseEvent('mouseleave'));
+    await tick();
+    expect(scroller.classList.contains('scroll-visible')).toBe(false);
+  });
+
+  it('未配置模型提示：无模型且池无连接出 warn 徽章；虚拟身份不判', async () => {
+
     const root = mount(AgentListPane, {
       agents: [{ id: 'x', name: '甲' }, { id: 'user', name: '我', virtual: true }],
       pools: { llmProviders: {} },
+      activeId: '',
     });
     await tick();
     expect(root.querySelectorAll('.ui-badge.warn')).toHaveLength(1);
     expect(root.textContent).toContain('未配置模型');
-    expect(root.textContent).toContain('虚拟');
   });
+});
 
-  it('装载态：首载空表不闪「暂无 Agent」的误导空态', async () => {
-    const root = mount(AgentListPane, { agents: [], pools: POOLS, loading: true });
-    await tick();
-    expect(root.textContent).not.toContain('暂无 Agent');
-    expect(root.querySelector('[role="status"]')).not.toBeNull();
-  });
-
-  it('新建：名称必填校验；提交 emit create 载荷（Modal 传送 body）', async () => {
+describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
+  it('名称必填校验；提交 emit create 载荷并关闭（Modal 传送 body）', async () => {
     const created: unknown[] = [];
-    const root = mount(AgentListPane, { agents, pools: POOLS }, { onCreate: (p: unknown) => created.push(p) });
-    await tick();
-    btn('新建 Agent', root)!.click();
+    let closed = 0;
+    mount(AgentCreateDialog, { visible: true }, { onCreate: (p: unknown) => created.push(p), onClose: () => { closed++; } });
     await tick();
     expect(document.body.textContent).toContain('留空则按名称自动生成');
     btn('创建')!.click();
@@ -109,10 +210,60 @@ describe('cr-1687 · 列表页（AgentListPane）', () => {
     btn('创建')!.click();
     await tick();
     expect(created).toEqual([{ name: '新同学' }]);
+    expect(closed).toBe(1);
+  });
+
+  it('模型单下拉（cr-1723）：只有「模型」一行、按连接分组；选择写进创建载荷的三种形态', async () => {
+    installRuntime({ routes: {
+      'config/get': { config: { llmProviders: {
+        zai: { defaultModel: 'glm-4.6', models: ['glm-4.6', 'glm-5'] },
+        gw: { models: ['g-1'] },
+      } } },
+    } });
+    const created: unknown[] = [];
+    mount(AgentCreateDialog, { visible: true }, { onCreate: (p: unknown) => created.push(p) });
+    await settle();
+    expect(Array.from(document.body.querySelectorAll('.ui-field-label-name'), (t) => t.textContent?.trim())).toEqual(['名称', 'ID', '模型']);
+    expect(document.body.querySelectorAll('.ui-sel')).toHaveLength(1); // 无「连接」下拉
+    typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!, '新同学');
+    /** 弹层 Teleport 到 body：开（已开则复用）/ 关；选中即关 */
+    const menuOf = () => document.body.querySelector<HTMLElement>('.ui-sel-menu');
+    const toggle = async () => { document.body.querySelector<HTMLButtonElement>('.ui-sel-trigger')!.click(); await settle(); };
+    const open = async () => { if (!menuOf()) await toggle(); return menuOf()!; };
+    const menu = await open();
+    expect(Array.from(menu.querySelectorAll('.ui-dd-group'), (g) => g.textContent?.trim())).toEqual(['zai', 'gw']);
+    expect(Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim())).toEqual([
+      '默认（全局默认模型）', '连接默认（glm-4.6）', 'glm-4.6', 'glm-5', '连接默认（g-1）', 'g-1',
+    ]);
+    await toggle(); // 关（未选）
+    const picks = [
+      ['连接默认（glm-4.6）', { name: '新同学', provider: 'zai' }], // 跟随该连接默认模型（引用）
+      ['glm-5', { name: '新同学', provider: 'zai', llm: { model: 'glm-5' } }], // 钉死
+      ['默认（全局默认模型）', { name: '新同学' }], // 不指定
+    ] as const;
+    for (const [label, expected] of picks) {
+      const m = await open();
+      Array.from(m.querySelectorAll<HTMLButtonElement>('.ui-dd-opt')).find((b) => b.textContent?.trim() === label)!.click();
+      await settle();
+      expect(menuOf()).toBeNull(); // 选中即关
+      btn('创建')!.click();
+      expect(created.at(-1)).toEqual(expected);
+    }
+  });
+
+  it('窄容器快建弹窗（AgentList）接同一数据面：单下拉、无「Provider」行、载荷经 modelPickerPayload（源码对拍——该件依赖五个 store，不整挂）', () => {
+    const src = readFileSync(join(here, '../client/AgentList.vue'), 'utf-8');
+    expect(src).toContain("import { modelPickerPayload, useModelPicker } from './modelPicker.ts';");
+    expect(src).toContain("const { options: dialogModelOptions, ensureLoaded: ensureModelOptions } = useModelPicker('默认（全局默认模型）');");
+    expect(src).toContain('<label>模型</label><Select :options="dialogModelOptions" :model-value="selModel" @update:model-value="selModel = $event" />');
+    expect(src).toContain('Object.assign(body, modelPickerPayload(selModel.value));');
+    for (const gone of ['<label>Provider</label>', 'dialogProviderOptions', 'onDialogProviderChange', 'loadPoolModelCache', 'selProvider', 'poolModels']) {
+      expect(src).not.toContain(gone);
+    }
   });
 });
 
-describe('cr-1687 · 编辑器（AgentPane）', () => {
+describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
   const base = {
     agentId: 'a1',
     agents: [{ id: 'a1', name: '甲', avatar: null }, { id: 'a2', name: '乙', avatar: null }],
@@ -121,7 +272,13 @@ describe('cr-1687 · 编辑器（AgentPane）', () => {
     effective: { name: '甲' },
     sysContent: '', sysEnabled: false, agentContent: '', agentEnabled: false,
     timers: [],
-    llmSchemas: {},
+    llmSchemas: {
+      zai: [
+        { key: 'model', label: '模型 ID', type: 'string', description: '' },
+        { key: 'reasoning_effort', label: '推理力度', type: 'string', description: '' },
+        { key: 'temperature', label: '温度', type: 'number', description: '' },
+      ],
+    },
     pools: { llmProviders: {} },
   };
 
@@ -133,19 +290,50 @@ describe('cr-1687 · 编辑器（AgentPane）', () => {
     });
     return { root, updates };
   }
+  /** 表单头的名称输入（cr-1720：标题样式的输入框；value = 草稿名，空 = 回落显示 ID） */
+  const nameField = (root: HTMLElement) => root.querySelector<HTMLInputElement>('.as-form-name')!;
+  /** 分区的字段行（按行标文字找——模型 / 思考强度等） */
+  const rowOf = (root: HTMLElement, label: string) => Array.from(root.querySelectorAll('.ui-field'))
+    .find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === label)!;
+  /** 打开某字段行里的下拉（kit Select 弹层 Teleport 到 body） */
+  async function openSelect(root: HTMLElement, label: string): Promise<HTMLElement> {
+    rowOf(root, label).querySelector<HTMLButtonElement>('.ui-sel-trigger')!.click();
+    await settle();
+    return document.body.querySelector<HTMLElement>('.ui-sel-menu')!;
+  }
+  const optionNamed = (menu: HTMLElement, name: string) => Array.from(menu.querySelectorAll<HTMLButtonElement>('.ui-dd-opt'))
+    .find((b) => b.textContent?.trim() === name)!;
+  const optionNames = (menu: HTMLElement) => Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim());
 
-  it('页头身份 + 四页签；基本信息出抉择组与选中档说明；上下切换启闭正确', async () => {
-    const { root } = mountEditor();
+  it('分区单页纵排、无页签；表单头出身份（名称可编辑 + 换图入口）与常驻撤销 / 保存（无未保存更改时禁用）；表单无删除入口', async () => {
+    const events: string[] = [];
+    const { root } = mountEditor({}, { onRevert: () => events.push('revert'), onSave: () => events.push('save') });
     await tick();
-    const text = root.textContent ?? '';
-    expect(text).toContain('a1');
-    for (const t of ['基本信息', '人格', '模型', '定时任务']) expect(btn(t, root), t).toBeDefined();
-    expect(text).toContain('工具调用模式');
-    expect(text).toContain('run_code');
-    expect(text).toContain('浏览器层级');
-    expect(root.querySelectorAll('.ui-seg-btn.on')).toHaveLength(2);
-    expect(root.querySelector<HTMLButtonElement>('button[aria-label="上一个 Agent"]')!.disabled).toBe(true);
-    expect(root.querySelector<HTMLButtonElement>('button[aria-label="下一个 Agent"]')!.disabled).toBe(false);
+    expect(root.querySelectorAll('.ui-tab')).toHaveLength(0);
+    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['基本信息', '模型', '人格', '定时任务']);
+    expect(nameField(root)?.value).toBe('甲');
+    expect(root.querySelector('.as-form-sub')?.textContent).toContain('a1');
+    expect(root.querySelector('button[aria-label="更换头像"]')).not.toBeNull(); // 头像 = 换图入口（编辑徽章引导）
+    expect(root.querySelector('.as-form-foot, .as-row-del')).toBeNull(); // 删除入口不在此（在清单行）
+    // 上下切换 / 返回随切页形态退役
+    expect(root.querySelector('button[aria-label="上一个 Agent"]')).toBeNull();
+    expect(btn('返回', root)).toBeUndefined();
+    const revert = btn('撤销更改', root)!;
+    const save = btn('保存配置', root)!;
+    expect(revert.disabled).toBe(true);
+    expect(save.disabled).toBe(true);
+    revert.click();
+    save.click();
+    expect(events).toEqual([]);
+  });
+
+  it('有未保存更改：撤销 / 保存启用并 emit', async () => {
+    const events: string[] = [];
+    const { root } = mountEditor({ dirty: true }, { onRevert: () => events.push('revert'), onSave: () => events.push('save') });
+    await tick();
+    btn('撤销更改', root)!.click();
+    btn('保存配置', root)!.click();
+    expect(events).toEqual(['revert', 'save']);
   });
 
   it('工具调用模式抉择写回 toolMode；缺省档写 null（清键）', async () => {
@@ -170,20 +358,18 @@ describe('cr-1687 · 编辑器（AgentPane）', () => {
     expect(bare.updates.at(-1)?.levels).toBeNull();
   });
 
-  it('browser 行未装备：层级抉择置灰 + 去向说明（不给选了不生效的空操作）', async () => {
+  it('browser 行未装备：收成单行提示，不出层级抉择组（cr-1719——行未装备 = 无 browser 工具）', async () => {
     const { root, updates } = mountEditor({ rows: ['fs-tools'] });
     await tick();
-    expect(root.textContent).toContain('browser 行未装备');
-    expect(Array.from(root.querySelectorAll<HTMLButtonElement>('.ui-seg-btn')).filter((b) => b.disabled)).toHaveLength(4);
-    btn('注入', root)!.click();
+    expect(root.textContent).toContain('未装备 browser 行');
+    expect(btn('注入', root)).toBeUndefined();
+    expect(root.textContent).not.toContain('browser 行未装备');
     expect(updates).toHaveLength(0);
   });
 
-  it('人格页签：双文档开关（未启用不出代码域；开启即 emit）', async () => {
+  it('人格分区：双文档开关（未启用不出代码域；开启即 emit）', async () => {
     const enabled: boolean[] = [];
     const { root } = mountEditor({}, { 'onUpdate:agentEnabled': (v: boolean) => enabled.push(v) });
-    await tick();
-    btn('人格', root)!.click();
     await tick();
     expect(root.textContent).toContain('AGENTS.md');
     expect(root.textContent).toContain('SYSTEM.md');
@@ -193,10 +379,334 @@ describe('cr-1687 · 编辑器（AgentPane）', () => {
     expect(enabled).toEqual([true]);
   });
 
-  it('名称输入写回 raw.name（其余字段原样随行）', async () => {
+  it('名称在表单头：输入写回 raw.name（其余字段原样随行）；清空时回落显示 ID（占位）', async () => {
     const { root, updates } = mountEditor();
     await tick();
-    typeInto(root.querySelector<HTMLInputElement>('input[placeholder="输入 Agent 名称"]')!, '新名字');
+    const field = nameField(root);
+    expect(field.getAttribute('aria-label')).toBe('Agent 名称');
+    expect(field.placeholder).toBe('a1');
+    typeInto(field, '新名字');
     expect(updates.at(-1)).toMatchObject({ name: '新名字', toolMode: 'tc-programmatic' });
+  });
+
+
+  it('字段行左右布局（cr-1720）：短控件行标 short-control 且装紧凑组；多行文本行不并排', async () => {
+    const { root } = mountEditor();
+    await tick();
+    expect(root.querySelector('.ui-field-group.is-compact')).not.toBeNull();
+    const shortLabels = Array.from(root.querySelectorAll('.ui-field.is-short .ui-field-label-name'), (t) => t.textContent?.trim());
+    expect(shortLabels).toEqual(['工具调用模式', '浏览器层级', '模型', '思考强度']);
+    // 人格文档是多行文本——不并排，也不在紧凑组内
+    for (const label of ['AGENTS.md', 'SYSTEM.md']) {
+      const row = Array.from(root.querySelectorAll('.ui-field')).find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === label)!;
+      expect(row.classList.contains('is-short')).toBe(false);
+      expect(row.closest('.ui-field-group')?.classList.contains('is-compact')).toBe(false);
+    }
+  });
+
+  it('模型区 = 模型 + 思考强度两行（当前生效读出 / 来源徽章 / 字段平铺退役）；其余字段无覆盖不渲染', async () => {
+    const { root } = mountEditor();
+    await tick();
+    expect(root.querySelector('.ap-llm-effective')).toBeNull();
+    expect(root.textContent).not.toContain('当前生效');
+    expect(root.textContent).not.toContain('温度');
+    // 模型行 = 单下拉按连接分组（cr-1722：连接 × 模型双下拉合并，同「默认会话设置」的模型行）
+    expect(rowOf(root, '模型').querySelectorAll('.ui-sel')).toHaveLength(1);
+    expect(root.textContent).not.toContain('推理力度');
+  });
+
+  it('模型单下拉（cr-1722）：按连接分组——默认 / 连接默认 / 逐个模型；选择写回对应 raw.llm 形态', async () => {
+    const pools = { llmProviders: {
+      zai: { defaultModel: 'glm-4.6', models: ['glm-4.6', 'glm-5'] },
+      gw: { models: ['g-1'] },
+    } };
+    const { root, updates } = mountEditor({ pools });
+    await tick();
+    const row = rowOf(root, '模型');
+    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('默认（全局默认模型）');
+    expect(row.textContent).toContain('当前默认：glm-4.6 · zai'); // 说明位读出默认解析（zai = 缺省首条连接）
+    const menu = await openSelect(root, '模型');
+    expect(Array.from(menu.querySelectorAll('.ui-dd-group'), (g) => g.textContent?.trim())).toEqual(['zai', 'gw']);
+    expect(optionNames(menu)).toEqual([
+      '默认（全局默认模型）', '连接默认（glm-4.6）', 'glm-4.6', 'glm-5', '连接默认（g-1）', 'g-1',
+    ]);
+    optionNamed(menu, '连接默认（glm-4.6）').click(); // 组首项 = 跟随该连接的默认模型（引用）
+    expect(updates.at(-1)?.llm).toEqual({ provider: 'zai', model: '' });
+    optionNamed(await openSelect(root, '模型'), 'glm-5').click(); // 逐个模型 = 钉死
+    expect(updates.at(-1)?.llm).toEqual({ provider: 'zai', model: 'glm-5' });
+    optionNamed(await openSelect(root, '模型'), '默认（全局默认模型）').click();
+    expect(updates.at(-1)?.llm).toEqual({ provider: '', model: '' }); // 继承全局（保存时转 null）
+  });
+
+  it('模型单下拉选中值（cr-1722）：钉死与跟随连接默认显示「连接 · 选项名」；不可达引用与存量裸名保显', async () => {
+    const pools = { llmProviders: { zai: { defaultModel: 'glm-4.6', models: ['glm-4.6'] } } };
+    const valueText = async (llm: Record<string, unknown>) => {
+      const { root } = mountEditor({ pools, raw: { name: '甲', llm } });
+      await tick();
+      return rowOf(root, '模型').querySelector('.ui-sel-value')?.textContent?.trim();
+    };
+    expect(await valueText({ provider: 'zai', model: 'glm-4.6' })).toBe('zai · glm-4.6');
+    expect(await valueText({ provider: 'zai', model: '' })).toBe('zai · 连接默认（glm-4.6）');
+    expect(await valueText({ provider: 'zai', model: 'gone' })).toBe('已不可用 · zai · gone'); // 模型不在清单
+    // 存量裸名（连接未指定）：全部连接清单都不含 = 确证不可达；有连接清单未出 = 拿不准按可达，不标「不可用」
+    expect(await valueText({ model: 'bare-model' })).toBe('已不可用 · bare-model');
+    const { root } = mountEditor({
+      pools: { llmProviders: { zai: { models: ['glm-4.6'] }, other: {} } },
+      raw: { name: '甲', llm: { model: 'bare-model' } },
+    });
+    await tick();
+    expect(rowOf(root, '模型').querySelector('.ui-sel-value')?.textContent?.trim()).toBe('bare-model');
+  });
+
+  it('模型池无可选模型：下拉出禁选的说明项（点击不写回）', async () => {
+    const { root, updates } = mountEditor({ pools: { llmProviders: { zai: { defaultModel: 'glm-4.6' } } } });
+    await tick();
+    const menu = await openSelect(root, '模型');
+    expect(optionNames(menu)).toEqual(['默认（全局默认模型）', '暂无可选模型（连接未配置或未发现清单——到「模型管理」读取）']);
+    expect(menu.querySelectorAll('.ui-dd-opt')[1]!.getAttribute('aria-disabled')).toBe('true');
+    menu.querySelectorAll<HTMLButtonElement>('.ui-dd-opt')[1]!.click();
+    expect(updates).toHaveLength(0);
+  });
+
+  it('跟随连接默认态（连接显式 + 模型空）也点亮非默认左条；恢复默认双清', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', llm: { provider: 'zai', model: '' } } });
+    await tick();
+    const reset = root.querySelector<HTMLButtonElement>('button[aria-label="恢复为默认（跟随该连接的默认模型）"]')!;
+    expect(reset.closest('.ui-field')?.classList.contains('is-non-default')).toBe(true);
+    reset.click();
+    expect(updates.at(-1)?.llm).toEqual({ provider: '', model: '' });
+  });
+
+  it('其余字段的存量覆盖保显可复位（不制造看不见的覆盖）', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', llm: { temperature: 0.3, reasoning_effort: 'high' } } });
+    await tick();
+    expect(root.textContent).toContain('温度');
+    const resets = Array.from(root.querySelectorAll<HTMLButtonElement>('button[aria-label^="恢复为"]'));
+    expect(resets).toHaveLength(2); // 思考强度 + 温度（模型未覆盖，无钮）
+    resets[1]!.click();
+    // 缺键只是「未提及 = 不动」——服务端深合并清不掉存量覆盖，须显式 null（cr-1720）
+    expect(updates.at(-1)?.llm).toEqual({ temperature: null, reasoning_effort: 'high' });
+  });
+
+  it('清除标记（null）视同未覆盖：不出行、无恢复钮，思考强度读回继承的有效档位', async () => {
+    const { root, updates } = mountEditor({
+      raw: { name: '甲', llm: { temperature: null, reasoning_effort: null } },
+      effective: { llm: { reasoning_effort: 'max' } },
+    });
+    await tick();
+    expect(root.textContent).not.toContain('温度');
+    expect(root.querySelector('button[aria-label^="恢复为"]')).toBeNull();
+    const row = Array.from(root.querySelectorAll('.ui-field')).find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === '思考强度')!;
+    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('max');
+    expect(updates).toHaveLength(0);
+  });
+
+  it('思考强度选「默认」= 恢复继承（null 清除词形）', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', llm: { reasoning_effort: 'high' } } });
+    await tick();
+    root.querySelector<HTMLButtonElement>('button[aria-label^="恢复为继承"]')!.click();
+    expect(updates.at(-1)?.llm).toEqual({ reasoning_effort: null });
+  });
+
+  it('模型覆盖 → 恢复默认清连接与模型；覆盖态行点亮非默认左条', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', llm: { provider: 'zai', model: 'glm-4.6' } } });
+    await tick();
+    const reset = root.querySelector<HTMLButtonElement>('button[aria-label="恢复为默认（跟随该连接的默认模型）"]')!;
+    expect(reset.closest('.ui-field')?.classList.contains('is-non-default')).toBe(true);
+    reset.click();
+    expect(updates.at(-1)?.llm).toEqual({ provider: '', model: '' });
+  });
+
+  it('定时任务并入统一保存：本区无保存钮；分区头「添加」打开编辑弹窗', async () => {
+    const { root } = mountEditor({
+      timers: [{ id: 't1', enabled: true, label: '晨间简报', when: [{ kind: 'daily', at: '09:00' }], action: { text: '汇总昨日动态' } }],
+    });
+    await tick();
+    expect(root.querySelector('.timer-item')).not.toBeNull();
+    expect(root.textContent).toContain('晨间简报');
+    expect(btn('保存定时配置', root)).toBeUndefined();
+    btn('添加', root)!.click();
+    await tick();
+    expect(document.body.textContent).toContain('新增定时任务');
+  });
+
+  it('插件分区：settings-tab:agent 条目成独立分区（标题 + 组件 + base props）', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const Plug = {
+      inheritAttrs: false,
+      props: ['agentId', 'raw', 'effective'],
+      setup: (p: Record<string, unknown>) => { seen.push({ ...p }); return () => h('div', { class: 'plug-body' }, 'X 分区内容'); },
+    };
+    installRuntime({ tabs: [{ meta: { def: { id: 'x', label: 'X 分区', component: Plug } } }] });
+    const { root } = mountEditor();
+    await tick();
+    expect(Array.from(root.querySelectorAll('.as-sec-title')).at(-1)?.textContent?.trim()).toBe('X 分区');
+    expect(root.querySelector('.plug-body')?.textContent).toBe('X 分区内容');
+    expect(seen.at(-1)).toMatchObject({ agentId: 'a1' });
+  });
+});
+
+describe('cr-1700 · 宿主编排（AgentSettingsHost）', () => {
+  let agents: Array<Record<string, unknown>>;
+  let rt: ReturnType<typeof installRuntime>;
+
+  beforeEach(() => {
+    agents = [{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }];
+    rt = installRuntime({
+      routes: {
+        'agents/list': () => ({ agents: agents.map((a) => ({ ...a, hasAvatar: false })) }),
+        'agents/get-config': (p: { agentId: string }) => {
+          const a = agents.find((x) => x.id === p.agentId);
+          if (!a) throw new Error('unknown agent: ' + p.agentId);
+          return { config: { ...a, rows: { include: ['browser'] } } };
+        },
+        'agents/create': () => {
+          agents = [...agents, { id: 'new-id', name: '新同学' }];
+          return { config: { id: 'new-id' } };
+        },
+        'agents/delete': (p: { agentId: string }) => {
+          agents = agents.filter((a) => a.id !== p.agentId);
+          return {};
+        },
+      },
+    });
+  });
+
+  /** 清单行主区（button——.as-row 是行底座，删除钮在主区外） */
+  const rowsOf = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLButtonElement>('.as-row-main'));
+  /** 表单头名称输入的草稿值（cr-1720：名称是标题样式的输入框；空 = 清空后回落显示 ID） */
+  const formName = (root: HTMLElement) => root.querySelector<HTMLInputElement>('.as-form-name')?.value ?? '';
+  const nameInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('input[aria-label="Agent 名称"]')!;
+  /** 清单行的行内删除钮（入口在清单行——表单无页脚） */
+  const delBtn = (root: HTMLElement, idx = 0) => root.querySelectorAll<HTMLButtonElement>('.as-row-del')[idx]!;
+
+  it('进入即自动选中清单首位；清单与表单同屏（单屏双栏，无页签）', async () => {
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    expect(rowsOf(root)).toHaveLength(2);
+    expect(rowsOf(root)[0]!.closest('.as-row')?.classList.contains('is-selected')).toBe(true);
+    expect(formName(root)).toContain('甲');
+
+    expect(root.querySelectorAll('.ui-tab')).toHaveLength(0);
+    expect(rt.calls()).toContain('agents/get-config');
+    expect(btn('保存配置', root)!.disabled).toBe(true);
+  });
+
+  it('外部定位（settingsAgentTarget）：直达目标 Agent，不选首位', async () => {
+    ui.globalSettingsVisible = true;
+    ui.settingsAgentTarget = 'b';
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    expect(formName(root)).toContain('乙');
+    expect(rt.calls().filter((c) => c === 'agents/get-config')).toHaveLength(1);
+  });
+
+  it('点选即高亮（装载中）且上一位的数据留到新数据到达，装载后表单换人', async () => {
+    // 乙的配置读取挂起：复现「已点选、新数据未到」的装载窗口
+    let release: () => void = () => undefined;
+    rt.routes['agents/get-config'] = async (p: { agentId: string }) => {
+      if (p.agentId === 'b') await new Promise<void>((r) => { release = r; });
+      return { config: { id: p.agentId, name: p.agentId === 'b' ? '乙' : '甲', rows: { include: ['browser'] } } };
+    };
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    const second = rowsOf(root)[1]!;
+    second.click();
+    await tick();
+    expect(second.getAttribute('aria-current')).toBe('true'); // 装载中即高亮
+    expect(formName(root)).toContain('甲'); // 上一位的数据留到新数据到达
+    release();
+    await settle();
+    expect(formName(root)).toContain('乙');
+    expect(rowsOf(root)[0]!.getAttribute('aria-current')).toBeNull();
+  });
+
+
+  it('未保存守护：换选先确认——取消留在原位（编辑保留），确认则丢弃并换选', async () => {
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    rowsOf(root)[1]!.click();
+    await settle();
+    typeInto(nameInput(root), '乙改名');
+    await tick();
+    expect(btn('保存配置', root)!.disabled).toBe(false);
+    expect(ui.agentEditorDirty).toBe(true);
+    rowsOf(root)[0]!.click();
+    await settle(1);
+    expect(document.body.querySelector('.cd-msg')).not.toBeNull();
+    btn('取消')!.click();
+    await settle(1);
+    expect(formName(root)).toContain('乙');
+    expect(nameInput(root).value).toBe('乙改名');
+    rowsOf(root)[0]!.click();
+    await settle(1);
+    btn('放弃更改并离开')!.click();
+    await settle();
+    expect(formName(root)).toContain('甲');
+    expect(nameInput(root).value).toBe('甲');
+    expect(ui.agentEditorDirty).toBe(false);
+  });
+
+  it('撤销：草稿回到保存基线（不发保存请求），保存钮回禁用', async () => {
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    typeInto(nameInput(root), '甲改名');
+    await tick();
+    btn('撤销更改', root)!.click();
+    await tick();
+    expect(nameInput(root).value).toBe('甲');
+    expect(btn('保存配置', root)!.disabled).toBe(true);
+    expect(rt.calls()).not.toContain('agents/update-config');
+  });
+
+  it('删除（清单行）：取消不动；确认后删除，选中位让给邻居；表单无页脚，窄容器选择条留删除入口', async () => {
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    expect(root.querySelector('.as-form-foot')).toBeNull();
+    expect(root.querySelector('button[aria-label="删除所选 Agent"]')).not.toBeNull(); // 清单列收起时的入口
+    delBtn(root).click();
+    await settle(1);
+    btn('取消')!.click();
+    await settle(1);
+    expect(rowsOf(root)).toHaveLength(2);
+    expect(rt.calls()).not.toContain('agents/delete');
+    delBtn(root).click();
+    await settle(1);
+    btn('永久删除')!.click();
+    await settle();
+    expect(rt.log.filter((l) => l.method === 'agents/delete').map((l) => l.params)).toEqual([{ agentId: 'a' }]);
+    expect(rowsOf(root)).toHaveLength(1);
+    expect(formName(root)).toContain('乙');
+  });
+
+  it('删除非选中位：确认后删，选中位与其未保存编辑不动', async () => {
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    typeInto(nameInput(root), '甲改名');
+    await tick();
+    delBtn(root, 1).click(); // 乙（未选中）
+    await settle(1);
+    expect(document.body.querySelector('.cd-msg')?.textContent).toContain('「乙」');
+    btn('永久删除')!.click();
+    await settle();
+    expect(rt.log.filter((l) => l.method === 'agents/delete').map((l) => l.params)).toEqual([{ agentId: 'b' }]);
+    expect(rowsOf(root)).toHaveLength(1);
+    expect(rowsOf(root)[0]!.getAttribute('aria-current')).toBe('true');
+    expect(nameInput(root).value).toBe('甲改名');
+    expect(btn('保存配置', root)!.disabled).toBe(false);
+  });
+
+
+  it('新建：弹窗提交 → 服务端派生 id → 清单刷新并选中新 Agent', async () => {
+    const root = mount(AgentSettingsHost, {});
+    await settle();
+    root.querySelector<HTMLButtonElement>('button[aria-label="新建 Agent"]')!.click();
+    await tick();
+    typeInto(document.body.querySelector<HTMLInputElement>('input[placeholder="如：ABAP 开发顾问"]')!, '新同学');
+    btn('创建')!.click();
+    await settle();
+    expect(rt.calls()).toContain('agents/create');
+    expect(rowsOf(root)).toHaveLength(3);
+    expect(formName(root)).toContain('新同学');
   });
 });

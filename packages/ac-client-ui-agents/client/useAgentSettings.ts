@@ -1,5 +1,5 @@
 // ============================================================
-// client/useAgentSettings.ts —— Agent 设置节编排（列表 / 编辑器共用）
+// client/useAgentSettings.ts —— Agent 设置节编排（清单 / 表单共用）
 //（M29 P1-3b 自 settings/useSettings 的 agent 编辑半边归域迁入）
 //
 // 动机（复审 F3 + M28 P2.5 遗留修复）：节迁入本行时编辑编排曾留 settings 的
@@ -11,12 +11,16 @@
 //   · 装配通道（agents/assembly 读写）只在第三方插件页签在场时走——页签组件
 //     经 raw.tools / raw.settings 读写装配差异是其唯一消费方；面板自有的装配
 //     UI 已随 cr-1682 迁「插件与装配 → Agent 基座」。此前无条件加载：
-//     agents/assembly 的工具目录要经编排面到壳内干跑，开一次编辑器可能拉起
+//     agents/assembly 的工具目录要经编排面到壳内干跑，开一次表单可能拉起
 //     该 Agent 的壳。
 //   · 动作回执：loadAgent 失败回 false（宿主留在列表并呈现错误）；createAgent
-//     回服务端派生 id（自动 id 的新建也能直进编辑器）。
+//     回服务端派生 id（自动 id 的新建也能直进表单）。
 //   · 装配热刷新只替换 tools / settings 两键时同步改写脏检测基线的同两键——
 //     不再把未保存的档案编辑（名称等）静默基线化。
+//
+// cr-1700 2026-12-12 随面板改「清单 + 表单」单屏双栏：页头常驻「撤销更改」
+// （revertAgent——草稿回到保存基线）；定时任务并入统一保存（表单不再单独出
+// 定时保存钮——saveAgent 本就携带定时任务）。
 // ============================================================
 import { ref, computed } from 'vue';
 import type { AgentConfigViews, AssemblyData, AssemblyPatch, PoolData } from 'ac-client-ui-settings/client/api';
@@ -34,7 +38,7 @@ export interface AgentTimerFace {
   saveAgentTimers(agentId: string, entries: TimerEntry[], rpc: { call: unknown }): Promise<{ entries: TimerEntry[] }>;
 }
 
-/** Agent 清单条目（agents/list → fetchAgents 投影；列表页行卡数据源） */
+/** Agent 清单条目（agents/list → fetchAgents 投影；清单列行数据源） */
 export interface AgentBrief {
   id: string;
   name: string;
@@ -49,7 +53,7 @@ export interface AgentBrief {
   provider?: string;
 }
 
-/** 新建 Agent 的表单载荷（列表页新建弹窗 → createAgent） */
+/** 新建 Agent 的表单载荷（新建弹窗 → createAgent） */
 export interface CreateAgentPayload {
   id?: string;
   name: string;
@@ -84,7 +88,7 @@ function errMsg(e: unknown): string {
 }
 
 export function useAgentSettings(timerApi: AgentTimerFace) {
-  // ── 元数据（schemas / pools——编辑器模型页签数据源；agents——列表页） ──
+  // ── 元数据（schemas / pools——表单「模型」分区数据源；agents——清单列） ──
   const llmSchemas = ref<Record<string, any[]>>({});
   const pools = ref<PoolData>({ llmProviders: {}, searchProviders: {} });
   const agents = ref<AgentBrief[]>([]);
@@ -93,7 +97,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
    *  此前只写不渲染，保存 / 加载失败对用户不可见） */
   const error = ref('');
 
-  // ── 当前 Agent（编辑器状态：双视图 + 菜单行 + 文档 + 定时任务 + 装配） ──
+  // ── 当前 Agent（表单编辑状态：双视图 + 菜单行 + 文档 + 定时任务 + 装配） ──
   const agentId = ref('');
   const agentRaw = ref<Raw>({});
   const agentEffective = ref<Raw>({});
@@ -153,8 +157,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     }
   }
 
-  /** 重拉 Agent 清单（保存成功后——列表的名称 / 档位徽章即时反映落盘结果；
-   *  失败保留旧数据） */
+  /** 重拉 Agent 清单（保存成功后——清单的名称即时反映落盘结果；失败保留旧数据） */
   async function loadAgents(): Promise<void> {
     try {
       agents.value = (await fetchAgents(defaultRpc)).agents;
@@ -182,14 +185,14 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
   let agentLoadSeq = 0;
 
   /** 加载 Agent 配置（双视图 + 定时任务 + 装配视图）。回 false = 未装载成
-   *  （失败，或已被更晚的请求取代）——宿主据此不进编辑器。
+   *  （失败，或已被更晚的请求取代）——宿主据此不换人。
    *  竞态守卫：快速切换 Agent 时在途请求的晚到响应会覆盖新 Agent 的数据
    *  （dirty 基线错乱）——按请求序号丢弃过期响应。 */
   async function loadAgent(id: string): Promise<boolean> {
     const seq = ++agentLoadSeq;
     // 装载窗口：先撤基线与易串台的状态（上一位的定时任务 / 装配视图）——窗口内
-    // 不可保存、不残留他人定时任务；档案字段留到新数据到达再整体替换（上下
-    // 切换时编辑器不闪空表单）
+    // 不可保存、不残留他人定时任务；档案字段留到新数据到达再整体替换（换选
+    // 时表单不闪空）
     agentSaved.value = '';
     agentTimers.value = [];
     agentTimersSaved.value = '';
@@ -336,11 +339,6 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     }
   }
 
-  async function saveTimers(): Promise<boolean> {
-    error.value = '';
-    return saveTimersFor(agentId.value, agentTimers.value);
-  }
-
   /** 保存定时任务（身份快照版：saveAgent 携带进入时的目标与数据调用）。
    *  回包仅在"本地未继续编辑"时应用——保存 in-flight 期间用户又动了条目的话，
    *  服务端回显会把新编辑冲掉（丢失更新）。 */
@@ -386,10 +384,27 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     }
   }
 
-  /** 重置 Agent 编辑态（离开编辑器 / 节宿主卸载时调用——「已放弃」的编辑不复活） */
+  /** 重置 Agent 编辑态（取消选中 / 节宿主卸载时调用——「已放弃」的编辑不复活） */
   function resetAgent(): void {
     agentLoadSeq++; // 使在途 loadAgent 响应全部过期
     clearAgentState();
+  }
+
+  /** 撤销未保存编辑（页头常驻「撤销更改」）：草稿回到保存基线——配置 / 双文档 /
+   *  定时任务各自从基线快照还原；装配两键随已装载的装配视图回位（基线键序同步，
+   *  见 syncAssemblyFields）。头像上载即时落盘、不在草稿面，不随撤销回退。 */
+  function revertAgent(): void {
+    if (agentSaved.value === '') return;
+    const saved = JSON.parse(agentSaved.value) as {
+      config: Raw; sysEnabled: boolean; sysContent: string; agentEnabled: boolean; agentContent: string;
+    };
+    agentRaw.value = saved.config;
+    sysEnabled.value = saved.sysEnabled;
+    sysContent.value = saved.sysContent;
+    agentEnabled.value = saved.agentEnabled;
+    agentContent.value = saved.agentContent;
+    if (agentTimersSaved.value !== '') agentTimers.value = JSON.parse(agentTimersSaved.value);
+    if (agentAssembly.value !== null) syncAssemblyFields(agentAssembly.value);
   }
 
   // ── wire 订阅（装配热刷新；宿主卸载时 dispose） ──
@@ -433,7 +448,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     agentAssembly, agentAssemblyDirty, agentAssemblyError,
     // 动作
     loadMeta, loadAgents, loadAgent,
-    saveAgent, saveTimers, resetAgent,
+    saveAgent, resetAgent, revertAgent,
     createAgent, removeAgent,
     disposeWs, disposeOpen, disposeEpoch,
   };

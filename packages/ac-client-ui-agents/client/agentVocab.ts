@@ -4,18 +4,19 @@
 // tag 退役（cr-953 / cr-1082）后 AgentConfig 的档位面是结构化字段：
 //   · toolMode        工具调用模式（cr-1049 开放词——核心两档之外由模式行注册）
 //   · levels.browser  浏览器层级（observe ⊂ manipulate ⊂ inject）
-// 列表行卡徽章与编辑器抉择组共用本词面——此前两处各写一份，走散成
-// 「编辑器叫程序化、列表直接显示原词 tc-programmatic」。开放词未收录时
-// 原词显示（扩展档由模式行注册，面板不预知词表——不谎报、不丢弃）。
+// 表单抉择组与选中档说明用本词面（cr-1687 建立时列表行卡徽章共用——此前
+// 两处各写一份，走散成「编辑器叫程序化、列表直接显示原词 tc-programmatic」；
+// cr-1700 清单列只陈述身份，徽章函数随列表页形态退役）。开放词未收录时原词
+// 显示（扩展档由模式行注册，面板不预知词表——不谎报、不丢弃）。
 //
 // 纯模块（零 vue / 零 rpc）：tests/agent-vocab.test.ts 直测。
 // ============================================================
 
 export interface ToolModeVocab {
   id: string;
-  /** 抉择组段名 / 行卡徽章 */
+  /** 抉择组段名 */
   label: string;
-  /** 选中档说明（抉择组下方动态文案）/ 徽章 title */
+  /** 选中档说明（抉择组下方动态文案） */
   description: string;
 }
 
@@ -56,13 +57,6 @@ export function toolModeItems(current: string): Array<{ id: string; label: strin
   return items.some((i) => i.id === current)
     ? items
     : [...items, { id: current, label: toolModeVocabOf(current).label }];
-}
-
-/** 行卡徽章：缺省档是常态不占位；null = 不出徽章 */
-export function toolModeBadgeOf(id: string | undefined): { label: string; title: string } | null {
-  if (!id || id === DEFAULT_TOOL_MODE) return null;
-  const v = toolModeVocabOf(id);
-  return { label: v.label, title: `工具调用模式：${v.label}——${v.description}` };
 }
 
 export interface BrowserLevelVocab {
@@ -109,15 +103,8 @@ export function browserLevelItems(current: string): Array<{ id: string; label: s
 
 /** 浏览器层级可编辑的前提 = browser 行在菜单：v3 存储把 levels.browser 归位到
  *  该行条目的 config.level，行不在菜单则档位不落盘（cr-1022「不进即不装」）。
- *  行未装备时抉择组置灰并说明去向——不给「选了却不生效」的空操作。 */
+ *  行未装备 = 无 browser 工具（cr-1717）：整行收成单行提示（cr-1719）——不给
+ *  「选了却不生效」的空操作。 */
 export function browserLevelEditable(equippedRows: readonly string[]): boolean {
   return equippedRows.includes(BROWSER_ROW_ID);
-}
-
-/** 行卡徽章：关闭是常态不占位；null = 不出徽章 */
-export function browserBadgeOf(levels: unknown): { label: string; title: string } | null {
-  const id = browserLevelOf(levels);
-  if (id === '') return null;
-  const v = browserLevelVocabOf(id);
-  return { label: `浏览器 · ${v.label}`, title: `浏览器层级：${v.label}——${v.description}` };
 }

@@ -1,11 +1,11 @@
 // ============================================================
-// ac-client-ui-llm-pool/tests/pool-default-model.test.ts —— 连接默认
-// 模型解析与切 Provider 落点单测（cr-312：前端 Agent 面切 Provider
-// 「当前生效」不更新——selectLlmProvider 此前对对象形态发现缓存做
-// string-only 滤空，自动落模型逻辑永不触发）。
+// ac-client-ui-llm-pool/tests/pool-default-model.test.ts —— 连接默认模型
+// 解析单测（cr-312 建立时兼测切 Provider 落点 modelOnProviderSwitch；
+// cr-1722 该函数随连接 × 模型双下拉退役——发现缓存的对象形态归一由
+// poolModelEntries 承担，分组口径见 pool-model-options.test.ts）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { poolDefaultModel, modelOnProviderSwitch } from '../client/poolApi.ts';
+import { poolDefaultModel } from '../client/poolApi.ts';
 
 /** 对象形态发现缓存（PoolManager 读取清单回写 config 的真实形态）。
  *  版本式命名——降序字典序首项 ≈ 命名最新（与后端 newestVisibleModel
@@ -31,24 +31,3 @@ describe('poolDefaultModel（连接默认模型——与后端 defaultPoolConnec
   });
 });
 
-describe('modelOnProviderSwitch（切 Provider 模型落点）', () => {
-  it('当前模型在新连接清单 → 保持（含 hidden——保显语义）', () => {
-    expect(modelOnProviderSwitch(OBJ_ENTRY, 'm-1')).toBe('m-1');
-    expect(modelOnProviderSwitch(OBJ_ENTRY, 'm-2')).toBe('m-2');
-  });
-
-  it('当前模型不在清单（cr-312 根因场景：对象形态缓存不再被滤空）→ 落新连接默认模型', () => {
-    expect(modelOnProviderSwitch(OBJ_ENTRY, 'glm-5.3')).toBe('m-3');
-    expect(modelOnProviderSwitch({ ...OBJ_ENTRY, defaultModel: 'd-1' }, 'glm-5.3')).toBe('d-1');
-  });
-
-  it('model 未选（cur 空/undefined）→ 落新连接默认模型（provider 显式 + model 空 = 无意义态）', () => {
-    expect(modelOnProviderSwitch(OBJ_ENTRY, '')).toBe('m-3');
-    expect(modelOnProviderSwitch(OBJ_ENTRY, undefined)).toBe('m-3');
-    expect(modelOnProviderSwitch({}, undefined)).toBeUndefined();
-  });
-
-  it('无清单无默认 → 保持现值（由清单自动读取或连接默认补齐）', () => {
-    expect(modelOnProviderSwitch({}, 'glm-5.3')).toBe('glm-5.3');
-  });
-});

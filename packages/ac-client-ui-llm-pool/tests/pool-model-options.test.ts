@@ -1,10 +1,10 @@
 // ============================================================
 // ac-client-ui-llm-pool/tests/pool-model-options.test.ts —— 模型菜单
-// 分组 / 发现补拉 / 引用可达性单测（cr-1689：自 ChatInput 抽出，与设置
-// 「默认会话设置」节共用）
+// 分组 / 发现补拉 / 引用可达性 / 单下拉平铺选项（cr-1689：自 ChatInput 抽出，
+// 与设置「默认会话设置」节共用；cr-1722：双下拉合并——选项平铺与引用文案）
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { discoverPoolModels, poolModelGroups, poolModelReachable } from '../client/poolApi.ts';
+import { discoverPoolModels, poolModelGroups, poolModelPickerOptions, poolModelReachable, poolModelSelectOptions, poolModelRefLabel } from '../client/poolApi.ts';
 
 const POOLS = {
   $internal: { models: ['x-internal'] },
@@ -82,5 +82,50 @@ describe('poolModelReachable（模型引用可达性——保守：拿不准 = �
     expect(poolModelReachable({}, 'zai@glm-5.3')).toBe(true);
     expect(poolModelReachable(undefined, 'zai@glm-5.3')).toBe(true);
     expect(poolModelReachable({ $internal: { models: ['x'] } }, 'zai@glm-5.3')).toBe(true);
+  });
+});
+
+describe('poolModelSelectOptions（单下拉平铺选项——cr-1722）', () => {
+  it('值 = name@model；组名只在组首项带（Select 在组名变化处画组标题）；品牌图标随行；hidden 不进', () => {
+    const opts = poolModelSelectOptions(poolModelGroups(POOLS));
+    expect(opts).toEqual([
+      { value: 'zai@glm-5.3', label: 'glm-5.3', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'zai@glm-4', label: 'glm-4', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'bare@b-2', label: 'b-2', group: 'bare' },
+      { value: 'bare@b-1', label: 'b-1' },
+    ]);
+    expect(poolModelSelectOptions([])).toEqual([]);
+  });
+});
+
+describe('poolModelRefLabel（模型引用读出文案）', () => {
+  it('name@model → 「连接 · 模型」；name@ → 「连接 的默认模型」；裸名原样', () => {
+    expect(poolModelRefLabel('zai@glm-5.3')).toBe('zai · glm-5.3');
+    expect(poolModelRefLabel('zai@')).toBe('zai 的默认模型');
+    expect(poolModelRefLabel('glm-5.3')).toBe('glm-5.3');
+  });
+});
+
+describe('poolModelPickerOptions（模型单下拉完整选项表——cr-1723）', () => {
+  it('默认项文案取入参；每组组首「连接默认（模型名）」+ 逐个模型（值 p@ / p@m）；品牌图标随行；hidden 不进', () => {
+    expect(poolModelPickerOptions(POOLS, '默认（全局默认模型）')).toEqual([
+      { value: '', label: '默认（全局默认模型）' },
+      { value: 'zai@', label: '连接默认（glm-5.3）', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'zai@glm-5.3', label: 'glm-5.3', group: 'zai', icon: 'si-zai', iconColor: '#134cff' }, // 组首模型仍带组名——与前一项「连接默认」同组，Select 不重复画标题
+      { value: 'zai@glm-4', label: 'glm-4', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'bare@', label: '连接默认（b-2）', group: 'bare' }, // 未设 defaultModel → 清单「最新」一项
+      { value: 'bare@b-2', label: 'b-2', group: 'bare' },
+      { value: 'bare@b-1', label: 'b-1' },
+    ]);
+  });
+
+  it('无可选模型（空 / 坏形态 / 仅无清单连接）：默认项后出禁选的说明项', () => {
+    for (const pools of [undefined, null, 'x', {}, { nocache: {} }, { $internal: { models: ['x'] } }]) {
+      const opts = poolModelPickerOptions(pools, '默认');
+      expect(opts).toHaveLength(2);
+      expect(opts[0]).toEqual({ value: '', label: '默认' });
+      expect(opts[1]!.disabled).toBe(true);
+      expect(opts[1]!.group).toBeUndefined();
+    }
   });
 });

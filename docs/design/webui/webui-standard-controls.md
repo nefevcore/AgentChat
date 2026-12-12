@@ -118,6 +118,16 @@ member 网格、drawer 分节列表——组合件/域语义，强迁必改行�
 > 全部自控开合直引 .ui-dd-* 类名）/Label（cr-173 增补件，散表单零消费，配方
 > 收回 FieldRow 内联）/PickTag/thought 涟漪图标别名 + 7 个零消费图标。
 
+> cr-1700 补遗（2026-12-12）：Agent 设置面板改「清单 + 表单」单屏双栏，页签分布
+> 取消——§4.1 表中 Tabs 的归一对象「AgentPane agent-tab」随之退场（kit Tabs
+> 组件不变；消费方余 TokenUsage / 浏览器结果卡 / 插件库 / Agent 基座视图）。
+
+> cr-1720 补遗（2026-12-12）：FieldGroup 增 `compact`（紧凑语境——窄栏里的设置表单，
+> 首例 Agent 设置的表单列）：短控件行的并排规则按两个容器名任一匹配——缺省名
+> `field-group` 阈值 700、紧凑追加名 `field-group-compact` 阈值 520，控件列缺省自
+> 240px 收到 200px。阈值进不了变量（容器查询的条件不收 var()），语境只能以容器名
+> 区分；两名同步由 `tests/field-group-form.test.ts` 对账。
+
 kit 目标形态（底座/反馈/浮层/结构 + 表单层 + 业务层标准件 + 四类契约）已全部落地。
 后续控件演进不再经本文——直接以 kit 源码与 `apps/ui/tests/contrast-tokens.test.ts` 契约锁为事实源，新控件入 kit
 走正常 CR 流程。

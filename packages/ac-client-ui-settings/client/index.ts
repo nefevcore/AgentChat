@@ -24,7 +24,8 @@ declare module 'ac-client-slots' {
   interface SlotMap {
     /** 全局设置页签（★settings-tab:global 别名） */
     'settings:main-view': { kind: 'list'; props: { globalConfig?: unknown } };
-    /** Agent 编辑页页签（★settings-tab:agent 别名；base props = agentId/raw/effective/emit） */
+    /** Agent 设置表单的扩展分区（★settings-tab:agent 别名；base props = agentId/raw/effective/emit。
+     *  席名沿用 agent-pane:tab——cr-1700 起每条渲染为表单列的独立分区，契约不变） */
     'agent-pane:tab': { kind: 'list'; props: { agentId?: string } };
     /**
      * 设置节选举席（M28 P2 + 2026-09-11 左树数据化）
@@ -60,12 +61,12 @@ export const settingsClientPlugin = clientPlugin({
         noExtraTogglePath: true,
       },
     });
-    // Agent 设置页签（★settings-tab:agent 别名）
+    // Agent 设置扩展分区（★settings-tab:agent 别名——cr-1700 起由页签改分区渲染）
     ctx.slots.declare({
       key: 'agent-pane:tab',
       kind: 'list',
       public: true,
-      description: 'Agent 编辑页页签（agent-pane:tab = settings-tab:agent 别名，D13）',
+      description: 'Agent 设置扩展分区（agent-pane:tab = settings-tab:agent 别名，D13；cr-1700 起渲染为表单列的独立分区）',
       ownerProps: { noExtraTogglePath: true },
     });
     // 设置节选举席（M28 P2 + 2026-09-11 左树数据化）：域行大件节贡献登记处

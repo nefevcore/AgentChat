@@ -173,8 +173,9 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 settings 树（SettingsPanel 壳内，非 root 子树）：
 ├─ settings:main-view 〔k:list·pub——settings-tab:global 别名；sortedSettingsTabs 解析面〕
 │  └─ NULL（第三方全局设置页签位；出厂节叶自 settings:section 贡献派生）〔注 4〕
-├─ agent-pane:tab 〔k:list·pub——settings-tab:agent 别名；sortedAgentSettingsTabs 供 AgentPane〕
-│  └─ NULL（Agent 编辑页第三方页签位）
+├─ agent-pane:tab 〔k:list·pub——settings-tab:agent 别名；sortedAgentSettingsTabs 供 AgentPane——
+│  cr-1700 起每条渲染为表单列的独立分区，席名与契约不变〕
+│  └─ NULL（Agent 设置表单列的第三方扩展分区位）
 └─ settings:section 〔k:list·elect——按 selectedNode × meta.section 选举；
    │  叶序 = 贡献顶层 order；左树叶自席位条目派生（壳零出厂叶硬编码）；
    │  meta.description〔可选〕= 内容区节头说明（cr-1716——壳画「节名 + 说明」，未贡献不画节头）〕
@@ -221,7 +222,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `main:perspective` | list·elect·pub | ui-layout | PerspectiveHost（`active()` × order；四视角同组件 props 切换） |
 | `menu-bar` / `bottom-panel` / `status-bar` | list（骨架预留） | ui-layout | 无 outlet——declare 占名（实现时壳重构顶部/底部布局后开口） |
 | `settings:main-view` | list·pub | ui-settings | SettingsPanel（`sortedSettingsTabs`；`settings-tab:global` 别名） |
-| `agent-pane:tab` | list·pub | ui-settings | AgentPane（`sortedAgentSettingsTabs`；`settings-tab:agent` 别名） |
+| `agent-pane:tab` | list·pub | ui-settings | AgentPane（`sortedAgentSettingsTabs`；`settings-tab:agent` 别名——cr-1700 起每条渲染为表单列的独立分区） |
 | `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order；`meta.description` = 内容区节头说明〔cr-1716，可选——未贡献不画节头〕） |
 | `conversation:dock-widget` | list·scope=session | ui-conversation | ComposerDock SlotOutlet（order；`entry.store` 工厂 × scopeKey=conversationId） |
 | `conversation:header-widget` | list | ui-conversation | ConversationView SlotOutlet（order） |

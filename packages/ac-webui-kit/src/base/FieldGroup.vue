@@ -11,9 +11,19 @@
   cr-1715：组 = 行的宽度语境——声明为具名查询容器（field-group），FieldRow 的 short-control
   行据组宽决定并排 / 上下（容器不认行的类名，只提供量宽基准）；圆角归「卡片 / 面板内块」
   语义档 --r-md。
+  cr-1720：compact = 紧凑语境（窄栏里的设置表单，如 Agent 设置的表单列）——并排阈值
+  自组内容宽 700 下调到 520，控件列缺省自 240px 收到 200px。阈值进不了变量（容器查询
+  的条件不收 var()）：组追加第二个具名容器 field-group-compact，FieldRow 按两名任一匹配。
 -->
+<script setup lang="ts">
+defineProps<{
+  /** 紧凑语境：窄栏表单——并排阈值下调（组内容宽 520）、控件列收窄（200px） */
+  compact?: boolean;
+}>();
+</script>
+
 <template>
-  <div class="ui-field-group"><slot /></div>
+  <div class="ui-field-group" :class="{ 'is-compact': compact }"><slot /></div>
 </template>
 
 <style scoped>
@@ -29,6 +39,12 @@
   /* 具名查询容器（cr-1715）：行内 @container field-group 规则以本组内容宽为准——行形态
      随所在栏宽自适应（设置面板 / 窄弹窗 / 双栏表单同一套行），不依赖视口断点 */
   container: field-group / inline-size;
+}
+/* 紧凑语境（cr-1720）：追加具名容器（FieldRow 按名匹配下调的阈值）+ 收窄控件列
+   （行上 style 内联的 --field-ctrl-w 仍优先——继承值压不过行自述） */
+.ui-field-group.is-compact {
+  container-name: field-group field-group-compact;
+  --field-ctrl-w: 200px;
 }
 /* 行间细线：首子项不画（容器顶缘已有描边）。特异性须压过行自身的 border 简写 */
 .ui-field-group > :deep(*:not(:first-child)) { border-top: 1px solid var(--line); }

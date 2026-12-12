@@ -291,7 +291,7 @@ export async function createAgent(
 }
 
 /** Provider 注册面快照（llm/providers：名称/模型缓存/连接锚点——
- *  AgentList 建档下拉与 AgentPane provider 选择器数据源） */
+ *  Agent 快建弹窗〔AgentList / AgentCreateDialog〕的连接下拉数据源） */
 export interface LlmProviderStat {
   name: string;
   models: string[];

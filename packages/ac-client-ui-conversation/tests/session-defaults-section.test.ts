@@ -38,6 +38,11 @@ describe('默认会话设置节（cr-1689）', () => {
     expect(section).toContain('discoverPoolModels(');
     expect(section).toContain('!poolModelReachable(pools.value, defaults.value.model)');
     expect(section).toContain("set('workspaceId', v === WS_UNSPECIFIED ? undefined : v);");
+    // 默认模型行 = 单下拉按连接分组（cr-1722）：选项平铺与引用文案同 Agent 设置共用池域单源；
+    // 两级「连接 → 模型」双下拉（pickPool）退役
+    expect(section).toContain('...poolModelSelectOptions(modelGroups.value),');
+    expect(section).toContain("set('model', value || undefined);");
+    expect(section).not.toContain('pickPool');
   });
 
   it('失效就地提示：Agent / 模型 / 工作区三项判据都在（对应清单已装载才判定）', () => {

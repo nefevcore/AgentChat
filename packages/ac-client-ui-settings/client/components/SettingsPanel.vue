@@ -399,7 +399,7 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
 /* 内容区内边距（cr-1715：纵 20 / 横 24——原 12/16 纵向松、横向紧；八个节共用的基线） */
 .sp-main > * { padding: var(--space-5) var(--space-6) var(--space-5); }
 /* 节头（cr-1716）：与内容同处一个内边距块——头不留底距，其后首个内容块收紧顶距。
-   标题 = fs-xl + 紧凑行高（与 Agent 设置节头同档，agentSettings.css .as-head-title h3）；
+   标题 = fs-xl + 紧凑行高；
    字重显式 600——全局已把 h3 字重抹平为 400，页标题不得轻于其下的分组标题
    （fs-lg / 600）。说明沿用原节内引导句规格（fs-sm / text-3 / 1.6） */
 .sp-main > .sp-head { padding-bottom: 0; }

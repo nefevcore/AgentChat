@@ -1,29 +1,79 @@
 /* ============================================================
-   agentSettings.css —— Agent 设置节共享样式（cr-1687 2026-12-10）
-   列表页 / 编辑器页同构的节根 / 页头 / 说明横幅 / 过滤条 / 行卡 / 空态 /
-   页脚。行卡底座 = kit .ui-row、徽章 = .ui-badge 族、控件 = kit 标准件
-   （铁律「行/徽章单源」「令牌驱动」）——此处只留两页共用的编排与专属修饰，
-   防 scoped 各写一遍走散。节宿主引入一次（非 scoped：类名带 as- 前缀）。
+   agentSettings.css —— Agent 设置节共享样式（cr-1687 2026-12-10 建立；
+   cr-1700 2026-12-12 改「清单 + 表单」单屏双栏；cr-1720 2026-12-12 细节收口）
+   形态：左清单列（搜索 + 新建 + Agent 清单）+ 右表单列（头 / 分区）。
+   节根是具名查询容器——容器窄时清单列收成表单列顶部的选择条（宽度归容器量，
+   与 kit FieldGroup 的 short-control 同一口径，cr-1715）。行卡底座 = kit
+   .ui-row、徽章 = .ui-badge 族、控件 = kit 标准件（铁律「行/徽章单源」
+   「令牌驱动」）；此处只留两栏共用的编排与专属修饰，节宿主引入一次
+   （非 scoped：类名带 as- 前缀）。
    ============================================================ */
 
-/* 节根：编辑器页占满节高（页头 / 页签固定，仅内容区滚动）；列表页随内容 */
-.as-root { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
-.as-root.is-editing { height: 100%; min-height: 0; overflow: hidden; }
+/* 节根：占满节高（表单头固定，仅表单体滚动） */
+.as-root {
+  --as-list-w: 236px;
+  display: flex; flex-direction: column; gap: var(--space-3);
+  height: 100%; min-height: 0; overflow: hidden;
+  container: agent-settings / inline-size;
+}
 
-/* 页头（原型 base-head：图标 + 标题 + 说明 + 动作） */
-.as-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: none; }
-.as-head-icon {
-  width: 36px; height: 36px; border-radius: var(--r-md); flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--primary-tint); color: var(--primary-strong);
+/* 节体：缺省（窄容器）纵排——选择条在上、表单列占满 */
+.as-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.as-list-col { display: none; }
+.as-picker { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+
+/* 宽容器：清单列在左、表单列在右。
+   阈值 784 = 清单列 236 + 列间距 16 + 表单列保底 532——保底值取自字段行并排
+   的门槛（kit FieldGroup compact：组内容宽 520，cr-1720）再加滚动条槽位 8 与
+   组边框 2（容器量的是内容盒）：双栏成立即表单列放得下「说明在左、控件贴右」；
+   再窄清单列收起、表单列通栏——表单不会落进「有清单却只能上下排」的夹缝宽度 */
+@container agent-settings (min-width: 784px) {
+
+  .as-body { flex-direction: row; gap: var(--space-4); }
+  .as-list-col { display: flex; }
+  .as-picker { display: none; }
 }
-.as-head-title { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 1px; }
-.as-head-title h3 {
-  margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight);
-  display: flex; align-items: center; gap: 8px; color: var(--text-1); flex-wrap: wrap;
+
+.as-form-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* 表单列空态（未选中）：占满列高居中 */
+.as-form-empty { flex: 1; justify-content: center; }
+
+/* 表单头（常驻）：身份 + 撤销 / 保存 */
+.as-form-head {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding-bottom: var(--space-3); border-bottom: 1px solid var(--line);
 }
-.as-sub { font-size: var(--fs-xs); color: var(--text-3); }
-.as-count { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 400; color: var(--text-3); }
+.as-form-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.as-form-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.as-form-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+
+/* 表单体：分区单页纵排（组标题在卡片外——与「通用」节同语言，cr-1697） */
+.as-form-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.as-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+.as-sec + .as-sec { margin-top: var(--space-6); }
+/* 带动作的分区头（定时任务「添加」）：标题占满、动作钮贴右 */
+.as-sec-head { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.as-sec-title {
+  margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1);
+}
+.as-sec-head > .as-sec-title { flex: 1; }
+
+/* 滚动条悬停显隐（cr-1720）：滚动位常态不可见，指针进入容器才浮现（事件面 =
+   scrollReveal.ts 切 scroll-visible 类）。滑块透明而非零宽——8px 槽位恒在（与
+   全局滚动条同宽），显隐不引起内容重排。触发用类不用 :hover——Chromium 不因
+   宿主元素的伪类状态变化重算滚动条伪元素样式（实测 hover 态成立而 thumb 恒
+   透明）。只走 ::-webkit-scrollbar 一套（与 tokens.css 全局滚动条同机制）：
+   Chromium 121+ 一旦设 scrollbar-width / scrollbar-color 即弃用伪元素定制、
+   改画标准宽滚动条 */
+.as-scroll::-webkit-scrollbar-thumb,
+.as-scroll::-webkit-scrollbar-thumb:hover { background: transparent; }
+.as-scroll.scroll-visible::-webkit-scrollbar-thumb { background: var(--scroll-thumb); }
+.as-scroll.scroll-visible::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+
+.as-banner code {
+  font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
+  background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
+}
 
 /* 说明横幅（info 主色） */
 .as-banner {
@@ -32,45 +82,15 @@
   font-size: var(--fs-sm); color: var(--text-2); line-height: var(--lh-loose);
 }
 .as-banner > svg { color: var(--primary); margin-top: 3px; flex: none; }
-.as-banner code, .as-foot code {
-  font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
-  background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
-}
 
-/* 过滤条 */
-.as-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
-.as-search { flex: 1; min-width: 0; max-width: 380px; }
-.as-filter-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
-
-/* 行卡（底座 .ui-row）：主区是原生 button（键盘可达），动作钮在主区外 */
-.as-row { padding: 8px 10px; }
-.as-row-main {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
-  text-align: left; background: none; border: 0; padding: 0; margin: 0;
-  color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm);
-}
-.as-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.as-row-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.as-row-name { font-weight: 600; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.as-row-meta {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
-  font-size: var(--fs-xs); color: var(--text-3);
-}
-.as-row-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .as-mono { font-family: var(--font-mono); font-size: var(--fs-2xs); }
-.as-row-actions { display: flex; align-items: center; gap: 4px; flex: none; }
-.as-row-chev { color: var(--text-3); flex: none; }
 
-/* 空态 / 注释 / 页脚 */
+/* 空态 / 注释 */
 .as-empty {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   padding: 28px; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose); text-align: center;
 }
 .as-anno { font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-loose); flex: none; }
-.as-foot {
-  flex: none; margin-top: auto; padding: 8px 0 0; border-top: 1px solid var(--line);
-  font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 
 /* 就地反馈条位（本体归 kit FeedbackNotice）：错误文案可长——解除 chip 的单行
    省略（kit 默认 nowrap + ellipsis），整条换行可读 */

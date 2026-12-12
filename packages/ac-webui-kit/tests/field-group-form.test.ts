@@ -118,4 +118,16 @@ describe('cr-1699 · 字段行一律装组（FieldGroup）', () => {
     ].join('\n');
     expect(bareRowLines(bad)).toEqual([3, 4]);
   });
+
+  it('cr-1720 · 并排规则的两容器名同步：FieldGroup 的容器名须全部出现在 FieldRow 的并排查询里', () => {
+    const read = (p: string) => fs.readFileSync(path.join(REPO, 'packages/ac-webui-kit/src/base', p), 'utf-8');
+    // 容器查询的条件不收 var()——并排阈值只能以容器名区分语境（缺省 700 / 紧凑 520）；
+    // 任一侧改名走散 = 紧凑组静默回落上下布局（jsdom 不求值容器查询，锁源码）
+    const names = (/container-name:\s*([^;]+);/.exec(read('FieldGroup.vue'))?.[1] ?? '').split(/\s+/);
+    expect(names).toContain('field-group');
+    expect(names).toContain('field-group-compact');
+    const query = /@container\s+([^{]+)\{/.exec(read('FieldRow.vue'))?.[1] ?? '';
+    for (const name of names) expect(query).toContain(name);
+  });
 });
+

@@ -13,6 +13,12 @@
   且视觉被裁。弹层改 Teleport 到 body + fixed 视口坐标锚定，完全脱离任何
   剪裁上下文；向下空间不足自动翻上（.up）；滚动/resize 即收起（表单场景
   标准行为——跟随滚动需持续重算，收益低复杂度高）。
+
+  cr-1722 分组：options[].group——同组连续选项在组首项带组名，弹层在组名变化处画
+  组标题（.ui-dd-group 配方，与 ChatInput 模型菜单同语言）；触发器对带组名的选中项
+  显示「组名 · 选项名」。首例 = Agent 设置 /「默认会话设置」的模型单下拉（连接 ×
+  模型双下拉合并）。同批顺带修复两处键盘 / 指针缺陷：禁选项指针路径无守卫（说明性
+  占位项一点即被选中）；方向键开菜单不走 toggle（定位未就位——弹层不渲染）。
 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -20,8 +26,10 @@ import Icon from './Icon.vue';
 import { hostZIndex } from './float.ts';
 
 const props = withDefaults(defineProps<{
-  /** 选项（icon = 行首图标名，iconColor = 品牌色覆盖；缺省继承 currentColor） */
-  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconColor?: string }>;
+  /** 选项（icon = 行首图标名，iconColor = 品牌色覆盖；缺省继承 currentColor；
+   *  group = 分组名——同组连续选项只在组首项带，弹层在组名变化处画组标题，
+   *  触发器对带组名的选中项显示「组名 · 选项名」，cr-1722） */
+  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconColor?: string; group?: string }>;
   modelValue?: string;
   placeholder?: string;
   disabled?: boolean;
@@ -35,6 +43,12 @@ const menuEl = ref<HTMLElement>();
 const activeIdx = ref(0);
 
 const selected = computed(() => props.options.find(o => o.value === props.modelValue));
+/** 触发器文案：带组名的选中项显示「组名 · 选项名」——跨组同名选项（不同连接的
+ *  同名模型）在收起态可辨 */
+const selectedText = computed(() => {
+  const s = selected.value;
+  return s ? (s.group ? `${s.group} · ${s.label}` : s.label) : '';
+});
 
 /** 弹层视口坐标（fixed）：打开时锚定触发器；down = 向下开（不足翻上）。
  *  y 语义随方向：down = 弹层顶的 top；up = 弹层底的 y（换算距视口底）。
@@ -67,10 +81,19 @@ async function toggle() {
     activeIdx.value = Math.max(0, props.options.findIndex(o => o.value === props.modelValue));
     await nextTick();
     placeMenu();
+    revealActive();
   }
 }
 
-function choose(o: { value: string }) {
+/** 高亮项滚入弹层视口（弹层内部滚动——长清单键盘下探不至于选到看不见的项）。
+ *  jsdom 不实现 scrollIntoView：守卫后测试环境无副作用 */
+function revealActive(): void {
+  const el = menuEl.value?.querySelectorAll<HTMLElement>('.ui-dd-opt')[activeIdx.value];
+  if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+}
+
+function choose(o: { value: string; disabled?: boolean }) {
+  if (o.disabled) return; // 禁选项不可选——指针路径此前无守卫（说明性占位项一点即被选中）
   emit('update:modelValue', o.value);
   open.value = false;
 }
@@ -91,12 +114,12 @@ function onKeydown(e: KeyboardEvent) {
     if (!open.value) { e.preventDefault(); toggle(); return; }
     e.preventDefault();
     const o = props.options[activeIdx.value];
-    if (!o.disabled) choose(o);
+    choose(o);
     return;
   }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
-    if (!open.value) { open.value = true; return; }
+    if (!open.value) { void toggle(); return; } // 方向键开菜单同走 toggle——弹层定位随之就位
     const d = e.key === 'ArrowDown' ? 1 : -1;
     for (let i = activeIdx.value + d; i >= 0 && i < props.options.length; i += d) {
         if (!props.options[i].disabled) { activeIdx.value = i; break; }
@@ -159,6 +182,7 @@ function unbindDoc() {
 onMounted(bindDoc);
 onUnmounted(unbindDoc);
 watch(() => props.options, () => { if (open.value) placeMenu(); });
+watch(activeIdx, () => { void nextTick(revealActive); });
 </script>
 
 <template>
@@ -174,7 +198,7 @@ watch(() => props.options, () => { if (open.value) placeMenu(); });
       @keydown="onKeydown"
     >
       <Icon v-if="selected?.icon" :name="selected.icon" :size="14" class="ui-sel-icon" :style="selected.iconColor ? { color: selected.iconColor } : undefined" />
-      <span class="ui-sel-value" :class="{ empty: !selected }" :title="selected ? selected.label : undefined">{{ selected ? selected.label : placeholder }}</span>
+      <span class="ui-sel-value" :class="{ empty: !selected }" :title="selectedText || undefined">{{ selectedText || placeholder }}</span>
       <Icon name="chevron-down" :size="14" class="ui-sel-chev" :class="{ open }" />
     </button>
     <Teleport to="body">
@@ -186,22 +210,28 @@ watch(() => props.options, () => { if (open.value) placeMenu(); });
         role="listbox"
         :style="menuStyle"
       >
-        <button
-          v-for="(o, i) in options"
-          :key="o.value"
-          type="button"
-          class="ui-dd-opt"
-          :class="{ 'is-selected': o.value === modelValue, 'is-disabled': o.disabled }"
-          role="option"
-          :aria-selected="o.value === modelValue"
-          :style="i === activeIdx ? { background: 'var(--bg-hover)' } : undefined"
-          @pointerdown="onOptPointerDown($event, o)"
-          @click="choose(o)"
-        >
-          <span v-if="o.icon" class="ui-dd-opt-icon" :style="o.iconColor ? { color: o.iconColor } : undefined"><Icon :name="o.icon" :size="16" /></span>
-          <span class="ui-dd-opt-body"><span class="ui-dd-opt-name">{{ o.label }}</span></span>
-          <Icon v-if="o.value === modelValue" name="check" :size="14" class="ui-dd-opt-check" />
-        </button>
+        <template v-for="(o, i) in options" :key="o.value">
+          <!-- 组标题（cr-1722）：组名变化处——同组连续选项只在组首项带组名；非首行先画分隔线 -->
+          <template v-if="o.group && o.group !== options[i - 1]?.group">
+            <div v-if="i > 0" class="ui-dd-div"></div>
+            <div class="ui-dd-group">{{ o.group }}</div>
+          </template>
+          <button
+            type="button"
+            class="ui-dd-opt"
+            :class="{ 'is-selected': o.value === modelValue, 'is-disabled': o.disabled }"
+            role="option"
+            :aria-selected="o.value === modelValue"
+            :aria-disabled="o.disabled || undefined"
+            :style="i === activeIdx ? { background: 'var(--bg-hover)' } : undefined"
+            @pointerdown="onOptPointerDown($event, o)"
+            @click="choose(o)"
+          >
+            <span v-if="o.icon" class="ui-dd-opt-icon" :style="o.iconColor ? { color: o.iconColor } : undefined"><Icon :name="o.icon" :size="16" /></span>
+            <span class="ui-dd-opt-body"><span class="ui-dd-opt-name">{{ o.label }}</span></span>
+            <Icon v-if="o.value === modelValue" name="check" :size="14" class="ui-dd-opt-check" />
+          </button>
+        </template>
       </div>
     </Teleport>
   </div>

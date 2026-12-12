@@ -11,6 +11,9 @@
   环境回落上下布局。cr-174 的根修不变：长描述与宽控件不抢一行——长输入 / 多行文本
   不标 short-control。并排 = 「容器够宽 × 行自述控件短」的合取：宽度归容器量
   （FieldGroup 是查询容器），行只陈述控件短——窄弹窗里的短控件行无需消费方另行适配。
+  cr-1720：并排规则按两个容器名任一匹配——缺省名 field-group 阈值 700；紧凑
+  语境（FieldGroup compact——窄栏里的设置表单）追加名 field-group-compact、
+  阈值 520。阈值进不了变量（容器查询的条件不收 var()），故以容器名区分语境。
 -->
 <script setup lang="ts">
 withDefaults(defineProps<{
@@ -62,14 +65,15 @@ withDefaults(defineProps<{
 .ui-field-label-desc { font-size: var(--fs-sm); color: var(--text-3); }
 .ui-field-ctrl { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
-/* ── 并排形态（cr-1715）：仅 short-control 行，且所在 FieldGroup 内容宽 ≥ 700px ──
+/* ── 并排形态（cr-1715）：仅 short-control 行，且所在 FieldGroup 内容宽达阈值
+   （缺省语境 ≥ 700px；紧凑语境 ≥ 520px，cr-1720——两名任一匹配即并排） ──
    标签 + 说明在左，控件列贴右（列宽 --field-ctrl-w，缺省 240px——kit Select / Input /
    Slider 的 width:100% 在列内即定宽，右缘跨行对齐）。窄容器匹配不到本块 = 上下布局
    （700 = 行内边距 32 + 控件列 240 + 列间距 24 + 标签列保底约 400——再窄说明折行过多）。
    下发两个变量供行内自建包裹层读取（上下布局下取缺省值 = DOM 序、靠左，长相不变）：
    --field-order-action（附属项排到主控件左侧的 order 值）/ --field-ctrl-align（包裹层
    的 justify-content）。kit IconAction 由本件统一排前——主控件得以贴右缘。 */
-@container field-group (min-width: 700px) {
+@container field-group (min-width: 700px), field-group-compact (min-width: 520px) {
   .ui-field.is-short { flex-direction: row; align-items: center; gap: var(--space-6); }
   .ui-field.is-short .ui-field-main { flex: 1 1 0; }
   .ui-field.is-short .ui-field-ctrl {
