@@ -40,6 +40,10 @@
 //     与 ledger 群成员流回放共用——键面不可辨，语义问名册）；
 //     groupSpeakerLabelOf —— 成员流回放说话人标注词法（ledger fold 消费；
 //     cr-1563 接显示名——词形对齐 send_group 回执「显示名 (id)」）
+//   · GROUP_RHYTHM_WINDOW_MS / GROUP_RHYTHM_THRESHOLD_DEFAULT /
+//     groupRhythmThresholdOf / groupRhythmTierOf —— 群节奏档位词法（cr-1728：
+//     壳侧会话行〔失控档唤醒熔断 + 引导行分档〕与群垫片〔send_group 回执
+//     冷却说明〕同判一个档位——两处各写一份必走散）
 //   · WorkspaceRegistration / listWorkspaces / registerWorkspace / …
 //     updateWorkspace / removeWorkspace / workspacePathOf —— 工作区登记表
 //     读写面（meta/workspaces.json 读旧写新；宿主行直读直写与主线

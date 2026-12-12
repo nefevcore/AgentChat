@@ -466,6 +466,8 @@ singles 是最自包含的形态（无对端 Agent、模型覆盖恒定 = 路由
 | 成员表 | `groups/<gid>/group.json`（原子写，ac-host-rows groups 行 owning） | 成员表 + 名称/简介；九 RPC（list/create/delete/join/leave/rename/set-description/send/history） |
 
 - **投递**：`send(gid, from, content)` = post 入本体 → 逐参与者 `conversation.deliver(member, <msg>包装+时间, {sender: from, conversationId: gid})`；handle = `gid~member`（投递方式 **queue 显式**（cr-1560）：idle = 新 run、busy = 排队到本轮收束后合并消费（cr-1543）——每成员流唤醒率 ≤ 1/run 与群消息速率无关，fire-and-forget；cr-1542 前为 busy = steer）；hint 只唤醒不携消息（投影行已入账）；
+- **群节奏档位 + 失控档熔断**（cr-1650 → cr-1728）：群成员 run 在消息数组尾部注入一行 `[引导 群聊节奏]`（近 1 小时群帖数 / 本人帖数 / 档位——不进 900 区，防其后 KV 前缀每 run 失效）。档位 = 窗内群帖数对失控线 `settings.group.rhythmThreshold`（缺省 60）的位置：平静 ≤ 1/3、活跃 ≤ 2/3、热烈 ≤ 线、**已失控 > 线**（词法单源 `ac-core-utils` `groupRhythmTierOf`）。线内三档只陈述；**已失控档是机械闸**——收方会话机把群成员帖（`broadcast` 信封、sender 为成员）降为只落账（复用 `silent` 投递语义：不占门、不进 inbox、不起 run；行照常入成员流），用户发言不熔断、显式 @ 不豁免，`send_group` 回执带 `cooled` 如实说明；窗内数回线即解除、无补跑。引导措辞五轮返工（cr-1678 / 1691 / 1693 / 1713 / 1714）未能拦住风暴——风暴的燃料是一帖扇出的唤醒，闸只能设在唤醒面；
+
 - **本体轮转**：500k token 阈值 → 机械轮转（archive 分段 + 摘要），重建保留尾部 30k；群共享记忆概念已随 cr-4 消失；
 - **KV Cache effect**：成员流 Prefix-stable by construction——只做尾部追加（扇出投影 + run 转录），无就地变异、无重派生。
 

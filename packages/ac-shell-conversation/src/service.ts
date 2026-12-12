@@ -28,7 +28,7 @@ import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（c
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化
-import { registerConversationSections } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导
+import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
 import type { FrozenPromptSection, LoopFinish, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
 
 /** approval 合法值（cr-1393——与 ac-conv-settings 契约 approval 键同词表） */
@@ -392,8 +392,14 @@ export class ConversationService extends Service {
     const text = this.textOf(env);
     // 投递方式（cr-1542）：payload.delivery 三值 + 旧信封 lane/placement/budget
     // 容忍映射——deliveryOf 单源解析，缺省 queue
-    const delivery = deliveryOf(env);
+    let delivery = deliveryOf(env);
+    // cr-1728 群节奏失控档熔断：群成员帖命中 storm 档 → 降为只落账（复用 silent
+    // 语义：不占门、不进 inbox、不起 run；行照常落入成员流，下一轮 history 自带）。
+    // 用户发言不熔断；时机归收方状态机（发信方只声明意图，cr-1542 同裁）。
+    const wakeMuted = delivery !== 'silent' && groupWakeMuted(this.ctx, uuid, this.agentId, env);
+    if (wakeMuted) delivery = 'silent';
     // 子 Agent 完成回执（cr-711）：**不是会话发言**——不进会话机、不起
+
     // 父⇄子对桶 run（LLM 有消息必回 = 互答链），只落子账本 + 把结果投回
     // 发起会话。判定 = 发信方是本壳在管子 Agent（subagent 行 owning 面）。
     const fromChild = env.kind === 'message'
@@ -510,7 +516,9 @@ export class ConversationService extends Service {
         throw err;
       }
     }
-    // 完成回执收束（cr-711 子 Agent / cr-712 跨壳委托同款）：对桶只落账
+    // 完成回执收束（cr-711 子 Agent / cr-712 跨壳委托同款）：对桶只落账    // 熔断降级 = 只落账即消费完毕：熔断前已排队、带在途标记的信（壳换代后由恢复面
+    // 重投到这里）标记随手清——不清则永久滞留 inbox（阻止 idle-exit，每次 boot 重投）
+    if (wakeMuted) ledger.inboxClear(uuid, env.requestId);
     //（子/委托会话保留任务与终稿事实），结果转投发起会话——不占串行化门
     //（忙态注入/排队归 machine.plan 决策）。
     if (completion) {

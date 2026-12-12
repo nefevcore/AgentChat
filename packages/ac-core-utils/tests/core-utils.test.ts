@@ -11,6 +11,10 @@ import {
   ARCHIVE_REVIEW_META,
   GROUP_HINT_META,
   groupSpeakerLabelOf,
+  GROUP_RHYTHM_THRESHOLD_DEFAULT,
+  GROUP_RHYTHM_WINDOW_MS,
+  groupRhythmThresholdOf,
+  groupRhythmTierOf,
   isArchiveReviewRun,
   isGroupHint,
   maxSeqOf,
@@ -235,3 +239,39 @@ describe('会话标题词法（cr-672 下沉：生成面与派生面同口径）
     expect(bare).not.toContain('Agent 的初步思考');
   });
 });
+
+describe('群节奏档位（cr-1728）', () => {
+  it('窗 = 1 小时；失控线缺省 60，settings.group.rhythmThreshold 正数覆盖，缺席 / 非正数 / 非数值回落', () => {
+    expect(GROUP_RHYTHM_WINDOW_MS).toBe(3_600_000);
+    expect(GROUP_RHYTHM_THRESHOLD_DEFAULT).toBe(60);
+    expect(groupRhythmThresholdOf(undefined)).toBe(60);
+    expect(groupRhythmThresholdOf({})).toBe(60);
+    expect(groupRhythmThresholdOf({ rhythmThreshold: 0 })).toBe(60);
+    expect(groupRhythmThresholdOf({ rhythmThreshold: -5 })).toBe(60);
+    expect(groupRhythmThresholdOf({ rhythmThreshold: '90' })).toBe(60);
+    expect(groupRhythmThresholdOf({ rhythmThreshold: 90 })).toBe(90);
+    expect(groupRhythmThresholdOf({ rhythmThreshold: 12.5 })).toBe(12.5);
+  });
+
+  it('档位：超线 storm；线内按 1/3、2/3 等分——分界取右开（恰在 1/3、2/3 与线本值都不进上一档）', () => {
+    const tier = (total: number) => groupRhythmTierOf(total, 60);
+    expect(tier(0)).toBe('calm');
+    expect(tier(20)).toBe('calm'); // 恰在 1/3：total*3 = 线，不大于
+    expect(tier(21)).toBe('lively');
+    expect(tier(40)).toBe('lively'); // 恰在 2/3
+    expect(tier(41)).toBe('heated');
+    expect(tier(60)).toBe('heated'); // 恰在线上：未超 → 不熔断（与 cr-1650 告警判据 total > threshold 同）
+    expect(tier(61)).toBe('storm');
+    expect(tier(562)).toBe('storm');
+  });
+
+  it('非整数线不因取整漂移：线 50 → 分界 16.67 / 33.33 / 50', () => {
+    expect(groupRhythmTierOf(16, 50)).toBe('calm');
+    expect(groupRhythmTierOf(17, 50)).toBe('lively');
+    expect(groupRhythmTierOf(33, 50)).toBe('lively');
+    expect(groupRhythmTierOf(34, 50)).toBe('heated');
+    expect(groupRhythmTierOf(50, 50)).toBe('heated');
+    expect(groupRhythmTierOf(51, 50)).toBe('storm');
+  });
+});
+

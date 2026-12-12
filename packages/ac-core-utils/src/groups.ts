@@ -113,6 +113,41 @@ export function groupPostMentions(content: string, names: string[]): boolean {
   return names.some((n) => n !== '' && content.includes('@' + n));
 }
 
+// ============================================================
+// 群节奏档位（cr-1728）——窗内群帖数的刻度。档位词汇现由壳侧会话行（失控档
+// 唤醒熔断 + 引导行分档）与群垫片（send_group 回执的冷却说明）两处消费：
+// 垫片 import 会话行包会多出一条行间依赖，故与群配置读面同册下沉纯库。
+// ============================================================
+
+/** 群节奏窗（近窗群帖数的统计窗）——行文「近 1 小时」由此派生 */
+export const GROUP_RHYTHM_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * 群节奏失控线缺省（窗内群帖数；settings.group.rhythmThreshold 覆盖）——
+ * 实测：四人群正常热聊 ≤ 51 帖/时，风暴 100–560 帖/时。
+ */
+export const GROUP_RHYTHM_THRESHOLD_DEFAULT = 60;
+
+/** 群节奏档位：storm = 超失控线（唤醒熔断）；其下三档只报刻度 */
+export type GroupRhythmTier = 'calm' | 'lively' | 'heated' | 'storm';
+
+/** 失控线取值（settings.group 节；缺席 / 非正数 → 缺省） */
+export function groupRhythmThresholdOf(groupSettings: unknown): number {
+  const value = (groupSettings as { rhythmThreshold?: unknown } | undefined)?.rhythmThreshold;
+  return typeof value === 'number' && value > 0 ? value : GROUP_RHYTHM_THRESHOLD_DEFAULT;
+}
+
+/**
+ * 档位判定：超线 = storm；线内按线的 1/3、2/3 等分三档。整数乘法比较——
+ * 非整数线（如 50）的 1/3、2/3 分界不因取整漂移。
+ */
+export function groupRhythmTierOf(total: number, threshold: number): GroupRhythmTier {
+  if (total > threshold) return 'storm';
+  if (total * 3 > threshold * 2) return 'heated';
+  if (total * 3 > threshold) return 'lively';
+  return 'calm';
+}
+
 /**
  * 群配置写口（原子写 meta/groups/<gid>/group.json——写侧恒新位置）。
  * cr-1209 下沉：宿主 groups 行（create/join/leave/rename 等写点）与 agent 删除

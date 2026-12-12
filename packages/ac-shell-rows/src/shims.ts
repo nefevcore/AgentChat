@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
-import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定）
+import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, groupRhythmThresholdOf, groupRhythmTierOf } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 节奏档位）
 import { readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -634,8 +634,14 @@ export class GroupShim extends Service {
     return { total, mine, wake, userWake };
   }
 
-  /** 群内发言（广播扇出——受理即返回；参与者 run 由各自成员流串行化门承担） */
-  async send(groupId: string, from: string, content: string): Promise<{ triggered: string[] }> {
+  /**
+   * 群内发言（广播扇出——受理即返回；参与者 run 由各自成员流串行化门承担）。
+   * cr-1728：发送时刻群节奏已是 storm 档 → 回执带 cooled——扇出照常（各成员流
+   * 要落账），但收方会话机对本帖只落账不唤醒（ac-shell-conversation
+   * groupWakeMuted）；回执如实说明，模型不把「发了没人接」读成被无视。档位与
+   * 收方同源判定；本帖恰使窗内数超线的临界情形两侧可差一档，下一帖即一致。
+   */
+  async send(groupId: string, from: string, content: string): Promise<{ triggered: string[]; cooled?: true }> {
     const group = this.get(groupId);
     if (group === undefined) throw new Error('群 "' + groupId + '" 不存在');
     if (!group.members.includes(from)) throw new Error('发送者 "' + from + '" 不在群内');
@@ -653,6 +659,11 @@ export class GroupShim extends Service {
     // 成员域入站行 / 群 IM 账本入站行 ts 都等于发言时刻（此前各处回落落行
     // 时刻，满载下扇出延迟致跨行归并错序——与 postReply 同族缺陷）
     const sentAt = Date.now();
+    const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined;
+    const cooled = groupRhythmTierOf(
+      this.recentPosts(groupId, from, sentAt - GROUP_RHYTHM_WINDOW_MS).total,
+      groupRhythmThresholdOf(agents?.settingsOf?.(from, 'group')),
+    ) === 'storm';
     // 发送方自留言（自己成员流——群读面 = 全成员流合并，缺此行则自己
     // 的发言在群聊里不可见）；不触发自己的 run（自己的发言不是自己的入站）
     if (ledger !== undefined) {
@@ -694,7 +705,7 @@ export class GroupShim extends Service {
       sentAt,
       payload,
     });
-    return { triggered };
+    return { triggered, ...(cooled ? { cooled: true as const } : {}) };
   }
 }
 

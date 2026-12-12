@@ -165,4 +165,28 @@ describe('cr-712 垫片面（has / history / group）', () => {
       await dispose(fibers);
     }
   });
+
+  it('GroupShim.send（cr-1728）：发送时刻群节奏已是 storm 档 → 回执带 cooled，扇出照常（各成员流仍要落账）；线内无 cooled', async () => {
+    seedAgent('alpha');
+    seedGroup('g1', ['alpha', 'beta', 'gamma']);
+    const dir = sessionDir(ROOT, 'user', 'g1');
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.now();
+    const post = (i: number) => JSON.stringify({ role: 'agent', content: '风暴帖 ' + i, agent_id: 'beta', message_id: 'f' + i, timestamp: now - 1_800_000 + i });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'),
+      [JSON.stringify({ type: 'session-header', version: 1, createdAt: 't', participants: ['user', 'g1'], kind: 'group' }), ...Array.from({ length: 60 }, (_, i) => post(i))].join('\n') + '\n', 'utf-8');
+    const { fibers, group, conversation } = await bootShell('alpha');
+    try {
+      // 线上 60 帖（未超线）→ 无 cooled
+      const inline = await group.send('g1', 'alpha', '线内发言');
+      expect(inline).not.toHaveProperty('cooled');
+      expect(inline.triggered).toEqual(['beta', 'gamma']);
+      // 第 61 帖入窗 → storm 档：回执带 cooled，扇出信封照常（两成员 + user 端点）
+      fs.appendFileSync(path.join(dir, 'messages.jsonl'), post(60) + '\n', 'utf-8');
+      expect(await group.send('g1', 'alpha', '超线发言')).toEqual({ triggered: ['beta', 'gamma'], cooled: true });
+      expect(conversation.sent.slice(-3).map((e) => e.to)).toEqual(['beta', 'gamma', 'user']);
+    } finally {
+      await dispose(fibers);
+    }
+  });
 });

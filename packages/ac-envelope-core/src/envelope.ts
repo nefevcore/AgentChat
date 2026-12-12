@@ -32,6 +32,8 @@ export type EnvelopeKind = 'message' | 'grant' | 'revoke';
  *   · steer   唤起；活跃 run 的下一个步边界注入（无活跃 run 则开新轮）；不可撤销
  *   · queue   唤起；本轮收束后的新 run（turnQueue 条目，QueueDock 可拔出 / 删）
  *   · silent  不唤起；只落账，下次任意 run 复读（historyFor）
+ * 收方降级（cr-1728）：群节奏失控档的群成员帖由收方会话机降为 silent——发信方
+ * 仍声明 queue，唤不唤起归收方（时机与形态是收方状态机的决策面）。
  * 缺省 queue。 */
 export type Delivery = 'steer' | 'queue' | 'silent';
 export const DELIVERIES: ReadonlySet<string> = new Set(['steer', 'queue', 'silent']);

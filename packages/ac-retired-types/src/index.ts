@@ -38,7 +38,7 @@ interface GroupService {
   list(): GroupConfig[];
   listForAgent(agentId: string): GroupConfig[];
   membersWithUser(groupId: string): string[];
-  send(groupId: string, from: string, content: string, options?: unknown): Promise<{ triggered: string[] }>;
+  send(groupId: string, from: string, content: string, options?: unknown): Promise<{ triggered: string[]; cooled?: true }>; // cr-1728：storm 档 cooled——收方会话机对本帖只落账不唤醒
 }
 
 /** 独立会话管理（原 ac-singles） */

@@ -13,7 +13,7 @@ import * as collab from '../src/index.ts';
 type Tool = { execute: (args: Record<string, unknown>, call: Record<string, unknown>) => Promise<unknown> };
 
 /** ctx 桩工厂：捕获工具注册面；group 面/投递捕获可配置 */
-function bootCtx(opts: { groups?: Record<string, string>; member?: boolean } = {}) {
+function bootCtx(opts: { groups?: Record<string, string>; member?: boolean; sendResult?: unknown } = {}) {
   const registered = new Map<string, Tool>();
   const deliveries: Array<Record<string, unknown>> = [];
   const groupSends: Array<{ gid: string; message: string }> = [];
@@ -25,7 +25,7 @@ function bootCtx(opts: { groups?: Record<string, string>; member?: boolean } = {
       get: (gid: string) => (opts.groups !== undefined && opts.groups[gid] !== undefined ? { id: gid, name: opts.groups[gid] } : undefined),
       list: () => Object.entries(opts.groups ?? {}).map(([id, name]) => ({ id, name })),
       isMember: (gid: string) => opts.member !== false && opts.groups?.[gid] !== undefined,
-      send: async (gid: string, _from: string, message: string) => { groupSends.push({ gid, message }); return { triggered: [] }; },
+      send: async (gid: string, _from: string, message: string) => { groupSends.push({ gid, message }); return opts.sendResult ?? { triggered: [] }; },
     } : undefined,
     agentLoop: { registerPromptSection: () => {} },
   };
@@ -159,6 +159,25 @@ describe('send_group silent 显式沉默标记（cr-1559）', () => {
     await registered.get('send_group')!.execute({ message: '大家好', silent: false }, call('alpha', GID + '~alpha'));
     expect(groupSends).toHaveLength(1);
     expect(groupSends[0]!.message).toBe('大家好');
+  });
+});
+describe('send_group 冷却回执（cr-1728）', () => {
+  it('群垫片回执带 cooled（storm 档）→ 如实：不触发成员、说明只入群账本；扇出调用照常（各成员流仍要落账）', async () => {
+    const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' }, sendResult: { triggered: ['beta', 'gamma'], cooled: true } });
+    const r = await registered.get('send_group')!.execute({ message: '继续讨论' }, call('alpha', GID + '~alpha')) as { ok: boolean; output: { triggered: string[]; cooled?: boolean; message: string } };
+    expect(r.ok).toBe(true);
+    expect(r.output.triggered).toEqual([]); // 如实：没有参与者会被本帖唤起
+    expect(r.output.cooled).toBe(true);
+    expect(r.output.message).toContain('群聊冷却中');
+    expect(r.output.message).not.toContain('触发'); // 不再写「触发 N 个参与者」
+    expect(groupSends).toHaveLength(1); // 扇出照常——各成员流仍要落账
+  });
+
+  it('线内（回执无 cooled）→ 原回执不变', async () => {
+    const { registered } = bootCtx({ groups: { [GID]: '测试群' } });
+    const r = await registered.get('send_group')!.execute({ message: '大家好' }, call('alpha', GID + '~alpha')) as { ok: boolean; output: { cooled?: boolean; message: string } };
+    expect(r.output.cooled).toBeUndefined();
+    expect(r.output.message).toContain('触发 0 个参与者');
   });
 });
 

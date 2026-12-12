@@ -602,6 +602,21 @@ export function apply(ctx: Context) {
         }
         if (!group.isMember(gid, from)) return err(`你不是群 "${gid}" 的成员（先确认 group_id；用 list_groups 只列出你所在的群）`);
         const result = await group.send(gid, from, message);
+        // cr-1728：群聊冷却中（storm 档）——本帖只入群账本、不唤醒其他成员。回执
+        // 如实：triggered 为空（没有参与者会被本帖唤起），不写「触发 N 个参与者」
+        if (result.cooled === true) {
+          const gCool = group.get(gid);
+          return {
+            ok: true,
+            output: {
+              group_id: gid,
+              group_name: gCool?.name ?? gid,
+              triggered: [],
+              cooled: true,
+              message: `已投递到群「${gCool?.name ?? gid}」：群聊冷却中（近 1 小时群帖数超失控线），本条只入群账本、不唤醒其他成员；帖数回落到线内后恢复。`,
+            },
+          };
+        }
         // 回执带群名与触发者显示名：模型下一轮引用成员时手边就有
         // id↔name 对照（不用回翻上下文找 <msg> 包装）
         const g = group.get(gid);
