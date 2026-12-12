@@ -379,7 +379,7 @@
       "requires": [
         "tools"
       ],
-      "path": "packages/ac-web-tools"
+      "path": "packages/ac-browser"
     },
     {
       "id": "fs-search",

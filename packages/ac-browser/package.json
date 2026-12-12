@@ -1,0 +1,44 @@
+{
+  "name": "ac-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "浏览器行：browser 工具（ctx.browser CDP 直连会话；observe ⊂ manipulate ⊂ inject 动作分层门禁）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "ac": {
+    "rows": [
+      {
+        "id": "browser",
+        "description": "浏览器操作",
+        "requires": [
+          "tools"
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-agents": "workspace:*",
+    "ac-cdp-core": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-agent-loop": "workspace:*",
+    "ac-conv-settings": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "ac-llm": "workspace:*",
+    "ac-tools": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

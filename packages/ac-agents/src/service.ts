@@ -53,7 +53,8 @@ export function isFullAccessCall(call: { access?: unknown; elevation?: unknown }
 /**
  * 有效能力集（cr-953 缩减 + cr-1004 批2b：能力词门禁退役——tags 轴整段
  * 删除；合成 = {'base', 'agent:<id>'} ∪ levels 行内档位合成词（browser
- * 层级 / collab admin）∪ settings 行内档位回滚兼容线。dev-tools 键随行
+ * 层级 / collab admin）∪ settings.collab 回滚兼容线（browser 侧回滚线随
+ * cr-1718 退役——档位唯一载体 = levels.browser）。dev-tools 键随行
  * 退役。无身份（宿主直调）= {'base'}。工具可见性门禁随 requiredTags
  * 退役——本函数仅剩 browser 分层门禁（web-tools 行内）与 UI 诊断面消费。
  */
@@ -66,7 +67,7 @@ export function capabilitySetOf(
   caps.add(`agent:${agentId}`);
   const agent = ctx.agents.get(agentId);
   // 行内档位合成（cr-906 批4 X1 回滚 + cr-953：levels 赢——行内档位唯一
-  // 载体；settings 行内档位为回滚兼容线，settingsOf 两层合成口）
+  // 载体；settings.collab 为回滚兼容线，settingsOf 两层合成口）
   const settingsOf = (name: string): Record<string, unknown> | undefined => {
     const merged = ctx.agents.settingsOf(agentId, name);
     return merged !== null && typeof merged === 'object' && !Array.isArray(merged)
@@ -75,25 +76,14 @@ export function capabilitySetOf(
   };
   const levels = agent?.levels ?? {};
   const browserLevel = levels.browser;
-  if (typeof browserLevel === 'string') {
-    // 装配档位词（层级：observe < manipulate < inject——高层含全部低层 + web）
-    if (levelQuotaOk(browserLevel)) {
-      caps.add('web');
-      caps.add('observe');
-      if (browserLevel !== 'observe') caps.add('manipulate');
-      if (browserLevel === 'inject') caps.add('inject');
-    }
-  } else {
-    const browser = settingsOf('browser');
-    if (browser !== undefined) {
-      // 层级布尔：任一 true 即含 web + 全部低层
-      if (browser.observe === true || browser.manipulate === true || browser.inject === true) {
-        caps.add('web');
-        caps.add('observe');
-      }
-      if (browser.manipulate === true) caps.add('manipulate');
-      if (browser.inject === true) caps.add('inject');
-    }
+  // 装配档位词（层级：observe < manipulate < inject——高层含全部低层 + web）。
+  // cr-1718：settings.browser 布尔回滚线（cr-906 X1 兼容窗口）退役——档位
+  // 唯一载体 = levels.browser，存量 browser 单元文件不再授予能力。
+  if (typeof browserLevel === 'string' && levelQuotaOk(browserLevel)) {
+    caps.add('web');
+    caps.add('observe');
+    if (browserLevel !== 'observe') caps.add('manipulate');
+    if (browserLevel === 'inject') caps.add('inject');
   }
   const collabLevel = levels.collab;
   if (collabLevel === 'admin' || collabLevel === true) caps.add('admin');

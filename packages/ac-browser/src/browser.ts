@@ -1,5 +1,5 @@
 // ============================================================
-// ac-web-tools/src/browser.ts —— 浏览器 Service（ctx.browser）v2
+// ac-browser/src/browser.ts —— 浏览器 Service（ctx.browser）v2
 //
 // 2026-09-26 CDP 直连改造（docs/design/archive/platform/browser-cdp-plan.md）：
 //   · 执行层从「Python + playwright 守护进程」换成 Node 原生 CDP
@@ -15,6 +15,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Service, type Context } from '@agentchat/cordis';
 import {
   CdpClient, CdpPage, killTree, launchBrowser, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
@@ -63,6 +64,28 @@ interface LaunchConfig {
 }
 
 const DEFAULT_IDLE_MS = 300_000;
+
+/**
+ * open 动作的地址归一（cr-1712 2026-12-12；执行面与 risk 自评共用单源）：
+ *   · 显式协议原样透传，限 http/https/file——file 是本地页面（自产 HTML 的
+ *     预览/截图）。其余协议拒绝：data: / javascript: 可在 observe 档执行
+ *     脚本（绕过 eval 的 inject 层级），chrome: 等特权页同理；
+ *   · Windows 盘符路径（C:\x.html / C:/x.html）不是协议——按地址栏语义转
+ *     file URL；
+ *   · 主机:端口（localhost:3000）不是协议、其余裸主机/路径——补 https。
+ * 旧判定只认 http(s)、其余一律加前缀：file:///C:/x.html 被改写成
+ * https://file:///C:/x.html → 主机 file 解析失败，落 DNS 错误页。
+ * @throws 带协议冒号却不属上述形态（白名单外协议）
+ */
+export function resolveOpenUrl(raw: string): string {
+  const url = raw.trim();
+  if (process.platform === 'win32' && /^[a-z]:[\\/]/i.test(url)) return pathToFileURL(url).href;
+  if (/^(?:https?|file):/i.test(url)) return url;
+  if (/^[^\s/?#]+:\d+(?:[/?#]|$)/.test(url)) return 'https://' + url;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url);
+  if (scheme) throw new Error(`browser open 不支持 ${scheme[1].toLowerCase()}: 协议（仅 http/https/file）`);
+  return 'https://' + url;
+}
 
 export class BrowserService extends Service {
   private timeoutMs: number;
@@ -268,6 +291,8 @@ export class BrowserService extends Service {
   async run(action: string, args: Record<string, unknown>): Promise<BrowserActionOutput> {
     // close 短路径：未启动时无需先拉起浏览器再关（幂等回收语义）
     if (action === 'close' && !this.running) return { ok: true, output: { closed: true } };
+    // open 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
+    if (action === 'open') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
     try {
       await this.boot();
     } catch (err: unknown) {
@@ -286,8 +311,8 @@ export class BrowserService extends Service {
     };
     switch (action) {
       case 'open': {
-        let url = str('url');
-        if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+        // 地址归一已在 run() 入口完成（resolveOpenUrl——risk 自评同源）
+        const url = str('url');
         const markerBefore = p.marker;
         const nav = await p.navigate(url, this.timeoutMs, num('waitMs', 0));
         const errors = p.errorOverview(markerBefore);
@@ -448,7 +473,7 @@ export class BrowserService extends Service {
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 浏览器会话（ac-web-tools 提供）：动作执行 + dispose 树杀 Chrome */
+    /** 浏览器会话（ac-browser 提供）：动作执行 + dispose 树杀 Chrome */
     browser: BrowserService;
   }
 }

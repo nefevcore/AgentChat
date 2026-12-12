@@ -102,7 +102,7 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       const names = tools.list().map((t) => t.name);
       expect(names).toContain('math'); // math 行（非 bundle 基础行）
       expect(names).toContain('web_search'); // web-tools 行
-      expect(names).toContain('browser'); // browser 行（同包去重后仍双工具在册）
+      expect(names).toContain('browser'); // browser 行（缺省面含全部能力行——cr-1717 起独立插件 ac-browser）
       expect(names).toContain('submit_issue'); // issue-tools 行
       // rows 缺省 = 全部能力行（cr-1022 批3 写侧单源——旧差量语义只在
       // migrate 工具里；sap-adt 在缺省面）
@@ -146,6 +146,33 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       await boot.close();
     }
   }, 20_000);
+
+  it('cr-1717：web-tools 与 browser 各为独立插件——行在菜单才是开关', async () => {
+    // 此前两行同包共享一个插件（按插件引用去重）：只装 web-tools 行也带出
+    // browser 工具，「行未装备」不构成开关。拆行后逐行可观测。
+    const namesOf = (b: { ctx: { get(key: string, strict?: boolean): unknown } }) =>
+      (b.ctx.get('tools') as { list(): Array<{ name: string }> }).list().map((t) => t.name);
+    seedAgent('zeta', { rows: { include: ['web-tools'] } });
+    const webOnly = await bootShell({ dataRoot: ROOT, agentId: 'zeta', catalogFile: CATALOG });
+    try {
+      expect(namesOf(webOnly)).toContain('web_search');
+      expect(namesOf(webOnly)).toContain('web_fetch');
+      expect(namesOf(webOnly)).not.toContain('browser');
+      expect(webOnly.ctx.get('browser', false)).toBeUndefined();
+    } finally {
+      await webOnly.close();
+    }
+    seedAgent('eta', { rows: { include: ['browser'] } });
+    const browserOnly = await bootShell({ dataRoot: ROOT, agentId: 'eta', catalogFile: CATALOG });
+    try {
+      expect(namesOf(browserOnly)).toContain('browser');
+      expect(namesOf(browserOnly)).not.toContain('web_search');
+      expect(namesOf(browserOnly)).not.toContain('web_fetch');
+      expect(browserOnly.ctx.get('browser', false)).toBeDefined();
+    } finally {
+      await browserOnly.close();
+    }
+  }, 40_000);
 });
 
 describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools；convSettings 归垫片）', () => {

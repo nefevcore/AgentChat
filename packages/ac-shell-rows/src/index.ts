@@ -7,9 +7,9 @@
 // ctx.agents / ctx.agentStore / ctx.credentials 服务由垫片行提供
 //（数据根直读，零注册态），主线行代码零改动。
 //
-// 第二批形态要点（cr-520）：
-//   · web-tools/browser = 同一包的两个目录行——同包装配去重（同一
-//     Plugin 只 ctx.plugin 一次，行集计数仍按行计）；
+// 第二批形态要点（cr-520；cr-1717 修订）：
+//   · web-tools / browser 原为同一包的两个目录行（同包装配去重）——拆出
+//     ac-browser 后两行各指各的插件，行在菜单即装配、不在即不装；
 //   · fs-tools 行集跨两包（ac-fs-tools + 并入的 ac-file-snapshots）——
 //     装配 = 主行 + fileSnapshots 服务行，指纹 path 数组盖全（catalog）。
 // 第三批形态（cr-521）：依赖链行落地——jobs/conv-settings 先行（零依赖），
@@ -50,6 +50,7 @@ import * as sreRow from 'ac-str-replace-editor';
 import * as runCodeRow from 'ac-run-code';
 import * as mathRow from 'ac-math';
 import * as webToolsRow from 'ac-web-tools';
+import * as browserRow from 'ac-browser';
 import * as issueToolsRow from 'ac-issue-tools';
 import * as mcpRow from 'ac-mcp';
 // 第三批：依赖链行（jobs 零依赖；shell-tools/harness-tools 依赖之。
@@ -97,7 +98,7 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   'run-code': runCodeRow as unknown as Plugin,
   'math': mathRow as unknown as Plugin,
   'web-tools': webToolsRow as unknown as Plugin,
-  'browser': webToolsRow as unknown as Plugin,
+  'browser': browserRow as unknown as Plugin,
   'issue-tools': issueToolsRow as unknown as Plugin,
   // sap-adt 不在静态导入面——按需装载，见 assembleSapAdtRow（cr-1629）
   'mcp': mcpRow as unknown as Plugin,
@@ -119,7 +120,6 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
  *   的键（= catalog 内并入件行名）。
  *   · fs-tools → file-snapshots：快照服务（catalog tools 数组声明并入，
  *     行不单列；fs 写路径可选探测消费，缺席不阻断）。
- *   · web-tools/browser 同包去重不在此面（IMPORTED_ROWS 值相等即去重）。
  *
  * tools 授权门（M8.6 cr-527）不在此面——门需要 boot 语境（agentId / 行集
  * 清单 / 影子域），boot.ts 装配行集后直接挂 makeToolsGateRow（无门禁壳

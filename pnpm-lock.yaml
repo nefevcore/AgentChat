@@ -1084,6 +1084,37 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-browser:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      ac-agents:
+        specifier: workspace:*
+        version: link:../ac-agents
+      ac-cdp-core:
+        specifier: workspace:*
+        version: link:../ac-cdp-core
+    devDependencies:
+      ac-agent-loop:
+        specifier: workspace:*
+        version: link:../ac-agent-loop
+      ac-conv-settings:
+        specifier: workspace:*
+        version: link:../ac-conv-settings
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      ac-llm:
+        specifier: workspace:*
+        version: link:../ac-llm
+      ac-tools:
+        specifier: workspace:*
+        version: link:../ac-tools
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-cdp-core:
     dependencies:
       ws:
@@ -3655,6 +3686,9 @@ importers:
       ac-bench:
         specifier: workspace:*
         version: link:../ac-bench
+      ac-browser:
+        specifier: workspace:*
+        version: link:../ac-browser
       ac-conduct:
         specifier: workspace:*
         version: link:../ac-conduct
@@ -4113,9 +4147,6 @@ importers:
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
-      ac-cdp-core:
-        specifier: workspace:*
-        version: link:../ac-cdp-core
       ac-web-search-core:
         specifier: workspace:*
         version: link:../ac-web-search-core

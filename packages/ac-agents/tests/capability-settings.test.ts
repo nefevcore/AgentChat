@@ -1,11 +1,12 @@
 // ============================================================
 // ac-agents/tests/capability-settings.test.ts —— 行内档位合成
 // （cr-953：tags 轴退役——capabilitySetOf = levels 行内档位单源 +
-// settings 回滚兼容线）
+// settings.collab 回滚兼容线）
 //   · levels.browser.{observe,manipulate,inject} 档位词 → web+层级词
 //     （高层含低层——与 conv-settings browserTier grants 同形）
 //   · levels.collab === 'admin' → admin；levels['dev-tools'] === true → dev
-//   · settings.* 同键形状 = 回滚兼容线（levels 赢）
+//   · settings.collab 同键形状 = 回滚兼容线（levels 赢）；settings.browser
+//     回滚线随 cr-1718 退役（存量单元文件不再授予能力）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -45,7 +46,7 @@ afterEach(async () => {
 });
 
 describe('capabilitySetOf 行内档位 settings 合成（◐a cr-691）', () => {
-  it('settings.browser 层级布尔 → web + 层级词（高层含低层）', async () => {
+  it('settings.browser 层级布尔不再授予能力（cr-1718：回滚线退役——档位唯一载体 = levels.browser）', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.agents.register({
       id: 'b1',
@@ -58,11 +59,10 @@ describe('capabilitySetOf 行内档位 settings 合成（◐a cr-691）', () => 
       settings: { browser: { observe: true, manipulate: true, inject: true } },
     });
     const c1 = capabilitySetOf(ctx, 'b1');
-    expect(c1.has('web')).toBe(true);
-    expect(c1.has('observe')).toBe(true);
-    expect(c1.has('manipulate')).toBe(false);
-    const c3 = capabilitySetOf(ctx, 'b3');
-    for (const t of ['web', 'observe', 'manipulate', 'inject']) expect(c3.has(t)).toBe(true);
+    for (const t of ['web', 'observe', 'manipulate', 'inject']) {
+      expect(c1.has(t)).toBe(false);
+      expect(capabilitySetOf(ctx, 'b3').has(t)).toBe(false);
+    }
   });
 
   it('settings.collab.admin → admin（回滚兼容线）；dev-tools 线随行退役（cr-1004 批2b）', async () => {

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-web-tools/tests/support/browser-holder.mjs —— 集成测试支撑：
+// ac-browser/tests/support/browser-holder.mjs —— 集成测试支撑：
 // 模拟「另一个壳」的浏览器（cr-1707 / ISSUE-47）：在自己的专属 profile
 // 目录 browser-profile/p-<本进程 pid>-1 下拉起浏览器并常驻。
 //   · stdout 首行 JSON：{ pid: 浏览器主进程 pid, home: 目录名 }

@@ -471,8 +471,8 @@ export function seedPlaceholderAssemblers(catalogRows: Array<{ id: string; tree:
  * 装配行集（M8.1 cordis 化）：真行两来源——
  *   ① IMPORTED_ROWS 命中（主线沿用行导入）→ ctx.plugin 装配（inject 声明
  *      推导依赖，PENDING 自然解析；数据根行 options 经 opts.rowOptions 注入）。
- *      同包多行（web-tools/browser 共享 packages/ac-web-tools）按 Plugin 引用
- *      去重——同一行包装配一次，行集计数仍按行计；
+ *      行↔插件 1:1（cr-1717：原 web-tools/browser 同包共享插件的去重退役
+ *      ——行在菜单即插件装配，不在即不装）；
  *   ② rowAssemblers 注册（占位 null / 后续批次装配器）。
  * 两者皆缺 = fail-loud（行集清单引用了 preview 尚未实现的行）。
  */
@@ -492,18 +492,13 @@ export async function assembleRows(
   const fibers: Fiber[] = [];
   // 行 id → fiber 名（cr-1022 批2：工具归属反查锚——注册面 owner 即 fiber 名）
   const fiberNames: Record<string, string> = {};
-  const assembled = new Set<Plugin>();
   for (const id of rowIds) {
     if (id in IMPORTED_ROWS && ctx !== null && !opts.customImplIds?.has(id)) {
-      const imported = IMPORTED_ROWS[id];
-      if (!assembled.has(imported)) {
-        assembled.add(imported);
-        const config = opts.rowOptions?.[id];
-        const fiber = config === undefined ? ctx.plugin(imported) : ctx.plugin(imported, config);
-        await fiber;
-        fibers.push(fiber);
-        fiberNames[id] = fiber.name;
-      }
+      const config = opts.rowOptions?.[id];
+      const fiber = config === undefined ? ctx.plugin(IMPORTED_ROWS[id]) : ctx.plugin(IMPORTED_ROWS[id], config);
+      await fiber;
+      fibers.push(fiber);
+      fiberNames[id] = fiber.name;
     } else {
       const assemble = rowAssemblers.get(id);
       if (assemble === undefined || assemble === null) {
@@ -805,7 +800,7 @@ export async function bootShell(
       | { listWithOwner(): Array<{ name: string; owner: string }> }
       | undefined;
     if (toolsSvc === undefined) return {};
-    // fiber 名 → 行 id 集（同包多行并集——行粒度随声明词汇退役，cr-1025 裁决）
+    // fiber 名 → 行 id 集（行↔插件 1:1 后通常一对一；同名 fiber 多行时并集）
     const byFiber = new Map<string, string[]>();
     for (const [id, fiberName] of Object.entries(fiberNames)) {
       const list = byFiber.get(fiberName);

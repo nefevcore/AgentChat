@@ -30,7 +30,8 @@ describe('cr-1033 包自述能力行聚合', () => {
     const rows = aggregatePackageRows(REPO_ROOT);
     const shellRowsPkg = rows.filter((r) => r.name === 'link:packages/ac-shell-rows');
     expect(shellRowsPkg.map((r) => r.id).sort()).toEqual(['auto-title', 'plugin-dev', 'restart', 'session-query']); // cr-1118：archive 归基座骨架
-    expect(rows.filter((r) => r.name === 'link:packages/ac-web-tools').map((r) => r.id).sort()).toEqual(['browser', 'web-tools']);
+    expect(rows.filter((r) => r.name === 'link:packages/ac-web-tools').map((r) => r.id)).toEqual(['web-tools']); // cr-1717：browser 行拆出独立包
+    expect(rows.filter((r) => r.name === 'link:packages/ac-browser').map((r) => r.id)).toEqual(['browser']);
   });
 
   it('词汇白名单 / 撞名 / 缺 id fail-loud', () => {

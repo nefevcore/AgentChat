@@ -1,7 +1,8 @@
 // ============================================================
-// ac-web-tools browser 分层门禁行为锁（cr-1092 grants 退役改直读的
+// ac-browser browser 分层门禁行为锁（cr-1092 grants 退役改直读的
 // 回归锚点）：tier = max(Agent levels.browser 档位, 会话 browserTier 覆盖)——
-// 并集只升不降；disabled 臂直读拦截；settings.browser 布尔回滚兼容线在。
+// 并集只升不降；disabled 臂直读拦截；settings.browser 布尔回滚线已随
+// cr-1718 退役（存量单元文件不再授予档位）。
 // 放行例断言「错误不含门禁文案」：门禁放行后由下游 browser 执行面接管
 //（无 CDP 环境即其错误，恰好证明门禁已过）。
 // ============================================================
@@ -10,7 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
-import * as webToolsRow from '../src/index.ts';
+import * as browserRow from '../src/index.ts';
 import * as agentsRow from 'ac-agents';
 import * as convSettingsRow from 'ac-conv-settings';
 import * as toolsRow from 'ac-tools';
@@ -21,7 +22,7 @@ const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 const tmps: string[] = [];
 
 function tmpRoot(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-webtools-gate-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-browser-gate-'));
   tmps.push(dir);
   return dir;
 }
@@ -36,7 +37,7 @@ async function boot() {
     [loopRow, undefined],
     [agentsRow, { root }],
     [convSettingsRow, { root }],
-    [webToolsRow, {}],
+    [browserRow, {}],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts));
   }
@@ -81,12 +82,12 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
     expect(String((r as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
   });
 
-  it('settings.browser 布尔回滚兼容线（cr-906 X1）：manipulate=true 档位仍在', async () => {
+  it('settings.browser 布尔回滚线已退役（cr-1718）：manipulate=true 不再授予档位；拒绝文案指引去 Agent 设置', async () => {
     const ctx = await boot();
     ctx.agents.register({ id: 'a3', model: 'm', settings: { browser: { observe: true, manipulate: true } } });
     const r = await exec(ctx, 'a3', 'user~helper', 'click');
     expect(r.ok).toBe(false);
-    expect(String((r as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
+    expect(String((r as { error?: unknown }).error)).toMatch(/浏览器层级设为 manipulate 或更高/);
   });
 
   it('会话 disabled → 直读拦截（优先于 Agent 档位）', async () => {

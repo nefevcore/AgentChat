@@ -1,5 +1,5 @@
 // ============================================================
-// ac-web-tools browser profile 隔离（cr-1707 / ISSUE-47）集成行为锁——
+// ac-browser browser profile 隔离（cr-1707 / ISSUE-47）集成行为锁——
 // 真实浏览器、同一数据根、另一个「壳」（browser-holder 子进程）在役：
 //   · 对方浏览器持有自己的 profile 时本壳照常 boot——互不删除，对方
 //     退出不影响本壳，收尾后家目录无残留；
@@ -12,13 +12,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { Context, type Fiber } from '@agentchat/cordis';
-import { CdpClient, launchBrowser } from 'ac-cdp-core';
-import * as webToolsRow from '../src/index.ts';
+import * as browserRow from '../src/index.ts';
 import * as toolsRow from 'ac-tools';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
+import { profileHomes, probeBrowser, sleep, waitUntil } from './support/shell-harness.ts';
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const tmps: string[] = [];
 const booted: Array<{ fibers: Fiber[]; home: string }> = [];
 const holders: ChildProcess[] = [];
@@ -26,7 +25,7 @@ const holders: ChildProcess[] = [];
 const browserPids = new Set<number>();
 
 function tmpRoot(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-webtools-profile-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-browser-profile-'));
   tmps.push(dir);
   return dir;
 }
@@ -43,24 +42,7 @@ function killPid(pid: number): void {
   }
 }
 
-/** 数据根下现存的 profile 专属目录名（p-<pid>-<序号>） */
-function profileHomes(dataRoot: string): string[] {
-  try {
-    return fs.readdirSync(path.join(dataRoot, 'browser-profile')).filter((n) => /^p-\d+-\d+$/.test(n));
-  } catch {
-    return [];
-  }
-}
-
-async function waitUntil(pred: () => boolean, what: string, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!pred()) {
-    if (Date.now() > deadline) throw new Error('等待超时：' + what);
-    await sleep(100);
-  }
-}
-
-/** 装配一个「壳」：独立的行树（webToolsRow 的 browser 服务随之实例化） */
+/** 装配一个「壳」：独立的行树（browserRow 的 browser 服务随之实例化） */
 async function bootShellLike(dataRoot: string): Promise<Context> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
@@ -68,7 +50,7 @@ async function bootShellLike(dataRoot: string): Promise<Context> {
     [toolsRow, undefined],
     [llmRow, undefined],
     [loopRow, undefined],
-    [webToolsRow, { dataRoot }],
+    [browserRow, { dataRoot }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts)); // 同 browser-gate.test.ts 的行装配写法
   }
@@ -121,18 +103,7 @@ afterAll(() => {
 }, 30_000);
 
 // 可用性探测（顶层一次性）：拉不起浏览器（未安装 / CI runner）→ 整件跳过
-let browserAvailable = false;
-try {
-  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-webtools-probe-'));
-  tmps.push(probe);
-  const launched = await launchBrowser({ userDataDir: path.join(probe, 'p'), bootTimeoutMs: 20_000 });
-  const client = await CdpClient.connect(launched.webSocketDebuggerUrl, { connectTimeoutMs: 10_000 });
-  await client.send('Browser.close', {}, undefined, 3_000).catch(() => undefined);
-  client.close();
-  browserAvailable = true;
-} catch {
-  browserAvailable = false;
-}
+const browserAvailable = await probeBrowser(tmps);
 
 describe.skipIf(!browserAvailable)('browser profile 隔离（cr-1707 / ISSUE-47）', () => {
   it('另一壳的浏览器在役时本壳 boot：互不删除，对方退出不影响本壳，收尾无残留', async () => {
