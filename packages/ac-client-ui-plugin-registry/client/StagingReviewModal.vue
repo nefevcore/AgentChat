@@ -195,9 +195,8 @@ const GRANT_WARN: Record<string, string> = {
 
 <style scoped>
 .review-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow-y: auto; }
-/* 概览组（kit FieldGroup 收编原手写归平规则，cr-1699）：圆角随弹窗内同级块（r-md，
-   选择器带 .review-body 压过组容器缺省值——不赌打包顺序）；行密度比设置表单紧一档 */
-.review-body .review-overview { border-radius: var(--r-md); }
+/* 概览组（kit FieldGroup 收编原手写归平规则，cr-1699；圆角 = 组容器缺省 r-md，与弹窗内
+   同级块一致——cr-1715 起不再覆写）：行密度比设置表单紧一档 */
 .review-overview :deep(.ui-field) { padding: 8px 12px; }
 .review-overview :deep(.ui-field-ctrl) { gap: 10px; font-size: var(--fs-sm); color: var(--text-2); flex-wrap: wrap; }
 .review-overview :deep(.ui-field-label-name) { font-size: var(--fs-xs); color: var(--text-3); font-weight: 400; }

@@ -22,6 +22,15 @@ export function isInstant(field: GlobalConfigField): boolean {
   return field.type === 'boolean' || (field.type === 'string' && field.enum !== undefined);
 }
 
+/** 短控件行（cr-1715）：数字 / 枚举下拉——定宽控件，所在组够宽时与标签并排（FieldRow
+ *  short-control）；文本 / 清单 / JSON / 路径的值可长，保持上下布局不吃横排挤压。
+ *  说明超过 120 字（整段文字）同样通栏——并排后标签列只有半幅，长文折成多行反比
+ *  上下布局高（实测 337 字的说明：并排 7 行 181px > 上下 153px）。 */
+export function isShortControl(field: GlobalConfigField): boolean {
+  const fixedWidth = field.type === 'number' || (field.type === 'string' && field.enum !== undefined);
+  return fixedWidth && (field.description ?? '').length <= 120;
+}
+
 /** 缺省值占位提示（空输入框里提示声明缺省——未设置即生效的那个值） */
 function defaultPlaceholder(field: GlobalConfigField): string | undefined {
   if (field.default === undefined || field.default === '') return undefined;

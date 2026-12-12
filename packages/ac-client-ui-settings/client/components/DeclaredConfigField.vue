@@ -16,7 +16,7 @@ import SettingField from './SettingField.vue';
 import { deleteConfigKey, setConfigKey } from '../settingsApi.ts';
 import type { ConfigWriter } from '../configWriter.ts';
 import {
-  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, parseCommit, valueAt,
+  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, isShortControl, parseCommit, valueAt,
 } from '../generalModel.ts';
 
 const props = defineProps<{
@@ -114,8 +114,8 @@ function commitText(): void {
       <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
     </label>
   </div>
-  <!-- 其余：kit FieldRow + SettingField（即时型选择即写；文本型失焦提交） -->
-  <FieldRow v-else :label="label" :description="field.description" :non-default="isNonDefault(config, field)">
+  <!-- 其余：kit FieldRow + SettingField（即时型选择即写；文本型失焦提交；短控件并排、长输入上下——cr-1715） -->
+  <FieldRow v-else :label="label" :description="field.description" :non-default="isNonDefault(config, field)" :short-control="isShortControl(field)">
     <div class="dc-ctrl" @focusout="commitText">
       <SettingField
         :key="field.key + ':' + remount"
@@ -136,7 +136,7 @@ function commitText(): void {
   读同一组 --field-* 变量（cr-1697）——kit FieldGroup 组内与本件其余字段的
   FieldRow 一并归平 */
 .dc-row {
-  position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 10px 12px;
+  position: relative; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4);
   border: var(--field-border, 1px solid var(--line));
   border-radius: var(--field-radius, var(--r-sm));
   box-shadow: var(--field-shadow, var(--shadow-input));
@@ -149,8 +149,12 @@ function commitText(): void {
 .dc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dc-name { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }
 .dc-owner { font-weight: 400; }
-.dc-desc { font-size: var(--fs-xs); color: var(--text-3); line-height: 1.6; }
+.dc-desc { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.6; }
 
-.dc-ctrl { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+/* 并排形态（FieldRow short-control，cr-1715）：包裹层读 FieldRow 下发的对齐值——主控件贴
+   控件列右缘；声明方徽章 / 生效说明排到其左（复位钮由 kit FieldRow 统一排前），与布尔
+   开关行 [复位][开关] 同序。上下布局下两变量取缺省值 = DOM 序、靠左，长相不变。 */
+.dc-ctrl { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); justify-content: var(--field-ctrl-align, flex-start); }
+.dc-owner, .dc-effect { order: var(--field-order-action, 0); }
 .dc-effect { font-size: var(--fs-xs); color: var(--text-3); }
 </style>

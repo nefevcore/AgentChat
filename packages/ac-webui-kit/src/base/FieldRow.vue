@@ -6,6 +6,11 @@
   cr-1697：描边 / 圆角 / 影经 --field-* 变量可覆写——FieldGroup 组内归平；独立形态缺省不变。
   cr-1699：仓内设置表单统一分组形态——字段行一律装组（对账门 tests/field-group-
   form.test.ts）；独立形态只剩组外使用（未套组的第三方件的兼容长相）。
+  cr-1715：short-control = 短控件行（下拉 / 数字 / 滑块 / 分段器一类定宽控件）——所在
+  FieldGroup 够宽时标签与控件并排（说明在左、控件列贴右）；窄容器与不支持容器查询的
+  环境回落上下布局。cr-174 的根修不变：长描述与宽控件不抢一行——长输入 / 多行文本
+  不标 short-control。并排 = 「容器够宽 × 行自述控件短」的合取：宽度归容器量
+  （FieldGroup 是查询容器），行只陈述控件短——窄弹窗里的短控件行无需消费方另行适配。
 -->
 <script setup lang="ts">
 withDefaults(defineProps<{
@@ -13,11 +18,13 @@ withDefaults(defineProps<{
   description?: string;
   /** 非默认值（继承面板里的 override 态）——左条点亮 */
   nonDefault?: boolean;
-}>(), { description: '', nonDefault: false });
+  /** 短控件行（下拉 / 数字 / 滑块 / 分段器一类定宽控件）——所在组够宽时与标签并排 */
+  shortControl?: boolean;
+}>(), { description: '', nonDefault: false, shortControl: false });
 </script>
 
 <template>
-  <div class="ui-field" :class="{ 'is-non-default': nonDefault }">
+  <div class="ui-field" :class="{ 'is-non-default': nonDefault, 'is-short': shortControl }">
     <div class="ui-field-main">
       <div class="ui-field-label">
         <div class="ui-field-label-name">{{ label }}</div>
@@ -31,7 +38,7 @@ withDefaults(defineProps<{
 <style scoped>
 .ui-field {
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-4);
   /* 形态三件经变量可覆写：FieldGroup 组内下发归平值（cr-1697）；缺省 = 独立形态
      （描边 + 圆角 + 浮起影——cr-1696：输入卡档，浮起可感不抢眼；两主题随令牌） */
   border: var(--field-border, 1px solid var(--line));
@@ -52,6 +59,26 @@ withDefaults(defineProps<{
 /* cr-173 抽出的名/说明配方（原 .ui-label 族；cr-327 Label 退役后单消费方内联） */
 .ui-field-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ui-field-label-name { font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }
-.ui-field-label-desc { font-size: var(--fs-xs); color: var(--text-3); }
+.ui-field-label-desc { font-size: var(--fs-sm); color: var(--text-3); }
 .ui-field-ctrl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* ── 并排形态（cr-1715）：仅 short-control 行，且所在 FieldGroup 内容宽 ≥ 700px ──
+   标签 + 说明在左，控件列贴右（列宽 --field-ctrl-w，缺省 240px——kit Select / Input /
+   Slider 的 width:100% 在列内即定宽，右缘跨行对齐）。窄容器匹配不到本块 = 上下布局
+   （700 = 行内边距 32 + 控件列 240 + 列间距 24 + 标签列保底约 400——再窄说明折行过多）。
+   下发两个变量供行内自建包裹层读取（上下布局下取缺省值 = DOM 序、靠左，长相不变）：
+   --field-order-action（附属项排到主控件左侧的 order 值）/ --field-ctrl-align（包裹层
+   的 justify-content）。kit IconAction 由本件统一排前——主控件得以贴右缘。 */
+@container field-group (min-width: 700px) {
+  .ui-field.is-short { flex-direction: row; align-items: center; gap: var(--space-6); }
+  .ui-field.is-short .ui-field-main { flex: 1 1 0; }
+  .ui-field.is-short .ui-field-ctrl {
+    --field-order-action: -1;
+    --field-ctrl-align: flex-end;
+    flex: 0 0 var(--field-ctrl-w, 240px);
+    max-width: 100%;
+    justify-content: flex-end;
+  }
+  .ui-field.is-short :deep(.ui-icon-action) { order: -1; }
+}
 </style>

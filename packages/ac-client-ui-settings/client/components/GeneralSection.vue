@@ -8,8 +8,9 @@
   包加一条声明 + 重跑 gen，前端零改动（cr-1097 的 devMode 硬编码随本面退役，
   cr-1684）。实例级配置项一律住本节（字段 section 路由到其他设置节的机制
   cr-1698 退役）。
-  字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField 共用件，按组装进 kit
-  FieldGroup 组容器（描边 + 行间细线 + 轻影，无底色——cr-1697）。
+  字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField，按组装进 kit
+  FieldGroup 组容器（描边 + 行间细线 + 轻影，无底色——cr-1697）。数字 / 枚举下拉行标
+  short-control——宽面板里标签与控件并排，长输入保持上下（cr-1715）。
   ============================================================ -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
@@ -47,6 +48,7 @@ onMounted(() => { void load(); });
 
 /** 本节渲染的组 = 声明目录全量（实例级配置项一律住本节） */
 const groups = computed(() => entries.value);
+
 </script>
 
 <template>
@@ -79,13 +81,13 @@ const groups = computed(() => entries.value);
 </template>
 
 <style scoped>
-.gs-section { display: flex; flex-direction: column; gap: var(--space-4); }
+.gs-section { display: flex; flex-direction: column; gap: var(--space-6); }
 .gs-sub { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
 .gs-status { padding: var(--space-6) 0; text-align: center; color: var(--text-3); font-size: var(--fs-md); }
 
 /* 组：标题行 + 字段组容器（kit FieldGroup；单字段组不画标题——见 rowLabelOf 前缀规则） */
-.gs-group { display: flex; flex-direction: column; gap: var(--space-2); }
-.gs-head { display: flex; align-items: center; gap: var(--space-2); padding-top: var(--space-2); }
+.gs-group { display: flex; flex-direction: column; gap: var(--space-3); }
+.gs-head { display: flex; align-items: center; gap: var(--space-2); }
 .gs-head-title { font-size: var(--fs-lg); font-weight: 600; color: var(--text-1); }
 .gs-head-desc { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
 </style>

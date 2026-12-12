@@ -5,7 +5,7 @@
 // 数据：域节/插件页签自理取数，壳层只编排全局配置（agent 编辑已迁
 // ui-agents——M29 P1-3b）
 // ============================================================
-import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useSettings } from '../useSettings.ts';
 import { Button, Icon, StatusDot, toastOk } from '@agentchat/webui-kit';
 import ConfirmDialog from './ConfirmDialog.vue';
@@ -28,6 +28,8 @@ const selectedNode = ref('agents');
 const navOpen = ref(false);
 const saving = ref(false);
 const restarting = ref(false);
+/** 右区滚动容器（切节回顶，cr-1715） */
+const mainRef = ref<HTMLElement | null>(null);
 const errorText = computed(() => settings.error.value);
 
 // ── 树（2026-09-11 左树数据化）：域行叶自 settings:section 席位条目派生
@@ -77,6 +79,10 @@ const globalPluginTabProps = computed<Record<string, unknown>>(() => {
 });
 
 const currentTitle = computed(() => tree.value.find(n => n.id === selectedNode.value)?.label ?? '');
+
+// 切节回顶（cr-1715）：.sp-main 跨节常驻——不归零则新节从旧滚动位置看起（内容更短时
+// 节尾对齐、更长得从半截开始）。选中叶一变即回顶，含深链定位与选中守卫回落
+watch(selectedNode, () => { void nextTick(() => mainRef.value?.scrollTo({ top: 0 })); });
 
 function selectNode(id: string) {
   navOpen.value = false; // 窄屏下拉：选择即收（cr-37）
@@ -212,7 +218,7 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
           <div v-if="navOpen" class="sp-nav-drop">
             <button
               v-for="node in tree" :key="node.id"
-              class="sp-nav-item" :class="{ active: selectedNode === node.id }"
+              class="sp-nav-item" :class="{ active: selectedNode === node.id }" :aria-current="selectedNode === node.id ? 'true' : undefined"
               @click="selectNode(node.id)"
             >{{ node.label }}</button>
           </div>
@@ -221,16 +227,18 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
         <div class="sp-body">
           <!-- 左侧树（2026-09-11 左树数据化：平铺叶自 settings:section 席位派生 +
                settings-tab:global 动态页签追加——行卸载叶同步退场） -->
-          <div class="sp-tree">
-            <div
+          <nav class="sp-tree" aria-label="设置分区">
+            <button
               v-for="node in tree" :key="node.id"
-              class="sp-tree-leaf sp-root-leaf" :class="{ active: selectedNode === node.id }"
+              type="button"
+              class="sp-tree-leaf sp-root-leaf"
+              :aria-current="selectedNode === node.id ? 'true' : undefined" :class="{ active: selectedNode === node.id }"
               @click="selectNode(node.id)"
-            >{{ node.label }}</div>
-          </div>
+            >{{ node.label }}</button>
+          </nav>
 
           <!-- 右侧内容 -->
-          <div class="sp-main">
+          <div ref="mainRef" class="sp-main">
             <div v-if="settings.loading.value" class="sp-status">加载中...</div>
             <template v-else>
               <!-- 域行大件节（settings:section 选举席——M28 P2：Agent 设置 ←
@@ -349,15 +357,15 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
    这里显式 padding:0 覆盖（scoped 特异性更高） */
 .sp-body { flex: 1; overflow: hidden; display: flex; padding: 0; }
 
-/* ── 左侧树（星卡风格；平铺叶） ── */
+/* ── 左侧树（平铺叶）── 叶是原生 button：键盘可达 + 吃全局焦点环（cr-1715；此前 div 不可聚焦） ── */
 .sp-tree {
   width: 200px; flex-shrink: 0; overflow-y: auto;
   border-right: 1px solid var(--line);
-  padding: 12px 8px;
+  padding: var(--space-5) 8px var(--space-3);
 }
 .sp-tree-leaf {
-  padding: 6px 10px 6px 24px; font-size: 13px;
-  color: var(--text-2); cursor: pointer;
+  width: 100%; padding: 6px 10px 6px 24px; font: inherit; font-size: var(--fs-md); text-align: left;
+  background: transparent; color: var(--text-2); cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border-radius: var(--r-md); margin: 1px 0;
   border: 1px solid transparent;
@@ -380,7 +388,12 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
 /* ── 右侧内容 ── */
 .sp-main { flex: 1; overflow-y: auto; }
 /* 移除 sp-body 外层留白：内容组件根容器统一紧凑内边距（避免贴死面板边缘） */
-.sp-main > * { padding: 12px 16px 12px; }
+/* 内容区内边距（cr-1715：纵 20 / 横 24——原 12/16 纵向松、横向紧；八个节共用的基线） */
+.sp-main > * { padding: var(--space-5) var(--space-6) var(--space-5); }
+/* 窄屏收一档（置于基础规则之后——同特异性靠顺序覆盖，cr-37 顺序纪律） */
+@media (max-width: 768px) {
+  .sp-main > * { padding: var(--space-4) var(--space-4) var(--space-6); }
+}
 .sp-status { text-align: center; padding: 40px; color: var(--text-3); font-size: 14px; }
 
 /* ── Footer ── */

@@ -8,6 +8,9 @@
   自动归平——容器不认行的类名。
   cr-1699：设置表单的统一形态——仓内全部字段行消费方装组（对账门 tests/field-group-
   form.test.ts）。直系子元素一律视作行：行附属的脚注 / 反馈须留在行内，不夹在行间。
+  cr-1715：组 = 行的宽度语境——声明为具名查询容器（field-group），FieldRow 的 short-control
+  行据组宽决定并排 / 上下（容器不认行的类名，只提供量宽基准）；圆角归「卡片 / 面板内块」
+  语义档 --r-md。
 -->
 <template>
   <div class="ui-field-group"><slot /></div>
@@ -20,9 +23,12 @@
   --field-radius-bar: 0px;
   --field-shadow: none;
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   box-shadow: var(--shadow-dock);
   overflow: hidden; /* 首末行的非默认分栏条随容器圆角收角 */
+  /* 具名查询容器（cr-1715）：行内 @container field-group 规则以本组内容宽为准——行形态
+     随所在栏宽自适应（设置面板 / 窄弹窗 / 双栏表单同一套行），不依赖视口断点 */
+  container: field-group / inline-size;
 }
 /* 行间细线：首子项不画（容器顶缘已有描边）。特异性须压过行自身的 border 简写 */
 .ui-field-group > :deep(*:not(:first-child)) { border-top: 1px solid var(--line); }

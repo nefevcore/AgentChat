@@ -8,12 +8,14 @@
   board.startDraft），思考强度 · 工具调用模式 · 浏览器档 · 工具审批 = 输入栏
   组合初值（ChatInput；工具审批为新会话落会话键 approval，cr-1692）。
   交互同「通用」节：选择即写 + toast；显式设置过的项左条点亮 + 恢复缺省。
+  七行皆下拉（短控件）：行标 short-control——宽面板里标签与下拉并排、窄屏回落上下（cr-1715）。
   失效项（Agent 已删 / 工作区已删 / 模型连接已删）就地提示——新会话按缺省
   处理（消费方用前回落），此处重新选择或恢复缺省即可。
   本节只有新会话初值，不承载实例级配置项——cr-1690 曾让声明 section 的字段
   路由进本节，cr-1698 整体退役（cr-1694 权限审批缺省处置迁回通用节后机制零
   使用；实例级配置一律住「通用」节）。
   ============================================================ -->
+
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { FeedbackNotice, FieldGroup, FieldRow, IconAction, Select, toastOk } from '@agentchat/webui-kit';
@@ -118,6 +120,7 @@ function pickWorkspace(v: string): void {
 }
 
 // ── 组合初值（思考强度 / 工具调用模式 / 浏览器档 / 工具审批——词汇单源 composeOptions.ts）──
+
 const effortOptions = EFFORT_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 const toolModeOptions = TOOL_MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 const browserTierOptions = BROWSER_TIER_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
@@ -168,33 +171,34 @@ onMounted(() => {
     />
 
     <FieldGroup>
-      <FieldRow label="默认 Agent / 预设" description="新会话的开场身份；缺省 = 默认预设" :non-default="isSet('agentId')">
+      <FieldRow label="默认 Agent / 预设" description="新会话的开场身份；缺省 = 默认预设" :non-default="isSet('agentId')" short-control>
         <Select :options="agentOptions" :model-value="defaults.agentId ?? ''" @update:model-value="set('agentId', $event || undefined)" />
         <IconAction v-if="isSet('agentId')" icon="rotate-ccw" label="恢复缺省" @click="set('agentId', undefined)" />
       </FieldRow>
 
-      <FieldRow label="默认模型" description="新会话的模型覆盖；缺省 = Agent 原配置的模型" :non-default="isSet('model')">
+      <!-- 连接 + 模型双下拉：控件列加宽——两枚下拉各占半列（缺省列宽 240px 放不下） -->
+      <FieldRow label="默认模型" description="新会话的模型覆盖；缺省 = Agent 原配置的模型" :non-default="isSet('model')" short-control style="--field-ctrl-w: 400px">
         <Select :options="poolOptions" :model-value="modelPool" @update:model-value="pickPool" />
         <Select :options="modelOptions" :model-value="modelName" :disabled="!modelPool" placeholder="模型" @update:model-value="pickModel" />
         <IconAction v-if="isSet('model')" icon="rotate-ccw" label="恢复缺省" @click="set('model', undefined)" />
       </FieldRow>
 
-      <FieldRow label="默认工作区" description="工作区 + 号新建的会话始终挂所点击的工作区，不受此项影响" :non-default="isSet('workspaceId')">
+      <FieldRow label="默认工作区" description="工作区 + 号新建的会话始终挂所点击的工作区，不受此项影响" :non-default="isSet('workspaceId')" short-control>
         <Select :options="wsOptions" :model-value="wsValue" @update:model-value="pickWorkspace" />
         <IconAction v-if="isSet('workspaceId')" icon="rotate-ccw" label="恢复缺省" @click="set('workspaceId', undefined)" />
       </FieldRow>
 
-      <FieldRow label="思考强度" description="新会话的初始档位；缺省 High" :non-default="isSet('effort')">
+      <FieldRow label="思考强度" description="新会话的初始档位；缺省 High" :non-default="isSet('effort')" short-control>
         <Select :options="effortOptions" :model-value="defaults.effort ?? 'high'" @update:model-value="set('effort', $event as ComposeEffort)" />
         <IconAction v-if="isSet('effort')" icon="rotate-ccw" label="恢复缺省" @click="set('effort', undefined)" />
       </FieldRow>
 
-      <FieldRow label="工具调用模式" description="新会话的初始档位；缺省跟随 Agent 配置" :non-default="isSet('toolMode')">
+      <FieldRow label="工具调用模式" description="新会话的初始档位；缺省跟随 Agent 配置" :non-default="isSet('toolMode')" short-control>
         <Select :options="toolModeOptions" :model-value="defaults.toolMode ?? ''" @update:model-value="set('toolMode', ($event || undefined) as ComposeToolMode | undefined)" />
         <IconAction v-if="isSet('toolMode')" icon="rotate-ccw" label="恢复缺省" @click="set('toolMode', undefined)" />
       </FieldRow>
 
-      <FieldRow label="浏览器使用" description="新会话的初始档位；缺省跟随 Agent 配置" :non-default="isSet('browserTier')">
+      <FieldRow label="浏览器使用" description="新会话的初始档位；缺省跟随 Agent 配置" :non-default="isSet('browserTier')" short-control>
         <Select :options="browserTierOptions" :model-value="defaults.browserTier ?? ''" @update:model-value="set('browserTier', ($event || undefined) as ComposeBrowserTier | undefined)" />
         <IconAction v-if="isSet('browserTier')" icon="rotate-ccw" label="恢复缺省" @click="set('browserTier', undefined)" />
       </FieldRow>
@@ -202,7 +206,8 @@ onMounted(() => {
       <!-- 工具审批（cr-1692）：新会话初值——与上方组合初值同模型（输入栏草稿位取
            初值、首条消息写会话键 approval）；实例级兜底「权限审批 · 工具需审批时
            的缺省处置」住「通用」节（cr-1694；本节不承载实例级配置项，cr-1698） -->
-      <FieldRow label="工具审批" description="新会话的初始档位，首次发送时写入会话；缺省跟随模式 / Agent 审批设置（均未设置时用「通用」设置的权限审批缺省处置）" :non-default="isSet('approval')">
+      <FieldRow label="工具审批" description="新会话的初始档位，首次发送时写入会话；缺省跟随模式 / Agent 审批设置（均未设置时用「通用」设置的权限审批缺省处置）" :non-default="isSet('approval')" short-control>
+
         <Select :options="approvalOptions" :model-value="defaults.approval ?? ''" @update:model-value="set('approval', ($event || undefined) as ComposeApproval | undefined)" />
         <IconAction v-if="isSet('approval')" icon="rotate-ccw" label="恢复缺省" @click="set('approval', undefined)" />
       </FieldRow>
