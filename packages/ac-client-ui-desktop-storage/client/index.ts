@@ -22,7 +22,11 @@ export const desktopStorageClientPlugin = clientPlugin({
         component: StorageHostAsync,
         // 挂系统区尾部（全局设置 10 / 模型管理 20 / 搜索 25 …之后）
         order: 90,
-        meta: { section: 'storage', label: '存储管理' },
+        meta: {
+          section: 'storage',
+          label: '存储管理',
+          description: '数据根是 AgentChat 全部数据的存放位置（会话、记忆、工作区文件）。仅桌面版可修改。',
+        },
       }),
     );
   },

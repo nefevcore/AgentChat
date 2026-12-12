@@ -15,7 +15,11 @@ export const remoteDevicesClientPlugin = clientPlugin({
         id: 'webui-remote.devices',
         component: RemoteDevicesAsync,
         order: 95, // 存储管理 90 之后（同为低频管理面）
-        meta: { section: 'remote', label: '远程设备' },
+        meta: {
+          section: 'remote',
+          label: '远程设备',
+          description: '手机等远程客户端经中继服务器（端到端加密）操作本机。设备丢失时立即吊销。',
+        },
       }),
     );
   },

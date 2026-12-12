@@ -208,7 +208,6 @@ onUnmounted(() => {
 
 <template>
   <div class="remote-pane">
-    <p class="sub">手机等远程客户端经中继服务器（端到端加密）操作本机。设备丢失时立即吊销。</p>
 
     <div v-if="error" class="error-banner">
       <StatusDot status="err" :size="7" /> {{ error }}
@@ -333,7 +332,6 @@ onUnmounted(() => {
 
 <style scoped>
 .remote-pane { display: flex; flex-direction: column; gap: var(--space-3); }
-.sub { color: var(--text-3); font-size: 12px; margin: 0; line-height: 1.5; }
 
 /* 卡片：--r-md + line 描边、透明底（cr-178 去 surface 实底，承 cr-172 扁平方向） */
 .card { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--space-3) var(--space-4); }

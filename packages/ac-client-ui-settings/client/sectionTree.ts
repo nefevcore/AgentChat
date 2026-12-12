@@ -9,10 +9,11 @@
 // ============================================================
 import type { SlotEntry } from 'ac-client-slots';
 
-/** 左树平铺叶（id = 选举键 meta.section；label = 贡献词条） */
+/** 左树平铺叶（id = 选举键 meta.section；label = 贡献词条；description = 节头说明，缺省 = 壳不画节头） */
 export interface SectionLeaf {
   id: string;
   label: string;
+  description?: string;
 }
 
 /**
@@ -21,7 +22,8 @@ export interface SectionLeaf {
  * 排序不是本函数职责——entries() 已按 order 升序稳定（同轴注册序）。
  * 防御口径：缺 meta.section 的条目弃置（无选举键不可寻址）；缺
  * meta.label 回落节 id（叶仍可选、内容仍可达，词条缺失不构成整节目击
- * 失效）。
+ * 失效）。meta.description（可选，cr-1716）= 内容区节头的一句说明——随叶同源
+ * 派生，壳画「节名 + 说明」；未贡献的节不画节头（自带头部的域节不重复画）。
  */
 export function deriveSectionLeaves(entries: readonly SlotEntry[]): SectionLeaf[] {
   const leaves: SectionLeaf[] = [];
@@ -29,7 +31,13 @@ export function deriveSectionLeaves(entries: readonly SlotEntry[]): SectionLeaf[
     const section = e.meta?.section;
     if (typeof section !== 'string' || section === '') continue;
     const label = e.meta?.label;
-    leaves.push({ id: section, label: typeof label === 'string' && label !== '' ? label : section });
+    const description = e.meta?.description;
+    leaves.push({
+      id: section,
+      label: typeof label === 'string' && label !== '' ? label : section,
+      // 键只在有说明时出现——叶保持最小形状（无说明的节与此前逐字段相同）
+      ...(typeof description === 'string' && description !== '' ? { description } : {}),
+    });
   }
   return leaves;
 }

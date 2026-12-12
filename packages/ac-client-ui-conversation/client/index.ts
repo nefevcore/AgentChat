@@ -366,13 +366,17 @@ export const conversationClientPlugin = clientPlugin({
     // 数据面 sessionDefaults（浏览器本地），节宿主随行装卸（settings:section
     // 选举席贡献，order 12：通用 / Agent 设置之后、模型管理之前）。本节只有
     // 新会话初值——声明字段 section 路由已退役（cr-1698），实例级配置项一律
-    // 住「通用」节
+    // 住「通用」节。meta.description = 内容区节头说明（cr-1716，壳画节头）
     ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-base-conversation.session-defaults',
         component: SessionDefaultsSectionAsync,
         order: 12,
-        meta: { section: 'sessionDefaults', label: '默认会话设置' },
+        meta: {
+          section: 'sessionDefaults',
+          label: '默认会话设置',
+          description: '新会话的初始设置——新增会话从这里取初值，不再继承上一个会话里的选择（会话内的调整只属于该会话）。',
+        },
       }),
     );
     // talk 视角出厂（M28 P0-2/T6：域核心视图留本行 tier 0）。席位

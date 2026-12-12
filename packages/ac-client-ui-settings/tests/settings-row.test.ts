@@ -71,7 +71,7 @@ describe('M27.2 · ac-client-ui-settings 数据面（页签解析）', () => {
 // ------------------------------------------------------------
 
 describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', () => {
-  it('deriveSectionLeaves：meta.section/meta.label 映射 + 缺 label 回落节 id + 缺 section 弃置', async () => {
+  it('deriveSectionLeaves：meta.section/meta.label 映射 + 缺 label 回落节 id + 缺 section 弃置 + meta.description 节头说明随叶（缺省不带键）', async () => {
     const { deriveSectionLeaves } = await import('../client/sectionTree.ts');
     const c = { render: () => null };
     const leaves = deriveSectionLeaves([
@@ -79,11 +79,15 @@ describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', (
       { id: 'b', component: c, order: 10, meta: { section: 'agents' } }, // 缺 label → 回落节 id
       { id: 'c', component: c, meta: { label: '无选举键' } }, // 缺 section → 弃置（不可寻址）
       { id: 'd', component: c, meta: {} },
+      { id: 'e', component: c, order: 10, meta: { section: 'general', label: '通用', description: '实例级全局配置' } },
+      { id: 'f', component: c, meta: { section: 'x', label: 'X', description: '' } }, // 空说明 = 无节头
     ]);
     // 纯映射不排序（排序 = 注册表 order 轴职责）：保持传入序
     expect(leaves).toEqual([
       { id: 'llmPools', label: '模型管理' },
       { id: 'agents', label: 'agents' },
+      { id: 'general', label: '通用', description: '实例级全局配置' },
+      { id: 'x', label: 'X' },
     ]);
   });
 });

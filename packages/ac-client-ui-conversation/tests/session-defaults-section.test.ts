@@ -20,7 +20,13 @@ describe('默认会话设置节（cr-1689）', () => {
     expect(index).toContain("ctx.slots.inject('settings:section', () =>");
     expect(index).toContain("id: 'webui-base-conversation.session-defaults',");
     expect(index).toContain('order: 12,');
-    expect(index).toContain("meta: { section: 'sessionDefaults', label: '默认会话设置' },");
+    // meta 三键（选举键 / 叶词条 / 节头说明 cr-1716）：源码是多行写法——压平空白后对拍
+    const squash = (s: string): string => s.replace(/\s+/g, ' ');
+    expect(squash(index)).toContain(squash(`meta: {
+      section: 'sessionDefaults',
+      label: '默认会话设置',
+      description: '新会话的初始设置——新增会话从这里取初值，不再继承上一个会话里的选择（会话内的调整只属于该会话）。',
+    }`));
   });
 
   it('节组件是默认会话设置的唯一写方：整份写回 saveSessionDefaults；选项面与输入栏同源（名册 + poolModelGroups + composeOptions）', () => {

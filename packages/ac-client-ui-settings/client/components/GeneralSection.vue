@@ -11,6 +11,7 @@
   字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField，按组装进 kit
   FieldGroup 组容器（描边 + 行间细线 + 轻影，无底色——cr-1697）。数字 / 枚举下拉行标
   short-control——宽面板里标签与控件并排，长输入保持上下（cr-1715）。
+  节的引导句住席位 meta.description——壳画节头（cr-1716），本组件不再自画。
   ============================================================ -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
@@ -53,7 +54,6 @@ const groups = computed(() => entries.value);
 
 <template>
   <div class="gs-section">
-    <p class="gs-sub">实例级全局配置——每一项由其所属插件包声明；保存即落盘，生效时机见各项说明。</p>
     <FeedbackNotice v-if="loadError" tone="error" :text="loadError" />
     <div v-else-if="loading" class="gs-status">加载中…</div>
     <div v-else-if="groups.length === 0" class="gs-status">暂无可配置的全局项</div>
@@ -82,7 +82,6 @@ const groups = computed(() => entries.value);
 
 <style scoped>
 .gs-section { display: flex; flex-direction: column; gap: var(--space-6); }
-.gs-sub { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
 .gs-status { padding: var(--space-6) 0; text-align: center; color: var(--text-3); font-size: var(--fs-md); }
 
 /* 组：标题行 + 字段组容器（kit FieldGroup；单字段组不画标题——见 rowLabelOf 前缀规则） */

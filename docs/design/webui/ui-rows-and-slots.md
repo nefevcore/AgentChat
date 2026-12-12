@@ -176,7 +176,8 @@ settings 树（SettingsPanel 壳内，非 root 子树）：
 ├─ agent-pane:tab 〔k:list·pub——settings-tab:agent 别名；sortedAgentSettingsTabs 供 AgentPane〕
 │  └─ NULL（Agent 编辑页第三方页签位）
 └─ settings:section 〔k:list·elect——按 selectedNode × meta.section 选举；
-   │  叶序 = 贡献顶层 order；左树叶自席位条目派生（壳零出厂叶硬编码）〕
+   │  叶序 = 贡献顶层 order；左树叶自席位条目派生（壳零出厂叶硬编码）；
+   │  meta.description〔可选〕= 内容区节头说明（cr-1716——壳画「节名 + 说明」，未贡献不画节头）〕
    ├─ agents(10)        → AgentSettingsHost（label：Agent 设置）[ui-agents]
    ├─ llmPools(20)      → LlmPoolsHost → PoolManager（label：模型管理）[ui-llm-pool]
    ├─ searchPools(30)   → SearchPoolsHost → SearchPoolManager（label：搜索引擎）[ui-search-pool]
@@ -221,7 +222,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `menu-bar` / `bottom-panel` / `status-bar` | list（骨架预留） | ui-layout | 无 outlet——declare 占名（实现时壳重构顶部/底部布局后开口） |
 | `settings:main-view` | list·pub | ui-settings | SettingsPanel（`sortedSettingsTabs`；`settings-tab:global` 别名） |
 | `agent-pane:tab` | list·pub | ui-settings | AgentPane（`sortedAgentSettingsTabs`；`settings-tab:agent` 别名） |
-| `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order） |
+| `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order；`meta.description` = 内容区节头说明〔cr-1716，可选——未贡献不画节头〕） |
 | `conversation:dock-widget` | list·scope=session | ui-conversation | ComposerDock SlotOutlet（order；`entry.store` 工厂 × scopeKey=conversationId） |
 | `conversation:header-widget` | list | ui-conversation | ConversationView SlotOutlet（order） |
 | `message:final-view` | list·elect·pub | ui-conversation | TurnDisplayItem（match / priority） |

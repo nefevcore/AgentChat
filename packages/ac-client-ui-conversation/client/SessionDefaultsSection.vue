@@ -9,6 +9,7 @@
   组合初值（ChatInput；工具审批为新会话落会话键 approval，cr-1692）。
   交互同「通用」节：选择即写 + toast；显式设置过的项左条点亮 + 恢复缺省。
   七行皆下拉（短控件）：行标 short-control——宽面板里标签与下拉并排、窄屏回落上下（cr-1715）。
+  节的引导句住席位 meta.description——壳画节头（cr-1716），本组件不再自画。
   失效项（Agent 已删 / 工作区已删 / 模型连接已删）就地提示——新会话按缺省
   处理（消费方用前回落），此处重新选择或恢复缺省即可。
   本节只有新会话初值，不承载实例级配置项——cr-1690 曾让声明 section 的字段
@@ -163,7 +164,6 @@ onMounted(() => {
 
 <template>
   <div class="sd-section">
-    <p class="sd-sub">新会话的初始设置——新增会话从这里取初值，不再继承上一个会话里的选择（会话内的调整只属于该会话）。</p>
     <FeedbackNotice
       v-if="stale.length > 0"
       tone="error"
@@ -217,5 +217,4 @@ onMounted(() => {
 
 <style scoped>
 .sd-section { display: flex; flex-direction: column; gap: var(--space-4); }
-.sd-sub { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.6; }
 </style>

@@ -47,8 +47,6 @@ async function onConfirm() {
 
 <template>
   <div v-if="ready && info" class="storage-pane">
-    <p class="sub">数据根是 AgentChat 全部数据的存放位置（会话、记忆、工作区文件）。仅桌面版可修改。</p>
-
     <div v-if="error" class="error-banner">
       <StatusDot status="err" :size="7" /> {{ error }}
     </div>

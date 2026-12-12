@@ -29,8 +29,10 @@ declare module 'ac-client-slots' {
     /**
      * 设置节选举席（M28 P2 + 2026-09-11 左树数据化）
      *
-     * 贡献 meta 契约：{ section: 选举键（selectedNode 匹配）,
-     * label: 左树叶词条 } + 顶层 order（叶序轴，升序稳定）。左树叶与
+     * 贡献 meta 契约：{ section: 选举键（selectedNode 匹配），
+     * label: 左树叶词条, description?: 内容区节头的一句说明（cr-1716——壳画
+     * 「节名 + 说明」；自带头部的域节不贡献） } + 顶层 order（叶序轴，升序
+     * 稳定）。左树叶与
      * 右区内容同席派生（sectionTree.ts）——一节一叶同源，行装卸叶/节
      * 同步退场。出厂贡献：模型管理 ← ui-llm-pool、搜索引擎 ←
      * ui-search-pool、插件库 ← ui-plugin-registry、Agent 设置 ←
@@ -87,7 +89,11 @@ export const settingsClientPlugin = clientPlugin({
         id: 'webui-base-settings.general',
         component: GeneralSectionAsync,
         order: 10,
-        meta: { section: 'general', label: '通用' },
+        meta: {
+          section: 'general',
+          label: '通用',
+          description: '实例级全局配置——每一项由其所属插件包声明；保存即落盘，生效时机见各项说明。',
+        },
       }),
     );
     // 设置面板出厂贡献（overlay 席位——原 AppFrame 内联内容）

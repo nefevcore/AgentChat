@@ -35,7 +35,7 @@ const errorText = computed(() => settings.error.value);
 // ── 树（2026-09-11 左树数据化）：域行叶自 settings:section 席位条目派生
 //    （贡献 meta.section/meta.label + 顶层 order，见 sectionTree.ts），
 //    动态全局插件页签（settings-tab:global）order 升序追加其后 ──
-type TreeNode = { id: string; label: string };
+type TreeNode = { id: string; label: string; description?: string };
 
 // settings:section 版本计数轴（D14）：声明/注册/撤销/退位均递增——
 // 左树叶与右区节选举共用的响应式锚（域行装卸 → 叶/节即时出现/消失）
@@ -79,7 +79,8 @@ const globalPluginTabProps = computed<Record<string, unknown>>(() => {
 });
 
 const currentTitle = computed(() => tree.value.find(n => n.id === selectedNode.value)?.label ?? '');
-
+/** 当前节的节头说明（settings:section 贡献 meta.description，cr-1716；未贡献 = 无节头） */
+const currentDescription = computed(() => tree.value.find(n => n.id === selectedNode.value)?.description ?? '');
 // 切节回顶（cr-1715）：.sp-main 跨节常驻——不归零则新节从旧滚动位置看起（内容更短时
 // 节尾对齐、更长得从半截开始）。选中叶一变即回顶，含深链定位与选中守卫回落
 watch(selectedNode, () => { void nextTick(() => mainRef.value?.scrollTo({ top: 0 })); });
@@ -239,6 +240,13 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
 
           <!-- 右侧内容 -->
           <div ref="mainRef" class="sp-main">
+            <!-- 节头（cr-1716）：节名 + 一句说明——说明自 settings:section 贡献的
+                 meta.description 派生（与左树叶同源）；未贡献的节（自带头部的域节 /
+                 插件全局页签）不画。窄屏节名由头部下拉承担，只留说明 -->
+            <header v-if="currentDescription" class="sp-head">
+              <h3 class="sp-head-title">{{ currentTitle }}</h3>
+              <p class="sp-head-desc">{{ currentDescription }}</p>
+            </header>
             <div v-if="settings.loading.value" class="sp-status">加载中...</div>
             <template v-else>
               <!-- 域行大件节（settings:section 选举席——M28 P2：Agent 设置 ←
@@ -390,9 +398,20 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
 /* 移除 sp-body 外层留白：内容组件根容器统一紧凑内边距（避免贴死面板边缘） */
 /* 内容区内边距（cr-1715：纵 20 / 横 24——原 12/16 纵向松、横向紧；八个节共用的基线） */
 .sp-main > * { padding: var(--space-5) var(--space-6) var(--space-5); }
-/* 窄屏收一档（置于基础规则之后——同特异性靠顺序覆盖，cr-37 顺序纪律） */
+/* 节头（cr-1716）：与内容同处一个内边距块——头不留底距，其后首个内容块收紧顶距。
+   标题 = fs-xl + 紧凑行高（与 Agent 设置节头同档，agentSettings.css .as-head-title h3）；
+   字重显式 600——全局已把 h3 字重抹平为 400，页标题不得轻于其下的分组标题
+   （fs-lg / 600）。说明沿用原节内引导句规格（fs-sm / text-3 / 1.6） */
+.sp-main > .sp-head { padding-bottom: 0; }
+.sp-main > .sp-head + * { padding-top: var(--space-4); }
+.sp-head-title { margin: 0; font-size: var(--fs-xl); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1); }
+.sp-head-desc { margin: var(--space-1) 0 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-3); }
+/* 窄屏收一档（置于基础规则之后——同特异性靠顺序覆盖，cr-37 顺序纪律）；窄屏节名
+   由头部下拉（sp-nav-current）承担——节头只留说明，不重复标题 */
 @media (max-width: 768px) {
   .sp-main > * { padding: var(--space-4) var(--space-4) var(--space-6); }
+  .sp-main > .sp-head + * { padding-top: var(--space-3); }
+  .sp-head-title { display: none; }
 }
 .sp-status { text-align: center; padding: 40px; color: var(--text-3); font-size: 14px; }
 
