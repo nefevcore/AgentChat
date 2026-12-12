@@ -16,6 +16,7 @@
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 import { VIEWER_ID } from 'ac-client-runtime';
+import { securityAllowedPathsOf } from './agentVocab.ts';
 import type { AgentConfigViews } from 'ac-client-ui-settings/client/api';
 
 type Rpc = Pick<RpcClientFace, 'call'>;
@@ -65,6 +66,13 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
   ]);
   const c = cfgR.config ?? {};
   const ref = llmPoolRefOf(poolsR.llmProviders, c.provider);
+  // 工具审批（cr-1730）：Agent 层审批单元 settings['permission-gate'].onAsk。非字符串 /
+  // 缺席不落键（= 未设置）；存量词原样透出（表单保显可改）
+  const onAsk = (c.settings as Record<string, any> | undefined)?.['permission-gate']?.onAsk;
+  // 沙箱（cr-1732）：Agent 层安全单元 settings.security 原样物化为 raw.security（非空
+  // 对象才落键——缺席 / 空对象 = 未设置）。单元内其余键（workdir / 追加黑名单等）随行：
+  // 表单只编辑 allowedPaths，保存时不触碰它们
+  const securityUnit = (c.settings as Record<string, any> | undefined)?.['security'];
   const view = {
     agent_id: String(c.id ?? agentId),
     name: c.name ?? c.description ?? c.id ?? agentId,
@@ -79,8 +87,9 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
       ...(ref ? { $ref: ref } : {}),
     },
     ...(c.maxSteps !== undefined ? { max_steps: c.maxSteps } : {}),
-    // settings.security.allowedPaths 不在此物化（原「安全」页签已移除）：
-    // 唯一读写面 = 插件配置页 security 扩展卡片（assembly 契约，raw.settings）
+    ...(typeof onAsk === 'string' ? { approval: onAsk } : {}),
+    ...(securityUnit && typeof securityUnit === 'object' && !Array.isArray(securityUnit)
+      && Object.keys(securityUnit).length > 0 ? { security: { ...securityUnit } } : {}),
   };
   return {
     agent_id: view.agent_id,
@@ -122,8 +131,23 @@ export async function saveAgentConfig(
   if (bodyCfg.access !== undefined) patch.access = bodyCfg.access || null;
   if (bodyCfg.toolMode !== undefined) patch.toolMode = bodyCfg.toolMode || null;
   if (bodyCfg.levels !== undefined) patch.levels = bodyCfg.levels;
-  // 路径穿透白名单（settings.security.allowedPaths）不在此映射（原「安全」
-  // 页签已移除）：唯一写口 = 插件配置页 security 扩展卡片，走 assembly 契约
+  // 设置单元补丁（按单元名聚拢；服务端深合并、null 删键——单元级 null 删单元文件，
+  // cr-1729）。只写表单编辑的单元：其余设置单元归装配通道（raw.settings）与
+  // Agent 基座视图，不经此映射。
+  const units: Record<string, unknown> = {};
+  // 工具审批（cr-1730）：三值写 onAsk；'' / null = 恢复继承（单元级 null——审批链
+  // 回落全局层）
+  const approval = bodyCfg.approval;
+  if (approval !== undefined) units['permission-gate'] = approval ? { onAsk: approval } : null;
+  // 沙箱允许路径（cr-1732）：只写 allowedPaths 一个键（单元内其余键不动）。清空 =
+  // 恢复默认：单元内无其余键 → 单元级 null（回到未设置）；有 → 键级 null
+  const security = bodyCfg.security;
+  if (security !== undefined) {
+    const paths = securityAllowedPathsOf(bodyCfg);
+    const others = Object.keys(security && typeof security === 'object' ? security : {}).filter((k) => k !== 'allowedPaths');
+    units.security = paths.length > 0 ? { allowedPaths: paths } : others.length > 0 ? { allowedPaths: null } : null;
+  }
+  if (Object.keys(units).length > 0) patch.settings = units;
   await rpc.call('agents/update-config', { agentId, patch });
   // 文档双写：空串=删（sysEnabled off 语义）
   if (typeof payload.sysContent === 'string') {

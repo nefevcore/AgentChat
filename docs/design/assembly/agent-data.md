@@ -93,6 +93,20 @@ rebase 收窄为定义面指纹校准 + config 保留，origin 策略面只余 c
   整理轮水位 `.dream.json`（均行私有）；dream 整理轮（cr-1254）经自会话唤醒，
   不改写时间线文件。
 
+### security（沙箱）
+
+- `security.json`（单元）：`allowedPaths`（追加允许根，字符串数组）/ `workdir`
+  （相对路径解析基准）/ `accessDenyPaths` / `readDenyPaths`（追加黑名单）等；
+  全局层（`config.json` `settings.security`）打底、Agent 层覆盖（`settingsOf`）。
+- 消费（每次工具调用现读）：壳侧 workspace 垫片 `sandboxAllowedPaths` =
+  `allowedPaths` ∪ 会话挂载工作区根 ∪ 共享授予 → 工具行基线
+  `createAgentSandboxCache`；允许根 = 会话当前工作目录 ∪ 上述并集 ∪ Agent 专用
+  空间，黑名单恒优先；deny 键经 `denyExtrasOf`。
+- 编辑面（cr-1732）：Agent 设置「沙箱 → 允许路径」行，只编辑 `allowedPaths`
+  （单元内其余键原样保留、如实列出）；清空 = 恢复默认（单元内无其余键即删单元）。
+  单元是授权工件：`update_agent_profile` 工具面禁写（cr-1262），运营者写口 =
+  宿主编辑面（`agents/update-config`）。
+
 > 新插件指南：需要 per-Agent 可编辑配置 → 声明单元名，走 <unit>.json；
 > 需要积累性状态 → 自建目录（append-only 语义），勿混入配置单元。
 

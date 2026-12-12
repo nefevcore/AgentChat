@@ -17,6 +17,10 @@
 // 标签 / 占位符）。
 // cr-1726：新建弹窗是两处入口的唯一实现并自管提交（agents/create / 忙态守卫 / 失败
 // 不关窗）——聊天名册（AgentList）内联表单退役，经源码对拍锁定。
+// cr-1730：「基本信息」+「模型」合并为「默认会话设置」分区（行序同全局同名节），补
+//「工具审批」行（Agent 层审批单元 raw.approval：未设置 = 跟随全局，恢复继承写 null）。
+// cr-1732：增「沙箱」分区（允许路径——raw.security.allowedPaths 的胶囊清单编辑：添加 /
+// 移除 / 恢复默认；多行控件不并排）。
 
 // 承 cr-1687：抉择组写回结构化字段（toolMode / levels.browser）且保留其余
 // levels 键；browser 行未装备时层级抉择置灰。
@@ -365,6 +369,12 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
   /** 分区的字段行（按行标文字找——模型 / 思考强度等） */
   const rowOf = (root: HTMLElement, label: string) => Array.from(root.querySelectorAll('.ui-field'))
     .find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === label)!;
+  /** 「默认会话设置」分区（cr-1730：基本信息 + 模型合并）内的行标，按渲染序 */
+  const sectionLabels = (root: HTMLElement) => {
+    const section = Array.from(root.querySelectorAll('.as-sec'))
+      .find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '默认会话设置')!;
+    return Array.from(section.querySelectorAll('.ui-field-label-name'), (t) => t.textContent?.trim());
+  };
   /** 打开某字段行里的下拉（kit Select 弹层 Teleport 到 body） */
   async function openSelect(root: HTMLElement, label: string): Promise<HTMLElement> {
     rowOf(root, label).querySelector<HTMLButtonElement>('.ui-sel-trigger')!.click();
@@ -380,7 +390,7 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     const { root } = mountEditor({}, { onRevert: () => events.push('revert'), onSave: () => events.push('save') });
     await tick();
     expect(root.querySelectorAll('.ui-tab')).toHaveLength(0);
-    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['基本信息', '模型', '人格', '定时任务']);
+    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['默认会话设置', '沙箱', '人格', '定时任务']);
     expect(nameField(root)?.value).toBe('甲');
     expect(root.querySelector('.as-form-sub')?.textContent).toContain('a1');
     expect(root.querySelector('button[aria-label="更换头像"]')).not.toBeNull(); // 头像 = 换图入口（编辑徽章引导）
@@ -465,7 +475,7 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     await tick();
     expect(root.querySelector('.ui-field-group.is-compact')).not.toBeNull();
     const shortLabels = Array.from(root.querySelectorAll('.ui-field.is-short .ui-field-label-name'), (t) => t.textContent?.trim());
-    expect(shortLabels).toEqual(['工具调用模式', '浏览器层级', '模型', '思考强度']);
+    expect(shortLabels).toEqual(['模型', '思考强度', '工具调用模式', '浏览器层级', '工具审批']);
     // 人格文档是多行文本——不并排，也不在紧凑组内
     for (const label of ['AGENTS.md', 'SYSTEM.md']) {
       const row = Array.from(root.querySelectorAll('.ui-field')).find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === label)!;
@@ -474,6 +484,93 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     }
   });
 
+  it('默认会话设置（cr-1730）：基本信息与模型合并为一个分区，行序同全局「默认会话设置」；尾注说明与全局同名节的分工', async () => {
+    const { root } = mountEditor();
+    await tick();
+    expect(sectionLabels(root)).toEqual(['模型', '思考强度', '工具调用模式', '浏览器层级', '工具审批']);
+    const section = Array.from(root.querySelectorAll('.as-sec'))
+      .find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '默认会话设置')!;
+    expect(section.querySelectorAll('.ui-field-group')).toHaveLength(1); // 同一个紧凑组（模型行不再单独成区）
+    expect(section.querySelector('.as-anno')?.textContent).toContain('新会话的初值在全局设置的「默认会话设置」另设');
+    // browser 行未装备：层级行仍在（收成单行提示），不影响其余行
+    const bare = mountEditor({ rows: ['fs-tools'] });
+    await tick();
+    expect(sectionLabels(bare.root)).toEqual(['模型', '思考强度', '工具调用模式', '浏览器层级', '工具审批']);
+  });
+
+  it('工具审批（cr-1730）：未设置 = 跟随全局（无恢复钮、不点左条）；选项无全权档；选择写回 raw.approval，其余字段随行', async () => {
+    const { root, updates } = mountEditor();
+    await tick();
+    const row = rowOf(root, '工具审批');
+    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('跟随全局设置');
+    expect(row.classList.contains('is-non-default')).toBe(false);
+    expect(row.querySelector('button[aria-label^="恢复继承"]')).toBeNull();
+    expect(row.textContent).toContain('权限审批缺省处置'); // 说明位读出继承去向
+    const menu = await openSelect(root, '工具审批');
+    expect(optionNames(menu)).toEqual(['跟随全局设置', '沙箱内自动放行', '每次询问', '一律拒绝']);
+    optionNamed(menu, '沙箱内自动放行').click();
+    expect(updates.at(-1)?.approval).toBe('allow');
+    expect(updates.at(-1)).toMatchObject({ toolMode: 'tc-programmatic', levels: { browser: 'observe', collab: 'admin' } });
+  });
+
+  it('工具审批覆盖态（cr-1730）：点亮非默认左条 + 说明位出选中档说明 + 恢复继承钮；恢复继承写 null（保存时删单元）', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', approval: 'ask' } });
+    await tick();
+    const row = rowOf(root, '工具审批');
+    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('每次询问');
+    expect(row.classList.contains('is-non-default')).toBe(true);
+    expect(row.textContent).toContain('弹卡问人');
+    row.querySelector<HTMLButtonElement>('button[aria-label^="恢复继承（删除本 Agent 的审批设置"]')!.click();
+    expect(updates.at(-1)?.approval).toBeNull();
+  });
+
+  it('工具审批清除标记视同未设置：null 不出行内覆盖态', async () => {
+    const { root } = mountEditor({ raw: { name: '甲', approval: null } });
+    await tick();
+    const row = rowOf(root, '工具审批');
+    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('跟随全局设置');
+    expect(row.classList.contains('is-non-default')).toBe(false);
+  });
+
+  it('沙箱允许路径（cr-1732）：未配置 = 空态提示、无左条无恢复钮、多行控件不并排；回车写回 raw.security.allowedPaths（首尾空白去除，写后清空输入）', async () => {
+    const { root, updates } = mountEditor();
+    await tick();
+    const row = rowOf(root, '允许路径');
+    expect(row.textContent).toContain('未配置');
+    expect(row.classList.contains('is-non-default')).toBe(false);
+    expect(row.classList.contains('is-short')).toBe(false);
+    expect(row.querySelector('button[aria-label^="恢复默认"]')).toBeNull();
+    const input = row.querySelector<HTMLInputElement>('input[aria-label="新增允许路径"]')!;
+    const add = Array.from(row.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === '添加路径')!;
+    expect(add.disabled).toBe(true); // 空输入
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(updates).toHaveLength(0);
+    typeInto(input, '  D:\\proj  ');
+    await tick();
+    expect(add.disabled).toBe(false);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(updates.at(-1)?.security).toEqual({ allowedPaths: ['D:\\proj'] });
+    await tick(); // 输入框回空随下一次渲染落地
+    expect(input.value).toBe('');
+  });
+
+  it('沙箱允许路径：已配置 = 胶囊清单 + 非默认左条 + 恢复默认；重复条目不可添加；单元内其余键如实列出且随编辑保留', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', security: { allowedPaths: ['/a', '/b'], workdir: '/w' } } });
+    await tick();
+    const row = rowOf(root, '允许路径');
+    expect(row.classList.contains('is-non-default')).toBe(true);
+    expect(Array.from(row.querySelectorAll('.ui-chip-label'), (c) => c.textContent?.trim())).toEqual(['/a', '/b']);
+    expect(row.textContent).toContain('workdir'); // 不在此编辑的键如实列出
+    const input = row.querySelector<HTMLInputElement>('input[aria-label="新增允许路径"]')!;
+    const add = Array.from(row.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === '添加路径')!;
+    typeInto(input, '/a');
+    await tick();
+    expect(add.disabled).toBe(true); // 重复条目
+    row.querySelectorAll<HTMLButtonElement>('.ui-chip-x')[0]!.click();
+    expect(updates.at(-1)?.security).toEqual({ allowedPaths: ['/b'], workdir: '/w' });
+    row.querySelector<HTMLButtonElement>('button[aria-label="恢复默认（清空允许路径）"]')!.click();
+    expect(updates.at(-1)?.security).toEqual({ allowedPaths: [], workdir: '/w' });
+  });
   it('模型区 = 模型 + 思考强度两行（当前生效读出 / 来源徽章 / 字段平铺退役）；其余字段无覆盖不渲染', async () => {
     const { root } = mountEditor();
     await tick();

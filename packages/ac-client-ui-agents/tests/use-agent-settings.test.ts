@@ -283,3 +283,93 @@ describe('cr-1700 · 撤销（revertAgent——页头常驻「撤销更改」）
     s.disposeWs();
   });
 });
+
+/** 末次 agents/update-config 的补丁（单元映射断言共用） */
+const lastPatch = (rt: ReturnType<typeof installRuntime>) =>
+  (rt.log.filter((l) => l.method === 'agents/update-config').at(-1)!.params as { patch: Record<string, unknown> }).patch;
+
+describe('cr-1730 · 工具审批（Agent 层审批单元）读写映射', () => {
+  it('读：agents/get-config 的 settings[permission-gate].onAsk → raw.approval；未设置不落键；其余单元不物化', async () => {
+    const rt = installRuntime({ routes: {
+      ...routesOf(),
+      'agents/get-config': (p: { agentId: string }) => configOf(p.agentId, p.agentId === 'a'
+        ? { settings: { 'permission-gate': { onAsk: 'allow' }, other: { k: 1 } } }
+        : {}),
+    }, tabs: [] });
+    const s = useAgentSettings(timerFace());
+    expect(await s.loadAgent('a')).toBe(true);
+    expect(s.agentRaw.value.approval).toBe('allow');
+    expect(s.agentRaw.value.settings).toBeUndefined(); // 装配通道未启用：其余单元不进 raw
+    expect(await s.loadAgent('b')).toBe(true);
+    expect('approval' in s.agentRaw.value).toBe(false);
+    s.disposeWs();
+  });
+
+  it('写：三值 → patch.settings[permission-gate].onAsk；恢复继承（null）→ 单元级 null（服务端删单元）；未携带不动 settings', async () => {
+    const rt = installRuntime({ routes: routesOf(), tabs: [] });
+    const s = useAgentSettings(timerFace());
+    await s.loadAgent('a');
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toBeUndefined(); // 未编辑审批：不触碰 settings
+    s.agentRaw.value = { ...s.agentRaw.value, approval: 'deny' };
+    await nextTick();
+    expect(s.agentDirty.value).toBe(true);
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'deny' } });
+    s.agentRaw.value = { ...s.agentRaw.value, approval: null };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': null });
+    expect(s.agentDirty.value).toBe(false);
+    s.disposeWs();
+  });
+});
+describe('cr-1732 · 沙箱允许路径（Agent 层安全单元）读写映射', () => {
+  it('读：agents/get-config 的 settings.security → raw.security（原单元，含其余键）；缺席 / 空对象不落键；其余单元不物化', async () => {
+    const rt = installRuntime({ routes: {
+      ...routesOf(),
+      'agents/get-config': (p: { agentId: string }) => configOf(p.agentId, p.agentId === 'a'
+        ? { settings: { security: { allowedPaths: ['/a'], workdir: '/w' }, other: { k: 1 } } }
+        : { settings: { security: {} } }),
+    }, tabs: [] });
+    const s = useAgentSettings(timerFace());
+    expect(await s.loadAgent('a')).toBe(true);
+    expect(s.agentRaw.value.security).toEqual({ allowedPaths: ['/a'], workdir: '/w' });
+    expect(s.agentRaw.value.settings).toBeUndefined();
+    expect(await s.loadAgent('b')).toBe(true);
+    expect('security' in s.agentRaw.value).toBe(false);
+    s.disposeWs();
+  });
+
+  it('写：只写 allowedPaths（空条目不落盘）；清空——单元内无其余键 = 单元级 null，有 = 键级 null；未携带不动 settings', async () => {
+    const rt = installRuntime({ routes: routesOf(), tabs: [] });
+    const s = useAgentSettings(timerFace());
+    await s.loadAgent('a');
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toBeUndefined();
+    s.agentRaw.value = { ...s.agentRaw.value, security: { allowedPaths: ['/a', ''] } };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ security: { allowedPaths: ['/a'] } });
+    s.agentRaw.value = { ...s.agentRaw.value, security: { allowedPaths: [] } };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ security: null });
+    s.agentRaw.value = { ...s.agentRaw.value, security: { allowedPaths: [], workdir: '/w' } };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ security: { allowedPaths: null } });
+    s.disposeWs();
+  });
+
+  it('审批与沙箱同时编辑：两个单元聚拢在同一个 patch.settings', async () => {
+    const rt = installRuntime({ routes: routesOf(), tabs: [] });
+    const s = useAgentSettings(timerFace());
+    await s.loadAgent('a');
+    s.agentRaw.value = { ...s.agentRaw.value, approval: 'deny', security: { allowedPaths: ['/a'] } };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'deny' }, security: { allowedPaths: ['/a'] } });
+    s.disposeWs();
+  });
+});

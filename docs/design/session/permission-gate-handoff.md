@@ -1,7 +1,7 @@
 # 权限门交接（permission-gate-handoff）
 
 > 性质：交接——权限门批 1-3 全部收口后的现场快照：落成面全景、决策链地图、真实遗留项与接力入口。本档是起点索引，不是二次事实源。
-> 状态：现行 · cr-1077 2026-11-14 · 主档 [permission-gate-plan.md](permission-gate-plan.md)（模型 + 决策序 + 批 3 落地段）。**批 1/2/3 已全部收口并提交（cr-1061→1076，8 commit）；无未竟实施项，遗留项见 §三。** cr-1688 2026-12-10：设置链第三层（全局 config）开放 allow-full——见 §一 设置链行。
+> 状态：现行 · cr-1077 2026-11-14 · 主档 [permission-gate-plan.md](permission-gate-plan.md)（模型 + 决策序 + 批 3 落地段）。**批 1/2/3 已全部收口并提交（cr-1061→1076，8 commit）；无未竟实施项，遗留项见 §三。** cr-1688 2026-12-10：设置链第三层（全局 config）开放 allow-full——见 §一 设置链行。cr-1730 2026-12-12：Agent 层（第二层）进 Agent 设置面板「默认会话设置 → 工具审批」行；设置单元删除落盘根修 cr-1729——见 §二.7。
 > 读者：权限域后续维护者（新会话开工前通读本文 + 主档 §一/§二；改门行为前再读门源头注释）。
 
 ## 一、落成面全景（全部已落地、已部署、已提交）
@@ -35,7 +35,8 @@
 4. **risk 是信任位不是执行边界**：故意不进 EXECUTION_EXPLICIT_REQUIRED——未授予 risk 的插件照常装载运行，只是其 risk 自评被覆盖为恒 ask（每次过审还能用）。这与 D11「不可信还能用」语义一致，勿改成装载拒绝。
 5. **门行对 ac-plugin-core 零依赖**：grants 查询经 `riskGranted` 回调注入（机制归位——编排层 boot 读快照，域行收回调）。改授予数据结构时只动 boot 的 `makeRiskGranted`。
 6. **测试环境注意**：ac-plugin-core 的 installer 冒烟走 CLI 链，**不经过**壳 `assemblePluginRow`——守卫的 e2e 缺口见 §三-③。
-7. **`__creator__` 保持缺省 ask**（未写单元文件）——审批链活体验证口；其他 19 身份 onAsk=allow（用户指示的全通行）。**Agent 层覆盖全局层**（cr-1688 实测：`__standard__` 的单元文件仍在，全局未设时其 ask 级调用按 Agent 层 allow 走沙箱档）——要让某 Agent 改用全局层（含 cr-1688 的 allow-full 档），须先移除该 Agent 的 `permission-gate.json`（恢复继承）。核对提示：单元文件是授权工件——Agent 的 fs 工具读写双禁且目录清单不显示，glob / grep 在大数据根上还会截断漏报；清点以运营者配置面（Agent 基座设置单元）为准。
+7. **`__creator__` 保持缺省 ask**（未写单元文件）——审批链活体验证口；其他 19 身份 onAsk=allow（用户指示的全通行）。**Agent 层覆盖全局层**（cr-1688 实测：`__standard__` 的单元文件仍在，全局未设时其 ask 级调用按 Agent 层 allow 走沙箱档）——要让某 Agent 改用全局层（含 cr-1688 的 allow-full 档），须先移除该 Agent 的 `permission-gate.json`（恢复继承）——cr-1730 起可在 Agent 设置「默认会话设置 → 工具审批」行直接改档 / 恢复继承（三值，无全权档；删单元经宿主编辑面落盘——cr-1729 根修：此前 `agents/update-config` 与 `agents/assembly/update` 的「null = 删单元」只改内存档，单元文件盘上留存、读回复活，只能手删）。核对提示：
+单元文件是授权工件——Agent 的 fs 工具读写双禁且目录清单不显示，glob / grep 在大数据根上还会截断漏报；清点以运营者配置面（Agent 基座设置单元）为准。
 
 
 ## 三、遗留项（按建议优先级排序）

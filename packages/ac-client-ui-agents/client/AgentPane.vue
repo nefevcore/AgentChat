@@ -2,20 +2,29 @@
 // ============================================================
 // AgentPane.vue —— Agent 设置 · 表单列（cr-1687 2026-12-10 重写；
 // cr-1700 2026-12-12 改单屏双栏的右栏；cr-1720 2026-12-12 细节收口；cr-1721
-// 2026-12-12「移除头像」钮退役；cr-1722 2026-12-12 模型行改单下拉）
+// 2026-12-12「移除头像」钮退役；cr-1722 2026-12-12 模型行改单下拉；cr-1730
+// 2026-12-12「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行；
+// cr-1732 2026-12-12 增「沙箱」分区——允许路径的编辑面）
 //
 // 头（常驻）：身份 + 撤销 / 保存——身份即编辑面：点头像换图（即时落盘），
 // 名称是标题样式的输入框（草稿字段，随保存落盘）。体：分区单页纵排——
-// 基本信息 / 模型 / 人格 / 定时任务 + 插件分区（settings-tab:agent 槽，
+// 默认会话设置 / 沙箱 / 人格 / 定时任务 + 插件分区（settings-tab:agent 槽，
 // order 由扩展侧管）。删除入口在清单行（宿主出确认，cr-1720）——表单不设
 // 页脚。页签分布取消：tag 退役后配置面只剩几组，分区纵排一屏可读，不必逐
 // 页签翻。定时任务并入统一保存（保存钮覆盖配置与定时任务，本区不出保存钮）。
 // 字段行 = kit FieldRow short-control 装紧凑组（FieldGroup compact）：说明在
 // 左、控件贴右——与「通用」节同一并排形态，阈值随窄栏下调；多行文本（人格
-// 文档）不并排。模型区只留「模型」（单下拉按连接分组，同「默认会话设置」的
-// 模型行，cr-1722）与「思考强度」两行；其余 schema 字段只在存量覆盖时保显（可复位——
-// 不制造看不见的覆盖）。档位抉择 = kit Segmented + 选中档说明进说明位，词面
-// 同源 agentVocab。编辑写 raw（差异），展示读 effective。「插件配置」分区
+// 文档）不并排。默认会话设置 = 本 Agent 会话的缺省值，行序同全局设置的同名节
+//（模型 / 思考强度 / 工具调用模式 / 浏览器层级 / 工具审批）：模型行 = 单下拉按
+// 连接分组（cr-1722），思考强度之外的 schema 字段只在存量覆盖时保显（可复位
+// ——不制造看不见的覆盖）；工具审批 = Agent 层审批单元（settings['permission-
+// gate'].onAsk 三值，审批链第二层：会话键 > Agent 层 > 全局层；无全权档），
+// 值经 raw.approval 读写（rosterApi 映射），未设置 = 跟随全局、恢复继承 = 删
+// 单元。档位抉择 = kit Segmented + 选中档说明进说明位；带「未设置」态的行
+//（模型 / 思考强度 / 工具审批）用 Select + 恢复钮，词面同源 agentVocab。编辑写
+// 沙箱分区 = 沙箱轴的编辑面（settings.security.allowedPaths，与审批轴正交；对本
+// Agent 全部会话生效，会话内不可覆盖）。编辑写 raw（差异），展示读 effective。
+// 「插件配置」分区
 // cr-1682 退役：行装备 / 行内 config 归「插件与装配 → Agent 基座」；本件不
 // 触碰装配。
 // ============================================================
@@ -24,12 +33,12 @@ import type { FieldMeta } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
 import type { AgentBrief } from './useAgentSettings.ts';
 import { defaultRpc, filterFields, resolveTabProps, SettingField, sortedAgentSettingsTabs, toFields } from 'ac-client-ui-settings/client/api';
-import { Avatar, BusyRing, Button, Checkbox, FieldGroup, FieldRow, Icon, IconAction, Input, Segmented, Select, Textarea, toastError } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Button, Checkbox, Chip, FieldGroup, FieldRow, Icon, IconAction, Input, Segmented, Select, Textarea, toastError } from '@agentchat/webui-kit';
 import { TimerPane } from 'ac-client-ui-timer/client/api';
 // 模型发现 / 池模型归一化经 ui-llm-pool（池域词汇，domain→domain 契约边）
 import { discoverPoolModels, fetchPoolModels, poolDefaultModel, poolModelPickerOptions, poolModelReachable, poolModelRefLabel, type PoolModelSelectOption } from 'ac-client-ui-llm-pool/client/api';
 import { avatarUrl, uploadAvatar } from './rosterApi.ts';
-import { DEFAULT_TOOL_MODE, browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf, toolModeItems, toolModeVocabOf } from './agentVocab.ts';
+import { APPROVAL_FOLLOW, DEFAULT_TOOL_MODE, agentApprovalOf, securityAllowedPathsOf, approvalSelectOptions, approvalVocabOf, browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf, toolModeItems, toolModeVocabOf } from './agentVocab.ts';
 import { globalDefaultModelOf, type ModelPools } from './modelSummary.ts';
 import { scrollReveal } from './scrollReveal.ts';
 
@@ -116,13 +125,11 @@ const llmFields = computed<FieldMeta[]>(() => {
   const first = Object.keys(schemas).at(0);
   return toFields(schemas[llmProvider.value] ?? (first !== undefined ? schemas[first] : []));
 });
-const llmFiltered = computed(() => filterFields(llmFields.value, llmRaw.value, ''));
-
 // 移除：logprobs / top_logprobs / tool_choice（工具默认 auto，无需配置）；
 // thinking（「思考输出」勾选退役——由「思考强度=无」替代：'none' 在投递
 // 边界翻译为 thinking disabled）
 const HIDDEN_LLM_KEYS = new Set(['logprobs', 'top_logprobs', 'tool_choice']);
-const llmVisible = computed(() => llmFiltered.value.filter(f => !HIDDEN_LLM_KEYS.has(f.key)));
+const llmVisible = computed(() => filterFields(llmFields.value, llmRaw.value, '').filter((f) => !HIDDEN_LLM_KEYS.has(f.key)));
 
 /** 模型清单：池发现缓存分组（poolModelGroups——与输入栏模型菜单、「默认会话设置」
  *  节同源）∪ 本地补拉（无清单的连接各拉一次，渐进上屏；失败静默——该连接不出组）。
@@ -301,6 +308,43 @@ function setBrowserLevel(v: string): void {
   emit('update:raw', { ...props.raw, levels: Object.keys(levels).length > 0 ? levels : null });
 }
 
+// ── 工具审批（cr-1730）：Agent 层审批单元——审批链第二层（会话键 > Agent 层 >
+//    全局层）。值读 raw.approval（rosterApi 自 settings['permission-gate'].onAsk
+//    物化；null = 清除标记 = 未设置）；'' 写回 = 恢复继承（保存时单元级 null，
+//    服务端删单元文件，链回落全局层）──
+const approvalValue = computed(() => agentApprovalOf(props.raw));
+const approvalVocab = computed(() => approvalVocabOf(approvalValue.value));
+const approvalOptions = computed(() => approvalSelectOptions(approvalValue.value));
+function setApproval(v: string): void {
+  emit('update:raw', { ...props.raw, approval: v === APPROVAL_FOLLOW ? null : v });
+}
+// ── 沙箱允许路径（cr-1732）：Agent 层安全单元 settings.security 的 allowedPaths——
+//    沙箱轴（与审批轴正交）：允许根 = 会话当前工作目录 ∪ 本清单 ∪ 会话挂载的工作区
+//    根 / 共享授予 / Agent 专用空间，黑名单恒优先；相对路径按会话当前工作目录解析。
+//    值读 raw.security（rosterApi 原样物化——单元内其余键随行，保存只写 allowedPaths）。
+//    清单是草稿的一部分：添加 / 移除 / 清空随「保存配置」落盘 ──
+const securityUnit = computed<Record<string, unknown>>(() => {
+  const u = props.raw.security;
+  return u !== null && typeof u === 'object' && !Array.isArray(u) ? (u as Record<string, unknown>) : {};
+});
+const allowedPaths = computed(() => securityAllowedPathsOf(props.raw));
+/** 单元内此处不编辑的键（workdir / 追加黑名单等）——如实列出，不藏覆盖 */
+const securityOtherKeys = computed(() => Object.keys(securityUnit.value).filter((k) => k !== 'allowedPaths'));
+const pathInput = ref('');
+/** 空串与重复条目不可添加（按钮禁用即反馈——表单内无效输入不出 toast） */
+const canAddPath = computed(() => {
+  const p = pathInput.value.trim();
+  return p !== '' && !allowedPaths.value.includes(p);
+});
+function setAllowedPaths(paths: string[]): void {
+  emit('update:raw', { ...props.raw, security: { ...securityUnit.value, allowedPaths: paths } });
+}
+function addAllowedPath(): void {
+  if (!canAddPath.value) return;
+  setAllowedPaths([...allowedPaths.value, pathInput.value.trim()]);
+  pathInput.value = '';
+}
+
 // ── 定时任务：清单与编辑弹窗归 ui-timer 的 TimerPane；并入统一保存（不出
 //    保存钮），「添加」入口在分区头经模板 ref 调用（hideHeader 复用态的入口） ──
 const timerRef = ref<InstanceType<typeof TimerPane> | null>(null);
@@ -416,12 +460,42 @@ async function onAvatarFile(e: Event) {
 
     <!-- 表单体：分区单页纵排，仅此处滚动 -->
     <div ref="bodyRef" class="as-form-body as-scroll" v-on="scrollReveal">
-      <!-- ====== 基本信息 ====== -->
+      <!-- ====== 默认会话设置（cr-1730：原「基本信息」+「模型」合并——本 Agent 会话
+           的缺省值，行序同全局设置的同名节）====== -->
       <section class="as-sec">
-        <h4 class="as-sec-title">基本信息</h4>
-        <!-- 选中档说明进说明位（并排形态下控件列放不下动态文案）：选择即变，
-             等价于原抉择组下方的动态说明 -->
+        <h4 class="as-sec-title">默认会话设置</h4>
+        <!-- 选中档 / 继承态说明进说明位（并排形态下控件列放不下动态文案）：选择即变 -->
         <FieldGroup compact>
+          <!-- 模型：单下拉按连接分组（cr-1722——同输入栏模型菜单 /「默认会话设置」
+               的模型行）。连接定义归模型管理——此处只选用；「默认」= 跟随模型池
+               的默认连接；组首项「连接默认」= 跟随该连接的默认模型（引用）。恢复
+               默认钮 = 连接与模型双清（pickLlmModel('')） -->
+          <FieldRow
+            label="模型"
+            :description="llmModelDesc"
+            :non-default="llmOverridden"
+            short-control
+            style="--field-ctrl-w: 280px"
+          >
+            <Select :options="llmSelectOptions" :model-value="llmSelectValue" @update:model-value="pickLlmModel" />
+            <IconAction v-if="llmOverridden" icon="rotate-ccw" :label="revertLabelOf('model')" @click="pickLlmModel('')" />
+          </FieldRow>
+          <!-- 思考强度：与会话输入框同词汇（无 / low / high / max；无 = 关闭思考输出） -->
+          <FieldRow
+            v-if="llmHasEffort"
+            label="思考强度"
+            description="本 Agent 的缺省档位；未设置时跟随服务商，会话输入框可临时覆盖"
+            :non-default="isLlmOverridden('reasoning_effort')"
+            short-control
+          >
+            <Select :options="effortOptions" :model-value="effortSelectValue" @update:model-value="setLLM('reasoning_effort', $event)" />
+            <IconAction v-if="isLlmOverridden('reasoning_effort')" icon="rotate-ccw" :label="revertLabelOf('reasoning_effort')" @click="revertLlmToInherit('reasoning_effort')" />
+          </FieldRow>
+          <!-- 思考强度之外：存量覆盖的其余模型字段（默认视图不渲染未覆盖的字段） -->
+          <FieldRow v-for="f in llmExtras" :key="f.key" :label="f.label" :description="f.description">
+            <SettingField class="ap-llm-extra" :field="f" :model-value="getLLM(f.key)" @update:model-value="setLLM(f.key, $event)" />
+            <IconAction icon="rotate-ccw" :label="revertLabelOf(f.key)" @click="revertLlmToInherit(f.key)" />
+          </FieldRow>
           <FieldRow label="工具调用模式" :description="modeVocab.description" short-control>
             <Segmented :items="modeItems" :model-value="modeValue" @update:model-value="setToolMode" />
           </FieldRow>
@@ -435,48 +509,60 @@ async function onAvatarFile(e: Event) {
           <FieldRow v-else label="浏览器层级" :description="browserVocab.description" short-control style="--field-ctrl-w: 220px">
             <Segmented :items="browserItems" :model-value="browserValue" @update:model-value="setBrowserLevel" />
           </FieldRow>
+          <!-- 工具审批（cr-1730）：Agent 层审批单元——审批链第二层（会话键 > Agent 层
+               > 全局层），三值无全权档；未设置 = 跟随全局，恢复继承 = 删单元（保存时）。
+               会话的「工具审批」压过本行；委派子任务只认发起会话的审批 -->
+          <FieldRow
+            label="工具审批"
+            :description="approvalVocab.description"
+            :non-default="approvalValue !== ''"
+            short-control
+          >
+            <Select :options="approvalOptions" :model-value="approvalValue" @update:model-value="setApproval" />
+            <IconAction v-if="approvalValue !== ''" icon="rotate-ccw" label="恢复继承（删除本 Agent 的审批设置，回落全局设置）" @click="setApproval(APPROVAL_FOLLOW)" />
+          </FieldRow>
         </FieldGroup>
-        <div class="as-anno">两档均可被会话输入框临时覆盖；行的装备与行内配置不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图。</div>
+        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备与行内配置不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图。</div>
       </section>
 
-      <!-- ====== 模型 ====== -->
+
+      <!-- ====== 沙箱（cr-1732：沙箱轴——与「工具审批」的审批轴正交；对本 Agent 全部
+           会话生效，会话内不可覆盖）====== -->
       <section class="as-sec">
-        <h4 class="as-sec-title">模型</h4>
-        <template v-if="llmVisible.length > 0">
-          <FieldGroup compact>
-            <!-- 模型：单下拉按连接分组（cr-1722——同输入栏模型菜单 /「默认会话设置」
-                 的模型行）。连接定义归模型管理——此处只选用；「默认」= 跟随模型池
-                 的默认连接；组首项「连接默认」= 跟随该连接的默认模型（引用）。恢复
-                 默认钮 = 连接与模型双清（pickLlmModel('')） -->
-            <FieldRow
-              label="模型"
-              :description="llmModelDesc"
-              :non-default="llmOverridden"
-              short-control
-              style="--field-ctrl-w: 280px"
-            >
-              <Select :options="llmSelectOptions" :model-value="llmSelectValue" @update:model-value="pickLlmModel" />
-              <IconAction v-if="llmOverridden" icon="rotate-ccw" :label="revertLabelOf('model')" @click="pickLlmModel('')" />
-            </FieldRow>
-            <!-- 思考强度：与会话输入框同词汇（无 / low / high / max；无 = 关闭思考输出） -->
-            <FieldRow
-              v-if="llmHasEffort"
-              label="思考强度"
-              description="本 Agent 的缺省档位；未设置时跟随服务商，会话输入框可临时覆盖"
-              :non-default="isLlmOverridden('reasoning_effort')"
-              short-control
-            >
-              <Select :options="effortOptions" :model-value="effortSelectValue" @update:model-value="setLLM('reasoning_effort', $event)" />
-              <IconAction v-if="isLlmOverridden('reasoning_effort')" icon="rotate-ccw" :label="revertLabelOf('reasoning_effort')" @click="revertLlmToInherit('reasoning_effort')" />
-            </FieldRow>
-            <!-- 存量覆盖的其余字段（默认视图不渲染未覆盖的字段） -->
-            <FieldRow v-for="f in llmExtras" :key="f.key" :label="f.label" :description="f.description">
-              <SettingField class="ap-llm-extra" :field="f" :model-value="getLLM(f.key)" @update:model-value="setLLM(f.key, $event)" />
-              <IconAction icon="rotate-ccw" :label="revertLabelOf(f.key)" @click="revertLlmToInherit(f.key)" />
-            </FieldRow>
-          </FieldGroup>
-        </template>
-        <div v-else class="as-empty">{{ llmFiltered.length === 0 ? '未找到匹配的设置' : '当前模型无可用配置项' }}</div>
+        <h4 class="as-sec-title">沙箱</h4>
+        <FieldGroup>
+          <!-- 允许路径：多行控件（胶囊清单 + 添加行）——不并排 -->
+          <FieldRow
+            label="允许路径"
+            description="本 Agent 的工具在当前工作目录之外可访问的路径。会话挂载的工作区、其他 Agent 共享的目录与 Agent 专用空间自动加入；机密文件与控制面黑名单始终优先。相对路径按会话当前工作目录解析。"
+            :non-default="allowedPaths.length > 0"
+          >
+            <div class="ap-paths">
+              <div v-if="allowedPaths.length > 0" class="ap-path-list">
+                <Chip
+                  v-for="(p, i) in allowedPaths"
+                  :key="p + '#' + i"
+                  :title="p"
+                  removable
+                  @remove="setAllowedPaths(allowedPaths.filter((_, j) => j !== i))"
+                >{{ p }}</Chip>
+              </div>
+              <div v-else class="ap-paths-note">未配置——仅当前工作目录、会话挂载的工作区与 Agent 专用空间可达。</div>
+              <div class="ap-path-add">
+                <Input
+                  v-model="pathInput"
+                  aria-label="新增允许路径"
+                  placeholder="输入路径，回车添加"
+                  @keydown.enter.prevent="addAllowedPath"
+                />
+                <Button variant="ghost" size="sm" icon="plus" :disabled="!canAddPath" @click="addAllowedPath">添加路径</Button>
+                <IconAction v-if="allowedPaths.length > 0" icon="rotate-ccw" label="恢复默认（清空允许路径）" @click="setAllowedPaths([])" />
+              </div>
+              <div v-if="securityOtherKeys.length > 0" class="ap-paths-note">本单元另有不在此编辑的键：{{ securityOtherKeys.join('、') }}（保存时原样保留）。</div>
+            </div>
+          </FieldRow>
+        </FieldGroup>
+        <div class="as-anno">沙箱边界对本 Agent 的全部会话生效，会话内不可覆盖；工具需不需要审批见上方「工具审批」——两条轴各自独立。</div>
       </section>
 
       <!-- ====== 人格 ====== -->
@@ -572,4 +658,13 @@ async function onAvatarFile(e: Event) {
 .ap-doc > .ui-check { align-self: flex-start; }
 
 .ap-llm-extra { flex: 1; min-width: 140px; max-width: 320px; }
+/* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
+.ap-paths { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ap-path-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ap-path-list :deep(.ui-chip) { max-width: 100%; }
+.ap-path-list :deep(.ui-chip-label) { min-width: 0; }
+.ap-path-add { display: flex; align-items: center; gap: 8px; }
+.ap-path-add .ui-input { flex: 1; min-width: 0; }
+.ap-paths-note { font-size: var(--fs-sm); color: var(--text-3); }
+
 </style>

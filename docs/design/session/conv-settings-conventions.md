@@ -1,7 +1,7 @@
 # 会话键契约（conv-settings-conventions）
 
 > 性质：规约——会话设置键（conv-settings）从注册到消费的全生命周期统一契约；新键作者的单一入口档。
-> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）· cr-1690 2026-12-10：权限审批缺省处置的设置项自通用节迁入默认会话设置节（声明 `section` 路由；数据面与四层链不变）· cr-1692 2026-12-10：「默认会话设置」增「工具审批」新会话初值（§八——首条消息写会话键；草稿暂存带属主）· cr-1694 2026-12-10：权限审批缺省处置的设置项迁回「通用」节（与「工具审批」行分置两节）· cr-1698 2026-12-10：声明字段 `section` 路由机制退役——本节只有新会话初值，实例级配置项一律住「通用」节（§八）。
+> 状态：现行 · cr-1259 2026-11-23 增补：`immediate` 键字段（选择即写——per-step 生效单键面，approval 首例；cr-1094 精简四批仍为基础层）· cr-1688 2026-12-10：全权档合法层扩到全局 config（登记表 approval 行）· cr-1689 2026-12-10：新增「默认会话设置」——新会话初值不再继承上次会话（§八）· cr-1690 2026-12-10：权限审批缺省处置的设置项自通用节迁入默认会话设置节（声明 `section` 路由；数据面与四层链不变）· cr-1692 2026-12-10：「默认会话设置」增「工具审批」新会话初值（§八——首条消息写会话键；草稿暂存带属主）· cr-1694 2026-12-10：权限审批缺省处置的设置项迁回「通用」节（与「工具审批」行分置两节）· cr-1698 2026-12-10：声明字段 `section` 路由机制退役——本节只有新会话初值，实例级配置项一律住「通用」节（§八）· cr-1730 2026-12-12：Agent 层审批单元（`agents/<id>/permission-gate.json` 的 onAsk）进 Agent 设置面板「默认会话设置 → 工具审批」行（登记表 approval 行；单元删除落盘根修 cr-1729）。
 > 读者：要新增或修改会话键的人（内置键 owning 侧 / 生态扩展键作者 / 消费方行作者）；落笔任何键前通读全文。
 
 ## 一、键的旅程与生效模型
@@ -107,7 +107,7 @@
 | toolMode | `tc-*` 开放词 | `effectiveToolMode`（收窄 LLM 工具面） | 专用控件（三档钮） |
 | browserTier | observe/manipulate/inject/disabled | web-tools 分层门禁：disabled 直读拦截；层级判定 = max(Agent levels.browser, 本键)（cr-1092 直读合一——与 grants 注入恒等，并集只升不降） | 专用控件（实验性二级） |
 | issueSubmit | enabled/disabled | **enabled = no-op**（def 无 grants，注入从未发生）；disabled = issue-tools 直读前置拦截 | 泛写口 |
-| approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与全局 config〔cr-1688〕；Agent 层 onAsk 维持三值） | 泛写口（immediate——选择即写，cr-1259）；全局层缺省处置 = 设置「通用」节「权限审批 · 工具需审批时的缺省处置」（cr-1690 曾迁默认会话设置节，cr-1694 迁回）；新会话初值 = 设置「默认会话设置」节「工具审批」行（浏览器本地 `sessionDefaults`，首条消息写入会话键——cr-1692，§八） |
+| approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与全局 config〔cr-1688〕；Agent 层 onAsk 维持三值） | 泛写口（immediate——选择即写，cr-1259）；全局层缺省处置 = 设置「通用」节「权限审批 · 工具需审批时的缺省处置」（cr-1690 曾迁默认会话设置节，cr-1694 迁回）；新会话初值 = 设置「默认会话设置」节「工具审批」行（浏览器本地 `sessionDefaults`，首条消息写入会话键——cr-1692，§八）；Agent 层 = Agent 设置面板「默认会话设置 → 工具审批」行（三值 + 跟随全局，cr-1730——此前只能手编单元文件；「恢复继承」= 删单元，链回落全局层） |
 | ~~harnessTier~~（生态） | — | **已整键退役（cr-1094）**：原为壳内 registerKey 注册键（宿主侧键目录不可见 = 双树裂痕）+ grants 零消费（cr-1092 已删），disabled 拦截臂是唯一活闸而写面到不了宿主——死键双向空转。会话级禁用改由 Agent 行卸载表达；`run_harness` 工具本体保留 | ——（不再出现在实验目录） |
 
 ### 运行中切换语义（cr-1093 后；cr-1259 增补）
