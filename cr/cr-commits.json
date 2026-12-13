@@ -1,6 +1,6 @@
 {
- "scannedHead": "33bddfa09a207616773fb51e72cba0c4bd4b31af",
- "generatedAt": "2026-12-13T02:22:35.247Z",
+ "scannedHead": "fa50e4c02a8f041d4dbf9c0d885ea2556a568b9d",
+ "generatedAt": "2026-12-13T03:35:08.608Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9368,6 +9368,11 @@
     "sha": "ade6eb3b8f22e872f27978cb6e968c30904518a7",
     "date": "2026-12-06",
     "subject": "chore(cr): cr-1609 台账收口（状态行改已实施、计划档路径随归档修正）"
+   },
+   {
+    "sha": "fa50e4c02a8f041d4dbf9c0d885ea2556a568b9d",
+    "date": "2026-12-13",
+    "subject": "feat(session): cr-1737 ask_questions 作答时间线重整——作答并回原提问卡、作答用户气泡改 QA 两行专用样式"
    }
   ],
   "1611": [
@@ -11194,6 +11199,11 @@
     "sha": "548539e8cbe42061cc9624a486d566e02005b97c",
     "date": "2026-12-13",
     "subject": "feat(webui): cr-1734 定时任务条目行式归一——Agent 设置「定时任务」分区改 kit 扁平行（名称 + 摘要两行、不装字段组），触发摘要抽纯函数；cr-1735 侧栏聚合面板同批归一（条目行抽 TimerRow 单源、aux 选区惯例、编辑弹窗标准表单）；cr-1736 全局任务段数据面根修（读写走宿主 timers 行、编辑按字段更新——此前读不到、保存不落盘）"
+   },
+   {
+    "sha": "c72eefcc7a3276a8099a991cd8e48806ed03e047",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1734 ~ cr-1736（cr-log.md + cr-meta.json + cr-commits 投影——三条随本批功能 / 文档提交入反向索引：b66af6d2 cr-1735、548539e8 cr-1734 + cr-1735 + cr-1736、33bddfa0 cr-1734 + cr-1736）"
    }
   ],
   "1735": [
@@ -11206,6 +11216,11 @@
     "sha": "b66af6d284367ee372433b3e268800f78bfaa588",
     "date": "2026-12-13",
     "subject": "feat(webui-kit): cr-1735 IconAction 补 disabled prop（原生禁用态 + 禁用视觉）"
+   },
+   {
+    "sha": "c72eefcc7a3276a8099a991cd8e48806ed03e047",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1734 ~ cr-1736（cr-log.md + cr-meta.json + cr-commits 投影——三条随本批功能 / 文档提交入反向索引：b66af6d2 cr-1735、548539e8 cr-1734 + cr-1735 + cr-1736、33bddfa0 cr-1734 + cr-1736）"
    }
   ],
   "1736": [
@@ -11218,6 +11233,18 @@
     "sha": "548539e8cbe42061cc9624a486d566e02005b97c",
     "date": "2026-12-13",
     "subject": "feat(webui): cr-1734 定时任务条目行式归一——Agent 设置「定时任务」分区改 kit 扁平行（名称 + 摘要两行、不装字段组），触发摘要抽纯函数；cr-1735 侧栏聚合面板同批归一（条目行抽 TimerRow 单源、aux 选区惯例、编辑弹窗标准表单）；cr-1736 全局任务段数据面根修（读写走宿主 timers 行、编辑按字段更新——此前读不到、保存不落盘）"
+   },
+   {
+    "sha": "c72eefcc7a3276a8099a991cd8e48806ed03e047",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1734 ~ cr-1736（cr-log.md + cr-meta.json + cr-commits 投影——三条随本批功能 / 文档提交入反向索引：b66af6d2 cr-1735、548539e8 cr-1734 + cr-1735 + cr-1736、33bddfa0 cr-1734 + cr-1736）"
+   }
+  ],
+  "1737": [
+   {
+    "sha": "fa50e4c02a8f041d4dbf9c0d885ea2556a568b9d",
+    "date": "2026-12-13",
+    "subject": "feat(session): cr-1737 ask_questions 作答时间线重整——作答并回原提问卡、作答用户气泡改 QA 两行专用样式"
    }
   ]
  }
