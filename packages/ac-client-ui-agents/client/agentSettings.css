@@ -57,6 +57,11 @@
   margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1);
 }
 .as-sec-head > .as-sec-title { flex: 1; }
+/* 定时任务条目行的内边距语境（cr-1735）：行结构归 ui-timer 的 TimerRow 单源，
+   横向内边距由所在面声明——设置分区取 16，条目名称与成框字段行的文字左缘
+   对齐（框内边距 16 + 描边 1）；侧栏面板用行底座缺省 10 */
+.as-timers { --timer-row-px: var(--space-4); }
+
 
 /* 滚动条悬停显隐（cr-1720）：滚动位常态不可见，指针进入容器才浮现（事件面 =
    scrollReveal.ts 切 scroll-visible 类）。滑块透明而非零宽——8px 槽位恒在（与

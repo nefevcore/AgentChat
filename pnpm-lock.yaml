@@ -2027,9 +2027,6 @@ importers:
       ac-client-ui-layout:
         specifier: workspace:*
         version: link:../ac-client-ui-layout
-      ac-client-ui-settings:
-        specifier: workspace:*
-        version: link:../ac-client-ui-settings
       ac-timer-core:
         specifier: workspace:*
         version: link:../ac-timer-core

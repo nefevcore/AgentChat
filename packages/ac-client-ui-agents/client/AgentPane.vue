@@ -4,14 +4,16 @@
 // cr-1700 2026-12-12 改单屏双栏的右栏；cr-1720 2026-12-12 细节收口；cr-1721
 // 2026-12-12「移除头像」钮退役；cr-1722 2026-12-12 模型行改单下拉；cr-1730
 // 2026-12-12「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行；
-// cr-1732 2026-12-12 增「沙箱」分区——允许路径的编辑面）
+// cr-1732 2026-12-12 增「沙箱」分区——允许路径的编辑面；cr-1734 2026-12-13
+// 定时任务分区的条目清单改扁平行、不再装字段组）
 //
 // 头（常驻）：身份 + 撤销 / 保存——身份即编辑面：点头像换图（即时落盘），
 // 名称是标题样式的输入框（草稿字段，随保存落盘）。体：分区单页纵排——
 // 默认会话设置 / 沙箱 / 人格 / 定时任务 + 插件分区（settings-tab:agent 槽，
 // order 由扩展侧管）。删除入口在清单行（宿主出确认，cr-1720）——表单不设
 // 页脚。页签分布取消：tag 退役后配置面只剩几组，分区纵排一屏可读，不必逐
-// 页签翻。定时任务并入统一保存（保存钮覆盖配置与定时任务，本区不出保存钮）。
+// 页签翻。定时任务并入统一保存（保存钮覆盖配置与定时任务，本区不出保存钮）——
+// 其条目清单是 kit .ui-row 扁平行（条目行不是字段行，不装 FieldGroup）。
 // 字段行 = kit FieldRow short-control 装紧凑组（FieldGroup compact）：说明在
 // 左、控件贴右——与「通用」节同一并排形态，阈值随窄栏下调；多行文本（人格
 // 文档）不并排。默认会话设置 = 本 Agent 会话的缺省值，行序同全局设置的同名节
@@ -602,16 +604,19 @@ async function onAvatarFile(e: Event) {
         </FieldGroup>
       </section>
 
-      <!-- ====== 定时任务（并入统一保存——本区不出保存钮） ====== -->
+      <!-- ====== 定时任务（并入统一保存——本区不出保存钮）。条目清单 = kit .ui-row
+           扁平行（同「模型管理」连接清单的行语言；行结构 = ui-timer 的 TimerRow，
+           as-timers 声明本面的行内边距语境）——条目行不是字段行，不装
+           FieldGroup（框里套行读作盒中盒，cr-1734） ====== -->
       <section class="as-sec">
         <div class="as-sec-head">
           <h4 class="as-sec-title">定时任务</h4>
           <Button variant="ghost" size="sm" icon="plus" @click="timerRef?.addTimer()">添加</Button>
         </div>
-        <FieldGroup>
-          <TimerPane ref="timerRef" hide-header :entries="timers" @update:entries="emit('update:timers', $event)" />
-        </FieldGroup>
+        <TimerPane ref="timerRef" class="as-timers" hide-header :entries="timers" @update:entries="emit('update:timers', $event)" />
+        <div class="as-anno">到点只是「时间到」——值不值得做、做什么由 Agent 判定；停用 = 保留条目但不再触发。增删改随「保存配置」落盘。</div>
       </section>
+
 
       <!-- ====== 插件分区（settings-tab:agent slot） ====== -->
       <section v-for="t in pluginTabs" :key="t.id" class="as-sec">

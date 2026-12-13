@@ -21,6 +21,7 @@
 //「工具审批」行（Agent 层审批单元 raw.approval：未设置 = 跟随全局，恢复继承写 null）。
 // cr-1732：增「沙箱」分区（允许路径——raw.security.allowedPaths 的胶囊清单编辑：添加 /
 // 移除 / 恢复默认；多行控件不并排）。
+// cr-1734：定时任务分区的条目清单改 kit 扁平行（名称 + 摘要，不装字段组）+ 分区尾注。
 
 // 承 cr-1687：抉择组写回结构化字段（toolMode / levels.browser）且保留其余
 // levels 键；browser 行未装备时层级抉择置灰。
@@ -696,6 +697,122 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     await tick();
     expect(document.body.textContent).toContain('新增定时任务');
   });
+
+  /** 「定时任务」分区（条目行结构断言用） */
+  const timerSection = (root: HTMLElement) => Array.from(root.querySelectorAll('.as-sec'))
+    .find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '定时任务')!;
+
+  it('cr-1734 · 定时任务条目行：kit 扁平行（名称 + 摘要两行，不装字段组）+ 分区尾注；停用态文字与颜色双通道', async () => {
+    const { root } = mountEditor({
+      timers: [
+        { id: 't1', enabled: true, label: '晨间简报', when: [{ kind: 'daily', at: '09:00' }], gates: [{ kind: 'workday' }], action: { text: '汇总昨日动态' } },
+        { id: 't2', enabled: false, label: '周报', when: [{ kind: 'weekly', dow: 1, at: '08:30' }], until: { count: 5 }, action: { text: '出周报' } },
+      ],
+    });
+    await tick();
+    const section = timerSection(root);
+    // 条目行不是字段行：不出成框的字段组（此前框里套行）；分区带尾注
+    expect(section.querySelector('.ui-field-group')).toBeNull();
+    expect(section.querySelector('.as-anno')?.textContent).toContain('保存配置');
+    const rows = section.querySelectorAll('.timer-item.ui-row');
+    expect(rows).toHaveLength(2);
+    // 主行 = 名称；副行 = 触发摘要 · 时间门（· 终结）· 唤醒文本（有标签时殿后）——徽章不再堆在行里
+    expect(rows[0]!.querySelector('.timer-name-text')?.textContent?.trim()).toBe('晨间简报');
+    expect(rows[0]!.querySelector('.timer-meta-text')?.textContent).toBe('每天 09:00 · 仅工作日 · 汇总昨日动态');
+    expect(rows[0]!.querySelector('.ui-badge')).toBeNull();
+    // 停用条目：行级停用类（名称弱化）+「已停用」徽章
+    expect(rows[1]!.classList.contains('is-paused')).toBe(true);
+    expect(rows[1]!.querySelector('.ui-badge')?.textContent?.trim()).toBe('已停用');
+    expect(rows[1]!.querySelector('.timer-meta-text')?.textContent).toBe('每周一 08:30 · 共 5 次 · 出周报');
+    // 行尾 = 启停开关 + 图标动作（带名称的可达名）
+    expect(rows[1]!.querySelector('.ui-switch input')?.getAttribute('aria-label')).toBe('周报：启用');
+    expect(section.querySelector('button[aria-label="编辑「周报」"]')).not.toBeNull();
+    expect(section.querySelector('button[aria-label="删除「周报」"]')).not.toBeNull();
+  });
+
+  it('cr-1734 · 行尾开关与删除写草稿（update:timers），不直接落盘', async () => {
+    const seen: unknown[] = [];
+    const { root } = mountEditor({
+      timers: [
+        { id: 't1', enabled: true, when: [{ kind: 'daily', at: '09:00' }], action: { text: '甲' } },
+        { id: 't2', enabled: false, when: [{ kind: 'daily', at: '10:00' }], action: { text: '乙' } },
+      ],
+    }, { 'onUpdate:timers': (v: unknown) => seen.push(v) });
+    await tick();
+    const rows = timerSection(root).querySelectorAll('.timer-item');
+    rows[1]!.querySelector<HTMLInputElement>('.ui-switch input')!.click(); // 停用 → 启用
+    expect(seen.at(-1)).toMatchObject([{ id: 't1', enabled: true }, { id: 't2', enabled: true }]);
+    rows[0]!.querySelector<HTMLButtonElement>('button[aria-label="删除「甲」"]')!.click();
+    expect(seen.at(-1)).toMatchObject([{ id: 't2' }]);
+  });
+
+  it('cr-1734 · 定时任务空态：不出字段组，文案指向分区头的「添加」', async () => {
+    const { root } = mountEditor(); // base.timers = []
+    await tick();
+    const section = timerSection(root);
+    expect(section.querySelector('.ui-field-group')).toBeNull();
+    expect(section.querySelector('.timer-empty')?.textContent).toContain('暂无定时任务');
+    expect(section.querySelector('.timer-empty')?.textContent).toContain('添加');
+  });
+
+  it('cr-1734 · 编辑弹窗：FieldGroup flat 标准表单（行标 / kit 复选框）；校验失败就地报错不关窗；源触发条目的触发行收成说明位', async () => {
+    const { root } = mountEditor({
+      timers: [{ id: 't1', enabled: true, label: '源条目', when: [{ kind: 'source', source: 'fs', view: 'v', on: 'rows-added' }], action: { text: '醒' } }],
+    });
+    await tick();
+    btn('添加', root)!.click();
+    await tick();
+    const form = document.body.querySelector('.timer-form')!;
+    const group = form.querySelector('.ui-field-group')!;
+    expect(group.classList.contains('is-flat')).toBe(true); // 弹窗面板自身已成框——组不自框
+    expect(Array.from(group.querySelectorAll('.ui-field-label-name'), (t) => t.textContent?.trim()))
+      .toEqual(['标签', '触发', '时间门', '终结与停机策略', '唤醒文本']);
+    expect(group.querySelectorAll('.ui-check input[type="checkbox"]')).toHaveLength(3); // 时间门 = kit Checkbox
+    // 唤醒文本为空：确认 → 就地报错，不关窗
+    Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === '确认')!.click();
+    await tick();
+    expect(form.querySelector('.timer-error')?.textContent).toContain('唤醒文本不能为空');
+    expect(form.isConnected).toBe(true);
+    // 关窗后编辑源触发条目：触发行只剩说明位（无控件），错误态不残留
+    document.body.querySelector<HTMLButtonElement>('.ui-modal-close')!.click();
+    await settle(4); // Teleport + Transition 离场——跨动画帧卸载
+    expect(document.body.querySelector('.timer-form')).toBeNull();
+
+    timerSection(root).querySelector<HTMLButtonElement>('button[aria-label="编辑「源条目」"]')!.click();
+    await tick();
+    const srcForm = document.body.querySelector('.timer-form')!;
+    const triggerRow = Array.from(srcForm.querySelectorAll('.ui-field')).find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === '触发')!;
+    expect(triggerRow.querySelector('.ui-field-ctrl')?.children.length).toBe(0);
+    expect(triggerRow.textContent).toContain('源触发');
+    expect(srcForm.querySelector('.timer-error')).toBeNull();
+  });
+
+  it('cr-1734 · 触发格随类型 / 基准切换：间隔 + 显式锚出锚时刻，链式收锚时刻与抖动（抖动不与链式组合）', async () => {
+    const { root } = mountEditor();
+    await tick();
+    btn('添加', root)!.click();
+    await settle();
+    const form = () => document.body.querySelector('.timer-form')!;
+    /** 开第 idx 个下拉并选 name（kit Select 弹层 Teleport 到 body） */
+    const pick = async (idx: number, name: string) => {
+      form().querySelectorAll<HTMLButtonElement>('.ui-sel-trigger')[idx]!.click();
+      await settle();
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.ui-dd-opt')).find((b) => b.textContent?.trim() === name)!.click();
+      await settle();
+    };
+    await pick(0, '间隔');
+    expect(form().querySelector('input[aria-label="间隔"]')).not.toBeNull();
+    expect(form().querySelector('input[aria-label="锚时刻"]')).toBeNull(); // 墙钟网格：无锚时刻
+    expect(form().querySelector('input[aria-label="抖动"]')).not.toBeNull();
+    await pick(1, '显式锚时刻'); // 触发格内第 2 个下拉 = 基准
+    expect(form().querySelector('input[aria-label="锚时刻"]')).not.toBeNull();
+    await pick(1, '链式（上次投递起算）');
+    expect(form().querySelector('input[aria-label="锚时刻"]')).toBeNull();
+    expect(form().querySelector('input[aria-label="抖动"]')).toBeNull();
+  });
+
+
+
 
   it('插件分区：settings-tab:agent 条目成独立分区（标题 + 组件 + base props）', async () => {
     const seen: Array<Record<string, unknown>> = [];
