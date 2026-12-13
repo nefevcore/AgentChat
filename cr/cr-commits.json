@@ -1,6 +1,6 @@
 {
- "scannedHead": "785a91195e525ba7220e6860515dfd8b3fce84a5",
- "generatedAt": "2026-12-13T04:21:10.799Z",
+ "scannedHead": "5e5186f11e38886702d82c64f7bf8b114208d03d",
+ "generatedAt": "2026-12-13T04:47:18.630Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11269,11 +11269,28 @@
     "subject": "chore(cr): 台账同步 cr-1737（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 fa50e4c0 入反向索引）"
    }
   ],
+  "1738": [
+   {
+    "sha": "5e5186f11e38886702d82c64f7bf8b114208d03d",
+    "date": "2026-12-13",
+    "subject": "fix(browser): cr-1738 浏览器关闭协议改「请求 → 确认 → 强制」——Edge 159 收 Browser.close 后主进程滞留约 14.5s，滞留期 profile 目录 EPERM、孤儿回收超时（集成测试 3 例红）；boot 记录浏览器主进程 pid，宽限内未退核验 --user-data-dir 身份后树杀"
+   },
+   {
+    "sha": "cc449d873b05e0f94a1f10fd78eac53a72d0d2c8",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1739（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 785a9119 入反向索引；同批带上 cr-1738 索引行）"
+   }
+  ],
   "1739": [
    {
     "sha": "785a91195e525ba7220e6860515dfd8b3fce84a5",
     "date": "2026-12-13",
     "subject": "feat(agents): cr-1739 预设 Agent 头像——三预设模板自带头像（标准 / 创造 / ABAP开发模式）+ 读侧回落打通（预设不进名册致头像永不可见）"
+   },
+   {
+    "sha": "cc449d873b05e0f94a1f10fd78eac53a72d0d2c8",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1739（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 785a9119 入反向索引；同批带上 cr-1738 索引行）"
    }
   ]
  }
