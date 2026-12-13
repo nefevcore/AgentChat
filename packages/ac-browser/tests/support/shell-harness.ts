@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { CdpClient, launchBrowser } from 'ac-cdp-core';
+import { CdpClient, browserPidOf, closeBrowserSettled, launchBrowser, removeProfileSettled } from 'ac-cdp-core';
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -31,16 +31,19 @@ export async function waitUntil(pred: () => boolean, what: string, timeoutMs = 1
 /**
  * 浏览器可用性探测（调用方文件顶层一次性）：拉不起浏览器（未安装 / CI
  * runner）→ false，调用方据此整件跳过。探测用的临时根登记进 tmps，随
- * 文件收尾清理。
+ * 文件收尾清理。探测自己的浏览器当场收干净（关闭协议 + 删 profile）：把还
+ * 活着的浏览器留给用例收尾去 rmSync 即 EPERM（cr-1738 实锤——Edge 159 收
+ * Browser.close 后主进程滞留约 14.5s，滞留期内目录删不掉）。
  */
 export async function probeBrowser(tmps: string[]): Promise<boolean> {
   try {
     const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-browser-probe-'));
     tmps.push(probe);
-    const launched = await launchBrowser({ userDataDir: path.join(probe, 'p'), bootTimeoutMs: 20_000 });
+    const profileDir = path.join(probe, 'p');
+    const launched = await launchBrowser({ userDataDir: profileDir, bootTimeoutMs: 20_000 });
     const client = await CdpClient.connect(launched.webSocketDebuggerUrl, { connectTimeoutMs: 10_000 });
-    await client.send('Browser.close', {}, undefined, 3_000).catch(() => undefined);
-    client.close();
+    await closeBrowserSettled(client, { pid: await browserPidOf(client), profileDir });
+    await removeProfileSettled(profileDir, 5_000);
     return true;
   } catch {
     return false;

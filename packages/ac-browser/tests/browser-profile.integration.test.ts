@@ -143,7 +143,9 @@ describe.skipIf(!browserAvailable)('browser profile 隔离（cr-1707 / ISSUE-47�
     const ctx = await bootShellLike(root);
     const r = await ctx.browser.run('tabs', {});
     expect(r.ok).toBe(true);
-    await waitUntil(() => !pidAlive(holder.browserPid), '孤儿浏览器被优雅关', 5_000);
+    // 关闭协议在 boot 的 sweep 内落定（宽限内未退则树杀）——tabs 返回时孤儿已退
+    await waitUntil(() => !pidAlive(holder.browserPid), '孤儿浏览器已退出', 5_000);
+
     expect(profileHomes(root).includes(holder.homeName)).toBe(false);
     expect(profileHomes(root)).toHaveLength(1); // 只剩本壳这一代
 

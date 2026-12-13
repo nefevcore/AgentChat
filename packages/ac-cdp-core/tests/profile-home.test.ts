@@ -2,13 +2,15 @@
 // ac-cdp-core profile 家目录生命周期（cr-1707 / ISSUE-47）行为锁：
 // 每代浏览器一个专属目录；boot 前回收已无拥有者的遗留目录——拥有者仍
 // 在役的不碰，孤儿浏览器经 CDP 优雅关后再删，端口已被别的浏览器复用
-// 时绝不关错人。
+// 时绝不关错人。关闭协议（cr-1738）：Browser.close 只是请求——确认主进程
+// 退出，宽限内未退核验身份后树杀。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { profileHomeDir, sweepStaleProfiles } from '../src/launch.ts';
+import { browserPidOf, closeBrowserSettled, profileHomeDir, sweepStaleProfiles } from '../src/launch.ts';
+import { CdpClient } from '../src/client.ts';
 import { FakeCdpServer } from '../src/fake-cdp.ts';
 
 const tmps: string[] = [];
@@ -129,3 +131,69 @@ describe('sweepStaleProfiles（boot 前回收无拥有者的遗留目录）', ()
     expect(methods(s)).not.toContain('Browser.close');
   });
 });
+
+describe('closeBrowserSettled（cr-1738：请求 → 确认 → 强制）', () => {
+  const connect = (s: FakeCdpServer) => CdpClient.connect(s.url(), { connectTimeoutMs: 2_000, commandTimeoutMs: 3_000 });
+
+  it('browserPidOf：取 SystemInfo.getProcessInfo 的 browser 项；应答缺项 = undefined', async () => {
+    const s = await up();
+    s.handlers.set('SystemInfo.getProcessInfo', () => ({ processInfo: [{ type: 'renderer', id: 11 }, { type: 'browser', id: 4242 }] }));
+    const client = await connect(s);
+    expect(await browserPidOf(client)).toBe(4242);
+    client.close();
+    const bare = await up();
+    const c2 = await connect(bare);
+    expect(await browserPidOf(c2)).toBeUndefined();
+    c2.close();
+  });
+
+  it('宽限内退出 → 只请求关闭，不树杀', async () => {
+    const s = await up();
+    let alive = true;
+    s.handlers.set('Browser.close', () => { setTimeout(() => { alive = false; }, 50); return {}; });
+    const kills: Array<[number, string]> = [];
+    const client = await connect(s);
+    const t = Date.now();
+    await closeBrowserSettled(client, {
+      pid: 4242, profileDir: '/p', graceMs: 5_000, isAlive: () => alive,
+      kill: (...a) => { kills.push(a); return true; },
+    });
+    expect(Date.now() - t).toBeLessThan(3_000); // 没空等宽限
+    expect(kills).toEqual([]);
+    expect(client.closed).toBe(true);
+  });
+
+  it('宽限内未退 → 核验身份（pid + profile 目录）后树杀一次', async () => {
+    const s = await up();
+    let alive = true;
+    const kills: Array<[number, string]> = [];
+    const client = await connect(s);
+    await closeBrowserSettled(client, {
+      pid: 4242, profileDir: '/data/browser-profile/p-9-1', graceMs: 200,
+      isAlive: () => alive,
+      kill: (pid, dir) => { kills.push([pid, dir]); alive = false; return true; },
+    });
+    expect(kills).toEqual([[4242, '/data/browser-profile/p-9-1']]);
+    expect(methods(s)).toContain('Browser.close');
+  });
+
+  it('pid 未知（注入端点）→ 只发关闭请求立即返回', async () => {
+    const s = await up();
+    const kills: Array<[number, string]> = [];
+    const client = await connect(s);
+    const t = Date.now();
+    await closeBrowserSettled(client, { graceMs: 5_000, isAlive: () => true, kill: (...a) => { kills.push(a); return true; } });
+    expect(Date.now() - t).toBeLessThan(1_000);
+    expect(kills).toEqual([]);
+    expect(methods(s)).toContain('Browser.close');
+  });
+
+  it('身份核验不过（浏览器已退、pid 已被复用）→ 不杀也不等', async () => {
+    const s = await up();
+    const client = await connect(s);
+    const t = Date.now();
+    await closeBrowserSettled(client, { pid: 4242, profileDir: '/p', graceMs: 200, isAlive: () => true, kill: () => false });
+    expect(Date.now() - t).toBeLessThan(1_500); // 不进树杀后的退出确认等待
+  });
+});
+

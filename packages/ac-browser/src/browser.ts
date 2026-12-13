@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { Service, type Context } from '@agentchat/cordis';
 import {
   CdpClient, CdpPage, killTree, launchBrowser, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
+  browserPidOf, closeBrowserSettled,
   extractElements, extractText, serializeElements,
   type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
@@ -100,6 +101,9 @@ export class BrowserService extends Service {
   /** 本代浏览器的专属 profile 目录（cr-1707）；null = 本代未开目录或已回收 */
   private profileHome: string | null = null;
   private launched: LaunchedBrowser | null = null;
+  /** 本代浏览器主进程 pid（cr-1738：关闭的确认与强制都认它——launch 返回的
+   *  ChildProcess 在 Windows 上是即退的启动器，杀不到真浏览器；注入端点时缺省） */
+  private browserPid: number | undefined;
   private client: CdpClient | null = null;
   private page: CdpPage | null = null;
   private bootPromise: Promise<void> | null = null;
@@ -197,6 +201,7 @@ export class BrowserService extends Service {
       connectTimeoutMs: Math.min(this.launchCfg.bootTimeoutMs, 10_000),
       commandTimeoutMs: this.timeoutMs,
     });
+    this.browserPid = await browserPidOf(this.client);
     this.wireEvents();
     this.page = await CdpPage.open(this.client, this.emuOptions());
   }
@@ -228,8 +233,9 @@ export class BrowserService extends Service {
 
   private teardown(): Promise<void> {
     this.clearIdleTimer();
-    // 优雅关优先（Browser.close 让浏览器进程自退——启动器进程早已自退时
-    // killTree 的 pid 是无效的，树杀兜底也够不到真浏览器进程）。
+    // 关闭协议（cr-1738）：Browser.close → 等主进程退出 → 宽限内未退则核验
+    // 身份后树杀。启动器 child 在 Windows 上是即退的（exitCode=0），killTree
+    // 够不到真浏览器——认 browserPid 才等得到句柄释放、也才杀得到。
     // cr-1250：清理链记账（teardownPromise）——boot 开新代前 await 落定，
     // 防「上一代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     const client = this.client;
@@ -240,10 +246,11 @@ export class BrowserService extends Service {
     this.launched = null;
     const profileHome = this.profileHome;
     this.profileHome = null;
+    const browserPid = this.browserPid;
+    this.browserPid = undefined;
     const done = (async () => {
       if (client && !client.closed) {
-        try { await client.send('Browser.close', {}, undefined, 3_000); } catch { /* 已亡 */ }
-        client.close();
+        await closeBrowserSettled(client, { pid: browserPid, profileDir: profileHome ?? undefined, logger: this.ctx.logger });
       }
       if (child) killTree(child);
       if (profileHome) await removeProfileSettled(profileHome, 5_000, this.ctx.logger);

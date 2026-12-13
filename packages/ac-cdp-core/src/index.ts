@@ -9,7 +9,8 @@
 export { CdpClient } from './client.ts';
 export {
   launchBrowser, killTree, removeProfileSettled, profileHomeDir, sweepStaleProfiles,
-  type LaunchedBrowser, type SweepStaleProfilesOptions,
+  browserPidOf, closeBrowserSettled,
+  type LaunchedBrowser, type SweepStaleProfilesOptions, type CloseBrowserOptions,
 } from './launch.ts';
 export { CdpPage } from './page.ts';
 export { extractElements, serializeElements, extractText } from './perceive.ts';

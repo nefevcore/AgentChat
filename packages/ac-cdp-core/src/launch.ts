@@ -13,11 +13,13 @@
 //   自定义目录不是可选项而是端口能开启的前提
 // · 树杀（taskkill /T /F 语义）——Node kill 不杀树，Chrome 子
 //   进程会残留并锁住 profile
+// · 关闭协议（cr-1738）：Browser.close 是请求不是保证——请求 → 确认
+//   主进程退出 → 宽限内未退则核验身份后树杀
 // · profile 家目录（cr-1707）：每代浏览器一个专属目录
 //   browser-profile/p-<拥有者 pid>-<序号>——目录与其生命周期所有者
 //   一一对应，跨壳/跨代不共享；boot 前回收已无拥有者的遗留目录
 // ============================================================
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { get as httpGet } from 'node:http';
@@ -282,34 +284,92 @@ async function recordedBrowserUrl(active: { port: number; browserPath: string })
   }
 }
 
-/** 经 CDP 优雅关浏览器并等其调试端口停止应答（关闭途中的浏览器此时仍可能
- *  写回 profile——目录删除由 removeProfileSettled 收尾） */
-async function closeAndAwaitExit(wsUrl: string, active: { port: number; browserPath: string }): Promise<void> {
+// ---- 浏览器关闭协议（cr-1738）----
+// Browser.close 是请求不是保证：Edge 159 收到后子进程约 2s 内退出，浏览器主
+// 进程却滞留约 14.5s 才退，滞留期内 profile 目录删不掉（EPERM）；卡死时永不
+// 退。而真浏览器 pid 此前无处可寻——launch 返回的 ChildProcess 在 Windows 上
+// 是即退的启动器（exitCode=0），killTree 对真浏览器恒为空操作。把「已发关闭」
+// 当「已退出」的代码全断在这里（teardown 删目录撞句柄、孤儿回收等不到退出）。
+
+/** 优雅关宽限毫秒：健康浏览器（Chrome / Edge 158）收到 Browser.close 后 1s 内退出 */
+const CLOSE_GRACE_MS = 3_000;
+/** 树杀后等退出确认的上限（taskkill /F 后近即时——上限只防无限等） */
+const KILL_CONFIRM_MS = 5_000;
+
+/** 浏览器主进程 pid：经已建连的浏览器级会话取 SystemInfo.getProcessInfo 的 browser
+ *  项。取不到（注入端点 / 应答缺项）返回 undefined——调用方只发关闭请求 */
+export async function browserPidOf(client: CdpClient): Promise<number | undefined> {
   try {
-    const client = await CdpClient.connect(wsUrl, { connectTimeoutMs: 2_000, commandTimeoutMs: 3_000 });
-    try { await client.send('Browser.close', {}, undefined, 3_000); } catch { /* 关闭中回执丢失是常态 */ }
-    client.close();
+    const info = await client.send<{ processInfo?: Array<{ type: string; id: number }> }>(
+      'SystemInfo.getProcessInfo', {}, undefined, 3_000,
+    );
+    return info.processInfo?.find((p) => p.type === 'browser')?.id;
   } catch {
-    return; // 连不上：浏览器已在退出——交给目录删除的重试
+    return undefined;
   }
-  for (let waited = 150; waited <= 3_000; waited += 150) {
-    await sleep(150);
-    if (!(await recordedBrowserUrl(active))) return;
+}
+
+export interface CloseBrowserOptions {
+  /** 浏览器主进程 pid（browserPidOf）；缺省 = 只发关闭请求 */
+  pid?: number;
+  /** 本代 profile 目录（--user-data-dir）：强制树杀前的身份核验依据 */
+  profileDir?: string;
+  /** 优雅关宽限毫秒（缺省 3000） */
+  graceMs?: number;
+  /** pid 存活判定（测试注入；缺省 = 信号 0 掦活） */
+  isAlive?: (pid: number) => boolean;
+  /** 强制树杀（测试注入；缺省 = 核验身份后树杀，核验不过返回 false） */
+  kill?: (pid: number, profileDir: string) => boolean;
+  logger?: { info: (msg: string) => void; warn: (msg: string) => void };
+}
+
+/**
+ * 请浏览器退出并等到它确实退出：① Browser.close（优雅——profile 按代一次性，
+ * 无数据要保，优雅只为少一次杀）；② 等主进程退出；③ 宽限内未退 → 核验身份
+ * 后树杀。pid 未知时只做 ①：无人可确认，也无人该被杀。返回时 client 已关。
+ */
+export async function closeBrowserSettled(client: CdpClient, options: CloseBrowserOptions): Promise<void> {
+  try { await client.send('Browser.close', {}, undefined, 3_000); } catch { /* 关闭中回执丢失是常态 */ }
+  client.close();
+  const { pid } = options;
+  if (pid === undefined) return;
+  const isAlive = options.isAlive ?? pidAlive;
+  const graceMs = options.graceMs ?? CLOSE_GRACE_MS;
+  if (await waitExit(pid, graceMs, isAlive)) return;
+  if (!(options.kill ?? killBrowserTree)(pid, options.profileDir ?? '')) return;
+  options.logger?.info(`[browser] 浏览器未在 ${graceMs}ms 宽限内退出，已强制结束（pid ${pid}）`);
+  await waitExit(pid, KILL_CONFIRM_MS, isAlive);
+}
+
+/** 等到 pid 不再存活；超时返回 false */
+async function waitExit(pid: number, timeoutMs: number, isAlive: (pid: number) => boolean): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (isAlive(pid)) {
+    if (Date.now() >= deadline) return false;
+    await sleep(100);
   }
+  return true;
 }
 
 /**
  * 回收一个已无拥有者的 profile 目录（尽力而为，失败不阻断 boot）：浏览器
- * 若还在（硬退壳留下的孤儿）先优雅关再删；仍在别的存活进程名下的不碰。
+ * 若还在（硬退壳留下的孤儿）先走关闭协议——主进程确认退出后才删目录；
+ * 仍在别的存活进程名下的不碰。
  */
 async function retireProfileHome(dir: string, foreign: boolean, options: SweepStaleProfilesOptions): Promise<void> {
   const active = readActivePort(dir);
   const wsUrl = active ? await recordedBrowserUrl(active) : undefined;
   // 仍有浏览器持有、且其拥有者进程存活 = 别的壳的现役浏览器——不碰
   if (wsUrl && foreign) return;
-  if (active && wsUrl) {
-    await closeAndAwaitExit(wsUrl, active);
-    options.logger?.info(`[browser] 已回收遗留浏览器 profile：${path.basename(dir)}`);
+  if (wsUrl) {
+    // 连不上 = 浏览器已在退出，目录交给 removeProfileSettled 收尾
+    const client = await CdpClient.connect(wsUrl, { connectTimeoutMs: 2_000, commandTimeoutMs: 3_000 }).catch(() => null);
+    if (client) {
+      await closeBrowserSettled(client, {
+        pid: await browserPidOf(client), profileDir: dir, isAlive: options.isAlive, logger: options.logger,
+      });
+      options.logger?.info(`[browser] 已回收遗留浏览器 profile：${path.basename(dir)}`);
+    }
   }
   await removeProfileSettled(dir, 5_000, options.logger);
 }
@@ -375,23 +435,55 @@ export async function sweepStaleProfiles(profileRoot: string, options: SweepStal
   }
 }
 
-/** 树杀（Windows taskkill /T /F；POSIX 进程组负 pid）。启动器进程已自退时
- * 优先 Browser.close 优雅关（ws 连接在时），killTree 仅兜底。 */
-export function killTree(child: ChildProcess): void {
-  // 启动器进程已退出（Chrome/Edge fork 出真浏览器后自退是常态）即不树杀：
-  // 其 pid 已可被系统复用，按它树杀会命中无关进程；真浏览器归 Browser.close
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+/** 树杀指定 pid（Windows taskkill /T /F；POSIX 进程组负 pid 递斩组） */
+function killPidTree(pid: number): void {
   try {
     if (process.platform === 'win32') {
-      spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     } else {
       try {
-        process.kill(-child.pid, 'SIGKILL');
+        process.kill(-pid, 'SIGKILL');
       } catch {
-        process.kill(child.pid, 'SIGKILL');
+        process.kill(pid, 'SIGKILL');
       }
     }
   } catch {
     /* 已死亡 */
   }
+}
+
+/** 进程命令行（取不到返回空串） */
+function processCommandLine(pid: number): string {
+  const run = (cmd: string, args: string[]): string => {
+    const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+    return r.status === 0 ? r.stdout : '';
+  };
+  if (process.platform === 'win32') {
+    return run('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`]);
+  }
+  if (process.platform === 'darwin') return run('ps', ['-o', 'command=', '-p', String(pid)]);
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf-8').replaceAll('\0', ' ');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 强制树杀浏览器：命令行必须仍带本代 --user-data-dir——浏览器已退后 pid 可被
+ * 系统复用，认目录不认号；核验不过不杀。
+ */
+function killBrowserTree(pid: number, profileDir: string): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || !profileDir) return false;
+  if (!processCommandLine(pid).replaceAll('"', '').includes('--user-data-dir=' + profileDir)) return false;
+  killPidTree(pid);
+  return true;
+}
+
+/** 启动器进程的树杀兜底（拉起失败 / 即退前仍在世时） */
+export function killTree(child: ChildProcess): void {
+  // 启动器进程已退出（Chrome/Edge fork 出真浏览器后自退是常态）即不树杀：
+  // 其 pid 已可被系统复用，按它树杀会命中无关进程；真浏览器归 closeBrowserSettled
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  killPidTree(child.pid);
 }
