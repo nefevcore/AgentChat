@@ -179,13 +179,14 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       async ensureAgent() { throw new Error('不该拉起壳'); },
       handles() { return new Map([['a1', { control: async () => reply }]]); },
     };
-    const written: Array<{ uuid: string; text: string; requestId?: string }> = [];
+    const written: Array<{ uuid: string; text: string; requestId?: string; payload?: unknown }> = [];
     registerShellFace(web, ctx, {
       dataRoot: 'X', port: () => port,
       user: { writeOutbound: async (uuid, text, options) => { written.push({ uuid, text, ...options }); return options?.requestId ?? 'u'; } },
     });
     await handlers.get('interaction/reply')!({ id: 'i1', answer: { answers: ['是'] } });
-    expect(written).toEqual([{ uuid: 'alpha~user', text: '- 「继续？」: 是', requestId: 'ask-i1' }]);
+    // cr-1737：行载荷 = 问答 Q/A + 关联键（owning 包 answerPayload 单源——前端 QA 气泡数据面）
+    expect(written).toEqual([{ uuid: 'alpha~user', text: '- 「继续？」: 是', requestId: 'ask-i1', payload: { interactionId: 'i1', questions: [{ question: '继续？', options: ['是', '否'] }], answers: ['是'], outcome: 'answered' } }]);
     reply = record('approval', 'ok');
     await handlers.get('interaction/reply')!({ id: 'i1', answer: true });
     reply = record('ask_questions', 'duplicate');

@@ -373,7 +373,11 @@ describe('late-reply 唤醒（run 已收束时的作答回投——steer 落空�
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]!.agentId).toBe('helper');
     // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——没有发送方）
-    expect(deliveries[0]!.options).toMatchObject({ origin: 'interaction', conversationId: 'sid-late' });
+    expect(deliveries[0]!.options).toMatchObject({
+      origin: 'interaction', conversationId: 'sid-late',
+      // cr-1737：展示数据面随投递
+      display: { injectSource: 'durable-interaction', label: '已收到用户回答', payload: { interactionId: rec.id, outcome: 'answered', answers: ['A'] } },
+    });
     expect(deliveries[0]!.message).toContain('选哪个？');
     expect(deliveries[0]!.message).toContain('A');
   });

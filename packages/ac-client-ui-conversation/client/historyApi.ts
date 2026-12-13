@@ -56,7 +56,7 @@ export interface PSessionRecord {
   bytes?: number;
   /** 注入结构化载荷（cr-765 #4 问答卡：context 注入行专用——Q/A 数据面；
    *  旧行缺席 → UI 回落纯文本正文） */
-  payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' };
+  payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string };
   /** 挂靠锚（cr-1132：投影层派生——时间线上最近 agent 发言行 message_id） */
   anchor?: string;
   /** 轮身份键（cr-1286 P4-1 投影分组）：run 承载行 = run；用户行 = message_id；机制行缺席 */
@@ -164,7 +164,7 @@ export function toHistoryMessages(records: PSessionRecord[], conversationId: str
       });
     };
     if (r.role === 'user') {
-      pushRow({ role: 'agent', content: r.content, agent_id: r.agent_id ?? 'user', message_id: r.message_id, timestamp: r.timestamp, ...(r.turnId !== undefined ? { turnId: r.turnId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments?.length ? { attachments: r.attachments } : {}) });
+      pushRow({ role: 'agent', content: r.content, agent_id: r.agent_id ?? 'user', message_id: r.message_id, timestamp: r.timestamp, ...(r.turnId !== undefined ? { turnId: r.turnId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.attachments?.length ? { attachments: r.attachments } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}) });
       continue;
     }
     if (r.role === 'agent' || r.role === 'assistant') {

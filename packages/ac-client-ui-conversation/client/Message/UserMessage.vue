@@ -1,9 +1,10 @@
 <!-- UserMessage.vue -->
 <script setup lang="ts">
-import { ref, nextTick } from 'vue';
+import { computed, ref, nextTick } from 'vue';
 import type { ChatMessage } from '../types.ts';
 import { Avatar, Chip, Tooltip } from '@agentchat/webui-kit';
 import { isImageRef, filePreviewUrl } from '../media.ts';
+import { formatAskAnswer, isAskAnswer } from '../feed.ts';
 
 const props = defineProps<{
     message: ChatMessage;
@@ -20,6 +21,12 @@ const emit = defineEmits<{
     /** 会话分支：以此消息（含）为终点复制出新会话 */
     fork: [];
 }>();
+
+// ask 作答行（cr-1737：user 域出站行载荷带问答 Q/A）→ QA 两行专用气泡；普通
+// 发言 / 存量行（无载荷）→ 纯文本气泡（载荷是数据——不依赖 ask 前端行在场）
+const qa = computed(() => (isAskAnswer(props.message.payload)
+    ? { questions: props.message.payload.questions, answers: props.message.payload.answers ?? [] }
+    : null));
 
 const editing = ref(false);
 const editText = ref('');
@@ -92,7 +99,7 @@ function copyContent() {
     <div class="message-item message-user">
         <div class="user-message">
             <div class="user-msg-body">
-                <div class="user-bubble">
+                <div class="user-bubble" :class="{ 'user-bubble--qa': qa }">
                     <!-- 编辑模式 -->
                     <div v-if="editing" class="edit-area">
                         <textarea
@@ -129,7 +136,15 @@ function copyContent() {
                           >{{ f.filename }}<span v-if="f.filesize" class="user-file-size">{{ (f.filesize / 1024).toFixed(1) }}KB</span></Chip>
                         </template>
                       </div>
-                      <p class="user-text">{{ message.content }}</p>
+                      <!-- ask 作答（cr-1737）：QA 两行专用气泡，多题之间画线分隔；
+                           复制仍取 message.content（answerLines 文本） -->
+                      <div v-if="qa" class="user-qa">
+                        <div v-for="(q, i) in qa.questions" :key="i" class="user-qa-pair">
+                          <div class="user-qa-q">{{ q.question }}</div>
+                          <div class="user-qa-a">{{ formatAskAnswer(qa.answers[i]) }}</div>
+                        </div>
+                      </div>
+                      <p v-else class="user-text">{{ message.content }}</p>
                     </template>
                 </div>
             <div v-if="!editing" class="user-btn-row">
@@ -168,7 +183,8 @@ function copyContent() {
                         </svg>
                     </button>
                 </Tooltip>
-                <Tooltip text="修改" placement="top">
+                <!-- 作答行不可「修改」：改的是落账文本，答案事实不变 -->
+                <Tooltip v-if="!qa" text="修改" placement="top">
                     <button
                         class="user-msg-btn"
                         aria-label="修改"
@@ -234,6 +250,44 @@ function copyContent() {
     color: var(--text-1);
     white-space: pre-wrap;
     word-break: break-word;
+}
+
+/* ask 作答气泡（cr-1737）：与普通发言气泡区分——tint 底 + 主色描边；QA 两行，
+   多题之间画线分隔 */
+.user-bubble--qa {
+    background: var(--primary-tint);
+    border: 1px solid var(--primary-border-soft);
+    box-shadow: none;
+}
+
+.user-qa {
+    display: flex;
+    flex-direction: column;
+}
+
+.user-qa-pair {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.user-qa-pair + .user-qa-pair {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-strong);
+}
+
+.user-qa-q {
+    font-size: var(--fs-sm);
+    line-height: 1.5;
+    color: var(--text-2);
+}
+
+.user-qa-a {
+    font-size: var(--fs-md);
+    line-height: 1.5;
+    color: var(--text-1);
+    font-weight: 500;
 }
 
 /* ===== 附件列表 ===== */

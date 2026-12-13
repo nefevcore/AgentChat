@@ -74,4 +74,6 @@ export interface UserReplayRow {
   deliveredAt?: number;
   /** 投递标记（cr-1332 白名单词汇）：入站行 = true / 终稿行 = 'final' */
   delivered?: boolean | 'final';
+  /** 结构化载荷（cr-1737：ask 作答出站行的问答 Q/A——主投影用户行透传给前端） */
+  payload?: Record<string, unknown>;
 }

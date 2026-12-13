@@ -179,6 +179,19 @@ run-state → {
 
 核实出的独立缺陷（不在本批，后续排期）：run 被中断或壳重启后，审批卡没人关闭——`askApproval` 的等待面不监听中断信号，卡继续挂在前端，点批准会写入答案但无 run 消费。彻底解法是「可恢复续跑」（中断在等审批处，批准后续跑）——设计见 [approval-resume.md](approval-resume.md)（cr-1643，设计成文，实施未开始）。
 
+### 5.5 late-reply 作答行的展示数据面与回并（cr-1737 续修）
+
+§5.1 把 late-reply 变成唯一唤醒路径后暴露的缺口：两条作答路径只有 steer 带展示数据面（`injectMeta = { injectSource, label, payload }` → 消费点落账 + 直播帧），late-reply 的事件信封只有正文——落裸机制行（`source:event`），前端无数据面，把给模型看的全文当事件分隔行直出；且提问行与作答行无关联键（账本只追加不更新），原提问卡永远「等待中」（01a26887 现场）。
+
+| 层 | 裁决 |
+|---|---|
+| 工具行 | 作答展示数据面两路同一份：steer 作 injectMeta；late-reply 经 `deliver({ origin, display })` 随事件投递。`display = { injectSource, label, payload }`，payload 含 `interactionId`（提问行 payload 同键——两行的唯一对账依据） |
+| 会话服务 | `display` 走信封 `payload.display` 透明通道（不进 run meta）；`inboundRowOf` 读回随 context 行落盘：`source` 仍是机制词 event（LLM 回放 / 轮边界语义不变），展示数据面在旁键 `injectSource` / `label` / `payload`；带展示数据面的事件行**落账即发** `session/context-injected`（与 silent 便签同款——直播期就并卡，不等收束重拉） |
+| 账本投影 | 事件行 ViewRow.`source = injectSource ?? 'event'`（ViewRow.source 的契约即「卡片注册 match 键」）+ label / payload 随行 |
+| 直播帧两跳 | `context-injected` 帧从壳事件到前端要过两跳白名单重建（壳 `apps/shell/boot.ts` 的 `contextInjectedFrameOf` + 宿主 `ShellStreamBridge` 的 meta 子集透传）——展示数据面的每个键两跳都要进名单，漏一处即整键剥落（payload 首版就丢在这里）。两跳各有字段清单测试锁 |
+| 前端 | `buildTurns` 问答回并：作答行不另出卡 / 分隔行，收尾把 `{ answers, outcome }` 补丁写到同 `interactionId` 的**已挂载**提问卡上（挂载路径对卡做展开拷贝——原地改发起卡对象到不了轮上）。专用卡未注册（ac-client-ui-ask 摘除）或提问卡不在窗口 → 作答行独立成卡（回落，不丢「已回答」事实） |
+| 用户气泡 | user 域作答出站行（cr-1547）携带 `payload = answerPayload(record)`；转录视图渲染 QA 两行专用气泡（多题画线分隔），正文 `answerLines` 不变（IM 视图 / 复制文本） |
+
 ## 六、看护按相位判定
 
 | 相位 | 判据 | 动作 |

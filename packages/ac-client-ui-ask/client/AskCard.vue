@@ -8,23 +8,31 @@
 // 形态（方案 §2 #4）:
 //   卡头：help-circle/messages-square + 「向用户提问」/「用户已回答」/「提问未获响应」；
 //   meta = 状态词（等待中/已回答/未响应）+ 题数；
-//   体：Q 段（序号 + 灰底左条，选项缩进 ◻）+ A 段（✓ 前缀 + ok 底）。
+//   体：Q 段（序号 + 灰底左条，选项缩进 ◻）+ A 段（✓ 前缀 + ok 底）；
+//   已回答态（cr-1737：作答经 interactionId 并回本卡）A 段置顶 + 默认展开。
 // ============================================================
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { CardFrame } from '@agentchat/webui-kit';
-import type { InjectCard } from 'ac-client-ui-conversation/client/api';
+import { formatAskAnswer, type InjectCard } from 'ac-client-ui-conversation/client/api';
 
 const props = defineProps<{
   card: InjectCard;
   degraded?: boolean;
 }>();
 
-const isExpanded = ref(false);
-const hasPayload = computed(() => !!props.card.payload?.questions?.length);
-const canExpand = computed(() => hasPayload.value || !!props.card.content);
-
 /** 终态：payload.outcome 在场 = 回执（已回答/未响应）；缺席 = 发起（等待中） */
 const outcome = computed(() => props.card.payload?.outcome ?? 'pending');
+const hasPayload = computed(() => !!props.card.payload?.questions?.length);
+const canExpand = computed(() => hasPayload.value || !!props.card.content);
+// 已回答态默认展开（cr-1737：作答并回本卡——所选答案直接可见，不藏在收起态
+// 后）；用户手动开合后不再被顶开（直播期 pending → answered 翻态亦如此）
+const isExpanded = ref(outcome.value === 'answered');
+const userToggled = ref(false);
+watch(outcome, (o) => { if (o === 'answered' && !userToggled.value) isExpanded.value = true; });
+function toggle(): void {
+  userToggled.value = true;
+  isExpanded.value = !isExpanded.value;
+}
 const statusText = computed(() => ({
   pending: '等待中',
   answered: '已回答',
@@ -38,12 +46,6 @@ const title = computed(() => ({
 const icon = computed(() => (outcome.value === 'pending' ? 'help-circle' : 'messages-square'));
 const questions = computed(() => props.card.payload?.questions ?? []);
 const answers = computed(() => props.card.payload?.answers ?? []);
-
-/** 答案格式化：多选数组 → A、B；null → (跳过) */
-function fmtAnswer(v: string | string[] | null | undefined): string {
-  if (Array.isArray(v)) return v.length ? v.join('、') : '(跳过)';
-  return v ?? '(跳过)';
-}
 </script>
 
 <template>
@@ -54,11 +56,15 @@ function fmtAnswer(v: string | string[] | null | undefined): string {
     :meta="`${statusText} · ${questions.length} 题`"
     :open="isExpanded"
     :can-expand="canExpand"
-    @toggle="isExpanded = !isExpanded"
+    @toggle="toggle"
   >
     <div v-if="hasPayload" class="ask-body">
-      <!-- Q 段 -->
-      <div class="ask-sec">
+      <!-- A 段（已回答态置顶——答案是这张卡现在要说的事；多题带题序对位） -->
+      <div v-if="outcome === 'answered'" class="ask-sec ask-a">
+        <div v-for="(q, i) in questions" :key="i" class="ask-a-row"><span v-if="questions.length > 1" class="ask-a-idx">Q{{ i + 1 }}</span>✓ {{ formatAskAnswer(answers[i]) }}</div>
+      </div>
+      <!-- Q 段（已回答态弱化为上下文） -->
+      <div class="ask-sec" :class="{ 'is-done': outcome === 'answered' }">
         <div v-for="(q, i) in questions" :key="i" class="ask-q">
           <div class="ask-q-head">Q{{ i + 1 }} {{ q.question }}<span v-if="q.multi" class="ask-multi">多选</span></div>
           <div v-if="q.options?.length" class="ask-opts">
@@ -66,12 +72,8 @@ function fmtAnswer(v: string | string[] | null | undefined): string {
           </div>
         </div>
       </div>
-      <!-- A 段 -->
-      <div v-if="outcome === 'answered'" class="ask-sec ask-a">
-        <div v-for="(q, i) in questions" :key="i" class="ask-a-row">✓ {{ fmtAnswer(answers[i]) }}</div>
-      </div>
-      <div v-else-if="outcome === 'timeout'" class="ask-sec ask-a is-timeout">未获响应</div>
-      <div v-else class="ask-sec ask-a is-waiting"><span class="ask-wait-ring" aria-hidden="true"></span>等待用户回答</div>
+      <div v-if="outcome === 'timeout'" class="ask-sec ask-a is-timeout">未获响应</div>
+      <div v-else-if="outcome === 'pending'" class="ask-sec ask-a is-waiting"><span class="ask-wait-ring" aria-hidden="true"></span>等待用户回答</div>
     </div>
     <!-- payload 缺席兜底：正文纯文本（旧会话） -->
     <pre v-else-if="card.content" class="ask-raw">{{ card.content }}</pre>
@@ -84,6 +86,9 @@ function fmtAnswer(v: string | string[] | null | undefined): string {
 .ask-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ask-q { border-left: 2px solid var(--line-strong); padding: 2px 0 2px 10px; }
 .ask-q-head { font-size: var(--fs-sm); color: var(--text-1); font-weight: 500; }
+/* 已回答态：题目退为上下文（答案在上，弱化题面） */
+.ask-sec.is-done .ask-q-head { color: var(--text-2); font-weight: 400; }
+.ask-a-idx { font-size: var(--fs-2xs); color: var(--text-3); margin-right: 4px; }
 .ask-multi { font-size: var(--fs-2xs); color: var(--text-3); margin-left: 6px; border: 1px solid var(--line); border-radius: var(--r-full); padding: 0 6px; }
 .ask-opts { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .ask-opt { font-size: var(--fs-2xs); color: var(--text-2); padding-left: 12px; }

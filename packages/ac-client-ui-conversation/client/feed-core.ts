@@ -2361,7 +2361,7 @@ export function createFeedCore(
   /** 机制通知上屏（source='event' 入站——message-received 空闲路径与
    *  steered 忙路径共用）：系统事件行（分隔符渲染），与落盘 role:'event' /
    *  刷新历史同形。群分区同样不进（内容源 = post 行；群历史无 event 行）。 */
-  function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent'): void {
+  function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent'): void {
     // anchor（injectionId）双重职责：消息行去重键 + 未读幂等锚（cr-1139）
     const keys = routeDialog(agent, conversationId, agent);
     if (!keys) return;
@@ -2932,7 +2932,7 @@ export function createFeedCore(
         const frameDelivery = meta?.delivery === 'steer' || meta?.delivery === 'queue' || meta?.delivery === 'silent' ? meta.delivery : undefined;
         // 轻量 meta（cr-765 #4/#5）：bytes = 载入态显示；payload = 问答卡数据面
         const injectBytes = typeof meta?.bytes === 'number' && meta.bytes > 0 ? meta.bytes : undefined;
-        const payload = (meta?.payload && typeof meta.payload === 'object' ? meta.payload : undefined) as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } | undefined;
+        const payload = (meta?.payload && typeof meta.payload === 'object' ? meta.payload : undefined) as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } | undefined;
         // cr-1109:skill 写死文案退役——label 数据面同源直出,缺席统一通用文案
         const text = label || '已注入上下文';
         // injectionId（注入身份键）：直播行带锚——与刷新后的活投影行/提升行

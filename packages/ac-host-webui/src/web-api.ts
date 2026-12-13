@@ -120,7 +120,7 @@ export interface WebApiDeps {
   user: {
     send(agentId: string, text: string, options?: { uuid?: string; requestId?: string; model?: string; delivery?: Delivery; attachments?: LedgerAttachment[] }): Promise<{ uuid: string; dispatched: unknown[] }>;
     /** user 域出站行直写（cr-1547：face-shell ask 作答出站行） */
-    writeOutbound(uuid: string, text: string, options?: { requestId?: string; attachments?: LedgerAttachment[] }): Promise<string>;
+    writeOutbound(uuid: string, text: string, options?: { requestId?: string; attachments?: LedgerAttachment[]; payload?: Record<string, unknown> }): Promise<string>;
   };
   /** 数据根（历史读 / agents 直读锚点） */
   dataRoot: string;

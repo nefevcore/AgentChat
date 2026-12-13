@@ -246,6 +246,8 @@ interface FeedAgentMsg {
   turnId?: string;
   /** 投递标记（cr-1332 历史行透传——final 物化随行携带，徽标显示面） */
   delivered?: boolean | 'final';
+  /** 结构化载荷（cr-1737 历史行透传——ask 作答用户行的问答 Q/A，final 物化沿用） */
+  payload?: InjectCard['payload'];
 }
 
 /** 注入型 event 行判定（2026-09-26 注入卡）：source.kind 非机制词
@@ -308,6 +310,18 @@ function toInjectCard(m: ChatMessage): InjectCard {
     ts: m.timestamp,
     key: `inj-${m.id}`,
   };
+}
+
+/** ask 作答载荷判据（cr-1737）：outcome='answered' + 关联键 + 题目在场——作答行
+ *  （agent 域事件行 / user 域出站行）与提问行的对账依据；UserMessage 据此切 QA 气泡。 */
+export function isAskAnswer(p: InjectCard['payload'] | undefined): p is InjectCard['payload'] & { interactionId: string; outcome: 'answered'; questions: NonNullable<InjectCard['payload']>['questions'] } {
+  return !!p && p.outcome === 'answered' && typeof p.interactionId === 'string' && Array.isArray(p.questions);
+}
+
+/** 作答文本格式化（问答卡 / QA 气泡共用单源）：多选数组 → 「A、B」；null → (跳过) */
+export function formatAskAnswer(v: string | string[] | null | undefined): string {
+  if (Array.isArray(v)) return v.length ? v.join('、') : '(跳过)';
+  return v ?? '(跳过)';
 }
 
 /**
@@ -384,6 +398,9 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
     ...(src.persistedMsgId !== undefined ? { persistedMsgId: src.persistedMsgId } : {}),
     // cr-1332：终稿投递标记随 final 物化透传（徽标显示面——delivered:'final'）
     ...(src.delivered !== undefined ? { delivered: src.delivered } : {}),
+    // cr-1737：结构化载荷随 final 物化透传——用户气泡渲染的是 turn.final（非原始
+    // 消息），ask 作答行的问答载荷不带到 final 即 QA 气泡判据恒假、回落纯文本
+    ...(src.payload !== undefined ? { payload: src.payload } : {}),
     isStreaming: false,
     timestamp: src.ts || Date.now(),
   } as ChatMessage;
@@ -479,6 +496,12 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
     if (carries && m.runId !== undefined) runsInWindow.add(m.runId);
   }
   const deferredByRun: InjectCard[] = [];
+  // cr-1737 问答回并：窗口内已见的提问卡 interactionId 集 + 作答补丁（提问行先于
+  // 作答行入窗——账本序）。补丁在收尾写到各轮已挂载的提问卡上：挂载路径对卡做
+  // 展开拷贝（pendingInjects / deferred* / curInjects 落位全是 {...card}），原地改
+  // 发起卡对象到不了轮上。
+  const askIds = new Set<string>();
+  const askPatches = new Map<string, { answers: NonNullable<InjectCard['payload']>['answers']; outcome: 'answered' }>();
   // 各 run 当前已积步数（cur 内同 run 步数——agent 分支推进）与已收束轮的
   // run 步数终值（flush 快照）：延迟卡到达 run 首步时挂头（afterStep=0）、
   // run 已过则挂其轮尾（afterStep=终值）。runTurnIndex = run → 已 flush 轮
@@ -513,6 +536,23 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
     // 轮——折叠态割裂的根因）。cur 为空 / viewer 轮 → 暂存挂下一轮头部。
     if (isEventMsg && isInjectEvent(msg)) {
       const card0 = toInjectCard(msg);
+      // cr-1737 问答回并：作答行（outcome='answered' + interactionId）不另出卡 /
+      // 分隔行——并回同 interactionId 的发起卡（就地翻「用户已回答」+ 所选答案）。
+      // 此前 late-reply 作答行无数据面 → 给模型看的全文当机制事件行直出，而原
+      // 提问卡永远停在「等待中」。发起卡不在窗口（分页切掉）→ 作答行独立成卡
+      //（回落，不丢事实）；专用卡未注册（ac-client-ui-ask 摘除）→ 不并——通用卡
+      // 不认 payload，并了就丢「已回答」这个事实。
+      const askId = card0.payload?.interactionId;
+      if (askId !== undefined) {
+        if (isAskAnswer(card0.payload)) {
+          if (askIds.has(askId) && hasInjectCardView(card0.kind)) {
+            askPatches.set(askId, { answers: card0.payload.answers, outcome: 'answered' });
+            continue;
+          }
+        } else {
+          askIds.add(askId);
+        }
+      }
       // P3-4（cr-1285）：run 键挂靠——主机制。直播帧与刷新投影行同键
       //（journal-inject 落账恒带 run，context-injected 帧随发），注入卡
       // 归属 run 在窗口内 → 挂到该 run 步序所在轮（afterStep = 卡时刻
@@ -695,6 +735,9 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         ...(msg.finishLabel !== undefined ? { finish: msg.finish, finishLabel: msg.finishLabel } : {}),
         // 投递标记透传（cr-1332：终稿行 final 物化随行——徽标显示面）
         ...(msg.delivered !== undefined ? { delivered: msg.delivered } : {}),
+        // 结构化载荷透传（cr-1737：ask 作答用户行的问答 Q/A——final 物化沿用，
+        // UserMessage 的 QA 气泡判据源）
+        ...(msg.payload !== undefined ? { payload: msg.payload } : {}),
         // 透传原始 id/附件/身份/锚点：final 沿用（edit/regenerate/delete 按 id 命中、
         // 附件渲染、分支按钮按 persistedMsgId 门控）
         id: msg.id,
@@ -738,6 +781,17 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
     } else {
       allTurns.push({ agent_id: 'system', steps: [], final: null, injects: pendingInjects });
       (allTurns[allTurns.length - 1] as any)[TURN_END] = msgs.length - 1;
+    }
+  }
+  // cr-1737：问答回并落地——作答补丁写到已挂载的提问卡（换新卡对象，不改挂在
+  // 别处的同一卡）
+  if (askPatches.size) {
+    for (const t of allTurns) {
+      if (!t.injects?.some((c) => c.payload?.interactionId !== undefined && askPatches.has(c.payload.interactionId))) continue;
+      t.injects = t.injects.map((c) => {
+        const patch = c.payload?.interactionId !== undefined ? askPatches.get(c.payload.interactionId) : undefined;
+        return patch === undefined ? c : { ...c, payload: { ...c.payload, ...patch } };
+      });
     }
   }
   return allTurns;

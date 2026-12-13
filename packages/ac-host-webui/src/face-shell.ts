@@ -20,7 +20,7 @@ import { pairKey } from 'ac-core-utils';
 import { goalSnapshotOf } from 'ac-goal';
 import { todoListOf } from 'ac-todo';
 import { ReadOnlyJsonlDurableInteractionStore, type DurableInteraction } from 'ac-durable-interaction';
-import { answerLines } from 'ac-ask-questions';
+import { answerLines, answerPayload } from 'ac-ask-questions';
 import { foldSession, foldViewRecords, metaSessionsDir, readSubcalls } from 'ac-ledger';
 import type { Context } from '@agentchat/cordis';
 
@@ -52,7 +52,7 @@ export interface ShellFaceDeps {
   catalogFile?: string;
   /** user 桩写面（cr-1547：ask 作答落 user 域出站行——IM 视图 = user 账本）；
    *  缺席 = 不落（独立/测试形态） */
-  user?: { writeOutbound(uuid: string, text: string, options?: { requestId?: string }): Promise<string> };
+  user?: { writeOutbound(uuid: string, text: string, options?: { requestId?: string; payload?: Record<string, unknown> }): Promise<string> };
 }
 
 function obj(params: unknown): Record<string, unknown> {
@@ -330,7 +330,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       const o = outcome as { status?: string; interaction?: DurableInteraction } | null;
       const record = o?.interaction;
       if (o?.status !== 'ok' || record === undefined || record.kind !== 'ask_questions' || deps.user === undefined) return;
-      void deps.user.writeOutbound(record.key, answerLines(record).join('\n'), { requestId: 'ask-' + record.id })
+      // cr-1737：行载荷 = 问答 Q/A + 关联键（owning 包 answerPayload 单源）——前端
+      // 转录视图渲染 QA 两行专用气泡；正文 answerLines 仍是 IM 视图 / 复制文本
+      void deps.user.writeOutbound(record.key, answerLines(record).join('\n'), { requestId: 'ask-' + record.id, payload: answerPayload(record) })
         .catch((err: unknown) => { ctx.logger.warn('[face-shell] ask 作答出站行落账失败（' + record.id + '）：' + String(err)); });
     };
     let last: unknown = null;

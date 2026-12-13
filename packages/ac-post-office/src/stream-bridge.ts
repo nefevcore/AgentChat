@@ -167,6 +167,9 @@ export function streamFrameToFrontend(
             ...(frame.origin !== undefined ? { origin: frame.origin } : {}),
             ...(frame.delivery !== undefined ? { delivery: frame.delivery } : {}),
             ...(frame.run !== undefined ? { run: frame.run } : {}),
+            // cr-1737：结构化载荷透传（ask 作答行的问答 Q/A + 关联键——前端据此
+            // 把作答并回原提问卡；此处是白名单重建 meta，不带即整键剥落）
+            ...(frame.payload !== undefined ? { payload: frame.payload } : {}),
           },
         ],
       },

@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { computed } from 'vue';
 import { toHistoryMessages } from '../client/historyApi.ts';
-import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
+import { buildTurns, historyRowToChatMessage, isAskAnswer } from '../client/feed.ts';
 import { registerInjectCardView } from '../client/injectCardViews.ts';
 import { useTurnDisplayItems } from '../client/useTurnDisplayItems.ts';
 import { VIEWER_ID } from '../client/viewer.ts';
@@ -347,5 +347,106 @@ describe('cr-1581：注入附件随注入卡透传（read_image 图片注入直�
     expect(out[0].attachments).toBeUndefined();
     const turns = buildTurns([historyRowToChatMessage(out[0] as never), stepMsg('s1', 2000)]);
     expect(turns.find((t) => t.steps.length > 0)?.injects?.[0]?.files).toBeUndefined();
+  });
+});
+
+// ============================================================
+// cr-1737：问答回并——ask_questions 作答行按 interactionId 并回原提问卡（就地翻
+// 「用户已回答」+ 所选答案）。背景：cr-1610 两态分流后 late-reply 作答行无展示
+// 数据面 → 前端把给模型看的全文当机制事件分隔行直出，而原提问卡（账本只追加
+// 不更新、两行无关联键）永远停在「等待中」。
+// ============================================================
+describe('cr-1737：问答回并（作答行并回原提问卡）', () => {
+  const ASK_ID = 'dur-ask-1';
+  const QS = [{ question: '要试吗？', options: ['试', '不试'] }];
+  const ASKED = { questions: QS, answers: ['不试'], outcome: 'answered', interactionId: ASK_ID };
+  // 提问行（journal-inject 投影同形——context 行，payload 带关联键）
+  const askRow = { role: 'context', content: '[用户提问] 已发起提问', source: 'durable-interaction', label: '已发起提问，等待用户回答', agent_id: 'a', message_id: 'inj-1', timestamp: 1000, seq: 1, payload: { questions: QS, interactionId: ASK_ID } };
+  // 作答行（late-reply 事件行投影同形——source = 卡片注册键 + label / payload）
+  const answerRow = { role: 'context', content: '[系统通知] 你此前发起的提问（interaction dur-ask-1）已收到用户回答：不试\n请基于以上回答继续之前的任务。', source: 'durable-interaction', label: '已收到用户回答', agent_id: 'a', message_id: 'local-1', timestamp: 3000, seq: 3, origin: 'interaction', delivery: 'queue', payload: ASKED };
+  // stepMsg 返回 never（as never 收尾）——不能展开，改为按测试内联构造后补轮身份键
+  const step = (id: string, ts: number, turn: string): never => (Object.assign(stepMsg(id, ts) as object, { turnId: turn }) as never);
+  const cardsOf = (turns: ReturnType<typeof buildTurns>) => turns.flatMap((t) => t.injects ?? []);
+
+  it('历史路径：作答行并回提问卡——单卡带所选答案 + outcome=answered，不另出卡 / 分隔行', () => {
+    const off = registerInjectCardView('durable-interaction', { template: '<div/>' } as never);
+    try {
+      // 两条 context 行走历史投影链（toHistoryMessages → historyRowToChatMessage）；
+      // agent 步用直播同形消息（stepMsg——经 toHistoryMessages 会丢 thinking/toolCalls）
+      const ctxRows = toHistoryMessages([askRow, answerRow] as never, 'a~user').map((r) => historyRowToChatMessage(r as never));
+      const turns = buildTurns([ctxRows[0]!, step('f1', 2000, 'run-1'), ctxRows[1]!, step('s2', 4000, 'run-2')]);
+      expect(turns.filter((t) => t.final?.role === 'event')).toHaveLength(0); // 无「系统通知」分隔行
+      expect(turns).toHaveLength(2);
+      expect(cardsOf(turns)).toHaveLength(1); // 作答行不另出卡
+      expect(turns[0]?.injects?.[0]).toMatchObject({ kind: 'durable-interaction', payload: ASKED });
+      expect(turns[0]?.injects?.[0]?.afterStep).toBe(0); // 提问卡原位（提问 run 轮头）——作答不改它的挂位
+    } finally {
+      off();
+    }
+  });
+
+  it('直播路径（context-injected 帧行）：作答行到达即并回——提问卡当场翻「已回答」', () => {
+    const off = registerInjectCardView('durable-interaction', { template: '<div/>' } as never);
+    try {
+      // showEventNotice 产物同形：role event + source.kind + payload，id = injectionId 锚
+      const askLive = { id: 'inj-1', role: 'event', content: '已发起提问，等待用户回答', agent_id: 'system', timestamp: 1000, source: { kind: 'durable-interaction', summary: '' }, payload: { questions: QS, interactionId: ASK_ID }, persistedMsgId: 'inj-1' } as never;
+      const answerLive = { id: 'local-1', role: 'event', content: '已收到用户回答', agent_id: 'system', timestamp: 3000, source: { kind: 'durable-interaction', summary: '' }, payload: ASKED, persistedMsgId: 'local-1', delivery: 'queue', origin: 'interaction' } as never;
+      const turns = buildTurns([askLive, step('f1', 2000, 'run-1'), answerLive, step('s2', 4000, 'run-2')]);
+      expect(turns.filter((t) => t.final?.role === 'event')).toHaveLength(0);
+      expect(cardsOf(turns)).toMatchObject([{ kind: 'durable-interaction', payload: ASKED }]);
+    } finally {
+      off();
+    }
+  });
+
+  it('提问卡不在窗口（分页切掉）→ 作答行独立成卡（回落，不丢「已回答」事实）', () => {
+    const off = registerInjectCardView('durable-interaction', { template: '<div/>' } as never);
+    try {
+      const answered = historyRowToChatMessage(toHistoryMessages([answerRow] as never, 'a~user')[0] as never);
+      const turns = buildTurns([answered, step('s2', 4000, 'run-2')]);
+      expect(turns.filter((t) => t.final?.role === 'event')).toHaveLength(0);
+      expect(cardsOf(turns)).toMatchObject([{ kind: 'durable-interaction', label: '已收到用户回答', payload: ASKED }]);
+    } finally {
+      off();
+    }
+  });
+
+  it('专用卡未注册（ac-client-ui-ask 摘除）→ 不并：两行各成通用卡，不丢「已回答」事实（可摘除性）', () => {
+    const ctxRows = toHistoryMessages([askRow, answerRow] as never, 'a~user').map((r) => historyRowToChatMessage(r as never));
+    const turns = buildTurns([ctxRows[0]!, step('f1', 2000, 'run-1'), ctxRows[1]!, step('s2', 4000, 'run-2')]);
+    expect(turns.filter((t) => t.final?.role === 'event')).toHaveLength(0);
+    expect(cardsOf(turns).map((c) => [c.label, c.payload?.outcome])).toEqual([
+      ['已发起提问，等待用户回答', undefined],
+      ['已收到用户回答', 'answered'],
+    ]);
+  });
+
+  it('作答用户行：payload 经 toHistoryMessages / historyRowToChatMessage 透传（QA 气泡数据面）', () => {
+    const rows = toHistoryMessages([{
+      role: 'user', content: '- 「要试吗？」: 不试', agent_id: 'user', message_id: 'ask-' + ASK_ID, timestamp: 2500, seq: 2, delivered: true, payload: ASKED,
+    }] as never, 'a~user');
+    const cm = historyRowToChatMessage(rows[0] as never);
+    expect(cm).toMatchObject({ role: 'agent', agent_id: 'user', payload: ASKED });
+    expect(isAskAnswer(cm.payload)).toBe(true);
+    // 普通发言行 / 提问行（无 outcome）不误判
+    expect(isAskAnswer(undefined)).toBe(false);
+    expect(isAskAnswer({ interactionId: ASK_ID, questions: QS })).toBe(false);
+  });
+
+  // 首版漏网：用户气泡渲染的是 turn.final（buildTurns 物化产物，非原始消息）——
+  // 转换器带了 payload 而 final 物化不带，QA 判据在渲染层恒假、回落纯文本气泡。
+  // 断言必须落在 buildTurns 之后（渲染实际消费的那一层）。
+  it('作答用户行：payload 经 buildTurns 物化到 turn.final（渲染层判据可达）', () => {
+    const rows = toHistoryMessages([{ role: 'user', content: '- 「要试吗？」: 不试', agent_id: 'user', message_id: 'ask-' + ASK_ID, timestamp: 2500, seq: 2, delivered: true, payload: ASKED }] as never, 'a~user');
+    const turns = buildTurns(rows.map((r) => historyRowToChatMessage(r as never)));
+    expect(turns).toHaveLength(1);
+    const final = turns[0]!.final!;
+    expect(final.role).toBe('agent');
+    expect(final.agent_id).toBe('user');
+    expect(isAskAnswer(final.payload)).toBe(true);
+    expect(final.payload).toEqual(ASKED);
+    // 普通发言的 final 不落 payload 键
+    const plain = buildTurns([{ id: 'u1', role: 'agent', content: '你好', agent_id: 'user', timestamp: 1000, toolCalls: [] } as never]);
+    expect(plain[0]!.final).not.toHaveProperty('payload');
   });
 });

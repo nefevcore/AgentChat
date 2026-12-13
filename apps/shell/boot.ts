@@ -595,6 +595,34 @@ export type ControlFrame =
  * S1 断根：并行直调时 R4 的队列在途跳过快照早于 R2 重投 → 同一答案双投
  * 双跑——R4 起跑必须晚于 inboxRecovery 兑现（回归锁在 boot.test.ts）。
  * fire-and-forget：恢复 run 走正常事件面，不阻塞 boot 返回。 */
+/** 上下文注入事件 → 直播帧（cr-625；字段清单单源，cr-1737 抽纯函数）。
+ *  meta 的展示数据面逐键随帧：label / origin / delivery / injectionId / run /
+ *  payload——前端据此判注入卡 kind、作答行（interactionId + outcome）并回原
+ *  提问卡。会话键空或 meta 缺席 = 无帧（null）。 */
+export function contextInjectedFrameOf(
+  conversationId: string,
+  agent: string | undefined,
+  meta: { source: string; injectionId?: string; run?: string; label?: string; origin?: string; delivery?: string; payload?: unknown } | undefined,
+  selfAgentId: string,
+): StreamFrame | null {
+  if (conversationId === '' || meta === undefined) return null;
+  return {
+    stream: conversationId,
+    kind: 'context-injected',
+    source: meta.source,
+    ...(meta.label !== undefined ? { label: meta.label } : {}),
+    // cr-1565：成因词 + 投递方式随帧（事件行注入卡的 kind / silent 便签判定）
+    ...(meta.origin !== undefined ? { origin: meta.origin } : {}),
+    ...(meta.delivery !== undefined ? { delivery: meta.delivery } : {}),
+    ...(meta.injectionId !== undefined ? { injectionId: meta.injectionId } : {}),
+    // run 键随帧（cr-1285 P3-4）：直播注入卡 run 归口挂靠——与刷新投影行同键
+    ...(meta.run !== undefined ? { run: meta.run } : {}),
+    // cr-1737：结构化载荷随帧（ask 作答行的问答 Q/A + 关联键）
+    ...(meta.payload !== undefined ? { payload: meta.payload } : {}),
+    meta: { agent: agent ?? selfAgentId, conversationId },
+  };
+}
+
 export function replayAnsweredAfterInbox(
   convSvc: { replayAnsweredInteractions?(): Promise<number> } | undefined,
   inboxRecovery: Promise<void>,
@@ -1232,25 +1260,12 @@ export async function bootShell(
   // 上下文注入旁带（cr-625）：session/context-injected → context-injected 帧
   //（宿主直转主线同名前端帧——前端 feed 事件分隔行：已收到用户回答等
   // label 直出；主线 ws-bridge wire 恒等透传同形）。发射失败静默（瞬态）。
-  ctx.on('session/context-injected', (
-    conversationId: string,
-    agent: string | undefined,
-    meta: { source: string; injectionId?: string; run?: string; label?: string; origin?: string; delivery?: string } | undefined,
-  ) => {
-    if (conversationId === '' || meta === undefined) return;
-    emitStreamFrame({
-      stream: conversationId,
-      kind: 'context-injected',
-      source: meta.source,
-      ...(meta.label !== undefined ? { label: meta.label } : {}),
-      // cr-1565：成因词 + 投递方式随帧（事件行注入卡的 kind / silent 便签判定）
-      ...(meta.origin !== undefined ? { origin: meta.origin } : {}),
-      ...(meta.delivery !== undefined ? { delivery: meta.delivery } : {}),
-      ...(meta.injectionId !== undefined ? { injectionId: meta.injectionId } : {}),
-      // run 键随帧（cr-1285 P3-4）：直播注入卡 run 归口挂靠——与刷新投影行同键
-      ...(meta.run !== undefined ? { run: meta.run } : {}),
-      meta: { agent: agent ?? args.agentId, conversationId },
-    });
+  // 映射本体抽纯函数（contextInjectedFrameOf——字段清单可单测）：这条帧从
+  // 事件到前端要过两跳白名单重建（本处 + 宿主 ShellStreamBridge），任一处漏键
+  // 即整字段剥落——cr-1737 的 payload 就是这样丢的。
+  ctx.on('session/context-injected', (conversationId: string, agent: string | undefined, meta: Parameters<typeof contextInjectedFrameOf>[2]) => {
+    const frame = contextInjectedFrameOf(conversationId, agent, meta, args.agentId);
+    if (frame !== null) emitStreamFrame(frame);
   });
   // 后台任务旁带（cr-677）：job/started · job/settled（壳内 ac-jobs 行 emit）
   // → job-event 帧（宿主桥接成主线同名前端帧——jobBoard 帧驱动刷新唯一源；

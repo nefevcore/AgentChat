@@ -249,6 +249,28 @@ describe('独立私信直播帧（cr-1144：onStandalone——send_agent(to:user
 // 群发 / ask 作答出站行）+ 群广播收信（成员发言/终稿补投 user 端点）落
 // agents/user/sessions/<gid>/ 并走群帧面（不走私信帧）。
 describe('群 IM 账本（cr-1547：user 桩 = user 域唯一写者）', () => {
+  // cr-1737：ask 作答出站行携带问答载荷（前端 QA 气泡数据面）——随行落盘、幂等键不变
+  it('writeOutbound 带 payload → user 域出站行携带 payload', async () => {
+    const po = new PostOffice({ dataRoot: ROOT });
+    await po.listen();
+    const user = new UserStub(po, ROOT);
+    user.start();
+    try {
+      const uuid = 'ask-e2e';
+      await user.writeOutbound(uuid, '- 「继续？」: 是', {
+        requestId: 'ask-dur-1',
+        payload: { interactionId: 'dur-1', questions: [{ question: '继续？', options: ['是', '否'] }], answers: ['是'], outcome: 'answered' },
+      });
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'user', 'sessions', uuid));
+      expect(rows.find((r) => r.requestId === 'ask-dur-1')).toMatchObject({
+        agent_id: 'user', delivered: true, payload: { interactionId: 'dur-1', outcome: 'answered', answers: ['是'] },
+      });
+    } finally {
+      user.stop();
+      await po.close();
+    }
+  });
+
   it('writeOutbound 落 gid 桶出站行（agent_id=user + delivered + requestId 幂等）；成员发言广播入站落同桶 + onGroupPost、不出私信帧', async () => {
     seedConfig('alpha');
     const po = new PostOffice({ dataRoot: ROOT });

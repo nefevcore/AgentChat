@@ -227,7 +227,7 @@ export class LedgerService extends Service {
           ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
           ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
           bytes: content.length,
-          ...(c.meta.payload !== undefined ? { payload: c.meta.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } } : {}),
+          ...(c.meta.payload !== undefined ? { payload: c.meta.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } } : {}),
         });
         // cr-1278：插话携带的附件随注入行落账（loop 传入的 LlmMessage 即真值源）
         const attachments = normalizeAttachments(c.message.attachments);

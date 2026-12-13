@@ -142,7 +142,7 @@ export class UserStub {
     // 发送方域出站行（③ 幂等门：writer requestId 准入——同键重发幂等，
     // options.requestId 显式携带时由调用方保证键稳定；幂等命中 false 不视为
     // 错误——重发同键语义）
-    await this.writeOutboundRow(uuid, text, requestId, options.attachments, sentAt);
+    await this.writeOutboundRow(uuid, text, requestId, options.attachments, undefined, sentAt);
     const dispatched = await this.po.dispatch(makeEnvelope({
       uuid, requestId, sender: 'user', to: agentId,
       payload: {
@@ -164,7 +164,7 @@ export class UserStub {
 
   /** 发送方域出站行（role:agent + agent_id:'user' + delivered:true——
    *  IM 档 user 域「我说的」行形态；send / writeOutbound 共用） */
-  private async writeOutboundRow(uuid: string, text: string, requestId: string, attachments: LedgerAttachment[] | undefined, timestamp: number): Promise<void> {
+  private async writeOutboundRow(uuid: string, text: string, requestId: string, attachments: LedgerAttachment[] | undefined, payload: Record<string, unknown> | undefined, timestamp: number): Promise<void> {
     await this.writerFor(uuid).deliver({
       role: 'agent',
       content: text,
@@ -172,6 +172,7 @@ export class UserStub {
       requestId,
       uuid,
       ...(attachments !== undefined ? { attachments } : {}),
+      ...(payload !== undefined ? { payload } : {}),
       delivered: true as const,
       timestamp,
     });
@@ -181,9 +182,9 @@ export class UserStub {
    *  承担」的发言——本桩只落发送方账本（投递统一契约 cr-1485 第 ① 段
    *  单独成形）。requestId 缺省签发（调用方给定 = 与扇出信封/交互 id 同键，
    *  群 history 读位锚）。 */
-  async writeOutbound(uuid: string, text: string, options: { requestId?: string; attachments?: LedgerAttachment[] } = {}): Promise<string> {
+  async writeOutbound(uuid: string, text: string, options: { requestId?: string; attachments?: LedgerAttachment[]; payload?: Record<string, unknown> } = {}): Promise<string> {
     const requestId = options.requestId ?? 'u-' + issueRequestId();
-    await this.writeOutboundRow(uuid, text, requestId, options.attachments, Date.now());
+    await this.writeOutboundRow(uuid, text, requestId, options.attachments, options.payload, Date.now());
     this.onAppend?.(uuid);
     return requestId;
   }

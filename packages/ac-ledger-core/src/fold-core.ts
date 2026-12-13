@@ -301,7 +301,7 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
     // cr-1286 P4-1：messageId 透出（user 行同款升格——主投影 turnId 打点源；
     // 亦使 ViewRow.message_id 与 peer 行对齐，anchor 派生受益同源）
     const at = deliveredAtOfRow(r);
-    out.push({ role: 'user', agentId: 'user', content: r.content, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(at !== undefined ? { deliveredAt: at } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ord: out.length });
+    out.push({ role: 'user', agentId: 'user', content: r.content, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(at !== undefined ? { deliveredAt: at } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ord: out.length });
   }
   // cr-1344（user 域对称化）第二循环两遍：先 user 域 agent 行（入站行
   // agent_id=sender——user 收到的投递事实，同键去重优先于 sender 域的

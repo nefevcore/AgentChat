@@ -282,6 +282,31 @@ describe('cr-1588 送达时刻排序（排队信展示序 = 落账序）', () =>
       .toEqual(['问一', '答一', '问二']);
   });
 
+  // cr-1737：ask 作答 user 域出站行的结构化载荷（问答 Q/A——前端 QA 气泡数据面）
+  // 经 user 回放 → 主投影用户行透传；普通发言行不落 payload 键
+  it('cr-1737：user 域发言行 payload 透传到主投影用户行', () => {
+    const conv = 'ask-payload';
+    const udir = sessionDir(ROOT, 'user', conv);
+    const adir = sessionDir(ROOT, 'alpha', conv);
+    fs.mkdirSync(udir, { recursive: true });
+    fs.mkdirSync(adir, { recursive: true });
+    const header = { type: 'session-header', version: 2, createdAt: 't', participants: ['alpha', 'user'], kind: 'user' };
+    const at = Date.parse('2026-12-04T10:00:00.000Z');
+    fs.writeFileSync(path.join(udir, 'messages.jsonl'), [header,
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: at, seq: 1, delivered: true },
+      { type: 'message', role: 'agent', content: '- 「继续？」: 是', agent_id: 'user', requestId: 'ask-dur-1', message_id: 'ask-dur-1', timestamp: at + 2000, seq: 2, delivered: true,
+        payload: { interactionId: 'dur-1', questions: [{ question: '继续？', options: ['是', '否'] }], answers: ['是'], outcome: 'answered' } },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    fs.writeFileSync(path.join(adir, 'messages.jsonl'), [header,
+      { type: 'message', role: 'agent', content: '答', agent_id: 'alpha', requestId: 'r1', run: 'run-1', message_id: 'r1', timestamp: at + 1000, seq: 1, delivered: 'final' },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const users = assembleSessionView(ROOT, conv).filter((r) => r.role === 'user');
+    expect(users.map((r) => [r.content, r.payload])).toEqual([
+      ['问', undefined],
+      ['- 「继续？」: 是', { interactionId: 'dur-1', questions: [{ question: '继续？', options: ['是', '否'] }], answers: ['是'], outcome: 'answered' }],
+    ]);
+  });
+
   it('存量行缺席 deliveredAt：回落发言时刻（老行为不变）', () => {
     writeRows('queue-3', queueRows(false));
     const out = assembleSessionView(ROOT, 'queue-3');

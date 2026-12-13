@@ -119,6 +119,32 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
     expect(steer!.anchor).toBeUndefined();
   });
 
+  // cr-1737：带展示数据面的事件行（ask 作答回投——injectSource 在场）投为卡片行：
+  // ViewRow.source = 卡片注册键（非机制词 event）+ label / payload 随行——前端走注入
+  // 卡通道并按 interactionId 并回原提问卡；此前作答行裸投 → 给模型看的全文当分隔行直出
+  it('cr-1737：事件行展示数据面透传（source = injectSource、label、payload）；裸事件行不受影响', async () => {
+    const conv = 'mech-ask';
+    await seedRuns(conv);
+    const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
+    await w.deliver({
+      role: 'context', source: 'event', origin: 'interaction', delivery: 'queue',
+      injectSource: 'durable-interaction', label: '已收到用户回答',
+      payload: { interactionId: 'dur-1', outcome: 'answered', answers: ['A'] },
+      content: '[系统通知] 你此前发起的提问（interaction dur-1）已收到用户回答：A', agent_id: 'alpha', requestId: 'local-ask', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:05.000Z'),
+    });
+    await w.deliver({ role: 'context', source: 'event', content: '旧行', agent_id: 'alpha', requestId: 'ev-plain', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:06.000Z') });
+    const view = assembleSessionView(ROOT, conv);
+    expect(view.find((r) => r.message_id === 'local-ask')).toMatchObject({
+      role: 'event', source: 'durable-interaction', label: '已收到用户回答', origin: 'interaction', delivery: 'queue',
+      payload: { interactionId: 'dur-1', outcome: 'answered', answers: ['A'] },
+      content: '[系统通知] 你此前发起的提问（interaction dur-1）已收到用户回答：A',
+    });
+    const plain = view.find((r) => r.message_id === 'ev-plain');
+    expect(plain).toMatchObject({ role: 'event', source: 'event' });
+    expect('payload' in plain!).toBe(false);
+    expect('label' in plain!).toBe(false);
+  });
+
   it('cr-1309：legacy speech 落形经归一工具换写后与现行形态同投（迁移判据）', async () => {
     // 归一工具产物词形（normalize-restarted-rows.mjs）与「新写面」用例同一投影路径
     const conv = 'mech-legacy';

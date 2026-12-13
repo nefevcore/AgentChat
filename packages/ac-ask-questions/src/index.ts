@@ -43,6 +43,8 @@ export const inject = ['tools', 'durableInteraction', 'agentLoop'];
 interface ConversationLike {
   deliver(agentId: string, message: string | Record<string, unknown>, options?: {
     sender?: string; source?: string; origin?: string; conversationId?: string;
+    /** 事件投递的展示数据面（cr-1737：卡片 kind / 文案 / 结构化载荷——随行落盘） */
+    display?: { injectSource: string; label?: string; payload?: Record<string, unknown> };
   }): Promise<unknown>;
 }
 
@@ -52,7 +54,7 @@ interface ConversationLike {
  * inject-consumed 落账，late-reply 由 conversation.deliver 入账。
  */
 interface SessionLike {
-  recordContext(conversationId: string, agentId: string, content: string, extra: { source: string; label?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } }): string;
+  recordContext(conversationId: string, agentId: string, content: string, extra: { source: string; label?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } }): string;
 }
 
 /**
@@ -91,11 +93,25 @@ export function answerNotice(record: DurableInteraction): string {
   return `[系统通知] 你此前发起的提问（interaction ${record.id}）已收到用户回答：\n${answerLines(record).join('\n')}\n请基于以上回答继续之前的任务。`;
 }
 
-/** 交互记录 → 问答卡结构化载荷（Q + A；outcome 恒 answered——提问无超时路径。正文仍单源 answerNotice） */
-function askPayload(record: DurableInteraction): { questions: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome: 'answered' } {
+/** 作答载荷（cr-1737：作答注入行 / late-reply 事件行 / user 域出站行三处同形。
+ *  export 给宿主 face-shell 落作答用户行复用，防第二份格式逻辑漂移） */
+// type 别名而非 interface：落账面 payload 是 Record<string, unknown>（公共数据面），
+// 对象字面量类型别名带隐式索引签名、可直接赋值
+export type AnswerPayload = {
+  /** 提问 ↔ 作答关联键（前端据此把作答并回原提问卡，就地翻「用户已回答」） */
+  interactionId: string;
+  questions: Array<{ question: string; options?: string[]; multi?: boolean }>;
+  answers?: Array<string | string[] | null>;
+  outcome: 'answered';
+};
+
+/** 交互记录 → 作答结构化载荷（Q + A + 关联键；outcome 恒 answered——提问无超时路径。
+ *  正文仍单源 answerNotice） */
+export function answerPayload(record: DurableInteraction): AnswerPayload {
   const payload = record.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }> } | null;
   const answer = record.answer as { answers?: Array<string | string[] | null> } | null;
   return {
+    interactionId: record.id,
     questions: Array.isArray(payload?.questions) ? payload!.questions! : [],
     ...(Array.isArray(answer?.answers) ? { answers: answer!.answers } : {}),
     outcome: 'answered',
@@ -148,6 +164,10 @@ export function apply(ctx: Context) {
     if (!owner || !convKey) return; // 旧记录缺执行身份——无处回投
     const handle = runAddress(owner, convKey);
     const agentLoop = ctx.get('agentLoop', false) as AgentLoopLike | undefined;
+    // 作答行展示数据面（cr-1737）——steer 与 late-reply 两路同一份：卡片 kind +
+    // 文案 + 结构化载荷。cr-1610 两态分流后 late-reply 曾只带正文 → 前端无数据面，
+    // 把给模型看的全文当机制事件行直出（内部 id / 「请基于以上回答继续」）。
+    const answered = { injectSource: 'durable-interaction', label: '已收到用户回答', payload: answerPayload(record) };
     const steered =
       handle !== undefined &&
       agentLoop !== undefined &&
@@ -157,7 +177,7 @@ export function apply(ctx: Context) {
         { sender: owner, source: 'event' },
         // cr-1251：meta 随队列 item 走——步边界消费点统一落账（账本文件序 =
         // 模型消息序），答案行跨 run 存活
-        { injectSource: 'durable-interaction', label: '已收到用户回答', payload: askPayload(record) },
+        answered,
       );
     if (steered) {
       consume(record.id);
@@ -175,6 +195,7 @@ export function apply(ctx: Context) {
       .deliver(owner, answerNotice(record), {
         origin: 'interaction',
         conversationId: convKey,
+        display: answered,
       })
       .then(() => consume(record.id))
       .catch((err: unknown) => {
@@ -354,7 +375,7 @@ export function apply(ctx: Context) {
             // label = UI 文案（流式事件与刷新历史两路径同源直出——正文整段
             // 对事件分隔行过长）。
             label: '已发起提问，等待用户回答',
-            payload: { questions: qs },
+            payload: { questions: qs, interactionId: record.id },
           });
         } catch (err) {
           ctx.logger.warn(`[ask-questions] context 行落账失败（${record.id}）: ${String(err)}`);

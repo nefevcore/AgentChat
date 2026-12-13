@@ -108,6 +108,16 @@ function openedNoticeText(peer: string, asker: string, record: { id: string; pay
  *     排队到下一轮 / silent 只落账。决策归会话状态机（machine.plan），调用方
  *     不再手工判忙 + agentLoop.steer（B3.1 消解注入件双缓存的前提）。
  */
+/** 事件投递的展示数据面（cr-1737）：事件行落 context 行时随行落盘的卡片 kind
+ *  （injectSource——UI 注入卡注册键，如 ask 作答的 durable-interaction）+ 文案
+ *  （label）+ 结构化载荷（payload）。缺席 = 裸机制行（前端渲染为事件分隔符、
+ *  正文直出）。 */
+export interface EventDisplayMeta {
+  injectSource: string;
+  label?: string;
+  payload?: Record<string, unknown>;
+}
+
 export interface DeliverOptions {
   sender?: string;
   conversationId?: string;
@@ -117,6 +127,9 @@ export interface DeliverOptions {
   notice?: boolean;
   replyConversation?: string;
   meta?: Record<string, unknown>;
+  /** 事件投递的展示数据面（cr-1737——话语投递无位，不读；经信封 payload.display
+   *  透明通道承载，入站 inboundRowOf 读回随行落盘） */
+  display?: EventDisplayMeta;
   /** 投递方式（cr-1542）：缺省 queue（话语进 payload.delivery，事件进本体字段） */
   delivery?: Delivery;
   /** 事件成因（cr-1520 B5）：在场 = **事件投递**——deliver 合成 EventEnvelope（无
@@ -231,6 +244,16 @@ function payloadMetaOf(env: { payload?: unknown }): Record<string, unknown> | un
   const value = (env.payload as { meta?: unknown } | null)?.meta;
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** 事件信封展示数据面读侧（cr-1737）：payload.display 原样透传——非对象 /
+ *  injectSource 非字符串视同缺席（跨壳旧版对端不带该键）。 */
+function eventDisplayOf(env: { payload?: unknown }): EventDisplayMeta | undefined {
+  const value = (env.payload as { display?: unknown } | null)?.display;
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && typeof (value as { injectSource?: unknown }).injectSource === 'string'
+    ? (value as EventDisplayMeta)
     : undefined;
 }
 
@@ -589,12 +612,16 @@ export class ConversationService extends Service {
       // context-injected（injectionId = requestId：事件行 message_id 同键，
       // 刷新投影行与直播行同锚去重——recordContext 同款模式）。delivery 随帧
       // 让前端走注入卡通道（而非分隔行）。
-      if (row.delivery === 'silent') {
-        // label = 首行（直播卡标题；全文由延迟重拉的权威行 contextContent 承载——
-        // 瘦身纪律：正文不随帧广播）
+      // cr-1737：带展示数据面的事件行（ask 作答回投等——injectSource 在场）同此：
+      // 卡 kind / label / payload 随帧，前端直播期即可把作答并回原提问卡（否则
+      // 提问卡在整个唤醒 run 期间停在「等待中」，直到收束重拉才翻）。
+      if (row.delivery === 'silent' || row.injectSource !== undefined) {
+        // label 缺席取首行（直播卡标题；全文由延迟重拉的权威行 contextContent
+        // 承载——瘦身纪律：正文不随帧广播）
         this.ctx.emit('session/context-injected', uuid, this.agentId, {
-          source: 'event', origin: env.origin, delivery: 'silent', injectionId: env.requestId, bytes: text.length,
-          label: (text.split('\n')[0] ?? '').trim(),
+          source: row.injectSource ?? 'event', origin: env.origin, delivery: row.delivery, injectionId: env.requestId, bytes: text.length,
+          label: row.label ?? (text.split('\n')[0] ?? '').trim(),
+          ...(row.payload !== undefined ? { payload: row.payload } : {}),
         });
       }
     }
@@ -922,6 +949,7 @@ export class ConversationService extends Service {
     const handle = uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
     const payload: Record<string, unknown> = {
       ...(options.meta !== undefined ? { meta: options.meta } : {}),
+      ...(options.display !== undefined ? { display: options.display } : {}),
     };
     const env: EventEnvelope = makeEventEnvelope({
       uuid,
@@ -2040,7 +2068,7 @@ export class ConversationService extends Service {
   async recordContext(
     conversationId: string,
     content: string,
-    extra: { source: string; label?: string; injectionId?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' } },
+    extra: { source: string; label?: string; injectionId?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } },
   ): Promise<void> {
     const injectionId = extra.injectionId ?? 'inj-' + crypto.randomUUID();
     const timestamp = Date.now();
@@ -2154,7 +2182,7 @@ export class ConversationService extends Service {
   private inboundRowOf(
     env: AnyEnvelope,
     text: string,
-  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: number } {
+  ): { role: 'agent' | 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; injectSource?: string; label?: string; payload?: Record<string, unknown>; attachments?: LedgerAttachment[]; delivered?: true; timestamp?: number } {
     // 事件信封（cr-1520）：恒机制行——没有说话人，context 行无归属位
     // cr-1278：入站附件旁路（白名单窄化单源）——随行落账，回放还原（cr-1520：
     // context 行同样携带——事件信封的附件经 fold 回放投到 user 位）
@@ -2164,7 +2192,14 @@ export class ConversationService extends Service {
     if (isEventEnvelope(env)) {
       const ts = typeof env.sentAt === 'number' && Number.isFinite(env.sentAt)
         ? env.sentAt : undefined;
-      return { role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, origin: env.origin, delivery: deliveryOf(env), ...(attachments !== undefined ? { attachments } : {}), ...(ts !== undefined ? { timestamp: ts } : {}) };
+      // cr-1737：展示数据面随行落盘（卡片 kind / 文案 / 结构化载荷——发信方经
+      // payload.display 声明；缺席 = 裸机制行）
+      const display = eventDisplayOf(env);
+      return {
+        role: 'context', source: 'event', content: text, agent_id: this.agentId, requestId: env.requestId, uuid: env.uuid, origin: env.origin, delivery: deliveryOf(env),
+        ...(attachments !== undefined ? { attachments } : {}), ...(ts !== undefined ? { timestamp: ts } : {}),
+        ...(display !== undefined ? { injectSource: display.injectSource, ...(display.label !== undefined ? { label: display.label } : {}), ...(display.payload !== undefined ? { payload: display.payload } : {}) } : {}),
+      };
     }
     // cr-1332：notice 转投通知（回执合成文本——非用户消息本体）不打标，
     // 白名单对齐 cr-1331「剔转发副本」语义

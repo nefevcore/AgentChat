@@ -101,6 +101,9 @@ export interface SpeechEvent {
    *  写面缺省不打标。cr-1547 起 IM 视图 = user 域账本直读，本字段不再是 IM
    *  行集判据（前端 'final' 徽标观察面仍在）。 */
   delivered?: boolean | 'final';
+  /** 结构化载荷（cr-1737：发言行公共数据面——ask 作答 user 域出站行携带问答
+   *  Q/A，前端渲染专用气泡；存量行/普通发言缺席） */
+  payload?: Record<string, unknown>;
 }
 
 /** 上下文行（v2 type='context'；v1 role='context' 行——source 词表沿用） */
@@ -291,7 +294,7 @@ function runOf(facts: Map<string, RunFactsV2>, run: string): RunFactsV2 {
 function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | null {
   switch (row.type) {
     case 'message':
-      return { kind: 'speech', role: 'agent', agentId: String(row.agent_id ?? ''), domain: '', content: String(row.content ?? ''), messageId: String(row.message_id ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...attachOf(row.attachments), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.deliveredAt !== undefined ? { deliveredAt: Number(row.deliveredAt) } : {}), ...(typeof row.source === 'string' && row.source.startsWith('run:') ? { sourceRun: row.source.slice(4) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}) };
+      return { kind: 'speech', role: 'agent', agentId: String(row.agent_id ?? ''), domain: '', content: String(row.content ?? ''), messageId: String(row.message_id ?? ''), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...attachOf(row.attachments), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.deliveredAt !== undefined ? { deliveredAt: Number(row.deliveredAt) } : {}), ...(typeof row.source === 'string' && row.source.startsWith('run:') ? { sourceRun: row.source.slice(4) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ...(row.payload !== undefined ? { payload: row.payload as Record<string, unknown> } : {}) };
     case 'context':
       return { kind: 'context', agentId: String(row.agent_id ?? ''), source: String(row.source ?? ''), content: String(row.content ?? ''), ...(row.label !== undefined ? { label: String(row.label) } : {}), ...(row.payload !== undefined ? { payload: row.payload } : {}), ...(row.run !== undefined && row.run !== '' ? { run: String(row.run) } : {}), ...(row.requestId !== undefined ? { requestId: String(row.requestId) } : {}), ...(row.injectSource !== undefined ? { injectSource: String(row.injectSource) } : {}), messageId: String(row.message_id ?? ''), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}), ...(row.deliveredAt !== undefined ? { deliveredAt: Number(row.deliveredAt) } : {}), ...(row.delivered !== undefined ? { delivered: row.delivered as boolean | 'final' } : {}), ...attachOf(row.attachments), ...(typeof row.delivery === 'string' ? { delivery: row.delivery as 'steer' | 'queue' | 'silent' } : {}), ...(typeof row.origin === 'string' ? { origin: row.origin } : {}) };
     case 'step/reasoning':
@@ -395,7 +398,7 @@ export function domainFactsOf(
       continue;
     }
     if (String(r.message_id).startsWith('seg-')) continue; // cr-640 存量文本段行（无 source 标记）——过滤防双计；String 容忍异常缺 id 行（手写夹具/极端存量）
-    out.speech.push({ kind: 'speech', role: 'agent', agentId: r.agent_id, domain, content: r.content, ...attachOf(r.attachments), messageId: r.message_id, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.run !== undefined && r.run !== '' ? { run: r.run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), timestamp: msOf(r.timestamp), ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}), ...(typeof r.source === 'string' && r.source.startsWith('run:') ? { sourceRun: r.source.slice(4) } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}) });
+    out.speech.push({ kind: 'speech', role: 'agent', agentId: r.agent_id, domain, content: r.content, ...attachOf(r.attachments), messageId: r.message_id, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.run !== undefined && r.run !== '' ? { run: r.run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), timestamp: msOf(r.timestamp), ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}), ...(typeof r.source === 'string' && r.source.startsWith('run:') ? { sourceRun: r.source.slice(4) } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}) });
   }
   // v1 journal 行（v2 会话恒空）
   for (const line of journal) {

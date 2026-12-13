@@ -432,6 +432,8 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}),
       // cr-1332:投递标记透传（落盘词——im 档白名单判据）
       ...(r.delivered !== undefined ? { delivered: r.delivered } : {}),
+      // cr-1737：发言行结构化载荷透传（ask 作答用户行——前端 QA 气泡数据面；存量行缺席）
+      ...(r.payload !== undefined ? { payload: r.payload } : {}),
       ...(projected !== null ? { steps: projected.steps, ...(projected.partial ? { partial: true } : {}) } : {}),
     });
   }
@@ -541,12 +543,18 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     if (c.source === 'event' && c.run === undefined) {
       eventRows.push({
         role: 'event', agent_id: c.agentId, content: c.content, message_id: c.messageId,
-        timestamp: c.timestamp, source: 'event', ...(c.requestId !== undefined ? { requestId: c.requestId } : {}),
+        timestamp: c.timestamp, ...(c.requestId !== undefined ? { requestId: c.requestId } : {}),
         ...(c.seq !== undefined ? { seq: c.seq } : {}),
         ...(c.deliveredAt !== undefined ? { deliveredAt: c.deliveredAt } : {}),
         // cr-1565：delivery/origin 透传——前端渲染归位判据（silent 便签成卡）+ 卡语义
         ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
         ...(c.origin !== undefined ? { origin: c.origin } : {}),
+        // cr-1737：带展示数据面的事件行（ask 作答回投）——ViewRow.source = 卡片注册键
+        //（injectSource；缺席 = 'event' 机制词）+ label / payload 随行：前端走注入卡
+        // 通道并按 interactionId 并回原提问卡，不再把给模型看的正文当分隔行直出
+        source: c.injectSource ?? 'event',
+        ...(c.label !== undefined ? { label: c.label } : {}),
+        ...(c.payload !== undefined ? { payload: c.payload } : {}),
       });
     }
   }

@@ -50,7 +50,7 @@ const ASK_ARGS = JSON.stringify({ questions: [{ question: '选哪个？', option
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
 type Delivery = { agentId: string; message: string; options: Record<string, unknown> | undefined };
-type ContextRow = { conversationId: string; agentId: string; content: string; source: string };
+type ContextRow = { conversationId: string; agentId: string; content: string; source: string; payload?: unknown };
 
 /** 行 boot：tools + llm + mock-provider + loop + di(memory) + ask（+ 可选 conversation / session 桩） */
 async function boot(scripts: Script[], extra?: { deliveries?: Delivery[]; contexts?: ContextRow[] }) {
@@ -83,12 +83,12 @@ async function boot(scripts: Script[], extra?: { deliveries?: Delivery[]; contex
         super(c, 'session');
         // cr-1251：消费点桥——steer 注入行经 loop/inject-consumed 落账（模拟 ledger）；
         // 提问行仍走 recordContext（ask 发起体）
-        c.on('loop/inject-consumed', (agent: string, conversationId: string, _runId: string, consumed: Array<{ message: { content?: unknown }; meta: { injectSource: string } }>) => {
-          for (const it of consumed) contexts.push({ conversationId, agentId: agent ?? '', content: String(it.message.content ?? ''), source: it.meta.injectSource });
+        c.on('loop/inject-consumed', (agent: string, conversationId: string, _runId: string, consumed: Array<{ message: { content?: unknown }; meta: { injectSource: string; payload?: unknown } }>) => {
+          for (const it of consumed) contexts.push({ conversationId, agentId: agent ?? '', content: String(it.message.content ?? ''), source: it.meta.injectSource, payload: it.meta.payload });
         });
       }
-      recordContext(conversationId: string, agentId: string, content: string, extra2: { source: string }) {
-        contexts.push({ conversationId, agentId, content, source: extra2.source });
+      recordContext(conversationId: string, agentId: string, content: string, extra2: { source: string; payload?: unknown }) {
+        contexts.push({ conversationId, agentId, content, source: extra2.source, payload: extra2.payload });
         return 'msg-x';
       }
     }
@@ -141,11 +141,21 @@ describe('ask_questions 收束-唤醒全链路', () => {
     expect(deliveries[0]!.options).toMatchObject({ origin: 'interaction', conversationId: 'conv1' });
     expect(deliveries[0]!.message).toContain('已收到用户回答');
     expect(deliveries[0]!.message).toContain('「选哪个？」');
+    // cr-1737：作答行展示数据面随投递（卡片 kind + 文案 + 问答载荷含关联键）——
+    // 此前 late-reply 只带正文 → 前端把模型视角全文当机制事件行直出
+    expect(deliveries[0]!.options).toMatchObject({
+      display: {
+        injectSource: 'durable-interaction', label: '已收到用户回答',
+        payload: { interactionId: open.id, outcome: 'answered', answers: ['A'] },
+      },
+    });
     // 回投成功即消费对账（closed——boot 重放面不再重投）
     expect(ctx.durableInteraction.get(open.id)?.state).toBe('closed');
     // 提问行经 recordContext 落 context；答案行不经本面（由 deliver 入账）
     expect(contexts).toHaveLength(1);
     expect(contexts[0]!.content).toContain('[用户提问]');
+    // 提问行载荷带关联键（与作答行同 interactionId——前端并卡依据）
+    expect(contexts[0]!.payload).toMatchObject({ interactionId: open.id });
   });
 
   it('run 仍在跑时作答 → steer 步边界注入（同 run 续走，无 deliver 回投）', async () => {
@@ -191,6 +201,8 @@ describe('ask_questions 收束-唤醒全链路', () => {
     expect(ctx.durableInteraction.get(open.id)?.state).toBe('closed');
     const answerRow = contexts.find((c) => c.content.includes('已收到用户回答'));
     expect(answerRow).toMatchObject({ conversationId: 'conv-busy', agentId: 'bot', source: 'durable-interaction' });
+    // cr-1737：steer 与 late-reply 两路的作答展示数据面同一份
+    expect(answerRow!.payload).toMatchObject({ interactionId: open.id, outcome: 'answered', answers: ['A'] });
   });
 
   it('收束后无人作答：交互保持 pending，不设期限（payload 无 noReply / noReplyDeadlineMs）', async () => {

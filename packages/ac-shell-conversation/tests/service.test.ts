@@ -3349,6 +3349,42 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
     }
   }, 15_000);
 
+  // cr-1737：事件投递的展示数据面（ask 作答回投）——随行落盘（卡片 kind / 文案 /
+  // 结构化载荷）+ 落账即发 context-injected 直播帧（source = 卡片 kind；前端直播期
+  // 即把作答并回原提问卡，不等收束重拉）。此前作答行 = 裸机制行 → 前端把给模型
+  // 看的全文当事件分隔行直出、原提问卡永远「等待中」。
+  it('deliver 带 display → context 行携 injectSource/label/payload；context-injected 帧同数据面', async () => {
+    seedAgent('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      const frames: Array<Record<string, unknown>> = [];
+      const started: Array<Record<string, unknown> | undefined> = [];
+      ctx.on('session/context-injected', (conversationId: string, agentId: string, meta: Record<string, unknown>) => {
+        frames.push({ conversationId, agentId, ...meta });
+      });
+      ctx.on('loop/run-started', (req: { meta?: Record<string, unknown> }) => { started.push(req.meta); });
+      const display = { injectSource: 'durable-interaction', label: '已收到用户回答', payload: { interactionId: 'dur-x1', outcome: 'answered', answers: ['A'] } };
+      const out = await conv.deliver('alpha', '[系统通知] 已收到用户回答：A', {
+        origin: 'interaction', conversationId: UUID, requestId: 'dj-ask', display,
+      });
+      expect(out.kind).toBe('run');
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      // 落盘行：source 仍是机制词 event（LLM 回放 / 轮边界语义不变），展示数据面在旁键
+      expect(rows.find((r) => r.requestId === 'dj-ask')).toMatchObject({
+        role: 'context', source: 'event', origin: 'interaction', delivery: 'queue',
+        injectSource: 'durable-interaction', label: '已收到用户回答', payload: display.payload,
+      });
+      expect(frames.find((f) => f.injectionId === 'dj-ask')).toMatchObject({
+        conversationId: UUID, agentId: 'alpha',
+        source: 'durable-interaction', origin: 'interaction', delivery: 'queue', label: '已收到用户回答', payload: display.payload,
+      });
+      // run 请求 meta 不混入展示数据面（display 是行的展示键，不走 run meta 透明通道）
+      expect(started.at(-1)).toBeUndefined();
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
   it('跨壳：deliver 传 origin → 邮局外发事件信封（isEventEnvelope、无 sender 键）+ 本域 context 出站行、不起 run', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c1520');

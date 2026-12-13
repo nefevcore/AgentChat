@@ -38,6 +38,16 @@ export interface Turn {
   injects?: InjectCard[];
 }
 
+/** 问答载荷（cr-765 #4 / cr-1737）：提问行 / 作答行 / user 域作答出站行三处同形。
+ *  interactionId = 提问 ↔ 作答关联键——提问与作答跨 run 落账、账本只追加不更新，
+ *  buildTurns 据此把作答并回原提问卡（就地翻「用户已回答」）。 */
+export interface AskPayload {
+  interactionId?: string;
+  questions?: Array<{ question: string; options?: string[]; multi?: boolean }>;
+  answers?: Array<string | string[] | null>;
+  outcome?: 'answered' | 'timeout';
+}
+
 /**
  * 注入卡数据（Turn.injects 携带；独立降级卡 item 同形）：
  * label = 落账行 UI 文案（如「已加载技能 demo」）；content = 注入体原文
@@ -55,7 +65,7 @@ export interface InjectCard {
   agent_id?: string;
   /** 结构化载荷（cr-765 #4：问答卡 Q/A——questions/answers/outcome；
    *  旧行缺席 → UI 回落纯文本） */
-  payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout' };
+  payload?: AskPayload;
   /** 注入体字节数（cr-765 #5：直播行载入态 meta——content 缺席窗口期显示「载入中 · N KB」） */
   bytes?: number;
   /** 注入携带的附件（cr-1581：read_image 图片注入——注入卡直接渲染图片；

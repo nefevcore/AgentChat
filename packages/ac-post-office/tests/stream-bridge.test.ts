@@ -246,6 +246,31 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     }]);
   });
 
+  // cr-1737：meta 是白名单重建——新增字段不进名单即整键剥落。ask 作答帧的 payload
+//（问答 Q/A + interactionId）曾在两跳之间丢失：直播期作答行到前端无数据面 →
+// 落成「等待中 · 0 题」坏卡、提问卡不翻态，须等收束重拉才对。
+  it('上下文注入帧（cr-1737）：payload 过桥——作答帧携问答载荷 + 关联键直达前端', () => {
+    const frames: FrontendFrame[] = [];
+    const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
+    const payload = { interactionId: 'dur-1', outcome: 'answered', answers: ['A'], questions: [{ question: '继续？', options: ['A', 'B'] }] };
+    bridge.ingest({
+      stream: 'sid-1',
+      kind: 'context-injected',
+      source: 'durable-interaction',
+      label: '已收到用户回答',
+      injectionId: 'ctx-1',
+      origin: 'interaction',
+      delivery: 'queue',
+      payload,
+      meta: { agent: 'alpha', conversationId: 'sid-1' },
+    });
+    const ci = frames.filter((f) => f.type === 'session/context-injected');
+    expect(ci).toHaveLength(1);
+    const meta = ci[0]!.data.args[2] as Record<string, unknown>;
+    expect(meta).toMatchObject({ source: 'durable-interaction', label: '已收到用户回答', origin: 'interaction', delivery: 'queue' });
+    expect(meta.payload).toEqual(payload);
+  });
+
   it('思考/工具分片透传（cr-586）：chunk.reasoning / chunk.toolCalls 直达前端消费面', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
