@@ -2716,6 +2716,26 @@
     1610,
     1547
    ]
+  },
+  "1738": {
+   "status": "done",
+   "scopes": [
+    "#browser"
+   ],
+   "refs": [
+    1707
+   ]
+  },
+  "1739": {
+   "status": "done",
+   "scopes": [
+    "#agents",
+    "#webui"
+   ],
+   "refs": [
+    588,
+    880
+   ]
   }
  }
 }

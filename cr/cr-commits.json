@@ -1,6 +1,6 @@
 {
- "scannedHead": "fa50e4c02a8f041d4dbf9c0d885ea2556a568b9d",
- "generatedAt": "2026-12-13T03:35:08.608Z",
+ "scannedHead": "785a91195e525ba7220e6860515dfd8b3fce84a5",
+ "generatedAt": "2026-12-13T04:21:10.799Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3257,6 +3257,11 @@
     "sha": "b8a98ea1d6a32bfbc87cb21f3bfe305d6da3fe95",
     "date": "2026-10-23",
     "subject": "feat(preview): cr-606…611/613 迁移读面批——名册轴排除会话流键域（cr-607）+ singles 导入归属排除 user 端点（cr-608）+ users/user 轴更名 viewer（cr-609）+ 迁移直答 pair viewer 投影补齐与 journal 双端带出（cr-611）+ conv-settings/keys 实验组过滤（cr-613）"
+   },
+   {
+    "sha": "785a91195e525ba7220e6860515dfd8b3fce84a5",
+    "date": "2026-12-13",
+    "subject": "feat(agents): cr-1739 预设 Agent 头像——三预设模板自带头像（标准 / 创造 / ABAP开发模式）+ 读侧回落打通（预设不进名册致头像永不可见）"
    }
   ],
   "608": [
@@ -3897,6 +3902,13 @@
     "sha": "33da15f1aa5e97be7058c809129279d6a8e54043",
     "date": "2026-11-30",
     "subject": "fix(session): cr-1471 error 红条退出 LLM 回放——REPLAY_BUILTIN_NONE 增 error（与 resume 同判据：从未进入过任何 run 消息数组——error 红条是 run 结算侧事实（闸门拒绝/模型调用失败的收束记录，被拒 run 零步、模型从未见过），不是「进入过 run 的消息」，对模型是环境噪声）。机制词封闭集确定性生效，不依赖运行时注册；落盘与 UI 红条（fold view 层 role:error，cr-807）不动——纯读侧分档。修订裁决链：cr-1101 进回放 → cr-1471 退出（对 cr-1101「error 按 user 喂回」的第二次修订，第一次是 cr-1111 resume 归 none）；replay-contract.md 词汇表 error 归 none 档。fold 测试 error 回放断言改为退出断言 + UI 红条投影在场断言"
+   }
+  ],
+  "812": [
+   {
+    "sha": "785a91195e525ba7220e6860515dfd8b3fce84a5",
+    "date": "2026-12-13",
+    "subject": "feat(agents): cr-1739 预设 Agent 头像——三预设模板自带头像（标准 / 创造 / ABAP开发模式）+ 读侧回落打通（预设不进名册致头像永不可见）"
    }
   ],
   "821": [
@@ -8035,6 +8047,11 @@
     "sha": "53e63551649cde73b46077a901ed2a997fbfb4a9",
     "date": "2026-12-07",
     "subject": "refactor(webui): cr-1642 编译通道重划——共享面契约化（client/api 公开面 + 模块表生成化 + 构建对第三方开放）"
+   },
+   {
+    "sha": "785a91195e525ba7220e6860515dfd8b3fce84a5",
+    "date": "2026-12-13",
+    "subject": "feat(agents): cr-1739 预设 Agent 头像——三预设模板自带头像（标准 / 创造 / ABAP开发模式）+ 读侧回落打通（预设不进名册致头像永不可见）"
    }
   ],
   "1489": [
@@ -11245,6 +11262,18 @@
     "sha": "fa50e4c02a8f041d4dbf9c0d885ea2556a568b9d",
     "date": "2026-12-13",
     "subject": "feat(session): cr-1737 ask_questions 作答时间线重整——作答并回原提问卡、作答用户气泡改 QA 两行专用样式"
+   },
+   {
+    "sha": "09ca059e68080b2bc6e71364b874aeb0f9aa0ebc",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1737（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 fa50e4c0 入反向索引）"
+   }
+  ],
+  "1739": [
+   {
+    "sha": "785a91195e525ba7220e6860515dfd8b3fce84a5",
+    "date": "2026-12-13",
+    "subject": "feat(agents): cr-1739 预设 Agent 头像——三预设模板自带头像（标准 / 创造 / ABAP开发模式）+ 读侧回落打通（预设不进名册致头像永不可见）"
    }
   ]
  }
