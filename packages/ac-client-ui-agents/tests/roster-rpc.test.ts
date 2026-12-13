@@ -6,7 +6,7 @@
 // fetchGroups（group 域）：群行（成员流折叠）→ lastActivity。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { fetchAgents } from '../client/index.ts';
+import { fetchAgents, fetchAgentPresets, RosterCore } from '../client/index.ts';
 import { fetchGroups } from 'ac-client-ui-group/client/api';
 
 type Rpc = Parameters<typeof fetchAgents>[0];
@@ -79,5 +79,26 @@ describe('cr-1185 · fetchGroups ← session/roster', () => {
     const { groups: degraded } = await fetchGroups(rpcOf({ 'group/list': routes['group/list'] }, { failRoster: true }) as never);
     expect(degraded).toHaveLength(2);
     expect(degraded[0]!.lastActivity).toBeUndefined();
+  });
+});
+
+describe('cr-1739 · fetchAgentPresets ← agents/presets + getAgentAvatar 预设回落', () => {
+  it('hasAvatar=true → 版本化 URL；false / 旧宿主无字段 → null（不盲打 404）；RosterCore.getAgentAvatar 名册未命中回落预设目录', async () => {
+    const { presets } = await fetchAgentPresets(rpcOf({ 'agents/presets': { presets: [
+      { id: '__standard__', name: '标准模式', label: '标准模式', description: '', default: true, hasAvatar: true, avatarVersion: '12:34' },
+      { id: '__creator__', name: '创造模式', label: '创造模式', description: '', default: false, hasAvatar: false },
+      { id: '__abap_dev__', name: 'ABAP开发模式', label: 'ABAP开发模式', description: '', default: false },
+    ] } }));
+    expect(presets[0]).toMatchObject({ id: '__standard__', avatar: '/api/agents/__standard__/avatar?v=12%3A34' });
+    expect(presets[1]!.avatar).toBeNull();
+    expect(presets[2]!.avatar).toBeNull();
+    // 名册命中优先 → 预设目录回落 → null
+    const core = new RosterCore();
+    core.agents.value = [{ id: 'alpha', name: '甲', description: '', avatar: '/api/agents/alpha/avatar?v=1:2' }];
+    core.presets.value = presets;
+    expect(core.getAgentAvatar('alpha')).toBe('/api/agents/alpha/avatar?v=1:2');
+    expect(core.getAgentAvatar('__standard__')).toBe('/api/agents/__standard__/avatar?v=12%3A34');
+    expect(core.getAgentAvatar('__creator__')).toBeNull();
+    expect(core.getAgentAvatar('nobody')).toBeNull();
   });
 });

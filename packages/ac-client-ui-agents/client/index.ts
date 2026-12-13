@@ -56,6 +56,10 @@ export interface AgentPresetInfo {
   label: string;
   description: string;
   default: boolean;
+  /** 头像（cr-1739：预设头像随模板自带——宿主 agents/presets 注入 hasAvatar/
+   *  avatarVersion，URL 合成与名册同口径；无头像 / 旧宿主无字段 = null） */
+  avatar?: string | null;
+  avatarVersion?: string;
 }
 
 interface PAgentConfig {
@@ -142,11 +146,7 @@ export function toAgentList(
         // → 版本变 → URL 变 → 自动失效重取。旧后端无 avatarVersion：回退
         // 无参 URL（no-cache + ETag 验证），行为同旧版——与 avatarUrl 的
         // 缓存破坏回退（?t=）语义不同，不并源。
-        avatar: c.hasAvatar === false
-          ? null
-          : `/api/agents/${encodeURIComponent(c.id)}/avatar${
-              c.avatarVersion ? `?v=${encodeURIComponent(c.avatarVersion)}` : ''
-            }`,
+        avatar: c.hasAvatar === false ? null : rosterAvatarUrl(c.id, c.avatarVersion),
         virtual: c.virtual,
         hasActiveSession: runningAgents.has(c.id),
         ...(c.model ? { model: c.model, ...(c.provider ? { provider: c.provider } : {}) } : {}),
@@ -216,9 +216,28 @@ export async function fetchAgents(rpc: Pick<RpcClientFace, 'call'>): Promise<{ a
   return toAgentList(agentsR.agents, statsR.running, rosterToTails(rosterR?.rows ?? []));
 }
 
+/** agents/presets wire 条目（宿主 face-ops registerIdentity——头像字段与 agents/list 同口径，cr-1739） */
+interface PAgentPreset extends AgentPresetInfo {
+  hasAvatar?: boolean;
+}
+
 export async function fetchAgentPresets(rpc: Pick<RpcClientFace, 'call'>): Promise<{ presets: AgentPresetInfo[] }> {
-  const r = await rpc.call<{ presets?: AgentPresetInfo[] }>('agents/presets');
-  return { presets: r.presets ?? [] };
+  const r = await rpc.call<{ presets?: PAgentPreset[] }>('agents/presets');
+  return {
+    presets: (r.presets ?? []).map(({ hasAvatar, avatarVersion, ...preset }) => ({
+      ...preset,
+      // 头像严格口径（cr-1739；与名册的乐观回退不同）：hasAvatar=true 才合成——
+      // 预设此前从无头像 URL，旧宿主无字段 = 无头像，不盲打 404
+      avatar: hasAvatar === true ? rosterAvatarUrl(preset.id, avatarVersion) : null,
+      ...(avatarVersion !== undefined ? { avatarVersion } : {}),
+    })),
+  };
+}
+
+/** 名册侧头像 URL（cr-82 版本化 v=——无版本 = 无参 URL；与 avatarUrl 的时间戳
+ *  回退〔?t=〕语义不同，不并源）。名册与预设清单共用（cr-1739） */
+function rosterAvatarUrl(id: string, version?: string): string {
+  return `/api/agents/${encodeURIComponent(id)}/avatar${version ? `?v=${encodeURIComponent(version)}` : ''}`;
 }
 
 // ---- 名册核心 + 服务面 ----
@@ -317,11 +336,14 @@ export class RosterCore {
     return null;
   }
 
-  /** 根据 agent_id 获取头像 URL：名册命中（真有头像或实体 Agent 的常量
-   *  端点引用）才有值；未命中（预设/已删 Agent/user 视角 ID）→ null——
-   *  消费端用 plainFallback 纯 icon 占位，杜绝盲打 404 的头像探测 */
+  /** 根据 agent_id 获取头像 URL：名册 → 预设目录（cr-1739：预设头像随模板
+   *  自带、预设不进名册——预设清单是第二读面）；均未命中（已删 Agent/user
+   *  视角 ID/无头像预设）→ null——消费端用 plainFallback 纯 icon 占位，杜绝
+   *  盲打 404 的头像探测 */
   getAgentAvatar(id: string): string | null {
-    return this.agents.value.find(a => a.id === id)?.avatar ?? null;
+    return this.agents.value.find(a => a.id === id)?.avatar
+      ?? this.presets.value.find(p => p.id === id)?.avatar
+      ?? null;
   }
 
   /** 头像变更（上传/删除成功）后同步名册：上传 → 换版本化 URL（v=size:mtimeMs，

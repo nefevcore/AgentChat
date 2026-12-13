@@ -29,7 +29,8 @@ import { pairKey, takeUnread, clearUnread } from 'ac-core-utils';
 import type { Delivery } from 'ac-envelope-core';
 import { registerOpsFace, activeRunsOf, DEFAULT_CATALOG_FILE, type FaceOpsDeps } from './face-ops.ts';
 import {
-  avatarPathOf,
+  TEMPLATE_DIR,
+  avatarFieldsOf,
   guessContentType,
   listWorkspaces,
   readWorkspaceFile,
@@ -584,17 +585,9 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         // 载荷 = 全量 config 展开（主线 ...a 同形——前端消费 description 回退
         // 显示名 / access·toolMode 徽章（cr-953 结构化）/ provider 警示态）
         // + hasAvatar/avatarVersion
-        //（主线 cr-82：真有头像才置位 + 版本号 size:mtimeMs——版本化 URL）。
-        agents: rosterConfigs(deps.dataRoot).map((c) => {
-            const file = avatarPathOf(deps.dataRoot, c.id);
-            if (file === undefined) return { ...c, hasAvatar: false };
-            try {
-              const st = statSync(file);
-              return { ...c, hasAvatar: true, avatarVersion: `${st.size}:${Math.floor(st.mtimeMs)}` };
-            } catch {
-              return { ...c, hasAvatar: true };
-            }
-          }),
+        //（主线 cr-82：真有头像才置位 + 版本号 size:mtimeMs——版本化 URL；
+        // cr-1739 载荷面并源 avatarFieldsOf——与 agents/presets 预设清单同口径）。
+        agents: rosterConfigs(deps.dataRoot).map((c) => ({ ...c, ...avatarFieldsOf(deps.dataRoot, c.id, TEMPLATE_DIR) })),
       }));
 
       // conversation/stats：前端 chat-core / feed-core 两链消费（cr-598 接真

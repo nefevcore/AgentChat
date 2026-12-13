@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
-import { makeAgentsHostRow, AgentsEditService, TEMPLATE_DIR } from '../src/index.ts';
+import { makeAgentsHostRow, AgentsEditService, TEMPLATE_DIR, avatarFieldsOf, listTemplates } from '../src/index.ts';
 import { settingLayers } from 'ac-agents-core';
 
 const ROOT = path.join('sandbox', 'test-host-agents-' + process.pid);
@@ -139,6 +139,43 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       expect(h.agents.removeAvatar('alpha')).toBe(true);
       expect(h.agents.removeAvatar('alpha')).toBe(false);
       expect(h.agents.avatarPath('alpha')).toBeUndefined();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('cr-1739 生效头像：预设 id 无活体 → 回落模板自带；活体盖过模板；删除只删活体', async () => {
+    const h = await boot();
+    try {
+      const tplAvatar = listTemplates().find((t) => t.id === 'standard')!.avatar!;
+      // 读侧回落不物化：数据根不落任何文件
+      expect(h.agents.avatarPath('__standard__')).toBe(tplAvatar);
+      expect(fs.existsSync(path.join(ROOT, 'agents', '__standard__'))).toBe(false);
+      expect(avatarFieldsOf(ROOT, '__standard__', TEMPLATE_DIR)).toEqual({ hasAvatar: true, avatarVersion: expect.stringMatching(/^\d+:\d+$/) });
+      // 普通身份不回落（非预设词形）；退役预设（模板缺席）亦无
+      h.agents.saveAgent({ id: 'alpha', model: 'mock' });
+      expect(h.agents.avatarPath('alpha')).toBeUndefined();
+      expect(h.agents.avatarPath('__retired__')).toBeUndefined();
+      // 用户自传活体盖过模板
+      const live = path.resolve(ROOT, 'agents', '__standard__', 'avatar.png');
+      h.agents.saveAvatar('__standard__', Buffer.from('mine'), '.png');
+      expect(h.agents.avatarPath('__standard__')).toBe(live);
+      // 删除只删活体——模板文件（出厂默认）不被触碰，读侧回落模板；再删 = 无可删
+      expect(h.agents.removeAvatar('__standard__')).toBe(true);
+      expect(fs.existsSync(live)).toBe(false);
+      expect(h.agents.avatarPath('__standard__')).toBe(tplAvatar);
+      expect(h.agents.removeAvatar('__standard__')).toBe(false);
+      expect(fs.existsSync(tplAvatar)).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('cr-1739 模板面不可用（行缺席形态）：预设头像不回落', async () => {
+    const h = await boot(null);
+    try {
+      expect(h.agents.avatarPath('__standard__')).toBeUndefined();
+      expect(avatarFieldsOf(ROOT, '__creator__', undefined)).toEqual({ hasAvatar: false });
     } finally {
       await h.dispose();
     }

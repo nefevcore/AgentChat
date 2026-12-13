@@ -1,0 +1,10 @@
+<!-- ABAP开发模式：SAP 蓝圆盘 + 奶油白尖括号（代码）+ 金色四角星——预设头像，随模板分发（cr-1739） -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>ABAP开发模式</title>
+  <circle cx="128" cy="128" r="128" fill="#0A6ED1"/>
+  <g fill="none" stroke="#FBF3E6" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M106 76L56 128L106 180"/>
+    <path d="M150 76L200 128L150 180"/>
+  </g>
+  <path fill="#FBBF24" d="M128 102Q133 123 154 128Q133 133 128 154Q123 133 102 128Q123 123 128 102Z"/>
+</svg>

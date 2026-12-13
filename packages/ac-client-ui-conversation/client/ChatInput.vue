@@ -814,6 +814,8 @@ const agentToolModeLabel = computed(() => AGENT_TOOL_MODE_LABEL[agentToolMode.va
 /** 未选 Agent = 默认预设（后端路由目标）；其余预设可选（agentId = 预设 id） */
 const otherPresets = computed(() =>
   roster.presets.value.filter(p => p.id !== roster.defaultPreset.value?.id));
+/** 默认预设头像（cr-1739：预设头像随模板自带——开场身份钮未选 Agent 时显示默认预设头像；无头像 = null → sparkles 图标） */
+const defaultPresetAvatar = computed(() => roster.getAgentAvatar(roster.defaultPresetId.value));
 
 const agentName = computed(() =>
   selAgent.value ? roster.getAgentName(selAgent.value) || selAgent.value
@@ -1610,6 +1612,7 @@ function onThumbError(i: number) {
           :title="selAgent ? '预设/Agent：' + agentName : (roster.defaultPreset.value?.description || '默认预设（无人物设定，仅基础工具）')"
         >
           <Avatar v-if="selAgent" :src="roster.getAgentAvatar(selAgent)" :name="agentName" :size="18" fallback-icon="bot" plain-fallback />
+          <Avatar v-else-if="defaultPresetAvatar" :src="defaultPresetAvatar" :name="agentName" :size="18" />
           <Icon v-else name="sparkles" :size="15" />
           <span class="select-text">{{ agentName }}</span>
           <Icon name="chevron-down" :size="14" class="chevron" :class="{ open: agentMenuOpen && agentPanel === 'agent' }" />
@@ -1624,7 +1627,7 @@ function onThumbError(i: number) {
               @click="selectAgent('')"
               :title="roster.defaultPreset.value?.description || '无人物设定，仅基础工具预设'"
             >
-              <span class="ui-dd-opt-icon"><Icon name="sparkles" :size="16" /></span>
+              <span class="ui-dd-opt-icon"><Avatar v-if="defaultPresetAvatar" :src="defaultPresetAvatar" :name="agentName" :size="18" /><Icon v-else name="sparkles" :size="16" /></span>
               <span class="ui-dd-opt-body">
                 <span class="ui-dd-opt-name">{{ roster.defaultPreset.value?.label || '标准' }}（预设）</span>
                 <span class="ui-dd-opt-desc">{{ roster.defaultPreset.value?.description || '无人物设定，仅基础工具' }}</span>
@@ -1637,7 +1640,7 @@ function onThumbError(i: number) {
               :disabled="sessionLocked"
               :title="p.description" @click="selectAgent(p.id)"
             >
-              <span class="ui-dd-opt-icon"><Icon name="sparkles" :size="16" /></span>
+              <span class="ui-dd-opt-icon"><Avatar v-if="roster.getAgentAvatar(p.id)" :src="roster.getAgentAvatar(p.id)" :name="p.label || p.name" :size="18" /><Icon v-else name="sparkles" :size="16" /></span>
               <span class="ui-dd-opt-body">
                 <span class="ui-dd-opt-name">{{ p.label || p.name }}（预设）</span>
                 <span class="ui-dd-opt-desc">{{ p.description }}</span>

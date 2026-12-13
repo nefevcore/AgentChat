@@ -28,12 +28,13 @@ import {
   assertAgentId,
   isReservedEndpointId,
   listAgentIds,
+  presetTemplateKeyOf,
   readAgentConfig,
   removePluginConfig,
   writeAgentConfig,
   type AgentConfig,
 } from 'ac-agents-core';
-import { DOC_NAME, listTemplates, materializeConfigOf, materializeTemplateSkills, readTemplate, type AgentTemplate } from './preset-builtin.ts';
+import { DOC_NAME, avatarFileIn, listTemplates, materializeConfigOf, materializeTemplateSkills, readTemplate, templateAvatarPath, type AgentTemplate } from './preset-builtin.ts';
 
 /** 行配置 */
 export interface AgentsHostRowOptions {
@@ -44,10 +45,8 @@ export interface AgentsHostRowOptions {
 
 /** entries 键词法（机制数据 param-case——禁路径分隔/遍历） */
 const ENTRY_KEY = /^[a-z][a-z0-9-]*$/;
-/** 头像扩展名（写入口径与探测口径同源） */
-const AVATAR_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] as const;
 
-/** 头像内容类型（扩展名闭集——saveAvatar 归一后只有这五种） */
+/** 头像内容类型（扩展名闭集——saveAvatar 归一后只有这五种；探测序单源 = preset-builtin AVATAR_EXTS） */
 const AVATAR_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -57,14 +56,41 @@ const AVATAR_MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-/** 头像路径（纯函数——web 名册 hasAvatar/avatarVersion 与 avatar HTTP 静态面共用） */
+/** 头像路径（纯函数——数据根活体口径；写删侧与读侧回落链的起点） */
 export function avatarPathOf(dataRoot: string, id: string): string | undefined {
-  const dir = agentDir(dataRoot, id);
-  for (const ext of AVATAR_EXTS) {
-    const file = path.join(dir, `avatar${ext}`);
-    if (fs.existsSync(file)) return file;
+  return avatarFileIn(agentDir(dataRoot, id));
+}
+
+/**
+ * 生效头像路径（cr-1739）：数据根活体优先；预设 id（__<key>__ 词形）无活体 →
+ * 回落模板自带头像（templatesDir 缺席 = 模板面不可用，不回落）。读侧单源
+ *（预设清单 / 头像静态路由）；写删侧走 avatarPathOf 活体口径——删的是用户
+ * 自传那份，模板文件（出厂默认）永不被删。
+ */
+export function effectiveAvatarPathOf(dataRoot: string, id: string, templatesDir: string | undefined): string | undefined {
+  return avatarPathOf(dataRoot, id)
+    ?? (templatesDir === undefined ? undefined : templateAvatarPath(templatesDir, presetTemplateKeyOf(id) ?? ''));
+}
+
+/** 头像读侧载荷形状（hasAvatar + 版本化 URL 所需 avatarVersion——size:mtimeMs） */
+export interface AvatarFields {
+  hasAvatar: boolean;
+  avatarVersion?: string;
+}
+
+/**
+ * 头像读侧载荷（cr-1739：agents/list 名册与 agents/presets 预设清单同口径单源；
+ * 主线 cr-82/cr-588 版本化 URL 面）。stat 失败 = 有头像无版本（前端回退无参 URL）。
+ */
+export function avatarFieldsOf(dataRoot: string, id: string, templatesDir: string | undefined): AvatarFields {
+  const file = effectiveAvatarPathOf(dataRoot, id, templatesDir);
+  if (file === undefined) return { hasAvatar: false };
+  try {
+    const st = fs.statSync(file);
+    return { hasAvatar: true, avatarVersion: `${st.size}:${Math.floor(st.mtimeMs)}` };
+  } catch {
+    return { hasAvatar: true };
   }
-  return undefined;
 }
 
 /** 头像内容类型猜测（扩展名闭集专用——ac-workspace guessContentType 的头像子集） */
@@ -213,14 +239,17 @@ export class AgentsEditService extends Service {
     return file;
   }
 
-  /** 头像路径（不存在 = undefined） */
+  /**
+   * 生效头像路径（读侧：头像静态路由消费——cr-1739 数据根活体优先、预设 id
+   * 回落模板自带；不存在 = undefined）。删除走 avatarPathOf 活体口径（见 removeAvatar）。
+   */
   avatarPath(id: string): string | undefined {
-    return avatarPathOf(this.dataRoot, id);
+    return effectiveAvatarPathOf(this.dataRoot, id, this.templatesDir);
   }
 
-  /** 删头像；false = 无头像 */
+  /** 删头像（数据根活体那份——模板自带的出厂默认不受影响）；false = 无活体头像 */
   removeAvatar(id: string): boolean {
-    const file = this.avatarPath(id);
+    const file = avatarPathOf(this.dataRoot, id);
     if (file === undefined) return false;
     fs.rmSync(file);
     return true;

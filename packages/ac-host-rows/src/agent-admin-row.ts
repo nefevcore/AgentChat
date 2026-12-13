@@ -56,7 +56,9 @@ export interface AgentsEditFace {
   readDoc(id: string, name: string): string | undefined;
   /** 头像三面（Agent 剩余工作面 cr-588：上传/删除/静态读——存 agents 编辑面目录） */
   saveAvatar(id: string, data: Buffer, ext: string): string;
+  /** 生效头像路径（读侧——cr-1739：数据根活体优先、预设 id 回落模板自带；不存在 = undefined） */
   avatarPath(id: string): string | undefined;
+  /** 删数据根活体头像（模板自带的出厂默认不受影响）；false = 无活体头像 */
   removeAvatar(id: string): boolean;
 }
 

@@ -10,6 +10,7 @@ import { Context, FiberStates, Service, type Fiber } from '@agentchat/cordis';
 import { readAgentConfig, writeAgentConfig } from 'ac-agents-core';
 import { makeAgentAdminRow } from '../src/agent-admin-row.ts';
 import { makeAgentsHostRow } from '../src/agents-row.ts';
+import { TEMPLATE_DIR } from '../src/preset-builtin.ts';
 
 const ROOT = path.resolve(__dirname, '../../../sandbox/agent-admin-row-test');
 
@@ -128,7 +129,7 @@ function stubPreview(systemPrompt = '预览结果') {
   };
 }
 
-async function boot(options?: { adminPreview?: boolean; cascade?: boolean }): Promise<{ web: StubWebServer; ctx: Context }> {
+async function boot(options?: { adminPreview?: boolean; cascade?: boolean; templates?: boolean }): Promise<{ web: StubWebServer; ctx: Context }> {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(ROOT, { recursive: true });
   // 目录 fixture（cr-1022 批2：写面 v3——定义拷贝需 shell 能力目录）
@@ -144,7 +145,8 @@ async function boot(options?: { adminPreview?: boolean; cascade?: boolean }): Pr
   const webFiber = ctx.plugin(class extends StubWebServer { constructor(c: Context) { super(c); } });
   await webFiber;
   fibers.push(webFiber);
-  const agentsFiber = ctx.plugin(makeAgentsHostRow({ dataRoot: ROOT }));
+  // 模板面缺省不注入（行缺席形态）；templates = true 才带模板目录（cr-1739 预设头像回落用例）
+  const agentsFiber = ctx.plugin(makeAgentsHostRow({ dataRoot: ROOT, ...(options?.templates === true ? { templatesDir: TEMPLATE_DIR } : {}) }));
   await agentsFiber;
   fibers.push(agentsFiber);
   const adminFiber = ctx.plugin(makeAgentAdminRow({
@@ -408,5 +410,28 @@ describe('Agent 头像 HTTP 面（cr-588：上传/删除/静态读——主线�
     // DELETE → deleted；再 GET → 404
     expect((web.callRoute('DELETE', '/api/agents/:agentId/avatar', { params: { agentId: 'face' } }).json() as { deleted: boolean }).deleted).toBe(true);
     expect(web.callRoute('GET', '/api/agents/:agentId/avatar', { params: { agentId: 'face' } }).res.statusCode).toBe(404);
+  });
+
+  it('cr-1739 预设头像静态读：模板面在集 → 预设 id 回落模板自带（image/svg+xml）；活体盖过模板 + DELETE 只删活体', async () => {
+    // 模板面缺席（行不在集形态）：预设 id 无活体 → 404
+    const off = await boot();
+    expect(off.web.callRoute('GET', '/api/agents/:agentId/avatar', { params: { agentId: '__standard__' } }).res.statusCode).toBe(404);
+    const on = await boot({ templates: true });
+    const get = (agentId: string) => on.web.callRoute('GET', '/api/agents/:agentId/avatar', { params: { agentId } });
+    expect(get('__standard__').res.statusCode).toBe(200);
+    expect(get('__standard__').res.headers['content-type']).toBe('image/svg+xml');
+    expect(get('__standard__').body().toString('utf-8')).toContain('<svg');
+    // 活体盖过模板（上传落数据根）→ DELETE 只删活体 → 读侧回落模板；模板文件不被删
+    const up = on.web.callRoute('POST', '/api/agents/:agentId/avatar', {
+      params: { agentId: '__standard__' },
+      body: { files: { file: { filename: '头像.PNG', contentType: 'image/png', data: Buffer.from('<png-bytes>') } } },
+    });
+    expect(up.res.statusCode).toBe(200);
+    expect(get('__standard__').res.headers['content-type']).toBe('image/png');
+    expect((on.web.callRoute('DELETE', '/api/agents/:agentId/avatar', { params: { agentId: '__standard__' } }).json() as { deleted: boolean }).deleted).toBe(true);
+    expect(get('__standard__').res.headers['content-type']).toBe('image/svg+xml');
+    expect(fs.existsSync(path.join(TEMPLATE_DIR, 'standard', 'avatar.svg'))).toBe(true);
+    // 退役预设（模板缺席）= 404
+    expect(get('__dsh_minimal__').res.statusCode).toBe(404);
   });
 });

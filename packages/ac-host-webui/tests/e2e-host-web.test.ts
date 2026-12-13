@@ -90,6 +90,15 @@ describe('8.5a 宿主 web 面接线', () => {
     expect(list.agents[0]).toMatchObject({ description: '阿尔法', hasAvatar: true }); // cr-1082：access 随轴退役——agents/list 不再投影档位
     expect(list.agents[0]!.avatarVersion).toMatch(/^\d+:\d+$/);
 
+    // ①a 预设清单头像（cr-1739）：预设不进名册〔见上四道闸〕，头像经 agents/presets
+    // 下发——三预设恒有（模板自带）+ 版本化 URL 所需 avatarVersion
+    const catalog = await rpc<{ presets: Array<{ id: string; hasAvatar?: boolean; avatarVersion?: string }> }>(ws, 'agents/presets', {});
+    expect(catalog.presets.map((p) => p.id)).toEqual(['__standard__', '__creator__', '__abap_dev__']);
+    for (const preset of catalog.presets) {
+      expect(preset.hasAvatar).toBe(true);
+      expect(preset.avatarVersion).toMatch(/^\d+:\d+$/);
+    }
+
     // ①b healthz agents 计数与名册同轴（cr-607——裸目录计数会把 pair/子域误算）
     const hz = await fetch('http://127.0.0.1:' + host.port + '/api/healthz');
     expect(hz.status).toBe(200);

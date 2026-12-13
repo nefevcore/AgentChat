@@ -6,6 +6,11 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Added（预设 Agent 头像：三预设模板自带头像 + 读侧回落，cr-1739）
+- 现场：三个内置预设（标准模式 / 创造模式 / ABAP开发模式）在会话列表、会话头、消息轮一律是中性 bot 占位，开场身份下拉是固定的 sparkles 图标——预设不进名册（cr-607），前端 `getAgentAvatar` 只查名册，`agents/<预设 id>/` 下即便放了 `avatar.*` 也永不可见；预设又无设置入口，头像没有任何落地通路。
+- 头像：三枚 SVG 徽记随模板分发（`ac-host-rows/templates/<键>/avatar.svg`），贴 WebUI「扁平 × 中性底 × 语义色」语言——纯色圆盘 + 奶油白图形 + 一枚四角星签名，按 15~40px 圆形裁切实际渲染尺寸设计：标准模式 = 主色靛蓝 + 对话气泡（星形镂空）；创造模式 = 暖橙 + 拼图块（插件）+ 金色星；ABAP开发模式 = SAP 蓝 + 尖括号（代码）+ 金色星。
+- 读侧：生效头像路径单源 `effectiveAvatarPathOf`——数据根活体优先，预设 id（`__<key>__`）无活体回落模板自带；`agents/presets` 注入 `hasAvatar`/`avatarVersion`（与 `agents/list` 并源 `avatarFieldsOf`），头像静态路由同口径；前端名册 `getAgentAvatar` 名册未命中回落预设目录，输入区开场身份下拉的预设行与触发钮改显预设头像（无头像回退 sparkles 图标，旧观感不变）。不物化进数据根：出厂默认恒跟模板走，用户自传/手放的数据根头像盖过它，删除只删活体。
+
 ### Fixed（browser profile 全平台共享 ⟹ 并发 EPERM 与互杀：ISSUE-47 根修，cr-1707）
 - 现场：`browser` 工具的 Chrome profile 目录恒为 `browser-profile/`（全平台唯一），而每个 Agent 各有一个壳进程——别的壳持有浏览器期间（含最后一次调用后的 5 分钟空闲回收窗），本方启动开路的「清空 profile」即 `EPERM`；报错没有出口，模型转而按 `browser-profile` 匹配去「清理遗留 Edge」，共享路径下别人的活会话与自己的残留无法区分，于是互杀。台账重建：12-04 两个 run 互杀 80 例 / 40.7 分钟，12-07、12-08、12-09 复发（含硬退壳留下的孤儿浏览器持有目录的形态）。
 - 根因：目录按平台命名，生命周期却归单个服务实例所有——cr-1250 只断了进程内两代竞态，跨进程这一面从未覆盖。

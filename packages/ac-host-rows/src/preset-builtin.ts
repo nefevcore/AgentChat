@@ -9,6 +9,7 @@
 //   meta.json     模板元数据（label/description/order/default——产品面）
 //   <NAME>.md     模板自带文档（cr-810 人设载体：settings.persona.file 指
 //                 向裸文档名，物化时随 config 落地 agents/<id>/）
+//   avatar.<ext>  模板自带头像（cr-1739：预设头像随模板分发——读侧直读不物化）
 //
 // 行缺席（行集无 preset-builtin）= 模板面不可用：agents 编辑面按良定义
 // 降级（身份 CRUD 照常，create-from-template / transient 合成报不可用）。
@@ -23,6 +24,18 @@ export const TEMPLATE_DIR = fileURLToPath(new URL('../templates', import.meta.ur
 
 /** 文档名词法（单词 .md 文件名——禁路径分隔/遍历；agents-row 文档写口同源单源） */
 export const DOC_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/i;
+
+/** 头像文件扩展名闭集（探测序——数据根活体 agents/<id>/ 与模板目录同一单源；包内消费） */
+const AVATAR_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] as const;
+
+/** 目录内头像文件探测（avatar.<ext> 按闭集序；缺席 = undefined） */
+export function avatarFileIn(dir: string): string | undefined {
+  for (const ext of AVATAR_EXTS) {
+    const file = path.join(dir, `avatar${ext}`);
+    if (fs.existsSync(file)) return file;
+  }
+  return undefined;
+}
 
 /** 模板自带文档（cr-810：人设等 .md 实体随物化落地 agents/<id>/） */
 export interface TemplateDoc {
@@ -52,9 +65,11 @@ export interface AgentTemplate {
   docs?: TemplateDoc[];
   /** 模板目录自带技能（skills/<dirName>/SKILL.md；空 = 无技能模板） */
   skills?: TemplateSkill[];
+  /** 模板自带头像文件（avatar.<ext>；cr-1739：预设头像随模板分发——读侧回落源，不物化） */
+  avatar?: string;
 }
 
-/** 模板清单（缺省目录按 order 再按 id 排序；目录缺席 = 空表） */
+/** 模板清单（缺省目录按 order 再按 id 排序；目录缺席 = 空表；自带头像随 avatar 字段带出） */
 export function listTemplates(dir: string = TEMPLATE_DIR): AgentTemplate[] {
   let entries: fs.Dirent[];
   try {
@@ -74,8 +89,21 @@ export function listTemplates(dir: string = TEMPLATE_DIR): AgentTemplate[] {
 
 /** 单模板读取（未知/词法非法模板键 = undefined——调用方按「模板不存在」处理） */
 export function readTemplate(id: string, dir: string = TEMPLATE_DIR): AgentTemplate | undefined {
-  if (id.length === 0 || /[/\\]/.test(id) || id === '.' || id === '..') return undefined;
-  return readTemplateAt(dir, id);
+  return isTemplateKey(id) ? readTemplateAt(dir, id) : undefined;
+}
+
+/** 模板键词法闸（非空、无路径分隔、非相对段——readTemplate 与 templateAvatarPath 共用） */
+function isTemplateKey(key: string): boolean {
+  return key.length > 0 && !/[/\\]/.test(key) && key !== '.' && key !== '..';
+}
+
+/**
+ * 模板自带头像文件（templates/<key>/avatar.<ext>；词法非法键 / 缺席 = undefined）。
+ * cr-1739：预设头像随模板分发——宿主读侧对预设 id 回落到此（数据根活体优先），
+ * 不物化进数据根：出厂默认恒跟模板走，用户自传/手放的数据根头像盖过它。
+ */
+export function templateAvatarPath(dir: string, key: string): string | undefined {
+  return isTemplateKey(key) ? avatarFileIn(path.join(dir, key)) : undefined;
 }
 
 /**
@@ -103,6 +131,8 @@ function readTemplateAt(dir: string, key: string): AgentTemplate | undefined {
   if (docs.length > 0) out.docs = docs;
   const skills = readTemplateSkills(path.join(dir, key, 'skills'));
   if (skills.length > 0) out.skills = skills;
+  const avatar = templateAvatarPath(dir, key);
+  if (avatar !== undefined) out.avatar = avatar;
   return out;
 }
 

@@ -97,7 +97,8 @@ export type { FsSourceRowOptions };
 // —— 身份编辑面（cr-540）：agents 编辑面行（写口）+ preset-builtin 模板读面 ——
 import { makeAgentsHostRow, AgentsEditService } from './agents-row.ts';
 export { makeAgentsHostRow, AgentsEditService };
-export { avatarPathOf, avatarContentType } from './agents-row.ts';
+export { avatarPathOf, effectiveAvatarPathOf, avatarFieldsOf, avatarContentType } from './agents-row.ts';
+export type { AvatarFields } from './agents-row.ts';
 export type { AgentsHostRowOptions } from './agents-row.ts';
 export { TEMPLATE_DIR, DOC_NAME, listTemplates, readTemplate, materializeConfigOf, agentSkillsRoot, materializeTemplateSkills, readAgentSkills } from './preset-builtin.ts';
 export type { AgentTemplate, TemplateDoc, TemplateSkill } from './preset-builtin.ts';

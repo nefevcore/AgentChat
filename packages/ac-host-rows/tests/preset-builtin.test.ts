@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { listTemplates, readTemplate, TEMPLATE_DIR, materializeTemplateSkills, readAgentSkills, materializeConfigOf } from '../src/preset-builtin.ts';
+import { avatarFileIn, listTemplates, materializeConfigOf, materializeTemplateSkills, readAgentSkills, readTemplate, templateAvatarPath, TEMPLATE_DIR } from '../src/preset-builtin.ts';
 import { isPresetId, rowsToMenuDefs, writeAgentConfig, readAgentConfig } from 'ac-agents-core';
 import { readCatalog } from 'ac-rowset-core';
 
@@ -83,6 +83,27 @@ describe('内置模板静态配置集（preset-builtin 行数据面）', () => {
   it('模板目录实盘存在（行缺席/目录漂移 fail-loud）', () => {
     expect(fs.existsSync(path.join(TEMPLATE_DIR, 'standard', 'config.json'))).toBe(true);
     expect(fs.existsSync(path.join(TEMPLATE_DIR, 'creator', 'meta.json'))).toBe(true);
+  });
+
+  it('cr-1739 模板自带头像：三模板在场（avatar 字段带出）+ 目录探测闭集序 + 词法非法键 = undefined', () => {
+    for (const template of listTemplates()) {
+      expect(template.avatar, `模板 ${template.id} 自带头像`).toMatch(/[\\/]avatar\.svg$/);
+      expect(fs.readFileSync(template.avatar!, 'utf-8')).toContain('<svg');
+      expect(templateAvatarPath(TEMPLATE_DIR, template.id)).toBe(template.avatar);
+    }
+    // 目录探测：数据根活体与模板目录共用同一闭集序（png 先于 svg）
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-tpl-avatar-'));
+    try {
+      expect(avatarFileIn(root)).toBeUndefined();
+      fs.writeFileSync(path.join(root, 'avatar.svg'), '<svg/>');
+      expect(avatarFileIn(root)).toBe(path.join(root, 'avatar.svg'));
+      fs.writeFileSync(path.join(root, 'avatar.png'), 'png');
+      expect(avatarFileIn(root)).toBe(path.join(root, 'avatar.png'));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+    expect(templateAvatarPath(TEMPLATE_DIR, '../standard')).toBeUndefined();
+    expect(templateAvatarPath(TEMPLATE_DIR, 'nope')).toBeUndefined();
   });
 
   it('未知/词法非法模板键 = undefined（不抛错、不越目录）', () => {

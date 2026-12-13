@@ -19,6 +19,8 @@ import type { Context } from '@agentchat/cordis';
 import type { TimerEntry } from 'ac-timer-core';
 import {
   GLOBAL_TIMER_OWNER,
+  TEMPLATE_DIR,
+  avatarFieldsOf,
   conversationWorkspaceRoot,
   listGroupConfigs,
   listTemplates,
@@ -236,8 +238,10 @@ function registerTimers(web: WebFace, ctx: Context): void {
   });
 }
 
-/** 身份目录面：预设清单（标签轴 cr-484 已退役、tags 目录随 cr-953 退役） */
-function registerIdentity(web: WebFace): void {
+/** 身份目录面：预设清单（标签轴 cr-484 已退役、tags 目录随 cr-953 退役）。头像
+ *  字段与 agents/list 名册同口径（cr-1739：预设不进名册〔cr-607〕，头像经本面
+ *  下发——模板自带 / 数据根活体，avatarFieldsOf 单源） */
+function registerIdentity(web: WebFace, deps: Pick<FaceOpsDeps, 'dataRoot'>): void {
   web.registerRpc('agents/presets', () => ({
     presets: listTemplates().map((t) => ({
       id: t.config.id,
@@ -245,6 +249,7 @@ function registerIdentity(web: WebFace): void {
       label: t.label,
       description: t.description ?? '',
       default: t.default === true,
+      ...avatarFieldsOf(deps.dataRoot, t.config.id, TEMPLATE_DIR),
     })),
   }));
 }
@@ -1394,7 +1399,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 /** 一批注册（web-api 行装配时调用） */
 export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   registerTimers(web, ctx);
-  registerIdentity(web);
+  registerIdentity(web, deps);
   registerSkills(web, deps);
   registerSnapshots(web, ctx, deps);
   registerFileVersions(web, deps);
