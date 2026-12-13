@@ -2,6 +2,8 @@
   webui-kit/src/base/IconAction.vue —— 小图标动作钮（cr-157）
   归一：9 处自建关闭钮（fpp-tab-close / wsp-tab-close / chip-x / drawer-close-btn /
   modal 内嵌 x 等）与 Tab 尾随 chevron 触发。视觉 16px、透明覆盖层撑命中区到 --hit-min。
+  cr-1735：disabled 成正式 prop——此前消费方（版本步进 / 刷新 / 删除所选）靠
+  属性透传到原生 button，点击已拦但没有禁用视觉（读作可点却无响应）。
 -->
 <script setup lang="ts">
 import Icon from './Icon.vue';
@@ -11,7 +13,8 @@ withDefaults(defineProps<{
   label: string; // 无文本钮必须有 aria-label（title 见 suppressTitle）
   size?: number;
   suppressTitle?: boolean; // 外层 kit Tooltip 已供视觉提示时置 true——去掉原生 title 防双显；aria-label 恒保留
-}>(), { icon: 'x', size: 14, suppressTitle: false });
+  disabled?: boolean;
+}>(), { icon: 'x', size: 14, suppressTitle: false, disabled: false });
 
 const emit = defineEmits<{ click: [] }>();
 </script>
@@ -19,7 +22,7 @@ const emit = defineEmits<{ click: [] }>();
 <template>
   <button
     type="button" class="ui-icon-action"
-    :aria-label="label" :title="suppressTitle ? undefined : label"
+    :aria-label="label" :title="suppressTitle ? undefined : label" :disabled="disabled"
     @click.stop="emit('click')"
   >
     <!-- #icon 插槽（cr-830）：自定义图标内容（如真实应用位图）顶替 lucide；
@@ -37,6 +40,8 @@ const emit = defineEmits<{ click: [] }>();
   border-radius: var(--r-sm); color: var(--text-3); cursor: pointer; flex-shrink: 0;
 }
 .ui-icon-action::after { content: ''; position: absolute; inset: -1px; border-radius: var(--r-sm); }
-.ui-icon-action:hover { background: var(--bg-hover); color: var(--text-1); }
+.ui-icon-action:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+/* 禁用（cr-1735）：弱化 + 禁用手势，悬停不亮底（与 kit Button 的禁用档一致） */
+.ui-icon-action:disabled { opacity: 0.5; cursor: not-allowed; }
 .ui-icon-action:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 </style>
