@@ -1,6 +1,6 @@
 {
- "scannedHead": "5e5186f11e38886702d82c64f7bf8b114208d03d",
- "generatedAt": "2026-12-13T04:47:18.630Z",
+ "scannedHead": "ec80cd344e01964e5078596ea78457e62e138bb2",
+ "generatedAt": "2026-12-14T00:58:15.546Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4525,6 +4525,11 @@
     "sha": "72937e2c8f91b9c0c483dae3ea53ada68d20e091",
     "date": "2026-11-10",
     "subject": "chore(eol): cr-1000 行尾统一 LF 单一真相——工具集读写面全归一（read 显示层剥 \\\\r / write·edit 写回恒 LF 收敛器 / str_replace_editor 匹配与写入同 LF 空间 / grep preview 剥 \\\\r，bat/cmd 例外保持 CRLF）+ cr-log 约定迁 LF（normalizeEol 修形翻转，cr-981 两事实源顶牛消解）+ 存量 19 化石 byte 级归一（17 包源码/fold-out/mixed 测试文件）+ line-ending 死码清理（restoreLineEndingsPreserving/parseRawLines 不可达删除）"
+   },
+   {
+    "sha": "e9722c1967630304ad14d5cda6e78860c5b11292",
+    "date": "2026-12-14",
+    "subject": "fix(fs-search): cr-1740 grep 截断预览钉住父串致壳 OOM——rg 路径预览独立成串（两路单源）+ 输出流字节预算 + 字节层分行"
    }
   ],
   "1002": [
@@ -11279,6 +11284,11 @@
     "sha": "cc449d873b05e0f94a1f10fd78eac53a72d0d2c8",
     "date": "2026-12-13",
     "subject": "chore(cr): 台账同步 cr-1739（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 785a9119 入反向索引；同批带上 cr-1738 索引行）"
+   },
+   {
+    "sha": "9be4abe8829d6a9d4bcc23854a6c0021842f1178",
+    "date": "2026-12-13",
+    "subject": "chore(cr): 台账同步 cr-1738（cr-commits 投影——随功能提交 5e5186f1 入反向索引）"
    }
   ],
   "1739": [
@@ -11291,6 +11301,18 @@
     "sha": "cc449d873b05e0f94a1f10fd78eac53a72d0d2c8",
     "date": "2026-12-13",
     "subject": "chore(cr): 台账同步 cr-1739（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 785a9119 入反向索引；同批带上 cr-1738 索引行）"
+   }
+  ],
+  "1740": [
+   {
+    "sha": "ec80cd344e01964e5078596ea78457e62e138bb2",
+    "date": "2026-12-14",
+    "subject": "chore(cr): 台账同步 cr-1740（cr-log.md + cr-meta.json——随功能提交 e9722c19 入反向索引）"
+   },
+   {
+    "sha": "e9722c1967630304ad14d5cda6e78860c5b11292",
+    "date": "2026-12-14",
+    "subject": "fix(fs-search): cr-1740 grep 截断预览钉住父串致壳 OOM——rg 路径预览独立成串（两路单源）+ 输出流字节预算 + 字节层分行"
    }
   ]
  }
