@@ -1,6 +1,6 @@
 {
- "scannedHead": "ec80cd344e01964e5078596ea78457e62e138bb2",
- "generatedAt": "2026-12-14T00:58:15.546Z",
+ "scannedHead": "3cee7e7f4cfbab9c1a16409a483fd18ad1c5f71f",
+ "generatedAt": "2026-12-14T09:00:00.411Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11313,6 +11313,23 @@
     "sha": "e9722c1967630304ad14d5cda6e78860c5b11292",
     "date": "2026-12-14",
     "subject": "fix(fs-search): cr-1740 grep 截断预览钉住父串致壳 OOM——rg 路径预览独立成串（两路单源）+ 输出流字节预算 + 字节层分行"
+   },
+   {
+    "sha": "1b72f64eca40d062ba077e5bc39bfbe1409859d0",
+    "date": "2026-12-14",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1740（随功能提交 e9722c19 / 台账提交 ec80cd34 入反向索引）"
+   }
+  ],
+  "1741": [
+   {
+    "sha": "3cee7e7f4cfbab9c1a16409a483fd18ad1c5f71f",
+    "date": "2026-12-14",
+    "subject": "chore(cr): 台账同步 cr-1741（cr-log.md + cr-meta.json——随功能提交 c0dbe0c0 入反向索引）"
+   },
+   {
+    "sha": "c0dbe0c0aca929cdd39be408fb438144d5e49584",
+    "date": "2026-12-14",
+    "subject": "feat(llm-pool): cr-1741 新增 MiniMax Coding Plan（M Plan）连接模板 + api.minimax.cn 品牌图标映射——模板表只有开放平台 minimax，订阅 Key 用户手填公告 ID DeepSeek-V4.1-Flash-1017 被网关拒 unknown model 2013（真实 ID 为 DeepSeek-Flash）；协议库对该端点全链路（清单 / 流式 / 工具两步回放 / reasoning_content 回放 / 视觉）实测通过，不改协议层"
    }
   ]
  }
