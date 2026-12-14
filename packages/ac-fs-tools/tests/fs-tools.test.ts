@@ -295,6 +295,17 @@ describe('ac-fs-search', () => {
     expect(r.output.groups.map((g: { path: string }) => g.path)).toEqual(['normal.ts']);
   });
 
+  it('grep 超长行：预览截到 2000 字符（rg 与 Node 回退同源；cr-1740 截断预览钉父串曾致壳 OOM）', async () => {
+    const root = tmpRoot();
+    fs.writeFileSync(path.join(root, 'big.json'), '{"k":"' + 'x'.repeat(3 * 1024 * 1024) + '","hit":"LONGMARK"}\n');
+    const { ctx } = await boot(root);
+    const r = await exec(ctx, { name: 'grep', args: { pattern: 'LONGMARK' } });
+    expect(r.output.total).toBe(1);
+    const p = r.output.groups[0].matches[0].preview as string;
+    expect(p).toHaveLength(2000 + '…(line truncated)'.length);
+    expect(p.startsWith('{"k":"xxxx')).toBe(true);
+  });
+
   it('glob path 基准（cr-1197）：模式在搜索根空间求值；锚点内输出保持锚点相对', async () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, 'sub', 'deep'), { recursive: true });

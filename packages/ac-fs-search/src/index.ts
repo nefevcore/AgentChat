@@ -36,7 +36,7 @@ import { sourceViewsOf } from 'ac-auth-core';
 import { isFullAccessCall } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
 import { globToRegExp, literalDirPrefix, normalizeGlobPattern, toPosix, walkFiles, pathNotFoundHint, SKIP_DIRS, type WalkEntry } from 'ac-glob-core';
-import { resolveRgPath, runRg, type RgFileGroup } from './rg-core.ts';
+import { previewOf, resolveRgPath, runRg, type RgFileGroup } from './rg-core.ts';
 
 export type FsSearchRowOptions = SandboxResolverOptions & DenyRowOptions;
 
@@ -209,12 +209,6 @@ function compileInclude(include: string): RegExp {
   return globToRegExp(normalizeGlobPattern(include));
 }
 
-function previewOf(line: string): string {
-  // 行尾归一（cr-1000）：CRLF 文件 split('\n') 后行尾残留 \r——显示层剥掉，
-  // 模型复制 grep 预览行不再撞行尾差（与 read 工具同款口径）
-  const l = line.endsWith('\r') ? line.slice(0, -1) : line;
-  return l.length > GREP_MAX_LINE_CHARS ? l.slice(0, GREP_MAX_LINE_CHARS) + '…(line truncated)' : l;
-}
 
 /**
  * 「路径不存在」文案（glob/grep 共用，cr-1564 / ISSUE-46）：首行回显原始输入 + 纠偏
@@ -273,7 +267,7 @@ async function searchFile(
     const before = sink.length;
     for (let i = 0; i < lines.length && sink.length - before < budget; i++) {
       if (!regex.test(lines[i])) continue;
-      sink.push({ line: i + 1, preview: previewOf(lines[i]) });
+      sink.push({ line: i + 1, preview: previewOf(lines[i], GREP_MAX_LINE_CHARS) });
     }
     return sink.length - before;
   }
@@ -296,7 +290,7 @@ async function searchFile(
       const scanLine = (line: string): boolean => {
         if (collected >= budget) return false;
         if (regex.test(line)) {
-          sink.push({ line: lineNo, preview: previewOf(line) });
+          sink.push({ line: lineNo, preview: previewOf(line, GREP_MAX_LINE_CHARS) });
           collected++;
         }
         lineNo++;
@@ -608,7 +602,11 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
           sandboxWorkdir: sandbox.workdir,
         });
         if (rg !== undefined) {
-          return assembleGrepOutput(rg.groups, rg.total, rg.truncated, limit, pattern, { capped: false, skippedRoots: rgSkippedRoots(targetAbs) });
+          return assembleGrepOutput(rg.groups, rg.total, rg.truncated, limit, pattern, {
+            capped: false,
+            skippedRoots: rgSkippedRoots(targetAbs),
+            overBudget: rg.overBudget,
+          });
         }
       }
 
@@ -665,7 +663,8 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
 
 /**
  * grep 输出组装（rg 与 Node 回退两路共用单源）：note 文案、内联分页、
- * truncated 透出。capped/scanned 仅 Node 路径有值（rg 无扫描截断概念）。
+ * truncated 透出。capped/scanned 仅 Node 路径有值（rg 无扫描截断概念）；
+ * overBudget 仅 rg 路径有值（输出流字节预算 kill）。
  */
 function assembleGrepOutput(
   groups: FileGroup[],
@@ -673,7 +672,7 @@ function assembleGrepOutput(
   truncated: boolean,
   limit: number,
   pattern: string,
-  meta: { capped: boolean; skippedRoots: string[]; scanned?: number },
+  meta: { capped: boolean; skippedRoots: string[]; scanned?: number; overBudget?: boolean },
 ): { ok: true; output: Record<string, unknown> } {
   const notes: string[] = [];
   if (groups.length === 0) {
@@ -685,7 +684,13 @@ function assembleGrepOutput(
   } else if (total > limit) {
     notes.push(`共 ${total} 条匹配（${groups.length} 个文件），仅内联展示前 ${limit} 条（其余已省略；可传 limit 提高展示数（最大 ${GREP_MAX_MATCHES}），或收窄 path（到具体包/目录）/拆分交替分支 pattern）`);
   }
-  if (truncated) notes.push(`匹配达到扫描硬顶 ${GREP_HARD_CAP}，结果可能不完整（请收窄搜索范围）`);
+  if (truncated) {
+    notes.push(
+      meta.overBudget
+        ? 'rg 输出超出字节预算（搜索根内含超长行文件——如单行 JSON / 压缩产物 / 浏览器 profile），结果不完整（请收窄 path 或加 include 限定文件类型）'
+        : `匹配达到扫描硬顶 ${GREP_HARD_CAP}，结果可能不完整（请收窄搜索范围）`,
+    );
+  }
   if (meta.capped && meta.scanned !== undefined) notes.push(`扫描在 ${meta.scanned} 个文件处截断（病态大目录？可用 path 收窄搜索根）`);
   if (meta.skippedRoots.length > 0) {
     notes.push(`已跳过构建产物/依赖目录（${meta.skippedRoots.join('、')}）——命中不含其中内容；确需搜产物时 path 直接指向该目录`);
@@ -729,7 +734,7 @@ async function runRgWithFallbackGuard(
     isDenied: (abs: string) => boolean;
     sandboxWorkdir: string;
   },
-): Promise<{ groups: RgFileGroup[]; total: number; truncated: boolean } | undefined> {
+): Promise<{ groups: RgFileGroup[]; total: number; truncated: boolean; overBudget: boolean } | undefined> {
   // 排除 glob（cwd=搜索根基准）：SKIP_DIRS 任意深度 + deny 目录（绝对路径转相对段）
   const excludeGlobs: string[] = [];
   for (const dir of SKIP_DIRS) excludeGlobs.push(`!**/${dir}/**`);
@@ -768,7 +773,8 @@ async function runRgWithFallbackGuard(
       groups.push(g);
       total += g.matches.length;
     }
-    return { groups, total, truncated: result.truncated };
+    return { groups, total, truncated: result.truncated, overBudget: result.overBudget };
+
   } catch {
     return undefined; // 引擎失败 → Node 回退（用户无感）
   }

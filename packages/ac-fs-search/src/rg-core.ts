@@ -14,8 +14,9 @@
 //     路径匹配，basename 语义需自转：*.ts → **/*.ts。
 //   · include glob 先于排除 glob 入参——rg --glob 后匹配者胜，排除在后
 //     才能兜住（顺序反了 include 会覆盖 !**/.git/**，SKIP_DIRS 内容泄漏）。
-// 子进程纪律：流式计数到 hardCap 即 kill（rg 无总量上限参数）；AbortSignal
-// 中止同 kill——不留孤儿（shell-orphan 红线）。JSON 事件流逐行解析。
+// 子进程纪律：流式计数到 hardCap 或输出流字节数到预算即 kill（rg 无总量上限
+// 参数，--json 的行文本不截断）；AbortSignal 中止同 kill——不留孤儿（shell-orphan
+// 红线）。JSON 事件流按字节分帧、逐行解析。
 // ============================================================
 import { spawn } from 'node:child_process';
 import * as path from 'node:path';
@@ -68,6 +69,8 @@ export interface RunRgOptions {
   includeGlob?: string;
   /** 收集硬顶（达到即 kill——结果标 truncated） */
   hardCap: number;
+  /** 输出流字节预算（缺省 RG_STREAM_BUDGET_BYTES；超出即 kill——结果标 overBudget） */
+  maxStreamBytes?: number;
   /** 中止信号（loop  透传；触发即 kill） */
   signal?: AbortSignal;
   /** 每行预览字符上限（JSON 模式 rg 不截断——自行 slice） */
@@ -80,12 +83,31 @@ export interface RunRgResult {
   groups: RgFileGroup[];
   total: number;
   truncated: boolean;
+  /** 输出流字节超预算被 kill（与 truncated 同真；note 文案分流用） */
+  overBudget: boolean;
 }
 
 const PREVIEW_ELLIPSIS = '…(line truncated)';
 
-function previewOf(line: string, maxChars: number): string {
-  return line.length > maxChars ? line.slice(0, maxChars) + PREVIEW_ELLIPSIS : line;
+/**
+ * rg 输出流字节预算：--json 的 lines.text 不截断（--max-columns 对 JSON 输出无效，
+ * 实测 24MB 单行原样吐出），条数硬顶挡不住字节量。正常结果集（2000 条 × 2000
+ * 字符预览 + 事件开销）远在其下；撑破预算的只有超长行文件（单行 JSON / 压缩
+ * 产物 / 浏览器 profile）。
+ */
+const RG_STREAM_BUDGET_BYTES = 128 << 20;
+
+/**
+ * 行预览截断（rg 与 Node 回退两路单源）。截断段经 Buffer 往返独立成串：V8 的
+ * slice 产物是 SlicedString——引用父串，预览随 groups 持到工具返回，等于把整条
+ * 原行钉在堆上（cr-1740 实锤：目录内 170 个 24MB 单行文件各命中 1 条，2000 字符
+ * 预览合计钉住 4GB 撞堆上限，壳 OOM 退出）。
+ */
+export function previewOf(line: string, maxChars: number): string {
+  // 行尾归一（cr-1000）：CRLF 行尾 \r 剥掉——模型复制预览行不再撞行尾差（与 read 工具同款口径）
+  const l = line.endsWith('\r') ? line.slice(0, -1) : line;
+  if (l.length <= maxChars) return l;
+  return Buffer.from(l.slice(0, maxChars), 'utf8').toString('utf8') + PREVIEW_ELLIPSIS;
 }
 
 interface ParsedMatch {
@@ -145,7 +167,13 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
     const groups: RgFileGroup[] = [];
     const total = { n: 0 };
     let truncated = false;
-    let pending = '';
+    let overBudget = false;
+    const budget = opts.maxStreamBytes ?? RG_STREAM_BUDGET_BYTES;
+    let streamBytes = 0;
+    // 行分帧在字节层（块列表 + 命中换行才拼一次）：字符串层 pending += chunk 对
+    // 超长行是逐块 flatten 的平方级开销（实测 24MB 单行目录 >4 分钟），且跨块
+    // 多字节字符会被切成替换符
+    const carry: Buffer[] = [];
     let settled = false;
     let killed = false;
     const killChild = (): void => {
@@ -164,32 +192,50 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
       opts.signal?.removeEventListener('abort', onAbort);
       fn();
     };
+    // 单条事件行消费；硬顶已达 → kill 截断并返回 false（中止本块余下处理）
+    const consume = (raw: Buffer): boolean => {
+      if (total.n >= opts.hardCap) {
+        truncated = true;
+        killChild();
+        return false;
+      }
+      const ev = parseMatchEvent(raw.toString('utf-8'));
+      if (ev === undefined) return true;
+      // 路径归一：rg 目录搜索（传 .）输出 cwd 相对路径（Windows 实测 .\x 形态），
+      // 显式文件参数输出绝对路径——统一 resolve 成绝对再交 toPosixRel。
+      const abs = path.isAbsolute(ev.rawPath) ? ev.rawPath : path.resolve(spawnCwd, ev.rawPath);
+      const rel = opts.toPosixRel(abs);
+      let g = groups.find((x) => x.path === rel);
+      if (g === undefined) {
+        g = { path: rel, matches: [] };
+        groups.push(g);
+      }
+      // 剥尾 \n 交预览（\r 归一在 previewOf——与 Node 路径同源）
+      const text = ev.rawText.endsWith('\n') ? ev.rawText.slice(0, -1) : ev.rawText;
+      g.matches.push({ line: ev.lineNo, preview: previewOf(text, opts.maxLineChars) });
+      total.n++;
+      return true;
+    };
     child.stdout.on('data', (chunk: Buffer) => {
-      pending += chunk.toString('utf-8');
-      let idx: number;
-      while ((idx = pending.indexOf('\n')) !== -1) {
-        const line = pending.slice(0, idx);
-        pending = pending.slice(idx + 1);
-        if (total.n >= opts.hardCap) {
-          truncated = true;
-          killChild();
-          return;
+      streamBytes += chunk.length;
+      if (streamBytes > budget) {
+        // 超长行文件把流撑过预算：条数硬顶挡不住字节量，kill 止损——note 透出收窄建议
+        overBudget = true;
+        truncated = true;
+        killChild();
+        return;
+      }
+      let start = 0;
+      for (;;) {
+        const nl = chunk.indexOf(10, start); // '\n'
+        if (nl === -1) {
+          if (start < chunk.length) carry.push(chunk.subarray(start));
+          break;
         }
-        const ev = parseMatchEvent(line);
-        if (ev === undefined) continue;
-        // 路径归一：rg 目录搜索（传 .）输出 cwd 相对路径（Windows 实测 .\x 形态），
-        // 显式文件参数输出绝对路径——统一 resolve 成绝对再交 toPosixRel。
-        const abs = path.isAbsolute(ev.rawPath) ? ev.rawPath : path.resolve(spawnCwd, ev.rawPath);
-        const rel = opts.toPosixRel(abs);
-        const group = groups.find((g) => g.path === rel);
-        if (group === undefined) {
-          groups.push({ path: rel, matches: [] });
-        }
-        const g = groups[groups.length - 1]!;
-        // 预览口径与 Node 路径一致：剥尾 \n、保留 \r（CRLF 文件预览带 \r——既有行为）
-        const text = ev.rawText.endsWith('\n') ? ev.rawText.slice(0, -1) : ev.rawText;
-        g.matches.push({ line: ev.lineNo, preview: previewOf(text, opts.maxLineChars) });
-        total.n++;
+        const head = carry.length > 0 ? Buffer.concat([...carry, chunk.subarray(start, nl)]) : chunk.subarray(start, nl);
+        carry.length = 0;
+        if (!consume(head)) return;
+        start = nl + 1;
       }
     });
     child.on('error', (err: Error) => {
@@ -198,7 +244,8 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
     child.on('close', (code: number | null) => {
       settle(() => {
         if (killed || code === 0 || code === 1) {
-          resolve({ groups, total: total.n, truncated });
+          resolve({ groups, total: total.n, truncated, overBudget });
+
           return;
         }
         // 退出码 2：rg 报错（坏正则不会到这——行层已编译校验；多为环境性）。
