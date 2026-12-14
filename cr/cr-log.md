@@ -1758,4 +1758,5 @@
 - 【cr-1737 2026-12-13 ask_questions 作答时间线重整：回答唤起携带展示数据面，提问卡按 interactionId 就地翻为已回答（系统通知行不再直出模型正文），作答用户气泡改 QA 两行专用样式】
 - 【cr-1738 2026-12-13 browser 关闭协议改为请求→确认→强制：Edge 159 收 Browser.close 后主进程滞留约 14.5s 致 profile 目录 EPERM / 孤儿回收超时（集成测试 3 例红）——记录浏览器主进程 pid，宽限内未退则核验身份后树杀】
 - 【cr-1739 2026-12-13 预设 Agent 头像：三预设模板自带头像（templates/<键>/avatar.svg——标准/创造/ABAP开发模式，扁平圆盘徽记）+ 读侧回落（预设不在名册致头像永不可见——agents/presets 注入 hasAvatar/avatarVersion；生效头像路径「活体优先、预设 id 回落模板」为预设清单与头像静态路由单源；前端名册 getAgentAvatar 回落预设目录）】
+- 【cr-1740 2026-12-14 fix(fs-search): grep rg 路径截断预览钉住父串致壳 OOM——预览独立成串（两路单源）+ 输出流字节预算 + 字节层分行】
 
