@@ -1759,4 +1759,5 @@
 - 【cr-1738 2026-12-13 browser 关闭协议改为请求→确认→强制：Edge 159 收 Browser.close 后主进程滞留约 14.5s 致 profile 目录 EPERM / 孤儿回收超时（集成测试 3 例红）——记录浏览器主进程 pid，宽限内未退则核验身份后树杀】
 - 【cr-1739 2026-12-13 预设 Agent 头像：三预设模板自带头像（templates/<键>/avatar.svg——标准/创造/ABAP开发模式，扁平圆盘徽记）+ 读侧回落（预设不在名册致头像永不可见——agents/presets 注入 hasAvatar/avatarVersion；生效头像路径「活体优先、预设 id 回落模板」为预设清单与头像静态路由单源；前端名册 getAgentAvatar 回落预设目录）】
 - 【cr-1740 2026-12-14 fix(fs-search): grep rg 路径截断预览钉住父串致壳 OOM——预览独立成串（两路单源）+ 输出流字节预算 + 字节层分行】
+- 【cr-1741 2026-12-14 新增 MiniMax Coding Plan（M Plan）连接模板 + api.minimax.cn 品牌图标映射：模板表只有开放平台 minimax（api.minimaxi.com），订阅 Key 用户只能手填模型——实测手填公告 ID DeepSeek-V4.1-Flash-1017 被网关拒 unknown model 2013，真实 ID 为 DeepSeek-Flash；协议库 OpenAICompletions 对该端点全链路（清单 / 流式 / 工具两步回放 / reasoning_content 回放）实测通过，无需改协议层】
 
