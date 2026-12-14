@@ -275,6 +275,7 @@ const PROVIDER_ICON_BY_HOST: Record<string, string> = {
   'generativelanguage.googleapis.com': 'si-gemini',
   'router.huggingface.co': 'si-huggingface',
   'api.minimaxi.com': 'si-minimax',
+  'api.minimax.cn': 'si-minimax',
   'api.mistral.ai': 'si-mistral',
   'api.moonshot.cn': 'si-moonshot',
   'api.moonshot.ai': 'si-moonshot',

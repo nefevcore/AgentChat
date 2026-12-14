@@ -140,6 +140,12 @@ export const LLM_PROVIDER_TEMPLATES: LlmProviderTemplate[] = [
   { id: 'huggingface', label: 'Hugging Face（Inference Providers 聚合）', baseUrl: 'https://router.huggingface.co/v1' },
   { id: 'kimi-coding', label: 'Kimi 编程套餐（Anthropic 协议）', baseUrl: 'https://api.kimi.com/coding', protocol: 'anthropic' },
   { id: 'minimax', label: 'MiniMax 开放平台', baseUrl: 'https://api.minimaxi.com/v1', defaultModel: 'MiniMax-M3' },
+  // MiniMax Coding Plan（M Plan 订阅端点；cr-1741 2026-12-14）：订阅 Key 专用，
+  // 清单按 Key 权益出（含 DeepSeek-Flash——MiniMax 自部署的 DeepSeek V4.1 Flash，
+  // ID 无版本后缀；公告里的 DeepSeek-V4.1-Flash-1017 网关拒 unknown model 2013）。
+  // 清单字母序，不设 defaultModel——缺省取可见清单降序首项 = MiniMax-M4
+  // （poolApi poolDefaultModel 口径）
+  { id: 'minimax-coding-plan', label: 'MiniMax Coding Plan（M Plan 编程套餐）', baseUrl: 'https://api.minimax.cn/v1' },
   { id: 'mistral', label: 'Mistral AI', baseUrl: 'https://api.mistral.ai/v1', defaultModel: 'mistral-large-latest' },
   { id: 'moonshot', label: '月之暗面 Kimi（开放平台）', baseUrl: 'https://api.moonshot.cn/v1', defaultModel: 'kimi-k3' },
   { id: 'moonshotai', label: '月之暗面 Kimi 国际版', baseUrl: 'https://api.moonshot.ai/v1', defaultModel: 'kimi-k3' },
