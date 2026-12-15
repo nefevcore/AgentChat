@@ -32,6 +32,11 @@
 // 的帖数花的钱差数倍（2026-12-08 06 时 236 run / 214 帖 = 296M；2026-12-12
 // 21 时 1099 run / 634 帖 = 361M——单 run 成本差 5 倍）。帖数只剩唤醒面
 //（几条成员帖 / 几条 @）还在数。
+//
+// cr-1742 引导行去掉刻度数字（用户裁决：计费等效量 / 折合总量 / 本人占比对模型
+// 没有可操作性，闸归会话机）：行文只剩档位词 + storm 档冷却句 + 唤醒面；刻度
+// 仍算（判档位 / 熔断同判）但不进文。GroupPulse 的 mineCost / raw 随之删——
+// 引导行是它们唯一的消费方。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/before-run 事件类型增强（type-only）
@@ -52,12 +57,8 @@ export interface ConversationGroupInput {
  *（GroupShim.recentPosts）。
  */
 export interface GroupPulse {
-  /** 窗内群计费等效量（全体成员的 run；以缓存未命中输入价为 1——命中 × 0.02、输出 × 4，cr-1733） */
+  /** 窗内群计费等效量（全体成员的 run；以缓存未命中输入价为 1——命中 × 0.02、输出 × 4，cr-1733）——只判档位，不进引导行文（cr-1742） */
   cost: number;
-  /** 其中 viewer 自己的 run 的计费等效量 */
-  mineCost: number;
-  /** 窗内群 token 总量（不加权——引导行括号里给模型对照） */
-  raw: number;
   wake: { count: number; mentioned: number };
   /** viewer 末位发言后有用户发言（本轮多半由用户触发——cr-1678） */
   userWake?: boolean;
@@ -69,7 +70,7 @@ export interface GroupPulse {
  */
 interface GroupFace {
   get(id: string): ConversationGroupInput | undefined;
-  recentSpend?(groupId: string, viewer: string, sinceMs: number): Pick<GroupPulse, 'cost' | 'mineCost' | 'raw'>;
+  recentSpend?(groupId: string, viewer: string, sinceMs: number): Pick<GroupPulse, 'cost'>;
   recentPosts?(groupId: string, viewer: string, sinceMs: number): Pick<GroupPulse, 'wake' | 'userWake'>;
 }
 
@@ -118,32 +119,20 @@ function rhythmWindowLabel(): string {
 /** 档位人读词（cr-1728）：刻度词不下判断——线内三档只标位置，storm 档另附熔断事实 */
 const RHYTHM_TIER_LABEL: Record<GroupRhythmTier, string> = { calm: '平静', lively: '活跃', heated: '热烈', storm: '已失控' };
 
-/** 小数尾零修整（"3.60" → "3.6"，"1200.0" → "1200"） */
-function trimTrailingZeros(s: string): string {
-  return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
-}
-
 /**
- * token 人读（cr-1731——引导行与冷却句共用，读的人是模型）：中文量级词
- *「亿 / 万」，量词前留一个空格；不足一万取整。
- */
-export function formatTokensZh(tokens: number): string {
-  if (tokens >= 1e8) return trimTrailingZeros((tokens / 1e8).toFixed(2)) + ' 亿';
-  if (tokens >= 1e4) return trimTrailingZeros((tokens / 1e4).toFixed(1)) + ' 万';
-  return String(Math.round(tokens));
-}
-
-/**
- * 节奏引导行（cr-1728 起带档位；cr-1731 刻度改 token；cr-1733 刻度改计费口径）：
- * `[引导 群聊节奏] 近 1 小时群内消耗 X 计费 token（折合 Y token；其中你 Z），档位：W`
- * + storm 档的熔断事实；唤醒面另起一句，刻度之后不接解释：
+ * 节奏引导行（cr-1728 起带档位；cr-1731 刻度改 token；cr-1733 刻度改计费口径；
+ * cr-1742 去掉刻度数字）：`[引导 群聊节奏] 近 1 小时群聊档位：W` + storm 档的
+ * 熔断事实；唤醒面另起一句：
  *   · 本轮由用户发言唤醒（userWake）：「本轮由用户发言唤醒」——用户对全群说的
  *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言；也不接「另有 K 条成员帖未
  *     回应」（cr-1714）——「未回应」暗示回应义务，同一类不中立；
  *   · 否则**有显式 @ 才写**：「本次唤醒 K 条成员帖，其中 A 条 @你」；没有 @ 时
- *     不写唤醒面，本行只有近窗刻度。
- * 「计费 token」= 以缓存未命中输入价为 1 的等效量（命中输入 × 0.02、输出 × 4）；
- * 「折合」= 不加权的 token 总量——模型看用量看板对得上数。
+ *     不写唤醒面，本行只有档位。
+ *
+ * 刻度只判档位不进行文（cr-1742 用户裁决）：计费等效量 / 折合总量 / 本人占比三个
+ * 数对模型没有可操作性——闸在会话机（groupWakeMuted），模型看到「99.3 万」既不能
+ * 据此收敛也不能据此放宽，档位词已承载全部可读信息（线内三档 = 位置，storm =
+ * 机制正在做什么）。数字要看，用量看板是正本。
  *
  * 沿革（cr-1650 → cr-1678 → cr-1691 → cr-1693 → cr-1713 → cr-1714）：前几轮在计数
  * 之后找一句「合适的话」——命令、内容断言、许可，都不中立，逐轮删净。但计数本身
@@ -165,9 +154,9 @@ export function formatTokensZh(tokens: number): string {
  */
 export function rhythmGuideLine(pulse: GroupPulse, tokenThreshold: number): string {
   const tier = groupRhythmTierOf(pulse.cost, tokenThreshold);
-  let line = `[引导 群聊节奏] 近 ${rhythmWindowLabel()}群内消耗 ${formatTokensZh(pulse.cost)} 计费 token（折合 ${formatTokensZh(pulse.raw)} token；其中你 ${formatTokensZh(pulse.mineCost)}），档位：${RHYTHM_TIER_LABEL[tier]}`;
+  let line = `[引导 群聊节奏] 近 ${rhythmWindowLabel()}群聊档位：${RHYTHM_TIER_LABEL[tier]}`;
   if (tier === 'storm') {
-    line += `。群聊冷却中：成员的发言不再唤醒其他成员，近 ${rhythmWindowLabel()}群内计费 token 消耗回落到 ${formatTokensZh(tokenThreshold)}以内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到`;
+    line += `。群聊冷却中：成员的发言不再唤醒其他成员，近 ${rhythmWindowLabel()}群内消耗回落到线内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到`;
   }
   if (pulse.userWake === true) {
     line += '。本轮由用户发言唤醒';
@@ -227,8 +216,6 @@ function groupPulseOf(ctx: Context, key: string | undefined, agentId: string): G
   const posts = group.recentPosts?.(gid, agentId, sinceMs);
   return {
     cost: spend.cost,
-    mineCost: spend.mineCost,
-    raw: spend.raw,
     wake: posts?.wake ?? { count: 0, mentioned: 0 },
     ...(posts?.userWake === true ? { userWake: true } : {}),
   };
@@ -289,5 +276,5 @@ export function registerConversationSections(ctx: Context): void {
 
     call.inject({ role: 'user', content: rhythmGuideLine(pulse, rhythmTokenThresholdOf(ctx, agentId)) }, { injectSource: GROUP_RHYTHM_SOURCE, label: '群聊节奏' });
     return next();
-  }, { description: '群成员 run 注入节奏引导（近窗 token 消耗 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713/cr-1731）' });
+  }, { description: '群成员 run 注入节奏引导（档位词 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713/cr-1742）' });
 }

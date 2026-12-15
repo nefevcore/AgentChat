@@ -26,7 +26,7 @@ import { makeLedgerRow, readLedger } from 'ac-ledger';
 import { makeConversationRow, type ConversationService } from 'ac-shell-conversation';
 import { makeEnvelope, makeEventEnvelope } from 'ac-envelope-core';
 import { writeAgentConfig } from 'ac-agents-core';
-import { rhythmGuideLine, formatTokensZh, GROUP_RHYTHM_SOURCE } from '../src/group-rhythm.ts';
+import { rhythmGuideLine, GROUP_RHYTHM_SOURCE } from '../src/group-rhythm.ts';
 
 const ROOT = path.join('sandbox', 'test-cr1676-' + process.pid);
 beforeEach(() => { fs.mkdirSync(ROOT, { recursive: true }); usageFlow = []; });
@@ -61,8 +61,7 @@ function seedPosts(gid: string, posts: Array<{ content: string; from: string; ts
 
 /**
  * usage 流水种子（cr-1731 / cr-1733）：三成员轮流出账，全落在 1 小时窗内。
- * 入参 = 计费等效量；每 run 造一个「全命中大上下文」形态——命中 = cost × 500（× 0.02
- * 回到 cost），所以折合 token 总量是 cost 的 500 倍（模拟真实形态：97%+ 命中）。
+ * 入参 = 计费等效量（桩直接按 cost 累加——三桶加权归 GroupShim 单测）。
  */
 function seedSpend(cost: number): void {
   const now = Date.now();
@@ -111,11 +110,9 @@ async function bootShell(agentId: string) {
   class GroupStub extends Service {
     constructor(c: Context) { super(c, 'group'); }
     get(id: string) { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'groups', id, 'group.json'), 'utf-8')); } catch { return undefined; } }
-    recentSpend(gid: string, viewer: string, sinceMs: number) {
+    recentSpend(gid: string, _viewer: string, sinceMs: number) {
       const mine = usageFlow.filter((r) => r.conversationId.startsWith(gid + '~') && r.ts >= sinceMs);
-      const sum = (f: (r: typeof usageFlow[number]) => number) => mine.reduce((s, r) => s + f(r), 0);
-      // 与 seedSpend 的造数形态对偶：每 run 命中 = cost × 500（全命中、无输出）→ raw = cost × 500
-      return { cost: sum((r) => r.cost), mineCost: sum((r) => (r.agent === viewer ? r.cost : 0)), raw: sum((r) => r.cost) * 500 };
+      return { cost: mine.reduce((s, r) => s + r.cost, 0) };
     }
     recentPosts(gid: string, viewer: string, sinceMs: number) {
       // 与 GroupShim.recentPosts 同算法（读 user 域群账本）——这里文件小，全读
@@ -207,8 +204,8 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       // 引导行在触发消息之后（消息数组尾部），不在 system
       const guide = guideOf(msgs);
       expect(guide).toHaveLength(1);
-      // 出账的是 nana / neko / tester，viewer（news）本窗没跑 →「其中你 0」
-      expect(guide[0]).toContain('[引导 群聊节奏] 近 1 小时群内消耗 20 万 计费 token（折合 1 亿 token；其中你 0），档位：平静。');
+      // cr-1742：刻度数字不进行文——只有档位词
+      expect(guide[0]).toContain('[引导 群聊节奏] 近 1 小时群聊档位：平静。');
       expect(guide[0]).toContain('本次唤醒 3 条成员帖，其中 1 条 @你');
       expect(guide[0]).not.toContain('未提及你');
       expect(guide[0]).toMatch(/@你。(<\/system-reminder>)?$/); // cr-1713：@ 计数之后不接「未提及你」（外层 system-reminder 包装除外）
@@ -225,7 +222,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
     }
   }, 20_000);
 
-  it('群广播入站、无显式 @（cr-1713）→ 引导行只有近窗刻度：不写唤醒面，不出现「未提及你」/「@你」', async () => {
+  it('群广播入站、无显式 @（cr-1713）→ 引导行只有档位词：不写唤醒面，不出现「未提及你」/「@你」', async () => {
     seedAgent('news', '莉莉新闻');
     seedGroup(GID, ['news', 'nana', 'neko']);
     const now = Date.now();
@@ -242,7 +239,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
       const guide = guideOf(chatMessages[0]!);
       expect(guide).toHaveLength(1);
-      expect(guide[0]).toContain('[引导 群聊节奏] 近 1 小时群内消耗 0 计费 token（折合 0 token；其中你 0），档位：平静。');
+      expect(guide[0]).toContain('[引导 群聊节奏] 近 1 小时群聊档位：平静。');
       expect(guide[0]).not.toContain('本次唤醒');
       expect(guide[0]).not.toContain('未提及你');
       expect(guide[0]).not.toContain('@你');
@@ -319,7 +316,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-many-posts', sender: 'nana', to: 'news',
         payload: { text: '短帖续聊', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
       const guide = guideOf(chatMessages[0]!);
-      expect(guide[0]).toContain('近 1 小时群内消耗 20 万 计费 token（折合 1 亿 token；其中你 0），档位：平静。');
+      expect(guide[0]).toContain('近 1 小时群聊档位：平静。');
       expect(guide[0]).not.toContain('冷却');
     } finally {
       await dispose(fibers);
@@ -360,8 +357,8 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
         payload: { text: '先别刷屏', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
       const guide = guideOf(chatMessages[0]!);
       expect(guide).toHaveLength(1);
-      expect(guide[0]).toContain('近 1 小时群内消耗 1409 万 计费 token（折合 70.45 亿 token；其中你 0），档位：已失控。');
-      expect(guide[0]).toContain('群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内计费 token 消耗回落到 100 万以内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到');
+      expect(guide[0]).toContain('近 1 小时群聊档位：已失控。');
+      expect(guide[0]).toContain('群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内消耗回落到线内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到');
       expect(guide[0]).toMatch(/本轮由用户发言唤醒。(<\/system-reminder>)?$/);
     } finally {
       await dispose(fibers);
@@ -378,7 +375,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-inline', sender: 'nana', to: 'news',
         payload: { text: '线内帖', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
       const guide = guideOf(first.chatMessages[0]!);
-      expect(guide[0]).toContain('近 1 小时群内消耗 100 万 计费 token（折合 5 亿 token；其中你 0），档位：热烈。');
+      expect(guide[0]).toContain('近 1 小时群聊档位：热烈。');
       expect(guide[0]).not.toContain('冷却');
     } finally {
       await dispose(first.fibers);
@@ -512,44 +509,32 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
   }, 20_000);
 });
 
-describe('rhythmGuideLine / formatTokensZh（纯函数）', () => {
-  it('四档刻度（cr-1728 / cr-1731 / cr-1733）：线 100 万计费 token → 33.33 万平静 / 66.67 万活跃 / 100 万热烈 / 超线已失控 + 熔断事实（含轨迹不丢）；折合量随行给出', () => {
-    const line = (cost: number, mineCost: number, raw: number) => `[引导 群聊节奏] 近 1 小时群内消耗 ${formatTokensZh(cost)} 计费 token（折合 ${formatTokensZh(raw)} token；其中你 ${formatTokensZh(mineCost)}），档位：`;
-    expect(rhythmGuideLine({ cost: 300_000, mineCost: 30_000, raw: 15_000_000, wake: { count: 0, mentioned: 0 } }, 1_000_000))
-      .toBe(line(300_000, 30_000, 15_000_000) + '平静。');
-    expect(rhythmGuideLine({ cost: 600_000, mineCost: 80_000, raw: 30_000_000, wake: { count: 0, mentioned: 0 } }, 1_000_000))
-      .toBe(line(600_000, 80_000, 30_000_000) + '活跃。');
-    expect(rhythmGuideLine({ cost: 1_000_000, mineCost: 0, raw: 50_000_000, wake: { count: 0, mentioned: 0 } }, 1_000_000))
-      .toBe(line(1_000_000, 0, 50_000_000) + '热烈。'); // 恰在线上：未超，不熔断
-    expect(rhythmGuideLine({ cost: 14_090_000, mineCost: 8_000_000, raw: 7_045_000_000, wake: { count: 0, mentioned: 0 } }, 1_000_000))
-      .toBe(line(14_090_000, 8_000_000, 7_045_000_000) + '已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内计费 token 消耗回落到 100 万以内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到。');
-    // 自定义线：线值随行文给出
-    expect(rhythmGuideLine({ cost: 69_570_000, mineCost: 3_000_000, raw: 34_785_000_000, wake: { count: 0, mentioned: 0 } }, 50_000_000))
-      .toBe(line(69_570_000, 3_000_000, 34_785_000_000) + '已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内计费 token 消耗回落到 5000 万以内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到。');
-  });
-
-  it('formatTokensZh：中文量级词（亿 / 万）——万以下取整；小数尾零修整', () => {
-    expect(formatTokensZh(0)).toBe('0');
-    expect(formatTokensZh(9_999)).toBe('9999');
-    expect(formatTokensZh(10_000)).toBe('1 万');
-    expect(formatTokensZh(1_470_000)).toBe('147 万');
-    expect(formatTokensZh(2_450_000)).toBe('245 万');
-    expect(formatTokensZh(99_950_000)).toBe('9995 万'); // 万档上限：不足一亿仍用万
-    expect(formatTokensZh(100_000_000)).toBe('1 亿');
-    expect(formatTokensZh(361_000_000)).toBe('3.61 亿');
-    expect(formatTokensZh(120_000_000)).toBe('1.2 亿'); // "1.20" → "1.2"
+describe('rhythmGuideLine（纯函数）', () => {
+  it('四档（cr-1728 / cr-1731 / cr-1733 / cr-1742）：线 100 万计费 token → 33.33 万平静 / 66.67 万活跃 / 100 万热烈 / 超线已失控 + 熔断事实（含轨迹不丢）；刻度数字不进行文', () => {
+    const line = (tier: string) => `[引导 群聊节奏] 近 1 小时群聊档位：${tier}`;
+    expect(rhythmGuideLine({ cost: 300_000, wake: { count: 0, mentioned: 0 } }, 1_000_000)).toBe(line('平静') + '。');
+    expect(rhythmGuideLine({ cost: 600_000, wake: { count: 0, mentioned: 0 } }, 1_000_000)).toBe(line('活跃') + '。');
+    expect(rhythmGuideLine({ cost: 1_000_000, wake: { count: 0, mentioned: 0 } }, 1_000_000)).toBe(line('热烈') + '。'); // 恰在线上：未超，不熔断
+    const storm = line('已失控') + '。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内消耗回落到线内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到。';
+    expect(rhythmGuideLine({ cost: 14_090_000, wake: { count: 0, mentioned: 0 } }, 1_000_000)).toBe(storm);
+    // 自定义线：线值同样不进行文
+    expect(rhythmGuideLine({ cost: 69_570_000, wake: { count: 0, mentioned: 0 } }, 50_000_000)).toBe(storm);
+    // cr-1742：计费等效量 / 折合量 / 本人占比都不出现
+    expect(storm).not.toContain('计费');
+    expect(storm).not.toContain('折合');
+    expect(storm).not.toContain('其中你');
   });
 
   it('成员帖面：有显式 @ 才写——「本次唤醒 K 条成员帖，其中 A 条 @你」，不接「未提及你」计数（cr-1713）', () => {
-    expect(rhythmGuideLine({ cost: 450_000, mineCost: 150_000, raw: 22_500_000, wake: { count: 5, mentioned: 1 } }, 1_000_000))
-      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 45 万 计费 token（折合 2250 万 token；其中你 15 万），档位：活跃。本次唤醒 5 条成员帖，其中 1 条 @你。');
+    expect(rhythmGuideLine({ cost: 450_000, wake: { count: 5, mentioned: 1 } }, 1_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群聊档位：活跃。本次唤醒 5 条成员帖，其中 1 条 @你。');
     // 无显式 @：不写唤醒面——「0 条 @你，K 条未提及你」把「没被点名」摆到眼前，偏向静默
-    expect(rhythmGuideLine({ cost: 450_000, mineCost: 150_000, raw: 22_500_000, wake: { count: 4, mentioned: 0 } }, 1_000_000))
-      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 45 万 计费 token（折合 2250 万 token；其中你 15 万），档位：活跃。');
+    expect(rhythmGuideLine({ cost: 450_000, wake: { count: 4, mentioned: 0 } }, 1_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群聊档位：活跃。');
   });
 
   it('userWake（cr-1678 / cr-1714）：本轮由用户发言唤醒——只陈述；另有成员帖也不接「未回应」，不出现「未提及你」与任何沉默提示', () => {
-    expect(rhythmGuideLine({ cost: 14_090_000, mineCost: 8_000_000, raw: 7_045_000_000, wake: { count: 4, mentioned: 0 }, userWake: true }, 1_000_000))
-      .toBe('[引导 群聊节奏] 近 1 小时群内消耗 1409 万 计费 token（折合 70.45 亿 token；其中你 800 万），档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内计费 token 消耗回落到 100 万以内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到。本轮由用户发言唤醒。');
+    expect(rhythmGuideLine({ cost: 14_090_000, wake: { count: 4, mentioned: 0 }, userWake: true }, 1_000_000))
+      .toBe('[引导 群聊节奏] 近 1 小时群聊档位：已失控。群聊冷却中：成员的发言不再唤醒其他成员，近 1 小时群内消耗回落到线内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到。本轮由用户发言唤醒。');
   });
 });

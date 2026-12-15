@@ -673,18 +673,16 @@ export class GroupShim extends Service {
    * 群节奏计费刻度的数据面（cr-1731 / cr-1733）：读宿主 usage 行的审计流水
    *（<root>/usage/usage-<UTC 日>.jsonl——与用量看板同一笔账；一行 = 一次 run 的
    * 收束计量，带会话键）尾部，会话键落在本群成员流（gid~member）的行按窗累加
-   * 三桶（命中 / 未命中 / 输出）。cost / mineCost = 窗内计费等效量（权重取
-   * viewer 的 settings.group.rhythmWeights，以未命中输入价为 1）；raw = 不加权
-   * 的 token 总量（引导行括号里给模型对照）。流水是尽力面（收束信丢失由宿主
-   * boot 对账回填；2026-12-12 实测缺额 2–3%）——缺席 / 截窗 / 坏行 = 少计，
+   * 三桶（命中 / 未命中 / 输出）。cost = 窗内计费等效量（权重取 viewer 的
+   * settings.group.rhythmWeights，以未命中输入价为 1）——只判档位，不进引导行
+   * 文（cr-1742：mineCost / raw 无消费方已删）。流水是尽力面（收束信丢失由
+   * 宿主 boot 对账回填；2026-12-12 实测缺额 2–3%）——缺席 / 截窗 / 坏行 = 少计，
    * 闸偏松不失灵。
    */
-  recentSpend(groupId: string, viewer: string, sinceMs: number, nowMs = Date.now()): { cost: number; mineCost: number; raw: number } {
+  recentSpend(groupId: string, viewer: string, sinceMs: number, nowMs = Date.now()): { cost: number } {
     const weights = groupRhythmWeightsOf((this.ctx.get('agents', false) as { settingsOf?(id: string, name?: string): unknown } | undefined)?.settingsOf?.(viewer, 'group'));
     const keyPrefix = '"conversationId":"' + groupId + '~';
     let cost = 0;
-    let mineCost = 0;
-    let raw = 0;
     for (const file of usageFlowFilesOf(this.dataRoot, sinceMs, nowMs)) {
       // 先串滤再解析：全实例流水里他群 / 他会话的行不物化
       for (const line of readTailLines(file, USAGE_TAIL_BYTES)) {
@@ -697,14 +695,10 @@ export class GroupShim extends Service {
         }
         const ts = typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : Number.NaN;
         if (!(ts >= sinceMs) || !(ts <= nowMs)) continue;
-        const b = bucketsOfFlowLine(r);
-        const c = billingEquivalentOf(b, weights);
-        raw += b.cacheHit + b.cacheMiss + b.completion;
-        cost += c;
-        if (r.agent === viewer) mineCost += c;
+        cost += billingEquivalentOf(bucketsOfFlowLine(r), weights);
       }
     }
-    return { cost, mineCost, raw };
+    return { cost };
   }
 
   /**
