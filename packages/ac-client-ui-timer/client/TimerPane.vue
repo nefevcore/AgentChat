@@ -321,10 +321,13 @@ export default { name: 'TimerPane' };
 .timer-error { color: var(--err); font-size: var(--fs-sm); }
 
 /* 触发 / 终结控件格：kit Select 与 Input 缺省通栏——并排格子里各取所需宽度
-   （放不下自动折行）。首格 = 类型下拉（定宽，切换选项不跳） */
+   （放不下自动折行）。下拉宽随文案、下限 96px（与同行 Input 同档）：首格类型下拉
+   四档文案皆 ≤ 3 字（≤ 81px）落在下限内——切换选项仍不跳；长文案（基准 / 停机
+   策略）按内容伸展、max-width 收敛。cr-1758 2026-12-15：原首格定宽 120 致 2 字文案
+   留 52px 死空间——下拉「间隙大」的根因在此；触发器箭头（固定 22px）评估后保留
+   （cr-181 去填充底后箭头是 Select 与 Input 唯一视觉区分） */
 .timer-grid { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.timer-grid > :first-child { flex: 0 0 120px; }
-.timer-grid :deep(.ui-sel:not(:first-child)) { flex: 0 0 auto; width: auto; min-width: 120px; max-width: 100%; }
+.timer-grid :deep(.ui-sel) { flex: 0 0 auto; width: auto; min-width: 96px; max-width: 100%; }
 .timer-grid :deep(.ui-input) { flex: 0 0 96px; }
 .timer-grid :deep(input[type='datetime-local']) { flex-basis: 190px; }
 .timer-grid .timer-input-wide { flex-basis: 190px; }
