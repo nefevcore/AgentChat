@@ -51,6 +51,7 @@ import {
 } from 'ac-archive-core';
 import type { ToolCall, ToolResult } from 'ac-tools';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { ARCHIVE_RUN_ORIGIN } from 'ac-core-utils'; // 整理轮成因词单源（cr-1751——usage 记账 / 群节奏刻度按它判）
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
 
@@ -83,7 +84,20 @@ export interface ArchiveTrigger {
   /** 适用面谓词（缺省全适用）；触发器自声明——如 run-count 只 appliesTo 自会话桶 */
   appliesTo?: (uuid: string) => boolean;
   /** 触发判定（ctx 字段随注册面扩展） */
-  shouldTrigger: (ctx: { uuid: string; activeTokens: number; runCountSinceCompaction: number; lastRunAt: number; ledgerBytes: number }) => boolean;
+  shouldTrigger: (ctx: TriggerCtx) => boolean;
+}
+
+/** 触发器求值 ctx（首版字段——新字段按需加，注册式扩展点即在此） */
+export interface TriggerCtx {
+  uuid: string;
+  activeTokens: number;
+  /** 上次压缩后的 run 数（无压缩代 = 全部 run；整理轮与压缩合成 run 不计） */
+  runCountSinceCompaction: number;
+  /** 已有压缩代（false = 从未压缩——滞回不适用，首代按软阈值触发） */
+  compacted: boolean;
+  lastRunAt: number;
+  /** 活跃账本字节（未被最新压缩代 shadow 的行——ledger-bytes 触发器口径，cr-1752） */
+  ledgerBytes: number;
 }
 
 export interface ArchiveRowOptions {
@@ -139,6 +153,46 @@ const MIN_BYTES_PER_TOKEN = 3;
  */
 const VERDICT_VERSION = 1;
 
+/**
+ * 压缩产出滞回（cr-1752）：已压缩过且上次压缩后 run 数不足本值时，软触发器
+ *（token 阈值 / 账本字节）不生效，只有硬上限（活跃估算 > maxContextTokens）才触发。
+ * 现场（news~news 2026-12-13：35 轮 cron 35 次压缩）：压缩后基线（系统提示 +
+ * 概要 ≈ 28k）+ 单轮增长（30~90k）≥ 软阈值（60k）→ 每轮都压缩，整理轮 ¥0.13/次
+ * 买不到一轮余量。软阈值本意是「留余量」，基线贴着阈值时失效；按 run 数计的
+ * 滞回让一次压缩至少买 K 轮余量，与阈值配置解耦。硬上限不受滞回约束——资源
+ * 事实优先（估算失真时 ledger-bytes 的兜底延迟 ≤ K 轮）。按账本事实派生，跨壳代
+ * 有效（lastCompactionAt 10 分钟冷却是内存态、换代即丢——两者互补）。
+ */
+const MIN_RUNS_AFTER_COMPACTION = 2;
+
+/**
+ * 活跃账本字节（ledger-bytes 触发器口径，cr-1752）：只计未被最新压缩代 shadow 的
+ * 行（rowShadowedBy 同谓词；无压缩代 = 整文件；无 seq 无数字 ts 的行保守计入）。
+ * 原按整个 messages.jsonl 计：压缩事件行与历代 archive-summary 行永留主日志
+ *（cr-1189：foldDigestOf 读主日志 contexts），news~news 15MB 里 14.8MB 是摘要行
+ * ——逻辑压缩后文件不缩 → 字节阈（480KB）恒超 → 与 token 阈值无关地每轮触发
+ *（cr-1556 遗留）。兜底语义不变：漏估的活跃行（未知行型 / 大载荷）照样计入字节，
+ * 只是不再被已出清的旧代撑大。
+ *
+ * 整理轮残留（归档整理请求行 + 整理轮自身的行，isArchiveReviewResidue 词汇单源）
+ * 不计：token 侧 activeTokens 走 replayProjection(activeOnly) 已按 cr-1702 出清
+ * 整理轮——字节侧若仍计入，压缩刚落、整理轮刚收尾的瞬间分子含残留、分母不含，
+ * 字节/token 虚高（news~news 实测一次快照 11 字节/token，稳定态 4.7）；两口径
+ * 的活跃集必须同集，安全网的不等式才有意义。
+ */
+function activeLedgerBytesOf(rows: LedgerRow[], lastGen: ReturnType<typeof readDomainFacts>['compactions'][number] | undefined): number {
+  let bytes = 0;
+  for (const r of rows) {
+    if (isArchiveReviewResidue({ source: r.source, run: r.run })) continue;
+    if (lastGen !== undefined && rowShadowedBy(
+      { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { timestamp: rowTsOf(r)! } : {}) },
+      lastGen,
+    )) continue;
+    bytes += Buffer.byteLength(JSON.stringify(r), 'utf-8');
+  }
+  return bytes;
+}
+
 interface TriggerVerdict {
   v: number;
   /** 评估输入身份：会话目录文件指纹 + 生效阈值（见 ArchiveShellService.sessionFingerprint） */
@@ -172,7 +226,7 @@ export class ArchiveShellService extends Service {
     },
     {
       id: 'ledger-bytes',
-      description: '账本落盘字节超硬上限（估算兜底——token 估算漏计不得让归档失去入口）',
+      description: '活跃账本字节超硬上限（估算兜底——只计未压缩出清的行；token 估算漏计不得让归档失去入口）',
       shouldTrigger: (t) => t.ledgerBytes > thresholdOf(this.budgetsFor(t.uuid)) * LEDGER_BYTES_PER_TOKEN,
     },
   ];
@@ -312,11 +366,20 @@ export class ArchiveShellService extends Service {
    *  shadow 的行剔除（rowShadowedBy 单源谓词：时刻放行前置 → seq 位置维
    *  → 时刻维；无 seq 无数字 ts 的 v1 行由文件位置维兜底——此处无位置
    * 信息，保守放行）。伪行按其 run 的末事实 seq/ts 判（与 foldLlmReplay
-   * 的 orphan slot 判定同源）。 */
-  private estimateOf(uuid: string, opts: { activeOnly?: boolean } = {}): number {
+   * 的 orphan slot 判定同源）。
+   *
+   *  **为什么不是直读 sessionIndex**（cr-1160 P4 三口径收敛）：session-index 是
+   *  宿主侧行（host.yml），本行在壳进程（shell.yml）——ctx.get('sessionIndex')
+   *  跨进程恒 undefined，软取即死代码（实施期实证）。壳侧持有账本读面
+   *（ac-ledger）足以自算：boundaries = 本域压缩代 → rowShadowedBy 过滤 → 回放
+   *  口径估算。与宿主侧 activeContextTokens（索引 est_tokens 累加）同语义、不同
+   *  实现——两进程各自算自己需要的那份，不跨进程递话（架构红线：能力间不传引用）。
+   *  opts.rows / facts：调用方已读过的账本行面 / 域事实直传（triggerCtxOf 一次
+   *  读面供估算与字节口径共用——cr-1752）。 */
+  private estimateOf(uuid: string, opts: { activeOnly?: boolean; rows?: LedgerRow[]; facts?: ReturnType<typeof readDomainFacts> } = {}): number {
     const dir = this.sessionDir(uuid);
-    const { rows } = readLedger(dir);
-    const facts = readDomainFacts(dir, this.agentId);
+    const rows = opts.rows ?? readLedger(dir).rows;
+    const facts = opts.facts ?? readDomainFacts(dir, this.agentId);
     const fold = foldSession(this.dataRoot, uuid, [dir]);
     // cr-1245 B2 投影单源：shadow 过滤 + 伪行合成（版本判据 = 行面，cr-1214）
     // 全在 ac-archive-core replayProjection。摘要头恒 null（cr-1274 V3 单源：
@@ -339,23 +402,37 @@ export class ArchiveShellService extends Service {
     if (running !== undefined) return running; // 在途编排：合并等待（同拍至多一次）
     // cr-1245 B5 触发冷却（防 cr-1229 循环归档）：上次压缩收束后 10 分钟内
     // 不再重复触发整编（计量违例/估算失真的止损闸——归档后仍超阈说明口径
-    // 有病，重复归档只会越滚越大；冷却窗给诊断留时间）。
+    // 有病，重复归档只会越滚越大；冷却窗给诊断留时间）。内存态、换代即丢；
+    // 持久的按 run 数滞回见 triggerHit（cr-1752）。
     const lastGen = this.lastCompactionAt.get(uuid);
     if (lastGen !== undefined && Date.now() - lastGen < 10 * 60_000) return;
-    const ctx = this.triggerCtxOf(uuid);
-    const hit = this.triggers.some((t) => (t.appliesTo?.(uuid) ?? true) && t.shouldTrigger(ctx));
-    if (!hit) return;
+    if (!this.triggerHit(uuid, this.triggerCtxOf(uuid))) return;
     await this.requestArchive(uuid);
   }
 
-  /** 触发器 ctx 数据面（首版字段——新字段按需加，注册式扩展点即在此） */
-  private triggerCtxOf(uuid: string): { uuid: string; activeTokens: number; runCountSinceCompaction: number; lastRunAt: number; ledgerBytes: number } {
-    const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
+  /** 触发判定单源（maybeArchive 单会话面 / archiveAll 批量面共用）：滞回窗内
+   * （已压缩过且 run 数 < MIN_RUNS_AFTER_COMPACTION）只认硬上限——活跃估算 >
+   *  maxContextTokens；窗外遍历触发器注册表（appliesTo 过滤后 OR 求值）。 */
+  private triggerHit(uuid: string, ctx: TriggerCtx): boolean {
+    if (ctx.compacted && ctx.runCountSinceCompaction < MIN_RUNS_AFTER_COMPACTION) {
+      return ctx.activeTokens > this.budgetsFor(uuid).maxContextTokens;
+    }
+    return this.triggers.some((t) => (t.appliesTo?.(uuid) ?? true) && t.shouldTrigger(ctx));
+  }
+
+  /** 触发器 ctx 数据面（账本 / 事实各读一次——估算与字节口径共用读面） */
+  private triggerCtxOf(uuid: string): TriggerCtx {
+    const dir = this.sessionDir(uuid);
+    const facts = readDomainFacts(dir, this.agentId);
+    const rows = readLedger(dir).rows;
     // 最新压缩代边界（多域取最大 endTs——本域单写者视角取本域代即可）
     const lastGen = facts.compactions.at(-1);
     let runCount = 0;
     let lastRunAt = 0;
-    for (const rf of facts.runs.values()) {
+    for (const [run, rf] of facts.runs) {
+      // 整理轮不是会话增长（其 run-end 收束于压缩前，本就按 endTs 排除——显式判防时刻相等的边界）；
+      // 压缩合成 run（<ts>-compaction-<uuid>）与压缩事件同刻落账，endTs <= lastGen.endTs 排除
+      if (isArchiveReviewResidue({ run })) continue;
       const endTs = rf.end?.timestamp ?? 0;
       if (lastGen !== undefined && lastGen.endTs > 0 && endTs > 0 && endTs <= lastGen.endTs) continue; // 压缩前代 run 不计
       runCount += 1;
@@ -363,10 +440,11 @@ export class ArchiveShellService extends Service {
     }
     return {
       uuid,
-      activeTokens: this.activeTokensOf(uuid),
+      activeTokens: this.estimateOf(uuid, { activeOnly: true, rows, facts }),
       runCountSinceCompaction: runCount,
+      compacted: lastGen !== undefined,
       lastRunAt,
-      ledgerBytes: this.ledgerBytesOf(uuid),
+      ledgerBytes: activeLedgerBytesOf(rows, lastGen),
     };
   }
 
@@ -448,19 +526,8 @@ export class ArchiveShellService extends Service {
     }
   }
 
-  /** 活跃上下文估算（cr-1160 P4 三口径收敛——阈值检测口径）。
-   *
-   *  **为什么不是直读 sessionIndex**：session-index 是宿主侧行（host.yml），
-   *  本行在壳进程（shell.yml）——ctx.get('sessionIndex') 跨进程恒 undefined，
-   *  软取即死代码（实施期实证）。壳侧持有账本读面（ac-ledger）足以自算：
-   *  boundaries = 本域压缩代 → rowShadowedBy 过滤 → 回放口径估算。与宿主侧
-   *  activeContextTokens（索引 est_tokens 累加）同语义、不同实现——两进程各
-   *  自算自己需要的那份，不跨进程递话（架构红线：能力间不传引用）。 */
-  private activeTokensOf(uuid: string): number {
-    return this.estimateOf(uuid, { activeOnly: true });
-  }
-
-  /** 账本落盘字节（ledger-bytes 触发器口径——估算兜底的硬事实面） */
+  /** 账本落盘总字节（文件 stat，不读账本——archiveAll 剪枝用：整文件是活跃字节的
+   *  超集，整文件 ≤ 阈值×MIN_BYTES_PER_TOKEN 即可排除。触发器口径见 activeLedgerBytesOf） */
   private ledgerBytesOf(uuid: string): number {
     try {
       return fs.statSync(path.join(this.sessionDir(uuid), 'messages.jsonl')).size;
@@ -545,7 +612,7 @@ export class ArchiveShellService extends Service {
         //（不落第二行）——请求行即入站行（V3 指令面单源，设计如此；receiveEvent
         // 的 hasInboundRow / 恢复面补行门 / 链跑 deliverQueuedRow 同键自洽）。
         await conv.deliver(this.agentId, this.reviewPrompt(uuid), {
-          origin: 'archive',
+          origin: ARCHIVE_RUN_ORIGIN,
           conversationId: uuid,
           requestId,
           timeoutMs: this.timeoutMs,
@@ -554,7 +621,7 @@ export class ArchiveShellService extends Service {
           // + 请求标记
           //（授权绑定面：消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
           // session_digest 守卫据此判定「本 run 是整理轮」）
-          meta: { origin: 'archive', [ARCHIVE_REVIEW_REQUEST_META]: true },
+          meta: { origin: ARCHIVE_RUN_ORIGIN, [ARCHIVE_REVIEW_REQUEST_META]: true },
         });
       } catch (err: unknown) {
         this.ctx.logger.warn('[archive] 整理轮投递失败（' + uuid + '）: ' + String(err));
@@ -1136,10 +1203,9 @@ export class ArchiveShellService extends Service {
           }
           continue;
         }
-        // 触发 ctx 按需算一次（cr-1629：此前写在 some 回调里——每个触发器各折叠
-        // 估算一遍，缺省两个触发器 = 每会话双倍开销）
-        let ctx: ReturnType<ArchiveShellService['triggerCtxOf']> | undefined;
-        const hit = this.triggers.some((t) => (t.appliesTo?.(uuid) ?? true) && t.shouldTrigger((ctx ??= this.triggerCtxOf(uuid))));
+        // 触发判定单源 triggerHit（ctx 算一次——cr-1629：此前写在 some 回调里，
+        // 每个触发器各折叠估算一遍）
+        const hit = this.triggerHit(uuid, this.triggerCtxOf(uuid));
         if (!this.customTrigger) {
           this.verdictsOf().set(uuid, { v: VERDICT_VERSION, fp, threshold, hit, at: Date.now() });
           this.verdictsDirty = true;

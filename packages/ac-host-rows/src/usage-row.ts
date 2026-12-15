@@ -236,20 +236,16 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
           svc.reportStepPending(p.conversationId, { ts: p.ts, hit: p.hit, miss: p.miss });
           return;
         }
-        // 归档整理轮（cr-1398：壳 settleRun origin='archive' 随信）不记账：
-        // 巨型整理上下文顶掉桶 lastContextPrompt / 进 KV timeline → 压缩后
-        // 前端 livePrompt 读到旧代值（70%+ 滞留）。只清 pending（主线
-        // loop/after-run 守卫同款）。
-        if (p.origin === 'archive') {
-          svc.discardStepPending(p.conversationId);
-          return;
-        }
+        // 归档整理轮（壳 settleRun origin='archive' 随信）成因透传入账（cr-1751：
+        // reportMeter 内分流——累加轨记、覆盖轨 / KV timeline 不记、pending 出清；
+        // cr-1398 曾在此整体丢弃，压缩成本从看板蒸发）
         svc.reportMeter({
           agent: p.agent,
           model: p.model,
           finish: p.finish,
           usage: p.usage,
           conversationId: p.conversationId,
+          ...(p.origin !== undefined ? { origin: p.origin } : {}),
           ...(p.stepCache !== undefined ? { stepCache: p.stepCache } : {}),
         });
       });

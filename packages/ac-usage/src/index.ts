@@ -7,8 +7,15 @@
 //   · 双轨语义在契约（ac-agent-loop LoopRunUsage，M12 进契约）：
 //     覆盖 = 当次上下文（末步 prompt/total）· 累加 = 总用量
 //     （promptAccumulated/completion）· cache hit/miss · react_steps
+//   · 归档整理轮（origin=archive，cr-1751）：累加轨照记（真实计费事实——
+//     cr-1398 为保覆盖轨/KV 轨曾整体不记账，压缩成本从看板蒸发 12-03 起）；
+//     覆盖轨（lastContextPrompt/lastCache*）与 KV timeline 不记（整理轮的
+//     巨型上下文不代表会话占用——cr-1398 守卫语义收窄到此）
 //   · 审计流水：<root>/usage/usage-<date>.jsonl（本服务自有目录，
-//     ADR-5；append 失败尽力而为不阻塞事件链）
+//     ADR-5；append 失败尽力而为不阻塞事件链；文件名 = UTC 日切片）
+//   · 日/小时桶键 = 展示时区墙钟切分（options.tz → resolveTimezone，缺省
+//     DEFAULT_TZ——cr-1751：此前日桶 UTC、小时桶进程本地，同一 byDayHour
+//     键里两个时区）
 //   · 查询面：内存聚合（boot 起）byAgent/byModel/byDay/byDayModel/byDayPair/
 //     byPair/byConversation/bySelfSession/conversationTimeline/totals/auditFiles
 //
@@ -21,7 +28,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { isArchiveReviewRun, utcDayKey } from 'ac-core-utils'; // 机制 run 标记（cr-318）/ UTC 日键（cr-1052）——下沉纯库
+import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun, resolveTimezone, utcDayKey, zonedDayKey, zonedHour } from 'ac-core-utils'; // 机制 run 标记（cr-318）/ 整理轮成因词（cr-1751）/ 日键：文件名 UTC（cr-1052）、桶键展示时区（cr-1751）
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import type { LoopRunResult, LoopRunUsage } from 'ac-agent-loop';
 
@@ -29,6 +36,8 @@ import type { LoopRunResult, LoopRunUsage } from 'ac-agent-loop';
 export interface UsageRowOptions {
   /** 数据根（缺省 './data'；审计流水 = <root>/usage/usage-<date>.jsonl） */
   root?: string;
+  /** 聚合日/小时桶的展示时区（IANA 名；空/非法 → DEFAULT_TZ。存储文件名仍 UTC 日切片） */
+  tz?: string;
 }
 
 /** 聚合桶（按 agent / 按模型两个维度共用形状） */
@@ -58,19 +67,23 @@ export interface UsageAggregate {
    * 时间，工具执行/编排/重试退避不计入；旧流水行无此键 = 0（速率不显示）。
    */
   elapsedMs?: number;
+  /** 其中归档整理轮 run 数（origin=archive；计入 runs 与全部累加轨，不计覆盖轨——cr-1751） */
+  archiveRuns: number;
+  /** 其中归档整理轮的 total 累加（看板「压缩成本」的 token 口径） */
+  archiveTokens: number;
 }
 
 /** 按日聚合桶（M15：跨天可比） */
 export interface UsageDayAggregate extends UsageAggregate {
-  /** YYYY-MM-DD（流水行 timestamp 的本地日期） */
+  /** YYYY-MM-DD（展示时区 tz 的墙钟日——cr-1751；文件名仍 UTC 日） */
   date: string;
 }
 
 /** 按日 × 小时交叉聚合桶（负载热力图数据源，cr-1570） */
 export interface UsageDayHourAggregate extends UsageAggregate {
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD（展示时区 tz） */
   date: string;
-  /** 0-23（服务器本地小时） */
+  /** 0-23（展示时区 tz 的小时——与 date 同 tz，cr-1751） */
   hour: number;
 }
 
@@ -123,21 +136,30 @@ function emptyAggregate(): UsageAggregate {
     lastCacheMiss: 0,
     cacheHit: 0,
     cacheMiss: 0,
+    archiveRuns: 0,
+    archiveTokens: 0,
   };
 }
 
-function mergeAggregate(acc: UsageAggregate, usage: LoopRunUsage): void {
+/** 一次 run 入桶：累加轨恒记；覆盖轨只记普通 run（归档整理轮的巨型上下文
+ *  不代表会话占用——cr-1398 / cr-1751） */
+function mergeAggregate(acc: UsageAggregate, usage: LoopRunUsage, opts: { archive?: boolean } = {}): void {
   acc.runs += 1;
   acc.steps += usage.steps;
   acc.prompt += usage.promptAccumulated;
   acc.completion += usage.completion;
   acc.total += usage.totalAccumulated ?? usage.promptAccumulated + usage.completion;
-  acc.lastContextPrompt = usage.prompt; // 覆盖轨：当次上下文
-  acc.lastCacheHit = usage.cacheHit ?? 0; // 覆盖轨：末 run 缓存命中
-  acc.lastCacheMiss = usage.cacheMiss ?? 0;
   acc.cacheHit += usage.cacheHit ?? 0;
   acc.cacheMiss += usage.cacheMiss ?? 0;
   if (usage.elapsedMs != null) acc.elapsedMs = (acc.elapsedMs ?? 0) + usage.elapsedMs;
+  if (opts.archive === true) {
+    acc.archiveRuns += 1;
+    acc.archiveTokens += usage.totalAccumulated ?? usage.promptAccumulated + usage.completion;
+    return;
+  }
+  acc.lastContextPrompt = usage.prompt; // 覆盖轨：当次上下文
+  acc.lastCacheHit = usage.cacheHit ?? 0; // 覆盖轨：末 run 缓存命中
+  acc.lastCacheMiss = usage.cacheMiss ?? 0;
 }
 
 /** 聚合桶字段级相加（acc += usage；覆盖轨取 usage 侧）——byPair/byDayPair 查询合并单源 */
@@ -152,6 +174,8 @@ function addAggregate(acc: UsageAggregate, usage: UsageAggregate): void {
   acc.lastCacheMiss = usage.lastCacheMiss;
   acc.cacheHit += usage.cacheHit;
   acc.cacheMiss += usage.cacheMiss;
+  acc.archiveRuns += usage.archiveRuns;
+  acc.archiveTokens += usage.archiveTokens;
   if (usage.elapsedMs != null) acc.elapsedMs = (acc.elapsedMs ?? 0) + usage.elapsedMs;
 }
 
@@ -164,6 +188,8 @@ interface UsageAuditLine {
   usage: LoopRunUsage;
   /** 会话键（M15 入账；byPair 维度数据基础） */
   conversationId?: string;
+  /** run 成因（cr-1751 随行落盘：'archive' = 归档整理轮——回放按它分流覆盖轨；缺席 = 普通 run） */
+  origin?: string;
   /** 步级缓存摘要（cr-232 走势粒度：[{ts, hit, miss}]，仅含缓存字段）——
    *  run 级 usage 不含 steps，走势细化所需的最小投影在这里落盘 */
   stepCache?: Array<{ ts: number; hit: number; miss: number }>;
@@ -188,6 +214,7 @@ function parseAuditLine(raw: string): UsageAuditLine | null {
       finish: typeof parsed.finish === 'string' ? parsed.finish : '',
       usage: parsed.usage,
       ...(typeof parsed.conversationId === 'string' ? { conversationId: parsed.conversationId } : {}),
+      ...(typeof parsed.origin === 'string' ? { origin: parsed.origin } : {}),
       ...(Array.isArray(parsed.stepCache) ? { stepCache: parsed.stepCache.filter(isStepCacheRow) } : {}),
     };
   } catch {
@@ -202,17 +229,18 @@ function isStepCacheRow(v: unknown): v is { ts: number; hit: number; miss: numbe
   return typeof r.ts === 'number' && typeof r.hit === 'number' && typeof r.miss === 'number';
 }
 
-/** 小时键（0-23；服务器本地小时——热力图呈现"作息"用本地时区；无效时间戳回落 'unknown'） */
-function hourOf(timestamp: string): string {
+/** 小时键（0-23；展示时区 tz 的小时——热力图呈现"作息"；无效时间戳回落 'unknown'） */
+function hourOf(timestamp: string, tz: string): string {
   const d = new Date(timestamp);
-  return Number.isNaN(d.getTime()) ? 'unknown' : String(d.getHours());
+  return Number.isNaN(d.getTime()) ? 'unknown' : String(zonedHour(d, tz));
 }
 
-/** UTC 日键（YYYY-MM-DD；与流水文件名同口径——ledger 时间戳即 UTC ISO，cr-1052 收口） */
-function dayKeyOf(line: UsageAuditLine): string {
+/** 日键（YYYY-MM-DD；展示时区 tz 的墙钟日——cr-1751 起与小时键同 tz；流水
+ *  文件名仍 UTC 日切片（存储口径，cr-1052）；无效时间戳回落 'unknown'） */
+function dayKeyOf(line: UsageAuditLine, tz: string): string {
   if (line.timestamp) {
     const d = new Date(line.timestamp);
-    if (!Number.isNaN(d.getTime())) return utcDayKey(d);
+    if (!Number.isNaN(d.getTime())) return zonedDayKey(d, tz);
   }
   return 'unknown';
 }
@@ -220,6 +248,8 @@ function dayKeyOf(line: UsageAuditLine): string {
 export class UsageService extends Service {
   private dataRoot: string;
   private usageDir: string;
+  /** 聚合日/小时桶的展示时区（构造期归一；文件名仍 UTC 日——见 dayKeyOf） */
+  private tz: string;
   private byAgentMap = new Map<string, UsageAggregate>();
   private byModelMap = new Map<string, UsageAggregate>();
   private byDayMap = new Map<string, UsageAggregate>();
@@ -252,27 +282,29 @@ export class UsageService extends Service {
     super(ctx, 'usage');
     this.dataRoot = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data');
     this.usageDir = path.join(this.dataRoot, 'usage');
+    this.tz = resolveTimezone(options.tz);
     this.replayAuditFiles(); // M15：持久聚合回读（重启不丢看板）
 
     this.ctx.on('loop/after-run', (request, result) => {
-      // 机制标记 run（归档整理，M20）不记账：巨型整理上下文会顶掉该桶
-      // lastContextPrompt、污染 tokens 仪表（src META_ARCHIVE_REVIEW 消费方）。但其步级缓存已进
-      // pending（after-step 不识别 run 语义）——此处一并清理，避免残留重复段。
-      // cr-1398：V3（cr-1189）起整理轮走普通 deliver + meta.origin='archive'
-      //（ARCHIVE_REVIEW_META 键不再打）——成因词同判，守卫不得随机制面退役而失效。
-      if (isArchiveReviewRun(request.meta) || request.meta?.origin === 'archive') {
-        this.pendingTimelineMap.delete(request.conversationId ?? request.agent ?? '(anonymous)');
+      const conv = request.conversationId ?? request.agent ?? '(anonymous)';
+      // 机制标记 run（bench 评测等 M20 三不）不记账：其步级缓存已进 pending
+      //（after-step 不识别 run 语义）——一并清理，避免残留重复段。
+      if (isArchiveReviewRun(request.meta)) {
+        this.pendingTimelineMap.delete(conv);
         return;
       }
       try {
+        // 归档整理轮（cr-1189 V3 走普通 deliver + meta.origin='archive'）随成因
+        // 入账（cr-1751）：累加轨记、覆盖轨 / KV 轨不记——record 内分流
         this.record(
           request.agent ?? '(anonymous)',
           request.model,
           request.conversationId,
           result,
+          typeof request.meta?.origin === 'string' ? request.meta.origin : undefined,
         );
-        // 正式 timeline 已接管（record 内写入）——清 pending，下轮查询不再拼接本轮步
-        this.pendingTimelineMap.delete(request.conversationId ?? request.agent ?? '(anonymous)');
+        // 正式 timeline 已接管（record 内写入；整理轮不写 timeline）——清 pending，下轮查询不再拼接本轮步
+        this.pendingTimelineMap.delete(conv);
       } catch (err: unknown) {
         this.ctx.logger.warn(`[usage] 记账失败: ${String(err)}`);
       }
@@ -307,13 +339,6 @@ export class UsageService extends Service {
     pending.push(step);
   }
 
-  /** 丢弃 run 的临时步流（cr-1398：归档整理轮收束——不记账但清 pending，
-   *  与主线 loop/after-run 守卫同款；壳 usage-run 信带 origin='archive' 时由
-   *  宿主受理面调用）。 */
-  discardStepPending(conversationId: string): void {
-    this.pendingTimelineMap.delete(conversationId);
-  }
-
   /**
    * 外部计量入账（cr-538 additive——preview 宿主 usage 行消费事件信入口）：
    * 与 loop/after-run 订阅共用 mergeIntoMaps + 审计流水单源。主线行为
@@ -325,6 +350,8 @@ export class UsageService extends Service {
     finish: string;
     usage: LoopRunUsage;
     conversationId?: string;
+    /** run 成因（cr-1751：'archive' = 归档整理轮——累加轨记、覆盖轨 / KV 轨不记；缺席 = 普通 run） */
+    origin?: string;
     stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }>;
     /** 计量时刻（ISO——对账回填传历史时间；缺省 = 当前时刻） */
     timestamp?: string;
@@ -336,11 +363,12 @@ export class UsageService extends Service {
       finish: meter.finish,
       usage: meter.usage,
       ...(meter.conversationId !== undefined ? { conversationId: meter.conversationId } : {}),
+      ...(meter.origin !== undefined ? { origin: meter.origin } : {}),
       ...(meter.stepCache !== undefined && meter.stepCache.length > 0 ? { stepCache: meter.stepCache } : {}),
     };
-    this.mergeIntoMaps(meter.agent, meter.model, meter.conversationId, dayKeyOf(line), line.timestamp, line.stepCache, meter.usage);
-    // 正式 timeline 已接管——清 pending（主线 loop/after-run 订阅同款；宿主
-    // 进程无 loop 事件，事件信形态的清理归此入口，cr-760）
+    this.mergeIntoMaps(meter.agent, meter.model, meter.conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, meter.usage, meter.origin);
+    // 正式 timeline 已接管 / 整理轮 pending 出清——清 pending（主线 loop/after-run
+    // 订阅同款；宿主进程无 loop 事件，事件信形态的清理归此入口，cr-760）
     this.pendingTimelineMap.delete(meter.conversationId ?? meter.agent);
     try {
       fs.mkdirSync(this.usageDir, { recursive: true });
@@ -354,12 +382,13 @@ export class UsageService extends Service {
     }
   }
 
-  /** 记一次 run（聚合 + 审计流水） */
+  /** 记一次 run（聚合 + 审计流水；origin = run 成因，归档整理轮分流覆盖轨） */
   private record(
     agent: string,
     model: string,
     conversationId: string | undefined,
     result: LoopRunResult,
+    origin?: string,
   ): void {
     // 步级缓存摘要（cr-232 走势粒度）：仅含缓存字段——usage 无缓存数据的
     // 步不入（走势点 = 「有计量的步」序列）；全 run 无步数据 → 不写键（旧
@@ -380,9 +409,10 @@ export class UsageService extends Service {
       finish: result.finish,
       usage: result.usage,
       ...(conversationId !== undefined ? { conversationId } : {}),
+      ...(origin !== undefined ? { origin } : {}),
       ...(stepCache.length > 0 ? { stepCache } : {}),
     };
-    this.mergeIntoMaps(agent, model, conversationId, dayKeyOf(line), line.timestamp, line.stepCache, result.usage);
+    this.mergeIntoMaps(agent, model, conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, result.usage, origin);
     try {
       fs.mkdirSync(this.usageDir, { recursive: true });
       fs.appendFileSync(
@@ -396,7 +426,9 @@ export class UsageService extends Service {
     }
   }
 
-  /** 八维聚合入账（record 与 replayAuditFiles 共用单源——新增维度两边不再走散） */
+  /** 八维聚合入账（record 与 replayAuditFiles 共用单源——新增维度两边不再走散）。
+   *  origin=archive（归档整理轮）只进累加轨：覆盖轨与 KV timeline 不写——
+   *  整理轮的巨型上下文不代表会话占用（cr-1398），但 token 是真实计费事实（cr-1751） */
   private mergeIntoMaps(
     agent: string,
     model: string,
@@ -405,41 +437,45 @@ export class UsageService extends Service {
     timestamp: string,
     stepCache: Array<{ ts: number; hit: number; miss: number; prompt?: number }> | undefined,
     usage: LoopRunUsage,
+    origin?: string,
   ): void {
-    mergeAggregate(this.bucket(this.byAgentMap, agent), usage);
-    mergeAggregate(this.bucket(this.byModelMap, model), usage);
+    const track = { archive: origin === ARCHIVE_RUN_ORIGIN };
+    mergeAggregate(this.bucket(this.byAgentMap, agent), usage, track);
+    mergeAggregate(this.bucket(this.byModelMap, model), usage, track);
     const conv = conversationId ?? agent;
-    mergeAggregate(this.bucket(this.byConversationMap, conv), usage);
-    // 会话 run 级缓存序列（KV 走势数据源，cr-231；cr-232 步级行随行携带）
-    this.bucketTimeline(conv).push({
-      timestamp,
-      cacheHit: usage.cacheHit ?? 0,
-      cacheMiss: usage.cacheMiss ?? 0,
-      ...(stepCache !== undefined ? { steps: stepCache } : {}),
-    });
-    this.mergeAgentConv(agent, conv, usage);
-    mergeAggregate(this.bucket(this.byDayMap, day), usage);
-    mergeAggregate(this.bucket(this.byDayModelMap, `${day}|${model}`), usage);
-    mergeAggregate(this.bucket(this.byDayHourMap, `${day}|${hourOf(timestamp)}`), usage);
+    mergeAggregate(this.bucket(this.byConversationMap, conv), usage, track);
+    if (!track.archive) {
+      // 会话 run 级缓存序列（KV 走势数据源，cr-231；cr-232 步级行随行携带）
+      this.bucketTimeline(conv).push({
+        timestamp,
+        cacheHit: usage.cacheHit ?? 0,
+        cacheMiss: usage.cacheMiss ?? 0,
+        ...(stepCache !== undefined ? { steps: stepCache } : {}),
+      });
+    }
+    this.mergeAgentConv(agent, conv, usage, track);
+    mergeAggregate(this.bucket(this.byDayMap, day), usage, track);
+    mergeAggregate(this.bucket(this.byDayModelMap, `${day}|${model}`), usage, track);
+    mergeAggregate(this.bucket(this.byDayHourMap, `${day}|${hourOf(timestamp, this.tz)}`), usage, track);
     // 日 × (agent, 会话键) 行级留存（byDayPair 数据源）——分类推迟到查询时
     const dk = `${day}\u0000${agent}\u0000${conversationId ?? agent}`;
     const dayRow = this.byDayAgentConvMap.get(dk);
-    if (dayRow) mergeAggregate(dayRow.usage, usage);
+    if (dayRow) mergeAggregate(dayRow.usage, usage, track);
     else {
       const fresh = emptyAggregate();
-      mergeAggregate(fresh, usage);
+      mergeAggregate(fresh, usage, track);
       this.byDayAgentConvMap.set(dk, { day, agent, conversationId: conversationId ?? agent, usage: fresh });
     }
   }
 
   /** agent × 会话键交叉累加（同键合并） */
-  private mergeAgentConv(agent: string, conversationId: string, usage: LoopRunUsage): void {
+  private mergeAgentConv(agent: string, conversationId: string, usage: LoopRunUsage, track: { archive?: boolean }): void {
     const key = `${agent}\u0000${conversationId}`;
     const existing = this.byAgentConvMap.get(key);
-    if (existing) mergeAggregate(existing.usage, usage);
+    if (existing) mergeAggregate(existing.usage, usage, track);
     else {
       const fresh = emptyAggregate();
-      mergeAggregate(fresh, usage);
+      mergeAggregate(fresh, usage, track);
       this.byAgentConvMap.set(key, { agent, conversationId, usage: fresh });
     }
   }
@@ -464,7 +500,7 @@ export class UsageService extends Service {
         if (!row.trim()) continue;
         const line = parseAuditLine(row);
         if (!line) continue;
-        this.mergeIntoMaps(line.agent, line.model, line.conversationId, dayKeyOf(line), line.timestamp, line.stepCache, line.usage);
+        this.mergeIntoMaps(line.agent, line.model, line.conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, line.usage, line.origin);
         replayed++;
       }
     }
@@ -701,6 +737,8 @@ export class UsageService extends Service {
       out.total += acc.total;
       out.cacheHit += acc.cacheHit;
       out.cacheMiss += acc.cacheMiss;
+      out.archiveRuns += acc.archiveRuns;
+      out.archiveTokens += acc.archiveTokens;
       if (acc.elapsedMs != null) out.elapsedMs = (out.elapsedMs ?? 0) + acc.elapsedMs;
     }
     return out;

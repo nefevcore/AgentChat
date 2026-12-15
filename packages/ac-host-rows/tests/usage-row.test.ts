@@ -46,22 +46,30 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-1398：usage-run 带 origin=archive（归档整理轮）不入账不落流水，只清 pending', async () => {
+  it('cr-1751：usage-run 带 origin=archive（归档整理轮）累加轨入账、覆盖轨 / KV 轨不记、pending 出清；流水带 origin', async () => {
     const h = await boot();
     try {
+      // 普通 run 先锚定覆盖轨（prompt 100）
+      await report(h.desk, meterPayload('run-normal'));
       // 整理轮步级实时段先到（宿主 pending）
       await report(h.desk, { subject: 'usage-step', agent: 'alpha', conversationId: 'user~alpha', runId: 'run-arch', step: 0, ts: 1, hit: 700_000, miss: 20_000, prompt: 720_000 });
       expect(h.ctx.usage.conversationTimeline('user~alpha')).toHaveLength(1);
       await report(h.desk, { ...meterPayload('run-arch'), origin: 'archive', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 } });
-      expect(h.ctx.usage.byAgent().alpha).toBeUndefined();
-      expect(h.ctx.usage.byConversation()['user~alpha']).toBeUndefined();
-      expect(h.ctx.usage.conversationTimeline('user~alpha')).toHaveLength(0);
-      // 审计流水不落（整理轮不是计费事实）
-      const audit = fs.existsSync(path.join(ROOT, 'usage')) ? fs.readdirSync(path.join(ROOT, 'usage')).filter((f) => f.endsWith('.jsonl')) : [];
-      expect(audit).toHaveLength(0);
+      // 累加轨计入（cr-1398 曾整体丢弃 → 压缩成本从看板蒸发）；覆盖轨停在普通 run
+      expect(h.ctx.usage.byAgent().alpha).toMatchObject({ runs: 2, archiveRuns: 1, archiveTokens: 1_436_001, prompt: 1_436_150, lastContextPrompt: 100 });
+      // KV 轨只剩普通 run 的 run 级单点；整理轮的 720k 步点已出清（不进 timeline）
+      const tl = h.ctx.usage.conversationTimeline('user~alpha');
+      expect(tl).toHaveLength(1);
+      expect(tl.some((p) => p.prompt === 720_000)).toBe(false);
+      const audit = fs.readdirSync(path.join(ROOT, 'usage')).filter((f) => f.endsWith('.jsonl'));
+      expect(audit).toHaveLength(1);
+      const lines = fs.readFileSync(path.join(ROOT, 'usage', audit[0]), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(lines).toHaveLength(2);
+      expect(lines[0].origin).toBeUndefined();
+      expect(lines[1]).toMatchObject({ agent: 'alpha', origin: 'archive' });
       // 普通 run 照常入账（通道仍活）
-      await report(h.desk, meterPayload('run-normal'));
-      expect(h.ctx.usage.byAgent().alpha.runs).toBe(1);
+      await report(h.desk, meterPayload('run-normal-2'));
+      expect(h.ctx.usage.byAgent().alpha.runs).toBe(3);
     } finally {
       await h.dispose();
     }

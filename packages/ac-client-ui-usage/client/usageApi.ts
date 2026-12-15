@@ -27,6 +27,9 @@ interface PUsageAggregate {
   cacheMiss?: number;
   /** API 流时间合计（ms；速率分母，旧后端/旧流水无） */
   elapsedMs?: number;
+  /** 其中归档整理轮 run 数 / total 累加（origin=archive；cr-1751——旧后端缺失 → 0） */
+  archiveRuns?: number;
+  archiveTokens?: number;
 }
 
 export interface PUsageResult {
@@ -72,6 +75,9 @@ export interface UsageSummary {
     total_elapsed_ms?: number;
     last_step_prompt_tokens?: number;
     last_step_total_tokens?: number;
+    /** 其中归档整理轮（压缩机制成本；cr-1751 前的流水不含整理轮 → 0） */
+    archive_runs?: number;
+    archive_tokens?: number;
   };
   by_agent: Array<{
     agent: string;
@@ -99,13 +105,15 @@ export interface UsageSummary {
     total_elapsed_ms?: number;
     last_step_prompt_tokens?: number;
     last_step_total_tokens?: number;
+    archive_runs?: number;
+    archive_tokens?: number;
   }>;
   by_pair: Array<{ a: string; b: string; total_tokens: number; record_count: number }>;
   /** 按日期 × 端点对聚合（弦图统计范围；范围过滤按窗口行求和重建 by_pair） */
   by_day_pair?: Array<{ date: string; a: string; b: string; total_tokens: number; record_count: number }>;
   /** 按日期 × 模型聚合（模型份额面积图 + 排行；旧后端缺失 → 空数组） */
   by_day_llm?: Array<{ date: string; llm: string; total_prompt_tokens: number; total_completion_tokens: number; total_tokens: number }>;
-  /** 按日期 × 小时聚合（负载热力图，cr-1570；hour = 服务器本地小时；旧后端缺失 → undefined） */
+  /** 按日期 × 小时聚合（负载热力图，cr-1570；date/hour = 服务端展示时区墙钟切分〔cr-1751 起两维同 tz〕；旧后端缺失 → undefined） */
   by_day_hour?: Array<{ date: string; hour: number; runs: number; total_tokens: number }>;
   range?: { from: string | null; to: string | null };
 }
@@ -123,6 +131,8 @@ function aggRow(a: PUsageAggregate | undefined) {
     record_count: a?.runs ?? 0,
     last_used: '',
     total_elapsed_ms: a?.elapsedMs ?? 0,
+    archive_runs: a?.archiveRuns ?? 0,
+    archive_tokens: a?.archiveTokens ?? 0,
   };
 }
 
@@ -238,6 +248,8 @@ export function filterUsageRange(summary: UsageSummary, params: UsageRangeParams
       total_react_steps: sum((d) => d.total_react_steps ?? 0),
       total_records: sum((d) => d.record_count),
       total_elapsed_ms: sum((d) => d.total_elapsed_ms ?? 0),
+      archive_runs: sum((d) => d.archive_runs ?? 0),
+      archive_tokens: sum((d) => d.archive_tokens ?? 0),
     },
   };
 }

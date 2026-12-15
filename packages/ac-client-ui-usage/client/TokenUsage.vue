@@ -158,9 +158,10 @@ const apiTps = computed(() => (apiSeconds.value === null ? null : totalCompletio
 
 // ── 时间轴（升序连续日期，含零用量日——热力图空行 / 面积图空档都要占位）──
 const dataDays = computed<Day[]>(() => [...(data.value?.by_day ?? [])].sort((a, b) => a.date.localeCompare(b.date)));
-/** 窗口内连续日期：以数据实际覆盖的首末日为准（服务端 UTC 日键——浏览器
- *  本地日期在跨日时段会与数据日键错位：早上 8 点前 UTC 仍是昨天，按本地
- *  "今天"推轴会多出一列永远空的格子）。预设范围从末个数据日倒推 N 天。 */
+/** 窗口内连续日期：以数据实际覆盖的首末日为准（服务端展示时区日键——cr-1751 前
+ *  是 UTC 日键，浏览器本地日期在跨日时段会与数据日键错位：早上 8 点前 UTC 仍是
+ *  昨天，按本地"今天"推轴会多出一列永远空的格子；日键与浏览器时区不同时同样
+ *  以数据日为准）。预设范围从末个数据日倒推 N 天。 */
 const dates = computed<string[]>(() => {
   const ds = dataDays.value;
   if (ds.length === 0) return [];
@@ -296,10 +297,10 @@ const chordNodes = computed(() => {
             <strong class="tup-kpi-value">{{ formatNumber(totalCompletion) }}</strong>
             <span class="tup-kpi-sub">均 {{ avgOutPerReq === null ? '--' : formatNumber(avgOutPerReq) }} / 请求</span>
           </div>
-          <div class="tup-kpi" title="API 请求（run）数与 ReAct 步数">
+          <div class="tup-kpi" title="API 请求（run）数与 ReAct 步数；归档整理轮（压缩机制成本：计入请求与 token，cr-1751 起入账）单列——次数 · 占窗口 token 比">
             <span class="tup-kpi-label">请求</span>
             <strong class="tup-kpi-value">{{ formatNumber(data.overall.total_records) }}</strong>
-            <span class="tup-kpi-sub">{{ formatNumber(data.overall.total_react_steps) }} 步</span>
+            <span class="tup-kpi-sub">{{ formatNumber(data.overall.total_react_steps) }} 步<span v-if="(data.overall.archive_runs ?? 0) > 0"> · 压缩 {{ formatNumber(data.overall.archive_runs ?? 0) }} 次 {{ formatPct(data.overall.archive_tokens ?? 0, data.overall.total_tokens) }}</span></span>
           </div>
           <div class="tup-kpi" title="API 输出速率：补全 token ÷ API 流时间（不含工具执行/编排耗时；不含 prompt——上下文膨胀会虚高）">
             <span class="tup-kpi-label">速率</span>

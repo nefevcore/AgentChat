@@ -154,6 +154,16 @@ export function isArchiveReviewRun(meta: Record<string, unknown> | undefined): b
 }
 
 /**
+ * 归档整理轮的 run 成因词（cr-1189 V3 起整理轮 = 普通 deliver + meta.origin；
+ * cr-1398 起随 usage-run 信透传）。消费方按它判「压缩机制成本」：ac-usage /
+ * 宿主 usage 受理面累加轨照记、覆盖轨与 KV 轨不记（cr-1751——此前整体不记账，
+ * 压缩成本从看板蒸发）；群节奏刻度（recentSpend）不计（cr-1731 档位按帖子驱动
+ * 成本标定）。不扩 isArchiveReviewRun：那是「三不」语义载体，消费方含
+ * ws-bridge isHiddenRun——扩了会把整理轮流式帧重新隐藏（cr-1398 裁决）。
+ */
+export const ARCHIVE_RUN_ORIGIN = 'archive';
+
+/**
  * 工具名清单 → 规范化 LlmToolSpec[]（缺省 = 全部已注册工具；空清单 = 空集）。
  * M21/D4 顺序规范化（DSH M2b）：按工具名**字典序**——与注册顺序/插件
  * 装卸时序解耦（注册顺序是插件加载时序的产物，HMR/装卸即变 → 前缀

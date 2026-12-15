@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
 import type { LlmChatInput, LlmStreamChunk } from 'ac-llm';
-import { ARCHIVE_REVIEW_META } from 'ac-core-utils';
+import { ARCHIVE_REVIEW_META, DEFAULT_TZ, zonedDayKey, zonedHour } from 'ac-core-utils';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as toolsRow from 'ac-tools';
@@ -24,7 +24,7 @@ function tmpRoot(): string {
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
-async function boot(root: string) {
+async function boot(root: string, tz?: string) {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const rows = [
@@ -54,7 +54,7 @@ async function boot(root: string) {
     usageRow,
   ];
   for (const row of rows) {
-    const fiber = row === usageRow ? ctx.plugin(row as any, { root }) : ctx.plugin(row as any);
+    const fiber = row === usageRow ? ctx.plugin(row as any, { root, ...(tz !== undefined ? { tz } : {}) }) : ctx.plugin(row as any);
     await fiber;
     fibers.push(fiber);
   }
@@ -108,8 +108,8 @@ describe('ac-usage 双轨记账', () => {
     const dh = ctx.usage.byDayHour();
     expect(dh).toHaveLength(1);
     expect(dh[0]).toMatchObject({ runs: 2, prompt: 20, total: 26 });
-    expect(dh[0].hour).toBe(new Date().getHours());
-    expect(dh[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(dh[0].hour).toBe(zonedHour(new Date(), DEFAULT_TZ));
+    expect(dh[0].date).toBe(zonedDayKey(new Date(), DEFAULT_TZ));
     const dayTotal = ctx.usage.byDay().reduce((s, d) => s + d.total, 0);
     expect(dh.reduce((s, h) => s + h.total, 0)).toBe(dayTotal);
 
@@ -341,15 +341,56 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
   });
 
-  it('cr-1398：V3 整理轮（meta.origin=archive，无 archive-review 键）同样不记账且清 pending', async () => {
+  it('cr-1751：V3 整理轮（meta.origin=archive）累加轨入账、覆盖轨 / KV 轨不记、pending 出清；流水带 origin 且回放同口径', async () => {
     const root = tmpRoot();
+    {
+      const { ctx } = await boot(root);
+      // 普通 run 先锚定覆盖轨（mock 步 usage：prompt 10 / hit 6 / miss 4）
+      await ctx.agentLoop.run({ agent: 'a', model: 'mock-1', conversationId: 'a~user', messages: [{ role: 'user', content: 'q' }] });
+      // 整理轮步级实时段进 pending，收束时带 meta.origin=archive（cr-1189 V3 走普通 deliver）
+      ctx.emit('loop/after-step', 'a', { text: '', toolCalls: [], toolResults: [], usage: { prompt: 720_000, completion: 1, cacheHit: 700_000, cacheMiss: 20_000 }, ts: Date.now() } as never, { conversationId: 'a~user' } as never);
+      ctx.emit('loop/after-run', { agent: 'a', model: 'mock-1', conversationId: 'a~user', sender: 'a', source: 'event', meta: { origin: 'archive' }, messages: [] } as never, {
+        steps: [], text: '总结已提交', finish: 'completed', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 },
+      } as never);
+      // 累加轨计入（真实计费事实）；覆盖轨停在普通 run 的 prompt 10（cr-1398 守卫语义收窄到此）
+      expect(ctx.usage.byConversation()['a~user']).toMatchObject({ runs: 2, prompt: 1_436_010, completion: 4, archiveRuns: 1, archiveTokens: 1_436_001, lastContextPrompt: 10 });
+      expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(1); // 整理轮步不进 KV 轨、pending 已清
+      expect(ctx.usage.byDay()[0]).toMatchObject({ runs: 2, archiveRuns: 1, archiveTokens: 1_436_001 });
+      expect(ctx.usage.byAgent()['a']).toMatchObject({ archiveRuns: 1 });
+      expect(ctx.usage.totals()).toMatchObject({ runs: 2, archiveRuns: 1 });
+      const files = fs.readdirSync(path.join(root, 'usage')).filter((f) => f.endsWith('.jsonl'));
+      const lines = fs.readFileSync(path.join(root, 'usage', files[0]), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(lines).toHaveLength(2);
+      expect(lines[0].origin).toBeUndefined();
+      expect(lines[1]).toMatchObject({ agent: 'a', origin: 'archive' });
+      for (const { fibers } of booted.splice(0)) {
+        for (const fiber of [...fibers].reverse()) if (fiber.uid !== null) await fiber.dispose();
+      }
+    }
+    // 回放重建同口径：origin 随行落盘 → 覆盖轨分流不依赖进程内状态
     const { ctx } = await boot(root);
-    ctx.emit('loop/after-step', 'a', { text: '', toolCalls: [], toolResults: [], usage: { prompt: 720_000, completion: 1, cacheHit: 700_000, cacheMiss: 20_000 }, ts: Date.now() } as never, { conversationId: 'a~user' } as never);
-    ctx.emit('loop/after-run', { agent: 'a', model: 'mock-1', conversationId: 'a~user', sender: 'a', source: 'event', meta: { origin: 'archive' }, messages: [] } as never, {
-      steps: [], text: '总结已提交', finish: 'completed', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 },
-    } as never);
-    expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
-    expect(ctx.usage.byConversation()['a~user']).toBeUndefined();
+    expect(ctx.usage.byConversation()['a~user']).toMatchObject({ runs: 2, archiveRuns: 1, archiveTokens: 1_436_001, lastContextPrompt: 10 });
+    expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(1);
+  });
+
+  it('cr-1751：日 / 小时桶按展示时区墙钟切分（UTC 16:30 = 北京次日 00:30）；流水文件名仍 UTC 日', async () => {
+    const root = tmpRoot();
+    {
+      const { ctx } = await boot(root, 'Asia/Shanghai');
+      ctx.usage.reportMeter({ agent: 'a', model: 'm', finish: 'completed', conversationId: 'a~user', timestamp: '2026-12-13T16:30:00.000Z', usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 1 } });
+      expect(ctx.usage.byDay().map((d) => d.date)).toEqual(['2026-12-14']);
+      expect(ctx.usage.byDayHour()[0]).toMatchObject({ date: '2026-12-14', hour: 0 }); // 日与小时同 tz（此前小时走进程本地）
+      expect(ctx.usage.byDayModel()[0].date).toBe('2026-12-14');
+      expect(ctx.usage.byDayPair()[0].date).toBe('2026-12-14');
+      // 存储口径不变：文件名 = UTC 日切片
+      expect(fs.readdirSync(path.join(root, 'usage'))).toEqual(['usage-2026-12-13.jsonl']);
+      for (const { fibers } of booted.splice(0)) {
+        for (const fiber of [...fibers].reverse()) if (fiber.uid !== null) await fiber.dispose();
+      }
+    }
+    const { ctx } = await boot(root, 'Asia/Shanghai');
+    expect(ctx.usage.byDay().map((d) => d.date)).toEqual(['2026-12-14']); // 回放同口径
+    expect(ctx.usage.byDayHour()[0].hour).toBe(0);
   });
 
   it('旧流水行（无 stepCache）回退 run 合计单点（cr-232 兼容）', async () => {

@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
-import { listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
+import { ARCHIVE_RUN_ORIGIN, listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
 import { readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -546,6 +546,8 @@ interface UsageFlowLine {
   timestamp?: unknown;
   agent?: unknown;
   conversationId?: unknown;
+  /** run 成因（cr-1751 随行落盘）：'archive' = 归档整理轮——不计入群节奏刻度 */
+  origin?: unknown;
   usage?: {
     promptAccumulated?: unknown;
     completion?: unknown;
@@ -675,7 +677,9 @@ export class GroupShim extends Service {
    * 收束计量，带会话键）尾部，会话键落在本群成员流（gid~member）的行按窗累加
    * 三桶（命中 / 未命中 / 输出）。cost = 窗内计费等效量（权重取 viewer 的
    * settings.group.rhythmWeights，以未命中输入价为 1）——只判档位，不进引导行
-   * 文（cr-1742：mineCost / raw 无消费方已删）。流水是尽力面（收束信丢失由
+   * 文（cr-1742：mineCost / raw 无消费方已删）。归档整理轮行（origin=archive，
+   * cr-1751 起入流水）不计：档位刻度按帖子驱动的 run 成本标定（cr-1731），压缩
+   * 是机制开销不是群活跃度。流水是尽力面（收束信丢失由
    * 宿主 boot 对账回填；2026-12-12 实测缺额 2–3%）——缺席 / 截窗 / 坏行 = 少计，
    * 闸偏松不失灵。
    */
@@ -695,6 +699,7 @@ export class GroupShim extends Service {
         }
         const ts = typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : Number.NaN;
         if (!(ts >= sinceMs) || !(ts <= nowMs)) continue;
+        if (r.origin === ARCHIVE_RUN_ORIGIN) continue;
         cost += billingEquivalentOf(bucketsOfFlowLine(r), weights);
       }
     }

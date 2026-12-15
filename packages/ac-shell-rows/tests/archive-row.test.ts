@@ -109,15 +109,16 @@ function seedAgent(id: string, settings?: Record<string, unknown>) {
   }
 }
 
-/** 直落 N 行大内容（超阈值——每行 ~500 token × N） */
-async function seedBulkyConversation(ledger: LedgerService, uuid: string, agentId: string, rows: number) {
+/** 直落 N 行大内容（超阈值——每行 ~500 token × N）。offset：requestId 偏移
+ *  （同会话多次 seed 须错开——writer admission 幂等按键去重，同键第二次不落行） */
+async function seedBulkyConversation(ledger: LedgerService, uuid: string, agentId: string, rows: number, offset = 0) {
   const big = 'x'.repeat(2000);
   for (let i = 0; i < rows; i++) {
     await ledger.deliverRow(uuid, [agentId, 'user'], 'user', {
       role: 'agent',
       content: i % 2 === 0 ? big : '回复 ' + i,
       agent_id: i % 2 === 0 ? agentId : 'user',
-      requestId: 'seed-' + i,
+      requestId: 'seed-' + (offset + i),
       uuid,
     });
   }
@@ -929,6 +930,92 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.archive.maybeArchive('user~mu');
       const cmps = readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction');
       expect(cmps.length).toBe(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1752 压缩产出滞回：压缩后不足 2 个 run 时软阈值不触发（硬上限仍触发）；run 数达 2 后恢复', async () => {
+    // 现场（news~news 12-13）：压缩后基线 + 单轮增长 ≥ 软阈值 → 每轮都压缩。
+    seedAgent('sigma', { archive: { maxContextTokens: 4_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('sigma', { digestText: null });
+    try {
+      const uuid = 'user~sigma';
+      const dir = path.join(ROOT, 'agents', 'sigma', 'sessions', uuid);
+      const compactions = () => readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
+      const ctxOf = () => (h.archive as unknown as { triggerCtxOf(u: string): { activeTokens: number; runCountSinceCompaction: number; compacted: boolean } }).triggerCtxOf(uuid);
+      // 首代：从未压缩 → 软阈值照常触发（滞回不适用）
+      await seedBulkyConversation(h.ledger, uuid, 'sigma', 12);
+      let rep = await h.archive.archiveAll();
+      expect(rep.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      await h.archive.requestArchive(uuid);
+      expect(compactions()).toBe(1);
+      // 压缩后再堆内容到软阈值之上、硬上限之下（无 run-end → run 数 0）→ 滞回窗内不触发
+      await seedBulkyConversation(h.ledger, uuid, 'sigma', 12, 100);
+      const c = ctxOf();
+      expect(c).toMatchObject({ compacted: true, runCountSinceCompaction: 0 });
+      expect(c.activeTokens).toBeGreaterThan(2_000);
+      expect(c.activeTokens).toBeLessThan(4_000);
+      rep = await h.archive.archiveAll();
+      expect(rep.find((r) => r.conversationId === uuid)).toMatchObject({ skipped: true, reason: 'below-threshold' });
+      expect(compactions()).toBe(1);
+      // 两个 run 收束 → run 数达 MIN_RUNS_AFTER_COMPACTION → 软阈值恢复 → 第二代
+      await h.ledger.settleRun(uuid, ['sigma'], 'user', { role: 'agent', content: 'r1', agent_id: 'sigma', requestId: 'sr-1', uuid, run: 'run-sr-1' }, 'run-sr-1', 'completed');
+      await h.ledger.settleRun(uuid, ['sigma'], 'user', { role: 'agent', content: 'r2', agent_id: 'sigma', requestId: 'sr-2', uuid, run: 'run-sr-2' }, 'run-sr-2', 'completed');
+      expect(ctxOf().runCountSinceCompaction).toBe(2);
+      rep = await h.archive.archiveAll();
+      expect(rep.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      await h.archive.requestArchive(uuid);
+      expect(compactions()).toBe(2);
+      // 硬上限不受滞回约束：run 数 0 时活跃估算 > maxContextTokens 照样触发
+      await seedBulkyConversation(h.ledger, uuid, 'sigma', 24, 200);
+      const c2 = ctxOf();
+      expect(c2.runCountSinceCompaction).toBe(0);
+      expect(c2.activeTokens).toBeGreaterThan(4_000);
+      rep = await h.archive.archiveAll();
+      expect(rep.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      await h.archive.requestArchive(uuid);
+      expect(compactions()).toBe(3);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it('cr-1752 ledger-bytes 只计活跃字节：永留主日志的旧代摘要行不再撑大字节阈；活跃区大载荷兜底仍在', async () => {
+    // 现场（news~news）：主日志 15MB 里 14.8MB 是历代 archive-summary 行（cr-1189 永留），
+    // 整文件口径 → 字节阈 480KB 恒超 → 与 token 阈值无关地每轮触发。
+    seedAgent('nu', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('nu', { digestText: null });
+    try {
+      const uuid = 'user~nu';
+      const dir = path.join(ROOT, 'agents', 'nu', 'sessions', uuid);
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, 'messages.jsonl');
+      fs.writeFileSync(file, [
+        JSON.stringify({ type: 'session-header', version: 2, createdAt: new Date().toISOString(), participants: ['nu', 'user'], kind: 'agent-pair' }),
+        // 旧代摘要行：seq ≤ 边界 → shadowed（永留主日志——foldDigestOf 读主日志 contexts）
+        JSON.stringify({ type: 'context', role: 'context', source: 'archive-summary', content: 'x'.repeat(20_000), agent_id: 'nu', timestamp: 1_000, seq: 1 }),
+        // 整理轮残留（真实时序：请求行 + 整理轮终稿/run-end 都落在压缩事件之前）——token 侧
+        // replayProjection 按 cr-1702 出清，字节侧同样不计——否则压缩刚落的瞬间分子含残留、分母不含
+        JSON.stringify({ type: 'context', role: 'context', source: ARCHIVE_REVIEW_REQUEST_SOURCE, content: 'r'.repeat(30_000), agent_id: 'nu', timestamp: 1_500, seq: 2, requestId: 'archive-run-1' }),
+        JSON.stringify({ type: 'message', role: 'agent', content: '整理完成', agent_id: 'nu', timestamp: 1_600, seq: 3, run: 'run-archive-run-1' }),
+        JSON.stringify({ type: 'run-end', run: 'run-archive-run-1', finish: 'completed', timestamp: 1_600, seq: 4 }),
+        JSON.stringify({ type: 'compaction', run: '1-compaction-' + uuid, boundarySeq: 4, timestamp: 2_000, seq: 5 }),
+      ].join('\n') + '\n', 'utf-8');
+      const ctxOf = () => (h.archive as unknown as { triggerCtxOf(u: string): { ledgerBytes: number; activeTokens: number } }).triggerCtxOf(uuid);
+      expect(fs.statSync(file).size).toBeGreaterThan(100 * 8); // 整文件口径下字节阈（800）恒超
+      expect(ctxOf().ledgerBytes).toBeLessThan(100 * 8); // 活跃字节：只剩压缩事件行（旧代摘要行 + 整理轮残留均不计）
+      // token 侧同集：整理轮残留（请求行 + 整理轮终稿）不计入活跃估算——否则 30KB 请求行会让估算虚高
+      expect(ctxOf().activeTokens).toBe(0);
+      const rep = await h.archive.archiveAll();
+      expect(rep.find((r) => r.conversationId === uuid)).toMatchObject({ skipped: true, reason: 'below-threshold' });
+      // 活跃区出现估算面看不到的大载荷（未知行型）+ run 数出滞回窗 → 字节兜底照常触发
+      fs.appendFileSync(file, JSON.stringify({ type: 'future-row-kind', payload: 'y'.repeat(3_000), timestamp: 3_000, seq: 6 }) + '\n', 'utf-8');
+      await h.ledger.settleRun(uuid, ['nu'], 'user', { role: 'agent', content: 'r1', agent_id: 'nu', requestId: 'sr-1', uuid, run: 'run-sr-1' }, 'run-sr-1', 'completed');
+      await h.ledger.settleRun(uuid, ['nu'], 'user', { role: 'agent', content: 'r2', agent_id: 'nu', requestId: 'sr-2', uuid, run: 'run-sr-2' }, 'run-sr-2', 'completed');
+      expect(ctxOf().ledgerBytes).toBeGreaterThan(100 * 8);
+      const rep2 = await h.archive.archiveAll();
+      expect(rep2.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
     } finally {
       await h.dispose();
     }

@@ -23,7 +23,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only）
-import { DEFAULT_TZ, resolveTimezone } from 'ac-core-utils'; // 缺省时区单源（cr-1053）
+import { DEFAULT_TZ, resolveTimezone, zonedDayKey } from 'ac-core-utils'; // 缺省时区单源（cr-1053）+ 时区日键（cr-1751 并源——本地 zonedParts 退役）
 import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
 
 /** 间隔注入阈值（ms；用户裁决缺省 1h——连续对话不打扰，timer 每日唤醒必中） */
@@ -31,15 +31,13 @@ export const RESYNC_INTERVAL_MS = 60 * 60 * 1000;
 
 /** 生成日期行文本（仅日期 + 星期：`[当前时间] YYYY-MM-DD 周X`；纯函数供测试） */
 export function datetimeLine(now: Date, tz: string = DEFAULT_TZ): string {
-  const p = zonedParts(now, resolveTimezone(tz));
-  return `[当前时间] ${p.y}-${pad2(p.m)}-${pad2(p.d)} ${zonedWeekday(now, tz)}`;
+  return `[当前时间] ${zonedDayKey(now, tz)} ${zonedWeekday(now, tz)}`;
 }
 
 /** 时间信息行（间隔注入：日期 + 时刻 + 距上次回复间隔——重新定向场景） */
 export function timeInfoLine(now: Date, tz: string, elapsedMs: number): string {
-  const p = zonedParts(now, resolveTimezone(tz));
   const hm = new Intl.DateTimeFormat('en-GB', { timeZone: resolveTimezone(tz), hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
-  return `[当前时间] ${p.y}-${pad2(p.m)}-${pad2(p.d)} ${zonedWeekday(now, tz)} ${hm}（距上次回复已过 ${formatElapsed(elapsedMs)}）`;
+  return `[当前时间] ${zonedDayKey(now, tz)} ${zonedWeekday(now, tz)} ${hm}（距上次回复已过 ${formatElapsed(elapsedMs)}）`;
 }
 
 /** 间隔人读（小时+分钟） */
@@ -50,8 +48,6 @@ export function formatElapsed(ms: number): string {
   if (h === 0) return mins + ' 分钟';
   return m === 0 ? h + ' 小时' : h + ' 小时 ' + m + ' 分钟';
 }
-
-const pad2 = (n: number): string => String(n).padStart(2, '0');
 
 /**
  * 日期行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起滤
@@ -76,15 +72,6 @@ function zonedWeekday(date: Date, tz: string): string {
   const wd = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(date);
   const MAP: Record<string, string> = { Sun: '周日', Mon: '周一', Tue: '周二', Wed: '周三', Thu: '周四', Fri: '周五', Sat: '周六' };
   return MAP[wd] ?? '';
-}
-
-/** 时刻在某时区的墙上日历字段（Intl formatToParts；非法 tz 经 resolveTimezone
- *  已归一——本包内不再有降级分支） */
-function zonedParts(date: Date, tz: string): { y: number; m: number; d: number } {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
-    .formatToParts(date);
-  const get = (type: string) => parts.find((x) => x.type === type)?.value ?? '0';
-  return { y: Number(get('year')), m: Number(get('month')), d: Number(get('day')) };
 }
 
 //（cr-1251：SessionLike 接口随 recordContext 双写退役删除）

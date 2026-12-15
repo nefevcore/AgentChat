@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { utcDayKey, utcMonthKey, DEFAULT_TZ, resolveTimezone } from '../src/time-keys.ts';
+import { utcDayKey, utcMonthKey, zonedDayKey, zonedHour, DEFAULT_TZ, resolveTimezone } from '../src/time-keys.ts';
 
 describe("utcDayKey / utcMonthKey（cr-1052 时间键单源：UTC 口径 + 补零）", () => {
   it('UTC 口径：只看 UTC 钟，与运行环境本地时区无关', () => {
@@ -26,5 +26,25 @@ describe('DEFAULT_TZ / resolveTimezone（cr-1053 缺省时区单源）', () => {
     expect(resolveTimezone('  ')).toBe('Asia/Shanghai');
     expect(resolveTimezone('America/New_York')).toBe('America/New_York');
     expect(resolveTimezone('Mars/Olympus')).toBe('Asia/Shanghai');
+  });
+});
+
+describe('zonedDayKey / zonedHour（cr-1751 展示时区键——聚合桶日/小时两维同时区）', () => {
+  it('日键按 tz 墙钟切日：UTC 16:30 在 Asia/Shanghai 已是次日', () => {
+    expect(zonedDayKey(Date.UTC(2026, 11, 13, 16, 30), 'Asia/Shanghai')).toBe('2026-12-14');
+    expect(zonedDayKey('2026-12-13T00:01:40.870Z', 'Asia/Shanghai')).toBe('2026-12-13');
+    expect(zonedDayKey('2026-12-13T00:01:40.870Z', 'UTC')).toBe('2026-12-13');
+  });
+
+  it('小时键 h23（午夜 = 0 不出现 24）；与日键同 tz 自洽', () => {
+    expect(zonedHour(Date.UTC(2026, 11, 13, 16, 30), 'Asia/Shanghai')).toBe(0);
+    expect(zonedHour(Date.UTC(2026, 11, 13, 1, 5), 'Asia/Shanghai')).toBe(9);
+    expect(zonedHour('2026-12-13T23:30:00.000Z', 'Asia/Shanghai')).toBe(7);
+    expect(zonedDayKey('2026-12-13T23:30:00.000Z', 'Asia/Shanghai')).toBe('2026-12-14');
+  });
+
+  it('tz 经 resolveTimezone 归一：空/非法 → DEFAULT_TZ', () => {
+    expect(zonedDayKey(Date.UTC(2026, 11, 13, 16, 30), '')).toBe('2026-12-14');
+    expect(zonedHour(Date.UTC(2026, 11, 13, 16, 30), 'Mars/Olympus')).toBe(0);
   });
 });
