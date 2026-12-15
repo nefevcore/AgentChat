@@ -1639,7 +1639,10 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
   });
 
   it('相位扫·按相位判（cr-1613）：acting 再久不判、无相位不判、等人不判；thinking 超时 → nudge → 冷却内不连跳 → escalate → 三级只通知不撤回', async () => {
-    const h = await boot({ custody: { thinkingMs: 50, queuedMs: 50 } });
+    // cr-1766：thinkingMs 同时是「介入冷却」时长（sweepPhases：距上次介入不足阈值不再介入）——
+    // 取 200 让冷却远宽于 sleep 对齐误差；nudge 触发靠 since 预设 600s 前不受阈值大小影响。
+    // 此前 50ms 时「冷却内再扫」与 nudge 相距 30+20=50 恰撞边界，全量并发下必偶发误 escalate。
+    const h = await boot({ custody: { thinkingMs: 200, queuedMs: 50 } });
     try {
       const { a } = await seedInFlight(h);
       const before = h.po.dispatched.length;
@@ -1669,18 +1672,18 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       expect(envelopeAt(h, before).text).toContain('未返回');
       expect(envelopeAt(h, before).text).toContain('若在等待外部结果');
       expect(ticketOf(a.ticketId!).interventions).toEqual([expect.objectContaining({ level: 'nudge', kind: 'stall', round: 1 })]);
-      // 冷却内再扫：不连跳
+      // 冷却内再扫：不连跳（距 nudge 约 50ms < 200 冷却）
       h.svc['sweepExpired']();
       await sleep(20);
       expect(h.po.dispatched).toHaveLength(before + 1);
       // 冷却过后再扫 → escalate（判定会话）
-      await sleep(80);
+      await sleep(200);
       h.svc['sweepExpired']();
       await sleep(30);
       expect(h.po.dispatched).toHaveLength(before + 2);
       expect(envelopeAt(h, before + 1).text).toContain('疑似停滞——模型调用 ');
       // 再冷却过后 → 三级（cr-1612）：只通知不撤回
-      await sleep(80);
+      await sleep(230);
       h.svc['sweepExpired']();
       await sleep(30);
       expect(h.po.dispatched).toHaveLength(before + 3);
