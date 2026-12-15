@@ -2918,6 +2918,93 @@
     1698,
     1684
    ]
+  },
+  "1758": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": []
+  },
+  "1759": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#permission-gate"
+   ],
+   "refs": [
+    1688
+   ]
+  },
+  "1760": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#webui"
+   ],
+   "refs": [
+    1684,
+    1730
+   ]
+  },
+  "1761": {
+   "status": "done",
+   "scopes": [
+    "#llm",
+    "#session"
+   ],
+   "refs": []
+  },
+  "1762": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#assembly"
+   ],
+   "refs": [
+    1682,
+    1760
+   ]
+  },
+  "1763": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#cr-1760"
+   ],
+   "refs": [
+    1760
+   ]
+  },
+  "1764": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#cr-1760"
+   ],
+   "refs": [
+    1760
+   ]
+  },
+  "1765": {
+   "status": "done",
+   "scopes": [
+    "#permission"
+   ],
+   "refs": [
+    1578,
+    1377,
+    1394
+   ]
+  },
+  "1766": {
+   "status": "doing",
+   "scopes": [
+    "#test"
+   ],
+   "refs": [
+    1764
+   ]
   }
  }
 }

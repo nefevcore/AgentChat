@@ -1,6 +1,6 @@
 {
- "scannedHead": "c6ce5c5d535f2f3792128045b5b500de0981c50d",
- "generatedAt": "2026-12-15T12:42:43.712Z",
+ "scannedHead": "af3e3f1143a60521ba6272410e77ebcffbdd3da2",
+ "generatedAt": "2026-12-15T16:34:43.794Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6862,6 +6862,11 @@
     "sha": "8b3c3934858341f556b61ee842ea701561dcabfa",
     "date": "2026-12-10",
     "subject": "fix(settings): cr-1686 通用设置枚举下拉回显不跟随现值——即时型控件恒绑 undefined → SettingField 回落声明缺省（写已落盘而显示不动，实测「切不动」）；全局配置声明增 enumLabels 候选文案；权限审批缺省处置对齐会话档位词面"
+   },
+   {
+    "sha": "512ba5a83e9053e873fe658c56458fb1db86a7fd",
+    "date": "2026-12-16",
+    "subject": "refactor(permission): cr-1759 审批四档归一——Agent 层并入同值域"
    }
   ],
   "1262": [
@@ -7138,6 +7143,20 @@
     "subject": "feat(webui): cr-1325~1329 dual-view 多 Agent 会话双视图——P1 群读面 fold 扩投影 / P2 view:im 档 / P3 直答 IM 契约 / P4a 成员轨迹下钻 / P5 定界"
    }
   ],
+  "1326": [
+   {
+    "sha": "af3e3f1143a60521ba6272410e77ebcffbdd3da2",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1750 会话头视图选择器归一——轨迹⇄IM 开关 + 群成员轨迹下拉 → 单一 Select"
+   }
+  ],
+  "1328": [
+   {
+    "sha": "af3e3f1143a60521ba6272410e77ebcffbdd3da2",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1750 会话头视图选择器归一——轨迹⇄IM 开关 + 群成员轨迹下拉 → 单一 Select"
+   }
+  ],
   "1329": [
    {
     "sha": "d6c19de1025553170bc254f188df5ea79cce1c76",
@@ -7308,6 +7327,13 @@
     "subject": "refactor(archive): cr-1458 归档入口去会话键门（用户裁决：全类型会话皆有归档需求）——loop/after-run 与 archiveAll 两处 pairIncludes 对 uuid 形恒 false，同壳任务与 singles 独立会话（已是主形态，本机 1322/1519）从不进归档；归属改由既有事实承担（触发面 request.agent、批量面目录枚举）。配套规模面：archiveAll 枚举面 197→1729 账本/867MB，加 stat 剪枝（tokens ≤ bytes/3，实测 216 账本最小 3.6 字节/token——初稿按注释取 5 会漏 54/216）后 foldSession 调用降到 164；回归锁 ⑦（uuid 会话进归档）+ 变异对照；设计档案 §6 裁决链补记。取代 cr-1372 的「本批不扩」"
    }
   ],
+  "1377": [
+   {
+    "sha": "ceef30d7280b6a7d85f1342045c2bd6ed98e796a",
+    "date": "2026-12-16",
+    "subject": "fix(session): cr-1765 子 Agent 完成回执 origin 撞会话来由白名单（cr-1578 × cr-1377）"
+   }
+  ],
   "1378": [
    {
     "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
@@ -7341,6 +7367,18 @@
     "sha": "ec4019f275ac77f5c54fd45c7071fedfc65d0516",
     "date": "2026-12-10",
     "subject": "feat(permission-gate): cr-1688 全局层 onAsk 开放第四档 allow-full——免卡注 full-access（用户裁决推翻 cr-1261「持久层无 full 档」的全局层部分）；Agent 层维持三值、委派子任务臂不继承"
+   }
+  ],
+  "1394": [
+   {
+    "sha": "ceef30d7280b6a7d85f1342045c2bd6ed98e796a",
+    "date": "2026-12-16",
+    "subject": "fix(session): cr-1765 子 Agent 完成回执 origin 撞会话来由白名单（cr-1578 × cr-1377）"
+   },
+   {
+    "sha": "512ba5a83e9053e873fe658c56458fb1db86a7fd",
+    "date": "2026-12-16",
+    "subject": "refactor(permission): cr-1759 审批四档归一——Agent 层并入同值域"
    }
   ],
   "1396": [
@@ -9049,6 +9087,11 @@
     "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
     "date": "2026-12-04",
     "subject": "feat(conversation,webui): cr-1578 subagent 完成回执改投事件信封（origin:subagent，delivery:steer）——账本落 context/event 行，前端渲染为事件分割行（与 job 回执同链）"
+   },
+   {
+    "sha": "ceef30d7280b6a7d85f1342045c2bd6ed98e796a",
+    "date": "2026-12-16",
+    "subject": "fix(session): cr-1765 子 Agent 完成回执 origin 撞会话来由白名单（cr-1578 × cr-1377）"
    }
   ],
   "1579": [
@@ -10569,6 +10612,11 @@
     "sha": "092c4b34d1b686667b44712b546855e8636ca58e",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1680 ~ cr-1683（cr-log.md + cr-meta.json + cr-commits 投影 + cr-1680 详情）"
+   },
+   {
+    "sha": "e8e040d6185e21dbfa70d5935aab2b31ffa3e0a7",
+    "date": "2026-12-16",
+    "subject": "fix(settings): cr-1762 基座写读分离——「行装载 config」与「全局默认层」正名"
    }
   ],
   "1683": [
@@ -11525,6 +11573,11 @@
     "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
     "date": "2026-12-15",
     "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
+   },
+   {
+    "sha": "af3e3f1143a60521ba6272410e77ebcffbdd3da2",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1750 会话头视图选择器归一——轨迹⇄IM 开关 + 群成员轨迹下拉 → 单一 Select"
    }
   ],
   "1751": [
@@ -11604,6 +11657,84 @@
     "sha": "c6ce5c5d535f2f3792128045b5b500de0981c50d",
     "date": "2026-12-15",
     "subject": "feat(settings): cr-1757 通用设置拆分——全局配置声明增组级 section 路由 + 节声明"
+   },
+   {
+    "sha": "5ec1386510a236be72a6ef1c1bc17a6f43303424",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1757"
+   },
+   {
+    "sha": "38616e2fb8cebdf5449c75bc64b3f17020e82fe6",
+    "date": "2026-12-16",
+    "subject": "refactor(settings): cr-1763 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举/布尔补「缺省」徽章"
+   }
+  ],
+  "1758": [
+   {
+    "sha": "8d0f9fe26c4f232031ba0b982a4164872f588cb2",
+    "date": "2026-12-15",
+    "subject": "fix(timer): cr-1758 控件格下拉宽随文案（下限 96 与 Input 同档）——去首格定宽 120 的死空间；箭头评估后保留"
+   }
+  ],
+  "1759": [
+   {
+    "sha": "512ba5a83e9053e873fe658c56458fb1db86a7fd",
+    "date": "2026-12-16",
+    "subject": "refactor(permission): cr-1759 审批四档归一——Agent 层并入同值域"
+   }
+  ],
+  "1760": [
+   {
+    "sha": "26c1bf91d3fd842c19cbf1174aa61487443dad26",
+    "date": "2026-12-16",
+    "subject": "feat(settings): cr-1760 声明面收编——per-Agent 单元字段进 agentConfig 契约"
+   }
+  ],
+  "1761": [
+   {
+    "sha": "e5ffcb5d11ca164aa46cda28d578dd0c80e443a9",
+    "date": "2026-12-15",
+    "subject": "fix(llm): cr-1761 LLM 流服务端中途截断不再误判 completed"
+   }
+  ],
+  "1762": [
+   {
+    "sha": "e8e040d6185e21dbfa70d5935aab2b31ffa3e0a7",
+    "date": "2026-12-16",
+    "subject": "fix(settings): cr-1762 基座写读分离——「行装载 config」与「全局默认层」正名"
+   }
+  ],
+  "1763": [
+   {
+    "sha": "38616e2fb8cebdf5449c75bc64b3f17020e82fe6",
+    "date": "2026-12-16",
+    "subject": "refactor(settings): cr-1763 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举/布尔补「缺省」徽章"
+   },
+   {
+    "sha": "26c1bf91d3fd842c19cbf1174aa61487443dad26",
+    "date": "2026-12-16",
+    "subject": "feat(settings): cr-1760 声明面收编——per-Agent 单元字段进 agentConfig 契约"
+   }
+  ],
+  "1764": [
+   {
+    "sha": "a024324a725b2cb399bb8cecb3698785f32be869",
+    "date": "2026-12-16",
+    "subject": "feat(settings): cr-1764 补齐未声明单元 group / subagent / fs-tools + 键名统一 + web-tools 读取面退役"
+   }
+  ],
+  "1765": [
+   {
+    "sha": "ceef30d7280b6a7d85f1342045c2bd6ed98e796a",
+    "date": "2026-12-16",
+    "subject": "fix(session): cr-1765 子 Agent 完成回执 origin 撞会话来由白名单（cr-1578 × cr-1377）"
+   }
+  ],
+  "1766": [
+   {
+    "sha": "a024324a725b2cb399bb8cecb3698785f32be869",
+    "date": "2026-12-16",
+    "subject": "feat(settings): cr-1764 补齐未声明单元 group / subagent / fs-tools + 键名统一 + web-tools 读取面退役"
    }
   ]
  }

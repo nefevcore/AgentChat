@@ -1776,4 +1776,13 @@
 - 【cr-1755 2026-12-15 旧代 archive-summary 行随代物理归档：物理回收过滤不再豁免摘要行——被最新边界 shadow 的历代摘要随本代搬归档段，只有最新一代（回放头）留主日志；compaction 事件与其 run-end 仍永留（news~news 主日志 15MB 里 98.6% 是 354 代摘要行，每天净增 0.5MB）】
 - 【cr-1756 2026-12-15 env-pulse 系统状态注入折叠判据反转：同 kind ≥2 默认折叠（timer-health 与生态扩展 kind 纳入），仅逐条载荷各自独立的 kind（rowset-changed）逐条保留——每次宿主启动一条 timer-health 告警在长离线窗里 ×N 行同义句归并】
 - 【cr-1757 2026-12-15 通用设置拆分：全局配置声明增组级 section 路由 + 节声明（目录派生设置叶）——文件 / 记忆归档 / 权限审批 / 入向通道 / MCP 各立一节，通用只留开发者模式与时区，远程链路并入「远程设备」节（内联编辑器退役）】
+- 【cr-1758 2026-12-15 定时面板控件格下拉改宽随文案（下限 96px 与同行 Input 同档）：原首格定宽 120 致 2 字文案留 52px 死空间——下拉间隙评估结论：触发器箭头（固定 22px）保留，根因是定宽非箭头】
+- 【cr-1759 2026-12-15 审批门 Agent 层开放 allow-full：三层值域归一函数并源（消解 Agent 三值 / 全局四档分叉）】
+- 【cr-1760 2026-12-15 声明面收编：per-Agent 单元字段进声明目录（agentConfig）+ 渲染器加 agent scope + Agent 设置「行配置」分区；ExtensionMeta.fields 退役；工具审批行改声明渲染】
+- 【cr-1761 2026-12-15 LLM 流被服务端中途截断（GLM 流内终止：无 usage/无正文/无 finish_reason）误判 completed——适配器标异常、循环不按正常收束、journalStep 落 stopReason、会话层空终稿可见提示】
+- 【cr-1762 2026-12-15 基座视图「全局默认」写读分离修复：ShellBaseView / RowDrawer shell 模式改写 config.json settings.<unit>（原写 shell.patch.yml 行条目 config——消费方读不到）；AgentBaseView 内联 config 编辑只列声明键】
+- 【cr-1763 2026-12-15 拆「Agent 行为」节按域各归（命令与执行 / 记忆归档 / 技能 / ISSUE 独立节）+ 枚举/布尔补缺省标识】
+- 【cr-1764 2026-12-15 补齐未声明单元：group.contractText / subagent.maxDepth / fs-tools.versioning（键名统一）】
+- 【cr-1765 2026-12-16 fix(conversation,permission-gate): 子 Agent 完成回执 origin 词 subagent→job——cr-1578 与 cr-1377 会话来由白名单撞词：回执轮把发起会话钉成 subagent 身份、审批门走 cr-1394 快照臂跳过三层设置链（会话级覆盖失效、用户直发消息亦 fail-closed）；recordSessionOrigin 固化排除事件信封（不变量：会话来由只来自话语信封 meta.origin）；cr-1394 臂 veto 文案去误导 [#session ]】
+- 【cr-1766 2026-12-16 fix(test): 上一批 cr-1759~1764 遗留 4 红收口——max-depth fixture（cannot set agents without provide）/ budget-freeze / ticket-ledger 时序断言】
 
