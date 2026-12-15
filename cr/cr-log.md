@@ -1760,4 +1760,6 @@
 - 【cr-1739 2026-12-13 预设 Agent 头像：三预设模板自带头像（templates/<键>/avatar.svg——标准/创造/ABAP开发模式，扁平圆盘徽记）+ 读侧回落（预设不在名册致头像永不可见——agents/presets 注入 hasAvatar/avatarVersion；生效头像路径「活体优先、预设 id 回落模板」为预设清单与头像静态路由单源；前端名册 getAgentAvatar 回落预设目录）】
 - 【cr-1740 2026-12-14 fix(fs-search): grep rg 路径截断预览钉住父串致壳 OOM——预览独立成串（两路单源）+ 输出流字节预算 + 字节层分行】
 - 【cr-1741 2026-12-14 新增 MiniMax Coding Plan（M Plan）连接模板 + api.minimax.cn 品牌图标映射：模板表只有开放平台 minimax（api.minimaxi.com），订阅 Key 用户只能手填模型——实测手填公告 ID DeepSeek-V4.1-Flash-1017 被网关拒 unknown model 2013，真实 ID 为 DeepSeek-Flash；协议库 OpenAICompletions 对该端点全链路（清单 / 流式 / 工具两步回放 / reasoning_content 回放）实测通过，无需改协议层】
+- 【cr-1742 2026-12-15 群节奏引导行去掉刻度数字（计费 token / 折合 / 其中你）——只留档位词 + 冷却句 + 唤醒面，闸归会话机；recentSpend 收窄为仅 cost（mineCost / raw 无消费方随之删）】
+- 【cr-1743 2026-12-15 「插件与装配」面板精简：页头一行化、说明横幅收进 ⓘ 折叠、分类芯片改下拉并与过滤行并排、删零信息徽章 / 脚注 / 树图例——首行内容从 y≈460 提到 ≈140 --status doing】
 
