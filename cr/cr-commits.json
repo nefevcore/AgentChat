@@ -1,6 +1,6 @@
 {
- "scannedHead": "b2f40a54993990d18836993f4f3044f5acab8df5",
- "generatedAt": "2026-12-15T01:17:30.882Z",
+ "scannedHead": "3f234d2cd6c87c193ead985cb4456d966a7ada8c",
+ "generatedAt": "2026-12-15T01:38:30.600Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -5625,6 +5625,11 @@
     "sha": "2acc24a612c8b54405aa0800b466046ea2d46824",
     "date": "2026-11-18",
     "subject": "chore(cr): 台账同步 cr-1153~1156（含 cr-1149~1152 在途行）"
+   },
+   {
+    "sha": "c46f4047d8cf3f29370236628ef3ac7dc79f36bb",
+    "date": "2026-12-15",
+    "subject": "fix(memory): cr-1746 跨会话记忆 delta 注入接 token 预算——根因=原始裁决 §3.3 快照行写了预算子句、delta 行没写，renderDelta 不接 maxTokens 无条数上限（cr-1153 已列待办）；设计把「跨会话写入稀疏」当隐含前提，neko 时间线 395 条里 167 条群聊 + 131 条 dream 整理轮，休眠会话醒来一次吃进 (261,735] → 285 条 / 24.7 万字符 ≈15 万 token，且 delta 是 context 行随每步重发（ISSUE-50）。修法：抽 loadTail 尾部预算装载器快照/delta 共用，renderDelta 第三参接 RenderOptions 缺省 2000/200（安全缺省），头行计区间全量 + 注记「另有 N 条更早新增记忆未注入，memory_grep 可查」；调用方传 maxTokens（行配置/per-Agent 同源）；锚仍推进到 H 预算外不追赶（追赶=每 run 永久加价）；最新一条独自超预算仍保留（单条限幅归写口）。设计档案 §3.3 delta 行补预算子句。测试 +5：纯库 4（超预算截尾/头行全量/注记精确/总 token 不超、maxEntries、<=0 存量形态、至少保 1 条）+ 集成 1（行配置 400 下只注最近条，锚到 H 后稳态不补注）；定向 58/58；全量 unit 589 文件 5105 测试全绿；check:deps/eslint 过；restart_shell 后运行时生效"
    }
   ],
   "1154": [
@@ -11364,6 +11369,23 @@
     "sha": "6508b84d995377e39877415d8105a81c272b1daa",
     "date": "2026-12-15",
     "subject": "fix(run-code): cr-1744 worker 引导链改 esbuild 自包含镜像 + 进程内钉住——根因=旧快照只冻结 worker.ts 单文件、import 绝对化到活源码（第二次同款失守），dev 编辑中间态让 dev 与磁盘快照同死，news 短寿壳 12-08 候选耗尽 29 次/20h（ISSUE-48）。镜像=worker.ts+protocol/lib-runtime/diagnostics+core 全部内联成零 import ESM，new Worker(js,{eval:true}) 不经磁盘；候选序 pinned→dev→bundle→disk（首次成功即钉住，长寿壳此后不读活 dev；磁盘镜像固定名单槽 worker-v<N>.mjs=最近一次 dev 成功引导）；构建即预检（被使用的导出缺失在构建期暴露，不花 spawn）；run 收 done 后落盘镜像；耗尽文案去 git checkout（收信方任意 Agent）；degradedNotice 只对 disk 告警（pinned 是正常路径）。删死代码 absolutizeSnapshotImports/strip 预检/strip-types 补齐；mem-*.ts 泄漏随 eval 形态消失。测试重写：事故复现①②（dev 坏→可诊断失败/磁盘镜像靴成跑通）+ 钉住 + 自包含断言，备份/还原真实磁盘镜像不污染在跑壳。esbuild ^0.28.2 入 devDependencies。gap-backlog 第 5 条（dev 坏态手动验收）勾掉。取舍：worker.ts 事实热更新没了，改完需 restart_shell（与包内其他文件一致）。包测试 125/125；全量 unit 5099/5100（timers-row 时间敏感偶发，定向 34/34 绿）；typecheck/check:deps/eslint 过；restart_shell 后活体验证：首 run dev 靴成钉住、次 run 走 pinned，均无假降级告警"
+   },
+   {
+    "sha": "c7994f561936bbd46095e15984b2eec274f2fd6b",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1744（随功能提交 6508b84d / 台账提交 b2f40a54 入反向索引）"
+   }
+  ],
+  "1746": [
+   {
+    "sha": "3f234d2cd6c87c193ead985cb4456d966a7ada8c",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1746（cr-log.md + cr-meta.json——随功能提交 c46f4047 入反向索引）"
+   },
+   {
+    "sha": "c46f4047d8cf3f29370236628ef3ac7dc79f36bb",
+    "date": "2026-12-15",
+    "subject": "fix(memory): cr-1746 跨会话记忆 delta 注入接 token 预算——根因=原始裁决 §3.3 快照行写了预算子句、delta 行没写，renderDelta 不接 maxTokens 无条数上限（cr-1153 已列待办）；设计把「跨会话写入稀疏」当隐含前提，neko 时间线 395 条里 167 条群聊 + 131 条 dream 整理轮，休眠会话醒来一次吃进 (261,735] → 285 条 / 24.7 万字符 ≈15 万 token，且 delta 是 context 行随每步重发（ISSUE-50）。修法：抽 loadTail 尾部预算装载器快照/delta 共用，renderDelta 第三参接 RenderOptions 缺省 2000/200（安全缺省），头行计区间全量 + 注记「另有 N 条更早新增记忆未注入，memory_grep 可查」；调用方传 maxTokens（行配置/per-Agent 同源）；锚仍推进到 H 预算外不追赶（追赶=每 run 永久加价）；最新一条独自超预算仍保留（单条限幅归写口）。设计档案 §3.3 delta 行补预算子句。测试 +5：纯库 4（超预算截尾/头行全量/注记精确/总 token 不超、maxEntries、<=0 存量形态、至少保 1 条）+ 集成 1（行配置 400 下只注最近条，锚到 H 后稳态不补注）；定向 58/58；全量 unit 589 文件 5105 测试全绿；check:deps/eslint 过；restart_shell 后运行时生效"
    }
   ]
  }
