@@ -212,7 +212,6 @@ const effectText = computed(() => props.mode === 'agent'
         <dd>
           <span class="ba-src" :class="row.tree === 'host' ? 'host' : 'cap'">{{ row.tree === 'host' ? 'host.yml' : 'shell.yml' }}</span>
           <span v-if="row.tree === 'shell' && row.zone === 'skeleton'" class="ui-badge dim">骨架 · 恒装 · 全部 Agent</span>
-          <span v-else-if="row.tree === 'shell' && !isOff" class="ui-badge ok">shell 可用</span>
         </dd>
         <template v-if="row.tree === 'shell'">
           <dt>{{ mode === 'agent' ? '本 Agent' : '装备情况' }}</dt>

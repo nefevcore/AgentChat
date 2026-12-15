@@ -12,9 +12,10 @@
 // ============================================================
 import { computed, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
-import { Button, Checkbox, Icon, SearchInput } from '@agentchat/webui-kit';
+import { Button, Icon, SearchInput, Select } from '@agentchat/webui-kit';
 import * as api from './pluginApi.ts';
 import type { WebuiRow } from './pluginApi.ts';
+import BaseHead from './BaseHead.vue';
 
 const props = defineProps<{ rows: WebuiRow[] }>();
 const emit = defineEmits<{ (e: 'pending', text: string): void; (e: 'changed'): void }>();
@@ -31,15 +32,15 @@ const LABELS: Record<string, string> = {
   tickets: '工单', timer: '定时任务', todo: '待办面板', tool: '工具结果卡', usage: '用量',
   web: 'Web 结果卡', workspace: '工作区',
 };
-/** 行类别（图标 + 分段） */
-type WebuiKind = 'theme' | 'render' | 'data' | 'ui';
+/** 行类别（图标 + 分段）：theme / ui / data（data 含渲染基座） */
+type WebuiKind = 'theme' | 'ui' | 'data';
 function kindOf(id: string): WebuiKind {
   if (id === 'midnight') return 'theme';
-  if (id === 'markdown-render') return 'render';
-  if (id === 'skill') return 'data';
+  if (id === 'markdown-render' || id === 'skill') return 'data';
   return 'ui';
 }
-const KIND_ICON: Record<ReturnType<typeof kindOf>, string> = { theme: 'sun', render: 'file-text', data: 'package', ui: 'monitor' };
+const KIND_ICON: Record<WebuiKind, string> = { theme: 'sun', ui: 'monitor', data: 'package' };
+const KIND_LABEL: Record<WebuiKind, string> = { theme: '主题', ui: '界面行', data: '数据 / 渲染' };
 
 /** 承重行：本设置面板依赖——停用后无法再回来开启 */
 const LOAD_BEARING = new Set(['settings', 'plugin-registry']);
@@ -48,20 +49,26 @@ const query = ref('');
 const onlyOff = ref(false);
 const busyId = ref('');
 const error = ref('');
-const section = ref<'all' | 'theme' | 'ui' | 'data'>('all');
+const kind = ref<'all' | WebuiKind>('all');
 
+const kindOptions = computed(() => [
+  { value: 'all', label: '全部类型 ' + props.rows.length },
+  ...( ['theme', 'ui', 'data'] as WebuiKind[] ).map((k) => ({ value: k, label: KIND_LABEL[k] + ' ' + props.rows.filter((r) => kindOf(r.id) === k).length })),
+]);
+/** 选中具体类型时不再分段（整列同一类） */
+const sectioned = computed(() => kind.value === 'all');
 const visible = computed(() => {
   const q = query.value.trim().toLowerCase();
   return props.rows.filter((r) => {
     if (onlyOff.value && !r.disabled) return false;
-    if (section.value !== 'all' && kindOf(r.id) !== section.value) return false;
+    if (kind.value !== 'all' && kindOf(r.id) !== kind.value) return false;
     if (!q) return true;
     return [r.id, LABELS[r.id] ?? '', r.pkg].some((f) => f.toLowerCase().includes(q));
   });
 });
-const themes = computed(() => visible.value.filter((r) => kindOf(r.id) === 'theme'));
-const base = computed(() => visible.value.filter((r) => kindOf(r.id) === 'ui'));
-const data = computed(() => visible.value.filter((r) => kindOf(r.id) === 'data' || kindOf(r.id) === 'render'));
+const sections = computed(() => sectioned.value
+  ? ( ['theme', 'ui', 'data'] as WebuiKind[] ).map((k) => ({ kind: k, rows: visible.value.filter((r) => kindOf(r.id) === k) })).filter((s) => s.rows.length > 0)
+  : [{ kind: kind.value as WebuiKind, rows: visible.value }]);
 const offCount = computed(() => props.rows.filter((r) => r.disabled).length);
 
 /** 切换停用：读-改-写 webui.patch.yml（层全文——保留 replace 条目与它行条目） */
@@ -86,64 +93,30 @@ async function toggle(row: WebuiRow, on: boolean): Promise<void> {
 
 <template>
   <div class="ba-webui">
-    <div class="ba-head">
-      <div class="ba-head-icon"><Icon name="monitor" :size="18" /></div>
-      <div class="ba-head-title">
-        <h3>界面 <span class="ba-row-id">webui.yml</span></h3>
-        <div class="ba-sub">浏览器前端行 · 单份 · 用户层 <code>webui.patch.yml</code> {{ offCount }} 条停用 · 生成物（事实源 = 各包 <code>ac.faces.web</code>）</div>
-      </div>
-    </div>
-    <div class="ba-banner">
-      <Icon name="info" :size="14" />
-      <div>界面行在<b>浏览器</b>里跑，与宿主进程里的 host 行、Agent 壳里的 shell 行是三个独立的装配域。停用 = 不进 wire——<b>重启宿主重扫 wire + 刷新页面</b>即生效，不需要重启任何 Agent。第三方 UI 行经安装器 <code>ac.faces.web</code> 反向适配进本基座，与出厂行同权。</div>
-    </div>
+    <BaseHead icon="monitor" title="界面" file="webui.yml">
+      <template #sub>浏览器前端行 · 用户层 <code>webui.patch.yml</code> {{ offCount }} 条停用 · 停用后重启宿主 + 刷新页面生效</template>
+      <template #help>
+        界面行在<b>浏览器</b>里跑，与宿主进程里的 host 行、Agent 壳里的 shell 行是三个独立的装配域。停用 = 不进 wire——<b>重启宿主重扫 wire + 刷新页面</b>即生效，不需要重启任何 Agent。第三方 UI 行经安装器 <code>ac.faces.web</code> 反向适配进本基座，与出厂行同权；<code>webui.yml</code> 是生成物（事实源 = 各包 <code>ac.faces.web</code>）。
+      </template>
+    </BaseHead>
     <div v-if="error" class="ba-banner locked">{{ error }}</div>
     <div class="ba-filter">
       <SearchInput v-model="query" class="ba-search" placeholder="搜索界面行（名称 / id / 包）" />
-      <Checkbox v-model="onlyOff" :disabled="offCount === 0">只看停用{{ offCount ? '（' + offCount + '）' : '' }}</Checkbox>
-      <span class="ba-count">{{ rows.length }} 行</span>
-    </div>
-    <div class="ba-chips">
-      <button class="ba-chip" :class="{ 'is-active': section === 'all' }" @click="section = 'all'">全部<span class="n">{{ rows.length }}</span></button>
-      <button class="ba-chip" :class="{ 'is-active': section === 'theme' }" @click="section = 'theme'">主题</button>
-      <button class="ba-chip" :class="{ 'is-active': section === 'ui' }" @click="section = 'ui'">界面行</button>
-      <button class="ba-chip" :class="{ 'is-active': section === 'data' }" @click="section = 'data'">数据 / 渲染</button>
+      <span class="ba-cat"><Select v-model="kind" :options="kindOptions" /></span>
+      <button v-if="offCount > 0" type="button" class="ba-chip" :class="{ 'is-active': onlyOff }" :aria-pressed="onlyOff" title="只显示已停用的行" @click="onlyOff = !onlyOff">已停用 {{ offCount }}</button>
+      <span class="ba-count">{{ visible.length }} 行</span>
     </div>
     <div class="ba-scroll">
-      <template v-if="themes.length">
-        <div class="ba-section"><span class="n">{{ themes.length }}</span> 主题<span class="line"></span></div>
-        <div v-for="r in themes" :key="r.id" class="ui-row ba-row" :class="{ 'is-on': !r.disabled, 'is-off': r.disabled }">
+      <template v-for="s in sections" :key="s.kind">
+        <div v-if="sectioned" class="ba-section"><span class="n">{{ s.rows.length }}</span> {{ KIND_LABEL[s.kind] }}<span class="line"></span></div>
+        <div v-for="r in s.rows" :key="r.id" class="ui-row ba-row" :class="{ 'is-off': r.disabled }">
           <div class="ba-row-main">
-            <div class="ba-row-icon"><Icon :name="KIND_ICON.theme" :size="14" /></div>
+            <div class="ba-row-icon"><Icon :name="KIND_ICON[kindOf(r.id)]" :size="14" /></div>
             <div class="ba-row-body">
               <div class="ba-row-title">
                 <span class="ba-row-name is-static">{{ LABELS[r.id] ?? r.id }}</span>
                 <span class="ba-row-id">{{ r.id }}</span>
-                <span class="ba-src cap">webui.yml</span>
-                <span class="ui-badge info">主题</span>
-                <span v-if="r.disabled" class="ui-badge warn">已停用</span>
-              </div>
-              <div class="ba-row-desc">{{ r.pkg }}</div>
-            </div>
-          </div>
-          <div class="ba-row-actions">
-            <label class="ui-switch" :title="r.disabled ? '已停用——开启后重启宿主重扫 wire，刷新页面生效' : '停用后不进 wire，刷新页面生效（全体用户）'">
-              <input type="checkbox" :checked="!r.disabled" :disabled="busyId === r.id" @change="toggle(r, ($event.target as HTMLInputElement).checked)">
-              <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
-            </label>
-          </div>
-        </div>
-      </template>
-      <template v-if="base.length">
-        <div class="ba-section"><span class="n">{{ base.length }}</span> 界面行<span class="line"></span></div>
-        <div v-for="r in base" :key="r.id" class="ui-row ba-row" :class="{ 'is-off': r.disabled }">
-          <div class="ba-row-main">
-            <div class="ba-row-icon"><Icon :name="KIND_ICON.ui" :size="14" /></div>
-            <div class="ba-row-body">
-              <div class="ba-row-title">
-                <span class="ba-row-name is-static">{{ LABELS[r.id] ?? r.id }}</span>
-                <span class="ba-row-id">{{ r.id }}</span>
-                <span class="ba-src" :class="r.installed ? 'inst' : 'cap'">{{ r.installed ? '第三方' : 'webui.yml' }}</span>
+                <span v-if="r.installed" class="ui-badge info" title="来自已安装插件——ac.faces.web 反向适配">第三方</span>
                 <span v-if="r.disabled" class="ui-badge warn">已停用</span>
                 <span v-if="LOAD_BEARING.has(r.id)" class="ba-src dim" title="本设置面板依赖此行——不可停用">不可停用</span>
               </div>
@@ -152,33 +125,8 @@ async function toggle(row: WebuiRow, on: boolean): Promise<void> {
           </div>
           <div class="ba-row-actions">
             <Button v-if="r.disabled" variant="ghost" size="sm" :disabled="busyId === r.id" @click="toggle(r, true)">启用</Button>
-            <label v-else class="ui-switch" :title="LOAD_BEARING.has(r.id) ? '本设置面板依赖此行——不可停用' : '停用后不进 wire，刷新页面生效（全体用户）'">
+            <label v-else class="ui-switch" :title="LOAD_BEARING.has(r.id) ? '本设置面板依赖此行——不可停用' : '停用后不进 wire，重启宿主 + 刷新页面生效'">
               <input type="checkbox" checked :disabled="LOAD_BEARING.has(r.id) || busyId === r.id" @change="toggle(r, ($event.target as HTMLInputElement).checked)">
-              <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
-            </label>
-          </div>
-        </div>
-      </template>
-      <template v-if="data.length">
-        <div class="ba-section"><span class="n">{{ data.length }}</span> 数据 / 渲染基座（零装载）<span class="line"></span></div>
-        <div v-for="r in data" :key="r.id" class="ui-row ba-row" :class="{ 'is-off': r.disabled }">
-          <div class="ba-row-main">
-            <div class="ba-row-icon"><Icon :name="KIND_ICON[kindOf(r.id)]" :size="14" /></div>
-            <div class="ba-row-body">
-              <div class="ba-row-title">
-                <span class="ba-row-name is-static">{{ LABELS[r.id] ?? r.id }}</span>
-                <span class="ba-row-id">{{ r.id }}</span>
-                <span class="ba-src cap">webui.yml</span>
-                <span class="ui-badge dim">{{ kindOf(r.id) === 'theme' ? '主题' : kindOf(r.id) === 'render' ? '渲染基座' : '数据' }}</span>
-                <span v-if="r.disabled" class="ui-badge warn">已停用</span>
-              </div>
-              <div class="ba-row-desc">{{ r.pkg }}</div>
-            </div>
-          </div>
-          <div class="ba-row-actions">
-            <Button v-if="r.disabled" variant="ghost" size="sm" :disabled="busyId === r.id" @click="toggle(r, true)">启用</Button>
-            <label v-else class="ui-switch" title="停用后不进 wire，刷新页面生效">
-              <input type="checkbox" checked :disabled="busyId === r.id" @change="toggle(r, ($event.target as HTMLInputElement).checked)">
               <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
             </label>
           </div>
@@ -186,7 +134,6 @@ async function toggle(row: WebuiRow, on: boolean): Promise<void> {
       </template>
       <div v-if="visible.length === 0" class="ba-empty">没有命中的界面行</div>
     </div>
-    <div class="ba-foot"><code>profile/webui.patch.yml</code> · 停用不进 wire · 重启宿主重扫 + 刷新页面生效</div>
   </div>
 </template>
 

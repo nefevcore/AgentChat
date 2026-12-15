@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // ============================================================
-// PluginLibraryPane.vue —— 插件库（cr-1681 按原型二「基座装配 · 插件市场」
-// 节点重写：发现 / 已安装 / 待审三页签）
+// PluginLibraryPane.vue —— 插件市场（cr-1681 按原型二「基座装配 · 插件市场」
+// 节点重写：发现 / 已安装 / 待审三页签；cr-1743 标题与左树节点同名、
+// 页头一行化 + 长说明收进 ⓘ 折叠、脚注删除）
 //   「发现」—— 市场（npm / github）入口：当前留空面板，接入后续补充
 //     （数据面 marketSearch / marketStage 契约在 pluginApi，接入时直连）
 //   「已安装」—— 安装记录包卡（版本 / 来源锚定 / 权限 / 供给面 / 健康对账
@@ -19,6 +20,7 @@ import type { InstalledPkg, PkgHealth, PkgProvides, PkgSource, StagingPkg } from
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 import { useClientContext } from 'ac-client-runtime';
 import { Button, Icon, SearchInput, Sheet, Tabs, toastOk } from '@agentchat/webui-kit';
+import BaseHead from './BaseHead.vue';
 import StagingReviewModal from './StagingReviewModal.vue';
 
 const props = defineProps<{
@@ -214,19 +216,16 @@ function onReviewDone(kind: 'approved' | 'rejected'): void {
 
 <template>
   <div class="pl">
-    <!-- 页头：基座图标 + 标题 + 说明；刷新 -->
-    <div class="pl-head">
-      <div class="pl-base-icon"><Icon name="store" :size="18" /></div>
-      <div class="pl-base-title">
-        <h3>插件库 <span class="pl-id">npm · github · 本地</span></h3>
-        <div class="pl-sub">发现与安装——<b>装完后进对应基座</b>：node 面 → Agent 壳 · web 面 → 界面 · data 面零装载 · 宿主面不开放</div>
-      </div>
-      <Button variant="ghost" size="sm" icon="refresh-cw" title="刷新插件库" @click="emit('refresh')">刷新</Button>
-    </div>
-    <div class="pl-banner">
-      <span class="pl-banner-ic"><Icon name="info" :size="14" /></span>
-      <div>市场不是基座，是<b>安装入口</b>：安装 = 授权动作（第三方供应链人审：暂存 → 审查文件 / 哈希 / 权限 → 批准 → 登记 <code>installed.yml</code>）。<b>装了 ≠ 生效</b>：进 Agent 壳的行还要到 Agent 基座装备；进界面的行刷新即生效。</div>
-    </div>
+    <!-- 页头：节名 + 一句说明；刷新；长说明收进 ⓘ 折叠 -->
+    <BaseHead icon="store" title="插件市场" file="npm · github · 本地">
+      <template #sub>发现与安装 · <b>装了 ≠ 生效</b>——进 Agent 壳的行还要到 Agent 基座装备</template>
+      <template #actions>
+        <Button variant="ghost" size="sm" icon="refresh-cw" title="刷新插件市场" @click="emit('refresh')">刷新</Button>
+      </template>
+      <template #help>
+        市场不是基座，是<b>安装入口</b>：安装 = 授权动作（第三方供应链人审：暂存 → 审查文件 / 哈希 / 权限 → 批准 → 登记 <code>installed.yml</code>）。装完后进对应基座：node 面 → Agent 壳 · web 面 → 界面 · data 面零装载 · 宿主面不开放。
+      </template>
+    </BaseHead>
     <div v-if="loadError" class="pl-error">插件库数据面不可用（{{ loadError }}）——plugin-registry 行不在宿主行集，或 RPC 面下线；恢复后点「刷新」。</div>
     <div v-else-if="error" class="pl-error">{{ error }}</div>
     <div v-if="staging.length > 0 && tab !== 'pending'" class="pl-pending-note">
@@ -335,7 +334,6 @@ function onReviewDone(kind: 'approved' | 'rejected'): void {
       <div class="pl-anno">批准后自动登记 installed.yml，并按包声明的面进入对应基座；本地开发插件经 <code>install_plugin</code> 免审定型，不走人审。</div>
     </div>
 
-    <div class="pl-foot">安装器单写 <code>profile/installed.yml</code> · 已登记 {{ installed.length }} · 待审 {{ staging.length }} · 装完到对应基座装备</div>
 
     <!-- 详情抽屉（已安装 / 待审同形：来源锚定 / 权限 / 哈希 / 供给面 / 安装态 / 生效时机） -->
     <Sheet :visible="!!detail" :title="detail ? detail.name : ''" side="right" :side-width="520" :z-index="1150" @close="detail = null">
@@ -384,29 +382,11 @@ function onReviewDone(kind: 'approved' | 'rejected'): void {
 /* 根：填充主区高度 + 隐藏外溢——滚动收口在页签体（页头 / 横幅 / 页签固定） */
 .pl { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 
-/* 页头（原型 base-head：基座图标 + 标题 + 说明） */
-.pl-head { display: flex; align-items: center; gap: 12px; flex: none; }
-.pl-base-icon {
-  width: 36px; height: 36px; border-radius: var(--r-md); flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--primary-tint); color: var(--primary-strong);
-}
-.pl-base-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pl-base-title h3 {
-  margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight);
-  display: flex; align-items: center; gap: 8px; color: var(--text-1);
-}
-.pl-sub { font-size: var(--fs-xs); color: var(--text-3); }
+/* 页头 = BaseHead（ba- 共享样式）；此处只剩包卡 / 页签体专属 */
 .pl-id { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
 
-/* 说明横幅 / 错误 / 待审提醒 */
-.pl-banner {
-  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; flex: none;
-  border-radius: var(--r-md); background: var(--primary-tint); border: 1px solid var(--primary-border-soft);
-  font-size: var(--fs-sm); color: var(--text-2); line-height: var(--lh-loose);
-}
-.pl-banner-ic { display: flex; flex: none; margin-top: 3px; color: var(--primary); }
-.pl-banner code, .pl-empty code, .pl-anno code, .pl-foot code, .pl-desc-wrap code {
+/* 错误 / 待审提醒 */
+.pl-empty code, .pl-anno code, .pl-desc-wrap code {
   font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
   background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
 }
@@ -436,11 +416,6 @@ function onReviewDone(kind: 'approved' | 'rejected'): void {
 }
 .pl-empty-hint { font-size: var(--fs-xs); }
 .pl-anno { flex: none; padding: 8px 10px 0; font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-loose); }
-.pl-foot {
-  flex: none; padding-top: 8px; border-top: 1px solid var(--line);
-  font-size: var(--fs-xs); color: var(--text-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 
 /* 包卡：底座 = kit .ui-row（透明扁平行）；此处只留专属修饰 */
 .pl-pkg { padding: 8px 10px; }

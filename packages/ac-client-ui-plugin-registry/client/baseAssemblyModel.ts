@@ -90,8 +90,8 @@ export function mergeCatalog(
   };
 }
 
-/** 用户层条目查找——只按 id 命中，其余字段原样透传（字面量数组传参需过多余属性检查） */
-export function layerEntryOf(entries: ReadonlyArray<{ id: string } & Record<string, unknown>>, id: string): { id: string; disabled?: boolean; except?: string[]; config?: Record<string, unknown> } | undefined {
+/** 用户层条目查找——只按 id 命中，其余字段随元素类型透传（泛型：字面量数组不多余属性检查、interface 数组不要求索引签名——cr-1743） */
+export function layerEntryOf<T extends { id: string }>(entries: ReadonlyArray<T>, id: string): T | undefined {
   return entries.find((e) => e.id === id);
 }
 

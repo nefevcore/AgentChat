@@ -17,13 +17,14 @@
 // ============================================================
 import { computed, onMounted, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
-import { Button, Checkbox, Icon, SearchInput, Tabs } from '@agentchat/webui-kit';
+import { BusyRing, Button, Icon, SearchInput, Select, Tabs } from '@agentchat/webui-kit';
 import * as api from './pluginApi.ts';
 import type { AgentBriefInfo, LayerEntry } from './pluginApi.ts';
 import {
   CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_ORDER, categoryOf, configKeysOf, fmtVal, recordOf, type RowCategory,
 } from './baseAssemblyModel.ts';
 import type { RichRow } from './baseAssemblyModel.ts';
+import BaseHead from './BaseHead.vue';
 import RowDrawer from './RowDrawer.vue';
 
 const props = defineProps<{
@@ -168,6 +169,12 @@ const rows = computed(() => {
 const byCat = computed(() => CATEGORY_ORDER
   .map((c) => ({ cat: c, rows: rows.value.filter((r) => categoryOf(r) === c) }))
   .filter((g) => g.rows.length > 0));
+/** 分类下拉选项（计数恒按全量能力区）；选中具体分类时不再分段 */
+const catOptions = computed(() => [
+  { value: 'all', label: '全部分类 ' + props.capability.length },
+  ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABELS[c] + ' ' + props.capability.filter((r) => categoryOf(r) === c).length, icon: CATEGORY_ICONS[c] })),
+]);
+const sectioned = computed(() => cat.value === 'all');
 const tabs = computed(() => [
   { id: 'rows', label: '可装备 ' + props.capability.length },
   { id: 'equipped', label: '已装备 ' + equippedCount.value },
@@ -211,44 +218,35 @@ function discard(): void {
 
 <template>
   <div class="ba-agent">
-    <div class="ba-head">
-      <div class="ba-head-icon"><Icon name="bot" :size="18" /></div>
-      <div class="ba-head-title">
-        <h3>
-          {{ agent.name || agent.id }} <span class="ba-row-id">{{ agent.id }}</span>
-          <span v-if="agent.virtual" class="ui-badge dim">虚拟端点</span>
-        </h3>
-        <div class="ba-sub">
-          菜单片段 <code>agent.patch.yml</code> · 骨架 {{ skeleton.length }} ∪ 装备 {{ equippedCount }} = <b>{{ skeleton.length + equippedCount }} 行</b>
-          · 覆盖 {{ overrideCount }} 项 · 备份 <code>.bak</code> 在位
-        </div>
-      </div>
-      <div class="ba-spacer"></div>
-      <Button variant="primary" size="sm" icon="check" :disabled="saving || !dirty" :title="dirty ? '保存装配（agent.patch.yml）' : '无未保存更改'" @click="save">
-        {{ saving ? '保存中…' : '保存配置' }}
-      </Button>
-    </div>
-    <div class="ba-banner">
-      <Icon name="git-branch" :size="14" />
-      <div><b>继承自 Agent 壳</b>：骨架行恒装、不可卸下；能力区默认按 shell 菜单，本 Agent 通过菜单片段「点名 / 不点名」决定装什么；配置取值 <b>本 Agent 覆盖 &gt; shell 全局默认 &gt; 行缺省</b>，只存差异项。</div>
-    </div>
+    <BaseHead icon="bot" :title="agent.name || agent.id" :file="agent.id">
+      <template #title>
+        {{ agent.name || agent.id }} <span class="ba-row-id">{{ agent.id }}</span>
+        <span v-if="agent.virtual" class="ui-badge dim">虚拟端点</span>
+      </template>
+      <template #sub>继承 Agent 壳 · 菜单片段 <code>agent.patch.yml</code> · 覆盖 {{ overrideCount }} 项配置</template>
+      <template #actions>
+        <span v-if="dirty" class="ba-dirty-note">有未保存的装配更改</span>
+        <Button variant="primary" size="sm" icon="check" :disabled="saving || !dirty" :title="dirty ? '保存装配（agent.patch.yml）' : '无未保存更改'" @click="save">
+          {{ saving ? '保存中…' : '保存配置' }}
+        </Button>
+      </template>
+      <template #help>
+        <b>继承自 Agent 壳</b>：骨架 {{ skeleton.length }} 行恒装、不可卸下；能力区默认按 shell 菜单，本 Agent 通过菜单片段「点名 / 不点名」决定装什么（保存写 <code>agent.patch.yml</code>，原文件留 <code>.bak</code> 备份）；配置取值 <b>本 Agent 覆盖 &gt; shell 全局默认 &gt; 行缺省</b>，只存差异项。装配经活壳读取——切到本视图可能拉起壳。
+      </template>
+    </BaseHead>
     <div v-if="loadError" class="ba-banner locked">{{ loadError }}</div>
     <Tabs :items="tabs" :model-value="tab" @update:model-value="tab = $event as 'rows' | 'equipped'" />
     <div class="ba-filter">
       <SearchInput v-model="query" class="ba-search" placeholder="搜索行（名称 / id / 描述 / 工具）" />
-      <Checkbox v-model="onlyCfg">只看可配置</Checkbox>
+      <span class="ba-cat"><Select v-model="cat" :options="catOptions" /></span>
+      <button type="button" class="ba-chip" :class="{ 'is-active': onlyCfg }" :aria-pressed="onlyCfg" title="只显示有行内配置的行" @click="onlyCfg = !onlyCfg">可配置</button>
       <span class="ba-count">{{ rows.length }} 行</span>
     </div>
-    <div class="ba-chips">
-      <button class="ba-chip" :class="{ 'is-active': cat === 'all' }" @click="cat = 'all'">全部</button>
-      <button v-for="c in CATEGORY_ORDER" :key="c" class="ba-chip" :class="{ 'is-active': cat === c }" @click="cat = c">
-        <Icon :name="CATEGORY_ICONS[c]" :size="11" /> {{ CATEGORY_LABELS[c] }}
-      </button>
-      <span v-if="dirty" class="ba-dirty-note">有未保存的装配更改</span>
-    </div>
-    <div class="ba-scroll">
+    <!-- 装配经活壳读取（可能拉起壳，秒级）——回包前不画列表：否则先渲染「全部未装备」再翻转 -->
+    <div v-if="!loaded && !loadError" class="ba-empty ba-loading"><BusyRing :size="14" label="读取装配" /> 读取本 Agent 装配中…</div>
+    <div v-else class="ba-scroll">
       <template v-for="g in byCat" :key="g.cat">
-        <div class="ba-section">
+        <div v-if="sectioned" class="ba-section">
           <span class="n">{{ g.rows.length }}</span> {{ CATEGORY_LABELS[g.cat] }}
           <span v-if="tab === 'rows'" class="tail">{{ g.rows.filter((r) => isEquipped(r)).length }} 已装备</span>
           <span class="line"></span>
@@ -312,7 +310,6 @@ function discard(): void {
       </template>
       <div v-if="byCat.length === 0" class="ba-empty">{{ tab === 'equipped' ? '本 Agent 还没有装备任何行' : '没有命中的能力行' }}</div>
     </div>
-    <div class="ba-foot"><code>agents/{{ agent.id }}/agent.patch.yml</code> · 装备 / 卸下 / 冷键 → 重启本 Agent 壳 · 只存与 shell 默认不同的项</div>
     <RowDrawer
       :row="detailRow" mode="agent" :agent="agent" :agent-rows="loaded?.rows ?? []" :agent-settings="loaded?.settings ?? {}"
       :layer="layerList" :agents="[agent]" :global-settings="globalSettings"
@@ -323,7 +320,8 @@ function discard(): void {
 
 <style scoped>
 .ba-agent { display: flex; flex-direction: column; min-height: 0; height: 100%; flex: 1; }
-.ba-dirty-note { font-size: var(--fs-xs); color: var(--warn); margin-left: auto; align-self: center; }
+.ba-dirty-note { font-size: var(--fs-sm); color: var(--warn); align-self: center; white-space: nowrap; }
+.ba-loading { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .ba-cfg-edit {
   margin: 2px 0 6px; padding: 4px 14px 4px 53px;
   border-radius: var(--r-md); background: var(--bg-surface); border: 1px solid var(--line);

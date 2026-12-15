@@ -6,22 +6,14 @@
    ba- 前缀，无冲突面）。
    ============================================================ */
 
-/* 页头（原型 base-head：基座图标 + 标题 + 说明 + 继承胶囊） */
-.ba-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: none; }
-.ba-head-icon {
-  width: 36px; height: 36px; border-radius: var(--r-md); flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--primary-tint); color: var(--primary-strong);
-}
-.ba-head-title { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.ba-head-title h3 { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight); display: flex; align-items: center; gap: 8px; color: var(--text-1); flex-wrap: wrap; }
-.ba-sub { font-size: var(--fs-xs); color: var(--text-3); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* 页头（BaseHead.vue：一行节头——图标 + 节名 + 一句说明 + actions；长说明收进 ⓘ 折叠） */
+.ba-head { display: flex; align-items: flex-start; gap: 10px; flex: none; }
+.ba-head-ic { color: var(--text-3); flex: none; margin-top: 4px; }
+.ba-head-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ba-head-title h3 { margin: 0; font-size: var(--fs-xl); font-weight: 600; line-height: var(--lh-tight); display: flex; align-items: center; gap: 8px; color: var(--text-1); flex-wrap: wrap; }
+.ba-sub { font-size: var(--fs-sm); color: var(--text-3); line-height: var(--lh-loose); }
 .ba-spacer { flex: 1; }
-.ba-inherit-pill {
-  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px;
-  border-radius: var(--r-full); background: var(--primary-tint); border: 1px solid var(--primary-border-soft);
-  color: var(--primary-strong); font-size: var(--fs-xs); white-space: nowrap;
-}
+.ba-help { margin-top: 8px; }
 
 /* 说明横幅（info 主色 / locked 警示） */
 .ba-banner {
@@ -32,7 +24,7 @@
 .ba-banner > .ui-icon, .ba-banner > svg { color: var(--primary); margin-top: 3px; flex: none; }
 .ba-banner.locked { background: rgba(var(--warn-rgb), 0.08); border-color: rgba(var(--warn-rgb), 0.3); }
 .ba-banner.locked > .ui-icon, .ba-banner.locked > svg { color: var(--warn); }
-.ba-banner code, .ba-anno code, .ba-empty code, .ba-foot code {
+.ba-banner code, .ba-anno code, .ba-empty code {
   font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
   background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
 }
@@ -40,8 +32,10 @@
 /* 过滤条 */
 .ba-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; margin-top: 10px; }
 .ba-search { flex: 1; min-width: 0; max-width: 380px; }
+/* Select 定宽须包一层：kit .ui-sel 是 scoped width:100%，裸 class 压不过其特异性 */
+.ba-cat { display: inline-flex; width: 168px; flex: none; }
 .ba-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
-.ba-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; flex: none; }
+/* 可切换胶囊（过滤开关钮 / 豁免编辑条的 Agent 名钮）——开关钮带 aria-pressed */
 .ba-chip {
   display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
   border-radius: var(--r-full); border: 1px solid var(--line); background: transparent;
@@ -49,7 +43,6 @@
 }
 .ba-chip:hover { background: var(--bg-hover); color: var(--text-1); }
 .ba-chip.is-active { background: var(--role-selected-bg); border-color: var(--primary-border-soft); color: var(--text-1); }
-.ba-chip .n { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); }
 
 /* 滚动列表区 */
 .ba-scroll { flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -121,7 +114,6 @@
 .ba-empty-hint { font-size: var(--fs-xs); margin-top: 4px; }
 .ba-anno { font-size: var(--fs-xs); color: var(--text-3); line-height: 1.7; padding: 6px 12px; flex: none; }
 .ba-anno b { color: var(--text-2); font-weight: 500; }
-.ba-foot { flex: none; padding: 8px 0 0; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 8px; }
 
 /* 详情抽屉键值表 */
 .ba-kv-table { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px 12px; margin: 0; padding: 8px 0 12px; font-size: var(--fs-sm); }

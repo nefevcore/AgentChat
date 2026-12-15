@@ -11,9 +11,10 @@
 // ============================================================
 import { computed, onMounted, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
-import { Button, Checkbox, Icon, SearchInput } from '@agentchat/webui-kit';
+import { Button, Icon, SearchInput } from '@agentchat/webui-kit';
 import * as api from './pluginApi.ts';
 import type { RichRow } from './baseAssemblyModel.ts';
+import BaseHead from './BaseHead.vue';
 
 const props = defineProps<{ rows: RichRow[] }>();
 const emit = defineEmits<{ (e: 'pending', text: string): void }>();
@@ -37,6 +38,7 @@ onMounted(() => { void loadPrefs(); });
 const LOAD_BEARING = new Set(['web-server', 'ws-bridge', 'webui', 'web-api', 'post-office', 'agent-admin']);
 
 const disabledSet = computed(() => new Set(prefs.value.rows.filter((r) => r.disabled).map((r) => r.id)));
+const offCount = computed(() => disabledSet.value.size);
 function isOff(id: string): boolean { return disabledSet.value.has(id); }
 function isLoadBearing(id: string): boolean { return LOAD_BEARING.has(id); }
 
@@ -78,26 +80,20 @@ const rowsByGroup = computed(() => {
   }
   return GROUPS.map((g) => ({ label: g.label, rows: byGroup.get(g.label) ?? [] })).filter((g) => g.rows.length > 0);
 });
-const offCount = computed(() => props.rows.filter((r) => isOff(r.id)).length);
 </script>
 
 <template>
   <div class="ba-host">
-    <div class="ba-head">
-      <div class="ba-head-icon"><Icon name="cpu" :size="18" /></div>
-      <div class="ba-head-title">
-        <h3>宿主进程 <span class="ba-row-id">host.yml</span></h3>
-        <div class="ba-sub">平台设施 · 单实例 · 用户层 <code>host-rows.json</code> {{ prefs.rows.filter((r) => r.disabled).length }} 条停用 · 第三方宿主行 fail-closed</div>
-      </div>
-    </div>
-    <div class="ba-banner locked">
-      <Icon name="lock" :size="14" />
-      <div>宿主是信任域（进程内、沙箱外）：<b>第三方插件不能进这里</b>。本页只管理出厂宿主行的停用；停用 web-api / web-server / webui 会关闭本设置界面，故不可停用。宿主行<b>没有 Agent 维度</b>——对所有 Agent 一视同仁。</div>
-    </div>
+    <BaseHead icon="cpu" title="宿主进程" file="host.yml">
+      <template #sub>平台设施 · 单实例 · 用户层 <code>host-rows.json</code> {{ offCount }} 条停用</template>
+      <template #help>
+        宿主是信任域（进程内、沙箱外）：<b>第三方插件不能进这里</b>。本页只管理出厂宿主行的停用；停用 web-api / web-server / webui 会关闭本设置界面，故不可停用。宿主行<b>没有 Agent 维度</b>——对所有 Agent 一视同仁；停用 / 启用恒冷生效——重启宿主后装载。
+      </template>
+    </BaseHead>
     <div v-if="loadError" class="ba-banner locked">{{ loadError }}</div>
     <div class="ba-filter">
       <SearchInput v-model="query" class="ba-search" placeholder="搜索宿主行（名称 / 描述）" />
-      <Checkbox v-model="onlyOff" :disabled="offCount === 0">只看停用{{ offCount ? '（' + offCount + '）' : '' }}</Checkbox>
+      <button v-if="offCount > 0" type="button" class="ba-chip" :class="{ 'is-active': onlyOff }" :aria-pressed="onlyOff" title="只显示已停用的行" @click="onlyOff = !onlyOff">已停用 {{ offCount }}</button>
       <span class="ba-count">{{ rows.length }} 行</span>
     </div>
     <div class="ba-scroll">
@@ -109,7 +105,6 @@ const offCount = computed(() => props.rows.filter((r) => isOff(r.id)).length);
             <div class="ba-row-body">
               <div class="ba-row-title">
                 <span class="ba-row-name is-static" :title="r.path">{{ r.id }}</span>
-                <span class="ba-src host">host.yml</span>
                 <span v-if="isOff(r.id)" class="ui-badge warn">已停用</span>
                 <span v-if="isLoadBearing(r.id)" class="ba-src dim" title="承重行：停用会关闭本设置界面后端——不可停用">不可停用</span>
               </div>
@@ -131,7 +126,6 @@ const offCount = computed(() => props.rows.filter((r) => isOff(r.id)).length);
       </template>
       <div v-if="rowsByGroup.length === 0" class="ba-empty">没有命中的宿主行</div>
     </div>
-    <div class="ba-foot"><code>{{ prefs.file ? prefs.file.replace(/^.*[\\/]/, '') : 'host-rows.json' }}</code> · 宿主行无 Agent 维度 · 停用 / 启用恒冷生效——重启宿主后装载</div>
   </div>
 </template>
 

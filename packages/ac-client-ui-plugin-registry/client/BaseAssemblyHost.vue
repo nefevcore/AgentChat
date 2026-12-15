@@ -4,9 +4,17 @@
 // cr-1682 按原型二「基座装配 · 设置面板」重写插件域面板）
 //
 // 两级左树（原型口径——缩进即继承）：
-//   基座   宿主进程 / 界面 / Agent 壳 ▸ Agent 子节点（每个 Agent 一个基座）
-//   发现   插件市场（= 原「插件库」节——cr-1681 三页签，装完进对应基座）
+//   宿主进程 / 界面 / Agent 壳 ▸ Agent 子节点（每个 Agent 一个基座）· 插件市场
+//   （= 原「插件库」节——cr-1681 三页签，装完进对应基座）
+// cr-1745：节点 = 原生 button（与设置壳外层叶同刻度：fs-md 常规字重、hover /
+//   选中态、aria-current）；子级用引导线 + 图标列对齐表达嵌套；收起态不画占位节点。
+// cr-1747：整行可点开合（点 Agent 壳行：未展开 → 选中 + 展开；已展开且正选中壳 → 收起；
+//   选中着子节点时点壳行 = 回到壳视图、保持展开；子列表末尾另有「收起」钮；caret 是
+//   纯状态指示）；树容器负外边距抵消宿主给节内容统一的 24px 横向内边距——贴边列表
+//   与外层 .sp-tree 同形，首列不再空出一块。
 // 右区按选中节点选举视图；底部待生效栏按基座给出生效时机（不再散落 toast）。
+// cr-1743 精简：右区页头一行化（BaseHead）、长说明收进 ⓘ 折叠、过滤行并排、
+// 脚注与树图例删除——同一事实只在生效位说一次（文件名在页头、生效时机在待生效栏）。
 //
 // 取数（挂载即拉 + plugin/updated · agents/updated 帧刷新）：
 //   base/catalog 行目录 / webui/rows 界面行 / rows/list 宿主偏好 /
@@ -15,8 +23,7 @@
 // ============================================================
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
-import { Button, Icon, StarAvatar, starColor, toastOk } from '@agentchat/webui-kit';
-import { useThemeStore } from 'ac-client-ui-theme/client/api';
+import { Button, Icon, toastOk } from '@agentchat/webui-kit';
 import * as api from './pluginApi.ts';
 import type { AgentBriefInfo, BaseRow, LayerEntry, WebuiRow } from './pluginApi.ts';
 import { mergeCatalog, type RichRow } from './baseAssemblyModel.ts';
@@ -28,16 +35,12 @@ import ShellBaseView from './ShellBaseView.vue';
 import AgentBaseView from './AgentBaseView.vue';
 
 const rpc = useClientContext()?.rpc ?? null;
-const themeStore = useThemeStore();
 
 // ── 选择状态（'base:host' | 'base:webui' | 'base:shell' | 'agent:<id>' | 'market'） ──
 const sel = ref('base:shell');
 const agentOpen = ref(false);
 const selKind = computed(() => sel.value.split(':')[0] ?? '');
 const selId = computed(() => sel.value.split(':')[1] ?? '');
-function colorOf(id: string): string {
-  return starColor(id, themeStore.theme === 'dark' ? 'nebula' : 'aurora');
-}
 
 // ── 共享取数（三基座视图共用——节内只拉一次） ──
 const rows = ref<BaseRow[]>([]);
@@ -132,66 +135,69 @@ watch(agents, (list) => {
   if (selKind.value === 'agent' && !list.some((a) => a.id === selId.value)) sel.value = 'base:shell';
 });
 
+/** 点基座行：选中；Agent 壳行整行 toggle——展开着就收起（选中子节点时回落父节点），否则展开。
+ *  收起不能只靠子列表末尾的「收起」钮：14 个子节点一长它就滚到看不见的地方。 */
 function select(kind: string, id: string): void {
+  if (kind === 'base' && id === 'shell' && agentOpen.value && sel.value === 'base:shell') {
+    agentOpen.value = false;
+    return;
+  }
+  if (kind === 'base' && id === 'shell') agentOpen.value = true;
   sel.value = kind + ':' + id;
 }
-
-/** Agent 列表开合（caret 独立可点）：收起时若正选中某个 Agent 子节点，选择回落到父节点——否则选中项消失在折叠里 */
-function toggleAgentOpen(): void {
-  if (agentOpen.value && selKind.value === 'agent') sel.value = 'base:shell';
-  agentOpen.value = !agentOpen.value;
+/** 子列表末尾的收起钮：若正选中某个 Agent 子节点，选择回落到父节点——否则选中项消失在折叠里 */
+function collapseAgents(): void {
+  if (selKind.value === 'agent') sel.value = 'base:shell';
+  agentOpen.value = false;
 }
 </script>
 
 <template>
   <div class="ba">
     <div class="ba-body">
-      <!-- ══ 左：两级树（基座为根，Agent 挂 shell 下——缩进即继承） ══ -->
-      <nav class="ba-tree">
-        <div class="ba-tree-title">基座</div>
-        <div class="ba-node is-base" :class="{ 'is-active': sel === 'base:host' }" title="平台设施 · 1 份 · 第三方不开放" @click="select('base', 'host')">
-          <span class="ba-caret leaf"><Icon name="chevron-right" :size="13" /></span>
-          <Icon name="cpu" :size="14" />
-          <span class="ba-lbl">宿主进程</span>
-          <span class="ba-cnt">{{ rich.byTree.host.length }}</span>
+      <!-- ══ 左：两级树（基座为根，Agent 挂 shell 下——缩进即继承）。节点 = 原生 button；
+           点「Agent 壳」行 = 选中 + 展开；子列表末尾一枚「收起」钮（选中子节点时收起 = 回落父节点） ══ -->
+      <nav class="ba-tree" aria-label="插件与装配">
+        <div class="ba-node" :class="{ 'is-active': sel === 'base:host' }">
+          <button type="button" class="ba-row" :aria-current="sel === 'base:host' ? 'true' : undefined" title="平台设施 · 1 份 · 第三方不开放" @click="select('base', 'host')">
+            <span class="ba-slot"></span>
+            <span class="ba-ic"><Icon name="cpu" :size="14" /></span>
+            <span class="ba-lbl">宿主进程</span>
+            <span class="ba-cnt">{{ rich.byTree.host.length }}</span>
+          </button>
         </div>
-        <div class="ba-node is-base" :class="{ 'is-active': sel === 'base:webui' }" title="浏览器前端行 · 1 份 · 全体用户" @click="select('base', 'webui')">
-          <span class="ba-caret leaf"><Icon name="chevron-right" :size="13" /></span>
-          <Icon name="monitor" :size="14" />
-          <span class="ba-lbl">界面</span>
-          <span class="ba-cnt">{{ webuiRows.length }}</span>
+        <div class="ba-node" :class="{ 'is-active': sel === 'base:webui' }">
+          <button type="button" class="ba-row" :aria-current="sel === 'base:webui' ? 'true' : undefined" title="浏览器前端行 · 1 份 · 全体用户" @click="select('base', 'webui')">
+            <span class="ba-slot"></span>
+            <span class="ba-ic"><Icon name="monitor" :size="14" /></span>
+            <span class="ba-lbl">界面</span>
+            <span class="ba-cnt">{{ webuiRows.length }}</span>
+          </button>
         </div>
-        <div class="ba-node is-base" :class="{ 'is-active': sel === 'base:shell' }" title="会话循环基座 · 全局默认层" @click="select('base', 'shell'); agentOpen = true">
-          <span class="ba-caret" :class="{ open: agentOpen }" :title="agentOpen ? '收起 Agent 列表' : '展开 Agent 列表'" @click.stop="toggleAgentOpen"><Icon name="chevron-right" :size="13" /></span>
-          <Icon name="git-branch" :size="14" />
-          <span class="ba-lbl">Agent 壳</span>
-          <span class="ba-cnt">{{ shellSkeleton.length + shellCapability.length }}</span>
+        <div class="ba-node" :class="{ 'is-active': sel === 'base:shell', 'is-parent-of-active': selKind === 'agent' }">
+          <button type="button" class="ba-row" :aria-current="sel === 'base:shell' ? 'true' : undefined" :aria-expanded="agentOpen" aria-controls="ba-agent-kids" :title="agentOpen ? '会话循环基座 · 全局默认层——再点收起 Agent 列表' : '会话循环基座 · 全局默认层——点击展开 Agent 列表'" @click="select('base', 'shell')">
+            <span class="ba-slot ba-caret" :class="{ open: agentOpen }"><Icon name="chevron-right" :size="13" /></span>
+            <span class="ba-ic"><Icon name="git-branch" :size="14" /></span>
+            <span class="ba-lbl">Agent 壳</span>
+            <span class="ba-cnt">{{ shellSkeleton.length + shellCapability.length }}</span>
+          </button>
         </div>
-        <div class="ba-kids">
-          <template v-if="agentOpen">
-            <div
-              v-for="a in agents" :key="a.id"
-              class="ba-node is-agent" :class="{ 'is-active': sel === 'agent:' + a.id }"
-              :title="a.id + ' 的基座（继承 Agent 壳）'" @click="select('agent', a.id)"
-            >
-              <StarAvatar :name="a.name || a.id" :color="colorOf(a.id)" :size="18" />
+        <div v-if="agentOpen" id="ba-agent-kids" class="ba-kids">
+          <div v-for="a in agents" :key="a.id" class="ba-node is-agent" :class="{ 'is-active': sel === 'agent:' + a.id }">
+            <button type="button" class="ba-row" :aria-current="sel === 'agent:' + a.id ? 'true' : undefined" :title="a.id + ' 的基座（继承 Agent 壳）'" @click="select('agent', a.id)">
+              <span class="ba-ic"><Icon name="bot" :size="14" /></span>
               <span class="ba-lbl">{{ a.name || a.id }}</span>
-            </div>
-          </template>
-          <div v-else class="ba-node is-agent is-fold" @click="agentOpen = true">
-            <Icon name="users" :size="13" />
-            <span class="ba-lbl">{{ agents.length }} 个 Agent · 点击展开</span>
+            </button>
           </div>
+          <button type="button" class="ba-fold-up" @click="collapseAgents"><Icon name="chevron-up" :size="12" /> 收起</button>
         </div>
         <div class="ba-divider"></div>
-        <div class="ba-tree-title">发现</div>
-        <div class="ba-node is-base" :class="{ 'is-active': sel === 'market' }" title="发现与安装——装完后进对应基座" @click="sel = 'market'">
-          <span class="ba-caret leaf"><Icon name="chevron-right" :size="13" /></span>
-          <Icon name="store" :size="14" />
-          <span class="ba-lbl">插件市场</span>
-        </div>
-        <div class="ba-legend">
-          缩进 = 继承：Agent 基座在 Agent 壳上二次装配——菜单 = 骨架 ∪ 本 Agent 片段 ∪ 第三方，再叠 shell 用户层。
+        <div class="ba-node" :class="{ 'is-active': sel === 'market' }">
+          <button type="button" class="ba-row" :aria-current="sel === 'market' ? 'true' : undefined" title="发现与安装——装完后进对应基座" @click="sel = 'market'">
+            <span class="ba-slot"></span>
+            <span class="ba-ic"><Icon name="store" :size="14" /></span>
+            <span class="ba-lbl">插件市场</span>
+          </button>
         </div>
       </nav>
 
@@ -236,33 +242,47 @@ function toggleAgentOpen(): void {
 <style scoped>
 .ba { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .ba-body { flex: 1; min-height: 0; display: flex; }
+/* 树刻度对齐设置壳外层叶（SettingsPanel .sp-tree-leaf）：fs-md 常规字重、hover / 选中态同源 */
+/* 宿主给节内容统一加 24px 横向内边距（SettingsPanel .sp-main > *，为普通设置页设计）——
+   树是贴边列表，与外层 .sp-tree 同形：负外边距抵消它，自己的内边距对齐外层树叶 */
 .ba-tree {
-  width: 208px; flex: none; padding: 0 8px 8px; overflow-y: auto;
+  width: 216px; flex: none; margin-left: calc(-1 * var(--space-6)); padding: 0 8px 8px 4px; overflow-y: auto;
   border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1px;
 }
 /* 树内容超出容器高时整体滚动——子项不得被 flex 压扁（节点 height 是命中区） */
 .ba-tree > * { flex: none; }
-.ba-tree-title { padding: 6px 6px 4px; font-size: var(--fs-2xs); letter-spacing: .6px; color: var(--text-3); text-transform: uppercase; }
-.ba-node {
-  display: flex; align-items: center; height: 32px; padding: 0 6px;
-  border-radius: var(--r-md); cursor: pointer; color: var(--text-2); user-select: none;
+.ba-node { flex: none; height: 32px; border-radius: var(--r-md); color: var(--text-2); user-select: none; }
+.ba-row {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 100%; padding: 0 6px;
+  border: none; background: none; border-radius: inherit; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.ba-node:hover { background: var(--bg-hover); }
-.ba-node.is-active { background: var(--role-selected-bg); color: var(--text-1); font-weight: 500; }
-.ba-caret { display: flex; align-items: center; justify-content: center; width: 16px; color: var(--text-3); flex: none; transition: transform var(--dur-fast); }
-.ba-caret.open { transform: rotate(90deg); }
-.ba-caret.leaf { visibility: hidden; }
-.ba-node > .ui-icon, .ba-node > svg { margin-right: 7px; flex: none; }
+.ba-row:hover { background: var(--bg-hover); color: var(--text-1); }
+.ba-node.is-active .ba-row { background: var(--role-selected-bg); color: var(--text-1); font-weight: 500; }
+/* 子节点选中时父行提亮（不铺底）——Nested 选中态的从属提示 */
+.ba-node.is-parent-of-active:not(.is-active) .ba-row { color: var(--text-1); }
+/* 焦点环画在内侧：树容器 overflow 裁掉外扩的 outline */
+.ba-row:focus-visible, .ba-fold-up:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-ring-offset)); }
+/* caret 槽位：所有节点同宽，图标列因此对齐；有子级的节点槽位内画 caret（纯状态指示——整行可点开合） */
+.ba-slot { width: 16px; height: 100%; flex: none; display: grid; place-items: center; color: var(--text-3); }
+.ba-caret svg { transition: transform var(--dur-fast); }
+.ba-caret.open svg { transform: rotate(90deg); }
+.ba-ic { width: 18px; height: 18px; flex: none; display: grid; place-items: center; color: var(--text-3); }
+.ba-node.is-active .ba-ic { color: var(--primary-strong); }
 .ba-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); }
-.ba-node.is-base .ba-lbl { font-weight: 600; }
 .ba-cnt { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-3); margin-left: 6px; }
-.ba-kids { display: flex; flex-direction: column; gap: 1px; flex: none; }
-.ba-kids > * { flex: none; }
-.ba-node.is-agent { height: 30px; padding-left: 31px; }
-.ba-node.is-agent .ba-lbl { font-size: var(--fs-sm); }
-.ba-node.is-fold { color: var(--text-3); }
+/* 子级：引导线过父 caret 中心，子图标列与父图标列对齐（缩进 = caret 槽位宽） */
+.ba-kids {
+  flex: none; display: flex; flex-direction: column; gap: 1px;
+  margin: 1px 0 1px 13px; padding: 2px 0 2px 7px; border-left: 1px solid var(--line);
+}
+.ba-kids .ba-node { height: 32px; }
+/* 子列表末尾的收起钮（与子行同缩进，弱化） */
+.ba-fold-up {
+  display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; align-self: flex-start;
+  border: none; background: none; border-radius: var(--r-sm); color: var(--text-3); font: inherit; font-size: var(--fs-xs); cursor: pointer;
+}
+.ba-fold-up:hover { color: var(--text-1); background: var(--bg-hover); }
 .ba-divider { height: 1px; background: var(--line); margin: 8px 0 4px; }
-.ba-legend { margin: 10px 10px 0; padding-top: 8px; border-top: 1px dashed var(--line); font-size: var(--fs-2xs); color: var(--text-3); line-height: 1.6; }
 /* 顶 padding 归设置壳（.sp-main > * 统一给 12px）——此处只留左右与底，防双重留白 */
 .ba-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 8px 16px; overflow: hidden; }
 .ba-error {

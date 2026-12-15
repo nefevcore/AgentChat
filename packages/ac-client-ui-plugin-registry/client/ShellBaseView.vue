@@ -12,8 +12,9 @@
 // ============================================================
 import { computed, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
-import { Button, Checkbox, Icon, SearchInput } from '@agentchat/webui-kit';
+import { Button, Icon, SearchInput, Select } from '@agentchat/webui-kit';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
+import BaseHead from './BaseHead.vue';
 import RowDrawer from './RowDrawer.vue';
 import * as api from './pluginApi.ts';
 import type { AgentBriefInfo, LayerEntry } from './pluginApi.ts';
@@ -82,6 +83,12 @@ const rows = computed(() => {
 const byCat = computed(() => CATEGORY_ORDER
   .map((c) => ({ cat: c, rows: rows.value.filter((r) => categoryOf(r) === c) }))
   .filter((g) => g.rows.length > 0));
+/** 分类下拉选项（计数恒按全量能力区——与搜索 / 勾选过滤无关）；选中具体分类时不再分段 */
+const catOptions = computed(() => [
+  { value: 'all', label: '全部分类 ' + props.capability.length },
+  ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABELS[c] + ' ' + (catCounts.value.get(c) ?? 0), icon: CATEGORY_ICONS[c] })),
+]);
+const sectioned = computed(() => cat.value === 'all');
 
 // ── 写：停用 / 豁免 / 行内 config ──
 const busyId = ref('');
@@ -150,39 +157,25 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
 
 <template>
   <div class="ba-shell">
-    <div class="ba-head">
-      <div class="ba-head-icon"><Icon name="git-branch" :size="18" /></div>
-      <div class="ba-head-title">
-        <h3>Agent 壳 <span class="ba-row-id">shell.yml</span></h3>
-        <div class="ba-sub">骨架 {{ skeleton.length }} ∪ 能力区 {{ capability.length }} = <b>{{ skeleton.length + capability.length }} 行</b> · 全局默认层 <code>shell.patch.yml</code> {{ layer.length }} 条 · 下辖 {{ agents.length }} 个 Agent 基座</div>
-      </div>
-      <div class="ba-spacer"></div>
-      <span class="ba-inherit-pill" title="全部 Agent 继承本基座的菜单与默认值；每个 Agent 可在自己的基座上装备 / 卸下 / 覆盖配置">
-        <Icon name="arrow-down" :size="12" /> 被 {{ agents.length }} 个 Agent 继承
-      </span>
-    </div>
-    <div class="ba-banner">
-      <Icon name="info" :size="14" />
-      <div>这里是<b>全局默认层</b>：菜单决定「Agent 能装什么」，行内 config 决定「装了之后默认值是什么」。Agent 基座在左侧树里是本节点的子节点——每个 Agent 可以在自己的片段里装备 / 卸下行、覆盖配置；此处停用一行 = 全部 Agent 失去它（可对个别 Agent 设豁免）。</div>
-    </div>
+    <BaseHead icon="git-branch" title="Agent 壳" file="shell.yml">
+      <template #sub>全局默认层 · 被 {{ agents.length }} 个 Agent 继承 · 停用一行 = 全部 Agent 失去它（可豁免）</template>
+      <template #help>
+        这里是<b>全局默认层</b>：菜单决定「Agent 能装什么」，行内 config 决定「装了之后默认值是什么」。骨架 {{ skeleton.length }} ∪ 能力区 {{ capability.length }} = {{ skeleton.length + capability.length }} 行。Agent 基座在左侧树里是本节点的子节点——每个 Agent 可以在自己的片段里装备 / 卸下行、覆盖配置；此处停用一行 = 全部 Agent 失去它（可对个别 Agent 设豁免）。停用 / 配置写 <code>shell.patch.yml</code>，重启受影响的 Agent 壳后生效。
+      </template>
+    </BaseHead>
     <div v-if="error" class="ba-banner locked">{{ error }}</div>
     <div class="ba-filter">
-      <SearchInput v-model="query" class="ba-search" placeholder="搜索行（名称 / id / 描述 / 包 / 工具）" />
-      <Checkbox v-model="onlyCfg">只看可配置</Checkbox>
-      <Checkbox v-model="onlyOff" :disabled="offCount === 0">只看全局停用{{ offCount ? '（' + offCount + '）' : '' }}</Checkbox>
-      <span class="ba-count">{{ capability.length }} 行</span>
-    </div>
-    <div class="ba-chips">
-      <button class="ba-chip" :class="{ 'is-active': cat === 'all' }" @click="cat = 'all'">全部<span class="n">{{ capability.length }}</span></button>
-      <button v-for="c in CATEGORY_ORDER" :key="c" class="ba-chip" :class="{ 'is-active': cat === c }" @click="cat = c">
-        <Icon :name="CATEGORY_ICONS[c]" :size="11" /> {{ CATEGORY_LABELS[c] }}<span class="n">{{ catCounts.get(c) ?? 0 }}</span>
-      </button>
+      <SearchInput v-model="query" class="ba-search" placeholder="搜索行（名称 / id / 描述 / 工具）" />
+      <span class="ba-cat"><Select v-model="cat" :options="catOptions" /></span>
+      <button type="button" class="ba-chip" :class="{ 'is-active': onlyCfg }" :aria-pressed="onlyCfg" title="只显示有行内配置的行" @click="onlyCfg = !onlyCfg">可配置</button>
+      <button v-if="offCount > 0" type="button" class="ba-chip" :class="{ 'is-active': onlyOff }" :aria-pressed="onlyOff" title="只显示全局停用的行" @click="onlyOff = !onlyOff">已停用 {{ offCount }}</button>
+      <span class="ba-count">{{ rows.length }} 行</span>
     </div>
     <div class="ba-scroll">
       <template v-for="g in byCat" :key="g.cat">
-        <div class="ba-section">
+        <div v-if="sectioned" class="ba-section">
           <span class="n">{{ g.rows.length }}</span> {{ CATEGORY_LABELS[g.cat] }}
-          <span v-if="!onlyOff" class="tail">{{ g.rows.filter((r) => rowOff(r) !== undefined).length }} 全局停用</span>
+          <span v-if="g.rows.some((r) => rowOff(r) !== undefined)" class="tail">{{ g.rows.filter((r) => rowOff(r) !== undefined).length }} 全局停用</span>
           <span class="line"></span>
         </div>
         <div v-for="r in g.rows" :key="r.id" class="ui-row ba-row" :class="{ 'is-off': rowOff(r) !== undefined }">
@@ -191,7 +184,6 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
             <div class="ba-row-body">
               <div class="ba-row-title">
                 <span class="ba-row-name" title="查看详情" @click="detailRow = r">{{ r.id }}</span>
-                <span class="ba-src cap">能力区</span>
                 <span v-if="r.plugin !== undefined" class="ui-badge info" title="来自已安装插件——manifest.rows 反向适配，恒 tree=shell">第三方</span>
                 <span v-if="rowOff(r)" class="ui-badge warn">{{ exemptSet(r).size > 0 ? '全局停用 · 豁免 ' + exemptSet(r).size : '全局停用' }}</span>
               </div>
@@ -199,7 +191,7 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
                 {{ r.description ?? '—' }}
               </div>
               <div v-if="cfgChips(r).length > 0" class="ba-cfg">
-                <span v-for="c in cfgChips(r)" :key="c.key" class="ba-kv" :title="c.key + '（shell 全局默认）'">{{ c.key }}=<b>{{ fmtVal(c.v) }}</b><span class="ba-src default" style="margin-left:2px">全局</span></span>
+                <span v-for="c in cfgChips(r)" :key="c.key" class="ba-kv" :title="c.key + '（shell 全局默认——点「配置」编辑）'">{{ c.key }}=<b>{{ fmtVal(c.v) }}</b></span>
               </div>
             </div>
           </div>
@@ -254,7 +246,6 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
         </div>
       </div>
     </div>
-    <div class="ba-foot"><code>profile/shell.patch.yml</code> · {{ layer.length }} 条 · 被 {{ agents.length }} 个 Agent 基座继承 · 停用 / 冷键 → 重启受影响的 Agent 壳</div>
     <ConfirmDialog ref="confirmRef" />
     <RowDrawer
       :row="detailRow" mode="shell" :layer="layer" :agents="agents" :global-settings="globalSettings"
