@@ -49,7 +49,7 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
   it('整理轮残留判别（isArchiveReviewResidue）：请求行 source + 整理轮 run 前缀', () => {
     expect(isArchiveReviewResidue({ source: 'archive-review-request' })).toBe(true);
     expect(isArchiveReviewResidue({ run: ARCHIVE_REVIEW_RUN_PREFIX + '1' })).toBe(true);
-    expect(isArchiveReviewResidue({ source: 'archive-summary' })).toBe(false); // 摘要行永留
+    expect(isArchiveReviewResidue({ source: 'archive-summary' })).toBe(false); // 摘要行不是整理轮残留（走通用 shadow 判定：最新代留主日志、旧代随代归档 cr-1755）
     expect(isArchiveReviewResidue({ run: 'run-send-1' })).toBe(false);
   });
   it('整理轮 run 级出清（archiveReviewRunShadowed，cr-1702）：起步不晚于压缩收束即整轮出清；步事件已搬走时回落收束时刻', () => {

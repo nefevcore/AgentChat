@@ -50,10 +50,14 @@ describe('ac-archive-core 估算与阈值', () => {
     expect(resolveArchiveBudgets({}, 'alpha~alpha', 'alpha').maxContextTokens).toBe(DEFAULT_SELF_CONTEXT_TOKENS);
     // ③ 会话级：压过一切；ratio / keep 无会话级口径沿合成层
     const c = resolveArchiveBudgets(settings, 'c-uuid', 'alpha', undefined, 120_000);
-    expect(c).toEqual({ maxContextTokens: 120_000, archiveTokenRatio: 0.5, keepRecentRatio: DEFAULT_ARCHIVE_BUDGETS.keepRecentRatio });
+    expect(c).toEqual({ maxContextTokens: 120_000, archiveTokenRatio: 0.5, keepRecentRatio: DEFAULT_ARCHIVE_BUDGETS.keepRecentRatio, maxDigestChars: DEFAULT_ARCHIVE_BUDGETS.maxDigestChars });
     expect(resolveArchiveBudgets(settings, 'alpha~alpha', 'alpha', undefined, 50).maxContextTokens).toBe(50);
     // 非法值回落（字符串 maxContextTokens 回行缺省）
     expect(resolveArchiveBudgets({ maxContextTokens: 'x' }, 'c-uuid', 'alpha').maxContextTokens).toBe(DEFAULT_ARCHIVE_BUDGETS.maxContextTokens);
+    // cr-1754 maxDigestChars：Agent 层覆盖、非法值回行缺省、无会话级与档口径（自会话桶同吃）
+    expect(DEFAULT_ARCHIVE_BUDGETS.maxDigestChars).toBe(24_000);
+    expect(resolveArchiveBudgets({ maxDigestChars: 5_000 }, 'alpha~alpha', 'alpha').maxDigestChars).toBe(5_000);
+    expect(resolveArchiveBudgets({ maxDigestChars: 'x' }, 'c-uuid', 'alpha').maxDigestChars).toBe(DEFAULT_ARCHIVE_BUDGETS.maxDigestChars);
   });
 
   it('cr-1556 机制桶三档：group（gid~member 名册判定）/ reception（登记面判定）/ self（键面）——档键 Agent 层 → 全局层 → 档缺省 120K', () => {
@@ -90,10 +94,13 @@ describe('ac-archive-core 估算与阈值', () => {
   it('cr-1556 全局层（config.json settings.archive）：常规会话 maxContextTokens / ratio / keep 全局打底、Agent 覆盖', () => {
     const global = { maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 };
     // 只有全局层
-    expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, global)).toEqual({ maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 });
+    expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, global)).toEqual({ maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05, maxDigestChars: DEFAULT_ARCHIVE_BUDGETS.maxDigestChars });
     // Agent 层覆盖全局层同名键，其余沿全局
     expect(resolveArchiveBudgets({ maxContextTokens: 100_000 }, 'user~alpha', 'alpha', undefined, undefined, global))
-      .toEqual({ maxContextTokens: 100_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 });
+      .toEqual({ maxContextTokens: 100_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05, maxDigestChars: DEFAULT_ARCHIVE_BUDGETS.maxDigestChars });
+    // cr-1754 maxDigestChars 全局层打底、Agent 层覆盖
+    expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, { maxDigestChars: 9_000 }).maxDigestChars).toBe(9_000);
+    expect(resolveArchiveBudgets({ maxDigestChars: 7_000 }, 'user~alpha', 'alpha', undefined, undefined, { maxDigestChars: 9_000 }).maxDigestChars).toBe(7_000);
     // 都缺席 = 行缺省
     expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, undefined)).toEqual(DEFAULT_ARCHIVE_BUDGETS);
   });

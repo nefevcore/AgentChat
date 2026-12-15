@@ -33,12 +33,23 @@ export interface ArchiveBudgets {
   archiveTokenRatio: number;
   /** 归档后尾部保留比例（≤ maxContextTokens × ratio 的近期消息留在会话流） */
   keepRecentRatio: number;
+  /**
+   * 归档总结长度上限（字——cr-1754）：session_digest 提交超过本值即拒收，
+   * 回捞路径（digestFromRun）超限同样丢弃。护栏不是目标值——总结体量仍由
+   * 整理指令的取舍规则约束（cr-1701），本值只兜「体量无界增长」的失效面
+   *（news~news 12-10：单代 23.6 万字 ≈ 15 万 token，单独超过自会话硬上限；
+   * 全库 750 代摘要 p50 0.7 万 / 非 news p90 1.1 万 / 非 news 最大 2.4 万）。
+   * 缺省 2.4 万字 ≈ 1.5 万 token（CJK 0.6）= 缺省自会话桶软阈值的 15%，
+   * 不误伤任何正常总结、拦住全部失控代。
+   */
+  maxDigestChars: number;
 }
 
 export const DEFAULT_ARCHIVE_BUDGETS: ArchiveBudgets = {
   maxContextTokens: 1_000_000,
   archiveTokenRatio: 0.5,
   keepRecentRatio: 0.03,
+  maxDigestChars: 24_000,
 };
 
 /**
@@ -236,7 +247,7 @@ export const BUCKET_DEFAULTS: Readonly<Record<ArchiveBucket, number>> = {
  *      不回落 maxContextTokens（机制桶语义：不配置即收紧）；
  *   ⑤ 会话级上限 conversationMaxContextTokens（conv-settings 域，调用方经
  *      archiveMaxTokensOfConvSettings 解析后传入）压过一切；
- *   ratio / keep 无会话级与档口径，沿「Agent 层 → 全局层 → 行缺省」。
+ *   ratio / keep / maxDigestChars 无会话级与档口径，沿「Agent 层 → 全局层 → 行缺省」。
  * shell 归档行（触发判定 budgetsFor）与宿主 session/tokens 仪表分母同调此
  * 函数——两侧各写一份解析链曾是口径走散的源头（宿主侧曾不识自会话桶）。
  */
@@ -264,6 +275,7 @@ export function resolveArchiveBudgets(
     maxContextTokens,
     archiveTokenRatio: num(merged?.archiveTokenRatio, defaults.archiveTokenRatio),
     keepRecentRatio: num(merged?.keepRecentRatio, defaults.keepRecentRatio),
+    maxDigestChars: num(merged?.maxDigestChars, defaults.maxDigestChars),
   };
 }
 

@@ -649,6 +649,15 @@
           "default": 0.03
         },
         {
+          "key": "settings.archive.maxDigestChars",
+          "label": "归档总结长度上限（字）",
+          "type": "number",
+          "description": "归档整理轮提交的总结超过本字数即拒收（模型会收到上限与取舍指令后重写）。这是失控护栏不是目标值——总结体量由整理指令的取舍规则约束。",
+          "min": 0,
+          "step": 1000,
+          "default": 24000
+        },
+        {
           "key": "settings.archive.maxSelfContextTokens",
           "label": "自会话上下文上限（token）",
           "type": "number",

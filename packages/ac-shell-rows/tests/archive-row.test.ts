@@ -1314,4 +1314,117 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 20_000);
+
+  // ---- cr-1754：session_digest 长度护栏（news~news 12-10：单代 23.6 万字 ≈ 15 万 token，
+  // 单独超过自会话硬上限——取舍规则对失控总结无兜底）----
+
+  it('cr-1754 护栏：超 maxDigestChars → ok:false 拒收（理由带当前字数 / 上限 / 取舍指令）；整理轮无 digest → 无新总结压缩；恰等于上限照常收录', async () => {
+    seedAgent('cap1754', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03, maxDigestChars: 120 } });
+    const over = '超'.repeat(121);
+    const h = await bootShellRows('cap1754', { digestText: over });
+    try {
+      const uuid = 'user~cap1754';
+      await seedBulkyConversation(h.ledger, uuid, 'cap1754', 6);
+      await h.archive.requestArchive(uuid);
+      const dir = path.join(ROOT, 'agents', 'cap1754', 'sessions', uuid);
+      const after = readLedger(dir).rows;
+      // 被拒收 = 无 digest：边界照落（无新总结压缩合法态）、摘要行缺席、回放头无
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBeUndefined();
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
+      // 拒收理由可行动：带上限值与取舍指令（模型据此重写——请求指令仍不写数字）
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<{ ok: boolean; error?: string; output?: unknown }> };
+      const meta = { 'archive-review-request': true };
+      const rejected = await tools.execute({ name: 'session_digest', args: { text: over }, agentId: 'cap1754', conversationId: uuid, runId: 'run-archive-run-x', toolCallId: 'tc-cap-1', meta });
+      expect(rejected.ok).toBe(false);
+      expect(rejected.error).toContain('121');
+      expect(rejected.error).toContain('120');
+      expect(rejected.error).toContain('重写而非续写');
+      // 恰等于上限放行
+      const accepted = await tools.execute({ name: 'session_digest', args: { text: '好'.repeat(120) }, agentId: 'cap1754', conversationId: uuid, runId: 'run-archive-run-x', toolCallId: 'tc-cap-2', meta });
+      expect(accepted).toMatchObject({ ok: true, output: { committed: true } });
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1754 回捞面：账本里超限的 digest（护栏上线前提交 / 配置收紧后）视同缺席——不落摘要行、照常投递新整理轮', async () => {
+    seedAgent('cap1754b', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03, maxDigestChars: 100 } });
+    const uuid = 'user~cap1754b';
+    const over = '旧'.repeat(500);
+    const gen1 = await bootShellRows('cap1754b');
+    try {
+      await seedBulkyConversation(gen1.ledger, uuid, 'cap1754b', 6);
+      const reviewRun = 'run-archive-run-' + Date.now();
+      // 账本事实面：整理轮子调用结果行 ok（cr-1527 同形——护栏外的落账形）
+      (gen1.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit('tool/after-execute', {
+        agentId: 'cap1754b', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
+        name: 'session_digest', runCodeSubcall: true, args: { text: over },
+      }, { ok: true, output: { committed: true } });
+      await gen1.ledger.settleRun(uuid, ['cap1754b'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'cap1754b', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed');
+    } finally {
+      await gen1.dispose();
+    }
+    const seenRunIds: string[] = [];
+    const gen2 = await bootShellRows('cap1754b', { seenRunIds });
+    try {
+      await gen2.archive.requestArchive(uuid);
+      // 超限 digest 不被当作可直落的 stale digest：照常投递一轮新整理（而非消费它落边界）
+      expect(seenRunIds).toHaveLength(1);
+      const dir = path.join(ROOT, 'agents', 'cap1754b', 'sessions', uuid);
+      const after = readLedger(dir).rows;
+      expect(after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBeUndefined();
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+    } finally {
+      await gen2.dispose();
+    }
+  }, 20_000);
+
+  // ---- cr-1755：旧代 archive-summary 行随代物理归档（news~news：主日志 15MB 里 98.6%
+  // 是 354 代摘要行，物理回收对它们永不触碰）----
+
+  it('cr-1755 旧代摘要行随代物理归档：第二次压缩把第一代摘要行搬进归档段，最新一代留主日志作回放头；compaction 事件两代都留', async () => {
+    seedAgent('sum1755', { archive: { maxContextTokens: 1000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('sum1755', { digestText: '第一代总结。' });
+    try {
+      const uuid = 'user~sum1755';
+      const dir = path.join(ROOT, 'agents', 'sum1755', 'sessions', uuid);
+      const segTextAll = () => fs.readdirSync(path.join(dir, 'archive'))
+        .filter((n) => n.startsWith('history_'))
+        .map((n) => {
+          const raw = fs.readFileSync(path.join(dir, 'archive', n));
+          return n.endsWith('.gz') ? zlib.gunzipSync(raw).toString('utf-8') : raw.toString('utf-8');
+        })
+        .join('\n');
+      const summariesInMain = () => readLedger(dir).rows
+        .filter((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)
+        .map((r) => (r as { content?: string }).content);
+      await seedBulkyConversation(h.ledger, uuid, 'sum1755', 6);
+      await h.archive.requestArchive(uuid);
+      expect(summariesInMain()).toEqual(['第一代总结。']);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe('第一代总结。');
+      // 第二代：新行 + 新总结（替换 deliver 以提交另一份 digest）
+      await seedBulkyConversation(h.ledger, uuid, 'sum1755', 6, 100);
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      (h.conversation as unknown as { deliver: (agentId: string, inbound: string, options?: Record<string, unknown>) => Promise<unknown> }).deliver =
+        async (agentId: string, _inbound: string, options?: Record<string, unknown>) => {
+          const runId = 'run-' + String(options?.requestId);
+          await tools.execute({ name: 'session_digest', args: { text: '第二代总结。' }, agentId, conversationId: uuid, runId, toolCallId: 'tc-d2', meta: options?.meta as Record<string, unknown> });
+          await h.ledger.settleRun(uuid, [agentId], 'user', { role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + String(options?.requestId), uuid, run: runId }, runId, 'completed');
+          return { kind: 'run', result: { text: '整理完成', finish: 'completed' } };
+        };
+      await h.archive.requestArchive(uuid);
+      const after = readLedger(dir).rows;
+      // 主日志只剩最新一代摘要行（回放头）；旧代在归档段
+      expect(summariesInMain()).toEqual(['第二代总结。']);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe('第二代总结。');
+      expect(segTextAll()).toContain('第一代总结。');
+      expect(segTextAll()).not.toContain('第二代总结。');
+      // compaction 事件两代都永留主日志（audit 面）
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(2);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
 });

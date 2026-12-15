@@ -12,9 +12,10 @@
 //     run 事实回捞未被消费的 digest 直接落边界，不重跑整理轮；
 //   · 整理轮 = 机制信经 conversation.deliver 唤醒的普通 run（请求注入
 //     行 + 机制信封；排队/steer 语义免费），终稿照常落账进会话流；
-//   · 总结提交 = session_digest 工具参数（唯一提交面——零格式门槛，
-//     长度不设限也不引导）；run 收束后从 run 事实捞调用参数落摘要注入行
-//     （archive-summary，单一事实源——回放头随 fold 单源置首）；
+//   · 总结提交 = session_digest 工具参数（唯一提交面——零格式门槛；体量
+//     由整理指令取舍规则约束，maxDigestChars 只做失控护栏 cr-1754）；run
+//     收束后从 run 事实捞调用参数落摘要注入行（archive-summary，单一事实源
+//     ——回放头随 fold 单源置首；最新一代留主日志，旧代随代物理归档 cr-1755）；
 //   · 无 digest = 「无新总结压缩」（合法态）：边界照落、摘要行不落、
 //     回放头沿用上一代——亲写 summary.md 与终稿启发式随 V2 退役；
 //   · 整理轮残留（请求行 + 整理轮自身的轨迹/终稿）不占保留尾部、随本代
@@ -169,9 +170,10 @@ const MIN_RUNS_AFTER_COMPACTION = 2;
  * 活跃账本字节（ledger-bytes 触发器口径，cr-1752）：只计未被最新压缩代 shadow 的
  * 行（rowShadowedBy 同谓词；无压缩代 = 整文件；无 seq 无数字 ts 的行保守计入）。
  * 原按整个 messages.jsonl 计：压缩事件行与历代 archive-summary 行永留主日志
- *（cr-1189：foldDigestOf 读主日志 contexts），news~news 15MB 里 14.8MB 是摘要行
- * ——逻辑压缩后文件不缩 → 字节阈（480KB）恒超 → 与 token 阈值无关地每轮触发
- *（cr-1556 遗留）。兜底语义不变：漏估的活跃行（未知行型 / 大载荷）照样计入字节，
+ *（cr-1189 原口径），news~news 15MB 里 14.8MB 是摘要行——逻辑压缩后文件不缩
+ * → 字节阈（480KB）恒超 → 与 token 阈值无关地每轮触发（cr-1556 遗留）。本口径
+ * 只计活跃行，与摘要行去向无关（cr-1755 起旧代摘要行随代物理归档，主日志不再
+ * 被它们撑大）。兜底语义不变：漏估的活跃行（未知行型 / 大载荷）照样计入字节，
  * 只是不再被已出清的旧代撑大。
  *
  * 整理轮残留（归档整理请求行 + 整理轮自身的行，isArchiveReviewResidue 词汇单源）
@@ -276,11 +278,12 @@ export class ArchiveShellService extends Service {
 
     // session_digest 工具注册（cr-1189 §2.2——工具随 archive 行装配，
     // 全 Agent 恒有）：压缩轮 pending 标记在场时接收总结（唯一提交面），
-    // 否则无副作用提示返回（防会话内被名字诱骗误调用）。长度不设闸也
-    // 不引导——请求指令与提交回执都不写篇幅建议值 / 精炼提示（cr-1637 /
-    // cr-1638 / cr-1701：总结的体量靠请求指令的取舍规则约束——交接快照、
-    // 重写而非续写、篇幅与未完成的工作量相称；数字引导会让模型为压篇幅
-    // 丢弃可复现的操作细节）。
+    // 否则无副作用提示返回（防会话内被名字诱骗误调用）。体量不引导——
+    // 请求指令与工具描述都不写篇幅建议值 / 精炼提示（cr-1637 / cr-1638 /
+    // cr-1701：总结的体量靠请求指令的取舍规则约束——交接快照、重写而非
+    // 续写、篇幅与未完成的工作量相称；数字引导会让模型为压篇幅丢弃可复现
+    // 的操作细节）。cr-1754 只设失控护栏：超 maxDigestChars 拒收，拒收理由
+    // 带上限值与取舍指令——模型写超了才知道线在哪，正常总结不受数字牵引。
     ctx.tools.register({
       name: 'session_digest',
       description: '仅在归档整理轮调用——收到压缩请求注入后，把整理结果作为唯一参数提交。会话内其他场景勿调用。',
@@ -301,6 +304,8 @@ export class ArchiveShellService extends Service {
         }
         const text = typeof args.text === 'string' ? args.text : '';
         if (text.trim() === '') return { ok: false, error: 'text 不能为空——把整理结果全文作为参数提交。' };
+        const over = this.digestOverCap(uuid, text);
+        if (over !== null) return { ok: false, error: over };
         this.digestCommits.set(uuid, text);
         return { ok: true, output: { committed: true } };
       },
@@ -695,7 +700,21 @@ export class ArchiveShellService extends Service {
     }
     // run 事实回捞兜底
     const rf = readDomainFacts(this.sessionDir(uuid), this.agentId).runs.get(runId);
-    return rf === undefined ? undefined : this.digestFromRun(rf);
+    return rf === undefined ? undefined : this.digestFromRun(uuid, rf);
+  }
+
+  /**
+   * 摘要长度护栏（cr-1754）：text 超 budgets.maxDigestChars → 返回拒收理由
+   *（工具面原样回给模型——带上限值与取舍指令，模型重写后重提）；null = 放行。
+   * 回捞面（digestTextOf）同判：超限的 digest 视同缺席（无新总结压缩，回放头
+   * 沿用上一代）——接受一份超限 digest 比没有更糟（每轮都为它付 token）。
+   * 现场（news~news 12-10）：单代 23.6 万字 ≈ 15 万 token，单独超过自会话硬上限。
+   */
+  private digestOverCap(uuid: string, text: string): string | null {
+    const cap = this.budgetsFor(uuid).maxDigestChars;
+    if (text.length <= cap) return null;
+    this.ctx.logger.warn('[archive] session_digest 超长拒收（' + uuid + ' ' + text.length + '/' + cap + ' 字）');
+    return '总结过长，已拒收：' + text.length + ' 字，上限 ' + cap + ' 字（这是失控护栏，不是目标值）。请按「重写而非续写」取舍后重新提交：已收口的工作只留一行结论（做了什么、结果在哪），重复的例行轮次并成一句，稳定不变的流程步骤 / 文件路径清单 / 口径原文指向所在文件而不复述，同一件事只保留最新状态。';
   }
 
   /**
@@ -705,7 +724,7 @@ export class ArchiveShellService extends Service {
    * subcall:true、自带 arguments）= 结果行自带 arguments。cr-1527 前只认直调形
    * ——子调用形恒捞空，兜底从未生效。
    */
-  private digestFromRun(rf: RunFacts): string | undefined {
+  private digestFromRun(uuid: string, rf: RunFacts): string | undefined {
     const calls = new Map<string, string>();
     for (const ev of rf.events) {
       if (ev.kind === 'tool-call' && ev.name === 'session_digest') calls.set(ev.toolCallId, ev.arguments);
@@ -714,7 +733,7 @@ export class ArchiveShellService extends Service {
     for (const ev of rf.events) {
       if (ev.kind !== 'tool-call-result' || ev.name !== 'session_digest') continue;
       if (ev.result.ok !== true) continue;
-      const text = this.digestTextOf(ev.result, calls.get(ev.toolCallId) ?? ev.arguments);
+      const text = this.digestTextOf(uuid, ev.result, calls.get(ev.toolCallId) ?? ev.arguments);
       if (text !== undefined) last = text;
     }
     return last;
@@ -738,7 +757,7 @@ export class ArchiveShellService extends Service {
       if (!run.startsWith(ARCHIVE_REVIEW_RUN_PREFIX)) continue;
       const endTs = rf.end?.timestamp ?? 0;
       if (endTs <= lastEnd || endTs <= lastTs) continue;
-      const digest = this.digestFromRun(rf);
+      const digest = this.digestFromRun(uuid, rf);
       if (digest !== undefined) {
         last = digest;
         lastTs = endTs;
@@ -747,17 +766,17 @@ export class ArchiveShellService extends Service {
     return last;
   }
 
-  /** digest 文本提取（结果 output 内嵌优先；缺参数结果面回落） */
-  private digestTextOf(result: { ok: boolean; output?: unknown }, argsJson: string | undefined): string | undefined {
+  /** digest 文本提取（结果 output 内嵌优先；缺参数结果面回落；cr-1754 超长视同缺席） */
+  private digestTextOf(uuid: string, result: { ok: boolean; output?: unknown }, argsJson: string | undefined): string | undefined {
     const out = result.output as { text?: unknown } | undefined;
     if (typeof out === 'object' && typeof (out as { text?: unknown }).text === 'string') {
       const text = (out as { text: string }).text;
-      if (text.trim() !== '') return text;
+      if (text.trim() !== '' && this.digestOverCap(uuid, text) === null) return text;
     }
     if (argsJson !== undefined) {
       try {
         const parsed = JSON.parse(argsJson) as { text?: unknown };
-        if (typeof parsed.text === 'string' && parsed.text.trim() !== '') return parsed.text;
+        if (typeof parsed.text === 'string' && parsed.text.trim() !== '' && this.digestOverCap(uuid, parsed.text) === null) return parsed.text;
       } catch { /* 坏参数 JSON——如实缺席 */ }
     }
     return undefined;
@@ -986,10 +1005,16 @@ export class ArchiveShellService extends Service {
       // （僵尸行：穿越任意多次 compaction 不离场——ac-memory 锚曾因 v1 行
       // 永踞 recordsFor 投影尾部而 S 冻结、每 run 重注）。
       const archivedSet = new Set<unknown>(split.archive);
-      // compaction 事件 + archive-summary 行永留主日志（§2.3 可审计可重建；
-      // cr-1189：摘要行是回放头事实源——foldDigestOf 读主日志 contexts，物理
-      // 搬走 = 下一代刷新后回放头蒸发。请求行/机制信行照常随代出清）。
-      // 其 run-end 同留——机制标记）
+      // compaction 事件行（及其 run-end）永留主日志（§2.3 可审计可重建——
+      // 逻辑 shadow 的 durable 事实源；请求行/机制信行照常随代出清）。
+      // archive-summary 行（cr-1189 原口径同 compaction 事件永留——「foldDigestOf
+      // 读主日志 contexts，物理搬走 = 回放头蒸发」）cr-1755 起只留最新一代：
+      // 被本代边界 shadow 的旧代摘要随代物理归档——foldDigestOf 只认未 shadow
+      // 行，旧代行在不在主日志回放都一样；news~news 现场 354 代摘要行占主日志
+      // 98.6%（15MB）、每天净增 0.5MB 且物理回收永不触碰。判据与 foldDigestOf
+      // 同源（rowShadowedBy）：最新摘要行落在本代事件之后（seq/timestamp 均晚于
+      // 边界）恒不被 shadow → 留主日志作回放头；边界计算面（archivedOriginal）
+      // 仍排除摘要行——cr-1190 续修 3 的「boundary 盖过摘要行 = 自 shadow」不变。
       // cr-1192 同源补充：单事件形态（cr-1160 起现行写法）type='compaction'
       // 不被 'compaction/' 前缀匹配——旧谓词只认三连形态（compaction/start|summary|end），
       // 致单事件行可能被计入 archivedOriginal（推高 boundary → 无提交代时
@@ -1001,12 +1026,12 @@ export class ArchiveShellService extends Service {
           return t === 'compaction' || t.startsWith('compaction/');
         })
         .map((r) => (r as { run?: unknown }).run));
+      const isSummaryRow = (r: LedgerRow): boolean => (r as { source?: unknown }).source === ARCHIVE_SUMMARY_SOURCE;
       const isCompactionRow = (r: LedgerRow): boolean => {
         const t = String((r as { type?: unknown }).type ?? '');
-        if ((r as { source?: unknown }).source === ARCHIVE_SUMMARY_SOURCE) return true;
         return t === 'compaction' || t.startsWith('compaction/') || (t === 'run-end' && compactionRuns.has((r as { run?: unknown }).run));
       };
-      const archivedOriginal = rows.filter((r) => archivedSet.has(r) && !isCompactionRow(r));
+      const archivedOriginal = rows.filter((r) => archivedSet.has(r) && !isCompactionRow(r) && !isSummaryRow(r));
       const baselineSeq = rows.reduce((m, r: LedgerRow) => Math.max(m, r.seq ?? 0), 0);
       // boundary 从 archivedOriginal（真行、机制行已排除）取 max——不从
       // split.archive 取（cr-1190 续修 3）：split 集含伪行与刚落账的摘要行
@@ -1110,7 +1135,9 @@ export class ArchiveShellService extends Service {
       if (shadowedStock <= keepBudgetOf(budgetsNow) * 2) return archivedOriginal.length; // 未超回收阈——只落事件（行已逻辑 shadow，回放排除）
       if (recycleRows.length === 0) return 0; // 零移出（尾部水位未越）——只滚摘要
       // 尾部保留 = 引用不在搬移集的行 + compaction 事件行（永留主日志——
-      // 边界前的机制行不随 shadowed 前缀搬移，audit 面跨轮在场）。cr-1155：
+      // 边界前的机制行不随 shadowed 前缀搬移，audit 面跨轮在场）+ 未被 shadow
+      // 的最新摘要行（回放头，天然落在本代事件之后）；旧代摘要行走通用 shadow
+      // 判定随代归档（cr-1755）。cr-1155：
       // 引用对齐统一口径——无 seq v1 行按位置进出，与归档集互补成全划分。
       // cr-1234：搬移集 = recycleRows（boundary 前存量）而非 archivedOriginal
       //（本次雨量）——滞留行必须随本次回收出清，否则字节闸恒超、循环不解。

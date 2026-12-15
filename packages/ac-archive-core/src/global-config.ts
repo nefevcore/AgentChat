@@ -11,12 +11,12 @@ import type { GlobalConfigGroup } from 'ac-extension-core';
 import { BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
 
 /** 归档预算数值字段公共面（上限 = token 数 / 比例 = 0~1；说明逐字段给） */
-const budget = (key: string, label: string, value: number, ratio: boolean) => ({
+const budget = (key: string, label: string, value: number, ratio: boolean, step?: number) => ({
   key: 'settings.archive.' + key,
   label,
   type: 'number' as const,
   min: 0,
-  ...(ratio ? { max: 1, step: 0.05 } : { step: 10_000 }),
+  ...(ratio ? { max: 1, step: 0.05 } : { step: step ?? 10_000 }),
   default: value,
 });
 
@@ -34,6 +34,8 @@ export const globalConfig: GlobalConfigGroup[] = [
         description: '估算 token 超过「上下文上限 × 本比例」即触发归档。' },
       { ...budget('keepRecentRatio', '归档后保留比例', DEFAULT_ARCHIVE_BUDGETS.keepRecentRatio, true),
         description: '归档后近期消息的保留量（≤ 上限 × 触发比例 × 本比例的消息留在会话流）。' },
+      { ...budget('maxDigestChars', '归档总结长度上限（字）', DEFAULT_ARCHIVE_BUDGETS.maxDigestChars, false, 1_000),
+        description: '归档整理轮提交的总结超过本字数即拒收（模型会收到上限与取舍指令后重写）。这是失控护栏不是目标值——总结体量由整理指令的取舍规则约束。' },
       { ...budget(BUCKET_SETTING_KEYS.self, '自会话上下文上限（token）', BUCKET_DEFAULTS.self, false),
         description: '机制桶：Agent 自会话（运行日志）的上下文上限——不随普通对话上限，缺省即收紧。' },
       { ...budget(BUCKET_SETTING_KEYS.group, '群成员流上下文上限（token）', BUCKET_DEFAULTS.group, false),
