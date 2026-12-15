@@ -1762,4 +1762,5 @@
 - 【cr-1741 2026-12-14 新增 MiniMax Coding Plan（M Plan）连接模板 + api.minimax.cn 品牌图标映射：模板表只有开放平台 minimax（api.minimaxi.com），订阅 Key 用户只能手填模型——实测手填公告 ID DeepSeek-V4.1-Flash-1017 被网关拒 unknown model 2013，真实 ID 为 DeepSeek-Flash；协议库 OpenAICompletions 对该端点全链路（清单 / 流式 / 工具两步回放 / reasoning_content 回放）实测通过，无需改协议层】
 - 【cr-1742 2026-12-15 群节奏引导行去掉刻度数字（计费 token / 折合 / 其中你）——只留档位词 + 冷却句 + 唤醒面，闸归会话机；recentSpend 收窄为仅 cost（mineCost / raw 无消费方随之删）】
 - 【cr-1743 2026-12-15 「插件与装配」面板精简：页头一行化、说明横幅收进 ⓘ 折叠、分类芯片改下拉并与过滤行并排、删零信息徽章 / 脚注 / 树图例——首行内容从 y≈460 提到 ≈140 --status doing】
+- 【cr-1744 2026-12-15 ISSUE-48 run_code worker 引导链：快照改 esbuild 自包含镜像 + 进程内钉住 + 候选序 mem→dev→bundle→disk；根因=单文件快照 import 钉活源码（第二次失守）】
 
