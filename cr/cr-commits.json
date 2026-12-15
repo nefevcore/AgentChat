@@ -1,6 +1,6 @@
 {
- "scannedHead": "1e0e5a1d08ff38cfe38ab54cdcc959d9afc7c415",
- "generatedAt": "2026-12-15T00:45:58.764Z",
+ "scannedHead": "b2f40a54993990d18836993f4f3044f5acab8df5",
+ "generatedAt": "2026-12-15T01:17:30.882Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11347,6 +11347,23 @@
     "sha": "dce0a52cd703e0ea8422bc40150ca10d1367fc4d",
     "date": "2026-12-15",
     "subject": "feat(shell-conversation): cr-1742 群节奏引导行去掉刻度数字——行文只剩档位词 + storm 冷却句 + 唤醒面；闸（groupWakeMuted）与档位判定零变化，刻度仍算只是不进文。GroupPulse 删 mineCost / raw、删 formatTokensZh（引导行是其唯一消费方），GroupShim.recentSpend 收窄为仅返回 cost（viewer 参数保留：权重仍按 viewer 的 rhythmWeights 取）；冷却句不再给线值（与 send_group 回执同措辞）。用户裁决：计费等效量 / 折合总量 / 本人占比对模型没有可操作性。全量单测 589 文件 5101 测试全绿"
+   },
+   {
+    "sha": "ce9d2be52bdf4a9b741db400fffa4303982b76e9",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1742（随功能提交 dce0a52c / 台账提交 1e0e5a1d 入反向索引）"
+   }
+  ],
+  "1744": [
+   {
+    "sha": "b2f40a54993990d18836993f4f3044f5acab8df5",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1744（cr-log.md + cr-meta.json——随功能提交入反向索引）"
+   },
+   {
+    "sha": "6508b84d995377e39877415d8105a81c272b1daa",
+    "date": "2026-12-15",
+    "subject": "fix(run-code): cr-1744 worker 引导链改 esbuild 自包含镜像 + 进程内钉住——根因=旧快照只冻结 worker.ts 单文件、import 绝对化到活源码（第二次同款失守），dev 编辑中间态让 dev 与磁盘快照同死，news 短寿壳 12-08 候选耗尽 29 次/20h（ISSUE-48）。镜像=worker.ts+protocol/lib-runtime/diagnostics+core 全部内联成零 import ESM，new Worker(js,{eval:true}) 不经磁盘；候选序 pinned→dev→bundle→disk（首次成功即钉住，长寿壳此后不读活 dev；磁盘镜像固定名单槽 worker-v<N>.mjs=最近一次 dev 成功引导）；构建即预检（被使用的导出缺失在构建期暴露，不花 spawn）；run 收 done 后落盘镜像；耗尽文案去 git checkout（收信方任意 Agent）；degradedNotice 只对 disk 告警（pinned 是正常路径）。删死代码 absolutizeSnapshotImports/strip 预检/strip-types 补齐；mem-*.ts 泄漏随 eval 形态消失。测试重写：事故复现①②（dev 坏→可诊断失败/磁盘镜像靴成跑通）+ 钉住 + 自包含断言，备份/还原真实磁盘镜像不污染在跑壳。esbuild ^0.28.2 入 devDependencies。gap-backlog 第 5 条（dev 坏态手动验收）勾掉。取舍：worker.ts 事实热更新没了，改完需 restart_shell（与包内其他文件一致）。包测试 125/125；全量 unit 5099/5100（timers-row 时间敏感偶发，定向 34/34 绿）；typecheck/check:deps/eslint 过；restart_shell 后活体验证：首 run dev 靴成钉住、次 run 走 pinned，均无假降级告警"
    }
   ]
  }
