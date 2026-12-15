@@ -1,6 +1,6 @@
 {
- "scannedHead": "1c17bcfca8e637b8f9210a955275b72970f62870",
- "generatedAt": "2026-12-15T10:38:46.166Z",
+ "scannedHead": "c6ce5c5d535f2f3792128045b5b500de0981c50d",
+ "generatedAt": "2026-12-15T12:42:43.712Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10826,6 +10826,11 @@
     "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "c6ce5c5d535f2f3792128045b5b500de0981c50d",
+    "date": "2026-12-15",
+    "subject": "feat(settings): cr-1757 通用设置拆分——全局配置声明增组级 section 路由 + 节声明"
    }
   ],
   "1699": [
@@ -11515,11 +11520,23 @@
     "subject": "chore(cr): 台账同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（cr-log.md + cr-meta.json——随功能提交 6cb61e97 入反向索引）"
    }
   ],
+  "1750": [
+   {
+    "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
+   }
+  ],
   "1751": [
    {
     "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
     "date": "2026-12-15",
     "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   },
+   {
+    "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
    }
   ],
   "1752": [
@@ -11527,6 +11544,11 @@
     "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
     "date": "2026-12-15",
     "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   },
+   {
+    "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
    }
   ],
   "1753": [
@@ -11534,6 +11556,11 @@
     "sha": "b7e0953ccaacd5a2f75e086a458befee5c138715",
     "date": "2026-12-15",
     "subject": "fix(agents): cr-1753 预设头像光学居中修正——气泡 / 拼图主体质心对齐画布中心"
+   },
+   {
+    "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
    }
   ],
   "1754": [
@@ -11541,6 +11568,11 @@
     "sha": "1c17bcfca8e637b8f9210a955275b72970f62870",
     "date": "2026-12-15",
     "subject": "feat(archive): cr-1754 cr-1755 归档总结长度护栏 + 旧代摘要行随代物理归档"
+   },
+   {
+    "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
    }
   ],
   "1755": [
@@ -11548,6 +11580,30 @@
     "sha": "1c17bcfca8e637b8f9210a955275b72970f62870",
     "date": "2026-12-15",
     "subject": "feat(archive): cr-1754 cr-1755 归档总结长度护栏 + 旧代摘要行随代物理归档"
+   },
+   {
+    "sha": "114075c5ada838fdb334e3bcf5160f19a9bae0f4",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1750～cr-1755 + cr-commits 投影同步 cr-1751 cr-1752 cr-1753"
+   }
+  ],
+  "1756": [
+   {
+    "sha": "6905e8af75ebebcdb5dbe08031f9ad4e362f4127",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账入册 cr-1756"
+   },
+   {
+    "sha": "c9edb70397c8d1f33e669f1df145a6cd38ddba13",
+    "date": "2026-12-15",
+    "subject": "fix(system-events): cr-1756 env-pulse 系统状态注入折叠判据反转——同 kind 缺省折叠，仅逐条载荷独立的 kind（rowset-changed）逐条保留；默认分支补 ×N"
+   }
+  ],
+  "1757": [
+   {
+    "sha": "c6ce5c5d535f2f3792128045b5b500de0981c50d",
+    "date": "2026-12-15",
+    "subject": "feat(settings): cr-1757 通用设置拆分——全局配置声明增组级 section 路由 + 节声明"
    }
   ]
  }
