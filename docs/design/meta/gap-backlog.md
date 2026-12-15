@@ -61,9 +61,9 @@
    - 已落地（cr-803）：subcall 档案分流独立 `subcalls.jsonl`（段行 steps 不内联子调用卡，读面 `stepsOfLedger` 联查注入——UI 等价、主文件瘦身 68% 实测）；存量迁移脚本 `sandbox/migrate-subcalls-relocate.ts`。
    - 残余：宿主直调工具 result 全文仍随段行 steps 落盘（KV 前缀保真必需——非纯收益，维持现状）；归档压缩/按需加载未做。
 
-5. ☐ **dev worker 坏态全链路手动验收**
-   - 出处：`../archive/ops/run-code-hardening-backlog.md` 立项① 遗留项。自动化已落地（2026-09-21）：`ac-run-code/src/tool.ts` L456/L468/L753（bootDegraded 告警 + 引导链三级候选 + 快照回退）、`ac-run-code/src/protocol.ts` L16（PROTOCOL_VERSION 版本闸）、测试钩子 `__runCodeTestHooks`。
-   - 动作：手动改坏 worker.ts（删一行）→ 期望 run_code 自动回退快照并在结果里告警、工具面不停摆。
+5. ☑ **dev worker 坏态全链路验收**（cr-1744，2026-12-15）
+   - 出处：`../archive/ops/run-code-hardening-backlog.md` 立项① 遗留项。原为手动验收项；ISSUE-48（12-08 news 短寿壳 29 次候选耗尽）证伪旧快照形态——单文件快照 import 绝对化到活源码，dev 中间态让 dev 与磁盘快照同死。
+   - 已落地（cr-1744）：引导链改 esbuild 自包含镜像（零 import，`new Worker(js, { eval: true })`）+ 候选序 pinned → dev → bundle → disk + 进程内钉住（长寿壳不再读活 dev）；构建即预检（被使用的导出缺失在构建期暴露）。自动化锁定：`ac-run-code/tests/snapshot-fallback.test.ts`（事故复现 ①②：dev 坏 → 可诊断失败 / 磁盘镜像靴成跑通；钉住：dev 变坏不击穿本进程）。手动验收不再需要。
 
 ### C. 前端 / UI
 

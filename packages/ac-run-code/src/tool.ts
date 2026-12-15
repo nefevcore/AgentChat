@@ -25,7 +25,7 @@ import type { ToolCall, ToolDefinition, ToolResult } from 'ac-tools';
 import { formDeniedBy } from 'ac-agents';
 import { parseVarsText, validateInvoke } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
-import { bootRunCodeWorker, refreshWorkerSnapshot, degradedNotice, __bootTestHooks } from './boot.ts';
+import { bootRunCodeWorker, persistWorkerImage, degradedNotice, __bootTestHooks } from './boot.ts';
 
 const requireShim = createRequire(import.meta.url);
 
@@ -228,7 +228,7 @@ export async function executeRunCode(
   // —— worker 引导链（候选序 / 握手 / 快照回退住 boot.ts）——
   const boot = await bootRunCodeWorker(ctx.logger);
   if (!boot.ok) return { ok: false, error: boot.error };
-  const { worker, devEntry, devSource } = boot;
+  const { worker } = boot;
   const bootDegradedNotice = degradedNotice(boot.bootedFrom);
   if (typeof worker.unref === 'function') worker.unref();
   // 中止控制器（compute 预算 / 墙钟看门狗 / 用户 signal 共用——一处
@@ -536,11 +536,11 @@ export async function executeRunCode(
   if (done.libRotted !== undefined) {
     for (const name of done.libRotted) libStore.delete(name);
   }
-  // 引导快照刷新（立项①）：收到结构化 done = worker 机制完整存活的证据——
-  // dev 源码可用时刷新快照（本次 spawn 读到的源码；boot 用快照跑的 run 不
-  // 刷新——dev 坏着呢，刷新会把坏源码写进缓存）。
-  if (devSource !== undefined && boot.bootedFrom === 'dev') {
-    refreshWorkerSnapshot(devEntry, devSource);
+  // 引导镜像落盘（cr-1744）：收到结构化 done = worker 机制完整存活的证据——
+  // dev 靴成的 run 把本次构建出的镜像落为磁盘镜像（回退候选的跨重启形态）。
+  // 镜像回退靴成的 run 不落盘——dev 坏着呢，它自己就是磁盘上那份。
+  if (boot.bootedFrom === 'dev' && boot.devImage !== undefined) {
+    persistWorkerImage(boot.devImage);
   }
   // 程序体哈希（步记录入摘要——裁决 #1）
   const programHash = hashText(code);

@@ -36,6 +36,7 @@
     "ac-llm": "workspace:*",
     "ac-durable-interaction": "workspace:*",
     "ac-extension-core": "workspace:*",
+    "esbuild": "^0.28.2",
     "vitest": "^4.1.10"
   },
   "agentchat": {
