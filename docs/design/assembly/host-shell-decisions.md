@@ -563,7 +563,10 @@ MCP 工具面本质动态（服务器可换工具），故只有「缓存承诺�
    未知键 warn 的比对单源 = 包 `ac.rows[].configKeys` 静态声明 →
    aggregatePackageRows 聚合 → row-catalog 投影 → applyAssemblyLayer
    （rowConfigKeys 入参）。机制保留键（configVersion/legacy）豁免；未自述
-   行不校验（前向兼容）。
+   行不校验（前向兼容）。（后继 cr-1760：ExtensionMeta.fields 整体退役——
+   per-Agent 字段形状住声明模块 `agentConfig`，构建期聚合进目录 `agentConfig`
+   段并派生全局组；见 global-config-declaration.md §八。`ac.rows[].configKeys`
+   仍只管装配键面校验——两词汇正交。）
 2. **守门 = 劝告锁，不做语义判定**：cr check 锁7 对在途（plan/doing）条目
    描述含键面变更信号（键名/config 键/configKeys/改名）时提示核对 cr-1037
    红线——自由文本无法精确判定「CR 是否改了行级 config 键名」，硬锁必误伤；

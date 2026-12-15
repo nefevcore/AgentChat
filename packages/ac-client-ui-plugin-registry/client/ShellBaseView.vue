@@ -9,6 +9,12 @@
 //
 // 写面：shell.patch.yml（base/layer-set proc=shell）——停用 / 豁免 / 行内
 // config 三词形。config 无键元数据源：按「全局默认层键 ∪ Agent 差异键」推断。
+// cr-1762 写读分离修复：行条目 config = 行装载 config（cordis options 基线），不是
+// 设置分层读取器读的「全局默认层」（config.json settings.<unit>）——此前「配置 /
+// 全局默认」钮写前者、Agent 视图按后者展示继承，用户以为改了全局默认而消费方读不到。
+// 进声明面的单元（declaredUnits——config/schema units）参数配置归设置面板（Agent
+// 设置「行配置」/ 全局设置同名项），本视图对其**只读**（抽屉查看）；未声明的行保留
+// 抽屉编辑（装配 config 的唯一 UI 面）。
 // ============================================================
 import { computed, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -29,6 +35,8 @@ const props = defineProps<{
   layer: LayerEntry[];
   agents: AgentBriefInfo[];
   globalSettings: Record<string, unknown>;
+  /** 进声明面的单元（cr-1762）——参数配置归设置面板，本视图只读 */
+  declaredUnits: Set<string>;
 }>();
 const emit = defineEmits<{
   (e: 'pending', text: string): void;
@@ -48,6 +56,10 @@ const skelOpen = ref(false);
 
 function hasCfg(r: RichRow): boolean {
   return r.configKeys !== undefined && r.configKeys.length > 0;
+}
+/** 声明单元行：参数配置在设置面板（两处 scope）——本视图不出编辑入口 */
+function isDeclared(r: RichRow): boolean {
+  return props.declaredUnits.has(r.id);
 }
 function globalUnitOf(r: RichRow): Record<string, unknown> | undefined {
   // 行内 config 的单元名 = 行 id（settings.<id>）——包名与行 id 多数同名
@@ -148,6 +160,10 @@ function exemptSet(r: RichRow): Set<string> {
   return new Set(layerEntryOf(props.layer, r.id)?.except ?? []);
 }
 
+/** chips 标题：声明单元 = 设置面板同名项现值（只读）；未声明 = 行装载 config（可编辑） */
+function chipTitle(r: RichRow, key: string): string {
+  return key + (isDeclared(r) ? '（设置面板同名项的现值——此处只读）' : '（shell 行装载 config——点「配置」编辑）');
+}
 function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
   const g = globalUnitOf(r);
   if (g === undefined) return [];
@@ -191,7 +207,7 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
                 {{ r.description ?? '—' }}
               </div>
               <div v-if="cfgChips(r).length > 0" class="ba-cfg">
-                <span v-for="c in cfgChips(r)" :key="c.key" class="ba-kv" :title="c.key + '（shell 全局默认——点「配置」编辑）'">{{ c.key }}=<b>{{ fmtVal(c.v) }}</b></span>
+                <span v-for="c in cfgChips(r)" :key="c.key" class="ba-kv" :title="chipTitle(r, c.key)">{{ c.key }}=<b>{{ fmtVal(c.v) }}</b></span>
               </div>
             </div>
           </div>
@@ -199,7 +215,8 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
             <span v-if="rowOff(r) && exemptOpenId !== r.id" class="ba-actions-note" title="点击编辑豁免——豁免的 Agent 重启壳后继续装备此行" style="cursor:pointer" @click="exemptOpenId = r.id">
               豁免 <b>{{ exemptSet(r).size }}</b> / {{ agents.length }}
             </span>
-            <Button v-if="hasCfg(r)" variant="ghost" size="sm" icon="settings" :disabled="rowOff(r) !== undefined" @click="detailRow = r">配置</Button>
+            <Button v-if="isDeclared(r)" variant="ghost" size="sm" icon="external-link" :disabled="rowOff(r) !== undefined" title="参数配置在设置面板：Agent 设置「行配置」分区（本 Agent 覆盖）/ 全局设置同名项（全局默认层）——此处只读查看装配" @click="detailRow = r">查看</Button>
+            <Button v-else-if="hasCfg(r)" variant="ghost" size="sm" icon="settings" :disabled="rowOff(r) !== undefined" @click="detailRow = r">配置</Button>
             <label class="ui-switch" :title="rowOff(r) ? '全局停用中——开启后全部 Agent 可装备' : '开启中——关闭 = 全局停用（写 shell.patch.yml；已装备的 Agent 重启壳后失去此行，可设豁免）'">
               <input type="checkbox" :checked="rowOff(r) === undefined" :disabled="busyId === r.id" @change="toggleOff(r, ($event.target as HTMLInputElement).checked)">
               <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
@@ -240,7 +257,8 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
               </div>
             </div>
             <div class="ba-row-actions">
-              <Button v-if="hasCfg(r)" variant="ghost" size="sm" icon="settings" @click="detailRow = r">全局默认</Button>
+              <Button v-if="isDeclared(r)" variant="ghost" size="sm" icon="external-link" title="参数配置在设置面板（全局设置同名项）——此处只读查看装配" @click="detailRow = r">查看</Button>
+              <Button v-else-if="hasCfg(r)" variant="ghost" size="sm" icon="settings" @click="detailRow = r">配置</Button>
             </div>
           </div>
         </div>
@@ -248,7 +266,7 @@ function cfgChips(r: RichRow): Array<{ key: string; v: unknown }> {
     </div>
     <ConfirmDialog ref="confirmRef" />
     <RowDrawer
-      :row="detailRow" mode="shell" :layer="layer" :agents="agents" :global-settings="globalSettings"
+      :row="detailRow" mode="shell" :layer="layer" :agents="agents" :global-settings="globalSettings" :declared-units="declaredUnits"
       @close="detailRow = null" @pending="(t) => emit('pending', t)" @layer-changed="(l) => emit('layer-changed', l)"
     />
   </div>

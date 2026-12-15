@@ -14,6 +14,12 @@
 //
 // 配置三层归因：本 Agent 覆盖 > shell 全局默认 > 行缺省——只画行内 config
 // （旧 settings.<ns> 差异层通道不建模）。键面 = configKeys 声明 ∪ 两层键并集。
+// cr-1762 写读分离修复：进声明面的单元（declaredUnits——config/schema units）参数
+// 配置归设置面板（Agent 设置「行配置」分区写 agents/<id>/<unit>.json——与本视图
+// agents/assembly/update settings 补丁落同一文件；全局设置同名项写 config.json
+// settings.<unit>——本视图此前按它展示「继承」却只能写 shell.patch.yml 的行装载
+// config）。本视图对声明单元**只读**（chips + 指路），内联编辑只列 configKeys 声明
+// 键、不再按两层现值并集推断控件（声明之外的键不编辑——否则又是一个「两种可配置项」）。
 // ============================================================
 import { computed, onMounted, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -21,7 +27,7 @@ import { BusyRing, Button, Icon, SearchInput, Select, Tabs } from '@agentchat/we
 import * as api from './pluginApi.ts';
 import type { AgentBriefInfo, LayerEntry } from './pluginApi.ts';
 import {
-  CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_ORDER, categoryOf, configKeysOf, fmtVal, recordOf, type RowCategory,
+  CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_ORDER, categoryOf, fmtVal, recordOf, type RowCategory,
 } from './baseAssemblyModel.ts';
 import type { RichRow } from './baseAssemblyModel.ts';
 import BaseHead from './BaseHead.vue';
@@ -34,6 +40,8 @@ const props = defineProps<{
   disabledMap: Map<string, LayerEntry>;
   rowById: Map<string, RichRow>;
   globalSettings: Record<string, unknown>;
+  /** 进声明面的单元（cr-1762）——参数配置归设置面板，本视图只读 */
+  declaredUnits: Set<string>;
 }>();
 const emit = defineEmits<{ (e: 'pending', text: string): void }>();
 /** 详情抽屉目标行 */
@@ -153,7 +161,11 @@ const tab = ref<'rows' | 'equipped'>('rows');
 const query = ref('');
 const cat = ref<RowCategory | 'all'>('all');
 const onlyCfg = ref(false);
-function hasCfg(r: RichRow): boolean { return configKeysOf(r, agentUnitOf(r), globalUnitOf(r)).length > 0; }
+/** 可内联编辑的键面（cr-1762）：只认 configKeys 声明——未自述 = 无可编辑项（不按两层现值并集推断控件） */
+function editableKeys(r: RichRow): string[] { return r.configKeys ?? []; }
+function hasCfg(r: RichRow): boolean { return editableKeys(r).length > 0; }
+/** 声明单元行：参数配置在设置面板——本视图只读（chips 照画，不出编辑钮） */
+function isDeclared(r: RichRow): boolean { return props.declaredUnits.has(r.id); }
 const equippedCount = computed(() => props.capability.filter((r) => isEquipped(r)).length);
 const overrideCount = computed(() => Object.values(loaded.value?.settings ?? {}).filter((u) => recordOf(u) !== undefined && Object.keys(recordOf(u)!).length > 0).length);
 const rows = computed(() => {
@@ -265,8 +277,8 @@ function discard(): void {
                   <span v-if="isEquipped(r) && Object.keys(agentUnitOf(r)).length > 0" class="ui-badge ok" title="本 Agent 覆盖了行内配置">覆盖 {{ Object.keys(agentUnitOf(r)).length }}</span>
                 </div>
                 <div class="ba-row-desc" :title="(r.description ?? '') + (r.tools.length > 0 ? ' · 工具：' + r.tools.join(' / ') : '')">{{ r.description ?? '—' }}</div>
-                <div v-if="hasCfg(r) && cfgOpenId !== r.id && isEquipped(r)" class="ba-cfg">
-                  <span v-for="k in configKeysOf(r, agentUnitOf(r), globalUnitOf(r))" :key="k" class="ba-kv" :title="k + ' 的取值归因'">
+                <div v-if="(hasCfg(r) || isDeclared(r)) && cfgOpenId !== r.id && isEquipped(r)" class="ba-cfg">
+                  <span v-for="k in (isDeclared(r) ? Object.keys({ ...globalUnitOf(r), ...agentUnitOf(r) }) : editableKeys(r))" :key="k" class="ba-kv" :title="k + (isDeclared(r) ? '（设置面板同名项——此处只读）' : ' 的取值归因')">
                     {{ k }}=<b>{{ fmtVal(draftValue(r, k)) }}</b>
                     <span class="ba-src" :class="valueSource(r, k) === 'agent' ? 'agent' : valueSource(r, k) === 'global' ? 'cap' : 'default'" style="margin-left:2px">
                       {{ valueSource(r, k) === 'agent' ? 'Agent' : valueSource(r, k) === 'global' ? '全局' : '缺省' }}
@@ -276,7 +288,8 @@ function discard(): void {
               </div>
             </div>
             <div class="ba-row-actions">
-              <Button v-if="hasCfg(r) && isEquipped(r)" variant="ghost" size="sm" icon="settings" @click="cfgOpenId = cfgOpenId === r.id ? '' : r.id">
+              <span v-if="isDeclared(r) && isEquipped(r)" class="ba-actions-note" title="参数配置在 Agent 设置「行配置」分区（本 Agent 覆盖）与全局设置同名项（全局默认层）——此处只读查看装配">设置面板</span>
+              <Button v-else-if="hasCfg(r) && isEquipped(r)" variant="ghost" size="sm" icon="settings" @click="cfgOpenId = cfgOpenId === r.id ? '' : r.id">
                 {{ cfgOpenId === r.id ? '收起' : '配置' }}
               </Button>
               <label class="ui-switch" :title="!isEquipped(r) ? (blocked(r) ? 'shell 全局停用——不可装备' : '未装备——点击装备（写入 agent.patch.yml，重启本 Agent 壳生效）') : '已装备——点击卸下（从菜单片段移除，重启壳生效）'">
@@ -287,7 +300,7 @@ function discard(): void {
           </div>
           <!-- 行内配置编辑（展开态） -->
           <div v-if="cfgOpenId === r.id && isEquipped(r)" class="ba-cfg-edit">
-            <div v-for="k in configKeysOf(r, agentUnitOf(r), globalUnitOf(r))" :key="k" class="ba-field">
+            <div v-for="k in editableKeys(r)" :key="k" class="ba-field">
               <div class="ba-field-label">
                 <code>{{ k }}</code><span class="ui-badge kind">{{ kindOf(draftValue(r, k)) }}</span>
               </div>
@@ -304,7 +317,7 @@ function discard(): void {
                 </span>
               </div>
             </div>
-            <div v-if="configKeysOf(r, agentUnitOf(r), globalUnitOf(r)).length === 0" class="ba-anno">本行未自述 configKeys，两层也无现值——无可配置项。</div>
+            <div v-if="editableKeys(r).length === 0" class="ba-anno">本行未自述 configKeys——无可内联编辑的装配 config。</div>
           </div>
         </template>
       </template>
@@ -312,7 +325,7 @@ function discard(): void {
     </div>
     <RowDrawer
       :row="detailRow" mode="agent" :agent="agent" :agent-rows="loaded?.rows ?? []" :agent-settings="loaded?.settings ?? {}"
-      :layer="layerList" :agents="[agent]" :global-settings="globalSettings"
+      :layer="layerList" :agents="[agent]" :global-settings="globalSettings" :declared-units="declaredUnits"
       @close="detailRow = null" @pending="(t) => emit('pending', t)" @agent-saved="load()"
     />
   </div>

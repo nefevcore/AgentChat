@@ -18,14 +18,23 @@
 //
 // 取数（挂载即拉 + plugin/updated · agents/updated 帧刷新）：
 //   base/catalog 行目录 / webui/rows 界面行 / rows/list 宿主偏好 /
-//   base/layer-get shell 用户层 / agents/list 名册 / config settings 全局默认层。
+//   base/layer-get shell 用户层 / agents/list 名册 / config settings 全局默认层 /
+//   config/schema units 声明单元（cr-1762：进声明面的行，其参数配置的编辑面在
+//   设置面板——Agent 设置「行配置」分区 + 全局设置同名项；本节只管装配，不再内联
+//   编辑这些单元的 config）。
 //   Agent 装配视图按选中 Agent 惰性拉（agents/assembly 经活壳——不预取）。
+// cr-1762 写读分离修复：此前本节「配置 / 全局默认」钮写 shell.patch.yml 行条目 config
+//（行装载 config——cordis options 基线），而设置分层读取器的全局层读 config.json
+// settings.<unit>：写面与消费面载体分离——用户以为改了全局默认，消费方读不到。装配
+// config 的编辑退役为只读（手编基座文档仍可），per-unit 全局默认层归声明面。
 // ============================================================
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
 import { Button, Icon, toastOk } from '@agentchat/webui-kit';
 import * as api from './pluginApi.ts';
 import type { AgentBriefInfo, BaseRow, LayerEntry, WebuiRow } from './pluginApi.ts';
+import { getGlobalConfigSchema } from 'ac-client-ui-settings/client/api';
+import type { AgentConfigEntry } from 'ac-client-ui-settings/client/api';
 import { mergeCatalog, type RichRow } from './baseAssemblyModel.ts';
 import PluginLibraryHost from './PluginLibraryHost.vue';
 import HostBaseView from './HostBaseView.vue';
@@ -49,17 +58,20 @@ const webuiRows = ref<WebuiRow[]>([]);
 const agents = ref<AgentBriefInfo[]>([]);
 const shellLayer = ref<LayerEntry[]>([]);
 const globalSettings = ref<Record<string, unknown>>({});
+/** 声明单元组（cr-1762：config/schema units）——进声明面的行 id 集合：本节对其只读 */
+const declaredUnits = ref<Set<string>>(new Set());
 const loadError = ref('');
 let seq = 0;
 async function loadAll(): Promise<void> {
   if (!rpc) return;
   const cur = ++seq;
-  const [catR, webR, agR, layerR, globalR] = await Promise.allSettled([
+  const [catR, webR, agR, layerR, globalR, schemaR] = await Promise.allSettled([
     api.getBaseCatalog(rpc),
     api.getWebuiRows(rpc),
     api.listAgents(rpc),
     api.getLayer(rpc, 'shell'),
     api.getGlobalSettings(rpc),
+    getGlobalConfigSchema(),
   ]);
   if (cur !== seq) return;
   loadError.value = catR.status === 'rejected'
@@ -71,6 +83,7 @@ async function loadAll(): Promise<void> {
   if (agR.status === 'fulfilled') agents.value = agR.value.agents;
   if (layerR.status === 'fulfilled') shellLayer.value = layerR.value.entries;
   if (globalR.status === 'fulfilled') globalSettings.value = globalR.value;
+  if (schemaR.status === 'fulfilled') declaredUnits.value = new Set((schemaR.value.units ?? []).map((u) => u.unit));
 }
 
 const rich = computed(() => mergeCatalog(rows.value, []));
@@ -213,14 +226,14 @@ function collapseAgents(): void {
         <ShellBaseView
           v-else-if="sel === 'base:shell'"
           :skeleton="shellSkeleton" :capability="shellCapability" :layer="shellLayer"
-          :agents="agents" :global-settings="globalSettings"
+          :agents="agents" :global-settings="globalSettings" :declared-units="declaredUnits"
           @pending="(t) => pushPending('shell', t)" @layer-changed="(l) => { shellLayer = l; }" @changed="loadAll()"
         />
         <AgentBaseView
           v-else-if="selKind === 'agent' && selectedAgent"
           :key="selectedAgent.id"
           :agent="selectedAgent" :skeleton="shellSkeleton" :capability="shellCapability"
-          :disabled-map="shellDisabled" :row-by-id="rowById" :global-settings="globalSettings"
+          :disabled-map="shellDisabled" :row-by-id="rowById" :global-settings="globalSettings" :declared-units="declaredUnits"
           @pending="(t) => pushPending('agent', t)"
         />
         <div v-else class="ba-empty">选中一个基座或 Agent 查看装配</div>

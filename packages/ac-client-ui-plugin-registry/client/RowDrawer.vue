@@ -6,10 +6,15 @@
 //   · detail：描述 / 定义来源 / 依赖 / 工具面 / 所在基座 / 装备情况（哪些
 //     Agent 装了、全局停用与豁免）/ 配置键面三层归因表 / 生效时机
 //   · cfg：行内 config 编辑——shell 模式写 shell.patch.yml 的 config 条目
-//     （全局默认层）；agent 模式写 agents/assembly/update settings（差异层，
-//     只存与全局默认不同的项）。每个字段标来源、一键恢复继承。
+//     （**行装载 config**——cordis options 基线；cr-1762 前文案叫「全局默认层」是
+//     错名：设置分层读取器的全局层读 config.json settings.<unit>，与此载体分离）；
+//     agent 模式写 agents/assembly/update settings（差异层，只存与全局默认不同
+//     的项）。每个字段标来源、一键恢复继承。
 // 无键元数据源：控件按现值类型推断（布尔 / 数字 / 枚举〔两层值并集 ≤ 6 时
-// 下拉〕/ JSON / 文本）。
+//     下拉〕/ JSON / 文本）。
+// cr-1762 写读分离修复：进声明面的单元（props.declaredUnits 含 row.id）参数配置归
+// 设置面板（Agent 设置「行配置」/ 全局设置同名项——同一份声明、有标签 / 说明 / 枚举
+// 文案）——本抽屉对其只读（键面三层归因表照画，不出编辑钮）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -31,6 +36,8 @@ const props = defineProps<{
   layer: LayerEntry[];
   agents: AgentBriefInfo[];
   globalSettings: Record<string, unknown>;
+  /** 进声明面的单元（cr-1762）——参数配置归设置面板，本抽屉只读 */
+  declaredUnits?: Set<string>;
 }>();
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -46,6 +53,10 @@ const isOff = computed(() => layerEntry.value?.disabled === true);
 const exemptSet = computed(() => new Set(layerEntry.value?.except ?? []));
 const globalUnit = computed(() => recordOf(props.row !== null ? props.globalSettings[props.row.id] : undefined) ?? {});
 const agentUnit = computed(() => recordOf(props.row !== null ? props.agentSettings?.[props.row.id] : undefined) ?? {});
+/** 只读判据：行是声明单元（参数配置在设置面板） */
+const declared = computed(() => props.row !== null && (props.declaredUnits?.has(props.row.id) ?? false));
+/** 键面：声明单元 = 两层现值并集（只读展示）；否则 = configKeys 声明 ∪ 两层现值（cr-1762 前形态——
+ *  shell 模式编辑行装载 config 仍需现值并集：存量 config 条目的键未必在自述键面） */
 const keys = computed(() => props.row !== null ? configKeysOf(props.row, agentUnit.value, globalUnit.value) : []);
 const agentEquipped = computed(() => props.row !== null && (props.agentRows ?? []).includes(props.row.id));
 const agentBlocked = computed(() => props.row !== null && isOff.value && !exemptSet.value.has(props.agent?.id ?? ''));
@@ -249,7 +260,7 @@ const effectText = computed(() => props.mode === 'agent'
       <template v-if="editing">
         <div class="ba-banner" style="margin:0 0 4px">
           <Icon name="info" :size="14" />
-          <div>{{ mode === 'agent' ? '只存差异项（空 = 继承全局默认）；生效序：本 Agent 覆盖 > shell 全局默认 > 行缺省。' : 'shell 全局默认层（shell.patch.yml 行内 config）——全体 Agent 继承，Agent 层可覆盖。' }}</div>
+          <div>{{ mode === 'agent' ? '只存差异项（空 = 继承）；生效序：本 Agent 覆盖 > shell 行装载 config > 行缺省。' : 'shell 行装载 config（shell.patch.yml 行内 config 条目——cordis options 基线，全体 Agent 继承）。注意：这不是设置面板的「全局默认层」（config.json settings.<unit>）——进声明面的单元请到设置面板改。' }}</div>
         </div>
         <div v-for="k in keys" :key="k" class="ba-field">
           <div class="ba-field-label"><code>{{ k }}</code><span class="ui-badge kind">{{ kindOf(k) }}</span></div>
@@ -274,8 +285,9 @@ const effectText = computed(() => props.mode === 'agent'
 
       <div class="ba-drawer-foot">
         <Button variant="ghost" @click="editing ? (editing = false) : emit('close')">{{ editing ? '取消' : '关闭' }}</Button>
-        <Button v-if="!editing && keys.length > 0 && row.tree === 'shell' && !(mode === 'agent' && !agentEquipped)" variant="primary" icon="settings" @click="openEdit">
-          {{ mode === 'agent' ? '编辑本 Agent 配置' : '编辑 shell 全局默认' }}
+        <span v-if="!editing && declared" class="ba-anno">参数配置在设置面板：Agent 设置「行配置」分区（本 Agent 覆盖）/ 全局设置同名项（全局默认层）——此处只读查看装配。</span>
+        <Button v-else-if="!editing && keys.length > 0 && row.tree === 'shell' && !(mode === 'agent' && !agentEquipped)" variant="primary" icon="settings" @click="openEdit">
+          {{ mode === 'agent' ? '编辑本 Agent 装配 config' : '编辑 shell 行装载 config' }}
         </Button>
         <Button v-else-if="editing" variant="primary" icon="check" :disabled="busy" @click="save">{{ busy ? '保存中…' : '保存' }}</Button>
       </div>
