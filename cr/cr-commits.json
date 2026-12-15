@@ -1,6 +1,6 @@
 {
- "scannedHead": "3f234d2cd6c87c193ead985cb4456d966a7ada8c",
- "generatedAt": "2026-12-15T01:38:30.600Z",
+ "scannedHead": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
+ "generatedAt": "2026-12-15T01:56:41.819Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11359,6 +11359,13 @@
     "subject": "chore(cr): cr-commits 投影同步 cr-1742（随功能提交 dce0a52c / 台账提交 1e0e5a1d 入反向索引）"
    }
   ],
+  "1743": [
+   {
+    "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
+    "date": "2026-12-15",
+    "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   }
+  ],
   "1744": [
    {
     "sha": "b2f40a54993990d18836993f4f3044f5acab8df5",
@@ -11376,6 +11383,13 @@
     "subject": "chore(cr): cr-commits 投影同步 cr-1744（随功能提交 6508b84d / 台账提交 b2f40a54 入反向索引）"
    }
   ],
+  "1745": [
+   {
+    "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
+    "date": "2026-12-15",
+    "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   }
+  ],
   "1746": [
    {
     "sha": "3f234d2cd6c87c193ead985cb4456d966a7ada8c",
@@ -11386,6 +11400,32 @@
     "sha": "c46f4047d8cf3f29370236628ef3ac7dc79f36bb",
     "date": "2026-12-15",
     "subject": "fix(memory): cr-1746 跨会话记忆 delta 注入接 token 预算——根因=原始裁决 §3.3 快照行写了预算子句、delta 行没写，renderDelta 不接 maxTokens 无条数上限（cr-1153 已列待办）；设计把「跨会话写入稀疏」当隐含前提，neko 时间线 395 条里 167 条群聊 + 131 条 dream 整理轮，休眠会话醒来一次吃进 (261,735] → 285 条 / 24.7 万字符 ≈15 万 token，且 delta 是 context 行随每步重发（ISSUE-50）。修法：抽 loadTail 尾部预算装载器快照/delta 共用，renderDelta 第三参接 RenderOptions 缺省 2000/200（安全缺省），头行计区间全量 + 注记「另有 N 条更早新增记忆未注入，memory_grep 可查」；调用方传 maxTokens（行配置/per-Agent 同源）；锚仍推进到 H 预算外不追赶（追赶=每 run 永久加价）；最新一条独自超预算仍保留（单条限幅归写口）。设计档案 §3.3 delta 行补预算子句。测试 +5：纯库 4（超预算截尾/头行全量/注记精确/总 token 不超、maxEntries、<=0 存量形态、至少保 1 条）+ 集成 1（行配置 400 下只注最近条，锚到 H 后稳态不补注）；定向 58/58；全量 unit 589 文件 5105 测试全绿；check:deps/eslint 过；restart_shell 后运行时生效"
+   },
+   {
+    "sha": "eb9c587f8c48d3f1db0f35c1677d8a6a958f995a",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1746（随功能提交 c46f4047 / 台账提交 3f234d2c 入反向索引）"
+   }
+  ],
+  "1747": [
+   {
+    "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
+    "date": "2026-12-15",
+    "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   }
+  ],
+  "1748": [
+   {
+    "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
+    "date": "2026-12-15",
+    "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   }
+  ],
+  "1749": [
+   {
+    "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
+    "date": "2026-12-15",
+    "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
    }
   ]
  }
