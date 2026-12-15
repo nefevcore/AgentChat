@@ -66,7 +66,7 @@
 | | IM 视图 | 轨迹视图 |
 |---|---|---|
 | single / 1v1 | ✓ im 档 = user 域直读（cr-1547） | 已有 |
-| 群 | ✓ group/history = user 域群账本直读（cr-1547；写面：user 群发出站行 / 成员发言经 user 桩落 gid 桶 / 群删级联清；终稿不广播——见 §2.5） | ✓ 成员轨迹下钻（cr-1328 P4a） |
+| 群 | ✓ group/history = user 域群账本直读（cr-1547；写面：user 群发出站行 / 成员发言经 user 桩落 gid 桶 / 群删级联清；终稿不广播——见 §2.5） | ✓ 成员轨迹下钻（cr-1328 P4a；cr-1750 头部同一视图选择器——IM / 成员轨迹分组，下钻头可原地返回） |
 
 ### 2.5 行为契约
 
@@ -101,7 +101,9 @@
 
 | P9 委托桶私信 user 放行 | ☑ cr-1554 2026-12-03 | 推翻 P6 的「a~b 委托桶 → fail-loud 拒绝」：委托会话里 `send_agent(to:user)` = **主动私信用户**，与 `self~self` 自会话同语义——落 `pairKey(from,user)` 对桶（用户在与该 Agent 的 1v1 里看到），终稿仍回发起方不变。拒绝分支删除；`DIRECT_IM_CONTRACT` 注入面扩到委托桶（文案如实：终稿送达发起方、私信送达 1v1），群在册语境仍排除（归 GROUP_CONTRACT；群服务缺席的同形键按委托桶同路——键面不可辨）。群内 `send_agent(user)` → 引导 `send_group` 不变 | context-routing 4 例替换 + direct-im 2 例改写 + messaging-tools 26/26 | 委托任务中途可向用户通报进度（此前只能靠终稿） |
 
-顺序依赖：P1 → P4 可并行；P2 → P3 顺序；P5 最后（P1-P4 稳定后收口）；P7 独立（P2/P6 铺好 user 域双向行后收口）；P8 承 P7（终稿不进群账本 → 契约须重申）；P9 修正 P6 的一条裁决。
+| P10 头部视图选择器归一 | ☑ cr-1750 2026-12-15 | 轨迹⇄IM 二元开关（`.view-switch`）与群头「成员轨迹」原生下拉合并为单一 kit `Select`（模型 = `header/viewSelector.ts` 纯派生：直答 / 独立会话两档〔值 = feed viewMode 原词〕/ 群 = IM + 「成员轨迹」分组〔cr-1722 组协议〕）；成员下钻只读头沿用群选项集（`ui.pairView` 携 `members`）、当前项 = `member:<id>`——**修：下钻后头部无返回控件**（此前唯一回路 = 侧栏重选群〔`exitOverlays` 同值重选边界〕，群行已高亮时不可发现）；feed `toggleViewMode` → `setViewMode(dialogId, mode)` 显式目标档（同档 no-op） | view-selector 4 例 + feed-view-mode 同档 no-op 1 例 + ui-store 下钻上下文 1 例 + 全仓 unit + 双构建 | 三种形态一个控件；下钻头选「IM 视图」= 返回群聊、选其他成员 = 换成员；真实 agent 对不画选择器 |
+
+顺序依赖：P1 → P4 可并行；P2 → P3 顺序；P5 最后（P1-P4 稳定后收口）；P7 独立（P2/P6 铺好 user 域双向行后收口）；P8 承 P7（终稿不进群账本 → 契约须重申）；P9 修正 P6 的一条裁决；P10 独立（P2 / P4a 的控件面归一）。
 
 ## 五、风险与开放项
 
@@ -141,6 +143,8 @@
 | 系统性铺开 | 宿主换代后各壳新 run 自然打标（news~news delivered=3） | ☑ 封闭集合生效 |
 
 
+
+**cr-1750 视图选择器归一运行时验证（2026-12-15）**：双构建 + `restart_host` 后 dev 宿主走查——single / direct 两档切换、群头「IM 视图 + 成员轨迹分组」一个控件、下钻头沿用群选项集且选 IM 即回群形态、下钻头直接换成员，全程控制台零 error；窄屏未实测（CSS 结构与旧头部同，仅选择器 max-width 收窄）。截图 `workspace/home/screenshots/cr1750-*.png`。
 
 ## 七、附录：本设计的深挖证据链
 

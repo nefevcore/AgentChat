@@ -107,7 +107,7 @@ interface DialogFeed {
    * 现状 UI）；'im' = IM 视图（投递事实流——fold im 档：终稿剥 steps、
    * 剔注入卡/在途步）。切换 = 重拉历史（行键族同源，双视图行身份恒同）。
    */
-  viewMode: 'trace' | 'im';
+  viewMode: ViewMode;
   /** 首屏请求收口计数（cr-1647）：merged / unchanged / 失败皆 +1——视图侧
    *  「被在途窗口挡下的上翻意图」据此补判顶部阈值。续拉落地不计（那由滚动
    *  补偿接管，重触发会与空页响应成环）。 */
@@ -121,6 +121,9 @@ interface DialogFeed {
    */
   phase?: 'thinking' | 'tooling' | 'replying';
 }
+
+/** 分区视图档词汇（cr-1750 导出：头部视图选择器与 feed 同源取型） */
+export type ViewMode = 'trace' | 'im';
 
 function blankDialog(id: DialogId, kind: DialogKind, partner: string | null): DialogFeed {
   return {
@@ -928,16 +931,17 @@ export function createFeedCore(
     }
   }
 
-  /** 视图档切换（cr-1326 dual-view P2）：trace（轨迹——run 因果，现状 UI）⇄
-   *  im（投递事实流——fold im 档）。切换 = 重拉首屏（行键族同源：im 行
-   *  与 trace 行同 turnId/run——mergeHistory 双键去重换血，直播行不动）。
-   *  仅 pair/single 分区（group 分区内容源 = post 行，IM 即现状）。 */
-  function toggleViewMode(dialogId: DialogId): void {
+  /** 视图档设置（cr-1326 dual-view P2；cr-1750 由 toggle 改显式目标档——头部
+   *  视图选择器按值派发，同档重选 no-op）：trace（轨迹——run 因果，现状
+   *  UI）/ im（投递事实流——fold im 档）。换档 = 重拉首屏（行键族同源：
+   *  im 行与 trace 行同 turnId/run——mergeHistory 双键去重换血，直播行
+   *  不动）。仅 pair/single 分区（group 分区内容源 = post 行，IM 即现状）。 */
+  function setViewMode(dialogId: DialogId, mode: ViewMode): void {
     const { kind, key } = parseDialogId(dialogId);
     if (kind === 'group') return;
     const d = dialogs.value[dialogId];
-    if (!d) return;
-    d.viewMode = d.viewMode === 'im' ? 'trace' : 'im';
+    if (!d || d.viewMode === mode) return;
+    d.viewMode = mode;
     d.historyFingerprint = undefined; // 换档必全量——指纹是 chat 档行的指纹
     // 换投影 = 换血（cr-1331）：首屏只拉 HISTORY_PAGE_SIZE 条，其余靠 mergeHistory
     // 保留本地行——不先清场会让轨迹档的带 steps 行残留在 IM 档（「思考过程 · N 步」
@@ -3147,8 +3151,8 @@ export function createFeedCore(
     // 历史
     loadHistory, loadMoreHistory, mergeHistory, convergeDialog,
     loadGroupHistory, loadOlderGroupHistory, loadPairHistory, loadOlderPairHistory,
-    // 视图档（cr-1326 dual-view P2）
-    toggleViewMode,
+    // 视图档（cr-1326 dual-view P2；cr-1750 显式目标档）
+    setViewMode,
     // 步懒加载（cr-1511）：链栏展开时按 run 拉全量 steps 换身摘要行
     loadRunSteps,
     // 群成员轨迹下钻（cr-1328 P4a）

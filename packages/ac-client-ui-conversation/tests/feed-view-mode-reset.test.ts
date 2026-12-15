@@ -17,7 +17,7 @@ function spyRpc() {
 const DIRECT = 'pair:alpha|user';
 
 describe('cr-1331：切档清场', () => {
-  it('toggleViewMode 清空旧投影行（带 steps 的轨迹行不残留到 IM 档）', async () => {
+  it('setViewMode 换档清空旧投影行（带 steps 的轨迹行不残留到 IM 档）', async () => {
     const rpc = spyRpc();
     const feed = feedCore.createFeedCore(rpc as never, () => new RosterCore());
     const d = feed.ensureById(DIRECT as never);
@@ -25,7 +25,7 @@ describe('cr-1331：切档清场', () => {
     feed.append(DIRECT as never, { id: 'm1', role: 'agent', content: '带轨迹', timestamp: Date.now(), agent_id: 'alpha', steps: [] } as never);
     feed.append(DIRECT as never, { id: 'm2', role: 'agent', content: '普通', timestamp: Date.now(), agent_id: 'alpha' } as never);
     expect(feed.getRaw(DIRECT as never).length).toBe(2);
-    feed.toggleViewMode(DIRECT as never);
+    feed.setViewMode(DIRECT as never, 'im');
     expect(feed.getDialog(DIRECT as never)!.viewMode).toBe('im');
     // 清场：旧行全掉（首屏重建由 RPC 响应驱动）
     expect(feed.getRaw(DIRECT as never).length).toBe(0);

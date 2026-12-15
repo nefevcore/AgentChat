@@ -1,8 +1,9 @@
 // ============================================================
 // feed-view-mode.test.ts —— 视图档切换（cr-1326 dual-view P2）
 //
-// toggleViewMode：trace ⇄ im 档切换 → 历史重拉请求携带 view 参数；
-// 群分区无档（IM 即现状）；指纹清空（换档必全量）。
+// setViewMode（cr-1750 由 toggle 改显式目标档）：trace / im 档切换 → 历史重拉
+// 请求携带 view 参数；群分区无档（IM 即现状）；指纹清空（换档必全量）；
+// 同档重选 no-op（不重拉、不清场）。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
@@ -60,13 +61,13 @@ const CONV = 'alpha~user';
 const meta = { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' };
 
 describe('cr-1326 P2：视图档切换', () => {
-  it('toggleViewMode：im 档历史重拉携带 view:im；切回 trace 不带 view；指纹清空', async () => {
+  it('setViewMode：im 档历史重拉携带 view:im；切回 trace 不带 view；指纹清空', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     const d = feed.ensureById(DIRECT as never);
     expect(d.viewMode).toBe('trace'); // 缺省轨迹
     // 切 im：重拉首屏（force）——请求带 view:im
-    feed.toggleViewMode(DIRECT as never);
+    feed.setViewMode(DIRECT as never, 'im');
     expect(feed.getDialog(DIRECT as never)!.viewMode).toBe('im');
     const imCalls = rpc.calls.filter((c) => c.method === 'session/history');
     expect(imCalls.length).toBeGreaterThanOrEqual(1);
@@ -75,7 +76,7 @@ describe('cr-1326 P2：视图档切换', () => {
     expect(feed.getDialog(DIRECT as never)!.historyFingerprint).toBeUndefined();
     // 切回 trace：重拉不带 view（chat 缺省）
     rpc.calls.length = 0;
-    feed.toggleViewMode(DIRECT as never);
+    feed.setViewMode(DIRECT as never, 'trace');
     expect(feed.getDialog(DIRECT as never)!.viewMode).toBe('trace');
     const traceCalls = rpc.calls.filter((c) => c.method === 'session/history');
     expect(traceCalls.length).toBeGreaterThanOrEqual(1);
@@ -111,7 +112,7 @@ describe('cr-1326 P2：视图档切换', () => {
     const traceReq = rpc.pending.at(-1)!;
     expect(rpc.calls.at(-1)!.view).toBeUndefined();
     // 切 IM 档：新请求带 view:im
-    feed.toggleViewMode(DIRECT as never);
+    feed.setViewMode(DIRECT as never, 'im');
     const imReq = rpc.pending.at(-1)!;
     expect(imReq.params.view).toBe('im');
     // 旧 trace 响应迟到 → 档位不符整响应弃用
@@ -188,7 +189,7 @@ describe('cr-1326 P2：视图档切换', () => {
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, runId: 'r1', stepId: 'r1:0' } }, { reasoning: '思' }]);
     expect(feed.getDialog(DIRECT as never)!.phase).toBe('thinking');
     // trace→IM 切档：相位快照随行（dock 判据源无缝切换）
-    feed.toggleViewMode(DIRECT as never);
+    feed.setViewMode(DIRECT as never, 'im');
     expect(feed.getDialog(DIRECT as never)!.phase).toBe('thinking');
     await new Promise((r) => setTimeout(r, 30));
   });
@@ -204,7 +205,7 @@ describe('cr-1326 P2：视图档切换', () => {
     expect(d.streaming).toBe(true);
     expect(d.phase).toBe('tooling');
     // 切档（resetDialog 清内容）——run 现场态原样回来
-    feed.toggleViewMode(DIRECT as never);
+    feed.setViewMode(DIRECT as never, 'trace');
     const after = feed.getDialog(DIRECT as never)!;
     expect(after.streaming).toBe(true);
     expect(after.phase).toBe('tooling');
@@ -231,12 +232,22 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 30));
   });
 
-  it('群分区无档：toggleViewMode 早退不改状态', () => {
+  it('cr-1750：setViewMode 同档重选 no-op（不重拉、不清场）', () => {
+    const rpc = spyRpc();
+    const feed = newFeed(rpc);
+    feed.ensureById(DIRECT as never);
+    feed.append(DIRECT as never, { id: 'u1', role: 'agent', content: 'hi', timestamp: 100, agent_id: 'user' });
+    feed.setViewMode(DIRECT as never, 'trace'); // 已是 trace
+    expect(feed.getRaw(DIRECT as never).length).toBe(1);
+    expect(rpc.calls.filter((c) => c.method === 'session/history')).toHaveLength(0);
+  });
+
+  it('群分区无档：setViewMode 早退不改状态', () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     const g = 'group:g-x';
     feed.ensureById(g as never);
-    feed.toggleViewMode(g as never);
+    feed.setViewMode(g as never, 'im');
     expect(feed.getDialog(g as never)!.viewMode).toBe('trace');
     expect(rpc.calls.filter((c) => c.method === 'session/history')).toHaveLength(0);
   });

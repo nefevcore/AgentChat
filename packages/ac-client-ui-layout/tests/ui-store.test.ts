@@ -94,6 +94,14 @@ describe('主区导航 · 显式互斥（单点开关语义）', () => {
     expect(ui.subagentView).toBeNull();
   });
 
+  it('openPairView 携下钻上下文（cr-1750）：opts 原样落 pairView；真实 agent 对不传 = 无 members', () => {
+    const ui = useUiStore();
+    ui.openPairView('g-x', 'alice', { label: '测试群', members: ['alice', 'bob'] });
+    expect(ui.pairView).toEqual({ a: 'g-x', b: 'alice', label: '测试群', members: ['alice', 'bob'] });
+    ui.openPairView('a', 'b');
+    expect(ui.pairView).toEqual({ a: 'a', b: 'b' });
+  });
+
   it('窄屏 push：open* 即 push 会话页，宽屏 no-op', () => {
     const ui = useUiStore();
     ui.narrow = true;

@@ -116,6 +116,17 @@ function persistAuxWidth(w: number): void {
   try { localStorage.setItem(AUX_WIDTH_KEY, String(Math.round(w))); } catch { /* ignore */ }
 }
 
+/** pair 只读视角状态（cr-1750 导出：会话头视图选择器读下钻上下文） */
+export interface PairView {
+  a: string;
+  b: string;
+  /** a 端非 Agent（群成员下钻的 gid）时的展示名——读面不裸露内部 id */
+  label?: string;
+  /** 下钻群的成员清单（群成员下钻在场；真实 agent 对缺席）——只读头的视图
+   *  选择器据此沿用群选项集：返回群聊 / 换成员原地可达 */
+  members?: string[];
+}
+
 export const useUiStore = defineStore('ui', () => {
   // ── 列表面板 ──
   const primaryVisible = ref(true);
@@ -131,7 +142,8 @@ export const useUiStore = defineStore('ui', () => {
   //    进入即收矩阵（openPairView 单点互斥），选中别处让位（exitOverlays）──
   //    cr-1328 P4a：label = a 端非 Agent（群成员下钻的 gid）时的展示名——
   //    读面不裸露内部 id（pair 视角标题回落 a 原文；label 在场优先）。
-  const pairView = ref<{ a: string; b: string; label?: string } | null>(null);
+  //    cr-1750：members = 下钻群成员清单（形状见 PairView）。
+  const pairView = ref<PairView | null>(null);
   // ── 主区「子 Agent 会话」只读视角（subagent）：运行跟踪面板子Agent 行点击
   //    进入（subagent-session-view-plan R7）——与 pair 同款让位协议：选中
   //    Agent/群/独立会话即回退；与 pairView 互斥（open 时互清）。
@@ -252,11 +264,13 @@ export const useUiStore = defineStore('ui', () => {
 
   /** 主区「Agent 会话对」只读视角（矩阵格子/面板运行中行进入）：a/b 为
    *  两端点 id（排序与否均可）。显式导航互斥：进入会话即收起矩阵——
-   *  不做「返回回矩阵」联动（返回按钮已退役）。 */
-  function openPairView(a: string, b: string, label?: string) {
+   *  不做「返回回矩阵」联动（返回按钮已退役）。opts = 下钻展示上下文
+   *  （群成员下钻：label 群名 + members 成员清单，cr-1750）；真实 agent
+   *  对不传。 */
+  function openPairView(a: string, b: string, opts?: { label?: string; members?: string[] }) {
     subagentView.value = null; // 反向互斥（subagent 视角让位给 pair）
     trackingViewVisible.value = false; // 进会话收矩阵（显式导航互斥）
-    pairView.value = { a, b, ...(label !== undefined ? { label } : {}) };
+    pairView.value = { a, b, ...(opts ?? {}) };
     pushMainIfNarrow();
   }
 

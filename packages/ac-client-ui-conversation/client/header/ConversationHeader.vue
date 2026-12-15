@@ -2,25 +2,26 @@
 // ============================================================
 // client/header/ConversationHeader.vue —— 会话头部（conversation-view-split-plan ②
 // 自 ConversationView template+style 平迁：pair 双端点头 / 标题+预设徽标 /
-// 视图档切换（cr-1338 思维链开关退役后头部唯一 switch）/
+// 视图选择器（cr-1750：轨迹⇄IM 二元开关与群成员轨迹下拉归一为单一下拉）/
 // conversation:header-widget 席位 / 归档·忙碌反馈 chip 悬挂锚 /
 // 窄屏 hamburger。store 与 inject 就地取（全局单例 / 跨层级注入成立——
 // 祖先 shell → 后代 header 方向不变）；头部派生事实（title / presetChipLabel /
 // ownerData）经 props 由视图的 identity 层喂入。
 // ============================================================
 import { computed, inject } from 'vue';
-import { Avatar, Icon, FeedbackNotice, Tooltip } from '@agentchat/webui-kit';
+import { Avatar, Icon, FeedbackNotice, Select, Tooltip } from '@agentchat/webui-kit';
 import { SlotOutlet } from 'ac-client-ui-renderer/client/api';
 import { useChatStore } from '../chatStore.ts';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useFeedStore } from '../feedStore.ts';
 import type { HeaderWidgetOwnerData } from '../useConversationIdentity.ts';
+import { chatViewModel, groupViewModel, memberOfView, type ViewModel } from './viewSelector.ts';
 
 const props = defineProps<{
   /** pair 只读形态（双端点头分支） */
   isPair: boolean;
-  /** 群形态（隐藏 hamburger 与反馈 chip 悬挂锚） */
+  /** 群形态（隐藏 hamburger 和反馈 chip 悬挂锚） */
   isGroup: boolean;
   /** pair 端点（其余形态为 null） */
   a?: string | null;
@@ -41,32 +42,60 @@ const chatStore = useChatStore();
 const ui = useUiStore();
 const roster = useRosterCore();
 const feed = useFeedStore();
-/** 群成员轨迹下钻（cr-1328 P4a）：openPairView(gid, member)——会话键 =
- *  gid~member 原序（useConversationHistory 按 g- 词形传 convKey），渲染
- *  复用 pair 只读面（思维链/工具卡/折叠栏全套）。 */
-const openMemberTrace = (ev: Event) => {
-  const sel = ev.target as HTMLSelectElement;
-  const member = sel.value;
-  sel.value = ''; // 复位占位项（重选同成员可再触发）
-  // 第三参 = a 端展示名（群名）——pair 视角标题不裸露 gid
-  if (member !== '' && props.groupId) ui.openPairView(props.groupId, member, props.title);
-};
-/** 视图档（cr-1326 dual-view P2）：im = 投递事实流（类 IM 聊天）；
- *  trace = 轨迹视图（run 因果——思维链/工具卡）。群分区无档（IM 即现状）。 */
-const viewModeIm = computed(() => {
-  const id = feed.activeDialogId;
-  return id !== null && feed.dialogs[id]?.viewMode === 'im';
-});
-const toggleView = () => { if (feed.activeDialogId !== null) feed.toggleViewMode(feed.activeDialogId); };
 /** 窄屏导航（cr-29）：push 会话页态——汉堡退役，按钮变返回（closeMobileMain） */
 const closeMobileMain = inject<() => void>('closeMobileMain', () => {});
+
+/** 成员展示名（名册缺名回落 id——与 pair 端点名同口径） */
+const nameOf = (id: string) => roster.getAgentName(id) || id;
+
+/** 群语境（cr-1750）：群形态 = 当前群；成员下钻只读头 = 所下钻的群（上下文随
+ *  ui.pairView 携带——只读头的 props 已无 group）。null = 非群语境（直答 /
+ *  独立会话 / 真实 agent 对）。 */
+const groupCtx = computed(() => {
+  if (props.isGroup) {
+    const ms = props.members ?? [];
+    return props.groupId && ms.length ? { gid: props.groupId, name: props.title, members: ms } : null;
+  }
+  const pv = props.isPair ? ui.pairView : null;
+  return pv?.members ? { gid: pv.a, name: pv.label ?? pv.a, members: pv.members } : null;
+});
+
+/** 视图选择器模型（cr-1750）：群语境 = IM + 成员轨迹分组（下钻头当前项 = 该
+ *  成员）；直答 / 独立会话 = 轨迹 ⇄ IM（当前项 = 分区 viewMode）；真实 agent
+ *  对 / 无成员的群 → null（不画）。 */
+const viewSelector = computed<ViewModel | null>(() => {
+  const g = groupCtx.value;
+  if (g) return groupViewModel(g.members, nameOf, props.isPair ? (props.b ?? null) : null);
+  if (props.isPair) return null;
+  const id = feed.activeDialogId;
+  return chatViewModel(id !== null ? (feed.dialogs[id]?.viewMode ?? 'trace') : 'trace');
+});
+
+/** 选择器派发：成员项 → 下钻 / 换成员（openPairView 携群上下文——只读头据此
+ *  保留群选项集，会话键 = gid~member 原序〔useConversationHistory 按 g- 词形
+ *  传 convKey〕）；群语境选 IM：群形态已是（群即 IM）、下钻头 = 返回群聊
+ *  （exitOverlays——与侧栏重选群同一导航意图：收 pair 视角，群选中未变即回
+ *  群视角）；其余 = feed 分区换档（显式目标档，同档 no-op）。 */
+function onViewSelect(value: string) {
+  const g = groupCtx.value;
+  const member = memberOfView(value);
+  if (member !== null) {
+    if (g) ui.openPairView(g.gid, member, { label: g.name, members: g.members });
+    return;
+  }
+  if (g) {
+    if (props.isPair) ui.exitOverlays();
+    return;
+  }
+  if (feed.activeDialogId !== null && (value === 'trace' || value === 'im')) feed.setViewMode(feed.activeDialogId, value);
+}
 
 /** pair 端点展示信息（system 端点特殊标签；头像/名称经名册解析） */
 function endpointOf(id: string) {
   const isSystem = id === 'system';
   return {
     id,
-    name: isSystem ? 'system（系统触发）' : (roster.getAgentName(id) || id),
+    name: isSystem ? 'system（系统触发）' : nameOf(id),
     avatar: isSystem ? null : roster.getAgentAvatar(id),
   };
 }
@@ -82,41 +111,32 @@ const epB = computed(() => endpointOf(props.b || ''));
 /** cr-744：error 类反馈并入会话状态 dock 卡（RunStatusDock）——头部 chip
  *  只认 info 类瞬时提示（已排队/已插话）；本判定单源，chip 显隐与归档
  *  提示的压制条件同源（否则 error 在场时归档提示被静默压掉、头部全空） */
-const headerBusyFeedback = computed(() =>
-  chatStore.busyTone === 'error' ? '' : chatStore.busyFeedback);
+const headerBusyFeedback = computed(() => {
+  return chatStore.busyTone === 'error' ? '' : chatStore.busyFeedback;
+});
 </script>
 
 <template>
   <div class="chat-header">
-    <template v-if="isPair">
-      <!-- 窄屏返回（cr-33：只读会话也是 push 页——必须可返回） -->
-      <Tooltip text="返回" placement="bottom">
-        <button class="hamburger-btn back-btn" aria-label="返回" @click="closeMobileMain">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-        </button>
-      </Tooltip>
-      <div class="header-info">
-        <div class="pair-title">
-          <div class="pair-avatars">
-            <Avatar v-if="epA.avatar" :src="epA.avatar" :name="epA.name" :size="26" />
-            <span v-else class="ep-ic"><Icon name="zap" :size="13" /></span>
-            <span class="pair-x"><Icon name="x" :size="9" /></span>
-            <Avatar v-if="epB.avatar" :src="epB.avatar" :name="epB.name" :size="26" />
-            <span v-else class="ep-ic"><Icon name="zap" :size="13" /></span>
-          </div>
-          <span class="agent-label">{{ epA.name }} × {{ epB.name }}</span>
-          <span class="pair-sub">只读</span>
+    <!-- 窄屏返回（cr-29 / cr-33：会话页与只读会话都是 push 页——必须可返回） -->
+    <Tooltip text="返回" placement="bottom">
+      <button class="hamburger-btn back-btn" aria-label="返回" @click="closeMobileMain">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+      </button>
+    </Tooltip>
+    <div class="header-info">
+      <div v-if="isPair" class="pair-title">
+        <div class="pair-avatars">
+          <Avatar v-if="epA.avatar" :src="epA.avatar" :name="epA.name" :size="26" />
+          <span v-else class="ep-ic"><Icon name="zap" :size="13" /></span>
+          <span class="pair-x"><Icon name="x" :size="9" /></span>
+          <Avatar v-if="epB.avatar" :src="epB.avatar" :name="epB.name" :size="26" />
+          <span v-else class="ep-ic"><Icon name="zap" :size="13" /></span>
         </div>
+        <span class="agent-label">{{ epA.name }} × {{ epB.name }}</span>
+        <span class="pair-sub">只读</span>
       </div>
-    </template>
-
-    <template v-else>
-      <Tooltip text="返回" placement="bottom">
-        <button class="hamburger-btn back-btn" aria-label="返回" @click="closeMobileMain">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-        </button>
-      </Tooltip>
-      <div class="header-info">
+      <template v-else>
         <span class="agent-label">{{ title }}</span>
         <!-- 预设徽章（single 开场固化后的身份回显——工具栏不再放预设入口）；
              flex-shrink:0 = 徽章恒完整，长标题走 agent-label 截断 -->
@@ -124,100 +144,67 @@ const headerBusyFeedback = computed(() =>
           <Icon name="sparkles" :size="11" />
           {{ presetChipLabel }}
         </span>
-        <!-- 群成员轨迹下钻（cr-1328 P4a）：选中成员 → 只读视角看其成员流
-             （思维链/工具卡——R2 搁置项的轨迹面补齐） -->
-        <Tooltip v-if="isGroup && members?.length" text="查看某位成员在这个群里的完整思考与工具轨迹" placement="bottom">
-          <select
-            class="member-trace-select"
-            aria-label="查看成员轨迹"
-            @change="openMemberTrace"
-          >
-            <option value="">成员轨迹 ▾</option>
-            <option v-for="m in members" :key="m" :value="m">{{ roster.getAgentName(m) || m }}</option>
-          </select>
-        </Tooltip>
-      </div>
-      <div class="header-actions">
-        <!-- 视图档切换（cr-1326 dual-view）：轨迹 ⇄ IM（投递事实流）——
-             群形态隐藏（群即 IM）；pair/single 形态常驻。cr-1338 思维链全局
-             开关退役（IM 档取代其职责）后，头部唯一 switch -->
-        <Tooltip v-if="!isGroup" :text="viewModeIm ? 'IM 视图 · 点击切换轨迹（思考与工具过程）' : '轨迹视图 · 点击切换 IM（只看消息往来）'" placement="bottom">
-          <button
-            class="view-switch"
-            :class="{ on: viewModeIm }"
-            role="switch"
-            :aria-checked="viewModeIm"
-            :aria-label="viewModeIm ? 'IM 视图' : '轨迹视图'"
-            @click="toggleView"
-          >
-            <span class="view-switch-track"><span class="view-switch-knob"><Icon :name="viewModeIm ? 'message-circle' : 'list'" :size="12" /></span></span>
-          </button>
-        </Tooltip>
+      </template>
+    </div>
+    <div v-if="viewSelector || !isPair" class="header-actions">
+      <!-- 视图选择器（cr-1750）：主区在看什么——直答/独立会话 = 轨迹 ⇄ IM
+           （cr-1338 思维链全局开关退役后 IM 档取代其职责）；群 = IM + 成员
+           轨迹分组（cr-1328 P4a 下钻）；成员下钻只读头沿用群选项集——返回
+           群聊 / 换成员原地可达。真实 agent 对不画。 -->
+      <Select
+        v-if="viewSelector"
+        class="view-select"
+        :options="viewSelector.options"
+        :model-value="viewSelector.current"
+        @update:model-value="onViewSelect"
+      />
 
-        <!-- 头部动作席位（list，order 序）：jobs chip（jobs 行 order 10）/
-             Token 仪表（本行 order 20）/ System Prompt 预览（本行 order 25）/
-             Agent·single 动作（agents·singles
-             行 order 30）——贡献按 ownerProps.form 自取自gate，群/pair 形态
-             全部自隐 -->
-        <SlotOutlet name="conversation:header-widget" :data="ownerData" />
+      <!-- 头部动作席位（list，order 序）：jobs chip（jobs 行 order 10）/
+           Token 仪表（本行 order 20）/ System Prompt 预览（本行 order 25）/
+           Agent·single 动作（agents·singles
+           行 order 30）——贡献按 ownerProps.form 自取自gate，群/pair 形态
+           全部自隐 -->
+      <SlotOutlet v-if="!isPair" name="conversation:header-widget" :data="ownerData" />
 
-        <!-- 归档/忙碌反馈 chip 的悬挂锚（弹层关闭时反馈仍需可见，故 wrap
-             保留为零宽锚点；single 压缩反馈同样经此悬挂） -->
-        <div v-if="!isGroup" class="compress-wrap">
-          <transition name="fade">
-            <!-- 反馈语义控件：tone 派生图标/配色（替代文案内嵌 emoji 前缀的旧形态） -->
-            <FeedbackNotice
-              v-if="chatStore.compressFeedback"
-              class="compress-feedback"
-              :text="chatStore.compressFeedback"
-              :tone="chatStore.compressTone"
-            />
-          </transition>
-          <transition name="fade">
-            <!-- cr-744：error 类反馈并入会话状态 dock 卡（RunStatusDock），
-                 此处只留 info 类瞬时提示（已排队/已插话等）——反馈面不双写 -->
-            <FeedbackNotice
-              v-if="headerBusyFeedback"
-              class="compress-feedback"
-              :text="headerBusyFeedback"
-              :tone="chatStore.busyTone"
-            />
-          </transition>
-          <transition name="fade">
-            <!-- 归档整理进行中（任意触发源：手工/阈值/夜间批量）——机制 run
-                 流式隐藏，此状态条 + 输入框占位是对话面唯一感知。
-                 busy tone = loader 旋转 + primary 色（进行中语义，非灰色） -->
-            <FeedbackNotice
-              v-if="chatStore.archivePending && !chatStore.compressFeedback && !headerBusyFeedback"
-              class="compress-feedback"
-              text="正在归档整理记忆…"
-              tone="busy"
-            />
-          </transition>
-        </div>
+      <!-- 归档/忙碌反馈 chip 的悬挂锚（弹层关闭时反馈仍需可见，故 wrap
+           保留为零宽锚点；single 压缩反馈同样经此悬挂） -->
+      <div v-if="!isPair && !isGroup" class="compress-wrap">
+        <transition name="fade">
+          <!-- 反馈语义控件：tone 派生图标/配色（替代文案内嵌 emoji 前缀的旧形态） -->
+          <FeedbackNotice
+            v-if="chatStore.compressFeedback"
+            class="compress-feedback"
+            :text="chatStore.compressFeedback"
+            :tone="chatStore.compressTone"
+          />
+        </transition>
+        <transition name="fade">
+          <!-- cr-744：error 类反馈并入会话状态 dock 卡（RunStatusDock），
+               此处只留 info 类瞬时提示（已排队/已插话等）——反馈面不双写 -->
+          <FeedbackNotice
+            v-if="headerBusyFeedback"
+            class="compress-feedback"
+            :text="headerBusyFeedback"
+            :tone="chatStore.busyTone"
+          />
+        </transition>
+        <transition name="fade">
+          <!-- 归档整理进行中（任意触发源：手工/阈值/夜间批量）——机制 run
+               流式隐藏，此状态条 + 输入框占位是对话面唯一感知。
+               busy tone = loader 旋转 + primary 色（进行中语义，非灰色） -->
+          <FeedbackNotice
+            v-if="chatStore.archivePending && !chatStore.compressFeedback && !headerBusyFeedback"
+            class="compress-feedback"
+            text="正在归档整理记忆…"
+            tone="busy"
+          />
+        </transition>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* 群成员轨迹下钻（cr-1328 P4a）：紧凑下拉——对齐 header 控件密度 */
-.member-trace-select {
-  flex-shrink: 0;
-  font-size: 12px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-color, #ddd);
-  background: var(--bg-secondary, #f6f6f6);
-  color: var(--text-secondary, #888);
-  max-width: 150px;
-  cursor: pointer;
-  transition: color .15s, border-color .15s;
-}
-.member-trace-select:hover {
-  color: var(--text-primary, #333);
-  border-color: var(--accent-color, #58a6ff);
-}
 .chat-header {
   display: flex; align-items: center; gap: 10px;
   height: var(--layout-header-height); padding: 0 16px;
@@ -227,8 +214,8 @@ const headerBusyFeedback = computed(() =>
   /* cr-1541：z-index 对 static 元素本不生效——此前只是碰巧作为 .chat-view 的
      flex item 命中规范特例（「flex item 上 z-index 即便 position:static 也生效」）。
      头部一旦换出 flex 列（或被非 flex 容器包裹）层级就静默丢失；显式 relative
-     让它名副其实。头部内 absolute 后代（开关滑块 / 环心 / 反馈 chip / Token 弹层）
-     各自已有更近的包含块，不受影响。 */
+     让它名副其实。头部内 absolute 后代（反馈 chip / Token 弹层）各自已有更近
+     的包含块，不受影响。 */
   position: relative;
 }
 .header-info {
@@ -251,33 +238,19 @@ const headerBusyFeedback = computed(() =>
 
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; align-self: stretch; }
 
-/* ── 视图档切换开关（图标内嵌滑块的 pill switch；per-会话生效）——
-   cr-1338 思维链全局开关退役，类名由其让位（原 .thinking-switch）── */
-.view-switch {
-  display: flex; align-items: center;
-  background: none; border: none; cursor: pointer; flex-shrink: 0;
-  color: var(--text-2); padding: 6px 8px; border-radius: var(--radius-sm);
-  transition: color 0.15s;
+/* ── 视图选择器（cr-1750）：kit Select 头部工具条形态——宽度随内容（kit 缺省
+   width:100% 会撑满 header-actions 挤压标题），长成员名截断；弹层宽 =
+   触发器宽，min-width 兜住两档短文案下的成员名可读。触发器去描边（用户
+   裁决 cr-1750）：头部是工具条语境，选择器与同排图标钮 / 徽章同一「无边框、
+   hover 亮底」语言（kit 表单件的描边在工具条里读作一个输入框）；焦点环
+   与 disabled 态由 kit 原样保留 ── */
+.chat-header .view-select { width: auto; min-width: 112px; max-width: 180px; flex-shrink: 0; }
+.chat-header .view-select :deep(.ui-sel-trigger) {
+  border-color: transparent; background: transparent; padding: 0 8px;
 }
-.view-switch:hover { background: var(--bg-surface); color: var(--text-1); }
-.view-switch-track {
-  position: relative; width: 32px; height: 18px; flex-shrink: 0;
-  border-radius: var(--r-full, 999px);
-  background: var(--line-strong);
-  transition: background 0.2s ease;
+.chat-header .view-select :deep(.ui-sel-trigger:hover:not(:disabled)) {
+  border-color: transparent; background: var(--bg-hover);
 }
-.view-switch-knob {
-  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 50%; background: var(--switch-knob);
-  box-shadow: var(--shadow-knob);
-  color: var(--text-3);
-  transition: transform 0.2s ease, color 0.2s ease;
-}
-/* 内嵌图标：关 = 灰（轨迹档）/ 开 = 主色白底反色（图标以主色呈现在白滑块上） */
-.view-switch.on { color: var(--primary); }
-.view-switch.on .view-switch-track { background: var(--primary); }
-.view-switch.on .view-switch-knob { transform: translateX(14px); color: var(--primary); }
 
 /* 会话头预设徽标＝ui-badge tag + tt-base 色相（形状/配色归 kit 徽章族，此处只留专属修饰） */
 .preset-chip { margin-left: 8px; }
@@ -308,5 +281,7 @@ const headerBusyFeedback = computed(() =>
 @media (max-width: 768px) {
   .hamburger-btn { display: flex; align-items: center; justify-content: center; }
   .pair-sub { display: none; }
+  .chat-header .view-select { max-width: 140px; }
 }
 </style>
+
