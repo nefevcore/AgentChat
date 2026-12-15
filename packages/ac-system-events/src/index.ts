@@ -11,11 +11,13 @@
 // 最小集三事件全宿主进程内生产。timer 变更不进（写面 per-agent、作用域
 // per-agent、已有 timer 域状态文件为正位——全局公告流错配）。
 //
-// 折叠裁决（cr-1648）：渲染层按 kind 折叠换代类事件（host-boot / shell-start
-// 同 kind ≥ 2 → 一行：首末时刻 ×N + 末代载荷）——长离线窗里十几行「壳重启」
-// 同义句是纯噪声，模型只需要「重启过几次、当前哪一代」。日志本体不折叠
-//（append-only 审计面，每代照记）；非换代类（rowset-changed / 生态扩展）载荷
-// 各异，逐条保留。
+// 折叠裁决（cr-1648 → cr-1756 收口）：渲染层按 kind 折叠重复事件（同 kind
+// ≥ 2 → 一行：首末时刻 ×N + 末代载荷）——长离线窗里十几行「壳重启」同义句是
+// 纯噪声，模型只需要「重启过几次、当前哪一代」。折叠是缺省：判据 = 重复条在
+// 渲染上是否还带独立信息——渲染词只取 kind（默认分支）或只取末代载荷的 kind
+//（host-boot / shell-start / timer-health / 生态扩展）重复条只剩时刻差异；仅每条
+// 各带独立载荷的 kind（rowset-changed）逐条保留。日志本体不折叠（append-only
+// 审计面，每条照记）。
 //
 // 事件形状：{ seq, ts, kind, ...payload }——seq 文件内单调 +1（行序即
 // 真序，seq 为身份锚/水位用）；ts 纪元毫秒（与账本 timestamp 同口径）。
@@ -150,7 +152,8 @@ function describeSystemEvent(ev: SystemEvent, count: number): string {
     case 'rowset-changed':
       return '行集变化：' + (str('summary') ?? '指纹 ' + (str('rowsetFp') ?? '?'));
     default:
-      return '[系统事件] ' + ev.kind;
+      // 开放词汇容错：只带 kind 名（载荷不渲染）——重复条同样只剩时刻差异，×N 随折叠
+      return '[系统事件] ' + ev.kind + times;
   }
 }
 
@@ -159,9 +162,10 @@ export function renderSystemEvent(ev: SystemEvent): string {
   return stampOf(ev.ts) + ' ' + describeSystemEvent(ev, 1);
 }
 
-/** 换代类事件：重复发生只有次数与末代有意义（宿主/壳重启——中间代次 pid 已死）。
- *  同 kind ≥ 2 条折叠成一行；其余 kind（rowset-changed / 生态扩展）载荷各异，逐条保留。 */
-const GENERATIONAL_KINDS = new Set(['host-boot', 'shell-start']);
+/** 逐条保留的 kind：每条各带独立载荷（rowset-changed——每次 diff 摘要都不同，折叠
+ *  会丢中间信息）。其余 kind 缺省折叠（同 kind ≥ 2 → 一行；判据见文件头）——新增
+ *  渲染词若逐条有独立信息，须登记进本表。 */
+const PER_LINE_KINDS = new Set(['rowset-changed']);
 
 /** 折叠行（同 kind ≥ 2）：首–末时刻 + ×N + 末代载荷。跨天时两端带日期——长离线窗
  *  正是折叠的触发场景，裸 HH:mm 会把 23:50–00:10 读成倒流。 */
@@ -187,12 +191,12 @@ export function filterEventsFor(events: SystemEvent[], viewerAgentId?: string): 
 export function renderSystemEvents(events: SystemEvent[], viewerAgentId?: string): string | undefined {
   const visible = filterEventsFor(events, viewerAgentId);
   if (visible.length === 0) return undefined;
-  // 换代类收齐 delta 内同 kind 全部事件（宿主/壳交替重启时同 kind 不相邻），
-  // ≥ 2 条才成组——折叠行落在该 kind 首现位置，其余行的相对次序不动；
-  // 单条不成组，渲染与既有逐条形态分毫不变
+  // 按 kind 收齐 delta 内全部事件（宿主/壳交替重启、每次 boot 一条 timer-health
+  // 时同 kind 不相邻），≥ 2 条才成组——折叠行落在该 kind 首现位置，其余行的
+  // 相对次序不动；单条不成组，渲染与既有逐条形态分毫不变
   const groups = new Map<string, SystemEvent[]>();
   for (const ev of visible) {
-    if (!GENERATIONAL_KINDS.has(ev.kind)) continue;
+    if (PER_LINE_KINDS.has(ev.kind)) continue;
     const items = groups.get(ev.kind);
     if (items === undefined) groups.set(ev.kind, [ev]);
     else items.push(ev);

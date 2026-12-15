@@ -102,7 +102,7 @@ describe('渲染', () => {
   });
 });
 
-describe('折叠渲染（cr-1648）：同 kind 换代事件 ≥ 2 → 一行', () => {
+describe('折叠渲染（cr-1648 / cr-1756）：同 kind ≥ 2 → 一行（逐条载荷独立的 kind 除外）', () => {
   // 直写 jsonl：appendSystemEvent 取 Date.now()，同毫秒多条分不出首末——固定 ts 才能断言跨度
   const writeEvents = (rows: Array<Record<string, unknown>>): void => {
     const file = systemEventsFile(root);
@@ -132,17 +132,40 @@ describe('折叠渲染（cr-1648）：同 kind 换代事件 ≥ 2 → 一行', (
     expect(render()).toBe('[系统状态] 自你上次活跃后系统发生如下变化：\n- 09:00 宿主重启完成（新代 pid 7，行集指纹 fp）');
   });
 
-  it('非换代类逐条保留、位置不变；换代类折叠行落在首现位置', () => {
+  it('逐条载荷独立的 kind（rowset-changed）不折叠；其余 kind（含生态扩展）折叠行落在首现位置、相对次序不动', () => {
     writeEvents([
       { seq: 1, ts: at(9, 0), kind: 'rowset-changed', payload: { summary: '新增行 a' } },
       { seq: 2, ts: at(9, 1), kind: 'host-boot', payload: { pid: 1 } },
       { seq: 3, ts: at(9, 2), kind: 'plugin-installed', payload: { name: 'x' } },
       { seq: 4, ts: at(9, 3), kind: 'host-boot', payload: { pid: 2 } },
+      { seq: 5, ts: at(9, 4), kind: 'rowset-changed', payload: { summary: '移除行 a' } },
+      { seq: 6, ts: at(9, 5), kind: 'plugin-installed', payload: { name: 'y' } },
     ]);
     expect(render().split('\n').slice(1)).toEqual([
       '- 09:00 行集变化：新增行 a',
       '- 09:01–09:03 宿主重启完成 ×2（当前代 pid 2）',
-      '- 09:02 [系统事件] plugin-installed',
+      '- 09:02–09:05 [系统事件] plugin-installed ×2',
+      '- 09:04 行集变化：移除行 a',
+    ]);
+  });
+
+  // cr-1756：宿主每次启动异步自检（cr-1459）各写一条 timer-health——与 host-boot
+  // 成对出现、跨多次重启同 kind 不相邻；此前走默认分支逐条列出，×N 行只剩时刻差异
+  it('cr-1756：每次宿主启动一条 timer-health → 与重启行并列折叠成一行 ×N', () => {
+    writeEvents([
+      { seq: 1, ts: at(12, 41, 13), kind: 'shell-start', payload: { pid: 1 } },
+      { seq: 2, ts: at(16, 1, 14), kind: 'host-boot', payload: { pid: 10, rowsetFp: 'fp' } },
+      { seq: 3, ts: at(16, 5, 14), kind: 'timer-health', payload: { issues: 2, windowHours: 6, summary: [], hint: 'x' } },
+      { seq: 4, ts: at(17, 10, 15), kind: 'shell-start', payload: { pid: 2 } },
+      { seq: 5, ts: at(8, 50, 15), kind: 'host-boot', payload: { pid: 11, rowsetFp: 'fp' } },
+      { seq: 6, ts: at(8, 51, 15), kind: 'timer-health', payload: { issues: 2, windowHours: 6, summary: [], hint: 'x' } },
+      { seq: 7, ts: at(8, 53, 15), kind: 'host-boot', payload: { pid: 12, rowsetFp: 'fp' } },
+      { seq: 8, ts: at(8, 54, 15), kind: 'timer-health', payload: { issues: 2, windowHours: 6, summary: [], hint: 'x' } },
+    ]);
+    expect(render().split('\n').slice(1)).toEqual([
+      '- 12-13 12:41–12-15 17:10 你的 Agent 壳重启 ×2（进程内会话状态已重置；当前代 pid 2）',
+      '- 12-14 16:01–12-15 08:53 宿主重启完成 ×3（当前代 pid 12，行集指纹 fp）',
+      '- 12-14 16:05–12-15 08:54 [系统事件] timer-health ×3',
     ]);
   });
 
