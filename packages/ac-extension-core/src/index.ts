@@ -84,8 +84,8 @@ export interface ExtensionMeta {
 // GlobalConfigGroup[]）——「读面在哪，声明就归谁」；缺省值直接引用实现
 // 兜底常量（防两处漂移）。构建期 ac-rowset-core aggregateGlobalConfig
 // 聚合进 row-catalog.json 顶层 globalConfig，运行时零扫描；设置面板按
-// 目录泛化渲染（缺省落「通用」节，字段可声明 section 路由到其他节），
-// 不在任何一处写死键清单。
+// 目录泛化渲染（组缺省落「通用」节，组级 section 路由到域节——cr-1757；目标
+// 节由同模块可选导出 globalConfigSections 声明），不在任何一处写死键清单。
 
 /** 全局配置字段控件类型（词汇与 ExtensionFieldMeta.type 同轴；无 password
  *  ——config.json 不落机密，凭据走凭据库侧信道） */
@@ -140,6 +140,13 @@ export interface GlobalConfigGroup {
   description?: string;
   /** 面板排序轴（升序稳定；缺省 100） */
   order?: number;
+  /**
+   * 渲染落点节 id（缺省 = 「通用」节）。组级路由（cr-1757 2026-12-15）：实例级
+   * 配置按域归节（文件 / 记忆归档 / …），通用只留真正跨域的项。引用的节须有
+   * 节声明（同包或他包导出 globalConfigSections——gen 闸），字段级 section 随
+   * cr-1698 退役不复活。
+   */
+  section?: string;
   /** 字段清单（非空） */
   fields: GlobalConfigField[];
 }
@@ -147,4 +154,27 @@ export interface GlobalConfigGroup {
 /** 目录投影条目（聚合产物：声明组 + owner = 声明包目录名——溯源锚；宿主 config/schema 载荷） */
 export interface GlobalConfigEntry extends GlobalConfigGroup {
   owner: string;
+}
+
+/**
+ * 设置节声明（cr-1757 2026-12-15）：组级 section 路由的目标节——设置面板左树
+ * 叶的词条 / 节头说明 / 叶序。声明模块可选导出 globalConfigSections:
+ * GlobalConfigSection[]；多包共享一节须声明同一份（聚合闸深相等）。既有域节
+ * （前端行贡献的 settings:section 叶）沿用同一 id：叶由域行优先派生，节声明是
+ * 摘掉域行后的兜底叶来源（声明组仍可达——面板用同一泛化渲染器画）。
+ */
+export interface GlobalConfigSection {
+  /** 节 id（= 组 section 引用键；单段词） */
+  id: string;
+  /** 左树叶词条 */
+  label: string;
+  /** 节头一句说明（可省——未声明不画节头） */
+  description?: string;
+  /** 叶序轴（与域行叶同轴合并排序；升序稳定；缺省 100） */
+  order?: number;
+}
+
+/** 节目录投影条目（聚合产物：节声明 + owners = 声明包目录名并集；宿主 config/schema 载荷） */
+export interface GlobalConfigSectionEntry extends GlobalConfigSection {
+  owners: string[];
 }

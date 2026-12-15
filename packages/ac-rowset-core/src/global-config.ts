@@ -13,15 +13,28 @@
 // import（gen-row-catalog），产物 = row-catalog.json 顶层 globalConfig
 // 投影，运行时零扫描（宿主 config/schema 直吐目录段）。
 //
+// 节声明（cr-1757 2026-12-15）：声明模块可选导出 globalConfigSections:
+// GlobalConfigSection[]——组级 section 路由的目标节（设置面板左树叶词条 /
+// 节头说明 / 叶序），多包共享一节须声明同一份（深相等闸）；投影 = 顶层
+// globalConfigSections。
+//
 // fail-loud（gen 即红）：坏声明 / 坏模块 / 跨包撞组 id 或字段键 / 缺省值
 // 与类型不自洽 / 声明键首段不在可写域（configDomains——「声明了却写不
-// 进去」是 cr-1168 同类缺口，构建期拦）。
+// 进去」是 cr-1168 同类缺口，构建期拦）/ 组指向未声明节 / 节声明跨包不一致。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup } from 'ac-extension-core';
+import type {
+  GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup, GlobalConfigSection, GlobalConfigSectionEntry,
+} from 'ac-extension-core';
 import { aggregateConfigDomains } from './config-domains.ts';
+
+/** 聚合产物（row-catalog.json 顶层 globalConfig / globalConfigSections 两段） */
+export interface GlobalConfigCatalog {
+  groups: GlobalConfigEntry[];
+  sections: GlobalConfigSectionEntry[];
+}
 
 /** 包声明（package.json ac.globalConfig 词汇） */
 export interface PackageGlobalConfigDecl {
@@ -31,7 +44,8 @@ export interface PackageGlobalConfigDecl {
 
 /** 声明词汇白名单（fail-closed：未知字段拒绝——拼错键名 gen 即红） */
 const DECL_KEYS: readonly string[] = ['module'];
-const GROUP_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 'fields'];
+const GROUP_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 'section', 'fields'];
+const SECTION_KEYS: readonly string[] = ['id', 'label', 'description', 'order'];
 const FIELD_KEYS: readonly string[] = [
   'key', 'label', 'description', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern',
 ];
@@ -75,11 +89,17 @@ export function assertGlobalConfigModulePath(modulePath: string, pkgDir: string)
   }
 }
 
-/** 读取声明模块的 globalConfig 导出（动态 import——构建期 gen 链；缺席 = undefined，校验归聚合） */
-export async function importGlobalConfig(pkgDir: string, decl: PackageGlobalConfigDecl): Promise<unknown> {
+/** 声明模块导出面：groups = globalConfig（必需；缺席 = undefined，由 validateGlobalConfigGroups fail-loud）；sections = globalConfigSections（可选） */
+export interface GlobalConfigModule {
+  groups: unknown;
+  sections: unknown;
+}
+
+/** 读取声明模块导出（动态 import——构建期 gen 链；校验归 validate* / 聚合） */
+export async function importGlobalConfig(pkgDir: string, decl: PackageGlobalConfigDecl): Promise<GlobalConfigModule> {
   assertGlobalConfigModulePath(decl.module, pkgDir);
-  const mod = await import(pathToFileURL(path.join(pkgDir, decl.module)).href) as { globalConfig?: unknown };
-  return mod.globalConfig;
+  const mod = await import(pathToFileURL(path.join(pkgDir, decl.module)).href) as { globalConfig?: unknown; globalConfigSections?: unknown };
+  return { groups: mod.globalConfig, sections: mod.globalConfigSections };
 }
 
 /** 缺省值与字段类型自洽性（渲染提示的形状闸——错形缺省面板会画错控件初值） */
@@ -206,24 +226,60 @@ export function validateGlobalConfigGroups(raw: unknown, where: string): GlobalC
       if (typeof g.order !== 'number' || !Number.isFinite(g.order)) fail(at + ' ' + id, 'order 须为有限数');
       group.order = g.order;
     }
+    // 组级 section 路由（cr-1757）：词形闸在此，引用闸（节须有声明）归聚合——
+    // 节声明可住他包，单模块校验面看不到全集
+    if (g.section !== undefined) {
+      if (typeof g.section !== 'string' || !GROUP_ID_RE.test(g.section)) fail(at + ' ' + id, 'section 须为节 id（单段词：字母/数字/_/-）');
+      group.section = g.section;
+    }
     if (!Array.isArray(g.fields) || g.fields.length === 0) fail(at + ' ' + id, 'fields 须为非空数组');
     group.fields = g.fields.map((f, j) => validateField(f, at + ' ' + id + ' 第 ' + (j + 1) + ' 字段'));
     return group;
   });
 }
 
+/** 节声明导出校验（可选导出 globalConfigSections；缺席 = []；归一为剥离未知键的副本——键序固定，供跨包深相等比对） */
+export function validateGlobalConfigSections(raw: unknown, where: string): GlobalConfigSection[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) fail(where, 'globalConfigSections 须为 GlobalConfigSection[]（数组）');
+  return raw.map((s, i) => {
+    const at = where + ' 第 ' + (i + 1) + ' 节';
+    if (!isPlainObject(s)) fail(at, '须为对象');
+    rejectUnknownKeys(s, SECTION_KEYS, at);
+    const id = s.id;
+    if (typeof id !== 'string' || !GROUP_ID_RE.test(id)) fail(at, 'id 须为单段词（字母/数字/_/-）');
+    const label = s.label;
+    if (typeof label !== 'string' || label.trim() === '') fail(at + ' ' + id, 'label 须为非空字符串');
+    const section: GlobalConfigSection = { id, label };
+    if (s.description !== undefined) {
+      if (typeof s.description !== 'string') fail(at + ' ' + id, 'description 须为字符串');
+      section.description = s.description;
+    }
+    if (s.order !== undefined) {
+      if (typeof s.order !== 'number' || !Number.isFinite(s.order)) fail(at + ' ' + id, 'order 须为有限数');
+      section.order = s.order;
+    }
+    return section;
+  });
+}
+
 /**
  * 扫 repoRoot 下各包 package.json 的 ac.globalConfig → import 声明模块 →
  * 校验 → 目录条目（owner = 声明包目录名——溯源锚）。fail-loud：坏声明 /
- * 坏模块 / 跨包撞组 id 或字段键 / 键首段不在可写域。排序稳定：
- * order 升序（缺席 100）→ owner → id。空聚合（无包声明）= 合法零态。
+ * 坏模块 / 跨包撞组 id 或字段键 / 键首段不在可写域 / 组指向未声明节 /
+ * 节声明跨包不一致。排序稳定：组 order 升序（缺席 100）→ owner → id；节
+ * order → id。空聚合（无包声明）= 合法零态。
+ *
+ * 两遍：节声明可住任意包（readdir 序不保证声明先于引用），组的引用闸置于
+ * 全包收集之后。
  */
-export async function aggregateGlobalConfig(repoRoot: string): Promise<GlobalConfigEntry[]> {
+export async function aggregateGlobalConfig(repoRoot: string): Promise<GlobalConfigCatalog> {
   const packagesDir = path.join(repoRoot, 'packages');
   const domains = new Set(Object.keys(aggregateConfigDomains(repoRoot)));
-  const entries: GlobalConfigEntry[] = [];
+  const groups: GlobalConfigEntry[] = [];
   const groupOwners = new Map<string, string>();
   const fieldOwners = new Map<string, string>();
+  const sectionDecls = new Map<string, { decl: GlobalConfigSection; owners: string[] }>();
   for (const name of fs.readdirSync(packagesDir, { withFileTypes: true })) {
     if (!name.isDirectory()) continue;
     const pkgDir = path.join(packagesDir, name.name);
@@ -237,8 +293,20 @@ export async function aggregateGlobalConfig(repoRoot: string): Promise<GlobalCon
     }
     const decl = parseGlobalConfigDecl(pkg.ac?.globalConfig, pkgFile);
     if (decl === null) continue;
-    const groups = validateGlobalConfigGroups(await importGlobalConfig(pkgDir, decl), name.name);
-    for (const g of groups) {
+    const mod = await importGlobalConfig(pkgDir, decl);
+    // 节声明先入册：共享一节的包须声明同一份（走散即两套叶——归一副本键序固定，深相等可比）
+    for (const s of validateGlobalConfigSections(mod.sections, name.name)) {
+      const prev = sectionDecls.get(s.id);
+      if (prev === undefined) {
+        sectionDecls.set(s.id, { decl: s, owners: [name.name] });
+        continue;
+      }
+      if (JSON.stringify(prev.decl) !== JSON.stringify(s)) {
+        throw new Error('全局配置节声明跨包不一致：' + s.id + '（' + prev.owners.join('/') + ' 与 ' + name.name + '）——共享一节须声明同一份词条 / 说明 / 叶序');
+      }
+      if (!prev.owners.includes(name.name)) prev.owners.push(name.name);
+    }
+    for (const g of validateGlobalConfigGroups(mod.groups, name.name)) {
       const prevGroup = groupOwners.get(g.id);
       if (prevGroup !== undefined) {
         throw new Error('全局配置声明跨包撞组 id：' + g.id + '（' + prevGroup + ' 与 ' + name.name + '）');
@@ -256,11 +324,22 @@ export async function aggregateGlobalConfig(repoRoot: string): Promise<GlobalCon
         }
         fieldOwners.set(f.key, name.name);
       }
-      entries.push({ ...g, owner: name.name });
+      groups.push({ ...g, owner: name.name });
     }
   }
-  return entries.sort((a, b) =>
-    ((a.order ?? DEFAULT_ORDER) - (b.order ?? DEFAULT_ORDER))
+  // 引用闸：组的落点节必须有节声明——拼错 / 漏导出即红（否则该组在面板上不可达，静默丢功能）
+  for (const g of groups) {
+    if (g.section !== undefined && !sectionDecls.has(g.section)) {
+      throw new Error('全局配置声明组指向未声明节：' + g.id + ' → ' + g.section
+        + '（' + g.owner + '——在声明模块导出 globalConfigSections 补该节）');
+    }
+  }
+  const orderOf = (x: { order?: number }): number => x.order ?? DEFAULT_ORDER;
+  groups.sort((a, b) => (orderOf(a) - orderOf(b))
     || (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0)
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sections: GlobalConfigSectionEntry[] = [...sectionDecls]
+    .map(([id, { decl, owners }]) => ({ ...decl, id, owners: [...owners].sort() }))
+    .sort((a, b) => (orderOf(a) - orderOf(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { groups, sections };
 }

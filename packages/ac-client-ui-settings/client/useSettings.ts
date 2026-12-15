@@ -13,6 +13,7 @@ import { ref, computed } from 'vue';
 import * as api from './settingsApi.ts';
 import { sanitizeGlobalConfig } from './schema.ts';
 import type { PoolData } from './types.ts';
+import type { GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
 import { defaultRpc as wireRpc } from './rpcDefault.ts';
 
 export function useSettings() {
@@ -26,6 +27,10 @@ export function useSettings() {
   const poolsLoaded = ref(false);
   const loading = ref(false);
   const error = ref('');
+  /** 全局配置声明目录（cr-1684 / cr-1757）：组按 section 路由到设置节、节派生左树
+   *  叶——壳层据此合并叶 + 判定当前节是否追加路由组（节内容 = 声明节组件自取渲染） */
+  const schemaGroups = ref<GlobalConfigEntry[]>([]);
+  const schemaSections = ref<GlobalConfigSectionEntry[]>([]);
 
   // ── 全局配置 ──
   const globalConfig = ref<Record<string, any>>({});
@@ -41,10 +46,11 @@ export function useSettings() {
   async function loadMeta(): Promise<void> {
     loading.value = true;
     try {
-      const [llmR, searchR, poolR] = await Promise.allSettled([
+      const [llmR, searchR, poolR, schemaR] = await Promise.allSettled([
         api.getLlmSchemas(),
         api.getSearchSchemas(),
         api.getPools(),
+        api.getGlobalConfigSchema(),
       ]);
       if (llmR.status === 'fulfilled') llmSchemas.value = llmR.value;
       if (searchR.status === 'fulfilled') searchSchemas.value = searchR.value;
@@ -52,10 +58,14 @@ export function useSettings() {
         pools.value = poolR.value;
         poolsLoaded.value = true;
       }
+      if (schemaR.status === 'fulfilled') {
+        schemaGroups.value = schemaR.value.groups;
+        schemaSections.value = schemaR.value.sections;
+      }
       // 静默失败此前出空 UI 无任何报错（provider 下拉空、表单"无配置项"）——聚合提示
-      const failed = [llmR, searchR, poolR].filter(r => r.status === 'rejected') as PromiseRejectedResult[];
+      const failed = [llmR, searchR, poolR, schemaR].filter(r => r.status === 'rejected') as PromiseRejectedResult[];
       if (failed.length > 0) {
-        error.value = `部分元数据加载失败（${failed.length}/3 项）：${failed.map(f => f.reason?.message ?? String(f.reason)).join('; ')}`;
+        error.value = `部分元数据加载失败（${failed.length}/4 项）：${failed.map(f => f.reason?.message ?? String(f.reason)).join('; ')}`;
       }
     } finally {
       loading.value = false;
@@ -100,6 +110,7 @@ export function useSettings() {
   return {
     // 状态
     llmSchemas, searchSchemas, pools, poolsLoaded,
+    schemaGroups, schemaSections,
     loading, error,
     globalConfig, globalDirty,
     // 动作

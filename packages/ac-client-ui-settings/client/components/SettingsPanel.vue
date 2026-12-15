@@ -1,22 +1,26 @@
 <script setup lang="ts">
 // ============================================================
 // SettingsPanel.vue —— 统一设置面板（替代 GlobalSettings + AgentSettings）
-// 纯壳：左树（叶自 settings:section 席位派生）+ 节选举 + 全局保存编排
+// 纯壳：左树（叶自 settings:section 席位派生 ∪ 声明目录节，cr-1757）+ 节选举
+// （域行节 / 目录派生节 / 域行节追加声明组）+ 全局保存编排
 // 数据：域节/插件页签自理取数，壳层只编排全局配置（agent 编辑已迁
 // ui-agents——M29 P1-3b）
 // ============================================================
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount, defineAsyncComponent } from 'vue';
 import { useSettings } from '../useSettings.ts';
 import { Button, Icon, StatusDot, toastOk } from '@agentchat/webui-kit';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { sortedSettingsTabs, resolveTabProps } from '../extensionTabs.ts';
-import { deriveSectionLeaves } from '../sectionTree.ts';
+import { mergeSectionLeaves } from '../sectionTree.ts';
 import { useClientContext } from 'ac-client-runtime';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import type { SlotEntry } from 'ac-client-slots';
 
 const props = defineProps<{ visible: boolean; initialAgentId?: string; initialSection?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
+
+/** 声明节泛化渲染器（cr-1757）：目录派生节整节 / 域行节追加路由组（异步：壳不求值视图链） */
+const DeclaredGroupsAsync = defineAsyncComponent(() => import('./DeclaredGroupsSection.vue'));
 
 const settings = useSettings();
 const clientCtx = useClientContext();
@@ -33,8 +37,10 @@ const mainRef = ref<HTMLElement | null>(null);
 const errorText = computed(() => settings.error.value);
 
 // ── 树（2026-09-11 左树数据化）：域行叶自 settings:section 席位条目派生
-//    （贡献 meta.section/meta.label + 顶层 order，见 sectionTree.ts），
-//    动态全局插件页签（settings-tab:global）order 升序追加其后 ──
+//    （贡献 meta.section/meta.label + 顶层 order，见 sectionTree.ts）∪ 声明目录
+//    节叶（config/schema 的 globalConfigSections——组级 section 路由的目标节，
+//    cr-1757；同 id 域行优先、同轴 order 合并），动态全局插件页签
+//    （settings-tab:global）order 升序追加其后 ──
 type TreeNode = { id: string; label: string; description?: string };
 
 // settings:section 版本计数轴（D14）：声明/注册/撤销/退位均递增——
@@ -51,7 +57,7 @@ const sectionEntries = computed<readonly SlotEntry[]>(() => {
 });
 
 const tree = computed<TreeNode[]>(() => [
-  ...deriveSectionLeaves(sectionEntries.value),
+  ...mergeSectionLeaves(sectionEntries.value, settings.schemaSections.value),
   ...sortedSettingsTabs.value.map(tab => ({ id: `ui-tab:${tab.id}`, label: tab.label })),
 ]);
 
@@ -103,6 +109,23 @@ function selectNode(id: string) {
 //    空态，壳不残废 ──
 const domainSection = computed<SlotEntry | null>(
   () => sectionEntries.value.find((e) => e.meta?.section === selectedNode.value) ?? null,
+);
+
+// ── 声明目录节（cr-1757）：config/schema 的组按 section 路由到节 ──
+//    目录派生节 = 声明目录有、无域行认领（domainSection 缺席）→ 整节 = 泛化渲染器；
+//    域行节在场且有路由组 → 域组件在上、泛化渲染器追加其后（如「远程设备」：
+//    设备管理面 + 远程链路组）；通用节 = settings 行的席位条目（自带泛化渲染器）
+//    且无组声明 section 'general'——不会追加 ──
+const catalogSection = computed(
+  () => settings.schemaSections.value.find((s) => s.id === selectedNode.value) ?? null,
+);
+/** 当前节有声明组路由到（域行节追加的判据） */
+const routedToNode = computed(
+  () => settings.schemaGroups.value.some((g) => g.section === selectedNode.value),
+);
+/** 当前节词条（组名与节名同名时行标签不加前缀——rowLabelOf） */
+const currentNodeLabel = computed(
+  () => tree.value.find((n) => n.id === selectedNode.value)?.label ?? '',
 );
 
 // （M28 P2：池更新/默认同步/定向落盘编排随 PoolManager 迁
@@ -251,9 +274,25 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
             <template v-else>
               <!-- 域行大件节（settings:section 选举席——M28 P2：Agent 设置 ←
                    ui-agents、模型管理 ← ui-llm-pool、搜索引擎 ← ui-search-pool、
-                   插件库 ← ui-plugin-registry、全局定时 ← ui-timer；贡献携带
-                   meta.section 与 selectedNode 匹配，无贡献 = 空态） -->
-              <component :is="domainSection?.component" v-if="domainSection" />
+                   插件库 ← ui-plugin-registry；贡献携带 meta.section 与
+                   selectedNode 匹配，无贡献 = 空态）。声明组路由到本节时追加在
+                   域组件之后（cr-1757；sp-append 收紧顶距） -->
+              <template v-if="domainSection">
+                <component :is="domainSection.component" />
+                <DeclaredGroupsAsync
+                  v-if="routedToNode"
+                  class="sp-append"
+                  :section="selectedNode"
+                  :section-label="currentNodeLabel"
+                />
+              </template>
+
+              <!-- 目录派生节（cr-1757）：声明目录有、无域行认领——整节 = 泛化渲染器 -->
+              <DeclaredGroupsAsync
+                v-else-if="catalogSection"
+                :section="catalogSection.id"
+                :section-label="catalogSection.label"
+              />
 
               <!-- 插件全局设置页签（settings-tab:global slot——props 带
                    globalConfig/pools，表单页由壳层保存钮管辖） -->
@@ -404,6 +443,8 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
    （fs-lg / 600）。说明沿用原节内引导句规格（fs-sm / text-3 / 1.6） */
 .sp-main > .sp-head { padding-bottom: 0; }
 .sp-main > .sp-head + * { padding-top: var(--space-4); }
+/* 追加在域组件之后的声明组（cr-1757）：间距由域组件底距承担，不再叠一份顶距 */
+.sp-main > .sp-append { padding-top: 0; }
 .sp-head-title { margin: 0; font-size: var(--fs-xl); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1); }
 .sp-head-desc { margin: var(--space-1) 0 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-3); }
 /* 窄屏收一档（置于基础规则之后——同特异性靠顺序覆盖，cr-37 顺序纪律）；窄屏节名

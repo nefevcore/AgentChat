@@ -24,7 +24,7 @@ import type {
   AssemblyData,
   AssemblyPatch,
 } from './types.ts';
-import type { GlobalConfigEntry } from 'ac-extension-core';
+import type { GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
 import { toastWarn } from '@agentchat/webui-kit';
 import { defaultRpc as wireRpc } from './rpcDefault.ts';
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
@@ -245,11 +245,12 @@ export async function saveAssembly(agentId: string, patch: AssemblyPatch, rpc: R
 // ── ③d 全局默认层（M24 A1：config settings 域单键读写） ──
 // ── 全局配置声明面（cr-1684）──
 /**
- * 声明目录（config/schema = row-catalog 顶层 globalConfig——各 owning 包
- * ac.globalConfig 声明的构建期聚合）。「通用」节据此泛化渲染：面板不持
- * 键清单，新增配置点 = owning 包加一条声明 + 重跑 gen，前端零改动。
+ * 声明目录（config/schema = row-catalog 顶层 globalConfig + globalConfigSections
+ * ——各 owning 包 ac.globalConfig 声明的构建期聚合）。组按 section 路由到设置节
+ *（缺省通用）、节派生左树叶；面板不持键清单，新增配置点 = owning 包加一条声明
+ * + 重跑 gen，前端零改动。
  */
-export function getGlobalConfigSchema(rpc: Rpc = wireRpc): Promise<{ groups: GlobalConfigEntry[] }> {
+export function getGlobalConfigSchema(rpc: Rpc = wireRpc): Promise<{ groups: GlobalConfigEntry[]; sections: GlobalConfigSectionEntry[] }> {
   return rpc.call('config/schema');
 }
 /**

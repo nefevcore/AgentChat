@@ -154,5 +154,10 @@ describe('行标签（rowLabelOf）', () => {
     expect(rowLabelOf(groups[1]!, groups[1]!.fields[0]!)).toBe('权限审批 · 工具需审批时的缺省处置');
     expect(rowLabelOf(groups[2]!, groups[2]!.fields[0]!)).toBe('时区'); // 原组双字段：无前缀
   });
+
+  it('组名与所在节同名（cr-1757）：不加前缀——节头已是该词，行内「权限审批 · …」冗余', () => {
+    expect(rowLabelOf(groups[1]!, groups[1]!.fields[0]!, '权限审批')).toBe('工具需审批时的缺省处置');
+    expect(rowLabelOf(groups[1]!, groups[1]!.fields[0]!, '通用')).toBe('权限审批 · 工具需审批时的缺省处置'); // 节名不同：仍加
+  });
 });
 

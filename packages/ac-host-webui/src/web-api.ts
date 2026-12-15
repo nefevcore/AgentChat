@@ -530,10 +530,14 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         return { config: maskSecrets(all) };
       });
 
-      // 全局配置声明目录（cr-1684）：catalog 顶层 globalConfig 直吐——各包
-      // ac.globalConfig 声明的构建期聚合，设置「通用」节据此泛化渲染（面板
-      // 不写死键清单）。静态投影注册时读一次；旧档缺席 = 空目录（面板空态）。
-      web.registerRpc('config/schema', () => ({ groups: catalog.globalConfig ?? [] }));
+      // 全局配置声明目录（cr-1684 / cr-1757）：catalog 顶层 globalConfig +
+      // globalConfigSections 直吐——各包 ac.globalConfig 声明的构建期聚合（组按
+      // section 路由到域节），设置面板据此派生叶 + 泛化渲染（面板不写死键清单）。
+      // 静态投影注册时读一次；旧档缺席 = 空目录（面板空态）。
+      web.registerRpc('config/schema', () => ({
+        groups: catalog.globalConfig ?? [],
+        sections: catalog.globalConfigSections ?? [],
+      }));
 
       web.registerRpc('config/set', (params) => {
         const p = obj(params);

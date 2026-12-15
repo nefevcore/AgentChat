@@ -686,6 +686,7 @@
         }
       ],
       "description": "会话上下文超过阈值时自动归档为摘要——此处为全体 Agent 的全局打底值（Agent 设置可单独覆盖）。",
+      "section": "archive",
       "owner": "ac-archive-core"
     },
     {
@@ -711,6 +712,7 @@
           "default": 30
         }
       ],
+      "section": "files",
       "owner": "ac-file-snapshots"
     },
     {
@@ -739,6 +741,7 @@
           "default": "strict"
         }
       ],
+      "section": "files",
       "owner": "ac-file-snapshots"
     },
     {
@@ -774,6 +777,7 @@
           "default": []
         }
       ],
+      "section": "inbound",
       "owner": "ac-inbound-row"
     },
     {
@@ -795,6 +799,7 @@
           "default": "mcp.json"
         }
       ],
+      "section": "mcp",
       "owner": "ac-mcp"
     },
     {
@@ -821,6 +826,7 @@
           "default": "ask"
         }
       ],
+      "section": "permission",
       "owner": "ac-permission-gate"
     },
     {
@@ -831,7 +837,7 @@
           "key": "settings.remoteLink.relayUrl",
           "label": "中继服务器地址",
           "type": "string",
-          "description": "手机等远程客户端经中继连接本机（端到端加密）。ws:// 或 wss://；留空 = 清除（不连接）。保存即时生效：换地址会断开现有在线连接，设备无需重新配对。未设置时沿用行配置。当前生效值见「远程设备」节。",
+          "description": "手机等远程客户端经中继连接本机（端到端加密）。ws:// 或 wss://；留空 = 清除（不连接）。保存即时生效：换地址会断开现有在线连接，设备无需重新配对。未设置时沿用行配置。生效值与设备配对见本节上方。",
           "pattern": "^wss?://"
         },
         {
@@ -842,6 +848,7 @@
           "pattern": "^[0-9a-fA-F]{64}$"
         }
       ],
+      "section": "remote",
       "owner": "ac-remote-link"
     },
     {
@@ -864,7 +871,64 @@
         }
       ],
       "description": "按节奏扫描目录、物化快照并发出 source/updated 事件——外部工具写目录即可触发定时任务。",
+      "section": "files",
       "owner": "ac-source-core"
+    }
+  ],
+  "globalConfigSections": [
+    {
+      "id": "permission",
+      "label": "权限审批",
+      "description": "工具需审批时的全局兜底——会话级 approval 与 Agent 级审批设置优先于此；新会话的初始档位另见「默认会话设置」。",
+      "order": 14,
+      "owners": [
+        "ac-permission-gate"
+      ]
+    },
+    {
+      "id": "files",
+      "label": "文件",
+      "description": "写工具的文件存底（快照 / 版本链）与外部目录采集源的实例级配置。",
+      "order": 15,
+      "owners": [
+        "ac-file-snapshots",
+        "ac-source-core"
+      ]
+    },
+    {
+      "id": "archive",
+      "label": "记忆归档",
+      "description": "会话上下文超限时自动归档为摘要的预算——全体 Agent 的全局打底值，Agent 设置可单独覆盖。",
+      "order": 16,
+      "owners": [
+        "ac-archive-core"
+      ]
+    },
+    {
+      "id": "inbound",
+      "label": "入向通道",
+      "description": "外部 IM 通道接入的总开关与通道清单。",
+      "order": 17,
+      "owners": [
+        "ac-inbound-row"
+      ]
+    },
+    {
+      "id": "mcp",
+      "label": "MCP 服务器",
+      "description": "MCP 暴露开关与服务器清单载体。",
+      "order": 18,
+      "owners": [
+        "ac-mcp"
+      ]
+    },
+    {
+      "id": "remote",
+      "label": "远程设备",
+      "order": 95,
+      "owners": [
+        "ac-remote-link"
+      ]
     }
   ]
 }

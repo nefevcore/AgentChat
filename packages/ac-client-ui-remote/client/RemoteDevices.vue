@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue';
 import { defaultRpc as rpc } from 'ac-client-ui-settings/client/api';
-import { Button, Input, StatusDot } from '@agentchat/webui-kit';
+import { Button, StatusDot } from '@agentchat/webui-kit';
 import PairingQr from './PairingQr.vue';
 
 interface DeviceRow {
@@ -144,58 +144,10 @@ function fmtTime(ts?: number): string {
   return new Date(ts).toLocaleString();
 }
 
-// —— relay 地址在线配置（config/set → settings.remoteLink.relayUrl → 热更即时生效）——
-const editingRelay = ref(false);
-const relayDraft = ref('');
-const savingRelay = ref(false);
-// TLS pin（cr-65）：relay 证书 sha256（hex）。配置后随配对二维码下发——手机端
-// 连接校验证书指纹，堵 KCI 下伪 relay 对接；留空 = 不校验（行为同旧）
-const editingPin = ref(false);
-const pinDraft = ref('');
-const savingPin = ref(false);
-
-function startEditRelay() {
-  relayDraft.value = relayUrl.value ?? '';
-  editingRelay.value = true;
-}
-
-async function saveRelay() {
-  const v = relayDraft.value.trim();
-  if (v !== '' && !/^wss?:\/\//.test(v)) {
-    error.value = '地址须以 ws:// 或 wss:// 开头';
-    return;
-  }
-  savingRelay.value = true;
-  error.value = '';
-  try {
-    await rpc.call('config/set', { key: 'settings.remoteLink.relayUrl', value: v });
-    editingRelay.value = false;
-    await refresh();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    savingRelay.value = false;
-  }
-}
-
-async function savePin() {
-  const v = pinDraft.value.trim().toLowerCase();
-  if (v !== '' && !/^[0-9a-f]{64}$/.test(v)) {
-    error.value = 'TLS pin 须为 64 位 hex（证书 sha256）；留空 = 清除';
-    return;
-  }
-  savingPin.value = true;
-  error.value = '';
-  try {
-    await rpc.call('config/set', { key: 'settings.remoteLink.tlsPin', value: v });
-    editingPin.value = false;
-    await refresh();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    savingPin.value = false;
-  }
-}
+// 中继地址 / TLS 指纹的配置面 = 本节下方「远程链路」声明组（ac-remote-link 经
+// ac.globalConfig 声明，面板壳追加渲染，cr-1757）——此处只读生效值（remote/devices
+// 回传）；原内联编辑器（config/set 字面量键 + 自带校验正则）随之退役，消掉声明之外
+// 的第二份键名与 pattern。
 
 onMounted(() => {
   void refresh();
@@ -222,15 +174,7 @@ onUnmounted(() => {
       </div>
       <div class="stat-row">
         <span class="k">中继</span>
-        <template v-if="!editingRelay">
-          <code class="mono-v">{{ relayUrl || '（未配置）' }}</code>
-          <Button variant="ghost" size="sm" @click="startEditRelay">{{ relayUrl ? '修改' : '配置' }}</Button>
-        </template>
-        <template v-else>
-          <Input v-model="relayDraft" class="relay-input" placeholder="wss://your-relay:8443" />
-          <Button variant="primary" size="sm" :disabled="savingRelay" @click="saveRelay">{{ savingRelay ? '保存中…' : '保存' }}</Button>
-          <Button variant="ghost" size="sm" @click="editingRelay = false">取消</Button>
-        </template>
+        <code class="mono-v">{{ relayUrl || '（未配置）' }}</code>
       </div>
       <div class="stat-row">
         <span class="k">本机身份</span>
@@ -238,21 +182,13 @@ onUnmounted(() => {
       </div>
       <div class="stat-row">
         <span class="k">证书校验</span>
-        <template v-if="!editingPin">
-          <span :class="['pin-state', tlsPinConfigured ? 'on' : 'off']">{{ tlsPinConfigured ? '已固定（防伪中继）' : '未固定' }}</span>
-          <Button variant="ghost" size="sm" @click="editingPin = true; pinDraft = ''">{{ tlsPinConfigured ? '修改' : '设置' }}</Button>
-        </template>
-        <template v-else>
-          <Input v-model="pinDraft" class="relay-input pin-input" placeholder="sha256 hex（64 位）" />
-          <Button variant="primary" size="sm" :disabled="savingPin" @click="savePin">{{ savingPin ? '保存中…' : '保存' }}</Button>
-          <Button variant="ghost" size="sm" @click="editingPin = false">取消</Button>
-        </template>
+        <span :class="['pin-state', tlsPinConfigured ? 'on' : 'off']">{{ tlsPinConfigured ? '已固定（防伪中继）' : '未固定' }}</span>
       </div>
     </div>
 
-    <!-- 未配置引导 -->
+    <!-- 未配置引导（编辑面 = 下方「远程链路」声明组，cr-1757） -->
     <div v-if="!relayUrl" class="card guide-card">
-      中继服务器未配置。点击上方「配置」填入 relay 地址（wss://…）即可启用远程接入——即时生效，无需重启。
+      中继服务器未配置。在下方「远程链路」填入中继服务器地址（wss://…）即可启用远程接入——即时生效，无需重启。
     </div>
 
     <!-- 配对区 -->
@@ -347,9 +283,6 @@ onUnmounted(() => {
 .v[data-state="error"] { color: var(--err); }
 .mono-v { font-family: var(--font-mono); font-size: 11.5px; background: var(--bg-inset); padding: 2px 8px; border-radius: var(--r-sm); word-break: break-all; }
 .mono-v.dim { color: var(--text-3); }
-/* relay/pin 输入已归 kit Input（cr-171）；此处只留行内布局 + mono 修饰 */
-.relay-input { flex: 1; min-width: 0; }
-.relay-input:not(.pin-input) { font-family: var(--font-mono); font-size: 12px; }
 
 /* 引导卡：role-info 语义 */
 .guide-card { font-size: 12.5px; color: var(--text-2); border-style: dashed; }
@@ -368,7 +301,6 @@ onUnmounted(() => {
 .pin-state { font-size: 12px; }
 .pin-state.on { color: var(--ok); }
 .pin-state.off { color: var(--text-3); }
-.pin-input { max-width: 220px; }
 .pair-fp { font-size: 12px; color: var(--text-2); margin: var(--space-1) 0; }
 .pair-fp code { font-family: var(--font-mono); font-size: 12px; color: var(--text-1); background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 var(--space-1); }
 /* SAS 输入（R-2 盲确认修复）：等宽数字输入，居中 */

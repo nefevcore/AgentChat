@@ -244,17 +244,28 @@ describe('8.5a 宿主 web 面接线', () => {
     ws.close();
   }, 30_000);
 
-  // 全局配置声明面（cr-1684）：config/schema = row-catalog 顶层 globalConfig 直吐
-  //（各包 ac.globalConfig 声明的构建期聚合）。不变式：目录内每个声明键都落在
-  // 可写域集合——声明了就能写（gen 期聚合闸的运行时镜像，否则面板保存必撞白名单）。
-  it('config/schema：声明目录直吐 + 声明键全部可写（删/写往返零阻力）', async () => {
+  // 全局配置声明面（cr-1684 / cr-1757）：config/schema = row-catalog 顶层
+  // globalConfig + globalConfigSections 直吐（各包 ac.globalConfig 声明的构建期
+  // 聚合）。不变式：目录内每个声明键都落在可写域集合——声明了就能写（gen 期
+  // 聚合闸的运行时镜像，否则面板保存必撞白名单）；每个路由组的落点节在节目录
+  // 内（面板据此派生叶——缺叶 = 该组不可达）。
+  it('config/schema：声明目录直吐（组 + 节）+ 声明键全部可写（删/写往返零阻力）', async () => {
     host = await bootHostWeb({ dataRoot: ROOT });
     const { ws } = await connect(host.port);
-    const { groups } = await rpc<{ groups: Array<{ id: string; owner: string; fields: Array<{ key: string }> }> }>(
-      ws, 'config/schema', {});
+    const { groups, sections } = await rpc<{
+      groups: Array<{ id: string; owner: string; section?: string; fields: Array<{ key: string }> }>;
+      sections: Array<{ id: string; label: string; owners: string[] }>;
+    }>(ws, 'config/schema', {});
     expect(groups.length).toBeGreaterThan(0);
     expect(groups[0].id).toBe('devMode'); // order 10 头位（排序稳定：order → owner → id）
     expect(groups.every((g) => g.owner.startsWith('ac-'))).toBe(true);
+    expect(sections.map((s) => s.id)).toEqual(['permission', 'files', 'archive', 'inbound', 'mcp', 'remote']); // order → id
+    const sectionIds = new Set(sections.map((s) => s.id));
+    for (const g of groups) {
+      if (g.section !== undefined) expect(sectionIds.has(g.section), g.id + ' → ' + g.section).toBe(true);
+    }
+    expect(groups.filter((g) => g.section === 'files').map((g) => g.id)).toEqual(['fileSnapshots', 'fileVersions', 'fsSource']); // 共享节
+    expect(sections.find((s) => s.id === 'files')!.owners).toEqual(['ac-file-snapshots', 'ac-source-core']);
     // 每个声明键过白名单：全新数据根上删键 = 零副作用探针（cr-1168 教训：不构造部分 payload 写）
     for (const g of groups) {
       for (const field of g.fields) {

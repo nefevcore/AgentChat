@@ -3,14 +3,20 @@
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
 // 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
-// 宿主 config/schema RPC → 设置面板「通用」节泛化渲染（面板不写死键清单。
-// cr-1690 曾把本组字段路由到「默认会话设置」节，cr-1694 迁回通用节——该节另有
-// 新会话初值「工具审批」行，两个审批项并列易混）。
+// 宿主 config/schema RPC → 设置面板泛化渲染（面板不写死键清单）。本组落「权限
+// 审批」节（组级 section 路由 + 节声明，cr-1757——自「通用」节拆出；cr-1690 曾按
+// 字段路由到「默认会话设置」节、cr-1694 迁回、cr-1698 退役字段级路由——该节只有
+// 新会话初值「工具审批」行，实例级项不与之并列）。
 
 // 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
 // ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
 // ============================================================
-import type { GlobalConfigGroup } from 'ac-extension-core';
+import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
+
+/** 面板落点节（cr-1757）：权限审批——工具审批全局兜底的域节 */
+export const globalConfigSections: GlobalConfigSection[] = [
+  { id: 'permission', label: '权限审批', order: 14, description: '工具需审批时的全局兜底——会话级 approval 与 Agent 级审批设置优先于此；新会话的初始档位另见「默认会话设置」。' },
+];
 
 /** 全局层设置单元名（settings 域键——历史键不带 ac- 前缀；veto 归因文案同词） */
 export const PERMISSION_GATE_UNIT = 'permission-gate';
@@ -33,6 +39,7 @@ export const globalConfig: GlobalConfigGroup[] = [
   {
     id: 'permissionGate',
     label: '权限审批',
+    section: 'permission',
     fields: [
       {
         key: 'settings.' + PERMISSION_GATE_UNIT + '.onAsk',

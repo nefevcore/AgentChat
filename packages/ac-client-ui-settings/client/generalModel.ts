@@ -156,10 +156,13 @@ export function parseCommit(field: GlobalConfigField, text: string): CommitParse
   }
 }
 
-/** 行标签：字段名；单字段组且组名不同 → 组名作前缀（「定时任务 · 时区」） */
+/** 行标签：字段名；单字段组且组名不同 → 组名作前缀（「定时任务 · 时区」）。组名与
+ *  所在节同名时不加（节内「权限审批 · …」冗余——节头已是该词，cr-1757） */
 export function rowLabelOf(
   group: Pick<GlobalConfigEntry, 'label'> & { fields: readonly unknown[] },
   field: Pick<GlobalConfigField, 'label'>,
+  sectionLabel?: string,
 ): string {
-  return group.fields.length === 1 && group.label !== field.label ? group.label + ' · ' + field.label : field.label;
+  const prefixed = group.fields.length === 1 && group.label !== field.label && group.label !== sectionLabel;
+  return prefixed ? group.label + ' · ' + field.label : field.label;
 }

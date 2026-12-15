@@ -3,16 +3,24 @@
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
 // 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
-// 宿主 config/schema RPC → 设置「通用」节泛化渲染（面板不写死键清单）。
+// 宿主 config/schema RPC → 设置面板泛化渲染（组 section 路由到域节 / 缺省通用；
+// 面板不写死键清单）。本模块的组落「入向通道」节——节声明 globalConfigSections
+// 随组同居（cr-1757）。
 // 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
 // ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
 // ============================================================
-import type { GlobalConfigGroup } from 'ac-extension-core';
+import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
+
+/** 面板落点节（cr-1757）：入向通道——外部 IM 接入的域节 */
+export const globalConfigSections: GlobalConfigSection[] = [
+  { id: 'inbound', label: '入向通道', order: 17, description: '外部 IM 通道接入的总开关与通道清单。' },
+];
 
 export const globalConfig: GlobalConfigGroup[] = [
   {
     id: 'inbound',
     label: '入向通道',
+    section: 'inbound',
     fields: [
       {
         key: 'settings.inbound.enabled',

@@ -8,7 +8,7 @@
 // ============================================================
 
 import type { AssemblyEntry } from './custom-layer.ts';
-import type { GlobalConfigEntry } from 'ac-extension-core';
+import type { GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
 
 /** 目录内一行（静态描述——装载 = 授权动作，运行态不进目录） */
 export interface RowDescriptor {
@@ -39,6 +39,9 @@ export interface RowsetCatalog {
    *  聚合投影——宿主 config/schema 直吐、设置「通用」节泛化渲染的数据源；
    *  旧档缺席 = 未声明） */
   globalConfig?: GlobalConfigEntry[];
+  /** 全局配置节声明目录（cr-1757：组级 section 路由的目标节——设置左树叶
+   *  词条 / 节头说明 / 叶序；与 globalConfig 同一聚合产物；旧档缺席 = 未声明） */
+  globalConfigSections?: GlobalConfigSectionEntry[];
 }
 
 // —— 宿主行集派生（偏好文件——宿主单例无实例差量层） ——

@@ -3,12 +3,19 @@
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
 // 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
-// 宿主 config/schema RPC → 设置「通用」节泛化渲染（面板不写死键清单）。
+// 宿主 config/schema RPC → 设置面板泛化渲染（组 section 路由到域节 / 缺省通用；
+// 面板不写死键清单）。本模块的组落「记忆归档」节——节声明 globalConfigSections
+// 随组同居（cr-1757）。
 // 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
 // ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
 // ============================================================
-import type { GlobalConfigGroup } from 'ac-extension-core';
+import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
+
+/** 面板落点节（cr-1757）：记忆归档——实例级预算归域节，通用只留跨域项 */
+export const globalConfigSections: GlobalConfigSection[] = [
+  { id: 'archive', label: '记忆归档', order: 16, description: '会话上下文超限时自动归档为摘要的预算——全体 Agent 的全局打底值，Agent 设置可单独覆盖。' },
+];
 
 /** 归档预算数值字段公共面（上限 = token 数 / 比例 = 0~1；说明逐字段给） */
 const budget = (key: string, label: string, value: number, ratio: boolean, step?: number) => ({
@@ -24,6 +31,7 @@ export const globalConfig: GlobalConfigGroup[] = [
   {
     id: 'archive',
     label: '记忆归档预算',
+    section: 'archive',
     description: '会话上下文超过阈值时自动归档为摘要——此处为全体 Agent 的全局打底值（Agent 设置可单独覆盖）。',
     fields: [
       {

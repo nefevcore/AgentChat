@@ -17,7 +17,7 @@ import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
 import SettingsOverlayHost from './SettingsOverlayHost.vue';
 
-const GeneralSectionAsync = defineAsyncComponent(() => import('./components/GeneralSection.vue'));
+const DeclaredGroupsSectionAsync = defineAsyncComponent(() => import('./components/DeclaredGroupsSection.vue'));
 
 // SlotMap 类型化声明：settings 基础件拥有的席位词表（自 hostLedger 转正）
 declare module 'ac-client-slots' {
@@ -82,18 +82,19 @@ export const settingsClientPlugin = clientPlugin({
       ownerProps: { noExtraTogglePath: true },
     });
     // 「通用」节（order 10 头位，域行大件节〔agents 20 / llmPools 20 / …〕
-    // 之前）：实例级全局配置的声明驱动聚合面（cr-1684）——数据源 =
-    // config/schema（各 owning 包 ac.globalConfig 声明的构建期聚合），
-    // 本席零键清单；cr-1097 的 devMode 硬编码已随声明面退役
+    // 之前）：跨域的实例级全局配置——声明目录里无 section 的组（cr-1684 声明
+    // 驱动；cr-1757 起域专属组按 section 路由到各域节，由面板壳以同一泛化渲染器
+    // 画——目录派生叶 / 域行节追加）。本席零键清单；cr-1097 的 devMode 硬编码
+    // 已随声明面退役
     ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-base-settings.general',
-        component: GeneralSectionAsync,
+        component: DeclaredGroupsSectionAsync,
         order: 10,
         meta: {
           section: 'general',
           label: '通用',
-          description: '实例级全局配置——每一项由其所属插件包声明；保存即落盘，生效时机见各项说明。',
+          description: '跨域的实例级全局配置——每一项由其所属插件包声明；保存即落盘，生效时机见各项说明。域专属配置见各自设置节（文件 / 记忆归档 / 权限审批 / 入向通道 / MCP 服务器 / 远程设备）。',
         },
       }),
     );

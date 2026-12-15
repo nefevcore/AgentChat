@@ -90,4 +90,30 @@ describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', (
       { id: 'x', label: 'X' },
     ]);
   });
+
+  it('mergeSectionLeaves（cr-1757）：域行叶 ∪ 声明目录节叶——同 id 域行优先、order 同轴稳定合并、空说明不带键', async () => {
+    const { mergeSectionLeaves } = await import('../client/sectionTree.ts');
+    const c = { render: () => null };
+    const leaves = mergeSectionLeaves(
+      [
+        { id: 'general', component: c, order: 10, meta: { section: 'general', label: '通用', description: '跨域项' } },
+        { id: 'remote', component: c, order: 95, meta: { section: 'remote', label: '远程设备', description: '设备管理' } },
+        { id: 'nokey', component: c, meta: { label: '无选举键' } },
+      ],
+      [
+        { id: 'files', label: '文件', order: 21, description: '快照 / 版本链 / 采集源' },
+        { id: 'remote', label: '远程设备（目录）', order: 95 }, // 与域行同 id：去重、域行词条与说明胜出
+        { id: 'general', label: '通用（目录）' }, // 域行在场：不重复画叶
+        { id: 'mcp', label: 'MCP 服务器', order: 24 },
+        { id: 'agents', label: 'Agent（目录）', order: 10 }, // 域行无此 id（上面 'nokey' 缺 section）：目录叶进树
+      ],
+    );
+    expect(leaves).toEqual([
+      { id: 'general', label: '通用', description: '跨域项' },
+      { id: 'agents', label: 'Agent（目录）' }, // order 10 与 general 同轴：域行先于目录（稳定）
+      { id: 'files', label: '文件', description: '快照 / 版本链 / 采集源' },
+      { id: 'mcp', label: 'MCP 服务器' }, // 无说明 = 不带键
+      { id: 'remote', label: '远程设备', description: '设备管理' },
+    ]);
+  });
 });

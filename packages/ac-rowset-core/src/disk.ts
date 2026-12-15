@@ -31,6 +31,7 @@ export function readCatalog(catalogFile: string): RowsetCatalog {
       // 分支同样透传
       ...(json.configDomains !== undefined ? { configDomains: json.configDomains } : {}),
       ...(json.globalConfig !== undefined ? { globalConfig: json.globalConfig } : {}),
+      ...(json.globalConfigSections !== undefined ? { globalConfigSections: json.globalConfigSections } : {}),
     };
   }
   return json;
@@ -45,6 +46,7 @@ function readJsonCatalog(catalogFile: string): RowsetCatalog {
         rows: parsed.rows as RowsetCatalog['rows'],
         ...(parsed.configDomains !== undefined ? { configDomains: parsed.configDomains } : {}),
         ...(parsed.globalConfig !== undefined ? { globalConfig: parsed.globalConfig } : {}),
+        ...(parsed.globalConfigSections !== undefined ? { globalConfigSections: parsed.globalConfigSections } : {}),
       };
     }
   } catch {
