@@ -39,8 +39,9 @@ export const DEFAULT_LAYER = '缺省';
  * 首见合法值：按特异性自外向内遍历候选，accept 返回非 undefined 即采用；
  * 全不命中回落 fallback（layer = defaultLayer，缺省 DEFAULT_LAYER——消费方
  * 需描述自己的缺省来源时传入）。accept 缺省 = 非 undefined 即合法（候选值已由
- * 消费方归一为类型化值或 undefined 的形态——各层值域不同时用这个口，
- * 归一放候选构造处，不放 accept）。0 / false / '' 是合法值，不按 falsy 判。
+ * 消费方归一为类型化值或 undefined 的形态——各层值域不同时归一在候选构造处
+ *〔经 chain 的 normalize〕，accept 只做类型化判定）。0 / false / '' 是合法值，
+ * 不按 falsy 判。
  */
 export function pickLayered<T>(
   candidates: readonly SettingCandidate[],
@@ -71,15 +72,11 @@ export interface ChainOptions {
   /** 会话层键名（conv-settings 键空间扁平，与单元键不同名——approval ↔ permission-gate.onAsk）；不传 = 无会话层 */
   sessionKey?: string;
   /**
-   * 逐层归一（cr-1688）：各层值域不同时在候选构造处归一——入参 = 该层
-   * 原值，返回 undefined = 本层不认该值（跳层继续向下）。按层分给，归一
-   * 函数无须知道自己在哪一层；未给的层原值透传。
+   * 候选归一（cr-1688；cr-1759 收成单函数——各层值域分叉已消解，唯一消费方
+   * 两层同一函数）：入参 = 该层原值，返回 undefined = 本层不认该值（跳层
+   * 继续向下）。对链上每个候选同款应用；归一函数无层知识，层名仍由本读取器产出。
    */
-  normalize?: {
-    session?: (value: unknown) => unknown;
-    agent?: (value: unknown) => unknown;
-    global?: (value: unknown) => unknown;
-  };
+  normalize?: (value: unknown) => unknown;
 }
 
 /** 四层原值读取器（settingLayers 返回面） */
@@ -161,14 +158,13 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
   /** 标准候选链（层名全仓同形——veto 归因文案单源） */
   const chain = (unitName: string, key: string, opts: ChainOptions = {}): SettingCandidate[] => {
     const norm = opts.normalize;
-    /** 逐层归一应用（未给该层归一 = 原值透传） */
-    const via = (f: ((v: unknown) => unknown) | undefined, v: unknown): unknown => (f !== undefined ? f(v) : v);
+    const via = (v: unknown): unknown => (norm !== undefined ? norm(v) : v);
     const out: SettingCandidate[] = [];
     if (opts.sessionKey !== undefined && scope.conversationId !== undefined) {
-      out.push({ layer: `会话键 ${opts.sessionKey}（${scope.conversationId}）`, value: via(norm?.session, session()[opts.sessionKey]) });
+      out.push({ layer: `会话键 ${opts.sessionKey}（${scope.conversationId}）`, value: via(session()[opts.sessionKey]) });
     }
-    out.push({ layer: `Agent 设置（agents/${scope.agentId ?? '?'}/${unitName}.json）`, value: via(norm?.agent, keyOf(agentUnit(unitName), key)) });
-    out.push({ layer: `全局 config（config.json settings.${unitName}.${key}）`, value: via(norm?.global, keyOf(globalUnit(unitName), key)) });
+    out.push({ layer: `Agent 设置（agents/${scope.agentId ?? '?'}/${unitName}.json）`, value: via(keyOf(agentUnit(unitName), key)) });
+    out.push({ layer: `全局 config（config.json settings.${unitName}.${key}）`, value: via(keyOf(globalUnit(unitName), key)) });
     return out;
   };
   return { session, agentUnit, globalUnit, globalPath, unit, chain };

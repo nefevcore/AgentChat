@@ -426,7 +426,7 @@ describe('守护（cr-1070 锚定 → cr-1082 改锚）：full 只来自门—�
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1); // 弹卡了
   });
 
-  it('full 注入只来自门路径：弹卡批准（cr-1071 唯一 full 注入点；设置链 allow 注 sandbox——cr-1248 分级）', async () => {
+  it('full 注入来自门路径：弹卡批准注 full（设置链 allow 注 sandbox——cr-1248 分级；allow-full 注 full——cr-1261 / cr-1688 / cr-1759）', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'full-tool', needPermission: true });
     const r = await runWithReply(ctx, { name: 'full-tool', args: {}, conversationId: 'user~a', agentId: 'alice' });
@@ -699,8 +699,9 @@ describe('per-step 生效（cr-1259）：会话键 approval 选择即写 → 门
 
 // cr-1688：全局层第四档 allow-full（用户裁决推翻 cr-1261「持久层无 full 档」的
 // 全局层部分）——运营者在通用设置显式选的全权预授权：免卡注 full-access。
-// Agent 层维持三值；委派子任务臂（cr-1393 / cr-1394）不继承 Agent / 全局层。
-describe('cr-1688 全局层 allow-full：免卡注 full-access', () => {
+// cr-1759：Agent 层并入同值域（分叉消解，门侧归一函数并源 unitOnAsk）；委派
+// 子任务臂（cr-1393 / cr-1394）不继承 Agent / 全局层——收紧不变。
+describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () => {
   const fullGlobal = { settings: { 'permission-gate': { onAsk: 'allow-full' } } };
 
   /** 注册 ask 级探针——工体内记录 call.access（门注入的档位对工具体可见） */
@@ -741,12 +742,57 @@ describe('cr-1688 全局层 allow-full：免卡注 full-access', () => {
     }
   });
 
-  it('Agent 层不认 allow-full（第二层维持三值）：跳层回落——全局空 → 缺省 ask → 无人桶拒', async () => {
-    const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow-full' } }, globalConfig: {} });
-    await reg(ctx, { name: 'gfull-nope', risk: () => 'ask' });
-    const r = await ctx.tools.execute({ name: 'gfull-nope', args: {}, conversationId: 'alice~alice', agentId: 'alice' });
+  it('Agent 层认 allow-full（cr-1759 持久两层同值域）：免卡注 full-access——有人会话与自会话同款；全局层被更特异的 Agent 层压过', async () => {
+    const { ctx } = await boot({
+      agentSettings: { 'permission-gate': { onAsk: 'allow-full' } },
+      globalConfig: { settings: { 'permission-gate': { onAsk: 'ask' } } },
+    });
+    const { accesses } = await accessProbe(ctx, 'gfull-agent');
+    const human = await ctx.tools.execute({ name: 'gfull-agent', args: {}, conversationId: 'user~a', agentId: 'alice' });
+    expect(human.ok).toBe(true);
+    const self = await ctx.tools.execute({ name: 'gfull-agent', args: {}, conversationId: 'alice~alice', agentId: 'alice' });
+    expect(self.ok).toBe(true);
+    expect(accesses).toEqual(['full-access', 'full-access']);
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('Agent 层不认的词仍跳层（cr-1759 只并值域不改跳层语义）：bogus → 全局 ask → 弹卡；归因全局层（全局 deny 的 veto 文案带层名）', async () => {
+    {
+      const { ctx } = await boot({
+        agentSettings: { 'permission-gate': { onAsk: 'bogus' } },
+        globalConfig: { settings: { 'permission-gate': { onAsk: 'ask' } } },
+      });
+      await reg(ctx, { name: 'gfull-skip', risk: () => 'ask' });
+      const r = await runWithReply(ctx, { name: 'gfull-skip', args: {}, conversationId: 'user~a', agentId: 'alice' });
+      expect(r.ok).toBe(true);
+      expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1);
+    }
+    {
+      const { ctx } = await boot({
+        agentSettings: { 'permission-gate': { onAsk: 'bogus' } },
+        globalConfig: { settings: { 'permission-gate': { onAsk: 'deny' } } },
+      });
+      await reg(ctx, { name: 'gfull-skip-deny', risk: () => 'ask' });
+      const r = await ctx.tools.execute({ name: 'gfull-skip-deny', args: {}, conversationId: 'user~a', agentId: 'alice' });
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain('裁决层：全局 config（config.json settings.permission-gate.onAsk）'); // 跳层后命中全局层——归因不是缺省层
+    }
+  });
+
+  it('Agent 层 allow-full 不被委派子任务继承（cr-1394 收紧不变）：快照未设 → ask → 无人桶 fail-closed', async () => {
+    const { ctx } = await boot({
+      agentSettings: { 'permission-gate': { onAsk: 'allow-full' } },
+      globalConfig: {},
+      conversationSnapshots: { '01a23188-0000-4000-8000-000000000000': {} },
+    });
+    await reg(ctx, { name: 'gfull-agent-sub', risk: () => 'ask' });
+    const r = await ctx.tools.execute({
+      name: 'gfull-agent-sub', args: {}, conversationId: '01a23188-0000-4000-8000-000000000000', agentId: 'alice', origin: 'subagent',
+    });
     expect(r.ok).toBe(false);
-    expect(r.error).toContain('缺省（四层均未配置）'); // 归因缺省层 = Agent 层的 full 词未被采信
+    expect(r.error).toContain('未设——');
+    expect(r.error).toContain('无人类参与');
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
 
   it('委派子任务不继承（cr-1394 收紧不变）：快照未设 → ask → 无人桶 fail-closed', async () => {

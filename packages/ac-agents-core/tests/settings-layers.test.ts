@@ -25,21 +25,20 @@ describe('pickLayered', () => {
     expect(pickLayered([{ layer: 'A', value: false }], undefined, true)).toEqual({ value: false, layer: 'A' });
   });
 
-  it('各层值域不同：归一放候选构造处（accept 恒等）', () => {
+  it('各层值域不同：归一放候选构造处（accept 恒等）——以审批键为例：会话层多认存量 allow-sandbox，持久两层同值域（cr-1759）', () => {
     type OnAsk = { onAsk: 'allow' | 'ask' | 'deny'; strength?: 'full' };
-    const fromSession = (v: string | undefined): OnAsk | undefined =>
-      v === 'allow-full' ? { onAsk: 'allow', strength: 'full' }
-        : v === 'allow' || v === 'allow-sandbox' ? { onAsk: 'allow' }
-          : v === 'ask' || v === 'deny' ? { onAsk: v } : undefined;
     const fromPersistent = (v: unknown): OnAsk | undefined =>
-      v === 'allow' || v === 'ask' || v === 'deny' ? { onAsk: v } : undefined; // Agent 层无 full 档（全局层自 cr-1688 认——见 settingLayers 的 chain normalize 用例）
+      v === 'allow-full' ? { onAsk: 'allow', strength: 'full' }
+        : v === 'allow' || v === 'ask' || v === 'deny' ? { onAsk: v } : undefined;
+    const fromSession = (v: string | undefined): OnAsk | undefined =>
+      v === 'allow-sandbox' ? { onAsk: 'allow' } : fromPersistent(v);
     const hit = pickLayered<OnAsk>([
-      { layer: '会话', value: fromSession('allow-full') },
+      { layer: '会话', value: fromSession('allow-sandbox') },
       { layer: 'Agent', value: fromPersistent('deny') },
     ], undefined, { onAsk: 'ask' });
-    expect(hit).toEqual({ value: { onAsk: 'allow', strength: 'full' }, layer: '会话' });
-    expect(pickLayered<OnAsk>([{ layer: 'Agent', value: fromPersistent('allow-full') }], undefined, { onAsk: 'ask' }).layer)
-      .toBe(DEFAULT_LAYER); // Agent 层出现 full 词 = 不认，回落缺省
+    expect(hit).toEqual({ value: { onAsk: 'allow' }, layer: '会话' });
+    expect(pickLayered<OnAsk>([{ layer: 'Agent', value: fromPersistent('bogus') }], undefined, { onAsk: 'ask' }).layer)
+      .toBe(DEFAULT_LAYER); // 不认的词 = 跳层，回落缺省
   });
 });
 
@@ -115,18 +114,16 @@ describe('settingLayers', () => {
     ]);
   });
 
-  it('chain normalize（cr-1688）：逐层归一——不认的值 → undefined（跳层）；未给的层原值透传', () => {
-    const unit = { 'permission-gate': { onAsk: 'allow-full' } };
-    const config = { get: (key: string) => (key === 'settings' ? unit : undefined) };
+  it('chain normalize（cr-1688；cr-1759 收成单函数）：同一归一对链上每个候选同款应用——不认的值 → undefined（跳层）', () => {
+    const config = { get: (key: string) => (key === 'settings' ? { 'permission-gate': { onAsk: 'allow-full' } } : undefined) };
     const r = settingLayers(envOf({
-      agents: { get: () => ({ id: 'a', settings: { 'permission-gate': { onAsk: 'allow-full' } } }) }, config, convSettings: conv,
+      agents: { get: () => ({ id: 'a', settings: { 'permission-gate': { onAsk: 'bogus' } } }) }, config, convSettings: conv,
     }), { agentId: 'a', conversationId: 'u~a' });
-    const three = (v: unknown) => (v === 'allow' || v === 'ask' || v === 'deny' ? v : undefined); // Agent 层：三值
-    const four = (v: unknown) => (v === 'allow-full' ? 'full' : three(v)); // 全局层：四档
-    expect(r.chain('permission-gate', 'onAsk', { sessionKey: 'approval', normalize: { agent: three, global: four } }).map((c) => [c.layer, c.value])).toEqual([
-      ['会话键 approval（u~a）', 'deny'], // 未给 session 归一 → 原值透传
-      ['Agent 设置（agents/a/permission-gate.json）', undefined], // Agent 层不认 full 词
-      ['全局 config（config.json settings.permission-gate.onAsk）', 'full'],
+    const words = (v: unknown) => (v === 'allow' || v === 'allow-full' || v === 'ask' || v === 'deny' ? v : undefined);
+    expect(r.chain('permission-gate', 'onAsk', { sessionKey: 'approval', normalize: words }).map((c) => [c.layer, c.value])).toEqual([
+      ['会话键 approval（u~a）', 'deny'],
+      ['Agent 设置（agents/a/permission-gate.json）', undefined], // 不认的词 → 跳层
+      ['全局 config（config.json settings.permission-gate.onAsk）', 'allow-full'],
     ]);
   });
 

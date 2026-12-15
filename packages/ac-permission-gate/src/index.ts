@@ -14,11 +14,12 @@
 //   4 建议 allow → 直通（可信工具已自审——信任的收益）
 //   5 建议 ask：s := 设置链（会话键 approval〔仅有人会话，cr-1261 四档：
 //     allow-sandbox / allow-full〕> Agent settings ['permission-gate'].onAsk
-//     > 全局 config settings['permission-gate'].onAsk〔四档：allow / allow-full
-//     / ask / deny——cr-1688〕> 缺省 'ask'〔cr-1256
-//     翻转 cr-1218——有人会话四层全空也弹卡问人；fail-closed 语义由无人桶
-//     D7 格承担〕）；s=allow 放行：allow-full 档（会话键 cr-1261 / 全局
-//     config cr-1688——用户显式选的全权，越沙箱生效）注 full-access，其余
+//     > 全局 config settings['permission-gate'].onAsk〔持久两层同值域四档：
+//     allow / allow-full / ask / deny——全局 cr-1688、Agent 层 cr-1759 并入〕
+//     > 缺省 'ask'〔cr-1256 翻转 cr-1218——有人会话四层全空也弹卡问人；
+//     fail-closed 语义由无人桶 D7 格承担〕）；s=allow 放行：allow-full 档
+//     （会话键 cr-1261 / 持久两层 cr-1688 · cr-1759——用户显式选的全权，
+//     越沙箱生效）注 full-access，其余
 //     allow 注 sandbox-access（cr-1248
 //     「知情通过即 full」——持久预授权免弹卡但保留沙箱检查；含无人桶：运营者
 //     预授权，问不出的问题不问）/ s=deny 拒绝 /
@@ -55,33 +56,32 @@ export interface PermissionGateRowOptions {
 
 export const inject = ['tools', 'durableInteraction'];
 
-/** 设置链合成值（cr-1261：会话层四档——allow 拆 allow-sandbox/allow-full；
- *  Agent 层三值，allow = sandbox 档强度——cr-1248 持久预授权语义不变；全局
- *  层四档——cr-1688） */
+/** 门的三值裁决（allow 的强度档另计——AllowStrength） */
 type OnAsk = 'allow' | 'ask' | 'deny';
 
 /** allow 的强度档（cr-1261）：sandbox = 免卡注 sandbox-access（cr-1248）；
- *  full = 免卡注 full-access——会话键与全局 config 的 allow-full 合法（用户
- *  显式选择的全权：会话键是此刻的知情面，全局 config 是运营者的实例级裁决
- *  ——cr-1688 推翻 cr-1261「全局层无此档」）；Agent 层 onAsk 无此档。 */
+ *  full = 免卡注 full-access——三层的 allow-full 合法（用户显式选择的全权：
+ *  会话键是此刻的知情面，Agent / 全局层是运营者的持久裁决）。 */
 type AllowStrength = 'sandbox' | 'full';
 
 /** 设置链合成值（cr-1561：三值 + 可选强度档——候选归一与 pickLayered 的交换形状） */
 type ResolvedOnAsk = { value: OnAsk; strength?: AllowStrength };
 
-/** Agent 层词：三值——无 full 档（cr-1261 裁决留痕；手写 allow-full = 不认 → 跳层） */
-const agentOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
-  v === 'allow' || v === 'ask' || v === 'deny' ? { value: v } : undefined;
-
-/** 全局层词（cr-1688）：三值 + allow-full（运营者在通用设置显式选的全权预授权） */
-const globalOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
-  v === ON_ASK_FULL_VALUE ? { value: 'allow', strength: 'full' } : agentOnAsk(v);
-
-/** 会话层四档 → 三值 + 强度（存量 'allow' 读侧映射 allow-sandbox，cr-1261） */
-const sessionOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
+/**
+ * 值域史（cr-1261 会话层四档——allow 拆 allow-sandbox/allow-full；持久两层〔Agent /
+ * 全局〕四档同值域——全局 cr-1688、Agent 层 cr-1759 并入，推翻 cr-1261「持久层
+ * 无 full 档」；allow = sandbox 档强度——cr-1248 持久预授权语义不变）。
+ * 持久层词（cr-1759 并源，此前 Agent / 全局各一份归一函数）：三值 + allow-full
+ *（显式选的全权预授权）；不认的词 = undefined（跳层继续向下）。
+ */
+const unitOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
   v === ON_ASK_FULL_VALUE ? { value: 'allow', strength: 'full' }
-    : v === 'allow' || v === 'allow-sandbox' ? { value: 'allow' }
-      : v === 'ask' || v === 'deny' ? { value: v } : undefined;
+    : v === 'allow' || v === 'ask' || v === 'deny' ? { value: v } : undefined;
+
+/** 会话层词：持久域 + 存量 allow-sandbox 别名（读侧映射 allow-sandbox → 沙箱档，cr-1261）——
+ *  会话值域 ⊇ 持久值域由复用保证，不靠人肉同步 */
+const sessionOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
+  v === 'allow-sandbox' ? { value: 'allow' } : unitOnAsk(v);
 
 /** approval answer 形状（前端 ApprovalBar respondApproval 同源：approved=true 携 scope） */
 interface ApprovalAnswer { approved?: boolean; scope?: unknown }
@@ -108,8 +108,8 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    *（settingsOf——第二层）> 全局 config settings['permission-gate'].onAsk
    *（第三层）> 缺省 'ask'（第四层，cr-1256——有人会话四层全空弹卡问人；
    * fail-closed 由无人桶 D7 格承担）。非法值回落下一层（回落方向——非
-   * 'allow'）。各层值域不同（会话四档 / Agent 三值 / 全局四档）——归一放
-   * 候选构造处。
+   * 'allow'）。会话层多一个存量 allow-sandbox 读侧映射、持久两层同值域
+   * （cr-1759）——归一放候选构造处。
    * cr-1217 面3：返回裁决层标签——veto 文案归因（Agent 被 deny 时知道
    * 是谁拒的、去哪解锁，不再盲试——ISSUE-20 实证 20+ 次盲试的根因）。
    */
@@ -147,18 +147,18 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
         return { ...r, layer: '任务会话 approval（快照·模板物化）' + (v === 'allow-full' || v === 'ask' ? ' = ' + v : '') };
       }
     }
-    // 第一~四层：标准链。各层值域不同——逐层归一在候选构造处（cr-1561）：
-    // 会话键四档（allow-full → full 强度；存量 / 旧前端 'allow' 读侧映射
-    // allow-sandbox——保守，已有会话行为不变，写恒新词，零迁移同 cr-947
-    // 先例；读面 effective——cr-1083 无人桶恒 {}）> Agent 层三值 > 全局层
-    // 四档（allow-full = 运营者实例级全权预授权，cr-1688）。会话键候选自构
-    //（层名附 full 档标注）；分 Agent / 全局两候选——归因到具体层是
-    // cr-1217 面3 的解锁指引依据。
+    // 第一~四层：标准链。归一在候选构造处（cr-1561）：会话键四档（allow-full
+    // → full 强度；存量 / 旧前端 'allow' 读侧映射 allow-sandbox——保守，已有
+    // 会话行为不变，写恒新词，零迁移同 cr-947 先例；读面 effective——cr-1083
+    // 无人桶恒 {}）> Agent 层 > 全局层（持久两层同值域四档，allow-full =
+    // 全权预授权——全局 cr-1688 / Agent 层 cr-1759，同一归一函数）。会话键
+    // 候选自构（层名附 full 档标注）；分 Agent / 全局两候选——归因到具体层
+    // 是 cr-1217 面3 的解锁指引依据。
     const layers = settingLayers(ctx, { agentId: call.agentId, conversationId: cid });
     const sess = cid !== undefined ? layers.session().approval : undefined;
     const hit: SettingHit<ResolvedOnAsk> = pickLayered<ResolvedOnAsk>([
       { layer: '会话键 approval（' + cid + '）' + (sess === ON_ASK_FULL_VALUE ? ' = allow-full' : ''), value: sessionOnAsk(sess) },
-      ...layers.chain(PERMISSION_GATE_UNIT, 'onAsk', { normalize: { agent: agentOnAsk, global: globalOnAsk } }),
+      ...layers.chain(PERMISSION_GATE_UNIT, 'onAsk', { normalize: unitOnAsk }),
     ], undefined, { value: DEFAULT_ON_ASK }, '缺省（四层均未配置）'); // 第四层：缺省问人（cr-1256）
     return { ...hit.value, layer: hit.layer };
   }
@@ -447,11 +447,11 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // 白名单/readDeny 照拦。倒挂现场：含 $ 变量拼接的命令（risk 恒 ask）
     // 在 approval=allow 会话反而拿 full 免检，坦白的字面量命令却撞扫描）。
     if (s.value === 'allow') {
-      // 强度分流：allow-full 档（会话键 cr-1261 / 全局 config cr-1688）→
-      // full-access（越沙箱自动生效——含 write 白名单/命令级扫描/readDeny
-      // 默认表；恒拦闸〔防自杀/授权工件写/accessDeny 控制面与凭据库〕不随
-      // full 跳过）；其余 allow（会话 allow-sandbox / Agent settings / 全局
-      // config 的 allow）维持 cr-1248 sandbox-access——沙箱档预授权未看过
+      // 强度分流：allow-full 档（会话键 cr-1261 / Agent 层与全局 config
+      // cr-1688 · cr-1759）→ full-access（越沙箱自动生效——含 write 白名单/
+      // 命令级扫描/readDeny 默认表；恒拦闸〔防自杀/授权工件写/accessDeny
+      // 控制面与凭据库〕不随 full 跳过）；其余 allow（会话 allow-sandbox /
+      // 持久两层的 allow）维持 cr-1248 sandbox-access——沙箱档预授权未看过
       // 具体命令，知情面不足 full。
       execution.call = { ...call, access: s.strength === 'full' ? 'full-access' : 'sandbox-access' };
       return next();
