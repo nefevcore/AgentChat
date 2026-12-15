@@ -16,4 +16,4 @@ export * from './configWriter.ts';
 export * from './generalModel.ts';
 // 声明契约类型经本包公开面转出（消费方不直连 ac-extension-core——通道包 client
 // 面跨包只许 <pkg>/client/api，webui-channel-split §3）
-export type { GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup } from 'ac-extension-core';
+export type { AgentConfigEntry, AgentConfigField, GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup } from 'ac-extension-core';

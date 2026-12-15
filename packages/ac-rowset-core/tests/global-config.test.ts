@@ -218,7 +218,7 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
 
   it('无包声明 = 合法零态（空 packages 目录——目录缺席与 configDomains 聚合同款 fail-loud）', async () => {
     fs.mkdirSync(path.join(ROOT, 'packages'), { recursive: true });
-    expect(await aggregateGlobalConfig(ROOT)).toEqual({ groups: [], sections: [] });
+    expect(await aggregateGlobalConfig(ROOT)).toEqual({ groups: [], sections: [], units: [] });
   });
 
   it('节聚合（cr-1757）：共享节 owners 并集 + 引用组保留 section；节按 order → id 排序；声明包序在引用包之后亦通过（两遍）', async () => {
@@ -246,5 +246,86 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
   it('组指向未声明节 → fail-loud（拼错 / 漏导出——否则该组在面板上不可达）', async () => {
     writePkg('pkg-orphan', "export const globalConfigSections = [{ id: 'file', label: '文件' }];\nexport const globalConfig = [{ id: 'o', label: 'O', section: 'files', fields: [{ key: 'settings.o.k', label: 'k', type: 'boolean' }] }];");
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('组指向未声明节：o → files（pkg-orphan');
+  });
+
+  // ── cr-1760：per-Agent 单元字段（agentConfig）──
+  it('单元字段：校验复用字段闸（键位合成 settings.<unit>.<name>）+ 派生全局组（id = unit、带 unit 标记、agentDescription 剥除）', async () => {
+    writePkg('pkg-unit', [
+      "export const agentConfig = [{ unit: 'shell-tools', label: '命令执行', order: 30, section: 'general-x', fields: [",
+      "  { name: 'defaultTimeout', label: '超时', type: 'number', min: 0, step: 1000, default: 30000, agentDescription: 'Agent 面板说明' },",
+      "  { name: 'action', label: '处置', type: 'string', enum: ['handoff', 'kill'], enumLabels: { kill: '终止' }, default: 'handoff' },",
+      "] }];",
+      "export const globalConfigSections = [{ id: 'general-x', label: 'X' }];",
+    ].join('\n'));
+    const out = await aggregateGlobalConfig(ROOT);
+    expect(out.units).toEqual([{
+      unit: 'shell-tools', label: '命令执行', order: 30, section: 'general-x', owner: 'pkg-unit',
+      fields: [
+        { name: 'defaultTimeout', label: '超时', type: 'number', min: 0, step: 1000, default: 30000, agentDescription: 'Agent 面板说明' },
+        { name: 'action', label: '处置', type: 'string', enum: ['handoff', 'kill'], enumLabels: { kill: '终止' }, default: 'handoff' },
+      ],
+    }]);
+    expect(out.groups).toEqual([{
+      id: 'shell-tools', label: '命令执行', owner: 'pkg-unit', unit: 'shell-tools', order: 30, section: 'general-x',
+      fields: [
+        { key: 'settings.shell-tools.defaultTimeout', label: '超时', type: 'number', min: 0, step: 1000, default: 30000 },
+        // 派生副本不含 name（全局组按 key 取）
+        { key: 'settings.shell-tools.action', label: '处置', type: 'string', enum: ['handoff', 'kill'], enumLabels: { kill: '终止' }, default: 'handoff' },
+      ],
+    }]);
+  });
+
+  it('单元字段坏形 fail-loud：unit 非单段词 / 字段 name 非单段词 / 组内重名 / 字段约束经同一字段闸（enum 在 number 上拒）', async () => {
+    writePkg('pkg-bad-unit', "export const agentConfig = [{ unit: 'a.b', label: 'X', fields: [{ name: 'k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('unit 须为单段词');
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-bad-unit'), { recursive: true, force: true });
+    writePkg('pkg-bad-name', "export const agentConfig = [{ unit: 'u', label: 'X', fields: [{ name: 'a.b', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('name 须为单段词');
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-bad-name'), { recursive: true, force: true });
+    writePkg('pkg-dup-name', "export const agentConfig = [{ unit: 'u', label: 'X', fields: [{ name: 'k', label: 'k', type: 'boolean' }, { name: 'k', label: 'k2', type: 'number' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('组内字段重名：k');
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-dup-name'), { recursive: true, force: true });
+    writePkg('pkg-bad-enum', "export const agentConfig = [{ unit: 'u', label: 'X', fields: [{ name: 'k', label: 'k', type: 'number', enum: ['a'] }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('enum 须为 type string');
+  });
+
+  it('撞名闸：跨包撞单元名 / 派生组撞手写组 id / 同键双手写（派生 + globalConfig）→ fail-loud 并指路', async () => {
+    writePkg('pkg-u1', "export const agentConfig = [{ unit: 'same', label: 'A', fields: [{ name: 'k', label: 'k', type: 'boolean' }] }];");
+    writePkg('pkg-u2', "export const agentConfig = [{ unit: 'same', label: 'B', fields: [{ name: 'k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('撞单元名：same（pkg-u1 与 pkg-u2）');
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-u2'), { recursive: true, force: true });
+    writePkg('pkg-hand', "export const globalConfig = [{ id: 'same', label: 'H', fields: [{ key: 'settings.other.k', label: 'k', type: 'boolean' }] }];");
+    const err: unknown = await aggregateGlobalConfig(ROOT).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    const msg = (err as Error).message;
+    expect(msg).toMatch(/撞组 id：same（pkg-(u1|hand) 与 pkg-(hand|u1)）/);
+    expect(msg).toContain('单元字段派生的全局组以单元名为 id'); // 指路文案（同单元不要再手写 globalConfig 组）
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-hand'), { recursive: true, force: true });
+    writePkg('pkg-hand2', "export const globalConfig = [{ id: 'other', label: 'H', fields: [{ key: 'settings.same.k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/撞字段键：settings\.same\.k（pkg-(u1|hand2) 与 pkg-(hand2|u1)）/);
+  });
+
+  it('字段词汇按形状分闸（评审 M2）：全局字段误写 agentDescription → 拒；单元字段误写 key → 拒（键位由聚合器合成）', async () => {
+    writePkg('pkg-g-ad', "export const globalConfig = [{ id: 'g', label: 'G', fields: [{ key: 'settings.g.k', label: 'k', type: 'boolean', agentDescription: 'x' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/agentDescription/); // 白名单外字段即红
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-g-ad'), { recursive: true, force: true });
+    writePkg('pkg-a-key', "export const agentConfig = [{ unit: 'u', label: 'U', fields: [{ name: 'k', key: 'settings.u.k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/key/);
+  });
+
+  it('派生组 section 指向未声明节 → fail-loud（同池引用闸；评审 T3）', async () => {
+    writePkg('pkg-u-sec', "export const agentConfig = [{ unit: 'u', label: 'U', section: 'nope', fields: [{ name: 'k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('组指向未声明节：u → nope（pkg-u-sec');
+  });
+
+  it('撞名指路不依赖入池序（评审 M1）：手写包名字母序在单元包之前（pkg-a 先于 pkg-u）仍出指路文案', async () => {
+    writePkg('pkg-u1', "export const agentConfig = [{ unit: 'same', label: 'A', fields: [{ name: 'k', label: 'k', type: 'boolean' }] }];");
+    writePkg('pkg-a-hand', "export const globalConfig = [{ id: 'same', label: 'H', fields: [{ key: 'settings.other.k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/撞组 id：same（pkg-(u1|a-hand) 与 pkg-(a-hand|u1)）——单元字段派生的全局组以单元名为 id/);
+  });
+
+  it('声明模块须导出 globalConfig 或 agentConfig 至少其一', async () => {
+    writePkg('pkg-empty', "export const nothing = 1;");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('须导出 globalConfig 或 agentConfig 至少其一：pkg-empty');
   });
 });

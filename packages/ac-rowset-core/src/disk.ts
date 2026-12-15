@@ -32,6 +32,7 @@ export function readCatalog(catalogFile: string): RowsetCatalog {
       ...(json.configDomains !== undefined ? { configDomains: json.configDomains } : {}),
       ...(json.globalConfig !== undefined ? { globalConfig: json.globalConfig } : {}),
       ...(json.globalConfigSections !== undefined ? { globalConfigSections: json.globalConfigSections } : {}),
+      ...(json.agentConfig !== undefined ? { agentConfig: json.agentConfig } : {}),
     };
   }
   return json;
@@ -47,6 +48,7 @@ function readJsonCatalog(catalogFile: string): RowsetCatalog {
         ...(parsed.configDomains !== undefined ? { configDomains: parsed.configDomains } : {}),
         ...(parsed.globalConfig !== undefined ? { globalConfig: parsed.globalConfig } : {}),
         ...(parsed.globalConfigSections !== undefined ? { globalConfigSections: parsed.globalConfigSections } : {}),
+        ...(parsed.agentConfig !== undefined ? { agentConfig: parsed.agentConfig } : {}),
       };
     }
   } catch {

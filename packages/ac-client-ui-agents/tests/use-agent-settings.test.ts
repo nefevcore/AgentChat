@@ -80,6 +80,7 @@ function routesOf(): Record<string, unknown> {
       throw new Error('unknown agent: ' + p.agentId);
     },
     'config/get': { config: { llmProviders: {} } },
+    'config/schema': { groups: [], sections: [], units: [{ unit: 'permission-gate', label: '权限审批', fields: [{ name: 'onAsk', label: '工具审批', type: 'string' }] }] },
     'agents/assembly': {
       assembly: {
         agentId: 'a',
@@ -288,39 +289,92 @@ describe('cr-1700 · 撤销（revertAgent——页头常驻「撤销更改」）
 const lastPatch = (rt: ReturnType<typeof installRuntime>) =>
   (rt.log.filter((l) => l.method === 'agents/update-config').at(-1)!.params as { patch: Record<string, unknown> }).patch;
 
-describe('cr-1730 · 工具审批（Agent 层审批单元）读写映射', () => {
-  it('读：agents/get-config 的 settings[permission-gate].onAsk → raw.approval；未设置不落键；其余单元不物化', async () => {
+describe('cr-1730 / cr-1760 · 声明单元（审批走通用 raw.units 通道）读写映射', () => {
+  /** loadMeta 取 schema.units → loadAgent 按单元名清单物化 */
+  async function loaded(rt: ReturnType<typeof installRuntime>) {
+    const s = useAgentSettings(timerFace());
+    await s.loadMeta();
+    expect(s.schemaUnits.value.map((u) => u.unit)).toEqual(['permission-gate']);
+    expect(await s.loadAgent('a')).toBe(true);
+    return s;
+  }
+
+  it('读：agents/get-config 的声明单元 settings[unit] → raw.units[unit]（原样）；未设置 / 非对象不落键；非声明单元不物化；原始快照进 unitsSaved', async () => {
     const rt = installRuntime({ routes: {
       ...routesOf(),
       'agents/get-config': (p: { agentId: string }) => configOf(p.agentId, p.agentId === 'a'
         ? { settings: { 'permission-gate': { onAsk: 'allow' }, other: { k: 1 } } }
         : {}),
     }, tabs: [] });
-    const s = useAgentSettings(timerFace());
-    expect(await s.loadAgent('a')).toBe(true);
-    expect(s.agentRaw.value.approval).toBe('allow');
+    const s = await loaded(rt);
+    expect(s.agentRaw.value.units).toEqual({ 'permission-gate': { onAsk: 'allow' } });
+    expect(s.agentUnitsSaved.value).toEqual({ 'permission-gate': { onAsk: 'allow' } });
     expect(s.agentRaw.value.settings).toBeUndefined(); // 装配通道未启用：其余单元不进 raw
     expect(await s.loadAgent('b')).toBe(true);
-    expect('approval' in s.agentRaw.value).toBe(false);
+    expect('units' in s.agentRaw.value).toBe(false);
+    expect(s.agentUnitsSaved.value).toEqual({});
     s.disposeWs();
   });
 
-  it('写：三值 → patch.settings[permission-gate].onAsk；恢复继承（null）→ 单元级 null（服务端删单元）；未携带不动 settings', async () => {
-    const rt = installRuntime({ routes: routesOf(), tabs: [] });
-    const s = useAgentSettings(timerFace());
-    await s.loadAgent('a');
+  it('写：草稿 diff → patch.settings[unit]（字段级 null = 删键）；恢复继承（整单元删空）→ 单元级 null（服务端删单元）；未编辑不触碰 settings', async () => {
+    const rt = installRuntime({ routes: {
+      ...routesOf(),
+      'agents/get-config': (p: { agentId: string }) => configOf(p.agentId, p.agentId === 'a'
+        ? { settings: { 'permission-gate': { onAsk: 'allow', other: 1 } } }
+        : {}),
+    }, tabs: [] });
+    const s = await loaded(rt);
     expect(await s.saveAgent()).toBe(true);
-    expect(lastPatch(rt).settings).toBeUndefined(); // 未编辑审批：不触碰 settings
-    s.agentRaw.value = { ...s.agentRaw.value, approval: 'deny' };
+    expect(lastPatch(rt).settings).toBeUndefined(); // 未编辑：不触碰 settings
+    s.agentRaw.value = { ...s.agentRaw.value, units: { 'permission-gate': { onAsk: 'deny', other: 1 } } };
     await nextTick();
     expect(s.agentDirty.value).toBe(true);
     expect(await s.saveAgent()).toBe(true);
-    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'deny' } });
-    s.agentRaw.value = { ...s.agentRaw.value, approval: null };
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'deny' } }); // 只写动过的键
+    s.agentRaw.value = { ...s.agentRaw.value, units: {} };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': null }); // 整单元删空 = 删单元
+    s.disposeWs();
+  });
+
+  it('保存后 diff 基线随已发补丁刷新（评审 H1）：删键保存 → 加回原值再保存 → 第二次也发补丁（陈旧基线会判未改动而静默丢失）', async () => {
+    const rt = installRuntime({ routes: {
+      ...routesOf(),
+      'agents/get-config': (p: { agentId: string }) => configOf(p.agentId, p.agentId === 'a'
+        ? { settings: { 'permission-gate': { onAsk: 'allow' } } }
+        : {}),
+    }, tabs: [] });
+    const s = await loaded(rt);
+    // ① 恢复继承：草稿删单元 → patch { 'permission-gate': null }
+    s.agentRaw.value = { ...s.agentRaw.value, units: {} };
     await nextTick();
     expect(await s.saveAgent()).toBe(true);
     expect(lastPatch(rt).settings).toEqual({ 'permission-gate': null });
-    expect(s.agentDirty.value).toBe(false);
+    expect(s.agentUnitsSaved.value).toEqual({}); // 基线已随补丁刷新
+    // ② 加回原值 allow：若基线陈旧会判「与快照相等」→ 不发 settings；基线正确则整单元写入
+    s.agentRaw.value = { ...s.agentRaw.value, units: { 'permission-gate': { onAsk: 'allow' } } };
+    await nextTick();
+    expect(s.agentDirty.value).toBe(true);
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'allow' } });
+    expect(s.agentUnitsSaved.value).toEqual({ 'permission-gate': { onAsk: 'allow' } });
+    // ③ 改一键 → 只写该键；基线只动该键
+    s.agentRaw.value = { ...s.agentRaw.value, units: { 'permission-gate': { onAsk: 'deny' } } };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'deny' } });
+    expect(s.agentUnitsSaved.value).toEqual({ 'permission-gate': { onAsk: 'deny' } });
+    s.disposeWs();
+  });
+
+  it('继承态首次覆盖：快照无该单元 → 草稿整单元写入', async () => {
+    const rt = installRuntime({ routes: routesOf(), tabs: [] });
+    const s = await loaded(rt);
+    s.agentRaw.value = { ...s.agentRaw.value, units: { 'permission-gate': { onAsk: 'ask' } } };
+    await nextTick();
+    expect(await s.saveAgent()).toBe(true);
+    expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'ask' } });
     s.disposeWs();
   });
 });
@@ -366,7 +420,7 @@ describe('cr-1732 · 沙箱允许路径（Agent 层安全单元）读写映射',
     const rt = installRuntime({ routes: routesOf(), tabs: [] });
     const s = useAgentSettings(timerFace());
     await s.loadAgent('a');
-    s.agentRaw.value = { ...s.agentRaw.value, approval: 'deny', security: { allowedPaths: ['/a'] } };
+    s.agentRaw.value = { ...s.agentRaw.value, units: { 'permission-gate': { onAsk: 'deny' } }, security: { allowedPaths: ['/a'] } };
     await nextTick();
     expect(await s.saveAgent()).toBe(true);
     expect(lastPatch(rt).settings).toEqual({ 'permission-gate': { onAsk: 'deny' }, security: { allowedPaths: ['/a'] } });

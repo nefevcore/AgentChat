@@ -1,8 +1,8 @@
 # 全局配置声明契约（global-config-declaration）
 
 > 性质：域深设计——实例级全局配置键的元数据单源（owning 包自述）、构建期聚合投影，与设置「通用」节的声明驱动渲染；附全仓全局配置点普查与分流裁决。
-> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节；cr-1692 2026-12-10 同节并列「工具审批」新会话初值行（会话键，非本契约——分界见 §四 / §七）；cr-1694 2026-12-10 权限审批缺省处置迁回「通用」节；cr-1698 2026-12-10 字段 `section` 面板路由机制整体退役——实例级配置项一律渲染在「通用」节；cr-1757 2026-12-15 组级 `section` 路由 + 节声明 `globalConfigSections`——实例级配置按域归节（权限审批 / 文件 / 记忆归档 / 入向通道 / MCP 服务器 / 远程设备），通用只留跨域项（开发者模式 / 时区）
-> 读者：要新增或修改 `config.json` 实例级配置键的行包作者；要给设置面板加配置点 / 设置节的人。
+> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节；cr-1692 2026-12-10 同节并列「工具审批」新会话初值行（会话键，非本契约——分界见 §四 / §七）；cr-1694 2026-12-10 权限审批缺省处置迁回「通用」节；cr-1698 2026-12-10 字段 `section` 面板路由机制整体退役——实例级配置项一律渲染在「通用」节；cr-1757 2026-12-15 组级 `section` 路由 + 节声明 `globalConfigSections`——实例级配置按域归节（权限审批 / 文件 / 记忆归档 / 入向通道 / MCP 服务器 / 远程设备），通用只留跨域项（开发者模式 / 时区）；cr-1759 2026-12-15 审批 Agent 层并入四档（§四 permission-gate 行值域说明）；cr-1760 2026-12-15 **per-Agent 单元字段进声明面**（§八：`agentConfig` 契约 + 派生全局组 + Agent 设置「行配置」分区；`ExtensionMeta.fields` 退役，cr-1684「per-Agent 全局默认层不进声明面」裁决作废）；cr-1762 2026-12-15 基座视图写读分离修复（「行内 config」与「全局默认层」两个载体正名，§二分界表）；cr-1763 2026-12-15 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举 / 布尔补「缺省」徽章（§七裁决表）；cr-1764 2026-12-15 补齐 group / subagent / fs-tools 单元声明（协作与委派节；fs-tools.versioning 全局层键名统一——`settings.fileVersions.versioning` 分叉收编）；web-tools per-Agent 读取面退役
+> 读者：要新增或修改 `config.json` 实例级配置键或 per-Agent 单元字段的行包作者；要给设置面板加配置点 / 设置节的人。
 
 ## 一、设计目标
 
@@ -16,8 +16,8 @@
 
 | 面 | 载体 | 声明 / 编辑面 | 说明 |
 |---|---|---|---|
-| 行内 config | `agent.patch.yml` / `<proc>.patch.yml` 条目 `config` | `ac.rows[].configKeys`（键面校验）+ 插件与装配的详情·配置抽屉 | 行实例的装载配置 |
-| per-Agent 设置单元 | `agents/<id>/<unit>.json` + `config.json` `settings.<unit>`（全局默认层） | `ExtensionMeta.fields` 自述 / `settingsOf` 合成 / 插件与装配·Agent 基座（[settings-layers.md](settings-layers.md)） | 随 Agent 变化 |
+| 行内 config（行装载 config） | `agent.patch.yml` / `<proc>.patch.yml` 条目 `config` | `ac.rows[].configKeys`（键面校验）+ 插件与装配的详情·配置抽屉（cr-1762 起：进声明面的单元在抽屉**只读**——参数配置归设置面板；未声明单元保留编辑） | 行实例的装载配置（cordis options 基线）。**不是**设置分层读取器读的全局默认层（`config.json settings.<unit>`）——cr-1682 起 UI 把它错叫「全局默认」，用户在错的载体上改、消费方读不到（cr-1762 修复：正名 + 声明单元只读） |
+| per-Agent 设置单元 | `agents/<id>/<unit>.json` + `config.json` `settings.<unit>`（全局默认层） | **本契约 §八**（`agentConfig` 声明 → Agent 设置「行配置」分区 scope=agent + 全局设置派生组 scope=global，cr-1760）/ `settingsOf` 合成（[settings-layers.md](settings-layers.md)） | 同一单元键住两层——同一份声明两个 scope |
 | **实例级全局配置键** | `config.json` 点路径 | **本契约** → 设置通用 / 域节（组级路由，cr-1757） | 不随 Agent / 行实例变化 |
 | 领域对象 | `llmProviders` / `searchProviders` / `timer.tasks` / `events.disabled` / 凭据 | 专属节：模型管理 / 搜索引擎 / 全局定时 / 事件治理 RPC / 凭据库侧信道 | 各有管理器，不按键声明 |
 
@@ -50,13 +50,13 @@
 
 ### 3.2 声明面
 
-- `package.json` `ac.globalConfig: { "module": "./src/global-config.ts" }`——发现面单源；模块须导出 `globalConfig: GlobalConfigGroup[]`，可选导出 `globalConfigSections: GlobalConfigSection[]`（本包组所路由到的节）。缺省通用节的组无需节声明；目标节是既有域节（前端行已贡献叶）的**也须声明**且词条同词——节声明是摘掉域行后的兜底叶来源（声明组仍可达）；多包共享一节各自声明同一份（每包自足可独立摘除，聚合闸深相等防走散）。
+- `package.json` `ac.globalConfig: { "module": "./src/global-config.ts" }`——发现面单源；模块导出 `globalConfig: GlobalConfigGroup[]` 与 / 或 `agentConfig: AgentConfigGroup[]`（§八；两者至少其一，聚合闸），可选导出 `globalConfigSections: GlobalConfigSection[]`（本包组所路由到的节）。缺省通用节的组无需节声明；目标节是既有域节（前端行已贡献叶）的**也须声明**且词条同词——节声明是摘掉域行后的兜底叶来源（声明组仍可达）；多包共享一节各自声明同一份（每包自足可独立摘除，聚合闸深相等防走散）。
 - 模块纪律：只做 type 导入与引实现侧常量；被引模块须纯数据 / 纯库（构建期 gen 链直接 import，不得有装载副作用）。缺省值不写字面量。
 - 读键一侧同引声明模块导出的键名常量（单源）：如 `ac-host-rows` 导出 `DEV_MODE_CONFIG_KEY`，`apps/host/boot.ts` 拉壳链引用。
 
 ### 3.3 聚合与投影（`packages/ac-rowset-core/src/global-config.ts`）
 
-`aggregateGlobalConfig(repoRoot)` 扫 `packages/*/package.json` → 动态 import 声明模块 → 形状闸 → `{ groups, sections }`；`scripts/gen-row-catalog.mjs` 并入 `row-catalog.json` 顶层 `globalConfig` / `globalConfigSections`（`readCatalog` 透传；`build-bundle` 随行拷贝——运行时零扫描）。gen 即红的闸：
+`aggregateGlobalConfig(repoRoot)` 扫 `packages/*/package.json` → 动态 import 声明模块 → 形状闸 → `{ groups, sections, units }`；`scripts/gen-row-catalog.mjs` 并入 `row-catalog.json` 顶层 `globalConfig` / `globalConfigSections` / `agentConfig`（`readCatalog` 透传；`build-bundle` 随行拷贝——运行时零扫描）。gen 即红的闸：
 
 | 闸 | 判据 |
 |---|---|
@@ -67,6 +67,9 @@
 | 可写域 | 字段 `key` 首段 ∈ `ac.configDomains` 聚合集（「声明了却写不进去」是 cr-1168 同类缺口） |
 | 节引用 | 组 `section` 必须指向节声明内的 id——两遍校验（节声明可住他包）；拼错 / 漏导出 = 该组面板不可达，构建期拦 |
 | 节一致 | 同 id 节声明跨包 / 包内深相等（共享一节走散 = 两套叶） |
+| 至少其一 | 声明模块须导出 `globalConfig` 或 `agentConfig` 至少其一（§八） |
+| 单元撞名 | 跨包撞单元名 / 组内字段重名 |
+| 形状分闸 | 字段词汇按形状分白名单：全局字段不得带 `agentDescription`、单元字段不得带 `key`（键位由聚合器合成） |
 
 排序稳定：组 `order` 升序 → `owner` → `id`；节 `order` → `id`。新鲜度由 `ac-rowset-core/tests/base-docs.test.ts` 锁定（JSON 投影 == 现算聚合）。
 
@@ -74,7 +77,7 @@
 
 | 面 | 口 | 说明 |
 |---|---|---|
-| 读目录 | `config/schema` → `{ groups, sections }` | 宿主 web-api 注册时读一次目录（静态投影）；旧档缺席 = 空数组 |
+| 读目录 | `config/schema` → `{ groups, sections, units }` | 宿主 web-api 注册时读一次目录（静态投影）；旧档缺席 = 空数组 |
 | 读现值 | `config/get` | 掩码后的全量 config |
 | 写 | `config/set { key, value }` | 点路径单键写——只动声明的那个键 |
 | 恢复缺省 | `config/delete { key }` | 删键后行实现回落自家兜底常量；变空的祖先对象随删清理（`config-face` `removeConfigKey`——路径建对象的逆操作，空单元对象会被「已启用单元」读面当成在场；顶层域保留） |
@@ -99,7 +102,8 @@
 |---|---|---|---|---|
 | `settings.devMode` | 宿主拉壳链（`apps/host/boot.ts` → 壳 env） | GeneralSection 写死 | ac-host-rows（宿主侧配置声明的包级落点） | 通用 |
 | `settings.timers.timezone` | ac-host-rows timers（宿主） | 无 | ac-host-rows | 通用（区域设置性质——跨域，用户裁决） |
-| `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层——四档：allow / allow-full〔全权放行，cr-1688〕/ ask / deny | 无 | ac-permission-gate（cr-1690 曾路由到「默认会话设置」节，cr-1694 迁回通用节，cr-1757 迁「权限审批」节）。「默认会话设置」节另有「工具审批」**新会话初值**行（cr-1692：浏览器本地 `sessionDefaults`，首条消息写会话键 `approval`——非本契约键）；本项是链上全局兜底，对带 Agent 层覆盖（`agents/<id>/permission-gate.json`）的模式 / Agent 被遮蔽 | 权限审批（目录派生叶） |
+| `settings.permission-gate.onAsk` | ac-permission-gate（壳）设置链第三层——四档：allow / allow-full〔全权放行，cr-1688〕/ ask / deny | 无 | ac-permission-gate（cr-1690 曾路由到「默认会话设置」节，cr-1694 迁回通用节，cr-1757 迁「权限审批」节）。「默认会话设置」节另有「工具审批」**新会话初值**行（cr-1692：浏览器本地 `sessionDefaults`，首条消息写会话键 `approval`——非本契约键）；本项是链上全局兜底，对带 Agent 层覆盖（`agents/<id>/permission-gate.json`——cr-1759 起同值域四档）的模式 / Agent 被遮蔽 | 权限审批（目录派生叶） |
+
 | `settings.fileSnapshots.maxBytes` / `maxAgeDays` | ac-file-snapshots（壳）/ ac-host-rows singles GC（宿主） | 无 | ac-file-snapshots | 文件（共享节：快照 / 版本链 / 采集源三组） |
 | `settings.fileVersions.maxBytes` / `versioning` | ac-file-snapshots（壳） | 无 | ac-file-snapshots | 文件 |
 | `source.fs.roots` / `cadence` | ac-source-core（宿主） | 无 | ac-source-core（与 ac-file-snapshots 各声明同一份「文件」节） | 文件 |
@@ -112,9 +116,9 @@
 
 `llmProviders` → 模型管理；`searchProviders` → 搜索引擎；`timer.tasks` → 全局定时；`events.disabled` → 事件治理 RPC；池条目 `api_key` → 凭据库侧信道。
 
-### per-Agent 设置单元的全局默认层——不进声明面
+### per-Agent 设置单元——进声明面（cr-1760，取代 cr-1684「不进声明面」裁决）
 
-`shell-tools` / `memory` / `skill` / `web-tools` / `group` / `subagent` / `security` / `fs-tools` / `persona` / `collab` 等的 `config.json settings.<unit>`：编辑面 = 插件与装配（全局默认 config 芯片 / 详情·配置抽屉），语义归 [settings-layers.md](settings-layers.md)。
+同一单元键 `settings.<unit>.<name>` 在链上住两个层（Agent 差异层 `agents/<id>/<unit>.json` / 全局默认层 `config.json settings.<unit>`）：owning 包在声明模块导出 `agentConfig: AgentConfigGroup[]`（§八），聚合器收进目录 `agentConfig` 并**派生**每组一份全局组——全局默认层有了声明驱动的编辑面（此前「插件与装配」抽屉是唯一编辑面，且写读载体分离——见 cr-1762）。已声明 10 单元（节落点按域各归，cr-1763 / cr-1764）：`shell-tools` / `run-code`（→「命令与执行」）/ `memory`（→「记忆归档」）/ `skill`（→「技能」）/ `issue-tools`（→「ISSUE 反馈」）/ `group` / `subagent`（→「协作与委派」）/ `fs-tools`（→「文件」）/ `mcp`（→「MCP 服务器」）/ `permission-gate`（→「权限审批」）。不进声明面（专属行承载）：`security`（沙箱允许路径——Agent 设置专属行 cr-1732）/ `persona`（人格文档分区承载 AGENTS.md；persona.json text/file 是装配内联兜底）。**退役**：`web-tools` per-Agent 键（UI 2026-09-03 退役，读取面 cr-1764 一并清——缺省源归「搜索引擎」池页，不复活）。注：`collab` 不是单元——是 `messaging-tools` 行的工具前缀，其 settings 键为 `group`。
 
 ### 未纳入（缺口或裁决）
 
@@ -129,8 +133,8 @@
 
 | 文件 | 职责 |
 |---|---|
-| `packages/ac-extension-core/src/index.ts` | 契约：`GlobalConfigField` / `GlobalConfigGroup` / `GlobalConfigEntry` |
-| `packages/ac-rowset-core/src/global-config.ts` | 声明解析 / 模块导入 / 形状与缺省自洽闸 / 聚合；单测 `tests/global-config.test.ts` |
+| `packages/ac-extension-core/src/index.ts` | 契约：`GlobalConfigField` / `GlobalConfigGroup` / `GlobalConfigEntry` / `AgentConfigField` / `AgentConfigGroup` / `AgentConfigEntry`（§八） |
+| `packages/ac-rowset-core/src/global-config.ts` | 声明解析 / 模块导入 / 形状与缺省自洽闸 / 聚合（含 `validateAgentConfigGroups` + 派生全局组）；单测 `tests/global-config.test.ts` |
 | `packages/ac-rowset-core/src/rowset.ts`、`disk.ts` | `RowsetCatalog.globalConfig` 与读面透传 |
 | `scripts/gen-row-catalog.mjs` | 投影并入 `globalConfig`（gen 即红） |
 | `packages/ac-host-webui/src/web-api.ts` | `config/schema` RPC |
@@ -142,13 +146,17 @@
 | `packages/ac-client-ui-settings/client/useSettings.ts` | 壳层 schema 状态（`schemaGroups` / `schemaSections`——叶合并与追加判据的数据源） |
 | `packages/ac-client-ui-settings/client/components/DeclaredConfigField.vue` | 声明字段行（控件 / 提交 / 默认态 / 反馈） |
 | `packages/ac-client-ui-settings/client/configWriter.ts` | 声明键单键写编排（串行化 + 回读现值 + 反馈） |
-| `packages/ac-client-ui-settings/client/settingsApi.ts` | `getGlobalConfigSchema` / `setConfigKey` / `deleteConfigKey` |
+| `packages/ac-client-ui-settings/client/settingsApi.ts` | `getGlobalConfigSchema`（groups / sections / units）/ `setConfigKey` / `deleteConfigKey` |
+| `packages/ac-client-ui-agents/client/AgentUnitFields.vue` | §八 Agent scope 草稿态声明渲染器（一个单元的字段行：三态 / 继承首项 / 恢复继承） |
+| `packages/ac-client-ui-agents/client/AgentPane.vue` | 「行配置」分区（折叠组 × 已装备行）+「工具审批」行按声明渲染 |
+| `packages/ac-client-ui-agents/client/rosterApi.ts` | `getAgentConfig` 按单元名清单物化 `raw.units` + `unitsSaved` 快照；`saveAgentConfig` 的 units diff → `patch.settings` |
+| `packages/ac-client-ui-agents/client/useAgentSettings.ts` | `loadMeta` 取 `schema.units` + 全局层 `settings`；`loadAgent` 传单元清单；保存携带快照 |
 
 ## 六、反模式与已知债
 
-**反模式**（发现即改）：面板或视图写死键清单 / 键路径字面量（声明之外的第二份键名）；声明模块引入口模块或带装载副作用；缺省值写字面量而不引实现常量；声明未注册域的键（gen 即红）；手改 `row-catalog.json`；在共用件之外直连 `config/set` 渲染声明字段（含既有域节自画声明键编辑器）；组 `section` 指向未声明节 / 共享节多包声明走散（gen 即红）。
+**反模式**（发现即改）：面板或视图写死键清单 / 键路径字面量（声明之外的第二份键名）；声明模块引入口模块或带装载副作用；缺省值写字面量而不引实现常量；声明未注册域的键（gen 即红）；手改 `row-catalog.json`；在共用件之外直连 `config/set` 渲染声明字段（含既有域节自画声明键编辑器）；组 `section` 指向未声明节 / 共享节多包声明走散（gen 即红）；**同键双手写**（单元字段派生组之外再手写 `globalConfig` 组——gen 即红）；Agent 面板组件直连 `agents/update-config` 写声明单元键（写口单实现 = `rosterApi`）；Agent 面板自持某单元的专属词面（审批词面退役先例）；给 `ExtensionMeta` 加回 `fields`（cr-1760 退役——字段声明住 `agentConfig`）；**节 order 与域行叶同轴撞值**（设置左树一轴混排目录节与域行叶——cr-1757 首轮 20–24 撞模型管理 20、cr-1764 inbound 20 撞 llmPools 20，两次踩坑；新节 order 先查域行叶占用，缺省用 13–19 / 22–29 段，无构建期检测）。
 
-**已知债**：第三方已装包不进仓库目录聚合（声明面随构建期聚合——经 installed 反向适配进目录留后续批）。（远程设备节内联编辑器已随 cr-1757 退役——配置面 = 声明组追加在本节，声明之外的键名字面量与校验正则清零。）
+**已知债**：第三方已装包不进仓库目录聚合（声明面随构建期聚合——经 installed 反向适配进目录留后续批）。（远程设备节内联编辑器已随 cr-1757 退役——配置面 = 声明组追加在本节，声明之外的键名字面量与校验正则清零。）未声明单元的基座抽屉编辑（行装载 config）仍按现值类型推断控件——那是装配轴的配置，不进本契约；若某行既要装配 config 又要 per-Agent 参数，应分别声明 `ac.rows[].configKeys`（装配键面）与 `agentConfig`（参数面）。
 
 ## 七、裁决记录
 
@@ -165,3 +173,56 @@
 
 | 实例级项不改成新会话初值，新会话初值另开一行（cr-1692） | 两种语义都要：实例级兜底约束现有会话与无人会话（链第三层）；新会话初值落会话键（链第一层——压过模式 / Agent 审批设置，委派子任务继承）。动机实测：实例级选全权放行后，默认预设等带 Agent 层 `onAsk=allow` 的模式仍按沙箱档放行——被更特异层遮蔽，用户所见「新会话非所选档位」 |
 | 组级 `section` 路由到域节 + 节声明随组同居（cr-1757） | 通用节混杂记忆归档 / 文件快照 / 入向通道等域配置——只有开发者模式真正跨域（用户裁决拆分；时区按区域设置性质留通用）。与 cr-1698 退役的字段级路由不同：字段级把实例级项混进「默认会话设置」节（该节契约 = 只有新会话初值，故易混）；组级路由的目标是域节，无此混淆面。节是声明而非席位贡献：叶词条 / 叶序单源于 owning 包，摘掉域行后声明组仍可达（兜底叶）；共享节（文件）多包各声明同一份——每包自足可独立摘除，聚合闸深相等防走散；引用闸两遍（声明可住任意包） |
+| per-Agent 单元字段进声明面：`agentConfig` 契约 + 派生全局组（cr-1760，取代「per-Agent 全局默认层不进声明面」） | 三套手工面各写一份字段形状：`ExtensionMeta.fields`（8 个包自述，运行时零消费——extension-catalog RPC 随 cr-1682 退场）/ `ac.rows[].configKeys`（只有键名，基座视图按现值类型推断控件——无标签 / 说明 / 枚举文案）/ 本契约手写组。用户裁决：Agent 设置要「既好看又好用」且不制造两种可配置项实现——正解是让 Agent 层复用同一份声明与同一个渲染器（换 scope），而非在面板再手写一套。同一单元键住两层是数据面早已统一的事实（两条写口 `agents/update-config` / `agents/assembly/update` 都落 `<unit>.json`），声明面跟上即可 |
+| 派生全局组而非手写两份（cr-1760） | 全局默认层编辑面与 Agent 层字段声明必须同源——聚合器据 `agentConfig` 派生 `GlobalConfigEntry`（key = `settings.<unit>.<name>`，带 `unit` 标记）并入 `groups` 过同一道撞名 / 可写域 / 节引用闸；同键不得再手写 `globalConfig` 组（gen 即红 + 指路文案）。`mcp` / `permission-gate` 原手写组随之退役 |
+| Agent scope 是草稿模型，不复用 DeclaredConfigField 的即写编排（cr-1760） | Agent 面板是「统一保存」（raw 草稿 → `saveAgent` 一次 patch），与全局设置的「单键即写 + 回读」模型不同。`DeclaredConfigField` 的写编排（`configWriter`：串行化 + 回读 + toast）对草稿态是错配——强行复用要在组件内分叉两套提交语义。取法：ui-agents 自持草稿态渲染器 `AgentUnitFields`（复用 ui-settings 的声明纯函数 `fieldMetaOf` 族 + `SettingField` 原子——视觉语言同源），写口仍单实现（`rosterApi.saveAgentConfig` 的 units diff）。写编排的「单实现」在两端各自成立：全局 = `DeclaredConfigField`，Agent = `rosterApi` |
+| 声明模块引纯常量模块而非入口模块（cr-1760） | 声明模块被构建期 gen 链 import——入口模块（`index.ts`）顶层有 cordis 面值 import（`ac-agents` / `ac-sandbox-core` 等），拖入运行时依赖违反「被引模块须纯数据 / 纯库」。缺省常量下沉 `defaults.ts`（纯数据）供入口与声明模块同引——shell-tools / memory / issue-tools / run-code 四包 |
+| 行为参数单元归「Agent 行为」节（cr-1760 评审 Q1）→ **按域各归**（cr-1763 用户裁决） | cr-1760 把五个单元归一个目录派生节，节名「Agent 行为」+ 节说明「此处是全局默认层」被用户读成「兜底项不该可改」——用户心智里「默认值」是设置链最后一级（会话级 → Agent 设置 → 全局设置 → 默认值），全局 / Agent 设置两级可改，默认值只在 placeholder 位展示。全局设置里这节**本就可改**（它是全局默认层，不是代码兜底），是节名与文案把「全局默认层」和「代码兜底值」两个概念搅在一起。修法：① 节按域各归（命令执行 / 程序化执行 → 「命令与执行」；记忆 → 并入「记忆归档」；技能 → 「技能」；ISSUE → 独立节），目录派生节退役；② 枚举 / 布尔控件此前无 placeholder，未设置时直接显示兜底值、用户分不清「兜底」还是「自设」——补「缺省」徽章（`isDefaultState`：键缺席且有声明缺省）；数字 / 文本已有「缺省 N」placeholder 不动 |
+| 字段词汇按形状分白名单（cr-1760 评审 M2） | 一张表服务两种形状有洞：全局字段误写 `agentDescription` 会落进目录（只有派生路径剥它）；单元字段误写 `key` 被合成覆盖而非 fail-loud。`validateField(shape)` 各自白名单——错形键即红 |
+| 保存后刷新单元 diff 基线（cr-1760 评审 H1） | Agent 面板保存不重拉配置；`unitsSaved` 若停在装载时快照，「删键保存 → 加回原值再保存」会被陈旧基线判为未改动而静默丢失。`saveAgentConfig` 按服务端 patch 语义回放已发补丁回传 `unitsAfter`，编排层据此刷新基线；快照 `structuredClone` 与草稿不共享引用 |
+| 声明字段加 `agentDescription`（可选，cr-1760） | 同一字段在两个面板的措辞按 scope 分述（审批 onAsk：全局说明讲「对未单独配置的全体 Agent 生效」、Agent 说明讲「对本 Agent 的全部会话生效；委派子任务不继承」）——一份值域 + 两份说明，比两份声明少一个走散面。派生全局组剥除该键 |
+| 基座视图对声明单元只读 + 行装载 config 正名（cr-1762） | cr-1682 基座视图的「配置 / 全局默认」钮写 `shell.patch.yml` 行条目 config（cordis options 基线），Agent 视图却按 `config.json settings.<unit>` 展示「继承」——写面与消费面载体分离，用户以为改了全局默认而消费方读不到。两个载体各有正当语义（装配 config vs 设置分层全局层），不能合并；修法 = 正名 + 分工：声明单元的参数配置归设置面板（cr-1760 两个 scope），基座对其只读；未声明单元保留行装载 config 编辑（装配轴唯一 UI 面）。不做「把钮改写 config.json」——那会让基座视图承担第二个设置面的职责 |
+
+## 八、per-Agent 单元字段声明（agentConfig，cr-1760）
+
+### 8.1 契约词汇（`packages/ac-extension-core/src/index.ts`）
+
+| 字段 | 取值 | 说明 |
+|---|---|---|
+| 组 `unit` | 单段词（字母 / 数字 / `_` / `-`） | 跨包唯一；= `AgentConfig.settings` 锚点（历史键不带 ac- 前缀，如 `shell-tools` / `mcp`）；点路径单元（`tool.web_search` 整体键取用）不在本面 |
+| 组 `label` / `description` / `order` | — | Agent 面板折叠组头 / 说明 / 排序轴（升序，缺省 100） |
+| 组 `section` | 单段词 | **派生全局组**的渲染落点节 id（缺省 = 通用节）；须指向节声明内的 id（gen 引用闸） |
+| 字段 `name` | 单段词 | 单元内字段名（`settings.<unit>.<name>` 的末段）；组内唯一 |
+| 字段其余 | 与 `GlobalConfigField` 同轴（`label` / `description` / `type` / `enum` / `enumLabels` / `min`-`max`-`step` / `default` / `effect` / `pattern`） | 字段约束复用同一道闸——键位合成 `settings.<unit>.<name>` 过 `validateField`，两个 scope 的字段形状不可能走散 |
+| 字段 `agentDescription` | 字符串（可选） | Agent scope 面板的分述说明；缺省同 `description`；派生全局组剥除 |
+
+目录投影 = `AgentConfigEntry`（组 + `owner` 声明包目录名）。
+
+### 8.2 声明面与聚合
+
+- 声明模块（`package.json` `ac.globalConfig` 指向）可选导出 `agentConfig: AgentConfigGroup[]`——与 `globalConfig` / `globalConfigSections` 同居一个模块；两者至少其一（聚合闸）。模块纪律同 §3.2（只 type 导入 + 引纯常量——**不得引入口模块**）。
+- `aggregateGlobalConfig`：每组 → ① 入册 `units`（排序 order → owner → unit）；② 派生一份 `GlobalConfigEntry`（`id = unit`、`unit` 标记、`label` / `description` / `order` / `section` 透传、字段 `key = settings.<unit>.<name>`、剥 `agentDescription`）并入 `groups`——与手写组同池过撞组 id / 撞字段键 / 可写域 / 节引用闸。
+- 投影：`row-catalog.json` 顶层 `agentConfig`（gen 携带；`readCatalog` 透传；新鲜度锁 `base-docs.test.ts`）；`config/schema` RPC 增 `units` 段。
+
+### 8.3 两个 scope 的渲染
+
+| scope | 面板 | 渲染器 | 读 | 写 | 默认态 |
+|---|---|---|---|---|---|
+| global | 设置面板各节（派生组按 `section` 路由——命令执行 / 程序化执行归「命令与执行」、记忆归「记忆归档」、技能归「技能」、ISSUE 归「ISSUE 反馈」、群聊契约 / 子 Agent 深度归「协作与委派」〔cr-1763 / cr-1764 按域各归，目录派生节退役〕；审批归「权限审批」、MCP 归「MCP 服务器」、fs-tools 归「文件」） | `DeclaredGroupsSection` → `DeclaredConfigField`（既有） | `config/get` | `config/set` / `config/delete` 单键即写 | 键在场 = 已设置；键缺席且有声明缺省 = 走兜底（枚举 / 布尔显示「缺省」徽章——数字 / 文本的 placeholder 已承载此语义） |
+| agent | Agent 设置「行配置」分区（已装备行的单元折叠组）+「默认会话设置 → 工具审批」行（`permission-gate` 单元单列） | `AgentUnitFields`（ui-agents；草稿态——复用 ui-settings 声明纯函数 + `SettingField`） | `agents/get-config` 的 `settings[unit]` → `raw.units[unit]`（`rosterApi.getAgentConfig` 按单元名清单物化；缺席 / 非对象不落键 = 继承态） | 草稿 → `saveAgentConfig` 对 `unitsSaved` 快照逐单元 diff → `agents/update-config` `patch.settings[unit]`（字段级 null = 删键 → 回落全局层 / 行缺省；整单元删空 = 单元级 null 删单元文件，cr-1729） | 键在草稿 = 覆盖（左条 + 恢复继承钮）；不在草稿 = 继承——说明位读出「继承全局：X」/「缺省：X」 |
+
+- 行配置分区只列**已装备行**的单元（`rows` 含 `unit`——未装备的行不跑，配置无意义）；折叠组头 = 行名 + 单元 id + 「覆盖 N」徽章 / 「继承全局」。
+- 枚举下拉在 Agent scope 多一个「继承」首项（选它 = 从草稿删键）；审批行的继承首项文案 = 「跟随全局设置」+ 说明位读出全局层当前值。
+- 全局层现值经 `useAgentSettings.loadMeta` 的 `getGlobalConfig` 取 `settings`（继承态说明读出）。
+
+### 8.4 退役与迁移
+
+| 退役 | 去向 |
+|---|---|
+| `ExtensionMeta.fields`（8 个包） | 6 个迁声明模块 `agentConfig`（shell-tools / memory / skill / issue-tools / run-code / mcp）；2 个死声明删除（persona：`text`/`file` 由人格文档分区承载、`enabled` 无读者；file-snapshots：`maxBytes` 是实例级键非 per-Agent 单元——已在 `globalConfig`） |
+| `ac-permission-gate` / `ac-mcp` 手写 `globalConfig` 组 | 改 `agentConfig` 驱动——派生组承载全局层（同键不双手写） |
+| `agentVocab` 的 `AGENT_APPROVALS` / `approvalSelectOptions` / `agentApprovalOf` / `approvalVocabOf` / `APPROVAL_FOLLOW` | 审批词面住 `ac-permission-gate/src/global-config.ts` 的 `agentConfig`（值词 / 文案 / 说明一份） |
+| `rosterApi` 的 `raw.approval` 专属映射 | 通用 `raw.units` 通道 |
+| 基座视图（`AgentBaseView` / `RowDrawer`）的内联 config 编辑按现值推断控件 | cr-1762：声明单元在基座三处（Shell / Agent 视图 + 抽屉）只读（指路设置面板）；Agent 视图内联编辑只认 `configKeys` 声明（不再按两层现值并集推断）；`shell.patch.yml` 行条目 config 正名「行装载 config」（此前错叫「全局默认」——写读分离事故根因） |
+| `settings.fileVersions.versioning`（陈旧写档位全局层旧键，cr-1764） | 分叉形态：Agent 层读 `settings['fs-tools'].versioning`、全局层却住 `fileVersions` 组——同一参数两个键名违背「同一单元键住两层」。统一为 `fs-tools` 单元派生组（声明跟随名字锚住 ac-fs-tools，缺省常量本地声明——伴生装配不入 deps，与 ac-file-snapshots 兜底常量的相等由源码对账锁把守）；消费方 `applySettings` 新键优先、旧键兼容读取一个版本期；`maxBytes` 留 `fileVersions`（它是版本链存储参数，非 fs-tools 行为参数） |
+| web-tools per-Agent `settings['web-tools']` 读取面（cr-1764） | UI 2026-09-03 已退役（缺省源归全局「搜索引擎」池页）但读取面留着——cr-1764 用户裁决不复活进声明面：`WebToolsSettings` 形状接口 + web_search / web_fetch 两处 `settingsOf(…, 'web-tools')` 一并删除，存量键静默忽略；缺省链收敛为 args → 池条目 → 行配置 → 内置缺省 |

@@ -8,7 +8,7 @@
 // ============================================================
 
 import type { AssemblyEntry } from './custom-layer.ts';
-import type { GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
+import type { AgentConfigEntry, GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
 
 /** 目录内一行（静态描述——装载 = 授权动作，运行态不进目录） */
 export interface RowDescriptor {
@@ -42,6 +42,10 @@ export interface RowsetCatalog {
   /** 全局配置节声明目录（cr-1757：组级 section 路由的目标节——设置左树叶
    *  词条 / 节头说明 / 叶序；与 globalConfig 同一聚合产物；旧档缺席 = 未声明） */
   globalConfigSections?: GlobalConfigSectionEntry[];
+  /** per-Agent 单元字段声明目录（cr-1760：各包声明模块 agentConfig 的构建期聚合投影——
+   *  Agent 设置面板「行配置」分区的数据源；每组在 globalConfig 内有同 id 的派生组
+   *  （全局默认层编辑面）；旧档缺席 = 未声明） */
+  agentConfig?: AgentConfigEntry[];
 }
 
 // —— 宿主行集派生（偏好文件——宿主单例无实例差量层） ——

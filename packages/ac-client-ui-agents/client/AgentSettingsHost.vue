@@ -249,6 +249,8 @@ watch(
           :timers="settings.agentTimers.value"
           :llm-schemas="settings.llmSchemas.value"
           :pools="settings.pools.value"
+          :schema-units="settings.schemaUnits.value"
+          :global-settings="settings.globalSettings.value"
           :saving="savingConfig"
           :switching="switching"
           :dirty="dirty"

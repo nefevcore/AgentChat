@@ -36,18 +36,14 @@ import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
 // invalidate-from-0（该 Agent 全部会话一次 system 重置）。
 
 export const name = 'ac-persona';
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
-//    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
+// ── 扩展自述（A1 注册制目录）：运行时零依赖（type-only import）。per-Agent 参数面
+//    不设声明字段：人设正文的编辑面是 Agent 设置「人格」分区（AGENTS.md 文档），
+//    persona.json 单元的 text/file 是装配内联兜底（agent-data.md §四），不是面板项。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'persona',
   label: '人设注入',
   description: 'AGENTS.md / persona 文本角色块前置注入 system prompt（file 优先 text 回退）',
-  fields: [
-    { name: 'text', type: 'text', description: '人设正文（与 file 二选一，file 优先）' },
-    { name: 'file', type: 'file', description: '人设来源文件——裸名走 Agent 目录（如 AGENTS.md，AGENT.md 旧名兼容），路径走文件系统；frontmatter 自动剥离；可点「浏览…」选择' },
-    { name: 'enabled', type: 'boolean', default: true, description: '行为门控（软停用，行仍装载；Agent 可覆盖）——与装配开关不同层' },
-  ],
   listeners: [],
 };
 

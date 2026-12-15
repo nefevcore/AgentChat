@@ -1,11 +1,11 @@
 // ============================================================
 // ac-client-ui-agents/tests/agent-vocab.test.ts —— 档位词面单源（cr-1687）
 //
-// tag 退役后档位面 = toolMode / levels.browser 结构化字段 + 工具审批（Agent 层
-// 审批单元，cr-1730）；表单抉择组与选中档说明用 agentVocab。锁定：缺省档归一、
-// 开放词原样保显（不丢弃不谎报）、browser 行 id 与后端存储归位映射
-// （LEVELS_ROW_OF）不走散、审批值域与门同源 / 文案与会话档位同词根。（列表
-// 行卡徽章随 cr-1700 清单列只陈述身份退役。）
+// tag 退役后档位面 = toolMode / levels.browser 结构化字段；表单抉择组与选中档说明
+// 用 agentVocab。锁定：缺省档归一、开放词原样保显（不丢弃不谎报）、browser 行 id 与
+// 后端存储归位映射（LEVELS_ROW_OF）不走散。工具审批词面随 cr-1760 退役（按声明渲染
+// ——值词 / 文案住 ac-permission-gate 的 agentConfig），文本扫描锁改为「门归一值域 ⊆
+// 声明 enum」+「声明文案与会话档位同词根」。（列表行卡徽章随 cr-1700 退役。）
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容——同 settings-row.test）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -13,8 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AGENT_APPROVALS, APPROVAL_FOLLOW, BROWSER_LEVELS, BROWSER_ROW_ID, DEFAULT_TOOL_MODE, TOOL_MODES,
-  agentApprovalOf, approvalSelectOptions, approvalVocabOf,
+  BROWSER_LEVELS, BROWSER_ROW_ID, DEFAULT_TOOL_MODE, TOOL_MODES,
   browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf,
   toolModeItems, toolModeVocabOf, securityAllowedPathsOf,
 } from '../client/agentVocab.ts';
@@ -71,40 +70,33 @@ describe('cr-1687 · 浏览器层级词面', () => {
   });
 });
 
-describe('cr-1730 · 工具审批词面（Agent 层审批单元）', () => {
-  it('段序：未设置在前，其后由宽到严（三值——无全权档）；当前值：缺席 / null / 非字符串 = 未设置，存量词原样保显', () => {
-    expect(AGENT_APPROVALS.map((a) => a.id)).toEqual(['', 'allow', 'ask', 'deny']);
-    expect(AGENT_APPROVALS.map((a) => a.label)).toEqual(['跟随全局设置', '沙箱内自动放行', '每次询问', '一律拒绝']);
-    expect(agentApprovalOf(undefined)).toBe('');
-    expect(agentApprovalOf({})).toBe('');
-    expect(agentApprovalOf({ approval: null })).toBe('');
-    expect(agentApprovalOf({ approval: 1 })).toBe('');
-    expect(agentApprovalOf({ approval: 'deny' })).toBe('deny');
-    expect(agentApprovalOf({ approval: 'allow-full' })).toBe('allow-full'); // 存量词不丢弃
-  });
-
-  it('下拉选项：未设置 + 三值；已收录值不重复追加；未收录的存量词追加一项（选中态可见），说明如实陈述跳层', () => {
-    expect(approvalSelectOptions(APPROVAL_FOLLOW)).toEqual([
-      { value: '', label: '跟随全局设置' },
-      { value: 'allow', label: '沙箱内自动放行' },
-      { value: 'ask', label: '每次询问' },
-      { value: 'deny', label: '一律拒绝' },
-    ]);
-    expect(approvalSelectOptions('ask')).toHaveLength(4);
-    expect(approvalSelectOptions('allow-full').at(-1)).toEqual({ value: 'allow-full', label: 'allow-full（存量·门不识别）' });
-    expect(approvalVocabOf('allow-full').description).toContain('跳层');
-    expect(approvalVocabOf(APPROVAL_FOLLOW).description).toContain('通用');
-  });
-
-  it('值域与门同源（ac-permission-gate agentOnAsk 三值，无 full 档）；文案与会话档位下拉同词根（composeOptions APPROVAL_OPTIONS）——文本扫描锁定', () => {
+describe('工具审批（Agent 层审批单元——cr-1730 立行；cr-1760 按声明渲染，词面住 ac-permission-gate agentConfig）', () => {
+  it('门归一值域 ⊆ 声明 enum（Agent 面板下拉能选到的词，门必须认——cr-1759 两层同值域）；文案与会话档位下拉同词根——文本扫描锁定', () => {
     const gate = readFileSync(join(repoRoot, 'packages/ac-permission-gate/src/index.ts'), 'utf8');
-    const body = gate.slice(gate.indexOf('const agentOnAsk'), gate.indexOf('/** 全局层词')); // 止于全局层词的 doc 注释（其上提到 allow-full）
-
-    expect(body.length).toBeGreaterThan(0);
+    const start = gate.indexOf('const unitOnAsk');
+    const end = gate.indexOf('/** 会话层词');
+    expect(start).toBeGreaterThan(0); // 锚词守卫：锚被改写时切片不得静默扩到文件尾（锁退化不报错）
+    expect(end).toBeGreaterThan(start);
+    const body = gate.slice(start, end);
     for (const id of ['allow', 'ask', 'deny']) expect(body).toContain("v === '" + id + "'");
-    expect(body).not.toContain('allow-full'); // 全权档不在 Agent 层
+    expect(body).toContain('ON_ASK_FULL_VALUE'); // 全权档在持久两层（同一归一函数）
+    expect(gate).not.toContain('agentOnAsk'); // 分叉的归一函数已并源
+    const decl = readFileSync(join(repoRoot, 'packages/ac-permission-gate/src/global-config.ts'), 'utf8');
+    for (const id of ['allow', 'allow-full', 'ask', 'deny']) expect(decl).toContain("'" + id + "'"); // 声明 enum 全词在册
     const compose = readFileSync(join(repoRoot, 'packages/ac-client-ui-conversation/client/composeOptions.ts'), 'utf8');
-    for (const label of ['沙箱内自动放行', '每次询问', '一律拒绝']) expect(compose).toContain("label: '" + label + "'");
+    for (const label of ['沙箱内自动放行', '全权放行（慎用）', '每次询问', '一律拒绝']) {
+      expect(decl).toContain("'" + label + "'"); // 声明文案
+      expect(compose).toContain("label: '" + label + "'"); // 会话档位同词根
+    }
+  });
+
+  it('面板不再自持审批词面（cr-1760）：agentVocab 无审批导出；AgentPane 经声明通道 raw.units 读写', () => {
+    const vocab = readFileSync(join(repoRoot, 'packages/ac-client-ui-agents/client/agentVocab.ts'), 'utf8');
+    expect(vocab).not.toContain('AGENT_APPROVALS');
+    expect(vocab).not.toContain('approvalSelectOptions');
+    const pane = readFileSync(join(repoRoot, 'packages/ac-client-ui-agents/client/AgentPane.vue'), 'utf8');
+    expect(pane).toContain("setUnitKey(APPROVAL_UNIT, 'onAsk'");
+    expect(pane).not.toMatch(/props\.raw\.approval|raw\.approval\s*[=!]==|raw\.approval\)}/); // 代码面无审批专属键读写（注释提及退役不计）
   });
 });
 describe('cr-1732 · 沙箱允许路径读取（raw.security → 清单）', () => {

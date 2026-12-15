@@ -42,12 +42,18 @@ function llmPoolRefOf(pools: Record<string, any>, provider: unknown): string | u
  *  include 形态，数组形态容忍存量；档位可编辑性等 UI 判定消费，cr-1687） */
 export interface AgentConfigView extends AgentConfigViews {
   rows: string[];
+  /** 声明单元原始快照（cr-1760——保存 diff 基线） */
+  unitsSaved?: Record<string, Record<string, unknown>>;
 }
+
+
+
+
 
 /** Agent 配置双视图（get-config + SYSTEM/AGENTS.md 双 read-doc 并取 + 池名回显）。
  *  persona 文档双名同义（2026-09-16 对齐生态事实标准 AGENTS.md）：读序
  *  AGENTS.md 优先、AGENT.md（存量名）回退；保存归一写 AGENTS.md。 */
-export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentConfigView> {
+export async function getAgentConfig(agentId: string, rpc: Rpc, declaredUnits: readonly string[] = []): Promise<AgentConfigView> {
   const agentDoc = await rpc
     .call<{ content?: string }>('agents/read-doc', { agentId, name: 'AGENTS.md' })
     .catch(() => ({ content: undefined }));
@@ -66,13 +72,21 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
   ]);
   const c = cfgR.config ?? {};
   const ref = llmPoolRefOf(poolsR.llmProviders, c.provider);
-  // 工具审批（cr-1730）：Agent 层审批单元 settings['permission-gate'].onAsk。非字符串 /
-  // 缺席不落键（= 未设置）；存量词原样透出（表单保显可改）
-  const onAsk = (c.settings as Record<string, any> | undefined)?.['permission-gate']?.onAsk;
+  const settings = (c.settings ?? {}) as Record<string, unknown>;
+  // 声明单元（cr-1760）：按调用方给的单元名清单（config/schema 的 agentConfig——
+  // owning 包自述 per-Agent 参数面）原样物化为 raw.units[unit]；缺席单元不落键（= 继承态），
+  // 单元值须为非空对象（旧 string 形状 / 空对象视同未设置——不在声明面的形状不编辑）。
+  // 原始快照随行（保存时 diff——只写草稿动过的单元）
+  const units: Record<string, Record<string, unknown>> = {};
+  for (const unit of declaredUnits) {
+    const u = settings[unit];
+    if (u !== null && typeof u === 'object' && !Array.isArray(u) && Object.keys(u).length > 0) units[unit] = { ...u };
+  }
   // 沙箱（cr-1732）：Agent 层安全单元 settings.security 原样物化为 raw.security（非空
   // 对象才落键——缺席 / 空对象 = 未设置）。单元内其余键（workdir / 追加黑名单等）随行：
-  // 表单只编辑 allowedPaths，保存时不触碰它们
-  const securityUnit = (c.settings as Record<string, any> | undefined)?.['security'];
+  // 表单只编辑 allowedPaths，保存时不触碰它们。security 不进声明单元面（专属行）——
+  // 与 raw.units 互斥（调用方的单元清单由 schema 派生，不含 security）
+  const securityUnit = settings['security'];
   const view = {
     agent_id: String(c.id ?? agentId),
     name: c.name ?? c.description ?? c.id ?? agentId,
@@ -87,7 +101,7 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
       ...(ref ? { $ref: ref } : {}),
     },
     ...(c.maxSteps !== undefined ? { max_steps: c.maxSteps } : {}),
-    ...(typeof onAsk === 'string' ? { approval: onAsk } : {}),
+    ...(Object.keys(units).length > 0 ? { units } : {}),
     ...(securityUnit && typeof securityUnit === 'object' && !Array.isArray(securityUnit)
       && Object.keys(securityUnit).length > 0 ? { security: { ...securityUnit } } : {}),
   };
@@ -95,6 +109,9 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
     agent_id: view.agent_id,
     raw: view,
     effective: view,
+    /** 声明单元原始快照（保存 diff 的基线；不进 raw——不参与草稿脏检测的序列化；与 raw.units
+     *  不共享引用——草稿侧任何原地写都不得污染基线） */
+    unitsSaved: structuredClone(units),
     sysContent: sysR.content ?? '',
     agentContent: agentDoc.content ?? agentLegacyR.content ?? '',
     rows: (Array.isArray(c.rows) ? c.rows : Array.isArray(c.rows?.include) ? c.rows.include : [])
@@ -107,9 +124,15 @@ export async function getAgentConfig(agentId: string, rpc: Rpc): Promise<AgentCo
  *  连接定义（设置 → 模型管理），Agent 面不可覆盖。 */
 export async function saveAgentConfig(
   agentId: string,
-  payload: { config: Record<string, any>; sysContent?: string; agentContent?: string },
+  payload: {
+    config: Record<string, any>;
+    sysContent?: string;
+    agentContent?: string;
+    /** 声明单元原始快照（getAgentConfig 回包——保存 diff 基线；缺省 = 无 diff 面） */
+    unitsSaved?: Record<string, Record<string, unknown>>;
+  },
   rpc: Rpc,
-): Promise<{ success?: boolean; error?: string }> {
+): Promise<{ success?: boolean; error?: string; unitsAfter?: Record<string, Record<string, unknown>> }> {
   const bodyCfg = payload.config;
   const llm = (bodyCfg.llm ?? {}) as Record<string, any>;
   const patch: Record<string, unknown> = {};
@@ -135,10 +158,32 @@ export async function saveAgentConfig(
   // cr-1729）。只写表单编辑的单元：其余设置单元归装配通道（raw.settings）与
   // Agent 基座视图，不经此映射。
   const units: Record<string, unknown> = {};
-  // 工具审批（cr-1730）：三值写 onAsk；'' / null = 恢复继承（单元级 null——审批链
-  // 回落全局层）
-  const approval = bodyCfg.approval;
-  if (approval !== undefined) units['permission-gate'] = approval ? { onAsk: approval } : null;
+  // 声明单元（cr-1760）：草稿 units vs 原始快照逐单元 diff——有差异的单元写字段级补丁
+  //（草稿缺的键 = null 删键 → 回落全局层 / 行缺省；草稿整单元清空 = 单元级 null 删单元）。
+  // 审批行（cr-1730 的专属 raw.approval 映射退役）走本通道：单元 'permission-gate'
+  const draftUnits: Partial<Record<string, Record<string, unknown>>> = (bodyCfg.units ?? {}) as Record<string, Record<string, unknown>>;
+  for (const [unit, saved] of Object.entries(payload.unitsSaved ?? {})) {
+    const draft = draftUnits[unit];
+    // 草稿整单元缺席 / 空 = 恢复继承（单元级 null——服务端删单元文件）
+    if (draft === undefined || Object.keys(draft).length === 0) { units[unit] = null; continue; }
+    const keys = new Set([...Object.keys(saved), ...Object.keys(draft)]);
+    const diff: Record<string, unknown> = {};
+    let changed = false;
+    for (const k of keys) {
+      if (JSON.stringify(draft[k]) === JSON.stringify(saved[k])) continue;
+      changed = true;
+      if (k in draft) diff[k] = draft[k];
+      else diff[k] = null;
+    }
+    if (!changed) continue;
+    units[unit] = diff;
+  }
+  // 草稿里有、快照里无的单元（原继承态 → 首次覆盖）：整单元写入
+  const savedUnits = payload.unitsSaved ?? {};
+  for (const [unit, draft] of Object.entries(draftUnits)) {
+    if (draft === undefined || unit in savedUnits || Object.keys(draft).length === 0) continue;
+    units[unit] = { ...draft };
+  }
   // 沙箱允许路径（cr-1732）：只写 allowedPaths 一个键（单元内其余键不动）。清空 =
   // 恢复默认：单元内无其余键 → 单元级 null（回到未设置）；有 → 键级 null
   const security = bodyCfg.security;
@@ -149,6 +194,22 @@ export async function saveAgentConfig(
   }
   if (Object.keys(units).length > 0) patch.settings = units;
   await rpc.call('agents/update-config', { agentId, patch });
+  // 回传确认后的单元快照：按服务端 patch 语义（applyConfigPatch：字段 null 删键、单元 null 删单元——
+  // cr-1729 删单元落盘）把已发补丁应用到旧快照。调用方据此刷新 diff 基线——否则「删键保存 →
+  // 加回原值再保存」会被陈旧基线判为未改动而静默丢失（cr-1760 评审 H1）
+  const unitsAfter: Record<string, Record<string, unknown>> = {};
+  for (const [unit, saved] of Object.entries(payload.unitsSaved ?? {})) unitsAfter[unit] = { ...saved };
+  for (const [unit, p] of Object.entries(units)) {
+    if (p === null) { delete unitsAfter[unit]; continue; }
+    const patch = p as Record<string, unknown>;
+    const cur = { ...(unitsAfter[unit] ?? {}) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null) delete cur[k];
+      else cur[k] = v;
+    }
+    if (Object.keys(cur).length > 0) unitsAfter[unit] = cur;
+    else delete unitsAfter[unit];
+  }
   // 文档双写：空串=删（sysEnabled off 语义）
   if (typeof payload.sysContent === 'string') {
     await rpc.call('agents/save-doc', { agentId, name: 'SYSTEM.md', content: payload.sysContent }).catch(() => undefined);
@@ -156,7 +217,7 @@ export async function saveAgentConfig(
   if (typeof payload.agentContent === 'string') {
     await rpc.call('agents/save-doc', { agentId, name: 'AGENTS.md', content: payload.agentContent }).catch(() => undefined);
   }
-  return { success: true };
+  return { success: true, unitsAfter };
 }
 
 /** 会话 Token 用量返回形（session/tokens 归一面——webui 同款） */

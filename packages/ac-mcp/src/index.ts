@@ -657,8 +657,8 @@ export const Config: z<McpRowOptions> = z.object({
   })).description('放行基线（cordis.yml mcp 行 config；运行时清单缺省读数据根 mcp.json——文件存在即整体替换本基线）'),
 }) as z<McpRowOptions>;
 
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
-//    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
+// ── 扩展自述（A1 注册制目录）：运行时零依赖（type-only import）；per-Agent 参数面
+//    字段形状自 cr-1760 起住 global-config.ts（agentConfig——与 globalConfig 同居）。
 import type { ExtensionMeta } from 'ac-extension-core';
 import type {} from 'ac-config'; // config/changed 事件目录类型增强（监听 owning 包）
 export const extension: ExtensionMeta = {
@@ -666,10 +666,6 @@ export const extension: ExtensionMeta = {
   label: 'MCP 工具发现',
   description: '首 run 懒建连 + tools/list 发现注册；服务器清单 = 清单文件（settings.mcp.file，缺省数据根 mcp.json）分层合成——Agent 差异层指向自己的清单即覆盖；暴露面按生效清单收敛（非 MCP 工具不动）；listChanged 通知驱动自动重发现（对账 + 事件面）',
   automatic: true,
-  fields: [
-    { name: 'file', type: 'file', default: 'mcp.json', description: 'MCP 服务器清单文件（JSON：{ "servers": [...] } 或裸数组；条目 name 必填，url 或 command+args 二选一，可选 headers/env/enabled/connectTimeoutMs/insecure/transport）。相对路径锚定数据根；文件存在即整体替换行基线，改动下一 run 热生效；Agent 差异层指向自己的清单文件即覆盖（可含池外服务器，run 时动态加载建连）' },
-    { name: 'enabled', type: 'boolean', default: true, description: '行为门控（false = 本层生效范围收敛 MCP 工具暴露为空；全局停用可被 Agent 差异层 true 覆盖——settingsOf 合成）' },
-  ],
   listeners: [{ event: 'loop/before-run', role: 'MCP 懒建连 + 暴露面收敛', description: '首 run 前完成服务器建连与工具发现注册；按 per-Agent 生效清单收敛 MCP 工具暴露', respectsEnabled: true }],
 };
 

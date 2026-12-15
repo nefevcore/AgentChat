@@ -109,59 +109,10 @@ export function browserLevelEditable(equippedRows: readonly string[]): boolean {
   return equippedRows.includes(BROWSER_ROW_ID);
 }
 
-// ── 工具审批（cr-1730 2026-12-12）──
-// Agent 层 = settings['permission-gate'].onAsk，审批链第二层（会话键 approval >
-// Agent 层 > 全局层 > 缺省 ask）。值域三值、无全权档——全权放行只在会话键与
-// 全局 config 两层合法，Agent 层手写 allow-full 门不认（跳层，cr-1261 /
-// cr-1688）。值词与门同源（ac-permission-gate agentOnAsk），文案与会话档位
-// 下拉同词根（ac-client-ui-conversation composeOptions APPROVAL_OPTIONS）
-// ——tests/agent-vocab.test.ts 文本扫描锁定。
+// 工具审批词面（cr-1730）自 cr-1760 起退役：Agent 设置「工具审批」行按声明渲染——值词 /
+// 文案 / 说明住 ac-permission-gate/src/global-config.ts 的 agentConfig（与全局设置「权限
+// 审批」节同一份声明），面板不再自持词面。
 
-/** Agent 层审批词（三值） */
-export type AgentOnAsk = 'allow' | 'ask' | 'deny';
-
-export interface ApprovalVocab {
-  /** '' = 未设置（跟随全局层） */
-  id: '' | AgentOnAsk;
-  /** 下拉选项名 */
-  label: string;
-  /** 选中档 / 继承态说明（说明位） */
-  description: string;
-}
-
-/** 未设置词：单元缺席或 onAsk 非三值（门跳层）——链落全局层 */
-export const APPROVAL_FOLLOW = '';
-
-/** 段序：未设置在前，其后由宽到严（同会话档位下拉与通用节声明序） */
-export const AGENT_APPROVALS: readonly ApprovalVocab[] = [
-  { id: '', label: '跟随全局设置', description: '未设置时按「通用」设置的权限审批缺省处置（均未设置 = 每次询问）。' },
-  { id: 'allow', label: '沙箱内自动放行', description: '需审批的调用免弹卡放行，保留沙箱检查（沙箱外路径、机密文件仍拦）。' },
-  { id: 'ask', label: '每次询问', description: '需审批时弹卡问人；无人会话（定时 / Agent 间 / 群）问不出即拒绝。' },
-  { id: 'deny', label: '一律拒绝', description: '需审批的调用一律拒绝，不弹卡。' },
-];
-
-/** 当前值（raw.approval——rosterApi 自审批单元物化）：三值原样；其余非空字符串
- *  （存量手写词，如 allow-full）原样保显；缺席 / null（清除标记）/ 非字符串 = 未设置 */
-export function agentApprovalOf(raw: unknown): string {
-  const v = (raw as Record<string, unknown> | null | undefined)?.approval;
-  return typeof v === 'string' ? v : '';
-}
-
-export function approvalVocabOf(id: string): ApprovalVocab {
-  return AGENT_APPROVALS.find((a) => a.id === id) ?? {
-    id: id as AgentOnAsk,
-    label: id,
-    description: '存量词——Agent 层只认 allow / ask / deny，门按跳层处理（等同未设置，回落全局层）。',
-  };
-}
-
-/** 下拉选项：未设置 + 三值 + 当前值保显（未收录的存量词追加一项，选中态可见） */
-export function approvalSelectOptions(current: string): Array<{ value: string; label: string }> {
-  const opts = AGENT_APPROVALS.map(({ id, label }) => ({ value: id, label }));
-  return current !== '' && !opts.some((o) => o.value === current)
-    ? [...opts, { value: current, label: current + '（存量·门不识别）' }]
-    : opts;
-}
 // ── 沙箱允许路径（cr-1732 2026-12-12）──
 // Agent 层安全单元 settings.security 的 allowedPaths——沙箱轴（与审批轴正交）：
 // 允许根 = 会话当前工作目录 ∪ 本清单 ∪ 会话挂载的工作区根 / 共享授予 / Agent

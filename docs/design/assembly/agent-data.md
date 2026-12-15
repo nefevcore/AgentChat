@@ -104,11 +104,16 @@ rebase 收窄为定义面指纹校准 + config 保留，origin 策略面只余 c
   空间，黑名单恒优先；deny 键经 `denyExtrasOf`。
 - 编辑面（cr-1732）：Agent 设置「沙箱 → 允许路径」行，只编辑 `allowedPaths`
   （单元内其余键原样保留、如实列出）；清空 = 恢复默认（单元内无其余键即删单元）。
+  本单元**不进声明面**（cr-1760）——多行胶囊清单是专属控件行（webui-standard-controls
+  §4.2 语义耦合维持原位），走 `raw.security` 专属通道而非 `raw.units`。
   单元是授权工件：`update_agent_profile` 工具面禁写（cr-1262），运营者写口 =
   宿主编辑面（`agents/update-config`）。
 
-> 新插件指南：需要 per-Agent 可编辑配置 → 声明单元名，走 <unit>.json；
-> 需要积累性状态 → 自建目录（append-only 语义），勿混入配置单元。
+> 新插件指南：需要 per-Agent 可编辑配置 → 声明单元名，走 <unit>.json；**要进设置面板**
+>（Agent 设置「行配置」分区 + 全局设置同名项两个 scope）→ owning 包声明模块导出
+> `agentConfig`（契约与聚合见 [global-config-declaration.md §八](../platform/global-config-declaration.md)，
+> cr-1760）——字段形状只写这一份，面板不再手写；需要积累性状态 → 自建目录（append-only
+> 语义），勿混入配置单元。
 
 ## 五、积累性状态（非配置——不可重写面）
 

@@ -20,8 +20,15 @@
 //（模型 / 思考强度 / 工具调用模式 / 浏览器层级 / 工具审批）：模型行 = 单下拉按
 // 连接分组（cr-1722），思考强度之外的 schema 字段只在存量覆盖时保显（可复位
 // ——不制造看不见的覆盖）；工具审批 = Agent 层审批单元（settings['permission-
-// gate'].onAsk 三值，审批链第二层：会话键 > Agent 层 > 全局层；无全权档），
-// 值经 raw.approval 读写（rosterApi 映射），未设置 = 跟随全局、恢复继承 = 删
+// gate'].onAsk 四档——cr-1759 与全局层同值域，审批链第二层：会话键 > Agent 层
+// > 全局层；cr-1760 起按声明渲染——与全局设置「权限审批」节同一份字段声明，
+// 专属词面退役），
+// 「行配置」分区（cr-1760）：已装备行的声明单元字段——config/schema 的 agentConfig
+// 按 scope=agent 草稿态渲染（raw.units[unit]，保存时 rosterApi diff 成 patch.settings）；
+// 与全局设置 scope=global 同一份声明两处渲染，三套手工面（ExtensionMeta.fields /
+// ac.rows[].configKeys 现值推断 / GlobalConfigField 手写组）收编为一个契约。
+// 值经 raw.units['permission-gate'].onAsk 读写（cr-1760 声明通道；cr-1730 的 raw.approval
+// 映射退役），未设置 = 跟随全局、恢复继承 = 删
 // 单元。档位抉择 = kit Segmented + 选中档说明进说明位；带「未设置」态的行
 //（模型 / 思考强度 / 工具审批）用 Select + 恢复钮，词面同源 agentVocab。编辑写
 // 沙箱分区 = 沙箱轴的编辑面（settings.security.allowedPaths，与审批轴正交；对本
@@ -40,7 +47,9 @@ import { TimerPane } from 'ac-client-ui-timer/client/api';
 // 模型发现 / 池模型归一化经 ui-llm-pool（池域词汇，domain→domain 契约边）
 import { discoverPoolModels, fetchPoolModels, poolDefaultModel, poolModelPickerOptions, poolModelReachable, poolModelRefLabel, type PoolModelSelectOption } from 'ac-client-ui-llm-pool/client/api';
 import { avatarUrl, uploadAvatar } from './rosterApi.ts';
-import { APPROVAL_FOLLOW, DEFAULT_TOOL_MODE, agentApprovalOf, securityAllowedPathsOf, approvalSelectOptions, approvalVocabOf, browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf, toolModeItems, toolModeVocabOf } from './agentVocab.ts';
+import { DEFAULT_TOOL_MODE, securityAllowedPathsOf, browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf, toolModeItems, toolModeVocabOf } from './agentVocab.ts';
+import AgentUnitFields from './AgentUnitFields.vue';
+import type { AgentConfigEntry } from 'ac-client-ui-settings/client/api';
 import { globalDefaultModelOf, type ModelPools } from './modelSummary.ts';
 import { scrollReveal } from './scrollReveal.ts';
 
@@ -56,6 +65,10 @@ const props = defineProps<{
   timers: TimerEntry[];
   llmSchemas: Record<string, any[]>;
   pools: ModelPools;
+  /** 声明单元组（cr-1760：config/schema 的 agentConfig——审批行 + 「行配置」分区的数据源） */
+  schemaUnits: AgentConfigEntry[];
+  /** 全局默认层 settings.<unit>（继承态说明读出） */
+  globalSettings: Record<string, unknown>;
   saving?: boolean;
   /** 有未保存编辑（撤销 / 保存钮启闭） */
   dirty?: boolean;
@@ -310,16 +323,69 @@ function setBrowserLevel(v: string): void {
   emit('update:raw', { ...props.raw, levels: Object.keys(levels).length > 0 ? levels : null });
 }
 
-// ── 工具审批（cr-1730）：Agent 层审批单元——审批链第二层（会话键 > Agent 层 >
-//    全局层）。值读 raw.approval（rosterApi 自 settings['permission-gate'].onAsk
-//    物化；null = 清除标记 = 未设置）；'' 写回 = 恢复继承（保存时单元级 null，
-//    服务端删单元文件，链回落全局层）──
-const approvalValue = computed(() => agentApprovalOf(props.raw));
-const approvalVocab = computed(() => approvalVocabOf(approvalValue.value));
-const approvalOptions = computed(() => approvalSelectOptions(approvalValue.value));
-function setApproval(v: string): void {
-  emit('update:raw', { ...props.raw, approval: v === APPROVAL_FOLLOW ? null : v });
+// ── 声明单元（cr-1760）：审批行 + 「行配置」分区共用草稿通道 raw.units[unit]──
+/** 审批单元（Agent 设置「默认会话设置 → 工具审批」行——按声明渲染；cr-1730 的专属词面退役） */
+const APPROVAL_UNIT = 'permission-gate';
+const approvalEntry = computed(() => props.schemaUnits.find((u) => u.unit === APPROVAL_UNIT));
+const approvalField = computed(() => approvalEntry.value?.fields.find((f) => f.name === 'onAsk'));
+/** 「行配置」分区：除审批外的声明单元，且对应行在本 Agent 菜单内（未装备 = 该行不跑，配置无意义） */
+const rowConfigUnits = computed(() => props.schemaUnits.filter((u) => u.unit !== APPROVAL_UNIT && props.rows.includes(u.unit)));
+const openUnits = ref<Set<string>>(new Set());
+function toggleUnit(unit: string): void {
+  const next = new Set(openUnits.value);
+  if (next.has(unit)) next.delete(unit);
+  else next.add(unit);
+  openUnits.value = next;
 }
+function unitDraft(unit: string): Record<string, unknown> | undefined {
+  const u = props.raw.units as Record<string, Record<string, unknown>> | undefined;
+  return u?.[unit];
+}
+/** 单元覆盖键数（折叠组头徽章「覆盖 N」；0 = 继承态） */
+function overrideCountOf(unit: string): number {
+  return Object.keys(unitDraft(unit) ?? {}).length;
+}
+/** 写草稿：value undefined = 从单元删键；单元删空 = 从 raw.units 删单元 */
+function setUnitKey(unit: string, name: string, value: unknown): void {
+  const units = { ...((props.raw.units as Record<string, Record<string, unknown>> | undefined) ?? {}) };
+  const cur = { ...(units[unit] ?? {}) };
+  if (value === undefined) delete cur[name];
+  else cur[name] = value;
+  if (Object.keys(cur).length > 0) units[unit] = cur;
+  else delete units[unit];
+  const next = { ...props.raw };
+  if (Object.keys(units).length > 0) next.units = units;
+  else delete next.units;
+  emit('update:raw', next);
+}
+/** 审批行说明：覆盖态 = 声明 Agent 说明；继承态 = 读出全局层去向 */
+const approvalDesc = computed(() => {
+  const f = approvalField.value;
+  if (f === undefined) return '';
+  const base = f.agentDescription ?? f.description ?? '';
+  const d = unitDraft(APPROVAL_UNIT);
+  if (d !== undefined && 'onAsk' in d) return base;
+  const g = (props.globalSettings[APPROVAL_UNIT] as Record<string, unknown> | undefined)?.onAsk;
+  const label = g !== undefined && f.enum !== undefined
+    ? (f.enumLabels?.[String(g)] ?? String(g))
+    : (f.enumLabels?.[String(f.default)] ?? String(f.default));
+  return '跟随全局设置——未设置时按「权限审批」节的全局缺省处置（当前：' + label + '）。' + (base ? ' ' + base : '');
+});
+/** 审批下拉：继承首项 + 四档（文案同声明——与全局设置「权限审批」节同词根） */
+const approvalOptions = computed(() => {
+  const f = approvalField.value;
+  if (f === undefined || f.enum === undefined) return [];
+  return [{ value: '', label: '跟随全局设置' }, ...f.enum.map((v) => ({ value: v, label: f.enumLabels?.[v] ?? v }))];
+});
+const approvalValue = computed(() => {
+  const d = unitDraft(APPROVAL_UNIT);
+  return d !== undefined && typeof d.onAsk === 'string' ? d.onAsk : '';
+});
+/** 审批行覆盖态（与 AgentUnitFields.isOverridden 同义——审批行单列在「默认会话设置」分区，不经渲染器） */
+const approvalOverridden = computed(() => {
+  const d = unitDraft(APPROVAL_UNIT);
+  return d !== undefined && 'onAsk' in d;
+});
 // ── 沙箱允许路径（cr-1732）：Agent 层安全单元 settings.security 的 allowedPaths——
 //    沙箱轴（与审批轴正交）：允许根 = 会话当前工作目录 ∪ 本清单 ∪ 会话挂载的工作区
 //    根 / 共享授予 / Agent 专用空间，黑名单恒优先；相对路径按会话当前工作目录解析。
@@ -511,20 +577,41 @@ async function onAvatarFile(e: Event) {
           <FieldRow v-else label="浏览器层级" :description="browserVocab.description" short-control style="--field-ctrl-w: 220px">
             <Segmented :items="browserItems" :model-value="browserValue" @update:model-value="setBrowserLevel" />
           </FieldRow>
-          <!-- 工具审批（cr-1730）：Agent 层审批单元——审批链第二层（会话键 > Agent 层
-               > 全局层），三值无全权档；未设置 = 跟随全局，恢复继承 = 删单元（保存时）。
-               会话的「工具审批」压过本行；委派子任务只认发起会话的审批 -->
-          <FieldRow
-            label="工具审批"
-            :description="approvalVocab.description"
-            :non-default="approvalValue !== ''"
-            short-control
-          >
-            <Select :options="approvalOptions" :model-value="approvalValue" @update:model-value="setApproval" />
-            <IconAction v-if="approvalValue !== ''" icon="rotate-ccw" label="恢复继承（删除本 Agent 的审批设置，回落全局设置）" @click="setApproval(APPROVAL_FOLLOW)" />
-          </FieldRow>
+          <!-- 工具审批（cr-1730 立行；cr-1760 改声明渲染——审批单元 permission-gate 的 onAsk
+               字段，与全局设置「权限审批」节同一份声明）：审批链第二层（会话键 > Agent 层
+               > 全局层），四档同值域（cr-1759）；未设置 = 跟随全局，恢复继承 = 删单元
+              （保存时）。会话的「工具审批」压过本行；委派子任务只认发起会话的审批 -->
+          <template v-if="approvalField">
+            <FieldRow
+              :label="approvalField.label"
+              :description="approvalDesc"
+              :non-default="approvalOverridden"
+              short-control
+            >
+              <Select :options="approvalOptions" :model-value="approvalValue" @update:model-value="setUnitKey(APPROVAL_UNIT, 'onAsk', $event || undefined)" />
+              <IconAction v-if="approvalOverridden" icon="rotate-ccw" label="恢复继承（删除本 Agent 的审批设置，回落全局设置）" @click="setUnitKey(APPROVAL_UNIT, 'onAsk', undefined)" />
+            </FieldRow>
+          </template>
         </FieldGroup>
-        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备与行内配置不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图。</div>
+        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图；已装备行的参数配置见下方「行配置」。</div>
+      </section>
+
+      <!-- ====== 行配置（cr-1760）：已装备行的声明单元字段——同一份声明两个 scope（全局
+           设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层 agents/<id>/
+           <unit>.json）。折叠组：组头 = 行名 + 覆盖数；未装备的行不列（行不跑，配置无意义） ====== -->
+      <section v-if="rowConfigUnits.length > 0" class="as-sec">
+        <h4 class="as-sec-title">行配置</h4>
+        <div v-for="u in rowConfigUnits" :key="u.unit" class="ap-unit">
+          <button type="button" class="ap-unit-head" :aria-expanded="openUnits.has(u.unit)" @click="toggleUnit(u.unit)">
+            <Icon name="chevron-right" :size="12" class="ap-unit-chev" :class="{ 'is-open': openUnits.has(u.unit) }" />
+            <span class="ap-unit-name">{{ u.label }}</span>
+            <span class="ui-badge dim ap-unit-id" :title="'单元 ' + u.unit">{{ u.unit }}</span>
+            <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" title="本 Agent 覆盖了 N 个字段">覆盖 {{ overrideCountOf(u.unit) }}</span>
+            <span v-else class="ap-unit-inherit">继承全局</span>
+          </button>
+          <AgentUnitFields v-if="openUnits.has(u.unit)" class="ap-unit-body" :unit="u" :draft="unitDraft(u.unit)" :inherited="(globalSettings[u.unit] as Record<string, unknown> | undefined)" @set="(name, v) => setUnitKey(u.unit, name, v)" />
+        </div>
+        <div class="as-anno">取值序：本 Agent 覆盖 > 全局设置的同名项 > 行缺省；恢复继承 = 删除本 Agent 的覆盖。装配（装什么行）在「插件与装配 → Agent 壳」。</div>
       </section>
 
 
@@ -663,6 +750,23 @@ async function onAvatarFile(e: Event) {
 .ap-doc > .ui-check { align-self: flex-start; }
 
 .ap-llm-extra { flex: 1; min-width: 140px; max-width: 320px; }
+/* 行配置折叠组：组头 = 展开钮 + 行名 + 单元 id + 覆盖徽章（kit .ui-row 扁平行语言） */
+.ap-unit { display: flex; flex-direction: column; }
+.ap-unit + .ap-unit { margin-top: var(--space-1); }
+.ap-unit-head {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-1);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ap-unit-head:hover { background: var(--bg-hover); }
+.ap-unit-head:focus-visible { outline: var(--focus-ring, 2px solid var(--primary)); outline-offset: 2px; }
+.ap-unit-chev { flex: none; color: var(--text-3); transition: transform var(--dur-fast, 120ms); }
+.ap-unit-chev.is-open { transform: rotate(90deg); }
+.ap-unit-name { font-size: var(--fs-md); font-weight: 500; }
+.ap-unit-id { font-weight: 400; }
+.ap-unit-inherit { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); }
+.ap-unit-body { margin: var(--space-1) 0 var(--space-2) var(--space-5); }
 /* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
 .ap-paths { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .ap-path-list { display: flex; flex-wrap: wrap; gap: 6px; }

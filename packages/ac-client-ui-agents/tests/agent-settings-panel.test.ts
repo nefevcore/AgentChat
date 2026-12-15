@@ -18,7 +18,8 @@
 // cr-1726：新建弹窗是两处入口的唯一实现并自管提交（agents/create / 忙态守卫 / 失败
 // 不关窗）——聊天名册（AgentList）内联表单退役，经源码对拍锁定。
 // cr-1730：「基本信息」+「模型」合并为「默认会话设置」分区（行序同全局同名节），补
-//「工具审批」行（Agent 层审批单元 raw.approval：未设置 = 跟随全局，恢复继承写 null）。
+//「工具审批」行；cr-1760：审批行改按声明渲染（raw.units['permission-gate']）+ 增「行配置」
+// 分区（已装备行的声明单元字段——草稿通道 raw.units，与全局设置同一份声明）。
 // cr-1732：增「沙箱」分区（允许路径——raw.security.allowedPaths 的胶囊清单编辑：添加 /
 // 移除 / 恢复默认；多行控件不并排）。
 // cr-1734：定时任务分区的条目清单改 kit 扁平行（名称 + 摘要，不装字段组）+ 分区尾注。
@@ -342,7 +343,7 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
   const base = {
     agentId: 'a1',
     agents: [{ id: 'a1', name: '甲', avatar: null }, { id: 'a2', name: '乙', avatar: null }],
-    rows: ['browser', 'fs-tools'],
+    rows: ['browser', 'fs-tools', 'shell-tools'],
     raw: { name: '甲', toolMode: 'tc-programmatic', levels: { browser: 'observe', collab: 'admin' } },
     effective: { name: '甲' },
     sysContent: '', sysEnabled: false, agentContent: '', agentEnabled: false,
@@ -355,6 +356,17 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
       ],
     },
     pools: { llmProviders: {} },
+    // 声明单元组（cr-1760）：审批行 + 「行配置」分区（shell-tools 在 rows 内 → 列出）
+    schemaUnits: [
+      { unit: 'permission-gate', label: '权限审批', owner: 'ac-permission-gate', fields: [{ name: 'onAsk', label: '工具审批', type: 'string', enum: ['allow', 'allow-full', 'ask', 'deny'], enumLabels: { allow: '沙箱内自动放行', 'allow-full': '全权放行（慎用）', ask: '每次询问', deny: '一律拒绝' }, default: 'ask', description: '审批处置', agentDescription: '对本 Agent 的处置。' }] },
+      { unit: 'shell-tools', label: '命令执行', owner: 'ac-shell-tools', fields: [
+        { name: 'defaultTimeout', label: '命令缺省超时（毫秒）', type: 'number', min: 0, step: 1000, default: 30000, description: '未传 timeout 时的缺省' },
+        { name: 'enabled', label: '启用命令执行', type: 'boolean', default: true, description: '行为门控' },
+        { name: 'timeoutAction', label: '超时处置', type: 'string', enum: ['handoff', 'kill'], enumLabels: { handoff: '转后台继续（推荐）', kill: '终止进程' }, default: 'handoff', description: '超时后的处置' },
+      ] },
+      { unit: 'memory', label: '记忆时间线', owner: 'ac-memory', fields: [{ name: 'maxTokens', label: '注入 token 预算', type: 'number', min: 0, step: 1000, default: 2000 }] },
+    ],
+    globalSettings: { 'permission-gate': { onAsk: 'allow' } },
   };
 
   function mountEditor(overrides: Record<string, unknown> = {}, listeners: Record<string, (...a: never[]) => void> = {}) {
@@ -391,7 +403,8 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     const { root } = mountEditor({}, { onRevert: () => events.push('revert'), onSave: () => events.push('save') });
     await tick();
     expect(root.querySelectorAll('.ui-tab')).toHaveLength(0);
-    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['默认会话设置', '沙箱', '人格', '定时任务']);
+    // 「行配置」分区（cr-1760）在场：rows 含 shell-tools（声明单元）→ 列在默认会话设置之后
+    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['默认会话设置', '行配置', '沙箱', '人格', '定时任务']);
     expect(nameField(root)?.value).toBe('甲');
     expect(root.querySelector('.as-form-sub')?.textContent).toContain('a1');
     expect(root.querySelector('button[aria-label="更换头像"]')).not.toBeNull(); // 头像 = 换图入口（编辑徽章引导）
@@ -499,38 +512,87 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     expect(sectionLabels(bare.root)).toEqual(['模型', '思考强度', '工具调用模式', '浏览器层级', '工具审批']);
   });
 
-  it('工具审批（cr-1730）：未设置 = 跟随全局（无恢复钮、不点左条）；选项无全权档；选择写回 raw.approval，其余字段随行', async () => {
+  it('工具审批（cr-1730 立行；cr-1760 声明渲染）：未设置 = 跟随全局（无恢复钮、不点左条）+ 说明位读出全局层当前值；选项 = 继承 + 声明四档；选择写回 raw.units[permission-gate].onAsk，其余字段随行', async () => {
     const { root, updates } = mountEditor();
     await tick();
     const row = rowOf(root, '工具审批');
     expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('跟随全局设置');
     expect(row.classList.contains('is-non-default')).toBe(false);
     expect(row.querySelector('button[aria-label^="恢复继承"]')).toBeNull();
-    expect(row.textContent).toContain('权限审批缺省处置'); // 说明位读出继承去向
+    expect(row.textContent).toContain('跟随全局设置——未设置时按「权限审批」节的全局缺省处置（当前：沙箱内自动放行）'); // 全局层 onAsk=allow 的文案
     const menu = await openSelect(root, '工具审批');
-    expect(optionNames(menu)).toEqual(['跟随全局设置', '沙箱内自动放行', '每次询问', '一律拒绝']);
+    expect(optionNames(menu)).toEqual(['跟随全局设置', '沙箱内自动放行', '全权放行（慎用）', '每次询问', '一律拒绝']);
     optionNamed(menu, '沙箱内自动放行').click();
-    expect(updates.at(-1)?.approval).toBe('allow');
+    expect(updates.at(-1)?.units).toEqual({ 'permission-gate': { onAsk: 'allow' } });
     expect(updates.at(-1)).toMatchObject({ toolMode: 'tc-programmatic', levels: { browser: 'observe', collab: 'admin' } });
   });
 
-  it('工具审批覆盖态（cr-1730）：点亮非默认左条 + 说明位出选中档说明 + 恢复继承钮；恢复继承写 null（保存时删单元）', async () => {
-    const { root, updates } = mountEditor({ raw: { name: '甲', approval: 'ask' } });
+  it('工具审批覆盖态：点亮非默认左条 + 说明位出声明 Agent 说明 + 恢复继承钮；恢复继承 = 从 raw.units 删单元（保存时 diff 成单元级 null）', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', units: { 'permission-gate': { onAsk: 'ask' } } } });
     await tick();
     const row = rowOf(root, '工具审批');
     expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('每次询问');
     expect(row.classList.contains('is-non-default')).toBe(true);
-    expect(row.textContent).toContain('弹卡问人');
+    expect(row.textContent).toContain('对本 Agent 的处置'); // 声明 agentDescription
     row.querySelector<HTMLButtonElement>('button[aria-label^="恢复继承（删除本 Agent 的审批设置"]')!.click();
-    expect(updates.at(-1)?.approval).toBeNull();
+    expect('units' in (updates.at(-1) ?? {})).toBe(false);
   });
 
-  it('工具审批清除标记视同未设置：null 不出行内覆盖态', async () => {
-    const { root } = mountEditor({ raw: { name: '甲', approval: null } });
+  it('行配置分区（cr-1760）：只列已装备行（shell-tools 在 rows；memory 不在 → 不列）；折叠组头出行名 / 单元 id / 继承态或覆盖数；展开后字段行按声明渲染，说明位读出继承值；改值写回 raw.units', async () => {
+    const { root, updates } = mountEditor();
     await tick();
-    const row = rowOf(root, '工具审批');
-    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('跟随全局设置');
+    const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '行配置')!;
+    const heads = Array.from(section.querySelectorAll('.ap-unit-head'), (h) => h.textContent?.replace(/\s+/g, ' ').trim());
+    expect(heads).toEqual(['命令执行shell-tools继承全局']); // 文本节点无空格（图标 + 三段 span）
+    expect(root.querySelector('.auf')).toBeNull(); // 未展开不渲染字段
+    section.querySelector<HTMLButtonElement>('.ap-unit-head')!.click();
+    await tick();
+    const row = rowOf(section as HTMLElement, '命令缺省超时（毫秒）');
+    expect(row.textContent).toContain('缺省：30000'); // 继承态：全局层无该键 → 读出声明缺省
     expect(row.classList.contains('is-non-default')).toBe(false);
+    const input = row.querySelector<HTMLInputElement>('input[type="number"]')!;
+    input.value = '45000';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await tick();
+    expect(updates.at(-1)?.units).toEqual({ 'shell-tools': { defaultTimeout: 45000 } });
+  });
+
+  it('行配置字段类型（评审 T1）：布尔继承态按全局层 / 声明缺省显示（整单元缺席 ≠ 关）；枚举下拉「继承」首项带 enumLabels 文案；布尔改值写草稿', async () => {
+    const { root, updates } = mountEditor({ globalSettings: { 'permission-gate': { onAsk: 'allow' }, 'shell-tools': { timeoutAction: 'kill' } } });
+    await tick();
+    const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '行配置') as HTMLElement;
+    section.querySelector<HTMLButtonElement>('.ap-unit-head')!.click();
+    await tick();
+    // 布尔：草稿整单元缺席（draft undefined）→ 继承态读声明缺省 true → 开关为开（开关行 .auf-row，非 FieldRow）
+    const boolRow = Array.from(section.querySelectorAll('.auf-row')).find((r) => r.textContent?.includes('启用命令执行'))!;
+    expect(boolRow.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+    expect(boolRow.classList.contains('is-non-default')).toBe(false);
+    expect(boolRow.textContent).toContain('缺省：true');
+    boolRow.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    await tick();
+    expect(updates.at(-1)?.units).toEqual({ 'shell-tools': { enabled: false } });
+    // 枚举：全局层 timeoutAction=kill → 继承首项文案用 enumLabels「终止进程」
+    const menu = await openSelect(section as HTMLElement, '超时处置');
+    expect(optionNames(menu)[0]).toBe('继承（终止进程）');
+    expect(optionNames(menu)).toEqual(['继承（终止进程）', '转后台继续（推荐）', '终止进程']);
+    const enumRow = rowOf(section, '超时处置');
+    expect(enumRow.textContent).toContain('继承全局：kill');
+  });
+
+  it('行配置覆盖态：raw.units 有该单元 → 组头「覆盖 N」+ 字段行左条 + 恢复继承钮；恢复继承删键，单元删空即从 raw.units 删单元', async () => {
+    const { root, updates } = mountEditor({ raw: { name: '甲', units: { 'shell-tools': { defaultTimeout: 45000 } } } });
+    await tick();
+    const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '行配置')!;
+    expect(section.querySelector('.ap-unit-head')?.textContent).toContain('覆盖 1');
+    section.querySelector<HTMLButtonElement>('.ap-unit-head')!.click();
+    await tick();
+    const row = rowOf(section as HTMLElement, '命令缺省超时（毫秒）');
+    expect(row.classList.contains('is-non-default')).toBe(true);
+    expect(row.textContent).not.toContain('缺省：'); // 覆盖态说明不出继承值
+    row.querySelector<HTMLButtonElement>('button[aria-label^="恢复继承"]')!.click();
+    expect('units' in (updates.at(-1) ?? {})).toBe(false);
   });
 
   it('沙箱允许路径（cr-1732）：未配置 = 空态提示、无左条无恢复钮、多行控件不并排；回车写回 raw.security.allowedPaths（首尾空白去除，写后清空输入）', async () => {

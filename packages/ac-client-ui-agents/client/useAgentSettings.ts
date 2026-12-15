@@ -27,7 +27,8 @@
 import { ref, computed } from 'vue';
 import type { AgentConfigViews, AssemblyData, AssemblyPatch, PoolData } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
-import { defaultRpc, getAssembly, getLlmSchemas, getPools, saveAssembly, sortedAgentSettingsTabs } from 'ac-client-ui-settings/client/api';
+import { defaultRpc, getAssembly, getGlobalConfig, getGlobalConfigSchema, getLlmSchemas, getPools, saveAssembly, sortedAgentSettingsTabs } from 'ac-client-ui-settings/client/api';
+import type { AgentConfigEntry } from 'ac-client-ui-settings/client/api';
 import { resyncRetry } from 'ac-client-runtime';
 import { fetchAgents } from './index.ts';
 import { deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
@@ -97,6 +98,13 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
   const llmSchemas = ref<Record<string, any[]>>({});
   const pools = ref<PoolData>({ llmProviders: {}, searchProviders: {} });
   const agents = ref<AgentBrief[]>([]);
+  /** 声明单元组（cr-1760：config/schema 的 agentConfig——「行配置」分区的数据源；Agent 面板
+   *  在场即取一次：宿主 useSettings 的同次 loadMeta 不共享闭包，本编排自足） */
+  const schemaUnits = ref<AgentConfigEntry[]>([]);
+  /** 全局默认层 settings.<unit> 现值（继承态说明位读出「继承全局：X」；缺省态回落声明 default） */
+  const globalSettings = ref<Record<string, unknown>>({});
+  /** 当前 Agent 的声明单元原始快照（保存 diff 基线——rosterApi getAgentConfig 回包） */
+  const agentUnitsSaved = ref<Record<string, Record<string, unknown>>>({});
   const loading = ref(false);
   /** 最近一次动作的错误（宿主就地渲染 FeedbackNotice；每次动作开头清空——
    *  此前只写不渲染，保存 / 加载失败对用户不可见） */
@@ -145,17 +153,23 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     loading.value = true;
     error.value = '';
     try {
-      const [llmR, poolR, agentsR] = await Promise.allSettled([
+      const [llmR, poolR, agentsR, schemaR, globalR] = await Promise.allSettled([
         getLlmSchemas(),
         getPools(),
         fetchAgents(defaultRpc),
+        getGlobalConfigSchema(),
+        getGlobalConfig(),
       ]);
       if (llmR.status === 'fulfilled') llmSchemas.value = llmR.value;
       if (poolR.status === 'fulfilled') pools.value = poolR.value;
       if (agentsR.status === 'fulfilled') agents.value = agentsR.value.agents;
-      const failed = [llmR, poolR, agentsR].filter(r => r.status === 'rejected') as PromiseRejectedResult[];
+      if (schemaR.status === 'fulfilled') schemaUnits.value = schemaR.value.units ?? [];
+      // 全局层 settings 非对象（损坏文件）= 空继承层——读取器同款降级
+      const gs: unknown = globalR.status === 'fulfilled' ? globalR.value.config?.settings : undefined;
+      if (gs !== null && typeof gs === 'object' && !Array.isArray(gs)) globalSettings.value = gs as Record<string, unknown>;
+      const failed = [llmR, poolR, agentsR, schemaR, globalR].filter(r => r.status === 'rejected') as PromiseRejectedResult[];
       if (failed.length > 0) {
-        error.value = `部分元数据加载失败（${failed.length}/3 项）：${failed.map(f => errMsg(f.reason)).join('; ')}`;
+        error.value = `部分元数据加载失败（${failed.length}/5 项）：${failed.map(f => errMsg(f.reason)).join('; ')}`;
       }
     } finally {
       loading.value = false;
@@ -185,6 +199,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     agentAssembly.value = null;
     agentAssemblySaved.value = '';
     agentAssemblyError.value = '';
+    agentUnitsSaved.value = {};
   }
 
   let agentLoadSeq = 0;
@@ -206,7 +221,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     agentAssemblyError.value = '';
     error.value = '';
     try {
-      const data = await getAgentConfig(id, defaultRpc);
+      const data = await getAgentConfig(id, defaultRpc, schemaUnits.value.map((u) => u.unit));
       if (seq !== agentLoadSeq) return false; // 已切走：丢弃过期响应
       applyAgentViews(id, data);
     } catch (e) {
@@ -243,6 +258,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
     agentId.value = id;
     agentRaw.value = data.raw;
     agentEffective.value = data.effective;
+    agentUnitsSaved.value = data.unitsSaved ?? {};
     agentRows.value = data.rows;
     sysContent.value = data.sysContent;
     sysEnabled.value = data.sysContent.trim().length > 0;
@@ -322,12 +338,15 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
         delete config.disabledSettings;
         delete config.plugins;
       }
-      await saveAgentConfig(targetId, {
+      const saved = await saveAgentConfig(targetId, {
         config,
         sysContent: sysSnap,
         agentContent: agentSnap,
+        unitsSaved: agentUnitsSaved.value,
       }, defaultRpc);
       if (targetId !== agentId.value) return false; // 保存期间已切走：不回写他人基线
+      // 单元 diff 基线随已发补丁刷新（服务端语义回放）——下一次保存以新基线算 diff
+      if (saved.unitsAfter !== undefined) agentUnitsSaved.value = saved.unitsAfter;
       if (agentAssembly.value !== null) await refreshAssembly(targetId);
       agentSaved.value = stateKey();
       if (timersDirtyOnEntry) {
@@ -434,8 +453,9 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
   return {
     // 状态
     llmSchemas, pools, agents,
+    schemaUnits, globalSettings,
     loading, error,
-    agentId, agentRaw, agentEffective, agentRows,
+    agentId, agentRaw, agentEffective, agentRows, agentUnitsSaved,
     sysContent, sysEnabled, agentContent, agentEnabled,
     agentTimers, agentDirty,
     agentAssembly, agentAssemblyDirty, agentAssemblyError,

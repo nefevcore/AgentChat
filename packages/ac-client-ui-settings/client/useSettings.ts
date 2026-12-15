@@ -27,8 +27,10 @@ export function useSettings() {
   const poolsLoaded = ref(false);
   const loading = ref(false);
   const error = ref('');
-  /** 全局配置声明目录（cr-1684 / cr-1757）：组按 section 路由到设置节、节派生左树
-   *  叶——壳层据此合并叶 + 判定当前节是否追加路由组（节内容 = 声明节组件自取渲染） */
+  /** 全局配置声明目录（cr-1684 / cr-1757）：组按 section 路由到设置节、节派生
+   *  左树叶——壳层据此合并叶 + 判定当前节是否追加路由组（节内容 = 声明节组件自取渲染）。
+   *  units 段由 Agent 设置编排层（ui-agents useAgentSettings）自取——本壳不持（每次 useSettings()
+   *  是独立闭包，跨包不共享） */
   const schemaGroups = ref<GlobalConfigEntry[]>([]);
   const schemaSections = ref<GlobalConfigSectionEntry[]>([]);
 
@@ -76,7 +78,7 @@ export function useSettings() {
   async function loadGlobal(): Promise<void> {
     try {
       const data = await api.getGlobalConfig();
-      globalConfig.value = data.config;
+      globalConfig.value = data.config ?? {}; // 回包缺席 config（旧后端）= 空对象——saveGlobal 的「空即拒写」防线接管
       globalSaved.value = snapshot(globalConfig.value);
     } catch (e: any) {
       error.value = `加载全局配置失败: ${e.message}`;

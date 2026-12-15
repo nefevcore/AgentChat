@@ -37,7 +37,7 @@ const loading = ref(true);
 const loadError = ref('');
 /** 写后回读现值（写后面貌以服务端为准） */
 async function reload(): Promise<void> {
-  config.value = (await getGlobalConfig()).config;
+  config.value = (await getGlobalConfig()).config ?? {};
 }
 const writer = useConfigWriter(reload);
 
@@ -46,7 +46,7 @@ async function load(): Promise<void> {
   try {
     const [schema, cfg] = await Promise.all([getGlobalConfigSchema(), getGlobalConfig()]);
     entries.value = schema.groups.filter((g) => g.section === props.section);
-    config.value = cfg.config;
+    config.value = cfg.config ?? {};
     loadError.value = '';
   } catch (e) {
     loadError.value = '全局配置目录不可用：' + (e instanceof Error ? e.message : String(e));
