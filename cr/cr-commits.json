@@ -1,6 +1,6 @@
 {
- "scannedHead": "3cee7e7f4cfbab9c1a16409a483fd18ad1c5f71f",
- "generatedAt": "2026-12-14T09:00:00.411Z",
+ "scannedHead": "1e0e5a1d08ff38cfe38ab54cdcc959d9afc7c415",
+ "generatedAt": "2026-12-15T00:45:58.764Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11330,6 +11330,23 @@
     "sha": "c0dbe0c0aca929cdd39be408fb438144d5e49584",
     "date": "2026-12-14",
     "subject": "feat(llm-pool): cr-1741 新增 MiniMax Coding Plan（M Plan）连接模板 + api.minimax.cn 品牌图标映射——模板表只有开放平台 minimax，订阅 Key 用户手填公告 ID DeepSeek-V4.1-Flash-1017 被网关拒 unknown model 2013（真实 ID 为 DeepSeek-Flash）；协议库对该端点全链路（清单 / 流式 / 工具两步回放 / reasoning_content 回放 / 视觉）实测通过，不改协议层"
+   },
+   {
+    "sha": "046c304d2fedfe7c6f288997a72ba69ef51bf6b4",
+    "date": "2026-12-14",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1741（随功能提交 c0dbe0c0 / 台账提交 3cee7e7f 入反向索引）"
+   }
+  ],
+  "1742": [
+   {
+    "sha": "1e0e5a1d08ff38cfe38ab54cdcc959d9afc7c415",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1742（cr-log.md + cr-meta.json——随功能提交入反向索引）"
+   },
+   {
+    "sha": "dce0a52cd703e0ea8422bc40150ca10d1367fc4d",
+    "date": "2026-12-15",
+    "subject": "feat(shell-conversation): cr-1742 群节奏引导行去掉刻度数字——行文只剩档位词 + storm 冷却句 + 唤醒面；闸（groupWakeMuted）与档位判定零变化，刻度仍算只是不进文。GroupPulse 删 mineCost / raw、删 formatTokensZh（引导行是其唯一消费方），GroupShim.recentSpend 收窄为仅返回 cost（viewer 参数保留：权重仍按 viewer 的 rhythmWeights 取）；冷却句不再给线值（与 send_group 回执同措辞）。用户裁决：计费等效量 / 折合总量 / 本人占比对模型没有可操作性。全量单测 589 文件 5101 测试全绿"
    }
   ]
  }
