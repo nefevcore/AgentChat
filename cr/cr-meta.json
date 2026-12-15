@@ -2832,6 +2832,70 @@
    "refs": [
     1748
    ]
+  },
+  "1750": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#dual-view"
+   ],
+   "refs": [
+    1326,
+    1328
+   ]
+  },
+  "1751": {
+   "status": "done",
+   "scopes": [
+    "#usage",
+    "#webui"
+   ],
+   "refs": [
+    1398,
+    1052,
+    1570
+   ]
+  },
+  "1752": {
+   "status": "done",
+   "scopes": [
+    "#archive"
+   ],
+   "refs": [
+    1556,
+    1245,
+    1206
+   ]
+  },
+  "1753": {
+   "status": "done",
+   "scopes": [
+    "#agents",
+    "#webui"
+   ],
+   "refs": [
+    1739
+   ]
+  },
+  "1754": {
+   "status": "done",
+   "scopes": [
+    "#archive",
+    "#session"
+   ],
+   "refs": [
+    1701
+   ]
+  },
+  "1755": {
+   "status": "done",
+   "scopes": [
+    "#archive",
+    "#session"
+   ],
+   "refs": [
+    1189
+   ]
   }
  }
 }

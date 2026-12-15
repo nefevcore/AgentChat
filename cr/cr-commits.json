@@ -1,6 +1,6 @@
 {
- "scannedHead": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
- "generatedAt": "2026-12-15T01:56:41.819Z",
+ "scannedHead": "1c17bcfca8e637b8f9210a955275b72970f62870",
+ "generatedAt": "2026-12-15T10:38:46.166Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3932,6 +3932,13 @@
     "subject": "docs(platform): cr-1038 super-agent 大计划成文——对标 OpenAI Dots 与 DeepSeek dsh/dsh-superagent-prototype 的差距研究收敛为八线分批路线（P0 底稿固化 sandbox/research 两份入库解 gap-backlog §五.8 挂账 → P1 按 source 降档安全前置〔gap-backlog §A.1，seam 现成〕 → P2 compaction 会话压缩硬前提〔ac-compaction-core + epoch 语义〕 → P3-P6 cr-835 域层 B1-B4 既定序 → P7 体验线 E1 渐进披露/E2 PTY 持久 shell/E3 plan mode）；§二底座已覆盖八项勿重复建设（Worker 层/异步全双工/KV-cache 纪律/事件溯源账本/审批链路等）；§四 Dots 差异五项标有意取舍，Spaces 形态共享产物空间为唯一真空白进开放裁决；批次表按 cr-1026 两层验收（测试标准过程门 + 验证目标目的态）；不动底层（信封路由/状态机/编排零改动）；cr check 六锁全绿"
    }
   ],
+  "842": [
+   {
+    "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
+    "date": "2026-12-15",
+    "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   }
+  ],
   "848": [
    {
     "sha": "c8648482062ba7d5f6bc34d6d0e122e36ac4c747",
@@ -4875,6 +4882,11 @@
     "sha": "1038c3e4761212edeb3b6d07213b9cdf97d07ac0",
     "date": "2026-11-14",
     "subject": "refactor(time): cr-1052/1053 时间出口统一收敛——日/月键派生一律 UTC 并收口纯函数"
+   },
+   {
+    "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
+    "date": "2026-12-15",
+    "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
    }
   ],
   "1053": [
@@ -6068,6 +6080,11 @@
     "sha": "7ecf503656477d66cda03ba559952862a0281214",
     "date": "2026-11-21",
     "subject": "feat(session): cr-1190 压缩 V3 实施——注入驱动整理轮 + session_digest 结构化提交（B1-B6）：archive-review-request 请求注入行 + 机制信 deliver 唤醒整理轮（reviewRun 机制面退役）；摘要单一事实源住 archive-summary 注入行（compaction 事件只带边界+stats，foldDigestOf 单源回放头，digest 行在场时 v2 事件摘要头停发）；触发器注册式（token 阈值缺省可扩展）；无提交退化合法态（边界照落、摘要行缺席）；前端 compressSession→archiveSession 符号统一；请求行 wrapper 回放档 + 摘要行永留主日志（isCompactionRow 扩展）；writer 实证三连修：v1/v2 混合会话行面判定（header.version 分流错位）、splitForArchive 补 viewer 回放计量（伪行 32.5 万 token 漏计归档恒空）、boundary 改 archivedOriginal 取源（防摘要行自 shadow 回放头蒸发）；整理 hint 瘦身（删主线 ac-archive 遗物条目）；archive-row.test 重写 V3 断言全集 51/51、全量单测 3345"
+   },
+   {
+    "sha": "1c17bcfca8e637b8f9210a955275b72970f62870",
+    "date": "2026-12-15",
+    "subject": "feat(archive): cr-1754 cr-1755 归档总结长度护栏 + 旧代摘要行随代物理归档"
    }
   ],
   "1191": [
@@ -7343,6 +7360,11 @@
     "sha": "2b40a907de497f59b8462141ac8d274cc8e89f08",
     "date": "2026-11-28",
     "subject": "fix(usage): cr-1398 整理轮记账守卫词形走散根修——usage-run 信带 origin（envelope 契约 + ledger settleRun 透传）+ 主线守卫扩 meta.origin=archive 并 discardStepPending + 宿主 usage.report 受理面跳过整理轮；不扩 isArchiveReviewRun（保 ws-bridge 压缩轮可见）"
+   },
+   {
+    "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
+    "date": "2026-12-15",
+    "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
    }
   ],
   "1400": [
@@ -8791,6 +8813,11 @@
     "sha": "a1cff9171751ffc0b8c97da0613da6abb92ff47d",
     "date": "2026-12-03",
     "subject": "feat(archive): cr-1548/1549/1556 归档预算解析链补全——会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省。cr-1548：resolveArchiveBudgets 入 ac-archive-core 单源（shell 触发判定 budgetsFor 与宿主 session/tokens 分母同调——两侧各写一份曾是口径走散源头）。cr-1549：会话级上限改住 conv-settings 域（meta/conv-settings/<会话键>.json archiveMaxContextTokens——按会话键寻址与判定者无关，接待会话换 agent 不失效；取代 1548 的 archive.json.conversations 表）。cr-1556：三机制档 maxSelfContextTokens / maxGroupContextTokens（群成员流 gid~member，GroupShim.isMemberStream 名册判定）/ maxReceptionContextTokens（接待会话，inbound.isReception 登记面）同缺省 120K（自会话原 40 万，用户裁决对齐）；新增全局层 config.json settings.archive 同名三键；档键缺席不回落 maxContextTokens（机制桶不配置即收紧）；键面不可辨公理——档语义问登记层。实测群成员流阈值 50 万 → 6 万，nana 161K / neko 117K 从未压缩（压缩代 0）→ 归档后 6K"
+   },
+   {
+    "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
+    "date": "2026-12-15",
+    "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
    }
   ],
   "1557": [
@@ -10845,6 +10872,11 @@
     "sha": "c13f452055f09d58ea994d9b3f8fd80a5d43e256",
     "date": "2026-12-11",
     "subject": "chore(cr): cr-commits 投影同步——cr-1701 / cr-1702（869c7e68）入反向索引"
+   },
+   {
+    "sha": "1c17bcfca8e637b8f9210a955275b72970f62870",
+    "date": "2026-12-15",
+    "subject": "feat(archive): cr-1754 cr-1755 归档总结长度护栏 + 旧代摘要行随代物理归档"
    }
   ],
   "1702": [
@@ -11306,6 +11338,11 @@
     "sha": "cc449d873b05e0f94a1f10fd78eac53a72d0d2c8",
     "date": "2026-12-13",
     "subject": "chore(cr): 台账同步 cr-1739（cr-log.md + cr-meta.json + cr-commits 投影——随功能提交 785a9119 入反向索引；同批带上 cr-1738 索引行）"
+   },
+   {
+    "sha": "b7e0953ccaacd5a2f75e086a458befee5c138715",
+    "date": "2026-12-15",
+    "subject": "fix(agents): cr-1753 预设头像光学居中修正——气泡 / 拼图主体质心对齐画布中心"
    }
   ],
   "1740": [
@@ -11364,6 +11401,16 @@
     "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
     "date": "2026-12-15",
     "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   },
+   {
+    "sha": "d786e323219ced7270f86eef9ef8bf78efd3e66a",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（随功能提交 6cb61e97 / 台账提交入反向索引）"
+   },
+   {
+    "sha": "c72865424a101317c0b059fb02d9acf8261dbea2",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（cr-log.md + cr-meta.json——随功能提交 6cb61e97 入反向索引）"
    }
   ],
   "1744": [
@@ -11388,6 +11435,16 @@
     "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
     "date": "2026-12-15",
     "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   },
+   {
+    "sha": "d786e323219ced7270f86eef9ef8bf78efd3e66a",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（随功能提交 6cb61e97 / 台账提交入反向索引）"
+   },
+   {
+    "sha": "c72865424a101317c0b059fb02d9acf8261dbea2",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（cr-log.md + cr-meta.json——随功能提交 6cb61e97 入反向索引）"
    }
   ],
   "1746": [
@@ -11412,6 +11469,16 @@
     "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
     "date": "2026-12-15",
     "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   },
+   {
+    "sha": "d786e323219ced7270f86eef9ef8bf78efd3e66a",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（随功能提交 6cb61e97 / 台账提交入反向索引）"
+   },
+   {
+    "sha": "c72865424a101317c0b059fb02d9acf8261dbea2",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（cr-log.md + cr-meta.json——随功能提交 6cb61e97 入反向索引）"
    }
   ],
   "1748": [
@@ -11419,6 +11486,16 @@
     "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
     "date": "2026-12-15",
     "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   },
+   {
+    "sha": "d786e323219ced7270f86eef9ef8bf78efd3e66a",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（随功能提交 6cb61e97 / 台账提交入反向索引）"
+   },
+   {
+    "sha": "c72865424a101317c0b059fb02d9acf8261dbea2",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（cr-log.md + cr-meta.json——随功能提交 6cb61e97 入反向索引）"
    }
   ],
   "1749": [
@@ -11426,6 +11503,51 @@
     "sha": "6cb61e9785b8ed10ec5b7c0f2fb163e6db7124c8",
     "date": "2026-12-15",
     "subject": "feat(webui): cr-1743 cr-1745 cr-1747 cr-1748 cr-1749 「插件与装配」面板精简与左树重做"
+   },
+   {
+    "sha": "d786e323219ced7270f86eef9ef8bf78efd3e66a",
+    "date": "2026-12-15",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（随功能提交 6cb61e97 / 台账提交入反向索引）"
+   },
+   {
+    "sha": "c72865424a101317c0b059fb02d9acf8261dbea2",
+    "date": "2026-12-15",
+    "subject": "chore(cr): 台账同步 cr-1743 cr-1745 cr-1747 cr-1748 cr-1749（cr-log.md + cr-meta.json——随功能提交 6cb61e97 入反向索引）"
+   }
+  ],
+  "1751": [
+   {
+    "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
+    "date": "2026-12-15",
+    "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   }
+  ],
+  "1752": [
+   {
+    "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
+    "date": "2026-12-15",
+    "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   }
+  ],
+  "1753": [
+   {
+    "sha": "b7e0953ccaacd5a2f75e086a458befee5c138715",
+    "date": "2026-12-15",
+    "subject": "fix(agents): cr-1753 预设头像光学居中修正——气泡 / 拼图主体质心对齐画布中心"
+   }
+  ],
+  "1754": [
+   {
+    "sha": "1c17bcfca8e637b8f9210a955275b72970f62870",
+    "date": "2026-12-15",
+    "subject": "feat(archive): cr-1754 cr-1755 归档总结长度护栏 + 旧代摘要行随代物理归档"
+   }
+  ],
+  "1755": [
+   {
+    "sha": "1c17bcfca8e637b8f9210a955275b72970f62870",
+    "date": "2026-12-15",
+    "subject": "feat(archive): cr-1754 cr-1755 归档总结长度护栏 + 旧代摘要行随代物理归档"
    }
   ]
  }
