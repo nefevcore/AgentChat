@@ -24,6 +24,7 @@ import { widenToolsForGating } from 'ac-agents';
 import { settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { createAgentSandboxCache, isLowRiskCommand, type SandboxResolverOptions, type SandboxWorkdirSource } from 'ac-sandbox-core';
 import { extraLowRiskListOf, hitsAllowlist } from './allowlist.ts';
+import { DEFAULT_DEFAULT_TIMEOUT, DEFAULT_MAX_TIMEOUT, DEFAULT_OUTPUT_MAX_LEN, DEFAULT_TIMEOUT_ACTION } from './defaults.ts';
 import { bashSpec, prepareBash, preparePwsh, pwshSpec } from './shells.ts';
 import { executeShellCommand, type ExecLimits } from './executor.ts';
 import * as fs from 'node:fs';
@@ -59,24 +60,15 @@ export interface ShellToolsSettings {
 
 export const name = 'ac-shell-tools';
 
-/** 超时处置缺省（'handoff'——声明与实现单源） */
-export const DEFAULT_TIMEOUT_ACTION: 'kill' | 'handoff' = 'handoff';
-
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
-//    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
+// ── 扩展自述（A1 注册制目录）：行装载即条目在、卸载即条目失；运行时零依赖
+//（type-only import）。契约：ac-extension-core。per-Agent 参数面的字段形状自
+//    cr-1760 起住 global-config.ts（agentConfig——构建期聚合、设置面板泛化渲染）。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'shell-tools',
   label: '命令执行',
   description: 'pwsh（Windows）/ bash（Unix）单平台命令工具 + job 管理（owner 隔离）；组装时按宿主平台注入其一。超时/输出预算 = settings.shell-tools 分层（行 config 基线 → 全局默认层 → Agent 差异层，执行期按 call.agentId 合成）。启停走 shell 能力标签（AgentConfig.tags）',
   automatic: true,
-  fields: [
-    { name: 'defaultTimeout', type: 'number', min: 0, step: 1000, default: 30_000, description: '命令缺省超时毫秒（未传 timeout 时；0 = 不限）——差异层覆盖后本 Agent 长任务免逐次传参' },
-    { name: 'maxTimeout', type: 'number', min: 0, step: 1000, default: 120_000, description: '命令超时上限毫秒（timeout 参数按本 Agent 生效值 clamp；0 = 不设上限）。defaultTimeout 收敛不超过它（两者同为 0 时即全不限）' },
-    { name: 'outputMaxLen', type: 'number', min: 0, step: 1000, default: 50_000, description: '单次命令输出最大保留字符数（超出中段截断并标注）' },
-    { name: 'timeoutAction', type: 'string', enum: ['handoff', 'kill'], default: DEFAULT_TIMEOUT_ACTION, description: '超时处置：handoff = 超时自动转后台 job 继续执行（前台返回已收集输出 + job_id，不杀进程；推荐）；kill = 树杀 + timed_out 报告（旧行为）' },
-    { name: 'extraLowRisk', type: 'list', description: '额外低风险命令白名单（cr-1217 面1 / cr-1218 语义）：按命令首部匹配 → risk 自评 allow（不弹审批卡，沙箱轴照拦），可后随参数（grep detail X / list -n 10）。供运营者声明仓库自有只读命令（如 node cr/cr.mjs list——解释器直调静态白名单一律 ask）。含管道/重定向/变量/复合命令不收' },
-  ],
 };
 
 export const inject = ['tools', 'jobs', 'agentLoop'];
@@ -100,9 +92,9 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   const sandboxOf = createAgentSandboxCache(options, () =>
     ctx.get('workspace') as SandboxWorkdirSource | undefined,
   );
-  const defaultTimeout = options.defaultTimeout ?? 30_000;
-  const maxTimeout = options.maxTimeout ?? 120_000;
-  const outputMaxLen = options.outputMaxLen ?? 50_000;
+  const defaultTimeout = options.defaultTimeout ?? DEFAULT_DEFAULT_TIMEOUT;
+  const maxTimeout = options.maxTimeout ?? DEFAULT_MAX_TIMEOUT;
+  const outputMaxLen = options.outputMaxLen ?? DEFAULT_OUTPUT_MAX_LEN;
   const timeoutAction = options.timeoutAction ?? DEFAULT_TIMEOUT_ACTION;
   const baseLimits: ExecLimits = { defaultTimeout, maxTimeout, outputMaxLen, timeoutAction };
 

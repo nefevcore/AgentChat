@@ -880,16 +880,13 @@ declare module '@agentchat/cordis' {
 // 不参与 system 前缀。
 
 export const name = 'ac-skill';
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
-//    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
+// ── 扩展自述（A1 注册制目录）：运行时零依赖（type-only import）；per-Agent 参数面
+//    字段形状自 cr-1760 起住 global-config.ts（agentConfig）。契约：ac-extension-core。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'skill',
   label: '技能注入',
   description: '技能目录指纹注入（cr-1249：before-run 指纹变化才落 context 行 + user 行双写——SKILLS 段退役，system 全静态；cr-1645：锚命中但回放读面无目录行〔压缩出清〕即重注）+ load_skill 按名加载 + /name 用户显式调用确定性注入',
-  fields: [
-    { name: 'whitelist', type: 'list', description: '全局技能白名单——留空 = 全部全局技能可见；本 Agent 专属技能不受此约束；每行一个技能名' },
-  ],
   listeners: [
     { event: 'loop/before-run', role: '目录指纹注入 + /name 手势判定', description: 'Agent 循环启动前拦截：技能目录指纹变化时落 context 行（跨 run 永久回放）+ 同字节 user 行双写（cr-1249——SKILLS 段退役）；当前触发消息尾部 user 块的 /<name> 判定——命中落账 + 工作数组双写（每消息一次）' },
     { event: 'loop/before-step', role: 'load_skill 技能增量驻留注入', description: '本 run 内 load_skill（直调/子调用）新登记的技能经 injectDurable 驻留注入——只注入本 run 新增（__injected__ 记账，已注入者后续步自然继承，不重拼全量）；落账归消费点 loop/inject-consumed' },

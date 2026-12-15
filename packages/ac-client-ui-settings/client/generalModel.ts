@@ -78,6 +78,12 @@ export function isSet(config: unknown, field: GlobalConfigField): boolean {
   return valueAt(config, field.key) !== undefined;
 }
 
+/** 是否走声明缺省（键缺席——未设置即生效的是代码兜底值；枚举 / 布尔无 placeholder，
+ *  控件直接显示兜底值，需显式标识让用户分辨「兜底」与「自设」——cr-1763） */
+export function isDefaultState(config: unknown, field: GlobalConfigField): boolean {
+  return !isSet(config, field) && field.default !== undefined;
+}
+
 /** 是否偏离声明缺省（FieldRow nonDefault 左条——显式设置且与缺省不同） */
 export function isNonDefault(config: unknown, field: GlobalConfigField): boolean {
   const v = valueAt(config, field.key);
@@ -139,6 +145,11 @@ export function parseCommit(field: GlobalConfigField, text: string): CommitParse
     }
     case 'list':
       return { kind: 'value', value: text.split('\n').map((s) => s.trim()).filter((s) => s !== '') };
+    case 'text':
+      // 多行文本（cr-1764 首次进目录：group.contractText）：空 = 回落内置正典——删键而非写 ''
+      // （写 '' 会被 isSet 判为「已设置」亮左条，视觉上与「回落」相反；string 型的空串清除
+      // 语义是有意的「空即有效值」，不波及）
+      return text.trim() === '' ? { kind: 'clear' } : { kind: 'value', value: text };
     case 'json': {
       try {
         return { kind: 'value', value: JSON.parse(text) };
@@ -146,8 +157,8 @@ export function parseCommit(field: GlobalConfigField, text: string): CommitParse
         return { kind: 'invalid', error: '须为合法 JSON' };
       }
     }
-    default: {
-      const v = field.type === 'text' ? text : text.trim();
+    default: { // string / file（text 已在上文 case 分流）
+      const v = text.trim();
       if (v !== '' && field.pattern !== undefined && !new RegExp(field.pattern).test(v)) {
         return { kind: 'invalid', error: '格式不正确' };
       }

@@ -18,22 +18,18 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-tools'; // ctx.tools 服务类型增强（type-only，无运行时依赖）
+import { DEFAULT_REPO, DEFAULT_SERVER } from './defaults.ts';
 import type { ExtensionMeta } from 'ac-extension-core';
 
 export const name = 'ac-issue-tools';
 
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明 ──
+// ── 扩展自述（A1 注册制目录）：per-Agent 参数面字段形状自 cr-1760 起住
+//    global-config.ts（agentConfig） ──
 export const extension: ExtensionMeta = {
   name: 'issue-tools',
   label: 'ISSUE 反馈',
   description: 'submit_issue 工具：把 ISSUE 发到 GitHub/Gitee 仓库（反馈通道）',
   automatic: true,
-  fields: [
-    { name: 'server', type: 'string', enum: ['github', 'gitee'], description: '默认托管台（缺省 github）' },
-    { name: 'repo', type: 'string', description: '目标仓库 owner/repo（缺省 = 本产品主仓库）' },
-    { name: 'apiBase', type: 'string', description: 'API 前缀覆盖（GitHub 兼容自建台，如 Gitea 的 https://git.example.com/api/v3）' },
-    { name: 'labels', type: 'list', description: '附加标签（与调用参数并集；Gitee 上限 5 个）' },
-  ],
 };
 export interface IssueToolsRowOptions {
   /** 托管台（缺省 github） */
@@ -56,8 +52,6 @@ interface IssueToolsSettings {
   labels?: string[];
 }
 
-const DEFAULT_SERVER = 'github';
-const DEFAULT_REPO = 'nefevcore/AgentChat';
 const GITHUB_API_BASE = 'https://api.github.com';
 const GITEE_API_BASE = 'https://gitee.com/api/v5';
 const ENV_TOKEN: Record<'github' | 'gitee', string> = { github: 'GITHUB_TOKEN', gitee: 'GITEE_TOKEN' };

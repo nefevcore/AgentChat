@@ -28,6 +28,7 @@ import { grepEntries, maxSeqOf, mintEntry, mintForgotten, parseTimeline, renderD
 import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源（cr-880）
 import { DreamController, type DreamSettings } from './dream.ts'; // cr-1254 记忆整理轮
 import type {} from 'ac-agents'; // ctx.agents 可选能力类型（type-only）
+import { DEFAULT_MAX_TOKENS } from './defaults.ts';
 
 /** 行配置（cordis.yml config / 构造直传） */
 export interface MemoryRowOptions {
@@ -47,8 +48,6 @@ export interface MemorySettings {
   /** 快照/delta 注入 token 预算（cr-1746 前只作用于快照） */
   maxTokens?: number;
 }
-
-const DEFAULT_MAX_TOKENS = 2000;
 
 /** 记忆行 source 词汇（context 行 source 字段；锚检测与 viewer 过滤共用） */
 export const MEMORY_SNAPSHOT_SOURCE = 'memory-snapshot';
@@ -602,13 +601,11 @@ declare module '@agentchat/cordis' {
 
 export const name = 'ac-memory';
 import type { ExtensionMeta } from 'ac-extension-core';
+// 扩展自述：per-Agent 参数面字段形状自 cr-1760 起住 global-config.ts（agentConfig）
 export const extension: ExtensionMeta = {
   name: 'memory',
   label: '记忆时间线',
   description: '长期记忆时间线（ctx.memory）：Agent 人格单文件 timeline.md（物化单调 seq）+ checkpoint/delta 流式注入（KV 零失效）+ memory_write/memory_grep/memory_forget 工具（forget = 遗忘归档回收站语义）',
-  fields: [
-    { name: 'maxTokens', type: 'number', min: 0, step: 1000, default: DEFAULT_MAX_TOKENS, description: '快照/delta 注入 token 预算（整数条截断 + 溢出注记）' },
-  ],
   listeners: [
     { event: 'loop/before-run', role: '静态指引注入（段注册制）', description: '字节恒定的 memory-guide（内容走 context 行协议）' },
     { event: 'loop/before-run', role: 'checkpoint/delta 注入（cr-1154）', description: '私有水位判定（.anchors.json：H>S delta / H=S 稳态 / 无锚或 H<S 快照重定基线）+ 落账/工作数组双写 + 锚推进' },

@@ -16,7 +16,7 @@ import SettingField from './SettingField.vue';
 import { deleteConfigKey, setConfigKey } from '../settingsApi.ts';
 import type { ConfigWriter } from '../configWriter.ts';
 import {
-  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault, isSet, isShortControl, parseCommit, valueAt,
+  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isDefaultState, isInstant, isNonDefault, isSet, isShortControl, parseCommit, valueAt,
 } from '../generalModel.ts';
 
 const props = defineProps<{
@@ -104,6 +104,7 @@ function commitText(): void {
     <div class="dc-info">
       <div class="dc-name">
         {{ label }}
+        <span v-if="isDefaultState(config, field)" class="ui-badge dim dc-default" :title="'未设置——当前生效的是声明缺省值'">缺省</span>
         <span v-if="owner" class="ui-badge dim dc-owner" :title="'声明方：' + owner">{{ owner }}</span>
       </div>
       <div v-if="field.description" class="dc-desc">{{ field.description }}</div>
@@ -124,6 +125,7 @@ function commitText(): void {
         @update:model-value="onUpdate"
       />
       <IconAction v-if="isSet(config, field)" icon="rotate-ccw" label="恢复缺省" @click="reset" />
+      <span v-if="isDefaultState(config, field)" class="ui-badge dim dc-default" :title="'未设置——当前生效的是声明缺省值'">缺省</span>
       <span v-if="owner" class="ui-badge dim dc-owner" :title="'声明方：' + owner">{{ owner }}</span>
     </div>
     <div v-if="isSet(config, field) && field.effect && field.effect !== 'immediate'" class="dc-effect">{{ effectTextOf(field) }}</div>
@@ -148,7 +150,8 @@ function commitText(): void {
 .dc-row.is-non-default::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primary); }
 .dc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dc-name { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }
-.dc-owner { font-weight: 400; }
+.dc-owner, .dc-default { font-weight: 400; }
+.dc-default { order: var(--field-order-action, 0); }
 .dc-desc { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.6; }
 
 /* 并排形态（FieldRow short-control，cr-1715）：包裹层读 FieldRow 下发的对齐值——主控件贴

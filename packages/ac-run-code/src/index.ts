@@ -24,17 +24,14 @@ export { __runCodeTestHooks } from './tool.ts';
 
 export const name = 'ac-run-code';
 
-// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明）──
+// ── 扩展自述（A1 注册制目录）：per-Agent 参数面字段形状自 cr-1760 起住
+//    global-config.ts（agentConfig） ──
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'run-code',
   label: '程序化执行',
   description: 'run_code 工具（程序化模式 PTC 内核）：模型写一段可擦除 TS 程序编排成批工具调用，只有最终返回值回上下文——大幅降低 token 消耗。子调用逐个走 ctx.tools.execute（能力轴/档位/黑名单/扫描/脱敏全自动生效）；worker 只做资源约束（maxWallMs/maxOutputBytes——2026-09-23 compute 轴退役，墙钟唯一时间防线，宿主单源不进参数表）。程序化 = 会话工具调用模式选择（tc-programmatic 词随本行注册，无需预配标签）',
   automatic: true,
-  fields: [
-    { name: 'defaultMaxWallMs', type: 'number', min: 0, step: 1000, default: 720_000, description: '墙钟预算毫秒（缺省 720000 = 实战自然完成 MAX×3；durable 用户应答等待冻结豁免；0 = 不限）——超限中止程序。宿主侧单源防线，程序参数不可见不可改' },
-    { name: 'defaultMaxOutputBytes', type: 'number', min: 0, step: 1024, default: 65_536, description: '输出字节上限（return 值与单条 log 共用口径；缺省 64KB；0 = 不限）——超出中段截断并标注' },
-  ],
 };
 
 // agentLoop/agents 进 inject（cr-881 起 SDK 投影 = PTC_SDK 段；cr-1049

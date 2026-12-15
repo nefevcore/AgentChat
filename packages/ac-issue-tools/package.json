@@ -20,7 +20,8 @@
           "tools"
         ]
       }
-    ]
+    ],
+    "globalConfig": { "module": "./src/global-config.ts" }
   },
   "dependencies": {
     "@agentchat/cordis": "workspace:*",

@@ -13,6 +13,8 @@
 // 暂停、子调用计费剔除冻结区间——预算约束机器时间，人的应答时间不是
 // 机器时间（「审批等待不计 compute」口径的执行化）。
 //
+import { DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_MAX_WALL_MS } from './defaults.ts';
+
 // worker 引导（实验结论 2026-09-17）：
 //   dev   = new URL('./worker.ts', import.meta.url)（TS 直跑）
 //   bundle= 同目录 worker.mjs（build-bundle 第二入口产物）
@@ -78,7 +80,7 @@ export interface RunCodeRowOptions {
  * cr-534 起单条 log 与 return 同口径共用本预算（退役 2000 字符独立上限——
  * 两套截断口径是认知税）。
  */
-const DEFAULTS = { maxWallMs: 720_000, maxOutputBytes: 64 * 1024 };
+const DEFAULTS = { maxWallMs: DEFAULT_MAX_WALL_MS, maxOutputBytes: DEFAULT_MAX_OUTPUT_BYTES };
 
 /** trace 上限（超出截断计 traceTruncated——卡片列表可视上限，防长循环程序撑爆步记录） */
 const TRACE_LIMIT = 50;

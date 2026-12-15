@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import type { GlobalConfigEntry, GlobalConfigField } from 'ac-extension-core';
 import {
-  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isInstant, isNonDefault,
+  boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isDefaultState, isInstant, isNonDefault,
   isSet, parseCommit, rowLabelOf, valueAt,
 } from '../client/generalModel.ts';
 
@@ -69,6 +69,21 @@ describe('cr-1684 · 现值与默认态', () => {
     const same = field({ key: 'settings.devMode', type: 'boolean', default: false });
     expect(isSet(config, same)).toBe(true); // 显式写了缺省值：已设置但非「偏离」
     expect(isNonDefault(config, same)).toBe(false);
+  });
+
+  it('parseCommit text 型（cr-1764）：空 / 全空白 = 删键回落（不写 ""——否则 isSet 亮左条与「回落」相反）；非空原样保留换行；string 型空串仍 = 写 ""（既有清除语义）', () => {
+    expect(parseCommit(field({ type: 'text' }), '')).toEqual({ kind: 'clear' });
+    expect(parseCommit(field({ type: 'text' }), '  \n  ')).toEqual({ kind: 'clear' });
+    expect(parseCommit(field({ type: 'text' }), '第一行\n第二行')).toEqual({ kind: 'value', value: '第一行\n第二行' });
+    expect(parseCommit(field({ type: 'string' }), '')).toEqual({ kind: 'value', value: '' }); // 不波及 string
+  });
+
+  it('isDefaultState（cr-1763）：键缺席且有声明缺省 = 走兜底（枚举 / 布尔无 placeholder，徽章标识）；显式写了缺省值不算', () => {
+    expect(isDefaultState(config, field({ key: 'settings.fileSnapshots.maxAgeDays', type: 'number', default: 30 }))).toBe(true);
+    expect(isDefaultState(config, field({ key: 'settings.nope.onAsk', type: 'string', enum: ['ask'], default: 'ask' }))).toBe(true);
+    expect(isDefaultState(config, field({ key: 'settings.nope.list', type: 'list' }))).toBe(false); // 无声明缺省：留空本身就是语义，不是「兜底」
+    expect(isDefaultState(config, field({ key: 'settings.devMode', type: 'boolean', default: false }))).toBe(false); // 显式写了 = 自设
+    expect(isDefaultState(config, field({ key: 'settings.fileSnapshots.maxBytes', type: 'number', default: 2097152 }))).toBe(false);
   });
 
   it('boolOf：布尔值原样；未设置 / 非法值 → 声明缺省 → false', () => {
