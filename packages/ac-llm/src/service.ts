@@ -40,6 +40,15 @@ import type {
   LlmUsage,
 } from './contract.ts';
 
+/**
+ * 服务端流内终止的步级停因词（cr-1761）：命中即视同流中途失败（aborted + streamError）。
+ * `error` = ac-openai-completions 流 EOF 无停因时合成的哨兵词；其余为 OpenAI 兼容网关
+ * 的非标准 finish_reason 原值（GLM：sensitive 输出审核拦截 / network_error 断流；OpenAI
+ * 官方 content_filter）。中性词 stop / tool_calls / length 与各适配器未归一原值
+ *（end_turn / max_tokens 等）不在表内——那是「模型正常停了」。
+ */
+const STREAM_TRUNCATION_STOP_REASONS: ReadonlySet<string> = new Set(['error', 'sensitive', 'network_error', 'content_filter']);
+
 /** LLM 域错误（机器可读 code）。显式字段赋值——参数属性不被 Node 原生
  *  TS strip-only 加载器支持（yml 文件路径行在无 tsx hook 的进程也会加载本文件） */
 export class LlmError extends Error {
@@ -414,6 +423,17 @@ export class LlmService extends Service {
       else throw err;
     } finally {
       this.ctx.emit('llm/delta-end', input, input.meta);
+    }
+    // cr-1761 流截断收敛：步级停因为非中性词 = 服务端在 HTTP 200 的流内终止了推理
+    //（适配器哨兵合成的 'error'——流 EOF 无停因；或网关原值 'sensitive' / 'network_error' /
+    // 'content_filter'——GLM 审核拦截 / 断流形态）。此前只认抛错为失败，这类残缺响应
+    // 被当成完整回答 → loop 判 completed + 空终稿。与抛错路径同款收敛：aborted + streamError
+    //（已流出的思考/正文照常保留，cr-1042），loop 据此 error 收束——不新增 run 收束词。
+    // 中性词（stop / tool_calls / length 及各适配器未归一原值如 end_turn / max_tokens）
+    // 不在此判定——它们是「模型正常停了」，归一现状见 run-finish-vocabulary §六。
+    if (!aborted && stopReason !== undefined && STREAM_TRUNCATION_STOP_REASONS.has(stopReason)) {
+      aborted = true;
+      streamError = `模型流被服务端终止（finish_reason=${stopReason}）`;
     }
     // 流末仍在思考相位（纯 reasoning 无正文/工具的收束步）：以流结束时刻
     // 收口——思考确实持续到了最后（中止形态用最后 reasoning 片时刻，

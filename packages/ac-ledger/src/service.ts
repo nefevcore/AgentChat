@@ -473,6 +473,9 @@ export class LedgerService extends Service {
       ...(step.elapsedMs !== undefined ? { elapsedMs: step.elapsedMs } : {}),
       ...(step.aborted === true ? { aborted: true } : {}),
       ...(step.textMs !== undefined ? { textMs: step.textMs } : {}),
+      // cr-1761：步级停因随 meter 落盘——诊断字段（此前缺席：run 异常收束后无从查证
+      // 末步 finish_reason 是什么，流截断 vs 正常停不可分辨）
+      ...(step.stopReason !== undefined ? { stopReason: step.stopReason } : {}),
     };
     const last = rows.at(-1);
     if (last !== undefined && Object.keys(meter).length > 0) Object.assign(last, meter);

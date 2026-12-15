@@ -57,6 +57,7 @@ export function segmentRowToPhaseRows(
       ...(s.elapsedMs !== undefined ? { elapsedMs: s.elapsedMs } : {}),
       ...(s.aborted === true ? { aborted: true } : {}),
       ...(s.textMs !== undefined ? { textMs: s.textMs } : {}),
+      ...(s.stopReason !== undefined ? { stopReason: s.stopReason } : {}),
     };
     const hasMeter = Object.keys(meter).length > 0;
     const reasoningRow: Record<string, unknown> | null = typeof s.reasoning === 'string' && s.reasoning !== ''

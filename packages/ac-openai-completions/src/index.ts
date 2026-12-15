@@ -354,6 +354,12 @@ export class OpenAICompletions {
       if (!response.body) throw new Error('LLM 响应缺少 body');
       armProgressTimeout(); // 响应头到达 = 进展（刷新至流静默窗口）
       const mapEvent = useResponses ? createResponsesChunkMapper() : null;
+      // cr-1761：流完整性哨兵——正常终止恒带停因片（finish_reason / response.completed）；
+      // 服务端推理中途截断（GLM：网络错误 / 输出审核拦截）常见形态 = 流直接 EOF、无停因、
+      // 无 usage。已产出内容却未见停因 = 流不完整，合成 stopReason='error' 片让聚合器
+      // （ac-llm chat）按流中途失败收敛——否则残缺响应被当成 completed + 空终稿。
+      // 不抛错：抛出即丢弃已流出的思考/正文（cr-1042 保真原则——部分聚合返回）。
+      let sawStop = false;
       for await (const data of sseDataEvents(response.body)) {
         armProgressTimeout(); // data 事件 = 进展（注释行不 yield、不刷新）
         if (data === '[DONE]') return;
@@ -364,8 +370,12 @@ export class OpenAICompletions {
           throw new Error(`LLM SSE 数据解析失败: ${data.slice(0, 200)}`);
         }
         const chunk = mapEvent !== null ? mapEvent(json) : mapChunk(json);
-        if (chunk) yield chunk;
+        if (chunk) {
+          if (chunk.stopReason !== undefined) sawStop = true;
+          yield chunk;
+        }
       }
+      if (!sawStop) yield { delta: '', stopReason: 'error' };
     } finally {
       clearTimeout(timer);
       this.controllers.delete(controller);
@@ -1030,8 +1040,17 @@ export function mapUsage(raw: any): CompletionsUsage {
   return usage;
 }
 
-/** OpenAI 兼容分片 → CompletionsChunk（空片返回 null 被跳过） */
+/**
+ * OpenAI 兼容分片 → CompletionsChunk（空片返回 null 被跳过）。
+ * cr-1761：流内 error 对象（顶层 `error` 键、无 choices——GLM 等网关在 HTTP 200 的
+ * SSE 流中途报告业务错误的形态）抛错而非静默丢弃。此前 mapChunk 返回 null → 聚合器
+ * 无感知 → 流「正常」结束 → loop 判 completed + 空终稿（2026-12-15 实锤：推理 27s
+ * 后一字未出、无 usage、run 标 completed）。
+ */
 export function mapChunk(json: any): CompletionsChunk | null {
+  if (json !== null && typeof json === 'object' && !Array.isArray(json) && 'error' in json && json.error != null) {
+    throw new Error(`LLM SSE 流内错误: ${JSON.stringify(json.error).slice(0, 300)}`);
+  }
   const choice = json?.choices?.[0];
   const delta = choice?.delta ?? {};
   const reasoning = delta.reasoning_content ?? delta.reasoning;

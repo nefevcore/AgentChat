@@ -198,6 +198,8 @@ export interface ProjectedStep {
    */
   elapsedMs?: number;
   usage?: { prompt: number; completion: number; total?: number };
+  /** 步级停因原值（cr-1761——随 meter 读回；诊断字段） */
+  stopReason?: string;
   ts?: number;
   toolCalls?: Array<{ id: string; name: string; arguments: string; result: unknown; subcall?: boolean; durationMs?: number }>;
 }
@@ -270,6 +272,8 @@ export interface JournalStep {
   reasoningMs?: number;
   /** 正文相位时长（毫秒；cr-766——步内相位粒度第二段） */
   textMs?: number;
+  /** 步级停因原值（cr-1761 落盘——诊断字段：流截断 vs 正常停事后可分辨） */
+  stopReason?: string;
   /**
    * 本步 API 流时间（毫秒，cr-772 落盘透传）+ 步用量——历史链栏速率段
    * （Σcompletion/ΣelapsedMs）数据源；与直播 after-step 帧同字段面。

@@ -113,3 +113,23 @@ describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () =>
     expect(steps[1]!.usage?.total).toBe(12);
   });
 });
+
+describe('cr-1761 步级停因 stopReason 随 meter 往返', () => {
+  const rows = [
+    { type: 'step/reasoning', run: 'r1', step: 0, text: '推演到一半', timestamp: 1000, seq: 1, aborted: true, stopReason: 'error' },
+    { type: 'run-end', run: 'r1', finish: 'error', errorMessage: '模型流被服务端终止', timestamp: 1200, seq: 3 },
+  ] as unknown as LedgerRow[];
+  it('v2 行 → meters → fold 投影：三词（reasoning/content/tool-call）末行承载均可读回', () => {
+    const rf = domainFactsOf('a', 2, rows, [], []).runs.get('r1')!;
+    expect(rf.meters.get(0)?.stopReason).toBe('error');
+    const steps = foldStepsOf(rf, [])!.steps;
+    expect(steps[0]!.stopReason).toBe('error');
+    expect(steps[0]!.aborted).toBe(true);
+  });
+  it('事件 → v2 行序列化（session-chain phaseRow）保留 stopReason', async () => {
+    const { eventToV2Row } = await import('../src/session-chain.ts');
+    const ev = domainFactsOf('a', 2, rows, [], []).runs.get('r1')!.events[0]!;
+    const row = eventToV2Row(ev) as Record<string, unknown>;
+    expect(row.stopReason).toBe('error');
+  });
+});

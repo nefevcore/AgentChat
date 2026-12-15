@@ -118,4 +118,50 @@ describe('错误步保真（cr-1042）', () => {
     expect(result.finish).toBe('error');
     expect(result.error).toContain('ECONNRESET');
   });
+
+  // cr-1761：服务端流内截断——2026-12-15 实锤：GLM 推理 27s 后流终止，末步只有
+  // reasoning、无正文 / 无工具调用 / 无 usage，run 以 completed 收束 + 空终稿。
+  it('cr-1761 截断步经 ac-llm 收敛（aborted + streamError）→ error 收束带原因，思考入档', async () => {
+    const ctx = await boot(() => ({
+      stream: async function* (): AsyncIterable<LlmStreamChunk> {
+        yield { delta: '', reasoning: '推演到一半，接下来写…' };
+        yield { delta: '', stopReason: 'error' }; // 适配器哨兵：流 EOF 无停因
+      },
+    }));
+    const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('嗨') });
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0].aborted).toBe(true);
+    expect(result.steps[0].reasoning).toBe('推演到一半，接下来写…');
+    expect(result.finish).toBe('error');
+    expect(result.error).toContain('finish_reason=error');
+  });
+
+  it('cr-1761 兜底：provider 未合成 aborted 但末步无正文/无工具/无 usage → 不按 completed（error 收束）', async () => {
+    let calls = 0;
+    const ctx = await boot(() => ({
+      stream: async function* (): AsyncIterable<LlmStreamChunk> {
+        calls += 1;
+        // 假想 provider：停因中性、无 usage、无任何输出（绕过 ac-llm 截断词表）
+        yield { delta: '', reasoning: '想了想' };
+        yield { delta: '', stopReason: 'stop' };
+      },
+    }));
+    const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('嗨') });
+    expect(calls).toBe(1);
+    expect(result.finish).toBe('error');
+    expect(result.error).toContain('空响应');
+    expect(result.steps[0].reasoning).toBe('想了想'); // 思考照常入档（会话事实）
+  });
+
+  it('cr-1761 负例：带 usage 的正常纯文本收束仍是 completed（兜底不误伤）', async () => {
+    const ctx = await boot(() => ({
+      stream: async function* (): AsyncIterable<LlmStreamChunk> {
+        yield { delta: '答' };
+        yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
+      },
+    }));
+    const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('嗨') });
+    expect(result.finish).toBe('completed');
+    expect(result.text).toBe('答');
+  });
 });

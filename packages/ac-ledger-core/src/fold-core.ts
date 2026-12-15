@@ -114,6 +114,7 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
         ...(s.meter?.textMs !== undefined ? { textMs: s.meter.textMs } : {}),
         ...(s.meter?.elapsedMs !== undefined ? { elapsedMs: s.meter.elapsedMs } : {}),
         ...(s.meter?.usage !== undefined ? { usage: s.meter.usage } : {}),
+        ...(s.meter?.stopReason !== undefined ? { stopReason: s.meter.stopReason } : {}),
         ...(calls.length > 0 ? { toolCalls: calls } : {}),
       } satisfies ProjectedStep;
     });

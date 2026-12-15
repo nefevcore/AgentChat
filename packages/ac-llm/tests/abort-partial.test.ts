@@ -135,4 +135,40 @@ describe('chat 聚合：中止收敛（cr-766）', () => {
     expect(result.textMs).toBeGreaterThanOrEqual(50);
     expect(result.reasoningMs!).toBeLessThan(50); // 思考→正文即时切换
   });
+
+  // cr-1761：服务端流内终止（HTTP 200 内）——停因为截断词表内的词即视同流中途失败。
+  // 2026-12-15 实锤：GLM 推理 27s 后流终止，停因非中性、无 usage、无正文，此前 chat()
+  // 原样返回（aborted 缺省）→ loop 判 completed + 空终稿。
+  it('cr-1761 停因为截断词（适配器哨兵 error / GLM sensitive）→ aborted + streamError，已流出 reasoning 保留', async () => {
+    for (const word of ['error', 'sensitive', 'network_error', 'content_filter']) {
+      const truncating: LlmProvider = {
+        stream: async function* (): AsyncIterable<LlmStreamChunk> {
+          yield { delta: '', reasoning: '推演到一半' };
+          yield { delta: '', stopReason: word };
+        },
+      };
+      const ctx = await boot([providerRow('trunc-' + word, truncating)]);
+      const result = await ctx.llm.chat({ provider: 'trunc-' + word, model: 'trunc-' + word, messages: USER });
+      expect(result.aborted).toBe(true);
+      expect(result.streamError).toContain('finish_reason=' + word);
+      expect(result.reasoning).toBe('推演到一半'); // 截断前已流出的思考不蒸发
+      expect(result.stopReason).toBe(word);         // 原值透传（落盘诊断字段）
+    }
+  });
+
+  it('cr-1761 中性停因（stop / tool_calls / length / 未归一原值 end_turn / max_tokens）不触发收敛', async () => {
+    for (const word of ['stop', 'tool_calls', 'length', 'end_turn', 'max_tokens']) {
+      const normal: LlmProvider = {
+        stream: async function* (): AsyncIterable<LlmStreamChunk> {
+          yield { delta: '答' };
+          yield { delta: '', stopReason: word, usage: { prompt: 1, completion: 1 } };
+        },
+      };
+      const ctx = await boot([providerRow('neutral-' + word, normal)]);
+      const result = await ctx.llm.chat({ provider: 'neutral-' + word, model: 'neutral-' + word, messages: USER });
+      expect(result.aborted).toBeUndefined();
+      expect(result.streamError).toBeUndefined();
+      expect(result.stopReason).toBe(word);
+    }
+  });
 });

@@ -635,7 +635,16 @@ export class AgentLoopService extends Service {
         // 「等人」是会话的待办事实而非 run 的状态，run 停下即收束；外部材料
         // 经 steer / durable 队列在步边界进入。
         const pendingSteer = steerQueue !== undefined && steerQueue.items.length > 0;
-        if (step.toolCalls.length === 0 && !pendingSteer) break;
+        if (step.toolCalls.length === 0 && !pendingSteer) {
+          // cr-1761 残缺响应兜底：末步无正文、无工具调用、无 usage = 模型流被服务端
+          // 中途截断（正常响应恒有 usage）。已知形态已由 ac-llm 收敛 aborted（上方错误步
+          // 路径），此处兜底未合成的 provider / 拦截器——此前按 completed 投递空终稿，零反馈。
+          if (step.text === '' && step.usage === undefined) {
+            finish = 'error';
+            error = `模型返回了空响应（流可能被服务端截断${step.stopReason !== undefined ? '，finish_reason=' + step.stopReason : ''}）——请重试`;
+          }
+          break;
+        }
         // 预算按步序计（index 0 起：已完成步数 = index + 1）
         if (index + 1 >= maxSteps) {
           // 预算耗尽：模型还想继续（带工具调用）→ max-steps；

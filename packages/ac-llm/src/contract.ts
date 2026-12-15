@@ -194,6 +194,9 @@ export interface LlmStreamChunk {
    * 适配器原值透传（Anthropic `end_turn` · `max_tokens`、Gemini `SAFETY` 等——归一
    * 现状见各适配器映射函数）。与 run 为什么停下（LoopRunResult.finish，词表
    * docs/design/session/run-finish-vocabulary.md）是两个事实。
+   * cr-1761：服务端流内终止的非中性词（`error` = 适配器流 EOF 无停因哨兵；`sensitive` /
+   * `network_error` / `content_filter` 网关原值）在 ac-llm chat() 收敛为 aborted + streamError
+   *——它们不是「模型正常停了」，而是残缺响应。
    */
   stopReason?: string;
   usage?: LlmUsage;

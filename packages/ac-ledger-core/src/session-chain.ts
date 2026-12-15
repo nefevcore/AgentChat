@@ -111,13 +111,13 @@ function contextRow(c: ContextEvent): Record<string, unknown> {
 function phaseRow(ev: PhaseEvent | InjectEvent | RunEndEvent): Record<string, unknown> | null {
   switch (ev.kind) {
     case 'reasoning':
-      return { type: 'step/reasoning', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, ...(ev.reasoningMs !== undefined ? { reasoningMs: ev.reasoningMs } : {}), timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'step/reasoning', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, ...(ev.reasoningMs !== undefined ? { reasoningMs: ev.reasoningMs } : {}), timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.stopReason !== undefined ? { stopReason: ev.stopReason } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'content':
-      return { type: 'step/content', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'step/content', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.stopReason !== undefined ? { stopReason: ev.stopReason } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'tool-call':
       // 步末计量随末相位行往返（cr-1489）：tool-call 行同样承载，否则迁移/归档
       // 往返后纯工具步计量丢失（与 events-core 读面判据同词表）
-      return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}) };
+      return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.stopReason !== undefined ? { stopReason: ev.stopReason } : {}) };
     case 'tool-call-result':
       return { type: 'step/tool-call-result', run: ev.run, toolCallId: ev.toolCallId, result: ev.result, ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}), ...(ev.subcall === true ? { subcall: true, ...(ev.name !== undefined ? { name: ev.name } : {}), ...(ev.arguments !== undefined ? { arguments: ev.arguments } : {}) } : {}), timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'inject':
@@ -161,13 +161,13 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
     // 步末计量随步内末相位行携带（v2 写面对齐 service.journalStep 的
     // Object.assign(last, meter)——placeEvent 按行读回 meters；v1
     // journal-step 的 meter 与相位行分离，序列化时合回末相位行）。
-    const meterOf = new Map<number, Array<{ usage?: unknown; elapsedMs?: number; aborted?: boolean; textMs?: number }>>();
+    const meterOf = new Map<number, Array<{ usage?: unknown; elapsedMs?: number; aborted?: boolean; textMs?: number; stopReason?: string }>>();
     for (const ev of rf.events) {
       if (ev.kind !== 'reasoning' && ev.kind !== 'content') continue;
-      const m = ev as typeof ev & { usage?: unknown; elapsedMs?: number; aborted?: boolean; textMs?: number };
-      if (m.usage !== undefined || m.elapsedMs !== undefined || m.aborted !== undefined || m.textMs !== undefined) {
+      const m = ev as typeof ev & { usage?: unknown; elapsedMs?: number; aborted?: boolean; textMs?: number; stopReason?: string };
+      if (m.usage !== undefined || m.elapsedMs !== undefined || m.aborted !== undefined || m.textMs !== undefined || m.stopReason !== undefined) {
         const bucket = meterOf.get(ev.step) ?? [];
-        bucket.push({ ...(m.usage !== undefined ? { usage: m.usage } : {}), ...(m.elapsedMs !== undefined ? { elapsedMs: m.elapsedMs } : {}), ...(m.aborted !== undefined ? { aborted: m.aborted } : {}), ...(m.textMs !== undefined ? { textMs: m.textMs } : {}) });
+        bucket.push({ ...(m.usage !== undefined ? { usage: m.usage } : {}), ...(m.elapsedMs !== undefined ? { elapsedMs: m.elapsedMs } : {}), ...(m.aborted !== undefined ? { aborted: m.aborted } : {}), ...(m.textMs !== undefined ? { textMs: m.textMs } : {}), ...(m.stopReason !== undefined ? { stopReason: m.stopReason } : {}) });
         meterOf.set(ev.step, bucket);
       }
     }

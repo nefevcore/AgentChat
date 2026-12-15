@@ -1,7 +1,7 @@
 # run 收束词表（run-finish-vocabulary）
 
 > 性质：规约——run 级收束词 `finish` 的全链唯一词表与读写规则（循环结果 / 账本行 / 收束帧 / 任务账 / 前端同拼写）。
-> 状态：现行 · cr-1616 2026-12-06 成文（批 1：废止 `stop` · `ok` 别名与三处折叠点）· cr-1618 2026-12-06 批 2（消费端：收束兜底 / 结束通知写明原因 / 读侧投影标注）· cr-1619 2026-12-06 批 4（步级 `finish` 改名 `stopReason` 并立步级词表；`interruptReason` 入账本行）
+> 状态：现行 · cr-1616 2026-12-06 成文（批 1：废止 `stop` · `ok` 别名与三处折叠点）· cr-1618 2026-12-06 批 2（消费端：收束兜底 / 结束通知写明原因 / 读侧投影标注）· cr-1619 2026-12-06 批 4（步级 `finish` 改名 `stopReason` 并立步级词表；`interruptReason` 入账本行）· cr-1761 2026-12-15（流截断收敛：适配器哨兵 + ac-llm 截断词表 + 循环残缺响应兜底；`stopReason` 落账本）
 > 读者：改 run 收束路径（循环、壳收束、账本、帧投影、任务账、前端收束态）的人；给新消费方加 `finish` 分支的人。
 
 ## 一、词表
@@ -77,19 +77,19 @@
 | 层 | 位置 | 词汇 |
 |---|---|---|
 | 流内分片 / 单次调用结果 | `packages/ac-llm/src/contract.ts` `LlmStreamChunk.stopReason` / `LlmChatResult.stopReason` | 中性三词 `stop`（自然停）/ `length`（截断）/ `tool_calls`（要调工具）；其余为适配器原值透传 |
-| 步记录 | `packages/ac-agent-loop/src/contract.ts` `LoopStepRecord.stopReason` | 同上（取自 `LlmChatResult.stopReason`；不落账本） |
+| 步记录 | `packages/ac-agent-loop/src/contract.ts` `LoopStepRecord.stopReason` | 同上（取自 `LlmChatResult.stopReason`）；cr-1761 起随步末计量落账本（`journalStep` meter → `StepMeter.stopReason` → `ProjectedStep.stopReason`，原值不归一——诊断字段） |
 | 流 `end` 帧 | `packages/ac-envelope-core/src/stream.ts` | 流级三词 `ok` / `interrupted` / `error`——由步级停因映射（`stop`→`ok`、`error`→`error`、其余→`interrupted`）；桥接只判帧形不读词 |
 
 适配器归一现状（2026-12-06 盘点）：
 
 | 适配器 | 映射 | 未归一的差异 |
 |---|---|---|
-| OpenAI（completions / responses） | `finish_reason` 原值；responses 的 `response.incomplete` → `length` | — |
+| OpenAI（completions / responses） | `finish_reason` 原值；responses 的 `response.incomplete` → `length`；**cr-1761 流完整性哨兵**：流 EOF 未见任何停因片 → 合成 `error`；流内顶层 `error` 对象 → 抛错（HTTP 200 内的业务错误，GLM 形态） | 非标准 finish_reason（GLM `sensitive` / `network_error`）原值透传，由 ac-llm `chat()` 按截断词表收敛为 aborted + streamError（词表 `STREAM_TRUNCATION_STOP_REASONS`） |
 | Anthropic | `mapFinishReason`：`tool_use` → `tool_calls` | `end_turn` / `max_tokens` 原值（与 OpenAI 的 `stop` / `length` 不同名） |
 | Gemini | `mapGeminiFinishReason`：`STOP` → `stop`；请求级 `promptFeedback.blockReason` 原值 | `MAX_TOKENS` 与安全拦截词原值 |
 | Ollama | 无停因字段：done 行按有无工具调用给 `tool_calls` / `stop` | — |
 
-循环不按停因词分支（工具步看 `toolCalls.length`、自然收束看「无工具调用」），故未归一不影响行为；现行无按词分支的消费方，将来若要按词分支，须先归一。
+循环不按停因词分支（工具步看 `toolCalls.length`、自然收束看「无工具调用」），故未归一不影响行为。cr-1761 的两处例外都是**残缺响应**判定而非「模型停了」的分支：ac-llm `chat()` 对截断词表内的停因收敛 aborted；循环对「末步无正文 + 无工具 + 无 usage」兜底 error 收束——此前这类服务端中途截断被当成 completed 并投递空终稿（2026-12-15 实锤：GLM 推理 27s 后流终止，run 标 completed、零反馈）。
 
 ## 七、不在本词表内
 
@@ -99,4 +99,4 @@
 | harness 网关的 `stop` / `timeout` / `aborted` | 外部 CLI 回合的词，另一族 |
 | usage 审计行的 `finish` | run 收束词透传（`usage-run` 信），无读方分支 |
 
-> 变更登记：cr-1616 2026-12-06 成文；cr-1618 2026-12-06 批 2（规则 6 / 7、派生判断两行、映射点增读侧投影）；cr-1619 2026-12-06 批 4（规则 5 落地、规则 8、§六步级词表）；cr-1620 2026-12-06 相邻撞名（配对状态改 settled，§七）；cr-1621 2026-12-06 收官（交接档归档 archive/session/）。
+> 变更登记：cr-1616 2026-12-06 成文；cr-1618 2026-12-06 批 2（规则 6 / 7、派生判断两行、映射点增读侧投影）；cr-1619 2026-12-06 批 4（规则 5 落地、规则 8、§六步级词表）；cr-1620 2026-12-06 相邻撞名（配对状态改 settled，§七）；cr-1621 2026-12-06 收官（交接档归档 archive/session/）；cr-1761 2026-12-15 流截断收敛（§六：OpenAI 适配器哨兵、截断词表、stopReason 落账本）。
