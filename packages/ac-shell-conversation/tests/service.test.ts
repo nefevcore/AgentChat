@@ -481,11 +481,11 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       const pairRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', PAIR)).rows;
       expect(pairRows.filter((r) => r.role === 'agent' && r.agent_id === 'kid1')).toHaveLength(1);
       expect(pairRows.some((r) => r.run !== undefined)).toBe(false);
-      // 发起会话：结果作为**事件行**到达（cr-1578：context/event，origin:'subagent'——
-      // 与 job 回执同链；无说话人，agent_id = 本壳）+ 父 run（面向用户的一轮）
+      // 发起会话：结果作为**事件行**到达（cr-1578：context/event——与 job 回执
+      // 同链，origin:'job'（cr-1765 修订）；无说话人，agent_id = 本壳）+ 父 run
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const forwarded = initRows.find((r) => r.requestId === 'subagent-done-reply-sub-1');
-      expect(forwarded).toMatchObject({ role: 'context', source: 'event', origin: 'subagent', delivery: 'steer' });
+      expect(forwarded).toMatchObject({ role: 'context', source: 'event', origin: 'job', delivery: 'steer' });
       expect(forwarded?.content).toContain('[子 Agent kid1 完成]');
       expect(forwarded?.content).toContain('子 Agent 的结果正文');
       expect(initRows.some((r) => r.role === 'agent' && r.agent_id === 'kid1')).toBe(false);
@@ -507,11 +507,11 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
   }, 30_000);
 
   // cr-713 → cr-1542 → cr-1578：完成回执 mid-run 到达发起会话——回执是事件信封
-  //（origin:'subagent'，delivery:'steer'，与 job 回执同链）：发起会话忙时**注入
+  //（origin:'job'，delivery:'steer'，与 job 回执同链——cr-1765 修订词面）：发起会话忙时**注入
   // 在途 run**（顺手读回执转发，省一次唤醒；cr-1543），不再排队另开续跑轮。
   // 注入落账归 journal inject 行（injectSource = origin 词，cr-1565——前端注入卡
   // kind 据此取图标）；重放按 requestId 幂等不二份。
-  it('完成回执 mid-run 到达（发起会话 busy）：steer 注入在途 run（injectSource=subagent）→ 不另开续跑轮、重放不重复', async () => {
+  it('完成回执 mid-run 到达（发起会话 busy）：steer 注入在途 run（injectSource=event）→ 不另开续跑轮、重放不重复', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -550,7 +550,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       const noticeRows = rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9');
       expect(noticeRows).toHaveLength(1);
       // cr-1579：事件行词汇统一——injectSource = 通道词 'event'，成因词走 origin
-      expect(noticeRows[0]).toMatchObject({ type: 'inject', injectSource: 'event', origin: 'subagent', run: 'run-m1' });
+      expect(noticeRows[0]).toMatchObject({ type: 'inject', injectSource: 'event', origin: 'job', run: 'run-m1' });
       expect(noticeRows[0]?.content).toContain('mid-run 结果正文');
       expect(rows.some((r) => r.run === 'run-subagent-done-reply-sub-9')).toBe(false);
       // 占门 run 的模型上下文吸入了回执（steer 注入即可见）——只跑了一轮
@@ -2847,6 +2847,48 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 
+  // cr-1765：事件信封的本体 origin 只有 'inbound' 是会话来由（判定会话因外部
+  // IM 消息而存在，cr-1520 C1）；其余事件词恒为本轮来由——即便撞上
+  // SESSION_ORIGINS 白名单词（'subagent' 回执曾在表上：cr-1578 把发起会话钉成
+  // 任务身份）也不得固化进 session.json。
+  it('cr-1765：事件信封 origin 撞白名单词（subagent）不固化会话身份', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000005';
+      await conv.receiveEnvelope(makeEventEnvelope({
+        uuid: SID, requestId: 'c1765-ev1', to: 'alpha', origin: 'subagent', text: '[子 Agent x 完成]\n结果', sentAt: Date.now(),
+      }), { fresh: true });
+      // 账本行如实带本轮来由；session.json 不因此落盘（身份未固化）
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
+      const rows = readLedger(dir).rows;
+      expect(rows.some((r) => r.requestId === 'c1765-ev1' && r.origin === 'subagent')).toBe(true);
+      expect(fs.existsSync(path.join(dir, 'session.json'))).toBe(false);
+      // 其后用户首信到达 → 正常落 viewer（身份面未被回执占用）
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'c1765-ev2', sender: 'user', to: 'alpha', kind: 'message',
+        payload: { text: '用户来了', meta: { origin: 'viewer' } },
+      }), { fresh: true });
+      expect((JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('viewer');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
+  it('cr-1765：事件信封 origin=inbound 仍是会话来由（判定会话身份照常固化）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-b40000000006';
+      await conv.receiveEnvelope(makeEventEnvelope({
+        uuid: SID, requestId: 'c1765-inb1', to: 'alpha', origin: 'inbound', text: '[入向消息 · qq-main] 来自测试用户', sentAt: Date.now(),
+      }), { fresh: true });
+      expect((JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('inbound');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
   it('毒化存量：session.json.origin=archive（cr-1377 前钉错）不冒充会话身份', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -3668,11 +3710,11 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       }), { fresh: true });
       expect(out).toBe('settled');
       // 发起会话：收到一条完成回执行 + 一轮面向用户的续跑 run
-      // cr-1578：回执 = 事件行（context/event，origin:'subagent'——与 job 回执同链，
-      // 前端渲染为事件分割行），不再是 sender=自身的 agent 消息行
+      // cr-1578：回执 = 事件行（context/event，与 job 回执同链——origin:'job'，
+      // cr-1765 修订），不再是 sender=自身的 agent 消息行
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576');
-      expect(noticeRow).toMatchObject({ role: 'context', source: 'event', origin: 'subagent', delivery: 'steer' });
+      expect(noticeRow).toMatchObject({ role: 'context', source: 'event', origin: 'job', delivery: 'steer' });
       expect(noticeRow?.content).toContain('[子 Agent alpha 完成]');
       expect(initRows.some((r) => r.role === 'agent' && r.requestId === 'subagent-done-t1576')).toBe(false);
       // 续跑轮真开了（任务 run + 发起会话 run = 两次模型调用），终稿行带 run 键
@@ -3704,9 +3746,9 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 30_000);
   // cr-1578：发起会话忙时到达的回执——steer 并入在途 run（与 job 回执同链：
-  // 顺手读回执转发，省一次唤醒；journal inject 行 injectSource = origin 词，
-  // 前端注入卡 kind 据此取 subagent 图标）。
-  it('cr-1578：发起会话在途 run 忙时回执到达 → steer 注入在途 run（injectSource=subagent），不另开续跑轮', async () => {
+  // 顺手读回执转发，省一次唤醒；journal inject 行 injectSource='event' + origin
+  // 词（cr-1579），前端注入卡 kind 据此取图标——cr-1765 起词 = job）。
+  it('cr-1578：发起会话在途 run 忙时回执到达 → steer 注入在途 run（injectSource=event, origin=job），不另开续跑轮', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -3737,7 +3779,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       // journal inject 行（cr-1579：injectSource='event' + origin 词）挂占门 run；始终无独立续跑 run
-      expect(initRows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'subagent-done-t1578')).toMatchObject({ injectSource: 'event', origin: 'subagent', run: 'run-m0' });
+      expect(initRows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'subagent-done-t1578')).toMatchObject({ injectSource: 'event', origin: 'job', run: 'run-m0' });
       expect(started.some((id) => id === 'run-subagent-done-t1578')).toBe(false);
       // run 数 = 2（发起会话占门轮 run-m0 + 任务轮 run-t1578），回执没多开一轮；
       // 流调用数不等于 run 数——占门轮吸收 steer 注入后多跑一步是预期行为

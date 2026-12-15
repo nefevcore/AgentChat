@@ -465,7 +465,14 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // 会话（origin≠viewer）——问人不可达）→ fail-closed 拒（判定在设置链后
     // ——预授权层 allow 已放行）。cr-1366：读 origin，uuid 任务会话不再误判有人。
     if (!respondersOf(call.conversationId, call.origin)) {
-      return veto(execution, `工具 ${call.name} 需要审批，但本会话无人类参与（机制/Agent 间/群会话）——问人不可达且未预授权（裁决层：${s.layer}=ask；会话键/Agent 设置/全局 config 任一层设 allow 可解锁——由运营者配置，Agent 不应自写授权文件），fail-closed 拒绝。`);
+      // cr-1765：解锁指引按裁决臂分叉——同壳子任务臂（cr-1394）只认 spawn 时
+      // 固化的发起会话 approval 快照，不读 Agent / 全局层（「任一层设 allow
+      // 可解锁」对它是假话：运营者改了也无效，Agent 据此盲等）；标准链臂
+      // 才是三层任一。
+      const unlock = call.origin === 'subagent'
+        ? '本臂只认 spawn 时固化的发起会话 approval 快照（同壳子任务对齐发起会话授权，cr-1394）——Agent / 全局层不参与；解锁 = 发起会话「工具审批」设 allow 后重新 spawn'
+        : '会话键/Agent 设置/全局 config 任一层设 allow 可解锁';
+      return veto(execution, `工具 ${call.name} 需要审批，但本会话无人类参与（机制/Agent 间/群会话）——问人不可达且未预授权（裁决层：${s.layer}=ask；${unlock}——由运营者配置，Agent 不应自写授权文件），fail-closed 拒绝。`);
     }
     // s = ask：run 级缓存 → 审批卡
     // 缓存命中 = 本 run 已获人批准——与首批准同权注入 full-access（否则

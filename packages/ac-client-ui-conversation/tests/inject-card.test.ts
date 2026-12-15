@@ -178,12 +178,12 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
     const rows = [
       { role: 'context', source: 'event', delivery: 'silent', origin: 'timer', content: '到期提醒', agent_id: 'a', message_id: 'e1', timestamp: 1000, seq: 1 },
       { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '任务完成', agent_id: 'a', message_id: 'e2', timestamp: 2000, seq: 2 },
-      // cr-1578：子 Agent 回执与 job 回执同形（context/event，origin:'subagent'，steer）
-      { role: 'context', source: 'event', delivery: 'steer', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'e3', timestamp: 2500, seq: 3 },
+      // cr-1578：子 Agent 回执与 job 回执同形（context/event，origin:'job'，steer——cr-1765 修订词面）
+      { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'e3', timestamp: 2500, seq: 3 },
     ];
     const out = toHistoryMessages(rows as never, 'a~user');
     expect(out.find((m) => m.role === 'event' && m.delivery === 'silent')).toMatchObject({ origin: 'timer' });
-    expect(out.find((m) => m.message_id === 'e3')).toMatchObject({ role: 'event', origin: 'subagent', delivery: 'steer' });
+    expect(out.find((m) => m.message_id === 'e3')).toMatchObject({ role: 'event', origin: 'job', delivery: 'steer' });
     // toHistoryMessages 输出（HistoryRow）是 buildTurns 的合法输入（生产码同链）——
     // 两侧 id/message_id 命名差异是既存类型摩擦，测试面按实际契约断言
     const turns = buildTurns([...out, stepMsg('s1', 3000)] as never);

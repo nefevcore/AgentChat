@@ -268,7 +268,7 @@ role='system'                        → system     （直通，不参与变换�
 | `participants` | 对端身份（名册） | `registry.register` 首见 `[sender, to]` |
 | `kind` | 会话基数 | `self`（名册去重 1 人：`a~a` 自会话 / `uuid[C,C]` 短任务）/ `private`（双端）/ `multi`（群地址 `g-<gid>`）——单源 `ac-ledger-core ledgerKindOf(participants, key)`，判据从键面/sender 移到名册；群成员流 `<gid>~<member>` 键面不可辨、名册恒 `[member,user]`，写方 groups-row 直给 `multi` |
 | run origin | 本轮为何触发 | `run-end` 行 / `settleRun`——timer/archive/goal/viewer…（RunOrigin 全词表） |
-| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent/inbound`（`ac-agents isSessionOrigin` 白名单，cr-1403 起 inbound 入词）——本轮来由描述 run 不描述 session，机制轮首信不写 |
+| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent/inbound`（`ac-agents isSessionOrigin` 白名单，cr-1403 起 inbound 入词）——本轮来由描述 run 不描述 session，机制轮首信不写。固化入口按信封类型分（cr-1765）：话语信封读 `payload.meta.origin`；事件信封的本体 origin **只有 `inbound` 算会话来由**（判定会话因外部 IM 而存在），其余事件词恒为本轮来由——白名单挡不住机制词撞面（`'subagent'` 回执曾把发起会话钉成任务身份，cr-1765 修订 cr-1578 词面为 `'job'`） |
 
 存量头的 `user/agent/group/agent-pair/subagent` 为历史开放词汇，读面归一、文件不迁移
 （append-only，零重写；`compact` 归档回收 = S5 白名单唯一重写许可）。

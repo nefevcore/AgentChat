@@ -806,6 +806,32 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     expect(r.error).toContain('无人类参与');
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
+
+  // cr-1765：fail-closed 文案的解锁指引按裁决臂分叉。同壳子任务臂只认 spawn 时
+  // 固化的发起会话 approval 快照——「任一层设 allow 可解锁」对它是假话（运营者
+  // 改了 Agent / 全局层也无效，Agent 据此盲等）。
+  it('cr-1765：同壳子任务臂 fail-closed 文案指向快照解锁（不误导三层）', async () => {
+    const { ctx } = await boot({ globalConfig: fullGlobal, conversationSnapshots: { '01a23188-0000-4000-8000-000000000001': {} } });
+    await reg(ctx, { name: 'gfull-sub-unlock', risk: () => 'ask' });
+    const r = await ctx.tools.execute({
+      name: 'gfull-sub-unlock', args: {}, conversationId: '01a23188-0000-4000-8000-000000000001', agentId: 'probe-agent', origin: 'subagent',
+    });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('只认 spawn 时固化的发起会话 approval 快照');
+    expect(r.error).not.toContain('任一层设 allow 可解锁');
+  });
+
+  it('cr-1765：标准链臂 fail-closed 文案维持三层指引（不被子任务臂分叉污染）', async () => {
+    const { ctx } = await boot({ globalConfig: {}, conversationSnapshots: {} });
+    await reg(ctx, { name: 'gfull-std-unlock', risk: () => 'ask' });
+    // uuid 会话 + origin 缺席 = 存量形态（键形降级判有人）——须带 origin 才进无人桶
+    const r = await ctx.tools.execute({
+      name: 'gfull-std-unlock', args: {}, conversationId: '01a23188-0000-4000-8000-000000000002', agentId: 'probe-agent', origin: 'job',
+    });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('任一层设 allow 可解锁');
+    expect(r.error).not.toContain('只认 spawn 时固化的发起会话 approval 快照');
+  });
 });
 
 // cr-1643：等待面与 call.signal 竞速——等审批处 stop 即生效（此前等待面不看

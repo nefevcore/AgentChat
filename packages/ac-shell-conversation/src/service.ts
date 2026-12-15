@@ -805,8 +805,15 @@ export class ConversationService extends Service {
       if (snap.levels !== undefined && existing?.levels === undefined) patch.levels = snap.levels;
       if (Object.keys(patch).length > 0) this.writeSessionSnapshot(uuid, patch);
     }
-    // 非会话来由（机制轮）不写 session——它不是会话身份
-    const origin = this.declaredOriginOf(env);
+    // 非会话来由（机制轮）不写 session——它不是会话身份。
+    // cr-1765：话语信封按 payload.meta.origin 判（spawn / target 首信）；
+    // 事件信封的本体 origin **只有 'inbound'** 是会话来由（cr-1520 C1：判定
+    // 会话因外部 IM 消息而存在）——其余事件词恒为本轮来由，不进固化
+    //（'subagent' 回执曾在白名单上，把发起会话钉成任务身份：白名单挡不住
+    // 新词撞面，按「谁有资格让会话存在」分才是不变量）。
+    const origin = isEventEnvelope(env)
+      ? (env.origin === 'inbound' ? env.origin : undefined)
+      : this.declaredOriginOf(env);
     const sessionOrigin = isSessionOrigin(origin) ? origin : undefined;
     const replyConv = replyConversationOf(env);
     if (sessionOrigin === undefined && replyConv === undefined) return; // 无可落
@@ -1017,12 +1024,18 @@ export class ConversationService extends Service {
    * 缺席 = 宿主直调/旧版子壳，无发起地可回——只落账。通知 requestId 由回执
    * requestId 派生，落账幂等门兼任重放去重（重启重投不重复唤醒）。
    *
-   * 回执形态（cr-1578）：子 Agent 回执 = **事件信封**（origin:'subagent'，
-   * 与 job 回执同链——cr-1520 事件信封 / cr-1565 事件行）：没有发送方
-   *（同壳任务 sender = 本壳自身；铸子子壳已退役），落账为 context/event 行、
-   * 前端渲染为事件分割行（展开体 = 终稿全文），忙时 steer 并入在途 run
-   *（cr-1543：顺手读回执转发，省一次唤醒；落空转投队列兜底）。此前是
-   * notice 话语信封（sender = 自身）——账本成 agent 消息行、前端当消息渲染。
+   * 回执形态（cr-1578）：子 Agent 回执 = **事件信封**（与 job 回执同链
+   * ——cr-1520 事件信封 / cr-1565 事件行）：没有发送方（同壳任务 sender =
+   * 本壳自身；铸子子壳已退役），落账为 context/event 行、前端渲染为事件
+   * 分割行（展开体 = 终稿全文），忙时 steer 并入在途 run（cr-1543：顺手读
+   * 回执转发，省一次唤醒；落空转投队列兜底）。此前是 notice 话语信封
+   *（sender = 自身）——账本成 agent 消息行、前端当消息渲染。
+   * origin 词 = 'job'（cr-1765 修订 cr-1578 的 'subagent'）：'subagent' 是
+   * SESSION_ORIGINS 成员（会话来由词——同壳任务 spawn 时固化进 session.json
+   * 的身份），回执投到**发起会话**、origin 却取 'subagent' → cr-1377 首见
+   * 固化把发起会话钉成任务身份、ToolCall.origin 命中审批门 cr-1394 快照臂
+   * ——三层设置链被跳过（用户直发消息亦 fail-closed）。回执的本轮来由与
+   * job 完成唤醒同性质（后台工作完成 → 唤醒发起会话），取同词。
    * 对等 Agent 回执（fromChild=false）维持话语 notice：它有真实说话人
    *（agent_id 归属）且带防自激引导，是会话发言而非机制事件。
    */
@@ -1038,7 +1051,7 @@ export class ConversationService extends Service {
           uuid: target,
           requestId,
           to: this.agentId,
-          origin: 'subagent',
+          origin: 'job',
           delivery: 'steer',
           text: notice,
           sentAt: Date.now(),
