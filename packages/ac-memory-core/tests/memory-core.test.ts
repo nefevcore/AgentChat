@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { estimateTokens } from 'ac-text-budget';
 import {
   grepEntries,
   maxSeqOf,
@@ -144,6 +145,45 @@ describe('renderDelta', () => {
     expect(out).toContain('条目 3');
     expect(out).toContain('条目 4');
     expect(out).not.toContain('条目 2');
+  });
+
+  // cr-1746：delta 曾无预算——休眠会话醒来一次吃进 285 条 / 15 万 token，且注入行随每步重发
+  it('超预算：头行计区间全量 + 只保留最近整数条 + 溢出注记 = 全量 - 注入数；总 token 含注记不超预算', () => {
+    const entries = parseTimeline(
+      [1, 2, 3, 4, 5, 6].map((i) => entry(`条目${i} ${'x'.repeat(400)}`, `2026-12-0${i}T00:00:00.000Z`)).join('\n'),
+    );
+    const out = renderDelta(entries, { from: 0, to: 6 }, { maxTokens: 300 })!;
+    expect(out).toContain('新增记忆 6 条'); // 头行 = 区间全量，不是注入条数
+    expect(out).toContain('条目6');
+    expect(out).not.toContain('条目1');
+    const kept = ['1', '2', '3', '4', '5', '6'].filter((i) => out.includes(`条目${i} `)).length;
+    expect(out).toContain(`另有 ${6 - kept} 条更早新增记忆未注入，memory_grep 可查`);
+    expect(estimateTokens(out)).toBeLessThanOrEqual(300);
+  });
+
+  it('maxEntries 条数上限（碎条挤爆防线，与快照同口径）', () => {
+    const entries = parseTimeline([1, 2, 3, 4, 5].map((i) => entry(`条目 ${i}`)).join('\n'));
+    const out = renderDelta(entries, { from: 0, to: 5 }, { maxEntries: 2 })!;
+    expect(out).toContain('新增记忆 5 条');
+    expect(out).toContain('条目 5');
+    expect(out).toContain('条目 4');
+    expect(out).not.toContain('条目 3');
+    expect(out).toContain('另有 3 条');
+  });
+
+  it('maxTokens <= 0 显式不限（存量形态）；预算内输出与显式不限字节一致', () => {
+    const entries = parseTimeline([1, 2, 3].map((i) => entry(`条目 ${i}`)).join('\n'));
+    const unbudgeted = renderDelta(entries, { from: 0, to: 3 }, { maxTokens: 0 })!;
+    expect(unbudgeted).toContain('条目 1');
+    expect(unbudgeted).not.toContain('另有');
+    expect(renderDelta(entries, { from: 0, to: 3 })).toBe(unbudgeted);
+  });
+
+  it('最新一条独自超预算仍保留（至少 1 条——空体注入比超预算更糟）', () => {
+    const entries = parseTimeline([1, 2].map((i) => entry(`条目 ${i} ${'x'.repeat(400)}`)).join('\n'));
+    const out = renderDelta(entries, { from: 0, to: 2 }, { maxTokens: 50 })!;
+    expect(out).toContain('条目 2');
+    expect(out).toContain('另有 1 条');
   });
 });
 

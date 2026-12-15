@@ -6,8 +6,9 @@
 // origin=写入时会话标识 / peers / tags）+ 正文；seq = 条目在文件中的
 // 序号（1-based，位置派生）——零计数器状态。
 //
-// 本库只做纯计算（零 cordis 依赖）：条目头铸造/容错解析、快照确定性
-// 渲染（整数条截断 + 预算内最近 M 条）、grep 过滤轴语义、delta 渲染。
+// 本库只做纯计算（零 cordis 依赖）：条目头铸造/容错解析、快照/delta 确定
+// 性渲染（同一尾部预算装载器：整数条截断 + 预算内最近 M 条）、grep 过滤轴
+// 语义。
 // I/O（读写文件/origin 铸造）住 ac-memory 服务。
 //
 // 容错（fs 裸写破坏头）：头解析失败 → 条目降级为纯文本行（grep/渲染
@@ -184,11 +185,11 @@ export function mintEntry(input: {
   return `<!-- ${fields.join(" | ")} -->\n${entryPrefix(input.at)}${body}\n`;
 }
 
-/** 快照/delta 渲染参数 */
+/** 快照/delta 渲染参数（两形态同一预算口径——cr-1746：delta 曾无预算） */
 export interface RenderOptions {
-  /** token 预算（<=0 不截断；缺省 2000） */
+  /** token 预算（含统计/说明行；<=0 不截断；缺省 2000） */
   maxTokens?: number;
-  /** 快照形态的最大条目数上限（防超多条碎条挤爆；缺省 200） */
+  /** 最大条目数上限（防超多条碎条挤爆；缺省 200） */
   maxEntries?: number;
 }
 
@@ -228,18 +229,7 @@ export function renderSnapshot(entries: MemoryEntry[], options: RenderOptions = 
   if (maxTokens <= 0) {
     return [stat, ...entries.slice(-maxEntries).map(renderEntry)].join("\n");
   }
-  // 尾部预算装载（整数条；超 maxEntries 先截）
-  const candidate = entries.slice(-maxEntries);
-  const kept: string[] = [];
-  let used = estimateTokens(stat);
-  for (let i = candidate.length - 1; i >= 0; i--) {
-    const line = renderEntry(candidate[i]);
-    const t = estimateTokens(line);
-    if (used + t > maxTokens && kept.length > 0) break;
-    used += t;
-    kept.unshift(line);
-  }
-  const omitted = entries.length - kept.length; // 预算外（含 maxEntries 截断）未注入条数
+  const { kept, omitted } = loadTail(entries, estimateTokens(stat), maxTokens, maxEntries);
   const parts: string[] = [stat];
   if (omitted > 0) {
     parts.push(`（另有 ${omitted} 条更早记忆未注入，memory_grep 可查）`);
@@ -248,14 +238,47 @@ export function renderSnapshot(entries: MemoryEntry[], options: RenderOptions = 
 }
 
 /**
- * delta 渲染（(S, H] 区间条目，升序）：前置一行机制说明。空区间返回
- * undefined（调用方据此不注入）。
+ * 尾部预算装载（快照/delta 共用——cr-1746：delta 曾无预算，休眠会话醒来
+ * 一次吃进数万 token 他源写入，而注入行随会话流每步重发）：整数条、保留
+ * 最近；超 maxEntries 先截；reserved = 头部行已占 token；最新一条即便独自
+ * 超预算也保留（空体注入比超预算更糟——单条限幅归写口，不在此截断）。
+ * omitted = 入参总数 - 保留数（含 maxEntries 截断部分）。
  */
-export function renderDelta(entries: MemoryEntry[], range: { from: number; to: number }): string | undefined {
+function loadTail(entries: MemoryEntry[], reserved: number, maxTokens: number, maxEntries: number): { kept: string[]; omitted: number } {
+  const candidate = entries.slice(-maxEntries);
+  const kept: string[] = [];
+  let used = reserved;
+  for (let i = candidate.length - 1; i >= 0; i--) {
+    const line = renderEntry(candidate[i]);
+    const t = estimateTokens(line);
+    if (used + t > maxTokens && kept.length > 0) break;
+    used += t;
+    kept.unshift(line);
+  }
+  return { kept, omitted: entries.length - kept.length };
+}
+
+/**
+ * delta 渲染（(S, H] 区间条目，升序；origin 过滤由调用方先做）：头行计
+ * 区间全量条数，预算口径与快照同（RenderOptions 缺省 2000/200，cr-1746）
+ * ——预算外只注记「另有 N 条」，锚仍推进到 H、不追赶（追赶 = 每 run 永久
+ * 加价，比一次截断贵得多）。空区间返回 undefined（调用方据此不注入）。
+ */
+export function renderDelta(entries: MemoryEntry[], range: { from: number; to: number }, options: RenderOptions = {}): string | undefined {
   const slice = entries.filter((e) => e.seq > range.from && e.seq <= range.to);
   if (slice.length === 0) return undefined;
+  const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const head = `（自上次会话后新增记忆 ${slice.length} 条——来自其他会话的长期记忆更新）`;
-  return [head, ...slice.map(renderEntry)].join("\n");
+  if (maxTokens <= 0) {
+    return [head, ...slice.slice(-maxEntries).map(renderEntry)].join("\n");
+  }
+  const { kept, omitted } = loadTail(slice, estimateTokens(head), maxTokens, maxEntries);
+  const parts: string[] = [head];
+  if (omitted > 0) {
+    parts.push(`（另有 ${omitted} 条更早新增记忆未注入，memory_grep 可查）`);
+  }
+  return [...parts, ...kept].join("\n");
 }
 
 /**

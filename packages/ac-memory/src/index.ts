@@ -44,7 +44,7 @@ export interface MemoryRowOptions {
 }
 
 export interface MemorySettings {
-  /** 快照注入 token 预算 */
+  /** 快照/delta 注入 token 预算（cr-1746 前只作用于快照） */
   maxTokens?: number;
 }
 
@@ -191,9 +191,12 @@ export class MemoryService extends Service {
         return next();
       }
       if (H > S) {
-        // delta = (S, H] 且 origin ≠ 本会话（本会话写入已有 tool-call 副本）
+        // delta = (S, H] 且 origin ≠ 本会话（本会话写入已有 tool-call 副本）。
+        // 预算与快照同源（cr-1746）：休眠会话醒来一次吃进 285 条他源写入曾把
+        // prompt 抬高 15 万 token 且随每步重发——超预算只注最近 M 条 + 注记，
+        // 锚仍推进到 H（预算外不追赶）。
         const delta = entries.filter((e) => e.seq > S && e.origin !== conversationId);
-        const text = renderDelta(delta, { from: S, to: H });
+        const text = renderDelta(delta, { from: S, to: H }, { maxTokens });
         if (text !== undefined) {
           inject(text, MEMORY_DELTA_SOURCE, '长期记忆增量注入');
         }
@@ -604,7 +607,7 @@ export const extension: ExtensionMeta = {
   label: '记忆时间线',
   description: '长期记忆时间线（ctx.memory）：Agent 人格单文件 timeline.md（物化单调 seq）+ checkpoint/delta 流式注入（KV 零失效）+ memory_write/memory_grep/memory_forget 工具（forget = 遗忘归档回收站语义）',
   fields: [
-    { name: 'maxTokens', type: 'number', min: 0, step: 1000, default: DEFAULT_MAX_TOKENS, description: '快照注入 token 预算（整数条截断 + 溢出注记）' },
+    { name: 'maxTokens', type: 'number', min: 0, step: 1000, default: DEFAULT_MAX_TOKENS, description: '快照/delta 注入 token 预算（整数条截断 + 溢出注记）' },
   ],
   listeners: [
     { event: 'loop/before-run', role: '静态指引注入（段注册制）', description: '字节恒定的 memory-guide（内容走 context 行协议）' },

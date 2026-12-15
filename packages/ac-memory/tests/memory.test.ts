@@ -270,6 +270,27 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(rows[1].payload).toBeUndefined(); // cr-1154：纯回放材料
   });
 
+  it('cr-1746：delta 接预算（行配置 maxTokens）——超预算只注最近条 + 注记，锚推进到 H 后稳态不补注', async () => {
+    const { ctx } = await boot({ fakeSession: true, withAgents: true, memoryConfig: { persist: false, migrate: false, maxTokens: 400 } });
+    ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
+    const session = ctx.get('session') as unknown as FakeSession;
+    ctx.memory.write('a1', { content: '基线' });
+    await runOnce(ctx, 'a1', 'alice~a1');
+    // 他源 6 条大条目（每条 ≈130 token，合计远超 400）——修前全量注入
+    for (let i = 1; i <= 6; i++) ctx.memory.write('a1', { content: `他源${i} ${'x'.repeat(400)}`, origin: 'bob~a1' });
+    await runOnce(ctx, 'a1', 'alice~a1');
+    const rows = session.rows.get('alice~a1')!;
+    expect(rows).toHaveLength(2);
+    expect(rows[1].source).toBe('memory-delta');
+    expect(rows[1].content).toContain('新增记忆 6 条'); // 头行计区间全量
+    expect(rows[1].content).toContain('他源6'); // 最近的注入
+    expect(rows[1].content).not.toContain('他源1'); // 预算外不注入
+    expect(rows[1].content).toMatch(/另有 [1-5] 条更早新增记忆未注入，memory_grep 可查/);
+    // 锚推进到 H：预算外条目不追赶——再 run 稳态不注入
+    await runOnce(ctx, 'a1', 'alice~a1');
+    expect(session.rows.get('alice~a1')!).toHaveLength(2);
+  });
+
   // （cr-1102「锚检测兼容 v2 inject 行形态」用例随锚扫描机制退役删除——
   //  认锚从账本行改为锚文件私有，账本行对判定零影响的语义由下方
   //  「水位私有化：脏账本」用例锁定。）
