@@ -20,7 +20,10 @@
           "tools"
         ]
       }
-    ]
+    ],
+    "globalConfig": {
+      "module": "./src/global-config.ts"
+    }
   },
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
@@ -37,11 +40,11 @@
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
-    "ac-llm": "workspace:*",
     "ac-extension-core": "workspace:*",
-    "ac-tools": "workspace:*",
     "ac-fs-search": "workspace:*",
+    "ac-llm": "workspace:*",
     "ac-str-replace-editor": "workspace:*",
+    "ac-tools": "workspace:*",
     "vitest": "^4.1.10"
   },
   "agentchat": {

@@ -18,7 +18,10 @@
           "conversation"
         ]
       }
-    ]
+    ],
+    "globalConfig": {
+      "module": "./src/global-config.ts"
+    }
   },
   "dependencies": {
     "ac-conv-keys": "workspace:*",
@@ -29,6 +32,7 @@
     "ac-core-utils": "workspace:*"
   },
   "devDependencies": {
+    "ac-extension-core": "workspace:*",
     "ac-tools": "workspace:*",
     "vitest": "^4.1.10"
   },

@@ -15,6 +15,7 @@ import { listChildIds, readAgentConfig, readPluginConfigsAt, childIsArchived, AR
 import { isSingleSessionId, metaSessionsDir, userMetaFile, readLedger, readDomainFacts } from 'ac-ledger';
 import { fitInstalledRows, type RowDescriptor } from 'ac-rowset-core';
 import { filterSpawnTools, convInheritOf } from './inherit.ts';
+import { DEFAULT_MAX_DEPTH } from './defaults.ts';
 import { deriveProgress, type SubagentProgress } from './progress.ts';
 import { deliver, issueConversationId, IpcClient, type RendezvousPaths, type Envelope } from 'ac-envelope-core';
 
@@ -381,13 +382,14 @@ export class ShellSubagentService extends Service {
 
   /** 递归闸（cr-1368 B4.4）：链 = 本会话的 session.json 读出的发起链。
    *  A 在 B 发起的 session 内再 spawn C → 链 [B, A]，target=C 不在链上 → 放行；
-   *  A→B→A 链上重复 → 拒。深度上限缺省 1（settings['subagent'].maxDepth 可开）。 */
+   *  A→B→A 链上重复 → 拒。深度上限缺省 1（settings['subagent'].maxDepth 可开——cr-1764 起进声明面：
+   *  全局层「协作与委派」节 / Agent 层「行配置」分区同一键）。 */
   private assertSpawnChain(target: string): void {
     const chain = this.spawnChain();
     const maxDepth = this.maxDepth();
     if (chain.length >= maxDepth) {
       throw new Error('任务会话递归深度超限（链 ' + [...chain, this.agentId].join(' → ') + '，上限 ' + maxDepth +
-        '）——如需更深的委托链，由运营者在 Agent 设置里调高 settings[\'subagent\'].maxDepth');
+        '）——如需更深的委托链，由运营者在设置「协作与委派」节（全局）或 Agent 设置「行配置」分区调高递归深度上限（settings.subagent.maxDepth）');
     }
     if (chain.includes(target)) {
       throw new Error('任务会话链已含端点 ' + target + '（链 ' + [...chain, this.agentId].join(' → ') + ' → ' + target +
@@ -412,12 +414,13 @@ export class ShellSubagentService extends Service {
     return chain;
   }
 
-  /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 1）。 */
+  /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 DEFAULT_MAX_DEPTH——
+   *  cr-1764 起全局层 config.json settings.subagent 经 settingsOf 合成打底，声明面可写）。 */
   private maxDepth(): number {
     const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, key?: string): unknown } | undefined;
     const raw = agents?.settingsOf?.(this.agentId, 'subagent');
     const v = raw !== null && typeof raw === 'object' ? (raw as { maxDepth?: unknown }).maxDepth : undefined;
-    return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+    return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : DEFAULT_MAX_DEPTH;
   }
 
   /** 会话元信息 origin（任务会话的发起方标记）；读不到 = undefined。 */

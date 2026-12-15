@@ -727,12 +727,23 @@
           "min": 0,
           "step": 1048576,
           "default": 2097152
-        },
+        }
+      ],
+      "section": "files",
+      "owner": "ac-file-snapshots"
+    },
+    {
+      "id": "fs-tools",
+      "label": "文件工具",
+      "owner": "ac-fs-tools",
+      "unit": "fs-tools",
+      "section": "files",
+      "fields": [
         {
-          "key": "settings.fileVersions.versioning",
+          "key": "settings.fs-tools.versioning",
           "label": "陈旧写保护档位",
           "type": "string",
-          "description": "全壳兜底档位（Agent 设置可单独覆盖）：strict = 读后被任何人改过即拒绝写入；foreign = 只拦外部改动；off = 关闭检测。",
+          "description": "写工具写入前校验文件是否被改过：strict = 读后被任何人改过即拒绝；foreign = 只拦外部改动；off = 关闭检测。Agent 设置可单独覆盖。",
           "enum": [
             "off",
             "foreign",
@@ -740,9 +751,7 @@
           ],
           "default": "strict"
         }
-      ],
-      "section": "files",
-      "owner": "ac-file-snapshots"
+      ]
     },
     {
       "id": "timers",
@@ -781,34 +790,112 @@
       "owner": "ac-inbound-row"
     },
     {
+      "id": "issue-tools",
+      "label": "ISSUE 反馈",
+      "owner": "ac-issue-tools",
+      "unit": "issue-tools",
+      "section": "issue",
+      "fields": [
+        {
+          "key": "settings.issue-tools.server",
+          "label": "默认托管台",
+          "type": "string",
+          "description": "submit_issue 未传 server 时使用。",
+          "enum": [
+            "github",
+            "gitee"
+          ],
+          "default": "github"
+        },
+        {
+          "key": "settings.issue-tools.repo",
+          "label": "目标仓库",
+          "type": "string",
+          "description": "owner/repo 形；未传 repo 时使用。",
+          "pattern": "^[\\w.-]+/[\\w.-]+$",
+          "default": "nefevcore/AgentChat"
+        },
+        {
+          "key": "settings.issue-tools.apiBase",
+          "label": "API 前缀覆盖",
+          "type": "string",
+          "description": "GitHub 兼容自建台（如 Gitea 的 https://git.example.com/api/v3）；留空 = 托管台官方地址。"
+        },
+        {
+          "key": "settings.issue-tools.labels",
+          "label": "附加标签",
+          "type": "list",
+          "description": "与调用参数并集；Gitee 上限 5 个。每行一个。"
+        }
+      ]
+    },
+    {
       "id": "mcp",
       "label": "MCP 服务器",
+      "owner": "ac-mcp",
+      "unit": "mcp",
+      "section": "mcp",
       "fields": [
         {
           "key": "settings.mcp.enabled",
           "label": "启用 MCP 暴露",
           "type": "boolean",
-          "description": "false = 全局软停用（撤挂池内全部服务器；定义保留，Agent 差异层可复活重挂）。保存后热生效。",
+          "description": "false = 软停用（本层生效范围收敛 MCP 工具暴露为空；定义保留——Agent 差异层 true 可复活重挂）。保存后热生效。",
           "default": true
         },
         {
           "key": "settings.mcp.file",
           "label": "服务器清单文件",
           "type": "file",
-          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一 run 生效。",
+          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一 run 生效。Agent 差异层指向自己的清单即覆盖（可含池外服务器）。",
           "default": "mcp.json"
         }
-      ],
-      "section": "mcp",
-      "owner": "ac-mcp"
+      ]
     },
     {
-      "id": "permissionGate",
+      "id": "memory",
+      "label": "记忆时间线",
+      "owner": "ac-memory",
+      "unit": "memory",
+      "section": "archive",
+      "fields": [
+        {
+          "key": "settings.memory.maxTokens",
+          "label": "注入 token 预算",
+          "type": "number",
+          "description": "快照 / delta 注入的 token 预算（整数条截断 + 溢出注记）。",
+          "min": 0,
+          "step": 1000,
+          "default": 2000
+        }
+      ]
+    },
+    {
+      "id": "group",
+      "label": "群聊契约",
+      "owner": "ac-messaging-tools",
+      "unit": "group",
+      "description": "群会话 run 注入的行为契约（回复走 send_group、无话可说静默）。留空 = 使用内置正典文案；per-Agent 覆盖供文案实验。",
+      "section": "collab",
+      "fields": [
+        {
+          "key": "settings.group.contractText",
+          "label": "契约文案覆盖",
+          "type": "text",
+          "description": "非空时整体替换内置正典（M26 验证有效的沉默率 / 回复质量基线——改动需过真实群验收）。留空 = 回落正典。"
+        }
+      ]
+    },
+    {
+      "id": "permission-gate",
       "label": "权限审批",
+      "owner": "ac-permission-gate",
+      "unit": "permission-gate",
+      "section": "permission",
       "fields": [
         {
           "key": "settings.permission-gate.onAsk",
-          "label": "工具需审批时的缺省处置",
+          "label": "工具需审批时的处置",
           "type": "string",
           "description": "工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：allow = 沙箱内自动放行（免弹卡，保留沙箱检查）；allow-full = 全权放行（免弹卡且越过沙箱——含沙箱外路径与机密文件；对未单独配置审批单元的全体 Agent 生效，含自会话 / Agent 间 / 群成员流等无人会话，慎用）；ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项（新会话的初始 approval 档位在「默认会话设置 → 工具审批」另设）；委派子任务只认发起会话的 approval、不继承本项；修改后对现有会话同样即时生效。防自杀、授权工件与控制面写等恒拦闸不随全权放行跳过。",
           "enum": [
@@ -820,14 +907,12 @@
           "enumLabels": {
             "allow": "沙箱内自动放行",
             "allow-full": "全权放行（慎用）",
-            "ask": "每次询问（缺省）",
+            "ask": "每次询问",
             "deny": "一律拒绝"
           },
           "default": "ask"
         }
-      ],
-      "section": "permission",
-      "owner": "ac-permission-gate"
+      ]
     },
     {
       "id": "remoteLink",
@@ -850,6 +935,124 @@
       ],
       "section": "remote",
       "owner": "ac-remote-link"
+    },
+    {
+      "id": "run-code",
+      "label": "程序化执行",
+      "owner": "ac-run-code",
+      "unit": "run-code",
+      "section": "execution",
+      "fields": [
+        {
+          "key": "settings.run-code.defaultMaxWallMs",
+          "label": "墙钟预算（毫秒）",
+          "type": "number",
+          "description": "run_code 程序的墙钟预算；durable 用户应答等待冻结豁免；0 = 不限——超限中止程序。",
+          "min": 0,
+          "step": 1000,
+          "default": 720000
+        },
+        {
+          "key": "settings.run-code.defaultMaxOutputBytes",
+          "label": "输出上限（字节）",
+          "type": "number",
+          "description": "return 值与单条 log 共用口径；0 = 不限——超出中段截断并标注。",
+          "min": 0,
+          "step": 1024,
+          "default": 65536
+        }
+      ]
+    },
+    {
+      "id": "subagent",
+      "label": "子 Agent 委派",
+      "owner": "ac-shell-subagent",
+      "unit": "subagent",
+      "section": "collab",
+      "fields": [
+        {
+          "key": "settings.subagent.maxDepth",
+          "label": "递归深度上限",
+          "type": "number",
+          "description": "任务会话委托链深度上限（A 委派 B、B 再委派 C 即深度 2）；链上端点重复恒拒。缺省 1 = 不允许子 Agent 再委派。",
+          "min": 1,
+          "step": 1,
+          "default": 1
+        }
+      ]
+    },
+    {
+      "id": "shell-tools",
+      "label": "命令执行",
+      "owner": "ac-shell-tools",
+      "unit": "shell-tools",
+      "description": "pwsh（Windows）/ bash（Unix）命令工具的超时与输出预算；取值序：本 Agent 覆盖 > 全局默认 > 行缺省。",
+      "section": "execution",
+      "fields": [
+        {
+          "key": "settings.shell-tools.defaultTimeout",
+          "label": "命令缺省超时（毫秒）",
+          "type": "number",
+          "description": "命令未传 timeout 时的缺省超时；0 = 不限。覆盖后本 Agent 长任务免逐次传参。",
+          "min": 0,
+          "step": 1000,
+          "default": 30000
+        },
+        {
+          "key": "settings.shell-tools.maxTimeout",
+          "label": "命令超时上限（毫秒）",
+          "type": "number",
+          "description": "timeout 参数按本 Agent 生效值 clamp；0 = 不设上限。defaultTimeout 收敛不超过它（两者同为 0 即全不限）。",
+          "min": 0,
+          "step": 1000,
+          "default": 120000
+        },
+        {
+          "key": "settings.shell-tools.outputMaxLen",
+          "label": "输出保留上限（字符）",
+          "type": "number",
+          "description": "单次命令输出最大保留字符数（超出中段截断并标注）。",
+          "min": 0,
+          "step": 1000,
+          "default": 50000
+        },
+        {
+          "key": "settings.shell-tools.timeoutAction",
+          "label": "超时处置",
+          "type": "string",
+          "description": "handoff = 超时自动转后台 job 继续执行（前台返回已收集输出 + job_id，不杀进程）；kill = 树杀 + timed_out 报告（旧行为）。",
+          "enum": [
+            "handoff",
+            "kill"
+          ],
+          "enumLabels": {
+            "handoff": "转后台继续（推荐）",
+            "kill": "终止进程"
+          },
+          "default": "handoff"
+        },
+        {
+          "key": "settings.shell-tools.extraLowRisk",
+          "label": "额外低风险命令",
+          "type": "list",
+          "description": "按命令首部匹配 → risk 自评 allow（不弹审批卡，沙箱轴照拦），可后随参数。供运营者声明仓库自有只读命令；解释器直调静态白名单一律 ask。含管道 / 重定向 / 变量 / 复合命令不收。每行一条。"
+        }
+      ]
+    },
+    {
+      "id": "skill",
+      "label": "技能注入",
+      "owner": "ac-skill",
+      "unit": "skill",
+      "section": "skill",
+      "fields": [
+        {
+          "key": "settings.skill.whitelist",
+          "label": "全局技能白名单",
+          "type": "list",
+          "description": "留空 = 全部全局技能可见；本 Agent 专属技能不受此约束。每行一个技能名（name 或 dirName）。"
+        }
+      ]
     },
     {
       "id": "fsSource",
@@ -876,6 +1079,15 @@
     }
   ],
   "globalConfigSections": [
+    {
+      "id": "execution",
+      "label": "命令与执行",
+      "description": "命令执行与程序化执行的超时、输出预算——Agent 设置「行配置」分区可按 Agent 覆盖，此处是全局默认层（不写 = 行内置缺省）。",
+      "order": 13,
+      "owners": [
+        "ac-shell-tools"
+      ]
+    },
     {
       "id": "permission",
       "label": "权限审批",
@@ -905,21 +1117,48 @@
       ]
     },
     {
-      "id": "inbound",
-      "label": "入向通道",
-      "description": "外部 IM 通道接入的总开关与通道清单。",
+      "id": "skill",
+      "label": "技能",
+      "description": "全局技能对 Agent 的可见范围——留空 = 全部可见；Agent 设置「行配置」分区可按 Agent 覆盖。",
       "order": 17,
       "owners": [
-        "ac-inbound-row"
+        "ac-skill"
+      ]
+    },
+    {
+      "id": "issue",
+      "label": "ISSUE 反馈",
+      "description": "submit_issue 未传参时的托管台与仓库缺省——Agent 设置「行配置」分区可按 Agent 覆盖。",
+      "order": 18,
+      "owners": [
+        "ac-issue-tools"
+      ]
+    },
+    {
+      "id": "collab",
+      "label": "协作与委派",
+      "description": "群聊发言契约与子 Agent 委派深度——Agent 设置「行配置」分区可按 Agent 覆盖，此处是全局默认层。",
+      "order": 19,
+      "owners": [
+        "ac-messaging-tools"
       ]
     },
     {
       "id": "mcp",
       "label": "MCP 服务器",
       "description": "MCP 暴露开关与服务器清单载体。",
-      "order": 18,
+      "order": 21,
       "owners": [
         "ac-mcp"
+      ]
+    },
+    {
+      "id": "inbound",
+      "label": "入向通道",
+      "description": "外部 IM 通道接入的总开关与通道清单。",
+      "order": 22,
+      "owners": [
+        "ac-inbound-row"
       ]
     },
     {
@@ -929,6 +1168,263 @@
       "owners": [
         "ac-remote-link"
       ]
+    }
+  ],
+  "agentConfig": [
+    {
+      "unit": "fs-tools",
+      "label": "文件工具",
+      "fields": [
+        {
+          "name": "versioning",
+          "label": "陈旧写保护档位",
+          "type": "string",
+          "description": "写工具写入前校验文件是否被改过：strict = 读后被任何人改过即拒绝；foreign = 只拦外部改动；off = 关闭检测。Agent 设置可单独覆盖。",
+          "enum": [
+            "off",
+            "foreign",
+            "strict"
+          ],
+          "default": "strict"
+        }
+      ],
+      "section": "files",
+      "owner": "ac-fs-tools"
+    },
+    {
+      "unit": "issue-tools",
+      "label": "ISSUE 反馈",
+      "fields": [
+        {
+          "name": "server",
+          "label": "默认托管台",
+          "type": "string",
+          "description": "submit_issue 未传 server 时使用。",
+          "enum": [
+            "github",
+            "gitee"
+          ],
+          "default": "github"
+        },
+        {
+          "name": "repo",
+          "label": "目标仓库",
+          "type": "string",
+          "description": "owner/repo 形；未传 repo 时使用。",
+          "pattern": "^[\\w.-]+/[\\w.-]+$",
+          "default": "nefevcore/AgentChat"
+        },
+        {
+          "name": "apiBase",
+          "label": "API 前缀覆盖",
+          "type": "string",
+          "description": "GitHub 兼容自建台（如 Gitea 的 https://git.example.com/api/v3）；留空 = 托管台官方地址。"
+        },
+        {
+          "name": "labels",
+          "label": "附加标签",
+          "type": "list",
+          "description": "与调用参数并集；Gitee 上限 5 个。每行一个。"
+        }
+      ],
+      "section": "issue",
+      "owner": "ac-issue-tools"
+    },
+    {
+      "unit": "mcp",
+      "label": "MCP 服务器",
+      "fields": [
+        {
+          "name": "enabled",
+          "label": "启用 MCP 暴露",
+          "type": "boolean",
+          "description": "false = 软停用（本层生效范围收敛 MCP 工具暴露为空；定义保留——Agent 差异层 true 可复活重挂）。保存后热生效。",
+          "default": true
+        },
+        {
+          "name": "file",
+          "label": "服务器清单文件",
+          "type": "file",
+          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一 run 生效。Agent 差异层指向自己的清单即覆盖（可含池外服务器）。",
+          "default": "mcp.json"
+        }
+      ],
+      "section": "mcp",
+      "owner": "ac-mcp"
+    },
+    {
+      "unit": "memory",
+      "label": "记忆时间线",
+      "fields": [
+        {
+          "name": "maxTokens",
+          "label": "注入 token 预算",
+          "type": "number",
+          "description": "快照 / delta 注入的 token 预算（整数条截断 + 溢出注记）。",
+          "min": 0,
+          "step": 1000,
+          "default": 2000
+        }
+      ],
+      "section": "archive",
+      "owner": "ac-memory"
+    },
+    {
+      "unit": "group",
+      "label": "群聊契约",
+      "fields": [
+        {
+          "name": "contractText",
+          "label": "契约文案覆盖",
+          "type": "text",
+          "description": "非空时整体替换内置正典（M26 验证有效的沉默率 / 回复质量基线——改动需过真实群验收）。留空 = 回落正典。"
+        }
+      ],
+      "description": "群会话 run 注入的行为契约（回复走 send_group、无话可说静默）。留空 = 使用内置正典文案；per-Agent 覆盖供文案实验。",
+      "section": "collab",
+      "owner": "ac-messaging-tools"
+    },
+    {
+      "unit": "permission-gate",
+      "label": "权限审批",
+      "fields": [
+        {
+          "name": "onAsk",
+          "label": "工具需审批时的处置",
+          "type": "string",
+          "description": "工具自评需审批、且会话键与 Agent 设置均未配置时的全局兜底：allow = 沙箱内自动放行（免弹卡，保留沙箱检查）；allow-full = 全权放行（免弹卡且越过沙箱——含沙箱外路径与机密文件；对未单独配置审批单元的全体 Agent 生效，含自会话 / Agent 间 / 群成员流等无人会话，慎用）；ask = 弹审批卡问人（无人会话 fail-closed 拒绝）；deny = 直接拒绝。会话级 approval 与 Agent 设置优先于本项（新会话的初始 approval 档位在「默认会话设置 → 工具审批」另设）；委派子任务只认发起会话的 approval、不继承本项；修改后对现有会话同样即时生效。防自杀、授权工件与控制面写等恒拦闸不随全权放行跳过。",
+          "agentDescription": "需审批的调用对本 Agent 的处置（审批链第二层：会话键 > 本项 > 全局层 > 缺省 ask）：allow = 沙箱内自动放行（免弹卡，保留沙箱检查）；allow-full = 全权放行（免弹卡且越过沙箱——对本 Agent 的全部会话生效，含自会话 / Agent 间 / 群成员流等无人会话，慎用）；ask = 弹审批卡问人（无人会话问不出即拒绝）；deny = 直接拒绝。会话的「工具审批」压过本项；委派子任务只认发起会话的 approval、不继承本项；修改后对现有会话同样即时生效。防自杀、授权工件等恒拦闸照拦。",
+          "enum": [
+            "allow",
+            "allow-full",
+            "ask",
+            "deny"
+          ],
+          "enumLabels": {
+            "allow": "沙箱内自动放行",
+            "allow-full": "全权放行（慎用）",
+            "ask": "每次询问",
+            "deny": "一律拒绝"
+          },
+          "default": "ask"
+        }
+      ],
+      "section": "permission",
+      "owner": "ac-permission-gate"
+    },
+    {
+      "unit": "run-code",
+      "label": "程序化执行",
+      "fields": [
+        {
+          "name": "defaultMaxWallMs",
+          "label": "墙钟预算（毫秒）",
+          "type": "number",
+          "description": "run_code 程序的墙钟预算；durable 用户应答等待冻结豁免；0 = 不限——超限中止程序。",
+          "min": 0,
+          "step": 1000,
+          "default": 720000
+        },
+        {
+          "name": "defaultMaxOutputBytes",
+          "label": "输出上限（字节）",
+          "type": "number",
+          "description": "return 值与单条 log 共用口径；0 = 不限——超出中段截断并标注。",
+          "min": 0,
+          "step": 1024,
+          "default": 65536
+        }
+      ],
+      "section": "execution",
+      "owner": "ac-run-code"
+    },
+    {
+      "unit": "subagent",
+      "label": "子 Agent 委派",
+      "fields": [
+        {
+          "name": "maxDepth",
+          "label": "递归深度上限",
+          "type": "number",
+          "description": "任务会话委托链深度上限（A 委派 B、B 再委派 C 即深度 2）；链上端点重复恒拒。缺省 1 = 不允许子 Agent 再委派。",
+          "min": 1,
+          "step": 1,
+          "default": 1
+        }
+      ],
+      "section": "collab",
+      "owner": "ac-shell-subagent"
+    },
+    {
+      "unit": "shell-tools",
+      "label": "命令执行",
+      "fields": [
+        {
+          "name": "defaultTimeout",
+          "label": "命令缺省超时（毫秒）",
+          "type": "number",
+          "description": "命令未传 timeout 时的缺省超时；0 = 不限。覆盖后本 Agent 长任务免逐次传参。",
+          "min": 0,
+          "step": 1000,
+          "default": 30000
+        },
+        {
+          "name": "maxTimeout",
+          "label": "命令超时上限（毫秒）",
+          "type": "number",
+          "description": "timeout 参数按本 Agent 生效值 clamp；0 = 不设上限。defaultTimeout 收敛不超过它（两者同为 0 即全不限）。",
+          "min": 0,
+          "step": 1000,
+          "default": 120000
+        },
+        {
+          "name": "outputMaxLen",
+          "label": "输出保留上限（字符）",
+          "type": "number",
+          "description": "单次命令输出最大保留字符数（超出中段截断并标注）。",
+          "min": 0,
+          "step": 1000,
+          "default": 50000
+        },
+        {
+          "name": "timeoutAction",
+          "label": "超时处置",
+          "type": "string",
+          "description": "handoff = 超时自动转后台 job 继续执行（前台返回已收集输出 + job_id，不杀进程）；kill = 树杀 + timed_out 报告（旧行为）。",
+          "enum": [
+            "handoff",
+            "kill"
+          ],
+          "enumLabels": {
+            "handoff": "转后台继续（推荐）",
+            "kill": "终止进程"
+          },
+          "default": "handoff"
+        },
+        {
+          "name": "extraLowRisk",
+          "label": "额外低风险命令",
+          "type": "list",
+          "description": "按命令首部匹配 → risk 自评 allow（不弹审批卡，沙箱轴照拦），可后随参数。供运营者声明仓库自有只读命令；解释器直调静态白名单一律 ask。含管道 / 重定向 / 变量 / 复合命令不收。每行一条。"
+        }
+      ],
+      "description": "pwsh（Windows）/ bash（Unix）命令工具的超时与输出预算；取值序：本 Agent 覆盖 > 全局默认 > 行缺省。",
+      "section": "execution",
+      "owner": "ac-shell-tools"
+    },
+    {
+      "unit": "skill",
+      "label": "技能注入",
+      "fields": [
+        {
+          "name": "whitelist",
+          "label": "全局技能白名单",
+          "type": "list",
+          "description": "留空 = 全部全局技能可见；本 Agent 专属技能不受此约束。每行一个技能名（name 或 dirName）。"
+        }
+      ],
+      "section": "skill",
+      "owner": "ac-skill"
     }
   ]
 }

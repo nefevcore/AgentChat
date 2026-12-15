@@ -22,7 +22,7 @@
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import { generateDiffString } from 'ac-edit-core';
-import { SnapshotStore, SNAPSHOT_MAX_BYTES, type FileSnapshot } from './store.ts';
+import { SnapshotStore, type FileSnapshot } from './store.ts';
 import {
   VersionStore,
   StaleWriteDetector,
@@ -146,23 +146,14 @@ declare module '@agentchat/cordis' {
 
 export const name = 'ac-file-snapshots';
 
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明 ──
+// ── 扩展自述（A1 注册制目录）：实例级配置键的声明住 global-config.ts（cr-1684）——
+//    快照上限是实例级（config.get settings.fileSnapshots），不是 per-Agent 单元。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'file-snapshots',
   label: '文件快照',
   description: '会话文件首见快照（写工具首见磁盘内容存底——文件编辑面板的存量文件初版 diff 数据源）',
   automatic: true,
-  fields: [
-    {
-      name: 'maxBytes',
-      type: 'number',
-      min: 0,
-      step: 1048576,
-      default: SNAPSHOT_MAX_BYTES,
-      description: '单文件快照字节上限（超过只落跳过标记不复制内容）。0 = 关闭上限；缺省 2 MiB（2097152）。改后即时生效，只影响后续首见快照。',
-    },
-  ],
 };
 
 /** 写入者身份透传面（ToolCall 子集——工具行传 call 即可） */
@@ -191,8 +182,8 @@ export interface VersionGateStale {
  *     （落链 + 更新票据）——两步分开而非包装，因为 fs-tools edit 的
  *     突变队列在 ac-edit-core 内部、sre 在自己的队列回调里；
  *   · read 工具：noteRead 入票据，返回是否变更（分页洗白预警）；
- *   · 档位：Agent 级 settings['fs-tools'].versioning（off/foreign/strict，
- *     缺省 strict）；行配置 versioning 为全壳兜底（测试关掉用）。
+ *   · 档位：Agent 级 settings['fs-tools'].versioning（off/foreign/strict）> 全局层
+ *     settings.fs-tools.versioning（cr-1764 同键住两层）> 行配置 versioning > 缺省 strict。
  */
 export class FileVersionsService extends Service {
   private readonly store: VersionStore;
@@ -210,7 +201,7 @@ export class FileVersionsService extends Service {
     this.detector = new StaleWriteDetector(this.store);
     this.defaultMode = options.versioning ?? DEFAULT_VERSIONING;
     this.ctx.on('config/changed', () => this.applySettings(), {
-      description: '版本准入上限热更（settings.fileVersions 全局层）',
+      description: '版本准入上限 / 陈旧写档位热更（settings.fileVersions + settings.fs-tools 全局层）',
     });
     this.applySettings();
     // GC：启动一次 + 每小时一次（写路径不做 GC；壳常驻期按小时兜底）
@@ -224,20 +215,39 @@ export class FileVersionsService extends Service {
     if (this.gcTimer !== undefined) clearInterval(this.gcTimer);
   }
 
+  /** 全局层热更：maxBytes 读 settings.fileVersions；陈旧写档位读 settings.fs-tools.versioning
+   *  （cr-1764 键名统一——与 Agent 层 settings['fs-tools'].versioning 同键住两层）。
+   *  旧键 settings.fileVersions.versioning 一次性迁移（评审 P1-1）：旧键在场且新键缺席 →
+   *  值搬到新键 + 删旧键（config.set 落盘 + 广播 → 重入本方法时旧键已不在，迁移只做一次）。
+   *  不迁移会让「缺省」徽章说谎：面板按新键缺席显示「缺省 strict」，运行时却按旧键的
+   *  off/foreign 跑——旧键在面板已无落点，用户看不到也无从修正（off 档尤其危险）。 */
   private applySettings(): void {
     const config = this.ctx.get('config', false) as
-      | { get<T>(key: string): T | undefined }
+      | { get<T>(key: string): T | undefined; set(key: string, value: unknown): void }
       | undefined;
     if (!config) return;
-    const layer = config.get<Record<string, unknown>>('settings.fileVersions');
-    if (layer === undefined) return;
-    if (typeof layer !== 'object' || Array.isArray(layer)) {
-      this.ctx.logger.warn('[file-versions] settings.fileVersions 形状非法（保持现状）');
+    const unit = (key: string): Record<string, unknown> | undefined => {
+      const layer = config.get<Record<string, unknown>>(key);
+      if (layer === undefined) return undefined;
+      if (typeof layer !== 'object' || Array.isArray(layer)) {
+        this.ctx.logger.warn('[file-versions] ' + key + ' 形状非法（保持现状）');
+        return undefined;
+      }
+      return layer;
+    };
+    const versions = unit('settings.fileVersions');
+    const mb = versions?.maxBytes;
+    if (typeof mb === 'number' && Number.isFinite(mb) && mb >= 0) this.store.maxBytes = mb;
+    const legacy = versions?.versioning; // 旧键（cr-1764 前全局层键位）
+    if (legacy !== undefined && unit('settings.fs-tools')?.versioning === undefined) {
+      const fresh = { ...versions };
+      delete fresh.versioning;
+      config.set('settings.fs-tools', { versioning: legacy });
+      config.set('settings.fileVersions', fresh); // 删旧键（其余键保留）；广播后重入本方法读新键
+      this.ctx.logger.info('[file-versions] settings.fileVersions.versioning → settings.fs-tools.versioning 已迁移（cr-1764 键名统一）');
       return;
     }
-    const mb = layer.maxBytes;
-    if (typeof mb === 'number' && Number.isFinite(mb) && mb >= 0) this.store.maxBytes = mb;
-    const mode = layer.versioning;
+    const mode = unit('settings.fs-tools')?.versioning;
     if (mode === 'off' || mode === 'foreign' || mode === 'strict') this.defaultMode = mode;
   }
 

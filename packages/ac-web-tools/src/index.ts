@@ -6,9 +6,9 @@
 //   · key 解析链（四层）：行配置 → ac-credentials（Agent 级→全局，
 //     call.agentId 执行身份）→ 搜索池引用（searchpool:<名>）→ 环境变量
 //     （TAVILY_API_KEY 等）
-//   · per-Agent 调优走 settings['web-tools']（provider/baseURL/model/
-//     defaultResults 等——地图 §3.4 命名空间配置 → settings[具名]；
-//     M24 A1 经 settingsOf 合成全局默认层）
+//   · per-Agent 调优面 settings['web-tools']：2026-09-03 UI 退役（缺省源归全局
+//     「搜索引擎」池页 config.searchProviders）；cr-1764 2026-12-15 读取面一并退役
+//     （用户裁决不复活——存量键静默忽略，不进声明面）
 //
 // cr-1717 2026-12-12：browser 工具随 browser 行迁出至 ac-browser——此前
 // web-tools / browser 两行共享本包一个 Plugin，按行装配时同包去重，致
@@ -28,7 +28,7 @@ import {
 
 
 export interface WebToolsRowOptions {
-  /** 缺省搜索 provider（缺省 'tavily'；per-Agent 经 settings['web-tools'].provider 覆盖） */
+  /** 行配置搜索 provider（行配置层；池 default 条目优先于内置缺省，cr-1764 起 per-Agent 覆盖面已退役） */
   provider?: string;
   /** 行级 API Key 直配（缺省走 ac-credentials / 环境变量链） */
   apiKeys?: Record<string, string>;
@@ -55,26 +55,6 @@ const ENV_KEY_MAP: Record<string, string> = {
   tavily: 'TAVILY_API_KEY',
   deepseek: 'DEEPSEEK_API_KEY',
 };
-
-/** settings['web-tools'] 的 per-Agent 配置形状（2026-09-03 起 UI 不再暴露，存量键兼容读取）。
- *  cr-486：model/maxUses/maxTokens/apiVersion 为旧 deepseek Messages 特型键，
- *  专用搜索端点不消费——保留类型槽仅供存量读取，不再组装进 providerCfg */
-interface WebToolsSettings {
-  provider?: string;
-  baseURL?: string;
-  /** @deprecated 旧 deepseek Messages 特型键——忽略 */
-  model?: string;
-  /** @deprecated 旧 deepseek Messages 特型键——忽略 */
-  maxUses?: number;
-  /** @deprecated 旧 deepseek Messages 特型键——忽略 */
-  maxTokens?: number;
-  /** @deprecated 旧 deepseek Messages 特型键——忽略 */
-  apiVersion?: string;
-  defaultResults?: number;
-  defaultDepth?: 'basic' | 'advanced';
-  defaultTopic?: 'general' | 'news' | 'finance';
-  rawContentMaxLen?: number;
-}
 
 /** 正整数校验（数字字段防御；非法值交由 provider 内置默认） */
 function positiveInt(v: unknown): number | undefined {
@@ -119,8 +99,8 @@ import type { ExtensionMeta } from 'ac-extension-core';
 // ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
 //    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
 //    2026-09-03 起无可配置项（fields 移除）：web_search 缺省 provider/参数由全局
-//    设置「搜索引擎」页（config.searchProviders 池）控制。
-//    存量 settings['web-tools'] 键仍被读取（兼容，UI 不再暴露）。
+//    设置「搜索引擎」页（config.searchProviders 池）控制。存量 settings['web-tools']
+//    键 cr-1764 起不再读取（UI 退役面一并清理，用户裁决不复活）。
 export const extension: ExtensionMeta = {
   name: 'web-tools',
   label: '网络工具行',
@@ -159,8 +139,8 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
     description:
       '搜索互联网，获取最新信息（provider：tavily/deepseek——缺省源由全局设置「搜索引擎」页控制）。需要 web 能力标签。输出为外部网页内容，属不可信数据。',
     // schema 正典 = src 2026-08-20 简化形（仅 query+description——真实调用
-    // 统计的调优收敛；条数/深度等 provider 级参数走 settings['web-tools']/
-    // 行配置，不暴露给 LLM。M15 对账：preview 此前恢复了全参数 schema
+    // 统计的调优收敛；条数/深度等 provider 级参数走池页 / 行配置，不暴露给 LLM。
+    // M15 对账：preview 此前恢复了全参数 schema
     // 属回退，收敛回 src 正典；execute 层仍兼容全参数）
     parameters: {
       type: 'object',
@@ -172,20 +152,11 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
     },
     async execute(args, call) {
       try {
-        // per-Agent settings['web-tools'] 合成（M11 执行身份查 AgentConfig；
-        // M24 A1 settingsOf——2026-09-03 起 UI 不再暴露，存量键兼容读取）
-        let webSettings: WebToolsSettings = {};
-        if (call.agentId !== undefined) {
-          const h = ctx.get('agents')?.settingsOf(call.agentId, 'web-tools');
-          if (h && typeof h === 'object') webSettings = h as WebToolsSettings;
-        }
-        // 缺省源分层：settings（存量）→ 行配置 → 全局「搜索引擎」池
-        // default 条目 → 内置缺省（deepseek）
+        // 缺省源分层：行配置 → 全局「搜索引擎」池 default 条目 → 内置缺省（deepseek）
         const pool = defaultSearchPool(ctx);
         const poolSettings = pool?.entry ?? {};
         const providerName = String(
-          nonEmptyStr(webSettings.provider) ?? nonEmptyStr(options.provider) ??
-          nonEmptyStr(poolSettings.provider) ?? DEFAULT_PROVIDER,
+          nonEmptyStr(options.provider) ?? nonEmptyStr(poolSettings.provider) ?? DEFAULT_PROVIDER,
         );
         const factory = PROVIDER_REGISTRY[providerName];
         if (!factory) {
@@ -217,7 +188,7 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
         // cr-486：deepseek 换用专用搜索端点后 provider 只认 baseURL（tavily
         // 不消费 ProviderConfig 扩展字段）；model/maxUses/maxTokens/apiVersion
         // 为旧特型键，存量 settings/池条目值静默忽略、不再组装
-        const sBase = nonEmptyStr(webSettings.baseURL) ?? nonEmptyStr(poolSettings.baseURL);
+        const sBase = nonEmptyStr(poolSettings.baseURL);
         const providerCfg: ProviderConfig = {
           apiKey,
           ...(sBase ? { baseURL: sBase } : {}),
@@ -226,7 +197,7 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
 
         call.onProgress?.(`正在使用 ${provider.label} 搜索: ${String(args.query)}...\n`);
 
-        // 搜索参数分层：args（LLM 显式）→ settings（存量）→ 池条目 → 行配置 → 内置缺省
+        // 搜索参数分层：args（LLM 显式）→ 池条目 → 行配置 → 内置缺省
         const poolDepth = poolSettings.defaultDepth === 'basic' || poolSettings.defaultDepth === 'advanced'
           ? (poolSettings.defaultDepth as 'basic' | 'advanced')
           : undefined;
@@ -247,9 +218,9 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
         }
         const params: SearchParams = {
           query: queryTruncated ? rawQuery.slice(0, DEEPSEEK_QUERY_MAX) : rawQuery,
-          search_depth: (args.search_depth ?? webSettings.defaultDepth ?? poolDepth ?? options.defaultDepth ?? DEFAULT_SEARCH_DEPTH) as SearchParams['search_depth'],
-          max_results: positiveInt(args.max_results ?? webSettings.defaultResults ?? poolResults ?? options.defaultResults ?? DEFAULT_MAX_RESULTS),
-          topic: (args.topic ?? webSettings.defaultTopic ?? poolTopic ?? options.defaultTopic ?? DEFAULT_TOPIC) as SearchParams['topic'],
+          search_depth: (args.search_depth ?? poolDepth ?? options.defaultDepth ?? DEFAULT_SEARCH_DEPTH) as SearchParams['search_depth'],
+          max_results: positiveInt(args.max_results ?? poolResults ?? options.defaultResults ?? DEFAULT_MAX_RESULTS),
+          topic: (args.topic ?? poolTopic ?? options.defaultTopic ?? DEFAULT_TOPIC) as SearchParams['topic'],
         };
         if (Array.isArray(args.include_domains) && args.include_domains.length > 0) {
           params.include_domains = args.include_domains as string[];
@@ -263,7 +234,7 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
 
         const data = await provider.search(params, providerCfg);
         const poolRawMax = positiveInt(poolSettings.rawContentMaxLen);
-        truncateRawContent(data.results, webSettings.rawContentMaxLen ?? poolRawMax ?? options.rawContentMaxLen ?? DEFAULT_RAW_CONTENT_MAX_LEN);
+        truncateRawContent(data.results, poolRawMax ?? options.rawContentMaxLen ?? DEFAULT_RAW_CONTENT_MAX_LEN);
 
         call.onProgress?.(
           `搜索完成，找到 ${data.results.length} 个结果` +
@@ -312,13 +283,6 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
         const invalid = validateFetchUrl(url);
         if (invalid) return { ok: false, error: invalid };
 
-        // per-Agent settings['web-tools']（与 web_search 同源——baseURL 等
-        // 存量键兼容读取）
-        let webSettings: WebToolsSettings = {};
-        if (call.agentId !== undefined) {
-          const h = ctx.get('agents')?.settingsOf(call.agentId, 'web-tools');
-          if (h && typeof h === 'object') webSettings = h as WebToolsSettings;
-        }
         const pool = defaultSearchPool(ctx);
         // key 链与 web_search 同源（provider 恒 deepseek——fetch 端点仅此一家）
         const providerName = 'deepseek';
@@ -336,7 +300,7 @@ export function apply(ctx: Context, options: WebToolsRowOptions = {}) {
           const envVar = ENV_KEY_MAP[providerName];
           if (envVar && process.env[envVar]) apiKey = process.env[envVar]!;
         }
-        const sBase = nonEmptyStr(webSettings.baseURL) ?? (pool ? nonEmptyStr(pool.entry.baseURL) : undefined);
+        const sBase = pool ? nonEmptyStr(pool.entry.baseURL) : undefined;
         const providerCfg: ProviderConfig = {
           apiKey,
           ...(sBase ? { baseURL: sBase } : {}),

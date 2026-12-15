@@ -406,6 +406,45 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     void svc;
   });
 
+  it('档位全局层键名统一（cr-1764）：settings.fs-tools.versioning 热更；旧键 fileVersions.versioning 一次性迁移（评审 P1-1）；新键在场旧键不动', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    const svc = ctx.fileVersions as FileVersionsService;
+    const cfg = ctx.get('config') as { set(key: string, value: unknown): void; get<T>(key: string): T | undefined };
+    const mode = () => (svc as unknown as { defaultMode: string }).defaultMode; // 热更观测点（不依赖票据语义）
+    expect(mode()).toBe('strict'); // 缺省
+    // 新键热更
+    cfg.set('settings.fs-tools', { versioning: 'off' });
+    expect(mode()).toBe('off');
+    // 旧键一次性迁移：旧键在场 + 新键缺席 → 值搬到新键、旧键删除（fileVersions 其余键保留）、defaultMode 取旧值
+    cfg.set('settings.fs-tools', {});
+    cfg.set('settings.fileVersions', { maxBytes: 4096, versioning: 'foreign' });
+    expect(mode()).toBe('foreign');
+    expect(cfg.get('settings.fs-tools')).toEqual({ versioning: 'foreign' }); // 落盘新键——面板「缺省」徽章不再说谎
+    expect(cfg.get('settings.fileVersions')).toEqual({ maxBytes: 4096 }); // 旧键删除、maxBytes 保留
+    // 迁移幂等：再次触发 config/changed 不重复写（旧键已不在）
+    cfg.set('settings.fileVersions', { maxBytes: 8192 });
+    expect(mode()).toBe('foreign');
+    expect(cfg.get('settings.fs-tools')).toEqual({ versioning: 'foreign' });
+    // 新键在场时旧键不动（新键优先，旧键原样留在 fileVersions——用户显式写过新键即以新键为准）
+    cfg.set('settings.fs-tools', { versioning: 'strict' });
+    cfg.set('settings.fileVersions', { maxBytes: 8192, versioning: 'off' });
+    expect(mode()).toBe('strict');
+    expect(cfg.get('settings.fileVersions')).toEqual({ maxBytes: 8192, versioning: 'off' });
+    cfg.set('settings.fileVersions', { maxBytes: 8192 }); // 清掉残留旧键，后续断言不受干扰
+    // 新键非法值 → 保持现状
+    cfg.set('settings.fs-tools', { versioning: 'bogus' });
+    expect(mode()).toBe('strict');
+    // 行为层：新键 off → 外部改动放行（写路径真实消费）
+    const target = path.join(root, 'g.ts');
+    fs.writeFileSync(target, 'v1\n', 'utf-8');
+    await exec(ctx, { name: 'read', args: { file_path: 'g.ts' }, agentId: 'A', conversationId: 'c1' });
+    fs.writeFileSync(target, 'v1\nexternal\n', 'utf-8');
+    expect((await exec(ctx, { name: 'edit', args: { file_path: 'g.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A', conversationId: 'c1' })).ok).toBe(false); // strict 拒
+    cfg.set('settings.fs-tools', { versioning: 'off' });
+    expect((await exec(ctx, { name: 'edit', args: { file_path: 'g.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A', conversationId: 'c1' })).ok).toBe(true); // off 放行
+  });
+
   it('str_replace_editor：str_replace/insert 同受保护；create 新建落链', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'sre.ts');

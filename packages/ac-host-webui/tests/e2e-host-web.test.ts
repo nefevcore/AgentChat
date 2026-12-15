@@ -259,12 +259,12 @@ describe('8.5a 宿主 web 面接线', () => {
     expect(groups.length).toBeGreaterThan(0);
     expect(groups[0].id).toBe('devMode'); // order 10 头位（排序稳定：order → owner → id）
     expect(groups.every((g) => g.owner.startsWith('ac-'))).toBe(true);
-    expect(sections.map((s) => s.id)).toEqual(['permission', 'files', 'archive', 'inbound', 'mcp', 'remote']); // order → id
+    expect(sections.map((s) => s.id)).toEqual(['execution', 'permission', 'files', 'archive', 'skill', 'issue', 'collab', 'mcp', 'inbound', 'remote']); // order → id（cr-1763 拆节 + cr-1764 collab；inbound 22 避 llmPools 叶撞值，排 mcp 后）
     const sectionIds = new Set(sections.map((s) => s.id));
     for (const g of groups) {
       if (g.section !== undefined) expect(sectionIds.has(g.section), g.id + ' → ' + g.section).toBe(true);
     }
-    expect(groups.filter((g) => g.section === 'files').map((g) => g.id)).toEqual(['fileSnapshots', 'fileVersions', 'fsSource']); // 共享节
+    expect(groups.filter((g) => g.section === 'files').map((g) => g.id)).toEqual(['fileSnapshots', 'fileVersions', 'fs-tools', 'fsSource']); // 共享节（order → owner → id；fs-tools 派生组 cr-1764）
     expect(sections.find((s) => s.id === 'files')!.owners).toEqual(['ac-file-snapshots', 'ac-source-core']);
     // 每个声明键过白名单：全新数据根上删键 = 零副作用探针（cr-1168 教训：不构造部分 payload 写）
     for (const g of groups) {

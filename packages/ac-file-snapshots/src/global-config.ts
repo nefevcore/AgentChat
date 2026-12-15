@@ -11,7 +11,7 @@
 // ============================================================
 import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { SNAPSHOT_MAX_AGE_DAYS, SNAPSHOT_MAX_BYTES } from './store.ts';
-import { DEFAULT_VERSIONING, VERSION_MAX_BYTES } from './versions.ts';
+import { VERSION_MAX_BYTES } from './versions.ts';
 
 /** 面板落点节（cr-1757）：文件——快照 / 版本链 / 采集源的域节；ac-source-core 声明同一份（共享一节须一致，聚合闸深相等） */
 export const globalConfigSections: GlobalConfigSection[] = [
@@ -57,14 +57,6 @@ export const globalConfig: GlobalConfigGroup[] = [
         step: 1048576,
         default: VERSION_MAX_BYTES,
         description: '版本全文 blob 的单文件上限；超过只记哈希不存全文。0 = 关闭上限。',
-      },
-      {
-        key: 'settings.fileVersions.versioning',
-        label: '陈旧写保护档位',
-        type: 'string',
-        enum: ['off', 'foreign', 'strict'],
-        default: DEFAULT_VERSIONING,
-        description: '全壳兜底档位（Agent 设置可单独覆盖）：strict = 读后被任何人改过即拒绝写入；foreign = 只拦外部改动；off = 关闭检测。',
       },
     ],
   },

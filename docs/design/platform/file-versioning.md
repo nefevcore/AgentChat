@@ -40,7 +40,7 @@
 | 有票据不一致 | strict：拒；foreign：链上票据版本的写入者是本流（自己的 shell 直改）→ 放行，否则拒 |
 | 无票据 | edit 类放行（old_string 兜底）；write 对已存在文件拒（无兜底）；新建文件放行 |
 | 写成功后 | 票据 = 新哈希（同一步并行多个 edit 不被自己拒） |
-| 档位 | Agent 级 `settings['fs-tools'].versioning` = off/foreign/strict；缺省 strict；行配置 `versioning` 全壳兜底 |
+| 档位 | Agent 级 `settings['fs-tools'].versioning` > 全局层 `settings.fs-tools.versioning`（cr-1764 同键住两层，面板「文件」节可改；旧键 `settings.fileVersions.versioning` 启动期一次性迁移）= off/foreign/strict；缺省 strict；行配置 `versioning` 为 cordis options 基线 |
 
 拒绝消息四要素：改者归因（Agent / 本流 shell / 外部）、since-read 变更摘要、expected→actual 的 diff、下一步指引。
 

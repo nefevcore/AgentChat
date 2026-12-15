@@ -13,7 +13,7 @@ import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 
 /** 面板落点节（cr-1757）：入向通道——外部 IM 接入的域节 */
 export const globalConfigSections: GlobalConfigSection[] = [
-  { id: 'inbound', label: '入向通道', order: 17, description: '外部 IM 通道接入的总开关与通道清单。' },
+  { id: 'inbound', label: '入向通道', order: 22, description: '外部 IM 通道接入的总开关与通道清单。' },
 ];
 
 export const globalConfig: GlobalConfigGroup[] = [

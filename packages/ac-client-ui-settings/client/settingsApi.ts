@@ -24,7 +24,7 @@ import type {
   AssemblyData,
   AssemblyPatch,
 } from './types.ts';
-import type { GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
+import type { AgentConfigEntry, GlobalConfigEntry, GlobalConfigSectionEntry } from 'ac-extension-core';
 import { toastWarn } from '@agentchat/webui-kit';
 import { defaultRpc as wireRpc } from './rpcDefault.ts';
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
@@ -43,7 +43,8 @@ export async function callGuarded<T extends Record<string, any>>(
   return r;
 }
 // ── 全局配置 ──
-export function getGlobalConfig(rpc: Rpc = wireRpc): Promise<{ config: Record<string, any> }> {
+/** 全局配置读面（config 可缺席——旧后端 / 测试桩；调用方 `?? {}` 守卫） */
+export function getGlobalConfig(rpc: Rpc = wireRpc): Promise<{ config?: Record<string, any> }> {
   return rpc.call('config/get');
 }
 export function saveGlobalConfig(config: Record<string, any>, rpc: Rpc = wireRpc): Promise<{ success?: boolean; error?: string }> {
@@ -195,7 +196,7 @@ export async function getLlmSchemas(): Promise<Record<string, any[]>> {
 // 读 api_key + 调优字段（默认值与 ac-web-tools 缺省一致：5 条 / advanced /
 // general / 截断 2000）。池 default 条目 = web_search 的缺省源（行侧
 // defaultSearchPool 接线）。
-/** 搜索调优公共字段（键 = 搜索池条目 / settings['web-tools'] 词汇） */
+/** 搜索调优公共字段（键 = 搜索池条目词汇；per-Agent settings['web-tools'] 面 cr-1764 退役） */
 const SEARCH_TUNING_FIELDS: FieldMeta[] = [
   { key: 'defaultResults', label: '默认结果数', type: 'number', default: 5 },
   { key: 'defaultDepth', label: '默认深度', type: 'select', options: [{ label: 'basic', value: 'basic' }, { label: 'advanced', value: 'advanced' }], default: 'advanced' },
@@ -242,15 +243,16 @@ export async function saveAssembly(agentId: string, patch: AssemblyPatch, rpc: R
   await rpc.call('agents/assembly/update', { agentId, patch: patch as unknown as Record<string, unknown> });
   return getAssembly(agentId, rpc);
 }
-// ── ③d 全局默认层（M24 A1：config settings 域单键读写） ──
-// ── 全局配置声明面（cr-1684）──
+// ── 全局配置声明面（cr-1684；cr-1760 增 units）──
 /**
  * 声明目录（config/schema = row-catalog 顶层 globalConfig + globalConfigSections
- * ——各 owning 包 ac.globalConfig 声明的构建期聚合）。组按 section 路由到设置节
- *（缺省通用）、节派生左树叶；面板不持键清单，新增配置点 = owning 包加一条声明
- * + 重跑 gen，前端零改动。
+ * + agentConfig——各 owning 包 ac.globalConfig 声明的构建期聚合）。组按 section
+ * 路由到设置节（缺省通用）、节派生左树叶；units = per-Agent 单元字段组（Agent
+ * 设置「行配置」分区按 scope=agent 渲染——每组在 groups 内有同 id 的派生组承载
+ * 全局默认层）；面板不持键清单，新增配置点 = owning 包加一条声明 + 重跑 gen，
+ * 前端零改动。
  */
-export function getGlobalConfigSchema(rpc: Rpc = wireRpc): Promise<{ groups: GlobalConfigEntry[]; sections: GlobalConfigSectionEntry[] }> {
+export function getGlobalConfigSchema(rpc: Rpc = wireRpc): Promise<{ groups: GlobalConfigEntry[]; sections: GlobalConfigSectionEntry[]; units?: AgentConfigEntry[] }> {
   return rpc.call('config/schema');
 }
 /**

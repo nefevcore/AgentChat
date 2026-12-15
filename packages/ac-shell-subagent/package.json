@@ -20,7 +20,10 @@
           "tools"
         ]
       }
-    ]
+    ],
+    "globalConfig": {
+      "module": "./src/global-config.ts"
+    }
   },
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
@@ -38,11 +41,12 @@
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
-    "ac-conv-keys": "workspace:*",
-    "ac-durable-interaction": "workspace:*",
-    "ac-llm": "workspace:*",
     "ac-ask-questions": "workspace:*",
+    "ac-conv-keys": "workspace:*",
     "ac-conv-settings": "workspace:*",
+    "ac-durable-interaction": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "ac-llm": "workspace:*",
     "ac-permission-gate": "workspace:*",
     "ac-run-code": "workspace:*",
     "ac-shell-conversation": "workspace:*",
