@@ -9,10 +9,10 @@
 //
 // 头（常驻）：身份 + 撤销 / 保存——身份即编辑面：点头像换图（即时落盘），
 // 名称是标题样式的输入框（草稿字段，随保存落盘）。体：分区单页纵排——
-// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 行配置 + 插件分区（settings-tab:agent 槽，
-// order 由扩展侧管）。顺序规则（cr-1777）：人格置顶（先定「是谁」再定「怎么跑」）；
-// 静态分区在前、随装备 / 安装变化的动态分区殿后——行配置是宿主自有分区里唯一
-// 随装备出现的，排宿主分区末位；第三方分区恒在最后。
+// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 能力配置（已装备行的声明单元，cr-1760 立名「行配置」、
+// cr-1787 改名）+ 插件分区（settings-tab:agent 槽，order 由扩展侧管）。顺序规则（cr-1777）：
+// 人格置顶（先定「是谁」再定「怎么跑」）；静态分区在前、随装备 / 安装变化的动态分区殿后——
+// 能力配置是宿主自有分区里唯一随装备出现的，排宿主分区末位；第三方分区恒在最后。
 // 分区形态（cr-1779）：人格 = 开关 + 入口行 → 弹窗编辑长文本（草稿仍是编排层那一份，
 // 弹窗只是编辑面）；行配置 = 平铺段 + 锚点索引（分区级一个字段组承框、一段一单元、
 // 字段直接展开；chip 索引点击滚到段——是导航不是页签，全部字段恒在页上）。
@@ -43,7 +43,7 @@
 // cr-1682 退役：行装备 / 行内 config 归「插件与装配 → Agent 基座」；本件不
 // 触碰装配。
 // ============================================================
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { FieldMeta } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
 import type { AgentBrief } from './useAgentSettings.ts';
@@ -109,6 +109,7 @@ function pluginTabProps(t: (typeof pluginTabs.value)[number]): Record<string, un
 const bodyRef = ref<HTMLElement | null>(null);
 watch(() => props.agentId, () => {
   if (bodyRef.value) bodyRef.value.scrollTop = 0;
+  trackActiveUnit(); // 回顶后索引同步（scrollTop 赋值不触发 scroll 事件——jsdom 亦然）
 });
 
 // ── 表单头身份 ──
@@ -335,34 +336,109 @@ const approvalEntry = computed(() => props.schemaUnits.find((u) => u.unit === AP
 const approvalField = computed(() => approvalEntry.value?.fields.find((f) => f.name === 'onAsk'));
 /** 「行配置」分区：除审批外的声明单元，且对应行在本 Agent 菜单内（未装备 = 该行不跑，配置无意义） */
 const rowConfigUnits = computed(() => props.schemaUnits.filter((u) => u.unit !== APPROVAL_UNIT && props.rows.includes(u.unit)));
-// ── 行配置分区 · 锚点索引（cr-1779）：平铺段不折叠——上方 chip 索引点击滚到该段；
-//    当前段（视口内最靠近顶缘的段）高亮，随滚动跟随。索引是导航不是页签：全部字段
-//    恒在页上（可 Ctrl+F、非默认左条不会被藏起来）。当前段在表单体的 scroll 事件里
-//    读位置判定（滚动容器是表单体而非视口——IntersectionObserver 以视口为根，不对口）──
-const unitRefs = new Map<string, HTMLElement>();
-function setUnitRef(unit: string, el: unknown): void {
-  if (el instanceof HTMLElement) unitRefs.set(unit, el);
-  else unitRefs.delete(unit);
-}
-const activeUnit = ref('');
-/** 点击索引：段顶滚到表单体顶缘下方（留一行动态余量，段头不贴边） */
-function jumpToUnit(unit: string): void {
-  const el = unitRefs.get(unit);
-  const body = bodyRef.value;
-  if (!el || !body) return;
-  body.scrollTo({ top: el.offsetTop - body.offsetTop - 4, behavior: 'smooth' });
-}
-/** 滚动跟随：视口内最靠近顶缘的段为当前段（最后一段滚到底时也须能选中） */
-function trackActiveUnit(): void {
-  const body = bodyRef.value;
-  if (!body) return;
-  const top = body.getBoundingClientRect().top;
-  let current = '';
-  for (const [unit, el] of unitRefs) {
-    if (el.getBoundingClientRect().top - top <= 24) current = unit;
+// ── 锚点索引（cr-1779 行配置单元级；cr-1785 抽成工厂、加分区级）：一排 chip 点击滚到目标、
+//    当前目标（视口内最靠近顶缘的那个）随滚动高亮。索引是导航不是页签：全部内容恒在页上
+//    （可 Ctrl+F、非默认左条不会被藏起来）。当前目标在表单体的 scroll 事件里读位置判定
+//    （滚动容器是表单体而非视口——IntersectionObserver 以视口为根，不对口）。
+//    offset = 吸顶层的高度（分区级索引吸在表单体顶部，跳转落点与「当前」判定都要扣掉它）──
+function useAnchorIndex(offset: () => number) {
+  const refs = new Map<string, HTMLElement>();
+  function setRef(key: string, el: unknown): void {
+    if (el instanceof HTMLElement) refs.set(key, el);
+    else refs.delete(key);
   }
-  activeUnit.value = current || (rowConfigUnits.value[0]?.unit ?? '');
+  const active = ref('');
+  /** 点击索引：目标顶滚到表单体顶缘下方（扣吸顶层 + 4px 余量，段头不贴边） */
+  function jump(key: string): void {
+    const el = refs.get(key);
+    const body = bodyRef.value;
+    if (!el || !body) return;
+    body.scrollTo({ top: el.offsetTop - body.offsetTop - offset() - 4, behavior: 'smooth' });
+  }
+  /** 滚动跟随：按 order（索引清单序——「当前」= 清单里最后一个已滚过判定线的目标）遍历 refs；
+   *  判定线 = 表单体顶缘 + 吸顶层 + 24px。不按 refs 的插入序（函数 ref 在 v-for 里每次渲染
+   *  先删后插，顺序随渲染时机漂）。无几何（jsdom：位置全 0）返回空——调用方兜底首项 */
+  function track(order: string[]): string {
+    const body = bodyRef.value;
+    if (!body) return '';
+    const top = body.getBoundingClientRect().top + offset();
+    if (top === 0 && body.getBoundingClientRect().height === 0) return '';
+    // 滚到底 = 在看末目标（末段常比视口剩余高度短，滚到底也顶不到判定线——不加这条它会永远
+    // 高亮不了；点末项跳转后也靠这条落位）
+    if (order.length > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) return order[order.length - 1]!;
+    let current = '';
+    for (const key of order) {
+      const el = refs.get(key);
+      if (el !== undefined && el.getBoundingClientRect().top - top <= 24) current = key;
+    }
+    return current;
+  }
+  return { setRef, active, jump, track };
 }
+
+// 顶部锚点索引（cr-1785 分区级；cr-1786 扁平化；cr-1787 拆平）：表单体通栏、吸顶——扁平清单 =
+// 手写分区 + 已装备行的各声明单元（平级，与沙箱 / 定时任务同等——对使用者它们都是「一项设置」，
+// 声明驱动是实现方式不是用户心智）+ 插件分区。首个声明单元前一道竖向细分隔线（equipped = 以下
+// 来自装备行），不放组名文字。内容层仍是一个分区（同一套取值序 / 继承语义，一条尾注说清）。
+// 分区项与模板 <section> 一一对应；单元项与分区项同在一张 refs 表：一次 track 判定所有目标
+const sectionIndexBar = ref<HTMLElement | null>(null);
+const index = useAnchorIndex(() => sectionIndexBar.value?.offsetHeight ?? 0);
+const setIndexRef = index.setRef;
+const activeKey = index.active;
+const jumpTo = index.jump;
+type IndexEntry = { key: string; label: string; equipped?: boolean; overridden?: number };
+const indexEntries = computed<IndexEntry[]>(() => [
+  { key: 'persona', label: '人格' },
+  { key: 'session', label: '默认会话设置' },
+  { key: 'sandbox', label: '沙箱' },
+  { key: 'timers', label: '定时任务' },
+  ...rowConfigUnits.value.map((u) => ({ key: 'unit:' + u.unit, label: u.label, equipped: true, overridden: overrideCountOf(u.unit) })),
+  ...pluginTabs.value.map((t) => ({ key: 'plugin:' + t.id, label: t.label })),
+]);
+
+/** 表单体 scroll：跟随（滚到顶之前无目标进入判定区 → 首项） */
+function trackActiveUnit(): void {
+  activeKey.value = index.track(indexEntries.value.map((e) => e.key)) || (indexEntries.value[0]?.key ?? '');
+}
+// 挂载与分区清单变化（装载到位 / 第三方分区注册）时主动跟随一次——scroll 只在用户滚动时来，
+// 初态不能等它
+onMounted(trackActiveUnit);
+watch(indexEntries, () => nextTick(trackActiveUnit));
+// 横滚容器与箭头（cr-1789）：索引条外壳内——项在容器里横向滚，箭头在外壳两端。鼠标用户没有横滚
+// 手势，箭头是显式入口；到头置灰（scroll 事件 + 尺寸变化时更新）
+const indexScrollRef = ref<HTMLElement | null>(null);
+const indexCanLeft = ref(false);
+const indexCanRight = ref(false);
+function updateIndexArrows(): void {
+  const el = indexScrollRef.value;
+  if (!el) return;
+  const max = el.scrollWidth - el.clientWidth;
+  indexCanLeft.value = el.scrollLeft > 1;
+  indexCanRight.value = el.scrollLeft < max - 1;
+}
+/** 箭头：滚 70% 视口宽（留 30% 重叠——用户不丢失方位） */
+function scrollIndexBy(ratio: number): void {
+  const el = indexScrollRef.value;
+  if (el) el.scrollBy({ left: el.clientWidth * ratio, behavior: 'smooth' });
+}
+// 当前项滚入横滚容器视口（cr-1788）：容器自身 scrollLeft 定位——不用 scrollIntoView（它会连带
+// 纵向滚动表单体，把用户正在看的内容拉走）；两侧各留一项的余量，不让当前项贴边
+watch(activeKey, async (key) => {
+  await nextTick();
+  const el = indexScrollRef.value;
+  const tab = el?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+  if (!el || !tab) return;
+  // 容器 position: relative = tab 的 offsetParent → offsetLeft 已相对容器
+  const left = tab.offsetLeft;
+  const pad = tab.offsetWidth;
+  if (left < el.scrollLeft + pad) el.scrollTo({ left: Math.max(0, left - pad), behavior: 'smooth' });
+  else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth - pad) {
+    el.scrollTo({ left: left + tab.offsetWidth - el.clientWidth + pad, behavior: 'smooth' });
+  }
+});
+onMounted(() => nextTick(updateIndexArrows));
+watch(indexEntries, () => nextTick(updateIndexArrows));
+
 function unitDraft(unit: string): Record<string, unknown> | undefined {
   const u = props.raw.units as Record<string, Record<string, unknown>> | undefined;
   return u?.[unit];
@@ -582,8 +658,32 @@ async function onAvatarFile(e: Event) {
 
     <!-- 表单体：分区单页纵排，仅此处滚动 -->
     <div ref="bodyRef" class="as-form-body as-scroll" @scroll.passive="trackActiveUnit">
+      <!-- 顶部锚点索引（cr-1785；cr-1786 扁平化；cr-1787 拆平；cr-1789 按参考稿调样式）：通栏吸顶——
+           长滚动页的快速导航。外壳 = 左右箭头 + 横滚容器（项在内）：药丸项，当前项主色实底白字；
+           hover 主色淡底。扁平清单 = 手写分区 + 已装备行的声明单元（平级）+ 插件分区；首个声明
+           单元前一道竖线（以下来自装备行）。点击滚到目标、随滚动高亮当前、当前项自动滚入视口；
+           箭头到头置灰（鼠标用户没有横滚手势，箭头是显式入口）。是索引不是页签（全部内容恒在页上）。
+           多于一项才出 -->
+      <nav v-if="indexEntries.length > 1" ref="sectionIndexBar" class="ap-sec-index" aria-label="设置项索引">
+        <IconAction icon="chevron-left" label="向左滚动索引" :disabled="!indexCanLeft" @click="scrollIndexBy(-0.7)" />
+        <div ref="indexScrollRef" class="ap-sec-scroll sb-hide" @scroll.passive="updateIndexArrows">
+          <template v-for="(s, i) in indexEntries" :key="s.key">
+            <span v-if="s.equipped && !indexEntries[i - 1]?.equipped" class="ap-sec-index-sep" aria-hidden="true" />
+            <button
+              type="button"
+              class="ap-sec-tab"
+              :class="{ 'is-active': activeKey === s.key }"
+              :data-key="s.key"
+              :aria-current="activeKey === s.key ? 'true' : undefined"
+              @click="jumpTo(s.key)"
+            >{{ s.label }}<span v-if="(s.overridden ?? 0) > 0" class="ap-sec-tab-n">{{ s.overridden }}</span></button>
+          </template>
+        </div>
+        <IconAction icon="chevron-right" label="向右滚动索引" :disabled="!indexCanRight" @click="scrollIndexBy(0.7)" />
+      </nav>
+
       <!-- ====== 人格（cr-1777 置顶：先定「是谁」，再定「怎么跑」）====== -->
-      <section class="as-sec">
+      <section :ref="(el) => setIndexRef('persona', el)" class="as-sec">
         <h4 class="as-sec-title">人格</h4>
         <div class="as-banner">
           <Icon name="book-open" :size="14" />
@@ -634,7 +734,7 @@ async function onAvatarFile(e: Event) {
 
       <!-- ====== 默认会话设置（cr-1730：原「基本信息」+「模型」合并——本 Agent 会话
            的缺省值，行序同全局设置的同名节）====== -->
-      <section class="as-sec">
+      <section :ref="(el) => setIndexRef('session', el)" class="as-sec">
         <h4 class="as-sec-title">默认会话设置</h4>
         <!-- 选中档 / 继承态说明进说明位（并排形态下控件列放不下动态文案）：选择即变 -->
         <FieldGroup compact>
@@ -697,13 +797,13 @@ async function onAvatarFile(e: Event) {
             </FieldRow>
           </template>
         </FieldGroup>
-        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图；已装备行的参数配置见下方「行配置」。</div>
+        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图；已装备行的参数配置见下方「能力配置」。</div>
       </section>
 
 
       <!-- ====== 沙箱（cr-1732：沙箱轴——与「工具审批」的审批轴正交；对本 Agent 全部
            会话生效，会话内不可覆盖）====== -->
-      <section class="as-sec">
+      <section :ref="(el) => setIndexRef('sandbox', el)" class="as-sec">
         <h4 class="as-sec-title">沙箱</h4>
         <FieldGroup>
           <!-- 允许路径：多行控件（胶囊清单 + 添加行）——不并排 -->
@@ -744,7 +844,7 @@ async function onAvatarFile(e: Event) {
            扁平行（同「模型管理」连接清单的行语言；行结构 = ui-timer 的 TimerRow，
            as-timers 声明本面的行内边距语境）——条目行不是字段行，不装
            FieldGroup（框里套行读作盒中盒，cr-1734） ====== -->
-      <section class="as-sec">
+      <section :ref="(el) => setIndexRef('timers', el)" class="as-sec">
         <div class="as-sec-head">
           <h4 class="as-sec-title">定时任务</h4>
           <Button variant="ghost" size="sm" icon="plus" @click="timerRef?.addTimer()">添加</Button>
@@ -754,38 +854,23 @@ async function onAvatarFile(e: Event) {
       </section>
 
 
-      <!-- ====== 行配置（cr-1760）：已装备行的声明单元字段——同一份声明两个 scope（全局
-           设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层 agents/<id>/
-           <unit>.json）。平铺段（cr-1779）：分区级一个字段组承框，一段 = 一个单元——
+      <!-- ====== 能力配置（cr-1760 立「行配置」，cr-1787 改名——对使用者是「已装备能力的参数」，
+           声明驱动是实现方式不是用户心智）：已装备行的声明单元字段——同一份声明两个 scope
+           （全局设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层
+           agents/<id>/<unit>.json）。平铺段（cr-1779）：分区级一个字段组承框，一段 = 一个单元——
            段头 = 行名 + 弱化单元 id + 状态徽章，字段直接展开（不折叠、不套框、不缩进）；
-           段间线由 kit FieldGroup 画（直系子元素即行）。上方 chip 索引 = 本区导航（点击
-           滚到段、随滚动高亮当前段——是索引不是页签：全部字段恒在页上）。未装备的行不列
-           （行不跑，配置无意义）。位置：宿主自有分区的末位（cr-1777）——内容随装备变化，
-           静态分区在前、动态殿后 ====== -->
+           段间线由 kit FieldGroup 画（直系子元素即行）。导航在顶部索引（各单元平级列出，
+           cr-1787）。未装备的行不列（行不跑，配置无意义）。位置：宿主自有分区的末位
+           （cr-1777）——内容随装备变化，静态分区在前、动态殿后 ====== -->
       <section v-if="rowConfigUnits.length > 0" class="as-sec">
-        <div class="as-sec-head ap-units-head">
-          <h4 class="as-sec-title">行配置</h4>
-          <!-- 索引：多于一段才出（一段无导航可做） -->
-          <nav v-if="rowConfigUnits.length > 1" class="ap-unit-index" aria-label="行配置分区索引">
-            <button
-              v-for="u in rowConfigUnits"
-              :key="u.unit"
-              type="button"
-              class="ap-unit-chip"
-              :class="{ 'is-active': activeUnit === u.unit, 'is-overridden': overrideCountOf(u.unit) > 0 }"
-              :aria-current="activeUnit === u.unit ? 'true' : undefined"
-              :title="u.label + '（' + u.unit + '）'"
-              @click="jumpToUnit(u.unit)"
-            >{{ u.label }}<span v-if="overrideCountOf(u.unit) > 0" class="ap-unit-chip-n">{{ overrideCountOf(u.unit) }}</span></button>
-          </nav>
-        </div>
+        <h4 class="as-sec-title">能力配置</h4>
         <FieldGroup compact class="ap-units">
           <div
             v-for="u in rowConfigUnits"
             :key="u.unit"
-            :ref="(el) => setUnitRef(u.unit, el)"
+            :ref="(el) => setIndexRef('unit:' + u.unit, el)"
             class="ap-unit"
-            :class="{ 'is-active': activeUnit === u.unit && rowConfigUnits.length > 1 }"
+            :class="{ 'is-active': activeKey === 'unit:' + u.unit }"
           >
             <div class="ap-unit-head">
               <span class="ap-unit-name">{{ u.label }}</span>
@@ -806,7 +891,7 @@ async function onAvatarFile(e: Event) {
       </section>
 
       <!-- ====== 插件分区（settings-tab:agent slot） ====== -->
-      <section v-for="t in pluginTabs" :key="t.id" class="as-sec">
+      <section v-for="t in pluginTabs" :key="t.id" :ref="(el) => setIndexRef('plugin:' + t.id, el)" class="as-sec">
         <h4 class="as-sec-title">{{ t.label }}</h4>
         <component :is="t.component" v-bind="pluginTabProps(t)" />
       </section>
@@ -907,24 +992,45 @@ async function onAvatarFile(e: Event) {
 .ap-doc-modal-hint { font-size: var(--fs-sm); color: var(--text-3); line-height: var(--lh-loose); }
 .ap-doc-modal-area :deep(textarea) { font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.6; min-height: 320px; }
 .ap-llm-extra { flex: 1; min-width: 140px; max-width: 320px; }
-/* 行配置 · 锚点索引（cr-1779）：分区头右侧一排 chip——当前段主色 tint 底、覆盖段带计数角标。
-   是导航不是页签：全部字段恒在页上，点击只滚动。分区头吸顶（sticky 于表单体——滚动容器
-   即表单体，nearest 滚动祖先对上）：段滚过时导航仍在手边，分区滚出即随之离开 */
-.ap-units-head { position: sticky; top: 0; z-index: 1; background: var(--bg-surface); padding: var(--space-2) 0; margin: calc(-1 * var(--space-2)) 0 0; }
-.ap-unit-index { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
-.ap-unit-chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 8px; border: 0; border-radius: var(--r-full);
-  background: var(--bg-inset); color: var(--text-2);
-  font: inherit; font-size: var(--fs-xs); line-height: 1.4; cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast);
+/* 顶部锚点索引（cr-1785；cr-1789 按参考稿调样式）：通栏吸顶于表单体（滚动容器即表单体）。
+   外壳 = 左右箭头（kit IconAction）+ 横滚容器（项在内）；与表单头同一分隔语言——下缘 1px 细线、
+   无面板底色；吸顶时底色取面板底遮内容。项 = 药丸（cr-1786 的下划线式退役：指示线贴底边与
+   分隔线叠、横向滚时不如自成整体的药丸好定位）：选中态 = 设置左树叶同款淡主色底（cr-1790——
+   主色实底在面板里过重），hover 更淡一档。单行不折（cr-1788）——溢出横滚，滚动条隐藏走 kit .sb-hide */
+.ap-sec-index {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; gap: 2px;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) 0;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line);
+  flex: none; /* 表单体是 flex 列：成滚动容器后 min-height:auto 不再按内容撑——会被压成细缝 */
 }
-.ap-unit-chip:hover { background: var(--bg-hover); color: var(--text-1); }
-.ap-unit-chip.is-active { background: var(--primary-tint); color: var(--primary-strong); font-weight: 500; }
-.ap-unit-chip:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
-/* 覆盖计数角标（err 底计数徽章过重——这里用主色墨色小字） */
-.ap-unit-chip-n { font-size: var(--fs-2xs); font-weight: 600; color: var(--primary-strong); }
-.ap-unit-chip.is-active .ap-unit-chip-n { color: var(--primary); }
+/* 横滚容器：position:relative 让项的 offsetLeft 相对它算（当前项自动滚入用） */
+.ap-sec-scroll {
+  position: relative; flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: 2px;
+  overflow-x: auto; overflow-y: hidden;
+}
+/* 项与分隔线不收缩（溢出交给横向滚动，不挤扁文字） */
+.ap-sec-scroll > * { flex: none; }
+.ap-sec-index-sep { width: 1px; height: 12px; margin: 0 var(--space-1); background: var(--line-strong); }
+.ap-sec-tab {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 5px 10px; border: 0; border-radius: var(--r-full);
+  background: transparent; color: var(--text-2);
+  font: inherit; font-size: var(--fs-sm); line-height: 1.3; white-space: nowrap; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast), box-shadow var(--dur-fast);
+}
+/* hover = 主色淡底（--primary-tint，比选中底淡一档）；选中 = 设置左树叶同款（--role-selected-bg +
+   text-1 + 500 字重）——cr-1789 首版用主色实底 + 白字，在「中性底 + 主色只做点缀」的面板里
+   比保存钮还抢眼（cr-1790 改）。 */
+.ap-sec-tab:hover { background: var(--primary-tint); color: var(--primary-strong); }
+.ap-sec-tab:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 2px; }
+.ap-sec-tab.is-active { background: var(--role-selected-bg); color: var(--text-1); font-weight: 500; }
+/* 覆盖计数（声明单元有本 Agent 覆盖时）：主色小字上标——墨色档（文字） */
+.ap-sec-tab-n { font-size: var(--fs-2xs); font-weight: 600; color: var(--primary-strong); line-height: 1; }
+.ap-sec-tab.is-active .ap-sec-tab-n { color: var(--primary); }
 
 /* 行配置平铺段：分区级 kit FieldGroup 承框，一段 = 直系子元素 = 一「行」——段间线由组画。
    段内 = 段头（行名 + 弱化 id + 状态）+ 字段平铺（AgentUnitFields flat：内边距归本面） */
