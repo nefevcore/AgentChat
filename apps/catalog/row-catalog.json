@@ -422,16 +422,6 @@
       "path": "packages/ac-harness-tools"
     },
     {
-      "id": "issue-tools",
-      "tree": "shell",
-      "zone": "capability",
-      "description": "issue 提交",
-      "requires": [
-        "tools"
-      ],
-      "path": "packages/ac-issue-tools"
-    },
-    {
       "id": "math",
       "tree": "shell",
       "zone": "capability",
@@ -790,46 +780,6 @@
       "owner": "ac-inbound-row"
     },
     {
-      "id": "issue-tools",
-      "label": "ISSUE 反馈",
-      "owner": "ac-issue-tools",
-      "unit": "issue-tools",
-      "section": "issue",
-      "fields": [
-        {
-          "key": "settings.issue-tools.server",
-          "label": "默认托管台",
-          "type": "string",
-          "description": "submit_issue 未传 server 时使用。",
-          "enum": [
-            "github",
-            "gitee"
-          ],
-          "default": "github"
-        },
-        {
-          "key": "settings.issue-tools.repo",
-          "label": "目标仓库",
-          "type": "string",
-          "description": "owner/repo 形；未传 repo 时使用。",
-          "pattern": "^[\\w.-]+/[\\w.-]+$",
-          "default": "nefevcore/AgentChat"
-        },
-        {
-          "key": "settings.issue-tools.apiBase",
-          "label": "API 前缀覆盖",
-          "type": "string",
-          "description": "GitHub 兼容自建台（如 Gitea 的 https://git.example.com/api/v3）；留空 = 托管台官方地址。"
-        },
-        {
-          "key": "settings.issue-tools.labels",
-          "label": "附加标签",
-          "type": "list",
-          "description": "与调用参数并集；Gitee 上限 5 个。每行一个。"
-        }
-      ]
-    },
-    {
       "id": "mcp",
       "label": "MCP 服务器",
       "owner": "ac-mcp",
@@ -1126,15 +1076,6 @@
       ]
     },
     {
-      "id": "issue",
-      "label": "ISSUE 反馈",
-      "description": "submit_issue 未传参时的托管台与仓库缺省——Agent 设置「行配置」分区可按 Agent 覆盖。",
-      "order": 18,
-      "owners": [
-        "ac-issue-tools"
-      ]
-    },
-    {
       "id": "collab",
       "label": "协作与委派",
       "description": "群聊发言契约与子 Agent 委派深度——Agent 设置「行配置」分区可按 Agent 覆盖，此处是全局默认层。",
@@ -1191,45 +1132,6 @@
       ],
       "section": "files",
       "owner": "ac-fs-tools"
-    },
-    {
-      "unit": "issue-tools",
-      "label": "ISSUE 反馈",
-      "fields": [
-        {
-          "name": "server",
-          "label": "默认托管台",
-          "type": "string",
-          "description": "submit_issue 未传 server 时使用。",
-          "enum": [
-            "github",
-            "gitee"
-          ],
-          "default": "github"
-        },
-        {
-          "name": "repo",
-          "label": "目标仓库",
-          "type": "string",
-          "description": "owner/repo 形；未传 repo 时使用。",
-          "pattern": "^[\\w.-]+/[\\w.-]+$",
-          "default": "nefevcore/AgentChat"
-        },
-        {
-          "name": "apiBase",
-          "label": "API 前缀覆盖",
-          "type": "string",
-          "description": "GitHub 兼容自建台（如 Gitea 的 https://git.example.com/api/v3）；留空 = 托管台官方地址。"
-        },
-        {
-          "name": "labels",
-          "label": "附加标签",
-          "type": "list",
-          "description": "与调用参数并集；Gitee 上限 5 个。每行一个。"
-        }
-      ],
-      "section": "issue",
-      "owner": "ac-issue-tools"
     },
     {
       "unit": "mcp",

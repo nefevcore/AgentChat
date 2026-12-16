@@ -26,10 +26,10 @@ const skeletonDefs = skeletonRows.map(toDef);
 const capabilityDefs = capabilityRows.map(toDef);
 
 describe('行集目录对账（manifest R8 恒等式）', () => {
-  it('总行数 74 = 宿主 30 + 壳 44（cr-1121：host-face 贡献行 +2；cr-1165：fs-source 采集行；cr-1066：permission-gate 骨架新增；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse 骨架新增；cr-1404：inbound + inbound-face 宿主行；cr-1653 file-snapshots 转正）', () => {
-    expect(catalog.rows).toHaveLength(74);
+  it('总行数 73 = 宿主 30 + 壳 43（cr-1121：host-face 贡献行 +2；cr-1165：fs-source 采集行；cr-1066：permission-gate 骨架新增；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse 骨架新增；cr-1404：inbound + inbound-face 宿主行；cr-1653 file-snapshots 转正）', () => {
+    expect(catalog.rows).toHaveLength(73);
     expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(30);
-    expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(44);
+    expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(43);
   });
 
   it('每树内 id 唯一（跨树同名 = 基座双计，合法）', () => {

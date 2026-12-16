@@ -395,9 +395,6 @@ importers:
       ac-image-size:
         specifier: workspace:*
         version: link:packages/ac-image-size
-      ac-issue-tools:
-        specifier: workspace:*
-        version: link:packages/ac-issue-tools
       ac-jobs:
         specifier: workspace:*
         version: link:packages/ac-jobs
@@ -2960,28 +2957,6 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
-  packages/ac-issue-tools:
-    dependencies:
-      '@agentchat/cordis':
-        specifier: workspace:*
-        version: link:../vendor/cordis
-      ac-agent-loop:
-        specifier: workspace:*
-        version: link:../ac-agent-loop
-      ac-agents:
-        specifier: workspace:*
-        version: link:../ac-agents
-    devDependencies:
-      ac-extension-core:
-        specifier: workspace:*
-        version: link:../ac-extension-core
-      ac-tools:
-        specifier: workspace:*
-        version: link:../ac-tools
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
-
   packages/ac-jobs:
     dependencies:
       '@agentchat/cordis':
@@ -3700,9 +3675,6 @@ importers:
       ac-harness-tools:
         specifier: workspace:*
         version: link:../ac-harness-tools
-      ac-issue-tools:
-        specifier: workspace:*
-        version: link:../ac-issue-tools
       ac-jobs:
         specifier: workspace:*
         version: link:../ac-jobs

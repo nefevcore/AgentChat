@@ -47,7 +47,8 @@ const TAG_TO_ROWS = new Map<string, readonly string[]>([
   ['infra', ['math', 'skill', 'todo', 'goal', 'datetime', 'ask-questions']],
   ['web', ['web-tools']],
   ['fs_minimal', ['str-replace-editor']],
-  ['issue-report', ['issue-tools']],
+  // issue 功能已退役（cr-1793）：旧 tag 吞掉不映射行，兼容存量数据导入不 fail-loud
+  ['issue-report', []],
   ['harness', ['harness-tools']],
 ]);
 

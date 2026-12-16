@@ -151,7 +151,7 @@ const DEFAULT_FACTORIES: Record<string, (cfg: InboundChannelConfig) => ChannelAd
 const WORK_ROWS: ReadonlySet<string> = new Set([
   'fs-tools', 'fs-search', 'shell-tools', 'str-replace-editor', 'run-code',
   'browser', 'web-tools', 'harness-tools', 'mcp', 'subagent', 'sap-adt',
-  'bench', 'plugin-dev', 'issue-tools', 'artifacts', 'restart', 'messaging-tools',
+  'bench', 'plugin-dev', 'artifacts', 'restart', 'messaging-tools',
 ]);
 
 /** 判定 Agent 低权校验结果 */

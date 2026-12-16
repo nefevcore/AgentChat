@@ -150,7 +150,7 @@ export function toolModeOf(agent: AgentConfig | undefined): ToolMode {
  *   · 模式词 tc-none/tc-programmatic → toolMode（none 优先，结构化赢）；
  *   · admin → levels.collab='admin'（levels 键缺席时补位）；
  *   · observe/manipulate/inject → levels.browser（取最高，缺席补位）；
- *   · 其余能力词（fs/shell/web/delegation/issue-report/infra/sap-adt/
+ *   · 其余能力词（fs/shell/web/delegation/infra/sap-adt/
  *     memory/fs_minimal/harness…）丢弃——requiredTags 门禁随 cr-953 退役，
  *     授权 = 行装载，词无消费面。
  * 纯函数（返回新对象；无 legacy 词可归 = 原样返回）。

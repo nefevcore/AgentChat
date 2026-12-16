@@ -51,7 +51,6 @@ import * as runCodeRow from 'ac-run-code';
 import * as mathRow from 'ac-math';
 import * as webToolsRow from 'ac-web-tools';
 import * as browserRow from 'ac-browser';
-import * as issueToolsRow from 'ac-issue-tools';
 import * as mcpRow from 'ac-mcp';
 // 第三批：依赖链行（jobs 零依赖；shell-tools/harness-tools 依赖之。
 // conv-settings 已于 cr-565 改树入宿主——壳侧改由垫片只读直取，
@@ -99,7 +98,6 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   'math': mathRow as unknown as Plugin,
   'web-tools': webToolsRow as unknown as Plugin,
   'browser': browserRow as unknown as Plugin,
-  'issue-tools': issueToolsRow as unknown as Plugin,
   // sap-adt 不在静态导入面——按需装载，见 assembleSapAdtRow（cr-1629）
   'mcp': mcpRow as unknown as Plugin,
   // 第三批：依赖链行

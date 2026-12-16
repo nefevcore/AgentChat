@@ -58,7 +58,6 @@
     "R4|ac-host-rows→ac-backup-core",
     "R4|ac-host-rows→ac-host-app",
     "R4|ac-host-webui→ac-webui-core",
-    "R4|ac-issue-tools→ac-agent-loop",
     "R4|ac-ledger→ac-post-office",
     "R4|ac-messaging-tools→ac-agent-loop",
     "R4|ac-permission-gate→ac-extension-core",

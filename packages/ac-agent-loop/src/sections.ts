@@ -56,7 +56,6 @@ export const SECTION_ORDER = {
   GUIDELINES_SUBAGENT: 380, // 指引：并行子任务
   GUIDELINES_GOAL: 390, // 指引：目标与待办（goal）
   GUIDELINES_TODO: 391, // 指引：目标与待办（todo）
-  GUIDELINES_ISSUE: 400, // 指引：问题反馈
   CONDUCT: 410, // 专业客观
   PTC_SDK: 450, // run_code SDK 投影（cr-944 D：150→450 参考材料让出框架位）
   CONVERSATION: 900, // 对话信息块（会话动态；system 绝对收尾段——DATETIME 910 位已随 cr-1182 退役）

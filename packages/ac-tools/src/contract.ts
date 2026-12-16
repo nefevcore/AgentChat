@@ -32,8 +32,8 @@ export interface ToolDefinition {
    * 与能力轴（requiredTags）正交：能力轴管"装载/暴露面"（不满足连
    * 询问资格都没有），权限轴管"敏感动作的档位门"。
    *   · true —— write/edit/str_replace_editor/pwsh(bash)/browser/
-   *     web_search/submit_issue/run_harness（文件写 + 命令执行 + 非
-   *     LLM 出口通道：浏览器交互/搜索查询词/对外发布/harness 委托）；
+   *     web_search/run_harness（文件写 + 命令执行 + 非
+   *     LLM 出口通道：浏览器交互/搜索查询词/harness 委托）；
    *   · false / 缺省 —— 读与协作面不设权限门。
    * 执行面在 ac-security 行（tool/before-execute 的档位矩阵）。
    */

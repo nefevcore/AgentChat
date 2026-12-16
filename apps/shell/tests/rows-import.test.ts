@@ -103,7 +103,7 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       expect(names).toContain('math'); // math 行（非 bundle 基础行）
       expect(names).toContain('web_search'); // web-tools 行
       expect(names).toContain('browser'); // browser 行（缺省面含全部能力行——cr-1717 起独立插件 ac-browser）
-      expect(names).toContain('submit_issue'); // issue-tools 行
+      expect(names).not.toContain('submit_issue'); // issue-tools 行已退役（cr-1793）
       // rows 缺省 = 全部能力行（cr-1022 批3 写侧单源——旧差量语义只在
       // migrate 工具里；sap-adt 在缺省面）
       expect(names.some((n) => n.startsWith('adt_'))).toBe(true);

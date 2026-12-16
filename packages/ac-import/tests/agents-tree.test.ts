@@ -30,6 +30,11 @@ describe('convertConfig（tags→rows + 结构化档位换轨）', () => {
     expect(() => convertConfig('a', { id: 'a', tags: ['no-such-tag'] })).toThrow(/未知词/);
   });
 
+  it('已退役 issue-report 旧 tag 吞掉不失败（cr-1793 fail-soft）', () => {
+    const out = convertConfig('a', { id: 'a', tags: ['issue-report'] });
+    expect(out).toEqual({ id: 'a' });
+  });
+
   it('无 tags 不产生 rows（行集全集语义保持）', () => {
     const out = convertConfig('a', { id: 'a', model: null });
     expect(out.rows).toBeUndefined();

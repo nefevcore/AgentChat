@@ -189,7 +189,7 @@ class AgentStoreShim extends Service {
 
 /**
  * ctx.credentials 垫片（R-11 ③：凭据库数据根直读，物理单副本）。
- * 主线消费面（issue-tools / sap-adt / llm-pool 凭据注入链）以服务方法
+ * 主线消费面（sap-adt / llm-pool 凭据注入链）以服务方法
  * 消费：resolve(agentId, provider) / getGlobal(provider)。本垫片按
  * ac-credentials-core 引用制实现——key 形 <agentId>_<provider>_API_KEY
  * / __global__ 前缀由 credentialKey 单源铸造（主线服务同源词汇）。

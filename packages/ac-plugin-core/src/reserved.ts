@@ -46,8 +46,6 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // ac-harness-tools（run_harness：本地 CLI 委托——cr-288 入行集时漏登，
   // 2026-10-07 集成测试红灯补登）
   'run_harness',
-  // ac-issue-tools（cr-21 批次漏更占名表——2026-09-29 集成测试红灯补登）
-  'submit_issue',
   // ac-goal / ac-todo（任务追踪工具面）
   'goal', 'todo',
   // ac-skill（技能加载工具：按名加载全局/本 Agent 专属技能正文）

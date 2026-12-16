@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T14:47:33.023Z",
+  "generatedAt": "2026-12-16T11:44:20.697Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2725,47 +2725,6 @@
       "owner": "shell-subagent-row"
     },
     {
-      "name": "submit_issue",
-      "description": "向 Git 托管台提交 ISSUE（GitHub/Gitee）：把用户反馈或问题以 ISSUE 形式发到仓库，返回链接与编号。注意：ISSUE 是公开可见的——正文只写问题现象与复现步骤，绝不包含密钥、令牌、密码、私人数据、内部地址等敏感信息，不确定的内容先向用户确认。目的地（server/repo）缺省走配置（内置缺省 = 本产品主仓库），调用参数可覆盖；令牌走凭据链（github/gitee）或环境变量 GITHUB_TOKEN/GITEE_TOKEN；未配置令牌时官方台降级返回预填新建链接（mode=prefill-link）——把链接转交用户，由其人工复核后提交。需要 issue-report 能力标签（或本会话实验开关授权）。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string",
-            "description": "ISSUE 标题（一句话概括，≤250 字符）"
-          },
-          "body": {
-            "type": "string",
-            "description": "ISSUE 正文（Markdown：现象、复现步骤、期望结果、环境）"
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "标签（如 bug/feature；与配置的附加标签并集，Gitee 上限 5）"
-          },
-          "server": {
-            "type": "string",
-            "enum": [
-              "github",
-              "gitee"
-            ],
-            "description": "托管台覆盖（缺省走配置）"
-          },
-          "repo": {
-            "type": "string",
-            "description": "目标仓库覆盖（owner/repo；缺省走配置）"
-          }
-        },
-        "required": [
-          "title"
-        ]
-      },
-      "owner": "ac-issue-tools",
-      "needPermission": true
-    },
-    {
       "name": "system_status",
       "description": "查询 AgentChat 系统运行时状态（平台开发诊断面）：进程运行时（pid/uptime/内存）、当前装配面（在册工具清单）、本 agent 会话清单与规模（行数/字节/最后活动）、当前会话上下文占用估算（回放 token 近似）、数据根路径。section 可选：all（缺省）/ runtime / sessions / context。上下文估算为近似值（CJK 0.6/其他 0.3 启发式），非精确计费数。",
       "parameters": {
@@ -2992,9 +2951,6 @@
       "edit",
       "share",
       "unshare"
-    ],
-    "issue-tools": [
-      "submit_issue"
     ],
     "memory": [
       "memory_write",
