@@ -65,6 +65,7 @@ function settleNow(
   ownerAgentId?: string,
   conversationId?: string,
   output?: string,
+  outcome?: { status: 'completed' | 'killed' | 'failed'; detail: string },
 ): void {
   ctx.jobs.start({
     kind: 'bash',
@@ -77,6 +78,7 @@ function settleNow(
         status: 'completed' as const,
         detail: 'exit code: 0',
         ...(output !== undefined ? { output } : {}),
+        ...outcome,
       }),
     }),
   });
@@ -217,6 +219,31 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
       const noOut = delivered.at(-1)!;
       expect(noOut.message).toContain('需要时可用 job 工具读取完整输出');
       expect(noOut.message).not.toContain('输出尾部');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cr-1770 尾部预览按失败档放大：exit≠0 → 4000 字（成功档仍 1000）；failed/killed 终态同算失败档', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx } = await boot();
+      const big = 'HEAD' + 'z'.repeat(4_500) + 'TAIL-MARK';
+      // 失败档：detail 报非零退出 → 预算 4000（TAIL 保留、HEAD 裁掉）
+      settleNow(ctx, 'f1', undefined, big, { status: 'completed', detail: 'exit code: 1' });
+      await vi.advanceTimersByTimeAsync(10);
+      const failTail = delivered[0].message.split('输出尾部：')[1] ?? '';
+      expect(failTail).toContain('TAIL-MARK');
+      expect(failTail).not.toContain('HEAD');
+      expect(failTail.trim().length).toBeLessThanOrEqual(4_001);
+      expect(failTail.trim().length).toBeGreaterThan(1_001);
+      // 成功档：同样长的 output 仍按 1000 截
+      await vi.advanceTimersByTimeAsync(5_100);
+      settleNow(ctx, 'f2', undefined, big);
+      await vi.advanceTimersByTimeAsync(10);
+      const okTail = delivered.find((d) => d.agent === 'f2')!.message.split('输出尾部：')[1] ?? '';
+      expect(okTail).toContain('TAIL-MARK');
+      expect(okTail.trim().length).toBeLessThanOrEqual(1_001);
     } finally {
       vi.useRealTimers();
     }

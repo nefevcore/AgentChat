@@ -29,9 +29,20 @@ const DETAIL_MAX = 400;
 
 /**
  * 通知正文里的输出尾部预览截断（cr-1323）：meta.output 在通知侧只作预览，
- * 完整输出走 job logs（独立预算，不受此值影响）。
+ * 完整输出走 job logs（独立预算，不受此值影响）。失败档（status failed /
+ * killed，或 detail 报非零退出）放大（cr-1770）——失败本体比成功结论长得多，
+ * 1000 字连一个带栈的失败块都装不下；producer 侧 outcomeTail 已按档放大，
+ * 这里若仍卡 1000 等于白放大。
  */
 const TAIL_MAX = 1_000;
+const TAIL_MAX_FAIL = 4_000;
+
+/** 失败档判定：终态词 + detail 非零退出（pwsh/bash 的 detail 形如 `exit code: 1`） */
+function isFailOutcome(job: Pick<JobSnapshot, 'status' | 'detail'>): boolean {
+  if (job.status === 'failed' || job.status === 'killed') return true;
+  const m = /exit code:\s*(-?\d+)/.exec(job.detail ?? '');
+  return m !== null && Number(m[1]) !== 0;
+}
 
 /** digest 合并窗口：同 owner+会话的第二条起暂存，窗口收束补投 */
 const DIGEST_WINDOW_MS = 5_000;
@@ -62,7 +73,7 @@ const STATUS_TEXT: Record<string, string> = { completed: '完成', killed: '已�
 /** 主通知文本（首条/单条投递；cr-1323 附输出尾部——收束即足额判定，免二跳查日志） */
 function noticeText(job: JobSnapshot, status: string): string {
   const detail = job.detail ? '：' + job.detail.slice(0, DETAIL_MAX) : '';
-  const tail = tailText(job.meta?.output, TAIL_MAX);
+  const tail = tailText(job.meta?.output, isFailOutcome(job) ? TAIL_MAX_FAIL : TAIL_MAX);
   const tailPart = tail ? '\n输出尾部：\n' + tail : '';
   return '[系统通知] 后台任务 ' + job.id + '（' + job.kind + '）' + status + detail + '。' + (tail ? '完整输出（如需）用 job logs 查看。' : '需要时可用 job 工具读取完整输出。') + tailPart;
 }
@@ -140,7 +151,7 @@ export function applyJobWakeup(ctx: Context): void {
     const key = owner + String.fromCharCode(0) + conversationId;
     const existing = windows.get(key);
     if (existing !== undefined) {
-      existing.pending.push({ jobId: job.id, kind: job.kind, status, detail: job.detail ?? '', tail: tailText(job.meta?.output, TAIL_MAX) });
+      existing.pending.push({ jobId: job.id, kind: job.kind, status, detail: job.detail ?? '', tail: tailText(job.meta?.output, isFailOutcome(job) ? TAIL_MAX_FAIL : TAIL_MAX) });
       return;
     }
     const timer = setTimeout(() => flushWindow(key, owner, conversationId), DIGEST_WINDOW_MS);

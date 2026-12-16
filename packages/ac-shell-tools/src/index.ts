@@ -28,7 +28,8 @@ import { DEFAULT_DEFAULT_TIMEOUT, DEFAULT_MAX_TIMEOUT, DEFAULT_OUTPUT_MAX_LEN, D
 import { bashSpec, prepareBash, preparePwsh, pwshSpec } from './shells.ts';
 import { executeShellCommand, type ExecLimits } from './executor.ts';
 import * as fs from 'node:fs';
-import { isProcessAlive, tailLogFile } from './process.ts';
+import * as path from 'node:path';
+import { isProcessAlive, stripAnsi } from './process.ts';
 
 export interface ShellToolsRowOptions extends SandboxResolverOptions {
   /** 命令默认超时毫秒（缺省 30000；0 = 不限；settings['shell-tools'] 分层覆盖） */
@@ -85,6 +86,18 @@ const COMMAND_TOOL_PARAMETERS = {
   },
   required: ['command'],
 };
+
+/**
+ * 日志行过滤（cr-1770）：先按 JS 正则解释，非法正则退回字面量包含——
+ * 日志里的路径 / 括号一类字符极易写出非法正则，报错不如降级。
+ */
+function jobLogMatch(line: string, pattern: string): boolean {
+  try {
+    return new RegExp(pattern).test(line);
+  } catch {
+    return line.includes(pattern);
+  }
+}
 
 export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // 沙箱解析基准：Agent 专用空间（ac-workspace.sandboxWorkdir 唯一事实源）
@@ -166,7 +179,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('bash') && !names.has('pwsh')) return '';
-      return '命令执行：命令以非零退出码结束时，先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令本身有错。长输出会被截断，需要完整输出时先重定向到文件再 read。';
+      return '命令执行：命令以非零退出码结束时，先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令本身有错。长输出超出上限时中段截断，完整体自动落盘（结果带 output_file）——用 read 分页读取或 grep 定位，不必重跑命令。';
     },
   }, 'ac-shell-tools');
   // GUIDELINES_JOBS 段住本行（cr-881：指引主体是后台命令生命周期；job 工具是
@@ -182,12 +195,23 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   }, 'ac-shell-tools');
 
   const isWin = shellTool === 'pwsh';
+  /**
+   * 截断输出落盘点（cr-1769）：Agent 基准（workspace.agentWorkdir——显式
+   * workdir 或专用空间 files/<id>，恒在沙箱允许根内）下的点目录——文件面板
+   * 过滤点条目不成噪音。无执行身份 / 无基准 = 不落盘（结果仍带截断视图）。
+   */
+  const outputDirOf = (call: { agentId?: string }): string | undefined => {
+    const ws = ctx.get('workspace', false) as SandboxWorkdirSource | undefined;
+    const dir = call.agentId === undefined ? undefined : ws?.agentWorkdir?.(call.agentId);
+    return dir ? path.join(dir, '.shell-output') : undefined;
+  };
   const deps = {
     sandboxOf,
     agentsOf,
     jobs: ctx.jobs,
     family: shellTool,
     toolName: shellTool,
+    outputDirOf,
     ...(options.logDir !== undefined ? { logDir: options.logDir } : {}),
   };
   ctx.tools.register({
@@ -224,13 +248,15 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // 与 pwsh/bash 同族授权（有 shell 才有后台命令管理）
   ctx.tools.register({
     name: 'job',
-    description: '管理后台任务：list 列出、kill 终止、logs 查看输出（pwsh/bash background / subagent 的任务）。',
+    description: '管理后台任务：list 列出、kill 终止、logs 查看输出（pwsh/bash background / subagent 的任务）。logs 支持 offset 从头部/中段读、grep 过滤行——大日志先 grep 定位再按 offset 分页读。', 
     parameters: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['list', 'kill', 'logs'], description: '操作' },
         job_id: { type: 'string', description: '[kill/logs] 任务 id（pwsh/bash background / subagent 返回）' },
-        limit: { type: 'number', description: '[logs] 返回尾部行数（默认 50，最大 500）', minimum: 1, maximum: 500 },
+        limit: { type: 'number', description: '[logs] 返回行数（默认 50，最大 500；offset=0 缺省取尾部，offset>0 从该行起取）', minimum: 1, maximum: 500 },
+        offset: { type: 'number', description: '[logs] 起始行号（1 起；缺省/0 = 取尾部 limit 行。读头部或中段用 offset + 较小 limit）', minimum: 0 },
+        grep: { type: 'string', description: '[logs] 按正则/文本过滤日志行（忽略 limit/offset；与 grep 工具同语义——大日志先 grep 定位再按 offset 读）', }, 
         description: { type: 'string', description: '本次操作意图的一句话说明（用于前端展示）' },
       },
       required: ['action'],
@@ -282,9 +308,52 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
           if (!id) return { ok: false, error: '缺少 job_id 参数（要读取输出的任务 id）' };
           const { text, job } = ctx.jobs.read(id, owner);
           const logFile = typeof job.meta?.logFile === 'string' ? (job.meta.logFile as string) : undefined;
+          const running = job.status === 'running' || job.status === 'stopping';
+          const pid = typeof job.meta?.pid === 'number' ? (job.meta.pid as number) : undefined;
+          // cr-1770：分页 / 过滤读——日志文件直读按行切片（offset/limit），或按
+          // 正则过滤。只对有 logFile 的 pwsh/bash 任务生效；无 logFile（subagent
+          // 等 readOutput 文本）退回整段尾部。
+          const grepArg = typeof args.grep === 'string' ? args.grep.trim() : '';
+          const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
           const lines = Math.min(500, Math.max(1, Number(args.limit) || 50));
-          const content = logFile ? tailLogFile(logFile, lines) || text || '(日志为空)' : text || '(暂无输出)';
-          return { ok: true, output: { job_id: id, lines: content ? content.split('\n').length : 0, content } };
+          let content: string;
+          let total = 0;
+          // 空文件（跑完零输出）视同无日志——回落终态 detail，不留空数组占位
+          const all = logFile !== undefined && fs.existsSync(logFile)
+            ? stripAnsi(fs.readFileSync(logFile, 'utf-8')).split(/\r?\n/).filter(Boolean)
+            : [];
+          if (grepArg !== '' && all.length > 0) {
+            content = all.filter((l) => jobLogMatch(l, grepArg)).slice(0, lines).join('\n');
+          } else if (all.length > 0) {
+            total = all.length;
+            content = (offset > 0 ? all.slice(offset - 1, offset - 1 + lines) : all.slice(-lines)).join('\n');
+          } else {
+            content = text;
+          }
+          // cr-1768：状态随日志同行送达——运行中 + 管道缓冲（结束前零输出）时
+          // 「(日志为空)」是非答案，模型只能猜 → 轮询；带 status/alive/elapsed
+          // 即可据此收束等通知（字段与 list 同源）。占位文案不计数（lines 0）
+          return {
+            ok: true,
+            output: {
+              job_id: id,
+              status: job.status,
+              ...(running
+                ? {
+                    alive: pid !== undefined && isProcessAlive(pid),
+                    elapsed_ms: Date.now() - job.startedAt,
+                    log_size: logFile !== undefined && fs.existsSync(logFile) ? fs.statSync(logFile).size : 0,
+                  }
+                : {}),
+              ...(total > 0 ? { total_lines: total, offset } : {}),
+              lines: content ? content.split('\n').length : 0,
+              content:
+                content ||
+                (running
+                  ? '(任务运行中，尚无输出——管道型命令〔如 … | Select-Object -Last N〕常在结束时才整体落盘；等完成通知，勿轮询)'
+                  : '(日志为空)'),
+            },
+          };
         }
 
         return { ok: false, error: `未知 action "${String(action)}"，应为 list/kill/logs 之一。` };

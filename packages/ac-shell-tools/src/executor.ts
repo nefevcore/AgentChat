@@ -22,6 +22,10 @@ import type { ShellSpec } from './shells.ts';
 
 /** 后台任务临时日志前缀（>1 小时清理） */
 const BASH_TEMP_PREFIX = 'ac-bash-';
+/** 截断输出落盘文件前缀（>24 小时清理；cr-1769） */
+const SPILL_PREFIX = 'ac-out-';
+/** 落盘文件字符上限（防失控输出撑爆磁盘；超出只留前段并标注） */
+const SPILL_MAX_CHARS = 20_000_000;
 
 /**
  * 授权工件命令通道拦截（cr-1217 面2，ISSUE-20 自签事故）：命令文本含
@@ -61,9 +65,16 @@ function bashTempLogPath(logDir: string): string {
   return path.join(logDir, `${BASH_TEMP_PREFIX}${randomBytes(8).toString('hex')}.log`);
 }
 
-/** 终态尾部输出预算（cr-1323）：meta.output 同时是 wakeup 通知与 webui jobs 预览的数据源 */
+/**
+ * 终态尾部输出预算（cr-1323）：meta.output 同时是 wakeup 通知与 webui jobs 预览的
+ * 数据源。失败档（exit≠0）放大（cr-1770）：一个带栈的失败块就超 30 行 / 2000 字，
+ * 预览里只见汇总行看不到失败本体，「收束即足额判定」落空后模型只能再跑一遍。
+ * 成功档维持原预算——成功输出的尾部通常就是结论，放大只多耗 token。
+ */
 const OUTCOME_TAIL_LINES = 30;
 const OUTCOME_TAIL_CHARS = 2_000;
+const OUTCOME_TAIL_LINES_FAIL = 150;
+const OUTCOME_TAIL_CHARS_FAIL = 8_000;
 
 /**
  * 终态尾部输出（cr-1323）：close 触发 = 子进程退出且写端已关，日志文件
@@ -71,10 +82,13 @@ const OUTCOME_TAIL_CHARS = 2_000;
  * 随 settle 回写 meta.output。全文恒在日志文件（job logs 走 tailLogFile
  * 独立预算，不经此值）。
  */
-function outcomeTail(logFile: string): string {
-  const text = tailLogFile(logFile, OUTCOME_TAIL_LINES);
+function outcomeTail(logFile: string, code: number | null): string {
+  const failed = code !== 0;
+  const maxLines = failed ? OUTCOME_TAIL_LINES_FAIL : OUTCOME_TAIL_LINES;
+  const maxChars = failed ? OUTCOME_TAIL_CHARS_FAIL : OUTCOME_TAIL_CHARS;
+  const text = tailLogFile(logFile, maxLines);
   if (!text) return '';
-  return text.length > OUTCOME_TAIL_CHARS ? '…' + text.slice(-(OUTCOME_TAIL_CHARS - 1)) : text;
+  return text.length > maxChars ? '…' + text.slice(-(maxChars - 1)) : text;
 }
 
 /**
@@ -115,7 +129,7 @@ function shellChangedNote(changed: number): string {
 function doneFromClose(child: ChildProcess, logFile: string): Promise<import('ac-jobs').JobOutcome> {
   return new Promise<import('ac-jobs').JobOutcome>((resolve) => {
     child.on('close', (code, signal) => {
-      const tail = outcomeTail(logFile);
+      const tail = outcomeTail(logFile, code);
       resolve(
         signal !== null
           ? { status: 'killed', detail: `signal: ${signal}`, ...(tail ? { output: tail } : {}) }
@@ -125,21 +139,49 @@ function doneFromClose(child: ChildProcess, logFile: string): Promise<import('ac
   });
 }
 
-/** 清理超过 1 小时的旧临时日志（非阻塞） */
-function cleanupOldLogs(logDir: string): void {
+/** 清理目录下超过 maxAgeMs 的前缀匹配旧文件（非阻塞）。年龄按 mtime：仍在
+ * 追加写的日志（长任务）不会被误清——birthtime 口径下跑超 1 小时的后台任务
+ * 日志会被并发前台调用的清扫删掉（cr-1768 顺手修正） */
+function cleanupOldFiles(dir: string, prefix: string, maxAgeMs: number): void {
   try {
     const now = Date.now();
-    for (const f of fs.readdirSync(logDir)) {
-      if (!f.startsWith(BASH_TEMP_PREFIX)) continue;
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.startsWith(prefix)) continue;
       try {
-        const s = fs.statSync(path.join(logDir, f));
-        if (now - s.birthtimeMs > 3_600_000) fs.unlinkSync(path.join(logDir, f));
+        const p = path.join(dir, f);
+        if (now - fs.statSync(p).mtimeMs > maxAgeMs) fs.unlinkSync(p);
       } catch {
         /* 跳过无法 stat 的文件 */
       }
     }
   } catch {
     /* 非关键路径 */
+  }
+}
+
+/**
+ * 截断输出落盘（cr-1769）：前台输出超 outputMaxLen 被中段截断时，完整体此前
+ * 随 settle 丢弃——模型要么重跑命令、要么凭截断视图误判（01a27a69 会话同一
+ * 套测试跑 3 遍）。落盘点 = Agent 基准下点目录（deps.outputDirOf；沙箱允许根
+ * 内，read/grep 直达——不同于 .runtime/tmp 的后台日志）。只在真截断时写：
+ * 常规调用零开销；失败静默（结果仍带截断视图 + total_bytes）。
+ */
+function spillOutput(dir: string | undefined, text: string): string | undefined {
+  if (dir === undefined) return undefined;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${SPILL_PREFIX}${Date.now()}-${randomBytes(4).toString('hex')}.log`);
+    fs.writeFileSync(
+      file,
+      text.length > SPILL_MAX_CHARS
+        ? text.slice(0, SPILL_MAX_CHARS) + `\n... [落盘截断：原始 ${text.length} 字符，仅保留前 ${SPILL_MAX_CHARS} 字符]`
+        : text,
+      'utf-8',
+    );
+    cleanupOldFiles(dir, SPILL_PREFIX, 86_400_000);
+    return file;
+  } catch {
+    return undefined;
   }
 }
 
@@ -232,6 +274,8 @@ export interface ExecutorDeps {
   toolName: string;
   /** 任务日志目录（缺省 os.tmpdir()；行 options 注入数据根路径，cr-718） */
   logDir?: string;
+  /** 截断输出落盘目录（per-call；undefined = 不落盘，cr-1769） */
+  outputDirOf?: (call: { agentId?: string; conversationId?: string }) => string | undefined;
 }
 
 /** 命令预处理钩子（pwsh = 翻译+编码前缀；bash = 纯透传） */
@@ -365,7 +409,7 @@ export function executeShellCommand(
           // cr-1515（ISSUE-36）：读输出走 job logs（服务端 tail，不经沙箱）——
           // log_file 在 .runtime/tmp 下，受限 Agent 直接 read 必撞越界，文案
           // 不再把路径摆在前面诱导 read（字段保留给程序化消费）
-          message: `已在后台启动（任务 ${jobId}，PID ${child.pid}）。用 job 工具管理：job logs 看输出（不要直接 read log_file——该路径对受限沙箱不可读）、job kill 终止。`,
+          message: `已在后台启动（任务 ${jobId}，PID ${child.pid}）。日志完整落盘、完成通知自带尾部预览——命令里不要用 Select-Object -Last/-First 等管道截断（会把落盘日志也截残，cr-1768）。用 job 工具管理：job logs 看输出（不要直接 read log_file——该路径对受限沙箱不可读）、job kill 终止。`,
         },
       });
     } catch (err: unknown) {
@@ -374,7 +418,7 @@ export function executeShellCommand(
   }
 
   // ---- 前台执行（流式输出 + 超时 + signal 中止）----
-  cleanupOldLogs(logDirOf(deps));
+  cleanupOldFiles(logDirOf(deps), BASH_TEMP_PREFIX, 3_600_000);
   return new Promise<ToolResult>((resolve) => {
     // 分轨收集（stdout/stderr 输出字段对齐 Agent 直觉，2026-09-22）：两流各自
     // 累积 + 合流 output（时序交错价值）三本账；finish 各自清理/截断/汇报
@@ -633,6 +677,12 @@ export function executeShellCommand(
       const stdoutView = truncateMiddle(stripAnsi(stdoutRaw), limits.outputMaxLen);
       const stderrView = truncateMiddle(stripAnsi(stderrRaw), limits.outputMaxLen);
       const truncated = displayed.truncated || stdoutView.truncated || stderrView.truncated;
+      // cr-1769：真截断才落盘完整体（常规调用零开销）
+      const spillFile = truncated ? spillOutput(deps.outputDirOf?.(call), clean) : undefined;
+      const spillNote = spillFile !== undefined
+        ? `\n[完整输出已落盘：${spillFile} —— 用 read 分页读取或 grep 定位，不必重跑命令]`
+        : '';
+      const spillFields = spillFile !== undefined ? { output_file: spillFile } : {};
       let guidance = success ? '' : buildErrorMessage(command, combined, exitCode);
       // 报错归因对齐（2026-09-16 审查）：译文失败时 Agent 面对的是
       // "写了 A、执行了 B、报错指向 A"的错位反馈回路。失败且命令被
@@ -673,13 +723,14 @@ export function executeShellCommand(
             cwd: dir,
             workdir: sandbox.workdir,
             cwd_is_default: dir === sandbox.workdir,
-            output: displayed.text || '(无输出)',
+            output: (displayed.text + spillNote) || '(无输出)',
             stdout: stdoutView.text,
             stderr: stderrView.text,
             exit_code: exitCode,
             failure_class: 'command-feedback',
             ...(parts.length > 0 ? { note: parts.join(' ') } : {}),
             truncated,
+            ...spillFields,
             total_bytes: totalBytes,
           },
         });
@@ -693,13 +744,14 @@ export function executeShellCommand(
           cwd: dir,
           workdir: sandbox.workdir,
           cwd_is_default: dir === sandbox.workdir,
-          output: displayed.text || '(无输出)',
+          output: (displayed.text + spillNote) || '(无输出)',
           stdout: stdoutView.text,
           stderr: stderrView.text,
           exit_code: exitCode,
           ...(classification !== undefined ? { failure_class: classification } : {}),
           ...(changedNote ? { note: changedNote.trim() } : {}),
           truncated,
+          ...spillFields,
           total_bytes: totalBytes,
         },
         // cr-1223/ISSUE-21：`||` 会在 guidance 非空时整条丢弃基线文案（退出码/

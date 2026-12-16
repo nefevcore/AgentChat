@@ -42,7 +42,21 @@ export function preparePwsh(command: string): PreparedCommand {
     translatedCommand = translated.command;
   }
   // 强制 UTF-8 输出编码（消除中文 GBK 乱码）
-  return { commandToRun: `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${commandToRun}`, translatedCommand };
+  // 缓冲区宽度（cr-1768）：工具进程无控制台时 BufferSize 回落 120 列，管道
+  // 末端的 PowerShell 对象（MatchInfo / Format-Table 等）按该宽度硬折行——
+  // 长行被切成两半落进日志，失败清单一类的输出据此误判（01a27a69 会话
+  // 实锤）。放宽后对象输出不再折行；setter 在真实控制台可能受限，失败即保持原状
+  return {
+    commandToRun:
+      `try { $Host.UI.RawUI.BufferSize = New-Object Management.Automation.Host.Size(4000, 3000) } catch {}; ` +
+      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${commandToRun}; ` +
+      // cr-1770：退出码透传——pwsh -Command 取最后语句成败，原生命令的退出码被
+      // 管道尾语句遮蔽（01a27a69 实锤：exit 0 却 Failed Tests 4）。仅当本进程
+      // 跑过原生命令（$LASTEXITCODE 非空）才透传；纯 cmdlet 保持 pwsh 原生
+      // 语义（成功 0 / 出错 1）——无条件 exit 会把「命令不存在」的 1 盖成 0
+      `if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`,
+    translatedCommand,
+  };
 }
 
 /** bash：纯透传（Unix 原生方言，零预处理） */
