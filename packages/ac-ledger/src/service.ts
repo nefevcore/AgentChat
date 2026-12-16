@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { LedgerWriter, inboxClearAt, inboxListAt, inboxStoreAt, type SettleFacts } from './writer.ts';
+import { LedgerWriter, inboxClearAt, inboxListAt, inboxStoreAt, type SettleFacts, type SettleMeter } from './writer.ts';
 import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, isArchiveReviewResidue, rowShadowedBy } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
@@ -131,7 +131,7 @@ export class LedgerService extends Service {
   /** run 收束计量缓存（runId → meter——settleRun 时随 journal-settled 落账
    * + 发 usage 计量帧；after-run 先于 settle 到达的时序桥）。stepCache =
    * 步级缓存序列（KV 走势步粒度——随 usage 信带出宿主，cr-714） */
-  private runMeters = new Map<string, { usage: RunUsage; model: string; conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }>();
+  private runMeters = new Map<string, SettleMeter & { conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }>();
   /** usage 服务帧出口（cr-1175 usage.report report 档——邮局 ipc，惰性连接） */
   private usageOutbound: { report(payload: unknown): void } | null = null;
 
@@ -263,6 +263,8 @@ export class LedgerService extends Service {
       this.runMeters.set(request.runId, {
         usage: result.usage as RunUsage,
         model: request.model,
+        // cr-1775：run 实际路由 provider（loop 结果携带）——与 model 并列落 run-end 行
+        ...(result.provider !== undefined ? { provider: result.provider } : {}),
         conversationId: request.conversationId ?? this.agentId,
         ...(stepCache.length > 0 ? { stepCache } : {}),
       });
@@ -607,7 +609,7 @@ export class LedgerService extends Service {
   /** usage 计量帧发射（cr-1175 起 report 档——尽力面，不阻塞收束：断链重连
    *  只在首份未送达时发生〔socket null 同步 throw〕，无 at-least-once 重发；
    *  丢失兜底 = 宿主 boot 对账回填（journal 事实源 → reportMeter 补录）） */
-  private async reportUsage(runId: string, meter: { usage: RunUsage; model: string; conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }, finish: string, origin?: string): Promise<void> {
+  private async reportUsage(runId: string, meter: SettleMeter & { conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }, finish: string, origin?: string): Promise<void> {
     try {
       await this.usageReportSend({
         subject: 'usage-run', agent: this.agentId, model: meter.model, finish,

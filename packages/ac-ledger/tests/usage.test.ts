@@ -14,21 +14,29 @@ beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 const uuid = '0192aaaa-bbbb-7ccc-8ddd-eeeeffff0010';
-const meter = { usage: { prompt: 120, completion: 30, promptAccumulated: 200, steps: 2, cacheHit: 50 }, model: 'mock' };
+const meter = { usage: { prompt: 120, completion: 30, promptAccumulated: 200, steps: 2, cacheHit: 50 }, model: 'mock', provider: 'mock-provider' };
 
 describe('writer settle 计量（run-end 事件行——R2）', () => {
-  it('meter 随 run-end 落盘（usage + model 字段）', async () => {
+  it('meter 随 run-end 落盘（usage + model + provider 字段）', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
     await w.settle({
       role: 'agent', content: '终稿', agent_id: 'alpha', requestId: 'reply-r1', uuid,
     }, 'run-r1', 'completed', { meter });
     const rows = readLedger(sessionDir(ROOT, 'alpha', uuid)).rows as unknown as Array<Record<string, unknown>>;
     const end = rows.find((r) => r.type === 'run-end');
-    expect(end).toMatchObject({ run: 'run-r1', finish: 'completed', model: 'mock' });
+    expect(end).toMatchObject({ run: 'run-r1', finish: 'completed', model: 'mock', provider: 'mock-provider' });
     expect(end!.usage).toMatchObject({ prompt: 120, steps: 2 });
   });
 
-  it('meter 缺席 = 旧行为（无 usage/model 键——additive 兼容）', async () => {
+  it('runEnd（机制 run 收束面）与 settle 同形：meter 的 provider 随 run-end 行（cr-1775）', async () => {
+    const w = new LedgerWriter(sessionDir(ROOT, 'gamma', uuid), { participants: ['gamma', 'user'], kind: 'user' });
+    await w.runEnd('run-r3', 'interrupted', { usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 1 }, model: 'mock', provider: 'mock-provider' });
+    const rows = readLedger(sessionDir(ROOT, 'gamma', uuid)).rows as unknown as Array<Record<string, unknown>>;
+    const end = rows.find((r) => r.type === 'run-end');
+    expect(end).toMatchObject({ run: 'run-r3', finish: 'interrupted', model: 'mock', provider: 'mock-provider' });
+  });
+
+  it('meter 缺席 = 旧行为（无 usage/model/provider 键——additive 兼容）', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'beta', uuid), { participants: ['beta', 'user'], kind: 'user' });
     await w.settle({
       role: 'agent', content: '终稿', agent_id: 'beta', requestId: 'reply-r2', uuid,
@@ -37,6 +45,7 @@ describe('writer settle 计量（run-end 事件行——R2）', () => {
     const end = rows.find((r) => r.type === 'run-end');
     expect('usage' in end!).toBe(false);
     expect('model' in end!).toBe(false);
+    expect('provider' in end!).toBe(false);
   });
 });
 

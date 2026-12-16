@@ -113,6 +113,7 @@ function runSettledFrame(meta: ProjectionMeta, rows: Array<Record<string, unknow
       ...(str(end.errorMessage) !== undefined ? { error: str(end.errorMessage) } : {}),
       ...(end.usage !== undefined ? { usage: end.usage } : {}),
       ...(str(end.model) !== undefined ? { model: str(end.model) } : {}),
+      ...(str(end.provider) !== undefined ? { provider: str(end.provider) } : {}),
       ...(num(end.runMs) !== undefined ? { runMs: num(end.runMs) } : {}),
       // 驱动信封 id 直通（cr-1618）：envelopeId = 驱动本 run 的信封；inboundRequestIds =
       // 合并消费批的信封 id 集（N≥2 落键）。入向通道收束兜底匹配键——起跑前拦截

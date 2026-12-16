@@ -188,6 +188,9 @@ export interface RunEndEvent {
   finish: RunFinish;
   usage?: RunUsage;
   model?: string;
+  /** 实际路由 provider（cr-1775——与 model 并列的 run 归属键：model 是请求模型名，
+   * provider 是路由器解析到的执行方；存量行 / 无计量 run 缺席） */
+  provider?: string;
   errorMessage?: string;
   runMs?: number;
   /** run 成因（cr-1242 落盘透传；cr-1331 im 档消费——机制 run 终稿不进 IM 流） */
@@ -317,7 +320,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.provider !== undefined ? { provider: String(row.provider) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

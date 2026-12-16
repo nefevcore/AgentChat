@@ -351,6 +351,29 @@ describe('ac-agent-loop 事件', () => {
     expect(runs).toEqual(['mock-1:completed']);
   });
 
+  // cr-1775：run 级 provider = 末个模型步的实际路由名（LlmChatResult.provider 经
+  // LoopStepRecord.provider 带出）；无模型步（起跑前已中止）回落请求显式 provider
+  it('run 级 provider：末步路由名 / 无模型步回落 request.provider', async () => {
+    const { ctx } = await boot([
+      { calls: [], chunks: () => toolCallChunks('c1', 'echo', '{}') },
+      { calls: [], chunks: () => textChunks('完成') },
+    ]);
+    ctx.tools.register({ name: 'echo', execute: () => ({ ok: true }) });
+    const seen: Array<string | undefined> = [];
+    ctx.on('loop/after-run', (_req, result) => seen.push(result.provider));
+    const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q') });
+    expect(result.steps.map((s) => s.provider)).toEqual(['mock', 'mock']);
+    expect(result.provider).toBe('mock');
+    expect(seen).toEqual(['mock']);
+    // 起跑前已中止：零模型步 → 回落请求显式 provider（与 request.model 同为意图值）
+    const ac = new AbortController();
+    ac.abort();
+    const aborted = await ctx.agentLoop.run({ model: 'mock-1', provider: 'mock', messages: USER('q'), signal: ac.signal });
+    expect(aborted.steps).toHaveLength(0);
+    expect(aborted.finish).toBe('interrupted');
+    expect(aborted.provider).toBe('mock');
+  });
+
   it('跨域组合：tool/before-execute veto 生效于循环内工具执行', async () => {
     const { ctx } = await boot([
       { calls: [], chunks: () => toolCallChunks('c1', 'echo', '{}') },

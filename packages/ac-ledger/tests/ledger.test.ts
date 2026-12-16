@@ -279,7 +279,7 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
           { text: '', toolCalls: [], toolResults: [], usage: { prompt: 110, completion: 1, cacheHit: 80, cacheMiss: 20 }, ts: 222 },
           { text: '', toolCalls: [], toolResults: [] }, // 无计量步不入
         ],
-        text: '', finish: 'completed',
+        text: '', finish: 'completed', provider: 'mock-provider',
         usage: { prompt: 210, completion: 2, promptAccumulated: 210, cacheHit: 170, cacheMiss: 30, steps: 2 },
       } as never);
       await svc.settleRun('user~sga', ['sga', 'user'], 'user', { role: 'agent', content: 'ok', agent_id: 'sga', requestId: 'reply-k1' }, 'run-k1', 'completed', { origin: 'archive' });
@@ -292,6 +292,9 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
         { ts: 111, hit: 90, miss: 10, prompt: 100 },
         { ts: 222, hit: 80, miss: 20, prompt: 110 },
       ]);
+      // cr-1775：after-run 结果的 provider 经 meter 随 run-end 行落盘（与 model 并列）
+      const end = (readLedger(sessionDir(root, 'sga', 'user~sga')).rows as unknown as Array<Record<string, unknown>>).find((r) => r.type === 'run-end');
+      expect(end).toMatchObject({ model: 'mock', provider: 'mock-provider' });
     } finally {
       await fiber.dispose();
       fs.rmSync(root, { recursive: true, force: true });

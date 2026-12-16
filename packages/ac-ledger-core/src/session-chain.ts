@@ -126,7 +126,7 @@ function phaseRow(ev: PhaseEvent | InjectEvent | RunEndEvent): Record<string, un
       // 迁移产物 v2 行恒有注入锚（前端注入卡挂靠不退化）。
       return { type: 'inject', run: ev.run, content: ev.content, ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}), injectionId: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0), ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}), ...(ev.label !== undefined ? { label: ev.label } : {}), ...(ev.payload !== undefined ? { payload: ev.payload } : {}), timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'run-end':
-      return { type: 'run-end', run: ev.run, finish: ev.finish, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.model !== undefined ? { model: ev.model } : {}), ...(ev.errorMessage !== undefined ? { errorMessage: ev.errorMessage } : {}), ...(ev.runMs !== undefined ? { runMs: ev.runMs } : {}), timestamp: ev.timestamp, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
+      return { type: 'run-end', run: ev.run, finish: ev.finish, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.model !== undefined ? { model: ev.model } : {}), ...(ev.provider !== undefined ? { provider: ev.provider } : {}), ...(ev.errorMessage !== undefined ? { errorMessage: ev.errorMessage } : {}), ...(ev.runMs !== undefined ? { runMs: ev.runMs } : {}), timestamp: ev.timestamp, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     default:
       return null;
   }

@@ -133,3 +133,23 @@ describe('cr-1761 步级停因 stopReason 随 meter 往返', () => {
     expect(row.stopReason).toBe('error');
   });
 });
+
+describe('cr-1775 run-end 行 provider 往返', () => {
+  const rows = [
+    { type: 'step/content', run: 'r1', step: 0, text: '答', timestamp: 1000, seq: 1 },
+    { type: 'run-end', run: 'r1', finish: 'completed', usage: { prompt: 10, completion: 7, total: 17, steps: 1 }, model: 'glm-5.4', provider: 'zhipu', timestamp: 1200, seq: 2 },
+  ] as unknown as LedgerRow[];
+  it('v2 行 → RunEndEvent 读回 model / provider 并列；事件 → v2 行（迁移/归档往返）不丢', async () => {
+    const end = domainFactsOf('a', 2, rows, [], []).runs.get('r1')!.end!;
+    expect(end.model).toBe('glm-5.4');
+    expect(end.provider).toBe('zhipu');
+    const { eventToV2Row } = await import('../src/session-chain.ts');
+    expect(eventToV2Row(end)).toMatchObject({ type: 'run-end', model: 'glm-5.4', provider: 'zhipu' });
+  });
+  it('存量行无 provider：事件上缺席（不合成占位值）', () => {
+    const legacy = [{ type: 'run-end', run: 'r2', finish: 'completed', model: 'glm-5.4', timestamp: 1200, seq: 3 }] as unknown as LedgerRow[];
+    const end = domainFactsOf('a', 2, legacy, [], []).runs.get('r2')!.end!;
+    expect(end.model).toBe('glm-5.4');
+    expect('provider' in end).toBe(false);
+  });
+});

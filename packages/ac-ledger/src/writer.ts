@@ -24,13 +24,25 @@ import { isRunFinish, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { readLedger } from './reader.ts';
 
+/** run 级计量（after-run 缓存 → run-end 行）：用量聚合 + 模型名（cr-538）
+ * + 实际路由 provider（cr-1775——与 model 并列的归属键，可选键在场才落行） */
+export interface SettleMeter {
+  usage: RunUsage;
+  model: string;
+  provider?: string;
+}
+
+/** meter → run-end 行键（settle / runEnd 两写面同形） */
+function meterKeys(meter: SettleMeter): Record<string, unknown> {
+  return { usage: meter.usage, model: meter.model, ...(meter.provider !== undefined ? { provider: meter.provider } : {}) };
+}
+
 /**
  * run-end 行的随行事实（cr-1619：原五个可选尾参收编为对象——可选键在场才落行）。
  * meter 由服务面从 run 计量取，其余由壳收束点给。
  */
 export interface SettleFacts {
-  /** run 级用量聚合 + 模型名（cr-538） */
-  meter?: { usage: RunUsage; model: string };
+  meter?: SettleMeter;
   /** error 收束的错误文本（context/error 行与 run-end errorMessage） */
   errorMessage?: string;
   /** run 成因（cr-1238 B5） */
@@ -262,7 +274,7 @@ export class LedgerWriter {
   async runEnd(
     runId: string,
     finish: RunFinish,
-    meter?: { usage: RunUsage; model: string },
+    meter?: SettleMeter,
     errorMessage?: string,
     runMs?: number,
     origin?: string,
@@ -272,7 +284,7 @@ export class LedgerWriter {
       type: 'run-end',
       run: runId,
       finish,
-      ...(meter !== undefined ? { usage: meter.usage, model: meter.model } : {}),
+      ...(meter !== undefined ? meterKeys(meter) : {}),
       ...(errorMessage !== undefined ? { errorMessage } : {}),
       ...(runMs !== undefined ? { runMs } : {}),
       ...(origin !== undefined ? { origin } : {}),
@@ -288,7 +300,8 @@ export class LedgerWriter {
    * run 收束（cr-974 v2）：终稿 message 行 +（error 时 context/error 行）
    * + run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
    * prune（步级事实已在事件流，run-end 即唯一收束信号）。
-   * meter（cr-538）：run 级用量聚合随 run-end 落账。
+   * meter（cr-538）：run 级用量聚合 + 模型名 / 实际路由 provider（cr-1775）随
+ * run-end 落账。
    * facts（SettleFacts）：计量 / 错误文本 / 成因 / 合并批 / 驱动信封 id（cr-1618，独立键
    * envelopeId——不复用行级 requestId，见 RunEndEvent.envelopeId）/ 中断原因（cr-1619）。
    */
@@ -341,7 +354,7 @@ export class LedgerWriter {
         type: 'run-end',
         run: runId,
         finish,
-        ...(meter !== undefined ? { usage: meter.usage, model: meter.model } : {}),
+        ...(meter !== undefined ? meterKeys(meter) : {}),
         ...(errorMessage !== undefined ? { errorMessage } : {}),
         ...(finalRow.runMs !== undefined ? { runMs: finalRow.runMs } : {}),
         // run 成因持久锚（cr-1238 B5）：读侧消费面（计时锚/归档文案/回放）

@@ -304,6 +304,12 @@ export interface LoopStepRecord {
   thinkingSignature?: string;
   usage?: LlmUsage;
   /**
+   * 本步实际路由到的 provider（cr-1775：LlmChatResult.provider——路由器解析名，
+   * 拦截器短路无法路由时为 '(intercepted)'）。run 级 provider（LoopRunResult.provider）
+   * 的取源；不落盘步级行。
+   */
+  provider?: string;
+  /**
    * 步级停因（cr-1619：模型这一步为何停——原键名 `finish` 与 run 级收束词撞名；取自
    * LlmChatResult.stopReason，词表与归一现状见 ac-llm LlmStreamChunk.stopReason）。
    * 与 run 为什么停下（LoopRunResult.finish）是两个事实。
@@ -420,4 +426,10 @@ export interface LoopRunResult {
   interruptReason?: LoopInterruptReason;
   /** 全部步的用量聚合（双轨制，见 LoopRunUsage） */
   usage: LoopRunUsage;
+  /**
+   * 本 run 实际路由到的 provider（cr-1775：末个模型步的 LoopStepRecord.provider；
+   * 无模型步〔起跑前中断〕回落 request.provider）。与 model（request.model）同为
+   * 账本 run-end 行 / usage 计量的归属键；两处皆无故缺席。
+   */
+  provider?: string;
 }

@@ -1,7 +1,7 @@
 # AgentChat Session 设计（域设计事实源）
 
 > 性质：域深设计——Session 域现行设计事实源（存储词汇 v2 + 事件词汇 v2、三种会话形态、消息链路与收敛协议、Run 生命周期、KV 缓存分析、裁决链）。
-> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注 · cr-1563 2026-12-03 §6.2 标注用显示名（user 同读面） · cr-1658 2026-12-08 §4.4/§5.2 日期行全形态出 system 落档（cr-1182）+ 快照退役段读面墓碑。
+> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注 · cr-1563 2026-12-03 §6.2 标注用显示名（user 同读面） · cr-1658 2026-12-08 §4.4/§5.2 日期行全形态出 system 落档（cr-1182）+ 快照退役段读面墓碑。 · cr-1775 2026-12-16 §3.2 run-end 行补 provider（与 model 并列的归属键）。
 > 读者：动会话存储 / 回放投影 / 消息链路 / Run 生命周期的人（本文自身历史与裁决链见下方定位块）。
 
 > **定位**：Session 域的现行设计事实源——设计理念、消息定义（存储词汇 v2 + 事件词汇 v2）、落盘格式（单文件事件日志——cr-974 起；v1 三文件存量读兼容，写面 cr-998 退役），
@@ -284,7 +284,7 @@ role='system'                        → system     （直通，不参与变换�
 | `step/reasoning`·`step/content` | 步内相位行（run/step/stepId/text；步末计量随末行） | **D-2**：行序即步内序——cr-946 textBeforeTools 写面退役（读面按事件序推导） |
 | `step/tool-call` / `step/tool-call-result` | 调用对（结果补行按 toolCallId 合并；**subcall 全文内联**——D-1 推翻 cr-803 分流） | subcalls.jsonl 存量读兼容 |
 | `inject` | 注入行（cr-707 全字段快照） | 落位即消费点真序 |
-| `run-end` | run 终态标记（completed/interrupted/error；usage/model/runMs 随行） | **落账即 durable**——回放闸门锚（E-2 根治形态） |
+| `run-end` | run 终态标记（completed/interrupted/error；usage/model/provider/runMs 随行——`model` 是请求模型名、`provider` 是路由器解析到的实际执行方，cr-1775） | **落账即 durable**——回放闸门锚（E-2 根治形态） |
 | `compaction/start·summary·end` | 压缩事件（§3.4） | shadowed 前缀语义边界 |
 
 > **时刻键（cr-1589）**：上表全部行族（`message` / `context` 与 v1 role 行在内）的时刻键统一为 `timestamp: number`（epoch ms）——轨迹行原 `ts` 键退役；入站/出站/终稿行继承信封 `sentAt` 直赋（不再 ISO 往返）。非行键例外（不动）：`session-header.createdAt`（ISO）、压缩边界 `endTs`、步投影嵌套 `steps[].ts`（与直播步帧 / wire `PSessionStep` 同形）、时长词 `*Ms`。读面在归一化边界（`v2RowToEvent` / `domainFactsOf` 的 `msOf`）统一为有限数——缺时刻的早期裸行归 0。词汇表单源与裁决：[ledger-time-key-unification-plan](ledger-time-key-unification-plan.md)。

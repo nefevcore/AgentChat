@@ -501,6 +501,9 @@ export class AgentLoopService extends Service {
     this.ctx.emit('loop/run-started', request);
     const steps: LoopStepRecord[] = [];
     let usage: LoopRunUsage | undefined;
+    // cr-1775：末个模型步的实际路由 provider（LoopStepRecord.provider）——run 级
+    // provider 的取源
+    let routed: string | undefined;
     // trigger/receive 双模式（对齐 src）：maxSteps > 0 = 上限；缺省/0 = 不限
     // （receive 模式靠"无工具调用"自然收束，中断由调用方 AbortSignal 负责）
     const maxSteps = request.maxSteps && request.maxSteps > 0 ? request.maxSteps : Infinity;
@@ -611,6 +614,7 @@ export class AgentLoopService extends Service {
         const step = await this.step(request, index, messages, specs, steerQueue);
         steps.push(step);
         if (step.usage) usage = mergeUsage(usage, step.usage, step.elapsedMs);
+        if (step.provider !== undefined) routed = step.provider;
         // 中止/错误步保真收束（cr-766 / cr-1042）：本步 LLM 流不完整
         // （被 abort 或中途失败）——步记录（部分 text/reasoning）已照常
         // 入 steps 并发 after-step（journal 落盘），此处跳过工具执行
@@ -763,6 +767,9 @@ export class AgentLoopService extends Service {
     // 连消息一并删除，本轮永不消费。
     if (steerQueue) steerQueue.sealed = true;
 
+    // cr-1775：run 实际路由 provider——末个模型步的路由名；无模型步（起跑前中断）
+    // 回落请求显式 provider（与 model 同为 run-end 行的归属键）
+    const provider = routed ?? request.provider;
     const result: LoopRunResult = {
       steps,
       text: steps.at(-1)?.text ?? '',
@@ -772,6 +779,7 @@ export class AgentLoopService extends Service {
       ...(error ? { error } : {}),
       ...(interruptReason ? { interruptReason } : {}),
       usage: usage ?? { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
+      ...(provider !== undefined ? { provider } : {}),
     };
     const payload: LoopRunTransform = { request, result };
     // transform-run 终值（seam 语义见 events.ts 目录）
@@ -944,6 +952,7 @@ export class AgentLoopService extends Service {
         ...(res.thinkingSignature !== undefined ? { thinkingSignature: res.thinkingSignature } : {}),
         ...(res.elapsedMs !== undefined ? { elapsedMs: res.elapsedMs } : {}),
         ...(res.usage ? { usage: res.usage } : {}),
+        ...(res.provider ? { provider: res.provider } : {}),
         ...(res.stopReason ? { stopReason: res.stopReason } : {}),
       } satisfies LoopStepRecord;
     });
