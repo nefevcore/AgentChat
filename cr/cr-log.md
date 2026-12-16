@@ -1797,4 +1797,10 @@
 - 【cr-1776 2026-12-16 首屏重复 RPC 帧前端在途共享：roster.requestAgents agentsFlight（onLoaded 逐调用方触发）+ fetchPresets presetsFlight + chat-core interaction/list 两 kind 合一次 RPC + restoreFlight + unreadStore takeFlight】
 - 【cr-1777 2026-12-16 Agent 设置面板微调：清单列宽度收窄（236→208，容器阈值同步）+ 表单分区顺序调整】
 - 【cr-1778 2026-12-16 退役前端右侧边栏「会话节点」面板：ac-client-ui-run-nodes 整包删除（多视图切换〔轨迹/IM，cr-1750 归一头部选择器〕已覆盖 run 导航需求）；连带退役 uiStore revealIntent 定位意图通道（唯一发送方）与 kit milestone 图标（唯一消费方）；TranscriptList.reveal / data-item-key 锚保留给视图停靠（viewParking）】
+- 【cr-1779 2026-12-16 Agent 设置「行配置」分区重设计：折叠组改平铺段（段头 + 直接展开字段，不套框不缩进）+ 锚点索引导航；人格文档改弹窗编辑（分区收成开关 + 入口行）】
+- 【cr-1780 2026-12-16 singles 会话列表「加载更早的会话」改为侧栏底部常驻页脚：不再随展开的会话被推到滚动内容尾（cr-1774 遗留；虚线描边令牌 --border-2 未定义一并修正）】
+- 【cr-1781 2026-12-16 singles 会话搜索结果行修正：两行行（主标+归属副标）写死 30px 致主标溢出被裁——改 min-height 自适应 + 主标两行线夹 + 补 title 悬停全标题（cr-1774 遗留）】
+- 【cr-1782 2026-12-16 singles 会话搜索结果行副标改为时间：归属（工作区 · Agent 名）让位给最近活动——搜索场景按时间定位比按归属定位更重要】
+- 【cr-1783 2026-12-16 Agent 设置人格分区：文档入口条收回所属行内（开关下方）——开关与入口被另一文档隔开，从属关系读不出】
+- 【cr-1784 2026-12-16 Agent 设置人格入口条去灰底——改 kit 扁平行语言（常态透明、hover 亮底 + 主色编辑钮）】
 
