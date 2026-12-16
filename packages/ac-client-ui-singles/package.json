@@ -25,6 +25,7 @@
       "web": {
         "entry": "./client/dist/index.js",
         "seats": [
+          "conversation:header-menu",
           "conversation:header-widget",
           "main:perspective",
           "primary-sidebar:domain"

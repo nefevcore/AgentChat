@@ -22,6 +22,7 @@ import type { DialogId } from './feed.ts';
 import { createChatCore, type ChatCore } from './chat-core.ts';
 import { createQueuedDockStore } from './useQueuedMessages.ts';
 import { chatPresence } from './chatOps.ts';
+import { HEADER_MENU_SLOT } from './header/headerMenu.ts';
 import { VIEWER_ID } from './viewer.ts';
 
 // talk 视角组件（异步：node 环境消费本模块〔portb-e2e 等〕不求值 .vue
@@ -94,6 +95,11 @@ declare module 'ac-client-slots' {
         single?: unknown;
       };
     };
+    /** 会话头溢出菜单项位（cr-1799 窄屏动作折叠：数据席——HeaderOverflowMenu
+     *  渲染按钮、贡献只供 meta.def〔HeaderMenuDef：静态描述子 | owner 上下文
+     *  求值函数，与 header-widget 同一份 { form, agentId, conversationId,
+     *  single } 按形态自 gate〕，order 升序稳定；activity-bar:more-menu 同构） */
+    'conversation:header-menu': { kind: 'list'; data: true; public: true };
     /** final 消息整卡视图（keyed final-view——D9/S2；M30 D1 elect 扶正） */
     'message:final-view': { kind: 'list'; elect: true };
     /** 注入卡视图（cr-765 #4/§1.8：keyed by kind——conversation 出厂通用卡
@@ -254,7 +260,17 @@ export const conversationClientPlugin = clientPlugin({
     ctx.slots.declare({
       key: 'conversation:header-widget',
       kind: 'list',
-      description: '会话头动作区（ConversationView 头部右侧 chip/按钮族：jobs chip〔jobs 行〕/ Token 仪表·System Prompt 预览〔本行〕/ Agent·single 动作〔agents·singles 行〕——order 序；ownerProps = 会话形态与目标 Agent，贡献自gate）',
+      description: '会话头动作区（ConversationView 头部右侧 chip/按钮族：后台任务 chip·子Agent chip〔jobs 行〕/ Token 仪表〔本行〕/ Agent·single 动作〔agents·singles 行〕——order 序；ownerProps = 会话形态与目标 Agent，贡献自gate；窄屏动作钮自隐让位 conversation:header-menu，状态 chip 留任〔cr-1799〕）',
+    });
+    // 会话头溢出菜单项位（cr-1799：窄屏下视图选择器 + 各域动作钮收进唯一
+    // 「更多」菜单——数据席，HeaderOverflowMenu 渲染、贡献供 meta.def；
+    // 契约与归位见 header/headerMenu.ts）
+    ctx.slots.declare({
+      key: HEADER_MENU_SLOT,
+      kind: 'list',
+      data: true,
+      public: true,
+      description: '会话头溢出菜单项位（cr-1799 窄屏折叠：视图组之后按 order 升序追加——宿主渲染按钮，贡献供 meta.def {id,label,icon?,danger?,onClick} 或 owner 上下文求值函数〔null = 本形态不画〕；确认弹窗等有态面仍住贡献行组件）',
     });
     // 内置 final 消息视图出厂批次（D9：message:final-view keyed seat）
     for (const def of BUILTIN_MESSAGE_VIEWS) {

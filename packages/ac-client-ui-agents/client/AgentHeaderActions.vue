@@ -4,7 +4,9 @@
 //  贡献 order 30——direct 形态的「Agent 配置」按钮 + 更多菜单（删除
 //  Agent）；确认弹窗随件内迁〔GroupDrawer 同款姿势——M29 P1-2 先例〕，
 //  conversation 零删除编排。ownerProps = { form, agentId }，非 direct
-//  形态整体自隐。）
+//  形态整体自隐。cr-1799：窄屏动作钮不占格——配置 / 删除收进头部溢出
+//  菜单（conversation:header-menu 贡献，index.ts 注册），本组件按 ui.narrow
+//  自隐按钮、保留确认弹窗，经 headerActionsBus 接菜单请求执行。）
 // ============================================================
 
 <script setup lang="ts">
@@ -14,6 +16,7 @@ import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from './rosterAccess.ts';
 import { deleteAgent } from './rosterApi.ts';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useAgentHeaderActionsBus } from './headerActionsBus.ts';
 
 const props = defineProps<{
   /** 席位 owner 上下文透传（D16-③：ConversationView 经 SlotOutlet data 传入） */
@@ -45,6 +48,16 @@ const showSettings = computed(() => applicable.value && !roster.isPreset(agentId
 function openSettings() {
   if (agentId.value) ui.openAgentSettings(agentId.value);
 }
+
+// ── 窄屏溢出菜单请求（cr-1799：菜单项经 headerActionsBus 转交——本组件是
+// 有态面的执行方；设置项的菜单贡献已按 showSettings 自 gate，此处仍守一道）──
+useAgentHeaderActionsBus((action) => {
+  if (action === 'settings') {
+    if (showSettings.value) openSettings();
+  } else {
+    askDelete();
+  }
+});
 
 // ── 更多菜单（危险操作：删除 Agent）──
 // cr-1540：菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）——
@@ -90,39 +103,42 @@ async function confirmDelete() {
 
 <template>
   <template v-if="applicable">
-    <!-- Agent 配置（预设 Agent 无实体配置，不显示设置入口） -->
-    <Tooltip v-if="showSettings" text="Agent 配置" placement="bottom">
-      <button type="button" class="settings-btn" aria-label="Agent 配置" @click="openSettings">
-        <Icon name="settings" :size="16" />
-      </button>
-    </Tooltip>
+    <!-- 窄屏（cr-1799）：动作钮让位头部溢出菜单，只留弹窗与总线执行面 -->
+    <template v-if="!ui.narrow">
+      <!-- Agent 配置（预设 Agent 无实体配置，不显示设置入口） -->
+      <Tooltip v-if="showSettings" text="Agent 配置" placement="bottom">
+        <button type="button" class="settings-btn" aria-label="Agent 配置" @click="openSettings">
+          <Icon name="settings" :size="16" />
+        </button>
+      </Tooltip>
 
-    <!-- 更多操作菜单（危险操作：删除 Agent；工具定义预览已移除——
-         Agent 配置的插件工具面覆盖） -->
-    <div class="more-menu-wrapper">
-      <button
-        ref="moreTriggerRef"
-        type="button"
-        class="settings-btn"
-        :class="{ active: showMoreMenu }"
-        aria-label="更多操作"
-        aria-haspopup="menu"
-        :aria-expanded="showMoreMenu"
-        @click.stop="toggleMoreMenu"
-      >
-        <Icon name="more-horizontal" :size="16" />
-      </button>
-      <Teleport to="body">
-      <Transition name="dropdown">
-        <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
-          <button class="dropdown-item ui-dd-opt danger" @click="askDelete">
-            <Icon name="trash" :size="14" />
-            删除 Agent
-          </button>
-        </div>
-      </Transition>
-      </Teleport>
-    </div>
+      <!-- 更多操作菜单（危险操作：删除 Agent；工具定义预览已移除——
+           Agent 配置的插件工具面覆盖） -->
+      <div class="more-menu-wrapper">
+        <button
+          ref="moreTriggerRef"
+          type="button"
+          class="settings-btn"
+          :class="{ active: showMoreMenu }"
+          aria-label="更多操作"
+          aria-haspopup="menu"
+          :aria-expanded="showMoreMenu"
+          @click.stop="toggleMoreMenu"
+        >
+          <Icon name="more-horizontal" :size="16" />
+        </button>
+        <Teleport to="body">
+        <Transition name="dropdown">
+          <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
+            <button class="dropdown-item ui-dd-opt danger" @click="askDelete">
+              <Icon name="trash" :size="14" />
+              删除 Agent
+            </button>
+          </div>
+        </Transition>
+        </Teleport>
+      </div>
+    </template>
 
     <!-- 删除确认对话框（kit ConfirmBody——cr-157 归一三份 delete-dialog 副本） -->
     <Modal :visible="deleteOpen" :width="380" @close="deleteOpen = false">

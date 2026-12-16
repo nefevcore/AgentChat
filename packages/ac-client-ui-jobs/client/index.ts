@@ -21,7 +21,8 @@ import { ref, defineAsyncComponent, type Ref } from 'vue';
 
 // 会话头任务清单 chip（异步：node 环境消费本模块不求值 .vue 视图链——
 // 浏览器首渲染时装载。会话区重构自 conversation 迁域归位：jobs 域组件
-// 住本行，经 conversation:header-widget 席位贡献 order 10）
+// 住本行，经 conversation:header-widget 席位贡献——cr-1799 拆为后台任务
+// （order 10）/ 子Agent 调用（order 12）两条，同一组件按 kind 分别渲染）
 const ConversationJobsChipAsync = defineAsyncComponent(() => import('./ConversationJobsChip.vue'));
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-jobs） ----
@@ -130,16 +131,29 @@ export const jobsClientPlugin = clientPlugin({
   async apply(ctx: ClientContext) {
     await ctx.plugin(JobBoardService);
     // 会话头任务清单 chip（会话区重构迁域归位：conversation:header-widget
-    // 贡献 order 10——数据与组件同域；ownerProps = 会话形态与会话键，
-    // 组件内按任务数自隐〔零任务不渲染〕。经 slots.inject 声明存活期
-    // 效应落位：席位在场即注册、缺席即等待、塌缩/卸载即回收）
-    ctx.slots.inject('conversation:header-widget', () =>
-      ctx.slots.register('conversation:header-widget', {
-        id: 'jobs-chip',
-        component: ConversationJobsChipAsync,
-        order: 10,
-      }),
-    );
+    // 贡献——数据与组件同域；ownerProps = 会话形态与会话键，组件内按本会话
+    // 该类任务数自隐〔零任务不渲染〕。cr-1799：kind 经 entry.props 注入
+    // （slotRender 条目 props 优先于 data 同名键）。经 slots.inject 声明
+    // 存活期效应落位：席位在场即注册、缺席即等待、塌缩/卸载即回收）
+    // 效应须返回撤销函数——inject 效应「已执行」的判据是返回值（slots.ts
+    // runInjectEffects），空返回会被 seats-audit 记作挂起
+    ctx.slots.inject('conversation:header-widget', () => {
+      const offs = [
+        ctx.slots.register('conversation:header-widget', {
+          id: 'jobs-chip',
+          component: ConversationJobsChipAsync,
+          order: 10,
+          props: { kind: 'job' },
+        }),
+        ctx.slots.register('conversation:header-widget', {
+          id: 'subagent-chip',
+          component: ConversationJobsChipAsync,
+          order: 12,
+          props: { kind: 'subagent' },
+        }),
+      ];
+      return () => { for (const off of offs) off(); };
+    });
   },
 });
 

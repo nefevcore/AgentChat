@@ -28,7 +28,8 @@
 | 控件 | 消费面 | 判定（已执行） |
 |---|---|---|
 | Icon | 46 文件 | 保留（底座） |
-| Modal / Button / Avatar / StarAvatar / starColor / Sheet / PullToRefresh / formatDurationMs / formatFileSize / formatRelativeTime / StatusDot / Tooltip / FeedbackNotice / ToastHost+toast() / RingProgress | 各 1-39 文件 | 保留 |
+| Modal / Button / Avatar / StarAvatar / starColor / Sheet / PullToRefresh / formatDurationMs / formatFileSize / formatRelativeTime / StatusDot / Tooltip / FeedbackNotice / ToastHost+toast() | 各 1-39 文件 | 保留 |
+| RingProgress | — | 退役（cr-1799：唯一消费方 TokenGauge 改图标格象形 + 环外百分比读数，组件删除；cr-1800 象形位定为 TokenGauge 内联 16px 进度环——单消费方小定制字形不复活通用件） |
 | ThinkingIcon | 2026-11-26 起零直接消费（cr-1338 头部思维链开关退役） | 组件文件保留（icons.ts `chain` 名内部消费）；独立导出已撤 |
 | StarCard / PulseTrace | **0** | **已删除**（零消费预留原语） |
 
@@ -100,7 +101,7 @@
 
 ### 4.2 不进 kit 的业务形态（语义耦合，维持原位）
 
-tc-pill 三段胶囊（启停+档位双触发）、TokenGauge（RingProgress 组合）、QR 框、resize 手柄、
+tc-pill 三段胶囊（启停+档位双触发）、TokenGauge（内联 16px 进度环 + 百分比读数组合，cr-1800）、QR 框、resize 手柄、
 member 网格、drawer 分节列表——组合件/域语义，强迁必改行为。
 
 ### 4.3 落地记录（Phase A/B/C 全批 + DatePicker）

@@ -52,11 +52,22 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
     expect(jobs).toMatch(/@keydown\.enter/);
   });
 
-  it('占用环常态改主色（tone 空 = --primary），小字走墨色档；补键盘可达', () => {
-    expect(gauge).toContain(":tone=\"usageWithOverhead.status === 'normal' ? '' : usageWithOverhead.status\"");
-    expect(gauge).toMatch(/\.gauge-ring-pct\.high\s*\{[^}]*var\(--warn\)/);
-    expect(gauge).toMatch(/\.gauge-ring-pct\.critical\s*\{[^}]*var\(--err\)/);
-    expect(gauge).not.toMatch(/\.gauge-ring-pct\.normal\s*\{[^}]*var\(--ok-status\)/);
+  it('占用读数 = 进度环 + 百分比（cr-1799 kit 环退役 → cr-1800 象形位改 16px 内联环）：弧色走状态档、小字走墨色档；补键盘可达', () => {
+    expect(gauge).not.toMatch(/import \{[^}]*RingProgress/);
+    expect(gauge).not.toContain('<RingProgress');
+    // 环内无数字：环是 16px 图标格的象形，读数在环外
+    expect(gauge).toMatch(/<svg class="gauge-ring"[^>]*width="16" height="16"[^>]*aria-hidden="true"/);
+    // 环内无数字：svg 只含轨道 / 弧两个 circle，没有文本节点
+    expect(gauge).toMatch(/<svg class="gauge-ring"[^>]*>\s*<circle class="gauge-ring-track"[^>]*\/>\s*<circle class="gauge-ring-arc"[^>]*\/>\s*<\/svg>/);
+    expect(gauge).not.toMatch(/<svg class="gauge-ring"[\s\S]*?<text/);
+    expect(gauge).toMatch(/stroke-dasharray="`\$\{gaugeArcLen\} \$\{GAUGE_CIRCUMFERENCE\}`"/);
+    expect(gauge).toMatch(/\.gauge-ring\.high \.gauge-ring-arc\s*\{[^}]*var\(--warn-status\)/);
+    expect(gauge).toMatch(/\.gauge-ring\.critical \.gauge-ring-arc\s*\{[^}]*var\(--err-status\)/);
+    expect(gauge).not.toMatch(/name="gauge"/);
+    expect(gauge).toMatch(/\{\{ Math\.round\(usageWithOverhead\.pct\) \}\}%/);
+    expect(gauge).toMatch(/\.gauge-pct\.high\s*\{[^}]*var\(--warn\)/);
+    expect(gauge).toMatch(/\.gauge-pct\.critical\s*\{[^}]*var\(--err\)/);
+    expect(gauge).not.toMatch(/\.gauge-pct\.normal\s*\{/);
     expect(gauge).toContain('tabindex="0"');
     expect(gauge).toMatch(/@keydown\.enter/);
   });

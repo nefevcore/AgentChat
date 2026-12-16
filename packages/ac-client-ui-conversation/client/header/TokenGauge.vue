@@ -1,8 +1,12 @@
 // ============================================================
 // client/header/TokenGauge.vue —— 上下文占用仪表（会话头 chip）
 //（会话区重构自 ConversationView 内联抽取：conversation:header-widget
-//  出厂贡献 order 20——direct/single 形态的 Token 仪表：头部占用 gauge
-//  (26px) + 点击详情弹层（四段堆叠条 + KV 走势，cr-231）。数据面：
+//  出厂贡献 order 20——direct/single 形态的 Token 仪表：头部占用读数
+//  （cr-1799：图标 + 百分比——26px 环形仪表在 32px 工具条格里读作一个大
+//  控件、环心 10px 数值与同排 chip 字号不成比例，kit RingProgress 随之退役；
+//  cr-1800：象形位从 gauge 图标改回 16px 内联进度环〔环内无数字〕——环编码
+//  占用比例、弧色走状态档〔cr-140 图形件 3.0 线〕，数字承担读数、走墨色档）
+//  + 点击详情弹层（四段堆叠条 + KV 走势，cr-231）。数据面：
 //  fetchSessionTokens（agents rosterApi）+ chatStore 固定开销估算 +
 //  session/kv-timeline；归档入口随弹层底部。cr-1194：idle 态 P+delta
 //  外推（末 run 真实 prompt + 锚后新行估算增量）——收束点按构造连续，
@@ -11,7 +15,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { BusyRing, RingProgress, Tooltip } from '@agentchat/webui-kit';
+import { BusyRing, Tooltip } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { fetchSessionTokens } from 'ac-client-ui-agents/client/api';
 import { downsampleKvSteps, fetchKvTimeline, type KvSample, type KvTimelinePoint } from '../tokens.ts';
@@ -256,6 +260,11 @@ const usageWithOverhead = computed(() => {
   return { pct: p, status: s as SessionTokens['status'] };
 });
 
+/** 头部进度环几何（cr-1800）：16px 盒 / r=6 / 描边 2——弧长 = 占用比 × 周长
+ *  （stroke-dasharray 的 gap 项取整周长即可，大于剩余弧长不产生第二段） */
+const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 6;
+const gaugeArcLen = computed(() => (usageWithOverhead.value.pct / 100) * GAUGE_CIRCUMFERENCE);
+
 /** 四段堆叠条（cr-231；cr-234 三轮反馈定案）：视觉从左到右 = 工具定义 →
  *  系统提示词 → 会话上下文 → 余量——固定开销紧贴上限一侧（装配面开销
  *  相对恒定，靠近「总量」侧与头行 ~占用/上限 的减法语义对齐）。色带取
@@ -398,19 +407,21 @@ const applicable = computed(() =>
     @keydown.enter.prevent="toggleTokenPanel()"
     @keydown.space.prevent="toggleTokenPanel()"
   >
-    <!-- 环形进度条：占用率在环中心，语义色随状态（低→临界）
+    <!-- 占用读数（cr-1799 / cr-1800：进度环 + 百分比）：16px 环 = 与同排 lucide 图标
+         同格的「仪表」象形，弧长编码占用比例、弧色走状态档（常态 primary——normal
+         占用不是 ok 语义，cr-1792 裁决；high → warn / critical → err 状态档）；数字
+         承担读数、走墨色档。环内不画字（26px 环心 10px 数值与同排 chip 字号不成
+         比例是 cr-1799 退役环的根因——环降为图标格后字移到环外）。内联 SVG 不走
+         kit RingProgress（已退役——单消费方的小定制字形不另立通用件）。
          （占用比例分子 = displayTotal 两态口径；cr-1194 P+delta 外推值已含固定开销） -->
-    <!-- title 挂触发区（环）而非含弹层的根节点（cr-239：弹层内悬停会弹原生 title 与 kit Tooltip 同屏双显）；读屏语义由根节点 aria-label 承担 -->
-    <RingProgress
-      class="gauge-ring"
-      :title="`上下文占用 ${Math.round(usageWithOverhead.pct)}% · 点击查看详情`"
-      :tone="usageWithOverhead.status === 'normal' ? '' : usageWithOverhead.status"
-      :value="usageWithOverhead.pct"
-      :size="26"
-      :stroke="3"
-    >
-      <span class="gauge-ring-pct" :class="usageWithOverhead.status">{{ Math.round(usageWithOverhead.pct) }}</span>
-    </RingProgress>
+    <!-- title 挂触发区（读数）而非含弹层的根节点（cr-239：弹层内悬停会弹原生 title 与 kit Tooltip 同屏双显）；读屏语义由根节点 aria-label 承担 -->
+    <span class="gauge-readout" :title="`上下文占用 ${Math.round(usageWithOverhead.pct)}% · 点击查看详情`">
+      <svg class="gauge-ring" :class="usageWithOverhead.status" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <circle class="gauge-ring-track" cx="8" cy="8" r="6" />
+        <circle class="gauge-ring-arc" cx="8" cy="8" r="6" :stroke-dasharray="`${gaugeArcLen} ${GAUGE_CIRCUMFERENCE}`" />
+      </svg>
+      <span class="gauge-pct" :class="usageWithOverhead.status">{{ Math.round(usageWithOverhead.pct) }}%</span>
+    </span>
     <transition name="fade">
       <div v-if="tokenPanelOpen" class="token-panel" @click.stop>
         <!-- 四段水平堆叠条（cr-231；cr-232 反馈迭代）：头行 = 占用率 + 占用/上限；
@@ -516,21 +527,29 @@ const applicable = computed(() =>
 </template>
 
 <style scoped>
-/* cr-1792：对齐头部工具条控件规格（32px 命中盒 / --r-sm / 中性文本档 + hover 亮底） */
+/* cr-1792：对齐头部工具条控件规格（32px 命中盒 / --r-sm / 中性文本档 + hover 亮底）；
+   cr-1799：宽度随内容（图标 + 读数），不再占固定 32px 方格 */
 .session-token-gauge {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  height: var(--ctl-h-md); padding: 0 8px;
   flex-shrink: 0; cursor: pointer; color: var(--text-2);
   border-radius: var(--r-sm);
   transition: background-color var(--dur-fast), color var(--dur-fast);
 }
 .session-token-gauge:hover, .session-token-gauge.is-open { background: var(--bg-hover); color: var(--text-1); }
-/* 头部环形占用（数值在环心，单位 % 省略——title 补全语义） */
-.gauge-ring { display: block; }
-/* cr-1792：10px 小字走墨色档（3.0 线状态档只给环弧/图形件）；常态同工具栏用 text-2 */
-.gauge-ring-pct { font-size: var(--fs-2xs); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-2); }
-.gauge-ring-pct.high { color: var(--warn); }
-.gauge-ring-pct.critical { color: var(--err); }
+/* 读数 = 进度环 + 小字（cr-1800）：环 16px / 描边 2 与同排 lucide 图标同格同笔画；
+   弧色走状态档（cr-140：图形件 3.0 线）——常态主题主色（normal 占用不是 ok
+   语义，cr-1792 裁决），high / critical 转琥珀 / 玫红；轨道走 --line */
+.gauge-readout { display: inline-flex; align-items: center; gap: 4px; }
+.gauge-ring { display: block; transform: rotate(-90deg); }
+.gauge-ring-track { fill: none; stroke: var(--line); stroke-width: 2; }
+.gauge-ring-arc { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linecap: round; }
+.gauge-ring.high .gauge-ring-arc { stroke: var(--warn-status); }
+.gauge-ring.critical .gauge-ring-arc { stroke: var(--err-status); }
+/* 读数小字（cr-1792：走墨色档——3.0 线状态档只给图形件）；常态同工具栏用 text-2 */
+.gauge-pct { font-size: var(--fs-2xs); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.gauge-pct.high { color: var(--warn); }
+.gauge-pct.critical { color: var(--err); }
 
 /* Token 详情弹层（点击仪表盘展开，悬挂于头部下方——不与相邻控件重叠） */
 .token-panel {

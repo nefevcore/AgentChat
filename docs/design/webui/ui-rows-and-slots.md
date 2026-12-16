@@ -1,7 +1,7 @@
 # UI 行册与 Slot 树实装（webui 治理事实源）
 
 > 性质：治理事实源——UI 行册与 Slot 树实装对照（域行 ↔ 席位 ↔ 贡献）。
-> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）。
+> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）。
 > 读者：改席位 / 动前端行装载关系的人（本文数字随代码同步，冲突时以源码为准）。
 > **事实源**（本文一切数字取自下列四源；与源码冲突时以源码为准）：
 > （cr-920 注记：通道清单事实源已迁 packages/ac-client-ui-*/package.json `ac.faces.web`，`apps/ui/channel/` 已退役——下文 channel 口径为历史时点记录。）
@@ -22,7 +22,7 @@
 ## 0. 阅读指南
 
 - **§1 行册**：30 前端包（base 6 + domain 24）+ 28 通道产物（域 27 + markdown-render）+ 行形态统一契约 + 基建三包 / webui 本体边界。
-- **§2 Slot 树**：节点 = 席位（20 席：layout 13 / settings 3 / conversation 3 / tool 1），叶 = `NULL`（扩展位）或具体贡献（组件 + 条目 id + order）。
+- **§2 Slot 树**：节点 = 席位（21 席：layout 13 / settings 3 / conversation 4 / tool 1），叶 = `NULL`（扩展位）或具体贡献（组件 + 条目 id + order）。
 - **§3 归属（换轴视图）**：3.1 声明表 / 3.2 贡献表（行 → 席位#条目）/ 3.3 依赖矩阵 / 3.4 白名单边界（R6/R7）。
 - **§4 注记与裁决链**：14 条注记，含被取代方案的历史裁决（不删结论，只标「谁取代谁、为什么」）；注 12 = 复核命令。
 - **标记约定**（树与表通用）：`k:single` / `k:list` = 席位 kind；`elect` = 选举席（解析面按谓词或显式键选举，不经 SlotOutlet 叠加）；`scope=session` = store 座位实例轴（`entry.store` 工厂 × scopeKey=conversationId）；`pub` = 第三方可声明；`data` = 数据席（宿主渲染条目，贡献只供 `meta.def`）；`(n)` = 条目 order（缺省 100）；`[包]` = 贡献方行包；`〔注 n〕` = §4 注记。
@@ -44,7 +44,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 
 | 包 | 行 id | 职责 | 声明席位数 |
 |---|---|---|---|
-| `ac-client-ui-conversation` | ui-conversation | 会话域：ctx.sessions（FeedCore/ChatCore）+ talk 视角 + 会话头 / dock / 消息视图三席声明 + settings:section#sessionDefaults(12) + queue·approval·interaction dock 与 token-gauge 头部、System Prompt·文件编辑 aux 选区出厂贡献 + ConversationView 四形态内核族（TranscriptList/ComposerDock）+ 设置「默认会话设置」节（sessionDefaults 数据面 cr-1689；只有新会话初值——不消费声明目录：字段级路由 cr-1698 退役、组级路由 cr-1757 只到通用 / 域节） | 4 |
+| `ac-client-ui-conversation` | ui-conversation | 会话域：ctx.sessions（FeedCore/ChatCore）+ talk 视角 + 会话头 / 溢出菜单 / dock / 消息视图四席声明 + settings:section#sessionDefaults(12) + queue·approval·interaction dock 与 token-gauge 头部、System Prompt·文件编辑 aux 选区出厂贡献 + ConversationView 四形态内核族（TranscriptList/ComposerDock）+ 设置「默认会话设置」节（sessionDefaults 数据面 cr-1689；只有新会话初值——不消费声明目录：字段级路由 cr-1698 退役、组级路由 cr-1757 只到通用 / 域节） | 5 |
 
 | `ac-client-ui-layout` | ui-layout | 应用壳：root 席 + AppFrame + 全骨架席位声明（13 席）+ 视角 / 主面板 / 选区选举解析面 + 左栏两壳（活动栏 / 主侧边栏）+ 辅助活动栏 + uiStore | 13 |
 | `ac-client-ui-renderer` | ui-renderer | 渲染地基：vueRenderer / slotRender + SlotOutlet / SlotOutletItem 族 + markdown 管线（useMarkdown / abap-hljs）+ logger + ScrollableViewport（零席位贡献） | 0 |
@@ -56,13 +56,13 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 
 | 包 | 行 id | 职责 | 主要贡献（席位#条目） |
 |---|---|---|---|
-| `ac-client-ui-agents` | ui-agents | 名册身份面 + agent 数据面单宿主（rosterApi）+ 编辑编排 useAgentSettings | primary-sidebar:domain#agents；settings:section#agents(10)；conversation:header-widget#agent-actions(30) |
+| `ac-client-ui-agents` | ui-agents | 名册身份面 + agent 数据面单宿主（rosterApi）+ 编辑编排 useAgentSettings | primary-sidebar:domain#agents；settings:section#agents(10)；conversation:header-widget#agent-actions(30)；conversation:header-menu#agent-settings(30) / #agent-delete(31) |
 | `ac-client-ui-browser` | ui-browser | 浏览器工具卡 | tool-card:result-view#browser |
 | `ac-client-ui-desktop-storage` | ui-desktop-storage | 桌面壳「存储管理」节（壳层桥消费；无桥自摘） | settings:section#storage(90) |
 | `ac-client-ui-fs` | ui-fs | fs 工具卡 ×2（write 走 Label 直达预览，cr-465） | tool-card:result-view#read / #edit |
 | `ac-client-ui-goal` | ui-goal | goal 域（goalApi / useGoalTracking） | tool-card:result-view#goal；conversation:dock-widget#goal(50) |
 | `ac-client-ui-group` | ui-group | 群域投影 + 群写侧（groupApi）+ 群信息面板 | overlay#create-dialog(95)；main:perspective#group(30)；aux-sidebar#group(45) |
-| `ac-client-ui-jobs` | ui-jobs | 后台任务清单（jobBoard 域投影） | conversation:header-widget#jobs-chip(10) |
+| `ac-client-ui-jobs` | ui-jobs | 后台任务清单（jobBoard 域投影） | conversation:header-widget#jobs-chip(10) / #subagent-chip(12)（cr-1799 拆分，同一组件按 kind） |
 | `ac-client-ui-llm-pool` | ui-llm-pool | 模型池管理 + 池写 / 探测 / 发现面（poolApi） | settings:section#llmPools(20) |
 | `ac-client-ui-plugin-registry` | ui-plugin-registry | 插件库 + 插件数据面（pluginApi） | settings:section#pluginLibrary(40) |
 | `ac-client-ui-remote` | ui-remote | 远程设备设置节（设备列表 / 吊销 / 配对；remote-link P1） | settings:section#remote(95) |
@@ -70,7 +70,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-runview` | ui-runview | 运行矩阵域（fetchRuns 族；client-only 行首例） | main#tracking(50)；primary-sidebar:domain#tracking；aux-sidebar#tracking(20)；main:perspective#pair(10) |
 | `ac-client-ui-search-pool` | ui-search-pool | 搜索引擎池管理（searchPoolApi；无后端池服务，后端无池行） | settings:section#searchPools(30) |
 | `ac-client-ui-shell` | ui-shell | shell 工具卡 ×2 | tool-card:result-view#bash / #pwsh |
-| `ac-client-ui-singles` | ui-singles | 独立会话（ctx.singleBoard） | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30) |
+| `ac-client-ui-singles` | ui-singles | 独立会话（ctx.singleBoard） | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) |
 | `ac-client-ui-skill` | ui-skill | 技能目录数据面（skillsApi；纯数据行，零席位贡献） | — |
 | `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard） | tool-card:result-view#subagent；main:perspective#subagent(9) |
 | `ac-client-ui-system` | ui-system | 版本 / 备份（systemApi） | overlay#version-dialog(97) |
@@ -159,11 +159,17 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 │  ├─ goal(50)        → GoalDockCard [ui-goal]
 │  └─ NULL（群 / pair 视角整列隐藏；第三方 dock 卡扩展位）
 ├─ conversation:header-widget 〔k:list——会话头动作区；ownerProps = form / agentId /
-│  │  conversationId / single，贡献按形态自取自 gate〕
-│  ├─ jobs-chip(10)      → ConversationJobsChip [ui-jobs]
-│  ├─ token-gauge(20)    → TokenGauge（占用仪表 + 详情弹层 + 归档入口）[ui-conversation]
-│  ├─ agent-actions(30)  → AgentHeaderActions（Agent 配置 + 删除确认随件内迁）[ui-agents]
+│  │  conversationId / single，贡献按形态自取自 gate；窄屏动作钮自隐（cr-1799）〕
+│  ├─ jobs-chip(10)      → ConversationJobsChip kind=job（后台任务）[ui-jobs]
+│  ├─ subagent-chip(12)  → ConversationJobsChip kind=subagent（子Agent 调用）[ui-jobs]
+│  ├─ token-gauge(20)    → TokenGauge（16px 进度环 + 百分比占用读数 + 详情弹层 + 归档入口）[ui-conversation]
+│  ├─ agent-actions(30)  → AgentHeaderActions（Agent 配置 + 删除确认随件内迁；窄屏只留弹窗）[ui-agents]
 │  └─ single-actions(30) → 独立会话动作族 [ui-singles]
+├─ conversation:header-menu 〔k:list·data·pub——窄屏溢出菜单项位（cr-1799）：宿主 HeaderOverflowMenu
+│  渲染视图组后按 order 追加；贡献供 meta.def = 静态描述子 | owner 上下文求值函数
+│  （null = 本形态不画），onClick 经各域总线转交挂载中的动作组件执行〕
+│  ├─ agent-settings(30) / agent-delete(31) → [ui-agents]
+│  └─ single-rename(30) / single-archive(31) → [ui-singles]
 └─ message:final-view 〔k:list·elect·pub——keyed final 视图，按 match / priority 选举〕
    ├─ user / assistant → 内建 id（走 TurnDisplayItem 内建分支；注册 component 为 stub）
    └─ NULL（第三方经 registerMessageView 注册；未命中回落内建 assistant 视图）
@@ -200,7 +206,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 └─ 未命中 → 文本渲染回落（宿主默认）〔注 3〕
 ```
 
-**席位总数 20**（layout 13 + settings 3 + conversation 3 + tool 1）。按渲染形态分：**DOM outlet 6**（root / activity-bar / primary-sidebar / overlay / conversation:dock-widget / conversation:header-widget）、**解析面选举 7**（primary-sidebar:domain / main / aux-sidebar / main:perspective / settings:section / tool-card:result-view / message:final-view）、**页签别名解析 2**（settings:main-view / agent-pane:tab）、**数据席 2**（activity-bar:plugin-actions / activity-bar:more-menu）、**骨架预留 3**（menu-bar / bottom-panel / status-bar）。
+**席位总数 21**（layout 13 + settings 3 + conversation 4 + tool 1）。按渲染形态分：**DOM outlet 6**（root / activity-bar / primary-sidebar / overlay / conversation:dock-widget / conversation:header-widget）、**解析面选举 7**（primary-sidebar:domain / main / aux-sidebar / main:perspective / settings:section / tool-card:result-view / message:final-view）、**页签别名解析 2**（settings:main-view / agent-pane:tab）、**数据席 3**（activity-bar:plugin-actions / activity-bar:more-menu / conversation:header-menu）、**骨架预留 3**（menu-bar / bottom-panel / status-bar）。
 
 ---
 
@@ -208,7 +214,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 
 判定基准：**owning = 声明方**（`slots.declare` 的那一行）；域行贡献多经 `slots.inject(seat, () => register(...))` 声明存活期效应（**席位在场即注册 / 缺席即等待 / 塌缩或卸载即回收**），例外见注 8。
 
-### 3.1 声明表（20 席 → owner 行）
+### 3.1 声明表（21 席 → owner 行）
 
 | 席位 | kind / 修饰 | owner 行 | 渲染 / 解析面 |
 |---|---|---|---|
@@ -228,6 +234,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order〔组内序〕，分区 = `meta.group`〔cr-1771，可选——缺省 capability〕；`meta.description` = 内容区节头说明〔cr-1716，可选——未贡献不画节头〕） |
 | `conversation:dock-widget` | list·scope=session | ui-conversation | ComposerDock SlotOutlet（order；`entry.store` 工厂 × scopeKey=conversationId） |
 | `conversation:header-widget` | list | ui-conversation | ConversationView SlotOutlet（order） |
+| `conversation:header-menu` | list·data·pub | ui-conversation | HeaderOverflowMenu（窄屏溢出菜单——视图组之后按 order 升序；贡献只供 `meta.def`，cr-1799） |
 | `message:final-view` | list·elect·pub | ui-conversation | TurnDisplayItem（match / priority） |
 | `tool-card:result-view` | list·elect·pub | ui-tool | ToolMessage（精确名 → 正则族 → priority） |
 
@@ -242,13 +249,13 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-renderer | — | 无席位贡献（渲染地基资产） |
 | ui-theme | — | 无席位贡献（tokens / themeStore） |
 | ui-skill | — | 无席位贡献（skillsApi 数据面） |
-| ui-agents | primary-sidebar:domain#agents；settings:section#agents(10)；conversation:header-widget#agent-actions(30) | 三处均 `inject` |
+| ui-agents | primary-sidebar:domain#agents；settings:section#agents(10)；conversation:header-widget#agent-actions(30)；conversation:header-menu#agent-settings(30) / #agent-delete(31) | 四处均 `inject` |
 | ui-browser | tool-card:result-view#browser | |
 | ui-desktop-storage | settings:section#storage(90) | 无桥（非桌面形态）→ 宿主自摘本节 |
 | ui-fs | tool-card:result-view#read / #edit | 双卡一行（同后端域；write 直达，cr-465） |
 | ui-goal | tool-card:result-view#goal；conversation:dock-widget#goal(50) | |
 | ui-group | overlay#create-dialog(95)；main:perspective#group(30)；aux-sidebar#group(45) | aux 选区 available=群视角有活跃群 |
-| ui-jobs | conversation:header-widget#jobs-chip(10) | 另含 jobBoard 域投影 |
+| ui-jobs | conversation:header-widget#jobs-chip(10) / #subagent-chip(12) | 另含 jobBoard 域投影；两 chip 同一组件按 `entry.props.kind` 分别渲染（cr-1799） |
 | ui-llm-pool | settings:section#llmPools(20) | |
 | ui-onboarding | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) | 两处均 `inject`；首启向导 + 更多菜单重播项 |
 | ui-plugin-registry | settings:section#pluginLibrary(40) | |
@@ -257,7 +264,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-runview | main#tracking(50)；primary-sidebar:domain#tracking；aux-sidebar#tracking(20)；main:perspective#pair(10) | 四轴齐发；让位 watch 随本行 |
 | ui-search-pool | settings:section#searchPools(30) | 搜索池无后端池行 |
 | ui-shell | tool-card:result-view#bash / #pwsh | 2026-09-16 工具拆分双名，同组件 ToolResultTerminal |
-| ui-singles | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30) | |
+| ui-singles | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) | |
 | ui-subagent | tool-card:result-view#subagent；main:perspective#subagent(9) | order 9 显式居 pair(10) 前（互斥置位，防御序） |
 | ui-system | overlay#version-dialog(97) | |
 | ui-timer | aux-sidebar#timers(30) | 定时任务聚合 aux 选区（settings sys.timer 节已撤，见裁决链） |
@@ -354,6 +361,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 6. **group:drawer 席位 retired**：群面板迁 aux-sidebar 选区（会话区重构）——席位数不变（换开新席）。
 7. **骨架语义定整（2026-09-11）**：main:tracking 专座收编为 main 选举条目；main:workspace → workspace → aux-sidebar 两轮改名；辅助活动栏第二轮成型；`ui-sidebar` 行归并 ui-layout（基础七件 → 六件）。
 8. **会话节点面板退役（cr-1778，2026-12-16）**：aux-sidebar#run-nodes(27) 选区与 `ac-client-ui-run-nodes` 行整包删除——面板职能（每 run 用户消息为节点、点击定位主区消息）已被会话头视图选择器（轨迹 ⇄ IM，cr-1326 / cr-1750 归一）与线性消息流覆盖，侧栏第二套 run 导航无独立价值；连带退役 `uiStore` revealIntent 定位意图通道（面板为唯一发送方）与 kit `milestone` 图标（唯一消费方）。`TranscriptList.reveal` / `data-item-key` 锚**保留**——视图停靠原位复位（viewParking）仍消费。历史：面板立于 cr-230，滚动跟随修于 cr-473 / cr-483。
+9. **会话头窄屏折叠（cr-1799，2026-12-17）**：≤768px 工具条固定宽件（视图选择器 + 任务 chip + 占用 + 配置 + 更多）挤占标题——**动作类控件**（视图选择器、Agent 配置 / 删除、重命名 / 归档）收进头部唯一「更多」菜单（新数据席 `conversation:header-menu`，`activity-bar:more-menu` cr-301 同构；`meta.def` 可为 owner 上下文求值函数，与会话头 widget 贡献「按 form 自 gate」同纪律；有态面〔确认弹窗〕仍住各行组件，菜单 onClick 经各域总线转交）；**状态类控件**（任务 chip / Token 占用）留任工具条——运行计数要一眼可见，且其弹层锚在自身触发器上。同批：header-widget 任务 chip 拆为后台任务 / 子Agent 两条（原单 chip 双图标并列读作一个控件、一种任务在场时另一种空占位）；Token 占用 26px 环改 16px 图标格象形 + 环外百分比（kit `RingProgress` 唯一消费方消失，随之退役；象形位 cr-1800 定为内联进度环〔环内无字〕，不复活 kit 件）。
 
 ---
 

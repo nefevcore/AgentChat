@@ -19,6 +19,8 @@ import { clientPlugin, type ClientContext, type RpcClientFace, loadLastContext, 
 import { computed, defineAsyncComponent, ref, type ComputedRef, type Ref } from 'vue';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
 import { avatarUrl } from './rosterApi.ts'; // 头像 URL 合成（cr-1642：头像三函数下沉 rosterApi——共享面归位）
+import { requestAgentHeaderAction } from './headerActionsBus.ts';
+import type { HeaderWidgetOwnerData } from 'ac-client-ui-conversation/client/api';
 import { traceSwitch } from 'ac-client-runtime'; // 会话切换时间戳追踪（诊断用——owning = ac-client-runtime）
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-agents） ----
@@ -460,6 +462,42 @@ export const rosterClientPlugin = clientPlugin({
         order: 30,
       }),
     );
+    // 窄屏溢出菜单项（cr-1799：conversation:header-menu 数据席——与 header-widget
+    // 同一份 owner 上下文按形态自 gate〔direct + 有目标 Agent〕；onClick 经
+    // headerActionsBus 转交挂载中的 AgentHeaderActions 执行〔配置面板 / 删除
+    // 确认弹窗住那里〕；预设 Agent 无实体配置 → 配置项不供，与按钮 showSettings
+    // 同判据。效应须返回撤销函数——inject 效应「已执行」的判据是返回值
+    // （ac-client-runtime slots.ts runInjectEffects），空返回会被 seats-audit
+    // 记作挂起）
+    ctx.slots.inject('conversation:header-menu', () => {
+      const offs = [
+        ctx.slots.register('conversation:header-menu', {
+          id: 'agent-settings',
+          order: 30,
+          meta: {
+            def: (data: unknown) => {
+              const d = data as HeaderWidgetOwnerData;
+              return d.form === 'direct' && d.agentId && !ctx.roster.isPreset(d.agentId)
+                ? { id: 'agent-settings', label: 'Agent 配置', icon: 'settings', onClick: () => requestAgentHeaderAction('settings') }
+                : null;
+            },
+          },
+        }),
+        ctx.slots.register('conversation:header-menu', {
+          id: 'agent-delete',
+          order: 31,
+          meta: {
+            def: (data: unknown) => {
+              const d = data as HeaderWidgetOwnerData;
+              return d.form === 'direct' && d.agentId
+                ? { id: 'agent-delete', label: '删除 Agent', icon: 'trash', danger: true, onClick: () => requestAgentHeaderAction('delete') }
+                : null;
+            },
+          },
+        }),
+      ];
+      return () => { for (const off of offs) off(); };
+    });
   },
 });
 

@@ -3,7 +3,9 @@
 //（会话区重构自 ConversationView 内联迁域归位：conversation:header-widget
 //  贡献 order 30——single 形态的更多菜单（归档独立会话）；确认弹窗随件
 //  内迁〔GroupDrawer 同款姿势——M29 P1-2 先例〕。ownerProps = { form,
-//  single }，非 single 形态整体自隐。）
+//  single }，非 single 形态整体自隐。cr-1799：窄屏动作钮不占格——重命名 /
+//  归档收进头部溢出菜单（conversation:header-menu 贡献，index.ts 注册），本
+//  组件按 ui.narrow 自隐按钮、保留弹窗，经 headerActionsBus 接菜单请求执行。）
 // ============================================================
 
 <script setup lang="ts">
@@ -11,6 +13,8 @@ import { computed, ref, toRef } from 'vue';
 import { ConfirmBody, Icon, Modal, useAnchoredMenu } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
+import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useSingleHeaderActionsBus } from './headerActionsBus.ts';
 import type { SingleSession } from './index.ts';
 
 const props = defineProps<{
@@ -23,6 +27,7 @@ const props = defineProps<{
 }>();
 
 const roster = useRosterCore();
+const ui = useUiStore();
 const singlesBoard = useClientContext()?.singleBoard;
 
 const single = toRef(() => props.data.single);
@@ -109,38 +114,48 @@ async function confirmArchive() {
     archiving.value = false;
   }
 }
+
+// ── 窄屏溢出菜单请求（cr-1799：菜单项经 headerActionsBus 转交——本组件是
+// 重命名 / 归档弹窗的执行方）──
+useSingleHeaderActionsBus((action) => {
+  if (action === 'rename') askRename();
+  else askArchive();
+});
 </script>
 
 <template>
   <template v-if="applicable">
-    <div class="more-menu-wrapper">
-      <button
-        ref="moreTriggerRef"
-        type="button"
-        class="settings-btn"
-        :class="{ active: showMoreMenu }"
-        aria-label="更多操作"
-        aria-haspopup="menu"
-        :aria-expanded="showMoreMenu"
-        @click.stop="toggleMoreMenu"
-      >
-        <Icon name="more-horizontal" :size="16" />
-      </button>
-      <Teleport to="body">
-      <Transition name="dropdown">
-        <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
-          <button class="dropdown-item ui-dd-opt" @click="askRename">
-            <Icon name="pencil" :size="14" />
-            重命名会话
-          </button>
-          <button class="dropdown-item ui-dd-opt danger" @click="askArchive">
-            <Icon name="file-archive" :size="14" />
-            归档独立会话
-          </button>
-        </div>
-      </Transition>
-      </Teleport>
-    </div>
+    <!-- 窄屏（cr-1799）：动作钮让位头部溢出菜单，只留弹窗与总线执行面 -->
+    <template v-if="!ui.narrow">
+      <div class="more-menu-wrapper">
+        <button
+          ref="moreTriggerRef"
+          type="button"
+          class="settings-btn"
+          :class="{ active: showMoreMenu }"
+          aria-label="更多操作"
+          aria-haspopup="menu"
+          :aria-expanded="showMoreMenu"
+          @click.stop="toggleMoreMenu"
+        >
+          <Icon name="more-horizontal" :size="16" />
+        </button>
+        <Teleport to="body">
+        <Transition name="dropdown">
+          <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
+            <button class="dropdown-item ui-dd-opt" @click="askRename">
+              <Icon name="pencil" :size="14" />
+              重命名会话
+            </button>
+            <button class="dropdown-item ui-dd-opt danger" @click="askArchive">
+              <Icon name="file-archive" :size="14" />
+              归档独立会话
+            </button>
+          </div>
+        </Transition>
+        </Teleport>
+      </div>
+    </template>
 
     <!-- 重命名会话对话框 -->
     <Modal :visible="renameOpen" :width="380" @close="renameOpen = false">

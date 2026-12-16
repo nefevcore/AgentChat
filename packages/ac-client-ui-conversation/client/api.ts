@@ -10,6 +10,8 @@ export * from './sessionDefaults.ts';
 export * from './draftParking.ts';
 export * from './feed.ts';
 export * from './feedStore.ts';
+export * from './header/headerMenu.ts';
+export type { HeaderWidgetOwnerData } from './useConversationIdentity.ts';
 export * from './historyApi.ts';
 export * from './injectCardViews.ts';
 export * from './messageViews.ts';

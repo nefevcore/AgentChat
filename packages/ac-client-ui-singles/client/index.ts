@@ -18,6 +18,8 @@
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext, type RpcClientFace, loadLastContext, saveLastContext, clearLastContextIf, resyncRetry } from 'ac-client-runtime';
 import { PENDING_SINGLE_ID } from './pending.ts';
+import { requestSingleHeaderAction } from './headerActionsBus.ts';
+import type { HeaderWidgetOwnerData } from 'ac-client-ui-conversation/client/api';
 import { takeDraft, parkDraft, restoreDrafts } from 'ac-client-ui-conversation/client/api';
 import { loadSessionDefaults } from 'ac-client-ui-conversation/client/api';
 import { defineAsyncComponent, ref, computed, type ComputedRef, type Ref } from 'vue';
@@ -907,7 +909,7 @@ export const singlesClientPlugin = clientPlugin({
     );
     // 会话头独立会话动作族（会话区重构自 ConversationView 内联迁域归位：
     // conversation:header-widget 贡献 order 30——single 形态更多菜单
-    //（归档独立会话，确认弹窗随件内迁））
+    //（重命名 / 归档独立会话，确认弹窗随件内迁））
     ctx.slots.inject('conversation:header-widget', () =>
       ctx.slots.register('conversation:header-widget', {
         id: 'single-actions',
@@ -915,6 +917,41 @@ export const singlesClientPlugin = clientPlugin({
         order: 30,
       }),
     );
+    // 窄屏溢出菜单项（cr-1799：conversation:header-menu 数据席——与 header-widget
+    // 同一份 owner 上下文按形态自 gate〔single + 会话在场〕；onClick 经
+    // headerActionsBus 转交挂载中的 SingleHeaderActions 执行〔重命名 / 归档
+    // 确认弹窗住那里〕。效应须返回撤销函数——inject 效应「已执行」的判据是
+    // 返回值（ac-client-runtime slots.ts runInjectEffects），空返回会被
+    // seats-audit 记作挂起）
+    ctx.slots.inject('conversation:header-menu', () => {
+      const offs = [
+        ctx.slots.register('conversation:header-menu', {
+          id: 'single-rename',
+          order: 30,
+          meta: {
+            def: (data: unknown) => {
+              const d = data as HeaderWidgetOwnerData;
+              return d.form === 'single' && d.single
+                ? { id: 'single-rename', label: '重命名会话', icon: 'pencil', onClick: () => requestSingleHeaderAction('rename') }
+                : null;
+            },
+          },
+        }),
+        ctx.slots.register('conversation:header-menu', {
+          id: 'single-archive',
+          order: 31,
+          meta: {
+            def: (data: unknown) => {
+              const d = data as HeaderWidgetOwnerData;
+              return d.form === 'single' && d.single
+                ? { id: 'single-archive', label: '归档独立会话', icon: 'file-archive', onClick: () => requestSingleHeaderAction('archive') }
+                : null;
+            },
+          },
+        }),
+      ];
+      return () => { for (const off of offs) off(); };
+    });
   },
 });
 

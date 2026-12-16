@@ -4,7 +4,9 @@
 // 自 ConversationView template+style 平迁：pair 双端点头 / 标题+预设徽标 /
 // 视图选择器（cr-1750：轨迹⇄IM 二元开关与群成员轨迹下拉归一为单一下拉）/
 // conversation:header-widget 席位 / 归档·忙碌反馈 chip 悬挂锚 /
-// 窄屏 hamburger。store 与 inject 就地取（全局单例 / 跨层级注入成立——
+// 窄屏返回钮；cr-1799：窄屏动作类控件（视图选择器 + 各域动作钮）收进
+// 唯一「更多」菜单 HeaderOverflowMenu，状态类控件（任务 chip / Token 占用）
+// 留在工具条。store 与 inject 就地取（全局单例 / 跨层级注入成立——
 // 祖先 shell → 后代 header 方向不变）；头部派生事实（title / presetChipLabel /
 // ownerData）经 props 由视图的 identity 层喂入。
 // ============================================================
@@ -17,6 +19,7 @@ import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useFeedStore } from '../feedStore.ts';
 import type { HeaderWidgetOwnerData } from '../useConversationIdentity.ts';
 import { chatViewModel, groupViewModel, memberOfView, type ViewModel } from './viewSelector.ts';
+import HeaderOverflowMenu from './HeaderOverflowMenu.vue';
 
 const props = defineProps<{
   /** pair 只读形态（双端点头分支） */
@@ -150,20 +153,21 @@ const headerBusyFeedback = computed(() => {
       <!-- 视图选择器（cr-1750）：主区在看什么——直答/独立会话 = 轨迹 ⇄ IM
            （cr-1338 思维链全局开关退役后 IM 档取代其职责）；群 = IM + 成员
            轨迹分组（cr-1328 P4a 下钻）；成员下钻只读头沿用群选项集——返回
-           群聊 / 换成员原地可达。真实 agent 对不画。 -->
+           群聊 / 换成员原地可达。真实 agent 对不画。窄屏（cr-1799）让位给
+           溢出菜单的视图组 -->
       <Select
-        v-if="viewSelector"
+        v-if="viewSelector && !ui.narrow"
         class="view-select"
         :options="viewSelector.options"
         :model-value="viewSelector.current"
         @update:model-value="onViewSelect"
       />
 
-      <!-- 头部动作席位（list，order 序）：jobs chip（jobs 行 order 10）/
-           Token 仪表（本行 order 20）/ System Prompt 预览（本行 order 25）/
-           Agent·single 动作（agents·singles
-           行 order 30）——贡献按 ownerProps.form 自取自gate，群/pair 形态
-           全部自隐 -->
+      <!-- 头部动作席位（list，order 序）：后台任务 chip（jobs 行 order 10）/
+           子Agent chip（jobs 行 order 12，cr-1799 拆分）/ Token 仪表（本行
+           order 20）/ Agent·single 动作（agents·singles 行 order 30）——贡献按
+           ownerProps.form 自取自gate，群/pair 形态全部自隐；窄屏下动作钮
+           自隐让位给溢出菜单（cr-1799），状态 chip 留任 -->
       <SlotOutlet v-if="!isPair" name="conversation:header-widget" :data="ownerData" />
 
       <!-- 归档/忙碌反馈 chip 的悬挂锚（弹层关闭时反馈仍需可见，故 wrap
@@ -200,6 +204,14 @@ const headerBusyFeedback = computed(() => {
           />
         </transition>
       </div>
+      <!-- 窄屏溢出菜单（cr-1799）：视图组 + 各域动作项（conversation:header-menu
+           数据席）——恒居工具条最右 -->
+      <HeaderOverflowMenu
+        v-if="ui.narrow"
+        :view-selector="viewSelector"
+        :owner-data="ownerData"
+        @select="onViewSelect"
+      />
     </div>
   </div>
 </template>
@@ -280,9 +292,11 @@ const headerBusyFeedback = computed(() => {
    头部垂直中心起算，chip 上浮进头部、盖住仪表下半区。拉满后 100% = 头部
    底缘，chip 恒挂头部下方。 */
 .compress-wrap { position: relative; display: flex; align-items: center; align-self: stretch; }
-/* 归档/忙碌反馈 chip：悬挂于头部底缘下方 10px、右缘对齐 Token 仪表右缘
-   （环的正下方）——与仪表/头部控件留足间隔不阻挡；pointer-events:none
-   不拦点击。Token 弹层打开时（z-60）chip 沉其下，弹层自身已带整理态展示 */
+/* 归档/忙碌反馈 chip：悬挂于头部底缘下方 10px、右缘对齐工具条最右控件
+   （cr-1799 校正：原注「对齐 Token 仪表右缘」已失真——wrap 排在席位之后，
+   对齐的是溢出菜单 / 更多钮；宽窄屏同形）——与头部控件留足间隔不阻挡；
+   pointer-events:none 不拦点击。Token 弹层打开时（z-60）chip 沉其下，弹层
+   自身已带整理态展示 */
 .compress-feedback { position: absolute; top: calc(100% + 10px); right: 0; pointer-events: none; white-space: nowrap; z-index: 50; }
 .fade-enter-active, .fade-leave-active { transition: opacity .25s; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
@@ -291,7 +305,7 @@ const headerBusyFeedback = computed(() => {
 @media (max-width: 768px) {
   .hamburger-btn { display: flex; align-items: center; justify-content: center; }
   .pair-sub { display: none; }
-  .chat-header .view-select { max-width: 140px; }
+  /* 视图选择器窄屏不渲染（cr-1799：收进溢出菜单，ui.narrow 与本断点同值） */
 }
 </style>
 
