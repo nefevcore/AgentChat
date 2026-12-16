@@ -1795,4 +1795,6 @@
 - 【cr-1774 2026-12-16 singles/list 分页：首页按最近活动截断 + 游标翻页 + 服务端标题搜索；presence 面与分页载荷解耦】
 - 【cr-1775 2026-12-16 run-end 行补记 provider：LoopRunResult.provider（末步路由名 LlmChatResult.provider，无模型步回落 request.provider）→ after-run meter → 账本 run-end 行 → RunEndEvent 归一/迁移行往返 → run/settled 帧直通】
 - 【cr-1776 2026-12-16 首屏重复 RPC 帧前端在途共享：roster.requestAgents agentsFlight（onLoaded 逐调用方触发）+ fetchPresets presetsFlight + chat-core interaction/list 两 kind 合一次 RPC + restoreFlight + unreadStore takeFlight】
+- 【cr-1777 2026-12-16 Agent 设置面板微调：清单列宽度收窄（236→208，容器阈值同步）+ 表单分区顺序调整】
+- 【cr-1778 2026-12-16 退役前端右侧边栏「会话节点」面板：ac-client-ui-run-nodes 整包删除（多视图切换〔轨迹/IM，cr-1750 归一头部选择器〕已覆盖 run 导航需求）；连带退役 uiStore revealIntent 定位意图通道（唯一发送方）与 kit milestone 图标（唯一消费方）；TranscriptList.reveal / data-item-key 锚保留给视图停靠（viewParking）】
 

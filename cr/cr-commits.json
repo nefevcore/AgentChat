@@ -1,6 +1,6 @@
 {
- "scannedHead": "63191f38397b462403f7f2a834dc7d039d22b770",
- "generatedAt": "2026-12-16T03:29:42.423Z",
+ "scannedHead": "46c7da89ce0e89ca512f6c8c0e8ee8e30e833437",
+ "generatedAt": "2026-12-16T06:31:22.512Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -995,6 +995,11 @@
     "sha": "261c06bf4f9c44b1d0a3382e38b6332db09b53e5",
     "date": "2026-10-05",
     "subject": "cr-230: 会话节点面板——aux-sidebar 选区行 ac-client-ui-run-nodes（每 run 用户消息为节点、点击 reveal 定位主区消息）+ 通用消息定位意图通道（uiStore revealIntent → ConversationView → TranscriptList.reveal：窗口化全量挂载后 scrollIntoView 居中，data-item-key 锚）；行控件归位 kit 标准件（.ui-row 两行主从 pool-entry 配方 + StatusDot/BusyRing 双通道 + formatRelativeTime + ui-badge info），正序时间线贴底跟随；行首状态位/面板底色按反馈移除；跳转不动 aux 布局（宽屏并存，窄屏 Sheet 才收）；rail 图标 git-branch→milestone（与工作区树 git 文件类型撞名）"
+   },
+   {
+    "sha": "46c7da89ce0e89ca512f6c8c0e8ee8e30e833437",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1778 退役右侧边栏「会话节点」面板——多视图切换覆盖 run 导航，ac-client-ui-run-nodes 整包删除"
    }
   ],
   "231": [
@@ -7148,6 +7153,11 @@
     "sha": "af3e3f1143a60521ba6272410e77ebcffbdd3da2",
     "date": "2026-12-16",
     "subject": "refactor(webui): cr-1750 会话头视图选择器归一——轨迹⇄IM 开关 + 群成员轨迹下拉 → 单一 Select"
+   },
+   {
+    "sha": "46c7da89ce0e89ca512f6c8c0e8ee8e30e833437",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1778 退役右侧边栏「会话节点」面板——多视图切换覆盖 run 导航，ac-client-ui-run-nodes 整包删除"
    }
   ],
   "1328": [
@@ -11583,6 +11593,11 @@
     "sha": "337a78965e570f59fa63fb36a5142e87dd9bea36",
     "date": "2026-12-16",
     "subject": "chore(cr): 台账入册 cr-1750 / cr-1759 / cr-1760 / cr-1762 / cr-1763 / cr-1764 / cr-1765 / cr-1766"
+   },
+   {
+    "sha": "46c7da89ce0e89ca512f6c8c0e8ee8e30e833437",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1778 退役右侧边栏「会话节点」面板——多视图切换覆盖 run 导航，ac-client-ui-run-nodes 整包删除"
    }
   ],
   "1751": [
@@ -11857,6 +11872,11 @@
     "sha": "63191f38397b462403f7f2a834dc7d039d22b770",
     "date": "2026-12-16",
     "subject": "perf(webui,host): cr-1772 首屏 RPC 性能批 + cr-1774 singles/list 分页"
+   },
+   {
+    "sha": "bcff7cf8cdcc4e5768f5ffb95becae6c17851552",
+    "date": "2026-12-16",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1772 cr-1774（随功能提交 63191f38 入反向索引）"
    }
   ],
   "1773": [
@@ -11881,6 +11901,11 @@
     "sha": "63191f38397b462403f7f2a834dc7d039d22b770",
     "date": "2026-12-16",
     "subject": "perf(webui,host): cr-1772 首屏 RPC 性能批 + cr-1774 singles/list 分页"
+   },
+   {
+    "sha": "bcff7cf8cdcc4e5768f5ffb95becae6c17851552",
+    "date": "2026-12-16",
+    "subject": "chore(cr): cr-commits 投影同步 cr-1772 cr-1774（随功能提交 63191f38 入反向索引）"
    }
   ],
   "1775": [
@@ -11910,6 +11935,13 @@
     "sha": "76f996ac67e9a9ddfb89dc45f7eb10f6d60419b7",
     "date": "2026-12-16",
     "subject": "chore(cr): cr-1776 收口 done + cr-commits 投影同步"
+   }
+  ],
+  "1778": [
+   {
+    "sha": "46c7da89ce0e89ca512f6c8c0e8ee8e30e833437",
+    "date": "2026-12-16",
+    "subject": "refactor(webui): cr-1778 退役右侧边栏「会话节点」面板——多视图切换覆盖 run 导航，ac-client-ui-run-nodes 整包删除"
    }
   ]
  }
