@@ -63,7 +63,7 @@ assembleSystemPrompt）。任何段内容变化 = system 字节变 = 前缀从�
 > 会话键 access 三档取代旧 elevation 两档水位键）。
 
 ```
-provider+model | 生效工具名清单（llmToolFace）| toolMode | browserTier | issueSubmit
+provider+model | 生效工具名清单（llmToolFace）| toolMode | browserTier
 | workspaceId | access（有效安全档位，cr-947 合并 tier+elevation）| PTC_SDK 文本 hash | 技能名清单
 ```
 
@@ -84,7 +84,7 @@ provider+model | 生效工具名清单（llmToolFace）| toolMode | browserTier 
 | 1 | 工具集变化 | 成功调用轨迹，schema 中消失后仍会尝试/虚构调用 | `[会话设置] 生效工具集已变化：+web_search、-browser。` |
 | 2 | toolMode 切换 | 直调轨迹，程序化模式下会模拟直调 | →tc-programmatic：`[会话设置] 工具调用模式已切换：程序化——一切工具调用经 run_code 编排完成，不再逐个直调。` / →tc-base：`…已恢复工具直调。` / →tc-none：`…工具已全部停用，纯对话。` |
 | 3 | browserTier 调整 | 成功交互轨迹，降档后动作被拒 | `[会话设置] 浏览器能力档位已调整：manipulate → observe（交互动作不再可用）。` / `→disabled：[会话设置] 浏览器工具本会话已停用。` |
-| 4 | issueSubmit 开关 | 成功提交 ISSUE 轨迹 | `[会话设置] ISSUE 提交已停用/已启用。` |
+| 4 | ~~issueSubmit 开关~~（cr-1794 随 issue 功能退役） | — | — |
 | 5 | workspaceId 切换 | 成功读写旧路径轨迹，会继续引用旧绝对路径 | `[会话设置] 工作区已切换：/old/path → /new/path。` / 移除：`[会话设置] 工作区已移除，回到默认工作目录 /path。` |
 | 6 | 技能卸载 | load_skill 回执+正文在 history，仍按旧指引行事 | `[会话设置] 技能 x 已卸载，其指引不再适用。`（装载不注入——技能注入机制本身落 context 行已自明） |
 | 7 | 安全档位（access）变化 | 免授权直跑轨迹，降档后要授权/被拒 | `[会话设置] 安全档位已调整：full-access → base-access，部分工具调用将需要授权。`（cr-947 合并原 7/8 两类——tier 与 elevation 的行为面等价：都体现为有效档位变化） |
@@ -120,7 +120,7 @@ provider+model | 生效工具名清单（llmToolFace）| toolMode | browserTier 
 - **KV Cache effect**：快照 = Prefix-stable by construction（重算恰是 S5 白名单「快照重拍」
   项）；通知行 = Append-only。
 - **设置域键面事实**（ac-conv-settings/src/contract.ts）：model 分流 singles session.json
-  （自包含），toolMode/browserTier/access（cr-947 前名 elevation）/issueSubmit/扩展键
+  （自包含），toolMode/browserTier/access（cr-947 前名 elevation）/扩展键
   全形态含 sid——diff 读 convSettings.get(sid) + session.json.model 合成全键面。
 
 ## 7. 实施顺序（动手前逐条对齐本文）

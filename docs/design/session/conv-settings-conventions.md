@@ -59,7 +59,7 @@
 | `group: 'experimental'` + `label` + `order` + `options` | 要进输入框「实验性」菜单时给；缺省不出前端目录（纯消费面键） |
 | `grants` | **已退役（cr-1092）**——字段已删。验尸结论：宣称的六个消费决定点中三个不存在（web-api / security 门 / subagent 装配）、三个空转（caps 全喂恒 true 的 toolAllowedFor），唯一真实消费点 = web-tools browser 分层门禁，已改直读 `max(Agent levels, effective().browserTier)` |
 
-**值域校验核验（cr-1088）与退役实施（cr-1091）**：`enum`/`pattern` 的宣称作用「写面 `isValid` 非法值删键 + 回读面注册回收清存量值」经三条依据判无意义：① 消费方全部精确匹配 + 天然回落（approval 落缺省 deny、toolMode 未知词回退 baseFace + warn〔可用性优先〕、browserTier/issueSubmit 不命中即跟随 Agent）——垃圾值天然免疫；② 唯一写入口泛写口的选项列表本身从 enum 渲染，用户只能点出合法值；③ 宿主 service 回读过滤而壳侧 Shim 从不校验（`typeof v === 'string'` 即透出），两种读法并存运行数月零事故。**cr-1091 已实施退役**：pattern 字段 / isValid / 回读键域过滤三面删除，落盘即真相（读面只留 typeof string 类型闸防文件损坏），双树读面从此同形。
+**值域校验核验（cr-1088）与退役实施（cr-1091）**：`enum`/`pattern` 的宣称作用「写面 `isValid` 非法值删键 + 回读面注册回收清存量值」经三条依据判无意义：① 消费方全部精确匹配 + 天然回落（approval 落缺省 deny、toolMode 未知词回退 baseFace + warn〔可用性优先〕、browserTier 不命中即跟随 Agent）——垃圾值天然免疫；② 唯一写入口泛写口的选项列表本身从 enum 渲染，用户只能点出合法值；③ 宿主 service 回读过滤而壳侧 Shim 从不校验（`typeof v === 'string'` 即透出），两种读法并存运行数月零事故。**cr-1091 已实施退役**：pattern 字段 / isValid / 回读键域过滤三面删除，落盘即真相（读面只留 typeof string 类型闸防文件损坏），双树读面从此同形。
 
 **双树裂痕（现行已知）**：宿主/壳分树下，壳内行经垫片注册的键在宿主侧键目录缺席（`conv-settings/keys` 只回宿主注册表；回读键域过滤已随 cr-1091 退役，写面不再被静默清）。harnessTier 曾是此类键（cr-1066 记录）——已随 cr-1094 **整键退役**，当前无活案例。因此**内置语义键一律进 `BUILTIN_KEYS`**；生态键跨树可见性问题若再现，先查 `docs/design/session/permission-gate-handoff.md` 遗留项④。
 
@@ -97,7 +97,7 @@
 
 ### 消费方式（cr-1087 订正后）
 
-键作者只答**一问**：键值要不要进入行为决策链（审批 / 拦截开关 / 档位判定）？要 → 消费方在自己代码里直读（cr-1092 起 grants→sessionCapsOf 能力注入通路整体退役——会话授权一律消费方直读）：会话键与 Agent / 全局层构成取值链的（approval / archive 预算…），经 `settingLayers(ctx, scope)` 读取器（`packages/ac-agents-core/src/settings-layers.ts`，cr-1561）取会话层再入 `pickLayered`——会话层只是四层链的第一层，模型与读取器契约见 [../platform/settings-layers.md](../platform/settings-layers.md)；单层直读的键（browserTier / issueSubmit）`effective(conv).<key>` 仍合法，软取样板可换 `settingLayers(ctx, { conversationId }).session()`。子代理继承（`convInheritOf`）按需映射，现状仅 browserTier。
+键作者只答**一问**：键值要不要进入行为决策链（审批 / 拦截开关 / 档位判定）？要 → 消费方在自己代码里直读（cr-1092 起 grants→sessionCapsOf 能力注入通路整体退役——会话授权一律消费方直读）：会话键与 Agent / 全局层构成取值链的（approval / archive 预算…），经 `settingLayers(ctx, scope)` 读取器（`packages/ac-agents-core/src/settings-layers.ts`，cr-1561）取会话层再入 `pickLayered`——会话层只是四层链的第一层，模型与读取器契约见 [../platform/settings-layers.md](../platform/settings-layers.md)；单层直读的键（browserTier）`effective(conv).<key>` 仍合法，软取样板可换 `settingLayers(ctx, { conversationId }).session()`。子代理继承（`convInheritOf`）按需映射，现状仅 browserTier。
 
 ### 既有键登记表（新增键在此表加行）
 
@@ -106,7 +106,7 @@
 | model | `name@model` 或裸名 | user-stub deliver 合并；subagent 继承；singles 分流 session.json（防双源） | 模型菜单（专用） |
 | toolMode | `tc-*` 开放词 | `effectiveToolMode`（收窄 LLM 工具面） | 专用控件（三档钮） |
 | browserTier | observe/manipulate/inject/disabled | web-tools 分层门禁：disabled 直读拦截；层级判定 = max(Agent levels.browser, 本键)（cr-1092 直读合一——与 grants 注入恒等，并集只升不降） | 专用控件（实验性二级） |
-| issueSubmit | enabled/disabled | **enabled = no-op**（def 无 grants，注入从未发生）；disabled = issue-tools 直读前置拦截 | 泛写口 |
+| ~~issueSubmit~~（退役） | — | **已整键退役（cr-1794）**：随 issue 功能（`ac-issue-tools` / `submit_issue`）下线；存量落盘值保留不清理，读面按忽略键处理（不入前缀快照扩展指纹） | ——（不再出现在实验目录） |
 | approval | allow-sandbox / allow-full / ask / deny（存量 allow 读侧映射 allow-sandbox，写恒新词——cr-1261） | 权限门 `onAskOf` 第一层（逐工具调用读 effective；allow-full 免卡注 full-access 越沙箱生效——合法层 = 会话键与持久两层〔全局 cr-1688 / Agent 层 cr-1759〕） | 泛写口（immediate——选择即写，cr-1259）；全局层缺省处置 = 设置「权限审批」节「工具需审批时的处置」（cr-1690 曾迁默认会话设置节，cr-1694 迁回通用，cr-1757 迁「权限审批」域节；cr-1760 改声明渲染后行标去「缺省 / 时的」尾缀——组名与节名同名不加前缀）；新会话初值 = 设置「默认会话设置」节「工具审批」行（浏览器本地 `sessionDefaults`，首条消息写入会话键——cr-1692，§八）；Agent 层 = Agent 设置面板「默认会话设置 → 工具审批」行（四档 + 跟随全局——cr-1730 立行、cr-1759 并入全权档、cr-1760 改按声明渲染〔值词 / 文案住 ac-permission-gate 的 agentConfig，与全局「权限审批」节同一份声明〕；此前只能手编单元文件；「恢复继承」= 删单元，链回落全局层） |
 | ~~harnessTier~~（生态） | — | **已整键退役（cr-1094）**：原为壳内 registerKey 注册键（宿主侧键目录不可见 = 双树裂痕）+ grants 零消费（cr-1092 已删），disabled 拦截臂是唯一活闸而写面到不了宿主——死键双向空转。会话级禁用改由 Agent 行卸载表达；`run_harness` 工具本体保留 | ——（不再出现在实验目录） |
 

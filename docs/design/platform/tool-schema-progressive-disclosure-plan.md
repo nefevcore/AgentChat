@@ -396,7 +396,7 @@ normalizeToolSpecs(defs, names, {
 | 批 | 内容 | 测试标准（过程门） | 验证目标（目的态） |
 |---|---|---|---|
 | P1 投影单源（摘要档） | `summary` 契约 + `deriveSummary` + `normalizeToolSpecs` 选项 + 估算面同口径 + 测量脚本 | typecheck / test:unit / check:deps / 定向 eslint；`ac-core-utils`、`ac-shell-conversation`、`ac-run-code-core` 定向 vitest | 模型面字节下降 ≥20%，**`parameters` 逐字节等价**（本批不动参数描述）；管理面（`toolsCatalog`）全文不变；空描述工具不产空摘要 |
-| P2 摘要覆盖 | 15 个高频工具写 `summary`（subagent / browser / run_code / pwsh / read / write / edit / ask_questions / todo / goal / web_search / restart_* / submit_issue / load_skill） | 同上 + `summary ⊆ description` 断言测试 | 高频工具摘要含「一条硬约束」；派生摘要与覆盖摘要混用不产生双轨叙事 |
+| P2 摘要覆盖 | 14 个高频工具写 `summary`（subagent / browser / run_code / pwsh / read / write / edit / ask_questions / todo / goal / web_search / restart_* / load_skill；submit_issue 已随 issue 功能退役 cr-1793） | 同上 + `summary ⊆ description` 断言测试 | 高频工具摘要含「一条硬约束」；派生摘要与覆盖摘要混用不产生双轨叙事 |
 | P3 参数描述分级 | 按 §2.7.2 三档分级（A 可截 / B 保单位格式子句 / C 豁免）+ `compactParameters` + **BFCL 基线臂（P3 前）与对照臂（P3 后）** | 同上 + `ac-core-utils` 定向 vitest（截断边界：分句、嵌套、`enum`、单位子句保留）+ BFCL 两臂分开看「选择准确率 / 参数匹配率」 | 字节再降 ≥4 个百分点；两臂**选择准确率与参数匹配率各自差 ≤1 题/类目**，否则回滚该档（C 档豁免已验证生效：`browser`/`subagent` 参数描述逐字节不变） |
 | P4 报错即文档 + `tools_help` | ① `validateInvoke` / 工具侧校验错误内联参数表 + 摘要（主路径）；② `tools_help` 注册 + 目录/全文/未知名 + 输出预算；③ help 结果标记 `injectSource` 不进跨 run 重放 | 同上 + `ac-tools` 定向 vitest + `apps/shell` 面级 e2e（可见面不泄露未装载工具、help 行不回放） | 参数类失败后**无需额外轮次**即可自修（错误文本自带参数表）；无参一次调用拿到面内全部摘要；help 正文不进入下一 run 的请求 |
 | P4b per-tool `help`（可选） | 投影期给「文档重」工具注入 `help` + `execute` 前置拦截 + `validateInvoke` 豁免；**按面开关**（`ΔS·N > P̄` 成立才开） | 同上 + 三专项测试：help 不触发权限门、help:true 跳过 required、注入不进注册面 | 命中工具参数描述可再移走 ≤80%；`news`/`writer` 类面**默认关闭**且验证确实关闭 |
