@@ -142,8 +142,8 @@ const sessionItems = computed<SessionItem[]>(() =>
     .sort((a, b) => b.lastActivity - a.lastActivity),
 );
 
-// ── 加载更多（cr-1774：分页——服务端还有未装载深史时，树尾部给入口；翻页
-//    只追加已装载前缀，桶/工作区分组随 sessionItems 重算）──
+// ── 加载更多（cr-1774：分页——服务端还有未装载深史时，侧栏底部页脚给入口（cr-1780
+//    贴底）；翻页只追加已装载前缀，桶/工作区分组随 sessionItems 重算）──
 const loadingMore = ref(false);
 async function loadMore() {
   if (loadingMore.value || !singlesBoard?.hasMore.value) return;
@@ -154,8 +154,9 @@ async function loadMore() {
 // ── 标题搜索（cr-1774：服务端 query——分页后深史不在内存，前端过滤搜不到；
 // 250ms 防抖；结果 = 命中全量（最近活动降序），与树同形 SessionItem）──
 // 搜索态接管树列表：q 非空 → 树/桶整体让位扁平结果（跨工作区、按
-// 最近活动降序，行内带归属副标——跨组结果需要归属线索）；清空即回
-// 树视图。只搜会话标题（工作区名不参与——搜的是会话不是容器）。
+// 最近活动降序，行内副标 = 最近活动时间——搜索场景按时间定位比按归属
+// 定位重要，归属（工作区 · Agent）退到悬停 title）；清空即回树视图。
+// 只搜会话标题（工作区名不参与——搜的是会话不是容器）。
 const searchQuery = ref('');
 const searching = computed(() => searchQuery.value.trim() !== '');
 const searchResults = ref<SessionItem[]>([]);
@@ -189,10 +190,6 @@ function toSessionItem(s: SingleSession): SessionItem {
   };
 }
 
-/** 会话所属工作区名（搜索结果归属副标；未挂 = 未分组） */
-function wsNameOf(item: SessionItem): string {
-  return wsList.value.find(w => w.id === item.workspaceId)?.name ?? '未分组';
-}
 
 interface WorkspaceGroup {
   key: string;
@@ -538,7 +535,8 @@ onUnmounted(() => {
          <div class="item-avatar-wrap"><StarAvatar :src="roster.getAgentAvatar(item.agentId)" :name="item.agentName" :size="15" :color="colorOf(item.agentId)" fallback-icon="bot" plain-fallback :running="isSessionRunning(item.id)" /><span v-if="unreadCountOf(item.id) > 0" class="unread-badge">{{ unreadCountOf(item.id) > 99 ? '99+' : unreadCountOf(item.id) }}</span></div>
          <div class="item-info">
            <div class="item-name">{{ item.title }}</div>
-           <div class="item-sub">{{ wsNameOf(item) }} · {{ item.agentName }}</div>
+           <div class="item-sub">{{ timeOf(item.lastActivity) }}</div>
+
          </div>
          <span v-if="hasPendingAsk(item.id)" class="ui-badge warn pending-ask-badge">待答</span>
          <button class="item-delete" title="重命名会话" aria-label="重命名会话" @click.stop="startRenameSession(item)"><Icon name="pencil" :size="13" /></button>
@@ -631,13 +629,17 @@ onUnmounted(() => {
         <div v-if="treeGroups.length === 0" class="empty">
           暂无会话<br /><span class="empty-hint">点击「新增」直接开始；「+」登记文件夹工作区分组管理会话</span>
         </div>
-        <!-- 加载更多（cr-1774 分页）：服务端还有未装载深史时给入口——默认只
-             展开首桶/激活桶各一页，深史不必首屏全拉；点了才追加下一页 -->
-        <button v-if="singlesBoard?.hasMore.value" class="load-more" :disabled="loadingMore" @click="loadMore">
-          {{ loadingMore ? '加载中…' : '加载更早的会话' }}
-        </button>
      </template>
     </PullToRefresh>
+
+    <!-- 加载更早的会话（cr-1774 分页 / cr-1780 贴底）：服务端还有未装载深史时给入口——
+         侧栏底部常驻页脚（滚动区的兄弟节点），不随滚动、不被展开的会话推走；搜索态不出
+         （搜索结果是服务端命中全量，无翻页） -->
+    <div v-if="!searching && singlesBoard?.hasMore.value" class="load-more-row">
+      <button class="load-more" :disabled="loadingMore" @click="loadMore">
+        {{ loadingMore ? '加载中…' : '加载更早的会话' }}
+      </button>
+    </div>
 
     <!-- 删除会话确认弹窗 -->
     <!-- 重命名会话弹窗 -->
@@ -764,7 +766,11 @@ html.dark .create-btn{background:transparent;color:var(--text-1)}
 
 /* 搜索态扁平结果行（跨工作区、按最近活动降序；与树叶节点同视觉语言，
    左侧不缩进——无层级嵌套；归属副标给跨组结果以线索） */
-.search-results .list-item{height:30px;padding:0 8px;margin-bottom:var(--space-xs);cursor:pointer;gap:8px}
+/* 搜索结果行是两行行（主标 + 归属副标 = 34px）——cr-1774 沿用树叶的定高 30px 致副标
+   溢出被裁（cr-1781）。改最小高 + 竖向 padding 自适应；主标在窄栏放两行线夹
+  （143px 列宽下单行只能显 ~10 字，151 条命中里 149 条被省略），副标仍单行省略 */
+.search-results .list-item{min-height:30px;padding:var(--space-1) 8px;margin-bottom:var(--space-xs);cursor:pointer;gap:8px}
+.search-results .item-name{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 /* hover 亮底由 .ui-row 承担（cr-122：hover 去边框、去微影）；
    选中态 = .ui-row.is-selected（--role-selected-bg 角色底 + 主色描边） */
 .item-sub{font-size:11px;line-height:14px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -834,7 +840,12 @@ html.dark .tree-scroll{background:var(--bg-base)}
    幽灵样式（渐进追加一页；满额自然消失） */
 .expand-more{display:flex;align-items:center;gap:8px;height:24px;width:100%;margin:0 0 var(--space-xs);padding:0 8px 0 28px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-3);cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
 .expand-more:hover{background:var(--role-hover-bg);color:var(--primary)}
-.load-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:28px;margin:var(--space-xs) 0;padding:0;border:1px dashed var(--border-2);border-radius:var(--r-sm);background:none;color:var(--text-3);font-size:12px;cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
+/* 加载更早的会话：侧栏底部常驻页脚（cr-1780：cr-1774 把钮放在滚动内容尾——展开的会话一多
+   就被推出视口，要滚到底才够得着；页脚 = 滚动区的兄弟节点，不进滚动流）。分隔线与
+   AgentListPane .as-list-foot 同语言；描边取 --line（原 --border-2 全仓未定义——
+   var() 无回退使整条 border 声明作废，虚线框从未画出） */
+.load-more-row{flex-shrink:0;padding:var(--space-xs) var(--space-xs) var(--space-2);border-top:1px solid var(--line)}
+.load-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:28px;padding:0;border:1px dashed var(--line);border-radius:var(--r-sm);background:none;color:var(--text-3);font-size:12px;cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
 .load-more:hover{background:var(--role-hover-bg);color:var(--primary)}
 .load-more:disabled{opacity:.6;cursor:default}
 .expand-more-dots{flex-shrink:0;letter-spacing:1px;font-weight:700;line-height:1}
