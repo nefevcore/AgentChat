@@ -926,7 +926,7 @@ export async function bootShell(
     // 沙箱基准单源 = WorkspaceShim（files/<agentId> 懒建——cr-754 退役
     // 行 options 注入面）
     rowOptions: {
-      ...rowOptionsFor(path.resolve(args.dataRoot), agentDir),
+      ...rowOptionsFor(path.resolve(args.dataRoot), agentDir, args.agentId),
       // 权限门精确信任面（cr-1074 批3 D11）：插件 risk 授予查询——boot 期
       // 读 registry 快照一次（插件重装需重启壳才装载，快照与装载面同步）
       'permission-gate': { riskGranted: makeRiskGranted(path.resolve(args.dataRoot)) },

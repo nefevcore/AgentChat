@@ -155,7 +155,7 @@ export const ON_DEMAND_ROWS: Record<string, () => Promise<Plugin>> = {
  * 从未被读到）。基准单源 = 垫片 files/<agentId>（懒建，主线
  * ensureAgentWorkdir 同构）。
  */
-export function rowOptionsFor(dataRoot: string, agentDir?: string): Record<string, unknown> {
+export function rowOptionsFor(dataRoot: string, agentDir?: string, agentId?: string): Record<string, unknown> {
   return {
     config: { root: dataRoot },
     memory: { root: dataRoot },
@@ -163,7 +163,9 @@ export function rowOptionsFor(dataRoot: string, agentDir?: string): Record<strin
     'env-pulse': { root: dataRoot },
     skill: { root: dataRoot },
     'file-snapshots': { root: path.join(dataRoot, 'file-snapshots') },
-    browser: { dataRoot },
+    // browser（cr-1798）：agentId = 本壳身份——per-Agent 设置 settings.browser 读取
+    // 与持久登录 profile 目录锚（login-<agentId>）
+    browser: { dataRoot, ...(agentId !== undefined ? { agentId } : {}) },
     'durable-interaction': { root: agentDir ?? path.join(dataRoot, 'agents', '_shell') },
     // 任务日志锚数据根（cr-718）：%TEMP% 被杀软/沙箱拒写的环境下后台
     // 任务恒不可用——落点与 .runtime/logs 同域（leftovers B3 方向）

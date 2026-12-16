@@ -62,7 +62,9 @@ describe('声明字段写入与落点对账门', () => {
       'permission-gate': 'permission', mcp: 'mcp',
       'shell-tools': 'execution', memory: 'archive', skill: 'skill', 'run-code': 'execution',
       group: 'collab', subagent: 'collab', 'fs-tools': 'files', // cr-1764 补齐
+      browser: 'browser', // cr-1798 连接模式
     });
+
     // cr-1764 键名统一：陈旧写档位全局层此前住 fileVersions 组（与 Agent 层 fs-tools 键名分叉）——现只走 fs-tools 单元派生组
     expect(catalog.find((g) => g.id === 'fileVersions')!.fields.map((f) => f.key)).toEqual(['settings.fileVersions.maxBytes']);
     expect(catalog.find((g) => g.id === 'fs-tools')!.fields.map((f) => f.key)).toEqual(['settings.fs-tools.versioning']);
@@ -86,7 +88,8 @@ describe('声明字段写入与落点对账门', () => {
     expect(catalog.filter((g) => g.unit !== undefined).map((g) => g.id).sort()).toEqual([...unitIds].sort());
     expect(sections.map((s) => [s.id, s.label])).toEqual([
       ['execution', '命令与执行'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
-      ['skill', '技能'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['remote', '远程设备'],
+      ['skill', '技能'], ['browser', '浏览器'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['remote', '远程设备'],
+
     ]); // inbound 22 避 llmPools 叶(20)撞值（cr-1764 评审 P3）——排 mcp(21) 之后是接受的代价
     expect(sections.find((s) => s.id === 'execution')!.owners).toEqual(['ac-shell-tools']); // 节声明由一包出，其余单元组只指 section
     expect(sections.find((s) => s.id === 'collab')!.owners).toEqual(['ac-messaging-tools']);

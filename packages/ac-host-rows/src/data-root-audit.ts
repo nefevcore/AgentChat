@@ -37,7 +37,8 @@ const KNOWN_DIRS = new Set([
   'index', // 第三层：session-index.db（ac-session-index 派生索引，整目录可删重建）
   'reception', // 第一层：inbound 判定会话账本（ac-inbound-row sessions/ + delegations/——必须备份）
   'screenshots', // 第一层附件：browser 截图（ac-web-tools 工作产物——必须备份）
-  'browser-profile', // 第三层：browser 临时 profile（ac-web-tools 惰性自建，随时可丢）
+  'browser-profile', // 第三层 p-*：browser 一次性 profile（惰性自建，随时可丢）；第一层附件 login-*：持久登录 profile（cr-1798——登录态，必须备份）
+
   // ---- 迁居兼容窗（旧位置，读侧回落；全部迁出后移除并改 warn）----
   'groups',
   'timer',

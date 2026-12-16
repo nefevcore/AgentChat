@@ -24,6 +24,11 @@ describe('rowOptionsFor（cr-754 沙箱基准退役）', () => {
     expect(fs.existsSync(path.join(ROOT, 'sandbox'))).toBe(false);
   });
 
+  it('browser（cr-1798）：agentId 随行 options 注入——设置读取与持久登录目录锚；无身份时不落键', () => {
+    expect(rowOptionsFor(ROOT, undefined, 'alpha')['browser']).toEqual({ dataRoot: ROOT, agentId: 'alpha' });
+    expect(rowOptionsFor(ROOT)['browser']).toEqual({ dataRoot: ROOT });
+  });
+
   it('既有行面不受扰（root 锚点照旧）', () => {
     const opts = rowOptionsFor(ROOT);
     expect(opts['config']).toEqual({ root: ROOT });

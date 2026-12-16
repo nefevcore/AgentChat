@@ -9,7 +9,7 @@
 export { CdpClient } from './client.ts';
 export {
   launchBrowser, killTree, removeProfileSettled, profileHomeDir, sweepStaleProfiles,
-  browserPidOf, closeBrowserSettled,
+  browserPidOf, closeBrowserSettled, detachExternalBrowser, loginProfileDir,
   type LaunchedBrowser, type SweepStaleProfilesOptions, type CloseBrowserOptions,
 } from './launch.ts';
 export { CdpPage } from './page.ts';

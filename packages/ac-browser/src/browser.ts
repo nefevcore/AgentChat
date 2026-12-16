@@ -12,26 +12,44 @@
 //     动作级互斥锁（导航/快照期间防并发抢页面）
 //   · 感知（M2）+ 诊断（M3）以新 action 出现：elements/read/scroll/
 //     wait/logs/response_body/tabs——LLM 可见工具面形态不变
+//
+// cr-1798 2026-12-17 连接模式（docs/design/platform/browser-connection-modes.md）
+// ——登录态绕不过去的根因是「每代全新 profile + 关闭即删」，按连接所有权分三态：
+//   · launch（缺省）：一次性 profile，全拥有（关进程 + 删目录）
+//   · profile：持久登录 profile（browser-profile/login-<agentId>，缺省有界面）
+//     ——拥有进程、不拥有数据：在役即复用，teardown 不删目录
+//   · endpoint：外接浏览器 ws 端点——只拥有连接与自己开的标签页，
+//     teardown 不 Browser.close、不杀进程
 // ============================================================
+
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Service, type Context } from '@agentchat/cordis';
 import {
-  CdpClient, CdpPage, killTree, launchBrowser, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
-  browserPidOf, closeBrowserSettled,
+  CdpClient, CdpPage, killTree, launchBrowser, loginProfileDir, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
+  browserPidOf, closeBrowserSettled, detachExternalBrowser,
   extractElements, extractText, serializeElements,
   type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
+import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
 
 export interface BrowserRowOptions {
   /** 显式覆盖浏览器可执行文件（测试/调试注入） */
   executablePath?: string;
   /**
-   * CDP ws endpoint 直连（测试注入 fake endpoint——替换真实拉起）。
-   * 与 executablePath 互斥；给出时不再 spawn 浏览器。
+   * 连接模式基线（装配轴）：per-Agent 设置 settings.browser.mode 在场则优先；
+   * 缺省 = 给出 cdpEndpoint 即 endpoint，否则 launch。
+   */
+  mode?: BrowserConnectionMode;
+  /** 本壳服务身份（ac-shell-rows rowOptionsFor 注入）：per-Agent 设置读取 + 持久 profile 目录锚 */
+  agentId?: string;
+  /**
+   * 外接浏览器 ws 端点直连（endpoint 模式基线；也是测试注入 fake endpoint 的通道
+   * ——替换真实拉起）。与 executablePath 互斥；给出时不再 spawn 浏览器。
    */
   cdpEndpoint?: string;
+
   /** 单动作缺省超时毫秒（缺省 35000） */
   timeoutMs?: number;
   /** boot 握手超时毫秒（缺省 60000；C4 拒绝式收束语义保留） */
@@ -40,8 +58,9 @@ export interface BrowserRowOptions {
   idleTimeoutMs?: number;
   /** 数据根显式覆盖（profile/截图落位；缺省 workspace root → ./data——测试注入） */
   dataRoot?: string;
-  /** headful 调试（缺省 headless） */
+  /** 有界面（缺省 headless；profile 模式缺省 headful——人要能在窗口里登录） */
   headful?: boolean;
+
   /** UA / locale / timezone 覆盖（缺省真实 UA 探测） */
   userAgent?: string;
   locale?: string;
@@ -57,7 +76,6 @@ interface BrowserActionOutput {
 
 interface LaunchConfig {
   executablePath?: string;
-  headful?: boolean;
   userAgent?: string;
   locale?: string;
   timezone?: string;
@@ -88,14 +106,59 @@ export function resolveOpenUrl(raw: string): string {
   return 'https://' + url;
 }
 
+/** 连接计划（每次 boot 现算：设置改动在下次拉起时生效） */
+export interface ConnectionPlan {
+  mode: BrowserConnectionMode;
+  /** endpoint 模式的浏览器级 ws 地址（其余模式为空串） */
+  endpoint: string;
+  /** 有界面：profile 缺省 true（人要能在窗口里登录），其余缺省 false；显式 headful 选项恒优先 */
+  headful: boolean;
+  /** 设置值非法的告警（调用方落日志；fail-soft 回落基线） */
+  warning?: string;
+}
+
+function recordOf(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+}
+
+/**
+ * 连接计划解析（纯函数——单测直测）：per-Agent 设置 settings.browser.{mode,endpoint}
+ * 覆盖行 options 基线（显式 mode > 注入端点即 endpoint > 缺省 launch）。
+ */
+export function resolveConnection(
+  options: Pick<BrowserRowOptions, 'mode' | 'cdpEndpoint' | 'headful'>,
+  settings: unknown,
+): ConnectionPlan {
+  const s = recordOf(settings);
+  const fallback = options.mode ?? (options.cdpEndpoint ? 'endpoint' : DEFAULT_CONNECTION_MODE);
+  let warning: string | undefined;
+  let mode = fallback;
+  if (s.mode !== undefined) {
+    if (isConnectionMode(s.mode)) mode = s.mode;
+    else warning = `[browser] 未知连接模式 ${JSON.stringify(s.mode)}，回落 ${fallback}`;
+  }
+  const endpoint = typeof s.endpoint === 'string' && s.endpoint.trim() ? s.endpoint.trim() : options.cdpEndpoint ?? '';
+  return { mode, endpoint, headful: options.headful ?? mode === 'profile', ...(warning ? { warning } : {}) };
+}
+
 export class BrowserService extends Service {
+
   private timeoutMs: number;
   private idleMs: number;
   private launchCfg: LaunchConfig;
+  /** 行 options 基线：连接模式 / 显式 headful / 身份（settings.browser 在 boot 时覆盖） */
+  private optionMode?: BrowserConnectionMode;
+  private optionHeadful?: boolean;
+  private agentId?: string;
   /** options.dataRoot（显式覆盖，测试注入通道） */
   private rootOverride?: string;
-  /** 测试注入的 fake endpoint（cdpEndpoint 配置） */
+  /** 外接端点基线（cdpEndpoint 配置：endpoint 模式 / 测试注入 fake endpoint） */
   private endpointOverride?: string;
+  /** 本代连接的所有权：launch / profile 拥有浏览器进程；endpoint 只拥有连接与自己开的标签页 */
+  private ownsBrowser = true;
+  /** 本代 profile 目录是否持久（profile 模式：teardown 不删） */
+  private persistProfile = false;
+
   /** 数据根（profile/截图落位）——workspace root → ./data（或 options.dataRoot） */
   private dataRoot?: string;
   /** 本代浏览器的专属 profile 目录（cr-1707）；null = 本代未开目录或已回收 */
@@ -121,15 +184,18 @@ export class BrowserService extends Service {
     this.idleMs = options.idleTimeoutMs ?? DEFAULT_IDLE_MS;
     this.endpointOverride = options.cdpEndpoint;
     this.rootOverride = options.dataRoot;
+    this.optionMode = options.mode;
+    this.optionHeadful = options.headful;
+    this.agentId = options.agentId;
     this.launchCfg = {
       executablePath: options.executablePath,
-      headful: options.headful,
       userAgent: options.userAgent,
+
       locale: options.locale,
       timezone: options.timezone,
       bootTimeoutMs: options.bootTimeoutMs ?? 60_000,
     };
-    // 注册即归属：服务卸载（行摘除/进程收尾）→ 树杀 Chrome + 关 ws + 删 profile
+    // 注册即归属：服务卸载（行摘除/进程收尾）→ 按所有权收尾（拥有进程：关闭协议；外接：只断连接）
     this.ctx.fiber.effect(() => () => this.shutdown(), 'browser.chrome');
   }
 
@@ -152,10 +218,11 @@ export class BrowserService extends Service {
   }
 
   /**
-   * 惰性启动（并发共享一次 boot；fail-loud）。流程：回收无拥有者的遗留
-   * profile → 取本代专属目录（全新目录即 ephemeral 语义——Chrome 136+
-   * 自定义 user-data-dir 是调试端口开关生效的前提）→ spawn →
-   * DevToolsActivePort 轮询 → /json/version → ws 连接 → 开页面会话。
+   * 惰性启动（并发共享一次 boot；fail-loud）。按连接模式分流（doBoot）：
+   * launch / profile 回收无拥有者的遗留 profile → 取目录（按代专属 / 按 Agent
+   * 持久——Chrome 136+ 自定义 user-data-dir 是调试端口开关生效的前提）→
+   * spawn 或复用在役 → DevToolsActivePort 轮询 → /json/version → ws 连接；
+   * endpoint 直连外接端点。三者末尾同一句：开页面会话。
    */
   private boot(): Promise<void> {
     if (this.running) return Promise.resolve();
@@ -169,33 +236,45 @@ export class BrowserService extends Service {
   }
 
   private async doBoot(): Promise<void> {
-    if (this.endpointOverride) {
-      this.client = await CdpClient.connect(this.endpointOverride, {
+    const conn = this.connection();
+    // 上一代清理落定后再开新代（cr-1250）：idle 回收/失败 teardown 是异步
+    // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
+    await this.teardownPromise;
+    this.ownsBrowser = conn.mode !== 'endpoint';
+    this.persistProfile = conn.mode === 'profile';
+    if (conn.mode === 'endpoint') {
+      if (!conn.endpoint) {
+        throw new Error('browser 连接模式 endpoint 需要浏览器 ws 地址——在 Agent 设置「行配置 → 浏览器行 → 外接浏览器地址」填写（取自该浏览器 /json/version 的 webSocketDebuggerUrl）');
+      }
+      // 外接浏览器：只拥有连接——在自己开的标签页上工作，teardown 走 detachExternalBrowser
+      this.client = await CdpClient.connect(conn.endpoint, {
         connectTimeoutMs: Math.min(this.launchCfg.bootTimeoutMs, 10_000),
         commandTimeoutMs: this.timeoutMs,
       });
-      this.launched = { child: null as never, webSocketDebuggerUrl: this.endpointOverride } as LaunchedBrowser;
+      this.launched = { child: null, webSocketDebuggerUrl: conn.endpoint };
       this.wireEvents();
       this.page = await CdpPage.open(this.client, this.emuOptions());
       return;
     }
-    // 上一代清理落定后再开新代（cr-1250）：idle 回收/失败 teardown 是异步
-    // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
-    await this.teardownPromise;
     // 每代浏览器一个专属 profile 目录（cr-1707 / ISSUE-47）：目录与生命周期
     // 所有者一一对应，别的壳持有什么都与本代无关——boot 开路不再清空共享
     // 目录。家目录（browser-profile/）下已无拥有者的遗留目录（硬退壳的
-    // 孤儿浏览器 + profile）先行回收。
+    // 孤儿浏览器 + profile）先行回收；持久登录目录（login-*）不在按代回收之列。
     const profileRoot = path.join(this.root(), 'browser-profile');
     fs.mkdirSync(profileRoot, { recursive: true });
     await sweepStaleProfiles(profileRoot, { logger: this.ctx.logger });
-    this.profileHome = profileHomeDir(profileRoot, process.pid);
     fs.mkdirSync(this.screenshotDir(), { recursive: true });
+    // 持久登录 profile：按 Agent 锚定（一 Agent 一壳 = 单拥有者），在役即复用
+    //（硬退壳留下的同目录浏览器由此被本壳接管）；一次性 profile：按代专属目录
+    this.profileHome = this.persistProfile
+      ? loginProfileDir(profileRoot, this.agentId)
+      : profileHomeDir(profileRoot, process.pid);
     this.launched = await launchBrowser({
       userDataDir: this.profileHome,
       executablePath: this.launchCfg.executablePath,
-      headless: !this.launchCfg.headful,
+      headless: !conn.headful,
       bootTimeoutMs: this.launchCfg.bootTimeoutMs,
+      reuse: this.persistProfile,
     });
     this.client = await CdpClient.connect(this.launched.webSocketDebuggerUrl, {
       connectTimeoutMs: Math.min(this.launchCfg.bootTimeoutMs, 10_000),
@@ -205,6 +284,21 @@ export class BrowserService extends Service {
     this.wireEvents();
     this.page = await CdpPage.open(this.client, this.emuOptions());
   }
+
+  /** 连接计划：use-time 软取 agents 服务（per-Agent 设置 settings.browser 覆盖行 options 基线） */
+  private connection(): ConnectionPlan {
+    const agents = this.ctx.get('agents', false) as
+      | { settingsOf(id: string, name: string): unknown }
+      | undefined;
+    const settings = this.agentId !== undefined ? agents?.settingsOf(this.agentId, BROWSER_SETTINGS_UNIT) : undefined;
+    const plan = resolveConnection(
+      { mode: this.optionMode, cdpEndpoint: this.endpointOverride, headful: this.optionHeadful },
+      settings,
+    );
+    if (plan.warning) this.ctx.logger.warn(plan.warning);
+    return plan;
+  }
+
 
   private emuOptions() {
     return {
@@ -239,9 +333,12 @@ export class BrowserService extends Service {
     // cr-1250：清理链记账（teardownPromise）——boot 开新代前 await 落定，
     // 防「上一代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     const client = this.client;
+    const targetId = this.page?.targetId;
     this.client = null;
     this.page = null;
     this.lastElements = [];
+    const ownsBrowser = this.ownsBrowser;
+    const persist = this.persistProfile;
     const child = this.launched?.child;
     this.launched = null;
     const profileHome = this.profileHome;
@@ -250,11 +347,17 @@ export class BrowserService extends Service {
     this.browserPid = undefined;
     const done = (async () => {
       if (client && !client.closed) {
-        await closeBrowserSettled(client, { pid: browserPid, profileDir: profileHome ?? undefined, logger: this.ctx.logger });
+        if (ownsBrowser) {
+          await closeBrowserSettled(client, { pid: browserPid, profileDir: profileHome ?? undefined, logger: this.ctx.logger });
+        } else {
+          await detachExternalBrowser(client, targetId); // 外接：只收自己的标签页 + 断连接
+        }
       }
       if (child) killTree(child);
-      if (profileHome) await removeProfileSettled(profileHome, 5_000, this.ctx.logger);
+      // 持久登录 profile 拥有进程不拥有数据：目录留给下一代（登录态所在）
+      if (profileHome && !persist) await removeProfileSettled(profileHome, 5_000, this.ctx.logger);
     })();
+
     // 自吞错（调用方多为 fire-and-forget，不落 unhandled）；删除失败的残留
     // 目录由下次 boot 的 sweepStaleProfiles 回收
     this.teardownPromise = done.catch(() => undefined);

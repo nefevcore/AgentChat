@@ -18,7 +18,12 @@
 // · profile 家目录（cr-1707）：每代浏览器一个专属目录
 //   browser-profile/p-<拥有者 pid>-<序号>——目录与其生命周期所有者
 //   一一对应，跨壳/跨代不共享；boot 前回收已无拥有者的遗留目录
+// · 连接所有权（cr-1798）：持久登录 profile（login-<agentId>）的在役浏览器
+//   经 reuse 直连不 spawn；closeBrowserSettled（拥有进程——关闭协议）与
+//   detachExternalBrowser（外接——只收自己开的标签页 + 断连接）是两种所有权
+//   的收尾面，外接浏览器永不 Browser.close
 // ============================================================
+
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
@@ -41,15 +46,22 @@ export interface LaunchOptions {
   headless?: boolean;
   /** user-data-dir（必填——Chrome 136+ 自定义目录是调试端口开关生效的前提） */
   userDataDir: string;
+  /**
+   * 同目录已有在役浏览器则直连复用、不 spawn（持久登录 profile）；缺省恒 spawn。
+   */
+  reuse?: boolean;
   /** ready 握手超时毫秒（缺省 30000） */
   bootTimeoutMs?: number;
 }
 
+
 export interface LaunchedBrowser {
-  child: ChildProcess;
+  /** 本进程拉起的启动器；null = 复用了在役浏览器（reuse——非本进程所拉） */
+  child: ChildProcess | null;
   /** 浏览器级 webSocketDebuggerUrl（连 CdpClient 用） */
   webSocketDebuggerUrl: string;
 }
+
 
 /** Windows 标准安装路径（直测——不经环境变量间接；PROGRAMFILES(X86) 的括号形态在 env 里易错） */
 function winCandidates(): string[] {
@@ -101,10 +113,11 @@ function parseDevToolsActivePort(raw: string): { port: number; browserPath: stri
     : undefined;
 }
 
-/** 轮询读 DevToolsActivePort 文件（两行：端口 + 浏览器 ws 路径） */
+/** 轮询读 DevToolsActivePort 文件（两行：端口 + 浏览器 ws 路径）；hint 追加到超时文案（持久 profile 的占用提示） */
 async function waitDevToolsActivePort(
   userDataDir: string,
   timeoutMs: number,
+  hint = '',
 ): Promise<{ port: number; browserPath: string }> {
   const file = path.join(userDataDir, 'DevToolsActivePort');
   const deadline = Date.now() + timeoutMs;
@@ -122,9 +135,10 @@ async function waitDevToolsActivePort(
   }
   throw new Error(
     `Chrome 启动超时：${timeoutMs}ms 内未见 DevToolsActivePort${lastErr ? `（${lastErr.message}）` : ''}` +
-      '——排查方向：自定义 user-data-dir 是调试端口开关生效的前提（Chrome 136+ 默认目录静默忽略）',
+      '——排查方向：自定义 user-data-dir 是调试端口开关生效的前提（Chrome 136+ 默认目录静默忽略）' + hint,
   );
 }
+
 
 /**
  * GET /json/version（cr-1708：走 node:http 而非 fetch——调试口由 OS 随机
@@ -177,7 +191,18 @@ async function fetchVersion(port: number, timeoutMs: number): Promise<CdpVersion
  * 否则等待窗口空转到超时（2026-09-26 真机首测事故）。
  */
 export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBrowser> {
+  // 复用在役浏览器：端口文件在场、其浏览器仍应答且 ws 路径逐字相符 → 直连不
+  // spawn（Chrome 单例：同目录再 spawn 只会在旧实例里多开一个窗口）。无在役
+  // 浏览器时清掉硬退遗留的端口文件——否则下方轮询先读到陈旧端口、探活空转
+  // 到超时
+  if (options.reuse) {
+    const active = readActivePort(options.userDataDir);
+    const url = active ? await recordedBrowserUrl(active) : undefined;
+    if (url) return { child: null, webSocketDebuggerUrl: url };
+    rmSync(path.join(options.userDataDir, 'DevToolsActivePort'), { force: true });
+  }
   const exe = detectBrowser(options.executablePath);
+
   if (!exe) throw new Error('未找到可用的 Chromium 系浏览器（Chrome/Edge/chromium）');
   const bootTimeout = options.bootTimeoutMs ?? 30_000;
   const args = [
@@ -204,9 +229,14 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
     });
   });
   const raced = await Promise.race([earlyExit, sleep(800).then(() => null as string | null)]);
+  // 持久 profile 被手动打开的浏览器占用时（Chrome 单例：本次 spawn 只是交接给
+  // 旧实例后自退，端口文件永不出现）——超时文案指路，不让用户对着 60s 空等猜
+  const busyHint = options.reuse
+    ? '；持久登录 profile 目录若被手动打开的浏览器占用（未开调试端口的浏览器接管不了），关闭它后重试'
+    : '';
   const probe = async (): Promise<{ port: number; browserPath: string }> => {
     if (raced !== null) throw new Error(raced);
-    return waitDevToolsActivePort(options.userDataDir, bootTimeout);
+    return waitDevToolsActivePort(options.userDataDir, bootTimeout, busyHint);
   };
   const { port } = await probe().catch((err: unknown) => {
     killTree(child);
@@ -236,6 +266,16 @@ export function profileHomeDir(profileRoot: string, pid: number): string {
   return path.join(profileRoot, `p-${pid}-${++profileSeq}`);
 }
 
+/**
+ * 持久登录 profile 目录（cr-1798）：家目录之下 login-<agentId>——按 Agent 锚定
+ * （一 Agent 一壳一目录 = 单拥有者），跨代复用、不参与按代回收；名形不含 p-<pid>
+ * 故 sweepStaleProfiles 天然跳过。
+ */
+export function loginProfileDir(profileRoot: string, agentId: string | undefined): string {
+  return path.join(profileRoot, 'login-' + (agentId ?? 'default').replace(/[^\w.-]/g, '_'));
+}
+
+
 export interface SweepStaleProfilesOptions {
   /** pid 存活判定（测试注入；缺省 = 信号 0 探活） */
   isAlive?: (pid: number) => boolean;
@@ -245,8 +285,9 @@ export interface SweepStaleProfilesOptions {
 /** 名下 pid 仍存活的目录：老化到此时长之前一律按现役浏览器对待、不碰 */
 const FOREIGN_PROFILE_MAX_AGE_MS = 24 * 60 * 60_000;
 
-/** 家目录子目录名形 p-<pid>-<序号> 的解析——不合规名（非本机制产物）返回 undefined */
+/** 家目录子目录名形 p-<pid>-<序号> 的解析——不合规名（非本机制产物，如持久登录 profile 的 login-*〔cr-1798，不按代回收〕）返回 undefined */
 function parseProfileHome(name: string): { pid: number } | undefined {
+
   const m = /^p-(\d+)-\d+$/.exec(name);
   return m ? { pid: Number(m[1]) } : undefined;
 }
@@ -340,6 +381,19 @@ export async function closeBrowserSettled(client: CdpClient, options: CloseBrows
   options.logger?.info(`[browser] 浏览器未在 ${graceMs}ms 宽限内退出，已强制结束（pid ${pid}）`);
   await waitExit(pid, KILL_CONFIRM_MS, isAlive);
 }
+
+/**
+ * 外接浏览器（endpoint 模式）的收尾（cr-1798）：只收自己开的标签页 + 断开 ws
+ * ——浏览器进程与用户的其余标签页不是我们的，永不 Browser.close。关闭标签页
+ * best-effort（浏览器侧已关 / 协议不支持即忽略）。
+ */
+export async function detachExternalBrowser(client: CdpClient, targetId: string | undefined): Promise<void> {
+  if (targetId) {
+    await client.send('Target.closeTarget', { targetId }, undefined, 2_000).catch(() => undefined);
+  }
+  client.close();
+}
+
 
 /** 等到 pid 不再存活；超时返回 false */
 async function waitExit(pid: number, timeoutMs: number, isAlive: (pid: number) => boolean): Promise<boolean> {

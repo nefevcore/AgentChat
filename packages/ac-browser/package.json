@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "浏览器行：browser 工具（ctx.browser CDP 直连会话；observe ⊂ manipulate ⊂ inject 动作分层门禁）",
+  "description": "浏览器行：browser 工具（ctx.browser CDP 直连会话——连接模式 launch 一次性 / profile 持久登录 / endpoint 外接；observe ⊂ manipulate ⊂ inject 动作分层门禁）",
+
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -20,8 +21,10 @@
           "tools"
         ]
       }
-    ]
+    ],
+    "globalConfig": { "module": "./src/global-config.ts" }
   },
+
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
     "ac-agents": "workspace:*",

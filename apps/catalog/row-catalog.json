@@ -690,6 +690,40 @@
       "owner": "ac-archive-core"
     },
     {
+      "id": "browser",
+      "label": "浏览器",
+      "owner": "ac-browser",
+      "unit": "browser",
+      "description": "browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。",
+      "section": "browser",
+      "fields": [
+        {
+          "key": "settings.browser.mode",
+          "label": "连接模式",
+          "type": "string",
+          "description": "持久登录 / 外接模式下浏览器携带登录态，Agent 的操作即以该登录身份进行（inject 层级下尤其如此）——请只对信任的 Agent 显式开启。设置在下次浏览器启动时生效（close 或空闲回收后）。",
+          "enum": [
+            "launch",
+            "profile",
+            "endpoint"
+          ],
+          "enumLabels": {
+            "launch": "一次性（缺省：每次全新 profile，关闭即销毁）",
+            "profile": "持久登录 profile（有界面窗口，登录一次长期复用）",
+            "endpoint": "外接浏览器（连接已开调试端口的浏览器）"
+          },
+          "default": "launch"
+        },
+        {
+          "key": "settings.browser.endpoint",
+          "label": "外接浏览器地址",
+          "type": "string",
+          "description": "外接模式的浏览器级 ws 地址（取自该浏览器 /json/version 的 webSocketDebuggerUrl，如 ws://127.0.0.1:9222/devtools/browser/<id>）。浏览器需以 --remote-debugging-port 与自定义 --user-data-dir 启动（Chrome 136+ 默认目录静默忽略调试端口）。留空 = 未设置。",
+          "pattern": "^wss?://\\S+$"
+        }
+      ]
+    },
+    {
       "id": "fileSnapshots",
       "label": "文件快照",
       "fields": [
@@ -1086,6 +1120,15 @@
       ]
     },
     {
+      "id": "browser",
+      "label": "浏览器",
+      "description": "browser 工具的连接模式与外接端点——Agent 设置「行配置」分区可按 Agent 覆盖，此处是全局默认层。",
+      "order": 18,
+      "owners": [
+        "ac-browser"
+      ]
+    },
+    {
       "id": "collab",
       "label": "协作与委派",
       "description": "群聊发言契约与子 Agent 委派深度——Agent 设置「行配置」分区可按 Agent 覆盖，此处是全局默认层。",
@@ -1123,6 +1166,40 @@
     }
   ],
   "agentConfig": [
+    {
+      "unit": "browser",
+      "label": "浏览器",
+      "fields": [
+        {
+          "name": "mode",
+          "label": "连接模式",
+          "type": "string",
+          "description": "持久登录 / 外接模式下浏览器携带登录态，Agent 的操作即以该登录身份进行（inject 层级下尤其如此）——请只对信任的 Agent 显式开启。设置在下次浏览器启动时生效（close 或空闲回收后）。",
+          "agentDescription": "对本 Agent 的全部会话生效。持久登录 profile 的数据住数据根 browser-profile/login-<agentId>/；外接模式只收自己开的标签页、不关闭你的浏览器。设置在下次浏览器启动时生效（close 或空闲回收后）。",
+          "enum": [
+            "launch",
+            "profile",
+            "endpoint"
+          ],
+          "enumLabels": {
+            "launch": "一次性（缺省：每次全新 profile，关闭即销毁）",
+            "profile": "持久登录 profile（有界面窗口，登录一次长期复用）",
+            "endpoint": "外接浏览器（连接已开调试端口的浏览器）"
+          },
+          "default": "launch"
+        },
+        {
+          "name": "endpoint",
+          "label": "外接浏览器地址",
+          "type": "string",
+          "description": "外接模式的浏览器级 ws 地址（取自该浏览器 /json/version 的 webSocketDebuggerUrl，如 ws://127.0.0.1:9222/devtools/browser/<id>）。浏览器需以 --remote-debugging-port 与自定义 --user-data-dir 启动（Chrome 136+ 默认目录静默忽略调试端口）。留空 = 未设置。",
+          "pattern": "^wss?://\\S+$"
+        }
+      ],
+      "description": "browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。",
+      "section": "browser",
+      "owner": "ac-browser"
+    },
     {
       "unit": "fs-tools",
       "label": "文件工具",
