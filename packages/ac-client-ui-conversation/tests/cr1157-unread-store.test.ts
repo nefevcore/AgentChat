@@ -196,4 +196,17 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(marks.length).toBeGreaterThanOrEqual(1);
     expect((marks[0]!.params as { conversationId?: string }).conversationId).toBe('alpha~user');
   });
+  it('cr-1776 takeFlight：init 直发 + onOpen 同拍只发一趟 session/unread——水合不被第二趟空表冲掉；落定后 onOpen 再发是新航班', async () => {
+    const s = stubRpc({ 'alpha~user': { n: 2 } });
+    const store = createUnreadStore(s.rpc);
+    store.init();
+    for (const h of s.opens) h(); // socket 打开：与 init 直发同拍（改前两发，第二趟空表冲掉水合）
+    await vi.advanceTimersByTimeAsync(10);
+    expect(s.calls.filter((c) => c.method === 'session/unread').length).toBe(1);
+    expect(store.counts.value['alpha~user']).toBe(2);
+    // 航班落定即释放：重连 onOpen 发新航班（桩语义 host 已清 → 空表基线）
+    for (const h of s.opens) h();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(s.calls.filter((c) => c.method === 'session/unread').length).toBe(2);
+  });
 });

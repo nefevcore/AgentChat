@@ -95,7 +95,16 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
     counts.value = { ...counts.value, [axisKey]: (counts.value[axisKey] ?? 0) + 1 };
   };
 
-  async function syncTake(): Promise<void> {
+  /** take 在途共享（cr-1776）：init 直发与 onOpen 同拍只发一趟——take 是取走
+   *  即清的读，并发两发的第二趟回空表会把第一趟刚水合的基线冲掉。 */
+  let takeFlight: Promise<void> | null = null;
+
+  function syncTake(): Promise<void> {
+    takeFlight ??= doTake().finally(() => { takeFlight = null; });
+    return takeFlight;
+  }
+
+  async function doTake(): Promise<void> {
     try {
       // take 在途窗：期间到达的 live 帧先记增量（take 快照含同一事件，
       // 直接叠加即双计），响应回来后叠加到快照上——不丢也不重。

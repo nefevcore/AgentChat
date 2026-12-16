@@ -305,44 +305,45 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     removeApproval(current.interaction_id);
   }
 
-  /** 刷新/重连恢复：拉取全部 pending approval 重挂审批卡（write-ahead
-   *  store 是唯一恢复源——同 restorePendingInteractions 对账语义）。 */
-  async function restorePendingApprovals(): Promise<void> {
-    try {
-      const before = new Set(pendingApprovals.value.map((it) => it.interaction_id));
-      const r = await rpc.call<{ interactions?: Array<Record<string, unknown>> }>('interaction/list', { state: 'pending' });
-      const snapshot = (r.interactions ?? [])
-        .filter((it) => it.kind === 'approval')
-        .map((it) => pickApproval(it))
-        .filter((s): s is import('./chatOps.ts').ApprovalUiState => !!s);
-      const inFlightAdds = pendingApprovals.value.filter((it) =>
-        !before.has(it.interaction_id) && !snapshot.some((s) => s.interaction_id === it.interaction_id));
-      const merged = [...snapshot, ...inFlightAdds];
-      merged.sort((a, b) => b.created_at - a.created_at);
-      pendingApprovals.value = merged;
-    } catch { /* 恢复尽力而为（后端不可达/旧后端无该 RPC） */ }
-  }
+  /** pending 恢复在途共享（cr-1776）：onOpen / 首屏 init / remote/resync 多路
+   *  同拍只发一趟 interaction/list——落定即释放（重连后的恢复是新航班）。 */
+  let restoreFlight: Promise<void> | null = null;
 
-  /** 刷新/重连恢复：拉取全部 pending ask_questions 重挂弹窗（每条各有会话
-   *  归属，按上下文路由展示）。opened 事件只在工具调用时刻广播一次——页面
-   *  刷新后无人重推；write-ahead store（interaction/list）是唯一恢复源。
+  /** 刷新/重连恢复：一次拉取全部 pending 交互，按 kind 分发两列——approval
+   *  重挂审批卡、ask_questions 重挂弹窗（每条各有会话归属，按上下文路由展示。
+   *  此前两函数对同一载荷各发一次 RPC，cr-1776 合一）。opened 事件只在工具
+   *  调用时刻广播一次——页面刷新后无人重推；write-ahead store 是唯一恢复源。
    *  对账语义：快照是 pending 真源——发出请求时已在本地、快照里却没有的
    *  条目 = 离线期间已被答/关闭（事件错过），剔除；请求在途期间新到的
    *  live opened（不在快照）保留。 */
-  async function restorePendingInteractions(): Promise<void> {
-    try {
-      const before = new Set(pendingInteractions.value.map((it) => it.interaction_id));
-      const r = await rpc.call<{ interactions?: Array<Record<string, unknown>> }>('interaction/list', { state: 'pending' });
-      const snapshot = (r.interactions ?? [])
-        .filter((it) => it.kind === 'ask_questions')
-        .map((it) => pickAskQuestions(it))
-        .filter((s): s is import('./chatOps.ts').AskQuestionsUiState => !!s);
-      const inFlightAdds = pendingInteractions.value.filter((it) =>
-        !before.has(it.interaction_id) && !snapshot.some((s) => s.interaction_id === it.interaction_id));
-      const merged = [...snapshot, ...inFlightAdds];
-      merged.sort((a, b) => a.created_at - b.created_at); // 先问先答（与 applyAskQuestions 同口径）
-      pendingInteractions.value = merged;
-    } catch { /* 恢复尽力而为（后端不可达/旧后端无该 RPC） */ }
+  function restorePending(): Promise<void> {
+    restoreFlight ??= (async (): Promise<void> => {
+      try {
+        const beforeApprovals = new Set(pendingApprovals.value.map((it) => it.interaction_id));
+        const beforeAsks = new Set(pendingInteractions.value.map((it) => it.interaction_id));
+        const r = await rpc.call<{ interactions?: Array<Record<string, unknown>> }>('interaction/list', { state: 'pending' });
+        const all = r.interactions ?? [];
+        const approvals = all
+          .filter((it) => it.kind === 'approval')
+          .map((it) => pickApproval(it))
+          .filter((s): s is import('./chatOps.ts').ApprovalUiState => !!s);
+        pendingApprovals.value = [
+          ...approvals,
+          ...pendingApprovals.value.filter((it) =>
+            !beforeApprovals.has(it.interaction_id) && !approvals.some((s) => s.interaction_id === it.interaction_id)),
+        ].sort((a, b) => b.created_at - a.created_at);
+        const asks = all
+          .filter((it) => it.kind === 'ask_questions')
+          .map((it) => pickAskQuestions(it))
+          .filter((s): s is import('./chatOps.ts').AskQuestionsUiState => !!s);
+        pendingInteractions.value = [
+          ...asks,
+          ...pendingInteractions.value.filter((it) =>
+            !beforeAsks.has(it.interaction_id) && !asks.some((s) => s.interaction_id === it.interaction_id)),
+        ].sort((a, b) => a.created_at - b.created_at); // 先问先答（与 applyAskQuestions 同口径）
+      } catch { /* 恢复尽力而为（后端不可达/旧后端无该 RPC） */ }
+    })().finally(() => { restoreFlight = null; });
+    return restoreFlight;
   }
   //（onWireOpen 订阅与首次恢复随 init() 执行——见文件尾幂等守卫块）
 
@@ -990,10 +991,10 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     if (initialized) return;
     initialized = true;
     // 交互恢复：断线重连重放 + 首次加载兜底（socket 已开错过 onWireOpen 时
-    // call 自带等连接语义；失败静默——恢复尽力而为）
-    rpc.onOpen?.(() => { void restorePendingInteractions(); void restorePendingApprovals(); });
-    void restorePendingInteractions();
-    void restorePendingApprovals();
+    // call 自带等连接语义；失败静默——恢复尽力而为；首屏两路同拍经
+    // restoreFlight 只发一趟）
+    rpc.onOpen?.(() => { void restorePending(); });
+    void restorePending();
     // ── Init：wire 订阅（Port B 单一入口） ──
     feed.init(); // 统一信息流（消息类事件，wire 帧分发）
     // 启动名册链：fetchAgents 汇聚 → 恢复上次选中（resetDialog + 首屏历史 + resume）
@@ -1006,9 +1007,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       // 静默失败后无重试——当前分区强制收敛（禁指纹短路，必拿权威行），其余
       // 分区按需重拉由用户切入时触发；名册一并重取（boot 期 agents/list 同样
       // 可能落在死窗内静默失败——侧栏空直到重启的姊妹症状）。
-      void restorePendingInteractions();
-      void restorePendingApprovals();
+      void restorePending();
       const active = feed.activeDialogId;
+
       if (active) {
         const { kind, key } = parseDialogId(active);
         if (kind === 'group') feed.loadGroupHistory(active, key);

@@ -102,3 +102,76 @@ describe('cr-1739 · fetchAgentPresets ← agents/presets + getAgentAvatar 预�
     expect(core.getAgentAvatar('nobody')).toBeNull();
   });
 });
+
+describe('cr-1776 · requestAgents / fetchPresets 在途共享', () => {
+  /** 记录调用 + 航班悬停的桩（interaction 落定前才看得出共享：release 放闸） */
+  function gatedRpc(routes: Record<string, unknown>) {
+    const calls: Array<{ method: string }> = [];
+    let release: () => void = () => {};
+    let gate = new Promise<void>((r) => { release = r; });
+    const rpc = {
+      call: async <T>(method: string): Promise<T> => {
+        calls.push({ method });
+        await gate;
+        const hit = routes[method];
+        if (hit === undefined) throw new Error('意外 RPC：' + method);
+        return hit as T;
+      },
+    } as Rpc;
+    return { rpc, calls, release: () => release() };
+  }
+  const routes = {
+    'agents/list': { agents: [{ id: 'alpha', description: '甲' }] },
+    'conversation/stats': { running: [] },
+    'session/roster': { rows: [] },
+    'agents/presets': { presets: [{ id: '__standard__', name: '标准', label: '标准', description: '', default: true }] },
+  };
+  const count = (calls: Array<{ method: string }>, m: string) => calls.filter((c) => c.method === m).length;
+
+  it('并发 requestAgents 只发一趟三帧 + 一趟 agents/presets；onLoaded 逐调用方都触发；落定后再发新航班', async () => {
+    const { rpc, calls, release } = gatedRpc(routes);
+    const core = new RosterCore();
+    core.bindRpc(rpc);
+    const loaded: number[] = [];
+    const p1 = core.requestAgents((list) => loaded.push(list.length));
+    const p2 = core.requestAgents((list) => loaded.push(list.length));
+    void core.requestAgents();
+    expect(count(calls, 'agents/list')).toBe(1);
+    expect(count(calls, 'conversation/stats')).toBe(1);
+    expect(count(calls, 'session/roster')).toBe(1);
+    expect(count(calls, 'agents/presets')).toBe(1);
+    expect(loaded).toEqual([]); // 航班未落定
+    release();
+    await Promise.all([p1, p2]);
+    expect(loaded).toEqual([1, 1]); // 每个带回调的调用方各自收口
+    expect(core.agents.value.map((a) => a.id)).toEqual(['alpha']);
+    expect(core.presets.value.map((p) => p.id)).toEqual(['__standard__']);
+    // 航班落定即释放：下一拍正常新发（不是结果缓存）
+    const p3 = core.requestAgents();
+    expect(count(calls, 'agents/list')).toBe(2);
+    expect(count(calls, 'agents/presets')).toBe(2);
+    release();
+    await p3;
+  });
+
+  it('航班失败静默：onLoaded 不触发、调用方 Promise 照常落定、航班释放', async () => {
+    const { rpc, calls, release } = gatedRpc({ ...routes, 'agents/list': undefined });
+    const core = new RosterCore();
+    core.bindRpc(rpc);
+    let loaded = 0;
+    const p = core.requestAgents(() => { loaded++; });
+    release();
+    await p;
+    expect(loaded).toBe(0);
+    expect(core.agents.value).toEqual([]);
+    // 预设航班独立成功（名册失败不连带预设）
+    expect(core.presets.value.map((p) => p.id)).toEqual(['__standard__']);
+    // 失败也释放航班：修正后可重发
+    const fixed = gatedRpc(routes);
+    core.bindRpc(fixed.rpc);
+    fixed.release();
+    await core.requestAgents();
+    expect(core.agents.value.map((a) => a.id)).toEqual(['alpha']);
+    expect(count(calls, 'agents/list')).toBe(1);
+  });
+});

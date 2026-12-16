@@ -258,25 +258,38 @@ export class RosterCore {
     this.rpc = rpc;
   }
 
+  /** 名册在途共享（cr-1776）：首屏 SessionList / AgentList / RunTrackingPanel /
+   *  chat-core 启动链多路同拍 requestAgents——共享同一趟 agents/list +
+   *  conversation/stats + session/roster 三帧（宿主逐帧串行分发，重复帧直接
+   *  叠加首屏阻塞）。setAgents 随航班落一次；每个调用方的 onLoaded 都随航班
+   *  落定触发（各自收口刷新指示 / 恢复选中链）。共享的是 Promise 不是结果
+   *  缓存：落定即释放，下一拍重算新鲜度（singleBoard.refreshFlight 同手法）。 */
+  private agentsFlight: Promise<AgentInfo[]> | null = null;
+
   /** 名册刷新（Port B）：fetchAgents 汇聚 → setAgents；可选回调承接
    *  恢复选中链（chat store 的 tryRestore 逻辑在响应后执行）。
    *  返回拉取 Promise（失败静默——调用方 await 收口刷新指示；无 rpc = 立即落定）。 */
   requestAgents(onLoaded?: (agents: AgentInfo[]) => void): Promise<void> {
     if (!this.rpc) return Promise.resolve();
     void this.fetchPresets();
-    return fetchAgents(this.rpc).then((d) => {
-      this.setAgents(d.agents);
-      onLoaded?.(d.agents);
-    }).catch(() => undefined);
+    this.agentsFlight ??= fetchAgents(this.rpc)
+      .then((d) => { this.setAgents(d.agents); return d.agents; })
+      .finally(() => { this.agentsFlight = null; });
+    return this.agentsFlight.then((agents) => { onLoaded?.(agents); }).catch(() => undefined);
   }
 
-  private async fetchPresets(): Promise<void> {
-    if (!this.rpc) return;
-    try {
-      const d = await fetchAgentPresets(this.rpc);
-      this.presets.value = d.presets;
-    } catch { /* 预设目录拉取失败：保持空（Session 下拉退化为普通 Agent 列表） */ }
+  /** 预设目录在途共享（cr-1776）：随 requestAgents 各路并发只发一趟 agents/presets */
+  private presetsFlight: Promise<void> | null = null;
+
+  private fetchPresets(): Promise<void> {
+    if (!this.rpc) return Promise.resolve();
+    this.presetsFlight ??= fetchAgentPresets(this.rpc)
+      .then((d) => { this.presets.value = d.presets; })
+      .catch(() => undefined) // 预设目录拉取失败：保持空（Session 下拉退化为普通 Agent 列表）
+      .finally(() => { this.presetsFlight = null; });
+    return this.presetsFlight;
   }
+
 
   /** 默认预设（空 Agent 会话的路由目标；未拉到时回退 __standard__） */
   readonly defaultPreset: ComputedRef<AgentPresetInfo | null> = computed(() =>
