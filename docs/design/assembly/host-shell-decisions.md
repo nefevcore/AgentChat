@@ -181,7 +181,7 @@ graph diff 热装载（phase 机制退役后单一动态语义——与〈骨架
 自定义」达标线）；④ 独立面板 / 整页。**项目收敛方向**：ac-client-ui-* 桩行
 退役——领域包 manifest 声明 client（D19「行包自带 client/ 半边」的 manifest
 数据化形态），ui 域行随通道建成逐批退出宿主树（R1 ui 组行数届时改写；无后端
-行件如 ui-run-nodes 以纯前端包形态同通道）。待设计 ◐：manifest schema、注入
+行件如 ui-run-nodes〔cr-1778 已退役〕以纯前端包形态同通道）。待设计 ◐：manifest schema、注入
 与安装语义、拓扑贡献开放度、存量 25 域行收敛批次——设计档案另立（R7-9）。
 
 > **已收口（cr-726 校正）**：设计成文 cr-687 → `docs/cutover/design-plugin-client-channel.md`；

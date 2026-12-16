@@ -13,7 +13,7 @@
 //     TimerRow，两段视觉同构）；
 //   · 底注：保存语义一句话说明。
 // cr-1735：面板透明（aux 选区惯例——底色归宿主容器）；标题栏与段头取 aux
-// 面板的工具条形态（RunTrackingPanel / RunNodesPanel 同款：12px 600 字距
+// 面板的工具条形态（RunTrackingPanel 同款：12px 600 字距
 // 标签、内边距 10/14/6）；滚动区内边距 4 + 条目行 10，文字与标题栏标签
 // 对齐在距面板边 14 处；硬编码字号 / 圆角 / 回退值改令牌；自建加号方钮退役。
 // ============================================================
@@ -101,7 +101,7 @@ const enabledCount = computed(() => timers.value.filter(t => t.enabled !== false
 
 <style scoped>
 /* 面板骨架（aux 选区惯例——面板自身透明，底色归宿主 aux 容器；标题栏 =
-   RunTrackingPanel / RunNodesPanel 的工具条形态） */
+   RunTrackingPanel 的工具条形态） */
 .tmp-panel { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
 .tmp-head { display: flex; align-items: center; gap: var(--space-2); padding: 10px 14px 6px; flex-shrink: 0; }
 .tmp-title { flex-shrink: 0; font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.5px; color: var(--text-3); user-select: none; }
@@ -110,7 +110,7 @@ const enabledCount = computed(() => timers.value.filter(t => t.enabled !== false
   font-size: var(--fs-xs); color: var(--text-3);
 }
 /* 滚动区：内边距 4——段头与条目行的文字落在距面板边 14 处（4 + 10），与
-   标题栏标签对齐（RunNodesPanel 同款） */
+   标题栏标签对齐 */
 .tmp-body {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: var(--space-1) var(--space-1) var(--space-3);

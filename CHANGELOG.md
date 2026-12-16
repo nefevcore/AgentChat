@@ -6,6 +6,12 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Removed（前端右侧边栏「会话节点」面板退役——多视图切换覆盖 run 导航，cr-1778）
+- 现场：右侧边栏「会话节点」选区（cr-230，`ac-client-ui-run-nodes`）把当前会话每条用户消息列为节点（首行摘要 + 相对时间 + 运行中标记），点击定位主区该消息。会话头视图选择器（轨迹 ⇄ IM，cr-1326 dual-view / cr-1750 归一为单一 Select）上线后，run 导航在主区线性流内即完成；侧栏面板的信息面是消息流的子集，第二套 run 骨架无独立价值——用户裁决退役。
+- 退役：`packages/ac-client-ui-run-nodes` 整包删除（aux-sidebar#run-nodes(27) 选区注册 + RunNodesPanel + 宿主半边 extension 自述 + 测试）；`apps/catalog/profile/webui.yml` 经 `gen-webui-base.mjs` 重生成（v7 → v8，32 → 31 行）；根 / `apps/ui` 依赖与 lockfile 同步；`channels-domain` 包词表 31 → 30（域 27 → 26）、`seats-audit-v3` 标题同步；`dep-violations-baseline.json` 删 `R4|ac-ui-app→ac-client-ui-run-nodes` 存量项；插件装配视图行标签表删 `run-nodes`。
+- 连带退役：`uiStore` revealIntent 定位意图通道（`revealIntentSeq` / `revealIntent` / `sendRevealIntent` + `ConversationView` 消费 watch——cr-230 为面板而立，面板是唯一发送方）；kit `milestone` 图标（面板 rail 是唯一消费方）。**保留**：`TranscriptList.reveal` 与 `data-item-key` 锚——视图停靠原位复位（viewParking）仍消费，注释改述为该消费方。
+- 文档：`ui-rows-and-slots.md` 行册 / Slot 树 / 贡献表 / 依赖矩阵同步（30 包 / 域行 24 / 28 通道）+ 裁决链第 8 条；`ui-tree.md`、`host-shell-decisions.md`、根 README（29 → 28 通道）同步。
+
 ### Added（预设 Agent 头像：三预设模板自带头像 + 读侧回落，cr-1739）
 - 现场：三个内置预设（标准模式 / 创造模式 / ABAP开发模式）在会话列表、会话头、消息轮一律是中性 bot 占位，开场身份下拉是固定的 sparkles 图标——预设不进名册（cr-607），前端 `getAgentAvatar` 只查名册，`agents/<预设 id>/` 下即便放了 `avatar.*` 也永不可见；预设又无设置入口，头像没有任何落地通路。
 - 头像：三枚 SVG 徽记随模板分发（`ac-host-rows/templates/<键>/avatar.svg`），贴 WebUI「扁平 × 中性底 × 语义色」语言——纯色圆盘 + 奶油白图形 + 一枚四角星签名，按 15~40px 圆形裁切实际渲染尺寸设计：标准模式 = 主色靛蓝 + 对话气泡（星形镂空）；创造模式 = 暖橙 + 拼图块（插件）+ 金色星；ABAP开发模式 = SAP 蓝 + 尖括号（代码）+ 金色星。主体按质心居中（cr-1753 光学居中修正：栅格化量质心定稿——气泡框体中心对齐画布中心、尾把下垂；拼图块质心 ≈ (128,128)、星置顶钮右侧；此前按含尾把 / 星的外接框居中，气泡主体偏上约 12px、拼图偏下左约 22 / 9px）。

@@ -27,7 +27,7 @@ export interface TranscriptListHandle {
   scrollToBottom(mode?: ScrollMode): void;
   reset(): void;
   container(): HTMLElement | undefined;
-  /** 定位到指定 item key（cr-230 会话节点跳转）；锚缺席返回 false */
+  /** 定位到指定 item key（视图停靠原位复位——viewParking）；锚缺席返回 false */
   reveal(key: string): Promise<boolean>;
 }
 

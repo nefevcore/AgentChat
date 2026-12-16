@@ -48,7 +48,7 @@ M27.2「基础七件」解构为 3 件骨架 + 4 份模块资产：
 | 模块形态 | 后端半边 | 前端半边 | 例 |
 |---|---|---|---|
 | 全栈模块 | 宿主树行或壳树行 | ui 树条目 | files / todo / goal |
-| 纯前端模块 | 无 | ui 树条目 | onboarding / run-nodes / search-pool / markdown-render |
+| 纯前端模块 | 无 | ui 树条目 | onboarding / search-pool / markdown-render |
 | 纯后端模块 | 宿主/壳树行 | 无 | post-office / ledger |
 
 `manifest.json` 数据声明（name / version / entry / platform / isolated / seats / channelImports / styles / theme）→ `assembleBootGraph` 扫 `<dataRoot>/plugins/`（plugin-registry 不参与注入）→ boot

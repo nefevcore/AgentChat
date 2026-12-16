@@ -198,7 +198,7 @@ packages/                  全部活包（120+）
 ├── ac-*-tools/            工具行族（壳消费：fs/shell/web/collab/math/issue/…）
 ├── ac-host-rows/          宿主行装配表（web 面/定时/群/独立会话/插件库/…）
 ├── ac-shell-rows/         壳行装配表（会话/记忆/技能/子 Agent/…）
-├── ac-client-ui-*/        浏览器域行（29 通道 + layout/renderer 基础件）
+├── ac-client-ui-*/        浏览器域行（28 通道 + layout/renderer 基础件）
 ├── ac-client-runtime/…    浏览器运行时（slot 注册/隔离/通信）
 ├── ac-{agent-loop,llm,llm-pool,agents,tools}/ + ac-shell-conversation/   核心链路
 ├── ac-permission-gate/    权限门行（needPermission/risk 决策序 + approval 审批卡——cr-1066）

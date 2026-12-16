@@ -6,7 +6,7 @@
 //   HTTP）→ 物化（真 factory bundle fetch+eval → 种子词解析宿主实例）→
 //   席位渲染（ctx.plugin → slots 贡献）。真 ac-client-ui-todo 包 + 真
 //   build-channel v3 产物——全链无 mock（rpc wire 拒绝桩除外）。
-// ② 全量通（切片②）：真基座文档（apps/catalog/profile 31 行）→ 浏览器
+// ② 全量通（切片②）：真基座文档（apps/catalog/profile 30 行）→ 浏览器
 //   侧两段装载（ensure 到达 → 按序物化）+ 跨行共享经 <pkg>/client/api 种子（cr-1642）。
 // ============================================================
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -124,7 +124,7 @@ describe('webui-v3 切片① · todo 一件通', () => {
   }, 60_000);
 });
 
-describe('webui-v3 切片② · 全量通（真基座文档 31 行）', () => {
+describe('webui-v3 切片② · 全量通（真基座文档 30 行）', () => {
   it('浏览器侧全量行物化（两段装载 + 跨行共享经 client/api 种子）', async () => {
     const h2 = await bootHost(repoRoot + 'apps/catalog/profile', pathToFileURL(repoRoot).href);
     hosts.push(h2.svc as WebServerService);
@@ -133,7 +133,7 @@ describe('webui-v3 切片② · 全量通（真基座文档 31 行）', () => {
 
     const wire = await (await fetch(base + '/api/ui/wire')).json() as { rows: { id: string; isolated: boolean; entry?: string }[] };
     const loadable = wire.rows.filter((r) => !r.isolated && r.entry !== undefined).length;
-    expect(loadable).toBe(31); // 全量通前置：宿主侧 31 行全进 wire
+    expect(loadable).toBe(30); // 全量通前置：宿主侧 30 行全进 wire（cr-1778 退役 run-nodes）
 
     const result = await bootUiClientV3({
       fetchWire: async () => (await (await fetch(base + '/api/ui/wire')).json()) as never,

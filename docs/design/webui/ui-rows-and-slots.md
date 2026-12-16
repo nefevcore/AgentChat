@@ -1,7 +1,7 @@
 # UI 行册与 Slot 树实装（webui 治理事实源）
 
 > 性质：治理事实源——UI 行册与 Slot 树实装对照（域行 ↔ 席位 ↔ 贡献）。
-> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）。
+> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）。
 > 读者：改席位 / 动前端行装载关系的人（本文数字随代码同步，冲突时以源码为准）。
 > **事实源**（本文一切数字取自下列四源；与源码冲突时以源码为准）：
 > （cr-920 注记：通道清单事实源已迁 packages/ac-client-ui-*/package.json `ac.faces.web`，`apps/ui/channel/` 已退役——下文 channel 口径为历史时点记录。）
@@ -21,7 +21,7 @@
 
 ## 0. 阅读指南
 
-- **§1 行册**：31 前端包（base 6 + domain 25）+ 29 通道产物（域 28 + markdown-render）+ 行形态统一契约 + 基建三包 / webui 本体边界。
+- **§1 行册**：30 前端包（base 6 + domain 24）+ 28 通道产物（域 27 + markdown-render）+ 行形态统一契约 + 基建三包 / webui 本体边界。
 - **§2 Slot 树**：节点 = 席位（20 席：layout 13 / settings 3 / conversation 3 / tool 1），叶 = `NULL`（扩展位）或具体贡献（组件 + 条目 id + order）。
 - **§3 归属（换轴视图）**：3.1 声明表 / 3.2 贡献表（行 → 席位#条目）/ 3.3 依赖矩阵 / 3.4 白名单边界（R6/R7）。
 - **§4 注记与裁决链**：14 条注记，含被取代方案的历史裁决（不删结论，只标「谁取代谁、为什么」）；注 12 = 复核命令。
@@ -29,7 +29,7 @@
 
 ---
 
-## 1. 行册（31 前端包 + 29 通道）
+## 1. 行册（30 前端包 + 28 通道）
 
 **统一形态**：`package.json`（`ac` 字段单源：`ac.faces.web{entry,seats,isolated,theme}`——cr-901 v2.1 起包即插件）+ `src/index.ts`（宿主半边保留 `ctx.webui.declareClient` 声明——现役装载不经此路，处置待裁）+ `client/`（插件半边 = `clientPlugin({inject,apply})`）+ `tests/`（宿主半边 node / client 半边 jsdom 分文件 + 双向摘除用例；薄行无独立 tests，覆盖走消费方测试族）。
 
@@ -52,7 +52,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-theme` | ui-theme | 主题行：tokens 双主题 + themeStore（零席位贡献） | 0 |
 | `ac-client-ui-tool` | ui-tool | 工具卡席位宿主：`tool-card:result-view` 声明 + toolLabel / toolIcon / toolResultViews 解析面 + 选举语义（零内联卡） | 1 |
 
-### 1.2 域行（phase: `domain`，25 行；表内即 25 行，含 ui-onboarding）
+### 1.2 域行（phase: `domain`，24 行；表内即 24 行，含 ui-onboarding）
 
 | 包 | 行 id | 职责 | 主要贡献（席位#条目） |
 |---|---|---|---|
@@ -67,7 +67,6 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-plugin-registry` | ui-plugin-registry | 插件库 + 插件数据面（pluginApi） | settings:section#pluginLibrary(40) |
 | `ac-client-ui-remote` | ui-remote | 远程设备设置节（设备列表 / 吊销 / 配对；remote-link P1） | settings:section#remote(95) |
 | `ac-client-ui-run-code` | ui-run-code | run_code 程序卡 | tool-card:result-view#run_code |
-| `ac-client-ui-run-nodes` | ui-run-nodes | 会话 run 骨架面板（cr-230；无后端行） | aux-sidebar#run-nodes(27) |
 | `ac-client-ui-runview` | ui-runview | 运行矩阵域（fetchRuns 族；client-only 行首例） | main#tracking(50)；primary-sidebar:domain#tracking；aux-sidebar#tracking(20)；main:perspective#pair(10) |
 | `ac-client-ui-search-pool` | ui-search-pool | 搜索引擎池管理（searchPoolApi；无后端池服务，后端无池行） | settings:section#searchPools(30) |
 | `ac-client-ui-shell` | ui-shell | shell 工具卡 ×2 | tool-card:result-view#bash / #pwsh |
@@ -133,7 +132,6 @@ root 〔k:single·factory——layout 出厂占用 webui-base-layout.app-frame(0
    │  ├─ usage(15)      → TokenUsagePanelHost（keepAlive）[ui-usage]
    │  ├─ tracking(20)   → RunTrackingSidebarHost（keepAlive；rail badge=运行中会话数）[ui-runview]
    │  ├─ file-edits(24) → FileEditsPanelHost（keepAlive）[ui-conversation]
-   │  ├─ run-nodes(27)  → RunNodesHost [ui-run-nodes]
    │  ├─ timers(30)     → TimersPanelHost（keepAlive）[ui-timer]
    │  ├─ prompt(35)     → SystemPromptPanelHost（keepAlive）[ui-conversation]
    │  ├─ workspace(40)  → WorkspaceTreeHost（恒真兜底选区；def 自带 rail 资产）[ui-workspace]
@@ -233,7 +231,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `message:final-view` | list·elect·pub | ui-conversation | TurnDisplayItem（match / priority） |
 | `tool-card:result-view` | list·elect·pub | ui-tool | ToolMessage（精确名 → 正则族 → priority） |
 
-### 3.2 贡献表（31 包 → 席位#条目）
+### 3.2 贡献表（30 包 → 席位#条目）
 
 | 行 | 贡献（席位#条目(order)） | 说明 |
 |---|---|---|
@@ -256,7 +254,6 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-plugin-registry | settings:section#pluginLibrary(40) | |
 | ui-remote | settings:section#remote(95) | |
 | ui-run-code | tool-card:result-view#run_code | |
-| ui-run-nodes | aux-sidebar#run-nodes(27) | cr-230；无后端行 |
 | ui-runview | main#tracking(50)；primary-sidebar:domain#tracking；aux-sidebar#tracking(20)；main:perspective#pair(10) | 四轴齐发；让位 watch 随本行 |
 | ui-search-pool | settings:section#searchPools(30) | 搜索池无后端池行 |
 | ui-shell | tool-card:result-view#bash / #pwsh | 2026-09-16 工具拆分双名，同组件 ToolResultTerminal |
@@ -291,7 +288,6 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-usage | layout、theme | agents（`✓R6`） |
 | ui-timer | layout、settings | agents（`✓R6`） |
 | ui-run-code | renderer、tool | — |
-| ui-run-nodes | conversation、layout | — |
 | ui-system | layout、renderer | — |
 | ui-web | layout | — |
 | ui-workspace | layout、renderer | — |
@@ -357,6 +353,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 5. **会话头 System Prompt 预览撤**（cr-30 窄屏 Modal 退役 + cr-244 头部入口撤）：overlay#system-prompt(88) 与 header-widget#system-prompt 条目一并作废，改 aux-sidebar#prompt(35) 选区（对照阅读；rail 恒可见）。
 6. **group:drawer 席位 retired**：群面板迁 aux-sidebar 选区（会话区重构）——席位数不变（换开新席）。
 7. **骨架语义定整（2026-09-11）**：main:tracking 专座收编为 main 选举条目；main:workspace → workspace → aux-sidebar 两轮改名；辅助活动栏第二轮成型；`ui-sidebar` 行归并 ui-layout（基础七件 → 六件）。
+8. **会话节点面板退役（cr-1778，2026-12-16）**：aux-sidebar#run-nodes(27) 选区与 `ac-client-ui-run-nodes` 行整包删除——面板职能（每 run 用户消息为节点、点击定位主区消息）已被会话头视图选择器（轨迹 ⇄ IM，cr-1326 / cr-1750 归一）与线性消息流覆盖，侧栏第二套 run 导航无独立价值；连带退役 `uiStore` revealIntent 定位意图通道（面板为唯一发送方）与 kit `milestone` 图标（唯一消费方）。`TranscriptList.reveal` / `data-item-key` 锚**保留**——视图停靠原位复位（viewParking）仍消费。历史：面板立于 cr-230，滚动跟随修于 cr-473 / cr-483。
 
 ---
 

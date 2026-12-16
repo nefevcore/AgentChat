@@ -21,8 +21,8 @@ export const ticketsClientPlugin = clientPlugin({
   name: 'ac-client-ui-tickets.client',
   inject: ['slots'],
   apply(ctx: ClientContext) {
-    // 注意力面板选区：监视组（file-edits 24 之后、run-nodes 27 之前——
-    // 等人任务比运行骨架更该先被看见）；active = 显式选区，rail 恒可见
+    // 注意力面板选区：监视组（file-edits 24 之后、timers 30 之前）；
+    // active = 显式选区，rail 恒可见
     ctx.slots.inject('aux-sidebar', () =>
       ctx.slots.register('aux-sidebar', {
         id: 'webui-domain-tickets.sidebar',

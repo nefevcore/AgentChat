@@ -27,7 +27,7 @@ const LABELS: Record<string, string> = {
   conversation: '会话主视图', 'desktop-storage': '桌面存储', fs: '文件结果卡', goal: '目标面板',
   group: '群聊', jobs: '后台任务', 'llm-pool': '模型池', 'markdown-render': 'Markdown 渲染',
   onboarding: '引导', 'plugin-registry': '插件与装配', remote: '远程设备', 'run-code': '代码编排卡',
-  'run-nodes': '运行节点', runview: '运行视图', 'search-pool': '搜索池', settings: '设置面板',
+  runview: '运行视图', 'search-pool': '搜索池', settings: '设置面板',
   shell: '命令结果卡', singles: '独立会话', skill: '技能数据', subagent: '子 Agent', system: '系统覆盖层',
   tickets: '工单', timer: '定时任务', todo: '待办面板', tool: '工具结果卡', usage: '用量',
   web: 'Web 结果卡', workspace: '工作区',
