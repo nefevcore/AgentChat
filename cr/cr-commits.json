@@ -1,6 +1,6 @@
 {
- "scannedHead": "c955d92652a2dd0dce1cc547e24d852b5fa59c6a",
- "generatedAt": "2026-12-16T03:27:55.042Z",
+ "scannedHead": "63191f38397b462403f7f2a834dc7d039d22b770",
+ "generatedAt": "2026-12-16T03:29:42.423Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11852,6 +11852,11 @@
     "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
     "date": "2026-12-16",
     "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
+   },
+   {
+    "sha": "63191f38397b462403f7f2a834dc7d039d22b770",
+    "date": "2026-12-16",
+    "subject": "perf(webui,host): cr-1772 首屏 RPC 性能批 + cr-1774 singles/list 分页"
    }
   ],
   "1773": [
@@ -11871,6 +11876,11 @@
     "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
     "date": "2026-12-16",
     "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
+   },
+   {
+    "sha": "63191f38397b462403f7f2a834dc7d039d22b770",
+    "date": "2026-12-16",
+    "subject": "perf(webui,host): cr-1772 首屏 RPC 性能批 + cr-1774 singles/list 分页"
    }
   ],
   "1775": [
@@ -11895,6 +11905,11 @@
     "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
     "date": "2026-12-16",
     "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
+   },
+   {
+    "sha": "76f996ac67e9a9ddfb89dc45f7eb10f6d60419b7",
+    "date": "2026-12-16",
+    "subject": "chore(cr): cr-1776 收口 done + cr-commits 投影同步"
    }
   ]
  }
