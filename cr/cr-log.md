@@ -1789,4 +1789,5 @@
 - 【cr-1768 2026-12-16 fix(shell-tools): job logs 补状态字段（运行中空日志非答案诱发轮询）+ pwsh 前置 BufferSize 放宽对象输出 120 列折行 + 后台启动回执提示勿管道截断（01a27a69 会话复盘）】
 - 【cr-1769 2026-12-16 feat(shell-tools): 前台命令输出截断时完整体自动落盘（Agent 基准 .shell-output/，read/grep 可达），结果带 output_file】
 - 【cr-1770 2026-12-16 feat(shell-tools,jobs): job logs 分页（offset/head/grep 三模式 + 行计数）+ 完成通知尾部预览按失败档放大（exit≠0 → 4K）+ pwsh 命令尾追加 exit $LASTEXITCODE 透传原生命令退出码】
+- 【cr-1771 2026-12-16 设置面板左树区分主次：节声明增 group（main/capability/system）——常用区置顶字重加粗、块间分隔线；常用区叶 order 定序】
 

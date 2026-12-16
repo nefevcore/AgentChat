@@ -1,6 +1,6 @@
 {
- "scannedHead": "47656891dcf955f323b37952057833fd48188e9d",
- "generatedAt": "2026-12-16T00:58:22.264Z",
+ "scannedHead": "2b53453b23b33c07a2e656fe61e2c4b641852ff2",
+ "generatedAt": "2026-12-16T01:41:53.553Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11792,6 +11792,54 @@
     "sha": "47656891dcf955f323b37952057833fd48188e9d",
     "date": "2026-12-16",
     "subject": "fix(inbound): cr-1767 两账落盘 rename 瞬时占用有界重试——吞错丢写经复现证实后修持久性"
+   },
+   {
+    "sha": "26271795e9a90eb7179d376128e8fa76c2b591a4",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1767 / cr-1768 / cr-1769 / cr-1770 + cr-commits 投影同步"
+   }
+  ],
+  "1768": [
+   {
+    "sha": "ba7168f779dc3e4dab6339f0c49780a4ef0a5f5d",
+    "date": "2026-12-16",
+    "subject": "fix(shell-tools,jobs): cr-1768/1769/1770 命令输出面与后台任务通知修正（01a27a69 会话复盘）"
+   },
+   {
+    "sha": "26271795e9a90eb7179d376128e8fa76c2b591a4",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1767 / cr-1768 / cr-1769 / cr-1770 + cr-commits 投影同步"
+   }
+  ],
+  "1769": [
+   {
+    "sha": "ba7168f779dc3e4dab6339f0c49780a4ef0a5f5d",
+    "date": "2026-12-16",
+    "subject": "fix(shell-tools,jobs): cr-1768/1769/1770 命令输出面与后台任务通知修正（01a27a69 会话复盘）"
+   },
+   {
+    "sha": "26271795e9a90eb7179d376128e8fa76c2b591a4",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1767 / cr-1768 / cr-1769 / cr-1770 + cr-commits 投影同步"
+   }
+  ],
+  "1770": [
+   {
+    "sha": "ba7168f779dc3e4dab6339f0c49780a4ef0a5f5d",
+    "date": "2026-12-16",
+    "subject": "fix(shell-tools,jobs): cr-1768/1769/1770 命令输出面与后台任务通知修正（01a27a69 会话复盘）"
+   },
+   {
+    "sha": "26271795e9a90eb7179d376128e8fa76c2b591a4",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1767 / cr-1768 / cr-1769 / cr-1770 + cr-commits 投影同步"
+   }
+  ],
+  "1771": [
+   {
+    "sha": "2b53453b23b33c07a2e656fe61e2c4b641852ff2",
+    "date": "2026-12-16",
+    "subject": "feat(settings): cr-1771 设置面板左树区分主次——节声明增分区 group（main/capability/system）"
    }
   ]
  }

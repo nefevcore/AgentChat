@@ -3031,13 +3031,23 @@
    "refs": []
   },
   "1770": {
-   "status": "doing",
+   "status": "done",
    "scopes": [
     "#shell-tools",
     "#jobs"
    ],
    "refs": [
     1768
+   ]
+  },
+  "1771": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#settings"
+   ],
+   "refs": [
+    1757
    ]
   }
  }
