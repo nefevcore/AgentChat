@@ -189,11 +189,37 @@ function hasPendingSubstance(meta: PendingMeta): boolean {
   return meta.pendingId !== undefined || takeDraft('single:' + PENDING_SINGLE_ID) !== '';
 }
 
-export async function fetchSingles(rpc: Pick<RpcClientFace, 'call'>, opts: SinglesTrackOpts = {}): Promise<{ singles: SingleSession[] }> {
-  const r = await rpc.call<{ singles?: SingleSession[] }>('singles/list');
-  for (const s of r.singles ?? []) seen(opts.track, s);
-  return { singles: r.singles ?? [] };
+/** singles/list 分页参数（cr-1774）：limit 缺席 = 全量（旧契约）；query = 服务端标题搜索 */
+export interface SinglesPageParams {
+  limit?: number;
+  offset?: number;
+  query?: string;
 }
+
+export async function fetchSingles(rpc: Pick<RpcClientFace, 'call'>, opts: SinglesTrackOpts = {}, page: SinglesPageParams = {}): Promise<{ singles: SingleSession[]; total: number; hasMore: boolean }> {
+  const r = await rpc.call<{ singles?: SingleSession[]; total?: number; hasMore?: boolean }>('singles/list', page);
+  for (const s of r.singles ?? []) seen(opts.track, s);
+  return { singles: r.singles ?? [], total: r.total ?? (r.singles ?? []).length, hasMore: r.hasMore ?? false };
+}
+
+/** 单点读面（cr-1774）：按 id 取单条视图（不在册 / 非 active = null） */
+export async function fetchSingle(rpc: Pick<RpcClientFace, 'call'>, id: string): Promise<SingleSession | null> {
+  const r = await rpc.call<{ single?: SingleSession | null }>('singles/get', { id });
+  return r.single ?? null;
+}
+
+/** presence 面（cr-1774）：全部活跃用户会话 id——分页后首屏载荷只有一页，
+ *  帧路由表（knownSingles）与未读门控需要全集，单独拉（纯 id ~20KB）。 */
+export async function fetchSingleIds(rpc: Pick<RpcClientFace, 'call'>): Promise<string[]> {
+  const r = await rpc.call<{ ids?: string[] }>('singles/ids');
+  return r.ids ?? [];
+}
+
+/** 首屏页大小（cr-1774）：树按工作区分桶、首桶 + 激活桶各一页（BUCKET_PAGE_SIZE=5）
+ *  可见——100 条足够覆盖首屏与近期回访；深史靠「加载更多」/ 搜索。 */
+export const SINGLES_FIRST_PAGE = 100;
+/** 翻页步长（「加载更多」每次追加） */
+export const SINGLES_PAGE_STEP = 100;
 
 export async function createSingle(
   payload: SingleCreatePayload,
@@ -354,6 +380,15 @@ export class SingleBoardService extends Service {
   /** 在途共享（cr-980 perf #4）：PrimarySidebarHost / SessionList / resync
    *  三路并发 refresh 共享同一趟 singles/list——冷启动不再多路齐发各扫一遍。 */
   private refreshFlight: Promise<void> | null = null;
+  /** 分页态（cr-1774）：singles = 已装载的前缀（最近活动降序）；hasMore =
+   *  服务端还有未装载的深史；loadedCount = 已装载条数（翻页 offset 轴）。 */
+  readonly hasMore: Ref<boolean> = ref(false);
+  private loadedCount = 0;
+  /** 翻页在途共享（「加载更多」连点 / 滚动触发只发一趟） */
+  private moreFlight: Promise<boolean> | null = null;
+
+  /** 已装载会话数（诊断 / 列表计数） */
+  get loadedSingles(): number { return this.loadedCount; }
 
   async refresh(): Promise<void> {
     if (this.refreshFlight !== null) return this.refreshFlight;
@@ -363,8 +398,19 @@ export class SingleBoardService extends Service {
 
   private async doRefresh(): Promise<void> {
     try {
-      const d = await fetchSingles(this.own.rpc, { track: (id, removed) => this.track(id, removed) });
+      // cr-1774：首屏只拉最近一页 + presence id 全集（帧路由 / 未读门控
+      // 需要全集——分页载荷只有一页）。两请求并行；id 面失败不阻断列表
+      //（路由闸退回词法判据，与 presence 未就绪同语义）。
+      const [d, ids] = await Promise.all([
+        fetchSingles(this.own.rpc, { track: (id, removed) => this.track(id, removed) }, { limit: SINGLES_FIRST_PAGE }),
+        fetchSingleIds(this.own.rpc).catch(() => { this.idsLoaded = false; return [] as string[]; }),
+      ]);
+      for (const id of ids) this.track(id);
+      this.knownIds = new Set(ids);
+      this.idsLoaded = true;
       this.singles.value = d.singles;
+      this.loadedCount = d.singles.length;
+      this.hasMore.value = d.hasMore;
       this.loaded.value = true;
       // 草稿恢复（首启/重载）：草稿层先行（正文），草稿身份随后——顺序
       // 承 cr-849：hasPendingSubstance 判「有实义」要读草稿层正文。
@@ -381,6 +427,49 @@ export class SingleBoardService extends Service {
       }
     } catch (err: unknown) {
       console.warn('[SingleBoard] 拉取独立会话列表失败:', (err as { message?: string }).message ?? String(err));
+    }
+  }
+
+  /**
+   * 翻页（cr-1774）：按已装载条数为 offset 追加下一页（最近活动降序的前缀
+   * 语义不变）。在途共享；hasMore=false 即 no-op。返回是否真的追加了条目。
+   */
+  async loadMore(): Promise<boolean> {
+    if (this.moreFlight !== null) return this.moreFlight;
+    if (!this.hasMore.value) return false;
+    this.moreFlight = (async (): Promise<boolean> => {
+      try {
+        const d = await fetchSingles(this.own.rpc, { track: (id, removed) => this.track(id, removed) }, { limit: SINGLES_PAGE_STEP, offset: this.loadedCount });
+        // 已装载前缀 + 新页：按 id 去重（翻页窗口内有新建/活动把条目挤进
+        // 前缀时，服务端偏移会与之重叠——前缀语义下重复行只留一份）
+        const have = new Set(this.singles.value.map((s) => s.id));
+        const fresh = d.singles.filter((s) => !have.has(s.id));
+        this.singles.value = [...this.singles.value, ...fresh];
+        this.loadedCount += d.singles.length;
+        this.hasMore.value = d.hasMore;
+        return fresh.length > 0;
+      } catch (err: unknown) {
+        console.warn('[SingleBoard] 翻页失败:', (err as { message?: string }).message ?? String(err));
+        return false;
+      }
+    })().finally(() => { this.moreFlight = null; });
+    return this.moreFlight;
+  }
+
+  /**
+   * 服务端标题搜索（cr-1774）：分页后深史不在内存，搜索走服务端 query
+   *（驻留表上的包含匹配，含账本派生标题）。结果不并入 singles（搜索态
+   * 是临时视图，SessionList 消费返回值）；limit 缺席 = 命中全量。
+   */
+  async search(query: string): Promise<SingleSession[]> {
+    const q = query.trim();
+    if (q === '') return [];
+    try {
+      const d = await fetchSingles(this.own.rpc, {}, { query: q });
+      return d.singles;
+    } catch (err: unknown) {
+      console.warn('[SingleBoard] 搜索会话失败:', (err as { message?: string }).message ?? String(err));
+      return [];
     }
   }
 
@@ -409,7 +498,7 @@ export class SingleBoardService extends Service {
     const list = this.singles.value;
     const idx = list.findIndex((s) => s.id === meta.id);
     if (action === 'removed') {
-      if (idx >= 0) this.singles.value = list.filter((s) => s.id !== meta.id);
+      if (idx >= 0) { this.singles.value = list.filter((s) => s.id !== meta.id); this.loadedCount = Math.max(0, this.loadedCount - 1); }
       return;
     }
     // 保留旧条目的 lastActivity（帧载荷不带——标题/归档不改消息文件，旧值仍准）
@@ -421,8 +510,10 @@ export class SingleBoardService extends Service {
       next[idx] = merged;
       this.singles.value = next;
     } else {
-      // created（或别端新建）：插到最前（列表按最近活动降序——新会话居首）
+      // created（或别端新建）：插到最前（列表按最近活动降序——新会话居首）；
+      // 已装载前缀长度 +1（翻页 offset 轴——cr-1774）
       this.singles.value = [merged, ...list];
+      this.loadedCount += 1;
     }
   }
 
@@ -564,8 +655,18 @@ export class SingleBoardService extends Service {
    */
   selectSingle(sessionId: string): void {
     const session = this.allSingles.value.find(s => s.id === sessionId);
-    if (!session || session.status === 'archived') return;
-    this.selectSingleBy(session);
+    if (session) {
+      if (session.status !== 'archived') this.selectSingleBy(session);
+      return;
+    }
+    // cr-1774：不在已装载前缀（分页）——按 id 单点拉取后激活并并入列表
+    //（外部入口：运行跟踪面板点击 / 跳转）。拉取失败 / 不在册 = 静默（与原语义同）
+    if (!this.loaded.value) return;
+    void fetchSingle(this.own.rpc, sessionId).then((s) => {
+      if (s === null || s.status !== 'active') return;
+      this.mergeUpdate(s, 'updated', { local: true });
+      this.selectSingleBy(s);
+    }).catch(() => undefined);
   }
 
   /** 按会话对象直接激活（列表点击传 find 结果；create 传 RPC 返回值——不等列表刷新） */
@@ -584,7 +685,13 @@ export class SingleBoardService extends Service {
     clearLastContextIf('single');
   }
 
-  /** 刷新恢复：上次上下文是 single 时恢复选中（会话已删/已归档则清掉过期记录） */
+  /**
+   * 刷新恢复：上次上下文是 single 时恢复选中（会话已删/已归档则清掉过期记录）。
+   * cr-1774 分页：上次会话可能不在已装载首页——不在内存时经 presence id
+   * 全集（refresh 并行拉的 singles/ids）判断存亡：在册即按 id 直选（会话
+   * 上下文只需 id/agent——selectSingleBy 的 setSingleContext 用默认预设回落，
+   * 历史由 ConversationView 拉取；列表行不在首页不影响打开），不在册才清记录。
+   */
   restoreLastSingle(): string | null {
     const last = loadLastContext();
     if (last?.kind !== 'single') return null;
@@ -600,13 +707,33 @@ export class SingleBoardService extends Service {
       return null;
     }
     const session = this.allSingles.value.find(s => s.id === last.id);
-    if (!session || session.status !== 'active') {
-      clearLastContextIf('single');
-      return null;
+    if (session) {
+      if (session.status !== 'active') {
+        clearLastContextIf('single');
+        return null;
+      }
+      this.selectSingleBy(session);
+      return last.id;
     }
-    this.selectSingle(last.id);
-    return last.id;
+    // 不在已装载页：presence 全集说了算（ids 拉取失败 = 空集 → 保守不清记录，
+    // 不选中，沿既有「未恢复」路径——下次刷新再试）
+    if (this.knownIds.has(last.id)) {
+      this.own.sessions.chat.setSingleContext(last.id, this.own.roster.defaultPresetId.value);
+      return last.id;
+    }
+    if (this.idsLoaded) clearLastContextIf('single');
+    return null;
   }
+
+  /** 测试钩子：外部帧合并入口（private mergeUpdate 的用例面） */
+  mergeUpdateForTest(meta: SingleSession, action: 'created' | 'updated' | 'archived' | 'removed'): void {
+    this.mergeUpdate(meta, action);
+  }
+
+  /** presence id 全集（cr-1774：restoreLastSingle 的存亡判据；idsLoaded = 本次
+   *  refresh 成功拿到 id 面——失败时不清 lastContext 记录） */
+  private knownIds = new Set<string>();
+  private idsLoaded = false;
 
   /**
    * 启动进入 single 会话（首启体验：开箱即会话页）。三级回落：
@@ -616,6 +743,8 @@ export class SingleBoardService extends Service {
    * lastContext 有 agent/group 记录（上次不在独立会话）→ 不动，沿用户
    * 上次所在的上下文恢复。草稿优先于最近会话（未发送的草稿比「上次的
    * 对话」更要紧——用户刷新前正在写的那个会话应原位回来）。
+   * cr-1774：②「最近活跃」在已装载首页（最近活动降序前缀）上取——首页
+   * 第一条即全局最近，与全量语义等价。
    */
   async openDefaultSingle(): Promise<string | null> {
     const restored = this.restoreLastSingle();
@@ -625,10 +754,9 @@ export class SingleBoardService extends Service {
       this.selectPending();
       return PENDING_SINGLE_ID;
     }
-    const recent = [...this.activeSingles.value].sort((a, b) =>
-      Date.parse(b.lastActivity ?? b.updatedAt) - Date.parse(a.lastActivity ?? a.updatedAt)).at(0);
+    const recent = this.activeSingles.value.at(0);
     if (recent) {
-      this.selectSingle(recent.id);
+      this.selectSingleBy(recent);
       return recent.id;
     }
     // 列表为空 → 草稿位开局（身份取默认会话设置，发送时以草稿为准）

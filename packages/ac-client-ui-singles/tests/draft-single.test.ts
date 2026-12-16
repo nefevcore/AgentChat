@@ -48,7 +48,16 @@ function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
     onOpen: undefined,
     call: async (method: string, params: unknown) => {
       rpcCalls.push({ method, params: params as Record<string, unknown> });
-      if (method === 'singles/list') return { singles: boardTrueListRef.value.map(s => s) };
+      // cr-1774 分页桩：limit 在场 → 按 offset 截页 + total/hasMore；缺席 = 全量（旧契约）
+      if (method === 'singles/list') {
+        const p = params as { limit?: number; offset?: number; query?: string };
+        const all = boardTrueListRef.value as Array<Record<string, unknown> & { title?: string }>;
+        const src = p.query ? all.filter((s) => (s.title ?? '').toLowerCase().includes(p.query!.toLowerCase())) : all;
+        if (p.limit === undefined) return { singles: src.map((s) => s) };
+        const page = src.slice(p.offset ?? 0, (p.offset ?? 0) + p.limit);
+        return { singles: page, total: src.length, hasMore: (p.offset ?? 0) + page.length < src.length };
+      }
+      if (method === 'singles/ids') return { ids: (boardTrueListRef.value as Array<{ id: string }>).map((s) => s.id) };
       if (method === 'singles/create') return { single: { id: (params as Record<string, unknown>).id, status: 'active', createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' } };
       if (method === 'singles/update') return { single: { ...(params as Record<string, unknown>) } };
       return {};
@@ -418,5 +427,68 @@ describe('refresh 在途共享（cr-980 perf #4）', () => {
     await board.refresh();
     expect(rpcCalls.filter((c) => c.method === 'singles/list').length - callsBefore).toBe(2);
     expect(board.singles.value.map((s) => s.id)).toEqual(['s1']);
+  });
+});
+
+describe('分页 + presence（cr-1774）', () => {
+  const mk = (i: number): Record<string, unknown> => ({ id: 's' + String(i).padStart(2, '0'), status: 'active', title: '会话 ' + i, createdAt: '2026-11-10T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z' });
+
+  it('refresh 只拉首页（limit=SINGLES_FIRST_PAGE）+ singles/ids 并行；hasMore 随响应', async () => {
+    boardTrueListRef.value = Array.from({ length: 150 }, (_, i) => mk(i));
+    const { board } = makeBoard();
+    await board.refresh();
+    const listCall = rpcCalls.find((c) => c.method === 'singles/list')!;
+    expect(listCall.params).toMatchObject({ limit: 100 });
+    expect(board.singles.value).toHaveLength(100);
+    expect(board.hasMore.value).toBe(true);
+    expect(board.loadedSingles).toBe(100);
+    expect(rpcCalls.some((c) => c.method === 'singles/ids')).toBe(true);
+    // restoreLastSingle 的存亡判据：不在首页但在册 → 不清记录、按 id 直选
+    expect((board as unknown as { knownIds: Set<string> }).knownIds.has('s149')).toBe(true);
+  });
+
+  it('loadMore：按已装载条数为 offset 追加；重叠行去重；到底后 no-op', async () => {
+    boardTrueListRef.value = Array.from({ length: 150 }, (_, i) => mk(i));
+    const { board } = makeBoard();
+    await board.refresh();
+    expect(await board.loadMore()).toBe(true);
+    const moreCall = rpcCalls.filter((c) => c.method === 'singles/list').at(-1)!;
+    expect(moreCall.params).toMatchObject({ limit: 100, offset: 100 });
+    expect(board.singles.value).toHaveLength(150);
+    expect(board.hasMore.value).toBe(false);
+    expect(await board.loadMore()).toBe(false); // 到底 no-op，不再发请求
+    expect(rpcCalls.filter((c) => c.method === 'singles/list')).toHaveLength(2);
+  });
+
+  it('loadMore 去重：翻页窗口内新建挤进前缀时，重复行只留一份', async () => {
+    boardTrueListRef.value = Array.from({ length: 120 }, (_, i) => mk(i));
+    const { board } = makeBoard();
+    await board.refresh();
+    // 窗口内「别端新建」帧先到：插到最前（前缀 101 条）
+    board.mergeUpdateForTest({ ...mk(999), id: 's999' } as never, 'created');
+    expect(board.singles.value).toHaveLength(101);
+    await board.loadMore(); // offset=101 → 服务端页 = s101..s119 + 1 条重叠区
+    const ids = board.singles.value.map((s) => s.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('search：走服务端 query，不并入 singles；空串 = []', async () => {
+    boardTrueListRef.value = [mk(0), { ...mk(1), title: '整理周报' }, { ...mk(2), title: 'Review API' }];
+    const { board } = makeBoard();
+    await board.refresh();
+    expect(await board.search('整理')).toMatchObject([{ id: 's01' }]);
+    expect(rpcCalls.filter((c) => c.method === 'singles/list').at(-1)!.params).toMatchObject({ query: '整理' });
+    expect(board.singles.value).toHaveLength(3); // 搜索态不污染列表
+    expect(await board.search('   ')).toEqual([]);
+  });
+
+  it('mergeUpdate 维护 loadedCount：created +1 / removed -1', async () => {
+    boardTrueListRef.value = [mk(0), mk(1)];
+    const { board } = makeBoard();
+    await board.refresh();
+    board.mergeUpdateForTest({ ...mk(5), id: 's05' } as never, 'created');
+    expect(board.loadedSingles).toBe(3);
+    board.mergeUpdateForTest({ id: 's00' } as never, 'removed');
+    expect(board.loadedSingles).toBe(2);
   });
 });

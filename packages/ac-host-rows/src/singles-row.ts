@@ -33,6 +33,7 @@ import { issueConversationId, validateTitleRequestPayload, type TitleRequestPayl
 import { conversationDirs, forkConversation, isSingleSessionId, metaSessionsDir, projectUserReplay, sessionDir, sessionRostersOf, userMetaFile } from 'ac-ledger';
 import { readAgentConfig } from 'ac-agents-core';
 import { SnapshotStore, SNAPSHOT_MAX_AGE_DAYS } from 'ac-file-snapshots/src/store.ts';
+import { renameWithRetry } from 'ac-plugin-core';
 import { DATE_SNAPSHOT_PREFIX, TITLE_MAX_LEN, clearUnread, fallbackTitle } from 'ac-core-utils';
 import type { HostServiceDesk } from './service-desk.ts';
 
@@ -149,7 +150,7 @@ function writeMeta(dataRoot: string, meta: SingleMeta): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(meta, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, file);
+  renameWithRetry(tmp, file); // cr-1772：Windows 瞬时占用（EPERM）有界重试——裸 rename 吞错丢写
 }
 
 /** 登记面身份字段（cr-1368 B4：origin 分向 / participants / system 覆写；cr-1596：
@@ -224,7 +225,7 @@ function writeRegistry(dataRoot: string, entries: Map<string, RegistryEntry>): v
   const file = registryFileOf(dataRoot);
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify({ version: REGISTRY_VERSION, entries: Object.fromEntries(entries) } satisfies RegistryFile), 'utf-8');
-  fs.renameSync(tmp, file);
+  renameWithRetry(tmp, file); // cr-1772：宿主日志实锤 EPERM rename（Defender/索引器瞬时占用）——裸 rename 抛穿 conv-settings 写链
 }
 
 /** 元数据指纹（装载复验）：meta 文件 mtime——外部手改都会被看见。 */
@@ -496,20 +497,22 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 快照按时间 GC（cr-1655）：启动一次 + 每小时；参数 settings.fileSnapshots.
       // maxAgeDays（缺省 30，0 = 关闭）——与 maxBytes 同层热更（每轮现读）。
       // 归宿主：删除级联已在此（cr-1208 跨进程不可达裁决），GC 同进程同 store。
-      const gcSnapshots = (): void => {
+      // cr-1772：gc 异步分片（目录 mtime 预判 + 时间片让出）——此前同步全扫
+      // 在宿主事件循环冻结 ~9.6s（实测 397 目录 / 17k meta），期间 RPC 全体排队。
+      const gcSnapshots = async (): Promise<void> => {
         try {
           const config = ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
           const layer = config?.get<Record<string, unknown>>('settings.fileSnapshots');
           const v = layer?.maxAgeDays;
           const days = typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : SNAPSHOT_MAX_AGE_DAYS;
-          const r = snapshots.gc(days);
+          const r = await snapshots.gc(days);
           if (r.pruned > 0) ctx.logger.info('[file-snapshots] GC：清理 %C 个超龄会话目录（保留 %C 天）', r.pruned, days);
         } catch (err) {
           ctx.logger.warn('[file-snapshots] GC 失败（不影响服务）: %C', err);
         }
       };
-      gcSnapshots();
-      const gcTimer = setInterval(gcSnapshots, 60 * 60 * 1000);
+      void gcSnapshots();
+      const gcTimer = setInterval(() => { void gcSnapshots(); }, 60 * 60 * 1000);
       gcTimer.unref();
       ctx.effect(() => () => clearInterval(gcTimer));
 
@@ -657,27 +660,31 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 事件标记）才读账本重算（cr-870 前是全条目三重 stat + meta 读）。
       // 让出按 ~12ms 时间片（cr-980 perf #4：批计数 32 → 墙钟切片——千级
       // 条目的指纹复验 stat 段不再成块独占事件循环）。
-      web.registerRpc('singles/list', async (params) => {
-        // cr-1368 B4（D3 统一登记面分向）：uuid 会话三态同形——缺省只列
-        // 用户会话（origin 解析单源 originOf：meta 显式来由 / 账本头名册含
-        // user——cr-1534 前按「meta 缺 origin 即 user」收编，子 Agent 与
-        // Agent 间任务会话曾混入）；all=true 列全部（任务视图用）。
-        const all = obj(params).all === true;
-        const out: SingleView[] = [];
+
+      // 指纹复验源（cr-981）：sessionIndex 在场 → messages 账面一次读
+      //（零盘 IO——逐条目 stat×agents 复验是 list 最后的大头，实测千级
+      // 条目 ~1.1s/次；账面 ~2ms）。账面新鲜度由 runs/snapshot 变更面
+      // 定向入账 + 60s 周期对账维护（running 会话拍内新鲜，其余 ≤ 对账
+      // 周期）；行缺席 → 逐条目 stat 复验回落（同构降级）。
+      const messagesCatalogOf = (): Map<string, { size: number; mtimeMs: number }> | null => {
+        const index = ctx.get('sessionIndex') as SessionIndexFace | undefined;
+        return index !== undefined ? new Map(index.messagesCatalog().map((r) => [r.conv, r])) : null;
+      };
+      // 会话「最近活动」排序键（cr-1774 分页游标轴）：视图 lastActivity（有
+      // 消息）→ 回落 updatedAt（空会话 / 元数据改写）；NaN 归 0。与前端
+      // sessionItems 排序 / mention sessionActivityOf 同口径。
+      const activityOf = (v: SingleView): number => {
+        const t = Date.parse(v.lastActivity ?? v.updatedAt);
+        return Number.isFinite(t) ? t : 0;
+      };
+      // 注册表全量对账（cr-869/870 装载语义随 list 走）：指纹失配 / stale /
+      // 账本消失的条目回源重算；时间片让出（cr-980 perf #4）。分页前必须
+      // 全量跑——截断只动输出面，账本变化在未翻到的页同样要被看见。
+      const reconcileRegistry = async (): Promise<void> => {
         let dirty = false;
         let sliceAt = Date.now();
-        // 指纹复验源（cr-981）：sessionIndex 在场 → messages 账面一次读
-        //（零盘 IO——逐条目 stat×agents 复验是 list 最后的大头，实测千级
-        // 条目 ~1.1s/次；账面 ~2ms）。账面新鲜度由 runs/snapshot 变更面
-        // 定向入账 + 60s 周期对账维护（running 会话拍内新鲜，其余 ≤ 对账
-        // 周期）；行缺席 → 逐条目 stat 复验回落（同构降级）。
-        const index = ctx.get('sessionIndex') as SessionIndexFace | undefined;
-        const cat = index !== undefined
-          ? new Map(index.messagesCatalog().map((r) => [r.conv, r]))
-          : null;
-        const ids = [...registry.keys()];
-        for (let i = 0; i < ids.length; i++) {
-          const id = ids[i]!;
+        const cat = messagesCatalogOf();
+        for (const id of [...registry.keys()]) {
           const e = registry.get(id)!;
           const st = cat !== null ? (cat.get(id) ?? null) : ledgerFingerprint(dataRoot, id);
           const gone = st === null && e.size !== 0; // 账本曾存在、现已消失
@@ -687,22 +694,84 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             else registry.set(id, rebuilt);
             dirty = true;
           }
-          const cur = registry.get(id);
-          if (cur?.view != null && cur.view.status === 'active') {
-            // 分向判据驻留条目（cr-1531：此前每条目一次 readMeta——千级条目
-            // ~75ms 同步盘读；写点/装载维护，与视图同生命周期）。缺席只出现
-            // 在旧表形态（v3 表恒在场，装载补判）。all=true 跳过过滤（任务
-            // 视图用）。
-            if (all || cur.origin === undefined || cur.origin === 'user') out.push(cur.view);
-          }
           if (Date.now() - sliceAt > 12) {
             await new Promise<void>((r) => setImmediate(r));
             sliceAt = Date.now();
           }
         }
         if (dirty) writeRegistry(dataRoot, registry);
-        return { singles: out };
+      };
+      // 分页上限（cr-1774：首屏只拉最近一页——全量 1481 条 / 379KB 已无
+      // 意义：树按工作区分桶分批展开，首屏可见的只有首桶 + 激活桶各一页；
+      // 深史靠翻页 / 搜索。页大小由前端决定，服务端只设上限防误传）。
+      const SINGLES_PAGE_MAX = 500;
+      web.registerRpc('singles/list', async (params) => {
+        const p = obj(params);
+        // cr-1368 B4（D3 统一登记面分向）：uuid 会话三态同形——缺省只列
+        // 用户会话（origin 解析单源 originOf：meta 显式来由 / 账本头名册含
+        // user——cr-1534 前按「meta 缺 origin 即 user」收编，子 Agent 与
+        // Agent 间任务会话曾混入）；all=true 列全部（任务视图用）。
+        const all = p.all === true;
+        // cr-1774 分页：offset 游标（最近活动降序位的数值偏移——列表是
+        // 本地可排序的驻留表，游标 = 偏移比键游标简单且同稳：对账会让
+        // 条目重排，键游标在并发活动下会漏/重，偏移游标只保证「本次响应
+        // 内有序」）；limit 缺席 = 全量（旧调用方契约不变）。
+        const offset = typeof p.offset === 'number' && Number.isFinite(p.offset) && p.offset > 0 ? Math.floor(p.offset) : 0;
+        const limit = typeof p.limit === 'number' && Number.isFinite(p.limit) && p.limit > 0
+          ? Math.min(Math.floor(p.limit), SINGLES_PAGE_MAX)
+          : undefined;
+        // 服务端标题搜索（cr-1774）：query 非空 → 按 view.title 包含匹配
+        //（大小写不敏感；含账本派生标题）。全量驻留表上做——分页后前端
+        // 不再持有深史，前端过滤搜不到。
+        const q = typeof p.query === 'string' ? p.query.trim().toLowerCase() : '';
+        await reconcileRegistry();
+        const sorted = [...registry.values()]
+          .filter((e) => e.view != null && e.view.status === 'active')
+          // 分向判据驻留条目（cr-1531：此前每条目一次 readMeta——千级
+          // 条目 ~75ms 同步盘读；写点/装载维护，与视图同生命周期）。缺席只出现
+          // 在旧表形态（v3 表恒在场，装载补判）。all=true 跳过过滤（任务
+          // 视图用）。
+          .filter((e) => all || e.origin === undefined || e.origin === 'user')
+          .filter((e) => q === '' || (e.view!.title ?? '').toLowerCase().includes(q))
+          .sort((a, b) => activityOf(b.view!) - activityOf(a.view!));
+        const total = sorted.length;
+        const page = limit === undefined ? sorted : sorted.slice(offset, offset + limit);
+        const out = page.map((e) => e.view!);
+        return {
+          singles: out,
+          // 分页面（cr-1774）：total = 过滤后全量；hasMore = 翻页是否还有
+          //（limit 缺席 = 全量，恒 false）
+          total,
+          hasMore: limit !== undefined && offset + out.length < total,
+        };
       });
+      // 单点读面（cr-1774）：分页后前端只持有首页前缀——按 id 取单条视图
+      //（列表外的会话被外部入口激活：运行跟踪面板点击 / 跳转链接）。不在册
+      // 或非 active = null（调用方按不存在处理）。
+      web.registerRpc('singles/get', (params) => {
+        // 不跑对账：单点读走注册表驻留视图（写点同步维护；账本追加只改
+        // lastActivity——由下一次 list 对账收敛）
+        const id = reqStr(obj(params), 'id');
+        assertSingleId(id);
+        const e = registry.get(id);
+        if (e === undefined || e.view === null || e.view.status !== 'active') return { single: null };
+        return { single: e.view };
+      });
+      // presence 面（cr-1774）：帧路由表（routeDialog 的 knownSingles）与
+      // 未读门控（isUserSession）需要「全部用户会话 id」——分页后首屏载荷
+      // 只有一页，id 集单独下发（纯 id，1481 条 ≈ 20KB，不含视图）。all 同
+      // list 语义（任务视图 presence）。
+      web.registerRpc('singles/ids', async () => {
+        // 不跑对账：与 list 同拍并行发（首屏两路），各跑一遍 = 对账成本 ×2
+        //（实测 ~60ms/遍）。presence 面只需 id 集——注册表条目由写点同步入册、
+        // 分向判据驻留（cr-1531），账本变化对 id 集无影响（只影响视图/排序）。
+        const ids = [...registry.values()]
+          .filter((e) => e.view != null && e.view.status === 'active')
+          .filter((e) => e.origin === undefined || e.origin === 'user')
+          .map((e) => e.view!.id);
+        return { ids };
+      });
+
 
       web.registerRpc('singles/create', (params) => {
         const p = obj(params);

@@ -255,6 +255,26 @@ describe('cr-1382 C 工具面对齐 uuid', () => {
     } finally { await dispose(t); }
   }, 40_000);
 
+  it('listOp origin 负结果缓存（cr-1772）：存量铸子无 origin 不重复盘读；origin.json 出现后下一次 list 反映', async () => {
+    seedAgent('papa');
+    // 存量铸子（cr-1396 E2 前的 sub- 词形）：物化域在场、无 origin.json——listOp 全量面
+    // 每次都对其回落三级盘读（子域全部单元文件 + config.json + inbox 扫）
+    const legacyId = 'sub-legacy1';
+    const legacyDir = path.join(childrenDir(), legacyId);
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const t = await bootTree();
+    try {
+      const pick = () => t.sub.listOp().find((e: { childId: string }) => e.childId === legacyId);
+      expect(pick()).toMatchObject({ childId: legacyId, status: 'exited' });
+      expect(pick()?.originConversation).toBeUndefined();
+      // 懒回填形态（noteOrigin 写 origin.json）：指纹变 → 负缓存失效、下一次 list 带发起会话键
+      const originFile = path.join(legacyDir, 'origin.json');
+      fs.writeFileSync(originFile, JSON.stringify({ originConversation: 'papa~user' }), 'utf-8');
+      fs.utimesSync(originFile, new Date(), new Date(Date.now() + 2000)); // 显式拨 mtime：同毫秒撞指纹的防线
+      expect(pick()).toMatchObject({ childId: legacyId, originConversation: 'papa~user' });
+    } finally { await dispose(t); }
+  }, 40_000);
+
   it('listSessions(initiated)：委派域即「我发起的」，task 文本取委派首行', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();

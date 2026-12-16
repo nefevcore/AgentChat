@@ -552,6 +552,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   interface ChildSessionDerived { size: number; mtimeMs: number; task: string; runs: number }
   const childSessionCache = new Map<string, ChildSessionDerived>();
   const childNameCache = new Map<string, { stamp: string; name: string }>();
+  /** 任务会话 meta 派生缓存（cr-1772——见下文任务会话聚合段）；本轮未触达的条目随手清 */
+  const metaTaskCache = new Map<string, { size: number; mtimeMs: number; row: Record<string, unknown> | null }>();
   /** 会话账本派生：首条对端行 = task（agent_id !== 子——viewer 投影同判据）；子自己带 run 的行数 = runs */
   const deriveChildSession = (text: string, childId: string): { task: string; runs: number } => {
     let task = '';
@@ -605,6 +607,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     const subs: Array<Record<string, unknown>> = [];
     const seenSessions = new Set<string>();
     const seenRoots = new Set<string>();
+    const seenMeta = new Set<string>();
     let agents: fs.Dirent[] = [];
     try { agents = fs.readdirSync(path.join(deps.dataRoot, 'agents'), { withFileTypes: true }); } catch { /* 无 agents 目录 */ }
     for (const a of agents) {
@@ -661,22 +664,23 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     // 任务会话聚合（cr-1369 B5 / D3-D4）：meta/sessions 中 origin=agent:<id> 的
     // 条目——Agent 经 subagent(target) 向既有端点开的 uuid session，与铸子条目
     // 同面（kind='task'），前端按 kind 分组。
+    // 盘读派生缓存（cr-1772）：此前每次 list 全量 read+parse 全部 meta（本机
+    // 533 文件 ~60ms 同步段）——判定「是否 agent: 发起」也要读完整个文件，
+    // 正负结果同样按 (size, mtime) 指纹缓存，失配才重读（childSessionCache
+    // 同款）。meta/sessions 是登记面真源（非账本），不走 sessionIndex（指针
+    // 索引只指账本行，cr-973 零语义红线）。
     const metaDir = metaSessionsDir(deps.dataRoot);
     let metaNames: fs.Dirent[] = [];
     try { metaNames = fs.readdirSync(metaDir, { withFileTypes: true }); } catch { /* 无元数据域 */ }
-    for (const m of metaNames) {
-      if (!m.isFile() || !m.name.endsWith('.json') || m.name.startsWith('.')) continue;
-      const sid = m.name.slice(0, -5);
-      let raw: Record<string, unknown>;
-      try { raw = JSON.parse(fs.readFileSync(path.join(metaDir, m.name), 'utf-8')) as Record<string, unknown>; } catch { continue; }
+    const taskRowOf = (sid: string, raw: Record<string, unknown>): Record<string, unknown> | null => {
       const origin = typeof raw.origin === 'string' ? raw.origin : undefined;
-      if (origin === undefined || !origin.startsWith('agent:')) continue;
+      if (origin === undefined || !origin.startsWith('agent:')) return null;
       const initiator = origin.slice('agent:'.length);
       const target = typeof raw.agentId === 'string' ? raw.agentId : undefined;
       const participants = Array.isArray(raw.participants) ? raw.participants.filter((x): x is string => typeof x === 'string') : [];
       const createdAtMs = typeof raw.createdAt === 'string' ? Date.parse(raw.createdAt) || 0 : 0;
       const updatedAtMs = typeof raw.updatedAt === 'string' ? Date.parse(raw.updatedAt) || 0 : 0;
-      subs.push({
+      return {
         id: sid,
         kind: 'task',
         parentId: initiator,
@@ -690,8 +694,24 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         createdAt: createdAtMs,
         updatedAt: updatedAtMs,
         deleted: false,
-      });
+      };
+    };
+    for (const m of metaNames) {
+      if (!m.isFile() || !m.name.endsWith('.json') || m.name.startsWith('.')) continue;
+      const file = path.join(metaDir, m.name);
+      let st: fs.Stats;
+      try { st = fs.statSync(file); } catch { continue; } // 删除竞态
+      let d = metaTaskCache.get(file);
+      if (d === undefined || d.size !== st.size || d.mtimeMs !== st.mtimeMs) {
+        let raw: Record<string, unknown> | undefined;
+        try { raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>; } catch { /* 撕裂/损坏——按非任务条目计，写者原子换文件后指纹即变 */ }
+        d = { size: st.size, mtimeMs: st.mtimeMs, row: raw === undefined ? null : taskRowOf(m.name.slice(0, -5), raw) };
+        metaTaskCache.set(file, d);
+      }
+      seenMeta.add(file);
+      if (d.row !== null) subs.push(d.row);
     }
+    for (const key of metaTaskCache.keys()) if (!seenMeta.has(key)) metaTaskCache.delete(key);
     // 活壳态叠加（cr-725）：对每个在跑壳问 subagents-list，把 busy/exited
     // 覆盖到对应行（displayStatus 口径与 ShellSubagentService.infoOf 一致：
     // busy → running；aborted 硬退 → error；exited → stopped；否则盘读值）。

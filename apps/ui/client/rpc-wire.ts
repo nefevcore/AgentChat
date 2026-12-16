@@ -234,6 +234,9 @@ class WireRpcClient {
 
   call<T>(method: string, params?: unknown, requestId?: string, timeoutMs?: number): Promise<T> {
     const t0 = Date.now();
+    // cr-1774：rpc-call 打点——首屏哪些方法发了几次、带什么参数（rpc-slow 只
+    // 报慢的，看不出「同方法多路齐发」）；params 截 80 字符。
+    traceSwitch('rpc-call', method + (params !== undefined ? ' ' + JSON.stringify(params).slice(0, 80) : ''));
     return new Promise<T>((resolve, reject) => {
       const id = requestId ?? ('w-' + (++this.seq) + '-' + Date.now().toString(36));
       const timer = setTimeout(() => {
@@ -241,7 +244,14 @@ class WireRpcClient {
         reject(new Error('rpc 超时：' + method));
       }, timeoutMs ?? RPC_TIMEOUT_MS);
       this.pending.set(id, {
-        resolve: (v: unknown) => { if (Date.now() - t0 > 1000) traceSwitch('rpc-slow', `${method} ${Date.now() - t0}ms`); resolve(v as T); },
+        resolve: (v: unknown) => {
+          const dt = Date.now() - t0;
+          // rpc-queued（cr-1774）：300ms–1s 的往返——同 tick 多帧在宿主串行叠加
+          // 的排队形态（rpc-slow 的 1s 阈值之下还有一档「明显在等」）
+          if (dt > 300) traceSwitch('rpc-queued', `${method} ${dt}ms`);
+          if (dt > 1000) traceSwitch('rpc-slow', `${method} ${dt}ms`);
+          resolve(v as T);
+        },
         reject: (e: Error) => { if (Date.now() - t0 > 1000) traceSwitch('rpc-slow', `${method} 失败 ${Date.now() - t0}ms`); reject(e); },
         timer,
       });

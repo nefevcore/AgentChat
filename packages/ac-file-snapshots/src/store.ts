@@ -45,6 +45,9 @@ export const SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024;
  */
 export const SNAPSHOT_MAX_AGE_DAYS = 30;
 
+/** gc 读 meta 段的时间片让出阈值（cr-1772——face-ops SLICE_MS 同款 ~12ms 纪律） */
+const GC_SLICE_MS = 12;
+
 /** 文本嗅探窗口（字节）——与 ac-workspace readFile 的 binary 判定同窗 */
 const TEXT_SNIFF_BYTES = 8192;
 
@@ -239,14 +242,24 @@ export class SnapshotStore {
 
   /**
    * 按时间 GC（cr-1655）：会话目录的最新 meta.capturedAt 超过 maxAgeDays 天
-   * → 整目录删（会话内快照同时刻差不了多少，按会话整删最干净，复用
-   * dropConversation）。maxAgeDays <= 0 = 关闭。
+   * → 整目录删（会话内快照同时刻差不了多少，按会话整删最干净）。
+   * maxAgeDays <= 0 = 关闭。
    * 返回 { scanned, pruned }——scanned = 扫过的会话目录数（含无 meta 的空
    * 目录，它们按超龄处理），pruned = 实际删除数。
    *
    * 归属：删除级联已在宿主（cr-1208 跨进程不可达裁决），GC 同住宿主。
+   *
+   * cr-1772 改异步分片：此前同步全扫——本机 397 会话目录 / 17k meta 逐文件
+   * read+parse，在宿主事件循环上实测冻结 9.6s（启动 + 每小时一轮，期间 RPC
+   * 全体排队）。两处收口：
+   *   · 目录 mtime 预判：ensure 建快照必在会话目录新建文件（目录项变更即
+   *     动目录 mtime；meta 首见后绝不二写），目录 mtime ≥ cutoff ⇒ 目录内
+   *     必有窗口内快照 ⇒ 整目录保留、零文件读——新鲜目录是绝大多数，只有
+   *     候选超龄目录才读 meta。误判方向保守：目录被外部动过而内容全旧 =
+   *     多留一轮，不丢快照；
+   *   · 读 meta 按时间片让出、删目录走异步 rm——宿主不再整段独占。
    */
-  gc(maxAgeDays: number): { scanned: number; pruned: number } {
+  async gc(maxAgeDays: number): Promise<{ scanned: number; pruned: number }> {
     const out = { scanned: 0, pruned: 0 };
     if (!(maxAgeDays > 0)) return out;
     const cutoff = Date.now() - maxAgeDays * 86400_000;
@@ -261,19 +274,28 @@ export class SnapshotStore {
       out.scanned += 1;
       const dir = path.join(this.root, d.name);
       let newest = 0;
+      let sliceAt = Date.now();
       try {
+        if (fs.statSync(dir).mtimeMs >= cutoff) continue;
         for (const name of fs.readdirSync(dir)) {
           if (!name.endsWith('.meta.json')) continue;
           try {
             const meta = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8')) as { capturedAt?: unknown };
             if (typeof meta.capturedAt === 'number' && meta.capturedAt > newest) newest = meta.capturedAt;
           } catch { /* 损坏 meta 不计龄——目录里若有其他新鲜 meta 仍保留 */ }
+          if (Date.now() - sliceAt > GC_SLICE_MS) {
+            await new Promise<void>((r) => setImmediate(r));
+            sliceAt = Date.now();
+          }
         }
       } catch {
         continue; // 目录不可读——留给下轮
       }
       if (newest >= cutoff) continue;
-      if (this.dropConversation(decodeURIComponent(d.name)) > 0) out.pruned += 1;
+      try {
+        await fs.promises.rm(dir, { recursive: true, force: true });
+        out.pruned += 1;
+      } catch { /* 删除失败（占用/竞态）——留给下轮 */ }
     }
     return out;
   }

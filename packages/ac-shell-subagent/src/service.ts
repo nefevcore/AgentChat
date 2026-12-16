@@ -131,6 +131,11 @@ const LEGACY_PROGRESS_REASON = '旧铸子路径产物（子壳进程已退役）
 
 function sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
 
+/** 文件 mtimeMs（缺席 = 0）——盘面判据/发起键负缓存的指纹源（cr-1772） */
+function mtimeMsOf(file: string): number {
+  try { return fs.statSync(file).mtimeMs; } catch { return 0; }
+}
+
 /** 存量子会话目录回落（cr-1365 B1）：子域 sessions/ 下既有目录取 mtime 最新者
  * （无目录 = 新子，返回 undefined 交铸造）。 */
 function legacySessionDirOf(childDir: string): string | undefined {
@@ -158,6 +163,11 @@ export class ShellSubagentService extends Service {
   /** 同壳任务 id 集（cr-1381 B）：本 shell 生命周期内确认过的 uuid——盘面判据的
    *  快速短路面（isInProcessTask 仍以 session.json 为准，此集只为省 stat）。 */
   private inProcessTasks = new Set<string>();
+  /** 盘面判据结果缓存（cr-1772）：uuid → { stamp: 快照 session.json 的 mtimeMs（缺席 0）, hit }。
+   *  同壳任务判据首见固化（recordSessionOrigin）——正结果稳定；负结果只会因快照
+   *  后写而翻转，mtime 变即失配重判。此前每次 listOp 对全部委派 uuid 重读
+   *  sessions/<uuid>/ 全部单元文件（本机 59 任务 / 152 文件 ≈ 15ms 同步段）。 */
+  private inProcessStamps = new Map<string, { stamp: number; hit: boolean }>();
   /** 当前 run 所在会话键（工具 execute 时记录——递归闸上溯用） */
   private currentConversationId: string | undefined;
 
@@ -204,10 +214,16 @@ export class ShellSubagentService extends Service {
   private isInProcessTask(id: string): boolean {
     if (this.inProcessTasks.has(id)) return true;
     if (!isSingleSessionId(id)) return false;
+    const sessionJson = path.join(this.dataRoot, 'agents', this.agentId, 'sessions', id, 'session.json');
+    const stamp = mtimeMsOf(sessionJson);
+    const cached = this.inProcessStamps.get(id);
+    if (cached !== undefined && cached.stamp === stamp) return cached.hit; // cr-1772：快照未变不重读
     try {
-      const unit = readPluginConfigsAt(path.join(this.dataRoot, 'agents', this.agentId, 'sessions', id)).session as
+      const unit = readPluginConfigsAt(path.dirname(sessionJson)).session as
         | { origin?: unknown } | undefined;
-      return unit?.origin === 'subagent';
+      const hit = unit?.origin === 'subagent';
+      this.inProcessStamps.set(id, { stamp, hit });
+      return hit;
     } catch { return false; }
   }
 
@@ -824,6 +840,13 @@ export class ShellSubagentService extends Service {
   private askNotified = new Set<string>();
   /** 发起会话键盘读缓存（只缓存命中——缺席可被懒回填后补） */
   private originCache = new Map<string, string>();
+  /** origin 负结果缓存（cr-1772）：id → 指纹（命中面仍走 originCache）。此前缺席
+   *  不缓存，listOp 每次对全部无 origin 的子（本机 76 个存量铸子）回落三级盘读
+   *  （子域全部单元文件 + config.json + inbox 扫）≈ 100ms 同步段，阻塞本壳会话
+   *  引擎。指纹 = 发起键源文件的 mtimeMs（缺席 0）：同壳任务 = 快照 session.json
+   *（快照后写即重判）；存量铸子 = 单元 origin.json（懒回填 noteOrigin 写它；
+   *  config.json 存量窗口 / inbox 回落是 cr-1368 前的只读残面，无写者）。 */
+  private originMissCache = new Map<string, string>();
 
   /**
    * 子域提问通知（cr-863 → cr-1396 E2 简化）：conversation 行收 interactionOpened
@@ -859,16 +882,25 @@ export class ShellSubagentService extends Service {
   private originConversationOf(childId: string): string | undefined {
     const cached = this.originCache.get(childId);
     if (cached !== undefined) return cached;
+    const inProc = this.isInProcessTask(childId);
+    const sessionDir = path.join(this.dataRoot, 'agents', this.agentId, 'sessions', childId);
+    const stamp = String(mtimeMsOf(inProc ? path.join(sessionDir, 'session.json') : path.join(this.childDirOf(childId), 'origin.json')));
+    if (this.originMissCache.get(childId) === stamp) return undefined; // cr-1772：指纹未变不重读
     let found: string | undefined;
-    if (this.isInProcessTask(childId)) {
+    if (inProc) {
       try {
-        const unit = readPluginConfigsAt(path.join(this.dataRoot, 'agents', this.agentId, 'sessions', childId)).session as { replyConversation?: unknown } | undefined;
+        const unit = readPluginConfigsAt(sessionDir).session as { replyConversation?: unknown } | undefined;
         if (typeof unit?.replyConversation === 'string' && unit.replyConversation !== '') found = unit.replyConversation;
       } catch { /* 快照缺席 */ }
     } else {
       found = this.readOriginConversation(childId);
     }
-    if (found !== undefined) this.originCache.set(childId, found);
+    if (found !== undefined) {
+      this.originCache.set(childId, found);
+      this.originMissCache.delete(childId);
+    } else {
+      this.originMissCache.set(childId, stamp);
+    }
     return found;
   }
 

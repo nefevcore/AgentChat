@@ -154,6 +154,35 @@ describe('readCatalog 双读 → 合并（cr-1033 B2）', () => {
       fs.rmSync(ROOT, { recursive: true, force: true });
     }
   });
+
+  it('目录读缓存（cr-1772）：同指纹不重读；源文件改写后下一次 readCatalog 反映新值；残缺 throw 不入缓存', () => {
+    const ROOT = path.join('sandbox', 'test-base-docs-cache-' + process.pid);
+    fs.mkdirSync(path.join(ROOT, 'profile'), { recursive: true });
+    try {
+      fs.writeFileSync(path.join(ROOT, 'profile', 'host.yml'), '# ac-base-version: 1\n- id: h1\n  name: link:packages/x\n');
+      fs.writeFileSync(path.join(ROOT, 'profile', 'shell.yml'), '# ac-base-version: 1\n- id: s1\n  name: link:packages/x\n');
+      const cat = path.join(ROOT, 'row-catalog.json');
+      fs.writeFileSync(cat, JSON.stringify({ rows: [{ id: 'json-cap', tree: 'shell', zone: 'capability' }] }));
+      const ids = () => readCatalog(cat).rows.map((r) => r.id);
+      expect(ids()).toEqual(['h1', 's1', 'json-cap']);
+      expect(ids()).toEqual(['h1', 's1', 'json-cap']); // 同指纹命中缓存
+      // JSON 投影改写（size 变 → 失配重读）
+      fs.writeFileSync(cat, JSON.stringify({ rows: [{ id: 'json-cap', tree: 'shell', zone: 'capability' }, { id: 'json-cap2', tree: 'shell', zone: 'capability' }] }));
+      expect(ids()).toEqual(['h1', 's1', 'json-cap', 'json-cap2']);
+      // 基座改写（同长内容——显式拨 mtime 避免同毫秒撞指纹）
+      const shellYml = path.join(ROOT, 'profile', 'shell.yml');
+      fs.writeFileSync(shellYml, '# ac-base-version: 1\n- id: s2\n  name: link:packages/x\n');
+      fs.utimesSync(shellYml, new Date(), new Date(Date.now() + 2000));
+      expect(ids()).toEqual(['h1', 's2', 'json-cap', 'json-cap2']);
+      // 残缺 fail-loud 不入缓存：补回后同一调用面恢复
+      fs.rmSync(shellYml, { force: true });
+      expect(() => readCatalog(cat)).toThrow('残缺');
+      fs.writeFileSync(shellYml, '# ac-base-version: 1\n- id: s2\n  name: link:packages/x\n');
+      expect(ids()).toEqual(['h1', 's2', 'json-cap', 'json-cap2']);
+    } finally {
+      fs.rmSync(ROOT, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('版本戳部署链', () => {

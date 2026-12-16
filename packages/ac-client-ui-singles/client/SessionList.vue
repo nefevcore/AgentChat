@@ -15,7 +15,7 @@
 // 指向该文件夹（会话级工作目录——后端 sandboxWorkdir 会话感知链路）。
 
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed, inject, onMounted, onUnmounted, watch } from 'vue';
 
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useClientContext } from 'ac-client-runtime';
@@ -34,6 +34,7 @@ import { EntryPickerModal } from 'ac-client-ui-workspace/client/api';
 import { pickFolder, openLocalDir } from 'ac-client-ui-workspace/client/api';
 import { baseNameOf } from 'ac-client-ui-workspace/client/api';
 import type { Workspace } from 'ac-client-ui-workspace/client';
+import type { SingleSession } from './index.ts';
 
 
 
@@ -137,28 +138,56 @@ interface SessionItem {
 
 const sessionItems = computed<SessionItem[]>(() =>
   activeSingles.value
-    .map(s => ({
-      id: s.id,
-      title: singlesBoard?.titleOf(s, (id) => roster.getAgentName(id) || id) ?? s.title ?? s.id,
-      agentId: s.agentId,
-      agentName: s.agentId ? (roster.getAgentName(s.agentId) || s.agentId) : (roster.defaultPreset.value?.label || '标准'),
-      workspaceId: s.workspaceId || '',
-      lastActivity: s.lastActivity ? new Date(s.lastActivity).getTime() : new Date(s.createdAt).getTime(),
-    }))
+    .map(toSessionItem)
     .sort((a, b) => b.lastActivity - a.lastActivity),
 );
 
-// ── 标题搜索（纯前端过滤：activeSingles 全量在内存，title 包含匹配）──
+// ── 加载更多（cr-1774：分页——服务端还有未装载深史时，树尾部给入口；翻页
+//    只追加已装载前缀，桶/工作区分组随 sessionItems 重算）──
+const loadingMore = ref(false);
+async function loadMore() {
+  if (loadingMore.value || !singlesBoard?.hasMore.value) return;
+  loadingMore.value = true;
+  try { await singlesBoard.loadMore(); } finally { loadingMore.value = false; }
+}
+
+// ── 标题搜索（cr-1774：服务端 query——分页后深史不在内存，前端过滤搜不到；
+// 250ms 防抖；结果 = 命中全量（最近活动降序），与树同形 SessionItem）──
 // 搜索态接管树列表：q 非空 → 树/桶整体让位扁平结果（跨工作区、按
 // 最近活动降序，行内带归属副标——跨组结果需要归属线索）；清空即回
 // 树视图。只搜会话标题（工作区名不参与——搜的是会话不是容器）。
 const searchQuery = ref('');
 const searching = computed(() => searchQuery.value.trim() !== '');
-const searchResults = computed<SessionItem[]>(() => {
-  const q = searchQuery.value.toLowerCase().trim();
-  if (!q) return [];
-  return sessionItems.value.filter(s => s.title.toLowerCase().includes(q));
+const searchResults = ref<SessionItem[]>([]);
+const searchBusy = ref(false);
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(searchQuery, (q) => {
+  if (searchTimer !== null) clearTimeout(searchTimer);
+  const kw = q.trim();
+  if (kw === '') { searchResults.value = []; searchBusy.value = false; return; }
+  searchBusy.value = true;
+  searchTimer = setTimeout(async () => {
+    searchTimer = null;
+    const hits = await singlesBoard?.search(kw) ?? [];
+    if (searchQuery.value.trim() !== kw) return; // 已改词：丢弃迟到结果
+    searchResults.value = hits
+      .map(s => toSessionItem(s))
+      .sort((a, b) => b.lastActivity - a.lastActivity);
+    searchBusy.value = false;
+  }, 250);
 });
+
+/** SingleSession → 列表行（树与搜索结果同形；标题解析单源 board.titleOf） */
+function toSessionItem(s: SingleSession): SessionItem {
+  return {
+    id: s.id,
+    title: singlesBoard?.titleOf(s, (id) => roster.getAgentName(id) || id) ?? s.title ?? s.id,
+    agentId: s.agentId,
+    agentName: s.agentId ? (roster.getAgentName(s.agentId) || s.agentId) : (roster.defaultPreset.value?.label || '标准'),
+    workspaceId: s.workspaceId || '',
+    lastActivity: s.lastActivity ? new Date(s.lastActivity).getTime() : new Date(s.createdAt).getTime(),
+  };
+}
 
 /** 会话所属工作区名（搜索结果归属副标；未挂 = 未分组） */
 function wsNameOf(item: SessionItem): string {
@@ -518,7 +547,7 @@ onUnmounted(() => {
          </button>
        </div>
        <div v-if="searchResults.length === 0" class="empty">
-         没有标题匹配「{{ searchQuery.trim() }}」的会话
+         {{ searchBusy ? '搜索中…' : '没有标题匹配「' + searchQuery.trim() + '」的会话' }}
        </div>
      </div>
      <!-- 常态：工作区树（分桶分批展开同前） -->
@@ -602,6 +631,11 @@ onUnmounted(() => {
         <div v-if="treeGroups.length === 0" class="empty">
           暂无会话<br /><span class="empty-hint">点击「新增」直接开始；「+」登记文件夹工作区分组管理会话</span>
         </div>
+        <!-- 加载更多（cr-1774 分页）：服务端还有未装载深史时给入口——默认只
+             展开首桶/激活桶各一页，深史不必首屏全拉；点了才追加下一页 -->
+        <button v-if="singlesBoard?.hasMore.value" class="load-more" :disabled="loadingMore" @click="loadMore">
+          {{ loadingMore ? '加载中…' : '加载更早的会话' }}
+        </button>
      </template>
     </PullToRefresh>
 
@@ -800,6 +834,9 @@ html.dark .tree-scroll{background:var(--bg-base)}
    幽灵样式（渐进追加一页；满额自然消失） */
 .expand-more{display:flex;align-items:center;gap:8px;height:24px;width:100%;margin:0 0 var(--space-xs);padding:0 8px 0 28px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-3);cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
 .expand-more:hover{background:var(--role-hover-bg);color:var(--primary)}
+.load-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:28px;margin:var(--space-xs) 0;padding:0;border:1px dashed var(--border-2);border-radius:var(--r-sm);background:none;color:var(--text-3);font-size:12px;cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
+.load-more:hover{background:var(--role-hover-bg);color:var(--primary)}
+.load-more:disabled{opacity:.6;cursor:default}
 .expand-more-dots{flex-shrink:0;letter-spacing:1px;font-weight:700;line-height:1}
 .empty{padding:var(--space-lg);text-align:center;color:var(--text-3);font-size:14px}
 .empty-hint{font-size:12px;color:var(--text-3)}

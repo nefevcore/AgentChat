@@ -4,7 +4,7 @@
 //    + singles/updated 广播）；② 派生标题兜底（用户行优先 / CRLF 剥尾 /
 //    日期快照行跳过 / 上限 24 字）。数据根恒 sandbox（红线）。
 // ============================================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { makeSinglesHostRow, migrateLegacyPrefixSnapshots, HostServiceDesk } from '../src/index.ts';
@@ -74,19 +74,24 @@ function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
   return { handlers, frames, send, register };
 }
 
-describe('cr-1655 快照按时间 GC（宿主 apply 启动钩子）', () => {
+describe('cr-1655 快照按时间 GC（宿主 apply 启动钩子；cr-1772 异步分片）', () => {
   const seedSnap = (conv: string, ageDays: number): void => {
     const d = path.join(ROOT, 'file-snapshots', encodeURIComponent(conv));
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, encodeURIComponent(path.join(ROOT, 'f.ts')) + '.meta.json'),
       JSON.stringify({ existed: false, capturedAt: Date.now() - ageDays * 86400_000 }), 'utf-8');
+    // cr-1772 预判面：生产中超龄目录的 mtime 必旧（建快照后不再写目录项）
+    const ts = (Date.now() - ageDays * 86400_000) / 1000;
+    fs.utimesSync(d, ts, ts);
   };
 
-  it('启动即清超龄会话目录（缺省 30 天）；窗口内保留', () => {
+  it('启动即清超龄会话目录（缺省 30 天）；窗口内保留', async () => {
     seedSnap('conv~old', 45);
     seedSnap('conv~fresh', 3);
     boot(false);
-    expect(fs.existsSync(path.join(ROOT, 'file-snapshots', encodeURIComponent('conv~old')))).toBe(false);
+    await vi.waitFor(() => {
+      expect(fs.existsSync(path.join(ROOT, 'file-snapshots', encodeURIComponent('conv~old')))).toBe(false);
+    });
     expect(fs.existsSync(path.join(ROOT, 'file-snapshots', encodeURIComponent('conv~fresh')))).toBe(true);
   });
 });
@@ -352,6 +357,89 @@ describe('指定 id 物化（cr-847 延迟落盘链路）', () => {
     // cr-1120 词汇锁：对桶键 / 子Agent 键不是 singles 会话键
     await expect(async () => h.handlers.get('singles/create')!({ id: 'admin~tester' })).rejects.toThrow(/非法/);
     await expect(async () => h.handlers.get('singles/create')!({ id: 'sub_1791001449' })).rejects.toThrow(/非法/);
+  });
+});
+
+describe('singles/list 分页 + 服务端搜索 + singles/ids presence（cr-1774）', () => {
+  /** 多会话种子：按 lastActivity 时间戳递增（i 越大越新） */
+  const seedMany = (n: number, titleOf: (i: number) => string): string[] => {
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = sidOf('p' + String(i).padStart(2, '0'));
+      ids.push(id);
+      const dir = sessionDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      const ts = Date.parse('2026-10-01T00:00:00.000Z') + i * 3_600_000;
+      fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+        JSON.stringify({ type: 'session-header', version: 1, createdAt: '2026-10-01T00:00:00.000Z', participants: ['user', 'alpha'], kind: 'user' }),
+        JSON.stringify({ role: 'user', agent_id: 'user', content: titleOf(i), message_id: id + '-0', timestamp: ts }),
+        JSON.stringify({ role: 'agent', agent_id: 'alpha', content: '回复', message_id: id + '-1', timestamp: ts + 1000 }),
+      ].join('\n') + '\n', 'utf-8');
+    }
+    return ids;
+  };
+
+  it('limit/offset：按最近活动降序截页 + total/hasMore；limit 缺席 = 全量（旧契约）', async () => {
+    const ids = seedMany(7, (i) => '会话 ' + i);
+    const h = boot(false);
+    const all = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string }>; total: number; hasMore: boolean };
+    expect(all.singles.length).toBe(7);
+    expect(all.total).toBe(7);
+    expect(all.hasMore).toBe(false);
+    const p1 = await h.handlers.get('singles/list')!({ limit: 3 }) as { singles: Array<{ id: string }>; total: number; hasMore: boolean };
+    expect(p1.singles.map((s) => s.id)).toEqual([ids[6], ids[5], ids[4]]); // 最近活动在前
+    expect(p1.total).toBe(7);
+    expect(p1.hasMore).toBe(true);
+    const p2 = await h.handlers.get('singles/list')!({ limit: 3, offset: 3 }) as { singles: Array<{ id: string }>; hasMore: boolean };
+    expect(p2.singles.map((s) => s.id)).toEqual([ids[3], ids[2], ids[1]]);
+    const p3 = await h.handlers.get('singles/list')!({ limit: 3, offset: 6 }) as { singles: Array<{ id: string }>; hasMore: boolean };
+    expect(p3.singles.map((s) => s.id)).toEqual([ids[0]]);
+    expect(p3.hasMore).toBe(false);
+  });
+
+  it('limit 上限 500（防误传）；offset 越界 = 空页', async () => {
+    seedMany(2, (i) => '会话 ' + i);
+    const h = boot(false);
+    const r = await h.handlers.get('singles/list')!({ limit: 10_000, offset: 100 }) as { singles: unknown[]; hasMore: boolean };
+    expect(r.singles).toHaveLength(0);
+    expect(r.hasMore).toBe(false);
+  });
+
+  it('query：按标题包含匹配（大小写不敏感，含账本派生标题）；total 随过滤', async () => {
+    seedMany(3, (i) => ['整理周报', 'Review API', '整理笔记'][i]!);
+    const h = boot(false);
+    const hit = await h.handlers.get('singles/list')!({ query: '整理' }) as { singles: Array<{ id: string }>; total: number };
+    expect(hit.singles.map((s) => s.id)).toEqual([sidOf('p02'), sidOf('p00')]); // 最近活动序
+    expect(hit.total).toBe(2);
+    const ci = await h.handlers.get('singles/list')!({ query: 'review api' }) as { singles: Array<{ id: string }> };
+    expect(ci.singles.map((s) => s.id)).toEqual([sidOf('p01')]);
+    const none = await h.handlers.get('singles/list')!({ query: '不存在' }) as { singles: unknown[]; total: number };
+    expect(none.singles).toHaveLength(0);
+    expect(none.total).toBe(0);
+  });
+
+  it('singles/get：在册活跃会话回视图；不在册 / 归档 / 任务会话 = null', async () => {
+    const ids = seedMany(2, (i) => '会话 ' + i);
+    fs.mkdirSync(path.dirname(metaFile(sidOf('arch'))), { recursive: true });
+    fs.writeFileSync(metaFile(sidOf('arch')), JSON.stringify({ id: sidOf('arch'), status: 'archived' }), 'utf-8');
+    const h = boot(false);
+    const hit = await h.handlers.get('singles/get')!({ id: ids[0] }) as { single: { id: string } | null };
+    expect(hit.single?.id).toBe(ids[0]);
+    expect((await h.handlers.get('singles/get')!({ id: sidOf('arch') }) as { single: unknown }).single).toBeNull();
+    expect((await h.handlers.get('singles/get')!({ id: sidOf('ghost') }) as { single: unknown }).single).toBeNull();
+  });
+
+  it('singles/ids：全部活跃用户会话 id（不含视图，分向过滤与 list 同判）；归档/任务会话不入', async () => {
+    const ids = seedMany(3, (i) => '会话 ' + i);
+    // 一个归档、一个 Agent 发起的任务会话
+    fs.mkdirSync(path.dirname(metaFile(sidOf('arch'))), { recursive: true });
+    fs.writeFileSync(metaFile(sidOf('arch')), JSON.stringify({ id: sidOf('arch'), status: 'archived' }), 'utf-8');
+    const taskSid = sidOf('task');
+    fs.mkdirSync(path.dirname(metaFile(taskSid)), { recursive: true });
+    fs.writeFileSync(metaFile(taskSid), JSON.stringify({ id: taskSid, status: 'active', origin: 'agent:beta', participants: ['beta', 'alpha'] }), 'utf-8');
+    const h = boot(false);
+    const r = await h.handlers.get('singles/ids')!({}) as { ids: string[] };
+    expect(r.ids.sort()).toEqual([...ids].sort());
   });
 });
 

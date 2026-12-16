@@ -491,6 +491,39 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
+  // cr-1772：任务会话 meta 派生缓存——meta/sessions 每文件 (size, mtime) 指纹，
+  // 正负结果都缓存（「是否 agent: 发起」也要读完整个文件）；title 改写 / 用户
+  // 会话改登记为任务后下一次 list 必须反映（指纹失配重读），不得吐陈旧值。
+  it('subagents/list 任务会话 meta 派生缓存：title 改写与 origin 登记变更后下一次 list 反映', async () => {
+    const rootDir = 'sandbox/test-sub-metacache-' + process.pid;
+    const metaDir = rootDir + '/meta/sessions';
+    fs.mkdirSync(metaDir, { recursive: true });
+    const A = '0198b2c1-7a2e-7d1e-9f0a-c9e00000000a';
+    const B = '0198b2c1-7a2e-7d1e-9f0a-c9e00000000b';
+    const metaA = metaDir + '/' + A + '.json';
+    const metaB = metaDir + '/' + B + '.json';
+    const at = new Date(Date.now() - 60_000);
+    const write = (file: string, body: Record<string, unknown>): void => {
+      fs.writeFileSync(file, JSON.stringify({ status: 'active', createdAt: at.toISOString(), updatedAt: at.toISOString(), ...body }), 'utf-8');
+      fs.utimesSync(file, at, new Date(at.getTime() + 2000 * Math.random())); // 显式拨 mtime：同毫秒写入撞指纹的防线
+    };
+    write(metaA, { id: A, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], title: '初稿' });
+    write(metaB, { id: B, agentId: 'beta', origin: 'user', participants: ['user', 'beta'], title: '用户会话' });
+    try {
+      const { web, handlers } = collect();
+      registerShellFace(web, ctx, { dataRoot: rootDir, port: () => null });
+      const list = async () => (await handlers.get('subagents/list')!({}) as { subs: Array<Record<string, unknown>> }).subs;
+      expect((await list()).map((s) => [s.id, s.task])).toEqual([[A, '初稿']]); // B 非 agent: 发起——不入清单
+      write(metaA, { id: A, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], title: '改题' });
+      write(metaB, { id: B, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], title: '转任务' });
+      const rows = await list();
+      expect(rows.find((s) => s.id === A)).toMatchObject({ kind: 'task', task: '改题', name: '改题' });
+      expect(rows.find((s) => s.id === B)).toMatchObject({ kind: 'task', parentId: 'alpha' }); // 负结果随指纹失效
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   // cr-725：busy/exited 是父壳进程内态，盘读不可见——subagents/list 叠加
   // 活壳 subagents-list 回执（只问在跑的壳；壳答错 = 盘读值兜底）。
   it('subagents/list 活壳态叠加：busy → running（activeCount 口径同步）；壳死兜底盘读值', async () => {

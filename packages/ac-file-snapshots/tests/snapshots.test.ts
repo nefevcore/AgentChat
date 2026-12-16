@@ -79,8 +79,8 @@ describe('SnapshotStore —— list / drop', () => {
   });
 });
 
-describe('SnapshotStore —— gc 按时间（cr-1655）', () => {
-  /** 把某会话目录下全部 meta 的 capturedAt 改写为指定时刻 */
+describe('SnapshotStore —— gc 按时间（cr-1655；cr-1772 异步 + 目录 mtime 预判）', () => {
+  /** 把某会话目录下全部 meta 的 capturedAt 改写为指定时刻（原地覆写不动目录 mtime——预判面另控） */
   const ageConv = (conv: string, ts: number): void => {
     const d = path.join(dir, 'snapshots', encodeURIComponent(conv));
     for (const name of fs.readdirSync(d)) {
@@ -91,8 +91,13 @@ describe('SnapshotStore —— gc 按时间（cr-1655）', () => {
       fs.writeFileSync(f, JSON.stringify(meta), 'utf-8');
     }
   };
+  /** 目录 mtime 回拨：生产中超龄目录的 mtime 必旧（ensure 建文件即动目录项，此后不再写） */
+  const ageDir = (conv: string, ts: number): void => {
+    const p = path.join(dir, 'snapshots', encodeURIComponent(conv));
+    fs.utimesSync(p, ts / 1000, ts / 1000);
+  };
 
-  it('超龄会话整目录删、窗口内保留、按最新 capturedAt 判龄；0 = 关闭', () => {
+  it('超龄会话整目录删、窗口内保留、按最新 capturedAt 判龄；0 = 关闭', async () => {
     const a = path.join(dir, 'old.ts');
     const b = path.join(dir, 'fresh.ts');
     const c = path.join(dir, 'mixed.ts');
@@ -106,16 +111,18 @@ describe('SnapshotStore —— gc 按时间（cr-1655）', () => {
     const day = 86400_000;
     const now = Date.now();
     ageConv('conv~old', now - 40 * day);
+    ageDir('conv~old', now - 40 * day);
     ageConv('conv~mixed', now - 40 * day);
-    // mixed 的第二份快照新鲜——整目录保留（按最新 meta 判龄）
+    ageDir('conv~mixed', now - 40 * day); // 目录也旧 → 进 meta 读面（按最新 capturedAt 判龄）
+    // mixed 的第二份快照新鲜——整目录保留
     const mixedDir = path.join(dir, 'snapshots', encodeURIComponent('conv~mixed'));
     const cMeta = encodeURIComponent(path.resolve(c)) + '.meta.json';
     fs.writeFileSync(path.join(mixedDir, cMeta), JSON.stringify({ existed: true, capturedAt: now - 1000 }), 'utf-8');
 
     // 0 = 关闭
-    expect(store.gc(0)).toEqual({ scanned: 0, pruned: 0 });
+    expect(await store.gc(0)).toEqual({ scanned: 0, pruned: 0 });
     expect(store.list('conv~old')).toHaveLength(1);
-    const r = store.gc(30);
+    const r = await store.gc(30);
     expect(r.scanned).toBe(3);
     expect(r.pruned).toBe(1);
     expect(store.list('conv~old')).toHaveLength(0);
@@ -124,15 +131,27 @@ describe('SnapshotStore —— gc 按时间（cr-1655）', () => {
     expect(store.list('conv~mixed')).toHaveLength(2); // 新鲜那份保住了整目录
   });
 
-  it('无 meta 的空目录按超龄清；损坏 meta 不计龄', () => {
+  it('目录 mtime 预判：新鲜目录零文件读保留——内容全旧也只是多留一轮（保守方向）', async () => {
+    const a = path.join(dir, 'pre.ts');
+    fs.writeFileSync(a, 'a', 'utf-8');
+    store.ensure('conv~pre', a);
+    ageConv('conv~pre', Date.now() - 40 * 86400_000); // 目录 mtime 仍是现在
+    expect(await store.gc(30)).toEqual({ scanned: 1, pruned: 0 });
+    expect(store.list('conv~pre')).toHaveLength(1);
+  });
+
+  it('无 meta 的空目录按超龄清；损坏 meta 不计龄', async () => {
+    const old = (Date.now() - 40 * 86400_000) / 1000;
     const emptyDir = path.join(dir, 'snapshots', encodeURIComponent('conv~empty'));
     fs.mkdirSync(emptyDir, { recursive: true });
+    fs.utimesSync(emptyDir, old, old); // 空目录 = 崩溃残留，下轮（mtime 已旧）才清
     const x = path.join(dir, 'x.ts');
     fs.writeFileSync(x, 'x', 'utf-8');
     store.ensure('conv~broken', x);
     const bDir = path.join(dir, 'snapshots', encodeURIComponent('conv~broken'));
     for (const name of fs.readdirSync(bDir)) if (name.endsWith('.meta.json')) fs.writeFileSync(path.join(bDir, name), '{broken', 'utf-8');
-    const r = store.gc(30);
+    fs.utimesSync(bDir, old, old);
+    const r = await store.gc(30);
     expect(r.pruned).toBe(2); // 空 + 全损坏——都按 newest=0 超龄
     expect(fs.existsSync(emptyDir)).toBe(false);
   });
