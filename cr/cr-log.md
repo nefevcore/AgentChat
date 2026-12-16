@@ -1818,4 +1818,5 @@
 - 【cr-1797 2026-12-17 ac-computer-use：Windows 无障碍动作族（ui_read / ui_invoke / ui_set_value / ui_select / ui_expand）——UIA 常驻 PowerShell 子进程，坐标对齐截图坐标系，免坐标操作】
 - 【cr-1798 2026-12-17 browser 连接模式：launch 一次性 / profile 持久登录 / endpoint 外接——登录态支持与连接所有权语义】
 - 【cr-1799 2026-12-17 会话头控件改版：窄屏溢出折叠（席位条目归入头部更多菜单）/ jobs chip 拆分子Agent入口 / Token 占用环改图标+百分比】
+- 【cr-1800 2026-12-17 会话头 Token 占用读数：gauge 图标改 16px 内联进度环（环内无数字、弧色走状态档）+ 百分比；kit gauge 图标零消费撤回】
 

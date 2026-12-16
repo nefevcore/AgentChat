@@ -1,6 +1,6 @@
 {
- "scannedHead": "9c0d529af719ae595b3cf1ff02df4e2d5fc56d7d",
- "generatedAt": "2026-12-16T16:57:45.826Z",
+ "scannedHead": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
+ "generatedAt": "2026-12-16T23:55:50.311Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -1334,6 +1334,13 @@
     "sha": "bceb60f5821eee7bd56fbebed59035a135672ba0",
     "date": "2026-10-11",
     "subject": "cr-329: ac-client-ui-agents 深审收口（审计清单#13，P2 精简）——删/拆双否（roster 身份面被 conversation/group/singles/runview/usage/onboarding 深路径消费，useRosterCore 10+ 文件、RosterCore 8 测试锁定、boot graph 双向摘除有专测；3567 行 = 名册身份面 + Agent 配置四页签 + 抉择组词汇真实复杂度）；死口清理：RosterService.defaultPreset/fetchPresets 零消费透传（真消费口 defaultPresetId）、loadAssembly 死返回口、LlmProviderStat 死 re-export、PasswordInput 死导入、fixed 恒假字段（base 退役遗迹）、.mobile-close-btn/.modal-* 死 CSS、.tb-delegation 重复定义、空壳 RosterClientOptions；重复并源三处：装配解析 AgentPane/useAgentSettings 双份已走散（include 过滤不一致——并源 assemblyOf 后 dirty 基线与编辑视图同形状）、AgentList 池缓存加载（cr-299 并源时第三处遗漏，loadPoolModelCache 收口）、avatarUrl 版本化 URL 三处内联（旧后端 ?t= 回退拼接已走散）；修复：LLM_SAMPLING_KEYS 纯手工镜像零锁定（#1 遗留同构问题）——rosterApi 导出 + 新增 tests/sampling-keys-parity.test.ts 交叉断言（后端加键 CI 即红，slotCatalog 锁定同款姿势）；kit 归一：AgentHeaderActions 内联 trash SVG→Icon、自建 dropdown→ui-dd-menu/ui-dd-opt 配方（left:auto 显式复位防过约束）、--radius-sm 别名→--r-sm 本源令牌；克制不动：toAgentList 无版本回退（稳定 URL+ETag）与 avatarUrl 缓存破坏回退（?t=）语义不同不并源（误并源已识别撤销）、bindRpc/fetchPresets Core 公有面保持（conversation 集成测试 rpc 桩注入消费，私有化被 vue-tsc/单测证伪后回退）；验证：typecheck/webui:typecheck（vue-tsc 抓出 3 处 tsc 漏网已修）/包内 25 测（含新增锁定）/webui 定向 48 测/check:deps/smoke/定向 lint/全仓 2516 测全绿"
+   }
+  ],
+  "301": [
+   {
+    "sha": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
+    "date": "2026-12-17",
+    "subject": "feat(webui): cr-1799 会话头控件改版——窄屏动作折叠进「更多」/ 任务 chip 拆分 / Token 环退役；cr-1800 象形位定 16px 内联进度环"
    }
   ],
   "305": [
@@ -12144,6 +12151,25 @@
     "sha": "9c0d529af719ae595b3cf1ff02df4e2d5fc56d7d",
     "date": "2026-12-17",
     "subject": "feat(browser): cr-1798 连接模式 launch 一次性 / profile 持久登录 / endpoint 外接——登录态支持与连接所有权语义"
+   },
+   {
+    "sha": "186cc0f5c2ffc566e852c54422d711a7cef87800",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1798 台账 meta 收口 + cr-commits 投影同步（功能提交 9c0d529a 入反向索引）"
+   }
+  ],
+  "1799": [
+   {
+    "sha": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
+    "date": "2026-12-17",
+    "subject": "feat(webui): cr-1799 会话头控件改版——窄屏动作折叠进「更多」/ 任务 chip 拆分 / Token 环退役；cr-1800 象形位定 16px 内联进度环"
+   }
+  ],
+  "1800": [
+   {
+    "sha": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
+    "date": "2026-12-17",
+    "subject": "feat(webui): cr-1799 会话头控件改版——窄屏动作折叠进「更多」/ 任务 chip 拆分 / Token 环退役；cr-1800 象形位定 16px 内联进度环"
    }
   ]
  }
