@@ -170,14 +170,14 @@ async function sendC2CMedia(
   cfg: QqBotConfig,
   state: TokenState,
   log: (l: string) => void,
-  openid: string,
+  to: Recipient,
   media: OutboundMedia,
   msgRef: string | undefined,
 ): Promise<SendResult> {
   try {
     const tk = await fetchToken(cfg, state, false, log);
     // 1) 上传拿 file_info（url 形态——平台拉取转存）
-    const up = await fetch(API + '/v2/users/' + encodeURIComponent(openid) + '/files', {
+    const up = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/files', {
       method: 'POST',
       headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
       body: JSON.stringify({ file_type: 1, url: media.url, srv_file_id: 'cr-1492-' + Date.now() }),
@@ -191,11 +191,10 @@ async function sendC2CMedia(
     if (typeof fileInfo !== 'string' || fileInfo === '') {
       return { ok: false, error: 'upload media 响应无 file_info: ' + upTxt.slice(0, 160) };
     }
-    // 2) 发送（msg_type=7；seq 递增与文本同规）
-    const seq = msgRef !== undefined && msgRef !== '' ? nextMsgSeq(msgRef) : 1;
-    const body: Record<string, unknown> = { msg_type: 7, msg_seq: seq, media: { file_info: fileInfo } };
+    // 2) 发送（msg_type=7；seq 与文本同规——行侧供给优先，cr-1796）
+    const body: Record<string, unknown> = { msg_type: 7, msg_seq: outboundSeq(to, msgRef), media: { file_info: fileInfo } };
     if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
-    const r = await fetch(API + '/v2/users/' + encodeURIComponent(openid) + '/messages', {
+    const r = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/messages', {
       method: 'POST',
       headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -212,9 +211,13 @@ async function sendC2CMedia(
   }
 }
 
-/** C2C 发送（msgRef 在场即被动回复锚——单聊 60 分钟窗口内有效，cr-1490） */
-/** cr-1445：per-msg_id 发送序号（进程内）——被动回复去重键 (msg_id, msg_seq)，
- * 分片/多次回复须递增。QQ 官方另限同 msg_id 最多 5 条被动回复（4.2 分钟窗口内）。 */
+/**
+ * per-msg_id 发送序号（进程内）——被动回复去重键 (msg_id, msg_seq)，分片/多次回复
+ * 须递增（cr-1445）。cr-1796 起只是**兜底**：适配器被行侧装配时序号由行经 Recipient.seq
+ * 持久化供给（outboundSeq）——本 Map 随宿主重启清零回 1，与重启前已发的回复撞键，
+ * QQ 静默丢弃（12-16 实锤：派活终稿整条丢失、平台 2xx、日志零痕迹）。
+ * QQ 官方另限同 msg_id 最多 5 条被动回复（被动窗口内）。
+ */
 export const msgSeqCounters = new Map<string, number>();
 export function nextMsgSeq(msgId: string): number {
   const next = (msgSeqCounters.get(msgId) ?? 0) + 1;
@@ -224,24 +227,32 @@ export function nextMsgSeq(msgId: string): number {
   return next;
 }
 
+/**
+ * 出向 msg_seq 取值（cr-1796）：行侧供给（Recipient.seq，随配对表持久化）优先；
+ * 无供给（适配器独立使用）退进程内计数。主动消息（无 msgRef）不进 msg_id 空间，seq 恒 1 合法。
+ */
+function outboundSeq(to: Recipient, msgRef: string | undefined): number {
+  if (msgRef === undefined || msgRef === '') return 1;
+  return to.seq ?? nextMsgSeq(msgRef);
+}
+
+/** C2C 发送（msgRef 在场即被动回复锚——单聊 60 分钟窗口内有效，cr-1490） */
 async function sendC2C(
   cfg: QqBotConfig,
   state: TokenState,
   log: (l: string) => void,
-  openid: string,
+  to: Recipient,
   content: string,
   msgRef: string | undefined,
 ): Promise<SendResult> {
   try {
     const tk = await fetchToken(cfg, state, false, log);
-    // cr-1445 msg_seq 按 msg_id 递增：QQ 官方被动回复（同 msg_id）以
-    // (msg_id, msg_seq) 去重——恒 msg_seq:1 时同一消息的多个分片/多次回复
-    // 只有第一条送达（实测：长终稿分片只收到第一片）。主动消息（无
-    // msgRef）不进 msg_id 空间，seq 恒 1 合法。
-    const seq = msgRef !== undefined && msgRef !== '' ? nextMsgSeq(msgRef) : 1;
-    const body: Record<string, unknown> = { msg_type: 0, content, msg_seq: seq };
+    // cr-1445 msg_seq 按 msg_id 递增：QQ 官方被动回复（同 msg_id）以 (msg_id, msg_seq)
+    // 去重——恒 msg_seq:1 时同一消息的多个分片/多次回复只有第一条送达（实测：长终稿
+    // 分片只收到第一片）。cr-1796：序号由行侧持久化供给（outboundSeq），进程内计数只兜底。
+    const body: Record<string, unknown> = { msg_type: 0, content, msg_seq: outboundSeq(to, msgRef) };
     if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
-    const r = await fetch(API + '/v2/users/' + encodeURIComponent(openid) + '/messages', {
+    const r = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/messages', {
       method: 'POST',
       headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -490,11 +501,11 @@ export function createQqBotAdapter(cfg: QqBotConfig): ChannelAdapter {
     },
     async send(to: Recipient, text: string, msgRef?: string): Promise<SendResult> {
       const log = opts?.log ?? ((line: string) => { console.log(line); });
-      return sendC2C(cfg, state, log, to.id, text, msgRef);
+      return sendC2C(cfg, state, log, to, text, msgRef);
     },
     async sendMedia(to: Recipient, media: OutboundMedia, msgRef?: string): Promise<SendResult> {
       const log = opts?.log ?? ((line: string) => { console.log(line); });
-      return sendC2CMedia(cfg, state, log, to.id, media, msgRef);
+      return sendC2CMedia(cfg, state, log, to, media, msgRef);
     },
     stop(): void {
       gateway?.stop();

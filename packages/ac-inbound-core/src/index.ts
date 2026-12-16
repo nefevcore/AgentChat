@@ -27,6 +27,14 @@
 export interface Recipient {
   id: string;
   name?: string;
+  /**
+   * 被动回复序号（cr-1796 2026-12-16）：QQ 等平台按 (msg_id, msg_seq) 去重——同一
+   * 入站消息的多次回复（已派活告知 / 分片 / 终稿）必须互不重号，重号即静默丢弃
+   * （平台 2xx、零痕迹）。序号是平台侧去重事实，寿命 ≥ 被动锚窗口，由行侧配对表
+   * 持久化供给（PairingTable.nextSeq）；适配器不得自持进程内计数——宿主重启即清零
+   * 回 1，与重启前已发的序号撞键。缺席 = 行侧未供给（适配器兜底自算 / 主动消息）。
+   */
+  seq?: number;
 }
 
 /**
@@ -206,6 +214,15 @@ export interface PairingRecord {
   thread?: string;
 }
 
+/**
+ * 配对表落盘形态（cr-1796）：记录快照 + 被动回复序号表。toJSON 仍是纯记录数组
+ * （盘面 / 诊断面消费方零改动）；fromJSON 兼容读 cr-1796 前的裸记录数组。
+ */
+export interface PairingTablePersist {
+  records: PairingRecord[];
+  seqs: Array<{ msgRef: string; seq: number; at: number }>;
+}
+
 /** dispatch / 判定投递的登记入参 */
 export interface RegisterPairingInput {
   requestId: string;
@@ -281,6 +298,8 @@ function snapshotOf(record: PairingRecord): PairingRecord {
 
 export class PairingTable {
   private readonly records = new Map<string, PairingRecord>();
+  /** 被动回复序号表（cr-1796）：msgRef → 已分配最大 seq + 末次分配时刻；随表落盘，宿主重启不清零 */
+  private readonly seqs = new Map<string, { seq: number; at: number }>();
   private readonly now: () => number;
 
   /** now：时钟注入（单测定点；行用缺省墙钟） */
@@ -644,14 +663,52 @@ export class PairingTable {
     return removed;
   }
 
+  /**
+   * 被动回复序号分配（cr-1796 2026-12-16）：同 msgRef 下已分配的最大序号 + 1。
+   * 平台按 (msg_id, msg_seq) 去重——同号静默丢弃（2xx 零痕迹）；序号寿命 ≥ 被动锚
+   * 窗口，故住表随盘持久化，不归适配器进程内存（cr-1445 的进程内 Map 宿主重启
+   * 清零 → 派活终稿与重启前已发的「已派活」告知同号被丢，整条丢失——12-16 实锤）。
+   * 调用方分配即落盘：发送中途崩溃 / 优雅重启不得让已投出的序号被复用。
+   */
+  nextSeq(msgRef: string): number {
+    const next = (this.seqs.get(msgRef)?.seq ?? 0) + 1;
+    this.seqs.set(msgRef, { seq: next, at: this.now() });
+    return next;
+  }
+
+  /** 序号表裁剪：末次分配距今超 ttlMs 的 msgRef 删除——超被动窗的锚不再有被动回复，序号随之失效。返回删除条数 */
+  pruneSeqs(ttlMs: number): number {
+    const at = this.now();
+    let removed = 0;
+    for (const [ref, entry] of [...this.seqs]) {
+      if (at - entry.at <= ttlMs) continue;
+      this.seqs.delete(ref);
+      removed += 1;
+    }
+    return removed;
+  }
+
   toJSON(): PairingRecord[] {
     return [...this.records.values()].map(snapshotOf);
   }
 
+  /** 落盘形态（cr-1796）：记录 + 被动序号表——行侧 persist 写它，fromJSON 读它 */
+  toPersist(): PairingTablePersist {
+    return {
+      records: this.toJSON(),
+      seqs: [...this.seqs].map(([msgRef, s]) => ({ msgRef, seq: s.seq, at: s.at })),
+    };
+  }
+
   static fromJSON(data: unknown, now: () => number = Date.now): PairingTable {
-    if (!Array.isArray(data)) throw new Error('配对表反序列化失败：载荷非数组');
+    // cr-1796：兼容两种落盘形态——此前为裸记录数组；此后为 toPersist 的 { records, seqs }
+    const persist = data !== null && typeof data === 'object' && Array.isArray((data as { records?: unknown }).records)
+      ? data as Partial<PairingTablePersist>
+      : undefined;
+    const rawRecords: unknown = persist?.records ?? data;
+    if (!Array.isArray(rawRecords)) throw new Error('配对表反序列化失败：载荷非数组');
     const table = new PairingTable(now);
-    for (const raw of data) {
+    for (const raw of rawRecords) {
       if (typeof raw !== 'object' || raw === null) throw new Error('配对表反序列化失败：条目非对象');
       const r = raw as Record<string, unknown>;
       if (typeof r.requestId !== 'string' || typeof r.conversationId !== 'string') {
@@ -703,6 +760,12 @@ export class PairingTable {
       // cr-1602：线程键随表持久化（判定者 dispatch 时票面要继承它）
       if (typeof r.thread === 'string') record.thread = r.thread;
       table.records.set(record.requestId, record);
+    }
+    // cr-1796：被动序号表随表恢复（旧形态无此段 = 空表，与 cr-1796 前行为一致）
+    for (const s of persist?.seqs ?? []) {
+      if (typeof s.msgRef === 'string' && typeof s.seq === 'number' && typeof s.at === 'number') {
+        table.seqs.set(s.msgRef, { seq: s.seq, at: s.at });
+      }
     }
     return table;
   }

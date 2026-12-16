@@ -41,7 +41,7 @@ import { formatAgo, formatSpan, formatStamp, formatStampMinute } from './time.ts
 import { normalizeInboundText } from './text.ts';
 import { Service, type Context } from '@agentchat/cordis';
 import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome } from 'ac-inbound-core';
-import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, SourceTriple } from 'ac-inbound-core';
+import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Recipient, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
@@ -534,6 +534,20 @@ export class InboundService extends Service {
   }
 
   /**
+   * 被动回复收件人（cr-1796 2026-12-16）：锚在场即从配对表分配序号并立即落盘。
+   * QQ 按 (msg_id, msg_seq) 去重、重号静默丢弃（2xx 零痕迹）；序号住表随盘——
+   * 适配器进程内计数在宿主重启后清零回 1，与重启前已发的「已派活」告知撞键，
+   * 派活终稿整条丢失（12-16 实锤：配对表 status=sent、日志零失败、用户零回复）。
+   * 分配即落盘：发送中途崩溃 / 优雅重启不得让已投出的序号被复用。主动消息无锚不分配。
+   */
+  private passiveRecipient(openid: string, ref: string | undefined): Recipient {
+    if (ref === undefined) return { id: openid };
+    const seq = this.table.nextSeq(ref);
+    this.persist();
+    return { id: openid, seq };
+  }
+
+  /**
    * 逐片发送并检查 SendResult.ok（cr-1463）。适配器契约是「失败不抛——
    * 由调用方决定重试/记日志」，但此前 6 处调用都只 catch 异常、不读 ok：
    * 平台拒收（超窗主动消息 4xx 等）返回 {ok:false} 后调用方照样 markSent
@@ -542,7 +556,7 @@ export class InboundService extends Service {
    */
   private async sendParts(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined): Promise<void> {
     for (let i = 0; i < parts.length; i++) {
-      const r = await rt.adapter.send({ id: openid }, parts[i]!, ref);
+      const r = await rt.adapter.send(this.passiveRecipient(openid, ref), parts[i]!, ref);
       if (!r.ok) {
         throw new Error('通道 ' + rt.cfg.id + ' 发送第 ' + (i + 1) + '/' + parts.length + ' 片被拒：' + (r.error ?? '适配器未给出原因'));
       }
@@ -1868,10 +1882,10 @@ export class InboundService extends Service {
     this.sweepDigesting(); // cr-1450 摘要在飞兜底（超时直发防零通知）
     this.sweepPhases(); // 看护·相位扫（cr-1613：读壳状态镜像判相位——丢帧已在本拍首位补结）
     const pruned = this.table.prune(PAIRING_RETENTION_MS);
-    if (pruned > 0) {
-      this.persist();
-      this.ctx.logger.info('[inbound] 配对表裁剪 ' + pruned + ' 条终态记录（留痕期 24h）');
-    }
+    // cr-1796：被动序号表随拍裁剪——超被动窗的锚不再有被动回复，序号随之失效
+    const prunedSeqs = this.table.pruneSeqs(PASSIVE_WINDOW_MS);
+    if (pruned > 0) this.ctx.logger.info('[inbound] 配对表裁剪 ' + pruned + ' 条终态记录（留痕期 24h）');
+    if (pruned > 0 || prunedSeqs > 0) this.persist();
     for (const rt of this.runtimes.values()) {
       const expired = this.table.expire(rt.cfg.pendingTimeoutMs);
       if (expired.length === 0) continue;
@@ -2058,7 +2072,7 @@ export class InboundService extends Service {
   /** 配对表落盘（writeJsonAtomic：瞬时占用有界重试，cr-1767）；仍失败 → error 告警、内存态照走（P8），下次写入补齐 */
   private persist(): void {
     try {
-      writeJsonAtomic(this.pairingsFile(), this.table.toJSON());
+      writeJsonAtomic(this.pairingsFile(), this.table.toPersist()); // cr-1796：记录 + 被动序号表（fromJSON 兼容读旧数组形态）
     } catch (err: unknown) {
       this.ctx.logger.error('[inbound] 配对表落盘失败（内存态照走，盘面停在上一拍、下次写入补齐）：' + (err instanceof Error ? err.message : String(err)));
     }
@@ -3596,7 +3610,7 @@ export class InboundService extends Service {
     if (rt.adapter.sendMedia === undefined) {
       return '通道 ' + rt.cfg.id + ' 不支持富媒体发送（适配器未实现 sendMedia）';
     }
-    const mr = await rt.adapter.sendMedia({ id: openid }, media, ref);
+    const mr = await rt.adapter.sendMedia(this.passiveRecipient(openid, ref), media, ref);
     if (!mr.ok) return mr.error ?? '富媒体发送失败';
     void this.recordChannelOutbound(rt, receptionConv, openid, '[' + media.kind + '] ' + media.url, 'media-' + issueRequestId());
     return undefined;

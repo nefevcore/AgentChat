@@ -2112,8 +2112,9 @@ describe('落盘写面：Windows 瞬时占用有界重试（cr-1767）', () => {
       expect(tk.calls).toBe(4); // 撞 3 次 + 第 4 次成功
       expect(pair.calls).toBe(3); // 撞 2 次 + 第 3 次成功
       expect(dispatchOf(ticketOf('tk-1'), 'qd-1').runId).toBe('r1');
-      const pairDisk = JSON.parse(fs.readFileSync(PAIRINGS_FILE, 'utf8')) as Array<{ requestId: string; runId?: string }>;
-      expect(pairDisk.find((r) => r.requestId === 'qd-1')?.runId).toBe('r1');
+      // cr-1796 起落盘形态为 { records, seqs }（fromJSON 兼容读旧数组）
+      const pairDisk = JSON.parse(fs.readFileSync(PAIRINGS_FILE, 'utf8')) as { records: Array<{ requestId: string; runId?: string }> };
+      expect(pairDisk.records.find((r) => r.requestId === 'qd-1')?.runId).toBe('r1');
       expect(errors).toEqual([]);
     } finally { await h.dispose(); vi.restoreAllMocks(); }
   });

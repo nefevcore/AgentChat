@@ -3,8 +3,8 @@
 // C2C/群@ 来源 openid、附件保真、纯图片消息不丢（附录 A #6）、
 // 真空消息才丢（附录 A #3 事件帧形状）。
 // ============================================================
-import { describe, it, expect } from 'vitest';
-import { msgSeqCounters, nextMsgSeq } from '../src/index.ts';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { createQqBotAdapter, msgSeqCounters, nextMsgSeq } from '../src/index.ts';
 import { attachmentsOf, isGroupEvent, openidOf, toInboundMessage, type QqEvent } from '../src/index.ts';
 
 const C2C: QqEvent = {
@@ -77,6 +77,42 @@ describe('toInboundMessage', () => {
   it('raw 原样保留（诊断面）', () => {
     const msg = toInboundMessage(C2C, 'qq');
     expect(msg?.raw).toBe(C2C);
+  });
+});
+
+describe('cr-1796 出向 msg_seq：行侧供给（Recipient.seq）优先，进程内计数只兜底', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); msgSeqCounters.clear(); });
+
+  /** 桩 fetch：token 端点发 token；消息端点记录请求体（返回 200 + id） */
+  function stubFetch(): Array<Record<string, unknown>> {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      if (String(url).includes('bots.qq.com')) {
+        return new Response(JSON.stringify({ access_token: 'tk', expires_in: 7200 }), { status: 200 });
+      }
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(JSON.stringify({ id: 'sent-1' }), { status: 200 });
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    return bodies;
+  }
+
+  it('Recipient.seq 在场 → 原样作 msg_seq（不触碰进程内计数）', async () => {
+    const bodies = stubFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    const r = await adapter.send({ id: 'u1', seq: 7 }, '终稿', 'm-1');
+    expect(r.ok).toBe(true);
+    expect(bodies[0]).toMatchObject({ msg_type: 0, msg_id: 'm-1', msg_seq: 7, content: '终稿' });
+    expect(msgSeqCounters.size).toBe(0);
+  });
+
+  it('行侧未供给 → 退进程内计数（被动递增 / 主动恒 1）', async () => {
+    const bodies = stubFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    await adapter.send({ id: 'u1' }, '一', 'm-1');
+    await adapter.send({ id: 'u1' }, '二', 'm-1');
+    await adapter.send({ id: 'u1' }, '主动');
+    expect(bodies.map((b) => b.msg_seq)).toEqual([1, 2, 1]);
   });
 });
 

@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
 import { ConfigService } from 'ac-config';
-import type { ChannelAdapter, InboundMessage, OutboundMedia } from 'ac-inbound-core';
+import type { ChannelAdapter, InboundMessage, OutboundMedia, Recipient } from 'ac-inbound-core';
 import { fileURLToPath } from 'node:url';
 import { writeAgentConfig } from 'ac-agents-core';
 import { isEventEnvelope } from 'ac-envelope-core';
@@ -42,6 +42,8 @@ class FakeAdapter implements ChannelAdapter {
   readonly id = 'fake';
   onMessage: ((m: InboundMessage) => void) | null = null;
   readonly sent: Array<{ to: string; text: string; msgRef?: string }> = [];
+  /** cr-1796：行侧供给的被动序号（与 sent 平行索引；undefined = 主动消息无锚） */
+  readonly seqs: Array<number | undefined> = [];
   /** cr-1492：富媒体发送记录（kind/url 对） */
   readonly media: Array<{ to: string; kind: string; url: string; msgRef?: string }> = [];
   started = false;
@@ -50,8 +52,9 @@ class FakeAdapter implements ChannelAdapter {
   /** cr-1492：模拟富媒体失败——非空则 sendMedia 返回 {ok:false,error} */
   mediaRejectWith: string | null = null;
   async start(opts: { onMessage: (m: InboundMessage) => void }): Promise<void> { this.onMessage = opts.onMessage; this.started = true; }
-  async send(to: { id: string }, text: string, msgRef?: string): Promise<{ ok: boolean; error?: string }> {
+  async send(to: Recipient, text: string, msgRef?: string): Promise<{ ok: boolean; error?: string }> {
     this.sent.push({ to: to.id, text, ...(msgRef !== undefined ? { msgRef } : {}) });
+    this.seqs.push(to.seq);
     if (this.rejectWith !== null) return { ok: false, error: this.rejectWith };
     return { ok: true };
   }
@@ -169,6 +172,50 @@ describe('入站 → 判定投递', () => {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 80));
       expect(h.po.dispatched).toHaveLength(1);
+    } finally { await h.dispose(); }
+  });
+});
+
+describe('cr-1796 被动回复序号：同 msgRef 跨宿主重启续增（QQ 按 (msg_id, msg_seq) 去重，重号静默丢弃）', () => {
+  it('重启（service 重建、配对表从盘面恢复）后终稿回发的序号接着重启前已发的 reply，不回到 1', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG()); // msgRef m-1
+      await waitUntil(() => h.po.dispatched.length === 1);
+      // 重启前：判定者 reply「已派活」→ seq 1
+      expect((await h.svc.replyToSource('qqb-m-1', '已派活')).ok).toBe(true);
+      expect(h.adapter.seqs).toEqual([1]);
+    } finally { await h.dispose(); }
+    // 宿主重启：同 dataRoot 重建——配对表 + 序号表从盘面恢复
+    const h2 = await boot();
+    try {
+      expect(h2.svc.pairingOf('qqb-m-1')?.status).toBe('pending');
+      const conv = h2.svc.pairingOf('qqb-m-1')!.conversationId;
+      h2.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-1', meta: { inboundRequestId: 'qqb-m-1' } }] } },
+      });
+      h2.ctx.emit('post-office/frame-projected', {
+        agentId: 'admin',
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-1', text: '终稿：处理结果' }] } },
+      });
+      await waitUntil(() => h2.svc.pairingOf('qqb-m-1')?.status === 'sent');
+      // 修前：适配器进程内 Map 随重启清零 → seq 回 1 → 与「已派活」同键被 QQ 静默丢弃（status 仍 sent、零报错）
+      expect(h2.adapter.seqs).toEqual([2]);
+    } finally { await h2.dispose(); }
+  });
+
+  it('序号按 msgRef 独立计数；主动消息（notify 无被动锚）不分配序号', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '第二条' }));
+      await waitUntil(() => h.po.dispatched.length === 2);
+      expect((await h.svc.replyToSource('qqb-m-1', '一')).ok).toBe(true);
+      expect((await h.svc.replyToSource('qqb-m-2', '二')).ok).toBe(true);
+      expect((await h.svc.replyToSource('qqb-m-1', '一二')).ok).toBe(true);
+      expect((await h.svc.notifySend({ channel: 'qq', openid: 'u1', text: '主动' })).ok).toBe(true);
+      expect(h.adapter.seqs).toEqual([1, 1, 2, undefined]);
     } finally { await h.dispose(); }
   });
 });

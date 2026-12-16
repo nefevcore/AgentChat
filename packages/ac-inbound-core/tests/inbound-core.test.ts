@@ -69,6 +69,40 @@ describe('持久化往返（toJSON / fromJSON）', () => {
     expect(settled?.digest).toBe(true);
   });
 
+  it('cr-1796 被动序号表随表落盘再恢复——同 msgRef 跨宿主重启续增，不回到 1（重启前已发的回复不会被撞键丢弃）', () => {
+    const t = newTable();
+    expect(t.nextSeq('m-1')).toBe(1);
+    expect(t.nextSeq('m-1')).toBe(2);
+    expect(t.nextSeq('m-2')).toBe(1); // 按 msgRef 独立计数
+    const back = PairingTable.fromJSON(JSON.parse(JSON.stringify(t.toPersist())), () => clock);
+    expect(back.nextSeq('m-1')).toBe(3);
+    expect(back.nextSeq('m-2')).toBe(2);
+  });
+
+  it('cr-1796 toPersist 含记录快照（toJSON 仍是纯记录数组）；旧裸数组落盘形态兼容读（序号表为空）', () => {
+    const t = newTable();
+    t.register({ requestId: 'S1', source: SRC, conversationId: 'conv-a' });
+    const persist = JSON.parse(JSON.stringify(t.toPersist())) as { records: unknown[]; seqs: unknown[] };
+    expect(persist.records).toEqual(JSON.parse(JSON.stringify(t.toJSON())));
+    expect(persist.seqs).toEqual([]);
+    const legacy = PairingTable.fromJSON(JSON.parse(JSON.stringify(t.toJSON())));
+    expect(legacy.get('S1')?.conversationId).toBe('conv-a');
+    expect(legacy.nextSeq('m-1')).toBe(1);
+  });
+
+  it('cr-1796 序号表按末次分配时刻裁剪（超被动窗的锚不再有被动回复，序号随之失效）', () => {
+    const t = newTable();
+    t.nextSeq('m-1');
+    tick(30 * 60_000);
+    t.nextSeq('m-1'); // 末次分配时刻刷新
+    t.nextSeq('m-2');
+    tick(45 * 60_000);
+    expect(t.pruneSeqs(60 * 60_000)).toBe(0); // 两者距末次分配均 45min（窗内）
+    tick(20 * 60_000);
+    expect(t.pruneSeqs(60 * 60_000)).toBe(2); // 65min → 裁
+    expect(t.nextSeq('m-1')).toBe(1); // 裁后重新起算（该锚已超窗，此后走主动消息，序号无关）
+  });
+
   it('expireChannel 级联 steer 并入条目（与 expire 同契约——随主同生共死）', () => {
     const t = newTable();
     t.register({ requestId: 'M1', source: SRC, conversationId: 'conv-a' });
