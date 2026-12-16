@@ -382,6 +382,16 @@
       "path": "packages/ac-browser"
     },
     {
+      "id": "computer",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "电脑操作（computer use：截屏 / 鼠标 / 键盘）",
+      "requires": [
+        "tools"
+      ],
+      "path": "packages/ac-computer-use"
+    },
+    {
       "id": "fs-search",
       "tree": "shell",
       "zone": "capability",

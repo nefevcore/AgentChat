@@ -15,11 +15,11 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const byId = (rows: Array<{ id: string }>) => [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 describe('cr-1033 包自述能力行聚合', () => {
-  it('聚合面：24 行覆盖全部能力行（id 全集锚定——cr-1118 archive 归基座；cr-1182 datetime 归基座；cr-1793 issue-tools 退役）', () => {
+  it('聚合面：25 行覆盖全部能力行（id 全集锚定——cr-1118 archive 归基座；cr-1182 datetime 归基座；cr-1791 computer；cr-1793 issue-tools 退役）', () => {
     const aggregated = byId(aggregatePackageRows(REPO_ROOT));
-    expect(aggregated).toHaveLength(24);
+    expect(aggregated).toHaveLength(25);
     expect(aggregated.map((r) => r.id)).toEqual([
-      'artifacts', 'ask-questions', 'auto-title', 'bench', 'browser',
+      'artifacts', 'ask-questions', 'auto-title', 'bench', 'browser', 'computer',
       'fs-search', 'fs-tools', 'goal', 'harness-tools', 'math', 'mcp',
       'memory', 'messaging-tools', 'plugin-dev', 'restart', 'run-code', 'sap-adt', 'session-query', 'shell-tools',
       'skill', 'str-replace-editor', 'subagent', 'todo', 'web-tools',
@@ -32,6 +32,7 @@ describe('cr-1033 包自述能力行聚合', () => {
     expect(shellRowsPkg.map((r) => r.id).sort()).toEqual(['auto-title', 'plugin-dev', 'restart', 'session-query']); // cr-1118：archive 归基座骨架
     expect(rows.filter((r) => r.name === 'link:packages/ac-web-tools').map((r) => r.id)).toEqual(['web-tools']); // cr-1717：browser 行拆出独立包
     expect(rows.filter((r) => r.name === 'link:packages/ac-browser').map((r) => r.id)).toEqual(['browser']);
+    expect(rows.filter((r) => r.name === 'link:packages/ac-computer-use').map((r) => r.id)).toEqual(['computer']); // cr-1791
   });
 
   it('词汇白名单 / 撞名 / 缺 id fail-loud', () => {

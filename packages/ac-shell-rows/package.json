@@ -73,6 +73,7 @@
     "ac-math": "workspace:*",
     "ac-web-tools": "workspace:*",
     "ac-browser": "workspace:*",
+    "ac-computer-use": "workspace:*",
     "ac-sap-adt": "workspace:*",
     "ac-mcp": "workspace:*",
     "ac-jobs": "workspace:*",

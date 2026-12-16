@@ -4,6 +4,9 @@ packages:
   - 'apps/*'
   - 'desktop'
 allowBuilds:
+  # cr-1791：@jitsi/robotjs 自带各平台 N-API 预编译（prebuilds/），安装脚本仅在
+  # 无预编译时才编译——显式拒绝以保持安装零工具链依赖；运行时 node-gyp-build 直取预编译
+  '@jitsi/robotjs': false
   '@vue-office/docx': true
   '@vue-office/excel': true
   '@vue-office/pptx': true

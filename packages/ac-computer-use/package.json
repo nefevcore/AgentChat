@@ -1,0 +1,45 @@
+{
+  "name": "ac-computer-use",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "电脑操作行：computer 工具（computer use——截屏注入 + 鼠标/键盘动作；@jitsi/robotjs 执行器住子进程）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "ac": {
+    "rows": [
+      {
+        "id": "computer",
+        "description": "电脑操作（computer use：截屏 / 鼠标 / 键盘）",
+        "requires": [
+          "tools"
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "@jitsi/robotjs": "^0.6.24",
+    "ac-agents": "workspace:*",
+    "ac-conv-keys": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-agent-loop": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "ac-image-size": "workspace:*",
+    "ac-llm": "workspace:*",
+    "ac-tools": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}
