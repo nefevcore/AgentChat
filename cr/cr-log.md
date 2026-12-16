@@ -1785,4 +1785,8 @@
 - 【cr-1764 2026-12-15 补齐未声明单元：group.contractText / subagent.maxDepth / fs-tools.versioning（键名统一）】
 - 【cr-1765 2026-12-16 fix(conversation,permission-gate): 子 Agent 完成回执 origin 词 subagent→job——cr-1578 与 cr-1377 会话来由白名单撞词：回执轮把发起会话钉成 subagent 身份、审批门走 cr-1394 快照臂跳过三层设置链（会话级覆盖失效、用户直发消息亦 fail-closed）；recordSessionOrigin 固化排除事件信封（不变量：会话来由只来自话语信封 meta.origin）；cr-1394 臂 veto 文案去误导 [#session ]】
 - 【cr-1766 2026-12-16 fix(test): 上一批 cr-1759~1764 遗留 4 红收口——max-depth fixture（cannot set agents without provide）/ budget-freeze / ticket-ledger 时序断言】
+- 【cr-1767 2026-12-16 inbound 任务账/配对表落盘吞错（cr-1766 遗留交接）：复现证实 rename 失败假设，坐实则裁决并修持久性 [#inbound ]】
+- 【cr-1768 2026-12-16 fix(shell-tools): job logs 补状态字段（运行中空日志非答案诱发轮询）+ pwsh 前置 BufferSize 放宽对象输出 120 列折行 + 后台启动回执提示勿管道截断（01a27a69 会话复盘）】
+- 【cr-1769 2026-12-16 feat(shell-tools): 前台命令输出截断时完整体自动落盘（Agent 基准 .shell-output/，read/grep 可达），结果带 output_file】
+- 【cr-1770 2026-12-16 feat(shell-tools,jobs): job logs 分页（offset/head/grep 三模式 + 行计数）+ 完成通知尾部预览按失败档放大（exit≠0 → 4K）+ pwsh 命令尾追加 exit $LASTEXITCODE 透传原生命令退出码】
 

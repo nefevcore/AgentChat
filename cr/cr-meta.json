@@ -3005,6 +3005,40 @@
    "refs": [
     1764
    ]
+  },
+  "1767": {
+   "status": "done",
+   "scopes": [
+    "#persistence"
+   ],
+   "refs": [
+    1766
+   ]
+  },
+  "1768": {
+   "status": "done",
+   "scopes": [
+    "#shell-tools",
+    "#jobs"
+   ],
+   "refs": []
+  },
+  "1769": {
+   "status": "done",
+   "scopes": [
+    "#shell-tools"
+   ],
+   "refs": []
+  },
+  "1770": {
+   "status": "doing",
+   "scopes": [
+    "#shell-tools",
+    "#jobs"
+   ],
+   "refs": [
+    1768
+   ]
   }
  }
 }
