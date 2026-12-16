@@ -1,6 +1,6 @@
 {
- "scannedHead": "abee4975c07bdeb31c1b4bf9a0ab82c944a83d5c",
- "generatedAt": "2026-12-16T09:51:55.870Z",
+ "scannedHead": "9c0d529af719ae595b3cf1ff02df4e2d5fc56d7d",
+ "generatedAt": "2026-12-16T16:57:45.826Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12026,6 +12026,11 @@
     "sha": "abee4975c07bdeb31c1b4bf9a0ab82c944a83d5c",
     "date": "2026-12-16",
     "subject": "feat(webui): cr-1784~1790 Agent 设置顶部锚点索引演进——人格入口条去灰底（cr-1784）；分区级锚点索引吸顶 + useAnchorIndex 工厂（cr-1785）；扁平化 + 行配置单元并入 + kit Tabs line 语言（cr-1786）；索引拆平——声明单元与手写分区平级、分区改名「能力配置」（cr-1787）；单行横向滚动 + 滚到底=末项（cr-1788）；按参考稿改药丸项 + 左右箭头钮（cr-1789）；选中态改淡主色底同左树叶（cr-1790）"
+   },
+   {
+    "sha": "a49aab3727352ecc0c25c02b137f6c8bd9770c88",
+    "date": "2026-12-16",
+    "subject": "chore(cr): cr-1784~1790 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 abee4975 入反向索引）"
    }
   ],
   "1785": [
@@ -12068,6 +12073,77 @@
     "sha": "abee4975c07bdeb31c1b4bf9a0ab82c944a83d5c",
     "date": "2026-12-16",
     "subject": "feat(webui): cr-1784~1790 Agent 设置顶部锚点索引演进——人格入口条去灰底（cr-1784）；分区级锚点索引吸顶 + useAnchorIndex 工厂（cr-1785）；扁平化 + 行配置单元并入 + kit Tabs line 语言（cr-1786）；索引拆平——声明单元与手写分区平级、分区改名「能力配置」（cr-1787）；单行横向滚动 + 滚到底=末项（cr-1788）；按参考稿改药丸项 + 左右箭头钮（cr-1789）；选中态改淡主色底同左树叶（cr-1790）"
+   }
+  ],
+  "1791": [
+   {
+    "sha": "9292a4aa38421f49db5d0eb9b527c16131b4af03",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1791/cr-1797 computer use 台账入索引 + meta 收口"
+   },
+   {
+    "sha": "980a7775decb1c3d696519fc353f6f0f2b7d013a",
+    "date": "2026-12-17",
+    "subject": "feat(computer-use): cr-1791/cr-1797 computer use 工具行——截屏注入 + 鼠标键盘动作 + Windows 无障碍 ui_* 动作族"
+   }
+  ],
+  "1792": [
+   {
+    "sha": "13a9f868d37ae04ba2e39cc6e55a65a007ab1b0a",
+    "date": "2026-12-16",
+    "subject": "feat(webui): cr-1792 会话顶栏控件风格统一——32px 命中盒/--r-sm 圆角/16px lucide 图标/--bg-hover hover；模式徽标中性化；任务 chip 去青蓝紫硬编码；占用环常态改主色 + 状态小字走墨色档；下拉/返回/更多菜单同语言并补键盘与展开语义"
+   }
+  ],
+  "1793": [
+   {
+    "sha": "67ce0196aa7afbcd19878e7509d6303c3d200a71",
+    "date": "2026-12-16",
+    "subject": "chore(cr): cr-1793~1795 退役 issue 功能台账入索引 + meta 收口"
+   },
+   {
+    "sha": "cb0e8618364088584cfde5ef9de051b537135d7e",
+    "date": "2026-12-16",
+    "subject": "refactor(issue): cr-1793 退役 issue 功能（一）—— 删除 ac-issue-tools 扩展/工具行及注册装配"
+   }
+  ],
+  "1794": [
+   {
+    "sha": "1a43162724e5779a2f3deb7301d2eacdf1d8f92f",
+    "date": "2026-12-16",
+    "subject": "refactor(issue): cr-1794 退役 issue 功能（二）—— 摘除 issueSubmit 会话键与 ISSUE 反馈设置节"
+   }
+  ],
+  "1795": [
+   {
+    "sha": "28fd8845a92293dcb10af4575d5559a803851595",
+    "date": "2026-12-16",
+    "subject": "docs(issue): cr-1795 退役 issue 功能（三）—— 同步现行文档与兼容说明"
+   }
+  ],
+  "1796": [
+   {
+    "sha": "2964e7b359766de6455e0cf887aefd8e202ace76",
+    "date": "2026-12-17",
+    "subject": "fix(inbound): cr-1796 被动回复序号改配对表持久化——宿主重启后适配器进程内 msg_seq 计数清零回 1，与重启前已发的「已派活」撞 (msg_id, msg_seq) 键被 QQ 静默丢弃、终稿整条丢失；Recipient.seq 契约 + PairingTable 序号表（nextSeq/pruneSeqs，分配即落盘、随被动窗裁剪）+ 落盘形态 { records, seqs } 兼容读旧数组；qqbot 进程内计数降为无行侧供给时的兜底；排障手册补该形态"
+   }
+  ],
+  "1797": [
+   {
+    "sha": "9292a4aa38421f49db5d0eb9b527c16131b4af03",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1791/cr-1797 computer use 台账入索引 + meta 收口"
+   },
+   {
+    "sha": "980a7775decb1c3d696519fc353f6f0f2b7d013a",
+    "date": "2026-12-17",
+    "subject": "feat(computer-use): cr-1791/cr-1797 computer use 工具行——截屏注入 + 鼠标键盘动作 + Windows 无障碍 ui_* 动作族"
+   }
+  ],
+  "1798": [
+   {
+    "sha": "9c0d529af719ae595b3cf1ff02df4e2d5fc56d7d",
+    "date": "2026-12-17",
+    "subject": "feat(browser): cr-1798 连接模式 launch 一次性 / profile 持久登录 / endpoint 外接——登录态支持与连接所有权语义"
    }
   ]
  }
