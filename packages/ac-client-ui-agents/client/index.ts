@@ -434,7 +434,7 @@ export const rosterClientPlugin = clientPlugin({
         id: 'webui-domain-agents.settings',
         component: defineAsyncComponent(() => import('./AgentSettingsHost.vue')),
         order: 10,
-        meta: { section: 'agents', label: 'Agent 设置' },
+        meta: { section: 'agents', label: 'Agent 设置', group: 'main' }, // 常用区首叶（cr-1771）
       }),
     );
     // 会话头 Agent 动作族（会话区重构自 ConversationView 内联迁域归位：

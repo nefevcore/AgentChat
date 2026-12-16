@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // ============================================================
 // SettingsPanel.vue —— 统一设置面板（替代 GlobalSettings + AgentSettings）
-// 纯壳：左树（叶自 settings:section 席位派生 ∪ 声明目录节，cr-1757）+ 节选举
+// 纯壳：左树（叶自 settings:section 席位派生 ∪ 声明目录节，cr-1757；按 group
+// 分块——常用置顶字重加粗、其余以分隔线相接，cr-1771）+ 节选举
 // （域行节 / 目录派生节 / 域行节追加声明组）+ 全局保存编排
 // 数据：域节/插件页签自理取数，壳层只编排全局配置（agent 编辑已迁
 // ui-agents——M29 P1-3b）
@@ -11,7 +12,7 @@ import { useSettings } from '../useSettings.ts';
 import { Button, Icon, StatusDot, toastOk } from '@agentchat/webui-kit';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { sortedSettingsTabs, resolveTabProps } from '../extensionTabs.ts';
-import { mergeSectionLeaves } from '../sectionTree.ts';
+import { mergeSectionLeaves, groupSectionLeaves, type SectionLeaf } from '../sectionTree.ts';
 import { useClientContext } from 'ac-client-runtime';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import type { SlotEntry } from 'ac-client-slots';
@@ -41,7 +42,6 @@ const errorText = computed(() => settings.error.value);
 //    节叶（config/schema 的 globalConfigSections——组级 section 路由的目标节，
 //    cr-1757；同 id 域行优先、同轴 order 合并），动态全局插件页签
 //    （settings-tab:global）order 升序追加其后 ──
-type TreeNode = { id: string; label: string; description?: string };
 
 // settings:section 版本计数轴（D14）：声明/注册/撤销/退位均递增——
 // 左树叶与右区节选举共用的响应式锚（域行装卸 → 叶/节即时出现/消失）
@@ -56,10 +56,14 @@ const sectionEntries = computed<readonly SlotEntry[]>(() => {
   return clientCtx?.slots.entries('settings:section') ?? [];
 });
 
-const tree = computed<TreeNode[]>(() => [
+const tree = computed<SectionLeaf[]>(() => [
   ...mergeSectionLeaves(sectionEntries.value, settings.schemaSections.value),
   ...sortedSettingsTabs.value.map(tab => ({ id: `ui-tab:${tab.id}`, label: tab.label })),
 ]);
+
+/** 左树分块（cr-1771）：常用区置顶字重加粗、其余区以分隔线相接——左树与
+ *  窄屏下拉同一份块序；插件页签（ui-tab:*）未认领分区，落次级区尾（order 100） */
+const treeBlocks = computed(() => groupSectionLeaves(tree.value));
 
 // 默认选中守卫：选中叶不在场（行卸载 / 初始默认缺席）→ 回落偏好叶
 // （agents——壳 UX 偏好常量，非域知识）否则首叶；深链
@@ -240,25 +244,32 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
         <!-- 窄屏节下拉面板（全节竖列；选择即收） -->
         <Transition name="sp-nav">
           <div v-if="navOpen" class="sp-nav-drop">
-            <button
-              v-for="node in tree" :key="node.id"
-              class="sp-nav-item" :class="{ active: selectedNode === node.id }" :aria-current="selectedNode === node.id ? 'true' : undefined"
-              @click="selectNode(node.id)"
-            >{{ node.label }}</button>
-          </div>
+            <template v-for="(block, bi) in treeBlocks" :key="block.group">
+              <div v-if="bi > 0" class="sp-nav-divider" role="separator" />
+              <button
+                v-for="node in block.leaves" :key="node.id"
+                class="sp-nav-item" :class="{ active: selectedNode === node.id, 'is-main': node.group === 'main' }" :aria-current="selectedNode === node.id ? 'true' : undefined"
+                @click="selectNode(node.id)"
+              >{{ node.label }}</button>
+            </template>          </div>
         </Transition>
 
         <div class="sp-body">
           <!-- 左侧树（2026-09-11 左树数据化：平铺叶自 settings:section 席位派生 +
                settings-tab:global 动态页签追加——行卸载叶同步退场） -->
           <nav class="sp-tree" aria-label="设置分区">
-            <button
-              v-for="node in tree" :key="node.id"
-              type="button"
-              class="sp-tree-leaf sp-root-leaf"
-              :aria-current="selectedNode === node.id ? 'true' : undefined" :class="{ active: selectedNode === node.id }"
-              @click="selectNode(node.id)"
-            >{{ node.label }}</button>
+            <!-- 分块渲染（cr-1771）：常用区叶字重加粗；其余区以分隔线相接、不画区名 -->
+            <template v-for="(block, bi) in treeBlocks" :key="block.group">
+              <div v-if="bi > 0" class="sp-tree-divider" role="separator" />
+              <button
+                v-for="node in block.leaves" :key="node.id"
+                type="button"
+                class="sp-tree-leaf sp-root-leaf"
+                :aria-current="selectedNode === node.id ? 'true' : undefined"
+                :class="{ active: selectedNode === node.id, 'is-main': node.group === 'main' }"
+                @click="selectNode(node.id)"
+              >{{ node.label }}</button>
+            </template>
           </nav>
 
           <!-- 右侧内容 -->
@@ -375,7 +386,9 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
   background: none; color: var(--text-2); font-size: 14px; cursor: pointer;
 }
 .sp-nav-item.active { background: var(--role-selected-bg); color: var(--text-1); font-weight: 500; }
-/* 窄屏 toggle/drop 显示规则并入文件末尾统一媒体块（cr-37 顺序纪律） */
+/* 窄屏下拉同款分块（cr-1771）：常用叶加粗 + 区间分隔线（缩进对齐叶文字） */
+.sp-nav-item.is-main { font-weight: 600; color: var(--text-1); }
+.sp-nav-divider { height: 1px; flex-shrink: 0; margin: var(--space-1) 14px 0; background: var(--line); }/* 窄屏 toggle/drop 显示规则并入文件末尾统一媒体块（cr-37 顺序纪律） */
 .sp-nav-enter-active, .sp-nav-leave-active { transition: opacity var(--dur-fast), transform var(--dur-fast); }
 .sp-nav-enter-from, .sp-nav-leave-to { opacity: 0; transform: translateY(-6px); }
 
@@ -429,6 +442,10 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
   box-shadow: none;
 }
 .sp-root-leaf { padding-left: 10px; }
+/* 分块（cr-1771）：常用区叶字重加粗——规则置于 .active 之后（同特异性靠顺序：
+   选中态的 500 不得把常用叶压回常规）；区与区之间只画分隔线、不画区名 */
+.sp-tree-leaf.is-main { font-weight: 600; color: var(--text-1); }
+.sp-tree-divider { height: 1px; margin: var(--space-2) 10px; background: var(--line); }
 
 /* cr-33 横滚胶囊叶样式已随 cr-37 下拉形态退役（树窄屏整体隐藏） */
 

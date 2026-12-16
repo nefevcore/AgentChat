@@ -26,8 +26,8 @@ export const llmPoolClientPlugin = clientPlugin({
       ctx.slots.register('settings:section', {
         id: 'webui-domain-llm-pool.llm',
         component: LlmPoolsHostAsync,
-        order: 20,
-        meta: { section: 'llmPools', label: '模型管理' },
+        order: 13, // 常用区组内序（cr-1771）：Agent 设置 10 / 通用 11 / 默认会话设置 12 之后
+        meta: { section: 'llmPools', label: '模型管理', group: 'main' },
       }),
     );
   },

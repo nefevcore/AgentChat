@@ -20,11 +20,12 @@ export const desktopStorageClientPlugin = clientPlugin({
       ctx.slots.register('settings:section', {
         id: 'webui-desktop-storage.storage',
         component: StorageHostAsync,
-        // 挂系统区尾部（全局设置 10 / 模型管理 20 / 搜索 25 …之后）
+        // 系统区（cr-1771）：插件与装配 40 之后、远程设备 95 之前——order 只是组内序
         order: 90,
         meta: {
           section: 'storage',
           label: '存储管理',
+          group: 'system',
           description: '数据根是 AgentChat 全部数据的存放位置（会话、记忆、工作区文件）。仅桌面版可修改。',
         },
       }),

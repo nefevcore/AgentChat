@@ -25,7 +25,7 @@ export const pluginRegistryClientPlugin = clientPlugin({
         id: 'webui-domain-plugin-registry.assembly',
         component: BaseAssemblyHostAsync,
         order: 40,
-        meta: { section: 'pluginAssembly', label: '插件与装配' },
+        meta: { section: 'pluginAssembly', label: '插件与装配', group: 'system' },
       }),
     );
   },

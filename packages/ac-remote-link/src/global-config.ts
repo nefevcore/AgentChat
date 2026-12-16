@@ -12,9 +12,8 @@
 // ============================================================
 import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 
-/** 面板落点节（cr-1757）：与 ui-remote 行的叶同 id 同词条——叶由域行优先派生，本声明兜底 */
-export const globalConfigSections: GlobalConfigSection[] = [
-  { id: 'remote', label: '远程设备', order: 95 },
+/** 面板落点节（cr-1757）：与 ui-remote 行的叶同 id 同词条同分区（system，cr-1771）——叶由域行优先派生，本声明兜底 */export const globalConfigSections: GlobalConfigSection[] = [
+  { id: 'remote', label: '远程设备', order: 95, group: 'system' },
 ];
 
 export const globalConfig: GlobalConfigGroup[] = [

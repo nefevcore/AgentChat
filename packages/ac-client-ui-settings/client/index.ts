@@ -32,7 +32,8 @@ declare module 'ac-client-slots' {
      *
      * 贡献 meta 契约：{ section: 选举键（selectedNode 匹配），
      * label: 左树叶词条, description?: 内容区节头的一句说明（cr-1716——壳画
-     * 「节名 + 说明」；自带头部的域节不贡献） } + 顶层 order（叶序轴，升序
+     * 「节名 + 说明」；自带头部的域节不贡献）, group?: 左树分区（cr-1771：
+     * main 常用 / capability 缺省 / system 系统） } + 顶层 order（组内叶序轴，升序
      * 稳定）。左树叶与
      * 右区内容同席派生（sectionTree.ts）——一节一叶同源，行装卸叶/节
      * 同步退场。出厂贡献：模型管理 ← ui-llm-pool、搜索引擎 ←
@@ -81,8 +82,8 @@ export const settingsClientPlugin = clientPlugin({
       description: '设置节选举席（SettingsPanel 按 selectedNode × meta.section 选举渲染；左树叶自贡献 meta.label + 顶层 order 派生——一节一叶同源，行装卸叶/节同步退场；M28 P2 / M30 D1 / 2026-09-11 左树数据化）',
       ownerProps: { noExtraTogglePath: true },
     });
-    // 「通用」节（order 10 头位，域行大件节〔agents 20 / llmPools 20 / …〕
-    // 之前）：跨域的实例级全局配置——声明目录里无 section 的组（cr-1684 声明
+    // 「通用」节（常用区第 2 位：order 11——Agent 设置 10 之后；order 自 cr-1771
+    // 起只是组内序）：跨域的实例级全局配置——声明目录里无 section 的组（cr-1684 声明
     // 驱动；cr-1757 起域专属组按 section 路由到各域节，由面板壳以同一泛化渲染器
     // 画——目录派生叶 / 域行节追加）。本席零键清单；cr-1097 的 devMode 硬编码
     // 已随声明面退役
@@ -90,10 +91,11 @@ export const settingsClientPlugin = clientPlugin({
       ctx.slots.register('settings:section', {
         id: 'webui-base-settings.general',
         component: DeclaredGroupsSectionAsync,
-        order: 10,
+        order: 11,
         meta: {
           section: 'general',
           label: '通用',
+          group: 'main',
           description: '跨域的实例级全局配置——每一项由其所属插件包声明；保存即落盘，生效时机见各项说明。域专属配置见各自设置节（文件 / 记忆归档 / 权限审批 / 入向通道 / MCP 服务器 / 远程设备）。',
         },
       }),

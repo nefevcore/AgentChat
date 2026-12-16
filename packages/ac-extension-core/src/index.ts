@@ -199,7 +199,7 @@ export interface AgentConfigEntry extends AgentConfigGroup {
 
 /**
  * 设置节声明（cr-1757 2026-12-15）：组级 section 路由的目标节——设置面板左树
- * 叶的词条 / 节头说明 / 叶序。声明模块可选导出 globalConfigSections:
+ * 叶的词条 / 节头说明 / 叶序 / 分区（cr-1771）。声明模块可选导出 globalConfigSections:
  * GlobalConfigSection[]；多包共享一节须声明同一份（聚合闸深相等）。既有域节
  * （前端行贡献的 settings:section 叶）沿用同一 id：叶由域行优先派生，节声明是
  * 摘掉域行后的兜底叶来源（声明组仍可达——面板用同一泛化渲染器画）。
@@ -211,9 +211,14 @@ export interface GlobalConfigSection {
   label: string;
   /** 节头一句说明（可省——未声明不画节头） */
   description?: string;
-  /** 叶序轴（与域行叶同轴合并排序；升序稳定；缺省 100） */
+  /** 叶序轴（组内序；升序稳定；缺省 100）——组间先后由 group 决定，不跨区比大小（cr-1771） */
   order?: number;
+  /** 左树分区（cr-1771；与域行叶 meta.group 同一词汇）：常用区置顶字重加粗，其余区以分隔线相接、不画区名。缺省 = capability */
+  group?: SettingsSectionGroup;
 }
+
+/** 设置左树分区词汇（cr-1771） */
+export type SettingsSectionGroup = 'main' | 'capability' | 'system';
 
 /** 节目录投影条目（聚合产物：节声明 + owners = 声明包目录名并集；宿主 config/schema 载荷） */
 export interface GlobalConfigSectionEntry extends GlobalConfigSection {

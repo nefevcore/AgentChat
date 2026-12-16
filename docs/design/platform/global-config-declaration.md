@@ -1,7 +1,7 @@
 # 全局配置声明契约（global-config-declaration）
 
 > 性质：域深设计——实例级全局配置键的元数据单源（owning 包自述）、构建期聚合投影，与设置「通用」节的声明驱动渲染；附全仓全局配置点普查与分流裁决。
-> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节；cr-1692 2026-12-10 同节并列「工具审批」新会话初值行（会话键，非本契约——分界见 §四 / §七）；cr-1694 2026-12-10 权限审批缺省处置迁回「通用」节；cr-1698 2026-12-10 字段 `section` 面板路由机制整体退役——实例级配置项一律渲染在「通用」节；cr-1757 2026-12-15 组级 `section` 路由 + 节声明 `globalConfigSections`——实例级配置按域归节（权限审批 / 文件 / 记忆归档 / 入向通道 / MCP 服务器 / 远程设备），通用只留跨域项（开发者模式 / 时区）；cr-1759 2026-12-15 审批 Agent 层并入四档（§四 permission-gate 行值域说明）；cr-1760 2026-12-15 **per-Agent 单元字段进声明面**（§八：`agentConfig` 契约 + 派生全局组 + Agent 设置「行配置」分区；`ExtensionMeta.fields` 退役，cr-1684「per-Agent 全局默认层不进声明面」裁决作废）；cr-1762 2026-12-15 基座视图写读分离修复（「行内 config」与「全局默认层」两个载体正名，§二分界表）；cr-1763 2026-12-15 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举 / 布尔补「缺省」徽章（§七裁决表）；cr-1764 2026-12-15 补齐 group / subagent / fs-tools 单元声明（协作与委派节；fs-tools.versioning 全局层键名统一——`settings.fileVersions.versioning` 分叉收编）；web-tools per-Agent 读取面退役
+> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节；cr-1692 2026-12-10 同节并列「工具审批」新会话初值行（会话键，非本契约——分界见 §四 / §七）；cr-1694 2026-12-10 权限审批缺省处置迁回「通用」节；cr-1698 2026-12-10 字段 `section` 面板路由机制整体退役——实例级配置项一律渲染在「通用」节；cr-1757 2026-12-15 组级 `section` 路由 + 节声明 `globalConfigSections`——实例级配置按域归节（权限审批 / 文件 / 记忆归档 / 入向通道 / MCP 服务器 / 远程设备），通用只留跨域项（开发者模式 / 时区）；cr-1759 2026-12-15 审批 Agent 层并入四档（§四 permission-gate 行值域说明）；cr-1760 2026-12-15 **per-Agent 单元字段进声明面**（§八：`agentConfig` 契约 + 派生全局组 + Agent 设置「行配置」分区；`ExtensionMeta.fields` 退役，cr-1684「per-Agent 全局默认层不进声明面」裁决作废）；cr-1762 2026-12-15 基座视图写读分离修复（「行内 config」与「全局默认层」两个载体正名，§二分界表）；cr-1763 2026-12-15 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举 / 布尔补「缺省」徽章（§七裁决表）；cr-1764 2026-12-15 补齐 group / subagent / fs-tools 单元声明（协作与委派节；fs-tools.versioning 全局层键名统一——`settings.fileVersions.versioning` 分叉收编）；web-tools per-Agent 读取面退役；cr-1771 2026-12-16 节声明与域行叶增分区 `group`（§3.1 / §3.5——左树常用区置顶，order 收为组内序）
 > 读者：要新增或修改 `config.json` 实例级配置键或 per-Agent 单元字段的行包作者；要给设置面板加配置点 / 设置节的人。
 
 ## 一、设计目标
@@ -44,7 +44,8 @@
 | 字段 | 取值 | 说明 |
 |---|---|---|
 | 节 `id` | 单段词 | = 组 `section` 引用键；既有域节沿用其选举键（如 ui-remote 的 `remote`） |
-| 节 `label` / `description` / `order` | — | 左树叶词条 / 节头说明（壳画）/ 叶序（与域行叶同轴合并排序，缺省 100） |
+| 节 `label` / `description` / `order` | — | 左树叶词条 / 节头说明（壳画）/ 组内叶序（与域行叶同轴合并排序，缺省 100；组间先后归 `group`） |
+| 节 `group` | `main` / `capability`（缺省）/ `system` | 左树分区（cr-1771）：常用区置顶、叶字重加粗；其余区以分隔线相接、不画区名。与域行叶 `meta.group` 同一词汇——分区归属由贡献方自述，壳只持块序与呈现 |
 
 目录投影 = 组条目（组 + `owner` 声明包目录名——溯源锚）+ 节条目（节 + `owners` 声明包并集）。
 
@@ -92,7 +93,7 @@
 | 提交 | 布尔 / 枚举选择即写；文本类失焦提交（数值空 = 删键；格式闸不过 = toast + 回显现值；与现值相同 = 空操作） |
 | 默认态 | 键在场 = 已设置（出现「恢复缺省」）；显式值 ≠ 声明缺省 = 非默认（左主色分栏条） |
 | 反馈 | 保存 / 恢复缺省 → toast（带生效时机文案）；在途写期间控件禁用 |
-| 落点 | 组按 `section` 路由（cr-1757）——三形态：无 section = 通用节（settings 行的 `settings:section` 席位条目，自带本组件；只留跨域项）；声明节无域行认领 = 目录派生叶、整节本组件；域行贡献了叶 = 域组件在上、本组件追加其后（如「远程设备」：设备管理面 + 远程链路组；壳传 class 收紧顶距）。左树叶 = `mergeSectionLeaves`（域行叶 ∪ 目录节叶：同 id 域行优先、order 同轴稳定）。全仓对账门 `packages/ac-client-ui-settings/tests/declared-field-write.test.ts`（写入单实现 / 既有域节不直连 `config/set` / 字段级无 `section` / 组 section 指向节目录 + 落点分布锁 / 「默认会话设置」节不消费声明目录） |
+| 落点 | 组按 `section` 路由（cr-1757）——三形态：无 section = 通用节（settings 行的 `settings:section` 席位条目，自带本组件；只留跨域项）；声明节无域行认领 = 目录派生叶、整节本组件；域行贡献了叶 = 域组件在上、本组件追加其后（如「远程设备」：设备管理面 + 远程链路组；壳传 class 收紧顶距）。左树叶 = `mergeSectionLeaves`（域行叶 ∪ 目录节叶：同 id 域行优先、order 同轴稳定）→ `groupSectionLeaves` 分块（cr-1771：常用 → 能力与行为 → 系统；order 只是组内序，未认领分区的叶落次级区）。全仓对账门 `packages/ac-client-ui-settings/tests/declared-field-write.test.ts`（写入单实现 / 既有域节不直连 `config/set` / 字段级无 `section` / 组 section 指向节目录 + 落点分布锁 / 「默认会话设置」节不消费声明目录） |
 
 ## 四、全仓全局配置点普查与分流（cr-1684）
 
@@ -141,8 +142,8 @@
 | `packages/*/src/global-config.ts` | 各 owning 包声明模块（§四清单） |
 | `packages/ac-client-ui-settings/client/generalModel.ts` | 声明 → 控件映射 / 取值 / 默认态 / 提交类型闸（纯函数）；单测 `tests/general-model.test.ts` |
 | `packages/ac-client-ui-settings/client/components/DeclaredGroupsSection.vue` | 声明驱动节：按 `props.section` 过滤目录组泛化渲染（通用 / 目录派生节 / 域行节追加三形态挂载） |
-| `packages/ac-client-ui-settings/client/sectionTree.ts` | 左树叶派生：`deriveSectionLeaves`（域行叶）+ `mergeSectionLeaves`（∪ 目录节叶，同 id 域行优先、order 同轴） |
-| `packages/ac-client-ui-settings/client/components/SettingsPanel.vue` | 面板壳：叶合并 + 节选举三形态（域行节 + 追加 / 目录派生节 / 插件页签） |
+| `packages/ac-client-ui-settings/client/sectionTree.ts` | 左树叶派生：`deriveSectionLeaves`（域行叶）+ `mergeSectionLeaves`（∪ 目录节叶，同 id 域行优先、order 同轴）+ `groupSectionLeaves`（按分区 `group` 分块，cr-1771） |
+| `packages/ac-client-ui-settings/client/components/SettingsPanel.vue` | 面板壳：叶合并 + 分块渲染（常用区字重加粗 / 区间分隔线，cr-1771）+ 节选举三形态（域行节 + 追加 / 目录派生节 / 插件页签） |
 | `packages/ac-client-ui-settings/client/useSettings.ts` | 壳层 schema 状态（`schemaGroups` / `schemaSections`——叶合并与追加判据的数据源） |
 | `packages/ac-client-ui-settings/client/components/DeclaredConfigField.vue` | 声明字段行（控件 / 提交 / 默认态 / 反馈） |
 | `packages/ac-client-ui-settings/client/configWriter.ts` | 声明键单键写编排（串行化 + 回读现值 + 反馈） |
@@ -154,7 +155,7 @@
 
 ## 六、反模式与已知债
 
-**反模式**（发现即改）：面板或视图写死键清单 / 键路径字面量（声明之外的第二份键名）；声明模块引入口模块或带装载副作用；缺省值写字面量而不引实现常量；声明未注册域的键（gen 即红）；手改 `row-catalog.json`；在共用件之外直连 `config/set` 渲染声明字段（含既有域节自画声明键编辑器）；组 `section` 指向未声明节 / 共享节多包声明走散（gen 即红）；**同键双手写**（单元字段派生组之外再手写 `globalConfig` 组——gen 即红）；Agent 面板组件直连 `agents/update-config` 写声明单元键（写口单实现 = `rosterApi`）；Agent 面板自持某单元的专属词面（审批词面退役先例）；给 `ExtensionMeta` 加回 `fields`（cr-1760 退役——字段声明住 `agentConfig`）；**节 order 与域行叶同轴撞值**（设置左树一轴混排目录节与域行叶——cr-1757 首轮 20–24 撞模型管理 20、cr-1764 inbound 20 撞 llmPools 20，两次踩坑；新节 order 先查域行叶占用，缺省用 13–19 / 22–29 段，无构建期检测）。
+**反模式**（发现即改）：面板或视图写死键清单 / 键路径字面量（声明之外的第二份键名）；声明模块引入口模块或带装载副作用；缺省值写字面量而不引实现常量；声明未注册域的键（gen 即红）；手改 `row-catalog.json`；在共用件之外直连 `config/set` 渲染声明字段（含既有域节自画声明键编辑器）；组 `section` 指向未声明节 / 共享节多包声明走散（gen 即红）；**同键双手写**（单元字段派生组之外再手写 `globalConfig` 组——gen 即红）；Agent 面板组件直连 `agents/update-config` 写声明单元键（写口单实现 = `rosterApi`）；Agent 面板自持某单元的专属词面（审批词面退役先例）；给 `ExtensionMeta` 加回 `fields`（cr-1760 退役——字段声明住 `agentConfig`）；**同区内 order 撞值 / 跨区比大小**（cr-1771 起 order 只是组内序、组间先后归 `group`——不同区的叶撞值不再影响呈现；同区内仍一轴混排目录节与域行叶且无构建期检测：cr-1757 首轮 20–24 撞模型管理 20、cr-1764 inbound 20 撞 llmPools 20 均属此类。新节先认领分区，再避开同区已占用的 order）；**在壳内写节 id → 分区的映射**（分区随节声明 / 席位 `meta.group` 自述——壳持映射即「树叶壳内硬编码」还魂）。
 
 **已知债**：第三方已装包不进仓库目录聚合（声明面随构建期聚合——经 installed 反向适配进目录留后续批）。（远程设备节内联编辑器已随 cr-1757 退役——配置面 = 声明组追加在本节，声明之外的键名字面量与校验正则清零。）未声明单元的基座抽屉编辑（行装载 config）仍按现值类型推断控件——那是装配轴的配置，不进本契约；若某行既要装配 config 又要 per-Agent 参数，应分别声明 `ac.rows[].configKeys`（装配键面）与 `agentConfig`（参数面）。
 
@@ -182,6 +183,7 @@
 | 保存后刷新单元 diff 基线（cr-1760 评审 H1） | Agent 面板保存不重拉配置；`unitsSaved` 若停在装载时快照，「删键保存 → 加回原值再保存」会被陈旧基线判为未改动而静默丢失。`saveAgentConfig` 按服务端 patch 语义回放已发补丁回传 `unitsAfter`，编排层据此刷新基线；快照 `structuredClone` 与草稿不共享引用 |
 | 声明字段加 `agentDescription`（可选，cr-1760） | 同一字段在两个面板的措辞按 scope 分述（审批 onAsk：全局说明讲「对未单独配置的全体 Agent 生效」、Agent 说明讲「对本 Agent 的全部会话生效；委派子任务不继承」）——一份值域 + 两份说明，比两份声明少一个走散面。派生全局组剥除该键 |
 | 基座视图对声明单元只读 + 行装载 config 正名（cr-1762） | cr-1682 基座视图的「配置 / 全局默认」钮写 `shell.patch.yml` 行条目 config（cordis options 基线），Agent 视图却按 `config.json settings.<unit>` 展示「继承」——写面与消费面载体分离，用户以为改了全局默认而消费方读不到。两个载体各有正当语义（装配 config vs 设置分层全局层），不能合并；修法 = 正名 + 分工：声明单元的参数配置归设置面板（cr-1760 两个 scope），基座对其只读；未声明单元保留行装载 config 编辑（装配轴唯一 UI 面）。不做「把钮改写 config.json」——那会让基座视图承担第二个设置面的职责 |
+| 设置左树按分区分块，分区随节声明 / 席位 meta 自述（cr-1771） | cr-1757 后左树 17 叶单轴平铺：目录节挑了 13–22 段，首配必需的「模型管理」（order 20）落到第 11 位；Agent 设置 / 通用 order 同为 10，先后靠注册序。根因 = `order` 一个数兼管「主次」与「组内序」，且三个叶源（域行 / 目录节 / 插件页签）共用一条轴而无约定。分区进声明（`group`，缺省 capability）：常用区必须显式认领，新节不再挤占常用位；延续「树叶不在壳内硬编码」——壳只持块序与呈现。呈现不折叠、不画区名（用户裁决）：17 叶三块靠分隔线即可辨主次，可折叠组多一层交互与折叠态记忆，不值 |
 
 ## 八、per-Agent 单元字段声明（agentConfig，cr-1760）
 

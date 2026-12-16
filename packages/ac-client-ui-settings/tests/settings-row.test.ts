@@ -116,4 +116,42 @@ describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', (
       { id: 'remote', label: '远程设备', description: '设备管理' },
     ]);
   });
+
+  it('分区随叶透传（cr-1771）：域行 meta.group / 节声明 group；缺省与词表外归 capability（不带键）', async () => {
+    const { deriveSectionLeaves, mergeSectionLeaves } = await import('../client/sectionTree.ts');
+    const c = { render: () => null };
+    const leaves = deriveSectionLeaves([
+      { id: 'a', component: c, order: 10, meta: { section: 'agents', label: 'Agent 设置', group: 'main' } },
+      { id: 'b', component: c, order: 40, meta: { section: 'pluginAssembly', label: '插件与装配', group: 'system' } },
+      { id: 'x', component: c, order: 13, meta: { section: 'execution', label: '命令与执行' } }, // 未认领分区
+      { id: 'bad', component: c, order: 14, meta: { section: 'permission', label: '权限审批', group: 'advanced' } }, // 词表外
+    ]);
+    expect(leaves.map((l) => [l.id, l.group])).toEqual([
+      ['agents', 'main'], ['pluginAssembly', 'system'], ['execution', undefined], ['permission', undefined],
+    ]);
+    expect('group' in leaves[2]).toBe(false); // 最小形状：次级区叶不带键（与此前逐字段相同）
+    // 目录节叶同款透传——摘掉域行后的兜底叶仍落原区
+    expect(mergeSectionLeaves([], [{ id: 'remote', label: '远程设备', order: 95, group: 'system' }]))
+      .toEqual([{ id: 'remote', label: '远程设备', group: 'system' }]);
+  });
+
+  it('groupSectionLeaves（cr-1771）：块序 = 常用 → 能力与行为 → 系统；块内保持传入序；空块不出现；未认领的叶落次级区', async () => {
+    const { groupSectionLeaves } = await import('../client/sectionTree.ts');
+    expect(groupSectionLeaves([
+      { id: 'exec', label: '命令与执行' }, // 缺省 → capability
+      { id: 'sys', label: '系统', group: 'system' },
+      { id: 'tab', label: '插件页签' }, // ui-tab:* 插件页签未认领分区
+      { id: 'agents', label: 'Agent 设置', group: 'main' },
+    ]).map((b) => [b.group, b.leaves.map((l) => l.id)]))
+      .toEqual([
+        ['main', ['agents']],
+        ['capability', ['exec', 'tab']],
+        ['system', ['sys']],
+      ]);
+    // 块内叶携确定 group（壳按它画常用区字重）
+    expect(groupSectionLeaves([{ id: 'x', label: 'X' }])[0].leaves[0].group).toBe('capability');
+    // 单一分区 = 单块（壳据此不画分隔线）；空树 = 空块表
+    expect(groupSectionLeaves([{ id: 'a', label: 'A', group: 'main' }, { id: 'b', label: 'B', group: 'main' }])).toHaveLength(1);
+    expect(groupSectionLeaves([])).toEqual([]);
+  });
 });

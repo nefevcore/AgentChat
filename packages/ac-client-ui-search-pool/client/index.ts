@@ -22,8 +22,8 @@ export const searchPoolClientPlugin = clientPlugin({
       ctx.slots.register('settings:section', {
         id: 'webui-domain-search-pool.engines',
         component: SearchPoolsHostAsync,
-        order: 30,
-        meta: { section: 'searchPools', label: '搜索引擎' },
+        order: 14, // 常用区组内序（cr-1771）：模型管理 13 之后
+        meta: { section: 'searchPools', label: '搜索引擎', group: 'main' },
       }),
     );
   },

@@ -375,6 +375,7 @@ export const conversationClientPlugin = clientPlugin({
         meta: {
           section: 'sessionDefaults',
           label: '默认会话设置',
+          group: 'main',
           description: '新会话的初始设置——新增会话从这里取初值，不再继承上一个会话里的选择（会话内的调整只属于该会话）。',
         },
       }),

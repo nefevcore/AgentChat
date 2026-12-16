@@ -18,7 +18,7 @@ export const remoteDevicesClientPlugin = clientPlugin({
         meta: {
           section: 'remote',
           label: '远程设备',
-          description: '手机等远程客户端经中继服务器（端到端加密）操作本机。设备丢失时立即吊销。',
+          group: 'system',          description: '手机等远程客户端经中继服务器（端到端加密）操作本机。设备丢失时立即吊销。',
         },
       }),
     );

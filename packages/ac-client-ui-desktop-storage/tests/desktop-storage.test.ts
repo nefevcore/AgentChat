@@ -22,7 +22,7 @@ describe('ac-client-ui-desktop-storage client 行', () => {
     expect(registered).toMatchObject({
       id: expect.stringContaining('desktop-storage'),
       order: expect.any(Number),
-      meta: { section: 'storage', label: '存储管理' },
+      meta: { section: 'storage', label: '存储管理', group: 'system' }, // 系统区（cr-1771）
     });
     expect(registered.component).toBeTruthy();
   });

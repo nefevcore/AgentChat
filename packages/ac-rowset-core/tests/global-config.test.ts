@@ -248,6 +248,19 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('组指向未声明节：o → files（pkg-orphan');
   });
 
+  it('节 group（cr-1771）：归一保留、缺席不带键（节序仍 order → id）；共享节一方带 group = 走散；词表外 fail-loud', async () => {
+    writePkg('pkg-sec', "export const globalConfigSections = [{ id: 'files', label: '文件', order: 21, group: 'system' }, { id: 'mcp', label: 'M' }];\nexport const globalConfig = [{ id: 'sec-fs', label: 'F', section: 'files', fields: [{ key: 'settings.secFs.k', label: 'k', type: 'boolean' }] }];");
+    const out = await aggregateGlobalConfig(ROOT);
+    expect(out.sections).toEqual([
+      { id: 'files', label: '文件', order: 21, group: 'system', owners: ['pkg-sec'] },
+      { id: 'mcp', label: 'M', owners: ['pkg-sec'] }, // 缺席不带键——落次级区由前端缺省承担
+    ]);
+    writePkg('pkg-sec-2', "export const globalConfigSections = [{ id: 'files', label: '文件', order: 21 }];\nexport const globalConfig = [{ id: 'sec-fs-2', label: 'F2', section: 'files', fields: [{ key: 'settings.secFs2.k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('节声明跨包不一致：files（pkg-sec 与 pkg-sec-2）');
+    fs.rmSync(path.join(ROOT, 'packages', 'pkg-sec-2'), { recursive: true, force: true });
+    writePkg('pkg-sec-bad', "export const globalConfigSections = [{ id: 'x', label: 'X', group: 'advanced' }];\nexport const globalConfig = [{ id: 'sec-bad', label: 'B', fields: [{ key: 'settings.secBad.k', label: 'k', type: 'boolean' }] }];");
+    await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('group 须为 main/capability/system 之一');
+  });
   // ── cr-1760：per-Agent 单元字段（agentConfig）──
   it('单元字段：校验复用字段闸（键位合成 settings.<unit>.<name>）+ 派生全局组（id = unit、带 unit 标记、agentDescription 剥除）', async () => {
     writePkg('pkg-unit', [

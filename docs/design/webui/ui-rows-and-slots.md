@@ -1,7 +1,7 @@
 # UI 行册与 Slot 树实装（webui 治理事实源）
 
 > 性质：治理事实源——UI 行册与 Slot 树实装对照（域行 ↔ 席位 ↔ 贡献）。
-> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位。
+> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）。
 > 读者：改席位 / 动前端行装载关系的人（本文数字随代码同步，冲突时以源码为准）。
 > **事实源**（本文一切数字取自下列四源；与源码冲突时以源码为准）：
 > （cr-920 注记：通道清单事实源已迁 packages/ac-client-ui-*/package.json `ac.faces.web`，`apps/ui/channel/` 已退役——下文 channel 口径为历史时点记录。）
@@ -48,7 +48,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 
 | `ac-client-ui-layout` | ui-layout | 应用壳：root 席 + AppFrame + 全骨架席位声明（13 席）+ 视角 / 主面板 / 选区选举解析面 + 左栏两壳（活动栏 / 主侧边栏）+ 辅助活动栏 + uiStore | 13 |
 | `ac-client-ui-renderer` | ui-renderer | 渲染地基：vueRenderer / slotRender + SlotOutlet / SlotOutletItem 族 + markdown 管线（useMarkdown / abap-hljs）+ logger + ScrollableViewport（零席位贡献） | 0 |
-| `ac-client-ui-settings` | ui-settings | 设置面板纯壳：左树（叶自 `settings:section` 贡献 ∪ 声明目录节派生 `mergeSectionLeaves`）+ 全局配置保存编排 + schema 引擎 + 设置 UI kit（SettingField / ConfirmDialog / 声明字段行共用件 DeclaredConfigField）+ 声明驱动节 `DeclaredGroupsSection`（通用节〔跨域项〕+ 目录派生节 + 域行节追加路由组——组级 `section` 路由 cr-1757；字段级路由 cr-1698 退役）+ 3 席声明 + overlay 出厂贡献；外域数据面 import 清零 | 3 |
+| `ac-client-ui-settings` | ui-settings | 设置面板纯壳：左树（叶自 `settings:section` 贡献 ∪ 声明目录节派生 `mergeSectionLeaves`，按分区 `group` 分块 `groupSectionLeaves`——cr-1771）+ 全局配置保存编排 + schema 引擎 + 设置 UI kit（SettingField / ConfirmDialog / 声明字段行共用件 DeclaredConfigField）+ 声明驱动节 `DeclaredGroupsSection`（通用节〔跨域项〕+ 目录派生节 + 域行节追加路由组——组级 `section` 路由 cr-1757；字段级路由 cr-1698 退役）+ 3 席声明 + overlay 出厂贡献；外域数据面 import 清零 | 3 |
 | `ac-client-ui-theme` | ui-theme | 主题行：tokens 双主题 + themeStore（零席位贡献） | 0 |
 | `ac-client-ui-tool` | ui-tool | 工具卡席位宿主：`tool-card:result-view` 声明 + toolLabel / toolIcon / toolResultViews 解析面 + 选举语义（零内联卡） | 1 |
 
@@ -177,14 +177,18 @@ settings 树（SettingsPanel 壳内，非 root 子树）：
 │  cr-1700 起每条渲染为表单列的独立分区，席名与契约不变〕
 │  └─ NULL（Agent 设置表单列的第三方扩展分区位）
 └─ settings:section 〔k:list·elect——按 selectedNode × meta.section 选举；
-   │  叶序 = 贡献顶层 order；左树叶自席位条目派生（壳零出厂叶硬编码）；
+   │  叶序 = 贡献顶层 order（组内序）；分区 = meta.group〔cr-1771：main 常用 / capability 缺省 / system 系统——
+   │  左树按区分块：常用区置顶字重加粗，其余以分隔线相接、不画区名〕；
+   │  左树叶自席位条目派生（壳零出厂叶硬编码）；
    │  meta.description〔可选〕= 内容区节头说明（cr-1716——壳画「节名 + 说明」，未贡献不画节头）〕
-   ├─ agents(10)        → AgentSettingsHost（label：Agent 设置）[ui-agents]
-   ├─ llmPools(20)      → LlmPoolsHost → PoolManager（label：模型管理）[ui-llm-pool]
-   ├─ searchPools(30)   → SearchPoolsHost → SearchPoolManager（label：搜索引擎）[ui-search-pool]
-   ├─ pluginLibrary(40) → PluginLibraryHost（label：插件库）[ui-plugin-registry]
-   ├─ storage(90)       → StorageHost（label：存储管理；桌面壳桥自探活，无桥自摘）[ui-desktop-storage]
-   └─ remote(95)        → RemoteDevices（label：远程设备）[ui-remote]
+   ├─ agents(10)〔main〕          → AgentSettingsHost（label：Agent 设置）[ui-agents]
+   ├─ general(11)〔main〕         → DeclaredGroupsSection（label：通用——声明目录里无 section 的组）[ui-settings]
+   ├─ sessionDefaults(12)〔main〕 → SessionDefaultsSection（label：默认会话设置）[ui-conversation]
+   ├─ llmPools(13)〔main〕        → LlmPoolsHost → PoolManager（label：模型管理）[ui-llm-pool]
+   ├─ searchPools(14)〔main〕     → SearchPoolsHost → SearchPoolManager（label：搜索引擎）[ui-search-pool]
+   ├─ pluginAssembly(40)〔system〕 → BaseAssemblyHost（label：插件与装配；cr-1682 自「插件库」更名）[ui-plugin-registry]
+   ├─ storage(90)〔system〕       → StorageHost（label：存储管理；桌面壳桥自探活，无桥自摘）[ui-desktop-storage]
+   └─ remote(95)〔system〕        → RemoteDevices（label：远程设备）[ui-remote]
 
 tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 正则族 → priority 选举〕
 ├─ bash / pwsh → ToolResultTerminal [ui-shell]
@@ -223,7 +227,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `menu-bar` / `bottom-panel` / `status-bar` | list（骨架预留） | ui-layout | 无 outlet——declare 占名（实现时壳重构顶部/底部布局后开口） |
 | `settings:main-view` | list·pub | ui-settings | SettingsPanel（`sortedSettingsTabs`；`settings-tab:global` 别名） |
 | `agent-pane:tab` | list·pub | ui-settings | AgentPane（`sortedAgentSettingsTabs`；`settings-tab:agent` 别名——cr-1700 起每条渲染为表单列的独立分区） |
-| `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order；`meta.description` = 内容区节头说明〔cr-1716，可选——未贡献不画节头〕） |
+| `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order〔组内序〕，分区 = `meta.group`〔cr-1771，可选——缺省 capability〕；`meta.description` = 内容区节头说明〔cr-1716，可选——未贡献不画节头〕） |
 | `conversation:dock-widget` | list·scope=session | ui-conversation | ComposerDock SlotOutlet（order；`entry.store` 工厂 × scopeKey=conversationId） |
 | `conversation:header-widget` | list | ui-conversation | ConversationView SlotOutlet（order） |
 | `message:final-view` | list·elect·pub | ui-conversation | TurnDisplayItem（match / priority） |

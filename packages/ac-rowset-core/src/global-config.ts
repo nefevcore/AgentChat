@@ -15,8 +15,8 @@
 //
 // 节声明（cr-1757 2026-12-15）：声明模块可选导出 globalConfigSections:
 // GlobalConfigSection[]——组级 section 路由的目标节（设置面板左树叶词条 /
-// 节头说明 / 叶序），多包共享一节须声明同一份（深相等闸）；投影 = 顶层
-// globalConfigSections。
+// 节头说明 / 叶序 / 分区 group〔cr-1771：order 只是组内序，组间先后归 group〕），
+// 多包共享一节须声明同一份（深相等闸）；投影 = 顶层 globalConfigSections。
 //
 // per-Agent 单元字段（cr-1760 2026-12-15）：声明模块可选导出 agentConfig:
 // AgentConfigGroup[]（一单元一组——unit = settings 单元名，字段 name = 单元内
@@ -37,6 +37,7 @@ import { pathToFileURL } from 'node:url';
 import type {
   AgentConfigEntry, AgentConfigField, AgentConfigGroup,
   GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup, GlobalConfigSection, GlobalConfigSectionEntry,
+  SettingsSectionGroup,
 } from 'ac-extension-core';
 import { aggregateConfigDomains } from './config-domains.ts';
 
@@ -59,7 +60,7 @@ export interface PackageGlobalConfigDecl {
 const DECL_KEYS: readonly string[] = ['module'];
 const GROUP_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 'section', 'fields'];
 const AGENT_GROUP_KEYS: readonly string[] = ['unit', 'label', 'description', 'order', 'section', 'fields'];
-const SECTION_KEYS: readonly string[] = ['id', 'label', 'description', 'order'];
+const SECTION_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 'group'];
 /** 字段词汇按形状分白名单（cr-1760 评审 M2：一张表服务两种形状有洞——全局字段误写 agentDescription 会落盘、
  *  Agent 字段误写 key 被合成覆盖而非 fail-loud）：key 只属全局字段；agentDescription 只属 Agent 字段 */
 const GLOBAL_FIELD_KEYS: readonly string[] = [
@@ -70,6 +71,8 @@ const AGENT_FIELD_KEYS: readonly string[] = [
 ];
 const FIELD_TYPES: readonly string[] = ['string', 'text', 'number', 'boolean', 'list', 'json', 'file'];
 const EFFECTS: readonly string[] = ['immediate', 'new-shell', 'restart'];
+/** 节分区词汇（cr-1771——左树呈现序同此：常用 / 能力与行为 / 系统；缺省 capability） */
+const SECTION_GROUPS: readonly SettingsSectionGroup[] = ['main', 'capability', 'system'];
 
 /** 组 id（单段词）；字段键（点路径 ≥2 段——首段 = 顶层可写域） */
 const GROUP_ID_RE = /^[A-Za-z0-9_-]+$/;
@@ -346,6 +349,12 @@ export function validateGlobalConfigSections(raw: unknown, where: string): Globa
     if (s.order !== undefined) {
       if (typeof s.order !== 'number' || !Number.isFinite(s.order)) fail(at + ' ' + id, 'order 须为有限数');
       section.order = s.order;
+    }
+    if (s.group !== undefined) {
+      if (typeof s.group !== 'string' || !SECTION_GROUPS.includes(s.group as SettingsSectionGroup)) {
+        fail(at + ' ' + id, 'group 须为 ' + SECTION_GROUPS.join('/') + ' 之一');
+      }
+      section.group = s.group as SettingsSectionGroup;
     }
     return section;
   });
