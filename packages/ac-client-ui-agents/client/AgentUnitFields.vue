@@ -8,6 +8,8 @@
 // control 并排、非默认左条、恢复继承钮）。与 DeclaredConfigField 的分界：那边是
 // 「单键即写 + 回读」（config/set），本件是 Agent 面板「统一保存」草稿模型的一个
 // 分区——控件只改草稿（emit update），落盘归 saveAgent。
+// cr-1779：flat prop——行配置分区改「分区级一个组、单元分段」，本件在段内平铺
+//（不自框；kit FieldGroup flat）；缺省仍自框（独立消费面）。
 //
 // 三态：键在草稿 = 本 Agent 覆盖（左条 + 恢复钮）；键不在草稿 = 继承——说明位读出
 // 继承来源的值（全局层 settings.<unit>.<name> 在场 =「继承全局：X」，否则 = 声明缺省
@@ -24,6 +26,9 @@ const props = defineProps<{
   draft: Record<string, unknown> | undefined;
   /** 全局默认层 settings.<unit> 现值（继承态说明读出） */
   inherited: Record<string, unknown> | undefined;
+  /** 平铺形态（cr-1779）：所在面已由外层 FieldGroup 承框（行配置分区按单元分段、
+   *  分区级一个组）——本件不再自框，只排行距；内边距归所在面（kit flat，cr-1725） */
+  flat?: boolean;
 }>();
 const emit = defineEmits<{ (e: 'set', name: string, value: unknown): void }>();
 
@@ -53,7 +58,9 @@ function isOverridden(f: AgentConfigField): boolean {
   return props.draft !== undefined && f.name in props.draft;
 }
 
-/** 下拉选项：枚举 + 「继承」首项（文案含继承去向） */
+/** 下拉选项：枚举 + 「继承」首项（文案含继承去向）。继承项文案 = 「继承（X）」，X 取 enumLabels——
+ *  可带括号说明（如「转后台继续（推荐）」），整体较长：枚举行的控件列放宽到 240 且下拉撑满列宽
+ *  （见模板内联 --field-ctrl-w 与 .auf-ctrl 的覆盖规则，cr-1779） */
 function selectOptionsOf(f: AgentConfigField): Array<{ label: string; value: string }> {
   const opts = (f.enum ?? []).map((v) => ({ label: f.enumLabels?.[v] ?? v, value: v }));
   const v = inheritedOf(f);
@@ -145,7 +152,7 @@ const fields = computed(() => props.unit.fields);
 </script>
 
 <template>
-  <FieldGroup class="auf" compact>
+  <FieldGroup class="auf" compact :flat="flat">
     <!-- 布尔字段：开关行（label 左、说明下、开关右——改草稿） -->
     <div
       v-for="f in fields.filter((x) => x.type === 'boolean')"
@@ -175,6 +182,7 @@ const fields = computed(() => props.unit.fields);
       :description="descOf(f)"
       :non-default="isOverridden(f)"
       :short-control="isShortControl(toGlobalShape(f))"
+      :style="f.enum !== undefined ? { '--field-ctrl-w': '240px' } : undefined"
     >
       <div class="auf-ctrl" @focusout="commitText(f)">
         <SettingField
@@ -207,4 +215,10 @@ const fields = computed(() => props.unit.fields);
 .auf-name { font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }
 .auf-desc { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.6; }
 .auf-ctrl { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); justify-content: var(--field-ctrl-align, flex-start); }
+/* SettingField 的按类型定宽（.sf-w-select 180 等，cr-162）早于 FieldRow 的控件列宽声明（cr-1715）——
+   在本件的列内让下拉 / 数字撑满列宽，列宽才真正生效（否则行上调多少都是 180）。枚举行的列宽
+   240（模板内联）：继承项文案「继承（X）」的 X 取 enumLabels、可带括号说明（「转后台继续（推荐）」
+   ≈ 13 全角字 = 169px），加 padding 22 + 箭头 16 → 200 装不下、240 够（cr-1779） */
+.auf-ctrl > :deep(.sf-w-select), .auf-ctrl > :deep(.sf-w-short) { flex: 1 1 auto; width: auto; min-width: 0; }
+
 </style>

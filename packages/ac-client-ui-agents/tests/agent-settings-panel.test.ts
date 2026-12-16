@@ -23,6 +23,8 @@
 // cr-1732：增「沙箱」分区（允许路径——raw.security.allowedPaths 的胶囊清单编辑：添加 /
 // 移除 / 恢复默认；多行控件不并排）。
 // cr-1734：定时任务分区的条目清单改 kit 扁平行（名称 + 摘要，不装字段组）+ 分区尾注。
+// cr-1777：分区序改为 人格 → 默认会话设置 → 沙箱 → 定时任务 → 行配置 → 插件分区
+//（静态在前、随装备 / 安装变化的动态分区殿后）。
 
 // 承 cr-1687：抉择组写回结构化字段（toolMode / levels.browser）且保留其余
 // levels 键；browser 行未装备时层级抉择置灰。
@@ -402,8 +404,9 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     const { root } = mountEditor({}, { onRevert: () => events.push('revert'), onSave: () => events.push('save') });
     await tick();
     expect(root.querySelectorAll('.ui-tab')).toHaveLength(0);
-    // 「行配置」分区（cr-1760）在场：rows 含 shell-tools（声明单元）→ 列在默认会话设置之后
-    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['默认会话设置', '行配置', '沙箱', '人格', '定时任务']);
+    // 分区序（cr-1777）：人格置顶；静态分区在前，「行配置」（cr-1760，在场 = rows 含 shell-tools）
+    // 随装备变化 → 宿主自有分区的末位
+    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim())).toEqual(['人格', '默认会话设置', '沙箱', '定时任务', '行配置']);
     expect(nameField(root)?.value).toBe('甲');
     expect(root.querySelector('.as-form-sub')?.textContent).toContain('a1');
     expect(root.querySelector('button[aria-label="更换头像"]')).not.toBeNull(); // 头像 = 换图入口（编辑徽章引导）
@@ -460,17 +463,46 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     expect(updates).toHaveLength(0);
   });
 
-  it('人格分区：双文档开关（未启用不出代码域；开启即 emit）', async () => {
+  it('人格分区（cr-1779）：开关行 + 入口条——未启用无入口条、无代码域；开启即 emit 并出入口条；点入口条开弹窗（Teleport 到 body），弹窗内编辑写回草稿、关闭保留草稿', async () => {
     const enabled: boolean[] = [];
-    const { root } = mountEditor({}, { 'onUpdate:agentEnabled': (v: boolean) => enabled.push(v) });
+    const contents: string[] = [];
+    const { root } = mountEditor({}, { 'onUpdate:agentEnabled': (v: boolean) => enabled.push(v), 'onUpdate:agentContent': (v: string) => contents.push(v) });
     await tick();
     expect(root.textContent).toContain('AGENTS.md');
     expect(root.textContent).toContain('SYSTEM.md');
-    expect(root.querySelector('textarea')).toBeNull();
+    expect(root.querySelector('textarea')).toBeNull(); // 就地代码域退役
+    expect(root.querySelector('.ap-doc-entry')).toBeNull(); // 未启用无入口
     root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
     await tick();
     expect(enabled).toEqual([true]);
+    // props 未变（emit 只记录）——入口条随 props.agentEnabled 出现，另挂一个启用态实例
+    //（卸载归 afterEach 的 unmounts 清单）
+    const r2 = mountEditor({ agentEnabled: true, agentContent: '# 人格设定\n资深 SAP ABAP 开发工程师' }, { 'onUpdate:agentContent': (v: string) => contents.push(v) });
+    const root2 = r2.root;
+    await tick();
+    const entry = root2.querySelector<HTMLButtonElement>('.ap-doc-entry')!;
+    expect(entry.textContent).toContain('人格设定'); // 预览 = 首个非空行（去标题井号）
+    expect(entry.textContent).toContain('2 行');
+    // 入口条在所属行内（cr-1783）：AGENTS.md 的入口条在 AGENTS.md 行里、SYSTEM.md 行之前——不被另一文档隔开
+    const agentsRow = rowOf(root2, 'AGENTS.md');
+    expect(agentsRow.contains(entry)).toBe(true);
+    const rows = Array.from(root2.querySelectorAll('.ui-field'));
+    expect(rows.indexOf(agentsRow)).toBeLessThan(rows.findIndex((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === 'SYSTEM.md'));
+    expect(root2.querySelector('textarea')).toBeNull(); // 分区内不出代码域
+    entry.click();
+    await tick();
+    const area = document.body.querySelector<HTMLTextAreaElement>('.ui-modal textarea')!;
+    expect(area).not.toBeNull();
+    expect(area.value).toContain('资深 SAP ABAP 开发工程师');
+    area.value = '# 人格设定\n改过的内容';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    expect(contents.at(-1)).toBe('# 人格设定\n改过的内容');
+    document.body.querySelector<HTMLButtonElement>('.ui-modal-close')!.click();
+    await settle(); // 关闭走 Transition 离场——等 DOM 真正移除
+    expect(document.body.querySelector('.ui-modal')).toBeNull();
   });
+
 
   it('名称在表单头：输入写回 raw.name（其余字段原样随行）；清空时回落显示 ID（占位）', async () => {
     const { root, updates } = mountEditor();
@@ -483,19 +515,28 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
   });
 
 
-  it('字段行左右布局（cr-1720）：短控件行标 short-control 且装紧凑组；多行文本行不并排', async () => {
+  it('字段行左右布局（cr-1720）：短控件行标 short-control 且装紧凑组；多行文本行不并排；行配置段内字段同规格（cr-1779 平铺）', async () => {
     const { root } = mountEditor();
     await tick();
     expect(root.querySelector('.ui-field-group.is-compact')).not.toBeNull();
-    const shortLabels = Array.from(root.querySelectorAll('.ui-field.is-short .ui-field-label-name'), (t) => t.textContent?.trim());
-    expect(shortLabels).toEqual(['模型', '思考强度', '工具调用模式', '浏览器层级', '工具审批']);
-    // 人格文档是多行文本——不并排，也不在紧凑组内
+    const sectionOf = (title: string) => Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === title) as HTMLElement;
+    const shortLabels = (scope: HTMLElement) => Array.from(scope.querySelectorAll('.ui-field.is-short .ui-field-label-name'), (t) => t.textContent?.trim());
+    // 默认会话设置分区的短控件行序（同全局同名节）
+    expect(shortLabels(sectionOf('默认会话设置'))).toEqual(['模型', '思考强度', '工具调用模式', '浏览器层级', '工具审批']);
+    // 行配置段（cr-1779 平铺）：字段恒展开、同 short-control 规格，装在分区级紧凑组内（内层 flat 不自框）
+    const units = sectionOf('行配置').querySelector('.ap-units')!;
+    expect(units.classList.contains('is-compact')).toBe(true);
+    expect(shortLabels(sectionOf('行配置'))).toEqual(['命令缺省超时（毫秒）', '超时处置']);
+    const inner = units.querySelector('.ap-unit .ui-field-group')!;
+    expect(inner.classList.contains('is-flat')).toBe(true);
+    // 人格开关行：复选框不是短控件，不在紧凑组内
     for (const label of ['AGENTS.md', 'SYSTEM.md']) {
       const row = Array.from(root.querySelectorAll('.ui-field')).find((r) => r.querySelector('.ui-field-label-name')?.textContent?.trim() === label)!;
       expect(row.classList.contains('is-short')).toBe(false);
       expect(row.closest('.ui-field-group')?.classList.contains('is-compact')).toBe(false);
     }
   });
+
 
   it('默认会话设置（cr-1730）：基本信息与模型合并为一个分区，行序同全局「默认会话设置」；尾注说明与全局同名节的分工', async () => {
     const { root } = mountEditor();
@@ -537,15 +578,13 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     expect('units' in (updates.at(-1) ?? {})).toBe(false);
   });
 
-  it('行配置分区（cr-1760）：只列已装备行（shell-tools 在 rows；memory 不在 → 不列）；折叠组头出行名 / 单元 id / 继承态或覆盖数；展开后字段行按声明渲染，说明位读出继承值；改值写回 raw.units', async () => {
+  it('行配置分区（cr-1760 / cr-1779 平铺段）：只列已装备行（shell-tools 在 rows；memory 不在 → 不列）；段头出行名 / 单元 id / 继承态或覆盖数；字段直接展开按声明渲染（无折叠），说明位读出继承值；改值写回 raw.units', async () => {
     const { root, updates } = mountEditor();
     await tick();
     const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '行配置')!;
     const heads = Array.from(section.querySelectorAll('.ap-unit-head'), (h) => h.textContent?.replace(/\s+/g, ' ').trim());
-    expect(heads).toEqual(['命令执行shell-tools继承全局']); // 文本节点无空格（图标 + 三段 span）
-    expect(root.querySelector('.auf')).toBeNull(); // 未展开不渲染字段
-    section.querySelector<HTMLButtonElement>('.ap-unit-head')!.click();
-    await tick();
+    expect(heads).toEqual(['命令执行shell-tools继承全局']); // 文本节点无空格（三段 span）
+    expect(root.querySelector('.ap-unit-chip')).toBeNull(); // 单段无导航可做：索引不出
     const row = rowOf(section as HTMLElement, '命令缺省超时（毫秒）');
     expect(row.textContent).toContain('缺省：30000'); // 继承态：全局层无该键 → 读出声明缺省
     expect(row.classList.contains('is-non-default')).toBe(false);
@@ -562,8 +601,6 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     const { root, updates } = mountEditor({ globalSettings: { 'permission-gate': { onAsk: 'allow' }, 'shell-tools': { timeoutAction: 'kill' } } });
     await tick();
     const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '行配置') as HTMLElement;
-    section.querySelector<HTMLButtonElement>('.ap-unit-head')!.click();
-    await tick();
     // 布尔：草稿整单元缺席（draft undefined）→ 继承态读声明缺省 true → 开关为开（开关行 .auf-row，非 FieldRow）
     const boolRow = Array.from(section.querySelectorAll('.auf-row')).find((r) => r.textContent?.includes('启用命令执行'))!;
     expect(boolRow.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
@@ -580,13 +617,11 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     expect(enumRow.textContent).toContain('继承全局：kill');
   });
 
-  it('行配置覆盖态：raw.units 有该单元 → 组头「覆盖 N」+ 字段行左条 + 恢复继承钮；恢复继承删键，单元删空即从 raw.units 删单元', async () => {
+  it('行配置覆盖态：raw.units 有该单元 → 段头「覆盖 N」+ 字段行左条 + 恢复继承钮；恢复继承删键，单元删空即从 raw.units 删单元', async () => {
     const { root, updates } = mountEditor({ raw: { name: '甲', units: { 'shell-tools': { defaultTimeout: 45000 } } } });
     await tick();
     const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '行配置')!;
     expect(section.querySelector('.ap-unit-head')?.textContent).toContain('覆盖 1');
-    section.querySelector<HTMLButtonElement>('.ap-unit-head')!.click();
-    await tick();
     const row = rowOf(section as HTMLElement, '命令缺省超时（毫秒）');
     expect(row.classList.contains('is-non-default')).toBe(true);
     expect(row.textContent).not.toContain('缺省：'); // 覆盖态说明不出继承值
@@ -885,7 +920,8 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     installRuntime({ tabs: [{ meta: { def: { id: 'x', label: 'X 分区', component: Plug } } }] });
     const { root } = mountEditor();
     await tick();
-    expect(Array.from(root.querySelectorAll('.as-sec-title')).at(-1)?.textContent?.trim()).toBe('X 分区');
+    // 动态分区殿后（cr-1777）：行配置（随装备）在前，第三方分区（随安装）最后
+    expect(Array.from(root.querySelectorAll('.as-sec-title'), (t) => t.textContent?.trim()).slice(-2)).toEqual(['行配置', 'X 分区']);
     expect(root.querySelector('.plug-body')?.textContent).toBe('X 分区内容');
     expect(seen.at(-1)).toMatchObject({ agentId: 'a1' });
   });

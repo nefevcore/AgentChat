@@ -101,7 +101,7 @@ const filteredRows = computed(() => {
 <style scoped>
 /* 开合归节共享样式（agentSettings.css——容器窄时整列收成选择条）；此处只留列内排布 */
 .as-list-col {
-  width: var(--as-list-w, 236px); flex: none; flex-direction: column;
+  width: var(--as-list-w); flex: none; flex-direction: column;
   gap: var(--space-2); min-height: 0;
 }
 .as-list-head { display: flex; align-items: center; gap: var(--space-1); flex: none; }

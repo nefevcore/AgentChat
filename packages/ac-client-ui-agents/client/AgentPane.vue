@@ -9,8 +9,14 @@
 //
 // 头（常驻）：身份 + 撤销 / 保存——身份即编辑面：点头像换图（即时落盘），
 // 名称是标题样式的输入框（草稿字段，随保存落盘）。体：分区单页纵排——
-// 默认会话设置 / 沙箱 / 人格 / 定时任务 + 插件分区（settings-tab:agent 槽，
-// order 由扩展侧管）。删除入口在清单行（宿主出确认，cr-1720）——表单不设
+// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 行配置 + 插件分区（settings-tab:agent 槽，
+// order 由扩展侧管）。顺序规则（cr-1777）：人格置顶（先定「是谁」再定「怎么跑」）；
+// 静态分区在前、随装备 / 安装变化的动态分区殿后——行配置是宿主自有分区里唯一
+// 随装备出现的，排宿主分区末位；第三方分区恒在最后。
+// 分区形态（cr-1779）：人格 = 开关 + 入口行 → 弹窗编辑长文本（草稿仍是编排层那一份，
+// 弹窗只是编辑面）；行配置 = 平铺段 + 锚点索引（分区级一个字段组承框、一段一单元、
+// 字段直接展开；chip 索引点击滚到段——是导航不是页签，全部字段恒在页上）。
+// 删除入口在清单行（宿主出确认，cr-1720）——表单不设
 // 页脚。页签分布取消：tag 退役后配置面只剩几组，分区纵排一屏可读，不必逐
 // 页签翻。定时任务并入统一保存（保存钮覆盖配置与定时任务，本区不出保存钮）——
 // 其条目清单是 kit .ui-row 扁平行（条目行不是字段行，不装 FieldGroup）。
@@ -42,7 +48,7 @@ import type { FieldMeta } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
 import type { AgentBrief } from './useAgentSettings.ts';
 import { defaultRpc, filterFields, resolveTabProps, SettingField, sortedAgentSettingsTabs, toFields } from 'ac-client-ui-settings/client/api';
-import { Avatar, BusyRing, Button, Checkbox, Chip, FieldGroup, FieldRow, Icon, IconAction, Input, Segmented, Select, Textarea, toastError } from '@agentchat/webui-kit';
+import { Avatar, BusyRing, Button, Checkbox, Chip, FieldGroup, FieldRow, Icon, IconAction, Input, Modal, Segmented, Select, Textarea, toastError } from '@agentchat/webui-kit';
 import { TimerPane } from 'ac-client-ui-timer/client/api';
 // 模型发现 / 池模型归一化经 ui-llm-pool（池域词汇，domain→domain 契约边）
 import { discoverPoolModels, fetchPoolModels, poolDefaultModel, poolModelPickerOptions, poolModelReachable, poolModelRefLabel, type PoolModelSelectOption } from 'ac-client-ui-llm-pool/client/api';
@@ -329,18 +335,39 @@ const approvalEntry = computed(() => props.schemaUnits.find((u) => u.unit === AP
 const approvalField = computed(() => approvalEntry.value?.fields.find((f) => f.name === 'onAsk'));
 /** 「行配置」分区：除审批外的声明单元，且对应行在本 Agent 菜单内（未装备 = 该行不跑，配置无意义） */
 const rowConfigUnits = computed(() => props.schemaUnits.filter((u) => u.unit !== APPROVAL_UNIT && props.rows.includes(u.unit)));
-const openUnits = ref<Set<string>>(new Set());
-function toggleUnit(unit: string): void {
-  const next = new Set(openUnits.value);
-  if (next.has(unit)) next.delete(unit);
-  else next.add(unit);
-  openUnits.value = next;
+// ── 行配置分区 · 锚点索引（cr-1779）：平铺段不折叠——上方 chip 索引点击滚到该段；
+//    当前段（视口内最靠近顶缘的段）高亮，随滚动跟随。索引是导航不是页签：全部字段
+//    恒在页上（可 Ctrl+F、非默认左条不会被藏起来）。当前段在表单体的 scroll 事件里
+//    读位置判定（滚动容器是表单体而非视口——IntersectionObserver 以视口为根，不对口）──
+const unitRefs = new Map<string, HTMLElement>();
+function setUnitRef(unit: string, el: unknown): void {
+  if (el instanceof HTMLElement) unitRefs.set(unit, el);
+  else unitRefs.delete(unit);
+}
+const activeUnit = ref('');
+/** 点击索引：段顶滚到表单体顶缘下方（留一行动态余量，段头不贴边） */
+function jumpToUnit(unit: string): void {
+  const el = unitRefs.get(unit);
+  const body = bodyRef.value;
+  if (!el || !body) return;
+  body.scrollTo({ top: el.offsetTop - body.offsetTop - 4, behavior: 'smooth' });
+}
+/** 滚动跟随：视口内最靠近顶缘的段为当前段（最后一段滚到底时也须能选中） */
+function trackActiveUnit(): void {
+  const body = bodyRef.value;
+  if (!body) return;
+  const top = body.getBoundingClientRect().top;
+  let current = '';
+  for (const [unit, el] of unitRefs) {
+    if (el.getBoundingClientRect().top - top <= 24) current = unit;
+  }
+  activeUnit.value = current || (rowConfigUnits.value[0]?.unit ?? '');
 }
 function unitDraft(unit: string): Record<string, unknown> | undefined {
   const u = props.raw.units as Record<string, Record<string, unknown>> | undefined;
   return u?.[unit];
 }
-/** 单元覆盖键数（折叠组头徽章「覆盖 N」；0 = 继承态） */
+/** 单元覆盖键数（段头徽章「覆盖 N」；0 = 继承态） */
 function overrideCountOf(unit: string): number {
   return Object.keys(unitDraft(unit) ?? {}).length;
 }
@@ -410,6 +437,34 @@ function addAllowedPath(): void {
   if (!canAddPath.value) return;
   setAllowedPaths([...allowedPaths.value, pathInput.value.trim()]);
   pathInput.value = '';
+}
+
+// ── 人格文档弹窗（cr-1779）：AGENTS.md / SYSTEM.md 是长文本——嵌在设置页里编辑区窄、
+//    与页面滚动打架；改「开关 + 入口行 → 弹窗编辑」。弹窗只是编辑面的容器：编辑的就是
+//    编排层草稿（agentContent / sysContent 经 emit 写回），关闭 = 草稿保留，随「保存
+//    配置」落盘、「撤销更改」还原——不引入第二份状态。未启用的文档不出入口
+//    （未启用 = 不使用自定义内容，与空文档同义，cr-1687 语义不变）──
+type DocKind = 'agents' | 'system';
+const docEditing = ref<DocKind | null>(null);
+function openDoc(kind: DocKind): void {
+  if (kind === 'agents' ? props.agentEnabled : props.sysEnabled) docEditing.value = kind;
+}
+function setDoc(kind: DocKind, v: string): void {
+  if (kind === 'agents') emit('update:agentContent', v);
+  else emit('update:sysContent', v);
+}
+function setDocEnabled(kind: DocKind, v: boolean): void {
+  if (kind === 'agents') emit('update:agentEnabled', v);
+  else emit('update:sysEnabled', v);
+}
+/** 入口条预览：首个非空行（去 Markdown 标题井号）；空文档 = 占位提示 */
+function docPreview(content: string): string {
+  const first = content.split('\n').map((l) => l.trim()).find((l) => l !== '');
+  if (first === undefined) return '（空文档）';
+  return first.replace(/^#+\s*/, '');
+}
+function lineCountOf(content: string): number {
+  return content === '' ? 0 : content.split('\n').length;
 }
 
 // ── 定时任务：清单与编辑弹窗归 ui-timer 的 TimerPane；并入统一保存（不出
@@ -526,7 +581,57 @@ async function onAvatarFile(e: Event) {
     </div>
 
     <!-- 表单体：分区单页纵排，仅此处滚动 -->
-    <div ref="bodyRef" class="as-form-body as-scroll">
+    <div ref="bodyRef" class="as-form-body as-scroll" @scroll.passive="trackActiveUnit">
+      <!-- ====== 人格（cr-1777 置顶：先定「是谁」，再定「怎么跑」）====== -->
+      <section class="as-sec">
+        <h4 class="as-sec-title">人格</h4>
+        <div class="as-banner">
+          <Icon name="book-open" :size="14" />
+          <div><b>AGENTS.md</b> 是人格文档（persona 行装载进提示词）；<b>SYSTEM.md</b> 覆盖平台装配的系统提示词（进阶）。未启用 = 不使用自定义内容。</div>
+        </div>
+        <!-- 两文档各一行：开关在上，启用后入口条紧随其下（同在行内——行附属物留在行内，cr-1699；
+             cr-1783 收回：此前入口条在组外，AGENTS.md 的入口被 SYSTEM.md 行隔开，从属关系读不出）
+             → 弹窗编辑（cr-1779） -->
+        <FieldGroup>
+          <FieldRow label="AGENTS.md" description="定义 Agent 的角色、行为和能力边界">
+            <div class="ap-doc">
+              <Checkbox :model-value="agentEnabled" @update:model-value="setDocEnabled('agents', $event)">启用自定义内容</Checkbox>
+              <button
+                v-if="agentEnabled"
+                type="button"
+                class="ap-doc-entry"
+                title="在弹窗中编辑 AGENTS.md"
+                @click="openDoc('agents')"
+              >
+                <Icon name="file-text" :size="14" />
+                <span class="ap-doc-entry-preview">{{ docPreview(agentContent) }}</span>
+                <span class="ap-doc-entry-meta">{{ lineCountOf(agentContent) }} 行</span>
+                <Icon name="pencil" :size="12" class="ap-doc-entry-edit" />
+              </button>
+            </div>
+          </FieldRow>
+          <FieldRow label="SYSTEM.md" description="覆盖平台装配的系统提示词——进阶，留空即用平台默认">
+            <div class="ap-doc">
+              <Checkbox :model-value="sysEnabled" @update:model-value="setDocEnabled('system', $event)">启用自定义内容</Checkbox>
+              <button
+                v-if="sysEnabled"
+                type="button"
+                class="ap-doc-entry"
+                title="在弹窗中编辑 SYSTEM.md"
+                @click="openDoc('system')"
+              >
+                <Icon name="scroll-text" :size="14" />
+                <span class="ap-doc-entry-preview">{{ docPreview(sysContent) }}</span>
+                <span class="ap-doc-entry-meta">{{ lineCountOf(sysContent) }} 行</span>
+                <Icon name="pencil" :size="12" class="ap-doc-entry-edit" />
+              </button>
+            </div>
+          </FieldRow>
+        </FieldGroup>
+
+      </section>
+
+
       <!-- ====== 默认会话设置（cr-1730：原「基本信息」+「模型」合并——本 Agent 会话
            的缺省值，行序同全局设置的同名节）====== -->
       <section class="as-sec">
@@ -595,24 +700,6 @@ async function onAvatarFile(e: Event) {
         <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图；已装备行的参数配置见下方「行配置」。</div>
       </section>
 
-      <!-- ====== 行配置（cr-1760）：已装备行的声明单元字段——同一份声明两个 scope（全局
-           设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层 agents/<id>/
-           <unit>.json）。折叠组：组头 = 行名 + 覆盖数；未装备的行不列（行不跑，配置无意义） ====== -->
-      <section v-if="rowConfigUnits.length > 0" class="as-sec">
-        <h4 class="as-sec-title">行配置</h4>
-        <div v-for="u in rowConfigUnits" :key="u.unit" class="ap-unit">
-          <button type="button" class="ap-unit-head" :aria-expanded="openUnits.has(u.unit)" @click="toggleUnit(u.unit)">
-            <Icon name="chevron-right" :size="12" class="ap-unit-chev" :class="{ 'is-open': openUnits.has(u.unit) }" />
-            <span class="ap-unit-name">{{ u.label }}</span>
-            <span class="ui-badge dim ap-unit-id" :title="'单元 ' + u.unit">{{ u.unit }}</span>
-            <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" title="本 Agent 覆盖了 N 个字段">覆盖 {{ overrideCountOf(u.unit) }}</span>
-            <span v-else class="ap-unit-inherit">继承全局</span>
-          </button>
-          <AgentUnitFields v-if="openUnits.has(u.unit)" class="ap-unit-body" :unit="u" :draft="unitDraft(u.unit)" :inherited="(globalSettings[u.unit] as Record<string, unknown> | undefined)" @set="(name, v) => setUnitKey(u.unit, name, v)" />
-        </div>
-        <div class="as-anno">取值序：本 Agent 覆盖 > 全局设置的同名项 > 行缺省；恢复继承 = 删除本 Agent 的覆盖。装配（装什么行）在「插件与装配 → Agent 壳」。</div>
-      </section>
-
 
       <!-- ====== 沙箱（cr-1732：沙箱轴——与「工具审批」的审批轴正交；对本 Agent 全部
            会话生效，会话内不可覆盖）====== -->
@@ -653,43 +740,6 @@ async function onAvatarFile(e: Event) {
         <div class="as-anno">沙箱边界对本 Agent 的全部会话生效，会话内不可覆盖；工具需不需要审批见上方「工具审批」——两条轴各自独立。</div>
       </section>
 
-      <!-- ====== 人格 ====== -->
-      <section class="as-sec">
-        <h4 class="as-sec-title">人格</h4>
-        <div class="as-banner">
-          <Icon name="book-open" :size="14" />
-          <div><b>AGENTS.md</b> 是人格文档（persona 行装载进提示词）；<b>SYSTEM.md</b> 覆盖平台装配的系统提示词（进阶）。未启用 = 不使用自定义内容。</div>
-        </div>
-        <FieldGroup>
-          <FieldRow label="AGENTS.md" description="定义 Agent 的角色、行为和能力边界">
-            <div class="ap-doc">
-              <Checkbox :model-value="agentEnabled" @update:model-value="emit('update:agentEnabled', $event)">启用自定义内容</Checkbox>
-              <Textarea
-                v-if="agentEnabled"
-                code
-                :rows="14"
-                :model-value="agentContent"
-                placeholder="输入 AGENTS.md 内容…"
-                @update:model-value="emit('update:agentContent', $event)"
-              />
-            </div>
-          </FieldRow>
-          <FieldRow label="SYSTEM.md" description="覆盖平台装配的系统提示词——进阶，留空即用平台默认">
-            <div class="ap-doc">
-              <Checkbox :model-value="sysEnabled" @update:model-value="emit('update:sysEnabled', $event)">启用自定义内容</Checkbox>
-              <Textarea
-                v-if="sysEnabled"
-                code
-                :rows="14"
-                :model-value="sysContent"
-                placeholder="输入 SYSTEM.md 内容…"
-                @update:model-value="emit('update:sysContent', $event)"
-              />
-            </div>
-          </FieldRow>
-        </FieldGroup>
-      </section>
-
       <!-- ====== 定时任务（并入统一保存——本区不出保存钮）。条目清单 = kit .ui-row
            扁平行（同「模型管理」连接清单的行语言；行结构 = ui-timer 的 TimerRow，
            as-timers 声明本面的行内边距语境）——条目行不是字段行，不装
@@ -704,14 +754,96 @@ async function onAvatarFile(e: Event) {
       </section>
 
 
+      <!-- ====== 行配置（cr-1760）：已装备行的声明单元字段——同一份声明两个 scope（全局
+           设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层 agents/<id>/
+           <unit>.json）。平铺段（cr-1779）：分区级一个字段组承框，一段 = 一个单元——
+           段头 = 行名 + 弱化单元 id + 状态徽章，字段直接展开（不折叠、不套框、不缩进）；
+           段间线由 kit FieldGroup 画（直系子元素即行）。上方 chip 索引 = 本区导航（点击
+           滚到段、随滚动高亮当前段——是索引不是页签：全部字段恒在页上）。未装备的行不列
+           （行不跑，配置无意义）。位置：宿主自有分区的末位（cr-1777）——内容随装备变化，
+           静态分区在前、动态殿后 ====== -->
+      <section v-if="rowConfigUnits.length > 0" class="as-sec">
+        <div class="as-sec-head ap-units-head">
+          <h4 class="as-sec-title">行配置</h4>
+          <!-- 索引：多于一段才出（一段无导航可做） -->
+          <nav v-if="rowConfigUnits.length > 1" class="ap-unit-index" aria-label="行配置分区索引">
+            <button
+              v-for="u in rowConfigUnits"
+              :key="u.unit"
+              type="button"
+              class="ap-unit-chip"
+              :class="{ 'is-active': activeUnit === u.unit, 'is-overridden': overrideCountOf(u.unit) > 0 }"
+              :aria-current="activeUnit === u.unit ? 'true' : undefined"
+              :title="u.label + '（' + u.unit + '）'"
+              @click="jumpToUnit(u.unit)"
+            >{{ u.label }}<span v-if="overrideCountOf(u.unit) > 0" class="ap-unit-chip-n">{{ overrideCountOf(u.unit) }}</span></button>
+          </nav>
+        </div>
+        <FieldGroup compact class="ap-units">
+          <div
+            v-for="u in rowConfigUnits"
+            :key="u.unit"
+            :ref="(el) => setUnitRef(u.unit, el)"
+            class="ap-unit"
+            :class="{ 'is-active': activeUnit === u.unit && rowConfigUnits.length > 1 }"
+          >
+            <div class="ap-unit-head">
+              <span class="ap-unit-name">{{ u.label }}</span>
+              <span class="ap-unit-id as-mono" :title="'单元 ' + u.unit">{{ u.unit }}</span>
+              <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" title="本 Agent 覆盖了 N 个字段">覆盖 {{ overrideCountOf(u.unit) }}</span>
+              <span v-else class="ap-unit-inherit">继承全局</span>
+            </div>
+            <AgentUnitFields
+              flat
+              :unit="u"
+              :draft="unitDraft(u.unit)"
+              :inherited="(globalSettings[u.unit] as Record<string, unknown> | undefined)"
+              @set="(name, v) => setUnitKey(u.unit, name, v)"
+            />
+          </div>
+        </FieldGroup>
+        <div class="as-anno">取值序：本 Agent 覆盖 > 全局设置的同名项 > 行缺省；恢复继承 = 删除本 Agent 的覆盖。装配（装什么行）在「插件与装配 → Agent 壳」。</div>
+      </section>
+
       <!-- ====== 插件分区（settings-tab:agent slot） ====== -->
       <section v-for="t in pluginTabs" :key="t.id" class="as-sec">
         <h4 class="as-sec-title">{{ t.label }}</h4>
         <component :is="t.component" v-bind="pluginTabProps(t)" />
       </section>
     </div>
+
+    <!-- 人格文档弹窗（cr-1779）：宽编辑区——设置面板 z-index 1000，弹窗须在其上。
+         关闭 = 草稿保留（随「保存配置」落盘），不是取消；未保存态由表单头承担 -->
+    <Modal
+      :visible="docEditing !== null"
+      :title="docEditing === 'system' ? '编辑 SYSTEM.md' : '编辑 AGENTS.md'"
+      :width="720"
+      :z-index="1200"
+      @close="docEditing = null"
+    >
+      <div v-if="docEditing" class="ap-doc-modal">
+        <div class="ap-doc-modal-hint">
+          <template v-if="docEditing === 'agents'">定义 Agent 的角色、行为和能力边界（persona 行装载进提示词）。</template>
+          <template v-else>覆盖平台装配的系统提示词——进阶，留空即用平台默认。</template>
+          改动随「保存配置」落盘。
+        </div>
+        <Textarea
+          class="ap-doc-modal-area"
+          code
+          :rows="24"
+          :model-value="docEditing === 'agents' ? agentContent : sysContent"
+          :placeholder="docEditing === 'agents' ? '输入 AGENTS.md 内容…' : '输入 SYSTEM.md 内容…'"
+          :aria-label="docEditing === 'agents' ? 'AGENTS.md 内容' : 'SYSTEM.md 内容'"
+          @update:model-value="setDoc(docEditing, $event)"
+        />
+      </div>
+      <template #footer>
+        <Button variant="primary" size="sm" @click="docEditing = null">完成</Button>
+      </template>
+    </Modal>
   </div>
 </template>
+
 
 <style scoped>
 /* 表单列：占满列高，头固定，仅表单体滚动 */
@@ -744,28 +876,75 @@ async function onAvatarFile(e: Event) {
 /* 聚焦态须在此重申：上方基础规则抬过特异性，kit Input 的 :focus 配方被压掉 */
 .as-form-head .as-form-name:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
 
-/* 人格文档块：启用开关 + 代码域 */
-.ap-doc { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+/* 人格文档行内块（cr-1783）：开关在上、入口条紧随其下——纵排容器撑满行的控件区。
+   入口条是行附属物，留在行内（cr-1699：夹在行间会被当作行画线）；此前放在组外，
+   AGENTS.md 的入口被 SYSTEM.md 行隔开 */
+.ap-doc { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .ap-doc > .ui-check { align-self: flex-start; }
-
-.ap-llm-extra { flex: 1; min-width: 140px; max-width: 320px; }
-/* 行配置折叠组：组头 = 展开钮 + 行名 + 单元 id + 覆盖徽章（kit .ui-row 扁平行语言） */
-.ap-unit { display: flex; flex-direction: column; }
-.ap-unit + .ap-unit { margin-top: var(--space-1); }
-.ap-unit-head {
-  display: flex; align-items: center; gap: var(--space-2); width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-1);
+/* 入口条（cr-1779；cr-1784 去灰底）：图标 + 首行预览 + 行数 + 编辑钮（文档名 = 行标，不重复）。
+   常态透明无边——kit .ui-row 扁平行同语言：可点性由悬停亮底 + 主色编辑钮表达，不靠常驻底色。
+   （cr-1779 的 inset 灰底是入口条独立在组外时的「读作入口」手段；收回行内后位置已表达从属，
+   常驻底色反而在行里造了一块框中框） */
+.ap-doc-entry {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 4px 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text-2);
   font: inherit; text-align: left; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast);
 }
-.ap-unit-head:hover { background: var(--bg-hover); }
-.ap-unit-head:focus-visible { outline: var(--focus-ring, 2px solid var(--primary)); outline-offset: 2px; }
-.ap-unit-chev { flex: none; color: var(--text-3); transition: transform var(--dur-fast, 120ms); }
-.ap-unit-chev.is-open { transform: rotate(90deg); }
-.ap-unit-name { font-size: var(--fs-md); font-weight: 500; }
-.ap-unit-id { font-weight: 400; }
+.ap-doc-entry:hover { background: var(--bg-hover); color: var(--text-1); }
+.ap-doc-entry:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 2px; }
+.ap-doc-entry > svg { flex: none; color: var(--text-3); }
+.ap-doc-entry:hover > svg, .ap-doc-entry:focus-visible > svg { color: var(--primary); }
+.ap-doc-entry-preview { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-doc-entry-meta { flex: none; font-size: var(--fs-xs); color: var(--text-3); }
+.ap-doc-entry-edit { flex: none; color: var(--primary); opacity: 0; transition: opacity var(--dur-fast); }
+.ap-doc-entry:hover .ap-doc-entry-edit, .ap-doc-entry:focus-visible .ap-doc-entry-edit { opacity: 1; }
+
+
+/* 人格文档弹窗：宽编辑区（720px 面板）——提示一行 + 代码域占满；域随内容增高（弹窗 max-height 86vh 内滚动） */
+.ap-doc-modal { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }
+.ap-doc-modal-hint { font-size: var(--fs-sm); color: var(--text-3); line-height: var(--lh-loose); }
+.ap-doc-modal-area :deep(textarea) { font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.6; min-height: 320px; }
+.ap-llm-extra { flex: 1; min-width: 140px; max-width: 320px; }
+/* 行配置 · 锚点索引（cr-1779）：分区头右侧一排 chip——当前段主色 tint 底、覆盖段带计数角标。
+   是导航不是页签：全部字段恒在页上，点击只滚动。分区头吸顶（sticky 于表单体——滚动容器
+   即表单体，nearest 滚动祖先对上）：段滚过时导航仍在手边，分区滚出即随之离开 */
+.ap-units-head { position: sticky; top: 0; z-index: 1; background: var(--bg-surface); padding: var(--space-2) 0; margin: calc(-1 * var(--space-2)) 0 0; }
+.ap-unit-index { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.ap-unit-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border: 0; border-radius: var(--r-full);
+  background: var(--bg-inset); color: var(--text-2);
+  font: inherit; font-size: var(--fs-xs); line-height: 1.4; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast);
+}
+.ap-unit-chip:hover { background: var(--bg-hover); color: var(--text-1); }
+.ap-unit-chip.is-active { background: var(--primary-tint); color: var(--primary-strong); font-weight: 500; }
+.ap-unit-chip:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+/* 覆盖计数角标（err 底计数徽章过重——这里用主色墨色小字） */
+.ap-unit-chip-n { font-size: var(--fs-2xs); font-weight: 600; color: var(--primary-strong); }
+.ap-unit-chip.is-active .ap-unit-chip-n { color: var(--primary); }
+
+/* 行配置平铺段：分区级 kit FieldGroup 承框，一段 = 直系子元素 = 一「行」——段间线由组画。
+   段内 = 段头（行名 + 弱化 id + 状态）+ 字段平铺（AgentUnitFields flat：内边距归本面） */
+.ap-units > .ap-unit { padding: var(--space-3) var(--space-4); }
+.ap-unit-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.ap-unit-name { font-size: var(--fs-md); font-weight: 600; color: var(--text-1); }
+/* 单元 id 弱化：对使用者是内部名——小字 text-3，不再是主视觉位的徽章 */
+.ap-unit-id { font-size: var(--fs-2xs); color: var(--text-3); }
 .ap-unit-inherit { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); }
-.ap-unit-body { margin: var(--space-1) 0 var(--space-2) var(--space-5); }
+.ap-unit-head > .ui-badge { margin-left: auto; }
+/* 段内字段区：行内边距归本面——kit flat 组已把 --field-pad 归零；布尔开关行自带框（auf-row 读
+   --field-* 变量）在段内仍成框会读作盒中盒 → 段内下发布平：无框无影 */
+.ap-unit { --field-border: 0; --field-radius: 0px; --field-radius-bar: 0px; --field-shadow: none; }
+/* 当前段（索引高亮同步）：段头行名主色 + 行名前 6px 主色圆点。指示不画在组内缘——kit 组
+   overflow:hidden 的裁切盒自描边内缘起算，贴边竖线会被裁没（首段圆角处只漏一点，读作
+   「边框局部变色」）；也不借 non-default 的 4px 左条语义（那是「本 Agent 覆盖」） */
+.ap-unit.is-active .ap-unit-name { color: var(--primary); }
+.ap-unit.is-active .ap-unit-head::before {
+  content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--primary);
+}
 /* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
 .ap-paths { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .ap-path-list { display: flex; flex-wrap: wrap; gap: 6px; }
