@@ -1790,4 +1790,9 @@
 - 【cr-1769 2026-12-16 feat(shell-tools): 前台命令输出截断时完整体自动落盘（Agent 基准 .shell-output/，read/grep 可达），结果带 output_file】
 - 【cr-1770 2026-12-16 feat(shell-tools,jobs): job logs 分页（offset/head/grep 三模式 + 行计数）+ 完成通知尾部预览按失败档放大（exit≠0 → 4K）+ pwsh 命令尾追加 exit $LASTEXITCODE 透传原生命令退出码】
 - 【cr-1771 2026-12-16 设置面板左树区分主次：节声明增 group（main/capability/system）——常用区置顶字重加粗、块间分隔线；常用区叶 order 定序】
+- 【cr-1772 2026-12-16 首屏 RPC 性能批：快照 GC 异步分片 / subagents-list 盘读缓存 / agents-list 目录缓存 / singles 注册表 rename 重试】
+- 【cr-1773 2026-12-16 前端滚动条归一：Chromium 下 scrollbar-width/color 标准属性使 ::-webkit-scrollbar 细条失效（10px 系统细条取代项目 8px 自定义细条）——标准属性收进 @supports not selector(::-webkit-scrollbar) 只作 Firefox 回退】
+- 【cr-1774 2026-12-16 singles/list 分页：首页按最近活动截断 + 游标翻页 + 服务端标题搜索；presence 面与分页载荷解耦】
+- 【cr-1775 2026-12-16 run-end 行补记 provider：LoopRunResult.provider（末步路由名 LlmChatResult.provider，无模型步回落 request.provider）→ after-run meter → 账本 run-end 行 → RunEndEvent 归一/迁移行往返 → run/settled 帧直通】
+- 【cr-1776 2026-12-16 首屏重复 RPC 帧前端在途共享：roster.requestAgents agentsFlight（onLoaded 逐调用方触发）+ fetchPresets presetsFlight + chat-core interaction/list 两 kind 合一次 RPC + restoreFlight + unreadStore takeFlight】
 

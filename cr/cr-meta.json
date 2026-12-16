@@ -3049,6 +3049,51 @@
    "refs": [
     1757
    ]
+  },
+  "1772": {
+   "status": "done",
+   "scopes": [
+    "#perf"
+   ],
+   "refs": [
+    1531,
+    1655
+   ]
+  },
+  "1773": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": []
+  },
+  "1774": {
+   "status": "done",
+   "scopes": [
+    "#perf"
+   ],
+   "refs": [
+    1772,
+    1534
+   ]
+  },
+  "1775": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#ledger",
+    "#llm"
+   ],
+   "refs": []
+  },
+  "1776": {
+   "status": "doing",
+   "scopes": [
+    "#perf"
+   ],
+   "refs": [
+    1774
+   ]
   }
  }
 }
