@@ -23,6 +23,10 @@ import { InboundService, type PostOfficeLike } from '../src/service.ts';
 import { DEFAULT_CUSTODY, normalizeCustody, type CustodyBucket } from '../src/custody.ts';
 import { parseInboundConfig } from '../src/config.ts';
 
+// cr-1767 落盘写面用例要替换 fs.renameSync：node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用），
+// 展开成普通对象放行——全部导出直通原值，对其余用例零差异。
+vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal<typeof import('node:fs')>()) }));
+
 const ROOT = path.join('sandbox', 'test-inbound-tickets-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
 const TICKETS_FILE = path.join(ROOT, 'meta', 'inbound-tickets.json');
@@ -2064,5 +2068,87 @@ describe('cr-1604 B8：timer 唤醒投判定会话（deliverTimerWakeup）', () 
       expect(await h.svc.deliverTimerWakeup('qq', 'x', 't-2')).toBe(false);
       expect(h.po.dispatched).toHaveLength(0);
     } finally { await h.dispose(); }
+  });
+});
+
+// cr-1767：两账落盘写面撞 Windows 瞬时占用（rename EACCES/EBUSY/EPERM——杀毒 / 索引器短暂锁目标
+// 文件，并发 / 高负载下偶发；本机实测 EPERM）→ 有界退避重试；耗尽 / 非瞬时错 → 告警、内存态照走（P8）。
+// node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用）——直接赋值替换 renameSync，afterEach 还原。
+describe('落盘写面：Windows 瞬时占用有界重试（cr-1767）', () => {
+  const realRename = fs.renameSync;
+  const PAIRINGS_FILE = path.join(ROOT, 'meta', 'inbound-pairings.json');
+  interface RenameLock { remaining: number; calls: number }
+  const locks = new Map<string, { lock: RenameLock; code: string }>();
+  /** 让指定盘面（文件名后缀）的 rename 撞瞬时占用码 remaining 次（缺省持续占用）；其余文件照常真 rename（用例 finally restoreAllMocks 还原） */
+  function lockRename(fileSuffix: string, remaining = Number.POSITIVE_INFINITY, code = 'EBUSY'): RenameLock {
+    const lock = { remaining, calls: 0 };
+    locks.set(fileSuffix, { lock, code });
+    if (locks.size === 1) {
+      vi.spyOn(fs, 'renameSync').mockImplementation(((src: fs.PathLike, dst: fs.PathLike) => {
+        const hit = [...locks.entries()].find(([suffix]) => String(dst).endsWith(suffix))?.[1];
+        if (hit === undefined) return realRename(src, dst);
+        hit.lock.calls += 1;
+        if (hit.lock.remaining > 0) {
+          hit.lock.remaining -= 1;
+          throw Object.assign(new Error(hit.code + ': operation not permitted, rename'), { code: hit.code, syscall: 'rename' });
+        }
+        return realRename(src, dst);
+      }) as typeof fs.renameSync);
+    }
+    return lock;
+  }
+  afterEach(() => { locks.clear(); });
+
+
+  it('rename 撞瞬时占用码（EPERM / EBUSY）→ 退避重试后成功：两账盘面追平内存、零告警', async () => {
+    seedFile(() => {}, 'conv-w');
+    const errors: string[] = [];
+    const h = await boot({}, (ctx) => { vi.spyOn(ctx.logger, 'error').mockImplementation((m: string) => { errors.push(m); }); });
+    try {
+      const tk = lockRename('inbound-tickets.json', 3, 'EPERM');
+      const pair = lockRename('inbound-pairings.json', 2, 'EBUSY');
+      h.svc['table'].register({ requestId: 'qd-1', source: { channel: 'qq', openid: 'u1', msgRef: 'm-9' }, conversationId: 'conv-w', timeoutMs: 600_000 });
+      runStarted(h, 'conv-w', 'r1', { inboundRequestId: 'qd-1', ticketId: 'tk-1' }); // 任务账绑定 + 配对绑定各落盘一次
+      expect(tk.calls).toBe(4); // 撞 3 次 + 第 4 次成功
+      expect(pair.calls).toBe(3); // 撞 2 次 + 第 3 次成功
+      expect(dispatchOf(ticketOf('tk-1'), 'qd-1').runId).toBe('r1');
+      const pairDisk = JSON.parse(fs.readFileSync(PAIRINGS_FILE, 'utf8')) as Array<{ requestId: string; runId?: string }>;
+      expect(pairDisk.find((r) => r.requestId === 'qd-1')?.runId).toBe('r1');
+      expect(errors).toEqual([]);
+    } finally { await h.dispose(); vi.restoreAllMocks(); }
+  });
+
+  it('持续占用 → 重试耗尽：error 告警一次、内存态照走（P8）、盘面停上一拍、tmp 无残留；占用解除后下次写入补齐', async () => {
+    seedFile();
+    const errors: string[] = [];
+    const h = await boot({}, (ctx) => { vi.spyOn(ctx.logger, 'error').mockImplementation((m: string) => { errors.push(m); }); });
+    try {
+      const tk = lockRename('inbound-tickets.json');
+      runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1', inboundRequestId: 'qd-1' });
+      expect(tk.calls).toBe(11); // 首次 + 10 次重试
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('任务账落盘失败');
+      expect(errors[0]).toContain('EBUSY');
+      expect(h.svc['tickets']!.toJSON()[0]!.dispatches[0]!.runId).toBe('r1'); // 内存态照走
+      expect(dispatchOf(rawTickets()[0]!, 'qd-1').runId).toBeUndefined(); // 盘面停上一拍
+      expect(fs.readdirSync(path.dirname(TICKETS_FILE)).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+      tk.remaining = 0; // 占用解除
+      runSettled(h, 'conv-a', 'r1', 'completed', '结果');
+      expect(dispatchOf(ticketOf('tk-1'), 'qd-1')).toMatchObject({ runId: 'r1', outcome: 'ok' }); // 下次写入补齐
+      expect(errors).toHaveLength(1);
+    } finally { await h.dispose(); vi.restoreAllMocks(); }
+  });
+
+  it('非瞬时错（EIO）不重试：首次即 error 告警', async () => {
+    seedFile();
+    const errors: string[] = [];
+    const h = await boot({}, (ctx) => { vi.spyOn(ctx.logger, 'error').mockImplementation((m: string) => { errors.push(m); }); });
+    try {
+      const tk = lockRename('inbound-tickets.json', Number.POSITIVE_INFINITY, 'EIO');
+      runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1', inboundRequestId: 'qd-1' });
+      expect(tk.calls).toBe(1);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('EIO');
+    } finally { await h.dispose(); vi.restoreAllMocks(); }
   });
 });

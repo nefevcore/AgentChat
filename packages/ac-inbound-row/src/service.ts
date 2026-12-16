@@ -355,6 +355,40 @@ function isExplicitConversationId(id: unknown): id is string {
 }
 const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch 禁用）';
 
+/** Windows 瞬时占用码：rename 撞杀毒 / 索引器短暂锁目标文件（并发 / 高负载下偶发——cr-1767 实测 EPERM；cr-705 同款口径） */
+function isTransientRenameError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === 'EACCES' || code === 'EBUSY' || code === 'EPERM';
+}
+const RENAME_MAX_RETRIES = 10;
+const RENAME_BACKOFF_MS = 25;
+
+/**
+ * tmp + rename 原子写 JSON（配对表 / 任务账 / 缓冲盘面共用）：rename 撞瞬时占用码时
+ * 有界退避重试（25ms 线性退避、上限 10 次，最坏约 1.4s 同步阻塞——只在病态占用下才
+ * 付这段代价，落盘频率本身很低）；非瞬时错不重试。仍失败清掉 tmp 残留后抛出，由调用方
+ * 按各自口径告警，内存态照走（P8：写失败不阻断派活）。
+ */
+function writeJsonAtomic(file: string, data: unknown): void {
+  const tmp = file + '.' + process.pid + '.tmp';
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(data), 'utf8');
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, file);
+        return;
+      } catch (err) {
+        if (!isTransientRenameError(err) || attempt >= RENAME_MAX_RETRIES) throw err;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_BACKOFF_MS * (attempt + 1));
+      }
+    }
+  } catch (err: unknown) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* 清理失败不掩盖原始错误 */ }
+    throw err;
+  }
+}
+
 /**
  * 收束词归一（cr-1600 / cr-1616）：收束帧与账本 run-end 行同拼写，词表内原样；缺席 / 词外
  * 按 error 记 failed（ok ⇔ completed，架构档 §4.2 #4）。
@@ -925,18 +959,15 @@ export class InboundService extends Service {
     } catch { return []; }
   }
 
-  /** 原子写盘（tmp + rename——与配对表同形态） */
+  /** 原子写盘（writeJsonAtomic——与两账同一写面，含瞬时占用重试）；失败只告警：缓冲是崩溃恢复的增强，丢一次写只等于该崩溃窗口内未投出的条目不恢复 */
   private writeBufferFile(entries: DeliveryItem[]): void {
+    const file = this.bufferFile();
     try {
-      const file = this.bufferFile();
-      fs.mkdirSync(path.dirname(file), { recursive: true });
       if (entries.length === 0) {
         fs.rmSync(file, { force: true });
         return;
       }
-      const tmp = file + '.' + process.pid + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(entries), 'utf8');
-      fs.renameSync(tmp, file);
+      writeJsonAtomic(file, entries);
     } catch (err: unknown) {
       this.ctx.logger.warn('[inbound] 缓冲落盘失败：' + (err instanceof Error ? err.message : String(err)));
     }
@@ -2024,14 +2055,12 @@ export class InboundService extends Service {
     } catch { return new PairingTable(); } // 缺席/坏文件 = 空表
   }
 
+  /** 配对表落盘（writeJsonAtomic：瞬时占用有界重试，cr-1767）；仍失败 → error 告警、内存态照走（P8），下次写入补齐 */
   private persist(): void {
     try {
-      fs.mkdirSync(path.dirname(this.pairingsFile()), { recursive: true });
-      const tmp = this.pairingsFile() + '.' + process.pid + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(this.table.toJSON()), 'utf8');
-      fs.renameSync(tmp, this.pairingsFile());
+      writeJsonAtomic(this.pairingsFile(), this.table.toJSON());
     } catch (err: unknown) {
-      this.ctx.logger.warn('[inbound] 配对表落盘失败：' + (err instanceof Error ? err.message : String(err)));
+      this.ctx.logger.error('[inbound] 配对表落盘失败（内存态照走，盘面停在上一拍、下次写入补齐）：' + (err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -2612,18 +2641,18 @@ export class InboundService extends Service {
   }
 
   /**
-   * 任务账落盘（tmp + rename 原子写——与配对表同形态）：账停用 = 不写文件；写失败只
-   * 告警、内存态照走（P8：账是增强不是依赖——下次写入补齐，重启窗口由对账兜底）。
+   * 任务账落盘（writeJsonAtomic——与配对表同一写面，瞬时占用有界重试，cr-1767）：账停用 =
+   * 不写文件；仍失败 → error 告警、内存态照走（P8：账是增强不是依赖，写失败不阻断派活）。
+   * 盘面停在上一拍：非终态票由下次写入补齐；终态票（done / recoverable / cancelled）此后
+   * 无写入则停旧至重启——重启后 sweepReconcile 按 runId 补结算行（cr-1622），丢的是绑定 /
+   * 登记写入则不补（票面留在飞，到期走超时告知）。
    */
   private persistTickets(): void {
     if (this.tickets === undefined) return;
     try {
-      fs.mkdirSync(path.dirname(this.ticketsFile()), { recursive: true });
-      const tmp = this.ticketsFile() + '.' + process.pid + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(this.tickets.toJSON()), 'utf8');
-      fs.renameSync(tmp, this.ticketsFile());
+      writeJsonAtomic(this.ticketsFile(), this.tickets.toJSON());
     } catch (err) {
-      this.ctx.logger.warn('[inbound] 任务账落盘失败：' + (err instanceof Error ? err.message : String(err)));
+      this.ctx.logger.error('[inbound] 任务账落盘失败（内存态照走，盘面停在上一拍）：' + (err instanceof Error ? err.message : String(err)));
     }
   }
 

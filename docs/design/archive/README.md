@@ -22,7 +22,7 @@
 | [plugin/](plugin/) | 5 | **`plugin-architecture-v2.md`（v2.1 实施规范，已被 cr-1006 新稿取代——查现行规范请到 `../plugin/plugin-architecture.md`）**、`plugin-face-unification-plan.md`、`plugin-dev-skill-plan.md`、`preset-identity-convergence-plan.md`、`plugin-dev-paradigm-plan.md` |
 | [llm/](llm/) | 3 | `llm-protocol-extensibility.md`（协议扩展性）、`llm-provider-model-plan.md`（提供商模型）、`cloud-provider-api-key-adoption.md`（云部署 key 化） |
 | [ops/](ops/) | 5 | `edit-tool-incident-report.md`（编辑工具 P0 事故）、`release-ci-postmortem-0814.md`（首发翻车）、`run-code-hardening-backlog.md` |
-| [platform/](platform/) | 35 md + 2 html | `superagent-master-plan.md` + `superagent-increment-plan.md`（super-agent 双计划，Router 层被 inbound 前台覆盖后由 `../platform/superagent-architecture.md` 取代——cr-1568 归档、cr-1569 重写为域深设计）、`m31`–`m35` 移动端系列、`prompt-adjustment-plan.md` + `dsh-system-prompt-analysis.md` + `harness-prompts-survey.md`（提示词四轮调研与实施）、`browser-cdp-plan.md`、`memory-timeline-plan.md`、`relay-security-audit-*`、`track-readme-src-era.md`、`cr-703-followups.md`（重组收尾清单，开放项仅存 1.3/3.11/3.12——cr-1467 归档）、`mobile-handshake-sequence.html` / `mobile-link-diagram.html`（移动端旧图件，findings-E 判定过期——cr-1467 归档） |
+| [platform/](platform/) | 36 md + 2 html | `superagent-master-plan.md` + `superagent-increment-plan.md`（super-agent 双计划，Router 层被 inbound 前台覆盖后由 `../platform/superagent-architecture.md` 取代——cr-1568 归档、cr-1569 重写为域深设计）、`m31`–`m35` 移动端系列、`prompt-adjustment-plan.md` + `dsh-system-prompt-analysis.md` + `harness-prompts-survey.md`（提示词四轮调研与实施）、`browser-cdp-plan.md`、`memory-timeline-plan.md`、`relay-security-audit-*`、`track-readme-src-era.md`、`cr-703-followups.md`（重组收尾清单，开放项仅存 1.3/3.11/3.12——cr-1467 归档）、`mobile-handshake-sequence.html` / `mobile-link-diagram.html`（移动端旧图件，findings-E 判定过期——cr-1467 归档） |
 | [meta/](meta/) | 0 | （无归档档；现行规约全在 `../meta/`） |
 | [scripts/](scripts/) | 20 | m31/m32/m35 验证脚本、relay-e2e、迁移脚本（`migrate-*`） |
 
@@ -37,3 +37,4 @@
 - 2026-11-30（cr-1478）：presence-aware-scheduling.md 及其草案归档——本体重定位（在场度 → 用户日程），正本见 `../platform/schedule-domain.md`。
 - 2026-12-03（cr-1568 / cr-1569）：superagent 双计划归档——Router 层已由 inbound 前台（reception）落地；概念正本见 `../platform/superagent-architecture.md`（域深设计，无后缀）。
 - 2026-12-06（cr-1615）：run-state-conversation-buckets-plan.md 归档——A–F 六批实施完毕（cr-1610 ~ cr-1614），设计正本见 `../session/run-state-conversation-buckets.md`。
+- 2026-12-16（cr-1767）：inbound-persist-swallow-error-handoff.md 归档——交接已处置（inbound 两账落盘 rename 瞬时占用有界重试落地）；裁决与证据正本见 `cr/logs/cr-1767.md`。
