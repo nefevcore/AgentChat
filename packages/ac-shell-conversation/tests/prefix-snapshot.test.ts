@@ -211,7 +211,7 @@ describe('cr-888 singles system prompt 物化', () => {
   it('§4 注入措辞锁定（diffFingerprints 纯函数——cr-947 起 tier/elevation 合并为 access 单类；cr-1082 起新指纹无 access 键）', () => {
     const base: Record<string, string> = {
       provider: '', model: 'm', tools: 'read,write', toolMode: 'tc-base', browserTier: '',
-      issueSubmit: '', workspace: '', ptcSdk: 'h1', skills: '',
+      workspace: '', ptcSdk: 'h1', skills: '',
     };
     // #1 工具集（cr-1114 批1：tools 漂移升 ③ 重算抢先——diff 句退役，零通知）
     expect(diffFingerprints(base, { ...base, tools: 'read' }, { defaultWorkdir: '/w' }).notices)
@@ -230,11 +230,9 @@ describe('cr-888 singles system prompt 物化', () => {
       .toEqual(['[会话设置] 浏览器工具本会话已停用。']);
     expect(diffFingerprints({ ...base, browserTier: 'disabled' }, { ...base, browserTier: 'observe' }, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] 浏览器工具已恢复可用（档位 observe）。']);
-    // #4 issueSubmit
-    expect(diffFingerprints(base, { ...base, issueSubmit: 'disabled' }, { defaultWorkdir: '/w' }).notices)
-      .toEqual(['[会话设置] ISSUE 提交已停用。']);
+    // #4 issueSubmit（已随 issue 功能退役 cr-1794）：存量快照旧键变化不产生通知
     expect(diffFingerprints({ ...base, issueSubmit: 'disabled' }, base, { defaultWorkdir: '/w' }).notices)
-      .toEqual(['[会话设置] ISSUE 提交已启用。']);
+      .toEqual([]);
     // #5 workspace 切换 / 移除
     expect(diffFingerprints({ ...base, workspace: '/old' }, { ...base, workspace: '/new' }, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] 工作区已切换：/old → /new。']);
@@ -257,7 +255,7 @@ describe('cr-888 singles system prompt 物化', () => {
     expect(diffFingerprints(base, { ...base, 'ext.ui-theme': 'dark' }, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] ui-theme 已变化：无 → dark。']);
     // 合并规则：多项变化 → 多句并列（一条 context 行）——tools 漂移句已退役
-    const multi = diffFingerprints(base, { ...base, tools: 'read', issueSubmit: 'disabled' }, { defaultWorkdir: '/w' });
+    const multi = diffFingerprints(base, { ...base, tools: 'read', browserTier: 'disabled' }, { defaultWorkdir: '/w' });
     expect(multi.notices.length).toBe(1);
     // toolMode 连带的清单变化归 toolMode 一句
     const modeAndTools = diffFingerprints(base, { ...base, toolMode: 'tc-none', tools: '' }, { defaultWorkdir: '/w' });
@@ -270,13 +268,13 @@ describe('cr-888 singles system prompt 物化', () => {
     const { fibers, conv } = await bootTree('alpha');
     try {
       await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
-      seedConvSettings(SID, { issueSubmit: 'disabled' });
+      seedConvSettings(SID, { browserTier: 'disabled' });
       // 模拟「落账后崩」：手动预置同内容通知行 + 保持指纹陈旧
       const snap0 = readPrefixSnapshot(ROOT, SID)!;
-      const d = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, issueSubmit: 'disabled' }, { defaultWorkdir: '/w' });
+      const d = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, browserTier: 'disabled' }, { defaultWorkdir: '/w' });
       expect(d.notices.length).toBe(1);
       // requestId 由内容对（旧指纹|新指纹）决定——确定性幂等键
-      const d2 = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, issueSubmit: 'disabled' }, { defaultWorkdir: '/w' });
+      const d2 = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, browserTier: 'disabled' }, { defaultWorkdir: '/w' });
       expect(d2.requestId).toBe(d.requestId);
       // 实跑：通知行落账（deliverRow 的 writer admission 幂等——同 requestId 不重复）
       await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });

@@ -22,7 +22,7 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     expect(out.rejected).toContain('fs_read'); // 工具名词形退役——不再展开
   });
 
-  it('convInheritOf（cr-1082 access 臂退役）：仅 browserTier 层级映射；access/tc-*/issueSubmit 无继承面', () => {
+  it('convInheritOf（cr-1082 access 臂退役；cr-1794 issueSubmit 退役）：仅 browserTier 层级映射；access/tc-*/issueSubmit 无继承面', () => {
     const full = convInheritOf({ access: 'full-access', toolMode: 'tc-programmatic', browserTier: 'inject', issueSubmit: 'enabled' });
     expect(full).toEqual({ browserLevel: 'inject' }); // access 不继承（子档位 = 沙箱常量）
     // 空面无词

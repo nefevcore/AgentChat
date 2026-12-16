@@ -218,7 +218,7 @@ describe('ac-conv-settings', () => {
     const ctx = await boot(tmpRoot());
     // 三类无人桶写残值（绕过 set 面直接落盘——模拟早期全树写入产物）
     for (const id of ['news~news', 'alice~bob', 'g-mthfaf3e-tmx1~news']) {
-      ctx.convSettings.set(id, { toolMode: 'tc-none', browserTier: 'disabled', approval: 'allow', issueSubmit: 'disabled' });
+      ctx.convSettings.set(id, { toolMode: 'tc-none', browserTier: 'disabled', approval: 'allow', legacyKey: 'disabled' });
     }
     ctx.convSettings.set('a~user', { toolMode: 'tc-none' });
     ctx.convSettings.set('sid-1234', { browserTier: 'observe' });

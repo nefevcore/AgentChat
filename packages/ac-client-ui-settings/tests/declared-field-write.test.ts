@@ -50,8 +50,8 @@ describe('声明字段写入与落点对账门', () => {
     const orphans = catalog.filter((g) => g.section !== undefined && !sectionIds.has(g.section)).map((g) => g.id + ' → ' + g.section);
     expect(orphans, '组指向未声明节：' + orphans.join('；')).toEqual([]);
     // 落点分布 = 用户裁决：通用只留开发者模式 + 时区（跨域项）；域组各归其节；单元字段派生组
-    // 按单元组 section 路由（cr-1763：原「Agent 行为」目录派生节退役，五单元按域各归——命令执行 /
-    // 程序化执行 → 命令与执行；记忆 → 记忆归档；技能 → 技能；ISSUE → 独立节）
+    // 按单元组 section 路由（cr-1763：原「Agent 行为」目录派生节退役，单元按域各归——命令执行 /
+    // 程序化执行 → 命令与执行；记忆 → 记忆归档；技能 → 技能；ISSUE 节已随 issue-tools 退役 cr-1794）
     const unitIds = new Set(units.map((u) => u.unit));
     expect(catalog.filter((g) => g.section === undefined).map((g) => g.id).sort()).toEqual(['devMode', 'timers']);
     expect(Object.fromEntries(catalog.filter((g) => g.section !== undefined && !unitIds.has(g.id)).map((g) => [g.id, g.section]))).toEqual({
@@ -60,7 +60,7 @@ describe('声明字段写入与落点对账门', () => {
     });
     expect(Object.fromEntries(units.map((u) => [u.unit, u.section]))).toEqual({
       'permission-gate': 'permission', mcp: 'mcp',
-      'shell-tools': 'execution', memory: 'archive', skill: 'skill', 'issue-tools': 'issue', 'run-code': 'execution',
+      'shell-tools': 'execution', memory: 'archive', skill: 'skill', 'run-code': 'execution',
       group: 'collab', subagent: 'collab', 'fs-tools': 'files', // cr-1764 补齐
     });
     // cr-1764 键名统一：陈旧写档位全局层此前住 fileVersions 组（与 Agent 层 fs-tools 键名分叉）——现只走 fs-tools 单元派生组
@@ -86,7 +86,7 @@ describe('声明字段写入与落点对账门', () => {
     expect(catalog.filter((g) => g.unit !== undefined).map((g) => g.id).sort()).toEqual([...unitIds].sort());
     expect(sections.map((s) => [s.id, s.label])).toEqual([
       ['execution', '命令与执行'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
-      ['skill', '技能'], ['issue', 'ISSUE 反馈'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['remote', '远程设备'],
+      ['skill', '技能'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['remote', '远程设备'],
     ]); // inbound 22 避 llmPools 叶(20)撞值（cr-1764 评审 P3）——排 mcp(21) 之后是接受的代价
     expect(sections.find((s) => s.id === 'execution')!.owners).toEqual(['ac-shell-tools']); // 节声明由一包出，其余单元组只指 section
     expect(sections.find((s) => s.id === 'collab')!.owners).toEqual(['ac-messaging-tools']);

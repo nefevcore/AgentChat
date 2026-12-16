@@ -259,7 +259,7 @@ describe('8.5a 宿主 web 面接线', () => {
     expect(groups.length).toBeGreaterThan(0);
     expect(groups[0].id).toBe('devMode'); // order 10 头位（排序稳定：order → owner → id）
     expect(groups.every((g) => g.owner.startsWith('ac-'))).toBe(true);
-    expect(sections.map((s) => s.id)).toEqual(['execution', 'permission', 'files', 'archive', 'skill', 'issue', 'collab', 'mcp', 'inbound', 'remote']); // order → id（cr-1763 拆节 + cr-1764 collab；inbound 22 避 llmPools 叶撞值，排 mcp 后）
+    expect(sections.map((s) => s.id)).toEqual(['execution', 'permission', 'files', 'archive', 'skill', 'collab', 'mcp', 'inbound', 'remote']); // order → id（cr-1763 拆节 + cr-1764 collab；inbound 22 避 llmPools 叶撞值，排 mcp 后；cr-1794 issue 节随 issue-tools 退役）
     const sectionIds = new Set(sections.map((s) => s.id));
     for (const g of groups) {
       if (g.section !== undefined) expect(sectionIds.has(g.section), g.id + ' → ' + g.section).toBe(true);
@@ -309,7 +309,7 @@ describe('8.5a 宿主 web 面接线', () => {
     // toolMode 纯消费键不得混入输入框实验性菜单）。immediate 投影透传
     //（cr-1259：approval 选择即写——泛写口按 def 分流写时机）
     const keys = await rpc<{ keys: Array<{ key: string; group?: string; immediate?: boolean }> }>(ws, 'conv-settings/keys', {});
-    expect(keys.keys.map((k) => k.key).sort()).toEqual(['approval', 'browserTier', 'issueSubmit']);
+    expect(keys.keys.map((k) => k.key).sort()).toEqual(['approval', 'browserTier']);
     expect(keys.keys.find((k) => k.key === 'approval')?.immediate).toBe(true);
     expect(keys.keys.find((k) => k.key === 'browserTier')?.immediate).toBeUndefined();
 

@@ -1888,7 +1888,7 @@ function onThumbError(i: number) {
         </div>
 
         <!-- 实验性功能（两级菜单）：一级 = 实验项入口列表（内置「浏览器使用」
-             + conv-settings 注册扩展键——如「ISSUE 提交」issueSubmit），二级 =
+             + conv-settings 注册扩展键），二级 =
              该项档位列表（选择只改表单、发送时落盘，菜单保持开可连续调整）。
              disabled 态警示色常显（与提权武装同款语言） -->
         <div v-if="!isGroupCtx" class="ui-dd">

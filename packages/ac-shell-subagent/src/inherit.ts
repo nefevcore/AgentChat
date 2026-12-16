@@ -39,7 +39,7 @@ export function filterSpawnTools(tokens: string[], parentRowIds: Set<string>, sh
  * 结构化字段。新增设置键的继承面在此登记。access 不继承（轴退役——子档位 = 沙箱常量，full 经父的
  * 门）。tc-* 不继承：交互形态非授权——子形态由装配结构化合成。
  * browserTier → levels.browser（取高者——父级更高时保父）。issueSubmit
- * 无结构化继承面（授权 = 行装载，无标签轴）。
+ * 已随 issue 功能退役（cr-1794），无结构化继承面。
  */
 export function convInheritOf(
   settings: Record<string, string>,

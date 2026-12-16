@@ -2377,7 +2377,7 @@ export class ConversationService extends Service {
 
   /**
    * §3 diff 指纹键面（§4 注入清单的超集）：provider/model | 生效工具名清单 |
-   * toolMode | browserTier | issueSubmit | workspace | access（有效安全档位
+   * toolMode | browserTier | workspace | access（有效安全档位
    * ——cr-947 合并旧 tier/elevation 两键：行为面只看「本 run 实际跑什么档」，
    * Agent 底座/信封覆盖/会话覆盖三分量的合成终值）| ptcSdk 文本 hash | 技能
    * 结构化名清单 | ext.<扩展键>。技能用名清单比、不做文本 diff（描述性小改
@@ -2399,9 +2399,8 @@ export class ConversationService extends Service {
       model: modelRef.model,
       tools: this.llmToolFace(config, sid).join(','),
       toolMode: effectiveToolMode(config, sid, { convSettings }),
-      // #3/#4 语义：knob 值（清除 = '' 静默——语义在 §4 注入模板处）
+      // #3 语义：knob 值（清除 = '' 静默——语义在 §4 注入模板处）
       browserTier: settings.browserTier as string | undefined ?? '',
-      issueSubmit: settings.issueSubmit as string | undefined ?? '',
       workspace: ws?.conversationWorkspaceRoot?.(sid) ?? '',
       //（cr-1082：access 指纹键随轴退役——会话键 access 退役 + Agent access
       // 恒缺席 + 信封 access 剥除，合成终值无变化面；存量快照旧值 diff 出
@@ -2421,6 +2420,7 @@ export class ConversationService extends Service {
     };
     // 生态扩展键（conv-settings registerKey）：非内置键全量进指纹（值变 → 通用注入模板）
     for (const [k, v] of Object.entries(settings)) {
+      // issueSubmit 已随 issue 功能退役（cr-1794）：存量落盘值按忽略键处理，不入扩展指纹
       if (k === 'model' || k === 'access' || k === 'toolMode' || k === 'browserTier' || k === 'issueSubmit') continue;
       fp['ext.' + k] = v;
     }

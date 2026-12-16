@@ -66,14 +66,6 @@ export interface ConvSettings {
    */
   browserTier?: 'observe' | 'manipulate' | 'inject' | 'disabled';
   /**
-   * ISSUE 提交会话开关（cr-41——输入框「实验性 → ISSUE 提交」档位钮）：
-   * 值域 'enabled' | 'disabled'。无键 = 跟随 Agent tags（issue-report
-   * 标签）；enabled = 本会话注入 issue-report（grants 可见性通路——
-   * 无 tags Agent 也能用 submit_issue）；disabled = 本会话禁用（执行
-   * 前置拦截，优先于一切）。键面同 browserTier 口径：全形态会话。
-   */
-  issueSubmit?: 'enabled' | 'disabled';
-  /**
    * 权限门审批归宿（cr-1066；cr-1079 语义修订；cr-1261 四档）：ask 建议
    * 在设置链第一层的归宿——allow-sandbox 免卡注 sandbox-access（沙箱照拦）/
    * allow-full 免卡注 full-access（越沙箱生效；全权档合法层 = 会话键与

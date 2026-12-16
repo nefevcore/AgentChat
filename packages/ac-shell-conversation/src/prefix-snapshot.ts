@@ -36,7 +36,7 @@ export interface PrefixSnapshot {
   version: 1;
   createdAt: string;
   sections: SnapshotSection[];
-  /** §3 diff 指纹键面（model/tools/toolMode/browserTier/issueSubmit/
+  /** §3 diff 指纹键面（model/tools/toolMode/browserTier/
    * workspace/access（cr-947 合并旧 tier+elevation）/ptcSdk/skills +
    * ext.<扩展键>） */
   settingsFingerprint: Record<string, string>;
@@ -144,15 +144,7 @@ export function diffFingerprints(
       notices.push('[会话设置] 浏览器能力档位已调整：' + val(oldFp.browserTier) + ' → ' + nextFp.browserTier + (nextFp.browserTier === 'observe' ? '（交互动作不再可用）' : '') + '。');
     }
   }
-  // #4 issueSubmit：disabled → enabled/清除（清除 = 回落 tags）都算启用；
-  // enabled → 清除 = 回落 tags——若 Agent 本就有 issue-report 标签则静默（无法区分，不通知）
-  if (oldFp.issueSubmit !== nextFp.issueSubmit) {
-    if (nextFp.issueSubmit === 'disabled') {
-      notices.push('[会话设置] ISSUE 提交已停用。');
-    } else if (oldFp.issueSubmit === 'disabled') {
-      notices.push('[会话设置] ISSUE 提交已启用。');
-    }
-  }
+  // #4 issueSubmit 已随 issue 功能退役（cr-1794）：存量快照残留旧键不产生通知
   // #5 workspace（挂载根路径）
   if (oldFp.workspace !== nextFp.workspace) {
     if (nextFp.workspace === '') {
