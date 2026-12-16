@@ -1,6 +1,6 @@
 {
- "scannedHead": "188d74fa2ce98b926b223891cbb5d4e7750bb56a",
- "generatedAt": "2026-12-16T03:06:10.193Z",
+ "scannedHead": "c955d92652a2dd0dce1cc547e24d852b5fa59c6a",
+ "generatedAt": "2026-12-16T03:27:55.042Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11847,11 +11847,30 @@
     "subject": "chore(cr): 台账入册 cr-1771 + cr-commits 投影同步"
    }
   ],
+  "1772": [
+   {
+    "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
+   }
+  ],
   "1773": [
    {
     "sha": "b7d9a09286ccde33e73ea491159ac0d21e74fc16",
     "date": "2026-12-16",
     "subject": "fix(webui): cr-1773 滚动条归一——6px 细条单源 + 全站自动显隐"
+   },
+   {
+    "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
+   }
+  ],
+  "1774": [
+   {
+    "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
    }
   ],
   "1775": [
@@ -11859,6 +11878,23 @@
     "sha": "188d74fa2ce98b926b223891cbb5d4e7750bb56a",
     "date": "2026-12-16",
     "subject": "feat(ledger): cr-1775 run-end 行补记 provider——实际路由执行方随 run 收束入账"
+   },
+   {
+    "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
+   }
+  ],
+  "1776": [
+   {
+    "sha": "c955d92652a2dd0dce1cc547e24d852b5fa59c6a",
+    "date": "2026-12-16",
+    "subject": "perf(webui): cr-1776 首屏重复 RPC 帧前端在途共享——名册 agentsFlight/presetsFlight + interaction 恢复合一 RPC + unread takeFlight"
+   },
+   {
+    "sha": "b3622a5aec4f7fd938a3b06109285237638a11e3",
+    "date": "2026-12-16",
+    "subject": "chore(cr): 台账入册 cr-1772 / cr-1773 / cr-1774 / cr-1775 / cr-1776 + cr-commits 投影同步"
    }
   ]
  }
