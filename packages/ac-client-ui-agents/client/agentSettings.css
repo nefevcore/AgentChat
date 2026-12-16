@@ -63,17 +63,8 @@
 .as-timers { --timer-row-px: var(--space-4); }
 
 
-/* 滚动条悬停显隐（cr-1720）：滚动位常态不可见，指针进入容器才浮现（事件面 =
-   scrollReveal.ts 切 scroll-visible 类）。滑块透明而非零宽——8px 槽位恒在（与
-   全局滚动条同宽），显隐不引起内容重排。触发用类不用 :hover——Chromium 不因
-   宿主元素的伪类状态变化重算滚动条伪元素样式（实测 hover 态成立而 thumb 恒
-   透明）。只走 ::-webkit-scrollbar 一套（与 tokens.css 全局滚动条同机制）：
-   Chromium 121+ 一旦设 scrollbar-width / scrollbar-color 即弃用伪元素定制、
-   改画标准宽滚动条 */
-.as-scroll::-webkit-scrollbar-thumb,
-.as-scroll::-webkit-scrollbar-thumb:hover { background: transparent; }
-.as-scroll.scroll-visible::-webkit-scrollbar-thumb { background: var(--scroll-thumb); }
-.as-scroll.scroll-visible::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+/* 滚动条悬停显隐（cr-1720）：配方与事件面归 kit 全站单源（cr-1773——tokens.css 的
+   .sb-on 配方 + installAutoHideScrollbars 委托；槽位与全局同宽） */
 
 .as-banner code {
   font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);

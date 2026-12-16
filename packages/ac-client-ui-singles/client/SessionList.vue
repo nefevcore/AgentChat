@@ -387,11 +387,8 @@ async function confirmDeleteWorkspace() {
   }
 }
 
-// ── 树列表滚动条：默认零宽不占位，hover 列表时浮现（与 AgentList 同款机制）──
-// 滚动容器 = PullToRefresh 根元素（cr-80 下拉刷新挂载点）；treeScrollRef 指根
-const treeScrollRef = ref<InstanceType<typeof PullToRefresh>>();
-function onTreeEnter() { treeScrollRef.value?.$el?.classList.add('scroll-visible'); }
-function onTreeLeave() { treeScrollRef.value?.$el?.classList.remove('scroll-visible'); }
+// 滚动容器 = PullToRefresh 根元素（cr-80 下拉刷新挂载点）；滚动条显隐归 kit 全站委托
+// （installAutoHideScrollbars，cr-1773），此处不再接线
 
 /** 下拉刷新（cr-80）：会话列表三数据源全量同步（名册头像名/工作区树/会话清单） */
 async function refreshLists() {
@@ -468,14 +465,10 @@ onMounted(() => {
   void singlesBoard?.refresh();
   void wsBoard?.refresh();
   document.addEventListener('click', onDocClick);
-  treeScrollRef.value?.$el.addEventListener('mouseenter', onTreeEnter);
-  treeScrollRef.value?.$el.addEventListener('mouseleave', onTreeLeave);
 });
 
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick);
-  treeScrollRef.value?.$el.removeEventListener('mouseenter', onTreeEnter);
-  treeScrollRef.value?.$el.removeEventListener('mouseleave', onTreeLeave);
 });
 </script>
 
@@ -506,7 +499,7 @@ onUnmounted(() => {
     </div>
 
     <!-- 3. 树列表：搜索态 → 跨工作区扁平结果；常态 → 工作区根节点（按名称排列）→ 各 session 叶节点 -->
-    <PullToRefresh ref="treeScrollRef" class="tree-scroll" :on-refresh="refreshLists">
+    <PullToRefresh class="tree-scroll" :on-refresh="refreshLists">
      <!-- 搜索态：扁平结果（跨工作区、按最近活动降序；行：头像 - 标题/归属 - 删除） -->
      <div v-if="searching" class="search-results">
        <div v-for="item in searchResults" :key="item.id" class="list-item ui-row"
@@ -744,19 +737,12 @@ html.dark .create-btn{background:transparent;color:var(--text-1)}
 
 /* 3. 树列表：节点统一行高 30px、垂直间距 --space-xs、同款圆角/hover/视觉密度
    （树节点与叶节点仅以缩进和图标区分层级，风格完全一致） */
-.tree-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);background:var(--bg-surface);scrollbar-width:none;scrollbar-color:transparent transparent}
+/* 滚动条配方与显隐归 kit 全站单源（tokens.css + installAutoHideScrollbars，cr-1773）；
+   此处曾自写 scrollbar-width/color 标准属性 + 零宽槽位——前者在 Chromium 121+ 下让伪元素
+   细条静默失效、后者显隐时内容宽跳变 */
+.tree-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);background:var(--bg-surface)}
 html.dark .tree-scroll{background:var(--bg-base)}
 @media (max-width:768px){.tree-scroll{background:var(--bg-base)}}
-.tree-scroll::-webkit-scrollbar{width:0;height:0}
-.tree-scroll::-webkit-scrollbar-track{background:var(--bg-surface)}
-html.dark .tree-scroll::-webkit-scrollbar-track{background:var(--bg-base)}
-@media (max-width:768px){.tree-scroll::-webkit-scrollbar-track{background:var(--bg-base)}}
-.tree-scroll::-webkit-scrollbar-thumb{background:transparent}
-/* hover 列表时滚动条浮现（与 AgentList 同款细滚动条样式） */
-.tree-scroll.scroll-visible{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
-.tree-scroll.scroll-visible::-webkit-scrollbar{width:6px;height:6px}
-.tree-scroll.scroll-visible::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:var(--r-full,999px)}
-.tree-scroll.scroll-visible::-webkit-scrollbar-thumb:hover{background:var(--primary)}
 
 /* 根节点：工作区（整行点击展开/收起；文件夹开合图标即状态） */
 .ws-node{display:flex;align-items:center;height:30px;padding:0 8px;margin-bottom:var(--space-xs);border-radius:var(--r-md);color:var(--text-2);font-size:13px;cursor:pointer;user-select:none;transition:background var(--transition-fast);border:1px solid transparent;gap:8px}

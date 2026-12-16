@@ -180,17 +180,16 @@ describe('cr-1700 · 清单列（AgentListPane）', () => {
     expect(root.textContent).toContain('无匹配的 Agent');
   });
 
-  it('滚动条悬停显隐（cr-1720）：指针进出滚动区切 scroll-visible 类', async () => {
+  it('滚动条显隐归 kit 全站委托（cr-1773）：面板不再自接线（cr-1720 的本地 scrollReveal 退役）', async () => {
     const root = mount(AgentListPane, { agents, pools: POOLS, activeId: '' });
     await tick();
     const scroller = root.querySelector<HTMLElement>('.as-scroll')!;
-    expect(scroller.classList.contains('scroll-visible')).toBe(false);
     scroller.dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
-    expect(scroller.classList.contains('scroll-visible')).toBe(true);
-    scroller.dispatchEvent(new MouseEvent('mouseleave'));
-    await tick();
-    expect(scroller.classList.contains('scroll-visible')).toBe(false);
+    expect(scroller.classList.contains('sb-on')).toBe(false);
+    for (const f of ['AgentListPane.vue', 'AgentPane.vue', 'AgentList.vue', 'agentSettings.css']) {
+      expect(readFileSync(join(here, '../client', f), 'utf8'), f).not.toMatch(/scrollReveal|classList\.\w+\(['"]is-on|scroll-visible|sb-reveal|scrollbar-(width|color)\s*:/);
+    }
   });
 
   it('未配置模型提示：无模型且池无连接出 warn 徽章；虚拟身份不判', async () => {

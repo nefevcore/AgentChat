@@ -59,7 +59,7 @@ function onClickNode(id: string) {
       <span class="toolbar-label">会话节点</span>
       <span v-if="nodes.length > 0" class="ui-badge info rnp-badge">{{ nodes.length }}</span>
     </div>
-    <div ref="bodyRef" class="rnp-scroll">
+    <div ref="bodyRef" class="rnp-scroll sb-hide">
       <div v-if="nodes.length === 0" class="rnp-empty">当前会话暂无消息</div>
       <button
         v-for="n in nodes"
@@ -96,9 +96,7 @@ function onClickNode(id: string) {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: var(--space-1);
   display: flex; flex-direction: column; gap: 2px;
-  scrollbar-width: none; scrollbar-color: transparent transparent;
 }
-.rnp-scroll::-webkit-scrollbar { width: 0; height: 0; }
 
 /* 节点行：两行主从（pool-entry 配方——侧栏高度充裕，摘要与元信息分行）。
    盒模型/padding/圆角/hover 亮底全归 .ui-row（row.css 头注：scoped 只留

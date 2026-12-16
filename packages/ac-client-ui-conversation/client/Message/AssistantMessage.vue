@@ -643,8 +643,6 @@ onBeforeUnmount(() => {
     overscroll-behavior: contain;
     /* 槽位常驻：滚动条出现/消失时内容宽度不跳变 */
     scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
     margin-left: 7px;
     border-left: 1px solid var(--line);
     /* 右侧避让滚动条 */
@@ -653,10 +651,7 @@ onBeforeUnmount(() => {
     min-width: 0;
     max-width: 100%;
 }
-.think-content-body::-webkit-scrollbar { width: 5px; }
-.think-content-body::-webkit-scrollbar-track { background: transparent; }
-.think-content-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-.think-content-body::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
+/* 滚动条配方与显隐归 kit 全站单源（cr-1773；原 5px 自写变体退役） */
 
 .think-content-body :deep(p) {
     /* 对齐全局行距节奏（--md-gap-line）：换行/分段等距 */

@@ -17,7 +17,6 @@ import { computed, ref } from 'vue';
 import { Avatar, Button, IconAction, SearchInput } from '@agentchat/webui-kit';
 import type { AgentBrief } from './useAgentSettings.ts';
 import { modelSummaryOf, type ModelPools } from './modelSummary.ts';
-import { scrollReveal } from './scrollReveal.ts';
 
 const props = defineProps<{
   agents: AgentBrief[];
@@ -57,7 +56,7 @@ const filteredRows = computed(() => {
       <SearchInput v-model="query" placeholder="搜索 Agent" />
       <Button variant="ghost" size="sm" icon="plus" title="新建 Agent" aria-label="新建 Agent" @click="emit('create')" />
     </div>
-    <div class="as-list-rows as-scroll" v-on="scrollReveal">
+    <div class="as-list-rows as-scroll">
       <!-- 行底座 = kit .ui-row；主区是原生 button（点击 / 回车选中——键盘可达），
            删除钮在主区外（button 不可嵌套） -->
       <div

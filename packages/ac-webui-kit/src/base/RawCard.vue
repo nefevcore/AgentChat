@@ -55,12 +55,7 @@ watch(() => props.text, () => {
   overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 .raw-card:not(.mono) { font-family: var(--font-ui); }
-.raw-card::-webkit-scrollbar { width: 5px; }
-.raw-card::-webkit-scrollbar-track { background: transparent; }
-.raw-card::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-.raw-card::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
+/* 滚动条配方与显隐归 tokens.css 全站单源（cr-1773；原 5px 自写变体退役） */
 </style>

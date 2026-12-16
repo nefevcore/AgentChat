@@ -337,21 +337,15 @@ defineExpose({
   overflow-anchor: none;
   overflow-x: hidden;
   padding: var(--space-md);
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 .messages-content { display: flex; flex-direction: column; gap: var(--space-sm); width: 100%; max-width: 100%; margin: 0 auto; min-height: 100%; }
 /* 尾部留白块：基础高度 = bottomTail（inline，= 内容浮在 composer 栈后的深度，
    dock 高度已含在内），额外呼吸位吃 --composer-extra（默认 0，声明在
    apps/ui 布局令牌）；flex: none 保证不被压缩 */
 .composer-spacer { flex: none; }
-/* 滚动条仅悬停会话区域时可见：默认拇指透明（6px 槽位常驻，避免悬停时内容宽度跳变） */
-.messages-container:hover { scrollbar-color: var(--line-strong) transparent; }
-.messages-container::-webkit-scrollbar { width: 6px; }
-.messages-container::-webkit-scrollbar-track { background: transparent; }
-.messages-container::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
-.messages-container:hover::-webkit-scrollbar-thumb { background: var(--line-strong); }
-.messages-container::-webkit-scrollbar-thumb:hover { background: var(--primary); }
+/* 滚动条配方与悬停 / 滚动显隐归 kit 全站单源（tokens.css + installAutoHideScrollbars，
+   cr-1773）——此前此处 :hover 驱动显隐，Chromium 不重算 :hover 离开后的滚动条伪元素样式，
+   指针移走 thumb 仍停在显色态 */
 
 .empty-state { text-align: center; padding: 40px; color: var(--text-3); }
 .empty-state svg { margin-bottom: 12px; }

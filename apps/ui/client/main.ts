@@ -15,6 +15,7 @@ import '@agentchat/webui-kit/tokens.css';
 import '@agentchat/webui-kit/row.css';
 import '@agentchat/webui-kit/dropdown.css';
 import '@agentchat/webui-kit/badge.css';
+import { installAutoHideScrollbars } from '@agentchat/webui-kit';
 import { createApp } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { CLIENT_CONTEXT_KEY, setClientRuntime } from 'ac-client-runtime';
@@ -23,6 +24,10 @@ import { bindMessageViews } from 'ac-client-ui-conversation/client/api';
 import { bindToolResultViews } from 'ac-client-ui-tool/client/api';
 import { bootUiClientV3 } from './boot-v3.ts';
 import { wireRpcBrowser } from './rpc-wire.ts';
+
+// 滚动条自动显隐（cr-1773）：document 级委托一次，全站滚动容器默认隐藏、指针进入 /
+// 滚动时显形——与 tokens.css 的 .sb-on 配方成对（配方住 kit，入口只装事件面）
+installAutoHideScrollbars();
 
 async function boot(): Promise<void> {
   const pinia = createPinia();

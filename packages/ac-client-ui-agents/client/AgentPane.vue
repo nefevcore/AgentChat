@@ -51,7 +51,6 @@ import { DEFAULT_TOOL_MODE, securityAllowedPathsOf, browserLevelEditable, browse
 import AgentUnitFields from './AgentUnitFields.vue';
 import type { AgentConfigEntry } from 'ac-client-ui-settings/client/api';
 import { globalDefaultModelOf, type ModelPools } from './modelSummary.ts';
-import { scrollReveal } from './scrollReveal.ts';
 
 const props = defineProps<{
   agentId: string;
@@ -527,7 +526,7 @@ async function onAvatarFile(e: Event) {
     </div>
 
     <!-- 表单体：分区单页纵排，仅此处滚动 -->
-    <div ref="bodyRef" class="as-form-body as-scroll" v-on="scrollReveal">
+    <div ref="bodyRef" class="as-form-body as-scroll">
       <!-- ====== 默认会话设置（cr-1730：原「基本信息」+「模型」合并——本 Agent 会话
            的缺省值，行序同全局设置的同名节）====== -->
       <section class="as-sec">

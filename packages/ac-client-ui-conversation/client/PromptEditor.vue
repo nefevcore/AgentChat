@@ -367,8 +367,6 @@ defineExpose({ focus, caret, replaceRange, setCaret, takeText, clear });
   min-height: 3em;
   max-height: 15em;
   overflow-y: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
   padding: 0 2px;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -383,6 +381,9 @@ defineExpose({ focus, caret, replaceRange, setCaret, takeText, clear });
 
 .pe-wrap :deep(.pe-editor)::-webkit-scrollbar {
   display: none;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .pe-wrap :deep(.pe-editor) { scrollbar-width: none; }
 }
 
 .pe-wrap :deep(.pe-editor p) {

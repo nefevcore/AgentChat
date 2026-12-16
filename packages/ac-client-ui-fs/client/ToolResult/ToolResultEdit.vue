@@ -97,14 +97,8 @@ function lineClass(line: string) {
   min-width: 0;
   background: var(--code-bg);
   max-height: var(--card-viewport-max);
-  /* 滚动条 = 卡内滚动区标准配方（同 CodeCard .cc-scroll：thin + 8px + scroll-thumb 令牌）——
-     显式声明，不依赖宿主全局滚动条规则到达本上下文 */
-  scrollbar-width: thin;
-  scrollbar-color: var(--scroll-thumb) transparent;
+  /* 滚动条配方归 kit 全站单源（cr-1773；原与全局规则逐字重复的显式声明退役） */
 }
-.edit-diff-body::-webkit-scrollbar { width: 8px; height: 8px; }
-.edit-diff-body::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: var(--r-full); }
-.edit-diff-body::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
 
 .diff-line {
   display: flex;

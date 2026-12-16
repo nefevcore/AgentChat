@@ -191,7 +191,7 @@ defineExpose({ LEVELS, thresholds });
 .hm-plot { position: relative; user-select: none; margin-top: 2px; }
 /* 宽窗口横向滚动：滚动容器 = wrap（含周标签与小时标签——整图平移）；细滚动条 */
 .hm-wrap.is-scroll { padding-bottom: 4px; }
-.hm-wrap.is-scroll .hm-plot { overflow-x: auto; scrollbar-width: thin; }
+.hm-wrap.is-scroll .hm-plot { overflow-x: auto; }
 .hm-week, .hm-hours { position: absolute; }
 .hm-week span, .hm-hours span {
   position: absolute; font-size: 10px; color: var(--text-3); font-family: var(--font-ui);

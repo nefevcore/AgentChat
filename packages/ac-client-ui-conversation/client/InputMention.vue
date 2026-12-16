@@ -195,9 +195,11 @@ const itemCount = computed(() => props.groups.reduce((n, g) => n + g.items.lengt
   overflow-x: auto;
   flex-shrink: 0;
   max-width: 55%;
-  scrollbar-width: none;
 }
 .im-roots::-webkit-scrollbar { display: none; }
+@supports not selector(::-webkit-scrollbar) {
+  .im-roots { scrollbar-width: none; }
+}
 
 .im-root-chip {
   flex-shrink: 0;

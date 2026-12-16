@@ -121,11 +121,8 @@ const filteredItems = computed(() => {
   return unifiedList.value.filter(i => i.name.toLowerCase().includes(q));
 });
 
-const listScrollRef = ref<{ $el: HTMLElement }>();
-function onListEnter() { listScrollRef.value?.$el.classList.add('scroll-visible'); }
-function onListLeave() { listScrollRef.value?.$el.classList.remove('scroll-visible'); }
-onMounted(() => { roster.requestAgents(); document.addEventListener('click', onDocClick); listScrollRef.value?.$el.addEventListener('mouseenter', onListEnter); listScrollRef.value?.$el.addEventListener('mouseleave', onListLeave); });
-onUnmounted(() => { document.removeEventListener('click', onDocClick); listScrollRef.value?.$el.removeEventListener('mouseenter', onListEnter); listScrollRef.value?.$el.removeEventListener('mouseleave', onListLeave); });
+onMounted(() => { roster.requestAgents(); document.addEventListener('click', onDocClick); });
+onUnmounted(() => { document.removeEventListener('click', onDocClick); });
 function onDocClick() { showCreateMenu.value = false; }
 
 // ── 互斥：选中 Agent → 清除群组/single 选中 ──
@@ -173,7 +170,7 @@ async function refreshAll() {
       <div class="add-btn-wrap"><button class="add-btn" aria-label="新建" @click.stop="toggleCreateMenu"><Icon name="plus" :size="16" /></button><Transition name="menu-fade"><div v-if="showCreateMenu" class="ui-dd-menu right create-menu" @click.stop><button class="ui-dd-opt" @click="openAddAgentDialog"><span class="ui-dd-opt-icon"><Icon name="bot" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">新建 Agent</span></span></button><button class="ui-dd-opt" @click="openCreateGroup"><span class="ui-dd-opt-icon"><Icon name="users" :size="14" /></span><span class="ui-dd-opt-body"><span class="ui-dd-opt-name">创建群组</span></span></button></div></Transition></div>
 
     </div>
-    <PullToRefresh ref="listScrollRef" class="list-scroll" :on-refresh="refreshAll" @pointerdown="freezeOrder" @pointerup="unfreezeOrderSoon" @pointerleave="unfreezeOrderSoon" @pointercancel="unfreezeOrderSoon">
+    <PullToRefresh class="list-scroll" :on-refresh="refreshAll" @pointerdown="freezeOrder" @pointerup="unfreezeOrderSoon" @pointerleave="unfreezeOrderSoon" @pointercancel="unfreezeOrderSoon">
       <div v-for="item in filteredItems" :key="item.type + '-' + item.id" class="list-item ui-row"
         :class="{ 'is-selected': item.type === 'agent' ? roster.activeAgentId.value === item.id : activeGroupId === item.id }"
         @click="item.type === 'agent' ? selectAgent(item.id) : selectGroup(item.id)">
@@ -205,22 +202,12 @@ html.dark .agent-list{background:var(--bg-base)}
 .create-menu{top:100%;margin-top:4px;min-width:180px}
 .menu-fade-enter-active,.menu-fade-leave-active{transition:opacity .12s ease,transform .12s ease}
 .menu-fade-enter-from,.menu-fade-leave-to{opacity:0;transform:translateY(-4px)}
-/* 列表滚动容器：背景与 .agent-list 一致；滚动条默认零宽度不占位，JS 加 .scroll-visible 时浮现 */
-.list-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);background:var(--bg-surface);scrollbar-width:none;scrollbar-color:transparent transparent}
-/* 暗色：列表背景为最深底，滚动条区域同色避免杂色带 */
+/* 列表滚动容器：背景与 .agent-list 一致；滚动条配方与显隐归 kit 全站单源（cr-1773）——
+   此前自写 scrollbar-width/color 标准属性，Chromium 121+ 据此弃用伪元素定制 */
+.list-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);background:var(--bg-surface)}
+/* 暗色：列表背景为最深底 */
 html.dark .list-scroll{background:var(--bg-base)}
 @media (max-width:768px){.list-scroll{background:var(--bg-base)}}
-.list-scroll::-webkit-scrollbar{width:0;height:0}
-/* track 设明确背景（与列表一致），避免滚动条区域透出内容/空白 */
-.list-scroll::-webkit-scrollbar-track{background:var(--bg-surface)}
-html.dark .list-scroll::-webkit-scrollbar-track{background:var(--bg-base)}
-@media (max-width:768px){.list-scroll::-webkit-scrollbar-track{background:var(--bg-base)}}
-.list-scroll::-webkit-scrollbar-thumb{background:transparent}
-.list-scroll.scroll-visible{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
-.list-scroll.scroll-visible::-webkit-scrollbar{width:6px;height:6px}
-/* thumb 与其他滚动条（消息区）对齐：中性边框色，hover 为主色 */
-.list-scroll.scroll-visible::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:var(--r-full,999px)}
-.list-scroll.scroll-visible::-webkit-scrollbar-thumb:hover{background:var(--primary)}
 
 .list-item{padding:10px 12px;margin-bottom:var(--space-xs);cursor:pointer;gap:10px}
 /* hover 亮底由 .ui-row 承担（cr-122：hover 去边框、去微影） */

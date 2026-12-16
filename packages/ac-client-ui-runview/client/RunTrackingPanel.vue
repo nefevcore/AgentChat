@@ -332,7 +332,7 @@ onMounted(() => {
     <div v-if="loadError" class="load-error">快照拉取失败：{{ loadError }}</div>
 
     <!-- 2~4. 树列表 -->
-    <div class="tree-scroll">
+    <div class="tree-scroll sb-hide">
       <!-- 2. 矩阵快照：叶节点形态的矩阵入口（点击打开/关闭主区矩阵快照；
            叶行非分组节点 → 无展开 chevron/x。纯快照展示——无运行数徽标
            （运行态常驻入口 = 辅助活动栏按钮徽章 + 面板「运行中」节点） -->
@@ -498,9 +498,8 @@ onMounted(() => {
 .toolbar-label{font-size:12px;font-weight:600;letter-spacing:.5px;color:var(--text-3);user-select:none}
 .load-error{padding:4px 12px 6px;font-size:11px;color:var(--err);flex-shrink:0}
 
-/* 树滚动区（对齐 SessionList 的 tree-scroll） */
-.tree-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);scrollbar-width:none;scrollbar-color:transparent transparent}
-.tree-scroll::-webkit-scrollbar{width:0;height:0}
+/* 树滚动区（对齐 SessionList 的 tree-scroll）；滚动条隐藏走 kit .sb-hide（cr-1773） */
+.tree-scroll{flex:1;overflow-y:auto;padding:var(--space-xs)}
 
 /* 树节点（cr-127）：行语言归 L0 .ui-row——hover 只亮底（无边框、无微影），
    选中 = role-selected-bg + 主色描边；本地只留几何与文字修饰（30px 行高/内距/6px 间距） */

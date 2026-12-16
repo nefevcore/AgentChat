@@ -149,11 +149,9 @@ async function copyCode() {
   overflow-x: auto;
   overflow-y: auto;
   max-height: var(--card-viewport-max);
-  scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent;
+  /* 滚动条配方归 kit 全站单源（cr-1773）：此前与全局规则逐字重复（8px + scroll-thumb），
+     且裸写的 scrollbar-width/color 标准属性让 Chromium 121+ 弃用它、改画系统条 */
 }
-.cc-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.cc-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: var(--r-full); }
-.cc-scroll::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
 /* 行号列 sticky 左锚：横滚恒可见，不随内容滚走 */
 .cc-lines { position: sticky; left: 0; background: var(--bg-surface); z-index: 1; }
 /* 行号列：不参与折行（flex-shrink 0），折行时行号不错位 */

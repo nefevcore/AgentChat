@@ -78,3 +78,4 @@ export { starColor, type ThemeMode } from './starColor.ts';
 export { hostZIndex } from './base/float.ts';
 // 锚定菜单定位组合式（cr-1540：头部动作件等「触发器 + Teleport 菜单」形态的统一定位）
 export { useAnchoredMenu, type AnchoredMenuOptions } from './base/useAnchoredMenu.ts';
+export { installAutoHideScrollbars } from './base/autoHideScrollbar.ts';

@@ -482,8 +482,6 @@ watch(isExpanded, (expanded) => {
     overscroll-behavior: contain;
     /* 槽位常驻：滚动条出现/消失时内容宽度不跳变 */
     scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
 }
 
 .tool-output code {
@@ -491,11 +489,7 @@ watch(isExpanded, (expanded) => {
     color: inherit;
 }
 
-/* 细滚动条（与思考卡同款） */
-.tool-output::-webkit-scrollbar { width: 5px; }
-.tool-output::-webkit-scrollbar-track { background: transparent; }
-.tool-output::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-.tool-output::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
+/* 滚动条配方与显隐归 kit 全站单源（cr-1773；原 5px 自写变体退役） */
 
 .tool-loading {
     display: flex;
