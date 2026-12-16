@@ -1,0 +1,71 @@
+// ============================================================
+// header-control-unify.test.ts —— 会话顶栏控件风格统一契约（cr-1792）
+// 顶栏跨 4 个前端行包（conversation / jobs / agents / singles）各自 scoped，
+// 样式漂移只能肉眼发现——本测试锁死统一规格（32px 命中盒 / --r-sm 圆角 /
+// --bg-hover hover / 16px lucide 图标 / 中性文本档）与两处方案裁决（模式徽标
+// 中性化、占用环常态走主色），断了就是肉眼才发现的回归。
+// ============================================================
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (p: string) => readFileSync(join(here, p), 'utf8');
+
+const header = read('../client/header/ConversationHeader.vue');
+const gauge = read('../client/header/TokenGauge.vue');
+const jobs = read('../../ac-client-ui-jobs/client/ConversationJobsChip.vue');
+const agentActions = read('../../ac-client-ui-agents/client/AgentHeaderActions.vue');
+const singleActions = read('../../ac-client-ui-singles/client/SingleHeaderActions.vue');
+
+describe('会话顶栏控件风格统一（cr-1792）', () => {
+  it('五个控件同一命中盒规格：--ctl-h-md 高 / --r-sm 圆角 / --bg-hover hover', () => {
+    const files: Array<[string, string]> = [
+      ['ConversationHeader', header],
+      ['TokenGauge', gauge],
+      ['ConversationJobsChip', jobs],
+      ['AgentHeaderActions', agentActions],
+      ['SingleHeaderActions', singleActions],
+    ];
+    for (const [name, src] of files) {
+      expect(src, `${name} 未用 --ctl-h-md 定高`).toContain('var(--ctl-h-md)');
+      expect(src, `${name} 未用 --r-sm 圆角`).toContain('var(--r-sm)');
+      expect(src, `${name} hover 未走 --bg-hover`).toContain('var(--bg-hover)');
+    }
+    for (const src of [header, jobs, agentActions, singleActions]) {
+      expect(src).not.toContain('background: var(--bg-surface)');
+    }
+    expect(gauge).not.toMatch(/\.session-token-gauge:hover[^{]*\{[^}]*var\(--bg-surface\)/);
+  });
+
+  it('顶栏动作区间距成组（--space-1）+ 模式徽标中性化（ui-badge dim，不再主色淡紫底）', () => {
+    expect(header).toMatch(/\.header-actions\s*\{[^}]*gap:\s*var\(--space-1\)/);
+    expect(header).toContain('ui-badge dim preset-chip');
+    expect(header).not.toContain('tt-base preset-chip');
+  });
+
+  it('任务 chip 去硬编码青蓝/紫——色轴随工具栏中性化', () => {
+    expect(jobs).not.toMatch(/color:\s*#(?:0ea5e9|8b5cf6)/i);
+    expect(jobs).toContain('role="button"');
+    expect(jobs).toContain('tabindex="0"');
+    expect(jobs).toMatch(/@keydown\.enter/);
+  });
+
+  it('占用环常态改主色（tone 空 = --primary），小字走墨色档；补键盘可达', () => {
+    expect(gauge).toContain(":tone=\"usageWithOverhead.status === 'normal' ? '' : usageWithOverhead.status\"");
+    expect(gauge).toMatch(/\.gauge-ring-pct\.high\s*\{[^}]*var\(--warn\)/);
+    expect(gauge).toMatch(/\.gauge-ring-pct\.critical\s*\{[^}]*var\(--err\)/);
+    expect(gauge).not.toMatch(/\.gauge-ring-pct\.normal\s*\{[^}]*var\(--ok-status\)/);
+    expect(gauge).toContain('tabindex="0"');
+    expect(gauge).toMatch(/@keydown\.enter/);
+  });
+
+  it('更多菜单钮带展开语义 + 激活态', () => {
+    for (const src of [agentActions, singleActions]) {
+      expect(src).toContain('aria-haspopup="menu"');
+      expect(src).toContain(':aria-expanded="showMoreMenu"');
+      expect(src).toContain(":class=\"{ active: showMoreMenu }\"");
+    }
+  });
+});

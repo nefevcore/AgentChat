@@ -92,16 +92,25 @@ async function confirmDelete() {
   <template v-if="applicable">
     <!-- Agent 配置（预设 Agent 无实体配置，不显示设置入口） -->
     <Tooltip v-if="showSettings" text="Agent 配置" placement="bottom">
-      <button class="settings-btn" aria-label="Agent 配置" @click="openSettings">
-        <Icon name="settings" :size="18" />
+      <button type="button" class="settings-btn" aria-label="Agent 配置" @click="openSettings">
+        <Icon name="settings" :size="16" />
       </button>
     </Tooltip>
 
     <!-- 更多操作菜单（危险操作：删除 Agent；工具定义预览已移除——
          Agent 配置的插件工具面覆盖） -->
     <div class="more-menu-wrapper">
-      <button ref="moreTriggerRef" class="settings-btn" aria-label="更多操作" @click.stop="toggleMoreMenu">
-        <Icon name="more-horizontal" :size="18" />
+      <button
+        ref="moreTriggerRef"
+        type="button"
+        class="settings-btn"
+        :class="{ active: showMoreMenu }"
+        aria-label="更多操作"
+        aria-haspopup="menu"
+        :aria-expanded="showMoreMenu"
+        @click.stop="toggleMoreMenu"
+      >
+        <Icon name="more-horizontal" :size="16" />
       </button>
       <Teleport to="body">
       <Transition name="dropdown">
@@ -136,13 +145,16 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
+/* cr-1792：对齐头部工具条控件规格（32px 命中盒 / --r-sm / 16px 图标 / hover·active 走 --bg-hover） */
 .settings-btn {
   display: flex; align-items: center; justify-content: center;
-  background: none; border: none; cursor: pointer; color: var(--text-2);
-  padding: 6px; border-radius: var(--r-sm); line-height: 0; flex-shrink: 0;
+  width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
+  background: transparent; border: none; border-radius: var(--r-sm);
+  color: var(--text-2); cursor: pointer; flex-shrink: 0;
+  transition: background-color var(--dur-fast), color var(--dur-fast);
 }
-.settings-btn:hover, .settings-btn.active { background: var(--bg-surface); color: var(--text-1); }
-.settings-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.settings-btn:hover:not(:disabled), .settings-btn.active { background: var(--bg-hover); color: var(--text-1); }
+.settings-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* 更多菜单：容器/选项已归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt，
    cr-157——与 Select/ChatInput/TagChoice 同语言）；定位/宽度/右锚定全由 kit

@@ -391,8 +391,12 @@ const applicable = computed(() =>
     class="session-token-gauge"
     :class="{ 'is-open': tokenPanelOpen }"
     role="button"
+    tabindex="0"
     :aria-label="`上下文占用 ${Math.round(usageWithOverhead.pct)}% · 点击查看详情`"
+    :aria-expanded="tokenPanelOpen"
     @click.stop="toggleTokenPanel()"
+    @keydown.enter.prevent="toggleTokenPanel()"
+    @keydown.space.prevent="toggleTokenPanel()"
   >
     <!-- 环形进度条：占用率在环中心，语义色随状态（低→临界）
          （占用比例分子 = displayTotal 两态口径；cr-1194 P+delta 外推值已含固定开销） -->
@@ -400,7 +404,7 @@ const applicable = computed(() =>
     <RingProgress
       class="gauge-ring"
       :title="`上下文占用 ${Math.round(usageWithOverhead.pct)}% · 点击查看详情`"
-      :tone="usageWithOverhead.status"
+      :tone="usageWithOverhead.status === 'normal' ? '' : usageWithOverhead.status"
       :value="usageWithOverhead.pct"
       :size="26"
       :stroke="3"
@@ -512,14 +516,21 @@ const applicable = computed(() =>
 </template>
 
 <style scoped>
-.session-token-gauge { position: relative; display: flex; align-items: center; gap: 6px; padding: 2px 4px; flex-shrink: 0; cursor: pointer; border-radius: var(--radius-sm); }
-.session-token-gauge:hover, .session-token-gauge.is-open { background: var(--bg-surface); }
+/* cr-1792：对齐头部工具条控件规格（32px 命中盒 / --r-sm / 中性文本档 + hover 亮底） */
+.session-token-gauge {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
+  flex-shrink: 0; cursor: pointer; color: var(--text-2);
+  border-radius: var(--r-sm);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.session-token-gauge:hover, .session-token-gauge.is-open { background: var(--bg-hover); color: var(--text-1); }
 /* 头部环形占用（数值在环心，单位 % 省略——title 补全语义） */
 .gauge-ring { display: block; }
-.gauge-ring-pct { font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.gauge-ring-pct.normal { color: var(--ok-status); }
-.gauge-ring-pct.high { color: var(--warn-status); }
-.gauge-ring-pct.critical { color: var(--err-status); }
+/* cr-1792：10px 小字走墨色档（3.0 线状态档只给环弧/图形件）；常态同工具栏用 text-2 */
+.gauge-ring-pct { font-size: var(--fs-2xs); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.gauge-ring-pct.high { color: var(--warn); }
+.gauge-ring-pct.critical { color: var(--err); }
 
 /* Token 详情弹层（点击仪表盘展开，悬挂于头部下方——不与相邻控件重叠） */
 .token-panel {

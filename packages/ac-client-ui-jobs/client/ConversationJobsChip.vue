@@ -85,6 +85,9 @@ const subSettledAll = computed(() => jobsSplit.value.settled.filter(jobIsSubagen
 const bgSettled = computed(() => bgSettledAll.value.slice(0, SETTLED_CAP));
 const subSettled = computed(() => subSettledAll.value.slice(0, SETTLED_CAP));
 const total = computed(() => scoped.value.length);
+/** 入口 title / aria-label 单一来源（cr-1792：div role=button 补键盘可达与读屏语义） */
+const chipLabel = computed(() =>
+  `本会话后台任务与子Agent 调用（运行中 ${jobsSplit.value.running.length} · 终态 ${jobsSplit.value.settled.length}）`);
 
 /** 行 tooltip：身份 + 终态/输出预览（与面板同词汇，无名册解析——头部空间紧凑） */
 function rowTitle(j: WireJob): string {
@@ -117,12 +120,18 @@ function doKill(id: string) {
     v-if="total > 0"
     class="conv-jobs"
     :class="{ 'is-open': open }"
-    :title="`本会话后台任务与子Agent 调用（运行中 ${jobsSplit.running.length} · 终态 ${jobsSplit.settled.length}）`"
+    role="button"
+    tabindex="0"
+    :title="chipLabel"
+    :aria-label="chipLabel"
+    :aria-expanded="open"
     @click.stop="toggle"
+    @keydown.enter.prevent="toggle"
+    @keydown.space.prevent="toggle"
   >
-    <span class="cj-icon kind-job"><Icon name="terminal" :size="13" /></span>
+    <span class="cj-icon kind-job"><Icon name="terminal" :size="16" /></span>
     <span v-if="bgRunning.length > 0" class="ui-avatar-badge cj-count">{{ bgRunning.length }}</span>
-    <span class="cj-icon kind-sub"><Icon name="bot" :size="13" /></span>
+    <span class="cj-icon kind-sub"><Icon name="bot" :size="16" /></span>
     <span v-if="subRunning.length > 0" class="ui-avatar-badge cj-count">{{ subRunning.length }}</span>
 
     <transition name="fade">
@@ -179,14 +188,13 @@ function doKill(id: string) {
 </template>
 
 <style scoped>
-/* 入口（对齐 session-token-gauge：相对定位宿主 + hover/is-open 浮起） */
-.conv-jobs{position:relative;display:flex;align-items:center;gap:3px;padding:2px 6px;flex-shrink:0;cursor:pointer;border-radius:var(--r-sm);user-select:none}
-.conv-jobs:hover,.conv-jobs.is-open{background:var(--bg-surface)}
-.cj-icon{display:flex;align-items:center;justify-content:center}
-/* 任务类型身份色（非语义状态色——与 --warn/--ok 不同轴；cr-129 保留理由：
-   后台任务=青蓝 / 子Agent=紫，工具身份分类色，同族见 fs/subagent 卡） */
-.cj-icon.kind-job{color:#0ea5e9}
-.cj-icon.kind-sub{color:#8b5cf6}
+/* 入口（cr-1792 对齐头部工具条规格：32px 命中盒 / --r-sm / 中性文本档 + hover 亮底） */
+.conv-jobs{position:relative;display:flex;align-items:center;justify-content:center;height:var(--ctl-h-md);gap:4px;padding:0 8px;flex-shrink:0;cursor:pointer;color:var(--text-2);border-radius:var(--r-sm);user-select:none;transition:background-color var(--dur-fast),color var(--dur-fast)}
+.conv-jobs:hover,.conv-jobs.is-open{background:var(--bg-hover);color:var(--text-1)}
+.cj-icon{display:flex;align-items:center;justify-content:center;color:inherit}
+/* cr-1792：任务类型身份由象形（terminal / bot）承担——弃青蓝/紫硬编码色值，
+   色轴随工具栏统一到中性文本档（hover 提亮），不再与语义状态色/主色争色相 */
+.cj-icon.kind-job,.cj-icon.kind-sub{color:inherit}
 /* 计数角标配方 = kit badge.css .ui-avatar-badge（cr-157 归一，#ef4444 字面值退役）；
    cj-count 在行内流（非角标定位）——仅需覆盖回静态定位（cr-196 配方已收敛 14px） */
 .cj-count{position:static}
@@ -199,8 +207,8 @@ function doKill(id: string) {
 
 .cj-section{display:flex;flex-direction:column;gap:2px}
 .cj-section-title{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--text-2);padding:2px 0}
-.cj-section-title.kind-job{color:#0ea5e9}
-.cj-section-title.kind-sub{color:#8b5cf6}
+/* cr-1792：去掉 #0ea5e9 / #8b5cf6 硬编码——分组标题同走中性文本档 */
+.cj-section-title.kind-job,.cj-section-title.kind-sub{color:var(--text-2)}
 .cj-empty{font-size:11px;color:var(--text-3);padding:0 2px}
 
 .cj-row{display:flex;align-items:center;gap:6px;min-height:24px;padding:1px 2px;border-radius:var(--r-sm);font-size:12px}

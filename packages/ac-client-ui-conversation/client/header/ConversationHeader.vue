@@ -120,8 +120,8 @@ const headerBusyFeedback = computed(() => {
   <div class="chat-header">
     <!-- 窄屏返回（cr-29 / cr-33：会话页与只读会话都是 push 页——必须可返回） -->
     <Tooltip text="返回" placement="bottom">
-      <button class="hamburger-btn back-btn" aria-label="返回" @click="closeMobileMain">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+      <button type="button" class="hamburger-btn back-btn" aria-label="返回" @click="closeMobileMain">
+        <Icon name="arrow-left" :size="16" />
       </button>
     </Tooltip>
     <div class="header-info">
@@ -140,7 +140,7 @@ const headerBusyFeedback = computed(() => {
         <span class="agent-label">{{ title }}</span>
         <!-- 预设徽章（single 开场固化后的身份回显——工具栏不再放预设入口）；
              flex-shrink:0 = 徽章恒完整，长标题走 agent-label 截断 -->
-        <span v-if="presetChipLabel" class="ui-badge tag tt-base preset-chip" style="flex-shrink: 0" title="会话预设（开场时选定，发首条消息后锁定）">
+        <span v-if="presetChipLabel" class="ui-badge dim preset-chip" style="flex-shrink: 0" title="会话预设（开场时选定，发首条消息后锁定）">
           <Icon name="sparkles" :size="11" />
           {{ presetChipLabel }}
         </span>
@@ -206,8 +206,8 @@ const headerBusyFeedback = computed(() => {
 
 <style scoped>
 .chat-header {
-  display: flex; align-items: center; gap: 10px;
-  height: var(--layout-header-height); padding: 0 16px;
+  display: flex; align-items: center; gap: var(--space-2);
+  height: var(--layout-header-height); padding: 0 var(--space-4);
   border-bottom: 1px solid var(--line);
   background: var(--bg-base); flex-shrink: 0;
   backdrop-filter: blur(8px); z-index: 100;
@@ -220,23 +220,28 @@ const headerBusyFeedback = computed(() => {
 }
 .header-info {
   /* 单行（cr-34）：标题 + 预设徽章一行排布——块级默认宽度会令子项换行
-     成上下两行（窄屏溢出上方、与右侧按钮重叠的根因）；baseline 对齐
-     令徽章与标题文字基线一致。 */
-  display: flex; align-items: baseline; gap: 6px;
+     成上下两行（窄屏溢出上方、与右侧按钮重叠的根因）；徽章与标题同轴
+     居中对齐（cr-1792：不再 baseline 偏置）。 */
+  display: flex; align-items: center; gap: var(--space-2);
   flex: 1; min-width: 0;
 }
 /* 单行截断：主区被辅栏/主栏压缩时长标题（+ 头部 widget 挤压）不得换行
    撑破 48px 头部；pair 形态双端点名同理（.pair-title 已 min-width:0） */
 .agent-label { font-size: 15px; font-weight: 600; color: var(--text-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 返回按钮（cr-29：原汉堡退役——push 会话页的返回）：默认隐藏，窄屏显示 */
+/* 返回按钮（cr-29：原汉堡退役——push 会话页的返回）：默认隐藏，窄屏显示。
+   cr-1792：统一头部控件规格——32px 命中盒 / --r-sm 圆角 / 16px lucide 图标 /
+   hover 走 --bg-hover（与同排图标钮一致）。 */
 .hamburger-btn, .back-btn {
-  display: none; background: none; border: none; cursor: pointer;
-  color: var(--text-2); padding: 6px; border-radius: var(--radius-sm); line-height: 0; flex-shrink: 0;
+  display: none; align-items: center; justify-content: center;
+  width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
+  background: transparent; border: none; border-radius: var(--r-sm);
+  color: var(--text-2); cursor: pointer; flex-shrink: 0;
+  transition: background-color var(--dur-fast), color var(--dur-fast);
 }
-.hamburger-btn:hover { background: var(--bg-surface); color: var(--text-1); }
+.hamburger-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
 
-.header-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; align-self: stretch; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); align-self: stretch; }
 
 /* ── 视图选择器（cr-1750）：kit Select 头部工具条形态——宽度随内容（kit 缺省
    width:100% 会撑满 header-actions 挤压标题），长成员名截断；弹层宽 =
@@ -247,13 +252,18 @@ const headerBusyFeedback = computed(() => {
 .chat-header .view-select { width: auto; min-width: 112px; max-width: 180px; flex-shrink: 0; }
 .chat-header .view-select :deep(.ui-sel-trigger) {
   border-color: transparent; background: transparent; padding: 0 8px;
+  color: var(--text-2);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
 }
-.chat-header .view-select :deep(.ui-sel-trigger:hover:not(:disabled)) {
-  border-color: transparent; background: var(--bg-hover);
+.chat-header .view-select :deep(.ui-sel-icon) { color: inherit; }
+.chat-header .view-select :deep(.ui-sel-trigger:hover:not(:disabled)),
+.chat-header .view-select.open :deep(.ui-sel-trigger) {
+  border-color: transparent; background: var(--bg-hover); color: var(--text-1);
 }
 
-/* 会话头预设徽标＝ui-badge tag + tt-base 色相（形状/配色归 kit 徽章族，此处只留专属修饰） */
-.preset-chip { margin-left: 8px; }
+/* 会话头预设徽标＝ui-badge 中性 dim 档（形状/配色归 kit 徽章族，cr-1792 去主色
+   淡紫底：身份信息让位标题与工具条，色彩只留给语义/主操作） */
+.preset-chip { flex-shrink: 0; }
 
 /* ── pair 头部（双端点标题——自 PairDialogView 并入；返回按钮已退役：
    主区切换只由显式导航驱动，pair 视角由矩阵快照/面板入口进入，离开即
