@@ -1809,7 +1809,13 @@
 - 【cr-1788 2026-12-16 Agent 设置顶部索引改单行横向滚动（不折行；当前项自动滚入视口；隐藏滚动条）】
 - 【cr-1789 2026-12-16 Agent 设置顶部索引按参考稿调样式：药丸项（当前项主色实底 + 白字）、hover 主色淡底、左右箭头钮（到头置灰，点滚 70% 视口宽）】
 - 【cr-1790 2026-12-16 Agent 设置顶部索引选中态改淡主色底（同设置左树叶）——主色实底药丸在面板里过重】
-
+- 【cr-1791 2026-12-16 ac-computer-use：computer use 工具行（computer 工具：截屏注入 + 鼠标键盘动作，Anthropic computer_20250124 动作词表，@jitsi/robotjs 执行器子进程隔离）】
+- 【cr-1792 2026-12-16 会话顶栏控件风格统一：高度/圆角/图标尺寸/配色收敛到 token（模式徽标中性化、视图下拉与图标钮同语言、任务 chip 去硬编码青紫、占用环常态改主色、更多菜单与返回钮同档 hover/active/focus）】
 - 【cr-1793 2026-12-16 退役 issue 功能（一）：删除 ac-issue-tools 扩展/工具行及注册装配——包本体（submit_issue 工具 + GUIDELINES_ISSUE 段 + agentConfig/globalConfig 声明）、壳行导入、模板行集、提示段位、保留工具名、导入旧 tag 兼容、依赖基线与目录生成物（row/tool catalog）；旧 agent.patch 孤儿定义由 boot 校准 fail-soft 丢弃】
 - 【cr-1794 2026-12-16 退役 issue 功能（二）：摘除 issueSubmit 会话设置键与 ISSUE 反馈设置节——conv-settings 内置键/契约/类型、选择框注释、前缀快照指纹与通知、子代理继承注释、设置声明测试与会话设置测试；旧落盘键按未知键忽略不销毁】
 - 【cr-1795 2026-12-16 退役 issue 功能（三）：同步现行文档与兼容说明——README/全局配置声明/会话设置约定/行集菜单/提示词与指纹设计文档；memory 遗留 ISSUES.md / issues/ 台账保留不动（平台工具未读写）】
+- 【cr-1796 2026-12-16 inbound 被动回复 msg_seq 持久化到配对表——宿主重启后同 (msg_id, seq) 撞键致终稿被 QQ 静默丢弃】
+- 【cr-1797 2026-12-17 ac-computer-use：Windows 无障碍动作族（ui_read / ui_invoke / ui_set_value / ui_select / ui_expand）——UIA 常驻 PowerShell 子进程，坐标对齐截图坐标系，免坐标操作】
+- 【cr-1798 2026-12-17 browser 连接模式：launch 一次性 / profile 持久登录 / endpoint 外接——登录态支持与连接所有权语义】
+- 【cr-1799 2026-12-17 会话头控件改版：窄屏溢出折叠（席位条目归入头部更多菜单）/ jobs chip 拆分子Agent入口 / Token 占用环改图标+百分比】
+

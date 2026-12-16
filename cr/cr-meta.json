@@ -3225,6 +3225,21 @@
     1789
    ]
   },
+  "1791": {
+   "status": "done",
+   "scopes": [
+    "#plugin",
+    "#tool"
+   ],
+   "refs": []
+  },
+  "1792": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": []
+  },
   "1793": {
    "status": "done",
    "scopes": [
@@ -3246,6 +3261,46 @@
     "#retire"
    ],
    "refs": []
+  },
+  "1796": {
+   "status": "done",
+   "scopes": [
+    "#inbound",
+    "#qqbot"
+   ],
+   "refs": [
+    1445,
+    1457
+   ]
+  },
+  "1797": {
+   "status": "done",
+   "scopes": [
+    "#plugin",
+    "#tool"
+   ],
+   "refs": []
+  },
+  "1798": {
+   "status": "doing",
+   "scopes": [
+    "#browser",
+    "#login"
+   ],
+   "refs": [
+    1707,
+    1717
+   ]
+  },
+  "1799": {
+   "status": "doing",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1792,
+    1750
+   ]
   }
  }
 }
