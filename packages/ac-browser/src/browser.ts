@@ -224,19 +224,19 @@ export class BrowserService extends Service {
    * spawn 或复用在役 → DevToolsActivePort 轮询 → /json/version → ws 连接；
    * endpoint 直连外接端点。三者末尾同一句：开页面会话。
    */
-  private boot(): Promise<void> {
+  private boot(conversationId?: string): Promise<void> {
     if (this.running) return Promise.resolve();
     if (this.bootPromise) return this.bootPromise;
     const gen = ++this.generation;
-    this.bootPromise = this.doBoot().then(
+    this.bootPromise = this.doBoot(conversationId).then(
       () => { if (gen === this.generation) this.armIdleTimer(); },
       (err: unknown) => { void this.teardown(); throw err; },
     ).finally(() => { this.bootPromise = null; });
     return this.bootPromise;
   }
 
-  private async doBoot(): Promise<void> {
-    const conn = this.connection();
+  private async doBoot(conversationId?: string): Promise<void> {
+    const conn = this.connection(conversationId);
     // 上一代清理落定后再开新代（cr-1250）：idle 回收/失败 teardown 是异步
     // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     await this.teardownPromise;
@@ -285,12 +285,16 @@ export class BrowserService extends Service {
     this.page = await CdpPage.open(this.client, this.emuOptions());
   }
 
-  /** 连接计划：use-time 软取 agents 服务（per-Agent 设置 settings.browser 覆盖行 options 基线） */
-  private connection(): ConnectionPlan {
+  /**
+   * 连接计划：use-time 软取 agents 服务（per-Agent 设置 settings.browser 覆盖行 options 基线）。
+   * cr-1812：工作区层——settingsOf 第三参 = 发起本次拉起的会话键（W 层只在冷启动
+   * 那一刻进链；运行中的一代不中途切换，见 browser-connection-modes §3.1 生效时机）。
+   */
+  private connection(conversationId?: string): ConnectionPlan {
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf(id: string, name: string): unknown }
+      | { settingsOf(id: string, name: string, conversationId?: string): unknown }
       | undefined;
-    const settings = this.agentId !== undefined ? agents?.settingsOf(this.agentId, BROWSER_SETTINGS_UNIT) : undefined;
+    const settings = this.agentId !== undefined ? agents?.settingsOf(this.agentId, BROWSER_SETTINGS_UNIT, conversationId) : undefined;
     const plan = resolveConnection(
       { mode: this.optionMode, cdpEndpoint: this.endpointOverride, headful: this.optionHeadful },
       settings,
@@ -398,13 +402,13 @@ export class BrowserService extends Service {
    * 双保险）。诊断动作（logs/response_body）不需 boot 页面（缓冲随
    * 会话存活）——但缓冲在 page 里，未 boot 时如实报未启动。
    */
-  async run(action: string, args: Record<string, unknown>): Promise<BrowserActionOutput> {
+  async run(action: string, args: Record<string, unknown>, conversationId?: string): Promise<BrowserActionOutput> {
     // close 短路径：未启动时无需先拉起浏览器再关（幂等回收语义）
     if (action === 'close' && !this.running) return { ok: true, output: { closed: true } };
     // open 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
     if (action === 'open') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
     try {
-      await this.boot();
+      await this.boot(conversationId);
     } catch (err: unknown) {
       throw new Error(`浏览器启动失败（下次调用将重试）: ${err instanceof Error ? err.message : String(err)}`);
     }

@@ -1,7 +1,7 @@
 # 设置分层解析（settings-layers）
 
 > 性质：域深设计——「会话 → 工作区 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
-> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）· cr-1759 2026-12-15（`normalize` 收成单函数——Agent 层并入四档后各层值域分叉消解，唯一消费方两层同一归一）· cr-1803 2026-12-17（增**工作区层**：会话 → 工作区 → Agent → 全局 → 缺省——会话挂载工作区的登记条目内嵌 `settings`，经 `ctx.workspace.conversationSettings(cid)` 软取；`chain` 增 W 候选、`unit` 三层合成、新增 `workspaceUnit`；`unit` 无 agentId 改按在场层合成）· cr-1811 2026-12-17（`settingsOf` 口接工作区层：agents 面 `settingsOf(id, unit, conversationId)` 第三参——壳垫片 / 主线服务同序合成，W 取法收 `workspaceSettingsOf` 单源；10 处单层消费点穿会话键）
+> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）· cr-1759 2026-12-15（`normalize` 收成单函数——Agent 层并入四档后各层值域分叉消解，唯一消费方两层同一归一）· cr-1803 2026-12-17（增**工作区层**：会话 → 工作区 → Agent → 全局 → 缺省——会话挂载工作区的登记条目内嵌 `settings`，经 `ctx.workspace.conversationSettings(cid)` 软取；`chain` 增 W 候选、`unit` 三层合成、新增 `workspaceUnit`；`unit` 无 agentId 改按在场层合成）· cr-1811 2026-12-17（`settingsOf` 口接工作区层：agents 面 `settingsOf(id, unit, conversationId)` 第三参——壳垫片 / 主线服务同序合成，W 取法收 `workspaceSettingsOf` 单源；10 处单层消费点穿会话键）· cr-1812 2026-12-17（普查补漏三处：file-snapshots 档位〔`VersionCall` 自带会话键〕/ subagent 深度 / browser 连接模式〔进程级资源按冷启动会话取〕）
 > 读者：要读任何一层设置（approval / timezone / archive 预算 / 行单元配置…）的消费方作者；新增设置键或新设置消费点前读。
 
 ## 一、设计目标
@@ -80,7 +80,7 @@
 | `ac-shell-rows/src/archive.ts` `budgetsFor` + `ac-host-webui/src/face-ops.ts` `archiveBudgetOf` | 全局层经 `globalUnit('archive')`；Agent 层两侧保持单元文件直读（配置轴 = 文件文集，同源）；会话级读 **get 非 effective**（运营侧预算，机制桶也生效——有意例外）；解析归 `resolveArchiveBudgets` 单源（ac-archive-core 零依赖，不引本库） |
 | `ac-shell-tools` `limitsOf` / `extraLowRiskOf` | `unit('shell-tools')` 合成后逐字段回落基线 |
 
-未迁且不该迁：单层 `settingsOf` 消费点（memory / skill / mcp / persona / datetime / group 契约 / 垫片 security…——只读合成单元，无链）——cr-1811 起持会话键即传第三参，W 层经 settingsOf 口可达（唯一例外 `ac-browser` `connection()`：连接计划是进程级——首启定形、跨会话共享——W 层结构性不适用）；`ac-host-rows/src/timers-row.ts` `layerOf`（宿主直读面——`settingsOf` 纯函数 + config 单源读法，cr-1202 已正；无 agents 服务依赖）；`effectiveToolMode`（两层 `??`，直白优先）。
+未迁且不该迁：单层 `settingsOf` 消费点（memory / skill / mcp / persona / datetime / group 契约 / 垫片 security / file-snapshots 档位 / subagent 深度 / browser 连接…——只读合成单元，无链）——cr-1811/1812 起持会话键即传第三参，W 层经 settingsOf 口可达；`ac-host-rows/src/timers-row.ts` `layerOf`（宿主直读面——`settingsOf` 纯函数 + config 单源读法，cr-1202 已正；无 agents 服务依赖）；`effectiveToolMode`（两层 `??`，直白优先）。
 
 ## 六、反模式与已知债
 
@@ -101,4 +101,5 @@
 | 载体 = 登记条目内嵌 `settings`（数据根内，Agent 沙箱不可达） | 安全键（permission-gate 等）亦进链——载体必须在可信数据区；工作区目录内约定文件（`<ws>/.agentchat/`）随仓库走但是不可信输入（克隆仓库自带 + Agent 可写），作第二阶段候选，届时需 trust 门——对链模型零影响（只是 W 层内部多一个来源） |
 | `unit` 无 agentId 改按在场层合成（cr-1803） | 旧「无 agentId → undefined」是实现事实非有消费方依赖的契约（三个 `unit()` 消费方都带 agentId）；五层读取器下按在场层合成更自洽——否则有会话无身份的宿主面拿不到全局 ∪ 工作区 |
 | `chain` 增 `normalize` 候选归一，不给候选加层种类标记（cr-1688；cr-1759 收成单函数） | cr-1688 时同一单元键的 Agent 层三值 / 全局层四档值域分叉——按下标区分候选 = 隐式耦合链序，候选带层种类枚举 = 为单一消费方扩契约，故归一放候选构造处；cr-1759 用户裁决 Agent 层并入四档，分叉消解，按层分给的形态零分叉消费方——收成单函数（最少抽象：不为已消失的分叉保留机制） |
+| 进程级资源按「发起冷启动的会话」取 W 层，不按会话隔离（cr-1812，`ac-browser` 连接模式） | 连接计划（mode / endpoint / headful）在 `doBoot` 定形、一壳一 `BrowserService`——运行中的一代不中途切换（browser-connection-modes §3.1）；W 层只在冷启动那一刻以发起会话键进链，同 Agent 其余会话沿用该代；按会话隔离 = 每会话一个浏览器进程，与「一 Agent 一壳一实例 = 单拥有者」的所有权模型相悖 |
 | `settingsOf` 口接工作区层 = 显式第三参 `conversationId`，不做环境态「当前会话」（cr-1811） | cr-1803 只把 W 层接进读取器，agents 面 10 处单层消费点（settingsOf 口）看不到 UI 写入的工作区设置；壳 per-Agent 进程多会话交织、无可靠「当前会话」可隐式取——显式参数零歧义；持会话键即传（call / request 的 conversationId）；两个服务实现同改（已知债守卫：并源前不单改其一语义）；W 取法收 `workspaceSettingsOf` 单源（读取器 / 垫片 / 主线三处同用） |

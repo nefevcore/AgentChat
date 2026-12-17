@@ -33,7 +33,7 @@
 | `mode` | enum `launch` / `profile` / `endpoint`，缺省 `launch` | Agent 设置「行配置 → 浏览器行 → 连接模式」下拉；全局默认层同键（派生组落「浏览器」节，节声明随组同居） |
 | `endpoint` | string，`^wss?://\S+$`，留空 = 未设置 | endpoint 模式的浏览器级 ws 地址（该浏览器 `/json/version` 的 `webSocketDebuggerUrl`） |
 
-生效时机 = 下次浏览器启动（惰性拉起：`close` 或空闲回收后的首次调用现读设置）——运行中的一代不中途切换。行 options 基线：`mode` / `cdpEndpoint` / `headful`（装配轴，测试与 CLI 直连形态用）；`agentId` 由 `ac-shell-rows rowOptionsFor` 注入（设置读取 + 持久目录锚），无身份时不读设置。
+生效时机 = 下次浏览器启动（惰性拉起：`close` 或空闲回收后的首次调用现读设置）——运行中的一代不中途切换。取值链含工作区层（cr-1812）：`settingsOf(agent, 'browser', cid)`，cid = 发起本次冷启动的会话；同 Agent 其余会话沿用已拉起的那一代（一壳一实例 = 单拥有者），不做按会话隔离。行 options 基线：`mode` / `cdpEndpoint` / `headful`（装配轴，测试与 CLI 直连形态用）；`agentId` 由 `ac-shell-rows rowOptionsFor` 注入（设置读取 + 持久目录锚），无身份时不读设置。
 
 ### 3.2 解析序（`resolveConnection`，纯函数）
 

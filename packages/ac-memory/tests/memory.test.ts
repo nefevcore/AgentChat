@@ -118,9 +118,10 @@ async function boot(opts: BootOpts = {}) {
     fibers.push(fiber);
   }
   const wsTable = opts.workspaceSettings;
-  if (wsTable) {
+  if (wsTable !== undefined) {
+    const table = wsTable;
     const fiber = ctx.plugin(class extends FakeWorkspaceSettings {
-      constructor(c: Context) { super(c, wsTable, tmpRoot()); }
+      constructor(c: Context) { super(c, table, tmpRoot()); }
     });
     await fiber;
     fibers.push(fiber);

@@ -32,6 +32,13 @@ async function boot(opts: Record<string, unknown>): Promise<Context> {
     [toolsRow, undefined],
     [llmRow, undefined],
     [loopRow, undefined],
+    ...(opts.agents !== undefined ? [[{
+      name: 'mock-agents',
+      apply(c: Context) {
+        const agents = opts.agents as Record<string, unknown>;
+        c.provide('agents', agents);
+      },
+    }, undefined]] : []),
     [browserRow, { dataRoot: root, ...opts }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, o));
@@ -106,5 +113,22 @@ describe('endpoint 模式（fake ws）：只拥有连接', () => {
   it('缺端点 fail-loud（指路设置面）', async () => {
     const ctx = await boot({ mode: 'endpoint' });
     await expect(ctx.browser.run('tabs', {})).rejects.toThrow(/endpoint 需要浏览器 ws 地址/);
+  });
+
+  // cr-1812：工作区层——W 层 settings.browser.endpoint 经 run 第三参（工具入口传
+  // call.conversationId）在冷启动那一刻进链；W 层只在挂载会话生效（同 Agent 无会话键
+  // 仍 fail-loud）
+  it('cr-1812 工作区层：挂载会话的 settings.browser.endpoint 供冷启动；无会话键不取 W 层', async () => {
+    const s = await fake();
+    const agents = { settingsOf: (_id: string, name: string, cid?: string) => (cid === 'conv-w' && name === 'browser' ? { endpoint: s.url() } : undefined) };
+    const ctx = await boot({ mode: 'endpoint', agentId: 'alpha', agents });
+    const r = await ctx.browser.run('tabs', {}, 'conv-w');
+    expect(r.ok).toBe(true);
+    expect(s.calls.some((c) => c.method === 'Target.createTarget')).toBe(true);
+    await ctx.browser.run('close', {}, 'conv-w');
+    await new Promise<void>((r) => setTimeout(r, 100));
+    // 同 Agent 无会话键：W 层不可达 → 缺端点 fail-loud
+    const bare = await boot({ mode: 'endpoint', agentId: 'alpha', agents });
+    await expect(bare.browser.run('tabs', {})).rejects.toThrow(/endpoint 需要浏览器 ws 地址/);
   });
 });

@@ -61,4 +61,21 @@ describe('cr-1764 · subagent.maxDepth 读取', () => {
       expect(depthOf(t2.svc)).toBe(1); // null
     } finally { await t2.dispose(); }
   });
+
+  // cr-1812：工作区层按发起会话键取——settingsOf 第三参 = 工具调用所在会话
+  //（currentConversationId，execute 入口赋值）；子任务会话（uuid 新键）无 W 层
+  // 自然回落，语义正确。
+  it('cr-1812 工作区层：currentConversationId 作为第三参传入 settingsOf；无会话 → 不传', async () => {
+    const seen: Array<[string | undefined, string | undefined]> = [];
+    const t = await boot((_id: string, key?: string, cid?: string) => {
+      if (key === 'subagent') seen.push([key, cid]);
+      return cid === 'conv-w' ? { maxDepth: 4 } : { maxDepth: 2 };
+    });
+    try {
+      expect(depthOf(t.svc)).toBe(2); // 无会话 → 第三参 undefined
+      (t.svc as unknown as { currentConversationId: string | undefined }).currentConversationId = 'conv-w';
+      expect(depthOf(t.svc)).toBe(4); // 挂载会话 → W 层值
+      expect(seen.every(([, cid]) => cid === undefined || cid === 'conv-w')).toBe(true);
+    } finally { await t.dispose(); }
+  });
 });

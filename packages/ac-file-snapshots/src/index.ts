@@ -182,8 +182,9 @@ export interface VersionGateStale {
  *     （落链 + 更新票据）——两步分开而非包装，因为 fs-tools edit 的
  *     突变队列在 ac-edit-core 内部、sre 在自己的队列回调里；
  *   · read 工具：noteRead 入票据，返回是否变更（分页洗白预警）；
- *   · 档位：Agent 级 settings['fs-tools'].versioning（off/foreign/strict）> 全局层
- *     settings.fs-tools.versioning（cr-1764 同键住两层）> 行配置 versioning > 缺省 strict。
+ *   · 档位：Agent 级 settings['fs-tools'].versioning（off/foreign/strict）> 工作区层
+ *     settings.fs-tools.versioning（会话挂载工作区，cr-1812）> 全局层 settings.fs-tools.
+ *     versioning（cr-1764 同键住两层）> 行配置 versioning > 缺省 strict。
  */
 export class FileVersionsService extends Service {
   private readonly store: VersionStore;
@@ -251,12 +252,14 @@ export class FileVersionsService extends Service {
     if (mode === 'off' || mode === 'foreign' || mode === 'strict') this.defaultMode = mode;
   }
 
-  /** 当前调用方的档位：Agent 级 settings['fs-tools'].versioning > 行/全局兜底 */
+  /** 当前调用方的档位：settingsOf(agent, 'fs-tools', cid) 合成（Agent 级 > 工作区层 > 全局层，
+   *  cr-1812：VersionCall 自带会话键——此前未传，工作区 settings.fs-tools.versioning 不生效）
+   *  > 行/全局兜底 */
   modeOf(call: VersionCall): VersioningMode {
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf?(id: string, name?: string): unknown }
+      | { settingsOf?(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
-    const s = call.agentId !== undefined ? agents?.settingsOf?.(call.agentId, 'fs-tools') : undefined;
+    const s = call.agentId !== undefined ? agents?.settingsOf?.(call.agentId, 'fs-tools', call.conversationId) : undefined;
     const mode = s !== null && typeof s === 'object' ? (s as { versioning?: unknown }).versioning : undefined;
     return mode === 'off' || mode === 'foreign' || mode === 'strict' ? mode : this.defaultMode;
   }

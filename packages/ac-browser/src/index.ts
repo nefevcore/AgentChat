@@ -164,7 +164,7 @@ export function apply(ctx: Context, options: BrowserRowOptions = {}) {
         continue_on_error: { type: 'boolean', description: '批量模式：某步失败后是否继续（默认 false）' },
       },
     },
-    async execute(args) {
+    async execute(args, call) {
       const buildCmd = (step: Record<string, unknown>): Record<string, unknown> => {
         const cmd: Record<string, unknown> = { action: step.action };
         for (const k of ['url', 'ref', 'selector', 'text', 'key', 'direction', 'amount', 'ms', 'maxLen', 'since', 'kind', 'level', 'requestId', 'name', 'fullPage', 'js'] as const) {
@@ -180,7 +180,7 @@ export function apply(ctx: Context, options: BrowserRowOptions = {}) {
         const action = String(step.action);
         if (typeof step.__denied === 'string') throw new Error(step.__denied);
         const cmd = buildCmd(step);
-        const res = await browser.run(action, cmd);
+        const res = await browser.run(action, cmd, call.conversationId); // 工作区层随会话键（cr-1812）
         if (!res.ok) {
           throw new Error(String(res.error || 'browser action failed: ' + action));
         }

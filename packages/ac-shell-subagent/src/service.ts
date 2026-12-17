@@ -431,10 +431,11 @@ export class ShellSubagentService extends Service {
   }
 
   /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 DEFAULT_MAX_DEPTH——
-   *  cr-1764 起全局层 config.json settings.subagent 经 settingsOf 合成打底，声明面可写）。 */
+   *  cr-1764 起全局层 config.json settings.subagent 经 settingsOf 合成打底，声明面可写；
+   *  工作区层按发起会话键取——cr-1812：currentConversationId 即工具调用所在会话）。 */
   private maxDepth(): number {
-    const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, key?: string): unknown } | undefined;
-    const raw = agents?.settingsOf?.(this.agentId, 'subagent');
+    const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, key?: string, conversationId?: string): unknown } | undefined;
+    const raw = agents?.settingsOf?.(this.agentId, 'subagent', this.currentConversationId);
     const v = raw !== null && typeof raw === 'object' ? (raw as { maxDepth?: unknown }).maxDepth : undefined;
     return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : DEFAULT_MAX_DEPTH;
   }

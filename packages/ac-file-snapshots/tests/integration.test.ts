@@ -42,10 +42,20 @@ async function boot(root: string, snapRoot: string, snapOpts: Record<string, unk
     [llmRow, undefined],
     [loopRow, undefined],
     [configRow, { root }], // settings 层热更测试用（config.json 落临时根）
-    [snapshotsRow, { root: snapRoot, ...snapOpts }],
     [fsToolsRow, { workdir: root }],
     [sreRow, { workdir: root }],
   ];
+  // cr-1812：agents 面桩（settingsOf 按会话键分流）——可选项不进行 options
+  const { agents, ...snapOptions } = snapOpts;
+  if (agents !== undefined) {
+    rows.push([{
+      name: 'mock-agents',
+      apply(c: Context) {
+        c.provide('agents', agents);
+      },
+    }, undefined]);
+  }
+  rows.push([snapshotsRow, snapOptions as never]);
   for (const [plugin, config] of rows) {
     const fiber = config === undefined ? ctx.plugin(plugin as any) : ctx.plugin(plugin as any, config);
     await fiber;
@@ -404,6 +414,32 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     const r2 = await exec(ctx2, { name: 'edit', args: { file_path: 'mode2.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A', conversationId: 'c1' });
     expect(r2.ok).toBe(true);
     void svc;
+  });
+
+  it('cr-1812 工作区层：会话挂载工作区的 settings.fs-tools.versioning 经 call.conversationId 生效；同 Agent 无会话键不受影响', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'wmode.ts');
+    fs.writeFileSync(target, 'v1\n', 'utf-8');
+    // agents 面按第三参分流：挂载会话 → W 层 off；无会话键 → 无单元（走 strict 缺省）
+    const { ctx } = await boot(root, path.join(root, 'snaps'), {
+      agents: { settingsOf: (_id: string, _name?: string, cid?: string) => (cid === 'conv-w' ? { versioning: 'off' } : undefined) },
+    });
+    await exec(ctx, { name: 'read', args: { file_path: 'wmode.ts' }, agentId: 'A', conversationId: 'conv-w' });
+    fs.writeFileSync(target, 'v1\nexternal\n', 'utf-8');
+    // W 层 off：外部改动后 edit 放行（strict 下会拒）
+    const inWs = await exec(ctx, { name: 'edit', args: { file_path: 'wmode.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A', conversationId: 'conv-w' });
+    expect(inWs.ok).toBe(true);
+    // 对照：同 Agent 有身份但无会话键——桩按 cid 分流，无 cid 即无单元 → strict 拒
+    const root2 = tmpRoot();
+    const target2 = path.join(root2, 'wmode2.ts');
+    fs.writeFileSync(target2, 'v1\n', 'utf-8');
+    const { ctx: ctx2 } = await boot(root2, path.join(root2, 'snaps2'), {
+      agents: { settingsOf: (_id: string, _name?: string, cid?: string) => (cid === 'conv-w' ? { versioning: 'off' } : undefined) },
+    });
+    await exec(ctx2, { name: 'read', args: { file_path: 'wmode2.ts' }, agentId: 'A' });
+    fs.writeFileSync(target2, 'v1\nexternal\n', 'utf-8');
+    const noCid = await exec(ctx2, { name: 'edit', args: { file_path: 'wmode2.ts', old_string: 'v1', new_string: 'V1' }, agentId: 'A' });
+    expect(noCid.ok).toBe(false);
   });
 
   it('档位全局层键名统一（cr-1764）：settings.fs-tools.versioning 热更；旧键 fileVersions.versioning 一次性迁移（评审 P1-1）；新键在场旧键不动', async () => {
