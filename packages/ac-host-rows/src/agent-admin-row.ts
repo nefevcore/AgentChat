@@ -102,9 +102,15 @@ function saveWithUnitRemovals(agents: AgentsEditFace, agentId: string, current: 
   }
 }
 
+/** system-prompt 预览回执（cr-1802：段清单随回执——面板按段折叠 / 标来源行） */
+export interface SystemPromptPreview {
+  systemPrompt: string;
+  sections: Array<{ name: string; order: number; owner: string | null; text: string }>;
+}
+
 /** 预览面（cr-552 跨进程 dry-run）：编排面控制帧往返的最小注入面 */
 export interface AdminPreviewFace {
-  systemPrompt(agentId: string, conversationId?: string): Promise<string>;
+  systemPrompt(agentId: string, conversationId?: string): Promise<SystemPromptPreview>;
   assemblyTools(agentId: string): Promise<{
     tools: Array<{ name: string; description: string; parameters: Record<string, unknown>; owner: string; requiredTags?: string[]; needPermission?: boolean }>;
     enabled: string[];
@@ -210,7 +216,7 @@ export function makeAgentAdminRow(options: AgentAdminRowOptions = {}): Plugin {
         const agentId = reqStr(p, 'agentId');
         requireAgent(agents, agentId); // 读档在场性先验（缺席 fail-loud）
         const conversationId = typeof p.conversationId === 'string' && p.conversationId !== '' ? p.conversationId : undefined;
-        return requirePreview().systemPrompt(agentId, conversationId).then((systemPrompt) => ({ agentId, systemPrompt }));
+        return requirePreview().systemPrompt(agentId, conversationId).then((r) => ({ agentId, ...r }));
       });
 
       web.registerRpc('agents/assembly', async (params) => {

@@ -125,6 +125,42 @@ describe('registerPromptSection 注册面', () => {
     expect(seen).toBe('P\n\nD');
   });
 
+
+  it('cr-1802 sectionsView：注册面 / 快照段同源排序 + owner 明细 + CALLER 前缀 + 空段剔除', async () => {
+    const ctx = new Context();
+    const fibers: Fiber[] = [];
+    for (const row of bootRows()) {
+      const f = ctx.plugin(row as never, {} as never);
+      await f;
+      fibers.push(f);
+    }
+    booted.push({ ctx, fibers });
+    ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P' }, 'ac-persona');
+    ctx.agentLoop.registerPromptSection({ name: 'GUIDELINES_X', order: 300, text: (r) => (r.tools?.includes('x') ? 'G' : '') }, 'ac-x');
+    const view = ctx.agentLoop.sectionsView({ model: 'm', messages: [], system: 'BASE', tools: ['x'] });
+    expect(view).toEqual([
+      { name: 'CALLER', order: 0, owner: null, text: 'BASE' },
+      { name: 'PERSONA', order: 10, owner: 'ac-persona', text: 'P' },
+      { name: 'GUIDELINES_X', order: 300, owner: 'ac-x', text: 'G' },
+    ]);
+    // 门控未命中段不落（与组装面跳过语义一致）；无 CALLER 前缀 = 不出现 CALLER 行
+    const gated = ctx.agentLoop.sectionsView({ model: 'm', messages: [] });
+    expect(gated.map((s) => s.name)).toEqual(['PERSONA']);
+    // 快照分支：frozenSections 在场 = 跳过注册面；owner 随物化落盘（cr-1802），
+    // cr-1802 前的存量快照缺席 → null
+    const frozen = ctx.agentLoop.sectionsView({ model: 'm', messages: [], frozenSections: [{ name: 'S1', order: 5, text: 'F', owner: 'ac-s1' }, { name: 'S0', order: 4, text: 'L' }] });
+    expect(frozen).toEqual([
+      { name: 'S0', order: 4, owner: null, text: 'L' },
+      { name: 'S1', order: 5, owner: 'ac-s1', text: 'F' },
+    ]);
+    // 物化带 owner（预览读面与物化面同源）
+    const mat = ctx.agentLoop.materializeSections({ model: 'm', messages: [] });
+    expect(mat.find((s) => s.name === 'PERSONA')?.owner).toBe('ac-persona');
+    // 与 assemblePreview 同源：段拼接 = 组装终值（CALLER 前缀 + 全段）
+    const joined = view.map((s) => s.text).join('\n\n');
+    expect(joined).toBe(ctx.agentLoop.assemblePreview({ model: 'm', messages: [], system: 'BASE', tools: ['x'] }));
+  });
+
   it('同名重复注册抛错；注销后可重注册；旧注销不误删新条目', async () => {
     const ctx = new Context();
     const fibers: Fiber[] = [];

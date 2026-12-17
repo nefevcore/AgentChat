@@ -123,6 +123,7 @@ import IconFlaskConical from '~icons/lucide/flask-conical';
 // 插件库页头 / 包卡象形（cr-1681：设置 · 插件库 发现 / 已安装 / 待审）
 import IconStore from '~icons/lucide/store';
 import IconPackage from '~icons/lucide/package';
+import IconLayers from '~icons/lucide/layers';
 import IconPuzzle from '~icons/lucide/puzzle';
 import IconCircleDot from '~icons/lucide/circle-dot';
 import IconEye from '~icons/lucide/eye';
@@ -289,6 +290,8 @@ export const iconMap: Record<string, Component> = {
   circle: IconCircle,
   // 检查更新象形（见顶部 import 注释）
   'badge-check': IconBadgeCheck,
+  // 组成透视象形（System Prompt 面板段清单开关，cr-1802）
+  layers: IconLayers,
   // subagent spawn 卡头图（见顶部 import 注释）
   share: IconShare,
   // 自绘专属象形（两图分工系设计意图，非重复——cr-327 误归并，cr-333 恢复）：

@@ -879,6 +879,34 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
     }
   }, 15_000);
 
+  it('cr-1802 previewSystemPromptView：拦截链未改写 → 段清单 = 组装面（含 CONVERSATION 段）；改写 → 段清单置空、终值为准', async () => {
+    seedAgent('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      const plain = await conv.previewSystemPromptView();
+      expect(plain.systemPrompt).toBe('[当前对话对象] 你正在与 user（user）对话');
+      expect(plain.sections.map((s) => s.name)).toEqual(['CONVERSATION']);
+      expect(plain.sections[0].owner).toBe('ac-shell-conversation');
+      // before-run 组装器追加（旧式整串改写）——终值 ≠ 段拼接，段清单置空
+      const asmFiber = ctx.plugin({
+        name: 'test-assembler',
+        apply(c: Context) {
+          c.on('loop/before-run', (call: LoopRunCall, next: () => Promise<LoopRunResult>) => {
+            call.request.system = (call.request.system ?? '') + '\n[persona 块]';
+            return next();
+          });
+        },
+      } as never, undefined as never);
+      fibers.push(asmFiber);
+      await asmFiber;
+      const rewritten = await conv.previewSystemPromptView();
+      expect(rewritten.systemPrompt).toBe('[当前对话对象] 你正在与 user（user）对话\n[persona 块]');
+      expect(rewritten.sections).toEqual([]);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
   it('previewSystemPrompt：装配链真实生效（before-run 组装器变异载体）', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -1685,6 +1713,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       // 终稿 message 行恰一份 + run-end 收束标记恰一条（cr-974 v2：无物化段行）
       expect(rows.filter((r) => r.agent_id === 'alpha' && r.run === 'run-f1' && (r as unknown as Record<string, unknown>).type === 'message')).toHaveLength(1);
       expect(rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'run-end' && r.run === 'run-f1')).toHaveLength(1);
+      // cr-1804：续跑段步序续接——原段 0、1，续跑模型步 = 2（同 runId 内 stepId 不撞）
+      const stepNums = [...new Set(rows.filter((r) => r.run === 'run-f1').map((r) => (r as unknown as Record<string, unknown>).step).filter((s): s is number => typeof s === 'number'))];
+      expect(stepNums).toEqual([0, 1, 2]);
       expect(injections.some((i) => i.source === 'resume')).toBe(true);
       const inboxDir = path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-f', 'inbox');
       expect(fs.existsSync(inboxDir) ? fs.readdirSync(inboxDir) : []).toEqual([]);

@@ -24,11 +24,14 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-/** 物化段（求值后的静态文本；order = SECTION_ORDER 具名位） */
+/** 物化段（求值后的静态文本；order = SECTION_ORDER 具名位）。
+ *  owner（cr-1802 组成透视来源标注）随物化落盘——不进 system 字节（指纹键面
+ *  不含它），cr-1802 前的存量快照缺席、读面透传 undefined。 */
 export interface SnapshotSection {
   name: string;
   order: number;
   text: string;
+  owner?: string;
 }
 
 /** 前缀快照（wire 形 = 持久形态） */
@@ -74,10 +77,10 @@ export function readPrefixSnapshot(dataRoot: string, sid: string): PrefixSnapsho
   const sections: SnapshotSection[] = [];
   for (const s of r.sections) {
     if (s === null || typeof s !== 'object') return null;
-    const sec = s as { name?: unknown; order?: unknown; text?: unknown };
+    const sec = s as { name?: unknown; order?: unknown; text?: unknown; owner?: unknown };
     if (typeof sec.name !== 'string' || typeof sec.order !== 'number' || typeof sec.text !== 'string') return null;
     if (RETIRED_SECTIONS.has(sec.name)) continue;
-    sections.push({ name: sec.name, order: sec.order, text: sec.text });
+    sections.push({ name: sec.name, order: sec.order, text: sec.text, ...(typeof sec.owner === 'string' ? { owner: sec.owner } : {}) });
   }
   const fp = r.settingsFingerprint;
   if (fp === null || typeof fp !== 'object' || Array.isArray(fp)) return null;

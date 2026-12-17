@@ -20,9 +20,15 @@ export interface AdminPreviewOptions {
 }
 
 /** 超时兜底在 adoptShell.control（60s）——本面纯转发编排 */
+/** system-prompt 预览回执（cr-1802：段清单随回执——消费面板按段折叠） */
+export interface SystemPromptPreview {
+  systemPrompt: string;
+  sections: Array<{ name: string; order: number; owner: string | null; text: string }>;
+}
+
 export function createAdminPreview(options: AdminPreviewOptions): {
-  /** system-prompt 装配预览（三档链干跑——壳内真装配链） */
-  systemPrompt(agentId: string, conversationId?: string): Promise<string>;
+  /** system-prompt 装配预览（三档链干跑——壳内真装配链；cr-1802 起回段清单） */
+  systemPrompt(agentId: string, conversationId?: string): Promise<SystemPromptPreview>;
   /** 装配工具目录（已注册目录〔含 owner 分组锚点，cr-582〕+ 行集投影生效集） */
   assemblyTools(agentId: string): Promise<{
     tools: Array<{ name: string; description: string; parameters: Record<string, unknown>; owner: string; requiredTags?: string[]; needPermission?: boolean }>;
@@ -38,8 +44,8 @@ export function createAdminPreview(options: AdminPreviewOptions): {
   };
   return {
     systemPrompt: (agentId, conversationId) =>
-      call<{ systemPrompt: string }>(agentId, { ctrl: 'preview', what: 'system-prompt', ...(conversationId !== undefined ? { conversationId } : {}) })
-        .then((r) => r.systemPrompt),
+      call<SystemPromptPreview>(agentId, { ctrl: 'preview', what: 'system-prompt', ...(conversationId !== undefined ? { conversationId } : {}) })
+        .then((r) => ({ systemPrompt: r.systemPrompt, sections: Array.isArray(r.sections) ? r.sections : [] })),
     assemblyTools: (agentId) => call(agentId, { ctrl: 'preview', what: 'assembly-tools' }),
   };
 }

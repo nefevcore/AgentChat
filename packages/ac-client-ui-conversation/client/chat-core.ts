@@ -48,6 +48,15 @@ interface ChatContext {
  *  rpc = 宿主传输面——webui 门面传 wireRpc，ConversationService 传
  *  ctx.rpc；roster = 名册核心取用器（M28 §4.2：惰性解析，缺省
  *  useRosterCore——app 内 ctx.roster.core，单测可显式注入隔离实例） */
+/** system-prompt 预览段（cr-1802）：与宿主 SystemPromptPreview.sections 同形——
+ *  owner = 注册行 id（CALLER 前缀 / 快照冻结段为 null） */
+export interface SystemPromptSection {
+  name: string;
+  order: number;
+  owner: string | null;
+  text: string;
+}
+
 export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () => RosterCore = useRosterCore) {
 
   const activeAgent = () => roster().activeAgentId.value;
@@ -177,9 +186,6 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     activeDialogId, turnInProgress,
     loadingHistory, hasMoreHistory, lastStepEndAt, lastRunSettledAt, archivePending,
   } = toRefs(feed);
-
-  // ══ 复制反馈 ══
-  const copyFeedback = ref(false);
 
   // ══ 归档 / 记忆整理反馈（非消息状态；tone 语义态 → FeedbackNotice 派生图标/配色）══
   // cr-1189 §2.7 术语分层：编排层符号统一 archive 族（compressSession →
@@ -350,6 +356,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   // ══ System Prompt 预览 ══
   const systemPromptLoading = ref(false);
   const systemPromptContent = ref('');
+  /** 段清单（cr-1802）：agents/system-prompt 回执 sections——面板按段折叠 /
+   *  标来源行 / 算占比的构成面。拦截链整体改写或旧宿主回执时为空（按单块终值呈现）。 */
+  const systemPromptSections = ref<SystemPromptSection[]>([]);
   const systemPromptError = ref('');
 
   // ══ 工具定义（Token 弹层固定开销估算用；预览弹窗已由 Agent 配置的插件工具面取代）══
@@ -838,8 +847,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     const seq = ++overheadSeq; // cr-1162 竞态守卫（见 overheadSeq 声明）
     systemPromptLoading.value = true;
     systemPromptContent.value = '';
+    systemPromptSections.value = [];
     systemPromptError.value = '';
-    void rpc.call<{ systemPrompt?: string }>('agents/system-prompt', {
+    void rpc.call<{ systemPrompt?: string; sections?: SystemPromptSection[] }>('agents/system-prompt', {
       agentId: target,
       ...(sessionId ? { conversationId: sessionId } : {}),
     })
@@ -847,6 +857,8 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
         if (seq !== overheadSeq) return; // 已清面/新请求接管——迟到响应丢弃
         systemPromptLoading.value = false;
         systemPromptContent.value = r.systemPrompt ?? '';
+        // 旧宿主（cr-1802 前回执无 sections）= 空数组 → 面板按单块终值呈现
+        systemPromptSections.value = Array.isArray(r.sections) ? r.sections : [];
       })
       .catch((err: unknown) => {
         if (seq !== overheadSeq) return;
@@ -856,6 +868,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   }
   function clearSystemPrompt() {
     systemPromptContent.value = '';
+    systemPromptSections.value = [];
     systemPromptError.value = '';
   }
 
@@ -1091,7 +1104,6 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     // 视图状态
     contextBusy,
     turnInProgress, loadingHistory, hasMoreHistory, lastStepEndAt, lastRunSettledAt, archivePending,
-    copyFeedback,
     // 压缩/反馈（tone 语义态随文案设置——FeedbackNotice 派生图标/配色）
     compressPending, compressFeedback, compressTone, busyFeedback, busyTone,
     sessionArchivedAt,
@@ -1104,7 +1116,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     approval,
     respondApproval,
     // 预览
-    systemPromptLoading, systemPromptContent, systemPromptError,
+    systemPromptLoading, systemPromptContent, systemPromptSections, systemPromptError,
     // 工具定义（Token 弹层固定开销估算）
     toolDefsLoading, toolDefs,
     // 会话工具调用模式快照（ChatInput 写口 bump；预览/估算面 watch 重取）

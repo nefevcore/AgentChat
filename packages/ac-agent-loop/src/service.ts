@@ -54,6 +54,7 @@ import {
   validateSectionOrder,
   type RegisteredSection,
   type SectionContribution,
+  type SectionView,
 } from './sections.ts';
 
 /** 工具调用 arguments（JSON 字符串）→ 参数对象；解析失败透传原文 */
@@ -224,6 +225,28 @@ export class AgentLoopService extends Service {
   }
 
   /**
+   * 段清单读面（cr-1802 预览面）：与 assemblePreview 同源（注册面 / 快照段
+   * 同一双分支、同一排序、同一求值），带 owner 的段明细——供 System Prompt
+   * 面板「组成透视」呈现（折叠 / 来源行 / 占比）。纯读——不发 run。
+   * 空串段不落（与组装面跳过语义一致）。
+   */
+  sectionsView(request: LoopRunRequest): SectionView[] {
+    const source = request.frozenSections !== undefined
+      ? request.frozenSections.map((s) => ({ ...s, owner: s.owner ?? null }))
+      : this.promptSections.values();
+    const sorted = [...source].sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const out: SectionView[] = [];
+    if (request.system !== undefined && request.system !== '') {
+      out.push({ name: 'CALLER', order: SECTION_ORDER.CALLER, owner: null, text: request.system });
+    }
+    for (const s of sorted) {
+      const text = typeof s.text === 'function' ? s.text(request) : s.text;
+      if (text) out.push({ name: s.name, order: s.order, owner: s.owner ?? null, text });
+    }
+    return out;
+  }
+
+  /**
    * 全段求值物化（cr-888 singles 前缀快照 ① 物化 / ③ 重算）：注册面按
    * request 逐段求值 → 静态段数组（快照正文 = 求值结果的冻结）。initial
    * 进 CALLER 段（order 0）；空串段不落（组装面本就跳过）。
@@ -237,7 +260,7 @@ export class AgentLoopService extends Service {
       .sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const s of sorted) {
       const text = typeof s.text === 'function' ? s.text(request) : s.text;
-      if (text !== '') out.push({ name: s.name, order: s.order, text });
+      if (text !== '') out.push({ name: s.name, order: s.order, text, owner: s.owner });
     }
     return out;
   }
@@ -526,22 +549,25 @@ export class AgentLoopService extends Service {
     let error: string | undefined;
     let interruptReason: LoopInterruptReason | undefined;
 
-    let indexOffset = 0;
+    // cr-1804：步序基数——续跑段自存量最大步 + 1 起（stepId / journal 步序续接）；
+    // 预算按本次已走步数计（下方 index - stepBase + 1），与基数无关
+    const stepBase = request.stepBase !== undefined && request.stepBase > 0 ? request.stepBase : 0;
+    let indexOffset = stepBase;
     try {
-      // 回放步（cr-1643 乙 §3.5）：第 0 步按批准记录原样执行被中断的调用。
-      // 合成一个步记录（index 0、text ''、toolCalls 全部项各带**新 id**），
+      // 回放步（cr-1643 乙 §3.5）：首步（序号 stepBase）按批准记录原样执行被中断
+      // 的调用。合成一个步记录（text ''、toolCalls 全部项各带**新 id**），
       // 与正常步同序：调用行先落（after-step，副作用前 durable——cr-596），
       // 结果行由 tool/after-execute 落。请求面硬闸基线已含工具；signal 已中止
       // → 跳过回放（下方首步边界检查照常收束 interrupted）。
       if (request.replay !== undefined && request.replay.length > 0 && !(request.signal?.aborted === true)) {
         const replayStep: LoopStepRecord = {
-          index: 0,
-          stepId: (request.runId ?? '') + ':0',
+          index: stepBase,
+          stepId: (request.runId ?? '') + ':' + stepBase,
           text: '',
           toolCalls: request.replay.map((r, i) => ({ id: 'replay-' + (request.runId ?? 'run') + '-' + i, name: r.name, arguments: JSON.stringify(r.args) })),
           toolResults: [],
         };
-        this.markPhase(request, 'acting', 0, replayStep.toolCalls.map((tc) => ({ name: tc.name, startedAt: Date.now() })));
+        this.markPhase(request, 'acting', stepBase, replayStep.toolCalls.map((tc) => ({ name: tc.name, startedAt: Date.now() })));
         // 调用行先落（副作用前 durable）：账本订阅 loop/after-step 落 step/tool-call
         // 行，而工具结果经 tool/after-execute 即时落——调用行若等本段末尾才发，
         // 结果行已先在盘。journalStep 对步内调用无结果 → 不落 result 行（正常
@@ -555,7 +581,7 @@ export class AgentLoopService extends Service {
             ...(request.conversationId !== undefined ? { conversationId: request.conversationId } : {}),
             ...(request.runId !== undefined ? { runId: request.runId } : {}),
             toolCallId: replayStep.toolCalls[i]!.id,
-            step: 0,
+            step: stepBase,
             ...(request.origin !== undefined ? { origin: request.origin } : {}),
             ...(request.signal ? { signal: request.signal } : {}),
             ...(request.access ? { access: request.access } : {}),
@@ -569,8 +595,8 @@ export class AgentLoopService extends Service {
         for (let i = 0; i < replayStep.toolCalls.length; i++) {
           messages.push({ role: 'tool', tool_call_id: replayStep.toolCalls[i]!.id, content: JSON.stringify(replayStep.toolResults[i]) });
         }
-        // 模型步自 index = 1 起
-        indexOffset = 1;
+        // 模型步自 index = stepBase + 1 起
+        indexOffset = stepBase + 1;
       }
       for (let index = indexOffset; ; index++) {
         // step 边界中断检查（含首步之前）：已中止 → 保留已完成步收尾
@@ -649,8 +675,9 @@ export class AgentLoopService extends Service {
           }
           break;
         }
-        // 预算按步序计（index 0 起：已完成步数 = index + 1）
-        if (index + 1 >= maxSteps) {
+        // 预算按本次已走步数计（index 自 stepBase 起：已完成步数 = index - stepBase + 1；
+        // 回放步占 stepBase 一格同计——stepBase 0 时与旧口径 index + 1 等价）
+        if (index - stepBase + 1 >= maxSteps) {
           // 预算耗尽：模型还想继续（带工具调用）→ max-steps；
           // 已给出终文本但 steer 仍待消费 → completed（steer 留给下一 run，
           // 由 ac-conversation 的会话上下文视图延续）

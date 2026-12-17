@@ -127,6 +127,15 @@ export interface RegisteredSection {
   owner: string;
 }
 
+/** 段清单读面条目（cr-1802 预览面）：求值后的段明细——owner = 注册行 id
+ *（CALLER 前缀段与快照冻结段无 owner：null）。 */
+export interface SectionView {
+  name: string;
+  order: number;
+  owner: string | null;
+  text: string;
+}
+
 /** 组装输入的最小段形状（cr-888：物化快照段同形——text 恒静态串；
  * 注册面条目 RegisteredSection 结构兼容，两类输入共用组装纯函数）。 */
 export interface AssembleSection {

@@ -118,9 +118,10 @@ afterAll(async () => {
 const previewCalls: Array<{ agentId: string; conversationId?: string; what: string }> = [];
 function stubPreview(systemPrompt = '预览结果') {
   return {
+    // cr-1802：回执扩段清单（面板按段折叠）——桩带一条 PERSONA 段供 RPC 透传断言
     systemPrompt: (agentId: string, conversationId?: string) => {
       previewCalls.push({ agentId, conversationId, what: 'system-prompt' });
-      return Promise.resolve(systemPrompt);
+      return Promise.resolve({ systemPrompt, sections: [{ name: 'PERSONA', order: 10, owner: 'ac-persona', text: systemPrompt }] });
     },
     assemblyTools: (agentId: string) => {
       previewCalls.push({ agentId, what: 'assembly-tools' });
@@ -321,8 +322,10 @@ describe('agent-admin 装配面（cr-552 跨进程 dry-run 编排）', () => {
   it('system-prompt：预览面经控制帧往返（桩捕获）+ conversationId 透传', async () => {
     const { web } = await boot({ adminPreview: true });
     await web.call('agents/create', { config: { id: 'prev' } });
-    const r = await web.call('agents/system-prompt', { agentId: 'prev', conversationId: 'sid-1' }) as { systemPrompt: string };
+    const r = await web.call('agents/system-prompt', { agentId: 'prev', conversationId: 'sid-1' }) as { systemPrompt: string; sections: Array<{ name: string; owner: string }> };
     expect(r.systemPrompt).toBe('预览结果');
+    // cr-1802：段清单随回执透传（面板按段折叠 / 标来源行）
+    expect(r.sections).toEqual([{ name: 'PERSONA', order: 10, owner: 'ac-persona', text: '预览结果' }]);
     expect(previewCalls.at(-1)).toMatchObject({ agentId: 'prev', conversationId: 'sid-1', what: 'system-prompt' });
     // 未知身份先验（不触预览面）
     await expect(web.call('agents/system-prompt', { agentId: 'ghost' })).rejects.toThrow(/unknown agent/);

@@ -31,6 +31,14 @@ import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, type PrefixS
 import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
 import type { FrozenPromptSection, LoopFinish, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
 
+/** System Prompt 装配预览回执（cr-1802）：systemPrompt = 拦截链后终值；sections =
+ * 组装面段明细（name / order / owner / text）。终值被 before-run 拦截器整体改写时
+ * sections 为空——消费方按「单块终值」呈现。 */
+export interface SystemPromptView {
+  systemPrompt: string;
+  sections: Array<{ name: string; order: number; owner: string | null; text: string }>;
+}
+
 /** approval 合法值（cr-1393——与 ac-conv-settings 契约 approval 键同词表） */
 const APPROVAL_VALUES: ReadonlySet<string> = new Set(['allow-sandbox', 'allow-full', 'ask', 'deny', 'allow']);
 
@@ -162,6 +170,8 @@ type RunOverrides = { model?: string; access?: 'sandbox-access' | 'full-access' 
 interface RunResume {
   messages: import('ac-llm').LlmMessage[];
   committedSteps: number;
+  /** 步序基数（cr-1804）：续跑段步序自此起——同 runId 内不与中断段撞 stepId */
+  stepBase: number;
 }
 
 /**
@@ -1314,6 +1324,8 @@ export class ConversationService extends Service {
           ...(config.maxSteps !== undefined && config.maxSteps > 0
             ? { maxSteps: resume !== null ? Math.max(1, config.maxSteps - resume.committedSteps) : config.maxSteps }
             : {}),
+          // cr-1804：续跑段步序续接（存量最大步 + 1）——同 runId 内 stepId 不撞
+          ...(resume !== null ? { stepBase: resume.stepBase } : {}),
           // 事件信封无 sender（cr-1520）：LoopRunRequest.sender 缺席、source='event'
           ...this.senderMetaOf(env),
           source: this.sourceOf(env),
@@ -2279,6 +2291,18 @@ export class ConversationService extends Service {
    * 缺省键 pairKey('user', agent)）——预览 = 真实 run 的装配面镜像。
    */
   async previewSystemPrompt(conversationId?: string): Promise<string> {
+    return (await this.previewSystemPromptView(conversationId)).systemPrompt;
+  }
+
+  /**
+   * System Prompt 装配预览——段清单形态（cr-1802）：与 previewSystemPrompt 同一
+   * 干跑管线（同请求装配、同组装、同 before-run 拦截链），回执携带段明细
+   *（sectionsView 读面：name / order / owner / text）供前端面板按段折叠、
+   * 标注来源行与 token 占比。before-run 组装器变异载体的语义同前：拦截链
+   * 读到的是组装终值；最终 system 与段清单的差集 = 拦截器改写量（面板以
+   * 终值为准、段清单作构成参考）。
+   */
+  async previewSystemPromptView(conversationId?: string): Promise<SystemPromptView> {
     const config = this.readConfig();
     if (config.virtual === true) throw new Error('Agent "' + this.agentId + '" 是 virtual（无系统提示词）');
     const cid = conversationId ?? pairKey('user', this.agentId);
@@ -2315,6 +2339,9 @@ export class ConversationService extends Service {
       dryRun: true,
       ...(snap !== null ? { frozenSections: snap.sections } : {}),
     };
+    // 段清单（cr-1802）：组装前取——request.system 此刻仍是调用方前缀
+    //（CALLER 段），sectionsView 自行展开注册面 / 快照段。
+    const sectionsBeforeChain = this.ctx.get('agentLoop')!.sectionsView(request);
     // 段组装（cr-881）：与 run() 入口同源（assemblePreview）——先组装后过
     // 拦截链（拦截器读到组装终值，与真实 run 时序一致）
     const assembled = this.ctx.get('agentLoop')!.assemblePreview(request);
@@ -2323,7 +2350,11 @@ export class ConversationService extends Service {
     await this.ctx.waterfall('loop/before-run', call, async () =>
       ({ steps: [], text: '', finish: 'completed', usage: null }) as never);
     // 读载体 call.request（拦截器以替换 request 的方式变异载体——本地别名仍是旧对象）
-    return call.request.system ?? '';
+    const systemPrompt = call.request.system ?? '';
+    // 拦截链改写量：终值 ≠ 段拼接 = 拦截器改写过（面板整篇按终值呈现、段清单置空）
+    const joined = sectionsBeforeChain.map((s) => s.text).join('\n\n');
+    const sections = systemPrompt === joined ? sectionsBeforeChain : [];
+    return { systemPrompt, sections };
   }
 
   // —— cr-888 singles 前缀快照四机制（docs/design/platform/single-system-prompt-materialization-plan.md）——

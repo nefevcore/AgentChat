@@ -27,6 +27,8 @@ export interface FrozenPromptSection {
   order: number;
   /** 求值后的静态文本 */
   text: string;
+  /** 注册行 id（cr-1802 组成透视的来源标注；CALLER 前缀段无；cr-1802 前物化的存量快照缺席） */
+  owner?: string;
 }
 
 /**
@@ -96,6 +98,12 @@ export interface LoopRunRequest {
    *   · 缺省 / 0 = receive 模式不限步（靠"无工具调用"自然收束）
    */
   maxSteps?: number;
+  /**
+   * 步序基数（cr-1804）：本次调用首个步的序号（缺省 0）。续跑（cr-667 同 runId
+   * 原地续跑）传存量最大步 + 1——步序 / stepId 续接，不与中断段撞键。
+   * maxSteps 预算按本次已走步数计，与基数无关。
+   */
+  stepBase?: number;
   /**
    * LLM 采样参数（M15：per-Agent 调参面——router 从 AgentConfig.llmParams
    * 解析注入；白名单键在每步 llm.chat 透传给 provider。键集见

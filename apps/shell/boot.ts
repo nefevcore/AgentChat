@@ -1069,13 +1069,13 @@ export async function bootShell(
     if (frame.ctrl === 'preview') {
       const conv = ctx.get('conversation', false) as
         | {
-            previewSystemPrompt(conversationId?: string): Promise<string>;
+            previewSystemPromptView(conversationId?: string): Promise<{ systemPrompt: string; sections: unknown[] }>;
             assemblyToolsView(): { rows: Array<{ name: string; description: string; parameters: Record<string, unknown> }>; enabled: string[] };
           }
         | undefined;
       if (conv === undefined) throw new Error('conversation 服务缺席——行集不含 conversation 行');
       return frame.what === 'system-prompt'
-        ? { systemPrompt: await conv.previewSystemPrompt(frame.conversationId) }
+        ? { ...(await conv.previewSystemPromptView(frame.conversationId)) }
         : conv.assemblyToolsView();
     }
     // bench：ctx.bench 直调（bench 行不在行集时缺席 fail-loud）
