@@ -1,6 +1,6 @@
 // ============================================================
-// ac-browser 连接模式（cr-1798）集成行为锁——真实浏览器：
-//   · profile 模式：目录 browser-profile/login-<agentId>/，close 后目录留存
+// ac-browser 连接模式（cr-1798 / cr-1816）集成行为锁——真实浏览器：
+//   · launch（缺省）：登录目录 browser-profile/login-<agentId>/，close 后目录留存
 //     （登录态所在——拥有进程不拥有数据），不产生 p-* 一次性目录；再次启动
 //     复用同一目录；
 //   · per-Agent 设置 settings.browser.mode 优先于行 options 基线；

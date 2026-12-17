@@ -13,11 +13,11 @@
 //   · 感知（M2）+ 诊断（M3）以新 action 出现：elements/read/scroll/
 //     wait/logs/response_body/tabs——LLM 可见工具面形态不变
 //
-// cr-1798 2026-12-17 连接模式（docs/design/platform/browser-connection-modes.md）
-// ——登录态绕不过去的根因是「每代全新 profile + 关闭即删」，按连接所有权分三态：
-//   · launch（缺省）：一次性 profile，全拥有（关进程 + 删目录）
-//   · profile：持久登录 profile（browser-profile/login-<agentId>，缺省有界面）
-//     ——拥有进程、不拥有数据：在役即复用，teardown 不删目录
+// cr-1798 / cr-1816 2026-12-17 连接模式（docs/design/platform/browser-connection-modes.md）
+// ——登录态绕不过去的根因是「每代全新 profile + 关闭即删」；持久是缺省，按所有权分两态：
+//   · launch（缺省）：登录态持久 browser-profile/login-<agentId>/（跨会话 / 跨重启复用，
+//     在役即复用；行 options ephemeral 才按代一次性目录）——拥有进程、不拥有持久数据，
+//     teardown 不删 login 目录；缺省无界面，login / background 动作换窗口形态重拉
 //   · endpoint：外接浏览器 ws 端点——只拥有连接与自己开的标签页，
 //     teardown 不 Browser.close、不杀进程
 //
@@ -43,10 +43,10 @@ import { Service, type Context } from '@agentchat/cordis';
 import {
   CdpClient, CdpPage, killTree, launchBrowser, loginProfileDir, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
   browserPidOf, closeBrowserSettled, detachExternalBrowser,
-  extractElements, extractText, serializeElements, type RefElement, type ElementLocate,
+  elementsCap, extractElements, extractText, serializeElements, type RefElement, type ElementLocate,
   type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
-import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, defaultHeadful, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
+import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
 
 export interface BrowserRowOptions {
   /** 显式覆盖浏览器可执行文件（测试/调试注入） */
@@ -74,7 +74,7 @@ export interface BrowserRowOptions {
   dataRoot?: string;
   /** 按代一次性 profile（关闭即删，不留登录态）——测试 / 显式不留痕迹；缺省持久 login-<agentId>/（cr-1816） */
   ephemeral?: boolean;
-  /** 有界面（缺省 headless；profile 模式缺省 headful——人要能在窗口里登录） */
+  /** 有界面（缺省无界面——人要登录时经 `login` 动作显式开窗，cr-1816） */
   headful?: boolean;
 
   /** UA / locale / timezone 覆盖（缺省真实 UA 探测） */
@@ -159,40 +159,35 @@ function recordOf(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 }
 
+/** profile（cr-1798）已退役为 launch 的别名（cr-1816）——行 options / 设置两处读到即归一并告警 */
+const PROFILE_WARN = '[browser] 连接模式 profile 已并入 launch（登录态持久目录缺省化），按 launch 处理';
+
 /**
  * 连接计划解析（纯函数——单测直测）：per-Agent 设置 settings.browser.{mode,endpoint,headless}
  * 覆盖行 options 基线（显式 mode > 注入端点即 endpoint > 缺省 launch）。profile 读到即
- * 归一为 launch 并 warn（cr-1816：持久不再是选项而是缺省）。
+ * 归一为 launch 并 warn。forcedHeadful = login / background 重拉时的窗口形态（高于一切）。
  */
 export function resolveConnection(
   options: Pick<BrowserRowOptions, 'mode' | 'cdpEndpoint' | 'headful'>,
   settings: unknown,
-): ConnectionPlan {
-  return resolveConnectionBase(options, settings, undefined);
-}
-
-function resolveConnectionBase(
-  options: Pick<BrowserRowOptions, 'mode' | 'cdpEndpoint' | 'headful'>,
-  settings: unknown,
-  forcedHeadful: boolean | undefined,
+  forcedHeadful?: boolean,
 ): ConnectionPlan {
   const s = recordOf(settings);
   const fallbackRaw = options.mode ?? (options.cdpEndpoint ? 'endpoint' : DEFAULT_CONNECTION_MODE);
-  // profile（cr-1798）已退役为 launch 的别名（cr-1816）——行 options / 设置两处都归一并告警
-  const PROFILE_WARN = '[browser] 连接模式 profile 已并入 launch（登录态持久目录缺省化），按 launch 处理';
   const fallback = fallbackRaw === 'profile' ? 'launch' : fallbackRaw;
   let warning: string | undefined = fallbackRaw === 'profile' ? PROFILE_WARN : undefined;
   let mode: BrowserConnectionMode = fallback;
   if (s.mode !== undefined) {
     if (s.mode === 'profile') {
-      mode = 'launch'; // cr-1816：持久不再是选项而是缺省——profile 退役为别名
+      mode = 'launch';
       warning = PROFILE_WARN;
     } else if (isConnectionMode(s.mode)) mode = s.mode;
     else warning = `[browser] 未知连接模式 ${JSON.stringify(s.mode)}，回落 ${fallback}`;
   }
   const endpoint = typeof s.endpoint === 'string' && s.endpoint.trim() ? s.endpoint.trim() : options.cdpEndpoint ?? '';
-  // 设置 browser.headless（布尔）> 行 options 显式 headful > 模式缺省；非布尔设置值回落并告警
-  let headful = forcedHeadful ?? options.headful ?? defaultHeadful(mode);
+  // 窗口形态：forcedHeadful > 设置 browser.headless（布尔取反）> 行 options 显式 headful > 缺省无界面
+  //（cr-1816：登录态在磁盘 login-<agentId>/ 不依赖窗口；人要登录经 `login` 动作显式开窗）；非布尔设置值回落并告警
+  let headful = forcedHeadful ?? options.headful ?? false;
   if (s.headless !== undefined) {
     if (typeof s.headless === 'boolean') headful = !s.headless;
     else warning = `[browser] headless 须为布尔，回落 ${headful ? '有界面' : '无界面'}`;
@@ -219,9 +214,9 @@ export class BrowserService extends Service {
   private forcedHeadful?: boolean;
   /** 外接端点基线（cdpEndpoint 配置：endpoint 模式 / 测试注入 fake endpoint） */
   private endpointOverride?: string;
-  /** 本代连接的所有权：launch / profile 拥有浏览器进程；endpoint 只拥有连接与自己开的标签页 */
+  /** 本代连接的所有权：launch 拥有浏览器进程；endpoint 只拥有连接与自己开的标签页 */
   private ownsBrowser = true;
-  /** 本代 profile 目录是否持久（profile 模式：teardown 不删） */
+  /** 本代 profile 目录是否持久（缺省是——teardown 不删；ephemeral 按代目录才删） */
   private persistProfile = false;
 
   /** 数据根（profile/截图落位）——workspace root → ./data（或 options.dataRoot） */
@@ -318,7 +313,7 @@ export class BrowserService extends Service {
 
   /**
    * 惰性启动（并发共享一次 boot；fail-loud）。按连接模式分流（doBoot）：
-   * launch / profile 回收无拥有者的遗留 profile → 取目录（按代专属 / 按 Agent
+   * launch 回收无拥有者的遗留 profile → 取目录（按代专属 / 按 Agent
    * 持久——Chrome 136+ 自定义 user-data-dir 是调试端口开关生效的前提）→
    * spawn 或复用在役 → DevToolsActivePort 轮询 → /json/version → ws 连接；
    * endpoint 直连外接端点。三者末尾同一句：接事件 + 开 auto-attach。
@@ -340,7 +335,7 @@ export class BrowserService extends Service {
     // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     await this.teardownPromise;
     this.ownsBrowser = conn.mode !== 'endpoint';
-    // 登录态目录缺省持久（cr-1816）：launch / 原 profile 都落 login-<agentId>/，跨会话 / 跨重启复用；
+    // 登录态目录缺省持久（cr-1816）：launch 落 login-<agentId>/，跨会话 / 跨重启复用；
     // 按代一次性目录（p-<pid>-<n>）只在行 options 显式 ephemeral 时用（测试 / 不留痕迹）
     this.persistProfile = conn.mode !== 'endpoint' && !this.optionEphemeral;
     if (conn.mode === 'endpoint') {
@@ -396,7 +391,7 @@ export class BrowserService extends Service {
       | { settingsOf(id: string, name: string, conversationId?: string): unknown }
       | undefined;
     const settings = this.agentId !== undefined ? agents?.settingsOf(this.agentId, BROWSER_SETTINGS_UNIT, conversationId) : undefined;
-    const plan = resolveConnectionBase(
+    const plan = resolveConnection(
       { mode: this.optionMode, cdpEndpoint: this.endpointOverride, headful: this.optionHeadful },
       settings,
       this.forcedHeadful,
@@ -656,8 +651,11 @@ export class BrowserService extends Service {
    */
   async run(action: string, args: Record<string, unknown> = {}, conversationId?: string): Promise<BrowserActionOutput> {
     const cid = conversationId ?? '_';
-    // close 短路径：未启动时无需先拉起浏览器再关（幂等回收语义）
-    if (action === 'close' && !this.running) return { ok: true, output: { closed: true } };
+    // close 短路径：不拉起、不建页（幂等回收语义）；运行中经锁收尾——等在途动作落定
+    if (action === 'close') {
+      if (this.running) await this.exclusive(async () => this.shutdown());
+      return { ok: true, output: { closed: true } };
+    }
     // open / login 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
     if (action === 'open' || action === 'login') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
     // login / background：换窗口形态要重拉浏览器——在锁外做（teardown → boot 是秒级，且 login 的「等用户」
@@ -697,8 +695,7 @@ export class BrowserService extends Service {
     if (action === 'login') {
       const url = String(args.url ?? '');
       if (!url) throw new Error('login 需要 url（要让用户登录的站点地址）');
-      await this.boot(cid); // 确保登录态目录 / 连接就绪（未启动时拉一代只为取目录锚）
-      await this.reboot({ headful: true });
+      await this.reboot({ headful: true }, cid);
       this.loginHold = true;
       this.armIdleTimer(); // 交接态：arm 即「挂起」（armIdleTimer 内判 loginHold）
       return this.exclusive(async () => {
@@ -711,7 +708,7 @@ export class BrowserService extends Service {
     await this.flushCookies();
     const restore = [...this.convTabs.entries()].map(([c, stack]) => ({ cid: c, url: this.pages.get(stack[stack.length - 1] ?? '')?.url ?? '' })).filter((x) => x.url && x.url !== 'about:blank');
     this.loginHold = false;
-    await this.reboot({ headful: false });
+    await this.reboot({ headful: false }, cid);
     return this.exclusive(async () => {
       const restored: Array<{ conversation: string; url: string }> = [];
       for (const r of restore) {
@@ -719,16 +716,16 @@ export class BrowserService extends Service {
         await page.navigate(r.url, this.timeoutMs, 0).catch(() => undefined);
         restored.push({ conversation: r.cid, url: page.url });
       }
-      return { ok: true, output: { background: true, restored, hint: this.loginHold ? '' : '已回后台；登录态在 login-<agentId>/ profile 里，下次启动直接复用' } };
+      return { ok: true, output: { background: true, restored, hint: '已回后台；登录态在 login-<agentId>/ profile 里，下次启动直接复用' } };
     });
   }
 
-  /** 以指定窗口形态重拉浏览器（登录态目录不变；会话页栈清空，由调用方恢复 URL） */
-  private async reboot(options: { headful: boolean }): Promise<void> {
+  /** 以指定窗口形态重拉浏览器（登录态目录不变；会话页栈清空，由调用方恢复 URL）。cid 同冷启动进 W 层（cr-1812） */
+  private async reboot(options: { headful: boolean }, cid: string): Promise<void> {
     await this.teardown();
     this.forcedHeadful = options.headful;
     try {
-      await this.boot();
+      await this.boot(cid);
     } finally {
       this.forcedHeadful = undefined;
     }
@@ -781,7 +778,7 @@ export class BrowserService extends Service {
     const snap = await page.snapshot();
     const refs = extractElements(snap, await this.viewportOf(page), { all });
     this.lastElements.set(cid, refs);
-    return { refs, marker: page.marker, cap: all ? 300 : 100 };
+    return { refs, marker: page.marker, cap: elementsCap(all) };
   }
 
   private elementsOutput(refs: RefElement[], marker: number, cap: number, coords: boolean): Record<string, unknown> {
@@ -944,11 +941,8 @@ export class BrowserService extends Service {
         const target = await this.resolveTarget(page, cid, args);
         await page.click(target.x, target.y);
         await sleep(300);
-        const [{ value: href }, { value: title }] = await Promise.all([
-          page.evalExpr('location.href'), page.evalExpr('document.title'),
-        ]);
-        page.url = String(href ?? page.url);
-        return { ok: true, output: { clicked: target.desc, url: page.url, title: String(title ?? ''), ...(withElements ? await this.followElements(page, cid) : {}) } };
+        const now = await page.where();
+        return { ok: true, output: { clicked: target.desc, url: now.url, title: now.title, ...(withElements ? await this.followElements(page, cid) : {}) } };
       }
       case 'hover': {
         const target = await this.resolveTarget(page, cid, args);
@@ -1109,10 +1103,6 @@ export class BrowserService extends Service {
           throw err;
         }
         return { ok: true, output: { result: r.value } };
-      }
-      case 'close': {
-        this.shutdown();
-        return { ok: true, output: { closed: true } };
       }
       default:
         throw new Error(`unknown action: ${action}`);

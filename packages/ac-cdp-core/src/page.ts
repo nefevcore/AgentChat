@@ -135,7 +135,7 @@ const LOCATE_SRC = '(function (args) {' + PATH_OF_FN +
   'var list = [];' +
   'function clickableAnc(e) { for (var p = e.parentElement; p && p !== document.body; p = p.parentElement) { if (/^(BUTTON|A|LABEL|SUMMARY)$/.test(p.tagName) || (p.getAttribute("role") && /^(button|link|tab|menuitem|menuitemcheckbox|menuitemradio|option|treeitem|switch)$/.test(p.getAttribute("role"))) || p.hasAttribute("tabindex")) return p; } return null; }' +
   // 容器（tr / td / div / section）不是点击目标：只在子串模式下作为候选（文本「附近有」），且面积大于 want 长度合理范围的精确容器不算精确命中
-  'function isContainer(e) { return /^(TR|TD|TH|TBODY|THEAD|TABLE|DIV|SECTION|UL|LI|OL|NAV|FORM|MAIN|ASIDE|ARTICLE|HEADER|FOOTER|SPAN)$/.test(e.tagName) && !/^(BUTTON|A|LABEL|SUMMARY)$/.test(e.tagName); }' +
+  'function isContainer(e) { return /^(TR|TD|TH|TBODY|THEAD|TABLE|DIV|SECTION|UL|LI|OL|NAV|FORM|MAIN|ASIDE|ARTICLE|HEADER|FOOTER|SPAN)$/.test(e.tagName); }' +
   // 文本归一：空白折叠 + trim——element-plus 的 <button><span> 开机 </span></button> 的 textContent 是 " 开机 "
   'function norm(s) { return String(s == null ? "" : s).replace(/\\s+/g, " ").trim(); }' +
   'if (args.selector) { try { list = Array.prototype.slice.call(document.querySelectorAll(args.selector)); } catch (err) { return { ok: false, reason: "invalid-selector", message: String(err.message || err) }; } }' +
@@ -446,11 +446,15 @@ export class CdpPage {
     await this.send('Page.navigate', { url });
     await loaded;
     if (settleMs > 0) await new Promise<void>((r) => setTimeout(r, settleMs));
+    return this.where(url);
+  }
+
+  /** 当前页地址 + 标题（同时更新 url 跟踪；href 取不到时回落 fallback） */
+  async where(fallback = this.url): Promise<{ url: string; title: string }> {
     const [{ value: href }, { value: title }] = await Promise.all([
-      this.evalExpr('location.href'),
-      this.evalExpr('document.title'),
+      this.evalExpr('location.href'), this.evalExpr('document.title'),
     ]);
-    this.url = String(href ?? url);
+    this.url = String(href ?? fallback);
     return { url: this.url, title: String(title ?? '') };
   }
 
@@ -479,11 +483,7 @@ export class CdpPage {
       if (value === 'complete') break;
       await new Promise<void>((r) => setTimeout(r, 50));
     }
-    const [{ value: href }, { value: title }] = await Promise.all([
-      this.evalExpr('location.href'), this.evalExpr('document.title'),
-    ]);
-    this.url = String(href ?? this.url);
-    return { moved: true, url: this.url, title: String(title ?? '') };
+    return { moved: true, ...(await this.where()) };
   }
 
   /** 重载（reload 恒触发 load；等待上限 timeoutMs，超时如实返回当前页） */
@@ -491,11 +491,7 @@ export class CdpPage {
     const loaded = this.client.waitForEvent('Page.loadEventFired', this.sessionId, timeoutMs);
     await this.send('Page.reload');
     await loaded;
-    const [{ value: href }, { value: title }] = await Promise.all([
-      this.evalExpr('location.href'), this.evalExpr('document.title'),
-    ]);
-    this.url = String(href ?? this.url);
-    return { url: this.url, title: String(title ?? '') };
+    return this.where();
   }
 
   /**
@@ -600,12 +596,13 @@ export class CdpPage {
    */
   async press(key: string): Promise<void> {
     const { modifiers, key: keyName, code, text, commands } = parseKey(key);
+    const withText = Boolean(text) && !(modifiers & ~8); // 只有 Shift 修饰时才送字符（Ctrl+V 的字符不该被插入）
     const common = {
       modifiers, key: keyName, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code,
-      ...(text && !(modifiers & ~8) ? { text, unmodifiedText: text } : {}),
+      ...(withText ? { text, unmodifiedText: text } : {}),
       ...(commands.length ? { commands } : {}),
     };
-    await this.send('Input.dispatchKeyEvent', { ...common, type: text && !(modifiers & ~8) ? 'keyDown' : 'rawKeyDown' });
+    await this.send('Input.dispatchKeyEvent', { ...common, type: withText ? 'keyDown' : 'rawKeyDown' });
     await this.send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
   }
 

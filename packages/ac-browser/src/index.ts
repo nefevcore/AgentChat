@@ -17,9 +17,10 @@
 //     步级判定（cr-1250）：越权步就地标 denied 续跑合法步（停批/续跑归
 //     continue_on_error），整批全越权才整批 veto。
 //
-// cr-1813 2026-12-17：risk 自评增「登录态跨源检查点」（profile / endpoint 模式
-// 下 open 到新的非本机 origin → ask）；steps 回显不再逐条回 params（结果字段
-// 已含摘要，省上下文）；query / back / forward / reload 归 observe 层。
+// cr-1813 2026-12-17：risk 自评增「登录态跨源检查点」（携带登录态时 open 到新的
+// 非本机 origin → ask）；steps 回显不再逐条回 params（结果字段已含摘要，省上下文）；
+// query / back / forward / reload 归 observe 层。cr-1816：login（manipulate，恒 ask）/
+// background（observe）入层表。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-tools'; // ctx.tools 服务类型增强（type-only，无运行时依赖）
@@ -54,6 +55,8 @@ const ACTION_TIER: Record<string, number> = {
 };
 /** 层级 → 标签名（错误文案用） */
 const TIER_TAG: Record<number, string> = { 1: 'observe', 2: 'manipulate', 3: 'inject' };
+/** 会话级 browserTier → 层级（与 ACTION_TIER 同尺度） */
+const SESSION_TIER: Record<string, number> = { observe: 1, manipulate: 2, inject: 3 };
 
 /** 本次调用的全部 open 目标（单动作 url + steps 内 open 步） */
 function openUrls(args: Record<string, unknown>): string[] {
@@ -84,7 +87,8 @@ function opensLocalFile(args: Record<string, unknown>): boolean {
 }
 
 /**
- * 登录态跨源检查点（cr-1813）：profile / endpoint 模式下 Agent 以登录身份操作
+ * 登录态跨源检查点（cr-1813）：携带登录态时（launch 缺省持久 / endpoint；仅 ephemeral
+ * 除外，cr-1816）Agent 以登录身份操作
  * 站点，「去哪个站」是操作者该点头的事——open 到与当前页不同 origin 的非本机
  * 地址 → ask（本机开发服务器是主工作流，不设卡；首次目的地〔尚无当前页〕同样
  * ask）。同源后续动作不重复弹卡：审批落在导航粒度，页内动作归层级门禁
@@ -314,7 +318,6 @@ export function apply(ctx: Context, options: BrowserRowOptions = {}) {
     if (agentCaps.has('observe')) agentTier = 1;
     if (agentCaps.has('manipulate')) agentTier = 2;
     if (agentCaps.has('inject')) agentTier = 3;
-    const SESSION_TIER: Record<string, number> = { observe: 1, manipulate: 2, inject: 3 };
     const sessionTierNum = sessionTier !== undefined ? (SESSION_TIER[sessionTier] ?? 0) : 0;
     const tier = Math.max(agentTier, sessionTierNum);
     const deniedError = (need: number) =>

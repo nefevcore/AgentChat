@@ -17,12 +17,3 @@ export const DEFAULT_CONNECTION_MODE: BrowserConnectionMode = 'launch';
 export function isConnectionMode(v: unknown): v is BrowserConnectionMode {
   return typeof v === 'string' && (v === 'profile' || (CONNECTION_MODES as readonly string[]).includes(v));
 }
-
-/**
- * 缺省无界面（cr-1816）：登录态是磁盘上的 profile，人要登录时经 `login` 动作显式开窗
- * （有界面重拉 → 用户登录 → `background` 回后台）。设置 browser.headless 仍可显式覆盖
- * （false = 调试时看着跑；对 login 动作无约束——login 恒有界面）。
- */
-export function defaultHeadful(_mode: BrowserConnectionMode): boolean {
-  return void _mode, false;
-}

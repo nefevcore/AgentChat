@@ -1,7 +1,7 @@
 # browser 感知-动作环与协作原语（browser-interaction-loop）
 
 > 性质：域深设计——browser 工具的 LLM 可见动作面（20 个 action）如何映射到人机协作工作流：目标定位与可达性判定、页面按会话隔离、弹窗跟随、登录态跨源检查点、结果回显纪律。
-> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权三态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）。
+> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权两态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）。
 > 读者：改 `ac-browser/src`（动作面 / 门禁 / risk）或 `ac-cdp-core/src`（page / perceive）的人；写 browser 工具调用指引的 Agent。
 
 ## 一、设计目标

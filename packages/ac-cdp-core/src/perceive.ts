@@ -14,7 +14,7 @@
 //     cursor:pointer（computedStyles）——框架 addEventListener 挂的
 //     可点目标此前不进索引；disabled / 离屏状态随行输出
 //   · ref 失稳处置（browser-cdp-plan §10 兑现）：条目携带 backendNodeId，
-//     click 时按它当帧重解析 + 签名比对（service 侧），失稳即拒
+//     click 时按它当帧重解析（service 侧），节点脱离即失稳拒
 //   · read 不再整树跳过 FORM（表单页正文残缺）；extractText 支持 offset
 // ============================================================
 import type { CdpFlatNodes, CdpSnapshotDoc } from './protocol.ts';
@@ -164,6 +164,8 @@ function isInteractive(node: TreeNode): boolean {
 
 const MAX_REFS = 100;
 const MAX_REFS_ALL = 300;
+/** 索引条目上限（视口模式 100 / all 模式 300）——service 侧判 truncated 用同一数 */
+export const elementsCap = (all?: boolean): number => (all ? MAX_REFS_ALL : MAX_REFS);
 const NAME_TRUNCATE = 60;
 
 function inViewport(b: [number, number, number, number], vp: { width: number; height: number }): boolean {
@@ -175,8 +177,6 @@ function inViewport(b: [number, number, number, number], vp: { width: number; he
 export interface ExtractElementsOptions {
   /** 列出离屏元素（视口过滤关闭；上限升至 300） */
   all?: boolean;
-  /** 条目上限（缺省：视口模式 100 / all 模式 300） */
-  max?: number;
 }
 
 /** 从快照提取可交互元素索引（缺省视口内、有 layout、非隐藏；ref 从 1 起文档序；坐标为视口系） */
@@ -187,7 +187,7 @@ export function extractElements(doc: CdpSnapshotDoc, viewport: { width: number; 
   const sx = entry.scrollOffsetX ?? 0;
   const sy = entry.scrollOffsetY ?? 0;
   const root = buildTree(entry.nodes, strings, entry.layout);
-  const cap = opts.max ?? (opts.all ? MAX_REFS_ALL : MAX_REFS);
+  const cap = elementsCap(opts.all);
   const out: RefElement[] = [];
   const walk = (node: TreeNode | null): void => {
     if (!node || out.length >= cap) return;
@@ -233,11 +233,6 @@ export function serializeElements(refs: RefElement[], opts: { coords?: boolean }
   );
 }
 
-/** 条目签名（tag|role|name）——click 侧当帧重取后比对，判 ref 是否失稳 */
-export function signatureOf(ref: RefElement): string {
-  return `${ref.tag}|${ref.role}|${ref.name}`;
-}
-
 // ── 正文抽取（read）──────────────────────────────────────────
 
 export interface ExtractedText {
@@ -268,9 +263,6 @@ export function extractText(doc: CdpSnapshotDoc, maxLen: number, offset = 0): Ex
   // 逐行累加替代每节点 join 全量重算（O(n²)→O(n)，merge 尾段仍兜底截断）
   let collected = 0;
 
-  const collectText = (node: TreeNode): string =>
-    node.nodeType === 3 ? node.text : node.children.map(collectText).join('');
-
   const walk = (node: TreeNode | null): void => {
     if (!node || collected > start + maxLen * 2) return;
     if (node.nodeType === 3) {
@@ -285,13 +277,13 @@ export function extractText(doc: CdpSnapshotDoc, maxLen: number, offset = 0): Ex
     if (skip.has(node.tag)) return;
     const heading = /^H([1-6])$/.exec(node.tag);
     if (heading) {
-      const inner = collectText(node).trim();
+      const inner = collectNodeText(node).trim();
       if (inner) { lines.push('#'.repeat(Number(heading[1])) + ' ' + inner); collected += inner.length + 2; }
       return;
     }
     const href = node.attrs.get('href');
     if (node.tag === 'A' && href) {
-      const inner = collectText(node).trim();
+      const inner = collectNodeText(node).trim();
       if (inner) {
         lines.push('[' + inner + '](' + (href.startsWith('javascript:') ? '' : href) + ')');
         collected += inner.length + href.length + 4;
@@ -299,7 +291,7 @@ export function extractText(doc: CdpSnapshotDoc, maxLen: number, offset = 0): Ex
       }
     }
     if (node.tag === 'P' || node.tag === 'LI' || node.tag === 'BLOCKQUOTE' || node.tag === 'PRE' || node.tag === 'TD' || node.tag === 'TH' || node.tag === 'LABEL') {
-      const inner = collectText(node).replace(/\s+/g, ' ').trim();
+      const inner = collectNodeText(node).replace(/\s+/g, ' ').trim();
       if (inner) { lines.push(node.tag === 'LI' ? '- ' + inner : inner); collected += inner.length + 2; }
       return;
     }

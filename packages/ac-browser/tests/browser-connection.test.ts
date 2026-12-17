@@ -1,10 +1,10 @@
 // ============================================================
 // ac-browser 连接模式（cr-1798）行为锁——不依赖真实浏览器：
 //   · resolveConnection 纯函数：settings.browser 覆盖行 options 基线、非法值
-//     回落并告警、profile 缺省有界面；
+//     回落并告警、profile 归一为 launch、缺省无界面（cr-1816）；
 //   · endpoint 模式（fake ws）：只拥有连接——close 不发 Browser.close、
 //     收走自己开的标签页；缺端点 fail-loud 指路设置面。
-// 真实浏览器侧（profile 目录留存 / 在役复用 / 外接浏览器存活）见
+// 真实浏览器侧（登录目录留存 / 在役复用 / login→background / 外接浏览器存活）见
 // browser-modes.integration.test.ts。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -88,8 +88,8 @@ describe('resolveConnection（cr-1798：settings.browser 覆盖行 options 基�
     });
   });
 
-  // cr-1814：headless 显式开关——profile 的「有界面」缺省是为人能登录，登录态落盘后
-  // 不依赖窗口在场；设置 > 行 options > 模式缺省
+  // cr-1814 / cr-1816：headless 显式开关——缺省无界面（登录态落盘不依赖窗口在场，
+  // 登录经 login 动作开窗）；设置 > 行 options > 缺省
   it('headless：未设 = 缺省无界面；设置 false → 有界面（调试）；行 options 居中；endpoint 下无意义但不砸 boot', () => {
     expect(resolveConnection({ mode: 'launch' }, { headless: true })).toEqual({ mode: 'launch', endpoint: '', headful: false });
     expect(resolveConnection({ mode: 'launch' }, { headless: false })).toEqual({ mode: 'launch', endpoint: '', headful: true });

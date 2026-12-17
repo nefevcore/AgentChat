@@ -6,7 +6,7 @@
 //   · read 不整树跳过 FORM；extractText offset 分页回报 total / nextOffset
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { extractElements, serializeElements, extractText, signatureOf } from '../src/perceive.ts';
+import { extractElements, serializeElements, extractText } from '../src/perceive.ts';
 import type { CdpSnapshotDoc } from '../src/protocol.ts';
 
 interface N {
@@ -91,12 +91,8 @@ describe('extractElements 视口坐标系（cr-1813）', () => {
     ]), VP);
     expect(refs.map((r) => `${r.tag}:${r.name}`)).toEqual(['button:全局设置']);
   });
-
-  it('签名 = tag|role|name（click 侧失稳比对）', () => {
-    const [r] = extractElements(doc(tall()), VP);
-    expect(signatureOf(r!)).toBe('button|button|TOPBTN');
-  });
 });
+
 
 describe('extractText：FORM 不整树跳过 + offset 分页（cr-1813）', () => {
   const form = (): N[] => [
