@@ -1,6 +1,6 @@
 {
- "scannedHead": "7bae4807159ad2d7f213cedb4d50447ba910dec6",
- "generatedAt": "2026-12-17T12:58:30.280Z",
+ "scannedHead": "cb39af5d521d1f38e9f23380b92a0c249027c044",
+ "generatedAt": "2026-12-17T14:13:38.341Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -6928,6 +6928,13 @@
     "subject": "fix(media): cr-1468/1470/1472 无效附件毒化会话治理三连——① 尺寸守卫（cr-1468）：新纯库 ac-image-size（PNG/JPEG/GIF/WebP 头解析取宽高，只读前 64KB 不解码像素）+ ac-llm-pool 物化前查头尺寸（任一边 >8192px 拒物化 + 降级占位——账本毒图同路径救治：回放每轮经 resolver，拒物化后会话即继续）+ ac-client-ui-conversation media.ts 压缩触发补像素维度（小字节超长截图也解码头看边长）+ ac-fs-tools read_image 源头前置判（超限即回可操作原因）；② 降级文案纠偏（cr-1470）：「[图片无法加载]」→「[图片不可用（文件缺失或超限，重试无意义）]」——resolver 返回 undefined = 文件缺失/越界/超限，重试无意义，不再误导模型反复修；ac-llm-pool 补失效引用去重 warn（cr-1279 静默断点家族第三处）；③ 媒体降级自愈（cr-1472）：带媒体请求被 400 → 剔除全部媒体重发一次，成功即坐实 ref 为成因记入 badMediaRefs（后续轮次直接跳过 + 已跳过说明块），仍失败撤回标记并如实抛初始错误（保住现场诊断）；响应体只读一次，终错 LlmHttpError 同构重建。三连互锁同批提交：ac-llm-pool/src 与 ac-openai-completions/src 内 1468/1470/1472 改动交叉不可拆。+15 用例（四格式头解析/超长截图/拒物化降级/源头拒注入/压缩维度门/文案变体/自愈坐实/非成因撤回/无媒体不重试）"
    }
   ],
+  "1284": [
+   {
+    "sha": "cb39af5d521d1f38e9f23380b92a0c249027c044",
+    "date": "2026-12-17",
+    "subject": "feat(tools): cr-1819 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：normalizeToolSpecs 缺省压缩——description = summary ?? 首句派生、参数描述首分句 ≤80、[a/b] 映射型恒不截，结构逐字节不变（__standard__ tc-base 面 21.5K→16.1K 字符 −25%）；词法独立零依赖纯包 ac-tool-disclosure（R3 深路径禁 + worker 镜像不拖 js-yaml），loop 真面 / toolDefs 与宿主 staticToolDefs 估算面 / SDK 块 / help 工具四面同源；契约 ToolDefinition.summary / help() + ToolCall.face（loop 透传 request.tools）；ac-tools 骨架行自注册 help 工具（目录 / 全文 schema + help() / 最近名，face 限定可见集，不挂 discover，PROJECTION_EXCLUDE）；ToolsService.execute 入口报错即文档（缺 required / enum 错值 / 未知键 → 内联用法全文，waterfall 前拒绝不弹审批卡）；authored summary 六工具（read/edit/goal/todo/restart_*）；GUIDELINES_GOAL/SUBAGENT 瘦身；fs-tools edit 旧形态迁移引导退役；tool-catalog 重生成（84 工具，rows.tools=[help]）；设计档 §九 + 批次表注记"
+   }
+  ],
   "1285": [
    {
     "sha": "b685d722b296ebaefd35c59a51f1d19a63b2526b",
@@ -12243,6 +12250,11 @@
     "sha": "0c2ece00c688b41fbc807f0a57098d0b91c17c77",
     "date": "2026-12-17",
     "subject": "chore(cr): cr-1803~1811 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交入反向索引）"
+   },
+   {
+    "sha": "84953931a4a7652c48a3ad7994d470feb7b61db0",
+    "date": "2026-12-17",
+    "subject": "feat(run-code): cr-1818 输出通道 log → console：worker 以 node:console Console 接内存 sink 替换 globalThis.console，log 闭包参数退役"
    }
   ],
   "1804": [
@@ -12372,6 +12384,30 @@
     "sha": "7bae4807159ad2d7f213cedb4d50447ba910dec6",
     "date": "2026-12-17",
     "subject": "refactor(browser): cr-1817 今日改动审查精简（cr-1813/1815/1816 收口）——删 signatureOf 死码与 extractElements.max 无调参（elementsCap 导出替字面量 300/100）、defaultHeadful 恒 false 内联、resolveConnectionBase 并入 resolveConnection、collectText 并源、CdpPage.where() 并源四处 href/title 读、isContainer 死子句、press 重复条件、SESSION_TIER 提模块级；login 去冗余预拉起、close 不建页、background hint 死分支；reboot 带会话键进 W 层（修正）；profile 残留措辞同步两态（头注释 / 设置描述 / package description / 测试头 / 设计档）；两包 18 文件 / 94 例全绿"
+   },
+   {
+    "sha": "ecc227f6740021c55e4cba9d0fc6e67e123612a6",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1817 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 7bae4807 入反向索引）"
+   }
+  ],
+  "1818": [
+   {
+    "sha": "cb39af5d521d1f38e9f23380b92a0c249027c044",
+    "date": "2026-12-17",
+    "subject": "feat(tools): cr-1819 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：normalizeToolSpecs 缺省压缩——description = summary ?? 首句派生、参数描述首分句 ≤80、[a/b] 映射型恒不截，结构逐字节不变（__standard__ tc-base 面 21.5K→16.1K 字符 −25%）；词法独立零依赖纯包 ac-tool-disclosure（R3 深路径禁 + worker 镜像不拖 js-yaml），loop 真面 / toolDefs 与宿主 staticToolDefs 估算面 / SDK 块 / help 工具四面同源；契约 ToolDefinition.summary / help() + ToolCall.face（loop 透传 request.tools）；ac-tools 骨架行自注册 help 工具（目录 / 全文 schema + help() / 最近名，face 限定可见集，不挂 discover，PROJECTION_EXCLUDE）；ToolsService.execute 入口报错即文档（缺 required / enum 错值 / 未知键 → 内联用法全文，waterfall 前拒绝不弹审批卡）；authored summary 六工具（read/edit/goal/todo/restart_*）；GUIDELINES_GOAL/SUBAGENT 瘦身；fs-tools edit 旧形态迁移引导退役；tool-catalog 重生成（84 工具，rows.tools=[help]）；设计档 §九 + 批次表注记"
+   },
+   {
+    "sha": "84953931a4a7652c48a3ad7994d470feb7b61db0",
+    "date": "2026-12-17",
+    "subject": "feat(run-code): cr-1818 输出通道 log → console：worker 以 node:console Console 接内存 sink 替换 globalThis.console，log 闭包参数退役"
+   }
+  ],
+  "1819": [
+   {
+    "sha": "cb39af5d521d1f38e9f23380b92a0c249027c044",
+    "date": "2026-12-17",
+    "subject": "feat(tools): cr-1819 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：normalizeToolSpecs 缺省压缩——description = summary ?? 首句派生、参数描述首分句 ≤80、[a/b] 映射型恒不截，结构逐字节不变（__standard__ tc-base 面 21.5K→16.1K 字符 −25%）；词法独立零依赖纯包 ac-tool-disclosure（R3 深路径禁 + worker 镜像不拖 js-yaml），loop 真面 / toolDefs 与宿主 staticToolDefs 估算面 / SDK 块 / help 工具四面同源；契约 ToolDefinition.summary / help() + ToolCall.face（loop 透传 request.tools）；ac-tools 骨架行自注册 help 工具（目录 / 全文 schema + help() / 最近名，face 限定可见集，不挂 discover，PROJECTION_EXCLUDE）；ToolsService.execute 入口报错即文档（缺 required / enum 错值 / 未知键 → 内联用法全文，waterfall 前拒绝不弹审批卡）；authored summary 六工具（read/edit/goal/todo/restart_*）；GUIDELINES_GOAL/SUBAGENT 瘦身；fs-tools edit 旧形态迁移引导退役；tool-catalog 重生成（84 工具，rows.tools=[help]）；设计档 §九 + 批次表注记"
    }
   ]
  }

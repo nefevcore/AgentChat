@@ -1836,4 +1836,6 @@
 - 【cr-1815 2026-12-17 browser 文本定位排序修正（Agent 实测 AutoDL / element-plus 反馈：exact 不 trim、子串无可见优先、固定列克隆遮挡）】
 - 【cr-1816 2026-12-17 browser 缺省 headless + 登录态持久目录缺省化 + login/background 动作（Agent 需要登录态时显式开窗、登录后回后台——cr-1816）】
 - 【cr-1817 2026-12-17 browser 今日改动审查精简（cr-1813/1815/1816 收口）：删 signatureOf 死码与 extractElements.max 无调参、defaultHeadful 恒 false 内联、resolveConnectionBase 并入 resolveConnection；login 去冗余预拉起、reboot 带会话键进 W 层、close 不建页；page where() 并源三处 href/title 读；isContainer 死子句、press 重复条件；profile 残留措辞清理】
+- 【cr-1818 2026-12-17 run_code 输出通道 log→console：worker 以 node:console Console 接内存 sink 替换 globalThis.console（全套标准方法 + Markdown table + warn/error 标签），log 闭包参数退役】
+- 【cr-1819 2026-12-17 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：契约加 summary/help 方法 + ToolCall.face；normalizeToolSpecs 压缩投影（摘要 + 参数描述首分句，[action] 映射型不截）三处同源；ac-tools 骨架行注册 help 工具（面内目录 / 完整 schema + 自定义 help）；execute 入口报错即文档（required/enum/未知键三项校验内联用法全文）；高频工具 authored summary】
 

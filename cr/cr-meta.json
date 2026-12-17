@@ -3487,6 +3487,24 @@
    "refs": [
     1816
    ]
+  },
+  "1818": {
+   "status": "done",
+   "scopes": [
+    "#run-code"
+   ],
+   "refs": []
+  },
+  "1819": {
+   "status": "done",
+   "scopes": [
+    "#llm",
+    "#tools"
+   ],
+   "refs": [
+    1284,
+    1801
+   ]
   }
  }
 }
