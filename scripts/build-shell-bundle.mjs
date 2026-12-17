@@ -21,6 +21,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rgDefine } from './rg-define.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -45,7 +46,8 @@ try {
 const banner = { js: "import { createRequire as __createRequire } from 'module'; const require = __createRequire(import.meta.url);" };
 // write:false + node 终写（cr-920）：esbuild.exe 在受实时防护约束的机器上
 // 被拒直接写产物——产物从内存取出由本进程落盘。
-const common = { bundle: true, platform: 'node', format: 'esm', target: 'node20', banner, logLevel: 'info', write: false, absWorkingDir: root, metafile: true };
+// cr-1810：rg 二进制路径构建期注入（bundle 内联 @vscode/ripgrep 后解析基准漂移——见 rg-define.mjs）
+const common = { bundle: true, platform: 'node', format: 'esm', target: 'node20', banner, logLevel: 'info', write: false, absWorkingDir: root, metafile: true, define: rgDefine(root) };
 
 /** 输入指纹（mtime/size——宿主 spawn 侧 stat 对拍，任何漂移即回落源码直载） */
 const entries = new Map();

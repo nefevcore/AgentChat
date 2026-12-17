@@ -101,6 +101,9 @@ const banner = { js: "import { createRequire as __createRequire } from 'module';
 // write:false + node 终写（cr-920：esbuild.exe 在受实时防护约束的机器上被拒
 // 直接写产物文件（cr-558 同族——彼时拦 TEMP 临时文件，本机拦终写）——产物
 // 从内存 outputFiles 取出，由本进程落盘（node 写不受限），esbuild 零直写。
+// cr-1810：发布链【不】注入 rg 路径——自包含产物不携带 node_modules，绝对路径
+// 会绑死构建机（publish.yml 在 ubuntu-latest 构建，用户机器必失效）；发布形态
+// 维持既有回落（resolveRgPath → import 失败 → Node 回退）。dev 壳 bundle 才注入。
 const common = { bundle: true, platform: 'node', format: 'esm', target: 'node20', banner, logLevel: 'info', write: false };
 
 async function buildEntry(entry, outfile) {

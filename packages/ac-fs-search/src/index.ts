@@ -9,6 +9,8 @@
 //     可调，上限 250）/ 硬顶 2000 / 每行预览 2000 字符
 // grep 引擎（cr-678）：spawn ripgrep 主路径（@vscode/ripgrep vendored；
 //     口径对齐详见 rg-core.ts 头注）+ 纯 Node 遍历回退（resolve/spawn 失败）。
+//     cr-1807：rg 退出码 2 且已有命中 → partial 交付不回退（见 rg-core 头注）；
+//     回退/降级经 ctx.logger 透出（原两处 catch 零日志——2× 慢路径不可诊断）。
 // glob 仍走 ac-glob-core 纯 Node（mtime 排序是刚需——rg 无此能力）。
 // 路径不存在（cr-1564 / ISSUE-46）：glob/grep 的 ENOENT 文案附纠偏提示（最近存在
 //   祖先 / 近似条目 / 末段同名命中 / 换基准可解析——单源 ac-glob-core pathNotFoundHint）。
@@ -590,8 +592,11 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
         return { ok: false, error: await notFoundMessage(targetInput, targetAbs, sandbox.workdir, isDenied) };
       }
 
-      // ---- rg 主路径（cr-678）：resolve 可得即 spawn ripgrep；任何失败落 Node 回退 ----
-      if ((await resolveRgPath()) !== undefined) {
+      // ---- rg 主路径（cr-678）：resolve 可得即 spawn ripgrep；失败落 Node 回退 ----
+      // cr-1807：resolve 失败/引擎 reject 不再静默——经 ctx.logger 透出，2× 慢路径可诊断。
+      const rgPath = await resolveRgPath();
+      if (rgPath === undefined) ctx.logger.warn('[fs-search] rg 二进制不可解析（@vscode/ripgrep 平台子包缺席或 bundle 形态解析基准漂移）——grep 走 Node 回退（约 2× 慢）');
+      if (rgPath !== undefined) {
         const rg = await runRgWithFallbackGuard(call, {
           pattern,
           fixed,
@@ -600,12 +605,15 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
           include: typeof args.include === 'string' && args.include.trim() ? args.include.trim() : undefined,
           isDenied,
           sandboxWorkdir: sandbox.workdir,
+          onDiagnostic: (m) => ctx.logger.warn('[fs-search] ' + m),
         });
         if (rg !== undefined) {
           return assembleGrepOutput(rg.groups, rg.total, rg.truncated, limit, pattern, {
             capped: false,
             skippedRoots: rgSkippedRoots(targetAbs),
             overBudget: rg.overBudget,
+            partial: rg.partial,
+            partialNote: rg.stderrSample[0],
           });
         }
       }
@@ -672,7 +680,7 @@ function assembleGrepOutput(
   truncated: boolean,
   limit: number,
   pattern: string,
-  meta: { capped: boolean; skippedRoots: string[]; scanned?: number; overBudget?: boolean },
+  meta: { capped: boolean; skippedRoots: string[]; scanned?: number; overBudget?: boolean; partial?: boolean; partialNote?: string },
 ): { ok: true; output: Record<string, unknown> } {
   const notes: string[] = [];
   if (groups.length === 0) {
@@ -688,7 +696,9 @@ function assembleGrepOutput(
     notes.push(
       meta.overBudget
         ? 'rg 输出超出字节预算（搜索根内含超长行文件——如单行 JSON / 压缩产物 / 浏览器 profile），结果不完整（请收窄 path 或加 include 限定文件类型）'
-        : `匹配达到扫描硬顶 ${GREP_HARD_CAP}，结果可能不完整（请收窄搜索范围）`,
+        : meta.partial
+          ? `遍历途中部分文件不可读（被锁/被删/无权限——rg 退出码 2），已读部分的结果完整交付：${meta.partialNote ?? ''}`
+          : `匹配达到扫描硬顶 ${GREP_HARD_CAP}，结果可能不完整（请收窄搜索范围）`,
     );
   }
   if (meta.capped && meta.scanned !== undefined) notes.push(`扫描在 ${meta.scanned} 个文件处截断（病态大目录？可用 path 收窄搜索根）`);
@@ -733,8 +743,10 @@ async function runRgWithFallbackGuard(
     include?: string;
     isDenied: (abs: string) => boolean;
     sandboxWorkdir: string;
+    /** cr-1807：诊断出口（行层接 ctx.logger）——引擎失败/降级不再静默 */
+    onDiagnostic: (message: string) => void;
   },
-): Promise<{ groups: RgFileGroup[]; total: number; truncated: boolean; overBudget: boolean } | undefined> {
+): Promise<{ groups: RgFileGroup[]; total: number; truncated: boolean; overBudget: boolean; partial: boolean; stderrSample: string[] } | undefined> {
   // 排除 glob（cwd=搜索根基准）：SKIP_DIRS 任意深度 + deny 目录（绝对路径转相对段）
   const excludeGlobs: string[] = [];
   for (const dir of SKIP_DIRS) excludeGlobs.push(`!**/${dir}/**`);
@@ -758,6 +770,7 @@ async function runRgWithFallbackGuard(
       hardCap: GREP_HARD_CAP,
       ...(call.signal !== undefined ? { signal: call.signal } : {}),
       maxLineChars: GREP_MAX_LINE_CHARS,
+      onDiagnostic: opts.onDiagnostic,
       toPosixRel: (abs: string): string => {
         const rel = path.relative(opts.sandboxWorkdir, abs);
         return rel.startsWith('..') || path.isAbsolute(rel) ? toPosix(abs) : toPosix(rel);
@@ -773,10 +786,11 @@ async function runRgWithFallbackGuard(
       groups.push(g);
       total += g.matches.length;
     }
-    return { groups, total, truncated: result.truncated, overBudget: result.overBudget };
+    return { groups, total, truncated: result.truncated, overBudget: result.overBudget, partial: result.partial, stderrSample: result.stderrSample };
 
-  } catch {
-    return undefined; // 引擎失败 → Node 回退（用户无感）
+  } catch (err) {
+    opts.onDiagnostic(`rg 引擎失败 ${(err as Error).message}——回退 Node 重扫`);
+    return undefined; // 引擎失败 → Node 回退（用户仍得结果；诊断已经 logger 透出）
   }
 }
 

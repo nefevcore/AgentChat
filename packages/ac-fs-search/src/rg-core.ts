@@ -17,15 +17,23 @@
 // 子进程纪律：流式计数到 hardCap 或输出流字节数到预算即 kill（rg 无总量上限
 // 参数，--json 的行文本不截断）；AbortSignal 中止同 kill——不留孤儿（shell-orphan
 // 红线）。JSON 事件流按字节分帧、逐行解析。
+// 退出码语义（cr-1807）：0 有命中 / 1 无命中 / 2 = 遍历途中任一文件 IO 出错
+// （**即使有命中**——搜索根含被锁/被删文件时常态）。2 且已有结果 → partial 交付，
+// 零输出才 reject 给行层回退；stderr pipe 必须消费（否则缓冲满 rg 阻塞不退出）。
 // ============================================================
 import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 
+/** bundle 构建期由 esbuild define 注入（见 resolveRgPath）；源码直载形态恒 undefined */
+declare const __AC_RG_PATH__: string | undefined;
+
 let rgResolvePromise: Promise<string | undefined> | undefined;
 
 /**
  * rg 可执行路径解析（懒缓存单飞；失败 undefined——调用方走 Node 回退）。
+ * cr-1810：bundle 形态取构建期注入 __AC_RG_PATH__（esbuild define，从
+ * ac-fs-search 包目录解析——pnpm-safe）；源码直载形态走 cr-1205 主包 rgPath。
  * cr-1205：经主包 rgPath 取，不再自解析平台子包——require.resolve(
  * '@vscode/ripgrep-<plat>-<arch>/bin/rg') 在 pnpm 布局下不在常规解析链上，
  * 曾靠用户主目录偶遇的散装副本命中（脱离 lockfile 管控），干净机器解析失败
@@ -34,13 +42,26 @@ let rgResolvePromise: Promise<string | undefined> | undefined;
  * throw，动态 import 使失败可优雅降级为回退而非抛模块错。
  */
 export function resolveRgPath(): Promise<string | undefined> {
+  // cr-1810：bundle 形态取构建期注入（build-shell-bundle / build-bundle 经 esbuild
+  // define 把 __AC_RG_PATH__ 替换为字符串字面量——从 ac-fs-search 包目录解析，
+  // pnpm-safe，与源码形态同一解析基准）。bundle 把 @vscode/ripgrep 主包内联后
+  // 其 createRequire(import.meta.url) 的基准漂移到 dist/，严格布局下平台子包
+  // 不可解析——cr-1205 修的源码形态问题被 bundle 原样打了回来，曾靠 HOME
+  // 散装副本偶遇命中（cr-1807 清除）。注入值缺席（源码直载：declare 在
+  // strip-only 下擦除、运行时为 undefined）→ 走下方 import 解析，行为不变。
+  if (typeof __AC_RG_PATH__ === 'string' && __AC_RG_PATH__) return Promise.resolve(__AC_RG_PATH__);
+  // cr-1807：只缓存成功——失败（平台子包缺席/安装中途重写 virtual store）
+  // 返回 undefined 且不占 rgResolvePromise，下次调用重试；旧实现 ??= 把
+  // undefined 也钉住，一次瞬时失败 = 整个壳生命周期内恒走 Node 回退。
   rgResolvePromise ??= (async () => {
     try {
       const p = (await import('@vscode/ripgrep')).rgPath;
-      return typeof p === 'string' && p ? p : undefined;
+      if (typeof p === 'string' && p) return p;
     } catch {
-      return undefined; // 平台子包缺席（安装残缺/不支持平台）——回退
+      // 平台子包缺席（安装残缺/不支持平台）——本次 undefined，不缓存
     }
+    rgResolvePromise = undefined;
+    return undefined;
   })();
   return rgResolvePromise;
 }
@@ -77,6 +98,8 @@ export interface RunRgOptions {
   maxLineChars: number;
   /** rg 输出的绝对路径 → 相对 baseAbs 的 posix 相对路径（基准外回退相对 target） */
   toPosixRel: (abs: string) => string;
+  /** 诊断出口（cr-1807：引擎层失败/降级不再静默——行层接 ctx.logger） */
+  onDiagnostic?: (message: string) => void;
 }
 
 export interface RunRgResult {
@@ -85,6 +108,14 @@ export interface RunRgResult {
   truncated: boolean;
   /** 输出流字节超预算被 kill（与 truncated 同真；note 文案分流用） */
   overBudget: boolean;
+  /**
+   * rg 以退出码 2 结束但已有部分结果（cr-1807）：遍历途中个别文件 IO 出错
+   * （被锁/被删/无权限）rg 即返 2——即使命中照常吐出。旧实现一律 reject →
+   * 行层回退 Node 重扫；现在有结果就交付并标 partial，note 透出 stderr 尾巴。
+   */
+  partial: boolean;
+  /** stderr 头部样本（仅 partial 时非空；rg 对每个读不了的文件写一行——首个出错文件即典型样本） */
+  stderrSample: string[];
 }
 
 const PREVIEW_ELLIPSIS = '…(line truncated)';
@@ -96,6 +127,9 @@ const PREVIEW_ELLIPSIS = '…(line truncated)';
  * 产物 / 浏览器 profile）。
  */
 const RG_STREAM_BUDGET_BYTES = 128 << 20;
+
+/** partial 诊断保留的 stderr 头部行数（rg 对每个读不了的文件写一行——首个出错文件即典型样本） */
+const RG_STDERR_SAMPLE_LINES = 5;
 
 /**
  * 行预览截断（rg 与 Node 回退两路单源）。截断段经 Buffer 往返独立成串：V8 的
@@ -164,6 +198,20 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const spawnCwd = isFile ? path.dirname(opts.targetAbs) : opts.targetAbs;
+    // cr-1807：stderr 是 pipe 就必须消费——rg 对每个读不了的文件写一行，
+    // 整棵 worktree 被删时上千行撑破管道缓冲（Windows ~4KB）rg 即阻塞不退出
+    // （无 AbortSignal 时挂死）。流式消费只留头部 N 行做 partial 诊断样本。
+    const stderrSample: string[] = [];
+    let stderrDropped = 0;
+    child.stderr.on('data', (chunk: Buffer) => {
+      const lines = chunk.toString('utf8').split('\n');
+      for (const l of lines) {
+        if (l === '') continue;
+        if (stderrSample.length >= RG_STDERR_SAMPLE_LINES) stderrDropped++;
+        else stderrSample.push(l);
+      }
+    });
+    child.stderr.on('error', () => { /* 管道已关（kill 后）——忽略 */ });
     const groups: RgFileGroup[] = [];
     const total = { n: 0 };
     let truncated = false;
@@ -244,12 +292,20 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
     child.on('close', (code: number | null) => {
       settle(() => {
         if (killed || code === 0 || code === 1) {
-          resolve({ groups, total: total.n, truncated, overBudget });
+          resolve({ groups, total: total.n, truncated, overBudget, partial: false, stderrSample: [] });
 
           return;
         }
-        // 退出码 2：rg 报错（坏正则不会到这——行层已编译校验；多为环境性）。
-        // 回退语义由行层决定：这里如实抛出。
+        // cr-1807：退出码 2 = 「遍历途中有文件 IO 出错」而非引擎不可用——rg 的
+        // 语义是任一错误即 2，命中照常吐出（实测：锁定 1 文件 + 1 命中 → exit 2
+        // 且 match 事件完整）。已有结果就交付并标 partial；零输出才视为环境性
+        // 失败 reject（行层回退 Node 重扫——此时回退能扫到 rg 没扫完的部分）。
+        if (code === 2 && total.n > 0) {
+          opts.onDiagnostic?.(`rg 退出码 2 但已有 ${total.n} 条命中——交付部分结果（${stderrSample.length + stderrDropped} 条 stderr）；首个出错：${stderrSample[0] ?? '(空)'}`);
+          resolve({ groups, total: total.n, truncated: true, overBudget: false, partial: true, stderrSample });
+          return;
+        }
+        opts.onDiagnostic?.(`rg 退出码 ${code}（零命中）——回退 Node；stderr 样本：${stderrSample.slice(0, 2).join(' | ') || '(空)'}`);
         reject(new Error(`rg 退出码 ${code}`));
       });
     });

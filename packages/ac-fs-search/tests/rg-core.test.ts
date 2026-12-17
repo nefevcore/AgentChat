@@ -11,6 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
+import { spawn } from 'node:child_process';
 import { previewOf, resolveRgPath, runRg } from '../src/rg-core.ts';
 
 const ELLIPSIS = '…(line truncated)';
@@ -115,6 +116,70 @@ describe('ac-fs-search rg-core', () => {
       expect(r.truncated).toBe(true);
       expect(r.overBudget).toBe(true);
       expect(r.total).toBe(0); // 预算远小于单行：任何完整事件行都没到即 kill
+    });
+  });
+
+  describe('退出码 2 = 遍历途中文件 IO 出错（cr-1807）', () => {
+    /** 目录内 a.txt 含命中、b.txt 以独占共享模式锁住（rg 读到即 os error 32 → exit 2） */
+    function lockedDir(): { dir: string; unlock: () => Promise<void>; ready: Promise<void> } {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-rg-lock-'));
+      tmps.push(dir);
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'NEEDLE here\n');
+      fs.writeFileSync(path.join(dir, 'b.txt'), 'NEEDLE locked\n');
+      // Windows 独占：ShareMode None——Node 不暴露共享模式，经 PowerShell 持锁进程实现。
+      // 就位信号 = 子进程 stdout 打出 'locked'（文件已打开后再打）——不靠固定 sleep 猜启动耗时。
+      const ps = spawn('powershell', ['-NoProfile', '-Command',
+        `$h=[System.IO.File]::Open('${path.join(dir, 'b.txt').replaceAll('/', '\\')}', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); Start-Sleep -Seconds 30; $h.Close()`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      const ready = new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('持锁进程 10s 内未就位')), 10_000);
+        ps.stdout.on('data', (d: Buffer) => { if (d.toString().includes('locked')) { clearTimeout(t); resolve(); } });
+        ps.on('exit', () => { clearTimeout(t); reject(new Error('持锁进程提前退出')); });
+      });
+      const unlock = () => new Promise<void>((resolve) => { ps.once('close', () => resolve()); ps.kill(); });
+      return { dir, unlock, ready };
+    }
+
+    function searchDir(dir: string, diags: string[]) {
+      return runRg({
+        pattern: 'NEEDLE',
+        fixed: false,
+        targetAbs: dir,
+        excludeGlobs: [],
+        hardCap: 2000,
+        maxLineChars: 2000,
+        toPosixRel: (abs) => abs,
+        onDiagnostic: (m) => diags.push(m),
+      });
+    }
+
+    it.skipIf(!rgAvailable || process.platform !== 'win32')('有命中 + 个别文件不可读 → partial 交付已读结果，不 reject', async () => {
+      const { dir, unlock, ready } = lockedDir();
+      await ready;
+      const diags: string[] = [];
+      let r: Awaited<ReturnType<typeof runRg>> | undefined;
+      try {
+        r = await searchDir(dir, diags);
+      } finally {
+        await unlock(); // 等持锁进程 close（句柄释放）——否则 afterEach rmSync 撞 EPERM
+      }
+      expect(r).toBeDefined();
+      expect(r!.total).toBeGreaterThanOrEqual(1); // a.txt 的命中必须交付
+      expect(r!.partial).toBe(true);
+      expect(r!.truncated).toBe(true);
+      expect(r!.overBudget).toBe(false);
+      expect(r!.stderrSample.length).toBeGreaterThan(0);
+      expect(r!.stderrSample.join('\n')).toMatch(/b\.txt/);
+      expect(diags.some((m) => /退出码 2/.test(m))).toBe(true); // 降级经诊断出口透出
+    });
+
+    it.skipIf(!rgAvailable)('零命中 + 正常退出 → partial=false（回归门：普通无命中不受影响）', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-rg-nolock-'));
+      tmps.push(dir);
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'nothing here\n');
+      const r = await searchDir(dir, []);
+      expect(r.total).toBe(0);
+      expect(r.partial).toBe(false);
+      expect(r.truncated).toBe(false);
     });
   });
 });
