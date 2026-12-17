@@ -1834,4 +1834,5 @@
 - 【cr-1813 2026-12-17 browser 感知-动作环修复与人机协作原语补齐（cr-1816 评估落地）】
 - 【cr-1814 2026-12-17 browser 连接模式增 headless 显式开关（profile 持久登录登录后后台运行——登录态与有界面解绑，cr-1814）】
 - 【cr-1815 2026-12-17 browser 文本定位排序修正（Agent 实测 AutoDL / element-plus 反馈：exact 不 trim、子串无可见优先、固定列克隆遮挡）】
+- 【cr-1816 2026-12-17 browser 缺省 headless + 登录态持久目录缺省化 + login/background 动作（Agent 需要登录态时显式开窗、登录后回后台——cr-1816）】
 
