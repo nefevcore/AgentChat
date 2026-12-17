@@ -1,7 +1,7 @@
 # 工具 schema 渐进披露（tool-schema-progressive-disclosure-plan）
 
 > 性质：实施计划——模型可见工具 schema 的瘦身（摘要面）+ `tools_help` 按需披露全文，压低每请求常驻的 schema 占比。
-> 状态：现行 · cr-1284 2026-11-24（plan；本档只做方案与测量，未改代码）。
+> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八），tc-base 面的 P1–P4 仍未动。
 > 读者：实施 superagent E1 前半（工具面渐进披露）的人；动 `ac-core-utils` / `ac-tools` / `ac-run-code-core` / `ac-shell-conversation` 的工具面投影前先读本档。
 
 ## 〇、结论速查
@@ -13,6 +13,7 @@
 | 做什么 | ① 模型面只留摘要（`summary`，≤110 字）+ 参数结构（`type/required/enum` 恒保，描述分级截断）；② 新增 `tools_help` 工具按需回全文；③ 程序化模式的 SDK 投影块同源瘦身 |
 | 收益 | 真实面 4.76K → 3.46K（P1，只改工具描述，−27%）→ 3.26K（P3 参数描述分级，−31%）；删净参数描述可到 1.97K（−59%，不采纳）；SDK 块 −29%（§二） |
 | 不做什么 | 不做工具面的动态解锁/收窄（`tool_search`）：实测每 run 至少 3 次面增长 × 每次 `(M−1)·P̄·hit` 的整段历史失效 = 11–197 倍亏损；判据 `ΔS > P̄/N` 现行全部 Agent 不满足（§2.5） |
+| run_code 侧先落地了什么 | **cr-1801（2026-12-17）**：SDK 块改索引（摘要 + 类型签名，−69%）+ worker 内置 `tools.help(name)` 同步取全文 + 参数校验失败即内联全文；调用面 / 门禁零变化，不新增注册工具（§八） |
 | 行为面变不变 | 不变——工具名集合、参数 JSON Schema 结构、门禁（`discover` / `formDeniedBy`）全部原样；变的只有文字面 |
 | 多跑一轮值不值 | **只有偶发才值**：单次 help 往返 = 该步整份 prompt，约等于一个 run 全部 schema 收益的 5–66 倍；盈亏平衡调用率 1.5%（`news`）～22%（`creator` mean）/ 中位约 9–15%（§2.4）。实测参数类失败仅 0.01% → 真需求远低于门槛；一旦当常规前置步骤就净亏 |
 | 那主修复路径是什么 | **报错即文档**：校验失败的错误文本内联该工具参数表 + 摘要（零额外轮次，只在真错时付），`tools_help` 退为主动深查补通道（§3.5） |
@@ -400,7 +401,7 @@ normalizeToolSpecs(defs, names, {
 | P3 参数描述分级 | 按 §2.7.2 三档分级（A 可截 / B 保单位格式子句 / C 豁免）+ `compactParameters` + **BFCL 基线臂（P3 前）与对照臂（P3 后）** | 同上 + `ac-core-utils` 定向 vitest（截断边界：分句、嵌套、`enum`、单位子句保留）+ BFCL 两臂分开看「选择准确率 / 参数匹配率」 | 字节再降 ≥4 个百分点；两臂**选择准确率与参数匹配率各自差 ≤1 题/类目**，否则回滚该档（C 档豁免已验证生效：`browser`/`subagent` 参数描述逐字节不变） |
 | P4 报错即文档 + `tools_help` | ① `validateInvoke` / 工具侧校验错误内联参数表 + 摘要（主路径）；② `tools_help` 注册 + 目录/全文/未知名 + 输出预算；③ help 结果标记 `injectSource` 不进跨 run 重放 | 同上 + `ac-tools` 定向 vitest + `apps/shell` 面级 e2e（可见面不泄露未装载工具、help 行不回放） | 参数类失败后**无需额外轮次**即可自修（错误文本自带参数表）；无参一次调用拿到面内全部摘要；help 正文不进入下一 run 的请求 |
 | P4b per-tool `help`（可选） | 投影期给「文档重」工具注入 `help` + `execute` 前置拦截 + `validateInvoke` 豁免；**按面开关**（`ΔS·N > P̄` 成立才开） | 同上 + 三专项测试：help 不触发权限门、help:true 跳过 required、注入不进注册面 | 命中工具参数描述可再移走 ≤80%；`news`/`writer` 类面**默认关闭**且验证确实关闭 |
-| P5 SDK 块 | `projectTool` 同源瘦身 + `tools.tools_help` 进 SDK | 同上 + `ac-run-code-core` 定向 vitest（投影快照更新） | 程序化块字节下降 ≥25%，签名与运行时桥接仍同名同构 |
+| P5 SDK 块 | `projectTool` 同源瘦身 + `tools.tools_help` 进 SDK。**cr-1801 已落地（run_code 限定，形态改为索引化）**：索引 = 摘要 + 类型签名，全文经 worker 内置 `tools.help(name)` 同步取 + 报错即文档——不新增注册工具，§3.4 的 `tools_help` 对 tc-base 面仍待做 | 同上 + `ac-run-code-core` 定向 vitest（投影快照更新） | 程序化块字节下降 ≥25%（cr-1801 实测 −69%），签名与运行时桥接仍同名同构 ☑ |
 | P6 端到端评估 | 真实任务面两臂（瘦身前后）各跑一组编码/调研任务，比 promptTokens、工具误用次数与 **`tools_help` 调用率** | 人工观察 + usage / 子调用日志对拍 | `promptTokens` 中位下降 ≥20%；误用（未知工具/缺参）次数不增；**help 调用率 <5%/run**（超线即判定摘要不足，回补 `summary` 而非放任） |
 | P7（不做） | 工具面动态解锁 / `tool_search` | — | 本仓数据上无盈利区间（§2.5、§五 裁决 4）；仅「大面 + 冷边界」场景可另立项 |
 
@@ -446,4 +447,17 @@ normalizeToolSpecs(defs, names, {
 | P3 / P6 完成 | BFCL 与端到端两臂数据回写本档 §二；master plan E1 状态翻 doing/done |
 | 全部实施且验证目标达成 | 本档归档 `archive/platform/` |
 
-> 变更登记：cr-1284 2026-11-24 立项（plan，调研 + 方案）。
+## 八、run_code 侧落地记录（cr-1801 2026-12-17）
+
+程序化模式先行：SDK 块与 tc-base 面的结构性差异是「工具不在 provider `tools[]` 里，用法写在 system 块」——按需文档可做成**程序内同步调用**而非一次 LLM 往返（`tools.help(name)` 查 worker 内置全文表），于是 §2.4 的「help 往返 = 整步 prompt」成本项在 run_code 侧退化为「多写一步程序取一次」（仍是一步，但不改面、不过桥、不计子调用）。
+
+| 面 | 形态 | 归位 |
+|---|---|---|
+| 常驻索引（PTC_SDK 段） | `help` 内置成员 + 每工具一行摘要（≤100 字，顶层句读切，括号 / 引号内不切）+ 类型签名；`ToolResult` 别名；可选参数去 `\| undefined` | `ac-run-code-core` `buildSdkProjection` / `deriveSummary` / `indexEntry` |
+| 用法全文 | 描述全文 + @param + 签名（`toolDoc`），`buildToolDocs` 随 `init` 注入，`tools.help(name)` 同步查表；未知名回最近名建议 | `ac-run-code-core` `toolDoc` / `buildToolDocs` / `renderHelp`；`ac-run-code/src/worker.ts` Proxy 内置成员 |
+| 报错即文档 | `validateInvoke` 参数形状类失败内联 `toolDoc` | `ac-run-code-core` `withDoc` |
+| 纪律 | INTRO / `DEFAULT_GUIDANCE` / run_code 描述各一句：常规工具按签名直调、不熟的先 help、校验失败按错误内文档改参 | `ac-run-code/src/prompt.ts`、`ac-run-code-core` `DEFAULT_GUIDANCE`、`ac-run-code/src/index.ts` |
+
+实测：25 工具面常驻块 18 511 → 6 249 字符（≈7.2K → 2.25K tok，−69%）。调用面不变：`resolveEffectiveTools` → `validateInvoke` → `ctx.tools.execute` 全门禁原样，披露与授权解耦——这正是「不做动态解锁」（§2.5）在程序化侧的落地形态：面不变、只变用法告知。残余风险与裁决表见 `cr/logs/cr-1801.md`。
+
+> 变更登记：cr-1284 2026-11-24 立项（plan，调研 + 方案）；cr-1801 2026-12-17 run_code 侧落地（§八、§四 P5 行注、结论速查补一行）。

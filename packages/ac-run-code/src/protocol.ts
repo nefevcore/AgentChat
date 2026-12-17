@@ -13,7 +13,7 @@
  * 旧快照 protocolVersion < 当前 → 拒用并告警（宁可重试坏 dev 也让错误
  * 可见，防陈旧快照跑新协议消息出错）。
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** 主线程 → worker：启动载荷（worker 就绪后第一条消息） */
 export interface WorkerInit {
@@ -38,6 +38,13 @@ export interface WorkerInit {
    * worker 侧按名注入闭包参数，程序体直接按名引用（大内容不进字符串字面量）。
    */
   vars?: Record<string, string>;
+  /**
+   * 按需披露全文表（cr-1801）：工具名 → 用法全文（描述 + @param + 签名）。
+   * 与 SDK 索引同一可见面（resolveEffectiveTools 快照、剔除名单同滤）——
+   * worker 内置 tools.help(name) 同步查表返回，不过桥、不计子调用。
+   * 空面省略。
+   */
+  toolDocs?: Record<string, string>;
 }
 
 /** 主线程 → worker：子调用结果回填 */

@@ -2,11 +2,11 @@
 // ac-run-code-core 测试：SDK 投影纯函数
 // · 字典序稳定输出（KV cache 前缀不变量）
 // · 递归防护（排除 run_code）
-// · JSON Schema → 类型标注（required/可选/枚举/数组/嵌套对象）
-// · description → JSDoc（多行/含 */ 转义）
+// · cr-1801 渐进披露：常驻索引 = 一行摘要 + 类型签名（required/可选/枚举/
+//   数组/嵌套对象）；用法全文（toolDoc）按需——描述多行 / @param / 含 */ 转义
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildSdkProjection, DEFAULT_GUIDANCE } from '../src/index.ts';
+import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc, deriveSummary, DEFAULT_GUIDANCE } from '../src/index.ts';
 
 const READ = {
   name: 'read',
@@ -21,11 +21,15 @@ const READ = {
   },
 };
 
-describe('buildSdkProjection', () => {
-  it('生成 declare const tools 声明；required 参数必选、其余可选', () => {
+describe('buildSdkProjection（cr-1801 索引形态）', () => {
+  it('生成 declare const tools 索引：help 内置成员 + 每工具「摘要 + 签名」；required 必选、其余可选；返回类型 ToolResult 别名', () => {
     const out = buildSdkProjection([READ]);
     expect(out).toContain('declare const tools: {');
-    expect(out).toContain('read(args: { file_path: string; offset?: number | undefined; }): Promise<{ ok: boolean; output?: unknown; error?: string }>;');
+    expect(out).toContain('help(name: string): string;');
+    expect(out).toContain('  /** 读取文本文件 带行号返回 */\n  read(args: { file_path: string; offset?: number; }): Promise<ToolResult>;');
+    expect(out).toContain('type ToolResult = { ok: boolean; output?: unknown; error?: string };');
+    // 常驻面不带参数语义（@param 住 toolDoc——按需 tools.help / 校验失败内联）
+    expect(out).not.toContain('@param');
   });
 
   it('字典序稳定：同集不同输入序 → 字节相同（KV cache 前缀不变量）', () => {
@@ -33,6 +37,7 @@ describe('buildSdkProjection', () => {
     const a1 = buildSdkProjection([READ, b]);
     const a2 = buildSdkProjection([b, READ]);
     expect(a1).toBe(a2);
+    expect(a1.indexOf('\n  glob(')).toBeLessThan(a1.indexOf('\n  read('));
   });
 
   it('递归防护：默认排除 run_code 自身', () => {
@@ -40,7 +45,7 @@ describe('buildSdkProjection', () => {
     expect(out).not.toContain('run_code');
   });
 
-  it('enum/数组/嵌套对象/布尔/anyOf 投影', () => {
+  it('enum/数组/嵌套对象/布尔/anyOf 投影（可选性只由 ? 表达——cr-1801 去 | undefined 冗余）', () => {
     const tool = {
       name: 'job',
       parameters: {
@@ -55,18 +60,16 @@ describe('buildSdkProjection', () => {
       },
     };
     const out = buildSdkProjection([tool]);
-    expect(out).toContain(`action: "list" | "kill" | "logs";`);
-    expect(out).toContain('tags?: Array<string> | undefined;');
-    expect(out).toContain('flags?: { force: boolean; } | undefined;');
-    expect(out).toContain('tier?: string | number | undefined;');
+    expect(out).toContain('action: "list" | "kill" | "logs";');
+    expect(out).toContain('tags?: Array<string>;');
+    expect(out).toContain('flags?: { force: boolean; };');
+    expect(out).toContain('tier?: string | number;');
+    expect(out).not.toContain('| undefined');
   });
 
-  it('description 多行进 JSDoc；含 */ 转义不破注释', () => {
-    const out = buildSdkProjection([{ name: 'x', description: '第一行\n中间 */ 危险\n如 **/*.ts' }]);
-    expect(out).toContain('/**');
-    expect(out).toContain('* 第一行');
-    expect(out).toContain('*\\/'); // 转义后（*\/——防注释提前终结）
-    expect(out).toContain('**\\/*.ts'); // glob 模式里的 */ 同样被转义保形
+  it('索引摘要单行 JSDoc；摘要含 */ 同样转义不破注释', () => {
+    const out = buildSdkProjection([{ name: 'x', description: 'a */ b' }]);
+    expect(out).toContain('/** a *\\/ b */');
   });
 
   it('log 输出收集通道声明（复合返回协议）', () => {
@@ -83,6 +86,7 @@ describe('buildSdkProjection', () => {
     const out = buildSdkProjection([READ]);
     expect(out).toContain('# 不是 TS 注释符');
   });
+
   it('guidance 含内容书写纪律（cr-1670 vars 教学——大段内容经 vars 传入）', () => {
     const out = buildSdkProjection([READ]);
     expect(out).toContain('一律经 vars 参数传入');
@@ -95,7 +99,34 @@ describe('buildSdkProjection', () => {
     expect(out).toContain('不写入注释');
   });
 
-  it('参数 description 进 JSDoc @param；string enum 投影为字面量联合（cr-268 参数语义保真，cr-273 迁 @param）', () => {
+  it('guidance 含按需披露纪律（cr-1801：常规工具直调、不熟的先 help）', () => {
+    const out = buildSdkProjection([READ]);
+    expect(out).toContain('工具用法按需披露（cr-1801）');
+    expect(out).toContain('tools.help(\'name\')');
+  });
+
+  it('guidance 含并行子任务编排条目（cr-268）', () => {
+    expect(DEFAULT_GUIDANCE).toContain('并行子任务');
+    expect(DEFAULT_GUIDANCE).toContain('tools.subagent');
+  });
+
+  it('空集与空名防御', () => {
+    expect(buildSdkProjection([])).toContain('declare const tools: {');
+    expect(buildSdkProjection([{ name: '' } as never, READ])).not.toContain('(: ');
+  });
+});
+
+describe('toolDoc（用法全文——tools.help 返回值 / 校验失败内联同一份）', () => {
+  it('description 多行进 JSDoc；含 */ 转义不破注释', () => {
+    const doc = toolDoc({ name: 'x', description: '第一行\n中间 */ 危险\n如 **/*.ts' });
+    expect(doc).toContain('/**');
+    expect(doc).toContain('* 第一行');
+    expect(doc).toContain('*\\/'); // 转义后（*\/——防注释提前终结）
+    expect(doc).toContain('**\\/*.ts'); // glob 模式里的 */ 同样被转义保形
+    expect(doc).toContain('x(args: Record<string, unknown>): Promise<ToolResult>;');
+  });
+
+  it('参数 description 进 @param；string enum 投影为字面量联合（cr-268 参数语义保真，cr-273 迁 @param）', () => {
     const tool = {
       name: 'subagent',
       description: '派出子 Agent',
@@ -109,20 +140,59 @@ describe('buildSdkProjection', () => {
         required: ['action'],
       },
     };
-    const out = buildSdkProjection([tool]);
-    expect(out).toContain('action: "spawn" | "await";');
-    expect(out).toContain('@param task - [spawn] 首条任务消息；需完整自包含');
-    expect(out).toContain('@param action - 操作');
-    expect(out).not.toContain('@param silent'); // 无 description 参数不产 @param
+    const doc = toolDoc(tool);
+    expect(doc).toContain('action: "spawn" | "await";');
+    expect(doc).toContain('@param task - [spawn] 首条任务消息；需完整自包含');
+    expect(doc).toContain('@param action - 操作');
+    expect(doc).not.toContain('@param silent'); // 无 description 参数不产 @param
+  });
+});
+
+describe('deriveSummary（索引摘要——括号/引号内不切）', () => {
+  it('短描述原样；软换行归一空格；空描述空串', () => {
+    expect(deriveSummary('列出所有 Agent（含虚拟 Agent 标注）。')).toBe('列出所有 Agent（含虚拟 Agent 标注）。');
+    expect(deriveSummary('a\nb')).toBe('a b');
+    expect(deriveSummary(undefined)).toBe('');
   });
 
-  it('guidance 含并行子任务编排条目（cr-268）', () => {
-    expect(DEFAULT_GUIDANCE).toContain('并行子任务');
-    expect(DEFAULT_GUIDANCE).toContain('tools.subagent');
+  it('超限切首个顶层句读——括号内的「；」不算切点（cr-1284 §2.7.1 朴素切分的破损形态）', () => {
+    const d = '读取文本文件并返回带行号的内容（output: { path, content: "1:…\\n2:…", size, total_lines, … }）；read 同时登记文件版本票据——后续 edit/write 据此检测陈旧写（文件被改过则拒绝）。file_path 是目录时返回条目清单。';
+    expect(deriveSummary(d)).toBe('读取文本文件并返回带行号的内容（output: { path, content: "1:…\\n2:…", size, total_lines, … }）');
   });
 
-  it('空集与空名防御', () => {
-    expect(buildSdkProjection([])).toContain('declare const tools: {');
-    expect(buildSdkProjection([{ name: '' } as never, READ])).not.toContain('(: ');
+  it('首句仍超限 → 上限处回退到顶层分隔加「…」，括号配平不断开', () => {
+    const d = '操作浏览器（CDP 直连）：open 打开页面、elements 取可交互元素索引（[n] 编号）、click 按 ref 点击、read 抽取正文、scroll 滚动、wait 等待、logs 查控制台/网络日志、response_body 取响应体、tabs 列标签页。';
+    const s = deriveSummary(d);
+    expect(s.length).toBeLessThanOrEqual(100);
+    expect(s.endsWith('…')).toBe(true);
+    const open = (s.match(/[（(\[]/g) ?? []).length;
+    const close = (s.match(/[）)\]]/g) ?? []).length;
+    expect(open).toBe(close);
+    expect(s).toContain('操作浏览器（CDP 直连）');
+  });
+
+  it('引号内的句读不算切点；整段无顶层切点 → 上限硬截加「…」', () => {
+    expect(deriveSummary('说 "注意。这里" 然后继续。' + '后面还有很多很多内容。'.repeat(12))).toBe('说 "注意。这里" 然后继续');
+    const all = '（' + '很长的括号内容'.repeat(30) + '）';
+    const s = deriveSummary(all);
+    expect(s.length).toBeLessThanOrEqual(101);
+    expect(s.endsWith('…')).toBe(true);
+  });
+});
+
+describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
+  it('全文表与投影同一可见面：剔除名单同滤、键序字典序', () => {
+    const docs = buildToolDocs([READ, { name: 'run_code', description: 'x' }, { name: 'list_tools' }, { name: 'a', description: 'A 工具' }]);
+    expect(Object.keys(docs)).toEqual(['a', 'read']);
+    expect(docs.a).toContain('A 工具');
+    expect(docs.read).toContain('@param file_path - 文件路径');
+  });
+
+  it('renderHelp：已知名回全文；未知名回最近名建议（与 validateInvoke 同闸）', () => {
+    const docs = buildToolDocs([READ]);
+    expect(renderHelp(docs, 'read')).toBe(docs.read);
+    expect(renderHelp(docs, 'raed')).toContain('最近名：read');
+    expect(renderHelp(docs, 'foo')).toContain('（无可用工具）');
+    expect(renderHelp({}, 'read')).toContain('（无可用工具）');
   });
 });

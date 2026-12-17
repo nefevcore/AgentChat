@@ -25,7 +25,7 @@ import { createRequire } from 'node:module';
 import type { Context } from '@agentchat/cordis';
 import type { ToolCall, ToolDefinition, ToolResult } from 'ac-tools';
 import { formDeniedBy } from 'ac-agents';
-import { parseVarsText, validateInvoke } from 'ac-run-code-core';
+import { parseVarsText, validateInvoke, buildToolDocs } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
 import { bootRunCodeWorker, persistWorkerImage, degradedNotice, __bootTestHooks } from './boot.ts';
 
@@ -335,6 +335,8 @@ export async function executeRunCode(
   // 工具面快照），校验面 = 注入面。此前逐子调用重算（ctx.tools.list + 全量
   // formDeniedBy × 200 上限），纯算力浪费且 run 中途装卸工具时两面会走散。
   const projectionFace = resolveEffectiveTools(ctx, call.agentId, call.conversationId);
+  // 按需披露全文表（cr-1801）：与校验面 / 注入面同一快照——worker 内置 tools.help 查表
+  const toolDocs = buildToolDocs(projectionFace);
 
   /** 子调用本地拒绝（前置校验不过 / 桥接链抛错）：计入失败 + 回程错误结果。
  *  回程不可省——pending 在 worker 侧按 seq 对账，回程缺席 = 程序悬挂到墙钟超时。 */
@@ -459,6 +461,7 @@ export async function executeRunCode(
         maxOutputBytes,
         ...(libSource !== undefined ? { libSource } : {}),
         ...(vars !== undefined ? { vars } : {}),
+        ...(Object.keys(toolDocs).length > 0 ? { toolDocs } : {}),
       } satisfies MainToWorker);
       workerReady = true;
       armWallTimer(); // boot 竞态补挂：看门狗若在 ready 前空转（回调空返回），此处按剩余重挂

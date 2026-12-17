@@ -24,8 +24,8 @@ const REAL_WORKER = fileURLToPath(new URL('../src/worker.ts', import.meta.url));
  *  12-08 实况：worker.ts 调 isVarsKeySafe，core/src/index.ts 的 re-export 块还没加）。
  *  必须有使用点：esbuild 对未使用的命名导入直接 tree-shake，不触发 missing-export 诊断。 */
 const BROKEN_WORKER = readFileSync(REAL_WORKER, 'utf8').replace(
-  "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs } from 'ac-run-code-core';",
-  "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, nameCoreDoesNotExportYet } from 'ac-run-code-core';\nif (typeof nameCoreDoesNotExportYet !== 'function') throw new Error('unreachable');",
+  "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp } from 'ac-run-code-core';",
+  "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp, nameCoreDoesNotExportYet } from 'ac-run-code-core';\nif (typeof nameCoreDoesNotExportYet !== 'function') throw new Error('unreachable');",
 );
 /** 临时 dev 入口（与真实 worker.ts 同目录——相对导入 ./protocol.ts 等形态一致；独立文件名，afterEach 删除，不碰真实 worker.ts） */
 const FIXTURE_DIR = fileURLToPath(new URL('../src/', import.meta.url));

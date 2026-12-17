@@ -22,7 +22,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { compileFunction } from 'node:vm';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import type { MainToWorker, WorkerInvoke, WorkerToMain, RunSummary } from './protocol.ts';
-import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs } from 'ac-run-code-core';
+import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp } from 'ac-run-code-core';
 import { createLibRuntime } from './lib-runtime.ts';
 import { errText, frameOf, hintSyntaxRecovery } from './diagnostics.ts';
 
@@ -181,10 +181,20 @@ async function main(): Promise<void> {
     return p;
   }
 
+  // ── tools.help（cr-1801 按需披露）：worker 内置同步成员——查主线程 init 注入的
+  // 用法全文表，不过桥、不计子调用、不触发任何门禁（纯文档面，披露与权限无涉：
+  // 调用面仍是全量工具 + 既有门禁，变的只是用法告知方式）。同名工具若存在被
+  // 内置遮蔽（help 非出厂工具名，代价可接受）。
+  const toolDocs = init.toolDocs ?? {};
+  const help = (name: unknown): string => {
+    checkAbort();
+    return renderHelp(toolDocs, typeof name === 'string' ? name : String(name));
+  };
   const tools = new Proxy({} as Record<string, (args?: unknown) => Promise<{ ok: boolean; output?: unknown; error?: string }>>, {
     get(_t, prop: string | symbol) {
       if (typeof prop !== 'string') throw new Error(`tools 只接受字符串方法名（收到 ${String(prop)}）`);
       if (prop === 'run_code') throw new Error('递归防护：run_code 程序内不能再调用 run_code（投影已排除）');
+      if (prop === 'help') return help;
       checkAbort();
       // cr-1577：零参调用 `tools.x()` 的 args 为 undefined——在源头归一为 {}
       // （无必填参数的工具不传参是合法写法；此前 undefined 过桥到主线程

@@ -92,6 +92,25 @@ describe('validateInvoke', () => {
     expect(validateInvoke([{ name: 'bare' }], 'bare', { whatever: 1 })).toBeUndefined();
   });
 
+  // cr-1801 报错即文档（cr-1284 §3.5）：索引面不带参数语义——参数形状类失败
+  // 内联该工具用法全文，模型下一步直接可修（零额外轮次）；未知名不内联。
+  it('cr-1801：缺必填 / enum 错值 / 未知键 的错误内联该工具用法全文；未知名不内联', () => {
+    const defs = [...DEFS, {
+      name: 'browser', description: '操作浏览器',
+      parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'read'], description: '动作' } }, required: ['action'], additionalProperties: false },
+    }];
+    const err = validateInvoke(defs, 'browser', { url: 'x' }) ?? '';
+    expect(err).toContain('缺必填参数 action');
+    expect(err).toContain('browser 用法全文：');
+    expect(err).toContain('操作浏览器');
+    expect(err).toContain('@param action - 动作');
+    expect(err).toContain('action: "open" | "read"');
+    expect(validateInvoke(defs, 'browser', { action: 'nope' }) ?? '').toContain('browser 用法全文：');
+    expect(validateInvoke(defs, 'browser', { action: 'open', junk: 1 }) ?? '').toContain('browser 用法全文：');
+    expect(validateInvoke(DEFS, 'strict', { b: 1 }) ?? '').toContain('strict 用法全文：');
+    expect(validateInvoke(DEFS, 'raed', {})).not.toContain('用法全文');
+  });
+
   it('剔除名单内工具按未知名拦截（cr-432：投影面 = 校验面——list_tools 不挂 injection:mode，能力面含它）', () => {
     // defs 含名单内工具（模拟 resolveEffectiveTools 能力面真实形态）
     const defs = [...DEFS, { name: 'list_tools' }, { name: 'run_code' }];

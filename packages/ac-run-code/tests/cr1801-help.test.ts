@@ -1,0 +1,101 @@
+// ============================================================
+// cr-1801：run_code SDK 投影渐进披露——tools.help 按需取用法全文（真实 worker）
+//   · tools.help(name) 同步返回全文（描述 + @param + 签名）：不过桥、不计子调用
+//   · 未知名回最近名建议（可修错误）
+//   · 报错即文档：缺必填参数的子调用错误自带该工具用法全文
+//   · PTC_SDK 段为索引形态：help 声明 + 摘要 + 签名，不带 @param
+// ============================================================
+import { describe, it, expect, afterEach } from 'vitest';
+import { Context, type Fiber } from '@agentchat/cordis';
+import * as toolsRow from 'ac-tools';
+import * as llmRow from 'ac-llm';
+import * as loopRow from 'ac-agent-loop';
+import * as agentsRow from 'ac-agents';
+import * as diRow from 'ac-durable-interaction';
+import * as runCodeRow from '../src/index.ts';
+
+const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
+async function boot() {
+  const ctx = new Context();
+  const fibers: Fiber[] = [];
+  for (const row of [toolsRow, llmRow, loopRow, agentsRow, diRow] as unknown[]) fibers.push(await ctx.plugin(row as any));
+  ctx.agents.register({ id: 'tester', model: 'm' });
+  fibers.push(await ctx.plugin({
+    name: 'probe-row', inject: ['tools'],
+    apply(c: Context) {
+      c.tools.register({
+        name: 'browser', description: '操作浏览器（CDP 直连）。\nopen 打开页面。',
+        parameters: {
+          type: 'object',
+          properties: { action: { type: 'string', enum: ['open', 'read'], description: '动作：open/read' }, url: { type: 'string' } },
+          required: ['action'],
+        },
+        execute: () => ({ ok: true }),
+      });
+      c.tools.register({ name: 'echo', description: '回声', parameters: { type: 'object', properties: { text: { type: 'string' } } }, execute: (args) => ({ ok: true, output: { echoed: String(args.text ?? '') } }) });
+    },
+  } as any));
+  fibers.push(await ctx.plugin(runCodeRow as any));
+  const entry = { ctx, fibers };
+  booted.push(entry);
+  return entry;
+}
+
+afterEach(async () => {
+  for (const { fibers } of booted.splice(0)) {
+    for (const fiber of [...fibers].reverse()) { try { if (fiber.uid !== null) await fiber.dispose(); } catch { /* */ } }
+  }
+});
+
+type R = { ok: boolean; error?: string; output?: { value?: unknown; summary?: { calls?: number } } };
+const run = (ctx: Context, code: string, id: string) => ctx.tools.execute({ name: 'run_code', args: { code }, agentId: 'tester', conversationId: 'conv-1801', toolCallId: id }) as Promise<R>;
+
+describe('cr-1801：tools.help 按需披露', () => {
+  it('tools.help(name) 同步返回用法全文（描述 + @param + 签名）；不计子调用', { timeout: 15000 }, async () => {
+    const { ctx } = await boot();
+    const r = await run(ctx, 'const doc = tools.help("browser"); const e = await tools.echo({ text: "x" }); return { doc, echoed: e.output?.echoed };', 'tc-1801a');
+    expect(r.ok).toBe(true);
+    const v = r.output?.value as { doc?: string; echoed?: string };
+    expect(v.doc).toContain('操作浏览器（CDP 直连）。');
+    expect(v.doc).toContain('open 打开页面。');
+    expect(v.doc).toContain('@param action - 动作：open/read');
+    expect(v.doc).toContain('browser(args: { action: "open" | "read"; url?: string; }): Promise<ToolResult>;');
+    expect(v.echoed).toBe('x');
+    expect(r.output?.summary?.calls).toBe(1); // help 不过桥：子调用只有 echo 一次
+  });
+
+  it('tools.help 未知名：可修错误 + 最近名建议；await 一个字符串也无害', { timeout: 15000 }, async () => {
+    const { ctx } = await boot();
+    const r = await run(ctx, 'const a = await tools.help("browsr"); const b = tools.help("nope"); return { a, b };', 'tc-1801b');
+    expect(r.ok).toBe(true);
+    const v = r.output?.value as { a?: string; b?: string };
+    expect(v.a).toContain('未知工具 "browsr"');
+    expect(v.a).toContain('最近名：browser');
+    expect(v.b).toContain('（无可用工具）');
+    expect(r.output?.summary?.calls).toBe(0);
+  });
+
+  it('报错即文档：缺必填参数的子调用错误自带该工具用法全文', { timeout: 15000 }, async () => {
+    const { ctx } = await boot();
+    const r = await run(ctx, 'const a = await tools.browser({ url: "x" }); return { err: a.error };', 'tc-1801c');
+    expect(r.ok).toBe(true);
+    const err = (r.output?.value as { err?: string }).err ?? '';
+    expect(err).toContain('缺必填参数 action');
+    expect(err).toContain('browser 用法全文：');
+    expect(err).toContain('@param action');
+  });
+
+  it('PTC_SDK 段为索引形态：help 声明 + 摘要 + 签名，不带 @param', async () => {
+    const { ctx } = await boot();
+    const text = ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);
+    expect(text).toContain('# run_code 工具 SDK（程序化模式）');
+    expect(text).toContain('help(name: string): string;');
+    // 摘要 = 短描述整体（软换行归一空格）
+    expect(text).toContain('/** 操作浏览器（CDP 直连）。 open 打开页面。 */');
+    expect(text).toContain('browser(args: { action: "open" | "read"; url?: string; }): Promise<ToolResult>;');
+    expect(text).not.toContain('@param');
+    // 非程序化请求面（常规工具直调）不注入
+    expect(ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code', 'echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
+  });
+});
+
