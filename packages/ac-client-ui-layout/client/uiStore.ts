@@ -166,8 +166,9 @@ export const useUiStore = defineStore('ui', () => {
   const settingsAgentTarget = ref('');
   /** 打开设置面板时定位到的设置页签 id（空=不定位；如 sys.timer——/timer 快捷命令入口） */
   const settingsSectionTarget = ref('');
-  /** Agent 编辑器内有未保存编辑（M29 P1-3b 收口余留：发布方 = ui-agents
-   *  AgentSettingsHost〔编辑编排已归域，壳不引编辑态〕；消费方 = 设置壳
+  /** 设置节编辑器内有未保存编辑（M29 P1-3b 收口余留：发布方 = ui-agents
+   *  AgentSettingsHost〔编辑编排已归域，壳不引编辑态〕+ ui-workspace
+   *  WorkspaceSettingsHost〔cr-1803——同一通道，节互斥挂载〕；消费方 = 设置壳
    *  关闭/切节守护——节宿主卸载即弃置编辑，需在卸载前拦截确认） */
   const agentEditorDirty = ref(false);
   const versionVisible = ref(false);

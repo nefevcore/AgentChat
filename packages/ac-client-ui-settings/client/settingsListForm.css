@@ -1,0 +1,43 @@
+/* ============================================================
+   settingsListForm.css —— 「清单 + 表单」双栏节壳样式（cr-1803）
+   自 ui-agents agentSettings.css 抽出编排段（cr-1687 立 / cr-1700 双栏 /
+   cr-1720 开合阈值 / cr-1771 清单列收窄）；分区 / 横幅 / 注释等表单体语义样式
+   仍住各节。行底座 = kit .ui-row、控件 = kit 标准件。节宿主引入一次（非 scoped）。
+   ============================================================ */
+.slf-root {
+  --slf-list-w: 208px;
+  display: flex; flex-direction: column; gap: var(--space-3);
+  height: 100%; min-height: 0; overflow: hidden;
+  container: settings-list-form / inline-size;
+}
+.slf-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.slf-list-col { display: none; }
+.slf-picker { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+/* 阈值 756 = 清单列 208 + 列间距 16 + 表单列保底 532——保底值取自字段行并排的门槛
+   （kit FieldGroup compact：组内容宽 520，cr-1720）再加滚动条槽位 8 与组边框 2：
+   双栏成立即表单列放得下「说明在左、控件贴右」；再窄清单列收起、表单列通栏 */
+@container settings-list-form (min-width: 756px) {
+  .slf-body { flex-direction: row; gap: var(--space-4); }
+  .slf-list-col { display: flex; }
+  .slf-picker { display: none; }
+}
+.slf-list-col {
+  width: var(--slf-list-w); flex: none; flex-direction: column;
+  gap: var(--space-2); min-height: 0;
+}
+.slf-list-head { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.slf-list-rows { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.slf-row { position: relative; padding: 6px 8px; }
+.slf-list-none { padding: var(--space-4) var(--space-2); text-align: center; color: var(--text-3); font-size: var(--fs-xs); }
+.slf-list-foot {
+  flex: none; padding-top: var(--space-2); border-top: 1px solid var(--line);
+  font-size: var(--fs-2xs); color: var(--text-3);
+}
+.slf-form-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.slf-form-empty { flex: 1; justify-content: center; }
+.slf-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 28px; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose); text-align: center;
+}
+.slf-root > .feedback-notice { flex: none; align-self: stretch; max-width: 100%; white-space: normal; }
+.slf-root > .feedback-notice .feedback-text { white-space: normal; overflow: visible; }

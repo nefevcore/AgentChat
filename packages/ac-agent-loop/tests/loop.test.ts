@@ -206,6 +206,21 @@ describe('ac-agent-loop 循环', () => {
     expect(result.steps).toHaveLength(2);
   });
 
+  // cr-1804：续跑步序续接——stepBase 起步（index / stepId 不与中断段撞），
+  // 预算按本次已走步数计（基数不吃预算：maxSteps 2 → 仍走满 2 步）。
+  it('stepBase：步序自基数续接、stepId 同步、maxSteps 不被基数吃掉', async () => {
+    const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'echo', '{}') };
+    const s2: Script = { calls: [], chunks: () => textChunks('完成') };
+    const { ctx } = await boot([s1, s2]);
+    ctx.tools.register({ name: 'echo', execute: () => ({ ok: true }) });
+    const seen: LoopStepRecord[] = [];
+    ctx.on('loop/after-step', (_agent, step) => seen.push(step));
+    const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q'), maxSteps: 2, stepBase: 7, runId: 'run-x' });
+    expect(result.finish).toBe('completed');
+    expect(seen.map((s) => s.index)).toEqual([7, 8]);
+    expect(seen.map((s) => s.stepId)).toEqual(['run-x:7', 'run-x:8']);
+  });
+
   it('LLM 抛错 → finish error，错误收敛进 result', async () => {
     const { ctx } = await boot([{ calls: [], chunks: () => { throw new Error('模型故障'); } }]);
     const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q') });

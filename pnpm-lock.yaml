@@ -2136,6 +2136,9 @@ importers:
       ac-client-ui-renderer:
         specifier: workspace:*
         version: link:../ac-client-ui-renderer
+      ac-client-ui-settings:
+        specifier: workspace:*
+        version: link:../ac-client-ui-settings
       pinia:
         specifier: ^2.1.7
         version: 2.3.1(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))

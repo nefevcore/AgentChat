@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
 import { WorkspaceShim, AgentsShim } from '../src/shims.ts';
-import { writeAgentConfig, writeAgentPatchV3At, writePluginConfigAt, addShare, removeShare } from 'ac-agents-core';
+import { writeAgentConfig, writeAgentPatchV3At, writePluginConfigAt, addShare, removeShare, pickLayered, settingLayers } from 'ac-agents-core';
 
 // cr-755：影子形态 config 物化在 children 嵌套域——get 顶层缺席须回落
 // （否则 tags 丢失 → run_code SDK 投影空）。
@@ -184,4 +184,28 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     fs.writeFileSync(mounted, Buffer.from([1]));
     expect(shim.resolveFile(mounted)).toBe(mounted);
   });
+
+  // cr-1803：设置分层工作区层读口——登记条目 settings 经 ac-ledger 纯读面单源
+  //（与宿主 workspace 薄面同形；读取器经 ctx.workspace 软取）
+  it('cr-1803 conversationSettings / conversationUnit：挂载会话 → 条目 settings；未挂载 / 无设置 / 非法键 = undefined', () => {
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'),
+      JSON.stringify([{ id: 'ws-s', name: '项目', path: WS_DIR, createdAt: 't', updatedAt: 't', settings: { 'shell-tools': { defaultTimeout: 5000 } } }]), 'utf-8');
+    seed('conv-s', 'ws-s');
+    seed('conv-n', 'ws-ghost');
+    const shim = new WorkspaceShim(new Context(), ROOT);
+    expect(shim.conversationSettings('conv-s')).toEqual({ 'shell-tools': { defaultTimeout: 5000 } });
+    expect(shim.conversationUnit('conv-s', 'shell-tools')).toEqual({ defaultTimeout: 5000 });
+    expect(shim.conversationUnit('conv-s', 'absent')).toBeUndefined();
+    expect(shim.conversationSettings('conv-n')).toBeUndefined();
+    expect(shim.conversationSettings('../escape')).toBeUndefined();
+    // 读取器联调：壳树里经 ctx.get('workspace') 取到的就是本垫片
+    const ctx = new Context();
+    new WorkspaceShim(ctx, ROOT);
+    const r = settingLayers(ctx, { agentId: 'neko', conversationId: 'conv-s' });
+    expect(r.workspaceUnit('shell-tools')).toEqual({ defaultTimeout: 5000 });
+    expect(pickLayered(r.chain('shell-tools', 'defaultTimeout'), undefined, 0))
+      .toEqual({ value: 5000, layer: '工作区设置（conv-s 挂载工作区 settings.shell-tools.defaultTimeout）' });
+  });
+
 });

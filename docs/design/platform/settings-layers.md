@@ -1,7 +1,7 @@
 # 设置分层解析（settings-layers）
 
-> 性质：域深设计——「会话 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
-> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）· cr-1759 2026-12-15（`normalize` 收成单函数——Agent 层并入四档后各层值域分叉消解，唯一消费方两层同一归一）
+> 性质：域深设计——「会话 → 工作区 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
+> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）· cr-1759 2026-12-15（`normalize` 收成单函数——Agent 层并入四档后各层值域分叉消解，唯一消费方两层同一归一）· cr-1803 2026-12-17（增**工作区层**：会话 → 工作区 → Agent → 全局 → 缺省——会话挂载工作区的登记条目内嵌 `settings`，经 `ctx.workspace.conversationSettings(cid)` 软取；`chain` 增 W 候选、`unit` 三层合成、新增 `workspaceUnit`；`unit` 无 agentId 改按在场层合成）
 > 读者：要读任何一层设置（approval / timezone / archive 预算 / 行单元配置…）的消费方作者；新增设置键或新设置消费点前读。
 
 ## 一、设计目标
@@ -18,6 +18,7 @@
 |---|---|---|---|
 | 会话 | `meta/conv-settings/<cid>.json`（conv-settings 域；**扁平字符串键，与单元键不同名**——approval ↔ permission-gate.onAsk） | `convSettings.effective(cid)`（无人桶恒 `{}`，cr-1083） | 有会话键且给了 `sessionKey` |
 | 会话快照 | `sessions/<uuid>/session.json` 的 approval（子任务 / 入向任务会话固化发起会话意愿，cr-1393 / cr-1495） | `conversation.readSessionSnapshot(uuid)`——消费方软取（仅 approval 一键、按 `origin` 分流、subagent 臂未设即终局 ask——不入读取器） | `origin` ∈ {subagent, inbound} |
+| 工作区层（cr-1803） | `meta/workspaces.json` 登记条目 `settings.<unit>`（与 `AgentConfig.settings` 同形；会话挂载 = `meta/sessions/<cid>.json` 的 `workspaceId`） | `ctx.workspace.conversationSettings(cid)`（壳 `WorkspaceShim` / 宿主 `workspace` 薄面行同形——cid → wsId → 条目，解析单源 `ac-ledger` `conversationWorkspaceOf`） | 会话挂载了工作区且条目有该单元（未挂载 / 未登记 / 服务缺席 = 该层空） |
 | Agent 差异层 | `agents/<id>/<unit>.json` 单元文件 | `ctx.agents.get(id).settings[unit]`（宿主 `AgentsEditService.get` / 壳 `AgentsShim.get` 同形——agents 面唯一要求，cr-1586） | 有 `agentId`（无身份 / 未知 id = 无 Agent 层） |
 | 全局层 | `config.json` 顶层 `settings` 域 | `ctx.config.get('settings')` | 恒在（config 行缺席 = 该层空） |
 | 缺省 | 行 options / 行内常量 | 消费方自持 | —— |
@@ -37,12 +38,13 @@
 
 | 方法 | 返回 | 缺席降级 |
 |---|---|---|
+| `workspaceUnit(unit)` | 工作区层单元原值（归因需要分层时用；cr-1803） | 未挂载 / 未登记 / 无单元 / 面无该方法 → undefined |
 | `session()` | conv-settings 决策面（effective） | 无会话键 / 服务缺席 → `{}` |
 | `agentUnit(unit)` | Agent 差异层原值（归因需要分层时用） | 无 agentId / 单元缺席 → undefined |
 | `globalUnit(unit)` | 全局层单元原值 | config 缺席 / settings 非对象 → undefined |
 | `globalPath(path)` | 全局层点路径值（与 `ConfigService.get` 点路径同语义，中途非对象 → undefined） | 同上 |
-| `unit(unit)` | 合成单元（纯函数 `settingsOf`：全局层打底、Agent 层覆盖）；非对象单元值 → undefined（对象守卫内置） | 无 agentId → undefined；agents 面缺席 / 未知 id → 仅全局层 |
-| `chain(unit, key, { sessionKey?, normalize? })` | 标准候选序列（层名同形；`normalize` 对链上每个候选同款应用——未传 = 原值透传） | 各层空即候选值 undefined |
+| `unit(unit)` | 合成单元（纯函数 `settingsOf` / `deepMerge`：全局层打底 → 工作区层覆盖 → Agent 层覆盖，cr-1803 起按**在场层**合成）；非对象单元值 → undefined（对象守卫内置） | 各层缺席即跳过；agents 面缺席 / 未知 id → 不取 Agent 层 |
+| `chain(unit, key, { sessionKey?, normalize? })` | 标准候选序列（层名同形；`normalize` 对链上每个候选同款应用——未传 = 原值透传）：会话键 > 工作区 > Agent > 全局 | 各层空即候选值 undefined（候选恒在位——层名稳定） |
 
 `recordOf(v)`：对象守卫词汇（普通对象原样，其余 → undefined）——消费方持原值层（`agentUnit` / `globalUnit`）时用。
 
@@ -51,6 +53,7 @@
 | 层 | 文案 |
 |---|---|
 | 会话 | `会话键 <sessionKey>（<cid>）` |
+| 工作区 | `工作区设置（<cid> 挂载工作区 settings.<unit>.<key>）` |
 | Agent | `Agent 设置（agents/<agentId>/<unit>.json）` |
 | 全局 | `全局 config（config.json settings.<unit>.<key>）` |
 | 缺省 | `缺省`（可自述来源：`'缺省（四层均未配置）'` / `'行缺省'`） |
@@ -60,6 +63,10 @@
 | 文件 | 职责 |
 |---|---|
 | `packages/ac-agents-core/src/settings-layers.ts` | 词汇 + `pickLayered` + `settingLayers` + `recordOf`；单测 `tests/settings-layers.test.ts` |
+| `packages/ac-core-utils/src/workspaces.ts` | 工作区登记表读写面（cr-583）；cr-1803 条目 `settings` 字段 + `updateWorkspace` 按单元 patch（对象 = 替换 / null = 删）+ `workspaceOf` / `workspaceUnitOf` / `workspaceSettingsOf` 读口；单测 `tests/workspaces.test.ts` |
+| `packages/ac-ledger/src/user.ts` | `conversationWorkspaceOf` / `conversationWorkspaceUnitOf`：cid → 条目 / 单元纯读面（宿主行与壳垫片共用单源）；单测 `tests/user-workspace.test.ts` |
+| `packages/ac-host-rows/src/workspace-row.ts` | 宿主 `workspace` 薄面行（host.yml 基座行 `workspace`，cr-1803）——与壳 `WorkspaceShim` 同形的 `conversationSettings` 读口；此前宿主树无此面 = 宿主消费点看不到 W 层（归因错层）；单测 `tests/workspace-row.test.ts` 以读取器联调锁定 |
+| `packages/ac-host-webui/src/web-api.ts` | `PATCH /api/workspaces/:id` 增 `settings` 写口（形状闸 fail-loud）——设置「工作区设置」节的落盘面 |
 | `packages/ac-shell-rows/src/shims.ts` `AgentsShim.settingsOf` | cr-1561 补全局层（读 `ctx.config`——shell.yml 恒装 config 行）：壳侧 `settingsOf` 消费方与主线同形；此前恒 undefined（cr-1290 事故背景） |
 | `packages/ac-host-rows/src/agents-row.ts` `AgentsEditService.get` | 宿主 agents 面的 Agent 层消费口（cr-1586 补——与 `has` 同为主线契约面镜像；此前读取器假定宿主面有 `settingsOf`，宿主进程内取 Agent 层即 TypeError）；`agents-row.test.ts` 以读取器联调锁定 |
 | 设置面板（编辑面，非消费面；cr-1760） | 同一单元键的两个层由同一份字段声明渲染：Agent 层 = Agent 设置「行配置」分区（`raw.units` 草稿 → `agents/update-config` `patch.settings[unit]`），全局层 = 全局设置派生组（`config/set`）；写后各层原值即本读取器的输入——契约见 [global-config-declaration.md §八](global-config-declaration.md) |
@@ -90,4 +97,7 @@
 | 两层链不必套 pickLayered | 直白优先——`??` 一行可读时不引入候选数组 |
 | 会话快照臂不入读取器 | 仅 approval 一键 + 按 origin 分流 + subagent 终局语义——通用化无第二消费方 |
 | 读取器 Agent 层只要求 `ctx.agents.get`，`unit()` 由读取器自合成（cr-1586） | `agents` 槽的宿主实现（`AgentsEditService`）与壳垫片（`AgentsShim`）唯一同形面是 `get`；依赖 `settingsOf` 等于假定主线 `AgentsService` 仍在位——宿主内 TypeError → 入口未接 → unhandledRejection → 宿主进程退出 |
+| 工作区层插在 Agent 之上、全部声明单元进链（cr-1803，用户裁决） | 串行链插任何固定位置都必有一类键错序——Agent 层答「谁在执行」、工作区答「在哪执行」，两类键最优序相反；分支形态（挂了走 W 臂否则走 Agent 臂）会无谓丢失不重叠键集。裁决取最简形态：W 候选恒在位（有值即覆盖 / 并集，无值即短路），序 = 会话 → W → Agent → 全局（进入项目时项目规矩压过 Agent 习惯；W 键集与对象轴键不重叠）；全部单元进链免按单元放开的来回遗漏 |
+| 载体 = 登记条目内嵌 `settings`（数据根内，Agent 沙箱不可达） | 安全键（permission-gate 等）亦进链——载体必须在可信数据区；工作区目录内约定文件（`<ws>/.agentchat/`）随仓库走但是不可信输入（克隆仓库自带 + Agent 可写），作第二阶段候选，届时需 trust 门——对链模型零影响（只是 W 层内部多一个来源） |
+| `unit` 无 agentId 改按在场层合成（cr-1803） | 旧「无 agentId → undefined」是实现事实非有消费方依赖的契约（三个 `unit()` 消费方都带 agentId）；五层读取器下按在场层合成更自洽——否则有会话无身份的宿主面拿不到全局 ∪ 工作区 |
 | `chain` 增 `normalize` 候选归一，不给候选加层种类标记（cr-1688；cr-1759 收成单函数） | cr-1688 时同一单元键的 Agent 层三值 / 全局层四档值域分叉——按下标区分候选 = 隐式耦合链序，候选带层种类枚举 = 为单一消费方扩契约，故归一放候选构造处；cr-1759 用户裁决 Agent 层并入四档，分叉消解，按层分给的形态零分叉消费方——收成单函数（最少抽象：不为已消失的分叉保留机制） |

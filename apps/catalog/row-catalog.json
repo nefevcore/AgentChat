@@ -152,6 +152,12 @@
       "path": "packages/ac-host-rows"
     },
     {
+      "id": "workspace",
+      "tree": "host",
+      "description": "宿主 workspace 薄面（设置分层工作区层读口：会话挂载工作区 → 条目 settings；与壳 WorkspaceShim 同形，cr-1803）",
+      "path": "packages/ac-host-rows"
+    },
+    {
       "id": "session-index",
       "tree": "host",
       "description": "会话源文件指针索引（SQLite WAL 纯缓存——读面指纹短路 + subcall 定位；摘除即全扫回落）",

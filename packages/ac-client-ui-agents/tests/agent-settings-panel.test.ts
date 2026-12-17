@@ -35,6 +35,8 @@ import { resetClientRuntime, setClientRuntime } from 'ac-client-runtime';
 import { initSettingsTabs } from 'ac-client-ui-settings/client/api';
 import AgentSettingsHost from '../client/AgentSettingsHost.vue';
 import AgentListPane from '../client/AgentListPane.vue';
+// cr-1803：清单列 / 搜索 / 开合归 ui-settings 双栏节壳——本组用例挂「壳 + Agent 行插槽」
+import { SettingsListFormLayout } from 'ac-client-ui-settings/client/api';
 import AgentCreateDialog from '../client/AgentCreateDialog.vue';
 import AgentPane from '../client/AgentPane.vue';
 import { readFileSync } from 'node:fs';
@@ -124,15 +126,38 @@ function typeInto(input: HTMLInputElement, value: string): void {
 
 const POOLS = { llmProviders: { zai: { defaultModel: 'glm-4.6' } } };
 
-describe('cr-1700 · 清单列（AgentListPane）', () => {
+describe('cr-1700 · 清单列（SettingsListFormLayout 壳 + AgentListPane 行渲染；cr-1803 上移）', () => {
   const agents = [
     { id: 'abap-dev', name: 'ABAP 开发顾问', toolMode: 'tc-programmatic', model: 'glm-4.6', provider: 'zai', levels: { browser: 'manipulate' } },
     { id: 'plain', name: '普通助手' },
   ];
 
+  /** 壳 + 行插槽挂载（宿主 AgentSettingsHost 的形态——此处不带表单体，只验清单列） */
+  function mountList(listAgents: typeof agents, pools: typeof POOLS, activeId: string, listeners: Record<string, (...a: never[]) => void> = {}): HTMLElement {
+    const wrap = {
+      render: () => h(SettingsListFormLayout as never, {
+        items: listAgents.map((a) => ({ id: a.id, searchText: `${a.name || a.id} ${a.id}`, pickerLabel: `${a.name || a.id} · ${a.id}` })),
+        activeId,
+        searchPlaceholder: '搜索 Agent',
+        itemNoun: 'Agent',
+        hasSelection: true,
+        onSelect: (id: string) => listeners.onSelect?.(id),
+      }, {
+        row: ({ item, active }: { item: { id: string }; active: boolean }) => h(AgentListPane as never, {
+          agent: listAgents.find((a) => a.id === item.id)!,
+          pools,
+          active,
+          onSelect: (id: string) => listeners.onSelect?.(id),
+          onDelete: (id: string) => listeners.onDelete?.(id),
+        }),
+      }),
+    };
+    return mount(wrap, {});
+  }
+
   it('行只陈述身份（名称 / ID）：档位徽章 / 模型摘要随列表页形态退役；选中位高亮', async () => {
     const selects: string[] = [];
-    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: 'abap-dev' }, { onSelect: (id: string) => selects.push(id) });
+    const root = mountList(agents, POOLS, 'abap-dev', { onSelect: (id: string) => selects.push(id) });
     await tick();
     const text = root.textContent ?? '';
     expect(text).toContain('ABAP 开发顾问');
@@ -142,7 +167,7 @@ describe('cr-1700 · 清单列（AgentListPane）', () => {
     const rows = root.querySelectorAll<HTMLButtonElement>('.as-row-main');
     expect(rows).toHaveLength(2);
     // 选中态落在行底座（底色 + 删除钮常显），主区持 aria-current
-    expect(rows[0]!.closest('.as-row')?.classList.contains('is-selected')).toBe(true);
+    expect(rows[0]!.closest('.slf-row')?.classList.contains('is-selected')).toBe(true); // 底座归壳（cr-1803）
     expect(rows[0]!.getAttribute('aria-current')).toBe('true');
     expect(rows[1]!.getAttribute('aria-current')).toBeNull();
     rows[1]!.click();
@@ -152,7 +177,7 @@ describe('cr-1700 · 清单列（AgentListPane）', () => {
   it('行内删除（cr-1720）：删除钮在主区外——点击 emit delete 且不触发选中；只有选中行的钮进 Tab 序', async () => {
     const selects: string[] = [];
     const deletes: string[] = [];
-    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: 'abap-dev' }, {
+    const root = mountList(agents, POOLS, 'abap-dev', {
       onSelect: (id: string) => selects.push(id),
       onDelete: (id: string) => deletes.push(id),
     });
@@ -170,37 +195,35 @@ describe('cr-1700 · 清单列（AgentListPane）', () => {
   });
 
   it('搜索按名称 / ID 过滤，脚注出计数；无匹配有提示', async () => {
-    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: '' });
+    const root = mountList(agents, POOLS, '');
     await tick();
     typeInto(root.querySelector<HTMLInputElement>('input')!, 'abap');
     await tick();
-    expect(root.querySelectorAll('.as-row')).toHaveLength(1);
+    expect(root.querySelectorAll('.slf-row')).toHaveLength(1);
     expect(root.textContent).toContain('1 / 2 个');
     typeInto(root.querySelector<HTMLInputElement>('input')!, 'zzz');
     await tick();
-    expect(root.querySelectorAll('.as-row')).toHaveLength(0);
+    expect(root.querySelectorAll('.slf-row')).toHaveLength(0);
     expect(root.textContent).toContain('无匹配的 Agent');
   });
 
   it('滚动条显隐归 kit 全站委托（cr-1773）：面板不再自接线（cr-1720 的本地 scrollReveal 退役）', async () => {
-    const root = mount(AgentListPane, { agents, pools: POOLS, activeId: '' });
+    const root = mountList(agents, POOLS, '');
     await tick();
-    const scroller = root.querySelector<HTMLElement>('.as-scroll')!;
+    const scroller = root.querySelector<HTMLElement>('.slf-list-rows')!;
     scroller.dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
     expect(scroller.classList.contains('sb-on')).toBe(false);
-    for (const f of ['AgentListPane.vue', 'AgentPane.vue', 'AgentList.vue', 'agentSettings.css']) {
+    // 滚动条槽位（cr-1808）：表单体（滚动面）右内边距 = kit 细滚动条槽 6 + 留白 6——卡片描边不与条重叠
+    expect(readFileSync(join(here, '../client/../../ac-client-ui-settings/client/settingsForm.css'), 'utf8')).toContain('overflow-y: auto; padding-right: 12px;');
+    for (const f of ['AgentListPane.vue', 'AgentPane.vue', 'AgentList.vue', '../../ac-client-ui-settings/client/settingsListForm.css', '../../ac-client-ui-settings/client/settingsForm.css']) {
       expect(readFileSync(join(here, '../client', f), 'utf8'), f).not.toMatch(/scrollReveal|classList\.\w+\(['"]is-on|scroll-visible|sb-reveal|scrollbar-(width|color)\s*:/);
     }
   });
 
   it('未配置模型提示：无模型且池无连接出 warn 徽章；虚拟身份不判', async () => {
 
-    const root = mount(AgentListPane, {
-      agents: [{ id: 'x', name: '甲' }, { id: 'user', name: '我', virtual: true }],
-      pools: { llmProviders: {} },
-      activeId: '',
-    });
+    const root = mountList([{ id: 'x', name: '甲' }, { id: 'user', name: '我', virtual: true }] as typeof agents, { llmProviders: {} }, '');
     await tick();
     expect(root.querySelectorAll('.ui-badge.warn')).toHaveLength(1);
     expect(root.textContent).toContain('未配置模型');
@@ -1033,7 +1056,7 @@ describe('cr-1700 · 宿主编排（AgentSettingsHost）', () => {
     const root = mount(AgentSettingsHost, {});
     await settle();
     expect(rowsOf(root)).toHaveLength(2);
-    expect(rowsOf(root)[0]!.closest('.as-row')?.classList.contains('is-selected')).toBe(true);
+    expect(rowsOf(root)[0]!.closest('.slf-row')?.classList.contains('is-selected')).toBe(true); // 底座归壳（cr-1803）
     expect(formName(root)).toContain('甲');
 
     expect(root.querySelectorAll('.ui-tab')).toHaveLength(0);

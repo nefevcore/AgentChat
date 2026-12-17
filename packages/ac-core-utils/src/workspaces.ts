@@ -21,6 +21,9 @@ export interface WorkspaceRegistration {
   path: string;
   createdAt: string;
   updatedAt: string;
+  /** 工作区设置层（cr-1803）：单元键 → 单元对象（与 AgentConfig.settings 同形）——
+   *  设置取值链会话 → 工作区 → Agent → 全局 → 缺省的 W 层载体 */
+  settings?: Record<string, unknown>;
 }
 
 /** 登记表落点（数据分层第二层）：meta/workspaces.json——写侧恒新位置 */
@@ -89,16 +92,35 @@ export function registerWorkspace(dataRoot: string, wsPath: string, name?: strin
   return item;
 }
 
+/** 单元对象守卫（非对象 → 忽略） */
+function unitRecordOf(v: unknown): Record<string, unknown> | undefined {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
+/**
+ * 工作区设置层写入（cr-1803）：patch.settings[unit] 为对象 = 替换该单元
+ *（与 Agent 单元文件同款「单元整体写」语义）；为 null = 删单元。其余键不动。
+ */
 export function updateWorkspace(
   dataRoot: string,
   id: string,
-  patch: { name?: string; path?: string },
+  patch: { name?: string; path?: string; settings?: Record<string, unknown | null> },
 ): WorkspaceRegistration | undefined {
   const docs = read(dataRoot);
   const item = docs.find((w) => w.id === id);
   if (item === undefined) return undefined;
   if (patch.name !== undefined) item.name = patch.name;
   if (patch.path !== undefined) item.path = patch.path;
+  if (patch.settings !== undefined) {
+    const next: Record<string, unknown> = { ...(unitRecordOf(item.settings) ?? {}) };
+    for (const [unit, v] of Object.entries(patch.settings)) {
+      const obj = unitRecordOf(v);
+      if (obj !== undefined) next[unit] = obj;
+      else delete next[unit]; // null / 非对象 = 删单元
+    }
+    if (Object.keys(next).length === 0) delete item.settings; // 全空 = 不留空壳
+    else item.settings = next;
+  }
   item.updatedAt = new Date().toISOString();
   write(dataRoot, docs);
   return item;
@@ -115,4 +137,19 @@ export function removeWorkspace(dataRoot: string, id: string): boolean {
 /** 会话挂载工作区 → 登记路径（树基准解析面——未登记 = null） */
 export function workspacePathOf(dataRoot: string, wsId: string): string | null {
   return listWorkspaces(dataRoot).find((w) => w.id === wsId)?.path ?? null;
+}
+
+/** 工作区登记条目（未登记 = undefined） */
+export function workspaceOf(dataRoot: string, wsId: string): WorkspaceRegistration | undefined {
+  return listWorkspaces(dataRoot).find((w) => w.id === wsId);
+}
+
+/** 会话挂载工作区 → 设置层原值（cr-1803：条目 settings[unit]；未登记 / 无单元 = undefined） */
+export function workspaceUnitOf(dataRoot: string, wsId: string, unit: string): unknown {
+  return workspaceOf(dataRoot, wsId)?.settings?.[unit];
+}
+
+/** 会话挂载工作区 → 设置层整表（cr-1803：条目 settings 本体；未登记 / 无 = undefined） */
+export function workspaceSettingsOf(dataRoot: string, wsId: string): Record<string, unknown> | undefined {
+  return unitRecordOf(workspaceOf(dataRoot, wsId)?.settings);
 }

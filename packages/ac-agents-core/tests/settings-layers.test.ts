@@ -1,7 +1,8 @@
 // ============================================================
 // ac-agents-core/tests/settings-layers.test.ts —— 设置分层解析单源（cr-1561）
 //   · pickLayered：首见合法值 / 非法跳层 / 缺省归因 / falsy 合法值
-//   · settingLayers：四层读面 + 服务缺席降级 + chain 层名同形 + 宿主面形态（仅 get，cr-1586）
+//   · settingLayers：五层读面 + 服务缺席降级 + chain 层名同形 + 宿主面形态（仅 get，cr-1586）
+//   · 工作区层（cr-1803）：会话 → 工作区 → Agent → 全局——挂载有值命中 / 未挂载层空同形
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { pickLayered, settingLayers, recordOf, DEFAULT_LAYER, type SettingEnv } from '../src/settings-layers.ts';
@@ -83,12 +84,13 @@ describe('settingLayers', () => {
     expect(r.globalUnit('x')).toBeUndefined();
     expect(r.globalPath('x.y')).toBeUndefined();
     expect(r.unit('x')).toBeUndefined();
-    expect(r.chain('timers', 'timezone').map((c) => c.layer)).toEqual(['Agent 设置（agents/?/timers.json）', '全局 config（config.json settings.timers.timezone）']);
+    expect(r.chain('timers', 'timezone').map((c) => c.layer)).toEqual(['工作区设置（? 挂载工作区 settings.timers.timezone）', 'Agent 设置（agents/?/timers.json）', '全局 config（config.json settings.timers.timezone）']);
+    expect(r.workspaceUnit('timers')).toBeUndefined();
   });
 
-  it('无 agentId 时无 Agent 层（宿主直调面：无身份 = 不读 agents 面）', () => {
+  it('无 agentId 时无 Agent 层（宿主直调面：无身份 = 不读 agents 面）；unit 按在场层合成（cr-1803 起不再恒 undefined）', () => {
     const r = settingLayers(envOf({ agents, config }), { conversationId: 'u~a' });
-    expect(r.unit('timers')).toBeUndefined();
+    expect(r.unit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
     expect(r.agentUnit('timers')).toBeUndefined();
     expect(r.globalUnit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
   });
@@ -98,17 +100,19 @@ describe('settingLayers', () => {
     expect(settingLayers(envOf({ agents }), { agentId: 'a' }).unit('timers')).toEqual({ timezone: 'Agent TZ' });
     expect(settingLayers(envOf({}), { agentId: 'a' }).unit('timers')).toBeUndefined();
     expect(settingLayers(envOf({ agents }), { agentId: 'ghost' }).unit('timers')).toBeUndefined(); // 未知 id = 无 Agent 层
-    expect(settingLayers(envOf({ agents }), { agentId: 'a' }).chain('timers', 'timezone')[0]).toEqual({ layer: 'Agent 设置（agents/a/timers.json）', value: 'Agent TZ' });
+    expect(settingLayers(envOf({ agents }), { agentId: 'a' }).chain('timers', 'timezone')[1]).toEqual({ layer: 'Agent 设置（agents/a/timers.json）', value: 'Agent TZ' });
   });
 
   it('chain：会话层仅 sessionKey 给定且有会话键时出现；层名同形', () => {
     const r = settingLayers(envOf({ agents, config, convSettings: conv }), { agentId: 'a', conversationId: 'u~a' });
     expect(r.chain('permission-gate', 'onAsk', { sessionKey: 'approval' })).toEqual([
       { layer: '会话键 approval（u~a）', value: 'deny' },
+      { layer: '工作区设置（u~a 挂载工作区 settings.permission-gate.onAsk）', value: undefined },
       { layer: 'Agent 设置（agents/a/permission-gate.json）', value: undefined },
       { layer: '全局 config（config.json settings.permission-gate.onAsk）', value: undefined },
     ]);
     expect(r.chain('timers', 'timezone')).toEqual([
+      { layer: '工作区设置（u~a 挂载工作区 settings.timers.timezone）', value: undefined },
       { layer: 'Agent 设置（agents/a/timers.json）', value: 'Agent TZ' },
       { layer: '全局 config（config.json settings.timers.timezone）', value: 'Global TZ' },
     ]);
@@ -122,6 +126,7 @@ describe('settingLayers', () => {
     const words = (v: unknown) => (v === 'allow' || v === 'allow-full' || v === 'ask' || v === 'deny' ? v : undefined);
     expect(r.chain('permission-gate', 'onAsk', { sessionKey: 'approval', normalize: words }).map((c) => [c.layer, c.value])).toEqual([
       ['会话键 approval（u~a）', 'deny'],
+      ['工作区设置（u~a 挂载工作区 settings.permission-gate.onAsk）', undefined],
       ['Agent 设置（agents/a/permission-gate.json）', undefined], // 不认的词 → 跳层
       ['全局 config（config.json settings.permission-gate.onAsk）', 'allow-full'],
     ]);
@@ -132,6 +137,63 @@ describe('settingLayers', () => {
     expect(r.agentUnit('persona')).toBe('text-shape');
     expect(r.chain('persona', 'text')[0].value).toBeUndefined();
   });
+  // cr-1803 工作区层：会话 → 工作区 → Agent → 全局。W 层经 ctx.workspace.
+  // conversationSettings(cid) 软取（壳 WorkspaceShim / 宿主 workspace 薄面同形）。
+  describe('工作区层（cr-1803）', () => {
+    /** 挂载工作区条目 settings（仅 u~a 会话挂载；其余会话 = 未挂载） */
+    const workspace = {
+      conversationSettings: (cid: string) => (cid === 'u~a'
+        ? { 'shell-tools': { defaultTimeout: 5000, outputMaxLen: 100 } }
+        : undefined),
+    };
+
+    it('chain 序：会话 → 工作区 → Agent → 全局——W 有值键命中 W，W 无值键落到 Agent / 全局', () => {
+      const r = settingLayers(envOf({ agents, config, workspace }), { agentId: 'a', conversationId: 'u~a' });
+      expect(r.workspaceUnit('shell-tools')).toEqual({ defaultTimeout: 5000, outputMaxLen: 100 });
+      const chain = r.chain('shell-tools', 'defaultTimeout');
+      expect(chain.map((c) => c.layer)).toEqual([
+        '工作区设置（u~a 挂载工作区 settings.shell-tools.defaultTimeout）',
+        'Agent 设置（agents/a/shell-tools.json）',
+        '全局 config（config.json settings.shell-tools.defaultTimeout）',
+      ]);
+      expect(pickLayered(chain, undefined, 0)).toEqual({ value: 5000, layer: chain[0].layer });
+      // W 无该键 → Agent 层命中；Agent 也无 → 全局层
+      expect(pickLayered(r.chain('timers', 'holidays'), undefined, []).value).toEqual(['1-1']);
+      expect(pickLayered(r.chain('timers', 'timezone'), undefined, '').layer).toBe('Agent 设置（agents/a/timers.json）');
+    });
+
+    it('unit 三层合成：全局打底 → 工作区覆盖 → Agent 覆盖（同名键后者胜，异名键并存）', () => {
+      const cfg = { get: (key: string) => (key === 'settings'
+        ? { 'shell-tools': { defaultTimeout: 1000, maxTimeout: 90000, outputMaxLen: 200 } }
+        : undefined) };
+      const ag = { get: () => ({ id: 'a', settings: { 'shell-tools': { maxTimeout: 60000 } } }) };
+      const r = settingLayers(envOf({ agents: ag, config: cfg, workspace }), { agentId: 'a', conversationId: 'u~a' });
+      expect(r.unit('shell-tools')).toEqual({ defaultTimeout: 5000, maxTimeout: 60000, outputMaxLen: 100 });
+      // 仅工作区 + 全局（无 agentId）：W 覆盖全局
+      expect(settingLayers(envOf({ config: cfg, workspace }), { conversationId: 'u~a' }).unit('shell-tools'))
+        .toEqual({ defaultTimeout: 5000, maxTimeout: 90000, outputMaxLen: 100 });
+    });
+
+    it('未挂载 / 无 conversationId / 服务缺席 / 面无该方法 = W 层空，链与 unit 同形不断', () => {
+      const full = envOf({ agents, config, workspace });
+      expect(settingLayers(full, { agentId: 'a', conversationId: 'other' }).workspaceUnit('shell-tools')).toBeUndefined();
+      expect(settingLayers(full, { agentId: 'a' }).workspaceUnit('shell-tools')).toBeUndefined();
+      expect(settingLayers(envOf({ agents, config }), { agentId: 'a', conversationId: 'u~a' }).workspaceUnit('shell-tools')).toBeUndefined();
+      // 旧壳垫片（无 conversationSettings）：可选方法软取不抛
+      const r = settingLayers(envOf({ agents, config, workspace: {} }), { agentId: 'a', conversationId: 'u~a' });
+      expect(r.workspaceUnit('shell-tools')).toBeUndefined();
+      expect(r.unit('timers')).toEqual({ timezone: 'Agent TZ', holidays: ['1-1'] });
+    });
+
+    it('非对象条目 settings / 非对象单元值 → 层空 / 单元 undefined（对象守卫内置）', () => {
+      const r = settingLayers(envOf({ workspace: { conversationSettings: () => 'garbage' } }), { conversationId: 'u~a' });
+      expect(r.workspaceUnit('x')).toBeUndefined();
+      const r2 = settingLayers(envOf({ workspace: { conversationSettings: () => ({ persona: 'text-shape' }) } }), { conversationId: 'u~a' });
+      expect(r2.workspaceUnit('persona')).toBe('text-shape');
+      expect(r2.unit('persona')).toBeUndefined();
+    });
+  });
+
 
   it('config.settings 非对象（损坏文件）→ 全局层空而非抛', () => {
     const r = settingLayers(envOf({ config: { get: () => 'garbage' } }), {});

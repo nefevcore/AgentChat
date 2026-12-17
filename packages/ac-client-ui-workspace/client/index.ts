@@ -38,6 +38,8 @@ export interface Workspace {
   path: string;
   createdAt: string;
   updatedAt: string;
+  /** 工作区设置层（cr-1803）：单元键 → 单元对象——设置取值链会话 → 工作区 → Agent → 全局 → 缺省的 W 层载体 */
+  settings?: Record<string, unknown>;
 }
 
 // ---- 工作区文件树（M27.2-2 layout 件出包随件迁：WorkspaceTree 消费；
@@ -71,7 +73,8 @@ export function createWorkspace(payload: { path: string; name?: string }): Promi
   });
 }
 
-export function updateWorkspace(id: string, payload: { name?: string; path?: string }): Promise<{ workspace: Workspace }> {
+/** 改登记条目；settings（cr-1803）：单元 → 对象 = 替换单元、null = 删单元（服务端形状闸 fail-loud） */
+export function updateWorkspace(id: string, payload: { name?: string; path?: string; settings?: Record<string, unknown | null> }): Promise<{ workspace: Workspace }> {
   return jsonFetch(`/api/workspaces/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -110,6 +113,12 @@ export class WorkspaceBoardService extends Service {
 
   async rename(id: string, name: string): Promise<void> {
     await updateWorkspace(id, { name });
+    await this.refresh();
+  }
+
+  /** 工作区设置层写入（cr-1803）：按单元 patch 后重拉清单 */
+  async updateSettings(id: string, settings: Record<string, unknown | null>): Promise<void> {
+    await updateWorkspace(id, { settings });
     await this.refresh();
   }
 
@@ -190,6 +199,20 @@ export const workspaceClientPlugin = clientPlugin({
         } satisfies AuxSidebarPanelDef,
       },
     });
+    // 工作区设置节（cr-1803 settings:section 选举席贡献）：设置链 W 层的编辑面——
+    // 同一份 agentConfig 声明第三个 scope（DeclaredUnitFields scope=workspace），
+    // 左树数据化：meta.label 叶词条 + order 11（Agent 设置之后、默认会话设置之前）。
+    // 不贡献 meta.description（与 Agent 设置同款——自带头部 + 节根 height:100% 的
+    // 「清单 + 表单」双栏节）：壳层 .sp-main 是 block 滚动面，画了节头则节根 100%
+    // 叠在节头之下溢出 → 整面板跟着滚（cr-1803 实锤）。取值序说明住节内横幅
+    ctx.slots.inject('settings:section', () =>
+      ctx.slots.register('settings:section', {
+        id: 'webui-domain-workspace.settings',
+        component: defineAsyncComponent(() => import('./WorkspaceSettingsHost.vue')),
+        order: 11,
+        meta: { section: 'workspaceSettings', label: '工作区设置', group: 'main' },
+      }),
+    );
     await ctx.plugin(WorkspaceBoardService);
   },
 });

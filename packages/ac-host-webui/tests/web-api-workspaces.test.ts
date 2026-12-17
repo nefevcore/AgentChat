@@ -71,4 +71,27 @@ describe('/api/workspaces（cr-583：登记面 REST——前端 workspaceBoard �
     expect(JSON.parse(del.body)).toEqual({ deleted: true });
     expect(JSON.parse((await call(routes.get('GET /api/workspaces')!)).body).workspaces).toEqual([]);
   });
+
+  // cr-1803：PATCH 增 settings（工作区设置层写口——设置链 W 层载体）
+  it('PATCH settings：对象 = 替换单元、null = 删单元；坏形状 400；未命中 404；GET 回读', async () => {
+    const { routes } = captureRoutes();
+    const get = routes.get('GET /api/workspaces')!;
+    const ws = JSON.parse((await call(routes.get('POST /api/workspaces')!, { body: { path: 'C:\\a' } })).body).workspace;
+    const patch = routes.get('PATCH /api/workspaces/:id')!;
+    const ok = await call(patch, { params: { id: ws.id }, body: { settings: { 'shell-tools': { defaultTimeout: 5000 }, memory: { enabled: true } } } });
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body).workspace.settings).toEqual({ 'shell-tools': { defaultTimeout: 5000 }, memory: { enabled: true } });
+    expect(JSON.parse((await call(get)).body).workspaces[0].settings).toEqual({ 'shell-tools': { defaultTimeout: 5000 }, memory: { enabled: true } });
+    // null = 删单元（其余单元不动）；再删尽 = settings 键消失
+    const del = await call(patch, { params: { id: ws.id }, body: { settings: { 'shell-tools': null } } });
+    expect(JSON.parse(del.body).workspace.settings).toEqual({ memory: { enabled: true } });
+    const delAll = await call(patch, { params: { id: ws.id }, body: { settings: { memory: null } } });
+    expect('settings' in JSON.parse(delAll.body).workspace).toBe(false);
+    // 坏形状 fail-loud：整表非对象 / 数组 / 单元值非对象非 null
+    for (const bad of [null, [], { u: 'x' }, { u: [] }]) {
+      expect((await call(patch, { params: { id: ws.id }, body: { settings: bad } })).status).toBe(400);
+    }
+    expect((await call(patch, { params: { id: 'ws-ghost' }, body: { settings: { u: {} } } })).status).toBe(404);
+  });
+
 });

@@ -26,9 +26,9 @@ const skeletonDefs = skeletonRows.map(toDef);
 const capabilityDefs = capabilityRows.map(toDef);
 
 describe('行集目录对账（manifest R8 恒等式）', () => {
-  it('总行数 74 = 宿主 30 + 壳 44（cr-1121：host-face 贡献行 +2；cr-1165：fs-source 采集行；cr-1066：permission-gate 骨架新增；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse 骨架新增；cr-1404：inbound + inbound-face 宿主行；cr-1653 file-snapshots 转正；cr-1791 computer 能力行；cr-1793 issue-tools 退役）', () => {
-    expect(catalog.rows).toHaveLength(74);
-    expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(30);
+  it('总行数 75 = 宿主 31 + 壳 44（cr-1121：host-face 贡献行 +2；cr-1165：fs-source 采集行；cr-1066：permission-gate 骨架新增；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse 骨架新增；cr-1404：inbound + inbound-face 宿主行；cr-1653 file-snapshots 转正；cr-1791 computer 能力行；cr-1793 issue-tools 退役；cr-1803 workspace 宿主薄面行）', () => {
+    expect(catalog.rows).toHaveLength(75);
+    expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(31);
     expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(44);
   });
 
@@ -55,7 +55,7 @@ describe('行集目录对账（manifest R8 恒等式）', () => {
     const menu = () => mergeMenu({ skeleton: skeletonDefs });
     expect(menu().entries.length).toBeGreaterThan(0);
     expect(menu().entries.map((e) => e.id)).not.toContain('dev-tools'); // 勘误剔除行不在目录
-    expect(deriveHostRowset([], catalog).rowIds).toHaveLength(30); // cr-1121：timer-face/profile-face；cr-1165：fs-source；cr-1404：inbound/inbound-face
+    expect(deriveHostRowset([], catalog).rowIds).toHaveLength(31); // cr-1121：timer-face/profile-face；cr-1165：fs-source；cr-1404：inbound/inbound-face；cr-1803：workspace
     // cr-1022 批2：骨架 = 恒装面——能力目录行不进骨架菜单（成组选择由
     // patch/模板物化承担，取代 cr-1007 bundle 摘出语义）
     expect(menu().entries.map((e) => e.id)).not.toContain('plugin-dev');

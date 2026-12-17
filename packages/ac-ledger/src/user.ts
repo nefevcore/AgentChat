@@ -5,6 +5,7 @@ export { userSessionDir, metaSessionsDir, userMetaFile, isSingleSessionId, type 
 import { userMetaFile } from 'ac-ledger-core/src/user-core.ts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { workspaceOf, type WorkspaceRegistration } from 'ac-core-utils';
 import { conversationDirs } from './manage.ts';
 import { readLedgerHeader } from './reader.ts';
 
@@ -60,3 +61,23 @@ export function readSessionTitle(dataRoot: string, uuid: string): string | undef
   const title = raw.title;
   return typeof title === 'string' && title.trim() !== '' ? title : undefined;
 }
+
+/**
+ * 会话挂载工作区 → 登记条目（cr-1803 设置分层工作区层的纯读面）：meta/sessions/
+ * <uuid>.json 的 workspaceId → meta/workspaces.json 条目。未挂载 / 未登记 /
+ * 非法路径组件 = undefined（设置链上 = 该层空，消费方零分支）。
+ */
+export function conversationWorkspaceOf(dataRoot: string, uuid: string): WorkspaceRegistration | undefined {
+  const raw = readUserMetaObject(dataRoot, uuid);
+  const wsId = raw?.workspaceId;
+  return typeof wsId === 'string' && wsId !== '' ? workspaceOf(dataRoot, wsId) : undefined;
+}
+
+/**
+ * 会话挂载工作区 → 工作区设置层单元原值（settings.<unit>；cr-1803）。
+ * 未挂载 / 未登记 / 无该单元 = undefined。
+ */
+export function conversationWorkspaceUnitOf(dataRoot: string, uuid: string, unit: string): unknown {
+  return conversationWorkspaceOf(dataRoot, uuid)?.settings?.[unit];
+}
+

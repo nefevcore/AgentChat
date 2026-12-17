@@ -148,8 +148,12 @@ import { makeGroupsHostRow } from './groups-row.ts';
 export { makeGroupsHostRow };
 // 群读词汇（cr-712 下沉 ac-core-utils 单源）——转发出口保消费面 import 路径不变
 export { listGroupConfigs } from 'ac-core-utils';
+// —— 宿主 workspace 薄面行（cr-1803）：设置分层工作区层的宿主读口（与壳 WorkspaceShim 同形）——
+import { makeWorkspaceHostRow, WorkspaceHostService } from './workspace-row.ts';
+export { makeWorkspaceHostRow, WorkspaceHostService };
+export type { WorkspaceHostRowOptions } from './workspace-row.ts';
 // 工作区登记表（cr-583）：纯函数直读直写（REST 编排住 web-api 行）
-export { listWorkspaces, registerWorkspace, updateWorkspace, removeWorkspace, workspacePathOf } from './workspaces.ts';
+export { listWorkspaces, registerWorkspace, updateWorkspace, removeWorkspace, workspacePathOf, workspaceOf, workspaceUnitOf, workspaceSettingsOf } from './workspaces.ts';
 export type { WorkspaceRegistration } from './workspaces.ts';
 // 工作区文件面（cr-676）：树/预览/直链/上传纯函数（主线 ac-workspace 同语义；
 // HTTP 四端点编排住 web-api 行）
@@ -204,6 +208,7 @@ export const HOST_ROW_FACTORIES: Record<string, ((options: never) => Plugin) | u
   'auth-registry': makeAuthRegistryRow as unknown as (options: never) => Plugin,
   'agent-admin': makeAgentAdminRow as unknown as (options: never) => Plugin,
   'singles': makeSinglesHostRow as unknown as (options: never) => Plugin,
+  'workspace': makeWorkspaceHostRow as unknown as (options: never) => Plugin,
   'session-index': makeSessionIndexRow as unknown as (options: never) => Plugin,
   'group': makeGroupsHostRow as unknown as (options: never) => Plugin,
   // 入向通道（cr-1404 P2）：服务行 + 能力面贡献行（dispatch/conversations）
@@ -228,6 +233,8 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
     // 独立会话元数据（viewer/sessions/<sid>/session.json——宿主单写）
     // + 标题落盘受理面（cr-672 信封 → cr-1175 批 2 起迁 title.set 服务帧）
     singles: { dataRoot: opts.dataRoot, ...(opts.desk !== undefined ? { desk: opts.desk } : {}) },
+    // 宿主 workspace 薄面（cr-1803）：设置分层工作区层读口
+    workspace: { dataRoot: opts.dataRoot },
     // 会话指针索引（cr-973）：DB 落 <dataRoot>/index/session-index.db
     'session-index': { dataRoot: opts.dataRoot },
     backup: backupOptions,

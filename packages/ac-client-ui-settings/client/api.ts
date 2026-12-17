@@ -11,6 +11,10 @@ export * from './extensionTabs.ts';
 export * from './useSettings.ts';
 export { default as ConfirmDialog } from './components/ConfirmDialog.vue';
 export { default as DeclaredConfigField } from './components/DeclaredConfigField.vue';
+// 声明单元草稿态渲染器（cr-1803 自 ui-agents 下沉——scope=agent / workspace 两个面板共用一份）
+export { default as DeclaredUnitFields } from './components/DeclaredUnitFields.vue';
+// 「清单 + 表单」双栏节壳（cr-1803 自 ui-agents AgentSettingsHost 抽出——Agent 设置 / 工作区设置共用一份编排）
+export { default as SettingsListFormLayout } from './components/SettingsListFormLayout.vue';
 export { default as SettingField } from './components/SettingField.vue';
 export * from './configWriter.ts';
 export * from './generalModel.ts';

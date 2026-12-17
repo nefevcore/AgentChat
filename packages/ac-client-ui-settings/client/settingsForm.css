@@ -1,0 +1,111 @@
+/* ============================================================
+   settingsForm.css —— 「清单 + 表单」双栏节的表单体语义样式（cr-1803）
+   自 ui-agents agentSettings.css（cr-1687 2026-12-10 建立；cr-1700 改双栏；cr-1720
+   细节收口）迁入：Agent 设置 / 工作区设置两节共用，随 SettingsListFormLayout 壳引入
+  （节根 / 开合 / 清单列 / 选择条的编排段在 settingsListForm.css）。本文件只剩表单体
+   语义：表单列内容包裹 / 表单头 / 分区 / 横幅 / 注释 / 等宽小字 / 清单行主体 /
+   能力配置单元段——类名 as-* / ap-* 随历史保留（测试与两节模板按类名引用）。
+   行卡底座 = kit .ui-row、徽章 = .ui-badge 族、控件 = kit 标准件；非 scoped。
+   ============================================================ */
+
+/* 表单列内容包裹（.ap）：壳 .slf-form-col 的直系子项——占满列高的纵向 flex，表单头
+   常驻、表单体独占滚动。两条缺一不可：flex:1 + min-height:0 把列高传下去，.as-form-body
+   的 overflow-y 才有滚动面；少了它表单体高度随内容撑开、被节根 overflow:hidden 整段裁掉
+  （cr-1805 实锤：本规则此前只在 AgentPane scoped 里，工作区设置节照抄了标记没抄到样式） */
+.ap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* 表单头（常驻）：身份 + 撤销 / 保存 */
+.as-form-head {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding-bottom: var(--space-3); border-bottom: 1px solid var(--line);
+}
+.as-form-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.as-form-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.as-form-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+
+/* 表单体：分区单页纵排（组标题在卡片外——与「通用」节同语言，cr-1697）。
+   右内边距 = kit 细滚动条槽 6（cr-1773）+ 留白 6：表单体是滚动面、通栏到内容区右缘，
+   成框字段卡若贴边即压在槽下——条显形时与卡片描边重叠（cr-1808 实锤） */
+.as-form-body {
+  flex: 1; min-height: 0; overflow-y: auto; padding-right: 12px;
+  display: flex; flex-direction: column;
+}
+.as-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+.as-sec + .as-sec { margin-top: var(--space-6); }
+/* 分区头（带动作 / 状态）：末项贴右——定时任务「添加」钮、单元节的覆盖状态；其余项紧随标题
+  （cr-1806 改自「标题 flex:1」：那会把标题后的徽章一并推到右缘，组头读不成「标题 + 单元 id」） */
+.as-sec-head { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.as-sec-head > :last-child { margin-left: auto; }
+.as-sec-title {
+  margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1);
+}
+/* 分区说明（声明单元的 description）：与「通用」节组头说明同规格 */
+.as-sec-desc { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-3); }
+/* 定时任务条目行的内边距语境（cr-1735）：行结构归 ui-timer 的 TimerRow 单源，
+   横向内边距由所在面声明——设置分区取 16，条目名称与成框字段行的文字左缘
+   对齐（框内边距 16 + 描边 1）；侧栏面板用行底座缺省 10 */
+.as-timers { --timer-row-px: var(--space-4); }
+
+
+/* 滚动条悬停显隐（cr-1720）：配方与事件面归 kit 全站单源（cr-1773——tokens.css 的
+   .sb-on 配方 + installAutoHideScrollbars 委托；槽位与全局同宽） */
+
+.as-banner code {
+  font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2);
+  background: var(--bg-inset); padding: 1px 5px; border-radius: 4px;
+}
+
+/* 说明横幅（info 主色） */
+.as-banner {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; flex: none;
+  border-radius: var(--r-md); background: var(--primary-tint); border: 1px solid var(--primary-border-soft);
+  font-size: var(--fs-sm); color: var(--text-2); line-height: var(--lh-loose);
+}
+.as-banner > svg { color: var(--primary); margin-top: 3px; flex: none; }
+
+.as-mono { font-family: var(--font-mono); font-size: var(--fs-2xs); }
+/* 路径文本（as-path）：尾部优先省略。路径前缀（盘符 / 用户目录）条条相同、区分度在尾部，
+   常规省略会把清单读成一列相同前缀——rtl 让溢出发生在行首（左侧），text-align 复原左对齐；
+   min-width:0 让它在 flex 行（表单头副标）里可缩，不压到动作钮下面 */
+.as-path { direction: rtl; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- 清单行（cr-1803 自 AgentListPane scoped 上移——工作区设置行同款）---- */
+/* 行底座 = 壳 .slf-row（kit .ui-row）；主区是原生 button（点击 / 回车选中——键盘可达） */
+.as-row-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer;
+}
+/* 文本区恒为行内动作钮让位（26px）——钮显隐不挤动文字 */
+.as-row-body { flex: 1; min-width: 0; padding-right: 26px; display: flex; flex-direction: column; gap: 1px; }
+.as-row-name {
+  font-size: var(--fs-md); font-weight: 600; color: var(--text-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.as-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.as-row-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 提示徽章整词显示（不吃省略——「未配置…」被截成半句读不懂） */
+.as-row-meta > .ui-badge { overflow: visible; flex: none; }
+
+/* ---- 能力配置单元段（cr-1803 自 AgentPane scoped 上移；cr-1806 起只 Agent 设置节用——
+   工作区设置节改单元各成分区、标题在卡片外）---- */
+/* 平铺段：分区级 kit FieldGroup 承框，一段 = 直系子元素 = 一「行」——段间线由组画。
+   段内 = 段头（行名 + 弱化 id + 状态）+ 字段平铺（DeclaredUnitFields flat：内边距归本面） */
+.ap-units > .ap-unit { padding: var(--space-3) var(--space-4); }
+.ap-unit-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.ap-unit-name { font-size: var(--fs-md); font-weight: 600; color: var(--text-1); }
+/* 单元 id 弱化：对使用者是内部名——小字 text-3，不再是主视觉位的徽章 */
+.ap-unit-id { font-size: var(--fs-2xs); color: var(--text-3); }
+.ap-unit-inherit { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); }
+.ap-unit-head > .ui-badge { margin-left: auto; }
+/* 段内字段区：行内边距归本面——kit flat 组已把 --field-pad 归零；布尔开关行自带框（auf-row 读
+   --field-* 变量）在段内仍成框会读作盒中盒 → 段内下发布平：无框无影 */
+.ap-unit { --field-border: 0; --field-radius: 0px; --field-radius-bar: 0px; --field-shadow: none; }
+/* 表单头名称（只读形态——Agent 节的名称是输入框，这里是不带边框的文本；工作区不可改名于此） */
+.as-form-name { font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1); }
+/* 空态 / 注释 */
+.as-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 28px; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose); text-align: center;
+}
+.as-anno { font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-loose); flex: none; }
+

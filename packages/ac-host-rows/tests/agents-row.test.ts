@@ -85,6 +85,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       expect(r.unit('absent')).toBeUndefined();
       expect(settingLayers(h.ctx, { agentId: 'ghost' }).unit('inbound')).toBeUndefined();
       expect(r.chain('timers', 'timezone')).toEqual([
+        { layer: '工作区设置（? 挂载工作区 settings.timers.timezone）', value: undefined }, // cr-1803：宿主树无 workspace 行 = 层空
         { layer: 'Agent 设置（agents/alpha/timers.json）', value: 'Agent TZ' },
         { layer: '全局 config（config.json settings.timers.timezone）', value: undefined },
       ]);

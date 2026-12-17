@@ -402,11 +402,25 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         call.res.end(body);
       });
 
+      // cr-1803：PATCH 增 settings（工作区设置层写口）——patch.settings[unit] 为
+      // 对象 = 替换该单元（与 Agent 单元文件同款单元整体写）、null = 删单元；
+      // 其余形状 fail-loud 400（登记表是设置链 W 层载体，不吞坏形状）
       web.route('PATCH', '/api/workspaces/:id', (call) => {
         const p = ((call as { body?: unknown }).body ?? null) as Record<string, unknown> | null;
-        const patch: { name?: string; path?: string } = {};
+        const patch: { name?: string; path?: string; settings?: Record<string, unknown | null> } = {};
         if (typeof p?.name === 'string') patch.name = p.name;
         if (typeof p?.path === 'string') patch.path = p.path;
+        if (p?.settings !== undefined) {
+          const s = p.settings;
+          const bad = s === null || typeof s !== 'object' || Array.isArray(s)
+            || Object.values(s).some((v) => v !== null && (typeof v !== 'object' || Array.isArray(v)));
+          if (bad) {
+            call.res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+            call.res.end(JSON.stringify({ error: 'settings 形状非法（单元 → 对象 | null）' }));
+            return;
+          }
+          patch.settings = s as Record<string, unknown | null>;
+        }
         const id = (call as { params?: Record<string, string> }).params?.id ?? '';
         const workspace = updateWorkspace(deps.dataRoot, id, patch);
         const status = workspace === undefined ? 404 : 200;

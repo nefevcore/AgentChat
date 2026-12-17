@@ -47,14 +47,14 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { FieldMeta } from 'ac-client-ui-settings/client/api';
 import type { TimerEntry } from 'ac-timer-core';
 import type { AgentBrief } from './useAgentSettings.ts';
-import { defaultRpc, filterFields, resolveTabProps, SettingField, sortedAgentSettingsTabs, toFields } from 'ac-client-ui-settings/client/api';
+import { DeclaredUnitFields, defaultRpc, filterFields, resolveTabProps, SettingField, sortedAgentSettingsTabs, toFields } from 'ac-client-ui-settings/client/api';
 import { Avatar, BusyRing, Button, Checkbox, Chip, FieldGroup, FieldRow, Icon, IconAction, Input, Modal, Segmented, Select, Textarea, toastError } from '@agentchat/webui-kit';
 import { TimerPane } from 'ac-client-ui-timer/client/api';
 // 模型发现 / 池模型归一化经 ui-llm-pool（池域词汇，domain→domain 契约边）
 import { discoverPoolModels, fetchPoolModels, poolDefaultModel, poolModelPickerOptions, poolModelReachable, poolModelRefLabel, type PoolModelSelectOption } from 'ac-client-ui-llm-pool/client/api';
 import { avatarUrl, uploadAvatar } from './rosterApi.ts';
 import { DEFAULT_TOOL_MODE, securityAllowedPathsOf, browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf, toolModeItems, toolModeVocabOf } from './agentVocab.ts';
-import AgentUnitFields from './AgentUnitFields.vue';
+// 声明单元渲染器（cr-1803 自本包 AgentUnitFields 下沉 ui-settings：DeclaredUnitFields，scope=agent）
 import type { AgentConfigEntry } from 'ac-client-ui-settings/client/api';
 import { globalDefaultModelOf, type ModelPools } from './modelSummary.ts';
 
@@ -483,7 +483,7 @@ const approvalValue = computed(() => {
   const d = unitDraft(APPROVAL_UNIT);
   return d !== undefined && typeof d.onAsk === 'string' ? d.onAsk : '';
 });
-/** 审批行覆盖态（与 AgentUnitFields.isOverridden 同义——审批行单列在「默认会话设置」分区，不经渲染器） */
+/** 审批行覆盖态（与 DeclaredUnitFields.isOverridden 同义——审批行单列在「默认会话设置」分区，不经渲染器） */
 const approvalOverridden = computed(() => {
   const d = unitDraft(APPROVAL_UNIT);
   return d !== undefined && 'onAsk' in d;
@@ -875,11 +875,12 @@ async function onAvatarFile(e: Event) {
             <div class="ap-unit-head">
               <span class="ap-unit-name">{{ u.label }}</span>
               <span class="ap-unit-id as-mono" :title="'单元 ' + u.unit">{{ u.unit }}</span>
-              <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" title="本 Agent 覆盖了 N 个字段">覆盖 {{ overrideCountOf(u.unit) }}</span>
+              <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" :title="'本 Agent 覆盖了 ' + overrideCountOf(u.unit) + ' 个字段'">覆盖 {{ overrideCountOf(u.unit) }}</span>
               <span v-else class="ap-unit-inherit">继承全局</span>
             </div>
-            <AgentUnitFields
+            <DeclaredUnitFields
               flat
+              scope="agent"
               :unit="u"
               :draft="unitDraft(u.unit)"
               :inherited="(globalSettings[u.unit] as Record<string, unknown> | undefined)"
@@ -931,9 +932,7 @@ async function onAvatarFile(e: Event) {
 
 
 <style scoped>
-/* 表单列：占满列高，头固定，仅表单体滚动 */
-.ap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-
+/* 表单列根 .ap（占满列高、头固定、仅表单体滚动）住 ui-settings settingsForm.css——与工作区设置节共用（cr-1805） */
 /* 头像入口：原生 button（键盘可达）+ 右上角编辑徽章（引导「可点」） */
 .as-avatar {
   position: relative; flex: none; padding: 0; border: 0; background: none; cursor: pointer;
@@ -1032,26 +1031,11 @@ async function onAvatarFile(e: Event) {
 .ap-sec-tab-n { font-size: var(--fs-2xs); font-weight: 600; color: var(--primary-strong); line-height: 1; }
 .ap-sec-tab.is-active .ap-sec-tab-n { color: var(--primary); }
 
-/* 行配置平铺段：分区级 kit FieldGroup 承框，一段 = 直系子元素 = 一「行」——段间线由组画。
-   段内 = 段头（行名 + 弱化 id + 状态）+ 字段平铺（AgentUnitFields flat：内边距归本面） */
-.ap-units > .ap-unit { padding: var(--space-3) var(--space-4); }
-.ap-unit-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
-.ap-unit-name { font-size: var(--fs-md); font-weight: 600; color: var(--text-1); }
-/* 单元 id 弱化：对使用者是内部名——小字 text-3，不再是主视觉位的徽章 */
-.ap-unit-id { font-size: var(--fs-2xs); color: var(--text-3); }
-.ap-unit-inherit { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); }
-.ap-unit-head > .ui-badge { margin-left: auto; }
-/* 段内字段区：行内边距归本面——kit flat 组已把 --field-pad 归零；布尔开关行自带框（auf-row 读
-   --field-* 变量）在段内仍成框会读作盒中盒 → 段内下发布平：无框无影 */
-.ap-unit { --field-border: 0; --field-radius: 0px; --field-radius-bar: 0px; --field-shadow: none; }
-/* 当前段（索引高亮同步）：段头行名主色 + 行名前 6px 主色圆点。指示不画在组内缘——kit 组
-   overflow:hidden 的裁切盒自描边内缘起算，贴边竖线会被裁没（首段圆角处只漏一点，读作
-   「边框局部变色」）；也不借 non-default 的 4px 左条语义（那是「本 Agent 覆盖」） */
+/* 单元段样式（ap-units / ap-unit*）已上移 ui-settings settingsForm.css（cr-1803——工作区设置节共用）；此处只留当前段索引高亮 */
 .ap-unit.is-active .ap-unit-name { color: var(--primary); }
 .ap-unit.is-active .ap-unit-head::before {
   content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--primary);
-}
-/* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
+}/* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
 .ap-paths { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .ap-path-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .ap-path-list :deep(.ui-chip) { max-width: 100%; }

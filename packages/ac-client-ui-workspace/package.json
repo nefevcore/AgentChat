@@ -27,7 +27,8 @@
         "entry": "./client/dist/index.js",
         "seats": [
           "aux-sidebar",
-          "overlay"
+          "overlay",
+          "settings:section"
         ],
         "isolated": false
       }
@@ -42,6 +43,7 @@
     "ac-client-runtime": "workspace:*",
     "ac-client-ui-layout": "workspace:*",
     "ac-client-ui-renderer": "workspace:*",
+    "ac-client-ui-settings": "workspace:*",
     "pinia": "^2.1.7",
     "vue": "^3.4.0"
   },

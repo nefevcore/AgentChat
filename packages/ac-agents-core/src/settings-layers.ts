@@ -1,7 +1,9 @@
 // ============================================================
 // ac-agents-core/src/settings-layers.ts —— 设置分层解析单源（cr-1561）
 //
-// 「会话 → Agent → 全局 → 缺省」取值链的词汇与解析口。此前四层链在
+// 「会话 → 工作区 → Agent → 全局 → 缺省」取值链的词汇与解析口（工作区层
+// cr-1803：会话挂载工作区的设置层——条目内嵌 settings，经 ctx.workspace 软取；
+// 未挂载 / 服务缺席 = 该层空，链不断）。此前四层链在
 // ~20 个包里各写一份（ctx.get 软取样板 + 首见判定 + 回落缺省 + 归因
 // 文案），全局层读取口三次走散（cr-1202 timers / cr-1203 workspace-files
 // / cr-1290 壳垫片无全局层）。本文件收口为两件事：
@@ -18,7 +20,7 @@
 // settings-layers.md。
 // ============================================================
 
-import { settingsOf } from './config.ts';
+import { deepMerge, settingsOf } from './config.ts';
 
 /** 候选：层名（归因文案——veto / 诊断直出）+ 该层读到的原值（undefined = 本层无值） */
 export interface SettingCandidate {
@@ -79,8 +81,10 @@ export interface ChainOptions {
   normalize?: (value: unknown) => unknown;
 }
 
-/** 四层原值读取器（settingLayers 返回面） */
+/** 五层原值读取器（settingLayers 返回面） */
 export interface SettingReader {
+  /** 工作区层单元原值（会话挂载工作区条目 settings[unit]；未挂载 / 缺席 undefined） */
+  workspaceUnit(unit: string): unknown;
   /** 会话层（conv-settings 决策面 effective：无人桶 / 服务缺席 = {}） */
   session(): Record<string, string>;
   /** Agent 差异层单元原值（agents/<id>/<unit>.json 本体；缺席 undefined） */
@@ -109,6 +113,11 @@ interface ConfigFace {
   get<T>(key: string, fallback?: T): T | undefined;
 }
 
+/** ctx.workspace 消费面（cr-1803：工作区层读口——壳 WorkspaceShim / 宿主薄面同形，只要 unit 读口） */
+interface WorkspaceFace {
+  conversationSettings?(conversationId: string): Record<string, unknown> | undefined;
+}
+
 /** ctx.convSettings 消费面（主线服务与壳 ConvSettingsShim 同形） */
 interface ConvSettingsFace {
   effective(conversationId: string): Record<string, string>;
@@ -134,6 +143,7 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
   const agents = () => env.get('agents', false) as AgentsFace | undefined;
   const config = () => env.get('config', false) as ConfigFace | undefined;
   const convSettings = () => env.get('convSettings', false) as ConvSettingsFace | undefined;
+  const workspace = () => env.get('workspace', false) as WorkspaceFace | undefined;
   const globalSettings = (): Record<string, unknown> => recordOf(config()?.get<unknown>('settings')) ?? {};
   const session = (): Record<string, string> => {
     const cid = scope.conversationId;
@@ -141,6 +151,11 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
   };
   const agentUnit = (unit: string): unknown =>
     scope.agentId !== undefined ? agents()?.get(scope.agentId)?.settings?.[unit] : undefined;
+  const workspaceSettings = (): Record<string, unknown> => {
+    const cid = scope.conversationId;
+    return cid !== undefined ? (recordOf(workspace()?.conversationSettings?.(cid)) ?? {}) : {};
+  };
+  const workspaceUnit = (unit: string): unknown => workspaceSettings()[unit];
   const globalUnit = (unit: string): unknown => globalSettings()[unit];
   // 点路径在 settings 对象上走（与 ConfigService.get 同序：中途非对象 → undefined）；
   // 与 globalUnit 同源同一份 settings——含点的单元名（tool.web_search）整体键取用走 globalUnit
@@ -151,10 +166,18 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
     );
   // 各层原值由本读取器自取再合成——不经服务 settingsOf 口（cr-1586：宿主
   // agents 面无该方法；与壳 AgentsShim.settingsOf 具名分支同一纯函数，语义同）
-  const unit = (unitName: string): Record<string, unknown> | undefined =>
-    recordOf(scope.agentId !== undefined
-      ? settingsOf(globalSettings(), agents()?.get(scope.agentId)?.settings, unitName)
-      : undefined);
+  // 合成序 = 链序（工作区 cr-1803）：全局层打底 → 工作区层覆盖 → Agent 层覆盖。
+  // 各层经 settingsOf 两两合成（工作区层以单单元对象为「全局」侧传入——同一纯
+  // 函数，不另写合并）；无 agentId = 不取 Agent 层（与 agentUnit 同款缺席降级）
+  const unit = (unitName: string): Record<string, unknown> | undefined => {
+    const w = recordOf(workspaceUnit(unitName));
+    const base = w !== undefined
+      ? deepMerge(recordOf(globalUnit(unitName)) ?? {}, w)
+      : globalUnit(unitName);
+    return recordOf(scope.agentId !== undefined
+      ? settingsOf({ [unitName]: base } as Record<string, unknown>, agents()?.get(scope.agentId)?.settings, unitName)
+      : base);
+  };
   /** 标准候选链（层名全仓同形——veto 归因文案单源） */
   const chain = (unitName: string, key: string, opts: ChainOptions = {}): SettingCandidate[] => {
     const norm = opts.normalize;
@@ -163,9 +186,10 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
     if (opts.sessionKey !== undefined && scope.conversationId !== undefined) {
       out.push({ layer: `会话键 ${opts.sessionKey}（${scope.conversationId}）`, value: via(session()[opts.sessionKey]) });
     }
+    out.push({ layer: `工作区设置（${scope.conversationId ?? '?'} 挂载工作区 settings.${unitName}.${key}）`, value: via(keyOf(workspaceUnit(unitName), key)) });
     out.push({ layer: `Agent 设置（agents/${scope.agentId ?? '?'}/${unitName}.json）`, value: via(keyOf(agentUnit(unitName), key)) });
     out.push({ layer: `全局 config（config.json settings.${unitName}.${key}）`, value: via(keyOf(globalUnit(unitName), key)) });
     return out;
   };
-  return { session, agentUnit, globalUnit, globalPath, unit, chain };
+  return { workspaceUnit, session, agentUnit, globalUnit, globalPath, unit, chain };
 }

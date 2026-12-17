@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // ============================================================
-// client/AgentUnitFields.vue —— 声明单元字段组 · 草稿态渲染（cr-1760）
+// components/DeclaredUnitFields.vue —— 声明单元字段组 · 草稿态渲染（cr-1760 立；cr-1803
+// 自 ui-agents AgentUnitFields 下沉 ui-settings 并泛化为作用域无关：scope=agent 写
+// Agent 差异层、scope=workspace 写工作区设置层——同一份声明、同一个渲染器）
 //
 // 一个 per-Agent 单元（agentConfig 组）的字段行：控件 / 类型闸 / 编辑文本复用
 // ui-settings 的声明渲染纯函数（fieldMetaOf / parseCommit / editTextOf / isInstant /
@@ -11,9 +13,10 @@
 // cr-1779：flat prop——行配置分区改「分区级一个组、单元分段」，本件在段内平铺
 //（不自框；kit FieldGroup flat）；缺省仍自框（独立消费面）。
 //
-// 三态：键在草稿 = 本 Agent 覆盖（左条 + 恢复钮）；键不在草稿 = 继承——说明位读出
+// 三态：键在草稿 = 本层覆盖（左条 + 恢复钮）；键不在草稿 = 继承——说明位读出
 // 继承来源的值（全局层 settings.<unit>.<name> 在场 =「继承全局：X」，否则 = 声明缺省
 // 「缺省：X」）。枚举下拉多一个「继承」首项（'' 值——写回 = 从草稿删键）。
+// scope 只分叉文案（说明来源 / 继承去向 / 钮标签），控件与草稿语义两 scope 同款。
 // ============================================================
 import { computed, reactive } from 'vue';
 import type { AgentConfigEntry, AgentConfigField, GlobalConfigField } from 'ac-client-ui-settings/client/api';
@@ -29,7 +32,11 @@ const props = defineProps<{
   /** 平铺形态（cr-1779）：所在面已由外层 FieldGroup 承框（行配置分区按单元分段、
    *  分区级一个组）——本件不再自框，只排行距；内边距归所在面（kit flat，cr-1725） */
   flat?: boolean;
+  /** 作用域（cr-1803）：agent = Agent 差异层（说明取 agentDescription、继承去向「全局」）；
+   *  workspace = 工作区设置层（说明取 description、未设置时回落 Agent / 全局） */
+  scope?: 'agent' | 'workspace';
 }>();
+const isWorkspace = computed(() => props.scope === 'workspace');
 const emit = defineEmits<{ (e: 'set', name: string, value: unknown): void }>();
 
 const drafts = reactive<Record<string, string | undefined>>({});
@@ -44,11 +51,11 @@ function inheritedOf(f: AgentConfigField): unknown {
 
 /** 说明文案：声明说明 + 继承态时读出来源值 */
 function descOf(f: AgentConfigField): string {
-  const base = f.agentDescription ?? f.description ?? '';
+  const base = isWorkspace.value ? (f.description ?? '') : (f.agentDescription ?? f.description ?? '');
   if (props.draft !== undefined && f.name in props.draft) return base;
   const v = inheritedOf(f);
   if (v === undefined) return base;
-  const from = props.inherited !== undefined && f.name in props.inherited ? '继承全局：' : '缺省：';
+  const from = props.inherited !== undefined && f.name in props.inherited ? (isWorkspace.value ? '全局：' : '继承全局：') : '缺省：';
   const text = typeof v === 'object' ? JSON.stringify(v) : String(v);
   const hint = from + (text.length > 60 ? text.slice(0, 60) + '…' : text);
   return base ? base + '（' + hint + '）' : hint;
@@ -65,7 +72,14 @@ function selectOptionsOf(f: AgentConfigField): Array<{ label: string; value: str
   const opts = (f.enum ?? []).map((v) => ({ label: f.enumLabels?.[v] ?? v, value: v }));
   const v = inheritedOf(f);
   const text = v !== undefined && typeof v !== 'object' ? (f.enumLabels?.[String(v)] ?? String(v)) : undefined;
-  return [{ label: text !== undefined ? '继承（' + text + '）' : '继承', value: '' }, ...opts];
+  const inheritWord = isWorkspace.value ? '未设置' : '继承';
+  // workspace scope 的枚举词条常自带括号说明（「一次性（缺省：每次全新 profile…）」）
+  // ——外套一层成「未设置（一次性（…））」双括号嵌套，改中点分隔；agent scope 维持
+  // 「继承（X）」既有契约（agent-settings-panel.test 锁定）
+  const label = text === undefined ? inheritWord
+    : isWorkspace.value ? inheritWord + ' · ' + text
+    : inheritWord + '（' + text + '）';
+  return [{ label, value: '' }, ...opts];
 }
 
 /** 控件绑定值：覆盖态 = 草稿值；继承态 = ''（下拉的继承首项）/ 空文本 */
@@ -122,6 +136,7 @@ function commitText(f: AgentConfigField): void {
 }
 
 /** 恢复继承 = 从草稿删键 */
+const inheritLabel = computed(() => isWorkspace.value ? '删除本工作区覆盖（回落 Agent 设置 / 全局 / 缺省）' : '恢复继承（删除本 Agent 覆盖，回落全局 / 缺省）');
 function inherit(f: AgentConfigField): void {
   emit('set', f.name, undefined);
   delete drafts[f.name];
@@ -164,7 +179,7 @@ const fields = computed(() => props.unit.fields);
         <div class="auf-name">{{ f.label }}</div>
         <div v-if="descOf(f)" class="auf-desc">{{ descOf(f) }}</div>
       </div>
-      <IconAction v-if="isOverridden(f)" icon="rotate-ccw" label="恢复继承（删除本 Agent 覆盖，回落全局 / 缺省）" @click="inherit(f)" />
+      <IconAction v-if="isOverridden(f)" icon="rotate-ccw" :label="inheritLabel" @click="inherit(f)" />
       <label class="ui-switch" :title="f.description">
         <input
           type="checkbox"
@@ -191,7 +206,7 @@ const fields = computed(() => props.unit.fields);
           :model-value="controlValueOf(f)"
           @update:model-value="onUpdate(f, $event)"
         />
-        <IconAction v-if="isOverridden(f)" icon="rotate-ccw" label="恢复继承（删除本 Agent 覆盖，回落全局 / 缺省）" @click="inherit(f)" />
+        <IconAction v-if="isOverridden(f)" icon="rotate-ccw" :label="inheritLabel" @click="inherit(f)" />
       </div>
     </FieldRow>
   </FieldGroup>

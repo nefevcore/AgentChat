@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
 import { ARCHIVE_RUN_ORIGIN, listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
-import { readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
+import { conversationWorkspaceOf, conversationWorkspaceUnitOf, readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
 import { humanPresentOf, displayNameOf } from 'ac-agents';
@@ -284,6 +284,21 @@ export class WorkspaceShim extends Service {
 
   agentWorkdir(agentId?: string): string {
     return this.sandboxWorkdir(agentId);
+  }
+
+  /**
+   * 会话挂载工作区的设置层整表（cr-1803：登记条目 settings——设置读取器
+   * 工作区层读口，与宿主 workspace 薄面同形）。未挂载 / 未登记 / 无设置 =
+   * undefined（链上 = 该层空）。解析走 ac-ledger 纯读面单源（meta/
+   * sessions workspaceId → meta/workspaces.json）。
+   */
+  conversationSettings(conversationId: string): Record<string, unknown> | undefined {
+    return conversationWorkspaceOf(this.dataRoot, conversationId)?.settings;
+  }
+
+  /** 会话挂载工作区的设置层单元原值（cr-1803） */
+  conversationUnit(conversationId: string, unit: string): unknown {
+    return conversationWorkspaceUnitOf(this.dataRoot, conversationId, unit);
   }
 
   /**

@@ -17,7 +17,7 @@
 | 面 | 载体 | 声明 / 编辑面 | 说明 |
 |---|---|---|---|
 | 行内 config（行装载 config） | `agent.patch.yml` / `<proc>.patch.yml` 条目 `config` | `ac.rows[].configKeys`（键面校验）+ 插件与装配的详情·配置抽屉（cr-1762 起：进声明面的单元在抽屉**只读**——参数配置归设置面板；未声明单元保留编辑） | 行实例的装载配置（cordis options 基线）。**不是**设置分层读取器读的全局默认层（`config.json settings.<unit>`）——cr-1682 起 UI 把它错叫「全局默认」，用户在错的载体上改、消费方读不到（cr-1762 修复：正名 + 声明单元只读） |
-| per-Agent 设置单元 | `agents/<id>/<unit>.json` + `config.json` `settings.<unit>`（全局默认层） | **本契约 §八**（`agentConfig` 声明 → Agent 设置「行配置」分区 scope=agent + 全局设置派生组 scope=global，cr-1760）/ `settingsOf` 合成（[settings-layers.md](settings-layers.md)） | 同一单元键住两层——同一份声明两个 scope |
+| per-Agent 设置单元 | `agents/<id>/<unit>.json` + `config.json` `settings.<unit>`（全局默认层）+ `meta/workspaces.json` 条目 `settings.<unit>`（工作区层，cr-1803） | **本契约 §八**（`agentConfig` 声明 → Agent 设置「行配置」分区 scope=agent + 全局设置派生组 scope=global，cr-1760；设置「工作区设置」节 scope=workspace，cr-1803）/ `settingsOf` 合成（[settings-layers.md](settings-layers.md)） | 同一单元键住三层——同一份声明三个 scope |
 | **实例级全局配置键** | `config.json` 点路径 | **本契约** → 设置通用 / 域节（组级路由，cr-1757） | 不随 Agent / 行实例变化 |
 | 领域对象 | `llmProviders` / `searchProviders` / `timer.tasks` / `events.disabled` / 凭据 | 专属节：模型管理 / 搜索引擎 / 全局定时 / 事件治理 RPC / 凭据库侧信道 | 各有管理器，不按键声明 |
 
@@ -119,7 +119,7 @@
 
 ### per-Agent 设置单元——进声明面（cr-1760，取代 cr-1684「不进声明面」裁决）
 
-同一单元键 `settings.<unit>.<name>` 在链上住两个层（Agent 差异层 `agents/<id>/<unit>.json` / 全局默认层 `config.json settings.<unit>`）：owning 包在声明模块导出 `agentConfig: AgentConfigGroup[]`（§八），聚合器收进目录 `agentConfig` 并**派生**每组一份全局组——全局默认层有了声明驱动的编辑面（此前「插件与装配」抽屉是唯一编辑面，且写读载体分离——见 cr-1762）。已声明 10 单元（节落点按域各归，cr-1763 / cr-1764）：`shell-tools` / `run-code`（→「命令与执行」）/ `memory`（→「记忆归档」）/ `skill`（→「技能」）/ `group` / `subagent`（→「协作与委派」）/ `fs-tools`（→「文件」）/ `mcp`（→「MCP 服务器」）/ `permission-gate`（→「权限审批」）/ `browser`（→「浏览器」，cr-1798——连接模式 / 外接端点）。不进声明面（专属行承载）：`security`（沙箱允许路径——Agent 设置专属行 cr-1732）/ `persona`（人格文档分区承载 AGENTS.md；persona.json text/file 是装配内联兜底）。**退役**：`web-tools` per-Agent 键（UI 2026-09-03 退役，读取面 cr-1764 一并清——缺省源归「搜索引擎」池页，不复活）；`issue-tools` 单元与「ISSUE 反馈」节（cr-1794 随 issue 功能退役一并摘除；存量 `settings.issue-tools.*` 旧字段忽略不销毁）。注：`collab` 不是单元——是 `messaging-tools` 行的工具前缀，其 settings 键为 `group`。
+同一单元键 `settings.<unit>.<name>` 在链上住三个层（Agent 差异层 `agents/<id>/<unit>.json` / 工作区层 `meta/workspaces.json` 条目 `settings.<unit>`〔cr-1803〕/ 全局默认层 `config.json settings.<unit>`）：owning 包在声明模块导出 `agentConfig: AgentConfigGroup[]`（§八），聚合器收进目录 `agentConfig` 并**派生**每组一份全局组——全局默认层有了声明驱动的编辑面（此前「插件与装配」抽屉是唯一编辑面，且写读载体分离——见 cr-1762）。已声明 10 单元（节落点按域各归，cr-1763 / cr-1764）：`shell-tools` / `run-code`（→「命令与执行」）/ `memory`（→「记忆归档」）/ `skill`（→「技能」）/ `group` / `subagent`（→「协作与委派」）/ `fs-tools`（→「文件」）/ `mcp`（→「MCP 服务器」）/ `permission-gate`（→「权限审批」）/ `browser`（→「浏览器」，cr-1798——连接模式 / 外接端点）。不进声明面（专属行承载）：`security`（沙箱允许路径——Agent 设置专属行 cr-1732）/ `persona`（人格文档分区承载 AGENTS.md；persona.json text/file 是装配内联兜底）。**退役**：`web-tools` per-Agent 键（UI 2026-09-03 退役，读取面 cr-1764 一并清——缺省源归「搜索引擎」池页，不复活）；`issue-tools` 单元与「ISSUE 反馈」节（cr-1794 随 issue 功能退役一并摘除；存量 `settings.issue-tools.*` 旧字段忽略不销毁）。注：`collab` 不是单元——是 `messaging-tools` 行的工具前缀，其 settings 键为 `group`。
 
 ### 未纳入（缺口或裁决）
 
@@ -148,7 +148,9 @@
 | `packages/ac-client-ui-settings/client/components/DeclaredConfigField.vue` | 声明字段行（控件 / 提交 / 默认态 / 反馈） |
 | `packages/ac-client-ui-settings/client/configWriter.ts` | 声明键单键写编排（串行化 + 回读现值 + 反馈） |
 | `packages/ac-client-ui-settings/client/settingsApi.ts` | `getGlobalConfigSchema`（groups / sections / units）/ `setConfigKey` / `deleteConfigKey` |
-| `packages/ac-client-ui-agents/client/AgentUnitFields.vue` | §八 Agent scope 草稿态声明渲染器（一个单元的字段行：三态 / 继承首项 / 恢复继承） |
+| `packages/ac-client-ui-settings/client/components/DeclaredUnitFields.vue` | §八 草稿态声明渲染器（一个单元的字段行：三态 / 继承首项 / 恢复继承）——scope=agent / workspace 两个面板共用（cr-1803 自 ui-agents `AgentUnitFields` 下沉泛化） |
+| `packages/ac-client-ui-settings/client/components/SettingsListFormLayout.vue` + `settingsListForm.css` + `settingsForm.css` | 「清单 + 表单」双栏节壳（cr-1803 UI 收口三：自 ui-agents `AgentSettingsHost` 抽出——开合 / 滚动面 / 清单列 / 选择条 / 空态 + 表单体语义样式〔表单头 / 分区 / 横幅 / 清单行 / 能力配置单元段〕单源；Agent 设置与工作区设置两节只传 items / activeId 与插槽〔行 / 表单体 / 域动作〕）。壳不贡献壳层 `meta.description`——`.sp-main` 是 block 滚动面，画了节头即节根 100% 溢出 |
+| `packages/ac-client-ui-workspace/client/WorkspaceSettingsHost.vue` + `workspaceSettings.ts` | 设置「工作区设置」节宿主（套壳——取数 / 选中 / 草稿 diff → 按单元 PATCH / 守护）与草稿纯函数；对拍单测 `tests/workspace-settings.test.ts` |
 | `packages/ac-client-ui-agents/client/AgentPane.vue` | 「行配置」分区（折叠组 × 已装备行）+「工具审批」行按声明渲染 |
 | `packages/ac-client-ui-agents/client/rosterApi.ts` | `getAgentConfig` 按单元名清单物化 `raw.units` + `unitsSaved` 快照；`saveAgentConfig` 的 units diff → `patch.settings` |
 | `packages/ac-client-ui-agents/client/useAgentSettings.ts` | `loadMeta` 取 `schema.units` + 全局层 `settings`；`loadAgent` 传单元清单；保存携带快照 |
@@ -196,7 +198,7 @@
 | 组 `section` | 单段词 | **派生全局组**的渲染落点节 id（缺省 = 通用节）；须指向节声明内的 id（gen 引用闸） |
 | 字段 `name` | 单段词 | 单元内字段名（`settings.<unit>.<name>` 的末段）；组内唯一 |
 | 字段其余 | 与 `GlobalConfigField` 同轴（`label` / `description` / `type` / `enum` / `enumLabels` / `min`-`max`-`step` / `default` / `effect` / `pattern`） | 字段约束复用同一道闸——键位合成 `settings.<unit>.<name>` 过 `validateField`，两个 scope 的字段形状不可能走散 |
-| 字段 `agentDescription` | 字符串（可选） | Agent scope 面板的分述说明；缺省同 `description`；派生全局组剥除 |
+| 字段 `agentDescription` | 字符串（可选） | Agent scope 面板的分述说明；缺省同 `description`；派生全局组剥除；workspace scope 不读（取 `description`，cr-1803） |
 
 目录投影 = `AgentConfigEntry`（组 + `owner` 声明包目录名）。
 
@@ -211,7 +213,8 @@
 | scope | 面板 | 渲染器 | 读 | 写 | 默认态 |
 |---|---|---|---|---|---|
 | global | 设置面板各节（派生组按 `section` 路由——命令执行 / 程序化执行归「命令与执行」、记忆归「记忆归档」、技能归「技能」、群聊契约 / 子 Agent 深度归「协作与委派」〔cr-1763 / cr-1764 按域各归，目录派生节退役〕；审批归「权限审批」、MCP 归「MCP 服务器」、fs-tools 归「文件」） | `DeclaredGroupsSection` → `DeclaredConfigField`（既有） | `config/get` | `config/set` / `config/delete` 单键即写 | 键在场 = 已设置；键缺席且有声明缺省 = 走兜底（枚举 / 布尔显示「缺省」徽章——数字 / 文本的 placeholder 已承载此语义） |
-| agent | Agent 设置「行配置」分区（已装备行的单元折叠组）+「默认会话设置 → 工具审批」行（`permission-gate` 单元单列） | `AgentUnitFields`（ui-agents；草稿态——复用 ui-settings 声明纯函数 + `SettingField`） | `agents/get-config` 的 `settings[unit]` → `raw.units[unit]`（`rosterApi.getAgentConfig` 按单元名清单物化；缺席 / 非对象不落键 = 继承态） | 草稿 → `saveAgentConfig` 对 `unitsSaved` 快照逐单元 diff → `agents/update-config` `patch.settings[unit]`（字段级 null = 删键 → 回落全局层 / 行缺省；整单元删空 = 单元级 null 删单元文件，cr-1729） | 键在草稿 = 覆盖（左条 + 恢复继承钮）；不在草稿 = 继承——说明位读出「继承全局：X」/「缺省：X」 |
+| workspace（cr-1803） | 设置「工作区设置」节（ui-workspace `WorkspaceSettingsHost`，`settings:section` order 11——Agent 设置之后）：左清单 = 已登记工作区，右表单 = 全部声明单元平铺段 | `DeclaredUnitFields` scope=workspace（同一渲染器——说明取 `description`、未设置 = 回落 Agent / 全局） | `GET /api/workspaces` 条目 `settings[unit]` → 草稿（`raw` 同款对象单元视图）；继承态说明读全局层现值 | 草稿 vs 落盘按单元 diff → `PATCH /api/workspaces/:id` `settings[unit]`（对象 = 单元整体替换 / null = 删单元——与 Agent 单元文件同款语义） | 键在草稿 = 本工作区覆盖（左条 + 删除覆盖钮）；不在 = 回落 Agent 设置 / 全局 |
+| agent | Agent 设置「行配置」分区（已装备行的单元折叠组）+「默认会话设置 → 工具审批」行（`permission-gate` 单元单列） | `DeclaredUnitFields` scope=agent（cr-1803 自 ui-agents `AgentUnitFields` 下沉 ui-settings 泛化——agent / workspace 两个 scope 共用一份；草稿态——复用 ui-settings 声明纯函数 + `SettingField`） | `agents/get-config` 的 `settings[unit]` → `raw.units[unit]`（`rosterApi.getAgentConfig` 按单元名清单物化；缺席 / 非对象不落键 = 继承态） | 草稿 → `saveAgentConfig` 对 `unitsSaved` 快照逐单元 diff → `agents/update-config` `patch.settings[unit]`（字段级 null = 删键 → 回落全局层 / 行缺省；整单元删空 = 单元级 null 删单元文件，cr-1729） | 键在草稿 = 覆盖（左条 + 恢复继承钮）；不在草稿 = 继承——说明位读出「继承全局：X」/「缺省：X」 |
 
 - 行配置分区只列**已装备行**的单元（`rows` 含 `unit`——未装备的行不跑，配置无意义）；折叠组头 = 行名 + 单元 id + 「覆盖 N」徽章 / 「继承全局」。
 - 枚举下拉在 Agent scope 多一个「继承」首项（选它 = 从草稿删键）；审批行的继承首项文案 = 「跟随全局设置」+ 说明位读出全局层当前值。

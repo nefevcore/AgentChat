@@ -1,4 +1,4 @@
-# ac-base-version: 6
+# ac-base-version: 7
 # host 进程基座源文档（cr-902 / cr-1022 批2 行词汇瘦身）——行→包映射单一事实源。
 # 顶层 = cordis-plugin-loader 官方方言条目数组（host 单区——骨架/能力分区
 # 立法只辖 shell，menu-assembly §2.1）；tree 字段由所在文档隐含（id 仅基座
@@ -80,6 +80,9 @@
 - id: singles
   name: link:packages/ac-host-rows
   description: 独立会话元数据（session.json 单写者 + singles/* RPC + 事件广播）
+- id: workspace
+  name: link:packages/ac-host-rows
+  description: 宿主 workspace 薄面（设置分层工作区层读口：会话挂载工作区 → 条目 settings；与壳 WorkspaceShim 同形，cr-1803）
 - id: session-index
   name: link:packages/ac-session-index
   description: 会话源文件指针索引（SQLite WAL 纯缓存——读面指纹短路 + subcall 定位；摘除即全扫回落）

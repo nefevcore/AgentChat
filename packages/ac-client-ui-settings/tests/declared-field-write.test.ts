@@ -104,7 +104,9 @@ describe('声明字段写入与落点对账门', () => {
     // Agent scope 是草稿模型：声明单元键的唯一读口 = rosterApi getAgentConfig 物化 raw.units、唯一写口 =
     // saveAgentConfig 的 units diff → patch.settings——面板组件只改草稿（setUnitKey），不直连写 RPC
     expect(pane).not.toContain("'agents/update-config'");
-    expect(read('packages/ac-client-ui-agents/client/AgentUnitFields.vue')).not.toContain("'agents/update-config'");
+    // cr-1803：渲染器下沉 ui-settings（DeclaredUnitFields——agent / workspace 两个 scope 共用），同样不得直连写 RPC
+    expect(read('packages/ac-client-ui-settings/client/components/DeclaredUnitFields.vue')).not.toContain("'agents/update-config'");
+    expect(read('packages/ac-client-ui-settings/client/components/DeclaredUnitFields.vue')).not.toContain("'/api/workspaces'");
     const roster = read('packages/ac-client-ui-agents/client/rosterApi.ts');
     expect(roster.match(/rpc\.call\('agents\/update-config'/g)).toHaveLength(1); // 写口单实现
     expect(roster).not.toContain("units['permission-gate']"); // 审批无专属单元映射（security 走 raw.security 专属行，不在声明面）

@@ -58,7 +58,7 @@
 | `meta/groups/<gid>/group.json` | 群成员表 | groups/ |
 | `meta/timer/state.json` | 定时排程状态（停机补偿依据） | timer/state.json |
 | `meta/remote/` | 配对身份/设备绑定（删了静默丢功能——配对失联） | remote/ |
-| `meta/workspaces.json` | 工作区登记表 | workspaces.json |
+| `meta/workspaces.json` | 工作区登记表（条目 `settings` = 工作区设置层——设置链会话 → 工作区 → Agent → 全局的 W 层载体，cr-1803） | workspaces.json |
 | `meta/mcp-discovery/<def-hash>.json` | MCP 工具发现缓存（cr-1114 批2——可重建派生物寄居第二层避免顶层新目录；def-hash = 服务器定义指纹，定义变即新键、旧键成孤儿） | —（新增） |
 | `meta/host-face-contract.json` | 宿主能力面契约缓存（cr-1121——宿主写〔注册面聚合契约〕壳读〔boot 静态面数据源〕；宿主单写、可整删重建） | —（新增） |
 | `meta/system-events.jsonl` | 系统事件日志（cr-1182——宿主单写者 append-only：host-boot/shell-start/rowset-changed；壳侧 env-pulse 按水位读 delta 注入。删了 = 环境感知注入退化，系统功能无损） | —（新增） |

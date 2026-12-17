@@ -5,7 +5,7 @@
 // useAgentSettings 本包自足）
 //
 // 形态（cr-1700 2026-12-12）：「清单 + 表单」单屏双栏——左清单即选即显，右
-// 表单分区纵排；容器窄时清单列收成选择条（开合见 agentSettings.css）。此前
+// 表单分区纵排；容器窄时清单列收成选择条（开合见 ui-settings settingsListForm.css）。此前
 // 的列表页 ⇄ 编辑器页切页服务于 tag 时代「一次显式大量」的列表页；tag 退役
 // （cr-953 / cr-1082）后配置面只剩几组，换一位 Agent 要「返回 → 点下一行」
 // 是纯开销。宿主管五件事：
@@ -19,7 +19,10 @@
 //   · 动作回执（保存成功 toastOk——瞬时反馈归全局 toast）。
 // ============================================================
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { BusyRing, Button, FeedbackNotice, IconAction, Select, toastOk } from '@agentchat/webui-kit';
+import { BusyRing, Button, FeedbackNotice, IconAction, toastOk } from '@agentchat/webui-kit';
+
+// 双栏节壳（cr-1803：开合 / 清单列 / 选择条 / 滚动面单源——工作区设置节同款）
+import { SettingsListFormLayout } from 'ac-client-ui-settings/client/api';
 import AgentPane from './AgentPane.vue';
 import AgentListPane from './AgentListPane.vue';
 import AgentCreateDialog from './AgentCreateDialog.vue';
@@ -31,8 +34,7 @@ import { useUiStore } from 'ac-client-ui-layout/client/api';
 // 定时任务数据面（M29 P1-3c：timerApi 归 ui-timer——.vue 媒介注入编排
 // composable，agents .ts 不直连 domain 行数据面）
 import * as timerApi from 'ac-client-ui-timer/client/api';
-// 节共享样式（双栏开合 / 清单列 / 表单头尾 / 分区——非 scoped，宿主引入一次）
-import './agentSettings.css';
+// 节样式由壳 SettingsListFormLayout 引入（settingsListForm.css 编排 + settingsForm.css 表单体语义——cr-1803）
 
 const settings = useAgentSettings(timerApi);
 const roster = useRosterCore();
@@ -54,11 +56,11 @@ const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 const dirty = computed(() => settings.agentDirty.value || settings.agentAssemblyDirty.value);
 /** 就地错误（配置动作 / 装配通道——装配错误此前只写不渲染） */
 const notice = computed(() => settings.error.value || settings.agentAssemblyError.value);
-/** 窄容器选择条的选项（名称 · ID——清单列收起时的同位入口） */
-const pickerOptions = computed(() => settings.agents.value.map((a) => ({
-  value: a.id,
-  label: `${a.name || a.id} · ${a.id}`,
-})));
+/** 双栏节壳的清单条目（显示名 · ID；搜索按两者匹配） */
+const listItems = computed(() => settings.agents.value.map((a) => {
+  const name = a.name || a.id;
+  return { id: a.id, searchText: `${name} ${a.id}`, pickerLabel: `${name} · ${a.id}` };
+}));
 
 function agentNameOf(id: string): string {
   return settings.agents.value.find((a) => a.id === id)?.name || id;
@@ -209,32 +211,47 @@ watch(
 </script>
 
 <template>
-  <div class="as-root">
-    <FeedbackNotice v-if="notice" class="as-notice" :text="notice" tone="error" />
-    <div v-if="settings.loading.value && settings.agents.value.length === 0" class="as-empty">
-      <BusyRing :size="16" label="加载 Agent 清单" />
-    </div>
-    <div v-else-if="settings.agents.value.length === 0" class="as-empty">
-      <span>暂无 Agent</span>
-      <Button variant="primary" size="sm" icon="plus" @click="showCreate = true">新建第一个 Agent</Button>
-    </div>
-    <div v-else class="as-body">
+  <!-- 双栏节壳（cr-1803：开合 / 清单列 / 选择条 / 滚动面归 SettingsListFormLayout——
+       与工作区设置节同一份编排；本宿主只剩选中编排、未保存守护、新建 / 删除。
+       清单搜索由壳过滤——「新建」钮经 list-head 插槽补位 -->
+  <SettingsListFormLayout
+    :items="listItems"
+    :active-id="activeId"
+    search-placeholder="搜索 Agent"
+    item-noun="Agent"
+    :has-selection="!!selectedId"
+    empty-selection-text="选择一个 Agent 查看与编辑配置"
+    @select="selectAgent($event)"
+  >
+    <template #notice>
+      <FeedbackNotice v-if="notice" :text="notice" tone="error" />
+    </template>
+    <template #list-head-suffix>
+      <Button variant="ghost" size="sm" icon="plus" title="新建 Agent" aria-label="新建 Agent" @click="showCreate = true" />
+    </template>
+    <template #row="{ item, active }">
       <AgentListPane
-        :agents="settings.agents.value"
+        :agent="settings.agents.value.find((a) => a.id === item.id)!"
         :pools="settings.pools.value"
-        :active-id="activeId"
+        :active="active"
         @select="selectAgent($event)"
-        @create="showCreate = true"
         @delete="removeAgent"
       />
-      <div class="as-form-col">
-        <!-- 窄容器：清单列收成选择条（宽容器由样式隐藏） -->
-        <div class="as-picker">
-          <Select :options="pickerOptions" :model-value="activeId" @update:model-value="selectAgent($event)" />
-          <Button variant="ghost" size="sm" icon="plus" @click="showCreate = true">新建</Button>
-          <!-- 清单列收起时行内删除不可达——对所选 Agent 的删除入口留在选择条 -->
-          <IconAction icon="trash" label="删除所选 Agent" :disabled="!selectedId" @click="removeAgent(selectedId)" />
-        </div>
+    </template>
+    <template #picker-suffix>
+      <Button variant="ghost" size="sm" icon="plus" @click="showCreate = true">新建</Button>
+      <!-- 清单列收起时行内删除不可达——对所选 Agent 的删除入口留在选择条 -->
+      <IconAction icon="trash" label="删除所选 Agent" :disabled="!selectedId" @click="removeAgent(selectedId)" />
+    </template>
+    <template #empty>
+      <div class="as-empty">
+        <BusyRing v-if="settings.loading.value" :size="16" label="加载 Agent 清单" />
+        <template v-else>
+          <span>暂无 Agent</span>
+          <Button variant="primary" size="sm" icon="plus" @click="showCreate = true">新建第一个 Agent</Button>
+        </template>
+      </div>
+    </template>
         <AgentPane
           v-if="selectedId"
           :agent-id="selectedId"
@@ -265,13 +282,7 @@ watch(
           @avatar-changed="onAgentAvatarChanged"
 
         />
-        <div v-else class="as-empty as-form-empty">
-          <BusyRing v-if="pendingId" :size="16" label="加载 Agent 配置" />
-          <span v-else>选择一个 Agent 查看与编辑配置</span>
-        </div>
-      </div>
-    </div>
-    <AgentCreateDialog :visible="showCreate" @close="showCreate = false" @created="onAgentCreated" />
-    <ConfirmDialog ref="confirmRef" />
-  </div>
+  </SettingsListFormLayout>
+  <AgentCreateDialog :visible="showCreate" @close="showCreate = false" @created="onAgentCreated" />
+  <ConfirmDialog ref="confirmRef" />
 </template>
