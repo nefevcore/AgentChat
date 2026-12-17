@@ -46,7 +46,7 @@ import {
   extractElements, extractText, serializeElements, type RefElement, type ElementLocate,
   type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
-import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
+import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, defaultHeadful, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
 
 export interface BrowserRowOptions {
   /** 显式覆盖浏览器可执行文件（测试/调试注入） */
@@ -145,7 +145,10 @@ export interface ConnectionPlan {
   mode: BrowserConnectionMode;
   /** endpoint 模式的浏览器级 ws 地址（其余模式为空串） */
   endpoint: string;
-  /** 有界面：profile 缺省 true（人要能在窗口里登录），其余缺省 false；显式 headful 选项恒优先 */
+  /**
+   * 有界面：设置 headless（布尔，取反）> 行 options 显式 headful > 模式缺省（profile 有界面）。
+   * profile + headless = 「登录一次后后台运行」——登录态是磁盘上的 profile，不依赖窗口在场（cr-1814）。
+   */
   headful: boolean;
   /** 设置值非法的告警（调用方落日志；fail-soft 回落基线） */
   warning?: string;
@@ -172,7 +175,13 @@ export function resolveConnection(
     else warning = `[browser] 未知连接模式 ${JSON.stringify(s.mode)}，回落 ${fallback}`;
   }
   const endpoint = typeof s.endpoint === 'string' && s.endpoint.trim() ? s.endpoint.trim() : options.cdpEndpoint ?? '';
-  return { mode, endpoint, headful: options.headful ?? mode === 'profile', ...(warning ? { warning } : {}) };
+  // 设置 browser.headless（布尔）> 行 options 显式 headful > 模式缺省；非布尔设置值回落并告警
+  let headful = options.headful ?? defaultHeadful(mode);
+  if (s.headless !== undefined) {
+    if (typeof s.headless === 'boolean') headful = !s.headless;
+    else warning = `[browser] headless 须为布尔，回落 ${headful ? '有界面' : '无界面'}`;
+  }
+  return { mode, endpoint, headful, ...(warning ? { warning } : {}) };
 }
 
 export class BrowserService extends Service {

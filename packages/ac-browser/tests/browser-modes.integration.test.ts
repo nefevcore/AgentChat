@@ -126,6 +126,20 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     await closeAndWait(ctx);
   }, 90_000);
 
+  // cr-1814：登录后后台运行——profile 模式 + settings.browser.headless=true 以无界面拉起，
+  // 目录照常跨代留存（登录态所在）
+  it('profile + headless：无界面拉起、目录留存（登录一次后后台运行）', async () => {
+    const root = tmpRoot();
+    const ctx = await bootShellLike(root, { agentId: 'carol', headful: false }, true);
+    ctx.agents.register({ id: 'carol', model: 'm', settings: { browser: { mode: 'profile', headless: true } } });
+    const r = await ctx.browser.run('eval', { js: '8*8' });
+    expect(r.ok).toBe(true);
+    expect(r.output?.result).toBe(64);
+    expect(fs.existsSync(loginProfileDir(path.join(root, 'browser-profile'), 'carol'))).toBe(true);
+    expect(profileHomes(root)).toHaveLength(0);
+    await closeAndWait(ctx);
+  }, 90_000);
+
   it('endpoint 模式：外接浏览器在 close 后仍存活——只拥有连接', async () => {
     const root = tmpRoot();
     const extDir = path.join(tmpRoot(), 'ext-profile');

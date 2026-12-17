@@ -700,7 +700,7 @@
       "label": "浏览器",
       "owner": "ac-browser",
       "unit": "browser",
-      "description": "browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。",
+      "description": "browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页、是否在后台运行。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。",
       "section": "browser",
       "fields": [
         {
@@ -719,6 +719,12 @@
             "endpoint": "外接浏览器（连接已开调试端口的浏览器）"
           },
           "default": "launch"
+        },
+        {
+          "key": "settings.browser.headless",
+          "label": "后台运行",
+          "type": "boolean",
+          "description": "浏览器窗口不显示、在后台运行。持久登录模式下典型用法：先在有界面窗口登录目标站点，再打开此项——之后 Agent 带着登录态在后台操作，不弹窗打扰。留空 = 按模式缺省（持久登录有界面，其余无界面）；外接模式下无意义（浏览器由你保持打开）。设置在下次浏览器启动时生效（close 或空闲回收后）。若后台运行时页面要求重新登录：暂时关闭此项、在窗口里登录后关回。"
         },
         {
           "key": "settings.browser.endpoint",
@@ -1195,6 +1201,13 @@
           "default": "launch"
         },
         {
+          "name": "headless",
+          "label": "后台运行",
+          "type": "boolean",
+          "description": "浏览器窗口不显示、在后台运行。持久登录模式下典型用法：先在有界面窗口登录目标站点，再打开此项——之后 Agent 带着登录态在后台操作，不弹窗打扰。留空 = 按模式缺省（持久登录有界面，其余无界面）；外接模式下无意义（浏览器由你保持打开）。设置在下次浏览器启动时生效（close 或空闲回收后）。若后台运行时页面要求重新登录：暂时关闭此项、在窗口里登录后关回。",
+          "agentDescription": "对本 Agent 的全部会话生效。打开后 Agent 的浏览器调用不再弹窗（登录态仍住 browser-profile/login-<agentId>/，不受影响）。设置在下次浏览器启动时生效。"
+        },
+        {
           "name": "endpoint",
           "label": "外接浏览器地址",
           "type": "string",
@@ -1202,7 +1215,7 @@
           "pattern": "^wss?://\\S+$"
         }
       ],
-      "description": "browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。",
+      "description": "browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页、是否在后台运行。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。",
       "section": "browser",
       "owner": "ac-browser"
     },

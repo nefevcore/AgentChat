@@ -85,6 +85,24 @@ describe('resolveConnection（cr-1798：settings.browser 覆盖行 options 基�
     });
   });
 
+  // cr-1814：headless 显式开关——profile 的「有界面」缺省是为人能登录，登录态落盘后
+  // 不依赖窗口在场；设置 > 行 options > 模式缺省
+  it('headless：未设 = 模式缺省；设置 true → profile 也无界面；设置 false → launch 也有界面；行 options 居中', () => {
+    expect(resolveConnection({ mode: 'profile' }, { headless: true })).toEqual({ mode: 'profile', endpoint: '', headful: false });
+    expect(resolveConnection({ mode: 'launch' }, { headless: false })).toEqual({ mode: 'launch', endpoint: '', headful: true });
+    // 行 options 显式 headful 仍是基线，设置覆盖它
+    expect(resolveConnection({ mode: 'profile', headful: false }, {})).toEqual({ mode: 'profile', endpoint: '', headful: false });
+    expect(resolveConnection({ mode: 'profile', headful: true }, { headless: true })).toEqual({ mode: 'profile', endpoint: '', headful: false });
+    // endpoint 模式：开关对它无意义但解析仍一致（不砸 boot）
+    expect(resolveConnection({ cdpEndpoint: 'ws://x/devtools/browser/a' }, { headless: true })).toEqual({ mode: 'endpoint', endpoint: 'ws://x/devtools/browser/a', headful: false });
+  });
+
+  it('headless 非布尔设置值回落并告警（不砸 boot）', () => {
+    const r = resolveConnection({ mode: 'profile' }, { headless: 'yes' });
+    expect(r.headful).toBe(true);
+    expect(r.warning).toMatch(/headless 须为布尔/);
+  });
+
   it('非法设置值回落基线并告警；非对象设置视同空', () => {
     const r = resolveConnection({ mode: 'launch' }, { mode: 'cloud' });
     expect(r.mode).toBe('launch');

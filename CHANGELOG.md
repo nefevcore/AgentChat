@@ -6,6 +6,11 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Added（browser 连接模式增 headless 显式开关——登录后后台运行，cr-1814）
+- 现场：`profile` 持久登录模式把「有界面」与「持久」绑死（`headful = 显式选项 > mode === 'profile'`）——登录一次后想让 Agent 在后台带着登录态干活、不弹窗打扰，只能改设置重来。两者本是正交属性：登录态是磁盘上的 `login-<agentId>/` profile，不依赖窗口在场。
+- 设置单元 `browser` 增 `headless` 布尔字段（per-Agent + 全局默认层同一份声明）：留空 = 按模式缺省（profile 有界面，其余无界面——不改任何既有行为）；`true` = 任何模式无界面（「有界面登录一次 → 打开此项 → 之后后台运行」）；`false` = 任何模式有界面（调试）。解析序：设置 `headless` > 行 options 显式 `headful` > 模式缺省（`defaultHeadful`）；非布尔回落并告警。endpoint 模式下无意义（浏览器由用户保持打开），解析仍一致不砸 boot。生效时机沿既有口径：下次浏览器启动。
+- 文档：browser-connection-modes §二表 / §3.1 设置面 / §3.2 解析序 / §五安全姿态（暴露面不变；登录失效时人工切回有界面）/ §七裁决。测试：resolveConnection 两例 + 真实浏览器集成一例（profile + headless 无界面拉起、目录留存）。
+
 ### Changed（browser 感知-动作环修复 + 人机协作原语补齐——cr-1813）
 - 根因（账本实测 2026-11-12 起）：eval 是 click 的 6 倍、read 的 40 倍——结构化路径有硬伤把 Agent 逼进 inject 层。修复：`scroll` 方向反（CDP `yDistance` 正值 = 向上，页顶 down 是 no-op）→ 翻转 + 锚视口中心 + `scrolled:false` 如实报；`elements` 视口过滤误用文档坐标（首屏以下整体不可达）→ bounds − scrollOffset 换算视口系，`all:true` 列离屏、`coords:true` 带 `@x,y`；selector 点击离屏元素假成功 → 自动 scrollIntoView + 可见 / 禁用 / 遮挡（`elementFromPoint`）三判，不再假成功；ref 失稳无校验 → 条目携带 backendNodeId，click 时当帧重解析（节点脱离即报错）；`type` 追加不清空 → 缺省替换（`append:true` 追加）；`press` 不支持修饰键 → `Control+A` / `Shift+Tab` 等（Ctrl 组合映射编辑命令）；async IIFE 静默 `{}` → `evalExpr` 缺省 awaitPromise；`logs` network 条目不带 requestId → 带 `requestId` / `type`；confirm 被静默取消 → 自动取消事实以 `kind=dialog` 入 console；新标签页不跟随 → `Target.setAutoAttach` 弹窗跟随（按 opener 归属到会话）+ `tabs select:n / closeTab:n`（外接浏览器里用户已开的页可附着，不覆盖视口）；`read` 整树跳过 FORM → 只跳 script/style 类，`offset/nextOffset` 分页。
 - 新原语：`query`（selector / 可见文本 → rect / 可见 / 遮挡 / 禁用，observe 层）；`click / hover` 按 `text` 定位（精确优先、`exact` 只认精确）；`wait` 按 `selector` 等待 + Node 侧轮询（条件等待缺省 10s、上限 10 分钟、等待期间挂起空闲回收——交接等登录等得起）；`back / forward / reload`；变更类动作 `withElements:true` 带回新索引（cdp-plan §5 兑现）；`screenshot annotate:true` 叠加当前索引的 ref 编号框。

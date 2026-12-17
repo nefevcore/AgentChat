@@ -15,3 +15,12 @@ export const DEFAULT_CONNECTION_MODE: BrowserConnectionMode = 'launch';
 export function isConnectionMode(v: unknown): v is BrowserConnectionMode {
   return typeof v === 'string' && (CONNECTION_MODES as readonly string[]).includes(v);
 }
+
+/**
+ * 缺省有无界面（cr-1814）：按模式——profile 有界面（人要能在窗口里登录），
+ * launch 无界面（一次性，没有要登录的东西）。设置 browser.headless 是对它的
+ * 显式覆盖（true = 登录后后台运行 / false = 调试时看着跑）。
+ */
+export function defaultHeadful(mode: BrowserConnectionMode): boolean {
+  return mode === 'profile';
+}
