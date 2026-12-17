@@ -1831,4 +1831,5 @@
 - 【cr-1810 2026-12-17 fix(scripts): build-shell-bundle 构建期注入 rg 二进制绝对路径（esbuild define AC_RG_PATH）+ rg-core 优先取注入值——bundle 内联 @vscode/ripgrep 后 import.meta.url 漂移到 dist/，pnpm 严格布局下平台子包不可解析，曾靠 HOME 散装副本偶遇命中（cr-1807 已删）；侧车指纹失配回落源码直载的窗口同样受护】
 - 【cr-1811 2026-12-17 settingsOf 补工作区层（cr-1803 漏项）：壳 AgentsShim.settingsOf / 主线 AgentsService.settingsOf 增第三参 conversationId（全局 ∪ 工作区 ∪ Agent 合成，同链序），10 处单层消费点穿会话键（shell-tools 读取器 scope 补 conversationId / mcp / persona / datetime / skill / memory+dream / group 契约 / 垫片 security 两处）——此前 UI 写入的工作区设置只有 4 个读取器消费点可见】
 - 【cr-1812 2026-12-17 settingsOf 工作区层补漏两处（cr-1811 普查漏项）：ac-file-snapshots modeOf（VersionCall 自带 conversationId 未传——工作区 settings.fs-tools.versioning 不生效）+ ac-shell-subagent maxDepth（settings.subagent.maxDepth 按发起会话取 W 层）；普查口径补「settingsOf?.( 可选调用形态」】
+- 【cr-1813 2026-12-17 browser 感知-动作环修复与人机协作原语补齐（cr-1816 评估落地）】
 
