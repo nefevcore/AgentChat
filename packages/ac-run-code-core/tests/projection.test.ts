@@ -6,7 +6,7 @@
 //   数组/嵌套对象）；用法全文（toolDoc）按需——描述多行 / @param / 含 */ 转义
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc, deriveSummary, DEFAULT_GUIDANCE } from '../src/index.ts';
+import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc, deriveSummary, DEFAULT_GUIDANCE, type ProjectedToolDef } from '../src/index.ts';
 
 const READ = {
   name: 'read',
@@ -72,10 +72,20 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
     expect(out).toContain('/** a *\\/ b */');
   });
 
-  it('log 输出收集通道声明（复合返回协议）', () => {
+  it('console 输出收集通道声明（复合返回协议；cr-1818 取代闭包参数 log）', () => {
     const out = buildSdkProjection([READ]);
-    expect(out).toContain('declare const log: {');
-    expect(out).toContain('(...args: unknown[]): void;');
+    expect(out).toContain('declare const console: {');
+    for (const m of ['log', 'info', 'debug', 'warn', 'error']) {
+      expect(out).toContain(`  ${m}(...args: unknown[]): void;`);
+    }
+    expect(out).toContain('  table(data: unknown, properties?: readonly unknown[]): void;');
+    expect(out).not.toContain('declare const log:');
+  });
+
+  it('指引文案：console 是唯一输出通道，不再提 log(...)', () => {
+    const out = buildSdkProjection([READ]);
+    expect(out).toContain('console.log');
+    expect(out).not.toMatch(/沿途 log\(/);
   });
 
   it('guidance 头部注释注入（默认程序书写纪律）', () => {
@@ -182,7 +192,7 @@ describe('deriveSummary（索引摘要——括号/引号内不切）', () => {
 
 describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
   it('全文表与投影同一可见面：剔除名单同滤、键序字典序', () => {
-    const docs = buildToolDocs([READ, { name: 'run_code', description: 'x' }, { name: 'list_tools' }, { name: 'a', description: 'A 工具' }]);
+    const docs = buildToolDocs([READ, { name: 'run_code', description: 'x' }, { name: 'list_tools' }, { name: 'help' }, { name: 'a', description: 'A 工具' }]);
     expect(Object.keys(docs)).toEqual(['a', 'read']);
     expect(docs.a).toContain('A 工具');
     expect(docs.read).toContain('@param file_path - 文件路径');
@@ -194,5 +204,24 @@ describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
     expect(renderHelp(docs, 'raed')).toContain('最近名：read');
     expect(renderHelp(docs, 'foo')).toContain('（无可用工具）');
     expect(renderHelp({}, 'read')).toContain('（无可用工具）');
+  });
+
+  // cr-1819 契约 help：工具自定义用法面进全文——worker 内置 tools.help 与 tc-base
+  // help 工具拿到同一份；索引面不受影响（常驻块不进 help 文本）
+  it('cr-1819：toolDoc 追加契约 help() 文本（描述之后、@param 之前）；索引不含', () => {
+    const withHelp: ProjectedToolDef = { ...READ, help: () => '示例：先 open 再 elements。\n踩坑：ref 一次性。' };
+    const doc = buildToolDocs([withHelp]).read!;
+    expect(doc).toContain('示例：先 open 再 elements。');
+    expect(doc).toContain('踩坑：ref 一次性。');
+    expect(doc.indexOf('踩坑：ref 一次性。')).toBeLessThan(doc.indexOf('@param file_path'));
+    expect(doc.indexOf('踩坑：ref 一次性。')).toBeGreaterThan(doc.indexOf(READ.description!));
+    const idx = buildSdkProjection([withHelp]);
+    expect(idx).not.toContain('踩坑：ref 一次性');
+  });
+
+  it('cr-1819：索引条目优先用 authored summary（与 tc-base 模型面同口径）', () => {
+    const idx = buildSdkProjection([{ ...READ, description: '读取文本文件。很长的第二句不会被用', summary: '手写摘要' }]);
+    expect(idx).toContain('/** 手写摘要 */');
+    expect(idx).not.toContain('很长的第二句');
   });
 });

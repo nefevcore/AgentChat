@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { compileFunction } from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
-import { frameOf, errText, hintSyntaxRecovery } from '../src/diagnostics.ts';
+import { frameOf, errText, hintSyntaxRecovery, hintRuntime } from '../src/diagnostics.ts';
 
 declare module 'node:module' {
   function stripTypeScriptTypes(code: string, options?: { mode?: 'strip' }): string;
@@ -25,7 +25,7 @@ describe('frameOf', () => {
   it('运行时帧：program.ts:行:列 → 程序体行列', async () => {
     const body = 'const a = 1;\nundefinedFn();\nreturn a;';
     const js = stripTypeScriptTypes(wrap(body), { mode: 'strip' });
-    const fn = compileFunction('return ' + js + ';', ['tools', 'lib', 'log'], { filename: 'program.ts', lineOffset: -1 }) as () => Promise<unknown>;
+    const fn = compileFunction('return ' + js + ';', ['tools', 'lib'], { filename: 'program.ts', lineOffset: -1 }) as () => Promise<unknown>;
     let err: Error | undefined;
     try { await fn(); } catch (e) { err = e as Error; }
     expect(err).toBeInstanceOf(Error);
@@ -74,5 +74,17 @@ describe('hintSyntaxRecovery', () => {
     expect(h.startsWith('。')).toBe(false);
     expect(h).not.toContain('常见嫌疑');
     expect(h).toContain('enum/命名空间/参数属性不可擦除');
+  });
+});
+
+describe('hintRuntime（cr-1818）', () => {
+  it('log is not defined → 指向 console.log', () => {
+    const h = hintRuntime('log is not defined');
+    expect(h).toContain('console.log');
+    expect(h).toContain('cr-1818');
+  });
+  it('其他运行时错误无提示', () => {
+    expect(hintRuntime('Cannot read properties of undefined')).toBe('');
+    expect(hintRuntime('x is not defined')).toBe('');
   });
 });

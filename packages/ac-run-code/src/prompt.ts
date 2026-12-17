@@ -32,7 +32,7 @@ const MARKER = '# run_code 工具 SDK（程序化模式）';
 const INTRO = [
   '本会话为程序化模式：一切工具操作经 run_code 编写 TypeScript 程序完成（限可擦除语法，',
   '不允许 import）——下方 tools.* 是本模式唯一的工具 API（循环/条件/并行进代码，最终结论经 ',
-  'return 或 log 回上下文——无 return 值〔含 return null / undefined〕时 log 各行按序合成返回，按任务形态自选）。',
+  'return 或 console.log 回上下文——无 return 值〔含 return null / undefined〕时 console 各行按序合成返回，按任务形态自选）。',
   '跨程序复用的函数经 lib.define 注册（同会话后续程序 lib.resolve 取用）。',
   '工具索引（cr-1801 渐进披露）：每工具一行摘要 + 参数签名——结构（参数名 / 类型 / 必填 / 枚举）齐全，按签名可直接调用；',
   '描述全文与参数语义按需 tools.help(\'name\') 同步取（不计子调用）；参数校验失败时错误自带该工具用法全文：',

@@ -227,8 +227,9 @@ const LEXER_GLOBALS = new Set([
   'structuredClone', 'console', 'globalThis', 'Infinity', 'NaN', 'undefined',
   // Node 运行时（worker 内在场）
   'process', 'Buffer', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
-  // 闭包内置参数（库内可调工具）
-  'tools', 'lib', 'log', 'arguments', 'this',
+  // 闭包内置参数（库内可调工具）；log 不在列（cr-1818 退役——库源码里引用 log 是真悬空引用，
+  // define 期就该告警；console 已在 JS 内置行）
+  'tools', 'lib', 'arguments', 'this',
 ]);
 export const LEXER_KEYWORDS = new Set([
   'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue',
@@ -392,11 +393,12 @@ export function normalizeStringNewlines(src: string): string {
 
 /**
  * vars 键安全判定（cr-1670）：可作闭包参数名——标识符 + 非保留字 + 不撞
- * 内置注入名（tools/lib/log）与 JS 全局名（撞了会把 Promise 等遮蔽成字符串，
- * 后续子调用静默走坏）。
+ * 内置注入名（tools/lib）与 JS 全局名（撞了会把 Promise 等遮蔽成字符串，
+ * 后续子调用静默走坏）。log 自 cr-1818 起是合法段名（不再被闭包参数占用；
+ * console 仍被全局名规则拒）。
  */
 export function isVarsKeySafe(key: string): boolean {
-  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && !LEXER_KEYWORDS.has(key) && !LEXER_GLOBALS.has(key) && key !== 'tools' && key !== 'lib' && key !== 'log';
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && !LEXER_KEYWORDS.has(key) && !LEXER_GLOBALS.has(key) && key !== 'tools' && key !== 'lib';
 }
 
 /**
@@ -434,7 +436,7 @@ export function parseVarsText(text: string): { ok: true; vars: Record<string, st
       flush();
       const name = m[1];
       if (!isVarsKeySafe(name)) {
-        return { ok: false, error: `vars 段名不安全：${name}（第 ${i + 1} 行——须为合法标识符，且不是保留字/全局名/tools/lib/log）` };
+        return { ok: false, error: `vars 段名不安全：${name}（第 ${i + 1} 行——须为合法标识符，且不是保留字/全局名/tools/lib）` };
       }
       if (sections.has(name)) {
         return { ok: false, error: `vars 段名重复：${name}（第 ${i + 1} 行）` };

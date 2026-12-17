@@ -1,7 +1,7 @@
 # run_code 程序体处理链：归一、预检与错误归因
 
 > 性质：域深设计——模型提交的可擦除 TS 程序体从进入到返回的全链路：词法归一、模块语法预检、擦除护栏、错误定位、lib 运行时与返回面。各环节的判据、边界与代码映射点。
-> 状态：现行 · cr-1652 2026-12-08 成文（精简批：预检并入共享骨架 / 子系统提出 / 死代码清理）。
+> 状态：现行 · cr-1652 2026-12-08 成文（精简批：预检并入共享骨架 / 子系统提出 / 死代码清理）；cr-1818 2026-12-17 输出通道 log → console（§二步 5、§六）。
 > 读者：改 run_code 归一逻辑、worker 侧错误提示、lib 机制，或排查「合法程序被改坏 / 被误拒 / 报错无法定位」的人。
 
 ## 一、设计目标
@@ -23,8 +23,8 @@
 | 2 | `findBannedModuleSyntax` 预检 | 同上 | `done{ok:false, error}` 带命中位置 |
 | 3 | 包裹 async IIFE + `stripTypeScriptTypes` | worker.ts | 归一版擦除失败 → 回退原文再试；都失败报**原文**错误 |
 | 4 | `vm.compileFunction`（filename=program.ts, lineOffset=-1） | worker.ts | SyntaxError → 行列 + HASH_HINT |
-| 5 | 执行 `fn(tools, lib, log)` | worker.ts | 运行时错误 → 行列 + 末 3 条 log 并入 error |
-| 6 | 返回值 `serializeValue` + `enforceOutputBudget` | worker.ts | 不可序列化降级标注，不失败 |
+| 5 | 执行 `fn(tools, lib, …vars)`；worker 的 `globalThis.console` 已替换为收集器 | worker.ts + console-collector.ts | 运行时错误 → 行列 + 特征提示 + 末 3 条 console 输出并入 error |
+| 6 | 返回值 `serializeValue` + `enforceOutputBudget` | worker.ts / console-collector.ts | 不可序列化降级标注，不失败 |
 
 lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值），住 `lib-runtime.ts`，详见 §五。
 
@@ -64,6 +64,8 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 
 动机：「同程序直调成功、跨程序 resolve 炸」的静默陷阱——`fn.toString()` 只带走源码不带闭包环境，定义期就该露头。漏报可接受（对象 key 启发式会误跳三元中段），误报尽量压。
 
+词法白名单 `LEXER_GLOBALS`：JS 内置 + Node 运行时全局 + 闭包内置参数 `tools`/`lib`。`log` 自 cr-1818 起不在列——闭包参数退役后，库源码里引用 `log` 是真悬空引用，define 期就该告警（此前列为「内置参数」是句空话：函数体内引用 define 期不报，跨程序调用才 ReferenceError）。
+
 ## 四、擦除护栏与错误归因
 
 ### 4.1 归一回退（worker.ts）
@@ -77,10 +79,11 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 | `frameOf(err, code)` | 解析 stack：strip 帧形态 `:行号` + `^` 指标行 → 扣除包裹首行得程序体行列；`compileFunction` 运行时帧 `program.ts:行:列` 直取。定位失败返回空串（不伪造位置） |
 | `errText(err)` | strip 的 message 带长枚举尾——首行截到首个句点；仅 >140 字符且句点在 20 字符之后才截 |
 | `hintSyntaxRecovery(code, msg)` | 按源码特征给嫌疑：含反引号 → 模板串转义；含 `${` → 字面插值；escape 类错误 + `\\u` 非 4 位 hex → Windows 路径；string literal 类 → 串内双引号 / 键名尾随引号；代码位残留 `#` → HASH_HINT |
+| `hintRuntime(msg)` | 运行时错误按消息特征给提示（cr-1818）：`log is not defined` → 指出输出通道是 `console.log`；其余无提示 |
 
 ### 4.3 运行时错误
 
-`compileFunction` 替代 `new Function`（cr-1651）：filename + lineOffset 让 stack 帧带程序体行列。失败时程序已有 log → 末 3 条并进 error（受总预算约束）——LLM 读的是 error 字段，崩溃现场最需要已收集的诊断线索。
+`compileFunction` 替代 `new Function`（cr-1651）：filename + lineOffset 让 stack 帧带程序体行列。失败时程序已有 console 输出 → 末 3 条并进 error（受总预算约束）——LLM 读的是 error 字段，崩溃现场最需要已收集的诊断线索。
 
 ## 五、lib 运行时（lib-runtime.ts，cr-1652 提出）
 
@@ -110,8 +113,23 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 
 - `serializeValue`：JSON.stringify 快路径；抛错则 replacer 把循环引用 / BigInt / function / symbol 替换为占位标注（`[Circular]` 等），保住主体 + note 标注——程序不失败。
 - 截断后文本不再是合法 JSON，直接作字符串 value 带回（防 JSON.parse 往返炸、成功程序被假判失败）。
-- `enforceOutputBudget`：按字节判定，UTF-8 安全切点（CJK 不撕裂），头 60% / 尾 20%，标注原始长度。return 值与单条 log 共用预算（cr-534）。
-- log 条目上限 500，超出计丢弃数。
+- `enforceOutputBudget`：按字节判定，UTF-8 安全切点（CJK 不撕裂），头 60% / 尾 20%，标注原始长度。return 值与单条 console 条目共用预算（cr-534）。
+- console 条目上限 500，超出计丢弃数。
+
+### 6.1 输出通道：console 收集器（console-collector.ts，cr-1818）
+
+输出通道是 `console.*` 而非闭包参数：worker 以 `node:console` 的 `Console` 接内存 `Writable` 替换 `globalThis.console`（worker 一程序一线程、done 后 terminate，替换零外溢；lib 源码走 `new Function('tools', …)` 无闭包参数，库里写 `console.log` 同样进收集）。
+
+根因（账本复盘）：`log` 是领域高频**数据名**（`git log` / `*.log` / cr 日志），模型把子调用结果命名为 `log` 时静默遮蔽输出通道——编译通过、子调用全部跑完后第一次 `log(...)` 才 TypeError，白耗一轮往返；`tools`/`lib` 同类遮蔽 0 例。换名比预检对：碰撞面从根上消失，而不是变便宜。
+
+口径（实测裁决，探针见 `sandbox/console-probe*.cjs`）：
+
+- 一次 console 调用 = 一次 write = 一条目（含空参 / 多行字串 / group 块）；去尾部换行，不拆多行字串。
+- `inspectOptions: { breakLength: Infinity, depth: Infinity, compact: true }`——缺省 `compact: 3` 对内层元素仍展开，单 `breakLength` 不生效；缺省 `depth: 2` 把嵌套 4 层的工具结果打成 `[Array]`，等于逼模型再 log 一次。保留 inspect 缺省 `maxArrayLength 100 / maxStringLength 10000`（截断文案自带计数，比字节中切干净）。
+- `warn`/`error` 行首 `[warn]`/`[error]` 标签（原生与 log 无区分；`assert`/`trace` 内部经 `this.warn`/`this.error` 自动带标签）；`table` 换 Markdown 表（原生 box 表 20×4 实测 1956B/25 行 vs Markdown 729B/22 行）；`profile`/`profileEnd`/`timeStamp` 在 `Console` 实例上不存在（只在全局 console 上是 no-op）——补 no-op 防 TypeError。
+- 不重定向 `process.stdout/stderr`：直接 `write` 仍漏到壳进程，SDK 注释声明 console 是唯一输出通道。`console.error` 不让程序失败。
+- 复合返回协议不变：return 有值 → `valueVia='return'`（条目不回流）；无值有条目 → 合成文本 `valueVia='logs'`（字段名沿用，仅包内消费）。旧写法 `log(...)` 报 ReferenceError 并经 `hintRuntime` 定向提示。
+- `isVarsKeySafe` 不再排除 `log`（`=== log ===` 是合法段名，传日志文件内容正合用）；`console` 仍被全局名规则拒。
 
 ## 七、与代码的映射点
 
@@ -120,7 +138,8 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 | 词法骨架 / 三个归一器 / 掩蔽器 / 预检 / 自由变量扫描 | `packages/ac-run-code-core/src/normalize.ts` | `normalizeSource` / `findBannedModuleSyntax` / `scanFreeVariables` |
 | 子调用参数可克隆预检 / 投影同源校验 | `packages/ac-run-code-core/src/index.ts` | `precheckInvokeArgs` / `validateInvoke` |
 | 程序体处理主链 | `packages/ac-run-code/src/worker.ts` | `main()` |
-| 错误归因纯函数 | `packages/ac-run-code/src/diagnostics.ts` | `frameOf` / `hintSyntaxRecovery` |
+| 错误归因纯函数 | `packages/ac-run-code/src/diagnostics.ts` | `frameOf` / `hintSyntaxRecovery` / `hintRuntime` |
+| console 收集器 / 输出预算 | `packages/ac-run-code/src/console-collector.ts` | `createConsoleCollector` / `enforceOutputBudget` / `markdownTable` |
 | lib 运行时 | `packages/ac-run-code/src/lib-runtime.ts` | `createLibRuntime` |
 | worker 引导链（候选序 / 握手 / 快照回退） | `packages/ac-run-code/src/boot.ts` | `bootRunCodeWorker` |
 | 主线程桥接（投影面 / 预算冻结 / 串行化 / 收尾） | `packages/ac-run-code/src/tool.ts` | `executeRunCode` |
@@ -131,7 +150,9 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 |---|---|
 | `ac-run-code-core/tests/normalize.test.ts` | 裸换行三形态 / 零触碰 / 转义保留 / 未闭合透传 / 幂等 / 组合全链 / `#` 注释 / banned 预检（含正则字面量不误拒）/ freeVars |
 | `ac-run-code-core/tests/cr1651-lexical.test.ts` | 正则识别 / 除法消歧 / 键名尾随引号 / **账本真实语料 2000 条：归一后仍擦除通过 + 不被预检误拒** |
-| `ac-run-code/tests/diagnostics.test.ts` | 两种 stack 帧格式 / errText 截断边界 / hint 四类嫌疑与无嫌疑形态 |
+| `ac-run-code/tests/diagnostics.test.ts` | 两种 stack 帧格式 / errText 截断边界 / hint 四类嫌疑与无嫌疑形态 / hintRuntime |
+| `ac-run-code/tests/console-collector.test.ts` | 条目口径 / 占位符 / 标签透传 / time·count·group 族 / Markdown 表 / 上限与预算截断 |
+| `ac-run-code/tests/cr1818-console-channel.test.ts` | 端到端（经 worker）：`const log = 子调用结果` 后 console 照常 / 旧写法报错带提示 / return 优先 / 解构 console |
 | `ac-run-code/tests/lib-runtime.test.ts` | define 七步自检链 / rot 同步与 Promise 路径 / 静态清单 |
 | `ac-run-code/tests/cr1651-error-position.test.ts` | 端到端错误位置（经 worker） |
 

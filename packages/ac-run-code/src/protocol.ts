@@ -89,7 +89,7 @@ export interface WorkerDone {
   ok: boolean;
   /** return 值（序列化 + 截断后） */
   value?: unknown;
-  /** value 来源（复合返回协议）：'return' = 程序 return 值（null 视为无值）；'logs' = 无 return 值（undefined/null）时 log 收集合成的文本 */
+  /** value 来源（复合返回协议）：'return' = 程序 return 值（null 视为无值）；'logs' = 无 return 值（undefined/null）时 console 收集合成的文本（字段名沿用——仅 ac-run-code 内部消费，cr-1818） */
   valueVia?: 'return' | 'logs';
   /** 错误（编译/执行/预算/中止） */
   error?: string;
@@ -100,7 +100,7 @@ export interface WorkerDone {
    * UI/摘要区分「被杀」与「程序异常」。
    */
   interrupted?: boolean;
-  /** 失败/中止时程序已收集 log 的末 5 条（诊断线索；成功不带） */
+  /** 失败/中止时程序已收集 console 输出的末 5 条（诊断线索；成功不带） */
   logsTail?: string[];
   /** 执行摘要（子调用计数/耗时/被拒清单） */
   summary: RunSummary;

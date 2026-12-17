@@ -3,7 +3,7 @@
 //
 // 生命周期：主线程在 run 间持源码注册表（同 agent+conversation 命名空间），
 // init 注入 / done 快照带出；worker 侧每次前置求值成对象，经闭包第二参数
-// 传入程序体：(async (tools, lib, log) => { … })(tools, lib, log)。
+// 传入程序体：(async (tools, lib) => { … })(tools, lib)（输出走 globalThis.console，cr-1818）。
 // 安全：① 源码过 findBannedModuleSyntax（防借道注入 eval 拼装——求值门单次
 // 扫描，define / resolve / 直调三路同门）；② define 试求值自检（自由变量在
 // 干净作用域即 ReferenceError——报「必须自包含」）；③ 求值闭包只有 tools

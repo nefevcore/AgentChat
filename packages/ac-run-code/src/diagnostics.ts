@@ -35,6 +35,18 @@ export function hintSyntaxRecovery(code: string, msg = ''): string {
   return `${lead ? `${lead}。` : ''}enum/命名空间/参数属性不可擦除——改普通常量/对象/显式赋值`;
 }
 
+/**
+ * 运行时错误的修复提示（cr-1818）：log 闭包参数退役后，模仿旧历史写 log(...)
+ * 的程序报 ReferenceError——定向指出输出通道现为 console.log。按错误消息特征
+ * 匹配，其余运行时错误无提示（返回空串）。
+ */
+export function hintRuntime(msg: string): string {
+  if (/\blog is not defined\b/.test(msg)) {
+    return '——本环境没有 log 函数：输出用 console.log(...)（旧闭包参数 log 已于 cr-1818 退役；命名数据也请避开 console）';
+  }
+  return '';
+}
+
 /** 错误消息首行（strip 的 message 带长枚举尾——截到首个句点/120 字符） */
 export function errText(err: Error): string {
   const first = err.message.split('\n')[0] ?? '';

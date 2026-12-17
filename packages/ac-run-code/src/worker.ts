@@ -10,10 +10,11 @@
 //   · eval 程序体（可擦除 TS 先经 stripTypeScriptTypes 擦除）；
 //   · tools proxy：属性访问 → postMessage invoke → 等 result；
 //   · 资源约束：maxWallMs/maxOutputBytes（墙钟唯一时间防线 + 输出体积；2026-09-23 compute 轴退役）；
-//   · log 收集：程序内 log(...) 按序收集——无 return 值时合成返回值；
+//   · console 收集：程序内 console.* 按序收集（console-collector.ts，cr-1818）——无 return 值时合成返回值；
 //   · 中止：主线程 abort 消息 → AbortController → 微任务边界检查。
-// 子系统：lib 运行时住 lib-runtime.ts、错误归因住 diagnostics.ts（cr-1652 提出
-//——纯函数可单测；本文件顶层即要求 worker_threads 环境，住 main() 闭包内不可测）。
+// 子系统：lib 运行时住 lib-runtime.ts、错误归因住 diagnostics.ts、console 收集住
+// console-collector.ts（cr-1652 提出——纯函数可单测；本文件顶层即要求 worker_threads
+// 环境，住 main() 闭包内不可测）。
 // ============================================================
 import { parentPort } from 'node:worker_threads';
 // stripTypeScriptTypes：Node ≥22.13 原生（engines ≥22.18 满足——不设兜底）；
@@ -24,7 +25,8 @@ import { PROTOCOL_VERSION } from './protocol.ts';
 import type { MainToWorker, WorkerInvoke, WorkerToMain, RunSummary } from './protocol.ts';
 import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp } from 'ac-run-code-core';
 import { createLibRuntime } from './lib-runtime.ts';
-import { errText, frameOf, hintSyntaxRecovery } from './diagnostics.ts';
+import { errText, frameOf, hintSyntaxRecovery, hintRuntime } from './diagnostics.ts';
+import { createConsoleCollector, enforceOutputBudget } from './console-collector.ts';
 
 declare module 'node:module' {
   function stripTypeScriptTypes(code: string, options?: { mode?: 'strip' | 'transform' }): string;
@@ -83,32 +85,6 @@ function serializeValue(value: unknown, maxBytes: number): { ok: true; text: str
   }
   const budgeted = enforceOutputBudget(text, maxBytes);
   return { ok: true, text: budgeted, truncated: budgeted !== text, ...(note !== undefined ? { note } : {}) };
-}
-
-/** UTF-8 字节偏移 → 字符索引（偏移落在多字节码点内部时左移到码点起始，不撕裂字符） */
-function byteOffsetToIndex(text: string, byteOffset: number): number {
-  if (byteOffset <= 0) return 0;
-  const total = Buffer.byteLength(text, 'utf8');
-  if (byteOffset >= total) return text.length;
-  const buf = Buffer.from(text, 'utf8');
-  let i = byteOffset;
-  while (i > 0 && i < buf.length && (buf[i] & 0xc0) === 0x80) i--;
-  return buf.slice(0, i).toString('utf8').length;
-}
-
-/** 输出预算执行：超限中段截断（保头 60% / 尾 20%），标注原始长度（return 值与 log 合成文本共用）。
- *  预算按字节判定，切割偏移同为字节——经 byteOffsetToIndex 换算成字符索引再 slice。
- *  实测复盘：旧实现把 head/tail 字节数直接当字符索引用，CJK 文本（3B/字符）实际
- *  保留 3x 预算字节——10000B 预算对两万汉字返回约 24000B，预算形同虚设；纯 ASCII
- *  下两口径等价，行为不变。 */
-function enforceOutputBudget(text: string, maxBytes: number): string {
-  const totalBytes = Buffer.byteLength(text, 'utf8');
-  if (maxBytes > 0 && totalBytes > maxBytes) {
-    const headIdx = byteOffsetToIndex(text, Math.floor(maxBytes * 0.6));
-    const tailIdx = byteOffsetToIndex(text, totalBytes - Math.floor(maxBytes * 0.2));
-    return `${text.slice(0, headIdx)}…[输出超预算截断：原始 ${totalBytes} 字节 > ${maxBytes}]…${text.slice(tailIdx)}`;
-  }
-  return text;
 }
 
 async function main(): Promise<void> {
@@ -210,32 +186,14 @@ async function main(): Promise<void> {
   const { lib, registry: libRegistry, definedInRun, rottedNames: libRottedNames } =
     createLibRuntime(init.libSource, tools, checkAbort, stripTypeScriptTypes);
 
-  // ── log：输出收集通道（复合返回协议）——与 return 通道同预算口径 ──
-  // 程序内 log(...) 按序收集；return 有值 → valueVia='return'（return 优先）；
-  // 无值有 log → 收集行合成 value（valueVia='logs'）；失败/中止 → 末 5 条随
-  // done 作 logsTail（诊断线索）。条目上限 500——防循环刷 log 撑爆收集面
-  // （超限丢弃计数，合成时标注）；单条体积与 return 同走 maxOutputBytes 头尾
-  // 保留截断（cr-534：退役独立 2000 字符上限——两套口径是认知税）。
-  const LOG_ENTRY_LIMIT = 500;
-  const logs: string[] = [];
-  let logsDropped = 0;
-  const log = (...args: unknown[]): void => {
-    if (logs.length >= LOG_ENTRY_LIMIT) {
-      logsDropped++;
-      return;
-    }
-    const line = args
-      .map((a) => {
-        if (typeof a === 'string') return a;
-        try {
-          return JSON.stringify(a);
-        } catch {
-          return String(a);
-        }
-      })
-      .join(' ');
-    logs.push(enforceOutputBudget(line, init.maxOutputBytes));
-  };
+  // ── console：输出收集通道（复合返回协议，cr-1818）——与 return 通道同预算口径 ──
+  // 程序内 console.* 按序收集（替换 worker 的 globalThis.console——worker 一程序
+  // 一线程、done 后 terminate，替换零外溢）；return 有值 → valueVia='return'
+  // （return 优先）；无值有条目 → 合成 value（valueVia='logs'）；失败/中止 → 末 5 条
+  // 随 done 作 logsTail（诊断线索）。收集器实现与口径裁决见 console-collector.ts。
+  const collector = createConsoleCollector(init.maxOutputBytes);
+  globalThis.console = collector.console;
+  const logs = collector.logs;
 
   // 程序体：先包裹（async IIFE——顶层 return 合法化）再类型擦除。
   // 禁 import/require（静态 import 语法在 strip 后仍会触发模块语义——
@@ -276,14 +234,15 @@ async function main(): Promise<void> {
   }
   let result: { ok: boolean; value?: unknown; valueVia?: 'return' | 'logs'; error?: string; interrupted?: boolean };
   try {
-    // 闭包三参数：tools / lib / log（log = 输出收集通道，复合返回协议）。
+    // 闭包参数：tools / lib（+ vars 常量）——输出走 globalThis.console（cr-1818：
+    // log 闭包参数退役，根因与裁决见 console-collector.ts）。
     // vm.compileFunction 替代 new Function（cr-1651）：filename + lineOffset:-1
     // 让运行时错误 stack 带程序体 行:列（new Function 的 eval 帧只有 <anonymous>）
     // vars 常量入参（cr-1670；cr-1673 起值为纯文本段解析所得字符串）：键名经主线程
     // isVarsKeySafe 校验，按名追加为闭包参数——程序体零改动即可按名引用；不前置源码，lineOffset 不变。
     const varKeys = Object.keys(init.vars ?? {});
-    const fn = compileFunction(`return ${js};`, ['tools', 'lib', 'log', ...varKeys], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, g: typeof log, ...vs: unknown[]) => Promise<unknown>;
-    const value = await fn(tools, lib, log, ...Object.values(init.vars ?? {}));
+    const fn = compileFunction(`return ${js};`, ['tools', 'lib', ...varKeys], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, ...vs: unknown[]) => Promise<unknown>;
+    const value = await fn(tools, lib, ...Object.values(init.vars ?? {}));
     checkAbort();
     if (value !== undefined && value !== null) {
       // return 有值（null 视为无值——走 log 回退）→ return 优先（复合协议上半）
@@ -300,7 +259,7 @@ async function main(): Promise<void> {
       }
     } else if (logs.length > 0) {
       // 无 return 值但有 log → 收集行按序合成 value（复合协议下半）
-      const lines = [...logs, ...(logsDropped > 0 ? [`…[log 条目超限：丢弃 ${logsDropped} 条]`] : [])];
+      const lines = [...logs, ...(collector.dropped > 0 ? [`…[console 条目超限：丢弃 ${collector.dropped} 条]`] : [])];
       result = { ok: true, valueVia: 'logs', value: enforceOutputBudget(lines.join('\n'), init.maxOutputBytes) };
     } else {
       // 无 return 无 log——ok 无值（旧协议兼容：步记录无 value 字段）
@@ -311,17 +270,18 @@ async function main(): Promise<void> {
     let msg = err instanceof Error ? err.message : String(err);
     // 错误带位置（cr-1651）：运行时错误「程序第 N 行第 M 列」+ 源行
     msg += err instanceof Error ? frameOf(err, raw) : '';
+    msg += hintRuntime(err instanceof Error ? err.message : String(err));
     if (err instanceof SyntaxError) {
       const hashAt = indexCodeHash(raw);
       if (hashAt !== undefined) msg += `——${HASH_HINT}（附近：${snippetAt(raw, hashAt)}）`;
     }
-    // 失败时程序已有 log → 尾行并进 error（模型读的是 error 字段——
+    // 失败时程序已有 console 输出 → 尾行并进 error（模型读的是 error 字段——
     // logsTail 只进宿主轨迹不进 LLM 面，2026-10-09 复盘：崩溃现场恰恰
     // 最需要已收集的诊断线索）
     const tail = logs.length > 0 ? logs.slice(-3) : [];
     // 尾行并入同受总预算约束（cr-534）：单条放宽后 3 条尾行可达数倍预算——
     // error 回 LLM 面，合成后一次截断防撑爆
-    const withTail = tail.length > 0 ? `${msg}\n〔程序内 log（末 ${tail.length} 条）〕\n${enforceOutputBudget(tail.join('\n'), init.maxOutputBytes)}` : msg;
+    const withTail = tail.length > 0 ? `${msg}\n〔程序内 console（末 ${tail.length} 条）〕\n${enforceOutputBudget(tail.join('\n'), init.maxOutputBytes)}` : msg;
     if (aborted || /程序已中止/.test(msg)) {
       result = { ok: false, interrupted: true, error: withTail };
     } else {
@@ -335,7 +295,7 @@ async function main(): Promise<void> {
   // 调用期引用悬空的坏条目（立项③-C：主线程从会话级注册表剔除——剔除
   // 的是存量坏条目，与「失败 run 不回写」的回滚语义正交）
   const libRotted = libRottedNames.size > 0 ? [...libRottedNames] : undefined;
-  // 失败/中止且程序已有 log → 末 5 条随行（诊断线索；成功路径不带）
+  // 失败/中止且程序已有 console 输出 → 末 5 条随行（诊断线索；成功路径不带）
   const logsTail = !result.ok && logs.length > 0 ? logs.slice(-5) : undefined;
   send({ type: 'done', ...result, summary: finishSummary(summary, wallStart), ...(libExports !== undefined ? { libExports } : {}), ...(libDefined !== undefined ? { libDefined } : {}), ...(libRotted !== undefined ? { libRotted } : {}), ...(logsTail !== undefined ? { logsTail } : {}) });
 }

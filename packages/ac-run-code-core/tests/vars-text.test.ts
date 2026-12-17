@@ -48,11 +48,18 @@ describe('cr-1673 parseVarsText：拒绝（fail-fast）', () => {
   });
 
   it('段名不安全（全局名 / 保留字 / 内置注入名）', () => {
-    for (const bad of ['Promise', 'class', 'tools']) {
+    for (const bad of ['Promise', 'class', 'tools', 'lib', 'console']) {
       const r = parseVarsText(`=== ${bad} ===\nx`);
       expect(r.ok, bad).toBe(false);
       if (!r.ok) expect(r.error).toContain('vars 段名不安全：' + bad);
     }
+  });
+
+  it('log 是合法段名（cr-1818：闭包参数 log 退役后不再占用标识符位）', () => {
+    const r = parseVarsText('=== log ===\n2026-12-17 INFO boot\n');
+    expect(r.ok).toBe(true);
+    // 段末空行 = 值以换行结尾（cr-1673 既有语义，与段名无关）
+    if (r.ok) expect(r.vars.log).toBe('2026-12-17 INFO boot\n');
   });
 
   it('段名重复（报重复行号）', () => {
