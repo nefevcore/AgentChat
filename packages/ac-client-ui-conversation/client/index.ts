@@ -336,6 +336,7 @@ export const conversationClientPlugin = clientPlugin({
           def: {
             id: 'prompt',
             order: 35, // rail 序：低频参考组（tasks25/timers30 之后、workspace 兜底前）
+            comfyWidth: 520, // cr-1802 舒适宽：提示词是密集长文——fs-sm 等宽下 ~64 个中文字/行，再窄段内折行过碎、再宽（half）读行累眼且挤主列
             keepAlive: true, // 内容常驻（切换会话由入口按钮重新请求）
             active: () => {
               try { return useUiStore().auxPanel === 'prompt'; } catch { return false; }
