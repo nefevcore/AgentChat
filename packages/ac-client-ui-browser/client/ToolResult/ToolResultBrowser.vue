@@ -66,6 +66,8 @@ const singleType = computed<'screenshot' | 'page' | 'eval' | 'elements' | 'query
 const ACTION_META: Partial<Record<string, { icon: string; label: string; color: string }>> = {
   open: { icon: 'external-link', label: '打开', color: '#3b82f6' },
   query: { icon: 'search', label: '查询', color: '#0ea5e9' },
+  login: { icon: 'user-round', label: '登录窗口', color: '#f59e0b' },
+  background: { icon: 'moon', label: '回后台', color: '#64748b' },
   back: { icon: 'arrow-left', label: '后退', color: '#64748b' },
   forward: { icon: 'arrow-right', label: '前进', color: '#64748b' },
   reload: { icon: 'rotate-cw', label: '刷新', color: '#64748b' },
@@ -144,6 +146,10 @@ function stepSummary(item: any): string {
       return r.moved === false ? '无可切换历史' : (r.url || 'OK');
     case 'response_body':
       return (r.body || '').slice(0, 120);
+    case 'login':
+      return r.shown ? `已开窗：${r.title || r.url || ''}` : 'OK';
+    case 'background':
+      return r.background ? `已回后台（恢复 ${(r.restored || []).length} 个会话页）` : 'OK';
     case 'close':
       return '';
     default:

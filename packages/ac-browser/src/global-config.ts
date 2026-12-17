@@ -22,7 +22,7 @@ export const agentConfig: AgentConfigGroup[] = [
     unit: BROWSER_SETTINGS_UNIT,
     label: '浏览器',
     section: 'browser',
-    description: 'browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页、是否在后台运行。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（一次性）。',
+    description: 'browser 工具如何连上浏览器——决定 Agent 能否带着登录态操作网页、是否在后台运行。取值序：本 Agent 覆盖 > 全局默认 > 行缺省（标准）。',
     fields: [
       {
         name: 'mode',
@@ -30,20 +30,19 @@ export const agentConfig: AgentConfigGroup[] = [
         type: 'string',
         enum: [...CONNECTION_MODES],
         enumLabels: {
-          launch: '一次性（缺省：每次全新 profile，关闭即销毁）',
-          profile: '持久登录 profile（有界面窗口，登录一次长期复用）',
+          launch: '标准（缺省：后台运行，登录态持久 profile login-<agentId>/）',
           endpoint: '外接浏览器（连接已开调试端口的浏览器）',
         },
         default: DEFAULT_CONNECTION_MODE,
-        description: '持久登录 / 外接模式下浏览器携带登录态，Agent 的操作即以该登录身份进行（inject 层级下尤其如此）——请只对信任的 Agent 显式开启。设置在下次浏览器启动时生效（close 或空闲回收后）。',
-        agentDescription: '对本 Agent 的全部会话生效。持久登录 profile 的数据住数据根 browser-profile/login-<agentId>/；外接模式只收自己开的标签页、不关闭你的浏览器。设置在下次浏览器启动时生效（close 或空闲回收后）。',
+        description: '标准模式下登录态持久住 browser-profile/login-<agentId>/（跨会话、跨重启复用，直到站点要求重新登录）：Agent 需要登录时经 login 动作打开有界面窗口请你登录，之后回后台运行；一旦有登录态，Agent 的操作即以该身份进行（inject 层级下尤其如此）。外接模式连接你自己开着调试端口的浏览器。设置在下次浏览器启动时生效。',
+        agentDescription: '对本 Agent 的全部会话生效。登录态按 Agent 隔离——别的 Agent 拿不到这份 profile。设置在下次浏览器启动时生效。',
       },
       {
         name: 'headless',
         label: '后台运行',
         type: 'boolean',
-        description: '浏览器窗口不显示、在后台运行。持久登录模式下典型用法：先在有界面窗口登录目标站点，再打开此项——之后 Agent 带着登录态在后台操作，不弹窗打扰。留空 = 按模式缺省（持久登录有界面，其余无界面）；外接模式下无意义（浏览器由你保持打开）。设置在下次浏览器启动时生效（close 或空闲回收后）。若后台运行时页面要求重新登录：暂时关闭此项、在窗口里登录后关回。',
-        agentDescription: '对本 Agent 的全部会话生效。打开后 Agent 的浏览器调用不再弹窗（登录态仍住 browser-profile/login-<agentId>/，不受影响）。设置在下次浏览器启动时生效。',
+        description: '浏览器窗口不显示、在后台运行（缺省开）。关闭 = 调试时看着 Agent 操作（login 动作不受此项约束，恒有界面）。外接模式下无意义。设置在下次浏览器启动时生效。',
+        agentDescription: '对本 Agent 的全部会话生效。缺省后台运行；关闭后可看到 Agent 的操作过程（登录态不受影响）。设置在下次浏览器启动时生效。',
       },
       {
         name: 'endpoint',

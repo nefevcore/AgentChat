@@ -65,15 +65,15 @@ afterEach(async () => {
 });
 
 describe('登录态跨源检查点（cr-1813）', () => {
-  it('launch 模式：任何 open 都 allow（无登录态，不设卡）', async () => {
-    const ctx = await boot({});
+  it('ephemeral（一次性 profile，无登录态）：任何 open 都 allow（不设卡）', async () => {
+    const ctx = await boot({ ephemeral: true });
     const b = ctx.tools.get('browser')!;
     expect(b.risk?.({ action: 'open', url: 'https://bank.example/' })).toBe('allow');
     expect(ctx.browser.carriesIdentity()).toBe(false);
   });
 
-  it('profile 模式：首个非本机目的地 ask；本机地址 allow；本地文件仍 ask；steps 内 open 步同样生效', async () => {
-    const ctx = await boot({ mode: 'profile' });
+  it('标准模式（缺省持久登录目录）：首个非本机目的地 ask；本机地址 allow；本地文件仍 ask；steps 内 open 步同样生效', async () => {
+    const ctx = await boot({});
     const b = ctx.tools.get('browser')!;
     expect(ctx.browser.carriesIdentity()).toBe(true);
     expect(ctx.browser.currentOrigin()).toBe('');

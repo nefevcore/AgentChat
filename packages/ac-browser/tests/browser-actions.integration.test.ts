@@ -30,7 +30,7 @@ async function bootShellLike(dataRoot: string): Promise<Context> {
   const fibers: Fiber[] = [];
   for (const [row, opts] of [
     [toolsRow, undefined], [llmRow, undefined], [loopRow, undefined],
-    [browserRow, { dataRoot }],
+    [browserRow, { dataRoot, ephemeral: true }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts));
   }

@@ -68,17 +68,20 @@ afterEach(async () => {
 });
 
 describe('resolveConnection（cr-1798：settings.browser 覆盖行 options 基线）', () => {
-  it('无设置：缺省 launch；给出 cdpEndpoint 即 endpoint；显式 mode 优先；profile 缺省有界面', () => {
+  // cr-1816：profile 退役为 launch 别名；缺省全模式无界面（登录经 login 动作显式开窗）
+  it('无设置：缺省 launch（无界面）；给出 cdpEndpoint 即 endpoint；profile 归一为 launch 并告警', () => {
     expect(resolveConnection({}, undefined)).toEqual({ mode: 'launch', endpoint: '', headful: false });
     expect(resolveConnection({ cdpEndpoint: 'ws://x/devtools/browser/a' }, {})).toEqual({
       mode: 'endpoint', endpoint: 'ws://x/devtools/browser/a', headful: false,
     });
-    expect(resolveConnection({ mode: 'profile' }, null)).toEqual({ mode: 'profile', endpoint: '', headful: true });
+    const legacy = resolveConnection({ mode: 'profile' }, null);
+    expect(legacy).toMatchObject({ mode: 'launch', endpoint: '', headful: false });
+    expect(legacy.warning).toMatch(/profile 已并入 launch/);
   });
 
   it('设置覆盖 mode / endpoint；显式 headful 选项恒优先', () => {
-    expect(resolveConnection({}, { mode: 'profile' })).toEqual({ mode: 'profile', endpoint: '', headful: true });
-    expect(resolveConnection({ headful: false }, { mode: 'profile' })).toEqual({ mode: 'profile', endpoint: '', headful: false });
+    expect(resolveConnection({}, { mode: 'profile' })).toMatchObject({ mode: 'launch', endpoint: '', headful: false, warning: expect.stringMatching(/profile 已并入 launch/) });
+    expect(resolveConnection({ headful: true }, { mode: 'profile' })).toMatchObject({ mode: 'launch', headful: true });
     expect(resolveConnection({ headful: true }, { mode: 'launch' })).toEqual({ mode: 'launch', endpoint: '', headful: true });
     expect(resolveConnection({}, { mode: 'endpoint', endpoint: ' ws://127.0.0.1:9222/devtools/browser/abc ' })).toEqual({
       mode: 'endpoint', endpoint: 'ws://127.0.0.1:9222/devtools/browser/abc', headful: false,
@@ -87,21 +90,21 @@ describe('resolveConnection（cr-1798：settings.browser 覆盖行 options 基�
 
   // cr-1814：headless 显式开关——profile 的「有界面」缺省是为人能登录，登录态落盘后
   // 不依赖窗口在场；设置 > 行 options > 模式缺省
-  it('headless：未设 = 模式缺省；设置 true → profile 也无界面；设置 false → launch 也有界面；行 options 居中', () => {
-    expect(resolveConnection({ mode: 'profile' }, { headless: true })).toEqual({ mode: 'profile', endpoint: '', headful: false });
+  it('headless：未设 = 缺省无界面；设置 false → 有界面（调试）；行 options 居中；endpoint 下无意义但不砸 boot', () => {
+    expect(resolveConnection({ mode: 'launch' }, { headless: true })).toEqual({ mode: 'launch', endpoint: '', headful: false });
     expect(resolveConnection({ mode: 'launch' }, { headless: false })).toEqual({ mode: 'launch', endpoint: '', headful: true });
-    // 行 options 显式 headful 仍是基线，设置覆盖它
-    expect(resolveConnection({ mode: 'profile', headful: false }, {})).toEqual({ mode: 'profile', endpoint: '', headful: false });
-    expect(resolveConnection({ mode: 'profile', headful: true }, { headless: true })).toEqual({ mode: 'profile', endpoint: '', headful: false });
-    // endpoint 模式：开关对它无意义但解析仍一致（不砸 boot）
+    // 行 options 显式 headful 是基线，设置覆盖它
+    expect(resolveConnection({ headful: true }, {})).toEqual({ mode: 'launch', endpoint: '', headful: true });
+    expect(resolveConnection({ headful: true }, { headless: true })).toEqual({ mode: 'launch', endpoint: '', headful: false });
     expect(resolveConnection({ cdpEndpoint: 'ws://x/devtools/browser/a' }, { headless: true })).toEqual({ mode: 'endpoint', endpoint: 'ws://x/devtools/browser/a', headful: false });
   });
 
   it('headless 非布尔设置值回落并告警（不砸 boot）', () => {
-    const r = resolveConnection({ mode: 'profile' }, { headless: 'yes' });
-    expect(r.headful).toBe(true);
+    const r = resolveConnection({ mode: 'launch' }, { headless: 'yes' });
+    expect(r.headful).toBe(false);
     expect(r.warning).toMatch(/headless 须为布尔/);
   });
+
 
   it('非法设置值回落基线并告警；非对象设置视同空', () => {
     const r = resolveConnection({ mode: 'launch' }, { mode: 'cloud' });

@@ -77,7 +77,8 @@ inject 层（tier 3）：eval（awaitPromise 缺省开；js 为纯 JS）。
 | 检查点 | 条件 | 处置 |
 |---|---|---|
 | 本地文件（cr-1712） | 任一 open 目标归一后 `file:` | `ask` |
-| 登录态跨源（cr-1813） | `carriesIdentity()`（profile / endpoint）× 目标 origin ≠ 当前页 origin × 非本机 × 非 file | `ask` |
+| 登录态跨源（cr-1813） | `carriesIdentity()`（持久 profile——缺省开启，仅 ephemeral 除外）× 目标 origin ≠ 当前页 origin × 非本机 × 非 file | `ask` |
+| 开登录窗口（cr-1816） | `action === 'login'` | `ask`（开可见窗口 = 请用户介入） |
 
 分工：risk 只回答「要不要弹审批卡」，粒度落在导航（open）；页内动作归层级门禁（observe ⊂ manipulate ⊂ inject）。本机地址（localhost / 127.0.0.1 / [::1]）不设卡——开发验证是主工作流。首次目的地（尚无当前页）同样 ask：登录态下去哪一站由操作者点头。
 

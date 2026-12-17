@@ -26,7 +26,7 @@ async function boot(dataRoot: string): Promise<Context> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const [row, opts] of [
-    [toolsRow, undefined], [llmRow, undefined], [loopRow, undefined], [browserRow, { dataRoot }],
+    [toolsRow, undefined], [llmRow, undefined], [loopRow, undefined], [browserRow, { dataRoot, ephemeral: true }],
   ] as Array<[unknown, unknown]>) fibers.push(ctx.plugin(row as any, opts));
   await Promise.all(fibers);
   booted.push({ fibers, home: dataRoot });

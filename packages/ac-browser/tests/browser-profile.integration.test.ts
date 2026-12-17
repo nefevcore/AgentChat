@@ -50,7 +50,8 @@ async function bootShellLike(dataRoot: string): Promise<Context> {
     [toolsRow, undefined],
     [llmRow, undefined],
     [loopRow, undefined],
-    [browserRow, { dataRoot }],
+    // cr-1816：本件测的是「按代目录 p-* 的隔离 / 回收」——那是 ephemeral 模式的语义（缺省已改持久 login-*）
+    [browserRow, { dataRoot, ephemeral: true }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts)); // 同 browser-gate.test.ts 的行装配写法
   }

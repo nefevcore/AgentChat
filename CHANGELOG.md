@@ -6,6 +6,12 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Changed（browser 缺省 headless + 登录态持久目录缺省化 + login/background 动作——cr-1816）
+- **流程翻转**：此前「持久登录 profile」是显式开启的 profile 模式、且缺省有界面；现在**缺省即持久**（`launch` 落 `browser-profile/login-<agentId>/`，跨会话 / 跨重启复用）、**缺省 headless**；Agent 需要登录态时走 `login → background`：`login url`（有界面重拉、导航、置交接态挂起空闲回收；risk `ask`）→ Agent 告诉用户并结束回合 → 用户登录 → `background`（cookie flush 确认 → 无界面重拉 → 恢复各会话页面）。`profile` 模式退役为 `launch` 别名（存量设置读到即归一并 warn）；行 options `ephemeral:true` 保留按代一次性目录（测试 / 不留痕迹，不暴露到设置面）。
+- 登录态是磁盘上的 profile 而非进程态：会话 A 登录 → 浏览器回收 / 系统重启 → 同 Agent 的会话 B 首次调用即带登录态（纯 session cookie 除外）；目录维持数据根（不随会话挂载的工作区走——登录态是 Agent 对站点的身份，不是项目产物；截图同样统一 `<dataRoot>/screenshots/`）。
+- `carriesIdentity()` 语义随缺省调整：除 ephemeral 外恒真——跨源检查点对所有持久 profile 生效。
+- 结果卡：login / background 元信息与摘要。文档：connection-modes 改两态（§二 / §3.1 / §3.2 / 新 §3.3b 窗口形态切换 / §3.5 / §五 / §七——cr-1814 的「缺省有界面」裁决被取代）；interaction-loop §3.4 检查点表。测试：modes 集成件改 cr-1816 语义（持久跨代 / profile 归一 / headless=false / login→background 全流程 / endpoint 存活），按代目录隔离的集成件改 `ephemeral`。
+
 ### Fixed（browser 文本定位排序——Agent 实测 AutoDL / element-plus 反馈，cr-1815）
 - `exact:true` 对 `<button><span> 开机 </span></button>` 报「没有文本」：文本比较改空白折叠 + trim。
 - 子串 `text` 定位「精确优先」未兑现：`hover text=开机` 选中 DOM 序在前的 `display:none` 过滤器 `li:开机中`。排序改为 **精确命中 > 可见性**（可见在视口 > 可见离屏 > 不可见）> 面积小者——精确先于可见性是必要的：「开机」精确命中 button 但在视口外，tr / 容器只是子串命中却在视口，可见性优先会让离屏真身永远排在容器之后。

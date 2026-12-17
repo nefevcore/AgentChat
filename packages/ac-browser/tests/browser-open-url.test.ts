@@ -30,7 +30,7 @@ async function boot(): Promise<Context> {
     [toolsRow, undefined],
     [llmRow, undefined],
     [loopRow, undefined],
-    [browserRow, { dataRoot: root }],
+    [browserRow, { dataRoot: root, ephemeral: true }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts));
   }
@@ -81,6 +81,8 @@ describe('browser risk 自评：打开本地文件上抛审批链（cr-1712）',
     expect(b.risk?.({ action: 'open', url: 'https://example.com' })).toBe('allow');
     expect(b.risk?.({ action: 'read' })).toBe('allow');
     expect(b.risk?.({ action: 'eval', js: '1' })).toBe('allow'); // 层级门禁归 tags 面，risk 不变
+    expect(b.risk?.({ action: 'login', url: 'https://example.com' })).toBe('ask'); // cr-1816：开可见窗口 = 请用户介入
+    expect(b.risk?.({ action: 'background' })).toBe('allow');
   });
 
   it('steps 批量：含本地文件 open 步 → ask；全 web 步 → allow', async () => {

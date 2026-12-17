@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { Context, type Fiber } from '@agentchat/cordis';
 import { CdpClient, browserPidOf, closeBrowserSettled, launchBrowser, loginProfileDir, removeProfileSettled } from 'ac-cdp-core';
 import * as browserRow from '../src/index.ts';
@@ -93,10 +94,11 @@ afterAll(() => {
 const browserAvailable = await probeBrowser(tmps);
 
 describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
-  it('profile 模式：login-<agentId> 目录跨代留存（close 不删），不产生一次性目录', async () => {
+  // cr-1816：launch 缺省即持久 login-<agentId>/（profile 退役为别名）——跨代留存、不产生一次性目录
+  it('launch 模式（缺省）：login-<agentId> 目录跨代留存（close 不删），不产生一次性目录；下一代复用', async () => {
     const root = tmpRoot();
     const dir = loginProfileDir(path.join(root, 'browser-profile'), 'alice');
-    const ctx = await bootShellLike(root, { mode: 'profile', agentId: 'alice', headful: false });
+    const ctx = await bootShellLike(root, { agentId: 'alice' });
     const r = await ctx.browser.run('eval', { js: '1+1' });
     expect(r.ok).toBe(true);
     expect(r.output?.result).toBe(2);
@@ -107,7 +109,7 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     expect(fs.existsSync(dir)).toBe(true); // 拥有进程不拥有数据：浏览器已退，目录仍在
 
     // 下一代复用同一目录（关闭后重开落同一目录；在役复用见 launch-reuse 集成件）
-    const again = await bootShellLike(root, { mode: 'profile', agentId: 'alice', headful: false });
+    const again = await bootShellLike(root, { agentId: 'alice' });
     const r2 = await again.browser.run('eval', { js: '2+2' });
     expect(r2.ok).toBe(true);
     expect(r2.output?.result).toBe(4);
@@ -126,19 +128,53 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     await closeAndWait(ctx);
   }, 90_000);
 
-  // cr-1814：登录后后台运行——profile 模式 + settings.browser.headless=true 以无界面拉起，
-  // 目录照常跨代留存（登录态所在）
-  it('profile + headless：无界面拉起、目录留存（登录一次后后台运行）', async () => {
+  it('存量设置 profile 读到即归一为 launch（warn）——目录同落 login-<agentId>', async () => {
     const root = tmpRoot();
-    const ctx = await bootShellLike(root, { agentId: 'carol', headful: false }, true);
-    ctx.agents.register({ id: 'carol', model: 'm', settings: { browser: { mode: 'profile', headless: true } } });
+    const ctx = await bootShellLike(root, { agentId: 'bob' }, true);
+    ctx.agents.register({ id: 'bob', model: 'm', settings: { browser: { mode: 'profile' } } });
+    const r = await ctx.browser.run('eval', { js: '3*3' });
+    expect(r.ok).toBe(true);
+    expect(fs.existsSync(loginProfileDir(path.join(root, 'browser-profile'), 'bob'))).toBe(true);
+    expect(profileHomes(root)).toHaveLength(0);
+    await closeAndWait(ctx);
+  }, 90_000);
+
+  it('settings.browser.headless=false → 有界面拉起（调试）；目录照常持久', async () => {
+    const root = tmpRoot();
+    const ctx = await bootShellLike(root, { agentId: 'carol' }, true);
+    ctx.agents.register({ id: 'carol', model: 'm', settings: { browser: { headless: false } } });
     const r = await ctx.browser.run('eval', { js: '8*8' });
     expect(r.ok).toBe(true);
     expect(r.output?.result).toBe(64);
     expect(fs.existsSync(loginProfileDir(path.join(root, 'browser-profile'), 'carol'))).toBe(true);
-    expect(profileHomes(root)).toHaveLength(0);
     await closeAndWait(ctx);
   }, 90_000);
+
+  // cr-1816：login → background 全流程——login 有界面重拉 + 交接态挂起回收；
+  // background 落盘确认 + 无界面重拉 + 恢复页面；登录态目录全程不变
+  it('login / background：有界面开窗 → 交接态不回收 → 回后台恢复页面', async () => {
+    const root = tmpRoot();
+    const page = path.join(root, 'site.html');
+    fs.writeFileSync(page, '<!doctype html><html><head><title>site</title></head><body><h1>Site</h1></body></html>');
+    const url = pathToFileURL(page).href;
+    const ctx = await bootShellLike(root, { agentId: 'dave', idleTimeoutMs: 200 }, false);
+    const opened = await ctx.browser.run('open', { url });
+    expect(opened.ok).toBe(true);
+    const pidBefore = pidOf(ctx);
+    const login = await ctx.browser.run('login', { url });
+    expect(login.output).toMatchObject({ shown: true, title: 'site' });
+    expect(pidOf(ctx)).not.toBe(pidBefore); // 重拉一代
+    await sleep(600);
+    expect(pidAlive(pidOf(ctx)!)).toBe(true); // 交接态：空闲回收不触发
+    expect(ctx.browser.running).toBe(true);
+    const back = await ctx.browser.run('background', {});
+    expect(back.output?.background).toBe(true);
+    expect((back.output!.restored as Array<{ url: string }>)[0]!.url).toContain('site.html');
+    expect(fs.existsSync(loginProfileDir(path.join(root, 'browser-profile'), 'dave'))).toBe(true);
+    await sleep(700);
+    expect(ctx.browser.running).toBe(false); // 回后台后空闲回收恢复生效
+  }, 120_000);
+
 
   it('endpoint 模式：外接浏览器在 close 后仍存活——只拥有连接', async () => {
     const root = tmpRoot();

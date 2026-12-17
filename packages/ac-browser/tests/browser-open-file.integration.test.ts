@@ -33,7 +33,7 @@ async function bootShellLike(dataRoot: string): Promise<Context> {
     [toolsRow, undefined],
     [llmRow, undefined],
     [loopRow, undefined],
-    [browserRow, { dataRoot }],
+    [browserRow, { dataRoot, ephemeral: true }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts));
   }

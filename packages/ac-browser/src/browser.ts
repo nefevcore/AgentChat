@@ -72,6 +72,8 @@ export interface BrowserRowOptions {
   idleTimeoutMs?: number;
   /** 数据根显式覆盖（profile/截图落位；缺省 workspace root → ./data——测试注入） */
   dataRoot?: string;
+  /** 按代一次性 profile（关闭即删，不留登录态）——测试 / 显式不留痕迹；缺省持久 login-<agentId>/（cr-1816） */
+  ephemeral?: boolean;
   /** 有界面（缺省 headless；profile 模式缺省 headful——人要能在窗口里登录） */
   headful?: boolean;
 
@@ -145,11 +147,10 @@ export interface ConnectionPlan {
   mode: BrowserConnectionMode;
   /** endpoint 模式的浏览器级 ws 地址（其余模式为空串） */
   endpoint: string;
-  /**
-   * 有界面：设置 headless（布尔，取反）> 行 options 显式 headful > 模式缺省（profile 有界面）。
-   * profile + headless = 「登录一次后后台运行」——登录态是磁盘上的 profile，不依赖窗口在场（cr-1814）。
-   */
+  /** 有界面：设置 headless（布尔，取反）> 行 options 显式 headful > 缺省无界面。
+   * 登录态是磁盘上的 login-<agentId>/ profile，不依赖窗口在场；人要登录时经 `login` 动作显式开窗（cr-1816）。 */
   headful: boolean;
+
   /** 设置值非法的告警（调用方落日志；fail-soft 回落基线） */
   warning?: string;
 }
@@ -159,24 +160,39 @@ function recordOf(v: unknown): Record<string, unknown> {
 }
 
 /**
- * 连接计划解析（纯函数——单测直测）：per-Agent 设置 settings.browser.{mode,endpoint}
- * 覆盖行 options 基线（显式 mode > 注入端点即 endpoint > 缺省 launch）。
+ * 连接计划解析（纯函数——单测直测）：per-Agent 设置 settings.browser.{mode,endpoint,headless}
+ * 覆盖行 options 基线（显式 mode > 注入端点即 endpoint > 缺省 launch）。profile 读到即
+ * 归一为 launch 并 warn（cr-1816：持久不再是选项而是缺省）。
  */
 export function resolveConnection(
   options: Pick<BrowserRowOptions, 'mode' | 'cdpEndpoint' | 'headful'>,
   settings: unknown,
 ): ConnectionPlan {
+  return resolveConnectionBase(options, settings, undefined);
+}
+
+function resolveConnectionBase(
+  options: Pick<BrowserRowOptions, 'mode' | 'cdpEndpoint' | 'headful'>,
+  settings: unknown,
+  forcedHeadful: boolean | undefined,
+): ConnectionPlan {
   const s = recordOf(settings);
-  const fallback = options.mode ?? (options.cdpEndpoint ? 'endpoint' : DEFAULT_CONNECTION_MODE);
-  let warning: string | undefined;
-  let mode = fallback;
+  const fallbackRaw = options.mode ?? (options.cdpEndpoint ? 'endpoint' : DEFAULT_CONNECTION_MODE);
+  // profile（cr-1798）已退役为 launch 的别名（cr-1816）——行 options / 设置两处都归一并告警
+  const PROFILE_WARN = '[browser] 连接模式 profile 已并入 launch（登录态持久目录缺省化），按 launch 处理';
+  const fallback = fallbackRaw === 'profile' ? 'launch' : fallbackRaw;
+  let warning: string | undefined = fallbackRaw === 'profile' ? PROFILE_WARN : undefined;
+  let mode: BrowserConnectionMode = fallback;
   if (s.mode !== undefined) {
-    if (isConnectionMode(s.mode)) mode = s.mode;
+    if (s.mode === 'profile') {
+      mode = 'launch'; // cr-1816：持久不再是选项而是缺省——profile 退役为别名
+      warning = PROFILE_WARN;
+    } else if (isConnectionMode(s.mode)) mode = s.mode;
     else warning = `[browser] 未知连接模式 ${JSON.stringify(s.mode)}，回落 ${fallback}`;
   }
   const endpoint = typeof s.endpoint === 'string' && s.endpoint.trim() ? s.endpoint.trim() : options.cdpEndpoint ?? '';
   // 设置 browser.headless（布尔）> 行 options 显式 headful > 模式缺省；非布尔设置值回落并告警
-  let headful = options.headful ?? defaultHeadful(mode);
+  let headful = forcedHeadful ?? options.headful ?? defaultHeadful(mode);
   if (s.headless !== undefined) {
     if (typeof s.headless === 'boolean') headful = !s.headless;
     else warning = `[browser] headless 须为布尔，回落 ${headful ? '有界面' : '无界面'}`;
@@ -195,6 +211,12 @@ export class BrowserService extends Service {
   private agentId?: string;
   /** options.dataRoot（显式覆盖，测试注入通道） */
   private rootOverride?: string;
+  /** options.ephemeral：按代一次性 profile（不留登录态——测试 / 显式不留痕迹） */
+  private optionEphemeral = false;
+  /** 当代是否处于 login 交接态（有界面等用户登录——挂起空闲回收，直到 background / close） */
+  private loginHold = false;
+  /** 本次 boot 强制的窗口形态（login / background 重拉用；缺省按连接计划） */
+  private forcedHeadful?: boolean;
   /** 外接端点基线（cdpEndpoint 配置：endpoint 模式 / 测试注入 fake endpoint） */
   private endpointOverride?: string;
   /** 本代连接的所有权：launch / profile 拥有浏览器进程；endpoint 只拥有连接与自己开的标签页 */
@@ -246,6 +268,7 @@ export class BrowserService extends Service {
     this.idleMs = options.idleTimeoutMs ?? DEFAULT_IDLE_MS;
     this.endpointOverride = options.cdpEndpoint;
     this.rootOverride = options.dataRoot;
+    this.optionEphemeral = options.ephemeral === true;
     this.optionMode = options.mode;
     this.optionHeadful = options.headful;
     this.agentId = options.agentId;
@@ -279,9 +302,10 @@ export class BrowserService extends Service {
 
   // ── risk 面读口（index.ts 的 risk 自评用；纯读，不拉起浏览器） ──
 
-  /** 当前连接计划是否携带登录态（profile / endpoint）——操作者的显式决定，见 browser-connection-modes §五 */
+  /** 当前连接计划是否携带登录态：launch / endpoint 都可能（持久 login-<agentId>/ 缺省开启，cr-1816）；
+   *  ephemeral（测试 / 不留痕迹）才无登录态可言 */
   carriesIdentity(): boolean {
-    return this.connection().mode !== 'launch';
+    return !this.optionEphemeral;
   }
 
   /** 最近调用会话的活动页 origin；无页面 / 空白页 = 空串（= 尚未选定目的地） */
@@ -316,7 +340,9 @@ export class BrowserService extends Service {
     // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     await this.teardownPromise;
     this.ownsBrowser = conn.mode !== 'endpoint';
-    this.persistProfile = conn.mode === 'profile';
+    // 登录态目录缺省持久（cr-1816）：launch / 原 profile 都落 login-<agentId>/，跨会话 / 跨重启复用；
+    // 按代一次性目录（p-<pid>-<n>）只在行 options 显式 ephemeral 时用（测试 / 不留痕迹）
+    this.persistProfile = conn.mode !== 'endpoint' && !this.optionEphemeral;
     if (conn.mode === 'endpoint') {
       if (!conn.endpoint) {
         throw new Error('browser 连接模式 endpoint 需要浏览器 ws 地址——在 Agent 设置「行配置 → 浏览器行 → 外接浏览器地址」填写（取自该浏览器 /json/version 的 webSocketDebuggerUrl）');
@@ -370,10 +396,12 @@ export class BrowserService extends Service {
       | { settingsOf(id: string, name: string, conversationId?: string): unknown }
       | undefined;
     const settings = this.agentId !== undefined ? agents?.settingsOf(this.agentId, BROWSER_SETTINGS_UNIT, conversationId) : undefined;
-    const plan = resolveConnection(
+    const plan = resolveConnectionBase(
       { mode: this.optionMode, cdpEndpoint: this.endpointOverride, headful: this.optionHeadful },
       settings,
+      this.forcedHeadful,
     );
+
     if (plan.warning) this.ctx.logger.warn(plan.warning);
     return plan;
   }
@@ -454,6 +482,7 @@ export class BrowserService extends Service {
     this.deferred = [];
     this.lastElements.clear();
     this.isMacPlatform = undefined;
+    this.loginHold = false;
     this.launched = null;
     const profileHome = this.profileHome;
     this.profileHome = null;
@@ -487,7 +516,7 @@ export class BrowserService extends Service {
   /** 空闲回收（懒拉起：拉起时才 arm；收敛即清） */
   private armIdleTimer(): void {
     this.clearIdleTimer();
-    if (this.idleMs <= 0) return;
+    if (this.idleMs <= 0 || this.loginHold) return; // login 交接态：窗口是给用户登录的，不回收
     this.idleTimer = setTimeout(() => {
       this.ctx.logger.info('[browser] 空闲回收（%Cms）', this.idleMs);
       this.shutdown();
@@ -629,8 +658,11 @@ export class BrowserService extends Service {
     const cid = conversationId ?? '_';
     // close 短路径：未启动时无需先拉起浏览器再关（幂等回收语义）
     if (action === 'close' && !this.running) return { ok: true, output: { closed: true } };
-    // open 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
-    if (action === 'open') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
+    // open / login 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
+    if (action === 'open' || action === 'login') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
+    // login / background：换窗口形态要重拉浏览器——在锁外做（teardown → boot 是秒级，且 login 的「等用户」
+    // 不是工具调用内的事：login 返回即交接，Agent 结束回合告诉用户）
+    if (action === 'login' || action === 'background') return this.switchWindow(action, args, cid);
     try {
       await this.boot(cid);
     } catch (err: unknown) {
@@ -647,6 +679,66 @@ export class BrowserService extends Service {
       const page = await this.ensurePage(cid);
       return this.runUnlocked(page, cid, action, args);
     });
+  }
+
+  /**
+   * login / background（cr-1816）：换窗口形态。
+   *   · login：以有界面重拉（登录态目录不变——login-<agentId>/），导航到 url，置交接态（挂起空闲回收）；
+   *     返回后 Agent 告诉用户「窗口已开，登录后告诉我」并结束回合
+   *   · background：确认 cookie 落盘（Chrome 写盘有延迟——Network.getAllCookies 触发 flush 后再等一拍），
+   *     以无界面重拉，恢复各会话活动页的 URL
+   * endpoint 模式下两者都无意义（浏览器由用户保持打开）→ 如实报错。
+   */
+  private async switchWindow(action: 'login' | 'background', args: Record<string, unknown>, cid: string): Promise<BrowserActionOutput> {
+    const conn = this.connection(cid);
+    if (conn.mode === 'endpoint') {
+      throw new Error(`外接浏览器（endpoint）模式下 browser ${action} 无意义——浏览器由你保持打开，登录态与窗口形态归你管理`);
+    }
+    if (action === 'login') {
+      const url = String(args.url ?? '');
+      if (!url) throw new Error('login 需要 url（要让用户登录的站点地址）');
+      await this.boot(cid); // 确保登录态目录 / 连接就绪（未启动时拉一代只为取目录锚）
+      await this.reboot({ headful: true });
+      this.loginHold = true;
+      this.armIdleTimer(); // 交接态：arm 即「挂起」（armIdleTimer 内判 loginHold）
+      return this.exclusive(async () => {
+        const page = await this.ensurePage(cid);
+        const nav = await page.navigate(url, this.timeoutMs, 0);
+        return { ok: true, output: { shown: true, url: nav.url, title: nav.title, hint: '窗口已打开——请用户在浏览器窗口完成登录；登录后调用 browser background 回到后台继续' } };
+      });
+    }
+    // background：落盘确认 → 无界面重拉 → 恢复各会话页面
+    await this.flushCookies();
+    const restore = [...this.convTabs.entries()].map(([c, stack]) => ({ cid: c, url: this.pages.get(stack[stack.length - 1] ?? '')?.url ?? '' })).filter((x) => x.url && x.url !== 'about:blank');
+    this.loginHold = false;
+    await this.reboot({ headful: false });
+    return this.exclusive(async () => {
+      const restored: Array<{ conversation: string; url: string }> = [];
+      for (const r of restore) {
+        const page = await this.ensurePage(r.cid);
+        await page.navigate(r.url, this.timeoutMs, 0).catch(() => undefined);
+        restored.push({ conversation: r.cid, url: page.url });
+      }
+      return { ok: true, output: { background: true, restored, hint: this.loginHold ? '' : '已回后台；登录态在 login-<agentId>/ profile 里，下次启动直接复用' } };
+    });
+  }
+
+  /** 以指定窗口形态重拉浏览器（登录态目录不变；会话页栈清空，由调用方恢复 URL） */
+  private async reboot(options: { headful: boolean }): Promise<void> {
+    await this.teardown();
+    this.forcedHeadful = options.headful;
+    try {
+      await this.boot();
+    } finally {
+      this.forcedHeadful = undefined;
+    }
+  }
+
+  /** cookie 落盘确认：读一次 getAllCookies 触发 Chrome flush，再等一拍（写盘是批量延迟的） */
+  private async flushCookies(): Promise<void> {
+    if (!this.client || this.client.closed) return;
+    await this.client.send('Network.getAllCookies', {}, undefined, 5_000).catch(() => undefined);
+    await sleep(1500);
   }
 
   /** wait：纯计时，或条件轮询（Node 侧——不受单命令超时约束；等待期间挂起空闲回收） */
