@@ -1,6 +1,6 @@
 {
- "scannedHead": "cb39af5d521d1f38e9f23380b92a0c249027c044",
- "generatedAt": "2026-12-17T14:13:38.341Z",
+ "scannedHead": "5530165f7d346d06be513c3120bba9dc1cb9d4c9",
+ "generatedAt": "2026-12-17T14:59:17.091Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12233,6 +12233,11 @@
     "sha": "66e04cf0ef969e1ba5021a8624c4b92eca787966",
     "date": "2026-12-17",
     "subject": "feat(webui): cr-1802 System Prompt 面板改「组成透视」——agents/system-prompt 预览回执扩段清单（agentLoop.sectionsView 读面与 assemblePreview 同源；owner 随物化进快照、不进 system 字节/指纹；拦截链整体改写时段清单置空），壳控制帧/宿主预览桥/RPC 向后兼容透传；面板全文（行级着色分色不改字节）/ 组成（按段折叠 + 来源徽章 + token 占比条 + 段级复制）双视图 + 头部副标 + 页脚 token 估算；动作钮迁 kit IconAction；chatStore.copyFeedback 退役收回面板局部；kit icons 注册 layers"
+   },
+   {
+    "sha": "3322f1a29c1b63472f9cf871d33e147690c832b5",
+    "date": "2026-12-17",
+    "subject": "fix(webui): cr-1802 System Prompt 面板跟随群成员轨迹下钻——目标解析接入 ui.pairView（members 非空 = 群下钻：agentId = pairView.b、会话键 gid~member 原序），此前恒取 participants[0]；徽章「成员视角 · 群名」/「群成员视角」二态"
    }
   ],
   "1803": [
@@ -12401,6 +12406,11 @@
     "sha": "84953931a4a7652c48a3ad7994d470feb7b61db0",
     "date": "2026-12-17",
     "subject": "feat(run-code): cr-1818 输出通道 log → console：worker 以 node:console Console 接内存 sink 替换 globalThis.console，log 闭包参数退役"
+   },
+   {
+    "sha": "87d190fcf1e471032a3f32f8f83460efd939cd87",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1818/1819 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 84953931 / cb39af5d 入反向索引；1818 台账行随本批入库）"
    }
   ],
   "1819": [
@@ -12408,6 +12418,13 @@
     "sha": "cb39af5d521d1f38e9f23380b92a0c249027c044",
     "date": "2026-12-17",
     "subject": "feat(tools): cr-1819 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：normalizeToolSpecs 缺省压缩——description = summary ?? 首句派生、参数描述首分句 ≤80、[a/b] 映射型恒不截，结构逐字节不变（__standard__ tc-base 面 21.5K→16.1K 字符 −25%）；词法独立零依赖纯包 ac-tool-disclosure（R3 深路径禁 + worker 镜像不拖 js-yaml），loop 真面 / toolDefs 与宿主 staticToolDefs 估算面 / SDK 块 / help 工具四面同源；契约 ToolDefinition.summary / help() + ToolCall.face（loop 透传 request.tools）；ac-tools 骨架行自注册 help 工具（目录 / 全文 schema + help() / 最近名，face 限定可见集，不挂 discover，PROJECTION_EXCLUDE）；ToolsService.execute 入口报错即文档（缺 required / enum 错值 / 未知键 → 内联用法全文，waterfall 前拒绝不弹审批卡）；authored summary 六工具（read/edit/goal/todo/restart_*）；GUIDELINES_GOAL/SUBAGENT 瘦身；fs-tools edit 旧形态迁移引导退役；tool-catalog 重生成（84 工具，rows.tools=[help]）；设计档 §九 + 批次表注记"
+   }
+  ],
+  "1820": [
+   {
+    "sha": "5530165f7d346d06be513c3120bba9dc1cb9d4c9",
+    "date": "2026-12-17",
+    "subject": "fix(webui): cr-1820 会话事件分割行单行限定——长文本（含换行或 >60 字：jobs 回执 / 子 Agent 完成回执等多段机制通知，实测 1069 字 21 行）行内单行省略为可点按钮（复位原生 button + 尾随 chevron，键盘可达），点击弹窗显式全文（kit Modal，pre-wrap 保段落换行，head-extra 显行时刻）；短行维持纯文本分隔（无可点语义）；截断靠 CSS ellipsis 不切数据面；纯判据 eventLineExpandable（format.ts）+ 3 用例锁；error 分隔行与注入卡路径未动"
    }
   ]
  }

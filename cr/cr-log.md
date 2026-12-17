@@ -1838,4 +1838,6 @@
 - 【cr-1817 2026-12-17 browser 今日改动审查精简（cr-1813/1815/1816 收口）：删 signatureOf 死码与 extractElements.max 无调参、defaultHeadful 恒 false 内联、resolveConnectionBase 并入 resolveConnection；login 去冗余预拉起、reboot 带会话键进 W 层、close 不建页；page where() 并源三处 href/title 读；isContainer 死子句、press 重复条件；profile 残留措辞清理】
 - 【cr-1818 2026-12-17 run_code 输出通道 log→console：worker 以 node:console Console 接内存 sink 替换 globalThis.console（全套标准方法 + Markdown table + warn/error 标签），log 闭包参数退役】
 - 【cr-1819 2026-12-17 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：契约加 summary/help 方法 + ToolCall.face；normalizeToolSpecs 压缩投影（摘要 + 参数描述首分句，[action] 映射型不截）三处同源；ac-tools 骨架行注册 help 工具（面内目录 / 完整 schema + 自定义 help）；execute 入口报错即文档（required/enum/未知键三项校验内联用法全文）；高频工具 authored summary】
+- 【cr-1820 2026-12-17 会话事件分割行单行限定：长文本（含换行或超阈值，如 jobs 回执）行内单行省略 + 点击弹窗显式全文】
+- 【cr-1821 2026-12-17 文件编辑 aux 面板样式令牌化收口（右侧栏逐面板整理·文件编辑）：硬编码字号〔含 11.5px 非档位〕/ 等宽字族 ×6 / 兼容别名圆角 → 令牌；+N/-M 统计改墨色档〔状态档小字破 4.5 线〕；去行号 / 分隔线 opacity 散点弱化；时间线行焦点环对齐 kit；工具行可折行 + 下拉可收缩〔窄面板溢出被裁〕；时间线空 / 加载态居中；删冗余 fe-spin（OpenWithButton 自带 owb-spin）与孤儿类 fe-view-label 补样式】
 
