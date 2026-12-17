@@ -1,6 +1,6 @@
 {
- "scannedHead": "5530165f7d346d06be513c3120bba9dc1cb9d4c9",
- "generatedAt": "2026-12-17T14:59:17.091Z",
+ "scannedHead": "82398ee23c4ddee47662ee970b2f6b57bb368f3e",
+ "generatedAt": "2026-12-17T15:05:37.778Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12425,6 +12425,18 @@
     "sha": "5530165f7d346d06be513c3120bba9dc1cb9d4c9",
     "date": "2026-12-17",
     "subject": "fix(webui): cr-1820 会话事件分割行单行限定——长文本（含换行或 >60 字：jobs 回执 / 子 Agent 完成回执等多段机制通知，实测 1069 字 21 行）行内单行省略为可点按钮（复位原生 button + 尾随 chevron，键盘可达），点击弹窗显式全文（kit Modal，pre-wrap 保段落换行，head-extra 显行时刻）；短行维持纯文本分隔（无可点语义）；截断靠 CSS ellipsis 不切数据面；纯判据 eventLineExpandable（format.ts）+ 3 用例锁；error 分隔行与注入卡路径未动"
+   },
+   {
+    "sha": "4972097d4f0fff75dd86c19ad99d41528f653e0b",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1820 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 5530165f 入反向索引；1821 台账行随本批入库——其功能文件待所属会话提交）"
+   }
+  ],
+  "1821": [
+   {
+    "sha": "82398ee23c4ddee47662ee970b2f6b57bb368f3e",
+    "date": "2026-12-17",
+    "subject": "fix(webui): cr-1821 文件编辑面板样式令牌化收口（右侧栏逐面板整理）：裸 px 字号〔含 11.5px 非档位〕/ 等宽字族硬编码 ×6 / 兼容别名圆角 → 令牌；+N/-M 统计改墨色档（状态档小字破 4.5 线）；去行号/分隔线/空态副句 opacity 散点弱化；工具行可折行 + 下拉可收缩（窄面板尾部「打开方式」被 overflow 裁掉不可达；列距 6→space-1 免 half 面板恰溢出 2px 折行）；时间线行 kit 焦点环内描替代底色代环；时间线空态/失败态改居中提示；「当前内容」视图空符号列不画分界线；删冗余 fe-spin（OpenWithButton 自带）与孤儿类 fe-view-label 补规则"
    }
   ]
  }
