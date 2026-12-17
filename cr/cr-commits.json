@@ -1,6 +1,6 @@
 {
- "scannedHead": "d183841f098309b691b4febd56700e21fb705e10",
- "generatedAt": "2026-12-17T09:39:31.731Z",
+ "scannedHead": "7bae4807159ad2d7f213cedb4d50447ba910dec6",
+ "generatedAt": "2026-12-17T12:58:30.280Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12297,6 +12297,81 @@
     "sha": "d183841f098309b691b4febd56700e21fb705e10",
     "date": "2026-12-17",
     "subject": "fix(settings): cr-1812 settingsOf 工作区层补漏三处（cr-1811 普查漏项——可选调用形态 settingsOf?.( 未搜到）——ac-file-snapshots modeOf（VersionCall 自带会话键未传）/ ac-shell-subagent maxDepth（按发起会话 currentConversationId 取 W）/ ac-browser 连接模式（run → boot → doBoot → connection 穿第三参；W 层只在冷启动以发起会话键进链，运行中的一代不切换——进程级资源不按会话隔离）；新增 3 例 + 两处 boot 增 agents 桩装配；settings-layers.md 例外条目改裁决、browser-connection-modes §3.1 补 W 口径"
+   },
+   {
+    "sha": "3209a3b305acd2c90015485843e8baa8456ebf33",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1812 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交入反向索引）"
+   }
+  ],
+  "1813": [
+   {
+    "sha": "7bae4807159ad2d7f213cedb4d50447ba910dec6",
+    "date": "2026-12-17",
+    "subject": "refactor(browser): cr-1817 今日改动审查精简（cr-1813/1815/1816 收口）——删 signatureOf 死码与 extractElements.max 无调参（elementsCap 导出替字面量 300/100）、defaultHeadful 恒 false 内联、resolveConnectionBase 并入 resolveConnection、collectText 并源、CdpPage.where() 并源四处 href/title 读、isContainer 死子句、press 重复条件、SESSION_TIER 提模块级；login 去冗余预拉起、close 不建页、background hint 死分支；reboot 带会话键进 W 层（修正）；profile 残留措辞同步两态（头注释 / 设置描述 / package description / 测试头 / 设计档）；两包 18 文件 / 94 例全绿"
+   },
+   {
+    "sha": "bbf4a6a6173d357b2e0794f268098a9fb9d47c98",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1813 台账入索引 + meta 收口"
+   },
+   {
+    "sha": "6442c3e81cf5ba00cdba74d5f9d6f49cb755234f",
+    "date": "2026-12-17",
+    "subject": "fix(browser): cr-1813 增补——可点容器内的子节点不单独进索引（标注截图暴露 svg/path 噪声）"
+   },
+   {
+    "sha": "23a21451ecdd12c915a285335e82ed40c9b793cb",
+    "date": "2026-12-17",
+    "subject": "fix(browser): cr-1813 感知-动作环修复 + 人机协作原语补齐——scroll 方向反（CDP yDistance 正值 = 向上）/ elements 视口过滤误用文档坐标（首屏以下不可达）/ selector 点击离屏假成功 / ref 失稳无校验 / type 追加 / press 无修饰键 / async IIFE 静默 {} / logs 缺 requestId / confirm 静默取消 / 新标签页不跟随 / read 整树跳 FORM / 元素索引漏 addEventListener 目标——逐项修复；新原语 query / click·hover 按 text 定位 / wait selector（Node 侧轮询、上限 10 分钟、等待不占互斥锁）/ back·forward·reload / withElements 带回索引 / screenshot annotate；页面按会话隔离（convTabs）+ auto-attach 弹窗跟随 + tabs select·closeTab；登录态跨源 open → ask（risk 面）；结果卡 query 块 / 摘要读结果字段 / 批量截图预览；设计档 browser-interaction-loop.md + connection-modes 同步 + CHANGELOG；测试新增 21 例（perceive-viewport / page-input / browser-origin fake ws / browser-actions 真浏览器全链路），gate 两件显式 60s（真网络）；tool-catalog 重生成（连带收编 computer / ui_* 存量漂移）"
+   }
+  ],
+  "1814": [
+   {
+    "sha": "e3cb465661b4fc52894de72e888258a7bb9d77bc",
+    "date": "2026-12-17",
+    "subject": "feat(browser): cr-1816 缺省 headless + 登录态持久目录缺省化 + login/background 动作——launch 落 login-<agentId>/ 跨会话跨重启复用（profile 退役为别名、ephemeral 行 option 保留按代目录）；login url 有界面重拉 + 交接态挂起回收 + risk ask，background cookie flush 确认 + 无界面重拉 + 恢复会话页；carriesIdentity 除 ephemeral 恒真；设置面两态；结果卡 login/background；connection-modes 改两态 + §3.3b + §七（cr-1814 裁决标取代）；测试 modes 集成件改新语义 + 四件按代目录集成件改 ephemeral；catalog 重生成"
+   },
+   {
+    "sha": "7b3fbbfe15a373a5c7372f5193911ca1ac26a937",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1814 台账入索引 + meta 收口"
+   },
+   {
+    "sha": "da82962f17de2eae8f37f8b3be2fef625d4449c5",
+    "date": "2026-12-17",
+    "subject": "feat(browser): cr-1814 连接模式增 headless 显式开关——profile 持久登录「登录后后台运行」（登录态住磁盘 profile 不依赖窗口；设置 headless > 行 options headful > 模式缺省，非布尔回落告警；endpoint 模式无意义不拒绝）；设置声明 + 解析序两例 + 真机集成一例；connection-modes §二/§3.1/§3.2/§五/§七 同步 + CHANGELOG；row-catalog 重生成"
+   }
+  ],
+  "1815": [
+   {
+    "sha": "99a6a7005758965597f92ac55cf05646a5250069",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1815 台账入索引 + meta 收口"
+   },
+   {
+    "sha": "71cb134e926dd0d7d11740278ac989e2c8493aaf",
+    "date": "2026-12-17",
+    "subject": "fix(browser): cr-1815 文本定位排序修正（Agent 实测 AutoDL / element-plus 反馈）——exact 比较 trim；精确命中先于可见性（可见在视口 > 离屏 > 不可见）> 面积；固定列克隆（祖先类名 fixed+table）与 tr/div 容器恒降最低档、query 带 clone；click 离屏或被遮挡先横向滚入再重判、克隆回退主表真身；nameOf 回退完整文本（span 包裹的按钮有名）；固定列夹具集成件 2 例；设计档 §3.2/§五 + 描述 + CHANGELOG"
+   }
+  ],
+  "1816": [
+   {
+    "sha": "922742ee3d5434f8e7d722699233f6aec6946fe0",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1816 台账入索引 + meta 收口"
+   },
+   {
+    "sha": "e3cb465661b4fc52894de72e888258a7bb9d77bc",
+    "date": "2026-12-17",
+    "subject": "feat(browser): cr-1816 缺省 headless + 登录态持久目录缺省化 + login/background 动作——launch 落 login-<agentId>/ 跨会话跨重启复用（profile 退役为别名、ephemeral 行 option 保留按代目录）；login url 有界面重拉 + 交接态挂起回收 + risk ask，background cookie flush 确认 + 无界面重拉 + 恢复会话页；carriesIdentity 除 ephemeral 恒真；设置面两态；结果卡 login/background；connection-modes 改两态 + §3.3b + §七（cr-1814 裁决标取代）；测试 modes 集成件改新语义 + 四件按代目录集成件改 ephemeral；catalog 重生成"
+   }
+  ],
+  "1817": [
+   {
+    "sha": "7bae4807159ad2d7f213cedb4d50447ba910dec6",
+    "date": "2026-12-17",
+    "subject": "refactor(browser): cr-1817 今日改动审查精简（cr-1813/1815/1816 收口）——删 signatureOf 死码与 extractElements.max 无调参（elementsCap 导出替字面量 300/100）、defaultHeadful 恒 false 内联、resolveConnectionBase 并入 resolveConnection、collectText 并源、CdpPage.where() 并源四处 href/title 读、isContainer 死子句、press 重复条件、SESSION_TIER 提模块级；login 去冗余预拉起、close 不建页、background hint 死分支；reboot 带会话键进 W 层（修正）；profile 残留措辞同步两态（头注释 / 设置描述 / package description / 测试头 / 设计档）；两包 18 文件 / 94 例全绿"
    }
   ]
  }
