@@ -21,6 +21,7 @@ import {
   displayNameOf,
   isFullAccess,
   toolModeOf,
+  workspaceSettingsOf,
 } from 'ac-agents-core';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 
@@ -476,6 +477,10 @@ export class AgentsService extends Service {
    * 差异层键优先）。
    *   · config.json `settings` 域 = 全局默认层（`{ '<行名>': { …默认 } }`，
    *     `enabled` 合法——全局软停用，Agent 差异层可覆盖回 true）；
+   *   · 工作区层（cr-1803 立 / cr-1811 接入本口）：第三参 conversationId =
+   *     会话挂载工作区的登记条目 settings（ctx.workspace 软取），插在全局层与
+   *     Agent 层之间——与壳 AgentsShim.settingsOf / 读取器 unit 同序；不传 /
+   *     未挂载 / 服务缺席 = 该层空；
    *   · 预设 / 未知 id：回落全局层（差异层取空）；
    *   · `get()` 保持差异层原样（本方法不改变 get 语义）；
    *   · 未装 config 行 / 未给 name：差异层直读（接口同形——name 缺省
@@ -484,15 +489,17 @@ export class AgentsService extends Service {
    * 守卫链 `settingsOf 合成 → get-config → update-config 回写` 后差异层
    * 不出现仅存在于全局层的键。
    */
-  settingsOf(id: string, name?: string): unknown {
+  settingsOf(id: string, name?: string, conversationId?: string): unknown {
     const agent = this.configs.get(id);
     const config = this.ctx.get('config') as
       | { get<T>(key: string): T | undefined }
       | undefined;
     const globalLayer = (config?.get<Record<string, unknown>>('settings') ?? {}) as Record<string, unknown>;
+    // 全局层 ∪ 工作区层（表级 deepMerge = 逐单元对象递归；W 取法与读取器同源）
+    const base = deepMerge(globalLayer, workspaceSettingsOf(this.ctx, conversationId));
     const agentLayer = (agent?.settings ?? {}) as Record<string, unknown>;
-    if (name === undefined) return deepMerge(globalLayer, agentLayer);
-    const g = globalLayer[name];
+    if (name === undefined) return deepMerge(base, agentLayer);
+    const g = base[name];
     const d = agentLayer[name];
     // 非对象差异层值（旧 string 形状 persona 等）：整体生效（与
     // update-config「基本类型/数组：source 覆盖」语义同源；deepMerge 只

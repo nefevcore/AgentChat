@@ -45,6 +45,24 @@ class FakeWorkspaceService extends Service {
   }
 }
 
+/** 工作区设置层面（cr-1803 / cr-1811）：conversationSettings 读口 = 会话 → 登记条目 settings；沙箱面给空实现（基准回落行 options.workdir） */
+class FakeWorkspaceSettings extends Service {
+  private table: Record<string, Record<string, unknown>>;
+  constructor(ctx: Context, table: Record<string, Record<string, unknown>>) {
+    super(ctx, 'workspace');
+    this.table = table;
+  }
+  conversationSettings(conversationId: string): Record<string, unknown> | undefined {
+    return this.table[conversationId];
+  }
+  sandboxWorkdir(): undefined {
+    return undefined;
+  }
+  sandboxAllowedPaths(): string[] {
+    return [];
+  }
+}
+
 describe('ac-shell-tools × workspace 沙箱面（allowedPaths 端到端）', () => {
   async function bootWs(
     root: string,
@@ -168,6 +186,28 @@ describe('ac-shell-tools per-Agent 限额（settings.shell-tools 分层）', () 
     expect(r.ok).toBe(false);
     // clamp 透明化：截断发生时文案显式标注（防盲调大参数）
     expect(r.error).toMatch(/超时（1500ms，传入 60000ms 已按上限 1500ms 截断/);
+  }, 20000);
+
+  // cr-1811：读取器 scope 此前只带 agentId——W 层对 shell-tools 恒不可见；
+  // limitsOf / extraLowRiskOf 经 call.conversationId 进链。
+  it('cr-1811 工作区层：会话挂载工作区的 settings.shell-tools 经 call.conversationId 生效；同 Agent 无会话键 = 不受影响', async () => {
+    const root = tmpRoot();
+    const { ctx } = await bootRows([
+      [toolsRow, undefined],
+      [llmRow, undefined],
+      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [jobsRow, undefined],
+      [agentsRow, undefined],
+      [FakeWorkspaceSettings, { 'conv-w': { 'shell-tools': { outputMaxLen: 10 } } }],
+      [shellRow, { workdir: root }],
+    ]);
+    ctx.agents.register({ id: 'plain', model: 'mock-1' });
+    const long = 'x'.repeat(500);
+    const inWs = await exec(ctx, { name: CMD_TOOL, agentId: 'plain', conversationId: 'conv-w', args: { command: `echo ${long}` } });
+    expect(inWs.ok).toBe(true);
+    expect(inWs.output.truncated).toBe(true); // W 层 outputMaxLen=10 截断
+    const noConv = await exec(ctx, { name: CMD_TOOL, agentId: 'plain', args: { command: `echo ${long}` } });
+    expect(noConv.output.truncated).toBe(false); // 行基线 50000
   }, 20000);
 
   it('timeout=0 显式不限：无计时器——挂起命令不被缺省 30s 收束（依赖 signal 收束）', async () => {

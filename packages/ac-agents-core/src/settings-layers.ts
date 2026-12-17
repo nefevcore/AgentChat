@@ -14,8 +14,10 @@
 //   · 标量键（approval / timezone / archive 档键…）：chain + pickLayered
 //     逐层首见合法值——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值
 //     由消费方天然回落）；
-//   · 单元对象（settingsOf 口径）：全局层打底、Agent 层覆盖（deepMerge，
-//     unit()）——逐字段回落缺省由消费方自持（shell-tools limitsOf 形态）。
+//   · 单元对象（settingsOf 口径）：全局层打底、工作区层覆盖、Agent 层覆盖
+//     （deepMerge，unit()）——逐字段回落缺省由消费方自持（shell-tools
+//     limitsOf 形态）；agents 面的 settingsOf 口（壳垫片 / 主线服务）同序，
+//     工作区层取法同源 workspaceSettingsOf（cr-1811）。
 // 零 cordis 依赖：SettingEnv 用结构类型。设计正本 docs/design/platform/
 // settings-layers.md。
 // ============================================================
@@ -93,7 +95,7 @@ export interface SettingReader {
   globalUnit(unit: string): unknown;
   /** 全局层点路径值（settings.<a>.<b>——与 ConfigService.get 点路径同语义） */
   globalPath(path: string): unknown;
-  /** 单元合成（全局层 ∪ Agent 层——纯函数 settingsOf：全局层打底、Agent 层覆盖；非对象单元值 → undefined） */
+  /** 单元合成（全局层 ∪ 工作区层 ∪ Agent 层——纯函数 settingsOf 两两合成：全局层打底、工作区层覆盖、Agent 层覆盖；非对象单元值 → undefined） */
   unit(unit: string): Record<string, unknown> | undefined;
   /** 标准候选链：会话键（sessionKey 给定且有会话键时）> Agent 单元键 > 全局单元键 */
   chain(unit: string, key: string, opts?: ChainOptions): SettingCandidate[];
@@ -134,6 +136,18 @@ function keyOf(obj: unknown, key: string): unknown {
 }
 
 /**
+ * 工作区层整表（cr-1803 立、cr-1811 自读取器内联收出——agents 面 settingsOf
+ * 口〔壳垫片 / 主线服务〕同用，三层合成序单源）：会话挂载工作区的登记条目
+ * settings，经 ctx.workspace 软取；无会话键 / 未挂载 / 未登记 / 服务缺席 /
+ * 面无该方法 / 非对象 = {}（该层空，合成零影响）。
+ */
+export function workspaceSettingsOf(env: SettingEnv, conversationId: string | undefined): Record<string, unknown> {
+  if (conversationId === undefined) return {};
+  const ws = env.get('workspace', false) as WorkspaceFace | undefined;
+  return recordOf(ws?.conversationSettings?.(conversationId)) ?? {};
+}
+
+/**
  * 统一读取器：按作用域读会话 / Agent / 全局各层原值。软取全部服务
  * （strict=false）——任一服务缺席 = 该层空、链继续向下（壳最小单测树
  * 与宿主直调面同降级）。每次调用现取不缓存：配置轴 = 文件 / config 服务，
@@ -143,7 +157,6 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
   const agents = () => env.get('agents', false) as AgentsFace | undefined;
   const config = () => env.get('config', false) as ConfigFace | undefined;
   const convSettings = () => env.get('convSettings', false) as ConvSettingsFace | undefined;
-  const workspace = () => env.get('workspace', false) as WorkspaceFace | undefined;
   const globalSettings = (): Record<string, unknown> => recordOf(config()?.get<unknown>('settings')) ?? {};
   const session = (): Record<string, string> => {
     const cid = scope.conversationId;
@@ -151,10 +164,7 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
   };
   const agentUnit = (unit: string): unknown =>
     scope.agentId !== undefined ? agents()?.get(scope.agentId)?.settings?.[unit] : undefined;
-  const workspaceSettings = (): Record<string, unknown> => {
-    const cid = scope.conversationId;
-    return cid !== undefined ? (recordOf(workspace()?.conversationSettings?.(cid)) ?? {}) : {};
-  };
+  const workspaceSettings = (): Record<string, unknown> => workspaceSettingsOf(env, scope.conversationId);
   const workspaceUnit = (unit: string): unknown => workspaceSettings()[unit];
   const globalUnit = (unit: string): unknown => globalSettings()[unit];
   // 点路径在 settings 对象上走（与 ConfigService.get 同序：中途非对象 → undefined）；

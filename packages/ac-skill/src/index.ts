@@ -501,7 +501,7 @@ export class SkillsService extends Service {
       state.global = filterSkills(this.list());
       return state;
     }
-    const cfg = this.ctx.agents.settingsOf(agentId, 'skill');
+    const cfg = this.ctx.agents.settingsOf(agentId, 'skill', conversationId); // 工作区层随会话键（cr-1811）
     let whitelist: string[] | undefined;
     if (cfg !== undefined && cfg !== null && typeof cfg === 'object') {
       const skillSettings = cfg as SkillSettings;
@@ -627,7 +627,7 @@ export class SkillsService extends Service {
       | undefined;
     if (typeof ws?.conversationWorkspaceRoot === 'function') {
       const root = ws.conversationWorkspaceRoot(conversationId);
-      return root !== null ? root : this.workdirAnchorOf(agentId);
+      return root !== null ? root : this.workdirAnchorOf(agentId, conversationId);
     }
     const singles = this.ctx.get('singles') as
       | { get(sid: string): { workspaceId?: string } | null }
@@ -640,17 +640,17 @@ export class SkillsService extends Service {
         | undefined;
       return workspace?.listWorkspaces().find((w) => w.id === wsId)?.path ?? null;
     }
-    return this.workdirAnchorOf(agentId);
+    return this.workdirAnchorOf(agentId, conversationId);
   }
 
   /** cr-865：settings.security.workdir 锚点（agents 合并面——子 Agent spawn 快照层）；无身份/无服务/无锚点 = null */
-  private workdirAnchorOf(agentId: string | undefined): string | null {
+  private workdirAnchorOf(agentId: string | undefined, conversationId?: string): string | null {
     if (agentId === undefined) return null;
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf?(id: string, name?: string): unknown }
+      | { settingsOf?(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
     if (typeof agents?.settingsOf !== 'function') return null;
-    const security = agents.settingsOf(agentId, 'security');
+    const security = agents.settingsOf(agentId, 'security', conversationId);
     const v = security !== undefined && security !== null && typeof security === 'object'
       ? (security as { workdir?: unknown }).workdir
       : undefined;

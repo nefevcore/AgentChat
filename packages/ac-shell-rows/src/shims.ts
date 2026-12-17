@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, type ToolModeDef } from 'ac-agents-core';
+import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, workspaceSettingsOf, type ToolModeDef } from 'ac-agents-core';
 import { ARCHIVE_RUN_ORIGIN, listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
 import { conversationWorkspaceOf, conversationWorkspaceUnitOf, readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
@@ -101,21 +101,27 @@ export class AgentsShim extends Service {
   }
 
   /**
-   * 具名单元合成：全局层 ∪ Agent 差异层——主线 AgentsService.settingsOf 同形。
+   * 具名单元合成：全局层 ∪ 工作区层 ∪ Agent 差异层——主线 AgentsService.settingsOf 同形。
    * cr-1561：全局层接通（此前恒传 undefined——config.json settings 全局默认层
    * 在壳侧从未生效，cr-1290 记为事故背景；permission-gate / timers-row /
    * workspace-files 各自绕读——cr-1202/1203 同款漂移）。骨架 config 行
    * shell.yml 恒装，use-time 软取（最小单测树缺席 = 差异层直读，接口同形）。
+   * cr-1811：第三参 conversationId = 工作区层（cr-1803 漏项——W 层此前只进
+   * 读取器 chain/unit，本口 10 处单层消费点看不到 UI 写入的工作区设置）。
+   * 不传 / 未挂载 / 服务缺席 = 该层空；合成序同读取器（全局打底 → W 覆盖 →
+   * Agent 覆盖），W 取法同源 workspaceSettingsOf。消费方持会话键即传
+   * （call / request 的 conversationId）。
    */
-  settingsOf(id: string, name?: string) {
+  settingsOf(id: string, name?: string, conversationId?: string) {
     const agent = this.get(id);
     const config = this.ctx.get('config', false) as
       | { get<T>(key: string): T | undefined }
       | undefined;
     const globalLayer = (config?.get<Record<string, unknown>>('settings') ?? {}) as Record<string, unknown>;
+    const base = deepMerge(globalLayer, workspaceSettingsOf(this.ctx, conversationId));
     const agentLayer = (agent?.settings ?? {}) as Record<string, unknown>;
-    if (name === undefined) return deepMerge(globalLayer, agentLayer);
-    return settingsOf(globalLayer, agentLayer, name);
+    if (name === undefined) return deepMerge(base, agentLayer);
+    return settingsOf(base, agentLayer, name);
   }
 
   ids(): string[] {
@@ -270,9 +276,9 @@ export class WorkspaceShim extends Service {
     // 区锚点快照（cr-758）经此层生效——子会话键 parent~sub-x 是新对桶，
     // singles 挂载信息结构上到不了子壳，快照进 config 是唯一通道。
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf(id: string, name?: string): unknown }
+      | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
-    const security = agents?.settingsOf(agentId, 'security');
+    const security = agents?.settingsOf(agentId, 'security', conversationId);
     const explicit = security !== undefined && security !== null && typeof security === 'object'
       ? (security as { workdir?: unknown }).workdir
       : undefined;
@@ -364,9 +370,9 @@ export class WorkspaceShim extends Service {
     const out: string[] = [];
     if (agentId !== undefined) {
       const agents = this.ctx.get('agents', false) as
-        | { settingsOf(id: string, name?: string): unknown }
+        | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
         | undefined;
-      const security = agents?.settingsOf(agentId, 'security');
+      const security = agents?.settingsOf(agentId, 'security', conversationId);
       const v = security !== undefined && security !== null && typeof security === 'object'
         ? (security as { allowedPaths?: unknown }).allowedPaths
         : undefined;

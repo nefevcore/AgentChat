@@ -60,8 +60,9 @@ export function apply(ctx: Context) {
       // 时按 sessions/<uuid>/session.json 的 system 在场置入 meta。
       const reqMeta = request.meta as { systemOverride?: unknown } | undefined;
       if (reqMeta?.systemOverride === true) return '';
-      // M24 A1：settingsOf 合成全局默认层 ∪ Agent 差异层
-      const settings = agentId ? ctx.agents.settingsOf(agentId, 'persona') : {};
+      // M24 A1：settingsOf 合成全局默认层 ∪ 工作区层（cr-1811：会话挂载工作区
+      // 的项目人格压过 Agent 习惯）∪ Agent 差异层
+      const settings = agentId ? ctx.agents.settingsOf(agentId, 'persona', request.conversationId) : {};
       const persona = resolvePersonaText(ctx.get('agentStore'), agentId, settings);
       return persona ? `<persona>\n${persona}\n</persona>` : '';
     },

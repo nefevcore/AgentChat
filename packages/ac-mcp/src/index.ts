@@ -564,7 +564,7 @@ export class McpService extends Service {
    * 收敛 = 改写 request.tools：非 MCP 工具不动；MCP 工具仅「本 Agent 生效
    * 服务器清单」内的可见（缺省 = 全局池；差异层 servers 覆盖）。
    */
-  private async prepareRun(request: { agent?: string; tools?: string[] }): Promise<void> {
+  private async prepareRun(request: { agent?: string; tools?: string[]; conversationId?: string }): Promise<void> {
     await this.sync({ backgroundIfCached: true });
     await this.scopeForAgent(request);
   }
@@ -585,20 +585,21 @@ export class McpService extends Service {
   }
 
   /**
-   * per-Agent 生效清单（settingsOf(agent, 'mcp') 合成：全局默认层 ∪ 差异层，
-   * 差异层键优先）→ 收敛本 run 的 MCP 工具暴露面。
-   *   · 差异层 `file` = 覆盖（本 Agent 只用那份清单文件，可含池外服务器）；
+   * per-Agent 生效清单（settingsOf(agent, 'mcp', cid) 合成：全局默认层 ∪
+   * 工作区层〔会话挂载工作区，cr-1811〕∪ 差异层，键优先序 = 差异层 > 工作区
+   * > 全局）→ 收敛本 run 的 MCP 工具暴露面。
+   *   · 差异层 / 工作区层 `file` = 覆盖（本 Agent 只用那份清单文件，可含池外服务器）；
    *   · `enabled === false`（合成后）= 本 Agent 停用 MCP 暴露；
    *   · 清单文件缺失/非法 → warn 回落全局池；
    *   · 生效清单已覆盖全部已注册 MCP 服务器 → 不动 request.tools（零足迹）。
    */
-  private async scopeForAgent(request: { agent?: string; tools?: string[] }): Promise<void> {
+  private async scopeForAgent(request: { agent?: string; tools?: string[]; conversationId?: string }): Promise<void> {
     if (!request.agent) return; // 无身份 run（直答/测试）不收敛：见全部已注册工具
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf?(id: string, name?: string): unknown }
+      | { settingsOf?(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
     if (!agents?.settingsOf) return;
-    const cfg = agents.settingsOf(request.agent, 'mcp') as
+    const cfg = agents.settingsOf(request.agent, 'mcp', request.conversationId) as
       | { file?: unknown; enabled?: unknown }
       | undefined;
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return;

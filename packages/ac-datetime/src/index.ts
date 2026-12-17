@@ -172,7 +172,7 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     if (convId === undefined || agentId === undefined) return next();
 
     const tz = resolveTimezone(
-      (ctx.agents.settingsOf(agentId, 'timers') as { timezone?: string } | undefined)?.timezone,
+      (ctx.agents.settingsOf(agentId, 'timers', convId) as { timezone?: string } | undefined)?.timezone,
     );
     const now = new Date();
     const line = datetimeLine(now, tz);

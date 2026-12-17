@@ -64,11 +64,30 @@ class FakeSession extends Service {
   }
 }
 
+/** 假 workspace 面（cr-1811 工作区层）：conversationSettings 读口 = 会话 → 登记条目 settings；agentWorkdir 供时间线路径 */
+class FakeWorkspaceSettings extends Service {
+  private table: Record<string, Record<string, unknown>>;
+  private root: string;
+  constructor(ctx: Context, table: Record<string, Record<string, unknown>>, root: string) {
+    super(ctx, 'workspace');
+    this.table = table;
+    this.root = root;
+  }
+  conversationSettings(conversationId: string): Record<string, unknown> | undefined {
+    return this.table[conversationId];
+  }
+  agentWorkdir(agentId?: string): string {
+    return join(this.root, 'files', agentId ?? '_');
+  }
+}
+
 interface BootOpts {
   memoryConfig?: Record<string, unknown>;
   withAgents?: boolean;
   /** 传 true 挂假 session（注入协议测试） */
   fakeSession?: boolean;
+  /** 会话 → 工作区设置层整表（cr-1811：挂假 workspace 面 conversationSettings） */
+  workspaceSettings?: Record<string, Record<string, unknown>>;
 }
 
 async function boot(opts: BootOpts = {}) {
@@ -95,6 +114,14 @@ async function boot(opts: BootOpts = {}) {
   }
   if (opts.fakeSession) {
     const fiber = ctx.plugin(FakeSession as any);
+    await fiber;
+    fibers.push(fiber);
+  }
+  const wsTable = opts.workspaceSettings;
+  if (wsTable) {
+    const fiber = ctx.plugin(class extends FakeWorkspaceSettings {
+      constructor(c: Context) { super(c, wsTable, tmpRoot()); }
+    });
     await fiber;
     fibers.push(fiber);
   }
@@ -289,6 +316,32 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     // 锚推进到 H：预算外条目不追赶——再 run 稳态不注入
     await runOnce(ctx, 'a1', 'alice~a1');
     expect(session.rows.get('alice~a1')!).toHaveLength(2);
+  });
+
+  // cr-1811：maxTokens 取自 settingsOf(agent, 'memory', cid)——会话挂载工作区的
+  // settings.memory 经 before-run 的 request.conversationId 进链（W 层只在挂载会话生效）
+  it('cr-1811：maxTokens 工作区层——挂载会话按 W 层预算截断 delta，同 Agent 未挂载会话走行基线', async () => {
+    const { ctx } = await boot({
+      fakeSession: true, withAgents: true,
+      memoryConfig: { persist: false, migrate: false, maxTokens: 50_000 },
+      workspaceSettings: { 'alice~a1': { memory: { maxTokens: 400 } } },
+    });
+    ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
+    ctx.agents.register({ id: 'a2', model: 'mock@mock-1' });
+    const session = ctx.get('session') as unknown as FakeSession;
+    for (const [agent, conv] of [['a1', 'alice~a1'], ['a2', 'carol~a2']] as const) {
+      ctx.memory.write(agent, { content: '基线' });
+      await runOnce(ctx, agent, conv);
+      for (let i = 1; i <= 6; i++) ctx.memory.write(agent, { content: `他源${i} ${'x'.repeat(400)}`, origin: `bob~${agent}` });
+      await runOnce(ctx, agent, conv);
+    }
+    const wRows = session.rows.get('alice~a1')!;
+    expect(wRows[1].source).toBe('memory-delta');
+    expect(wRows[1].content).not.toContain('他源1'); // W 层 maxTokens=400 → 预算外不注入
+    expect(wRows[1].content).toMatch(/另有 [1-5] 条更早新增记忆未注入/);
+    const baseRows = session.rows.get('carol~a2')!;
+    expect(baseRows[1].source).toBe('memory-delta');
+    expect(baseRows[1].content).toContain('他源1'); // 行基线 50000 → 全量注入
   });
 
   // （cr-1102「锚检测兼容 v2 inject 行形态」用例随锚扫描机制退役删除——

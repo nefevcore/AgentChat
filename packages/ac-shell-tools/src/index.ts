@@ -113,12 +113,13 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
 
   /**
    * 执行期生效限额（settings['shell-tools'] 分层：行 config 基线 →
-   * 全局默认层 → Agent 差异层；按执行身份合成——无身份/未装 agents
-   * 行回落基线。defaultTimeout 收敛不超过生效 maxTimeout）
+   * 全局默认层 → 工作区层（会话挂载工作区，cr-1803/1811）→ Agent 差异层；
+   * 按执行身份 + 会话键合成——无身份/未装 agents 行回落基线。defaultTimeout
+   * 收敛不超过生效 maxTimeout）
    */
-  function limitsOf(agentId: string | undefined): ExecLimits {
+  function limitsOf(agentId: string | undefined, conversationId?: string): ExecLimits {
     if (agentId === undefined) return baseLimits;
-    const s = settingLayers(ctx, { agentId }).unit('shell-tools') as ShellToolsSettings | undefined;
+    const s = settingLayers(ctx, { agentId, conversationId }).unit('shell-tools') as ShellToolsSettings | undefined;
     if (s === undefined) return baseLimits;
     // 0 = 显式关闭（不限时/不设上限）为合法值；负数/NaN/非数 = 无效回落基线
     const num0 = (v: unknown, fb: number): number =>
@@ -144,9 +145,9 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // 运营者声明仓库自有低风险命令（解释器直调静态白名单不收，如
   // node cr/cr.mjs list）；读取形态与 limitsOf 同款（软依赖 + 非法值
   // fail-closed 过滤，解析单源住 allowlist.ts）。
-  function extraLowRiskOf(agentId: string | undefined): string[] {
+  function extraLowRiskOf(agentId: string | undefined, conversationId?: string): string[] {
     if (agentId === undefined) return [];
-    return extraLowRiskListOf(settingLayers(ctx, { agentId }).unit('shell-tools'));
+    return extraLowRiskListOf(settingLayers(ctx, { agentId, conversationId }).unit('shell-tools'));
   }
 
   // ---- 单平台命令工具注册（Windows → pwsh；Unix → bash） ----
@@ -224,9 +225,9 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     // 白名单 → allow（不弹审批卡，沙箱轴照拦）；运营者设置化白名单
     // （settings['shell-tools'].extraLowRisk 全文匹配）→ allow；其余
     // 写动词/重定向/替换/解释器 → ask。
-    risk: (args: Record<string, unknown>, call?: { agentId?: string }) => {
+    risk: (args: Record<string, unknown>, call?: { agentId?: string; conversationId?: string }) => {
       const command = String(args.command ?? '');
-      return isLowRiskCommand(command) || hitsAllowlist(command, extraLowRiskOf(call?.agentId))
+      return isLowRiskCommand(command) || hitsAllowlist(command, extraLowRiskOf(call?.agentId, call?.conversationId))
         ? 'allow'
         : 'ask';
     },
@@ -239,7 +240,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
       if (spec === null) {
         return { ok: false, error: '本机无可用 PowerShell（pwsh / powershell.exe 均不可执行）——命令工具不可用' };
       }
-      return executeShellCommand(ctx, deps, spec, isWin ? preparePwsh : prepareBash, args, call, limitsOf(call.agentId));
+      return executeShellCommand(ctx, deps, spec, isWin ? preparePwsh : prepareBash, args, call, limitsOf(call.agentId, call.conversationId));
     },
   });
 

@@ -170,7 +170,7 @@ export class MemoryService extends Service {
       const H = entries.reduce((m, e) => (e.seq > m ? e.seq : m), 0);
       let S = this.anchorOf(agentId, conversationId);
       if (S > 0 && S <= H && !(await this.memoryInReplay(agentId, conversationId))) S = 0; // cr-1645：回放无记忆行（压缩出清）= 无锚
-      const maxTokens = this.maxTokensFor(agentId);
+      const maxTokens = this.maxTokensFor(agentId, conversationId);
       /** cr-1251 注入面单写：消息进数组 + 消费点落账（包裹同源）由 loop
        * 统一承担 + 锚推进（S 单调不降——cr-1154：水位归本服务私有，
        * 账本行不再承载）。 */
@@ -277,11 +277,11 @@ export class MemoryService extends Service {
     }
   }
 
-  private maxTokensFor(agentId: string): number {
+  private maxTokensFor(agentId: string, conversationId?: string): number {
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf(id: string, name?: string): unknown }
+      | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
-    const cfg = agents?.settingsOf(agentId, 'memory');
+    const cfg = agents?.settingsOf(agentId, 'memory', conversationId); // 工作区层随会话键（cr-1811）
     if (cfg !== undefined && cfg !== null && typeof cfg === 'object') {
       const v = (cfg as MemorySettings).maxTokens;
       if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;

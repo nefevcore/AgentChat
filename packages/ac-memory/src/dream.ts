@@ -99,7 +99,7 @@ export class DreamController {
         this.complete(agentId);
         return;
       }
-      void this.maybeDream(agentId).catch((err: unknown) => {
+      void this.maybeDream(agentId, request.conversationId).catch((err: unknown) => {
         this.ctx.logger.warn('[dream] 触发检测失败（' + agentId + '）: ' + String(err));
       });
     }, { description: '记忆整理轮（dream）触发检测：间隔 ∧（新增 ∨ 超阈）→ 自会话唤醒整理 run' });
@@ -109,8 +109,8 @@ export class DreamController {
    * 触发判定（幂等）：间隔够久 且（新增够多 或 条目超硬阈值）→ 唤醒。
    * 无记忆 / 整理轮在途 / 配置关闭 → 静默跳过（良定义降级）。
    */
-  private async maybeDream(agentId: string): Promise<void> {
-    const cfg = this.settingsOf(agentId);
+  private async maybeDream(agentId: string, conversationId?: string): Promise<void> {
+    const cfg = this.settingsOf(agentId, conversationId);
     if (cfg.enabled === false) return;
     const requestedAt = this.pending.get(agentId);
     if (requestedAt !== undefined) {
@@ -196,12 +196,12 @@ export class DreamController {
     }
   }
 
-  /** per-Agent 配置（settings['memory'].dream） */
-  private settingsOf(agentId: string): DreamSettings {
+  /** per-Agent 配置（settings['memory'].dream；工作区层随触发会话键，cr-1811） */
+  private settingsOf(agentId: string, conversationId?: string): DreamSettings {
     const agents = this.ctx.get('agents', false) as
-      | { settingsOf(id: string, name?: string): unknown }
+      | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
-    const cfg = agents?.settingsOf(agentId, 'memory');
+    const cfg = agents?.settingsOf(agentId, 'memory', conversationId);
     const dream = cfg !== null && typeof cfg === 'object'
       ? (cfg as { dream?: unknown }).dream
       : undefined;

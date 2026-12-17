@@ -116,4 +116,26 @@ describe('AgentsService.settingsOf（M24 A1）', () => {
     expect(ctx.agents.settingsOf('a', 'persona')).toEqual({ text: 'X' });
     expect(ctx.agents.settingsOf('a', 'memory')).toEqual({});
   });
+
+  // cr-1811：第三参 conversationId = 工作区层（cr-1803 立、本口接入）——与壳
+  // AgentsShim.settingsOf / 读取器 unit 同序（全局打底 → W 覆盖 → Agent 覆盖）。
+  it('cr-1811 工作区层：第三参 conversationId → 全局 ∪ W ∪ Agent；不传 / 未挂载 = 两层行为不变', async () => {
+    const { ctx } = await boot(tmpRoot());
+    ctx.provide('workspace', {
+      conversationSettings: (cid: string) => (cid === 'conv-w' ? { memory: { maxTokens: 9000 }, persona: { tags: ['w'] } } : undefined),
+    });
+    ctx.config.set('settings', { memory: { maxTokens: 4000 } });
+    ctx.agents.register({ id: 'a', model: 'm', settings: { persona: { text: 'Agent 覆盖' } } });
+    // W 压过全局层
+    expect(ctx.agents.settingsOf('a', 'memory', 'conv-w')).toEqual({ maxTokens: 9000 });
+    // Agent 压过 W；W 独有键与 Agent 层合并（对象递归）
+    expect(ctx.agents.settingsOf('a', 'persona', 'conv-w')).toEqual({ text: 'Agent 覆盖', tags: ['w'] });
+    // 不传 / 未挂载 = cr-1561 两层行为不变
+    expect(ctx.agents.settingsOf('a', 'memory')).toEqual({ maxTokens: 4000 });
+    expect(ctx.agents.settingsOf('a', 'memory', 'conv-other')).toEqual({ maxTokens: 4000 });
+    // 两层皆空仍 {}（主线形状：冻结坑守卫）
+    expect(ctx.agents.settingsOf('a', 'nobody', 'conv-w')).toEqual({});
+    // 全图形态同含 W
+    expect(ctx.agents.settingsOf('a', undefined, 'conv-w')).toEqual({ memory: { maxTokens: 9000 }, persona: { text: 'Agent 覆盖', tags: ['w'] } });
+  });
 });

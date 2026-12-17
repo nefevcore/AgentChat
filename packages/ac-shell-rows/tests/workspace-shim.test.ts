@@ -208,4 +208,36 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
       .toEqual({ value: 5000, layer: '工作区设置（conv-s 挂载工作区 settings.shell-tools.defaultTimeout）' });
   });
 
+  // cr-1811：AgentsShim.settingsOf 第三参 conversationId = 工作区层——cr-1803 只把
+  // W 层接进读取器 chain/unit，settingsOf 口（memory / skill / mcp / persona /
+  // datetime… 单层消费点）看不到 UI 写入的工作区设置。合成序同读取器：全局打底
+  // → W 覆盖 → Agent 覆盖；无会话键 / 未挂载 = 该层空（cr-1561 两层行为不变）。
+  it('cr-1811 AgentsShim.settingsOf 工作区层：第三参 conversationId → 全局 ∪ W ∪ Agent；无会话键 / 未挂载 = 两层行为不变', () => {
+    writeAgentConfig(ROOT, { id: 'layered', model: 'mock', settings: { timers: { timezone: 'Agent TZ' } } });
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'),
+      JSON.stringify([{ id: 'ws-s', name: '项目', path: WS_DIR, createdAt: 't', updatedAt: 't', settings: { timers: { timezone: 'WS TZ' }, memory: { depth: 9 } } }]), 'utf-8');
+    seed('conv-s', 'ws-s');
+    seed('conv-n', 'ws-ghost');
+    const ctx = new Context();
+    ctx.provide('config', {
+      get: (key: string) => (key === 'settings' ? { timers: { holidays: ['1-1'] }, memory: { depth: 3 } } : undefined),
+    });
+    new AgentsShim(ctx, ROOT);
+    new WorkspaceShim(ctx, ROOT);
+    // Agent 层压过 W 的 timezone；W 无 holidays → 全局层透出
+    expect(ctx.agents.settingsOf('layered', 'timers', 'conv-s')).toEqual({ timezone: 'Agent TZ', holidays: ['1-1'] });
+    // W 压过全局层
+    expect(ctx.agents.settingsOf('layered', 'memory', 'conv-s')).toEqual({ depth: 9 });
+    // 无会话键 / 未挂载会话（登记缺席）= cr-1561 两层行为不变
+    expect(ctx.agents.settingsOf('layered', 'memory')).toEqual({ depth: 3 });
+    expect(ctx.agents.settingsOf('layered', 'memory', 'conv-n')).toEqual({ depth: 3 });
+    // 未知 id = 无 Agent 层：全局 ∪ W
+    expect(ctx.agents.settingsOf('ghost', 'timers', 'conv-s')).toEqual({ timezone: 'WS TZ', holidays: ['1-1'] });
+    // 全图形态同含 W
+    expect(ctx.agents.settingsOf('layered', undefined, 'conv-s')).toEqual({
+      timers: { timezone: 'Agent TZ', holidays: ['1-1'] }, memory: { depth: 9 },
+    });
+  });
+
 });
