@@ -1820,4 +1820,14 @@
 - 【cr-1799 2026-12-17 会话头控件改版：窄屏溢出折叠（席位条目归入头部更多菜单）/ jobs chip 拆分子Agent入口 / Token 占用环改图标+百分比】
 - 【cr-1800 2026-12-17 会话头 Token 占用读数：gauge 图标改 16px 内联进度环（环内无数字、弧色走状态档）+ 百分比；kit gauge 图标零消费撤回】
 - 【cr-1801 2026-12-17 run_code SDK 投影渐进披露：常驻块瘦身为「摘要 + 类型签名」索引，工具用法全文按需 tools.help(name) 同步取（worker 内置）+ 参数校验失败即内联该工具用法全文；调用面/门禁零变化】
+- 【cr-1802 2026-12-17 System Prompt 面板改版：预览 RPC 回段清单（name/order/owner/text）——面板按段折叠 + 来源行/占比标注 + 段级复制；全文按行着色轻量结构化；头部副标/页脚 token 估算/动作钮迁 kit IconAction；复制反馈收回面板局部（chatStore.copyFeedback 退役）】
+- 【cr-1803 2026-12-17 设置分层增工作区层：会话 → 工作区设置 → Agent 设置 → 全局 → 缺省（全部声明单元进链；登记表条目内嵌 settings；宿主补 workspace 薄面；前端新增「工作区设置」菜单）】
+- 【cr-1804 2026-12-17 cr-667 原地续跑步序从 0 重起→同 runId 内 stepId 碰撞，foldStepsOf 按 step 序号并桶吞终稿（写面步序续接 + 读面段界检测）】
+- 【cr-1805 2026-12-17 工作区设置节表单列不滚动（.ap 包裹样式漏共享）——表单体被节根裁掉、头体无距；接手修复并对齐 Agent 设置】
+- 【cr-1806 2026-12-17 工作区设置节：单元各成分区（标题在卡片外）——撤「能力配置」伞形组的组中组形态，对齐通用 / 目录派生节】
+- 【cr-1807 2026-12-17 fix(fs-search): grep rg 主路径静默回退三因收口——rg 退出码 2（任一文件 IO 错误即 2、有命中亦然）不再当引擎不可用丢弃已到手结果改标 partial；stderr pipe 无人消费（worktree 被删时上千行 stderr 撑破管道缓冲 rg 永不退出）改 resume 消费留尾；resolveRgPath 失败缓存 undefined 改仅缓存成功；两处 catch 补诊断日志；bundle 形态 @vscode/ripgrep 内联后 import.meta.url 漂移到 dist/ 靠 HOME 散装 node_modules 偶遇解析（本机 F9DDE634 与正本同字节）——该副本随本 CR 清理】
+- 【cr-1808 2026-12-17 清单 + 表单双栏节：滚动面右侧扣滚动条槽位——卡片描边 / 清单行不再与细滚动条重叠（Agent 设置同修）】
+- 【cr-1809 2026-12-17 chore(typecheck): 存量 TS 错误收口——apps/ui build-determinism execFileAsync opts 漏 env 声明 / ac-client-ui-run-code vars-section 可空 m 未收窄 / ac-shell-subagent max-depth ctx.get 联合类型经 unknown 中转（3 文件 4 处，均测试文件类型标注；ac-client-ui-agents agent-settings-panel 在途另计）】
+- 【cr-1810 2026-12-17 fix(scripts): build-shell-bundle 构建期注入 rg 二进制绝对路径（esbuild define AC_RG_PATH）+ rg-core 优先取注入值——bundle 内联 @vscode/ripgrep 后 import.meta.url 漂移到 dist/，pnpm 严格布局下平台子包不可解析，曾靠 HOME 散装副本偶遇命中（cr-1807 已删）；侧车指纹失配回落源码直载的窗口同样受护】
+- 【cr-1811 2026-12-17 settingsOf 补工作区层（cr-1803 漏项）：壳 AgentsShim.settingsOf / 主线 AgentsService.settingsOf 增第三参 conversationId（全局 ∪ 工作区 ∪ Agent 合成，同链序），10 处单层消费点穿会话键（shell-tools 读取器 scope 补 conversationId / mcp / persona / datetime / skill / memory+dream / group 契约 / 垫片 security 两处）——此前 UI 写入的工作区设置只有 4 个读取器消费点可见】
 

@@ -3321,6 +3321,110 @@
    "refs": [
     1284
    ]
+  },
+  "1802": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#prompt"
+   ],
+   "refs": []
+  },
+  "1803": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#workspace"
+   ],
+   "refs": [
+    1561,
+    1760
+   ]
+  },
+  "1804": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#ledger",
+    "#webui"
+   ],
+   "refs": [
+    667
+   ]
+  },
+  "1805": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#settings"
+   ],
+   "refs": [
+    1803
+   ]
+  },
+  "1806": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#settings"
+   ],
+   "refs": [
+    1805
+   ]
+  },
+  "1807": {
+   "status": "done",
+   "scopes": [
+    "#fs-search",
+    "#grep",
+    "#ripgrep"
+   ],
+   "refs": [
+    678,
+    1205,
+    1740
+   ]
+  },
+  "1808": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#settings"
+   ],
+   "refs": [
+    1806
+   ]
+  },
+  "1809": {
+   "status": "done",
+   "scopes": [
+    "#typecheck",
+    "#tests"
+   ],
+   "refs": []
+  },
+  "1810": {
+   "status": "done",
+   "scopes": [
+    "#scripts",
+    "#fs-search",
+    "#ripgrep"
+   ],
+   "refs": [
+    1807,
+    1205
+   ]
+  },
+  "1811": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#workspace"
+   ],
+   "refs": [
+    1803,
+    1561
+   ]
   }
  }
 }

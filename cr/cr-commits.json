@@ -1,6 +1,6 @@
 {
- "scannedHead": "32816d7dd097a2d4b938ca5cd8ff8649d2229280",
- "generatedAt": "2026-12-17T01:15:47.434Z",
+ "scannedHead": "8dd695ee8795cdd2505f4b969fe0da1c45a1b3a3",
+ "generatedAt": "2026-12-17T09:22:47.991Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3511,6 +3511,13 @@
     "sha": "beba2e55a452964eb06fbd957de95219aea61cb7",
     "date": "2026-10-25",
     "subject": "fix(preview): cr-663/665/670/671/673/675/676/677 宿主编排与 web 面——控制面统一入口、workspace 四端点、job/subagents 帧链、badge.css"
+   }
+  ],
+  "667": [
+   {
+    "sha": "1d4ee7f451d28a2542a083f0f5d3841e44c96a35",
+    "date": "2026-12-17",
+    "subject": "fix(session): cr-1804 原地续跑步序回落→同 runId 内 stepId 碰撞，读侧并桶吞终稿——写面步序续接（LoopRunRequest.stepBase：续跑段自存量最大步+1 起，预算按本次已走步数计）+ 读面段界检测（stepBucketKeyer：步序回落/同步号异步时刻→新段开桶，foldStepsOf 与 resumeFromFacts 共用，新段步 id 加段缀）"
    }
   ],
   "672": [
@@ -8456,6 +8463,11 @@
     "sha": "b2e508360719487bece319fbe08b40ee941625cd",
     "date": "2026-12-02",
     "subject": "chore(cr): 台账登记 cr-1519～cr-1530 + cr-commits 投影同步"
+   },
+   {
+    "sha": "1d4ee7f451d28a2542a083f0f5d3841e44c96a35",
+    "date": "2026-12-17",
+    "subject": "fix(session): cr-1804 原地续跑步序回落→同 runId 内 stepId 碰撞，读侧并桶吞终稿——写面步序续接（LoopRunRequest.stepBase：续跑段自存量最大步+1 起，预算按本次已走步数计）+ 读面段界检测（stepBucketKeyer：步序回落/同步号异步时刻→新段开桶，foldStepsOf 与 resumeFromFacts 共用，新段步 id 加段缀）"
    }
   ],
   "1520": [
@@ -10309,6 +10321,11 @@
     "sha": "2cc5ce22a27dbe3750e02ad32729105c65ba003b",
     "date": "2026-12-08",
     "subject": "chore(cr): 投影同步 cr-1659~cr-1661 对应 commit（cr-commits.json）"
+   },
+   {
+    "sha": "1d4ee7f451d28a2542a083f0f5d3841e44c96a35",
+    "date": "2026-12-17",
+    "subject": "fix(session): cr-1804 原地续跑步序回落→同 runId 内 stepId 碰撞，读侧并桶吞终稿——写面步序续接（LoopRunRequest.stepBase：续跑段自存量最大步+1 起，预算按本次已走步数计）+ 读面段界检测（stepBucketKeyer：步序回落/同步号异步时刻→新段开桶，foldStepsOf 与 resumeFromFacts 共用，新段步 id 加段缀）"
    }
   ],
   "1662": [
@@ -12182,6 +12199,87 @@
     "sha": "32816d7dd097a2d4b938ca5cd8ff8649d2229280",
     "date": "2026-12-17",
     "subject": "feat(run-code): cr-1801 SDK 投影渐进披露——常驻块改索引（一行摘要 + 类型签名，25 工具面 -69%），用法全文经 worker 内置 tools.help(name) 同步取（不过桥不计子调用）+ 参数校验失败即内联该工具全文（报错即文档）；调用面/门禁零变化，协议 v4（init.toolDocs）"
+   },
+   {
+    "sha": "15c1f60bd9fd993ffaa0edd0e44b496e4f76ab77",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1801 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 32816d7d 入反向索引）"
+   }
+  ],
+  "1802": [
+   {
+    "sha": "c539826b41a64169310b7af7633109dc2eef7c38",
+    "date": "2026-12-17",
+    "subject": "feat(webui): cr-1802 System Prompt 面板缺省组成视图 + 全折叠——视图改「显式选择 ?? 缺省」派生（immediate watch 在挂载瞬间把视图锁死成全文的竞态修正）；折叠态 null 语义（内容刷新回缺省，单段头点击只展开该段）"
+   },
+   {
+    "sha": "1d4ee7f451d28a2542a083f0f5d3841e44c96a35",
+    "date": "2026-12-17",
+    "subject": "fix(session): cr-1804 原地续跑步序回落→同 runId 内 stepId 碰撞，读侧并桶吞终稿——写面步序续接（LoopRunRequest.stepBase：续跑段自存量最大步+1 起，预算按本次已走步数计）+ 读面段界检测（stepBucketKeyer：步序回落/同步号异步时刻→新段开桶，foldStepsOf 与 resumeFromFacts 共用，新段步 id 加段缀）"
+   },
+   {
+    "sha": "509a578c25949c1f70b4b216137ed34ce5e23fbc",
+    "date": "2026-12-17",
+    "subject": "fix(webui): cr-1802 System Prompt 面板舒适宽 280→520——def.comfyWidth 声明（密集长文阅读甜区，~64 中文字/行；不用 half——读行累眼且挤主列）"
+   },
+   {
+    "sha": "66e04cf0ef969e1ba5021a8624c4b92eca787966",
+    "date": "2026-12-17",
+    "subject": "feat(webui): cr-1802 System Prompt 面板改「组成透视」——agents/system-prompt 预览回执扩段清单（agentLoop.sectionsView 读面与 assemblePreview 同源；owner 随物化进快照、不进 system 字节/指纹；拦截链整体改写时段清单置空），壳控制帧/宿主预览桥/RPC 向后兼容透传；面板全文（行级着色分色不改字节）/ 组成（按段折叠 + 来源徽章 + token 占比条 + 段级复制）双视图 + 头部副标 + 页脚 token 估算；动作钮迁 kit IconAction；chatStore.copyFeedback 退役收回面板局部；kit icons 注册 layers"
+   }
+  ],
+  "1803": [
+   {
+    "sha": "8dd695ee8795cdd2505f4b969fe0da1c45a1b3a3",
+    "date": "2026-12-17",
+    "subject": "fix(settings): cr-1811 settingsOf 口接工作区层（cr-1803 漏项）——AgentsShim / AgentsService.settingsOf 增第三参 conversationId（全局 ∪ 工作区 ∪ Agent，与读取器同序；W 取法收 workspaceSettingsOf 单源），shell-tools 读取器 scope 补 conversationId，mcp / persona / datetime / skill / memory+dream / group 契约 / 垫片 security 消费点穿会话键（持会话键即传；ac-browser connection 进程级不接）；新增 4 例（垫片 / 主线 / shell-tools / memory）"
+   },
+   {
+    "sha": "7af88bb6cad719a14053c6040fab06eebad943e1",
+    "date": "2026-12-17",
+    "subject": "feat(settings): cr-1803 设置分层增工作区层（会话 → 工作区 → Agent → 全局 → 缺省）——登记条目内嵌 settings（ac-core-utils updateWorkspace 按单元 patch：对象替换 / null 删）+ 读取器 chain 增 W 候选 / unit 三层合成（全局打底 → W 覆盖 → Agent 覆盖，无 agentId 按在场层）+ 壳 WorkspaceShim 与宿主 workspace 薄面行（host.yml v7）同形 conversationSettings 读口（ac-ledger conversationWorkspaceOf 单源）+ PATCH /api/workspaces/:id settings 写口（形状闸）+ 设置「工作区设置」节（DeclaredUnitFields 自 ui-agents 下沉泛化 scope agent|workspace，settings:section order 11；双栏节壳下沉 ui-settings SettingsListFormLayout）；cr-1805/1806/1808 节收口——表单列不滚动（.ap 包裹样式漏共享）/ 单元各成分区撤「能力配置」伞形组 / 表单体右内边距扣滚动条槽；加行连锁 5 处计数断言同步，row-catalog / webui.yml 重生成"
+   }
+  ],
+  "1804": [
+   {
+    "sha": "1d4ee7f451d28a2542a083f0f5d3841e44c96a35",
+    "date": "2026-12-17",
+    "subject": "fix(session): cr-1804 原地续跑步序回落→同 runId 内 stepId 碰撞，读侧并桶吞终稿——写面步序续接（LoopRunRequest.stepBase：续跑段自存量最大步+1 起，预算按本次已走步数计）+ 读面段界检测（stepBucketKeyer：步序回落/同步号异步时刻→新段开桶，foldStepsOf 与 resumeFromFacts 共用，新段步 id 加段缀）"
+   }
+  ],
+  "1805": [
+   {
+    "sha": "7af88bb6cad719a14053c6040fab06eebad943e1",
+    "date": "2026-12-17",
+    "subject": "feat(settings): cr-1803 设置分层增工作区层（会话 → 工作区 → Agent → 全局 → 缺省）——登记条目内嵌 settings（ac-core-utils updateWorkspace 按单元 patch：对象替换 / null 删）+ 读取器 chain 增 W 候选 / unit 三层合成（全局打底 → W 覆盖 → Agent 覆盖，无 agentId 按在场层）+ 壳 WorkspaceShim 与宿主 workspace 薄面行（host.yml v7）同形 conversationSettings 读口（ac-ledger conversationWorkspaceOf 单源）+ PATCH /api/workspaces/:id settings 写口（形状闸）+ 设置「工作区设置」节（DeclaredUnitFields 自 ui-agents 下沉泛化 scope agent|workspace，settings:section order 11；双栏节壳下沉 ui-settings SettingsListFormLayout）；cr-1805/1806/1808 节收口——表单列不滚动（.ap 包裹样式漏共享）/ 单元各成分区撤「能力配置」伞形组 / 表单体右内边距扣滚动条槽；加行连锁 5 处计数断言同步，row-catalog / webui.yml 重生成"
+   }
+  ],
+  "1807": [
+   {
+    "sha": "e66df2b77249f59f7a1c01de73730dfac8a1c67a",
+    "date": "2026-12-17",
+    "subject": "fix(fs-search): cr-1807 grep rg 主路径静默回退三因收口 + cr-1810 dev 壳 bundle 构建期注入 rg 路径"
+   }
+  ],
+  "1809": [
+   {
+    "sha": "8b0b7fcddbcd040d40a74e8624447cbd861c9c5d",
+    "date": "2026-12-17",
+    "subject": "chore(typecheck): cr-1809 存量 TS 错误收口——execFileAsync opts 补 env / 可空 meta 收窄 / ctx.get 经 unknown 中转（3 测试文件 4 处；ac-client-ui-agents 在途另计）"
+   }
+  ],
+  "1810": [
+   {
+    "sha": "e66df2b77249f59f7a1c01de73730dfac8a1c67a",
+    "date": "2026-12-17",
+    "subject": "fix(fs-search): cr-1807 grep rg 主路径静默回退三因收口 + cr-1810 dev 壳 bundle 构建期注入 rg 路径"
+   }
+  ],
+  "1811": [
+   {
+    "sha": "8dd695ee8795cdd2505f4b969fe0da1c45a1b3a3",
+    "date": "2026-12-17",
+    "subject": "fix(settings): cr-1811 settingsOf 口接工作区层（cr-1803 漏项）——AgentsShim / AgentsService.settingsOf 增第三参 conversationId（全局 ∪ 工作区 ∪ Agent，与读取器同序；W 取法收 workspaceSettingsOf 单源），shell-tools 读取器 scope 补 conversationId，mcp / persona / datetime / skill / memory+dream / group 契约 / 垫片 security 消费点穿会话键（持会话键即传；ac-browser connection 进程级不接）；新增 4 例（垫片 / 主线 / shell-tools / memory）"
    }
   ]
  }
