@@ -1,7 +1,7 @@
 # browser 感知-动作环与协作原语（browser-interaction-loop）
 
 > 性质：域深设计——browser 工具的 LLM 可见动作面（20 个 action）如何映射到人机协作工作流：目标定位与可达性判定、页面按会话隔离、弹窗跟随、登录态跨源检查点、结果回显纪律。
-> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权三态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）。
+> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权三态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）。
 > 读者：改 `ac-browser/src`（动作面 / 门禁 / risk）或 `ac-cdp-core/src`（page / perceive）的人；写 browser 工具调用指引的 Agent。
 
 ## 一、设计目标
@@ -56,9 +56,9 @@ inject 层（tier 3）：eval（awaitPromise 缺省开；js 为纯 JS）。
 |---|---|---|
 | ref | 条目携带 `backendNodeId` → `DOM.scrollIntoViewIfNeeded` + `DOM.resolveNode` → `Runtime.callFunctionOn` 取 CSS 路径 → 页内定位器取视口 rect | 节点脱离文档 → 「已失稳——elements 重取」 |
 | selector | 页内定位器 `querySelectorAll`（非法选择器报 `selector 不合法`） | 无匹配 → `selector 无匹配` |
-| text | 遍历 `body *`，自有文本精确 = 4 分 > textContent 精确 3 > 子串 2（`exact:true` 只认精确）；同分按可见+在视口优先、面积小者优先 | 无匹配 → `页面中没有文本 "…"` |
+| text | 遍历 `body *`（可点容器内的子节点跳过），文本归一（空白折叠 + trim——`<button><span> 开机 </span></button>` 的 textContent 是 `" 开机 "`）：精确 = 4 分 > 子串 2（`exact:true` 只认精确）。排序：**精确 > 可见性**（可见在视口 > 可见离屏 > 不可见）> 面积小者；**表格固定列克隆**（祖先类名含 fixed + table/column/right/left——element-plus / antd 把「操作」列克隆到右侧固定区，真身在主表）与**容器**（tr / td / div …，不是点击目标）恒降到最低档。离屏真身由 click 侧 `scrollIntoView({inline:'center'})` 横向滚入 | 无匹配 → `页面中没有文本 "…"` |
 
-可达性三判（`assertReachable`）：不可见（display:none / visibility:hidden / 零尺寸）→ 拒；禁用 → 拒（force 跳过）；`elementFromPoint(cx,cy)` 未命中本元素或其后代 → 「被遮挡（顶层元素 …）」→ 拒（force 跳过）。离屏元素先 `scrollIntoView({block:'center'})` 再取 rect 重判。
+可达性三判（`assertReachable`）：不可见（display:none / visibility:hidden / 零尺寸）→ 拒；禁用 → 拒（force 跳过）；`elementFromPoint(cx,cy)` 未命中本元素或其后代 → 「被遮挡（顶层元素 …）」→ 拒（force 跳过）。离屏、或被遮挡的元素先 `scrollIntoView({block:'center', inline:'center'})` 再取 rect 重判（横向滚动容器 / 固定列克隆的常态：克隆在视口、真身在右侧滚动区外）；仍被遮挡且目标在克隆里 → 回退主表真身（同文本、非克隆）；仍遮挡 → 报错（克隆场景附指路：试 selector 定位主表列）。`query` 的 matches 带 `clone:true` 标记克隆条目。
 
 ### 3.3 页面管理（会话 → 标签页栈）
 
@@ -104,6 +104,7 @@ steps 回显不带 `params`（摘要从结果字段派生：`clicked` / `typed` 
 | ref 失稳用 backendNodeId 当帧重解析，不做世代号 | cdp-plan §10 原拟「backendNodeId 缓存 + 世代失效标记 + 级联重解析」；实测 `DOM.resolveNode` 对脱离节点即报错，重解析本身就是校验——世代号与级联链（hash → xpath → AX）是对它的冗余近似，且 DOMSnapshot 不含 backendNodeId 之外的稳定指纹 |
 | 坐标在 perceive 层换算到视口系 | DOMSnapshot 的 bounds 是文档坐标、`scrollOffsetY` 同在文档上——相减是纯函数可单测；click 侧仍按 backendNodeId 重取（两次快照之间可能滚动），索引坐标只作截图标注与 `coords` 回显 |
 | 交互性增认 cursor:pointer | 框架 addEventListener 挂的点击在 DOM 属性上不可见；`computedStyles:['cursor']` 一次请求即覆盖 Vue/React 应用的大半可点目标，代价是一个样式值 |
+| 文本定位排序：精确先于可见性；克隆与容器降到最低档（cr-1815） | Agent 实测反馈（AutoDL / element-plus）：「开机」精确命中 button 但在视口外，而 tr / 容器只是子串命中却在视口——可见性优先会让离屏真身永远排在容器之后；固定列克隆在视口里可点但点的是「看」的那份，真身才是意图目标 |
 | 页面按会话隔离到标签页粒度，不做浏览器上下文隔离 | 一壳一实例（activation.lock）多会话并行是既有形态；标签页级隔离消除索引互踩与页面互抢，cookie 共享与「并行任务共享登录态」限制（browser-connection-modes §五）一致 |
 | 弹窗跟随按 opener 归属，用户自开标签页只登记 | 跟随是工作流需要（OAuth / target=_blank）；用户手开的页不是 Agent 的活动页，抢过来 = 人机互踩 |
 | 登录态检查点落在 risk 面的导航粒度 | 层级门禁是行为级（能做什么），「去哪个站」是数据级（去哪）；前者不能表达后者，后者用 risk 弹卡一次即可，页内动作不重复弹 |

@@ -139,7 +139,12 @@ function nameOf(node: TreeNode): string {
   for (const c of node.children) {
     if (c.nodeType === 3 && c.text.trim()) return c.text.trim();
   }
-  return '';
+  // 无直接文本子节点（<button><span>开机</span></button>——框架组件常态）：回退完整文本，空白折叠
+  return node.children.map((c) => collectNodeText(c)).join('').replace(/\s+/g, ' ').trim();
+}
+
+function collectNodeText(node: TreeNode): string {
+  return node.nodeType === 3 ? node.text : node.children.map(collectNodeText).join('');
 }
 
 /**

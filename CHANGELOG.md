@@ -6,6 +6,12 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Fixed（browser 文本定位排序——Agent 实测 AutoDL / element-plus 反馈，cr-1815）
+- `exact:true` 对 `<button><span> 开机 </span></button>` 报「没有文本」：文本比较改空白折叠 + trim。
+- 子串 `text` 定位「精确优先」未兑现：`hover text=开机` 选中 DOM 序在前的 `display:none` 过滤器 `li:开机中`。排序改为 **精确命中 > 可见性**（可见在视口 > 可见离屏 > 不可见）> 面积小者——精确先于可见性是必要的：「开机」精确命中 button 但在视口外，tr / 容器只是子串命中却在视口，可见性优先会让离屏真身永远排在容器之后。
+- 固定列克隆（element-plus 把「操作」列克隆到右侧固定区，真身在主表横向滚动区外）：`locate` 识别祖先类名含 fixed + table/column/right/left 的克隆条目（`query` 带 `clone:true`），克隆与 tr / td / div 容器恒降到最低档；click 侧离屏或被遮挡先 `scrollIntoView({inline:'center'})` 横向滚入再重判，仍遮挡且在克隆里 → 回退主表真身；仍遮挡 → 报错附指路。
+- 顺带：`nameOf` 对无直接文本子节点的元素回退完整文本（`<button><span>开机</span></button>` 此前在 `elements` 索引里无名）；`run()` 的 args 缺省 `{}`。测试：固定列夹具集成件（`browser-fixed-column.integration.test.ts`）两例 + actions 集成件 trim 用例；设计档 §3.2 / §五 同步。
+
 ### Added（browser 连接模式增 headless 显式开关——登录后后台运行，cr-1814）
 - 现场：`profile` 持久登录模式把「有界面」与「持久」绑死（`headful = 显式选项 > mode === 'profile'`）——登录一次后想让 Agent 在后台带着登录态干活、不弹窗打扰，只能改设置重来。两者本是正交属性：登录态是磁盘上的 `login-<agentId>/` profile，不依赖窗口在场。
 - 设置单元 `browser` 增 `headless` 布尔字段（per-Agent + 全局默认层同一份声明）：留空 = 按模式缺省（profile 有界面，其余无界面——不改任何既有行为）；`true` = 任何模式无界面（「有界面登录一次 → 打开此项 → 之后后台运行」）；`false` = 任何模式有界面（调试）。解析序：设置 `headless` > 行 options 显式 `headful` > 模式缺省（`defaultHeadful`）；非布尔回落并告警。endpoint 模式下无意义（浏览器由用户保持打开），解析仍一致不砸 boot。生效时机沿既有口径：下次浏览器启动。

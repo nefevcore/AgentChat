@@ -127,21 +127,32 @@ const LOCATE_SRC = '(function (args) {' + PATH_OF_FN +
   '    cx: Math.round(cx), cy: Math.round(cy),' +
   '    inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, visible: visible(e),' +
   '    disabled: e.disabled === true || e.getAttribute("aria-disabled") === "true",' +
+  // 固定列克隆：element-plus / antd 表格把列克隆到类名含 fixed 的容器（.el-table__fixed-right / .ant-table-fixed-right / .fixed-right…），真身在主表（克隆与真身同文本同按钮）
+
+  '    clone: !!function () { for (var p = e.parentElement; p && p !== document.body; p = p.parentElement) { var cn = typeof p.className === "string" ? p.className : ""; if (/fixed/i.test(cn) && /table|column|right|left/i.test(cn)) return true; } return false; }(),' +
   '    hit: !!top && (top === e || e.contains(top)),' +
   '    top: top ? (top.tagName.toLowerCase() + (top.id ? "#" + top.id : "") + (typeof top.className === "string" && top.className ? "." + top.className.trim().split(/\\s+/).slice(0, 2).join(".") : "")) : null }; }' +
   'var list = [];' +
   'function clickableAnc(e) { for (var p = e.parentElement; p && p !== document.body; p = p.parentElement) { if (/^(BUTTON|A|LABEL|SUMMARY)$/.test(p.tagName) || (p.getAttribute("role") && /^(button|link|tab|menuitem|menuitemcheckbox|menuitemradio|option|treeitem|switch)$/.test(p.getAttribute("role"))) || p.hasAttribute("tabindex")) return p; } return null; }' +
+  // 容器（tr / td / div / section）不是点击目标：只在子串模式下作为候选（文本「附近有」），且面积大于 want 长度合理范围的精确容器不算精确命中
+  'function isContainer(e) { return /^(TR|TD|TH|TBODY|THEAD|TABLE|DIV|SECTION|UL|LI|OL|NAV|FORM|MAIN|ASIDE|ARTICLE|HEADER|FOOTER|SPAN)$/.test(e.tagName) && !/^(BUTTON|A|LABEL|SUMMARY)$/.test(e.tagName); }' +
+  // 文本归一：空白折叠 + trim——element-plus 的 <button><span> 开机 </span></button> 的 textContent 是 " 开机 "
+  'function norm(s) { return String(s == null ? "" : s).replace(/\\s+/g, " ").trim(); }' +
   'if (args.selector) { try { list = Array.prototype.slice.call(document.querySelectorAll(args.selector)); } catch (err) { return { ok: false, reason: "invalid-selector", message: String(err.message || err) }; } }' +
   'else if (args.text != null) {' +
-  '  var want = String(args.text); var hits = [];' +
+  '  var want = norm(args.text); var hits = [];' +
   '  var all = document.querySelectorAll("body *");' +
   '  for (var i = 0; i < all.length; i++) {' +
-  '    var e = all[i]; if (clickableAnc(e)) continue; var own = ownText(e); var full = e.textContent || ""; var score = 0;' +
-  '    if (own === want || (!own && full === want)) score = 4; else if (full === want) score = 3;' +
-  '    else if (!args.exact && (own.indexOf(want) >= 0 || (!own && full.indexOf(want) >= 0))) score = 2;' +
-  '    if (!score) continue; hits.push({ e: e, score: score });' +
+  '    var e = all[i]; if (clickableAnc(e)) continue; var own = norm(e.textContent); var score = 0;' +
+  '    if (own === want) score = 4; else if (!args.exact && own.indexOf(want) >= 0) score = 2;' +
+  '    if (!score) continue; var v = info(e);' +
+  // 可见性档（可见在视口 3 > 可见离屏 2 > 不可见 1）；克隆与容器恒降到最低——固定列克隆是「看」的，真身在主表；容器不是点击目标
+  '    var rank = v.visible ? (v.inView ? 3 : 2) : 1; if (v.clone || isContainer(e)) rank = Math.min(rank, 1);' +
+  '    hits.push({ e: e, score: score, rank: rank, area: v.rect.w * v.rect.h });' +
   '  }' +
-  '  hits.sort(function (a, b) { var ia = info(a.e), ib = info(b.e); return (b.score - a.score) || (Number(ib.visible && ib.inView) - Number(ia.visible && ia.inView)) || (ia.rect.w * ia.rect.h - ib.rect.w * ib.rect.h); });' +
+  // 精确命中 > 可见性 > 面积：
+  // 「开机」精确命中 button，而 tr / 容器只是「含 开机 更多」的子串命中——精确必须先于可见性，否则离屏真身永远排在在视口的容器之后
+  '  hits.sort(function (a, b) { return (b.score - a.score) || (b.rank - a.rank) || (a.area - b.area); });' +
   '  list = hits.map(function (h) { return h.e; });' +
   '} else return { ok: false, reason: "no-criteria" };' +
   'var limit = args.limit || 1; var out = [];' +
@@ -181,6 +192,8 @@ export interface ElementLocate {
   hit: boolean;
   /** 遮挡时顶层元素的简述 */
   top: string | null;
+  /** 元素住在表格固定列克隆里（element-plus / antd——真身在主表，同文本同按钮；克隆是「看」的不是「点」的） */
+  clone: boolean;
 }
 
 export type LocateResult =

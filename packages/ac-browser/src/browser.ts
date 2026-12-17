@@ -625,7 +625,7 @@ export class BrowserService extends Service {
    * 会话存活）——但缓冲在 page 里，未 boot 时如实报未启动。
    * 页面按会话隔离（conversationId 缺省 '_'）：同一 Agent 的多个会话各有活动页。
    */
-  async run(action: string, args: Record<string, unknown>, conversationId?: string): Promise<BrowserActionOutput> {
+  async run(action: string, args: Record<string, unknown> = {}, conversationId?: string): Promise<BrowserActionOutput> {
     const cid = conversationId ?? '_';
     // close 短路径：未启动时无需先拉起浏览器再关（幂等回收语义）
     if (action === 'close' && !this.running) return { ok: true, output: { closed: true } };
@@ -718,7 +718,11 @@ export class BrowserService extends Service {
     if (!m.visible) throw new Error(`目标不可见（display:none / visibility:hidden / 零尺寸）: ${desc}`);
     if (m.disabled && args.force !== true) throw new Error(`目标已禁用（disabled）: ${desc}`);
     if (!m.hit && args.force !== true) {
-      throw new Error(`目标被遮挡（坐标点上是最顶层元素 ${m.top ?? '?'}）: ${desc}——先关闭遮挡层，或换可见目标；force:true 可按坐标强点`);
+      throw new Error(
+        `目标被遮挡（坐标点上是最顶层元素 ${m.top ?? '?'}）: ${desc}` +
+        (m.clone ? '——目标在表格固定列的克隆里，真身在主表（已被滚入视口失败时试 selector 定位主表列）' : '——先关闭遮挡层，或换可见目标') +
+        '；force:true 可按坐标强点',
+      );
     }
   }
 
@@ -753,14 +757,29 @@ export class BrowserService extends Service {
     let loc = await page.locate(selector ? { selector } : { text, exact: args.exact === true });
     if (!loc.ok) throw new Error(this.locateError(loc.reason, selector, text, args.exact === true));
     let m = loc.matches[0]!;
-    if (!m.inView) {
-      await page.evalExpr(`(() => { const e = document.querySelector(${JSON.stringify(m.path)}); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); })()`);
-      const again = await page.locate({ selector: m.path });
-      if (!again.ok) throw new Error(`目标滚动后失稳: ${desc}——重试`);
-      m = again.matches[0]!;
+    // 离屏、或被遮挡：先滚到视口中央再重判（横向滚动容器 / 固定列克隆——克隆在视口、真身在
+    // 右侧滚动区外是 element-plus 常态；scrollIntoView inline:center 让容器横向滚到位）
+    if (!m.inView || (!m.hit && args.force !== true)) {
+      m = await this.relocateCentered(page, m.path, desc);
+    }
+    if (!m.hit && args.force !== true && m.clone) {
+      // 克隆本身被主表盖住（z 序在主表之下）：找主表里的真身（同文本、非克隆）
+      const real = await page.locate({ text, exact: args.exact === true, limit: 20 });
+      const main = real.ok ? real.matches.find((x) => x.text === m.text && !x.clone) : undefined;
+      if (main) {
+        m = main.inView ? main : await this.relocateCentered(page, main.path, desc);
+      }
     }
     this.assertReachable(m, desc, args);
     return { x: m.cx, y: m.cy, desc };
+  }
+
+  /** 把目标滚到视口中央（block/inline center——横向滚动容器也滚到位）并重取几何 */
+  private async relocateCentered(page: CdpPage, path: string, desc: string): Promise<ElementLocate> {
+    await page.evalExpr(`(() => { const e = document.querySelector(${JSON.stringify(path)}); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); })()`);
+    const again = await page.locate({ selector: path });
+    if (!again.ok) throw new Error(`目标滚动后失稳: ${desc}——重试`);
+    return again.matches[0]!;
   }
 
   private locateError(reason: string, selector: string, text: string, exact: boolean): string {
@@ -824,6 +843,7 @@ export class BrowserService extends Service {
               tag: m.tag, text: m.text, rect: m.rect, inView: m.inView, visible: m.visible,
               ...(m.disabled ? { disabled: true } : {}),
               ...(m.visible && !m.hit ? { covered: m.top } : {}),
+              ...(m.clone ? { clone: true } : {}),
             })),
           },
         };
