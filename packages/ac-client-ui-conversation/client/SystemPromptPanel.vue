@@ -90,11 +90,17 @@ watch(() => [agentId.value, groupConversationId.value] as const, ([id, gid], old
 });
 
 // ── 呈现模式：'text' 全文 / 'sections' 组成 ──
-const view = ref<'text' | 'sections'>('text');
 const sections = computed<SystemPromptSection[]>(() => chatStore.systemPromptSections);
 /** 段清单可用（拦截链未整体改写且宿主为 cr-1802+）——否则只能看全文 */
 const sectionsAvailable = computed(() => sections.value.length > 0);
-watch(sectionsAvailable, (ok) => { if (!ok) view.value = 'text'; });
+/** 用户显式选择（null = 未选）。生效视图 = 显式选择 ?? 缺省：段清单可用 → 组成
+ *  视图（用户裁决：打开先看结构），不可用 → 全文。加载中 sections 为空时不会把
+ *  缺省锁死成全文（此前 immediate watch 在挂载瞬间把 view 永久写成 text）。 */
+const userView = ref<'text' | 'sections' | null>(null);
+const view = computed<'text' | 'sections'>(() => userView.value ?? (sectionsAvailable.value ? 'sections' : 'text'));
+function toggleView() {
+  userView.value = view.value === 'text' ? 'sections' : 'text';
+}
 
 /** 段级派生：token 估算 + 占比（展示口径与 TokenGauge 固定开销拆分一致） */
 interface SectionRow { sec: SystemPromptSection; tokens: number; pct: number }
@@ -105,20 +111,23 @@ const sectionRows = computed<SectionRow[]>(() => {
     return { sec, tokens, pct: total > 0 ? Math.round((tokens / total) * 100) : 0 };
   });
 });
-/** 折叠态（按段名记；缺省全展开） */
-const collapsed = ref(new Set<string>());
+/** 折叠态：null = 缺省全折叠（用户裁决：先看结构再展开）；非 null = 用户已操作，
+ *  按段名记显式集合。新内容到达（会话切换）回缺省全折叠——旧 Agent 的段名不残留。 */
+const collapsed = ref<Set<string> | null>(null);
+watch(sectionsAvailable, (ok) => { if (ok) collapsed.value = null; });
 function toggleSection(name: string) {
-  const next = new Set(collapsed.value);
+  const cur = collapsed.value ?? new Set(sectionRows.value.map((r) => r.sec.name));
+  const next = new Set(cur);
   if (next.has(name)) next.delete(name); else next.add(name);
   collapsed.value = next;
 }
 function isCollapsed(name: string): boolean {
-  return collapsed.value.has(name);
+  return collapsed.value === null || collapsed.value.has(name);
 }
 /** 全部折叠 / 全部展开（至少一段折叠时 = 全展开动作） */
-const anyCollapsed = computed(() => sectionRows.value.some((r) => collapsed.value.has(r.sec.name)));
+const anyCollapsed = computed(() => sectionRows.value.some((r) => isCollapsed(r.sec.name)));
 function toggleAll() {
-  collapsed.value = anyCollapsed.value ? new Set() : new Set(sectionRows.value.map((r) => r.sec.name));
+  collapsed.value = anyCollapsed.value ? new Set() : null;
 }
 
 // ── 全文行级着色（纯分色：文本字节不动） ──
@@ -212,7 +221,7 @@ function sectionLabel(name: string): string {
       <span v-if="groupConversationId" class="ui-badge info">群成员视角</span>
       <div class="spp-actions">
         <Tooltip v-if="sectionsAvailable" :text="view === 'text' ? '组成透视（按段折叠 / 来源 / 占比）' : '回到全文'" placement="bottom">
-          <IconAction icon="layers" label="切换全文 / 组成视图" :class="{ on: view === 'sections' }" @click="view = view === 'text' ? 'sections' : 'text'" />
+          <IconAction icon="layers" label="切换全文 / 组成视图" :class="{ on: view === 'sections' }" @click="toggleView" />
         </Tooltip>
         <Tooltip text="刷新（重新组装当前 Agent 提示词）" placement="bottom">
           <IconAction icon="refresh-cw" label="刷新（重新组装当前 Agent 提示词）" :disabled="chatStore.systemPromptLoading || !agentId" @click="requestForView()">
