@@ -32,7 +32,7 @@ async function boot(settingsOf: (id: string, key?: string) => unknown): Promise<
   fibers.push(ctx.plugin(makeSubagentRow({ dataRoot: ROOT, agentId: 'a', catalogFile: path.join(ROOT, 'catalog.json'), shellRows: [] })));
   for (const f of fibers) await f;
   return {
-    svc: ctx.get('subagents', false) as ShellSubagentService,
+    svc: ctx.get('subagents', false) as unknown as ShellSubagentService, // cr-1809：cordis 注册表类型与本服务类不重叠——经 unknown 中转（测试桩，运行时同形）
     dispose: async () => { for (const f of fibers.reverse()) await f.dispose(); },
   };
 }

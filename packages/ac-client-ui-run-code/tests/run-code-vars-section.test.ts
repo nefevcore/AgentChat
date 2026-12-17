@@ -71,6 +71,7 @@ describe('run_code 卡 · vars 常量段区（cr-1674）', () => {
     const metas = Array.from(cards).map(c => c.querySelector('.cc-meta')?.textContent?.replace(/\s+/g, ' ').trim());
     // metaText 追加在 CodeCard 自带行数之后：形如「html4 行27 B」——以字节结尾、行数只出现一次
     for (const m of metas) {
+      if (m === undefined) throw new Error('cc-meta 缺席——cr-1809 收窄：querySelector 链可空');
       expect(m).toMatch(/\d+ B$/);
       expect((m.match(/行/g) ?? []).length).toBe(1);
     }

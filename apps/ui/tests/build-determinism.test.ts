@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const execFileAsync = promisify(execFile) as (file: string, args: string[], opts: { cwd: string; timeout?: number }) => Promise<{ stdout: string; stderr: string }>;
+const execFileAsync = promisify(execFile) as (file: string, args: string[], opts: { cwd: string; timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>;
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const PKG = 'ac-client-ui-agents'; // 含 .vue 的行——Vue 编译器 NODE_ENV 分支在锁面
 
