@@ -1832,4 +1832,5 @@
 - 【cr-1811 2026-12-17 settingsOf 补工作区层（cr-1803 漏项）：壳 AgentsShim.settingsOf / 主线 AgentsService.settingsOf 增第三参 conversationId（全局 ∪ 工作区 ∪ Agent 合成，同链序），10 处单层消费点穿会话键（shell-tools 读取器 scope 补 conversationId / mcp / persona / datetime / skill / memory+dream / group 契约 / 垫片 security 两处）——此前 UI 写入的工作区设置只有 4 个读取器消费点可见】
 - 【cr-1812 2026-12-17 settingsOf 工作区层补漏两处（cr-1811 普查漏项）：ac-file-snapshots modeOf（VersionCall 自带 conversationId 未传——工作区 settings.fs-tools.versioning 不生效）+ ac-shell-subagent maxDepth（settings.subagent.maxDepth 按发起会话取 W 层）；普查口径补「settingsOf?.( 可选调用形态」】
 - 【cr-1813 2026-12-17 browser 感知-动作环修复与人机协作原语补齐（cr-1816 评估落地）】
+- 【cr-1814 2026-12-17 browser 连接模式增 headless 显式开关（profile 持久登录登录后后台运行——登录态与有界面解绑，cr-1814）】
 
