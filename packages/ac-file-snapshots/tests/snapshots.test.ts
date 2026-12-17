@@ -77,6 +77,20 @@ describe('SnapshotStore —— list / drop', () => {
     expect(store.list('conv~1')).toHaveLength(0);
     expect(store.list('conv~2')).toHaveLength(1); // 其他会话不受影响
   });
+
+  it('metaOnly（cr-1822）：只读 meta 不读内容——路径 / 时刻齐全，content 恒 null', () => {
+    const a = path.join(dir, 'a.ts');
+    fs.writeFileSync(a, 'body', 'utf-8');
+    store.ensure('conv~1', a);
+    const [snap] = store.list('conv~1', true);
+    expect(snap.absPath).toBe(a);
+    expect(snap.capturedAt).toBeGreaterThan(0);
+    expect(snap.content).toBeNull();
+    // 内容文件删掉也能列（证明没读它）；非 metaOnly 形态仍读全文
+    fs.rmSync(snap.snapshotFile);
+    expect(store.list('conv~1', true)).toHaveLength(1);
+    expect(store.list('conv~1')[0].content).toBe('');
+  });
 });
 
 describe('SnapshotStore —— gc 按时间（cr-1655；cr-1772 异步 + 目录 mtime 预判）', () => {

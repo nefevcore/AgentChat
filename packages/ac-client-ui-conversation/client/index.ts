@@ -351,11 +351,11 @@ export const conversationClientPlugin = clientPlugin({
         },
       }),
     );
-    // 文件编辑追踪 aux 选区（会话文件编辑纵览：当前会话 write/edit/
-    // str_replace_editor 调用逐文件聚合——统计 + 初版↔终版 diff〔feed
-    // 消息流重放推导，见 client/fileEdits.ts〕）。active = 显式选区；
-    // rail 恒可见；comfyWidth 'half'（diff 对照需横向空间——preview
-    // 同款）；意图消费住 FileEditsPanelHost（常驻组件 setup 同 A1 姿势）
+    // 文件编辑 aux 选区（cr-1822 文件版本优先：层级 1 = 本会话触及的
+    // 文件清单〔fileSnapshots/list ∪ 消息流编辑路径〕，层级 2 = 单文件
+    // 版本链〔宿主 fileVersions/*〕+ diff）。active = 显式选区；rail 恒可见；
+    // comfyWidth 720（双栏横向空间）；意图消费住 FileEditsPanelHost（常驻组件
+    // setup 同 A1 姿势）
     ctx.slots.inject('aux-sidebar', () =>
       ctx.slots.register('aux-sidebar', {
         id: 'webui-base-conversation.file-edits',
@@ -364,7 +364,7 @@ export const conversationClientPlugin = clientPlugin({
           def: {
             id: 'file-edits',
             order: 24, // rail 序：Token 用量(15)与运行跟踪(20)之后的监视组末位——文件编辑监视面板，与任务·目标(25)相邻
-            comfyWidth: 'half', // diff 对照半屏（与 preview 同形态）
+            comfyWidth: 880, // 双栏（版本列表 236 + diff）需横向空间——half 在 1280 视口仅 ~596（cr-1821 实测）；720 时 diff 列 ~450 仍偏窄（cr-1823 试用反馈），880 → diff 列 ~610；1280 视口受 maxAux 钳到 872（视口 − 88 − 320 主区保底）
             keepAlive: true, // 展开态/滚动位置跨让位保留
             active: () => {
               try { return useUiStore().auxPanel === 'file-edits'; } catch { return false; }

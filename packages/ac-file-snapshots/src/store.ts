@@ -75,7 +75,8 @@ export interface FileSnapshot {
    * 首见时磁盘内容；null = 无内容快照——三种情形：首见时不存在
    * （会话内新建，skipped 不在场）/ 超上限跳过（skipped=too-large）/
    * 二进制跳过（skipped=not-text）。existed 且未跳过时恒为 string
-   * （读失败 = 内容 ''——保守不阻断写路径）。
+   * （读失败 = 内容 ''——保守不阻断写路径）。metaOnly 清单（cr-1822）
+   * 同样为 null——该形态只保证路径 / 时刻。
    */
   content: string | null;
   /** 跳过原因（仅「存在但未快照内容」时在场；新建场景无此字段） */
@@ -166,8 +167,9 @@ export class SnapshotStore {
     return true;
   }
 
-  /** 读取快照（无 = undefined——首见未发生或已清理） */
-  get(conversationId: string, absPath: string): FileSnapshot | undefined {
+  /** 读取快照（无 = undefined——首见未发生或已清理）。metaOnly = 只读 meta 不读
+   *  内容文件（清单面用，cr-1822：文件编辑面板只要路径——逐条读全文是白付的 I/O） */
+  get(conversationId: string, absPath: string, metaOnly = false): FileSnapshot | undefined {
     const { contentFile, metaFile } = this.fileOf(conversationId, absPath);
     let meta: { existed?: boolean; skipped?: string; capturedAt?: number };
     try {
@@ -179,7 +181,7 @@ export class SnapshotStore {
     const skipped: SnapshotSkipReason | undefined =
       meta.skipped === 'too-large' || meta.skipped === 'not-text' ? meta.skipped : undefined;
     let content: string | null = null;
-    if (existed && skipped === undefined) {
+    if (existed && skipped === undefined && !metaOnly) {
       try {
         content = fs.readFileSync(contentFile, 'utf-8');
       } catch {
@@ -196,8 +198,9 @@ export class SnapshotStore {
     };
   }
 
-  /** 会话的全部快照清单（目录缺失 = 空数组；meta 损坏条目跳过） */
-  list(conversationId: string): FileSnapshot[] {
+  /** 会话的全部快照清单（目录缺失 = 空数组；meta 损坏条目跳过）。metaOnly 透传
+   *  get——返回项 content 恒 null（该形态只保证路径 / 时刻，不代表无内容快照） */
+  list(conversationId: string, metaOnly = false): FileSnapshot[] {
     const dir = path.join(this.root, encodeKey(conversationId));
     let entries: string[];
     try {
@@ -215,7 +218,7 @@ export class SnapshotStore {
       } catch {
         continue;
       }
-      const snap = this.get(conversationId, absPath);
+      const snap = this.get(conversationId, absPath, metaOnly);
       if (snap) out.push(snap);
     }
     return out.sort((a, b) => a.absPath.localeCompare(b.absPath));

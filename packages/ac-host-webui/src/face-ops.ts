@@ -329,9 +329,11 @@ function registerSnapshots(web: WebFace, ctx: Context, deps: FaceOpsDeps): void 
     store.maxBytes = limitOf();
     return store.readCurrent(absPath);
   };
-  web.registerRpc('fileSnapshots/list', (params) => ({
-    snapshots: store.list(reqStr(obj(params), 'conversationId')),
-  }));
+  // metaOnly（cr-1822）：文件编辑面板只要路径清单——不逐条读快照全文
+  web.registerRpc('fileSnapshots/list', (params) => {
+    const p = obj(params);
+    return { snapshots: store.list(reqStr(p, 'conversationId'), p.metaOnly === true) };
+  });
   web.registerRpc('fileSnapshots/read-current', (params) => {
     const p = obj(params);
     const paths = Array.isArray(p.paths) ? (p.paths as unknown[]).filter((x): x is string => typeof x === 'string') : [];
