@@ -1,6 +1,6 @@
 {
- "scannedHead": "82398ee23c4ddee47662ee970b2f6b57bb368f3e",
- "generatedAt": "2026-12-17T15:05:37.778Z",
+ "scannedHead": "1ca69556250358fb5b71f96bffebe2a483deda52",
+ "generatedAt": "2026-12-17T16:46:28.178Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12437,6 +12437,32 @@
     "sha": "82398ee23c4ddee47662ee970b2f6b57bb368f3e",
     "date": "2026-12-17",
     "subject": "fix(webui): cr-1821 文件编辑面板样式令牌化收口（右侧栏逐面板整理）：裸 px 字号〔含 11.5px 非档位〕/ 等宽字族硬编码 ×6 / 兼容别名圆角 → 令牌；+N/-M 统计改墨色档（状态档小字破 4.5 线）；去行号/分隔线/空态副句 opacity 散点弱化；工具行可折行 + 下拉可收缩（窄面板尾部「打开方式」被 overflow 裁掉不可达；列距 6→space-1 免 half 面板恰溢出 2px 折行）；时间线行 kit 焦点环内描替代底色代环；时间线空态/失败态改居中提示；「当前内容」视图空符号列不画分界线；删冗余 fe-spin（OpenWithButton 自带）与孤儿类 fe-view-label 补规则"
+   },
+   {
+    "sha": "0f03099ad4e940a4b32d4520293b0f8373724dde",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-commits 投影同步（功能提交 82398ee2 入 cr-1821 反向索引；scannedHead 5530165f → 82398ee2）"
+   }
+  ],
+  "1822": [
+   {
+    "sha": "1ca69556250358fb5b71f96bffebe2a483deda52",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1822 文件编辑面板范式重构——文件版本优先（系列 cr-1822～1826）：会话消息流重放层退役（replayFiles/applySnapshots/editStepsOf 等 14 导出删，内容事实源 = 宿主落盘版本链），钻取式布局（概览清单 → 单文件版本列表 + diff），本会话净变更默认选中，比对改显式基准钉住（粘性，cr-1823/1824）；read 锚点新哈希 = 外部版本行、链缺口标注；清单源 fileSnapshots/list(metaOnly) ∪ 消息流路径；comfyWidth half → 880；他会话段头显会话标题、行副文内容指纹、清单行本会话 +N/-N（串行限流）；样式归一 kit .ui-row 行语言、容器去盒装（cr-1825/1826）；ac-edit-core 自 conversation 依赖摘除"
+   }
+  ],
+  "1823": [
+   {
+    "sha": "1ca69556250358fb5b71f96bffebe2a483deda52",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1822 文件编辑面板范式重构——文件版本优先（系列 cr-1822～1826）：会话消息流重放层退役（replayFiles/applySnapshots/editStepsOf 等 14 导出删，内容事实源 = 宿主落盘版本链），钻取式布局（概览清单 → 单文件版本列表 + diff），本会话净变更默认选中，比对改显式基准钉住（粘性，cr-1823/1824）；read 锚点新哈希 = 外部版本行、链缺口标注；清单源 fileSnapshots/list(metaOnly) ∪ 消息流路径；comfyWidth half → 880；他会话段头显会话标题、行副文内容指纹、清单行本会话 +N/-N（串行限流）；样式归一 kit .ui-row 行语言、容器去盒装（cr-1825/1826）；ac-edit-core 自 conversation 依赖摘除"
+   }
+  ],
+  "1825": [
+   {
+    "sha": "1ca69556250358fb5b71f96bffebe2a483deda52",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1822 文件编辑面板范式重构——文件版本优先（系列 cr-1822～1826）：会话消息流重放层退役（replayFiles/applySnapshots/editStepsOf 等 14 导出删，内容事实源 = 宿主落盘版本链），钻取式布局（概览清单 → 单文件版本列表 + diff），本会话净变更默认选中，比对改显式基准钉住（粘性，cr-1823/1824）；read 锚点新哈希 = 外部版本行、链缺口标注；清单源 fileSnapshots/list(metaOnly) ∪ 消息流路径；comfyWidth half → 880；他会话段头显会话标题、行副文内容指纹、清单行本会话 +N/-N（串行限流）；样式归一 kit .ui-row 行语言、容器去盒装（cr-1825/1826）；ac-edit-core 自 conversation 依赖摘除"
    }
   ]
  }
