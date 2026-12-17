@@ -917,9 +917,9 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
         <!-- 全时间线（cr-1664，文件视角）：左版本列表（本会话段左缘竖条）+ 右 diff / 单版全文。
              窄面板（<560px）上下堆叠——列表限高、diff 区吸收剩余 -->
         <template v-if="isTimeline">
-          <div v-if="timelineFailed" class="fe-no-diff">无法读取版本链——文件路径无法定位到磁盘（相对路径需会话工作区上下文）</div>
+          <div v-if="timelineFailed" class="fe-tl-hint">无法读取版本链——文件路径无法定位到磁盘（相对路径需会话工作区上下文）</div>
           <div v-else-if="!timeline" class="fe-tl-hint"><BusyRing label="读取版本链" /></div>
-          <div v-else-if="tlRows.length === 0" class="fe-no-diff">
+          <div v-else-if="tlRows.length === 0" class="fe-tl-hint">
             <template v-if="timeline.rawCount > 0">此文件在版本链上只有读取记录，尚无工具写入的版本</template>
             <template v-else>暂无版本链——自文件首次被工具写入起记录（版本链上线前的历史不留档）</template>
           </div>
@@ -1028,73 +1028,86 @@ export default { name: 'FileEditsPanel' };
   background: var(--bg-base);
 }
 .fe-head {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--space-2);
   height: var(--layout-header-height, 48px); padding: 0 16px; flex-shrink: 0;
   border-bottom: 1px solid var(--line);
 }
-.fe-title { font-size: 13px; font-weight: 600; flex-shrink: 0; }
-.fe-ctx { font-size: 11px; color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-title { font-size: var(--fs-md); font-weight: 600; flex-shrink: 0; }
+/* 副标（统计 / 视角）：与 aux 同族面板头部副标同档（spp-sub / tk-sub = fs-2xs text-3） */
+.fe-ctx { font-size: var(--fs-2xs); color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 头部关闭钮已迁 kit IconAction（cr-192——fe-ctx flex:1 推钮到最右） */
 
 /* 单列填满布局（cr-88 时间线退役）：.fe-body 不再滚动——diff 区
    flex:1 吸收剩余高度并自带滚动，其余行按内容收缩 */
-.fe-body { flex: 1; min-height: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.fe-body { flex: 1; min-height: 0; padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
 
-.fe-empty { padding: 32px 12px; text-align: center; color: var(--text-3); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.fe-empty p { margin: 0; font-size: 12px; }
-.fe-empty-sub { font-size: 11px; opacity: 0.8; }
+/* 空态（aux 面板口径：居中弱化文本 fs-sm text-3——图标 + 一句说明 + 一句引导；
+   副句不再叠 opacity〔text-3 已是弱档，叠加即散点弱化〕） */
+.fe-empty { padding: var(--space-6) var(--space-3); text-align: center; color: var(--text-3); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.fe-empty p { margin: 0; font-size: var(--fs-sm); }
+.fe-empty-sub { font-size: var(--fs-xs); }
 
 /* ── 抬头工具行（文件下拉 + 版本下拉 + 版本步进 + 本地打开——
       控件本体已迁 kit Select/IconAction，cr-192）── */
-.fe-toolbar { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+/* 可折行（cr-1821）：面板可拖至 180px（uiStore MIN_AUX）——不折行时尾部动作钮
+   被 .fe-panel overflow:hidden 裁掉不可达；折行后行距同列距。列距 4px（space-1）：
+   6px 时 half 面板（工具行 572px）下整行 574px 恰溢出 2px，「打开方式」被挤到第二行 */
+.fe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); flex-shrink: 0; }
 /* 文件下拉（kit Select）：定宽（cr-194——flex:1 随容器伸缩同样漂移后续钮）。
-   width 覆写组件根 .ui-sel 的 width:100%（cr-193：100% 在 flex 行内吞满工具行） */
-.fe-file-select { width: 240px; flex: 0 0 240px; min-width: 0; }
+   width 覆写组件根 .ui-sel 的 width:100%（cr-193：100% 在 flex 行内吞满工具行）。
+   flex-shrink:1（cr-1821）：只在该行放不下时收缩（值区 ellipsis 截长 kit 自带），
+   宽度充裕时仍按 240 定宽——不漂移后续钮位置 */
+.fe-file-select { width: 240px; flex: 0 1 240px; min-width: 0; }
 .fe-file-select :deep(.ui-sel-trigger) { height: 22px; padding: 0 6px; font-size: var(--fs-xs); }
 
 /* 选中文件元信息行（完整路径 + 徽章/统计） */
-.fe-meta { display: flex; align-items: center; gap: 8px; min-width: 0; flex-shrink: 0; }
+.fe-meta { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-shrink: 0; }
 .fe-file-path {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; font-family: 'SF Mono', 'Cascadia Code', monospace;
+  font-size: var(--fs-xs); font-family: var(--font-mono);
   color: var(--text-2);
 }
 /* 徽章行：徽章本体走 kit .ui-badge 族（本组件不再自建徽章样式），此处仅排版 */
-.fe-badges { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-.fe-stat { font-size: 11px; font-family: 'SF Mono', 'Cascadia Code', monospace; }
-/* +N/-M 红绿着色（与 diff 行同色系：增=绿、删=红） */
-.fe-add-num { color: var(--ok-status); }
-.fe-del-num { color: var(--err-status); }
-.fe-count { font-size: 11px; color: var(--text-3); }
+.fe-badges { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.fe-stat { font-size: var(--fs-xs); font-family: var(--font-mono); }
+/* +N/-M 红绿着色（与 diff 行同色系：增=绿、删=红）。墨色档（cr-1821）：这是小字
+   文本——状态档（*-status）是 3.0 线图形档，作 11px 文字在亮色底破 4.5 线 */
+.fe-add-num { color: var(--ok); }
+.fe-del-num { color: var(--err); }
+.fe-count { font-size: var(--fs-xs); color: var(--text-3); }
 
-/* 本地打开已迁 kit IconAction（cr-192）；失败态红标 + 转圈经宿主类 */
+/* 本地打开已迁 kit IconAction（cr-192）：失败红标经宿主类；打开中转圈由
+   OpenWithButton 自带（owb-spin）——宿主不再重复一遍旋转动画（cr-1821） */
 
-.fe-partial-note { font-size: 11px; color: var(--warn); background: rgba(var(--warn-rgb), 0.08); border: 1px solid rgba(var(--warn-rgb), 0.25); border-radius: var(--radius-sm); padding: 6px 10px; }
+.fe-partial-note { font-size: var(--fs-xs); color: var(--warn); background: rgba(var(--warn-rgb), 0.08); border: 1px solid rgba(var(--warn-rgb), 0.25); border-radius: var(--r-sm); padding: var(--space-2) var(--space-3); }
 .fe-partial-note.warn { color: var(--err); background: rgba(var(--err-rgb), 0.06); border-color: rgba(var(--err-rgb), 0.2); }
 
-.fe-diff-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-3); }
-.fe-diff-stat { font-family: 'SF Mono', 'Cascadia Code', monospace; }
+.fe-diff-meta { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-3); }
+/* 视图标签（所看版本的名）比右侧统计数字高一档墨色——标题 / 数值的层次 */
+.fe-view-label { color: var(--text-2); }
+.fe-diff-stat { font-family: var(--font-mono); }
 
 /* ── 版本下拉 + 步进钮 + 换行钮已迁 kit Select/IconAction（cr-192）── */
 /* 版本下拉（kit Select）：定宽（cr-194——自适应宽随选中项（初版→终版 vs
    编辑 #12 …）伸缩，推挤后续步进钮位置漂移，无法同位连点）；值区 ellipsis
-   截长（kit 自带）。覆写组件根 width:100%（100% 会吞满工具行，cr-193）。 */
-.fe-view-select { width: 168px; flex: 0 0 168px; min-width: 0; }
+   截长（kit 自带）。覆写组件根 width:100%（100% 会吞满工具行，cr-193）。
+   允许收缩同文件下拉（cr-1821）。 */
+.fe-view-select { width: 168px; flex: 0 1 168px; min-width: 0; }
 .fe-view-select :deep(.ui-sel-trigger) { height: 22px; padding: 0 6px; font-size: var(--fs-xs); }
 .fe-view-nav { display: inline-flex; gap: 2px; flex-shrink: 0; }
-/* IconAction 宿主态：失败红标 / 复制成功绿标 / 换行开 primary 高亮 / 打开中转圈 */
+/* IconAction 宿主态：失败红标 / 复制成功绿标 / 换行开 primary 高亮 */
 .fe-toolbar :deep(.ui-icon-action.error) { color: var(--err); }
 .fe-toolbar :deep(.ui-icon-action.ok) { color: var(--ok); }
 .fe-toolbar :deep(.ui-icon-action.on) { color: var(--primary); background: var(--primary-light); }
-.fe-toolbar :deep(.ui-icon-action.spin) svg { animation: fe-spin 0.9s linear infinite; }
-@keyframes fe-spin { to { transform: rotate(360deg); } }
+/* 打开方式（外访动作）贴行尾：宽度充裕时右对齐，折行后独占一行靠右 */
+.fe-toolbar :deep(.owb) { margin-left: auto; }
 .fe-diff {
   flex: 1; min-height: 0; /* 填满剩余高度（cr-88）——工具行/元信息/提示行按内容收缩 */
-  border: 1px solid var(--line); border-radius: var(--radius-md);
+  border: 1px solid var(--line); border-radius: var(--r-md);
   background: var(--code-bg); overflow: auto;
 }
-.fe-diff-line { display: flex; padding: 1px 12px; font-family: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.6; white-space: pre; }
+.fe-diff-line { display: flex; padding: 1px var(--space-3); font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.6; white-space: pre; }
 /* 自动换行（cr-89）：软换行替代横向滚动 */
 .fe-diff-line.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 三列分块（cr-90）：符号列窄定宽 / 行号列右对齐+右分界线 / 正文列 flex:1。
@@ -1102,13 +1115,18 @@ export default { name: 'FileEditsPanel' };
    三列视觉成块而非一整串文本 */
 .fe-diff-sign {
   width: 16px; flex-shrink: 0; text-align: center; user-select: none;
-  margin-left: -12px; padding-left: 2px; /* 行左距让给符号列着色 */
+  margin-left: calc(var(--space-3) * -1); padding-left: 2px; /* 行左距让给符号列着色 */
   border-right: 1px solid var(--line);
 }
-/* 行号列：右对齐；宽度随最大行号位数动态（cr-191——内联 :style 单源） */
+/* 「当前内容」全文视图无 +/- 符号——空符号列不画分界线（列宽保留：行号列与
+   diff 视图同位对齐） */
+.fe-plain .fe-diff-sign { border-right-color: transparent; }
+/* 行号列：右对齐；宽度随最大行号位数动态（cr-191——内联 :style 单源）。
+   text-3 直用不叠 opacity（cr-1821：0.6 叠加后亮色底 ≈2.4 破 4.5 线；与预览面板
+   .fpt-line-num 同口径） */
 .fe-diff-num {
   flex-shrink: 0; text-align: right; padding: 0 10px 0 6px;
-  color: var(--text-3); opacity: 0.6; user-select: none;
+  color: var(--text-3); user-select: none;
   border-right: 1px solid var(--line);
 }
 .fe-diff-text { flex: 1; min-width: 0; }
@@ -1126,13 +1144,13 @@ export default { name: 'FileEditsPanel' };
 .fe-del .fe-diff-sign { color: var(--err); }
 .fe-del .fe-diff-text { color: var(--code-text); }
 .fe-ctx .fe-diff-text { color: var(--text-1); }
-.fe-sep .fe-diff-text { color: var(--text-3); opacity: 0.5; font-style: italic; }
+.fe-sep .fe-diff-text { color: var(--text-3); font-style: italic; }
 /* 「当前内容」全文视图（cr-89）：非 diff 语义——无 +/- 前缀着色，正文常规色 */
 .fe-plain .fe-diff-text { color: var(--text-1); }
 
-.fe-no-diff { font-size: 11px; color: var(--text-3); padding: 8px 4px; }
+.fe-no-diff { font-size: var(--fs-xs); color: var(--text-3); padding: var(--space-2) var(--space-1); }
 
-.fe-shell-note { font-size: 11px; color: var(--text-3); text-align: center; padding: 8px 4px; border-top: 1px dashed var(--line); flex-shrink: 0; }
+.fe-shell-note { font-size: var(--fs-xs); color: var(--text-3); text-align: center; padding: var(--space-2) var(--space-1); border-top: 1px dashed var(--line); flex-shrink: 0; }
 
 /* ── 全时间线（cr-1664）：左版本列表 + 右 diff / 单版全文。半屏（comfyWidth
    'half'）并排；窄面板（<560px，模板 stacked 类）上下堆叠——列表限高、diff
@@ -1148,7 +1166,7 @@ export default { name: 'FileEditsPanel' };
 /* GC 截断标注 / 图例（读面诚实性——纯说明行，非警示） */
 .fe-tl-note { font-size: var(--fs-2xs); color: var(--text-3); padding: var(--space-1) var(--space-2); line-height: 1.5; }
 .fe-tl-legend { display: flex; align-items: center; gap: var(--space-1); border-top: 1px solid var(--line); }
-.fe-tl-bar { width: 3px; height: 12px; border-radius: 2px; background: var(--primary); flex-shrink: 0; }
+.fe-tl-bar { width: 3px; height: 12px; border-radius: var(--r-full); background: var(--primary); flex-shrink: 0; }
 /* 版本行（可点：role=button）：两行——时刻 + 署名 / 工具 + 行级统计 + 对比上一版 */
 .fe-tl-row {
   position: relative; display: flex; flex-direction: column; gap: 1px;
@@ -1156,7 +1174,9 @@ export default { name: 'FileEditsPanel' };
   border-radius: var(--r-sm); cursor: pointer; min-width: 0; flex-shrink: 0;
 }
 .fe-tl-row:hover { background: var(--bg-hover); }
-.fe-tl-row:focus-visible { outline: none; background: var(--primary-light); }
+/* 键盘焦点：kit 焦点环内描（与 SystemPromptPanel 段头同配方——列表 overflow 裁外描），
+   不再以底色代环（cr-1821） */
+.fe-tl-row:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-ring-offset)); }
 .fe-tl-row.is-selected { background: var(--role-selected-bg); }
 /* 本会话段：左缘主色竖条（timelineSegments 分组——段首/段尾收圆角成连续条） */
 .fe-tl-row.in-session::before {
@@ -1166,16 +1186,19 @@ export default { name: 'FileEditsPanel' };
 .fe-tl-row.in-session.seg-start::before { border-top-left-radius: var(--r-sm); border-top-right-radius: var(--r-sm); }
 .fe-tl-row.in-session.seg-end::before { border-bottom-left-radius: var(--r-sm); border-bottom-right-radius: var(--r-sm); }
 .fe-tl-l1 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--fs-xs); color: var(--text-1); }
-.fe-tl-time { flex-shrink: 0; font-family: 'SF Mono', 'Cascadia Code', monospace; color: var(--text-3); }
+.fe-tl-time { flex-shrink: 0; font-family: var(--font-mono); color: var(--text-3); }
 .fe-tl-agent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fe-tl-l2 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--fs-2xs); color: var(--text-3); }
 .fe-tl-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fe-tl-stat { font-family: 'SF Mono', 'Cascadia Code', monospace; flex-shrink: 0; }
+.fe-tl-stat { font-family: var(--font-mono); flex-shrink: 0; }
 .fe-tl-noblob { color: var(--warn); flex-shrink: 0; }
 /* 对比上一版：常显（触屏无 hover），行尾自右对齐 */
 .fe-tl-prev { margin-left: auto; flex-shrink: 0; }
 /* 右窗格：标题行 + 复用 .fe-diff 滚动区 */
 .fe-tl-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .fe-timeline.stacked .fe-tl-pane { flex: 1 1 0; }
-.fe-tl-hint { font-size: var(--fs-xs); color: var(--text-3); padding: var(--space-3); display: flex; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; min-height: 0; }
+/* 提示 / 等待位（版本链空态、读取中、内容未留档）：在面板 body 内 flex:1 竖向居中；
+   落在 .fe-diff 滚动框内（block 容器——flex:1 无效）时以 min-height 撑满框体居中 */
+.fe-tl-hint { font-size: var(--fs-xs); color: var(--text-3); padding: var(--space-3); display: flex; align-items: center; justify-content: center; text-align: center; gap: var(--space-2); flex: 1; min-height: 0; }
+.fe-diff > .fe-tl-hint { min-height: 100%; }
 </style>
