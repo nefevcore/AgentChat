@@ -48,6 +48,7 @@ interface TreeNode {
   /** computedStyles 请求的 cursor 值（未请求 / 无布局时缺省） */
   cursor?: string;
   children: TreeNode[];
+  parent?: TreeNode;
 }
 
 const INTERACTIVE_TAGS = new Set([
@@ -99,7 +100,7 @@ function buildTree(nodes: CdpFlatNodes, strings: string[], layout?: { nodeIndex:
     treeNodes[i] = node;
     const parent = nodes.parentIndex[i] ?? -1;
     if (parent < 0 || !treeNodes[parent]) root = node;
-    else treeNodes[parent]!.children.push(node);
+    else { treeNodes[parent]!.children.push(node); node.parent = treeNodes[parent]!; }
   }
   return root;
 }
@@ -122,7 +123,16 @@ function roleOf(tag: string, attrs: Map<string, string>): string {
   }
 }
 
-/** 节点可读名（aria-label > alt > title > placeholder > 文本首段） */
+/** 可点容器（button / a / [role=button] / [tabindex]）——其子节点不单独进索引（点子节点 = 点容器，重复条目只是噪声） */
+function clickableAncestor(node: TreeNode): TreeNode | undefined {
+  for (let p = node.parent; p; p = p.parent) {
+    const t = p.tag;
+    if (t === 'BUTTON' || t === 'A' || t === 'LABEL' || t === 'SUMMARY' || (p.attrs.has('role') && INTERACTIVE_ROLES.has(p.attrs.get('role')!)) || p.attrs.has('tabindex')) return p;
+  }
+  return undefined;
+}
+
+/** 节点可读名（aria-label > alt > title > placeholder > 自有文本首段） */
 function nameOf(node: TreeNode): string {
   const pick = node.attrs.get('aria-label') ?? node.attrs.get('alt') ?? node.attrs.get('title') ?? node.attrs.get('placeholder');
   if (pick) return pick;
@@ -177,7 +187,8 @@ export function extractElements(doc: CdpSnapshotDoc, viewport: { width: number; 
   const walk = (node: TreeNode | null): void => {
     if (!node || out.length >= cap) return;
     if (node.nodeType === 1) {
-      if (node.bounds && isInteractive(node)) {
+      // 容器内可点子节点（button 里的 svg / span）不单独列：nameOf 只读自有文本，子节点拿不到容器名
+      if (node.bounds && isInteractive(node) && !clickableAncestor(node)) {
         const [bx, by, bw, bh] = node.bounds;
         const view: [number, number, number, number] = [bx - sx, by - sy, bw, bh];
         const inView = inViewport(view, viewport);

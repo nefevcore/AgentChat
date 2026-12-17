@@ -81,6 +81,17 @@ describe('extractElements 视口坐标系（cr-1813）', () => {
     expect(serializeElements(refs)[3]).toBe('[4] <button> DisBtn [disabled]');
   });
 
+  it('可点容器内的子节点不单独进索引（button 里的 svg / span——点子节点 = 点容器）', () => {
+    const refs = extractElements(doc([
+      { parent: -1, type: 9, name: '' }, { parent: 0, type: 1, name: 'BODY' },
+      { parent: 1, type: 1, name: 'BUTTON', attrs: { 'aria-label': '全局设置' }, layout: [0, 0, 40, 40] },
+      { parent: 2, type: 1, name: 'SVG', attrs: { tabindex: '0' }, layout: [4, 4, 32, 32] },
+      { parent: 3, type: 1, name: 'PATH', layout: [4, 4, 32, 32], cursor: 'pointer' },
+      { parent: 1, type: 1, name: 'DIV', text: 'Plain', layout: [0, 50, 40, 20] },
+    ]), VP);
+    expect(refs.map((r) => `${r.tag}:${r.name}`)).toEqual(['button:全局设置']);
+  });
+
   it('签名 = tag|role|name（click 侧失稳比对）', () => {
     const [r] = extractElements(doc(tall()), VP);
     expect(signatureOf(r!)).toBe('button|button|TOPBTN');

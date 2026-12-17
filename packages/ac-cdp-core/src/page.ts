@@ -130,15 +130,16 @@ const LOCATE_SRC = '(function (args) {' + PATH_OF_FN +
   '    hit: !!top && (top === e || e.contains(top)),' +
   '    top: top ? (top.tagName.toLowerCase() + (top.id ? "#" + top.id : "") + (typeof top.className === "string" && top.className ? "." + top.className.trim().split(/\\s+/).slice(0, 2).join(".") : "")) : null }; }' +
   'var list = [];' +
+  'function clickableAnc(e) { for (var p = e.parentElement; p && p !== document.body; p = p.parentElement) { if (/^(BUTTON|A|LABEL|SUMMARY)$/.test(p.tagName) || (p.getAttribute("role") && /^(button|link|tab|menuitem|menuitemcheckbox|menuitemradio|option|treeitem|switch)$/.test(p.getAttribute("role"))) || p.hasAttribute("tabindex")) return p; } return null; }' +
   'if (args.selector) { try { list = Array.prototype.slice.call(document.querySelectorAll(args.selector)); } catch (err) { return { ok: false, reason: "invalid-selector", message: String(err.message || err) }; } }' +
   'else if (args.text != null) {' +
   '  var want = String(args.text); var hits = [];' +
   '  var all = document.querySelectorAll("body *");' +
   '  for (var i = 0; i < all.length; i++) {' +
-  '    var e = all[i]; var own = ownText(e); if (!own) continue; var score = 0;' +
-  '    if (own === want) score = 4; else if (e.textContent === want) score = 3;' +
-  '    else if (!args.exact && (own.indexOf(want) >= 0 || e.textContent.indexOf(want) >= 0)) score = 2;' +
-  '    if (score) hits.push({ e: e, score: score });' +
+  '    var e = all[i]; if (clickableAnc(e)) continue; var own = ownText(e); var full = e.textContent || ""; var score = 0;' +
+  '    if (own === want || (!own && full === want)) score = 4; else if (full === want) score = 3;' +
+  '    else if (!args.exact && (own.indexOf(want) >= 0 || (!own && full.indexOf(want) >= 0))) score = 2;' +
+  '    if (!score) continue; hits.push({ e: e, score: score });' +
   '  }' +
   '  hits.sort(function (a, b) { var ia = info(a.e), ib = info(b.e); return (b.score - a.score) || (Number(ib.visible && ib.inView) - Number(ia.visible && ia.inView)) || (ia.rect.w * ia.rect.h - ib.rect.w * ib.rect.h); });' +
   '  list = hits.map(function (h) { return h.e; });' +
