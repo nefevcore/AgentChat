@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { LedgerWriter, inboxClearAt, inboxListAt, inboxStoreAt, type SettleFacts, type SettleMeter } from './writer.ts';
 import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
-import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, isArchiveReviewResidue, rowShadowedBy } from './fold.ts';
+import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, isArchiveReviewResidue, rowShadowedBy, stepBucketKeyer } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
 import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
 import type { RunFinish } from 'ac-ledger-core';
@@ -723,12 +723,13 @@ export class LedgerService extends Service {
   /**
    * 续跑状态读面（cr-667，A1；cr-974 起走 fold 归一事实——v1 journal 与
    * v2 相位行同构）：run 有步/注入事实且无 run-end → 重建消息前缀 +
-   * 已提交步数（续跑准入与额度基数）；重建抛错 → 'degraded'（调用方退回
-   * 重投 + 标注）；无步或已收束 → null（走常规链）。
+   * 已提交步数（续跑准入与额度基数）+ 步序基数 stepBase（cr-1804：存量最大
+   * 步 + 1——续跑段步序续接，同 runId 内 stepId 不撞）；重建抛错 → 'degraded'
+   * （调用方退回重投 + 标注）；无步或已收束 → null（走常规链）。
    * 未提交调用合成 UNCOMMITTED_TOOL_ERROR（结果未知——唯一诚实状态）；
    * 中止步（aborted）整调用剔除、不计 committedSteps（cr-766）。
    */
-  resumeStateFor(uuid: string, runId: string): { messages: import('ac-llm').LlmMessage[]; committedSteps: number } | 'degraded' | null {
+  resumeStateFor(uuid: string, runId: string): { messages: import('ac-llm').LlmMessage[]; committedSteps: number; stepBase: number } | 'degraded' | null {
     let rf: RunFactsV2 | undefined;
     try {
       rf = readDomainFacts(this.sessionDirOf(uuid), this.agentId).runs.get(runId);
@@ -935,19 +936,26 @@ export class LedgerService extends Service {
  * 未提交调用合成 UNCOMMITTED_TOOL_ERROR（结果未知）；中止步整调用剔除
  * （aborted 是明确未执行）、不计 committedSteps。无有效消息 → null。
  */
-function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original' | 'wrapper' | 'none' | undefined): { messages: LlmMessage[]; committedSteps: number } | null {
+function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original' | 'wrapper' | 'none' | undefined): { messages: LlmMessage[]; committedSteps: number; stepBase: number } | null {
   const results = new Map<string, { ok: boolean; output?: unknown; error?: string }>();
   for (const ev of rf.events) {
     if (ev.kind === 'tool-call-result' && ev.subcall !== true) results.set(ev.toolCallId, ev.result);
   }
   interface StepAcc { content: string[]; calls: Array<{ id: string; name: string; arguments: string }> }
-  const order: number[] = [];
-  const acc = new Map<number, StepAcc>();
+  // cr-1804：步桶键 = 段序:步序（同 runId 续跑步序回落 → 新段开桶，foldStepsOf
+  // 同源）；事件 → 键定档供下方发射循环复用（keyer 有态——两遍遍历各起实例会错位）
+  const acc = new Map<string, StepAcc>();
+  const keys = new Map<object, string>();
+  const keyOf = stepBucketKeyer();
+  let maxStep = -1;
   for (const ev of rf.events) {
     if (ev.kind === 'tool-call-result') continue;
     if (ev.kind === 'inject') continue;
-    if (!acc.has(ev.step)) { acc.set(ev.step, { content: [], calls: [] }); order.push(ev.step); }
-    const s = acc.get(ev.step)!;
+    if (ev.step > maxStep) maxStep = ev.step;
+    const key = keyOf(ev);
+    keys.set(ev, key);
+    if (!acc.has(key)) acc.set(key, { content: [], calls: [] });
+    const s = acc.get(key)!;
     if (ev.kind === 'reasoning') continue; // 思考相位不进续跑协议面（v1 同判）
     if (ev.kind === 'content') s.content.push(ev.text);
     else s.calls.push({ id: ev.toolCallId, name: ev.name, arguments: ev.arguments });
@@ -955,7 +963,7 @@ function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original'
   const out: LlmMessage[] = [];
   let committedSteps = 0;
   // 注入点 = 事件行序（步首见序与注入交错还原——v1 seq 序同构）
-  const seenSteps = new Set<number>();
+  const seenSteps = new Set<string>();
   for (const ev of rf.events) {
     if (ev.kind === 'inject') {
       // cr-1101 live 对齐续记:续跑前缀的 inject 与 settle 后回放同字节(包裹 +
@@ -966,9 +974,10 @@ function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original'
       continue;
     }
     if (ev.kind !== 'reasoning' && ev.kind !== 'content' && ev.kind !== 'tool-call') continue;
-    if (seenSteps.has(ev.step)) continue;
-    seenSteps.add(ev.step);
-    const s = acc.get(ev.step)!;
+    const key = keys.get(ev)!;
+    if (seenSteps.has(key)) continue;
+    seenSteps.add(key);
+    const s = acc.get(key)!;
     const content = s.content.join('');
     const meter = rf.meters.get(ev.step);
     // 中止/错误步（cr-766 / cr-1042）：调用从未执行且参数可能截断——整
@@ -989,7 +998,7 @@ function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original'
       out.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(results.get(tc.id) ?? { ok: false, error: UNCOMMITTED_TOOL_ERROR }) });
     }
   }
-  return out.length === 0 ? null : { messages: out, committedSteps };
+  return out.length === 0 ? null : { messages: out, committedSteps, stepBase: maxStep + 1 };
 }
 
 declare module '@agentchat/cordis' {

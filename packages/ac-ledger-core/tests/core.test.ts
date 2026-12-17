@@ -134,6 +134,42 @@ describe('cr-1761 步级停因 stopReason 随 meter 往返', () => {
   });
 });
 
+describe('cr-1804 同 runId 续跑步序回落 → 新段开桶（存量兜底）', () => {
+  // cr-667 原地续跑同 runId、loop 步计数曾从 0 重起：按 step 序号归桶把两段并成
+  // 一步（续跑终稿埋进旧步正文、末步变中断前口述——前端按「末步正文 = 终稿」
+  // 取值即丢终稿）。写面已改步序续接（LoopRunRequest.stepBase），本面兜存量。
+  const seg = (step: number, ts: number, text: string, call?: string) => [
+    { type: 'step/reasoning', run: 'r1', step, stepId: 'r1:' + step, text: '想' + step, timestamp: ts, seq: ts },
+    { type: 'step/content', run: 'r1', step, stepId: 'r1:' + step, text, timestamp: ts, seq: ts + 1 },
+    ...(call ? [{ type: 'step/tool-call', run: 'r1', step, stepId: 'r1:' + step, toolCallId: call, name: 'x', arguments: '{}', timestamp: ts, seq: ts + 2 }] : []),
+  ];
+  const fold = (rows: unknown[]) => foldStepsOf(domainFactsOf('a', 2, rows as unknown as LedgerRow[], [], []).runs.get('r1')!, [])!.steps;
+  it('段界 = 步序回落：两段各自独立、续跑终稿为末步、新段步身份键加段缀', () => {
+    const steps = fold([
+      ...seg(0, 100, '旧零', 'c0'), ...seg(1, 200, '旧一', 'c1'),
+      ...seg(0, 900, '新零', 'd0'), ...seg(1, 1000, '新终稿'),
+      { type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1100, seq: 1100 },
+    ]);
+    expect(steps.map((s) => s.content)).toEqual(['旧零', '旧一', '新零', '新终稿']);
+    expect(steps.map((s) => s.toolCalls?.length)).toEqual([1, 1, 1, undefined]);
+    expect(steps.map((s) => s.ts)).toEqual([100, 200, 900, 1000]);
+    expect(steps.map((s) => s.stepId)).toEqual(['r1:0', 'r1:1', 'r1:0~1', 'r1:1~1']);
+  });
+  it('单步原段（步序 0 → 回落 0）靠同步号异步时刻判段', () => {
+    const steps = fold([...seg(0, 100, '旧零', 'c0'), ...seg(0, 900, '新零'), { type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1000, seq: 1000 }]);
+    expect(steps.map((s) => s.content)).toEqual(['旧零', '新零']);
+  });
+  it('同一步相位行恒同戳（journalStep 单戳）——正文后置 / 多调用不被误拆', () => {
+    const steps = fold([
+      { type: 'step/content', run: 'r1', step: 0, stepId: 'r1:0', text: '正文先于工具', timestamp: 500, seq: 1 },
+      { type: 'step/tool-call', run: 'r1', step: 0, stepId: 'r1:0', toolCallId: 'c0', name: 'x', arguments: '{}', timestamp: 500, seq: 2 },
+      { type: 'step/tool-call', run: 'r1', step: 0, stepId: 'r1:0', toolCallId: 'c1', name: 'x', arguments: '{}', timestamp: 500, seq: 3 },
+    ]);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.toolCalls).toHaveLength(2);
+  });
+});
+
 describe('cr-1775 run-end 行 provider 往返', () => {
   const rows = [
     { type: 'step/content', run: 'r1', step: 0, text: '答', timestamp: 1000, seq: 1 },

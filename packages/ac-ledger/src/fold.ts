@@ -17,7 +17,7 @@ import { wrapForReplay, REPLAY_BUILTIN_NONE, type ReplayKind } from './replay.ts
 import type { ViewRow } from './view.ts';
 // cr-1245 B1：纯核 re-export（消费方 import 路径不变）
 export {
-  foldStepsOf, foldFromFacts, emptyFold, rowShadowedBy,
+  foldStepsOf, foldFromFacts, emptyFold, rowShadowedBy, stepBucketKeyer,
   foldDigestOf, foldUserReplay, foldTextReplay, ARCHIVE_SUMMARY_SOURCE,
   ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_RUN_PREFIX, isArchiveReviewResidue, archiveReviewRunShadowed,
   type SessionFold,

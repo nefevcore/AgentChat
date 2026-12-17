@@ -24,10 +24,40 @@ interface StepAcc {
   firstCallAt?: number;
   meter?: StepMeter;
   stepId?: string;
+  /** 段序（cr-1804：0 = 原段；续跑新段 > 0——步身份键加缀） */
+  seg: number;
   firstTs?: number;
   firstSeq?: number;
 }
 import type { StepMeter } from './events-core.ts';
+
+/**
+ * 步桶键派生（cr-1804；foldStepsOf / resumeFromFacts 共用）。cr-667 原地续跑
+ * 同 runId 且 loop 步计数曾从 0 重起 → 同 run 内 step 序号回落/重复，按序号
+ * 归桶把两段并成一步（续跑终稿埋进旧步正文、末步变中断前口述——前端按
+ * 「末步正文 = 终稿」取值即丢终稿）。写面已改步序续接（LoopRunRequest.stepBase）；
+ * 本面兜存量：步序回落（step < 段内已见最大）或 同步号异步时刻 = 新段开桶。键 =
+ * 段序:步序。时刻判据依赖写面不变量「同一步相位行恒同 timestamp」——step/* 行全部
+ * 写方保证：journalStep 单次调用单戳、segment-normalize 按步取 at、eventToV2Row
+ * 保原戳；缺戳归 0 不拆。新写方须维持此不变量（否则同步会被误拆）。
+ * 有态：按事件序逐个调用；同一事件流的两遍遍历须各用独立实例或定档复用。
+ */
+export function stepBucketKeyer(): (ev: { step: number; timestamp?: number }) => string {
+  let seg = 0;
+  let max = -1;
+  let maxTs: number | undefined;
+  return (ev) => {
+    if (ev.step < max || (ev.step === max && maxTs !== undefined && ev.timestamp !== undefined && ev.timestamp !== maxTs)) {
+      seg += 1;
+      max = -1;
+    }
+    if (ev.step > max) {
+      max = ev.step;
+      maxTs = ev.timestamp;
+    }
+    return `${seg}:${ev.step}`;
+  };
+}
 
 /** run 步投影（v1 stepsOfRun/stepsOfLedger 的 fold 统一形态） */
 export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { steps: ProjectedStep[]; partial: boolean } | null {
@@ -40,7 +70,8 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
   const results = new Map<string, { ok: boolean; output?: unknown; error?: string }>();
   const durations = new Map<string, number>();
   const subcallKids: Array<{ toolCallId: string; name?: string; arguments?: string; result: unknown; seq?: number }> = [];
-  const acc = new Map<number, StepAcc>();
+  const acc = new Map<string, StepAcc>();
+  const keyOf = stepBucketKeyer(); // cr-1804：同 runId 续跑新段开桶
   let order = 0;
   for (const ev of f.events) {
     if (ev.kind === 'inject') continue;
@@ -51,10 +82,11 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
       continue;
     }
     const meter = f.meters.get(ev.step);
-    let s = acc.get(ev.step);
+    const key = keyOf(ev);
+    let s = acc.get(key);
     if (s === undefined) {
-      s = { order: order++, content: [], reasoning: [], calls: [], ...(meter !== undefined ? { meter } : {}), ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), firstTs: ev.timestamp, ...(ev.seq !== undefined ? { firstSeq: ev.seq } : {}) };
-      acc.set(ev.step, s);
+      s = { order: order++, content: [], reasoning: [], calls: [], ...(meter !== undefined ? { meter } : {}), ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), seg: Number(key.slice(0, key.indexOf(':'))), firstTs: ev.timestamp, ...(ev.seq !== undefined ? { firstSeq: ev.seq } : {}) };
+      acc.set(key, s);
     }
     if (meter !== undefined) s.meter = meter;
     if (ev.stepId !== undefined && s.stepId === undefined) s.stepId = ev.stepId;
@@ -83,8 +115,7 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
   const finish = f.end?.finish;
   const steps: ProjectedStep[] = [...acc.entries()]
     .sort((a, b) => a[1].order - b[1].order)
-    .map(([stepNum, s]) => {
-      void stepNum;
+    .map(([, s]) => {
       const content = s.content.join('');
       const reasoning = s.reasoning.join('');
       const calls = s.calls.map((tc) => {
@@ -103,7 +134,8 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
       }).flat();
       return {
         content,
-        ...(s.stepId !== undefined ? { stepId: s.stepId } : {}),
+        // cr-1804：续跑新段步身份键加段缀——同 run 内与原段同号步不撞（前端键控配对）
+        ...(s.stepId !== undefined ? { stepId: s.seg > 0 ? `${s.stepId}~${s.seg}` : s.stepId } : {}),
         ...(s.firstTs !== undefined ? { ts: s.firstTs } : {}),
         ...(s.firstSeq !== undefined ? { seq: s.firstSeq } : {}),
         ...(reasoning !== '' ? { reasoning } : {}),

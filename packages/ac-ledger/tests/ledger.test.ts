@@ -515,7 +515,33 @@ describe('续跑读面（cr-667）', () => {
       for (const run of ['run-keep', 'run-drop']) {
         const st = svc.resumeStateFor(uuid, run);
         expect(typeof st === 'object' && st !== null && 'committedSteps' in (st as Record<string, unknown>)).toBe(true);
+        // cr-1804：步序基数 = 存量最大步 + 1（单步 run → 1）
+        expect((st as { stepBase: number }).stepBase).toBe(1);
       }
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  // cr-1804：存量续跑现场（同 runId、步序回落 0 重起）——前缀重建按段开桶：
+  // 不把两段并成一步（tool_calls 跨段混拼 = 协议错），步序基数取存量最大步 + 1。
+  it('cr-1804 存量续跑两段（步 0,1 → 回落 0）前缀分三步重建、stepBase = 2', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'resume-3' }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        journalStep(uuid: string, run: string, step: unknown): Promise<void>;
+        resumeStateFor(uuid: string, runId: string): unknown;
+      };
+      await svc.journalStep(uuid, 'run-seg', { index: 0, text: '原段零', toolCalls: [], toolResults: [], ts: 1000 });
+      await svc.journalStep(uuid, 'run-seg', { index: 1, text: '原段一', toolCalls: [{ id: 's1', name: 'pwsh', arguments: '{}' }], toolResults: [], ts: 2000 });
+      await svc.journalStep(uuid, 'run-seg', { index: 0, text: '续段零', toolCalls: [], toolResults: [], ts: 9000 });
+      const st = svc.resumeStateFor(uuid, 'run-seg') as { messages: Array<{ role: string; content: string }>; committedSteps: number; stepBase: number };
+      expect(st.messages.filter((m) => m.role === 'assistant').map((m) => m.content)).toEqual(['原段零', '原段一', '续段零']);
+      expect(st.stepBase).toBe(2);
     } finally {
       await fiber.dispose();
     }

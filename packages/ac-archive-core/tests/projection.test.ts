@@ -8,9 +8,11 @@ import { replayProjection, replayTokensFor } from '../src/projection.ts';
 import { domainFactsOf } from 'ac-ledger-core';
 import type { LedgerRow } from 'ac-ledger-core';
 
+// 同一步相位行恒同戳（journalStep 单次调用单戳——cr-1804 fold 段界判据依赖此不变量；
+// 异步时刻的同步号行会被判为续跑新段）
 const v2Rows = (run: string): LedgerRow[] => [
   { type: 'step/content', run, step: 0, text: '查一下', timestamp: 100, seq: 1 } as unknown as LedgerRow,
-  { type: 'step/tool-call', run, step: 0, toolCallId: 't1', name: 'run_code', arguments: '{}', timestamp: 101, seq: 2 } as unknown as LedgerRow,
+  { type: 'step/tool-call', run, step: 0, toolCallId: 't1', name: 'run_code', arguments: '{}', timestamp: 100, seq: 2 } as unknown as LedgerRow,
   { type: 'step/tool-call-result', run, toolCallId: 't1', result: { ok: true, output: '结果' }, timestamp: 102, seq: 3 } as unknown as LedgerRow,
   { type: 'run-end', run, finish: 'completed', timestamp: 103, seq: 4 } as unknown as LedgerRow,
   { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: Date.parse('2026-11-22T10:00:00.000Z'), seq: 5 } as LedgerRow,
