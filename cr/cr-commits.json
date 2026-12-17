@@ -1,6 +1,6 @@
 {
- "scannedHead": "8dd695ee8795cdd2505f4b969fe0da1c45a1b3a3",
- "generatedAt": "2026-12-17T09:22:47.991Z",
+ "scannedHead": "d183841f098309b691b4febd56700e21fb705e10",
+ "generatedAt": "2026-12-17T09:39:31.731Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12238,6 +12238,11 @@
     "sha": "7af88bb6cad719a14053c6040fab06eebad943e1",
     "date": "2026-12-17",
     "subject": "feat(settings): cr-1803 设置分层增工作区层（会话 → 工作区 → Agent → 全局 → 缺省）——登记条目内嵌 settings（ac-core-utils updateWorkspace 按单元 patch：对象替换 / null 删）+ 读取器 chain 增 W 候选 / unit 三层合成（全局打底 → W 覆盖 → Agent 覆盖，无 agentId 按在场层）+ 壳 WorkspaceShim 与宿主 workspace 薄面行（host.yml v7）同形 conversationSettings 读口（ac-ledger conversationWorkspaceOf 单源）+ PATCH /api/workspaces/:id settings 写口（形状闸）+ 设置「工作区设置」节（DeclaredUnitFields 自 ui-agents 下沉泛化 scope agent|workspace，settings:section order 11；双栏节壳下沉 ui-settings SettingsListFormLayout）；cr-1805/1806/1808 节收口——表单列不滚动（.ap 包裹样式漏共享）/ 单元各成分区撤「能力配置」伞形组 / 表单体右内边距扣滚动条槽；加行连锁 5 处计数断言同步，row-catalog / webui.yml 重生成"
+   },
+   {
+    "sha": "0c2ece00c688b41fbc807f0a57098d0b91c17c77",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1803~1811 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交入反向索引）"
    }
   ],
   "1804": [
@@ -12280,6 +12285,18 @@
     "sha": "8dd695ee8795cdd2505f4b969fe0da1c45a1b3a3",
     "date": "2026-12-17",
     "subject": "fix(settings): cr-1811 settingsOf 口接工作区层（cr-1803 漏项）——AgentsShim / AgentsService.settingsOf 增第三参 conversationId（全局 ∪ 工作区 ∪ Agent，与读取器同序；W 取法收 workspaceSettingsOf 单源），shell-tools 读取器 scope 补 conversationId，mcp / persona / datetime / skill / memory+dream / group 契约 / 垫片 security 消费点穿会话键（持会话键即传；ac-browser connection 进程级不接）；新增 4 例（垫片 / 主线 / shell-tools / memory）"
+   },
+   {
+    "sha": "d183841f098309b691b4febd56700e21fb705e10",
+    "date": "2026-12-17",
+    "subject": "fix(settings): cr-1812 settingsOf 工作区层补漏三处（cr-1811 普查漏项——可选调用形态 settingsOf?.( 未搜到）——ac-file-snapshots modeOf（VersionCall 自带会话键未传）/ ac-shell-subagent maxDepth（按发起会话 currentConversationId 取 W）/ ac-browser 连接模式（run → boot → doBoot → connection 穿第三参；W 层只在冷启动以发起会话键进链，运行中的一代不切换——进程级资源不按会话隔离）；新增 3 例 + 两处 boot 增 agents 桩装配；settings-layers.md 例外条目改裁决、browser-connection-modes §3.1 补 W 口径"
+   }
+  ],
+  "1812": [
+   {
+    "sha": "d183841f098309b691b4febd56700e21fb705e10",
+    "date": "2026-12-17",
+    "subject": "fix(settings): cr-1812 settingsOf 工作区层补漏三处（cr-1811 普查漏项——可选调用形态 settingsOf?.( 未搜到）——ac-file-snapshots modeOf（VersionCall 自带会话键未传）/ ac-shell-subagent maxDepth（按发起会话 currentConversationId 取 W）/ ac-browser 连接模式（run → boot → doBoot → connection 穿第三参；W 层只在冷启动以发起会话键进链，运行中的一代不切换——进程级资源不按会话隔离）；新增 3 例 + 两处 boot 增 agents 桩装配；settings-layers.md 例外条目改裁决、browser-connection-modes §3.1 补 W 口径"
    }
   ]
  }
