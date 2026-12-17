@@ -851,6 +851,9 @@ importers:
       ac-error-core:
         specifier: workspace:*
         version: link:../ac-error-core
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
     devDependencies:
       ac-extension-core:
         specifier: workspace:*
@@ -2872,6 +2875,9 @@ importers:
       ac-todo:
         specifier: workspace:*
         version: link:../ac-todo
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
       ac-ui-app:
         specifier: workspace:*
         version: link:../../apps/ui
@@ -3531,6 +3537,10 @@ importers:
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
   packages/ac-run-code-core:
+    dependencies:
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
     devDependencies:
       vitest:
         specifier: ^4.1.10
@@ -3621,6 +3631,9 @@ importers:
       ac-post-office:
         specifier: workspace:*
         version: link:../ac-post-office
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
     devDependencies:
       ac-durable-interaction:
         specifier: workspace:*
@@ -4042,11 +4055,20 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-tool-disclosure:
+    devDependencies:
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-tools:
     dependencies:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
     devDependencies:
       ac-extension-core:
         specifier: workspace:*

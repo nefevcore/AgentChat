@@ -29,7 +29,8 @@ import { Service, type Context } from '@agentchat/cordis';
 import { describeError } from 'ac-error-core';
 // run 寻址/工具规范化——cr-318 下沉 ac-core-utils 的词汇（本包仍是协议
 // owning，单源住纯库；其余三词汇包内无使用、不在本包导出）
-import { normalizeToolSpecs, runAddress } from 'ac-core-utils';
+import { runAddress } from 'ac-core-utils';
+import { normalizeToolSpecs } from 'ac-tool-disclosure';
 import type { LlmMessage, LlmToolCall, LlmToolSpec, LlmUsage } from 'ac-llm';
 import type { ToolCall, ToolResult } from 'ac-tools';
 import type {
@@ -726,6 +727,9 @@ export class AgentLoopService extends Service {
             // run 机制标记透传（cr-1404）：入向通道工具读 meta.inboundRequestId
             // 锚定配对条目（dispatch/reply）；与 origin 正交的结构化载荷通道。
             ...(request.meta !== undefined ? { meta: request.meta } : {}),
+            // 请求面透传（cr-1819）：自省类工具（help）据此限定可见集——与
+            // 越面闸同一份 request.tools，不泄露被收窄 / 模式入口工具
+            ...(Array.isArray(request.tools) ? { face: request.tools } : {}),
           };
           if (face === undefined || !offFace) {
             return this.ctx.tools.execute({
@@ -995,7 +999,8 @@ export class AgentLoopService extends Service {
 
   /**
    * 工具名清单 → LlmToolSpec[]（normalizeToolSpecs 规范化：字典序，
-   * 与注册/装卸时序解耦——M21/D4）
+   * 与注册/装卸时序解耦——M21/D4；cr-1819 起函数体经压缩投影——模型面 =
+   * 摘要 + 参数首分句，用法全文按需 help 工具取，回滚开关 disclosure: 'full'）
    */
   private toolSpecs(request: LoopRunRequest): LlmToolSpec[] | undefined {
     const specs = normalizeToolSpecs(this.ctx.tools.list(), request.tools);

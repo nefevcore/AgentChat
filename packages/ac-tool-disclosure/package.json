@@ -1,0 +1,17 @@
+{
+  "name": "ac-tool-disclosure",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "工具面渐进披露词法纯库（cr-1819，零 cordis 零 node 依赖）：注册面 ToolDefinition → 模型面（摘要 + 参数首分句，[action] 映射型不截）压缩投影 normalizeToolSpecs / projectToolSpec + 用法面渲染 renderToolHelp + 形状校验 validateToolArgs（报错即文档）+ 派生摘要 deriveSummary / 最近名 nearestName——loop 真面 / 估算面 / run_code SDK 块 / ac-tools help 工具四处同源（独立成包：走 ac-core-utils 入口会把 js-yaml 拖进 run_code worker 镜像，深路径 import 又触 R3）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { agentDir, PROFILE_FILE, readAgentConfig, readAgentProfileAt, resolveToolNames } from 'ac-agents-core';
 import { effectiveToolMode, narrowToolsByMode } from 'ac-agents';
 import { pairKey } from 'ac-core-utils';
+import { projectToolSpec } from 'ac-tool-disclosure';
 import { goalSnapshotOf } from 'ac-goal';
 import { todoListOf } from 'ac-todo';
 import { ReadOnlyJsonlDurableInteractionStore, type DurableInteraction } from 'ac-durable-interaction';
@@ -163,10 +164,14 @@ function staticToolDefs(
   const byName = new Map(defs.map((t) => [String(t.name), t]));
   return {
     names: narrowed,
+    // cr-1819：与壳内 toolDefs 同一压缩投影（摘要 + 参数首分句）
     defs: narrowed
       .map((n) => byName.get(n))
       .filter((t): t is Record<string, unknown> => t !== undefined)
-      .map((t) => ({ name: String(t.name), description: String(t.description ?? ''), parameters: (t.parameters ?? {}) as Record<string, unknown> })),
+      .map((t) => {
+        const spec = projectToolSpec(t as { name: string; description?: string; summary?: string; parameters?: Record<string, unknown> });
+        return { name: spec.name, description: spec.description ?? '', parameters: (spec.parameters ?? {}) as Record<string, unknown> };
+      }),
   };
 }
 

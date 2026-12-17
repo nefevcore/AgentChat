@@ -22,6 +22,7 @@
     "ac-config": "workspace:*",
     "ac-conv-settings": "workspace:*",
     "ac-core-utils": "workspace:*",
+    "ac-tool-disclosure": "workspace:*",
     "ac-credentials-core": "workspace:*",
     "ac-durable-interaction": "workspace:*",
     "ac-edit-core": "workspace:*",

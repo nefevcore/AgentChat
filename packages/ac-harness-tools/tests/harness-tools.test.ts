@@ -55,7 +55,8 @@ describe('ac-harness-tools run_harness', () => {
     const ctx = await boot([[toolsRow, undefined], [convSettingsRow, {}], [harnessRow, {}]]);
     const r1 = await exec(ctx, { name: 'run_harness', args: { harness: 'dsh', task: 'x' } });
     expect(r1.ok).toBe(false);
-    expect(r1.error).toContain('未知 harness');
+    // cr-1819：harness 是 schema enum——执行入口形状校验先于工具体收敛
+    expect(r1.error).toMatch(/不在合法值集|未知 harness/);
     const r2 = await exec(ctx, { name: 'run_harness', args: { harness: 'claude-code', task: '  ' } });
     expect(r2.ok).toBe(false);
     expect(r2.error).toContain('task 不能为空');

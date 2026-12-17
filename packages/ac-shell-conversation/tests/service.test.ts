@@ -976,9 +976,12 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     try {
       await seedTools(ctx, fibers);
       expect(conv.toolsCatalog().map((t) => ({ name: t.name, owner: t.owner }))).toEqual([
+        { name: 'help', owner: 'ac-tools' }, // 骨架行自注册的按需披露工具（cr-1819）
         { name: 'read', owner: 'test-tool-row' },
         { name: 'run_code', owner: 'test-tool-row' },
       ]);
+      // 播种 Agent 的 rows 是白名单（不含骨架行 tools）→ help 随面消失（设计如此：
+      // 真实装配态 AgentConfig.rows 缺席 = 全注册面，help 恒在）；本例只验常规面
       expect(conv.toolDefs()).toEqual({
         names: ['read'],
         defs: [{ name: 'read', description: '读文件', parameters: { type: 'object' } }],

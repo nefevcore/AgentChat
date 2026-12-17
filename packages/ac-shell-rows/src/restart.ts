@@ -63,6 +63,8 @@ export function makeRestartRow(options: RestartRowOptions): Plugin {
       const shellRestartScheduled = new Set<string>();
       const restartShellTool = {
         name: 'restart_shell',
+        // cr-1819 authored 摘要：与 restart_host 的派生首句近重复（cr-1284 §2.7.1 唯一近重复对）
+        summary: '重启本壳（当前 Agent 进程，退出码 42 优雅重启由宿主重拉）——改了壳侧装载行（shell.yml / 你的行集点名的包）且需运行时生效时才调；调用后立即收尾给终稿',
         description:
           '改了本壳装载的代码或装配、且需要它在运行时生效（继续开发/验证/交付）时才调本工具——壳不热更新，不重启则本壳一直跑旧代码（测试全绿 ≠ 本壳已生效；只改码不跑即无需重启）。触发判据（满足即调，无需用户指示）：① install_plugin 定型插件后——新插件行需新壳装配进直调面；② 改动了壳侧装载行源码——壳基座（apps/catalog/profile/shell.yml）或你的行集点名的包（如 ac-shell-rows、ac-agent-loop、ac-tools）；③ 壳内状态坏自愈。时序：调用即排程但壳仍在运行——行集/内存状态本轮内不会更新；请立即停止不必要的工具调用、收尾并给出终稿（写明当前进度与重启后的下一步——终稿是重启后的接力上下文）。壳以重启码 42 优雅退出（不丢消息、不计崩溃熔断），宿主自动重拉；重启完成收到「已重启」通知后按终稿继续，勿重做已完成步骤。同一轮内只调一次。改的是宿主侧代码（host.yml 点名的包 / apps/host）→ 用 restart_host。',
         parameters: { type: 'object', properties: {}, required: [] },
@@ -100,6 +102,8 @@ export function makeRestartRow(options: RestartRowOptions): Plugin {
 
       const restartHostTool = {
         name: 'restart_host',
+        // cr-1819 authored 摘要：与 restart_shell 显式区分（宿主 vs 壳 / 调用后继续 vs 收尾）
+        summary: '重启宿主进程（apps/host，退出码 42 优雅重载，本壳与当前 run 不受影响）——改了宿主侧装载行（host.yml 点名的包 / apps/host）且需运行时生效时才调；调用后继续当前任务',
         description:
           '改了宿主装载的代码、且需要它在运行时生效（继续开发/验证/交付）时才调本工具——宿主进程不热更新，不重启则运行的一直是旧代码（测试全绿 ≠ 运行时已生效；只改码不跑即无需重启）。触发判据（满足即调，无需用户指示）：改动了宿主侧装载的源码——宿主基座（apps/catalog/profile/host.yml）点名的包（ac-host-rows、ac-post-office、ac-web-server、ac-host-webui 等）、apps/host 源码、宿主侧基座文档/装配（apps/catalog/）；或宿主侧状态坏、宿主级行集目录/插件库变更需重载。机制：「退出即复活」的无损重载原语（退出码 42 优雅重启，非停机窗口、非崩溃）——拉起恒归活壳探测，supervisor 在场时为其快路；webui 短暂断连后恢复。保壳保 run：模型调用不经过宿主，本壳与当前 run 不受影响——调用后继续当前任务即可，run 终稿在宿主恢复后送达。回执为壳侧送达确认（宿主退出后无法自回响应——crashed/超时类结果不等于失败）；重启完成后新宿主自动向本会话投「宿主已重启完成」机制通知——收到通知即知换代完成，无需自行探测宿主状态。批处理/迁移等宿主静止期执行（idle 宿主只在 run 收束时写盘，「需要停机窗口」的担忧通常不存在）。改的只是壳侧装载面（shell.yml 或你的行集点名的包）→ 用 restart_shell，不用本工具。',
         parameters: { type: 'object', properties: {}, required: [] },

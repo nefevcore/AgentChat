@@ -141,9 +141,11 @@ describe('ac-fs-tools', () => {
     expect(r.output.first_changed_line).toBe(2);
     expect(r.output.readback).toContain('2 REPLACED');
     expect(fs.readFileSync(path.join(root, 'e.txt'), 'utf-8')).toBe('alpha\nREPLACED\ngamma\n');
+    // cr-1819：旧形态由 ac-tools 执行入口按 schema 收敛（缺 required 即拒绝 + 内联用法全文）
     const legacy = await exec(ctx, { name: 'edit', args: { file_path: 'e.txt', input: '[x#1]' } });
     expect(legacy.ok).toBe(false);
-    expect(legacy.error).toContain('已移除');
+    expect(legacy.error).toContain('缺必填参数 old_string');
+    expect(legacy.error).toContain('edit 用法全文');
   });
 
 

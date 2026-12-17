@@ -7,6 +7,7 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import { ToolsService } from './service.ts';
+import { createHelpTool } from './help.ts';
 
 export const name = 'ac-tools';
 
@@ -19,8 +20,18 @@ export const extension: ExtensionMeta = {
   automatic: true,
 };
 
-export function apply(ctx: Context) {
-  ctx.plugin(ToolsService);
+export async function apply(ctx: Context) {
+  await ctx.plugin(ToolsService);
+  // help 工具（cr-1819 按需披露）：骨架行自注册——恒在菜单 ⇒ 恒在面内；
+  // 可见面经 call.face 与真 run 同源（不泄露被收窄 / 模式入口工具）。
+  // 取服务走 ctx.get（无 inject）：本行即 tools 的提供方，inject 自身成环；
+  // 服务就绪须 await 嵌套 fiber（插件 apply 延后一拍）。register 的 fiber
+  // 归属取调用方 ctx——行 apply 期调用即归属本行（owner = 'ac-tools'，
+  // rowToolFace 的 fiber 名桥可回 'tools' 行 id；在 ToolsService 构造器内
+  // 注册会归属嵌套 fiber 'ToolsService'，桥不到行 id）
+  const tools = ctx.get('tools', false) as ToolsService | undefined;
+  if (tools === undefined) throw new Error('[ac-tools] ToolsService 未就绪——help 工具无法自注册');
+  tools.register(createHelpTool(tools));
 }
 
 // 契约出口：域类型（contract.ts）+ 事件目录类型增强（events.ts）
@@ -28,6 +39,7 @@ export type * from './contract.ts';
 export type {} from './events.ts';
 
 export { ToolsService } from './service.ts';
+export { createHelpTool, HELP_TOOL_NAME, HELP_MAX_NAMES } from './help.ts';
 
 // agentOf 命名读取器（M25 §3.2：owning 包导出，类型锚定自家 contract）
 export { agentOfExecution, agentOfToolTransform, agentOfToolCall } from './readers.ts';

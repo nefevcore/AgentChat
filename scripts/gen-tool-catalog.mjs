@@ -70,6 +70,8 @@ try {
       name: t.name,
       description: t.description ?? '',
       parameters: t.parameters ?? {},
+      // authored 摘要（cr-1819）：静态估算面与真 run 同派生口径需要它
+      ...(typeof t.summary === 'string' && t.summary !== '' ? { summary: t.summary } : {}),
       owner: t.owner,
       ...(t.requiredTags ? { requiredTags: t.requiredTags } : {}),
       ...(t.needPermission ? { needPermission: true } : {}),

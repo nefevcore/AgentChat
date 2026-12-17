@@ -1,8 +1,8 @@
 # 工具 schema 渐进披露（tool-schema-progressive-disclosure-plan）
 
 > 性质：实施计划——模型可见工具 schema 的瘦身（摘要面）+ `tools_help` 按需披露全文，压低每请求常驻的 schema 占比。
-> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八），tc-base 面的 P1–P4 仍未动。
-> 读者：实施 superagent E1 前半（工具面渐进披露）的人；动 `ac-core-utils` / `ac-tools` / `ac-run-code-core` / `ac-shell-conversation` 的工具面投影前先读本档。
+> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八）；cr-1819 2026-12-17 落地 tc-base 面 P1–P4（§九：压缩投影三面同源 + help 工具 + 报错即文档 + authored summary）。
+> 读者：实施 superagent E1 前半（工具面渐进披露）的人；动 `ac-tool-disclosure` / `ac-tools` / `ac-run-code-core` / `ac-shell-conversation` 的工具面投影前先读本档。
 
 ## 〇、结论速查
 
@@ -14,6 +14,7 @@
 | 收益 | 真实面 4.76K → 3.46K（P1，只改工具描述，−27%）→ 3.26K（P3 参数描述分级，−31%）；删净参数描述可到 1.97K（−59%，不采纳）；SDK 块 −29%（§二） |
 | 不做什么 | 不做工具面的动态解锁/收窄（`tool_search`）：实测每 run 至少 3 次面增长 × 每次 `(M−1)·P̄·hit` 的整段历史失效 = 11–197 倍亏损；判据 `ΔS > P̄/N` 现行全部 Agent 不满足（§2.5） |
 | run_code 侧先落地了什么 | **cr-1801（2026-12-17）**：SDK 块改索引（摘要 + 类型签名，−69%）+ worker 内置 `tools.help(name)` 同步取全文 + 参数校验失败即内联全文；调用面 / 门禁零变化，不新增注册工具（§八） |
+| tc-base 面落地了什么 | **cr-1819（2026-12-17）**：`normalizeToolSpecs` 缺省压缩（摘要 + 参数首分句，`[a/b]` 映射型不截；`__standard__` 面 −25%）+ 契约 `summary` / `help()` / `ToolCall.face` + `help` 工具（ac-tools 骨架行：目录 / 全文 / 最近名）+ `ToolsService.execute` 入口报错即文档；词法独立纯包 `ac-tool-disclosure` 四面同源（§九） |
 | 行为面变不变 | 不变——工具名集合、参数 JSON Schema 结构、门禁（`discover` / `formDeniedBy`）全部原样；变的只有文字面 |
 | 多跑一轮值不值 | **只有偶发才值**：单次 help 往返 = 该步整份 prompt，约等于一个 run 全部 schema 收益的 5–66 倍；盈亏平衡调用率 1.5%（`news`）～22%（`creator` mean）/ 中位约 9–15%（§2.4）。实测参数类失败仅 0.01% → 真需求远低于门槛；一旦当常规前置步骤就净亏 |
 | 那主修复路径是什么 | **报错即文档**：校验失败的错误文本内联该工具参数表 + 摘要（零额外轮次，只在真错时付），`tools_help` 退为主动深查补通道（§3.5） |
@@ -396,10 +397,10 @@ normalizeToolSpecs(defs, names, {
 
 | 批 | 内容 | 测试标准（过程门） | 验证目标（目的态） |
 |---|---|---|---|
-| P1 投影单源（摘要档） | `summary` 契约 + `deriveSummary` + `normalizeToolSpecs` 选项 + 估算面同口径 + 测量脚本 | typecheck / test:unit / check:deps / 定向 eslint；`ac-core-utils`、`ac-shell-conversation`、`ac-run-code-core` 定向 vitest | 模型面字节下降 ≥20%，**`parameters` 逐字节等价**（本批不动参数描述）；管理面（`toolsCatalog`）全文不变；空描述工具不产空摘要 |
-| P2 摘要覆盖 | 14 个高频工具写 `summary`（subagent / browser / run_code / pwsh / read / write / edit / ask_questions / todo / goal / web_search / restart_* / load_skill；submit_issue 已随 issue 功能退役 cr-1793） | 同上 + `summary ⊆ description` 断言测试 | 高频工具摘要含「一条硬约束」；派生摘要与覆盖摘要混用不产生双轨叙事 |
-| P3 参数描述分级 | 按 §2.7.2 三档分级（A 可截 / B 保单位格式子句 / C 豁免）+ `compactParameters` + **BFCL 基线臂（P3 前）与对照臂（P3 后）** | 同上 + `ac-core-utils` 定向 vitest（截断边界：分句、嵌套、`enum`、单位子句保留）+ BFCL 两臂分开看「选择准确率 / 参数匹配率」 | 字节再降 ≥4 个百分点；两臂**选择准确率与参数匹配率各自差 ≤1 题/类目**，否则回滚该档（C 档豁免已验证生效：`browser`/`subagent` 参数描述逐字节不变） |
-| P4 报错即文档 + `tools_help` | ① `validateInvoke` / 工具侧校验错误内联参数表 + 摘要（主路径）；② `tools_help` 注册 + 目录/全文/未知名 + 输出预算；③ help 结果标记 `injectSource` 不进跨 run 重放 | 同上 + `ac-tools` 定向 vitest + `apps/shell` 面级 e2e（可见面不泄露未装载工具、help 行不回放） | 参数类失败后**无需额外轮次**即可自修（错误文本自带参数表）；无参一次调用拿到面内全部摘要；help 正文不进入下一 run 的请求 |
+| P1 投影单源（摘要档） | `summary` 契约 + `deriveSummary` + `normalizeToolSpecs` 选项 + 估算面同口径 + 测量脚本。**cr-1819 已落地**：词法独立纯包 `ac-tool-disclosure`（走 ac-core-utils 入口会把 js-yaml 拖进 run_code worker 镜像、深路径 import 触 R3），loop 真面 / `toolDefs()` / 宿主 `staticToolDefs` / SDK 块四处同源 | typecheck / test:unit / check:deps / 定向 eslint；`ac-tool-disclosure`、`ac-shell-conversation`、`ac-run-code-core` 定向 vitest | 模型面字节下降 ≥20% ☑（`__standard__` 27 工具面 −26%，§九）；`parameters` 结构逐字节等价 ☑；管理面全文不变 ☑ |
+| P2 摘要覆盖 | 14 个高频工具写 `summary`（…）。**cr-1819 首批**：read / edit / goal / todo / restart_shell / restart_host（派生首句不佳或近重复者）；其余派生摘要实测够用，不逐个覆盖 | 同上（`summary ⊆ description` 锁未取——约束 authored 摘要必是子串会把摘要写得别扭；改注册期超限 warn ≤AUTHORED_SUMMARY_MAX） | 高频工具摘要含「一条硬约束」☑ |
+| P3 参数描述分级 | 按 §2.7.2 三档分级…。**cr-1819 改规则即判据**：参数描述 → 首分句 ≤80，「`[a/b]` 释义」映射型描述恒不截（等价于 C 档豁免但不手写名单不算档位）；BFCL 两臂仍待跑 | `ac-tool-disclosure` 定向 vitest（截断边界：分句、嵌套、`enum`、映射型不截）☑；BFCL 两臂 ☐ | 字节再降 ≥4 个百分点 ☑（C 档豁免生效：`browser`/`subagent` 映射型参数描述逐字节不变）；BFCL 门槛 ☐ |
+| P4 报错即文档 + `tools_help` | ① … ② … ③ …。**cr-1819 已落地**（名 `help`，注册于 ac-tools 骨架行）：① `ToolsService.execute` 入口三项形状校验（与 `validateInvoke` 同一实现 `validateToolArgs`）失败内联 `renderToolHelp`，waterfall 之前拒绝（不弹审批卡）；② 目录 / 全文（schema + 契约 `help()`）/ 未知名；可见面 = `ToolCall.face`（loop 透传 request.tools）；③ **不做**跨 run 重放跳过——需拆 assistant.tool_calls 侵入账本回放，且 KV 命中价下携带 0.27K/步 vs 重取一次往返 + 全价，中位 3 步/run 携带更便宜 | `ac-tools` 定向 vitest ☑（before-execute 不进 / after-execute 照 emit / face 不泄露 / 三形态） | 参数类失败零额外轮次自修 ☑；无参一次调用拿到面内目录 ☑ |
 | P4b per-tool `help`（可选） | 投影期给「文档重」工具注入 `help` + `execute` 前置拦截 + `validateInvoke` 豁免；**按面开关**（`ΔS·N > P̄` 成立才开） | 同上 + 三专项测试：help 不触发权限门、help:true 跳过 required、注入不进注册面 | 命中工具参数描述可再移走 ≤80%；`news`/`writer` 类面**默认关闭**且验证确实关闭 |
 | P5 SDK 块 | `projectTool` 同源瘦身 + `tools.tools_help` 进 SDK。**cr-1801 已落地（run_code 限定，形态改为索引化）**：索引 = 摘要 + 类型签名，全文经 worker 内置 `tools.help(name)` 同步取 + 报错即文档——不新增注册工具，§3.4 的 `tools_help` 对 tc-base 面仍待做 | 同上 + `ac-run-code-core` 定向 vitest（投影快照更新） | 程序化块字节下降 ≥25%（cr-1801 实测 −69%），签名与运行时桥接仍同名同构 ☑ |
 | P6 端到端评估 | 真实任务面两臂（瘦身前后）各跑一组编码/调研任务，比 promptTokens、工具误用次数与 **`tools_help` 调用率** | 人工观察 + usage / 子调用日志对拍 | `promptTokens` 中位下降 ≥20%；误用（未知工具/缺参）次数不增；**help 调用率 <5%/run**（超线即判定摘要不足，回补 `summary` 而非放任） |
@@ -460,4 +461,21 @@ normalizeToolSpecs(defs, names, {
 
 实测：25 工具面常驻块 18 511 → 6 249 字符（≈7.2K → 2.25K tok，−69%）。调用面不变：`resolveEffectiveTools` → `validateInvoke` → `ctx.tools.execute` 全门禁原样，披露与授权解耦——这正是「不做动态解锁」（§2.5）在程序化侧的落地形态：面不变、只变用法告知。残余风险与裁决表见 `cr/logs/cr-1801.md`。
 
-> 变更登记：cr-1284 2026-11-24 立项（plan，调研 + 方案）；cr-1801 2026-12-17 run_code 侧落地（§八、§四 P5 行注、结论速查补一行）。
+## 九、tc-base 面落地记录（cr-1819 2026-12-17）
+
+| 面 | 形态 | 归位 |
+|---|---|---|
+| 模型面（provider `tools[]`） | `normalizeToolSpecs(defs, names, disclosure)` 缺省压缩：description = `summary ?? 首句派生`（≤100）；参数描述首分句 ≤80，**`[a/b]` 映射型描述恒不截**（规则即判据，替代 §2.7.2 三档名单）；结构逐字节不变；`{ description: 'full', paramDesc: 'full' }` 回滚开关 | `ac-tool-disclosure`（零依赖纯包——走 ac-core-utils 入口会把 js-yaml 拖进 run_code worker 镜像，深路径 import 触依赖卫生 R3；先例 ac-conv-keys） |
+| 估算面 | `toolDefs()` / 宿主 `staticToolDefs` 经同一 `projectToolSpec`（Token 仪表与真 run 同口径）；`tool-catalog.json` 投影补 `summary` | `ac-shell-conversation` / `ac-host-webui` / `scripts/gen-tool-catalog.mjs` |
+| SDK 块 | `deriveSummary` / `nearestName` / `validateToolArgs` 上移共享；`toolDoc` 追加契约 `help()`；`PROJECTION_EXCLUDE += help` | `ac-run-code-core` |
+| 契约 | `ToolDefinition.summary?`（≤110 注册期超限 warn）/ `ToolDefinition.help?()`（用法面增量）/ `ToolCall.face?`（loop 透传 request.tools） | `ac-tools/src/contract.ts` |
+| help 工具 | ac-tools 骨架行自注册（owner = 'ac-tools'，`rows.tools = [help]`）：无参 = 面内目录（name + 摘要）；`names[]`（≤8）= `renderToolHelp`（description 全文 + 参数表 ★/类型/枚举/描述全文 + `help()`）；未知名 = 最近名。可见面 = `call.face`；不挂 discover（挂了即「模式入口」，破坏 `isModeToolFace` 等式；程序化档经 `narrowToolsByMode` 自动隐藏） | `ac-tools/src/help.ts` |
+| 报错即文档 | `ToolsService.execute` 入口、waterfall 之前：缺 required / enum 错值 / `additionalProperties:false` 未知键 → ok:false 内联用法全文；before-execute 不进（不弹审批卡），after-execute 照 emit（账本终值行不断链） | `ac-tools/src/service.ts` + `validateToolArgs` |
+| authored summary | read / edit / goal / todo / restart_shell / restart_host（派生首句切在括号中段或近重复者） | 各工具行 |
+| 指引段瘦身 | GUIDELINES_GOAL（200 → 95 字）/ GUIDELINES_SUBAGENT（400 → 235 字）：词形住映射型参数描述（模型面恒不截），段只留策略与纪律；GUIDELINES_TIMER 不动（timer 是 host-face 远程工具，`ToolSourceFace` 无 summary 通道，词汇表只住描述） | `ac-goal` / `ac-shell-subagent` |
+
+与 §三 / §四 的偏离（裁决表见 `cr/logs/cr-1819.md`）：① 加契约 `help()`——它是增量（示例 / 踩坑）不是 schema 第二份拷贝；② help 结果不做跨 run 重放跳过——需拆 assistant.tool_calls，KV 命中价下携带 0.27K/步比重取便宜；③ 中央校验是行为面变化——此前 tc-base 零参数校验、工具体自报，现按 schema（含 MCP inputSchema）先收敛，fs-tools edit 的旧形态迁移引导随之退役。
+
+实测（`__standard__` tc-base 面 26 工具含 help）：21 500 → 16 076 字符（−25%，含 help 自身 ~450；≈ 8.25K → 5.79K tok）；browser 5 468 → 3 654 / subagent 3 789 → 2 840 仍是两大头（结构移不走，再压需重构其参数 schema）。
+
+> 变更登记：cr-1284 2026-11-24 立项（plan，调研 + 方案）；cr-1801 2026-12-17 run_code 侧落地（§八、§四 P5 行注、结论速查补一行）；cr-1819 2026-12-17 tc-base 面落地（§九、§四 P1–P4 行注、结论速查补一行）。

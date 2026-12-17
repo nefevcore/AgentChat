@@ -128,7 +128,8 @@ describe('computer 工具行（cr-1791）', () => {
     const { ctx } = await boot();
     expect((await exec(ctx, { action: 'left_click', coordinate: [5000, 10] })).error).toMatch(/超出截图像素范围/);
     expect((await exec(ctx, { action: 'key', text: 'Volume_Up' })).error).toMatch(/不支持的按键名/);
-    expect((await exec(ctx, { action: 'teleport' })).error).toMatch(/未知 action/);
+    // cr-1819：action 是 schema enum——ac-tools 执行入口的形状校验先于工具体收敛（报错即文档）
+    expect((await exec(ctx, { action: 'teleport' })).error).toMatch(/不在合法值集|未知 action/);
   });
 
   it('无活跃 run（无会话键）→ 注入报可读错误', async () => {

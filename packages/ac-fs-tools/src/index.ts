@@ -288,6 +288,8 @@ type VersionsFace = {
     description:
       '读取文本文件并返回带行号的内容（output: { path, content: "1:…\\n2:…", size, total_lines, … }）；read 同时登记文件版本票据——后续 edit/write 据此检测陈旧写（文件被其他执行流/命令改过则拒绝）；note 含「已被修改」= 相对你上次读取变了，此前读过的页可能过时。'
       + 'file_path 是目录时返回条目清单（output: { path, type: "directory", items: Array<{ name, type: "file"|"directory" }>, count }——目录在前、按名排序，条目是对象数组不是字符串数组）。',
+    // cr-1819 authored 摘要：派生首句会带 output 形状（用法非选型）
+    summary: '读取文本文件（带行号；大文件可能截断，按 offset/limit 分页；登记版本票据供 edit/write 陈旧检测）；路径是目录时返回条目清单',
     parameters: {
       type: 'object',
       properties: {
@@ -571,6 +573,7 @@ type VersionsFace = {
     needPermission: true,
     // risk 自评（cr-1078 遗留项①A）——判定与 write 同款（详见 write 注释；含 cr-1654 共享预授权）
     risk: (args, call) => (isPlainRelativePath(readPathArg(args)) || sharedTo(call, readPathArg(args)) ? 'allow' : 'ask'),
+    summary: '替换文本编辑现有文件（old_string 须在文件中唯一、从 read 输出原样复制；文件被他人改过则拒绝——重新 read 再编辑）',
     description: '通过替换文本内容来编辑文本文件。old_string 必须在文件中唯一、从 read 输出原样复制，须与 new_string 不同；行首缩进不同的文本会被拒绝（精确唯一即可——仅当 old_string 自身重复时才要求扩大上下文）。json/代码文件写回前做语法预检。版本保护：文件自你上次 read 后被其他执行流/Agent/命令修改过则拒绝，返回变更归因与 diff——重新 read 后再编辑。',
     parameters: {
       type: 'object',
@@ -586,22 +589,12 @@ type VersionsFace = {
       let filePath = '';
       let fileAbs: string | undefined; // 解析后绝对路径提升到 try 外——catch 的纠偏提示需要它（cr-1564）
       try {
-        // 已移除的旧形态：明确迁移引导（而非神秘报错）
-        if (typeof args.input === 'string' && args.input.trim().length > 0) {
-          return {
-            ok: false,
-            error: 'Hashline DSL（input 参数）已移除。请改用 old_string/new_string 文本匹配：先 read 复制原文，再 edit(file_path, old_string, new_string)。',
-          };
-        }
-        if (Array.isArray(args.edits) && args.edits.length > 0) {
-          return {
-            ok: false,
-            error: 'edits[] 批量编辑已移除。多处修改请并行发多个 edit 调用（每次 edit(file_path, old_string, new_string) 改一处）。',
-          };
-        }
+        // cr-1819：旧形态（input / edits[] / camelCase）迁移引导退役——ac-tools 执行
+        // 入口按 schema 收敛（缺 old_string / 未知键即拒绝并内联参数表），工具体
+        // 走到这里的 args 必已含三个 required 参数
         filePath = readPathArg(args);
-        const oldText = args.old_string ?? args.oldString;
-        const newText = args.new_string ?? args.newString;
+        const oldText = args.old_string;
+        const newText = args.new_string;
         if (typeof oldText !== 'string' || oldText.length === 0) {
           return { ok: false, error: '缺少 old_string 参数（要替换的原文，可从 read 输出原样复制）。' };
         }

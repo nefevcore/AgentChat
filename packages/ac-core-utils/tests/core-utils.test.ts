@@ -1,7 +1,7 @@
 // ============================================================
 // ac-core-utils：跨行协议纯函数（GROUP_HINT_META/isGroupHint、maxSeqOf、
-// runAddress/pairKey/memberStreamKey/ARCHIVE_REVIEW_META/isArchiveReviewRun/
-// normalizeToolSpecs)
+// runAddress/pairKey/memberStreamKey/ARCHIVE_REVIEW_META/isArchiveReviewRun；
+// normalizeToolSpecs cr-1819 迁 ac-tool-disclosure）
 // persona 解析词法测试住 tests/persona.test.ts（cr-321 随迁）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -23,7 +23,6 @@ import {
   maxSeqOf,
   memberStreamGroupOf,
   memberStreamKey,
-  normalizeToolSpecs,
   pairKey,
   participantsOfKey,
   runAddress,
@@ -153,32 +152,7 @@ describe('ARCHIVE_REVIEW_META / isArchiveReviewRun（机制 run 标记）', () =
   });
 });
 
-describe('normalizeToolSpecs（M21/D4 字典序规范化）', () => {
-  const defs = [
-    { name: 'zulu_tool', description: 'z' },
-    { name: 'alpha_tool', description: 'a' },
-    { name: 'mid_tool', description: 'm' },
-  ];
-  it('按工具名字典序输出，与注册序无关', () => {
-    const names = normalizeToolSpecs(defs, undefined).map((t) => t.function.name);
-    expect(names).toEqual(['alpha_tool', 'mid_tool', 'zulu_tool']);
-  });
-  it('names 白名单过滤后仍字典序；空清单 = 空集', () => {
-    const names = normalizeToolSpecs(defs, ['zulu_tool', 'alpha_tool']).map((t) => t.function.name);
-    expect(names).toEqual(['alpha_tool', 'zulu_tool']);
-    expect(normalizeToolSpecs(defs, [])).toEqual([]);
-  });
-  it('shape：type=function，description/parameters 缺省省略', () => {
-    expect(normalizeToolSpecs([{ name: 'bare' }], undefined)).toEqual([
-      { type: 'function', function: { name: 'bare' } },
-    ]);
-    const withParams = normalizeToolSpecs(
-      [{ name: 'p', parameters: { type: 'object' } }],
-      undefined,
-    );
-    expect(withParams[0].function.parameters).toEqual({ type: 'object' });
-  });
-});
+// normalizeToolSpecs 测试随本体迁 ac-tool-disclosure/tests（cr-1819）
 
 describe('maxSeqOf', () => {
   it('空集 / 全无 seq → undefined', () => {

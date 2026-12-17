@@ -7,6 +7,9 @@
 // cr-1801 渐进披露：投影 = 索引（一行摘要 + 类型签名），用法全文按需——
 // buildToolDocs 产全文表经 init 注入、worker 内置 tools.help(name) 同步查表；
 // 参数校验失败即内联该工具全文（报错即文档，cr-1284 §3.5）。调用面不变。
+// cr-1819：派生摘要 / 用法全文渲染 / 形状校验 / 最近名 词法上移纯包
+// ac-tool-disclosure（tc-base 面与 SDK 块同源——零依赖，worker 镜像零传递
+// 膨胀），re-export 保既有导入面。
 //
 // 同源纪律（research §六.2）：投影源 = resolveToolNames 解析后的
 // 生效工具集（与 loop 送 LLM 的 normalizeToolSpecs 同入参口径）——
@@ -16,13 +19,21 @@
 // KV cache（M2a 语义）：输出按工具名字典序稳定、内容确定——
 // 工具集不变则字节不变，声明块可安全进系统提示前缀。
 // ============================================================
+import { deriveSummary, SUMMARY_MAX, nearestName, resolveSummary, validateToolArgs } from 'ac-tool-disclosure';
+
+// 兼容 re-export（既有导入面：ac-run-code 测试 / 下游取 deriveSummary 调参）
+export { deriveSummary, SUMMARY_MAX };
 
 /** 投影输入的极小工具形状（ToolDefinition 的子集——纯库不依赖契约包运行时） */
 export interface ProjectedToolDef {
   name: string;
   description?: string;
+  /** 模型常驻面摘要覆盖值（cr-1819 契约 summary）——索引条目优先采用 */
+  summary?: string;
   /** JSON Schema 参数表 */
   parameters?: Record<string, unknown>;
+  /** 用法面（cr-1819 契约 help）：示例 / 踩坑；toolDoc 追加到描述之后 */
+  help?: () => string;
 }
 
 /** 投影选项 */
@@ -56,9 +67,10 @@ export interface ProjectionOptions {
  * 投影）与前置校验（tool.ts invoke 桥）双端同源消费：注入端经
  * buildSdkProjection 过滤、校验端经 validateInvoke 过滤（能力面含不挂
  * injection:'mode' 的 list_tools——只靠 mode 过滤挡不住，名单是校验端
- * 唯一闸）。名单改一处两端齐动。
+ * 唯一闸）。名单改一处两端齐动。help（cr-1819）：tc-base 面的按需披露工具——
+ * 程序化侧由 worker 内置同步成员 tools.help 覆盖，注册工具进索引只会双轨。
  */
-export const PROJECTION_EXCLUDE = ['run_code', 'list_tools'];
+export const PROJECTION_EXCLUDE = ['run_code', 'list_tools', 'help'];
 
 /** 内置程序书写纪律（程序化互斥形态注入用；并存形态不注入投影块） */
 export const DEFAULT_GUIDANCE = [
@@ -203,16 +215,20 @@ function signatureLine(def: ProjectedToolDef): string {
 }
 
 /**
- * 工具用法全文（cr-1801 按需披露体）：描述全文 + @param + 签名——tools.help(name)
- * 的返回值与参数校验失败内联的文档是同一份（报错即文档，cr-1284 §3.5）。
+ * 工具用法全文（cr-1801 按需披露体）：描述全文 + 契约 help + @param + 签名——
+ * tools.help(name) 的返回值与参数校验失败内联的文档是同一份（报错即文档，
+ * cr-1284 §3.5）。
  */
 export function toolDoc(def: ProjectedToolDef): string {
   const lines: string[] = [];
   const doc = (def.description ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  // 契约 help（cr-1819）：工具自定义用法面（示例 / 踩坑）接在描述之后、@param 之前
+  const extra = def.help !== undefined ? def.help().split('\n').map((l) => l.trim()).filter(Boolean) : [];
   const params = paramDocLines(def);
-  if (doc.length > 0 || params.length > 0) {
+  if (doc.length > 0 || extra.length > 0 || params.length > 0) {
     lines.push(`  /**`);
     for (const l of doc) lines.push(`   * ${escJsdoc(l)}`);
+    for (const l of extra) lines.push(`   * ${escJsdoc(l)}`);
     for (const pl of params) lines.push(`   * ${escJsdoc(pl)}`);
     lines.push(`   */`);
   }
@@ -222,49 +238,9 @@ export function toolDoc(def: ProjectedToolDef): string {
 
 /** 索引条目（常驻面，cr-1801）：一行摘要 + 签名——选型信息够用、结构齐全可直接调用；用法全文按需取 */
 function indexEntry(def: ProjectedToolDef): string {
-  const summary = deriveSummary(def.description);
+  // authored summary 优先（cr-1819 契约字段）——与 tc-base 模型面同一派生口径
+  const summary = resolveSummary(def);
   return (summary !== '' ? `  /** ${escJsdoc(summary)} */\n` : '') + signatureLine(def);
-}
-
-/** 索引摘要上限（字符）——选型信息（是什么 / 何时用）够用即可；用法全文经 tools.help 按需取 */
-export const SUMMARY_MAX = 100;
-
-const OPENERS = '([{（「『“‘《【〈';
-const CLOSERS = ')]}）」』”’》】〉';
-
-/**
- * 工具描述 → 索引摘要（cr-1801）。软换行归一为空格；整体 ≤ 上限原样返回；
- * 否则切首个顶层句读（。；！？——括号 / 引号内不算：cr-1284 §2.7.1 实测朴素
- * 首句切分 68 工具里 9 个断在未闭合括号内）；首句仍超限 → 上限处回退到顶层、
- * 再退到最近的顶层分隔（、，：）截断加「…」——绝不在括号 / 引号内断开。
- */
-export function deriveSummary(description: string | undefined, max: number = SUMMARY_MAX): string {
-  const text = (description ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).join(' ');
-  if (text.length <= max) return text;
-  // top[i] = 位置 i 之前深度归零（i 处可切）
-  const top: boolean[] = [true];
-  let depth = 0;
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"') quoted = !quoted;
-    else if (OPENERS.includes(ch)) depth++;
-    else if (CLOSERS.includes(ch) && depth > 0) depth--;
-    top.push(depth === 0 && !quoted);
-  }
-  for (let i = 0; i < max; i++) {
-    if (top[i] && '。；;！？'.includes(text[i])) return text.slice(0, i + 1).replace(/[。；;！？\s]+$/, '');
-  }
-  let cut = max;
-  while (cut > 0 && !top[cut]) cut--;
-  const floor = Math.floor(max * 0.4);
-  if (cut < floor) cut = max;
-  else {
-    for (let i = cut - 1; i >= floor; i--) {
-      if (top[i] && '、，,：'.includes(text[i])) { cut = i; break; }
-    }
-  }
-  return text.slice(0, cut).replace(/[\s、，,：]+$/, '') + '…';
 }
 
 /**
@@ -365,6 +341,7 @@ function findUnclonable(
  *   · enum 参数值不在字面量联合内（附合法值集）；
  *   · additionalProperties:false 的 schema 传未知键（开放 schema 缺省
  *     放行——JSON Schema 缺省语义即开放世界，防第三方工具误伤）。
+ *   （后三项 = validateToolArgs，与 ac-tools 执行入口同一实现，cr-1819）
  * 深度：顶层参数级（嵌套对象内层不递归——浅校验拦截绝大多数 typo，深度
  * 校验的复杂度/误伤比不划算）。校验失败 = 子调用在 postMessage 回程前
  * 拒绝，模型在程序内当场拿到可修错误（省一轮往返）。
@@ -373,58 +350,24 @@ export function validateInvoke(
   defs: readonly ProjectedToolDef[],
   name: string,
   // 输入面按 unknown 收：args 来自 worker 结构化克隆透传（零参调用 `tools.x()`
-  // 即 undefined），本库自守契约——不信任上游形态（cr-1577）
+  // 即 undefined），形状校验内自守契约（cr-1577：非对象一律按空参面校验，
+  // 不抛错）
   args: unknown,
 ): string | undefined {
-  // cr-1577：零参调用 `tools.x()` 的 args 为 undefined——程序化模式里是合法
-  // 写法（无必填参数的工具不传参很自然）。此前 Object.entries(undefined) 同步
-  // 抛错，在桥接监听器里逃逸成 uncaughtException → 整壳退出（在途 run 全丢）。
-  // 非对象一律按空参面校验（必填检查照走，缺则给出可修错误）。
-  const safeArgs: Record<string, unknown> = args !== null && typeof args === 'object' && !Array.isArray(args)
-    ? args as Record<string, unknown>
-    : {};
   // 剔除名单同源消费：校验面 = 投影面（「投影里有的才是合法调用面」）——
   // 名单内工具（run_code/list_tools）即便在 defs 里（能力面含非 mode 注册的
   // list_tools）也按未知名拦截，防投影外入口静默放行
   if (PROJECTION_EXCLUDE.includes(name)) {
-    return `工具 "${name}" 不在程序化调用面（投影剔除名单——递归防护/回显冗余）——改用投影内工具；最近名：${nearestName(defs.filter((d) => !PROJECTION_EXCLUDE.includes(d.name)), name) ?? '（无可用工具）'}`;
+    return `工具 "${name}" 不在程序化调用面（投影剔除名单——递归防护/回显冗余）——改用投影内工具；最近名：${nearestName(defs.filter((d) => !PROJECTION_EXCLUDE.includes(d.name)).map((d) => d.name), name) ?? '（无可用工具）'}`;
   }
   const def = defs.find((d) => d.name === name);
   if (def === undefined) {
-    return `未知工具 "${name}"——最近名：${nearestName(defs, name) ?? '（无可用工具）'}；修正工具名后重试`;
+    return `未知工具 "${name}"——最近名：${nearestName(defs.map((d) => d.name), name) ?? '（无可用工具）'}；修正工具名后重试`;
   }
-  const p = def.parameters;
-  const schema = p !== undefined && typeof p === 'object' && (p as { type?: unknown }).type === 'object'
-    ? (p as { properties?: unknown; required?: unknown; additionalProperties?: unknown })
-    : undefined;
-  if (schema === undefined) return undefined; // 无 schema = 开放参数面，放行
-  const props = schema.properties !== undefined && typeof schema.properties === 'object'
-    ? schema.properties as Record<string, unknown>
-    : undefined;
-  const required = Array.isArray(schema.required)
-    ? schema.required.filter((x): x is string => typeof x === 'string')
-    : [];
-  for (const key of required) {
-    if (!(key in safeArgs) || safeArgs[key] === undefined) {
-      return withDoc(def, `工具 "${name}" 缺必填参数 ${key}（schema required）——补参后重试`);
-    }
-  }
-  for (const [key, value] of Object.entries(safeArgs)) {
-    const sub = props?.[key];
-    if (sub === undefined) {
-      if (schema.additionalProperties === false) {
-        return withDoc(def, `工具 "${name}" 无参数 ${key}（schema additionalProperties:false）——已知参数：${props !== undefined ? Object.keys(props).join('、') : '无'}；去参后重试`);
-      }
-      continue; // 开放 schema：未知键放行
-    }
-    const en = sub !== null && typeof sub === 'object' && Array.isArray((sub as { enum?: unknown }).enum)
-      ? (sub as { enum: unknown[] }).enum.filter((x): x is string => typeof x === 'string')
-      : undefined;
-    if (en !== undefined && en.length > 0 && typeof value === 'string' && !en.includes(value)) {
-      return withDoc(def, `工具 "${name}" 参数 ${key}="${String(value).slice(0, 40)}" 不在合法值集——合法值：${en.map((v) => JSON.stringify(v)).join(' | ')}；改值后重试`);
-    }
-  }
-  return undefined;
+  // 形状三项（缺 required / enum 错值 / additionalProperties:false 未知键）与
+  // ac-tools 执行入口同一实现（cr-1819）——本函数只多出名单与未知名两闸
+  const invalid = validateToolArgs(def, args);
+  return invalid === undefined ? undefined : withDoc(def, invalid);
 }
 
 /**
@@ -435,56 +378,6 @@ export function validateInvoke(
  */
 function withDoc(def: ProjectedToolDef, message: string): string {
   return `${message}。\n${def.name} 用法全文：\n${toolDoc(def)}`;
-}
-
-/**
- * 编辑距离最近名（typo 自纠建议；并列取字典序首个——输出确定）。
- * cr-1222 阈值闸：仅当 dist ≤ max(2, ⌊len/3⌋) 才值得建议——无阈值时
- * memory_write（与 write 距离 7）这类语义无关名也被推荐，ISSUE-15 曾把
- * 停用期的 memory_write 引向不等价的 write。超阈返 undefined（调用方
- * 文案回落「（无可用工具）」——不误导优于有建议）。
- *
- * cr-1508 / ISSUE-29 加合取闸 dist ≤ ⌊len/2⌋：上式在 len ≤ 6 时
- * ⌊len/3⌋ ≤ 2 ⟹ max 恒取 2，短名的判据退化为「距离 ≤ 2 一律建议」——
- * foo(3) → job 距离 2 仍被推荐，语义毫无关系。加闸后 len≤6 的上限收紧为
- * ⌊len/2⌋（3→1 / 4→2 / 5→2 / 6→3 再与上式取小）：raed→read（距离 2、len 4）
- * 仍建议，foo→job（距离 2、len 3）不再建议。长名不受影响（len≥7 时
- * ⌊len/2⌋ > max(2,⌊len/3⌋)，取小后仍是原式）。
- */
-function nearestName(defs: readonly ProjectedToolDef[], target: string): string | undefined {
-  let best: string | undefined;
-  let bestDist = Infinity;
-  for (const d of defs) {
-    const dist = editDistance(target, d.name);
-    if (dist < bestDist || (dist === bestDist && best !== undefined && d.name < best)) {
-      best = d.name;
-      bestDist = dist;
-    }
-  }
-  if (best === undefined) return undefined;
-  const len = target.length;
-  // 合取闸（cr-1508）：⌊len/2⌋ 防短名退化成「距离 ≤2 一律建议」
-  return bestDist <= Math.max(2, Math.floor(len / 3)) && bestDist <= Math.floor(len / 2)
-    ? best
-    : undefined;
-}
-
-/** Levenshtein 编辑距离（小写归一——大小写 typo 同样命中） */
-function editDistance(a: string, b: string): number {
-  const s = a.toLowerCase();
-  const t = b.toLowerCase();
-  const dp = Array.from({ length: s.length + 1 }, (_, i) => [i, ...Array(t.length).fill(0)]);
-  for (let j = 0; j <= t.length; j++) dp[0][j] = j;
-  for (let i = 1; i <= s.length; i++) {
-    for (let j = 1; j <= t.length; j++) {
-      dp[i][j] = Math.min(
-        dp[i - 1][j] + 1,
-        dp[i][j - 1] + 1,
-        dp[i - 1][j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1),
-      );
-    }
-  }
-  return dp[s.length][t.length];
 }
 
 /** help 内置成员声明（cr-1801：常驻块首位——披露入口先于工具清单可见） */
@@ -570,6 +463,5 @@ export function buildToolDocs(defs: readonly ProjectedToolDef[]): Record<string,
  */
 export function renderHelp(docs: Record<string, string>, name: string): string {
   if (Object.hasOwn(docs, name)) return docs[name];
-  const names = Object.keys(docs).map((n) => ({ name: n }));
-  return `未知工具 "${name}"——最近名：${nearestName(names, name) ?? '（无可用工具）'}；可用工具见 SDK 索引（tools.* 成员名）`;
+  return `未知工具 "${name}"——最近名：${nearestName(Object.keys(docs), name) ?? '（无可用工具）'}；可用工具见 SDK 索引（tools.* 成员名）`;
 }

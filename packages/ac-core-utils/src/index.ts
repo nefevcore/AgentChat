@@ -24,7 +24,10 @@
 //     同款 meta 标记协议）
 //   · normalizeToolSpecs —— 工具清单 → 规范化 LlmToolSpec[]（原住
 //     ac-agent-loop，cr-318 同批：singles 前缀快照同口径计算 specs
-//     哈希——唯一规范化点，防两处漂移）
+//     哈希——唯一规范化点，防两处漂移）；cr-1819 起本体迁 ac-tool-disclosure
+//     （工具面渐进披露词法独立纯包：派生摘要 / 参数压缩 / 用法全文 / 形状校验
+//     ——loop 真面 / 估算面 / run_code SDK 块 / help 工具四处同源；消费方改
+//     直接 import 该包，本库不再 re-export）
 //   · resolvePersonaText / PersonaSettings —— persona 解析词法（原住
 //     ac-persona，cr-321 下沉：singles 前缀快照修订键须与装配行逐字节
 //     同口径复算 persona 终态，normalizeToolSpecs 同构；agentStore 以
@@ -163,30 +166,7 @@ export function isArchiveReviewRun(meta: Record<string, unknown> | undefined): b
  */
 export const ARCHIVE_RUN_ORIGIN = 'archive';
 
-/**
- * 工具名清单 → 规范化 LlmToolSpec[]（缺省 = 全部已注册工具；空清单 = 空集）。
- * M21/D4 顺序规范化（DSH M2b）：按工具名**字典序**——与注册顺序/插件
- * 装卸时序解耦（注册顺序是插件加载时序的产物，HMR/装卸即变 → 前缀
- * 抖动）。落地即一次性全量缓存失效，接受（一次性迁移成本）。
- * 导出供 ac-singles 前缀快照（M21 步骤 4）同口径计算 specs 哈希——
- * 唯一规范化点，防两处漂移。
- */
-export function normalizeToolSpecs(
-  defs: Array<{ name: string; description?: string; parameters?: Record<string, unknown> }>,
-  names: string[] | undefined,
-): Array<{ type: 'function'; function: { name: string; description?: string; parameters?: Record<string, unknown> } }> {
-  const selected = (names ? defs.filter((d) => names.includes(d.name)) : defs)
-    .slice()
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return selected.map((d) => ({
-    type: 'function' as const,
-    function: {
-      name: d.name,
-      ...(d.description ? { description: d.description } : {}),
-      ...(d.parameters ? { parameters: d.parameters } : {}),
-    },
-  }));
-}
+
 
 export {
   pairKey, runAddress, participantsOfKey, memberStreamKey,

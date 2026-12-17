@@ -15,6 +15,7 @@ import { Service, type Context } from '@agentchat/cordis';
 /** 工具执行缺省超时（cr-1384）：120s——覆盖绝大多数同步工具；长时工具按
  *  ToolDefinition.timeoutMs 放大或置 0 交由调用方 signal。 */
 export const TOOL_TIMEOUT_DEFAULT_MS = 120_000;
+import { AUTHORED_SUMMARY_MAX, validateToolArgs, withToolDoc } from 'ac-tool-disclosure';
 import type { ToolCall, ToolExecution, ToolDefinition, ToolResult, ToolTransform } from './contract.ts';
 
 /** 内部登记形态：定义 + 注册方行名（fiber.name——注册即归属的副产物） */
@@ -37,6 +38,11 @@ export class ToolsService extends Service {
   register(def: ToolDefinition) {
     if (!def.name) throw new Error('工具注册缺少 name');
     if (this.defs.has(def.name)) throw new Error(`工具 "${def.name}" 已注册`);
+    // 摘要超限（cr-1819）：warn 不抛——选型摘要过长是质量信号不是契约破坏；
+    // 投影仍原样采用（截 authored 摘要会切在半句）
+    if (def.summary !== undefined && def.summary.length > AUTHORED_SUMMARY_MAX) {
+      this.ctx.logger.warn(`工具 "${def.name}" summary ${def.summary.length} 字超上限 ${AUTHORED_SUMMARY_MAX}——模型常驻面应以一句话说清是什么 / 何时用`);
+    }
     // this.ctx 经 tracker 指向调用方插件——owner 即注册行名（目录分组锚点；
     // 动态插件 fiber 的 runtime.name = manifest.name，同样自成一组）
     const owner = this.ctx.fiber.name;
@@ -132,6 +138,18 @@ export class ToolsService extends Service {
     const entry = this.defs.get(call.name);
     if (!entry) return { ok: false, error: `unknown tool: ${call.name}` };
     const def = entry.def;
+    // 报错即文档（cr-1819 / cr-1284 §3.5）：参数形状类失败（缺 required / enum
+    // 错值 / additionalProperties:false 未知键——与 run_code 子调用前置校验
+    // validateInvoke 同一实现）在 waterfall 之前拒绝：畸形调用不进权限门
+    //（不弹审批卡）、不进工具体；错误内联该工具用法全文，模型下一步直接可修
+    //（零额外轮次）。after-execute 照 emit——账本终值行 / 前端卡片不断链
+    //（cr-1315：缺终值行才是断链；与 loop 越面拦截同形）。
+    const invalid = validateToolArgs(def, call.args);
+    if (invalid !== undefined) {
+      const denied: ToolResult = { ok: false, error: withToolDoc(def, invalid) };
+      this.ctx.emit('tool/after-execute', call, denied);
+      return denied;
+    }
     const execution: ToolExecution = { call };
     return this.ctx.waterfall('tool/before-execute', execution, async () => {
       const finalCall = execution.call; // 读取时机在拦截之后：改写生效

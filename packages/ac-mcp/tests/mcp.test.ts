@@ -238,7 +238,8 @@ describe('ac-mcp 懒建连与工具注册', () => {
     expect(ctx.tools.has('s1__echo')).toBe(true);
     expect(ctx.tools.has('s2__echo')).toBe(true);
 
-    const r = await ctx.tools.execute({ name: 's2__echo', args: {} });
+    // cr-1819：执行入口按 MCP inputSchema 的 required 收敛——传齐 text
+    const r = await ctx.tools.execute({ name: 's2__echo', args: { text: 'x' } });
     expect(r).toEqual({ ok: true, output: 's2:echo' });
   });
 
@@ -249,7 +250,9 @@ describe('ac-mcp 懒建连与工具注册', () => {
     ctx.plugin(mcpRow, { servers: [fake.def] });
     await ctx.agentLoop.run({ model: 'mock-1', tools: ['echo'], messages: USER });
     // 传给 LLM 的工具清单只含白名单（MCP 工具与本地工具同权）
-    const toolDefs = (captured[0] as unknown as { tools?: Array<{ function?: { name: string } }> }).tools ?? [];
+    // 取本次 run 的调用（at(-1)）——captured 文件级累加，此前 [0] 取的是全文件首个 run，
+    // 面里恰无别的工具才碰巧成立（cr-1819 help 进面即暴露）
+    const toolDefs = (captured.at(-1) as unknown as { tools?: Array<{ function?: { name: string } }> }).tools ?? [];
     expect(toolDefs.map((t) => t.function?.name)).toEqual(['echo']);
   });
 });
@@ -485,10 +488,11 @@ describe('ac-mcp per-Agent 覆盖（settingsOf 合成：差异层 file 指向自
     await mcpFiber;
     return { ctx, config, root };
   }
-  /** 最近一次 run 传给 LLM 的工具名清单 */
+  /** 最近一次 run 传给 LLM 的工具名清单（剔除 help——ac-tools 骨架行自注册的按需披露工具，cr-1819，与 MCP 暴露面无关） */
   const visibleTools = (): string[] =>
     ((captured.at(-1) as unknown as { tools?: Array<{ function?: { name: string } }> }).tools ?? [])
       .map((t) => t.function?.name ?? '')
+      .filter((n) => n !== 'help')
       .filter((n) => n !== '')
       .sort();
 

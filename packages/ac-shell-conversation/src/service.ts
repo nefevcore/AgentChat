@@ -18,6 +18,7 @@ import { ConversationMachine, type ConversationQueuedItem, type DeliverPlan, typ
 import type {} from './events.ts';
 import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
+import { projectToolSpec } from 'ac-tool-disclosure';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope-core';
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
@@ -2640,11 +2641,16 @@ export class ConversationService extends Service {
     const config = conversationId !== undefined ? this.effectiveConfigOf(this.readConfig(), conversationId) : this.readConfig();
     const allDefs = this.ctx.tools.list();
     const names = this.llmToolFace(config, conversationId);
+    // cr-1819：估算面与真 run 同一压缩投影（projectToolSpec——摘要 + 参数首
+    // 分句）；此前原文直达，模型面瘦身后仪表会高估固定开销
     return {
       names,
       defs: allDefs
         .filter((t) => names.includes(t.name))
-        .map((t) => ({ name: t.name, description: t.description ?? '', parameters: (t.parameters ?? {}) as Record<string, unknown> })),
+        .map((t) => {
+          const spec = projectToolSpec(t);
+          return { name: spec.name, description: spec.description ?? '', parameters: (spec.parameters ?? {}) as Record<string, unknown> };
+        }),
     };
   }
 

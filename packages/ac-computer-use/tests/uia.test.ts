@@ -245,9 +245,10 @@ describe('工具行：ui_* 动作族', () => {
     expect(e.output!.how).toBe('Collapse');
     const noName = await exec(ctx, 'ui_set_value', { value: 'x' });
     expect(noName.ok, 'ui_set_value 缺 name 应失败：' + JSON.stringify(noName)).toBe(false);
-    expect(String(noName.error)).toMatch(/缺少 name/);
+    // cr-1819：name 是 schema required——执行入口形状校验先于工具体收敛
+    expect(String(noName.error)).toMatch(/缺必填参数 name|缺少 name/);
     const badMode = await exec(ctx, 'ui_expand', { name: 'x', mode: 'toggle' });
     expect(badMode.ok, JSON.stringify(badMode)).toBe(false);
-    expect(String(badMode.error)).toMatch(/expand \/ collapse/);
+    expect(String(badMode.error)).toMatch(/不在合法值集|expand \/ collapse/); // cr-1819：mode 是 enum，入口形状校验先收敛
   });
 });

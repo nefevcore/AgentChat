@@ -16,6 +16,21 @@
 export interface ToolDefinition {
   name: string;
   description?: string;
+  /**
+   * 模型常驻面摘要（cr-1819 渐进披露）：一句话说清「是什么 / 何时用 / 一条硬
+   * 约束」（≤ac-core-utils AUTHORED_SUMMARY_MAX，注册期超限 warn）。缺省由
+   * description 首句派生（ac-core-utils deriveSummary——括号 / 引号内不切）。
+   * description 仍是唯一文档真相（help 全文面读它）；summary 只是模型面的覆盖
+   * 值，不是第二份文档——派生为缺省、覆盖为例外（cr-1284 §3.2）。
+   */
+  summary?: string;
+  /**
+   * 用法面（cr-1819）：完整使用说明的**增量**——示例 / 踩坑 / action↔参数映射等
+   * 「真要调用前才需要」的内容，只在按需披露时返回（tc-base 的 help 工具 /
+   * run_code 内置 tools.help(name) 读它）。缺省 = description 全文 + 参数表
+   * （ac-core-utils renderToolHelp 现算）。须为纯函数（无副作用、不读 run 态）。
+   */
+  help?: () => string;
   /** JSON Schema（参数表单/模型 schema 注入用） */
   parameters?: Record<string, unknown>;
   /**
@@ -177,6 +192,12 @@ export interface ToolCall {
    * 是提示不是判据）；工具行与安全行只读取，执行面语义不变。
    */
   runCodeSubcall?: boolean;
+  /**
+   * 请求面（cr-1819）：本 run 的 LLM 工具面名清单——loop 装配 request.tools；
+   * 直接调用 / 宿主直调 / run_code 子调用桥缺席。自省类工具（help）据此限定
+   * 可见集：与真 run 同源，不泄露被收窄 / 模式入口工具。工具行与安全行只读取。
+   */
+  face?: string[];
   [key: string]: unknown;
 }
 

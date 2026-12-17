@@ -19,8 +19,9 @@ describe('ac-shell-tools 平台注入（2026-09-16 工具拆分）', () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const names = ctx.tools.list().map((t) => t.name).sort();
-    // 单平台单工具（无别名——双名会让 tag:shell 展开出重复工具）
-    expect(names).toEqual(process.platform === 'win32' ? ['job', 'pwsh'] : ['bash', 'job']);
+    // 单平台单工具（无别名——双名会让 tag:shell 展开出重复工具）；help = ac-tools
+    // 骨架行自注册的按需披露工具（cr-1819），恒在注册面
+    expect(names).toEqual(process.platform === 'win32' ? ['help', 'job', 'pwsh'] : ['bash', 'help', 'job']);
     // 门禁元数据随平台工具
     const def = ctx.tools.get(CMD_TOOL);
     expect(def?.needPermission).toBe(true); // cr-953：requiredTags 声明随门禁退役

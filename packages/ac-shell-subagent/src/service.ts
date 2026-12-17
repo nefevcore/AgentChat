@@ -1430,7 +1430,9 @@ export function makeSubagentRow(options: SubagentRowOptions): Plugin {
         text: (request) => {
           const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
           if (!names.has('subagent')) return '';
-          return '并行子任务：独立、可并行的子任务用 subagent(action="spawn") 派出、await 收结果；任务需要专业角色定位（如代码审查员/数据分析助手）或输出约束时给 system 参数（固化人设，跨轮生效），任务本身写 task；同时活跃的子 Agent 保持少数（先派一个看质量与进度，确有需要再逐步补派），不要一次性铺开多个；后续补充指示或追问用 subagent(action="send") 续聊（保留上下文，优先续用而非新开），当场要回复加 mode=sync、纠正进行中的工作用 mode=steer；跑偏的 run 用 stop 及时止损，不再需要的用 delete 删除。若后续步骤依赖其输出，则不适合派出。审查/评审类任务先报发现（按严重度排序、带文件行号），无发现时明说并报残余风险，再给综述。读特定文件/小范围搜索不起 subagent，直接用 read/glob/grep 更快。';
+          // cr-1819 瘦身：action / system / task / mode 词形住工具参数描述（[action]
+          // 前缀映射型，模型面恒不截）；段只留派发克制 / 续用优先 / 止损 / 评审纪律
+          return '并行子任务：独立、可并行的子任务用 subagent 派出、await 收结果；同时活跃的子 Agent 保持少数（先派一个看质量与进度，确有需要再逐步补派），不要一次性铺开多个；补充指示或追问续聊既有子 Agent（保留上下文，优先续用而非新开），跑偏的 stop 及时止损、不再需要的 delete。若后续步骤依赖其输出，则不适合派出。审查/评审类任务先报发现（按严重度排序、带文件行号），无发现时明说并报残余风险，再给综述。读特定文件/小范围搜索不起 subagent，直接用 read/glob/grep 更快。';
         },
       }, 'ac-shell-subagent');
     },

@@ -35,7 +35,7 @@ describe('ac-tools 注册与执行', () => {
       description: '回显',
       execute: (args) => ({ ok: true, output: String(args.text ?? '') }),
     });
-    expect(ctx.tools.list().map((d) => d.name)).toEqual(['echo']);
+    expect(ctx.tools.list().map((d) => d.name)).toEqual(['help', 'echo']); // help = 骨架行自注册（cr-1819）
     const events: Array<[string, boolean]> = [];
     ctx.on('tool/after-execute', (call, result) => events.push([call.name, result.ok]));
     const result = await ctx.tools.execute({ name: 'echo', args: { text: '嗨' } });
@@ -214,7 +214,7 @@ describe('ac-tools fiber 生命周期', () => {
     expect(ctx.tools.list().find((t) => t.name === 'a1')).not.toHaveProperty('owner');
 
     await fiberA.dispose();
-    expect(ctx.tools.listWithOwner().map((t) => t.name)).toEqual(['root-tool']);
+    expect(ctx.tools.listWithOwner().map((t) => t.name)).toEqual(['help', 'root-tool']);
   });
 });
 

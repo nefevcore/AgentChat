@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T12:38:25.827Z",
+  "generatedAt": "2026-12-17T13:49:55.451Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2014,6 +2014,7 @@
           "new_string"
         ]
       },
+      "summary": "替换文本编辑现有文件（old_string 须在文件中唯一、从 read 输出原样复制；文件被他人改过则拒绝——重新 read 再编辑）",
       "owner": "ac-fs-tools",
       "needPermission": true
     },
@@ -2087,6 +2088,7 @@
           "action"
         ]
       },
+      "summary": "管理跨会话长期目标：create 登记后宿主自动逐轮推进直至完成/受阻；update 流转 paused/active/blocked/completed；get 查看；delete 放弃",
       "owner": "ac-goal"
     },
     {
@@ -2150,6 +2152,25 @@
         ]
       },
       "owner": "ac-shell-rows/session-query"
+    },
+    {
+      "name": "help",
+      "description": "按需披露：返回指定工具的完整 schema（描述全文 + 各参数语义 / 类型 / 必填 / 枚举）与用法说明。仅在将要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）时取；常规工具按常驻 schema 直接调，不要为常规工具先取文档。无参调用 = 列出当前面内全部工具名 + 摘要。参数填错时错误自带该工具用法全文，按它改参即可，不必再取。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要取全文的工具名列表（一次最多 8 个）；缺省 = 列出当前面内全部工具名 + 摘要"
+          }
+        },
+        "additionalProperties": false
+      },
+      "summary": "按需取指定工具的完整 schema 与用法说明（仅在要调用不熟的工具时取；常规工具直接调；无参 = 面内目录）",
+      "owner": "ac-tools"
     },
     {
       "name": "install_plugin",
@@ -2414,6 +2435,7 @@
           "file_path"
         ]
       },
+      "summary": "读取文本文件（带行号；大文件可能截断，按 offset/limit 分页；登记版本票据供 edit/write 陈旧检测）；路径是目录时返回条目清单",
       "owner": "ac-fs-tools"
     },
     {
@@ -2511,6 +2533,7 @@
         "properties": {},
         "required": []
       },
+      "summary": "重启宿主进程（apps/host，退出码 42 优雅重载，本壳与当前 run 不受影响）——改了宿主侧装载行（host.yml 点名的包 / apps/host）且需运行时生效时才调；调用后继续当前任务",
       "owner": "shell-restart-row"
     },
     {
@@ -2521,6 +2544,7 @@
         "properties": {},
         "required": []
       },
+      "summary": "重启本壳（当前 Agent 进程，退出码 42 优雅重启由宿主重拉）——改了壳侧装载行（shell.yml / 你的行集点名的包）且需运行时生效时才调；调用后立即收尾给终稿",
       "owner": "shell-restart-row"
     },
     {
@@ -2535,7 +2559,7 @@
           },
           "code": {
             "type": "string",
-            "description": "可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，最终结论经 return 或 log(\"…\") 给出（无 return 值〔含 return null / undefined〕时 log 各行按序合成返回）"
+            "description": "可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，最终结论经 return 或 console.log(\"…\") 给出（无 return 值〔含 return null / undefined〕时 console 各行按序合成返回）"
           },
           "vars": {
             "type": "string",
@@ -2932,6 +2956,7 @@
         },
         "required": []
       },
+      "summary": "管理工作清单：write 整表全量重写（替换旧表；空数组 = 清空）、read 查看；条目状态随做随更",
       "owner": "ac-todo"
     },
     {
@@ -3246,6 +3271,9 @@
     "archive": [
       "session_digest"
     ],
+    "tools": [
+      "help"
+    ],
     "ask-questions": [
       "ask_questions"
     ],
@@ -3282,10 +3310,6 @@
     "todo": [
       "todo"
     ],
-    "web-tools": [
-      "web_search",
-      "web_fetch"
-    ],
     "subagent": [
       "subagent"
     ],
@@ -3299,6 +3323,10 @@
       "list_groups",
       "list_tools",
       "read_agent_info"
+    ],
+    "web-tools": [
+      "web_search",
+      "web_fetch"
     ],
     "sap-adt": [
       "adt_list_destinations",

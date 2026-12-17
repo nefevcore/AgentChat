@@ -143,9 +143,10 @@ describe('validateInvoke', () => {
 });
 
 describe('PROJECTION_EXCLUDE（投影剔除名单）', () => {
-  it('含 run_code（递归防护）与 list_tools（回显冗余）', () => {
+  it('含 run_code（递归防护）与 list_tools（回显冗余）与 help（cr-1819：SDK 内置 tools.help 已覆盖）', () => {
     expect(PROJECTION_EXCLUDE).toContain('run_code');
     expect(PROJECTION_EXCLUDE).toContain('list_tools');
+    expect(PROJECTION_EXCLUDE).toContain('help');
   });
 
   it('投影默认剔除名单内工具（端到端一致性）', () => {

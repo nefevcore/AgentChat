@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "工具注册中心：fiber 归属注册（随插件卸载自动回收）+ waterfall 拦截 + after-execute 事件",
+  "description": "工具注册中心：fiber 归属注册（随插件卸载自动回收）+ waterfall 拦截 + after-execute 事件 + 执行入口报错即文档（cr-1819）+ help 按需披露工具（cr-1819）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -12,7 +12,8 @@
     "test": "node ../../scripts/run-tests.mjs ."
   },
   "dependencies": {
-    "@agentchat/cordis": "workspace:*"
+    "@agentchat/cordis": "workspace:*",
+    "ac-tool-disclosure": "workspace:*"
   },
   "devDependencies": {
     "ac-extension-core": "workspace:*",

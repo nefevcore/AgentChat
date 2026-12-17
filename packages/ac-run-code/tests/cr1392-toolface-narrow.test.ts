@@ -57,7 +57,8 @@ describe('cr-1392 F2：resolveEffectiveTools 读会话快照收窄', () => {
   it('无快照 → 全量注册面（普通 tc-programmatic 会话行为不变）', async () => {
     const ctx = await boot();
     const names = resolveEffectiveTools(ctx, 'papa', 'no-such-conv').map((t) => t.name).sort();
-    expect(names).toEqual(['edit', 'math', 'read', 'write']);
+    // help 无 discover → 进能力面；投影 / 校验端由 PROJECTION_EXCLUDE 剔除（cr-1819）
+    expect(names).toEqual(['edit', 'help', 'math', 'read', 'write']);
   });
 
   it('快照 tools=[math] → 只剩 math（spawn 收窄生效）', async () => {
