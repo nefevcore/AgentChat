@@ -31,17 +31,29 @@ const singlesBoard = ctx?.singleBoard;
 const ui = useUiStore();
 const chatStore = useChatStore();
 
+/** 群成员下钻（cr-1328 P4a / cr-1750 头部下拉）：ui.pairView 携群上下文
+ *（members 非空 = 从群进入的只读视角；真实 agent 对无此字段）。a = gid、
+ *  b = 所下钻成员。 */
+const drill = computed<{ gid: string; member: string; label?: string } | null>(() => {
+  const pv = ui.pairView;
+  return pv && pv.members && pv.members.length > 0 ? { gid: pv.a, member: pv.b, label: pv.label } : null;
+});
+const groupsFace = computed(() => ctx?.groups as
+  | { activeGroupId: { value: string }; groups: { value: Array<{ group_id: string; participants: string[] }> } }
+  | undefined);
 /** 当前会话目标 Agent（与会话头 headerAgentId 同款解析：single 承载
- *  Agent 优先，回落活跃 1v1 Agent；群视角 = 代表成员〔首成员——cr-4
- *  群主退役〕。按视角带 gid/会话键请求——群成员视角装配（此前 rail
- *  直开走无参请求，群视角静默不发起 + 标题用旧快照）。 */
+ *  Agent 优先，回落活跃 1v1 Agent；群成员下钻 = 所下钻成员（cr-1802 修：
+ *  此前恒取首成员，头部切成员轨迹面板不跟随）；群 IM 视角 = 代表成员
+ *  〔首成员——cr-4 群主退役〕。 */
 const agentId = computed(() => {
   const sid = singlesBoard?.activeSingleId.value;
   if (sid) {
     const meta = singlesBoard.singles.value.find((s) => s.id === sid);
     return meta?.agentId || roster.defaultPresetId.value;
   }
-  const groups = ctx?.groups as { activeGroupId: { value: string }; groups: { value: Array<{ group_id: string; participants: string[] }> } } | undefined;
+  const d = drill.value;
+  if (d) return d.member;
+  const groups = groupsFace.value;
   const gid = groups?.activeGroupId.value;
   if (gid) {
     const g = groups.groups.value.find((r) => r.group_id === gid);
@@ -49,16 +61,24 @@ const agentId = computed(() => {
   }
   return roster.activeAgentId.value || null;
 });
-/** 群视角会话键（gid——按群成员视角装配：记忆桶/群共享记忆按 gid 解析） */
+/** 群视角会话键：下钻 = gid~member 原序（成员恒最右——useConversationHistory
+ *  同推导，服务端按该键解析该成员的会话域装配）；群 IM = gid。 */
 const groupConversationId = computed(() => {
-  const groups = ctx?.groups as { activeGroupId: { value: string } } | undefined;
-  return groups?.activeGroupId.value || null;
+  const d = drill.value;
+  if (d) return d.gid + '~' + d.member;
+  return groupsFace.value?.activeGroupId.value || null;
 });
 const agentName = computed(() => {
   const id = agentId.value;
   return id ? (roster.getAgentName(id) || id) : '';
 });
-const inGroupView = computed(() => !agentId.value && !!(ctx?.groups as { activeGroupId: { value: string } } | undefined)?.activeGroupId.value);
+/** 标题徽章：群 IM 视角 / 成员下钻（带群名） */
+const viewBadge = computed(() => {
+  const d = drill.value;
+  if (d) return d.label ? '成员视角 · ' + d.label : '成员视角';
+  return groupsFace.value?.activeGroupId.value ? '群成员视角' : '';
+});
+const inGroupView = computed(() => !agentId.value && !!groupsFace.value?.activeGroupId.value);
 
 /** 按当前视角发起请求（群带 gid） */
 function requestForView() {
@@ -218,7 +238,7 @@ function sectionLabel(name: string): string {
     <div class="spp-head">
       <span class="spp-title">System Prompt</span>
       <span class="spp-sub">{{ agentName || '未选择' }}</span>
-      <span v-if="groupConversationId" class="ui-badge info">群成员视角</span>
+      <span v-if="viewBadge" class="ui-badge info">{{ viewBadge }}</span>
       <div class="spp-actions">
         <Tooltip v-if="sectionsAvailable" :text="view === 'text' ? '组成透视（按段折叠 / 来源 / 占比）' : '回到全文'" placement="bottom">
           <IconAction icon="layers" label="切换全文 / 组成视图" :class="{ on: view === 'sections' }" @click="toggleView" />
