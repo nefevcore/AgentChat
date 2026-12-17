@@ -12,7 +12,7 @@
 | 目标 | 一个「连接模式」设置，按**连接所有权**分三态：一次性（现状）/ 持久登录 profile / 外接浏览器——后两者带登录态；所有权语义决定 teardown 能做什么（关进程 / 删目录 / 只断连接） |
 | 归位 | 模式解析 = 纯函数（`resolveConnection`，per-Agent 设置覆盖行 options 基线）；所有权收尾 = 纯库两函数（`closeBrowserSettled` / `detachExternalBrowser`）；设置声明 = `agentConfig` 单元 `browser`（[global-config-declaration](global-config-declaration.md) §八）；不新增服务、不新增行、不新增事件 |
 
-非目标（显式缩水，勿顺手恢复）：不借用用户日常 Chrome 默认 profile（Chrome 136+ 默认目录静默忽略调试端口——伴生扩展是唯一路径，§六）；不做 cookie 导入（localStorage 令牌 / 设备绑定站点失效，且凭据落文件）；不做多标签页编排（endpoint 模式恒开新标签页，不附着用户已开页）；不隐藏 endpoint 模式用户自己开的调试口（那是用户的暴露面，文档陈述不代管）。
+非目标（显式缩水，勿顺手恢复）：不借用用户日常 Chrome 默认 profile（Chrome 136+ 默认目录静默忽略调试端口——伴生扩展是唯一路径，§六）；不做 cookie 导入（localStorage 令牌 / 设备绑定站点失效，且凭据落文件）；不做浏览器上下文隔离（cookie / storage 按 Agent 共享——页面按会话隔离到标签页粒度为止，见 [browser-interaction-loop](browser-interaction-loop.md) §3.3）；不隐藏 endpoint 模式用户自己开的调试口（那是用户的暴露面，文档陈述不代管）。
 
 ## 二、三种连接模式
 
@@ -65,11 +65,13 @@
 
 ## 五、安全姿态与已知限制
 
-- **inject 层级 × 登录态 = Agent 以用户身份操作站点**：模式是操作者在 Agent 设置里的显式决定（缺省一次性），字段说明明示风险；行为门禁仍是 browser 层级（observe ⊂ manipulate ⊂ inject），不另设闸。
+- **inject 层级 × 登录态 = Agent 以用户身份操作站点**：模式是操作者在 Agent 设置里的显式决定（缺省一次性），字段说明明示风险；行为门禁仍是 browser 层级（observe ⊂ manipulate ⊂ inject）。
+- **登录态跨源检查点（cr-1813）**：profile / endpoint 模式下 `open` 到与当前页不同 origin 的非本机地址 → risk `ask`（审批落在导航粒度，页内动作归层级门禁；本机开发地址不设卡）——「去哪个站」由操作者点头，规格见 [browser-interaction-loop](browser-interaction-loop.md) §3.4。
 - **暴露窗口不变**：持久 profile 的浏览器仍按需拉起、空闲回收（cr-1707 口径），调试口绑 127.0.0.1 随机端口、ws URL 不落日志；变的是磁盘多了一份登录态（与用户自己的 Chrome profile 同级别）。
 - **纯 session cookie（无过期时间）随浏览器关闭丢弃**：Chrome 行为，不代管；「记住我」类站点的持久 cookie 跨代留存。需要常驻窗口的场景用 endpoint 模式（浏览器由用户保持打开）。
 - **endpoint 模式的端点无认证**：用户自开的调试口对本机其他进程同样可达——建议专用 profile 目录（不要用日常默认目录——Chrome 136+ 也开不了）且端口不外露。
-- **并行任务共享登录态**：同 profile 的所有会话共用一份 cookie jar，切换账号会互相覆盖（与腾讯 BrowserSkill 同款限制）。
+- **并行任务共享登录态**：同 profile 的所有会话共用一份 cookie jar，切换账号会互相覆盖（与腾讯 BrowserSkill 同款限制）；页面按会话隔离到各自的标签页，但同一站点仍是同一登录身份。
+- **弹窗与新标签页**：页面打开的弹窗 / target=_blank 自动跟随为该会话活动页（cr-1813 auto-attach）；外接浏览器里用户自己开的页只登记不抢，`tabs select:n` 可显式附着。
 
 ## 六、未采纳 / 后续路线
 
@@ -77,7 +79,7 @@
 |---|---|
 | 伴生浏览器扩展（腾讯 [BrowserSkill](https://github.com/Tencent/BrowserSkill) 路线：MV3 扩展装进日常浏览器，`chrome.debugger` 按 tab 附着 CDP，Agent Window + 借用标签页确认） | 能用日常 profile 的登录态与已开标签页，是「就要用我日常浏览器」硬需求的唯一路径；改动面大（扩展工程 / 分发 / 配对、`ac-cdp-core` 传输抽象、Browser 域映射到 `chrome.tabs/windows`、debugger 权限面评审）——本轮不做，需求出现时另立 CR |
 | cookie 导入（导出文件 → `Storage.setCookies`） | 不做：localStorage 令牌 / 设备绑定站点失效，凭据落文件 |
-| endpoint 模式附着用户已开标签页（`tabs` select / borrow） | 后续可加（observe 层列页已有；附着 = `Target.attachToTarget` 已有 target），需先裁决与用户操作的互斥 |
+| endpoint 模式附着用户已开标签页（`tabs` select / borrow） | 已落地（cr-1813：`tabs select:n` 附着，不覆盖用户窗口的视口）；与用户正在操作的页面的互斥未裁决——`attached` 标记可见，先观察 |
 
 ## 七、裁决记录
 

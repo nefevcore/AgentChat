@@ -6,16 +6,27 @@
 // Network 请求生命周期（只记 method/url/status/耗时——默认不记
 // header，防 cookie/token 入 LLM 上下文）、Runtime 控制台与异常、
 // Log.entryAdded（CORS/网络层错误的来源）。环形缓冲 + marker 游标
-// （logs since 语义）。弹窗 M1 只自动 dismiss。
+// （logs since 语义）。弹窗自动 dismiss，但 dismiss 事实入 console 缓冲
+// （kind=dialog——此前静默取消，Agent 不知情）。
+//
+// cr-1813 2026-12-17 感知-动作环修正（评估见 cr/logs/cr-1813.md）：
+//   · scroll 方向：CDP yDistance 正值 = 向上——旧实现 down 取正值，
+//     在页顶 no-op、up 反而向下；手势锚点改视口中心
+//   · press 支持修饰键（Control+A 等；Ctrl 组合映射编辑命令 commands）
+//   · evalExpr 缺省 awaitPromise——async IIFE 不再静默返回 {}
+//   · attach（附着既有 target——弹窗跟随 / tabs select）与 open 同一
+//     域启用链；url 随导航事件跟踪（open 的跨源审批检查点读它）
+//   · locate：页内 JS 定位器（selector / 可见文本）——返回视口 rect、
+//     可见性、遮挡命中与 CSS 路径，click/type/query 共用单源
 // ============================================================
 import type { CdpClient } from './client.ts';
 import type { CdpRemoteObject, CdpSnapshotDoc } from './protocol.ts';
 
-/** 控制台/日志条目（console + exception + Log 三源归一） */
+/** 控制台/日志条目（console + exception + Log + dialog 四源归一） */
 export interface DiagConsoleEntry {
   seq: number;
   t: number;
-  kind: 'console' | 'exception' | 'log';
+  kind: 'console' | 'exception' | 'log' | 'dialog';
   level: 'verbose' | 'info' | 'warning' | 'error';
   text: string;
   location?: string;
@@ -56,10 +67,131 @@ const KEY_CODES: Record<string, number> = {
   Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32,
 };
 
+/** 修饰键名 → CDP modifiers 位（Alt=1 Ctrl=2 Meta=4 Shift=8） */
+const MODIFIER_BITS: Record<string, number> = {
+  Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Cmd: 4, Command: 4, Shift: 8,
+};
+
+/** Ctrl 组合键 → 编辑命令（Input.dispatchKeyEvent commands：由渲染进程直接执行，不依赖页面处理快捷键） */
+const CTRL_COMMANDS: Record<string, string> = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' };
+
+/** 按键名解析：`Control+A` / `Shift+Tab` / `Enter` / 单字符 → CDP 事件字段 */
+function parseKey(key: string): { modifiers: number; key: string; code: number; text: string; commands: string[] } {
+  const parts = key.split('+').map((s) => s.trim()).filter(Boolean);
+  let modifiers = 0;
+  for (const part of parts.slice(0, -1)) {
+    const bit = MODIFIER_BITS[part];
+    if (!bit) throw new Error(`不支持的修饰键: ${part}（可用 Control/Ctrl、Shift、Alt、Meta/Cmd）`);
+    modifiers |= bit;
+  }
+  const name = parts[parts.length - 1] ?? '';
+  const code = KEY_CODES[name] ?? (name.length === 1 ? name.toUpperCase().charCodeAt(0) : 0);
+  if (!code) {
+    throw new Error(`不支持的按键: ${key}（可用：Enter/Tab/Escape/Backspace/Delete/Arrow*/Home/End/PageUp/PageDown/Space、单字符键，及 Control+A / Shift+Tab 等组合）`);
+  }
+  const printable = name.length === 1;
+  const keyName = name === 'Space' ? ' ' : (printable && (modifiers & 8) ? name.toUpperCase() : name);
+  // 非 Shift 修饰按住时不送 text（Ctrl+V 的字符不该被插入）；Shift+字符送大写
+  const text = printable ? keyName : (name === 'Space' ? ' ' : '');
+  const commands: string[] = [];
+  if (modifiers === 2 && printable) {
+    const cmd = CTRL_COMMANDS[name.toLowerCase()];
+    if (cmd) commands.push(cmd);
+  } else if (modifiers === 10 && name.toLowerCase() === 'z') commands.push('redo');
+  else if (modifiers === 0 && name === 'Backspace') commands.push('deleteBackward');
+  else if (modifiers === 0 && name === 'Delete') commands.push('deleteForward');
+  return { modifiers, key: keyName, code, text, commands };
+}
+
+// ---- 页内定位器（evalExpr 注入；click / type / query 单源） ----
+// CSS 路径（nth-child 链，当帧唯一）：backendNodeId 侧经 callFunctionOn 求得后，
+// 仍走 locate(selector=path) 取 rect / 遮挡命中——定位逻辑不写两份。
+const PATH_OF_FN = 'function pathOf(el) {' +
+  'var parts = []; var e = el;' +
+  'while (e && e.nodeType === 1 && e !== document.documentElement) {' +
+  'var i = 1; var s = e; while ((s = s.previousElementSibling)) i++;' +
+  "parts.unshift(e.tagName.toLowerCase() + ':nth-child(' + i + ')'); e = e.parentElement; }" +
+  "return 'html' + (parts.length ? ' > ' + parts.join(' > ') : ''); }";
+
+/** locate 的页内实现（序列化为表达式调用；args 经 JSON 注入） */
+const LOCATE_SRC = '(function (args) {' + PATH_OF_FN +
+  'function clip(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }' +
+  'function ownText(e) { var s = ""; for (var i = 0; i < e.childNodes.length; i++) { var n = e.childNodes[i]; if (n.nodeType === 3) s += n.textContent; } return s.replace(/\\s+/g, " ").trim(); }' +
+  'function fullText(e) { return (e.innerText || "").replace(/\\s+/g, " ").trim(); }' +
+  'function visible(e) { var r = e.getBoundingClientRect(); if (r.width <= 0 || r.height <= 0) return false; var cs = getComputedStyle(e); return cs.visibility !== "hidden" && cs.display !== "none"; }' +
+  'function info(e) {' +
+  '  var r = e.getBoundingClientRect(); var cx = clip(r.x + r.width / 2, 1, innerWidth - 1), cy = clip(r.y + r.height / 2, 1, innerHeight - 1);' +
+  '  var top = document.elementFromPoint(cx, cy);' +
+  '  return { tag: e.tagName.toLowerCase(), text: fullText(e).slice(0, 120), path: pathOf(e),' +
+  '    rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },' +
+  '    cx: Math.round(cx), cy: Math.round(cy),' +
+  '    inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, visible: visible(e),' +
+  '    disabled: e.disabled === true || e.getAttribute("aria-disabled") === "true",' +
+  '    hit: !!top && (top === e || e.contains(top)),' +
+  '    top: top ? (top.tagName.toLowerCase() + (top.id ? "#" + top.id : "") + (typeof top.className === "string" && top.className ? "." + top.className.trim().split(/\\s+/).slice(0, 2).join(".") : "")) : null }; }' +
+  'var list = [];' +
+  'if (args.selector) { try { list = Array.prototype.slice.call(document.querySelectorAll(args.selector)); } catch (err) { return { ok: false, reason: "invalid-selector", message: String(err.message || err) }; } }' +
+  'else if (args.text != null) {' +
+  '  var want = String(args.text); var hits = [];' +
+  '  var all = document.querySelectorAll("body *");' +
+  '  for (var i = 0; i < all.length; i++) {' +
+  '    var e = all[i]; var own = ownText(e); if (!own) continue; var score = 0;' +
+  '    if (own === want) score = 4; else if (e.textContent === want) score = 3;' +
+  '    else if (!args.exact && (own.indexOf(want) >= 0 || e.textContent.indexOf(want) >= 0)) score = 2;' +
+  '    if (score) hits.push({ e: e, score: score });' +
+  '  }' +
+  '  hits.sort(function (a, b) { var ia = info(a.e), ib = info(b.e); return (b.score - a.score) || (Number(ib.visible && ib.inView) - Number(ia.visible && ia.inView)) || (ia.rect.w * ia.rect.h - ib.rect.w * ib.rect.h); });' +
+  '  list = hits.map(function (h) { return h.e; });' +
+  '} else return { ok: false, reason: "no-criteria" };' +
+  'var limit = args.limit || 1; var out = [];' +
+  'for (var j = 0; j < list.length && out.length < limit; j++) out.push(info(list[j]));' +
+  'if (!out.length) return { ok: false, reason: "not-found", total: 0 };' +
+  'return { ok: true, matches: out, total: list.length };' +
+  '})';
+
+/** 截图标注层（视口坐标；pointer-events:none 不改页面交互；capture 后移除） */
+const ANNOTATE_SRC = '(function (boxes) {' +
+  'var old = document.getElementById("__ac_annotate"); if (old) old.remove();' +
+  'var root = document.createElement("div"); root.id = "__ac_annotate";' +
+  'root.setAttribute("style", "position:fixed;inset:0;z-index:2147483647;pointer-events:none;");' +
+  'for (var i = 0; i < boxes.length; i++) { var b = boxes[i];' +
+  '  var d = document.createElement("div");' +
+  '  d.setAttribute("style", "position:absolute;box-sizing:border-box;border:2px solid #ff2d6f;border-radius:4px;background:rgba(255,45,111,0.14);" +' +
+  '    "left:" + (b.x - b.w / 2) + "px;top:" + (b.y - b.h / 2) + "px;width:" + b.w + "px;height:" + b.h + "px;");' +
+  '  var l = document.createElement("span"); l.textContent = String(b.ref);' +
+  '  l.setAttribute("style", "position:absolute;left:-2px;top:-17px;font:bold 12px/15px sans-serif;background:#ff2d6f;color:#fff;padding:0 4px;border-radius:3px;white-space:nowrap;");' +
+  '  d.appendChild(l); root.appendChild(d); }' +
+  'document.documentElement.appendChild(root); return boxes.length; })';
+
+/** 定位结果（单个匹配的视口几何 + 可达性判定） */
+export interface ElementLocate {
+  tag: string;
+  text: string;
+  /** CSS 路径（nth-child 链——当帧唯一，用于二次定位） */
+  path: string;
+  rect: { x: number; y: number; w: number; h: number };
+  /** 可点的视口坐标（rect 中心裁剪到视口内） */
+  cx: number;
+  cy: number;
+  inView: boolean;
+  visible: boolean;
+  disabled: boolean;
+  /** elementFromPoint(cx,cy) 是否命中本元素或其祖先/后代（false = 被遮挡） */
+  hit: boolean;
+  /** 遮挡时顶层元素的简述 */
+  top: string | null;
+}
+
+export type LocateResult =
+  | { ok: true; matches: ElementLocate[]; total: number }
+  | { ok: false; reason: 'invalid-selector' | 'not-found' | 'no-criteria'; message?: string; total?: number };
+
 export class CdpPage {
   readonly client: CdpClient;
   readonly sessionId: string;
   readonly targetId: string;
+  /** 当前页面 URL（导航事件跟踪——open 审批检查点比对 origin 用） */
+  url = 'about:blank';
   private cap: number;
   private truncateLen: number;
   private consoleBuf: DiagConsoleEntry[] = [];
@@ -170,8 +302,23 @@ export class CdpPage {
         return;
       }
       case 'Page.javascriptDialogOpening': {
-        // M1 只自动 dismiss（不 accept——accept 可能触发下载/导航）
+        // 自动 dismiss（不 accept——accept 可能触发下载/导航），但取消事实入缓冲：
+        // 此前静默取消，Agent 据 click 的成功回执继续走，不知道「确定删除」被替它点了取消
+        const type = String(params.type ?? 'dialog');
+        const message = String(params.message ?? '');
+        this.pushConsole({
+          seq: ++this.seqCounter,
+          t: Date.now(),
+          kind: 'dialog',
+          level: 'warning',
+          text: this.trunc(`[${type}] ${message} —— 已自动取消（dismiss；accept 可能触发下载/导航）`),
+        });
         void this.client.send('Page.handleJavaScriptDialog', { accept: false }, this.sessionId).catch(() => undefined);
+        return;
+      }
+      case 'Page.frameNavigated': {
+        const frame = params.frame as { parentId?: string; url?: string } | undefined;
+        if (frame && !frame.parentId && typeof frame.url === 'string') this.url = frame.url;
         return;
       }
       default:
@@ -226,9 +373,26 @@ export class CdpPage {
     } = {},
   ): Promise<CdpPage> {
     const { targetId } = await client.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await client.send<{ sessionId: string }>(
-      'Target.attachToTarget', { targetId, flatten: true },
-    );
+    const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+    return CdpPage.attach(client, sessionId, targetId, options);
+  }
+
+  /**
+   * 附着既有 target（弹窗跟随的 auto-attach 会话 / tabs select 用户已开标签页）：
+   * 与 open 同一域启用链（Page/Runtime/Network/Log/DOM）+ Emulation 初始化。
+   */
+  static async attach(
+    client: CdpClient,
+    sessionId: string,
+    targetId: string,
+    options: CdpPageOptions & {
+      userAgent?: string;
+      locale?: string;
+      timezone?: string;
+      /** null = 不覆盖视口（附着用户已开的标签页——外接浏览器里改它等于改用户窗口的渲染） */
+      viewport?: { width: number; height: number } | null;
+    } = {},
+  ): Promise<CdpPage> {
     const page = new CdpPage(client, sessionId, targetId, options);
     const s = sessionId;
     await Promise.all([
@@ -236,6 +400,7 @@ export class CdpPage {
       client.send('Runtime.enable', {}, s),
       client.send('Network.enable', {}, s),
       client.send('Log.enable', {}, s),
+      client.send('DOM.enable', {}, s),
     ]);
     // Emulation 一致性初始化（光改 UA 字符串会造成指纹自相矛盾）
     const emu: Array<[string, Record<string, unknown>]> = [];
@@ -244,10 +409,12 @@ export class CdpPage {
     }
     if (options.locale) emu.push(['Emulation.setLocaleOverride', { locale: options.locale }]);
     if (options.timezone) emu.push(['Emulation.setTimezoneOverride', { timezoneId: options.timezone }]);
-    const vp = options.viewport ?? { width: 1280, height: 720 };
-    emu.push(['Emulation.setDeviceMetricsOverride', {
-      width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: false,
-    }]);
+    const vp = options.viewport === undefined ? { width: 1280, height: 720 } : options.viewport;
+    if (vp) {
+      emu.push(['Emulation.setDeviceMetricsOverride', {
+        width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: false,
+      }]);
+    }
     for (const [method, params] of emu) await client.send(method, params, s);
     return page;
   }
@@ -269,15 +436,61 @@ export class CdpPage {
       this.evalExpr('location.href'),
       this.evalExpr('document.title'),
     ]);
-    return { url: String(href ?? url), title: String(title ?? '') };
+    this.url = String(href ?? url);
+    return { url: this.url, title: String(title ?? '') };
+  }
+
+  /**
+   * 前进 / 后退（历史项切换）。不等待 load 事件——SPA / bfcache 的历史导航
+   * 未必触发 load；改以 location.href 变化 + readyState 轮询（上限 timeoutMs）。
+   * 越界（无更早 / 更晚历史）返回 moved:false，不报错。
+   */
+  async goHistory(delta: -1 | 1, timeoutMs = 10_000): Promise<{ moved: boolean; url: string; title: string }> {
+    const history = await this.send<{ currentIndex: number; entries: Array<{ id: number; url: string }> }>('Page.getNavigationHistory');
+    const target = history.currentIndex + delta;
+    if (target < 0 || target >= history.entries.length) {
+      return { moved: false, url: this.url, title: String((await this.evalExpr('document.title')).value ?? '') };
+    }
+    const before = String((await this.evalExpr('location.href')).value ?? '');
+    await this.send('Page.navigateToHistoryEntry', { entryId: history.entries[target]!.id });
+    const deadline = Date.now() + timeoutMs;
+    // 先等 href 变化（同 URL 历史项也算即刻满足），再等 readyState complete
+    while (Date.now() < deadline) {
+      const { value } = await this.evalExpr('location.href');
+      if (String(value ?? '') !== before) break;
+      await new Promise<void>((r) => setTimeout(r, 50));
+    }
+    while (Date.now() < deadline) {
+      const { value } = await this.evalExpr('document.readyState');
+      if (value === 'complete') break;
+      await new Promise<void>((r) => setTimeout(r, 50));
+    }
+    const [{ value: href }, { value: title }] = await Promise.all([
+      this.evalExpr('location.href'), this.evalExpr('document.title'),
+    ]);
+    this.url = String(href ?? this.url);
+    return { moved: true, url: this.url, title: String(title ?? '') };
+  }
+
+  /** 重载（reload 恒触发 load；等待上限 timeoutMs，超时如实返回当前页） */
+  async reload(timeoutMs = 30_000): Promise<{ url: string; title: string }> {
+    const loaded = this.client.waitForEvent('Page.loadEventFired', this.sessionId, timeoutMs);
+    await this.send('Page.reload');
+    await loaded;
+    const [{ value: href }, { value: title }] = await Promise.all([
+      this.evalExpr('location.href'), this.evalExpr('document.title'),
+    ]);
+    this.url = String(href ?? this.url);
+    return { url: this.url, title: String(title ?? '') };
   }
 
   /**
    * 表达式求值（returnByValue；undefined 结果返回 null）。
-   * function 结果带可读报错（IIFE 漏写调用括号的高频笔误——
-   * returnByValue 下序列化为 {} 静默丢失，2026-10-09 复盘决断）。
+   * 缺省 awaitPromise（cr-1813：async IIFE 此前静默返回 {}——returnByValue 下
+   * 未等待的 Promise 序列化为空对象，守卫从未命中）。function 结果带可读
+   * 报错（IIFE 漏写调用括号的高频笔误——2026-10-09 复盘决断）。
    */
-  async evalExpr(expression: string, awaitPromise = false): Promise<{ value: unknown }> {
+  async evalExpr(expression: string, awaitPromise = true): Promise<{ value: unknown }> {
     const r = await this.send<{ result: CdpRemoteObject; exceptionDetails?: { text?: string; exception?: { description?: string } } }>(
       'Runtime.evaluate',
       { expression, returnByValue: true, awaitPromise },
@@ -291,7 +504,7 @@ export class CdpPage {
       throw new Error('eval 返回了 function 本体而非调用结果——疑似 IIFE 漏写调用括号：`(() => { ... })` 应为 `(() => { ... })()`（末尾缺 ()）');
     }
     if (ro.subtype === 'promise') {
-      throw new Error('eval 返回了未等待的 Promise——请改为同步取值，或用 (async () => { ... })() 形态并在内部 await 后返回结果（本工具不等待 Promise，序列化会变 {} 静默丢失）');
+      throw new Error('eval 返回了未等待的 Promise——本调用未开启 awaitPromise；改用 (async () => { ... })() 并在内部 await 后返回结果');
     }
     if (ro.unserializableValue !== undefined) {
       return { value: Number.isNaN(Number(ro.unserializableValue)) ? ro.unserializableValue : Number(ro.unserializableValue) };
@@ -299,11 +512,53 @@ export class CdpPage {
     return { value: ro.value ?? null };
   }
 
-  /** DOM 快照（布局 + 绘制序） */
+  /** DOM 快照（布局 + 绘制序 + cursor 样式——交互性启发用） */
   async snapshot(): Promise<CdpSnapshotDoc> {
-    return this.send<CdpSnapshotDoc>('DOMSnapshot.captureSnapshot', {
-      computedStyles: [], includeDOMRects: true, includePaintOrder: true,
+    const doc = await this.send<CdpSnapshotDoc>('DOMSnapshot.captureSnapshot', {
+      computedStyles: ['cursor'], includeDOMRects: true, includePaintOrder: true,
     });
+    if (!Array.isArray(doc.documents) || !doc.documents.length) {
+      throw new Error('DOMSnapshot 返回异常（无 documents）——页面可能已关闭或尚在导航中');
+    }
+    return doc;
+  }
+
+  /**
+   * 页内定位（selector 或可见文本；exact=false 时子串也命中，精确匹配优先）。
+   * 返回视口 rect / 可见性 / 遮挡命中 / CSS 路径——click / type / query 单源。
+   */
+  async locate(args: { selector?: string; text?: string; exact?: boolean; limit?: number }): Promise<LocateResult> {
+    const { value } = await this.evalExpr('(' + LOCATE_SRC + ')(' + JSON.stringify(args) + ')', false);
+    return value as LocateResult;
+  }
+
+  /** backendNodeId → CSS 路径（先滚入视口；节点已脱离文档即抛错——ref 失稳的下游形态） */
+  async pathOfBackend(backendNodeId: number): Promise<string> {
+    try {
+      await this.send('DOM.scrollIntoViewIfNeeded', { backendNodeId });
+    } catch {
+      throw new Error('目标已不在页面中（DOM 已变化）——先 elements 重取索引');
+    }
+    const { object } = await this.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId });
+    if (!object.objectId) throw new Error('目标已不在页面中（DOM 已变化）——先 elements 重取索引');
+    try {
+      // functionDeclaration 按函数表达式求值——须包成一个函数体，不能是「声明; 语句」序列
+      const r = await this.send<{ result: CdpRemoteObject }>('Runtime.callFunctionOn', {
+        objectId: object.objectId, functionDeclaration: '(function(){' + PATH_OF_FN + ' return pathOf(this); })', returnByValue: true,
+      });
+      return String(r.result.value ?? '');
+    } finally {
+      void this.send('Runtime.releaseObject', { objectId: object.objectId }).catch(() => undefined);
+    }
+  }
+
+  /** 截图标注层：按视口坐标画 ref 编号框（pointer-events:none；capture 后 unannotate） */
+  async annotate(boxes: Array<{ ref: number; x: number; y: number; w: number; h: number }>): Promise<void> {
+    await this.evalExpr('(' + ANNOTATE_SRC + ')(' + JSON.stringify(boxes) + ')', false);
+  }
+
+  async unannotate(): Promise<void> {
+    await this.evalExpr('(function(){ var e = document.getElementById("__ac_annotate"); if (e) e.remove(); })()', false);
   }
 
   /** 坐标点击（Input 合成 trusted 事件） */
@@ -323,26 +578,33 @@ export class CdpPage {
     await this.send('Input.insertText', { text });
   }
 
-  /** 按键（常见键映射虚拟键码）。未映射键（如 F1/PrintScreen）fail-loud
-   * 抛错——旧形态回 code 0 合成无 keydown 的 rawKeyDown，页面无输入且
-   * 工具面报成功（假成功）。 */
+  /**
+   * 按键（含修饰键组合：`Control+A` / `Shift+Tab`）。未映射键（如 F1/PrintScreen）
+   * fail-loud 抛错——旧形态回 code 0 合成无 keydown 的 rawKeyDown，页面无输入
+   * 且工具面报成功（假成功）。可打印字符送 text 走 keyDown（字符事件），
+   * Ctrl 组合映射编辑命令 commands。
+   */
   async press(key: string): Promise<void> {
-    const code = KEY_CODES[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
-    if (code === 0) throw new Error(`不支持的按键: ${key}（可用：Enter/Tab/Escape/Backspace/Delete/Arrow*/Home/End/PageUp/PageDown/Space 及单字符键）`);
+    const { modifiers, key: keyName, code, text, commands } = parseKey(key);
     const common = {
-      type: '', key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code,
-      ...(code === 32 ? { text: ' ' } : {}),
+      modifiers, key: keyName, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code,
+      ...(text && !(modifiers & ~8) ? { text, unmodifiedText: text } : {}),
+      ...(commands.length ? { commands } : {}),
     };
-    await this.send('Input.dispatchKeyEvent', { ...common, type: 'rawKeyDown' });
+    await this.send('Input.dispatchKeyEvent', { ...common, type: text && !(modifiers & ~8) ? 'keyDown' : 'rawKeyDown' });
     await this.send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
   }
 
-  /** 滚动（trusted 手势） */
-  async scroll(direction: 'up' | 'down', amountPx: number): Promise<void> {
+  /**
+   * 滚动（trusted 手势）。CDP yDistance 正值 = 向上（Input.synthesizeScrollGesture
+   * 语义）——cr-1813 修正方向：此前 down 取正值，在页顶 no-op、up 反而向下。
+   * 手势锚在视口中心：锚 (0,0) 可能落在不可滚动的固定层边角。
+   */
+  async scroll(direction: 'up' | 'down', amountPx: number, viewport: { width: number; height: number } = { width: 1280, height: 720 }): Promise<void> {
     await this.send('Input.synthesizeScrollGesture', {
-      x: 0, y: 0,
-      ...(direction === 'down' ? { yDistance: amountPx } : { yDistance: -amountPx }),
-      speed: 2000,
+      x: Math.floor(viewport.width / 2), y: Math.floor(viewport.height / 2),
+      yDistance: direction === 'down' ? -Math.abs(amountPx) : Math.abs(amountPx),
+      speed: 4000,
     });
   }
 

@@ -1,8 +1,9 @@
 <!-- ToolResultBrowser.vue —— browser 工具结果展示
      支持：
-       - 单动作：open / read / elements / screenshot / click / hover / type / press /
-         scroll / wait / logs / response_body / tabs / eval / close
-       - 批量：steps 模式 {status, count, results:[{step, action, repeat, params, result}]}
+       - 单动作：open / read / elements / query / screenshot / click / hover / type / press /
+         scroll / wait / logs / response_body / tabs / back / forward / reload / eval / close
+       - 批量：steps 模式 {status, count, results:[{step, action, repeat, result}]}（回显不带 params——
+         摘要从结果字段派生，cr-1813；截图步可预览）
        - 错误：{status:'error', message, results?}（批量部分成功也完整展示）
 -->
 <script setup lang="ts">
@@ -41,11 +42,16 @@ const elements = computed<string[]>(() => Array.isArray(props.data.elements) ? (
 const consoleLogs = computed<Array<{ seq: number; level?: string; text: string }>>(() => Array.isArray(props.data.console) ? (props.data.console as Array<{ seq: number; level?: string; text: string }>) : []);
 const netLogs = computed<Array<{ seq: number; method?: string; url: string; status?: number; state?: string; error?: string }>>(() => Array.isArray(props.data.network) ? (props.data.network as Array<{ seq: number; method?: string; url: string; status?: number; state?: string; error?: string }>) : []);
 const tabsList = computed<Array<{ index: number; title: string; url: string; active?: boolean }>>(() => Array.isArray(props.data.tabs) ? (props.data.tabs as Array<{ index: number; title: string; url: string; active?: boolean }>) : []);
+// query 动作（cr-1813）：matches 列表（tag / 文本 / rect / 可见·离屏·禁用·遮挡）
+interface QueryMatch { tag: string; text: string; rect?: { x: number; y: number; w: number; h: number }; inView?: boolean; visible?: boolean; disabled?: boolean; covered?: string | null }
+const queryMatches = computed<QueryMatch[]>(() => Array.isArray(props.data.matches) ? (props.data.matches as QueryMatch[]) : []);
+const queryTotal = computed(() => Number(props.data.total ?? queryMatches.value.length));
 const logTab = ref<'console' | 'network'>('console');
 
-const singleType = computed<'screenshot' | 'page' | 'eval' | 'elements' | 'logs' | 'tabs' | 'ok'>(() => {
+const singleType = computed<'screenshot' | 'page' | 'eval' | 'elements' | 'query' | 'logs' | 'tabs' | 'ok'>(() => {
   if (relPath.value || file.value) return 'screenshot';
   if (elements.value.length > 0) return 'elements';
+  if (queryMatches.value.length > 0) return 'query';
   if (consoleLogs.value.length > 0 || netLogs.value.length > 0) return 'logs';
   if (tabsList.value.length > 0) return 'tabs';
   if (url.value || text.value) return 'page';
@@ -59,6 +65,10 @@ const singleType = computed<'screenshot' | 'page' | 'eval' | 'elements' | 'logs'
 // .ui-badge.tag，色相经 --tag-hue / --tag-hue-rgb 内联注入（tagHueRgb 派生）。
 const ACTION_META: Partial<Record<string, { icon: string; label: string; color: string }>> = {
   open: { icon: 'external-link', label: '打开', color: '#3b82f6' },
+  query: { icon: 'search', label: '查询', color: '#0ea5e9' },
+  back: { icon: 'arrow-left', label: '后退', color: '#64748b' },
+  forward: { icon: 'arrow-right', label: '前进', color: '#64748b' },
+  reload: { icon: 'rotate-cw', label: '刷新', color: '#64748b' },
   read: { icon: 'book-open', label: '读正文', color: '#22c55e' },
   elements: { icon: 'list', label: '元素索引', color: '#0ea5e9' },
   click: { icon: 'mouse-pointer-click', label: '点击', color: '#8b5cf6' },
@@ -91,37 +101,47 @@ function isStepErr(item: any): boolean {
   return item.status === 'error' || item.result?.status === 'error';
 }
 
-/** 步骤摘要文本（参数 + 结果要点） */
+/** 步骤摘要文本（结果字段为源——steps 回显不再带 params，cr-1813） */
 function stepSummary(item: any): string {
   if (isStepErr(item)) return String(item.message || item.result?.message || '执行失败');
-  const p = item.params || {};
   const r = item.result || {};
   switch (item.action) {
     case 'open':
-      return r.url || p.url || '';
+      return r.url || '';
     case 'screenshot':
-      return r.relPath || r.file || p.name || '';
+      return r.relPath || r.file || '';
     case 'click':
+      return r.clicked || 'OK';
     case 'hover':
-      return p.ref ? `ref #${p.ref}` : (p.selector ? `选择器: ${p.selector}` : 'OK');
+      return r.hovered || 'OK';
     case 'type':
-      return `${p.selector || ''}${p.text ? ` → "${String(p.text).slice(0, 50)}"` : ''}`;
+      return `${r.target ? r.target + ' → ' : ''}"${String(r.typed ?? '').slice(0, 50)}"${r.replaced ? '（替换）' : ''}`;
     case 'press':
-      return p.key ? `按键: ${p.key}` : 'OK';
+      return r.pressed ? `按键: ${r.pressed}` : 'OK';
     case 'eval':
       return evalToString(r.result).slice(0, 200);
     case 'read':
-      return (r.text || '').slice(0, 200) + ((r.text || '').length > 200 ? '…' : '');
+      return (r.text || '').slice(0, 200) + ((r.text || '').length > 200 ? `…（共 ${r.total ?? ''}）` : '');
     case 'elements':
       return r.count != null ? `${r.count} 个可交互元素` : 'OK';
+    case 'query':
+      return `${r.total ?? 0} 个匹配`;
     case 'logs':
       return `${(r.console || []).length} 条日志 / ${(r.network || []).length} 个请求`;
     case 'tabs':
+      if (r.selected != null) return `切到 #${r.selected} ${r.url || ''}`;
+      if (r.closedTab != null) return `关闭 #${r.closedTab}`;
       return `${(r.tabs || []).length} 个标签页`;
     case 'scroll':
-      return r.scrollY != null ? `scrollY ${r.scrollY}` : 'OK';
+      return r.scrollY != null ? `scrollY ${r.scrollY}${r.scrolled === false ? '（未滚动）' : ''}` : 'OK';
     case 'wait':
-      return r.found === true ? `等到文本「${p.text}」` : (p.ms ? `${p.ms}ms` : 'OK');
+      if (r.found === true) return `等到 ${r.text ? `「${r.text}」` : r.selector}`;
+      if (r.found === false) return `未等到 ${r.text ? `「${r.text}」` : r.selector}（${r.waitedMs ?? '?'}ms）`;
+      return r.waited != null ? `${r.waited}ms` : 'OK';
+    case 'back':
+    case 'forward':
+    case 'reload':
+      return r.moved === false ? '无可切换历史' : (r.url || 'OK');
     case 'response_body':
       return (r.body || '').slice(0, 120);
     case 'close':
@@ -143,6 +163,11 @@ function stepDetail(item: any): string {
     return [c, n].filter(Boolean).join('\n');
   }
   if (item.action === 'response_body' && r.body) return r.body;
+  if (item.action === 'query') {
+    return (r.matches || []).map((m: QueryMatch) =>
+      `<${m.tag}> ${m.text}${m.rect ? ` @${m.rect.x},${m.rect.y} ${m.rect.w}×${m.rect.h}` : ''}${m.inView === false ? ' [offscreen]' : ''}${m.visible === false ? ' [hidden]' : ''}${m.disabled ? ' [disabled]' : ''}${m.covered ? ` [遮挡: ${m.covered}]` : ''}`,
+    ).join('\n');
+  }
   return JSON.stringify(r, null, 2);
 }
 
@@ -152,6 +177,7 @@ function hasDetail(item: any): boolean {
   if (item.action === 'elements') return (item.result?.elements || []).length > 0;
   if (item.action === 'logs') return !!((item.result?.console || []).length || (item.result?.network || []).length);
   if (item.action === 'response_body') return !!item.result?.body;
+  if (item.action === 'query') return (item.result?.matches || []).length > 0;
   return false;
 }
 
@@ -169,28 +195,30 @@ function toggleStep(i: number) {
   expandedSteps.value[i] = !expandedSteps.value[i];
 }
 
-// ── 截图预览（单动作）：/api/workspace/file 加载 base64 ──
-const screenshotSrc = ref('');
-const screenshotLoading = ref(false);
-const screenshotError = ref('');
-async function loadScreenshot() {
-  if (!relPath.value || screenshotSrc.value || screenshotLoading.value) return;
-  screenshotLoading.value = true;
-  screenshotError.value = '';
+// ── 截图预览（单动作 / 批量共用，cr-1813）：/api/workspace/file 加载 base64，按 relPath 记状态 ──
+interface ShotState { src?: string; loading?: boolean; error?: string }
+const shots = ref(new Map<string, ShotState>());
+const shot = computed(() => shots.value.get(relPath.value));
+async function loadScreenshot(path = relPath.value) {
+  if (!path) return;
+  const cur = shots.value.get(path);
+  if (cur?.src || cur?.loading) return;
+  shots.value.set(path, { loading: true });
   try {
-    const j = await fetchWorkspaceFile(relPath.value);
+    const j = await fetchWorkspaceFile(path);
     if (j.base64) {
-      screenshotSrc.value = 'data:' + (j.contentType || 'image/png') + ';base64,' + j.content;
+      shots.value.set(path, { src: 'data:' + (j.contentType || 'image/png') + ';base64,' + j.content });
     } else {
       // 应答非 base64（错误路径已由 jsonFetch 非 ok 抛出接管）——非图片内容兜底
-      screenshotError.value = '无法加载截图';
+      shots.value.set(path, { error: '无法加载截图' });
     }
   } catch (e: any) {
-    screenshotError.value = String(e.message || e);
-  } finally {
-    screenshotLoading.value = false;
+    shots.value.set(path, { error: String(e.message || e) });
   }
 }
+const screenshotSrc = computed(() => shot.value?.src || '');
+const screenshotLoading = computed(() => !!shot.value?.loading);
+const screenshotError = computed(() => shot.value?.error || '');
 
 const displayUrl = computed(() => {
   const u = url.value;
@@ -229,8 +257,13 @@ const displayUrl = computed(() => {
             <div v-if="item.action === 'open' && item.result?.url" class="brw-step-open">
               <a :href="safeUrl(item.result.url)" target="_blank" rel="noopener">{{ item.result.url }}</a>
             </div>
-            <div v-else-if="item.action === 'screenshot' && (item.result?.relPath || item.result?.file)" class="brw-step-file">
-              <Icon name="image" :size="12" class="brw-step-file-icon" />{{ item.result?.relPath || item.result?.file }}
+            <div v-else-if="item.action === 'screenshot' && (item.result?.relPath || item.result?.file)" class="brw-step-shot">
+              <div class="brw-step-file">
+                <Icon name="image" :size="12" class="brw-step-file-icon" />{{ item.result?.relPath || item.result?.file }}
+                <button class="brw-expand-btn" @click="loadScreenshot(item.result.relPath)">{{ shots.get(item.result.relPath)?.loading ? '加载中...' : '预览' }}</button>
+              </div>
+              <img v-if="shots.get(item.result.relPath)?.src" :src="shots.get(item.result.relPath)?.src" class="brw-shot-img" alt="browser 截图" />
+              <div v-else-if="shots.get(item.result.relPath)?.error" class="brw-error">{{ shots.get(item.result.relPath)?.error }}</div>
             </div>
             <div v-else class="brw-step-summary">{{ stepSummary(item) }}</div>
 
@@ -260,7 +293,7 @@ const displayUrl = computed(() => {
       <template v-else-if="screenshotError">
         <div class="brw-error">{{ screenshotError }}</div>
       </template>
-      <button v-else class="brw-expand-btn" @click="loadScreenshot">
+      <button v-else class="brw-expand-btn" @click="loadScreenshot()">
         {{ screenshotLoading ? '加载中...' : '预览截图' }}
       </button>
     </div>
@@ -269,6 +302,24 @@ const displayUrl = computed(() => {
     <div v-else-if="singleType === 'elements'" class="brw-elements">
       <span class="ui-badge dim"><Icon name="list" :size="11" />可交互元素 × {{ elements.length }}</span>
       <pre class="brw-text brw-text-expanded"><code>{{ elements.join('\n') }}</code></pre>
+    </div>
+
+    <!-- ════════ 单动作：query 查询结果 ════════ -->
+    <div v-else-if="singleType === 'query'" class="brw-query">
+      <span class="ui-badge dim"><Icon name="search" :size="11" />匹配 {{ queryMatches.length }}<template v-if="queryTotal > queryMatches.length"> / {{ queryTotal }}</template></span>
+      <div class="brw-query-list">
+        <div v-for="(m, i) in queryMatches" :key="i" class="brw-query-row">
+          <span class="brw-query-tag">&lt;{{ m.tag }}&gt;</span>
+          <span class="brw-query-text">{{ m.text }}</span>
+          <span class="brw-query-meta">
+            <template v-if="m.rect">@{{ m.rect.x }},{{ m.rect.y }} {{ m.rect.w }}×{{ m.rect.h }}</template>
+            <template v-if="m.inView === false"> · 离屏</template>
+            <template v-if="m.visible === false"> · 隐藏</template>
+            <template v-if="m.disabled"> · 禁用</template>
+            <template v-if="m.covered"> · 被遮挡（{{ m.covered }}）</template>
+          </span>
+        </div>
+      </div>
     </div>
 
     <!-- ════════ 单动作：日志（console/network 分栏）════════ -->
@@ -383,6 +434,17 @@ const displayUrl = computed(() => {
 .brw-step-open a:hover { text-decoration: underline; }
 .brw-step-file { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-3); font-family: monospace; word-break: break-all; }
 .brw-step-file-icon { flex-shrink: 0; }
+.brw-step-shot { display: flex; flex-direction: column; gap: 4px; }
+.brw-step-file .brw-expand-btn { margin-left: 6px; }
+.brw-step-shot .brw-shot-img { max-height: 200px; }
+
+/* ── 单动作：query ── */
+.brw-query { display: flex; flex-direction: column; gap: 6px; }
+.brw-query-list { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
+.brw-query-row { display: flex; gap: 6px; font-size: 11px; align-items: baseline; }
+.brw-query-tag { flex-shrink: 0; font-family: monospace; color: var(--primary-strong); }
+.brw-query-text { color: var(--text-2); word-break: break-all; }
+.brw-query-meta { flex-shrink: 0; margin-left: auto; color: var(--text-3); font-family: monospace; }
 
 .brw-expand-btn {
   background: none; border: none; color: var(--primary-strong);

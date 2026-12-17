@@ -20,6 +20,20 @@
 //     ——拥有进程、不拥有数据：在役即复用，teardown 不删目录
 //   · endpoint：外接浏览器 ws 端点——只拥有连接与自己开的标签页，
 //     teardown 不 Browser.close、不杀进程
+//
+// cr-1813 2026-12-17 感知-动作环修正（评估见 cr/logs/cr-1813.md）：
+//   · 页面按会话隔离（convTabs：会话 → 标签页栈）：一壳一实例但多会话并行
+//     调用，旧实现单 page + 服务级元素索引互相覆盖；浏览器仍是一代
+//   · 弹窗跟随：Target.setAutoAttach 监听新 page target——由某会话活动页
+//     打开的弹窗 / target=_blank 切为该会话活动页；用户自己开的只登记
+//     （tabs 可见、select 可附着）不抢
+//   · click/type 目标解析统一走「当帧重解析」：ref 按 backendNodeId 重解析
+//     （节点脱离即失稳）、selector/text 走页内定位器；滚入视口后校验可见 /
+//     禁用 / 遮挡，不再假成功
+//   · wait 改 Node 侧轮询（上限 10 分钟，交接等登录等得起），等待期间挂起
+//     空闲回收；scroll 以 scrollY 校验如实报未滚动；type 缺省替换；
+//     logs 的 network 条目带 requestId；query / back / forward / reload 新动作
+//   · 登录态跨源检查点（risk 面）：carriesIdentity × 非本机 origin 变化 → ask
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -29,7 +43,7 @@ import { Service, type Context } from '@agentchat/cordis';
 import {
   CdpClient, CdpPage, killTree, launchBrowser, loginProfileDir, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
   browserPidOf, closeBrowserSettled, detachExternalBrowser,
-  extractElements, extractText, serializeElements,
+  extractElements, extractText, serializeElements, type RefElement, type ElementLocate,
   type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
 import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
@@ -68,7 +82,7 @@ export interface BrowserRowOptions {
 }
 
 /** 单动作结果（序列化前的内部形；LLM 面截断纪律见 index.ts） */
-interface BrowserActionOutput {
+export interface BrowserActionOutput {
   ok: boolean;
   output?: Record<string, unknown>;
   error?: string;
@@ -83,6 +97,12 @@ interface LaunchConfig {
 }
 
 const DEFAULT_IDLE_MS = 300_000;
+/** 条件等待缺省（有 text/selector 时）；纯计时缺省 1000 */
+const WAIT_DEFAULT_COND_MS = 10_000;
+/** wait 上限：交接场景（登录 / 人工介入）要等得起——轮询在 Node 侧，不受单命令超时约束 */
+const WAIT_MAX_MS = 600_000;
+const VIEWPORT = { width: 1280, height: 720 };
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * open 动作的地址归一（cr-1712 2026-12-12；执行面与 risk 自评共用单源）：
@@ -102,8 +122,22 @@ export function resolveOpenUrl(raw: string): string {
   if (/^(?:https?|file):/i.test(url)) return url;
   if (/^[^\s/?#]+:\d+(?:[/?#]|$)/.test(url)) return 'https://' + url;
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url);
-  if (scheme) throw new Error(`browser open 不支持 ${scheme[1].toLowerCase()}: 协议（仅 http/https/file）`);
+  if (scheme) throw new Error(`browser open 不支持 ${scheme[1]!.toLowerCase()}: 协议（仅 http/https/file）`);
   return 'https://' + url;
+}
+
+/** URL 的 origin（scheme://host[:port]）；非法 URL 返回空串 */
+export function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '';
+  }
+}
+
+/** 本机地址（开发验证主工作流——登录态模式下不设跨源检查点） */
+export function isLoopback(origin: string): boolean {
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin);
 }
 
 /** 连接计划（每次 boot 现算：设置改动在下次拉起时生效） */
@@ -168,15 +202,34 @@ export class BrowserService extends Service {
    *  ChildProcess 在 Windows 上是即退的启动器，杀不到真浏览器；注入端点时缺省） */
   private browserPid: number | undefined;
   private client: CdpClient | null = null;
-  private page: CdpPage | null = null;
+  /** 全部已附着页面（targetId → 会话）：自己开的 + 弹窗跟随的 + tabs select 附着的 */
+  private pages = new Map<string, CdpPage>();
+  /** flat session → 页面（ws 事件按 sessionId 路由） */
+  private sessions = new Map<string, CdpPage>();
+  /** 本代由我们打开的 target（createTarget / 我们的页面打开的弹窗）——外接 teardown 只收这些 */
+  private createdTargets = new Set<string>();
+  /** 会话 → 该会话驱动的标签页栈（末项 = 活动页）。一壳一实例但多会话并行调用：
+   *  页面与元素索引按会话隔离（cr-1813；旧实现单 page + 服务级索引互相覆盖） */
+  private convTabs = new Map<string, string[]>();
+  /** 最近一次调用的会话（risk 面的 currentOrigin 读它的活动页） */
+  private lastCid: string | undefined;
+  /** 正在自建 target 的窗口（auto-attach 对自建 target 的镜像会话延后处理，防重复附着） */
+  private creating = 0;
+  /** 自建中的 target（openPage 窗口期）——auto-attach 对它的镜像会话不重复附着 */
+  private pending = new Set<string>();
+  private deferred: Array<{ sessionId: string; info: CdpTargetInfo }> = [];
+  /** 每代浏览器判定一次：Mac 的全选是 Meta+A */
+  private isMacPlatform: boolean | undefined;
+
   private bootPromise: Promise<void> | null = null;
   /** 最近一次 teardown（cr-1250：boot 开新代前 await 落定——句柄释放竞态） */
   private teardownPromise: Promise<void> = Promise.resolve();
   private generation = 0;
-  /** 动作级互斥锁（导航/快照原子性——多会话共享单页面） */
+  /** 动作级互斥锁（导航/快照原子性——多会话共享一个浏览器） */
   private lock: Promise<unknown> = Promise.resolve();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastElements: ReturnType<typeof extractElements> = [];
+  /** 会话 → 最近一次 elements 索引（当帧有效；导航 / 切页即失效） */
+  private lastElements = new Map<string, RefElement[]>();
 
   constructor(ctx: Context, options: BrowserRowOptions = {}) {
     super(ctx, 'browser');
@@ -190,7 +243,6 @@ export class BrowserService extends Service {
     this.launchCfg = {
       executablePath: options.executablePath,
       userAgent: options.userAgent,
-
       locale: options.locale,
       timezone: options.timezone,
       bootTimeoutMs: options.bootTimeoutMs ?? 60_000,
@@ -212,17 +264,31 @@ export class BrowserService extends Service {
     return this.dataRoot;
   }
 
-
   private screenshotDir(): string {
     return path.join(this.root(), 'screenshots');
   }
+
+  // ── risk 面读口（index.ts 的 risk 自评用；纯读，不拉起浏览器） ──
+
+  /** 当前连接计划是否携带登录态（profile / endpoint）——操作者的显式决定，见 browser-connection-modes §五 */
+  carriesIdentity(): boolean {
+    return this.connection().mode !== 'launch';
+  }
+
+  /** 最近调用会话的活动页 origin；无页面 / 空白页 = 空串（= 尚未选定目的地） */
+  currentOrigin(): string {
+    const page = this.pageOf(this.lastCid ?? '_');
+    return page && page.url !== 'about:blank' ? originOf(page.url) : '';
+  }
+
+  // ── 生命周期 ──────────────────────────────────────────────
 
   /**
    * 惰性启动（并发共享一次 boot；fail-loud）。按连接模式分流（doBoot）：
    * launch / profile 回收无拥有者的遗留 profile → 取目录（按代专属 / 按 Agent
    * 持久——Chrome 136+ 自定义 user-data-dir 是调试端口开关生效的前提）→
    * spawn 或复用在役 → DevToolsActivePort 轮询 → /json/version → ws 连接；
-   * endpoint 直连外接端点。三者末尾同一句：开页面会话。
+   * endpoint 直连外接端点。三者末尾同一句：接事件 + 开 auto-attach。
    */
   private boot(conversationId?: string): Promise<void> {
     if (this.running) return Promise.resolve();
@@ -252,37 +318,37 @@ export class BrowserService extends Service {
         commandTimeoutMs: this.timeoutMs,
       });
       this.launched = { child: null, webSocketDebuggerUrl: conn.endpoint };
-      this.wireEvents();
-      this.page = await CdpPage.open(this.client, this.emuOptions());
-      return;
+    } else {
+      // 每代浏览器一个专属 profile 目录（cr-1707 / ISSUE-47）：目录与生命周期
+      // 所有者一一对应，别的壳持有什么都与本代无关——boot 开路不再清空共享
+      // 目录。家目录（browser-profile/）下已无拥有者的遗留目录（硬退壳的
+      // 孤儿浏览器 + profile）先行回收；持久登录目录（login-*）不在按代回收之列。
+      const profileRoot = path.join(this.root(), 'browser-profile');
+      fs.mkdirSync(profileRoot, { recursive: true });
+      await sweepStaleProfiles(profileRoot, { logger: this.ctx.logger });
+      fs.mkdirSync(this.screenshotDir(), { recursive: true });
+      // 持久登录 profile：按 Agent 锚定（一 Agent 一壳 = 单拥有者），在役即复用
+      //（硬退壳留下的同目录浏览器由此被本壳接管）；一次性 profile：按代专属目录
+      this.profileHome = this.persistProfile
+        ? loginProfileDir(profileRoot, this.agentId)
+        : profileHomeDir(profileRoot, process.pid);
+      this.launched = await launchBrowser({
+        userDataDir: this.profileHome,
+        executablePath: this.launchCfg.executablePath,
+        headless: !conn.headful,
+        bootTimeoutMs: this.launchCfg.bootTimeoutMs,
+        reuse: this.persistProfile,
+      });
+      this.client = await CdpClient.connect(this.launched.webSocketDebuggerUrl, {
+        connectTimeoutMs: Math.min(this.launchCfg.bootTimeoutMs, 10_000),
+        commandTimeoutMs: this.timeoutMs,
+      });
+      this.browserPid = await browserPidOf(this.client);
     }
-    // 每代浏览器一个专属 profile 目录（cr-1707 / ISSUE-47）：目录与生命周期
-    // 所有者一一对应，别的壳持有什么都与本代无关——boot 开路不再清空共享
-    // 目录。家目录（browser-profile/）下已无拥有者的遗留目录（硬退壳的
-    // 孤儿浏览器 + profile）先行回收；持久登录目录（login-*）不在按代回收之列。
-    const profileRoot = path.join(this.root(), 'browser-profile');
-    fs.mkdirSync(profileRoot, { recursive: true });
-    await sweepStaleProfiles(profileRoot, { logger: this.ctx.logger });
-    fs.mkdirSync(this.screenshotDir(), { recursive: true });
-    // 持久登录 profile：按 Agent 锚定（一 Agent 一壳 = 单拥有者），在役即复用
-    //（硬退壳留下的同目录浏览器由此被本壳接管）；一次性 profile：按代专属目录
-    this.profileHome = this.persistProfile
-      ? loginProfileDir(profileRoot, this.agentId)
-      : profileHomeDir(profileRoot, process.pid);
-    this.launched = await launchBrowser({
-      userDataDir: this.profileHome,
-      executablePath: this.launchCfg.executablePath,
-      headless: !conn.headful,
-      bootTimeoutMs: this.launchCfg.bootTimeoutMs,
-      reuse: this.persistProfile,
-    });
-    this.client = await CdpClient.connect(this.launched.webSocketDebuggerUrl, {
-      connectTimeoutMs: Math.min(this.launchCfg.bootTimeoutMs, 10_000),
-      commandTimeoutMs: this.timeoutMs,
-    });
-    this.browserPid = await browserPidOf(this.client);
     this.wireEvents();
-    this.page = await CdpPage.open(this.client, this.emuOptions());
+    // 新 page target 自动附着（弹窗 / 外接浏览器里用户新开的标签页）——waitForDebuggerOnStart
+    // 关：页面照常起跑；waitingForDebugger 仍为真的 target 在 adoptPage 放行
+    await this.client.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
   }
 
   /**
@@ -303,24 +369,53 @@ export class BrowserService extends Service {
     return plan;
   }
 
-
-  private emuOptions() {
+  private emuOptions(): { userAgent?: string; locale: string; timezone: string } {
     return {
       // 真实 UA（无覆盖时由 CDP 默认——headless new 模式 UA 自带 HeadlessChrome
       // 标记，显式覆盖去掉它是 stealth 基础项；浏览器自身 UA 经 evalExpr 取）
       userAgent: this.launchCfg.userAgent,
       locale: this.launchCfg.locale ?? 'zh-CN',
       timezone: this.launchCfg.timezone ?? 'Asia/Shanghai',
-      viewport: { width: 1280, height: 720 },
     };
   }
 
-  /** ws 事件分发：全部事件先喂诊断缓冲（sessionId 匹配才进 page） */
+  /** ws 事件分发：页面会话事件按 sessionId 喂给对应页面；浏览器级事件处理 target 附着 / 销毁 */
   private wireEvents(): void {
-    this.client!.on('event', (ev: { method: string; params: Record<string, unknown>; sessionId?: string }) => {
-      if (this.page && ev.sessionId === this.page.sessionId) this.page.handleEvent(ev.method, ev.params);
+    const client = this.client!;
+    client.on('event', (ev: { method: string; params: Record<string, unknown>; sessionId?: string }) => {
+      if (ev.sessionId) {
+        const page = this.sessions.get(ev.sessionId);
+        if (page) page.handleEvent(ev.method, ev.params);
+        return;
+      }
+      switch (ev.method) {
+        case 'Target.attachedToTarget': {
+          const info = ev.params.targetInfo as CdpTargetInfo | undefined;
+          const sessionId = String(ev.params.sessionId ?? '');
+          if (!info || info.type !== 'page' || !sessionId) return;
+          if (this.pages.has(info.targetId) || this.pending.has(info.targetId)) return;
+          if (this.creating > 0) {
+            this.deferred.push({ sessionId, info }); // 自建 target 的镜像会话：建完登记后再看
+            return;
+          }
+          void this.adoptPage(sessionId, info, ev.params.waitingForDebugger === true).catch(() => undefined);
+          return;
+        }
+        case 'Target.detachedFromTarget': {
+          const page = ev.params.sessionId ? this.sessions.get(String(ev.params.sessionId)) : undefined;
+          if (page) this.dropPage(page);
+          return;
+        }
+        case 'Target.targetDestroyed': {
+          const page = this.pages.get(String(ev.params.targetId ?? ''));
+          if (page) this.dropPage(page);
+          return;
+        }
+        default:
+          return;
+      }
     });
-    this.client!.on('close', () => {
+    client.on('close', () => {
       // 意外断线：世代推进 + 清状态（下次调用重新 boot——拒绝式收束）
       if (this.client?.closed && this.launched) {
         this.generation++;
@@ -337,13 +432,19 @@ export class BrowserService extends Service {
     // cr-1250：清理链记账（teardownPromise）——boot 开新代前 await 落定，
     // 防「上一代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     const client = this.client;
-    const targetId = this.page?.targetId;
-    this.client = null;
-    this.page = null;
-    this.lastElements = [];
     const ownsBrowser = this.ownsBrowser;
     const persist = this.persistProfile;
     const child = this.launched?.child;
+    const ours = [...this.pages.values()].filter((p) => this.createdTargets.has(p.targetId)).map((p) => p.targetId);
+    this.client = null;
+    this.pages.clear();
+    this.sessions.clear();
+    this.createdTargets.clear();
+    this.convTabs.clear();
+    this.pending.clear();
+    this.deferred = [];
+    this.lastElements.clear();
+    this.isMacPlatform = undefined;
     this.launched = null;
     const profileHome = this.profileHome;
     this.profileHome = null;
@@ -354,7 +455,8 @@ export class BrowserService extends Service {
         if (ownsBrowser) {
           await closeBrowserSettled(client, { pid: browserPid, profileDir: profileHome ?? undefined, logger: this.ctx.logger });
         } else {
-          await detachExternalBrowser(client, targetId); // 外接：只收自己的标签页 + 断连接
+          // 外接：只收我们打开的标签页（含弹窗）+ 断连接——用户自己开的标签页不是我们的
+          await detachExternalBrowser(client, ours);
         }
       }
       if (child) killTree(child);
@@ -397,157 +499,494 @@ export class BrowserService extends Service {
     return run;
   }
 
+  // ── 页面管理（会话 → 标签页栈） ─────────────────────────────
+
+  private pageOf(cid: string): CdpPage | undefined {
+    const stack = this.convTabs.get(cid);
+    const targetId = stack?.[stack.length - 1];
+    return targetId ? this.pages.get(targetId) : undefined;
+  }
+
+  private async ensurePage(cid: string): Promise<CdpPage> {
+    return this.pageOf(cid) ?? this.openPage(cid);
+  }
+
+  /** 自建标签页（about:blank）并登记为会话活动页 */
+  private async openPage(cid: string): Promise<CdpPage> {
+    const client = this.client;
+    if (!client || client.closed) throw new Error('browser 会话不可用（启动失败）');
+    this.creating++;
+    try {
+      const { targetId } = await client.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+      this.pending.add(targetId);
+      try {
+        const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+        const page = await CdpPage.attach(client, sessionId, targetId, this.emuOptions());
+        this.register(page, true);
+        this.selectPage(cid, page);
+        return page;
+      } finally {
+        this.pending.delete(targetId);
+      }
+    } finally {
+      this.creating--;
+      if (this.creating === 0) this.flushDeferred();
+    }
+  }
+
+  /** 附着既有 page target（弹窗跟随的 auto-attach 会话 / tabs select 的用户标签页） */
+  private async adoptPage(sessionId: string, info: CdpTargetInfo, waiting: boolean): Promise<void> {
+    const client = this.client;
+    if (!client || client.closed || this.pages.has(info.targetId)) return;
+    if (waiting) await client.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => undefined);
+    // 弹窗按本服务视口仿真（与自建页一致）；用户已开的标签页不覆盖视口（tabs select 路径）
+    const ours = info.openerId !== undefined && this.createdTargets.has(info.openerId);
+    const page = await CdpPage.attach(client, sessionId, info.targetId, ours ? this.emuOptions() : { ...this.emuOptions(), viewport: null });
+    if (info.url) page.url = info.url;
+    this.register(page, ours);
+    if (ours) {
+      // 弹窗跟随：打开者是某会话的活动页 → 该会话切到新页
+      for (const [cid, stack] of this.convTabs) {
+        if (stack[stack.length - 1] === info.openerId) {
+          this.selectPage(cid, page);
+          this.ctx.logger.info(`[browser] 跟随新标签页：${info.url.slice(0, 80)}`);
+          break;
+        }
+      }
+    }
+  }
+
+  private flushDeferred(): void {
+    const list = this.deferred.splice(0);
+    for (const { sessionId, info } of list) {
+      if (this.pages.has(info.targetId) || this.pending.has(info.targetId)) continue;
+      void this.adoptPage(sessionId, info, false).catch(() => undefined);
+    }
+  }
+
+  private register(page: CdpPage, ours: boolean): void {
+    this.pages.set(page.targetId, page);
+    this.sessions.set(page.sessionId, page);
+    if (ours) this.createdTargets.add(page.targetId);
+  }
+
+  /** 切换会话活动页（栈内已有则提到栈顶） */
+  private selectPage(cid: string, page: CdpPage): void {
+    const stack = (this.convTabs.get(cid) ?? []).filter((t) => t !== page.targetId);
+    stack.push(page.targetId);
+    this.convTabs.set(cid, stack);
+    this.lastElements.delete(cid);
+  }
+
+  private dropPage(page: CdpPage): void {
+    this.pages.delete(page.targetId);
+    this.sessions.delete(page.sessionId);
+    this.createdTargets.delete(page.targetId);
+    for (const [cid, stack] of this.convTabs) {
+      const i = stack.indexOf(page.targetId);
+      if (i >= 0) {
+        stack.splice(i, 1);
+        this.lastElements.delete(cid);
+      }
+    }
+  }
+
+  /** tabs select：附着第 n 个标签页为会话活动页（不覆盖视口——那是用户的窗口） */
+  private async attachExisting(info: CdpTargetInfo): Promise<CdpPage> {
+    const client = this.client;
+    if (!client || client.closed) throw new Error('browser 会话不可用（启动失败）');
+    this.creating++;
+    try {
+      const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', { targetId: info.targetId, flatten: true });
+      const page = await CdpPage.attach(client, sessionId, info.targetId, { ...this.emuOptions(), viewport: null });
+      if (info.url) page.url = info.url;
+      this.register(page, false);
+      return page;
+    } finally {
+      this.creating--;
+      if (this.creating === 0) this.flushDeferred();
+    }
+  }
+
+  // ── 动作执行 ──────────────────────────────────────────────
+
   /**
    * 执行单动作（LLM 工具面入口）。未知动作抛错（schema enum 已拦，
    * 双保险）。诊断动作（logs/response_body）不需 boot 页面（缓冲随
    * 会话存活）——但缓冲在 page 里，未 boot 时如实报未启动。
+   * 页面按会话隔离（conversationId 缺省 '_'）：同一 Agent 的多个会话各有活动页。
    */
   async run(action: string, args: Record<string, unknown>, conversationId?: string): Promise<BrowserActionOutput> {
+    const cid = conversationId ?? '_';
     // close 短路径：未启动时无需先拉起浏览器再关（幂等回收语义）
     if (action === 'close' && !this.running) return { ok: true, output: { closed: true } };
     // open 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
     if (action === 'open') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
     try {
-      await this.boot(conversationId);
+      await this.boot(cid);
     } catch (err: unknown) {
       throw new Error(`浏览器启动失败（下次调用将重试）: ${err instanceof Error ? err.message : String(err)}`);
     }
-    if (!this.page) throw new Error('browser 会话不可用（启动失败）');
-    return this.exclusive(() => this.runUnlocked(action, args));
+    this.lastCid = cid;
+    // wait 的等待段不占互斥锁：交接等登录可达数分钟，多会话并行时别的会话不该被
+    // 卡住（页面按会话隔离，本会话的 ReAct 循环串行——同一页不会并发动作）
+    if (action === 'wait') {
+      const page = await this.exclusive(() => this.ensurePage(cid));
+      return this.runWait(page, args);
+    }
+    return this.exclusive(async () => {
+      const page = await this.ensurePage(cid);
+      return this.runUnlocked(page, cid, action, args);
+    });
   }
 
-  private async runUnlocked(action: string, args: Record<string, unknown>): Promise<BrowserActionOutput> {
-    const p = this.page!;
+  /** wait：纯计时，或条件轮询（Node 侧——不受单命令超时约束；等待期间挂起空闲回收） */
+  private async runWait(page: CdpPage, args: Record<string, unknown>): Promise<BrowserActionOutput> {
+    const text = typeof args.text === 'string' ? args.text : '';
+    const selector = typeof args.selector === 'string' ? args.selector : '';
+    const conditional = Boolean(text || selector);
+    const msRaw = Number(args.ms);
+    const ms = Math.min(Number.isFinite(msRaw) ? msRaw : (conditional ? WAIT_DEFAULT_COND_MS : 1000), WAIT_MAX_MS);
+    if (!conditional) {
+      await sleep(ms);
+      return { ok: true, output: { waited: ms } };
+    }
+    this.clearIdleTimer();
+    const start = Date.now();
+    try {
+      const expr = text
+        ? `!!(document.body && document.body.innerText.includes(${JSON.stringify(text)}))`
+        : `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()`;
+      let found = false;
+      while (Date.now() - start < ms) {
+        if ((await page.evalExpr(expr)).value === true) { found = true; break; }
+        await sleep(250);
+      }
+      return { ok: true, output: { found, ...(text ? { text } : { selector }), waitedMs: Date.now() - start } };
+    } finally {
+      this.armIdleTimer();
+    }
+  }
+
+  /** 页面实际视口（附着用户标签页时不一定 1280×720） */
+  private async viewportOf(page: CdpPage): Promise<{ width: number; height: number }> {
+    const { value } = await page.evalExpr('[innerWidth, innerHeight]');
+    const [w, h] = Array.isArray(value) ? value as number[] : [];
+    return Number.isFinite(w) && Number.isFinite(h) && w! > 0 && h! > 0 ? { width: w!, height: h! } : VIEWPORT;
+  }
+
+  /** 取当前索引（存为会话的当帧索引） */
+  private async indexElements(page: CdpPage, cid: string, all: boolean): Promise<{ refs: RefElement[]; marker: number; cap: number }> {
+    const snap = await page.snapshot();
+    const refs = extractElements(snap, await this.viewportOf(page), { all });
+    this.lastElements.set(cid, refs);
+    return { refs, marker: page.marker, cap: all ? 300 : 100 };
+  }
+
+  private elementsOutput(refs: RefElement[], marker: number, cap: number, coords: boolean): Record<string, unknown> {
+    return {
+      count: refs.length, elements: serializeElements(refs, { coords }), marker,
+      ...(refs.length >= cap ? { truncated: true } : {}),
+    };
+  }
+
+  /** 变更类动作可选带回新索引（withElements——省一次 elements 往返；cdp-plan §5，token 成本由调用方决定） */
+  private async followElements(page: CdpPage, cid: string): Promise<Record<string, unknown>> {
+    const { refs, marker, cap } = await this.indexElements(page, cid, false);
+    return this.elementsOutput(refs, marker, cap, false);
+  }
+
+  private async isMac(page: CdpPage): Promise<boolean> {
+    if (this.isMacPlatform === undefined) {
+      const { value } = await page.evalExpr('/Mac|iPhone|iPad/.test(navigator.platform)');
+      this.isMacPlatform = value === true;
+    }
+    return this.isMacPlatform;
+  }
+
+  /** 可达性判定：不可见 / 禁用 / 被遮挡即拒（force 跳过禁用与遮挡）——不再假成功 */
+  private assertReachable(m: ElementLocate, desc: string, args: Record<string, unknown>): void {
+    if (!m.visible) throw new Error(`目标不可见（display:none / visibility:hidden / 零尺寸）: ${desc}`);
+    if (m.disabled && args.force !== true) throw new Error(`目标已禁用（disabled）: ${desc}`);
+    if (!m.hit && args.force !== true) {
+      throw new Error(`目标被遮挡（坐标点上是最顶层元素 ${m.top ?? '?'}）: ${desc}——先关闭遮挡层，或换可见目标；force:true 可按坐标强点`);
+    }
+  }
+
+  /**
+   * 点击目标解析（click / hover / type 共用）：
+   *   · ref：当帧重解析——按 backendNodeId 滚入视口并取视口 rect（节点已脱离即
+   *     失稳报错），无 backendNodeId 时退化为索引坐标；
+   *   · selector / text：页内定位器（文本精确匹配优先，exact=false 子串也命中），
+   *     离屏先 scrollIntoView 再取 rect。
+   * 三路都过可达性判定。
+   */
+  private async resolveTarget(page: CdpPage, cid: string, args: Record<string, unknown>, textTarget = true): Promise<{ x: number; y: number; desc: string }> {
+    const ref = Number(args.ref);
+    if (Number.isInteger(ref) && ref > 0) {
+      const refs = this.lastElements.get(cid);
+      if (!refs || ref > refs.length) throw new Error(`ref ${ref} 不在当前索引（elements 重取后再试）`);
+      const stored = refs[ref - 1]!;
+      const desc = `ref ${ref} <${stored.tag}>`;
+      if (stored.backendNodeId === undefined) return { x: stored.x, y: stored.y, desc };
+      const path = await page.pathOfBackend(stored.backendNodeId);
+      const loc = await page.locate({ selector: path });
+      if (!loc.ok) throw new Error(`ref ${ref} 已失稳（节点仍在但不可定位）——elements 重取后再试`);
+      const m = loc.matches[0]!;
+      this.assertReachable(m, desc, args);
+      return { x: m.cx, y: m.cy, desc };
+    }
+    const selector = typeof args.selector === 'string' ? args.selector : '';
+    // type 的 text 是要输入的文本——不能兼作定位文本
+    const text = textTarget && typeof args.text === 'string' ? args.text : '';
+    if (!selector && !text) throw new Error(textTarget ? '需要 ref（elements 索引）、selector 或 text 之一' : '需要 ref（elements 索引）或 selector 之一');
+    const desc = selector ? `selector ${selector}` : `text "${text}"`;
+    let loc = await page.locate(selector ? { selector } : { text, exact: args.exact === true });
+    if (!loc.ok) throw new Error(this.locateError(loc.reason, selector, text, args.exact === true));
+    let m = loc.matches[0]!;
+    if (!m.inView) {
+      await page.evalExpr(`(() => { const e = document.querySelector(${JSON.stringify(m.path)}); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); })()`);
+      const again = await page.locate({ selector: m.path });
+      if (!again.ok) throw new Error(`目标滚动后失稳: ${desc}——重试`);
+      m = again.matches[0]!;
+    }
+    this.assertReachable(m, desc, args);
+    return { x: m.cx, y: m.cy, desc };
+  }
+
+  private locateError(reason: string, selector: string, text: string, exact: boolean): string {
+    if (reason === 'invalid-selector') return `selector 不合法: ${selector}`;
+    if (reason === 'not-found') {
+      return selector
+        ? `selector 无匹配: ${selector}`
+        : `页面中没有文本 "${text}"${exact ? '（exact:true 只认精确匹配；省略 exact 可子串匹配）' : ''}`;
+    }
+    return `定位失败: ${reason}`;
+  }
+
+  private async runUnlocked(page: CdpPage, cid: string, action: string, args: Record<string, unknown>): Promise<BrowserActionOutput> {
     const str = (k: string, d = ''): string => (typeof args[k] === 'string' ? args[k] as string : d);
     const num = (k: string, d: number): number => {
       const v = Number(args[k]);
       return Number.isFinite(v) ? v : d;
     };
+    const withElements = args.withElements === true;
     switch (action) {
       case 'open': {
         // 地址归一已在 run() 入口完成（resolveOpenUrl——risk 自评同源）
         const url = str('url');
-        const markerBefore = p.marker;
-        const nav = await p.navigate(url, this.timeoutMs, num('waitMs', 0));
-        const errors = p.errorOverview(markerBefore);
+        const markerBefore = page.marker;
+        const nav = await page.navigate(url, this.timeoutMs, num('waitMs', 0));
+        const errors = page.errorOverview(markerBefore);
         // 导航后旧元素索引全数失效（新页面新 DOM）——清空防误点击
-        this.lastElements = [];
-        return { ok: true, output: { url: nav.url, title: nav.title, ...errors, marker: p.marker } };
+        this.lastElements.delete(cid);
+        // 正文摘要（cdp-plan §5：open 带 error 概览 + 摘要——多数浏览动作到 open 即可收束）。
+        // 摘要是附加项：快照失败（页面已关 / 导航中）不让已成功的导航报错
+        let excerpt = '';
+        try {
+          excerpt = extractText(await page.snapshot(), 200).text.replace(/\n/g, ' ');
+        } catch { /* 无摘要不算失败 */ }
+        return { ok: true, output: { url: nav.url, title: nav.title, ...errors, ...(excerpt ? { excerpt } : {}), marker: page.marker } };
       }
       case 'read': {
         const maxLen = Math.min(num('maxLen', 8000), 20_000);
-        const snap = await p.snapshot();
-        const { text, title } = extractText(snap, maxLen);
-        return { ok: true, output: { url: (await p.evalExpr('location.href')).value, title, text, length: text.length } };
+        const offset = Math.max(0, Math.floor(num('offset', 0)));
+        const { text, title, total, nextOffset } = extractText(await page.snapshot(), maxLen, offset);
+        return { ok: true, output: { url: page.url, title, text, length: text.length, total, ...(nextOffset !== undefined ? { nextOffset } : {}) } };
       }
       case 'elements': {
-        const snap = await p.snapshot();
-        const refs = extractElements(snap, { width: 1280, height: 720 });
-        this.lastElements = refs;
-        const lines = serializeElements(refs); // 上限 100 由 extractElements 的 MAX_REFS 单源保证
-        return { ok: true, output: { count: refs.length, elements: lines, marker: p.marker } };
+        const { refs, marker, cap } = await this.indexElements(page, cid, args.all === true);
+        return { ok: true, output: this.elementsOutput(refs, marker, cap, args.coords === true) };
+      }
+      case 'query': {
+        const selector = str('selector');
+        const text = str('text');
+        if (!selector && !text) throw new Error('query 需要 selector 或 text 之一');
+        const loc = await page.locate({
+          ...(selector ? { selector } : { text, exact: args.exact === true }),
+          limit: Math.min(num('limit', 10), 50),
+        });
+        if (!loc.ok) throw new Error(this.locateError(loc.reason, selector, text, args.exact === true));
+        return {
+          ok: true,
+          output: {
+            total: loc.total,
+            matches: loc.matches.map((m) => ({
+              tag: m.tag, text: m.text, rect: m.rect, inView: m.inView, visible: m.visible,
+              ...(m.disabled ? { disabled: true } : {}),
+              ...(m.visible && !m.hit ? { covered: m.top } : {}),
+            })),
+          },
+        };
       }
       case 'click': {
-        const target = await this.resolveClickTarget(args);
-        await p.click(target.x, target.y);
-        await new Promise<void>((r) => setTimeout(r, 300));
+        const target = await this.resolveTarget(page, cid, args);
+        await page.click(target.x, target.y);
+        await sleep(300);
         const [{ value: href }, { value: title }] = await Promise.all([
-          p.evalExpr('location.href'), p.evalExpr('document.title'),
+          page.evalExpr('location.href'), page.evalExpr('document.title'),
         ]);
-        return { ok: true, output: { clicked: target.desc, url: String(href ?? ''), title: String(title ?? '') } };
+        page.url = String(href ?? page.url);
+        return { ok: true, output: { clicked: target.desc, url: page.url, title: String(title ?? ''), ...(withElements ? await this.followElements(page, cid) : {}) } };
       }
       case 'hover': {
-        const target = await this.resolveClickTarget(args);
-        await p.hover(target.x, target.y);
+        const target = await this.resolveTarget(page, cid, args);
+        await page.hover(target.x, target.y);
         return { ok: true, output: { hovered: target.desc } };
       }
       case 'type': {
-        const target = await this.resolveClickTarget(args);
-        await p.click(target.x, target.y);
-        await p.insertText(str('text'));
-        return { ok: true, output: { typed: str('text').slice(0, 80) } };
+        const target = await this.resolveTarget(page, cid, args, false);
+        await page.click(target.x, target.y);
+        let replaced = false;
+        if (args.append !== true) {
+          // 全选后插入 = 替换（受控输入也认：trusted 键盘事件 + insertText）；Mac 的全选是 Meta+A
+          await page.press((await this.isMac(page)) ? 'Meta+a' : 'Control+a');
+          replaced = true;
+        }
+        await page.insertText(str('text'));
+        return { ok: true, output: { typed: str('text').slice(0, 80), target: target.desc, replaced, ...(withElements ? await this.followElements(page, cid) : {}) } };
       }
       case 'press': {
-        await p.press(str('key', 'Enter'));
-        return { ok: true, output: { pressed: str('key', 'Enter') } };
+        const key = str('key', 'Enter');
+        await page.press(key);
+        return { ok: true, output: { pressed: key, ...(withElements ? await this.followElements(page, cid) : {}) } };
       }
       case 'scroll': {
         const direction = str('direction', 'down') === 'up' ? 'up' : 'down';
         const amount = Math.min(num('amount', 600), 5000);
-        await p.scroll(direction, amount);
-        await new Promise<void>((r) => setTimeout(r, 250));
+        const before = Number((await page.evalExpr('window.scrollY')).value ?? 0);
+        await page.scroll(direction, amount, await this.viewportOf(page));
+        await sleep(150);
         const [{ value: y }, { value: h }] = await Promise.all([
-          p.evalExpr('window.scrollY'), p.evalExpr('document.body.scrollHeight'),
+          page.evalExpr('window.scrollY'), page.evalExpr('document.body.scrollHeight'),
         ]);
-        return { ok: true, output: { direction, amount, scrollY: Number(y ?? 0), pageHeight: Number(h ?? 0) } };
+        const after = Number(y ?? 0);
+        const moved = after !== before;
+        return {
+          ok: true,
+          output: {
+            direction, amount, scrollY: after, pageHeight: Number(h ?? 0), scrolled: moved,
+            ...(!moved ? { note: direction === 'down' ? '页面未滚动——已在页底，或鼠标下无可滚动区域' : '页面未滚动——已在页顶' } : {}),
+            ...(withElements ? await this.followElements(page, cid) : {}),
+          },
+        };
       }
-      case 'wait': {
-        const ms = Math.min(num('ms', 1000), 30_000);
-        const text = str('text');
-        if (text) {
-          const found = await p.evalExpr(
-            'new Promise((resolve) => {' +
-              'const t = setTimeout(() => { obs.disconnect(); resolve(false); }, ' + Math.min(ms, this.timeoutMs) + ');' +
-              'const finish = (v) => { clearTimeout(t); obs.disconnect(); resolve(v); };' +
-              'let obs = new MutationObserver(() => { if (document.body && document.body.innerText.includes(' + JSON.stringify(text) + ')) finish(true); });' +
-              'if (document.body && document.body.innerText.includes(' + JSON.stringify(text) + ')) finish(true);' +
-              'else obs.observe(document, { subtree: true, childList: true, characterData: true });' +
-              '})',
-            true,
-          );
-          return { ok: true, output: { found: Boolean(found.value), text } };
-        }
-        await new Promise<void>((r) => setTimeout(r, ms));
-        return { ok: true, output: { waited: ms } };
-      }
+      case 'wait':
+        return this.runWait(page, args); // run() 已把 wait 分流到锁外（等待段不占互斥锁）
       case 'screenshot': {
         const name = str('name') || `shot_${Date.now().toString(36)}.png`;
         const safe = name.replace(/[^\w.-]/g, '_');
-        const data = await p.screenshot(args.fullPage === true);
+        const fullPage = args.fullPage === true;
+        // 标注层：当前索引里视口内的条目画 ref 编号框（桥接「人看到的」与「Agent 能点的」）；整页截图不标
+        const refs = args.annotate === true && !fullPage ? (this.lastElements.get(cid) ?? []).filter((r) => r.inView) : [];
+        if (refs.length) await page.annotate(refs.map((r) => ({ ref: r.ref, x: r.x, y: r.y, w: r.w, h: r.h })));
+        let data: string;
+        try {
+          data = await page.screenshot(fullPage);
+        } finally {
+          if (refs.length) await page.unannotate().catch(() => undefined);
+        }
         const dir = this.screenshotDir();
         fs.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, safe.endsWith('.png') ? safe : safe + '.png');
         fs.writeFileSync(file, Buffer.from(data, 'base64'));
-        return { ok: true, output: { file, relPath: 'screenshots/' + path.basename(file) } };
+        return {
+          ok: true,
+          output: {
+            file, relPath: 'screenshots/' + path.basename(file),
+            ...(args.annotate === true ? { annotated: refs.length, ...(!refs.length ? { hint: '无索引可标注——先 elements 取当前索引' } : {}) } : {}),
+          },
+        };
       }
       case 'logs': {
         const since = num('since', 0);
         const kind = str('kind', 'all');
         const level = str('level', '');
-        const out: Record<string, unknown> = { marker: p.marker };
+        const out: Record<string, unknown> = { marker: page.marker };
         if (kind === 'all' || kind === 'console') {
-          const entries = p.consoleEntries(since, (level || undefined) as never);
+          const entries = page.consoleEntries(since, (level || undefined) as never);
           out.console = entries.map((e) => ({ seq: e.seq, level: e.level, kind: e.kind, text: e.text.slice(0, 400) }));
         }
         if (kind === 'all' || kind === 'network') {
-          out.network = p.netEntries(since).map((e) => ({
-            seq: e.seq, method: e.method, url: e.url.slice(0, 200), status: e.status,
+          // requestId 必带（cr-1813：此前缺它，response_body 无从调用）；type 供筛 XHR/Fetch
+          out.network = page.netEntries(since).map((e) => ({
+            seq: e.seq, requestId: e.requestId, type: e.resourceType, method: e.method, url: e.url.slice(0, 200), status: e.status,
             state: e.state, ...(e.durationMs !== undefined ? { durationMs: e.durationMs } : {}),
           }));
         }
         if (kind === 'error') {
-          const errs = p.consoleEntries(since, 'error');
-          const failed = p.netEntries(since).filter((e) => e.state === 'failed');
+          const errs = page.consoleEntries(since, 'error');
+          const failed = page.netEntries(since).filter((e) => e.state === 'failed');
           out.console = errs.map((e) => ({ seq: e.seq, level: e.level, text: e.text.slice(0, 400) }));
-          out.network = failed.map((e) => ({ seq: e.seq, url: e.url.slice(0, 200), error: e.errorText }));
+          out.network = failed.map((e) => ({ seq: e.seq, requestId: e.requestId, url: e.url.slice(0, 200), error: e.errorText }));
         }
         return { ok: true, output: out };
       }
       case 'response_body': {
-        const body = await p.responseBody(str('requestId'), Math.min(num('maxLen', 4000), 20_000));
+        const body = await page.responseBody(str('requestId'), Math.min(num('maxLen', 4000), 20_000));
         return { ok: true, output: { ...body } };
       }
       case 'tabs': {
         // Target.getTargets 形状单源（ac-cdp-core 协议词汇——防零锁定的内联镜像走散）
         const targets = await this.client!.send<{ targetInfos: CdpTargetInfo[] }>('Target.getTargets');
-        const pages = targets.targetInfos.filter((t) => t.type === 'page');
-        return { ok: true, output: { tabs: pages.map((t, i) => ({ index: i, id: t.targetId.slice(0, 8), title: t.title.slice(0, 80), url: t.url.slice(0, 120), active: t.targetId === this.page?.targetId })) } };
+        // 排序确定化（getTargets 的返回序不稳定——select:n / closeTab:n 两次调用间须可复现）；
+        // 浏览器内部页（edge://newtab 等）不是工作页面，不列
+        const pages = targets.targetInfos
+          .filter((t) => t.type === 'page' && !/^(?:edge|chrome|chrome-extension|devtools):/i.test(t.url))
+          .sort((a, b) => a.targetId.localeCompare(b.targetId));
+        if (args.select !== undefined) {
+          const idx = Math.floor(Number(args.select));
+          const t = pages.at(idx);
+          if (!t) throw new Error(`没有第 ${idx} 个标签页（共 ${pages.length} 个）`);
+          const target = this.pages.get(t.targetId) ?? await this.attachExisting(t);
+          this.selectPage(cid, target);
+          return { ok: true, output: { selected: idx, url: target.url, title: t.title.slice(0, 80) } };
+        }
+        if (args.closeTab !== undefined) {
+          const idx = Math.floor(Number(args.closeTab));
+          const t = pages.at(idx);
+          if (!t) throw new Error(`没有第 ${idx} 个标签页（共 ${pages.length} 个）`);
+          await this.client!.send('Target.closeTarget', { targetId: t.targetId });
+          return { ok: true, output: { closedTab: idx } };
+        }
+        const stack = this.convTabs.get(cid);
+        const active = stack?.[stack.length - 1];
+        return {
+          ok: true,
+          output: {
+            tabs: pages.map((t, i) => ({
+              index: i, id: t.targetId.slice(0, 8), title: t.title.slice(0, 80), url: t.url.slice(0, 120),
+              active: t.targetId === active, attached: this.pages.has(t.targetId),
+            })),
+          },
+        };
+      }
+      case 'back':
+      case 'forward': {
+        const r = await page.goHistory(action === 'back' ? -1 : 1, Math.min(this.timeoutMs, 10_000));
+        this.lastElements.delete(cid);
+        return { ok: true, output: { ...r, ...(withElements ? await this.followElements(page, cid) : {}) } };
+      }
+      case 'reload': {
+        const r = await page.reload(this.timeoutMs);
+        this.lastElements.delete(cid);
+        return { ok: true, output: { ...r, ...(withElements ? await this.followElements(page, cid) : {}) } };
       }
       case 'eval': {
         // 结果保留 JSON 类型（数字/布尔/对象直出，不再字符串化——2026-10-09
         // 复盘：双重 stringify 迫使消费方手工 Number() 解包）。function/Promise
-        // 误用在 evalExpr 层报可读错误（RemoteObject type/subtype 信号）
-        const r = await p.evalExpr(str('js'), false);
+        // 误用在 evalExpr 层报可读错误（RemoteObject type/subtype 信号）；
+        // awaitPromise 缺省开（cr-1813）——async IIFE 结果不再静默成 {}
+        let r: { value: unknown };
+        try {
+          r = await page.evalExpr(str('js'), true);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (/Runtime\.evaluate/.test(message) && /超时/.test(message)) {
+            throw new Error(`${message}——表达式返回的 Promise 未在超时内 resolve（或页面忙）；确认 async IIFE 内部会结束`);
+          }
+          throw err;
+        }
         return { ok: true, output: { result: r.value } };
       }
       case 'close': {
@@ -557,31 +996,6 @@ export class BrowserService extends Service {
       default:
         throw new Error(`unknown action: ${action}`);
     }
-  }
-
-  /**
-   * 点击目标解析：ref 优先（元素索引坐标——当帧有效），selector 降级
-   * （evalExpr 解析中心点；覆盖不到 shadow 节点时 ref 是主路径）。
-   */
-  private async resolveClickTarget(args: Record<string, unknown>): Promise<{ x: number; y: number; desc: string }> {
-    const ref = Number(args.ref);
-    if (Number.isInteger(ref) && ref > 0) {
-      if (ref > this.lastElements.length) throw new Error(`ref ${ref} 不在当前索引（elements 重取后再试）`);
-      const el = this.lastElements[ref - 1]!;
-      return { x: el.x, y: el.y, desc: `ref ${ref} <${el.tag}>` };
-    }
-    const selector = typeof args.selector === 'string' ? args.selector : '';
-    if (selector) {
-      const r = await this.page!.evalExpr(
-        '(() => { const e = document.querySelector(' + JSON.stringify(selector) + ');' +
-        'if (!e) return null; const r = e.getBoundingClientRect();' +
-        'return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()',
-      );
-      const v = r.value as { x: number; y: number; w: number; h: number } | null;
-      if (!v || v.w <= 0 || v.h <= 0) throw new Error(`selector 无匹配或不可见: ${selector}`);
-      return { x: Math.round(v.x), y: Math.round(v.y), desc: `selector ${selector}` };
-    }
-    throw new Error('click 需要 ref（elements 索引）或 selector 之一');
   }
 }
 

@@ -47,8 +47,11 @@ export interface CdpSnapshotDocument {
   nodes: CdpFlatNodes;
   title?: number;
   documentURL?: number;
-  /** 文档级布局（includeDOMRects 时返回）：nodeIndex[i] = 布局条目 i 对应的节点下标，bounds[i] = [x,y,w,h] */
-  layout?: { nodeIndex: number[]; bounds: number[][] };
+  /** 文档级布局（includeDOMRects 时返回）：nodeIndex[i] = 布局条目 i 对应的节点下标，bounds[i] = [x,y,w,h]（文档坐标） */
+  layout?: { nodeIndex: number[]; bounds: number[][]; styles?: number[] };
+  /** 文档滚动偏移（真机实测字段）——bounds 是文档坐标，视口坐标 = bounds − scrollOffset */
+  scrollOffsetX?: number;
+  scrollOffsetY?: number;
 }
 
 export interface CdpFlatNodes {
@@ -59,6 +62,8 @@ export interface CdpFlatNodes {
   textValue?: number[];
   nodeValue?: number[];
   attributes: number[][]; // [nameIdx, valueIdx, ...] 平铺对
+  /** 后端节点 id（DOM.resolveNode / scrollIntoViewIfNeeded 的句柄——ref 当帧校验与重解析用） */
+  backendNodeId?: number[];
 }
 
 /** Target.getTargets 的 targetInfo（tabs 动作消费——ac-browser/browser.ts 单源引用） */
@@ -68,4 +73,6 @@ export interface CdpTargetInfo {
   title: string;
   url: string;
   attached: boolean;
+  /** 打开者 target（弹窗 / target=_blank 新页带它——跟随切换的判据） */
+  openerId?: string;
 }

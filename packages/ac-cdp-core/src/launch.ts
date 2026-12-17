@@ -387,8 +387,8 @@ export async function closeBrowserSettled(client: CdpClient, options: CloseBrows
  * ——浏览器进程与用户的其余标签页不是我们的，永不 Browser.close。关闭标签页
  * best-effort（浏览器侧已关 / 协议不支持即忽略）。
  */
-export async function detachExternalBrowser(client: CdpClient, targetId: string | undefined): Promise<void> {
-  if (targetId) {
+export async function detachExternalBrowser(client: CdpClient, targetIds: Iterable<string>): Promise<void> {
+  for (const targetId of targetIds) {
     await client.send('Target.closeTarget', { targetId }, undefined, 2_000).catch(() => undefined);
   }
   client.close();

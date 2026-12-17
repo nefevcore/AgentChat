@@ -118,6 +118,8 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
       });
     }
 
+    // 下面两件经真浏览器 + 真网络（example.com）：全量套件并行负载下浏览器 boot + 导航
+    // 会超过 15s 缺省——显式 60s（与集成件同口径；断言不绑环境，见 cr-1348）
     it('observe 档 + eval 越权步：合法步照跑、越权步步级 denied（continue_on_error=true）', async () => {
       const ctx = await boot();
       ctx.agents.register({ id: 'b1', model: 'm', levels: { browser: 'observe' } });
@@ -128,7 +130,7 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
       const denied = out?.results?.[1];
       expect(denied?.action).toBe('eval');
       expect(denied?.message).toMatch(/层级/);
-    });
+    }, 60_000);
 
     it('continue_on_error=false：首个失败步停批（failedStep 如实报）', async () => {
       const ctx = await boot();
@@ -141,7 +143,7 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
       //（step 2）；旧断言硬编码 1 在并发/有浏览器环境下假红。
       expect([1, 2]).toContain(out?.failedStep);
       expect((out?.results ?? []).some((x) => x.action === 'read')).toBe(false);
-    });
+    }, 60_000);
 
     it('整批全越权 → 整批 veto（门禁文案直达，工具体不执行）', async () => {
       const ctx = await boot();

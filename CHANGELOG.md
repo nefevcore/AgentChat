@@ -6,6 +6,15 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Changed（browser 感知-动作环修复 + 人机协作原语补齐——cr-1813）
+- 根因（账本实测 2026-11-12 起）：eval 是 click 的 6 倍、read 的 40 倍——结构化路径有硬伤把 Agent 逼进 inject 层。修复：`scroll` 方向反（CDP `yDistance` 正值 = 向上，页顶 down 是 no-op）→ 翻转 + 锚视口中心 + `scrolled:false` 如实报；`elements` 视口过滤误用文档坐标（首屏以下整体不可达）→ bounds − scrollOffset 换算视口系，`all:true` 列离屏、`coords:true` 带 `@x,y`；selector 点击离屏元素假成功 → 自动 scrollIntoView + 可见 / 禁用 / 遮挡（`elementFromPoint`）三判，不再假成功；ref 失稳无校验 → 条目携带 backendNodeId，click 时当帧重解析（节点脱离即报错）；`type` 追加不清空 → 缺省替换（`append:true` 追加）；`press` 不支持修饰键 → `Control+A` / `Shift+Tab` 等（Ctrl 组合映射编辑命令）；async IIFE 静默 `{}` → `evalExpr` 缺省 awaitPromise；`logs` network 条目不带 requestId → 带 `requestId` / `type`；confirm 被静默取消 → 自动取消事实以 `kind=dialog` 入 console；新标签页不跟随 → `Target.setAutoAttach` 弹窗跟随（按 opener 归属到会话）+ `tabs select:n / closeTab:n`（外接浏览器里用户已开的页可附着，不覆盖视口）；`read` 整树跳过 FORM → 只跳 script/style 类，`offset/nextOffset` 分页。
+- 新原语：`query`（selector / 可见文本 → rect / 可见 / 遮挡 / 禁用，observe 层）；`click / hover` 按 `text` 定位（精确优先、`exact` 只认精确）；`wait` 按 `selector` 等待 + Node 侧轮询（条件等待缺省 10s、上限 10 分钟、等待期间挂起空闲回收——交接等登录等得起）；`back / forward / reload`；变更类动作 `withElements:true` 带回新索引（cdp-plan §5 兑现）；`screenshot annotate:true` 叠加当前索引的 ref 编号框。
+- 页面按会话隔离（`convTabs`：会话 → 标签页栈）：一壳一实例多会话并行时各有活动页，元素索引按会话存——旧实现单 page + 服务级索引互相覆盖。
+- 登录态跨源检查点（cr-1798 配套）：profile / endpoint 模式下 `open` 到与当前页不同 origin 的非本机地址 → risk `ask`（导航粒度；本机开发地址不设卡；页内动作仍归层级门禁）。
+- 交互性扩展：`elements` 增认 role=button 族 / tabindex≥0 / cursor:pointer（框架 addEventListener 挂的点击在 DOM 属性上不可见）；条目带 `[disabled]` / `[offscreen]`。
+- 结果卡：query 结果块、back/forward/reload 元信息、steps 摘要改读结果字段（回显不再带 params）、批量步截图可预览。
+- 文档：`docs/design/platform/browser-interaction-loop.md`（新，动作面 / 定位与可达性 / 页面管理 / 检查点 / 裁决）；browser-connection-modes §一 / §五 / §六 同步。测试：perceive-viewport / page-input / browser-origin（fake ws）/ browser-actions（真实浏览器全链路）新增 21 例。
+
 ### Removed（前端右侧边栏「会话节点」面板退役——多视图切换覆盖 run 导航，cr-1778）
 - 现场：右侧边栏「会话节点」选区（cr-230，`ac-client-ui-run-nodes`）把当前会话每条用户消息列为节点（首行摘要 + 相对时间 + 运行中标记），点击定位主区该消息。会话头视图选择器（轨迹 ⇄ IM，cr-1326 dual-view / cr-1750 归一为单一 Select）上线后，run 导航在主区线性流内即完成；侧栏面板的信息面是消息流的子集，第二套 run 骨架无独立价值——用户裁决退役。
 - 退役：`packages/ac-client-ui-run-nodes` 整包删除（aux-sidebar#run-nodes(27) 选区注册 + RunNodesPanel + 宿主半边 extension 自述 + 测试）；`apps/catalog/profile/webui.yml` 经 `gen-webui-base.mjs` 重生成（v7 → v8，32 → 31 行）；根 / `apps/ui` 依赖与 lockfile 同步；`channels-domain` 包词表 31 → 30（域 27 → 26）、`seats-audit-v3` 标题同步；`dep-violations-baseline.json` 删 `R4|ac-ui-app→ac-client-ui-run-nodes` 存量项；插件装配视图行标签表删 `run-nodes`。

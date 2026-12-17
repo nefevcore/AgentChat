@@ -65,6 +65,20 @@ describe('CdpPage 诊断环形缓冲', () => {
     expect(errs[1]!.text.startsWith('blocked by')).toBe(true); // 截断纪律：10 字符 + …
   });
 
+  it('javascriptDialogOpening：自动取消的事实入 console（kind=dialog，warning）；frameNavigated 更新 url（cr-1813）', () => {
+    const sent: string[] = [];
+    // @ts-expect-error 测试直通构造（client 用桩：记录 handleJavaScriptDialog 发出）
+    const p = new CdpPage({ send: (m: string) => { sent.push(m); return Promise.resolve({}); } }, 'sess-1', 't-1', {});
+    p.handleEvent('Page.javascriptDialogOpening', { type: 'confirm', message: 'sure?' });
+    const [e] = p.consoleEntries(0);
+    expect(e).toMatchObject({ kind: 'dialog', level: 'warning' });
+    expect(e!.text).toContain('sure?');
+    expect(e!.text).toContain('已自动取消');
+    expect(sent).toContain('Page.handleJavaScriptDialog');
+    p.handleEvent('Page.frameNavigated', { frame: { frameId: 'f', url: 'https://x.example/a' } });
+    expect(p.url).toBe('https://x.example/a');
+  });
+
   it('marker 单调递增（console/network 共用 seq 序）', () => {
     const p = makePage();
     const m0 = p.marker;
