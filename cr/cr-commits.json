@@ -1,6 +1,6 @@
 {
- "scannedHead": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
- "generatedAt": "2026-12-16T23:55:50.311Z",
+ "scannedHead": "32816d7dd097a2d4b938ca5cd8ff8649d2229280",
+ "generatedAt": "2026-12-17T01:15:47.434Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12170,6 +12170,18 @@
     "sha": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
     "date": "2026-12-17",
     "subject": "feat(webui): cr-1799 会话头控件改版——窄屏动作折叠进「更多」/ 任务 chip 拆分 / Token 环退役；cr-1800 象形位定 16px 内联进度环"
+   },
+   {
+    "sha": "2997f1a4ca583b0004241ac106b8ff1d9c149044",
+    "date": "2026-12-17",
+    "subject": "chore(cr): cr-1800 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交入反向索引）"
+   }
+  ],
+  "1801": [
+   {
+    "sha": "32816d7dd097a2d4b938ca5cd8ff8649d2229280",
+    "date": "2026-12-17",
+    "subject": "feat(run-code): cr-1801 SDK 投影渐进披露——常驻块改索引（一行摘要 + 类型签名，25 工具面 -69%），用法全文经 worker 内置 tools.help(name) 同步取（不过桥不计子调用）+ 参数校验失败即内联该工具全文（报错即文档）；调用面/门禁零变化，协议 v4（init.toolDocs）"
    }
   ]
  }
