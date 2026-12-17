@@ -61,3 +61,13 @@ export function insertTimeSeparators(items: DisplayItem[]): DisplayItem[] {
   }
   return out;
 }
+
+/** 事件行单行预览阈值（cr-1820 2026-12-17）：事件文本含换行或超过此字数即视为
+ *  「长行」——行内单行省略（jobs 回执 / 归档总结等多段机制通知不再把会话流撑成
+ *  数十字行），可点开全文弹窗；短行维持纯文本分隔（无可点语义） */
+const EVENT_LINE_MAX = 60;
+
+/** 事件行是否走「单行省略 + 点击弹窗全文」形态（纯判据——渲染层只消费） */
+export function eventLineExpandable(text: string): boolean {
+  return text.length > EVENT_LINE_MAX || text.includes('\n');
+}

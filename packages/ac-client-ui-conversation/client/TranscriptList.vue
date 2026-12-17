@@ -8,8 +8,8 @@
   对话」——首开有历史的会话不再被误导成空白新会话。 -->
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
-import { formatRelativeTime } from './format.ts';
-import { BusyRing, Tooltip } from '@agentchat/webui-kit';
+import { formatRelativeTime, eventLineExpandable } from './format.ts';
+import { BusyRing, Icon, Modal, Tooltip } from '@agentchat/webui-kit';
 import { useChatShell, type ScrollMode } from './useChatShell.ts';
 import { scheduleFrame } from './frameScheduler.ts';
 import type { DisplayItem } from './types.ts';
@@ -54,6 +54,11 @@ const emit = defineEmits<{
   (e: 'edit', msgId: string, newContent: string): void;
   (e: 'fork-from-message', msgId: string): void;
 }>();
+
+// ── 事件行全文弹窗（cr-1820 2026-12-17）：长事件行（判据 eventLineExpandable——
+// 含换行 / 超阈值，jobs 回执等多段通知）行内单行省略为可点按钮，点击后弹窗显式
+// 全文；短行不走此态（纯文本分隔无可点语义） ──
+const expandedEvent = ref<{ text: string; timestamp?: number } | null>(null);
 
 const messagesContainer = ref<HTMLElement>();
 
@@ -239,9 +244,21 @@ defineExpose({
           <div v-if="item.type === 'time-separator'" class="time-separator">
             <span class="time-separator-text">{{ item.timeText }}</span>
           </div>
+          <!-- 事件行（cr-1820）：长文本（含换行 / 超阈值——jobs 回执等多段通知）单行
+               省略为可点按钮，点击弹窗显式全文；短行维持纯文本分隔 -->
           <div v-else-if="item.type === 'event'" class="event-separator" :class="{ 'event-separator--inline': item.midRun }">
             <span v-if="item.timestamp && item.showTime !== false" class="event-separator-time">{{ formatRelativeTime(item.timestamp) }}</span>
-            <span class="event-separator-text">{{ item.timeText }}</span>
+            <button
+              v-if="eventLineExpandable(item.timeText ?? '')"
+              type="button"
+              class="event-separator-text is-expandable"
+              title="点击查看全文"
+              @click="expandedEvent = { text: item.timeText ?? '', timestamp: item.timestamp }"
+            >
+              <span class="event-separator-text-body">{{ item.timeText }}</span>
+              <Icon name="chevron-right" :size="12" class="event-separator-expand-icon" />
+            </button>
+            <span v-else class="event-separator-text">{{ item.timeText }}</span>
           </div>
           <div v-else-if="item.type === 'error'" class="error-separator">
             <span v-if="item.timestamp && item.showTime !== false" class="error-separator-time">{{ formatRelativeTime(item.timestamp) }}</span>
@@ -313,6 +330,15 @@ defineExpose({
         </Tooltip>
       </div>
     </Transition>
+
+    <!-- 事件行全文弹窗（cr-1820）：行内单行省略的机制通知点击后在此显式全文
+         （pre-wrap 保段落换行）；head-extra = 行时刻 -->
+    <Modal :visible="expandedEvent !== null" title="系统事件" :width="560" @close="expandedEvent = null">
+      <template #head-extra>
+        <span v-if="expandedEvent?.timestamp">{{ formatRelativeTime(expandedEvent.timestamp) }}</span>
+      </template>
+      <div v-if="expandedEvent" class="event-full-text">{{ expandedEvent.text }}</div>
+    </Modal>
   </div>
 </template>
 
@@ -365,7 +391,18 @@ defineExpose({
 .event-separator--inline { margin: 1px auto; }
 .event-separator--inline .event-separator-time { display: none; }
 .event-separator-time { font-size: 11px; color: var(--text-3); letter-spacing: 0.3px; line-height: 1.4; }
-.event-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 0; letter-spacing: 0.5px; white-space: pre-line; text-align: left; word-break: break-word; overflow-wrap: anywhere; max-width: 100%; }
+/* 事件文本（cr-1820 起单行省略）：短行 = 纯文本 span；长行（is-expandable，判据
+   eventLineExpandable）= 复位原生 button——文本体省略 + 尾随 chevron 示可点，点击
+   弹窗显式全文（多段 jobs 回执不再把会话流撑成长列；原生 button 键盘可达） */
+.event-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 0; letter-spacing: 0.5px; white-space: nowrap; text-align: left; max-width: 100%; }
+.event-separator-text:not(.is-expandable) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.event-separator-text.is-expandable { display: inline-flex; align-items: center; gap: 4px; min-width: 0; border: 0; background: transparent; margin: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+.event-separator-text.is-expandable:hover { color: var(--text-1); }
+.event-separator-text-body { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.event-separator-expand-icon { flex-shrink: 0; color: var(--text-3); }
+.event-separator-text.is-expandable:hover .event-separator-expand-icon { color: var(--text-1); }
+/* 弹窗全文：pre-wrap 保留通知的段落换行；可选可复制（分隔行本体 user-select:none） */
+.event-full-text { padding: 14px 16px; font-size: var(--fs-md); line-height: 1.6; color: var(--text-1); white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; user-select: text; }
 .error-separator { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; user-select: none; margin: 4px 0; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
 .error-separator-time { font-size: 11px; color: rgba(var(--err-rgb), 0.7); letter-spacing: 0.3px; line-height: 1.4; }
 .error-separator-text { font-size: 12px; color: var(--err); padding: 2px 12px; letter-spacing: 0.5px; text-align: center; word-break: break-word; }
