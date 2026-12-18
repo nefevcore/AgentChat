@@ -1,6 +1,6 @@
 {
- "scannedHead": "0964b3eecb1d1b222fa7f073d2a22178260e73d4",
- "generatedAt": "2026-12-18T16:34:19.305Z",
+ "scannedHead": "a672d8a78e4c5d2a8b302919aee1481e413b361f",
+ "generatedAt": "2026-12-18T16:43:20.244Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10915,6 +10915,11 @@
     "sha": "a26d97a8275b65f3c08390d3f40afb132fc93b32",
     "date": "2026-12-10",
     "subject": "chore(cr): 台账同步 cr-1694 ~ cr-1699（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "a672d8a78e4c5d2a8b302919aee1481e413b361f",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1858 触发检测移到每轮收束点 turn-settled（轮间让位）——止住 goal 续轮链上的检测 starvation"
    }
   ],
   "1696": [
@@ -12774,6 +12779,11 @@
     "sha": "57ac5059df29347084d5a339a413a9689a83474f",
     "date": "2026-12-19",
     "subject": "fix(webui): cr-1857 会话头任务/子Agent chip 角标改「活跃数优先」+ 子Agent chip 间歇性不渲染根修"
+   },
+   {
+    "sha": "a672d8a78e4c5d2a8b302919aee1481e413b361f",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1858 触发检测移到每轮收束点 turn-settled（轮间让位）——止住 goal 续轮链上的检测 starvation"
    }
   ],
   "1847": [
@@ -12903,11 +12913,23 @@
     "subject": "chore(cr): cr-1857 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 57ac5059 入反向索引——会话头 chip 角标活跃数优先 + 子Agent chip 间歇性不渲染根修）"
    }
   ],
+  "1858": [
+   {
+    "sha": "a672d8a78e4c5d2a8b302919aee1481e413b361f",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1858 触发检测移到每轮收束点 turn-settled（轮间让位）——止住 goal 续轮链上的检测 starvation"
+   }
+  ],
   "1859": [
    {
     "sha": "0964b3eecb1d1b222fa7f073d2a22178260e73d4",
     "date": "2026-12-19",
     "subject": "fix(webui): cr-1859 会话头弹层互斥——kit useClickOutside 收编 6 处手写「点外关闭」，连续点两控件不再重叠"
+   },
+   {
+    "sha": "85115e6e659b374a363b4318e6d76174314f6129",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1859 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 0964b3ee 入反向索引——kit useClickOutside 收编 6 处手写点外关闭，会话头弹层互斥）"
    }
   ]
  }
