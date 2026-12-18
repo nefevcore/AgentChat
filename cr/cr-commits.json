@@ -1,6 +1,6 @@
 {
- "scannedHead": "4aeb5990b16ee893708b5c660d9501ba96e71722",
- "generatedAt": "2026-12-18T13:02:21.886Z",
+ "scannedHead": "53258602d52df09e6e1accca233e74fbae3f8923",
+ "generatedAt": "2026-12-18T13:16:34.966Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3031,6 +3031,11 @@
     "sha": "ed502bc2d736762dc3dfce8d97817bd519cd8300",
     "date": "2026-10-23",
     "subject": "feat: preview 轨主线伴生改动四件——ac-mcp cr-527 serverOfTool（工具名→服务器反查，授权门机器事实源）；ac-run-code cr-534 单条 log 与 return 同口径共用 maxOutputBytes（退役 2000 字符独立上限，失败路径尾行同受总预算）+ 集成测试两例；ac-usage cr-538 reportMeter 外部计量入账（preview 宿主 usage 行消费，与 loop/after-run 订阅共用 mergeIntoMaps + 审计流水单源，主线零变化）；ChatInput 附件/发送 Tooltip 提示 + ac-client-ui-remote client exports 面（通道模块 re-export）"
+   },
+   {
+    "sha": "53258602d52df09e6e1accca233e74fbae3f8923",
+    "date": "2026-12-18",
+    "subject": "fix(run-code): cr-1848 cr-1818 文案残留收口——run_code 模型可见面仍写 log（log 闭包参数已于 cr-1818 退役）：工具 description 首句「最终结论经 return 或 log 回上下文」+ 括注「log 沿途收集 / log 各行按序合成返回」（首句即 cr-1819 标准面 description 派生源，模型照写 log(...) 即报错多一轮）→ 对齐 prompt.ts 现文案；vars 段名名单「不是保留字/全局名/tools/lib/log」与 isVarsKeySafe 放行 log 相悖 → 去 /log（console 已被全局名规则覆盖）；max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 输出预算口径「单条 log」→「单条 console 条目」（tool.ts cr-534 史注保留 log 原名并标改称）；tool-catalog / row-catalog 重生成（仅 run_code 文案 + generatedAt）。根因：cr-1818 以 log( 调用面圈定文案，漏了 log 作名词的中文叙述句。验证：定向 eslint 0 error；vitest ac-run-code-core + ac-run-code + ac-rowset-core + face-shell 35 文件 292 用例全绿（snapshot-fallback 并行首轮 1 例红、单跑与复跑均绿——负载抖动）；check:deps 通过；全仓 typecheck 改动包命中 0（存量 6 处另计）"
    }
   ],
   "538": [
@@ -12450,6 +12455,16 @@
     "sha": "87d190fcf1e471032a3f32f8f83460efd939cd87",
     "date": "2026-12-17",
     "subject": "chore(cr): cr-1818/1819 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 84953931 / cb39af5d 入反向索引；1818 台账行随本批入库）"
+   },
+   {
+    "sha": "53258602d52df09e6e1accca233e74fbae3f8923",
+    "date": "2026-12-18",
+    "subject": "fix(run-code): cr-1848 cr-1818 文案残留收口——run_code 模型可见面仍写 log（log 闭包参数已于 cr-1818 退役）：工具 description 首句「最终结论经 return 或 log 回上下文」+ 括注「log 沿途收集 / log 各行按序合成返回」（首句即 cr-1819 标准面 description 派生源，模型照写 log(...) 即报错多一轮）→ 对齐 prompt.ts 现文案；vars 段名名单「不是保留字/全局名/tools/lib/log」与 isVarsKeySafe 放行 log 相悖 → 去 /log（console 已被全局名规则覆盖）；max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 输出预算口径「单条 log」→「单条 console 条目」（tool.ts cr-534 史注保留 log 原名并标改称）；tool-catalog / row-catalog 重生成（仅 run_code 文案 + generatedAt）。根因：cr-1818 以 log( 调用面圈定文案，漏了 log 作名词的中文叙述句。验证：定向 eslint 0 error；vitest ac-run-code-core + ac-run-code + ac-rowset-core + face-shell 35 文件 292 用例全绿（snapshot-fallback 并行首轮 1 例红、单跑与复跑均绿——负载抖动）；check:deps 通过；全仓 typecheck 改动包命中 0（存量 6 处另计）"
+   },
+   {
+    "sha": "609ca19d4a9900df4fc2983a418d85e85ab2a553",
+    "date": "2026-12-18",
+    "subject": "fix(run-code): cr-1818 补遗——code 参数 description 输出通道文案 log → console.log（功能提交 84953931 漏提 index.ts：code 参数仍写「return 或 log(\"…\") 给出 / log 各行按序合成返回」，与 log 闭包参数退役后的运行时不符；tool-catalog.json 已按工作区文案重生成，本次提交使源码与生成物对齐）。验证：vitest ac-run-code-core + ac-run-code 20 文件 165 用例全绿"
    }
   ],
   "1819": [
@@ -12457,6 +12472,11 @@
     "sha": "cb39af5d521d1f38e9f23380b92a0c249027c044",
     "date": "2026-12-17",
     "subject": "feat(tools): cr-1819 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：normalizeToolSpecs 缺省压缩——description = summary ?? 首句派生、参数描述首分句 ≤80、[a/b] 映射型恒不截，结构逐字节不变（__standard__ tc-base 面 21.5K→16.1K 字符 −25%）；词法独立零依赖纯包 ac-tool-disclosure（R3 深路径禁 + worker 镜像不拖 js-yaml），loop 真面 / toolDefs 与宿主 staticToolDefs 估算面 / SDK 块 / help 工具四面同源；契约 ToolDefinition.summary / help() + ToolCall.face（loop 透传 request.tools）；ac-tools 骨架行自注册 help 工具（目录 / 全文 schema + help() / 最近名，face 限定可见集，不挂 discover，PROJECTION_EXCLUDE）；ToolsService.execute 入口报错即文档（缺 required / enum 错值 / 未知键 → 内联用法全文，waterfall 前拒绝不弹审批卡）；authored summary 六工具（read/edit/goal/todo/restart_*）；GUIDELINES_GOAL/SUBAGENT 瘦身；fs-tools edit 旧形态迁移引导退役；tool-catalog 重生成（84 工具，rows.tools=[help]）；设计档 §九 + 批次表注记"
+   },
+   {
+    "sha": "53258602d52df09e6e1accca233e74fbae3f8923",
+    "date": "2026-12-18",
+    "subject": "fix(run-code): cr-1848 cr-1818 文案残留收口——run_code 模型可见面仍写 log（log 闭包参数已于 cr-1818 退役）：工具 description 首句「最终结论经 return 或 log 回上下文」+ 括注「log 沿途收集 / log 各行按序合成返回」（首句即 cr-1819 标准面 description 派生源，模型照写 log(...) 即报错多一轮）→ 对齐 prompt.ts 现文案；vars 段名名单「不是保留字/全局名/tools/lib/log」与 isVarsKeySafe 放行 log 相悖 → 去 /log（console 已被全局名规则覆盖）；max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 输出预算口径「单条 log」→「单条 console 条目」（tool.ts cr-534 史注保留 log 原名并标改称）；tool-catalog / row-catalog 重生成（仅 run_code 文案 + generatedAt）。根因：cr-1818 以 log( 调用面圈定文案，漏了 log 作名词的中文叙述句。验证：定向 eslint 0 error；vitest ac-run-code-core + ac-run-code + ac-rowset-core + face-shell 35 文件 292 用例全绿（snapshot-fallback 并行首轮 1 例红、单跑与复跑均绿——负载抖动）；check:deps 通过；全仓 typecheck 改动包命中 0（存量 6 处另计）"
    }
   ],
   "1820": [
@@ -12685,6 +12705,11 @@
     "sha": "4aeb5990b16ee893708b5c660d9501ba96e71722",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1845 + cr-1846 会话头任务/子Agent chip 计数回显总数 + 子Agent chip 换源归位"
+   },
+   {
+    "sha": "20e805df15692dedabd6ade88e1b54ff7c6bb9bf",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1845 / cr-1846 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 4aeb5990 入反向索引——会话头任务/子Agent chip 计数回显总数 + 子Agent chip 换源 subagentBoard 归位）"
    }
   ],
   "1846": [
@@ -12697,6 +12722,11 @@
     "sha": "8ca752372a977f1870687568df0777e325469ea8",
     "date": "2026-12-18",
     "subject": "fix(group): cr-1847 群节奏引导行改「群聊面板」+ 条件注入——「档位」是设置词，模型把它当运行模式（因果反转：本该行动反映刻度，变成刻度指导行动）"
+   },
+   {
+    "sha": "20e805df15692dedabd6ade88e1b54ff7c6bb9bf",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1845 / cr-1846 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 4aeb5990 入反向索引——会话头任务/子Agent chip 计数回显总数 + 子Agent chip 换源 subagentBoard 归位）"
    }
   ],
   "1847": [
@@ -12704,6 +12734,13 @@
     "sha": "8ca752372a977f1870687568df0777e325469ea8",
     "date": "2026-12-18",
     "subject": "fix(group): cr-1847 群节奏引导行改「群聊面板」+ 条件注入——「档位」是设置词，模型把它当运行模式（因果反转：本该行动反映刻度，变成刻度指导行动）"
+   }
+  ],
+  "1848": [
+   {
+    "sha": "53258602d52df09e6e1accca233e74fbae3f8923",
+    "date": "2026-12-18",
+    "subject": "fix(run-code): cr-1848 cr-1818 文案残留收口——run_code 模型可见面仍写 log（log 闭包参数已于 cr-1818 退役）：工具 description 首句「最终结论经 return 或 log 回上下文」+ 括注「log 沿途收集 / log 各行按序合成返回」（首句即 cr-1819 标准面 description 派生源，模型照写 log(...) 即报错多一轮）→ 对齐 prompt.ts 现文案；vars 段名名单「不是保留字/全局名/tools/lib/log」与 isVarsKeySafe 放行 log 相悖 → 去 /log（console 已被全局名规则覆盖）；max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 输出预算口径「单条 log」→「单条 console 条目」（tool.ts cr-534 史注保留 log 原名并标改称）；tool-catalog / row-catalog 重生成（仅 run_code 文案 + generatedAt）。根因：cr-1818 以 log( 调用面圈定文案，漏了 log 作名词的中文叙述句。验证：定向 eslint 0 error；vitest ac-run-code-core + ac-run-code + ac-rowset-core + face-shell 35 文件 292 用例全绿（snapshot-fallback 并行首轮 1 例红、单跑与复跑均绿——负载抖动）；check:deps 通过；全仓 typecheck 改动包命中 0（存量 6 处另计）"
    }
   ]
  }
