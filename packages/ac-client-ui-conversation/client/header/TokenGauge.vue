@@ -90,7 +90,9 @@ const dialogRows = computed<ChatMessage[] | undefined>(() => {
   return id ? chatStore.getDialog(id)?.rawMessages : undefined;
 });
 /** 本仪表会话 run 进行中（分区级 streaming——全局 turnInProgress 会被任何
- *  会话的 run 点亮，不能拿它判本会话实时态） */
+ *  会话的 run 点亮，不能拿它判本会话实时态）：实时读数与归档按钮忙态门同源
+ *  （cr-1843：归档门原读全局 turnInProgress，他会话 run 一跑本会话空闲时
+ *  入口也恒禁用） */
 const turnActive = computed(() => {
   const id = dialogId.value;
   return id ? chatStore.getDialog(id)?.streaming === true : false;
@@ -461,9 +463,15 @@ function kvTimeOf(ts: number): string {
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** 压缩对话：触发 Agent 整理记忆后裁剪消息 */
+/** 归档动作行文案（tooltip / aria 同源）：整理中 > 本会话回复中 > 缺省 */
+const archiveActionText = computed(() => chatStore.compressPending
+  ? '正在归档整理记忆…'
+  : turnActive.value ? '回复进行中，结束后再归档' : '归档对话：先整理记忆，再归档早期消息');
+
+/** 压缩对话：触发 Agent 整理记忆后裁剪消息。忙态门 = 本分区 turnActive
+ *  （与 disabled / 文案同一信号，cr-1843） */
 function handleCompress() {
-  if (!props.data.agentId || chatStore.turnInProgress || chatStore.compressPending) return;
+  if (!props.data.agentId || turnActive.value || chatStore.compressPending) return;
   chatStore.archiveSession();
 }
 
@@ -595,17 +603,19 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
           </div>
         </template>
 
-        <!-- 归档入口：占用量与归档动作同屏——超阈值时顺手整理；run 进行中/整理中禁用。
-             群形态不显示（群归档走后端轮转：达阈值先给群主跑 [群归档整理] run） -->
+        <!-- 归档入口：占用量与归档动作同屏——超阈值时顺手整理；本会话 run 进行中
+             / 整理中禁用（忙态门读分区级 turnActive——全局 turnInProgress 会被
+             他会话 run 点亮，cr-1843）。群形态不显示（群归档走后端轮转：达阈值
+             先给群主跑 [群归档整理] run） -->
         <Tooltip
           v-if="props.data.form !== 'group'"
-          :text="chatStore.compressPending ? '正在归档整理记忆…' : chatStore.turnInProgress ? '回复进行中，结束后再归档' : '归档对话：先整理记忆，再归档早期消息'"
+          :text="archiveActionText"
           placement="top"
         >
           <button
             class="token-panel__action"
-            :disabled="chatStore.turnInProgress || chatStore.compressPending"
-            :aria-label="chatStore.compressPending ? '正在归档整理记忆…' : chatStore.turnInProgress ? '回复进行中，结束后再归档' : '归档对话：先整理记忆，再归档早期消息'"
+            :disabled="turnActive || chatStore.compressPending"
+            :aria-label="archiveActionText"
             @click="handleCompress()"
           >
             <svg v-if="!chatStore.compressPending" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" /><line x1="14" y1="10" x2="21" y2="3" /><line x1="3" y1="21" x2="10" y2="14" /></svg>
