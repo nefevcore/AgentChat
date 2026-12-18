@@ -175,16 +175,17 @@ function openView(s: SubBoardEntry): void {
 .cs-row:hover{background:var(--bg-hover)}
 .cs-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)}
 .cs-label.dim{color:var(--text-2)}
-.cs-dur{font-size:11px;font-weight:600;color:var(--warn-status);font-variant-numeric:tabular-nums;flex-shrink:0}
+/* 「运行中」时长位 = 状态小字 → 墨色档（cr-1850；原 warn-status 状态档在亮色底 3.16） */
+.cs-dur{font-size:11px;font-weight:600;color:var(--warn);font-variant-numeric:tabular-nums;flex-shrink:0}
 .cs-status{font-size:11px;font-weight:600;flex-shrink:0}
 .cs-more{font-size:11px;color:var(--text-3);padding:0 2px}
 
-/* 状态色（与运行跟踪面板 st-* 同词汇） */
-.st-running{color:var(--warn-status)}
-.st-done{color:var(--ok-status)}
-.st-error{color:var(--err-status)}
-.st-timeout{color:var(--warn-status)}
-.st-stopped,.st-idle,.st-deleted{color:var(--text-3)}
+/* 状态小字色（与运行跟踪面板 st-* 同词汇；cr-1850 取墨色档——本 chip 无
+   状态图标位，行首 bot 象形随工具栏中性档 cr-1792） */
+.cs-status.st-running,.cs-status.st-timeout{color:var(--warn)}
+.cs-status.st-done{color:var(--ok)}
+.cs-status.st-error{color:var(--err)}
+.cs-status.st-stopped,.cs-status.st-idle,.cs-status.st-deleted{color:var(--text-3)}
 
 /* 终止按钮（hover 浮现） */
 .cs-stop{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border:none;border-radius:var(--r-sm);background:none;color:var(--err);cursor:pointer;flex-shrink:0;opacity:0;transition:opacity var(--transition-fast)}

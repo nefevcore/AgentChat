@@ -83,3 +83,16 @@
 .ui-row--tree:hover { background: var(--bg-hover); }
 .ui-row--tree.is-active { background: var(--primary-light); color: var(--text-1); border-color: transparent; }
 .ui-row--pool { flex-direction: column; align-items: stretch; gap: 2px; padding: 7px 10px; }
+
+/* ── 清单分页闸门（cr-1850）：「··· 展开更多（N）」渐进追加行 ──
+   原两份实现（SessionList 桶内分页 / RunTrackingPanel 终态历史）并源。
+   幽灵行形态：透明底、text-3、hover 亮 role-hover-bg + primary；
+   几何随所在面——缩进与左右内边距读 --expand-more-px（缺省 0 8px：
+   扁平行内距；树内清单声明 0 8px 0 28px 对齐叶行），上下外边距归宿主。
+   配套 .ui-expand-dots（省略号字距）与 .ui-expand-collapse（已展开时的
+   「收起」回首批钮——同 hover 配方，字号小一档）。 */
+.ui-expand-more { display: flex; align-items: center; gap: var(--space-2); height: 24px; padding: var(--expand-more-px, 0 8px); border: none; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: var(--fs-sm); cursor: pointer; user-select: none; transition: color calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out), background calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out); }
+.ui-expand-more:hover { background: var(--role-hover-bg); color: var(--primary); }
+.ui-expand-dots { flex-shrink: 0; letter-spacing: 1px; font-weight: 700; line-height: 1; }
+.ui-expand-collapse { height: 24px; padding: 0 var(--space-1); border: none; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: var(--fs-xs); cursor: pointer; user-select: none; transition: color calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out), background calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out); }
+.ui-expand-collapse:hover { background: var(--role-hover-bg); color: var(--primary); }

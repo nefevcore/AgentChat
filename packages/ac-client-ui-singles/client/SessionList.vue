@@ -615,10 +615,10 @@ onUnmounted(() => {
                   </button>
                 </div>
                 <!-- 桶内分页闸门：还有未渲染条目时尾部「展开更多」 -->
-                <button v-if="bucketHiddenOf(group, bucket) > 0" class="expand-more" type="button"
+                <button v-if="bucketHiddenOf(group, bucket) > 0" class="expand-more ui-expand-more" type="button"
                   :title="`再展开 ${bucketHiddenOf(group, bucket)} 条中的最近 ${Math.min(BUCKET_PAGE_SIZE, bucketHiddenOf(group, bucket))} 条`"
                   @click.stop="growBucketItems(group, bucket)">
-                  <span class="expand-more-dots">···</span>
+                  <span class="ui-expand-dots">···</span>
                   <span>展开更多（{{ bucketHiddenOf(group, bucket) }}）</span>
                 </button>
               </template>
@@ -836,10 +836,9 @@ html.dark .tree-scroll{background:var(--bg-base)}
 /* 原 html.dark 覆盖行删除：--bg-hover 本身双主题自适应（亮档浅灰 ↔ 暗档深灰），
    旧覆盖（rgba(255,255,255,.07)）是兼容层时代的静态底残留 */
 
-/* 桶内分页闸门：「··· 展开更多（N）」——与桶内会话行同缩进、轻量
-   幽灵样式（渐进追加一页；满额自然消失） */
-.expand-more{display:flex;align-items:center;gap:8px;height:24px;width:100%;margin:0 0 var(--space-xs);padding:0 8px 0 28px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-3);cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
-.expand-more:hover{background:var(--role-hover-bg);color:var(--primary)}
+/* 桶内分页闸门「··· 展开更多（N）」：形态归 kit .ui-expand-more（cr-1850
+   双份并源）；本地只留几何——与桶内会话行同缩进（28px）+ 行底外距 */
+.expand-more{width:100%;margin:0 0 var(--space-xs);--expand-more-px:0 8px 0 28px}
 /* 加载更早的会话：侧栏底部常驻页脚（cr-1780：cr-1774 把钮放在滚动内容尾——展开的会话一多
    就被推出视口，要滚到底才够得着；页脚 = 滚动区的兄弟节点，不进滚动流）。分隔线与
    AgentListPane .as-list-foot 同语言；描边取 --line（原 --border-2 全仓未定义——

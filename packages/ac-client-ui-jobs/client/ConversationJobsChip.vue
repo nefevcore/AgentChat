@@ -185,12 +185,17 @@ function doKill(id: string) {
 .cj-status{font-size:11px;font-weight:600;flex-shrink:0}
 .cj-more{font-size:11px;color:var(--text-3);padding:0 2px}
 
-/* 状态色（与运行跟踪面板 st-* 同词汇） */
-.st-running{color:var(--warn-status)}
-.st-stopping{color:var(--text-3)}
-.st-completed{color:var(--ok-status)}
-.st-failed{color:var(--err-status)}
-.st-killed{color:var(--text-3)}
+/* 状态色（与运行跟踪面板 st-* 同词汇；cr-1850 按 kit 三档口径按位拆档——
+   图标位 .cj-st 取状态档〔*-status，3.0 线〕、状态小字 .cj-status 取墨色档
+   〔--ok/--warn/--err，4.5 线〕；此前一条规则两处共用，小字在亮色底仅 3.16） */
+.cj-st.st-running{color:var(--primary)}
+.cj-st.st-completed{color:var(--ok-status)}
+.cj-st.st-failed{color:var(--err-status)}
+.cj-st.st-stopping,.cj-st.st-killed{color:var(--text-3)}
+.cj-status.st-running{color:var(--warn)}
+.cj-status.st-completed{color:var(--ok)}
+.cj-status.st-failed{color:var(--err)}
+.cj-status.st-stopping,.cj-status.st-killed{color:var(--text-3)}
 
 /* 终止按钮（hover 浮现） */
 .cj-stop{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border:none;border-radius:var(--r-sm);background:none;color:var(--err);cursor:pointer;flex-shrink:0;opacity:0;transition:opacity var(--transition-fast)}

@@ -1,23 +1,33 @@
-// AgentChat — 运行跟踪面板（侧边栏第三面板，与 Agent 列表 / 会话列表同级）
+// AgentChat — 运行跟踪面板（aux 选区 tracking：辅助侧边栏监视面；窄屏抽屉
+// 经 primary-sidebar:domain 复用同一组件）
 //
 // 布局对齐会话列表（SessionList）的工作区树形态，自上而下：
-//   1. 标题栏（文本「运行跟踪」）+ 移动端关闭
-//   2. 矩阵快照（树内叶节点入口，点击打开/关闭主区矩阵快照；纯快照展示，
-//      无运行数徽标——运行态常驻入口 = 辅助活动栏徽章 + 「运行中」节点）
-//   3. 运行中（树节点）→ 运行中会话叶节点（点击进入对应会话 = 主区由侧边栏
+//   1. 标题栏（文本「运行跟踪」）+ 行尾「矩阵快照」IconAction（打开/关闭主区
+//      矩阵快照——cr-1849 自树内首行叶节点降级：纯快照入口不该压过实时状态）
+//   2. 运行中（树节点）→ 运行中会话叶节点（点击进入对应会话 = 主区由侧边栏
 //      选择驱动；viewer 参与的 1v1 → 直答聊天，Agent↔Agent/自会话 → pair
 //      只读视角——矩阵格子同款入口，运行中流式实时可见）；紧随两组同形节点
 //      （cr-1614，数据 = runs/snapshot 的 activity[]：run 缺席的会话桶）——
 //      「排队中」（消息已投、run 未起）/「等人中」（会话有未答复提问 / 审批：
 //      等人是会话的待办事实，不是 run 的状态；点击进会话回答）
-//   4. 后台任务（树节点）→ bash 后台等任务清单：运行中（时长 + 终止）
-//      + 最近终态（DSH job_list 同款；stores/jobs 事件驱动刷新）
-//   5. 子Agent 调用（树节点）→ subagent 委派清单（ctx.subagentBoard 域
+//   3. 后台任务（树节点）→ bash 后台等任务清单：运行中（时长 + 终止）
+//      + 最近终态（DSH job_list 同款；ctx.jobBoard 帧驱动刷新）
+//   4. 子Agent 调用（树节点）→ subagent 委派清单（ctx.subagentBoard 域
 //      投影——持久化注册表主源：subagents/list RPC + subagents/updated 帧
 //      驱动，跨重启完整，对齐 singles 取值链）。运行中行（displayStatus=
 //      running）带 stop；其余按 updatedAt 取最近一段。点击行 → 主区子
 //      Agent 会话只读视角（ui.openSubagentView——subagent-session-view-plan
 //      §3.5）。
+//
+// 节点出现规则（cr-1849 统一）：运行中节点常驻（空态行「没有正在运行的会话」
+// = 面板的核心陈述）；排队中 / 等人中 / 后台任务 / 子Agent 四节点零条即隐藏
+// ——全局面只陈述「有事发生」，会话头 chip 已承担本会话的常驻可见性。
+// 终态历史首批 SETTLED_PAGE 条，尾部「展开更多」追加一页（会话树分页同款）。
+//
+// 两区与会话头 chip 的分工（全局面 ≠ 会话面）：后台任务区是跨会话 +
+// 无会话归属任务（conversationId 缺席——jobsForConversation 不收）的唯一
+// 清单；子Agent 区是跨重启全量 + 跨会话 + kind=task 任务会话（cr-1534 起不
+// 进用户会话列表）的唯一浏览入口。
 //
 // 数据：运行/会话树与主区矩阵视图共用 runview 域投影（ctx.runs 单一轮询）；
 // 后台任务清单走 jobs 域投影（ctx.jobBoard：job/started · job/settled 帧驱动，无轮询）；
@@ -25,7 +35,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, inject } from 'vue';
-import { Icon, StarAvatar } from '@agentchat/webui-kit';
+import { Icon, IconAction, StarAvatar, Tooltip } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
@@ -95,15 +105,20 @@ type ConvRef = Pick<RunsRunningEntry, 'convKey' | 'kind' | 'agentId'>;
 
 // ── 后台任务清单（ctx.jobBoard 域投影：job/started·settled 帧驱动——
 //    子Agent 调用已迁 subagentBoard 主源，本区只渲染 bash 后台任务）──
-/** 最近终态展示上限（服务端登记全保留，这里只展示最近一段） */
-const RECENT_SETTLED_CAP = 10;
+/** 终态历史分页：首批与「展开更多」步长同值（服务端登记全保留，这里只展开最近一段） */
+const SETTLED_PAGE = 5;
+/** 终态历史可见窗口：已展开页数 → 条数（会话树「展开更多」渐进追加同款） */
+function settledWindow(all: { length: number }, pages: number): number {
+  return Math.min(all.length, SETTLED_PAGE * pages);
+}
 
 const allJobs = computed<WireJob[]>(() => jobBoard?.jobs.value ?? []);
 const killingIds = computed<Set<string>>(() => jobBoard?.killing.value ?? EMPTY_SET);
 const jobsSplit = computed(() => splitJobs(allJobs.value));
 const bgRunning = computed(() => jobsSplit.value.running.filter((j) => !jobIsSubagent(j)));
 const bgSettledAll = computed(() => jobsSplit.value.settled.filter((j) => !jobIsSubagent(j)));
-const bgSettled = computed(() => bgSettledAll.value.slice(0, RECENT_SETTLED_CAP));
+const bgPages = ref(1);
+const bgSettled = computed(() => bgSettledAll.value.slice(0, settledWindow(bgSettledAll.value, bgPages.value)));
 
 // ── 子Agent 调用清单（ctx.subagentBoard 域投影——持久化注册表主源：
 //    subagents/list RPC + subagents/updated 帧驱动刷新，跨重启完整；
@@ -114,25 +129,27 @@ const subRunning = computed(() =>
   (subBoard?.subs.value ?? []).filter((s) => s.displayStatus === 'running' && !s.deleted),
 );
 /** 其余条目（done/error/timeout/stopped/idle/deleted——墓碑行保留入口，
- *  会话文件可读、点击仍可看历史；按 updatedAt 降序取最近一段） */
-const subSettled = computed(() =>
+ *  会话文件可读、点击仍可看历史；按 updatedAt 降序） */
+const subSettledAll = computed(() =>
   (subBoard?.subs.value ?? [])
     .filter((s) => s.displayStatus !== 'running' || s.deleted)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, RECENT_SETTLED_CAP),
+    .sort((a, b) => b.updatedAt - a.updatedAt),
 );
-/** 子Agent 总数（「仅显示最近」截断提示用） */
-const subTotal = computed(() => subBoard?.subs.value?.length ?? 0);
+const subPages = ref(1);
+const subSettled = computed(() => subSettledAll.value.slice(0, settledWindow(subSettledAll.value, subPages.value)));
+type SubEntry = (typeof subRunning.value)[number];
 // cr-1369 B5（D3/D4 统一登记面）：清单两类分组——存量子 Agent（kind='child'）
 // 与任务会话（kind='task'，既有端点开的 uuid session）。老宿主不带 kind → 存量子。
-const isTask = (s: { kind?: string }): boolean => s.kind === 'task';
-const subRunningChild = computed(() => subRunning.value.filter((s) => !isTask(s)));
-const subRunningTask = computed(() => subRunning.value.filter(isTask));
-const subSettledChild = computed(() => subSettled.value.filter((s) => !isTask(s)));
-const subSettledTask = computed(() => subSettled.value.filter(isTask));
-/** 两类并存（决定是否显示分组小标题——单类不额外缩进） */
-const bothKinds = computed(() => subRunningTask.value.length + subSettledTask.value.length > 0
-  && subRunningChild.value.length + subSettledChild.value.length > 0);
+/** 子Agent 分组（单一段模板按组渲染；只有两组并存时才画组名——单类不额外缩进） */
+const subGroups = computed(() => {
+  const groups: Array<{ key: string; fallbackName: string; stopTitle: string; running: SubEntry[]; settled: SubEntry[] }> = [
+    { key: 'child', fallbackName: '子 Agent', stopTitle: '请求终止（abort 子 Agent）', running: [], settled: [] },
+    { key: 'task', fallbackName: '任务会话', stopTitle: '请求终止（中断服务方 run）', running: [], settled: [] },
+  ];
+  for (const s of subRunning.value) (s.kind === 'task' ? groups[1] : groups[0]).running.push(s);
+  for (const s of subSettled.value) (s.kind === 'task' ? groups[1] : groups[0]).settled.push(s);
+  return groups.filter((g) => g.running.length + g.settled.length > 0);
+});
 const stoppingSubs = computed<Set<string>>(() => subBoard?.stopping.value ?? EMPTY_SET);
 
 /** 停止子 Agent 当前推理（subagents/stop RPC；实体保留可续聊） */
@@ -294,7 +311,8 @@ async function doInterrupt(convKey: string) {
   }
 }
 
-// ── 树展开/收起（默认全展开；记 fold 集合）──
+// ── 树展开/收起（默认全展开；记 fold 集合。折叠态跨节点隐藏/再现保留——
+//    收起「后台任务」后新任务到来，节点再现时仍是收起态）──
 const collapsed = ref(new Set<string>());
 
 function toggleNode(key: string) {
@@ -304,11 +322,16 @@ function toggleNode(key: string) {
   collapsed.value = next;
 }
 
-/** 运行矩阵入口：打开主区大画布（已打开时再点 = 关闭回聊天） */
+/** 运行矩阵入口（标题栏 IconAction）：打开主区大画布（已打开时再点 = 关闭回聊天） */
 function toggleMatrix() {
   if (ui.trackingViewVisible) ui.closeTrackingView();
   else ui.openTrackingView();
 }
+
+/** 矩阵快照入口 tooltip（kit Tooltip——IconAction 原生 title 抑制，防双显） */
+const matrixTip = computed(() =>
+  `矩阵快照：会话对 ${coverage.value?.pairSessions ?? 0} · 运行中 ${coverage.value?.runningTotal ?? 0}（点击${ui.trackingViewVisible ? '关闭' : '打开'}）`,
+);
 
 onMounted(() => {
   runSvc?.ensurePolling(); // 域件未装载 → 静默跳过（空态渲染）
@@ -325,25 +348,21 @@ onMounted(() => {
 
 <template>
   <div class="runs-panel">
-    <!-- 1. 标题栏（文本） -->
+    <!-- 1. 标题栏：文本 + 行尾矩阵快照入口（cr-1849 自树内首行降级——
+         纯快照入口不该压过实时状态；Tooltip 供视觉提示、IconAction 抑制原生
+         title 防双显；on = 矩阵打开态） -->
     <div class="panel-toolbar">
       <span class="toolbar-label">运行跟踪</span>
+      <Tooltip :text="matrixTip" placement="bottom">
+        <IconAction icon="grid-3x3" label="矩阵快照" :size="14" suppress-title
+          :class="{ on: ui.trackingViewVisible }" @click="toggleMatrix" />
+      </Tooltip>
     </div>
     <div v-if="loadError" class="load-error">快照拉取失败：{{ loadError }}</div>
 
     <!-- 2~4. 树列表 -->
     <div class="tree-scroll sb-hide">
-      <!-- 2. 矩阵快照：叶节点形态的矩阵入口（点击打开/关闭主区矩阵快照；
-           叶行非分组节点 → 无展开 chevron/x。纯快照展示——无运行数徽标
-           （运行态常驻入口 = 辅助活动栏按钮徽章 + 面板「运行中」节点） -->
-      <div class="tree-leaf overview-leaf ui-row" :class="{ 'is-selected': ui.trackingViewVisible }"
-        :title="`矩阵快照：会话对 ${coverage?.pairSessions ?? 0} · 运行中 ${coverage?.runningTotal ?? 0}（点击${ui.trackingViewVisible ? '关闭' : '打开'}）`"
-        @click="toggleMatrix">
-        <span class="node-icon kind-overview"><Icon name="grid-3x3" :size="14" /></span>
-        <span class="leaf-name">矩阵快照</span>
-      </div>
-
-      <!-- 3. 运行中 -->
+      <!-- 2. 运行中（常驻节点——空态行是面板的核心陈述） -->
       <div class="tree-node ui-row" @click="toggleNode('running')">
         <span class="node-icon"><Icon :name="collapsed.has('running') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
         <span class="node-icon kind-running"><Icon name="zap" :size="14" /></span>
@@ -365,15 +384,16 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 3b. 排队中（cr-1614：消息已投、run 未起——会话桶 queue 面；零条不列空态，
-           节点常驻便于发现） -->
+      <!-- 2b. 排队中（cr-1614：消息已投、run 未起——会话桶 queue 面；
+           cr-1849：零条整节点隐藏） -->
+      <template v-if="queued.length > 0">
       <div class="tree-node ui-row" @click="toggleNode('queued')">
         <span class="node-icon"><Icon :name="collapsed.has('queued') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
         <span class="node-icon kind-queued"><Icon name="clock" :size="14" /></span>
         <span class="node-name">排队中</span>
         <span v-if="queued.length > 0" class="ui-badge info node-badge">{{ queued.length }}</span>
       </div>
-      <div v-if="!collapsed.has('queued') && queued.length > 0" class="node-children">
+      <div v-if="!collapsed.has('queued')" class="node-children">
         <div v-for="q in queued" :key="q.convKey" class="tree-leaf jumpable ui-row"
           :title="`${sessionTitle(q)}\n${q.convKey}\n排队 ${q.count} 条（run 未起）· 点击进入会话`"
           @click="jumpTo(q)">
@@ -383,16 +403,18 @@ onMounted(() => {
           <span class="leaf-status st-queued">排队 {{ q.count }}</span>
         </div>
       </div>
+      </template>
 
-      <!-- 3c. 等人中（cr-1614：会话有未答复提问 / 审批——等人是会话的待办事实，
-           不是 run 的状态；点击进会话回答） -->
+      <!-- 2c. 等人中（cr-1614：会话有未答复提问 / 审批——等人是会话的待办事实，
+           不是 run 的状态；点击进会话回答。cr-1849：零条整节点隐藏） -->
+      <template v-if="pending.length > 0">
       <div class="tree-node ui-row" @click="toggleNode('pending')">
         <span class="node-icon"><Icon :name="collapsed.has('pending') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
         <span class="node-icon kind-pending"><Icon name="help-circle" :size="14" /></span>
         <span class="node-name">等人中</span>
         <span v-if="pending.length > 0" class="ui-badge info node-badge">{{ pending.length }}</span>
       </div>
-      <div v-if="!collapsed.has('pending') && pending.length > 0" class="node-children">
+      <div v-if="!collapsed.has('pending')" class="node-children">
         <div v-for="p in pending" :key="p.convKey" class="tree-leaf jumpable ui-row"
           :title="`${sessionTitle(p)}\n${p.convKey}\n等待回答 ${p.count} 项（${p.kinds.map(kindWord).join(' / ')}）· 点击进入会话回答`"
           @click="jumpTo(p)">
@@ -402,8 +424,12 @@ onMounted(() => {
           <span class="leaf-status st-pending">等人 {{ p.count }}</span>
         </div>
       </div>
+      </template>
 
-      <!-- 4. 后台任务（bash 后台等；运行中 + 最近终态） -->
+      <!-- 3. 后台任务（bash 后台等；运行中 + 最近终态。cr-1849：零条整节点
+           隐藏——本会话的常驻可见性由会话头任务 chip 承担，全局面只陈述
+           跨会话 / 无会话归属的任务） -->
+      <template v-if="bgRunning.length + bgSettledAll.length > 0">
       <div class="tree-node ui-row" @click="toggleNode('jobs')">
         <span class="node-icon"><Icon :name="collapsed.has('jobs') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
         <span class="node-icon kind-job"><Icon name="terminal" :size="14" /></span>
@@ -411,7 +437,6 @@ onMounted(() => {
         <span v-if="bgRunning.length > 0" class="ui-badge info node-badge">{{ bgRunning.length }}</span>
       </div>
       <div v-if="!collapsed.has('jobs')" class="node-children">
-        <div v-if="bgRunning.length + bgSettledAll.length === 0" class="tree-leaf stat dim-leaf">暂无后台任务</div>
         <div v-for="j in bgRunning" :key="j.id" class="tree-leaf ui-row" :title="jobTitle(j)">
           <span class="leaf-icon" :class="statusClass(j.status)"><Icon :name="statusIcon(j.status)" :size="13" /></span>
           <span class="leaf-name">{{ j.label }}</span>
@@ -425,15 +450,27 @@ onMounted(() => {
           <span class="leaf-name dim">{{ j.label }}</span>
           <span class="leaf-status" :class="statusClass(j.status)">{{ statusLabel(j.status) }}</span>
         </div>
-        <div v-if="bgSettledAll.length > bgSettled.length" class="tree-leaf stat dim-leaf">
-          仅显示最近 {{ bgSettled.length }} 条（终态共 {{ bgSettledAll.length }} 条）
-        </div>
       </div>
+      <!-- 终态历史分页闸门（kit .ui-expand-more，cr-1850 并源）：追加一页；
+           已展开超首批时钮前带「收起」 -->
+      <div v-if="!collapsed.has('jobs') && bgSettledAll.length > SETTLED_PAGE" class="expand-row">
+        <button v-if="bgPages > 1" class="ui-expand-collapse" type="button" title="收起终态历史（回到最近一页）" @click.stop="bgPages = 1">收起</button>
+        <button v-if="bgSettled.length < bgSettledAll.length" class="ui-expand-more" type="button"
+          :title="`再展开 ${Math.min(SETTLED_PAGE, bgSettledAll.length - bgSettled.length)} 条`"
+          @click.stop="bgPages++">
+          <span class="ui-expand-dots">···</span>
+          <span>展开更多（{{ bgSettledAll.length - bgSettled.length }}）</span>
+        </button>
+      </div>
+      </template>
 
-      <!-- 5. 子Agent 调用（ctx.subagentBoard 域投影——持久化注册表主源：
+      <!-- 4. 子Agent 调用（ctx.subagentBoard 域投影——持久化注册表主源：
            跨重启完整，subagents/updated 帧驱动刷新。运行中行 = displayStatus
            running（stop 按钮 + 实时时长）；其余按 updatedAt 取最近一段。
-           行点击 → 主区子 Agent 会话只读视角） -->
+           行点击 → 主区子 Agent 会话只读视角。cr-1849：零条整节点隐藏——
+           本会话的常驻可见性由会话头子Agent chip 承担，全局面只陈述跨会话 /
+           跨重启 / 任务会话；按 kind 分组单段模板渲染） -->
+      <template v-if="subRunning.length + subSettledAll.length > 0">
       <div class="tree-node ui-row" @click="toggleNode('subs')">
         <span class="node-icon"><Icon :name="collapsed.has('subs') ? 'chevron-right' : 'chevron-down'" :size="14" /></span>
         <span class="node-icon kind-sub"><Icon name="bot" :size="14" /></span>
@@ -441,121 +478,117 @@ onMounted(() => {
         <span v-if="subRunning.length > 0" class="ui-badge info node-badge">{{ subRunning.length }}</span>
       </div>
       <div v-if="!collapsed.has('subs')" class="node-children">
-        <div v-if="subTotal === 0" class="tree-leaf stat dim-leaf">暂无子 Agent 调用</div>
         <!-- cr-1369 B5：按 kind 分组——子 Agent（我的下属）/ 任务会话（我派给既有
              端点的活）。仅两类并存时显示小标题（单类不额外缩进）。 -->
-        <div v-if="bothKinds && subRunningChild.length + subSettledChild.length > 0" class="tree-leaf stat dim-leaf">子 Agent</div>
-        <div v-for="s in subRunningChild" :key="s.subId" class="tree-leaf jumpable ui-row"
-          :title="`${subTitle(s)}\n点击查看会话`"
-          @click="openSubagent(s.subId, s.name, s.parentId)">
-          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" :running="true" /></div>
-          <span class="leaf-name">{{ s.name ?? '子 Agent' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
-          <span class="leaf-dur">运行中</span>
-          <button class="leaf-stop" :disabled="stoppingSubs.has(s.subId)" title="请求终止（abort 子 Agent）" @click.stop="doStopSub(s.subId)">
-            <Icon name="stop" :size="10" />
-          </button>
-        </div>
-        <div v-for="s in subSettledChild" :key="s.subId" class="tree-leaf jumpable ui-row"
-          :title="`${subTitle(s)}\n点击查看会话`"
-          @click="openSubagent(s.subId, s.name, s.parentId)">
-          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" /></div>
-          <span class="leaf-name dim">{{ s.name ?? '子 Agent' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
-          <span class="leaf-status" :class="subStatusClass(subBadgeWord(s))">{{ subStatusLabel(subBadgeWord(s)) }}</span>
-        </div>
-        <div v-if="bothKinds && subRunningTask.length + subSettledTask.length > 0" class="tree-leaf stat dim-leaf">任务会话</div>
-        <div v-for="s in subRunningTask" :key="s.subId" class="tree-leaf jumpable ui-row"
-          :title="`${subTitle(s)}\n点击查看会话`"
-          @click="openSubagent(s.subId, s.name, s.parentId)">
-          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" :running="true" /></div>
-          <span class="leaf-name">{{ s.name ?? '任务会话' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
-          <span class="leaf-dur">运行中</span>
-          <button class="leaf-stop" :disabled="stoppingSubs.has(s.subId)" title="请求终止（中断服务方 run）" @click.stop="doStopSub(s.subId)">
-            <Icon name="stop" :size="10" />
-          </button>
-        </div>
-        <div v-for="s in subSettledTask" :key="s.subId" class="tree-leaf jumpable ui-row"
-          :title="`${subTitle(s)}\n点击查看会话`"
-          @click="openSubagent(s.subId, s.name, s.parentId)">
-          <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" /></div>
-          <span class="leaf-name dim">{{ s.name ?? '任务会话' }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
-          <span class="leaf-status" :class="subStatusClass(subBadgeWord(s))">{{ subStatusLabel(subBadgeWord(s)) }}</span>
-        </div>
-        <div v-if="subTotal > subSettled.length" class="tree-leaf stat dim-leaf">
-          仅显示最近 {{ subSettled.length }} 条（共 {{ subTotal }} 个）
-        </div>
+        <template v-for="g in subGroups" :key="g.key">
+          <div v-if="subGroups.length > 1" class="tree-leaf stat dim-leaf group-label">{{ g.fallbackName }}</div>
+          <div v-for="s in g.running" :key="s.subId" class="tree-leaf jumpable ui-row"
+            :title="`${subTitle(s)}\n点击查看会话`"
+            @click="openSubagent(s.subId, s.name, s.parentId)">
+            <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" :running="true" /></div>
+            <span class="leaf-name">{{ s.name ?? g.fallbackName }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
+            <span class="leaf-dur">运行中</span>
+            <button class="leaf-stop" :disabled="stoppingSubs.has(s.subId)" :title="g.stopTitle" @click.stop="doStopSub(s.subId)">
+              <Icon name="stop" :size="10" />
+            </button>
+          </div>
+          <div v-for="s in g.settled" :key="s.subId" class="tree-leaf jumpable ui-row"
+            :title="`${subTitle(s)}\n点击查看会话`"
+            @click="openSubagent(s.subId, s.name, s.parentId)">
+            <div class="leaf-avatar"><StarAvatar :src="memberAvatar(s.parentId ?? '')" :name="memberName(s.parentId ?? '')" :size="15" :color="colorOf(s.parentId ?? '')" fallback-icon="bot" /></div>
+            <span class="leaf-name dim">{{ s.name ?? g.fallbackName }}<span class="dim"> · {{ memberName(s.parentId ?? '') }}</span></span>
+            <span class="leaf-status" :class="subStatusClass(subBadgeWord(s))">{{ subStatusLabel(subBadgeWord(s)) }}</span>
+          </div>
+        </template>
       </div>
+      <!-- 终态历史分页闸门（与后台任务区同款） -->
+      <div v-if="!collapsed.has('subs') && subSettledAll.length > SETTLED_PAGE" class="expand-row">
+        <button v-if="subPages > 1" class="ui-expand-collapse" type="button" title="收起终态历史（回到最近一页）" @click.stop="subPages = 1">收起</button>
+        <button v-if="subSettled.length < subSettledAll.length" class="ui-expand-more" type="button"
+          :title="`再展开 ${Math.min(SETTLED_PAGE, subSettledAll.length - subSettled.length)} 条`"
+          @click.stop="subPages++">
+          <span class="ui-expand-dots">···</span>
+          <span>展开更多（{{ subSettledAll.length - subSettled.length }}）</span>
+        </button>
+      </div>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
-.runs-panel{flex:1;min-width:0;display:flex;flex-direction:column;z-index:210;transition:transform .25s ease;position:relative}
-/* 右缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当 */
-/* 底色归宿 aux 容器（cr-230 惯例）：面板透明，不叠表面底/基底层 */
+/* 面板骨架（aux 选区惯例，cr-230 / cr-1735）：自身透明——底色归宿主 aux
+   容器；右缘分界由布局骨架 ResizeHandle 细线担当。cr-1849：抽屉时代残留
+   z-index / transform 过渡 / position 退役（样式块内无 transform 规则，
+   全仓无其他选择器命中 .runs-panel） */
+.runs-panel{flex:1;min-width:0;display:flex;flex-direction:column}
 
-/* 1. 标题栏（对齐 SessionList 的 ws-toolbar 形态） */
-.panel-toolbar{display:flex;align-items:center;gap:6px;padding:10px 14px 6px;flex-shrink:0}
-.toolbar-label{font-size:12px;font-weight:600;letter-spacing:.5px;color:var(--text-3);user-select:none}
-.load-error{padding:4px 12px 6px;font-size:11px;color:var(--err);flex-shrink:0}
+/* 1. 标题栏（aux 选区面板工具条形态：内边距 10/14/6、标签 12px·600·字距
+   0.5·text-3——TimersPanel 同款；右内边距 10 = 滚动区内边距 4 + 行内边距
+   8 → 行尾 IconAction 与条目徽章右缘对齐） */
+.panel-toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:10px 10px 6px 14px;flex-shrink:0}
+.toolbar-label{font-size:var(--fs-sm);font-weight:600;letter-spacing:.5px;color:var(--text-3);user-select:none}
+/* 矩阵快照入口打开态（IconAction 宿主态——FileEditsPanel 换行钮 on 同配方） */
+.panel-toolbar :deep(.ui-icon-action.on){color:var(--primary);background:var(--primary-light)}
+.load-error{padding:var(--space-1) var(--space-3) var(--space-2);font-size:var(--fs-xs);color:var(--err);flex-shrink:0}
 
 /* 树滚动区（对齐 SessionList 的 tree-scroll）；滚动条隐藏走 kit .sb-hide（cr-1773） */
-.tree-scroll{flex:1;overflow-y:auto;padding:var(--space-xs)}
+.tree-scroll{flex:1;min-height:0;overflow-y:auto;padding:var(--space-1)}
 
-/* 树节点（cr-127）：行语言归 L0 .ui-row——hover 只亮底（无边框、无微影），
-   选中 = role-selected-bg + 主色描边；本地只留几何与文字修饰（30px 行高/内距/6px 间距） */
-.tree-node{height:30px;padding:0 8px;margin-bottom:var(--space-xs);gap:6px;color:var(--text-2);font-size:13px;cursor:pointer;user-select:none}
+/* 树节点（cr-127）：行语言归 L0 .ui-row——hover 只亮底（无边框、无微影）；
+   本地只留几何与文字修饰（30px 行高 / 内距 / 6px 间距） */
+.tree-node{height:30px;padding:0 var(--space-2);margin-bottom:var(--space-1);gap:6px;color:var(--text-2);font-size:var(--fs-md);cursor:pointer;user-select:none}
 .node-icon{display:flex;align-items:center;justify-content:center;color:var(--text-3);flex-shrink:0}
-.node-icon.kind-overview{color:var(--primary)}
-/* kind 分类色板（R1 例外：overview/running/job/sub 每类一色，语义 ≠ 分类——与状态色分族，cr-127 保留） */
-.node-icon.kind-running{color:#f59e0b}
-.node-icon.kind-job{color:#0ea5e9}
-.node-icon.kind-sub{color:#8b5cf6}
-.node-icon.kind-queued{color:#64748b}
-.node-icon.kind-pending{color:#f43f5e}
+/* 节点分类色（cr-1849 中性化，对齐全站「中性底 + 语义色点缀」）：只有两个
+   语义位着色——运行中 = 主色（与 kit StatusDot running / 运行光环同轴）、
+   等人中 = 警示档（需人回应，与 gated 开关同语义）；排队中 / 后台任务 /
+   子Agent 的分类不承载状态语义，归 text-3（原五色分类板退役） */
+.node-icon.kind-running{color:var(--primary)}
+.node-icon.kind-pending{color:var(--warn-status)}
 .node-name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1);line-height:20px}
 /* 计数徽章（运行中数）：形态归 L0 .ui-badge info（cr-127；原自建红底胶囊退役——
    计数非错误态，红只留给阻断/错误）；本地只留行尾不收缩 + 等宽数字 */
 .node-badge{flex-shrink:0;font-variant-numeric:tabular-nums}
-/* 运行矩阵入口（叶节点形态，不在 .node-children 内 → 叶行样式自带；
-   行语言归 .ui-row，选中态经 is-selected，cr-127） */
-.overview-leaf{height:30px;padding:0 8px 0 28px;margin-bottom:var(--space-xs);gap:8px;cursor:pointer;user-select:none}
-.overview-leaf .node-icon.kind-overview{color:var(--primary)}
-.overview-leaf .leaf-name{color:var(--primary)}
 
 /* 叶节点（对齐 SessionList 的 list-item：30px + 缩进；行语言归 .ui-row，cr-127） */
-.node-children .tree-leaf{height:30px;padding:0 8px 0 28px;margin-bottom:var(--space-xs);gap:8px;cursor:default}
+.node-children .tree-leaf{height:30px;padding:0 var(--space-2) 0 28px;margin-bottom:var(--space-1);gap:var(--space-2);cursor:default}
 .node-children .tree-leaf.jumpable{cursor:pointer}
 .leaf-icon{display:flex;align-items:center;justify-content:center;color:var(--text-3);flex-shrink:0}
-.leaf-name{flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leaf-name{flex:1;min-width:0;font-size:var(--fs-md);font-weight:500;line-height:20px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .leaf-avatar{position:relative;flex-shrink:0}
-.leaf-dur{font-size:11px;font-weight:600;color:var(--text-1);font-variant-numeric:tabular-nums;flex-shrink:0}
-.dim-leaf{color:var(--text-3);font-size:12px}
+.leaf-dur{font-size:var(--fs-xs);font-weight:600;color:var(--text-1);font-variant-numeric:tabular-nums;flex-shrink:0}
+.dim-leaf{color:var(--text-3);font-size:var(--fs-sm)}
+/* 子Agent 分组小标题（两类并存时）：弱化标签、不占行高交互 */
+.group-label{height:22px;font-size:var(--fs-xs);font-weight:600;letter-spacing:.5px}
 .dim{color:var(--text-3)}
 
-/* 任务终态徽标（leaf-status）/状态图标色类（.leaf-icon 本体在上方树样式区）：
- *  running 琥珀 / stopping 灰 / completed 绿 / failed 红 / killed 暗灰 */
-.leaf-status{font-size:11px;font-weight:600;flex-shrink:0}
-.st-running{color:var(--warn-status)}
-.st-stopping{color:var(--text-3)}
-.st-completed{color:var(--ok-status)}
-.st-failed{color:var(--err-status)}
-.st-killed{color:var(--text-3)}
-/* 子Agent 历史-only displayStatus 词汇（SubagentRunSummary：done/error/
- * timeout/stopped/idle——与 ToolResultSubagent 徽章同色系） */
-.st-done{color:var(--ok-status)}
-.st-error{color:var(--err-status)}
-.st-timeout{color:var(--warn-status)}
-.st-stopped{color:var(--text-3)}
-.st-idle{color:var(--text-3)}
-/* 排队中 / 等人中（cr-1614）：排队 = 中性等待；等人 = 需人回应，与 kind-pending 同色 */
+/* 状态位取色（cr-1849 按 kit 三档口径归位）：图标 → 状态档（*-status，
+   3.0 线）；状态小字 → 墨色档（--ok/--warn/--err，4.5 线——原小字取状态档
+   在亮色底仅 3.16:1）。词表与 ac-client-ui-jobs 共享（st-<status> /
+   st-<displayStatus>） */
+.leaf-icon.st-running{color:var(--primary)}
+.leaf-icon.st-completed{color:var(--ok-status)}
+.leaf-icon.st-failed{color:var(--err-status)}
+.leaf-icon.st-stopping,.leaf-icon.st-killed{color:var(--text-3)}
+.leaf-status{font-size:var(--fs-xs);font-weight:600;flex-shrink:0}
+.st-completed,.st-done{color:var(--ok)}
+.st-failed,.st-error{color:var(--err)}
+.st-timeout{color:var(--warn)}
+.st-running{color:var(--warn)}
+.st-stopping,.st-killed,.st-stopped,.st-idle{color:var(--text-3)}
+/* 排队中 / 等人中（cr-1614）：排队 = 中性等待；等人 = 需人回应（墨色档） */
 .st-queued{color:var(--text-3)}
-.st-pending{color:#f43f5e}
+.st-pending{color:var(--warn)}
 .st-deleted{color:var(--text-3);text-decoration:line-through}
 
-/* 中断按钮：hover 浮现 */
-.leaf-stop{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border:none;border-radius:var(--radius-sm);background:none;color:var(--err);cursor:pointer;flex-shrink:0;opacity:0;transition:opacity var(--transition-fast)}
+/* 终态历史分页闸门：钮形态归 kit .ui-expand-more / .ui-expand-collapse
+   （cr-1850 与 SessionList 并源）；本地只留容器几何——与叶行同缩进（28px） */
+.expand-row{display:flex;align-items:center;gap:var(--space-2);height:24px;margin:0 var(--space-1) var(--space-1);padding:0 var(--space-2) 0 28px}
+.expand-row .ui-expand-more{--expand-more-px:0}
+
+/* 中断按钮：hover 浮现（20px 视觉；命中区由行高 30 承担） */
+.leaf-stop{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border:none;border-radius:var(--r-sm);background:none;color:var(--err);cursor:pointer;flex-shrink:0;opacity:0;transition:opacity calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out)}
 .tree-leaf:hover .leaf-stop{opacity:1}
 .leaf-stop:hover:not(:disabled){background:rgba(var(--err-rgb), 0.1)}
 .leaf-stop:disabled{opacity:.4;cursor:wait}
-
 </style>
