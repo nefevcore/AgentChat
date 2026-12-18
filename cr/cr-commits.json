@@ -1,6 +1,6 @@
 {
- "scannedHead": "f801d48c59cfa6df0ada849e55b8f64240c731a4",
- "generatedAt": "2026-12-18T02:03:27.943Z",
+ "scannedHead": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+ "generatedAt": "2026-12-18T08:45:50.149Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12346,6 +12346,11 @@
     "sha": "23a21451ecdd12c915a285335e82ed40c9b793cb",
     "date": "2026-12-17",
     "subject": "fix(browser): cr-1813 感知-动作环修复 + 人机协作原语补齐——scroll 方向反（CDP yDistance 正值 = 向上）/ elements 视口过滤误用文档坐标（首屏以下不可达）/ selector 点击离屏假成功 / ref 失稳无校验 / type 追加 / press 无修饰键 / async IIFE 静默 {} / logs 缺 requestId / confirm 静默取消 / 新标签页不跟随 / read 整树跳 FORM / 元素索引漏 addEventListener 目标——逐项修复；新原语 query / click·hover 按 text 定位 / wait selector（Node 侧轮询、上限 10 分钟、等待不占互斥锁）/ back·forward·reload / withElements 带回索引 / screenshot annotate；页面按会话隔离（convTabs）+ auto-attach 弹窗跟随 + tabs select·closeTab；登录态跨源 open → ask（risk 面）；结果卡 query 块 / 摘要读结果字段 / 批量截图预览；设计档 browser-interaction-loop.md + connection-modes 同步 + CHANGELOG；测试新增 21 例（perceive-viewport / page-input / browser-origin fake ws / browser-actions 真浏览器全链路），gate 两件显式 60s（真网络）；tool-catalog 重生成（连带收编 computer / ui_* 存量漂移）"
+   },
+   {
+    "sha": "326bc59dd1014701a54409aba5b9aead30137be8",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1831 meta 收口（#cdp 标签 + →cr-1813 引用）+ cr-commits 投影同步（功能提交 f801d48c 入反向索引——browser resize 动作；08584eb6 入 cr-1827/1829/1830）"
    }
   ],
   "1814": [
@@ -12485,6 +12490,11 @@
     "sha": "08584eb6d0560f53cd2bb41b00640df9aeb3950d",
     "date": "2026-12-18",
     "subject": "chore(cr): cr-1827/1829/1830 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 c83557d0 入反向索引——文件编辑面板代码容器根修系列）"
+   },
+   {
+    "sha": "326bc59dd1014701a54409aba5b9aead30137be8",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1831 meta 收口（#cdp 标签 + →cr-1813 引用）+ cr-commits 投影同步（功能提交 f801d48c 入反向索引——browser resize 动作；08584eb6 入 cr-1827/1829/1830）"
    }
   ],
   "1828": [
@@ -12513,6 +12523,74 @@
     "sha": "f801d48c59cfa6df0ada849e55b8f64240c731a4",
     "date": "2026-12-18",
     "subject": "feat(browser): cr-1831 browser 工具新增 resize 动作——运行时改视口供移动端调试：ac-cdp-core 立 DEFAULT_VIEWPORT 单源（原三处 1280×720 字面量并一）+ deviceMetricsParams（attach 初始化与运行时 setViewport 同一形状）；browser resize 只动自建标签页（tabs select 附着的用户页拒绝——attach viewport:null 同一裁决），边长钳 1–10000、缺省即恢复 1280×720、清旧索引、回显实际 innerWidth/innerHeight，mobile:true 按手机处理 viewport meta（只切 meta 处理，UA/触摸/DPR 不动）；归 observe 层；WebUI 步骤徽章「改视口 W×H（手机模式）」；设计档 §3.1 动作表 + tool-catalog 重生成；真机行为锁（尺寸生效 / 旧索引失效 / mobile 尊重 meta / 无 meta 页布局视口回落≈980 / 缺省恢复）+ fake ws 协议面 + 门禁归层"
+   },
+   {
+    "sha": "326bc59dd1014701a54409aba5b9aead30137be8",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1831 meta 收口（#cdp 标签 + →cr-1813 引用）+ cr-commits 投影同步（功能提交 f801d48c 入反向索引——browser resize 动作；08584eb6 入 cr-1827/1829/1830）"
+   }
+  ],
+  "1832": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1833": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1834": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1836": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1837": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1838": [
+   {
+    "sha": "ca4253c090723ccaadaa9f4e376295ae6bc76425",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1838 TokenGauge 上下文占用仪表实时性根修——数据拥有者驱动 + session/tokens 热/冷拆分 + 刷新中态：ac-usage 入账口（reportMeter / reportStepPending）发 usage/reported 帧（run/step 二态；整理轮与对账回填不发）经 ac-wire-format 桥接目录下发，取代前端按 UI 信号猜测计量落账的旧链（删 run/settled 800ms 双拍 / 步终值基线 / 历史拉尽 / 双 watcher——收束帧先于计量信到达，按它重取先读上一轮 P 再跳回）；run 中读数 = 末步真实 prompt（帧直收，无帧模型回落 KV 末点）+ 在途行本地估算（inflightTokensSince，P+delta 同构）；热面 = 一次索引增量对账 + usage 单键 conversationOf + pdelta 锚 + 索引 speech 计数，compactions 改 detail 拉取，去 byConversation 全表拷贝 / projectUserReplay 全读 / owningAgentOf 扫描 / usagePercent·status·cache 死字段；切换会话清空显「刷新中」不放旧值；30s 可见态轮询 + visibilitychange 补拍兜带外变化。顺手根修：requestSystemPrompt / requestToolDefs 共享序号轴致弹层系统提示词响应恒被丢弃（图例永 …、无锚态分子少算）→ 各自独立序号轴"
+   }
+  ],
+  "1839": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1840": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   }
+  ],
+  "1841": [
+   {
+    "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
    }
   ]
  }

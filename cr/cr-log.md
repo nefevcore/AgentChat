@@ -1850,4 +1850,15 @@
 - 【cr-1829 2026-12-18 DiffView 行号列修：空单元格塌窄致 ctx/del/add 三类行列起点与正文起点参差（border-box 下 min-width 被 padding 吃掉）——改 content-box 定宽；旧号|新号两列补分界线（del 只在旧列、add 只在新列，无分界读作一个号槽像推偏）】
 - 【cr-1830 2026-12-18 DiffView 改常见 diff 形态：单栏（unified，单行号列——del 带旧号 / add 带新号 / ctx 新号）与双栏（split，左旧右新、del 行右侧留空 / add 行左侧留空）经 layout prop 切换；文件编辑面板工具条加「单栏 / 双栏」切换（per-面板记忆）；双号并列列退役（用户反馈观感奇怪，cr-1829 的分界线随之失去意义）】
 - 【cr-1831 2026-12-18 browser 工具新增 resize 动作：运行时改视口（width/height/mobile）供移动端调试】
+- 【cr-1832 2026-12-18 文件编辑面板代码容器二轮（开源 diff 视图方案调研 → DiffView 原地升级）：语法高亮（lang prop——路径扩展名经 hljs 注册中心、双侧成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer）；行内词级变更区间（配对 del/add：公共前后缀 + 词元 LCS，整行皆变更即抑制）；双栏 del/add 同行配对（替换块不再上下两倍高）；400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；面板 / edit 卡按文件路径传 lang】
+- 【cr-1833 2026-12-18 DiffView 三处微调：双栏横滚（两半同步滚动 + 固定列锚定）；单栏横滚时行底色贯通全行（flex 收缩致 tint 只到内容宽）；行内变更区间改混合模式（code-mix multiply，语法色叠 tint 不再压色）】
+- 【cr-1834 2026-12-18 DiffView 两处修正：行间列对齐（grid 每行独立算 auto 轨——号列 x 漂 16px，单栏回 flex + max-content/min-width；双栏 grid 50% 基准随行宽漂移——回 cr-1830 flex 50/50 裁切）；暗色主题下行内区间 multiply 吞字——暗色分档 normal + 低 α】
+- 【cr-1835 2026-12-18 DiffView 双栏视觉分隔（中缝线 1px→2px --line-strong + 行号列左右底色区分——ctx 行两半内容相同、无底色差时读作一行）；横滚诊断：单栏 / 全文态功能正常（overlay 滚动条默认透明 + 横条在容器底部）】
+- 【cr-1836 2026-12-18 DiffView 双栏改独立两容器（左旧右新各自 .dv-pane 滚动面——复用单栏行布局：行宽 max-content 底色贯通 + 各自横滚；行对齐靠每行等高 min-height；替换块配对行两侧各一行、单侧行对侧留空行）】
+- 【cr-1837 2026-12-18 DiffView 双栏三处：两 pane 纵向同步滚动；左栏行号列去灰底（两侧统一透明）；对侧缺席空行底色减淡（bg-inset → 低 α 中性 tint）】
+- 【cr-1838 2026-12-18 TokenGauge 上下文占用仪表实时性根修：usage 入账点推送 usage/reported 帧取代 UI 信号猜测（删 800ms 双拍/步终值/历史拉尽触发）；run 中本地外推（末步真实 prompt + 在途行估算）；session/tokens 热/冷拆分（compactions 走 detail、去 byConversation 全表拷贝/projectUserReplay 全读/owningAgentOf 扫描）；切换会话「刷新中」态不清空；30s 可见态轮询兜底】
+- 【cr-1839 2026-12-18 文件编辑面板：版本列表收起钮（工具条 panel-left-close / panel-left-open 切换——收起后 diff 占满，面板级记忆；kit 图标表 +2）】
+- 【cr-1840 2026-12-18 DiffView 行内变更区间去 multiply（F12 实证：区间底 α.55 叠行 tint α.18 再 multiply 行底 → 亮色下深红块）——统一 normal 混合 + 单层 α 0.30，明暗同值】
+- 【cr-1841 2026-12-18 文件编辑面板清单按文件名排序（基名 localeCompare，同名按路径）——末次编辑时刻不再决定顺序（用户按名找文件，时刻序让清单每次写入后重排）】
+- 【cr-1842 2026-12-18 boot-v3 reload 重装 rev 变化行前先 dispose 旧 fiber——此前旧 fiber 持有的 Service（sessions/roster/groups 等）未卸载即装新行，同名服务注册抛错→行装载失败被跳过→该域整片消失（restart_host 后会话头/会话区丢失根因）】
 
