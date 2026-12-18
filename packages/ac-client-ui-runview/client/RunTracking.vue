@@ -1,32 +1,28 @@
-// AgentChat — 矩阵快照（主区视图：由侧边栏「运行」面板的「矩阵快照」入口打开）
+// AgentChat — 矩阵快照（主区视图：由右侧栏「运行跟踪」面板标题栏的「矩阵快照」入口打开）
 //
-// 头部：标题（文本）+ 日期范围筛选 + 快照时间。矩阵：
-//   · 轴集合 = Agent 清单 ∪ user（2026-09-21 收窄——两轴只含真实会话端点）；
-//     轴标签用头像；
-//   · 会话无方向 → 下三角 + 对角线为主（上三角有会话数据同样可交互）；自会话落对角线；
-//   · 着色 = 选中日期范围内的消息量做对数归一化浓度（直观看出范围内 Agent 间活跃程度）；
-//     运行态展示已退役（2026-09-18 简化）：矩阵只认落盘快照——正在发生的
-//     运行看运行面板（「运行中会话」节点，事件驱动 + 时长实时走表）。
-//   · hover：十字聚焦分级 —— hover 格主高亮（放大+强描边+提亮），十字行列次高亮，
-//     其余区域置灰；美化 tooltip（两端点、关系、范围内/总量）；
-//   · 点击格子 → 主区切到该会话（显式导航互斥：进入即收矩阵）：viewer
-//     参与的 pair→直接对话（显式加载 direct 历史，修复从矩阵进入时空白
-//     会话的 bug）；其余→ConversationView readonly 形态（会话对只读视角：
-//     双方左气泡，视角由矩阵快照入口拥有）。
+// 头部：标题 + 日期范围筛选 + 图例（少 ■■■■■■ 多）+ 快照时间。矩阵：
+//   · 轴集合 = Agent 清单 ∪ user（2026-09-21 收窄——两轴只含真实会话端点）；轴标签用头像；
+//   · 会话无方向 → 上下三角对称、同色同可点（cr-1852：上三角斜纹占位 / 弱化镜像态退役——
+//     同一份会话数据画两份纹理只是噪声）；自会话落对角线；
+//   · 着色 = 选中日期范围内的消息量做对数归一化 5 档浓度，主色 α 五档递进（与 Token 用量
+//     热力图 cr-1575 同一色阶——tint 档位亮色前三档 #eff3ff/#e6ecff/#dbe2ff 不可辨）；
+//     运行态展示已退役（2026-09-18 简化）：矩阵只认落盘快照——正在发生的运行看运行面板；
+//   · hover：十字聚焦分级 —— hover 格细主色描边，十字行列次高亮，其余区域置灰；tooltip
+//     跟随鼠标（两端点 / 范围内与总量 / 活跃时间）；
+//   · 点击格子 → 主区切到该会话（显式导航互斥：进入即收矩阵）：viewer 参与的 pair → 直接
+//     对话（显式加载 direct 历史，修复从矩阵进入时空白会话的 bug）；其余 → ConversationView
+//     readonly 形态（会话对只读视角：双方左气泡，视角由矩阵快照入口拥有）。
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { Avatar, Icon, Segmented } from '@agentchat/webui-kit';
+import {
+  Avatar, Icon, Segmented, Tooltip, hostZIndex, formatFileSize, formatRelativeTime,
+} from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
-import { useChatStore } from 'ac-client-ui-conversation/client/api';
-import { VIEWER_ID } from 'ac-client-ui-conversation/client/api';
-import type {
-  RunsSnapshot, RunsMember, RunsPairSession, WindowCounts,
-} from './index.ts';
-import { formatFileSize, formatRelativeTime } from '@agentchat/webui-kit';
-import { traceSwitch } from 'ac-client-ui-conversation/client/api';
+import { useChatStore, VIEWER_ID, traceSwitch } from 'ac-client-ui-conversation/client/api';
+import type { RunsSnapshot, RunsMember, RunsPairSession, WindowCounts } from './index.ts';
 
 const roster = useRosterCore();
 const groupSvc = useClientContext()?.groups; // deselectGroup（进 1v1 前清群选中）
@@ -73,7 +69,7 @@ function windowValue(s: { messageCount: number; windows?: WindowCounts }): numbe
 
 /**
  * 浓度上限（固定值，按范围直觉标定）：v 封顶后 log(1+v)/log(1+CAP) 归一。
- * 固定上限的好处：① 图例写死区间（不随数据重算）；② 上限不依赖快照 →
+ * 固定上限的好处：① 图例区间确定（不随数据重算）；② 上限不依赖快照 →
  * 轮询时浓度分档稳定，不触发全矩阵重着色；③ 极值热点不再"吃掉"色阶。
  * 超过上限一律最深档（活跃度已饱和，精确数值看 tooltip）。
  */
@@ -88,13 +84,10 @@ const axis = computed<RunsMember[]>(() =>
   [...(snapshot.value?.members ?? [])]
     .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || a.id.localeCompare(b.id, undefined, { numeric: true })));
 
-const memberById = computed(() => new Map((snapshot.value?.members ?? []).map(m => [m.id, m])));
-function memberName(id: string): string { return memberById.value.get(id)?.name ?? id; }
-
 interface MatrixCell {
   row: RunsMember;
   col: RunsMember;
-  pair?: RunsPairSession;
+  pair: RunsPairSession;
   /** 总消息数（tooltip 展示） */
   messageCount: number;
   lastActivity: number;
@@ -121,21 +114,14 @@ function cellOf(row: RunsMember, col: RunsMember): MatrixCell | null {
   };
 }
 
-interface CellView { col: RunsMember; cell: MatrixCell | null; mirror: boolean; diag: boolean; j: number }
+interface CellView { col: RunsMember; cell: MatrixCell | null; diag: boolean; j: number }
 interface RowView { row: RunsMember; i: number; cells: CellView[] }
 
 const matrixRows = computed<RowView[]>(() => axis.value.map((row, i) => ({
   row,
   i,
-  cells: axis.value.map((col, j): CellView => ({
-    col,
-    // cellKey 排序 → 上三角镜像格与下三角对称格共享同一会话数据：
-    // 有会话的上三角格也可 hover/点击进入（视觉弱化为镜像态）
-    cell: cellOf(row, col),
-    mirror: j > i,
-    diag: j === i,
-    j,
-  })),
+  // cellKey 排序 → (i,j) 与 (j,i) 对称格共享同一会话数据：两格同色、同可点进入
+  cells: axis.value.map((col, j): CellView => ({ col, cell: cellOf(row, col), diag: j === i, j })),
 })));
 
 /**
@@ -164,13 +150,22 @@ const thresholds = computed(() => {
   return { t1: edge(0.2), t2: edge(0.4), t3: edge(0.6), t4: edge(0.8) };
 });
 
+/** 浓度口径短语：范围档「1周内消息量」/ 全部档「总消息量」 */
+const scopeLabel = computed(() => (range.value === 'all' ? '总消息量' : `${rangeLabel.value}内消息量`));
+
 /** 图例区间文案（固定上限下的确定区间，如"≤5 · 6–21 · 22–78 · 79–289 · 290+ 条"） */
-const thresholdLabel = computed(() => {
+const legendTip = computed(() => {
   const th = thresholds.value;
-  return `≤${th.t1} · ${th.t1 + 1}–${th.t2} · ${th.t2 + 1}–${th.t3} · ${th.t3 + 1}–${th.t4} · ${th.t4 + 1}+`;
+  return `${scopeLabel.value}（对数刻度，上限 ${RANGE_CAP[range.value]} 条封顶）：`
+    + `≤${th.t1} · ${th.t1 + 1}–${th.t2} · ${th.t2 + 1}–${th.t3} · ${th.t3 + 1}–${th.t4} · ${th.t4 + 1}+ 条`;
 });
 
-// ── 轴头像（投影管线只产 agent/virtual——两类都有名册头像通道）──
+/** 范围筛选说明（宿主未供窗口计数时如实提示回退口径——不承诺重启可解） */
+const rangeTip = computed(() => (hasWindows.value
+  ? `浓度 = ${scopeLabel.value}（对数归一化）`
+  : '宿主未提供时间窗口数据 —— 当前按总消息量着色，范围筛选不可用'));
+
+// ── 轴头像（名册头像通道；无图走 Avatar 首字回退）──
 function memberAvatar(m: RunsMember): string | null {
   return roster.getAgentAvatar(m.id);
 }
@@ -181,10 +176,14 @@ function memberAvatar(m: RunsMember): string | null {
 // 绑定（含 N² 格子的 inCross class、色带、表头高亮）每帧全量重算重 patch。
 const hover = ref<{ ri: number; ci: number } | null>(null);
 const tipPos = ref({ x: 0, y: 0 });
+const gridEl = ref<HTMLElement>();
+/** tooltip 层序：进入格子时按宿主层算一次（float.ts hostZIndex——扫祖先链，不随 mousemove 重算） */
+const tipZ = ref(1100);
 
 function onCellEnter(mr: RowView, v: CellView, e: MouseEvent) {
   hover.value = { ri: mr.i, ci: v.j };
   tipPos.value = { x: e.clientX, y: e.clientY };
+  tipZ.value = hostZIndex(gridEl.value);
 }
 /** tooltip 跟随鼠标：rAF 合并高频 mousemove（只写 tipPos，不触碰 hover） */
 let moveRaf = 0;
@@ -209,15 +208,16 @@ function headActive(kind: 'row' | 'col', idx: number): boolean {
 
 /**
  * 十字底色带几何（整行/整列铺色方案）：
- * matrix-grid 为 CSS grid：`190px repeat(N, var(--cell))` 列 × `48px repeat(N, var(--cell))` 行，gap 5px。
- * 注意 gap 同样存在于表头轨道与首个格子轨道之间：
+ * matrix-grid 为 CSS grid：`190px repeat(N, var(--cell))` 列 × `var(--cell) repeat(N, var(--cell))` 行
+ * （列头轨高 = 格高），gap 5px。注意 gap 同样存在于表头轨道与首个格子轨道之间：
  *   格子行 i 顶边 = headH + gap + i×(cell+gap)；色带高 = cell + 2×gap（两侧各溢出一个 gap 填满空隙）
  *   → 色带 top = headH + i×(cell+gap)（恰好居中盖住本行及其上下 gap）
  * 两层绝对定位色带（横 = hover 行、纵 = hover 列）铺在格子图层之下（z-index:0，
- * 格子自身 background 不透明覆盖其上 → 浓度色不受影响）；色带只填格子间的 gap 与
- * 无色格（heat-none 透明），有浓度色的格子把色带盖住 —— 十字以"底色通道"呈现。
+ * 格子自身 background 不透明覆盖其上 → 浓度色不受影响）；色带只透出在格子间的 gap，
+ * 十字上的无数据格（heat-none）由 .hl 规则同色点亮——十字以"底色通道"呈现。
+ * 常量与样式块 mirroring：改 --cell / 列头高 / 行头宽须同步此处。
  */
-const CROSS = { headW: 190, headH: 48, cell: 40, gap: 5 };
+const CROSS = { headW: 190, headH: 40, cell: 40, gap: 5 };
 const track = computed(() => {
   const h = hover.value;
   if (!h) return null;
@@ -246,15 +246,12 @@ const tipStyle = computed(() => {
   const W = 270;
   const x = Math.min(px + 16, window.innerWidth - W - 8);
   const y = Math.min(py + 16, window.innerHeight - 250);
-  return { left: `${Math.max(8, x)}px`, top: `${Math.max(8, y)}px`, width: `${W}px` };
+  return {
+    left: `${Math.max(8, x)}px`, top: `${Math.max(8, y)}px`, width: `${W}px`, zIndex: tipZ.value,
+  };
 });
 
-function relationLabel(row: RunsMember, col: RunsMember): string {
-  if (row.id === col.id) return '自会话';
-  return '1v1 会话';
-}
-
-// ── 点击格子 → 主区切到该会话（上/下三角均可，只要有会话数据）──
+// ── 点击格子 → 主区切到该会话（上下三角对称格指向同一会话）──
 function openCell(mr: RowView, v: CellView) {
   if (!v.cell) return;
   const { row, col } = v.cell;
@@ -276,14 +273,10 @@ function openCell(mr: RowView, v: CellView) {
     return;
   }
 
-  // 其余（Agent↔Agent / 自会话 / ↔system）→ pair 只读视角（双方左气泡）。
+  // 其余（Agent↔Agent / 自会话）→ pair 只读视角（双方左气泡）。
   // openPairView 单点互斥：进入即收矩阵（显式导航，无返回联动）
   ui.openPairView(row.id, col.id);
 }
-
-// ── 覆盖面分析 ──
-const coverage = computed(() => snapshot.value?.coverage);
-const coverageOpen = ref(false);
 
 // ── 格式化 ──
 function fmtClock(ts: number): string {
@@ -296,22 +289,28 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 
 <template>
   <div class="run-page">
-    <!-- 头部：标题（文本）+ 日期范围筛选 + 快照时间 -->
+    <!-- 头部：标题 + 范围筛选 + 图例 + 快照时间（图例住头部：成员多时矩阵高出视口，
+         置于矩阵下方的图例永远在折叠线下不可见） -->
     <div class="page-header">
-      <span class="page-title">运行跟踪</span>
-      <div
-        :title="hasWindows
-          ? `浓度 = ${rangeLabel}范围内消息量（对数归一化）`
-          : '后端为旧版本，暂无时间窗口数据 —— 当前按总消息量着色；重启后端（pnpm dev）后可按范围筛选'"
-      >
+      <span class="page-title">矩阵快照</span>
+      <Tooltip :text="rangeTip" placement="bottom">
         <Segmented
           :items="ranges.map(r => ({ id: r.id, label: r.label, disabled: !hasWindows && r.id !== 'all' }))"
           :model-value="range"
           @update:model-value="range = $event as RangeId"
         />
-      </div>
+      </Tooltip>
       <div class="header-side">
-        <span v-if="snapshot" class="snap-time" :class="{ loading }" :title="`快照生成于 ${snapshot.generatedAt}`">快照 {{ fmtClock(snapshotAt) }}</span>
+        <Tooltip :text="legendTip" placement="bottom">
+          <span class="legend">
+            <span>少</span>
+            <i v-for="k in 5" :key="k" class="swatch" :class="'c' + k"></i>
+            <span>多</span>
+          </span>
+        </Tooltip>
+        <Tooltip v-if="snapshot" :text="`快照生成于 ${snapshot.generatedAt}`" placement="bottom">
+          <span class="snap-time" :class="{ loading }">快照 {{ fmtClock(snapshotAt) }}</span>
+        </Tooltip>
       </div>
     </div>
     <div v-if="loadError" class="load-error">快照拉取失败：{{ loadError }}</div>
@@ -321,9 +320,15 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
       <div class="matrix-scroll">
         <div class="matrix-wrap" @mouseleave="clearHover" @mousemove="onCellMove">
           <div v-if="axis.length === 0" class="empty">暂无成员{{ snapshot ? '' : '（加载中…）' }}</div>
-          <div v-else class="matrix-grid" :class="{ 'cross-active': !!hover }" :style="{ gridTemplateColumns: `190px repeat(${axis.length}, var(--cell))` }">
-            <!-- 十字底色带（整行/整列铺色，画在格子图层之下：色带只出现在 gap 与无色格上，
-                 有浓度色的格子覆盖其上 —— 高亮不再触碰格子颜色；绝对定位不占 grid 单元） -->
+          <div
+            v-else
+            ref="gridEl"
+            class="matrix-grid"
+            :class="{ 'cross-active': !!hover }"
+            :style="{ gridTemplateColumns: `${CROSS.headW}px repeat(${axis.length}, var(--cell))` }"
+          >
+            <!-- 十字底色带（整行/整列铺色，画在格子图层之下：格子底色不透明，色带只透出在 gap；
+                 十字上的无数据格由 .hl 同色点亮补回通道 —— 高亮不触碰浓度色；绝对定位不占 grid 单元） -->
             <div v-if="track" class="cross-track cross-row" :style="{ top: `${track.row.top}px`, height: `${track.row.height}px` }"></div>
             <div v-if="track" class="cross-track cross-col" :style="{ left: `${track.col.left}px`, width: `${track.col.width}px` }"></div>
             <!-- 角 + 列头（头像，sticky 顶；hover 十字高亮） -->
@@ -333,42 +338,22 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
               class="col-head" :class="{ hl: headActive('col', j) }"
               :title="`${m.name}（${m.id}）`"
             >
-              <Avatar v-if="memberAvatar(m)" :src="memberAvatar(m)" :name="m.name" :size="30" />
-              <span v-else class="head-ic" :class="'kind-' + m.kind"><Icon name="alert-circle" :size="16" /></span>
+              <Avatar :src="memberAvatar(m)" :name="m.name" :size="26" />
             </div>
-            <!-- 行头（头像 + 名称，sticky 左）+ 格子（有会话即可交互，上/下三角均可点击） -->
+            <!-- 行头（头像 + 名称，sticky 左）+ 格子（有会话即可交互，上下对称格同可点） -->
             <template v-for="mr in matrixRows" :key="'r-' + mr.row.id">
               <div class="row-head" :class="{ hl: headActive('row', mr.i) }" :title="`${mr.row.name}（${mr.row.id}）`">
-                <Avatar v-if="memberAvatar(mr.row)" :src="memberAvatar(mr.row)" :name="mr.row.name" :size="26" />
-                <span v-else class="head-ic" :class="'kind-' + mr.row.kind"><Icon name="alert-circle" :size="15" /></span>
+                <Avatar :src="memberAvatar(mr.row)" :name="mr.row.name" :size="26" />
                 <span class="row-head-name">{{ mr.row.name }}</span>
               </div>
               <div
                 v-for="v in mr.cells" :key="`cell-${mr.row.id}-${v.col.id}`"
                 class="cell"
-                :class="[densityClass(v.cell), { mirror: v.mirror, 'mirror-data': v.mirror && !!v.cell, diag: v.diag, hl: inCross(mr, v) }]"
+                :class="[densityClass(v.cell), { diag: v.diag, hl: inCross(mr, v), 'has-data': !!v.cell }]"
                 @mouseenter="onCellEnter(mr, v, $event)"
                 @click="openCell(mr, v)"
               ></div>
             </template>
-          </div>
-
-          <!-- 图例 + 覆盖面分析 -->
-          <div class="legend">
-            <span class="lg scale" :title="`${rangeLabel}范围内消息量（对数刻度，上限 ${RANGE_CAP[range]} 条封顶）：${thresholdLabel} 条`">
-              <i class="swatch c1"></i><i class="swatch c2"></i><i class="swatch c3"></i><i class="swatch c4"></i><i class="swatch c5"></i>
-              活跃度（{{ rangeLabel }}）：{{ thresholdLabel }} 条
-            </span>
-            <span class="lg note">点击格子进入会话（上/下三角均可）</span>
-          </div>
-          <button class="coverage-toggle" @click="coverageOpen = !coverageOpen">
-            <Icon :name="coverageOpen ? 'chevron-down' : 'chevron-right'" :size="12" />
-            覆盖面分析
-          </button>
-          <div v-if="coverageOpen" class="coverage">
-            <div v-if="coverage" class="coverage-body">
-              <p class="cov-note is-ok"><Icon name="check-circle" :size="13" class="cov-note-icon" />已入矩阵：1v1 会话（chat~，自会话/旧 chat~x~self 均归一落对角线）{{ coverage.pairSessions }} 个。轴集合 = Agent 清单 ∪ user（2026-09-21 收窄：群聊与 system 不入矩阵——快照管线无群参与证据供数，群×Agent 格无从点亮；system 无对桶会话。群聊活动看 Agent 列表与运行面板）。</p>
-            </div>
           </div>
         </div>
       </div>
@@ -378,24 +363,19 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
     <Teleport to="body">
       <div v-if="tip" class="mx-tip" :style="tipStyle">
         <div class="tip-head">
-          <div class="tip-avatars">
-            <Avatar v-if="memberAvatar(tip.mr.row)" :src="memberAvatar(tip.mr.row)" :name="tip.mr.row.name" :size="22" />
-            <span v-else class="tip-ic"><Icon name="alert-circle" :size="12" /></span>
+          <Avatar :src="memberAvatar(tip.mr.row)" :name="tip.mr.row.name" :size="22" />
+          <span class="tip-name">{{ tip.mr.row.name }}</span>
+          <template v-if="!tip.v.diag">
             <span class="tip-x"><Icon name="x" :size="9" /></span>
-            <Avatar v-if="memberAvatar(tip.v.col)" :src="memberAvatar(tip.v.col)" :name="tip.v.col.name" :size="22" />
-            <span v-else class="tip-ic"><Icon name="alert-circle" :size="12" /></span>
-          </div>
-          <div class="tip-names">
-            <span class="tip-name">{{ tip.mr.row.name }}</span>
-            <span class="tip-x dim"><Icon name="x" :size="9" /></span>
+            <Avatar :src="memberAvatar(tip.v.col)" :name="tip.v.col.name" :size="22" />
             <span class="tip-name">{{ tip.v.col.name }}</span>
-          </div>
+          </template>
+          <span v-else class="ui-badge dim">自会话</span>
         </div>
-        <div class="tip-rel">{{ relationLabel(tip.mr.row, tip.v.col) }}</div>
         <template v-if="tip.v.cell">
           <div v-if="tip.v.cell.messageCount > 0" class="tip-row">
             <span class="tip-k">消息</span>
-            <span class="tip-v"><template v-if="range !== 'all'">{{ rangeLabel }}内 {{ tip.v.cell.value }} 条 · </template>共 {{ tip.v.cell.messageCount }} 条<template v-if="tip.v.cell.pair"> · {{ formatFileSize(tip.v.cell.pair.bytes) }}</template></span>
+            <span class="tip-v"><template v-if="range !== 'all'">{{ rangeLabel }}内 {{ tip.v.cell.value }} 条 · </template>共 {{ tip.v.cell.messageCount }} 条 · {{ formatFileSize(tip.v.cell.pair.bytes) }}</span>
           </div>
           <div v-if="tip.v.cell.lastActivity > 0" class="tip-row">
             <span class="tip-k">活跃</span><span class="tip-v">{{ formatRelativeTime(tip.v.cell.lastActivity) }}</span>
@@ -410,128 +390,89 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 
 <style scoped>
 .run-page{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;background:var(--bg-base);overflow:hidden;position:relative}
-/* 深底覆盖退役（cr-127）：--bg-base 即双主题页面底（旧深底化石值随覆盖一并退役） */
 
-/* ── 头部：标题 + 范围筛选 ── */
-.page-header{display:flex;align-items:center;gap:16px;height:var(--layout-header-height,48px);padding:0 20px;border-bottom:1px solid var(--line);flex-shrink:0}
-.page-title{font-size:15px;font-weight:700;color:var(--text-1);letter-spacing:.3px}
-/* 范围分段器已迁 kit Segmented（cr-157——凹槽/浮起块/禁用态配方单源） */
-.header-side{margin-left:auto;display:flex;align-items:center}
-.snap-time{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+/* ── 头部：标题 + 范围筛选 + 图例 + 快照时间（头高 / 横内边距对齐会话头 ConversationHeader） ── */
+.page-header{display:flex;align-items:center;gap:var(--space-4);height:var(--layout-header-height,48px);padding:0 var(--space-4);border-bottom:1px solid var(--line);flex-shrink:0}
+.page-title{font-size:var(--fs-lg);font-weight:600;color:var(--text-1)}
+/* 范围分段器 / 图例 / 快照时间三处轻提示走 kit Segmented / Tooltip（原生 title 退役） */
+.header-side{margin-left:auto;display:flex;align-items:center;gap:var(--space-3)}
+.snap-time{font-size:var(--fs-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
 .snap-time.loading{opacity:.45}
-.load-error{padding:6px 20px;font-size:12px;color:var(--err);background:rgba(var(--err-rgb), 0.08);flex-shrink:0}
+.load-error{padding:var(--space-2) var(--space-4);font-size:var(--fs-sm);color:var(--err);background:rgba(var(--err-rgb), 0.08);flex-shrink:0}
+
+/* ── 图例：五档色带紧排成渐变条（少 → 多），区间文案在 Tooltip ── */
+.legend{display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--fs-xs);color:var(--text-3)}
+.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:-5px}
+.swatch:last-of-type{margin-right:0;border-radius:3px 4px 4px 3px}
 
 .tab-body{flex:1;min-height:0;display:flex;flex-direction:column}
 
 /* ── 矩阵（居中）── */
 .matrix-scroll{flex:1;min-height:0;overflow:auto;display:flex}
-.matrix-wrap{margin:auto;padding:20px 24px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.matrix-wrap{margin:auto;padding:var(--space-5) var(--space-6)}
 .matrix-grid{--cell:40px;display:grid;gap:5px;position:relative}
 
 /* 十字底色带：整行/整列铺色（hover 高亮的载体），铺在格子图层之下 ——
- * 只在 gap 与透明格（heat-none）上可见，有浓度色的格子覆盖其上；
- * 色带贯通行头下方/列头右侧，十字以"底色通道"呈现，不触碰任何格子颜色。 */
-.cross-track{position:absolute;z-index:0;pointer-events:none;border-radius:8px;background:var(--primary-light)}
+ * 只在 gap 上可见（格子底色不透明覆盖其上），十字以"底色通道"呈现。 */
+.cross-track{position:absolute;z-index:0;pointer-events:none;border-radius:var(--r-md);background:var(--primary-light)}
 .cross-row{left:0;right:0}
 .cross-col{top:0;bottom:0}
-/* 交汇处（hover 格所在）：横纵带叠加自然加深，无需额外处理 */
-
-/* 格子位于色带之上（不透明浓度色覆盖色带；透明格透出色带形成十字通道） */
 .matrix-grid > .cell{z-index:1}
 
 .corner{position:sticky;top:0;left:0;z-index:5;background:var(--bg-base)}
-/* 深底覆盖退役（cr-127）：角格取 --bg-base */
 
-/* 列头：头像（sticky 顶；十字高亮） */
-.col-head{position:sticky;top:0;z-index:2;width:var(--cell);height:48px;display:flex;align-items:center;justify-content:center;background:var(--bg-base);border-radius:10px;transition:background var(--transition-fast)}
-/* 深底覆盖退役（cr-127）：列头取 --bg-base */
-.col-head.hl{background:var(--primary-light) /* cr-170：tint 梯度令牌转正（原 α 回退 + color-mix 增强双轨退役） */}
+/* 列头（sticky 顶）/ 行头（sticky 左）：头像 + 名称，底色 = 页面底（盖住底下的色带）；十字高亮 */
+.col-head,.row-head{position:sticky;background:var(--bg-base);border-radius:var(--r-md);transition:background calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out)}
+.col-head{top:0;z-index:2;width:var(--cell);height:var(--cell);display:flex;align-items:center;justify-content:center}
+.row-head{left:0;z-index:1;height:var(--cell);display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-2) 0 var(--space-1);min-width:0}
+.col-head.hl,.row-head.hl{background:var(--primary-light)}
+.row-head-name{font-size:var(--fs-sm);color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* 行头：头像 + 名称（sticky 左；十字高亮） */
-.row-head{position:sticky;left:0;z-index:1;height:var(--cell);display:flex;align-items:center;gap:8px;padding:0 10px 0 4px;background:var(--bg-base);min-width:0;border-radius:10px;transition:background var(--transition-fast)}
-/* 深底覆盖退役（cr-127）：行头取 --bg-base */
-.row-head.hl{background:var(--primary-light) /* cr-170：同 col-head.hl */}
-.row-head-name{font-size:12px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-/* 头标色 = 语义色系派生（cr-137 归令牌：原 #10b981/#f59e0b 即 ok/warn 语义
-   色相的化石字面值）——group→ok 系、system→warn 系：状态档墨色 + 本色 tint */
-.head-ic{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;flex-shrink:0}
-/* 墨取文字档而非状态档（cr-146 复盘）：图标坐在自身 tint 底上的构图——
-   status 墨 on 自身 tint 在亮色下仅 2.6~2.8（破 1.4.11 的 3.0 线），
-   文字档墨 4.6+ 且与 tint 同源 */
-.head-ic.kind-unknown{color:var(--text-3);background:var(--bg-inset)}
-
-/* ── 格子：方形圆角 + gap，纯颜色浓度；十字聚焦 = 底色带（不触碰格子本身）── */
-.cell{width:var(--cell);height:var(--cell);border-radius:10px;position:relative;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(var(--text-3-rgb), 0.1);transition:box-shadow .1s ease}
-/* hover 格：仅细主色描边指示（不放大、不加光晕、不改颜色 —— 避免拥挤与遮色） */
-.cell:hover{box-shadow:inset 0 0 0 2px var(--primary)}
-.cell:active{box-shadow:inset 0 0 0 2.5px var(--primary)}
-.cell.hl{box-shadow:inset 0 0 0 1px var(--primary-border) /* cr-170：tint 梯度令牌转正 */}
-.cell.hl.mirror-data{opacity:.85}
-/* 上三角镜像：无数据 = 斜纹占位（不可点）；有数据 = 弱化浓度（可点进入同一会话） */
-.cell.mirror{cursor:default;opacity:.45}
-.cell.mirror:not(.mirror-data){background:repeating-linear-gradient(135deg,transparent 0 4px,var(--bg-inset) 4px 8px);box-shadow:inset 0 0 0 1px var(--line)}
-.cell.mirror.mirror-data{cursor:pointer;opacity:.5}
-.cell.mirror.mirror-data:hover{opacity:1;box-shadow:inset 0 0 0 2px var(--primary)}
-.cell.diag{outline:1px dashed rgba(var(--text-3-rgb), 0.5);outline-offset:-4px}
+/* ── 格子：纯颜色浓度。无数据格 = 凹嵌底（与 Token 用量热力图 lv-0 同形）+ 无指针；
+   十字聚焦 = 底色带 + 细主色描边（.hl），hover 格 = 粗主色描边（不放大、不加光晕、不改填色） ── */
+.cell{width:var(--cell);height:var(--cell);border-radius:var(--r-md);position:relative;background:var(--bg-inset);transition:box-shadow calc(var(--dur-fast) * var(--motion-scale)) var(--ease-out)}
+.cell.has-data{cursor:pointer}
+.cell.hl{box-shadow:inset 0 0 0 1px var(--primary-border)}
+/* 十字上的无数据格点亮（凹嵌底盖住了色带——以同色底补回连续的十字通道） */
+.cell.heat-none.hl{background:var(--primary-light)}
+.cell.has-data:hover{box-shadow:inset 0 0 0 2px var(--primary)}
+.cell.has-data:active{box-shadow:inset 0 0 0 2.5px var(--primary)}
+.cell.diag{outline:1px dashed var(--line-strong);outline-offset:-4px}
 
 /* 十字聚焦：hover 时非十字区域置灰（衬托底色带十字）。
  * 只用 opacity（GPU 合成）不用 filter —— 400+ 格子上的 saturate() 会在
  * 每次 hover 切换时触发全矩阵样式重算，是滑动卡顿主因 */
-.matrix-grid.cross-active .cell:not(.hl):not(:hover){opacity:.22}
-.matrix-grid.cross-active .row-head:not(.hl){opacity:.35}
-.matrix-grid.cross-active .col-head:not(.hl){opacity:.35}
+.matrix-grid.cross-active .cell:not(.hl){opacity:.22}
+.matrix-grid.cross-active .row-head:not(.hl),.matrix-grid.cross-active .col-head:not(.hl){opacity:.35}
 
-/* ── 浓度色阶：范围内消息量对数归一化（c1 最浅 → c5）── */
-.heat-none{background:transparent}
-.c1{background:var(--primary-tint)}
-.c2{background:var(--primary-light)}
-.c3{background:var(--primary-tint-strong)}
-.c4{background:var(--primary-border-soft)}
-.c5{background:var(--primary-border)}
-/* ── 图例 + 覆盖面 ── */
-.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;font-size:11px;color:var(--text-3)}
-.lg{display:inline-flex;align-items:center;gap:4px}
-.swatch{display:inline-block;width:11px;height:11px;border-radius:4px}
-.legend .note{color:var(--text-3)}
-.coverage-toggle{display:flex;align-items:center;gap:4px;border:none;background:none;padding:2px 0;font-size:12px;color:var(--primary);cursor:pointer}
-.coverage-toggle:hover{text-decoration:underline}
-.coverage{width:min(680px,100%)}
-.coverage-body{font-size:12px;line-height:1.8;color:var(--text-2)}
-.coverage-body p{margin:0 0 4px}
-/* 覆盖面说明行：语义图标着色（ok=已覆盖 / warn=矩阵外与残留——替代文案内嵌 emoji 前缀） */
-.cov-note{display:flex;align-items:flex-start;gap:5px}
-.cov-note-icon{flex-shrink:0;margin-top:3px}
-.cov-note.is-ok .cov-note-icon{color:var(--ok-status)}
-.cov-note.is-warn .cov-note-icon{color:var(--warn-status)}
-.empty{padding:32px;text-align:center;color:var(--text-3);font-size:13px;line-height:1.8}
-/* 图例·浓度渐变小样（c1→c5 紧排成渐变条） */
-.lg.scale .swatch{margin-right:-5px;border-radius:3px}
-.lg.scale .swatch:last-of-type{margin-right:0;border-radius:3px 4px 4px 3px}
+/* ── 浓度色阶：主色 α 五档递进（c1 最浅 → c5；与 Token 用量热力图 cr-1575 同一 α 梯度——
+   rgba(var(--primary-rgb), α) 是令牌通道允许的 tint 形态；原 tint 档位亮色前三档
+   #eff3ff/#e6ecff/#dbe2ff 亮度差 <0.07 不可辨。顶档不取 1.0：纯主色块在暗底上过突兀） ── */
+.c1{background:rgba(var(--primary-rgb), 0.22)}
+.c2{background:rgba(var(--primary-rgb), 0.36)}
+.c3{background:rgba(var(--primary-rgb), 0.50)}
+.c4{background:rgba(var(--primary-rgb), 0.68)}
+.c5{background:rgba(var(--primary-rgb), 0.88)}
+
+.empty{padding:var(--space-6);text-align:center;color:var(--text-3);font-size:var(--fs-md);line-height:1.8}
 
 @media(max-width:768px){
-  .page-header{padding:0 12px;gap:8px}
-  .page-title{font-size:14px}
-  .matrix-wrap{padding:12px}
+  .page-header{gap:var(--space-2)}
+  .page-title{font-size:var(--fs-md)}
+  .matrix-wrap{padding:var(--space-3)}
 }
 </style>
 
-<!-- tooltip 全局样式（Teleport 到 body，不能 scoped） -->
+<!-- tooltip 全局样式（Teleport 到 body，不能 scoped）；盒形态对齐 usage 行 ChartTip -->
 <style>
-.mx-tip{position:fixed;z-index:10000;pointer-events:none;background:var(--bg-raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-pop);padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:12px}
-/* 浮层深底/描边覆盖退役（cr-127）：取 --bg-raised + --line 双主题单源 */
-.mx-tip .tip-head{display:flex;align-items:center;gap:9px}
-.mx-tip .tip-avatars{display:flex;align-items:center;gap:3px;flex-shrink:0}
-/* tip-ic = kind-system 同对（warn 语义系，cr-137 归令牌） */
-.mx-tip .tip-ic{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:var(--warn);background:rgba(var(--warn-rgb), 0.15)}
-.mx-tip .tip-x{display:inline-flex;align-items:center;color:var(--text-3)}
-.mx-tip .tip-x.dim{color:var(--text-3)}
-.mx-tip .tip-names{display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
-.mx-tip .tip-name{font-size:13px;font-weight:600;color:var(--text-1);white-space:nowrap}
-.mx-tip .tip-rel{font-size:11px;color:var(--primary);padding-bottom:4px;border-bottom:1px dashed var(--line)}
-.mx-tip .tip-row{display:flex;align-items:flex-start;gap:8px;line-height:1.5}
-.mx-tip .tip-k{flex-shrink:0;min-width:38px;font-size:11px;color:var(--text-3)}
-.mx-tip .tip-v{color:var(--text-2);min-width:0;word-break:break-word}
-.mx-tip .tip-empty{font-size:11.5px;color:var(--text-3);padding:2px 0}
-.mx-tip .tip-foot{margin-top:3px;padding-top:5px;border-top:1px solid var(--line);font-size:10.5px;color:var(--text-3);text-align:center}
+.mx-tip{position:fixed;pointer-events:none;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-pop);padding:var(--space-2) var(--space-3);display:flex;flex-direction:column;gap:5px;font-size:var(--fs-sm);color:var(--text-2)}
+.mx-tip .tip-head{display:flex;align-items:center;gap:6px;min-width:0;padding-bottom:6px;border-bottom:1px dashed var(--line)}
+/* 名字可收缩省略（固定宽 270：自会话长名重复两遍时第二个名字曾被硬裁） */
+.mx-tip .tip-name{font-size:var(--fs-md);font-weight:600;color:var(--text-1);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-tip .tip-x{display:inline-flex;align-items:center;color:var(--text-3);flex-shrink:0}
+.mx-tip .tip-row{display:flex;align-items:flex-start;gap:var(--space-2);line-height:1.5}
+.mx-tip .tip-k{flex-shrink:0;min-width:38px;font-size:var(--fs-xs);color:var(--text-3)}
+.mx-tip .tip-v{min-width:0;word-break:break-word}
+.mx-tip .tip-empty{font-size:var(--fs-xs);color:var(--text-3);padding:2px 0}
+.mx-tip .tip-foot{margin-top:3px;padding-top:5px;border-top:1px solid var(--line);font-size:var(--fs-2xs);color:var(--text-3);text-align:center}
 </style>
