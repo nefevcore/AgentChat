@@ -213,7 +213,7 @@ sequenceDiagram
 | run-state 快照 | stop 后：`run` 缺席、`pending` 含该卡，即「等人中」；续跑起跑后恢复 run 桶 |
 | 前端 | 卡片留在 dock（`replied` / `closed` 才出列）；stop 后 run 收束，`turnInProgress` 随之回落（`feed-core.ts` 收束路径）——重新推理 / 编辑 / 删除恢复可用，与 pending 卡共存：批准是对那一次具体调用的准许，不依赖其后的会话编辑 |
 | usage 计量 | 原 run 计量在 stop 时入账；续跑 run 独立计量，不双计 |
-| 归档触发 | 续跑 run 收束经 `conversation/run-settled` → 触发检测照常 |
+| 归档触发 | 续跑 run 收束点经 `conversation/turn-settled`（每轮，cr-1858）→ 触发检测照常 |
 | idle-exit | pending 交互是在途交互（`apps/shell/boot.ts` idle 探针四面之一），不收割；壳若仍退出，批准经 cr-1176 拉起壳后回投 |
 
 ## 六、裁决记录

@@ -3932,6 +3932,67 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
+  // cr-1858：轮间让位——链跑每轮收束点 await 发 conversation/turn-settled（门仍由本
+  // run 持有、下一批未取）。mathematician~mathematician 12-18 现场：goal 续轮（after-run
+  // 投轮 → busy 排队 → 链跑消费）把链跑占满整段目标期，只挂链尾 run-settled 的归档
+  // 检测整段 starvation——19 轮 223k → 1.05M 撞模型硬上限 400，阈值 60k 零次触发。
+  it('cr-1858：每轮收束点发 turn-settled（门仍持有、下一批未取）；收束点 deliver({priority}) 插队头——链跑下一轮先跑它、不另起 driveRun；链尾 run-settled 只发末次', async () => {
+    seedAgent('alpha');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, undefined, undefined, [gate]);
+    const started: string[] = [];
+    ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
+    const settledPoints: Array<{ run: string; busy: boolean; queued: string[]; outcome: unknown; queuedAfter: string[] }> = [];
+    let startedAtDeliver: string[] = [];
+    ctx.on('conversation/turn-settled', async (p: { agentId: string; conversationId: string; run: string }) => {
+      const snapshot = { run: p.run, busy: conv.isBusy(), queued: conv.queue(p.conversationId).map((t) => t.id), outcome: undefined as unknown, queuedAfter: [] as string[] };
+      settledPoints.push(snapshot);
+      // 归档行同形：收束点触发 → 整理信 priority 投递（门仍持有 → busy 排队插队头）
+      if (p.run === 'run-m1') {
+        snapshot.outcome = await conv.deliver('alpha', '[归档整理] 请提交总结', {
+          origin: 'archive', conversationId: p.conversationId, requestId: 'archive-run-p', priority: true,
+          meta: { origin: 'archive', 'archive-review-request': true },
+        });
+        snapshot.queuedAfter = conv.queue(p.conversationId).map((t) => t.id);
+        startedAtDeliver = [...started];
+      }
+    });
+    const chainEnds: string[] = [];
+    ctx.on('conversation/run-settled', (p: { run: string }) => { chainEnds.push(p.run); });
+    try {
+      const C = 'u-cr1858-yield';
+      const first = conv.receiveEnvelope(msg(C, 'm1', '占门问'), { fresh: true });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(conv.isBusy()).toBe(true);
+      // goal 续轮同形：在途 run 的 after-run 投下一轮 → busy 排队
+      expect(await conv.receiveEnvelope(makeEventEnvelope({ uuid: C, requestId: 'goal-2', to: 'alpha', origin: 'goal', text: '<goal_round>下一轮</goal_round>' }), { fresh: true })).toBe('queued');
+      release();
+      await first;
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      // 起跑序：m1 → 整理轮（插队头）→ goal-2
+      expect(started).toEqual(['run-m1', 'run-archive-run-p', 'run-goal-2']);
+      // 收束点每轮一次（含末轮），时刻门仍持有；末轮 run-settled 只发一次
+      expect(settledPoints.map((s) => s.run)).toEqual(['run-m1', 'run-archive-run-p', 'run-goal-2']);
+      expect(settledPoints.every((s) => s.busy)).toBe(true);
+      expect(settledPoints[0]?.queued).toEqual(['goal-2']); // 取下一批之前：队列原样
+      expect(settledPoints[0]?.outcome).toMatchObject({ kind: 'queued' });
+      expect(settledPoints[0]?.queuedAfter).toEqual(['archive-run-p', 'goal-2']); // 插队头
+      expect(startedAtDeliver).toEqual(['run-m1']); // 未另起 driveRun
+      expect(settledPoints[1]?.queued).toEqual(['goal-2']); // 整理轮跑完，goal-2 仍未取（归档行此刻落边界）
+      expect(chainEnds).toEqual(['run-goal-2']);
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', C)).rows;
+      // 账本真序：整理轮终稿行先于 goal-2 终稿行
+      const idxReview = rows.findIndex((r) => r.run === 'run-archive-run-p' && r.role === 'agent');
+      const idxGoal = rows.findIndex((r) => r.run === 'run-goal-2' && r.role === 'agent');
+      expect(idxReview).toBeGreaterThan(-1);
+      expect(idxGoal).toBeGreaterThan(idxReview);
+    } finally {
+      release();
+      await dispose(fibers);
+    }
+  }, 20_000);
+
   // cr-1636：不唤起的落账经 deliver 回执如实为 ledgered（此前并入 queued——
   // 「对方正忙，消息已入队」对 silent 便签撒谎：没有 run 会来处理它）。
   it('cr-1636：deliver silent 便签 → outcome kind=ledgered（非 queued、非 run）；账本有行、零 LLM 调用', async () => {

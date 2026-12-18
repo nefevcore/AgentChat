@@ -89,7 +89,7 @@ export class ConversationMachine {
    *   · grant / revoke 控制面 → ledger-only（A4）
    *   · idle → run（占门）
    *   · busy + steer → steer（落空 → 调用方转 turnQueue，cr-627/cr-746 语义不变）
-   *   · busy + queue → queue（turnQueue 入队）
+   *   · busy + queue → queue（turnQueue 入队；priority → 入队头，cr-1858）
    * run 决策即占门（busy 同步置位——plan 与 runStarted 之间的 await
    * 窗口无并发缝；两封并发入站恒一 run 一 steer/queue）。
    */
@@ -107,6 +107,9 @@ export class ConversationMachine {
     conversationId?: string;
     preview?: string;
     source?: string;
+    /** 插队头（cr-1858）：busy 排队时入队头而非队尾——轮间让位的机制信
+     *（归档整理轮）须先于已排队的下一轮起跑 */
+    priority?: boolean;
   }): DeliverPlan {
     if (!input.admitted) return { action: 'deduped' };
     if (input.kind !== 'message' && input.kind !== 'event') {
@@ -115,14 +118,16 @@ export class ConversationMachine {
     if (input.delivery === 'silent') return { action: 'ledger-only', reason: 'silent' };
     if (this.busy) {
       if (input.delivery === 'steer') return { action: 'steer', runId: this.currentRun! };
-      this.turnQueue.push({
+      const turn: QueuedTurn = {
         requestId: input.requestId,
         ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}),
         preview: input.preview ?? '',
         sender: input.sender,
         ...(input.source !== undefined ? { source: input.source } : {}),
         queuedAt: Date.now(),
-      });
+      };
+      if (input.priority === true) this.turnQueue.unshift(turn);
+      else this.turnQueue.push(turn);
       return { action: 'queue' };
     }
     this.busy = true; // 决策即占门（同步）；runId 由调用方随后 runStarted 补登

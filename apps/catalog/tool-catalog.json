@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T13:13:11.078Z",
+  "generatedAt": "2026-12-18T16:33:38.355Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -3444,12 +3444,6 @@
       "name": "conversation/run-settled",
       "listeners": [
         {
-          "owner": "shell-archive-row",
-          "prepend": false,
-          "global": false,
-          "description": "归档触发检测（会话门收口后——机制注册式）"
-        },
-        {
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false
@@ -3459,6 +3453,17 @@
           "prepend": false,
           "global": false,
           "description": "门收口补位：挂起的等待门再评估在此兑现（此刻无在途 run，轮信直达 run 不排队）"
+        }
+      ]
+    },
+    {
+      "name": "conversation/turn-settled",
+      "listeners": [
+        {
+          "owner": "shell-archive-row",
+          "prepend": false,
+          "global": false,
+          "description": "归档触发检测（每轮收束点——轮间让位）+ 整理轮收尾兑现"
         }
       ]
     },

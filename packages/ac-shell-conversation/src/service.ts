@@ -142,6 +142,9 @@ export interface DeliverOptions {
   /** 事件投递的展示数据面（cr-1737——话语投递无位，不读；经信封 payload.display
    *  透明通道承载，入站 inboundRowOf 读回随行落盘） */
   display?: EventDisplayMeta;
+  /** 插队头（cr-1858）：事件投递撞 busy 排队时入队头而非队尾——轮间让位的
+   *  机制信（归档整理轮）须先于已排队的下一轮起跑。门空闲时无位（直达 run）。 */
+  priority?: boolean;
   /** 投递方式（cr-1542）：缺省 queue（话语进 payload.delivery，事件进本体字段） */
   delivery?: Delivery;
   /** 事件成因（cr-1520 B5）：在场 = **事件投递**——deliver 合成 EventEnvelope（无
@@ -421,7 +424,7 @@ export class ConversationService extends Service {
    * 方言叶据此组装主线 Outcome 形状。
    * 两类信封在此分流（cr-1520 B1）：事件信封（isEventEnvelope 单源）走
    * receiveEvent；话语信封走下方路径。 */
-  async receiveEnvelope(inbound: AnyEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
+  async receiveEnvelope(inbound: AnyEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume; priority?: boolean } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
     if (isEventEnvelope(inbound)) return this.receiveEvent(inbound, ack, opts);
     const env: Envelope = inbound;
     const ledger = this.ctx.ledger;
@@ -590,7 +593,7 @@ export class ConversationService extends Service {
    *   · source='event' + origin 直通 LoopRunRequest；replyTargetOf 恒 null → 零回信
    * 忙态排队 / steer 落空转投 / 恢复面语义与话语路径同构。
    */
-  private async receiveEvent(env: EventEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
+  private async receiveEvent(env: EventEnvelope, ack: { fresh: boolean }, opts: { recovered?: boolean; resume?: RunResume; priority?: boolean } = {}): Promise<'deduped' | 'ledger-only' | 'queued' | 'steered' | 'settled'> {
     const ledger = this.ctx.ledger;
     const uuid = env.uuid;
     const text = env.text;
@@ -604,6 +607,7 @@ export class ConversationService extends Service {
       conversationId: uuid,
       preview: text,
       source: 'event',
+      ...(opts.priority === true ? { priority: true } : {}),
     });
     // 收信落账门与话语路径同款（steer / busy 排队不收信落账——消费点真序，cr-1119；
     // 恢复面盘面查重，cr-639）。inbox durable 先于落账（cr-1630，话语路径同款
@@ -1004,7 +1008,7 @@ export class ConversationService extends Service {
       });
       return { kind: 'sent', handle };
     }
-    return this.deliverOutcomeOf(uuid, handle, await this.receiveEnvelope(env, { fresh: true }));
+    return this.deliverOutcomeOf(uuid, handle, await this.receiveEnvelope(env, { fresh: true }, options.priority === true ? { priority: true } : {}));
   }
 
   /**
@@ -1481,6 +1485,15 @@ export class ConversationService extends Service {
         // 死信跳过（cr-685）：出队条目在 inbox 无信封（已被消费的残迹 / 无
         // 信封的合成轮）不再 break 丢整队——出队下一条直到取到可跑信。
         resume = null; // 本轮已收束——链跑下轮按新信封重取
+        // 轮间让位（cr-1858）：每轮收束点、门仍由本 run 持有、下一批未取——
+        // await 全部监听方。归档触发检测挂此处：命中时整理信以 priority 插
+        // 队头（此刻恒 busy 排队，不会另起 driveRun），下方链跑接着先跑它；
+        // 整理轮自身的收束点在同处落压缩边界——下一轮起跑即见压缩后回放。
+        // 此前只挂链尾 run-settled：goal 续轮把链跑占满整段目标期，检测整段
+        // starvation（mathematician~mathematician 12-18：19 轮 223k → 1.05M
+        // 撞模型硬上限，阈值 60k 零次触发）。restart break 在上方已跳出，
+        // 兑现轮不发——归档交新壳 boot 自愈。
+        await this.ctx.parallel('conversation/turn-settled', { agentId: this.agentId, conversationId: uuid, run: runId });
         // 清门（cr-1543：runSettled 只清门，出队归 takeQueuedBatch——链窗口
         // 「收束即重占门」不变式靠下方同步 runStarted 维持，中间无 await 缝）
         machine.runSettled();
@@ -1515,11 +1528,13 @@ export class ConversationService extends Service {
       return 'settled'; // 归档收尾不发 run-settled：壳即将换代，交新壳 boot 自愈（archiveAll）
     }
     // 会话门收口通知（cr-1527）：此刻串行化门已空（runSettled/releaseGate
-    // 均已过）——归档触发检测挂此处，机制信直达 run。此前挂 run-end 行的
-    // ledger/event-appended：emit 在 settleRun 内部，本函数尚未走到 runSettled
-    //（中间隔着 postReply 等 await），归档信恒撞 busy 门 → steer 落空转排队
-    // → 排队消费断点 × 壳换代 = 整理轮跑了无人收尾。链跑多轮只发末轮
-    //（触发检测看会话状态，不看单个 run）。
+    // 均已过）、链跑已尽——消费方 = goal 门收口补位（cr-1695：此刻投轮直达
+    // run 不排队、不与 after-run 重复）与同壳任务收束帧（cr-1846），都要
+    // 「链跑已尽」语义。归档触发检测 cr-1858 起移到每轮收束
+    // 点 turn-settled（上方链跑内）：只挂这里的链尾形态在 goal 续轮链上整段
+    // 不发。此前挂 run-end 行的 ledger/event-appended：emit 在 settleRun 内
+    // 部、门未清，归档信恒撞 busy 门 → steer 落空转排队 → 排队消费断点 ×
+    // 壳换代 = 整理轮跑了无人收尾（cr-1510 → cr-1527 沿革）。
     this.ctx.emit('conversation/run-settled', { agentId: this.agentId, conversationId: uuid, run: runId });
     return 'settled';
   }

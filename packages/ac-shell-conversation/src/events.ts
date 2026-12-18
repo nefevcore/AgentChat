@@ -38,14 +38,32 @@ declare module '@agentchat/cordis' {
      */
     'conversation/restart-ready'(payload: { agentId: string; conversationIds?: string[] }): void;
     /**
+     * 轮间让位（parallel——await 全部监听方；cr-1858）：driveRun 链跑每轮
+     * 收束点，run 已 settle（终稿 / 回信 / 清行恰好一次）、**门仍由本 run
+     * 持有、下一批尚未取**。此刻投递的机制信恒撞 busy 门排队——带
+     * priority 即插队头，链跑接着先跑它；监听方返回的承诺被链跑 await，
+     * 「下一轮起跑前必须做完」的收尾（整理轮落压缩边界）在此做完，下一轮
+     * 起跑即见其结果。与 run-settled 的差异：那个是链尾、门已空（链跑
+     * 多轮只发末轮）；goal 续轮把链跑占满整段目标期时 run-settled 整段不发，
+     * 只挂它的收束点工作会 starvation（mathematician~mathematician 12-18：
+     * 19 轮 223k → 1.05M 撞模型硬上限，阈值 60k 零次触发）。
+     * 消费方：归档触发检测 + 整理轮收尾（ac-shell-rows archive 行）。restart
+     * 兑现轮不发（壳即将退 42，归档交新壳 boot 自愈）。
+     * @mode parallel
+     * @scope run
+     */
+    'conversation/turn-settled'(payload: { agentId: string; conversationId: string; run: string }): void;
+    /**
      * 会话门收口（emit；cr-1527）：driveRun 收束尾——finally 已清门
      * （releaseGate + activeRuns.delete）、链跑已 break，此刻该会话无在途
      * run。与 run-end 行 durable 落盘（ledger/event-appended）的差异：那个
      * emit 在 settleRun 内部、driveRun 尚未走到 runSettled（中间隔着
-     * postReply 等 await）——彼时投递的机制信恒撞 busy 门排队。消费方：
-     * 归档触发检测（ac-shell-rows archive 行——机制信此刻直达 run）。
-     * restart 兑现轮不发（壳即将退 42，归档交新壳 boot 自愈）；整理轮自身
-     * 收束照发（消费方按 run 前缀自判）。
+     * postReply 等 await）——彼时投递的机制信恒撞 busy 门排队。消费方：goal
+     * 门收口补位（ac-goal cr-1695——链跑已尽才评估，不与 after-run 投轮重复）
+     * 与同壳任务收束帧（ac-shell-subagent cr-1846）——都要「链跑已尽」语义。
+     * 归档触发检测 cr-1858 起移到每轮收束点 turn-settled（链中也要评——
+     * 只挂链尾 = goal 续轮链整段 starvation）。
+     * restart 兑现轮不发（壳即将退 42，归档交新壳 boot 自愈）。
      * @mode emit
      * @scope run
      */

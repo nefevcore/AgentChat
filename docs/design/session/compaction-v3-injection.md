@@ -1,7 +1,7 @@
 # 会话压缩 V3：注入驱动整理轮 + session_digest 结构化提交（compaction-v3-injection）
 
 > 性质：域深设计——压缩机制 V2（cr-1160）之后对「整理轮驱动方式」与「概要提交协议」的重设计（用户裁决 2026-11-21）。
-> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）· cr-1637 / cr-1638 2026-12-07 总结内容引导换轴（保留正确的行动轨迹为主线；请求指令与提交回执的篇幅建议值 / 精炼提示一并退役，§2.4 / §8 #12）· cr-1645 2026-12-07 续修（引导注入行压缩后在场按回放口径 + recordsFor 时刻维键名笔误，§8 #13）· cr-1701 / cr-1702 2026-12-11 续修（总结换轴为交接快照——重写而非续写、按接续需要取舍；整理轮残留不占保留尾部、随本代压缩出清，§2.3 / §2.4 / §8 #14-15）· cr-1754 / cr-1755 2026-12-15 续修（总结长度失控护栏 maxDigestChars；旧代摘要行随代物理归档，§2.2 / §2.3 / §2.4 / §8 #16-17）。
+> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）· cr-1637 / cr-1638 2026-12-07 总结内容引导换轴（保留正确的行动轨迹为主线；请求指令与提交回执的篇幅建议值 / 精炼提示一并退役，§2.4 / §8 #12）· cr-1645 2026-12-07 续修（引导注入行压缩后在场按回放口径 + recordsFor 时刻维键名笔误，§8 #13）· cr-1701 / cr-1702 2026-12-11 续修（总结换轴为交接快照——重写而非续写、按接续需要取舍；整理轮残留不占保留尾部、随本代压缩出清，§2.3 / §2.4 / §8 #14-15）· cr-1754 / cr-1755 2026-12-15 续修（总结长度失控护栏 maxDigestChars；旧代摘要行随代物理归档，§2.2 / §2.3 / §2.4 / §8 #16-17）· cr-1858 2026-12-19 续修（触发检测移到每轮收束点 turn-settled——轮间让位：整理信 priority 插队头、整理轮自身收束点落边界，取代链尾触发与轮询等待窗，§2.8 / §8 #18）。
 > 读者：动 ac-shell-rows archive 行 / ac-conversation 注入面 / ac-ledger 压缩事件 / session-index 入账白名单的人；实施前必读。
 
 ---
@@ -48,12 +48,12 @@ V3 换掉 V2 的两个环节，其余骨架（阈值检测、compaction 单事�
 ### 2.1 流程总览
 
 ```
-run 收束（loop/after-run）
+run 收束点（conversation/turn-settled——链跑每轮 await 发：门仍由本 run 持有、下一批未取，cr-1858）
   → 触发检测（机制注册式——见 §2.8；token 阈值是缺省机制，可注册扩展场景）
   → 【新】落压缩请求注入行（source='archive-review-request'，见 §2.3）
-  → 【新】普通 deliver 唤醒压缩轮（排队/steer 语义免费——busy 时 next-turn 排队）
+  → 【新】普通 deliver 唤醒压缩轮（门空闲直达 run；busy 时排队——收束点触发 priority 插队头，链跑下一轮先跑它）
   → Agent 整理，调 session_digest(text)（结构化提交；工具面守卫见 §2.2）
-  → run 收束 → 【新】从 run 事实捞 session_digest 调用参数
+  → 压缩轮收束点（同一事件，run 前缀判整理轮）→ 【新】从 run 事实捞 session_digest 调用参数——链跑 await 此步，边界落定后才跑下一轮
       捞到 → 落摘要注入行（source='archive-summary'，全文住此——单一事实源）+ compaction 事件（边界+stats）
       没捞到 → 「无新概要压缩」：compaction 事件照落（边界+stats），摘要注入行不落——回放头沿用上一代摘要
   → 物理回收（独立 shadowed 水位触发——现行 V2 P1 解耦语义，不动）
@@ -149,7 +149,7 @@ archive 行持有触发器注册表（shell 内服务面）：
 缺省注册：token-threshold（activeTokens > thresholdOf(budgets)——现行口径平移）
 扩展例：run-count（news~news 场景——自上次压缩累计 run 数 > N 触发，适合机制行多而 token 计量失真的自会话桶）
 
-eval 时机：run 收束（loop/after-run）——遍历注册表，任一触发器命中即进入压缩流程（同一会话同拍至多一次）
+eval 时机：每轮收束点（conversation/turn-settled，链跑 await——门仍由本 run 持有、下一批未取；cr-1858）——遍历注册表，任一触发器命中即进入压缩流程（同一会话同拍至多一次）；命中 → 整理信 priority 插队头，链跑下一轮先跑整理轮，其收束点落压缩边界后再跑原排队的下一轮
 ```
 
 | 设计点 | 裁决 |
@@ -226,6 +226,7 @@ eval 时机：run 收束（loop/after-run）——遍历注册表，任一触发
 | 2026-12-11 | cr-1701 / cr-1702：总结换轴为交接快照（重写而非续写、按接续需要取舍、篇幅与未完成工作量相称）；整理轮残留不占保留尾部、随本代压缩出清（`rowShadowedBy` 的 `residue` 规则 + run 级判据 `archiveReviewRunShadowed`） | §2.3 / §2.4 改写；§8 #14-15 |
 | 2026-12-15 | cr-1754：session_digest 长度失控护栏——text 超 `maxDigestChars`（ArchiveBudgets 新字段，per-Agent archive.json / 全局可配，缺省 24000 字）拒收并给取舍指令；回捞路径超限视同缺席。取舍规则约束体量的裁决不变，护栏只兜失控面 | §2.2 / §2.4 增补；§8 #16 |
 | 2026-12-15 | cr-1755：旧代 archive-summary 行随代物理归档——物理回收过滤不再豁免摘要行，只有未被 shadow 的最新一代（回放头）留主日志；compaction 事件与其 run-end 仍永留 | 取代 §8 #3「摘要行永留主日志」；§2.3 改写；§8 #17 |
+| 2026-12-19 | cr-1858：触发检测移到每轮收束点 `conversation/turn-settled`（轮间让位——链跑 await、门仍持有、下一批未取）：命中 → 整理信 priority 插队头 → 链跑下一轮先跑整理轮 → 整理轮自身收束点落压缩边界 → 再跑原排队的下一轮；编排拆请求段 / 收束段两个承诺；500ms 轮询等待窗退役 | §2.1 流程 / §2.8 eval 时机改写；§8 #18 |
 
 ## 8. 实施注记（cr-1190，B1-B6 落地时的裁量与偏差）
 
@@ -234,13 +235,13 @@ eval 时机：run 收束（loop/after-run）——遍历注册表，任一触发
 | 1 | archive-review-request 行回放档 | **wrapper（进回放）**，非「不进回放」 | 压缩轮 run 的驱动 = 机制信 + history 复读——none 档会让压缩轮看不到指令（空跑）。§2.1 兜底「机制请求非会话事实」由压缩边界 shadow 出清承担（请求行落边界前，随代进归档段——archive-row.test V1 断言锚定） |
 | 2 | 摘要头单源规则 | archive-summary 行在场时 system 头（v2 事件摘要跨代回落）**不再另发**；行本体以 wrapper 档进回放、天然置首 | 本稿 §2.3 预期「摘要行进回放」但未显式写明 system 头停发规则——不补此规则会与 v2 存量摘要双份（V6 用例锁定） |
 | 3 | 摘要行永留主日志 | ~~isCompactionRow 排除面扩展到 archive-summary 行~~（cr-1755 取代，见 #17：只留最新一代） | 实施发现：摘要行若随代进归档段，foldDigestOf（读主日志 contexts）在下一代物理回收后失明——回放头蒸发。原裁决摘要行同 compaction 事件永留主日志；但 foldDigestOf 本就只认未 shadow 行，旧代行留主日志对回放无益、只线性撑大文件 |
-| 4 | 编排超时语义 | 等待窗（timeoutMs + 60s 宽限）轮询 run-end，**不 abort** run | 本稿闸②「超时 abort」随 reviewRun 退役失去执行面（普通 run 的 signal 不在编排方手里）；超窗 = 兜底落边界，run 自然收束后落账的 digest 行属下一代语境（回放头由边界时刻维保护） |
+| 4 | 编排超时语义 | 等待窗（timeoutMs + 60s 宽限；cr-1858 起等整理轮自身收束点事件，不再轮询 run-end），**不 abort** run | 本稿闸②「超时 abort」随 reviewRun 退役失去执行面（普通 run 的 signal 不在编排方手里）；超窗 = 兜底落边界，run 自然收束后落账的 digest 行属下一代语境（回放头由边界时刻维保护） |
 | 5 | runMeta 透传通道 | 保留（boot.ts），archive-review 消费方随 §2.5 退役 | 同本稿 §2.5 裁决 |
 | 6 | 整理轮事实与会话增长 | 整理轮 = 普通 run（终稿/工具结果/机制信落账）——这些行计入下一代 shadowed 集 | §1 未显式讨论；后果 = 第二轮压缩的 shadowed 估算偏大（多搬一轮整理轮事实，语义无害——它们确属旧代） |
 | 7 | session-index 请求行 | archive-review-request 行 est_tokens 不计（机制行非会话载荷）；摘要行计入 | Q2 裁定计入的实施面 |
 | 8 | 整理 hint「整理工作文件」条目 | **删除**（cr-1190 续修，writer 实证驱动） | 主线 ac-archive 时代遗物：TODO 归 todo 工具、知识库归 memory 行，归档轮插手 = 双事实源 + 每轮固定 2-3 步开销（DONE.md 滚至 268KB 无出清机制——Agent 自己标 "historical ledger, keep"）。归档轮职责收窄至总结提交 + 边界（V3 单一事实源原则的自然延伸） |
 | 9 | busy 排队形态的指令行回放位 | **驱动行绑定**（ac-ledger `foldLlmReplay`，cr-1632）：context 行的 requestId 是某 run 的信封 id（`run-<requestId>`）= 该 run 的入站指令——活动 run 读 → 时间线末；已收束 → 紧邻其轨迹之前（仅当自身位与轮位锚之间夹着别的轮末位才重排，直达形态零漂移） | §2.1 称「排队/steer 语义免费」不成立：请求行在请求时刻落账，撞 busy 时在途 run 的轨迹锚在其终稿行（晚于请求行）——指令被整段轨迹压在前头，整理轮消费时模型把上一终稿当对话末尾、不调 session_digest（01a24c1b 现场：restart_shell 续跑轮在途 → 归档请求排队 → 整理轮 1 步空转 → 51.5 万 token 无总结出清）。写面不动（请求行即入站行的设计保留），读侧按「行是哪个 run 的入站」定位 |
-| 10 | 整理轮等待窗判据 | **exact run**：`run-<requestId>` 自身的 run-end 行（cr-1632） | §2.1/本表 #4 的等待窗原按时刻启发式猜（cr-1480「任一请求后收束的 run」+ cr-1510 在途快照排除）：无关 run 的收束被误认成整理轮完成 → 边界先落 → 请求行被本代边界 shadow。cr-1543 合并消费 + cr-1560 独占组键后整理信封恒是自己那轮的驱动信封（直达 / 排队后链跑消费 / 崩溃恢复重投三形态同构），runId 确定——按会话状态判，两代时刻补丁退役 |
+| 10 | 整理轮等待窗判据 | **exact run**：`run-<requestId>` 自身的 run-end 行（cr-1632；cr-1858 起由整理轮自身收束点事件直接承载——见 #18） | §2.1/本表 #4 的等待窗原按时刻启发式猜（cr-1480「任一请求后收束的 run」+ cr-1510 在途快照排除）：无关 run 的收束被误认成整理轮完成 → 边界先落 → 请求行被本代边界 shadow。cr-1543 合并消费 + cr-1560 独占组键后整理信封恒是自己那轮的驱动信封（直达 / 排队后链跑消费 / 崩溃恢复重投三形态同构），runId 确定——按会话状态判，两代时刻补丁退役 |
 | 11 | restart_shell 续跑 × 归档的定序 | **按会话状态定序**（`apps/shell/boot.ts` `restartedNoteDelivery` settle 钩子 = `archive.maybeArchive`，cr-1632）：达阈 → 整理轮直达起跑、落边界后再注入「已重启」续跑；未达阈 → 立即续跑 | §4「触发时机保持 run 收束 + 阈值」在 restart 兑现轮有例外：兑现轮不发 run-settled（交新壳 archiveAll 自愈，cr-1527）→ 自愈与续跑注入同挂 inboxRecovery 彼此无序：续跑先起跑即 #9 的排队形态；归档先起跑则续跑注入（steer）并进整理轮——「边总结边续跑」。`requestArchive` 随之改**收束承诺**语义（同会话并发请求合并到同一次编排；此前后到者静默即返，调用方分不清「已收束」与「在途」） |
 | 12 | 总结内容引导 | **保留正确的行动轨迹为主线 + 篇幅引导整体退役**（cr-1637 请求指令 / cr-1638 提交回执）：`reviewPrompt` 新增专条——如实依据前面会话实际发生的内容，以行动轨迹为主线尽可能完整保留其中正确的部分（做了什么 / 具体怎么做 / 结果如何确认），写到「之后的你不必重新摸索即可照此接续」的粒度，篇幅以轨迹完整为先；弯路与被否决的做法一句话记教训；既有总结里仍有效的内容带入（旧摘要行随本次归档被 shadow——`foldDigestOf` 只认最新未 shadow 行）。`session_digest` 的 `text` 参数说明同轴；提交回执恒为「已收录」（cr-1638）——超建议值的「偏长，下次可更精炼」提示退役，`digestTokenCap` / `SUMMARY_TOKEN_CAP` / `digestCapOf` 随之删除 | §2.4 原设「超建议值时回执带引导提示」（提示引导而非门槛）——引导精炼与轨迹保留目标相悖：模型为压篇幅丢弃可复现的操作细节，回执提示会让下一代总结回到压缩取舍。请求指令的「建议 N token 内」与回执提示一并退役，长度面不再有任何引导 |
 | 13 | 引导注入行的压缩后在场 | **在场判定按回放口径**（cr-1645，ac-skill 目录 / ac-memory 快照 / ac-datetime 日期锚）：一次性注入行的私有锚（指纹 / 水位 / 日锚）只判「变没变」，「模型手里还有没有」另问回放读面（`session.records`，cr-1191 起滤压缩边界）——锚命中但读面无对应行即重注（技能目录同字节比对 / 记忆无本 Agent 行 = 视为无锚 → 快照重定基线 / 日期无 datetime 行 = 视为未锚）；读面缺席回落锚-only。附带修 `recordsFor` 时刻维键名笔误（`{ ts }` → `{ timestamp: ts }`，cr-1191 遗留：无 seq 的 v1 行此前一律放行，与回放口径分叉） | 边界 shadow 掉的不只是会话事实，还有「引导材料」（技能目录 / 长期记忆快照 / 当日日期）——§2.1 的回放头只保障摘要行。cr-1191 只修了走 recordsFor 的消费方（已加载技能去重）；私有锚三通道各自为政，锚不随账本出清 → 压缩后永久失忆（现场：01a2500c boundary 452 出清 seq=3 目录行，下一代 run 自述「系统提示没有 <available_skills>」；editor~user 快照同形态）。重注落新代尾——压缩本已整段失效前缀，零边际 KV 代价 |
@@ -250,4 +251,5 @@ eval 时机：run 收束（loop/after-run）——遍历注册表，任一触发
 | 16 | 总结长度的失控面 | **护栏不引导**（cr-1754）：`ArchiveBudgets.maxDigestChars`（per-Agent archive.json / 全局 settings.archive 可配，缺省 24000 字）；`session_digest` 提交超限 → `ok:false` 拒收，理由带当前字数、上限与取舍指令（已收口压一行 / 例行并一句 / 稳定内容指向文件 / 同一件事只留最新态）；回捞面 `digestTextOf` 超限视同缺席（无新总结压缩，回放头沿用上一代）。请求指令与工具描述仍不写数字 | #12/#14 的「体量靠取舍规则」对正常总结有效，对失控总结无兜底：news~news 12-10 单代 23.6 万字 ≈ 15 万 token，单独超过自会话硬上限，整理轮当日花掉全天 51% token。全库 750 代摘要 p50 0.7 万 / 非 news p90 1.1 万 / 非 news 最大 2.4 万——24000 不误伤任何正常总结（≈ 缺省自会话桶软阈值 15%），拦住全部失控代。不回到请求指令写建议值（#12 裁决不变）：模型写超了才从拒收理由知道线在哪 |
 
 | 17 | 旧代摘要行的去向 | **随代物理归档，只留最新一代**（cr-1755）：物理回收过滤不再豁免 archive-summary 行——被本代边界 shadow 的旧代摘要走通用 `rowShadowedBy` 判定进归档段；最新摘要行落在本代事件之后（seq / timestamp 均晚于边界）恒不被 shadow → 留主日志作回放头。判据与 `foldDigestOf` 同源。边界计算面（`archivedOriginal`）仍排除摘要行（#3 / cr-1190 续修 3 的「boundary 盖过摘要行 = 自 shadow」不变）；compaction 事件与其 run-end 仍永留（逻辑 shadow 的 durable 事实源，每代 170 字节） | #3「摘要行永留主日志」的担忧（物理搬走 = foldDigestOf 失明）只对**最新一代**成立——foldDigestOf 本就跳过 shadowed 行，旧代行在主日志对回放零贡献、只线性撑大文件：news~news 主日志 15MB 里 98.6% 是 354 代摘要行（每代均 23KB）、每天净增 0.5MB，cr-1234 的物理回收闸按存量计量却被永留行绕过。展示口径（cr-1512 `includeArchive`）并归档段——旧代摘要在会话视图里仍可见 |
+| 18 | 触发检测的求值时机 | **每轮收束点**（`conversation/turn-settled`，cr-1858）：driveRun 链跑循环每轮 run settle 之后、`runSettled()` 之前，以 `ctx.parallel` 发（await 全部监听方）——门仍由本 run 持有、下一批未取。archive 行在此：非整理 run → 触发检测，命中 → 整理信以 `DeliverOptions.priority` 投递（撞 busy 排队即插队头，`turnQueue.unshift`）→ **await 到入队为止**即返回（链跑放行取下一批：整理轮在队头）；整理 run（run 前缀判）→ 收尾兑现（捞 digest → 摘要行 / 边界 → 广播），链跑 await 它——下一轮起跑即见压缩后回放。编排拆两段两个承诺：`done`（整段收束，`pending` 登记——同会话合并 / boot join 不变）、`enqueued`（请求段完成，收束点 await 它）；收尾由 `reviewWaiters`（runId → resolve）在整理轮收束点兑现，超窗 / 投递失败 / 服务缺席走同一面兜底恰好一次；`waitForReviewRun` 的 500ms 账本轮询退役。收尾失败只记日志不抛（监听抛错会经 parallel 炸断链跑） | §2.8 原写「eval 时机 = run 收束（after-run）」，实施沿革 cr-1510（after-run 早于 settleRun → 机制信撞 busy、等待窗被骗）→ run-end 行 → cr-1527 链尾 `run-settled`（门已空）。但链尾事件「多轮只发末轮」：goal 续轮（ac-goal after-run 投轮 → busy 排队 → 链跑消费）把链跑占满整段目标期，检测整段 starvation——mathematician~mathematician 12-18 实证 19 轮（68→87）1.5 小时 223k → 1.05M 撞模型硬上限 400，阈值 60k 零次触发，链尾才跑的整理轮自身 prompt 1.04M 险些跟着 400（无总结压缩）。不把 `run-settled` 改成每轮发：goal 门收口补位（cr-1695）依赖「链跑已尽」语义，轮中评估会与 after-run 已排队的下一轮重复投递。收束点放 `runSettled()` 之前而非之后：门空了再 deliver 就是 plan=run → 嵌套 driveRun（外层链跑悬着跨整段嵌套链、finally 清门撞嵌套链的门）；整理轮走链跑而非直达：边界在整理轮收束点（链跑 await）落定，没有「下一轮先起跑、边界后落」的竞态。await 的是「入队」不是「编排收束」：后者 = 整理轮等链跑取下一批、链跑等监听返回，死锁（单测首跑即暴露）。手工归档 / archiveAll 不加 priority（门空闲直达；撞 busy 队尾——周期扫描不抢在途轮次，紧急形态由收束点覆盖） |
 

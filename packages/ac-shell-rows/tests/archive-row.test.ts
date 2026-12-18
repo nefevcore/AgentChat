@@ -29,9 +29,10 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
  * 最小壳环境：ledger + conversation stub（deliver 接口契约——archive 行
  * 唯一依赖面；真身链 agent-loop/llm 归 conversation 行自测）。stub 的
  * deliver 模拟压缩轮：机制信落 context 行 + run 事实（可选 session_digest
- * 调用对）+ run-end，再回执——编排等待窗据此收束。
+ * 调用对）+ run-end + 收束点 turn-settled（cr-1858：真身 driveRun 每轮收束点
+ * await 发——整理轮自身的收束点兑现编排收尾 settleReview），再回执。
  */
-interface DeliverOptions { conversationId?: string; requestId?: string; origin?: string; sender?: string; meta?: Record<string, unknown> }
+interface DeliverOptions { conversationId?: string; requestId?: string; origin?: string; sender?: string; meta?: Record<string, unknown>; priority?: boolean }
 type DeliverFn = (agentId: string, inbound: string, options?: DeliverOptions) => Promise<unknown>;
 
 interface StubSetup {
@@ -40,13 +41,15 @@ interface StubSetup {
   digestText: string | null;
   /** 整理轮 runId 纪录（断言面） */
   seenRunIds: string[];
+  /** 整理信 priority 位纪录（cr-1858 断言面：收束点触发 = 插队头） */
+  seenPriorities: Array<boolean | undefined>;
 }
 
 async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
   const ctx = new Context();
   const f0 = ctx.plugin(toolsRow as unknown as Parameters<typeof ctx.plugin>[0]);
   const f1 = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId }));
-  const stub: StubSetup = { deliver: async () => undefined, digestText: null, seenRunIds: [], ...setup };
+  const stub: StubSetup = { deliver: async () => undefined, digestText: null, seenRunIds: [], seenPriorities: [], ...setup };
   const f3 = ctx.plugin({
     name: 'conversation-stub',
     inject: ['ledger'],
@@ -55,6 +58,7 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
         constructor(cc: Context) { super(cc, 'conversation'); }
         deliver = async (agentId: string, inbound: string, options?: DeliverOptions) => {
           stub.seenRunIds.push(options?.requestId ?? "");
+          stub.seenPriorities.push(options?.priority);
           const uuid = options?.conversationId ?? "";
           if (uuid === "") return { kind: 'sent', handle: '' };
           const runId = 'run-' + (options?.requestId ?? 'local');
@@ -78,6 +82,7 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
           await c.ledger.settleRun(uuid, [agentId], 'user', {
             role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + (options?.requestId ?? 'x'), uuid, run: runId,
           }, runId, 'completed');
+          await c.parallel('conversation/turn-settled', { agentId, conversationId: uuid, run: runId });
           return { kind: 'run', result: { text: '整理完成', finish: 'completed' } };
         };
       });
@@ -91,6 +96,7 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
     ledger: ctx.ledger,
     archive: (ctx as unknown as { archive: ArchiveShellService }).archive,
     conversation: conv,
+    stub,
     async dispose() {
       for (const f of [f4, f3, f1, f0].reverse()) await f.dispose();
     },
@@ -823,11 +829,11 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       await seedBulkyConversation(h.ledger, 'user~lambda', 'lambda', 6);
       const dir = path.join(ROOT, 'agents', 'lambda', 'sessions', 'user~lambda');
-      // cr-1527 触发钩子 = 会话门收口（conversation/run-settled）——失败收束的
-      // run 同样进入阈值检测（阈值是资源事实，与 run 成败无关）
+      // 触发钩子 = 每轮收束点（conversation/turn-settled，cr-1527 门收口 → cr-1858
+      // 轮间让位）——失败收束的 run 同样进入阈值检测（阈值是资源事实，与 run 成败无关）
       await h.ledger.settleRun('user~lambda', ['lambda'], 'user', { role: 'agent', content: '', agent_id: 'lambda', requestId: 'reply-err', uuid: 'user~lambda', run: 'run-t-err' }, 'run-t-err', 'error', { errorMessage: 'LLM 400' });
-      (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void })
-        .emit('conversation/run-settled', { agentId: 'lambda', conversationId: 'user~lambda', run: 'run-t-err' });
+      void (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'lambda', conversationId: 'user~lambda', run: 'run-t-err' });
       // 轮询看 pending 而非读文件：读句柄与 writer 的 renameSync 在 Windows 上互斥
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
       for (let i = 0; i < 100 && pendingOf().has('user~lambda'); i++) await new Promise((r) => setTimeout(r, 100));
@@ -1070,30 +1076,34 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 30_000);
-  it('cr-1510①→cr-1527：触发钩子 = 会话门收口（conversation/run-settled）——after-run 与 run-end 行落盘均不触发；整理轮自身收束不触发', async () => {
+  it('cr-1510①→cr-1527→cr-1858：触发钩子 = 每轮收束点（conversation/turn-settled）——after-run / run-end 行落盘 / 链尾 run-settled 均不触发；收束点触发 = priority 插队头；整理轮自身的收束点只收尾不二次落边界', async () => {
     seedAgent('rho1510', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const h = await bootShellRows('rho1510', { digestText: null });
     try {
       await seedBulkyConversation(h.ledger, 'user~rho1510', 'rho1510', 6);
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
-      const emit = (name: string, ...args: unknown[]) => (h.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit(name, ...args);
+      const ctx = h.ctx as unknown as { emit(name: string, ...args: unknown[]): void; parallel(name: string, ...args: unknown[]): Promise<void> };
+      const compactions = () => readLedger(path.join(ROOT, 'agents', 'rho1510', 'sessions', 'user~rho1510')).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
       // 旧钩子 after-run（agentLoop.run() 内 emit、早于 settleRun）：不触发
-      emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'completed' });
+      ctx.emit('loop/after-run', { agent: 'rho1510', conversationId: 'user~rho1510', runId: 'run-t-1' }, { finish: 'completed' });
       // cr-1510 旧钩子 run-end 行落盘（settleRun 内 emit）：不再触发——彼时
       // driveRun 门未清（01a2346f 现场：归档信撞 busy 门排队 → 整理轮跑了无人收尾）
       await h.ledger.settleRun('user~rho1510', ['rho1510'], 'user', { role: 'agent', content: '终稿', agent_id: 'rho1510', requestId: 'reply-1', uuid: 'user~rho1510', run: 'run-t-1' }, 'run-t-1', 'completed');
+      // cr-1527 旧钩子链尾 run-settled：不再触发——链尾在 goal 续轮链上整段不发（cr-1858）
+      ctx.emit('conversation/run-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-t-1' });
       await new Promise((r) => setTimeout(r, 100));
       expect(pendingOf().has('user~rho1510')).toBe(false);
-      // 新钩子：门收口 → 触发检测 → 超阈 → pending 置位 → 直达整理轮 → 边界
-      emit('conversation/run-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-t-1' });
-      for (let i = 0; i < 100 && !pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 20));
-      expect(pendingOf().has('user~rho1510')).toBe(true);
-      for (let i = 0; i < 100 && pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 100));
-      const dir = path.join(ROOT, 'agents', 'rho1510', 'sessions', 'user~rho1510');
-      expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
-      // 整理轮自身收束（run-archive-run-*）不触发
-      emit('conversation/run-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-archive-run-1' });
-      await new Promise((r) => setTimeout(r, 100));
+      expect(compactions()).toBe(0);
+      // 现钩子：每轮收束点 → 触发检测 → 超阈 → 整理信 priority 入队 → 整理轮（stub
+      // 同步跑完、自身收束点收尾）→ 边界。链跑 await 该监听
+      await ctx.parallel('conversation/turn-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-t-1' });
+      for (let i = 0; i < 100 && pendingOf().has('user~rho1510'); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(pendingOf().has('user~rho1510')).toBe(false);
+      expect(compactions()).toBe(1);
+      expect(h.stub.seenPriorities).toEqual([true]); // 收束点触发 → 插队头（先于已排队的下一轮）
+      // 整理轮自身的收束点再次到达（重放 / 重复投递）：waiter 已清，不二次落边界
+      await ctx.parallel('conversation/turn-settled', { agentId: 'rho1510', conversationId: 'user~rho1510', run: 'run-archive-run-1' });
+      expect(compactions()).toBe(1);
       expect(pendingOf().has('user~rho1510')).toBe(false);
     } finally {
       await h.dispose();
@@ -1171,7 +1181,10 @@ describe('archive 行（cr-1189 V3）', () => {
       // 在途 run 在请求后收束（settle 晚于请求——现场形态）；旧判据「任一 run endTs ≥ requestedAt」
       // 下一轮即被骗过并落边界
       await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '在途 run 终稿', agent_id: 'sigma1510', requestId: 'reply-inflight', uuid, run: 'run-inflight' }, 'run-inflight', 'completed');
-      await new Promise((r) => setTimeout(r, 1200));
+      // 其收束点（cr-1858：非整理轮 → 触发检测，在途编排 pending 已置位 → 不动）
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      await ctx.parallel('conversation/turn-settled', { agentId: 'sigma1510', conversationId: uuid, run: 'run-inflight' });
+      await new Promise((r) => setTimeout(r, 100));
       const early = readLedger(path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid)).rows
         .find((r) => (r as { type?: string }).type === 'compaction');
       expect(early).toBeUndefined(); // 在途 run 收束不得触发落边界
@@ -1181,6 +1194,7 @@ describe('archive 行（cr-1189 V3）', () => {
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
       await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'sigma1510', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.options.meta as Record<string, unknown> });
       await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '整理完成', agent_id: 'sigma1510', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      await ctx.parallel('conversation/turn-settled', { agentId: 'sigma1510', conversationId: uuid, run: runId }); // 整理轮收束点 → 收尾
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
       const dir = path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid);
       const after = readLedger(dir).rows;
@@ -1233,6 +1247,8 @@ describe('archive 行（cr-1189 V3）', () => {
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
       await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'omega1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
       await h.ledger.settleRun(uuid, ['omega1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'omega1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'omega1632', conversationId: uuid, run: runId }); // 整理轮收束点 → 收尾（cr-1858）
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
       const after = readLedger(path.join(ROOT, 'agents', 'omega1632', 'sessions', uuid)).rows;
       const sumRow = after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined;
@@ -1243,8 +1259,9 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 20_000);
 
-  it('cr-1632 等待窗判据 = 整理轮自身 run-end：请求后才起步的无关 run 收束不再被当作整理轮完成', async () => {
-    // cr-1480 旧判据「任一请求后收束的 run」+ cr-1510 在途快照排除 → 换 exact run
+  it('cr-1632/cr-1858 收尾判据 = 整理轮自身的收束点：请求后才起步的无关 run 收束（其收束点到达）不再被当作整理轮完成', async () => {
+    // cr-1480 旧判据「任一请求后收束的 run」+ cr-1510 在途快照排除 → cr-1632 换
+    // exact run-end 轮询 → cr-1858 换整理轮自身收束点事件（无关 run 的收束点 = 触发检测面）
     seedAgent('psi1632', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const digestText = '无关轮之后整理轮提交的总结。';
     let h: Awaited<ReturnType<typeof bootShellRows>>;
@@ -1265,12 +1282,15 @@ describe('archive 行（cr-1189 V3）', () => {
       const compactionOf = () => readLedger(dir).rows.find((r) => (r as { type?: string }).type === 'compaction');
       // 请求之后才起步的无关 run 收束——不是整理轮信号
       await h.ledger.settleRun(uuid, ['psi1632'], 'user', { role: 'agent', content: '无关轮终稿', agent_id: 'psi1632', requestId: 'reply-unrelated', uuid, run: 'run-unrelated' }, 'run-unrelated', 'completed');
-      await new Promise((r) => setTimeout(r, 1200));
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      await ctx.parallel('conversation/turn-settled', { agentId: 'psi1632', conversationId: uuid, run: 'run-unrelated' });
+      await new Promise((r) => setTimeout(r, 100));
       expect(compactionOf()).toBeUndefined(); // 旧判据此刻已落边界（请求行被 shadow → 整理轮空跑）
       const runId = 'run-' + String(queued!.options.requestId);
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
       await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
       await h.ledger.settleRun(uuid, ['psi1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'psi1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      await ctx.parallel('conversation/turn-settled', { agentId: 'psi1632', conversationId: uuid, run: runId }); // 整理轮收束点 → 收尾
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
       expect(compactionOf()).toBeDefined();
       expect((readLedger(dir).rows.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined)?.content).toBe(digestText);
@@ -1311,6 +1331,63 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(deliverCalls).toBe(1);
     } finally {
       release();
+      await h.dispose();
+    }
+  }, 20_000);
+
+  // ---- cr-1858：每轮收束点触发（轮间让位）——mathematician~mathematician 12-18
+  // 现场：goal 续轮链 19 轮（68→87）1.5 小时 223k → 1.05M 撞模型硬上限 400，
+  // 阈值 60k 零次触发（链尾 run-settled 整段不发）；链尾才跑的整理轮自身
+  // prompt 1.04M，险些跟着 400 ----
+
+  it('cr-1858 链中触发：收束点 → 整理信 priority 入队即返回（边界未落）→ 整理轮在途期间后续收束点不重复投递 → 整理轮收束点兑现（digest 落摘要行 + 边界）→ 冷却窗内不触发', async () => {
+    seedAgent('nu1858', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const digestText = '链中整理轮提交的总结。';
+    let queued: { options: Record<string, unknown> } | undefined;
+    const h = await bootShellRows('nu1858', { digestText });
+    try {
+      const uuid = 'user~nu1858';
+      await seedBulkyConversation(h.ledger, uuid, 'nu1858', 6);
+      // 链中形态：门仍由本 run 持有 → deliver 撞 busy 只登记排队（priority 插队头），
+      // 整理轮由链跑在收束点之后消费
+      (h.conversation as unknown as { deliver: typeof h.conversation.deliver }).deliver =
+        async (_agentId: string, _inbound: string, options?: DeliverOptions) => {
+          queued = { options: options ?? {} };
+          return { kind: 'queued', handle: uuid };
+        };
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, unknown> }).pending;
+      const dir = path.join(ROOT, 'agents', 'nu1858', 'sessions', uuid);
+      const rowsNow = () => readLedger(dir).rows;
+      const compactionOf = () => rowsNow().find((r) => (r as { type?: string }).type === 'compaction');
+      // 第 1 轮收束点：超阈 → 整理信入队即返回（链跑 await 的是「入队」，不是编排收束）
+      await ctx.parallel('conversation/turn-settled', { agentId: 'nu1858', conversationId: uuid, run: 'run-round-1' });
+      expect(queued).toBeDefined();
+      expect(queued!.options.priority).toBe(true);
+      expect(pendingOf().has(uuid)).toBe(true); // 收束段挂起（等整理轮收束点）
+      expect(compactionOf()).toBeUndefined(); // 边界未落——整理轮还没跑
+      const reviewReq = String(queued!.options.requestId);
+      const reviewRun = 'run-' + reviewReq;
+      const reviewMeta = queued!.options.meta as Record<string, unknown>;
+      // 第 2 轮收束点（整理轮仍在队列）：在途编排合并，不重复投递
+      queued = undefined;
+      await ctx.parallel('conversation/turn-settled', { agentId: 'nu1858', conversationId: uuid, run: 'run-round-2' });
+      expect(queued).toBeUndefined();
+      // 链跑消费整理信：整理轮跑完（真工具链提交 digest）+ 收束 → 其收束点兑现收尾
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'nu1858', conversationId: uuid, runId: reviewRun, toolCallId: 'tc-d-1', meta: reviewMeta });
+      await h.ledger.settleRun(uuid, ['nu1858'], 'user', { role: 'agent', content: '整理完成', agent_id: 'nu1858', requestId: 'reply-' + reviewReq, uuid, run: reviewRun }, reviewRun, 'completed');
+      await ctx.parallel('conversation/turn-settled', { agentId: 'nu1858', conversationId: uuid, run: reviewRun });
+      // 收束点兑现：digest 落摘要行 + 边界——链跑 await 的正是这一步，返回时已落定
+      expect(compactionOf()).toBeDefined();
+      expect((rowsNow().find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined)?.content).toBe(digestText);
+      for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(pendingOf().has(uuid)).toBe(false);
+      // 压缩后冷却窗（cr-1245 B5）：下一轮收束点不再触发
+      queued = undefined;
+      await ctx.parallel('conversation/turn-settled', { agentId: 'nu1858', conversationId: uuid, run: 'run-round-3' });
+      expect(queued).toBeUndefined();
+    } finally {
       await h.dispose();
     }
   }, 20_000);
@@ -1412,6 +1489,7 @@ describe('archive 行（cr-1189 V3）', () => {
           const runId = 'run-' + String(options?.requestId);
           await tools.execute({ name: 'session_digest', args: { text: '第二代总结。' }, agentId, conversationId: uuid, runId, toolCallId: 'tc-d2', meta: options?.meta as Record<string, unknown> });
           await h.ledger.settleRun(uuid, [agentId], 'user', { role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + String(options?.requestId), uuid, run: runId }, runId, 'completed');
+          await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> }).parallel('conversation/turn-settled', { agentId, conversationId: uuid, run: runId });
           return { kind: 'run', result: { text: '整理完成', finish: 'completed' } };
         };
       await h.archive.requestArchive(uuid);
