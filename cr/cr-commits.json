@@ -1,6 +1,6 @@
 {
- "scannedHead": "c2f3aa9d48ba3c7937650fffdc11203c15b273c7",
- "generatedAt": "2026-12-18T14:11:13.131Z",
+ "scannedHead": "3e3c6eaa169c720456c9d3a4e6a0527141675b75",
+ "generatedAt": "2026-12-18T14:43:59.590Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9103,6 +9103,13 @@
     "subject": "fix(usage): cr-1567 Token 用量面板拖动无效根修 + 原生 SVG 重绘；cr-1570 信息架构重排（负载热力图 + 模型份额折线）"
    }
   ],
+  "1575": [
+   {
+    "sha": "3e3c6eaa169c720456c9d3a4e6a0527141675b75",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1852 矩阵快照主区视图归一——标题正名「矩阵快照」（原与右栏面板同名「运行跟踪」）；浓度色阶对齐 Token 用量热力图 cr-1575 主色 α 五档 0.22/0.36/0.50/0.68/0.88（原 tint 档位亮色前三档 #eff3ff/#e6ecff/#dbe2ff 亮度差 <0.07，本机 111 格 86% 落在不可辨区），无数据格 = --bg-inset；上三角镜像斜纹 / 弱化态退役（会话无方向，(i,j) 与 (j,i) 对称格同色同可点）；图例上移头部（少 ■■■■■■ 多 + kit Tooltip 区间文案——14 成员矩阵 678px 高出 672 主区，图例永在折叠线下）；tooltip 单行头 + 名字可收缩省略（自会话第二名曾硬裁）、自会话 = 单名 + ui-badge、恒定「1v1 会话」关系行退役、z 经 hostZIndex；覆盖面分析折叠段退役（设计理由不占用户面）；无头像回退走 Avatar 首字盘（alert-circle 告警语义退役）；全令牌化 + 列头/行头头像统一 26、列头轨高 48→40（矩阵整幅入视口）；hover 格 2px 主色描边特异性修正（此前被 .hl 盖掉从未生效）；memberName/memberById 死代码删；范围筛选提示改如实陈述「宿主未提供时间窗口数据」（face-ops runs/snapshot 从不产 windows，重启无用）。新增 tests/matrix-view.test.ts 真渲染 4 用例。验证：runview 6 文件 18 用例 / 全量 test:unit 620 文件 5428 用例全绿；webui:typecheck / check:deps / eslint 零错误；build:channel rev d0ad63726243eb81 + restart_host 真机亮/暗复核。"
+   }
+  ],
   "1576": [
    {
     "sha": "b95f8f43a402be34f77c3b3a788a58b5030dfc6d",
@@ -12787,6 +12794,18 @@
     "sha": "c2f3aa9d48ba3c7937650fffdc11203c15b273c7",
     "date": "2026-12-18",
     "subject": "fix(webui): cr-1851 运行跟踪 rail 徽章计数口径改会话态——运行中 + 排队中 + 等人中三桶求和（原只计运行中，「等人中」在 rail 不可见；后台任务 / 子Agent 不计，用户裁决）；口径抽纯函数 sessionActivityCount（projectActivity 三桶互斥，和即会话数），badge 调它；activity-projection 测试追加三桶和 = 会话数非条数 + 快照缺席 = 0。验证：runview 14 用例 / layout 徽章消费面 44 用例全绿；typecheck / webui:typecheck / eslint / check:deps 零错误；build:channel rev 67ffc4b135305bfa + restart_host 真机徽章 2 = 运行中节点 2。"
+   },
+   {
+    "sha": "d3877f7e0b2b447d4c71498fd62757c2fd3486e3",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1851 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 c2f3aa9d 入反向索引——运行跟踪 rail 徽章计数口径改会话态三桶求和）"
+   }
+  ],
+  "1852": [
+   {
+    "sha": "3e3c6eaa169c720456c9d3a4e6a0527141675b75",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1852 矩阵快照主区视图归一——标题正名「矩阵快照」（原与右栏面板同名「运行跟踪」）；浓度色阶对齐 Token 用量热力图 cr-1575 主色 α 五档 0.22/0.36/0.50/0.68/0.88（原 tint 档位亮色前三档 #eff3ff/#e6ecff/#dbe2ff 亮度差 <0.07，本机 111 格 86% 落在不可辨区），无数据格 = --bg-inset；上三角镜像斜纹 / 弱化态退役（会话无方向，(i,j) 与 (j,i) 对称格同色同可点）；图例上移头部（少 ■■■■■■ 多 + kit Tooltip 区间文案——14 成员矩阵 678px 高出 672 主区，图例永在折叠线下）；tooltip 单行头 + 名字可收缩省略（自会话第二名曾硬裁）、自会话 = 单名 + ui-badge、恒定「1v1 会话」关系行退役、z 经 hostZIndex；覆盖面分析折叠段退役（设计理由不占用户面）；无头像回退走 Avatar 首字盘（alert-circle 告警语义退役）；全令牌化 + 列头/行头头像统一 26、列头轨高 48→40（矩阵整幅入视口）；hover 格 2px 主色描边特异性修正（此前被 .hl 盖掉从未生效）；memberName/memberById 死代码删；范围筛选提示改如实陈述「宿主未提供时间窗口数据」（face-ops runs/snapshot 从不产 windows，重启无用）。新增 tests/matrix-view.test.ts 真渲染 4 用例。验证：runview 6 文件 18 用例 / 全量 test:unit 620 文件 5428 用例全绿；webui:typecheck / check:deps / eslint 零错误；build:channel rev d0ad63726243eb81 + restart_host 真机亮/暗复核。"
    }
   ]
  }
