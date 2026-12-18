@@ -365,11 +365,12 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   const toolDefsLoading = ref(false);
   const toolDefs = ref<any[]>([]);
 
-  /** 固定开销面请求代（cr-1162）：两个 request 的 in-flight 响应共享同一
-   *  序号轴——发起新请求抬号，迟到响应按号丢弃（快速切换时旧会话的
-   *  systemPrompt/toolDefs 不得回写覆盖新的；TokenGauge 与 SystemPromptPanel
-   *  共用这对状态，谁后发起谁对应最新视图）。 */
-  let overheadSeq = 0;
+  /** 固定开销面请求代（cr-1162）：迟到响应按号丢弃——快速切换时旧会话的
+   *  systemPrompt/toolDefs 不得回写覆盖新的。cr-1838：两面各用独立序号轴
+   *  （此前共享一轴：TokenGauge 弹层打开时两请求连发，system-prompt 的响应
+   *  恒被 toolDefs 抬号丢弃 → loading 卡 true、无锚态分子恒少算系统提示词）。 */
+  let systemPromptSeq = 0;
+  let toolDefsSeq = 0;
 
 
   // ══ 会话工具调用模式快照（2026-09-21 预览失真修复）══
@@ -844,7 +845,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     const target = agentId ?? (ctx?.kind === 'single' ? ctx.agentId : activeAgent());
     if (!target) return;
     const sessionId = options?.conversationId ?? (ctx?.kind === 'single' ? ctx.sessionId : undefined);
-    const seq = ++overheadSeq; // cr-1162 竞态守卫（见 overheadSeq 声明）
+    const seq = ++systemPromptSeq; // cr-1162 竞态守卫（见 systemPromptSeq 声明）
     systemPromptLoading.value = true;
     systemPromptContent.value = '';
     systemPromptSections.value = [];
@@ -854,14 +855,14 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       ...(sessionId ? { conversationId: sessionId } : {}),
     })
       .then((r) => {
-        if (seq !== overheadSeq) return; // 已清面/新请求接管——迟到响应丢弃
+        if (seq !== systemPromptSeq) return; // 已清面/新请求接管——迟到响应丢弃
         systemPromptLoading.value = false;
         systemPromptContent.value = r.systemPrompt ?? '';
         // 旧宿主（cr-1802 前回执无 sections）= 空数组 → 面板按单块终值呈现
         systemPromptSections.value = Array.isArray(r.sections) ? r.sections : [];
       })
       .catch((err: unknown) => {
-        if (seq !== overheadSeq) return;
+        if (seq !== systemPromptSeq) return;
         systemPromptLoading.value = false;
         systemPromptError.value = err instanceof Error ? err.message : '获取 System Prompt 失败';
       });
@@ -884,18 +885,18 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     const target = agentId ?? (ctx?.kind === 'single' ? ctx.agentId : activeAgent());
     if (!target) return;
     const sessionId = options?.conversationId ?? (ctx?.kind === 'single' ? ctx.sessionId : undefined);
-    const seq = ++overheadSeq; // cr-1162 竞态守卫（见 overheadSeq 声明）
+    const seq = ++toolDefsSeq; // cr-1162 竞态守卫（见 toolDefsSeq 声明）
     toolDefsLoading.value = true;
     toolDefs.value = [];
     void rpc.call<{ defs?: Array<{ name: string; description: string; parameters: Record<string, unknown> }> }>('agents/tool-defs', { agentId: target, ...(sessionId ? { conversationId: sessionId } : {}) })
       .then((r) => {
-        if (seq !== overheadSeq) return; // 已清面/新请求接管——迟到响应丢弃
+        if (seq !== toolDefsSeq) return; // 已清面/新请求接管——迟到响应丢弃
         toolDefsLoading.value = false;
         toolDefs.value = toToolDefs(r.defs ?? []) as never;
       })
       .catch(() => {
         // 估算尽力而为：失败仅收敛 loading（弹层工具行显示 ≈ 0）
-        if (seq !== overheadSeq) return;
+        if (seq !== toolDefsSeq) return;
         toolDefsLoading.value = false;
       });
   }
@@ -1103,6 +1104,8 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   return {
     // 视图状态
     contextBusy,
+    /** 分区状态只读访问（cr-1838：TokenGauge run 中在途行估算读 rawMessages） */
+    getDialog: feed.getDialog,
     turnInProgress, loadingHistory, hasMoreHistory, lastStepEndAt, lastRunSettledAt, archivePending,
     // 压缩/反馈（tone 语义态随文案设置——FeedbackNotice 派生图标/配色）
     compressPending, compressFeedback, compressTone, busyFeedback, busyTone,

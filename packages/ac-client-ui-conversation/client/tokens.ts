@@ -7,6 +7,8 @@
 // 计费 token 有偏差）。KV 缓存走势（cr-231）的 rpc 拉取薄壳同住本域。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
+import type { ChatMessage } from './types.ts';
+import { directDialog, singleDialog, type DialogId } from './feed.ts';
 
 const CJK = /[\u4e00-\u9fff]/;
 
@@ -34,6 +36,32 @@ export function gaugeViewKeyOf(data: GaugeViewShape): string | null {
   if (data.form === 'group') return data.conversationId ?? null;
   if (data.single) return data.single.id;
   return data.agentId ? 'direct:' + data.agentId : null;
+}
+
+/** 仪表所在分区（cr-1838）：single = 独立会话分区；direct = viewer 对桶 pair
+ *  分区；群（暂隐）/ 未选 Agent = null（与 applicable gate 同判）。 */
+export function gaugeDialogIdOf(data: GaugeViewShape): DialogId | null {
+  if (data.single) return singleDialog(data.single.id);
+  return data.agentId && data.form !== 'group' ? directDialog(data.agentId) : null;
+}
+
+/** run 中在途增量估算（cr-1838——P+delta 的 delta 搬到前端）：末步真实 prompt
+ *  覆盖到该步请求为止，其后新落的行（步输出正文 / 思考 / 工具调用参数 /
+ *  在途流式 / 注入体）按与后端同款启发式估算。工具结果行只计 content（结果
+ *  正文）；工具调用参数只计 agent 行的 toolCalls（工具行的 arguments 是同一
+ *  调用的渲染副本，不计防双计）。from = 上次 prompt 采样时的行数（当时存量
+ *  行均已被该 prompt 覆盖）；行数回缩（截断 / 删除）→ 0。 */
+export function inflightTokensSince(rows: ChatMessage[] | undefined, from: number): number {
+  if (!rows || from >= rows.length) return 0;
+  let n = 0;
+  for (let i = from; i < rows.length; i++) {
+    const m = rows[i];
+    n += estimateTokens(m.content) + estimateTokens(m.thinking ?? m.reasoning_content) + estimateTokens(m.contextContent);
+    if (m.role !== 'tool' && m.toolCalls) {
+      for (const c of m.toolCalls) n += estimateTokens(c.function.name) + estimateTokens(c.function.arguments);
+    }
+  }
+  return n;
 }
 
 /**

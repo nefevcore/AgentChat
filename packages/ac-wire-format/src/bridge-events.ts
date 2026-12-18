@@ -175,6 +175,8 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
     { name: 'group/message-posted', wire: (a) => a },
     // ── 持久化 / 任务 / 交互 ──
     { name: 'config/changed', wire: (a) => a },
+    // cr-1838：usage 入账通知（ac-usage 服务 emit——TokenGauge 数据拥有者信号）
+    { name: 'usage/reported', wire: (a) => a },
     { name: 'job/started', wire: (a) => a },
     { name: 'job/settled', wire: (a) => a },
     { name: 'durable-interaction/opened', wire: ([payload]) => [interactionWire(payload)] },

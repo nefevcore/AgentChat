@@ -10,18 +10,24 @@
 //  fetchSessionTokens（agents rosterApi）+ chatStore 固定开销估算 +
 //  session/kv-timeline；归档入口随弹层底部。cr-1194：idle 态 P+delta
 //  外推（末 run 真实 prompt + 锚后新行估算增量）——收束点按构造连续，
-//  取代 cr-1135 锚点校准比率。）
+//  取代 cr-1135 锚点校准比率。
+//  cr-1838 实时性根修——数据拥有者驱动：usage 入账点推 usage/reported 帧
+//  （run 收束 → 热面重取；步级 → 末步真实 prompt 直收），取代按 UI 信号
+//  （步终值 / 收束帧 + 800ms 双拍 / 历史拉尽）猜测计量落账的旧链；run 中
+//  读数 = 末步真实 prompt + 在途行本地估算（P+delta 同构，delta 搬到前端，
+//  步间不再冻结）；切换会话走「刷新中」态不放旧会话的值；30s 可见态轮询
+//  兜带外变化。）
 // ============================================================
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { BusyRing, Tooltip } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { fetchSessionTokens } from 'ac-client-ui-agents/client/api';
-import { downsampleKvSteps, fetchKvTimeline, type KvSample, type KvTimelinePoint } from '../tokens.ts';
+import { downsampleKvSteps, estimateTokens, fetchKvTimeline, fmtTokenCount, gaugeDialogIdOf, gaugeViewKeyOf, inflightTokensSince, type KvSample, type KvTimelinePoint } from '../tokens.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
 import { useChatStore } from '../chatStore.ts';
-import { estimateTokens, fmtTokenCount, gaugeViewKeyOf } from '../tokens.ts';
+import type { ChatMessage } from '../types.ts';
 
 const props = defineProps<{
   /** 席位 owner 上下文透传（D16-③：ConversationView 经 SlotOutlet data 传入） */
@@ -42,21 +48,19 @@ const chatStore = useChatStore();
 const rpc = computed(() => useClientContext()?.rpc ?? null);
 
 // ════════════ direct/single 特有：Token 仪表盘（自内核原样迁入）════════════
-interface SessionTokensCache {
-  lastHit: number; lastMiss: number; hit: number; miss: number; lastRunPrompt: number;
-}
 interface SessionTokens {
-  tokenCount: number; messageCount: number; maxContextTokens: number; usagePercent: number;
-  avgTokensPerMsg: number; estimatedMsgsRemaining: number; status: 'normal' | 'high' | 'critical';
-  cache?: SessionTokensCache;
+  tokenCount: number; messageCount: number; maxContextTokens: number;
   /** P+delta 外推面（cr-1194）：prompt = 末 run 真实 prompt（含全部固定
    *  开销）；estSince = 锚（末次计量落点）后新行 est 合计。后端跨代守卫
    *  已滤——在场即有效；缺席 = 降级净估算口径。 */
   pdelta?: { prompt: number; estSince: number } | null;
-  /** 压缩史（cr-1160 §2.8——弹层「压缩历史」区数据源） */
+  /** 压缩史（cr-1160 §2.8——弹层「压缩历史」区数据源；detail 拉取才附） */
   compactions?: Array<{ domain: string; generation: number; endTs: number; summaryLen: number | null; summaryTokens?: number | null; stats: { shadowedRows?: number; estimatedTokens?: number } | null }>;
 }
 const sessionTokens = ref<SessionTokens | null>(null);
+/** 基线拉取中（cr-1838）：切换会话置位——chip 显「刷新中」不放旧会话的值
+ *  （旧值是错值）；同会话刷新（收束帧 / 轮询）不置位（旧值只是略陈旧）。 */
+const baselineLoading = ref(false);
 
 // ── P+delta 外推（cr-1194，取代 cr-1135 锚点比率）──
 // 根因：锚点机制 E×r = E×(P/E) = P 绕圈重推 P 已知的答案——它真正想解
@@ -67,48 +71,86 @@ const sessionTokens = ref<SessionTokens | null>(null);
 // 漂移/E 绝对值口径分叉/三态切换跳变/cr-1191 跨代病理界）在 P+delta 下
 // 全部消失——跨代守卫归后端（锚早于末代 compaction → pdelta 缺席，
 // 归档回落净估算、下轮收束重锚），前端只消费有效锚。
+// cr-1838：run 中把同一构造搬到前端——P = 末步真实 prompt（usage-step
+// 帧），delta = 其后在途行的本地估算（applyStepPrompt / inflightDelta）。
 
-async function fetchTokenBaseline(clearFirst = false) {
+/** 仪表会话键（session/tokens / kv-timeline / usage/reported 帧路由同源）：
+ *  single = sid；群暂隐 cr-309（gid 分支随群仪表恢复再启用）；direct =
+ *  viewer 对桶键。 */
+const convKey = computed<string | null>(() =>
+  props.data.single?.id
+  ?? (props.data.form === 'group' ? props.data.conversationId : undefined)
+  ?? (props.data.agentId ? [VIEWER_ID.value, props.data.agentId].sort().join('~') : null));
+
+/** 本仪表所在分区与其行集（cr-1838：在途行估算读 rawMessages——按分区而非
+ *  全局活跃会话取，别处会话的流式行不混入） */
+const dialogId = computed(() => gaugeDialogIdOf(props.data));
+const dialogRows = computed<ChatMessage[] | undefined>(() => {
+  const id = dialogId.value;
+  return id ? chatStore.getDialog(id)?.rawMessages : undefined;
+});
+/** 本仪表会话 run 进行中（分区级 streaming——全局 turnInProgress 会被任何
+ *  会话的 run 点亮，不能拿它判本会话实时态） */
+const turnActive = computed(() => {
+  const id = dialogId.value;
+  return id ? chatStore.getDialog(id)?.streaming === true : false;
+});
+
+async function fetchTokenBaseline(opts: { clear?: boolean; detail?: boolean } = {}) {
   // single：会话键 = sid、承载 Agent = data.agentId（元数据 agentId 空 =
   //   默认预设——不补全则后端以 sid 为 viewer 估算，占用严重偏低）；
-  // direct：data.agentId（后端按对桶推导会话键）。agentId 未选 → 跳过。
+  //   direct：data.agentId（会话键 = viewer 对桶）。agentId 未选 → 跳过。
   const agentId = props.data.agentId || '';
-  // 群暂隐 cr-309：基线拉取一并停（隐藏后 watcher 仍在跑——不 gate 则每步
-  // 终值空打一次 session/tokens）
+  // 群暂隐 cr-309：基线拉取一并停（隐藏后 watcher 仍在跑——不 gate 则每次
+  // 触发空打一次 session/tokens）
   if (props.data.form === 'group' || !agentId || !rpc.value) return;
-  if (clearFirst) sessionTokens.value = null;
+  if (opts.clear) { sessionTokens.value = null; baselineLoading.value = true; }
   const seq = ++tokenFetchSeq; // 竞态守卫：快速切换会话时 A 的迟到响应不得覆盖 B
   try {
-    const data = await fetchSessionTokens(agentId, rpc.value,
-      props.data.single
-        ? { conversationId: props.data.single.id, agentId }
-        : undefined);
+    const data = await fetchSessionTokens(agentId, rpc.value, {
+      conversationId: convKey.value ?? undefined,
+      ...(opts.detail ? { detail: true } : {}),
+    });
     if (seq !== tokenFetchSeq) return;
     sessionTokens.value = {
       tokenCount: data.tokenCount ?? 0,
       messageCount: data.messageCount ?? 0,
       maxContextTokens: data.maxContextTokens ?? 1_000_000,
-      usagePercent: data.usagePercent ?? 0,
-      avgTokensPerMsg: data.avgTokensPerMsg ?? 0,
-      estimatedMsgsRemaining: data.estimatedMsgsRemaining ?? 0,
-      status: data.status ?? 'normal',
       ...(data.pdelta ? { pdelta: data.pdelta } : {}),
       ...(data.compactions ? { compactions: data.compactions } : {}),
-      ...(data.cache
-        ? {
-            cache: {
-              lastHit: data.cache.lastHit ?? 0,
-              lastMiss: data.cache.lastMiss ?? 0,
-              hit: data.cache.hit ?? 0,
-              miss: data.cache.miss ?? 0,
-              lastRunPrompt: data.cache.lastRunPrompt ?? 0,
-            },
-          }
-        : {}),
     };
   } catch { /* 失败保留旧值，不闪烁 */ }
+  finally { if (seq === tokenFetchSeq) baselineLoading.value = false; }
 }
 let tokenFetchSeq = 0;
+
+// ── run 中实时占用（cr-1838）──
+/** 末步真实 prompt（usage-step 帧直收 / 无帧模型回落 KV 走势末点）：本步
+ *  请求的真实上下文 token，含 system / 工具定义 / 全部历史——比任何估算准。 */
+const pushedPrompt = ref<{ prompt: number; ts: number } | null>(null);
+/** 在途行估算起点：上次 prompt 采样时的行数（当时存量行均已被该 prompt
+ *  覆盖；之后的行 = 该步输出 / 在途流式，尚未进任何 prompt） */
+const coveredLen = ref(0);
+let lastLen = 0;
+function resetLive(): void {
+  pushedPrompt.value = null;
+  coveredLen.value = 0;
+  lastLen = 0;
+}
+/** 采样一步 prompt：起点推进到上次采样点。ts 守卫——同一步的帧与走势回落
+ *  可能都到、次序不定，旧值不覆盖新值。 */
+function applyStepPrompt(prompt: number, ts: number): void {
+  if (pushedPrompt.value !== null && pushedPrompt.value.ts > ts) return;
+  pushedPrompt.value = { prompt, ts };
+  coveredLen.value = lastLen;
+  lastLen = dialogRows.value?.length ?? 0;
+}
+// run 边界：起步记存量行数（首步 prompt 到达前的在途行不计——首步 prompt
+// 本身就覆盖它们）；收束清实时态（displayTotal 回落 idle 态 P+delta）
+watch(turnActive, (on) => {
+  resetLive();
+  if (on) lastLen = dialogRows.value?.length ?? 0;
+});
 
 // Token 弹层开关（须先于下方 immediate watch 声明：immediate 回调在注册时
 // 同步执行，后置 const 会触发 TDZ ReferenceError——setup 在此中断，席位
@@ -116,26 +158,31 @@ let tokenFetchSeq = 0;
 // 事故同款，随抽取迁移时须保持此声明序）
 const tokenPanelOpen = ref(false);
 
-// 重取时机（自内核原样迁入）：目标 Agent 切换 / single 切换 / 步终值
-// （loop/after-step——工具步先于工具执行，长工具运行中即重取；此前挂
-// after-run 要等整轮收束）/ 历史拉尽（估算口径补全）/ 归档完成（compact
-// 重写会话——无 run 结束）
+// 重取时机（cr-1838 数据拥有者驱动）：
+//   · 切换会话（Agent / single 任一变）→ 清空 + 刷新中态重取（单 watcher：
+//     此前两 watcher 在 single 切换时双触发，一拍被 seq 丢弃但 RPC 已发）
+//   · usage/reported 帧（会话键命中）——usage-run：热面重取（计量已落账），
+//     取代 run/settled 拍 + 800ms 迟到补采：收束帧先于计量信到达，按它重取
+//     先读到上一轮 P（锚已前移、delta≈0 → 读数先掉再跳回），宿主一忙 800ms
+//     不够就一直停在偏低值；usage-step：末步真实 prompt 直收
+//   · 步终值 → 仅 KV 走势（弹层开着 / run 中——后者兼无 usage-step 帧模型
+//     的 prompt 回落源）
+//   · 归档完成 → pdelta / KV 尾点先清再重取（跨代守卫语义见 watcher 内）
+//   · 30s 可见态轮询 + 可见性恢复补拍 → 带外变化兜底（别端归档 / 重启后
+//     索引重建 / 丢帧）
+// 退役：run 收束双拍（usage-run 帧取代）、步终值基线重取（run 中读数改本地
+// 外推——基线 mid-run 刷新无显示效果，收束后帧重取即够）、历史拉尽重取（估算
+// 口径全在服务端与前端分页无关——客户端估算时代遗留）。
 // cr-1162：切换会话时固定开销面复位（见 overheadKey 注释——本组件侧判定，
 // 不碰 chatStore 全局状态：那是 TokenGauge 与 SystemPromptPanel 共用的，
 // 就地清空会作废 SystemPromptPanel 正在飞的响应、让它空白且不重试）。
-watch(() => props.data.agentId, () => { fetchTokenBaseline(true); tokenPanelOpen.value = false; }, { immediate: true });
-watch(() => props.data.single?.id, () => { fetchTokenBaseline(true); tokenPanelOpen.value = false; });
+watch(() => [props.data.agentId, props.data.single?.id] as const, () => {
+  tokenPanelOpen.value = false;
+  resetLive();
+  fetchTokenBaseline({ clear: true });
+}, { immediate: true });
 watch(() => chatStore.lastStepEndAt, () => {
-  fetchTokenBaseline();
-  // 实时占用（cr-761）：run 进行中也拉 KV 步流——最新步 prompt 驱动占用环
-  if (tokenPanelOpen.value || chatStore.turnInProgress) fetchKv();
-});
-watch(() => chatStore.hasMoreHistory, () => { if (!chatStore.hasMoreHistory) fetchTokenBaseline(); });
-// run 收束（cr-1194）：P 重锚拍——usage 自报信经邮局异步入账，收束帧
-// 先行；双拍重取（即时 + 800ms 迟到补采）跨过信封竞态
-watch(() => chatStore.lastRunSettledAt, () => {
-  fetchTokenBaseline();
-  setTimeout(() => { fetchTokenBaseline(); }, 800);
+  if (tokenPanelOpen.value || turnActive.value) fetchKv();
 });
 // 归档（cr-1194）：本地 pdelta 先清（后端跨代守卫在重取响应前不留旧代
 // 外推值，回落净估算）；KV 尾点同清（cr-1191——livePrompt 倒序捞
@@ -143,7 +190,40 @@ watch(() => chatStore.lastRunSettledAt, () => {
 watch(() => chatStore.sessionArchivedAt, () => {
   if (sessionTokens.value) sessionTokens.value.pdelta = undefined;
   kvPoints.value = [];
-  fetchTokenBaseline();
+  resetLive();
+  fetchTokenBaseline({ detail: tokenPanelOpen.value });
+});
+// usage 入账帧（cr-1838）：按会话键路由——别的会话的计量不刷新本会话
+let offReported: (() => void) | null = null;
+const rpcNow = rpc.value;
+if (rpcNow) {
+  offReported = rpcNow.onEvent((type, args) => {
+    if (type !== 'usage/reported') return;
+    const p = args[0] as { subject?: string; conversationId?: string; prompt?: number; ts?: number } | undefined;
+    if (!p || p.conversationId !== convKey.value) return;
+    if (p.subject === 'usage-step') {
+      if (typeof p.prompt === 'number' && p.prompt > 0 && typeof p.ts === 'number') applyStepPrompt(p.prompt, p.ts);
+    } else if (p.subject === 'usage-run') {
+      void fetchTokenBaseline();
+      if (tokenPanelOpen.value) fetchKv();
+    }
+  });
+}
+// 带外变化兜底（cr-1838）：低频轮询仅页面可见时跑；可见性恢复补一拍（切回
+// 标签页立刻对账，不等下一 tick）。热面 = 索引增量对账 + SQL，单次个位数 ms。
+const POLL_MS = 30_000;
+function pollIfVisible(): void {
+  if (document.visibilityState === 'visible') void fetchTokenBaseline();
+}
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  pollTimer = setInterval(pollIfVisible, POLL_MS);
+  document.addEventListener('visibilitychange', pollIfVisible);
+});
+onUnmounted(() => {
+  if (pollTimer !== null) clearInterval(pollTimer);
+  document.removeEventListener('visibilitychange', pollIfVisible);
+  offReported?.();
 });
 // 会话模式/浏览器档快照变化（ChatInput 写口 bump——run 间隙生效）→ 装配面
 // ── 开销归属键（cr-1162：切换会话读数不跟随的根修）──
@@ -182,9 +262,11 @@ function refetchOverhead() {
   }
 }
 function toggleTokenPanel() {
+  if (!sessionTokens.value) return; // 刷新中态无可展示的基线
   tokenPanelOpen.value = !tokenPanelOpen.value;
   if (tokenPanelOpen.value) {
     refetchOverhead();
+    fetchTokenBaseline({ detail: true }); // 压缩史冷面（cr-1838：热面不带）
     fetchKv();
     // 点击外部关闭（gauge 点击带 .stop 不触达 document）
     setTimeout(() => document.addEventListener('click', closeTokenPanel, { once: true }), 0);
@@ -214,26 +296,21 @@ const toolDefsTokens = computed(() =>
 const overheadLoading = computed(() =>
   overheadFresh.value ? (chatStore.systemPromptLoading || chatStore.toolDefsLoading) : false);
 
-/** 运行中实时占用（cr-761）：最新步的 prompt = 本步请求真实上下文 token
- *  （含 system/工具定义/全部历史/在途步——比盘读估算准且每步更新）。run
- *  进行中在场即用；收束后盘读基线（session/tokens）追上接管——两通道
- *  每步终值同拍重拉，切换无缝。 */
-const livePrompt = computed(() => {
-  if (!chatStore.turnInProgress) return undefined;
-  for (let i = kvPoints.value.length - 1; i >= 0; i--) {
-    const p = kvPoints.value[i].prompt;
-    if (typeof p === 'number' && p > 0) return p;
-  }
-  return undefined;
-});
-/** 展示用总占用（cr-1194 两态）：run 中实时态（末步真实 prompt）；idle
- * 态 P+delta 外推（P 已含全部固定开销，delta 不再叠加估算开销防双计）；
- * 无 P 锚回落旧口径（净估算 + 固定开销实值/0——降级路径）。收束点按
- * 构造连续：livePrompt 末值 = P、delta 从 0 起步。 */
+/** 运行中实时占用（cr-761 → cr-1838 数据拥有者驱动）：末步真实 prompt
+ *  （usage-step 帧直收；无帧模型回落 KV 走势末点）+ 其后在途行的本地估算
+ *  （inflightTokensSince）——步间不再冻结（此前长流式 / 长工具期间无任何
+ *  信号，读数停在上一步）。仅 run 进行中在场；收束后 usage-run 帧重取的
+ *  盘读基线接管——按构造连续：末步 prompt + 在途行 ≈ 下一次 P + delta≈0。 */
+const livePrompt = computed(() => (turnActive.value ? pushedPrompt.value : null));
+const inflightDelta = computed(() => (livePrompt.value ? inflightTokensSince(dialogRows.value, coveredLen.value) : 0));
+/** 展示用总占用（cr-1194 两态）：run 中实时态（末步真实 prompt + 在途
+ *  估算）；idle 态 P+delta 外推（P 已含全部固定开销，delta 不再叠加估算
+ *  开销防双计）；无 P 锚回落旧口径（净估算 + 固定开销实值/0——降级路径）。 */
 const displayTotal = computed(() => {
   const st = sessionTokens.value;
   if (!st) return 0;
-  if (livePrompt.value !== undefined) return livePrompt.value;
+  const live = livePrompt.value;
+  if (live) return live.prompt + inflightDelta.value;
   if (st.pdelta) return st.pdelta.prompt + st.pdelta.estSince;
   return st.tokenCount + systemPromptTokens.value + toolDefsTokens.value;
 });
@@ -243,7 +320,7 @@ const displayTotal = computed(() => {
 const contextTokens = computed(() => {
   const st = sessionTokens.value;
   if (!st) return 0;
-  if (livePrompt.value !== undefined || st.pdelta != null) {
+  if (livePrompt.value !== null || st.pdelta != null) {
     return Math.max(0, displayTotal.value - systemPromptTokens.value - toolDefsTokens.value);
   }
   return st.tokenCount;
@@ -257,7 +334,7 @@ const usageWithOverhead = computed(() => {
   if (!st) return { pct: 0, status: 'normal' as const };
   const p = Math.min(100, (displayTotal.value / st.maxContextTokens) * 100);
   const s = p < 75 ? 'normal' : p < 90 ? 'high' : 'critical';
-  return { pct: p, status: s as SessionTokens['status'] };
+  return { pct: p, status: s };
 });
 
 /** 头部进度环几何（cr-1800）：16px 盒 / r=6 / 描边 2——弧长 = 占用比 × 周长
@@ -291,14 +368,9 @@ const stackSegments = computed(() => {
 const kvPoints = ref<KvTimelinePoint[]>([]);
 /** 懒加载态（cr-236 #2）：开面板首拉期间转圈；完成前走势区不渲染 */
 const kvLoading = ref(false);
-/** 走势桶键：与 fetchTokenBaseline 同款推导（direct 对桶 / single sid / group gid） */
-const kvConversationId = computed(() =>
-  props.data.single?.id
-  ?? (props.data.form === 'group' ? props.data.conversationId : undefined)
-  ?? (props.data.agentId ? [VIEWER_ID.value, props.data.agentId].sort().join('~') : null));
 let kvFetchSeq = 0;
 async function fetchKv() {
-  const convId = kvConversationId.value;
+  const convId = convKey.value;
   if (!convId || !rpc.value) { kvPoints.value = []; kvLoading.value = false; return; }
   const seq = ++kvFetchSeq;
   kvLoading.value = true;
@@ -306,6 +378,15 @@ async function fetchKv() {
     const points = await fetchKvTimeline(convId, rpc.value);
     if (seq !== kvFetchSeq) return; // 竞态守卫（同 tokenFetchSeq）
     kvPoints.value = points;
+    // run 中：走势末点 prompt = 末步真实上下文（cr-761 实时占用源）——无
+    // usage-step 帧的模型（无缓存计量）由此回落取 prompt；有帧时 ts 守卫
+    // 保留更新的帧值
+    if (turnActive.value) {
+      for (let i = points.length - 1; i >= 0; i--) {
+        const p = points[i].prompt;
+        if (typeof p === 'number' && p > 0) { applyStepPrompt(p, points[i].ts); break; }
+      }
+    }
   } catch { /* 失败保留旧值 */ }
   finally { if (seq === kvFetchSeq) kvLoading.value = false; }
 }
@@ -386,12 +467,18 @@ function handleCompress() {
   chatStore.archiveSession();
 }
 
-/** 形态 gate：direct/single 且有会话数据时渲染（pair 只读无仪表；群暂隐
- *  cr-309——占用/KV 走势按群主/群 gid 单视角聚合多 agent 步流，展示口径
- *  待重定，想清后恢复） */
+/** 形态 gate：direct/single 且（基线拉取中 或 有会话数据）时渲染（pair 只读
+ *  无仪表；群暂隐 cr-309——占用/KV 走势按群主/群 gid 单视角聚合多 agent
+ *  步流，展示口径待重定，想清后恢复）。cr-1838：拉取中即渲染「刷新中」态
+ *  ——chip 不再随切换消失再冒出。 */
 const applicable = computed(() =>
   (props.data.form === 'direct' || props.data.form === 'single')
-  && !!sessionTokens.value && sessionTokens.value.messageCount > 0);
+  && !!props.data.agentId
+  && (baselineLoading.value || (!!sessionTokens.value && sessionTokens.value.messageCount > 0)));
+/** 读数文案（刷新中态不给 0% 的错值） */
+const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.value
+  ? '正在读取上下文占用…'
+  : `上下文占用 ${Math.round(usageWithOverhead.value.pct)}% · 点击查看详情`);
 </script>
 
 <template>
@@ -401,7 +488,7 @@ const applicable = computed(() =>
     :class="{ 'is-open': tokenPanelOpen }"
     role="button"
     tabindex="0"
-    :aria-label="`上下文占用 ${Math.round(usageWithOverhead.pct)}% · 点击查看详情`"
+    :aria-label="readoutLabel"
     :aria-expanded="tokenPanelOpen"
     @click.stop="toggleTokenPanel()"
     @keydown.enter.prevent="toggleTokenPanel()"
@@ -413,14 +500,19 @@ const applicable = computed(() =>
          承担读数、走墨色档。环内不画字（26px 环心 10px 数值与同排 chip 字号不成
          比例是 cr-1799 退役环的根因——环降为图标格后字移到环外）。内联 SVG 不走
          kit RingProgress（已退役——单消费方的小定制字形不另立通用件）。
-         （占用比例分子 = displayTotal 两态口径；cr-1194 P+delta 外推值已含固定开销） -->
+         （占用比例分子 = displayTotal 两态口径；cr-1194 P+delta 外推值已含固定开销）
+         cr-1838：基线拉取中（切换会话）显转圈不放 0% 的错值——chip 盒子保持
+         在场，顶栏不随切换跳动 -->
     <!-- title 挂触发区（读数）而非含弹层的根节点（cr-239：弹层内悬停会弹原生 title 与 kit Tooltip 同屏双显）；读屏语义由根节点 aria-label 承担 -->
-    <span class="gauge-readout" :title="`上下文占用 ${Math.round(usageWithOverhead.pct)}% · 点击查看详情`">
-      <svg class="gauge-ring" :class="usageWithOverhead.status" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <circle class="gauge-ring-track" cx="8" cy="8" r="6" />
-        <circle class="gauge-ring-arc" cx="8" cy="8" r="6" :stroke-dasharray="`${gaugeArcLen} ${GAUGE_CIRCUMFERENCE}`" />
-      </svg>
-      <span class="gauge-pct" :class="usageWithOverhead.status">{{ Math.round(usageWithOverhead.pct) }}%</span>
+    <span class="gauge-readout" :title="readoutLabel">
+      <BusyRing v-if="baselineLoading && !sessionTokens" :size="13" label="正在读取上下文占用…" />
+      <template v-else>
+        <svg class="gauge-ring" :class="usageWithOverhead.status" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <circle class="gauge-ring-track" cx="8" cy="8" r="6" />
+          <circle class="gauge-ring-arc" cx="8" cy="8" r="6" :stroke-dasharray="`${gaugeArcLen} ${GAUGE_CIRCUMFERENCE}`" />
+        </svg>
+        <span class="gauge-pct" :class="usageWithOverhead.status">{{ Math.round(usageWithOverhead.pct) }}%</span>
+      </template>
     </span>
     <transition name="fade">
       <div v-if="tokenPanelOpen" class="token-panel" @click.stop>

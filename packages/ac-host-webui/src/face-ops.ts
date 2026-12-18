@@ -959,8 +959,9 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 // ============================================================
 // 会话计量 + 运行矩阵（cr-574）：宿主聚合面——对齐主线 ac-web-api
 // sessionTokensPayload 与 runs/snapshot 口径，数据源换 preview 拓扑：
-//   session/tokens → user 投影账本回放估算（contextTokens）+
-//                    agent 域 journal 的 journal-settled usage 计量（cache 面）
+//   session/tokens → 索引活跃代合计 / 账本回放估算（contextTokens）+
+//                    usage 覆盖轨 P + P+delta 锚（热面；compactions 走 detail，
+//                    cr-1838）
 //   runs/snapshot  → user 会话目录扫描（stat 指纹 + 展开读）+
 //                    活壳 run-state 控制帧（活跃 run 集）+ digest 短路
 // ============================================================
@@ -1058,56 +1059,59 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     }).maxContextTokens;
   };
 
-  // 会话 Token 仪表（cr-714 根修；cr-1160 三口径收敛）：contextTokens 优先
-  // 索引活跃代合计（activeContextTokens——压缩边界已滤，与 LLM 注入同向）；
-  // 行缺席/未入账回落 replayTokensOf 全量盘读（保守上界，行为等价降级）。
-  // cache 面 = ctx.usage 聚合（事件信 reportMeter 入账，覆盖轨/累加轨）；
-  // 缺失时回退 journal-settled 盘读（usage 行缺席的良定义降级）。
-  // 载荷带压缩史（compactions——TokenGauge 弹层「压缩历史」区数据源）。
+  // 会话 Token 仪表（cr-714 根修；cr-1160 三口径收敛；cr-1838 热/冷拆分）：
+  // 热面（每次收束/切换/轮询都走）= 索引活跃代合计（activeContextTokens，
+  // 压缩边界已滤、与 LLM 注入同向）+ usage 覆盖轨单键 + P+delta 锚 + 预算
+  // 分母 + 非空判定；索引行缺席/未入账回落 replayTokensOf 全量盘读（保守
+  // 上界，行为等价降级）。冷面 = detail:true 才附 compactions（弹层「压缩
+  // 历史」区数据源——compactionFactsOf 自带刷新，与热面刷新二选一）。
+  // cr-1838 前每次调用附带：compactionFactsOf 二次刷新、byConversation 全表
+  // 拷贝取一键、projectUserReplay 全读仅为数消息、owningAgentOf 全 agent
+  // 扫描（直答形态前端不传 agentId 时）——头部小 chip 每步付整个看板的钱。
   web.registerRpc('session/tokens', (params) => {
     const p = obj(params);
     const conversationId = reqStr(p, 'conversationId');
     const agentId = optStr(p.agentId) ?? owningAgentOf(conversationId);
+    const detail = p.detail === true;
     let promptTokens: number | null = null;
+    let speechCount: number | undefined;
+    type CompactionFact = { domain: string; generation: number; endTs: number; summaryLen: number | null; stats: { shadowedRows?: number; estimatedTokens?: number } | null };
     const idx = ctx.get('sessionIndex', false) as
-      | { activeContextTokens(id: string, opts?: { refresh?: boolean }): number | null; pdeltaAnchorOf(id: string, opts?: { refresh?: boolean }): { anchorTs: number; estSince: number } | null; compactionFactsOf(id: string): Array<{ domain: string; generation: number; endTs: number; summaryLen: number | null; stats: { shadowedRows?: number; estimatedTokens?: number } | null }> }
+      | {
+          activeContextTokens(id: string, opts?: { refresh?: boolean }): number | null;
+          pdeltaAnchorOf(id: string, opts?: { refresh?: boolean }): { anchorTs: number; estSince: number } | null;
+          compactionFactsOf(id: string): CompactionFact[];
+          sessionMeta(id: string, opts?: { refresh?: boolean }): { speech: number } | null;
+        }
       | undefined;
-    let compactions: Array<{ domain: string; generation: number; endTs: number; summaryLen: number | null; stats: { shadowedRows?: number; estimatedTokens?: number } | null }> = [];
+    let compactions: CompactionFact[] = [];
     if (idx !== undefined) {
       try {
-        // 顺序敏感（cr-1160 实施期实证）：compactionFactsOf 内部 refreshConversation
-        // （建索引行），activeContextTokens 走 refresh:false（高频面不建索引——
-        // cr-1142 裁决）。先读活跃代再建索引 → 首次访问必返 null 回落全量盘读
-        // （含 shadowed，即被根治的 C5 分叉形态）。故**先 compactionFactsOf 建面、
-        // 后 activeContextTokens 读值**。
-        compactions = idx.compactionFactsOf(conversationId);
-        promptTokens = idx.activeContextTokens(conversationId, { refresh: false });
+        // 刷新二选一（cr-1160 顺序敏感同源——先刷新后读值，首访不回落全量盘读）：
+        // 热面自刷 refresh:true = 增量对账（已入账会话 = stat + 尾读，与
+        // session/history 的 fingerprintOf 同款惰性对账；首访 = 全量建索引）；
+        // detail 走 compactionFactsOf（内部自带 refreshConversation）。
+        if (detail) compactions = idx.compactionFactsOf(conversationId);
+        promptTokens = idx.activeContextTokens(conversationId, { refresh: !detail });
+        // 非空判定走索引 SQL 聚合（零盘读）；无会话目录（索引行缺席）回落盘读
+        speechCount = idx.sessionMeta(conversationId, { refresh: false })?.speech;
       } catch { /* 索引故障回落盘读 */ }
     }
     if (promptTokens === null) promptTokens = replayTokensOf(conversationId, agentId);
-    let hit = 0;
-    let miss = 0;
-    let lastHit = 0;
-    let lastMiss = 0;
+    if (speechCount === undefined) speechCount = projectUserReplay(deps.dataRoot, conversationId).length;
+    // 覆盖轨 P = usage 桶 lastContextPrompt（单键直取，cr-1838）；桶缺席
+    //（usage 行未装 / 会话未入账）回退 journal-settled 盘读取末 run prompt。
     let lastRunPrompt = 0;
     const usage = ctx.get('usage') as
-      | { byConversation(): Record<string, { cacheHit?: number; cacheMiss?: number; lastCacheHit?: number; lastCacheMiss?: number; lastContextPrompt?: number }> }
+      | { conversationOf(id: string): { lastContextPrompt?: number } | undefined }
       | undefined;
-    const bucket = usage?.byConversation()[conversationId];
+    const bucket = usage?.conversationOf(conversationId);
     if (bucket !== undefined) {
-      hit = bucket.cacheHit ?? 0;
-      miss = bucket.cacheMiss ?? 0;
-      lastHit = bucket.lastCacheHit ?? 0;
-      lastMiss = bucket.lastCacheMiss ?? 0;
       lastRunPrompt = bucket.lastContextPrompt ?? 0;
     } else {
       for (const dir of conversationDirs(deps.dataRoot, conversationId, { includeJournalOnly: true })) {
         for (const line of readJournal(dir)) {
           if (line.type !== 'journal-settled' || line.usage === undefined) continue;
-          hit += line.usage.cacheHit ?? 0;
-          miss += line.usage.cacheMiss ?? 0;
-          lastHit = line.usage.cacheHit ?? 0;
-          lastMiss = line.usage.cacheMiss ?? 0;
           lastRunPrompt = line.usage.prompt;
         }
       }
@@ -1125,24 +1129,19 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       } catch { /* 索引故障回落净估算 */ }
     }
     const maxContextTokens = archiveBudgetOf(agentId, conversationId);
-    const messageCount = projectUserReplay(deps.dataRoot, conversationId).length;
-    const avgTokensPerMsg = messageCount > 0 ? promptTokens / messageCount : 0;
-    const usagePercent = Math.min(100, (promptTokens / maxContextTokens) * 100);
+    // 载荷只带前端消费面（cr-1838：usagePercent / status / avg* / estimated* /
+    // cache 在 TokenGauge 侧均无读点——比例与档位前端按含固定开销的分子本地
+    // 算，cache 面随 cr-232 删「最近一次」行后已是死数据）。
     return {
       conversationId,
-      messageCount,
+      /** 发言行数（索引口径跨域镜像近似——前端只作非空判定） */
+      messageCount: speechCount,
       contextTokens: promptTokens,
       maxContextTokens,
-      avgTokensPerMsg: Math.round(avgTokensPerMsg),
-      usagePercent,
-      estimatedMsgsRemaining:
-        avgTokensPerMsg > 0 ? Math.max(0, Math.floor((maxContextTokens - promptTokens) / avgTokensPerMsg)) : 0,
-      status: usagePercent < 75 ? 'normal' : usagePercent < 90 ? 'high' : 'critical',
       ...(agentId !== undefined ? { agentId } : {}),
-      cache: { lastHit, lastMiss, hit, miss, lastRunPrompt },
       ...(pdelta !== undefined ? { pdelta } : {}),
-      // cr-1160 §2.8 展示面：压缩史（每代时刻/摘要长/stats）
-      ...(compactions.length > 0 ? { compactions } : {}),
+      // cr-1160 §2.8 展示面：压缩史（每代时刻/摘要长/stats）——detail 才附
+      ...(detail && compactions.length > 0 ? { compactions } : {}),
     };
   });
 

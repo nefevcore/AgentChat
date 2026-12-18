@@ -220,26 +220,17 @@ export async function saveAgentConfig(
   return { success: true, unitsAfter };
 }
 
-/** 会话 Token 用量返回形（session/tokens 归一面——webui 同款） */
+/** 会话 Token 用量返回形（session/tokens 热面——cr-1838 只保留仪表消费面：
+ *  比例 / 档位前端按含固定开销的分子本地算，cache 面随 cr-232 删行后无读点） */
 export interface SessionTokens {
   tokenCount?: number;
+  /** 发言行数（索引口径跨域镜像近似——前端只作非空判定） */
   messageCount?: number;
   maxContextTokens?: number;
-  usagePercent?: number;
-  avgTokensPerMsg?: number;
-  estimatedMsgsRemaining?: number;
-  status?: 'normal' | 'high' | 'critical';
-  cache?: {
-    lastHit?: number;
-    lastMiss?: number;
-    hit?: number;
-    miss?: number;
-    lastRunPrompt?: number;
-  };
   /** P+delta 外推面（cr-1194）：P = 末 run 真实 prompt；estSince = 锚后新行
    *  est 合计（后端跨代守卫已滤——出场即有效）。缺席 = 降级净估算。 */
   pdelta?: { prompt: number; estSince: number };
-  /** 压缩史（cr-1160 §2.8——弹层「压缩历史」区数据源；每代时刻/摘要长/stats） */
+  /** 压缩史（cr-1160 §2.8——弹层「压缩历史」区数据源；detail 拉取才附） */
   compactions?: Array<{
     domain: string;
     generation: number;
@@ -250,54 +241,30 @@ export interface SessionTokens {
   }>;
 }
 
-/** 会话 Token 用量（session/tokens 全量透传；直答会话键 = pairKey
- *  与后端边界同款推导；独立会话（single）传 opts.conversationId = sid
- *  + opts.agentId = 承载 Agent） */
+/** 会话 Token 用量（session/tokens 热面透传；会话键 = single sid / 直答
+ *  viewer 对桶键）。cr-1838：agentId 恒传——直答形态此前不传，后端要靠
+ *  owningAgentOf 扫全部 agent 目录推导承载 Agent；前端本就持有该值。
+ *  detail = 附压缩史（弹层打开时拉；步 / 收束 / 轮询的热面不要）。 */
 export async function fetchSessionTokens(
   agentId: string,
   rpc: Rpc,
-  opts?: { conversationId?: string; agentId?: string },
+  opts?: { conversationId?: string; detail?: boolean },
 ): Promise<SessionTokens> {
   const r = await rpc.call<{
     messageCount?: number;
     contextTokens?: number;
     maxContextTokens?: number;
-    usagePercent?: number;
-    avgTokensPerMsg?: number;
-    estimatedMsgsRemaining?: number;
-    status?: 'normal' | 'high' | 'critical';
-    cache?: {
-      lastHit?: number;
-      lastMiss?: number;
-      hit?: number;
-      miss?: number;
-      lastRunPrompt?: number;
-    };
     pdelta?: { prompt: number; estSince: number };
-    compactions?: Array<{ domain: string; generation: number; endTs: number; summaryLen: number | null; summaryTokens?: number | null; stats: { shadowedRows?: number; estimatedTokens?: number } | null }>;
+    compactions?: SessionTokens['compactions'];
   }>('session/tokens', {
     conversationId: opts?.conversationId ?? [VIEWER_ID.value, agentId].sort().join('~'),
-    ...(opts?.agentId ? { agentId: opts.agentId } : {}),
+    agentId,
+    ...(opts?.detail ? { detail: true } : {}),
   });
   return {
     tokenCount: r.contextTokens ?? 0,
     messageCount: r.messageCount ?? 0,
     maxContextTokens: r.maxContextTokens ?? 1_000_000,
-    usagePercent: r.usagePercent ?? 0,
-    avgTokensPerMsg: r.avgTokensPerMsg ?? 0,
-    estimatedMsgsRemaining: r.estimatedMsgsRemaining ?? 0,
-    status: r.status ?? 'normal',
-    ...(r.cache
-      ? {
-          cache: {
-            lastHit: r.cache.lastHit ?? 0,
-            lastMiss: r.cache.lastMiss ?? 0,
-            hit: r.cache.hit ?? 0,
-            miss: r.cache.miss ?? 0,
-            lastRunPrompt: r.cache.lastRunPrompt ?? 0,
-          },
-        }
-      : {}),
     ...(r.pdelta ? { pdelta: r.pdelta } : {}),
     ...(r.compactions ? { compactions: r.compactions } : {}),
   };

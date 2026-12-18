@@ -7,12 +7,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
 import type { LlmChatInput, LlmStreamChunk } from 'ac-llm';
-import { ARCHIVE_REVIEW_META, DEFAULT_TZ, zonedDayKey, zonedHour } from 'ac-core-utils';
+import { ARCHIVE_REVIEW_META, ARCHIVE_RUN_ORIGIN, DEFAULT_TZ, zonedDayKey, zonedHour } from 'ac-core-utils';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as toolsRow from 'ac-tools';
 import * as agentsRow from 'ac-agents';
 import * as usageRow from '../src/index.ts';
+import type { UsageReportedEvent } from '../src/index.ts';
 
 const tmps: string[] = [];
 
@@ -283,6 +284,29 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     // 快照拷贝：外部改返回行不影响内部留存
     tl[0].hit = 999;
     expect(ctx.usage.conversationTimeline('a~user')[0].hit).toBe(6);
+  });
+
+  it('cr-1838：usage/reported 入账通知——步级带 prompt 才发、收束普通 run 发、整理轮 / 回填不发；conversationOf 单键直取', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    const seen: Array<Record<string, unknown>> = [];
+    ctx.on('usage/reported', (p: UsageReportedEvent) => { seen.push(p as unknown as Record<string, unknown>); });
+    ctx.usage.reportStepPending('b~user', { ts: 100, hit: 60, miss: 40 }); // 无 prompt → 不发
+    ctx.usage.reportStepPending('b~user', { ts: 200, hit: 70, miss: 30, prompt: 51_000 });
+    expect(seen).toEqual([{ subject: 'usage-step', conversationId: 'b~user', prompt: 51_000, ts: 200 }]);
+    ctx.usage.reportMeter({ agent: 'b', model: 'mock-1', finish: 'completed', conversationId: 'b~user', usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 2 } });
+    expect(seen[1]).toMatchObject({ subject: 'usage-run', conversationId: 'b~user', agent: 'b', prompt: 1 });
+    // 整理轮（覆盖轨不变）与对账回填（历史补录）不发
+    ctx.usage.reportMeter({ agent: 'b', model: 'mock-1', finish: 'completed', conversationId: 'b~user', origin: ARCHIVE_RUN_ORIGIN, usage: { prompt: 9, completion: 1, promptAccumulated: 9, steps: 1 } });
+    ctx.usage.reportMeter({ agent: 'b', model: 'mock-1', finish: 'completed', conversationId: 'b~user', timestamp: '2026-01-01T00:00:00.000Z', usage: { prompt: 9, completion: 1, promptAccumulated: 9, steps: 1 } });
+    expect(seen).toHaveLength(2);
+    // 单键直取：返回快照（改返回值不穿透内部）
+    const bucket = ctx.usage.conversationOf('b~user')!;
+    expect(bucket.runs).toBe(3);
+    expect(bucket.lastContextPrompt).toBe(9); // 整理轮不顶覆盖轨；回填是普通 run 照记（只是不发帧）
+    bucket.runs = 999;
+    expect(ctx.usage.conversationOf('b~user')!.runs).toBe(3);
+    expect(ctx.usage.conversationOf('ghost')).toBeUndefined();
   });
 
   it('reportStepPending：事件信形态的运行中步流入账（cr-760 宿主面）+ reportMeter 接管清理', async () => {

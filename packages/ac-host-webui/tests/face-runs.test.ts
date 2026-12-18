@@ -78,17 +78,18 @@ describe('session/tokens（宿主聚合）', () => {
       // 终稿行与 viewer 投影行同源直估，无轨迹时两口径等值）
       expect(out.contextTokens).toBe(4);
       expect(out.maxContextTokens).toBe(1_000_000);
-      expect(out.status).toBe('normal');
       expect(out.agentId).toBe('a1');
-      expect(out.cache).toEqual({ lastHit: 70, lastMiss: 30, hit: 120, miss: 50, lastRunPrompt: 200 });
+      // cr-1838 热面载荷无死字段：比例/档位前端按含固定开销分子本地算，
+      // cache 面随 cr-232 删「最近一次」行后无读点
+      expect(out).not.toHaveProperty('status');
+      expect(out).not.toHaveProperty('cache');
+      expect(out).not.toHaveProperty('usagePercent');
 
       // agent 差异层覆盖预算分母（cr-1036 批3：v3 写口——settings 拆 archive 单元）
       fs.mkdirSync(path.join(root, 'agents', 'a1'), { recursive: true });
       writeAgentConfig(root, { id: 'a1', settings: { archive: { maxContextTokens: 500 } } });
       const out2 = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
       expect(out2.maxContextTokens).toBe(500);
-      expect(out2.usagePercent).toBe(0.8);
-      expect(out2.status).toBe('normal');
 
       // 会话级上限（cr-1549：conv-settings 域 archiveMaxContextTokens——压过 agent 差异层；
       // 与判定者 Agent 无关）。ctx 带宿主 conv-settings 服务窄面（get）
@@ -166,20 +167,29 @@ describe('session/tokens（宿主聚合）', () => {
     ]);
     try {
       // usage 桶在场（lastContextPrompt=1200）+ sessionIndex 锚面在场（estSince=37）
+      const idxFace = (anchor: unknown) => ({ activeContextTokens: () => 50, pdeltaAnchorOf: () => anchor, sessionMeta: () => ({ speech: 1 }) });
       const ctxFull = { get: (k: string) => (k === 'usage'
-        ? { byConversation: () => ({ c1: { lastContextPrompt: 1200 } }) }
+        ? { conversationOf: (id: string) => (id === 'c1' ? { lastContextPrompt: 1200 } : undefined) }
         : k === 'sessionIndex'
-          ? { activeContextTokens: () => 50, pdeltaAnchorOf: () => ({ anchorTs: 1, estSince: 37 }) }
+          ? idxFace({ anchorTs: 1, estSince: 37 })
           : undefined) } as unknown as Context;
       const { web, handlers } = collect();
       registerOpsFace(web, ctxFull, { dataRoot: root });
       const out = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
       expect(out.pdelta).toEqual({ prompt: 1200, estSince: 37 });
+      // cr-1838：usage 行缺席 → P 回退 journal-settled 末行 prompt（盘读的唯一
+      // 保留用途）；messageCount 走索引 speech 聚合
+      const ctxJournal = { get: (k: string) => (k === 'sessionIndex' ? idxFace({ anchorTs: 1, estSince: 37 }) : undefined) } as unknown as Context;
+      const { web: wj, handlers: hj } = collect();
+      registerOpsFace(wj, ctxJournal, { dataRoot: root });
+      const outj = await hj.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(outj.pdelta).toEqual({ prompt: 1200, estSince: 37 });
+      expect(outj.messageCount).toBe(1);
       // 跨代守卫在锚面（返回 null）→ 载荷无 pdelta 字段（前端回落净估算）
       const ctxCross = { get: (k: string) => (k === 'usage'
-        ? { byConversation: () => ({ c1: { lastContextPrompt: 1200 } }) }
+        ? { conversationOf: (id: string) => (id === 'c1' ? { lastContextPrompt: 1200 } : undefined) }
         : k === 'sessionIndex'
-          ? { activeContextTokens: () => 50, pdeltaAnchorOf: () => null }
+          ? idxFace(null)
           : undefined) } as unknown as Context;
       const { web: w2, handlers: h2 } = collect();
       registerOpsFace(w2, ctxCross, { dataRoot: root });
@@ -189,9 +199,7 @@ describe('session/tokens（宿主聚合）', () => {
       writeSession(root, 'a1', 'no-meter', [
         { role: 'agent', agent_id: 'user', content: '没跑过 run', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
       ]);
-      const ctxNoP = { get: (k: string) => (k === 'sessionIndex'
-        ? { activeContextTokens: () => 50, pdeltaAnchorOf: () => ({ anchorTs: 1, estSince: 37 }) }
-        : undefined) } as unknown as Context;
+      const ctxNoP = { get: (k: string) => (k === 'sessionIndex' ? idxFace({ anchorTs: 1, estSince: 37 }) : undefined) } as unknown as Context;
       const { web: w3, handlers: h3 } = collect();
       registerOpsFace(w3, ctxNoP, { dataRoot: root });
       const out3 = await h3.get('session/tokens')!({ conversationId: 'no-meter' }) as Record<string, unknown>;
@@ -208,8 +216,8 @@ describe('session/tokens（宿主聚合）', () => {
       const { web, handlers } = collect();
       registerOpsFace(web, ctx, { dataRoot: root });
       const out = await handlers.get('session/tokens')!({ conversationId: 'ghost' }) as Record<string, unknown>;
-      expect(out).toMatchObject({ conversationId: 'ghost', messageCount: 0, contextTokens: 0, maxContextTokens: 1_000_000, status: 'normal' });
-      expect(out.cache).toEqual({ lastHit: 0, lastMiss: 0, hit: 0, miss: 0, lastRunPrompt: 0 });
+      expect(out).toMatchObject({ conversationId: 'ghost', messageCount: 0, contextTokens: 0, maxContextTokens: 1_000_000 });
+      expect(out).not.toHaveProperty('pdelta');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

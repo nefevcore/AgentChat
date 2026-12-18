@@ -31,6 +31,7 @@ import { Service, type Context } from '@agentchat/cordis';
 import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun, resolveTimezone, utcDayKey, zonedDayKey, zonedHour } from 'ac-core-utils'; // 机制 run 标记（cr-318）/ 整理轮成因词（cr-1751）/ 日键：文件名 UTC（cr-1052）、桶键展示时区（cr-1751）
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import type { LoopRunResult, LoopRunUsage } from 'ac-agent-loop';
+export * from './events.ts';
 
 /** 行配置 */
 export interface UsageRowOptions {
@@ -337,6 +338,11 @@ export class UsageService extends Service {
       this.pendingTimelineMap.set(conversationId, pending);
     }
     pending.push(step);
+    // cr-1838：步级 prompt 推送——TokenGauge run 中读数的数据拥有者信号（本步
+    // 请求真实上下文）。无 prompt 的步不发（帧对派生面无用）。
+    if (step.prompt !== undefined) {
+      this.ctx.emit('usage/reported', { subject: 'usage-step', conversationId, prompt: step.prompt, ts: step.ts });
+    }
   }
 
   /**
@@ -370,6 +376,20 @@ export class UsageService extends Service {
     // 正式 timeline 已接管 / 整理轮 pending 出清——清 pending（主线 loop/after-run
     // 订阅同款；宿主进程无 loop 事件，事件信形态的清理归此入口，cr-760）
     this.pendingTimelineMap.delete(meter.conversationId ?? meter.agent);
+    // cr-1838：覆盖轨更新通知（普通 run）——TokenGauge 收束后重取的数据拥有者
+    // 信号，取代前端按 run/settled 帧猜测「计量已落账」（信经邮局异步入账、
+    // 收束帧先到——旧链 800ms 双拍跨竞态）。整理轮覆盖轨不变不发（归档面自有
+    // archive/completed）；对账回填（timestamp = 账本时间）是历史补录，不是
+    // 「此刻入账」，同样不发。发射点在内存聚合之后——前端收到帧即重取必见新 P。
+    if (meter.origin !== ARCHIVE_RUN_ORIGIN && meter.timestamp === undefined) {
+      this.ctx.emit('usage/reported', {
+        subject: 'usage-run',
+        conversationId: meter.conversationId ?? meter.agent,
+        agent: meter.agent,
+        prompt: meter.usage.prompt,
+        ts: Date.now(),
+      });
+    }
     try {
       fs.mkdirSync(this.usageDir, { recursive: true });
       fs.appendFileSync(
@@ -598,6 +618,13 @@ export class UsageService extends Service {
   /** 按会话聚合（M17-F 弦图数据源；byPair 的 preview 收敛） */
   byConversation(): Record<string, UsageAggregate> {
     return Object.fromEntries([...this.byConversationMap].map(([k, v]) => [k, { ...v }]));
+  }
+
+  /** 单会话聚合桶（cr-1838：session/tokens 仪表热面按键直取——byConversation
+   *  是看板的全表快照，取一个键不该付全表拷贝）。未入账 = undefined。 */
+  conversationOf(conversationId: string): UsageAggregate | undefined {
+    const v = this.byConversationMap.get(conversationId);
+    return v === undefined ? undefined : { ...v };
   }
 
   /** 会话缓存走势序列（KV 走势数据源，cr-231；cr-232 步粒度、cr-236 全量、
