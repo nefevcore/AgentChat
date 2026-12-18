@@ -19,7 +19,7 @@
 | 行内 config（行装载 config） | `agent.patch.yml` / `<proc>.patch.yml` 条目 `config` | `ac.rows[].configKeys`（键面校验）+ 插件与装配的详情·配置抽屉（cr-1762 起：进声明面的单元在抽屉**只读**——参数配置归设置面板；未声明单元保留编辑） | 行实例的装载配置（cordis options 基线）。**不是**设置分层读取器读的全局默认层（`config.json settings.<unit>`）——cr-1682 起 UI 把它错叫「全局默认」，用户在错的载体上改、消费方读不到（cr-1762 修复：正名 + 声明单元只读） |
 | per-Agent 设置单元 | `agents/<id>/<unit>.json` + `config.json` `settings.<unit>`（全局默认层）+ `meta/workspaces.json` 条目 `settings.<unit>`（工作区层，cr-1803） | **本契约 §八**（`agentConfig` 声明 → Agent 设置「行配置」分区 scope=agent + 全局设置派生组 scope=global，cr-1760；设置「工作区设置」节 scope=workspace，cr-1803）/ `settingsOf` 合成（[settings-layers.md](settings-layers.md)） | 同一单元键住三层——同一份声明三个 scope |
 | **实例级全局配置键** | `config.json` 点路径 | **本契约** → 设置通用 / 域节（组级路由，cr-1757） | 不随 Agent / 行实例变化 |
-| 领域对象 | `llmProviders` / `searchProviders` / `timer.tasks` / `events.disabled` / 凭据 | 专属节：模型管理 / 搜索引擎 / 全局定时 / 事件治理 RPC / 凭据库侧信道 | 各有管理器，不按键声明 |
+| 领域对象 | `llmProviders` / `searchProviders` / `events.disabled` / 凭据 | 专属节：模型管理 / 搜索引擎 / 事件治理 RPC / 凭据库侧信道 | 各有管理器，不按键声明 |
 
 ## 三、终态规格
 
@@ -115,7 +115,7 @@
 
 ### 专属节承载——不进声明面
 
-`llmProviders` → 模型管理；`searchProviders` → 搜索引擎；`timer.tasks` → 全局定时；`events.disabled` → 事件治理 RPC；池条目 `api_key` → 凭据库侧信道。
+`llmProviders` → 模型管理；`searchProviders` → 搜索引擎；`events.disabled` → 事件治理 RPC；池条目 `api_key` → 凭据库侧信道。（`timer.tasks` → 全局定时已随全局定时任务退役，cr-1861。）
 
 ### per-Agent 设置单元——进声明面（cr-1760，取代 cr-1684「不进声明面」裁决）
 

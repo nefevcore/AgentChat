@@ -87,7 +87,7 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
     expect(isEventEnvelope(null)).toBe(false);
   });
 
-  it('validateEventEnvelope：合法零问题；缺 origin / 带 sender / to 非端点 / task 空 / text 非串 各报其位', () => {
+  it('validateEventEnvelope：合法零问题；缺 origin / 带 sender / to 非端点 / text 非串 各报其位', () => {
     expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'agent-a', origin: 'inbound', text: '' }))).toEqual([]);
     const noOrigin = { uuid: 'u', requestId: 'r', to: 'agent-a', text: 'x' } as unknown as ReturnType<typeof makeEventEnvelope>;
     expect(validateEventEnvelope(noOrigin).map((i) => i.field)).toEqual(['origin']);
@@ -95,7 +95,6 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
     withSender.sender = 'user';
     expect(validateEventEnvelope(withSender as never).map((i) => i.field)).toEqual(['sender']);
     expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'host', origin: 'timer', text: '' })).map((i) => i.field)).toEqual(['to']);
-    expect(validateEventEnvelope(makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'archive', task: '', text: '' })).map((i) => i.field)).toEqual(['task']);
     expect(validateEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: 1 } as never).map((i) => i.field)).toEqual(['text']);
   });
 

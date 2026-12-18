@@ -1,9 +1,10 @@
 // ============================================================
-// client/timerSummary.ts —— 定时条目的清单摘要（纯函数，cr-1734）
+// client/timerSummary.ts —— 定时条目的清单摘要（纯函数，cr-1734；
+// cr-1860 首句回落 + 段头计数词）
 //
-// 条目行只读两件事：主行 = 名称（标签，缺省回落唤醒文本）；副行 = 触发
-// 摘要 · 时间门 · 终结 · 其余触发器。词面在此单源——TimerPane 行渲染
-// 消费；触发词汇（ac-timer-core WhenTrigger / TimerGate）不散进模板。
+// 条目行只读两件事：主行 = 名称（标签，缺省回落唤醒文本首句）；副行 = 触发
+// 摘要 · 时间门 · 终结 · 其余触发器。词面在此单源——TimerPane 行渲染消费；
+// 触发词汇（ac-timer-core WhenTrigger / TimerGate）不散进模板。
 // ============================================================
 import type { TimerEntry, TimerGate, WhenTrigger } from 'ac-timer-core';
 
@@ -39,20 +40,40 @@ function gateText(g: TimerGate): string {
   return `仅 ${g.from}–${g.to}`;
 }
 
-/** 条目名称（主行）：标签优先（空白标签视同未设），缺省回落唤醒文本 */
-export function timerTitle(e: TimerEntry): string {
-  return e.label?.trim() || e.action.text;
+/**
+ * 唤醒文本首句（无标签条目的主行回落，cr-1860）：取首行，在首个「：」
+ * 「——」或「: 」（半角冒号后跟空白）处截断——Agent 写的唤醒文本多为
+ * 「标题：正文」形态（「早间简报（09:15）：①先查…」），整段当标题在侧栏
+ * 行里只剩「…」。半角冒号只在后跟空白时算切点（「09:15」/ URL 里的冒号
+ * 不是）；切点前不足 2 字不切。
+ */
+function firstClause(text: string): string {
+  const line = text.split('\n')[0]!.trim();
+  return /^(.{2,}?)(?:：|:\s|——)/.exec(line)?.[1]?.trim() || line;
 }
 
-/** 条目副行：触发摘要 · 时间门 · 终结 · 其余触发器；有标签时唤醒文本殿后
- *  （withoutText：调用方自己呈现唤醒文本时省去——如全局任务行另有机制说明） */
-export function timerMeta(e: TimerEntry, opts: { withoutText?: boolean } = {}): string {
+/** 条目名称（主行）：标签优先（空白标签视同未设），缺省回落唤醒文本首句 */
+export function timerTitle(e: TimerEntry): string {
+  return e.label?.trim() || firstClause(e.action.text);
+}
+
+/** 条目副行：触发摘要 · 时间门 · 终结 · 其余触发器；有标签时唤醒文本全文殿后
+ *  （无标签时主行已是它的首句，不重复） */
+export function timerMeta(e: TimerEntry): string {
   // 索引签名不含 undefined，但存量条目的 when 可能为空数组（下方显式兜底）
   const first = e.when[0] as WhenTrigger | undefined;
   const parts = [first === undefined ? '未设触发器' : triggerText(first)];
   parts.push(...(e.gates ?? []).map(gateText));
   if (e.until !== undefined) parts.push('count' in e.until ? `共 ${e.until.count} 次` : `${e.until.date.slice(0, 10)} 止`);
   if (e.when.length > 1) parts.push(`另 ${e.when.length - 1} 个触发器`);
-  if (!opts.withoutText && timerTitle(e) !== e.action.text) parts.push(e.action.text);
+  if (e.label?.trim()) parts.push(e.action.text);
   return parts.join(' · ');
+}
+
+/** 段头计数词：空表 = ''（不出徽章）；全部启用 = 总数；有停用 = 「启用/总数」
+ *  （停用条目逐行另有徽章） */
+export function countText(list: TimerEntry[]): string {
+  if (list.length === 0) return '';
+  const enabled = list.filter((t) => t.enabled !== false).length;
+  return enabled === list.length ? String(list.length) : `${enabled}/${list.length}`;
 }

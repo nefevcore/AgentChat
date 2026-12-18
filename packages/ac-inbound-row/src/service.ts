@@ -2122,46 +2122,6 @@ export class InboundService extends Service {
     return false;
   }
 
-  /**
-   * timer 唤醒投到判定会话（cr-1604 B8 G4——timers 行 action.to='reception' 的落点）。
-   * 键的铸法归本行：通道共享键 rt.receptionConv（通道启动即铸——每通道一条
-   * 长滚动 uuid；timer 无 openid，不走 userIsolation 的按用户分裂键）。
-   * 投递方式不指定 = 事件缺省 queue：判定 run 在跑时唤醒排队等收束，不注入
-   * （inbound 判定投递的 steer 并批是「同批入站素材」语义，唤醒信不是）。
-   * 卷宗同 §2.3 timer 委派账：发起方（timer）无域，随通道端通信账同卷
-   * reception/delegations/<uuid>（判定者换人历史随会话走）。
-   * 不带 inboundRequestId（唤醒不是入站来源——判定 run 的 reply/dispatch 无锚）。
-   * 返回 false = 通道未运行 / 邮局未注入 / 投递抛错（timers 行按投递失败退避）。
-   */
-  async deliverTimerWakeup(channelId: string, text: string, requestId: string): Promise<boolean> {
-    const rt = this.runtimes.get(channelId);
-    if (rt === undefined || this.po === undefined) return false;
-    try {
-      await this.po.dispatch(makeEventEnvelope({
-        uuid: rt.receptionConv,
-        requestId,
-        to: rt.cfg.receptionAgentId,
-        origin: 'timer',
-        text,
-      }));
-    } catch (err: unknown) {
-      this.ctx.logger.warn('[inbound/' + channelId + '] timer 唤醒投递失败：' + (err instanceof Error ? err.message : String(err)));
-      return false;
-    }
-    this.channelLedgerOf(rt.receptionConv).deliver({
-      role: 'agent',
-      type: 'message',
-      content: '[timer 唤醒] ' + text.split('\n')[0],
-      agent_id: 'timer',
-      requestId,
-      uuid: rt.receptionConv,
-      origin: 'timer',
-      source: 'timer-wakeup',
-    }).catch(() => { /* fail-soft：记账失败不影响投递结果 */ });
-    this.ctx.logger.info('[inbound/' + channelId + '] timer 唤醒已投判定会话 ' + rt.receptionConv + '（' + requestId + '）');
-    return true;
-  }
-
   /** 会话是否为任一通道的判定（接待）会话（cr-1556 归档接待档登记面：
    * 全通道 receptionConvs 值集——与 isReceptionConversation 同一登记表，
    * 跨通道查；归档预算的 reception 档语义归本登记层，键面不可辨） */

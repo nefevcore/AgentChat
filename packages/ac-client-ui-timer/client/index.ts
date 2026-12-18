@@ -1,13 +1,13 @@
 // ============================================================
 // ac-client-ui-timer/client/index.ts —— timer 域前端行 client 半边
 //（M28 P1 §4.1 原案：视图资产行；M28 P2 settings 退化收口；A3 起：
-//  定时任务聚合 aux 选区是唯一全局任务入口——settings sys.timer 节
-//  撤〔与 aux 面板同组件纯冗余〕；/timer 快捷命令经 ui.openTimers
-//  直达选区）
+//  定时任务 aux 选区是唯一入口——settings sys.timer 节撤〔与 aux 面板
+//  同组件纯冗余〕；/timer 快捷命令经 ui.openTimers 直达选区；cr-1861
+//  全局任务段退役——面板只剩当前 Agent 的定时器）
 //
 // 贡献面：
-//   · aux-sidebar 选区（id 'timers'）：Agent 定时器 + 全局任务一屏
-//     纵览；active = 显式选区；rail 恒可见。
+//   · aux-sidebar 选区（id 'timers'）：当前 Agent 的定时器纵览；
+//     active = 显式选区；rail 恒可见。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
@@ -24,8 +24,8 @@ export const timerClientPlugin = clientPlugin({
   name: 'ac-client-ui-timer.client',
   inject: ['slots'],
   apply(ctx: ClientContext) {
-    // 定时任务聚合 aux 选区（A3：Agent 定时器 + 全局任务一屏纵览——
-    // 唯一入口：settings sys.timer 节已撤）
+    // 定时任务 aux 选区（A3：当前 Agent 的定时器纵览——唯一入口：
+    // settings sys.timer 节已撤）
     ctx.slots.inject('aux-sidebar', () =>
       ctx.slots.register('aux-sidebar', {
         id: 'webui-domain-timer.sidebar',
@@ -34,7 +34,7 @@ export const timerClientPlugin = clientPlugin({
           def: {
             id: 'timers',
             order: 30, // rail 序：第 5 位（低频）
-            keepAlive: true, // 编辑中状态常驻
+            keepAlive: true, // 选区常驻（切回不重建；激活时清单重载——TimersPanelHost）
             active: () => {
               try { return useUiStore().auxPanel === 'timers'; } catch { return false; }
             },

@@ -2027,49 +2027,6 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 });
-// cr-1604 B8 G4：timers 行 action.to='reception' 的落点——唤醒投通道判定会话。
-// 验收（tickets-plan §六 B8）：投到判定会话键；投递方式 queue（无 delivery 字段 =
-// 事件缺省——判定 run 在跑时排队而非注入）；委派账开卷 §2.3 timer 委派账
-//（reception/delegations/<uuid>，发起方 timer 无域、随通道端同卷）。
-describe('cr-1604 B8：timer 唤醒投判定会话（deliverTimerWakeup）', () => {
-  it('投到本通道判定会话键（uuid + 判定 Agent + origin timer）、queue（无 delivery）、委派账同卷', async () => {
-    const h = await boot();
-    try {
-      const conv = h.svc.status()[0]!.receptionConversationId as string;
-      expect(await h.svc.deliverTimerWakeup('qq', '巡检前台\n第二行', 't-abc')).toBe(true);
-      expect(h.po.dispatched).toHaveLength(1);
-      const env = h.po.dispatched[0] as { uuid: string; to: string; origin: string; text: string; requestId: string; delivery?: unknown; sender?: unknown; payload?: { meta?: Record<string, unknown> } };
-      expect(env.uuid).toBe(conv);
-      expect(env.to).toBe('admin');
-      expect(env.origin).toBe('timer');
-      expect(env.text).toBe('巡检前台\n第二行');
-      expect(env.requestId).toBe('t-abc');
-      expect(env.delivery).toBeUndefined(); // queue：事件缺省——判定 run 在跑时排队不注入
-      expect(env.sender).toBeUndefined(); // 事件没有发送方
-      // G7 执行面边界：唤醒信不是入站来源——不携带绑定键（带了，判定 run 的
-      // reply / dispatch 就会锚到一条与本次唤醒无关的配对条目）
-      expect(env.payload?.meta?.inboundRequestId).toBeUndefined();
-      // 委派账：reception/delegations/<uuid>（与通道端通信账同卷——§2.3 timer 委派账）
-      const dfile = path.join(ROOT, 'reception', 'delegations', conv, 'messages.jsonl');
-      await waitUntil(() => fs.existsSync(dfile) && fs.readFileSync(dfile, 'utf8').includes('[timer 唤醒]'));
-      const lines = fs.readFileSync(dfile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-      const wake = lines.find((l) => String(l.content).startsWith('[timer 唤醒]'));
-      expect(wake).toMatchObject({ origin: 'timer', agent_id: 'timer', uuid: conv, requestId: 't-abc' });
-      expect(wake.content).toBe('[timer 唤醒] 巡检前台'); // 首行摘要
-    } finally { await h.dispose(); }
-  });
-
-  it('通道未运行 → false 零投递；邮局抛错 → false（timers 行按投递失败退避）', async () => {
-    const h = await boot();
-    try {
-      expect(await h.svc.deliverTimerWakeup('nope', 'x', 't-1')).toBe(false);
-      expect(h.po.dispatched).toHaveLength(0);
-      h.po.failWith = 'boom';
-      expect(await h.svc.deliverTimerWakeup('qq', 'x', 't-2')).toBe(false);
-      expect(h.po.dispatched).toHaveLength(0);
-    } finally { await h.dispose(); }
-  });
-});
 
 // cr-1767：两账落盘写面撞 Windows 瞬时占用（rename EACCES/EBUSY/EPERM——杀毒 / 索引器短暂锁目标
 // 文件，并发 / 高负载下偶发；本机实测 EPERM）→ 有界退避重试；耗尽 / 非瞬时错 → 告警、内存态照走（P8）。

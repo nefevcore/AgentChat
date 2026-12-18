@@ -544,7 +544,7 @@ function lineCountOf(content: string): number {
 }
 
 // ── 定时任务：清单与编辑弹窗归 ui-timer 的 TimerPane；并入统一保存（不出
-//    保存钮），「添加」入口在分区头经模板 ref 调用（hideHeader 复用态的入口） ──
+//    保存钮），「添加」入口在分区头经模板 ref 调用 ──
 const timerRef = ref<InstanceType<typeof TimerPane> | null>(null);
 
 // ── 头像：名册条目（brief.avatar——版本化 URL，null = 无头像）为底，本地覆盖
@@ -849,7 +849,7 @@ async function onAvatarFile(e: Event) {
           <h4 class="as-sec-title">定时任务</h4>
           <Button variant="ghost" size="sm" icon="plus" @click="timerRef?.addTimer()">添加</Button>
         </div>
-        <TimerPane ref="timerRef" class="as-timers" hide-header :entries="timers" @update:entries="emit('update:timers', $event)" />
+        <TimerPane ref="timerRef" class="as-timers" :entries="timers" @update:entries="emit('update:timers', $event)" />
         <div class="as-anno">到点只是「时间到」——值不值得做、做什么由 Agent 判定；停用 = 保留条目但不再触发。增删改随「保存配置」落盘。</div>
       </section>
 

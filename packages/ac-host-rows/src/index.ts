@@ -83,10 +83,10 @@ import { makeUsageHostRow } from './usage-row.ts';
 export { makeUsageHostRow };
 export type { UsageHostRowOptions } from './usage-row.ts';
 
-import { makeTimersHostRow, HostTimersService, GLOBAL_TIMER_OWNER } from './timers-row.ts';
+import { makeTimersHostRow, HostTimersService } from './timers-row.ts';
 import type { EntriesEditFace } from './timers-row.ts';
 // validateTimerEntries 已 cr-886 下沉 ac-timer-core（宿主能力面消费成环解法）
-export { makeTimersHostRow, HostTimersService, GLOBAL_TIMER_OWNER };
+export { makeTimersHostRow, HostTimersService };
 export type { TimersHostRowOptions, EntriesEditFace } from './timers-row.ts';
 
 // —— fs-source 行（cr-1165 采集层）：ac-source-core 万能适配器的宿主装配 ——

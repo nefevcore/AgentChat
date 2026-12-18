@@ -1,18 +1,22 @@
 <script setup lang="ts">
 // ============================================================
 // TimerPane.vue —— Agent 定时任务清单（cr-1164 v3 换轨；cr-1734 行式归一；
-// cr-1735 行结构抽 TimerRow——与全局任务共用）
+// cr-1735 行结构抽 TimerRow；cr-1860 自带头部退役）
 //
 // 脚本编辑器退役：条目 = 声明式触发词汇（when/gates/until/missed/
 // action）。行 = TimerRow（kit .ui-row 扁平行上的两行式条目——设置域条目
 // 清单的统一行语言，同「模型管理」连接清单；条目行不是字段行，不装
-// FieldGroup）：主行 = 名称（标签，缺省回落唤醒文本）+ 停用徽章；副行 =
-// 触发摘要（timerSummary 纯函数）；行尾 = 启停开关 + 编辑 / 删除图标动作。
-// 弹窗 = kit FieldGroup
-// flat 标准表单（触发词汇分栏：kind once/daily/weekly/every + 门 + 终结 +
-// 停机策略）。hideHeader=true 供 Agent 设置分区与 aux 聚合面板复用（段头
-// 由宿主出）。多触发器条目编辑首格（其余保留——Agent 经 LLM 面编排复合
-// 条目）。
+// FieldGroup）：主行 = 名称（标签，缺省回落唤醒文本首句）；副行 = 触发
+// 摘要（timerSummary 纯函数）+ 状态徽章；右上 = 启停开关；副行行尾 =
+// 编辑 / 删除图标动作（悬停浮现）。
+// 弹窗 = kit FieldGroup flat 标准表单（触发词汇分栏：kind once/daily/
+// weekly/every + 门 + 终结 + 停机策略）。多触发器条目编辑首格（其余保留
+// ——Agent 经 LLM 面编排复合条目）。
+//
+// 受控草稿件：改动经 update:entries 整表上报，落盘策略归宿主（Agent 设置
+// 分区随「保存配置」整表落盘；aux 聚合面板改动即写回）。cr-1860：自带头部
+//（标题 / 保存钮 / 添加钮）退役——两个宿主都自出段头（hideHeader 复用态
+// 是唯一消费形态，prop 与 save 事件随死面一并撤）。
 // ============================================================
 import { ref } from 'vue';
 import type { TimerEntry, WhenTrigger } from 'ac-timer-core';
@@ -20,9 +24,10 @@ import { Button, Checkbox, FieldGroup, FieldRow, IconAction, Input, Modal, Selec
 import { timerMeta, timerTitle } from './timerSummary.ts';
 import { newTimerId } from './timerApi.ts';
 import TimerRow from './TimerRow.vue';
+import TimerSwitch from './TimerSwitch.vue';
 
-const props = withDefaults(defineProps<{ entries: TimerEntry[]; saving?: boolean; hideHeader?: boolean }>(), { hideHeader: false });
-const emit = defineEmits<{ (e: 'update:entries', v: TimerEntry[]): void; (e: 'save'): void }>();
+const props = defineProps<{ entries: TimerEntry[] }>();
+const emit = defineEmits<{ (e: 'update:entries', v: TimerEntry[]): void }>();
 
 const editing = ref<TimerEntry | null>(null);
 const timerError = ref('');
@@ -183,7 +188,7 @@ function saveTimer() {
     when: trigger === null ? editing.value.when : [trigger, ...sourceTriggers],
     ...(gates.length > 0 ? { gates } : {}),
     ...(until !== undefined ? { until } : {}),
-    ...(missed.value !== '' ? { missed: missed.value } : {}),
+    ...(missed.value !== '' ? { missed: missed.value } : {}), // cr-1860：原写成 { missed }（Ref 本体）——停机策略一旦设置即把 Ref 对象当值写回，宿主校验拒收
     action: { ...editing.value.action, text: actionText.value.trim() },
   };
   const idx = props.entries.findIndex(t => t.id === next.id);
@@ -195,24 +200,13 @@ function saveTimer() {
   timerError.value = '';
 }
 
-/** 分区头「添加」按钮经模板 ref 调用（hideHeader 复用态的入口） */
+/** 宿主段头「添加」按钮经模板 ref 调用 */
 defineExpose({ addTimer });
 </script>
 
 <template>
   <div class="timer-pane">
-    <div v-if="!hideHeader" class="timer-head">
-      <div>
-        <div class="timer-title">定时任务</div>
-        <div class="timer-desc">声明式触发词汇（到点唤醒 Agent），无脚本</div>
-      </div>
-      <div class="timer-head-actions">
-        <Button v-if="entries.length > 0" variant="primary" size="sm" :disabled="saving" @click="emit('save')">{{ saving ? '保存中...' : '保存定时配置' }}</Button>
-        <Button variant="ghost" size="sm" icon="plus" @click="addTimer()">添加</Button>
-      </div>
-    </div>
-
-    <!-- 条目行（TimerRow）：名称 + 摘要两行，行尾启停 / 编辑 / 删除。
+    <!-- 条目行（TimerRow）：名称 + 摘要两行，右上启停开关，副行行尾编辑 / 删除。
          hint = 完整唤醒文本（副行单行省略——悬停读全文） -->
     <div v-if="entries.length > 0" class="timer-list">
       <TimerRow
@@ -224,17 +218,13 @@ defineExpose({ addTimer });
         :paused="!entry.enabled"
         :hint="entry.action.text"
       >
-        <label class="ui-switch">
-          <input
-            type="checkbox"
-            :checked="entry.enabled"
-            :aria-label="`${timerTitle(entry)}：${entry.enabled ? '停用' : '启用'}`"
-            @change="toggleTimer(entry.id, ($event.target as HTMLInputElement).checked)"
-          >
-          <span class="ui-switch-track"><span class="ui-switch-dot"></span></span>
-        </label>
-        <IconAction icon="pencil" :label="`编辑「${timerTitle(entry)}」`" @click="editTimer(entry)" />
-        <IconAction class="timer-del" icon="trash" :label="`删除「${timerTitle(entry)}」`" @click="removeTimer(entry.id)" />
+        <template #switch>
+          <TimerSwitch :checked="entry.enabled" :label="`${timerTitle(entry)}：${entry.enabled ? '停用' : '启用'}`" @toggle="toggleTimer(entry.id, $event)" />
+        </template>
+        <template #actions>
+          <IconAction icon="pencil" :label="`编辑「${timerTitle(entry)}」`" @click="editTimer(entry)" />
+          <IconAction class="timer-del" icon="trash" :label="`删除「${timerTitle(entry)}」`" @click="removeTimer(entry.id)" />
+        </template>
       </TimerRow>
     </div>
     <div v-else class="timer-empty">暂无定时任务，点右上角「添加」创建</div>
@@ -306,13 +296,6 @@ export default { name: 'TimerPane' };
 <style scoped>
 .timer-pane { display: flex; flex-direction: column; gap: var(--space-2); }
 
-/* 自带头部（hideHeader=false——宿主未出段头时用；标题 / 说明取 Agent 设置
-   分区头与尾注的字号档） */
-.timer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-.timer-title { font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1); }
-.timer-desc { margin-top: 2px; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--text-3); }
-.timer-head-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
-
 /* 条目行 / 清单容器 / 空态的样式归 TimerRow（cr-1735：行结构单源）；行内边距
    横向由宿主经 --timer-row-px 声明语境（Agent 设置分区 16 / 侧栏面板 10） */
 
@@ -336,3 +319,4 @@ export default { name: 'TimerPane' };
 .timer-gates :deep(.ui-input) { flex: 0 0 84px; }
 .timer-sep { color: var(--text-3); }
 </style>
+

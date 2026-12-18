@@ -2,7 +2,8 @@
 // 宿主 timers 行单测（cr-1164 v3 哑触发层）：声明式触发 e2e（once/
 // every 墙钟网格投递）+ 门跳过 + until 归档 + boot 迁移（v1 5 模式直译 /
 // v2 脚本丢弃归档 / 记账 key 迁移）+ 乐观并发 + agentsEdit 单写者 +
-// 静态预览 + 全局简化形状归一。
+// 静态预览。cr-1861：全局条目（简化形状归一 / reception 落点）随全局定时
+// 任务退役，相关用例随之撤。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -11,7 +12,7 @@ import { Context } from '@agentchat/cordis';
 import { TimerService } from '@agentchat/cordis-timer';
 import { ConfigService } from 'ac-config';
 import { PostOffice } from 'ac-post-office';
-import { makeTimersHostRow, GLOBAL_TIMER_OWNER, HostTimersService } from '../src/timers-row.ts';
+import { makeTimersHostRow, HostTimersService } from '../src/timers-row.ts';
 import { writeAgentConfig } from 'ac-agents-core';
 import type { TimerEntry } from 'ac-timer-core';
 
@@ -471,26 +472,6 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
     }
   });
 
-  it('全局条目简化形状归一化（{time,hint,targets} → v3 daily + 目标扇出）', async () => {
-    seedAgent('alpha', [], { id: 'alpha', model: 'mock' });
-    seedAgent('beta', [], { id: 'beta', model: 'mock' });
-    const h = await boot(['alpha', 'beta']);
-    try {
-      const cfg = h.ctx.get('config') as unknown as { set(k: string, v: unknown): void };
-      cfg.set('timer.tasks', [{ time: '23:59', hint: '广播', targets: ['alpha', 'beta'] }]);
-      h.timers.reload();
-      const entries = h.timers.entries(GLOBAL_TIMER_OWNER);
-      expect(entries).toHaveLength(1);
-      expect(entries[0]!.when).toEqual([{ kind: 'daily', at: '23:59' }]);
-      expect(entries[0]!.action.target).toBe('alpha,beta');
-      h.timers.triggerNow(GLOBAL_TIMER_OWNER, entries[0]!.id);
-      await waitUntil(() => h.received.length >= 2);
-      const tos = h.received.map((r) => (r.env as Record<string, unknown>).to).sort();
-      expect(tos).toEqual(['alpha', 'beta']);
-    } finally {
-      await h.dispose();
-    }
-  }, 15_000);
 });
 
 describe('停用但保留（cr-1180）', () => {
@@ -787,99 +768,6 @@ describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
       expect(wakes.length).toBeGreaterThanOrEqual(2);
       const seqs = wakes.map((l) => l.seq);
       expect(seqs.every((s, i) => i === 0 || s! > seqs[i - 1]!)).toBe(true);
-    } finally { await h.dispose(); }
-  }, 20_000);
-});
-
-describe('cr-1604 B8：唤醒投到通道判定会话（action.to=reception）', () => {
-  const recepEntry = (over: Record<string, unknown> = {}): TimerEntry => ({
-    id: 'rp', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 60).toISOString() }],
-    action: { text: '巡检前台', to: 'reception', channel: 'qq' }, ...over,
-  }) as TimerEntry;
-
-  /** 起 timers 行 + 假 inbound 服务（捕获 deliverTimerWakeup 调用） */
-  async function bootWithInbound(deliver: (channelId: string, text: string, requestId: string) => Promise<boolean>) {
-    const po = new PostOffice({ dataRoot: ROOT });
-    const calls: Array<{ channelId: string; text: string; requestId: string }> = [];
-    const ctx = new Context();
-    ctx.provide('inbound', { deliverTimerWakeup: async (channelId: string, text: string, requestId: string) => { calls.push({ channelId, text, requestId }); return deliver(channelId, text, requestId); } });
-    const f1 = ctx.plugin(TimerService);
-    const f2 = ctx.plugin(class extends ConfigService {
-      constructor(c: Context) { super(c, { root: ROOT }); }
-    });
-    const f3 = ctx.plugin(makeTimersHostRow({ dataRoot: ROOT, postOffice: po, heartbeatMs: 40 }));
-    await Promise.all([f1, f2, f3]);
-    const timers = (ctx as unknown as { timers: HostTimersService }).timers;
-    return {
-      calls, timers,
-      async dispose() {
-        for (const f of [f3, f2, f1].reverse()) await f.dispose();
-        await po.close();
-      },
-    };
-  }
-
-  it('全局条目 → 经通道行服务面投判定会话（不自己拼信封、不经邮局 steer）', async () => {
-    seedAgent('alpha', []);
-    const h = await bootWithInbound(async () => true);
-    try {
-      expect(h.timers.save(GLOBAL_TIMER_OWNER, [recepEntry()]).ok).toBe(true);
-      await waitUntil(() => h.calls.length >= 1);
-      expect(h.calls).toHaveLength(1);
-      expect(h.calls[0]!.channelId).toBe('qq');
-      expect(h.calls[0]!.text).toBe('巡检前台');
-      expect(h.calls[0]!.requestId).toMatch(/^t-/);
-      // 审计行如实记 queue（未配 to 的条目仍 steer——见 cr-1520 C2 用例）
-      await waitUntil(() => fs.existsSync(path.join(ROOT, 'meta', 'timer', 'audit.jsonl')));
-      const audit = fs.readFileSync(path.join(ROOT, 'meta', 'timer', 'audit.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
-      expect(audit[0]).toMatchObject({ owner: GLOBAL_TIMER_OWNER, entryId: 'rp', delivery: 'queue' });
-    } finally { await h.dispose(); }
-  }, 20_000);
-
-  it('通道行缺席 / 通道未运行 → 投递失败走退避（不回落自会话）', async () => {
-    seedAgent('alpha', []);
-    // 假通道行：通道未运行 → false
-    const h = await bootWithInbound(async () => false);
-    try {
-      h.timers.save(GLOBAL_TIMER_OWNER, [recepEntry()]);
-      const internals = h.timers as unknown as { lastError: Map<string, { streak: number }>; schedules: Map<string, () => void> };
-      await waitUntil(() => internals.lastError.has(GLOBAL_TIMER_OWNER + '/rp'), 5_000);
-      expect(internals.schedules.has(GLOBAL_TIMER_OWNER + '/rp')).toBe(true); // 退避重试已排
-    } finally { await h.dispose(); }
-  }, 20_000);
-
-  it('通道行完全缺席（未装 inbound 行）→ 投递失败', async () => {
-    seedAgent('alpha', []);
-    const po = new PostOffice({ dataRoot: ROOT });
-    const sent: unknown[] = [];
-    (po as unknown as { dispatch: (env: unknown) => Promise<unknown> }).dispatch = (env) => { sent.push(env); return Promise.resolve([]); };
-    const ctx = new Context();
-    const f1 = ctx.plugin(TimerService);
-    const f2 = ctx.plugin(class extends ConfigService {
-      constructor(c: Context) { super(c, { root: ROOT }); }
-    });
-    const f3 = ctx.plugin(makeTimersHostRow({ dataRoot: ROOT, postOffice: po, heartbeatMs: 40 }));
-    await Promise.all([f1, f2, f3]);
-    try {
-      const timers = (ctx as unknown as { timers: HostTimersService }).timers;
-      timers.save(GLOBAL_TIMER_OWNER, [recepEntry()]);
-      const internals = timers as unknown as { lastError: Map<string, { streak: number }> };
-      await waitUntil(() => internals.lastError.has(GLOBAL_TIMER_OWNER + '/rp'), 5_000);
-      expect(sent).toHaveLength(0); // 不经邮局投自会话
-    } finally {
-      for (const f of [f3, f2, f1].reverse()) await f.dispose();
-      await po.close();
-    }
-  }, 20_000);
-
-  it('Agent 私有条目指定 to=reception → save 拒（判定会话不属于任何 Agent）', async () => {
-    seedAgent('alpha', []);
-    const h = await bootWithInbound(async () => true);
-    try {
-      const res = h.timers.save('alpha', [recepEntry()]);
-      expect(res.ok).toBe(false);
-      expect(res.error).toContain('仅全局定时条目可用');
-      expect(h.timers.entries('alpha')).toHaveLength(0);
     } finally { await h.dispose(); }
   }, 20_000);
 });

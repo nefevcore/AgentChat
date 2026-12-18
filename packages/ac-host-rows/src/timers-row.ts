@@ -13,8 +13,11 @@
 //     超 staleAfter → on:'stale' 条目唤醒）；条目级 cooldown 节流（lastSeq
 //     照常推进——判断不丢，投递节流）；源行缺席/无权限 → 条目 dormant；
 //   · 投递面原样保留：agents/<id>/entries/timer.json 数据面、agentsEdit
-//     单写者口、邮局唤醒信（conversationId 烘焙/对角线缺省/机制任务
-//     直调）、乐观并发 storedSnapshot（ISSUE-24）、诊断面、心跳。
+//     单写者口、邮局唤醒信（conversationId 烘焙/对角线缺省）、乐观并发
+//     storedSnapshot（ISSUE-24）、诊断面、心跳。cr-1861：全局 owner（__global__
+//     / config timer.tasks）、target 扇出、机制任务直调（archive-all /
+//     backup-all）、reception 落点（cr-1604）随全局定时任务退役——条目恒归属
+//     Agent，唤醒恒投 Agent 会话。
 //   · 停用但保留（cr-1180）：entriesByAgent 装载全量条目（停用条目留在
 //     条目面——list 可见、update/cancel 可达、不参与排程分发）；停用落
 //     pausedAt 记号；重新启用即基点快进（armedAt 抬到恢复时刻、lastSeq
@@ -28,7 +31,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { listAgentIds, readAgentConfig, settingsOf, isPresetId } from 'ac-agents-core';
+import { listAgentIds, readAgentConfig, settingsOf } from 'ac-agents-core';
 import { DEFAULT_TZ } from 'ac-core-utils'; // 缺省时区基线（cr-1053 单源）
 import { parseKey, isPairKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { makeEventEnvelope, issueRequestId } from 'ac-envelope-core';
@@ -56,9 +59,6 @@ import {
 } from 'ac-timer-core';
 import { readMeta, readRowsSince } from 'ac-source-core';
 import { hasSourceView } from 'ac-auth-core';
-
-/** 全局条目 owner（sys.timer；target '*' = 全部常规 Agent） */
-export const GLOBAL_TIMER_OWNER = '__global__';
 
 /** entries 写口插槽（agents 编辑面服务键 'agents'——cr-551 单写者收口） */
 export interface EntriesEditFace {
@@ -136,6 +136,13 @@ function stableStringify(value: unknown): string {
       .join(',') +
     '}'
   );
+}
+
+/** 存量 config timer.tasks 的条目数（cr-1861 退役提示用：数组 / {entries} 两形态，缺席 = 0） */
+function legacyGlobalTaskCount(raw: unknown): number {
+  if (Array.isArray(raw)) return raw.length;
+  const list = (raw as { entries?: unknown[] } | null)?.entries;
+  return Array.isArray(list) ? list.length : 0;
 }
 
 /** 投递失败退避阶梯（连续失败：1m → 5m → 30m → 30m…；停排阈值次后停） */
@@ -256,7 +263,6 @@ export class HostTimersService extends Service {
   }
 
   private readStored(owner: string, opts?: { remember?: boolean }): TimerStoreEntry | null {
-    if (owner === GLOBAL_TIMER_OWNER) return null;
     const remember = opts?.remember !== false;
     const finish = (v: TimerStoreEntry | null): TimerStoreEntry | null => {
       if (remember) this.storedSnapshot.set(owner, v === null ? ABSENT : stableStringify(v));
@@ -274,7 +280,6 @@ export class HostTimersService extends Service {
   }
 
   private writeStored(owner: string, stored: TimerStoreEntry): void {
-    if (owner === GLOBAL_TIMER_OWNER) return;
     this.storedSnapshot.set(owner, stableStringify(stored));
     if (this.agentsEdit !== undefined) {
       this.agentsEdit.saveEntry(owner, 'timer', stored);
@@ -288,7 +293,7 @@ export class HostTimersService extends Service {
   }
 
   private readArchive(owner: string): TimerArchiveRecord[] {
-    if (owner !== GLOBAL_TIMER_OWNER && this.agentsEdit !== undefined) {
+    if (this.agentsEdit !== undefined) {
       const via = this.agentsEdit.readEntry<TimerArchiveRecord[]>(owner, 'timer-archive');
       if (via !== undefined) return Array.isArray(via) ? via : [];
       return [];
@@ -303,7 +308,7 @@ export class HostTimersService extends Service {
   }
 
   private writeArchive(owner: string, records: TimerArchiveRecord[]): void {
-    if (owner !== GLOBAL_TIMER_OWNER && this.agentsEdit !== undefined) {
+    if (this.agentsEdit !== undefined) {
       this.agentsEdit.saveEntry(owner, 'timer-archive', records);
       return;
     }
@@ -315,7 +320,7 @@ export class HostTimersService extends Service {
   }
 
   private layerOf(owner: string): TimerLayerSettings {
-    const agent = owner === GLOBAL_TIMER_OWNER ? null : readAgentConfig(this.dataRoot, owner);
+    const agent = readAgentConfig(this.dataRoot, owner);
     // cr-1202：全局层键对齐主线合成口（ac-agents settingsOf 读顶层 'settings'
     // ——config.json 全局默认层；cr-1147 起此处误读 'agents.settings' 死键，
     // 全局层 timezone/holidays 恒不生效）。每现查不缓存——config/changed 后
@@ -345,11 +350,10 @@ export class HostTimersService extends Service {
   // ── 迁移（cr-1164：boot 时旧形态一次性转 v3） ──
 
   /**
-   * 旧条目 → v3（migrateLegacyEntry 单源，§八映射表）。三类旧形态：
+   * 旧条目 → v3（migrateLegacyEntry 单源，§八映射表）。两类旧形态：
    *   · v1 5 模式（mode 字段）→ 直译；
    *   · v2 脚本条目（kind:'script'）→ 丢弃归档（code 存量为零——执行面
-   *     砍除是换轨本体，脚本语义无法数据化直译）；
-   *   · 简化全局形状（{time,hint,targets}，GlobalTimerHost UI 产物）→ v3。
+   *     砍除是换轨本体，脚本语义无法数据化直译）。
    * 记账 key 迁移：executedCount→firedCount / lastTriggeredAt→lastFiredAt；
    * scriptState / persistNextAt 丢弃。timer.json.bak 备份后写 {version:3}。
    */
@@ -359,12 +363,11 @@ export class HostTimersService extends Service {
       let raw: { version?: number; entries?: unknown[] } | null = null;
       try { raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as { version?: number; entries?: unknown[] }; } catch { continue; }
       if (!Array.isArray(raw.entries)) continue;
-      if (raw.version === 3 && !raw.entries.some((e) => isLegacyEntryShape(e) || isScriptEntryShape(e) || isSimplifiedGlobalShape(e))) continue;
+      if (raw.version === 3 && !raw.entries.some((e) => isLegacyEntryShape(e) || isScriptEntryShape(e))) continue;
       const dropped: TimerArchiveRecord[] = [];
       const migrated: TimerEntry[] = [];
       for (const e of raw.entries) {
         if (isLegacyEntryShape(e)) { migrated.push(migrateLegacyEntry(e)); continue; }
-        if (isSimplifiedGlobalShape(e)) { migrated.push(simplifiedToV3(e as { time: string; hint: string; targets?: string[]; builtin?: boolean })); continue; }
         if (isScriptEntryShape(e)) {
           dropped.push({ id: (e as { id: string }).id, status: 'dropped', reason: 'script-face-retired', completedAt: localISO(undefined, this.baseTz), firedCount: 0 });
           continue;
@@ -400,22 +403,6 @@ export class HostTimersService extends Service {
         });
       }
     }
-    // 全局条目（config timer.tasks）：简化形状 / v1 / v2 → v3 落 config
-    const cfg = this.configService();
-    const rawTasks = cfg?.get<unknown[]>('timer.tasks');
-    if (Array.isArray(rawTasks) && rawTasks.some((e) => isLegacyEntryShape(e) || isScriptEntryShape(e) || isSimplifiedGlobalShape(e))) {
-      const dropped: unknown[] = [];
-      const migrated: TimerEntry[] = [];
-      for (const e of rawTasks) {
-        if (isLegacyEntryShape(e)) { migrated.push(migrateLegacyEntry(e)); continue; }
-        if (isSimplifiedGlobalShape(e)) { migrated.push(simplifiedToV3(e as { time: string; hint: string; targets?: string[]; builtin?: boolean })); continue; }
-        if (isScriptEntryShape(e)) { dropped.push(e); continue; }
-        try { migrated.push(...validateTimerEntries([e])); } catch { dropped.push(e); }
-      }
-      cfg?.set('timer.tasks', { version: 3, entries: validateTimerEntries(migrated) });
-      if (dropped.length > 0) this.ctx.logger.warn('[timers] 全局条目 ' + dropped.length + ' 条 v2 脚本/无效已丢弃（执行面随 v3 砍除）');
-      this.ctx.logger.info('[timers] 全局条目已迁移 v3（' + migrated.length + ' 条）');
-    }
   }
 
   // ── 装载/排程 ──
@@ -439,8 +426,10 @@ export class HostTimersService extends Service {
       const entries = stored?.entries ?? [];
       if (entries.length > 0) this.entriesByAgent.set(agentId, entries);
     }
-    const globalEntries = this.configEntries();
-    if (globalEntries.length > 0) this.entriesByAgent.set(GLOBAL_TIMER_OWNER, globalEntries);
+    // cr-1861：全局定时任务已退役——config timer.tasks 不再装载。存量键非空即提示
+    //（fail-loud：静默不生效比退役本身更难排查；不自动删用户数据）
+    const legacyTasks = legacyGlobalTaskCount(this.configService()?.get<unknown>('timer.tasks'));
+    if (legacyTasks > 0) this.ctx.logger.warn(`[timers] 全局定时任务已退役（cr-1861）：config timer.tasks 的 ${legacyTasks} 条不再生效——需要定时唤醒的改配到 Agent 的定时器`);
     const valid = new Set<string>();
     for (const [owner, entries] of this.entriesByAgent) {
       for (const e of entries) valid.add(`${owner}/${e.id}`);
@@ -457,31 +446,8 @@ export class HostTimersService extends Service {
     this.startWatchdog();
   }
 
-  private configEntries(): TimerEntry[] {
-    const raw = this.configService()?.get<unknown>('timer.tasks');
-    const list = Array.isArray(raw)
-      ? raw
-      : raw !== null && typeof raw === 'object' && Array.isArray((raw as { entries?: unknown[] }).entries)
-        ? (raw as { entries: unknown[] }).entries
-        : [];
-    const valid: TimerEntry[] = [];
-    for (const item of list) {
-      if (isSimplifiedGlobalShape(item)) {
-        // 简化形状 {time, hint, targets}（GlobalTimerHost UI 产出）→ v3
-        valid.push(simplifiedToV3(item as { time: string; hint: string; targets?: string[]; builtin?: boolean }));
-        continue;
-      }
-      try { valid.push(...validateTimerEntries([item])); } catch { /* 无效全局条目跳过（迁移期已告警） */ }
-    }
-    return valid;
-  }
-
   entries(owner: string): TimerEntry[] {
     return [...(this.entriesByAgent.get(owner) ?? [])];
-  }
-
-  list(): Array<{ owner: string; entries: TimerEntry[] }> {
-    return [...this.entriesByAgent].map(([owner, entries]) => ({ owner, entries }));
   }
 
   /**
@@ -589,29 +555,19 @@ export class HostTimersService extends Service {
     try { valid = validateTimerEntries(entries); } catch (err: unknown) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    // cr-1604：投判定会话只对全局条目开放——判定会话不属于任何 Agent，Agent
-    // 私有条目指定即越权（向别家前台注入唤醒）；落点不在 validateTimerEntries
-    //（纯库不知 owner），owner 在此在手。
-    if (owner !== GLOBAL_TIMER_OWNER && valid.some((e) => e.action.to === 'reception')) {
-      return { ok: false, error: "to='reception'（投到通道判定会话）仅全局定时条目可用" };
-    }
     const stored: TimerStoreEntry = { version: 3, entries: valid };
-    if (owner === GLOBAL_TIMER_OWNER) {
-      this.configService()?.set('timer.tasks', stored);
-    } else {
-      const disk = this.readStored(owner, { remember: false });
-      const diskSig = disk === null ? ABSENT : stableStringify(disk);
-      const base = this.storedSnapshot.get(owner);
-      if (base !== undefined && base !== diskSig) {
-        const msg =
-          `条目存储已被外部修改（${owner}）——本次写入已拒绝，请重取条目后重试。` +
-          `磁盘现值与宿主内存基准不一致：外部改动会被整表覆盖，故不写入`;
-        this.ctx.logger.warn(`[timers] ${msg}`);
-        this.adoptStored(owner, disk);
-        return { ok: false, error: msg };
-      }
-      this.writeStored(owner, stored);
+    const disk = this.readStored(owner, { remember: false });
+    const diskSig = disk === null ? ABSENT : stableStringify(disk);
+    const base = this.storedSnapshot.get(owner);
+    if (base !== undefined && base !== diskSig) {
+      const msg =
+        `条目存储已被外部修改（${owner}）——本次写入已拒绝，请重取条目后重试。` +
+        `磁盘现值与宿主内存基准不一致：外部改动会被整表覆盖，故不写入`;
+      this.ctx.logger.warn(`[timers] ${msg}`);
+      this.adoptStored(owner, disk);
+      return { ok: false, error: msg };
     }
+    this.writeStored(owner, stored);
     this.stopAgent(owner);
     // cr-1180：全量装载（含停用条目——UI 整表保存后 list 仍可见）；
     // 翻转检测基准 = 覆盖前内存表（wasEnabled 在 set 之前取）
@@ -655,7 +611,6 @@ export class HostTimersService extends Service {
   }
 
   storeState(owner: string): { configStale: boolean } {
-    if (owner === GLOBAL_TIMER_OWNER) return { configStale: false };
     const base = this.storedSnapshot.get(owner);
     if (base === undefined) return { configStale: true };
     const disk = this.readStored(owner, { remember: false });
@@ -799,11 +754,8 @@ export class HostTimersService extends Service {
   /**
    * 源视图授权判定（cr-1166 双闸之一）：per-agent inline grant 投影
    * （hasSourceView 单源——timer-face set 校验与本行分发共用口径）。
-   * 全局条目（GLOBAL_TIMER_OWNER）恒过——它的扇出面是用户配置的 target
-   * 白名单，不经 LLM 面。
    */
   maySubscribe(owner: string, source: string, view: string): boolean {
-    if (owner === GLOBAL_TIMER_OWNER) return true;
     return hasSourceView(this.dataRoot, owner, source, view);
   }
 
@@ -816,7 +768,6 @@ export class HostTimersService extends Service {
    *   · 单段键（用户会话 / 群 gid）须已存在于 owner 的 sessions 目录。
    */
   mayAddress(owner: string, conversationId: string): boolean {
-    if (owner === GLOBAL_TIMER_OWNER) return true; // 全局条目扇出面是 target 白名单
     const s = parseKey(conversationId);
     if (s.shape === 'pair') return s.left === owner || s.right === owner;
     return fs.existsSync(path.join(this.dataRoot, 'agents', owner, 'sessions', conversationId));
@@ -1305,7 +1256,7 @@ export class HostTimersService extends Service {
 
   private conversationAlive(entry: TimerEntry): boolean {
     const cid = entry.action.conversationId;
-    if (!cid || isPairKey(cid) || entry.action.task !== undefined) return true;
+    if (!cid || isPairKey(cid)) return true;
     for (const agentId of listAgentIds(this.dataRoot)) {
       if (fs.existsSync(path.join(this.dataRoot, 'agents', agentId, 'sessions', cid))) return true;
     }
@@ -1325,86 +1276,38 @@ export class HostTimersService extends Service {
     }
   }
 
-  /** 唤醒信投递（投递面 v2 原样：机制任务直调 / 邮局信封）；false = 失败 */
+  /** 唤醒信投递（邮局信封，恒投 owner 会话）；false = 失败 */
   private async dispatch(owner: string, entry: TimerEntry, key: string): Promise<boolean> {
     try {
       const action = entry.action;
-      if (action.task) {
-        if (action.task === 'archive-all') {
-          const targets = listAgentIds(this.dataRoot)
-            .map((id) => readAgentConfig(this.dataRoot, id))
-            .filter((a): a is NonNullable<typeof a> => a !== null && !a.virtual && !isPresetId(a.id) && a.model !== undefined)
-            .map((a) => a.id);
-          for (const target of targets) {
-            // cr-1520 C3：机制任务唤醒 = 事件信封（origin:'archive' + task 词——壳 boot
-            // 分发面读 env.task，原 payload.mechTask 键退役）
-            await this.po.dispatch(makeEventEnvelope({
-              uuid: target + '~' + target,
-              requestId: 't-' + issueRequestId(),
-              to: target,
-              origin: 'archive',
-              task: 'archive-all',
-              text: '[archive-all] 批量归档唤醒：请对本域会话执行归档阈值检测与整理（archiveAll）。',
-            }));
-          }
-          return true;
-        }
-        const backup = this.ctx.get('backup', false) as { run(opts?: { force?: boolean }): Promise<unknown> } | undefined;
-        if (!backup) return true;
-        await backup.run();
-        return true;
-      }
-      if (action.to === 'reception') {
-        // cr-1604 B8 G4：唤醒投通道判定会话——落点（判定会话键 + 判定 Agent +
-        // 委派账卷）全归通道行，本行只给「哪条通道、唤醒文本」。投递方式随之
-        // queue（判定 run 在跑时排队等收束——下方 steer 并入是在途 run 的语义，
-        // 对判定 run 会把唤醒塞进正在产出的判定里）。通道行缺席 / 通道未运行 =
-        // 投递失败（退避重试），不回落自会话——那是另一个 Agent 的另一次判定。
-        const inbound = this.ctx.get('inbound', false) as { deliverTimerWakeup?(channelId: string, text: string, requestId: string): Promise<boolean> } | undefined;
-        if (inbound?.deliverTimerWakeup === undefined) return false;
-        return await inbound.deliverTimerWakeup(action.channel!, action.text, 't-' + issueRequestId());
-      }
       if (!this.conversationAlive(entry)) {
         const prev = this.lastSkip.get(key);
         this.lastSkip.set(key, { at: localISO(undefined, this.tzOf(owner)), reason: 'conversation', streak: (prev?.reason === 'conversation' ? prev.streak : 0) + 1 });
         return true; // 会话消亡按已处置（不退避不重试）
       }
-      const text = action.text;
-      const targets =
-        owner === GLOBAL_TIMER_OWNER
-          ? (action.target || '*') === '*'
-            ? listAgentIds(this.dataRoot)
-                .map((id) => readAgentConfig(this.dataRoot, id))
-                .filter((a): a is NonNullable<typeof a> => a !== null && !a.virtual && !isPresetId(a.id) && a.model !== undefined)
-                .map((a) => a.id)
-            : action.target!.split(',').map((t) => t.trim()).filter(Boolean)
-          : [owner];
-      for (const target of targets) {
-        if (readAgentConfig(this.dataRoot, target) === null) continue;
-        const convId = action.conversationId ?? `${target}~${target}`;
-        // cr-1520 C2（承 cr-1244）：定时唤醒 = 事件——没有发送方。此前按「user 在键
-        // 内用 user、否则凑 target」的 sender 分派（为绕 uuid 登记冲突），类型分离
-        // 后无槽可塞；origin 是信封本体字段（不再经 payload.meta 转 run 成因）。
-        // 代价：user⇄agent 会话上的定时唤醒不再 postReply 到 user 域——结果仍在
-        // agent 域账本（会话视图并读两域），IM 出向本就按 origin 门控不推 timer 轮。
-        await this.po.dispatch(makeEventEnvelope({
-          uuid: convId,
-          requestId: 't-' + issueRequestId(),
-          to: target,
-          origin: 'timer',
-          text,
-          // cr-1543：定时唤醒显式 steer——「到期做一件事」并入在途 run 省一次唤醒；
-          // 当年「steer 把隐藏机制 run 当宿主致回答被丢」是 M20 隐藏 run 的事，
-          // cr-1520 后 timer 事件是一等 context 行，约束已不存在。
-          delivery: 'steer',
-        }));
-        // cr-1438 场景 3 修复：timer 唤醒的委派账开卷——发起方（timer）无域，
-        // 与接收方同域（agents/<target>/delegations/<convId>，与自会话键同形——
-        // 全系统 delegations 原无任何自会话键卷，双端账本在 timer 链断链）。
-        // 经 ExternalLedgerWriter 纯库面直写（宿主行无壳侧 ledger 服务）。
-        // fail-soft：记账失败不影响投递结果。
-        this.recordTimerDelegation(target, convId, text).catch(() => { /* 记账失败不阻断 */ });
-      }
+      const convId = action.conversationId ?? `${owner}~${owner}`;
+      // cr-1520 C2（承 cr-1244）：定时唤醒 = 事件——没有发送方。此前按「user 在键
+      // 内用 user、否则凑 target」的 sender 分派（为绕 uuid 登记冲突），类型分离
+      // 后无槽可塞；origin 是信封本体字段（不再经 payload.meta 转 run 成因）。
+      // 代价：user⇄agent 会话上的定时唤醒不再 postReply 到 user 域——结果仍在
+      // agent 域账本（会话视图并读两域），IM 出向本就按 origin 门控不推 timer 轮。
+      await this.po.dispatch(makeEventEnvelope({
+        uuid: convId,
+        requestId: 't-' + issueRequestId(),
+        to: owner,
+        origin: 'timer',
+        text: action.text,
+        // cr-1543：定时唤醒显式 steer——「到期做一件事」并入在途 run 省一次唤醒；
+        // 当年「steer 把隐藏机制 run 当宿主致回答被丢」是 M20 隐藏 run 的事，
+        // cr-1520 后 timer 事件是一等 context 行，约束已不存在。
+        delivery: 'steer',
+      }));
+      // cr-1438 场景 3 修复：timer 唤醒的委派账开卷——发起方（timer）无域，
+      // 与接收方同域（agents/<owner>/delegations/<convId>，与自会话键同形——
+      // 全系统 delegations 原无任何自会话键卷，双端账本在 timer 链断链）。
+      // 经 ExternalLedgerWriter 纯库面直写（宿主行无壳侧 ledger 服务）。
+      // fail-soft：记账失败不影响投递结果。
+      this.recordTimerDelegation(owner, convId, action.text).catch(() => { /* 记账失败不阻断 */ });
       return true;
     } catch {
       // 投递异常 → 调用方退避重试
@@ -1446,10 +1349,10 @@ export class HostTimersService extends Service {
         try { fs.renameSync(this.auditFile, this.auditFile + '.old'); } catch { /* 无旧件 */ }
       }
       fs.mkdirSync(path.dirname(this.auditFile), { recursive: true });
-      const target = owner === GLOBAL_TIMER_OWNER ? (entry.action.target ?? '*') : owner;
-      // 实际投递方式（cr-1604）：reception 落点 = queue；其余 = steer 并入在途 run
-      // （cr-1543）——机制任务不投会话，不在此列
-      const delivery = entry.action.to === 'reception' ? 'queue' : 'steer';
+      // 投递方式恒 steer 并入在途 run（cr-1543）——cr-1861 起 reception 落点
+      // （queue）与机制任务（不投会话）随全局条目退役，只剩一种
+      const target = owner;
+      const delivery = 'steer';
       fs.appendFileSync(this.auditFile, JSON.stringify({
         at: new Date(at).toISOString(),
         owner,
@@ -1475,7 +1378,6 @@ export class HostTimersService extends Service {
       if (idx >= 0) cached.splice(idx, 1);
       if (cached.length === 0) this.entriesByAgent.delete(owner);
     }
-    if (owner === GLOBAL_TIMER_OWNER) return;
     const stored = this.readStored(owner) ?? { version: 3, entries: [] };
     stored.entries = stored.entries.filter((e) => e.id !== entry.id);
     this.writeStored(owner, stored);
@@ -1519,36 +1421,6 @@ export class HostTimersService extends Service {
       /* 状态写失败不致命（下一心跳重试） */
     }
   }
-}
-
-// ============================================================
-// 全局简化形状归一（GlobalTimerHost UI 产出 {time,hint,targets} → v3）
-// ============================================================
-
-function isSimplifiedGlobalShape(e: unknown): boolean {
-  if (typeof e !== 'object' || e === null) return false;
-  const r = e as Record<string, unknown>;
-  return r.kind === undefined && r.mode === undefined && r.when === undefined && typeof r.time === 'string' && typeof r.hint === 'string';
-}
-
-const MECH_HINTS: Record<string, 'archive-all' | 'backup-all'> = {
-  __archive_all__: 'archive-all',
-  __backup_all__: 'backup-all',
-};
-
-function simplifiedToV3(e: { time: string; hint: string; targets?: string[]; builtin?: boolean }): TimerEntry {
-  const hint = e.hint.trim();
-  const targets = Array.isArray(e.targets) ? e.targets.filter((t): t is string => typeof t === 'string' && t !== '') : [];
-  return {
-    id: 'g-' + e.time + '-' + hint,
-    enabled: true,
-    when: [{ kind: 'daily', at: /^\d{1,2}:\d{2}$/.test(e.time) ? e.time.padStart(5, '0') : '09:00' }],
-    action: {
-      text: hint,
-      ...(hint in MECH_HINTS ? { task: MECH_HINTS[hint] } : {}),
-      ...(targets.length > 0 ? { target: targets.join(',') } : {}),
-    },
-  };
 }
 
 /** 宿主 timers 行工厂 */

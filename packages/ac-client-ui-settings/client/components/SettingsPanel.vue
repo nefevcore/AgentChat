@@ -137,7 +137,6 @@ const currentNodeLabel = computed(
 //  再拆 ui-search-pool——SearchPoolsHost 随行走）；
 //  Agent 设置节迁 ui-agents（AgentSettingsHost 自理列表/编辑双态））
 
-// （M28 P2：全局定时任务节迁 ui-timer——GlobalTimerHost 自理节 + 编辑弹窗）
 
 // ── 保存 / 重启 / 关闭 ──
 //（M29 P1-3b：agent 编辑编排归 ui-agents（AgentSettingsHost/useAgentSettings
@@ -486,9 +485,6 @@ watch([() => props.visible, () => props.initialAgentId, () => props.initialSecti
 .sp-error { color: var(--err); font-size: 12px; }
 .sp-hint { color: var(--warn); font-size: 12px; }
 .sp-footer-actions { display: flex; gap: 8px; flex-shrink: 0; }
-
-/* ── 全局定时任务 ── */
-/* （g-timer/sp-modal 族样式随 GlobalTimerHost 迁 ui-timer） */
 
 .modal-enter-active, .modal-leave-active { transition: opacity .2s ease; }
 .modal-enter-active .sp-panel, .modal-leave-active .sp-panel { transition: transform .2s ease; }

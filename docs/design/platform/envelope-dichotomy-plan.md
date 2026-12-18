@@ -62,7 +62,6 @@ interface EventEnvelope {
   requestId: string;
   to: EndpointId;        // 会话端点（Agent）
   origin: RunOrigin;     // 哪台机器点的火：timer / job / goal / archive / inbound / plugin / mechanism / dream …
-  task?: string;         // 机制任务词（如 'archive-all'），吸收 payload.mechTask
   text: string;          // 注入正文
   payload?: Record<string, unknown>;  // 透明通道（meta / attachments / lane / placement 等）
   sentAt?: number;

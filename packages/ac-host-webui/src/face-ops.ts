@@ -18,7 +18,6 @@ import { fileURLToPath } from 'node:url';
 import type { Context } from '@agentchat/cordis';
 import type { TimerEntry } from 'ac-timer-core';
 import {
-  GLOBAL_TIMER_OWNER,
   TEMPLATE_DIR,
   avatarFieldsOf,
   conversationWorkspaceRoot,
@@ -209,10 +208,11 @@ export async function collectActivity(deps: FaceOpsDeps): Promise<ActivityProjec
   return activity;
 }
 
-/** 定时任务面（ctx.timers = 宿主 timers 行；行缺席 = fail-loud） */
+/** 定时任务面（ctx.timers = 宿主 timers 行；行缺席 = fail-loud）。条目恒归属
+ *  Agent——agentId 必填（cr-1861：全局 owner〔不带 agentId = 全局条目〕与
+ *  timer/list〔跨 owner 清单〕随全局定时任务退役） */
 function registerTimers(web: WebFace, ctx: Context): void {
   const timers = (): {
-    list(): Array<{ owner: string; entries: TimerEntry[] }>;
     entries(owner: string): TimerEntry[];
     save(owner: string, entries: TimerEntry[]): void;
     triggerNow(owner: string, entryId: string): boolean;
@@ -221,22 +221,20 @@ function registerTimers(web: WebFace, ctx: Context): void {
     if (service === undefined) throw new Error('timers 服务未装配（timers 行不在宿主行集）——定时任务面不可用');
     return service;
   };
-  const ownerOf = (source: Record<string, unknown>): string => optStr(source.agentId) ?? GLOBAL_TIMER_OWNER;
 
-  web.registerRpc('timer/list', () => ({ entries: timers().list() }));
   web.registerRpc('timer/entries', (params) => {
-    const owner = ownerOf(obj(params));
+    const owner = reqStr(obj(params), 'agentId');
     return { owner, entries: timers().entries(owner) };
   });
   web.registerRpc('timer/save', (params) => {
     const p = obj(params);
-    const owner = ownerOf(p);
+    const owner = reqStr(p, 'agentId');
     timers().save(owner, validateTimerEntries(p.entries));
     return { saved: true, owner };
   });
   web.registerRpc('timer/trigger', (params) => {
     const p = obj(params);
-    return { triggered: timers().triggerNow(ownerOf(p), reqStr(p, 'entryId')) };
+    return { triggered: timers().triggerNow(reqStr(p, 'agentId'), reqStr(p, 'entryId')) };
   });
 }
 

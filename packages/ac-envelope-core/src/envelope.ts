@@ -122,9 +122,6 @@ export interface EventEnvelope {
    *  archive / inbound / plugin / mechanism / dream …）。纯库不 import 上游
    *  类型：此处 string，消费面直通 LoopRunRequest.origin 时由 typecheck 对齐。 */
   origin: string;
-  /** 机制任务词（如 'archive-all'）——吸收原 payload.mechTask：壳 boot 的
-   *  分发面读它（archive-all 在 receiveEnvelope 之前触发） */
-  task?: string;
   /** 注入正文（原 payload.text） */
   text: string;
   /** 投递方式（cr-1542）：事件 payload 是透明通道，时机是协议位——住本体字段。
@@ -167,7 +164,6 @@ export function makeEventEnvelope(init: {
     requestId: init.requestId,
     to: init.to,
     origin: init.origin,
-    ...(init.task !== undefined ? { task: init.task } : {}),
     text: init.text,
     ...(init.delivery !== undefined ? { delivery: init.delivery } : {}),
     ...(init.payload !== undefined ? { payload: init.payload } : {}),
@@ -248,7 +244,6 @@ export function validateEventEnvelope(env: EventEnvelope): EventEnvelopeValidati
   if ((env as { sender?: unknown }).sender !== undefined) {
     issues.push({ field: 'sender', message: '事件信封不得携带 sender——有发送方的投递走话语 Envelope' });
   }
-  if (env.task !== undefined && !isNonEmptyString(env.task)) issues.push({ field: 'task', message: '任务词须为非空字符串' });
   if (typeof env.text !== 'string') issues.push({ field: 'text', message: '注入正文须为字符串' });
   if (env.delivery !== undefined && !DELIVERIES.has(env.delivery)) {
     issues.push({ field: 'delivery', message: `未知投递方式: ${String(env.delivery)}` });

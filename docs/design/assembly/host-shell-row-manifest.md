@@ -384,7 +384,7 @@ preview 出现对 A 类成员的新导入（如经 ac-skill 的 devDep 之类测
   deliver → 邮局信封投递（唤醒信：uuid = entry.conversationId ∨ 对角线
   pairKey〔确定性键——不签发新会话，R-1 签发权归首条消息发送方〕；sender
   = conversationId 在场时 user〔提醒落用户视线〕否则 target；budget=3
-  满额起跳）；ctx.config 保留（同树 config 行，timer.tasks/agents.settings）。
+  满额起跳）；ctx.config 保留（同树 config 行，agents.settings；timer.tasks 随全局定时任务退役 cr-1861）。
   settingsOf 分层纯函数化消费。**adoptShell flushOutbox 节拍落地**（协议
   D2 节拍 2 语义补接）：adopted 即转投 outbox 滞留信——timers 是第一个常态
   化产 outbox 信的宿主行（定时信投 idle 收割壳必滞留）。conversationAlive
@@ -559,7 +559,8 @@ preview 出现对 A 类成员的新导入（如经 ac-skill 的 devDep 之类测
 - 8.8 前置第九批（cr-546，2026-10-19）：**archive 改树入壳 + D11 全壳内裁决落地**
   （8.8 前置全部收口——46 宿主行 / 35 壳行全就位）。① **裁决 D11〈归档全壳内〉**
   （用户裁定 2026-10-19，三选一取 A）：归档全链（阈值检测/整理 run/归档重建）住壳，
-  宿主零 archive 职责；timer 的 archive-all 机制任务改批量唤醒信（宿主只发信）。
+  宿主零 archive 职责；归档触发 = 壳内每轮收束点检测（cr-1858）+ 新壳 boot 自愈
+  （cr-1527）——timer archive-all 批量唤醒信随全局定时任务退役（cr-1861）。
   论据：整理 run = LLM 编排只能住壳（R0a 判据 1，与 D10 session-query 同构）；
   归档重建写归属 agent 账本（D4 写权 = 账本所有权——账本写者恒为归属 agent 的壳）；
   否决备选 B（宿主枚举 + 壳内整理）因估算口径宿主化引入跨进程口径耦合面。

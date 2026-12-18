@@ -25,7 +25,7 @@
 //     ac-ledger-core isArchiveReviewResidue）；
 //   · 归档重建 = splitForArchive 分割 + ctx.ledger.compactFor（物理
 //     面归账本 writer——写权 = 账本所有权 D4，本壳只写自己域）；
-//   · 批量唤醒信（archive-all，timers 机制任务）：枚举本域会话逐桶
+//   · 批量面 archiveAll（新壳 boot 自愈，cr-1527）：枚举本域会话逐桶
 //     触发检测（宿主零 archive 职责——A13/D11）；
 //   · 失控防线：maxSteps 硬上限随 run 装配（用户配置）+ 编排超时兜底
 //     （等待窗 + 60s 缓冲后落边界）。
@@ -1260,14 +1260,15 @@ export class ArchiveShellService extends Service {
   }
 
   // ============================================================
-  // 批量唤醒信面（archive-all——timers 机制任务的信面形态，D11）
+  // 批量面（archiveAll——新壳 boot 自愈，cr-1527）
   // ============================================================
 
   /**
-   * 批量归档本域全部达阈值会话（archive-all 唤醒信到达 / 新壳 boot 自愈）：
-   * 枚举 agents/<id>/sessions/ → 逐桶触发检测（maybeArchive 幂等串行——
-   * cr-1189 机制注册式，token 阈值为缺省注册之一）。
-   * 无注册表面（A13）——宿主只发信，判定与执行全在壳内。
+   * 批量归档本域全部达阈值会话（新壳 boot 自愈）：枚举 agents/<id>/sessions/ →
+   * 逐桶触发检测（maybeArchive 幂等串行——cr-1189 机制注册式，token 阈值为
+   * 缺省注册之一）。无注册表面（A13）——判定与执行全在壳内。
+   * cr-1861：timers archive-all 机制任务的批量唤醒信入口随全局定时任务退役——
+   * 归档触发 = 每轮收束点检测（cr-1858）+ 本 boot 自愈面。
    * boot 自愈面（cr-1527）：apps/shell/boot 在 inbox 恢复后调一次——上一代
    * 未完成的归档（整理轮跑了、编排随壳换代蒸发）活跃估算仍超阈 → 命中 →
    * requestArchive 经 stale digest 回捞直接落边界，不重跑整理轮；已完成的

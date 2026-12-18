@@ -873,7 +873,7 @@ export async function bootShell(
     agentId: args.agentId,
   })));
   // 归档行（cr-546）：D11 全壳内——阈值检测/整理 run/归档重建全链壳内；
-  // timer 的 archive-all 机制任务改批量唤醒信（宿主零 archive 职责）
+  // 触发 = 每轮收束点检测（cr-1858）+ 新壳 boot 自愈（cr-1527）；宿主零 archive 职责
   registerRowAssembler('archive', (c) => (c as Context).plugin(makeArchiveRow({
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
   })));
@@ -1121,19 +1121,6 @@ export async function bootShell(
           const fresh = admission.admit(env.requestId);
           socket.write(encodeFrame({ ack: env.requestId, fresh }));
           if (fresh) {
-            // archive-all 唤醒信（D11）：壳内批量归档——事件信封分发面（cr-1520 C3：
-            // EventEnvelope.task 词；账本照常落账、archiveAll 触发面在信封消费前）
-            const task = (env as { task?: string }).task;
-            if (task === 'archive-all') {
-              const archive = ctx.get('archive', false) as
-                | { archiveAll(): Promise<unknown> }
-                | undefined;
-              if (archive !== undefined) {
-                void archive.archiveAll().catch((err: unknown) => {
-                  process.stderr.write('[shell] archive-all 执行失败：' + String(err) + '\n');
-                });
-              }
-            }
             // 软取 preview conversation 实现（键 'conversation' 类型被主线行
             // 占用——运行时注册的是 preview ConversationService，含信封入站面）
             const conv = ctx.get('conversation', false) as

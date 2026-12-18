@@ -1,7 +1,7 @@
 # 定时器监控源 · 参考事实汇编（timer-source-reference）
 
 > 性质：参考事实汇编——timer v3 监控源（source 行）全域现行事实：采集层 / 触发层 / 授权面 / LLM 面 / 运维排障。**面向消费方编写实施文档的事实底座**——各消费方（webui 面板、采集行开发、订阅方 Agent、运营排障手册）从本档取事实，按各自体裁裁剪成文。
-> 状态：现行 · cr-1313 2026-11-25（事实源：[timer-v3.md](timer-v3.md) 域深设计 + cr-1164~1180、cr-1225/1228/1231 实施与坑修裁决；设计 §十一开放项多数已落地，本档按代码现状如实记录）
+> 状态：现行 · cr-1313 2026-11-25（事实源：[timer-v3.md](timer-v3.md) 域深设计 + cr-1164~1180、cr-1225/1228/1231 实施与坑修裁决；设计 §十一开放项多数已落地，本档按代码现状如实记录）· cr-1861 2026-12-19 全局条目退役（原 §4.3 撤）
 > 读者：编写 timer/监控源相关实施文档的作者（含 Agent 会话）；实施新采集行 / 接入订阅的 Agent 与开发者。
 
 本档是「事实的搬运与归并」，不是新设计——语义有出入时以 [timer-v3.md](timer-v3.md) 与源码为准。使用规约：
@@ -101,10 +101,6 @@ InlineAsset spec：`{ kind: "source-view", source, view }`（per-agent inline，
 | fs 读白名单 | sandbox `sourceAllowed` 前缀（read/glob/grep） | exports/ 双禁表上的授权豁免口——**只开口读路径**，编辑器写路径（str-replace-editor）恒不豁免（防改物化面投喂触发层） |
 
 授权文件形态：`agents/<id>/auth.json` 的 `grants[].inline`（AssetRef 四选一之 inline 形态，见 [../plugin/auth-registry-data-format.md](../plugin/auth-registry-data-format.md) B2）。**auth.json 是授权工件**——运维配置面专管，命令通道与 Agent 侧禁读写（cr-1217 面2），实施文档只述契约不抄实例。
-
-### 4.3 全局条目
-
-owner `__global__`（sys.timer）恒过授权闸——全局条目扇出面是用户配置的 `action.target` 白名单（`,` 分隔，`*`/缺席 = 全部常规 Agent），不经 LLM 面订阅。
 
 ## 五、LLM 面（timer 工具）
 

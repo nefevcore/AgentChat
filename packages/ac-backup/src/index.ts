@@ -2,7 +2,8 @@
 // ac-backup —— 数据备份插件行（ctx.backup）
 //
 // 纯库 ac-backup-core 的 owning 行：备份 = Service 方法
-// （timer 机制任务 'backup-all' 直调 / WebUI 手工 force——M13）。
+///（WebUI 手工 force——M13；定时自动备份的机制任务 backup-all 随全局定时任务
+// 退役，cr-1861）。
 // 布局：备份源 = 数据根 <root>（sessions/agents/archive/timer/usage
 // 全量）；备份目录 = <root>/backups（walk 防递归已排除）。
 // ============================================================
@@ -45,8 +46,8 @@ export class BackupService extends Service {
   }
 
   /**
-   * 执行一次备份（timer 机制任务 backup-all / 宿主手工触发）。
-   * @param opts.force 跳过间隔检查（手工触发）；定时直调走间隔检查
+   * 执行一次备份（WebUI 手工触发）。
+   * @param opts.force 跳过间隔检查（手工触发）；缺省走间隔检查
    */
   async run(opts: { force?: boolean } = {}): Promise<BackupResult> {
     const result = createBackup({
@@ -74,7 +75,7 @@ export class BackupService extends Service {
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 数据备份服务（ac-backup 提供）：run + list（timer 机制任务直调口） */
+    /** 数据备份服务（ac-backup 提供）：run + list（WebUI 侧栏「立即备份」触发口） */
     backup: BackupService;
   }
 }
@@ -86,7 +87,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'backup',
   label: '数据备份',
-  description: '定时全量备份（zip 快照 + 轮转保留 4 份；任务表见全局设置·定时任务 __backup_all__）',
+  description: '数据备份（zip 快照 + 轮转保留 4 份；侧栏菜单「立即备份」手工触发）',
   automatic: true,
 };
 

@@ -1,7 +1,7 @@
 # 定时器 v3：哑触发层（timer-v3）
 
 > 性质：域深设计——timer v3 终态规格：哑触发层 + 采集分离（source 行承载外部状态获取）
-> 状态：现行 · cr-1161 2026-11-20（取代 timer-scripting.md〔cr-1147 / cr-1149〕）；核心换轨 cr-1164 / 采集层 cr-1165 已落地
+> 状态：现行 · cr-1161 2026-11-20（取代 timer-scripting.md〔cr-1147 / cr-1149〕）；核心换轨 cr-1164 / 采集层 cr-1165 已落地；全局条目 / 机制任务 / reception 落点退役 cr-1861 2026-12-19（条目恒归属 Agent）
 > 读者：改定时域（ac-timer-core / ac-host-rows timers 行 / timer-face / Timer UI）与写 source 行的人
 
 ## 一、设计目标与动机
@@ -94,7 +94,7 @@ timer 自身：**哑的事件匹配器 + 排程器**——不采集、不判定�
 | `until` | `{count:n}` 或 `{date:ISO}` 或缺席 | 终结条件；count 按投递次数记账 |
 | `missed` | `skip` 或 `catchup-once` | 停机策略；周期触发缺省 skip，once 缺省 catchup-once |
 | `jitter` | `'5m'` 或缺席 | 网格刻度 ± jitter 内随机取点，每刻重抖（扰动不累积） |
-| `action` | `{text, conversationId?, task?}` | 投递面，宿主安全面持有（v2 原样） |
+| `action` | `{text, conversationId?}` | 投递面，宿主安全面持有：唤醒文本 + 可选落点会话；条目恒归属 Agent（全局 owner / 机制任务 / reception 落点已退役，cr-1861） |
 
 - 门与源触发：门不命中的事件轮不投（事件丢弃，由下一物化接续）；门不命中的时间刻度直接跳过。
 - `source.on` 词汇：`rows-added`（有新行，可带 match）/ `stale`（源陈旧——监控监控者）。
@@ -177,7 +177,7 @@ R0b 三问：独立消费方（timer 条目 / 将来 webui 面板）✓；摘除
 
 | 件 | 处置 |
 |---|---|
-| 投递面（envelope / 邮局 / budget / conversationId / task 白名单 / 记账 / 诊断面骨架） | 原样保留 |
+| 投递面（envelope / 邮局 / budget / conversationId / 记账 / 诊断面骨架） | 原样保留（task 白名单随全局条目退役，cr-1861） |
 | setTimeout 链 / 退避 / 断点持久化 / 心跳 | 保留（断点语义降级为缓存） |
 | compileEntry 时间词汇 | 正交化重生为 when / gates / until / jitter（迁移编译器第二次转生，这次是数据 → 数据） |
 | code / check / caps 计划 / scriptState / worker / AST 拦截 | 砍——worker 资产归 run_code；code 存量为零（timer.json.bak 先例在） |

@@ -216,7 +216,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <tr><td>IM 线程后续事件（命中已有票）</td><td>否（结构化直通，cr-1602）</td><td>同一件事的续投：票已过判定；无归属 / 已撤回照常判定</td></tr>
 <tr><td>IM bot 作者</td><td>不起判定 run（cr-1601）</td><td>机器作者不得命令判定，只登记 observed 票供判定者与面板看见</td></tr>
 <tr><td>代码托管 / CI / 环境事件</td><td>是（cr-1607 已接入）</td><td><code>ac-event-source</code> 拉取式适配器；无人触发、高频、作者可为机器（bot → observed）</td></tr>
-<tr><td>定时唤醒</td><td>是，须显式配置（cr-1604）</td><td>全局条目 <code>to:'reception'</code> 投判定会话、缺省 queue；未配的仍直投自会话由 Agent 自判——恰是委派不稳定的形态</td></tr>
+<tr><td>定时唤醒</td><td>否（cr-1861：reception 落点随全局定时条目退役）</td><td>定时唤醒恒直投自会话由 Agent 自判——恰是委派不稳定的形态（G4 缺口重开）</td></tr>
 <tr><td>agent → agent / subagent</td><td>否</td><td>发起方是运营者配置的智能，再过判定等于不信任它</td></tr>
 <tr><td>WebUI 直聊</td><td>否</td><td>人在场</td></tr>
 </table>
