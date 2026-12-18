@@ -44,7 +44,7 @@ import {
   CdpClient, CdpPage, killTree, launchBrowser, loginProfileDir, profileHomeDir, removeProfileSettled, sweepStaleProfiles,
   browserPidOf, closeBrowserSettled, detachExternalBrowser,
   elementsCap, extractElements, extractText, serializeElements, type RefElement, type ElementLocate,
-  type LaunchedBrowser, type CdpTargetInfo,
+  DEFAULT_VIEWPORT, type LaunchedBrowser, type CdpTargetInfo,
 } from 'ac-cdp-core';
 import { BROWSER_SETTINGS_UNIT, DEFAULT_CONNECTION_MODE, isConnectionMode, type BrowserConnectionMode } from './defaults.ts';
 
@@ -103,7 +103,8 @@ const DEFAULT_IDLE_MS = 300_000;
 const WAIT_DEFAULT_COND_MS = 10_000;
 /** wait 上限：交接场景（登录 / 人工介入）要等得起——轮询在 Node 侧，不受单命令超时约束 */
 const WAIT_MAX_MS = 600_000;
-const VIEWPORT = { width: 1280, height: 720 };
+/** resize 视口边长上限（防误传天文数字撑爆渲染器） */
+const RESIZE_MAX_PX = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
@@ -770,7 +771,7 @@ export class BrowserService extends Service {
   private async viewportOf(page: CdpPage): Promise<{ width: number; height: number }> {
     const { value } = await page.evalExpr('[innerWidth, innerHeight]');
     const [w, h] = Array.isArray(value) ? value as number[] : [];
-    return Number.isFinite(w) && Number.isFinite(h) && w! > 0 && h! > 0 ? { width: w!, height: h! } : VIEWPORT;
+    return Number.isFinite(w) && Number.isFinite(h) && w! > 0 && h! > 0 ? { width: w!, height: h! } : DEFAULT_VIEWPORT;
   }
 
   /** 取当前索引（存为会话的当帧索引） */
@@ -984,6 +985,26 @@ export class BrowserService extends Service {
             ...(!moved ? { note: direction === 'down' ? '页面未滚动——已在页底，或鼠标下无可滚动区域' : '页面未滚动——已在页顶' } : {}),
             ...(withElements ? await this.followElements(page, cid) : {}),
           },
+        };
+      }
+      case 'resize': {
+        // 只改自建标签页的视口（attach 时即按仿真视口起）；tabs select 附着的用户标签页
+        // 不动——那是用户窗口的渲染（attach 传 viewport:null 的同一裁决，cr-1831）
+        if (!this.createdTargets.has(page.targetId)) {
+          throw new Error('resize 只对 browser 自建的标签页生效（tabs select 附着的用户标签页不改视口）——用 open 新开标签页再 resize');
+        }
+        const px = (k: string, d: number): number => Math.min(RESIZE_MAX_PX, Math.max(1, Math.floor(num(k, d))));
+        const width = px('width', DEFAULT_VIEWPORT.width);
+        const height = px('height', DEFAULT_VIEWPORT.height);
+        const mobile = args.mobile === true;
+        await page.setViewport({ width, height }, mobile);
+        // 视口变了，旧索引坐标全数失效
+        this.lastElements.delete(cid);
+        await sleep(150);
+        const vp = await this.viewportOf(page);
+        return {
+          ok: true,
+          output: { width, height, mobile, innerWidth: vp.width, innerHeight: vp.height, ...(withElements ? await this.followElements(page, cid) : {}) },
         };
       }
       case 'wait':

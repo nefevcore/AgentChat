@@ -118,6 +118,36 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     expect(late.output!.title).toBe('LATE');
   }, 90_000);
 
+  it('resize：视口真实生效 / mobile 模式尊重 viewport meta / 旧索引失效 / 缺省恢复（cr-1831）', async () => {
+    const { root, page1 } = site();
+    const mobilePage = pathToFileURL(path.join(root, 'mobile.html')).href;
+    fs.writeFileSync(path.join(root, 'mobile.html'), '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>mobile</title></head><body><button onclick="document.title=\'MB\'">MBTN</button></body></html>');
+    const ctx = await bootShellLike(root);
+    await ctx.browser.run('open', { url: page1 });
+    expect(await evalOf(ctx, '[innerWidth, innerHeight]')).toEqual([1280, 720]);
+    // 桌面模式只改尺寸：页面真实重排
+    const r = await ctx.browser.run('resize', { width: 375, height: 812 });
+    expect(r.output).toMatchObject({ width: 375, height: 812, mobile: false, innerWidth: 375, innerHeight: 812 });
+    expect(await evalOf(ctx, '[innerWidth, innerHeight]')).toEqual([375, 812]);
+    // 旧索引坐标失效：ref 点击报不在当前索引
+    await linesOf(ctx, {});
+    await ctx.browser.run('resize', { width: 414, height: 896 });
+    await expect(ctx.browser.run('click', { ref: 1 })).rejects.toThrow(/不在当前索引/);
+    // mobile:true：带 viewport meta 的页按 device-width 排版；withElements 带回新索引
+    await ctx.browser.run('open', { url: mobilePage });
+    const m = await ctx.browser.run('resize', { width: 375, height: 812, mobile: true, withElements: true });
+    expect(m.output).toMatchObject({ mobile: true, innerWidth: 375, innerHeight: 812 });
+    expect((m.output!.elements as string[]).some((l) => l.includes('MBTN'))).toBe(true);
+    // mobile:true 下无 meta 的桌面页：布局视口回落 ≈980（真机的布局半边；Chrome 按 375/980
+    // 最小缩放取整，实测 innerWidth=981）——桌面模式同尺寸只会排成 375
+    await ctx.browser.run('open', { url: page1 });
+    const legacy = await ctx.browser.run('resize', { width: 375, height: 812, mobile: true });
+    expect(legacy.output!.innerWidth).toBeGreaterThan(900);
+    // 不带参数恢复缺省
+    const reset = await ctx.browser.run('resize', {});
+    expect(reset.output).toMatchObject({ width: 1280, height: 720, mobile: false, innerWidth: 1280, innerHeight: 720 });
+  }, 90_000);
+
   it('text 定位 / 自动滚入视口 / 禁用与遮挡判定 / query', async () => {
     const { root, page1 } = site();
     const ctx = await bootShellLike(root);

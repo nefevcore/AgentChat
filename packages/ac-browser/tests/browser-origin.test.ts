@@ -2,7 +2,7 @@
 // cr-1813 行为锁（fake ws，不依赖真实浏览器）：
 //   · 登录态跨源检查点（risk 自评）：profile / endpoint 模式下 open 到与当前页
 //     不同 origin 的非本机地址 → ask；本机 / 同源 / launch 模式 → allow
-//   · tabs select 附着既有标签页（外接浏览器里用户已开的页）
+//   · tabs select 附着既有标签页（外接浏览器里用户已开的页）；resize 不动它（cr-1831）
 //   · wait 条件等待（text / selector）Node 侧轮询：命中即返、超时如实 found:false
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -109,6 +109,18 @@ describe('tabs select：附着既有标签页（cr-1813）', () => {
     const list = await ctx.browser.run('tabs', {});
     const tabs = list.output!.tabs as Array<{ index: number; active: boolean; attached: boolean }>;
     expect(tabs.find((t) => t.index === 1)).toMatchObject({ active: true, attached: true });
+  });
+
+  it('resize 不动用户标签页（attach 时 viewport:null 的同一裁决，cr-1831）：拒绝、零设备度量命令', async () => {
+    const s = await fake();
+    const ctx = await boot({ mode: 'endpoint', cdpEndpoint: s.url() });
+    await ctx.browser.run('tabs', { select: 1 });
+    // 自建页（boot 时 openPage）已发过一次设备度量；resize 用户页不得再发
+    const metrics = () => s.calls.filter((c) => c.method === 'Emulation.setDeviceMetricsOverride').length;
+    const before = metrics();
+    expect(before).toBeGreaterThan(0);
+    await expect(ctx.browser.run('resize', { width: 375, height: 812 })).rejects.toThrow(/自建的标签页/);
+    expect(metrics()).toBe(before);
   });
 });
 

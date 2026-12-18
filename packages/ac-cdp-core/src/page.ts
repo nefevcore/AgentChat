@@ -18,6 +18,8 @@
 //     域启用链；url 随导航事件跟踪（open 的跨源审批检查点读它）
 //   · locate：页内 JS 定位器（selector / 可见文本）——返回视口 rect、
 //     可见性、遮挡命中与 CSS 路径，click/type/query 共用单源
+// cr-1831 2026-12-18：setViewport（运行时改视口——browser resize 动作；设备度量
+//   参数与 attach 初始化同源 deviceMetricsParams）；缺省视口 DEFAULT_VIEWPORT 单源
 // ============================================================
 import type { CdpClient } from './client.ts';
 import type { CdpRemoteObject, CdpSnapshotDoc } from './protocol.ts';
@@ -199,6 +201,14 @@ export interface ElementLocate {
 export type LocateResult =
   | { ok: true; matches: ElementLocate[]; total: number }
   | { ok: false; reason: 'invalid-selector' | 'not-found' | 'no-criteria'; message?: string; total?: number };
+
+/** 缺省视口（attach 未指定时；browser resize 不带参数即恢复到它） */
+export const DEFAULT_VIEWPORT: { width: number; height: number } = { width: 1280, height: 720 };
+
+/** 设备度量参数——attach 初始化与运行时 setViewport 同一形状（cr-1831） */
+function deviceMetricsParams(viewport: { width: number; height: number }, mobile: boolean): Record<string, unknown> {
+  return { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile };
+}
 
 export class CdpPage {
   readonly client: CdpClient;
@@ -423,12 +433,8 @@ export class CdpPage {
     }
     if (options.locale) emu.push(['Emulation.setLocaleOverride', { locale: options.locale }]);
     if (options.timezone) emu.push(['Emulation.setTimezoneOverride', { timezoneId: options.timezone }]);
-    const vp = options.viewport === undefined ? { width: 1280, height: 720 } : options.viewport;
-    if (vp) {
-      emu.push(['Emulation.setDeviceMetricsOverride', {
-        width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: false,
-      }]);
-    }
+    const vp = options.viewport === undefined ? DEFAULT_VIEWPORT : options.viewport;
+    if (vp) emu.push(['Emulation.setDeviceMetricsOverride', deviceMetricsParams(vp, false)]);
     for (const [method, params] of emu) await client.send(method, params, s);
     return page;
   }
@@ -611,12 +617,21 @@ export class CdpPage {
    * 语义）——cr-1813 修正方向：此前 down 取正值，在页顶 no-op、up 反而向下。
    * 手势锚在视口中心：锚 (0,0) 可能落在不可滚动的固定层边角。
    */
-  async scroll(direction: 'up' | 'down', amountPx: number, viewport: { width: number; height: number } = { width: 1280, height: 720 }): Promise<void> {
+  async scroll(direction: 'up' | 'down', amountPx: number, viewport: { width: number; height: number } = DEFAULT_VIEWPORT): Promise<void> {
     await this.send('Input.synthesizeScrollGesture', {
       x: Math.floor(viewport.width / 2), y: Math.floor(viewport.height / 2),
       yDistance: direction === 'down' ? -Math.abs(amountPx) : Math.abs(amountPx),
       speed: 4000,
     });
+  }
+
+  /**
+   * 运行时改视口（cr-1831 browser resize 动作）。mobile=true 让页面按手机处理
+   * viewport meta（无 meta 的桌面页布局视口回落 ≈980px，而非桌面模式的 375px）；
+   * 只改设备度量，不动 UA / 触摸 / DPR（移动端布局调试，不是设备仿真）。
+   */
+  async setViewport(viewport: { width: number; height: number }, mobile = false): Promise<void> {
+    await this.send('Emulation.setDeviceMetricsOverride', deviceMetricsParams(viewport, mobile));
   }
 
   /** 截图（base64 PNG） */

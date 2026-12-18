@@ -1,7 +1,7 @@
 # browser 感知-动作环与协作原语（browser-interaction-loop）
 
-> 性质：域深设计——browser 工具的 LLM 可见动作面（20 个 action）如何映射到人机协作工作流：目标定位与可达性判定、页面按会话隔离、弹窗跟随、登录态跨源检查点、结果回显纪律。
-> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权两态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）。
+> 性质：域深设计——browser 工具的 LLM 可见动作面（22 个 action）如何映射到人机协作工作流：目标定位与可达性判定、页面按会话隔离、弹窗跟随、登录态跨源检查点、结果回显纪律。
+> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权两态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）；cr-1831 2026-12-18 新增 `resize`（运行时改视口——移动端调试；只动自建页）。
 > 读者：改 `ac-browser/src`（动作面 / 门禁 / risk）或 `ac-cdp-core/src`（page / perceive）的人；写 browser 工具调用指引的 Agent。
 
 ## 一、设计目标
@@ -12,13 +12,13 @@
 | 目标 | observe / manipulate 层自有完整感知-动作环（定位 / 可达性 / 页面管理 / 诊断），eval 回到「确实要跑 JS」的本职；登录态模式（cr-1798）的交接与信任有配套原语 |
 | 归位 | 协议原语（定位器 / 重解析 / 历史导航 / 附着）= `ac-cdp-core` 纯库；动作语义 / 会话页隔离 / 检查点 = `BrowserService`；risk 自评 = `index.ts` 纯函数（与执行面共用 `resolveOpenUrl` / `originOf` / `isLoopback` 单源）。不新增服务、不新增行、不新增事件 |
 
-非目标（显式缩水，勿顺手恢复）：不做 screencast 实时画面（M4「UI 实时观察」另立 CR）；不做 per-conversation 浏览器上下文（cookie / storage 仍按 Agent 共享——页面隔离到标签页粒度为止）；不做 ref 世代号（backendNodeId 当帧重解析已覆盖失稳，世代号是它的冗余表达）；不做内嵌 LLM 的 act/extract（cdp-plan §2 非目标延续）。
+非目标（显式缩水，勿顺手恢复）：不做 screencast 实时画面（M4「UI 实时观察」另立 CR）；不做 per-conversation 浏览器上下文（cookie / storage 仍按 Agent 共享——页面隔离到标签页粒度为止）；不做 ref 世代号（backendNodeId 当帧重解析已覆盖失稳，世代号是它的冗余表达）；不做内嵌 LLM 的 act/extract（cdp-plan §2 非目标延续）；`resize`（cr-1831）不做设备仿真——只改设备度量，UA / 触摸 / DPR 不动。
 
 ## 二、协作工作流 → 原语映射
 
 | 工作流 | 修复前断点 | 现行原语 |
 |---|---|---|
-| W1 开发验证（主力：localhost 自查） | 量布局 / 查可见性 / 按文字找 / 滚到位全靠 eval | `query`（rect / 可见 / 遮挡 / 禁用）、`elements all/coords`、`scroll`（方向正确 + `scrolled` 如实）、`click text:`、`back/forward/reload` |
+| W1 开发验证（主力：localhost 自查） | 量布局 / 查可见性 / 按文字找 / 滚到位全靠 eval | `query`（rect / 可见 / 遮挡 / 禁用）、`elements all/coords`、`scroll`（方向正确 + `scrolled` 如实）、`click text:`、`back/forward/reload`、`resize`（移动端尺寸 / mobile 模式，cr-1831） |
 | W2 信息浏览（长页） | 首屏以下不可达；长文只读前半；弹窗外链不跟随 | `elements all` + ref 点击自动滚入；`read offset/nextOffset`；auto-attach 弹窗跟随 |
 | W3 登录态操作（cr-1798） | `wait` 30s 上限、交接期间窗口被回收；「去哪个站」无检查点；人机同页 ref 静默过期 | `wait` 上限 10 分钟 + 等待期间挂起空闲回收；跨源 open → `ask`；ref 当帧重解析、节点脱离即报错 |
 | W4 人看 / 人指点 | 批量截图无预览；「右上角那个按钮」只能猜 | `screenshot annotate`（ref 编号框叠加）+ 批量步可预览；`elements coords` |
@@ -36,6 +36,7 @@ observe 层（tier 1）：
 | elements | all?, coords? | `{count,elements[],marker,truncated?}`——行形 `[n] <tag role> name [disabled] [offscreen] [@x,y]`；视口模式上限 100 / all 模式 300 |
 | query | selector \| text, exact?, limit? | `{total,matches:[{tag,text,rect,inView,visible,disabled?,covered?}]}` |
 | scroll | direction, amount? | `{scrollY,pageHeight,scrolled,note?}` |
+| resize | width?, height?, mobile? | `{width,height,mobile,innerWidth,innerHeight}`——不带参数恢复缺省 1280×720；mobile:true 按手机处理 viewport meta；只对自建标签页生效（tabs select 附着的用户页拒绝）；旧索引失效 |
 | wait | ms? \| text \| selector | `{found,text\|selector,waitedMs}` 或 `{waited}` |
 | back / forward / reload | — | `{moved,url,title}` / `{url,title}` |
 | screenshot | name?, fullPage?, annotate? | `{file,relPath,annotated?,hint?}` |
@@ -44,7 +45,7 @@ observe 层（tier 1）：
 | tabs | select? \| closeTab? | `{tabs:[{index,title,url,active,attached}]}` / `{selected,url,title}` / `{closedTab}` |
 | close | — | `{closed}` |
 
-manipulate 层（tier 2）：click / hover / type / press——定位三选一（ref / selector / text；type 不支持 text），`force:true` 跳过禁用与遮挡校验；`type` 缺省替换（`append:true` 追加）；`press` 支持修饰键组合；click / type / press / scroll / back / forward / reload 可带 `withElements:true` 带回新索引。
+manipulate 层（tier 2）：click / hover / type / press——定位三选一（ref / selector / text；type 不支持 text），`force:true` 跳过禁用与遮挡校验；`type` 缺省替换（`append:true` 追加）；`press` 支持修饰键组合；click / type / press / scroll / resize / back / forward / reload 可带 `withElements:true` 带回新索引。
 
 inject 层（tier 3）：eval（awaitPromise 缺省开；js 为纯 JS）。
 
@@ -67,7 +68,7 @@ inject 层（tier 3）：eval（awaitPromise 缺省开；js 为纯 JS）。
 | 隔离粒度 | `convTabs: conversationId → targetId[]`（末项 = 活动页）；`lastElements` 按会话存；无 conversationId 的调用落 `_` 桶 |
 | 浏览器 | 仍是一壳一代（cr-1798 所有权语义不变）；多会话共享浏览器、各有活动页 |
 | auto-attach | boot 末 `Target.setAutoAttach(autoAttach, waitForDebuggerOnStart:false, flatten)`；新 page target：打开者是某会话活动页（`openerId` ∈ `createdTargets`）→ 弹窗跟随切为该会话活动页；否则只登记（`tabs` 可见、`select` 可附着）不抢 |
-| 附着 | `CdpPage.attach(client, sessionId, targetId, options)`：与 open 同一域启用链（Page/Runtime/Network/Log/DOM）；弹窗按服务视口仿真，用户已开标签页 `viewport:null` 不覆盖 |
+| 附着 | `CdpPage.attach(client, sessionId, targetId, options)`：与 open 同一域启用链（Page/Runtime/Network/Log/DOM）；弹窗按服务视口仿真，用户已开标签页 `viewport:null` 不覆盖；设备度量参数单源 `deviceMetricsParams`，运行时 `setViewport`（resize）同此边界 |
 | tabs | 列表过滤浏览器内部页（edge:// / chrome://），按 targetId 排序确定化；`select:n` 附着 + 切换（栈内已有则提到栈顶）；`closeTab:n` 关闭 |
 | 自建 target 窗口期 | `pending` 集合 + `creating` 计数：auto-attach 对自建 target 的镜像会话延后到 `flushDeferred`，防重复附着 |
 | teardown | 外接：`detachExternalBrowser(client, ours)` 只收 `createdTargets`（含弹窗）——用户自己开的页不动 |
@@ -90,13 +91,13 @@ steps 回显不带 `params`（摘要从结果字段派生：`clicked` / `typed` 
 
 | 文件 | 职责 |
 |---|---|
-| `packages/ac-cdp-core/src/page.ts` | `CdpPage.attach` / `goHistory` / `reload` / `locate`（页内定位器）/ `pathOfBackend`（ref 重解析）/ `annotate`·`unannotate` / `press`（修饰键）/ `scroll`（方向）/ `evalExpr`（awaitPromise 缺省开）；dialog 事件入缓冲；`frameNavigated` 跟踪 `url` |
+| `packages/ac-cdp-core/src/page.ts` | `CdpPage.attach` / `goHistory` / `reload` / `locate`（页内定位器）/ `pathOfBackend`（ref 重解析）/ `annotate`·`unannotate` / `press`（修饰键）/ `scroll`（方向）/ `setViewport`（运行时改视口，cr-1831）/ `evalExpr`（awaitPromise 缺省开）；dialog 事件入缓冲；`frameNavigated` 跟踪 `url` |
 | `packages/ac-cdp-core/src/perceive.ts` | `extractElements(doc, viewport, {all,max})` 视口坐标（bounds − scrollOffset）/ 交互性（标签 / onclick / tabindex≥0 / 交互 role / cursor:pointer）/ `backendNodeId` 条目；`serializeElements(refs,{coords})`；`signatureOf`；`extractText(doc,maxLen,offset)` |
 | `packages/ac-cdp-core/src/protocol.ts` | `CdpSnapshotDocument.scrollOffsetX/Y`、`layout.styles`、`CdpFlatNodes.backendNodeId`、`CdpTargetInfo.openerId` 词汇 |
-| `packages/ac-browser/src/browser.ts` | 会话页管理（convTabs / pages / sessions / createdTargets / pending）、auto-attach 与弹窗跟随、`resolveTarget` + `assertReachable`、`runUnlocked` 20 动作、`carriesIdentity` / `currentOrigin` 读口 |
-| `packages/ac-browser/src/index.ts` | `ACTION_TIER`（query / back / forward / reload 归 observe）、schema、`crossOriginWithIdentity` risk 自评、steps 回显 |
+| `packages/ac-browser/src/browser.ts` | 会话页管理（convTabs / pages / sessions / createdTargets / pending）、auto-attach 与弹窗跟随、`resolveTarget` + `assertReachable`、`runUnlocked` 19 动作、`carriesIdentity` / `currentOrigin` 读口 |
+| `packages/ac-browser/src/index.ts` | `ACTION_TIER`（query / back / forward / reload / resize 归 observe）、schema、`crossOriginWithIdentity` risk 自评、steps 回显 |
 | `packages/ac-client-ui-browser/client/ToolResult/ToolResultBrowser.vue` | query 结果块、back/forward/reload 元信息、steps 摘要改读结果字段、截图预览（单动作 / 批量共用，按 relPath 记状态） |
-| 测试 | `ac-cdp-core/tests/perceive-viewport.test.ts`（坐标系 / 交互性 / FORM / offset）、`page-input.test.ts`（修饰键 / awaitPromise / scroll / attach）、`ac-browser/tests/browser-origin.test.ts`（跨源 / tabs select / wait 轮询，fake ws）、`browser-actions.integration.test.ts`（真实浏览器全链路） |
+| 测试 | `ac-cdp-core/tests/perceive-viewport.test.ts`（坐标系 / 交互性 / FORM / offset）、`page-input.test.ts`（修饰键 / awaitPromise / scroll / attach / setViewport）、`ac-browser/tests/browser-origin.test.ts`（跨源 / tabs select / resize 不动用户页 / wait 轮询，fake ws）、`browser-actions.integration.test.ts`（真实浏览器全链路） |
 
 ## 五、裁决记录
 

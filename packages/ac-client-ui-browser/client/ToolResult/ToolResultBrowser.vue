@@ -1,7 +1,8 @@
 <!-- ToolResultBrowser.vue —— browser 工具结果展示
      支持：
        - 单动作：open / read / elements / query / screenshot / click / hover / type / press /
-         scroll / wait / logs / response_body / tabs / back / forward / reload / eval / close
+         scroll / resize / wait / logs / response_body / tabs / back / forward / reload / login /
+         background / eval / close
        - 批量：steps 模式 {status, count, results:[{step, action, repeat, result}]}（回显不带 params——
          摘要从结果字段派生，cr-1813；截图步可预览）
        - 错误：{status:'error', message, results?}（批量部分成功也完整展示）
@@ -78,6 +79,7 @@ const ACTION_META: Partial<Record<string, { icon: string; label: string; color: 
   type: { icon: 'keyboard', label: '输入', color: '#06b6d4' },
   press: { icon: 'corner-down-left', label: '按键', color: '#06b6d4' },
   scroll: { icon: 'arrow-down', label: '滚动', color: '#94a3b8' },
+  resize: { icon: 'maximize-2', label: '改视口', color: '#94a3b8' },
   wait: { icon: 'clock', label: '等待', color: '#94a3b8' },
   logs: { icon: 'scroll-text', label: '日志', color: '#f59e0b' },
   response_body: { icon: 'file-json', label: '响应体', color: '#f97316' },
@@ -136,6 +138,8 @@ function stepSummary(item: any): string {
       return `${(r.tabs || []).length} 个标签页`;
     case 'scroll':
       return r.scrollY != null ? `scrollY ${r.scrollY}${r.scrolled === false ? '（未滚动）' : ''}` : 'OK';
+    case 'resize':
+      return r.width != null ? `${r.width}×${r.height}${r.mobile ? '（手机模式）' : ''}` : 'OK';
     case 'wait':
       if (r.found === true) return `等到 ${r.text ? `「${r.text}」` : r.selector}`;
       if (r.found === false) return `未等到 ${r.text ? `「${r.text}」` : r.selector}（${r.waitedMs ?? '?'}ms）`;

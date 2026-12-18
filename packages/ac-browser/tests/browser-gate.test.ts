@@ -73,6 +73,13 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
     expect(String((allowed as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
   });
 
+  it('resize 归 observe 层（cr-1831）：observe 档不拦——有浏览器则真执行、无则启动失败文案，皆非门禁文案', async () => {
+    const ctx = await boot();
+    ctx.agents.register({ id: 'a5', model: 'm', levels: { browser: 'observe' } });
+    const r = await exec(ctx, 'a5', 'user~helper', 'resize');
+    if (!r.ok) expect(String((r as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
+  }, 90_000);
+
   it('只升不降：Agent manipulate 档 + 会话 observe 覆盖 → 仍放行 click', async () => {
     const ctx = await boot();
     ctx.agents.register({ id: 'a2', model: 'm', levels: { browser: 'manipulate' } });

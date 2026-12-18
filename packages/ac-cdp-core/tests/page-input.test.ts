@@ -6,6 +6,7 @@
 //     Promise 结果报可读错误
 //   · scroll 方向：down 取负 yDistance（CDP 正值 = 向上），手势锚视口中心
 //   · attach：DOM.enable 进域启用链；viewport:null 不覆盖设备度量
+//   · setViewport（cr-1831）：运行时重发设备度量，mobile 透传、走本 session
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { CdpClient } from '../src/client.ts';
@@ -91,5 +92,17 @@ describe('CdpPage.attach（弹窗跟随 / tabs select 的附着链）', () => {
     for (const m of ['Page.enable', 'Runtime.enable', 'Network.enable', 'Log.enable', 'DOM.enable']) expect(methods).toContain(m);
     expect(methods).not.toContain('Emulation.setDeviceMetricsOverride');
     expect(s.calls.filter((x) => x.method === 'Page.enable').every((x) => x.sessionId === 'sess-9')).toBe(true);
+  });
+});
+
+describe('setViewport（cr-1831 browser resize：运行时改设备度量）', () => {
+  it('open 缺省 1280×720 mobile:false；setViewport 重发设备度量、mobile 透传、走本 session', async () => {
+    const { s, p } = await page();
+    const metrics = () => s.calls.filter((x) => x.method === 'Emulation.setDeviceMetricsOverride');
+    expect(metrics().map((x) => x.params)).toEqual([{ width: 1280, height: 720, deviceScaleFactor: 1, mobile: false }]);
+    await p.setViewport({ width: 375, height: 812 }, true);
+    expect(metrics().at(-1)).toMatchObject({ sessionId: 'sess-1', params: { width: 375, height: 812, deviceScaleFactor: 1, mobile: true } });
+    await p.setViewport({ width: 1280, height: 720 });
+    expect(metrics().at(-1)!.params).toMatchObject({ width: 1280, height: 720, mobile: false });
   });
 });

@@ -12,6 +12,6 @@ export {
   browserPidOf, closeBrowserSettled, detachExternalBrowser, loginProfileDir,
   type LaunchedBrowser, type SweepStaleProfilesOptions, type CloseBrowserOptions,
 } from './launch.ts';
-export { CdpPage, type ElementLocate, type LocateResult, type DiagConsoleEntry, type DiagNetEntry } from './page.ts';
+export { CdpPage, DEFAULT_VIEWPORT, type ElementLocate, type LocateResult, type DiagConsoleEntry, type DiagNetEntry } from './page.ts';
 export { elementsCap, extractElements, serializeElements, extractText, type RefElement } from './perceive.ts';
 export type { CdpTargetInfo } from './protocol.ts';

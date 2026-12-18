@@ -132,6 +132,7 @@ import IconList from '~icons/lucide/list';
 import IconMousePointer2 from '~icons/lucide/mouse-pointer-2';
 import IconArrowDown from '~icons/lucide/arrow-down';
 import IconAppWindow from '~icons/lucide/app-window';
+import IconMaximize2 from '~icons/lucide/maximize-2';
 import IconCircle from '~icons/lucide/circle';
 // 检查更新象形（ActivityBar 更多菜单 + MobileMoreSheet 常用项——cr-332 归一：
 // 盾形勾选 = 「待确认的版本信息」；原两处一处内联 info 圆 i 形、一处
@@ -289,6 +290,7 @@ export const iconMap: Record<string, Component> = {
   'mouse-pointer-2': IconMousePointer2,
   'arrow-down': IconArrowDown,
   'app-window': IconAppWindow,
+  'maximize-2': IconMaximize2,
   circle: IconCircle,
   // 检查更新象形（见顶部 import 注释）
   'badge-check': IconBadgeCheck,
