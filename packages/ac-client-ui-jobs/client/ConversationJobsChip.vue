@@ -84,6 +84,9 @@ const running = computed(() => jobsSplit.value.running);
 const settledAll = computed(() => jobsSplit.value.settled);
 const settled = computed(() => settledAll.value.slice(0, SETTLED_CAP));
 const total = computed(() => scoped.value.length);
+/** 角标读数（cr-1857「活跃数优先」）：有运行中任务显活跃数——此刻用户关心「几个在跑」，
+ *  总数在 title / 弹层头；无活跃显总数（在场性回显）。色调同判据：有活跃红底 / 无活跃中性档 */
+const badgeCount = computed(() => (running.value.length > 0 ? running.value.length : total.value));
 /** 入口 title / aria-label 单一来源（cr-1792：div role=button 补键盘可达与读屏语义） */
 const chipLabel = computed(() => `本会话后台任务（运行中 ${running.value.length} · 终态 ${settledAll.value.length}）`);
 
@@ -123,7 +126,7 @@ function doKill(id: string) {
     @keydown.space.prevent="toggle"
   >
     <span class="cj-icon"><Icon name="terminal" :size="16" /></span>
-    <span class="ui-avatar-badge cj-count" :class="{ 'is-idle': running.length === 0 }">{{ total }}</span>
+    <span class="ui-avatar-badge cj-count" :class="{ 'is-idle': running.length === 0 }">{{ badgeCount }}</span>
 
     <transition name="fade">
       <div v-if="open" class="cj-panel" @click.stop>

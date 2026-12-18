@@ -13,7 +13,8 @@
 // ============================================================
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, toRef, watch, type Ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, toRef, watch, type Ref } from 'vue';
+
 import { Icon, StatusDot } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
@@ -36,10 +37,15 @@ const EMPTY_SET = new Set<string>();
 onMounted(() => board?.ensureStarted()); // 域件未装载 → 静默跳过（可摘除性）
 
 // ── 会话域清单（键就位 / 切换即换 ref；旧键 release——投影表随在场会话数有界）──
-let scoped: Ref<SubBoardEntry[] | null> | null = null;
+// scoped 须是 shallowRef：computed 读它的 .value 才有响应式依赖——此前是普通变量，
+// watch 赋值发生在 computed 首次求值之后时 computed 永远缓存 []（chip 间歇性不渲染。
+// cr-1857 真机复现：slotRender 首帧 owner data 为空、下一帧才带 conversationId——键到达
+// 时 computed 早已缓存 []；board 里会话域 ref 已就位 2 行、chip 仍 v-if 自隐）。
+// 包一层对象：shallowRef 对 Ref 类型入参会自动解包，嵌套 Ref 的类型被拍扁
+const scoped = shallowRef<{ inner: Ref<SubBoardEntry[] | null> | null }>({ inner: null });
 watch(conversationId, (cur, prev) => {
   if (prev) board?.releaseConversation(prev);
-  scoped = cur ? (board?.forConversation(cur) ?? null) : null;
+  scoped.value = { inner: cur ? (board?.forConversation(cur) ?? null) : null };
 }, { immediate: true });
 onUnmounted(() => { if (conversationId.value) board?.releaseConversation(conversationId.value); });
 
@@ -63,13 +69,17 @@ watch(conversationId, close);
 // ── 本会话清单（拆运行 / 终态——与运行跟踪面板同款判据）──
 /** 终态展示上限（会话头弹层比侧栏面板更紧凑） */
 const SETTLED_CAP = 8;
-const subs = computed(() => scoped?.value ?? []);
+const subs = computed(() => scoped.value.inner?.value ?? []);
+
 const running = computed(() => subs.value.filter((s) => s.displayStatus === 'running' && !s.deleted));
 const settledAll = computed(() => subs.value
   .filter((s) => s.displayStatus !== 'running' || s.deleted)
   .sort((a, b) => b.updatedAt - a.updatedAt));
 const settled = computed(() => settledAll.value.slice(0, SETTLED_CAP));
 const total = computed(() => subs.value.length);
+/** 角标读数（cr-1857「活跃数优先」，与 ConversationJobsChip 同口径）：有运行中子 Agent
+ *  显活跃数，无活跃显总数；色调同判据：有活跃红底 / 无活跃中性档 */
+const badgeCount = computed(() => (running.value.length > 0 ? running.value.length : total.value));
 /** 入口 title / aria-label 单一来源（cr-1792：div role=button 补键盘可达与读屏语义） */
 const chipLabel = computed(() => `本会话子Agent 调用（运行中 ${running.value.length} · 终态 ${settledAll.value.length}）`);
 
@@ -121,7 +131,8 @@ function openView(s: SubBoardEntry): void {
     @keydown.space.prevent="toggle"
   >
     <span class="cs-icon"><Icon name="bot" :size="16" /></span>
-    <span class="ui-avatar-badge cs-count" :class="{ 'is-idle': running.length === 0 }">{{ total }}</span>
+    <span class="ui-avatar-badge cs-count" :class="{ 'is-idle': running.length === 0 }">{{ badgeCount }}</span>
+
 
     <transition name="fade">
       <div v-if="open" class="cs-panel" @click.stop>

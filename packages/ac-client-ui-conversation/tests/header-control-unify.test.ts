@@ -54,12 +54,18 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
     expect(jobs).toMatch(/@keydown\.enter/);
   });
 
-  it('任务 chip 计数角标回显总数（运行 + 终态，cr-1845）：不再按运行数门控；全部收束退中性档——红底只陈述「有任务在跑」', () => {
-    expect(jobs).toMatch(/<span class="ui-avatar-badge cj-count" :class="\{ 'is-idle': running\.length === 0 \}">\{\{ total \}\}<\/span>/);
+  it('任务 chip 计数角标「活跃数优先」（cr-1845 总数回显 → cr-1857 修订）：有运行中任务显活跃数、无活跃显总数（运行 + 终态）；不按运行数门控；全部收束退中性档——红底只陈述「有任务在跑」', () => {
+    const badge = (count: string) => `<span class="ui-avatar-badge {CLS}" :class="{ 'is-idle': running.length === 0 }">{{ ${count} }}</span>`;
+    const badgeRe = (cls: string, count: string) => new RegExp(
+      badge(count).replace('{CLS}', cls).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    expect(jobs).toMatch(badgeRe('cj-count', 'badgeCount'));
+    expect(jobs).toMatch(/const badgeCount = computed\(\(\) => \(running\.value\.length > 0 \? running\.value\.length : total\.value\)\)/);
     expect(jobs).not.toMatch(/v-if="running\.length > 0"[^>]*ui-avatar-badge/);
     expect(jobs).toMatch(/\.cj-count\.is-idle\s*\{[^}]*background:\s*var\(--bg-inset\)[^}]*color:\s*var\(--text-2\)/);
-    // 子Agent chip 同口径（cr-1846）：总数恒显、无运行数门控、收束退中性档；键盘可达
-    expect(subagents).toMatch(/<span class="ui-avatar-badge cs-count" :class="\{ 'is-idle': running\.length === 0 \}">\{\{ total \}\}<\/span>/);
+    // 子Agent chip 同口径（cr-1846 归位 → cr-1857 同步）：活跃数优先、无运行数门控、收束退中性档；键盘可达
+    expect(subagents).toMatch(badgeRe('cs-count', 'badgeCount'));
+    expect(subagents).toMatch(/const badgeCount = computed\(\(\) => \(running\.value\.length > 0 \? running\.value\.length : total\.value\)\)/);
+
     expect(subagents).toMatch(/\.cs-count\.is-idle\s*\{[^}]*background:\s*var\(--bg-inset\)[^}]*color:\s*var\(--text-2\)/);
     expect(subagents).toContain('role="button"');
     expect(subagents).toContain('tabindex="0"');
