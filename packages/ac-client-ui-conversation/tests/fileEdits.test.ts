@@ -9,7 +9,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
-  extractFileEdits, sessionFilesOf, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf,
+  extractFileEdits, sessionFilesOf, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf, textLines,
   type VersionEntryLike,
 } from '../client/fileEdits.ts';
 import type { ChatMessage } from '../client/types.ts';
@@ -262,5 +262,14 @@ describe('timelineTruncation —— GC 截断标注', () => {
     // 已过期但 GC 未跑（链尾 40 天前）→ 0 而非负数；空链 = 无标注
     expect(timelineTruncation([entry({ next: 'h9', ts: now - 40 * 86_400_000 })], limits, now).expiresInDays).toBe(0);
     expect(timelineTruncation([], limits, now)).toEqual({ capped: false, expiresInDays: null });
+  });
+});
+
+describe('textLines —— 全文行数口径（cr-1827：概览徽章与右栏全文同源）', () => {
+  it('尾随换行的末位空串不是真实行；无尾换行 / 空串 / 仅换行', () => {
+    expect(textLines('a\nb\n')).toEqual(['a', 'b']);
+    expect(textLines('a\nb')).toEqual(['a', 'b']);
+    expect(textLines('')).toEqual(['']);
+    expect(textLines('\n')).toEqual(['']);
   });
 });

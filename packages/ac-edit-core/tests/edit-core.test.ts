@@ -12,6 +12,8 @@ import {
   countLineChanges,
   summarizeEdits,
   generateDiffString,
+  generateDiffLines,
+  formatDiffLines,
   withFileMutationQueue,
   applyEditBatch,
   detectLineEnding,
@@ -168,6 +170,55 @@ describe('变更摘要与 diff 文本（cr-1663：edit 成功路径只出摘要�
     // cr-1828：CRLF → LF 行尾收敛不计增删；真改一行仍按 1/1 计
     expect(countLineChanges('a\r\nb\r\n', 'a\nb\n')).toEqual({ added: 0, removed: 0 });
     expect(countLineChanges('a\r\nb\r\n', 'a\nB\n')).toEqual({ added: 1, removed: 1 });
+  });
+});
+
+describe('结构化 diff 行 generateDiffLines（cr-1827：渲染面双行号随行；文本派生自同一结构）', () => {
+  it('插入两行：add 带新号（旧号 null）、ctx 双号按块偏移对齐', () => {
+    const oldText = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'l10'].join('\n');
+    const newText = ['l1', 'l2', 'l3', 'N1', 'N2', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'l10'].join('\n');
+    const d = generateDiffLines(oldText, newText, 1);
+    expect(d.firstChangedLine).toBe(4);
+    expect(d.diffAdded).toBe(2);
+    expect(d.diffRemoved).toBe(0);
+    expect(d.lines).toEqual([
+      { kind: 'ctx', oldNum: 3, newNum: 3, text: 'l3' },
+      { kind: 'add', oldNum: null, newNum: 4, text: 'N1' },
+      { kind: 'add', oldNum: null, newNum: 5, text: 'N2' },
+      { kind: 'ctx', oldNum: 4, newNum: 6, text: 'l4' },
+    ]);
+  });
+
+  it('改写 + 追加两处远隔变更：hunk 间 sep 行；del 带旧号（新号 null）、追加行新号续接', () => {
+    const oldLines = Array.from({ length: 20 }, (_, i) => `l${i + 1}`);
+    const next = [...oldLines];
+    next[1] = 'X';
+    next.push('tail');
+    const d = generateDiffLines(oldLines.join('\n'), next.join('\n'), 1);
+    expect(d.lines.filter((l) => l.kind === 'sep')).toEqual([{ kind: 'sep', oldNum: null, newNum: null, text: '' }]);
+    expect(d.lines).toContainEqual({ kind: 'del', oldNum: 2, newNum: null, text: 'l2' });
+    expect(d.lines).toContainEqual({ kind: 'add', oldNum: null, newNum: 2, text: 'X' });
+    expect(d.lines).toContainEqual({ kind: 'ctx', oldNum: 20, newNum: 20, text: 'l20' });
+    expect(d.lines.at(-1)).toEqual({ kind: 'add', oldNum: null, newNum: 21, text: 'tail' });
+    expect(d).toMatchObject({ firstChangedLine: 2, diffAdded: 2, diffRemoved: 1 });
+  });
+
+  it('文本派生自同一结构：formatDiffLines(generateDiffLines) ≡ generateDiffString（多块 / 空行 / 无变更 / 空文件）', () => {
+    const cases: Array<[string, string, number]> = [
+      ['a\nb\nc', 'a\nX\nc', 1],
+      ['l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10', 'l1\nl2\nl3\nN1\nN2\nl4\nl5\nl6\nl7\nl8\nl9\nl10', 1],
+      ['a\n\nb', 'a\n \nb', 4], // 空行改写：文本行带尾随空格（既有契约原样）
+      ['same', 'same', 3], // 无变更 → 「（无变更）」
+      ['', 'x\ny', 2],
+    ];
+    for (const [o, n, ctx] of cases) {
+      const s = generateDiffString(o, n, ctx);
+      const d = generateDiffLines(o, n, ctx);
+      expect(formatDiffLines(d.lines)).toBe(s.diff);
+      expect(d.diffAdded).toBe(s.diffAdded);
+      expect(d.diffRemoved).toBe(s.diffRemoved);
+      expect(d.firstChangedLine).toBe(s.firstChangedLine);
+    }
   });
 });
 

@@ -35,7 +35,7 @@ import type { ShellAdminPort } from './face-shell.ts';
 import { readCatalogSnapshot } from './face-shell.ts';
 import { SnapshotStore, SNAPSHOT_MAX_BYTES } from 'ac-file-snapshots/src/store.ts';
 import { GC_DEFAULTS, VersionStore, versionPathKey } from 'ac-file-snapshots/src/versions.ts';
-import { generateDiffString } from 'ac-edit-core';
+import { generateDiffLines, formatDiffLines } from 'ac-edit-core';
 import { runNativePickFolder } from 'ac-workspace/src/native-dialog.ts';
 import { runNativeOpen } from 'ac-workspace/src/native-open.ts';
 import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac-workspace/src/open-targets.ts';
@@ -398,8 +398,10 @@ function registerFileVersions(web: WebFace, deps: FaceOpsDeps): void {
     const after = store.readBlob(pathKey, reqHex(p, 'to', 64));
     if (before === null || after === null) return { available: false };
     // 上下文行数 3 = cr-1653 拒绝引导同口径
-    const r = generateDiffString(before, after, 3);
-    return { available: true, diff: r.diff, added: r.diffAdded, removed: r.diffRemoved };
+    // cr-1827：同一比对结果两形态并出——lines（结构化：kind / 双行号 / 文本，渲染面
+    // 直取，不再从文本反解析）+ diff（文本契约不变：提示词 / 版本保护消费面）
+    const r = generateDiffLines(before, after, 3);
+    return { available: true, lines: r.lines, diff: formatDiffLines(r.lines), added: r.diffAdded, removed: r.diffRemoved };
   });
   web.registerRpc('fileVersions/content', (params) => {
     const p = obj(params);

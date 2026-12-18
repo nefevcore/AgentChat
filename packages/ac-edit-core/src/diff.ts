@@ -2,8 +2,11 @@
 // ac-edit-core/src/diff.ts —— 变更摘要与 unified diff 文本
 //
 //   · summarizeEdits     —— 编辑位置已知的变更摘要（首变更行 + 行级增删计数，O(edits)）
-//   · generateDiffString —— 全量逐行比对（Myers 内核）的 diff 文本——前端文件编辑面板 /
-//                          版本保护 since-read diff 消费；edit 成功路径不渲染（cr-1663）
+//   · generateDiffLines  —— 全量逐行比对（Myers 内核）的结构化 diff 行（双行号随行，
+//                          cr-1827）——前端渲染面（文件编辑面板 / edit 工具卡）消费
+//   · generateDiffString —— 同一比对结果的 diff 文本（formatDiffLines 派生，字符串契约
+//                          不变）：版本保护 since-read / 提示词等文本消费面；edit 成功
+//                          路径不渲染（cr-1663）
 //   · countLineChanges   —— 整文件行级增删统计（write 覆盖 / str_replace_editor）
 // ============================================================
 
@@ -142,24 +145,41 @@ function mergeLineRanges(oldRanges: LineRange[], newRanges: LineRange[]): Merged
 }
 
 // ============================================================
-// Diff 文本生成（全量逐行比对——前端面板 / 版本保护消费）
+// Diff 生成（全量逐行比对——前端渲染面 / 版本保护 / 提示词消费）
 // ============================================================
 
+/** diff 行的结构化形态（cr-1827）：kind + 所在侧的 1-based 行号（另一侧 null）
+ *  + 行文本（不含前缀）。sep = hunk 间省略分隔（字符串形态的「...」）。 */
+export interface DiffLine {
+  kind: 'add' | 'del' | 'ctx' | 'sep';
+  /** 旧文件行号（del / ctx 行；add / sep = null） */
+  oldNum: number | null;
+  /** 新文件行号（add / ctx 行；del / sep = null） */
+  newNum: number | null;
+  text: string;
+}
+
+export interface DiffLines {
+  /** 无变更 = 空数组 */
+  lines: DiffLine[];
+  /** 第一个变更所在的行号（1-based，旧文件） */
+  firstChangedLine: number | undefined;
+  diffAdded: number;
+  diffRemoved: number;
+}
+
 /**
- * 生成 unified diff 风格的输出。
- * 返回 diff 文本和第一个变更所在的行号（1-based）。
+ * 全量逐行比对 → 结构化 diff 行（cr-1827）：渲染面按行取 kind / 双行号 / 文本，
+ * 不再从 diff 文本反解析——文本形态只带单列行号（ctx 带旧号、add 带新号），插入
+ * 后非单调，读者分不清是哪一侧的号；双行号随行携带即无歧义。
  */
-export function generateDiffString(
-  oldContent: string,
-  newContent: string,
-  contextLines = 4,
-): { diff: string; firstChangedLine: number | undefined; diffAdded: number; diffRemoved: number } {
+export function generateDiffLines(oldContent: string, newContent: string, contextLines = 4): DiffLines {
   const oldLines = oldContent.split('\n');
   const newLines = newContent.split('\n');
 
   const changes = computeChanges(oldLines, newLines);
   if (changes.length === 0) {
-    return { diff: '（无变更）', firstChangedLine: undefined, diffAdded: 0, diffRemoved: 0 };
+    return { lines: [], firstChangedLine: undefined, diffAdded: 0, diffRemoved: 0 };
   }
 
   // LCS 变更块 → 渲染范围
@@ -170,6 +190,33 @@ export function generateDiffString(
     newEnd: c.newEnd,
   }));
   return renderDiff(oldLines, newLines, merged, contextLines);
+}
+
+/**
+ * 结构化 diff 行 → diff 文本（既有字符串契约：`- 12 内容` / `+ 12 内容` /
+ * `  12 内容` / `...`——add 行带新文件行号，del / ctx 行带旧文件行号；
+ * 无变更 = 「（无变更）」）。文本形态的消费方 = 提示词 / 版本保护 since-read；
+ * 渲染面走 generateDiffLines。
+ */
+export function formatDiffLines(lines: DiffLine[]): string {
+  if (lines.length === 0) return '（无变更）';
+  return lines.map(formatDiffLine).join('\n');
+}
+
+function formatDiffLine(l: DiffLine): string {
+  if (l.kind === 'sep') return '...';
+  const sign = l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' ';
+  return `${sign} ${l.kind === 'add' ? l.newNum : l.oldNum} ${l.text}`;
+}
+
+/** 全量 diff 文本（generateDiffLines + formatDiffLines 的合成——文本消费面入口） */
+export function generateDiffString(
+  oldContent: string,
+  newContent: string,
+  contextLines = 4,
+): { diff: string; firstChangedLine: number | undefined; diffAdded: number; diffRemoved: number } {
+  const d = generateDiffLines(oldContent, newContent, contextLines);
+  return { diff: formatDiffLines(d.lines), firstChangedLine: d.firstChangedLine, diffAdded: d.diffAdded, diffRemoved: d.diffRemoved };
 }
 
 interface Change {
@@ -319,7 +366,7 @@ function mergeAdjacentChanges(changes: Change[]): Change[] {
 }
 
 // ============================================================
-// 渲染（generateDiffString 专用——cr-1663 后 edit 成功路径不再渲染文本）
+// 渲染（结构化 diff 行——generateDiffLines 专用；文本形态经 formatDiffLines 派生）
 // ============================================================
 
 function renderDiff(
@@ -327,8 +374,8 @@ function renderDiff(
   newLines: string[],
   merged: MergedRange[],
   contextLines: number,
-): { diff: string; firstChangedLine: number | undefined; diffAdded: number; diffRemoved: number } {
-  const diffLines: string[] = [];
+): DiffLines {
+  const lines: DiffLine[] = [];
   let firstChangedLine: number | undefined;
   // 行级增删统计（工具卡 Label 的 +N -M 数据源）
   let diffAdded = 0;
@@ -339,14 +386,14 @@ function renderDiff(
     const ctxStart = Math.max(0, r.oldStart - contextLines);
     const ctxEnd = Math.min(oldLines.length, r.oldEnd + contextLines);
 
-    // 上下文头部
-    if (diffLines.length > 0) {
-      diffLines.push('...');
+    // hunk 间省略分隔
+    if (lines.length > 0) {
+      lines.push({ kind: 'sep', oldNum: null, newNum: null, text: '' });
     }
 
-    // 上下文行（变更前）
+    // 上下文行（变更前）：旧行 i 对齐新行 i + 本块起始偏移
     for (let i = ctxStart; i < r.oldStart; i++) {
-      diffLines.push(`  ${i + 1} ${oldLines[i]}`);
+      lines.push({ kind: 'ctx', oldNum: i + 1, newNum: i + 1 + (r.newStart - r.oldStart), text: oldLines[i] });
     }
 
     // 变更行
@@ -355,21 +402,21 @@ function renderDiff(
     }
 
     for (let i = r.oldStart; i < r.oldEnd; i++) {
-      diffLines.push(`- ${i + 1} ${oldLines[i]}`);
+      lines.push({ kind: 'del', oldNum: i + 1, newNum: null, text: oldLines[i] });
       diffRemoved++;
     }
-    for (let i = r.newStart; i < r.newEnd; i++) {
-      diffLines.push(`+ ${i + 1} ${newLines[i]}`);
+    for (let j = r.newStart; j < r.newEnd; j++) {
+      lines.push({ kind: 'add', oldNum: null, newNum: j + 1, text: newLines[j] });
       diffAdded++;
     }
 
-    // 上下文行（变更后）
+    // 上下文行（变更后）：旧行 i 对齐新行 i + 本块长度差
     for (let i = r.oldEnd; i < ctxEnd; i++) {
-      diffLines.push(`  ${i + 1} ${oldLines[i]}`);
+      lines.push({ kind: 'ctx', oldNum: i + 1, newNum: i + 1 + (r.newEnd - r.oldEnd), text: oldLines[i] });
     }
   }
 
-  return { diff: diffLines.join('\n'), firstChangedLine, diffAdded, diffRemoved };
+  return { lines, firstChangedLine, diffAdded, diffRemoved };
 }
 
 // ============================================================

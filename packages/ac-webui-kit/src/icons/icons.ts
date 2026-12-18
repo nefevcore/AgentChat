@@ -10,6 +10,7 @@ import type { Component } from 'vue';
 import IconMessageCircle from '~icons/lucide/message-circle';
 import IconUsers from '~icons/lucide/users';
 import IconFolder from '~icons/lucide/folder';
+import IconColumns2 from '~icons/lucide/columns-2';
 import IconActivity from '~icons/lucide/activity';
 import IconSettings from '~icons/lucide/settings';
 import IconMoreHorizontal from '~icons/lucide/more-horizontal';
@@ -216,6 +217,7 @@ export const iconMap: Record<string, Component> = {
   'rotate-ccw': IconRotateCcw,
   'external-link': IconExternalLink,
   'book-open': IconBookOpen,
+  'columns-2': IconColumns2, // 单栏 / 双栏对照切换（cr-1830）
   star: IconStar,
   info: IconInfo,
   wrench: IconWrench,

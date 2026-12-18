@@ -403,3 +403,11 @@ export function timelineTruncation(
     expiresInDays: days <= RETENTION_WARN_DAYS ? Math.max(days, 0) : null,
   };
 }
+
+/** 文本 → 行列表（cr-1827）：尾随换行产生的末位空串不是真实行（源码常以换行结束，
+ *  split 会多出一个空串）——行数 = 返回数组长度，调用方不再各写一套剥尾算法。 */
+export function textLines(text: string): string[] {
+  const ls = text.split('\n');
+  if (ls.length > 1 && ls[ls.length - 1] === '') ls.pop();
+  return ls;
+}

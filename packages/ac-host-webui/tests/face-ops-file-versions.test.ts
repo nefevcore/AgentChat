@@ -104,9 +104,17 @@ describe('fileVersions/diff|content —— blob 读面（cr-1664）', () => {
     const { key, store } = seedChain(FILE);
     const chain = store.readChain(key);
     const rpc = captureRpc();
-    const r = await rpc('fileVersions/diff', { pathKey: key, from: chain[2].next, to: chain[3].next }) as { available: boolean; diff: string; added: number; removed: number };
+    const r = await rpc('fileVersions/diff', { pathKey: key, from: chain[2].next, to: chain[3].next }) as { available: boolean; diff: string; lines: unknown[]; added: number; removed: number };
     expect(r.available).toBe(true);
     expect(r.diff).toBe(generateDiffString('X1\nL2\nL3\n', 'X1\nL2\nY3\n', 3).diff);
+    // cr-1827：结构化行随帧并出（del 带旧号 / add 带新号 / ctx 双号）——渲染面直取，文本契约不变
+    expect(r.lines).toEqual([
+      { kind: 'ctx', oldNum: 1, newNum: 1, text: 'X1' },
+      { kind: 'ctx', oldNum: 2, newNum: 2, text: 'L2' },
+      { kind: 'del', oldNum: 3, newNum: null, text: 'L3' },
+      { kind: 'add', oldNum: null, newNum: 3, text: 'Y3' },
+      { kind: 'ctx', oldNum: 4, newNum: 4, text: '' },
+    ]);
     expect([r.added, r.removed]).toEqual([1, 1]);
     expect(r.diff).toContain('+ 3 Y3');
     expect(r.diff).toContain('- 3 L3');

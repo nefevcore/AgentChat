@@ -24,21 +24,21 @@ async function mountCard(data: Record<string, unknown>): Promise<Mount> {
 
 const DIFF = ['- 1 旧行', '+ 1 新行', '  2 上下文', '...', '+ 4 新增块'].join('\n');
 
-describe('edit 卡 · diff 逐行拆分染色（cr-896 行为锁）', () => {
-  it('按换行符拆行：每行独立 .diff-line，类名按前缀分派', async () => {
+describe('edit 卡 · diff 逐行拆分染色（cr-896 行为锁；cr-1827 行模型经 DiffView 渲染）', () => {
+  it('按换行符拆行：每行独立 .dv-line，类名按 kind 分派；符号 / 行号 / 正文分格', async () => {
     const { root, unmount } = await mountCard({ path: 'a.ts', diff: DIFF });
-    const lines = Array.from(root.querySelectorAll('.diff-line'));
+    const lines = Array.from(root.querySelectorAll('.dv-line'));
     expect(lines.length).toBe(5); // 单元素数组 = split 字面 \\n 回归即红
-    expect(lines.map((l) => l.className)).toEqual(['diff-line diff-del', 'diff-line diff-add', 'diff-line diff-ctx', 'diff-line diff-sep', 'diff-line diff-add']);
-    expect(lines[0].textContent?.trim()).toBe('- 1 旧行'); // 行内容不串行
+    expect(lines.map((l) => l.className)).toEqual(['dv-line is-del', 'dv-line is-add', 'dv-line is-ctx', 'dv-line is-sep', 'dv-line is-add']);
+    expect(Array.from(lines[0].children).map((c) => c.textContent)).toEqual(['-', '1', '旧行']); // 行内容不串行；单号列（cr-1830）
     unmount();
   });
 
   it('del 行只含自身文本（整卡一坨红的回归形态不再出现）', async () => {
     const { root, unmount } = await mountCard({ path: 'a.ts', diff: DIFF });
-    const del = root.querySelector('.diff-del .diff-content');
-    expect(del?.textContent).toBe('- 1 旧行');
-    expect(root.querySelectorAll('.diff-del').length).toBe(1);
+    const del = root.querySelector('.is-del .dv-text');
+    expect(del?.textContent).toBe('旧行');
+    expect(root.querySelectorAll('.is-del').length).toBe(1);
     unmount();
   });
 
@@ -46,6 +46,24 @@ describe('edit 卡 · diff 逐行拆分染色（cr-896 行为锁）', () => {
     const { root, unmount } = await mountCard({ path: 'a.ts', diff: 'just plain text' });
     expect(root.querySelectorAll('.diff-line').length).toBe(0);
     expect(root.querySelector('.edit-plain-text')).toBeTruthy();
+    unmount();
+  });
+});
+
+describe('edit 卡 · cr-1663 后的成功结果（无 diff 文本）：徽章读 diff_added/removed，正文回落 readback（cr-1827）', () => {
+  it('不再恒显「0 处替换」；统计 = +N -M；正文 = readback 纯文本', async () => {
+    const { root, unmount } = await mountCard({ path: 'a.ts', diff_added: 3, diff_removed: 1, first_changed_line: 12, readback: '  10 ctx\n  11 ctx' });
+    expect(root.querySelector('.cc-controls')?.textContent).toContain('+3 -1');
+    expect(root.querySelector('.cc-controls')?.textContent).not.toContain('0 处替换');
+    expect(root.querySelector('.cc-controls')?.textContent).toContain('L12');
+    expect(root.querySelector('.dv-line')).toBeNull();
+    expect(root.querySelector('.edit-plain-text')?.textContent).toContain('10 ctx');
+    unmount();
+  });
+
+  it('存量结果（cr-1663 前）：edits_applied 徽章保留', async () => {
+    const { root, unmount } = await mountCard({ path: 'a.ts', edits_applied: 2, diff: DIFF });
+    expect(root.querySelector('.cc-controls')?.textContent).toContain('2 处替换');
     unmount();
   });
 });

@@ -3,10 +3,13 @@
 // 删项 = 破坏性（须按版本走）。生成/维护：本文件是【提供方声明】，可手改；
 // sandbox/compile-channel/codemod.mjs 只是首次迁移的脚本。
 export { default as CodeCard } from './CodeCard.vue';
+export { default as DiffView } from './DiffView.vue';
 export { default as MarkdownCard } from './MarkdownCard.vue';
 export { default as ScrollableViewport } from './ScrollableViewport.vue';
 export { default as SlotOutlet } from './SlotOutlet.vue';
 export * from './codeFence.ts';
+export * from './diffView.ts';
+export type { DiffLayout } from './DiffView.vue';
 export * from './hljs-languages.ts';
 export * from './logger.ts';
 export * from './markdownMath.ts';

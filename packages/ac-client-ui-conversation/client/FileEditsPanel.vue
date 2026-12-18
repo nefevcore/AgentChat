@@ -29,11 +29,12 @@ import { useClientContext } from 'ac-client-runtime';
 import { openLocalFile, openWith } from 'ac-client-ui-workspace/client/api';
 import { useOpenWithMenu, optionsFor, effectiveMainChoice } from 'ac-client-ui-workspace/client/api';
 import { OpenWithButton } from 'ac-client-ui-workspace/client/api';
+import { DiffView, type DiffViewLine, type DiffLayout } from 'ac-client-ui-renderer/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { parseDialogId } from './feed.ts';
 import { useFeedStore } from './feedStore.ts';
 import {
-  extractFileEdits, sessionFilesOf, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf,
+  extractFileEdits, sessionFilesOf, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf, textLines,
   type FileEditEvent, type VersionEntryLike, type VersionNode, type VersionGroup,
   type SessionDelta, type VersionLimits, type TimelineTruncation,
 } from './fileEdits.ts';
@@ -138,8 +139,8 @@ async function refreshDeltaStats(): Promise<void> {
         // 本会话新建：全文皆新增——拉终版数行
         const c = await rpc.call<{ available: boolean; content?: string }>('fileVersions/content', { pathKey: r.pathKey, hash: d.to });
         if (seq !== deltaSeq) return;
-        const lines = c.available ? (c.content ?? '').split('\n').length - ((c.content ?? '').endsWith('\n') ? 1 : 0) : 0;
-        deltaStats.value.set(key, { added: lines, removed: 0 });
+        // 行数口径与右栏全文同源（textLines：尾随换行产生的末位空串不是真实行）
+        deltaStats.value.set(key, { added: c.available ? textLines(c.content ?? '').length : 0, removed: 0 });
         continue;
       }
       const x = await rpc.call<{ available: boolean; added?: number; removed?: number }>(
@@ -335,8 +336,14 @@ const toNode = computed(() => {
 });
 
 type PaneKind = 'diff' | 'content' | 'added' | 'unavailable';
-interface Pane { kind: PaneKind; text: string; added: number; removed: number; note: string }
-const NONE_PANE: Pane = { kind: 'unavailable', text: '', added: 0, removed: 0, note: '' };
+/** 右栏行模型（DiffView 直取，cr-1827）：diff = 宿主结构化行（双行号随行）；
+ *  content / added = 全文按新号编行 */
+interface Pane { kind: PaneKind; lines: DiffViewLine[]; added: number; removed: number; note: string }
+const NONE_PANE: Pane = { kind: 'unavailable', lines: [], added: 0, removed: 0, note: '' };
+/** 全文 → 行模型（单号新号列；added 的行数 = 数组长度，同一口径） */
+function fullTextLines(text: string): DiffViewLine[] {
+  return textLines(text).map((t, i): DiffViewLine => ({ kind: 'ctx', oldNum: null, newNum: i + 1, text: t }));
+}
 const pane = ref<Pane>(NONE_PANE);
 const paneLoading = ref(false);
 const paneCache = new Map<string, Pane>();
@@ -398,28 +405,29 @@ async function loadPane(key: string | null): Promise<void> {
     if (fullText.value) {
       const text = await contentOf(c.pathKey, r.to);
       if (seq !== paneSeq) return;
-      put(text === null ? { ...NONE_PANE, note: '内容未留档' } : { kind: 'content', text, added: 0, removed: 0, note: '' });
+      put(text === null ? { ...NONE_PANE, note: '内容未留档' } : { kind: 'content', lines: fullTextLines(text), added: 0, removed: 0, note: '' });
       return;
     }
     if (r.from === null) {
       // 无基准版本（本会话新建 / 链首）——全文皆新增
       const text = await contentOf(c.pathKey, r.to);
       if (seq !== paneSeq) return;
-      const lines = text === null ? 0 : text.split('\n').length;
+      const lines = text === null ? [] : fullTextLines(text);
       put(text === null ? { ...NONE_PANE, note: '内容未留档' }
-        : { kind: 'added', text, added: lines, removed: 0, note: sel.value?.kind === 'delta' ? '本会话新建——全文皆新增' : '' });
+        : { kind: 'added', lines, added: lines.length, removed: 0, note: sel.value?.kind === 'delta' ? '本会话新建——全文皆新增' : '' });
       return;
     }
-    const d = await rpc.call<{ available: boolean; diff?: string; added?: number; removed?: number }>(
+    // cr-1827：结构化行随帧（lines——kind / 双行号 / 文本），渲染面直取；不再从 diff 文本反解析
+    const d = await rpc.call<{ available: boolean; lines?: DiffViewLine[]; added?: number; removed?: number }>(
       'fileVersions/diff', { pathKey: c.pathKey, from: r.from, to: r.to },
     );
     if (seq !== paneSeq) return;
-    if (d.available) { put({ kind: 'diff', text: d.diff ?? '', added: d.added ?? 0, removed: d.removed ?? 0, note: '' }); return; }
+    if (d.available) { put({ kind: 'diff', lines: Array.isArray(d.lines) ? d.lines : [], added: d.added ?? 0, removed: d.removed ?? 0, note: '' }); return; }
     // 基准内容未留档（外部修改后的中间态只记哈希）——回落终版全文
     const text = await contentOf(c.pathKey, r.to);
     if (seq !== paneSeq) return;
     put(text === null ? { ...NONE_PANE, note: '内容未留档' }
-      : { kind: 'content', text, added: 0, removed: 0, note: '基准版本内容未留档——显示该版全文' });
+      : { kind: 'content', lines: fullTextLines(text), added: 0, removed: 0, note: '基准版本内容未留档——显示该版全文' });
   } catch {
     if (seq === paneSeq) { pane.value = NONE_PANE; paneLoading.value = false; }
   }
@@ -497,37 +505,6 @@ watch(sel, async () => {
   const i = sel.value?.kind === 'node' ? sel.value.index : null;
   if (i === null || !listEl.value) return;
   listEl.value.querySelector(`[data-idx="${i}"]`)?.scrollIntoView({ block: 'nearest' });
-});
-
-// ── diff 行解析（generateDiffString 输出：'- 12 内容' / '+ 12 内容' / '  12 内容' / '...'）
-interface DiffLine { kind: 'add' | 'del' | 'ctx' | 'sep' | 'plain'; sign: string; num: string; text: string }
-const DIFF_LINE_RE = /^([+\- ]) (\d+)(?: (.*))?$/;
-function parseDiffLine(raw: string): DiffLine {
-  // CRLF 文件：split('\n') 后行尾残留 '\r'——先剥（否则正则失配全落容错分支）
-  const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
-  if (line === '...') return { kind: 'sep', sign: '', num: '', text: line };
-  const m = DIFF_LINE_RE.exec(line);
-  if (m) {
-    const sign = m[1] === ' ' ? '' : m[1];
-    return { kind: sign === '+' ? 'add' : sign === '-' ? 'del' : 'ctx', sign, num: m[2], text: String(m[3]) }; // 可选组缺席时 exec 得 null——String() 归空串
-  }
-  return { kind: 'ctx', sign: '', num: '', text: line }; // 非约定格式（容错）：整行入正文列
-}
-const lines = computed<DiffLine[]>(() => {
-  const p = pane.value;
-  if (p.kind === 'diff') return p.text.split('\n').map(parseDiffLine);
-  if (p.kind === 'content' || p.kind === 'added') {
-    return p.text.split('\n').map((text, i): DiffLine => ({ kind: p.kind === 'added' ? 'add' : 'plain', sign: p.kind === 'added' ? '+' : '', num: String(i + 1), text }));
-  }
-  return [];
-});
-/** 行号列宽：按渲染行最大行号位数动态（定宽在多位数下溢出与正文重叠）。
- *  全局 border-box：width 须含 padding(6+10) + border(1)，数字净宽 N×1ch 之外补 17px 常量 */
-const NUM_COL_EXTRA_PX = 17;
-const numColWidth = computed(() => {
-  let max = 0;
-  for (const l of lines.value) if (l.num.length > max) max = l.num.length;
-  return `calc(${Math.max(max, 2)}ch + ${NUM_COL_EXTRA_PX}px)`;
 });
 
 const TOOL_LABEL: Record<string, string | undefined> = { write: '写入', edit: '编辑', str_replace_editor: '替换', pwsh: 'shell 命令', bash: 'shell 命令' };
@@ -610,6 +587,11 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
 
 /** diff 自动换行（缺省关 = 横向滚动——与预览页代码视图同语义；深行对照时开启软换行） */
 const wrap = ref(false);
+/** diff 布局（cr-1830）：unified 单栏（缺省）/ split 双栏——面板级记忆（与 wrap 同档：
+ *  选区卸载即回缺省）。窄面板（<760）双栏每半不足 ~250px，强制回落单栏 */
+const diffLayout = ref<DiffLayout>('unified');
+const effectiveLayout = computed<DiffLayout>(() => (ui.auxWidth < 760 ? 'unified' : diffLayout.value));
+function toggleLayout(): void { diffLayout.value = diffLayout.value === 'unified' ? 'split' : 'unified'; }
 const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }];
 </script>
 
@@ -683,6 +665,18 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
           </span>
           <Tooltip :text="wrap ? '自动换行：开 · 点击关闭' : '自动换行：关 · 点击开启'" placement="bottom">
             <IconAction icon="wrap-text" label="自动换行" :size="14" suppress-title :class="{ on: wrap }" @click="wrap = !wrap" />
+          </Tooltip>
+          <!-- 单栏 / 双栏（cr-1830）：常见 diff 两形态；全文视图无 diff 语义——仅变更视图露出 -->
+          <Tooltip v-if="!fullText" :text="effectiveLayout === 'split' ? '双栏对照 · 点击切单栏' : '单栏对照 · 点击切双栏'" placement="bottom">
+            <IconAction
+              icon="columns-2"
+              label="切换单栏 / 双栏"
+              :size="14"
+              suppress-title
+              :class="{ on: effectiveLayout === 'split' }"
+              :disabled="ui.auxWidth < 760 && diffLayout !== 'unified'"
+              @click="toggleLayout"
+            />
           </Tooltip>
           <!-- 复制右栏所见版本的全文（copied 态绿勾 2s） -->
           <Tooltip :text="copyState === 'copied' ? '已复制' : copyState === 'error' ? '复制失败' : '复制该版本全文'" placement="bottom">
@@ -794,19 +788,9 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
             <div v-if="rangeNote || pane.note" class="fe-pane-note">{{ [rangeNote, pane.note].filter(Boolean).join('；') }}</div>
             <div class="fe-diff">
               <div v-if="paneLoading" class="fe-tl-hint"><BusyRing label="读取版本内容" /></div>
-              <template v-else-if="lines.length > 0">
-                <!-- 渲染行截断（性能护栏）：超大 diff / 全文只渲染首 400 行；剩余行以计数提示代替 -->
-                <div
-                  v-for="(line, i) in lines.slice(0, 400)"
-                  :key="i"
-                  class="fe-diff-line"
-                  :class="[wrap ? 'wrap' : '', 'fe-' + line.kind]"
-                ><span class="fe-diff-sign">{{ line.sign }}</span><span class="fe-diff-num" :style="{ width: numColWidth }">{{ line.num }}</span><span class="fe-diff-text">{{ line.text }}</span></div>
-                <div v-if="lines.length > 400" class="fe-diff-line ctx">
-                  <span class="fe-diff-sign"></span><span class="fe-diff-num" :style="{ width: numColWidth }"></span>
-                  <span class="fe-diff-text">… 仅渲染前 400 行（共 {{ lines.length }} 行）——完整内容请复制或本地打开</span>
-                </div>
-              </template>
+              <!-- DiffView（cr-1827）：结构化行直取——双行号 / 行号列宽 / 渲染上限归组件单源；
+                   plain = 全文视图（无符号与旧号列）。超大内容的完整版经上方复制 / 本地打开 -->
+              <DiffView v-else-if="pane.lines.length > 0" :lines="pane.lines" :wrap="wrap" :plain="pane.kind !== 'diff'" :layout="effectiveLayout" />
               <div v-else-if="pane.kind === 'unavailable'" class="fe-tl-hint">{{ pane.note || '内容未留档' }}</div>
               <div v-else class="fe-tl-hint">空文件</div>
             </div>
@@ -958,43 +942,15 @@ export default { name: 'FileEditsPanel' };
 /* 比对附注（净变更穿插非本会话变更 / 基准不连续 / 回落全文）——warn 墨小字 */
 .fe-pane-note { font-size: var(--fs-2xs); color: var(--warn); flex-shrink: 0; }
 
+/* 右栏代码框：只持 chrome（边框 / 圆角 / 裁切）——滚动面、行渲染、行号列宽归 DiffView；
+   flex 列让等待位 / 空态提示（.fe-tl-hint flex:1）在框内竖向居中 */
 .fe-diff {
   flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
   border: 1px solid var(--line); border-radius: var(--r-md);
-  background: var(--code-bg); overflow: auto;
+  overflow: hidden;
 }
-.fe-diff-line { display: flex; padding: 1px var(--space-3); font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.6; white-space: pre; }
-/* 自动换行：软换行替代横向滚动 */
-.fe-diff-line.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 三列分块：符号列窄定宽 / 行号列右对齐+右分界线 / 正文列 flex:1 */
-.fe-diff-sign {
-  width: 16px; flex-shrink: 0; text-align: center; user-select: none;
-  margin-left: calc(var(--space-3) * -1); padding-left: 2px; /* 行左距让给符号列着色 */
-  border-right: 1px solid var(--line);
-}
-/* 全文视图无 +/- 符号——空符号列不画分界线（列宽保留：行号列与 diff 视图同位对齐） */
-.fe-plain .fe-diff-sign { border-right-color: transparent; }
-/* 行号列：宽度随最大行号位数动态（内联 :style 单源）。text-3 直用不叠 opacity */
-.fe-diff-num {
-  flex-shrink: 0; text-align: right; padding: 0 10px 0 6px;
-  color: var(--text-3); user-select: none;
-  border-right: 1px solid var(--line);
-}
-.fe-diff-text { flex: 1; min-width: 0; }
-/* 行底色铺满三列；正文回归码色（语义由行底 tint + 符号列承载——大段红绿文字是色噪）。
-   α 0.18 = cr-224 实测 4.5 线安全上限 */
-.fe-add { background: rgba(var(--ok-rgb), 0.18); }
-.fe-add .fe-diff-sign { color: var(--ok); }
-.fe-add .fe-diff-text { color: var(--code-text); }
-.fe-del { background: rgba(var(--err-rgb), 0.18); }
-.fe-del .fe-diff-sign { color: var(--err); }
-.fe-del .fe-diff-text { color: var(--code-text); }
-.fe-ctx .fe-diff-text { color: var(--text-1); }
-.fe-sep .fe-diff-text { color: var(--text-3); font-style: italic; }
-.fe-plain .fe-diff-text { color: var(--text-1); }
 
-/* 提示 / 等待位（版本链空态、读取中、内容未留档）：在面板 body 内 flex:1 竖向居中；
-   落在 .fe-diff 滚动框内（block 容器——flex:1 无效）时以 min-height 撑满框体居中 */
+/* 提示 / 等待位（版本链空态、读取中、内容未留档）：在面板 body 或 .fe-diff 框内 flex:1 竖向居中 */
 .fe-tl-hint { font-size: var(--fs-xs); color: var(--text-3); padding: var(--space-3); display: flex; align-items: center; justify-content: center; text-align: center; gap: var(--space-2); flex: 1; min-height: 0; }
-.fe-diff > .fe-tl-hint { min-height: 100%; }
 </style>
