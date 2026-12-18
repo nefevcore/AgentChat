@@ -1,6 +1,6 @@
 {
- "scannedHead": "3e3c6eaa169c720456c9d3a4e6a0527141675b75",
- "generatedAt": "2026-12-18T14:43:59.590Z",
+ "scannedHead": "81283f8576b763bd0571f15d00d84799e0f08b99",
+ "generatedAt": "2026-12-18T14:47:20.661Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8587,6 +8587,11 @@
     "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
     "date": "2026-12-02",
     "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   },
+   {
+    "sha": "81283f8576b763bd0571f15d00d84799e0f08b99",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1853 思考内容回放不再截断——summary 档停剥 reasoning（思考卡主展示面按 cr-1529「卡不得半损」不截；实测数据根 20 会话 5 轮首屏全文 reasoning 仅 +10~20%，大头在工具结果）+ 链栏步懒加载改 watch 驱动（触发点原只绑用户点击 toggleExpand 一处：流式轮默认展开→收束重拉把直播行换成摘要行〔每轮收束必现〕/ 停靠位展开重挂载 / 已换身再重拉换入摘要行〔去重集永不释放〕——三个「已展开」入口都绕过点击，思考卡停在 200 字、工具卡停在占位；现「展开 ∧ 有摘要行」即发起，在途去重落地释放）。STEP_SUMMARY.reasoningChars 退役；lite 档（remote-link 移动端）不动。测试断言三处同步。"
    }
   ],
   "1530": [
@@ -12806,6 +12811,23 @@
     "sha": "3e3c6eaa169c720456c9d3a4e6a0527141675b75",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1852 矩阵快照主区视图归一——标题正名「矩阵快照」（原与右栏面板同名「运行跟踪」）；浓度色阶对齐 Token 用量热力图 cr-1575 主色 α 五档 0.22/0.36/0.50/0.68/0.88（原 tint 档位亮色前三档 #eff3ff/#e6ecff/#dbe2ff 亮度差 <0.07，本机 111 格 86% 落在不可辨区），无数据格 = --bg-inset；上三角镜像斜纹 / 弱化态退役（会话无方向，(i,j) 与 (j,i) 对称格同色同可点）；图例上移头部（少 ■■■■■■ 多 + kit Tooltip 区间文案——14 成员矩阵 678px 高出 672 主区，图例永在折叠线下）；tooltip 单行头 + 名字可收缩省略（自会话第二名曾硬裁）、自会话 = 单名 + ui-badge、恒定「1v1 会话」关系行退役、z 经 hostZIndex；覆盖面分析折叠段退役（设计理由不占用户面）；无头像回退走 Avatar 首字盘（alert-circle 告警语义退役）；全令牌化 + 列头/行头头像统一 26、列头轨高 48→40（矩阵整幅入视口）；hover 格 2px 主色描边特异性修正（此前被 .hl 盖掉从未生效）；memberName/memberById 死代码删；范围筛选提示改如实陈述「宿主未提供时间窗口数据」（face-ops runs/snapshot 从不产 windows，重启无用）。新增 tests/matrix-view.test.ts 真渲染 4 用例。验证：runview 6 文件 18 用例 / 全量 test:unit 620 文件 5428 用例全绿；webui:typecheck / check:deps / eslint 零错误；build:channel rev d0ad63726243eb81 + restart_host 真机亮/暗复核。"
+   },
+   {
+    "sha": "bde9ea9a7d314a355eff8a168e977c4f56be2766",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1852 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 3e3c6eaa 入反向索引——矩阵快照主区视图归一：标题正名 / 色阶对齐 usage 热力图 / 镜像态退役 / 图例上移 / tooltip 修裁切 / 覆盖面段退役 / 令牌化）。台账为共享 append-only：本次同时携入他会话在途的 cr-1853 索引行与 doing 态 meta（思考内容回放不截断——其收口随该会话提交）"
+   }
+  ],
+  "1853": [
+   {
+    "sha": "81283f8576b763bd0571f15d00d84799e0f08b99",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1853 思考内容回放不再截断——summary 档停剥 reasoning（思考卡主展示面按 cr-1529「卡不得半损」不截；实测数据根 20 会话 5 轮首屏全文 reasoning 仅 +10~20%，大头在工具结果）+ 链栏步懒加载改 watch 驱动（触发点原只绑用户点击 toggleExpand 一处：流式轮默认展开→收束重拉把直播行换成摘要行〔每轮收束必现〕/ 停靠位展开重挂载 / 已换身再重拉换入摘要行〔去重集永不释放〕——三个「已展开」入口都绕过点击，思考卡停在 200 字、工具卡停在占位；现「展开 ∧ 有摘要行」即发起，在途去重落地释放）。STEP_SUMMARY.reasoningChars 退役；lite 档（remote-link 移动端）不动。测试断言三处同步。"
+   },
+   {
+    "sha": "bde9ea9a7d314a355eff8a168e977c4f56be2766",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1852 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 3e3c6eaa 入反向索引——矩阵快照主区视图归一：标题正名 / 色阶对齐 usage 热力图 / 镜像态退役 / 图例上移 / tooltip 修裁切 / 覆盖面段退役 / 令牌化）。台账为共享 append-only：本次同时携入他会话在途的 cr-1853 索引行与 doing 态 meta（思考内容回放不截断——其收口随该会话提交）"
    }
   ]
  }
