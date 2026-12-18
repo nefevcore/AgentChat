@@ -169,7 +169,7 @@ export class WebuiWireGraph {
     return new Set([...this.table.values()].map((r) => r.sourceKey.split('\0')[1]!));
   }
 
-  /** 行包目录清单（stat-poll 探测面——wire/rebuilt 帧的输入） */
+  /** 行包目录清单（watch stat-poll 探测面——rescan 的输入） */
   pkgDirs(): Map<string, string> {
     return new Map([...this.table].map(([id, r]) => [id, r.pkgDir]));
   }

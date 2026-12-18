@@ -9,8 +9,9 @@
 //   · GET /api/ui/wire：全量幂等（唯一获取路径——裁决六；内联预载后继）。
 //   · GET /ui-asset/:id/:rev/*：包内 client/dist 原位服务——realpath 囚笼
 //     + MIME 白名单 + revision URL 永久缓存（裁决四）。
-//   · WS 帧：wire/graph（载荷 rev，rev 变才发）与 wire/rebuilt（dev
-//     stat-poll 探测产物重建）——走既有 webServer.broadcast（裁决七）。
+//   · WS 帧：wire/graph（载荷 rev，rev 变才发；dev stat-poll 探测到产物重建
+//     亦经 rescan 走它——cr-1844：wire/rebuilt 帧无消费方，退役）——走既有
+//     webServer.broadcast（裁决七）。
 // 出厂行 fail-loud 分类（§4.2）：基座点名行的装载/解析失败 = error 日志
 // + warnings [出厂] 标记（切片②全量构建就位后升格 throw——发布链 bug 面）。
 // 与旧 webui-row 并存至切片②全量切换（cutover 删旧链 §4.9）。
@@ -90,7 +91,7 @@ export interface WebuiRowV3Options {
   profileDir: string;
   /** 种子词表（壳构建期生成——wire 顶层 seeds；§4.4） */
   shellSeeds?: Record<string, string>;
-  /** dev 产物重建探测（stat-poll wire/rebuilt 帧；缺省关） */
+  /** dev 产物重建探测（stat-poll → rescan → wire/graph；缺省关） */
   watch?: boolean;
   /** 观测面出参（boot 终检/测试注入空对象，apply 填充——cordis ctx 属性须
    * provide，不走 ctx 挂载） */
@@ -249,10 +250,7 @@ export function makeWebuiRowV3(options: WebuiRowV3Options): Plugin {
               mtimes.set(id, mtime);
             } catch { /* 产物缺席行跳过 */ }
           }
-          if (rebuilt) {
-            graph.rescan(); // manifest 重读 → 新 rev → onGraphChanged → wire/graph
-            web.broadcast('wire/rebuilt', { args: [graph.wire().rev] });
-          }
+          if (rebuilt) graph.rescan(); // manifest 重读 → 新 rev → onGraphChanged → wire/graph
         };
         // 懒拉起：首帧到达（watch 显式开启）才常驻；行卸载即 dispose
         timer = setInterval(poll, 1000);

@@ -77,13 +77,4 @@ describe('ClientModuleSystem 解析序', () => {
     const { msys } = makeSystem({ 'late-row': 'exports.default = {};' });
     expect(() => msys.require('late-row')).toThrow(/不可解析/);
   });
-
-  it('invalidate → memo 失效 → 重物化（wire/rebuilt 帧语义）', async () => {
-    const { msys } = makeSystem({ 're-row': 'exports.default = { n: (globalThis.__re_n__ = (globalThis.__re_n__ ?? 0) + 1) };' });
-    const a = await msys.import('re-row');
-    expect((a as { default: { n: number } }).default.n).toBe(1);
-    msys.invalidate('re-row');
-    const b = await msys.import('re-row');
-    expect((b as { default: { n: number } }).default.n).toBe(2);
-  });
 });

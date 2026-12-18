@@ -35,14 +35,25 @@ async function boot(): Promise<void> {
 
   // webui v3（cr-932 cutover）：wire 装载（模块表 + 种子词）——旧 boot graph
   // importmap 链退役；独立部署握手协议退役（裁决六：CORS 预检即版本面）
-  const { ctx, reload } = await bootUiClientV3({ rpcWire: wireRpcBrowser });
-  // WS 帧消费（裁决七——rpc-wire 同通道）：wire/graph → 重拉全量差分行重物化
+  // 产物更新（cr-1844）：wire/graph 帧 / 宿主换代重连 → 重拉 wire 比对；非隔离行
+  // 集合或 entry 变化 = 整页重 boot（就地重物化对带 Service 的行从未成立——装配
+  // 序列即生命周期）。推迟门沿用 cr-846：流式窗口内不刷（llm/delta 末帧 2.5s 内
+  // = 生成中；判据正交于 chat store），推迟期间 boot-v3 每秒重判；后台标签不
+  // 推迟（换代重连窗口里旧页面对着新宿主跑，越早重 boot 越好）。
+  let lastDeltaAt = 0;
+  const { ctx, reload } = await bootUiClientV3({
+    rpcWire: wireRpcBrowser,
+    rebootBlocked: () => Date.now() - lastDeltaAt < 2500,
+  });
+  // WS 帧消费（裁决七——rpc-wire 同通道）：wire/graph → 重拉全量比对；llm/delta
+  // 只记末帧时刻（流式窗口守卫输入——帧的业务消费另经 rpc.onEvent 住 feed）
   wireRpcBrowser.onEvent((type: string) => {
     if (type === 'wire/graph') void reload();
+    else if (type === 'llm/delta') lastDeltaAt = Date.now();
   });
   // 宿主换代重启（cr-948）：WS_READY epoch 变化 = 断连窗口的 wire/graph 帧
   // 丢失（rev 变化帧随旧宿主进程蒸发）——换代钩子无条件重拉 wire（rev 不变
-  // 则幂等零开销），同时名册全量重取（agents/updated 帧同理丢失）。
+  // 则幂等零开销，变了则整页重 boot），同时名册全量重取（agents/updated 帧同理丢失）。
   wireRpcBrowser.onEpoch(() => {
     void reload();
     void ctx.rpc.call('agents/list').then(() => undefined, () => undefined);
@@ -73,8 +84,7 @@ async function boot(): Promise<void> {
   // 连接拉起：无会话态下 feed 等消费者未启动，wire 惰性连接永不建立而
   // 断连横幅常驻——boot 尾主动探活一次（stats 空调用即拉起 WS）
   void ctx.rpc.call('conversation/stats').catch(() => undefined);
-  // 产物更新自动刷新（cr-846）：restart_host 换代（WS 重连）或产物重建
-  // （指纹轮询差异）→ 自动 reload，免手动刷新
 }
+
 
 void boot();

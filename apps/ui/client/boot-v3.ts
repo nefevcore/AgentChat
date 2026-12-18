@@ -5,11 +5,14 @@
 //   ④ 通道装载 → wire 装载：GET /api/ui/wire（全量幂等）→
 //      ClientModuleSystem（lazy CJS 模块表 + 种子词表）逐行物化 →
 //      default export 插件对象 ctx.plugin → 席位渲染。
-//      importmap / __ac_channel_modules__ / shared-modules 收集 / 
+//      importmap / __ac_channel_modules__ / shared-modules 收集 /
 //      installChannelImportmap 全部退役（裁决二）——种子词即解析面；
 //      cr-1642：跨行引用一律经 <pkg>/client/api 种子，__deep 深导出面退役。
-//   更新 = WS wire/graph·wire/rebuilt 帧（rpc-wire 同通道）→ 重拉全量
-//      wire + 失效 memo 重物化（断连重拉语义，切片①后续接线）。
+//   更新 = WS wire/graph 帧 / 宿主换代重连（rpc-wire 同通道）→ 重拉全量 wire
+//      与上次比对：非隔离行集合或 entry 变化（新增 · rev 变化 · 移除）= 整页
+//      重 boot（cr-1844——就地重物化对带 Service 的行从未成立：新实例是无人
+//      启动的空状态，装配序列即生命周期）；isolated 行 rev 变化 = 重建 iframe；
+//      纯样式行就地应用。
 // 骨架 3 件仍 in-bundle 直载（协议持有者）；isolated 行走 isolated-host-v3
 //（裁决八：sandbox iframe 独立模块表 + 自含产物——不进主文档物化面）。
 // ============================================================
@@ -24,6 +27,9 @@ import { createClientModuleSystem, type ScriptLoader } from './module-system.ts'
 import { loadIsolatedRowV3, type IsolatedRowHandle } from './isolated-host-v3.ts';
 import { hostUrl } from './host-endpoint.ts';
 
+/** 重 boot 推迟期间的重判间隔（流式窗口守卫末帧 2.5s + 本间隔 = 推迟上界） */
+export const REBOOT_RETRY_MS = 1000;
+
 export interface BootV3Options {
   /** rpc wire（域件公共依赖 ctx.rpc 的传输实现；缺省拒绝桩） */
   rpcWire?: RpcWire;
@@ -33,19 +39,26 @@ export interface BootV3Options {
   loadScript?: ScriptLoader;
   /** 种子词表（缺省 skeletonSeedsV3()——壳活实例单源，v3 形态） */
   seeds?: Record<string, unknown>;
+  /** 整页重 boot 动作（缺省 location.reload()；测试注入） */
+  rebootPage?: () => void;
+  /** 重 boot 推迟门：true = 此刻不刷、每 REBOOT_RETRY_MS 重判直到放行（缺省恒放行；
+   *  main.ts 接流式窗口守卫——cr-846 守卫同款） */
+  rebootBlocked?: () => boolean;
 }
 
 export interface BootV3Result {
   ctx: ClientContext;
   /** 装载结果（行 id → ok/err——逐条隔离语义与旧链一致） */
   channel: Map<string, 'ok' | 'err'>;
-  /** 模块系统（wire/rebuilt 帧消费面——invalidate + importWire） */
+  /** 模块系统（测试/诊断面：import 取行物化 exports；更新语义不走它——见 reload） */
   modules: ReturnType<typeof createClientModuleSystem>;
   wire: Wire;
   /**
-   * wire/graph 帧消费（§4.3.3 断连/更新语义：重拉全量 wire → 差分行
-   * 重物化）：新行与 rev 变化行 invalidate → ensure → 物化 → ctx.plugin；
-   * 行移除的卸载面归席位回收（本批不拆件——CR 注记）。重载后 wire 更新。
+   * wire/graph 帧 / 宿主换代重连消费（§4.3.3 断连/更新语义：重拉全量 wire 与上次
+   * 比对）。非隔离行集合或 entry 变化（新增 · rev 变化 · 移除）= 整页重 boot
+   *（cr-1844：就地重物化对带 Service 的行从未成立——装配序列即生命周期），
+   * 推迟期间基线不更新（页面仍跑旧行集，下次比对仍判需重 boot）；isolated 行
+   * rev 变化 → 重建 iframe、移除 → 回收；纯样式 / theme 行就地应用；其余零动作。
    */
   reload: () => Promise<void>;
 }
@@ -54,6 +67,16 @@ async function defaultFetchWire(): Promise<Wire> {
   const res = await fetch(hostUrl('/api/ui/wire'), { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error('wire ' + res.status);
   return await res.json() as Wire;
+}
+
+/** 非隔离可装行身份集（id + entry URL）——页面行集变化的判据 */
+function loadableKeys(rows: WireRow[]): Set<string> {
+  return new Set(rows.filter((row) => !row.isolated && row.entry !== undefined).map((row) => row.id + '\0' + row.entry));
+}
+
+/** rows 中 id 对应 isolated 行的 entry（无 / 非隔离 / 无 entry = undefined） */
+function isolatedEntryOf(rows: WireRow[], id: string): string | undefined {
+  return rows.find((row) => row.id === id && row.isolated)?.entry;
 }
 
 /**
@@ -154,42 +177,45 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
     channel.set(row.id, hostIsolatedRow(row) ? 'ok' : 'err');
   }
 
+  // cr-1844：整页重 boot（推迟门 + 重试）。非隔离行就地重物化对带 Service 的
+  // 行从未成立——新实例是无人启动的空状态（sessions.init() 等启动链只在 boot
+  // 跑一次，激活态随旧实例蒸发），装配序列即生命周期：行集变了就重走它。
+  let rebootTimer: ReturnType<typeof setTimeout> | undefined;
+  const rebootPage = options.rebootPage ?? ((): void => { location.reload(); });
+  const requestReboot = (): void => {
+    if (options.rebootBlocked?.() === true) {
+      // 推迟期间每 REBOOT_RETRY_MS 重判；推迟中再来请求且已放行 → 立即刷
+      rebootTimer ??= setTimeout(() => { rebootTimer = undefined; requestReboot(); }, REBOOT_RETRY_MS);
+      return;
+    }
+    clearTimeout(rebootTimer);
+    rebootPage();
+  };
   const reload = async (): Promise<void> => {
     const next = await fetchWire();
-    const prevById = new Map(wire.rows.map((r) => [r.id, r]));
-    const entryChanged = (row: WireRow): boolean => {
-      if (row.entry === undefined) return false;
-      const prev = prevById.get(row.id);
-      return prev === undefined || prev.entry !== row.entry;
-    };
-    // isolated 行 rev 变化 = 重建 iframe（独立模块表无失效面——整档重建）
+    const before = loadableKeys(wire.rows);
+    const after = loadableKeys(next.rows);
+    if (before.size !== after.size || [...after].some((key) => !before.has(key))) {
+      requestReboot(); // 基线不动：重 boot 前页面仍跑旧行集，下次比对仍判需重 boot
+      return;
+    }
+    // isolated 行：entry 换 = 重建 iframe（独立模块表无失效面——整档重建）；
+    // 移除 = 回收。自含生命周期，不走重 boot。
     for (const row of next.rows) {
-      if (!row.isolated || !hasEntry(row) || !entryChanged(row)) continue;
+      if (!row.isolated || !hasEntry(row) || isolatedEntryOf(wire.rows, row.id) === row.entry) continue;
       isolatedHandles.get(row.id)?.cleanup();
       isolatedHandles.delete(row.id);
       channel.set(row.id, hostIsolatedRow(row) ? 'ok' : 'err');
     }
-    const changed = next.rows.filter((row) => !row.isolated && entryChanged(row));
-    if (changed.length === 0) {
-      applyStylesAndThemes(next); // 无 entry 变化也可能有新 theme 行（纯样式）
-      Object.assign(wire, next); return;
+    for (const id of [...isolatedHandles.keys()]) {
+      if (isolatedEntryOf(next.rows, id) !== undefined) continue;
+      isolatedHandles.get(id)?.cleanup();
+      isolatedHandles.delete(id);
+      channel.delete(id);
     }
-    for (const row of changed) modules.forget(row.id); // rev 变化 = 新 bundle：三清重装载
+    applyStylesAndThemes(next); // 无 entry 变化也可能有新 theme 行（纯样式）
     rowsById.clear();
     for (const row of next.rows) rowsById.set(row.id, row);
-    for (const row of changed) {
-      try {
-        await modules.ensure(row.id);
-        const mod = await modules.import(row.id) as { default?: unknown };
-        const plugin = (mod as Record<string, unknown>)['default'] ?? mod;
-        await ctx.plugin(plugin as ClientPluginObject);
-        channel.set(row.id, 'ok');
-      } catch (error) {
-        console.error(`[boot-v3] 行重载失败（跳过）"${row.id}"：`, error);
-        channel.set(row.id, 'err');
-      }
-    }
-    applyStylesAndThemes(next); // 纯样式行（theme 类）不在 changed 面——样式/登记在此应用
     Object.assign(wire, next);
   };
 

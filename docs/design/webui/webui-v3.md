@@ -1,13 +1,13 @@
 # webui 装载模型重造（webui-v3）——架构设计与实施规范
 
 > 性质：域深设计——webui 装载模型（wire 投影 / 席位 / 隔离 / 主题行 / 独立部署）的终态规格。
-> 状态：现行·方向锁；切片①②③全落（cr-925..932）+ 延后裁决五项收尾全清（cr-934..937）· cr-1008 2026-11-11 整理批检阅归位。
+> 状态：现行·方向锁；切片①②③全落（cr-925..932）+ 延后裁决五项收尾全清（cr-934..937）· cr-1008 2026-11-11 整理批检阅归位 · cr-1844 2026-12-18 更新语义修正（裁决五注：就地重物化退役，非隔离行集变化 = 整页重 boot）。
 > 读者：改 webui 装载 / wire 面 / 前端行 / 主题包的人（余留后继项见下表）。
 
 | 项 | 值 |
 |---|---|
 | 文档编号 | cr-923（2026-11-06 立档，同日吸收裁决六） |
-| 状态 | 方向锁；切片①②③全落（cr-925..932）+ 延后裁决五项收尾全清（cr-934..937，2026-11-07）：isolated iframe v3 对接〔壳侧独立模块表沙盒宿主 + 席位占位 + 白名单代理（cr-934）；旧 ui-plugin-iframe.html/isolated-runtime 物理删除〕、bootUiClient 旧序列与 importmap 物理删除〔cr-933/934 完结〕、数据根出厂副本物理清理〔提纯函数化 + 契约锁（cr-935）〕、数据面主题包 v3 打包〔midnight 迁 v3 纯样式行 + wire themeId 面 + 构建器纯样式档（cr-936）〕、seat 审计面 v3 承接〔seats-audit-v3 三轴运行时门（cr-937）〕；全量 test:unit 绿（382 文件）。余留后继项（非本档收尾面）：combo 合并路由/chunks 优化、行移除不拆件〔卸载面归席位回收〕、种子深词全惰性化〔包结构债务〕 |
+| 状态 | 方向锁；切片①②③全落（cr-925..932）+ 延后裁决五项收尾全清（cr-934..937，2026-11-07）：isolated iframe v3 对接〔壳侧独立模块表沙盒宿主 + 席位占位 + 白名单代理（cr-934）；旧 ui-plugin-iframe.html/isolated-runtime 物理删除〕、bootUiClient 旧序列与 importmap 物理删除〔cr-933/934 完结〕、数据根出厂副本物理清理〔提纯函数化 + 契约锁（cr-935）〕、数据面主题包 v3 打包〔midnight 迁 v3 纯样式行 + wire themeId 面 + 构建器纯样式档（cr-936）〕、seat 审计面 v3 承接〔seats-audit-v3 三轴运行时门（cr-937）〕；全量 test:unit 绿（382 文件）。余留后继项（非本档收尾面）：combo 合并路由/chunks 优化、种子深词全惰性化〔包结构债务〕；行移除面随 cr-1844 收口（非隔离行移除 → 整页重 boot，isolated 行移除 → iframe 回收） |
 | 取代 | ui-plugin-selfhost.md（cr-919，含同日修订）；ui-plugin-form.md（cr-905）装载实现部分；webui-standalone-protocol.md（cr-912/917） |
 | 上游裁决 | plugin-architecture-v2（cr-901）§4.3 web 面统一通道——零特权路径不动，装载机制本档再升级 |
 | 参照系 | DSH 实物（行级实测，见 §8 参考来源） |
@@ -70,7 +70,7 @@ flowchart LR
   end
   subgraph W[webui 行 · node 半边]
     D[fiber 构造/销毁<br/>entry name 打脏] --> FL[microtask flush<br/>查 Loader 已装载 entries<br/>读 ac.faces.web + 产物清单] --> WIRE[wire 合成<br/>模块图序]
-    WIRE --> WSP[WS /ws 事件帧<br/>wire/graph · wire/rebuilt]
+    WIRE --> WSP[WS /ws 事件帧<br/>wire/graph（rev 变才发）]
   end
   subgraph A[资产面 · 原位服务]
     PKG[包内 client/dist<br/>revision 清单] --> RT[路由 /ui-asset/:id/:rev/*<br/>realpath 囚笼]
@@ -78,7 +78,7 @@ flowchart LR
   subgraph S[壳 apps/ui v3 · 纯静态]
     G[GET /api/ui/wire<br/>同源内联 = 预载优化] --> MS[ClientModuleSystem<br/>lazy CJS 模块表<br/>四支解析序]
     SEED[种子词表<br/>→ 壳活实例] --> MS
-    WSEV[rpc-wire 事件流<br/>graph/rebuilt 帧同通道] --> MS
+    WSEV[rpc-wire 事件流<br/>wire/graph 帧同通道] --> MS
     MS --> R[席位渲染<br/>isolated:false → 主文档<br/>isolated:true → sandbox iframe]
     RPC[RPC/WS 客户端<br/>数据面] --> R
   end
@@ -95,9 +95,9 @@ flowchart LR
 | 组件 | 位置 | 职责 | 禁止 |
 |---|---|---|---|
 | 宿主树 | apps/host boot | 分层求值 → 装载 web 面行（零功能 fiber） | 装载期 JS 副作用 |
-| webui 行（node 半边） | apps/ui/src/webui-row.ts 重写 | 打脏/flush 对账、wire 合成、wire/graph·rebuilt WS 帧推送、资产路由 | 读数据根出厂产物 |
+| webui 行（node 半边） | apps/ui/src/webui-row-v3.ts | 打脏/flush 对账、wire 合成、wire/graph WS 帧推送（dev stat-poll 探测亦经 rescan 走它）、资产路由 | 读数据根出厂产物 |
 | 资产面 | 同上 | 包目录原位服务：revision URL + realpath 囚笼 + MIME 白名单 | 拷贝/播种 |
-| 壳 v3 | apps/ui 重写 | createClient + 骨架 3 件 in-bundle + 模块表 runtime + RPC/WS 客户端（数据面 + graph/rebuilt 帧同通道）+ mount | 硬编码宿主地址 |
+| 壳 v3 | apps/ui/client/boot-v3.ts | createClient + 骨架 3 件 in-bundle + 模块表 runtime + RPC/WS 客户端（数据面 + wire/graph 帧同通道 → reload 比对）+ mount | 硬编码宿主地址；就地重装非隔离行（cr-1844） |
 | 构建器 | apps/ui/scripts/build-channel.mjs | 唯一构建：TS/Vue → factory 注册 bundle + revision 清单 | 第二构建路线 |
 
 ### 4.2 装配与图成员资格
@@ -160,13 +160,22 @@ themeId（cr-936 主题包——可选，仅 theme 行）。
 #### 4.3.3 送达与更新
 
 - 获取：`GET /api/ui/wire`（全量，幂等）；更新通知走**既有 /ws 事件流**
-  （切片⓪裁决一，2026-11-06 cr-924）：`wire/graph` 帧（载荷 rev，rev 变才发）
-  与 `wire/rebuilt` 帧（dev watch / stat-poll 探测 bundle 重建）。
+  （切片⓪裁决一，2026-11-06 cr-924）：`wire/graph` 帧（载荷 rev，rev 变才发；
+  dev watch / stat-poll 探测到 bundle 重建亦经 rescan 走它——`wire/rebuilt` 帧
+  无消费方，cr-1844 退役）。
   合并依据：RPC 数据面 WS 已是强制依赖（独立部署本就要求 WS origin 放行），
   rpc-wire 已具备事件帧通道 + 退避重连 + 身份守卫；SSE 需在 web-server
   新增流式应答面（缓冲式 route 之外的第二应答形态）——纯新增复杂度零收益。
-- 断连语义 = 重连重拉全量 wire；降级 UX 不承诺（同源/跨源共通，与
-  部署位置无关）。
+- 断连语义 = 重连重拉全量 wire（cr-948 换代钩子）；降级 UX 不承诺（同源/跨源
+  共通，与部署位置无关）。
+- 应用语义（cr-1844 2026-12-18 修正裁决五的前提）：重拉后与上次 wire 比对——
+  **非隔离行的集合或 entry 变化（新增 · rev 变化 · 移除）= 整页重 boot**；
+  isolated 行 entry 变化 → 重建 iframe、移除 → 回收；纯样式 / theme 行就地应用；
+  其余零动作。就地重物化对带 Service 的行从未成立：新实例是无人启动的空状态
+  （`sessions.init()` 等启动链只在 boot 跑一次），装配序列即生命周期。
+  重 boot 推迟门 = 流式窗口内不刷（`llm/delta` 末帧 2.5s 内，cr-846 守卫同款），
+  推迟期间 wire 基线不动；后台标签不推迟。调研全文：
+  `../archive/webui/webui-v3-row-reload-report.md`。
 
 ### 4.4 浏览器模块运行时（ClientModuleSystem）
 
@@ -248,7 +257,7 @@ require 是同步的，跨 frame 只能 postMessage（异步）——同步 requ
 | 二 | 浏览器运行时 = lazy CJS 模块表 + 种子词（importmap/全局注册表/shared-modules 退役） |
 | 三 | 壳重做为最小壳；isolated iframe 降格为执行策略 |
 | 四 | 产物承 cr-919 修正：唯一构建器 / entry 显式词形 / realpath 囚笼 / revision URL |
-| 五 | 更新 = 事件驱动（WS wire/graph·wire/rebuilt 帧——切片⓪裁决一与 rpc-wire 合并通道；断连重拉全量） |
+| 五 | 更新 = 事件驱动（WS wire/graph 帧——切片⓪裁决一与 rpc-wire 合并通道；断连重拉全量）。**cr-1844 修正**：检测不变，应用改整页重 boot——「行可无状态就地重物化」的隐含前提对带 Service 的行不成立（§4.3.3） |
 | 六 | wire 统一拉取（GET，内联仅优化）；独立部署去模式化，standalone 协议退役 |
 | 七 | 通知通道 = 既有 /ws 事件流合并（SSE 端点不建——RPC WS 已是强制依赖，rpc-wire 重连/守卫复用） |
 | 八 | isolated iframe = 独立模块表 + 自含产物（同步 require 不可跨 frame 代理——种子代理结构性否决） |
@@ -259,7 +268,7 @@ boot-graph 轮询端点 · pluginsDir 目录扫描 · dirSignature ·
 seedFactoryPlugins · build-bundle dist/plugins 拷贝链 · manifest.json 迁移投影 · importmap · 
 CHANNEL_MODULE_HOST（`__ac_channel_modules__`）· shared-modules · 
 installChannelImportmap · ui-plugin-iframe.html · legacy-runtime · 
-auto-reload · 四层发现与 hello 握手（cr-917 面）· 数据根出厂副本
+auto-reload（指纹轮询链不复活；cr-1844 以 wire/graph 驱动的整页重 boot 回归更新语义，流式推迟守卫同源）· 四层发现与 hello 握手（cr-917 面）· 数据根出厂副本
 （物理清理，复用 cr-918 手法）。
 
 ## 5. 实施流程
@@ -271,7 +280,7 @@ auto-reload · 四层发现与 hello 握手（cr-917 面）· 数据根出厂副
 
 | 分叉 | 裁决 | 记录 |
 |---|---|---|
-| SSE 与既有 WS（rpc-wire）合并 vs 并行 | **合并**：wire/graph·wire/rebuilt 帧走既有 /ws 事件流，SSE 端点不建 | §4.3.3 / 裁决七 |
+| SSE 与既有 WS（rpc-wire）合并 vs 并行 | **合并**：wire/graph 帧走既有 /ws 事件流，SSE 端点不建 | §4.3.3 / 裁决七 |
 | isolated iframe：独立模块表 vs 种子代理 | **独立表**：isolated 行自含产物，iframe 内自建模块表 | §4.6 / 裁决八 |
 
 验收 = 无悬空分叉 ✓。
@@ -378,7 +387,7 @@ manifest.json（revision 清单）：`{ rev: "<内容哈希>", builtAt, files:
 |---|---|---|
 | 1 脚手架 | `ac plugin init my-widget` | 零占位符包形态 + owner 私有工具模板 |
 | 2 dev 双面 | `ac plugin dev` | node 面：壳进程会话级装载（watch + `?t=` 穿透热重载）；web 面：dev 构建器 watch → 重建 `client/dist/` |
-| 3 生效链 | 改源码 → bundle 重建 → 宿主 stat-poll 探测 → **rebuilt 帧** → 浏览器重取 bundle、失效 memo → 席位即时更新 | 全程无重启、无手动刷新 |
+| 3 生效链 | 改源码 → bundle 重建 → 宿主 stat-poll 探测（watch 开）→ **wire/graph 帧** → 浏览器整页重 boot（流式窗口内推迟；cr-1844） | 无手动刷新；watch 缺省关时需 restart_host 重扫（cr-1330） |
 | 4 纯度自检 | 构建器外部化不变量门 | 产物剩余 import ⊄ 宿主模块表 = 构建失败（loud） |
 | 5 发布 | `ac plugin publish` | 门禁：admissionOf（keywords/engines/依赖）+ **web 面前置构建档**（client/dist 存在且与 revision 清单一致）→ npm publish（node 半 TS 源直发 + web 半 dist 随包） |
 
@@ -404,7 +413,10 @@ manifest.json（revision 清单）：`{ rev: "<内容哈希>", builtAt, files:
 
 ### 9.4 卸载与升级（对称）
 
-卸载：installed 行移除 → fiber 销毁 → flush → wire −1 行 → SSE → 浏览器
-拆件（席位回收）；包物理卸载随数据根治理。升级 = 换版本重装：lock
-diff 审批卡 → 新包落位 → fiber 重建 → 新 rev URL 天然失效旧缓存。
+卸载：installed 行移除 → fiber 销毁 → flush → wire −1 行 → wire/graph 帧 →
+浏览器：非隔离行移除 = 整页重 boot、isolated 行移除 = iframe 回收（cr-1844；
+此前卸载面从未拆件）；包物理卸载随数据根治理。升级 = 换版本重装：lock
+diff 审批卡 → 新包落位 → fiber 重建 → 新 rev URL 天然失效旧缓存 →
+wire/graph 帧 → 浏览器整页重 boot（流式窗口内推迟）。
+
 
