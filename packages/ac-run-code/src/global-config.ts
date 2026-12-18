@@ -15,7 +15,7 @@ export const agentConfig: AgentConfigGroup[] = [
     section: 'execution',
     fields: [
       { name: 'defaultMaxWallMs', label: '墙钟预算（毫秒）', type: 'number', min: 0, step: 1000, default: DEFAULT_MAX_WALL_MS, description: 'run_code 程序的墙钟预算；durable 用户应答等待冻结豁免；0 = 不限——超限中止程序。' },
-      { name: 'defaultMaxOutputBytes', label: '输出上限（字节）', type: 'number', min: 0, step: 1024, default: DEFAULT_MAX_OUTPUT_BYTES, description: 'return 值与单条 log 共用口径；0 = 不限——超出中段截断并标注。' },
+      { name: 'defaultMaxOutputBytes', label: '输出上限（字节）', type: 'number', min: 0, step: 1024, default: DEFAULT_MAX_OUTPUT_BYTES, description: 'return 值与单条 console 条目共用口径；0 = 不限——超出中段截断并标注。' },
     ],
   },
 ];

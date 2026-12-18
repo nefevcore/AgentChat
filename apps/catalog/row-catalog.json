@@ -960,7 +960,7 @@
           "key": "settings.run-code.defaultMaxOutputBytes",
           "label": "输出上限（字节）",
           "type": "number",
-          "description": "return 值与单条 log 共用口径；0 = 不限——超出中段截断并标注。",
+          "description": "return 值与单条 console 条目共用口径；0 = 不限——超出中段截断并标注。",
           "min": 0,
           "step": 1024,
           "default": 65536
@@ -1334,7 +1334,7 @@
           "name": "defaultMaxOutputBytes",
           "label": "输出上限（字节）",
           "type": "number",
-          "description": "return 值与单条 log 共用口径；0 = 不限——超出中段截断并标注。",
+          "description": "return 值与单条 console 条目共用口径；0 = 不限——超出中段截断并标注。",
           "min": 0,
           "step": 1024,
           "default": 65536
