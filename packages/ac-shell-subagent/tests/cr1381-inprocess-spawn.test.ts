@@ -433,6 +433,33 @@ describe('cr-1393 审批继承：子任务对齐发起会话', () => {
       const out = await t.sub.spawnOp({ task: '审批继承', replyConversation: 'user~papa' });
       const snap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), out.childId as string, 'session.json'), 'utf-8'));
       expect(snap.approval).toBe('deny');
+      // cr-1846：发起会话键随快照落盘（此前只在内存 originCache——壳换代 / 宿主盘读拿不到），
+      // listOp 会话域过滤跨重启可用
+      expect(snap.replyConversation).toBe('user~papa');
+      expect(t.sub.listOp('user~papa').map((e: { childId: string }) => e.childId)).toContain(out.childId);
+      expect(t.sub.listOp('user~other')).toEqual([]);
+    } finally { await dispose(t); }
+  }, 30_000);
+
+  // cr-1846：同壳任务 run 起 / 收束 → subagents/updated 帧（started / settled）——
+  // 此前只有 spawn / stop / delete 发帧，收束后前端投影的 running 徽章滞留到
+  // 下一次无关刷新（会话头 chip 的运行 / 终态拆分、运行跟踪面板同受影响）
+  it('同壳任务 run 起收束发 subagents/updated（spawned → started → settled）；用户会话的 run 不发', async () => {
+    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
+    const t = await bootTree();
+    try {
+      const actions: Array<[string, string, string]> = []; // [id, action, displayStatus]
+      t.ctx.on('subagents/updated', (info: { id: string; displayStatus: string }, action: string) => {
+        actions.push([info.id, action, info.displayStatus]);
+      });
+      const out = await t.sub.spawnOp({ task: '跑完即收束', replyConversation: 'user~papa', waitMs: 20_000 });
+      const id = out.childId as string;
+      expect(out.reply).toBeDefined();
+      await waitFor(() => actions.some(([i, a]) => i === id && a === 'settled'));
+      const mine = actions.filter(([i]) => i === id);
+      expect(mine.map(([, a]) => a)).toEqual(['spawned', 'started', 'settled']);
+      expect(mine.at(-1)![2]).toBe('done');
+      expect(actions.filter(([i]) => i !== id)).toEqual([]); // 发起会话自身的 run（若有）不发
     } finally { await dispose(t); }
   }, 30_000);
 

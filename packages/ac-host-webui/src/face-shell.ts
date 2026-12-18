@@ -440,29 +440,34 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     throw new Error('未找到该后台任务：当前没有活壳持有 id ' + id);
   });
 
-  /** 子 Agent 的父 Agent（children 嵌套域：agents/<parent>/children/<child>） */
-  const parentOfChild = (childId: string): string | undefined => {
+  /** 持有 agents/<agent>/<sub>/<id>/ 子目录的 Agent：children = 存量铸子的父；
+   *  delegations = 同壳任务的父壳（cr-1846——run 在父壳跑、账本落父域
+   *  sessions/<uuid>/，无 meta 登记〔cr-1381 B〕，按委派域识别）。 */
+  const agentHosting = (id: string, sub: 'children' | 'delegations'): string | undefined => {
     let agents: fs.Dirent[] = [];
     try { agents = fs.readdirSync(path.join(deps.dataRoot, 'agents'), { withFileTypes: true }); } catch { return undefined; }
     for (const a of agents) {
-      if (!a.isDirectory()) continue;
-      if (fs.existsSync(path.join(deps.dataRoot, 'agents', a.name, 'children', childId))) return a.name;
+      if (a.isDirectory() && fs.existsSync(path.join(deps.dataRoot, 'agents', a.name, sub, id))) return a.name;
     }
     return undefined;
   };
 
-  /** 任务会话元信息（cr-1369 B5）：meta/sessions 中 origin=agent:* 的条目。
+  /** 任务会话元信息（cr-1369 B5）：meta/sessions 中 origin=agent:* 的条目；
+   *  cr-1846：无 meta 时回落同壳任务（delegations 域识别，服务方 = 父壳自身）。
    *  返回 null = 非任务会话（走 children 路径）。 */
   const taskSessionOf = (id: string): { target?: string; initiator: string } | null => {
     try {
       const raw = JSON.parse(fs.readFileSync(path.join(metaSessionsDir(deps.dataRoot), id + '.json'), 'utf-8')) as Record<string, unknown>;
       const origin = typeof raw.origin === 'string' ? raw.origin : '';
-      if (!origin.startsWith('agent:')) return null;
-      return {
-        initiator: origin.slice('agent:'.length),
-        ...(typeof raw.agentId === 'string' ? { target: raw.agentId } : {}),
-      };
-    } catch { return null; }
+      if (origin.startsWith('agent:')) {
+        return {
+          initiator: origin.slice('agent:'.length),
+          ...(typeof raw.agentId === 'string' ? { target: raw.agentId } : {}),
+        };
+      }
+    } catch { /* 无 meta——同壳任务回落 */ }
+    const owner = agentHosting(id, 'delegations');
+    return owner === undefined ? null : { initiator: owner, target: owner };
   };
 
   // 子 Agent 会话消息（展示口径）：读子壳自己的账本（children 嵌套域），
@@ -473,7 +478,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     const p = obj(params);
     const id = reqStr(p, 'id');
     const task = taskSessionOf(id);
-    const parent = task === null ? parentOfChild(id) : undefined;
+    const parent = task === null ? agentHosting(id, 'children') : undefined;
     if (task === null && parent === undefined) throw new Error('子 Agent 不存在：' + id);
     const root = task !== null
       ? (task.target !== undefined ? path.join(deps.dataRoot, 'agents', task.target) : undefined)
@@ -519,7 +524,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   });
 
   // 停止子 Agent 的当前推理（父壳内 stopOp → 子壳 interrupt；实体保留可续聊）。
-  // cr-1369 B5：任务会话 = 服务方壳按会话键 interrupt（同 conversation/interrupt 通道）。
+  // cr-1369 B5：任务会话 = 服务方壳按会话键 interrupt（同 conversation/interrupt
+  // 通道）；cr-1846：同壳任务同路（taskSessionOf 回落识别，服务方 = 父壳）。
+
   web.registerRpc('subagents/stop', async (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
@@ -529,7 +536,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       const out = await shellCall(task.target, { ctrl: 'interrupt', conversationId: id }) as { interrupted?: unknown } | null;
       return { stopped: out?.interrupted === true };
     }
-    const parent = parentOfChild(id);
+    const parent = agentHosting(id, 'children');
     if (parent === undefined) throw new Error('子 Agent 不存在：' + id);
     const port = deps.port();
     if (port === null) throw new Error('编排面未就绪——子 Agent 停止面不可用');
@@ -557,10 +564,18 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   interface ChildSessionDerived { size: number; mtimeMs: number; task: string; runs: number }
   const childSessionCache = new Map<string, ChildSessionDerived>();
   const childNameCache = new Map<string, { stamp: string; name: string }>();
+  /** 存量铸子发起会话键派生缓存（cr-1846——childNameOf 同款指纹：两档文件 mtime） */
+  const childOriginCache = new Map<string, { stamp: string; origin: string | undefined }>();
+  /** 同壳任务快照派生缓存（cr-1846）：sessions/<uuid>/session.json 按 (size, mtime)
+   *  指纹缓存——身份（origin='subagent'）/ 发起会话键（replyConversation）/ name 一读三用 */
+  const taskSnapCache = new Map<string, { size: number; mtimeMs: number; row: Record<string, unknown> }>();
   /** 任务会话 meta 派生缓存（cr-1772——见下文任务会话聚合段）；本轮未触达的条目随手清 */
   const metaTaskCache = new Map<string, { size: number; mtimeMs: number; row: Record<string, unknown> | null }>();
-  /** 会话账本派生：首条对端行 = task（agent_id !== 子——viewer 投影同判据）；子自己带 run 的行数 = runs */
-  const deriveChildSession = (text: string, childId: string): { task: string; runs: number } => {
+  /** 会话账本派生：首条对端行 = task（agent_id !== 子——viewer 投影同判据）；子自己带 run 的行数 = runs。
+   *  inProcess（cr-1846 同壳任务）：run 在父壳跑、终稿 agent_id 是父——runs 不按
+   *  agent_id 过滤、task 取首条 agent 行（= 委派的任务信；ShellSubagentService
+   *  infoOf / settledRows 对 uuid 键同判据） */
+  const deriveChildSession = (text: string, childId: string, inProcess = false): { task: string; runs: number } => {
     let task = '';
     let runs = 0;
     for (const line of text.split('\n')) {
@@ -568,6 +583,11 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       let row: { role?: unknown; agent_id?: unknown; content?: unknown; run?: unknown };
       try { row = JSON.parse(line) as typeof row; } catch { continue; }
       if (row.role !== 'agent') continue;
+      if (inProcess) {
+        if (task === '' && typeof row.content === 'string') task = row.content.slice(0, 120);
+        if (typeof row.run === 'string' && row.run !== '') runs += 1;
+        continue;
+      }
       if (row.agent_id === childId) {
         if (typeof row.run === 'string' && row.run !== '') runs += 1;
       } else if (task === '' && typeof row.content === 'string') {
@@ -584,9 +604,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
    * 条目保留、name 空串（childMeta 的 name 是进程内态，盘读面无来源）。
    * 指纹 = 两档 mtime（缺席记 0——档案出现即失配重读）。
    */
+  const mtimeOf = (file: string): number => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
   const childNameOf = (root: string): string => {
-    const mtime = (file: string): number => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
-    const stamp = mtime(path.join(root, PROFILE_FILE)) + '/' + mtime(path.join(root, 'config.json'));
+    const stamp = mtimeOf(path.join(root, PROFILE_FILE)) + '/' + mtimeOf(path.join(root, 'config.json'));
     const hit = childNameCache.get(root);
     if (hit !== undefined && hit.stamp === stamp) return hit.name;
     let name = '';
@@ -603,20 +623,105 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     childNameCache.set(root, { stamp, name });
     return name;
   };
+  /** 存量铸子的发起会话键（cr-1846；与 ShellSubagentService.readOriginConversation 前两级
+   *  同源：单元 origin.json → config.json 存量窗口。inbox 回落不在宿主做——活壳叠加
+   *  面（listOp 的 originConversation）补齐。缺席记 undefined 并同样缓存（负结果）。 */
+  const childOriginOf = (root: string): string | undefined => {
+    const unitFile = path.join(root, 'origin.json');
+    const stamp = mtimeOf(unitFile) + '/' + mtimeOf(path.join(root, 'config.json'));
+    const hit = childOriginCache.get(root);
+    if (hit !== undefined && hit.stamp === stamp) return hit.origin;
+    let origin: string | undefined;
+    for (const file of [unitFile, path.join(root, 'config.json')]) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as { originConversation?: unknown };
+        if (typeof raw.originConversation === 'string' && raw.originConversation !== '') { origin = raw.originConversation; break; }
+      } catch { /* 缺席 / 损坏——下一档 */ }
+    }
+    childOriginCache.set(root, { stamp, origin });
+    return origin;
+  };
   web.registerRpc('subagents/list', async (params) => {
     const p = obj(params);
     const query = optStr(p.query);
     const runningOnly = p.running_only === true;
+    // cr-1846：按发起会话键过滤（会话头子Agent chip）。服务端在截断前过滤——
+    // 全局清单按 updatedAt 降序截 limit，老会话的条目会被挤出，客户端过滤必然少数
+    const conversation = optStr(p.conversation);
+
     let limit = 50;
     if (typeof p.limit === 'number' && p.limit > 0) limit = Math.min(Math.floor(p.limit), 100);
     const subs: Array<Record<string, unknown>> = [];
     const seenSessions = new Set<string>();
     const seenRoots = new Set<string>();
+    const seenSnaps = new Set<string>();
     const seenMeta = new Set<string>();
     let agents: fs.Dirent[] = [];
     try { agents = fs.readdirSync(path.join(deps.dataRoot, 'agents'), { withFileTypes: true }); } catch { /* 无 agents 目录 */ }
     for (const a of agents) {
       if (!a.isDirectory()) continue;
+      // cr-1846：同壳任务（cr-1381 B——subagent 默认 spawn 形态：本壳内 uuid 会话，
+      // 不写 children、无 meta 登记）纳入清单。此前宿主清单只有铸子 + meta 任务，
+      // 默认形态的子 Agent 在运行跟踪面板 / 会话头都不可见。身份 = delegations/
+      // <uuid>/（委派方账本域）∧ sessions/<uuid>/session.json origin='subagent'；
+      // 发起会话键 = 快照 replyConversation（spawn 落盘）；task/runs 读被委派方账本
+      //（与铸子同一派生缓存）。归档者隐去（两域任一 archived.json）。
+      const delegDir = path.join(deps.dataRoot, 'agents', a.name, 'delegations');
+      let delegs: fs.Dirent[] = [];
+      try { delegs = fs.readdirSync(delegDir, { withFileTypes: true }); } catch { /* 无委派域 */ }
+      for (const d of delegs) {
+        if (!d.isDirectory() || d.name.startsWith('.')) continue;
+        const sessDir = path.join(deps.dataRoot, 'agents', a.name, 'sessions', d.name);
+        if (fs.existsSync(path.join(delegDir, d.name, 'archived.json')) || fs.existsSync(path.join(sessDir, 'archived.json'))) continue;
+        const snapFile = path.join(sessDir, 'session.json');
+        let snapStat: fs.Stats;
+        try { snapStat = fs.statSync(snapFile); } catch { continue; } // 无快照 = 非任务会话（旧委派域残留）
+        let snap = taskSnapCache.get(snapFile);
+        if (snap === undefined || snap.size !== snapStat.size || snap.mtimeMs !== snapStat.mtimeMs) {
+          let row: Record<string, unknown> = {};
+          try { row = JSON.parse(fs.readFileSync(snapFile, 'utf-8')) as Record<string, unknown>; } catch { /* 撕裂——按空快照 */ }
+          snap = { size: snapStat.size, mtimeMs: snapStat.mtimeMs, row };
+          taskSnapCache.set(snapFile, snap);
+        }
+        seenSnaps.add(snapFile);
+        if (snap.row.origin !== 'subagent') continue;
+        let task = '';
+        let runs = 0;
+        let createdAt = 0;
+        let updatedAt = 0;
+        const ledgerFile = path.join(sessDir, 'messages.jsonl');
+        let ledger: fs.Stats | undefined;
+        try { ledger = fs.statSync(ledgerFile); } catch { /* 未开跑（spawn 未投任务）——零值行 */ }
+        if (ledger !== undefined) {
+          seenSessions.add(ledgerFile);
+          let dv = childSessionCache.get(ledgerFile);
+          if (dv === undefined || dv.size !== ledger.size || dv.mtimeMs !== ledger.mtimeMs) {
+            let text: string;
+            try { text = fs.readFileSync(ledgerFile, 'utf-8'); } catch { text = ''; }
+            dv = { size: ledger.size, mtimeMs: ledger.mtimeMs, ...deriveChildSession(text, d.name, true) };
+            childSessionCache.set(ledgerFile, dv);
+          }
+          task = dv.task;
+          runs = dv.runs;
+          createdAt = ledger.birthtimeMs;
+          updatedAt = ledger.mtimeMs;
+        }
+        const origin = snap.row.replyConversation;
+        subs.push({
+          id: d.name,
+          parentId: a.name,
+          kind: 'task',
+          status: 'ready',
+          ...(typeof snap.row.name === 'string' && snap.row.name !== '' ? { name: snap.row.name } : {}),
+          displayStatus: runs > 0 ? 'done' : 'idle',
+          task,
+          runs,
+          createdAt,
+          updatedAt,
+          deleted: false,
+          ...(typeof origin === 'string' && origin !== '' ? { originConversation: origin } : {}),
+        });
+      }
       const childrenDir = path.join(deps.dataRoot, 'agents', a.name, 'children');
       let children: fs.Dirent[] = [];
       try { children = fs.readdirSync(childrenDir, { withFileTypes: true }); } catch { continue; }
@@ -647,6 +752,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
           if (createdAt === 0 || st.birthtimeMs < createdAt) createdAt = st.birthtimeMs;
           if (st.mtimeMs > updatedAt) updatedAt = st.mtimeMs;
         }
+        const origin = childOriginOf(root);
         subs.push({
           id: c.name,
           parentId: a.name,
@@ -661,11 +767,15 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
           createdAt,
           updatedAt,
           deleted: false,
+          ...(origin !== undefined ? { originConversation: origin } : {}),
         });
       }
     }
     for (const key of childSessionCache.keys()) if (!seenSessions.has(key)) childSessionCache.delete(key);
     for (const key of childNameCache.keys()) if (!seenRoots.has(key)) childNameCache.delete(key);
+    for (const key of childOriginCache.keys()) if (!seenRoots.has(key)) childOriginCache.delete(key);
+    for (const key of taskSnapCache.keys()) if (!seenSnaps.has(key)) taskSnapCache.delete(key);
+
     // 任务会话聚合（cr-1369 B5 / D3-D4）：meta/sessions 中 origin=agent:<id> 的
     // 条目——Agent 经 subagent(target) 向既有端点开的 uuid session，与铸子条目
     // 同面（kind='task'），前端按 kind 分组。
@@ -692,6 +802,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         ...(target !== undefined ? { agentId: target } : {}),
         participants,
         ...(typeof raw.title === 'string' ? { name: raw.title } : {}),
+        // cr-1846：发起会话键（spawnToTarget 经 session.register 落 meta——服务方壳
+        // 的 session.json 快照在对方域，宿主读不到）
+        ...(typeof raw.originConversation === 'string' && raw.originConversation !== '' ? { originConversation: raw.originConversation } : {}),
         status: 'ready',
         displayStatus: 'idle',
         task: typeof raw.title === 'string' ? raw.title : '',
@@ -724,7 +837,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     // 优先盘上活锁清单 + 统一控制入口，宿主换代后孤壳不丢；无则退句柄池）。
     const byId = new Map(subs.map((s) => [String(s.id), s]));
     await Promise.all(liveShells().map(async (shell) => {
-      let agents: Array<{ childId?: unknown; status?: unknown; busy?: unknown; exit?: { aborted?: unknown } | null }> | undefined;
+      let agents: Array<{ childId?: unknown; status?: unknown; busy?: unknown; exit?: { aborted?: unknown } | null; originConversation?: unknown }> | undefined;
       try {
         const out = await shell.control({ ctrl: 'admin', agentId: shell.agentId, op: 'subagents-list' }) as { agents?: unknown };
         if (Array.isArray(out.agents)) agents = out.agents as typeof agents;
@@ -734,19 +847,28 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         if (typeof e.childId !== 'string') continue;
         const row = byId.get(e.childId);
         if (row === undefined) continue;
+        // cr-1846：发起会话键——壳侧 listOp 带三级回落（含 inbox 扫），宿主盘读只做前两级
+        if (row.originConversation === undefined && typeof e.originConversation === 'string') row.originConversation = e.originConversation;
         row.status = typeof e.status === 'string' ? e.status : row.status;
+
         row.displayStatus = e.busy === true ? 'running'
           : e.exit?.aborted === true ? 'error'
           : e.status === 'exited' ? 'stopped'
           : row.displayStatus;
       }
     }));
-    const filtered = subs
+    // cr-1846：会话过滤在截断前；total / activeCount = 过滤后（截断前）计数——
+    // 会话头子Agent chip 以 total 为该会话子 Agent 总数（此前 total 为全局行数）
+    const scoped = subs
       .filter((s) => query === undefined || String(s.id).includes(query) || String(s.name).includes(query))
       .filter((s) => !runningOnly || s.displayStatus === 'running')
-      .sort((x, y) => Number(y.updatedAt) - Number(x.updatedAt))
-      .slice(0, limit);
-    return { activeCount: subs.filter((s) => s.displayStatus === 'running').length, total: subs.length, subs: filtered };
+      .filter((s) => conversation === undefined || s.originConversation === conversation);
+    return {
+      activeCount: scoped.filter((s) => s.displayStatus === 'running').length,
+      total: scoped.length,
+      subs: scoped.sort((x, y) => Number(y.updatedAt) - Number(x.updatedAt)).slice(0, limit),
+    };
+
   });
 
   // 归档触发（D11 全壳内）：整理 run + 归档重建都在目标壳内执行，宿主只发帧

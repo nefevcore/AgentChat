@@ -18,13 +18,15 @@ const gauge = read('../client/header/TokenGauge.vue');
 const jobs = read('../../ac-client-ui-jobs/client/ConversationJobsChip.vue');
 const agentActions = read('../../ac-client-ui-agents/client/AgentHeaderActions.vue');
 const singleActions = read('../../ac-client-ui-singles/client/SingleHeaderActions.vue');
+const subagents = read('../../ac-client-ui-subagent/client/ConversationSubagentChip.vue');
 
 describe('会话顶栏控件风格统一（cr-1792）', () => {
-  it('五个控件同一命中盒规格：--ctl-h-md 高 / --r-sm 圆角 / --bg-hover hover', () => {
+  it('六个控件同一命中盒规格：--ctl-h-md 高 / --r-sm 圆角 / --bg-hover hover', () => {
     const files: Array<[string, string]> = [
       ['ConversationHeader', header],
       ['TokenGauge', gauge],
       ['ConversationJobsChip', jobs],
+      ['ConversationSubagentChip', subagents],
       ['AgentHeaderActions', agentActions],
       ['SingleHeaderActions', singleActions],
     ];
@@ -33,7 +35,7 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
       expect(src, `${name} 未用 --r-sm 圆角`).toContain('var(--r-sm)');
       expect(src, `${name} hover 未走 --bg-hover`).toContain('var(--bg-hover)');
     }
-    for (const src of [header, jobs, agentActions, singleActions]) {
+    for (const src of [header, jobs, subagents, agentActions, singleActions]) {
       expect(src).not.toContain('background: var(--bg-surface)');
     }
     expect(gauge).not.toMatch(/\.session-token-gauge:hover[^{]*\{[^}]*var\(--bg-surface\)/);
@@ -51,6 +53,19 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
     expect(jobs).toContain('tabindex="0"');
     expect(jobs).toMatch(/@keydown\.enter/);
   });
+
+  it('任务 chip 计数角标回显总数（运行 + 终态，cr-1845）：不再按运行数门控；全部收束退中性档——红底只陈述「有任务在跑」', () => {
+    expect(jobs).toMatch(/<span class="ui-avatar-badge cj-count" :class="\{ 'is-idle': running\.length === 0 \}">\{\{ total \}\}<\/span>/);
+    expect(jobs).not.toMatch(/v-if="running\.length > 0"[^>]*ui-avatar-badge/);
+    expect(jobs).toMatch(/\.cj-count\.is-idle\s*\{[^}]*background:\s*var\(--bg-inset\)[^}]*color:\s*var\(--text-2\)/);
+    // 子Agent chip 同口径（cr-1846）：总数恒显、无运行数门控、收束退中性档；键盘可达
+    expect(subagents).toMatch(/<span class="ui-avatar-badge cs-count" :class="\{ 'is-idle': running\.length === 0 \}">\{\{ total \}\}<\/span>/);
+    expect(subagents).toMatch(/\.cs-count\.is-idle\s*\{[^}]*background:\s*var\(--bg-inset\)[^}]*color:\s*var\(--text-2\)/);
+    expect(subagents).toContain('role="button"');
+    expect(subagents).toContain('tabindex="0"');
+    expect(subagents).toMatch(/@keydown\.enter/);
+  });
+
 
   it('占用读数 = 进度环 + 百分比（cr-1799 kit 环退役 → cr-1800 象形位改 16px 内联环）：弧色走状态档、小字走墨色档；补键盘可达', () => {
     expect(gauge).not.toMatch(/import \{[^}]*RingProgress/);

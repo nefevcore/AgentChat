@@ -461,6 +461,78 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
+  // cr-1846：会话头子Agent chip——subagents/list 按发起会话键过滤（服务端、截断前）
+  // + 同壳任务（delegations 域，默认 spawn 形态）纳入清单 + 三类行各带发起键
+  //（铸子 origin.json / 同壳 session.json replyConversation / meta originConversation）
+  // + history/stop 识别同壳任务（父壳 = delegations 持有者）
+  it('subagents/list：conversation 过滤 + 同壳任务行 + 发起会话键三源；history/stop 识别同壳任务', async () => {
+    const rootDir = 'sandbox/test-sub-conv-' + process.pid;
+    const SID = '0198b2c1-7a2e-7d1e-9f0a-c9e00000aaaa';
+    const OTHER = '0198b2c1-7a2e-7d1e-9f0a-c9e00000bbbb';
+    const TID = '0198b2c1-7a2e-7d1e-9f0a-c9e00000cccc';
+    // 铸子：origin.json 带发起键
+    const childDir = rootDir + '/agents/parent1/children/kid1';
+    fs.mkdirSync(childDir + '/sessions/s1', { recursive: true });
+    fs.writeFileSync(childDir + '/agent.json', JSON.stringify({ name: '调研员' }), 'utf-8');
+    fs.writeFileSync(childDir + '/origin.json', JSON.stringify({ originConversation: 'user~parent1' }), 'utf-8');
+    fs.writeFileSync(childDir + '/sessions/s1/messages.jsonl', [
+      JSON.stringify({ type: 'session-header', version: 1 }),
+      JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '去查证 X' }),
+      JSON.stringify({ role: 'agent', agent_id: 'kid1', content: '收到', run: 'run-1' }),
+    ].join('\n') + '\n', 'utf-8');
+    // 同壳任务 ×2：一个归属 user~parent1、一个归属别的会话（无 children / 无 meta）
+    const task = (uuid: string, origin: string, name: string) => {
+      const sess = rootDir + '/agents/parent1/sessions/' + uuid;
+      fs.mkdirSync(rootDir + '/agents/parent1/delegations/' + uuid, { recursive: true });
+      fs.mkdirSync(sess, { recursive: true });
+      fs.writeFileSync(sess + '/session.json', JSON.stringify({ origin: 'subagent', replyConversation: origin, name }), 'utf-8');
+      fs.writeFileSync(sess + '/messages.jsonl', [
+        JSON.stringify({ type: 'session-header', version: 2, participants: ['parent1', 'parent1'] }),
+        JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '调研 Y' }),
+        JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '[子执行 调研 Y]', run: 'run-9' }),
+      ].join('\n') + '\n', 'utf-8');
+    };
+    task(SID, 'user~parent1', '调研员');
+    task(OTHER, 'sid-other', '别的会话的');
+    // meta 任务会话（target 形态）带 originConversation
+    fs.mkdirSync(rootDir + '/meta/sessions', { recursive: true });
+    fs.writeFileSync(rootDir + '/meta/sessions/' + TID + '.json', JSON.stringify({
+      id: TID, agentId: 'beta', origin: 'agent:parent1', originConversation: 'user~parent1', participants: ['parent1', 'beta'], title: '查证任务',
+      status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }), 'utf-8');
+    try {
+      const { web, handlers } = collect();
+      const { port, frames } = fakePort();
+      registerShellFace(web, ctx, { dataRoot: rootDir, port: () => port });
+      const all = await handlers.get('subagents/list')!({}) as { total: number; subs: Array<Record<string, unknown>> };
+      expect(all.total).toBe(4); // 铸子 + 同壳 ×2 + meta 任务
+      expect(all.subs.find((s) => s.id === SID)).toMatchObject({
+        kind: 'task', parentId: 'parent1', name: '调研员', task: '调研 Y', runs: 1, displayStatus: 'done', originConversation: 'user~parent1',
+      });
+      expect(all.subs.find((s) => s.id === 'kid1')).toMatchObject({ kind: 'child', originConversation: 'user~parent1' });
+      expect(all.subs.find((s) => s.id === TID)).toMatchObject({ kind: 'task', agentId: 'beta', originConversation: 'user~parent1' });
+      // 会话过滤在截断前；total = 过滤后计数（chip 以它为该会话子 Agent 总数）
+      const scoped = await handlers.get('subagents/list')!({ conversation: 'user~parent1' }) as { total: number; activeCount: number; subs: Array<{ id: string }> };
+      expect(scoped.subs.map((s) => s.id).sort()).toEqual([SID, TID, 'kid1'].sort());
+      expect(scoped.total).toBe(3);
+      expect(scoped.activeCount).toBe(0);
+      const other = await handlers.get('subagents/list')!({ conversation: 'sid-other' }) as { total: number; subs: Array<{ id: string }> };
+      expect(other.subs.map((s) => s.id)).toEqual([OTHER]);
+      expect(other.total).toBe(1);
+      // history：同壳任务按父壳域读账本（无 meta、无 children 也可读）
+      const history = await handlers.get('subagents/history')!({ id: SID }) as { records: Array<{ content: string }>; total: number };
+      expect(history.total).toBeGreaterThan(0);
+      expect(history.records.some((r) => r.content.includes('调研 Y'))).toBe(true);
+      // stop：同壳任务 = 父壳 interrupt（与 meta 任务同路）
+      await handlers.get('subagents/stop')!({ id: SID });
+      expect(frames).toEqual([{ ctrl: 'interrupt', conversationId: SID }]);
+      // 未知 id 仍 fail-loud
+      expect(() => handlers.get('subagents/history')!({ id: 'ghost' })).toThrow(/不存在/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   // cr-1531：账本派生缓存——task/runs 按 messages.jsonl (size, mtime) 指纹、
   // name 按档案 mtime 驻留；账本追加 / 档案改名后下一次 list 必须反映新值
   //（指纹失配重读），不得吐陈旧派生值。

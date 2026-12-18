@@ -21,6 +21,9 @@ import { SubagentBoardService } from './board.ts';
 const ToolResultSubagent = defineAsyncComponent(() => import('./ToolResult/ToolResultSubagent.vue'));
 // 子 Agent 会话视角组件（同上——异步求值）
 const SubagentConversationViewAsync = defineAsyncComponent(() => import('./SubagentConversationView.vue'));
+// 会话头子Agent chip（同上——异步求值；cr-1846 自 jobs 行迁回本行：数据与停止
+// 动作都在 subagentBoard——谁的数据谁供 chip）
+const ConversationSubagentChipAsync = defineAsyncComponent(() => import('./ConversationSubagentChip.vue'));
 
 /** 视角状态读取（ui.subagentView——防御式：pinia 未装配的求值上下文返回
  *  null = 视角不激活，不抛错〔测试族裸 boot 场景，pairViewState 同款〕） */
@@ -39,6 +42,17 @@ export const subagentClientPlugin = clientPlugin({
   async apply(ctx: ClientContext) {
     // 域投影（board.ts——ctx.subagentBoard：子Agent 持久化清单主源）
     await ctx.plugin(SubagentBoardService);
+    // ── 会话头子Agent chip（cr-1846：承 cr-1799 拆分位 order 12——当时归 jobs
+    //    行按 jobBoard kind=subagent 过滤，但 cr-752 起 jobBoard 已无 subagent
+    //    条目、chip 恒不渲染；换源 subagentBoard 会话域清单后归本行） ──
+    ctx.slots.inject('conversation:header-widget', () =>
+      ctx.slots.register('conversation:header-widget', {
+        id: 'subagent-chip',
+        component: ConversationSubagentChipAsync,
+        order: 12,
+      }),
+    );
+
     // ── 工具卡贡献（M28 P2 原面） ──
     ctx.slots.inject('tool-card:result-view', () =>
       ctx.slots.register('tool-card:result-view', {

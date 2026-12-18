@@ -27,7 +27,8 @@
         "entry": "./client/dist/index.js",
         "seats": [
           "main:perspective",
-          "tool-card:result-view"
+          "tool-card:result-view",
+          "conversation:header-widget"
         ],
         "isolated": false
       }

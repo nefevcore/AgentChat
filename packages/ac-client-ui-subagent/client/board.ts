@@ -44,16 +44,26 @@ export interface SubBoardEntry {
   updatedAt: number;
   /** 墓碑标记（展示面「已删除」徽章——会话文件保留，点击仍可看历史） */
   deleted: boolean;
+  /** 发起会话键（cr-1846：subagent 调用所在的会话——对桶键 / singles sid / 群 gid；
+   *  缺席 = 存量无键 / 宿主直调。会话头 chip 按它向服务端要会话域清单） */
+  originConversation?: string;
 }
 
 /** 拉取子 Agent 清单（含墓碑——展示面保留已删除历史入口；RPC 不可用 →
- *  null：消费面静默空态） */
+ *  null：消费面静默空态）。conversation 给定（cr-1846）= 只要该会话派生的
+ *  条目——服务端在截断前过滤（全局清单按 updatedAt 降序截 limit，老会话条目
+ *  会被挤出，客户端过滤必然少数） */
 export async function fetchSubagents(
   rpc: Pick<RpcClientFace, 'call'>,
   limit = 100,
+  conversation?: string,
 ): Promise<SubBoardEntry[] | null> {
   try {
-    const r = await rpc.call<{ subs?: Array<Record<string, unknown>> }>('subagents/list', { limit, include_deleted: true });
+    const r = await rpc.call<{ subs?: Array<Record<string, unknown>> }>('subagents/list', {
+      limit,
+      include_deleted: true,
+      ...(conversation !== undefined ? { conversation } : {}),
+    });
     return (r.subs ?? []).map((s) => ({
       subId: String(s.id ?? ''),
       // cr-1369 B5：宿主带 kind（'child' | 'task'）；老宿主缺席按存量子
@@ -61,6 +71,7 @@ export async function fetchSubagents(
       ...(s.kind === 'task' ? { sessionId: String(s.id ?? '') } : {}),
       ...(typeof s.name === 'string' && s.name ? { name: s.name } : {}),
       ...(typeof s.parentId === 'string' && s.parentId ? { parentId: s.parentId } : {}),
+      ...(typeof s.originConversation === 'string' && s.originConversation ? { originConversation: s.originConversation } : {}),
       task: typeof s.task === 'string' ? s.task : '',
       displayStatus: String(s.displayStatus ?? 'idle'),
       runs: typeof s.runs === 'number' ? s.runs : 0,
@@ -109,17 +120,47 @@ export class SubagentBoardService extends Service {
   }
 
   /** 刷新投影（帧连发 / 多消费方同时拉取时合并：在途请求共享同一 Promise——
-   *  一次 RPC；cr-1531 chat-core 的 presence 首拉与本面 ensureStarted 共用） */
+   * 一次 RPC；cr-1531 chat-core 的 presence 首拉与本面 ensureStarted 共用）。
+   *  cr-1846：在场会话域清单一并刷新（并行、同一在途窗——帧驱动同源）。 */
   refresh(): Promise<void> {
     this.inFlight ??= (async () => {
       try {
-        const next = await fetchSubagents(this.ctx.get('rpc') as ClientContext['rpc'], SubagentBoardService.LIMIT);
+        const rpc = this.ctx.get('rpc') as ClientContext['rpc'];
+        const scopes = [...this.scoped];
+        const [next, ...scoped] = await Promise.all([
+          fetchSubagents(rpc, SubagentBoardService.LIMIT),
+          ...scopes.map(([id]) => fetchSubagents(rpc, SubagentBoardService.LIMIT, id)),
+        ]);
         if (next !== null) this.subs.value = next;
+        scopes.forEach(([id, into], i) => this.applyScoped(id, into, scoped[i]!));
       } finally {
         this.inFlight = null;
       }
     })();
     return this.inFlight;
+  }
+
+  /** 会话域清单（cr-1846：会话头子Agent chip）：键 = 发起会话键。全局清单按
+   *  updatedAt 降序截 limit，老会话的条目会被挤出——按会话向服务端要（过滤在
+   *  截断之前）。首次取用即拉一次；此后随 refresh 一并刷新；消费方卸载即
+   *  release（表随在场会话数有界——每帧刷新成本 = 1 + 在场会话数）。 */
+  private scoped = new Map<string, Ref<SubBoardEntry[] | null>>();
+  forConversation(conversationId: string): Ref<SubBoardEntry[] | null> {
+    let into = this.scoped.get(conversationId);
+    if (into === undefined) {
+      into = ref(null);
+      this.scoped.set(conversationId, into);
+      void fetchSubagents(this.ctx.get('rpc') as ClientContext['rpc'], SubagentBoardService.LIMIT, conversationId)
+        .then((next) => this.applyScoped(conversationId, into!, next));
+    }
+    return into;
+  }
+  releaseConversation(conversationId: string): void {
+    this.scoped.delete(conversationId);
+  }
+  /** 会话域结果落位（已 release / 换代的 ref 不写——过期结果直接丢） */
+  private applyScoped(conversationId: string, into: Ref<SubBoardEntry[] | null>, next: SubBoardEntry[] | null): void {
+    if (next !== null && this.scoped.get(conversationId) === into) into.value = next;
   }
 
   /** 请求停止：本地即时标记，终态经 subagents/updated 帧回投后刷新 */
@@ -164,7 +205,8 @@ export class SubagentBoardService extends Service {
 
 declare module 'ac-client-runtime' {
   interface ClientContext {
-    /** subagent 域投影（ac-client-ui-subagent client 半边提供）：subs/stopping + refresh/stop/ensureStarted */
+    /** subagent 域投影（ac-client-ui-subagent client 半边提供）：subs/stopping + refresh/stop/ensureStarted + 会话域清单 forConversation/releaseConversation（cr-1846） */
     subagentBoard: SubagentBoardService;
+
   }
 }

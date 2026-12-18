@@ -62,7 +62,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-fs` | ui-fs | fs 工具卡 ×2（write 走 Label 直达预览，cr-465） | tool-card:result-view#read / #edit |
 | `ac-client-ui-goal` | ui-goal | goal 域（goalApi / useGoalTracking） | tool-card:result-view#goal；conversation:dock-widget#goal(50) |
 | `ac-client-ui-group` | ui-group | 群域投影 + 群写侧（groupApi）+ 群信息面板 | overlay#create-dialog(95)；main:perspective#group(30)；aux-sidebar#group(45) |
-| `ac-client-ui-jobs` | ui-jobs | 后台任务清单（jobBoard 域投影） | conversation:header-widget#jobs-chip(10) / #subagent-chip(12)（cr-1799 拆分，同一组件按 kind） |
+| `ac-client-ui-jobs` | ui-jobs | 后台任务清单（jobBoard 域投影） | conversation:header-widget#jobs-chip(10) |
 | `ac-client-ui-llm-pool` | ui-llm-pool | 模型池管理 + 池写 / 探测 / 发现面（poolApi） | settings:section#llmPools(20) |
 | `ac-client-ui-plugin-registry` | ui-plugin-registry | 插件库 + 插件数据面（pluginApi） | settings:section#pluginLibrary(40) |
 | `ac-client-ui-remote` | ui-remote | 远程设备设置节（设备列表 / 吊销 / 配对；remote-link P1） | settings:section#remote(95) |
@@ -72,7 +72,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-shell` | ui-shell | shell 工具卡 ×2 | tool-card:result-view#bash / #pwsh |
 | `ac-client-ui-singles` | ui-singles | 独立会话（ctx.singleBoard） | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) |
 | `ac-client-ui-skill` | ui-skill | 技能目录数据面（skillsApi；纯数据行，零席位贡献） | — |
-| `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard） | tool-card:result-view#subagent；main:perspective#subagent(9) |
+| `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard）+ 会话头子Agent chip | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) |
 | `ac-client-ui-system` | ui-system | 版本 / 备份（systemApi） | overlay#version-dialog(97) |
 | `ac-client-ui-onboarding` | ui-onboarding | 首启向导（五步覆盖层：用户/模型/搜索/Agent/导览；首启 localStorage 标记一次 + 未配模型跳过确认） | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) |
 | `ac-client-ui-timer` | ui-timer | 定时器视图 + 定时数据面（timerApi） | aux-sidebar#timers(30) |
@@ -160,8 +160,8 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 │  └─ NULL（群 / pair 视角整列隐藏；第三方 dock 卡扩展位）
 ├─ conversation:header-widget 〔k:list——会话头动作区；ownerProps = form / agentId /
 │  │  conversationId / single，贡献按形态自取自 gate；窄屏动作钮自隐（cr-1799）〕
-│  ├─ jobs-chip(10)      → ConversationJobsChip kind=job（后台任务）[ui-jobs]
-│  ├─ subagent-chip(12)  → ConversationJobsChip kind=subagent（子Agent 调用）[ui-jobs]
+│  ├─ jobs-chip(10)      → ConversationJobsChip（后台任务）[ui-jobs]
+│  ├─ subagent-chip(12)  → ConversationSubagentChip（子Agent 调用；会话域清单）[ui-subagent]
 │  ├─ token-gauge(20)    → TokenGauge（16px 进度环 + 百分比占用读数 + 详情弹层 + 归档入口）[ui-conversation]
 │  ├─ agent-actions(30)  → AgentHeaderActions（Agent 配置 + 删除确认随件内迁；窄屏只留弹窗）[ui-agents]
 │  └─ single-actions(30) → 独立会话动作族 [ui-singles]
@@ -255,7 +255,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-fs | tool-card:result-view#read / #edit | 双卡一行（同后端域；write 直达，cr-465） |
 | ui-goal | tool-card:result-view#goal；conversation:dock-widget#goal(50) | |
 | ui-group | overlay#create-dialog(95)；main:perspective#group(30)；aux-sidebar#group(45) | aux 选区 available=群视角有活跃群 |
-| ui-jobs | conversation:header-widget#jobs-chip(10) / #subagent-chip(12) | 另含 jobBoard 域投影；两 chip 同一组件按 `entry.props.kind` 分别渲染（cr-1799） |
+| ui-jobs | conversation:header-widget#jobs-chip(10) | 另含 jobBoard 域投影；子Agent chip cr-1846 迁 ui-subagent（数据源不同域） |
 | ui-llm-pool | settings:section#llmPools(20) | |
 | ui-onboarding | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) | 两处均 `inject`；首启向导 + 更多菜单重播项 |
 | ui-plugin-registry | settings:section#pluginLibrary(40) | |
@@ -265,7 +265,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-search-pool | settings:section#searchPools(30) | 搜索池无后端池行 |
 | ui-shell | tool-card:result-view#bash / #pwsh | 2026-09-16 工具拆分双名，同组件 ToolResultTerminal |
 | ui-singles | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) | |
-| ui-subagent | tool-card:result-view#subagent；main:perspective#subagent(9) | order 9 显式居 pair(10) 前（互斥置位，防御序） |
+| ui-subagent | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) | perspective order 9 显式居 pair(10) 前（互斥置位，防御序）；chip 承 cr-1799 拆分位，cr-1846 换源 subagentBoard 会话域清单后自 ui-jobs 迁入 |
 | ui-system | overlay#version-dialog(97) | |
 | ui-timer | aux-sidebar#timers(30) | 定时任务聚合 aux 选区（settings sys.timer 节已撤，见裁决链） |
 | ui-todo | tool-card:result-view#todo；conversation:dock-widget#todo(40) | 经 `slots.inject` 落位（注 8；cr-454 后改） |
@@ -291,7 +291,8 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-plugin-registry | settings | workspace（`✓R6`） |
 | ui-runview | conversation、layout、theme | agents（`✓R6`）、jobs（`✓R6`） |
 | ui-singles | conversation、layout、theme | agents（`✓R6`）、workspace（`✓R6`） |
-| ui-subagent | conversation、layout、theme | agents（`✓R6`）、jobs（`✓R6`） |
+| ui-subagent | conversation、layout、theme | agents（`✓R6`）、jobs（`✓R6`——`subStatusLabel` 词表共享；cr-1846 chip 的停止动作走本行 subagentBoard，不经 jobs） |
+
 | ui-usage | layout、theme | agents（`✓R6`） |
 | ui-timer | layout、settings | agents（`✓R6`） |
 | ui-run-code | renderer、tool | — |
@@ -313,6 +314,8 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-conversation → ui-workspace | fileApi 上传登记门面（thin typed wrapper，零域内状态消费） |
 | ui-conversation → ui-skill | ChatInput skillsApi（@ 提及的技能清单拉取） |
 | ui-conversation → ui-llm-pool | ChatInput 池清单（模型选择数据面） |
+
+10. **子Agent chip 归 subagent 行（cr-1846，2026-12-18）**：cr-1799 拆出的 `subagent-chip` 当时归 ui-jobs、按 jobBoard `kind=subagent` 过滤——但 cr-752 起子 Agent 清单主源已换 `subagents/list`，jobBoard 里再无 subagent 条目，chip 恒不渲染。换源归位：chip 住 ui-subagent（谁的 数据谁供 chip），数据源 = `ctx.subagentBoard.forConversation(会话键)`（`subagents/list` 新增 `conversation` 参数——服务端在截断前过滤，全局限额不再挤掉老会话条目；`subagents/updated` 帧驱动刷新；消费方卸载即 release，投影表随在场会话数有界）。计数口径承 cr-1845（总数恒显、收束退中性档）。同批后端：同壳任务（默认 spawn 形态，`delegations/` 域）纳入宿主清单、发起会话键随 spawn 快照 / `session.register` 落盘、同壳任务 run 起 / 收束补发 `subagents/updated`。
 
 **R6（domain → domain，历史 14 条；与本节的「20 = 5 + 15」自述不符，条目数待定）**：ui-agents → llm-pool / plugin-registry / timer；ui-timer → agents；ui-browser → workspace；ui-group → agents；ui-plugin-registry → workspace；ui-runview → agents / jobs；ui-subagent → agents / jobs；ui-singles → agents / workspace；ui-usage → agents。
 

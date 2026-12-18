@@ -587,19 +587,20 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
   it('session.register 落 meta（origin/participants/system/channel）；幂等不覆盖', async () => {
     const h = boot(true);
     const out = await h.register({
-      id: REG_SID, agentId: 'beta', origin: 'agent:alpha', channel: 'qq@847A5B',
+      id: REG_SID, agentId: 'beta', origin: 'agent:alpha', channel: 'qq@847A5B', originConversation: 'user~alpha',
       participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题',
     }) as { ok: boolean; result?: { registered?: boolean; origin?: string } };
     expect(out.ok).toBe(true);
     expect(out.result?.origin).toBe('agent:alpha');
     const meta = JSON.parse(fs.readFileSync(metaFile(REG_SID), 'utf-8')) as Record<string, unknown>;
-    expect(meta).toMatchObject({ id: REG_SID, agentId: 'beta', origin: 'agent:alpha', channel: 'qq@847A5B', participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题' });
+    expect(meta).toMatchObject({ id: REG_SID, agentId: 'beta', origin: 'agent:alpha', channel: 'qq@847A5B', originConversation: 'user~alpha', participants: ['alpha', 'beta'], system: '你是本次任务的执行者', title: '任务标题' });
     // 幂等：二次登记（不同 system / channel）不覆盖首见固化
     await h.register({ id: REG_SID, agentId: 'beta', origin: 'agent:gamma', channel: 'qq@other', system: '后写的' });
     const again = JSON.parse(fs.readFileSync(metaFile(REG_SID), 'utf-8')) as Record<string, unknown>;
     expect(again.origin).toBe('agent:alpha');
     expect(again.system).toBe('你是本次任务的执行者');
     expect(again.channel).toBe('qq@847A5B');
+    expect(again.originConversation).toBe('user~alpha'); // cr-1846：登记面身份字段同受首见固化保护
   });
 
   it('origin 非 agent: 前缀 fail-loud；非 uuid id 拒收', async () => {
@@ -625,13 +626,15 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000003';
     seedLedger(sid, [{ agent_id: 'alpha', content: '任务' }]);
     const h = boot(true);
-    await h.register({ id: sid, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'], system: '覆写' });
+    await h.register({ id: sid, agentId: 'beta', origin: 'agent:alpha', originConversation: 'user~alpha', participants: ['alpha', 'beta'], system: '覆写' });
     await h.send(titleRequest(sid, '后生成标题'));
     const meta = JSON.parse(fs.readFileSync(metaFile(sid), 'utf-8')) as Record<string, unknown>;
     expect(meta.title).toBe('后生成标题');
     expect(meta.origin).toBe('agent:alpha'); // 未被 title.set 顺手丢掉
     expect(meta.system).toBe('覆写');
     expect(meta.participants).toEqual(['alpha', 'beta']);
+    expect(meta.originConversation).toBe('user~alpha'); // cr-1846：同受重建保留
+
   });
 });
 

@@ -73,6 +73,10 @@ export interface SingleMeta {
   participants?: string[];
   /** per-session system 覆写（仅 session.register 落——target 形态专用） */
   system?: string;
+  /** 发起会话键（cr-1846：任务会话由哪个会话的 subagent 调用派出——子 Agent
+   *  清单「按发起会话过滤」的依据；仅 session.register 落，缺席 = 存量 / 非
+   *  Agent 发起 / 直调） */
+  originConversation?: string;
   /** 经哪条通道、代表哪个远程用户开立（契约 C4 cr-1596）：'<channelId>@<openid>'；
    *  无用户身份的事件源只给 channelId。仅 session.register 落，缺席 = 非通道来源 */
   channel?: string;
@@ -140,8 +144,10 @@ function readMeta(dataRoot: string, id: string): SingleMeta | null {
     ...(Array.isArray(m.participants) && m.participants.every((p) => typeof p === 'string') ? { participants: m.participants as string[] } : {}),
     ...(typeof m.system === 'string' && m.system !== '' ? { system: m.system } : {}),
     ...(typeof m.channel === 'string' && m.channel !== '' ? { channel: m.channel } : {}),
+    ...(typeof m.originConversation === 'string' && m.originConversation !== '' ? { originConversation: m.originConversation } : {}),
   };
 }
+
 
 function writeMeta(dataRoot: string, meta: SingleMeta): void {
   // cr-973 viewer 停写：会话身份不再物化 viewer 目录（清单身份源 =
@@ -157,12 +163,13 @@ function writeMeta(dataRoot: string, meta: SingleMeta): void {
  *  channel）——meta 重建时随既有档带上（title.set / update / archive 同源；view 不
  *  携带它们，重建只看 view 会顺手丢掉——丢身份字段即任务会话被当用户会话收编
  *  〔丢 origin 收编进用户清单，cr-1534；丢 channel 丢通道权限入口，契约 C3〕） */
-function identityFieldsOf(meta: SingleMeta | null): Pick<SingleMeta, 'origin' | 'participants' | 'system' | 'channel'> {
+function identityFieldsOf(meta: SingleMeta | null): Pick<SingleMeta, 'origin' | 'participants' | 'system' | 'channel' | 'originConversation'> {
   return {
     ...(meta?.origin !== undefined ? { origin: meta.origin } : {}),
     ...(meta?.participants !== undefined ? { participants: meta.participants } : {}),
     ...(meta?.system !== undefined ? { system: meta.system } : {}),
     ...(meta?.channel !== undefined ? { channel: meta.channel } : {}),
+    ...(meta?.originConversation !== undefined ? { originConversation: meta.originConversation } : {}),
   };
 }
 
@@ -624,7 +631,10 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           // 契约 C4（cr-1596）：channel = '<channelId>@<openid>'（通道分派登记）——
           // 可缺席（subagent 路径 / 存量调用方不带）；首见固化与 origin 同判
           const channel = optStr(p.channel);
+          // cr-1846：发起会话键（subagent 调用所在会话——子 Agent 清单按会话过滤任务会话行的依据）
+          const originConversation = optStr(p.originConversation);
           const existing = readMeta(dataRoot, id);
+
           if (existing?.origin !== undefined) {
             // 首见固化：重复登记（换代壳重投/并发）返回现状，不覆盖
             return { registered: true, id, origin: existing.origin };
@@ -646,8 +656,10 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             ...(participants !== undefined ? { participants } : {}),
             ...(system !== undefined ? { system } : {}),
             ...(channel !== undefined ? { channel } : {}),
+            ...(originConversation !== undefined ? { originConversation } : {}),
           });
           // 注册即入册（清单立即可见）；账本未落时 size=0——首信到达后指纹复验回源
+
           const e = buildEntry(dataRoot, id, conv());
           if (e !== null) upsertEntry(id, e.view);
           return { registered: true, id, origin };

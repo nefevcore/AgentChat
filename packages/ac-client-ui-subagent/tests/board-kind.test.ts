@@ -28,6 +28,27 @@ describe('fetchSubagents kind 映射（cr-1369）', () => {
   });
 });
 
+describe('fetchSubagents 会话域过滤（cr-1846）', () => {
+  it('conversation 给定 → 请求带 conversation 参数（服务端截断前过滤）；条目映射 originConversation，缺席不携带', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const rpc = {
+      call: async (_method: string, params: Record<string, unknown>) => {
+        calls.push(params);
+        return { subs: [
+          { id: 'u1', kind: 'task', displayStatus: 'done', originConversation: 'user~a' },
+          { id: 'u2', kind: 'task', displayStatus: 'idle', originConversation: '' },
+        ] };
+      },
+    };
+    const out = await fetchSubagents(rpc as never, 100, 'user~a');
+    expect(calls[0]).toEqual({ limit: 100, include_deleted: true, conversation: 'user~a' });
+    expect(out![0]).toMatchObject({ subId: 'u1', originConversation: 'user~a' });
+    expect(out![1]!.originConversation).toBeUndefined(); // 空串视同缺席
+    await fetchSubagents(rpc as never);
+    expect(calls[1]).toEqual({ limit: 100, include_deleted: true }); // 缺省不带键（全局清单）
+  });
+});
+
 describe('subagentMeta kind/sessionId 同形透传（cr-1369）', () => {
   it('meta 带 kind/sessionId → 透传；缺席 → 零键（存量子）', () => {
     expect(subagentMeta({ meta: { kind: 'task', sessionId: 'u1', name: 'x' } } as never))

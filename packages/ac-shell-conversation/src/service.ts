@@ -45,7 +45,10 @@ const APPROVAL_VALUES: ReadonlySet<string> = new Set(['allow-sandbox', 'allow-fu
 
 /** 会话级配置快照（cr-1380 A1）：sessions/<uuid>/session.json 单元形态。
  *  origin / replyConversation 由首信封固化（cr-1367 B3.2 + cr-1377 白名单）；
- *  system / tools / model / name 由 spawn 方显式写（R-5 物化即快照）。 */
+ *  system / tools / model / name 由 spawn 方显式写（R-5 物化即快照）。
+ *  cr-1846：spawn 方也可显式写 replyConversation（同壳任务发起时就知道发起
+ *  会话——工具调用所在会话；sync / waitMs 形态不投回执也写：子 Agent 清单
+ *  「按发起会话过滤」认它，与回执投递解耦）。 */
 export interface SessionSnapshot {
   origin?: string;
   replyConversation?: string;
@@ -730,7 +733,10 @@ export class ConversationService extends Service {
       writePluginConfigAt(dir, 'session', {
         // spawn 声明优先（同壳任务 'subagent' 比首信封更权威）；否则保留既有
         ...((snap.origin ?? existing.origin) !== undefined ? { origin: snap.origin ?? existing.origin } : {}),
-        ...(existing.replyConversation !== undefined ? { replyConversation: existing.replyConversation } : {}),
+        // cr-1846：replyConversation 同款——spawn 声明优先（首信封前已在场，
+        // recordSessionOrigin 的首见门随之保住它），否则保留既有
+        ...((snap.replyConversation ?? existing.replyConversation) !== undefined
+          ? { replyConversation: snap.replyConversation ?? existing.replyConversation } : {}),
         ...(snap.system !== undefined ? { system: snap.system } : {}),
         ...(snap.tools !== undefined ? { tools: snap.tools } : {}),
         ...(snap.model !== undefined ? { model: snap.model } : {}),

@@ -179,7 +179,23 @@ export class ShellSubagentService extends Service {
     this.shellRows = options.shellRows;
     this.postOfficeAddress = options.postOfficeAddress;
     this.registerTool();
+    // cr-1846：同壳任务 run 起 / 收束 → subagents/updated 帧。此前只有 spawn /
+    // stop / delete 发帧——任务收束后前端投影的 running 徽章滞留到下一次无关
+    // 刷新（会话头 chip 的运行/终态拆分、运行跟踪面板同受影响）。会话键命中
+    // 同壳任务才发（isInProcessTask 缓存判据——用户会话的 run 零开销直落）；
+    // run-settled 在 runSettled 之后发射，infoOf 读到的已是收束后的账本。
+    this.ctx.on('loop/run-started', (request: { conversationId?: string }) => {
+      if (request.conversationId !== undefined && this.isInProcessTask(request.conversationId)) {
+        this.notify(request.conversationId, 'started');
+      }
+    });
+    this.ctx.on('conversation/run-settled', (payload: { conversationId?: string }) => {
+      if (payload.conversationId !== undefined && this.isInProcessTask(payload.conversationId)) {
+        this.notify(payload.conversationId, 'settled');
+      }
+    });
   }
+
 
   /** 生存盘点：用于收件侧识别「本壳子 Agent」——**含已退出者**（句柄 ∪
    * 磁盘物化清单），回信不得降级成同名顶层端点（见父壳 conversation
@@ -338,7 +354,7 @@ export class ShellSubagentService extends Service {
     // 会话身份由发起方铸造（issueConversationId 签发单源——不新增铸词）
     const uuid = issueConversationId();
     // D4 发起方登记：元信息由发起方经宿主服务帧落盘（发起方 = 元信息写者）
-    await this.registerTaskSession({ uuid, target: input.target, system: input.system });
+    await this.registerTaskSession({ uuid, target: input.target, system: input.system, replyConversation: input.replyConversation });
     const deliverP = conversation.deliver(input.target, input.task, {
       conversationId: uuid,
       sender: this.agentId,
@@ -369,7 +385,7 @@ export class ShellSubagentService extends Service {
 
   /** 任务会话登记（D4）：经宿主服务帧 session.register 落 meta/sessions/<uuid>.json。
    *  无服务帧面（CLI 直连/宿主行缺席）= 降级跳过（清单面缺席，会话本身照常工作）。 */
-  private async registerTaskSession(input: { uuid: string; target: string; system?: string }): Promise<void> {
+  private async registerTaskSession(input: { uuid: string; target: string; system?: string; replyConversation?: string }): Promise<void> {
     if (this.postOfficeAddress === undefined) return; // 无宿主服务帧面（CLI 直连）——降级：清单面缺席，会话本身照常
     const client = new IpcClient();
     try {
@@ -380,6 +396,9 @@ export class ShellSubagentService extends Service {
         origin: 'agent:' + this.agentId,
         participants: [this.agentId, input.target],
         ...(input.system !== undefined ? { system: input.system } : {}),
+        // cr-1846：发起会话键（工具调用所在会话）随登记落 meta——宿主 subagents/list
+        // 按会话过滤任务会话行的依据（服务方壳的 session.json 快照在对方域，宿主读不到）
+        ...(input.replyConversation !== undefined ? { originConversation: input.replyConversation } : {}),
       });
     } catch (err: unknown) {
       this.ctx.logger.warn('[subagent] 任务会话登记失败（' + input.uuid + '）: ' + String(err));
@@ -525,6 +544,10 @@ export class ShellSubagentService extends Service {
     // ① 配置快照（含 origin='subagent' —— isInProcessTask 的盘面判据）
     conversation.writeSessionSnapshot(uuid, {
       origin: 'subagent',
+      // cr-1846：发起会话键随快照落盘（恒写——sync / waitMs 形态虽不投回执，
+      // 清单「按发起会话过滤」仍要认它；此前只在内存 originCache，壳换代 /
+      // 宿主盘读都拿不到）
+      ...(input.replyConversation !== undefined ? { replyConversation: input.replyConversation } : {}),
       ...(tools !== undefined ? { tools } : {}),
       ...(modelOverride !== undefined ? { model: modelOverride } : {}),
       ...(input.system !== undefined ? { system: input.system } : {}),

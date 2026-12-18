@@ -55,10 +55,21 @@ describe('会话头窄屏折叠（cr-1799）', () => {
     expect(agentsIndex).toMatch(/label: '删除 Agent', icon: 'trash', danger: true/);
   });
 
-  it('任务 chip 拆分：后台任务 / 子Agent 两条贡献按 kind 注入，按本类任务有无自隐', () => {
-    expect(jobsIndex).toMatch(/id: 'jobs-chip',[\s\S]*?order: 10,\s*props: \{ kind: 'job' \}/);
-    expect(jobsIndex).toMatch(/id: 'subagent-chip',[\s\S]*?order: 12,\s*props: \{ kind: 'subagent' \}/);
-    expect(jobsChip).toContain('jobIsSubagent(j) === isSub.value');
+  // cr-1799 拆分 → cr-1846 换源归位：子Agent chip 的数据源是 subagentBoard（cr-752 起
+  // jobBoard 无 subagent 条目——留在 jobs 行按 kind 过滤 jobBoard 即恒不渲染）
+  it('任务 chip 拆分（cr-1799）→ cr-1846 归位：jobs 行只供后台任务 chip；子Agent chip 归 subagent 行、数据源 subagentBoard 会话域清单', () => {
+    const subIndex = read('../../ac-client-ui-subagent/client/index.ts');
+    const subChip = read('../../ac-client-ui-subagent/client/ConversationSubagentChip.vue');
+    expect(jobsIndex).toMatch(/id: 'jobs-chip',[\s\S]*?order: 10,\s*\}\)/);
+    expect(jobsIndex).not.toContain("id: 'subagent-chip'");
+    expect(jobsChip).not.toMatch(/\bkind\??:/); // 单种类化：无 kind prop
+    expect(subIndex).toMatch(/ctx\.slots\.inject\('conversation:header-widget'[\s\S]*?id: 'subagent-chip',[\s\S]*?order: 12,/);
+    expect(JSON.parse(read('../../ac-client-ui-subagent/package.json')).ac.faces.web.seats).toContain('conversation:header-widget');
+    // 数据源 = 会话域清单（服务端过滤）+ 停止走 subagentBoard；卸载释放会话键
+    expect(subChip).toContain('board?.forConversation(cur)');
+    expect(subChip).toContain('board?.releaseConversation(');
+    expect(subChip).toContain('void board?.stop(id);');
+    expect(subChip).not.toMatch(/\?\.jobBoard/); // 不再消费 jobs 域投影（cr-752 起无 subagent 条目）
     expect(jobsChip).not.toContain('cj-section-title');
   });
 });
