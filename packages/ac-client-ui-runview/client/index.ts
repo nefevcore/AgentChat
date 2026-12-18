@@ -66,10 +66,15 @@ export interface RunsMember {
 
 export interface WindowCounts { h1: number; d1: number; d3: number; d7: number; d30: number }
 
-export interface RunsPairSession {
+/** 账本行（cr-1854 双账本：对桶会话 a~b 在 a 域与 b 域各有一份账本——矩阵格
+ *  (行=a, 列=b) = a 账本中的该会话统计，(b, a) = b 账本；两端各记各的，上下三角不对称） */
+export interface RunsLedger {
+  /** 会话桶键（chat~<cid>——两端账本共用同一会话，导航按会话寻址） */
   key: string;
-  a: string;
-  b: string;
+  /** 账本持有人（矩阵行端点） */
+  owner: string;
+  /** 对端（矩阵列端点） */
+  peer: string;
   messageCount: number;
   lastActivity: number;
   bytes: number;
@@ -111,7 +116,8 @@ export interface RunsPendingEntry {
 export interface RunsSnapshot {
   generatedAt: string;
   members: RunsMember[];
-  pairs: RunsPairSession[];
+  /** 对桶会话账本行（每会话每端点账本一行——cr-1854） */
+  ledgers: RunsLedger[];
   running: RunsRunningEntry[];
   // cr-1614：运行 / 排队 / 等人三组同源于 runs/snapshot 的 activity[]（分桶一贯
   // 到底）——run 在场 = 运行中；run 缺席时等人优先于排队（提问挡住了后面的
@@ -127,16 +133,18 @@ export interface RunsSnapshot {
 
 // ---- 宿主 RPC 原始形状（preview 形）+ 域投影合成管线 ----
 
-/** runs/snapshot 原始载荷（宿主 preview 形状）。cr-1185 批3：尾部摘要
- * last 已退役（名册单源 = session/roster lastText）；messageCount 换源
- * roster 小表 speech 列（发言行数口径）。 */
+/** runs/snapshot 原始载荷（宿主 preview 形状）。cr-1854：账本行 ledgers[]（对桶
+ * 会话 × 账本持有人域——只含对桶会话）；messageCount = 该域账本发言行数（sessionIndex
+ * SQL 口径）；windows 缺失 = 索引未入账 / 行摘除（UI 回退总量色阶）。旧宿主无
+ * ledgers 字段 = 矩阵空态（不镜像不猜）。 */
 export interface PRunsSnapshot {
-  conversations: Array<{
+  ledgers?: Array<{
     conversationId: string;
+    domain: string;
     messageCount?: number;
     size?: number;
     updatedAt?: number;
-    /** 热力时间窗（后端按记录时间戳统计；缺失 = 旧后端，UI 回退总量色阶） */
+    /** 热力时间窗（后端按记录时间戳统计；缺失 = 未入账，UI 回退总量色阶） */
     windows?: WindowCounts;
   }>;
   /** 会话活动桶（cr-1614 取代 running[]：run / queue / pending 三面同形透传） */
@@ -179,36 +187,41 @@ function classifyConversation(conversationId: string, agentId: string, groupIds:
  * preview snapshot + 名册 → 矩阵视图（域投影管线——契约随行走自
  * webui api/runs 迁入）。成员去重：agents 名册已含 'user' 时不再合成
  * 占位 user——否则矩阵出现两行同 id。M19 对桶统一：全部 'a~b' 键按同
- * 一规则进 pairs——user 只是端点之一，无 user 特判。
+ * 一规则进矩阵——user 只是端点之一，无 user 特判。cr-1854 双账本：宿主
+ * 账本行（会话 × 持有人域）有向落格——(owner, peer) 与 (peer, owner) 各一份。
  */
 export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): RunsSnapshot {
   const agentMembers = agents.map((a) => ({ id: a.id, name: a.name ?? a.description ?? a.id, kind: 'agent' as const }));
   const agentIds = new Set(agentMembers.map((m) => m.id));
   const groupIds = new Set(s.groups.map((g) => g.groupId));
   const hasUser = agentMembers.some((m) => m.id === 'user');
-  // 会话桶分类（M19）：对桶 'a~b'（两端都是注册端点）→ pairs；群 gid /
-  // 独立会话 sid 不进 pairs（群走 groups、singles 维持矩阵外独立降级）
-  const pairs = s.conversations
-    .filter((c) => {
-      if (groupIds.has(c.conversationId)) return false;
-      const sp = parseKey(c.conversationId);
-      if (sp.shape !== 'pair') return false;
-      return agentIds.has(sp.left) && agentIds.has(sp.right);
-    })
-    .map((c) => {
-      const sp = parseKey(c.conversationId) as { shape: 'pair'; left: string; right: string };
-      const { left: a, right: b } = sp;
-      return {
-        // 对桶已排序（pairKey 构造时 sort）——chat~ 前缀 + 桶名即键
-        key: `chat~${c.conversationId}`,
-        a,
-        b,
-        messageCount: c.messageCount ?? 0,
-        lastActivity: c.updatedAt ?? 0,
-        bytes: c.size ?? 0,
-        ...(c.windows ? { windows: c.windows } : {}),
-      };
+  // 会话桶分类（M19）：对桶 'a~b'（两端都是注册端点）→ 账本行；群 gid /
+  // 独立会话 sid 不进矩阵（群走 groups、singles 维持矩阵外独立降级）
+  const pairOf = (cid: string): { a: string; b: string } | null => {
+    if (groupIds.has(cid)) return null;
+    const sp = parseKey(cid);
+    if (sp.shape !== 'pair') return null;
+    return agentIds.has(sp.left) && agentIds.has(sp.right) ? { a: sp.left, b: sp.right } : null;
+  };
+  const pairSessions = new Set<string>();
+  const ledgers: RunsLedger[] = [];
+  for (const l of s.ledgers ?? []) {
+    const p = pairOf(l.conversationId);
+    if (p === null) continue;
+    pairSessions.add(l.conversationId);
+    // 账本持有人 = 行端点（user 镜像域对 agent⇄agent 任务会话也有投递行——非端点域无格可落）
+    if (l.domain !== p.a && l.domain !== p.b) continue;
+    ledgers.push({
+      // 对桶已排序（pairKey 构造时 sort）——chat~ 前缀 + 桶名即会话键
+      key: `chat~${l.conversationId}`,
+      owner: l.domain,
+      peer: l.domain === p.a ? p.b : p.a,
+      messageCount: l.messageCount ?? 0,
+      lastActivity: l.updatedAt ?? 0,
+      bytes: l.size ?? 0,
+      ...(l.windows ? { windows: l.windows } : {}),
     });
+  }
   const activity = projectActivity(s.activity, groupIds);
   return {
     generatedAt: new Date().toISOString(),
@@ -220,12 +233,13 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
       ...(hasUser ? [] : [{ id: 'user', name: 'user', kind: 'virtual' as const }]),
       ...agentMembers,
     ],
-    pairs,
+    ledgers,
     running: activity.running,
     queued: activity.queued,
     pending: activity.pending,
     coverage: {
-      pairSessions: pairs.length, // 群不入矩阵（2026-09-21 收窄）——矩阵只认对桶
+      pairSessions: pairSessions.size, // 群不入矩阵（2026-09-21 收窄）——矩阵只认对桶（会话数，非账本行数）
+
       runningTotal: activity.running.length, // 口径不变：run 在场的会话数
     },
   };

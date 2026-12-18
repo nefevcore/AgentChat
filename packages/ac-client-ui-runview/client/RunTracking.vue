@@ -2,8 +2,9 @@
 //
 // 头部：标题 + 日期范围筛选 + 图例（少 ■■■■■■ 多）+ 快照时间。矩阵：
 //   · 轴集合 = Agent 清单 ∪ user（2026-09-21 收窄——两轴只含真实会话端点）；轴标签用头像；
-//   · 会话无方向 → 上下三角对称、同色同可点（cr-1852：上三角斜纹占位 / 弱化镜像态退役——
-//     同一份会话数据画两份纹理只是噪声）；自会话落对角线；
+//   · 会话有方向（cr-1854 双账本）：格 (行=R, 列=C) = R 域账本中的 R~C 会话——入站 / 自著 /
+//     轨迹 / 压缩史两端各记各的，上下三角不再对称（cr-1852 对称同色态随之退役）；自会话落
+//     对角线；两端账本格都指向同一会话（点击同归）；
 //   · 着色 = 选中日期范围内的消息量做对数归一化 5 档浓度，主色 α 五档递进（与 Token 用量
 //     热力图 cr-1575 同一色阶——tint 档位亮色前三档 #eff3ff/#e6ecff/#dbe2ff 不可辨）；
 //     运行态展示已退役（2026-09-18 简化）：矩阵只认落盘快照——正在发生的运行看运行面板；
@@ -22,7 +23,7 @@ import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useChatStore, VIEWER_ID, traceSwitch } from 'ac-client-ui-conversation/client/api';
-import type { RunsSnapshot, RunsMember, RunsPairSession, WindowCounts } from './index.ts';
+import type { RunsSnapshot, RunsMember, RunsLedger, WindowCounts } from './index.ts';
 
 const roster = useRosterCore();
 const groupSvc = useClientContext()?.groups; // deselectGroup（进 1v1 前清群选中）
@@ -54,8 +55,8 @@ const ranges: Array<{ id: RangeId; label: string }> = [
 const range = ref<RangeId>('d7');
 const rangeLabel = computed(() => ranges.find(r => r.id === range.value)?.label ?? '');
 
-/** 快照是否携带窗口计数（旧后端无 windows 字段 → 浓度回退按总量，矩阵不至全白） */
-const hasWindows = computed(() => (snapshot.value?.pairs ?? []).some(p => p.windows));
+/** 快照是否携带窗口计数（索引未入账 / 行摘除无 windows 字段 → 浓度回退按总量，矩阵不至全白） */
+const hasWindows = computed(() => (snapshot.value?.ledgers ?? []).some(l => l.windows));
 
 /** 旧后端（无 windows）→ 强制「全部」并禁用范围按钮（避免显示与数据不符的活跃范围） */
 watch(hasWindows, (ok) => { if (!ok) range.value = 'all'; }, { immediate: true });
@@ -87,7 +88,8 @@ const axis = computed<RunsMember[]>(() =>
 interface MatrixCell {
   row: RunsMember;
   col: RunsMember;
-  pair: RunsPairSession;
+  /** 行端点账本（cr-1854：格 = 该账本中对列端点的会话统计） */
+  ledger: RunsLedger;
   /** 总消息数（tooltip 展示） */
   messageCount: number;
   lastActivity: number;
@@ -95,22 +97,23 @@ interface MatrixCell {
   value: number;
 }
 
-const pairMap = computed(() => {
-  const m = new Map<string, RunsPairSession>();
-  for (const p of snapshot.value?.pairs ?? []) m.set(cellKey(p.a, p.b), p);
+/** 账本行索引：owner|peer 有向键——(R,C) 与 (C,R) 各取各的账本 */
+const ledgerMap = computed(() => {
+  const m = new Map<string, RunsLedger>();
+  for (const l of snapshot.value?.ledgers ?? []) m.set(cellKey(l.owner, l.peer), l);
   return m;
 });
 
-function cellKey(a: string, b: string): string { return [a, b].sort().join('|'); }
+function cellKey(owner: string, peer: string): string { return owner + '|' + peer; }
 
 function cellOf(row: RunsMember, col: RunsMember): MatrixCell | null {
-  const pair = pairMap.value.get(cellKey(row.id, col.id));
-  if (!pair) return null;
+  const ledger = ledgerMap.value.get(cellKey(row.id, col.id));
+  if (!ledger) return null;
   return {
-    row, col, pair,
-    messageCount: pair.messageCount,
-    lastActivity: pair.lastActivity,
-    value: windowValue(pair),
+    row, col, ledger,
+    messageCount: ledger.messageCount,
+    lastActivity: ledger.lastActivity,
+    value: windowValue(ledger),
   };
 }
 
@@ -120,7 +123,7 @@ interface RowView { row: RunsMember; i: number; cells: CellView[] }
 const matrixRows = computed<RowView[]>(() => axis.value.map((row, i) => ({
   row,
   i,
-  // cellKey 排序 → (i,j) 与 (j,i) 对称格共享同一会话数据：两格同色、同可点进入
+  // 有向落格：(i,j) = 行端点账本、(j,i) = 列端点账本——同一会话两份账本，色阶可不同
   cells: axis.value.map((col, j): CellView => ({ col, cell: cellOf(row, col), diag: j === i, j })),
 })));
 
@@ -160,10 +163,11 @@ const legendTip = computed(() => {
     + `≤${th.t1} · ${th.t1 + 1}–${th.t2} · ${th.t2 + 1}–${th.t3} · ${th.t3 + 1}–${th.t4} · ${th.t4 + 1}+ 条`;
 });
 
-/** 范围筛选说明（宿主未供窗口计数时如实提示回退口径——不承诺重启可解） */
+/** 范围筛选说明（窗口计数缺席 = 会话索引未入账 / session-index 行摘除——如实提示回退口径） */
 const rangeTip = computed(() => (hasWindows.value
   ? `浓度 = ${scopeLabel.value}（对数归一化）`
-  : '宿主未提供时间窗口数据 —— 当前按总消息量着色，范围筛选不可用'));
+  : '会话索引未提供时间窗口数据（未入账 / 索引行摘除）—— 当前按总消息量着色，范围筛选不可用'));
+
 
 // ── 轴头像（名册头像通道；无图走 Avatar 首字回退）──
 function memberAvatar(m: RunsMember): string | null {
@@ -251,7 +255,7 @@ const tipStyle = computed(() => {
   };
 });
 
-// ── 点击格子 → 主区切到该会话（上下三角对称格指向同一会话）──
+// ── 点击格子 → 主区切到该会话（两端账本格指向同一会话）──
 function openCell(mr: RowView, v: CellView) {
   if (!v.cell) return;
   const { row, col } = v.cell;
@@ -293,6 +297,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
          置于矩阵下方的图例永远在折叠线下不可见） -->
     <div class="page-header">
       <span class="page-title">矩阵快照</span>
+      <span class="page-sub">格 = 行端点账本 · 上下不对称</span>
       <Tooltip :text="rangeTip" placement="bottom">
         <Segmented
           :items="ranges.map(r => ({ id: r.id, label: r.label, disabled: !hasWindows && r.id !== 'all' }))"
@@ -340,7 +345,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
             >
               <Avatar :src="memberAvatar(m)" :name="m.name" :size="26" />
             </div>
-            <!-- 行头（头像 + 名称，sticky 左）+ 格子（有会话即可交互，上下对称格同可点） -->
+            <!-- 行头（头像 + 名称，sticky 左）+ 格子（有账本即可交互，两端账本格同归一会话） -->
             <template v-for="mr in matrixRows" :key="'r-' + mr.row.id">
               <div class="row-head" :class="{ hl: headActive('row', mr.i) }" :title="`${mr.row.name}（${mr.row.id}）`">
                 <Avatar :src="memberAvatar(mr.row)" :name="mr.row.name" :size="26" />
@@ -373,9 +378,12 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
           <span v-else class="ui-badge dim">自会话</span>
         </div>
         <template v-if="tip.v.cell">
+          <div class="tip-row">
+            <span class="tip-k">账本</span><span class="tip-v">{{ tip.mr.row.name }} 的账本（行 = 账本持有人）</span>
+          </div>
           <div v-if="tip.v.cell.messageCount > 0" class="tip-row">
             <span class="tip-k">消息</span>
-            <span class="tip-v"><template v-if="range !== 'all'">{{ rangeLabel }}内 {{ tip.v.cell.value }} 条 · </template>共 {{ tip.v.cell.messageCount }} 条 · {{ formatFileSize(tip.v.cell.pair.bytes) }}</span>
+            <span class="tip-v"><template v-if="range !== 'all'">{{ rangeLabel }}内 {{ tip.v.cell.value }} 条 · </template>共 {{ tip.v.cell.messageCount }} 条 · {{ formatFileSize(tip.v.cell.ledger.bytes) }}</span>
           </div>
           <div v-if="tip.v.cell.lastActivity > 0" class="tip-row">
             <span class="tip-k">活跃</span><span class="tip-v">{{ formatRelativeTime(tip.v.cell.lastActivity) }}</span>
@@ -393,7 +401,13 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 
 /* ── 头部：标题 + 范围筛选 + 图例 + 快照时间（头高 / 横内边距对齐会话头 ConversationHeader） ── */
 .page-header{display:flex;align-items:center;gap:var(--space-4);height:var(--layout-header-height,48px);padding:0 var(--space-4);border-bottom:1px solid var(--line);flex-shrink:0}
-.page-title{font-size:var(--fs-lg);font-weight:600;color:var(--text-1)}
+.page-title{font-size:var(--fs-lg);font-weight:600;color:var(--text-1);white-space:nowrap;flex-shrink:0}
+/* 方向说明（cr-1854 双账本）：紧随标题的轻说明——格子统计取自行端点账本。主区窄
+ * （右栏展开）时由它吸收收缩（省略号），标题 / 范围分段器 / 图例不折行 */
+.page-header > :not(.page-sub){flex-shrink:0}
+.page-sub{font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+
 /* 范围分段器 / 图例 / 快照时间三处轻提示走 kit Segmented / Tooltip（原生 title 退役） */
 .header-side{margin-left:auto;display:flex;align-items:center;gap:var(--space-3)}
 .snap-time{font-size:var(--fs-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
@@ -459,6 +473,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 @media(max-width:768px){
   .page-header{gap:var(--space-2)}
   .page-title{font-size:var(--fs-md)}
+  .page-sub{display:none}
   .matrix-wrap{padding:var(--space-3)}
 }
 </style>

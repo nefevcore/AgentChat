@@ -41,6 +41,8 @@ import { runNativeOpen } from 'ac-workspace/src/native-open.ts';
 import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac-workspace/src/open-targets.ts';
 import { assocIconOfExt, folderIconOf } from 'ac-workspace/src/file-assoc-icons.ts';
 import { readCatalog } from 'ac-rowset-core';
+import { isPairKey } from 'ac-conv-keys'; // cr-1854：对桶键形判别（矩阵只展开对桶会话）
+import type { LedgerWindows } from 'ac-session-index'; // cr-1854：账本级时间窗计数形状（纯类型）
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
 import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
@@ -1172,6 +1174,12 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   //   · 指纹源优先 sessionIndex 行账面（零盘 IO）：变更面（running 集 ∪
   //     近期 running 余温 ∪ 未入账新会话）定向 stat 入账；行缺席回落全量
   //     stat 扫；周期空闲对账兜底外部写（crash 壳收束尾部 / 绕过通知的写）。
+  // cr-1854 双账本：载荷 = 账本行 ledgers[]（对桶会话 × 账本持有人域——矩阵格
+  //   (行,列) = 行端点账本中的该会话：发言 / 时间窗 / 字节 / 活跃时刻；两端账本
+  //   各算各的，上下三角不再对称）。只展开对桶会话（矩阵唯一消费面；singles /
+  //   群读面各有归属，旧全量 conversations[] 无读侧）；messageCount / windows =
+  //   sessionIndex 账本级 SQL 只读聚合（行摘除 = 0 / 缺省，色阶回退总量）；
+  //   时间窗随墙钟老化 → 指纹带 5 分钟时间桶。
 
   let lastRunsDigest: string | null = null;
   /** 近期活跃会话余温集（cid → 最近在 running 集的时刻）：run 收束发生在
@@ -1183,10 +1191,9 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     | { unchanged: true; digest: string; generatedAt: number }
     | {
       digest: string; generatedAt: number;
-      conversations: Array<{ conversationId: string; messageCount: number; size: number; updatedAt: number }>;
+      ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows }>;
       activity: ActivityEntry[];
       groups: Array<{ groupId: string; name: string; memberCount: number; members: string[] }>;
-      usageTotals?: unknown;
     }
   > => {
     // 会话目录单趟枚举（readdir only——指纹 / stat 面共用；目录缺席容错）
@@ -1209,11 +1216,13 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     // 入账；行缺席（摘行/独立形态）→ 全量 stat 扫回落（时间片让出，慢但
     // 同构——插槽-插头验收：摘行读面降级不空转）。
     const index = ctx.get('sessionIndex') as SessionIndexStatsFace | undefined;
-    const convsMeta: Array<{ cid: string; size: number; mtimeMs: number }> = [];
+    // 账本级（cr-1854）：cid × domain（账本持有人）——同一对桶会话两端账本各一行
+    const convsMeta: Array<{ cid: string; domain: string; size: number; mtimeMs: number }> = [];
+    let windowBucket = '';
     if (index !== undefined) {
+      const known = new Set(index.ledgerCatalog().map((r) => r.conv));
       // 已消失会话清账（目录被删——catalog 账面与指针行一并回收）
-      const known = new Map(index.catalog().map((r) => [r.conv, r]));
-      for (const conv of known.keys()) {
+      for (const conv of known) {
         if (!dirsByConv.has(conv)) index.drop(conv);
       }
       // 变更面定向 stat 入账：running ∪ 余温（30s 内有 run）∪ 未入账新会话
@@ -1230,17 +1239,19 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       for (const cid of dirsByConv.keys()) {
         if (hot.has(cid) || !known.has(cid)) index.refreshStats(cid);
       }
-      const fresh = new Map(index.catalog().map((r) => [r.conv, r]));
-      for (const cid of [...dirsByConv.keys()].sort()) {
-        const row = fresh.get(cid);
-        if (row !== undefined) convsMeta.push({ cid, size: row.size, mtimeMs: row.mtimeMs });
+      // 时间窗计数随墙钟老化（无文件变更也变）→ 指纹带 5 分钟时间桶（digest 新鲜度上限 = 一桶）
+      windowBucket = String(Math.floor(now / 300_000));
+      for (const row of index.ledgerCatalog()) {
+        if (row.domain !== null) convsMeta.push({ cid: row.conv, domain: row.domain, size: row.size, mtimeMs: row.mtimeMs });
       }
     } else {
       let sliceAt = Date.now();
       for (const cid of [...dirsByConv.keys()].sort()) {
-        let size = -1;
-        let mtimeMs = 0;
         for (const dir of dirsByConv.get(cid) ?? []) {
+          // 域名 = agents/<domain>/sessions/<cid> 的 domain 段（回落后备路径自算）
+          const domain = path.basename(path.dirname(path.dirname(dir)));
+          let size = -1;
+          let mtimeMs = 0;
           for (const file of ['messages.jsonl', path.join('journal', 'partials.jsonl'), 'subcalls.jsonl']) {
             try {
               const st = fs.statSync(path.join(dir, file));
@@ -1248,8 +1259,8 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
               mtimeMs = Math.max(mtimeMs, st.mtimeMs);
             } catch { /* 缺席文件不参与 */ }
           }
+          if (size >= 0) convsMeta.push({ cid, domain, size, mtimeMs });
         }
-        if (size >= 0) convsMeta.push({ cid, size, mtimeMs });
         if (Date.now() - sliceAt > SLICE_MS) {
           await new Promise<void>((r) => setImmediate(r));
           sliceAt = Date.now();
@@ -1258,7 +1269,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     }
 
     const fingerprint = [
-      convsMeta.map((c) => c.cid + ':' + c.size + ':' + c.mtimeMs).sort().join('|'),
+      convsMeta.map((c) => c.cid + '@' + c.domain + ':' + c.size + ':' + c.mtimeMs).sort().join('|'),
       // cr-1611：相位 / 工具名 / since / 排队 id / 等人 id 进指纹（只在转移时变）；
       // step 不进（否则每步推整份载荷）
       activity.map((a) => a.agentId + '@' + a.conversationId + '#'
@@ -1268,31 +1279,36 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
         + '|q:' + a.queue.map((q) => q.id).join(',')
         + '|p:' + a.pending.map((p) => p.id).join(',')).sort().join('|'),
       groups.map((g) => g.id + ':' + g.members.length + ':' + g.name).sort().join('|'),
+      windowBucket,
     ].join('::');
     const digest = hashFingerprint(fingerprint);
     lastRunsDigest = digest;
-    // 展开阶段（cr-1185 批3：SQL 单源零盘读）：messageCount = roster 小表
-    // speech 列；尾部摘要 last 已随名册脱离退役（消费方 = session/roster 的
-    // lastText——发言口径 + 断连不漂移）。cr-978 指纹 memo 与 cr-1142
-    // sessionMeta 内嵌读取一并退役（展开不再读账本——memo 无存在必要）；
-    // 单会话行缺席（未入账）= messageCount 0 诚实值（轮询/帧驱动/warm-up
-    // 三通道分钟内补齐，冷首拍短暂）。时间片让出保留（cr-980 #2）。
-    const rosterOf = new Map((index !== undefined ? index.rosterSnapshot() : []).map((r) => [r.key, r]));
-    const conversations = [] as Array<{ conversationId: string; messageCount: number; size: number; updatedAt: number }>;
+    // 账本级展开（cr-1854）：只展开对桶会话（两端 ~ 键形；群成员流
+    // g-<gid>~<member> 键面同形但归群读面——不入矩阵）。messageCount / windows =
+    // sessionIndex 账本级 SQL 只读聚合（未入账 = 0 / 缺省——轮询 / 帧驱动 /
+    // warm-up 三通道分钟内补齐，冷首拍短暂；行摘除 = 无统计面，色阶回退总量）；
+    // size / updatedAt = 该域三源文件账面。时间片让出保留（cr-980 #2）。
+    const pairIds = [...new Set(convsMeta.map((c) => c.cid).filter((cid) => isPairKey(cid) && !cid.startsWith('g-')))].sort();
+    const pairSet = new Set(pairIds);
+    const statsOf = new Map((index !== undefined ? index.ledgerStats(pairIds, Date.now()) : []).map((s) => [s.conv + '@' + s.domain, s]));
+    const ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows }> = [];
     let sliceAt = Date.now();
-    for (let i = 0; i < convsMeta.length; i++) {
-      const c = convsMeta[i]!;
-      conversations.push({ conversationId: c.cid, messageCount: rosterOf.get(c.cid)?.messageCount ?? 0, size: c.size, updatedAt: c.mtimeMs });
+    for (const c of convsMeta) {
+      if (!pairSet.has(c.cid)) continue;
+      const stat = statsOf.get(c.cid + '@' + c.domain);
+      ledgers.push({
+        conversationId: c.cid, domain: c.domain, messageCount: stat?.speech ?? 0, size: c.size, updatedAt: c.mtimeMs,
+        ...(stat !== undefined ? { windows: stat.windows } : {}),
+      });
       if (Date.now() - sliceAt > SLICE_MS) {
         await new Promise<void>((r) => setImmediate(r));
         sliceAt = Date.now();
       }
     }
-    const usage = ctx.get('usage') as { totals(): unknown } | undefined;
     return {
       digest,
       generatedAt: Date.now(),
-      conversations,
+      ledgers,
       activity,
       // 群面（cr-579）：主线 runs/snapshot groups 同形（矩阵视图成员轴 + 名册合成）
       groups: groups.map((g) => ({
@@ -1301,7 +1317,6 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
         memberCount: g.members.length,
         members: g.members,
       })),
-      ...(usage !== undefined ? { usageTotals: usage.totals() } : {}),
     };
   };
 
@@ -1448,23 +1463,19 @@ function scanConversationDirs(dataRoot: string): Map<string, string[]> {
 interface SessionIndexStatsFace {
   /** 会话源文件 stat 面入账（不读内容——指纹只吃 stat） */
   refreshStats(convId: string): void;
-  /** files 表按 conv 聚合（零盘 IO——账面新鲜度由 refreshStats 维护） */
+  /** files 表按 conv 聚合（零盘 IO——周期对账清账用） */
   catalog(): Array<{ conv: string; size: number; mtimeMs: number }>;
+  /** files 表按 conv×domain 聚合（零盘 IO——账面新鲜度由 refreshStats 维护；cr-1854） */
+  ledgerCatalog(): Array<{ conv: string; domain: string | null; size: number; mtimeMs: number }>;
+  /** 账本级聚合（cr-1854——发言 / 时间窗 / 活跃代上下文；只读，未入账会话无行） */
+  ledgerStats(convIds: string[], now: number): Array<{ conv: string; domain: string; speech: number; windows: LedgerWindows; contextTokens: number }>;
   /** 会话索引行全清（目录已消失） */
   drop(convId: string): void;
-  /** 会话元数据聚合（cr-1142 roster 预览权威化——发言口径末行身份/时标）。
-   *  只读模式：本面是高频聚合（60s 轮询 + 事件驱动），绝不隐式建索引
-   *  （cr-1138 裁决：全量预热是显式动作）——未入账会话返回 null 走回落。 */
+
   /** 会话指针行增量入账（含 roster 同源重算——cr-1185 名册通道） */
   refresh(convId: string): unknown;
   /** 名册缺口判定（单会话原子——全量对账由 warmRoster 分片，cr-1185） */
   rosterGapOf(convId: string): boolean;
   /** 全部会话键枚举（零 stat——分片全量对账数据源） */
   allConversationIds(): string[];
-  /** 名册小表快照（零盘读——cr-1185） */
-  rosterSnapshot(): Array<{
-    key: string; kind: 'pair' | 'single' | 'group' | 'other';
-    lastSpeechAt: string | null; lastAgent: string | null; lastRole: string | null; lastText: string | null;
-    lastAt: string | null; speech: number; total: number; messageCount: number;
-  }>;
 }

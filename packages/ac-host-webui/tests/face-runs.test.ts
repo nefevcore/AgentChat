@@ -5,7 +5,7 @@
 // 数据源 = 临时数据根真文件（user 投影账本 + agent 域 journal 计量）；
 // 编排面 = 假端口（run-state 帧形与活跃集投影）。
 // ============================================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
@@ -257,48 +257,59 @@ describe('session/kv-timeline（cr-714 去 stub）', () => {
 });
 
 describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
-  it('会话扫描（messageCount/size——SQL 单源）+ 活壳 run-state 合并 + digest 短路', async () => {
+  it('账本行扫描（无索引：messageCount 0 / 无 windows 诚实值，size 按域）+ 活壳 run-state 合并 + digest 短路', async () => {
     const root = tmpRoot('snap');
-    writeSession(root, 'a1', 'c1', [
+    writeSession(root, 'a1', 'a1~user', [
       { role: 'agent', agent_id: 'user', content: '问题', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
       { role: 'agent', agent_id: 'a1', content: '长回答'.repeat(50), message_id: 'm2', timestamp: Date.parse('2026-10-22T01:00:01Z') },
     ]);
-    writeSession(root, 'a2', 'c2', [
+    // 同一对桶会话的 user 镜像域账本（cr-1854 双账本：两端各一行）
+    writeSession(root, 'user', 'a1~user', [
+      { role: 'agent', agent_id: 'user', content: '问题', message_id: 'u1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
+    ]);
+    writeSession(root, 'a2', 'a2~user', [
       { role: 'agent', agent_id: 'user', content: 'hi', message_id: 'm3', timestamp: Date.parse('2026-10-22T02:00:00Z') },
+    ]);
+    // 非对桶会话不入 ledgers（矩阵只认对桶；singles 读面另有归属）
+    writeSession(root, 'a2', 'c-single', [
+      { role: 'agent', agent_id: 'user', content: 'x', message_id: 'm9', timestamp: Date.parse('2026-10-22T02:00:00Z') },
     ]);
     try {
       const { web, handlers } = collect();
       const port = fakePort({
-        a1: { busy: true, conversationId: 'c1', runId: 'r1', startedAt: 42, queuedTurns: 1 },
+        a1: { busy: true, conversationId: 'a1~user', runId: 'r1', startedAt: 42, queuedTurns: 1 },
         a2: { busy: false, conversationId: null, runId: null, startedAt: null, queuedTurns: 0 },
       });
       registerOpsFace(web, ctx, { dataRoot: root, shellPort: () => port });
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
       expect(typeof snap.digest).toBe('string');
       expect(snap.groups).toEqual([]);
+      expect(snap.conversations).toBeUndefined(); // 旧全量会话面退役（无读侧）
+      expect(snap.usageTotals).toBeUndefined(); // 死载荷退役（前端无读点）
       // cr-1611：活跃面 = activity[]（分桶一贯到载荷）；老壳顶层单 run 回执回填为桶
-      expect(snap.activity).toEqual([{ agentId: 'a1', conversationId: 'c1', handle: 'c1~a1', run: { runId: 'r1', startedAt: 42 }, queue: [], pending: [] }]);
-      const convs = snap.conversations as Array<Record<string, unknown>>;
-      expect(convs).toHaveLength(2);
-      const c1 = convs.find((c) => c.conversationId === 'c1')!;
-      // cr-1185 批3：无索引行（collect ctx 无 sessionIndex）= messageCount 0
-      // 诚实值（SQL 单源——尾部摘要 last 已随名册脱离退役）
-      expect(c1.messageCount).toBe(0);
-      expect(c1.size).toBeGreaterThan(0);
-      expect(c1.last).toBeUndefined();
-      const c2 = convs.find((c) => c.conversationId === 'c2')!;
-      expect(c2.messageCount).toBe(0);
+      expect(snap.activity).toEqual([{ agentId: 'a1', conversationId: 'a1~user', handle: 'a1~user~a1', run: { runId: 'r1', startedAt: 42 }, queue: [], pending: [] }]);
+      const ledgers = snap.ledgers as Array<Record<string, unknown>>;
+      expect(ledgers.map((l) => l.conversationId + '@' + l.domain).sort()).toEqual(['a1~user@a1', 'a1~user@user', 'a2~user@a2']);
+      const own = ledgers.find((l) => l.domain === 'a1')!;
+      // 无索引行（collect ctx 无 sessionIndex）= messageCount 0 / 无 windows 诚实值
+      //（SQL 单源——尾部摘要 last 已随名册脱离退役）；size = 该域账本字节
+      expect(own.messageCount).toBe(0);
+      expect(own.windows).toBeUndefined();
+      expect(own.size).toBe(fs.statSync(path.join(root, 'agents', 'a1', 'sessions', 'a1~user', 'messages.jsonl')).size);
+      expect(own.last).toBeUndefined();
+      const mirror = ledgers.find((l) => l.domain === 'user')!;
+      expect(mirror.messageCount).toBe(0);
 
       // 同 digest 二轮 → unchanged 轻载荷
       const again = await handlers.get('runs/snapshot')!({ digest: snap.digest }) as Record<string, unknown>;
       expect(again).toMatchObject({ unchanged: true, digest: snap.digest });
 
       // 账本变化 → digest 变、重新展开
-      fs.appendFileSync(path.join(root, 'agents', 'a2', 'sessions', 'c2', 'messages.jsonl'),
+      fs.appendFileSync(path.join(root, 'agents', 'a2', 'sessions', 'a2~user', 'messages.jsonl'),
         JSON.stringify({ role: 'agent', agent_id: 'a2', content: 'x', message_id: 'm4', timestamp: Date.parse('2026-10-22T03:00:00Z') }) + '\n', 'utf-8');
       const third = await handlers.get('runs/snapshot')!({ digest: snap.digest }) as Record<string, unknown>;
       expect(third.unchanged).toBeUndefined();
-      expect((third.conversations as Array<Record<string, unknown>>).find((c) => c.conversationId === 'c2')!.messageCount).toBe(0);
+      expect((third.ledgers as Array<Record<string, unknown>>).find((l) => l.domain === 'a2')!.messageCount).toBe(0);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -497,7 +508,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
 
   it('编排面缺席 = 空活跃集（会话扫描照常）', async () => {
     const root = tmpRoot('snap-noport');
-    writeSession(root, 'a1', 'c1', [
+    writeSession(root, 'a1', 'a1~user', [
       { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
     try {
@@ -505,7 +516,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       registerOpsFace(web, ctx, { dataRoot: root });
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
       expect(snap.activity).toEqual([]);
-      expect(snap.conversations).toHaveLength(1);
+      expect(snap.ledgers).toHaveLength(1);
       expect(snap.usageTotals).toBeUndefined(); // usage 行缺席 = 不垫假数
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -514,10 +525,10 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
 });
 
 describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () => {
-  it('索引未入账：messageCount 0 诚实值 + last 退役，且高频面不隐式建索引', async () => {
+  it('索引未入账：messageCount 0 / 无 windows 诚实值 + last 退役，且高频面不隐式建索引', async () => {
     const root = tmpRoot('roster-auth-cold');
     // 账本形态：发言行之后还有 v2 事件行（run-end 晚于终稿——真实数据常态）
-    writeSession(root, 'a1', 'c1', [
+    writeSession(root, 'a1', 'a1~user', [
       { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-16T00:00:00Z') },
       { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: Date.parse('2026-11-16T00:00:01Z') },
       { type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1794800000000 },
@@ -530,74 +541,108 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
       // refreshConversation 会让「高频面不隐式建索引」的断言失去意义。
       refreshStats: (cid: string) => real.refreshStats(root, cid),
       catalog: () => real.catalog(),
+      ledgerCatalog: () => real.ledgerCatalog(),
+      ledgerStats: (ids: string[], at: number) => real.ledgerStats(ids, at),
       drop: (cid: string) => real.drop(cid),
-      rosterSnapshot: () => real.rosterSnapshot(),
     } : undefined) } as unknown as Context;
     try {
       const withIdx = collect();
       registerOpsFace(withIdx.web, idxCtx, { dataRoot: root });
       const snap = await withIdx.handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
-      const c1 = (snap.conversations as Array<Record<string, unknown>>).find((c) => c.conversationId === 'c1')!;
-      // 未入账（records 无行 → roster 小表无行）= 0 诚实值；尾部摘要 last 退役
-      expect(c1.messageCount).toBe(0);
+      const ledgers = snap.ledgers as Array<Record<string, unknown>>;
+      expect(ledgers).toHaveLength(1);
+      const c1 = ledgers[0]!;
+      // 未入账（records 无行 → 账本级聚合无行）= 0 / 无 windows 诚实值；尾部摘要 last 退役
+      expect(c1).toMatchObject({ conversationId: 'a1~user', domain: 'a1', messageCount: 0 });
+      expect(c1.windows).toBeUndefined();
+      expect(c1.size).toBeGreaterThan(0); // stat 面账本行在场（ledgerCatalog 不依赖 records）
       expect(c1.last).toBeUndefined();
+      expect(real.ledgerStats(['a1~user'], Date.now())).toEqual([]); // 只读聚合不建索引
       // 硬约束：高频聚合面绝不可触发索引建立（cr-1138：全量预热是显式动作）。
       // 探针 = 只读 sessionMeta 仍返回 null（records 表无行）；files 表 stat 面
       // 由 refreshStats 正常入账，不作建索引证据。
-      expect(real.sessionMeta(root, 'c1', { refresh: false })).toBeNull();
+      expect(real.sessionMeta(root, 'a1~user', { refresh: false })).toBeNull();
     } finally {
       real.close();
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it('索引已入账：messageCount = roster 小表 speech 口径（发言行数）', async () => {
+  it('索引已入账：账本行 = 该域账本发言行数 + 时间窗（cr-1854 双账本——同一会话两端各一行，上下不对称）；时间窗老化入指纹', async () => {
     const root = tmpRoot('roster-auth-warm');
+    // 墙钟锚定（时间窗相对 now 统计；时间桶入指纹——用假 Date 推进 6 分钟验 digest 步进）
+    const base = Date.parse('2026-12-18T08:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'], now: base });
+    const ts = (minutesAgo: number) => base - minutesAgo * 60_000;
     // 账本形态：发言行之后还有 v2 事件行（run-end 晚于终稿——真实数据常态）
-    writeSession(root, 'a1', 'c1', [
-      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-16T00:00:00Z') },
-      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: Date.parse('2026-11-16T00:00:01Z') },
-      { type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1794800000000 },
+    writeSession(root, 'a1', 'a1~user', [
+      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: ts(30) },
+      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'm2', run: 'r1', timestamp: ts(120) },
+      { type: 'run-end', run: 'r1', finish: 'completed', timestamp: ts(120) + 1 },
     ]);
-    // 用户末发言形态：入站行账本原形 = role:'agent' + agent_id:'user'（归一在投影层）
-    writeSession(root, 'a2', 'c2', [
-      { role: 'agent', agent_id: 'a2', content: '早', message_id: 'n1', timestamp: Date.parse('2026-11-16T01:00:00Z') },
-      { role: 'agent', agent_id: 'user', content: '收到', message_id: 'n2', timestamp: Date.parse('2026-11-16T01:00:05Z') },
+    // 对端账本（user 镜像域）：记的是 user 侧投递行——行数 / 时标与 a1 域各算各的
+    writeSession(root, 'user', 'a1~user', [
+      { role: 'agent', agent_id: 'user', content: '问', message_id: 'u1', timestamp: ts(30) },
+      { role: 'agent', agent_id: 'a1', content: '答', message_id: 'u2', timestamp: ts(120) + 2 },
+      { role: 'agent', agent_id: 'user', content: '再问', message_id: 'u3', timestamp: ts(2 * 24 * 60) },
+    ]);
+    // 非对桶会话不入 ledgers（singles 读面另有归属）
+    writeSession(root, 'a2', 'c-single', [
+      { role: 'agent', agent_id: 'user', content: '早', message_id: 'n1', timestamp: ts(60) },
     ]);
     const { SessionIndex } = await import('ac-session-index/src/core.ts');
     const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
     const idxCtx = { get: (key: string) => (key === 'sessionIndex' ? {
       refreshStats: (cid: string) => real.refreshStats(root, cid),
       catalog: () => real.catalog(),
+      ledgerCatalog: () => real.ledgerCatalog(),
+      ledgerStats: (ids: string[], at: number) => real.ledgerStats(ids, at),
       drop: (cid: string) => real.drop(cid),
-      rosterSnapshot: () => real.rosterSnapshot(),
     } : undefined) } as unknown as Context;
     try {
       // 显式读面建索引（模拟 session/meta RPC / historyView 访问——预热归它们）
-      real.refreshConversation(root, 'c1');
-      real.refreshConversation(root, 'c2');
+      real.refreshConversation(root, 'a1~user');
+      real.refreshConversation(root, 'c-single');
       expect(real.catalog().length).toBe(2);
 
       const warm = collect();
       registerOpsFace(warm.web, idxCtx, { dataRoot: root });
       const snap = await warm.handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
-      const c1 = (snap.conversations as Array<Record<string, unknown>>).find((c) => c.conversationId === 'c1')!;
-      // SQL 发言行数口径：c1 = 2 发言行（run-end 事件行不计——旧 replay 口径同值）
-      expect(c1.messageCount).toBe(2);
-      expect(c1.last).toBeUndefined(); // 尾部摘要退役（名册单源 session/roster）
-      const c2 = (snap.conversations as Array<Record<string, unknown>>).find((c) => c.conversationId === 'c2')!;
-      expect(c2.messageCount).toBe(2);
+      const ledgers = snap.ledgers as Array<Record<string, unknown>>;
+      expect(ledgers.map((l) => l.conversationId + '@' + l.domain).sort()).toEqual(['a1~user@a1', 'a1~user@user']);
+      const own = ledgers.find((l) => l.domain === 'a1')!;
+      // SQL 发言行数口径：a1 域 = 2 发言行（run-end 事件行不计）；窗口按行时标
+      expect(own.messageCount).toBe(2);
+      expect(own.windows).toEqual({ h1: 1, d1: 2, d3: 2, d7: 2, d30: 2 });
+      expect(own.size).toBe(fs.statSync(path.join(root, 'agents', 'a1', 'sessions', 'a1~user', 'messages.jsonl')).size);
+      // 对端账本各算各的：user 域 3 行（2 天前一行只落 d3 窗）——同一会话上下不对称
+      const mirror = ledgers.find((l) => l.domain === 'user')!;
+      expect(mirror.messageCount).toBe(3);
+      expect(mirror.windows).toEqual({ h1: 1, d1: 2, d3: 3, d7: 3, d30: 3 });
+      expect(snap.usageTotals).toBeUndefined();
+
+      // 时间窗随墙钟老化：无文件变更，跨过 5 分钟时间桶 → digest 步进、不再 unchanged
+      vi.setSystemTime(base + 6 * 60_000);
+      const later = await warm.handlers.get('runs/snapshot')!({ digest: snap.digest as string }) as Record<string, unknown>;
+      expect(later.unchanged).toBeUndefined();
+      expect(later.digest).not.toBe(snap.digest);
+      // 桶内推 1 分钟：指纹不变
+      vi.setSystemTime(base + 7 * 60_000);
+      const sameBucket = await warm.handlers.get('runs/snapshot')!({ digest: later.digest as string }) as Record<string, unknown>;
+      expect(sameBucket).toMatchObject({ unchanged: true, digest: later.digest });
     } finally {
+      vi.useRealTimers();
       real.close();
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
 });
 
 describe('runs/snapshot single-flight（cr-980 #1）', () => {
   it('并发调用共享同一趟（慢活跃集探测只发生一次），digest 各自对账', async () => {
     const root = tmpRoot('flight');
-    writeSession(root, 'a1', 'c1', [
+    writeSession(root, 'a1', 'a1~user', [
       { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: Date.parse('2026-11-10T00:00:00Z') },
     ]);
     try {

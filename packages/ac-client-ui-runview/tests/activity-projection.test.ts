@@ -14,7 +14,7 @@ const AGENTS = [{ id: 'user' }, { id: 'alpha' }, { id: 'beta' }];
 describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
   it('run 在场 = 运行中；run 缺席时等人优先于排队；会话桶只归一组；分类复用 M19 规则', () => {
     const s = toRunsSnapshot({
-      conversations: [],
+      ledgers: [],
       groups: [{ groupId: 'g-1', name: '群一', memberCount: 2 }],
       activity: [
         { agentId: 'alpha', conversationId: 'user~alpha', handle: 'user~alpha', run: { runId: 'r1', startedAt: 10, phase: 'acting', since: 11, step: 1, tools: [{ name: 'pwsh', startedAt: 11 }] }, queue: [{ id: 'q9', enqueuedAt: 12, source: 'user' }], pending: [] },
@@ -37,14 +37,37 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
     expect(sessionActivityCount(s)).toBe(4);
   });
 
-  it('旧宿主（无 activity 字段）→ 三组皆空，矩阵对桶投影不受影响', () => {
-    const legacy = { conversations: [{ conversationId: 'user~alpha', messageCount: 3, updatedAt: 5 }], groups: [] } as unknown as PRunsSnapshot;
+  it('旧宿主（无 activity / ledgers 字段）→ 三组皆空、矩阵空态（不镜像不猜）', () => {
+    const legacy = { groups: [] } as unknown as PRunsSnapshot;
     const s = toRunsSnapshot(legacy, AGENTS);
     expect(s.running).toEqual([]);
     expect(s.queued).toEqual([]);
     expect(s.pending).toEqual([]);
-    expect(s.coverage).toEqual({ pairSessions: 1, runningTotal: 0 });
+    expect(s.ledgers).toEqual([]);
+    expect(s.coverage).toEqual({ pairSessions: 0, runningTotal: 0 });
     expect(sessionActivityCount(s)).toBe(0);
+  });
+
+  it('账本行有向落格（cr-1854）：会话 × 持有人域 → (owner, peer)；非端点域（user 镜像）无格但计会话数', () => {
+    const s = toRunsSnapshot({
+      ledgers: [
+        { conversationId: 'user~alpha', domain: 'alpha', messageCount: 3, size: 300, updatedAt: 7, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 } },
+        { conversationId: 'alpha~beta', domain: 'beta', messageCount: 5, size: 500, updatedAt: 9 },
+        // user 镜像域对 agent⇄agent 任务会话也有投递行——非端点域，无格可落
+        { conversationId: 'alpha~beta', domain: 'user', messageCount: 9, size: 900, updatedAt: 11 },
+        // 未注册端点 / singles 不入矩阵
+        { conversationId: 'alpha~ghost', domain: 'alpha', messageCount: 1, size: 10, updatedAt: 1 },
+        { conversationId: 'uuid-1', domain: 'alpha', messageCount: 2, size: 20, updatedAt: 2 },
+      ],
+      activity: [],
+      groups: [],
+    } satisfies PRunsSnapshot, AGENTS);
+    expect(s.ledgers).toEqual([
+      { key: 'chat~user~alpha', owner: 'alpha', peer: 'user', messageCount: 3, lastActivity: 7, bytes: 300, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 } },
+      { key: 'chat~alpha~beta', owner: 'beta', peer: 'alpha', messageCount: 5, lastActivity: 9, bytes: 500 },
+    ]);
+    // 会话数按对桶会话计（两端注册），不是账本行数
+    expect(s.coverage.pairSessions).toBe(2);
   });
 
   it('sessionActivityCount：快照缺席（域件未装载 / 首拉前）= 0 → 徽章不渲染', () => {

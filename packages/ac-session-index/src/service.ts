@@ -9,9 +9,9 @@
 // ============================================================
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
-import { SessionIndex, type RefreshReport, type SessionMeta, type SessionKind, type RosterRow } from './core.ts';
+import { SessionIndex, type RefreshReport, type SessionMeta, type SessionKind, type RosterRow, type LedgerStat } from './core.ts';
 
-export type { SessionMeta, SessionKind, RosterRow };
+export type { SessionMeta, SessionKind, RosterRow, LedgerStat };
 
 /** 行配置（boot 装配参数） */
 export interface SessionIndexRowOptions {
@@ -49,6 +49,16 @@ export class SessionIndexService extends Service {
 
   catalog(): Array<{ conv: string; size: number; mtimeMs: number }> {
     return this.index.catalog();
+  }
+
+  /** 账本级账面（cr-1854——矩阵快照按账本持有人分行；零盘读） */
+  ledgerCatalog(): Array<{ conv: string; domain: string; size: number; mtimeMs: number }> {
+    return this.index.ledgerCatalog();
+  }
+
+  /** 账本级聚合（cr-1854——发言 / 时间窗 / 活跃代上下文；只读，未入账会话无行） */
+  ledgerStats(convIds: string[], now: number): LedgerStat[] {
+    return this.index.ledgerStats(convIds, now);
   }
 
   /** messages.jsonl 账面（singles/list 指纹复验源——cr-981） */
@@ -97,7 +107,8 @@ export class SessionIndexService extends Service {
     return this.index.compactionFactsOf(this.dataRoot, convId);
   }
 
-  /** 活跃上下文估算合计（cr-1160 P4）——core.activeContextTokens 透传 */
+  /** 活跃上下文估算合计（cr-1160 P4）——core.activeContextTokens 透传（cr-1854：
+   *  等于 ledgerStats 同会话各域 contextTokens 之和） */
   activeContextTokens(convId: string, opts: { refresh?: boolean } = {}): number | null {
     return this.index.activeContextTokens(this.dataRoot, convId, opts);
   }

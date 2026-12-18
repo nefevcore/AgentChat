@@ -8,8 +8,9 @@
 // 注入 ctx 桩。锁定：
 //   · 标题「矩阵快照」（不再与右栏面板「运行跟踪」同名）；覆盖面分析折叠段退役；
 //   · 图例住头部（五档色带 少 → 多）——矩阵高出视口时仍可见；
-//   · 上三角镜像态退役：格子无 mirror 类，(i,j) 与 (j,i) 对称格同档同可点；
-//   · tooltip 自会话头 = 单名 + 「自会话」徽章；对称格头 = 两端点；
+//   · 双账本有向落格（cr-1854）：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——
+//     两档不同色、同可点、同归一会话对；
+//   · tooltip 自会话头 = 单名 + 「自会话」徽章；有向格头 = 两端点 + 「账本」视角行；
 //   · 无头像成员走 Avatar 自带回退（alert-circle 占位退役）。
 // ============================================================
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -51,14 +52,16 @@ afterEach(() => {
 
 async function tick(n = 4): Promise<void> { for (let i = 0; i < n; i++) await nextTick(); }
 
-/** 两成员（甲 a1 有头像 / 乙 a2 无头像）+ 两会话（甲自会话 7 条 / 甲乙 1周内 12 条共 345 条） */
+/** 两成员（甲 a1 有头像 / 乙 a2 无头像）+ 账本行（甲自会话 7 条；甲乙会话两端账本：
+ *  甲账本 1周内 20 条共 345 条 / 乙账本 1周内 2 条共 40 条——双账本不对称） */
 function makeCtx(): unknown {
   const snapshot = ref({
     generatedAt: '2026-12-18T00:00:00Z',
     members: [{ id: 'a1', name: '甲', kind: 'agent' }, { id: 'a2', name: '乙', kind: 'agent' }],
-    pairs: [
-      { key: 'chat~a1~a1', a: 'a1', b: 'a1', messageCount: 7, lastActivity: 1, bytes: 1024, windows: { h1: 0, d1: 7, d3: 7, d7: 7, d30: 7 } },
-      { key: 'chat~a1~a2', a: 'a1', b: 'a2', messageCount: 345, lastActivity: 2, bytes: 2048, windows: { h1: 0, d1: 5, d3: 9, d7: 12, d30: 100 } },
+    ledgers: [
+      { key: 'chat~a1~a1', owner: 'a1', peer: 'a1', messageCount: 7, lastActivity: 1, bytes: 1024, windows: { h1: 0, d1: 7, d3: 7, d7: 7, d30: 7 } },
+      { key: 'chat~a1~a2', owner: 'a1', peer: 'a2', messageCount: 345, lastActivity: 2, bytes: 2048, windows: { h1: 0, d1: 5, d3: 9, d7: 20, d30: 100 } },
+      { key: 'chat~a1~a2', owner: 'a2', peer: 'a1', messageCount: 40, lastActivity: 2, bytes: 512, windows: { h1: 0, d1: 0, d3: 1, d7: 2, d30: 40 } },
     ],
     running: [], queued: [], pending: [],
     coverage: { pairSessions: 2, runningTotal: 0 },
@@ -109,7 +112,7 @@ describe('矩阵快照主区视图', () => {
     expect(root.querySelectorAll('.legend').length).toBe(1);
   });
 
-  it('上三角镜像态退役：格子无 mirror 类，(0,1) 与 (1,0) 对称格同档同可点，点击进同一会话对', async () => {
+  it('双账本有向落格（cr-1854）：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——甲账本 20 条/周 vs 乙账本 2 条/周 不同档，两格同可点、同归一会话对', async () => {
     const root = mount(makeCtx());
     await tick();
     const all = cells(root);
@@ -117,7 +120,8 @@ describe('矩阵快照主区视图', () => {
     expect(all.some((c) => c.classList.contains('mirror') || c.classList.contains('mirror-data'))).toBe(false);
     const up = cellAt(root, 0, 1);
     const down = cellAt(root, 1, 0);
-    expect(tier(up)).toBe(tier(down));
+    expect(tier(up)).toBe('c3'); // 20/600 对数归一 0.48
+    expect(tier(down)).toBe('c1'); // 2/600 对数归一 0.17
     expect(up.classList.contains('has-data')).toBe(true);
     expect(down.classList.contains('has-data')).toBe(true);
     expect(cellAt(root, 0, 0).classList.contains('diag')).toBe(true);
@@ -125,7 +129,8 @@ describe('矩阵快照主区视图', () => {
     expect(ui.pairs).toEqual([['a1', 'a2'], ['a2', 'a1']]);
   });
 
-  it('tooltip：自会话头 = 单名 + 「自会话」徽章；对称格头 = 两端点名', async () => {
+  it('tooltip：自会话头 = 单名 + 「自会话」徽章；有向格头 = 两端点名 + 「账本」视角行', async () => {
+
     const root = mount(makeCtx());
     await tick();
     await enter(cellAt(root, 0, 0));
@@ -144,8 +149,10 @@ describe('矩阵快照主区视图', () => {
     const tip2 = document.querySelector('.mx-tip');
     expect(Array.from(tip2!.querySelectorAll('.tip-name'), (e) => e.textContent?.trim())).toEqual(['乙', '甲']);
     expect(tip2!.querySelector('.ui-badge')).toBeNull();
-    expect(tip2!.textContent).toContain('1周内 12 条');
-    expect(tip2!.textContent).toContain('共 345 条');
+    // (1,0) 取行端点乙的账本（不是甲账本的 20 条 / 345 条）
+    expect(tip2!.textContent).toContain('乙 的账本');
+    expect(tip2!.textContent).toContain('1周内 2 条');
+    expect(tip2!.textContent).toContain('共 40 条');
   });
 
   it('无头像成员走 Avatar 首字回退（alert-circle 占位退役）', async () => {

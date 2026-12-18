@@ -126,6 +126,15 @@ function domainOf(dir: string): string {
   return path.basename(path.dirname(path.dirname(dir)));
 }
 
+/** files.path → 域名（三源文件深度不一：messages.jsonl 在会话目录、partials 在其
+ *  journal/ 下——按 'sessions' 段定位其前一段，与文件深度/分隔符无关；cr-1854
+ *  存量回填用） */
+function domainOfPath(file: string): string | null {
+  const segs = file.split(/[\\/]+/);
+  const i = segs.lastIndexOf('sessions');
+  return i >= 1 ? segs[i - 1]! : null;
+}
+
 import { parseKey } from 'ac-conv-keys';
 
 /** 会话键词法分类（cr-1138，词法单源 ac-conv-keys parseKey——cr-1238 B3）：
@@ -181,6 +190,13 @@ export interface SessionMeta {
   /** 末活动行型（step/run-end/inject/message…；健康仪表板） */
   lastType: string | null;
 }
+
+/** 时间窗发言计数（cr-1854 矩阵快照热力窗——相对 now 的 1h / 1天 / 3天 / 1周 / 1月） */
+export interface LedgerWindows { h1: number; d1: number; d3: number; d7: number; d30: number }
+
+/** 账本级聚合行（cr-1854 双账本）：会话在某域账本内的发言行数 / 时间窗计数 /
+ *  活跃代上下文估算——矩阵格 (行=账本持有人, 列=对端) 的数据源 */
+export interface LedgerStat { conv: string; domain: string; speech: number; windows: LedgerWindows; contextTokens: number }
 
 // 压缩代边界判定单源（cr-1245 B1）：compactionBoundaryOf 自 ac-ledger-core
 // import——此前本地 boundaryOf 与 ac-ledger placeEvent 两份实现靠注释同步
@@ -250,6 +266,25 @@ export class SessionIndex {
       // cr-1160：口径版本元表（估算语义演进 → 版本不符整库重建）
       'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
     );
+    // cr-1854：files 表增 domain 列（账本级账面——矩阵快照按账本持有人分行）。
+    // 纯缓存加列：ALTER 补列 + 存量行按路径回填（…/agents/<domain>/sessions/<conv>/…
+    // 的 domain 段）；写面（indexFile / refreshStats）自此带列。
+    const fileCols = (this.db.prepare('PRAGMA table_info(files)').all() as Array<{ name?: unknown }>).map((c) => c.name);
+    if (!fileCols.includes('domain')) {
+      // 回填包单事务：逐行自动提交 = 每行一次 WAL fsync（实测 2229 行 ~7s 阻塞宿主 boot）
+      this.db.exec('BEGIN');
+      try {
+        this.db.exec('ALTER TABLE files ADD COLUMN domain TEXT');
+        for (const row of this.db.prepare('SELECT path FROM files').all() as Array<{ path: string }>) {
+          this.stmt('UPDATE files SET domain = ? WHERE path = ?').run(domainOfPath(row.path), row.path);
+        }
+        this.db.exec('COMMIT');
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+
     // 口径版本对账（cr-1160 P4）：est_tokens 估算语义变化 → 已算值陈旧，
     // 纯缓存可用「整库重建」自愈（不迁数据、不猜旧值）。
     const seen = (this.db.prepare("SELECT value FROM meta WHERE key = 'est_tokens_version'").get() as { value?: unknown } | undefined)?.value;
@@ -333,9 +368,9 @@ export class SessionIndex {
       }
       consumed += lineStart;
       this.stmt(
-        'INSERT INTO files (path, conv, consumed, size, mtimeMs) VALUES (?, ?, ?, ?, ?) ' +
+        'INSERT INTO files (path, conv, domain, consumed, size, mtimeMs) VALUES (?, ?, ?, ?, ?, ?) ' +
         'ON CONFLICT(path) DO UPDATE SET consumed = excluded.consumed, size = excluded.size, mtimeMs = excluded.mtimeMs',
-      ).run(file, conv, consumed, st.size, st.mtimeMs);
+      ).run(file, conv, domain, consumed, st.size, st.mtimeMs);
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
@@ -512,7 +547,7 @@ export class SessionIndex {
           | { consumed: number; size: number; mtimeMs: number }
           | undefined;
         if (row === undefined) {
-          this.stmt('INSERT INTO files (path, conv, consumed, size, mtimeMs) VALUES (?, ?, 0, ?, ?)').run(file, convId, st.size, st.mtimeMs);
+          this.stmt('INSERT INTO files (path, conv, domain, consumed, size, mtimeMs) VALUES (?, ?, ?, 0, ?, ?)').run(file, convId, domain, st.size, st.mtimeMs);
         } else if (st.size < row.size || st.mtimeMs < row.mtimeMs) {
           this.stmt('DELETE FROM files WHERE path = ?').run(file);
           const table = shape.kind === 'records' ? 'records' : shape.kind === 'journal' ? 'journal_lines' : 'subcalls';
@@ -538,6 +573,12 @@ export class SessionIndex {
    *  定向 refreshStats + 周期对账维护） */
   catalog(): Array<{ conv: string; size: number; mtimeMs: number }> {
     return this.stmt('SELECT conv, SUM(size) AS size, MAX(mtimeMs) AS mtimeMs FROM files GROUP BY conv').all() as Array<{ conv: string; size: number; mtimeMs: number }>;
+  }
+
+  /** 账本级账面（cr-1854——矩阵快照按账本持有人分行）：files 表按 conv×domain 聚合
+   *  （零盘 IO；跨域求和 = catalog 同值）。存量未回填的 domain 为 null 的行不出现。 */
+  ledgerCatalog(): Array<{ conv: string; domain: string; size: number; mtimeMs: number }> {
+    return this.stmt('SELECT conv, domain, SUM(size) AS size, MAX(mtimeMs) AS mtimeMs FROM files WHERE domain IS NOT NULL GROUP BY conv, domain').all() as Array<{ conv: string; domain: string; size: number; mtimeMs: number }>;
   }
 
   /**
@@ -824,7 +865,53 @@ export class SessionIndex {
     return (row.total ?? 0) + summaryTotal;
   }
 
+  /**
+   * 账本级聚合（cr-1854——矩阵快照数据源）：按 (conv, domain) 分组——发言行数
+   * （role user/agent）、相对 now 的时间窗计数、活跃代上下文估算（activeContextTokens
+   * 的域内分解：Σ_domain contextTokens == activeContextTokens(conv)，含最新有摘要
+   * 代的摘要头）。只读聚合（不 refresh / 不 stat）：未入账会话无行，调用方按缺席
+   * 处理。键集走 idx_records_conv_domain 的 IN 列表（实测 156 对桶 / 436k 行库
+   * ~25ms；全表 LIKE 扫 ~140ms，关联子查询写法 ~1.2s——热力面每拍都算，不可取）。
+   * 键集分片 500（SQLite 主机参数上限的保守值）。
+   */
+  ledgerStats(convIds: string[], now: number): LedgerStat[] {
+    const out: LedgerStat[] = [];
+    if (convIds.length === 0) return out;
+    const H = 3_600_000;
+    const edges = [now - H, now - 24 * H, now - 72 * H, now - 168 * H, now - 720 * H];
+    const SPEECH = "role IN ('user', 'agent')";
+    const CHUNK = 500;
+    for (let i = 0; i < convIds.length; i += CHUNK) {
+      const keys = convIds.slice(i, i + CHUNK);
+      const inList = keys.map(() => '?').join(',');
+      // gen CTE 限定键集 → 外层按 gen 逐组走 (conv, domain) 索引取行（IN 列表只出现一次）
+      const sql = 'WITH gen AS (SELECT conv, domain, MAX(generation) AS g FROM records WHERE conv IN (' + inList + ') GROUP BY conv, domain) ' +
+        'SELECT r.conv AS conv, r.domain AS domain, ' +
+        `SUM(CASE WHEN r.${SPEECH} THEN 1 ELSE 0 END) AS speech, ` +
+        edges.map((_, k) => `SUM(CASE WHEN r.${SPEECH} AND r.ts_num > ? THEN 1 ELSE 0 END) AS w${k}`).join(', ') +
+        ', SUM(CASE WHEN r.generation = gen.g THEN r.est_tokens ELSE 0 END) AS contextTokens ' +
+        'FROM records r JOIN gen ON gen.conv = r.conv AND gen.domain = r.domain GROUP BY r.conv, r.domain';
+      const rows = this.stmt(sql).all(...keys, ...edges) as Array<{ conv: string; domain: string; speech: number | null; w0: number | null; w1: number | null; w2: number | null; w3: number | null; w4: number | null; contextTokens: number | null }>;
+      for (const r of rows) {
+        out.push({ conv: r.conv, domain: r.domain, speech: r.speech ?? 0, windows: { h1: r.w0 ?? 0, d1: r.w1 ?? 0, d3: r.w2 ?? 0, d7: r.w3 ?? 0, d30: r.w4 ?? 0 }, contextTokens: r.contextTokens ?? 0 });
+      }
+    }
+    // 摘要 system 头计入（activeContextTokens 同款：各域最新有摘要代的 summary_tokens）
+    for (let i = 0; i < convIds.length; i += CHUNK) {
+      const keys = convIds.slice(i, i + CHUNK);
+      const inList = keys.map(() => '?').join(',');
+      const sums = this.stmt('SELECT conv, domain, summary_tokens FROM compactions c WHERE c.conv IN (' + inList + ') AND c.summary_tokens IS NOT NULL ' +
+        'AND c.generation = (SELECT MAX(generation) FROM compactions c2 WHERE c2.conv = c.conv AND c2.domain = c.domain AND c2.summary_tokens IS NOT NULL)').all(...keys) as Array<{ conv: string; domain: string; summary_tokens: number }>;
+      for (const s of sums) {
+        const hit = out.find((o) => o.conv === s.conv && o.domain === s.domain);
+        if (hit !== undefined) hit.contextTokens += s.summary_tokens;
+      }
+    }
+    return out;
+  }
+
   /** 会话索引行全清（目录已消失——账面与指针行一并回收） */
+
   drop(convId: string): void {
     this.db.exec('BEGIN');
     try {
