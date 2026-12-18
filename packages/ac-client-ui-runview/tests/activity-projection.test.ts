@@ -51,7 +51,7 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
   it('账本行有向落格（cr-1854）：会话 × 持有人域 → (owner, peer)；非端点域（user 镜像）无格但计会话数', () => {
     const s = toRunsSnapshot({
       ledgers: [
-        { conversationId: 'user~alpha', domain: 'alpha', messageCount: 3, size: 300, updatedAt: 7, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 } },
+        { conversationId: 'user~alpha', domain: 'alpha', messageCount: 3, size: 300, updatedAt: 7, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 }, contextTokens: 100, maxContextTokens: 1000 },
         { conversationId: 'alpha~beta', domain: 'beta', messageCount: 5, size: 500, updatedAt: 9 },
         // user 镜像域对 agent⇄agent 任务会话也有投递行——非端点域，无格可落
         { conversationId: 'alpha~beta', domain: 'user', messageCount: 9, size: 900, updatedAt: 11 },
@@ -63,7 +63,8 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
       groups: [],
     } satisfies PRunsSnapshot, AGENTS);
     expect(s.ledgers).toEqual([
-      { key: 'chat~user~alpha', owner: 'alpha', peer: 'user', messageCount: 3, lastActivity: 7, bytes: 300, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 } },
+      // 上下文热力字段（cr-1855）透传；缺省字段不出现（镜像 / 未入账账本）
+      { key: 'chat~user~alpha', owner: 'alpha', peer: 'user', messageCount: 3, lastActivity: 7, bytes: 300, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 }, contextTokens: 100, maxContextTokens: 1000 },
       { key: 'chat~alpha~beta', owner: 'beta', peer: 'alpha', messageCount: 5, lastActivity: 9, bytes: 500 },
     ]);
     // 会话数按对桶会话计（两端注册），不是账本行数

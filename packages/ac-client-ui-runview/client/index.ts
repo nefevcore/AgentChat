@@ -80,6 +80,10 @@ export interface RunsLedger {
   bytes: number;
   /** 热力时间窗计数（h1/dN 消息量）；无面 → 缺省（UI 回退总量色阶） */
   windows?: WindowCounts;
+  /** 活跃代上下文估算 / 持有人 Agent 的归档预算上限（cr-1855 上下文热力度量）。
+   *  缺席 = 索引未入账 / 行摘除 / user 镜像账本（无 LLM 上下文）——该格留空不算占比 */
+  contextTokens?: number;
+  maxContextTokens?: number;
 }
 
 export interface RunsRunningEntry {
@@ -146,6 +150,9 @@ export interface PRunsSnapshot {
     updatedAt?: number;
     /** 热力时间窗（后端按记录时间戳统计；缺失 = 未入账，UI 回退总量色阶） */
     windows?: WindowCounts;
+    /** 上下文热力（cr-1855；缺失 = 未入账 / user 镜像账本） */
+    contextTokens?: number;
+    maxContextTokens?: number;
   }>;
   /** 会话活动桶（cr-1614 取代 running[]：run / queue / pending 三面同形透传） */
   activity: Array<{
@@ -220,7 +227,10 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
       lastActivity: l.updatedAt ?? 0,
       bytes: l.size ?? 0,
       ...(l.windows ? { windows: l.windows } : {}),
+      ...(l.maxContextTokens === undefined ? {} : { maxContextTokens: l.maxContextTokens }),
+      ...(l.contextTokens === undefined ? {} : { contextTokens: l.contextTokens }),
     });
+
   }
   const activity = projectActivity(s.activity, groupIds);
   return {

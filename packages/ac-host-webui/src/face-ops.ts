@@ -1035,12 +1035,23 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
    * settings.archive 与 Agent 单元文件分层传入，合成归解析单源；各层取数经
    * settingLayers 读取器与 shell 侧同形——cr-1561。Agent 层保持单元文件直读
    *（配置轴 = 文件文集，与 shell archiveSettingsOf 同源——不经注册表内存态） */
-  const archiveBudgetOf = (agentId: string | undefined, conversationId: string): number => {
+  /** 预算分母解析链的拍级缓存键（cr-1855 热力矩阵：账本行逐行解析分母时，与账本
+   *  无关的三项输入按拍一次——Agent 单元文件读 ~2.7ms/次、群名册目录扫 ~0.4ms/次、
+   *  全局 settings 深拷贝；203 行逐行调 ≈ 620ms/拍，拍级缓存后只剩会话级 conv-settings
+   *  与机制桶判定。单次调用（session/tokens）不传缓存——每拍一建，拍内配置编辑不反映，
+   *  分母新鲜度上限 = 指纹的 5 分钟时间桶）。Map.has 区分「未算」与「算得空」。 */
+  type BudgetBeatCache = Map<string, unknown>;
+  const beatGet = <T>(beat: BudgetBeatCache | undefined, key: string, compute: () => T): T => {
+    if (beat === undefined) return compute();
+    if (!beat.has(key)) beat.set(key, compute());
+    return beat.get(key) as T;
+  };
+  const archiveBudgetOf = (agentId: string | undefined, conversationId: string, beat?: BudgetBeatCache): number => {
     const layers = settingLayers(ctx, { agentId, conversationId });
-    const globalUnit = recordOf(layers.globalUnit('archive'));
-    const unit = agentId !== undefined
-      ? recordOf(readAgentConfig(deps.dataRoot, agentId)?.settings?.archive)
-      : undefined;
+    const globalUnit = beatGet(beat, 'global', () => recordOf(layers.globalUnit('archive')));
+    const unit = agentId === undefined
+      ? undefined
+      : beatGet(beat, 'agent:' + agentId, () => recordOf(readAgentConfig(deps.dataRoot, agentId)?.settings?.archive));
     // 会话级上限（conv-settings 域，宿主行在场时读；非法会话键/服务缺席 = 无覆盖）
     let convMax: number | undefined;
     try {
@@ -1049,7 +1060,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     } catch { /* 会话键非法 = 无会话级覆盖 */ }
     // 机制桶登记面（宿主侧：群名册直读 ac-core-utils 纯读面——宿主无 group
     // 服务；接待登记 = inbound 服务；缺席 = 对应档不识别）
-    const groups = listGroupConfigs(deps.dataRoot);
+    const groups = beatGet(beat, 'groups', () => listGroupConfigs(deps.dataRoot));
     const inbound = ctx.get('inbound', false) as { isReception?(id: string): boolean } | undefined;
     return resolveArchiveBudgets(unit, conversationId, agentId ?? '', DEFAULT_ARCHIVE_BUDGETS, convMax, globalUnit, {
       isGroupMemberStream: (key) => {
@@ -1180,6 +1191,9 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   //   群读面各有归属，旧全量 conversations[] 无读侧）；messageCount / windows =
   //   sessionIndex 账本级 SQL 只读聚合（行摘除 = 0 / 缺省，色阶回退总量）；
   //   时间窗随墙钟老化 → 指纹带 5 分钟时间桶。
+  // cr-1855 上下文热力：账本行附 contextTokens（ledgerStats 活跃代估算）+ maxContextTokens
+  //   （archiveBudgetOf 同链，拍级缓存——账本无关输入每拍一次）；user 镜像账本（cr-1344
+  //   收信域）不带——无 LLM 上下文。预算配置编辑不进指纹，分母新鲜度上限 = 时间桶。
 
   let lastRunsDigest: string | null = null;
   /** 近期活跃会话余温集（cid → 最近在 running 集的时刻）：run 收束发生在
@@ -1191,7 +1205,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     | { unchanged: true; digest: string; generatedAt: number }
     | {
       digest: string; generatedAt: number;
-      ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows }>;
+      ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows; contextTokens?: number; maxContextTokens?: number }>;
       activity: ActivityEntry[];
       groups: Array<{ groupId: string; name: string; memberCount: number; members: string[] }>;
     }
@@ -1291,7 +1305,8 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     const pairIds = [...new Set(convsMeta.map((c) => c.cid).filter((cid) => isPairKey(cid) && !cid.startsWith('g-')))].sort();
     const pairSet = new Set(pairIds);
     const statsOf = new Map((index !== undefined ? index.ledgerStats(pairIds, Date.now()) : []).map((s) => [s.conv + '@' + s.domain, s]));
-    const ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows }> = [];
+    const ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows; contextTokens?: number; maxContextTokens?: number }> = [];
+    const budgetBeat: BudgetBeatCache = new Map();
     let sliceAt = Date.now();
     for (const c of convsMeta) {
       if (!pairSet.has(c.cid)) continue;
@@ -1299,7 +1314,14 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       ledgers.push({
         conversationId: c.cid, domain: c.domain, messageCount: stat?.speech ?? 0, size: c.size, updatedAt: c.mtimeMs,
         ...(stat !== undefined ? { windows: stat.windows } : {}),
+        // 上下文热力度量（cr-1855）：分母 = 持有人 Agent 的归档预算上限（索引在场才算——无索引
+        // 行即无分子），分子 = 该账本活跃代估算（未入账缺省 → 前端「索引未入账」）；user 镜像
+        // 账本（cr-1344 收信域）无 LLM 上下文——两者都不带（前端留空，不按缺省预算算占比）
+        ...(index !== undefined && c.domain !== 'user'
+          ? { maxContextTokens: archiveBudgetOf(c.domain, c.cid, budgetBeat), ...(stat !== undefined ? { contextTokens: stat.contextTokens } : {}) }
+          : {}),
       });
+
       if (Date.now() - sliceAt > SLICE_MS) {
         await new Promise<void>((r) => setImmediate(r));
         sliceAt = Date.now();

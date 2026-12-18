@@ -590,6 +590,8 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
     writeSession(root, 'a2', 'c-single', [
       { role: 'agent', agent_id: 'user', content: '早', message_id: 'n1', timestamp: ts(60) },
     ]);
+    // Agent 层预算覆盖（cr-1855 分母 = session/tokens 同一解析链）
+    writeAgentConfig(root, { id: 'a1', settings: { archive: { maxContextTokens: 500 } } });
     const { SessionIndex } = await import('ac-session-index/src/core.ts');
     const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
     const idxCtx = { get: (key: string) => (key === 'sessionIndex' ? {
@@ -620,6 +622,13 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
       expect(mirror.messageCount).toBe(3);
       expect(mirror.windows).toEqual({ h1: 1, d1: 2, d3: 3, d7: 3, d30: 3 });
       expect(snap.usageTotals).toBeUndefined();
+      // 上下文热力（cr-1855）：a1 账本 = 活跃代估算 / Agent 层预算上限（同 session/tokens 链）；
+      // user 镜像账本无 LLM 上下文——两字段都不带
+      expect(own.contextTokens).toBeGreaterThan(0);
+      expect(own.maxContextTokens).toBe(500);
+      expect(mirror).not.toHaveProperty('contextTokens');
+      expect(mirror).not.toHaveProperty('maxContextTokens');
+
 
       // 时间窗随墙钟老化：无文件变更，跨过 5 分钟时间桶 → digest 步进、不再 unchanged
       vi.setSystemTime(base + 6 * 60_000);

@@ -11,7 +11,9 @@
 //   · 双账本有向落格（cr-1854）：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——
 //     两档不同色、同可点、同归一会话对；
 //   · tooltip 自会话头 = 单名 + 「自会话」徽章；有向格头 = 两端点 + 「账本」视角行；
-//   · 无头像成员走 Avatar 自带回退（alert-circle 占位退役）。
+//   · 无头像成员走 Avatar 自带回退（alert-circle 占位退役）；
+//   · 上下文量度（cr-1855）：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、
+//     tooltip 上下文行；宿主无数据 → 量度项禁用。
 // ============================================================
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, reactive, ref } from 'vue';
@@ -162,4 +164,69 @@ describe('矩阵快照主区视图', () => {
     const fallbacks = Array.from(root.querySelectorAll('.row-head .ui-avatar-fallback'), (e) => e.textContent?.trim());
     expect(fallbacks).toEqual(['乙']);
   });
+
+  it('上下文量度（cr-1855）：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、tooltip 上下文行；切回还原', async () => {
+    const root = mount(makeCtxContext());
+    await tick();
+    const segBtn = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>('.page-header .ui-seg-btn')).find((b) => b.textContent?.trim() === label);
+    // 默认消息量：范围筛选在场，(0,1) 甲账本 400/周 vs (1,0) 乙账本 2/周（对数档 c5 / c1）
+    expect(segBtn('1周')).toBeDefined();
+    expect(segBtn('上下文')!.disabled).toBe(false);
+    expect(tier(cellAt(root, 0, 1))).toBe('c5');
+    expect(tier(cellAt(root, 1, 0))).toBe('c1');
+    segBtn('上下文')!.click();
+    await tick();
+    // 占比固定阈值：80% → c5、6% → c1、40% → c3（对数刻度下 6% 与 40% 不可能落在首档与中档）
+    expect(tier(cellAt(root, 0, 0))).toBe('c5');
+    expect(tier(cellAt(root, 0, 1))).toBe('c1');
+    expect(tier(cellAt(root, 1, 0))).toBe('c3');
+    // user 镜像账本：有会话可点，但无 LLM 上下文 → 无色
+    const mirror = cellAt(root, 2, 0);
+    expect(mirror.classList.contains('has-data')).toBe(true);
+    expect(tier(mirror)).toBe('none');
+    // 上下文无窗口维度 → 范围筛选不渲染
+    expect(segBtn('1周')).toBeUndefined();
+    // tooltip 上下文行：估算 / 上限 + 占比；镜像账本如实说明
+    await enter(cellAt(root, 1, 0));
+    expect(document.querySelector('.mx-tip')!.textContent).toContain('400K / 1M · 40%');
+    await enter(mirror);
+    expect(document.querySelector('.mx-tip')!.textContent).toContain('镜像账本，无 LLM 上下文');
+    // 切回消息量：范围筛选回来、色阶还原
+    segBtn('消息量')!.click();
+    await tick();
+    expect(segBtn('1周')).toBeDefined();
+    expect(tier(cellAt(root, 0, 1))).toBe('c5');
+    expect(tier(cellAt(root, 1, 0))).toBe('c1');
+  });
+
+  it('宿主无上下文数据（旧宿主 / 索引行摘除）→ 上下文量度项禁用', async () => {
+    const root = mount(makeCtx()); // 夹具账本行无 contextTokens / maxContextTokens
+    await tick();
+    const btn = Array.from(root.querySelectorAll<HTMLButtonElement>('.page-header .ui-seg-btn')).find((b) => b.textContent?.trim() === '上下文')!;
+    expect(btn.disabled).toBe(true);
+  });
 });
+
+/** 三成员（甲 a1 / 乙 a2 / 用户 user）+ 上下文热力字段：甲自会话 800K/1M = 80%、甲账本 60K/1M = 6%、
+ *  乙账本 400K/1M = 40%、user 镜像账本无分母（留空）；消息量 400/周 vs 2/周（对数档 c5 vs c1） */
+function makeCtxContext(): unknown {
+  const w = { h1: 0, d1: 5, d3: 9, d7: 400, d30: 450 };
+  const snapshot = ref({
+    generatedAt: '2026-12-18T00:00:00Z',
+    members: [{ id: 'a1', name: '甲', kind: 'agent' }, { id: 'a2', name: '乙', kind: 'agent' }, { id: 'user', name: '用户', kind: 'agent' }],
+    ledgers: [
+      { key: 'chat~a1~a1', owner: 'a1', peer: 'a1', messageCount: 7, lastActivity: 1, bytes: 1024, windows: { h1: 0, d1: 7, d3: 7, d7: 7, d30: 7 }, contextTokens: 800_000, maxContextTokens: 1_000_000 },
+      { key: 'chat~a1~a2', owner: 'a1', peer: 'a2', messageCount: 500, lastActivity: 2, bytes: 2048, windows: w, contextTokens: 60_000, maxContextTokens: 1_000_000 },
+
+      { key: 'chat~a1~a2', owner: 'a2', peer: 'a1', messageCount: 40, lastActivity: 2, bytes: 512, windows: { h1: 0, d1: 0, d3: 1, d7: 2, d30: 40 }, contextTokens: 400_000, maxContextTokens: 1_000_000 },
+      { key: 'chat~a1~user', owner: 'user', peer: 'a1', messageCount: 55, lastActivity: 3, bytes: 4096, windows: { h1: 0, d1: 0, d3: 0, d7: 55, d30: 55 } },
+    ],
+    running: [], queued: [], pending: [],
+    coverage: { pairSessions: 3, runningTotal: 0 },
+  });
+  return {
+    runs: { snapshot, loading: ref(false), loadError: ref(''), ensurePolling() {} },
+    groups: { deselectGroup() {} },
+    singleBoard: { deselectSingle() {} },
+  };
+}

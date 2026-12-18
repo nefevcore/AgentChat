@@ -17,5 +17,6 @@ export * from './injectCardViews.ts';
 export * from './messageViews.ts';
 export * from './switchTrace.ts';
 export * from './types.ts';
+export { fmtTokenCount } from './tokens.ts'; // cr-1855：token 数 K/M 约化（runview 矩阵上下文 tooltip 复用）
 export * from './useTurnDisplayItems.ts';
 export * from './viewer.ts';

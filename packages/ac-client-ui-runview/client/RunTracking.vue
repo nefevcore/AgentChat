@@ -5,8 +5,10 @@
 //   · 会话有方向（cr-1854 双账本）：格 (行=R, 列=C) = R 域账本中的 R~C 会话——入站 / 自著 /
 //     轨迹 / 压缩史两端各记各的，上下三角不再对称（cr-1852 对称同色态随之退役）；自会话落
 //     对角线；两端账本格都指向同一会话（点击同归）；
-//   · 着色 = 选中日期范围内的消息量做对数归一化 5 档浓度，主色 α 五档递进（与 Token 用量
-//     热力图 cr-1575 同一色阶——tint 档位亮色前三档 #eff3ff/#e6ecff/#dbe2ff 不可辨）；
+//   · 着色（量度二选一，cr-1855）：消息量 = 选中日期范围内的消息量做对数归一化 5 档；上下文 =
+//     行端点账本的活跃代上下文估算 / 持有人 Agent 的归档预算上限，固定阈值 5 档（10 / 30 / 50 /
+//     75%——占比有绝对语义，顶档即 TokenGauge high 档；user 镜像账本无 LLM 上下文留空）。
+//     主色 α 五档递进（与 Token 用量热力图 cr-1575 同一色阶——tint 档位亮色前三档不可辨）；
 //     运行态展示已退役（2026-09-18 简化）：矩阵只认落盘快照——正在发生的运行看运行面板；
 //   · hover：十字聚焦分级 —— hover 格细主色描边，十字行列次高亮，其余区域置灰；tooltip
 //     跟随鼠标（两端点 / 范围内与总量 / 活跃时间）；
@@ -22,7 +24,7 @@ import {
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
-import { useChatStore, VIEWER_ID, traceSwitch } from 'ac-client-ui-conversation/client/api';
+import { useChatStore, VIEWER_ID, traceSwitch, fmtTokenCount } from 'ac-client-ui-conversation/client/api';
 import type { RunsSnapshot, RunsMember, RunsLedger, WindowCounts } from './index.ts';
 
 const roster = useRosterCore();
@@ -61,6 +63,26 @@ const hasWindows = computed(() => (snapshot.value?.ledgers ?? []).some(l => l.wi
 /** 旧后端（无 windows）→ 强制「全部」并禁用范围按钮（避免显示与数据不符的活跃范围） */
 watch(hasWindows, (ok) => { if (!ok) range.value = 'all'; }, { immediate: true });
 
+// ============================================================
+// 量度（cr-1855）：消息量（范围内发言，对数归一化）| 上下文（活跃代估算 / 归档预算上限）。
+// 上下文用固定阈值而非对数刻度：占比有绝对语义（顶档 75% = TokenGauge high 档），对数刻度
+// 会把 50%+ 全压进顶档且图例区间不可读。上下文无窗口维度 → 范围筛选只属消息量。
+// ============================================================
+type MetricId = 'volume' | 'context';
+const METRICS: Array<{ id: MetricId; label: string; tip: string }> = [
+  { id: 'volume', label: '消息量', tip: '浓度 = 选中范围内的发言量（对数归一化）' },
+  { id: 'context', label: '上下文', tip: '浓度 = 行端点账本的活跃代上下文估算 / 持有人 Agent 的归档预算上限（估算不含系统提示词与工具定义固定开销；user 镜像账本无 LLM 上下文，留空）' },
+];
+/** 上下文占比分档上限（c1…c4；超过末档 = c5） */
+const CTX_TIERS = [0.10, 0.30, 0.50, 0.75];
+const metric = ref<MetricId>('volume');
+/** 宿主是否附上下文分母（索引行摘除 / 旧宿主 → 量度项禁用并回消息量） */
+const hasContext = computed(() => (snapshot.value?.ledgers ?? []).some(l => l.maxContextTokens !== undefined));
+watch(hasContext, (ok) => { if (!ok) metric.value = 'volume'; }, { immediate: true });
+const metricTip = computed(() => (hasContext.value
+  ? (METRICS.find(m => m.id === metric.value)?.tip ?? '')
+  : '会话索引未提供上下文数据（索引行摘除 / 旧宿主）—— 上下文热力不可用'));
+
 /** 会话在选中范围内的消息量（旧后端缺窗口数据时回退总量，保持色阶可比） */
 function windowValue(s: { messageCount: number; windows?: WindowCounts }): number {
   if (range.value === 'all') return s.messageCount;
@@ -93,8 +115,10 @@ interface MatrixCell {
   /** 总消息数（tooltip 展示） */
   messageCount: number;
   lastActivity: number;
-  /** 选中日期范围内的消息量（浓度数据源；0 = 范围内无活动） */
+  /** 选中日期范围内的消息量（消息量浓度数据源；0 = 范围内无活动） */
   value: number;
+  /** 上下文占比 = contextTokens / maxContextTokens（cr-1855；缺省 = 无 LLM 上下文 / 未入账） */
+  contextRatio?: number;
 }
 
 /** 账本行索引：owner|peer 有向键——(R,C) 与 (C,R) 各取各的账本 */
@@ -114,6 +138,9 @@ function cellOf(row: RunsMember, col: RunsMember): MatrixCell | null {
     messageCount: ledger.messageCount,
     lastActivity: ledger.lastActivity,
     value: windowValue(ledger),
+    ...(ledger.maxContextTokens !== undefined && ledger.contextTokens !== undefined
+      ? { contextRatio: ledger.contextTokens / ledger.maxContextTokens }
+      : {}),
   };
 }
 
@@ -128,10 +155,17 @@ const matrixRows = computed<RowView[]>(() => axis.value.map((row, i) => ({
 })));
 
 /**
- * 浓度分档：范围内消息量 v 封顶 CAP 后 log(1+v)/log(1+CAP) 归一 5 档；v=0 无色。
+ * 浓度分档：消息量 = 范围内 v 封顶 CAP 后 log(1+v)/log(1+CAP) 归一 5 档（v=0 无色）；
+ * 上下文（cr-1855）= 占比按固定阈值 5 档（≤10 / 30 / 50 / 75%，超 = 顶档；无占比或 0 无色）。
  */
 function densityClass(cell: MatrixCell | null): string {
   if (!cell) return 'heat-none';
+  if (metric.value === 'context') {
+    const r = cell.contextRatio;
+    if (r === undefined || r <= 0) return 'heat-none';
+    const i = CTX_TIERS.findIndex((t) => r <= t);
+    return i < 0 ? 'c5' : 'c' + (i + 1);
+  }
   const v = cell.value;
   if (v > 0) {
     const c = RANGE_CAP[range.value];
@@ -156,8 +190,10 @@ const thresholds = computed(() => {
 /** 浓度口径短语：范围档「1周内消息量」/ 全部档「总消息量」 */
 const scopeLabel = computed(() => (range.value === 'all' ? '总消息量' : `${rangeLabel.value}内消息量`));
 
-/** 图例区间文案（固定上限下的确定区间，如"≤5 · 6–21 · 22–78 · 79–289 · 290+ 条"） */
+/** 图例区间文案：消息量 = 固定上限下的确定区间（如"≤5 · 6–21 · 22–78 · 79–289 · 290+ 条"）；
+ *  上下文 = 固定阈值档 */
 const legendTip = computed(() => {
+  if (metric.value === 'context') return '上下文占用（活跃代估算 / 归档预算上限）：≤10% · 10–30% · 30–50% · 50–75% · ≥75%';
   const th = thresholds.value;
   return `${scopeLabel.value}（对数刻度，上限 ${RANGE_CAP[range.value]} 条封顶）：`
     + `≤${th.t1} · ${th.t1 + 1}–${th.t2} · ${th.t2 + 1}–${th.t3} · ${th.t3 + 1}–${th.t4} · ${th.t4 + 1}+ 条`;
@@ -293,12 +329,20 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 
 <template>
   <div class="run-page">
-    <!-- 头部：标题 + 范围筛选 + 图例 + 快照时间（图例住头部：成员多时矩阵高出视口，
+    <!-- 头部：标题 + 量度 + 范围筛选 + 图例 + 快照时间（图例住头部：成员多时矩阵高出视口，
          置于矩阵下方的图例永远在折叠线下不可见） -->
     <div class="page-header">
       <span class="page-title">矩阵快照</span>
       <span class="page-sub">格 = 行端点账本 · 上下不对称</span>
-      <Tooltip :text="rangeTip" placement="bottom">
+      <!-- 量度（cr-1855）：同一矩阵换着色口径；上下文无窗口维度 → 范围筛选只属消息量 -->
+      <Tooltip :text="metricTip" placement="bottom">
+        <Segmented
+          :items="METRICS.map(m => ({ id: m.id, label: m.label, disabled: m.id === 'context' && !hasContext }))"
+          :model-value="metric"
+          @update:model-value="metric = $event as MetricId"
+        />
+      </Tooltip>
+      <Tooltip v-if="metric === 'volume'" :text="rangeTip" placement="bottom">
         <Segmented
           :items="ranges.map(r => ({ id: r.id, label: r.label, disabled: !hasWindows && r.id !== 'all' }))"
           :model-value="range"
@@ -385,9 +429,18 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
             <span class="tip-k">消息</span>
             <span class="tip-v"><template v-if="range !== 'all'">{{ rangeLabel }}内 {{ tip.v.cell.value }} 条 · </template>共 {{ tip.v.cell.messageCount }} 条 · {{ formatFileSize(tip.v.cell.ledger.bytes) }}</span>
           </div>
+          <div v-if="metric === 'context'" class="tip-row">
+            <span class="tip-k">上下文</span>
+            <span class="tip-v">
+              <template v-if="tip.v.cell.contextRatio !== undefined">{{ fmtTokenCount(tip.v.cell.ledger.contextTokens ?? 0) }} / {{ fmtTokenCount(tip.v.cell.ledger.maxContextTokens ?? 0) }} · {{ Math.round(tip.v.cell.contextRatio * 100) }}%（估算，不含系统提示与工具定义）</template>
+              <template v-else-if="tip.v.cell.ledger.maxContextTokens === undefined">镜像账本，无 LLM 上下文</template>
+              <template v-else>索引未入账</template>
+            </span>
+          </div>
           <div v-if="tip.v.cell.lastActivity > 0" class="tip-row">
             <span class="tip-k">活跃</span><span class="tip-v">{{ formatRelativeTime(tip.v.cell.lastActivity) }}</span>
           </div>
+
         </template>
         <div v-else class="tip-empty">无会话记录</div>
         <div v-if="tip.v.cell" class="tip-foot">点击进入会话</div>
