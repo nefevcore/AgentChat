@@ -7,7 +7,7 @@
 //   · 旧宿主（无 activity 字段）→ 三组皆空
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { toRunsSnapshot, type PRunsSnapshot } from '../client/index.ts';
+import { sessionActivityCount, toRunsSnapshot, type PRunsSnapshot } from '../client/index.ts';
 
 const AGENTS = [{ id: 'user' }, { id: 'alpha' }, { id: 'beta' }];
 
@@ -33,6 +33,8 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
       { convKey: 'chat~alpha~beta', kind: 'chat', agentId: 'alpha', since: 26, count: 2, kinds: ['ask', 'approval'] },
       { convKey: 'group~g-1~alpha', kind: 'group', agentId: 'alpha', since: 40, count: 1, kinds: ['ask'] },
     ]);
+    // cr-1851 rail 徽章口径 = 三桶求和（会话数，不是条数：排队 2 条的会话只算 1）
+    expect(sessionActivityCount(s)).toBe(4);
   });
 
   it('旧宿主（无 activity 字段）→ 三组皆空，矩阵对桶投影不受影响', () => {
@@ -42,5 +44,11 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
     expect(s.queued).toEqual([]);
     expect(s.pending).toEqual([]);
     expect(s.coverage).toEqual({ pairSessions: 1, runningTotal: 0 });
+    expect(sessionActivityCount(s)).toBe(0);
+  });
+
+  it('sessionActivityCount：快照缺席（域件未装载 / 首拉前）= 0 → 徽章不渲染', () => {
+    expect(sessionActivityCount(null)).toBe(0);
+    expect(sessionActivityCount(undefined)).toBe(0);
   });
 });

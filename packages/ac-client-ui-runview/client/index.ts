@@ -250,6 +250,15 @@ function projectActivity(activity: PRunsSnapshot['activity'] | undefined, groupI
   return { running, queued, pending };
 }
 
+/** 有事发生的会话数（cr-1851 rail 徽章口径）：运行中 + 排队中 + 等人中三桶
+ *  求和——projectActivity 已按 run > pending > queue 把每个会话分到唯一桶，
+ *  和即会话数；后台任务 / 子Agent 是 run / 实体态不是会话态，不计。 */
+export function sessionActivityCount(
+  snap: Pick<RunsSnapshot, 'running' | 'queued' | 'pending'> | null | undefined,
+): number {
+  return (snap?.running.length ?? 0) + (snap?.queued.length ?? 0) + (snap?.pending.length ?? 0);
+}
+
 /** 运行中条目 → 主区跳转目标（RunTrackingPanel 消费）：single / 群 / 1v1
  *  （viewer 参与 → 直答；其余 1v1（Agent↔Agent / 自会话）→ pair 只读视角，
  *  矩阵格子同款）。cr-1534：single 分支加用户会话门控——uuid 键三态同形，
@@ -552,11 +561,17 @@ export const runviewClientPlugin = clientPlugin({
               icon: 'activity',
               title: '运行跟踪',
               activate: () => { /* 意图通道路径自理（auxOpenTracking） */ },
-              // 徽章 = 运行中会话数（rail 按钮常驻可见——数字随 runs 轮询
-              // 更新；0 = 不渲染。轮询随本行装载启动〔见 apply 首〕，
-              // 收起面板不丢徽章数据源。runs 经根 runtime 解析——本 fiber
-              // 未 inject，闭包直访 ctx.runs 会抛，被壳安全求值吞掉）。
-              badge: () => (clientRuntime()?.runs as { snapshot: { value: { running: unknown[] } | null } } | undefined)?.snapshot.value?.running.length ?? 0,
+              // 徽章 = 有事发生的会话数（cr-1851）：运行中 + 排队中 + 等人中
+              // 三桶求和——三者在 projectActivity 按优先级互斥分桶，和即
+              // 会话数；后台任务 / 子Agent 是 run / 实体态不是会话态，不计
+              // （用户裁决）。原只计运行中——「等人中」这个最需要人回应的
+              // 状态在 rail 上不可见。rail 按钮常驻可见——数字随 runs 轮询
+              // 更新；0 = 不渲染。轮询随本行装载启动〔见 apply 首〕，收起
+              // 面板不丢徽章数据源。runs 经根 runtime 解析——本 fiber 未
+              // inject，闭包直访 ctx.runs 会抛，被壳安全求值吞掉。
+              badge: () => sessionActivityCount(
+                (clientRuntime()?.runs as { snapshot: { value: RunsSnapshot | null } } | undefined)?.snapshot.value,
+              ),
             },
           } satisfies AuxSidebarPanelDef,
         },
