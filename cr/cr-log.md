@@ -1875,4 +1875,6 @@
 - 【cr-1854 2026-12-18 矩阵快照双账本化：runs/snapshot 载荷改账本行（conv×domain——矩阵格 (行,列) = 行端点账本视角，上下三角不再对称）+ 索引账本级聚合 ledgerStats/ledgerCatalog（files 表增 domain 列）+ 时间窗计数落地（范围筛选可用）+ 上下文占比热力矩阵性能评估】
 - 【cr-1855 2026-12-18 矩阵快照上下文占比热力度量：同视图量度切换（消息量 | 上下文）——runs/snapshot 账本行附 contextTokens/maxContextTokens（预算分母拍级记忆化）+ 固定阈值五档色阶 + user 镜像行留空 + tooltip 上下文行】
 - 【cr-1856 2026-12-18 fix(webui): TokenGauge 在途估算 inflightTokensSince 兼容直播行 toolCalls 平铺形态（{id,name,arguments}——历史行为 OpenAI 形态 {function:{name,arguments}}）；此前 run 进工具步即 TypeError → token-gauge 条目崩溃退位、控件消失且不自动复位（cr-1838 引入）】
+- 【cr-1857 2026-12-19 fix(webui): 会话头任务/子Agent chip 角标改「活跃数优先」——有运行中任务显活跃数（红底），无活跃显总数（中性档）；此前恒显总数，运行中时读数与直觉不符】
+- 【cr-1858 2026-12-19 archive 触发检测从链尾 run-settled 移到每轮收束点 turn-settled（轮间让位）：goal 续轮把链跑占满整段目标期致检测 starvation、上下文一路涨到模型硬上限 400（mathematician~mathematician 12-18）——整理轮插队头、压缩边界落定后再取下一批】
 

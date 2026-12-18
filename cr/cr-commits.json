@@ -1,6 +1,6 @@
 {
- "scannedHead": "6840f163e31cac39a8ee12d55b18257293aaa241",
- "generatedAt": "2026-12-18T15:50:09.410Z",
+ "scannedHead": "57ac5059df29347084d5a339a413a9689a83474f",
+ "generatedAt": "2026-12-18T16:17:34.203Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12747,6 +12747,11 @@
     "sha": "20e805df15692dedabd6ade88e1b54ff7c6bb9bf",
     "date": "2026-12-18",
     "subject": "chore(cr): cr-1845 / cr-1846 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 4aeb5990 入反向索引——会话头任务/子Agent chip 计数回显总数 + 子Agent chip 换源 subagentBoard 归位）"
+   },
+   {
+    "sha": "57ac5059df29347084d5a339a413a9689a83474f",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1857 会话头任务/子Agent chip 角标改「活跃数优先」+ 子Agent chip 间歇性不渲染根修"
    }
   ],
   "1846": [
@@ -12764,6 +12769,11 @@
     "sha": "20e805df15692dedabd6ade88e1b54ff7c6bb9bf",
     "date": "2026-12-18",
     "subject": "chore(cr): cr-1845 / cr-1846 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 4aeb5990 入反向索引——会话头任务/子Agent chip 计数回显总数 + 子Agent chip 换源 subagentBoard 归位）"
+   },
+   {
+    "sha": "57ac5059df29347084d5a339a413a9689a83474f",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1857 会话头任务/子Agent chip 角标改「活跃数优先」+ 子Agent chip 间歇性不渲染根修"
    }
   ],
   "1847": [
@@ -12860,6 +12870,11 @@
     "sha": "887660061949392c4a013fdbd0a27bcf382c5c87",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1854 矩阵快照双账本化——runs/snapshot 载荷改账本行 ledgers[]（对桶会话 × 账本持有人域；矩阵格 (行,列) = 行端点账本视角，上下三角不再对称）+ session-index 账本级聚合 ledgerStats/ledgerCatalog（files 表增 domain 列、存量回填单事务；发言 / 时间窗 / 活跃代上下文按域分解，Σ域 == activeContextTokens 对拍零差）+ 时间窗落地（范围筛选可用；5 分钟时间桶入指纹）+ 全量 conversations[]/usageTotals 退役（无读侧）；RunTracking 有向落格 + tooltip 账本行 + 头部方向说明。验证：test:unit 621 文件 5434 用例全绿 / webui:typecheck / check:deps / eslint；build:channel + restart_host 真机亮/暗复核。"
+   },
+   {
+    "sha": "60d0d363b97b21eac8c73a78e334f1d13e75bb44",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1854～1856 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 88766006 / 200e92d6 / 6840f163 入反向索引——矩阵快照双账本化与上下文热力度量、TokenGauge 在途估算平铺 toolCall 根修）"
    }
   ],
   "1855": [
@@ -12874,6 +12889,13 @@
     "sha": "6840f163e31cac39a8ee12d55b18257293aaa241",
     "date": "2026-12-18",
     "subject": "fix(webui): cr-1856 TokenGauge 在途估算兼容直播行平铺 toolCall——run 进工具步即退位的根修：ChatMessage.toolCalls 同字段两套形态（历史行 OpenAI 形态 {function:{name,arguments}} / 直播行平铺 {id,name,arguments:{}}——feed-core 预备卡与子调用登记），cr-1838 的 inflightTokensSince 只按 OpenAI 形态取值 → 工具步一来 computed 抛 TypeError → EntryErrorBoundary 捕获 → token-gauge 条目退位、控件消失且不自动复位（后台自跑工具 run / 前台工具步两种观察同根）。修法：toolCallText 两形态归一 + inflightTokensSince 整体防御式（席位 computed 内跑，任一坏行抛错 = 退位不复活，估算面宁可少算）；回归锁直播平铺 + 历史形态同计、坏条目 / 坏行不炸（回退修复即红、报真机同款错）。真机端到端：三步工具 run 90s 全程在场、退位 0"
+   }
+  ],
+  "1857": [
+   {
+    "sha": "57ac5059df29347084d5a339a413a9689a83474f",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1857 会话头任务/子Agent chip 角标改「活跃数优先」+ 子Agent chip 间歇性不渲染根修"
    }
   ]
  }
