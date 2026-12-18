@@ -22,7 +22,7 @@
 import { computed, ref } from 'vue';
 import { Select, SearchInput } from '@agentchat/webui-kit';
 import '../settingsListForm.css';
-// 表单体语义样式（表单头 / 分区 / 横幅 / 注释 / 清单行 / 能力配置单元段——as-* / ap-* 类名随历史保留）
+// 表单体语义样式（表单头 / 分区 / 横幅 / 注释 / 清单行 / 单元节状态文本——as-* / ap-* 类名随历史保留）
 import '../settingsForm.css';
 
 export interface ListFormItem {

@@ -9,13 +9,15 @@
 //
 // 头（常驻）：身份 + 撤销 / 保存——身份即编辑面：点头像换图（即时落盘），
 // 名称是标题样式的输入框（草稿字段，随保存落盘）。体：分区单页纵排——
-// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 能力配置（已装备行的声明单元，cr-1760 立名「行配置」、
-// cr-1787 改名）+ 插件分区（settings-tab:agent 槽，order 由扩展侧管）。顺序规则（cr-1777）：
-// 人格置顶（先定「是谁」再定「怎么跑」）；静态分区在前、随装备 / 安装变化的动态分区殿后——
-// 能力配置是宿主自有分区里唯一随装备出现的，排宿主分区末位；第三方分区恒在最后。
+// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 已装备行的声明单元（cr-1760 立名「行配置」、cr-1787
+// 改名「能力配置」、cr-1862 拆成单元各成分区）+ 插件分区（settings-tab:agent 槽，order 由
+// 扩展侧管）。顺序规则（cr-1777）：人格置顶（先定「是谁」再定「怎么跑」）；静态分区在前、
+// 随装备 / 安装变化的动态分区殿后——声明单元分区是宿主自有分区里唯一随装备出现的，排宿主
+// 分区末位；第三方分区恒在最后。
 // 分区形态（cr-1779）：人格 = 开关 + 入口行 → 弹窗编辑长文本（草稿仍是编排层那一份，
-// 弹窗只是编辑面）；行配置 = 平铺段 + 锚点索引（分区级一个字段组承框、一段一单元、
-// 字段直接展开；chip 索引点击滚到段——是导航不是页签，全部字段恒在页上）。
+// 弹窗只是编辑面）；声明单元 = 一单元一分区（cr-1862：节头 + 组说明在卡片外、渲染器自框
+// ——与工作区设置节 / 手写分区同形，伞形组退役）+ 顶部锚点索引（chip 点击滚到分区——
+// 是导航不是页签，全部字段恒在页上）。
 // 删除入口在清单行（宿主出确认，cr-1720）——表单不设
 // 页脚。页签分布取消：tag 退役后配置面只剩几组，分区纵排一屏可读，不必逐
 // 页签翻。定时任务并入统一保存（保存钮覆盖配置与定时任务，本区不出保存钮）——
@@ -797,7 +799,7 @@ async function onAvatarFile(e: Event) {
             </FieldRow>
           </template>
         </FieldGroup>
-        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图；已装备行的参数配置见下方「能力配置」。</div>
+        <div class="as-anno">以上是本 Agent 会话的缺省值，会话内可临时覆盖；新会话的初值在全局设置的「默认会话设置」另设。行的装备不在此处——在「插件与装配 → Agent 壳」下本 Agent 的基座视图；已装备行的参数配置见下方各能力单元分区。</div>
       </section>
 
 
@@ -854,42 +856,31 @@ async function onAvatarFile(e: Event) {
       </section>
 
 
-      <!-- ====== 能力配置（cr-1760 立「行配置」，cr-1787 改名——对使用者是「已装备能力的参数」，
-           声明驱动是实现方式不是用户心智）：已装备行的声明单元字段——同一份声明两个 scope
-           （全局设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层
-           agents/<id>/<unit>.json）。平铺段（cr-1779）：分区级一个字段组承框，一段 = 一个单元——
-           段头 = 行名 + 弱化单元 id + 状态徽章，字段直接展开（不折叠、不套框、不缩进）；
-           段间线由 kit FieldGroup 画（直系子元素即行）。导航在顶部索引（各单元平级列出，
-           cr-1787）。未装备的行不列（行不跑，配置无意义）。位置：宿主自有分区的末位
-           （cr-1777）——内容随装备变化，静态分区在前、动态殿后 ====== -->
-      <section v-if="rowConfigUnits.length > 0" class="as-sec">
-        <h4 class="as-sec-title">能力配置</h4>
-        <FieldGroup compact class="ap-units">
-          <div
-            v-for="u in rowConfigUnits"
-            :key="u.unit"
-            :ref="(el) => setIndexRef('unit:' + u.unit, el)"
-            class="ap-unit"
-            :class="{ 'is-active': activeKey === 'unit:' + u.unit }"
-          >
-            <div class="ap-unit-head">
-              <span class="ap-unit-name">{{ u.label }}</span>
-              <span class="ap-unit-id as-mono" :title="'单元 ' + u.unit">{{ u.unit }}</span>
-              <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" :title="'本 Agent 覆盖了 ' + overrideCountOf(u.unit) + ' 个字段'">覆盖 {{ overrideCountOf(u.unit) }}</span>
-              <span v-else class="ap-unit-inherit">继承全局</span>
-            </div>
-            <DeclaredUnitFields
-              flat
-              scope="agent"
-              :unit="u"
-              :draft="unitDraft(u.unit)"
-              :inherited="(globalSettings[u.unit] as Record<string, unknown> | undefined)"
-              @set="(name, v) => setUnitKey(u.unit, name, v)"
-            />
-          </div>
-        </FieldGroup>
-        <div class="as-anno">取值序：本 Agent 覆盖 > 全局设置的同名项 > 行缺省；恢复继承 = 删除本 Agent 的覆盖。装配（装什么行）在「插件与装配 → Agent 壳」。</div>
+      <!-- ====== 声明单元分区（cr-1760 立「行配置」，cr-1787 改名「能力配置」，cr-1862 拆成单元各成分区
+           ——对使用者是「已装备能力的参数」，声明驱动是实现方式不是用户心智）：已装备行的声明单元字段
+           ——同一份声明两个 scope（全局设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent
+           差异层 agents/<id>/<unit>.json）。一单元一分区：节头 = 单元名 + 弱化单元 id + 状态徽章，
+           组说明在卡片外，卡片 = 渲染器自框（DeclaredUnitFields 非 flat）——与工作区设置节（cr-1806）
+           及手写分区同形，不套伞形组。导航在顶部索引（各单元平级列出，cr-1787）。未装备的行不列
+           （行不跑，配置无意义）。位置：宿主自有分区的末位（cr-1777）——内容随装备变化，
+           静态分区在前、动态殿后 ====== -->
+      <section v-for="u in rowConfigUnits" :key="u.unit" :ref="(el) => setIndexRef('unit:' + u.unit, el)" class="as-sec">
+        <div class="as-sec-head">
+          <h4 class="as-sec-title">{{ u.label }}</h4>
+          <span class="ui-badge dim" :title="'单元 ' + u.unit">{{ u.unit }}</span>
+          <span v-if="overrideCountOf(u.unit) > 0" class="ui-badge ok" :title="'本 Agent 覆盖了 ' + overrideCountOf(u.unit) + ' 个字段'">覆盖 {{ overrideCountOf(u.unit) }}</span>
+          <span v-else class="ap-unit-inherit">继承全局</span>
+        </div>
+        <p v-if="u.description" class="as-sec-desc">{{ u.description }}</p>
+        <DeclaredUnitFields
+          scope="agent"
+          :unit="u"
+          :draft="unitDraft(u.unit)"
+          :inherited="(globalSettings[u.unit] as Record<string, unknown> | undefined)"
+          @set="(name, v) => setUnitKey(u.unit, name, v)"
+        />
       </section>
+      <div v-if="rowConfigUnits.length > 0" class="as-anno">取值序：本 Agent 覆盖 > 全局设置的同名项 > 行缺省；恢复继承 = 删除本 Agent 的覆盖。装配（装什么行）在「插件与装配 → Agent 壳」。</div>
 
       <!-- ====== 插件分区（settings-tab:agent slot） ====== -->
       <section v-for="t in pluginTabs" :key="t.id" :ref="(el) => setIndexRef('plugin:' + t.id, el)" class="as-sec">
@@ -1031,11 +1022,7 @@ async function onAvatarFile(e: Event) {
 .ap-sec-tab-n { font-size: var(--fs-2xs); font-weight: 600; color: var(--primary-strong); line-height: 1; }
 .ap-sec-tab.is-active .ap-sec-tab-n { color: var(--primary); }
 
-/* 单元段样式（ap-units / ap-unit*）已上移 ui-settings settingsForm.css（cr-1803——工作区设置节共用）；此处只留当前段索引高亮 */
-.ap-unit.is-active .ap-unit-name { color: var(--primary); }
-.ap-unit.is-active .ap-unit-head::before {
-  content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--primary);
-}/* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
+/* 沙箱允许路径：路径胶囊清单（换行排布，长路径省略）+ 添加行 */
 .ap-paths { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .ap-path-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .ap-path-list :deep(.ui-chip) { max-width: 100%; }

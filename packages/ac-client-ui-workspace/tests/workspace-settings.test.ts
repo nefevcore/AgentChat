@@ -119,6 +119,8 @@ describe('工作区设置节接线（cr-1803）', () => {
     expect(form).toContain('.as-sec-head > :last-child { margin-left: auto; }');
     expect(form).not.toContain('.as-sec-head > .as-sec-title { flex: 1; }');
     expect(form).toContain('.as-sec-desc { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-3); }');
+    // cr-1862：表单体直系尾注与末卡片留出间距（此前贴 0px）
+    expect(form).toContain('.as-sec + .as-anno { margin-top: var(--space-3); }');
   });
 
   it('渲染器作用域无关（cr-1803 自 ui-agents 下沉）：agent / workspace 两 scope 只分叉文案，控件与草稿语义同款；ui-settings 公开面导出', () => {

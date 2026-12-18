@@ -4,7 +4,7 @@
    细节收口）迁入：Agent 设置 / 工作区设置两节共用，随 SettingsListFormLayout 壳引入
   （节根 / 开合 / 清单列 / 选择条的编排段在 settingsListForm.css）。本文件只剩表单体
    语义：表单列内容包裹 / 表单头 / 分区 / 横幅 / 注释 / 等宽小字 / 清单行主体 /
-   能力配置单元段——类名 as-* / ap-* 随历史保留（测试与两节模板按类名引用）。
+   单元节状态文本——类名 as-* / ap-* 随历史保留（测试与两节模板按类名引用）。
    行卡底座 = kit .ui-row、徽章 = .ui-badge 族、控件 = kit 标准件；非 scoped。
    ============================================================ */
 
@@ -86,20 +86,10 @@
 /* 提示徽章整词显示（不吃省略——「未配置…」被截成半句读不懂） */
 .as-row-meta > .ui-badge { overflow: visible; flex: none; }
 
-/* ---- 能力配置单元段（cr-1803 自 AgentPane scoped 上移；cr-1806 起只 Agent 设置节用——
-   工作区设置节改单元各成分区、标题在卡片外）---- */
-/* 平铺段：分区级 kit FieldGroup 承框，一段 = 直系子元素 = 一「行」——段间线由组画。
-   段内 = 段头（行名 + 弱化 id + 状态）+ 字段平铺（DeclaredUnitFields flat：内边距归本面） */
-.ap-units > .ap-unit { padding: var(--space-3) var(--space-4); }
-.ap-unit-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
-.ap-unit-name { font-size: var(--fs-md); font-weight: 600; color: var(--text-1); }
-/* 单元 id 弱化：对使用者是内部名——小字 text-3，不再是主视觉位的徽章 */
-.ap-unit-id { font-size: var(--fs-2xs); color: var(--text-3); }
-.ap-unit-inherit { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); }
-.ap-unit-head > .ui-badge { margin-left: auto; }
-/* 段内字段区：行内边距归本面——kit flat 组已把 --field-pad 归零；布尔开关行自带框（auf-row 读
-   --field-* 变量）在段内仍成框会读作盒中盒 → 段内下发布平：无框无影 */
-.ap-unit { --field-border: 0; --field-radius: 0px; --field-radius-bar: 0px; --field-shadow: none; }
+/* ---- 单元节状态文本（cr-1803 自 AgentPane scoped 上移）：节头末项「继承全局 / 未设置」。
+   cr-1862 伞形组退役——Agent 设置也改单元各成分区（工作区设置节 cr-1806 已先改），ap-units /
+   ap-unit 段规则删除；节头布局与末项贴右归 .as-sec-head，弱化单元 id 走 kit .ui-badge.dim ---- */
+.ap-unit-inherit { font-size: var(--fs-sm); color: var(--text-3); }
 /* 表单头名称（只读形态——Agent 节的名称是输入框，这里是不带边框的文本；工作区不可改名于此） */
 .as-form-name { font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1); }
 /* 空态 / 注释 */
@@ -108,4 +98,7 @@
   padding: 28px; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose); text-align: center;
 }
 .as-anno { font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-loose); flex: none; }
+/* 表单体直系的尾注（声明单元分区的取值序说明，cr-1862）：与末卡片留出节内间距——节内注释由
+   .as-sec 的 gap 分隔，直系兄弟没有（工作区设置节的尾注此前贴末卡片 0px） */
+.as-sec + .as-anno { margin-top: var(--space-3); }
 
