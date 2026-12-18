@@ -10,7 +10,7 @@
 
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue';
-import { ConfirmBody, Icon, Modal, useAnchoredMenu } from '@agentchat/webui-kit';
+import { ConfirmBody, Icon, Modal, useAnchoredMenu, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
@@ -81,13 +81,15 @@ async function confirmRename() {
 const showMoreMenu = ref(false);
 const moreTriggerRef = ref<HTMLElement>();
 const { style: moreMenuStyle } = useAnchoredMenu(showMoreMenu, moreTriggerRef, closeMoreMenu, { width: 180, align: 'right', estHeight: 100 });
+/** 菜单根（Teleport 到 body——与触发器不同树，isInside 要两处都判） */
+const moreMenuRef = ref<HTMLElement | null>(null);
+// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside）
+useClickOutside(showMoreMenu, closeMoreMenu, (t) => !!((moreMenuRef.value && moreMenuRef.value.contains(t)) || (moreTriggerRef.value && moreTriggerRef.value.contains(t))));
 function toggleMoreMenu() {
   showMoreMenu.value = !showMoreMenu.value;
-  if (showMoreMenu.value) {
-    setTimeout(() => document.addEventListener('click', closeMoreMenu, { once: true }), 0);
-  }
 }
 function closeMoreMenu() { showMoreMenu.value = false; }
+
 
 // ── 归档确认（自内核原样迁入：消息保留，可从数据目录找回）──
 const archiveOpen = ref(false);
@@ -142,7 +144,7 @@ useSingleHeaderActionsBus((action) => {
         </button>
         <Teleport to="body">
         <Transition name="dropdown">
-          <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
+          <div v-if="showMoreMenu" ref="moreMenuRef" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
             <button class="dropdown-item ui-dd-opt" @click="askRename">
               <Icon name="pencil" :size="14" />
               重命名会话

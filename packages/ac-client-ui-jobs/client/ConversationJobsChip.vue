@@ -18,7 +18,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch, toRef } from 'vue';
-import { Icon, formatDurationMs } from '@agentchat/webui-kit';
+import { Icon, formatDurationMs, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import {
   jobOutputPreview,
@@ -47,6 +47,11 @@ const open = ref(false);
 /** 运行时长秒针：仅弹层展开期间走表（收起/无任务零定时器） */
 const now = ref(Date.now());
 let ticker: ReturnType<typeof setInterval> | null = null;
+/** 根元素（触发器 + 面板同根——点外关闭的「自身区域」判定用） */
+const rootRef = ref<HTMLElement | null>(null);
+// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside——此前手写 document 冒泡监听，
+// 触发器 @click.stop 挡住别的弹层的关闭信号，两弹层重叠）
+useClickOutside(open, close, (t) => !!rootRef.value?.contains(t));
 
 function toggle() {
   open.value = !open.value;
@@ -55,8 +60,6 @@ function toggle() {
     ticker ??= setInterval(() => {
       now.value = Date.now();
     }, 1000);
-    // 点外关闭（弹层自身 @click.stop 拦截——内部点击不触发）
-    setTimeout(() => document.addEventListener('click', close, { once: true }), 0);
   } else {
     close();
   }
@@ -114,6 +117,7 @@ function doKill(id: string) {
 <template>
   <div
     v-if="total > 0"
+    ref="rootRef"
     class="conv-jobs"
     :class="{ 'is-open': open }"
     role="button"

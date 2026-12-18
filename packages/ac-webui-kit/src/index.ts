@@ -77,4 +77,8 @@ export { starColor, type ThemeMode } from './starColor.ts';
 export { hostZIndex } from './base/float.ts';
 // 锚定菜单定位组合式（cr-1540：头部动作件等「触发器 + Teleport 菜单」形态的统一定位）
 export { useAnchoredMenu, type AnchoredMenuOptions } from './base/useAnchoredMenu.ts';
+// 点外关闭 + 弹层互斥组合式（cr-1859：头部 chip / Token 面板 / 更多菜单等「触发器 + 弹层」
+// 形态的统一点外关闭——捕获阶段监听绕过 @click.stop，模块级登记开新即关旧）
+export { useClickOutside } from './base/useClickOutside.ts';
+
 export { installAutoHideScrollbars } from './base/autoHideScrollbar.ts';

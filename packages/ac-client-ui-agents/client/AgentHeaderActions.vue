@@ -11,7 +11,7 @@
 
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue';
-import { ConfirmBody, Icon, Modal, Tooltip, useAnchoredMenu } from '@agentchat/webui-kit';
+import { ConfirmBody, Icon, Modal, Tooltip, useAnchoredMenu, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from './rosterAccess.ts';
 import { deleteAgent } from './rosterApi.ts';
@@ -65,13 +65,15 @@ useAgentHeaderActionsBus((action) => {
 const showMoreMenu = ref(false);
 const moreTriggerRef = ref<HTMLElement>();
 const { style: moreMenuStyle } = useAnchoredMenu(showMoreMenu, moreTriggerRef, closeMoreMenu, { width: 180, align: 'right', estHeight: 60 });
+/** 菜单根（Teleport 到 body——与触发器不同树，isInside 要两处都判） */
+const moreMenuRef = ref<HTMLElement | null>(null);
+// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside）
+useClickOutside(showMoreMenu, closeMoreMenu, (t) => !!((moreMenuRef.value && moreMenuRef.value.contains(t)) || (moreTriggerRef.value && moreTriggerRef.value.contains(t))));
 function toggleMoreMenu() {
   showMoreMenu.value = !showMoreMenu.value;
-  if (showMoreMenu.value) {
-    setTimeout(() => document.addEventListener('click', closeMoreMenu, { once: true }), 0);
-  }
 }
 function closeMoreMenu() { showMoreMenu.value = false; }
+
 
 // ── 删除确认（自内核原样迁入；群删除已随 GroupDrawer 住 ui-group）──
 const deleteOpen = ref(false);
@@ -129,7 +131,7 @@ async function confirmDelete() {
         </button>
         <Teleport to="body">
         <Transition name="dropdown">
-          <div v-if="showMoreMenu" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
+          <div v-if="showMoreMenu" ref="moreMenuRef" class="more-dropdown ui-dd-menu" :style="moreMenuStyle" @click.stop>
             <button class="dropdown-item ui-dd-opt danger" @click="askDelete">
               <Icon name="trash" :size="14" />
               删除 Agent

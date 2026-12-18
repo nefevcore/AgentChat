@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, toRef, watch, type Ref } from 'vue';
 
-import { Icon, StatusDot } from '@agentchat/webui-kit';
+import { Icon, StatusDot, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { subStatusLabel } from 'ac-client-ui-jobs/client';
@@ -50,15 +50,14 @@ watch(conversationId, (cur, prev) => {
 onUnmounted(() => { if (conversationId.value) board?.releaseConversation(conversationId.value); });
 
 const open = ref(false);
+/** 根元素（触发器 + 面板同根——点外关闭的「自身区域」判定用） */
+const rootRef = ref<HTMLElement | null>(null);
+// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside——与 ConversationJobsChip 同款）
+useClickOutside(open, close, (t) => !!rootRef.value?.contains(t));
 
 function toggle(): void {
   open.value = !open.value;
-  if (open.value) {
-    // 点外关闭（弹层自身 @click.stop 拦截——内部点击不触发）
-    setTimeout(() => document.addEventListener('click', close, { once: true }), 0);
-  } else {
-    close();
-  }
+  if (!open.value) close();
 }
 function close(): void {
   open.value = false;
@@ -119,6 +118,7 @@ function openView(s: SubBoardEntry): void {
 <template>
   <div
     v-if="total > 0"
+    ref="rootRef"
     class="conv-subs"
     :class="{ 'is-open': open }"
     role="button"

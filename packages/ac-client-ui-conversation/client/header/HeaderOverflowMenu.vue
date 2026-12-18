@@ -11,7 +11,7 @@
 // dropdown.css 配方。
 // ============================================================
 import { computed, ref } from 'vue';
-import { Icon, useAnchoredMenu } from '@agentchat/webui-kit';
+import { Icon, useAnchoredMenu, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { HEADER_MENU_SLOT, resolveHeaderMenuItems } from './headerMenu.ts';
 import type { HeaderWidgetOwnerData } from '../useConversationIdentity.ts';
@@ -40,12 +40,13 @@ const hasContent = computed(() => props.viewSelector !== null || items.value.len
 const open = ref(false);
 const triggerRef = ref<HTMLElement>();
 const { style: menuStyle } = useAnchoredMenu(open, triggerRef, close, { width: 220, align: 'right', estHeight: 320 });
+/** 菜单根（Teleport 到 body——与触发器不同树，isInside 要两处都判） */
+const menuRef = ref<HTMLElement | null>(null);
+// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside——此前手写 document 冒泡监听，
+// 触发器 @click.stop 挡住别的弹层的关闭信号）
+useClickOutside(open, close, (t) => !!((menuRef.value && menuRef.value.contains(t)) || (triggerRef.value && triggerRef.value.contains(t))));
 function toggle() {
   open.value = !open.value;
-  if (open.value) {
-    // 点外关闭（弹层自身 @click.stop 拦截——内部点击不触发）
-    setTimeout(() => document.addEventListener('click', close, { once: true }), 0);
-  }
 }
 function close() { open.value = false; }
 /** 选项派发后关层（ActivityBar onItemClick 同姿势） */
@@ -77,7 +78,7 @@ function groupHeadOf(i: number): string | null {
     </button>
     <Teleport to="body">
       <Transition name="dropdown">
-        <div v-if="open" class="header-overflow-menu ui-dd-menu" :style="menuStyle" role="menu" @click.stop>
+        <div v-if="open" ref="menuRef" class="header-overflow-menu ui-dd-menu" :style="menuStyle" role="menu" @click.stop>
           <template v-for="(opt, i) in options" :key="opt.value">
             <div v-if="groupHeadOf(i)" class="ui-dd-group">{{ groupHeadOf(i) }}</div>
             <button

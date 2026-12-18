@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { BusyRing, Tooltip } from '@agentchat/webui-kit';
+import { BusyRing, Tooltip, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { fetchSessionTokens } from 'ac-client-ui-agents/client/api';
 import { downsampleKvSteps, estimateTokens, fetchKvTimeline, fmtTokenCount, gaugeDialogIdOf, gaugeViewKeyOf, inflightTokensSince, type KvSample, type KvTimelinePoint } from '../tokens.ts';
@@ -263,6 +263,12 @@ function refetchOverhead() {
     chatStore.requestToolDefs(props.data.agentId);
   }
 }
+/** 根元素（触发器 + 面板同根——点外关闭的「自身区域」判定用） */
+const rootRef = ref<HTMLElement | null>(null);
+// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside——捕获监听绕过 .stop；开别的头部
+// 弹层即关本面板）。此前手写 document 冒泡监听：触发器带 .stop，点别的控件时本面板收不到
+// 关闭信号，两弹层重叠。
+useClickOutside(tokenPanelOpen, closeTokenPanel, (t) => !!rootRef.value?.contains(t));
 function toggleTokenPanel() {
   if (!sessionTokens.value) return; // 刷新中态无可展示的基线
   tokenPanelOpen.value = !tokenPanelOpen.value;
@@ -270,8 +276,6 @@ function toggleTokenPanel() {
     refetchOverhead();
     fetchTokenBaseline({ detail: true }); // 压缩史冷面（cr-1838：热面不带）
     fetchKv();
-    // 点击外部关闭（gauge 点击带 .stop 不触达 document）
-    setTimeout(() => document.addEventListener('click', closeTokenPanel, { once: true }), 0);
   }
 }
 // 会话模式/浏览器档快照变化（ChatInput 写口 bump——run 间隙生效）→ 装配面
@@ -492,6 +496,7 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
 <template>
   <div
     v-if="applicable"
+    ref="rootRef"
     class="session-token-gauge"
     :class="{ 'is-open': tokenPanelOpen }"
     role="button"
