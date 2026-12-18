@@ -1,6 +1,6 @@
 {
- "scannedHead": "a672d8a78e4c5d2a8b302919aee1481e413b361f",
- "generatedAt": "2026-12-18T16:43:20.244Z",
+ "scannedHead": "eb0735a9c068c223d37a959c9a3d36a9e6b78a47",
+ "generatedAt": "2026-12-18T23:28:59.549Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12918,6 +12918,11 @@
     "sha": "a672d8a78e4c5d2a8b302919aee1481e413b361f",
     "date": "2026-12-19",
     "subject": "fix(archive): cr-1858 触发检测移到每轮收束点 turn-settled（轮间让位）——止住 goal 续轮链上的检测 starvation"
+   },
+   {
+    "sha": "094db7186e64a919b8deafbc43f8438df26a99a7",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1858 meta 收口 + cr-commits 投影同步（功能提交 a672d8a7 入反向索引——归档触发检测移到每轮收束点 turn-settled，goal 续轮链上的检测 starvation 根修）"
    }
   ],
   "1859": [
@@ -12930,6 +12935,25 @@
     "sha": "85115e6e659b374a363b4318e6d76174314f6129",
     "date": "2026-12-19",
     "subject": "chore(cr): cr-1859 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 0964b3ee 入反向索引——kit useClickOutside 收编 6 处手写点外关闭，会话头弹层互斥）"
+   }
+  ],
+  "1860": [
+   {
+    "sha": "eb0735a9c068c223d37a959c9a3d36a9e6b78a47",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1860/1861 台账入索引（定时任务面板归一 / 全局定时任务退役——功能提交 9081d28e）"
+   },
+   {
+    "sha": "9081d28e40156de064679fddf32ac0c24dbeec23",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1860/1861 定时任务面板归一 + 全局定时任务退役"
+   }
+  ],
+  "1861": [
+   {
+    "sha": "9081d28e40156de064679fddf32ac0c24dbeec23",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1860/1861 定时任务面板归一 + 全局定时任务退役"
    }
   ]
  }

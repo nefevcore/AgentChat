@@ -1878,4 +1878,6 @@
 - 【cr-1857 2026-12-19 fix(webui): 会话头任务/子Agent chip 角标改「活跃数优先」——有运行中任务显活跃数（红底），无活跃显总数（中性档）；此前恒显总数，运行中时读数与直觉不符】
 - 【cr-1858 2026-12-19 archive 触发检测从链尾 run-settled 移到每轮收束点 turn-settled（轮间让位）：goal 续轮把链跑占满整段目标期致检测 starvation、上下文一路涨到模型硬上限 400（mathematician~mathematician 12-18）——整理轮插队头、压缩边界落定后再取下一批】
 - 【cr-1859 2026-12-19 fix(webui): 会话头弹层互斥——连续点击两个控件（任务 chip / 子Agent chip / Token 面板 / 更多菜单）两弹层重叠：6 处各自手写点外关闭且触发器 @click.stop 挡住 document 监听，先开者收不到关闭信号；收编为 kit useClickOutside（模块级唯一打开登记 + 捕获阶段监听），开新即关旧】
+- 【cr-1860 2026-12-19 定时任务 aux 选区面板归一（右侧栏逐面板整理·定时任务）：条目行改 2×2（标题行通栏不与动作区抢宽、开关右上对齐名称行、编辑/删除副行悬停浮现、状态徽章移副行）；Agent 定时器改即时保存（撤草稿/保存钮/脏态/底注——与全局任务同模型，切 Agent 不再静默丢改动）；Agent 归属回落活跃 single 会话（原只认 Agent 聊天选中，单会话态整段空）；头部计数撤、段头计数走 .ui-badge；未选 Agent 三重提示归一；无标签条目主行回落唤醒文本首句；全局任务行补启停开关（停用条目此前界面无法恢复）；TimerPane 自带头部退役（零消费方）；选区激活重载】
+- 【cr-1861 2026-12-19 全局定时任务退役：面板撤全局段（GlobalTimerHost）；timers 行撤 __global__ owner / config timer.tasks 装载 / target 扇出 / 机制任务 archive-all·backup-all / reception 落点（inbound.deliverTimerWakeup、TimerAction task·target·to·channel、EventEnvelope.task 与壳分发面）；timer/entries·save 必带 agentId，timer/list 撤；设计文档同步】
 
