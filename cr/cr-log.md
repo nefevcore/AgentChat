@@ -1863,4 +1863,7 @@
 - 【cr-1842 2026-12-18 boot-v3 reload 重装 rev 变化行前先 dispose 旧 fiber——此前旧 fiber 持有的 Service（sessions/roster/groups 等）未卸载即装新行，同名服务注册抛错→行装载失败被跳过→该域整片消失（restart_host 后会话头/会话区丢失根因）】
 - 【cr-1843 2026-12-18 fix(webui): 上下文占用弹层「归档对话」按钮忙态门改读分区级 streaming——全局 turnInProgress 被他会话 run 点亮即本会话归档入口恒禁用（回复进行中，结束后再归档）】
 - 【cr-1844 2026-12-18 webui-v3 行热重载对带 Service 的前端行从未成立——裁决：就地重物化路径退役，非隔离行集合/entry 变化（新增·rev 变化·移除）= 整页重 boot（装配序列即生命周期，main.ts 启动链只在 boot 跑一次）；流式窗口内推迟重 boot（cr-846 守卫同款：llm/delta 末帧 2.5s）；isolated 行 rev 变化仍就地重建 iframe、移除即回收；wire/rebuilt 帧与 modules.invalidate/forget 无消费方死面清除；cr-1842 dispose 修复随路径退役，用例改锁真机形态】
+- 【cr-1845 2026-12-18 fix(webui): 会话头任务/子Agent chip 计数角标回显本会话该类任务总数（运行 + 终态）——此前仅在有运行中任务时出现且只数活动数；全部收束时角标退中性档（红底只陈述有任务在跑）】
+- 【cr-1846 2026-12-18 feat(webui): 会话头子Agent chip 换数据源为 subagentBoard——subagents/list 新增 conversation 过滤（服务端按发起会话键过滤，不受全局限额截断）+ 同壳任务（delegations）纳入宿主清单 + 发起会话键随 spawn 快照/session.register 落盘；chip 归 subagent 行，jobs chip 回归单种类；同壳任务 run 起/收束补发 subagents/updated 帧】
+- 【cr-1847 2026-12-18 fix(group): 群节奏引导行改「群聊面板」+ 条件注入——「档位」是设置词，模型读成用户设的运行模式据此行动（因果反转）；改测量词「活跃度」+ 三字段面板（活跃度 / 冷却 / 本轮唤醒），去时间窗与统计来源；线内档无 @ 且非用户唤醒不注（尾部零系统注入），storm 档恒注（与熔断闸同源）；时间闸被否（与熔断闸不同源会让面板说谎）】
 

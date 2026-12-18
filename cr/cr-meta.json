@@ -3745,6 +3745,40 @@
     1842,
     846
    ]
+  },
+  "1845": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1799,
+    1792
+   ]
+  },
+  "1846": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#subagent"
+   ],
+   "refs": [
+    1845,
+    1799,
+    752
+   ]
+  },
+  "1847": {
+   "status": "done",
+   "scopes": [
+    "#group",
+    "#session",
+    "#prompt"
+   ],
+   "refs": [
+    1742,
+    1693
+   ]
   }
  }
 }
