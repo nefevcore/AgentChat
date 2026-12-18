@@ -1872,4 +1872,7 @@
 - 【cr-1851 2026-12-18 运行跟踪 rail 徽章计数口径改会话态——运行中 + 排队中 + 等人中三桶求和（原只计运行中；后台任务 / 子Agent 不计，用户裁决）】
 - 【cr-1852 2026-12-18 矩阵快照主区视图归一：标题正名「矩阵快照」、浓度色阶对齐 Token 用量热力图主色 α 五档（tint 档位前三档不可辨）、退役上三角镜像斜纹/弱化态（会话无方向上下同色同可点）、图例上移头部（14 成员时矩阵高出视口图例永在折叠线下）、tooltip 自会话名裁切修 + 恒定「1v1 会话」行退役、覆盖面分析折叠段退役、全令牌化（字号/间距/圆角/过渡/rgba 散点/z）、无头像回退走 Avatar 首字盘（alert-circle 告警语义退役）】
 - 【cr-1853 2026-12-18 fix(webui): 思考内容回放不再截断——summary 档停剥 reasoning（思考卡主展示面，按 cr-1529 同款「卡不得半损」不截；实测首屏载荷仅 +10~20%）+ 链栏步懒加载改 watch 驱动（流式默认展开 / 停靠展开 / 收束重拉换摘要行三入口此前不触发，展开态思考与工具卡停在截断/占位）】
+- 【cr-1854 2026-12-18 矩阵快照双账本化：runs/snapshot 载荷改账本行（conv×domain——矩阵格 (行,列) = 行端点账本视角，上下三角不再对称）+ 索引账本级聚合 ledgerStats/ledgerCatalog（files 表增 domain 列）+ 时间窗计数落地（范围筛选可用）+ 上下文占比热力矩阵性能评估】
+- 【cr-1855 2026-12-18 矩阵快照上下文占比热力度量：同视图量度切换（消息量 | 上下文）——runs/snapshot 账本行附 contextTokens/maxContextTokens（预算分母拍级记忆化）+ 固定阈值五档色阶 + user 镜像行留空 + tooltip 上下文行】
+- 【cr-1856 2026-12-18 fix(webui): TokenGauge 在途估算 inflightTokensSince 兼容直播行 toolCalls 平铺形态（{id,name,arguments}——历史行为 OpenAI 形态 {function:{name,arguments}}）；此前 run 进工具步即 TypeError → token-gauge 条目崩溃退位、控件消失且不自动复位（cr-1838 引入）】
 
