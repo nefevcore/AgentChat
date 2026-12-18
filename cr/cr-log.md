@@ -1867,4 +1867,6 @@
 - 【cr-1846 2026-12-18 feat(webui): 会话头子Agent chip 换数据源为 subagentBoard——subagents/list 新增 conversation 过滤（服务端按发起会话键过滤，不受全局限额截断）+ 同壳任务（delegations）纳入宿主清单 + 发起会话键随 spawn 快照/session.register 落盘；chip 归 subagent 行，jobs chip 回归单种类；同壳任务 run 起/收束补发 subagents/updated 帧】
 - 【cr-1847 2026-12-18 fix(group): 群节奏引导行改「群聊面板」+ 条件注入——「档位」是设置词，模型读成用户设的运行模式据此行动（因果反转）；改测量词「活跃度」+ 三字段面板（活跃度 / 冷却 / 本轮唤醒），去时间窗与统计来源；线内档无 @ 且非用户唤醒不注（尾部零系统注入），storm 档恒注（与熔断闸同源）；时间闸被否（与熔断闸不同源会让面板说谎）】
 - 【cr-1848 2026-12-18 fix(run-code): cr-1818 文案残留收口——run_code 工具 description 首句与括注仍写「return 或 log 回上下文 / log 沿途收集 / log 各行按序合成返回」、vars 段名名单仍写「不是保留字/全局名/tools/lib/log」（cr-1818 已放行 log 为合法段名）、max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 的输出预算口径仍写「单条 log」——统一改 console（条目）；tool-catalog / row-catalog 重生成】
+- 【cr-1849 2026-12-18 运行跟踪面板 aux 选区归一：矩阵入口降级为标题栏 IconAction、节点分类色中性化（运行中主色 / 等人中警示）、状态字取墨色档、全令牌化、空节点统一隐藏（运行中除外）、终态首批 5 条 + 展开更多、子Agent 四段模板去重】
+- 【cr-1850 2026-12-18 会话头任务 / 子Agent chip 状态位取色归一（图标状态档 / 小字墨色档，与 cr-1849 面板同口径）+ 展开更多配方收回 kit（.ui-expand-more——SessionList 与运行跟踪面板双份实现并源）】
 

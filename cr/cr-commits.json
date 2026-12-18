@@ -1,6 +1,6 @@
 {
- "scannedHead": "53258602d52df09e6e1accca233e74fbae3f8923",
- "generatedAt": "2026-12-18T13:16:34.966Z",
+ "scannedHead": "527512da7e0c4e3866dd48a6804967d9015cded7",
+ "generatedAt": "2026-12-18T14:05:18.399Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9573,6 +9573,11 @@
     "sha": "1e54a22c03fadeb92adcabd42aeb27395fccad4b",
     "date": "2026-12-06",
     "subject": "feat(client-ui-runview): run-state 分桶批 E（cr-1614）——运行视图读 activity[]，跟踪面板新增排队中 / 等人中"
+   },
+   {
+    "sha": "527512da7e0c4e3866dd48a6804967d9015cded7",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1849 + cr-1850 运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit"
    }
   ],
   "1615": [
@@ -12465,6 +12470,11 @@
     "sha": "609ca19d4a9900df4fc2983a418d85e85ab2a553",
     "date": "2026-12-18",
     "subject": "fix(run-code): cr-1818 补遗——code 参数 description 输出通道文案 log → console.log（功能提交 84953931 漏提 index.ts：code 参数仍写「return 或 log(\"…\") 给出 / log 各行按序合成返回」，与 log 闭包参数退役后的运行时不符；tool-catalog.json 已按工作区文案重生成，本次提交使源码与生成物对齐）。验证：vitest ac-run-code-core + ac-run-code 20 文件 165 用例全绿"
+   },
+   {
+    "sha": "aede2331e6a0f7c1c66df47ff7580924fc2af1fe",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1848 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 53258602 入反向索引——cr-1818 文案残留收口；609ca19d cr-1818 补遗与 20e805df 上批台账提交一并补入反向索引）"
    }
   ],
   "1819": [
@@ -12741,6 +12751,25 @@
     "sha": "53258602d52df09e6e1accca233e74fbae3f8923",
     "date": "2026-12-18",
     "subject": "fix(run-code): cr-1848 cr-1818 文案残留收口——run_code 模型可见面仍写 log（log 闭包参数已于 cr-1818 退役）：工具 description 首句「最终结论经 return 或 log 回上下文」+ 括注「log 沿途收集 / log 各行按序合成返回」（首句即 cr-1819 标准面 description 派生源，模型照写 log(...) 即报错多一轮）→ 对齐 prompt.ts 现文案；vars 段名名单「不是保留字/全局名/tools/lib/log」与 isVarsKeySafe 放行 log 相悖 → 去 /log（console 已被全局名规则覆盖）；max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 输出预算口径「单条 log」→「单条 console 条目」（tool.ts cr-534 史注保留 log 原名并标改称）；tool-catalog / row-catalog 重生成（仅 run_code 文案 + generatedAt）。根因：cr-1818 以 log( 调用面圈定文案，漏了 log 作名词的中文叙述句。验证：定向 eslint 0 error；vitest ac-run-code-core + ac-run-code + ac-rowset-core + face-shell 35 文件 292 用例全绿（snapshot-fallback 并行首轮 1 例红、单跑与复跑均绿——负载抖动）；check:deps 通过；全仓 typecheck 改动包命中 0（存量 6 处另计）"
+   },
+   {
+    "sha": "aede2331e6a0f7c1c66df47ff7580924fc2af1fe",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1848 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 53258602 入反向索引——cr-1818 文案残留收口；609ca19d cr-1818 补遗与 20e805df 上批台账提交一并补入反向索引）"
+   }
+  ],
+  "1849": [
+   {
+    "sha": "527512da7e0c4e3866dd48a6804967d9015cded7",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1849 + cr-1850 运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit"
+   }
+  ],
+  "1850": [
+   {
+    "sha": "527512da7e0c4e3866dd48a6804967d9015cded7",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1849 + cr-1850 运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit"
    }
   ]
  }
