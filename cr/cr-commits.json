@@ -1,6 +1,6 @@
 {
- "scannedHead": "c83557d084d38954ca8b3b631c56cd576c74bd65",
- "generatedAt": "2026-12-18T01:19:23.629Z",
+ "scannedHead": "f801d48c59cfa6df0ada849e55b8f64240c731a4",
+ "generatedAt": "2026-12-18T02:03:27.943Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12480,6 +12480,11 @@
     "sha": "c83557d084d38954ca8b3b631c56cd576c74bd65",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1827 文件编辑面板代码容器根修——diff 结构化过 RPC + renderer 立 DiffView（系列 cr-1827/1829/1830）：ac-edit-core 增 generateDiffLines（kind + 双行号 + 文本，字符串 generateDiffString 变其派生——契约逐字节不变）+ formatDiffLines；fileVersions/diff 同帧并出 lines + diff；renderer 新建 DiffView（行内行号 / --num-w 容器变量 / 渲染上限 / plain 全文），FileEditsPanel 删正则反解析与 CRLF 补丁、手写 .fe-diff-* 行样式退役，ToolResultEdit 接 DiffView 并修 cr-1663 漏网（成功输出已无 edits_applied/diff，卡恒显「0 处替换」——改读 diff_added/removed、回落 readback）；全文行数口径 textLines 单源。cr-1829：行号格 border-box 下 min-width 被 padding 吃掉致 ctx/del/add 三类行参差 → content-box 定宽。cr-1830：双号并列列退役（用户裁决观感奇怪）→ 常见 diff 形态：unified 单栏单号列（缺省）/ split 双栏（左旧右新、空半凹嵌底、中线分界），面板工具条加单/双栏切换（<760 强制单栏）；修 .dv-half 无 min-width:0 致长行撑出半栏压到对侧文字"
+   },
+   {
+    "sha": "08584eb6d0560f53cd2bb41b00640df9aeb3950d",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1827/1829/1830 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 c83557d0 入反向索引——文件编辑面板代码容器根修系列）"
    }
   ],
   "1828": [
@@ -12501,6 +12506,13 @@
     "sha": "c83557d084d38954ca8b3b631c56cd576c74bd65",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1827 文件编辑面板代码容器根修——diff 结构化过 RPC + renderer 立 DiffView（系列 cr-1827/1829/1830）：ac-edit-core 增 generateDiffLines（kind + 双行号 + 文本，字符串 generateDiffString 变其派生——契约逐字节不变）+ formatDiffLines；fileVersions/diff 同帧并出 lines + diff；renderer 新建 DiffView（行内行号 / --num-w 容器变量 / 渲染上限 / plain 全文），FileEditsPanel 删正则反解析与 CRLF 补丁、手写 .fe-diff-* 行样式退役，ToolResultEdit 接 DiffView 并修 cr-1663 漏网（成功输出已无 edits_applied/diff，卡恒显「0 处替换」——改读 diff_added/removed、回落 readback）；全文行数口径 textLines 单源。cr-1829：行号格 border-box 下 min-width 被 padding 吃掉致 ctx/del/add 三类行参差 → content-box 定宽。cr-1830：双号并列列退役（用户裁决观感奇怪）→ 常见 diff 形态：unified 单栏单号列（缺省）/ split 双栏（左旧右新、空半凹嵌底、中线分界），面板工具条加单/双栏切换（<760 强制单栏）；修 .dv-half 无 min-width:0 致长行撑出半栏压到对侧文字"
+   }
+  ],
+  "1831": [
+   {
+    "sha": "f801d48c59cfa6df0ada849e55b8f64240c731a4",
+    "date": "2026-12-18",
+    "subject": "feat(browser): cr-1831 browser 工具新增 resize 动作——运行时改视口供移动端调试：ac-cdp-core 立 DEFAULT_VIEWPORT 单源（原三处 1280×720 字面量并一）+ deviceMetricsParams（attach 初始化与运行时 setViewport 同一形状）；browser resize 只动自建标签页（tabs select 附着的用户页拒绝——attach viewport:null 同一裁决），边长钳 1–10000、缺省即恢复 1280×720、清旧索引、回显实际 innerWidth/innerHeight，mobile:true 按手机处理 viewport meta（只切 meta 处理，UA/触摸/DPR 不动）；归 observe 层；WebUI 步骤徽章「改视口 W×H（手机模式）」；设计档 §3.1 动作表 + tool-catalog 重生成；真机行为锁（尺寸生效 / 旧索引失效 / mobile 尊重 meta / 无 meta 页布局视口回落≈980 / 缺省恢复）+ fake ws 协议面 + 门禁归层"
    }
   ]
  }

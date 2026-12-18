@@ -3615,9 +3615,12 @@
    "status": "done",
    "scopes": [
     "#browser",
-    "#tool"
+    "#tool",
+    "#cdp"
    ],
-   "refs": []
+   "refs": [
+    1813
+   ]
   }
  }
 }
