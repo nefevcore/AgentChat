@@ -1861,4 +1861,5 @@
 - 【cr-1840 2026-12-18 DiffView 行内变更区间去 multiply（F12 实证：区间底 α.55 叠行 tint α.18 再 multiply 行底 → 亮色下深红块）——统一 normal 混合 + 单层 α 0.30，明暗同值】
 - 【cr-1841 2026-12-18 文件编辑面板清单按文件名排序（基名 localeCompare，同名按路径）——末次编辑时刻不再决定顺序（用户按名找文件，时刻序让清单每次写入后重排）】
 - 【cr-1842 2026-12-18 boot-v3 reload 重装 rev 变化行前先 dispose 旧 fiber——此前旧 fiber 持有的 Service（sessions/roster/groups 等）未卸载即装新行，同名服务注册抛错→行装载失败被跳过→该域整片消失（restart_host 后会话头/会话区丢失根因）】
+- 【cr-1843 2026-12-18 fix(webui): 上下文占用弹层「归档对话」按钮忙态门改读分区级 streaming——全局 turnInProgress 被他会话 run 点亮即本会话归档入口恒禁用（回复进行中，结束后再归档）】
 
