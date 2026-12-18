@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T01:37:40.511Z",
+  "generatedAt": "2026-12-18T12:42:46.568Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -3450,6 +3450,11 @@
           "description": "归档触发检测（会话门收口后——机制注册式）"
         },
         {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false
+        },
+        {
           "owner": "ac-goal",
           "prepend": false,
           "global": false,
@@ -3710,7 +3715,7 @@
           "owner": "shell-conversation-row",
           "prepend": false,
           "global": false,
-          "description": "群成员 run 注入节奏引导（档位词 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713/cr-1742）"
+          "description": "群成员 run 注入群聊面板（活跃度 / 冷却 / 本轮唤醒——条件注入：storm 档恒注，线内档有 @ 或用户发言才注——cr-1847）"
         },
         {
           "owner": "MemoryService",
@@ -3762,6 +3767,11 @@
           "prepend": false,
           "global": false,
           "description": "会话命名暂存（run-started）"
+        },
+        {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false
         },
         {
           "owner": "root",

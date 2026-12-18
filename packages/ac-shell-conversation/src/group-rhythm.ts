@@ -37,12 +37,24 @@
 // 没有可操作性，闸归会话机）：行文只剩档位词 + storm 档冷却句 + 唤醒面；刻度
 // 仍算（判档位 / 熔断同判）但不进文。GroupPulse 的 mineCost / raw 随之删——
 // 引导行是它们唯一的消费方。
+//
+// cr-1847 引导行改「群聊面板」+ 条件注入（用户裁决）：2026-12-15 → 12-18 取证
+//（163 run 全平静档，97 条 reasoning）：零次把行当权威引述，但 9 次提及里 6 次
+// 是「档位 → 我该说多短」——「档位」是设置词，模型读成「用户设了这个档，我在
+// 这个档里行动」（因果反转：本该行动反映刻度，变成刻度指导行动），标签「引导」
+// 又明说是给它用的。改法：① 标签 [群聊面板]；② 「档位」→「活跃度」（测量词）；
+// ③ 三字段面板（活跃度 / 冷却 / 本轮唤醒），去时间窗与统计来源；④ 条件注入
+//——storm 档恒注，线内档有显式 @ 或用户发言才注，线内档无 @ 不注（尾部零系统
+// 注入）。判据与熔断闸同源（同一 pulse + tier），面板说什么与会话机做什么恒一致。
+// 时间闸被否：按「距上次注入」判与熔断闸不同源——帖已被静默落账、面板却仍显
+// 「冷却：无」；且「上次注入时刻」是新会话态。当前时间不进面板（ac-datetime
+// 行每次 run 已在尾部注入 [当前时间]，面板再写即双时间源）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/before-run 事件类型增强（type-only）
 import { displayNameOf } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents-core';
-import { GROUP_RHYTHM_WINDOW_MS, groupRhythmTokenThresholdOf, groupRhythmTierOf, type GroupRhythmTier } from 'ac-core-utils'; // 群节奏档位词法（cr-1728 / cr-1731 / cr-1733——群垫片 send 回执同判；计费加权在垫片 recentSpend 内完成，刻度到此已是等效量）
+import { GROUP_RHYTHM_WINDOW_MS, groupRhythmTokenThresholdOf, groupRhythmTierOf, type GroupRhythmTier } from 'ac-core-utils'; // 群节奏档位词法（cr-1728 / cr-1731 / cr-1733——群垫片 send 回执同判；计费加权在垫片 recentSpend 内完成，刻度到此已是等效量）；GROUP_RHYTHM_WINDOW_MS 只用于取数窗（cr-1847 起不进行文）
 import { parseKey } from 'ac-conv-keys';
 
 /** 群信息简化形状（ctx.group 可选能力解析） */
@@ -78,8 +90,7 @@ interface GroupFace {
 export const GROUP_RHYTHM_SOURCE = 'ac-shell-conversation:group-rhythm';
 
 // 群节奏窗 / 失控线缺省 / 档位判定归 ac-core-utils（cr-1728 / cr-1731：群垫片
-// send 回执同判一个档位——两处各写一份必走散）；行文「近 1 小时」由
-// GROUP_RHYTHM_WINDOW_MS 派生
+// send 回执同判一个档位——两处各写一份必走散）
 
 /** 对话信息块装配输入 */
 interface ConversationBlockInput {
@@ -109,61 +120,60 @@ function rhythmTokenThresholdOf(ctx: Context, agentId: string): number {
   return groupRhythmTokenThresholdOf(agents?.settingsOf?.(agentId, 'group'));
 }
 
-/** 群节奏窗人读（整小时 → 小时，否则分钟） */
-function rhythmWindowLabel(): string {
-  return GROUP_RHYTHM_WINDOW_MS % 3_600_000 === 0
-    ? `${GROUP_RHYTHM_WINDOW_MS / 3_600_000} 小时`
-    : `${Math.round(GROUP_RHYTHM_WINDOW_MS / 60_000)} 分钟`;
-}
-
-/** 档位人读词（cr-1728）：刻度词不下判断——线内三档只标位置，storm 档另附熔断事实 */
+/** 活跃度人读词（cr-1728 定四档词；cr-1847 「档位」改称「活跃度」——测量词，不是设置词）：线内三档只标位置，storm 档另附熔断事实 */
 const RHYTHM_TIER_LABEL: Record<GroupRhythmTier, string> = { calm: '平静', lively: '活跃', heated: '热烈', storm: '已失控' };
 
+/** storm 档冷却字段正文（cr-1733 补「轨迹不丢」；cr-1847 改字段形态、去时间窗） */
+const COOLING_TEXT = '进行中：成员发言不再唤醒其他成员，回落到线内后恢复；冷却期的发言留在会话记录里，下次被唤醒时读到';
+
+
 /**
- * 节奏引导行（cr-1728 起带档位；cr-1731 刻度改 token；cr-1733 刻度改计费口径；
- * cr-1742 去掉刻度数字）：`[引导 群聊节奏] 近 1 小时群聊档位：W` + storm 档的
- * 熔断事实；唤醒面另起一句：
- *   · 本轮由用户发言唤醒（userWake）：「本轮由用户发言唤醒」——用户对全群说的
- *     话（感谢 / 收尾 / 裁决）没有「没被点名」可言；也不接「另有 K 条成员帖未
- *     回应」（cr-1714）——「未回应」暗示回应义务，同一类不中立；
- *   · 否则**有显式 @ 才写**：「本次唤醒 K 条成员帖，其中 A 条 @你」；没有 @ 时
- *     不写唤醒面，本行只有档位。
+ * 群聊面板（cr-1847 起；前身 = 节奏引导行 cr-1650 → cr-1742）：三字段——
+ *   · 群内活跃度：窗内刻度在标尺上的位置（平静 / 活跃 / 热烈 / 已失控）。它是成员
+ *     发言的**产出**，不是给模型的目标：行动反映刻度，不是刻度指导行动。
+ *   · 冷却：storm 档「进行中：成员发言不再唤醒其他成员……」陈述会话机正在做的事
+ *     + 解除条件 + 轨迹不丢（cr-1733：防模型把「发了没人接」读成消息丢了而重发）；
+ *     其余档「无」。
+ *   · 本轮唤醒：用户发言 → 「用户发言」（用户对全群说的话没有「没被点名」可言，
+ *     cr-1678）；否则**有显式 @ 才写**「K 条成员帖，其中 A 条 @你」——没有 @ 时写
+ *     「无」而非「0 条 @你」（cr-1713：「没被点名」摆到眼前即现成的沉默理由）。
  *
- * 刻度只判档位不进行文（cr-1742 用户裁决）：计费等效量 / 折合总量 / 本人占比三个
- * 数对模型没有可操作性——闸在会话机（groupWakeMuted），模型看到「99.3 万」既不能
- * 据此收敛也不能据此放宽，档位词已承载全部可读信息（线内三档 = 位置，storm =
- * 机制正在做什么）。数字要看，用量看板是正本。
+ * 刻度只判档位不进行文（cr-1742）：数字对模型没有可操作性，闸在会话机
+ *（groupWakeMuted）。时间窗与统计来源不进行文（cr-1847 用户裁决）；当前时间也不进
+ * 面板——ac-datetime 行每次 run 已在尾部注入 [当前时间]，再写即双时间源。
  *
  * 沿革（cr-1650 → cr-1678 → cr-1691 → cr-1693 → cr-1713 → cr-1714）：前几轮在计数
- * 之后找一句「合适的话」——命令、内容断言、许可，都不中立，逐轮删净。但计数本身
- * 「0 条 @你，K 条未提及你」同样不中立：它把「没被点名」摆到模型眼前，成了现成
- * 的沉默理由（cr-1693 复核：silent 的理由由模型自给，「未点名」居其一，更有成员
- * 的归档总结把它固化成「未点名就静默」的纪律）。陈述什么本身就是引导：没被 @ 时
- * 不写；被 @ 时写，且只写 @ 的条数。「不必回应每条消息」群契约（GROUP_CONTRACT_TEXT）
- * 已经写了，本行不重复；其余帖回不回，归模型与群契约。
+ * 之后找一句「合适的话」——命令、内容断言、许可，都不中立，逐轮删净。「陈述什么本身
+ * 就是引导」是这一串的结论；cr-1847 再进一层：**词性的选择也是引导**——「档位」是
+ * 设置词（旋钮 / 挡位），模型据此读出「用户设了这个档」，把它当运行模式执行。
  *
  * cr-1728：措辞改了五轮，风暴照发——本行不设闸，闸归会话机（groupWakeMuted）。
- * 档位词是刻度不是指令：线内三档（平静 / 活跃 / 热烈）只标窗内刻度在标尺上的
- * 位置；storm 档（已失控）陈述机制正在做的事（成员帖不再唤醒其他成员 + 解除
- * 条件）——模型据此知道「发了没人接」不是被无视。
- *
- * cr-1733 冷却句补「轨迹不丢」：冷却期成员帖照常落进各成员流账本，只是不起 run
- *——下次被唤醒（用户发言 / 定时 / 事件）的 run 从账本回放，冷却期的帖按时间序
- * 全在。写明这句，一是答「这些发言还能看到吗」的常见疑问，二是防模型把「发了
- * 没人接」读成消息丢了而重发。
  */
 export function rhythmGuideLine(pulse: GroupPulse, tokenThreshold: number): string {
   const tier = groupRhythmTierOf(pulse.cost, tokenThreshold);
-  let line = `[引导 群聊节奏] 近 ${rhythmWindowLabel()}群聊档位：${RHYTHM_TIER_LABEL[tier]}`;
-  if (tier === 'storm') {
-    line += `。群聊冷却中：成员的发言不再唤醒其他成员，近 ${rhythmWindowLabel()}群内消耗回落到线内后恢复；冷却期成员的发言照常留在各成员的会话记录里，下次被唤醒时会读到`;
-  }
-  if (pulse.userWake === true) {
-    line += '。本轮由用户发言唤醒';
-  } else if (pulse.wake.mentioned > 0) {
-    line += `。本次唤醒 ${pulse.wake.count} 条成员帖，其中 ${pulse.wake.mentioned} 条 @你`;
-  }
-  return line + '。';
+  const cooling = tier === 'storm' ? COOLING_TEXT : '无';
+  const wake = pulse.userWake === true
+    ? '用户发言'
+    : pulse.wake.mentioned > 0
+      ? `${pulse.wake.count} 条成员帖，其中 ${pulse.wake.mentioned} 条 @你`
+      : '无';
+  return `[群聊面板]\n群内活跃度：${RHYTHM_TIER_LABEL[tier]}\n冷却：${cooling}\n本轮唤醒：${wake}`;
+}
+
+/**
+ * 面板注入判据（cr-1847 条件注入）——与熔断闸 groupWakeMuted 同源（同一 pulse +
+ * tier），面板在场即与会话机的行为一致：
+ *   · storm 档恒注：冷却期每一轮都要知道「成员帖不再唤醒」——不管本轮由用户
+ *     发言 / 定时 / 事件唤醒；
+ *   · 线内档有显式 @ 或用户发言才注（唤醒面有信息）；
+ *   · 线内档无 @ 且非用户唤醒 → 不注：没有冷却在跑、没人叫你，面板无事可说——
+ *     尾部零系统注入（被读成「当前指示」的那 9 次，都是面板独占尾位的场景）。
+ * 不用时间闸：按「距上次注入」判与熔断闸不同源（帖已静默落账、面板仍显「冷却：无」），
+ * 且「上次注入时刻」是新会话态。
+ */
+export function shouldInjectPanel(pulse: GroupPulse, tokenThreshold: number): boolean {
+  if (groupRhythmTierOf(pulse.cost, tokenThreshold) === 'storm') return true;
+  return pulse.userWake === true || pulse.wake.mentioned > 0;
 }
 
 function buildConversationBlock(input: ConversationBlockInput): string {
@@ -273,8 +283,12 @@ export function registerConversationSections(ctx: Context): void {
     if (agentId === undefined || convId === undefined) return next();
     const pulse = groupPulseOf(ctx, convId, agentId);
     if (pulse === undefined) return next();
+    const threshold = rhythmTokenThresholdOf(ctx, agentId);
+    // cr-1847 条件注入：线内档无 @ 且非用户唤醒不注（判据与熔断闸同源）
+    if (!shouldInjectPanel(pulse, threshold)) return next();
 
-    call.inject({ role: 'user', content: rhythmGuideLine(pulse, rhythmTokenThresholdOf(ctx, agentId)) }, { injectSource: GROUP_RHYTHM_SOURCE, label: '群聊节奏' });
+    call.inject({ role: 'user', content: rhythmGuideLine(pulse, threshold) }, { injectSource: GROUP_RHYTHM_SOURCE, label: '群聊面板' });
     return next();
-  }, { description: '群成员 run 注入节奏引导（档位词 / 显式 @ 的成员帖数——cr-1650/cr-1676/cr-1713/cr-1742）' });
+  }, { description: '群成员 run 注入群聊面板（活跃度 / 冷却 / 本轮唤醒——条件注入：storm 档恒注，线内档有 @ 或用户发言才注——cr-1847）' });
+
 }
