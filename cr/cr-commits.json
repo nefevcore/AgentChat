@@ -1,6 +1,6 @@
 {
- "scannedHead": "dd44d189b74ac9a34a040feeab61bdab983df151",
- "generatedAt": "2026-12-18T23:35:54.494Z",
+ "scannedHead": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
+ "generatedAt": "2026-12-18T23:36:41.544Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12964,6 +12964,11 @@
     "sha": "9081d28e40156de064679fddf32ac0c24dbeec23",
     "date": "2026-12-19",
     "subject": "feat(webui): cr-1860/1861 定时任务面板归一 + 全局定时任务退役"
+   },
+   {
+    "sha": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
+    "date": "2026-12-19",
+    "subject": "fix(cr-tool): cr-1864 sync 全量扫描超 execFileSync 缺省 maxBuffer——ENOBUFS 被吞成空投影；gitOk 补 maxBuffer 64MB + 扫描失败 fail-loud；--rebuild 重建投影"
    }
   ],
   "1861": [
@@ -12983,6 +12988,18 @@
     "sha": "c3dcd81ab5e0070fcb65de50cb84553414539233",
     "date": "2026-12-19",
     "subject": "feat(webui): cr-1862 Agent 设置「能力配置」分区改单元各成分区——与工作区设置节（cr-1806）及手写分区同形，伞形组退役"
+   },
+   {
+    "sha": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
+    "date": "2026-12-19",
+    "subject": "fix(cr-tool): cr-1864 sync 全量扫描超 execFileSync 缺省 maxBuffer——ENOBUFS 被吞成空投影；gitOk 补 maxBuffer 64MB + 扫描失败 fail-loud；--rebuild 重建投影"
+   }
+  ],
+  "1864": [
+   {
+    "sha": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
+    "date": "2026-12-19",
+    "subject": "fix(cr-tool): cr-1864 sync 全量扫描超 execFileSync 缺省 maxBuffer——ENOBUFS 被吞成空投影；gitOk 补 maxBuffer 64MB + 扫描失败 fail-loud；--rebuild 重建投影"
    }
   ]
  }

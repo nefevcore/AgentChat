@@ -1881,4 +1881,6 @@
 - 【cr-1860 2026-12-19 定时任务 aux 选区面板归一（右侧栏逐面板整理·定时任务）：条目行改 2×2（标题行通栏不与动作区抢宽、开关右上对齐名称行、编辑/删除副行悬停浮现、状态徽章移副行）；Agent 定时器改即时保存（撤草稿/保存钮/脏态/底注——与全局任务同模型，切 Agent 不再静默丢改动）；Agent 归属回落活跃 single 会话（原只认 Agent 聊天选中，单会话态整段空）；头部计数撤、段头计数走 .ui-badge；未选 Agent 三重提示归一；无标签条目主行回落唤醒文本首句；全局任务行补启停开关（停用条目此前界面无法恢复）；TimerPane 自带头部退役（零消费方）；选区激活重载】
 - 【cr-1861 2026-12-19 全局定时任务退役：面板撤全局段（GlobalTimerHost）；timers 行撤 __global__ owner / config timer.tasks 装载 / target 扇出 / 机制任务 archive-all·backup-all / reception 落点（inbound.deliverTimerWakeup、TimerAction task·target·to·channel、EventEnvelope.task 与壳分发面）；timer/entries·save 必带 agentId，timer/list 撤；设计文档同步】
 - 【cr-1862 2026-12-19 Agent 设置「能力配置」分区改单元各成分区（标题在卡片外）——撤伞形组，与工作区设置节及手写分区同形；ap-units / ap-unit 段样式退役】
+- 【cr-1863 2026-12-19 ac-datetime 日期锚改时间锚：时间行加 HH:MM、幂等粒度日→小时桶（.hour-anchor.json）、label 统一「时间信息」（cr-1462 两形态同前缀，仅差间隔后缀）】
+- 【cr-1864 2026-12-19 fix(cr-tool): sync 全量扫描超 execFileSync 缺省 maxBuffer（ENOBUFS 被吞成 null）→ 空投影覆盖上一版——gitOk 补 maxBuffer 64MB（与 gitOut 同值）+ git log 扫描失败 fail-loud 不落盘；触发链 = chore 提交在 sync 后被 amend（scannedHead 失祖 → 回落全量）；--rebuild 重建投影】
 
