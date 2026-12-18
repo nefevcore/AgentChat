@@ -142,7 +142,7 @@ export interface LoopRunRequest {
   /**
    * 干跑标记（cr-1233）：previewSystemPrompt 等只读预览面——请求真实过
    * loop/before-run waterfall（装配链需真实生效），但副作用型订阅者
-   * （datetime 日期锚落盘 / env-pulse 水位初始化与 delta 注入 / memory
+   * （datetime 时间行落盘 / env-pulse 水位初始化与 delta 注入 / memory
    * 水位推进）必须早退：干跑落账会凭空创建会话（哨兵键直接物化成真）
    * 且吃掉水位——真实 run 将丢失本该收到的注入。
    */

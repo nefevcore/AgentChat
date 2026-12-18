@@ -1,5 +1,6 @@
 // ============================================================
-// ac-datetime/tests —— 日期注入（cr-1182 批2 全形态统一 before-run；cr-1462 单判定树两形态合一）
+// ac-datetime/tests —— 时间注入（cr-1182 批2 全形态统一 before-run；cr-1462 单判定树
+// 两形态合一；cr-1863 时间行带 HH:MM + 小时桶幂等）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -13,7 +14,7 @@ import * as loopRow from 'ac-agent-loop';
 import * as toolsRow from 'ac-tools';
 import * as datetimeRow from '../src/index';
 import {
-  datetimeLine, timeInfoLine, formatElapsed,
+  datetimeLine, timeInfoLine, formatElapsed, hourKeyOf,
 } from '../src/index';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -72,6 +73,12 @@ function sessionStubRow() {
   };
 }
 
+/** 本小时桶键（与产线同源时区——cr-1198：锚须与产线同 tz，硬编码 'UTC' 在 Asia/Shanghai 00:00–08:00 窗口内写成前一日致恒败） */
+const thisHourKey = (): string => hourKeyOf(new Date());
+
+/** 纯时间行（无间隔后缀）的消费点事件面形态——分支 ② */
+const TIME_LINE = /^\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}$/;
+
 afterEach(async () => {
   for (const { fibers } of booted.splice(0)) {
     for (const fiber of [...fibers].reverse()) {
@@ -81,18 +88,23 @@ afterEach(async () => {
 });
 
 describe('纯函数', () => {
-  it('datetimeLine：仅日期 + 星期（YYYY-MM-DD 周X）', () => {
-    expect(datetimeLine(new Date('2026-08-23T10:00:00Z'), 'UTC')).toBe('[当前时间] 2026-08-23 周日');
-    expect(datetimeLine(new Date('2026-01-05T23:59:59Z'), 'UTC')).toBe('[当前时间] 2026-01-05 周一');
+  it('datetimeLine：日期 + 星期 + 时刻（YYYY-MM-DD 周X HH:MM）', () => {
+    expect(datetimeLine(new Date('2026-08-23T10:00:00Z'), 'UTC')).toBe('[当前时间] 2026-08-23 周日 10:00');
+    expect(datetimeLine(new Date('2026-01-05T23:59:59Z'), 'UTC')).toBe('[当前时间] 2026-01-05 周一 23:59');
   });
 
-  it('时区换算：同一时刻不同 tz 墙上日期不同', () => {
+  it('时区换算：同一时刻不同 tz 墙上日期/时刻不同', () => {
     const t = new Date('2026-08-23T20:00:00Z'); // UTC 20:00 = 上海 8/24 04:00
     expect(datetimeLine(t, 'UTC')).toContain('2026-08-23');
     expect(datetimeLine(t, 'Asia/Shanghai')).toContain('2026-08-24');
+    expect(datetimeLine(t, 'Asia/Shanghai')).toContain('04:00');
   });
 
-  it('timeInfoLine：日期 + 时刻 + 间隔', () => {
+  it('午夜 hourCycle h23：不出 24:00', () => {
+    expect(datetimeLine(new Date('2026-08-23T00:00:00Z'), 'UTC')).toBe('[当前时间] 2026-08-23 周日 00:00');
+  });
+
+  it('timeInfoLine：时间行 + 间隔', () => {
     const line = timeInfoLine(new Date('2026-08-23T10:30:00Z'), 'UTC', 25 * 60 * 60 * 1000);
     expect(line).toBe('[当前时间] 2026-08-23 周日 10:30（距上次回复已过 25 小时）');
   });
@@ -107,10 +119,16 @@ describe('纯函数', () => {
   it('timeInfoLine 间隔格式：小时整 / 小时+分钟', () => {
     expect(timeInfoLine(new Date('2026-08-23T10:30:00Z'), 'UTC', 60 * 60 * 1000)).toContain('已过 1 小时');
   });
+
+  it('hourKeyOf：小时桶键 = 日键 + 小时（同 tz；跨日跨桶）', () => {
+    expect(hourKeyOf(new Date('2026-08-23T10:30:00Z'), 'UTC')).toBe('2026-08-23 10');
+    expect(hourKeyOf(new Date('2026-08-23T23:59:59Z'), 'UTC')).toBe('2026-08-23 23');
+    expect(hourKeyOf(new Date('2026-08-23T20:00:00Z'), 'Asia/Shanghai')).toBe('2026-08-24 4');
+  });
 });
 
 describe('行为（before-run 注入链——cr-1251 注入面）', () => {
-  it('有会话键：日期锚经注入面进入消息数组 + 消费点事件发射；system 不含日期行', async () => {
+  it('有会话键：时间行经注入面进入消息数组 + 消费点事件发射；system 不含日期行', async () => {
     captured.length = 0;
     recorded.length = 0;
     const ctx = new Context();
@@ -132,8 +150,8 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     expect(injected).toHaveLength(1);
     // 消费点事件随行（元数据 = 落账面输入）
     expect(consumed).toHaveLength(1);
-    expect(consumed[0]).toMatchObject({ injectSource: 'datetime', label: '日期锚' });
-    expect(consumed[0].content).toMatch(/^\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]$/);
+    expect(consumed[0]).toMatchObject({ injectSource: 'datetime', label: '时间信息' });
+    expect(consumed[0].content).toMatch(TIME_LINE);
   });
 
   it('conversationId 缺省（子 Agent / loop 直连）→ 不落盘不注入', async () => {
@@ -159,7 +177,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     });
     expect(recorded).toHaveLength(0);
     // 锚状态文件不写（凭空会话 + 下次真实 run 行为不变的根因锁）
-    expect(fs.existsSync(path.join(root, 'files', '__standard__', 'datetime', '.day-anchor.json'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'files', '__standard__', 'datetime', '.hour-anchor.json'))).toBe(false);
   });
 
   it('session 行未装 → 跳过（防重复注入）', async () => {
@@ -175,14 +193,12 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     expect(String(captured[0].messages[0].content)).toBe('BASE');
   });
 
-  it('同日第二 run：状态文件已锚定今日 → 不重复落盘', async () => {
+  it('同小时第二 run：状态文件已锚定本小时桶 → 不重复落盘', async () => {
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
-    const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.day-anchor.json');
+    const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.hour-anchor.json');
     fs.mkdirSync(path.dirname(anchorFile), { recursive: true });
-    // cr-1198：锚须与产线同源时区（缺省 DEFAULT_TZ）——硬编码 'UTC' 在
-    // Asia/Shanghai 00:00–08:00 窗口内写成前一日，锚必不匹配、用例恒败
-    fs.writeFileSync(anchorFile, JSON.stringify({ c3: datetimeLine(new Date()) }), 'utf-8');
+    fs.writeFileSync(anchorFile, JSON.stringify({ c3: thisHourKey() }), 'utf-8');
     const ctx = new Context();
     await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
     await ctx.agentLoop.run({
@@ -192,7 +208,33 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     expect(recorded).toHaveLength(0);
   });
 
-  it('cr-1645：锚命中但回放读面无日期行（压缩出清）→ 重注日期行；回放在场 → 同日不重注', async () => {
+  it('cr-1863：锚是上一小时桶 → 重注时间行并改写锚；同小时再 run → 不注（幂等粒度 = 小时桶，非日）', async () => {
+    captured.length = 0;
+    recorded.length = 0;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.hour-anchor.json');
+    fs.mkdirSync(path.dirname(anchorFile), { recursive: true });
+    const prevHour = hourKeyOf(new Date(Date.now() - 60 * 60 * 1000));
+    fs.writeFileSync(anchorFile, JSON.stringify({ c9: prevHour }), 'utf-8');
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
+    const run = () => ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c9',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    const times = () => captured.at(-1)!.messages.filter((m) => String(m.content).includes('[当前时间]'));
+    await run();
+    expect(times()).toHaveLength(1); // 上一小时的锚 ≠ 本小时桶键 → 同日也重注
+    // 模型消息数组里是包裹形态（wrapSystemReminder）——时间行本体 = 标签 + 日期 + 星期 + HH:MM
+    expect(String(times()[0]!.content)).toMatch(/^<system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>$/);
+    expect(String(times()[0]!.content)).not.toContain('距上次回复'); // 无 .last-reply.json → 走分支 ②
+    expect(prevHour).not.toBe(thisHourKey());
+    expect((JSON.parse(fs.readFileSync(anchorFile, 'utf-8')) as Record<string, string>)['c9']).toBe(thisHourKey());
+    await run();
+    expect(times()).toHaveLength(0); // 本小时已锚（sessionStubRow 无 records → 读面缺席维持锚判定）
+  });
+
+  it('cr-1645：锚命中但回放读面无时间行（压缩出清）→ 重注；回放在场 → 同小时不重注', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
@@ -216,18 +258,18 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
       messages: [{ role: 'user', content: text }],
     });
     await run('hi');
-    expect(times()).toHaveLength(1); // 首注日期锚
+    expect(times()).toHaveLength(1); // 首注时间行
     await run('again');
-    expect(times()).toHaveLength(0); // 同日已锚且回放在场 → 不注
-    replay.length = 0; // 压缩：日期行被边界 shadow（.day-anchor 仍命中今日）
+    expect(times()).toHaveLength(0); // 同小时已锚且回放在场 → 不注
+    replay.length = 0; // 压缩：时间行被边界 shadow（.hour-anchor 仍命中本小时）
     await run('after-compaction');
     expect(times()).toHaveLength(1); // 重注
     const text = String(times()[0]!.content);
     expect(text.startsWith('<system-reminder>[当前时间] ')).toBe(true); // 包裹形态进模型数组
     expect(text.endsWith('</system-reminder>')).toBe(true);
-    expect(text).not.toContain('距上次回复'); // 间隔 <1h → 纯日期行
+    expect(text).not.toContain('距上次回复'); // 间隔 <1h → 纯时间行
     await run('next');
-    expect(times()).toHaveLength(0); // 重注行回放在场 → 同日稳态
+    expect(times()).toHaveLength(0); // 重注行回放在场 → 同小时稳态
   });
 });
 
@@ -247,20 +289,20 @@ describe('间隔注入（状态文件基准）', () => {
     });
     const last = captured[0].messages.at(-1);
     expect(String(last?.content)).toMatch(/\[当前时间\].*距上次回复已过 2 小时/);
-    // cr-1462 两形态合一：同日首条 + 间隔超阈值 → 只有一条时间行（时间行已含
-    // 日期，不再叠日期锚）；幂等键仍写（纯日期行形态）
+    // cr-1462 两形态合一：本小时首条 + 间隔超阈值 → 只有一条时间行（时间行
+    // 带日期与时刻，不再叠加日期锚）；幂等键仍写（小时桶键形态）
     expect(captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'))).toHaveLength(1);
-    const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.day-anchor.json');
-    expect((JSON.parse(fs.readFileSync(anchorFile, 'utf-8')) as Record<string, string>)['c4']).toMatch(/^\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]$/);
+    const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.hour-anchor.json');
+    expect((JSON.parse(fs.readFileSync(anchorFile, 'utf-8')) as Record<string, string>)['c4']).toMatch(/^\d{4}-\d{2}-\d{2} \d{1,2}$/);
   });
 
-  it('同日第二 run 且间隔 ≥1h → 仍注时间信息行（间隔语义不受日内幂等抑制）', async () => {
+  it('同小时第二 run 且间隔 ≥1h → 仍注时间信息行（间隔语义不受小时桶幂等抑制）', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
     const dir = path.join(root, 'files', '__standard__', 'datetime');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, '.day-anchor.json'), JSON.stringify({ c7: datetimeLine(new Date()) }), 'utf-8');
+    fs.writeFileSync(path.join(dir, '.hour-anchor.json'), JSON.stringify({ c7: thisHourKey() }), 'utf-8');
     fs.writeFileSync(path.join(dir, '.last-reply.json'), JSON.stringify({ lastReplyAt: Date.now() - 3 * 60 * 60 * 1000 }), 'utf-8');
     const ctx = new Context();
     await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
@@ -285,7 +327,7 @@ describe('间隔注入（状态文件基准）', () => {
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c5',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    // 间隔判定：无「距上次回复」行注入（cr-1251 后日期锚作为独立注入体在场——
+    // 间隔判定：无「距上次回复」行注入（cr-1251 后时间行作为独立注入体在场——
     // 尾部不再是裸 'hi'，但不得出现间隔行）
     const contents = captured[0].messages.map((m) => String(m.content));
     expect(contents.some((c) => c.includes('距上次回复'))).toBe(false);
@@ -304,3 +346,4 @@ describe('间隔注入（状态文件基准）', () => {
     expect(raw.lastReplyAt).toBeGreaterThan(Date.now() - 60_000);
   });
 });
+

@@ -418,7 +418,7 @@ collab-tools `send_agent`（委托桶）、timer（自会话桶）、web-api（�
 
 请求前缀的易变件现状：
 
-- **datetime**（cr-1182）：全形态不进 system——每 run 至多一条时间行走 before-run 注入落消息流（距 agent 最后回复 ≥1h 注时间信息行，否则同会话同日首条注日期锚行；落账回放，KV 零失效）；DATETIME 段已退役，system 侧零日期；
+- **datetime**（cr-1182）：全形态不进 system——每 run 至多一条时间行走 before-run 注入落消息流（距 agent 最后回复 ≥1h 注时间行+距上次回复间隔，否则同会话本小时首条注时间行〔cr-1863：带 HH:MM、小时桶幂等——带时刻后日幂等会让模型手里的「当前时间」陈旧整个自然日〕；落账回放，KV 零失效）；DATETIME 段已退役，system 侧零日期；
 - **singles system 整体**（cr-888）：首 run 物化 `prefix-snapshot.json`（段数组 + 指纹），跨 run 跨重启字节恒定；变化不回写 system——十类清单变化走 ledger context 通知行（§5.2）；
 - **memory**：cr-4 起**彻底出 system**——记忆内容走会话流 context 行（checkpoint 快照 + delta 尾部追加，KV 零失效），system 侧只剩恒定静态指引；
 - **技能注入**：不再每 run 尾部重付——手势 pre-run 落 context 行、run_code 子调用收束落账（一次落账、跨 run 永久回放，成为前缀的一部分）；

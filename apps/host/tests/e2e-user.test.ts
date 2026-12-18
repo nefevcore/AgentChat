@@ -75,11 +75,11 @@ describe('M8.4 user 壳半边端到端', () => {
         if (Date.now() > deadline) throw new Error('终稿未回链：' + JSON.stringify(arows));
         await new Promise((r) => setTimeout(r, 100));
       }
-      // cr-1251：datetime 精简树注入照常——首轮 mock 回显日期锚
-      expect(arows.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]<\/system-reminder>\]$/)]);
+      // cr-1251：datetime 精简树注入照常——首轮 mock 回显时间行（cr-1863 起带 HH:MM）
+      expect(arows.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/)]);
       // 读时投影（cr-973）：user 视角终稿层 = agent 域账本纯函数
       const replay = user.replay(uuid);
-      expect(replay.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]<\/system-reminder>\]$/)]);
+      expect(replay.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/)]);
       // run 键盖戳（cr-595）：投影行 run 与 agent 终稿行 run 一致——webui
       // history 按此联查 agent journal 带出思考/工具卡（D4.2）。
       expect(replay[1].run).toBe(arows[1].run);
@@ -116,8 +116,8 @@ describe('M8.4 user 壳半边端到端', () => {
       // 第二问（同 uuid 续聊）
       const second = await user.send('alpha', '第二问', { uuid: first.uuid });
       expect(second.uuid).toBe(first.uuid);
-      // cr-1251：首轮回显日期锚（datetime 精简树注入）；同日第二轮锚已定不重注——回显用户消息
-      const ANSWER = /^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六]<\/system-reminder>\]$/;
+      // cr-1251：首轮 mock 回显时间行（datetime 精简树注入）；同小时第二轮锚已定不重注——回显用户消息
+      const ANSWER = /^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/;
       const replayOf = (): string[] => user.replay(first.uuid).map((r) => r.content);
       // cr-1552：等双域归并后的「两问两答」形态而非 agent 域行数——replay 按
       // ts 归并 user 域（出站=send 时刻）与 agent 域；终稿回信须带 sentAt

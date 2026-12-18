@@ -286,7 +286,7 @@
       "id": "datetime",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "日期注入（cr-1462：before-run 单判定树——间隔超阈值注时间信息行，否则同日首条注日期锚行——system 全静态）",
+      "description": "时间注入（cr-1863：before-run 单判定树——间隔超阈值注时间行+距上次回复间隔，否则同会话本小时首条注时间行〔带 HH:MM，小时桶幂等〕——system 全静态）",
       "path": "packages/ac-datetime"
     },
     {

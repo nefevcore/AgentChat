@@ -235,7 +235,7 @@ function showMoreSteps(): void {
 
 // ── 注入卡三落位（cr-1665；判据见 injectSlots.ts）──
 // 链内卡随步循环插卡（afterStep=0 组在链头，其余在该步之后，随链栏折叠）；
-// 轮头卡（零步轮——唤醒本轮的输入材料：日期锚 / 技能 / 系统状态）与链尾卡
+// 轮头卡（零步轮——唤醒本轮的输入材料：时间信息 / 技能 / 系统状态）与链尾卡
 //（run 收束后注入）常显，分别在回复气泡之前 / 终稿气泡之后。
 const injectSlots = computed(() => splitInjectSlots(props.turn.injects, meaningfulSteps.value.length));
 
@@ -291,7 +291,8 @@ function stepKey(step: TurnStep, sIdx: number): string {
       <div class="turn-chain-col">
         <div v-if="!isSelf && senderName && !continuation" class="turn-sender-name">{{ senderName }}</div>
 
-        <!-- 轮头注入卡（cr-1665）：零步轮无链栏——唤醒本轮的输入材料（日期锚 / 技能 /
+        <!-- 轮头注入卡（cr-1665）：零步轮无链栏——唤醒本轮的输入材料（时间信息 / 技能 /
+
              系统状态）常显在回复之前，与链内 afterStep=0 同语义（链轮此位恒空） -->
         <InjectCardHost
           v-for="c in injectSlots.beforeFinal"
