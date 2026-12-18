@@ -1,6 +1,6 @@
 {
- "scannedHead": "1ca69556250358fb5b71f96bffebe2a483deda52",
- "generatedAt": "2026-12-17T16:46:28.178Z",
+ "scannedHead": "c83557d084d38954ca8b3b631c56cd576c74bd65",
+ "generatedAt": "2026-12-18T01:19:23.629Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10352,6 +10352,11 @@
     "sha": "793035bd61f75f762c89054de0e01437036a3b34",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1659~cr-1663（cr-log.md + cr-meta.json + cr-commits 投影）"
+   },
+   {
+    "sha": "c83557d084d38954ca8b3b631c56cd576c74bd65",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1827 文件编辑面板代码容器根修——diff 结构化过 RPC + renderer 立 DiffView（系列 cr-1827/1829/1830）：ac-edit-core 增 generateDiffLines（kind + 双行号 + 文本，字符串 generateDiffString 变其派生——契约逐字节不变）+ formatDiffLines；fileVersions/diff 同帧并出 lines + diff；renderer 新建 DiffView（行内行号 / --num-w 容器变量 / 渲染上限 / plain 全文），FileEditsPanel 删正则反解析与 CRLF 补丁、手写 .fe-diff-* 行样式退役，ToolResultEdit 接 DiffView 并修 cr-1663 漏网（成功输出已无 edits_applied/diff，卡恒显「0 处替换」——改读 diff_added/removed、回落 readback）；全文行数口径 textLines 单源。cr-1829：行号格 border-box 下 min-width 被 padding 吃掉致 ctx/del/add 三类行参差 → content-box 定宽。cr-1830：双号并列列退役（用户裁决观感奇怪）→ 常见 diff 形态：unified 单栏单号列（缺省）/ split 双栏（左旧右新、空半凹嵌底、中线分界），面板工具条加单/双栏切换（<760 强制单栏）；修 .dv-half 无 min-width:0 致长行撑出半栏压到对侧文字"
    }
   ],
   "1664": [
@@ -12449,6 +12454,11 @@
     "sha": "1ca69556250358fb5b71f96bffebe2a483deda52",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1822 文件编辑面板范式重构——文件版本优先（系列 cr-1822～1826）：会话消息流重放层退役（replayFiles/applySnapshots/editStepsOf 等 14 导出删，内容事实源 = 宿主落盘版本链），钻取式布局（概览清单 → 单文件版本列表 + diff），本会话净变更默认选中，比对改显式基准钉住（粘性，cr-1823/1824）；read 锚点新哈希 = 外部版本行、链缺口标注；清单源 fileSnapshots/list(metaOnly) ∪ 消息流路径；comfyWidth half → 880；他会话段头显会话标题、行副文内容指纹、清单行本会话 +N/-N（串行限流）；样式归一 kit .ui-row 行语言、容器去盒装（cr-1825/1826）；ac-edit-core 自 conversation 依赖摘除"
+   },
+   {
+    "sha": "85abb5893b83e37fc4451a0bf1376e809d88b333",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1822～1826 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 1ca69556 入反向索引——文件编辑面板范式重构系列）"
    }
   ],
   "1823": [
@@ -12463,6 +12473,34 @@
     "sha": "1ca69556250358fb5b71f96bffebe2a483deda52",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1822 文件编辑面板范式重构——文件版本优先（系列 cr-1822～1826）：会话消息流重放层退役（replayFiles/applySnapshots/editStepsOf 等 14 导出删，内容事实源 = 宿主落盘版本链），钻取式布局（概览清单 → 单文件版本列表 + diff），本会话净变更默认选中，比对改显式基准钉住（粘性，cr-1823/1824）；read 锚点新哈希 = 外部版本行、链缺口标注；清单源 fileSnapshots/list(metaOnly) ∪ 消息流路径；comfyWidth half → 880；他会话段头显会话标题、行副文内容指纹、清单行本会话 +N/-N（串行限流）；样式归一 kit .ui-row 行语言、容器去盒装（cr-1825/1826）；ac-edit-core 自 conversation 依赖摘除"
+   }
+  ],
+  "1827": [
+   {
+    "sha": "c83557d084d38954ca8b3b631c56cd576c74bd65",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1827 文件编辑面板代码容器根修——diff 结构化过 RPC + renderer 立 DiffView（系列 cr-1827/1829/1830）：ac-edit-core 增 generateDiffLines（kind + 双行号 + 文本，字符串 generateDiffString 变其派生——契约逐字节不变）+ formatDiffLines；fileVersions/diff 同帧并出 lines + diff；renderer 新建 DiffView（行内行号 / --num-w 容器变量 / 渲染上限 / plain 全文），FileEditsPanel 删正则反解析与 CRLF 补丁、手写 .fe-diff-* 行样式退役，ToolResultEdit 接 DiffView 并修 cr-1663 漏网（成功输出已无 edits_applied/diff，卡恒显「0 处替换」——改读 diff_added/removed、回落 readback）；全文行数口径 textLines 单源。cr-1829：行号格 border-box 下 min-width 被 padding 吃掉致 ctx/del/add 三类行参差 → content-box 定宽。cr-1830：双号并列列退役（用户裁决观感奇怪）→ 常见 diff 形态：unified 单栏单号列（缺省）/ split 双栏（左旧右新、空半凹嵌底、中线分界），面板工具条加单/双栏切换（<760 强制单栏）；修 .dv-half 无 min-width:0 致长行撑出半栏压到对侧文字"
+   }
+  ],
+  "1828": [
+   {
+    "sha": "69ba49f2b92e7af917e78e79cc7ad5ab996201f8",
+    "date": "2026-12-18",
+    "subject": "fix(edit): cr-1828 edit 失配诊断与行级统计的行尾口径收口——行尾诊断按需附加（仅文件或 old_string 含 CR 时附；统计改取归一化前文本，原对 normalized 统计两侧恒 CRLF=0 构造上零信息）+ countLineChanges 两侧归一 LF（CRLF 文件首次 edit 收敛行尾不再整文件虚计 +N/-M）"
+   }
+  ],
+  "1829": [
+   {
+    "sha": "c83557d084d38954ca8b3b631c56cd576c74bd65",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1827 文件编辑面板代码容器根修——diff 结构化过 RPC + renderer 立 DiffView（系列 cr-1827/1829/1830）：ac-edit-core 增 generateDiffLines（kind + 双行号 + 文本，字符串 generateDiffString 变其派生——契约逐字节不变）+ formatDiffLines；fileVersions/diff 同帧并出 lines + diff；renderer 新建 DiffView（行内行号 / --num-w 容器变量 / 渲染上限 / plain 全文），FileEditsPanel 删正则反解析与 CRLF 补丁、手写 .fe-diff-* 行样式退役，ToolResultEdit 接 DiffView 并修 cr-1663 漏网（成功输出已无 edits_applied/diff，卡恒显「0 处替换」——改读 diff_added/removed、回落 readback）；全文行数口径 textLines 单源。cr-1829：行号格 border-box 下 min-width 被 padding 吃掉致 ctx/del/add 三类行参差 → content-box 定宽。cr-1830：双号并列列退役（用户裁决观感奇怪）→ 常见 diff 形态：unified 单栏单号列（缺省）/ split 双栏（左旧右新、空半凹嵌底、中线分界），面板工具条加单/双栏切换（<760 强制单栏）；修 .dv-half 无 min-width:0 致长行撑出半栏压到对侧文字"
+   }
+  ],
+  "1830": [
+   {
+    "sha": "c83557d084d38954ca8b3b631c56cd576c74bd65",
+    "date": "2026-12-18",
+    "subject": "feat(webui): cr-1827 文件编辑面板代码容器根修——diff 结构化过 RPC + renderer 立 DiffView（系列 cr-1827/1829/1830）：ac-edit-core 增 generateDiffLines（kind + 双行号 + 文本，字符串 generateDiffString 变其派生——契约逐字节不变）+ formatDiffLines；fileVersions/diff 同帧并出 lines + diff；renderer 新建 DiffView（行内行号 / --num-w 容器变量 / 渲染上限 / plain 全文），FileEditsPanel 删正则反解析与 CRLF 补丁、手写 .fe-diff-* 行样式退役，ToolResultEdit 接 DiffView 并修 cr-1663 漏网（成功输出已无 edits_applied/diff，卡恒显「0 处替换」——改读 diff_added/removed、回落 readback）；全文行数口径 textLines 单源。cr-1829：行号格 border-box 下 min-width 被 padding 吃掉致 ctx/del/add 三类行参差 → content-box 定宽。cr-1830：双号并列列退役（用户裁决观感奇怪）→ 常见 diff 形态：unified 单栏单号列（缺省）/ split 双栏（左旧右新、空半凹嵌底、中线分界），面板工具条加单/双栏切换（<760 强制单栏）；修 .dv-half 无 min-width:0 致长行撑出半栏压到对侧文字"
    }
   ]
  }

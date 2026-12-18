@@ -1845,4 +1845,9 @@
 - 【cr-1824 2026-12-18 文件编辑面板三轮：钉住基准交互去突变——pin 钮常驻 + 激活态 + 基准行底色（v-if 切换致行高突变）；「本会话净变更」聚合行移出滚动列表为容器的兄弟节点（滚到底也可见）】
 - 【cr-1825 2026-12-18 文件编辑面板样式归一 kit 行语言：概览文件行 / 版本行 / 净变更聚合行迁 .ui-row（hover / 选中态 / 焦点环由 row.css 单源，自建行样式退役）；段头对齐 SessionList 桶头形态；分组计数 / GC 标注走 .ui-badge dim；钉住提示条改 FeedbackNotice 配方口径；去自建 rgba 分隔线】
 - 【cr-1826 2026-12-18 文件编辑面板：左栏版本列表容器去盒装（边框 + bg-surface 底退役——.ui-row 行语言「透明底无边框」，面板底色归宿主 aux 容器）】
+- 【cr-1827 2026-12-18 文件编辑面板代码容器根修：diff 结构化过 RPC（ac-edit-core generateDiffLines——字符串渲染派生自结构、双行号）+ renderer 立 DiffView（行内双行号 / --num-w / 渲染上限；FileEditsPanel 与 edit 工具卡并源——正则反解析 / CRLF 补丁 / 400 行内联 style 退役）；edit 卡徽章 cr-1663 后恒显「0 处替换」修正（改读 diff_added/removed，无 diff 文本时回落 readback）】
+- 【cr-1828 2026-12-18 edit 失配诊断与行级统计的行尾口径收口（账本 31k 次 edit 实证：行尾不是失配原因）——行尾诊断按需附加（文件与 old_string 双纯 LF 时省略），countLineChanges 两侧先归一 LF（CRLF 文件首次 edit 收敛行尾不再整文件虚计）】
+- 【cr-1829 2026-12-18 DiffView 行号列修：空单元格塌窄致 ctx/del/add 三类行列起点与正文起点参差（border-box 下 min-width 被 padding 吃掉）——改 content-box 定宽；旧号|新号两列补分界线（del 只在旧列、add 只在新列，无分界读作一个号槽像推偏）】
+- 【cr-1830 2026-12-18 DiffView 改常见 diff 形态：单栏（unified，单行号列——del 带旧号 / add 带新号 / ctx 新号）与双栏（split，左旧右新、del 行右侧留空 / add 行左侧留空）经 layout prop 切换；文件编辑面板工具条加「单栏 / 双栏」切换（per-面板记忆）；双号并列列退役（用户反馈观感奇怪，cr-1829 的分界线随之失去意义）】
+- 【cr-1831 2026-12-18 browser 工具新增 resize 动作：运行时改视口（width/height/mobile）供移动端调试】
 
