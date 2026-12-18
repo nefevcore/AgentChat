@@ -1,6 +1,6 @@
 {
- "scannedHead": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
- "generatedAt": "2026-12-18T23:36:41.544Z",
+ "scannedHead": "8d801f358300fc665ab57de072b1b7bab91718b2",
+ "generatedAt": "2026-12-18T23:45:20.565Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12995,11 +12995,28 @@
     "subject": "fix(cr-tool): cr-1864 sync 全量扫描超 execFileSync 缺省 maxBuffer——ENOBUFS 被吞成空投影；gitOk 补 maxBuffer 64MB + 扫描失败 fail-loud；--rebuild 重建投影"
    }
   ],
+  "1863": [
+   {
+    "sha": "8d801f358300fc665ab57de072b1b7bab91718b2",
+    "date": "2026-12-19",
+    "subject": "feat(datetime): cr-1863 日期锚改时间锚——时间行带 HH:MM、幂等粒度日→小时桶（.hour-anchor.json 存 YYYY-MM-DD HH 键）、label 统一「时间信息」：带时刻后日幂等会让模型手里的「当前时间」陈旧整个自然日（连续对话每轮 <1h 全天不刷新），小时桶把陈旧上界压回 1h 量级；两分支同前缀仅差间隔后缀（timeInfoLine = datetimeLine + 间隔）；extension.label 日期注入→时间注入。基座 shell.yml datetime 行 description 同步（ac-base-version 12→13）+ row-catalog 投影；e2e 三文件回显断言加时刻；设计文档 4 处与各包注释「日期锚」措辞同步（含 group-rhythm 三处与日幂等现实不符的「每次 run 已注入」注释）。单测 18 用例（+跨小时重注 / 午夜 h23 / hourKeyOf）"
+   },
+   {
+    "sha": "cabebbe40a8dff71d0410212981f8603e0e93567",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1864 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 a0af2255 入反向索引——sync 全量扫描 maxBuffer 修复 + 投影重建，修复 dd44d189 携入的空投影）。台账为共享 append-only：本次同时携入他会话在途的 cr-1863 索引行与 doing 态 meta（ac-datetime 日期锚改时间锚——其收口随该会话提交）"
+   }
+  ],
   "1864": [
    {
     "sha": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
     "date": "2026-12-19",
     "subject": "fix(cr-tool): cr-1864 sync 全量扫描超 execFileSync 缺省 maxBuffer——ENOBUFS 被吞成空投影；gitOk 补 maxBuffer 64MB + 扫描失败 fail-loud；--rebuild 重建投影"
+   },
+   {
+    "sha": "cabebbe40a8dff71d0410212981f8603e0e93567",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1864 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 a0af2255 入反向索引——sync 全量扫描 maxBuffer 修复 + 投影重建，修复 dd44d189 携入的空投影）。台账为共享 append-only：本次同时携入他会话在途的 cr-1863 索引行与 doing 态 meta（ac-datetime 日期锚改时间锚——其收口随该会话提交）"
    }
   ]
  }
