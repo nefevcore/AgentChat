@@ -102,13 +102,17 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     try {
       r = applyEditsToNormalizedContent(normalized, textEdits, filePath);
     } catch (err: unknown) {
-      // 失配诊断增强（画像 Ⓑ.2）：附文件与 old_string 的行尾形态统计——
-      // 一行诊断顶十次盲试（old_string 行尾问题 vs 内容问题立判）
+      // 失配诊断增强（画像 Ⓑ.2）：仅当磁盘文件或调用方原始 old_string 含 CR 时
+      // 附行尾形态统计（cr-1828：统计须取归一化**前**的文本——原实现对 normalized /
+      // textEdits 统计，两侧恒为 CRLF=0，整行构造上零信息；现双纯 LF 省略，含 CR
+      // 才有一眼判别价值）
       if (err instanceof Error && err.message.includes('未找到 old_string')) {
-        const olds = textEdits.map((e) => e.oldText).join('\n');
-        throw new Error(
-          `${err.message}\n行尾诊断：文件 ${describeLineEndings(normalized)}；old_string ${describeLineEndings(olds)}（edit 已自动把 CRLF 归一化为 LF 匹配，行尾不是失配原因——内容已变，须 read 重新对齐）`,
-        );
+        const rawOlds = batch.textEdits.map((e) => e.oldText).join('\n');
+        const eolDiag =
+          /\r/.test(repairedContent) || /\r/.test(rawOlds)
+            ? `\n行尾诊断：文件 ${describeLineEndings(repairedContent)}；old_string ${describeLineEndings(rawOlds)}（edit 已自动把 CRLF 归一化为 LF 匹配，行尾不是失配原因——内容已变，须 read 重新对齐）`
+            : '';
+        throw new Error(`${err.message}${eolDiag}`);
       }
       throw err;
     }

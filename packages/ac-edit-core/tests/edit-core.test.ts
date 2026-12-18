@@ -165,6 +165,9 @@ describe('变更摘要与 diff 文本（cr-1663：edit 成功路径只出摘要�
     // 写回共享尾行：仅首行变更（write 覆盖的最常见形态）
     expect(countLineChanges('old\nshared1\nshared2', 'new\nshared1\nshared2'))
       .toEqual({ added: 1, removed: 1 });
+    // cr-1828：CRLF → LF 行尾收敛不计增删；真改一行仍按 1/1 计
+    expect(countLineChanges('a\r\nb\r\n', 'a\nb\n')).toEqual({ added: 0, removed: 0 });
+    expect(countLineChanges('a\r\nb\r\n', 'a\nB\n')).toEqual({ added: 1, removed: 1 });
   });
 });
 
@@ -303,11 +306,24 @@ describe('Ⓑ：行尾归一化与 CR 双写治理（2026-09-21 画像）', () =
     expect(fs.readFileSync(file, 'utf-8')).toBe('one\nTWO\n');
   });
 
-  it('失配诊断：未命中错误含行尾统计与定位线索', async () => {
+  it('失配诊断：未命中错误含定位线索；文件与 old_string 双纯 LF 时不附行尾诊断（cr-1828）', async () => {
     const file = tmpFile('const target = 1;\nother = 2;\n');
     await expect(
       applyEditBatch(file, { textEdits: [{ oldText: 'const target = 1;\nwrong next = 3;', newText: 'X' }] }),
-    ).rejects.toThrow(/行尾诊断|定位线索/);
+    ).rejects.toThrow(/定位线索/);
+    await expect(
+      applyEditBatch(file, { textEdits: [{ oldText: 'const target = 1;\nwrong next = 3;', newText: 'X' }] }),
+    ).rejects.not.toThrow(/行尾诊断/);
+    // 文件含 CR → 附行尾诊断（行尾是否失配原因一眼可判）
+    const crlfFile = tmpFile('const target = 1;\r\nother = 2;\r\n');
+    await expect(
+      applyEditBatch(crlfFile, { textEdits: [{ oldText: 'const target = 1;\nwrong next = 3;', newText: 'X' }] }),
+    ).rejects.toThrow(/行尾诊断：文件 CRLF=2 LF=0 孤立CR=0；old_string CRLF=0/);
+    // 文件纯 LF、old_string 带 CRLF → 附诊断且 old_string 侧统计反映原始形态（非归一化后的 0）
+    const lfFile = tmpFile('const target = 1;\nother = 2;\n');
+    await expect(
+      applyEditBatch(lfFile, { textEdits: [{ oldText: 'const target = 1;\r\nwrong next = 3;', newText: 'X' }] }),
+    ).rejects.toThrow(/文件 CRLF=0 LF=2 孤立CR=0；old_string CRLF=1/);
   });
 
   it('repairDuplicatedCr 纯函数：\r{2,}\n 归一 + 计数', () => {

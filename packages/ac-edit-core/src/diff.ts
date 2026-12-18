@@ -7,6 +7,7 @@
 //   · countLineChanges   —— 整文件行级增删统计（write 覆盖 / str_replace_editor）
 // ============================================================
 
+import { normalizeToLF } from './line-ending.ts';
 import type { EditPosition } from './types.ts';
 
 // ============================================================
@@ -379,12 +380,14 @@ function renderDiff(
  * 整文件行级变更统计（unified diff 语义——前缀无关）：行 LCS 定位变更块，
  * 块内 old 侧全部计删除、new 侧全部计新增（与 generateDiffString 渲染的
  * -/+ 行数一致——write 覆盖同内容 0/0、改共享尾文件仅计差异块）。
+ * 两侧先归一 LF（cr-1828）：写回恒 LF 收敛，CRLF 文件首次 edit/write 即换行尾，
+ * 按 \n 切行会让未改行也带尾部 \r 而整文件计变更——行尾收敛不计入增删。
  */
 export function countLineChanges(a: string, b: string): { added: number; removed: number } {
   // 快路径：内容一致（write 覆盖同内容）——零成本短路
   if (a === b) return { added: 0, removed: 0 };
-  const oldLines = a.split('\n');
-  const newLines = b.split('\n');
+  const oldLines = normalizeToLF(a).split('\n');
+  const newLines = normalizeToLF(b).split('\n');
   const changes = computeChanges(oldLines, newLines);
   let added = 0;
   let removed = 0;
