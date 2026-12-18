@@ -11,6 +11,8 @@ import IconMessageCircle from '~icons/lucide/message-circle';
 import IconUsers from '~icons/lucide/users';
 import IconFolder from '~icons/lucide/folder';
 import IconColumns2 from '~icons/lucide/columns-2';
+import IconPanelLeftClose from '~icons/lucide/panel-left-close';
+import IconPanelLeftOpen from '~icons/lucide/panel-left-open';
 import IconActivity from '~icons/lucide/activity';
 import IconSettings from '~icons/lucide/settings';
 import IconMoreHorizontal from '~icons/lucide/more-horizontal';
@@ -219,6 +221,8 @@ export const iconMap: Record<string, Component> = {
   'external-link': IconExternalLink,
   'book-open': IconBookOpen,
   'columns-2': IconColumns2, // 单栏 / 双栏对照切换（cr-1830）
+  'panel-left-close': IconPanelLeftClose, // 收起左侧列（文件编辑面板版本列表，cr-1839）
+  'panel-left-open': IconPanelLeftOpen, // 展开左侧列（同上）
   star: IconStar,
   info: IconInfo,
   wrench: IconWrench,

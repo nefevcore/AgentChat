@@ -9,8 +9,7 @@
 //   不会覆盖 B（每个 pane 独立 seq 域，互不干扰）。
 // ============================================================
 import { ref, computed, watch, getCurrentInstance } from 'vue';
-import { useMarkdown } from 'ac-client-ui-renderer/client/api';
-import { hljs, ensureHljsLanguage, hljsLanguageVersion } from 'ac-client-ui-renderer/client/api';
+import { useMarkdown, highlightLinesOf, hljsLanguageVersion } from 'ac-client-ui-renderer/client/api';
 import { fetchWorkspaceFile, type ReadContext } from './workspaceFile.ts';
 import { preparePreviewHtml, rewriteHtmlRefs, dirOf, markdownPreviewDoc } from './htmlPreviewRefs.ts';
 
@@ -128,49 +127,6 @@ export function resolveViewKind(
   return previewModeOptions(path).includes(viewMode) ? viewMode : auto;
 }
 
-/**
- * 按行切分 hljs 高亮 HTML：跨行 <span>（块注释/模板串）行尾闭合、
- * 行首重开——颜色跨行延续且每行是平衡 HTML（可独立 v-html 渲染）。
- * 纯文本（无标签）路径 = 按换行直切。
- */
-export function splitHighlightedHtml(html: string): string[] {
-  if (!html) return [];
-  // 无标签快路径（hljs 不可识别语言 → 纯转义文本）
-  if (!html.includes('<')) return html.split('\n');
-  const out: string[] = [];
-  // 用占位符保护实体（&amp; 等不被行切分破坏——split 不动它们，此处无需处理）
-  let openTags: string[] = []; // 未闭合标签栈（跨行延续）
-  // 逐字符扫描太慢；按标签与换行 tokenize
-  const tokens = html.split(/(<[^>]+>)/);
-  let line = '';
-  for (const tk of tokens) {
-    if (tk === '\n') {
-      out.push(openTags.length ? `${line}${openTags.map(() => '</span>').join('')}` : line);
-      line = openTags.length ? openTags.join('') : '';
-      continue;
-    }
-    if (tk.startsWith('<')) {
-      if (tk.startsWith('</')) {
-        openTags.pop(); // hljs 输出规范：闭合与开标签严格配对
-      } else if (!tk.endsWith('/>')) {
-        openTags.push(tk);
-      }
-      line += tk;
-    } else {
-      // 文本 token：可能内含换行（split 只切标签，文本里的 \n 保留）
-      const parts = tk.split('\n');
-      for (let i = 0; i < parts.length; i++) {
-        if (i > 0) {
-          out.push(openTags.length ? `${line}${openTags.map(() => '</span>').join('')}` : line);
-          line = openTags.length ? openTags.join('') : '';
-        }
-        line += parts[i];
-      }
-    }
-  }
-  out.push(line);
-  return out;
-}
 
 /**
  * 单个文件预览的自取数内容逻辑。
@@ -261,28 +217,14 @@ export function useFilePreviewContent(
     return '/api/workspace/raw?' + parts.join('&');
   });
 
-  // 代码高亮
-  const highlightedCode = computed(() => {
-    if (!fileData.value || fileData.value.binary || isHtml.value || isImage.value) return '';
-    const lang = ext.value;
-    void hljsLanguageVersion.value; // 响应式依赖：冷门语言补齐后重算高亮
-    if (lang) void ensureHljsLanguage(lang);
-    if (lang && hljs.getLanguage(lang)) {
-      try {
-        return hljs.highlight(fileData.value.content, { language: lang }).value;
-      } catch { /* fallthrough */ }
-    }
-    // 转义 HTML
-    return fileData.value.content
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+  // 代码高亮 → 逐行 HTML（wrap 态行号跟随的前提：行号/代码同行渲染，每行一段
+  // 高亮 HTML；跨行标签平衡 + 语言补齐后重算归 renderer highlightLinesOf 单源，cr-1832）
+  const highlightedLines = computed<string[]>(() => {
+    const d = fileData.value;
+    if (!d || d.binary || isHtml.value || isImage.value) return [];
+    return highlightLinesOf(d.content, ext.value);
   });
 
-  // 按行切分高亮 HTML（wrap 态行号跟随的前提：行号/代码同行渲染，
-  // 每行一段高亮 HTML）。跨行标签平衡：hljs 的 <span> 可跨行（块注释/
-  // 模板串）——行尾闭合栈上开标签、行首重开，颜色在行边界无损延续。
-  const highlightedLines = computed<string[]>(() => splitHighlightedHtml(highlightedCode.value));
 
   // 实际命中路径（服务端回显 displayPath：数据根命中 = 请求形，工作区
   // 推导 = 绝对路径）——预览底部展示文件实际位置；取数前回落请求路径
@@ -387,7 +329,7 @@ export function useFilePreviewContent(
   return {
     loading, error, fileData,
     ext, fileName, isHtml, isImage, isMarkdown, isOffice, langLabel, displayPath,
-    imageSrc, officeSrc, highlightedCode, highlightedLines, previewHtml, previewMarkdownDoc,
+    imageSrc, officeSrc, highlightedLines, previewHtml, previewMarkdownDoc,
     codeLines, sizeDisplay, reload: loadFile, invalidate,
   };
 }

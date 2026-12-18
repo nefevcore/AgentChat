@@ -29,12 +29,12 @@ import { useClientContext } from 'ac-client-runtime';
 import { openLocalFile, openWith } from 'ac-client-ui-workspace/client/api';
 import { useOpenWithMenu, optionsFor, effectiveMainChoice } from 'ac-client-ui-workspace/client/api';
 import { OpenWithButton } from 'ac-client-ui-workspace/client/api';
-import { DiffView, type DiffViewLine, type DiffLayout } from 'ac-client-ui-renderer/client/api';
+import { DiffView, langOfPath, type DiffViewLine, type DiffLayout } from 'ac-client-ui-renderer/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { parseDialogId } from './feed.ts';
 import { useFeedStore } from './feedStore.ts';
 import {
-  extractFileEdits, sessionFilesOf, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf, textLines,
+  extractFileEdits, sessionFilesOf, fileBaseName, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf, textLines,
   type FileEditEvent, type VersionEntryLike, type VersionNode, type VersionGroup,
   type SessionDelta, type VersionLimits, type TimelineTruncation,
 } from './fileEdits.ts';
@@ -433,6 +433,9 @@ async function loadPane(key: string | null): Promise<void> {
   }
 }
 
+/** 右栏语法高亮语言（cr-1832）：按钻取文件扩展名派生——变更 / 全文两模式共用 */
+const paneLang = computed(() => (drillEntry.value ? langOfPath(drillEntry.value.path) : ''));
+
 /** 右窗格标签（所看版本的名——时间 + 身份，不用会漂的序号） */
 const paneLabel = computed(() => {
   const c = chain.value;
@@ -512,7 +515,6 @@ function toolLabel(n: VersionNode): string {
   if (n.kind === 'external') return '外部版本';
   return (n.tool !== null ? TOOL_LABEL[n.tool] : undefined) ?? n.tool ?? '编辑';
 }
-function baseName(p: string): string { return p.split(/[/\\]/).pop() || p; }
 function dirName(p: string): string {
   const idx = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
   return idx > 0 ? p.slice(0, idx + 1) : '';
@@ -592,6 +594,11 @@ const wrap = ref(false);
 const diffLayout = ref<DiffLayout>('unified');
 const effectiveLayout = computed<DiffLayout>(() => (ui.auxWidth < 760 ? 'unified' : diffLayout.value));
 function toggleLayout(): void { diffLayout.value = diffLayout.value === 'unified' ? 'split' : 'unified'; }
+/** 版本列表收起（cr-1839）：收起后 diff 占满面板宽——面板级记忆（与 wrap / diffLayout 同档：
+ *  钻取切换 / 选区卸载回缺省 = 展开）。步进钮（↑↓）在收起态仍可切版本——列表不在也能翻 */
+const listCollapsed = ref(false);
+watch(drillPath, () => { listCollapsed.value = false; });
+function toggleList(): void { listCollapsed.value = !listCollapsed.value; }
 const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }];
 </script>
 
@@ -635,7 +642,7 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
             @keydown.space.prevent="drill(f.path)"
           >
             <Icon name="file" :size="14" class="fe-file-icon" />
-            <span class="fe-file-name">{{ baseName(f.path) }}</span>
+            <span class="fe-file-name">{{ fileBaseName(f.path) }}</span>
             <span class="fe-file-dir">{{ dirName(f.path) }}</span>
             <span v-if="statOfPath(f.path)" class="fe-tl-stat" :title="'本会话净变更行数'"><span class="fe-add-num">+{{ statOfPath(f.path)!.added }}</span><span class="fe-del-num">/-{{ statOfPath(f.path)!.removed }}</span></span>
             <span class="fe-file-meta">
@@ -654,7 +661,11 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
           <Tooltip text="返回文件列表" placement="bottom">
             <IconAction icon="arrow-left" label="返回文件列表" :size="13" suppress-title @click="back" />
           </Tooltip>
-          <span class="fe-drill-name" :title="drillEntry.path">{{ baseName(drillEntry.path) }}</span>
+          <span class="fe-drill-name" :title="drillEntry.path">{{ fileBaseName(drillEntry.path) }}</span>
+          <!-- 版本列表收起 / 展开（cr-1839）：收起后 diff 占满；↑↓ 步进仍可切版本 -->
+          <Tooltip :text="listCollapsed ? '展开版本列表' : '收起版本列表'" placement="bottom">
+            <IconAction :icon="listCollapsed ? 'panel-left-open' : 'panel-left-close'" :label="listCollapsed ? '展开版本列表' : '收起版本列表'" :size="13" suppress-title :class="{ on: listCollapsed }" @click="toggleList" />
+          </Tooltip>
           <span class="fe-view-nav">
             <Tooltip text="更新的版本" placement="top">
               <IconAction icon="chevron-up" label="更新的版本" :size="13" suppress-title :disabled="stepDisabled(1)" @click="step(1)" />
@@ -711,10 +722,11 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
           <template v-else>暂无版本链——自文件首次被工具写入起记录</template>
         </div>
         <!-- 双栏：左版本列表（最新在上）+ 右 diff。窄面板（<560px）上下堆叠 -->
-        <div v-else class="fe-timeline" :class="{ stacked: ui.auxWidth < 560 }">
+        <div v-else class="fe-timeline" :class="{ stacked: ui.auxWidth < 560 && !listCollapsed, collapsed: listCollapsed }">
           <!-- 左栏 = 固定头（净变更一键还原 + 钉住提示）+ 滚动列表（cr-1824：
-               聚合行原在列表内随段滚动——滚到深处即不可见） -->
-          <div class="fe-tl-side">
+               聚合行原在列表内随段滚动——滚到深处即不可见）。v-show：收起态保留
+               滚动位 / 选中态（cr-1839） -->
+          <div v-show="!listCollapsed" class="fe-tl-side">
             <div class="fe-tl-side-head">
               <div
                 v-if="chain.delta"
@@ -789,8 +801,9 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
             <div class="fe-diff">
               <div v-if="paneLoading" class="fe-tl-hint"><BusyRing label="读取版本内容" /></div>
               <!-- DiffView（cr-1827）：结构化行直取——双行号 / 行号列宽 / 渲染上限归组件单源；
-                   plain = 全文视图（无符号与旧号列）。超大内容的完整版经上方复制 / 本地打开 -->
-              <DiffView v-else-if="pane.lines.length > 0" :lines="pane.lines" :wrap="wrap" :plain="pane.kind !== 'diff'" :layout="effectiveLayout" />
+                   plain = 全文视图（无符号与旧号列）；lang = 按文件扩展名语法高亮 + 行内词级变更区间
+                   （cr-1832）。超大内容的完整版经上方复制 / 本地打开 -->
+              <DiffView v-else-if="pane.lines.length > 0" :lines="pane.lines" :lang="paneLang" :wrap="wrap" :plain="pane.kind !== 'diff'" :layout="effectiveLayout" />
               <div v-else-if="pane.kind === 'unavailable'" class="fe-tl-hint">{{ pane.note || '内容未留档' }}</div>
               <div v-else class="fe-tl-hint">空文件</div>
             </div>
@@ -869,6 +882,8 @@ export default { name: 'FileEditsPanel' };
    窄面板（<560px，模板 stacked 类）上下堆叠——列表限高、diff 区吸收剩余 ── */
 .fe-timeline { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
 .fe-timeline.stacked { flex-direction: column; }
+/* 版本列表收起（cr-1839）：左栏 v-show 隐藏，gap 归零让 diff 贴左缘占满 */
+.fe-timeline.collapsed { gap: 0; }
 /* 左栏 = 固定头 + 滚动列表（cr-1824）。去盒装（cr-1826）：无边框、透明底——.ui-row 行语言
    本就是「透明底 + 无边框」，盒装卡片是铁律 6 禁新增的形态；面板底色归宿主 aux 容器 */
 .fe-tl-side {

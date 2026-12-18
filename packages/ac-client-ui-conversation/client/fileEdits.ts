@@ -199,8 +199,20 @@ export function sessionTitlesOf(singles: Array<{ id: string; title?: string }>):
  * 会话文件清单 = 快照路径（服务端首见事实，含新建文件）∪ 消息流成功
  * 编辑事件路径（快照 RPC 缺席时兜底；事件路径可能相对——由链 RPC 按会话
  * 上下文解析）。同键合并：快照路径胜出（绝对形态），事件提供计数 / 时刻。
- * 排序：末次编辑最近在前；无事件（仅快照）垫底按路径字典序。
+ * 排序（cr-1841）：按文件基名字典序（用户在清单里是按名找文件），同名按全路径；
+ * 原按末次编辑时刻倒序——每次写入后清单整体重排，正在找的文件会跳位。
  */
+
+/** 清单排序键：基名（最后一段）字典序，同基名按全路径——用真实 code point 序而非
+ *  localeCompare：路径比较要稳定、不随运行环境区域变（Windows / Linux 同清单同序） */
+export function fileBaseName(p: string): string {
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+  return i >= 0 ? p.slice(i + 1) : p;
+}
+function compareFileName(a: string, b: string): number {
+  const byBase = fileBaseName(a) < fileBaseName(b) ? -1 : fileBaseName(a) > fileBaseName(b) ? 1 : 0;
+  return byBase || (a < b ? -1 : a > b ? 1 : 0);
+}
 export function sessionFilesOf(snapshotPaths: string[], events: FileEditEvent[]): SessionFileEntry[] {
   const byKey = new Map<string, SessionFileEntry>();
   for (const p of snapshotPaths) {
@@ -215,7 +227,7 @@ export function sessionFilesOf(snapshotPaths: string[], events: FileEditEvent[])
     cur.edits += 1;
     if (ev.timestamp > cur.lastAt) cur.lastAt = ev.timestamp;
   }
-  return [...byKey.values()].sort((a, b) => (b.lastAt - a.lastAt) || a.path.localeCompare(b.path));
+  return [...byKey.values()].sort((a, b) => compareFileName(a.path, b.path));
 }
 
 // ------------------------------------------------------------ 

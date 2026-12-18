@@ -90,6 +90,25 @@ const DYNAMIC_ALIASES: Record<string, string> = {
   sass: 'scss',
 };
 
+/** 文件路径 → hljs 语言名（扩展名直传——hljs 别名覆盖 ts / tsx / js / py / yml /
+ *  ps1 / hpp…；此处只补别名缺口）。无扩展名 / 无点文件 = ''（不高亮） */
+const EXT_LANG: Record<string, string> = {
+  vue: 'xml', // 无专属语法：按标记语言近似（SFC 外层是标签）
+  svelte: 'xml',
+  txt: 'plaintext',
+  text: 'plaintext',
+  log: 'plaintext',
+  jsonc: 'json',
+  json5: 'json',
+  mdx: 'markdown',
+};
+export function langOfPath(path: string): string {
+  const base = path.split(/[/\\]/).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : ''; // 点文件（.gitignore）不算扩展
+  return ext ? (EXT_LANG[ext] ?? ext) : '';
+}
+
 /** 语言注册版本号：任何动态语言注册成功即递增（消费方据此重渲染补齐高亮） */
 export const hljsLanguageVersion = ref(0);
 

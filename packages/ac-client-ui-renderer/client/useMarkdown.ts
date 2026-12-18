@@ -670,6 +670,13 @@ function linkifyFilePaths(html: string): string {
     );
 }
 
+/** hljs 主题样式装配（幂等）：不经 markdown 管线直接渲染 hljs 输出的消费方
+ *  （DiffView 逐行高亮，cr-1832）在 setup 调一次——主题 <style> 原只随
+ *  useMarkdown 惰性装配，纯 diff 面板可能从未走过 markdown 渲染 */
+export function ensureHljsTheme(): void {
+    wireThemeDom();
+}
+
 export function useMarkdown() {
     wireThemeDom(); // 惰性 DOM 装配（node 求值安全——见 wireThemeDom 注）
     const md = getMarkdownInstance();

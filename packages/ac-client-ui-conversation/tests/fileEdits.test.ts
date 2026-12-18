@@ -9,7 +9,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
-  extractFileEdits, sessionFilesOf, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf, textLines,
+  extractFileEdits, sessionFilesOf, fileBaseName, buildVersions, groupVersions, sessionDeltaOf, timelineTruncation, fingerprint, sessionTitlesOf, textLines,
   type VersionEntryLike,
 } from '../client/fileEdits.ts';
 import type { ChatMessage } from '../client/types.ts';
@@ -115,16 +115,22 @@ describe('sessionFilesOf —— 会话文件清单（快照路径 ∪ 事件路�
   const ev = (path: string, timestamp: number, ok = true) =>
     ({ callId: `${path}-${timestamp}`, tool: 'edit', action: 'edit' as const, path, ok, agentId: 'a', timestamp });
 
-  it('快照路径胜出（绝对形态）；事件补计数 / 末次时刻；最近编辑在前，无事件按路径序垫底', () => {
+  it('快照路径胜出（绝对形态）；事件补计数 / 末次时刻；按文件基名字典序（cr-1841——时刻序会让清单随写入重排）', () => {
     const list = sessionFilesOf(
       ['C:\\w\\b.ts', 'C:\\w\\a.ts', 'C:\\w\\z.ts'],
       [ev('C:/w/a.ts', 300), ev('C:/w/b.ts', 500), ev('C:/w/a.ts', 100), ev('src/c.ts', 400)],
     );
     // 快照路径原样胜出（Windows 反斜杠形态）——事件侧正斜杠形态同键合并
-    expect(list.map((f) => f.path)).toEqual(['C:\\w\\b.ts', 'src/c.ts', 'C:\\w\\a.ts', 'C:\\w\\z.ts']);
-    expect(list[0]).toMatchObject({ edits: 1, lastAt: 500 });
-    expect(list[2]).toMatchObject({ edits: 2, lastAt: 300 });
+    expect(list.map((f) => f.path)).toEqual(['C:\\w\\a.ts', 'C:\\w\\b.ts', 'src/c.ts', 'C:\\w\\z.ts']);
+    expect(list[0]).toMatchObject({ edits: 2, lastAt: 300 });
+    expect(list[1]).toMatchObject({ edits: 1, lastAt: 500 });
     expect(list[3]).toMatchObject({ edits: 0, lastAt: 0 });
+  });
+
+  it('同基名按全路径定序；fileBaseName 取末段（两种分隔符）', () => {
+    const list = sessionFilesOf(['C:\\w\\src\\m.ts', 'C:\\w\\lib\\m.ts', 'C:\\w\\B.ts'], []);
+    expect(list.map((f) => f.path)).toEqual(['C:\\w\\B.ts', 'C:\\w\\lib\\m.ts', 'C:\\w\\src\\m.ts']);
+    expect(list.map((f) => fileBaseName(f.path))).toEqual(['B.ts', 'm.ts', 'm.ts']);
   });
 
   it('失败事件不计也不入清单；空路径跳过', () => {

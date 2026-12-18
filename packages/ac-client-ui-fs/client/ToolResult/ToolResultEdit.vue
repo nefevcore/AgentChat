@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CodeCard, DiffView, parseDiffText } from 'ac-client-ui-renderer/client/api';
+import { CodeCard, DiffView, parseDiffText, langOfPath } from 'ac-client-ui-renderer/client/api';
 import { BusyRing } from '@agentchat/webui-kit';
 
 const props = defineProps<{
@@ -10,16 +10,16 @@ const props = defineProps<{
 }>();
 
 // 文件路径：结果里的 path/file，或调用参数里的 file_path/filePath/path
-const fileName = computed(() => {
-  const p = String(
-    props.data.path
-    || props.data.file
-    || props.data.file_path
-    || props.data.filePath
-    || ''
-  );
-  return p.split(/[/\\]/).pop() || p || '(未知)';
-});
+const filePath = computed(() => String(
+  props.data.path
+  || props.data.file
+  || props.data.file_path
+  || props.data.filePath
+  || ''
+));
+const fileName = computed(() => filePath.value.split(/[/\\]/).pop() || filePath.value || '(未知)');
+/** diff 体语法高亮语言（cr-1832：按文件扩展名——与文件编辑面板同源 langOfPath） */
+const diffLang = computed(() => langOfPath(filePath.value));
 
 /**
  * 变更统计徽章（cr-1827）：cr-1663 起成功输出不再带 edits_applied / diff 文本，
@@ -65,7 +65,7 @@ const copySource = computed(() => (hasDiffMarkers.value ? diffText.value : plain
         <BusyRing :size="13" />
         <span class="edit-loading-text">正在应用编辑...</span>
       </div>
-      <DiffView v-else-if="hasDiffMarkers" :lines="diffLines" :wrap="wrap" class="edit-diff-body" />
+      <DiffView v-else-if="hasDiffMarkers" :lines="diffLines" :lang="diffLang" :wrap="wrap" class="edit-diff-body" />
       <pre v-else-if="plainText" class="edit-plain-text">{{ plainText }}</pre>
     </template>
   </CodeCard>
