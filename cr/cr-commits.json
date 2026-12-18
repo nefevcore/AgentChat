@@ -1,6 +1,6 @@
 {
- "scannedHead": "57ac5059df29347084d5a339a413a9689a83474f",
- "generatedAt": "2026-12-18T16:17:34.203Z",
+ "scannedHead": "0964b3eecb1d1b222fa7f073d2a22178260e73d4",
+ "generatedAt": "2026-12-18T16:34:19.305Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12896,6 +12896,18 @@
     "sha": "57ac5059df29347084d5a339a413a9689a83474f",
     "date": "2026-12-19",
     "subject": "fix(webui): cr-1857 会话头任务/子Agent chip 角标改「活跃数优先」+ 子Agent chip 间歇性不渲染根修"
+   },
+   {
+    "sha": "ad14cbe102cbc9b76e1d5b29d1187f35b8487087",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1857 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 57ac5059 入反向索引——会话头 chip 角标活跃数优先 + 子Agent chip 间歇性不渲染根修）"
+   }
+  ],
+  "1859": [
+   {
+    "sha": "0964b3eecb1d1b222fa7f073d2a22178260e73d4",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1859 会话头弹层互斥——kit useClickOutside 收编 6 处手写「点外关闭」，连续点两控件不再重叠"
    }
   ]
  }

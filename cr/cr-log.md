@@ -1877,4 +1877,5 @@
 - 【cr-1856 2026-12-18 fix(webui): TokenGauge 在途估算 inflightTokensSince 兼容直播行 toolCalls 平铺形态（{id,name,arguments}——历史行为 OpenAI 形态 {function:{name,arguments}}）；此前 run 进工具步即 TypeError → token-gauge 条目崩溃退位、控件消失且不自动复位（cr-1838 引入）】
 - 【cr-1857 2026-12-19 fix(webui): 会话头任务/子Agent chip 角标改「活跃数优先」——有运行中任务显活跃数（红底），无活跃显总数（中性档）；此前恒显总数，运行中时读数与直觉不符】
 - 【cr-1858 2026-12-19 archive 触发检测从链尾 run-settled 移到每轮收束点 turn-settled（轮间让位）：goal 续轮把链跑占满整段目标期致检测 starvation、上下文一路涨到模型硬上限 400（mathematician~mathematician 12-18）——整理轮插队头、压缩边界落定后再取下一批】
+- 【cr-1859 2026-12-19 fix(webui): 会话头弹层互斥——连续点击两个控件（任务 chip / 子Agent chip / Token 面板 / 更多菜单）两弹层重叠：6 处各自手写点外关闭且触发器 @click.stop 挡住 document 监听，先开者收不到关闭信号；收编为 kit useClickOutside（模块级唯一打开登记 + 捕获阶段监听），开新即关旧】
 
