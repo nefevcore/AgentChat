@@ -145,8 +145,10 @@ function gitRoot() {
   } catch { return null; }
 }
 
+// maxBuffer 与 gitOut 同值（64MB）：sync 在 scannedHead 失祖时回落全量 git log（约 0.8MB、2000+ 提交），
+// 已超 execFileSync 缺省上限——此前 ENOBUFS 被 catch 吞成 null，sync 把上一版投影写成空壳（cr-1864）
 function gitOk(args, root) {
-  try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+  try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }); }
   catch { return null; }
 }
 
@@ -189,7 +191,10 @@ function doSync(rebuild, persist = true) {
     }
   }
   if (range.length) {
-    const out = gitOk(['log', '--date=short', '--format=%H%x1f%ad%x1f%s%x1f%b%x1e', ...range], root) || '';
+    const out = gitOk(['log', '--date=short', '--format=%H%x1f%ad%x1f%s%x1f%b%x1e', ...range], root);
+    // 扫描失败 fail-loud：「没扫到」绝不落成空投影覆盖上一版（cr-1864 实锤）
+    if (out == null) die('sync：git log 扫描失败（' + range.join(' ') + '）——投影未落盘');
+
     for (const rec of out.split('\x1e')) {
       const parts = rec.split('\x1f');
       if (parts.length < 3) continue;
