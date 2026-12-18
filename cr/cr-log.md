@@ -1869,4 +1869,5 @@
 - 【cr-1848 2026-12-18 fix(run-code): cr-1818 文案残留收口——run_code 工具 description 首句与括注仍写「return 或 log 回上下文 / log 沿途收集 / log 各行按序合成返回」、vars 段名名单仍写「不是保留字/全局名/tools/lib/log」（cr-1818 已放行 log 为合法段名）、max_output_bytes 与 global-config / defaults / protocol.ts / tool.ts 的输出预算口径仍写「单条 log」——统一改 console（条目）；tool-catalog / row-catalog 重生成】
 - 【cr-1849 2026-12-18 运行跟踪面板 aux 选区归一：矩阵入口降级为标题栏 IconAction、节点分类色中性化（运行中主色 / 等人中警示）、状态字取墨色档、全令牌化、空节点统一隐藏（运行中除外）、终态首批 5 条 + 展开更多、子Agent 四段模板去重】
 - 【cr-1850 2026-12-18 会话头任务 / 子Agent chip 状态位取色归一（图标状态档 / 小字墨色档，与 cr-1849 面板同口径）+ 展开更多配方收回 kit（.ui-expand-more——SessionList 与运行跟踪面板双份实现并源）】
+- 【cr-1851 2026-12-18 运行跟踪 rail 徽章计数口径改会话态——运行中 + 排队中 + 等人中三桶求和（原只计运行中；后台任务 / 子Agent 不计，用户裁决）】
 

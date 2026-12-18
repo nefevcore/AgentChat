@@ -1,6 +1,6 @@
 {
- "scannedHead": "527512da7e0c4e3866dd48a6804967d9015cded7",
- "generatedAt": "2026-12-18T14:05:18.399Z",
+ "scannedHead": "c2f3aa9d48ba3c7937650fffdc11203c15b273c7",
+ "generatedAt": "2026-12-18T14:11:13.131Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12763,6 +12763,11 @@
     "sha": "527512da7e0c4e3866dd48a6804967d9015cded7",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1849 + cr-1850 运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit"
+   },
+   {
+    "sha": "444d6d29de92953b7cfb3b45f4c95725c2fe7d59",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1849 / cr-1850 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 527512da 入反向索引——运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit）"
    }
   ],
   "1850": [
@@ -12770,6 +12775,18 @@
     "sha": "527512da7e0c4e3866dd48a6804967d9015cded7",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1849 + cr-1850 运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit"
+   },
+   {
+    "sha": "444d6d29de92953b7cfb3b45f4c95725c2fe7d59",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1849 / cr-1850 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 527512da 入反向索引——运行跟踪面板 aux 选区归一 + 会话头 chip 状态位按位拆档 + 展开更多配方收回 kit）"
+   }
+  ],
+  "1851": [
+   {
+    "sha": "c2f3aa9d48ba3c7937650fffdc11203c15b273c7",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1851 运行跟踪 rail 徽章计数口径改会话态——运行中 + 排队中 + 等人中三桶求和（原只计运行中，「等人中」在 rail 不可见；后台任务 / 子Agent 不计，用户裁决）；口径抽纯函数 sessionActivityCount（projectActivity 三桶互斥，和即会话数），badge 调它；activity-projection 测试追加三桶和 = 会话数非条数 + 快照缺席 = 0。验证：runview 14 用例 / layout 徽章消费面 44 用例全绿；typecheck / webui:typecheck / eslint / check:deps 零错误；build:channel rev 67ffc4b135305bfa + restart_host 真机徽章 2 = 运行中节点 2。"
    }
   ]
  }
