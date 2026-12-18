@@ -1862,4 +1862,5 @@
 - 【cr-1841 2026-12-18 文件编辑面板清单按文件名排序（基名 localeCompare，同名按路径）——末次编辑时刻不再决定顺序（用户按名找文件，时刻序让清单每次写入后重排）】
 - 【cr-1842 2026-12-18 boot-v3 reload 重装 rev 变化行前先 dispose 旧 fiber——此前旧 fiber 持有的 Service（sessions/roster/groups 等）未卸载即装新行，同名服务注册抛错→行装载失败被跳过→该域整片消失（restart_host 后会话头/会话区丢失根因）】
 - 【cr-1843 2026-12-18 fix(webui): 上下文占用弹层「归档对话」按钮忙态门改读分区级 streaming——全局 turnInProgress 被他会话 run 点亮即本会话归档入口恒禁用（回复进行中，结束后再归档）】
+- 【cr-1844 2026-12-18 webui-v3 行热重载对带 Service 的前端行从未成立——裁决：就地重物化路径退役，非隔离行集合/entry 变化（新增·rev 变化·移除）= 整页重 boot（装配序列即生命周期，main.ts 启动链只在 boot 跑一次）；流式窗口内推迟重 boot（cr-846 守卫同款：llm/delta 末帧 2.5s）；isolated 行 rev 变化仍就地重建 iframe、移除即回收；wire/rebuilt 帧与 modules.invalidate/forget 无消费方死面清除；cr-1842 dispose 修复随路径退役，用例改锁真机形态】
 

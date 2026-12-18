@@ -1,6 +1,6 @@
 {
- "scannedHead": "966ef3124f0086fb82459a1412dc0f7039b2e2e8",
- "generatedAt": "2026-12-18T10:55:19.096Z",
+ "scannedHead": "9aed1b24b8b2053c6d30f08bf2e5cce1639d8202",
+ "generatedAt": "2026-12-18T11:38:54.340Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3956,6 +3956,13 @@
     "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
     "date": "2026-12-15",
     "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   }
+  ],
+  "846": [
+   {
+    "sha": "9aed1b24b8b2053c6d30f08bf2e5cce1639d8202",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1844 行热重载对带 Service 的前端行从未成立——就地重物化路径退役，非隔离行集合/entry 变化（新增·rev 变化·移除）= 整页重 boot：boot-v3 reload() 改为重拉 wire 比对（rebootPage 缺省 location.reload，rebootBlocked 推迟门 + 每秒重判，推迟期间基线不动）；main.ts 接流式窗口守卫（llm/delta 末帧 2.5s 内不刷，cr-846 守卫同款；后台标签不推迟）；isolated 行 entry 换 = 重建 iframe、移除 = 回收（卸载面此前从未拆件）；wire/rebuilt 帧广播与 modules.forget/invalidate 无消费方死面清除（生产装配从未开 watch，该帧一次未发）；main.ts cr-846 死注释删除。根因：rev 变化行就地重装时旧 fiber 未卸 → 新 ConversationService 同名 provide 抛错 → 行被跳过 → 会话头/输入框/仪表整片消失（cr-1842 直接根因）；补 dispose 后新 Service 是无人 init 的空状态（sessions.init() 等启动链只在 boot 跑一次）→ 会话区 empty-chat——裁决 A 整页重 boot 为主 + C 流式推迟守卫，B 补齐各行生命周期否决（长期腐化点）。测试：boot.test reload 用例重写锁真机形态（Service 行 rev 变化 → 重 boot 且 apply 只跑一次、新增/移除 → 重 boot、纯样式就地、isolated 重建/回收、推迟门）——HEAD 版副本探针红：applies=2 · channel=err · service \"svcProbe\" has been registered；旧用例修前亦绿的缺口（内层 ctx.plugin 未 await）闭合；cr-1842 置 drop。文档：webui-v3.md §4.3.3 应用语义 / 裁决五修正注 / §4.9 / §9.2 生效链 / §9.4 卸载升级 / 架构图 / 状态行；调研报告收口归档 archive/webui。验证：webui:typecheck / check:deps / 定向 eslint / test:unit 618 文件 5414 用例全绿；双构建后真机 restart_host——rev 不变零动作、rev 变化页面自动重 boot（window 标记消失、todo 指新 rev、.session-token-gauge/.chat-header 在场、无 empty-chat、[boot-v3] 行级错误 0），还原探针后再次重 boot 回原 rev"
    }
   ],
   "848": [
@@ -12615,6 +12622,11 @@
     "sha": "23db942c8930201469022ce62d711ba0af63149e",
     "date": "2026-12-18",
     "subject": "chore(cr): cr-1832~1842 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 aa063271 入反向索引——文件编辑面板代码容器二轮系列 cr-1832/1833/1834/1836/1837/1839/1840/1841；cr-1835 双栏视觉分隔与 cr-1842 boot-v3 reload 由各自作者收口）"
+   },
+   {
+    "sha": "9aed1b24b8b2053c6d30f08bf2e5cce1639d8202",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1844 行热重载对带 Service 的前端行从未成立——就地重物化路径退役，非隔离行集合/entry 变化（新增·rev 变化·移除）= 整页重 boot：boot-v3 reload() 改为重拉 wire 比对（rebootPage 缺省 location.reload，rebootBlocked 推迟门 + 每秒重判，推迟期间基线不动）；main.ts 接流式窗口守卫（llm/delta 末帧 2.5s 内不刷，cr-846 守卫同款；后台标签不推迟）；isolated 行 entry 换 = 重建 iframe、移除 = 回收（卸载面此前从未拆件）；wire/rebuilt 帧广播与 modules.forget/invalidate 无消费方死面清除（生产装配从未开 watch，该帧一次未发）；main.ts cr-846 死注释删除。根因：rev 变化行就地重装时旧 fiber 未卸 → 新 ConversationService 同名 provide 抛错 → 行被跳过 → 会话头/输入框/仪表整片消失（cr-1842 直接根因）；补 dispose 后新 Service 是无人 init 的空状态（sessions.init() 等启动链只在 boot 跑一次）→ 会话区 empty-chat——裁决 A 整页重 boot 为主 + C 流式推迟守卫，B 补齐各行生命周期否决（长期腐化点）。测试：boot.test reload 用例重写锁真机形态（Service 行 rev 变化 → 重 boot 且 apply 只跑一次、新增/移除 → 重 boot、纯样式就地、isolated 重建/回收、推迟门）——HEAD 版副本探针红：applies=2 · channel=err · service \"svcProbe\" has been registered；旧用例修前亦绿的缺口（内层 ctx.plugin 未 await）闭合；cr-1842 置 drop。文档：webui-v3.md §4.3.3 应用语义 / 裁决五修正注 / §4.9 / §9.2 生效链 / §9.4 卸载升级 / 架构图 / 状态行；调研报告收口归档 archive/webui。验证：webui:typecheck / check:deps / 定向 eslint / test:unit 618 文件 5414 用例全绿；双构建后真机 restart_host——rev 不变零动作、rev 变化页面自动重 boot（window 标记消失、todo 指新 rev、.session-token-gauge/.chat-header 在场、无 empty-chat、[boot-v3] 行级错误 0），还原探针后再次重 boot 回原 rev"
    }
   ],
   "1843": [
@@ -12622,6 +12634,18 @@
     "sha": "966ef3124f0086fb82459a1412dc0f7039b2e2e8",
     "date": "2026-12-18",
     "subject": "fix(webui): cr-1843 上下文占用弹层「归档对话」按钮忙态门改读分区级 streaming——全局 turnInProgress 被他会话 run 点亮（后台 Agent run / 定时任务 / 另一标签页刚发过消息后切走，ask_questions / approval 帧亦置位）即本会话空闲时归档入口恒禁用（disabled + 「回复进行中，结束后再归档」，表现为「点击无效」）。门（handleCompress 早退 / :disabled）由 chatStore.turnInProgress → turnActive（分区级 getDialog(id).streaming——与仪表实时读数同源；cr-1838 已判该全局信号不可判本会话实时态，按钮自旧会话头迁入时门未随换源）；tooltip / aria 三份手写三元且与门各写一份 → 并源 archiveActionText；compressPending 门不动。验证：webui:typecheck / check:deps / 定向 eslint / test:unit 618 文件 5413 用例全绿；build:channel 后 restart_host 重扫，浏览器复核他会话 run 在跑时本会话按钮 disabled=false"
+   },
+   {
+    "sha": "8b0973ffe1a15d9aaaa812a4bdccb2be9b9b67a9",
+    "date": "2026-12-18",
+    "subject": "chore(cr): cr-1843 台账入索引 + meta 收口 + cr-commits 投影同步（功能提交 966ef312 入反向索引——上下文占用弹层「归档对话」按钮忙态门修）"
+   }
+  ],
+  "1844": [
+   {
+    "sha": "9aed1b24b8b2053c6d30f08bf2e5cce1639d8202",
+    "date": "2026-12-18",
+    "subject": "fix(webui): cr-1844 行热重载对带 Service 的前端行从未成立——就地重物化路径退役，非隔离行集合/entry 变化（新增·rev 变化·移除）= 整页重 boot：boot-v3 reload() 改为重拉 wire 比对（rebootPage 缺省 location.reload，rebootBlocked 推迟门 + 每秒重判，推迟期间基线不动）；main.ts 接流式窗口守卫（llm/delta 末帧 2.5s 内不刷，cr-846 守卫同款；后台标签不推迟）；isolated 行 entry 换 = 重建 iframe、移除 = 回收（卸载面此前从未拆件）；wire/rebuilt 帧广播与 modules.forget/invalidate 无消费方死面清除（生产装配从未开 watch，该帧一次未发）；main.ts cr-846 死注释删除。根因：rev 变化行就地重装时旧 fiber 未卸 → 新 ConversationService 同名 provide 抛错 → 行被跳过 → 会话头/输入框/仪表整片消失（cr-1842 直接根因）；补 dispose 后新 Service 是无人 init 的空状态（sessions.init() 等启动链只在 boot 跑一次）→ 会话区 empty-chat——裁决 A 整页重 boot 为主 + C 流式推迟守卫，B 补齐各行生命周期否决（长期腐化点）。测试：boot.test reload 用例重写锁真机形态（Service 行 rev 变化 → 重 boot 且 apply 只跑一次、新增/移除 → 重 boot、纯样式就地、isolated 重建/回收、推迟门）——HEAD 版副本探针红：applies=2 · channel=err · service \"svcProbe\" has been registered；旧用例修前亦绿的缺口（内层 ctx.plugin 未 await）闭合；cr-1842 置 drop。文档：webui-v3.md §4.3.3 应用语义 / 裁决五修正注 / §4.9 / §9.2 生效链 / §9.4 卸载升级 / 架构图 / 状态行；调研报告收口归档 archive/webui。验证：webui:typecheck / check:deps / 定向 eslint / test:unit 618 文件 5414 用例全绿；双构建后真机 restart_host——rev 不变零动作、rev 变化页面自动重 boot（window 标记消失、todo 指新 rev、.session-token-gauge/.chat-header 在场、无 empty-chat、[boot-v3] 行级错误 0），还原探针后再次重 boot 回原 rev"
    }
   ]
  }

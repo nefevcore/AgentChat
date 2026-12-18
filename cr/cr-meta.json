@@ -3720,7 +3720,7 @@
    ]
   },
   "1842": {
-   "status": "doing",
+   "status": "drop",
    "scopes": [
     "#webui"
    ],
@@ -3734,6 +3734,16 @@
    ],
    "refs": [
     1838
+   ]
+  },
+  "1844": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1842,
+    846
    ]
   }
  }
