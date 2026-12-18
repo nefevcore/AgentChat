@@ -45,21 +45,52 @@ export function gaugeDialogIdOf(data: GaugeViewShape): DialogId | null {
   return data.agentId && data.form !== 'group' ? directDialog(data.agentId) : null;
 }
 
+/** 单条工具调用的（名, 参数文本）——两形态归一（cr-1856）：直播行是平铺形态
+ *  {id, name, arguments}（feed-core 预备卡 / 子调用登记），历史行是契约的
+ *  OpenAI 形态 {function:{name, arguments}}。此前只按 OpenAI 形态取
+ *  c.function.name，run 进工具步即 TypeError → 仪表席位崩溃退位、控件消失
+ *  且不自动复位。坏条目（两者皆缺）按 0 计——估算面不得炸渲染。 */
+function toolCallText(c: unknown): { name: string; args: string } {
+  const tc = (c !== null && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+  const fn = (tc.function !== null && typeof tc.function === 'object' ? tc.function : {}) as Record<string, unknown>;
+  const flatName = tc.name;
+  const nestedName = fn.name;
+  const name = typeof flatName === 'string' ? flatName : typeof nestedName === 'string' ? nestedName : '';
+  const raw = fn.arguments !== undefined ? fn.arguments : tc.arguments;
+  let args = '';
+  try {
+    const text = typeof raw === 'string' ? raw : raw === undefined ? '' : JSON.stringify(raw);
+    args = typeof text === 'string' ? text : '';
+  } catch { args = ''; }
+  return { name, args };
+}
+
 /** run 中在途增量估算（cr-1838——P+delta 的 delta 搬到前端）：末步真实 prompt
  *  覆盖到该步请求为止，其后新落的行（步输出正文 / 思考 / 工具调用参数 /
  *  在途流式 / 注入体）按与后端同款启发式估算。工具结果行只计 content（结果
  *  正文）；工具调用参数只计 agent 行的 toolCalls（工具行的 arguments 是同一
  *  调用的渲染副本，不计防双计）。from = 上次 prompt 采样时的行数（当时存量
- *  行均已被该 prompt 覆盖）；行数回缩（截断 / 删除）→ 0。 */
+ *  行均已被该 prompt 覆盖）；行数回缩（截断 / 删除）→ 0。
+ *  防御式（cr-1856）：本函数在 computed 内跑，任一坏行抛错 = 席位退位
+ *  （控件消失不自动复位）——单行估算异常按 0 计并继续。 */
 export function inflightTokensSince(rows: ChatMessage[] | undefined, from: number): number {
-  if (!rows || from >= rows.length) return 0;
+  // Array.isArray 而非 truthy：feed 的 rawMessages 以 reactive 代理出现，且本函数
+  // 在席位 computed 内跑——入参形状不可信（真机数据面防御，非类型面）
+  const list = rows as unknown;
+  if (!Array.isArray(list) || from >= list.length) return 0;
   let n = 0;
-  for (let i = from; i < rows.length; i++) {
-    const m = rows[i];
-    n += estimateTokens(m.content) + estimateTokens(m.thinking ?? m.reasoning_content) + estimateTokens(m.contextContent);
-    if (m.role !== 'tool' && m.toolCalls) {
-      for (const c of m.toolCalls) n += estimateTokens(c.function.name) + estimateTokens(c.function.arguments);
-    }
+  for (let i = Math.max(0, from); i < list.length; i++) {
+    const m = list[i] as ChatMessage | null | undefined;
+    if (m === null || typeof m !== 'object') continue;
+    try {
+      n += estimateTokens(m.content) + estimateTokens(m.thinking ?? m.reasoning_content) + estimateTokens(m.contextContent);
+      if (m.role !== 'tool' && Array.isArray(m.toolCalls)) {
+        for (const c of m.toolCalls) {
+          const { name, args } = toolCallText(c);
+          n += estimateTokens(name) + estimateTokens(args);
+        }
+      }
+    } catch { /* 单行估算异常不影响其余行 */ }
   }
   return n;
 }

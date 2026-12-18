@@ -30,6 +30,24 @@ describe('inflightTokensSince（cr-1838 run 中在途行估算）', () => {
     expect(inflightTokensSince(rows, 0)).toBe(want + estimateTokens('旧'));
   });
 
+  it('cr-1856：直播行平铺 toolCall（{id,name,arguments}）与历史 OpenAI 形态同计；坏条目 / 坏行不炸（席位退位根因锁）', () => {
+    const live = row({ id: 'L', content: '', toolCalls: [
+      { id: 'p1', name: 'read', arguments: {}, result: '', preparing: true, running: true } as never,
+      { id: 'c2', type: 'function', function: { name: 'grep', arguments: '{"pattern":"x"}' } },
+    ] });
+    const hist = row({ id: 'H', content: '', toolCalls: [{ id: 'c3', type: 'function', function: { name: 'ls', arguments: '{}' } }] });
+    const want = estimateTokens('read') + estimateTokens('{}') + estimateTokens('grep') + estimateTokens('{"pattern":"x"}')
+      + estimateTokens('ls') + estimateTokens('{}');
+    expect(inflightTokensSince([live, hist], 0)).toBe(want);
+    // 坏条目：null / 非对象 / 两者皆缺 / 不可序列化 arguments —— 按 0 计不抛
+    const bad = row({ id: 'B', content: '', toolCalls: [null, 42, {}, { name: 'ok', arguments: { a: 1 } }] as never });
+    expect(inflightTokensSince([bad], 0)).toBe(estimateTokens('ok') + estimateTokens('{"a":1}'));
+    const cyclic: Record<string, unknown> = {}; cyclic.self = cyclic;
+    expect(() => inflightTokensSince([row({ id: 'C', content: '', toolCalls: [{ name: 'x', arguments: cyclic }] as never })], 0)).not.toThrow();
+    // 坏行：null / 非对象条目跳过
+    expect(inflightTokensSince([null as never, row({ id: 'D', content: '正文' })], 0)).toBe(estimateTokens('正文'));
+  });
+
   it('from 越界 / 行集缺席 → 0（行数回缩不外推）', () => {
     expect(inflightTokensSince(undefined, 0)).toBe(0);
     expect(inflightTokensSince([row({ content: 'a' })], 1)).toBe(0);
