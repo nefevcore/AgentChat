@@ -40,7 +40,8 @@ export interface PSessionRecord {
   /** ReAct 步记录（agent 回复行；M18 #6——刷新后按步重建工具卡片） */
   steps?: PSessionStep[];
   /** steps 为摘要形（cr-1511：服务端 steps:'summary' 投影——大字段截断 +
-   *  占位；展开链栏时按 run 经 session/steps 拉全量换身） */
+   *  占位，reasoning 全文随行（cr-1853）；展开链栏时按 run 经 session/steps
+   *  拉全量换身） */
   stepsSummary?: boolean;
   /** 多模态附件引用（入站消息行；刷新后恢复附件 chips） */
   attachments?: PMediaAttachment[];

@@ -177,24 +177,32 @@ function isThinkingStreamingNow(sIdx: number): boolean {
   return !a.content.trim() && !a.toolCalls?.length;
 }
 
-/** 懒加载登记（cr-1511）：同 run 已发起不重复请求 */
+/** 懒加载在途登记（cr-1511）：同 run 请求在途不重复；落地即释放——收束
+ *  重拉把已换身的行再换成摘要行时（stepsLazy 复现）须能再次发起 */
 const lazyRequested = new Set<string>();
 function toggleExpand(): void {
   isExpanded.value = !isExpanded.value;
   // A1 停靠：登记用户手动切换（重挂载/切回时 chainExpandInit 取回）
   if (props.itemKey) noteChainExpanded(props.itemKey, isExpanded.value);
-  // cr-1511 步懒加载：展开链栏时，轮内摘要行（stepsLazy）按 run 拉全量换身
-  //（feed 侧按 run 扫分区定位——UI 层不持分区键）
-  if (isExpanded.value) {
-    for (const s of props.turn.steps) {
-      const run = s.assistant.runId;
-      if (run && s.assistant.stepsLazy === true && !lazyRequested.has(run)) {
-        lazyRequested.add(run);
-        void feed.loadRunSteps(run);
-      }
-    }
+}
+/** cr-1511 步懒加载：链栏展开 ∧ 轮内有摘要行（stepsLazy）→ 按 run 拉全量换身
+ *  （feed 侧按 run 扫分区定位——UI 层不持分区键）。cr-1853 改 watch 驱动：
+ *  「展开」不止用户点击一入口——流式轮默认展开、停靠位展开重挂载、展开态下
+ *  收束重拉换入摘要行，此前都绕过 toggleExpand，工具卡停在占位。 */
+function requestLazySteps(): void {
+  if (!isExpanded.value) return;
+  for (const s of props.turn.steps) {
+    const run = s.assistant.runId;
+    if (!run || s.assistant.stepsLazy !== true || lazyRequested.has(run)) continue;
+    lazyRequested.add(run);
+    void feed.loadRunSteps(run).finally(() => { lazyRequested.delete(run); });
   }
 }
+watch(
+  [isExpanded, () => props.turn.steps.some((s) => s.assistant.stepsLazy === true)],
+  requestLazySteps,
+  { immediate: true },
+);
 
 // ── 大 run 分段（cr-1528 → cr-1530 按卡数预算 → cr-1546 头尾双窗）──
 // 头尾双窗 + 两段式展开：首建头尾各 14 张卡；第一次点击两侧各扩到 48 张

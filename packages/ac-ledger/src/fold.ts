@@ -149,9 +149,9 @@ function liteRow(r: ViewRow): ViewRow {
 /**
  * 步摘要投影：链栏收起时前端只消费小字段——步数/用时/速率（runMs /
  * apiMs / usage）、思考预览（前 80 字）、工具卡标题与错误文案（name /
- * args 摘要 / 信封 ok+error）。全文 reasoning / output / 长参数是展开态
- * 才渲染的大头（实测单 run tool result 1.5MB + reasoning 663KB），从历史
- * 载荷剥离；展开链栏时按 run 经 session/steps 拉全量换身。
+ * args 摘要 / 信封 ok+error）。全文 output / 长参数是展开态才渲染的大头
+ * （实测单 run tool result 1.5MB），从历史载荷剥离；展开链栏时按 run 经
+ * session/steps 拉全量换身。reasoning 全文随行不剥（cr-1853，见段末）。
  * 占位形状保持信封可解析：parseToolResult 按 ok:boolean 判信封——output
  * 换占位对象不破收起态 status 判定；truncated 标记是前端区分「摘要」与
  * 「真值」的判据。
@@ -168,9 +168,15 @@ function liteRow(r: ViewRow): ViewRow {
  * 经 session/steps 换身），但 **summary 骨架必须留**——run_code 卡以 summary
  * 在场判「已执行完」，占位换掉它 = 卡永远转圈（「程序执行中…」）。
  * summary.trace 不渲染（cr-764），摘要态剔除。
+ * cr-1853：**reasoning 不截**——思考卡的主展示面就是 reasoning 正文（展开态
+ * 全文渲染），剥成 200 字预览 = 卡半损（cr-1529 同款判据）。此前靠展开链栏经
+ * session/steps 懒加载换身补全，但触发点只绑在用户点击 toggleExpand 一处：
+ * 流式轮默认展开、停靠位展开重挂载、展开态下收束重拉把直播行换成摘要行——
+ * 三个「已展开」入口都不经点击，思考卡就停在 200 字（用户实锤：回放读不到
+ * 思考）。体积实测（20 会话 5 轮首屏）：全文 reasoning 只让 summary 载荷
+ * +10~20%，大头在工具结果——省那点字节不值得让主展示面依赖一条易断的链。
  */
 export const STEP_SUMMARY = {
-  reasoningChars: 200,
   contentChars: 600,
   fieldChars: 1024,
 } as const;
@@ -205,9 +211,7 @@ export interface StepSummaryMarker {
 
 export function summarizeStep(s: ProjectedStep, isLast = false): ProjectedStep {
   let out: ProjectedStep = s;
-  if (typeof s.reasoning === 'string' && s.reasoning.length > STEP_SUMMARY.reasoningChars) {
-    out = { ...out, reasoning: s.reasoning.slice(0, STEP_SUMMARY.reasoningChars) };
-  }
+  // cr-1853：reasoning 不截——思考卡主展示面（见上方设计注释）
   // cr-1519：末步正文 = 终稿，收起态主展示面——不截（见上方设计注释）
   if (!isLast && s.content.length > STEP_SUMMARY.contentChars) {
     out = { ...out, content: s.content.slice(0, STEP_SUMMARY.contentChars) };

@@ -65,7 +65,7 @@ describe('foldSessionCached：指纹命中复用、文件变化失效', () => {
 });
 describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
   const LONG = 'x'.repeat(10 * 1024);
-  it('summarizeStep：reasoning/content/args 截断，result 信封保 ok/error、output 换占位', () => {
+  it('summarizeStep：content/args 截断、reasoning 全文保留（cr-1853），result 信封保 ok/error、output 换占位', () => {
     const s = summarizeStep({
       content: 'c'.repeat(2000), reasoning: 'r'.repeat(2000), stepId: 'run-1:0', reasoningMs: 1234,
       toolCalls: [
@@ -75,7 +75,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
       ],
     });
     expect(s.content).toHaveLength(STEP_SUMMARY.contentChars);
-    expect(s.reasoning).toHaveLength(STEP_SUMMARY.reasoningChars);
+    expect(s.reasoning).toBe('r'.repeat(2000)); // cr-1853：思考卡主展示面不截
     expect(s.stepId).toBe('run-1:0'); // 小字段全留
     expect(s.reasoningMs).toBe(1234);
     const [a, b, c] = s.toolCalls!;
@@ -85,13 +85,13 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(b!.result).toEqual({ ok: false, error: '炸了' }); // 错误信封小 → 原样
     expect(c!.result).toEqual({ ok: true, output: 'small' }); // 小结果不动
   });
-  it('cr-1519：末步（isLast）content 不截——终稿全量；reasoning / args 照摘要', () => {
+  it('cr-1519：末步（isLast）content 不截——终稿全量；args 照摘要、reasoning 全文（cr-1853）', () => {
     const s = summarizeStep({
       content: '终稿'.repeat(1000), reasoning: 'r'.repeat(2000),
       toolCalls: [{ id: 'a', name: 'read', arguments: JSON.stringify({ p: LONG }), result: { ok: true, output: { text: LONG } } }],
     }, true);
     expect(s.content).toHaveLength(2000); // 全量
-    expect(s.reasoning).toHaveLength(STEP_SUMMARY.reasoningChars); // 照截
+    expect(s.reasoning).toBe('r'.repeat(2000)); // cr-1853：reasoning 不截
     expect((JSON.parse(s.toolCalls![0]!.arguments) as { p: string }).p).toHaveLength(STEP_SUMMARY.fieldChars); // 照裁
     expect(s.toolCalls![0]!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } });
   });
@@ -153,7 +153,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(fullStepped.stepsSummary).toBeUndefined();
     expect((fullStepped.steps![0]!.reasoning ?? '').length).toBe(LONG.length);
     expect(sumStepped.stepsSummary).toBe(true);
-    expect(sumStepped.steps![0]!.reasoning).toHaveLength(STEP_SUMMARY.reasoningChars);
+    expect(sumStepped.steps![0]!.reasoning).toBe(LONG); // cr-1853：summary 档 reasoning 全文随行
     expect(sum.find((r) => r.role === 'user')?.stepsSummary).toBeUndefined();
   });
   it('runStepsOf：按 run 取全量步（与全量视图行 steps 深等）；未知 run → null', async () => {
