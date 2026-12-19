@@ -69,7 +69,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
   .ui-modal { align-items: stretch; }
   .ui-modal-panel {
     width: 100vw; min-width: 100vw; max-width: 100vw;
-    height: 100dvh; max-height: 100dvh;
+    /* 高度同法（cr-1873）：min/max 钳住 height 传参——桌面定高弹窗在窄屏仍全屏 */
+    min-height: 100dvh; height: 100dvh; max-height: 100dvh;
     border-radius: 0; border: 0; box-shadow: none;
     padding-top: var(--safe-top, 0px);
   }

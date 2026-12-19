@@ -8,9 +8,10 @@
 // 套 Modal）与首启向导第 2 步（LlmStep 内嵌）共用本件。
 //
 // props：pools（全池快照——守门/条目引用判读）；editingName（null=
-// 新建；string=编辑名）。emits：save(name, entry)（调用方落盘）/
-// cancel / models-cache(name, models)（注册路径读取的服务端缓存
-// 回写——调用方并入池落盘）。
+// 新建；string=编辑名）；embedded（cr-1873：嵌进向导底栏——隐自带
+// 取消/保存，保存经 expose 的 submit 由宿主调用）。emits：save(name,
+// entry)（调用方落盘）/ cancel / models-cache(name, models)（注册路径
+// 读取的服务端缓存回写——调用方并入池落盘）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
@@ -26,6 +27,8 @@ const props = defineProps<{
   pools: Record<string, PoolEntry>;
   /** 编辑目标名（null = 新建） */
   editingName: string | null;
+  /** 嵌入形态（cr-1873）：不出自带取消/保存——保存动作由宿主底栏经 submit 调用 */
+  embedded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -306,6 +309,8 @@ async function saveEntry() {
 }
 
 const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
+
+defineExpose({ submit: saveEntry });
 </script>
 
 <template>
@@ -384,7 +389,7 @@ const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
       </div>
     </div>
     <div v-if="error" class="pool-error">{{ error }}</div>
-    <div class="pool-form-actions">
+    <div v-if="!embedded" class="pool-form-actions">
       <Button variant="ghost" @click="emit('cancel')">取消</Button>
       <Button variant="primary" @click="saveEntry">保存</Button>
     </div>

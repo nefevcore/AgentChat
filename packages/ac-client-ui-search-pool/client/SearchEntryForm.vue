@@ -7,7 +7,8 @@
 // 弹窗（SearchPoolManager 套 Modal）与首启向导第 3 步共用本件。
 //
 // props：pools（全池快照）；schemas（provider → schema）；editingName
-//（null=新建）。emits：save(name, entry) / cancel。
+//（null=新建）；embedded（cr-1873：嵌进向导底栏——隐自带取消/保存，保存
+// 经 expose 的 submit 由宿主调用）。emits：save(name, entry) / cancel。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
@@ -23,6 +24,8 @@ const props = defineProps<{
   schemas: Record<string, any[]>;
   /** 编辑目标名（null = 新建） */
   editingName: string | null;
+  /** 嵌入形态（cr-1873）：不出自带取消/保存——保存动作由宿主底栏经 submit 调用 */
+  embedded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -145,6 +148,8 @@ async function saveEntry() {
 }
 
 const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
+
+defineExpose({ submit: saveEntry });
 </script>
 
 <template>
@@ -165,7 +170,7 @@ const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
       </div>
     </div>
     <div v-if="error" class="pool-error">{{ error }}</div>
-    <div class="pool-form-actions">
+    <div v-if="!embedded" class="pool-form-actions">
       <Button variant="ghost" @click="emit('cancel')">取消</Button>
       <Button variant="primary" @click="saveEntry">保存</Button>
     </div>
