@@ -10,7 +10,8 @@
 // ============================================================
 import { ref, computed, watch, getCurrentInstance } from 'vue';
 import { useMarkdown, highlightLinesOf, hljsLanguageVersion } from 'ac-client-ui-renderer/client/api';
-import { fetchWorkspaceFile, type ReadContext } from './workspaceFile.ts';
+import { formatFileSize } from '@agentchat/webui-kit';
+import { contextQuery, fetchWorkspaceFile, type ReadContext } from './workspaceFile.ts';
 import { preparePreviewHtml, rewriteHtmlRefs, dirOf, markdownPreviewDoc } from './htmlPreviewRefs.ts';
 
 interface FileData {
@@ -156,8 +157,6 @@ export function useFilePreviewContent(
   // 是否为 HTML 文件
   const isHtml = computed(() => ['html', 'htm'].includes(ext.value));
 
-  // 是否为 Office 文档（@vue-office 前端渲染域：docx/xlsx/pptx 家族）
-  const isOffice = computed(() => OFFICE_EXTS.has(ext.value));
 
   // 是否为图片（IMAGE_EXTS 单源——能力检查/视图分派/此处三元消费同一词表）
   const isImage = computed(() => IMAGE_EXTS.has(ext.value));
@@ -203,19 +202,17 @@ export function useFilePreviewContent(
     return '';
   });
 
-  // Office 文档渲染源：raw 直链 URL（@vue-office 三组件的 string src
-  // 一律按 URL 取数〔excel 侧 XHR、docx 侧 fetch——base64 串会被当 URL
-  // 请求〕，故传链不传 base64 载荷；组件经同源 raw 端点拉字节流，天然
-  // 命中 HTTP 缓存。displayPath = 数据根命中回显的请求形路径）。
-  const officeSrc = computed(() => {
-    const d = fileData.value;
-    if (!d) return '';
-    const parts = ['path=' + encodeURIComponent(d.path || path.value)];
+  // raw 直链（读面上下文透传——与 /api/workspace/file 同一推导基准）：Office
+  // 渲染源（@vue-office 三组件的 string src 一律按 URL 取数〔excel 侧 XHR、
+  // docx 侧 fetch——base64 串会被当 URL 请求〕，故传链不传 base64 载荷；组件经
+  // 同源 raw 端点拉字节流，天然命中 HTTP 缓存）+ HTML「在新窗口打开」同链
+  //（cr-1867 前只带 path，工作区推导命中的相对路径在新窗口 404）。
+  // path 取数据根命中回显的请求形路径（displayPath），取数前回落请求路径。
+  const rawUrl = computed(() => {
     const ctx = context();
-    if (ctx.agentId) parts.push('agentId=' + encodeURIComponent(ctx.agentId));
-    if (ctx.conversationId) parts.push('conversationId=' + encodeURIComponent(ctx.conversationId));
-    return '/api/workspace/raw?' + parts.join('&');
+    return `/api/workspace/raw?path=${encodeURIComponent(fileData.value?.path || path.value)}${contextQuery(ctx, '&')}`;
   });
+  const officeSrc = computed(() => (fileData.value ? rawUrl.value : ''));
 
   // 代码高亮 → 逐行 HTML（wrap 态行号跟随的前提：行号/代码同行渲染，每行一段
   // 高亮 HTML；跨行标签平衡 + 语言补齐后重算归 renderer highlightLinesOf 单源，cr-1832）
@@ -263,14 +260,8 @@ export function useFilePreviewContent(
     return lines;
   });
 
-  // 文件大小格式化
-  const sizeDisplay = computed(() => {
-    if (!fileData.value) return '';
-    const bytes = fileData.value.size;
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  });
+  // 文件大小格式化（kit formatFileSize 并源——cr-1867 前本地重写一份）
+  const sizeDisplay = computed(() => (fileData.value ? formatFileSize(fileData.value.size) : ''));
 
   // 加载文件（请求序号守卫：pane 内 filePath 不变，守卫在 enabled
   // 翻转重载与组件卸载在途丢弃两个场景起作用）
@@ -328,8 +319,8 @@ export function useFilePreviewContent(
 
   return {
     loading, error, fileData,
-    ext, fileName, isHtml, isImage, isMarkdown, isOffice, langLabel, displayPath,
-    imageSrc, officeSrc, highlightedLines, previewHtml, previewMarkdownDoc,
+    fileName, isHtml, langLabel, displayPath,
+    imageSrc, officeSrc, rawUrl, highlightedLines, previewHtml, previewMarkdownDoc,
     codeLines, sizeDisplay, reload: loadFile, invalidate,
   };
 }

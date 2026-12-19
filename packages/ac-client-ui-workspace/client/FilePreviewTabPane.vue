@@ -1,5 +1,7 @@
 <!-- FilePreviewTabPane.vue —— 多 tab 预览的单 pane（一 tab 一文件）
-  内容逻辑 = filePreviewContent.ts composable（与 Modal 单一逻辑源）。
+  内容逻辑 = filePreviewContent.ts composable（单一逻辑源）。
+  cr-1867 归一：语言徽章 / 重试钮 / 错误图标归 kit，字号 / 圆角令牌化；
+  头部可折行（窄屏名称不再被动作区挤成省略号）；「在新窗口打开」带读面上下文。
   pane 常驻 v-show（保活——切 tab 不丢滚动/展开态）；enabled 门 =
   面板展开 && 本 pane 激活（首次激活才取数；已取数不重复请求）。
   头部动作（复制/本地打开）在各 pane 顶栏——tab 级动作随内容走。
@@ -8,7 +10,7 @@
   不出现在下拉里）。 -->
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount, onMounted } from 'vue';
-import { BusyRing, Icon, IconAction, Select, Tooltip, toastError } from '@agentchat/webui-kit';
+import { BusyRing, Button, Icon, IconAction, Select, Tooltip, toastError } from '@agentchat/webui-kit';
 import {
   useFilePreviewContent,
   previewModeOptions,
@@ -42,8 +44,8 @@ const props = defineProps<{
 }>();
 
 const {
-  loading, error, fileData, fileName, langLabel, isHtml, isImage, isMarkdown, isOffice,
-  imageSrc, officeSrc, highlightedLines, previewHtml, previewMarkdownDoc, codeLines, sizeDisplay, displayPath, invalidate, reload,
+  loading, error, fileData, fileName, langLabel, isHtml,
+  imageSrc, officeSrc, rawUrl, highlightedLines, previewHtml, previewMarkdownDoc, codeLines, sizeDisplay, displayPath, invalidate, reload,
 } = useFilePreviewContent(
   () => props.path,
   () => ({ agentId: props.fallbackAgentId, conversationId: props.conversationId }),
@@ -144,7 +146,7 @@ async function doOpen(id: string) {
     <div class="fpt-head">
       <div class="fpt-head-info">
         <span class="fpt-name" :title="displayPath">{{ fileName }}</span>
-        <span class="fpt-lang">{{ langLabel }}</span>
+        <span class="ui-badge info fpt-lang">{{ langLabel }}</span>
         <span v-if="sizeDisplay" class="fpt-size">{{ sizeDisplay }}</span>
       </div>
       <div class="fpt-head-actions">
@@ -186,9 +188,11 @@ async function doOpen(id: string) {
             @click="copyContent"
           />
         </Tooltip>
+        <!-- 新窗口打开：raw 直链带读面上下文（与 officeSrc 同源 rawUrl——此前只带
+             path，工作区推导命中的相对路径在新窗口 404） -->
         <Tooltip v-if="isHtml" text="在新窗口打开" placement="bottom">
           <a
-            :href="`/api/workspace/raw?path=${encodeURIComponent(path)}`"
+            :href="rawUrl"
             target="_blank"
             class="ui-icon-action"
             aria-label="在新窗口打开"
@@ -201,15 +205,13 @@ async function doOpen(id: string) {
     <div class="fpt-body">
       <div v-if="loading" class="fpt-loading">
         <BusyRing :size="18" />
-        <span>加载中...</span>
+        <span>加载中…</span>
       </div>
 
       <div v-else-if="error" class="fpt-error">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-        </svg>
+        <Icon name="alert-circle" :size="20" />
         <span>{{ error }}</span>
-        <button class="fpt-error-retry" @click="reload">重试</button>
+        <Button variant="ghost" size="sm" @click="reload">重试</Button>
       </div>
 
       <!-- HTML 预览（sandbox 仅 allow-scripts——同 Modal 安全基线；previewHtml = 相对引用
@@ -277,6 +279,10 @@ async function doOpen(id: string) {
 /* ── pane 头部 ── */
 .fpt-head {
   display: flex;
+  /* 可折行：窄屏（手机 390px）动作区整行落到名称行之下——不折时名称被
+     动作区挤成省略号（FileEditsPanel .fe-toolbar 同思路） */
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -289,27 +295,23 @@ async function doOpen(id: string) {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1;
+  /* basis auto：折行判定按内容实宽参与（flex:1 的 basis 0 会让名称区先被
+     压缩到省略号而动作区永不换行） */
+  flex: 1 1 auto;
 }
 .fpt-name {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.fpt-lang {
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--primary-light);
-  color: var(--primary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
+/* 语言徽章（形态归 kit .ui-badge info——基色 primary-strong 过 4.5 线；原自建
+   primary 字 on primary-light 底按默认 nebula 令牌仅 4.02:1）；本地只留行尾不收缩 */
+.fpt-lang { flex-shrink: 0; }
 .fpt-size {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--text-3);
   white-space: nowrap;
   flex-shrink: 0;
@@ -318,11 +320,21 @@ async function doOpen(id: string) {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-shrink: 0;
+  margin-left: auto; /* 头部折行时动作区贴右（自有行） */
+  /* 动作区自身可折且可收缩到容器宽：面板拖到 MIN_AUX 180 时内容宽 160 < 动作区
+     192——不收缩则整块溢出被 overflow 裁掉（FileEditsPanel .fe-toolbar 同教训） */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-1);
 }
 /* ── 格式下拉 + icon 动作钮已迁 kit Select/IconAction（cr-192）；
       此处仅留宿主态修饰（选中/错误/开启色 + 紧凑尺寸）── */
-/* Select 紧凑档：头部工具行高度 22px 档 */
+/* Select 紧凑档：头部工具行高度 22px 档；根宽度回 auto（kit .ui-sel 为表单语境的
+   width:100%——在可折行动作区里会按容器宽占满首行，把其余钮挤到下一行） */
+.fpt-mode-select { width: auto; }
 .fpt-head-actions :deep(.ui-sel-trigger) { height: 22px; padding: 0 6px; font-size: var(--fs-xs); }
 .fpt-head-actions :deep(.ui-sel-value) { min-width: 28px; }
 /* IconAction 态色：copied=ok、error=err、on（换行开）=primary 高亮 */
@@ -333,23 +345,6 @@ async function doOpen(id: string) {
 .fpt-head-actions :deep(.ui-icon-action.spin) .ui-icon svg { animation: fpt-spin 0.9s linear infinite; }
 @keyframes fpt-spin { to { transform: rotate(360deg); } }
 
-/* 错误区重试按钮（保留文字按钮形态——大点击目标） */
-.fpt-error-retry {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--bg-surface);
-  color: var(--text-2);
-  cursor: pointer;
-  font-size: 12px;
-  transition: all 0.15s;
-}
-.fpt-error-retry:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
 
 /* ── 内容区 ── */
 .fpt-body {
@@ -365,7 +360,7 @@ async function doOpen(id: string) {
   padding: 40px 20px;
   gap: 10px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 /* 内容区等待位归 kit BusyRing（独立等待位 :size="18"，相邻文案承担语义） */
 .fpt-error {
@@ -376,7 +371,7 @@ async function doOpen(id: string) {
   padding: 40px 20px;
   gap: 10px;
   color: var(--err);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .fpt-iframe {
   display: block; /* inline 基线空隙（~7px descender）会撑出 body 溢出——双滚动条根源之一 */
@@ -394,13 +389,14 @@ async function doOpen(id: string) {
   justify-content: center;
   padding: 16px;
   min-height: 200px;
-  background: repeating-conic-gradient(rgba(255,255,255,0.03) 0% 25%, transparent 0% 50%) 50% / 20px 20px;
+  /* 透明棋盘（图片透明区可辨）：中性 text-3 低 α——原白色 0.03 在亮色底不可见 */
+  background: repeating-conic-gradient(rgba(var(--text-3-rgb), 0.06) 0% 25%, transparent 0% 50%) 50% / 20px 20px;
 }
 .fpt-image {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
 }
 /* ── 代码视图（行式布局）：每行 = [行号][代码] 同格 ──
    wrap 态：行内折行，行高随折行数增长——行号钉在行首恒对齐；
@@ -413,7 +409,7 @@ async function doOpen(id: string) {
   padding: 10px 0;
   /* 字族/字号与聊天代码块（markdown.css .md-code-block）对齐 */
   font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Monaco', 'Consolas', monospace;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.6;
 }
 .fpt-code-row {
@@ -454,7 +450,7 @@ async function doOpen(id: string) {
 /* 纯文本视图：无衬线字体（区别于代码视图的等宽栈） */
 .fpt-code-wrap.fpt-plain {
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .fpt-code-wrap.fpt-plain .fpt-code-line {
   font-family: inherit;
@@ -462,12 +458,13 @@ async function doOpen(id: string) {
 
 /* ── 底部路径 ── */
 .fpt-foot {
-  padding: 4px 10px;
+  padding: var(--space-1) 10px;
   border-top: 1px solid var(--line);
   flex-shrink: 0;
+  line-height: 16px; /* 路径行 fs-2xs 配 16px 行高——原继承 24px 把底栏撑到 33px */
 }
 .fpt-path {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--text-3);
   font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Monaco', 'Consolas', monospace;
   word-break: break-all;

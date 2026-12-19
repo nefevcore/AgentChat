@@ -105,16 +105,19 @@ export const useWorkspaceTreeStore = defineStore('workspaceTree', () => {
     return conversationId ? `c:${conversationId}` : agentId ? `a:${agentId}` : '';
   }
 
-  /** 切换/设定当前树基准（同 key 且已有状态 = 幂等；key 不在册则建空态、加载根层
-   *  并重铺持久化展开态（恢复链按深度序逐层懒加载）。 */
+  /** 切换/设定当前树基准（同 key 且状态在册且未出错 = 幂等；key 不在册则建空态、
+   *  加载根层并重铺持久化展开态（恢复链按深度序逐层懒加载）。出错态不幂等：
+   *  同 key 再入（面板收起重开 / 错误态重试钮）即重载根层——cr-1867 前幂等早退
+   *  放过错误态，宿主重启期一次抖动的红字粘滞到换会话/刷新。 */
   async function setContext(agentId: string, conversationId: string): Promise<void> {
     const key = contextKey(agentId, conversationId);
-    // 幂等判据 = key 相同且状态已在册（初态 currentKey='' 与目标 '' 相同
+    const st = trees.value[key];
+    // 幂等判据 = key 相同且状态在册且未出错（初态 currentKey='' 与目标 '' 相同
     // 但无状态——不能早退，否则根层永不加载）
-    if (currentKey.value === key && trees.value[key]) return;
+    if (currentKey.value === key && st && !st.error) return;
     currentKey.value = key;
-    if (!trees.value[key]) {
-      trees.value[key] = registeredState(key);
+    if (!st) trees.value[key] = registeredState(key);
+    if (!st || st.error) {
       await loadDir(key, '', true);
       await restoreExpanded(key);
     }

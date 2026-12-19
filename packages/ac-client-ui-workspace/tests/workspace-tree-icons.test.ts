@@ -2,7 +2,7 @@
 // ac-client-ui-workspace/tests/workspace-tree-icons.test.ts —— 树图标纯函数（cr-833）
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { extOf, collectFileExts } from '../client/workspaceTreeIcons.ts';
+import { extOf, collectFileExts, fileIconOf } from '../client/workspaceTreeIcons.ts';
 import type { TreeNode } from '../client/workspaceTreeStore.ts';
 
 describe('extOf（文件名 → 扩展名）', () => {
@@ -31,5 +31,15 @@ describe('collectFileExts（树快照 → 扩展名集合）', () => {
       { name: '加载失败：x', type: 'more' },
     ];
     expect(collectFileExts(tree)).toEqual(new Set(['ts', 'md', 'vue', 'json']));
+  });
+});
+
+describe('fileIconOf（文件类型静态图标表，cr-1867 自组件迁入）', () => {
+  it('按扩展名分派；点文件取点后缀（.gitignore → git）；无扩展名 / 未知 = 中性 file', () => {
+    expect(fileIconOf('a.ts')).toEqual({ icon: 'code', color: '#4a90d9' });
+    expect(fileIconOf('README.MD').icon).toBe('book-open');
+    expect(fileIconOf('.gitignore').icon).toBe('git-branch');
+    expect(fileIconOf('Makefile')).toEqual({ icon: 'file', color: '' });
+    expect(fileIconOf('x.unknownext')).toEqual({ icon: 'file', color: '' });
   });
 });

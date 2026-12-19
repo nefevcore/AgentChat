@@ -27,8 +27,9 @@ import WorkspaceTreeHost from './WorkspaceTreeHost.vue';
 import { usePreviewTabsStore } from './previewTabs.ts';
 import { jsonFetch, contextQuery } from './workspaceFile.ts';
 
-// 多 tab 预览面板（异步：node 环境消费本模块不求值 .vue 视图链）
-const FilePreviewPanelHostAsync = defineAsyncComponent(() => import('./FilePreviewPanelHost.vue'));
+// 多 tab 预览面板（异步：node 环境消费本模块不求值 .vue 视图链；宽度绑线
+// ui.auxPaneStyle 住面板根——纯透传宿主 FilePreviewPanelHost 随 cr-1867 并入退役）
+const FilePreviewPanelAsync = defineAsyncComponent(() => import('./FilePreviewPanel.vue'));
 
 /** 用户工作区条目（契约随行走——原 webui api/files.ts 门面已退役〔M28 §4.2〕） */
 export interface Workspace {
@@ -174,7 +175,7 @@ export const workspaceClientPlugin = clientPlugin({
     // FilePreviewHost（overlay 宿主）watch 开 tab + 显式选区 + 展开。
     ctx.slots.register('aux-sidebar', {
       id: 'webui-domain-workspace.preview',
-      component: FilePreviewPanelHostAsync,
+      component: FilePreviewPanelAsync,
       meta: {
         def: {
           id: 'preview',
@@ -183,7 +184,7 @@ export const workspaceClientPlugin = clientPlugin({
           active: () => {
             try { return usePreviewTabsStore().panelOpen; } catch { return false; }
           },
-          component: FilePreviewPanelHostAsync,
+          component: FilePreviewPanelAsync,
           rail: {
             icon: 'file-text',
             title: '文件预览',

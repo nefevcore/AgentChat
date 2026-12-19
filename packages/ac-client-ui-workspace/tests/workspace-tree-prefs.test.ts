@@ -167,4 +167,27 @@ describe('workspaceTreeStore：展开态持久化与刷新恢复', () => {
     expect(prefs.loadExpanded('a:ag1').size).toBe(0);
     expect(prefs.loadExpanded('c:s1')).toEqual(new Set(['a']));
   });
+
+  it('根层加载失败 → 错误态；同 key 再入（面板收起重开 / 重试钮）重载根层并回放展开态；成功态仍幂等', async () => {
+    prefs.saveExpanded('c:s1', ['a']);
+    prefs.flushExpanded();
+    const store = storeMod.useWorkspaceTreeStore();
+    // 首次：根层失败（fixture 暂时整体缺失）——此前幂等早退放过错误态，红字粘滞
+    const rootFixture = FIXTURE[''];
+    delete FIXTURE[''];
+    await store.setContext('', 's1');
+    expect(store.current.error).toBeTruthy();
+    expect(store.current.loading).toBe(false);
+    // 同 key 再入：重载根层 + 展开态回放（cr-1867）
+    FIXTURE[''] = rootFixture;
+    treeCalls.length = 0;
+    await store.setContext('', 's1');
+    expect(treeCalls.map((c) => c.path)).toEqual(['', 'a']);
+    expect(store.current.error).toBe('');
+    expect(store.current.root.map((n) => n.name)).toEqual(['a', 'd2']);
+    // 成功态再入仍幂等（零请求）
+    treeCalls.length = 0;
+    await store.setContext('', 's1');
+    expect(treeCalls).toEqual([]);
+  });
 });

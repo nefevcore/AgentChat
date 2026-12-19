@@ -2,30 +2,27 @@
   结构：tab 条（文件名 + × 关闭 + 全部关闭）+ 多 pane（v-show 保活）。
   与 aux 区域的联动：
     · active() 谓词 = previewTabs.panelOpen（域内意愿，壳零域知识）；
-    · 面板挂载时若 panelOpen 为真 → 同步 ui.auxVisible + 显式选区，
-      收起（ui.auxVisible=false）不关 tab——重开恢复。
+    · 收起（ui.auxVisible=false）不关 tab——重开恢复。
   数据：各 pane 自取数（filePreviewContent composable）。
   移动端（≤768）：辅助活动栏不渲染，本选区由 AuxSidebarHost 全屏
-  Sheet 承载（cr-30 Phase②——同一选区注册面零改动）。 -->
+  Sheet 承载（cr-30 Phase②——同一选区注册面零改动）。
+  cr-1867：宽度绑线（ui.auxPaneStyle——窄屏 100% / 宽屏 auxWidth）并入面板根，
+  纯透传宿主 FilePreviewPanelHost 退役；tab 标题走 baseNameOf（预览域单源）；
+  「全部关闭」走 store.closeAll（零消费方的那份实现归位）。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Button, DocTabs, IconAction } from '@agentchat/webui-kit';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { usePreviewTabsStore } from './previewTabs.ts';
-import type { PreviewViewMode } from './filePreviewContent.ts';
+import { baseNameOf, type PreviewViewMode } from './filePreviewContent.ts';
 import FilePreviewTabPane from './FilePreviewTabPane.vue';
 
 const ui = useUiStore();
 const tabs = usePreviewTabsStore();
 
-/** tab 标题 = 文件名（去目录段） */
-function titleOf(key: string): string {
-  return key.split(/[/\\]/).pop() || key;
-}
-
-/** DocTabs 数据面：title 兼作 hover 提示（完整路径在 tab 键里） */
+/** DocTabs 数据面：title = 文件名（去目录段），兼作 hover 提示（完整路径在 tab 键里） */
 const docTabs = computed(() =>
-  tabs.tabs.map((t) => ({ key: t.key, title: titleOf(t.key), icon: 'file' }))
+  tabs.tabs.map((t) => ({ key: t.key, title: baseNameOf(t.key), icon: 'file' }))
 );
 
 /** tab 条点击 = 激活（panelOpen 已真——tab 条只在面板在场时渲染） */
@@ -43,9 +40,9 @@ function onTabClose(key: string) {
   }
 }
 
-/** 全部关闭（清空 tab + 收起区域） */
+/** 全部关闭（store.closeAll 清 tab + 面板意愿收起；区域收起在此同步） */
 function onCloseAll() {
-  for (const t of [...tabs.tabs]) tabs.closeTab(t.key);
+  tabs.closeAll();
   ui.auxVisible = false;
   ui.selectAuxPanel(null);
 }
@@ -58,7 +55,7 @@ function onClose() {
 </script>
 
 <template>
-  <div class="fpp-panel">
+  <div class="fpp-panel" :style="ui.auxPaneStyle">
     <!-- tab 条（kit DocTabs——cr-157 归一 fpp-tab/wsp-tab 双副本） -->
     <DocTabs
       :tabs="docTabs"

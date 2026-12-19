@@ -1,19 +1,24 @@
 <!-- WorkspaceTree.vue —— 工作区目录树面板（懒加载 + 点击预览；M28 P1 自 layout 随域迁入 workspace）
   M33 前端反馈：树数据/展开态/滚动位置住 workspaceTreeStore（pinia）——
   aux 选区 volatile（区域收起/切换即卸载组件），store 保活重开恢复原位；
-  树基准随活跃会话上下文定位（single 会话 > agent pair > group > 数据根）。 -->
+  树基准随活跃会话上下文定位（single 会话 > agent pair > group > 数据根）。
+  cr-1867 归一（右侧栏逐面板整理）：标题栏改 aux 工具条形态（RunTrackingPanel /
+  TimersPanel 同款）——自建关闭钮退役（窄清单面板口径：rail 二次点击收起，
+  窄屏 Sheet 自带关闭）；窄屏 fixed 覆盖层退役（cr-30 起窄屏由 AuxSidebarHost
+  全屏 Sheet 承载——残留的 fixed 铺满会盖住 Sheet 标题栏与底部 tab 栏）；
+  根层加载失败可重试（setContext 幂等早退此前放过错误态——收起重开面板也
+  不重载）。 -->
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, nextTick } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useClientContext } from 'ac-client-runtime';
-import { Tooltip } from '@agentchat/webui-kit';
+import { BusyRing, Button, Icon } from '@agentchat/webui-kit';
 import WorkspaceTreeNode from './WorkspaceTreeNode.vue';
 import { useWorkspaceTreeStore, type TreeNode } from './workspaceTreeStore.ts';
 import { useOpenWithMenu } from './openWithMenu.ts';
 
 const emit = defineEmits<{
   (e: 'previewFile', filePath: string, agentId: string, conversationId: string): void;
-  (e: 'close'): void;
 }>();
 
 const ctx = useClientContext();
@@ -34,6 +39,11 @@ onMounted(() => {
 watch([contextAgentId, contextConversationId], ([agentId, conversationId]) => {
   void store.setContext(agentId, conversationId);
 });
+
+/** 错误态重试 = 同基准再入（store 的出错态不幂等——重载根层 + 回放展开态） */
+function retryLoad() {
+  void store.setContext(contextAgentId.value, contextConversationId.value);
+}
 
 const treeKey = computed(() => store.currentKey);
 const { current: st } = storeToRefs(store);
@@ -79,7 +89,7 @@ function onFileClick(node: TreeNode, parentPath: string) {
 // ── 原生关联图标（cr-833）：rpc 注入 store，树加载/展开后增量拉取 ──
 const rpc = ctx?.rpc ?? null;
 // 标题图标（cr-836）：文件资源管理器原生图标（openWithMenu explorer 条目
-// 复用——cr-831 已提取，零新请求；null = 线性 SVG 回落）
+// 复用——cr-831 已提取，零新请求；null = kit folder 线性图标回落）
 const menu = useOpenWithMenu();
 const headerIcon = computed(() => menu.targets.value.find((t) => t.id === 'explorer')?.icon ?? null);
 
@@ -91,24 +101,19 @@ onMounted(() => {
 
 <template>
   <div class="workspace-tree">
-    <div class="wt-header">
+    <!-- 标题栏（aux 工具条形态）：树基准名 + 原生 explorer 图标（kit folder 回落） -->
+    <div class="wt-toolbar">
       <span class="wt-title" :title="rootLabel">
         <img v-if="headerIcon" :src="headerIcon" alt="" class="wt-title-icon" draggable="false" />
-        <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/>
-        </svg>
-        {{ rootLabel }}
-      </span>
-      <span class="wt-header-actions">
-        <Tooltip text="关闭" placement="bottom">
-          <button class="wt-close" aria-label="关闭" @click="emit('close')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </Tooltip>
+        <Icon v-else name="folder" :size="14" />
+        <span class="wt-label">{{ rootLabel }}</span>
       </span>
     </div>
-    <div v-if="st.loading" class="wt-loading">加载中…</div>
-    <div v-else-if="st.error" class="wt-error">{{ st.error }}</div>
+    <div v-if="st.loading" class="wt-loading"><BusyRing :size="16" /><span>加载中…</span></div>
+    <div v-else-if="st.error" class="wt-error">
+      <span class="wt-error-msg">{{ st.error }}</span>
+      <Button variant="ghost" size="sm" @click="retryLoad">重试</Button>
+    </div>
     <div v-else class="wt-body" ref="bodyRef" @scroll.passive="onScroll">
       <WorkspaceTreeNode
         v-for="node in rootNodes"
@@ -127,46 +132,25 @@ onMounted(() => {
 <style scoped>
 .workspace-tree {
   display: flex; flex-direction: column;
-  width: 280px; flex-shrink: 0; min-width: 0; height: 100%;
-  font-size: 13px;
+  flex-shrink: 0; min-width: 0; height: 100%;
   overflow: hidden;
   /* 左缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当（重叠曾呈双线） */
-  /* 底色归宿 aux 容器（cr-230 惯例）：面板透明，不叠表面底 */
+  /* 底色归宿 aux 容器（cr-230 惯例）：面板透明，不叠表面底；宽度由
+     ui.auxPaneStyle 单源内联给（窄屏 100% / 宽屏 auxWidth），面板不自设 */
 }
-.wt-header {
-  display: flex; align-items: center; justify-content: space-between;
-  height: var(--layout-header-height, 48px);
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
+/* 标题栏（aux 工具条形态：内边距 10/14/6、标签 12px·600·字距 0.5·text-3——
+   TimersPanel 同款）；无关闭钮：窄清单面板口径，rail 二次点击收起 */
+.wt-toolbar { display: flex; align-items: center; gap: var(--space-2); padding: 10px 14px 6px; flex-shrink: 0; }
+.wt-title { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-3); user-select: none; }
+.wt-title-icon { width: 14px; height: 14px; object-fit: contain; display: block; flex-shrink: 0; }
+.wt-label { font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 滚动区：内边距 4 + 行内边距 10（WorkspaceTreeNode）→ 图标列与标题栏标签同落距边 14 */
+.wt-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1); }
+/* 加载 / 错误态：居中弱化文本（aux 面板口径 24px 14px · fs-sm · text-3） */
+.wt-loading, .wt-error {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--space-2); padding: 24px 14px; text-align: center;
+  color: var(--text-3); font-size: var(--fs-sm);
 }
-.wt-title {
-  display: flex; align-items: center; gap: 6px;
-  font-weight: 600; color: var(--text-1);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.wt-title svg { color: var(--text-2); flex-shrink: 0; }
-.wt-title-icon { width: 16px; height: 16px; object-fit: contain; display: block; flex-shrink: 0; }
-.wt-header-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.wt-close {
-  display: flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px;
-  border: none; background: none; cursor: pointer;
-  color: var(--text-2); border-radius: 6px;
-  flex-shrink: 0;
-}
-.wt-close:hover { background: var(--bg-surface); color: var(--text-1); }
-.wt-body { flex: 1; overflow-y: auto; padding: 8px 6px; }
-
-/* 小屏：工作区从右侧覆盖（v-if 控制渲染，无需位移动画） */
-@media(max-width:768px){
-  .workspace-tree{
-    position:fixed; top:0; right:0; bottom:0; z-index:130;
-    box-shadow:-2px 0 16px rgba(0,0,0,.15);
-    /* 覆盖态保留左缘线（无 ResizeHandle 在场——独立覆盖层需要自描边） */
-    border-left:1px solid var(--line);
-  }
-}
-.wt-loading, .wt-error { padding: 16px; color: var(--text-2); font-size: 13px; }
-.wt-error { color: var(--err); }
+.wt-error-msg { color: var(--err); word-break: break-all; }
 </style>
