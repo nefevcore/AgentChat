@@ -138,7 +138,10 @@ onBeforeUnmount(() => offBack());
       <MainViewHost />
     </div>
 
-    <div v-else class="main-area">
+    <!-- 占满态（cr-1869）：主区 v-show 让位（DOM 保活——chat 视角的 keepAlive
+         语义与流式上屏不受影响），aux 面板铺满主区的宽度。左活动栏 / 主栏留任
+         （用户裁决：主栏本就可收起，不构成遮挡；占满 = 占主区，不是占整行） -->
+    <div v-else v-show="!ui.auxMaximized" class="main-area">
       <MainViewHost />
     </div>
 

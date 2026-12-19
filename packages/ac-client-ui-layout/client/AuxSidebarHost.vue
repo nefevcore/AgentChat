@@ -131,10 +131,13 @@ function togglePanel(def: AuxSidebarPanelDef) {
   <!-- ── 宽屏：原形态（分屏把手 + 面板列 + 辅助活动栏列）── -->
   <template v-else>
     <!-- 展开态：分屏把手 + 当当选区面板（多根平铺——选区自带宽度样式/关闭按钮） -->
-    <template v-if="winner && ui.auxVisible">
+    <!-- 占满态（cr-1869）：把手退场、面板列 flex:1 铺满主区宽度（主区由
+         AppFrame v-show 让位；左活动栏 / 主栏留任）；选区面板宽度经
+         ui.auxPaneStyle 给 100% -->
+    <template v-if="winner && ui.auxVisible && !ui.auxMaximized">
       <ResizeHandle kind="aux" />
     </template>
-    <div v-for="r in rendered" :key="r.def.id" v-show="r.visible" class="aux-pane">
+    <div v-for="r in rendered" :key="r.def.id" v-show="r.visible" class="aux-pane" :class="{ maximized: ui.auxMaximized }">
       <component :is="r.def.component" v-bind="safeAuxSidebarPanelProps(r.def)" />
     </div>
     <!-- 辅助活动栏（app-layout 行最右列——常规布局列，零覆盖）：各选区
@@ -143,7 +146,11 @@ function togglePanel(def: AuxSidebarPanelDef) {
       v-if="railDefs.length > 0"
       :defs="railDefs"
       :active-id="activeRailId"
+      :expanded="ui.auxVisible"
+      :maximized="ui.auxMaximized"
       @toggle="togglePanel"
+      @toggle-maximized="ui.toggleAuxMaximized()"
+      @collapse="ui.closeAux()"
     />
   </template>
 </template>
@@ -153,6 +160,9 @@ function togglePanel(def: AuxSidebarPanelDef) {
 .aux-pane {
   display: flex; flex-shrink: 0; min-width: 0; height: 100%; overflow: hidden;
 }
+/* 占满态（cr-1869）：面板列吃掉主区宽度（右侧辅助活动栏仍在）；内部选区面板
+   的 width:100%（auxPaneStyle）对此定宽解析 */
+.aux-pane.maximized { flex: 1 1 0; }
 
 /* 窄屏全屏 Sheet 内的选区容器（宽高都由 Sheet 给满——选区面板自带滚动区） */
 .aux-sheet-pane {

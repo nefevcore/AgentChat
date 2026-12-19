@@ -160,6 +160,12 @@ export const useUiStore = defineStore('ui', () => {
    *  选择（沿 active() 谓词选举，如 workspace 恒真兜底）。与 auxVisible
    *  分立：选区记忆 + 区域开合正交（活动栏同款交互语义） */
   const auxPanel = ref<string | null>(loadAuxPanel());
+  /** aux 占满态（cr-1869）：true = 辅助侧边栏铺满主区（主区由 AppFrame v-show
+   *  隐藏，选区面板 100% 宽；左活动栏 / 主栏留任——主栏本就可收起）。纯呈现态：
+   *  不碰 auxWidth /
+   *  让位 / primaryVisible，还原即回分屏原状；不持久化（刷新回分屏——与
+   *  auxVisible 同一保守选择）。区域收起即复位（auxVisible watch）。 */
+  const auxMaximized = ref(false);
   // ── 全局面板 ──
   const globalSettingsVisible = ref(false);
   /** 打开设置面板时定位到的 Agent（空=不定位） */
@@ -311,14 +317,20 @@ export const useUiStore = defineStore('ui', () => {
     applyAuxPanelWidth(def.id);
     openAux();
   }
-  /** 收起辅助区域（移动端全屏 Sheet 关闭/返回键消费共用） */
+  /** 收起辅助区域（移动端全屏 Sheet 关闭/返回键消费/AuxActivityBar「收起」钮共用） */
   function closeAux() { auxVisible.value = false; }
+  /** 占满 ⇄ 还原（AuxActivityBar「占满（含主区）/ 还原」钮）：收起态下点占满 =
+   *  按当前宽度形态展开并铺满（openAux 的让位判定照常——还原后分屏与直开一致） */
+  function toggleAuxMaximized() {
+    auxMaximized.value = !auxMaximized.value;
+    if (auxMaximized.value) openAux();
+  }
 
   /** aux 选区宿主宽度样式单源（cr-30）：窄屏 = 全屏（100%——固定舒适宽会
-   *  撑破全屏 Sheet），宽屏 = 用户拖调宽。九个选区宿主统一消费，不再各自
-   *  拼 `ui.auxWidth + 'px'`。 */
+   *  撑破全屏 Sheet），宽屏 = 用户拖调宽，占满态（cr-1869）= 铺满主区宽。九个
+   *  选区宿主统一消费，不再各自拼 `ui.auxWidth + 'px'`。 */
   const auxPaneStyle = computed<Record<string, string>>(() =>
-    narrowRef.value ? { width: '100%' } : { width: auxWidth.value + 'px' },
+    (narrowRef.value || auxMaximized.value) ? { width: '100%' } : { width: auxWidth.value + 'px' },
   );
 
   // ── 通用 aux 意图通道（宽屏直达选区的统一机制；C1 收敛——取代
@@ -359,7 +371,10 @@ export const useUiStore = defineStore('ui', () => {
   // 调用方走 closeAux——域面板关闭钮直写 ui.auxVisible = false（预览/搜索/
   // 文件编辑/工作区）。sync：收起与恢复同一拍完成（同 tick 直读即恢复态）。
   watch(auxVisible, (visible, was) => {
-    if (was && !visible) restoreYieldedPrimary();
+    if (was && !visible) {
+      restoreYieldedPrimary();
+      auxMaximized.value = false; // 占满随区域收起复位（三路收起同口径）
+    }
   }, { flush: 'sync' });
 
   /** 按选区 id 重整宽度（选区切换路径统一入口——壳 togglePanel 与意图
@@ -483,6 +498,7 @@ export const useUiStore = defineStore('ui', () => {
     narrow: narrowRef, mobileMainOpen, pushMainIfNarrow, closeMobileMain,
     trackingViewVisible, pairView, subagentView,
     auxVisible, auxWidth, auxPanel, auxPaneStyle, openAuxPanel, closeAux,
+    auxMaximized, toggleAuxMaximized,
     globalSettingsVisible, settingsAgentTarget, settingsSectionTarget, agentEditorDirty,
     versionVisible,
     auxIntent, auxIntentPanel, applyAuxPanelWidth,

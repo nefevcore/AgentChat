@@ -107,7 +107,20 @@ function onUserSent() {
 
 // ── 历史装载编排（conversation-view-split-plan ③：三条 load-more 路径与
 //    全部装载 watch 迁 useConversationHistory——守卫与踩坑注释逐字随迁）──
-const { onTopThreshold, topLoading, firstLoadPending } = useConversationHistory({ props, identity, transcript });
+const { onTopThreshold, topLoading, firstLoadPending, firstPageBusy, refreshHistory } = useConversationHistory({ props, identity, transcript });
+
+// ── 会话页右键菜单（cr-1869）：入口在页面根（头部 + 消息区 + composer 空白），
+// 菜单本体住会话头（视图选择器模型 / ownerData 在那里——经 expose openContextMenu
+// 转交）。两类落点让位原生菜单：可编辑目标（输入框 / contenteditable——粘贴是
+// 比页面菜单更高频的意图）与选中文本（复制）。
+const headerRef = ref<{ openContextMenu: (e: MouseEvent) => void }>();
+function onContextMenu(e: MouseEvent) {
+  const t = e.target instanceof Element ? e.target : null;
+  if (t instanceof HTMLElement && (t.isContentEditable || t.closest('input, textarea'))) return;
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+  if (sel && !sel.isCollapsed) return;
+  headerRef.value?.openContextMenu(e);
+}
 
 // ── 渲染模型（useTurnDisplayItems 单源管线——B 路线抽取）──
 const turns = computed<Turn[]>(() => (dialogId.value ? feed.getTurns(dialogId.value).value : []));
@@ -250,10 +263,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="dialogId" class="chat-view">
+  <div v-if="dialogId" class="chat-view" @contextmenu="onContextMenu">
     <!-- ═══ 头部（conversation-view-split-plan ②迁 header/ConversationHeader：
          pair 双端点 / 标题+徽标 / 思维链开关 / 席位 / 反馈 chip 悬挂锚）═══ -->
     <ConversationHeader
+      ref="headerRef"
+      :first-page-busy="firstPageBusy"
+      @refresh="refreshHistory"
       :is-pair="isPair"
       :is-group="isGroup"
       :a="props.a"

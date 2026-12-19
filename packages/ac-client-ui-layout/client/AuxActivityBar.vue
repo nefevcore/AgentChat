@@ -10,6 +10,9 @@
 //   · 交互 = 活动栏同款：点非当选区 = 展开该选区（显式选区置位 +
 //     activate 域侧激活），点当选且展开 = 二次点击收起区域；
 //   · 活动指示条镜像：左侧活动栏在按钮左缘，本栏在右缘。
+//   · 区域动作簇（cr-1869，栏底常驻）：「占满（含主区）⇄ 还原」+「收起」
+//     ——区域级宽度形态的显式入口（此前只有拖把手 / 当选钮二次点击收起）；
+//     占满 = 面板铺满主区（主区让位，左活动栏 / 主栏留任）。
 // 宿主 = AuxSidebarHost（DOM 序末位 = app-layout 行最右列）。
 // ============================================================
 import { Icon } from '@agentchat/webui-kit';
@@ -20,41 +23,83 @@ defineProps<{
   defs: AuxSidebarPanelDef[];
   /** 当选选区 id（展开中才高亮；收起态无高亮） */
   activeId: string | null | undefined;
+  /** 区域展开态（「收起」钮仅展开时画——收起态无可收） */
+  expanded: boolean;
+  /** 占满态（「占满」钮换「还原」图标 + 激活态） */
+  maximized: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'toggle', def: AuxSidebarPanelDef): void;
+  (e: 'toggleMaximized'): void;
+  (e: 'collapse'): void;
 }>();
-
 </script>
 
 <template>
   <nav class="aux-activity-bar" aria-label="辅助面板">
-    <button
-      v-for="d in defs"
-      :key="d.id"
-      class="aux-ab-btn"
-      :class="{ active: d.id === activeId }"
-      :aria-label="d.rail!.title"
-      :title="d.rail!.title"
-      :aria-pressed="d.id === activeId"
-      @click="emit('toggle', d)"
-    >
-      <Icon :name="d.rail!.icon" :size="22" />
-      <span v-if="auxBadgeText(d)" class="aux-ab-badge">{{ auxBadgeText(d) }}</span>
-    </button>
+    <div class="aux-ab-rails">
+      <button
+        v-for="d in defs"
+        :key="d.id"
+        class="aux-ab-btn"
+        :class="{ active: d.id === activeId }"
+        :aria-label="d.rail!.title"
+        :title="d.rail!.title"
+        :aria-pressed="d.id === activeId"
+        @click="emit('toggle', d)"
+      >
+        <Icon :name="d.rail!.icon" :size="22" />
+        <span v-if="auxBadgeText(d)" class="aux-ab-badge">{{ auxBadgeText(d) }}</span>
+      </button>
+    </div>
+
+    <!-- 区域动作簇（cr-1869）：占满 ⇄ 还原（占满 = 铺满主区，主区让位）+
+         收起（= 当选钮二次点击的显式版） -->
+    <div class="aux-ab-foot">
+      <button
+        type="button"
+        class="aux-ab-btn"
+        :class="{ active: maximized }"
+        :aria-label="maximized ? '还原宽度' : '占满（含主区）'"
+        :title="maximized ? '还原宽度' : '占满（含主区）'"
+        :aria-pressed="maximized"
+        @click="emit('toggleMaximized')"
+      >
+        <Icon :name="maximized ? 'minimize-2' : 'maximize-2'" :size="18" />
+      </button>
+      <button
+        v-if="expanded"
+        type="button"
+        class="aux-ab-btn"
+        aria-label="收起"
+        title="收起"
+        @click="emit('collapse')"
+      >
+        <Icon name="panel-right-close" :size="18" />
+      </button>
+    </div>
   </nav>
 </template>
 
 <style scoped>
 /* 辅助活动栏列（左侧活动栏同构；无底色透页面背景、窄列 40px、
-   按钮竖向居中；内侧描边 + 指示条镜像到右缘） */
+   选区钮竖向居中于余下空间；内侧描边 + 指示条镜像到右缘） */
 .aux-activity-bar {
   width: 40px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  flex-shrink: 0; gap: 4px;
+  display: flex; flex-direction: column; align-items: stretch;
+  flex-shrink: 0;
   border-left: 1px solid var(--line);
   position: relative; z-index: 10;
+}
+.aux-ab-rails {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+}
+/* 区域动作簇（栏底）：次级动作——图标 18px（选区钮 22px），不抢选区入口 */
+.aux-ab-foot {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding-bottom: 4px;
 }
 
 .aux-ab-btn {
@@ -82,3 +127,4 @@ const emit = defineEmits<{
   z-index: 1; pointer-events: none;
 }
 </style>
+

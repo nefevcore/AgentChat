@@ -80,5 +80,8 @@ export { useAnchoredMenu, type AnchoredMenuOptions } from './base/useAnchoredMen
 // 点外关闭 + 弹层互斥组合式（cr-1859：头部 chip / Token 面板 / 更多菜单等「触发器 + 弹层」
 // 形态的统一点外关闭——捕获阶段监听绕过 @click.stop，模块级登记开新即关旧）
 export { useClickOutside } from './base/useClickOutside.ts';
+// 右键菜单定位组合式（cr-1869：指针落点锚定——视口夹紧 / 滚动·resize·ESC 即关；
+// 与 useAnchoredMenu 同一套 Teleport+fixed 约束，锚点从触发器 rect 换成 contextmenu 落点）
+export { useContextMenu, type ContextMenuOptions } from './base/useContextMenu.ts';
 
 export { installAutoHideScrollbars } from './base/autoHideScrollbar.ts';

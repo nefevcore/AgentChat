@@ -2,18 +2,18 @@
 // ============================================================
 // client/header/HeaderOverflowMenu.vue —— 窄屏会话头溢出菜单（cr-1799）
 //
-// ui.narrow 下替代工具条的视图选择器 + 各域动作钮：单一「更多」入口。菜单 =
-// 视图组（轨迹 ⇄ IM / 群成员轨迹——当前项打勾，分组标题同组首项带名〔cr-1722
-// 同规〕）→ 分隔 → 各行经 conversation:header-menu 贡献的动作项（契约与
-// 归位见 headerMenu.ts）。宽屏不渲染（v-if 住 ConversationHeader）。
+// ui.narrow 下替代工具条的视图选择器 + 刷新钮 + 各域动作钮：单一「更多」入口。
+// 清单 = HeaderMenuItems（cr-1869 并源：与会话页右键菜单同一份——刷新 → 视图组
+//〔当前项打勾，分组标题同组首项带名，cr-1722 同规〕→ header-menu 动作项；契约
+// 与归位见 headerMenu.ts）。宽屏不渲染（v-if 住 ConversationHeader）。
 // 定位 = kit useAnchoredMenu（Teleport + fixed 右锚定——cr-1540：absolute 形态
 // 被 .chat-view 裁剪且与 aux 活动栏同层比序）；容器 / 选项面归 kit
 // dropdown.css 配方。
 // ============================================================
 import { computed, ref } from 'vue';
 import { Icon, useAnchoredMenu, useClickOutside } from '@agentchat/webui-kit';
-import { useClientContext } from 'ac-client-runtime';
-import { HEADER_MENU_SLOT, resolveHeaderMenuItems } from './headerMenu.ts';
+import { useHeaderMenuItems } from './headerMenu.ts';
+import HeaderMenuItems from './HeaderMenuItems.vue';
 import type { HeaderWidgetOwnerData } from '../useConversationIdentity.ts';
 import type { ViewModel } from './viewSelector.ts';
 
@@ -22,20 +22,15 @@ const props = defineProps<{
   viewSelector: ViewModel | null;
   /** 席位 owner 上下文（与 header-widget 同一份——菜单项按会话形态自 gate） */
   ownerData: HeaderWidgetOwnerData;
+  /** 刷新在途（首屏请求 loading / converging）——刷新项禁用 + 忙指示 */
+  refreshing: boolean;
 }>();
-const emit = defineEmits<{ (e: 'select', value: string): void }>();
+const emit = defineEmits<{ (e: 'select', value: string): void; (e: 'refresh'): void }>();
 
-const clientCtx = useClientContext();
-/** 菜单项（数据席解析——version 依赖令注册 / 回收触发重算） */
-const items = computed(() => {
-  if (!clientCtx) return [];
-  void clientCtx.slots.version(HEADER_MENU_SLOT);
-  return resolveHeaderMenuItems(clientCtx.slots.entries(HEADER_MENU_SLOT), props.ownerData);
-});
+/** 菜单动作项（数据席解析——version 依赖令注册 / 回收触发重算） */
+const items = useHeaderMenuItems(() => props.ownerData);
 const options = computed(() => props.viewSelector?.options ?? []);
 const current = computed(() => props.viewSelector?.current ?? '');
-/** 无视图切换且无动作项（如未选 Agent 的 direct）→ 不画入口 */
-const hasContent = computed(() => props.viewSelector !== null || items.value.length > 0);
 
 const open = ref(false);
 const triggerRef = ref<HTMLElement>();
@@ -54,63 +49,36 @@ function run(action: () => void) {
   close();
   action();
 }
-/** 分组标题：同组连续项只在组首带名 */
-function groupHeadOf(i: number): string | null {
-  const opts = options.value;
-  const group = opts[i]?.group;
-  return group && group !== opts[i - 1]?.group ? group : null;
-}
 </script>
 
 <template>
-  <template v-if="hasContent">
-    <button
-      ref="triggerRef"
-      type="button"
-      class="overflow-btn"
-      :class="{ active: open }"
-      aria-label="更多"
-      aria-haspopup="menu"
-      :aria-expanded="open"
-      @click.stop="toggle"
-    >
-      <Icon name="more-horizontal" :size="16" />
-    </button>
-    <Teleport to="body">
-      <Transition name="dropdown">
-        <div v-if="open" ref="menuRef" class="header-overflow-menu ui-dd-menu" :style="menuStyle" role="menu" @click.stop>
-          <template v-for="(opt, i) in options" :key="opt.value">
-            <div v-if="groupHeadOf(i)" class="ui-dd-group">{{ groupHeadOf(i) }}</div>
-            <button
-              type="button"
-              class="ui-dd-opt"
-              :class="{ 'is-selected': opt.value === current }"
-              role="menuitemradio"
-              :aria-checked="opt.value === current"
-              @click="run(() => emit('select', opt.value))"
-            >
-              <span class="ui-dd-opt-icon"><Icon v-if="opt.icon" :name="opt.icon" :size="16" /></span>
-              <span class="ui-dd-opt-name">{{ opt.label }}</span>
-              <Icon v-if="opt.value === current" class="ui-dd-opt-check" name="check" :size="14" />
-            </button>
-          </template>
-          <div v-if="viewSelector && items.length > 0" class="ui-dd-div" />
-          <button
-            v-for="item in items"
-            :key="item.id"
-            type="button"
-            class="ui-dd-opt"
-            :class="{ danger: item.danger }"
-            role="menuitem"
-            @click="run(item.onClick)"
-          >
-            <span class="ui-dd-opt-icon"><Icon v-if="item.icon" :name="item.icon" :size="16" /></span>
-            <span class="ui-dd-opt-name">{{ item.label }}</span>
-          </button>
-        </div>
-      </Transition>
-    </Teleport>
-  </template>
+  <button
+    ref="triggerRef"
+    type="button"
+    class="overflow-btn"
+    :class="{ active: open }"
+    aria-label="更多"
+    aria-haspopup="menu"
+    :aria-expanded="open"
+    @click.stop="toggle"
+  >
+    <Icon name="more-horizontal" :size="16" />
+  </button>
+  <Teleport to="body">
+    <Transition name="dropdown">
+      <div v-if="open" ref="menuRef" class="header-overflow-menu ui-dd-menu" :style="menuStyle" role="menu" @click.stop>
+        <HeaderMenuItems
+          :options="options"
+          :current="current"
+          :items="items"
+          :refreshing="refreshing"
+          @select="(v) => run(() => emit('select', v))"
+          @refresh="run(() => emit('refresh'))"
+          @action="(item) => run(item.onClick)"
+        />
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -124,11 +92,6 @@ function groupHeadOf(i: number): string | null {
 }
 .overflow-btn:hover:not(:disabled), .overflow-btn.active { background: var(--bg-hover); color: var(--text-1); }
 
-/* 危险项（删除 Agent）：墨色档 err + 同色 hover 底（AgentHeaderActions 宽屏菜单同款） */
-.ui-dd-opt.danger { color: var(--err); }
-.ui-dd-opt.danger:hover { background: rgba(var(--err-rgb), 0.12); }
-
 .dropdown-enter-active, .dropdown-leave-active { transition: opacity 0.12s ease, transform 0.12s ease; }
 .dropdown-enter-from, .dropdown-leave-to { opacity: 0; transform: translateY(-4px); }
 </style>
-

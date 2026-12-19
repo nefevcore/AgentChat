@@ -1,7 +1,7 @@
 # UI 行册与 Slot 树实装（webui 治理事实源）
 
 > 性质：治理事实源——UI 行册与 Slot 树实装对照（域行 ↔ 席位 ↔ 贡献）。
-> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）。
+> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）· cr-1869 2026-12-19 会话页右键菜单（`conversation:header-menu` 第二宿主 ConversationContextMenu，清单与溢出菜单并源 HeaderMenuItems；会话头新增刷新钮）+ aux 占满态（`ui.auxMaximized`——AuxActivityBar 栏底「占满（含主区）/ 收起」动作簇）。
 > 读者：改席位 / 动前端行装载关系的人（本文数字随代码同步，冲突时以源码为准）。
 > **事实源**（本文一切数字取自下列四源；与源码冲突时以源码为准）：
 > （cr-920 注记：通道清单事实源已迁 packages/ac-client-ui-*/package.json `ac.faces.web`，`apps/ui/channel/` 已退役——下文 channel 口径为历史时点记录。）
@@ -165,8 +165,7 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 │  ├─ token-gauge(20)    → TokenGauge（16px 进度环 + 百分比占用读数 + 详情弹层 + 归档入口）[ui-conversation]
 │  ├─ agent-actions(30)  → AgentHeaderActions（Agent 配置 + 删除确认随件内迁；窄屏只留弹窗）[ui-agents]
 │  └─ single-actions(30) → 独立会话动作族 [ui-singles]
-├─ conversation:header-menu 〔k:list·data·pub——窄屏溢出菜单项位（cr-1799）：宿主 HeaderOverflowMenu
-│  渲染视图组后按 order 追加；贡献供 meta.def = 静态描述子 | owner 上下文求值函数
+├─ conversation:header-menu 〔k:list·data·pub——会话头菜单项位（cr-1799 窄屏溢出菜单；cr-1869 起会话页右键菜单同源消费）：宿主 HeaderOverflowMenu（触发器锚定）/ ConversationContextMenu（指针锚定）共用清单 HeaderMenuItems（刷新 → 视图组 → 本席项按 order 追加）；贡献供 meta.def = 静态描述子 | owner 上下文求值函数
 │  （null = 本形态不画），onClick 经各域总线转交挂载中的动作组件执行〕
 │  ├─ agent-settings(30) / agent-delete(31) → [ui-agents]
 │  └─ single-rename(30) / single-archive(31) → [ui-singles]
@@ -234,7 +233,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `settings:section` | list·elect | ui-settings | SettingsPanel（`selectedNode` × `meta.section`；左树叶序 = 贡献顶层 order〔组内序〕，分区 = `meta.group`〔cr-1771，可选——缺省 capability〕；`meta.description` = 内容区节头说明〔cr-1716，可选——未贡献不画节头〕） |
 | `conversation:dock-widget` | list·scope=session | ui-conversation | ComposerDock SlotOutlet（order；`entry.store` 工厂 × scopeKey=conversationId） |
 | `conversation:header-widget` | list | ui-conversation | ConversationView SlotOutlet（order） |
-| `conversation:header-menu` | list·data·pub | ui-conversation | HeaderOverflowMenu（窄屏溢出菜单——视图组之后按 order 升序；贡献只供 `meta.def`，cr-1799） |
+| `conversation:header-menu` | list·data·pub | ui-conversation | HeaderOverflowMenu（窄屏溢出菜单，cr-1799）+ ConversationContextMenu（会话页右键菜单，cr-1869）——两宿主共用 HeaderMenuItems 清单（刷新项 → 视图组 → 本席项按 order 升序；贡献只供 `meta.def`） |
 | `message:final-view` | list·elect·pub | ui-conversation | TurnDisplayItem（match / priority） |
 | `tool-card:result-view` | list·elect·pub | ui-tool | ToolMessage（精确名 → 正则族 → priority） |
 

@@ -10,8 +10,8 @@
 // 祖先 shell → 后代 header 方向不变）；头部派生事实（title / presetChipLabel /
 // ownerData）经 props 由视图的 identity 层喂入。
 // ============================================================
-import { computed, inject } from 'vue';
-import { Avatar, Icon, FeedbackNotice, Select, Tooltip } from '@agentchat/webui-kit';
+import { computed, inject, ref } from 'vue';
+import { Avatar, BusyRing, Icon, FeedbackNotice, Select, Tooltip } from '@agentchat/webui-kit';
 import { SlotOutlet } from 'ac-client-ui-renderer/client/api';
 import { useChatStore } from '../chatStore.ts';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
@@ -20,6 +20,7 @@ import { useFeedStore } from '../feedStore.ts';
 import type { HeaderWidgetOwnerData } from '../useConversationIdentity.ts';
 import { chatViewModel, groupViewModel, memberOfView, type ViewModel } from './viewSelector.ts';
 import HeaderOverflowMenu from './HeaderOverflowMenu.vue';
+import ConversationContextMenu from './ConversationContextMenu.vue';
 
 const props = defineProps<{
   /** pair 只读形态（双端点头分支） */
@@ -39,7 +40,20 @@ const props = defineProps<{
   members?: string[] | null;
   /** 群 id（成员轨迹下钻 = openPairView(gid, member)；非群形态 null） */
   groupId?: string | null;
+  /** 首屏请求在途（loading / converging——useConversationHistory firstPageBusy）：
+   *  刷新钮忙指示 + 禁用；亦驱动两处菜单的「刷新」项 */
+  firstPageBusy: boolean;
 }>();
+const emit = defineEmits<{
+  /** 手动刷新（刷新钮 / 溢出菜单项 / 右键菜单项——执行面住 useConversationHistory.refreshHistory） */
+  (e: 'refresh'): void;
+}>();
+/** 会话页右键菜单实例（ConversationView 的 contextmenu 入口经 expose 转交） */
+const contextMenuRef = ref<{ open: (e: MouseEvent) => void } | null>(null);
+function openContextMenu(e: MouseEvent) {
+  contextMenuRef.value?.open(e);
+}
+defineExpose({ openContextMenu });
 
 const chatStore = useChatStore();
 const ui = useUiStore();
@@ -149,7 +163,7 @@ const headerBusyFeedback = computed(() => {
         </span>
       </template>
     </div>
-    <div v-if="viewSelector || !isPair" class="header-actions">
+    <div class="header-actions">
       <!-- 视图选择器（cr-1750）：主区在看什么——直答/独立会话 = 轨迹 ⇄ IM
            （cr-1338 思维链全局开关退役后 IM 档取代其职责）；群 = IM + 成员
            轨迹分组（cr-1328 P4a 下钻）；成员下钻只读头沿用群选项集——返回
@@ -162,6 +176,23 @@ const headerBusyFeedback = computed(() => {
         :model-value="viewSelector.current"
         @update:model-value="onViewSelect"
       />
+
+      <!-- 刷新（cr-1869）：重拉首屏收敛到服务端权威——直播行换权威行 / 断连窗口
+           漏掉的收束补齐，此前只能 F5 整页刷新。在途 = BusyRing + 禁用；窄屏
+           （cr-1799）动作钮不占格，收进溢出菜单的「刷新」项 -->
+      <Tooltip v-if="!ui.narrow" text="刷新" placement="bottom">
+        <button
+          type="button"
+          class="refresh-btn"
+          :disabled="firstPageBusy"
+          :aria-busy="firstPageBusy"
+          aria-label="刷新"
+          @click="emit('refresh')"
+        >
+          <BusyRing v-if="firstPageBusy" :size="14" />
+          <Icon v-else name="refresh-cw" :size="16" />
+        </button>
+      </Tooltip>
 
       <!-- 头部动作席位（list，order 序）：后台任务 chip（jobs 行 order 10）/
            子Agent chip（jobs 行 order 12，cr-1799 拆分）/ Token 仪表（本行
@@ -210,7 +241,20 @@ const headerBusyFeedback = computed(() => {
         v-if="ui.narrow"
         :view-selector="viewSelector"
         :owner-data="ownerData"
+        :refreshing="firstPageBusy"
         @select="onViewSelect"
+        @refresh="emit('refresh')"
+      />
+      <!-- 会话页右键菜单（cr-1869）：清单与溢出菜单同源（宽屏各域动作钮在工具条
+           直接可达，右键是同一组动作的第二入口 + 刷新的菜单位）；触发 =
+           ConversationView 的 @contextmenu 经 expose openContextMenu 转交 -->
+      <ConversationContextMenu
+        ref="contextMenuRef"
+        :view-selector="viewSelector"
+        :owner-data="ownerData"
+        :refreshing="firstPageBusy"
+        @select="onViewSelect"
+        @refresh="emit('refresh')"
       />
     </div>
   </div>
@@ -241,17 +285,19 @@ const headerBusyFeedback = computed(() => {
    撑破 48px 头部；pair 形态双端点名同理（.pair-title 已 min-width:0） */
 .agent-label { font-size: 15px; font-weight: 600; color: var(--text-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 返回按钮（cr-29：原汉堡退役——push 会话页的返回）：默认隐藏，窄屏显示。
-   cr-1792：统一头部控件规格——32px 命中盒 / --r-sm 圆角 / 16px lucide 图标 /
-   hover 走 --bg-hover（与同排图标钮一致）。 */
-.hamburger-btn, .back-btn {
-  display: none; align-items: center; justify-content: center;
+/* 头部图标钮统一规格（cr-1792：32px 命中盒 / --r-sm 圆角 / 16px lucide 图标 /
+   hover 走 --bg-hover）——返回钮（cr-29：原汉堡退役）与刷新钮（cr-1869）同款；
+   返回钮默认隐藏、窄屏显示，刷新钮反之（窄屏让位溢出菜单，cr-1799） */
+.hamburger-btn, .back-btn, .refresh-btn {
+  display: flex; align-items: center; justify-content: center;
   width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
   background: transparent; border: none; border-radius: var(--r-sm);
   color: var(--text-2); cursor: pointer; flex-shrink: 0;
   transition: background-color var(--dur-fast), color var(--dur-fast);
 }
-.hamburger-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.hamburger-btn, .back-btn { display: none; }
+.hamburger-btn:hover:not(:disabled), .back-btn:hover:not(:disabled), .refresh-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); align-self: stretch; }
 

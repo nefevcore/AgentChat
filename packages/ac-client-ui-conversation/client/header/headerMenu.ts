@@ -3,7 +3,9 @@
 //
 // 窄屏（ui.narrow）下头部工具条的「动作类」控件不再各占一格：视图选择器
 // 与各域行动作（Agent 配置 / 删除 Agent / 重命名 / 归档）统一收进头部唯一
-// 的「更多」菜单（HeaderOverflowMenu 渲染）。动作归属不变——各行经
+// 的「更多」菜单（HeaderOverflowMenu 渲染）；cr-1869 起会话页右键菜单
+//（ConversationContextMenu）是同一清单的第二宿主——两处共用 HeaderMenuItems
+// 渲染、useHeaderMenuItems 解析。动作归属不变——各行经
 // conversation:header-menu 数据席贡献描述子（宿主渲染按钮、贡献只供
 // meta.def，与 activity-bar:more-menu cr-301 同构）；def 可以是静态对象，
 // 也可以是 owner 上下文的求值函数（与会话头 header-widget 贡献「按 form
@@ -13,6 +15,8 @@
 // 其弹层锚在自身触发器上。
 // ============================================================
 
+import { computed, type ComputedRef } from 'vue';
+import { useClientContext } from 'ac-client-runtime';
 import { DEFAULT_SLOT_ORDER } from 'ac-client-slots';
 
 /** 席位键（声明方 ui-conversation；贡献方 ui-agents / ui-singles 等注册处写席位键
@@ -52,4 +56,16 @@ export function resolveHeaderMenuItems(
     pairs.push({ order: e.order ?? DEFAULT_SLOT_ORDER, def });
   }
   return pairs.sort((a, b) => a.order - b.order).map((p) => p.def);
+}
+
+/** 席位条目 → 菜单项（宿主消费面，响应式）：version 依赖令注册 / 回收触发重算；
+ *  runtime 缺席（pre-boot / 单测）= 空清单。窄屏溢出菜单（HeaderOverflowMenu）
+ *  与会话页右键菜单（ConversationContextMenu）共用——清单本体见 HeaderMenuItems。 */
+export function useHeaderMenuItems(ownerData: () => unknown): ComputedRef<HeaderMenuItemDef[]> {
+  const ctx = useClientContext();
+  return computed(() => {
+    if (!ctx) return [];
+    void ctx.slots.version(HEADER_MENU_SLOT);
+    return resolveHeaderMenuItems(ctx.slots.entries(HEADER_MENU_SLOT), ownerData());
+  });
 }

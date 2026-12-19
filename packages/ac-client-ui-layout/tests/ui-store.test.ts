@@ -263,6 +263,58 @@ describe('aux 让位恢复（cr-1705：让位因消失即回展开，手动收�
   });
 });
 
+describe('aux 占满态（cr-1869：纯呈现态——不动让位 / 宽度状态机，区域收起即复位）', () => {
+  it('toggle：占满 ⇄ 还原；收起态下点占满 = 展开并铺满；还原只回分屏不收区', () => {
+    const ui = useUiStore();
+    ui.toggleAuxMaximized();
+    expect(ui.auxMaximized).toBe(true);
+    expect(ui.auxVisible).toBe(true);
+    expect(ui.auxPaneStyle).toEqual({ width: '100%' });
+    ui.toggleAuxMaximized();
+    expect(ui.auxMaximized).toBe(false);
+    expect(ui.auxVisible).toBe(true);
+    expect(ui.auxPaneStyle).toEqual({ width: ui.auxWidth + 'px' });
+  });
+
+  it('区域收起即复位占满（closeAux / toggleAux / 域面板直写三路同口径）', () => {
+    const ui = useUiStore();
+    ui.toggleAuxMaximized();
+    ui.closeAux();
+    expect(ui.auxMaximized).toBe(false);
+    ui.toggleAuxMaximized();
+    ui.toggleAux();
+    expect(ui.auxMaximized).toBe(false);
+    ui.toggleAuxMaximized();
+    ui.auxVisible = false; // 域面板关闭钮直写
+    expect(ui.auxMaximized).toBe(false);
+  });
+
+  it('不动让位 / 宽度：占满不改 auxWidth，让位判据仍只看 auxWidth', () => {
+    const ui = useUiStore();
+    const w = ui.auxWidth;
+    ui.toggleAuxMaximized();
+    expect(ui.auxWidth).toBe(w);
+    expect(ui.primaryVisible).toBe(true); // 280 ≤ 让位阈 384：占满本身不触发让位
+    expect(ui.primaryYielded).toBe(false);
+    // 残留超宽（此前拖宽）下占满：展开按直开同口径让位，还原后分屏一致
+    drag(ui, 'aux', -200); // 280 → 480 > 384
+    ui.closeAux();
+    expect(ui.primaryVisible).toBe(true);
+    ui.toggleAuxMaximized();
+    expect(ui.primaryVisible).toBe(false);
+    expect(ui.primaryYielded).toBe(true);
+    ui.toggleAuxMaximized();
+    expect(ui.primaryVisible).toBe(false); // 还原 = 回到 480 宽直开的分屏态（主栏让位中）
+  });
+
+  it('窄屏：Sheet 全屏与占满同为 100%', () => {
+    const ui = useUiStore();
+    ui.narrow = true;
+    ui.toggleAuxMaximized();
+    expect(ui.auxPaneStyle).toEqual({ width: '100%' });
+  });
+});
+
 describe('持久化往返（localStorage 刷新保持）', () => {
   it('primaryPanel 写回 + 重载恢复（同 store 实例模拟新会话读初值）', () => {
     const ui = useUiStore();

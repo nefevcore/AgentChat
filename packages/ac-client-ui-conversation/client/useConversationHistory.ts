@@ -163,16 +163,23 @@ export function useConversationHistory(opts: {
 
   // ════════════ 历史装载 watches（四形态）════════════
 
-  /** pair：切换格子（或首挂）→ 加载该会话对历史 + 滚底（自 PairDialogView 并入）。
-   *  cr-1328 P4a：a 是 gid（g- 词形——群成员下钻）时会话键 = gid~member
-   *  原序（键库规格 member 恒最右，sort 重排指错目录）——convKey 直传。 */
+  /** pair 首屏装载（切换 / 刷新共用）：cr-1328 P4a——a 是 gid（g- 词形，群成员
+   *  下钻）时会话键 = gid~member 原序（键库规格 member 恒最右，sort 重排指错
+   *  目录）——convKey 直传。 */
+  function loadPairFirstPage(): Promise<void> {
+    const a = props.a!;
+    const b = props.b!;
+    const convKey = isGroupKey(a) ? a + '~' + b : undefined;
+    return feed.loadPairHistory(pairDialog(a, b), a, b, false, convKey);
+  }
+
+  /** pair：切换格子（或首挂）→ 加载该会话对历史 + 滚底（自 PairDialogView 并入）。 */
   watch(() => [props.a, props.b], async ([a, b], _old, onCleanup) => {
     if (!a || !b) return;
     transcript.value?.reset(); // 清掉滚动外壳闭包残留
     const state = { cancelled: false };
     onCleanup(() => { state.cancelled = true; });
-    const convKey = isGroupKey(a) ? a + '~' + b : undefined;
-    await feed.loadPairHistory(pairDialog(a, b), a, b, false, convKey);
+    await loadPairFirstPage();
     if (state.cancelled) return;
     nextTick(() => transcript.value?.scrollToBottom());
   }, { immediate: true });
@@ -306,11 +313,41 @@ export function useConversationHistory(opts: {
   const topLoading = computed(() => isLoadingMore.value || (isPair.value ? feedDialog.value?.status === 'loading' : chatStore.loadingHistory));
   const firstLoadPending = computed(() => (isPair.value ? feedDialog.value?.status === 'loading' : chatStore.loadingHistory));
 
+  /** 手动刷新（头部刷新钮 / 右键菜单，cr-1869）：重拉首屏收敛到服务端权威。
+   *  direct / single 走 convergeDialog(force)——禁指纹短路（本地直播行可能从未
+   *  落盘，服务端「未变」时也要换回权威行）；pair / group 的内容源不走收敛写口，
+   *  直接重拉首屏。首屏在途时 no-op（与上翻同一互斥口径）。收口姿势同首载：
+   *  direct / single 置 isInitialHistoryLoad 让既有 status watch 滚底 + 不满一屏
+   *  自动续拉；pair / group 的 status watch 早退，装载完显式滚底（切换会话后
+   *  迟到的收口不滚）。 */
+  function refreshHistory(): void {
+    if (firstPageBusy.value) return;
+    const id = dialogId.value;
+    if (!id) return;
+    /** pair / group 装载完滚底（身份守卫：await 期间切走的迟到收口不滚） */
+    const settle = (): void => {
+      if (dialogId.value === id) nextTick(() => transcript.value?.scrollToBottom());
+    };
+    if (isGroup.value) {
+      const gid = props.group?.group_id;
+      if (gid) void feed.loadGroupHistory(groupDialog(gid), gid).then(settle);
+      return;
+    }
+    if (isPair.value) {
+      void loadPairFirstPage().then(settle);
+      return;
+    }
+    isInitialHistoryLoad.value = true;
+    feed.convergeDialog(id, true);
+  }
+
   return {
     isLoadingMore,
     onTopThreshold,
     topLoading,
     firstLoadPending,
+    firstPageBusy,
+    refreshHistory,
   };
 }
 
