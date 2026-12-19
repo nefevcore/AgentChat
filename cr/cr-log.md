@@ -1889,4 +1889,13 @@
 - 【cr-1868 2026-12-19 feat(shell-tools): 会话粘性 cwd——命令结束时的真实 cwd 按会话记忆为下次缺省 workdir（持久 shell 评估后的最小解：cd 前缀占 2.6%、其中半数只是 cd 到仓库根）】
 - 【cr-1869 2026-12-19 feat(webui): 会话页右键菜单（刷新 + 视图组 + header-menu 动作项，kit useContextMenu 指针定位）+ 头部刷新钮（四形态收敛到服务端权威重拉首屏）；辅助侧边栏新增占满（含主区，隐藏活动栏/主栏/主区）/ 收起动作簇（AuxActivityBar 底部，auxMaximized 纯呈现态不动让位/宽度状态机）】
 - 【cr-1870 2026-12-19 WebUI 前台（reception）会话入口设计：活动栏入口 + 任务账侧栏 + 判定会话/任务会话接管主区——视觉原型与设计评估】
+- 【cr-1871 2026-12-19 首启向导整备（右侧栏整理·新手引导）：首启触发根修——向导壳 onMounted 直接判定（等待的 __agentchatBootReady / boot-ready 事件自 cr-703 重组起无人置位，首启两个月不弹）；步骤 ✓ 改连接计数派生（取消不再打勾、已配置即 ✓）；壳迁 kit Modal（ESC / 层级配额 / 窄屏全屏）；表单步底栏主按钮「保存并继续」承载表单 submit（下一步不再看似保存）；Agent 步迁模型单下拉 useModelPicker（poolModelCache 退役）；Profile/Agent 步迁 FieldGroup flat + kit Input；导览线框改网格对齐 + 补输入区；文案去实现细节、按状态感知】
+- 【cr-1872 2026-12-19 fix(webui): main.ts 恢复 window.__agentchatBootReady 置位——cr-703 重组随旧 preview 入口蒸发，安卓壳 awaitBootReady 轮询恒 false、每次冷启等满 60s 超时才撤「正在加载界面」覆盖层】
+- 【cr-1873 2026-12-19 feat(webui-kit): PoolEntryForm / SearchEntryForm 增 embedded 模式（隐自带取消/保存、expose submit——向导底栏承载保存）；kit Modal 窄屏全屏规则补 min-height 钳（与宽度 min/max 同法——height 传参不再压过 100dvh）】
+- 【cr-1874 2026-12-19 搜索连接表单缺省 provider 改 deepseek（cr-1874）：与运行时缺省源同一家（ac-web-tools DEFAULT_PROVIDER = deepseek——表单缺省 tavily 与运行时不一致）；settingsApi 出 DEFAULT_SEARCH_PROVIDER 单源 + 内置 schema 表 deepseek 置首（下拉序与缺省一致）；SearchEntryForm 两处硬编码 tavily 改读单源，schema 无该 provider 时回落表首项】
+- 【cr-1875 2026-12-19 WebUI 前台入口 v3 定稿：一棵树（前台分组 → 判定会话 + 票叶，票行钻会话）+ 入站/运营者/我三种用户侧气泡 + 退役 aux 注意力面板（cr-1870 续，用户裁决三项）】
+- 【cr-1876 2026-12-19 归档预算与模型真实上下文窗口对齐：生效上限 = min(配置上限, 模型窗口)——窗口来源 连接池 models[].contextWindow 声明 / run 撞 400 超限自学习并持久化（agents/<id>/archive-model-windows.json）/ 未知按 256K；超限 400 收束作为资源事实直接命中触发器（不受滞回约束）；宿主 session/tokens 仪表分母同调；自定义内网模型（~200K）零配置下不再永久 400 循环（2026-10-08 承诺落地）】
+- 【cr-1877 2026-12-19 run-origin 词汇修订：viewer 缺省章退役 + Speaker 轴（人在场不从来由推断）——设计档 run-origin-vocabulary-plan 落稿】
+- 【cr-1878 2026-12-19 reception 会话入口开工计划：B1 壳与读面 / B2 前端行（扩展 ac-client-ui-tickets，退役 aux 面板）/ B3 验证生效——设计档 reception-web-entry-plan 落稿】
+- 【cr-1879 2026-12-19 归档预算对齐补数据：数据根 config.json 全量模型条目补 models[].contextWindow（按官方模型窗口，cr-1876 后续）】
 

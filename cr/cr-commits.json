@@ -1,6 +1,6 @@
 {
- "scannedHead": "263e1d953c3dab6a3fc5e507dbbd43253c759a03",
- "generatedAt": "2026-12-19T05:19:54.196Z",
+ "scannedHead": "ccbc993be6a00164127f08ef0d4e69ef853dea71",
+ "generatedAt": "2026-12-19T09:31:45.029Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3802,6 +3802,16 @@
     "sha": "a4282921d83db2b0333f8b5e115700084cbb8890",
     "date": "2026-10-26",
     "subject": "refactor(repo): cr-703 全仓重组——packages/apps 单轨布局，src/preview 双轨消除"
+   },
+   {
+    "sha": "803f2aad4d0acaadb273cf637fac9729bf34e681",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1871 首启向导整备（右侧栏整理·新手引导）——首启触发根修（等 __agentchatBootReady / boot-ready 事件自 cr-703 起无人置位，首启两个月不弹；改 onMounted 直接判定）；步骤 ✓ 改连接计数派生（取消不再打勾、已配置即 ✓）；壳迁 kit Modal（ESC / 层级配额 / 窄屏全屏）；表单步底栏主按钮「保存并继续」承载 submit（下一步不再看似保存）；Agent 步迁模型单下拉 useModelPicker（poolModelCache / fetchLlmProviders 判死退役）；Profile/Agent 步迁 FieldGroup flat + kit Input；导览线框改网格对齐 + 补输入区；文案去实现细节、按状态感知"
+   },
+   {
+    "sha": "90b9b062fff128a6d8d1b09c50f5dccd3e890d55",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1872 main.ts 恢复 window.__agentchatBootReady 置位——cr-703 重组随旧 preview 入口蒸发，安卓壳 awaitBootReady 轮询恒 false、每次冷启等满 60s 超时才撤「正在加载界面」覆盖层（置位点不变：mount 之后）"
    }
   ],
   "704": [
@@ -13078,6 +13088,11 @@
     "sha": "b1864c7474f568b00d2ef1f2034cd3ccb674c650",
     "date": "2026-12-19",
     "subject": "feat(webui): cr-1867 工作区树 + 文件预览 aux 选区面板归一（右侧栏逐面板整理·工作区/预览）——树窄屏 fixed 覆盖层残留退役（cr-30 Sheet 承载后仍铺满视口，盖住 Sheet 标题栏与底部 tab 栏）；根层加载失败粘滞根修（setContext 幂等早退放过错误态——出错态再入即重载 + 错误态重试钮）；树标题栏改工具条形态（撤自建关闭钮 / 手绘 SVG 归 kit Icon / 加载态 BusyRing）；语言徽章归 kit .ui-badge info（自建 primary 字 on primary-light 底按默认 nebula 令牌仅 4.02:1）；错误图标 / 重试钮归 kit；全令牌化。精简：FilePreviewPanelHost 纯透传宿主并入面板退役；closeAll / formatFileSize / baseNameOf 并源；isOffice 退役、未消费返回面剪除；文件类型图标表迁 workspaceTreeIcons 纯模块。HTML「在新窗口打开」补读面上下文（此前只带 path，工作区推导命中即 404）。抛光：底栏行高、棋盘底中性令牌、pane 头可折行（390 两行 / MIN_AUX 180 动作区收缩到容器宽内折，kit Select 根宽 100% 在可折行动作区本地回 auto）。验证：workspace 包 64 用例（+6）/ webui:typecheck / check:deps / eslint 零错误；成对构建 rev d6b9063dfe3c5f8e + restart_host 真机亮/暗/700/390 复核。详情 cr/logs/cr-1867.md"
+   },
+   {
+    "sha": "a11b809b6e1986bec7bc2257967bc1c04bd97c6f",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1867/1868/1869 台账收口 + cr-commits 投影同步（功能提交 263e1d95 入反向索引——会话页右键菜单 + 刷新钮 / 辅助侧边栏占满〔主区〕·收起；cr-1870〔前台 reception 入口设计，doing〕台账行随批入库）"
    }
   ],
   "1868": [
@@ -13092,6 +13107,48 @@
     "sha": "263e1d953c3dab6a3fc5e507dbbd43253c759a03",
     "date": "2026-12-19",
     "subject": "feat(webui): cr-1869 会话页右键菜单 + 刷新钮；辅助侧边栏占满（主区）/ 收起——右键菜单与窄屏溢出菜单并源 HeaderMenuItems（刷新 → 视图组 → conversation:header-menu 动作项；kit 新增 useContextMenu 指针锚定组合式：视口夹紧 / 滚动·resize·ESC 即关 / z 随宿主层）；useConversationHistory.refreshHistory 四形态收敛到服务端权威（direct·single 走 convergeDialog(force) 禁指纹短路，pair·group 直接重拉首屏；首屏在途互斥；收口走首载姿势）；刷新三入口同一执行面（宽屏头部图标钮 BusyRing 忙指示 / 窄屏溢出菜单项 / 右键菜单项）；可编辑目标与选中文本让位原生菜单。aux：uiStore auxMaximized 纯呈现态（不动 auxWidth / 让位 / primaryVisible，区域收起即复位、不持久化）+ AuxActivityBar 栏底「占满（含主区）⇄ 还原」「收起」动作簇；占满 = 主区 v-show 让位、左活动栏 / 主栏留任（用户裁决：主栏本就可收起，占满占主区不是占整行）。验证：新测 4 件（kit useContextMenu 真事件 / refreshHistory 三形态 / 接线源码锁 / uiStore 占满四例）；webui:typecheck / check:deps / eslint 零错误；unit 5468/5469（ac-browser 真网络用例全量并发 60s 超时、单跑绿）；成对构建 + restart_host 真机宽屏 / 700 窄屏 / 占满·还原·收起复核、console 零错误。设计文档 ui-rows-and-slots：header-menu 第二宿主 + aux 占满态同步。详情 cr/logs/cr-1869.md"
+   }
+  ],
+  "1870": [
+   {
+    "sha": "a11b809b6e1986bec7bc2257967bc1c04bd97c6f",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1867/1868/1869 台账收口 + cr-commits 投影同步（功能提交 263e1d95 入反向索引——会话页右键菜单 + 刷新钮 / 辅助侧边栏占满〔主区〕·收起；cr-1870〔前台 reception 入口设计，doing〕台账行随批入库）"
+   }
+  ],
+  "1871": [
+   {
+    "sha": "803f2aad4d0acaadb273cf637fac9729bf34e681",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1871 首启向导整备（右侧栏整理·新手引导）——首启触发根修（等 __agentchatBootReady / boot-ready 事件自 cr-703 起无人置位，首启两个月不弹；改 onMounted 直接判定）；步骤 ✓ 改连接计数派生（取消不再打勾、已配置即 ✓）；壳迁 kit Modal（ESC / 层级配额 / 窄屏全屏）；表单步底栏主按钮「保存并继续」承载 submit（下一步不再看似保存）；Agent 步迁模型单下拉 useModelPicker（poolModelCache / fetchLlmProviders 判死退役）；Profile/Agent 步迁 FieldGroup flat + kit Input；导览线框改网格对齐 + 补输入区；文案去实现细节、按状态感知"
+   }
+  ],
+  "1872": [
+   {
+    "sha": "90b9b062fff128a6d8d1b09c50f5dccd3e890d55",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1872 main.ts 恢复 window.__agentchatBootReady 置位——cr-703 重组随旧 preview 入口蒸发，安卓壳 awaitBootReady 轮询恒 false、每次冷启等满 60s 超时才撤「正在加载界面」覆盖层（置位点不变：mount 之后）"
+   }
+  ],
+  "1873": [
+   {
+    "sha": "ba2d775537a7610c964216a768f82c059372b128",
+    "date": "2026-12-19",
+    "subject": "feat(webui-kit): cr-1873 PoolEntryForm / SearchEntryForm 增 embedded 模式（隐自带取消/保存、expose submit——向导底栏承载保存）；kit Modal 窄屏全屏规则补 min-height 钳（与宽度 min/max 同法，height 传参不再压过 100dvh）"
+   }
+  ],
+  "1874": [
+   {
+    "sha": "c4cb6e8a68f0db43c12ba7ce8fec8763cd3e3a42",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1874 搜索连接表单缺省 provider 改 deepseek——与运行时缺省源同一家（ac-web-tools DEFAULT_PROVIDER = deepseek，此前表单缺省 tavily 与运行时不一致）；settingsApi 出 DEFAULT_SEARCH_PROVIDER 单源 + 内置 schema 表 deepseek 置首；SearchEntryForm 两处硬编码改读单源，schema 无该项时回落表首项"
+   }
+  ],
+  "1876": [
+   {
+    "sha": "ccbc993be6a00164127f08ef0d4e69ef853dea71",
+    "date": "2026-12-19",
+    "subject": "feat(archive): cr-1876 归档预算与模型真实上下文窗口对齐——生效上限 = min(配置, 模型窗口)：窗口来源 连接池 models[].contextWindow 手配 / 超限 400 自学习（逐家网关文案解析，持久化 agents/<id>/archive-model-windows.json）/ 未知假定 256K；超限事实作为资源事实触发器不受滞回约束、压缩后随代消费；conversation.modelRefFor 读面 + 宿主 session/tokens 分母同调——自定义内网模型（~200K）零配置下不再永久 400 循环（2026-10-08 承诺落地）"
    }
   ]
  }

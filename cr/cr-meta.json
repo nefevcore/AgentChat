@@ -3985,13 +3985,101 @@
    "refs": []
   },
   "1870": {
-   "status": "doing",
+   "status": "done",
    "scopes": [
     "#webui",
     "#reception"
    ],
    "refs": [
     1605
+   ]
+  },
+  "1871": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#onboarding"
+   ],
+   "refs": []
+  },
+  "1872": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#mobile"
+   ],
+   "refs": []
+  },
+  "1873": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#webui-kit"
+   ],
+   "refs": []
+  },
+  "1874": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#search-pool"
+   ],
+   "refs": []
+  },
+  "1875": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#reception"
+   ],
+   "refs": [
+    1870,
+    1605
+   ]
+  },
+  "1876": {
+   "status": "done",
+   "scopes": [
+    "#archive",
+    "#llm"
+   ],
+   "refs": [
+    1858,
+    1206,
+    1548
+   ]
+  },
+  "1877": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#design"
+   ],
+   "refs": [
+    1238,
+    1377,
+    1875
+   ]
+  },
+  "1878": {
+   "status": "plan",
+   "scopes": [
+    "#webui",
+    "#reception"
+   ],
+   "refs": [
+    1875
+   ]
+  },
+  "1879": {
+   "status": "done",
+   "scopes": [
+    "#archive",
+    "#llm",
+    "#data"
+   ],
+   "refs": [
+    1876
    ]
   }
  }
