@@ -1,6 +1,6 @@
 {
- "scannedHead": "8c4fa45da8b9150c3016fd07064ce17a01b93727",
- "generatedAt": "2026-12-19T11:19:58.661Z",
+ "scannedHead": "7b5ab723ccd0f1870d5c04543512c6da0a1b62fa",
+ "generatedAt": "2026-12-19T13:46:49.724Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12617,6 +12617,11 @@
     "sha": "1ca69556250358fb5b71f96bffebe2a483deda52",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1822 文件编辑面板范式重构——文件版本优先（系列 cr-1822～1826）：会话消息流重放层退役（replayFiles/applySnapshots/editStepsOf 等 14 导出删，内容事实源 = 宿主落盘版本链），钻取式布局（概览清单 → 单文件版本列表 + diff），本会话净变更默认选中，比对改显式基准钉住（粘性，cr-1823/1824）；read 锚点新哈希 = 外部版本行、链缺口标注；清单源 fileSnapshots/list(metaOnly) ∪ 消息流路径；comfyWidth half → 880；他会话段头显会话标题、行副文内容指纹、清单行本会话 +N/-N（串行限流）；样式归一 kit .ui-row 行语言、容器去盒装（cr-1825/1826）；ac-edit-core 自 conversation 依赖摘除"
+   },
+   {
+    "sha": "e1a91b6721c39452a4acc9551700009a9fc5b973",
+    "date": "2026-12-19",
+    "subject": "chore(deps): cr-1881 pnpm-lock 同步——ac-host-webui 新增三协议库 importer 项（ac-anthropic / ac-gemini / ac-ollama-completions，发现面按协议直构协议库）；顺带收编 cr-1822 自 conversation 摘除 ac-edit-core 后的 lockfile 滞后（锁文件此前未随 package.json 重生成）；cr-commits 投影同步（功能提交 7fd73d3a〔cr-1881〕与台账提交 8c4fa45d 入反向索引）"
    }
   ],
   "1823": [
@@ -13261,6 +13266,18 @@
     "sha": "7fd73d3a9f269951a5dbb0b6b14713272be6a268",
     "date": "2026-12-19",
     "subject": "feat(llm-pool): cr-1881 模型池上下文窗口配置面——读取清单自动回写窗口 + 池表单「窗口」内联编辑。协议库 listModels 返回对象化 {id, contextWindow?}（归一单源 modelEntriesOf：OpenAI 兼容 context_length/context_window/max_model_len/max_context_length/meta.n_ctx_train、Gemini inputTokenLimit；Anthropic/Ollama 端点不暴露不带）；宿主发现面按连接 protocol 直构协议库（此前自写 openai-compat GET /models：anthropic/gemini/ollama 原生协议连接读取恒 404、headers/authHeader 不带），llm/probe-models|llm/models 回包 models（裸名，既有消费方不变）+ modelMeta，回写只补缺不覆盖手配；ac-llm-pool PROTOCOLS.listModels 死代码清退；前端 poolModelEntries 保留 contextWindow（此前保存池表单会抹掉手配窗口）、mergeDiscoveredModels 读取归并单源、窗口徽章点击内联编辑（回车/失焦提交、清空移除、ESC keydown 截停不关弹窗）。单测 +15 全量 5508 绿；typecheck/webui:typecheck/check:deps/eslint 零错；成对构建 + restart_host 真机复核。详情 cr/logs/cr-1881.md"
+   },
+   {
+    "sha": "e1a91b6721c39452a4acc9551700009a9fc5b973",
+    "date": "2026-12-19",
+    "subject": "chore(deps): cr-1881 pnpm-lock 同步——ac-host-webui 新增三协议库 importer 项（ac-anthropic / ac-gemini / ac-ollama-completions，发现面按协议直构协议库）；顺带收编 cr-1822 自 conversation 摘除 ac-edit-core 后的 lockfile 滞后（锁文件此前未随 package.json 重生成）；cr-commits 投影同步（功能提交 7fd73d3a〔cr-1881〕与台账提交 8c4fa45d 入反向索引）"
+   }
+  ],
+  "1882": [
+   {
+    "sha": "7b5ab723ccd0f1870d5c04543512c6da0a1b62fa",
+    "date": "2026-12-19",
+    "subject": "feat(session): cr-1889 run 成因缺省章退役与应答可达谓词——实施 run-origin-vocabulary-plan（cr-1882 定稿）三批。① 词表 + 发信点显式 + 分流闸：viewer→direct，SPEECH_ORIGINS / EventOrigin 类型闸（DeliverOptions.origin 收窄）+ deliver() 话语词运行时闸、话语投递 sender 必填（不再猜 user），UserStub.send / group 扇出 / send_group / send_agent 五处显式 meta.origin:'direct'；② 缺省退役 + 身份透传 + 人可达谓词：话语缺席不再盖 viewer——loop 入口最后防线盖 mechanism + warn（未知 = 无人 = fail-closed），driveRun 撤压顶 sessionOrigin ?? runOrigin、会话身份经 LoopRunRequest.sessionOrigin → ToolCall / StreamMeta 独立透传；respondersOf 退役 → humanReachOf 三档（键形 + 会话身份 + 本轮说话人）：门不可达 veto / 仅未确证档挂 noReply deadline / 裁决臂改键 sessionOrigin / 群成员流恒不开卡，auto-title 与终稿打标改读 sessionOrigin + source——修 H1 任务会话运营者被判无人、H2 判定会话介入、H3 委托轮终稿打 final、H5 发信点漏写 ≡ 确认有人、H6 WebUI singles 首信不固化身份；存量 session.json.origin=viewer 读侧兼容；③ 文档：session-design §12.2 / inbound-channel-plan §5.1 / envelope-dichotomy-plan §十 / plan §七实施记录（I1~I6 偏离）。验证：typecheck 改动面零错、check:deps / eslint 绿、定向单测与 apps/host + apps/shell e2e 219 例全过（loop 缺省 warn 探针 0 次）、全量 unit / integration 仅负载敏感失败例（非改动面单跑全绿）；restart_host + restart_shell 生效。详情 cr/logs/cr-1889.md"
    }
   ],
   "1883": [
@@ -13308,6 +13325,13 @@
     "sha": "02a741853065a592a790a87f1b19ced917be162e",
     "date": "2026-12-19",
     "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   }
+  ],
+  "1889": [
+   {
+    "sha": "7b5ab723ccd0f1870d5c04543512c6da0a1b62fa",
+    "date": "2026-12-19",
+    "subject": "feat(session): cr-1889 run 成因缺省章退役与应答可达谓词——实施 run-origin-vocabulary-plan（cr-1882 定稿）三批。① 词表 + 发信点显式 + 分流闸：viewer→direct，SPEECH_ORIGINS / EventOrigin 类型闸（DeliverOptions.origin 收窄）+ deliver() 话语词运行时闸、话语投递 sender 必填（不再猜 user），UserStub.send / group 扇出 / send_group / send_agent 五处显式 meta.origin:'direct'；② 缺省退役 + 身份透传 + 人可达谓词：话语缺席不再盖 viewer——loop 入口最后防线盖 mechanism + warn（未知 = 无人 = fail-closed），driveRun 撤压顶 sessionOrigin ?? runOrigin、会话身份经 LoopRunRequest.sessionOrigin → ToolCall / StreamMeta 独立透传；respondersOf 退役 → humanReachOf 三档（键形 + 会话身份 + 本轮说话人）：门不可达 veto / 仅未确证档挂 noReply deadline / 裁决臂改键 sessionOrigin / 群成员流恒不开卡，auto-title 与终稿打标改读 sessionOrigin + source——修 H1 任务会话运营者被判无人、H2 判定会话介入、H3 委托轮终稿打 final、H5 发信点漏写 ≡ 确认有人、H6 WebUI singles 首信不固化身份；存量 session.json.origin=viewer 读侧兼容；③ 文档：session-design §12.2 / inbound-channel-plan §5.1 / envelope-dichotomy-plan §十 / plan §七实施记录（I1~I6 偏离）。验证：typecheck 改动面零错、check:deps / eslint 绿、定向单测与 apps/host + apps/shell e2e 219 例全过（loop 缺省 warn 探针 0 次）、全量 unit / integration 仅负载敏感失败例（非改动面单跑全绿）；restart_host + restart_shell 生效。详情 cr/logs/cr-1889.md"
    }
   ]
  }

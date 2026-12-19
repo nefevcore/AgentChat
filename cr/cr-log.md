@@ -1907,4 +1907,5 @@
 - 【cr-1886 2026-12-19 归档事故 12-19 存量回退：47 个零总结出清会话回退 compaction 边界（41 个从 history_N.jsonl.gz 还原行到主日志、6 个仅逻辑边界）——备份后机械手术，恢复事故前状态，下次真超阈走修好的整理轮】
 - 【cr-1887 2026-12-19 归档两闸：① 整理轮正常收束但无 digest 且无上一代摘要 → 不落边界、进冷却、warn（cr-1632「无提交退化是合法态」限定为有上一代可沿用；首代空转 = 失忆出清）② 整理轮并发闸：orchestrate 同时 ≤1 个整理轮在途、其余按序排队（archiveAll fire 无闸 = N 命中 N 并发，12-19 首秒 31 并发 429 全灭）】
 - 【cr-1888 2026-12-19 退役 boot 自愈 archiveAll：cr-1883 后续跑整理轮在自身收束点收尾，boot 全量扫只剩「阈值变 → 集中压缩」的事故面；archiveAll / cr-1629 评估缓存 / 剪枝助手随之整体退役（无生产调用方，cr-1861 同款不留死面），boot 时 archive 面只剩续跑注入 settle 钩子（cr-1632）】
+- 【cr-1889 2026-12-19 run 成因缺省章退役：viewer→direct 词表、发信点显式 meta.origin、deliver 分流闸、sessionOrigin 透传、humanReachable 谓词取代 respondersOf（实施 run-origin-vocabulary-plan）】
 
