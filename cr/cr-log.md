@@ -1898,4 +1898,5 @@
 - 【cr-1877 2026-12-19 run-origin 词汇修订：viewer 缺省章退役 + Speaker 轴（人在场不从来由推断）——设计档 run-origin-vocabulary-plan 落稿】
 - 【cr-1878 2026-12-19 reception 会话入口开工计划：B1 壳与读面 / B2 前端行（扩展 ac-client-ui-tickets，退役 aux 面板）/ B3 验证生效——设计档 reception-web-entry-plan 落稿】
 - 【cr-1879 2026-12-19 归档预算对齐补数据：数据根 config.json 全量模型条目补 models[].contextWindow（按官方模型窗口，cr-1876 后续）】
+- 【cr-1880 2026-12-19 未读计数器不计归档整理轮：run/settled 的 run 命中 ARCHIVE_REVIEW_RUN_PREFIX（run-archive-run-*）不 bump——cr-1876 换代后集中压缩，88 个整理轮（86 个 429 限额收束）给用户会话各 +1，会话徽章 99+ 清不过来】
 

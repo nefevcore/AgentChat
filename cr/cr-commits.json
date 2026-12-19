@@ -1,6 +1,6 @@
 {
- "scannedHead": "ccbc993be6a00164127f08ef0d4e69ef853dea71",
- "generatedAt": "2026-12-19T09:31:45.029Z",
+ "scannedHead": "68b0470313a65474a687bf5c946562ade212fc09",
+ "generatedAt": "2026-12-19T09:38:11.527Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -11074,6 +11074,11 @@
     "sha": "869c7e687aa2303b806e1ea90925e174f1cafbc4",
     "date": "2026-12-11",
     "subject": "fix(archive): cr-1702 整理轮残留出清 + cr-1701 总结换轴为交接快照"
+   },
+   {
+    "sha": "68b0470313a65474a687bf5c946562ade212fc09",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1880 未读计数器不计归档整理轮——run/settled 源挂点加 isArchiveReviewResidue 判（ARCHIVE_REVIEW_RUN_PREFIX 词汇单源）：整理轮是机制维护面、账本侧本就按 residue 出清（cr-1702），未读是同一语义的前端面；cr-1876 换代后集中压缩 88 个整理轮（86 个 429 限额收束）给用户会话各 +1，徽章 99+ 清不过来。e2e-stream 新增负路径真链（对照普通 run 照计）"
    }
   ],
   "1703": [
@@ -13114,6 +13119,11 @@
     "sha": "a11b809b6e1986bec7bc2257967bc1c04bd97c6f",
     "date": "2026-12-19",
     "subject": "chore(cr): cr-1867/1868/1869 台账收口 + cr-commits 投影同步（功能提交 263e1d95 入反向索引——会话页右键菜单 + 刷新钮 / 辅助侧边栏占满〔主区〕·收起；cr-1870〔前台 reception 入口设计，doing〕台账行随批入库）"
+   },
+   {
+    "sha": "3acf497c359a136d9d2d9dc5d5f2d2245c3a3eb1",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1871~1879 台账收口 + cr-commits 投影同步（功能提交 ccbc993b〔cr-1876 归档预算与模型窗口对齐，done〕入反向索引；cr-1870~1875 / cr-1877~1879 在途台账行随批入库）"
    }
   ],
   "1871": [
@@ -13121,6 +13131,11 @@
     "sha": "803f2aad4d0acaadb273cf637fac9729bf34e681",
     "date": "2026-12-19",
     "subject": "feat(webui): cr-1871 首启向导整备（右侧栏整理·新手引导）——首启触发根修（等 __agentchatBootReady / boot-ready 事件自 cr-703 起无人置位，首启两个月不弹；改 onMounted 直接判定）；步骤 ✓ 改连接计数派生（取消不再打勾、已配置即 ✓）；壳迁 kit Modal（ESC / 层级配额 / 窄屏全屏）；表单步底栏主按钮「保存并继续」承载 submit（下一步不再看似保存）；Agent 步迁模型单下拉 useModelPicker（poolModelCache / fetchLlmProviders 判死退役）；Profile/Agent 步迁 FieldGroup flat + kit Input；导览线框改网格对齐 + 补输入区；文案去实现细节、按状态感知"
+   },
+   {
+    "sha": "3acf497c359a136d9d2d9dc5d5f2d2245c3a3eb1",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1871~1879 台账收口 + cr-commits 投影同步（功能提交 ccbc993b〔cr-1876 归档预算与模型窗口对齐，done〕入反向索引；cr-1870~1875 / cr-1877~1879 在途台账行随批入库）"
    }
   ],
   "1872": [
@@ -13149,6 +13164,30 @@
     "sha": "ccbc993be6a00164127f08ef0d4e69ef853dea71",
     "date": "2026-12-19",
     "subject": "feat(archive): cr-1876 归档预算与模型真实上下文窗口对齐——生效上限 = min(配置, 模型窗口)：窗口来源 连接池 models[].contextWindow 手配 / 超限 400 自学习（逐家网关文案解析，持久化 agents/<id>/archive-model-windows.json）/ 未知假定 256K；超限事实作为资源事实触发器不受滞回约束、压缩后随代消费；conversation.modelRefFor 读面 + 宿主 session/tokens 分母同调——自定义内网模型（~200K）零配置下不再永久 400 循环（2026-10-08 承诺落地）"
+   },
+   {
+    "sha": "68b0470313a65474a687bf5c946562ade212fc09",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1880 未读计数器不计归档整理轮——run/settled 源挂点加 isArchiveReviewResidue 判（ARCHIVE_REVIEW_RUN_PREFIX 词汇单源）：整理轮是机制维护面、账本侧本就按 residue 出清（cr-1702），未读是同一语义的前端面；cr-1876 换代后集中压缩 88 个整理轮（86 个 429 限额收束）给用户会话各 +1，徽章 99+ 清不过来。e2e-stream 新增负路径真链（对照普通 run 照计）"
+   },
+   {
+    "sha": "3acf497c359a136d9d2d9dc5d5f2d2245c3a3eb1",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1871~1879 台账收口 + cr-commits 投影同步（功能提交 ccbc993b〔cr-1876 归档预算与模型窗口对齐，done〕入反向索引；cr-1870~1875 / cr-1877~1879 在途台账行随批入库）"
+   }
+  ],
+  "1877": [
+   {
+    "sha": "3acf497c359a136d9d2d9dc5d5f2d2245c3a3eb1",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1871~1879 台账收口 + cr-commits 投影同步（功能提交 ccbc993b〔cr-1876 归档预算与模型窗口对齐，done〕入反向索引；cr-1870~1875 / cr-1877~1879 在途台账行随批入库）"
+   }
+  ],
+  "1880": [
+   {
+    "sha": "68b0470313a65474a687bf5c946562ade212fc09",
+    "date": "2026-12-19",
+    "subject": "fix(webui): cr-1880 未读计数器不计归档整理轮——run/settled 源挂点加 isArchiveReviewResidue 判（ARCHIVE_REVIEW_RUN_PREFIX 词汇单源）：整理轮是机制维护面、账本侧本就按 residue 出清（cr-1702），未读是同一语义的前端面；cr-1876 换代后集中压缩 88 个整理轮（86 个 429 限额收束）给用户会话各 +1，徽章 99+ 清不过来。e2e-stream 新增负路径真链（对照普通 run 照计）"
    }
   ]
  }
