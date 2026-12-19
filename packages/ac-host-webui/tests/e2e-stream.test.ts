@@ -237,6 +237,48 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
     }
   }, 45_000);
 
+
+  it('cr-1880 负路径真链：归档整理轮（run-archive-run-*）收束不计未读——对照同会话普通 run 照计', async () => {
+    fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
+    writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
+    const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
+    const { ws, frames } = await connectEvents(host.port);
+    try {
+      const child = spawn(process.execPath, ['--experimental-strip-types', BOOT,
+        '--data-root', path.resolve(ROOT), '--agent-id', 'alpha', '--catalog', CATALOG,
+        '--mock-provider', '1', '--post-office', socketPathFor(path.resolve(ROOT), 'post-office')],
+        { stdio: ['pipe', 'pipe', 'pipe'] });
+      child.stderr.on('data', () => {});
+      spawned.push(child);
+      child.stdout.on('data', () => {});
+      const hint = (await waitForShellReady(path.join(ROOT, 'agents', 'alpha'), 25_000)).transportHint;
+      await host.tapAgent('alpha', hint);
+      host.po.reach.markReachable('alpha', hint);
+      const userUuid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000881';
+      const { readUnread } = await import('ac-core-utils');
+      const settleWait = (run: string) => waitFor(frames, (f) => f.type === 'run/settled'
+        && (f.data.args[0] as { conversationId?: string; run?: string })?.conversationId === userUuid
+        && (f.data.args[0] as { run?: string })?.run === run, 25_000);
+      // ① 对照：普通 run 收束照计（基线——证明本链计数生效）
+      await host.user.send('alpha', '普通一问', { uuid: userUuid, requestId: 'req-plain-1880' });
+      await settleWait('run-req-plain-1880');
+      await new Promise((r2) => setTimeout(r2, 100));
+      expect(readUnread(ROOT)[userUuid]?.n).toBe(1);
+      // ② 整理轮形态：事件信封 origin=archive、requestId 取整理轮前缀（run = 'run-' + requestId
+      //    = ARCHIVE_REVIEW_RUN_PREFIX 形）——用户会话收束后不得计数
+      await host.po.dispatch(makeEventEnvelope({
+        uuid: userUuid, requestId: 'archive-run-1880-probe', to: 'alpha', origin: 'archive', text: '归档整理探针',
+        delivery: 'queue',
+      }));
+      await settleWait('run-archive-run-1880-probe');
+      await new Promise((r2) => setTimeout(r2, 100));
+      expect(readUnread(ROOT)[userUuid]?.n).toBe(1); // 仍是 1——整理轮未 +1
+    } finally {
+      ws.close();
+      await host.close();
+    }
+  }, 45_000);
+
   it('cr-1534 负路径真链：uuid 键形但账本头名册无 user（子 Agent / 任务会话形态）的收束不计未读；对照用户 uuid 照计', async () => {
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });

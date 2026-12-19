@@ -32,7 +32,7 @@ import { bumpUnread } from 'ac-core-utils';
 import { isUuidKey, parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 // 未读轴键判据单源（ac-wire-format 纯库——webui 前端同源消费）
 import { unreadAxisKeyOf, userPairAxisKey } from 'ac-wire-format';
-import { sessionHasUser } from 'ac-ledger';
+import { isArchiveReviewResidue, sessionHasUser } from 'ac-ledger'; // 整理轮判别（cr-1880：整理轮收束不计未读）
 
 /** 宿主 web 面装配结果（独立形态） */
 export interface HostWebResult {
@@ -292,6 +292,10 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
           // = 双倍/串台）；g- 群轴不计（群消息由 group/message-posted 单源
           // 计，settled 落群 run 再计即双计）；uuid single 直用；其余
           //（agent 名直答形态）= pairKey(agent,'user')。
+          // cr-1880：归档整理轮（run-archive-run-*，isArchiveReviewResidue
+          // 词汇单源）不计——它是机制维护面，不是给用户的回复；账本侧本就按
+          // residue 出清（cr-1702），未读是同一语义的前端面。cr-1876 换代后
+          // 集中压缩，88 个整理轮（86 个 429 限额收束）给用户会话各 +1。
           if (frame.type === 'run/settled' && typeof frame.data === 'object') {
             const p = frame.data as { args?: unknown };
             const a = Array.isArray(p.args) ? p.args[0] : undefined;
@@ -303,7 +307,7 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
               // 轴键归一判据单源（ac-wire-format unreadAxisKeyOf——前端同款消费）
               // + uuid 轴用户会话门控（cr-1534，同上 unreadAxisOf）
               const key = unreadAxisOf(agent, conv);
-              if (key !== undefined) bumpUnread(options.dataRoot, key, run);
+              if (key !== undefined && !isArchiveReviewResidue({ run })) bumpUnread(options.dataRoot, key, run);
               // cr-1185：run 收束落盘即定向入账（全量会话——非仅 viewer 参与）
               scheduleIndexRefresh(settledConvOf(agent, conv));
             }

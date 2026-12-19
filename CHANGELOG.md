@@ -6,6 +6,10 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Fixed（未读徽章不计归档整理轮——cr-1876 换代后集中压缩把会话徽章刷成 99+，cr-1880）
+- 现场：cr-1876 换代后一批存量会话集中进入压缩，88 个归档整理轮（`run-archive-run-*`，其中 86 个以 429 限额收束）经 `run/settled` 源各给所在用户会话 +1 未读——整理轮是机制维护面、不是给用户的回复，用户「99+ 清理不过来」。
+- 修法：宿主未读计数源挂点（`host-web.ts` run/settled → `bumpUnread`）加 `!isArchiveReviewResidue({ run })`（`ac-ledger` 词汇单源，`ARCHIVE_REVIEW_RUN_PREFIX` 判）——账本侧本就按 residue 出清整理轮（cr-1702），未读是同一语义的前端面。独立私信与群轴源挂点不经整理轮（整理轮只走事件信封），无需改。测试：e2e-stream 新增负路径真链（对照同会话普通 run 照计，整理轮收束后计数不变）。
+
 ### Fixed（归档预算与模型真实上下文窗口对齐——自定义模型零配置下不再永久 400 循环，cr-1876）
 - 现场（2026-10-08 用户反馈，承诺未落地）：自定义内网模型实际 ~200K 上下文，归档预算 `maxContextTokens` 缺省 100 万 → 阈值 50 万；活跃 token 远低于阈值即 400，压缩归档从未触发。根因：预算是归档侧的单方声明，与模型窗口之间零对齐——连接池手配的 `contextWindow` 只进前端徽章不进预算、400 超限事实不回写预算；模型窗口 < 配置值时，token 阈值 / 账本字节 / 硬上限三个触发器的折算基准全部高于物理上限，永不命中。
 - **生效上限 = min(配置上限, 模型窗口)**：`resolveArchiveBudgets` 链尾新增 `modelWindow` 钳位（会话级 / 机制桶 / Agent / 全局各层语义不变，配置压不过物理窗口）。窗口来源（新纯库 `ac-archive-core/src/model-window.ts`）：① 连接池手配 `config.json → llmProviders.<连接>.models[].contextWindow`；② **400 超限自学习**（被动探测——标准 API 无上下文窗口查询口，把 run 的超限 400 当探测结果）：run 以 error 收束且错误文本命中超限特征（OpenAI / DeepSeek / vLLM / Anthropic / Gemini / GLM / Ollama / 中文网关）→ 解析报错里的窗口数值；解析不到记「窗口 < 本次活跃估算」上界；按会话模型归属持久化到 `agents/<id>/archive-model-windows.json`（幂等合并、原子落盘、跨壳代生效）；③ 两者皆无 → 假定 256K（承诺落地）。手配与学习取 min（手配可能是网关侧刻意收紧、学习可能是手配写错的事实纠正——两个方向只有 min 安全）。
