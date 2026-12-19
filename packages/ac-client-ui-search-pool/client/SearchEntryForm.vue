@@ -12,7 +12,7 @@
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
-import { toFields } from 'ac-client-ui-settings/client/api';
+import { DEFAULT_SEARCH_PROVIDER, toFields } from 'ac-client-ui-settings/client/api';
 import { Input, Button, Select } from '@agentchat/webui-kit';
 import { SettingField } from 'ac-client-ui-settings/client/api';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
@@ -83,7 +83,13 @@ const effectiveSchemas = computed<Partial<Record<string, any[]>>>(() => {
 const draft = ref<Record<string, any>>({});
 const error = ref('');
 
-const currentProvider = computed(() => (draft.value.provider || 'tavily') as string);
+/** 新建条目的缺省 provider（cr-1874：读 settings 单源 = 运行时缺省源同一家）；
+ *  schema 表无该项时回落表首项——不下拉里没有的 provider */
+const defaultProvider = computed(() => {
+  const keys = Object.keys(effectiveSchemas.value);
+  return keys.includes(DEFAULT_SEARCH_PROVIDER) ? DEFAULT_SEARCH_PROVIDER : (keys[0] ?? DEFAULT_SEARCH_PROVIDER);
+});
+const currentProvider = computed(() => (draft.value.provider || defaultProvider.value) as string);
 const currentFields = computed<FieldMeta[]>(() => toFields(effectiveSchemas.value[currentProvider.value]));
 
 /** 初始化草稿（editingName 变化时重建） */
@@ -100,7 +106,7 @@ function initDraft(): void {
   error.value = '';
   if (props.editingName) {
     const entry = JSON.parse(JSON.stringify(props.pools[props.editingName] ?? {}));
-    const provider = entry.provider || 'tavily';
+    const provider = entry.provider || defaultProvider.value;
     draft.value = { ...applyDefaults({ provider }), ...entry };
   } else {
     draft.value = applyDefaults({ provider: currentProvider.value });

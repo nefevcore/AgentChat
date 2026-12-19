@@ -196,6 +196,10 @@ export async function getLlmSchemas(): Promise<Record<string, any[]>> {
 // 读 api_key + 调优字段（默认值与 ac-web-tools 缺省一致：5 条 / advanced /
 // general / 截断 2000）。池 default 条目 = web_search 的缺省源（行侧
 // defaultSearchPool 接线）。
+/** 新建连接的缺省 provider（cr-1874）：与运行时缺省源同一家——ac-web-tools
+ *  DEFAULT_PROVIDER = deepseek（此前表单缺省 tavily，填完保存才发现在用的不是它）；
+ *  对国内使用者 DeepSeek Key 与模型共用、无需另注册。下拉序 = 表序，缺省项置首。 */
+export const DEFAULT_SEARCH_PROVIDER = 'deepseek';
 /** 搜索调优公共字段（键 = 搜索池条目词汇；per-Agent settings['web-tools'] 面 cr-1764 退役） */
 const SEARCH_TUNING_FIELDS: FieldMeta[] = [
   { key: 'defaultResults', label: '默认结果数', type: 'number', default: 5 },
@@ -204,12 +208,12 @@ const SEARCH_TUNING_FIELDS: FieldMeta[] = [
   { key: 'rawContentMaxLen', label: '原文截断长度', description: 'raw_content 超长截断（字符）', type: 'number', default: 2000 },
 ];
 const BUILTIN_SEARCH_SCHEMAS: Record<string, FieldMeta[]> = {
+  deepseek: [
+    { key: 'api_key', label: 'API Key', description: '与 DeepSeek 模型共用同一 Key（platform.deepseek.com）。加密存于凭据库，不入 config.json；端点等参数走内置默认', type: 'password', sensitive: true },
+  ],
   tavily: [
     { key: 'api_key', label: 'API Key', description: 'Tavily 密钥；可前往 app.tavily.com 免费获取（每月 1000 次）。加密存于凭据库，不入 config.json', type: 'password', sensitive: true },
     ...SEARCH_TUNING_FIELDS,
-  ],
-  deepseek: [
-    { key: 'api_key', label: 'API Key', description: '与 DeepSeek 模型共用同一 Key（platform.deepseek.com）。加密存于凭据库，不入 config.json；端点等参数走内置默认', type: 'password', sensitive: true },
   ],
 };
 export async function getSearchSchemas(): Promise<Record<string, any[]>> {

@@ -100,3 +100,21 @@ describe('cr-477 · 池合并编排（SearchPoolManager）', () => {
     expect(savedCount).toBe(1);
   });
 });
+
+describe('cr-1874 · 新建条目缺省 provider = deepseek（与运行时缺省源同一家）', () => {
+  const DS = [{ key: 'api_key', label: 'API Key', description: '与 DeepSeek 模型共用同一 Key', type: 'password', sensitive: true }];
+  const TV = [{ key: 'api_key', label: 'API Key', description: 'Tavily 密钥', type: 'password', sensitive: true }];
+
+  it('双 provider 在场 → 草稿落 deepseek（字段说明是 DeepSeek 条目，不是 Tavily）', async () => {
+    const { root } = mountForm({}, { tavily: TV, deepseek: DS }, null);
+    await tick();
+    expect(root.textContent).toContain('与 DeepSeek 模型共用同一 Key');
+    expect(root.textContent).not.toContain('Tavily 密钥');
+  });
+
+  it('schema 表无缺省 provider → 回落表首项（不落空字段集）', async () => {
+    const { root } = mountForm({}, { tavily: TV }, null);
+    await tick();
+    expect(root.textContent).toContain('Tavily 密钥');
+  });
+});
