@@ -45,8 +45,8 @@ import type { LedgerWindows } from 'ac-session-index'; // cr-1854：账本级时
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
 import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
-import { DEFAULT_ARCHIVE_BUDGETS, archiveMaxTokensOfConvSettings, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
-import { normalizePoolModels } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）
+import { DEFAULT_ARCHIVE_BUDGETS, MODEL_WINDOWS_FILE, archiveMaxTokensOfConvSettings, effectiveModelWindow, parseLearnedWindows, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
+import { normalizePoolModels, poolFallbackRef, splitModelRef } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）+ 模型引用拆分 / 池回落（仪表分母的模型解析，cr-1876）
 import { OpenAICompletions, type CompletionsOptions } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）
 import type { RunStateRunBucket, RunStateSnapshot } from 'ac-host-app/orchestrator'; // 宿主镜像类型单源（cr-1611）
 
@@ -1044,12 +1044,57 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     if (!beat.has(key)) beat.set(key, compute());
     return beat.get(key) as T;
   };
+  /**
+   * 会话生效模型（cr-1876，仪表分母钳位用）：与壳侧 conversation.modelRefFor 同一求值序
+   * （会话模型 conv-settings effective > Agent 配置 model/provider > 池回落）。宿主无会话
+   * 服务——两进程各自算自己需要的那份（与 archive 行 estimateOf 注释同口径，不跨进程递话）。
+   * 模型不可辨（Agent 配置缺席 / 'mock' 占位 / 无池回落）= undefined → 不钳。
+   */
+  const modelRefForGauge = (agentId: string, conversationId: string, beat: BudgetBeatCache | undefined, pool: Record<string, unknown> | undefined): { provider?: string; model: string } | undefined => {
+    let sessionModel: unknown;
+    try {
+      const service = ctx.get('convSettings', false) as { get(id: string): Record<string, unknown>; effective?(id: string): Record<string, unknown> } | undefined;
+      const read = (service === undefined ? undefined : service.effective ?? service.get) as ((id: string) => Record<string, unknown> | undefined) | undefined;
+      const bag = read?.call(service, conversationId);
+      sessionModel = bag?.model;
+    } catch { /* 非法会话键 = 无会话模型 */ }
+    if (typeof sessionModel === 'string' && sessionModel !== '') return splitModelRef(sessionModel);
+    const config = beatGet(beat, 'agentcfg:' + agentId, () => readAgentConfig(deps.dataRoot, agentId));
+    const direct = typeof config?.model === 'string' && config.model !== '' ? config.model : undefined;
+    const declared = typeof config?.provider === 'string' && config.provider !== '' ? config.provider : undefined;
+    if (direct !== undefined && direct !== 'mock') return { ...(declared !== undefined ? { provider: declared } : {}), model: direct };
+    const fallback = poolFallbackRef(pool, declared);
+    return fallback === undefined ? undefined : { provider: declared ?? fallback.provider, model: fallback.model };
+  };
+  /** 数据根 config.json 的 llmProviders 节（手配 contextWindow 来源；缺席 / 坏文件 → undefined） */
+  const poolConfigOf = (): Record<string, unknown> | undefined => {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(path.join(deps.dataRoot, 'config.json'), 'utf-8')) as Record<string, unknown>;
+      const raw = cfg.llmProviders;
+      return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const archiveBudgetOf = (agentId: string | undefined, conversationId: string, beat?: BudgetBeatCache): number => {
     const layers = settingLayers(ctx, { agentId, conversationId });
     const globalUnit = beatGet(beat, 'global', () => recordOf(layers.globalUnit('archive')));
     const unit = agentId === undefined
       ? undefined
       : beatGet(beat, 'agent:' + agentId, () => recordOf(readAgentConfig(deps.dataRoot, agentId)?.settings?.archive));
+    // 模型窗口钳位（cr-1876）：min(配置, 模型窗口)——窗口 = min(池手配 contextWindow, 壳侧
+    // 400 自学习 agents/<id>/archive-model-windows.json) 或未知假定 256K；与壳侧 budgetsFor
+    // 同一合成函数，分母不与触发口径走散。学习记录读面缺席 = 空表。
+    const learned = beatGet(beat, 'learned:' + (agentId ?? ''), () => {
+      if (agentId === undefined) return {};
+      try {
+        return parseLearnedWindows(JSON.parse(fs.readFileSync(path.join(deps.dataRoot, 'agents', agentId, MODEL_WINDOWS_FILE), 'utf-8')) as unknown);
+      } catch {
+        return {};
+      }
+    });
+    const pool = beatGet(beat, 'pool', () => poolConfigOf());
+    const modelWindow = agentId === undefined ? undefined : effectiveModelWindow(modelRefForGauge(agentId, conversationId, beat, pool), pool, learned);
     // 会话级上限（conv-settings 域，宿主行在场时读；非法会话键/服务缺席 = 无覆盖）
     let convMax: number | undefined;
     try {
@@ -1067,7 +1112,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
         return groups.some((g) => g.id === key.slice(0, sep) && g.members.includes(key.slice(sep + 1)));
       },
       isReception: inbound?.isReception !== undefined ? (key) => inbound.isReception!(key) : undefined,
-    }).maxContextTokens;
+    }, modelWindow).maxContextTokens;
   };
 
   // 会话 Token 仪表（cr-714 根修；cr-1160 三口径收敛；cr-1838 热/冷拆分）：

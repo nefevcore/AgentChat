@@ -6,6 +6,15 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Fixed（归档预算与模型真实上下文窗口对齐——自定义模型零配置下不再永久 400 循环，cr-1876）
+- 现场（2026-10-08 用户反馈，承诺未落地）：自定义内网模型实际 ~200K 上下文，归档预算 `maxContextTokens` 缺省 100 万 → 阈值 50 万；活跃 token 远低于阈值即 400，压缩归档从未触发。根因：预算是归档侧的单方声明，与模型窗口之间零对齐——连接池手配的 `contextWindow` 只进前端徽章不进预算、400 超限事实不回写预算；模型窗口 < 配置值时，token 阈值 / 账本字节 / 硬上限三个触发器的折算基准全部高于物理上限，永不命中。
+- **生效上限 = min(配置上限, 模型窗口)**：`resolveArchiveBudgets` 链尾新增 `modelWindow` 钳位（会话级 / 机制桶 / Agent / 全局各层语义不变，配置压不过物理窗口）。窗口来源（新纯库 `ac-archive-core/src/model-window.ts`）：① 连接池手配 `config.json → llmProviders.<连接>.models[].contextWindow`；② **400 超限自学习**（被动探测——标准 API 无上下文窗口查询口，把 run 的超限 400 当探测结果）：run 以 error 收束且错误文本命中超限特征（OpenAI / DeepSeek / vLLM / Anthropic / Gemini / GLM / Ollama / 中文网关）→ 解析报错里的窗口数值；解析不到记「窗口 < 本次活跃估算」上界；按会话模型归属持久化到 `agents/<id>/archive-model-windows.json`（幂等合并、原子落盘、跨壳代生效）；③ 两者皆无 → 假定 256K（承诺落地）。手配与学习取 min（手配可能是网关侧刻意收紧、学习可能是手配写错的事实纠正——两个方向只有 min 安全）。
+- **超限事实触发器**：最新压缩代之后最近一次 run 以超限 400 收束（`TriggerCtx.overflow`）→ 直接命中、不受滞回约束——与硬上限 / ledger-bytes 同属「估算判据失效时的兜底」族：估算不含系统提示 / 工具定义，400 时活跃估算可能低于学到的窗口，模型亲口拒绝比任何估算都硬。压缩后该事实随代消费（失败 run 属压缩前代），boot 自愈面不重触发。学习先于判定（收束点 `triggerDue` 与 `archiveAll` 同序）：400 的那次评估即读到钳位后的预算——「配置上限 > 真实上限 → 400 后下一 run 前归档触发」由此兑现。400 处零改动（ac-llm / 协议库不动）。
+- 会话生效模型读面：`conversation.modelRefFor(uuid)`（driveRun 的 run 生效模型同一求值点——会话模型 > Agent 配置 + 池回落；不含话语信封逐信显式 model 覆盖，已知偏差）。宿主 `session/tokens` 仪表分母同调（同一合成函数，宿主侧自算模型解析——两进程各自算自己那份）。
+- **对现有 1M 模型用户的影响**：未声明 `contextWindow` 的 Agent 预算从 100 万降到假定 256K（阈值 50 万 → 12.8 万，归档更早）。恢复 1M 行为 = 在连接池该模型条目声明 `contextWindow: 1000000`（事实的正确归属是模型条目；池表单暂无该字段编辑面——手编 config.json，补 UI 另立 CR）。机制桶（自会话 / 群成员流 / 接待会话 12 万）< 256K，不受假定影响。
+- 已知边界：冷却窗（10 分钟）内的超限 400 不重触发（与循环归档止损闸既有裁决一致，窗后首个收束点再评）；整理轮自身 400 仍是「无总结压缩」（§2.6 / Q1 不变）；学习记录 per-Agent（D4 域内写），跨 Agent 共享待宿主侧登记面。
+- 设置面板「记忆归档 → 上下文上限」说明文案同步（生效值 = 配置与模型窗口的较小值、窗口三来源、大窗口模型请声明 contextWindow）；`row-catalog.json` 重生成。设计档 `compaction-v3-injection.md` §7 裁决链 + §8 #19。测试：ac-archive-core 7 例（超限文案逐家识别与解析 / 学习合并 / 手配查询 / 合成 / 钳位链）、ac-shell-rows 3 例（400 解析窗口 → 学习 + 下一 run 前归档触发；解析不到记上界 + 滞回窗内照样触发；手配 / 学习 / 配置 / 桶 / 不可辨五向）、ac-shell-conversation 1 例（modelRefFor）、ac-host-webui 1 例（仪表分母钳位四向）。
+
 ### Changed（browser 缺省 headless + 登录态持久目录缺省化 + login/background 动作——cr-1816）
 - **流程翻转**：此前「持久登录 profile」是显式开启的 profile 模式、且缺省有界面；现在**缺省即持久**（`launch` 落 `browser-profile/login-<agentId>/`，跨会话 / 跨重启复用）、**缺省 headless**；Agent 需要登录态时走 `login → background`：`login url`（有界面重拉、导航、置交接态挂起空闲回收；risk `ask`）→ Agent 告诉用户并结束回合 → 用户登录 → `background`（cookie flush 确认 → 无界面重拉 → 恢复各会话页面）。`profile` 模式退役为 `launch` 别名（存量设置读到即归一并 warn）；行 options `ephemeral:true` 保留按代一次性目录（测试 / 不留痕迹，不暴露到设置面）。
 - 登录态是磁盘上的 profile 而非进程态：会话 A 登录 → 浏览器回收 / 系统重启 → 同 Agent 的会话 B 首次调用即带登录态（纯 session cookie 除外）；目录维持数据根（不随会话挂载的工作区走——登录态是 Agent 对站点的身份，不是项目产物；截图同样统一 `<dataRoot>/screenshots/`）。

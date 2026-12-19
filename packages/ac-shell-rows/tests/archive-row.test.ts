@@ -43,6 +43,10 @@ interface StubSetup {
   seenRunIds: string[];
   /** 整理信 priority 位纪录（cr-1858 断言面：收束点触发 = 插队头） */
   seenPriorities: Array<boolean | undefined>;
+  /** 会话生效模型（cr-1876：stub 暴露 conversation.modelRefFor——archive 行按模型解析窗口；缺省不暴露 = 模型不可辨 → 不钳） */
+  modelRef?: { provider?: string; model: string };
+  /** 连接池原值（cr-1876：注册 config-stub 服务暴露 get('llmProviders')——手配 contextWindow 来源；缺省无 config 服务） */
+  pool?: Record<string, unknown>;
 }
 
 async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
@@ -56,6 +60,8 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
     apply(c: Context) {
       c.plugin(class extends Service {
         constructor(cc: Context) { super(cc, 'conversation'); }
+        // cr-1876：模型读面按 setup 暴露（缺省缺席——真身 conversation 行之外的 stub 无模型知识）
+        modelRefFor = setup.modelRef !== undefined ? (_id: string) => setup.modelRef : undefined;
         deliver = async (agentId: string, inbound: string, options?: DeliverOptions) => {
           stub.seenRunIds.push(options?.requestId ?? "");
           stub.seenPriorities.push(options?.priority);
@@ -88,8 +94,20 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
       });
     },
   });
+  // cr-1876：连接池 config-stub（setup.pool 在场才注册——archive 行经 ctx.get('config') 读手配 contextWindow）
+  const f3b = setup.pool !== undefined
+    ? ctx.plugin({
+        name: 'config-stub',
+        apply(c: Context) {
+          c.plugin(class extends Service {
+            constructor(cc: Context) { super(cc, 'config'); }
+            get = <T,>(key: string): T | undefined => (key === 'llmProviders' ? setup.pool as T : undefined);
+          });
+        },
+      })
+    : undefined;
   const f4 = ctx.plugin(makeArchiveRow({ dataRoot: ROOT, agentId }));
-  await Promise.all([f1, f3, f4]);
+  await Promise.all([f1, f3, f4, ...(f3b !== undefined ? [f3b] : [])]);
   const conv = ctx.get('conversation') as unknown as { deliver: DeliverFn };
   return {
     ctx,
@@ -98,7 +116,7 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
     conversation: conv,
     stub,
     async dispose() {
-      for (const f of [f4, f3, f1, f0].reverse()) await f.dispose();
+      for (const f of [f4, f3, f3b, f1, f0].reverse()) { if (f !== undefined) await f.dispose(); }
     },
   };
 }
@@ -1343,7 +1361,7 @@ describe('archive 行（cr-1189 V3）', () => {
   it('cr-1858 链中触发：收束点 → 整理信 priority 入队即返回（边界未落）→ 整理轮在途期间后续收束点不重复投递 → 整理轮收束点兑现（digest 落摘要行 + 边界）→ 冷却窗内不触发', async () => {
     seedAgent('nu1858', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const digestText = '链中整理轮提交的总结。';
-    let queued: { options: Record<string, unknown> } | undefined;
+    let queued: { options: DeliverOptions } | undefined; // cr-1876 顺修：cr-1858 遗留类型错（DeliverOptions 无索引签名）
     const h = await bootShellRows('nu1858', { digestText });
     try {
       const uuid = 'user~nu1858';
@@ -1505,4 +1523,121 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 20_000);
+
+  // ---- cr-1876：归档预算与模型真实上下文窗口对齐 ----
+
+  it('cr-1876①：配置上限 > 真实上限——超限 400 解析出窗口 → 学习持久化 + 下一 run 前归档触发；压缩后超限事实被消费', async () => {
+    // 现场（2026-10-08 用户反馈）：自定义内网模型 ~200K，maxContextTokens 缺省 1M → 阈值 500K；
+    // 活跃 token 远低于阈值即 400，三个触发器永不命中 → 永久 400 循环。
+    // 按比例缩小：配置 1M / 模型窗口 2000 / 活跃 ≈1800（低于配置阈值 128K，高于模型半窗 1000）。
+    seedAgent('omega1876', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('omega1876', { digestText: null, modelRef: { provider: 'intranet', model: 'qwen-72b' } });
+    try {
+      const uuid = 'user~omega1876';
+      const dir = path.join(ROOT, 'agents', 'omega1876', 'sessions', uuid);
+      const compactions = () => readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
+      const svc = h.archive as unknown as {
+        budgetsFor(u: string): { maxContextTokens: number };
+        triggerCtxOf(u: string): { activeTokens: number; overflow?: { errorMessage: string } };
+        pending: Map<string, string>;
+      };
+      await seedBulkyConversation(h.ledger, uuid, 'omega1876', 6);
+      const active = svc.triggerCtxOf(uuid).activeTokens;
+      expect(active).toBeGreaterThan(1_000); // 高于模型半窗
+      expect(active).toBeLessThan(128_000); // 远低于配置阈值（旧口径永不触发）
+      // 400 前：窗口未知 → 假定 256K（2026-10-08 承诺：探测失败默认 256K）
+      expect(svc.budgetsFor(uuid).maxContextTokens).toBe(256_000);
+      expect(svc.triggerCtxOf(uuid).overflow).toBeUndefined();
+      // 模型以 400 拒绝（OpenAI 形态：报错带窗口与请求量）→ 收束点
+      await h.ledger.settleRun(uuid, ['omega1876'], 'user', { role: 'agent', content: '', agent_id: 'omega1876', requestId: 'reply-ovf', uuid, run: 'run-ovf' },
+        'run-ovf', 'error', { errorMessage: 'LLM HTTP 400: {"error":{"message":"This model\'s maximum context length is 2000 tokens. However, you requested 2500 tokens (2400 in the messages, 100 in the completion). Please reduce your prompt or output tokens.","type":"invalid_request_error","code":"context_length_exceeded"}}' });
+      expect(svc.triggerCtxOf(uuid).overflow?.errorMessage).toContain('maximum context length');
+      void (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'omega1876', conversationId: uuid, run: 'run-ovf' });
+      for (let i = 0; i < 100 && svc.pending.has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(compactions()).toBe(1); // 下一 run 前归档已触发并落边界
+      // 学习持久化：按会话模型归属，窗口 = 报错解析值；预算随之钳位（阈值 1000 < 活跃 1800）
+      const learned = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'omega1876', 'archive-model-windows.json'), 'utf-8')) as { v: number; models: Record<string, { window?: number; below?: number }> };
+      expect(learned.v).toBe(1);
+      expect(learned.models['intranet/qwen-72b']).toMatchObject({ window: 2_000 });
+      expect(learned.models['intranet/qwen-72b']?.below).toBeUndefined();
+      expect(svc.budgetsFor(uuid).maxContextTokens).toBe(2_000);
+      // 压缩后超限事实被消费（失败 run 属压缩前代）：boot 自愈面不重触发
+      expect(svc.triggerCtxOf(uuid).overflow).toBeUndefined();
+      const rep = await h.archive.archiveAll();
+      expect(rep.find((r) => r.conversationId === uuid)).toMatchObject({ skipped: true });
+      expect(compactions()).toBe(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1876②：报错解析不到窗口数值——记录上界（活跃估算）；换代后滞回窗内的超限事实照样触发（资源事实优先）', async () => {
+    seedAgent('psi1876', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = 'user~psi1876';
+    const dir = path.join(ROOT, 'agents', 'psi1876', 'sessions', uuid);
+    const compactions = () => readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
+    // 第一代壳：手工归档一次 → 账本有压缩代（滞回前提）；冷却锚是内存态，随换代蒸发
+    const h1 = await bootShellRows('psi1876', { digestText: null, modelRef: { model: 'mystery' } });
+    try {
+      await seedBulkyConversation(h1.ledger, uuid, 'psi1876', 6);
+      await h1.archive.requestArchive(uuid);
+      expect(compactions()).toBe(1);
+    } finally {
+      await h1.dispose();
+    }
+    // 第二代壳（boot 自愈形态）：唯一的压缩后 run 以超限 400 收束（Anthropic 形态——无窗口数值）
+    const h = await bootShellRows('psi1876', { digestText: null, modelRef: { model: 'mystery' } });
+    try {
+      const svc = h.archive as unknown as {
+        triggerCtxOf(u: string): { activeTokens: number; runCountSinceCompaction: number; compacted: boolean; overflow?: unknown };
+        pending: Map<string, string>;
+      };
+      await h.ledger.settleRun(uuid, ['psi1876'], 'user', { role: 'agent', content: '', agent_id: 'psi1876', requestId: 'reply-ovf2', uuid, run: 'run-ovf2' },
+        'run-ovf2', 'error', { errorMessage: 'Error: prompt is too long' });
+      const c = svc.triggerCtxOf(uuid);
+      expect(c).toMatchObject({ compacted: true, runCountSinceCompaction: 1 }); // 滞回窗内（< 2）
+      expect(c.overflow).toBeDefined();
+      // 滞回窗内只认硬上限 = min(1M, below=活跃估算) → 活跃 > 活跃 为假：若无超限事实则不触发；
+      // 资源事实优先 → 第二代压缩
+      void (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'psi1876', conversationId: uuid, run: 'run-ovf2' });
+      for (let i = 0; i < 100 && svc.pending.has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(compactions()).toBe(2);
+      const learned = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'psi1876', 'archive-model-windows.json'), 'utf-8')) as { models: Record<string, { window?: number; below?: number }> };
+      expect(learned.models.mystery?.window).toBeUndefined();
+      expect(learned.models.mystery?.below).toBe(c.activeTokens);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1876③：连接池手配 contextWindow 直接钳位预算（无需 400）；学习值更小取 min；配置低于窗口时配置胜出；模型不可辨不钳', async () => {
+    seedAgent('chi1876', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const pool = { intranet: { base_url: 'http://x', models: [{ model: 'qwen-72b', contextWindow: 300_000 }, { model: 'tiny', contextWindow: 1.5 }] }, other: { base_url: 'http://y', models: [{ model: 'qwen-72b', contextWindow: 400_000 }] } };
+    const h = await bootShellRows('chi1876', { digestText: null, modelRef: { provider: 'intranet', model: 'qwen-72b' }, pool });
+    try {
+      const svc = h.archive as unknown as { budgetsFor(u: string): { maxContextTokens: number } };
+      expect(svc.budgetsFor('user~chi1876').maxContextTokens).toBe(300_000); // provider 在场只看该连接
+      // 学习值更小（手配 1M 写错 / 真实 200K 的方向）→ min
+      fs.writeFileSync(path.join(ROOT, 'agents', 'chi1876', 'archive-model-windows.json'), JSON.stringify({ v: 1, models: { 'qwen-72b': { window: 200_000, at: 1 } } }), 'utf-8');
+      expect(svc.budgetsFor('user~chi1876').maxContextTokens).toBe(200_000); // 裸模型名键也命中（后缀归并）
+      // 配置低于窗口 → 配置胜出（运营侧收紧有效；会话级 / 档键同理——钳位只在链尾取 min）
+      fs.writeFileSync(path.join(ROOT, 'agents', 'chi1876', 'archive.json'), JSON.stringify({ maxContextTokens: 150_000 }), 'utf-8');
+      expect(svc.budgetsFor('user~chi1876').maxContextTokens).toBe(150_000);
+      // 机制桶档键同样被钳（物理窗口对桶不豁免）
+      fs.writeFileSync(path.join(ROOT, 'agents', 'chi1876', 'archive-model-windows.json'), JSON.stringify({ v: 1, models: { 'qwen-72b': { window: 100_000, at: 1 } } }), 'utf-8');
+      expect(svc.budgetsFor('chi1876~chi1876').maxContextTokens).toBe(100_000); // 档缺省 120K > 窗口 100K
+      // 模型不可辨（stub 无 modelRefFor）→ 不钳：配置原值
+      const bare = await bootShellRows('chi1876', { digestText: null, pool });
+      try {
+        expect((bare.archive as unknown as { budgetsFor(u: string): { maxContextTokens: number } }).budgetsFor('user~chi1876').maxContextTokens).toBe(150_000);
+      } finally {
+        await bare.dispose();
+      }
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
 });
+

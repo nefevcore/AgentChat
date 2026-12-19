@@ -10,7 +10,7 @@
 // ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
 // ============================================================
 import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
-import { BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
+import { ASSUMED_MODEL_WINDOW_TOKENS, BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
 
 /** 面板落点节（cr-1757）：记忆归档——实例级预算归域节，通用只留跨域项 */
 export const globalConfigSections: GlobalConfigSection[] = [
@@ -36,7 +36,8 @@ export const globalConfig: GlobalConfigGroup[] = [
     fields: [
       {
         ...budget('maxContextTokens', '上下文上限（token）', DEFAULT_ARCHIVE_BUDGETS.maxContextTokens, false),
-        description: '会话上下文 token 上限；估算超过「上限 × 触发比例」即触发归档。普通对话适用（自会话 / 群成员流 / 接待会话另见下方机制桶）。',
+        description: '会话上下文 token 上限；估算超过「上限 × 触发比例」即触发归档。实际生效 = 本值与模型上下文窗口两者的较小值——窗口来自连接池模型条目的 contextWindow 声明（config.json llmProviders → models），或 run 撞「上下文超限」400 后自动学习并持久化（agents/<id>/archive-model-windows.json）；两者皆无时按 '
+          + (ASSUMED_MODEL_WINDOW_TOKENS / 1000) + 'K 计。大窗口模型请声明 contextWindow，否则按假定值提前归档。普通对话适用（自会话 / 群成员流 / 接待会话另见下方机制桶，同样受窗口钳位）。',
       },
       { ...budget('archiveTokenRatio', '归档触发比例', DEFAULT_ARCHIVE_BUDGETS.archiveTokenRatio, true),
         description: '估算 token 超过「上下文上限 × 本比例」即触发归档。' },

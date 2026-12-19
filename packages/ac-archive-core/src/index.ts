@@ -24,6 +24,8 @@
 import { estimateTokens } from 'ac-text-budget';
 // cr-1245 B2：回放投影单源（shadow 过滤 + 伪行合成 + 摘要头选择）
 export * from './projection.ts';
+// cr-1876：模型上下文窗口（归档预算的物理上限面——手配 / 400 自学习 / 假定 256K）
+export * from './model-window.ts';
 
 /** 归档相关预算（缺省值对齐 src DEFAULT_SESSION_CFG） */
 export interface ArchiveBudgets {
@@ -247,6 +249,9 @@ export const BUCKET_DEFAULTS: Readonly<Record<ArchiveBucket, number>> = {
  *      不回落 maxContextTokens（机制桶语义：不配置即收紧）；
  *   ⑤ 会话级上限 conversationMaxContextTokens（conv-settings 域，调用方经
  *      archiveMaxTokensOfConvSettings 解析后传入）压过一切；
+ *   ⑥ 模型窗口钳位（cr-1876）：modelWindow 在场时最终上限 = min(上述结果, 模型窗口)
+ *      ——配置压不过物理事实（手配 contextWindow / 400 自学习 / 未知假定 256K，合成见
+ *      effectiveModelWindow）；缺席 = 调用方无模型知识，不钳。
  *   ratio / keep / maxDigestChars 无会话级与档口径，沿「Agent 层 → 全局层 → 行缺省」。
  * shell 归档行（触发判定 budgetsFor）与宿主 session/tokens 仪表分母同调此
  * 函数——两侧各写一份解析链曾是口径走散的源头（宿主侧曾不识自会话桶）。
@@ -259,6 +264,7 @@ export function resolveArchiveBudgets(
   conversationMaxContextTokens?: number,
   globalSettings: Record<string, unknown> | undefined = undefined,
   registry: { isGroupMemberStream?: (key: string) => boolean; isReception?: (key: string) => boolean } = {},
+  modelWindow?: number,
 ): ArchiveBudgets {
   const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   const global = globalSettings;
@@ -271,6 +277,7 @@ export function resolveArchiveBudgets(
     maxContextTokens = num(settings?.[key], num(global?.[key], BUCKET_DEFAULTS[bucket]));
   }
   if (conversationMaxContextTokens !== undefined) maxContextTokens = conversationMaxContextTokens;
+  if (modelWindow !== undefined) maxContextTokens = Math.min(maxContextTokens, modelWindow);
   return {
     maxContextTokens,
     archiveTokenRatio: num(merged?.archiveTokenRatio, defaults.archiveTokenRatio),

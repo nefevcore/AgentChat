@@ -329,6 +329,34 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
+  // cr-1876：归档行按会话模型解析上下文窗口（预算钳位）——与 driveRun 的 run 生效模型同一求值点。
+  it('modelRefFor：会话生效模型读面——会话模型 conv-settings effective > Agent 配置 model/provider', async () => {
+    seedAgent('alpha', { provider: 'mock', model: 'cfg-model-not-registered' });
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      expect(conv.modelRefFor(UUID)).toEqual({ provider: 'mock', model: 'cfg-model-not-registered' });
+      const cs = ctx.plugin({
+        name: 'conv-settings-stub',
+        apply(c: Context) {
+          c.plugin(class extends Service {
+            constructor(cc: Context) { super(cc, 'convSettings'); }
+            get = () => ({});
+            effective = (id: string) => (id === UUID ? { model: 'pool-x@mock-1' } : {});
+          });
+        },
+      });
+      await cs; // fiber 就位（服务注册面激活）后 conversation 才软取得到
+      try {
+        expect(conv.modelRefFor(UUID)).toEqual({ provider: 'pool-x', model: 'mock-1' });
+        expect(conv.modelRefFor('other-conv')).toEqual({ provider: 'mock', model: 'cfg-model-not-registered' });
+      } finally {
+        await cs.dispose();
+      }
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
   it('同 requestId 重发 = deduped（幂等短路不重复落账不重跑）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');

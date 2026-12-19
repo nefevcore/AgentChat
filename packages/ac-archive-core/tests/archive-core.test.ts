@@ -3,16 +3,24 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
+  ASSUMED_MODEL_WINDOW_TOKENS,
   DEFAULT_ARCHIVE_BUDGETS,
   DEFAULT_SELF_CONTEXT_TOKENS,
   archiveBucketOf,
   archiveMaxTokensOfConvSettings,
   DEFAULT_GROUP_CONTEXT_TOKENS,
   DEFAULT_RECEPTION_CONTEXT_TOKENS,
+  contextOverflowOf,
   dedupCutoff,
+  effectiveModelWindow,
   estimateMessagesTokens,
   estimateReplayTokens,
   keepBudgetOf,
+  learnedModelWindow,
+  learnedWindowsFile,
+  mergeLearnedWindow,
+  parseLearnedWindows,
+  poolModelWindow,
   replayTokensOf,
   resolveArchiveBudgets,
   safeSplitIdx,
@@ -315,5 +323,118 @@ describe('ac-archive-core 回放口径估算', () => {
     const split = splitForArchive(ms, budgets, null, { viewer: 'a' });
     expect(split.archive.map((m) => m.message_id)).toEqual(['m1', 'm2']);
     expect(split.keep.map((m) => m.message_id)).toEqual(['m3']);
+  });
+});
+
+describe('ac-archive-core 模型上下文窗口（cr-1876：归档预算的物理上限面）', () => {
+  it('contextOverflowOf：逐家网关的超限文案识别 + 窗口 / 请求量解析；非超限 400 不命中', () => {
+    // OpenAI / DeepSeek / vLLM：窗口 + 请求量
+    expect(contextOverflowOf('LLM HTTP 400: This model\'s maximum context length is 128000 tokens. However, you requested 150000 tokens. Please reduce your prompt or output tokens.'))
+      .toEqual({ window: 128_000, requested: 150_000 });
+    // 千分位 / 下划线分隔
+    expect(contextOverflowOf('maximum context length is 1,048,576 tokens')).toEqual({ window: 1_048_576 });
+    // Anthropic：「N tokens > M maximum」→ M
+    expect(contextOverflowOf('Error: prompt is too long: 213456 tokens > 200000 maximum')).toEqual({ window: 200_000 });
+    // Gemini
+    expect(contextOverflowOf('400 The input token count (312000) exceeds the maximum number of tokens allowed (1048576).'))
+      .toEqual({ window: 1_048_576 });
+    // GLM 1214
+    expect(contextOverflowOf('{"error":{"code":"1214","message":"The prompt tokens have exceeded the maximum limit 131072, please reduce the number of tokens"}}'))
+      .toEqual({ window: 131_072 });
+    // 无数值形态（Ollama / 中文网关）→ 命中但无窗口
+    expect(contextOverflowOf('ollama: input length exceeds context length')).toEqual({});
+    expect(contextOverflowOf('400 输入长度超限，请减少输入内容')).toEqual({});
+    expect(contextOverflowOf('context_length_exceeded')).toEqual({});
+    // 非超限：媒体 400 / max_tokens 改名指误 / 限流 / 空值
+    expect(contextOverflowOf('LLM HTTP 400: The image is too large to process')).toBeNull();
+    expect(contextOverflowOf('LLM HTTP 400: Unsupported parameter: max_tokens is not supported with this model. Use max_completion_tokens')).toBeNull();
+    expect(contextOverflowOf('LLM HTTP 429: Rate limit reached for requests')).toBeNull();
+    expect(contextOverflowOf('LLM HTTP 400: Requested an unknown model')).toBeNull();
+    expect(contextOverflowOf(undefined)).toBeNull();
+    expect(contextOverflowOf('')).toBeNull();
+    // 命中但数值不合理（状态码量级 / 过大）→ 视同无数值
+    expect(contextOverflowOf('maximum context length is 400 tokens')).toEqual({});
+  });
+
+  it('learnedWindowsFile / parseLearnedWindows：往返；坏形状 / 版本不符 = 空表', () => {
+    const file = learnedWindowsFile({ 'p/m': { window: 2_000, at: 1 } });
+    expect(file.v).toBe(1);
+    expect(parseLearnedWindows(JSON.parse(JSON.stringify(file)))).toEqual(file.models);
+    expect(parseLearnedWindows(null)).toEqual({});
+    expect(parseLearnedWindows({ v: 0, models: {} })).toEqual({});
+    expect(parseLearnedWindows({ v: 1, models: [] })).toEqual({});
+  });
+
+  it('mergeLearnedWindow：精确窗口覆盖并作废旧上界；上界取 min；旧精确 + 新上界并存（读侧 min）', () => {
+    const prev = { below: 1_800, at: 1, sample: 'a' };
+    expect(mergeLearnedWindow(prev, { window: 2_000, at: 2, sample: 'b' })).toEqual({ window: 2_000, at: 2, sample: 'b' });
+    expect(mergeLearnedWindow(prev, { below: 1_500, at: 3 })).toEqual({ below: 1_500, at: 3, sample: 'a' });
+    expect(mergeLearnedWindow(prev, { below: 2_500, at: 3 })).toEqual({ below: 1_800, at: 3, sample: 'a' });
+    expect(mergeLearnedWindow({ window: 2_000, at: 1 }, { below: 1_500, at: 2 })).toEqual({ window: 2_000, below: 1_500, at: 2 });
+    expect(mergeLearnedWindow(undefined, { window: 2_000, at: 1 })).toEqual({ window: 2_000, at: 1 });
+  });
+
+  it('learnedModelWindow：按模型名归并（精确 / 裸名 / 后缀键全命中），多条取 min；非有限 / 非正值条目视同缺席', () => {
+    const learned = {
+      'intranet/qwen': { window: 2_000, at: 1 },
+      'other/qwen': { below: 1_500, at: 1 },
+      'unrelated': { window: 999, at: 1 },
+      'ghost': { window: 0, below: -1, at: 1 },
+    };
+    expect(learnedModelWindow(learned, { provider: 'intranet', model: 'qwen' })).toBe(1_500);
+    expect(learnedModelWindow(learned, { model: 'qwen' })).toBe(1_500);
+    expect(learnedModelWindow(learned, { model: 'unrelated' })).toBe(999);
+    expect(learnedModelWindow(learned, { model: 'ghost' })).toBeUndefined();
+    expect(learnedModelWindow(learned, { model: 'missing' })).toBeUndefined();
+    expect(learnedModelWindow(undefined, { model: 'qwen' })).toBeUndefined();
+    expect(learnedModelWindow(learned, { model: '' })).toBeUndefined();
+  });
+
+  it('poolModelWindow：provider 在场只看该连接；缺席扫全部取 min；非法 contextWindow / $ 键 / 非对象跳过', () => {
+    const pool = {
+      $comment: { models: [{ model: 'm', contextWindow: 1 }] },
+      a: { base_url: 'x', models: ['bare', { model: 'm', contextWindow: 300_000 }, { model: 't', contextWindow: 1.5 }, { model: 'n', contextWindow: -1 }, { model: 'f', contextWindow: 2.5 }] },
+      b: { base_url: 'y', models: [{ model: 'm', contextWindow: 400_000 }] },
+      c: 'junk',
+    };
+    expect(poolModelWindow(pool, { provider: 'a', model: 'm' })).toBe(300_000);
+    expect(poolModelWindow(pool, { model: 'm' })).toBe(300_000);
+    expect(poolModelWindow(pool, { provider: 'c', model: 'm' })).toBeUndefined();
+    expect(poolModelWindow(pool, { provider: 'a', model: 't' })).toBeUndefined();
+    expect(poolModelWindow(pool, { provider: 'a', model: 'n' })).toBeUndefined();
+    expect(poolModelWindow(pool, { provider: 'a', model: 'f' })).toBeUndefined();
+    expect(poolModelWindow(pool, { model: 'bare' })).toBeUndefined();
+    expect(poolModelWindow(undefined, { model: 'm' })).toBeUndefined();
+  });
+
+  it('effectiveModelWindow：min(手配, 学习)；皆无 → 假定 256K；模型不可辨 → undefined（不钳）', () => {
+    const pool = { a: { models: [{ model: 'm', contextWindow: 300_000 }] } };
+    expect(ASSUMED_MODEL_WINDOW_TOKENS).toBe(256_000);
+    expect(effectiveModelWindow(undefined, pool, undefined)).toBeUndefined();
+    expect(effectiveModelWindow({ model: '' }, pool, undefined)).toBeUndefined();
+    expect(effectiveModelWindow({ model: 'm' }, undefined, undefined)).toBe(256_000);
+    expect(effectiveModelWindow({ model: 'm' }, pool, undefined)).toBe(300_000);
+    expect(effectiveModelWindow({ model: 'm' }, undefined, { m: { window: 200_000, at: 1 } })).toBe(200_000);
+    expect(effectiveModelWindow({ model: 'm' }, pool, { m: { window: 400_000, at: 1 } })).toBe(300_000);
+    expect(effectiveModelWindow({ model: 'm' }, pool, { 'x/m': { below: 100_000, at: 1 } })).toBe(100_000);
+  });
+
+  it('resolveArchiveBudgets + modelWindow：链尾取 min——配置压不过物理窗口；会话级 / 机制桶同钳；缺席不钳', () => {
+    // 缺席（调用方无模型知识）= 既有链不变
+    expect(resolveArchiveBudgets(undefined, 'u~a', 'a').maxContextTokens).toBe(DEFAULT_ARCHIVE_BUDGETS.maxContextTokens);
+    expect(resolveArchiveBudgets(undefined, 'u~a', 'a', undefined, undefined, undefined, {}, 256_000).maxContextTokens).toBe(256_000);
+    // 配置低于窗口 → 配置胜出
+    expect(resolveArchiveBudgets({ maxContextTokens: 100_000 }, 'u~a', 'a', undefined, undefined, undefined, {}, 256_000).maxContextTokens).toBe(100_000);
+    // 会话级 300 压过一切，但压不过窗口 200
+    expect(resolveArchiveBudgets(undefined, 'u~a', 'a', undefined, 300_000, undefined, {}, 200_000).maxContextTokens).toBe(200_000);
+    // 机制桶档缺省 120K 被更小窗口钳
+    expect(resolveArchiveBudgets(undefined, 'a~a', 'a', undefined, undefined, undefined, {}, 50_000).maxContextTokens).toBe(50_000);
+    // 其余字段不受钳位影响
+    expect(resolveArchiveBudgets({ archiveTokenRatio: 0.4, keepRecentRatio: 0.05 }, 'u~a', 'a', undefined, undefined, undefined, {}, 256_000))
+      .toEqual({ maxContextTokens: 256_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05, maxDigestChars: DEFAULT_ARCHIVE_BUDGETS.maxDigestChars });
+    // 钳位后阈值随动（token-threshold / ledger-bytes / 硬上限三触发器同源）
+    const b = resolveArchiveBudgets({ maxContextTokens: 1_000_000 }, 'u~a', 'a', undefined, undefined, undefined, {}, 200_000);
+    expect(thresholdOf(b)).toBe(100_000);
+    expect(keepBudgetOf(b)).toBe(6_000);
   });
 });

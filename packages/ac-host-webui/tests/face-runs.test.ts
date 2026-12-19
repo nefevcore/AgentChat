@@ -104,6 +104,51 @@ describe('session/tokens（宿主聚合）', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+  it('cr-1876：预算分母按模型窗口钳位——手配 contextWindow / 壳侧 400 学习取 min；未知假定 256K；模型不可辨不钳（与壳侧 budgetsFor 同合成）', async () => {
+    const root = tmpRoot('tokens-window');
+    writeSession(root, 'a1', 'c1', [
+      { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
+    ]);
+    fs.mkdirSync(path.join(root, 'agents', 'a1'), { recursive: true });
+    writeAgentConfig(root, { id: 'a1', provider: 'intranet', model: 'qwen-72b' });
+    // 连接池手配：该模型 300K
+    fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({
+      llmProviders: { intranet: { base_url: 'http://x', defaultModel: 'qwen-72b', models: [{ model: 'qwen-72b', contextWindow: 300_000 }] } },
+    }), 'utf-8');
+    try {
+      const { web, handlers } = collect();
+      registerOpsFace(web, ctx, { dataRoot: root });
+      const out = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(out.maxContextTokens).toBe(300_000);
+      // 壳侧 400 自学习落盘（agents/<id>/archive-model-windows.json）→ min(手配, 学习)
+      fs.writeFileSync(path.join(root, 'agents', 'a1', 'archive-model-windows.json'), JSON.stringify({ v: 1, models: { 'intranet/qwen-72b': { window: 200_000, at: 1 } } }), 'utf-8');
+      const out2 = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(out2.maxContextTokens).toBe(200_000);
+      // 手配与学习皆无（窗口未知）→ 假定 256K（2026-10-08 承诺：探测失败默认 256K）
+      fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llmProviders: { intranet: { base_url: 'http://x', models: ['qwen-72b'] } } }), 'utf-8');
+      fs.rmSync(path.join(root, 'agents', 'a1', 'archive-model-windows.json'));
+      const out3 = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(out3.maxContextTokens).toBe(256_000);
+      // 会话级配置压不过物理窗口（会话模型经 conv-settings 覆盖为另一模型：窗口 100K）
+      const ctxConv = {
+        get: (name: string) => (name === 'convSettings' ? { get: (id: string) => (id === 'c1' ? { archiveMaxContextTokens: 150_000 } : {}), effective: (id: string) => (id === 'c1' ? { model: 'tiny@small' } : {}) } : undefined),
+      } as unknown as Context;
+      fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llmProviders: { tiny: { base_url: 'http://y', models: [{ model: 'small', contextWindow: 100_000 }] } } }), 'utf-8');
+      const again = collect();
+      registerOpsFace(again.web, ctxConv, { dataRoot: root });
+      const out4 = await again.handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(out4.maxContextTokens).toBe(100_000);
+      // 模型不可辨（无 model / 无池默认）→ 不钳：既有链原值
+      writeAgentConfig(root, { id: 'a1' });
+      fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llmProviders: {} }), 'utf-8');
+      const bare = collect();
+      registerOpsFace(bare.web, ctx, { dataRoot: root });
+      const out5 = await bare.handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
+      expect(out5.maxContextTokens).toBe(1_000_000);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it('轨迹展开计入（cr-714）：物化段行 steps 轨迹按注入形状估算——工具型会话不再低估', async () => {
     const root = tmpRoot('tokens-traj');

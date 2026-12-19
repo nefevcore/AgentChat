@@ -1168,6 +1168,17 @@ export class ConversationService extends Service {
     return this.modelRefOf(config);
   }
 
+  /**
+   * 会话的生效模型读面（cr-1876）：归档行按模型解析上下文窗口（预算钳位）——与
+   * driveRun 的 run 生效模型同一求值点（会话模型 conv-settings > 会话 effective
+   * 配置 + 池回落），只是不含话语信封的逐信显式 model 覆盖（API 调用方专属位；
+   * 归档预算按会话常态模型计，逐信覆盖的 400 学习会归到会话模型——已知偏差）。
+   * 公开方法：消费方 soft-get 本服务调用（archive 行）。
+   */
+  modelRefFor(conversationId: string): { provider?: string; model: string } {
+    return this.runModelRefOf(conversationId, this.effectiveConfigOf(this.readConfig(), conversationId), undefined);
+  }
+
   /** 数据根全局 config.json 的 llmProviders 节（池回落入参；缺席/坏文件 → undefined） */
   private readPoolConfig(): Record<string, unknown> | undefined {
     try {

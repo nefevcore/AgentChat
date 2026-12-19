@@ -40,7 +40,14 @@ import {
   DEFAULT_ARCHIVE_BUDGETS,
   archiveBucketOf,
   archiveMaxTokensOfConvSettings,
+  contextOverflowOf,
+  effectiveModelWindow,
   keepBudgetOf,
+  learnedKeyOf,
+  learnedWindowsFile,
+  mergeLearnedWindow,
+  parseLearnedWindows,
+  MODEL_WINDOWS_FILE,
   replayProjection,
   replayTokensFor,
   rowTsOf,
@@ -51,6 +58,8 @@ import {
   truncateTail,
   thresholdOf,
   type ArchiveBudgets,
+  type LearnedWindow,
+  type ModelRef,
 } from 'ac-archive-core';
 import type { ToolCall, ToolResult } from 'ac-tools';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
@@ -101,6 +110,12 @@ export interface TriggerCtx {
   lastRunAt: number;
   /** 活跃账本字节（未被最新压缩代 shadow 的行——ledger-bytes 触发器口径，cr-1752） */
   ledgerBytes: number;
+  /**
+   * 超限事实（cr-1876）：最新压缩代之后最近一次 run 以超限 400 收束（错误文本命中
+   * 超限特征，contextOverflowOf）——模型刚拒绝了当前上下文，最硬的资源事实：命中即
+   * 触发、不受滞回约束（与硬上限同级）；errorMessage 供模型窗口学习。
+   */
+  overflow?: { errorMessage: string };
 }
 
 export interface ArchiveRowOptions {
@@ -372,7 +387,9 @@ export class ArchiveShellService extends Service {
 
   /** 预算（解析链单源 resolveArchiveBudgets，cr-1548/1549/1556：会话级
    * conv-settings archiveMaxContextTokens > 机制桶档键（self/group/reception：
-   * Agent 层 → 全局层 → 档缺省）> maxContextTokens（Agent 层 → 全局层）> 行缺省；
+   * Agent 层 → 全局层 → 档缺省）> maxContextTokens（Agent 层 → 全局层）> 行缺省
+   * > 模型窗口钳位（cr-1876：min(配置, 模型窗口)——窗口 = min(连接池手配
+   * contextWindow, 400 自学习) 或未知假定 256K；模型不可辨 = 不钳）；
    * 直读不缓存——配置轴 = 文件文集，与 shims settingsOf 同源）。会话级读 get 非
    * effective：归档上限是运营侧按会话显式给的预算，不是用户偏好——机制桶的
    * 显式覆盖同样有效；垫片缺席（单测最小壳）= 无覆盖。
@@ -386,7 +403,84 @@ export class ArchiveShellService extends Service {
     return resolveArchiveBudgets(this.archiveSettingsOf(), uuid, this.agentId, this.defaults,
       archiveMaxTokensOfConvSettings(convSettings?.get(uuid)), recordOf(layers.globalUnit('archive')), {
         isGroupMemberStream: group?.isMemberStream !== undefined ? (key) => group.isMemberStream!(key) : undefined,
-      });
+      }, effectiveModelWindow(this.modelRefOf(uuid), this.poolConfigOf(), this.learnedWindowsOf()));
+  }
+
+  /**
+   * 会话生效模型（cr-1876）：conversation.modelRefFor（driveRun 的 run 生效模型同一
+   * 求值点——会话模型 > Agent 配置 + 池回落）。垫片缺席（单测最小壳）/ Agent 配置
+   * 缺席 = undefined → 不钳（无模型知识；生产恒可辨：modelRefOf 兜底到池默认或 'mock'）。
+   */
+  private modelRefOf(uuid: string): ModelRef | undefined {
+    const conv = this.ctx.get('conversation', false) as { modelRefFor?(id: string): ModelRef } | undefined;
+    if (typeof conv?.modelRefFor !== 'function') return undefined;
+    try {
+      return conv.modelRefFor(uuid);
+    } catch {
+      return undefined; // readConfig fail-loud（Agent 配置缺席）——无模型知识
+    }
+  }
+
+  /** 连接池原值（config.llmProviders——手配 contextWindow 的来源；config 服务缺席 = 无手配） */
+  private poolConfigOf(): Record<string, unknown> | undefined {
+    const pool = (this.ctx.get('config', false) as { get(key: string): unknown } | undefined)?.get('llmProviders');
+    return pool !== null && typeof pool === 'object' && !Array.isArray(pool) ? pool as Record<string, unknown> : undefined;
+  }
+
+  /** 学习记录文件（agents/<id>/archive-model-windows.json——本壳域内写，D4；宿主仪表只读） */
+  private modelWindowsFile(): string {
+    return path.join(this.dataRoot, 'agents', this.agentId, MODEL_WINDOWS_FILE);
+  }
+
+  /** 学习记录读面（直读不缓存——与 archiveSettingsOf 同口径；缺席 / 损坏 / 版本不符 = 空表） */
+  private learnedWindowsOf(): Record<string, LearnedWindow> {
+    try {
+      return parseLearnedWindows(JSON.parse(fs.readFileSync(this.modelWindowsFile(), 'utf-8')) as unknown);
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * 超限学习（cr-1876）：最新代最近一次 run 以超限 400 收束 → 按会话模型归属记录窗口：
+   * 报错解析出精确值 → window；解析不到 → below = max(本次活跃估算, 报错请求量)（窗口
+   * 上界）。mergeLearnedWindow 合并后原子落盘（tmp+rename）；幂等——window / below 无变化
+   * 不写。学习先于触发判定（triggerDue / archiveAll 两入口同序）：本次评估的 budgetsFor
+   * 即读到钳位后的预算，「400 后下一 run 前归档触发」由此兑现。
+   */
+  private learnOverflow(uuid: string, tctx: TriggerCtx): void {
+    if (tctx.overflow === undefined) return;
+    const fact = contextOverflowOf(tctx.overflow.errorMessage);
+    if (fact === null) return;
+    const ref = this.modelRefOf(uuid);
+    if (ref === undefined) return; // 模型不可辨——无可归属
+    const at = Date.now();
+    const sample = tctx.overflow.errorMessage.slice(0, 200);
+    let next: LearnedWindow;
+    if (fact.window !== undefined) {
+      next = { window: fact.window, at, sample };
+    } else {
+      const below = Math.max(tctx.activeTokens, fact.requested ?? 0);
+      if (below <= 0) return; // 无活跃估算也无请求量——上界不可判，只留触发事实
+      next = { below, at, sample };
+    }
+    const learned = this.learnedWindowsOf();
+    const key = learnedKeyOf(ref);
+    const prev = learned[key] as LearnedWindow | undefined; // 显式含 undefined（索引签名不含，但键可缺席）
+    const merged = mergeLearnedWindow(prev, next);
+    if (prev !== undefined && prev.window === merged.window && prev.below === merged.below) return;
+    learned[key] = merged;
+    try {
+      const file = this.modelWindowsFile();
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = file + '.' + process.pid + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(learnedWindowsFile(learned)) + '\n', 'utf-8');
+      fs.renameSync(tmp, file);
+      this.ctx.logger.warn('[archive] 模型上下文超限 400（' + uuid + '）——学习窗口 ' + key + '：'
+        + (merged.window !== undefined ? 'window=' + merged.window : 'below=' + merged.below) + '，归档预算随之钳位');
+    } catch {
+      // 写失败只损失跨换代的记忆——账本事实仍在，本进程内下次评估会再学
+    }
   }
 
   /** 阈值估算（回放口径——estimateReplayTokens 纯库单源：概要头计入
@@ -433,11 +527,15 @@ export class ArchiveShellService extends Service {
    *  activeTokens（V2 现行口径）/ runCountSinceCompaction（fold 压缩代边界后
    *  的 run-end 计数）/ lastRunAt / ledgerBytes（cr-1206 估算兜底的硬事实面）。
    *  token-threshold 缺省注册 = V2 阈值口径平移（行为等价回归锚）；
-   *  ledger-bytes 缺省注册 = 估算判据失效时的兜底。 */
+   *  ledger-bytes 缺省注册 = 估算判据失效时的兜底；超限事实（overflow，cr-1876）=
+   *  模型亲口拒绝的兜底。学习先于判定：超限 400 的窗口学习（learnOverflow）在本次
+   *  评估内即钳位预算。 */
   private triggerDue(uuid: string): boolean {
     const lastGen = this.lastCompactionAt.get(uuid);
     if (lastGen !== undefined && Date.now() - lastGen < 10 * 60_000) return false;
-    return this.triggerHit(uuid, this.triggerCtxOf(uuid));
+    const tctx = this.triggerCtxOf(uuid);
+    this.learnOverflow(uuid, tctx);
+    return this.triggerHit(uuid, tctx);
   }
 
   /** 触发检测 + 触发并等到编排收束（boot 续跑注入前收口消费面，cr-1632）：
@@ -466,10 +564,13 @@ export class ArchiveShellService extends Service {
     await enqueued;
   }
 
-  /** 触发判定单源（maybeArchive 单会话面 / archiveAll 批量面共用）：滞回窗内
-   * （已压缩过且 run 数 < MIN_RUNS_AFTER_COMPACTION）只认硬上限——活跃估算 >
-   *  maxContextTokens；窗外遍历触发器注册表（appliesTo 过滤后 OR 求值）。 */
+  /** 触发判定单源（maybeArchive 单会话面 / archiveAll 批量面共用）：超限事实
+   * （cr-1876）优先于一切——模型刚以 400 拒绝了当前上下文，估算 / 滞回的一切判据
+   * 都让路（与硬上限同级的资源事实：估算漏计不得让归档失去入口，模型亲口拒绝
+   * 更不能）；滞回窗内（已压缩过且 run 数 < MIN_RUNS_AFTER_COMPACTION）只认硬上限
+   * ——活跃估算 > maxContextTokens；窗外遍历触发器注册表（appliesTo 过滤后 OR 求值）。 */
   private triggerHit(uuid: string, ctx: TriggerCtx): boolean {
+    if (ctx.overflow !== undefined) return true;
     if (ctx.compacted && ctx.runCountSinceCompaction < MIN_RUNS_AFTER_COMPACTION) {
       return ctx.activeTokens > this.budgetsFor(uuid).maxContextTokens;
     }
@@ -485,6 +586,10 @@ export class ArchiveShellService extends Service {
     const lastGen = facts.compactions.at(-1);
     let runCount = 0;
     let lastRunAt = 0;
+    // 最新代最近一次收束的 run（cr-1876 超限事实：同上过滤——压缩前的 run 已被压缩
+    // 消费〔整理轮收束于边界前、整理轮自身也是 residue〕；按 endTs 取最新）
+    let latest: RunFacts['end'] | undefined;
+    let latestTs = -1;
     for (const [run, rf] of facts.runs) {
       // 整理轮不是会话增长（其 run-end 收束于压缩前，本就按 endTs 排除——显式判防时刻相等的边界）；
       // 压缩合成 run（<ts>-compaction-<uuid>）与压缩事件同刻落账，endTs <= lastGen.endTs 排除
@@ -493,7 +598,11 @@ export class ArchiveShellService extends Service {
       if (lastGen !== undefined && lastGen.endTs > 0 && endTs > 0 && endTs <= lastGen.endTs) continue; // 压缩前代 run 不计
       runCount += 1;
       if (endTs > lastRunAt) lastRunAt = endTs;
+      if (rf.end !== undefined && endTs >= latestTs) { latest = rf.end; latestTs = endTs; }
     }
+    const overflow = latest !== undefined && latest.finish === 'error' && contextOverflowOf(latest.errorMessage) !== null
+      ? { errorMessage: latest.errorMessage ?? '' }
+      : undefined;
     return {
       uuid,
       activeTokens: this.estimateOf(uuid, { activeOnly: true, rows, facts }),
@@ -501,6 +610,7 @@ export class ArchiveShellService extends Service {
       compacted: lastGen !== undefined,
       lastRunAt,
       ledgerBytes: activeLedgerBytesOf(rows, lastGen),
+      ...(overflow !== undefined ? { overflow } : {}),
     };
   }
 
@@ -1322,8 +1432,11 @@ export class ArchiveShellService extends Service {
           continue;
         }
         // 触发判定单源 triggerHit（ctx 算一次——cr-1629：此前写在 some 回调里，
-        // 每个触发器各折叠估算一遍）
-        const hit = this.triggerHit(uuid, this.triggerCtxOf(uuid));
+        // 每个触发器各折叠估算一遍）；cr-1876：超限学习先于判定（与 triggerDue 同序——
+        // boot 自愈面对换代前未学到的 400 同样学习）
+        const tctx = this.triggerCtxOf(uuid);
+        this.learnOverflow(uuid, tctx);
+        const hit = this.triggerHit(uuid, tctx);
         if (!this.customTrigger) {
           this.verdictsOf().set(uuid, { v: VERDICT_VERSION, fp, threshold, hit, at: Date.now() });
           this.verdictsDirty = true;
