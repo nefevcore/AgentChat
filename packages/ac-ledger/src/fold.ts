@@ -20,6 +20,7 @@ export {
   foldStepsOf, foldFromFacts, emptyFold, rowShadowedBy, stepBucketKeyer,
   foldDigestOf, foldUserReplay, foldTextReplay, ARCHIVE_SUMMARY_SOURCE,
   ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_RUN_PREFIX, isArchiveReviewResidue, archiveReviewRunShadowed,
+  COMPACTION_RUN_INFIX, isCompactionRun,
   type SessionFold,
 } from 'ac-ledger-core/src/fold-core.ts';
 import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, isArchiveReviewResidue, archiveReviewRunShadowed, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';

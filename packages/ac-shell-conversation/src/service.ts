@@ -1537,7 +1537,7 @@ export class ConversationService extends Service {
       const origins = [...this.restartOrigins];
       this.restartOrigins.clear();
       this.ctx.emit('conversation/restart-ready', { agentId: this.agentId, conversationIds: origins });
-      return 'settled'; // 归档收尾不发 run-settled：壳即将换代，交新壳 boot 自愈（archiveAll）
+      return 'settled'; // 归档整理轮收束不发 run-settled：壳即将换代——收尾走整理轮自身收束点（cr-1858 / cr-1883 跨壳代同样成立）
     }
     // 会话门收口通知（cr-1527）：此刻串行化门已空（runSettled/releaseGate
     // 均已过）、链跑已尽——消费方 = goal 门收口补位（cr-1695：此刻投轮直达

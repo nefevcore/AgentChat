@@ -6,9 +6,8 @@
 // ③ 无提交退化：Agent 不调 digest → 边界照落、摘要行缺席、回放头沿用上一代；
 // ④ 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回；
 // ⑤ fs 无关性 + 存量兼容（v2 事件摘要代回放头不回退）；
-// ⑥ archive-all 批量面 + 二次压缩（逻辑代叠加 + 物理解耦）。
+// ⑥ 逐会话归档面 + 二次压缩（逻辑代叠加 + 物理解耦）——cr-1888 起 archiveAll 批量面与评估缓存（原 ⑧）退役。
 // ⑦ uuid 形会话进归档（cr-1458：去 pairIncludes 门——同壳任务 / singles 已是主形态）。
-// ⑧ archive-all 触发评估缓存（cr-1629：输入未变不重算；阈值 / 文件变更重评；换代沿用）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -53,7 +52,10 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
   const ctx = new Context();
   const f0 = ctx.plugin(toolsRow as unknown as Parameters<typeof ctx.plugin>[0]);
   const f1 = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId }));
-  const stub: StubSetup = { deliver: async () => undefined, digestText: null, seenRunIds: [], seenPriorities: [], ...setup };
+  // cr-1887 起首代整理轮不提交 digest 不落边界——缺省壳提交一段总结，让「触发 → 归档」
+  // 形态的用例（估算 / 字节 / 滞回 / 回收 / 预算）仍以 compaction 落代为信号；
+  // 测「无提交退化」的用例显式传 digestText: null
+  const stub: StubSetup = { deliver: async () => undefined, digestText: '缺省整理轮总结（cr-1887 前缺省不提交）。', seenRunIds: [], seenPriorities: [], ...setup };
   const f3 = ctx.plugin({
     name: 'conversation-stub',
     inject: ['ledger'],
@@ -184,24 +186,40 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 20_000);
 
-  it('V2 无提交退化：不调 digest → 边界照落、摘要行缺席、回放头沿用上一代', async () => {
+  it('V2 无提交退化（cr-1887 修订）：首代不调 digest → 不落边界（无上一代摘要可沿用 = 失忆出清）；有上一代摘要 → 边界照落、摘要行缺席、回放头沿用上一代', async () => {
     seedAgent('beta', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('beta', { digestText: null });
+    const h = await bootShellRows('beta', { digestText: '第一代整理轮提交的总结。' });
     try {
       await seedBulkyConversation(h.ledger, 'user~beta', 'beta', 6);
+      // 首代：不提交 digest → 不落边界
+      (h.stub as { digestText: string | null }).digestText = null;
+      const completed: Array<{ conversationId: string; archived: number }> = [];
+      h.ctx.on('archive/completed', (p) => { completed.push(p); });
       await h.archive.requestArchive('user~beta');
       const dir = path.join(ROOT, 'agents', 'beta', 'sessions', 'user~beta');
-      const after = readLedger(dir);
-      const cmpCount = after.rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
-      expect(cmpCount).toBe(1); // 边界照落
-      expect(after.rows.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBeUndefined();
-      // 无任何摘要时回放头无 system（合法态——本代无新总结）
-      const fold = foldSession(ROOT, 'user~beta', [dir]);
-      expect(foldDigestOf(fold)).toBeNull();
+      expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
+      expect(completed).toEqual([{ agentId: 'beta', conversationId: 'user~beta', archived: 0 }]);
+      // 首代正常提交 → 边界 + 摘要行（空转已进冷却——清锚，走完整编排）
+      (h.archive as unknown as { lastCompactionAt: Map<string, number> }).lastCompactionAt.delete('user~beta');
+      (h.stub as { digestText: string | null }).digestText = '第一代整理轮提交的总结。';
+      await h.archive.requestArchive('user~beta');
+
+      const gen1 = readLedger(dir).rows;
+      expect(gen1.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(foldDigestOf(foldSession(ROOT, 'user~beta', [dir]))).toBe('第一代整理轮提交的总结。');
+      // 二代：再超阈、不提交 → 边界照落（回放头沿用第一代）
+      await seedBulkyConversation(h.ledger, 'user~beta', 'beta', 6, 100);
+      (h.archive as unknown as { lastCompactionAt: Map<string, number> }).lastCompactionAt.delete('user~beta');
+      (h.stub as { digestText: string | null }).digestText = null;
+      await h.archive.requestArchive('user~beta');
+      const gen2 = readLedger(dir).rows;      expect(gen2.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(2);
+      // 摘要行未增（旧代摘要行可能随回收搬进归档段——cr-1755；只断言回放头）
+      expect(gen2.filter((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE && (r.seq ?? 0) > 0).every((r) => r.content === '第一代整理轮提交的总结。')).toBe(true);
+      expect(foldDigestOf(foldSession(ROOT, 'user~beta', [dir]))).toBe('第一代整理轮提交的总结。'); // 沿用
     } finally {
       await h.dispose();
     }
-  }, 20_000);
+  }, 30_000);
 
   it('V4 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回（cr-1480 文案可行动化）', async () => {
     seedAgent('gamma', { archive: { maxContextTokens: 1_000_000 } });
@@ -442,7 +460,7 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 20_000);
 
-  it('⑥ archive-all 批量面 + 二次压缩（逻辑代叠加 + 物理解耦 + anchor 去重）', async () => {
+  it('⑥ 逐会话归档面 + 二次压缩（逻辑代叠加 + 物理解耦 + anchor 去重）——cr-1888 起无 archiveAll 批量面，触发按会话（收束点 / 续跑 settle / 手工请求）', async () => {
     seedAgent('zeta', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const h = await bootShellRows('zeta', { digestText: '总结。' });
     try {
@@ -451,13 +469,13 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.ledger.deliverRow('x~zeta', ['zeta', 'x'], 'agent', {
         role: 'agent', content: '短会话', agent_id: 'x', requestId: 'short-1', uuid: 'x~zeta',
       });
-      const report = await h.archive.archiveAll();
-      const bulky = report.find((r) => r.conversationId === 'user~zeta');
-      const short = report.find((r) => r.conversationId === 'x~zeta');
-      expect(bulky?.skipped).toBeFalsy();
-      expect(short?.skipped).toBe(true);
-      expect(short?.reason).toBe('below-threshold');
-      // 等待异步 requestArchive 收束（轮询 compaction 落代，上限 15s）
+      // 未超阈：判定不命中即返，不投整理轮、不落代
+      await h.archive.maybeArchive('x~zeta');
+      expect(readLedger(path.join(ROOT, 'agents', 'zeta', 'sessions', 'x~zeta')).rows.some((r) => (r as { type?: string }).type === 'compaction')).toBe(false);
+      expect(h.stub.seenRunIds).toEqual([]);
+      // 超阈：判定命中 → 编排到收束（maybeArchive 等整段）
+      await h.archive.maybeArchive('user~zeta');
+      expect(h.stub.seenRunIds).toHaveLength(1);
       const sdir = path.join(ROOT, 'agents', 'zeta', 'sessions', 'user~zeta');
       const cmpRows = () => readLedger(sdir).rows.filter((r) => (r as { type?: string }).type === 'compaction');
       const segCompactions = () => {
@@ -504,17 +522,17 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 40_000);
 
-  it('⑦ uuid 形会话进归档：archiveAll 不再按会话键设门（cr-1458）', async () => {
+  it('⑦ uuid 形会话进归档：触发面不按会话键设门（cr-1458）——uuid 会话的收束点照样触发整理轮（cr-1888 起无 archiveAll 批量面）', async () => {
     seedAgent('iota', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const h = await bootShellRows('iota', { digestText: 'uuid 会话总结。' });
     try {
       // uuid 形超阈值会话（同壳任务 / singles 独立会话的键形——此前被 pairIncludes 门全拦）
       const uuid = '0192f3aa-7c1e-7d52-9b3e-5a6b7c8d9e0f';
       await seedBulkyConversation(h.ledger, uuid, 'iota', 6);
-      const report = await h.archive.archiveAll();
-      const row = report.find((r) => r.conversationId === uuid);
-      expect(row).toBeDefined();           // 进了编排面（修前根本不出现在报告里）
-      expect(row?.skipped).toBeFalsy();    // 超阈值 → 真触发
+      // 收束点触发（cr-1858）：本壳 run 的收束 → 触发检测 → 超阈 → 整理信 priority 投递 → stub 同步跑完
+      await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'iota', conversationId: uuid, run: 'run-uuid-1' });
+      expect(h.stub.seenRunIds).toHaveLength(1); // 进了编排面（修前根本不投整理轮）
       const sdir = path.join(ROOT, 'agents', 'iota', 'sessions', uuid);
       for (let i = 0; i < 30 && readLedger(sdir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length < 1; i++) {
         await new Promise((r) => setTimeout(r, 500));
@@ -526,56 +544,6 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 30_000);
 
-  // cr-1629：批量面触发评估缓存——评估是纯函数（会话目录文件 × 生效阈值），
-  // 输入未变不重算；阈值变更 / 文件变更后重评；跨壳换代（新服务实例）沿用。
-  // 夹具取确定带：阈值 100 token（200 × 0.5）× 一行 200 字符 ASCII（估算 60
-  // token——未超阈；落盘 ~420 字节 > 阈值×3 ——过字节剪枝线，进评估面）。
-  it('⑧ archive-all 评估缓存：输入未变不重算；阈值 / 文件变更后重评；换代沿用（cr-1629）', async () => {
-    seedAgent('kappa', { archive: { maxContextTokens: 200, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const uuid = '0192f3bb-7c1e-7d52-9b3e-5a6b7c8d9e11';
-    type Probe = { triggerCtxOf(u: string): unknown; pending: Map<string, string> };
-    const row = (r: Array<{ conversationId: string; skipped?: boolean; reason?: string }>) => r.find((x) => x.conversationId === uuid);
-    let h: Awaited<ReturnType<typeof bootShellRows>> | null = await bootShellRows('kappa', { digestText: '缓存用例总结。' });
-    try {
-      await h.ledger.deliverRow(uuid, ['kappa', 'user'], 'user', {
-        role: 'agent', content: 'x'.repeat(200), agent_id: 'user', requestId: 'c1', uuid,
-      });
-      const evals = vi.spyOn(h.archive as unknown as Probe, 'triggerCtxOf');
-      const first = await h.archive.archiveAll();
-      expect(evals.mock.calls.length).toBe(1); // 首评：真评估（每会话每次评估恰算一次触发 ctx）
-      expect(row(first)).toEqual({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
-      // 输入未变 → 不重算
-      expect(row(await h.archive.archiveAll())).toEqual({ conversationId: uuid, skipped: true, reason: 'verdict-cached' });
-      expect(evals.mock.calls.length).toBe(1);
-      await h.dispose();
-      h = null;
-      // 换代（新服务实例 = 下一次 boot）：缓存从盘面载入，同样不重算
-      h = await bootShellRows('kappa', { digestText: '缓存用例总结。' });
-      const evals2 = vi.spyOn(h.archive as unknown as Probe, 'triggerCtxOf');
-      expect(row(await h.archive.archiveAll())?.reason).toBe('verdict-cached');
-      expect(evals2.mock.calls.length).toBe(0);
-      // 阈值变更（只改配置，会话文件不动）→ 重评
-      fs.writeFileSync(path.join(ROOT, 'agents', 'kappa', 'archive.json'), JSON.stringify({ maxContextTokens: 150, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 }), 'utf-8');
-      const raised = await h.archive.archiveAll();
-      expect(evals2.mock.calls.length).toBe(1);
-      expect(row(raised)).toEqual({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
-      expect(row(await h.archive.archiveAll())?.reason).toBe('verdict-cached');
-      expect(evals2.mock.calls.length).toBe(1);
-      // 会话文件变更（新增 300 字符 → 估算 150 token > 阈值 75）→ 重评并真触发
-      await h.ledger.deliverRow(uuid, ['kappa', 'user'], 'user', {
-        role: 'agent', content: 'y'.repeat(300), agent_id: 'user', requestId: 'c2', uuid,
-      });
-      const grown = await h.archive.archiveAll();
-      expect(evals2.mock.calls.length).toBe(2);
-      expect(row(grown)?.skipped).toBeFalsy();
-      // 等整理轮闭环再拆树（编排收束——不留给 dispose 竞态）
-      for (let i = 0; i < 40 && ((h.archive as unknown as Probe).pending.size > 0); i++) {
-        await new Promise((r) => setTimeout(r, 250));
-      }
-    } finally {
-      await h?.dispose();
-    }
-  }, 40_000);
 
   it('cr-1190 续修：v1 头行 + v2 事件行混合会话走 v2 语义——边界落代 + 摘要行 + 物理回收', async () => {
     seedAgent('iota', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
@@ -822,7 +790,7 @@ describe('archive 行（cr-1189 V3）', () => {
     // 头行 version 永不重写（news~news 现场）：估算若按头行守门，伪行整代缺席 →
     // 估算只剩 content 面（实测 12.7 万 vs 真实回放 105 万），阈值恒不命中。
     seedAgent('kappa', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('kappa', { digestText: null });
+    const h = await bootShellRows('kappa');
     try {
       const dir = path.join(ROOT, 'agents', 'kappa', 'sessions', 'user~kappa');
       fs.mkdirSync(dir, { recursive: true });
@@ -843,7 +811,7 @@ describe('archive 行（cr-1189 V3）', () => {
   it('cr-1206②：失败 run（finish=error）同样触发阈值检测——超限上下文可自愈', async () => {
     // 400 超限后每次 run 都以 error 收束：若失败 run 被跳过，归档永无入口。
     seedAgent('lambda', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('lambda', { digestText: null });
+    const h = await bootShellRows('lambda');
     try {
       await seedBulkyConversation(h.ledger, 'user~lambda', 'lambda', 6);
       const dir = path.join(ROOT, 'agents', 'lambda', 'sessions', 'user~lambda');
@@ -867,7 +835,7 @@ describe('archive 行（cr-1189 V3）', () => {
     // 若归到「尾部兜底」，伪行体量（此处 2 万字符）会把 keep 预算吃尽，
     // 保留集里一条真实行都没有 → 落盘后回放只剩旧摘要。
     seedAgent('nu', { archive: { maxContextTokens: 1000, archiveTokenRatio: 0.5, keepRecentRatio: 0.5 } });
-    const h = await bootShellRows('nu', { digestText: null });
+    const h = await bootShellRows('nu');
     try {
       const dir = path.join(ROOT, 'agents', 'nu', 'sessions', 'user~nu');
       fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
@@ -903,7 +871,7 @@ describe('archive 行（cr-1189 V3）', () => {
     // 与「含伪行真实体积 ~9 万」跨在闸两侧，用例才具备区分力（首版用 1000
     // 预算使闸降到 60 token，请求行本身就越线，旧实现照样回收 → 假绿）。
     seedAgent('xi', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('xi', { digestText: null });
+    const h = await bootShellRows('xi');
     try {
       const dir = path.join(ROOT, 'agents', 'xi', 'sessions', 'user~xi');
       fs.mkdirSync(dir, { recursive: true });
@@ -942,7 +910,7 @@ describe('archive 行（cr-1189 V3）', () => {
     // token 估算是启发式：任何未被估算面覆盖的行型都会让它系统性偏低。
     // 字节硬上限（thresholds × 8 字节/token）是兜底事实面。
     seedAgent('mu', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('mu', { digestText: null });
+    const h = await bootShellRows('mu');
     try {
       const dir = path.join(ROOT, 'agents', 'mu', 'sessions', 'user~mu');
       fs.mkdirSync(dir, { recursive: true });
@@ -962,16 +930,21 @@ describe('archive 行（cr-1189 V3）', () => {
   it('cr-1752 压缩产出滞回：压缩后不足 2 个 run 时软阈值不触发（硬上限仍触发）；run 数达 2 后恢复', async () => {
     // 现场（news~news 12-13）：压缩后基线 + 单轮增长 ≥ 软阈值 → 每轮都压缩。
     seedAgent('sigma', { archive: { maxContextTokens: 4_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('sigma', { digestText: null });
+    const h = await bootShellRows('sigma');
     try {
       const uuid = 'user~sigma';
       const dir = path.join(ROOT, 'agents', 'sigma', 'sessions', uuid);
       const compactions = () => readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
       const ctxOf = () => (h.archive as unknown as { triggerCtxOf(u: string): { activeTokens: number; runCountSinceCompaction: number; compacted: boolean } }).triggerCtxOf(uuid);
+      // 判定面单看 triggerDue（cr-1888 前经 archiveAll 报告读判定、天然绕过冷却）：冷却锚是
+      // 内存态，清掉防上一代压缩的 10 分钟冷却遮蔽判定
+      const due = () => {
+        (h.archive as unknown as { lastCompactionAt: Map<string, number> }).lastCompactionAt.delete(uuid);
+        return (h.archive as unknown as { triggerDue(u: string): boolean }).triggerDue(uuid);
+      };
       // 首代：从未压缩 → 软阈值照常触发（滞回不适用）
       await seedBulkyConversation(h.ledger, uuid, 'sigma', 12);
-      let rep = await h.archive.archiveAll();
-      expect(rep.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      expect(due()).toBe(true);
       await h.archive.requestArchive(uuid);
       expect(compactions()).toBe(1);
       // 压缩后再堆内容到软阈值之上、硬上限之下（无 run-end → run 数 0）→ 滞回窗内不触发
@@ -980,15 +953,13 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(c).toMatchObject({ compacted: true, runCountSinceCompaction: 0 });
       expect(c.activeTokens).toBeGreaterThan(2_000);
       expect(c.activeTokens).toBeLessThan(4_000);
-      rep = await h.archive.archiveAll();
-      expect(rep.find((r) => r.conversationId === uuid)).toMatchObject({ skipped: true, reason: 'below-threshold' });
+      expect(due()).toBe(false);
       expect(compactions()).toBe(1);
       // 两个 run 收束 → run 数达 MIN_RUNS_AFTER_COMPACTION → 软阈值恢复 → 第二代
       await h.ledger.settleRun(uuid, ['sigma'], 'user', { role: 'agent', content: 'r1', agent_id: 'sigma', requestId: 'sr-1', uuid, run: 'run-sr-1' }, 'run-sr-1', 'completed');
       await h.ledger.settleRun(uuid, ['sigma'], 'user', { role: 'agent', content: 'r2', agent_id: 'sigma', requestId: 'sr-2', uuid, run: 'run-sr-2' }, 'run-sr-2', 'completed');
       expect(ctxOf().runCountSinceCompaction).toBe(2);
-      rep = await h.archive.archiveAll();
-      expect(rep.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      expect(due()).toBe(true);
       await h.archive.requestArchive(uuid);
       expect(compactions()).toBe(2);
       // 硬上限不受滞回约束：run 数 0 时活跃估算 > maxContextTokens 照样触发
@@ -996,8 +967,7 @@ describe('archive 行（cr-1189 V3）', () => {
       const c2 = ctxOf();
       expect(c2.runCountSinceCompaction).toBe(0);
       expect(c2.activeTokens).toBeGreaterThan(4_000);
-      rep = await h.archive.archiveAll();
-      expect(rep.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      expect(due()).toBe(true);
       await h.archive.requestArchive(uuid);
       expect(compactions()).toBe(3);
     } finally {
@@ -1009,7 +979,7 @@ describe('archive 行（cr-1189 V3）', () => {
     // 现场（news~news）：主日志 15MB 里 14.8MB 是历代 archive-summary 行（cr-1189 永留），
     // 整文件口径 → 字节阈 480KB 恒超 → 与 token 阈值无关地每轮触发。
     seedAgent('nu', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('nu', { digestText: null });
+    const h = await bootShellRows('nu');
     try {
       const uuid = 'user~nu';
       const dir = path.join(ROOT, 'agents', 'nu', 'sessions', uuid);
@@ -1031,15 +1001,13 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(ctxOf().ledgerBytes).toBeLessThan(100 * 8); // 活跃字节：只剩压缩事件行（旧代摘要行 + 整理轮残留均不计）
       // token 侧同集：整理轮残留（请求行 + 整理轮终稿）不计入活跃估算——否则 30KB 请求行会让估算虚高
       expect(ctxOf().activeTokens).toBe(0);
-      const rep = await h.archive.archiveAll();
-      expect(rep.find((r) => r.conversationId === uuid)).toMatchObject({ skipped: true, reason: 'below-threshold' });
+      expect((h.archive as unknown as { triggerDue(u: string): boolean }).triggerDue(uuid)).toBe(false); // 判定不命中（cr-1888 前经 archiveAll 报告读）
       // 活跃区出现估算面看不到的大载荷（未知行型）+ run 数出滞回窗 → 字节兜底照常触发
       fs.appendFileSync(file, JSON.stringify({ type: 'future-row-kind', payload: 'y'.repeat(3_000), timestamp: 3_000, seq: 6 }) + '\n', 'utf-8');
       await h.ledger.settleRun(uuid, ['nu'], 'user', { role: 'agent', content: 'r1', agent_id: 'nu', requestId: 'sr-1', uuid, run: 'run-sr-1' }, 'run-sr-1', 'completed');
       await h.ledger.settleRun(uuid, ['nu'], 'user', { role: 'agent', content: 'r2', agent_id: 'nu', requestId: 'sr-2', uuid, run: 'run-sr-2' }, 'run-sr-2', 'completed');
       expect(ctxOf().ledgerBytes).toBeGreaterThan(100 * 8);
-      const rep2 = await h.archive.archiveAll();
-      expect(rep2.find((r) => r.conversationId === uuid)?.skipped).toBeUndefined();
+      expect((h.archive as unknown as { triggerDue(u: string): boolean }).triggerDue(uuid)).toBe(true);
     } finally {
       await h.dispose();
     }
@@ -1052,8 +1020,8 @@ describe('archive 行（cr-1189 V3）', () => {
     // 每 run 重触发压缩循环。修：① anchor 双锚验证（messageId 不符 = 无锚）；
     // ② 回收闸与搬移集按主日志存量（全量−活跃估算），不按本次雨量。
     seedAgent('omicron', { archive: { maxContextTokens: 40_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    // digest 提交路径已由 V1 用例覆盖；此处聚焦物理回收闸门，digestText: null
-    const h = await bootShellRows('omicron', { digestText: null });
+    // digest 提交路径已由 V1 用例覆盖；此处聚焦物理回收闸门（缺省壳提交总结——cr-1887 起首代不提交不落边界）
+    const h = await bootShellRows('omicron');
     try {
       const dir = path.join(ROOT, 'agents', 'omicron', 'sessions', 'user~omicron');
       fs.mkdirSync(dir, { recursive: true });
@@ -1096,7 +1064,7 @@ describe('archive 行（cr-1189 V3）', () => {
   }, 30_000);
   it('cr-1510①→cr-1527→cr-1858：触发钩子 = 每轮收束点（conversation/turn-settled）——after-run / run-end 行落盘 / 链尾 run-settled 均不触发；收束点触发 = priority 插队头；整理轮自身的收束点只收尾不二次落边界', async () => {
     seedAgent('rho1510', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('rho1510', { digestText: null });
+    const h = await bootShellRows('rho1510');
     try {
       await seedBulkyConversation(h.ledger, 'user~rho1510', 'rho1510', 6);
       const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
@@ -1171,6 +1139,194 @@ describe('archive 行（cr-1189 V3）', () => {
       await gen2.dispose();
     }
   }, 20_000);
+
+  it('cr-1883 跨壳代续跑的整理轮：新壳无 waiter，收束点照样回捞 digest 落边界 + 摘要行 + 完成广播；同 run 恰好一次', async () => {
+    seedAgent('ups1883', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = 'user~ups1883';
+    const digestText = '恢复面续跑的整理轮提交的总结。';
+    // 第一代壳：达阈 → 整理信撞 busy 排队（未起跑），编排随壳换代蒸发（reviewWaiters / digestCommits 清零）
+    const gen1 = await bootShellRows('ups1883');
+    let queued: DeliverOptions | undefined;
+    (gen1.conversation as unknown as { deliver: DeliverFn }).deliver = async (_agentId: string, _inbound: string, options?: DeliverOptions) => {
+      queued = options;
+      return { kind: 'queued', handle: uuid };
+    };
+    try {
+      await seedBulkyConversation(gen1.ledger, uuid, 'ups1883', 6);
+      void gen1.archive.requestArchive(uuid);
+      for (let i = 0; i < 100 && queued === undefined; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(queued).toBeDefined();
+    } finally {
+      await gen1.dispose();
+    }
+    // 第二代壳：recoverPendingInbox 续跑同一封信（同 runId）→ Agent 提交 digest → 收束点到达
+    const gen2 = await bootShellRows('ups1883');
+    try {
+      const dir = path.join(ROOT, 'agents', 'ups1883', 'sessions', uuid);
+      const runId = 'run-' + String(queued!.requestId);
+      const tools = gen2.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'ups1883', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.meta });
+      await gen2.ledger.settleRun(uuid, ['ups1883'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'ups1883', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'completed');
+      const completed: Array<{ conversationId: string; archived: number }> = [];
+      gen2.ctx.on('archive/completed', (p) => { completed.push(p); });
+      const ctx = gen2.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      await ctx.parallel('conversation/turn-settled', { agentId: 'ups1883', conversationId: uuid, run: runId });
+      const after = readLedger(dir).rows;
+      const sumRow = after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined;
+      expect(sumRow?.content).toBe(digestText);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe(digestText);
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(completed).toHaveLength(1);
+      expect(completed[0]?.archived).toBeGreaterThan(0);
+      // 恰好一次：收束点重入不再二次落边界 / 摘要行
+      await ctx.parallel('conversation/turn-settled', { agentId: 'ups1883', conversationId: uuid, run: runId });
+      const again = readLedger(dir).rows;
+      expect(again.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(again.length).toBe(after.length);
+      expect(completed).toHaveLength(1);
+    } finally {
+      await gen2.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1883 staleDigestOf 后续内容守卫：整理轮 committed 后会话又有真实 run → 旧 digest 不回捞、改投新整理轮（cr-1527 直落边界只对「整理轮是最后一轮」成立）', async () => {
+    seedAgent('phi1883', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = 'user~phi1883';
+    const digestText = '整理轮提交后、会话又续聊了——这份总结已过时。';
+    const gen1 = await bootShellRows('phi1883');
+    try {
+      await seedBulkyConversation(gen1.ledger, uuid, 'phi1883', 6);
+      const reviewRun = 'run-archive-run-' + Date.now();
+      (gen1.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit('tool/after-execute', {
+        agentId: 'phi1883', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
+        name: 'session_digest', runCodeSubcall: true, args: { text: digestText },
+      }, { ok: true, output: { committed: true } });
+      await gen1.ledger.settleRun(uuid, ['phi1883'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'phi1883', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed');
+      // 整理轮之后又有真实对话 run（用户新一轮）——digest 未覆盖它
+      await new Promise((r) => setTimeout(r, 5));
+      await gen1.ledger.settleRun(uuid, ['phi1883'], 'user', { role: 'agent', content: '续聊后的回复', agent_id: 'phi1883', requestId: 'reply-late', uuid, run: 'run-late' }, 'run-late', 'completed');
+    } finally {
+      await gen1.dispose();
+    }
+    const seenRunIds: string[] = [];
+    const gen2 = await bootShellRows('phi1883', { seenRunIds });
+    try {
+      await gen2.archive.requestArchive(uuid);
+      expect(seenRunIds).toHaveLength(1); // 旧 digest 不回捞 → 投递新整理轮
+      const dir = path.join(ROOT, 'agents', 'phi1883', 'sessions', uuid);
+      const after = readLedger(dir).rows;
+      expect(after.some((r) => (r as { content?: string }).content === digestText)).toBe(false); // 过时总结未落摘要行
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).not.toBe(digestText);
+    } finally {
+      await gen2.dispose();
+    }
+  }, 20_000);
+
+
+  it('cr-1884 整理轮以 error 收束（供应商 429）→ 不落边界、不落摘要行、进冷却；完成广播 archived=0 收口前端 pending；冷却内再触发不投递', async () => {
+    seedAgent('chi1884', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = 'user~chi1884';
+    const h = await bootShellRows('chi1884');
+    let queued: DeliverOptions | undefined;
+    (h.conversation as unknown as { deliver: DeliverFn }).deliver = async (_agentId: string, _inbound: string, options?: DeliverOptions) => {
+      queued = options;
+      return { kind: 'queued', handle: uuid };
+    };
+    try {
+      await seedBulkyConversation(h.ledger, uuid, 'chi1884', 6);
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, string> }).pending;
+      const completed: Array<{ conversationId: string; archived: number }> = [];
+      h.ctx.on('archive/completed', (p) => { completed.push(p); });
+      void h.archive.requestArchive(uuid);
+      for (let i = 0; i < 100 && queued === undefined; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(queued).toBeDefined();
+      const dir = path.join(ROOT, 'agents', 'chi1884', 'sessions', uuid);
+      const runId = 'run-' + String(queued!.requestId);
+      // 整理轮起跑即被供应商拒绝（steps=0 以 error 收束）——此前：捞不到 digest 照落边界 = 零总结出清
+      await h.ledger.settleRun(uuid, ['chi1884'], 'user', { role: 'agent', content: '', agent_id: 'chi1884', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'error');
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      await ctx.parallel('conversation/turn-settled', { agentId: 'chi1884', conversationId: uuid, run: runId });
+      for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 20));
+      const after = readLedger(dir).rows;
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
+      expect(after.some((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBe(false);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
+      expect(completed).toEqual([{ agentId: 'chi1884', conversationId: uuid, archived: 0 }]);
+      expect(pendingOf().has(uuid)).toBe(false);
+      // 会话仍超阈，但失败已进冷却：收束点再触发不投递（立即重试只会再撞同一个错误）
+      await h.archive.maybeRequestArchive(uuid);
+      expect(h.stub.seenRunIds).toEqual([]);
+      expect((h.archive as unknown as { lastCompactionAt: Map<string, number> }).lastCompactionAt.has(uuid)).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('cr-1884 超窗兜底撞上在途整理轮（end 未落）→ 不落边界、不记收口；其真实收束点到达时照常收尾', async () => {
+    seedAgent('psi1884', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const uuid = 'user~psi1884';
+    const digestText = '在途整理轮最终提交的总结。';
+    const h = await bootShellRows('psi1884');
+    let queued: DeliverOptions | undefined;
+    (h.conversation as unknown as { deliver: DeliverFn }).deliver = async (_agentId: string, _inbound: string, options?: DeliverOptions) => {
+      queued = options;
+      return { kind: 'queued', handle: uuid };
+    };
+    try {
+      await seedBulkyConversation(h.ledger, uuid, 'psi1884', 6);
+      void h.archive.requestArchive(uuid);
+      for (let i = 0; i < 100 && queued === undefined; i++) await new Promise((r) => setTimeout(r, 20));
+      const runId = 'run-' + String(queued!.requestId);
+      // 整理轮在途：已有注入事件、尚无 run-end → 等待窗超时兜底到达
+      await h.ledger.journalInject(uuid, runId, '在途整理轮的注入事件', 'inj-1884');
+      const archive = h.archive as unknown as { fallbackSettle(review: { uuid: string; runId: string; requestedAt: number; settled: Promise<void> }): Promise<void> };
+      await archive.fallbackSettle({ uuid, runId, requestedAt: Date.now(), settled: new Promise<void>(() => {}) });
+      const dir = path.join(ROOT, 'agents', 'psi1884', 'sessions', uuid);
+      expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
+      // 整理轮随后正常收束并提交 digest → 收束点收尾（未被兜底记为已收口）
+      const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
+      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1884', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.meta });
+      await h.ledger.settleRun(uuid, ['psi1884'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'psi1884', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'completed');
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      await ctx.parallel('conversation/turn-settled', { agentId: 'psi1884', conversationId: uuid, run: runId });
+      const after = readLedger(dir).rows;
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe(digestText);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+
+  it('cr-1887 整理轮并发闸：同拍 4 个达阈会话 → 请求段串行（同时 ≤1 个 requestReview 在途），其余 FIFO 排队；全部最终入队', async () => {
+    const agent = 'mu1887';
+    seedAgent(agent, { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows(agent, { digestText: '并发闸测试总结。' });
+    try {
+      const uuids = ['user~mu1887', 'u2~mu1887', 'u3~mu1887', 'u4~mu1887'];
+      for (const u of uuids) await seedBulkyConversation(h.ledger, u, agent, 6);
+      // 请求段落账（deliverRow 请求行）的并发观测：包一层 deliverRow 计数在途峰值
+      const ledger = h.ledger as unknown as { deliverRow: (uuid: string, roster: string[], kind: string, row: Record<string, unknown>) => Promise<void> };
+      const orig = ledger.deliverRow.bind(h.ledger);
+      let inflight = 0; let peak = 0; const reviewRows: string[] = [];
+      ledger.deliverRow = async (uuid: string, roster: string[], kind: string, row: Record<string, unknown>) => {
+        const isReq = row.source === ARCHIVE_REVIEW_REQUEST_SOURCE;
+        if (isReq) { inflight++; peak = Math.max(peak, inflight); await new Promise((r) => setTimeout(r, 15)); }
+        try { return await orig(uuid, roster, kind, row); } finally { if (isReq) { inflight--; reviewRows.push(uuid); } }
+      };
+      await Promise.all(uuids.map((u) => h.archive.requestArchive(u)));
+      expect(reviewRows).toHaveLength(4);
+      expect(peak).toBe(1); // 同时只有 1 个请求段在途
+      expect(h.stub.seenRunIds).toHaveLength(4);
+      for (const u of uuids) {
+        const dir = path.join(ROOT, 'agents', agent, 'sessions', u);
+        expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      }
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
 
   it('cr-1510②：等待窗排除请求时刻在途 run——其收束不得被当作整理轮完成（边界须在整理轮之后落）', async () => {
     // 现场回放（mathematician~user 12-01）：请求发出时上一 run 尚未 settle；旧判据
@@ -1413,7 +1569,7 @@ describe('archive 行（cr-1189 V3）', () => {
   // ---- cr-1754：session_digest 长度护栏（news~news 12-10：单代 23.6 万字 ≈ 15 万 token，
   // 单独超过自会话硬上限——取舍规则对失控总结无兜底）----
 
-  it('cr-1754 护栏：超 maxDigestChars → ok:false 拒收（理由带当前字数 / 上限 / 取舍指令）；整理轮无 digest → 无新总结压缩；恰等于上限照常收录', async () => {
+  it('cr-1754 护栏：超 maxDigestChars → ok:false 拒收（理由带当前字数 / 上限 / 取舍指令）；首代被拒收 = 无 digest → 不落边界（cr-1887）；恰等于上限照常收录', async () => {
     seedAgent('cap1754', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03, maxDigestChars: 120 } });
     const over = '超'.repeat(121);
     const h = await bootShellRows('cap1754', { digestText: over });
@@ -1423,8 +1579,9 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.archive.requestArchive(uuid);
       const dir = path.join(ROOT, 'agents', 'cap1754', 'sessions', uuid);
       const after = readLedger(dir).rows;
-      // 被拒收 = 无 digest：边界照落（无新总结压缩合法态）、摘要行缺席、回放头无
-      expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      // 被拒收 = 无 digest：首代无上一代摘要可沿用 → 不落边界、摘要行缺席、回放头无
+      //（cr-1887 前：边界照落 = 零总结出清）
+      expect(after.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
       expect(after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBeUndefined();
       expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
       // 拒收理由可行动：带上限值与取舍指令（模型据此重写——请求指令仍不写数字）
@@ -1468,8 +1625,9 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(seenRunIds).toHaveLength(1);
       const dir = path.join(ROOT, 'agents', 'cap1754b', 'sessions', uuid);
       const after = readLedger(dir).rows;
-      expect(after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBeUndefined();
-      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
+      // 新整理轮（缺省壳）提交了合限总结 → 摘要行 = 新总结，不是账本里那份超限旧 digest
+      expect(after.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)?.content).not.toBe(over);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).not.toBe(over);
       expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
     } finally {
       await gen2.dispose();
@@ -1531,7 +1689,7 @@ describe('archive 行（cr-1189 V3）', () => {
     // 活跃 token 远低于阈值即 400，三个触发器永不命中 → 永久 400 循环。
     // 按比例缩小：配置 1M / 模型窗口 2000 / 活跃 ≈1800（低于配置阈值 128K，高于模型半窗 1000）。
     seedAgent('omega1876', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
-    const h = await bootShellRows('omega1876', { digestText: null, modelRef: { provider: 'intranet', model: 'qwen-72b' } });
+    const h = await bootShellRows('omega1876', { modelRef: { provider: 'intranet', model: 'qwen-72b' } });
     try {
       const uuid = 'user~omega1876';
       const dir = path.join(ROOT, 'agents', 'omega1876', 'sessions', uuid);
@@ -1562,10 +1720,10 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(learned.models['intranet/qwen-72b']).toMatchObject({ window: 2_000 });
       expect(learned.models['intranet/qwen-72b']?.below).toBeUndefined();
       expect(svc.budgetsFor(uuid).maxContextTokens).toBe(2_000);
-      // 压缩后超限事实被消费（失败 run 属压缩前代）：boot 自愈面不重触发
+      // 压缩后超限事实被消费（失败 run 属压缩前代）：触发判定不再命中（单看判定面——冷却另算；
+      // cr-1888 前经 archiveAll 报告读）
       expect(svc.triggerCtxOf(uuid).overflow).toBeUndefined();
-      const rep = await h.archive.archiveAll();
-      expect(rep.find((r) => r.conversationId === uuid)).toMatchObject({ skipped: true });
+      expect((h.archive as unknown as { triggerHit(u: string, c: unknown): boolean }).triggerHit(uuid, svc.triggerCtxOf(uuid))).toBe(false);
       expect(compactions()).toBe(1);
     } finally {
       await h.dispose();
@@ -1578,7 +1736,7 @@ describe('archive 行（cr-1189 V3）', () => {
     const dir = path.join(ROOT, 'agents', 'psi1876', 'sessions', uuid);
     const compactions = () => readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
     // 第一代壳：手工归档一次 → 账本有压缩代（滞回前提）；冷却锚是内存态，随换代蒸发
-    const h1 = await bootShellRows('psi1876', { digestText: null, modelRef: { model: 'mystery' } });
+    const h1 = await bootShellRows('psi1876', { modelRef: { model: 'mystery' } });
     try {
       await seedBulkyConversation(h1.ledger, uuid, 'psi1876', 6);
       await h1.archive.requestArchive(uuid);
@@ -1587,7 +1745,7 @@ describe('archive 行（cr-1189 V3）', () => {
       await h1.dispose();
     }
     // 第二代壳（boot 自愈形态）：唯一的压缩后 run 以超限 400 收束（Anthropic 形态——无窗口数值）
-    const h = await bootShellRows('psi1876', { digestText: null, modelRef: { model: 'mystery' } });
+    const h = await bootShellRows('psi1876', { modelRef: { model: 'mystery' } });
     try {
       const svc = h.archive as unknown as {
         triggerCtxOf(u: string): { activeTokens: number; runCountSinceCompaction: number; compacted: boolean; overflow?: unknown };
@@ -1615,7 +1773,7 @@ describe('archive 行（cr-1189 V3）', () => {
   it('cr-1876③：连接池手配 contextWindow 直接钳位预算（无需 400）；学习值更小取 min；配置低于窗口时配置胜出；模型不可辨不钳', async () => {
     seedAgent('chi1876', { archive: { maxContextTokens: 1_000_000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const pool = { intranet: { base_url: 'http://x', models: [{ model: 'qwen-72b', contextWindow: 300_000 }, { model: 'tiny', contextWindow: 1.5 }] }, other: { base_url: 'http://y', models: [{ model: 'qwen-72b', contextWindow: 400_000 }] } };
-    const h = await bootShellRows('chi1876', { digestText: null, modelRef: { provider: 'intranet', model: 'qwen-72b' }, pool });
+    const h = await bootShellRows('chi1876', { modelRef: { provider: 'intranet', model: 'qwen-72b' }, pool });
     try {
       const svc = h.archive as unknown as { budgetsFor(u: string): { maxContextTokens: number } };
       expect(svc.budgetsFor('user~chi1876').maxContextTokens).toBe(300_000); // provider 在场只看该连接
@@ -1629,7 +1787,7 @@ describe('archive 行（cr-1189 V3）', () => {
       fs.writeFileSync(path.join(ROOT, 'agents', 'chi1876', 'archive-model-windows.json'), JSON.stringify({ v: 1, models: { 'qwen-72b': { window: 100_000, at: 1 } } }), 'utf-8');
       expect(svc.budgetsFor('chi1876~chi1876').maxContextTokens).toBe(100_000); // 档缺省 120K > 窗口 100K
       // 模型不可辨（stub 无 modelRefFor）→ 不钳：配置原值
-      const bare = await bootShellRows('chi1876', { digestText: null, pool });
+      const bare = await bootShellRows('chi1876', { pool });
       try {
         expect((bare.archive as unknown as { budgetsFor(u: string): { maxContextTokens: number } }).budgetsFor('user~chi1876').maxContextTokens).toBe(150_000);
       } finally {

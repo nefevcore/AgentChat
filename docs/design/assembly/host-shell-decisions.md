@@ -306,6 +306,8 @@ sender = target 自身（自会话语义）+ budget 1 + `payload.mechTask = 'arc
 （机制信分发键——壳 boot 收信面识别并路由 archiveAll；virtual / 无 model 的 agent
 不投）。批量归档枚举内化为壳内 archiveAll（本域 sessions/ 逐桶阈值判定）。
 
+**后续（cr-1888 2026-12-19）**：archive-all 唤醒信随全局定时任务退役（cr-1861），boot 自愈 archiveAll 亦退役——归档触发面收敛为每轮收束点（cr-1858）+ 续跑注入 settle 钩子（cr-1632）+ 手工归档，逐会话；D11「全壳内」裁决不变（判定与执行仍在壳内，只是不再有批量枚举面）。
+
 **整理 run 语义**（主线 meta[ARCHIVE_REVIEW] 三不语义平移）：不落账（settle 走
 机制变体——journal-settled 落 journal、messages 不落行）、不记 usage、不进上下文
 视图；与用户 run 共串行化门（busy 排队）；maxSteps 128 硬闸 + 超时 abort + 步级

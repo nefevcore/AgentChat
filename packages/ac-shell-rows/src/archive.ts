@@ -7,9 +7,14 @@
 //     （conversation/turn-settled，cr-1858 轮间让位）遍历注册表（任一命中
 //     即触发；token 阈值为缺省注册；钩子沿革 cr-1510 after-run → run-end
 //     行 → cr-1527 门收口 run-settled → cr-1858 每轮收束点——见构造器注释）；
-//   · 跨壳代自愈（cr-1527）：整理轮跑完但编排随壳换代蒸发（restart_shell /
-//     idle-exit / 崩溃）→ 新壳 boot 后 archiveAll 重触发，requestArchive 从
-//     run 事实回捞未被消费的 digest 直接落边界，不重跑整理轮；
+//   · 跨壳代收尾（cr-1527 → cr-1883）：整理轮跑完但编排随壳换代蒸发（restart_shell /
+//     idle-exit / 崩溃）→ 恢复面续跑的整理轮（同 runId 在新壳跑完）在自身收束点
+//     收尾——不依赖进程内 waiter，收束即从 run 事实捞 digest 落边界（最新一轮
+//     整理轮，digest 必新鲜）；未被续跑的余量由 requestReview 入口的 stale digest
+//     回捞兜底（带后续内容守卫：整理轮之后又有真实对话的旧 digest 不回捞）。
+//     cr-1888：boot 批量自愈 archiveAll 退役——续跑整理轮已自有收尾面，全量扫
+//     只剩「阈值变 → 全量重评 → 集中整理轮」的事故面；触发面 = 每轮收束点 +
+//     续跑注入 settle 钩子（cr-1632）+ 手工归档，逐会话；
 //   · 整理轮 = 机制信经 conversation.deliver 唤醒的普通 run（请求注入
 //     行 + 机制信封；排队/steer 语义免费），终稿照常落账进会话流；链中触发
 //     时 priority 插队头（cr-1858）——链跑下一轮先跑整理轮，其收束点落压缩
@@ -19,19 +24,25 @@
 //     收束后从 run 事实捞调用参数落摘要注入行（archive-summary，单一事实源
 //     ——回放头随 fold 单源置首；最新一代留主日志，旧代随代物理归档 cr-1755）；
 //   · 无 digest = 「无新总结压缩」（合法态）：边界照落、摘要行不落、
-//     回放头沿用上一代——亲写 summary.md 与终稿启发式随 V2 退役；
+//     回放头沿用上一代——亲写 summary.md 与终稿启发式随 V2 退役；cr-1884：
+//     仅限整理轮正常收束——失败（429 / 超时 / 中止）或未起跑不落边界，
+//     整理轮失败不得成为零总结出清的入口；cr-1887：首代（无上一代摘要
+//     可沿用）空转同样不落边界——「合法态」的前提是有东西可沿用；
+//   · 整理轮并发闸（cr-1887）：同时最多 1 个整理轮在途（reviewQueue），其余
+//     按序排队——归档编排链全程无并发控制，N 个达阈会话 = N 个整理轮同拍
+//     起跑撞供应商限额（12-19 首秒 31 并发 429 全灭）；
 //   · 整理轮残留（请求行 + 整理轮自身的轨迹/终稿）不占保留尾部、随本代
 //     压缩出清（cr-1702——rowShadowedBy 的 residue 规则，词汇单源
 //     ac-ledger-core isArchiveReviewResidue）；
 //   · 归档重建 = splitForArchive 分割 + ctx.ledger.compactFor（物理
 //     面归账本 writer——写权 = 账本所有权 D4，本壳只写自己域）；
-//   · 批量面 archiveAll（新壳 boot 自愈，cr-1527）：枚举本域会话逐桶
-//     触发检测（宿主零 archive 职责——A13/D11）；
+
 //   · 失控防线：maxSteps 硬上限随 run 装配（用户配置）+ 编排超时兜底
 //     （等待窗 + 60s 缓冲后落边界）。
 // pending 标记协议退化：单写者壳内事件驱动 + idle-exit 不收割 busy
-// 会话（shellIsIdle 面），崩溃残留的 pending 随进程蒸发——跨壳代收尾由
-// boot 自愈面兜底（cr-1527：inbox 恢复后 archiveAll → stale digest 直落边界）。
+// 会话（shellIsIdle 面），崩溃残留的 pending 随进程蒸发——跨壳代收尾：恢复面
+// 续跑的整理轮在自身收束点收尾（cr-1883）；未被续跑的余量在下次 requestArchive
+//（收束点触发 / 续跑注入 settle 钩子 / 手工归档）时经 stale digest 回捞（cr-1527）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -65,7 +76,7 @@ import type { ToolCall, ToolResult } from 'ac-tools';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { ARCHIVE_RUN_ORIGIN } from 'ac-core-utils'; // 整理轮成因词单源（cr-1751——usage 记账 / 群节奏刻度按它判）
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
-import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
+import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, COMPACTION_RUN_INFIX, foldDigestOf, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -151,25 +162,7 @@ type RunFacts = ReturnType<typeof readDomainFacts>['runs'] extends Map<string, i
  * 或 ASCII 转义膨胀），取上界更宽的 8 → 只会「更早触发」，不会误伤小额会话。
  */
 const LEDGER_BYTES_PER_TOKEN = 8;
-/**
- * 回放 JSON 的字节/token **下界**（cr-1458 全量枚举剪枝用）：取实测最小值再留余量。
- * 实测 216 个账本样本最小 3.6 字节/token（54/216 < 5——初稿按注释里「5~13」取 5
- * 会漏掉这批会话，正是 cr-1206「估算漏计不得让归档失去入口」要防的方向）。
- * 取 3 作下界：tokens ≤ bytes/3 恒成立 → 字节 ≤ 阈值×3 时 token 触发器必不命中；
- * 与上面 8 的上界系数方向相反，一个保证「不漏触发」，一个保证「不白算」。
- */
-const MIN_BYTES_PER_TOKEN = 3;
 
-/**
- * 批量面触发评估缓存（cr-1629）：评估是纯函数——输入 = 会话目录文件（账本 /
- * journal / subcalls）× 生效阈值，输入未变则结论不变。此前 archiveAll 每次
- * （每个新壳 boot 自愈 + 周期唤醒信）对每个超阈会话折叠估算全量重算（本机
- * 600 会话实测 33s CPU——与来件争抢事件循环，boot 后首 run 起跑被拖到数秒
- * 后）。条目按会话 uuid 落 agents/<id>/archive-verdicts.json（跨壳换代复用；
- * 会话消亡即剔除）。失效面：会话目录任一文件 mtime/size 变化、阈值变化、
- * 格式版本变化；自定义触发器在场即整表停用（其输入面不可知）。
- */
-const VERDICT_VERSION = 1;
 
 /**
  * 压缩产出滞回（cr-1752）：已压缩过且上次压缩后 run 数不足本值时，软触发器
@@ -215,14 +208,7 @@ function activeLedgerBytesOf(rows: LedgerRow[], lastGen: ReturnType<typeof readD
 /** 进行中整理轮句柄（requestReview 返回——收束段 await settled，cr-1858） */
 interface ReviewHandle { uuid: string; runId: string; requestedAt: number; settled: Promise<void> }
 
-interface TriggerVerdict {
-  v: number;
-  /** 评估输入身份：会话目录文件指纹 + 生效阈值（见 ArchiveShellService.sessionFingerprint） */
-  fp: string;
-  threshold: number;
-  hit: boolean;
-  at: number;
-}
+
 
 /** 归档编排便（单会话串行——同桶并发触发幂等去重） */
 export class ArchiveShellService extends Service {
@@ -240,12 +226,28 @@ export class ArchiveShellService extends Service {
   /**
    * 进行中整理轮的收束承诺（runId → 兑现面，cr-1858）：requestReview 置位，
    * 整理轮自身的收束点（turn-settled）经 settleReview 兑现——digest → 边界 →
-   * resolve；超窗 / 投递失败 / 会话服务缺席走同一兑现面兜底（恰好一次）。
-   * 取代 500ms 轮询账本 run 事实的等待窗：收束点就是 run-end 落账之后的时刻，
-   * cr-1632「整理轮自身 run-end」判据由事件面直接承载，不再猜。
+   * resolve；超窗 / 投递失败 / 会话服务缺席走同一兑现面兜底（恰好一次——
+   * settledReviews 去重）。取代 500ms 轮询账本 run 事实的等待窗：收束点就是
+   * run-end 落账之后的时刻，cr-1632「整理轮自身 run-end」判据由事件面直接
+   * 承载，不再猜。waiter 只代表「本壳编排的在途整理轮」：缺席 ≠ 不是整理轮
+   *（cr-1883：恢复面续跑的整理轮在新壳无 waiter，收尾照走）。
    */
   private reviewWaiters = new Map<string, { uuid: string; requestedAt: number; requestId: string; resolve: () => void }>();
-  /** 最近一次压缩事件落账时刻（cr-1245 B5 触发冷却——防循环归档） */
+  /** 已收尾的整理轮 runId（cr-1883 恰好一次去重：收束点 / 超窗兜底 / 续跑整理轮同面；内存态随壳换代） */
+  private settledReviews = new Set<string>();
+  /**
+   * 整理轮并发闸（cr-1887）：在途整理轮数 + 等待者队列。编排链（触发 →
+   * orchestrate → conversation.deliver → LLM）全程无并发控制——N 个达阈会话 = N 个
+   * 整理轮同拍起跑（12-19 17:14 首秒 31 并发 → 供应商 429 全灭；cr-1884 前还各
+   * 落一次零总结边界）。同拍只放 1 个，其余 FIFO 排队，前一个请求段落账
+   *（enqueued）即放下一个——不等到整理轮收束（会话 A 的整理轮在跑时会话 B 的
+   * 整理信已可排队进链跑，由链跑串行消费；并发闸管的是「同拍投递」而非「同拍
+   * 运行」——后者由会话门与链跑天然串行）。
+   */
+  private reviewInFlight = 0;
+  private reviewQueue: Array<() => void> = [];
+  private static readonly MAX_REVIEW_IN_FLIGHT = 1;
+  /** 最近一次整理轮收束时刻（cr-1245 B5 触发冷却——防循环归档；cr-1884：整理轮失败同样进冷却——立即重试只会再撞同一个供应商错误） */
   private lastCompactionAt = new Map<string, number>();
   /** 触发器注册表（cr-1189 机制注册式——token 阈值缺省注册，V2 口径平移） */
   private triggers: ArchiveTrigger[] = [
@@ -263,11 +265,6 @@ export class ArchiveShellService extends Service {
   /** digest 调用登记簿（uuid → text；工具观察面填、收束捞取消费——
    * 键控会话防多桶并发归档时串味） */
   private digestCommits = new Map<string, string>();
-  /** 批量面触发评估缓存（cr-1629）：uuid → 判定；惰性载入，遍历结束落盘 */
-  private verdicts: Map<string, TriggerVerdict> | null = null;
-  private verdictsDirty = false;
-  /** 自定义触发器在场（registerTrigger）——输入面不可知，评估缓存停用 */
-  private customTrigger = false;
 
   constructor(ctx: Context, options: ArchiveRowOptions) {
     super(ctx, 'archive');
@@ -445,7 +442,7 @@ export class ArchiveShellService extends Service {
    * 超限学习（cr-1876）：最新代最近一次 run 以超限 400 收束 → 按会话模型归属记录窗口：
    * 报错解析出精确值 → window；解析不到 → below = max(本次活跃估算, 报错请求量)（窗口
    * 上界）。mergeLearnedWindow 合并后原子落盘（tmp+rename）；幂等——window / below 无变化
-   * 不写。学习先于触发判定（triggerDue / archiveAll 两入口同序）：本次评估的 budgetsFor
+   * 不写。学习先于触发判定（triggerDue 入口）：本次评估的 budgetsFor
    * 即读到钳位后的预算，「400 后下一 run 前归档触发」由此兑现。
    */
   private learnOverflow(uuid: string, tctx: TriggerCtx): void {
@@ -564,7 +561,7 @@ export class ArchiveShellService extends Service {
     await enqueued;
   }
 
-  /** 触发判定单源（maybeArchive 单会话面 / archiveAll 批量面共用）：超限事实
+  /** 触发判定单源（triggerDue 唯一调用面——cr-1888 前另有 archiveAll 批量面）：超限事实
    * （cr-1876）优先于一切——模型刚以 400 拒绝了当前上下文，估算 / 滞回的一切判据
    * 都让路（与硬上限同级的资源事实：估算漏计不得让归档失去入口，模型亲口拒绝
    * 更不能）；滞回窗内（已压缩过且 run 数 < MIN_RUNS_AFTER_COMPACTION）只认硬上限
@@ -616,93 +613,10 @@ export class ArchiveShellService extends Service {
 
   /** 触发器注册（registerPromptSection 范式——随行 fiber 归属自动回收） */
   registerTrigger(trigger: ArchiveTrigger): void {
-    this.customTrigger = true;
     this.triggers.push(trigger);
   }
 
-  // ---- 批量面触发评估缓存（cr-1629） ----
-
-  private verdictFile(): string {
-    return path.join(this.dataRoot, 'agents', this.agentId, 'archive-verdicts.json');
-  }
-
-  /** 缓存读面（惰性载入；缺席 / 损坏 / 版本不符的条目 = 未命中，评估后重建） */
-  private verdictsOf(): Map<string, TriggerVerdict> {
-    if (this.verdicts !== null) return this.verdicts;
-    const out = new Map<string, TriggerVerdict>();
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.verdictFile(), 'utf-8')) as unknown;
-      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('bad verdict cache');
-      for (const [uuid, v] of Object.entries(raw as Record<string, unknown>)) {
-        if (v !== null && typeof v === 'object' && (v as { v?: unknown }).v === VERDICT_VERSION) out.set(uuid, v as TriggerVerdict);
-      }
-    } catch {
-      // 缓存缺席/损坏 = 空表（下次评估重建）
-    }
-    return (this.verdicts = out);
-  }
-
-  /**
-   * 评估输入身份：会话目录顶层文件 + journal/ 文件的「名:mtimeMs:size」有序
-   * 串——覆盖评估读的全部盘面（messages.jsonl / journal/partials.jsonl /
-   * subcalls.jsonl；多计入的文件只会多触发一次重评，方向安全）。
-   */
-  private sessionFingerprint(uuid: string): string {
-    const dir = this.sessionDir(uuid);
-    const parts: string[] = [];
-    for (const [base, prefix] of [[dir, ''], [path.join(dir, 'journal'), 'journal/']] as Array<[string, string]>) {
-      let names: string[] = [];
-      try {
-        names = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
-      } catch {
-        continue; // 子目录缺席
-      }
-      for (const name of names) {
-        try {
-          const st = fs.statSync(path.join(base, name));
-          parts.push(prefix + name + ':' + st.mtimeMs + ':' + st.size);
-        } catch {
-          // 枚举与 stat 之间被删——不入指纹
-        }
-      }
-    }
-    return parts.join('|');
-  }
-
-  /** 缓存落盘（遍历收尾：剔除已消亡会话的条目；有变化才写，原子 tmp+rename） */
-  private flushVerdicts(live: ReadonlySet<string>): void {
-    let changed = this.verdictsDirty;
-    this.verdictsDirty = false;
-    if (this.verdicts === null) return;
-    for (const uuid of this.verdicts.keys()) {
-      if (!live.has(uuid)) {
-        this.verdicts.delete(uuid);
-        changed = true;
-      }
-    }
-    if (!changed) return;
-    try {
-      const file = this.verdictFile();
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.' + process.pid + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.verdicts)) + '\n', 'utf-8');
-      fs.renameSync(tmp, file);
-    } catch {
-      // 写失败只损失下次的省算——不反噬批量面
-    }
-  }
-
-  /** 账本落盘总字节（文件 stat，不读账本——archiveAll 剪枝用：整文件是活跃字节的
-   *  超集，整文件 ≤ 阈值×MIN_BYTES_PER_TOKEN 即可排除。触发器口径见 activeLedgerBytesOf） */
-  private ledgerBytesOf(uuid: string): number {
-    try {
-      return fs.statSync(path.join(this.sessionDir(uuid), 'messages.jsonl')).size;
-    } catch {
-      return 0; // 文件缺席 = 无账本
-    }
-  }
-
-  /** cr-1188 完成广播（前端 pending 收口 / 会话流刷新驱动源） */
+  /** cr-1188 完成广播（前端 pending 收口 / 会话流刷新驱动源）；cr-1884：整理轮失败也经此面（archived=0）——冷却锚与前端 pending 收口同一出口 */
   private completedOf(uuid: string, archived: number): void {
     this.lastCompactionAt.set(uuid, Date.now()); // cr-1245 B5 冷却锚
     this.ctx.emit('archive/completed', { agentId: this.agentId, conversationId: uuid, archived });
@@ -732,6 +646,10 @@ export class ArchiveShellService extends Service {
    * done = 整段收束（pending 登记它：同会话合并 / boot join）；enqueued =
    * 请求段完成（链跑收束点 await 它——整理信入队后才放下一批）。
    * pending 生命周期：orchestrate 置位（uuid → 收束承诺）、编排收束即清。
+   * enqueued 含并发闸等待（cr-1887）：排队中的请求段尚未落请求行——链跑收束点
+   * await 的是「整理信入队」，排队中即意味着它还没入队，链跑此时放行取下一批
+   * 不会丢（整理信入队后由链跑串行消费；收束点触发的 priority 位随请求段投递
+   * 时仍在队头语义——插的是当下队列的头）。
    */
   private orchestrate(uuid: string, opts: { priority?: boolean }): { done: Promise<void>; enqueued: Promise<void> } {
     let markEnqueued!: () => void;
@@ -739,7 +657,15 @@ export class ArchiveShellService extends Service {
     const done = (async () => {
       let review: ReviewHandle | undefined;
       try {
-        review = await this.requestReview(uuid, opts);
+        // cr-1887 并发闸：同拍最多 MAX_REVIEW_IN_FLIGHT 个整理轮进入请求段，其余
+        // 排队等前一个请求段落账。闸只包请求段（落请求行 + 投递整理信）——
+        // 整理轮本体由会话门 / 链跑串行，收束段（awaitReviewSettle）不占闸。
+        await this.acquireReviewSlot();
+        try {
+          review = await this.requestReview(uuid, opts);
+        } finally {
+          this.releaseReviewSlot();
+        }
       } finally {
         markEnqueued(); // 请求段完成即放链跑（成败都放——失败归 done 的消费方记日志）
       }
@@ -825,9 +751,26 @@ export class ArchiveShellService extends Service {
     return { uuid, runId, requestedAt, settled };
   }
 
+  /** 并发闸取号（cr-1887）：在途数未满即放，满则 FIFO 排队等 release */
+  private acquireReviewSlot(): Promise<void> {
+    if (this.reviewInFlight < ArchiveShellService.MAX_REVIEW_IN_FLIGHT) {
+      this.reviewInFlight++;
+      return Promise.resolve();
+    }
+    return new Promise<void>((r) => { this.reviewQueue.push(r); });
+  }
+
+  /** 并发闸还号：队列有等待者即移交名额（不减持——直接交给下一个），否则减持 */
+  private releaseReviewSlot(): void {
+    const next = this.reviewQueue.shift();
+    if (next !== undefined) next();
+    else this.reviewInFlight--;
+  }
+
   /**
    * 收束段：等整理轮自身的收束点兑现 settleReview（自然收束语义——不 abort）。
    * 等待窗 = timeoutMs + 宽限；超窗 = 兜底落边界（排队信迟迟不被消费 / 整理轮
+
    * 长时间不收束）：run 若仍在途，其后落账的 digest 行属下一代语境（回放头由
    * 边界时刻维保护不误入）。此前是 500ms 轮询账本 run-end 行（cr-1632 判据
    * 「整理轮自身」）——收束点事件就是 run-end 落账之后的时刻，判据由事件面
@@ -854,34 +797,80 @@ export class ArchiveShellService extends Service {
   }
 
   /**
-   * 整理轮收尾（cr-1858 收束点兑现面——恰好一次：waiter 在场才执行）：从 run
+   * 整理轮收尾（cr-1858 收束点兑现面——恰好一次，settledReviews 去重）：从 run
    * 事实捞 session_digest 调用参数（digestCommits 登记簿 ∪ run 事实回捞）→ 捞到
    * 落摘要注入行（archive-summary，单一事实源）+ 边界（archiveAndRebuild：
    * compaction 事件先落、摘要随后落新代首行——cr-1192 调序）；没捞到 = 无新
    * 总结压缩（合法态）→ 完成广播。失败只记日志不抛——本面跑在链跑 await 的
    * 监听里，抛出会炸断链跑（排队 turn 滞留）。
+   *
+   * cr-1883：waiter 不是收尾的前置条件——它只代表「本壳编排的在途整理轮」。
+   * 恢复面续跑的整理轮（restart_shell / idle-exit 时在途，下代 boot 经
+   * recoverPendingInbox 原地续跑、同 runId 在新壳跑完并 committed）在新壳无
+   * waiter，此前此处直接 return：digest 在账本 run 事实里，边界永不落（12-19
+   * 现场 ≥27 个会话「总结已提交」却无 compaction / archive-summary 行）。收束
+   * 即回捞，waiter 在场才 resolve（等待方合并语义不变）；requestedAt / requestId
+   * 缺席按 runId 还原（runId = 'run-' + requestId，requestId 尾段即请求时刻）。
+   * 收束点只认账本里有的 run：无事实 = 不是本域整理轮的收束（重放伪键 / 别域
+   * 键 / 整理轮未能起跑），无事可收——未起跑的整理轮不再「直接归档」（零总结
+   * 出清），会话留在阈值上待下次触发。
    */
   private async settleReview(uuid: string, runId: string): Promise<void> {
+    if (this.settledReviews.has(runId)) return; // 已收束（超窗兜底先到 / 收束点重入）
     const w = this.reviewWaiters.get(runId);
-    if (w === undefined) return; // 已收束（超窗兜底先到 / 跨壳代——后者归 boot 自愈回捞）
     this.reviewWaiters.delete(runId);
+    const rf = readDomainFacts(this.sessionDir(uuid), this.agentId).runs.get(runId);
+    if (rf === undefined) {
+      w?.resolve();
+      return;
+    }
+    const requestId = w?.requestId ?? runId.slice('run-'.length);
+    const requestedAt = w?.requestedAt ?? Number(requestId.slice(ARCHIVE_REVIEW_REQUEST_PREFIX.length));
+    const finish = rf.end?.finish;
+    if (finish !== 'completed') {
+      // cr-1884：整理轮没有正常收束（LLM 429 / 超时 / 中止；超窗兜底撞上仍在途的
+      // 整理轮时 end 尚未落）= 没有总结可言。此前与「正常收束无提交」不可辨，一并
+      // 落边界——整理轮失败即零总结出清（12-19 现场：供应商 429，49 个会话 878 行
+      // 无总结蒸发、回放头为空）。不落边界、进冷却（立即重试只会再撞同一个错误），
+      // 留给下一次收束点 / boot 自愈面重评。终态失败（error / interrupted）本 run
+      // 收口；在途轮不记——它的真实收束点到达时照常收尾。
+      if (finish !== undefined) this.settledReviews.add(runId);
+      this.ctx.logger.warn('[archive] 整理轮未正常收束（' + uuid + ' ' + runId + ' ' + String(finish) + '）——不落边界，进冷却');
+      this.completedOf(uuid, 0);
+      w?.resolve();
+      return;
+    }
+    this.settledReviews.add(runId);
     try {
       const digest = this.takeDigestOf(uuid, runId);
       if (digest === undefined) {
-        // cr-1632 诊断：无提交退化是合法态，但此前零日志——现场（整理轮空转收束、
-        // 边界照落、数十万 token 无总结出清）只能靠账本回放反推
+        // cr-1632：无提交退化是合法态——**有上一代摘要可沿用**时。首代（无压缩
+        // 代 / 无摘要行）空转 = 落边界后回放头为空 = 整段历史无总结出清（12-19
+        // 现场 44 个 completed 整理轮 36 个未提交）。cr-1887：首代无 digest 不落
+        // 边界、进冷却、warn——会话留在阈值上，下次收束点 / boot 自愈面重评。
+        const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
+        // 「有上一代可沿用」= 账本里有任一 archive-summary 行（未 shadow 的由 fold 认；
+        // 这里只问存在性——首代判定不需要 fold）
+        const hasPriorDigest = facts.compactions.length > 0
+          || readLedger(this.sessionDir(uuid)).rows.some((r) => r.source === ARCHIVE_SUMMARY_SOURCE);
+        if (!hasPriorDigest) {
+          this.ctx.logger.warn('[archive] 整理轮未提交总结且无上一代摘要（' + uuid + ' ' + runId + '）——首代不落边界，进冷却');
+          this.completedOf(uuid, 0);
+          w?.resolve();
+          return;
+        }
         this.ctx.logger.info('[archive] 整理轮未提交总结（' + uuid + ' ' + runId + '）——无新总结压缩，回放头沿用上一代');
       }
       const archived = await this.archiveAndRebuild(
         uuid,
-        w.requestedAt,
-        digest !== undefined ? { text: digest, requestId: w.requestId + '-summary' } : undefined,
+        Number.isFinite(requestedAt) ? requestedAt : Date.now(),
+        digest !== undefined ? { text: digest, requestId: requestId + '-summary' } : undefined,
       );
       this.completedOf(uuid, archived); // cr-1188 完成广播——前端 pending 收口 / 会话流刷新
     } catch (err: unknown) {
       this.ctx.logger.warn('[archive] 归档收尾失败（' + uuid + ' ' + runId + '）：' + String(err));
     } finally {
-      w.resolve();
+      w?.resolve();
     }
   }
 
@@ -947,16 +936,25 @@ export class ArchiveShellService extends Service {
    * = 该 digest 尚未被任何一代归档消费（已消费的 digest 其 run 必在上一代
    * compaction 之前收束）。多取按收束序取最后一次（末次为终态）。未收束的
    * 整理轮不取——它可能正被本壳在途编排等待（pending 去重已挡住重入）。
+   * cr-1883 后续内容守卫：digest 只覆盖到该整理轮收束为止——其后会话又有真实
+   * run（用户续聊 / 定时轮 / 失败 run）的旧 digest 不回捞（回捞 = 以过时总结
+   * 盖掉其间内容），留给新一轮整理轮重写。续跑的整理轮已在自身收束点收尾
+   *（settleReview），本面只剩「跑完但未被续跑」的余量，守卫不误伤它。
    */
   private staleDigestOf(uuid: string): string | undefined {
     const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
     const lastEnd = facts.compactions.at(-1)?.endTs ?? 0;
+    let latestContentTs = 0;
+    for (const [run, rf] of facts.runs) {
+      if (isArchiveReviewResidue({ run })) continue;
+      latestContentTs = Math.max(latestContentTs, rf.end?.timestamp ?? 0);
+    }
     let last: string | undefined;
     let lastTs = 0;
     for (const [run, rf] of facts.runs) {
       if (!run.startsWith(ARCHIVE_REVIEW_RUN_PREFIX)) continue;
       const endTs = rf.end?.timestamp ?? 0;
-      if (endTs <= lastEnd || endTs <= lastTs) continue;
+      if (endTs <= lastEnd || endTs <= lastTs || endTs < latestContentTs) continue;
       const digest = this.digestFromRun(uuid, rf);
       if (digest !== undefined) {
         last = digest;
@@ -1260,7 +1258,12 @@ export class ArchiveShellService extends Service {
       // 字段**——摘要全文住 archive-summary 注入行，单一事实源；无新总结压缩
       // 时摘要行缺席、回放头沿用上一代。stats 随行审计面。摘要滚动即使零移出
       // 也落事件——边界即刻生效）
-      await ledger.compactionFor(uuid, requestedAt + '-compaction-' + uuid, {
+      // cr-1887：本代无新摘要时回放头沿用上一代——上一代摘要行落在本代边界之前，
+      // 事件一落即被 shadow（foldDigestOf 只认未 shadow 行）。事件落账**前**取当前
+      // 回放头，事件后原样重落到新代首行（与「新一代摘要行接替」同形；旧行按
+      // cr-1755 随代归档、新行留主日志）。
+      const carried = summary === undefined ? foldDigestOf(foldSession(this.dataRoot, uuid, [dir])) : null;
+      await ledger.compactionFor(uuid, requestedAt + COMPACTION_RUN_INFIX + uuid, {
         shadowedSeq: boundary,
         // cr-1245 B5 主张口径：estimatedTokens 落**活跃估算**（activeOnly——
         // 与阈值/doctor 对拍同口径；本代事件即将生效，此刻 activeOnly 值 ≈
@@ -1281,7 +1284,18 @@ export class ArchiveShellService extends Service {
           requestId: summary.requestId,
           uuid,
         });
+      } else if (carried !== null) {
+        await ledger.deliverRow(uuid, [this.agentId], 'user', {
+          role: 'context',
+          source: ARCHIVE_SUMMARY_SOURCE,
+          content: carried,
+          label: '归档总结',
+          agent_id: this.agentId,
+          requestId: requestedAt + '-summary-carry',
+          uuid,
+        });
       }
+
       // cr-1160 物理解耦：逻辑压缩（事件）与物理回收（重写）分离——影子估算
       // 超回收阈（shadowed tokens > keep 水位 × 2）才搬尸骸；未超 = shadowed
       // 行留主日志（回放已滤，不占上下文），下次触发再评估。
@@ -1314,7 +1328,7 @@ export class ArchiveShellService extends Service {
       // 重读面含事件行：timestamp > 本代 endTs 时刻放行天然进 keep；位置维（无 seq
       // 无数字 timestamp 的 v1 行）以本代事件行位置为界。
       const rowsNow = readLedger(dir).rows;
-      const genRun = requestedAt + '-compaction-' + uuid;
+      const genRun = requestedAt + COMPACTION_RUN_INFIX + uuid;
       const eventIdx = rowsNow.findIndex((r) => (r as unknown as Record<string, unknown>).run === genRun && String((r as unknown as Record<string, unknown>).type ?? '') === 'compaction');
       // cr-1510：行时刻经 rowTsOf 归一（与 replayProjection 同谓词；cr-1589 起
       // 账本行恒 timestamp = epoch ms——此前 deliver 写的行只有 ISO 串，时刻放行
@@ -1369,90 +1383,6 @@ export class ArchiveShellService extends Service {
     return report.archived;
   }
 
-  // ============================================================
-  // 批量面（archiveAll——新壳 boot 自愈，cr-1527）
-  // ============================================================
-
-  /**
-   * 批量归档本域全部达阈值会话（新壳 boot 自愈）：枚举 agents/<id>/sessions/ →
-   * 逐桶触发检测（maybeArchive 幂等串行——cr-1189 机制注册式，token 阈值为
-   * 缺省注册之一）。无注册表面（A13）——判定与执行全在壳内。
-   * cr-1861：timers archive-all 机制任务的批量唤醒信入口随全局定时任务退役——
-   * 归档触发 = 每轮收束点检测（cr-1858）+ 本 boot 自愈面。
-   * boot 自愈面（cr-1527）：apps/shell/boot 在 inbox 恢复后调一次——上一代
-   * 未完成的归档（整理轮跑了、编排随壳换代蒸发）活跃估算仍超阈 → 命中 →
-   * requestArchive 经 stale digest 回捞直接落边界，不重跑整理轮；已完成的
-   * 会话归档后低于阈值，检测自然不命中。
-   */
-  async archiveAll(): Promise<Array<{ conversationId: string; skipped?: boolean; reason?: string }>> {
-    const report: Array<{ conversationId: string; skipped?: boolean; reason?: string }> = [];
-    const sessionsDir = path.join(this.dataRoot, 'agents', this.agentId, 'sessions');
-    let uuids: string[] = [];
-    try {
-      uuids = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-    } catch {
-      // 域目录缺席 = 无会话
-    }
-    // 目录即归属边界（agents/<本 agent>/sessions/），会话键不再设门（cr-1458：
-    // 去掉 pairIncludes——uuid 形会话〔同壳任务 / singles〕此前在此全被 continue）
-    const fire = (uuid: string): void => {
-      void this.requestArchive(uuid).catch((err: unknown) => {
-        this.ctx.logger.warn('[archive] 批量归档失败（' + uuid + '）: ' + String(err));
-      });
-    };
-    try {
-      for (const uuid of uuids) {
-        // cr-1629：逐会话让出事件循环——触发检测要 foldSession 读全文估算，
-        // boot 后到达的来件不得等全量扫完才起 run。判定与执行语义不变，只是切片。
-        await new Promise<void>((r) => setImmediate(r));
-        if (this.pending.has(uuid)) {
-          report.push({ conversationId: uuid, skipped: true, reason: 'pending' });
-          continue;
-        }
-        const threshold = thresholdOf(this.budgetsFor(uuid));
-        // cr-1458 剪枝（去门后枚举面从「全部 pair 会话」扩到「全部会话」）：token
-        // 估算须 foldSession 读全文——本机 1729 个账本 / 867MB，逐个全读会在壳内
-        // 同步阻塞事件循环。字节是 token 的上界来源（tokens ≤ bytes/5）且本身也是
-        // ledger-bytes 触发器的直接判据：字节 ≤ 阈值×5 时两个触发器都不可能命中，
-        // 一次 stat 即可排除，无需读账本。
-        if (this.ledgerBytesOf(uuid) <= threshold * MIN_BYTES_PER_TOKEN) {
-          report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
-          continue;
-        }
-        // cr-1629 评估缓存：输入（会话目录文件 × 阈值）未变 → 沿用上次判定，不重算
-        const fp = this.sessionFingerprint(uuid);
-        const cached = this.customTrigger ? undefined : this.verdictsOf().get(uuid);
-        if (cached !== undefined && cached.fp === fp && cached.threshold === threshold) {
-          if (cached.hit) {
-            report.push({ conversationId: uuid }); // 仍超阈 → 照旧触发（pending 幂等去重）
-            fire(uuid);
-          } else {
-            report.push({ conversationId: uuid, skipped: true, reason: 'verdict-cached' });
-          }
-          continue;
-        }
-        // 触发判定单源 triggerHit（ctx 算一次——cr-1629：此前写在 some 回调里，
-        // 每个触发器各折叠估算一遍）；cr-1876：超限学习先于判定（与 triggerDue 同序——
-        // boot 自愈面对换代前未学到的 400 同样学习）
-        const tctx = this.triggerCtxOf(uuid);
-        this.learnOverflow(uuid, tctx);
-        const hit = this.triggerHit(uuid, tctx);
-        if (!this.customTrigger) {
-          this.verdictsOf().set(uuid, { v: VERDICT_VERSION, fp, threshold, hit, at: Date.now() });
-          this.verdictsDirty = true;
-        }
-        if (!hit) {
-          report.push({ conversationId: uuid, skipped: true, reason: 'below-threshold' });
-          continue;
-        }
-        fire(uuid);
-        report.push({ conversationId: uuid });
-      }
-    } finally {
-      this.flushVerdicts(new Set(uuids));
-    }
-    return report;
-  }
 }
 
 /** archive 行工厂（boot rowAssemblers 装配——行集含 archive 才挂） */

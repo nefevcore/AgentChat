@@ -6,6 +6,27 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Fixed（归档收尾面跨壳代回捞 + 整理轮失败 / 首代空转不落边界——cr-1876 换代集中压缩事故，cr-1883 / cr-1884 / cr-1885 / cr-1887；存量回退 cr-1886）
+- 现场：cr-1876 换代把 ~330 个存量会话推入归档范围（未声明 contextWindow 按 256K 钳位），boot 全量扫首秒 31 个整理轮并发 → 供应商 429；收尾面两处结构缺口被同时踩中：① 整理轮以 error 收束与「正常收束无提交」不可辨，一律落边界——47 个会话零总结出清（46 首代，41 个已物理回收）；② restart_shell 续跑的整理轮在新壳无 waiter，收束点直接 return——≥36 个会话「总结已提交」却无 compaction / archive-summary 行。
+- cr-1883：`settleReview` 不再以进程内 waiter 为前置——收束点到达即从 run 事实回捞 digest 落边界（waiter 只负责 resolve 等待方），`settledReviews` 去重恰好一次，收束点只认账本里有的 run（伪键 / 未起跑无事可收）；`staleDigestOf` 加后续内容守卫（整理轮之后又有真实对话的旧 digest 不回捞，改投新整理轮）。
+- cr-1884：整理轮非 completed 收束（429 / 超时 / 中止）**不落边界**、进冷却、`archive/completed archived=0` 收口前端 pending；超窗兜底撞在途轮不记收口，留给真实收束点。
+- cr-1887：首代（无上一代摘要可沿用）整理轮空转同样不落边界——cr-1632「无提交退化是合法态」限定为有东西可沿用；无新总结压缩时把当前回放头原样重落到新代首行（此前「沿用上一代」在逻辑层就断了——上一代摘要行落在本代边界之前即被 shadow，第二代回放头 null）；整理轮并发闸 `MAX_REVIEW_IN_FLIGHT = 1`（请求段 FIFO 排队，cr-1884 前还各落一次零总结边界）。
+- cr-1885：未读计数不计压缩合成 run `<ts>-compaction-<uuid>`（cr-1880 只排了整理轮半边——每次归档还给用户会话 +1）；词汇单源 `COMPACTION_RUN_INFIX` / `isCompactionRun` 住 ac-ledger-core。
+- 存量回退（cr-1886）：47 个零总结出清会话回退 compaction 边界（备份后机械手术：41 个从 `history_N.jsonl.gz` 还原行、与 keep 行按 seq 稳定归并；6 个仅逻辑边界），fold 读面核验 47/47 回到事故前形态。
+- 测试：ac-shell-rows +7（跨壳代续跑整理轮收尾 / 后续内容守卫 / error 收束不落边界 / 超窗兜底撞在途轮 / 并发闸 / 首代不落·二代沿用三段）；ac-ledger +1（`isCompactionRun`）；e2e-stream cr-1880 用例补「压缩合成 run 未 +1」。设计档 `compaction-v3-injection.md` §8 #20。
+
+### Changed（退役 boot 自愈 archiveAll——归档触发面收敛为逐会话，cr-1888）
+- cr-1527 引入的 boot 自愈 `archiveAll`（inbox 恢复后全量扫本域会话）退役：cr-1883 后续跑整理轮在自身收束点收尾，未被续跑的余量由 `requestReview` 入口的 stale digest 回捞兜底，全量扫只剩「阈值变 → 全量重评 → 集中整理轮」的事故面（12-19 换代实锤）。`archiveAll` 函数、cr-1629 评估缓存（`agents/<id>/archive-verdicts.json`）、字节剪枝助手随之整体退役（无生产调用方，cr-1861 同款不留死面）。boot 时唯一主动判达阈的面 = `restartedNoteDelivery` 的 settle 钩子（cr-1632）。
+- 测试：⑥⑦ 改为逐会话形态（maybeArchive / 收束点触发 uuid 会话），⑧ 评估缓存用例退役；cr-1752 / cr-1876 用例的判定断言改走 `triggerDue` / `triggerHit`（此前经 archiveAll 报告读判定）。数据根存量 `archive-verdicts.json` 为派生缓存，可删。
+
+
+### Added（模型池上下文窗口配置面——读取清单自动回写窗口 + 池表单窗口编辑，cr-1881）
+- 现场：cr-1876 把连接池 `models[].contextWindow` 接进归档预算钳位后，该字段只能手编 config.json（池表单无编辑面），且**保存池表单会抹掉手配窗口**——前端 `poolModelEntries` 归一与视觉/隐藏标志重建只带 vision/hidden/manual，contextWindow 在归一化时被丢弃，`saveEntry` 再把无标志条目压回裸名。
+- 发现自动回写（cr-99 缺口②「listModels 返回对象化」收口）：四协议库 `listModels` 返回 `{ id, contextWindow? }`（归一单源 `modelEntriesOf`）；容量键逐家——OpenAI 兼容 `context_length`（OpenRouter / Cerebras）/ `context_window`（Groq）/ `max_model_len`（vLLM / SGLang）/ `max_context_length`（LM Studio）/ `meta.n_ctx_train`（llama.cpp）、Gemini `inputTokenLimit`；Anthropic / Ollama 清单端点不暴露（Ollama 运行窗口由 num_ctx 决定，不猜）。宿主 `llm/probe-models` / `llm/models` 回包 `models`（裸名，既有消费方不变）+ `modelMeta`；`llm/models` 回写只补缺不覆盖手配（手配 = 刻意声明），新名字带窗口落对象形态。
+- 发现按协议分发：宿主此前自写 openai-compat 形态 `GET <base>/models + Bearer`，anthropic / gemini / ollama 原生协议连接「读取模型」恒 404、连接 headers / authHeader（Azure api-key 形态）不带——改按连接 protocol 直构协议库 `listModels`（端点 / 鉴权头 / 响应形状单源在协议库），probe 路径随草稿透传 protocol / authHeader / headers；ac-llm-pool `PROTOCOLS.listModels`（cr-696 后无调用方）清退。
+- 池表单：模型行新增「窗口」徽章（格式化 K/M、title 带精确数；点击内联编辑，回车 / 失焦提交，清空移除，非法文本不改）；读取模型经 `mergeDiscoveredModels` 归并单源（注册路径缓存回写整表保留 / 草稿以端点为准、手工条目与未保存的元数据改动保留）；`poolModelHasMeta` 为保存时裸名 / 对象形态的分界。
+- 测试：协议库 4 处（容量键逐家 / models[] 兼容形态 / inputTokenLimit / 条目形态）、ac-host-webui 3 处（协议分发 + 鉴权头 + headers 透传 / 回包 modelMeta / 回写补缺与手配不覆盖）、ac-client-ui-llm-pool 9 处（归一保留 / 归并两路径 / 格式化 / probe 回包 / 表单 DOM：徽章显示·内联编辑·ESC·非法·保存保留窗口）。设计档 `llm-pool-hardening-cr99.md` §② + `compaction-v3-injection.md` §8 #19。
+
 ### Fixed（未读徽章不计归档整理轮——cr-1876 换代后集中压缩把会话徽章刷成 99+，cr-1880）
 - 现场：cr-1876 换代后一批存量会话集中进入压缩，88 个归档整理轮（`run-archive-run-*`，其中 86 个以 429 限额收束）经 `run/settled` 源各给所在用户会话 +1 未读——整理轮是机制维护面、不是给用户的回复，用户「99+ 清理不过来」。
 - 修法：宿主未读计数源挂点（`host-web.ts` run/settled → `bumpUnread`）加 `!isArchiveReviewResidue({ run })`（`ac-ledger` 词汇单源，`ARCHIVE_REVIEW_RUN_PREFIX` 判）——账本侧本就按 residue 出清整理轮（cr-1702），未读是同一语义的前端面。独立私信与群轴源挂点不经整理轮（整理轮只走事件信封），无需改。测试：e2e-stream 新增负路径真链（对照同会话普通 run 照计，整理轮收束后计数不变）。

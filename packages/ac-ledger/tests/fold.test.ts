@@ -15,7 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { sessionDir } from '../src/index.ts';
 import { assembleSessionView } from '../src/view.ts';
-import { foldLlmReplay, foldSession, foldUserReplay, foldViewRecords } from '../src/fold.ts';
+import { foldLlmReplay, foldSession, foldUserReplay, foldViewRecords, isCompactionRun } from '../src/fold.ts';
 import { splitHeader, migrateSessionForm } from 'ac-ledger-core/src/session-chain.ts';
 import { domainFactsOf } from 'ac-ledger-core/src/events-core.ts';
 import { readLedger, readJournal, readSubcalls } from '../src/reader.ts';
@@ -882,5 +882,12 @@ describe('整理轮残留随本代压缩出清（cr-1702——请求行与整理
     expect(llm.at(-1)?.content).toBe('<system-reminder>' + REQ + '</system-reminder>');
     expect(llm.some((m) => String(m.content).includes('整理中间步'))).toBe(false); // 自身轨迹不双喂
 
+  });
+  it('cr-1885 压缩合成 run 判别（isCompactionRun）：<ts>-compaction-<uuid> 命中；整理轮 / 普通 run / 非时间戳前缀 / 非串不命中', () => {
+    expect(isCompactionRun('1797671652304' + '-compaction-' + UUID)).toBe(true);
+    expect(isCompactionRun('run-archive-run-1')).toBe(false);
+    expect(isCompactionRun('run-send-1-abc')).toBe(false);
+    expect(isCompactionRun('x-compaction-y')).toBe(false);
+    expect(isCompactionRun(undefined)).toBe(false);
   });
 });

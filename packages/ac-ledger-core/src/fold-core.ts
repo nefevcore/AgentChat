@@ -256,6 +256,24 @@ export function isArchiveReviewResidue(x: { source?: unknown; run?: unknown }): 
 }
 
 /**
+ * 压缩合成 run 的 runId 中缀（cr-1885 词汇单源）：archive 行落 compaction 事件时
+ * 同刻收束的占位 run——`<ts>-compaction-<uuid>`（ts = 归档请求时刻）。它是账本的
+ * 机制材料（事件 / 回放代际标记），不是会话内容。
+ */
+export const COMPACTION_RUN_INFIX = '-compaction-';
+
+/**
+ * 压缩合成 run 判别（cr-1885）：宿主未读计数不计它——机制维护面，与整理轮
+ *（isArchiveReviewResidue）同族。前缀必须是时间戳：普通 run 的 requestId 来自
+ * 调用方，含同形中缀不算。
+ */
+export function isCompactionRun(run: unknown): boolean {
+  if (typeof run !== 'string') return false;
+  const i = run.indexOf(COMPACTION_RUN_INFIX);
+  return i > 0 && /^\d+$/.test(run.slice(0, i));
+}
+
+/**
  * 整理轮 run 级出清判据（cr-1702）：起步时刻不晚于某代压缩收束时刻 → 整轮
  * 随该代出清。起步时刻 = 首条带时刻的非结果事实 / 聚合步 ts；步事件已随
  * 归档段搬走时（主日志只剩终稿与 run-end）回落收束时刻——收束早于压缩

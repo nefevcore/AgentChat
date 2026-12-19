@@ -266,6 +266,10 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(readUnread(ROOT)[userUuid]?.n).toBe(1);
       // ② 整理轮形态：事件信封 origin=archive、requestId 取整理轮前缀（run = 'run-' + requestId
       //    = ARCHIVE_REVIEW_RUN_PREFIX 形）——用户会话收束后不得计数
+      // cr-1887 起首代整理轮不提交 digest 不落边界（mock 供应商不调工具）——预置一代摘要行，
+      // 探针整理轮走「无新总结压缩、沿用上一代」路径落边界，压缩合成 run 随之产生
+      const ledgerPath = path.join(ROOT, 'agents', 'alpha', 'sessions', userUuid, 'messages.jsonl');
+      fs.appendFileSync(ledgerPath, JSON.stringify({ role: 'context', source: 'archive-summary', content: '预置的上一代总结（cr-1885 e2e 夹具）', label: '归档总结', agent_id: 'alpha', requestId: 'fixture-summary-1885', uuid: userUuid, timestamp: Date.now() }) + '\n');
       await host.po.dispatch(makeEventEnvelope({
         uuid: userUuid, requestId: 'archive-run-1880-probe', to: 'alpha', origin: 'archive', text: '归档整理探针',
         delivery: 'queue',
@@ -273,6 +277,18 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       await settleWait('run-archive-run-1880-probe');
       await new Promise((r2) => setTimeout(r2, 100));
       expect(readUnread(ROOT)[userUuid]?.n).toBe(1); // 仍是 1——整理轮未 +1
+      // cr-1883：探针整理轮正常收束 → 归档行在其收束点落边界（无新总结压缩、沿用
+      // 预置摘要）→ 压缩合成 run（<ts>-compaction-<uuid>）的 run-end 经 poller 对账成
+      // run/settled——cr-1885 前照计 +1（每次归档给用户会话 +1）。合成 run 同不计。
+      let compacted = false;
+
+      for (let i = 0; i < 50 && !compacted; i++) {
+        compacted = fs.existsSync(ledgerPath) && fs.readFileSync(ledgerPath, 'utf-8').includes('"type":"compaction"');
+        if (!compacted) await new Promise((r2) => setTimeout(r2, 100));
+      }
+      expect(compacted).toBe(true); // 探针整理轮已落边界（cr-1883 收束即回捞）
+      await new Promise((r2) => setTimeout(r2, 300)); // 等 poller 对账压缩合成 run-end
+      expect(readUnread(ROOT)[userUuid]?.n).toBe(1); // 压缩合成 run 未 +1（cr-1885）
     } finally {
       ws.close();
       await host.close();

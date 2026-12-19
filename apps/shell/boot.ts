@@ -1330,21 +1330,16 @@ export async function bootShell(
   // ④ 收尾一致性对账（cr-666）已退役（cr-1630）：inbox durable 改为在
   // run/steer/queue 决策点预写、先于落账——「只落账未执行」的崩溃窗口不复
   // 存在，此类信恒落在 inbox 里由上方恢复面消费；不再全量扫账本。
-  // 归档跨壳代自愈（cr-1527）：上一代壳的整理轮可能已跑完并 committed，但
-  // 编排（等待窗 → 落边界）随壳换代蒸发（restart_shell / idle-exit / 崩溃）
-  // ——恢复面跑完（恢复的整理轮此时已收束、digest 在账本 run 事实里）后对
-  // 本域会话跑一次触发检测：仍超阈的未完成归档经 requestArchive 的 stale
-  // digest 回捞直接落边界，不重跑整理轮。fire-and-forget，不阻塞 boot。
+  // 归档 boot 面（cr-1888）：批量自愈 archiveAll 退役。cr-1527 引入时兜的是
+  // 「整理轮跑完、编排随壳换代蒸发」——cr-1883 起恢复面续跑的整理轮在自身收束点
+  // 收尾，未被续跑的余量由 requestReview 入口的 stale digest 回捞兜底（收束点
+  // 触发 / 下方续跑注入 settle 钩子 / 手工归档都会走到）。boot 全量扫只剩「阈值
+  // 变 → 全量重评 → 集中整理轮」的事故面（12-19 cr-1876 换代：首秒 31 并发 →
+  // 供应商 429 全灭，零总结出清 47 会话）。boot 时唯一主动判达阈的面 = 下方
+  // restartedNoteDelivery 的 settle 钩子（按会话状态只对要续跑的会话判）。
   const archiveSvc = ctx.get('archive', false) as
-    | { archiveAll(): Promise<unknown>; maybeArchive(uuid: string): Promise<void> }
+    | { maybeArchive(uuid: string): Promise<void> }
     | undefined;
-  if (archiveSvc !== undefined) {
-    void inboxRecovery
-      .then(() => archiveSvc.archiveAll())
-      .catch((err: unknown) => {
-        process.stderr.write('[shell] 归档自愈面失败：' + String(err) + '\n');
-      });
-  }
   // ③「已重启」续跑注入（cr-658）：restart_shell 自然收束兑现——本壳是
   // 换代结果且 marker 带会话键时，向该会话投「已重启」通知（sender = 桶
   // 对端，timer/goal 的 KV 前缀裁决同款），开续跑轮（续跑上下文 = 轨迹
@@ -1352,8 +1347,8 @@ export async function bootShell(
   // 注入不插队。cr-1163：注入经 delivery 面（带 take 契约）——本代退出时
   // 未投键由退出路径取走并入 marker，跨代恰好一次。
   // cr-1632：注入前按会话状态先收口达阈归档（settle = archive.maybeArchive）
-  // ——续跑轮不再与上方 archiveAll 自愈竞态：达阈 → 整理轮直达起跑（指令行在
-  // 回放末）、落边界后再续跑（续跑拿到的是压缩后的上下文）；未达阈 → 立即注入。
+  // ——达阈 → 整理轮直达起跑（指令行在回放末）、落边界后再续跑（续跑拿到的是
+  // 压缩后的上下文）；未达阈 → 立即注入。cr-1888 起这是 boot 时唯一的归档触发面。
   // 归档在途时 maybeArchive 合并等待（requestArchive 收束承诺），不重复起整理轮。
   const restartedDelivery = typeof convSvc?.receiveEnvelope === 'function'
     ? restartedNoteDelivery(
