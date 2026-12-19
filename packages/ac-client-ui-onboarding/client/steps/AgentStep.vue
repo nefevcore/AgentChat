@@ -2,60 +2,39 @@
 // ============================================================
 // client/steps/AgentStep.vue —— 第 4 步 · Agent 设置（cr-300 批 3）
 //
-// 内嵌创建表单（最小字段集——计划 §3.2：名称 / 模型（下拉来自第 2 步
-// 连接，格式 provider@model；留空 = 跟随全局默认连接）/ 人格（system）/
-// 能力标签（默认勾出厂标准档最小可用集））。写口 = agents/create。
-// 建完即刻出现在左侧 Agent 列表（agents/updated 帧贯通——R5）。
+// 最小字段集（plan §3.2）：名称 / 模型 / 人格（system）。写口 =
+// agents/create；建完即刻出现在左侧 Agent 列表（agents/updated 帧贯通——R5）。
 //
-// 表单与 AgentPane/AgentListPane 的关系：字段集差异大（引导是「首次
-// 创建」的定向表单，AgentListPane 是快建、AgentPane 是长期编辑），
-// 共用 provider/模型缓存加载已并源 poolModelCache（ui-agents）——
-// 表单本体各自维护（§4.3 债务标注：字段变更时双处修改）。
+// 模型 = 单下拉按连接分组（cr-1871：并源 modelPicker——与新建 Agent 弹窗
+// 同一张选项表，cr-1723 裁决；旧 provider × 模型双下拉与 poolModelCache
+// 退役）。人格字段是引导独有（长期调整入口在 Agent 设置）。
+//
+// 嵌入向导底栏（cr-1871）：不出创建钮，expose submit 由壳的「创建并继续」
+// 调用；成功后表单清空可再建（池步骤同款——不切成功态页）。表单 = kit
+// FieldGroup flat。
 // ============================================================
-import { computed, onMounted, ref } from 'vue';
-import { Button, FeedbackNotice, Input, Select, Textarea } from '@agentchat/webui-kit';
-import { loadPoolModelCache } from 'ac-client-ui-agents/client/api';
-import { createAgent } from 'ac-client-ui-agents/client/api';
+import { onMounted, ref } from 'vue';
+import { FeedbackNotice, FieldGroup, FieldRow, Input, Select, Textarea } from '@agentchat/webui-kit';
+import { createAgent, modelPickerPayload, useModelPicker } from 'ac-client-ui-agents/client/api';
 import { defaultRpc } from 'ac-client-ui-settings/client/api';
-const emit = defineEmits<{ (e: 'agent-created'): void }>();
 
-// ── 表单状态 ──（cr-953：能力标签选择退役——授权 = 行装载，Agent 装配走预设模板 rows）
+const emit = defineEmits<{ (e: 'saved'): void }>();
+
 const name = ref('');
 const system = ref('');
-const provider = ref('');
+/** 模型单下拉选中值（形态见 modelPickerPayload；'' = 缺省） */
 const model = ref('');
+const { options: modelOptions, ensureLoaded } = useModelPicker('默认（全局默认模型）');
 
-// ── provider × 模型缓存（并源 poolModelCache——与 AgentListPane 共用）──
-const providers = ref<Array<{ name: string; label: string }>>([]);
-const poolModels = ref<Record<string, string[]>>({});
-
-onMounted(async () => {
-  const c = await loadPoolModelCache();
-  providers.value = c.stats.map((s) => ({ name: s.name, label: s.description ? `${s.name} · ${s.description}` : s.name }));
-  poolModels.value = c.models;
-});
-
-const providerOptions = computed(() => [
-  { value: '', label: '跟随全局默认连接', disabled: false },
-  ...providers.value.map((p) => ({ value: p.name, label: p.label, disabled: false })),
-]);
-
-const modelOptions = computed(() => [
-  { value: '', label: '该连接默认模型', disabled: false },
-  ...(poolModels.value[provider.value] ?? []).map((m) => ({ value: m, label: m, disabled: false })),
-]);
-
-function onProviderChange(p: string) {
-  provider.value = p;
-  model.value = (poolModels.value[p] ?? [])[0] ?? '';
-}
+// 步骤挂载即拉池数据（每次进入重拉——第 2 步新增的连接即时可见）
+onMounted(() => ensureLoaded(defaultRpc));
 
 // ── 创建 ──
 const creating = ref(false);
 const feedback = ref<{ tone: 'ok' | 'error'; text: string } | null>(null);
-const createdName = ref('');
 
 async function submit(): Promise<void> {
+  if (creating.value) return; // 在途守卫：重复提交会建出两个 Agent
   const trimmed = name.value.trim();
   if (!trimmed) { feedback.value = { tone: 'error', text: '请输入 Agent 名称' }; return; }
   creating.value = true;
@@ -63,81 +42,39 @@ async function submit(): Promise<void> {
   try {
     await createAgent({
       name: trimmed,
-      ...(provider.value ? { provider: provider.value, llm: { provider: provider.value, ...(model.value ? { model: model.value } : {}) } } : {}),
+      ...modelPickerPayload(model.value),
       ...(system.value.trim() ? { system: system.value.trim() } : {}),
     }, defaultRpc);
-    createdName.value = trimmed;
-    feedback.value = { tone: 'ok', text: '已创建——左侧 Agent 列表即刻可见' };
-    emit('agent-created');
+    feedback.value = { tone: 'ok', text: `已创建「${trimmed}」——左侧 Agent 列表即刻可见` };
+    name.value = '';
+    system.value = '';
+    emit('saved');
   } catch (err) {
     feedback.value = { tone: 'error', text: `创建失败：${(err as Error).message}` };
   } finally {
     creating.value = false;
   }
 }
+defineExpose({ submit });
 </script>
 
 <template>
   <div class="ag-step">
-    <!-- 已创建：成功态 -->
-    <template v-if="createdName">
-      <FeedbackNotice tone="ok" :text="`已创建 Agent「${createdName}」——左侧列表即刻可见，可继续下一步或回头再建。`" />
-      <div class="ag-create-again">
-        <Button variant="ghost" size="sm" icon="plus" @click="createdName = ''; name = ''; system = ''">再建一个</Button>
-      </div>
-    </template>
-
-    <!-- 创建表单 -->
-    <template v-else>
-      <div class="ag-field">
-        <label class="ag-label" for="ag-name">名称</label>
-        <Input id="ag-name" v-model="name" placeholder="如 我的助手" :disabled="creating" />
-      </div>
-
-      <div class="ag-field">
-        <label class="ag-label">模型</label>
-        <div class="ag-model-row">
-          <Select :options="providerOptions" :model-value="provider" @update:model-value="onProviderChange" />
-          <Select v-if="provider" :options="modelOptions" :model-value="model" @update:model-value="model = $event" />
-        </div>
-        <p class="ag-hint">下拉来自第 2 步配置的连接（格式 provider@model）；留空 = 跟随全局默认连接。</p>
-      </div>
-
-      <div class="ag-field">
-        <label class="ag-label" for="ag-system">人格（可选）</label>
-        <Textarea id="ag-system" v-model="system" :rows="4" placeholder="用一段话告诉它你是谁、它该怎么帮你——这就是它的人格。" :disabled="creating" />
-      </div>
-
-      <FeedbackNotice v-if="feedback" :tone="feedback.tone" :text="feedback.text" />
-      <div class="ag-actions">
-        <Button variant="primary" :loading="creating" @click="submit">创建</Button>
-      </div>
-    </template>
+    <FieldGroup flat>
+      <FieldRow label="名称">
+        <Input v-model="name" placeholder="如：我的助手" :disabled="creating" @keyup.enter="submit" />
+      </FieldRow>
+      <FieldRow label="模型">
+        <Select :options="modelOptions" :model-value="model" @update:model-value="model = $event" />
+      </FieldRow>
+      <FieldRow label="人格（可选）">
+        <Textarea v-model="system" :rows="4" placeholder="用一段话告诉它你是谁、它该怎么帮你——这就是它的人格。" :disabled="creating" />
+      </FieldRow>
+    </FieldGroup>
+    <FeedbackNotice v-if="feedback" :tone="feedback.tone" :text="feedback.text" />
   </div>
 </template>
 
 <style scoped>
-.ag-step { display: flex; flex-direction: column; gap: 14px; }
-.ag-field { display: flex; flex-direction: column; gap: 5px; }
-.ag-label { font-size: var(--fs-xs); color: var(--text-2); font-weight: 500; }
-.ag-hint { margin: 2px 0 0; font-size: var(--fs-2xs); color: var(--text-3); line-height: 1.6; }
-.ag-model-row { display: flex; gap: 8px; flex-wrap: wrap; }
-.ag-model-row :deep(.ui-select) { flex: 1; min-width: 160px; }
-.ag-tags { display: flex; gap: 6px; flex-wrap: wrap; }
-.ag-tag {
-  padding: 3px 12px; border-radius: var(--r-full);
-  border: 1px solid rgba(var(--text-3-rgb), 0.25);
-  background: transparent; color: var(--text-3);
-  font-size: var(--fs-2xs); font-family: var(--font-mono); cursor: pointer;
-  transition: all var(--dur-fast);
-}
-.ag-tag:hover { border-color: rgba(var(--text-3-rgb), 0.45); color: var(--text-2); }
-.ag-tag.on {
-  border-color: rgba(var(--primary-rgb), 0.4);
-  background: rgba(var(--primary-rgb), 0.1);
-  /* cr-303：同 PoolEntryForm——静态混静态改写 --primary-strong 档位 */
-  color: var(--primary-strong);
-}
-.ag-actions { display: flex; justify-content: flex-end; }
-.ag-create-again { display: flex; justify-content: center; }
+.ag-step { display: flex; flex-direction: column; gap: 12px; }
 </style>

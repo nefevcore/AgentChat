@@ -341,24 +341,3 @@ export async function createAgent(
   const r = await rpc.call<{ config?: { id?: string } }>('agents/create', { config });
   return { success: true, agentId: r.config?.id ?? payload.id };
 }
-
-/** Provider 注册面快照（llm/providers：名称/模型缓存/连接锚点——
- *  poolModelCache 的数据源：首启向导 Agent 步骤的模型下拉） */
-export interface LlmProviderStat {
-  name: string;
-  models: string[];
-  instantiated?: boolean;
-  description?: string;
-  baseUrl?: string;
-  /** 模型能力元数据（探测/手配：vision/hidden——徽章与下拉过滤消费） */
-  modelMeta?: Record<string, { vision?: boolean; hidden?: boolean }>;
-}
-
-export async function fetchLlmProviders(
-  rpc: Pick<RpcClientFace, 'call'>,
-): Promise<{ providers: string[]; stats: LlmProviderStat[] }> {
-  return rpc.call<{ providers?: string[]; stats?: LlmProviderStat[] }>('llm/providers').then((r) => ({
-    providers: r.providers ?? [],
-    stats: r.stats ?? [],
-  }));
-}

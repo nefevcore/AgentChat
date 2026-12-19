@@ -3,8 +3,9 @@
 //
 // 贡献面：
 //   · overlay 席位（order 98——版本〔97〕之后、设置〔100〕之前，
-//     plan §2.3）。宿主组件 WizardOverlay 常驻（v-if 控开合）——
-//     首启判定与 boot-ready 监听在组件内，行装载即具备触发能力。
+//     plan §2.3）。宿主组件 WizardOverlay 常驻（Modal visible 控开合）——
+//     首启判定在组件内（cr-1871：onMounted 即判定——v3 入口的 mount 在通道
+//     行全部装配之后，不再依赖全局 boot-ready 事件），行装载即具备触发能力。
 //   · activity-bar:more-menu 数据席位（cr-301）：「新手引导」菜单项
 //     ——重播入口（plan §3.5/D6，不放设置面板）。行卸载 → 菜单项
 //     随 fiber 消失，不残留。

@@ -2,30 +2,32 @@
 // ============================================================
 // client/steps/SearchStep.vue —— 第 3 步 · 搜索设置（cr-299 批 2）
 //
-// 内嵌 SearchEntryForm（ui-search-pool 共用表单体）：新建引擎连接
-// 即落盘（saveSearchPoolDomain）。cr-21 守门同 LlmStep。已标注
-//「最该跳过的一步」——不配不影响任何后续功能。
+// 内嵌 SearchEntryForm（ui-search-pool 共用表单体，embedded——cr-1873）：
+// 新建引擎连接即落盘（saveSearchPoolDomain）。cr-21 守门同 LlmStep。
+// 已标注「可跳过」——不配不影响任何后续功能。
+//
+// 嵌入向导底栏（cr-1871）：expose submit → 表单 saveEntry；落盘成功
+// emit saved（壳刷新计数并推进）。
 // ============================================================
 import { onMounted, ref } from 'vue';
 import type { PoolEntry } from 'ac-client-ui-settings/client/api';
 import { FeedbackNotice } from '@agentchat/webui-kit';
-import { getPools, getSearchSchemas } from 'ac-client-ui-settings/client/api';
-import { defaultRpc } from 'ac-client-ui-settings/client/api';
-import { saveSearchPoolDomain } from 'ac-client-ui-search-pool/client/api';
-import { SearchEntryForm } from 'ac-client-ui-search-pool/client/api';
+import { defaultRpc, getPools, getSearchSchemas } from 'ac-client-ui-settings/client/api';
+import { SearchEntryForm, saveSearchPoolDomain } from 'ac-client-ui-search-pool/client/api';
 
-const emit = defineEmits<{ (e: 'search-saved'): void }>();
+const emit = defineEmits<{ (e: 'saved'): void }>();
 
 const pools = ref<Record<string, PoolEntry>>({});
 const schemas = ref<Record<string, any[]>>({});
 const poolsLoaded = ref(false);
 const loadError = ref('');
 const feedback = ref<{ tone: 'ok' | 'error'; text: string } | null>(null);
+const formRef = ref<InstanceType<typeof SearchEntryForm> | null>(null);
 
 onMounted(async () => {
   try {
     const [poolsR, schemasR] = await Promise.all([getPools(), getSearchSchemas()]);
-    pools.value = poolsR.searchProviders as Record<string, PoolEntry>;
+    pools.value = poolsR.searchProviders;
     schemas.value = schemasR;
     poolsLoaded.value = true;
   } catch (err) {
@@ -41,30 +43,25 @@ async function onFormSave(name: string, entry: Record<string, any>): Promise<voi
   feedback.value = null;
   try {
     const pool = { ...pools.value };
-    const existingKeys = Object.keys(pool).filter(k => !k.startsWith('$'));
-    if (existingKeys.length === 0) entry.default = true;
+    if (Object.keys(pool).filter((k) => !k.startsWith('$')).length === 0) entry.default = true;
     pool[name] = entry as PoolEntry;
     await saveSearchPoolDomain(pool, defaultRpc);
     pools.value = pool;
     feedback.value = { tone: 'ok', text: '已保存' };
-    emit('search-saved');
+    emit('saved');
   } catch (err) {
     feedback.value = { tone: 'error', text: `保存失败：${(err as Error).message}` };
   }
 }
+
+defineExpose({ submit: () => formRef.value?.submit() });
 </script>
 
 <template>
   <div class="search-step">
     <FeedbackNotice v-if="loadError" tone="error" :text="loadError" />
     <template v-else-if="poolsLoaded">
-      <SearchEntryForm
-        :pools="pools"
-        :schemas="schemas"
-        :editing-name="null"
-        @save="onFormSave"
-        @cancel="emit('search-saved')"
-      />
+      <SearchEntryForm ref="formRef" embedded :pools="pools" :schemas="schemas" :editing-name="null" @save="onFormSave" />
       <FeedbackNotice v-if="feedback" :tone="feedback.tone" :text="feedback.text" />
     </template>
     <FeedbackNotice v-else tone="busy" text="加载搜索池…" />

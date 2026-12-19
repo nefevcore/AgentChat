@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as onboardingRow from '../src/index.ts';
-import { readMark, writeMark, ONBOARDING_KEY, shouldConfirmSkip } from '../client/onboardingState.ts';
+import { readMark, writeMark, ONBOARDING_KEY, shouldConfirmSkip, poolCountOf, stepDone, stepSub, stepLead } from '../client/onboardingState.ts';
 
 function memStorage(): { store: Map<string, string>; face: { getItem(k: string): string | null; setItem(k: string, v: string): void } } {
   const store = new Map<string, string>();
@@ -66,6 +66,37 @@ describe('跳过确认判定（§3.4/D5）', () => {
   });
   it('探测失败（-1）→ 不拦（静默降级）', () => {
     expect(shouldConfirmSkip(-1, false)).toBe(false);
+  });
+});
+
+describe('步骤状态派生（cr-1871：✓ / 副标题 / 导语由连接计数决定，不再靠步骤件事件）', () => {
+  const unknown = { llm: -1, search: -1 };
+
+  it('池条目计数：$ 前缀元键不计；undefined → 0', () => {
+    expect(poolCountOf({ a: {}, b: {}, $meta: {} })).toBe(2);
+    expect(poolCountOf(undefined)).toBe(0);
+  });
+
+  it('✓：只有连接步骤有完成态（≥1）；用户 / Agent / 导览恒不 ✓；未探得（-1）不 ✓', () => {
+    expect(stepDone('llm', { llm: 1, search: 0 })).toBe(true);
+    expect(stepDone('search', { llm: 0, search: 2 })).toBe(true);
+    expect(stepDone('llm', unknown)).toBe(false);
+    expect(stepDone('search', { llm: 1, search: 0 })).toBe(false);
+    for (const id of ['profile', 'agent', 'tour'] as const) expect(stepDone(id, { llm: 3, search: 3 })).toBe(false);
+  });
+
+  it('副标题：模型 0 → 强调「还没配置」、≥1 报计数、未探得回静态；搜索未配 → 「可跳过」', () => {
+    expect(stepSub('llm', { llm: 0, search: 0 })).toBe('还没配置');
+    expect(stepSub('llm', { llm: 2, search: 0 })).toBe('已配置 2 个连接');
+    expect(stepSub('llm', unknown)).toBe('模型连接');
+    expect(stepSub('search', { llm: 0, search: 1 })).toBe('已配置 1 个引擎');
+    expect(stepSub('search', unknown)).toBe('可跳过');
+  });
+
+  it('导语：已配模型不再说「没有可用的连接」', () => {
+    expect(stepLead('llm', { llm: 1, search: 0 })).not.toContain('没有可用');
+    expect(stepLead('llm', { llm: 0, search: 0 })).toContain('没有可用');
+    expect(stepLead('search', { llm: 1, search: 0 })).toContain('可以直接下一步');
   });
 });
 

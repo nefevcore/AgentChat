@@ -2,33 +2,32 @@
 // ============================================================
 // client/steps/LlmStep.vue —— 第 2 步 · 模型设置（cr-299 批 2）
 //
-// 内嵌 PoolEntryForm（ui-llm-pool 共用表单体）：新建连接即落盘
-//（saveLlmPoolDomain——api_key 侧信道语义在服务端）。cr-21 防覆盖
-// 守门：池未成功加载禁止整域写（否则一次保存清光后端连接）。
-// 已有连接时显示清单（可继续追加）。保存成功 → emit llm-saved
-//（壳刷新模型状态 + 本步 ✓）。
+// 内嵌 PoolEntryForm（ui-llm-pool 共用表单体，embedded——cr-1873）：新建
+// 连接即落盘（saveLlmPoolDomain——api_key 侧信道语义在服务端）。cr-21 防覆
+// 盖守门：池未成功加载禁止整域写（否则一次保存清光后端连接）。
+//
+// 嵌入向导底栏（cr-1871）：expose submit → 表单 saveEntry（校验 / 守门在
+// 表单内，不过即不出 save 事件）；落盘成功 emit saved（壳刷新计数并推进）。
 // ============================================================
 import { onMounted, ref } from 'vue';
 import type { PoolEntry } from 'ac-client-ui-settings/client/api';
 import { FeedbackNotice } from '@agentchat/webui-kit';
-import { getPools } from 'ac-client-ui-settings/client/api';
-import { defaultRpc } from 'ac-client-ui-settings/client/api';
-import { saveLlmPoolDomain } from 'ac-client-ui-llm-pool/client/api';
-import { PoolEntryForm } from 'ac-client-ui-llm-pool/client/api';
+import { defaultRpc, getPools } from 'ac-client-ui-settings/client/api';
+import { PoolEntryForm, saveLlmPoolDomain } from 'ac-client-ui-llm-pool/client/api';
 
-const emit = defineEmits<{ (e: 'llm-saved'): void }>();
+const emit = defineEmits<{ (e: 'saved'): void }>();
 
 // ── 池加载（cr-21 守门判据）──
 const pools = ref<Record<string, PoolEntry>>({});
 const poolsLoaded = ref(false);
 const loadError = ref('');
-const saving = ref(false);
 const feedback = ref<{ tone: 'ok' | 'error'; text: string } | null>(null);
+const formRef = ref<InstanceType<typeof PoolEntryForm> | null>(null);
 
 onMounted(async () => {
   try {
     const d = await getPools();
-    pools.value = d.llmProviders as Record<string, PoolEntry>;
+    pools.value = d.llmProviders;
     poolsLoaded.value = true;
   } catch (err) {
     loadError.value = `加载失败：${(err as Error).message}`;
@@ -41,23 +40,19 @@ async function onFormSave(name: string, entry: Record<string, any>): Promise<voi
     feedback.value = { tone: 'error', text: '连接池尚未加载成功，已取消保存（此时保存会清空后端现有连接）' };
     return;
   }
-  saving.value = true;
   feedback.value = null;
   try {
     const pool = { ...pools.value };
     // 池中无条目时，首个自动设为默认（引导场景常态）
-    const existingKeys = Object.keys(pool).filter(k => !k.startsWith('$'));
-    const isFirst = existingKeys.length === 0;
+    const isFirst = Object.keys(pool).filter((k) => !k.startsWith('$')).length === 0;
     if (isFirst) entry.default = true;
     pool[name] = entry as PoolEntry;
     await saveLlmPoolDomain(pool, defaultRpc);
     pools.value = pool;
     feedback.value = { tone: 'ok', text: isFirst ? '已保存并设为默认连接' : '已保存' };
-    emit('llm-saved');
+    emit('saved');
   } catch (err) {
     feedback.value = { tone: 'error', text: `保存失败：${(err as Error).message}` };
-  } finally {
-    saving.value = false;
   }
 }
 
@@ -71,19 +66,15 @@ async function onModelsCache(name: string, models: unknown[]): Promise<void> {
     pools.value = pool;
   } catch { /* 缓存回写失败不阻塞表单 */ }
 }
+
+defineExpose({ submit: () => formRef.value?.submit() });
 </script>
 
 <template>
   <div class="llm-step">
     <FeedbackNotice v-if="loadError" tone="error" :text="loadError" />
     <template v-else-if="poolsLoaded">
-      <PoolEntryForm
-        :pools="pools"
-        :editing-name="null"
-        @save="onFormSave"
-        @cancel="emit('llm-saved')"
-        @models-cache="onModelsCache"
-      />
+      <PoolEntryForm ref="formRef" embedded :pools="pools" :editing-name="null" @save="onFormSave" @models-cache="onModelsCache" />
       <FeedbackNotice v-if="feedback" :tone="feedback.tone" :text="feedback.text" />
     </template>
     <FeedbackNotice v-else tone="busy" text="加载连接池…" />
