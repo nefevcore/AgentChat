@@ -1,6 +1,6 @@
 {
- "scannedHead": "f5a3dd1579562fb474fc12a8750be49afe43d52a",
- "generatedAt": "2026-12-19T03:24:18.848Z",
+ "scannedHead": "263e1d953c3dab6a3fc5e507dbbd43253c759a03",
+ "generatedAt": "2026-12-19T05:19:54.196Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -179,6 +179,11 @@
     "sha": "2a07c1e240b957e00e356097156012327297e1ab",
     "date": "2026-09-29",
     "subject": "chore: cr-38 勘误收尾——存量代码 cr 号引用平移同步（33~43→27~37 批量 -6 + cr-30→22 补勘，54 文件纯注释引用）"
+   },
+   {
+    "sha": "b1864c7474f568b00d2ef1f2034cd3ccb674c650",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1867 工作区树 + 文件预览 aux 选区面板归一（右侧栏逐面板整理·工作区/预览）——树窄屏 fixed 覆盖层残留退役（cr-30 Sheet 承载后仍铺满视口，盖住 Sheet 标题栏与底部 tab 栏）；根层加载失败粘滞根修（setContext 幂等早退放过错误态——出错态再入即重载 + 错误态重试钮）；树标题栏改工具条形态（撤自建关闭钮 / 手绘 SVG 归 kit Icon / 加载态 BusyRing）；语言徽章归 kit .ui-badge info（自建 primary 字 on primary-light 底按默认 nebula 令牌仅 4.02:1）；错误图标 / 重试钮归 kit；全令牌化。精简：FilePreviewPanelHost 纯透传宿主并入面板退役；closeAll / formatFileSize / baseNameOf 并源；isOffice 退役、未消费返回面剪除；文件类型图标表迁 workspaceTreeIcons 纯模块。HTML「在新窗口打开」补读面上下文（此前只带 path，工作区推导命中即 404）。抛光：底栏行高、棋盘底中性令牌、pane 头可折行（390 两行 / MIN_AUX 180 动作区收缩到容器宽内折，kit Select 根宽 100% 在可折行动作区本地回 auto）。验证：workspace 包 64 用例（+6）/ webui:typecheck / check:deps / eslint 零错误；成对构建 rev d6b9063dfe3c5f8e + restart_host 真机亮/暗/700/390 复核。详情 cr/logs/cr-1867.md"
    }
   ],
   "31": [
@@ -9095,6 +9100,11 @@
     "sha": "9e0ecc714a26d7abd9cc3f509071ed16585b2acb",
     "date": "2026-12-04",
     "subject": "chore(cr): 台账——cr-1568 / cr-1569 / cr-1576 登记与 meta"
+   },
+   {
+    "sha": "661c00ddaf0c16d0f553c20f21a1b69be819f2b7",
+    "date": "2026-12-19",
+    "subject": "feat(shell-tools): cr-1868 会话粘性 cwd——命令结束时的真实 cwd 按会话记忆为下次缺省 workdir（持久 shell 评估后的最小解）"
    }
   ],
   "1569": [
@@ -11960,6 +11970,11 @@
     "sha": "26271795e9a90eb7179d376128e8fa76c2b591a4",
     "date": "2026-12-16",
     "subject": "chore(cr): 台账入册 cr-1767 / cr-1768 / cr-1769 / cr-1770 + cr-commits 投影同步"
+   },
+   {
+    "sha": "661c00ddaf0c16d0f553c20f21a1b69be819f2b7",
+    "date": "2026-12-19",
+    "subject": "feat(shell-tools): cr-1868 会话粘性 cwd——命令结束时的真实 cwd 按会话记忆为下次缺省 workdir（持久 shell 评估后的最小解）"
    }
   ],
   "1771": [
@@ -13003,6 +13018,11 @@
     "sha": "a0af2255af2e8a2dbe37a9325e195e5a2b2e2894",
     "date": "2026-12-19",
     "subject": "fix(cr-tool): cr-1864 sync 全量扫描超 execFileSync 缺省 maxBuffer——ENOBUFS 被吞成空投影；gitOk 补 maxBuffer 64MB + 扫描失败 fail-loud；--rebuild 重建投影"
+   },
+   {
+    "sha": "661c00ddaf0c16d0f553c20f21a1b69be819f2b7",
+    "date": "2026-12-19",
+    "subject": "feat(shell-tools): cr-1868 会话粘性 cwd——命令结束时的真实 cwd 按会话记忆为下次缺省 workdir（持久 shell 评估后的最小解）"
    }
   ],
   "1863": [
@@ -13039,6 +13059,11 @@
     "sha": "f5a3dd1579562fb474fc12a8750be49afe43d52a",
     "date": "2026-12-19",
     "subject": "feat(prompt): cr-1865/1866 system prompt 环境域补全 + 预览面快照陈旧检测。cr-1865：新增 ENV_PLATFORM@205 [平台环境]（ac-agent-loop 静态段——AgentChat 平台身份：Agent 常驻实体 / 能力插件行装配可插拔 / 工作区分层）；复活 ENV_WORKDIR@200 [工作目录] 段（cr-955 随 ac-workspace 行整体删除后无注册方、位号空悬——注册方改 ac-shell-conversation workdir-section.ts，正文 = 工作目录 / Agent 私有工作区 / 路径穿透白名单，路径全走 ctx.workspace 垫片与沙箱执行同源；挂载变化由 ④ 通知升 ③ 重算，workspaceNotice 单源句在重算路径补发、deliverSettingsNotice 两通道共用）；GUIDELINES_ARTIFACTS 补图片内嵌展示引导（markdown 图片语法 + 前端路径词表 files/…/绝对路径 + 数据根内可内嵌 / 范围外 <file> 入口——按 useMarkdown 真实链路写，不承诺范围外内嵌）；SystemPromptPanel 段名补「平台环境」。cr-1866：singles 预览读前缀快照前比对注册面 sectionSet/sectionOrders（复用 sectionFingerprintKeys，与 syncPrefixSnapshot 的 orderDrift 同源）——段集新增 / 段位漂移 → 预览改走注册面求值（只读不落盘，③ 重算仍是真实 run 入口唯一重写通道）；正文域 sectionTexts 不在判定面；cr-944 前无指纹键存量快照按陈旧处理。根因：__standard__ 会话自部署后未跑 run、③ 重算未触发，面板镜像旧快照 → 新段不可见。存量精确断言适配 10 处（预览 system 恒以 [平台环境] 开头 / 段缺席改 not.toContain）；新增 sections 位序恒注册 / workdir 三形态 / 挂载变化重算+通知幂等 / artifacts 门控正文 / cr-1866 四形态用例。unit 5444 + 全量 5571 全绿（ac-browser 真 Chromium 用例全量并发抖动单跑绿）；设计文档 decentralization-plan §3 表更正 + materialization-plan 状态行；详情 cr/logs/cr-1865.md、cr-1866.md"
+   },
+   {
+    "sha": "8a4d5e7f1a6cf91e31ca7428ce4a0715f4acd5ec",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1865/1866 台账收口 + cr-commits 投影同步（功能提交 f5a3dd15 入反向索引——system prompt 环境域补全〔ENV_PLATFORM 新增 / ENV_WORKDIR 复活 / 图片展示引导〕+ 预览面快照陈旧检测）"
    }
   ],
   "1866": [
@@ -13046,6 +13071,27 @@
     "sha": "f5a3dd1579562fb474fc12a8750be49afe43d52a",
     "date": "2026-12-19",
     "subject": "feat(prompt): cr-1865/1866 system prompt 环境域补全 + 预览面快照陈旧检测。cr-1865：新增 ENV_PLATFORM@205 [平台环境]（ac-agent-loop 静态段——AgentChat 平台身份：Agent 常驻实体 / 能力插件行装配可插拔 / 工作区分层）；复活 ENV_WORKDIR@200 [工作目录] 段（cr-955 随 ac-workspace 行整体删除后无注册方、位号空悬——注册方改 ac-shell-conversation workdir-section.ts，正文 = 工作目录 / Agent 私有工作区 / 路径穿透白名单，路径全走 ctx.workspace 垫片与沙箱执行同源；挂载变化由 ④ 通知升 ③ 重算，workspaceNotice 单源句在重算路径补发、deliverSettingsNotice 两通道共用）；GUIDELINES_ARTIFACTS 补图片内嵌展示引导（markdown 图片语法 + 前端路径词表 files/…/绝对路径 + 数据根内可内嵌 / 范围外 <file> 入口——按 useMarkdown 真实链路写，不承诺范围外内嵌）；SystemPromptPanel 段名补「平台环境」。cr-1866：singles 预览读前缀快照前比对注册面 sectionSet/sectionOrders（复用 sectionFingerprintKeys，与 syncPrefixSnapshot 的 orderDrift 同源）——段集新增 / 段位漂移 → 预览改走注册面求值（只读不落盘，③ 重算仍是真实 run 入口唯一重写通道）；正文域 sectionTexts 不在判定面；cr-944 前无指纹键存量快照按陈旧处理。根因：__standard__ 会话自部署后未跑 run、③ 重算未触发，面板镜像旧快照 → 新段不可见。存量精确断言适配 10 处（预览 system 恒以 [平台环境] 开头 / 段缺席改 not.toContain）；新增 sections 位序恒注册 / workdir 三形态 / 挂载变化重算+通知幂等 / artifacts 门控正文 / cr-1866 四形态用例。unit 5444 + 全量 5571 全绿（ac-browser 真 Chromium 用例全量并发抖动单跑绿）；设计文档 decentralization-plan §3 表更正 + materialization-plan 状态行；详情 cr/logs/cr-1865.md、cr-1866.md"
+   }
+  ],
+  "1867": [
+   {
+    "sha": "b1864c7474f568b00d2ef1f2034cd3ccb674c650",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1867 工作区树 + 文件预览 aux 选区面板归一（右侧栏逐面板整理·工作区/预览）——树窄屏 fixed 覆盖层残留退役（cr-30 Sheet 承载后仍铺满视口，盖住 Sheet 标题栏与底部 tab 栏）；根层加载失败粘滞根修（setContext 幂等早退放过错误态——出错态再入即重载 + 错误态重试钮）；树标题栏改工具条形态（撤自建关闭钮 / 手绘 SVG 归 kit Icon / 加载态 BusyRing）；语言徽章归 kit .ui-badge info（自建 primary 字 on primary-light 底按默认 nebula 令牌仅 4.02:1）；错误图标 / 重试钮归 kit；全令牌化。精简：FilePreviewPanelHost 纯透传宿主并入面板退役；closeAll / formatFileSize / baseNameOf 并源；isOffice 退役、未消费返回面剪除；文件类型图标表迁 workspaceTreeIcons 纯模块。HTML「在新窗口打开」补读面上下文（此前只带 path，工作区推导命中即 404）。抛光：底栏行高、棋盘底中性令牌、pane 头可折行（390 两行 / MIN_AUX 180 动作区收缩到容器宽内折，kit Select 根宽 100% 在可折行动作区本地回 auto）。验证：workspace 包 64 用例（+6）/ webui:typecheck / check:deps / eslint 零错误；成对构建 rev d6b9063dfe3c5f8e + restart_host 真机亮/暗/700/390 复核。详情 cr/logs/cr-1867.md"
+   }
+  ],
+  "1868": [
+   {
+    "sha": "661c00ddaf0c16d0f553c20f21a1b69be819f2b7",
+    "date": "2026-12-19",
+    "subject": "feat(shell-tools): cr-1868 会话粘性 cwd——命令结束时的真实 cwd 按会话记忆为下次缺省 workdir（持久 shell 评估后的最小解）"
+   }
+  ],
+  "1869": [
+   {
+    "sha": "263e1d953c3dab6a3fc5e507dbbd43253c759a03",
+    "date": "2026-12-19",
+    "subject": "feat(webui): cr-1869 会话页右键菜单 + 刷新钮；辅助侧边栏占满（主区）/ 收起——右键菜单与窄屏溢出菜单并源 HeaderMenuItems（刷新 → 视图组 → conversation:header-menu 动作项；kit 新增 useContextMenu 指针锚定组合式：视口夹紧 / 滚动·resize·ESC 即关 / z 随宿主层）；useConversationHistory.refreshHistory 四形态收敛到服务端权威（direct·single 走 convergeDialog(force) 禁指纹短路，pair·group 直接重拉首屏；首屏在途互斥；收口走首载姿势）；刷新三入口同一执行面（宽屏头部图标钮 BusyRing 忙指示 / 窄屏溢出菜单项 / 右键菜单项）；可编辑目标与选中文本让位原生菜单。aux：uiStore auxMaximized 纯呈现态（不动 auxWidth / 让位 / primaryVisible，区域收起即复位、不持久化）+ AuxActivityBar 栏底「占满（含主区）⇄ 还原」「收起」动作簇；占满 = 主区 v-show 让位、左活动栏 / 主栏留任（用户裁决：主栏本就可收起，占满占主区不是占整行）。验证：新测 4 件（kit useContextMenu 真事件 / refreshHistory 三形态 / 接线源码锁 / uiStore 占满四例）；webui:typecheck / check:deps / eslint 零错误；unit 5468/5469（ac-browser 真网络用例全量并发 60s 超时、单跑绿）；成对构建 + restart_host 真机宽屏 / 700 窄屏 / 占满·还原·收起复核、console 零错误。设计文档 ui-rows-and-slots：header-menu 第二宿主 + aux 占满态同步。详情 cr/logs/cr-1869.md"
    }
   ]
  }

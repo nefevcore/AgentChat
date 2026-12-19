@@ -1885,4 +1885,8 @@
 - 【cr-1864 2026-12-19 fix(cr-tool): sync 全量扫描超 execFileSync 缺省 maxBuffer（ENOBUFS 被吞成 null）→ 空投影覆盖上一版——gitOk 补 maxBuffer 64MB（与 gitOut 同值）+ git log 扫描失败 fail-loud 不落盘；触发链 = chore 提交在 sync 后被 amend（scannedHead 失祖 → 回落全量）；--rebuild 重建投影】
 - 【cr-1865 2026-12-19 system prompt 环境域补全：新增 [平台环境] 段（ENV_PLATFORM，ac-agent-loop）；恢复 [工作目录] 段（ENV_WORKDIR——cr-955 随 ac-workspace 误删后无注册方）并补 Agent 私有工作区 / 会话挂载共享工作区 / 路径穿透白名单，挂载变化经 ③ 重算时保留 #5 通知句；GUIDELINES_ARTIFACTS 补图片内嵌展示引导（markdown 图片语法 + 前端路径解析词表）】
 - 【cr-1866 2026-12-19 预览面快照陈旧检测：singles 预览读前缀快照前比对注册面 sectionSet/sectionOrders 指纹——注册面段集已变（新增段/段位漂移）则预览改走注册面求值（不落盘、不改快照），真实 run 路径零改动（cr-1865 新段对存量快照会话面板不可见的根因）】
+- 【cr-1867 2026-12-19 工作区树 + 文件预览 aux 选区面板归一（右侧栏逐面板整理·工作区/预览）：树窄屏 fixed 覆盖层残留退役（cr-30 Sheet 承载后仍铺满视口——盖住 Sheet 标题栏与底部 tab 栏）；根层加载失败粘滞根修（setContext 幂等早退放过错误态——收起重开也不重载；出错态再入即重载 + 错误态重试钮）；树标题栏改工具条形态（撤自建关闭钮——窄清单面板口径 rail 二次点击收起；手绘 folder SVG 归 kit Icon）；语言徽章归 kit .ui-badge info（自建 primary 字 on primary-light 底按默认 nebula 令牌仅 4.02:1）；加载/错误态归居中弱化文本 + BusyRing；全令牌化（字号 / 圆角）。精简：FilePreviewPanelHost 纯透传宿主并入面板；closeAll / formatFileSize / baseNameOf 并源；未消费的 isOffice 退役、isImage/isMarkdown/ext 导出剪除；文件类型图标表迁纯模块 workspaceTreeIcons（18 个 Set 不再每次渲染新建）；HTML「在新窗口打开」补读面上下文（此前只带 path，工作区推导命中即 404）。抛光：底栏行高、棋盘底中性令牌化、pane 头可折行（390px 名称不再挤成省略号）】
+- 【cr-1868 2026-12-19 feat(shell-tools): 会话粘性 cwd——命令结束时的真实 cwd 按会话记忆为下次缺省 workdir（持久 shell 评估后的最小解：cd 前缀占 2.6%、其中半数只是 cd 到仓库根）】
+- 【cr-1869 2026-12-19 feat(webui): 会话页右键菜单（刷新 + 视图组 + header-menu 动作项，kit useContextMenu 指针定位）+ 头部刷新钮（四形态收敛到服务端权威重拉首屏）；辅助侧边栏新增占满（含主区，隐藏活动栏/主栏/主区）/ 收起动作簇（AuxActivityBar 底部，auxMaximized 纯呈现态不动让位/宽度状态机）】
+- 【cr-1870 2026-12-19 WebUI 前台（reception）会话入口设计：活动栏入口 + 任务账侧栏 + 判定会话/任务会话接管主区——视觉原型与设计评估】
 
