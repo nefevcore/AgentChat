@@ -18,7 +18,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { respondersOf } from 'ac-agents';
+import { humanReachable } from 'ac-agents';
 import type { ConvSettings } from './contract.ts';
 
 export interface ConvSettingsRowOptions {
@@ -203,14 +203,14 @@ export class ConvSettingsService extends Service {
 
   /**
    * 决策面读取（cr-1083 conv-scope 批1）：无人桶（self a~a / agent~agent /
-   * g-<gid>~member——humanPresentOf 单源）恒返 {}。会话键是用户偏好载体，
+   * 群成员流——humanReachable 单源）恒返 {}。会话键是用户偏好载体，
    * 无人桶无用户偏好可言——残留键值不得压 Agent 侧同语义配置。get 保持
    * 原样（展示面读残留）；一切参与决策/合成/继承的读取换本方法。
    */
   effective(conversationId: string): ConvSettings {
-    // cr-1366：respondersOf 键形降级面（本服务无 run 成因可读——uuid 会话按
-    // 存量语义视为用户独立会话；任务会话的无人语义由 run 面判定）
-    return respondersOf(conversationId) ? this.get(conversationId) : {};
+    // cr-1889：humanReachable 无 run 上下文读面（只走键形——uuid 会话按存量语义
+    // 视为用户独立会话；任务会话的无人语义由 run 面传会话身份 / 说话人判定）
+    return humanReachable(conversationId) ? this.get(conversationId) : {};
   }
 
   /**

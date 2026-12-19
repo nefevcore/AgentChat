@@ -27,6 +27,7 @@ import type { Context, Plugin } from '@agentchat/cordis';
 import { DATE_SNAPSHOT_PREFIX, cleanTitle, fallbackTitle, isArchiveReviewRun, titlePrompt } from 'ac-core-utils';
 import { isSingleSessionId, readSessionTitle } from 'ac-ledger';
 import type { LoopRunRequest, LoopStepRecord } from 'ac-agent-loop';
+import { sessionOriginOf } from 'ac-agents'; // 会话身份归一（cr-1889：存量 'viewer' 读侧同 direct）
 
 /** 行配置（boot 装配参数） */
 export interface AutoTitleRowOptions {
@@ -125,12 +126,15 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
         if (!isSingleSessionId(sid)) return; // 只命名 singles 会话（cr-1179）：注入自会话/对桶键的 user run 非此形，title.set 必被宿主词汇锁拒收
         if (settled.has(sid) || staged.has(sid)) return;
         if (isArchiveReviewRun(request.meta)) return; // 机制 run 不是用户对话
-        // run 成因判据（cr-1238 B5）：origin 一等字段替代 source 反推——
-        // 只命名 viewer 发起的会话（mechanism/timer/goal 等机制成因静音）。
-        // cr-1368 B4.6：任务会话（origin='task'，Agent 向既有端点开的 session）
-        // 同理静音——其标题归任务视图（首条任务文本），不参与用户会话命名。
-        // 旧 run origin 缺席：source 反推降级（等价旧判定）。
-        if (request.origin !== undefined ? request.origin !== 'viewer' : request.source !== 'user') return;
+        // 命名判据（cr-1238 B5 → cr-1889 改读会话身份 + 本轮说话人；run-origin-vocabulary
+        // §2.6）：会话身份 ∈ {direct, 缺席}（存量 / 首信尚未固化）∧ 本轮 source=user（用户
+        // 在说）。任务会话（task）/ 判定会话（inbound）恒静音——标题归任务视图 / 判定不命名
+        //（cr-1368 B4.6）；机制轮（timer / goal / archive …）source=event 静音。此前读
+        // request.origin 且被会话身份压顶：压顶撤销后若不改读，任务会话里运营者说话会被
+        // 起名（H4）。
+        const sessionOrigin = sessionOriginOf(request.sessionOrigin);
+        if (sessionOrigin !== undefined && sessionOrigin !== 'direct') return;
+        if (request.source !== 'user') return;
         if (readSessionTitle(dataRoot, sid) !== undefined) return; // 已命名（含用户手改）
         // 首条用户消息 = 会话开场（request.messages 含全量历史）：跳过日期快照行
         const firstUser = request.messages.find((m) =>

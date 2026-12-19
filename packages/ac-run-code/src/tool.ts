@@ -414,12 +414,14 @@ export async function executeRunCode(
             // 各自卡审批 → 同一 checkpoint 组，批准后一条 assistant 消息整体
             // 回放）。此前漏传 → checkpoint.step 恒 -1，各组独立、步级归组失准。
             ...(call.step !== undefined ? { step: call.step } : {}),
-            // 会话来由透传（cr-1390 F1 修，P1 安全）：子调用此前**丢 origin** →
-            // permission-gate / ask_questions 的 respondersOf(uuid, undefined) 走
-            // 存量降级「判有人」→ 需审批工具在无人子任务里直接放行（tester 实测：
-            // 同壳子任务 write/pwsh 无卡执行）。宿主 run 的 origin 原样继承——
-            // 子调用与宿主同属一个因果链，应答者判定必须同判。
+            // run 成因 + 会话身份 + 说话人透传（cr-1390 F1 修，P1 安全；cr-1889 两维
+            // 分离）：子调用此前**丢 origin** → permission-gate 的应答判定走存量降级
+            // 「判有人」→ 需审批工具在无人子任务里直接放行（tester 实测：同壳子任务
+            // write/pwsh 无卡执行）。宿主 run 的三事实原样继承——子调用与宿主同属一个
+            // 因果链，门臂选择（sessionOrigin）与可达判定（humanReachOf）必须同判。
             ...(call.origin !== undefined ? { origin: call.origin } : {}),
+            ...(call.sessionOrigin !== undefined ? { sessionOrigin: call.sessionOrigin } : {}),
+            ...(call.source !== undefined ? { source: call.source } : {}),
             // 机制 meta 透传（cr-1438 分派门禁）：宿主 run 的投递 meta 原样
             // 继承——判定会话内 run_code 子调用 dispatch/reply/notify 时，
             // HostToolIdentity.meta.inboundRequestId 须在场（缺席 = 门禁拒，

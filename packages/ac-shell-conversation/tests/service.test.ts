@@ -101,8 +101,10 @@ async function dispose(fibers: Fiber[]): Promise<void> {
   }
 }
 
+// 话语信封 fixture：发信点显式 meta.origin:'direct'（cr-1889——与 web-api / send_agent / 群扇出
+// 同形；缺席形态的用例直接构造 makeEnvelope 以建模存量信封）
 function msg(uuid: string, requestId: string, text: string, sender = 'user', delivery?: 'steer' | 'queue' | 'silent', attachments?: unknown[]): Envelope {
-  return makeEnvelope({ uuid, requestId, sender, to: 'alpha', payload: { text, ...(delivery !== undefined ? { delivery } : {}), ...(attachments !== undefined ? { attachments } : {}) } });
+  return makeEnvelope({ uuid, requestId, sender, to: 'alpha', payload: { text, meta: { origin: 'direct' }, ...(delivery !== undefined ? { delivery } : {}), ...(attachments !== undefined ? { attachments } : {}) } });
 }
 
 const UUID = 'u-conv-1';
@@ -120,7 +122,7 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
       const inb = rows.find((r) => r.requestId === 'm1');
       expect(inb?.delivered).toBe(true); // 入站投递行
       const final = rows.find((r) => r.requestId === 'reply-m1');
-      expect(final?.delivered).toBe('final'); // viewer 成因终稿（origin 缺省 = viewer）
+      expect(final?.delivered).toBe('final'); // 用户轮终稿（cr-1889：判据 = source=user）
       // 事件信封：context+event 行——无 delivered 位（IM 白名单不收事件）
       await conv.receiveEnvelope(makeEventEnvelope({
         uuid: UUID, requestId: 'm2', to: 'alpha', origin: 'mechanism', text: '机制通知',
@@ -159,23 +161,32 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
     }
   }, 15_000);
 
-  it('origin 门控：机制成因终稿（meta.origin=timer）不打标', async () => {
+  it('打标判据改读说话人（cr-1889）：机制轮（事件信封）与 Agent 委托轮终稿不打标；用户轮即便缺 meta.origin 也打标', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
+      // 机制轮 = 事件信封（cr-1520 形态——没有说话人）
       const UUID2 = 'u-conv-mech';
-      await conv.deliver('alpha', '定时触发轮', {
-        sender: 'user', conversationId: UUID2, meta: { origin: 'timer' },
-      });
+      await conv.deliver('alpha', '定时触发轮', { origin: 'timer', conversationId: UUID2 });
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID2)).rows;
-      const inb = rows.find((r) => r.requestId !== undefined && !r.requestId.startsWith('reply-') && r.agent_id === 'user');
-      expect(inb?.delivered).toBe(true); // 入站行照常打标（通道投递事实）
-      const final = rows.find((r) => r.requestId === 'reply-' + (inb?.requestId ?? ''));
+      const ev = rows.find((r) => r.requestId !== undefined && !r.requestId.startsWith('reply-') && r.role === 'context');
+      expect(ev?.delivered).toBeUndefined(); // 事件行无 delivered 位（IM 白名单不收事件）
+      const final = rows.find((r) => r.requestId === 'reply-' + (ev?.requestId ?? ''));
       expect(final?.delivered).toBeUndefined(); // 机制成因终稿不打标（宁漏不误）
+      // Agent 委托轮（send_agent 两分支显式 meta.origin:'direct'，修 H3）：source=agent → 不打 final
+      const UUID5 = 'u-conv-deleg';
+      await conv.deliver('alpha', '委托任务', { sender: 'beta', conversationId: UUID5, meta: { origin: 'direct' } });
+      const rows5 = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID5)).rows;
+      expect(rows5.find((r) => r.requestId === 'reply-local-' + '')).toBeUndefined();
+      expect(rows5.filter((r) => r.role === 'agent' && r.agent_id === 'alpha' && r.run !== undefined).every((r) => r.delivered === undefined)).toBe(true);
+      // 用户轮（source=user）：终稿打 final——判据是说话人，不依赖发信点写没写 meta.origin
+      await conv.receiveEnvelope(msg(UUID, 'cr1889-u1', '用户直答'), { fresh: true });
+      const rowsU = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows;
+      expect(rowsU.find((r) => r.requestId === 'reply-cr1889-u1')?.delivered).toBe('final');
     } finally {
       await dispose(fibers);
     }
-  }, 15_000);
+  }, 20_000);
 });
 
 // cr-1050：deliver options.meta → 信封 payload → LoopRunRequest.meta 贯通
@@ -641,7 +652,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
         && (r as unknown as Record<string, unknown>).injectSource === 'steer');
       expect(inj).toBeDefined();
       expect((inj as unknown as Record<string, unknown>).delivered).toBe(true);
-      // 对照：终稿行照常 'final'（同 run origin=viewer）
+      // 对照：终稿行照常 'final'（同 run source=user）
       const final = rows.find((r) => r.requestId === 'reply-m1');
       expect(final?.delivered).toBe('final');
     } finally {
@@ -2851,7 +2862,7 @@ describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
       // 幂等：第二封信（不同 origin）不覆盖首见固化值
       await conv.receiveEnvelope(makeEnvelope({
         uuid: '0198b2c1-7a2e-7d1e-9f0a-b30000000001', requestId: 'b3-r2', sender: 'user', to: 'alpha', kind: 'message', 
-        payload: { text: '第二封', meta: { origin: 'viewer' } },
+        payload: { text: '第二封', meta: { origin: 'direct' } },
       }), { fresh: true });
       expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('task');
     } finally {
@@ -2893,7 +2904,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 
-  it('机制轮之后用户首信落 viewer（会话来由到达才固化）', async () => {
+  it('机制轮之后用户首信落 direct（会话来由到达才固化；cr-1889 改词 viewer→direct）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -2906,9 +2917,9 @@ describe('cr-1377 会话来由与账本头基数词', () => {
       expect(fs.existsSync(unitFile)).toBe(false);
       await conv.receiveEnvelope(makeEnvelope({
         uuid: SID, requestId: 'c1377-m2b', sender: 'user', to: 'alpha', kind: 'message', 
-        payload: { text: '用户来了', meta: { origin: 'viewer' } },
+        payload: { text: '用户来了', meta: { origin: 'direct' } },
       }), { fresh: true });
-      expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('viewer');
+      expect((JSON.parse(fs.readFileSync(unitFile, 'utf-8')) as { origin?: string }).origin).toBe('direct');
     } finally {
       await dispose(fibers);
     }
@@ -2931,12 +2942,12 @@ describe('cr-1377 会话来由与账本头基数词', () => {
       const rows = readLedger(dir).rows;
       expect(rows.some((r) => r.requestId === 'c1765-ev1' && r.origin === 'subagent')).toBe(true);
       expect(fs.existsSync(path.join(dir, 'session.json'))).toBe(false);
-      // 其后用户首信到达 → 正常落 viewer（身份面未被回执占用）
+      // 其后用户首信到达 → 正常落 direct（身份面未被回执占用；cr-1889 改词）
       await conv.receiveEnvelope(makeEnvelope({
         uuid: SID, requestId: 'c1765-ev2', sender: 'user', to: 'alpha', kind: 'message',
-        payload: { text: '用户来了', meta: { origin: 'viewer' } },
+        payload: { text: '用户来了', meta: { origin: 'direct' } },
       }), { fresh: true });
-      expect((JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('viewer');
+      expect((JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('direct');
     } finally {
       await dispose(fibers);
     }
@@ -2965,15 +2976,19 @@ describe('cr-1377 会话来由与账本头基数词', () => {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ origin: 'archive', recordedAt: new Date().toISOString() }));
       const origins: Array<string | undefined> = [];
-      ctx.on('loop/after-run', (request: { agent?: string; origin?: string }) => {
-        if (request.agent === 'alpha') origins.push(request.origin);
+      const snaps: Array<string | undefined> = [];
+      ctx.on('loop/after-run', (request: { agent?: string; origin?: string; sessionOrigin?: string }) => {
+        if (request.agent === 'alpha') { origins.push(request.origin); snaps.push(request.sessionOrigin); }
       });
       await conv.receiveEnvelope(makeEnvelope({
         uuid: SID, requestId: 'c1377-m3', sender: 'agent', to: 'alpha', kind: 'message', 
-        payload: { text: '委托轮' },
+        payload: { text: '委托轮', meta: { origin: 'direct' } },
       }), { fresh: true });
-      // 盘面 archive 非会话来由 → 不冒充；本轮无 meta.origin 且 sender=agent → 退本轮兜底 viewer
-      expect(origins).toEqual(['viewer']);
+      // 盘面 archive 非会话来由 → 不冒充（cr-1889 压顶撤销后 run 成因只来自信封：
+      // 本轮 direct 就是 direct——此前被会话身份顶成 archive/viewer）
+      expect(origins).toEqual(['direct']);
+      // 会话身份透传位（cr-1889）：毒化词经 sessionOriginOf 归一为缺席——不透传、不污染
+      expect(snaps).toEqual([undefined]);
     } finally {
       await dispose(fibers);
     }
@@ -3952,7 +3967,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       const first = conv.receiveEnvelope(msg(C, 'm0', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
-      const out = await conv.deliver('alpha', '排队问', { conversationId: C, requestId: 'q1', delivery: 'queue' });
+      const out = await conv.deliver('alpha', '排队问', { sender: 'user', conversationId: C, requestId: 'q1', delivery: 'queue', meta: { origin: 'direct' } });
       expect(out).toEqual({ kind: 'queued', handle: C + '~alpha' });
       release();
       await first;
@@ -4034,7 +4049,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
     try {
       const C = 'u-cr1636-silent';
-      const out = await conv.deliver('alpha', '便签：记一下', { conversationId: C, requestId: 'note-1', delivery: 'silent' });
+      const out = await conv.deliver('alpha', '便签：记一下', { sender: 'user', conversationId: C, requestId: 'note-1', delivery: 'silent', meta: { origin: 'direct' } });
       expect(out).toEqual({ kind: 'ledgered', handle: C + '~alpha' });
       expect(chatMessages).toHaveLength(0);
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', C)).rows;
@@ -4114,4 +4129,135 @@ describe('G7 执行面边界：runMeta 不含非本 run 来源的 inboundRequest
       await dispose(fibers);
     }
   }, 20_000);
+});
+
+// cr-1889（run-origin-vocabulary-plan）：缺省章退役——origin 只答「本轮为何存在」，
+// 缺席不猜（loop 最后防线盖 mechanism + warn = 判无人）；会话身份经 sessionOrigin
+// 独立透传，不再压过来由；话语投递 sender 必填；事件分流位不收话语词。
+describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sessionOrigin 透传）', () => {
+  const seen: Array<{ origin?: string; sessionOrigin?: string; source?: string }> = [];
+  const collect = (ctx: Context) => {
+    ctx.on('loop/after-run', (req: { agent?: string; origin?: string; sessionOrigin?: string; source?: string }) => {
+      if (req.agent === 'alpha') seen.push({ origin: req.origin, sessionOrigin: req.sessionOrigin, source: req.source });
+    });
+  };
+
+  it('分流闸：deliver 传话语词 origin=direct → throw、零信封出站、零行落账（类型面 @ts-expect-error 同锁）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      await expect(conv.deliver('alpha', '用户发言', {
+        // @ts-expect-error cr-1889 类型闸：DeliverOptions.origin 收窄为 EventOrigin——话语词 direct 编译即红
+        origin: 'direct', conversationId: 'u-cr1889-gate', requestId: 'g-direct-1',
+      })).rejects.toThrow(/不收话语词/);
+      expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', 'u-cr1889-gate'))).toBe(false); // 零行落账
+      const spy = vi.spyOn(conv, 'sendEnvelope').mockResolvedValue(undefined as never);
+      try {
+        await expect(conv.deliver('beta', '用户发言', {
+          // @ts-expect-error 同上（跨壳路径也在分流前 throw）
+          origin: 'direct', conversationId: 'alpha~beta', requestId: 'g-direct-2',
+        })).rejects.toThrow(/不收话语词/);
+        expect(spy).not.toHaveBeenCalled(); // 零信封出站
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('话语投递 sender 必填：缺席 → throw、零行落账（此前缺省猜 user）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      await expect(conv.deliver('alpha', '无主发言', { conversationId: 'u-cr1889-nosender' }))
+        .rejects.toThrow(/缺 sender/);
+      expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', 'u-cr1889-nosender'))).toBe(false);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('任务会话里 sender=user 发言（修 H1）：request.origin=direct、sessionOrigin=task 独立透传（不再被身份压顶）', async () => {
+    seedAgent('alpha');
+    seen.length = 0;
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    collect(ctx);
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-c18890000001';
+      conv.writeSessionSnapshot(SID, { origin: 'task' });
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'cr1889-op-1', sender: 'user', to: 'alpha', kind: 'message',
+        payload: { text: '运营者介入', meta: { origin: 'direct' } },
+      }), { fresh: true });
+      expect(seen.at(-1)).toMatchObject({ origin: 'direct', sessionOrigin: 'task', source: 'user' });
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
+      expect((JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('task'); // 首见固化不被运营者发言改写
+      const rows = readLedger(dir).rows;
+      expect(rows.find((r) => (r as { type?: string }).type === 'run-end')?.origin).toBe('direct'); // run-end 行按本轮来由记账
+      expect(rows.find((r) => r.requestId === 'reply-cr1889-op-1')?.delivered).toBe('final');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('话语缺席 meta.origin（存量信封）：origin=mechanism（fail-closed）、sessionOrigin 缺席；用户轮终稿仍打 final', async () => {
+    seedAgent('alpha');
+    seen.length = 0;
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    collect(ctx);
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-c18890000002';
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'cr1889-absent-1', sender: 'agent', to: 'alpha', kind: 'message',
+        payload: { text: '旧版委托轮' },
+      }), { fresh: true });
+      expect(seen.at(-1)).toMatchObject({ origin: 'mechanism', sessionOrigin: undefined, source: 'agent' });
+      expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'))).toBe(false); // 缺席不是会话身份
+      const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', SID)).rows;
+      expect(rows.find((r) => (r as { type?: string }).type === 'run-end')?.origin).toBe('mechanism');
+      expect(rows.filter((r) => r.role === 'agent' && r.run !== undefined).every((r) => r.delivered === undefined)).toBe(true); // 修 H3：委托轮终稿不打 final
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('WebUI 新建 singles 首信（meta.origin=direct）→ session.json.origin=direct；其后 timer 轮 sessionOrigin=direct、origin=timer', async () => {
+    seedAgent('alpha');
+    seen.length = 0;
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    collect(ctx);
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-c18890000003';
+      await conv.receiveEnvelope(makeEnvelope({
+        uuid: SID, requestId: 'cr1889-single-1', sender: 'user', to: 'alpha', kind: 'message',
+        payload: { text: '首信', meta: { origin: 'direct' } },
+      }), { fresh: true });
+      expect((JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('direct');
+      expect(seen.at(-1)).toMatchObject({ origin: 'direct', sessionOrigin: 'direct', source: 'user' });
+      await conv.receiveEnvelope(makeEventEnvelope({ uuid: SID, requestId: 'cr1889-timer-1', to: 'alpha', origin: 'timer', text: '定时轮' }), { fresh: true });
+      expect(seen.at(-1)).toMatchObject({ origin: 'timer', sessionOrigin: 'direct', source: 'event' }); // 修 H6：身份随会话，不随本轮来由翻转
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
+  it('存量 session.json.origin=viewer 读侧兼容（修 H6）：sessionOrigin 归一为 direct；写侧不改写盘', async () => {
+    seedAgent('alpha');
+    seen.length = 0;
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    collect(ctx);
+    try {
+      const SID = '0198b2c1-7a2e-7d1e-9f0a-c18890000004';
+      // 存量盘面形态（旧词）——直写文件模拟 cr-1889 前首见固化的 session.json
+      const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ origin: 'viewer', recordedAt: new Date().toISOString() }));
+      await conv.receiveEnvelope(makeEventEnvelope({ uuid: SID, requestId: 'cr1889-legacy-1', to: 'alpha', origin: 'timer', text: '定时轮' }), { fresh: true });
+      expect(seen.at(-1)).toMatchObject({ origin: 'timer', sessionOrigin: 'direct' });
+      expect((JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('viewer'); // 事件轮不触快照重写（读侧兼容即可）
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
 });

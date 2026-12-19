@@ -88,9 +88,12 @@ export interface StreamMeta {
   agent?: string;
   conversationId?: string;
   sender?: string;
+  /** 本轮说话人拓扑（cr-1889：run-started 帧携带 LoopRunRequest.source——前端 / 订阅面据此分辨人机，不再从 origin 反推） */
   source?: string;
   /** run 成因（cr-1238 B5）：run-started 帧携带——前端直播面消费 */
   origin?: string;
+  /** 会话身份（cr-1889）：run-started 帧携带 LoopRunRequest.sessionOrigin——会话为何存在，与 origin（本轮为何存在）正交 */
+  sessionOrigin?: string;
   runId?: string;
   stepId?: string;
   /** run 机制旗标透传（cr-1188）：run-started 帧携带 LoopRunRequest.meta 全程——

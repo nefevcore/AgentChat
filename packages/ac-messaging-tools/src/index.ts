@@ -361,6 +361,9 @@ export function apply(ctx: Context) {
           await ctx.conversation.deliver(to, message, {
             sender: from,
             conversationId: convKey,
+            // run 成因显式 'direct'（cr-1889）：send_agent 是 Agent 端点直接发言——
+            // **不走 options.origin**（那是事件分流位，误投 = 用户侧发言静默成事件）
+            meta: { origin: 'direct' },
           });
           return {
             ok: true,
@@ -406,6 +409,9 @@ export function apply(ctx: Context) {
           sender: from,
           conversationId: convKey,
           delivery: args.wait === true ? 'queue' : 'steer',
+          // run 成因显式 'direct'（cr-1889）：委托轮 = 发起 Agent 端点直接发言——
+          // 此前缺省被盖 viewer：终稿打 delivered:'final'（H3）、人机不可辨
+          meta: { origin: 'direct' },
           ...(history && history.length > 0 ? { history } : {}),
           // 完成回执的发起会话键（cr-712）：跨壳投递时随信封携带——对端
           // 终稿回信据此转投发起会话（cr-711 同语义），不唤醒对桶互答。

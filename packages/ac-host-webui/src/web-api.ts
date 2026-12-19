@@ -24,7 +24,7 @@ import * as path from 'node:path';
 import { assembleSessionView, conversationDirs, deleteConversationRow, historyView, normalizeAttachments, pageByTurns, runStepsOf, truncateConversation, type JournalToolResult, type LedgerAttachment } from 'ac-ledger';
 import { listAgentIds, readAgentConfig, isPresetId, materializedChildIds } from 'ac-agents-core';
 import { pairIncludes, isAgentIdentity } from 'ac-conv-keys'; // 端点谓词/键词法单源（cr-1238 B3——isAgentIdentity 本体迁键库）
-import { respondersOf } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1366 单源）
+import { humanReachable } from 'ac-agents'; // conv-scope 批3：无人桶写键 fail-loud 门（cr-1889 人可达谓词——无 run 上下文读面，只走键形）
 import { pairKey, takeUnread, clearUnread } from 'ac-core-utils';
 import type { Delivery } from 'ac-envelope-core';
 import { registerOpsFace, activeRunsOf, DEFAULT_CATALOG_FILE, type FaceOpsDeps } from './face-ops.ts';
@@ -119,7 +119,7 @@ interface SessionMetaRow {
 export interface WebApiDeps {
   /** user 壳桩（R-2——deliver 的投递执行体） */
   user: {
-    send(agentId: string, text: string, options?: { uuid?: string; requestId?: string; model?: string; delivery?: Delivery; attachments?: LedgerAttachment[] }): Promise<{ uuid: string; dispatched: unknown[] }>;
+    send(agentId: string, text: string, options?: { uuid?: string; requestId?: string; model?: string; delivery?: Delivery; attachments?: LedgerAttachment[]; origin?: 'direct' }): Promise<{ uuid: string; dispatched: unknown[] }>;
     /** user 域出站行直写（cr-1547：face-shell ask 作答出站行） */
     writeOutbound(uuid: string, text: string, options?: { requestId?: string; attachments?: LedgerAttachment[]; payload?: Record<string, unknown> }): Promise<string>;
   };
@@ -247,6 +247,10 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
           ...(model !== undefined ? { model } : {}),
           ...(delivery !== undefined ? { delivery } : {}),
           ...(attachments !== undefined ? { attachments } : {}),
+          // run 成因恒 'direct'（cr-1889 发信点显式）：WebUI 发言 = 用户端点直接发言——
+          // 新建 singles 首信即固化 session.json.origin='direct'（修 H6：同一会话里用户轮
+          // 判有人、timer / interaction 轮判无人）
+          origin: 'direct',
         });
         // 前端对返回值无消费（fire-and-forget + 超时容错）；返回主线程一形状
         return { kind: 'run', uuid: result.uuid };
@@ -687,7 +691,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         }
         // cr-1083 conv-scope 批3：无人桶写键 fail-loud——会话键是用户偏好
         // 载体，无人桶无用户偏好可写（防 UI 再造残值；壳侧 Shim.set 同姿态）
-        if (!respondersOf(conversationId)) {
+        if (!humanReachable(conversationId)) {
           throw new Error('会话设置仅有人会话可写（无人桶无用户偏好——键不参与决策，写面拒收）');
         }
         const patch = p.patch;

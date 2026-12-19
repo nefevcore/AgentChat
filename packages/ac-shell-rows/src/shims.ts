@@ -774,7 +774,9 @@ export class GroupShim extends Service {
     // 会随到达率延长在途 run（上下文单调增长、有 pending 即不收束——
     // cr-1291 雪崩形态）；cr-1542 缺省翻转为 queue 时本扇出点未经裁决随动，
     // 此处补裁决并把 intent 写进信封（缺省再变不再牵连）。
-    const payload = { text: content, broadcast: true, delivery: 'queue' as const };
+    // run 成因显式 'direct'（cr-1889）：群发言 = 端点直接发言（与宿主 group/send 同词——
+    // 两路扇出面恒同步；缺席会被壳侧盖 mechanism 判无人）
+    const payload = { text: content, broadcast: true, delivery: 'queue' as const, meta: { origin: 'direct' } };
     const triggered: string[] = [];
     for (const member of group.members) {
       if (member === from) continue;

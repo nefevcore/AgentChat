@@ -1,5 +1,6 @@
 // ============================================================
-// ac-agent-loop/src/contract.ts —— Agent 循环域契约（纯类型，零运行时）
+// ac-agent-loop/src/contract.ts —— Agent 循环域契约（纯类型 + 一张话语成因词表常量
+// SPEECH_ORIGINS——类型闸与运行时闸同源，cr-1889；除此之外零运行时）
 //
 // 契约归属 owning package：谁提供 ctx.agentLoop，谁声明本域类型与
 // loop/* 事件（events.ts）。跨域词汇（LlmMessage/LlmToolCall/
@@ -13,6 +14,7 @@
 //   · 工具执行走 ctx.tools.execute，自动获得 tool/before-execute
 //     拦截链 —— 循环不重新实现工具拦截。
 // ============================================================
+import type { SessionOrigin } from 'ac-agents';
 import type { LlmMessage, LlmToolCall, LlmUsage } from 'ac-llm';
 import type { ToolResult } from 'ac-tools';
 
@@ -39,20 +41,34 @@ export interface FrozenPromptSection {
 export type LoopSource = 'user' | 'agent' | 'event';
 
 /**
+ * 话语成因词单源（cr-1889）：端点直接发言——「本轮为何存在」= 某端点对某端点
+ * 说了话（user 直答 / Agent 委托 / 群成员发言同词：谁在说由 source + sender
+ * 分辨，origin 不复述）。两道闸同源派生：类型闸（DeliverOptions.origin 收窄为
+ * EventOrigin）+ 运行时闸（deliver 分流前对话语词 throw——各消费方自声明的
+ * 窄接口 origin?: string 编译期闸不覆盖）。
+ */
+export const SPEECH_ORIGINS = ['direct'] as const;
+export type SpeechOrigin = (typeof SPEECH_ORIGINS)[number];
+
+/**
  * run 成因（cr-1238 B5——与 source 正交的机制维度）：哪台因果机器点的火。
  * source 是拓扑（谁发的），origin 是机制（为何存在）——cr-1179 病根即
- * 机制注入混在 source='user' 里无法分辨。触发面自带声明；loop 入口对
- * 缺席者按 source 盖缺省章（'user'→viewer / 'agent'→viewer / 'event'→mechanism）。
- * 旧 run 无 origin：消费面反推降级（B1 表 C）。'inbound'（cr-1403）= 入向
- * 通道判定 run 成因——首信带此词即入 SESSION_ORIGINS 判「无人」会话身份。
+ * 机制注入混在 source='user' 里无法分辨。触发面自带声明：话语 = 信封
+ * payload.meta.origin（发信点显式写 'direct' / 任务首信 'task' / 'subagent'），
+ * 事件 = EventEnvelope.origin（必填，cr-1520）；缺席不猜——loop 入口最后防线
+ * 盖 'mechanism' + warn（未知 = 无人 = fail-closed，cr-1889 极性翻转，取代
+ * cr-1238 的「按 source 盖 viewer」缺省章）。'inbound'（cr-1403）= 入向通道
+ * 判定 run 成因——首信带此词即入 SESSION_ORIGINS 判「无人」会话身份。
+ * 会话身份（session.json.origin）是另一个事实，经 sessionOrigin 独立透传，
+ * 不再压进本字段。
  */
 export type RunOrigin =
-  | 'viewer'      // 用户直答（含委托发起）
+  | SpeechOrigin // 端点直接发言（人 / 机由 source 分辨）
   | 'timer'       // 定时唤醒
   | 'archive'     // 归档整理
   | 'subagent'    // 子 Agent 任务（铸子身份路径——子壳内 run 的成因）
   | 'task'        // agent 端点任务 session 首信（target 形态：向既有 Agent
-                 // 开新 uuid session 的首信，对偶 'viewer' = user 端点首信；
+                 // 开新 uuid session 的首信，对偶 'direct' = 端点首信；
                  // cr-1364 B0 铺词，落地批 B4）
   | 'inbound'     // 入向通道判定 run（cr-1403 P1.5：外部 IM 消息触发的判定
                  // 会话——判定 run 判「无人」走无人兜底，非用户直答）
@@ -63,7 +79,10 @@ export type RunOrigin =
   | 'plugin'      // 插件续跑信（cr-1520 批 A5：插件装卸后宿主注入的续跑事件——
                   // EventEnvelope.origin 词，原以 sender:'host' 伪造投递）
   | 'dream'       // dream 整理轮（cr-1520 批 A5：ac-memory/dream.ts 已在用的类型外泄词入表）
-  | 'mechanism';  // 其余机制注入（技能加载/上下文注入/记忆等）
+  | 'mechanism';  // 其余机制注入（技能加载/上下文注入/记忆等）；loop 入口最后防线缺省词
+
+/** 事件成因词 = RunOrigin 去掉话语词（EventEnvelope.origin / DeliverOptions.origin 的合法值） */
+export type EventOrigin = Exclude<RunOrigin, SpeechOrigin>;
 
 export interface LoopRunRequest {
   /**
@@ -113,7 +132,7 @@ export interface LoopRunRequest {
   /**
    * 信封拓扑（L3）：发送方身份 + 会话键。
    * M19 全对键桶模型：user 只是端点之一，不再特殊化——
-   *   · sender = 发送方端点 id（用户直答 = viewer 虚拟 Agent id；
+   *   · sender = 发送方端点 id（用户直答 = user 虚拟 Agent id；
    *     委托 = 发起 Agent id；机制触发 = 目标自身，自会话语义）；
    *   · source = 拓扑类（'user' 直答 / 'agent' 委托 / 'event' 机制触发）；
    *   · conversationId 是会话归属键——对桶 `pairKey(a, b)`（排序 `~`
@@ -123,11 +142,20 @@ export interface LoopRunRequest {
   /** 发送方拓扑类（缺省按 sender 推导：未知 id 视作 'user'） */
   source?: LoopSource;
   /**
-   * run 成因（cr-1238 B5）：触发面自带声明；缺席 = loop 入口按 source 盖
-   * 缺省章（user/agent→viewer、event→mechanism）。随账本 run 行持久化
-   * （读侧消费面从行读——归档文案/计时锚/回放），不外漏进 provider。
+   * run 成因（cr-1238 B5）：触发面自带声明（话语 = 信封 meta.origin / 事件 =
+   * 信封本体 origin）；缺席 = loop 入口最后防线盖 'mechanism' + warn（cr-1889
+   * 极性翻转：未知 = 无人 = fail-closed）。随账本 run 行持久化（读侧消费面从
+   * 行读——归档文案/计时锚/回放），不外漏进 provider。
    */
   origin?: RunOrigin;
+  /**
+   * 会话身份（cr-1889）：这个会话为何存在——session.json.origin 首见固化的
+   * SESSION_ORIGINS 词（ac-agents sessionOriginOf 归一后的值；对桶键 / 机制轮
+   * 首信 / 存量无快照 = 缺席）。与 origin（本轮为何存在）正交：门的应答可达
+   * 判定 / 审批臂选择 / auto-title 读它，会话身份不再压过来由。壳 driveRun
+   * 装配（ToolCall.sessionOrigin / run-started 帧透传）；宿主直调缺席。
+   */
+  sessionOrigin?: SessionOrigin;
   /** 会话归属键（缺省 = pairKey(sender, agent) 即直答对桶；群/独立显式传键） */
   conversationId?: string;
   /**

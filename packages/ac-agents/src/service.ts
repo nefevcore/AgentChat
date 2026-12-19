@@ -123,60 +123,101 @@ export function conversationFormOf(
 }
 
 /**
- * 会话是否有应答者（D2 无人场景交互判定单源，cr-1366）：把「问人可达吗」
- * 从纯键形判定升级为「键形 + run 成因」双输入——uuid 会话三态同形
- * （user 开的 singles / user 发起者任务 / Agent 发起者任务），形状不再
- * 分辨得出答者是谁，须读元信息。
+ * 会话来由词（cr-1377；cr-1889 改词 viewer→direct）：RunOrigin 里描述「这个会话
+ * 为何存在」的子集——端点首信（direct：user 开的 singles / 运营者介入）/ agent
+ * 端点任务首信（task / subagent）/ 入向通道判定会话首信（inbound——cr-1403
+ * P1.5：外部 IM 判定 run 的会话来由，判「无人」）。其余 origin（timer / archive /
+ * goal / job / bench / interaction / mechanism / dream …）描述「本轮为何触发」，
+ * 可发生在任何既有会话上，**不是会话身份**。白名单而非黑名单：新机制词加入
+ * RunOrigin 时默认不污染会话身份。
+ * 消费方：conversation.recordSessionOrigin 只固化会话来由（机制轮首信不写
+ * session.json）；driveRun 经 LoopRunRequest.sessionOrigin 独立透传——门臂 /
+ * 可达判定 / auto-title 读它，本轮来由（origin）不再被它压顶。
+ */
+const SESSION_ORIGINS: ReadonlySet<string> = new Set(['direct', 'task', 'subagent', 'inbound']);
+
+export type SessionOrigin = 'direct' | 'task' | 'subagent' | 'inbound';
+
+/** 读侧兼容（cr-1889）：cr-1889 前首见固化的 session.json.origin = 'viewer'（user 端点
+ *  首信旧词）→ 归一 'direct'；写侧只写新词（落盘恒经 sessionOriginOf 取值） */
+const LEGACY_SESSION_ORIGINS: ReadonlyMap<string, SessionOrigin> = new Map([['viewer', 'direct']]);
+
+/** 会话来由归一（读侧单源）：白名单词原样、存量 'viewer' → 'direct'；非会话来由 = undefined */
+export function sessionOriginOf(origin: string | undefined): SessionOrigin | undefined {
+  if (origin === undefined) return undefined;
+  if (SESSION_ORIGINS.has(origin)) return origin as SessionOrigin;
+  return LEGACY_SESSION_ORIGINS.get(origin);
+}
+
+/**
+ * 此刻人可达吗（cr-1889——「问人可达吗」的派生谓词，取代 cr-1366 respondersOf
+ * 「用机制词答应答问题」）：由键形 + 会话身份 + 本轮说话人三事实派生，不再由
+ * 任何单个 run 成因词代答（origin 一词答两问的病根：H1 任务会话里运营者说话
+ * 被判无人、H5 缺省 viewer 让「发信点忘了写」≡「确认有人」）。
  *
- *   · pair 形（a~b / a~a / g-<gid>~member）：键形词法——任一段 'user' 即
- *     有人（a~user 两向同判）；其余无人。**origin 不参与**：agent~agent
- *     委托 run 的 origin 也是 viewer（loop 入口盖缺省章），不代表有人。
- *   · uuid 形（独立会话 / 任务 session）：按**会话来由**判——'viewer' =
- *     用户端发起（有人）；'task' / 'subagent' = agent 端点发起（无人）。
- *     调用方应传会话身份（session.json 首见固化的 SESSION_ORIGINS 词），
- *     本轮来由（timer / archive …）不是会话身份——传错即判错（cr-1377 前
- *     conversation 三档读面把本轮 origin 顶上来，机制轮先到的存量会话被
- *     判无人：ask_questions 不挂 / approval 挂超时兜底，cr-1375 §1.3）。
- *     origin 缺席 = 存量（cr-1120 前无 origin 面）→ 键形降级：单段历来
- *     视为用户独立会话（有人）。
- *   · group / plain（裸 agent id 直连 run）：M19 用户直答面，有人。
+ *   · pair 形（a~b / a~a）：键形词法——任一段 'user' 即有人（a~user 两向同判）；
+ *     其余无人。群成员流（gid~member：左段在册群 ∧ 右段是其成员——键面与普通
+ *     pair 同形，语义问名册 opts.group）恒不可达：裁决 #4，群是广播面，不设审批
+ *     应答面——群内要人裁的调用 fail-closed，靠预授权解锁。名册缺席（无 run 上下文
+ *     的读面）退词法：成员恒 Agent、不含 user 段，同判不可达。
+ *   · uuid 形（独立会话 / 任务 session）按**会话身份 + 本轮说话人**判：
+ *       会话身份 direct（含存量 viewer）→ 确证可达（用户开的会话，含其中 timer /
+ *         interaction 轮，修 H6）；
+ *       task / subagent / inbound ∧ source='user' → 确证可达（运营者刚在本轮说话，
+ *         修 H1 / H2）；∧ source=agent/event → 不可达（委派只认发起会话授权，
+ *         cr-1394；判定会话来信者在通道另一端）；
+ *       身份缺席（存量 / 毒化词）∧ source='user' → **未确证可达**（有人在说、身份
+ *         未确证——开卡但挂 noReply deadline，保留 cr-1366 超时保险，裁决 #6）；
+ *         ∧ source=agent/event → 不可达（极性翻转：原 origin 缺席 → 判有人）；
+ *       source 缺席（无 run 上下文的读面）→ 确证可达（键形降级：单段历来视为
+ *         用户独立会话——humanPresentOf 行为不变，cr-1079）。
+ *   · group / plain（裸 agent id 直连 run）：M19 用户直答面，可达。
  *
  * Agent id 禁 `~`（assertAgentId），键形判定构造性可靠。纯查询零会话状态。
  */
-/**
- * 会话来由词（cr-1377）：RunOrigin 里描述「这个会话为何存在」的子集——
- * user 端点首信（viewer）/ agent 端点任务首信（task / subagent）/ 入向通道
- * 判定会话首信（inbound——cr-1403 P1.5：外部 IM 判定 run 的会话来由，判
- * 「无人」）。其余 origin（timer / archive / goal / job / bench / interaction /
- * mechanism / dream …）描述「本轮为何触发」，可发生在任何既有会话上，
- * **不是会话身份**。白名单而非黑名单：新机制词加入 RunOrigin 时默认不
- * 污染会话身份。
- * 消费方：conversation.recordSessionOrigin 只固化会话来由（机制轮首信不写
- * session.json）；三档读面把「会话身份」与「本轮来由」分发给不同消费方。
- */
-const SESSION_ORIGINS: ReadonlySet<string> = new Set(['viewer', 'task', 'subagent', 'inbound']);
+export type HumanReach = 'confirmed' | 'unconfirmed' | 'none';
 
-export type SessionOrigin = 'viewer' | 'task' | 'subagent' | 'inbound';
-
-export function isSessionOrigin(origin: string | undefined): origin is SessionOrigin {
-  return origin !== undefined && SESSION_ORIGINS.has(origin);
+/** 可达判定的可选输入：无 run 上下文的读面传空（只走键形与「身份缺席」档） */
+export interface HumanReachOptions {
+  /** 会话身份（session.json.origin 原值——存量 'viewer' 读侧兼容） */
+  sessionOrigin?: string;
+  /** 本轮说话人拓扑（LoopSource：'user' / 'agent' / 'event'）；缺席 = 无 run 上下文 */
+  source?: string;
+  /** 群名册面（壳 GroupShim / 宿主 group 行的 get(id) → 群配置）；缺席 = 成员流退词法 */
+  group?: { get(id: string): { members?: readonly string[] } | undefined };
 }
 
-export function respondersOf(conversationId: string | undefined, origin?: string): boolean {
-  if (!conversationId) return false;
+export function humanReachOf(conversationId: string | undefined, opts: HumanReachOptions = {}): HumanReach {
+  if (!conversationId) return 'none';
   const s = parseKey(conversationId);
-  if (s.shape === 'pair') return s.left === 'user' || s.right === 'user';
-  if (s.shape === 'uuid') return origin === undefined ? true : origin === 'viewer';
-  return true;
+  if (s.shape === 'pair') {
+    const group = opts.group?.get(s.left);
+    if (group !== undefined && (group.members ?? []).includes(s.right)) return 'none';
+    return s.left === 'user' || s.right === 'user' ? 'confirmed' : 'none';
+  }
+  if (s.shape === 'uuid') {
+    if (sessionOriginOf(opts.sessionOrigin) === 'direct') return 'confirmed';
+    if (opts.source === 'user') {
+      return sessionOriginOf(opts.sessionOrigin) === undefined ? 'unconfirmed' : 'confirmed';
+    }
+    if (opts.source !== undefined) return 'none';
+    return 'confirmed'; // 无 run 上下文的读面：键形降级（单段 = 用户独立会话，cr-1079 行为不变）
+  }
+  return 'confirmed';
+}
+
+/** 人可达（三档归一：确证 / 未确证皆可达——要分档的消费方读 humanReachOf） */
+export function humanReachable(conversationId: string | undefined, opts: HumanReachOptions = {}): boolean {
+  return humanReachOf(conversationId, opts) !== 'none';
 }
 
 /**
- * conversationId → 是否有人类参与（cr-1079 权限门 D7 判定单源；cr-1366 起为
- * respondersOf 的键形降级薄包装——无 run 成因可用时的读面，行为与 cr-1079
- * 完全一致）。有 origin 的调用点应直接用 respondersOf 传 origin。
+ * conversationId → 是否有人类参与（cr-1079 权限门 D7 判定单源；cr-1889 起为
+ * humanReachable 的无 run 上下文薄包装——键形 + 「身份缺席」档，行为与 cr-1079
+ * 完全一致）。有会话身份 / 说话人可读的调用点直接用 humanReachOf 分档。
  */
 export function humanPresentOf(conversationId: string | undefined): boolean {
-  return respondersOf(conversationId);
+  return humanReachable(conversationId);
 }
 
 /**

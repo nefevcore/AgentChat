@@ -23,9 +23,10 @@
 //     allow 注 sandbox-access（cr-1248
 //     「知情通过即 full」——持久预授权免弹卡但保留沙箱检查；含无人桶：运营者
 //     预授权，问不出的问题不问）/ s=deny 拒绝 /
-//     s=ask → 无人桶（humanPresentOf === false：self/agent~agent/g~member
-//     ——问人不可达）→ 拒（D7 fail-closed：仅压「要弹卡」这一格，预授权
-//     层照常生效）；有人桶 → durableInteraction approval 审批卡 → 批准
+//     s=ask → 不可达（humanReachOf === 'none'：self/agent~agent/群成员流/
+//     任务·判定会话的 agent·event 轮——问人不可达，cr-1889）→ 拒（D7 fail-closed：
+//     仅压「要弹卡」这一格，预授权层照常生效）；可达 → durableInteraction
+//     approval 审批卡（未确证档挂 noReply 超时）→ 批准
 //     （call/run）→ 变异 call.access='full-access' 放行（弹卡 payload 含
 //     完整命令 = 知情授权，弹卡 full 注入点）/ 拒绝·超时 → 拒 / run 中止
 //     （等待面与 call.signal 竞速，cr-1643）→ 卡片留存（可恢复检查点）+ 拒。
@@ -35,7 +36,7 @@
 import type { Context } from '@agentchat/cordis';
 import type { LoopRunCall, LoopRunResult } from 'ac-agent-loop';
 import type { ToolCall, ToolExecution, ToolResult } from 'ac-tools';
-import { respondersOf } from 'ac-agents';
+import { humanReachOf, sessionOriginOf, type HumanReach } from 'ac-agents'; // 人可达谓词（cr-1889：键形 + 会话身份 + 说话人三事实派生）+ 会话身份归一
 import { pickLayered, settingLayers, type SettingHit } from 'ac-agents-core'; // 设置分层解析单源（cr-1561）
 import { NO_REPLY_TIMEOUT_MS } from 'ac-durable-interaction';
 import type { JsonValue, DurableInteraction } from 'ac-durable-interaction';
@@ -103,6 +104,19 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   }
 
   /**
+   * 裁决臂键（cr-1889）：'subagent' = 同壳子任务臂（cr-1394 只认发起会话快照）/
+   * 'inbound' = 任务会话快照臂（cr-1495 模板物化）；undefined = 标准链。键 = 会话身份
+   * call.sessionOrigin——事件轮（timer / job）落进 subagent 会话时 origin 是事件词，
+   * 按 origin 判臂会漏到标准链吃 Agent 层 allow（压顶撤销后暴露）。换代窗口在途
+   * run 无 sessionOrigin → 退回 call.origin ∈ {subagent, inbound}（压顶时代等价旧判定）。
+   */
+  function armOf(call: ToolCall): 'subagent' | 'inbound' | undefined {
+    if (call.sessionOrigin === 'subagent' || call.sessionOrigin === 'inbound') return call.sessionOrigin;
+    if (call.sessionOrigin !== undefined) return undefined;
+    return call.origin === 'subagent' || call.origin === 'inbound' ? call.origin : undefined;
+  }
+
+  /**
    * 设置链合成（cr-1079 四层，cr-1561 收口到设置分层解析单源）：会话键
    * approval（convSettings——第一层）> Agent settings ['permission-gate'].onAsk
    *（settingsOf——第二层）> 全局 config settings['permission-gate'].onAsk
@@ -115,6 +129,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    */
   function onAskOf(call: ToolCall): { value: OnAsk; layer: string; strength?: AllowStrength } {
     const cid = call.conversationId;
+    const arm = armOf(call);
     const snapshotApprovalOf = (uuid: string): string | undefined => {
       const conv = ctx.get('conversation', false) as
         | { readSessionSnapshot?(uuid: string): { approval?: string } | undefined }
@@ -127,9 +142,11 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // 原链——发起会话没设过的，子任务按 Agent 层裁决（与 spawn 前的直觉一致）。
     // 未设 / ask（cr-1394 收紧）：**视为 ask**，不再落回 Agent 层——子任务只做
     // 发起会话明确授权过的事。Agent 层 onAsk:allow 是运营者给「有人会话免
-    // 弹卡」的配置，不构成对无人委派的授权；未设即未授权，由无人桶 D7 格
-    // fail-closed（respondersOf 判无人 → veto）。
-    if (call.origin === 'subagent' && cid !== undefined) {
+    // 弹卡」的配置，不构成对无人委派的授权；未设即未授权，由不可达 D7 格
+    // fail-closed（humanReachOf 判不可达 → veto）。
+    // 臂键（cr-1889）：call.sessionOrigin——会话身份；换代窗口在途 run 缺席 → 退回
+    // call.origin ∈ {subagent, inbound}（压顶时代 origin 即身份，等价旧判定）
+    if (arm === 'subagent' && cid !== undefined) {
       const v = snapshotApprovalOf(cid);
       const r = sessionOnAsk(v);
       if (r !== undefined) return { ...r, layer: '发起会话 approval（快照）' + (v === 'allow-full' ? ' = allow-full' : '') };
@@ -140,7 +157,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // 消费。快照带值 → 按值裁决；未带 → 走原链（模板未声明不改既有行为——
     // 区别于 subagent 臂的 cr-1394 收紧语义：模板是运营者通道配置，不是
     // 发起会话的临时授权面）。
-    if (call.origin === 'inbound' && cid !== undefined) {
+    if (arm === 'inbound' && cid !== undefined) {
       const v = snapshotApprovalOf(cid);
       const r = sessionOnAsk(v);
       if (r !== undefined) {
@@ -164,16 +181,16 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   }
 
   /**
-   * 有人桶审批：open approval 卡（payload {tool,args,need} 对齐前端
+   * 可达桶审批：open approval 卡（payload {tool,args,need} 对齐前端
    * pickApproval）→ 事件 + 轮询双保险等待 → 批准（scope run 记缓存）/
    * 拒绝 / 超时 / closed。close 兜底：等待面退出即终态（answered 未消费
    * 不会复活——防壳重启后悬置审批卡）。
    *
-   * cr-1366 超时兜底：**只对「未确证有人」的 run 挂 deadline**——origin 缺席
-   *（存量 uuid 会话，键形降级判有人但可能是任务会话）或 origin ≠ viewer（未来
-   * 若放开无人路径）。open 带 noReplyDeadlineMs，轮询超龄即 close('timeout')，
-   * closed 事件回流 observe → 拒（fail-closed：无人 = 不执行），不再永久挂死 run。
-   * origin === 'viewer' = 确证用户直答，维持现状（无 deadline，等用户）。
+   * cr-1366 超时兜底 → cr-1889 三档：**只对「未确证可达」档挂 deadline**（uuid ∧
+   * 会话身份快照缺席 ∧ source=user——有人在说、身份未确证，裁决 #6）。open 带
+   * noReplyDeadlineMs，轮询超龄即 close('timeout')，closed 事件回流 observe → 拒
+   *（fail-closed），不再永久挂死 run。确证可达（pair 含 user / sessionOrigin=direct /
+   * 任务·判定会话里 source=user）= 无 deadline 等用户；不可达档到不了这里（主门 veto）。
    *
    * cr-1643 甲：等待面与 call.signal 竞速——run 的中止（用户 stop）到达即
    * 以 aborted 退出并 close('aborted')。此前等待面不看 signal：loop 停在
@@ -220,7 +237,8 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
         tool: call.name,
         args: call.args ?? {},
         need: approvalNeedText(call.name, call.args ?? {}),
-        ...(call.origin !== 'viewer' ? { noReply: true, noReplyDeadlineMs: Date.now() + NO_REPLY_TIMEOUT_MS } : {}),
+        // cr-1889：仅未确证可达档挂 noReply deadline（确证可达无期限等用户；裁决 #6）
+        ...(reachOf(call) === 'unconfirmed' ? { noReply: true, noReplyDeadlineMs: Date.now() + NO_REPLY_TIMEOUT_MS } : {}),
         // cr-1643 乙：检查点标记（I2 / I6）——同一步的多个审批调用同组（step
         // = 归组键），stop 后卡片留作可恢复检查点；升级前遗留 answered 记录
         // 无此键，永不兑现（D6——防历史批准被当授权重放）
@@ -461,15 +479,16 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       // 判定层的 deny 诱发 20+ 次盲试与自签旁路。
       return veto(execution, `工具 ${call.name} 的审批请求被设置拒绝——裁决层：${s.layer}。该调用被 risk 自评为 ask（不在工具的低风险自评面内），解锁需运营者把该层改为 allow/ask；Agent 不应自行改写 agents/<id>/permission-gate.json（授权工件，工具面恒禁写）。`);
     }
-    // s = ask 且无应答者（respondersOf：self/agent~agent/g~member + uuid 任务
-    // 会话（origin≠viewer）——问人不可达）→ fail-closed 拒（判定在设置链后
-    // ——预授权层 allow 已放行）。cr-1366：读 origin，uuid 任务会话不再误判有人。
-    if (!respondersOf(call.conversationId, call.origin)) {
+    // s = ask 且人不可达（humanReachOf：self / agent~agent / 群成员流〔裁决 #4：群恒不
+    // 开卡〕/ 任务·判定会话的 agent·event 轮——问人不可达，cr-1889 三事实派生）→
+    // fail-closed 拒（判定在设置链后——预授权层 allow 已放行）。任务 / 判定会话里
+    // 运营者刚说话（source=user）不再误判无人（修 H1 / H2）。
+    if (reachOf(call) === 'none') {
       // cr-1765：解锁指引按裁决臂分叉——同壳子任务臂（cr-1394）只认 spawn 时
       // 固化的发起会话 approval 快照，不读 Agent / 全局层（「任一层设 allow
       // 可解锁」对它是假话：运营者改了也无效，Agent 据此盲等）；标准链臂
-      // 才是三层任一。
-      const unlock = call.origin === 'subagent'
+      // 才是三层任一。臂键 = armOf（sessionOrigin，换代窗口退 origin）。
+      const unlock = armOf(call) === 'subagent'
         ? '本臂只认 spawn 时固化的发起会话 approval 快照（同壳子任务对齐发起会话授权，cr-1394）——Agent / 全局层不参与；解锁 = 发起会话「工具审批」设 allow 后重新 spawn'
         : '会话键/Agent 设置/全局 config 任一层设 allow 可解锁';
       return veto(execution, `工具 ${call.name} 需要审批，但本会话无人类参与（机制/Agent 间/群会话）——问人不可达且未预授权（裁决层：${s.layer}=ask；${unlock}——由运营者配置，Agent 不应自写授权文件），fail-closed 拒绝。`);
@@ -500,6 +519,27 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     execution.call = { ...call, access: 'full-access' };
     return next();
   }, { description: '权限门：needPermission/risk 决策序（ask 上抛设置链+审批卡）' });
+
+  /** 可达档（cr-1889）：键形 + 会话身份（call.sessionOrigin）+ 本轮说话人（call.source）
+   *  经 ac-agents humanReachOf 派生；群成员流键面与普通 pair 同形——名册语义问 ctx.group
+   *（壳 GroupShim 软取 use-time：行缺席退词法，成员流不含 user 段同判不可达）。 */
+  function reachOf(call: ToolCall): HumanReach {
+    // 换代窗口（cr-1889 §3.2）：旧壳在途 run 的 ToolCall 两新位皆缺 → 退回压顶时代
+    //「origin 即身份」：viewer/direct 视作用户直答（有人）；task / subagent / inbound 无人；
+    // 机制词 / 缺席 = 快照缺席档、说话人未知按 fail-closed 判无人（未知 ≠ 确认有人，H5）。
+    // 新壳恒带两位（loop 装配 request.sessionOrigin / source），不走此支。
+    const legacy = call.sessionOrigin === undefined && call.source === undefined;
+    const sessionOrigin = legacy ? sessionOriginOf(call.origin) : call.sessionOrigin;
+    const source = legacy ? (sessionOrigin === 'direct' ? 'user' : 'agent') : call.source;
+    const group = ctx.get('group', false) as
+      | { get(id: string): { members?: readonly string[] } | undefined }
+      | undefined;
+    return humanReachOf(call.conversationId, {
+      ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
+      ...(source !== undefined ? { source } : {}),
+      ...(group !== undefined ? { group } : {}),
+    });
+  }
 
   /** 建议求值：risk 函数 throw 按 ask（fail-closed）；缺函数按等价映射。
    *  第二参透传执行身份（cr-1217 面1——per-Agent 白名单等自评输入）。 */

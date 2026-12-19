@@ -303,7 +303,7 @@ approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs �
 |---|---|
 | 投递路径 | 宿主行组 Envelope → post-office dispatch（宿主→壳信封投递面；P2 开工前勘察一次，确认宿主行的调用入口——`ac-host-rows/groups-row.ts` 的 `writer.deliver` 是账本直写种子行，**不是**投递先例） |
 | 会话键 | 每通道（或每 openid）一条 uuid 会话——**不可用 sender='user'**（落 `user~判定Agent` 对桶，污染人与该 Agent 的直聊） |
-| origin | 新词 `'inbound'`（RunOrigin + SESSION_ORIGINS 两处）：作为会话身份词使 `respondersOf(uuid,'inbound')=false`——判定 run 判「无人」，ask_questions 的提问走 peer 代答路由（cr-1366）——cr-1610 起提问后 run 即收束、回答唤起新 run，无「永久挂起」；未入 SESSION_ORIGINS 则会话身份为未知 → respondersOf 判「有人」 |
+| origin | 新词 `'inbound'`（RunOrigin + SESSION_ORIGINS 两处）：作为会话身份词使判定会话的来信轮不可达——cr-1889 起判据是 `humanReachOf(uuid, { sessionOrigin:'inbound', source:'event' }) = 'none'`（键形 + 会话身份 + 本轮说话人三事实派生，取代 `respondersOf(uuid,'inbound')=false` 的「用机制词答应答」）：ask_questions 的提问走 peer 代答路由（cr-1366）——cr-1610 起提问后 run 即收束、回答唤起新 run，无「永久挂起」；运营者从 WebUI 介入同一会话（source=user ∧ meta.origin direct）→ 确证可达（修 H2），判定者仍可分辨来信与运营者指令（source 不同）。未入 SESSION_ORIGINS 则会话身份为未知 → source=event 轮不可达 / source=user 轮未确证（挂 noReply deadline） |
 
 ### 5.2 判定模型
 

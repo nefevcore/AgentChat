@@ -1040,3 +1040,141 @@ describe('cr-1643 乙：兑现分支', () => {
     expect(String(r4.error)).toContain('批准已失效');
   });
 });
+
+// cr-1889（run-origin-vocabulary-plan §2.5 / §2.6）：可达判定换轨 humanReachOf——键形 +
+// 会话身份（call.sessionOrigin）+ 本轮说话人（call.source）三事实派生；noReply deadline
+// 只挂「未确证可达」档；裁决臂改键 sessionOrigin（事件轮落进 subagent 会话不漏标准链）。
+describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
+  const UUID_T = '01a31889-0000-4000-8000-000000000001';
+  const UUID_I = '01a31889-0000-4000-8000-000000000002';
+  const UUID_S = '01a31889-0000-4000-8000-000000000003';
+  const UUID_D = '01a31889-0000-4000-8000-000000000004';
+  const UUID_L = '01a31889-0000-4000-8000-000000000005';
+
+  /** 开卡 → 读 payload → 批准 → 返回 {result, payload} */
+  async function approveInspecting(ctx: Context, call: Record<string, unknown>) {
+    const p = ctx.tools.execute(call as never);
+    for (let i = 0; i < 100; i++) {
+      if (ctx.durableInteraction.listOpen({ kind: 'approval' }).length > 0) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const open = ctx.durableInteraction.listOpen({ kind: 'approval' });
+    const payload = open[0]?.payload as Record<string, unknown> | undefined;
+    if (open.length > 0) ctx.durableInteraction.reply(open[0]!.id, { approved: true, scope: 'call' } as never);
+    return { result: await p, payload, opened: open.length };
+  }
+
+  it('任务会话里运营者刚说话（修 H1）：sessionOrigin=task ∧ source=user → 开卡、无 noReply deadline、批准放行', async () => {
+    const { ctx } = await boot({ conversationSnapshots: { [UUID_T]: {} } });
+    await reg(ctx, { name: 'probe-h1', needPermission: true });
+    const { result, payload, opened } = await approveInspecting(ctx, {
+      name: 'probe-h1', args: {}, conversationId: UUID_T, agentId: 'probe-agent', runId: 'r-h1', toolCallId: 'c-h1',
+      origin: 'direct', sessionOrigin: 'task', source: 'user',
+    });
+    expect(opened).toBe(1);
+    expect(payload?.noReply).toBeUndefined();
+    expect(payload?.noReplyDeadlineMs).toBeUndefined();
+    expect(result.ok).toBe(true);
+  });
+
+  it('任务会话 Agent 续投轮：sessionOrigin=task ∧ source=agent → 不可达 fail-closed（委派只认发起会话授权）', async () => {
+    const { ctx } = await boot({ conversationSnapshots: { [UUID_T]: {} } });
+    await reg(ctx, { name: 'probe-t-agent', needPermission: true });
+    const r = await ctx.tools.execute({
+      name: 'probe-t-agent', args: {}, conversationId: UUID_T, agentId: 'probe-agent',
+      origin: 'task', sessionOrigin: 'task', source: 'agent',
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('无人类参与');
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('判定会话：IM 来信轮不可达（source=event，臂键 sessionOrigin=inbound 走模板快照臂）；运营者介入可达（修 H2）', async () => {
+    const first = await boot({ conversationSnapshots: { [UUID_I]: { approval: 'deny' } } });
+    await reg(first.ctx, { name: 'probe-inb-deny', needPermission: true });
+    const r1 = await first.ctx.tools.execute({
+      name: 'probe-inb-deny', args: {}, conversationId: UUID_I, agentId: 'probe-agent',
+      origin: 'direct', sessionOrigin: 'inbound', source: 'user', // 本轮来由与臂键无关：臂按会话身份
+    });
+    expect(r1.ok).toBe(false);
+    expect(String(r1.error)).toContain('任务会话 approval（快照·模板物化）');
+    const { ctx } = await boot({ conversationSnapshots: { [UUID_I]: {} } });
+    await reg(ctx, { name: 'probe-inb', needPermission: true });
+    const r2 = await ctx.tools.execute({
+      name: 'probe-inb', args: {}, conversationId: UUID_I, agentId: 'probe-agent',
+      origin: 'inbound', sessionOrigin: 'inbound', source: 'event',
+    });
+    expect(r2.ok).toBe(false);
+    expect(String(r2.error)).toContain('无人类参与');
+    const { result, payload } = await approveInspecting(ctx, {
+      name: 'probe-inb', args: {}, conversationId: UUID_I, agentId: 'probe-agent', runId: 'r-inb', toolCallId: 'c-inb',
+      origin: 'direct', sessionOrigin: 'inbound', source: 'user',
+    });
+    expect(payload?.noReply).toBeUndefined();
+    expect(result.ok).toBe(true);
+  });
+
+  it('臂键 sessionOrigin：subagent 会话里的事件轮（origin=timer）仍走快照臂——未设 → ask → 不可达 veto（不漏标准链吃 Agent 层 allow）', async () => {
+    const { ctx } = await boot({
+      agentSettings: { 'permission-gate': { onAsk: 'allow' } },
+      globalConfig: {},
+      conversationSnapshots: { [UUID_S]: {} },
+    });
+    await reg(ctx, { name: 'probe-arm', needPermission: true });
+    const r = await ctx.tools.execute({
+      name: 'probe-arm', args: {}, conversationId: UUID_S, agentId: 'probe-agent',
+      origin: 'timer', sessionOrigin: 'subagent', source: 'event',
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('只认 spawn 时固化的发起会话 approval 快照'); // 子任务臂文案
+  });
+
+  it('快照缺席（存量 uuid）∧ source=user → 开卡但挂 noReply deadline（未确证档，裁决 #6）；∧ source=agent → 不可达', async () => {
+    const { ctx } = await boot();
+    await reg(ctx, { name: 'probe-legacy-u', needPermission: true });
+    const { payload, opened } = await approveInspecting(ctx, {
+      name: 'probe-legacy-u', args: {}, conversationId: UUID_L, agentId: 'probe-agent', runId: 'r-lu', toolCallId: 'c-lu',
+      origin: 'direct', source: 'user',
+    });
+    expect(opened).toBe(1);
+    expect(payload?.noReply).toBe(true);
+    expect(typeof payload?.noReplyDeadlineMs).toBe('number');
+    await reg(ctx, { name: 'probe-legacy-a', needPermission: true });
+    const r = await ctx.tools.execute({
+      name: 'probe-legacy-a', args: {}, conversationId: UUID_L, agentId: 'probe-agent',
+      origin: 'mechanism', source: 'agent',
+    });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('无人类参与');
+  });
+
+  it('群成员流恒不开卡（裁决 #4）：名册在册 → 用户 / Agent 发言均不可达；名册缺席退词法同判', async () => {
+    const { ctx } = await boot();
+    const f = ctx.plugin(class extends Service {
+      constructor(c: Context) { super(c, 'group'); }
+      get(id: string) { return id === 'g-mkt' ? { id, name: 'mkt', members: ['alpha', 'beta'] } : undefined; }
+    });
+    await f; booted.at(-1)!.fibers.push(f);
+    await reg(ctx, { name: 'probe-grp', needPermission: true });
+    for (const source of ['user', 'agent']) {
+      const r = await ctx.tools.execute({
+        name: 'probe-grp', args: {}, conversationId: 'g-mkt~alpha', agentId: 'alpha',
+        origin: 'direct', source,
+      });
+      expect(r.ok).toBe(false);
+      expect(String(r.error)).toContain('无人类参与');
+    }
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('single 会话里的 timer 轮（修 H6）：sessionOrigin=direct ∧ source=event → 可达开卡（用户开的会话，含机制轮）', async () => {
+    const { ctx } = await boot();
+    await reg(ctx, { name: 'probe-h6', needPermission: true });
+    const { result, payload } = await approveInspecting(ctx, {
+      name: 'probe-h6', args: {}, conversationId: UUID_D, agentId: 'probe-agent', runId: 'r-h6', toolCallId: 'c-h6',
+      origin: 'timer', sessionOrigin: 'direct', source: 'event',
+    });
+    expect(payload?.noReply).toBeUndefined();
+    expect(result.ok).toBe(true);
+  });
+});

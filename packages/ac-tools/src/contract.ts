@@ -131,12 +131,27 @@ export interface ToolCall {
    */
   conversationId?: string;
   /**
-   * run 成因（cr-1366）：本 run 由哪台因果机器点火（RunOrigin 开放词——
-   * viewer / timer / goal / task / subagent / mechanism …）。消费面用它判
-   * 「有无应答者」（ac-agents respondersOf）——uuid 会话三态同形，形状分不出
-   * 是用户开的还是 Agent 开的。由 loop 装配 call 时透传（request.origin 已定值）。
+   * run 成因（cr-1366 / cr-1889 两维分离）：本 run 由哪台因果机器点火（RunOrigin
+   * 开放词——direct / timer / goal / task / subagent / mechanism …）。只回答「本轮
+   * 为何存在」——**不再兼答**「有无应答者」（cr-1889 前会话身份压顶到此位，门读它
+   * 判可达）；应答可达改读 sessionOrigin + source 经 ac-agents humanReachOf 派生。
+   * 由 loop 装配 call 时透传（request.origin 已定值）。
    */
   origin?: string;
+  /**
+   * 会话身份（cr-1889）：这个会话为何存在——session.json.origin 首见固化的
+   * SESSION_ORIGINS 词（LoopRunRequest.sessionOrigin；对桶键 / 机制轮首信 / 存量
+   * 无快照 = 缺席）。消费面：权限门臂选择（subagent / inbound 快照臂）与可达判定。
+   * 换代窗口在途 run 缺席 → 门臂退回 call.origin ∈ {subagent, inbound}（压顶时代
+   * origin 即身份，等价旧判定）。由 loop 装配 call 时透传。
+   */
+  sessionOrigin?: string;
+  /**
+   * 本轮说话人拓扑（cr-1889：LoopSource 'user' | 'agent' | 'event'）——「本轮谁在说」，
+   * 与 origin 正交。消费面：权限门可达判定（任务 / 判定会话 ∧ source=user = 运营者
+   * 介入可达）。由 loop 装配 call 时透传（request.source；宿主直调缺席）。
+   */
+  source?: string;
   /**
    * run 机制标记透明通道（cr-1404 inbound P2）：LoopRunRequest.meta 原样透传
    * （loop 装配 call 时带）。消费面 = 入向通道工具（dispatch/reply 读

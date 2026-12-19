@@ -1172,7 +1172,7 @@ export async function bootShell(
   // 帧，D3-1 两时标承认不经落盘。step-started/after-step 旁带随 cr-976 退役
   // ——durable 步事实走 ledger-event，载体创建改前端惰性（delta 按 stepId
   // 直达）。发射失败静默（瞬态）。
-  ctx.on('loop/run-started', (request: { runId?: string; agent?: string; conversationId?: string; sender?: string; source?: string; origin?: string; meta?: Record<string, unknown> }) => {
+  ctx.on('loop/run-started', (request: { runId?: string; agent?: string; conversationId?: string; sender?: string; source?: string; origin?: string; sessionOrigin?: string; meta?: Record<string, unknown> }) => {
     if (request.runId === undefined) return;
     emitStreamFrame({
       stream: request.runId,
@@ -1183,8 +1183,11 @@ export async function bootShell(
         sender: request.sender,
         source: request.source,
         // run 成因直播透传（cr-1238 B5）：前端计时锚/分区判定消费——
-        // loop 入口已盖缺省章，此值恒在场
+        // loop 入口最后防线已盖 mechanism，此值恒在场（cr-1889：缺席不再盖 viewer）
         ...(request.origin !== undefined ? { origin: request.origin } : {}),
+        // 会话身份透传（cr-1889）：会话为何存在——与 origin（本轮为何存在）正交，
+        // 前端 / 订阅面分辨「用户开的会话里的机制轮」靠它，不再从 origin 反推
+        ...(request.sessionOrigin !== undefined ? { sessionOrigin: request.sessionOrigin } : {}),
         runId: request.runId,
         // cr-1188 run 机制旗标透传（cr-1189 起归通用机制旗标面——通道
         // 保留，archive-review 消费方已退役）：LoopRunRequest.meta 随帧全程。

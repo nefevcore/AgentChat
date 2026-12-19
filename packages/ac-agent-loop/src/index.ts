@@ -31,6 +31,9 @@ export function apply(ctx: Context) {
 // 消费方直连纯库免拉插件行）——先例同 GROUP_HINT_META，不留 re-export。
 export { AgentLoopService };
 
+// 话语成因词表（cr-1889）：类型闸（EventOrigin）与 deliver 运行时闸同源——
+// contract.ts 唯一的运行时导出，值出口在此
+export { SPEECH_ORIGINS } from './contract.ts';
 // 契约出口：域类型（contract.ts）+ 事件目录类型增强（events.ts）
 export type * from './contract.ts';
 export type {} from './events.ts';

@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as agentsRow from '../src/index.ts';
-import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, isModeToolFace, widenToolsForGating, humanPresentOf, respondersOf } from '../src/index.ts';
+import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, isModeToolFace, widenToolsForGating, humanPresentOf, humanReachOf, humanReachable, sessionOriginOf } from '../src/index.ts';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
@@ -122,6 +122,8 @@ describe('PTC 门控面单源（isModeToolFace / widenToolsForGating——2026-0
   });
 });
 
+const UUID = '0198b2c1-7a2e-7d1e-9f0a-112233445566';
+
 describe('humanPresentOf（cr-1079 无人语义单源——纯词法，零 ctx 状态）', () => {
   it('有人：a~user 对桶（两向）与 singles sid', () => {
     expect(humanPresentOf('news~user')).toBe(true);
@@ -134,38 +136,80 @@ describe('humanPresentOf（cr-1079 无人语义单源——纯词法，零 ctx �
     expect(humanPresentOf('g-mthfaf3e~news')).toBe(false);
     expect(humanPresentOf(undefined)).toBe(false);
   });
+  it('humanPresentOf 是 humanReachable 的无 run 上下文薄包装（cr-1889：只走键形与「身份缺席」档）', () => {
+    for (const k of [UUID, 'a~user', 'a~b', 'a~a', 'g-mkt~m', 'g-mkt', 'alpha', undefined]) {
+      expect(humanPresentOf(k)).toBe(humanReachable(k));
+      expect(humanReachOf(k)).toBe(humanReachable(k) ? 'confirmed' : 'none'); // 无上下文读面无「未确证」档
+    }
+  });
 });
 
-describe('respondersOf（cr-1366 D2 应答者判定单源——键形 + run 成因）', () => {
-  const UUID = '0198b2c1-7a2e-7d1e-9f0a-112233445566';
-  it('uuid 形按 origin 判：viewer 有人；task/timer/goal/subagent/mechanism 无人', () => {
-    expect(respondersOf(UUID, 'viewer')).toBe(true);
-    expect(respondersOf(UUID, 'task')).toBe(false); // B4 任务会话：发起方是 Agent
-    expect(respondersOf(UUID, 'timer')).toBe(false);
-    expect(respondersOf(UUID, 'goal')).toBe(false);
-    expect(respondersOf(UUID, 'subagent')).toBe(false);
-    expect(respondersOf(UUID, 'inbound')).toBe(false); // cr-1403 P1.5：入向判定会话判无人
-    expect(respondersOf(UUID, 'mechanism')).toBe(false);
+describe('sessionOriginOf（cr-1889 会话来由归一——读侧兼容存量 viewer，写侧只写 direct）', () => {
+  it('白名单词原样；存量 viewer → direct；非会话来由 / 缺席 = undefined', () => {
+    expect(sessionOriginOf('direct')).toBe('direct');
+    expect(sessionOriginOf('task')).toBe('task');
+    expect(sessionOriginOf('subagent')).toBe('subagent');
+    expect(sessionOriginOf('inbound')).toBe('inbound');
+    expect(sessionOriginOf('viewer')).toBe('direct');
+    expect(sessionOriginOf('timer')).toBeUndefined();
+    expect(sessionOriginOf('archive')).toBeUndefined();
+    expect(sessionOriginOf(undefined)).toBeUndefined();
   });
-  it('uuid 形 origin 缺席 = 存量降级（用户独立会话，与 cr-1079 行为一致）', () => {
-    expect(respondersOf(UUID)).toBe(true);
-    expect(respondersOf(UUID, undefined)).toBe(true);
+});
+
+// cr-1889 humanReachOf 三档表（run-origin-vocabulary-plan §2.5——取代 cr-1366 respondersOf
+// 「用机制词答应答问题」）：键形 + 会话身份 + 本轮说话人三事实派生。
+describe('humanReachOf（cr-1889 此刻人可达吗——三事实派生谓词）', () => {
+  const roster = { get: (id: string) => (id === 'g-mkt' ? { members: ['alpha', 'beta'] } : undefined) };
+
+  it('pair 形走键形词法——会话身份 / 说话人不参与；含 user 即确证可达', () => {
+    expect(humanReachOf('a~user', { sessionOrigin: 'task', source: 'event' })).toBe('confirmed');
+    expect(humanReachOf('user~news', {})).toBe('confirmed');
+    expect(humanReachOf('a~b', { sessionOrigin: 'direct', source: 'user' })).toBe('none');
+    expect(humanReachOf('a~a', { source: 'user' })).toBe('none');
   });
-  it('pair 形走键形词法——origin 不参与（委托 run 的 origin 也是 viewer）', () => {
-    expect(respondersOf('a~user', 'mechanism')).toBe(true); // 词法人优先于 origin
-    expect(respondersOf('a~b', 'viewer')).toBe(false); // 关键：viewer 不把 a~b 判有人
-    expect(respondersOf('a~b')).toBe(false);
-    expect(respondersOf('a~a', 'viewer')).toBe(false);
+  it('群成员流恒不可达（裁决 #4：群是广播面，不设审批应答面）——名册判定，用户 / Agent 发言同判', () => {
+    expect(humanReachOf('g-mkt~alpha', { source: 'user', group: roster })).toBe('none');
+    expect(humanReachOf('g-mkt~alpha', { source: 'agent', group: roster })).toBe('none');
+    expect(humanReachOf('g-mkt~user', { source: 'user', group: roster })).toBe('confirmed'); // 群成员含 user 时仍是对桶一端
+    // 名册缺席（无 run 上下文的读面）：成员流退词法——不含 user 段，同判不可达
+    expect(humanReachOf('g-mkt~alpha', { source: 'user' })).toBe('none');
+    // 左段非在册群 → 普通 pair 词法
+    expect(humanReachOf('nogrp~user', { source: 'user', group: roster })).toBe('confirmed');
   });
-  it('group / plain（裸 agent id 直连 run）= 用户直答面；undefined = 无人', () => {
-    expect(respondersOf('g-mkt')).toBe(true);
-    expect(respondersOf('alpha')).toBe(true);
-    expect(respondersOf(undefined, 'viewer')).toBe(false);
+  it('uuid ∧ 会话身份 direct（含存量 viewer）→ 确证可达，含其中 timer / interaction 轮（修 H6）', () => {
+    expect(humanReachOf(UUID, { sessionOrigin: 'direct', source: 'user' })).toBe('confirmed');
+    expect(humanReachOf(UUID, { sessionOrigin: 'direct', source: 'event' })).toBe('confirmed');
+    expect(humanReachOf(UUID, { sessionOrigin: 'viewer', source: 'event' })).toBe('confirmed');
   });
-  it('humanPresentOf 是 respondersOf 的键形降级薄包装（零行为变化）', () => {
-    for (const k of [UUID, 'a~user', 'a~b', 'a~a', 'g-mkt~m', 'g-mkt', 'alpha', undefined]) {
-      expect(humanPresentOf(k)).toBe(respondersOf(k));
+  it('uuid ∧ task / subagent / inbound ∧ source=user → 确证可达（运营者刚在本轮说话，修 H1 / H2）', () => {
+    for (const so of ['task', 'subagent', 'inbound']) {
+      expect(humanReachOf(UUID, { sessionOrigin: so, source: 'user' })).toBe('confirmed');
     }
+  });
+  it('uuid ∧ task / subagent / inbound ∧ source=agent/event → 不可达（委派只认发起会话授权；来信者在通道另一端）', () => {
+    for (const so of ['task', 'subagent', 'inbound']) {
+      expect(humanReachOf(UUID, { sessionOrigin: so, source: 'agent' })).toBe('none');
+      expect(humanReachOf(UUID, { sessionOrigin: so, source: 'event' })).toBe('none');
+    }
+  });
+  it('uuid ∧ 身份缺席（存量 / 毒化词）∧ source=user → 未确证可达（挂 noReply deadline，裁决 #6）', () => {
+    expect(humanReachOf(UUID, { source: 'user' })).toBe('unconfirmed');
+    expect(humanReachOf(UUID, { sessionOrigin: 'archive', source: 'user' })).toBe('unconfirmed'); // cr-1377 前毒化存量
+    expect(humanReachable(UUID, { source: 'user' })).toBe(true);
+  });
+  it('uuid ∧ 身份缺席 ∧ source=agent/event → 不可达（极性翻转：原 origin 缺席 → 判有人）', () => {
+    expect(humanReachOf(UUID, { source: 'agent' })).toBe('none');
+    expect(humanReachOf(UUID, { source: 'event' })).toBe('none');
+  });
+  it('uuid ∧ 无 run 上下文（source 缺席）→ 确证可达（键形降级：单段历来视为用户独立会话，cr-1079 行为不变）', () => {
+    expect(humanReachOf(UUID)).toBe('confirmed');
+    expect(humanReachOf(UUID, { sessionOrigin: 'task' })).toBe('confirmed');
+  });
+  it('group / plain（裸 agent id 直连 run）= 用户直答面确证可达；undefined = 不可达', () => {
+    expect(humanReachOf('g-mkt', { source: 'event' })).toBe('confirmed');
+    expect(humanReachOf('alpha', { source: 'agent' })).toBe('confirmed');
+    expect(humanReachOf(undefined, { sessionOrigin: 'direct', source: 'user' })).toBe('none');
   });
 });
 

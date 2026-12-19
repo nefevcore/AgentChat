@@ -144,7 +144,8 @@ async function bootTree(agentId: string): Promise<Boot> {
 }
 
 function msg(sid: string, requestId: string, text: string, model?: string): Envelope {
-  return makeEnvelope({ uuid: sid, requestId, sender: 'user', to: 'alpha', payload: { text }, ...(model !== undefined ? { model } : {}) });
+  // cr-1889：发信点显式 meta.origin:'direct'（web-api conversation/deliver 同形）
+  return makeEnvelope({ uuid: sid, requestId, sender: 'user', to: 'alpha', payload: { text, meta: { origin: 'direct' } }, ...(model !== undefined ? { model } : {}) });
 }
 
 const SID = 'sid-snap-1';

@@ -68,7 +68,7 @@ describe('cr-1390 F1：run_code 子调用透传 origin', () => {
     const r = await ctx.tools.execute({
       name: 'run_code', args: { code: 'await tools.probe({}); await tools.probe({}); return { done: true };' },
       agentId: 'tester', conversationId: '01a2222c-0000-7000-8000-000000000002', toolCallId: 'tc-step',
-      runId: 'run-step', step: 3, origin: 'viewer',
+      runId: 'run-step', step: 3, origin: 'direct', sessionOrigin: 'direct', source: 'user',
     });
     expect(r.ok).toBe(true);
     expect(capture).toHaveLength(2);

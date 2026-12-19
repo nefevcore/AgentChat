@@ -145,6 +145,45 @@ describe('壳侧会话命名行（cr-672）', () => {
     }
   });
 
+  // cr-1889（run-origin-vocabulary-plan §2.6 / H4）：命名判据改读会话身份 + 本轮说话人——
+  // task / inbound 会话恒静音（即便运营者在本轮说话）；机制轮（timer …）source=event 静音。
+  it('cr-1889：任务 / 判定会话恒静音（含运营者介入轮）；single 里的 timer 轮静音', async () => {
+    const address = socketPathFor(ROOT, 'po-cr1889');
+    const frames: unknown[] = [];
+    const server = await listenIpc(address, (frame) => { frames.push(frame); return { reqId: (frame as { reqId?: string }).reqId ?? '', ok: true, result: { applied: true } }; });
+    const h = await boot(address);
+    try {
+      h.emit('loop/run-started', runRequest({ conversationId: '44444444-4444-4444-8444-444444444444', sessionOrigin: 'task', origin: 'direct', source: 'user' }));
+      h.emit('loop/after-step', 'alpha', step(), envelopeOf('44444444-4444-4444-8444-444444444444'));
+      h.emit('loop/run-started', runRequest({ conversationId: '55555555-5555-4555-8555-555555555555', sessionOrigin: 'inbound', origin: 'direct', source: 'user' }));
+      h.emit('loop/after-step', 'alpha', step(), envelopeOf('55555555-5555-4555-8555-555555555555'));
+      h.emit('loop/run-started', runRequest({ conversationId: '66666666-6666-4666-8666-666666666666', sessionOrigin: 'direct', origin: 'timer', source: 'event' }));
+      h.emit('loop/after-step', 'alpha', step(), envelopeOf('66666666-6666-4666-8666-666666666666'));
+      await new Promise((r) => setTimeout(r, 120));
+      expect(h.llm.calls).toHaveLength(0);
+      expect(frames).toHaveLength(0);
+    } finally {
+      await dispose(h.fibers);
+      await server.close();
+    }
+  });
+
+  it('cr-1889：存量 sessionOrigin=viewer 读侧同 direct——用户轮照常命名', async () => {
+    const address = socketPathFor(ROOT, 'po-cr1889-legacy');
+    const frames: unknown[] = [];
+    const server = await listenIpc(address, (frame) => { frames.push(frame); return { reqId: (frame as { reqId?: string }).reqId ?? '', ok: true, result: { applied: true } }; });
+    const h = await boot(address);
+    try {
+      h.emit('loop/run-started', runRequest({ conversationId: '77777777-7777-4777-8777-777777777777', sessionOrigin: 'viewer', origin: 'direct' }));
+      h.emit('loop/after-step', 'alpha', step(), envelopeOf('77777777-7777-4777-8777-777777777777'));
+      await waitFor(() => frames.length > 0);
+      expect(frames).toHaveLength(1);
+    } finally {
+      await dispose(h.fibers);
+      await server.close();
+    }
+  });
+
   it('LLM 失败 → 截断回落标题（24 字上限 + 省略号）仍投递', async () => {
     const address = socketPathFor(ROOT, 'po-fallback');
     const frames: unknown[] = [];

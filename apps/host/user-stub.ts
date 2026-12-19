@@ -37,6 +37,12 @@ export interface UserSendOptions {
    * 回放还原为 LlmMessage.attachments（provider 边界物化）。只存引用。
    */
   attachments?: LedgerAttachment[];
+  /**
+   * run 成因声明（cr-1889 发信点显式）：随信封 payload.meta.origin 透传——壳侧
+   * runOriginOf 读它定「本轮为何存在」；缺席不再被猜成用户直答（loop 盖 mechanism
+   * 判无人）。webui conversation/deliver 恒传 'direct'（用户端点直接发言）。
+   */
+  origin?: 'direct';
 }
 
 /** 建桩（cr-1547）：宿主 boot 期先建——group 行（HOST_ROW_FACTORIES 自动
@@ -149,6 +155,9 @@ export class UserStub {
         text,
         ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
         ...(options.attachments !== undefined ? { attachments: options.attachments } : {}),
+        // run 成因显式（cr-1889）：用户端点直接发言 = 'direct'——壳侧据此记 run-end
+        // 行 / 终稿打标，并首见固化为会话身份（session.json.origin）
+        ...(options.origin !== undefined ? { meta: { origin: options.origin } } : {}),
       },
       ...(options.model !== undefined ? { model: options.model } : {}),
       sentAt,

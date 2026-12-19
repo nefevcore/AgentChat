@@ -317,7 +317,9 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
         // 会随到达率延长在途 run（有 pending 即不收束——cr-1291 雪崩形态）；
         // cr-1542 缺省翻转为 queue 时本扇出点未经裁决随动，此处补裁决（与
         // 壳侧 GroupShim.send 同词同义——两路扇出面恒同步）。
-        const payload = { text: content, broadcast: true, delivery: 'queue' as const, ...(attachments !== undefined ? { attachments } : {}) };
+        // run 成因显式 'direct'（cr-1889）：群发言 = 端点直接发言（发言者由 sender 承载——
+        // user / 成员 Agent 同词，origin 不复述；缺席会被壳侧盖 mechanism 判无人）
+        const payload = { text: content, broadcast: true, delivery: 'queue' as const, meta: { origin: 'direct' }, ...(attachments !== undefined ? { attachments } : {}) };
         const triggered: string[] = [];
         for (const member of group.members) {
           if (member === from) continue;

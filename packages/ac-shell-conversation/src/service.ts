@@ -24,14 +24,14 @@ import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type InboxSnapshot, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
-import { effectiveToolMode, discoverTools, narrowToolsByMode, respondersOf, isSessionOrigin } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 无人桶判定（cr-1148 peer 提问路由轴）
+import { effectiveToolMode, discoverTools, narrowToolsByMode, humanReachable, sessionOriginOf } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（cr-636 恢复面重放口径与主线 late-reply 同源）
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, workspaceNotice, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化；cr-1865 #5 工作区句单源
 import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
 import { registerWorkdirSection } from './workdir-section.ts'; // cr-1865 ENV_WORKDIR 段（cr-955 随 ac-workspace 误删后复活）
-import type { FrozenPromptSection, LoopFinish, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
+import { SPEECH_ORIGINS, type EventOrigin, type FrozenPromptSection, type LoopFinish, type LoopRunPhaseFact, type LoopRunRequest, type RunOrigin } from 'ac-agent-loop';
 
 /** System Prompt 装配预览回执（cr-1802）：systemPrompt = 拦截链后终值；sections =
  * 组装面段明细（name / order / owner / text）。终值被 before-run 拦截器整体改写时
@@ -148,11 +148,15 @@ export interface DeliverOptions {
   priority?: boolean;
   /** 投递方式（cr-1542）：缺省 queue（话语进 payload.delivery，事件进本体字段） */
   delivery?: Delivery;
-  /** 事件成因（cr-1520 B5）：在场 = **事件投递**——deliver 合成 EventEnvelope（无
-   *  sender / replyTo / mechanism），发信点只声明「哪台机器点的火」。
-   *  此时 sender / replyTo / notice / replyConversation 对事件无位，一律
-   *  不读；delivery 进本体字段，meta 随 payload 透明通道承载。 */
-  origin?: RunOrigin;
+  /** 事件成因（cr-1520 B5；cr-1889 类型闸）：在场 = **事件投递**——deliver 合成
+   *  EventEnvelope（无 sender / replyTo / mechanism），发信点只声明「哪台机器点的
+   *  火」。此时 sender / replyTo / notice / replyConversation 对事件无位，一律不读；
+   *  delivery 进本体字段，meta 随 payload 透明通道承载。
+   *  词面收窄为事件词 EventOrigin（RunOrigin 去话语词）：端点发言不走本位——走
+   *  sender + meta.origin（话语词 direct 误投此处 = 用户发言落成 context 行、判无人）。
+   *  直接按壳类型调用的点编译即红；各消费方自声明的窄接口 origin?: string 由
+   *  deliver() 入口的运行时闸兜底。 */
+  origin?: EventOrigin;
 }
 
 /**
@@ -242,7 +246,7 @@ interface OwnedChildFace {
 function peerOfAsk(record: { key?: unknown; owner?: unknown }): string | null {
   if (typeof record.key !== 'string' || record.key === '') return null;
   const s = parseKey(record.key);
-  if (s.shape !== 'pair' || respondersOf(record.key)) return null; // 有人桶不路由（单源判定——含 user 对桶排除）
+  if (s.shape !== 'pair' || humanReachable(record.key)) return null; // 有人桶不路由（单源判定——含 user 对桶排除）
   const owner = typeof record.owner === 'string' ? record.owner : '';
   if (owner === '' || (s.left !== owner && s.right !== owner)) return null;
   return s.left === owner ? s.right : s.left;
@@ -684,7 +688,8 @@ export class ConversationService extends Service {
    * v1 头行永不重写，且 splitHeader 白名单外全进 extra，会话语义入 header 属
    * 越权）。写者 = 本桶所属壳（D4 单写者约束：sessions/<uuid>/ 归服务方壳）。
    * 幂等：已存在即不重写（会话身份首见固化，后续信封不覆盖）。
-   * cr-1377：**只固化会话来由**（SESSION_ORIGINS：viewer / task / subagent）。
+   * cr-1377：**只固化会话来由**（SESSION_ORIGINS：direct / task / subagent / inbound——
+   * cr-1889 改词 viewer→direct，读侧经 sessionOriginOf 认存量 'viewer'）。
    * 本轮来由（timer / archive / goal …）描述的是 run 不是 session——存量
    * 会话（B3 前建、无 session.json）续一封机制信即被钉成机制身份（本会话
    * 实证：与 user 的 1v1 被归档信封钉成 origin:"archive"），是 cr-1375 §1.3
@@ -728,7 +733,8 @@ export class ConversationService extends Service {
 
   /** 会话快照显式写（cr-1380 A1 / cr-1381 B）：spawn 方调用——非首见固化，
    *  spawn 即快照。origin 可写（同壳任务由 spawn 方声明 'subagent'：它比首
-   *  信封更早、更权威——首信若晚到，recordSessionOrigin 见 origin 已在即不覆盖）。 */
+   *  信封更早、更权威——首信若晚到，recordSessionOrigin 见 origin 已在即不覆盖；
+   *  cr-1889：写侧恒经 sessionOriginOf 归一——存量 'viewer' 改写 'direct'、非会话来由词不落）。 */
   writeSessionSnapshot(uuid: string, snap: SessionSnapshot): void {
     // cr-1437：sessionDirOf 单源——快照目录随真身（重定向会话照常）
     const dir = this.ctx.ledger.sessionDirOf(uuid);
@@ -736,8 +742,10 @@ export class ConversationService extends Service {
       mkdirSync(dir, { recursive: true });
       const existing = this.readSessionSnapshot(uuid) ?? {};
       writePluginConfigAt(dir, 'session', {
-        // spawn 声明优先（同壳任务 'subagent' 比首信封更权威）；否则保留既有
-        ...((snap.origin ?? existing.origin) !== undefined ? { origin: snap.origin ?? existing.origin } : {}),
+        // spawn 声明优先（同壳任务 'subagent' 比首信封更权威）；否则保留既有。
+        // cr-1889：经 sessionOriginOf 归一——非会话来由词不落、存量 'viewer' 改写 'direct'
+        ...(sessionOriginOf(snap.origin ?? existing.origin) !== undefined
+          ? { origin: sessionOriginOf(snap.origin ?? existing.origin) } : {}),
         // cr-1846：replyConversation 同款——spawn 声明优先（首信封前已在场，
         // recordSessionOrigin 的首见门随之保住它），否则保留既有
         ...((snap.replyConversation ?? existing.replyConversation) !== undefined
@@ -836,14 +844,15 @@ export class ConversationService extends Service {
     const origin = isEventEnvelope(env)
       ? (env.origin === 'inbound' ? env.origin : undefined)
       : this.declaredOriginOf(env);
-    const sessionOrigin = isSessionOrigin(origin) ? origin : undefined;
+    // 读侧兼容存量 'viewer'（cr-1889 改词）：经 sessionOriginOf 归一——写侧只写 'direct'
+    const sessionOrigin = sessionOriginOf(origin);
     const replyConv = replyConversationOf(env);
     if (sessionOrigin === undefined && replyConv === undefined) return; // 无可落
     // cr-1437：sessionDirOf 单源（同上——直拼债清零）
     const dir = this.ctx.ledger.sessionDirOf(uuid);
     try {
       const existing = this.readSessionSnapshot(uuid);
-      if (existing?.origin !== undefined) return; // 首见固化——不覆盖
+      if (existing?.origin !== undefined) return; // 首见固化——不覆盖（存量 'viewer' 读侧经 sessionOriginOf 同 direct，不改写）
       // 合并写（cr-1380 A1）：spawn 方可能已落快照（system/tools/model/name），
       // 整文件覆盖会吃掉它——首信只补 origin / replyConversation
       writePluginConfigAt(dir, 'session', {
@@ -884,8 +893,21 @@ export class ConversationService extends Service {
     const content = typeof inbound === 'string' ? inbound : inbound.content;
     // 事件分流（cr-1520 B5）：origin 在场 = 因果机器点火——合成 EventEnvelope；
     // 下方话语路径只处理「某端点对某端点说的」
-    if (options.origin !== undefined) return this.deliverEvent(agentId, content, options);
-    const sender = options.sender ?? 'user';
+    if (options.origin !== undefined) {
+      // 运行时闸（cr-1889 主闸）：话语词误投事件分流位 = 用户发言静默成事件（context
+      // 行、source='event'、判无人）。各消费方自声明的窄接口 origin?: string 编译期
+      // 不报，此处 throw 兜底——端点发言走 sender + meta.origin。
+      if ((SPEECH_ORIGINS as readonly string[]).includes(options.origin)) {
+        throw new Error('deliver：origin 是事件分流位，不收话语词 "' + options.origin + '"——端点发言走 sender + meta: { origin: "direct" }（cr-1889）');
+      }
+      return this.deliverEvent(agentId, content, options);
+    }
+    // 话语投递 sender 必填（cr-1889 缺省章退役）：此前缺席猜 'user'——发信点的
+    // 遗漏被翻译成「用户直答」。谁在说是发信点的事实，缺席即拒（零信封出站）。
+    const sender = options.sender;
+    if (sender === undefined) {
+      throw new Error('deliver：话语投递缺 sender（谁在说）——端点发言必带 sender（用户 = "user"）；因果机器点火带 origin（事件词，cr-1889）');
+    }
     const uuid = options.conversationId ?? pairKey(sender, this.agentId);
     const handle = uuid === this.agentId ? this.agentId : uuid + '~' + this.agentId;
     // 跨壳投递（cr-712 修投递面断点 #3）：目标非本壳 agent——信封经邮局
@@ -1100,6 +1122,9 @@ export class ConversationService extends Service {
         replyTo: 'user',
         requestId,
         notice: true,
+        // 对等 Agent 的回执是它的话语（cr-1889 发信点显式）：本轮为何存在 = 对端
+        // 端点直接发言；缺席会被 loop 盖 mechanism 判无人
+        meta: { origin: 'direct' },
       });
     } catch (err) {
       process.stderr.write('[shell] 子 Agent 完成回执转投失败（' + target + '）：' + String(err) + '\n');
@@ -1312,18 +1337,19 @@ export class ConversationService extends Service {
         // cr-1367 B3.2：首信封元信息落盘（origin / replyConversation 随 session）——
         // 后续轮次与跨重启读面同源（幂等，首见固化）。
         this.recordSessionOrigin(uuid, env);
-        // 本轮成因（cr-1238 B5；cr-1367 B3.2 盘面优先；cr-1377 分离两维）：
-        //   run 成因 = 触发本轮的那台机器（timer/archive/goal/viewer…），记账
-        //   进 run-end 行、门控终稿打标。**不读 session.json**——那是会话身份
-        //   （cr-1375 §1.3：B3 把它排第一档，存量会话续机制信即被钉成机制
-        //   身份，此后每一轮都按错身份记账）；
-        //   事件信封（cr-1520）：origin 是信封本体字段——直通，不经 source 推导
-        //   （此前机制信全被判成 'agent' 委托）；话语信封：payload.meta.origin
-        //   （触发面自带），缺席 = viewer。
+        // 本轮成因（cr-1238 B5；cr-1377 分离两维；cr-1889 压顶撤销）：
+        //   run 成因 = 触发本轮的那台机器（timer/archive/goal/direct…），记账
+        //   进 run-end 行。**不读 session.json**——那是会话身份（cr-1375 §1.3：
+        //   存量会话续机制信即被钉成机制身份）；此前 `sessionOrigin ?? runOrigin`
+        //   让会话身份压过来由（任务会话里运营者说话被记成 task——H1），现两维各走各位。
+        //   事件信封（cr-1520）：origin 是信封本体字段——直通；话语信封：
+        //   payload.meta.origin（发信点显式），缺席 = undefined（不猜，loop 最后防线
+        //   盖 mechanism + warn——fail-closed）。
         const runOrigin = this.runOriginOf(env);
-        // 会话身份（只对会话来由词有意义；存量/机制轮首信 = 未知）
+        const source = this.sourceOf(env);
+        // 会话身份（只对会话来由词有意义；存量/机制轮首信 = 未知；存量 'viewer' 读侧归一）
         const sessionMeta = this.readSessionSnapshot(uuid);
-        const sessionOrigin = isSessionOrigin(sessionMeta?.origin) ? sessionMeta.origin : undefined;
+        const sessionOrigin = sessionOriginOf(sessionMeta?.origin);
         // per-session system 覆写（cr-1368 B4.2）：本会话有元信息覆写 → 替换
         // config.system 作 CALLER 前缀段，并经 request.meta 标记静音 PERSONA 段
         const effSystem = this.effectiveSystemOf(config, uuid);
@@ -1336,7 +1362,9 @@ export class ConversationService extends Service {
           : undefined;
         // 续跑前缀（cr-667）：中断 run 无终稿行 → history 天然不含其轨迹，
         // 拼接无双计；maxSteps 按剩余额度（已用尽 → 1 步收尾轮逼收束）。
-        const result = await this.ctx.agentLoop.run({
+        // 请求对象先组装（cr-1889：settle 入账读 loop 入口定值后的 request.origin——
+        // 话语缺席经最后防线盖 mechanism，与 run-end 行同源）
+        const runRequest: LoopRunRequest = {
           runId,
           agent: this.agentId,
           ...modelRef,
@@ -1351,12 +1379,14 @@ export class ConversationService extends Service {
           ...(resume !== null ? { stepBase: resume.stepBase } : {}),
           // 事件信封无 sender（cr-1520）：LoopRunRequest.sender 缺席、source='event'
           ...this.senderMetaOf(env),
-          source: this.sourceOf(env),
+          source,
           conversationId: uuid,
-          // 会话身份 → ToolCall.origin（cr-1377：应答者判定面的输入是「这个
-          // 会话有人吗」而非「本轮谁触发」——已知会话来由即传它，存量未知
-          // 退本轮来由，与 loop 入口按 source 盖章同口径）。
-          origin: sessionOrigin ?? runOrigin,
+          // 本轮来由（cr-1889 压顶撤销）：只答「本轮为何存在」——话语缺席不再盖
+          // viewer，透传 undefined 由 loop 最后防线盖 mechanism + warn（fail-closed）
+          ...(runOrigin !== undefined ? { origin: runOrigin } : {}),
+          // 会话身份（cr-1889 透传位）：门臂选择 / 可达判定 / auto-title 读它，
+          // 不再压进 origin
+          ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
           // 机制标记透明通道贯通（cr-1050）：deliver options.meta 经信封
           // payload 携带，随本请求进 loop/after-run 等订阅面——主线
           // router.send 半边同语义（goal-round 轮次记账消费此键）。
@@ -1369,7 +1399,8 @@ export class ConversationService extends Service {
           ...(runAccess !== undefined ? { access: runAccess } : {}),
           ...(approvalReplay !== undefined ? { replay: approvalReplay } : {}),
           signal: abort.signal,
-        });
+        };
+        const result = await this.ctx.agentLoop.run(runRequest);
         // settle（终稿 + journal-settled；error 文本如实入账）
         // 收束词原样入账（cr-1616）：run 为何停下是事实，任务成没成由判定者读终稿判断——
         // 此前在此并成三词，max-steps / veto 落盘即成 completed、无从分辨
@@ -1395,10 +1426,13 @@ export class ConversationService extends Service {
           // run 墙钟耗时（cr-772）：终稿行持久锚——历史链栏「用时」段取源
           ...(result.wallMs !== undefined ? { runMs: result.wallMs } : {}),
           // cr-1332：终稿行打标（delivered:'final' 独特值——用户裁决便于观察）。
-          // origin 门控：交互成因（viewer 直答/interaction）打标——终稿 = run
-          // 对触发者的正式回信（IM 语义含 agent 回复）；机制成因不打（宁漏
-          // 不误，缺标会话回退排除法兜底）。缺席视为 viewer（上方计算缺省）。
-          ...(runOrigin === 'viewer' || runOrigin === 'interaction' ? { delivered: 'final' as const } : {}),
+          // cr-1889 判据改读说话人与回信目标（origin 不再兼答「有人吗」）：终稿 =
+          // 对人的回信——本轮是用户在说（source=user）/ 回信目标显式是 user（对等
+          // Agent 回执转投发起会话、作答重放：sender 是 Agent 但回信投 user）/
+          // 交互成因（interaction：ask 答复 / 审批续跑，终稿呈现在用户会话）。
+          // 机制成因与 Agent 委托轮不打（修 H3；宁漏不误，缺标会话回退排除法兜底）。
+          ...(source === 'user' || runOrigin === 'interaction' || replyTargetOf(env, this.agentId) === 'user'
+            ? { delivered: 'final' as const } : {}),
           // cr-1477：error 文本落盘兜底——run-end 行的 errorMessage 缺席
           // 会让投影帧无 error 字段（前端 errText(undefined) 归裸 undefined）；
           // 与同函数 failText 的 ?? '未知错误' 口径对齐。writer 的 context/
@@ -1410,7 +1444,7 @@ export class ConversationService extends Service {
           // run-started 帧，派活条目绑不上 run；收束帧带它即按它命中）
         }, runId, finish, {
           ...(finish === 'error' ? { errorMessage: result.error || '未知错误' } : {}),
-          origin: runOrigin,
+          origin: runRequest.origin, // loop 入口最后防线已定值（话语缺席 = mechanism）
           ...(mergedEnv.length > 0 ? { inboundRequestIds: [env.requestId, ...mergedEnv.map((m) => m.requestId)] } : {}),
           envelopeId: env.requestId,
           // cr-1619：中断原因入账（循环 interruptReason 原样）——读侧据此分辨「谁停的」；
@@ -1890,6 +1924,9 @@ export class ConversationService extends Service {
         // 但回信必须投 user——缺 replyTo 时 postReply 投回自身，自激回环
         // （壳内单 agent，收束点又能投给自己 = 每轮再拉一轮 run）。
         replyTo: 'user',
+        // 成因与在线 late-reply 同词（ac-ask-questions deliver origin:'interaction'）：
+        // 用户作答的交互回投（cr-1889 发信点显式——缺席会被 loop 盖 mechanism）
+        meta: { origin: 'interaction' },
       });
       di.close(record.id, 'consumed');
       replayed += 1;
@@ -2210,13 +2247,12 @@ export class ConversationService extends Service {
     return isEventEnvelope(env) ? env.to : env.sender;
   }
 
-  /** 本轮成因（cr-1238 B5 / cr-1367 B3.2 / cr-1377 两维分离）：事件信封 origin
-   *  直通；话语信封 payload.meta.origin，缺席 = viewer */
-  private runOriginOf(env: AnyEnvelope): RunOrigin {
-    const declared = this.declaredOriginOf(env);
-    if (declared !== undefined) return declared as RunOrigin;
-    if (isEventEnvelope(env)) return 'mechanism' as const; // origin 必填——此分支类型上不可达
-    return 'viewer' as const;
+  /** 本轮成因（cr-1238 B5 / cr-1377 两维分离 / cr-1889 缺省章退役）：事件信封 origin
+   *  直通（必填）；话语信封 payload.meta.origin（发信点显式），**缺席 = undefined**
+   *  ——不猜：透传给 loop，由最后防线盖 mechanism + warn（未知 = 无人 = fail-closed） */
+  private runOriginOf(env: AnyEnvelope): RunOrigin | undefined {
+    if (isEventEnvelope(env)) return env.origin as RunOrigin;
+    return this.declaredOriginOf(env) as RunOrigin | undefined;
   }
 
   /** 发信面自带的成因声明（会话身份固化与 run 成因的共同输入）：事件信封 =

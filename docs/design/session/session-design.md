@@ -1,7 +1,7 @@
 # AgentChat Session 设计（域设计事实源）
 
 > 性质：域深设计——Session 域现行设计事实源（存储词汇 v2 + 事件词汇 v2、三种会话形态、消息链路与收敛协议、Run 生命周期、KV 缓存分析、裁决链）。
-> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注 · cr-1563 2026-12-03 §6.2 标注用显示名（user 同读面） · cr-1658 2026-12-08 §4.4/§5.2 日期行全形态出 system 落档（cr-1182）+ 快照退役段读面墓碑。 · cr-1775 2026-12-16 §3.2 run-end 行补 provider（与 model 并列的归属键）。
+> 状态：现行 · cr-974 2026-11-09 事件日志 v2 全面改版 · cr-976 2026-11-10 §7 直播链路 B 案改版 · cr-1008 2026-11-11 整理批检阅归位 · cr-1520 2026-12-02 §4.1 信封分形（话语 / 事件两类型） · cr-1560 2026-12-03 §6.1 群扇出投递方式显式 queue · cr-1562 2026-12-03 §6.2 群成员流 LLM 回放说话人标注 · cr-1563 2026-12-03 §6.2 标注用显示名（user 同读面） · cr-1658 2026-12-08 §4.4/§5.2 日期行全形态出 system 落档（cr-1182）+ 快照退役段读面墓碑。 · cr-1775 2026-12-16 §3.2 run-end 行补 provider（与 model 并列的归属键）。 · cr-1889 2026-12-19 §12 run 成因缺省章退役（viewer→direct、发信点显式、sessionOrigin 透传、humanReachOf 人可达谓词——实施 run-origin-vocabulary-plan）。
 > 读者：动会话存储 / 回放投影 / 消息链路 / Run 生命周期的人（本文自身历史与裁决链见下方定位块）。
 
 > **定位**：Session 域的现行设计事实源——设计理念、消息定义（存储词汇 v2 + 事件词汇 v2）、落盘格式（单文件事件日志——cr-974 起；v1 三文件存量读兼容，写面 cr-998 退役），
@@ -267,8 +267,8 @@ role='system'                        → system     （直通，不参与变换�
 |---|---|---|
 | `participants` | 对端身份（名册） | `registry.register` 首见 `[sender, to]` |
 | `kind` | 会话基数 | `self`（名册去重 1 人：`a~a` 自会话 / `uuid[C,C]` 短任务）/ `private`（双端）/ `multi`（群地址 `g-<gid>`）——单源 `ac-ledger-core ledgerKindOf(participants, key)`，判据从键面/sender 移到名册；群成员流 `<gid>~<member>` 键面不可辨、名册恒 `[member,user]`，写方 groups-row 直给 `multi` |
-| run origin | 本轮为何触发 | `run-end` 行 / `settleRun`——timer/archive/goal/viewer…（RunOrigin 全词表） |
-| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `viewer/task/subagent/inbound`（`ac-agents isSessionOrigin` 白名单，cr-1403 起 inbound 入词）——本轮来由描述 run 不描述 session，机制轮首信不写。固化入口按信封类型分（cr-1765）：话语信封读 `payload.meta.origin`；事件信封的本体 origin **只有 `inbound` 算会话来由**（判定会话因外部 IM 而存在），其余事件词恒为本轮来由——白名单挡不住机制词撞面（`'subagent'` 回执曾把发起会话钉成任务身份，cr-1765 修订 cr-1578 词面为 `'job'`） |
+| run origin | 本轮为何触发 | `run-end` 行 / `settleRun`——direct/timer/archive/goal…（RunOrigin 全词表；cr-1889：缺席盖 mechanism 不猜 viewer） |
+| `session.json.origin` | 会话为何存在 | 壳侧 `sessions/<uuid>/session.json`，**只固化会话来由** `direct/task/subagent/inbound`（`ac-agents sessionOriginOf` 归一——存量 `viewer` 读侧同 direct、写侧只写 direct，cr-1889 改词；cr-1403 起 inbound 入词）——本轮来由描述 run 不描述 session，机制轮首信不写。固化入口按信封类型分（cr-1765）：话语信封读 `payload.meta.origin`；事件信封的本体 origin **只有 `inbound` 算会话来由**（判定会话因外部 IM 而存在），其余事件词恒为本轮来由——白名单挡不住机制词撞面（`'subagent'` 回执曾把发起会话钉成任务身份，cr-1765 修订 cr-1578 词面为 `'job'`） |
 
 存量头的 `user/agent/group/agent-pair/subagent` 为历史开放词汇，读面归一、文件不迁移
 （append-only，零重写；`compact` 归档回收 = S5 白名单唯一重写许可）。
@@ -748,7 +748,7 @@ news 逐 run 双峰：稳态定时轮 95–99%（miss = 本轮新工具输出，
 
 ## 12. 会话键词法学与 run 成因（cr-1238 2026-11-22——conv-key-lexicon-plan 词汇表移交）
 
-**三层权威**：问「这串字符长什么样」→ 键库 `ac-conv-keys` parseKey（总函数）；问「这个会话是什么」→ 登记层（cr-1213 registry）；问「这个 run 为何存在」→ origin 字段。任何用上层答案回答下层问题的代码 = 未来 cr。
+**三层权威**：问「这串字符长什么样」→ 键库 `ac-conv-keys` parseKey（总函数）；问「这个会话是什么」→ 登记层（cr-1213 registry）；第三层自 cr-1889 拆为三问（一个 origin 词曾兼答三问——缺省章把「未知」翻译成「有人」，是 H1~H6 的病根）：问「这个 run 为何存在」→ `origin`；问「这个会话为何存在」→ `session.json.origin`（经 `sessionOrigin` 独立透传，不压进 origin）；问「此刻人可达吗」→ 派生谓词 `humanReachOf`（键形 + 会话身份 + 本轮说话人）。任何用上层答案回答下层问题的代码 = 未来 cr。
 
 ### 12.1 键形词汇（ac-conv-keys/src/keys.ts 单源）
 
@@ -761,9 +761,37 @@ news 逐 run 双峰：稳态定时轮 95–99%（miss = 本轮新工具输出，
 
 谓词族派生自 parse（isUuidKey/isPairKey/isGroupKey/pairIncludes）；构造词 pairKey/runAddress/participantsOfKey/memberStreamKey 与端点保留字谓词（isReservedEndpointId/isMechanismEndpointId/isAgentIdentity）同住键库。守门：`node scripts/check-conv-lexicon.mjs`（白名单 13 文件——cr-1364 摘除 `ac-jobs/tests/wakeup.test.ts`：其 `sub_` 前缀判据已随词形退役删除）。
 
-### 12.2 run 成因（LoopRunRequest.origin，cr-1242）
+### 12.2 run 成因（LoopRunRequest.origin，cr-1242 → cr-1889 缺省章退役）
 
-`origin`（机制：viewer/timer/archive/subagent/task/bench/goal/job/interaction/mechanism/inbound——`task` = agent 端点任务 session 首信，cr-1364 铺词、B4 落地；`inbound` = 入向通道投递，cr-1403 铺词）与 `source`（拓扑：user/agent/event）正交。loop 入口对缺席者按 source 盖缺省章（event→mechanism、其余→viewer）；触发面自带声明通道 = payload.meta.origin（timer/archive/goal 已接）；随账本 run-end 行持久化 + run-started 帧直播透传（StreamMeta.origin）；消费面（auto-title 等）origin 优先、source 反推降级（旧 run 兼容）。
+**三事实一谓词**（cr-1889，规格与裁决见 [run-origin-vocabulary-plan.md](./run-origin-vocabulary-plan.md)）：
+
+| 问 | 唯一事实源 | 透传位 |
+|---|---|---|
+| 本轮谁在说 | `source` + `sender` | `ToolCall.source`、`StreamMeta.source`（终稿打标 / auto-title 读它） |
+| 本轮为何存在 | `origin`（话语词 `direct` ∪ 事件词） | run-end 行、`ToolCall.origin`、`StreamMeta.origin` |
+| 会话为何存在 | `session.json.origin`（SESSION_ORIGINS：direct / task / subagent / inbound；存量 viewer 读侧归一） | `LoopRunRequest.sessionOrigin` → `ToolCall.sessionOrigin`、`StreamMeta.sessionOrigin`（门臂 / 可达 / auto-title 读它） |
+| 此刻人可达吗 | `ac-agents humanReachOf(conversationId, { sessionOrigin?, source?, group? })` 三档 | 门（不可达 veto / 未确证挂 noReply）、ask、conv-settings、auto-title 共用 |
+
+**词表**：`RunOrigin = SpeechOrigin | 事件词`——`SPEECH_ORIGINS = ['direct']`（端点直接发言，人 / 机由 source 分辨）；`EventOrigin = Exclude<RunOrigin, SpeechOrigin>`（timer/archive/subagent/task/bench/goal/job/interaction/plugin/dream/mechanism/inbound）。`DeliverOptions.origin` 收窄为 EventOrigin（类型闸）+ `deliver()` 分流前对话语词 throw（运行时闸，主闸——消费方窄接口 `origin?: string` 编译期不覆盖）。
+
+**缺省章退役**：话语信封 `payload.meta.origin` 缺席 → 壳 `runOriginOf` 返 undefined → loop 入口最后防线盖 `mechanism` + warn（未知 = 无人 = fail-closed；取代 cr-1238「按 source 盖 viewer」）；`deliver()` 话语投递 `sender` 必填（缺席 throw，此前猜 user）；壳 driveRun 不再 `sessionOrigin ?? runOrigin` 压顶。**发信点显式**：UserStub.send（WebUI conversation/deliver 恒传 `meta.origin:'direct'`）、group/send 与 send_group 扇出、send_agent 两分支均显式 `meta.origin:'direct'`；任务首信 `task` / `subagent` 照旧；事件信封本体 origin 必填（cr-1520）。
+
+**humanReachOf 三档表**（消费方按档分流）：
+
+| 键形 | 会话身份 | source | 可达 | 理由 |
+|---|---|---|---|---|
+| pair 含 `user` | — | — | 确证 | 用户是对桶一端 |
+| pair 不含 `user` | — | — | 不可达 | 机器间 / 自会话 |
+| 群成员流 `gid~member`（名册判定） | — | 任何 | 不可达 | 裁决 #4：群是广播面，不设审批应答面 |
+| uuid | direct（含存量 viewer） | — | 确证 | 用户开的会话，含其中 timer / interaction 轮 |
+| uuid | task / subagent / inbound | user | 确证 | 运营者刚在本轮说话 |
+| uuid | task / subagent / inbound | agent / event | 不可达 | 委派只认发起会话授权；来信者在通道另一端 |
+| uuid | 缺席（存量 / 毒化词） | user | **未确证**（开卡挂 noReply deadline） | 有人在说、身份未确证（裁决 #6） |
+| uuid | 缺席 | agent / event | 不可达 | 极性翻转 |
+| uuid | — | 缺席（无 run 上下文读面） | 确证 | 键形降级——humanPresentOf 行为不变 |
+| group / plain | — | — | 确证 | M19 用户直答面 |
+
+**形态对齐**：Agent 直答 `user~alpha`（user/direct）确证；single 的 timer 轮 / 审批续跑（event/timer|interaction ∧ direct）确证；任务会话运营者进来（user/direct ∧ task）确证；任务会话 Agent 续投（agent/task ∧ task）不可达；判定会话 IM 来信（event/inbound ∧ inbound）不可达；判定会话运营者介入（user/direct ∧ inbound）确证；群成员流用户 / Agent 发言不可达；send_agent 委托 `a~b`（agent/direct）不可达、终稿不打 `delivered:'final'`。
 
 ## 附录 B · 相关文档
 

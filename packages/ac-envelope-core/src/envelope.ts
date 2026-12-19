@@ -118,9 +118,11 @@ export interface EventEnvelope {
   requestId: string;
   /** 会话端点（Agent）——事件的目标恒是可达 Agent */
   to: EndpointId;
-  /** 哪台机器点的火——词表 = ac-agent-loop RunOrigin（timer / job / goal /
-   *  archive / inbound / plugin / mechanism / dream …）。纯库不 import 上游
-   *  类型：此处 string，消费面直通 LoopRunRequest.origin 时由 typecheck 对齐。 */
+  /** 哪台机器点的火——词表 = ac-agent-loop RunOrigin 的事件词 EventOrigin（timer /
+   *  job / goal / archive / inbound / plugin / mechanism / dream …；话语词 direct 不是
+   *  事件成因）。纯库不 import 上游的类型：此处 string——词表闸住壳 deliver()
+   *（DeliverOptions.origin 类型收窄 + 话语词运行时 throw）与 runOriginOf（cr-1889；
+   *  此前写「消费面直通时由 typecheck 对齐」失实：壳侧是 as RunOrigin 断言，不构成闸） */
   origin: string;
   /** 注入正文（原 payload.text） */
   text: string;

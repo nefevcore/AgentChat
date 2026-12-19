@@ -1,7 +1,7 @@
 # 信封分形实施计划（话语信封与事件信封类型分离）
 
 > 性质：实施计划——把「谁对谁说话」与「因果机器点火」两类投递在信封**类型层**分开，根除 `sender` 伪造族缺陷。
-> 状态：现行 · cr-1520 2026-12-02（方向已由用户拍板：新顶层类型 / receipt 直接删；同日按系统核实修订——事实校正与改造面重组见 §八）**· 批 A～E 已实施 2026-12-02（cr-1521 / cr-1524 / cr-1525 / cr-1526——实施中发现的计划缺口与处置见 §九）**
+> 状态：现行 · cr-1520 2026-12-02（方向已由用户拍板：新顶层类型 / receipt 直接删；同日按系统核实修订——事实校正与改造面重组见 §八）**· 批 A～E 已实施 2026-12-02（cr-1521 / cr-1524 / cr-1525 / cr-1526——实施中发现的计划缺口与处置见 §九）** · cr-1889 2026-12-19 注记：`origin` 词面拆话语词 `direct`（`SPEECH_ORIGINS`）与事件词 `EventOrigin`——`DeliverOptions.origin` 收窄为事件词 + 运行时闸，话语信封 `payload.meta.origin` 发信点显式；见 §十
 > 读者：新开会话实施本计划的人；改 `ac-envelope-core` / `ac-post-office` / `ac-shell-conversation` / 任何宿主侧机制发信点的人。
 
 ## 一、背景与根因
@@ -61,7 +61,8 @@ interface EventEnvelope {
   uuid: string;          // 落在哪个会话
   requestId: string;
   to: EndpointId;        // 会话端点（Agent）
-  origin: RunOrigin;     // 哪台机器点的火：timer / job / goal / archive / inbound / plugin / mechanism / dream …
+  origin: EventOrigin;   // 哪台机器点的火：timer / job / goal / archive / inbound / plugin / mechanism / dream …
+                        //（cr-1889：RunOrigin 去话语词 direct——话语成因走 payload.meta.origin，不在事件位）
   text: string;          // 注入正文
   payload?: Record<string, unknown>;  // 透明通道（meta / attachments / lane / placement 等）
   sentAt?: number;
@@ -278,5 +279,15 @@ receipt 信封的实际效果是**会话账本里一条来自 `host` 的空发�
 | G5 | E2「删 validateReceiptPayload 等」 | `validateReceiptPayload` 被 apps/host e2e-rsi 用于校验 RSI evolve 返回的回执；`ReceiptPayload` / `GrantReceiptPayload` / `PluginReceiptPayload` 是结构化回执的数据形状（非信封） | 只删三个信封构造器与 `kind:'receipt'`；payload 类型与校验器保留（归宿 = 服务帧 response / evolve 返回值） |
 | G6 | grant.apply 服务帧无壳侧调用方（仅宿主 handler + 测试） | — | E1 按「response 增 receipt」落地即可；auth-registry 行的 postOffice 选项随 receipt 投递删除一并退役 |
 | G7 | `ac-post-office` 对 `ac-agents-core` 的依赖只剩 `isMechanismEndpointId` | E3 删函数后成无用声明 | 三包（ac-post-office / ac-goal / ac-inbound-row）的对应依赖声明一并移除（D5 精神），check:deps 绿 |
+
+## 十、cr-1889 注记（2026-12-19）——origin 词面按信封类型分治
+
+本档把 `origin` 从「sender 伪造族」里救出来时，`RunOrigin` 仍是一个词表兼答「本轮为何存在」与「此刻人可达吗」两问（`viewer` 一词双义：端点直答 ∩ 用户发起）。cr-1889（[run-origin-vocabulary-plan.md](../session/run-origin-vocabulary-plan.md)）把词面按信封类型分治：
+
+- `SPEECH_ORIGINS = ['direct']`（`ac-agent-loop/src/contract.ts` 唯一运行时导出）——话语成因词，走话语信封 `payload.meta.origin`（发信点显式：UserStub.send / group 扇出 / send_group / send_agent 写 `direct`，任务首信 `task` / `subagent`）；
+- `EventOrigin = Exclude<RunOrigin, SpeechOrigin>`——`EventEnvelope.origin`（纯库仍 `string`，注释改为「词表闸住壳 deliver() 与 runOriginOf」）与 `DeliverOptions.origin`（类型收窄）；
+- `deliver()` 分流前对话语词 throw（运行时主闸——消费方窄接口 `origin?: string` 编译期不覆盖）+ 话语投递 `sender` 必填（缺席 throw，不再猜 user）。
+
+类型层分离（本档 §2.1）解决「事件伪装成话语」；cr-1889 补上对偶面「话语伪装成事件」（`deliver(..., { origin: 'direct' })` 此前类型合法，用户发言会落 context 行、判无人）与缺省章（缺席 → viewer 判有人 → H5 永久挂起）。
 
 跨壳版本混布（§五）实施核：单机 dev 形态壳随 `restart_shell` / `restart_host` 同步换代，无混布窗口，未加 shim。

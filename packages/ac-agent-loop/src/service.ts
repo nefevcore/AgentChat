@@ -407,11 +407,22 @@ export class AgentLoopService extends Service {
     if (request.runId === undefined) {
       request.runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     }
-    // run 成因缺省章（cr-1238 B5）：触发面未自带 origin 时按 source 盖章
-    //（user/agent→viewer：用户或委托方视角；event→mechanism）——此后账本
-    // run 行、run-started 帧、消费面读到的是恒有值
+    // run 成因最后防线（cr-1238 B5 缺省章 → cr-1889 极性翻转）：触发面未自带
+    // origin 时不猜——一律盖 'mechanism'（未知 = 无人 = fail-closed：消费面读到的是
+    // 恒有值，但方向是「判无人」而非 cr-1238 的「按 source 盖 viewer 判有人」）。
+    // 批 1 后生产路径不可达（话语 = 发信点显式 meta.origin，事件 = 信封本体
+    // origin 必填）；告警只对声明了拓扑（source）的请求——那是会话链形态（壳恒传
+    // source），「发信点漏写」的现场；宿主直调 / 干跑 / 测试面两者皆缺 = 无会话语义，不告警。
     if (request.origin === undefined) {
-      request.origin = request.source === 'event' ? 'mechanism' : 'viewer';
+      request.origin = 'mechanism';
+      if (request.source !== undefined) {
+        this.ctx.logger.warn(
+          '[loop] run 成因缺席（cr-1889）：origin 未声明，按 mechanism 盖章 → 本 run 判无人（fail-closed）；触发面须自带 origin（话语 = 信封 meta.origin direct，事件 = 信封本体 origin）run=%C conversation=%C source=%C',
+          request.runId ?? '(none)',
+          request.conversationId ?? '(none)',
+          request.source,
+        );
+      }
     }
     // 段装配前置缝（cr-944 P2b）：懒装配行（远程段代理等）在此完成注册——
     // 先于 singles 物化（调用方在 run() 之前的快照对账）与 system 组装，
@@ -731,8 +742,13 @@ export class AgentLoopService extends Service {
             ...(request.runId !== undefined ? { runId: request.runId } : {}),
             ...(tc.id ? { toolCallId: tc.id } : {}),
             step: index, // cr-1643 乙：权限门 checkpoint 归组键（同一步多调用同组）
-            // run 成因透传（cr-1366）：应答者判定面（respondersOf）的唯一输入源
+            // run 成因透传（cr-1366 / cr-1889）：只答「本轮为何存在」——应答可达
+            // 改由 sessionOrigin + source 经 humanReachOf 派生（会话身份不再压顶到本位）
             ...(request.origin !== undefined ? { origin: request.origin } : {}),
+            // 会话身份透传（cr-1889）：门臂选择（subagent / inbound 快照臂）+ 可达判定的输入
+            ...(request.sessionOrigin !== undefined ? { sessionOrigin: request.sessionOrigin } : {}),
+            // 本轮说话人拓扑透传（cr-1889）：可达判定「运营者刚在本轮说话」的判据
+            ...(request.source !== undefined ? { source: request.source } : {}),
             // run 机制标记透传（cr-1404）：入向通道工具读 meta.inboundRequestId
             // 锚定配对条目（dispatch/reply）；与 origin 正交的结构化载荷通道。
             ...(request.meta !== undefined ? { meta: request.meta } : {}),

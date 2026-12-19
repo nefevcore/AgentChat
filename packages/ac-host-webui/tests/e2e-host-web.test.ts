@@ -150,7 +150,8 @@ describe('8.5a 宿主 web 面接线', () => {
     const atts = [{ kind: 'image', ref: 'files/alpha/_tmp/x.png', mime: 'image/png' }];
     await rpc(ws, 'conversation/deliver', { agentId: 'alpha', message: '看图', requestId: 'rq-att', attachments: atts });
     const entry = JSON.parse(fs.readFileSync(path.join(ROOT, 'outbox', '1-rq-att.json'), 'utf-8')) as { envelope: { payload: { text?: string; attachments?: unknown } } };
-    expect(entry.envelope.payload).toEqual({ text: '看图', attachments: atts });
+    // cr-1889：WebUI 发言 = 用户端点直接发言——payload.meta.origin 恒 'direct'（发信点显式）
+    expect(entry.envelope.payload).toEqual({ text: '看图', attachments: atts, meta: { origin: 'direct' } });
     // 非法项（缺 ref）→ 整组丢弃，信封不带空键
     await rpc(ws, 'conversation/deliver', { agentId: 'alpha', message: '再看', requestId: 'rq-att2', attachments: [{ kind: 'image' }] });
     const entry2 = JSON.parse(fs.readFileSync(path.join(ROOT, 'outbox', '2-rq-att2.json'), 'utf-8')) as { envelope: { payload: Record<string, unknown> } };
