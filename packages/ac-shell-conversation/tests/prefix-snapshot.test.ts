@@ -89,6 +89,26 @@ function seedConvSettings(sid: string, patch: Record<string, string>): void {
   fs.writeFileSync(path.join(dir, sid + '.json'), JSON.stringify(patch), 'utf-8');
 }
 
+/** cr-1865：ctx.workspace 测试垫片（WorkspaceShim 子集——挂载根可变，模拟会话挂载/移除；
+ *  基准 / 允许根语义与 ac-shell-rows WorkspaceShim 同构） */
+class TestWorkspaceShim extends Service {
+  private dataRoot: string;
+  mounted: string | null = null;
+  constructor(ctx: Context, dataRoot: string) {
+    super(ctx, 'workspace');
+    this.dataRoot = path.resolve(dataRoot); // 生产垫片数据根 boot 期已 resolve
+  }
+  get root(): string { return this.dataRoot; }
+  sandboxWorkdir(agentId?: string, _conversationId?: string): string {
+    return this.mounted ?? path.join(this.dataRoot, 'files', agentId ?? 'shared');
+  }
+  agentWorkdir(agentId?: string): string {
+    return path.join(this.dataRoot, 'files', agentId ?? 'shared');
+  }
+  conversationWorkspaceRoot(): string | null { return this.mounted; }
+  sandboxAllowedPaths(): string[] { return this.mounted === null ? [] : [this.mounted]; }
+}
+
 interface Boot { ctx: Context; fibers: Fiber[]; conv: ConversationService; sysPrompts: string[]; models: string[]; }
 
 async function bootTree(agentId: string): Promise<Boot> {
@@ -299,18 +319,67 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  it('预览镜像：previewSystemPrompt 读快照（注册面后变化不出现在预览）；非 singles 会话预览走注册面', async () => {
+  it('预览镜像：previewSystemPrompt 读快照（正文域微调不出现在预览；段集新增按 cr-1866 改走注册面）；非 singles 会话预览走注册面', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
       await conv.receiveEnvelope(msg(SID, 'r1', '第一问'), { fresh: true });
       const p1 = await conv.previewSystemPrompt(SID);
-      // 注册面后续变化：预览仍读快照（镜像不破）
+      expect(p1).toContain('[模型能力]'); // ENV_MODEL 段冻结进快照（树上真实段）
+      // cr-1866：注册面新增段 = 段集指纹变 → 预览不再镜像旧快照，改走注册面
+      //（新段可见；盘上快照不动——③ 重算仍是真实 run 入口的唯一重写通道）
       ctx.agentLoop.registerPromptSection({ name: 'TERMINOLOGY', text: '后注册段' }, 'test');
       const p2 = await conv.previewSystemPrompt(SID);
-      expect(p2).toBe(p1);
-      expect(p1).toContain('[模型能力]'); // ENV_MODEL 段冻结进快照（树上真实段）
+      expect(p2).not.toBe(p1);
+      expect(p2).toContain('后注册段');
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.some((s) => s.name === 'TERMINOLOGY')).toBe(false);
+      // 真实 run 到来：③ 重算对齐，预览回到镜像快照
+      await conv.receiveEnvelope(msg(SID, 'r2', '第二问'), { fresh: true });
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.some((s) => s.name === 'TERMINOLOGY')).toBe(true);
+      expect(await conv.previewSystemPrompt(SID)).toBe(p2);
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  // cr-1866 预览面陈旧检测：段集 / 段位相对注册面不符 → 预览改走注册面（不落盘）；
+  // 正文域微调仍镜像冻结正文（模型此刻看到的）；cr-944 前无指纹键的存量快照按陈旧处理。
+  it('cr-1866：快照段位漂移 / 无指纹键存量快照 → 预览走注册面；正文微调仍镜像；判定只读不落盘', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      await conv.receiveEnvelope(msg(SID, 'r1', '第一问'), { fresh: true });
+      const snap0 = readPrefixSnapshot(ROOT, SID)!;
+      const created0 = snap0.createdAt;
+      const p0 = await conv.previewSystemPrompt(SID);
+      // 正文微调（同段名同段位、仅文本变）：预览仍镜像冻结正文；判定不写盘
+      const probe = ctx.agentLoop.registerPromptSection({ name: 'TERMINOLOGY', text: 'v1' }, 'test');
+      const p1 = await conv.previewSystemPrompt(SID); // 段集变 → 注册面（含 TERMINOLOGY v1）
+      expect(p1).toContain('v1');
+      await conv.receiveEnvelope(msg(SID, 'r2', '第二问'), { fresh: true }); // ③ 重算冻结 v1 进快照
+      const snap1 = readPrefixSnapshot(ROOT, SID)!;
+      expect(snap1.sections.find((s) => s.name === 'TERMINOLOGY')?.text).toBe('v1');
+      probe();
+      const probe2 = ctx.agentLoop.registerPromptSection({ name: 'TERMINOLOGY', text: 'v2-正文微调' }, 'test');
+      const p2 = await conv.previewSystemPrompt(SID);
+      expect(p2).toContain('v1'); // 镜像冻结正文（sectionTexts 不在预览判定面）
+      expect(p2).not.toContain('v2-正文微调');
+      expect(readPrefixSnapshot(ROOT, SID)!.createdAt).toBe(snap1.createdAt); // 只读
+      // 段位漂移：同段名改 order → sectionOrders 变 → 预览走注册面
+      probe2();
+      const probe3 = ctx.agentLoop.registerPromptSection({ name: 'TERMINOLOGY', order: 130, text: 'v3' }, 'test');
+      const view = await conv.previewSystemPromptView(SID);
+      expect(view.sections.find((s) => s.name === 'TERMINOLOGY')?.order).toBe(130);
+      expect(readPrefixSnapshot(ROOT, SID)!.settingsFingerprint.sectionOrders).toBe(snap1.settingsFingerprint.sectionOrders);
+      // cr-944 前存量快照：无 sectionSet / sectionOrders 键 → 按陈旧处理（注册面预览恒安全）
+      const legacy = { ...snap1, createdAt: created0, settingsFingerprint: { ...snap1.settingsFingerprint } as Record<string, string> };
+      delete legacy.settingsFingerprint.sectionSet;
+      delete legacy.settingsFingerprint.sectionOrders;
+      fs.writeFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), JSON.stringify(legacy));
+      expect((await conv.previewSystemPromptView(SID)).sections.some((s) => s.name === 'TERMINOLOGY')).toBe(true);
+      probe3();
     } finally {
       for (const f of [...fibers].reverse()) await f.dispose();
     }
@@ -401,6 +470,49 @@ describe('cr-888 singles system prompt 物化', () => {
     try {
       await conv.receiveEnvelope(makeEventEnvelope({ uuid: PAIR, requestId: 'ev-p', to: 'alpha', origin: 'mechanism', text: '机制轮', delivery: 'steer' }), { fresh: true });
       expect(models).toEqual(['mock-1']); // Agent 默认
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  // cr-1865：工作区事实进正文（ENV_WORKDIR 段：工作目录 / Agent 私有工作区 / 穿透
+  // 白名单）——挂载变化从 ④ 通知升 ③ 重算（段正文携带挂载根 = sectionTexts 漂移），
+  // #5 工作区通知句在重算路径补发（切换事实正文表达不了），requestId 同 ④ 幂等键。
+  it('cr-1865：ENV_WORKDIR 段随会话挂载工作区进正文——挂载变化 ③ 重算 + #5 通知句照发、幂等', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
+    let ws: TestWorkspaceShim | undefined;
+    const wsFiber = ctx.plugin({ name: 'test-workspace-shim', apply(c: Context) { ws = new TestWorkspaceShim(c, ROOT); } });
+    fibers.push(wsFiber);
+    await wsFiber;
+    try {
+      const own = path.resolve(ROOT, 'files', 'alpha');
+      await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
+      expect(sysPrompts[0]).toContain(`[工作目录] ${own}（相对路径与命令 cwd 的解析基准）`);
+      expect(sysPrompts[0]).toContain('[Agent 私有工作区] 即工作目录');
+      // 会话挂载共享工作区 → 段正文变 → ③ 重算（system 带新根，快照冻结新正文）
+      const mounted = path.resolve(ROOT, 'ws-a');
+      ws!.mounted = mounted;
+      await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
+      expect(sysPrompts[1]).toContain(`[工作目录] ${mounted}（本会话挂载的共享工作区`);
+      expect(sysPrompts[1]).toContain(`[Agent 私有工作区] ${own}（`);
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.find((s) => s.name === 'ENV_WORKDIR')?.text).toContain(mounted);
+      const noticesOf = (): string[] => readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', SID)).rows
+        .filter((r) => r.role === 'context' && r.source === 'event').map((r) => r.content);
+      expect(noticesOf()).toEqual(['[会话设置] 工作区已挂载：' + mounted + '。']);
+      // 幂等：同状态再跑——正文稳定、不重发
+      await conv.receiveEnvelope(msg(SID, 'r3', '问三'), { fresh: true });
+      expect(sysPrompts[2]).toBe(sysPrompts[1]);
+      expect(noticesOf()).toHaveLength(1);
+      // 移除挂载 → 回落私有工作区，通知句同口径（#5 单源 workspaceNotice）
+      ws!.mounted = null;
+      await conv.receiveEnvelope(msg(SID, 'r4', '问四'), { fresh: true });
+      expect(sysPrompts[3]).toContain(`[工作目录] ${own}（`);
+      expect(noticesOf()).toEqual([
+        '[会话设置] 工作区已挂载：' + mounted + '。',
+        '[会话设置] 工作区已移除，回到默认工作目录 ' + own + '。',
+      ]);
     } finally {
       for (const f of [...fibers].reverse()) await f.dispose();
     }

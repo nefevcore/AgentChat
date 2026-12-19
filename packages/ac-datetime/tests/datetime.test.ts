@@ -127,6 +127,9 @@ describe('纯函数', () => {
   });
 });
 
+/** cr-1865：ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——system = 调用方前缀 + 平台段 */
+const platformOf = (ctx: Context): string => ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
+
 describe('行为（before-run 注入链——cr-1251 注入面）', () => {
   it('有会话键：时间行经注入面进入消息数组 + 消费点事件发射；system 不含日期行', async () => {
     captured.length = 0;
@@ -144,7 +147,8 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     const system = String(captured[0].messages[0].content);
-    expect(system).toBe('BASE'); // DATETIME 段已移除——system 全静态
+    // DATETIME 段已移除——system 全静态（cr-1865：ENV_PLATFORM 静态段随 agent-loop 恒在）
+    expect(system).toBe('BASE\n\n' + platformOf(ctx));
     // 注入体进入模型消息数组（尾部，包裹形态）
     const injected = captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'));
     expect(injected).toHaveLength(1);
@@ -162,7 +166,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     await ctx.agentLoop.run({ model: 'mock-1', system: 'BASE', messages: [{ role: 'user', content: 'hi' }] });
     expect(recorded).toHaveLength(0);
     const system = String(captured[0].messages[0].content);
-    expect(system).toBe('BASE');
+    expect(system).toBe('BASE\n\n' + platformOf(ctx));
   });
 
   it('cr-1233 dryRun（previewSystemPrompt 干跑）→ 不落盘不注入不写锚', async () => {
@@ -190,7 +194,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     expect(recorded).toHaveLength(0);
-    expect(String(captured[0].messages[0].content)).toBe('BASE');
+    expect(String(captured[0].messages[0].content)).toBe('BASE\n\n' + platformOf(ctx)); // cr-1865：ENV_PLATFORM 静态段恒在
   });
 
   it('同小时第二 run：状态文件已锚定本小时桶 → 不重复落盘', async () => {

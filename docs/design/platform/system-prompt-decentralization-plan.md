@@ -19,6 +19,12 @@
 >
 > cr-1658 增补（2026-12-08）：DATETIME 段随 cr-1182（2026-11-21）退役——日期行改 before-run
 > 消息流注入（SKILLS 同构），§3 表该行标退役；900+ 动态区仅余 CONVERSATION 保留名。
+>
+> cr-1865 增补（2026-12-19）：环境域补全——新增 ENV_PLATFORM@205（[平台环境]，ac-agent-loop
+> 静态段）；ENV_WORKDIR 复活（[工作目录] 段随 ac-workspace 行 cr-955 退役后无注册方——注册方改
+> ac-shell-conversation，正文 = 工作目录 / Agent 私有工作区 / 路径穿透白名单，工作区事实源
+> ctx.workspace 垫片 use-time 软取；挂载变化由 ④ 通知升 ③ 重算并补发 #5 句）；GUIDELINES_ARTIFACTS
+> 补图片内嵌展示引导（markdown 图片语法 + 前端路径词表）。
 
 ## 1. 机制：PromptSection 注册制（dsh 适配版）
 
@@ -58,7 +64,9 @@ ac-skill [引用约定] 词形锚点插入（insertSkillsBlock）。
 | REFERENCE_AGENT | @名称引用 | ac-collab-tools |
 | REFERENCE_SESSION | #会话引用（会话标题锚点教学） | 归 read_history/grep_history 工具描述自带——无独立注入段，位保留给未来 owner |
 | PTC_SDK | run_code SDK 投影段 | ac-run-code |
-| ENV_WORKDIR / ENV_HOST / ENV_MODEL | [工作目录]/[宿主环境]/[模型能力] | ac-workspace / ac-shell-tools / ac-agent-loop（ENV_MODEL——ac-llm inject 会与 agent-loop inject ['llm'] 成环；visionOf use-time 软取） |
+| ENV_WORKDIR | [工作目录] + [Agent 私有工作区] + [路径穿透白名单] | ac-shell-conversation（cr-1865 复活——原 ac-workspace 行 cr-955 退役后无注册方；事实源 = ctx.workspace 垫片，use-time 软取；挂载变化 → 段正文变 → ③ 重算） |
+| ENV_PLATFORM | [平台环境]（205） | ac-agent-loop（cr-1865 静态串——平台运行时本体，无更小 owner 行） |
+| ENV_HOST / ENV_MODEL | [宿主环境]/[模型能力] | ac-shell-tools / ac-agent-loop（ENV_MODEL——ac-llm inject 会与 agent-loop inject ['llm'] 成环；visionOf use-time 软取） |
 | TERMINOLOGY | 术语约定 | ac-collab-tools |
 | GROUP_CONTRACT | 群聊行为契约（群名 + 回复走 send_group；会话动态） | ac-collab-tools |
 | GUIDELINES_FS / SHELL / JOBS / WEB / ARTIFACTS / COLLAB / TIMER / ASK / SUBAGENT / GOAL / TODO | 指引条目 | ac-fs-tools / ac-shell-tools（SHELL+JOBS——jobs 指引主体是后台命令生命周期，job 工具是 shell 伴生面）/ ac-web-tools / ac-artifacts / ac-collab-tools / **TIMER 遗留**（见 §6）/ ac-ask-questions / ac-shell-subagent / ac-goal / ac-todo（GUIDELINES_ISSUE 已随 issue-tools 退役 cr-1793） |

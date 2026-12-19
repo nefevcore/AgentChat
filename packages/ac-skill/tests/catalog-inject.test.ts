@@ -112,9 +112,9 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
       model: 'mock-1', system: 'BASE', agent: 'a1', conversationId: 'u~a1',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    // system 全静态（SKILLS 段退役）
+    // system 全静态（SKILLS 段退役；cr-1865：ENV_PLATFORM 静态段随 agent-loop 恒在）
     const system = String(captured[0].messages[0].content);
-    expect(system).toBe('BASE');
+    expect(system).toBe('BASE\n\n' + ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never));
     expect(system).not.toContain('<available_skills>');
     // 消费点事件（cr-1251：落账面输入）source=skill + label
     expect(consumed).toHaveLength(1);

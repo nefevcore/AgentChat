@@ -21,7 +21,7 @@ export const inject = ['llm', 'tools'];
 
 export function apply(ctx: Context) {
   ctx.plugin(AgentLoopService);
-  // ENV_MODEL 段（cr-881 迁）注册住 AgentLoopService 构造器：本行 inject
+  // ENV_PLATFORM（cr-1865）/ ENV_MODEL（cr-881 迁）段注册住 AgentLoopService 构造器：本行 inject
   // ['llm','tools']，apply 里走 ctx.agentLoop 即 "cannot get property without
   // inject"（自注册场景——cr-538 先例服务实例直引）。
 }

@@ -750,9 +750,10 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     const withRead = await runWithTools(['read', 'write']);
     expect(withRead).toContain('[引用约定]');
     expect(withRead).toContain('@<路径>');
-    // 白名单不含 read（如纯检索 Agent）→ 不教做不到的事
+    // 白名单不含 read（如纯检索 Agent）→ 不教做不到的事（cr-1865：ENV_PLATFORM
+    // 静态段恒在，组装面不再整体 undefined——按段缺席断言）
     const withoutRead = await runWithTools(['write']);
-    expect(withoutRead).toBeUndefined();
+    expect(withoutRead).not.toContain('[引用约定]');
     // 缺省（request.tools 未给）= 全部已注册工具（含 read）→ 注入
     const fallback = await runWithTools(undefined);
     expect(fallback).toContain('[引用约定]');

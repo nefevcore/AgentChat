@@ -862,15 +862,17 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
 });
 
 describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () => {
+  /** cr-1865：ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——预览 system 恒以其开头 */
+  const platformOf = (ctx: Context): string => ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
   it('previewSystemPrompt：装配链空转载体不变（v3 世代 system 恒缺席——退役面）+ 干跑无副作用', async () => {
     seedAgent('alpha');
-    const { fibers, conv } = await bootTree('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
     try {
       // 无组装器时 = 载体原样直过（v3 组合读不产 system——cr-1036 批3 后恒空串）；
       // cr-1676：壳侧 CONVERSATION 段在位——缺省键 pairKey('user', alpha) 渲染
       // 对话对象行（此前段在壳内无注册方，预览恒空串）
       const system = await conv.previewSystemPrompt();
-      expect(system).toBe('[当前对话对象] 你正在与 user（user）对话');
+      expect(system).toBe(platformOf(ctx) + '\n\n[当前对话对象] 你正在与 user（user）对话');
       // 干跑无副作用：不落账、不占门、无 run
       expect(conv.isBusy()).toBe(false);
       expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions'))).toBe(false);
@@ -884,9 +886,11 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
       const plain = await conv.previewSystemPromptView();
-      expect(plain.systemPrompt).toBe('[当前对话对象] 你正在与 user（user）对话');
-      expect(plain.sections.map((s) => s.name)).toEqual(['CONVERSATION']);
-      expect(plain.sections[0].owner).toBe('ac-shell-conversation');
+      expect(plain.systemPrompt).toBe(platformOf(ctx) + '\n\n[当前对话对象] 你正在与 user（user）对话');
+      // cr-1865：ENV_PLATFORM 静态段（ac-agent-loop 构造器注册）居 CONVERSATION 之前
+      expect(plain.sections.map((s) => s.name)).toEqual(['ENV_PLATFORM', 'CONVERSATION']);
+      expect(plain.sections[1].owner).toBe('ac-shell-conversation');
+      expect(plain.sections[0].owner).toBe('ac-agent-loop');
       // before-run 组装器追加（旧式整串改写）——终值 ≠ 段拼接，段清单置空
       const asmFiber = ctx.plugin({
         name: 'test-assembler',
@@ -900,7 +904,7 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
       fibers.push(asmFiber);
       await asmFiber;
       const rewritten = await conv.previewSystemPromptView();
-      expect(rewritten.systemPrompt).toBe('[当前对话对象] 你正在与 user（user）对话\n[persona 块]');
+      expect(rewritten.systemPrompt).toBe(platformOf(ctx) + '\n\n[当前对话对象] 你正在与 user（user）对话\n[persona 块]');
       expect(rewritten.sections).toEqual([]);
     } finally {
       await dispose(fibers);
@@ -910,6 +914,7 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
   it('previewSystemPrompt：装配链真实生效（before-run 组装器变异载体）', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
+    const platform = platformOf(ctx);
     try {
       // 主线 persona 行同构的组装器插件：waterfall 事件经 on('loop/before-run') 订阅
       const asmFiber = ctx.plugin({
@@ -924,7 +929,7 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
       fibers.push(asmFiber);
       await asmFiber;
       const system = await conv.previewSystemPrompt();
-      expect(system).toBe('[当前对话对象] 你正在与 user（user）对话\n[persona 块]'); // CONVERSATION 段（cr-1676）+ 组装器追加
+      expect(system).toBe(platform + '\n\n[当前对话对象] 你正在与 user（user）对话\n[persona 块]'); // ENV_PLATFORM（cr-1865）+ CONVERSATION 段（cr-1676）+ 组装器追加
     } finally {
       await dispose(fibers);
     }

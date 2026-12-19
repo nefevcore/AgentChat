@@ -1,7 +1,7 @@
 # singles system prompt 物化（cr-888）
 
 > 性质：域深设计（实施裁决存档）——singles 前缀物化四机制（物化/diff/模型切换重算/变化注入）、指纹键面与十类变化注入清单。
-> 状态：已实施待归档（cr-889 实施完成；后继增补 cr-944 §8.bis 段集三键、cr-947 access 键合并、cr-973 快照落点迁 `meta/sessions/`）· cr-888 2026-11-04 定稿。
+> 状态：已实施待归档（cr-889 实施完成；后继增补 cr-944 §8.bis 段集三键、cr-947 access 键合并、cr-973 快照落点迁 `meta/sessions/`、cr-1865 工作区挂载变化升 ③ 重算〔ENV_WORKDIR 段携带挂载根，#5 句改经重算路径补发〕、cr-1866 预览面陈旧检测〔快照段集 / 段位与注册面不符 → 预览改走注册面，不落盘〕）· cr-888 2026-11-04 定稿。
 > 读者：排查 singles 快照/指纹漂移、或扩展变化注入清单的人。
 >
 > 取代关系：`docs/design/session/session-design.md` §5.2 旧轨疑点（prefix-snapshot.json 修订键方案，cr-726 标注现行树未实现）由本方案取代。

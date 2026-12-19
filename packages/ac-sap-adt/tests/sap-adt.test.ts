@@ -315,12 +315,13 @@ describe('ac-sap-adt 使用规约段（cr-944 段注册制 sap-adt-guide@500）'
   it('tools 未声明 → 回落全目录（demo boot 含 adt_*）→ 注入；无 adt 前缀的工具集不注入', async () => {
     const { ctx } = await boot();
     expect(guideOf(ctx, {})).toContain('<sap-adt-tools>');
-    expect(guideOf(ctx, { tools: ['read', 'write'] })).toBeUndefined();
+    // cr-1865：ENV_PLATFORM 静态段随 agent-loop 恒在——「不注入」按段缺席断言
+    expect(guideOf(ctx, { tools: ['read', 'write'] })).not.toContain('<sap-adt-tools>');
   });
 
   it('硬停（enabled:false，目录无 adt_*）→ 缺省回落目录不含 adt → 不注入', async () => {
     const { ctx } = await boot({ enabled: false });
-    expect(guideOf(ctx, {})).toBeUndefined();
-    expect(guideOf(ctx, { tools: ['read'] })).toBeUndefined();
+    expect(guideOf(ctx, {})).not.toContain('<sap-adt-tools>');
+    expect(guideOf(ctx, { tools: ['read'] })).not.toContain('<sap-adt-tools>');
   });
 });

@@ -28,8 +28,9 @@ import { effectiveToolMode, discoverTools, narrowToolsByMode, respondersOf, isSe
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（cr-636 恢复面重放口径与主线 late-reply 同源）
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
-import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化
+import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, workspaceNotice, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化；cr-1865 #5 工作区句单源
 import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
+import { registerWorkdirSection } from './workdir-section.ts'; // cr-1865 ENV_WORKDIR 段（cr-955 随 ac-workspace 误删后复活）
 import type { FrozenPromptSection, LoopFinish, LoopRunPhaseFact, LoopRunRequest, RunOrigin } from 'ac-agent-loop';
 
 /** System Prompt 装配预览回执（cr-1802）：systemPrompt = 拦截链后终值；sections =
@@ -2330,8 +2331,21 @@ export class ConversationService extends Service {
     const cid = conversationId ?? pairKey('user', this.agentId);
     // cr-888：singles 快照在读——预览 = 真实 run 装配面镜像：快照在场即
     // 读冻结段（模型取快照指纹域），不走注册面求值。首 run 前无快照 =
-    // 按未来首 run 的注册面预览。
-    const snap = this.isSingles(cid) ? readPrefixSnapshot(this.dataRoot, cid) : null;
+    // 按未来首 run 的注册面预览。例外见下方 cr-1866 陈旧检测。
+    const frozen = this.isSingles(cid) ? readPrefixSnapshot(this.dataRoot, cid) : null;
+    // cr-1866 预览面陈旧检测：快照段集 / 段位与当前注册面不符（新增段 / 段位
+    // 漂移——如 cr-1865 复活 ENV_WORKDIR 后存量快照仍冻结旧段集）→ 预览改走
+    // 注册面求值（与未来首 run 同口径）。只读判定、不落盘：③ 重算仍是真实
+    // run 入口的唯一重写通道（run 一到即对齐）；正文域漂移（sectionTexts）
+    // 不在此判——KV 前缀反正必死，预览读冻结正文仍是「模型此刻看到的」
+    // 判定用快照冻结时的模型域（段集 / 段位不随模型文本变；ENV_MODEL 按 vision
+    // 有无返回非空——两档都是「段在场」，不影响段集指纹）
+    const stale = frozen !== null
+      && this.snapshotRegistrationStale(cid, frozen, config, {
+        model: frozen.settingsFingerprint.model,
+        ...(frozen.settingsFingerprint.provider !== '' ? { provider: frozen.settingsFingerprint.provider } : {}),
+      });
+    const snap = stale ? null : frozen;
     // 工具面与 driveRun 同源走 llmToolFace（cr-590 行 id 展开 + cr-593
     // 模式收窄——tc-programmatic 会话干跑请求面 = ['run_code']，run_code
     // 行的 SDK 投影注入（isModeToolFace 判定）随之到达）。
@@ -2504,6 +2518,25 @@ export class ConversationService extends Service {
     };
   }
 
+  /**
+   * 快照段集 / 段位相对当前注册面是否陈旧（cr-1866 预览面判定；与
+   * syncPrefixSnapshot 的 orderDrift 同键同源——sectionSet 变 = 段增删，
+   * sectionOrders 变 = 段位漂移。正文域 sectionTexts 不在此判：预览镜像
+   * 「模型此刻看到的冻结正文」仍有意义，段集变了才有「新段不可见」的面板缺口）。
+   * 指纹键缺席（cr-944 前物化的存量快照无 sectionSet/sectionOrders）按陈旧
+   * 处理——注册面口径已无从比对，走注册面预览恒安全。
+   */
+  private snapshotRegistrationStale(
+    sid: string,
+    snap: PrefixSnapshot,
+    config: AgentConfig,
+    modelRef: { provider?: string; model: string },
+  ): boolean {
+    const now = this.sectionFingerprintKeys(sid, config, modelRef);
+    return snap.settingsFingerprint.sectionSet !== now.sectionSet
+      || snap.settingsFingerprint.sectionOrders !== now.sectionOrders;
+  }
+
   /** #5 通知的回落路径（工作区移除后的默认工作目录——sandboxWorkdir 单源） */
   private defaultWorkdirOf(): string {
     const ws = this.ctx.get('workspace', false) as
@@ -2521,6 +2554,8 @@ export class ConversationService extends Service {
    * ④ 只通知不重写正文，懒注册工具的首 run 物化永久冻结旧投影）→
    * 重算（唯一快照重写通道——缓存域必死时重建基线）；④ 其余指纹键变化 →
    * 通知行落账 + 指纹更新。快照正文不因 ④ 重写（指纹字段更新 ≠ 重写正文）。
+   * cr-1865：工作区挂载变化现归 ③（ENV_WORKDIR 段正文携带挂载根）——③ 路径
+   * 补发 #5 工作区通知句（切换事实「旧 → 新」正文表达不了）。
    * 崩溃顺序：先落账（await）后更新指纹——落账后崩 → 重复落同内容行
    *（requestId 幂等键收敛，冗余但如实）；反序则漏通知。
    * modelRef = 调用方的 run 生效模型（driveRun runModelRefOf——与本 run 请求
@@ -2555,25 +2590,41 @@ export class ConversationService extends Service {
         sections: this.ctx.agentLoop.materializeSections(this.snapshotRequest(sid, config, modelRef), config.system),
         settingsFingerprint: nextFp,
       };
+      // cr-1865：挂载根进正文（ENV_WORKDIR 段）后，工作区挂载变化必落 ③、④ 路径
+      // 不再可达——切换事实正文表达不了，重算时补发 #5 句（requestId 取
+      // diffFingerprints 同一幂等键）。先落账后写快照：落账后崩 → 下 run 再
+      // 重算再发同 requestId（writer admission 幂等收敛冗余）；反序则漏通知。
+      if (fp !== undefined) {
+        const wsNotice = workspaceNotice(fp.workspace, nextFp.workspace, this.defaultWorkdirOf());
+        if (wsNotice !== undefined) {
+          const requestId = diffFingerprints(fp, nextFp, { defaultWorkdir: this.defaultWorkdirOf() }).requestId;
+          await this.deliverSettingsNotice(sid, runId, wsNotice, requestId);
+        }
+      }
       writePrefixSnapshot(this.dataRoot, sid, created);
       return created.sections;
     }
     const d = diffFingerprints(snap.settingsFingerprint, nextFp, { defaultWorkdir: this.defaultWorkdirOf() });
     if (d.notices.length > 0) {
-      await this.ctx.ledger.deliverRow(sid, [this.agentId], 'user', {
-        role: 'context',
-        source: 'event',
-        delivery: 'silent',
-        label: '会话设置变更',
-        content: d.notices.join('\n'),
-        agent_id: this.agentId,
-        requestId: d.requestId,
-        uuid: sid,
-        run: runId,
-      });
+      await this.deliverSettingsNotice(sid, runId, d.notices.join('\n'), d.requestId);
       writePrefixSnapshot(this.dataRoot, sid, { ...snap, settingsFingerprint: nextFp });
     }
     return snap.sections;
+  }
+
+  /** §4 通知落账（④ 通道与 ③ 重算补发共用——同一 context 行形态与 label；崩溃顺序由调用方保证：先落账后写指纹/快照） */
+  private async deliverSettingsNotice(sid: string, runId: string, content: string, requestId: string): Promise<void> {
+    await this.ctx.ledger.deliverRow(sid, [this.agentId], 'user', {
+      role: 'context',
+      source: 'event',
+      delivery: 'silent',
+      label: '会话设置变更',
+      content,
+      agent_id: this.agentId,
+      requestId,
+      uuid: sid,
+      run: runId,
+    });
   }
 
   /**
@@ -2941,6 +2992,10 @@ export function makeConversationRow(options: ConversationRowOptions): Plugin {
       // cr-1676：壳侧 CONVERSATION 段 + 群节奏引导——此前挂在未装进壳的主线
       // ac-conversation 上，群成员 run 的 system prompt 从无群成员表/群简介
       registerConversationSections(ctx);
+      // cr-1865：ENV_WORKDIR 段复活（[工作目录] / [Agent 私有工作区] / [路径穿透
+      // 白名单]）——cr-955 随 ac-workspace 行整体删除后无注册方；会话挂载工作区
+      // 按 conversationId 解析，与指纹 workspace 键 / 快照对账同住本行
+      registerWorkdirSection(ctx);
     },
   } satisfies Plugin;
 }

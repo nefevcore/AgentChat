@@ -188,6 +188,15 @@ export class AgentLoopService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'agentLoop');
+    // ---- ENV_PLATFORM 段（cr-1865）：[平台环境] 行——AgentChat 平台身份 ----
+    // 静态串、零依赖：平台是模型运行所在的运行时本体，没有比循环服务更小的
+    // owner 行（工作目录 / 宿主 / 模型能力各归其事实源行，本段只说「你在哪、
+    // 是什么、能力面从哪来」）。内容边界：只写平台结构事实（Agent 常驻实体 /
+    // 能力可插拔 / 工作区分层），不重复各环境段与指引段的细节。
+    this.registerPromptSection({
+      name: 'ENV_PLATFORM',
+      text: '[平台环境] 你在 AgentChat（多 Agent 社区平台）上作为一个 Agent 运行：Agent 是常驻实体，人格、记忆、技能与工具集随其配置以插件行装配、可插拔——本会话列出的工具与指引段就是你当前的全部能力面，不要假设未列出的工具存在；工作区分 Agent 私有工作区与会话挂载的共享工作区（见 [工作目录] 段）；可与其他 Agent / 群组协作（取决于装备的协作工具）。',
+    }, 'ac-agent-loop');
     // ---- ENV_MODEL 段（cr-881，自 ac-system-prompt 迁）：[模型能力] 行 ----
     // 注册住本服务构造器而非行 apply：本行 inject ['llm','tools']，自注册
     // 场景 apply 里走 ctx.agentLoop 即 "cannot get property without inject"

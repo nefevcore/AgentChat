@@ -110,6 +110,17 @@ function canonicalFp(fp: Record<string, string>): string {
 }
 
 /**
+ * #5 工作区挂载变化通知句（diffFingerprints 与 ③ 重算补发共用单源——措辞锁定
+ * 面在下方 §4 测试）。无变化 = undefined。
+ */
+export function workspaceNotice(oldWs: string, nextWs: string, defaultWorkdir: string): string | undefined {
+  if (oldWs === nextWs) return undefined;
+  if (nextWs === '') return '[会话设置] 工作区已移除，回到默认工作目录 ' + defaultWorkdir + '。';
+  if (oldWs === '') return '[会话设置] 工作区已挂载：' + nextWs + '。';
+  return '[会话设置] 工作区已切换：' + oldWs + ' → ' + nextWs + '。';
+}
+
+/**
  * §4 变化注入清单（cr-947 起 tier/elevation 合并为 access 单类）：逐键 diff → 通知句清单 + 幂等键。
  * 合并规则：一次 diff 检出多项 → 多句并列（调用方合并一条 context 行）；
  * toolMode 连带的清单变化归 toolMode 一句，不重复报。措辞按方案 §4 表
@@ -148,16 +159,11 @@ export function diffFingerprints(
     }
   }
   // #4 issueSubmit 已随 issue 功能退役（cr-1794）：存量快照残留旧键不产生通知
-  // #5 workspace（挂载根路径）
-  if (oldFp.workspace !== nextFp.workspace) {
-    if (nextFp.workspace === '') {
-      notices.push('[会话设置] 工作区已移除，回到默认工作目录 ' + opts.defaultWorkdir + '。');
-    } else if (oldFp.workspace === '') {
-      notices.push('[会话设置] 工作区已挂载：' + nextFp.workspace + '。');
-    } else {
-      notices.push('[会话设置] 工作区已切换：' + oldFp.workspace + ' → ' + nextFp.workspace + '。');
-    }
-  }
+  // #5 workspace（挂载根路径）——句形单源 workspaceNotice。cr-1865：挂载根进
+  // 正文（ENV_WORKDIR 段）后本键变化必落 ③ 重算、④ 路径不可达——重算路径经
+  // service.ts syncPrefixSnapshot 补发同一句
+  const workspace = workspaceNotice(oldFp.workspace, nextFp.workspace, opts.defaultWorkdir);
+  if (workspace !== undefined) notices.push(workspace);
   // #6 技能卸载（装载不注入——技能注入机制本身落 context 行已自明）
   if (oldFp.skills !== nextFp.skills) {
     const oldNames = oldFp.skills === '' ? [] : oldFp.skills.split(',');

@@ -210,6 +210,7 @@ const SECTION_LABEL: Record<string, string> = {
   ENV_HOST: '宿主环境',
   ENV_MODEL: '模型能力',
   ENV_WORKDIR: '工作目录',
+  ENV_PLATFORM: '平台环境',
   GUIDELINES_SHELL: '命令执行',
   GUIDELINES_JOBS: '后台任务',
   GUIDELINES_FS: '文件操作',
