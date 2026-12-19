@@ -5,6 +5,9 @@
 // 命令级扫描 / 前台流式超时 / 后台 job 登记对 shell 家族无感知，
 // 仅依赖 ShellSpec（可执行体 + 参数前缀）与 PreparedCommand
 // （预处理产物）。pwsh / bash 工具行共用同一执行体。
+// 会话粘性 cwd（cr-1868）：前台命令收尾把进程真实 cwd 写入回报文件 →
+// 执行体读回存 deps.stickyCwd（会话键）→ 该会话下次调用未给 workdir
+// 时作缺省。记忆只是「缺省值候选」，仍过同一沙箱解析——零状态逃逸。
 // ============================================================
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -24,6 +27,10 @@ import type { ShellSpec } from './shells.ts';
 const BASH_TEMP_PREFIX = 'ac-bash-';
 /** 截断输出落盘文件前缀（>24 小时清理；cr-1769） */
 const SPILL_PREFIX = 'ac-out-';
+/** 粘性 cwd 回报文件前缀（读后即删；kill/超时路径残留 >10 分钟清扫；cr-1868） */
+const STICKY_CWD_PREFIX = 'ac-cwd-';
+/** 会话 cwd 记忆条目上限（插入序 LRU——子 Agent 会话短命，防长期壳无界增长） */
+const STICKY_CWD_MAX = 500;
 /** 落盘文件字符上限（防失控输出撑爆磁盘；超出只留前段并标注） */
 const SPILL_MAX_CHARS = 20_000_000;
 
@@ -63,6 +70,40 @@ function logDirOf(deps: ExecutorDeps): string {
 
 function bashTempLogPath(logDir: string): string {
   return path.join(logDir, `${BASH_TEMP_PREFIX}${randomBytes(8).toString('hex')}.log`);
+}
+
+/** 粘性 cwd 回报文件（cr-1868）：与后台日志同目录（数据根 .runtime/tmp，
+ * 由执行体读回——不经 fs 工具面，受限沙箱不可读无妨）；目录缺失先建 */
+function stickyCwdFile(logDir: string): string {
+  try {
+    fs.mkdirSync(logDir, { recursive: true });
+  } catch {
+    /* 建不出目录 = 回报失败 = cwd 不更新，非关键路径 */
+  }
+  return path.join(logDir, `${STICKY_CWD_PREFIX}${randomBytes(8).toString('hex')}.txt`);
+}
+
+/**
+ * 命令收束后读回 cwd 回报并记忆（cr-1868）：文件缺失 / 空 / 目录已不存在
+ * = 不更新。读取即删——正常路径零残留，kill/超时路径的残留由前缀清扫收口。
+ */
+function rememberCwd(sticky: Map<string, string>, conversationId: string, cwdFile: string): void {
+  try {
+    const text = fs.readFileSync(cwdFile, 'utf-8').trim();
+    fs.unlinkSync(cwdFile);
+    if (text === '') return;
+    const dir = path.resolve(text);
+    if (!fs.existsSync(dir)) return;
+    // 先删再 set = 刷新插入序（LRU 淘汰最久未用）
+    sticky.delete(conversationId);
+    sticky.set(conversationId, dir);
+    if (sticky.size > STICKY_CWD_MAX) {
+      const oldest = sticky.keys().next();
+      if (!oldest.done) sticky.delete(oldest.value);
+    }
+  } catch {
+    /* 回报文件读不到 = 不更新 */
+  }
 }
 
 /**
@@ -276,10 +317,12 @@ export interface ExecutorDeps {
   logDir?: string;
   /** 截断输出落盘目录（per-call；undefined = 不落盘，cr-1769） */
   outputDirOf?: (call: { agentId?: string; conversationId?: string }) => string | undefined;
+  /** 会话粘性 cwd 记忆（key = conversationId；undefined = 不记不用，cr-1868） */
+  stickyCwd?: Map<string, string>;
 }
 
 /** 命令预处理钩子（pwsh = 翻译+编码前缀；bash = 纯透传） */
-export type PrepareFn = (command: string) => { commandToRun: string; translatedCommand?: string };
+export type PrepareFn = (command: string, cwdFile?: string) => { commandToRun: string; translatedCommand?: string };
 
 /**
  * 平台无关执行体：一次命令调用的全生命周期。
@@ -307,23 +350,41 @@ export function executeShellCommand(
   // 基线档位感知（full "不做任何限制"的字面义）：workdir 只锚定不设
   // 白名单；命令级扫描跳过（软边界语义只约束 base/sandbox）
   const unrestricted = isFullAccessCall(call); // cr-1082 批B：full 唯一来源 = 门注入
+  const resolveDir = (p: string): string =>
+    unrestricted ? path.resolve(sandbox.workdir, p) : sandbox.resolve(p);
+  // 会话粘性 cwd（cr-1868）：未显式给 workdir 时沿用本会话上一条命令
+  // 结束时的真实目录——显式 workdir 恒优先；记忆只是缺省值候选，仍走
+  // 同一解析（越界 / 已删即作废、回落缺省并提示），不给沙箱外的隐藏状态
+  // 留通道。后台任务只读不写（收束时机归 job）
+  const sticky = call.conversationId !== undefined ? deps.stickyCwd?.get(call.conversationId) : undefined;
   let dir: string;
-  if (unrestricted) {
-    dir = wd ? path.resolve(sandbox.workdir, String(wd)) : sandbox.workdir;
-  } else {
+  let cwdNote = '';
+  if (wd) {
     try {
-      dir = wd ? sandbox.resolve(String(wd)) : sandbox.workdir;
+      dir = resolveDir(String(wd));
     } catch (err: unknown) {
       return Promise.resolve({
         ok: false,
         error: `${err instanceof Error ? err.message : String(err)}。workdir 仅限沙箱允许范围内（相对沙箱工作目录解析）`,
       });
     }
+  } else {
+    dir = sandbox.workdir;
+    if (sticky !== undefined) {
+      try {
+        const candidate = resolveDir(sticky);
+        if (!fs.existsSync(candidate)) throw new Error('目录已不存在');
+        dir = candidate;
+      } catch (err: unknown) {
+        deps.stickyCwd?.delete(call.conversationId!);
+        cwdNote = `[工作目录] 会话上次记忆的目录已失效（${err instanceof Error ? err.message : String(err)}：${sticky}），本条回落沙箱工作目录。`;
+      }
+    }
   }
   if (!fs.existsSync(dir)) {
     return Promise.resolve({
       ok: false,
-      error: `工作目录不存在：${dir}（workdir 相对沙箱工作目录解析，缺省即沙箱工作目录）`,
+      error: `工作目录不存在：${dir}（workdir 相对沙箱工作目录解析；缺省为会话上次目录，首次为沙箱工作目录）`,
     });
   }
   // 防自杀保护（2026-09-15 后端无端中断事故）：按进程名广谱杀
@@ -352,7 +413,12 @@ export function executeShellCommand(
     }
   }
 
-  const { commandToRun, translatedCommand } = prepare(command);
+  // 粘性 cwd 回报只挂前台 + 有会话键 + 行注入了记忆（后台任务 detached，
+  // 收束时机归 job；无会话键无处可记）
+  const cwdFile = args.background === true || call.conversationId === undefined || deps.stickyCwd === undefined
+    ? undefined
+    : stickyCwdFile(logDirOf(deps));
+  const { commandToRun, translatedCommand } = prepare(command, cwdFile);
 
   // Python 默认 UTF-8：消除 Windows 下 print 中文的 GBK UnicodeEncodeError
   const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
@@ -419,6 +485,7 @@ export function executeShellCommand(
 
   // ---- 前台执行（流式输出 + 超时 + signal 中止）----
   cleanupOldFiles(logDirOf(deps), BASH_TEMP_PREFIX, 3_600_000);
+  cleanupOldFiles(logDirOf(deps), STICKY_CWD_PREFIX, 600_000);
   return new Promise<ToolResult>((resolve) => {
     // 分轨收集（stdout/stderr 输出字段对齐 Agent 直觉，2026-09-22）：两流各自
     // 累积 + 合流 output（时序交错价值）三本账；finish 各自清理/截断/汇报
@@ -614,6 +681,12 @@ export function executeShellCommand(
       // cr-1653：进程已退出——对本流 read-set 复哈希（handoff 分支进程仍活，
       // 由 job done 负责；此处 timedOut&&handoff 结果不带提示）
       const changedNote = timedOut && limits.timeoutAction === 'handoff' ? '' : shellChangedNote(noteShellFinished(ctx, call, deps.toolName));
+      // cr-1868：正常退出才记忆 cwd（超时 handoff 进程仍活、kill / 中止的
+      // 收尾未跑或不可信）
+      if (cwdFile !== undefined && !timedOut && !aborted) {
+        rememberCwd(deps.stickyCwd!, call.conversationId!, cwdFile);
+      }
+      const noteText = [changedNote.trim(), cwdNote].filter(Boolean).join(' ');
       if (timedOut) {
         if (limits.timeoutAction === 'handoff') {
           // handoff：命令仍活——把已累积输出做全预算快照随结果返回；完整体
@@ -641,7 +714,7 @@ export function executeShellCommand(
           settle({
             ok: false,
             error: `命令超时（${effectiveTimeout}ms${clamped ? `，传入 ${timeout}ms 已按上限 ${limits.maxTimeout}ms 截断——增大 timeout 无效，需调大本 Agent 的 maxTimeout 配置` : ''}）。建议增大 timeout 参数或改用 background 后台执行。`,
-            output: { command, cwd: dir, workdir: sandbox.workdir, cwd_is_default: dir === sandbox.workdir, timed_out: true, ...(changedNote ? { note: changedNote.trim() } : {}), ...(clamped ? { timeout_clamped: { requested: timeout, effective: effectiveTimeout, max: limits.maxTimeout } } : {}) },
+            output: { command, cwd: dir, workdir: sandbox.workdir, cwd_is_default: dir === sandbox.workdir, timed_out: true, ...(noteText ? { note: noteText } : {}), ...(clamped ? { timeout_clamped: { requested: timeout, effective: effectiveTimeout, max: limits.maxTimeout } } : {}) },
           });
         }
         return;
@@ -713,7 +786,7 @@ export function executeShellCommand(
         const parts = [
           guidance,
           `命令退出码 ${exitCode}（command-feedback：命令按预期运行后的非零退出——如测试红灯/断言失败/无命中，属命令语义输出而非工具错误；输出已在 output 字段）`,
-          changedNote.trim(),
+          cwdNote,
         ].filter(Boolean);
         settle({
           ok: true,
@@ -749,7 +822,7 @@ export function executeShellCommand(
           stderr: stderrView.text,
           exit_code: exitCode,
           ...(classification !== undefined ? { failure_class: classification } : {}),
-          ...(changedNote ? { note: changedNote.trim() } : {}),
+          ...(noteText ? { note: noteText } : {}),
           truncated,
           ...spillFields,
           total_bytes: totalBytes,

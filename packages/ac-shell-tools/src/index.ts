@@ -80,7 +80,7 @@ const COMMAND_TOOL_PARAMETERS = {
   properties: {
     command: { type: 'string', description: '要执行的命令' },
     description: { type: 'string', description: '命令作用的一句话说明' },
-    workdir: { type: 'string', description: '工作目录（默认沙箱工作目录）' },
+    workdir: { type: 'string', description: '工作目录（缺省沿用本会话上一条命令结束时的目录——cd/Set-Location 后无需每条重复；首次为沙箱工作目录）' },
     timeout: { type: 'number', description: '超时毫秒数（单位毫秒：300000 = 5 分钟；30 是 30 毫秒不是 30 秒。0 = 不限；缺省 30000、上限默认 120000，随本 Agent 的 shell-tools 配置生效，超上限自动截断；超时处置缺省转后台继续执行）。background=true 时本参数不适用（后台任务不限时）', minimum: 0 },
     background: { type: 'boolean', description: '后台执行，立即返回 job_id（用 job 工具管理）' },
   },
@@ -167,10 +167,10 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (shellTool === 'pwsh' && names.has('pwsh')) {
-        return '[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）会自动翻译为等价写法（结果里的 translated_command 字段是实际执行的命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）最可靠。结果分轨汇报：output 为两流按时序的合流，stdout / stderr 为各自流的分轨视图（空流为空串）。命令工具（pwsh）只做文件工具办不到的事（组合命令、进程、环境）。路径分隔符用 \\ 或 / 均可。清理进程请勿终止宿主进程——即 AgentChat 后端本身（承载所有会话，含当前对话；它同为 node 进程，按进程名杀 node/pnpm 会将其连带终止）。';
+        return '[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）会自动翻译为等价写法（结果里的 translated_command 字段是实际执行的命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）最可靠。结果分轨汇报：output 为两流按时序的合流，stdout / stderr 为各自流的分轨视图（空流为空串）。命令工具（pwsh）只做文件工具办不到的事（组合命令、进程、环境）。路径分隔符用 \\ 或 / 均可。工作目录跨调用保持：命令里的 cd / Set-Location 会成为本会话后续调用的缺省目录（结果 cwd 字段即实际执行目录），无需每条命令重复 cd；要换目录就再 cd 一次或传 workdir。清理进程请勿终止宿主进程——即 AgentChat 后端本身（承载所有会话，含当前对话；它同为 node 进程，按进程名杀 node/pnpm 会将其连带终止）。';
       }
       if (shellTool === 'bash' && names.has('bash')) {
-        return '[宿主环境] 命令实际由 bash 执行。结果分轨汇报：output 为两流按时序的合流，stdout / stderr 为各自流的分轨视图（空流为空串）。命令工具（bash）只做文件工具办不到的事（组合命令、进程、环境）。清理进程请勿终止宿主进程——即 AgentChat 后端本身（承载所有会话，含当前对话；它同为 node 进程，按进程名杀 node/pnpm 会将其连带终止）。';
+        return '[宿主环境] 命令实际由 bash 执行。结果分轨汇报：output 为两流按时序的合流，stdout / stderr 为各自流的分轨视图（空流为空串）。命令工具（bash）只做文件工具办不到的事（组合命令、进程、环境）。工作目录跨调用保持：命令里的 cd 会成为本会话后续调用的缺省目录（结果 cwd 字段即实际执行目录），无需每条命令重复 cd；要换目录就再 cd 一次或传 workdir。清理进程请勿终止宿主进程——即 AgentChat 后端本身（承载所有会话，含当前对话；它同为 node 进程，按进程名杀 node/pnpm 会将其连带终止）。';
       }
       return '';
     },
@@ -206,6 +206,9 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     const dir = call.agentId === undefined ? undefined : ws?.agentWorkdir?.(call.agentId);
     return dir ? path.join(dir, '.shell-output') : undefined;
   };
+  // 会话粘性 cwd（cr-1868）：key = conversationId，行闭包持有——卸载即回收
+  // （丢的只是便利，下次 cd 重建）。读写 / 淘汰 / 回报文件住 executor
+  const stickyCwd = new Map<string, string>();
   const deps = {
     sandboxOf,
     agentsOf,
@@ -213,6 +216,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     family: shellTool,
     toolName: shellTool,
     outputDirOf,
+    stickyCwd,
     ...(options.logDir !== undefined ? { logDir: options.logDir } : {}),
   };
   ctx.tools.register({
