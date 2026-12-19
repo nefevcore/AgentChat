@@ -81,6 +81,10 @@ async function boot(): Promise<void> {
   app.mount('#app');
   // splash 撤除（主线 index.html 同款语义：boot 完成 = 应用可交互）
   document.getElementById('boot-splash')?.remove();
+  // boot 就绪标志（cr-274 安卓壳 awaitBootReady 的撤层判据）。cr-1872：cr-703 重组
+  // 随旧 preview 入口蒸发后壳只能等满 60s 超时——置位点不变：mount 之后、通道行
+  // 全部装配完成的这一刻。
+  (window as unknown as Record<string, unknown>).__agentchatBootReady = true;
   // 连接拉起：无会话态下 feed 等消费者未启动，wire 惰性连接永不建立而
   // 断连横幅常驻——boot 尾主动探活一次（stats 空调用即拉起 WS）
   void ctx.rpc.call('conversation/stats').catch(() => undefined);
