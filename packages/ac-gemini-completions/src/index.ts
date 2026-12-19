@@ -19,7 +19,7 @@
 //     合并进单个 user content——官方角色交替形态，cr-442）。
 // ============================================================
 import { LlmHttpError, parseRetryAfter } from 'ac-error-core';
-import { sseDataEvents, stripTransportKeys } from 'ac-openai-completions';
+import { modelEntriesOf, sseDataEvents, stripTransportKeys, type LlmModelEntry } from 'ac-openai-completions';
 
 export interface GeminiOptions {
   apiKey?: string;
@@ -355,9 +355,10 @@ export class GeminiCompletions {
 
   /**
    * GET /v1beta/models 模型发现（Gemini 原生清单端点）。返回支持
-   * generateContent 的模型名清单（剥 models/ 前缀，字典序）。
+   * generateContent 的模型条目 { id, contextWindow? }（剥 models/ 前缀，
+   * 字典序）；contextWindow = 端点 inputTokenLimit（cr-1881）。
    */
-  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<string[]> {
+  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('GeminiCompletions 已 close');
     const authKey = params.api_key || this.apiKey;
     const response = await this.fetchImpl(this.baseUrl + '/v1beta/models?pageSize=1000', {
@@ -371,12 +372,12 @@ export class GeminiCompletions {
     if (!response.ok) throw await httpError(response);
     const json = (await response.json()) as { models?: unknown };
     if (!Array.isArray(json.models)) throw new Error('LLM /v1beta/models 响应缺少 models 数组（非 Gemini 端点）');
-    return json.models
-      .filter((m) => Array.isArray((m as { supportedGenerationMethods?: unknown }).supportedGenerationMethods)
-        && ((m as { supportedGenerationMethods: unknown[] }).supportedGenerationMethods.includes('generateContent')))
-      .map((m) => String((m as { name?: unknown }).name ?? '').replace(/^models\//, ''))
-      .filter(Boolean)
-      .sort();
+    return modelEntriesOf(
+      json.models.filter((m) => Array.isArray((m as { supportedGenerationMethods?: unknown }).supportedGenerationMethods)
+        && ((m as { supportedGenerationMethods: unknown[] }).supportedGenerationMethods.includes('generateContent'))) as Array<Record<string, unknown>>,
+      (m) => String(m.name ?? '').replace(/^models\//, ''),
+      (m) => m.inputTokenLimit,
+    );
   }
 
   /** stream 的聚合语法糖（同 openai 库 chat 形态） */

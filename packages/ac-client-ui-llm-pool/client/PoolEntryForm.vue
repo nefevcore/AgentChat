@@ -3,7 +3,8 @@
 // client/PoolEntryForm.vue —— Provider 连接编辑表单体（cr-299 抽取）
 //
 // 自 PoolManager.vue 编辑弹窗体原样抽取（行为分毫不变）：模板选择/
-// 名称/凭据字段/模型清单 + 读取模型/视觉探测/手工新增 + 保存守门
+// 名称/凭据字段/模型清单 + 读取模型/视觉探测/手工新增/上下文窗口内联编辑
+//（cr-1881：读取时端点暴露的窗口自动回填，未暴露可点击手填）+ 保存守门
 //（cr-21 清空确认 + cr-99 改名引用扫描）。设置面板弹窗（PoolManager
 // 套 Modal）与首启向导第 2 步（LlmStep 内嵌）共用本件。
 //
@@ -13,13 +14,13 @@
 // entry)（调用方落盘）/ cancel / models-cache(name, models)（注册路径
 // 读取的服务端缓存回写——调用方并入池落盘）。
 // ============================================================
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, type Directive } from 'vue';
 import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
 import { Button, Input, Icon, Select } from '@agentchat/webui-kit';
 import { SettingField } from 'ac-client-ui-settings/client/api';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 import { defaultRpc } from 'ac-client-ui-settings/client/api';
-import { fetchPoolModels, probeLlmModels, probeLlmVision, poolModelEntries, providerIconOf, providerIconColor, fetchPoolReferences, type PoolModelMeta } from './poolApi.ts';
+import { fetchPoolModels, formatContextWindow, mergeDiscoveredModels, poolModelHasMeta, poolModelEntries, probeLlmModels, probeLlmVision, providerIconOf, providerIconColor, fetchPoolReferences, type PoolDiscovery, type PoolModelMeta } from './poolApi.ts';
 import { LLM_PROVIDER_TEMPLATES } from 'ac-client-ui-settings/client/api';
 
 const props = defineProps<{
@@ -141,30 +142,24 @@ async function readModelList() {
   modelsLoading.value = true;
   modelsError.value = '';
   try {
-    let list: string[] = [];
+    let found: PoolDiscovery;
     if (canProbe) {
-      list = (await probeLlmModels(baseUrl, apiKey, defaultRpc)).models;
+      found = await probeLlmModels({
+        baseUrl,
+        apiKey,
+        ...(draft.value.protocol ? { protocol: String(draft.value.protocol) } : {}),
+        ...(draft.value.authHeader ? { authHeader: String(draft.value.authHeader) } : {}),
+        ...(draft.value.headers ? { headers: draft.value.headers as Record<string, string> } : {}),
+      }, defaultRpc);
     } else {
-      list = (await fetchPoolModels(name, true, defaultRpc)).models;
-      // 注册路径服务端回写缓存——池状态并入 models 交调用方落盘
-      const merged = [...new Set([
-        ...poolModelEntries(entryOf(name)?.models).map((e) => e.model),
-        ...list,
-      ])].map((model) => {
-        const prev = poolModelEntries(entryOf(name)?.models).find((e) => e.model === model);
-        return prev && (prev.vision === true || prev.hidden === true || prev.manual === true) ? prev : model;
-      });
-      emit('models-cache', name, merged);
+      found = await fetchPoolModels(name, true, defaultRpc);
+      // 注册路径服务端回写缓存——池状态并入 models 交调用方落盘（既有清单整表保留）
+      emit('models-cache', name, mergeDiscoveredModels(entryOf(name)?.models, found, true));
     }
+    const list = found.models;
     if (!list.length) throw new Error('未获取到模型列表');
-    const prevEntries = poolModelEntries(entryOf(name)?.models);
-    const discovered = list.map((model) => {
-      const prev = prevEntries.find((e) => e.model === model);
-      return prev && (prev.vision === true || prev.hidden === true || prev.manual === true) ? prev : { model };
-    });
-    const manualDraft = poolModelEntries(draft.value.models).filter((e) => e.manual === true);
-    const seen = new Set(discovered.map((e) => e.model));
-    draft.value.models = [...discovered, ...manualDraft.filter((e) => !seen.has(e.model))];
+    // 草稿以端点清单为准（下架即移出）：既有元数据与手工条目保留，端点暴露的窗口补缺
+    draft.value.models = mergeDiscoveredModels(draft.value.models ?? entryOf(name)?.models, found, false);
     if (!draft.value.defaultModel || !list.includes(String(draft.value.defaultModel))) {
       draft.value.defaultModel = [...list].sort((a, b) => b.localeCompare(a))[0];
     }
@@ -198,11 +193,7 @@ function removeModelEntry(model: string): void {
 
 function toggleModelHidden(model: string): void {
   const current = poolModelEntries(draft.value.models);
-  draft.value.models = current.map((e) =>
-    e.model === model
-      ? (e.hidden === true ? { model: e.model, ...(e.vision === true ? { vision: true } : {}), ...(e.manual === true ? { manual: true } : {}) } : { ...e, hidden: true })
-      : e,
-  );
+  draft.value.models = current.map((e) => (e.model === model ? (e.hidden === true ? withoutKeys(e, 'hidden') : { ...e, hidden: true }) : e));
 }
 
 async function probeVisionFor(
@@ -221,7 +212,7 @@ async function probeVisionFor(
     draft.value.models = current.map((e) => {
       const verdict = results[e.model];
       if (verdict === true) return { ...e, vision: true };
-      if (verdict === false && e.vision === true) return { model: e.model, ...(e.hidden === true ? { hidden: true } : {}), ...(e.manual === true ? { manual: true } : {}) };
+      if (verdict === false && e.vision === true) return withoutKeys(e, 'vision');
       return e;
     });
   } catch {
@@ -233,10 +224,39 @@ async function probeVisionFor(
 
 function toggleModelVision(model: string): void {
   const current = poolModelEntries(draft.value.models);
-  draft.value.models = current.map((e) =>
-    e.model === model
-      ? (e.vision === true ? { model: e.model, ...(e.hidden === true ? { hidden: true } : {}), ...(e.manual === true ? { manual: true } : {}) } : { ...e, vision: true })
-      : e,
+  draft.value.models = current.map((e) => (e.model === model ? (e.vision === true ? withoutKeys(e, 'vision') : { ...e, vision: true }) : e));
+}
+
+/** 条目去键（标志置回 false 不落键——与后端归一同形：只认 true / 正整数；其余字段原样保留） */
+function withoutKeys(e: PoolModelMeta, ...keys: Array<Exclude<keyof PoolModelMeta, 'model'>>): PoolModelMeta {
+  const out = { ...e };
+  for (const k of keys) delete out[k];
+  return out;
+}
+
+// ── 上下文窗口编辑（cr-1881）：徽章显示格式化值（title 带精确数）；点击进入内联输入，
+//    回车 / 失焦提交——正整数落 contextWindow，清空即移除键，非法文本不改；
+//    ESC 只退出内联编辑（keydown 截停——kit Modal 在 document 上听 Escape 关整弹窗，
+//    不截停会把整份草稿一起丢掉）──
+const windowEditing = ref<string | null>(null);
+const windowDraft = ref('');
+/** 内联输入挂载即聚焦全选（局部指令） */
+const vFocus: Directive<HTMLInputElement> = { mounted: (el) => { el.focus(); el.select(); } };
+
+function startWindowEdit(model: string): void {
+  windowEditing.value = model;
+  windowDraft.value = String(draftModels.value.find((e) => e.model === model)?.contextWindow ?? '');
+}
+
+function commitWindowEdit(model: string): void {
+  if (windowEditing.value !== model) return;
+  windowEditing.value = null;
+  const text = windowDraft.value.trim();
+  if (text === String(draftModels.value.find((e) => e.model === model)?.contextWindow ?? '')) return;
+  const n = Number(text);
+  const valid = /^\d+$/.test(text) && n > 0;
+  draft.value.models = poolModelEntries(draft.value.models).map((e) =>
+    e.model !== model ? e : text === '' ? withoutKeys(e, 'contextWindow') : valid ? { ...e, contextWindow: n } : e,
   );
 }
 
@@ -284,7 +304,7 @@ async function saveEntry() {
   void template;
   const normalized = poolModelEntries(models);
   if (normalized.length > 0) {
-    entry.models = normalized.map((e) => (e.vision === true || e.hidden === true || e.manual === true ? e : e.model));
+    entry.models = normalized.map((e) => (poolModelHasMeta(e) ? e : e.model));
   }
   for (const [k, v] of Object.entries(entry)) {
     if ((v === '' || v === undefined) && k !== 'api_key') delete entry[k];
@@ -335,7 +355,7 @@ defineExpose({ submit: saveEntry });
     </div>
     <div class="pool-field">
       <div class="pool-field-label">模型清单</div>
-      <div class="pool-field-desc">填入 API Key 后自动读取{{ visionProbing ? '（正在逐模型探测视觉能力…）' : '（读取时逐模型探测视觉能力）' }}；「视觉」= 支持图片输入（探测自动标，可手动改）；「隐藏」= 从前端下拉隐藏；点击模型名设为默认；API 不暴露模型清单时可在下方手工新增</div>
+      <div class="pool-field-desc">填入 API Key 后自动读取{{ visionProbing ? '（正在逐模型探测视觉能力…）' : '（读取时逐模型探测视觉能力）' }}；「视觉」= 支持图片输入（探测自动标，可手动改）；「隐藏」= 从前端下拉隐藏；「窗口」= 上下文窗口 token 数（读取时端点暴露则自动填入，否则点击手填——归档预算按它钳位，未声明按 256K 计）；点击模型名设为默认；API 不暴露模型清单时可在下方手工新增</div>
       <div class="pool-field-control">
         <Button variant="ghost" size="sm" :disabled="modelsLoading" :loading="modelsLoading" @click="readModelList">{{ modelsLoading ? '读取中…' : draftModels.length ? '重新读取' : '读取模型' }}</Button>
         <span v-if="modelsError" class="pool-error">{{ modelsError }}</span>
@@ -355,6 +375,27 @@ defineExpose({ submit: saveEntry });
           >{{ m.model }}</button>
           <span class="pool-model-flags">
             <span v-if="m.manual === true" class="pool-model-badge is-manual" title="手工新增的模型（发现刷新不会冲掉）">手工</span>
+            <Input
+              v-if="windowEditing === m.model"
+              v-focus
+              class="pool-model-window-input"
+              type="number"
+              :model-value="windowDraft"
+              placeholder="窗口 token 数"
+              title="上下文窗口 token 数（回车 / 失焦提交；清空即移除）"
+              @update:model-value="windowDraft = $event"
+              @keyup.enter="commitWindowEdit(m.model)"
+              @keydown.esc.stop.prevent="windowEditing = null"
+              @blur="commitWindowEdit(m.model)"
+            />
+            <button
+              v-else
+              type="button"
+              class="pool-model-badge"
+              :class="{ on: m.contextWindow !== undefined }"
+              :title="m.contextWindow !== undefined ? `上下文窗口 ${m.contextWindow} token——归档预算按它钳位；点击修改，清空即移除` : '上下文窗口未声明（归档预算按 256K 假定）——点击填写'"
+              @click="startWindowEdit(m.model)"
+            >窗口 {{ m.contextWindow !== undefined ? formatContextWindow(m.contextWindow) : '—' }}</button>
             <button
               type="button"
               class="pool-model-badge"
@@ -437,6 +478,7 @@ defineExpose({ submit: saveEntry });
   text-decoration: line-through; opacity: 0.55;
 }
 .pool-model-flags { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.pool-model-flags .pool-model-window-input { width: 92px; height: 20px; padding: 0 6px; font-size: 10px; text-align: right; }
 .pool-model-badge {
   padding: 1px 8px; border-radius: var(--r-full);
   border: 1px solid rgba(var(--text-3-rgb), 0.25);

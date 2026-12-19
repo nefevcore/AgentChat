@@ -138,7 +138,7 @@ describe('AnthropicCompletions.listModels', () => {
     const models = await client.listModels({ api_key: 'k' });
     expect(captured.url).toBe('https://api.anthropic.com/v1/models?limit=1000');
     expect(captured.init.headers['x-api-key']).toBe('k');
-    expect(models).toEqual(['claude-a', 'claude-b']);
+    expect(models).toEqual([{ id: 'claude-a' }, { id: 'claude-b' }]); // 条目形态（cr-1881）；端点不暴露窗口
   });
 
   it('close 后拒绝调用', async () => {

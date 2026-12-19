@@ -45,21 +45,30 @@ export async function fetchPoolReferences(
   return { agents: r.agents ?? [] };
 }
 
-/** 免注册连接探测（新建弹窗"填 Key 即读清单"）：base_url + api_key
- *  [+ protocol] 直调协议清单端点（后端本地代理，不经注册面——保存前
- *  可用；不写缓存）。protocol 缺省 openai-compat（cr-39 协议多态）。 */
+/** 发现面回包（llm/probe-models | llm/models）：models = 裸名清单（既有消费方
+ *  口径）；modelMeta = 端点暴露的上下文窗口（cr-1881——端点未暴露的协议为空） */
+export interface PoolDiscovery {
+  models: string[];
+  /** 索引取值显式含 undefined（按名查端点未暴露的模型 = undefined） */
+  modelMeta: Record<string, { contextWindow?: number } | undefined>;
+}
+
+/** 免注册连接探测（新建弹窗"填 Key 即读清单"）：连接参数直调协议清单端点
+ *  （后端本地代理，不经注册面——保存前可用；不写缓存）。protocol 缺省
+ *  openai-compat（cr-39 协议多态）；authHeader / headers 随草稿透传
+ *  （Azure api-key 形态 / 网关自定义头，cr-1881）。 */
 export async function probeLlmModels(
-  baseUrl: string,
-  apiKey: string,
+  conn: { baseUrl: string; apiKey: string; protocol?: string; authHeader?: string; headers?: Record<string, string> },
   rpc: Rpc,
-  protocol?: string,
-): Promise<{ models: string[] }> {
-  const r = await rpc.call<{ models?: string[] }>('llm/probe-models', {
-    base_url: baseUrl,
-    api_key: apiKey,
-    ...(protocol && protocol !== 'openai-compat' ? { protocol } : {}),
+): Promise<PoolDiscovery> {
+  const r = await rpc.call<Partial<PoolDiscovery>>('llm/probe-models', {
+    base_url: conn.baseUrl,
+    api_key: conn.apiKey,
+    ...(conn.protocol && conn.protocol !== 'openai-compat' ? { protocol: conn.protocol } : {}),
+    ...(conn.authHeader ? { auth_header: conn.authHeader } : {}),
+    ...(conn.headers && Object.keys(conn.headers).length > 0 ? { headers: conn.headers } : {}),
   });
-  return { models: r.models ?? [] };
+  return { models: r.models ?? [], modelMeta: r.modelMeta ?? {} };
 }
 
 /**
@@ -84,16 +93,19 @@ export async function probeLlmVision(
 //    共消费；原 fetchAgentModels 更名 fetchPoolModels） ──
 
 /** 模型能力元数据条目（与后端 PoolModelEntry 同形）；manual = 手工新增
- *  （端点不暴露 /models 清单时手工加的模型 id——发现刷新不冲掉） */
+ *  （端点不暴露 /models 清单时手工加的模型 id——发现刷新不冲掉）；
+ *  contextWindow = 上下文窗口 token 数（cr-1876 归档预算钳位的事实来源——读取
+ *  清单时端点暴露则自动回填〔cr-1881〕，未暴露可手填；正整数才收） */
 export interface PoolModelMeta {
   model: string;
   vision?: true;
   hidden?: true;
   manual?: true;
+  contextWindow?: number;
 }
 
 /** 池条目 models 宽容归一（读侧唯一解析点）：裸名 string / 对象
- *  {model, vision?, hidden?, manual?} 双形态 → 统一对象形态。 */
+ *  {model, vision?, hidden?, manual?, contextWindow?} 双形态 → 统一对象形态。 */
 export function poolModelEntries(raw: unknown): PoolModelMeta[] {
   if (!Array.isArray(raw)) return [];
   const out: PoolModelMeta[] = [];
@@ -102,14 +114,66 @@ export function poolModelEntries(raw: unknown): PoolModelMeta[] {
     let e: PoolModelMeta | undefined;
     if (typeof m === 'string' && m) e = { model: m };
     else if (m !== null && typeof m === 'object' && typeof (m as { model?: unknown }).model === 'string' && (m as { model: string }).model) {
-      const o = m as { model: string; vision?: unknown; hidden?: unknown; manual?: unknown };
-      e = { model: o.model, ...(o.vision === true ? { vision: true } : {}), ...(o.hidden === true ? { hidden: true } : {}), ...(o.manual === true ? { manual: true } : {}) };
+      const o = m as { model: string; vision?: unknown; hidden?: unknown; manual?: unknown; contextWindow?: unknown };
+      const contextWindow = typeof o.contextWindow === 'number' && Number.isInteger(o.contextWindow) && o.contextWindow > 0 ? o.contextWindow : undefined;
+      e = {
+        model: o.model,
+        ...(o.vision === true ? { vision: true } : {}),
+        ...(o.hidden === true ? { hidden: true } : {}),
+        ...(o.manual === true ? { manual: true } : {}),
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
+      };
     }
     if (!e || seen.has(e.model)) continue;
     seen.add(e.model);
     out.push(e);
   }
   return out;
+}
+
+/** 条目是否携带元数据（任一标志 / 容量声明）——保存时裸名与对象形态的分界：
+ *  无元数据落裸名（与后端 normalizePoolModels 同判） */
+export function poolModelHasMeta(e: PoolModelMeta): boolean {
+  return e.vision === true || e.hidden === true || e.manual === true || e.contextWindow !== undefined;
+}
+
+/**
+ * 发现结果并入既有清单（「读取模型」的归一点；cr-1580 合并语义 + cr-1881 窗口
+ * 回填）：既有项元数据原样保留，未声明窗口而端点暴露 → 补入（手配不被端点值
+ * 覆盖）；端点新名字带窗口落对象形态、不带落裸名。keepExisting = 既有清单整表
+ * 保留（注册路径的缓存回写：手工条目 / 已下架模型不丢）；false = 以端点清单为
+ * 准（表单草稿：下架即移出，手工条目仍保留）。
+ */
+export function mergeDiscoveredModels(existing: unknown, found: PoolDiscovery, keepExisting: boolean): Array<string | PoolModelMeta> {
+  const prev = poolModelEntries(existing);
+  const byModel = new Map(prev.map((e) => [e.model, e] as const));
+  const ofModel = (model: string): string | PoolModelMeta => {
+    const e = byModel.get(model);
+    const w = found.modelMeta[model]?.contextWindow;
+    if (e === undefined) return w === undefined ? model : { model, contextWindow: w };
+    const merged = e.contextWindow === undefined && w !== undefined ? { ...e, contextWindow: w } : e;
+    return poolModelHasMeta(merged) ? merged : model;
+  };
+  const seen = new Set<string>();
+  const out: Array<string | PoolModelMeta> = [];
+  for (const e of prev) {
+    if (!keepExisting && e.manual !== true) continue;
+    seen.add(e.model);
+    out.push(ofModel(e.model));
+  }
+  for (const m of found.models) {
+    if (seen.has(m)) continue;
+    seen.add(m);
+    out.push(ofModel(m));
+  }
+  return out;
+}
+
+/** 上下文窗口的徽章文案：≥1M 取 M、≥1K 取 K（值 ≥10 取整，否则一位小数），其余原数 */
+export function formatContextWindow(n: number): string {
+  const unit = n >= 1_000_000 ? 1_000_000 : n >= 1_000 ? 1_000 : 1;
+  const v = n / unit;
+  return `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10}${unit === 1_000_000 ? 'M' : unit === 1_000 ? 'K' : ''}`;
 }
 
 /** 连接默认模型解析（与后端 defaultPoolConnection 单口径）：defaultModel
@@ -134,9 +198,9 @@ export async function fetchPoolModels(
   name: string,
   refresh: boolean,
   rpc: Rpc,
-): Promise<{ models: string[] }> {
-  const r = await rpc.call<{ name?: string; models?: string[] }>('llm/models', { name, ...(refresh ? { refresh: true } : {}) });
-  return { models: r.models ?? [] };
+): Promise<PoolDiscovery> {
+  const r = await rpc.call<Partial<PoolDiscovery>>('llm/models', { name, ...(refresh ? { refresh: true } : {}) });
+  return { models: r.models ?? [], modelMeta: r.modelMeta ?? {} };
 }
 
 /** 模型菜单分组（连接 × 发现清单——ChatInput 模型菜单、设置「默认会话设置」节与

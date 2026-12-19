@@ -85,34 +85,31 @@ interface Desired {
 
 /**
  * 协议注册表（llm-protocol-extensibility §2.2；cr-39 实施）：protocol →
- * { create(连接参数) → LlmProvider 结构化兼容实例, listModels(免注册
- * 探测) }。内置四协议；动态协议走动态插件行通道（provides.llmProviders），
- * 两机制不叠加。键集即协议值域单源（D5）——校验/下拉/探测共用。
+ * { create(连接参数) → LlmProvider 结构化兼容实例 }。内置四协议；动态协议
+ * 走动态插件行通道（provides.llmProviders），两机制不叠加。键集即协议值域
+ * 单源（D5）——校验/下拉共用。清单发现不在此：宿主 web 面（ac-host-webui
+ * face-ops）直构协议库 listModels 探测并回写 config 发现缓存（cr-1881 清退
+ * 旧 web-api 时代的免注册探测位——cr-696 后全仓无调用方）。
  */
 export const PROTOCOLS: Record<string, {
   label: string;
   create: (opts: { baseUrl?: string; defaultModel?: string; timeoutMs?: number; headers?: Record<string, string> }) => LlmProviderShape;
-  listModels: (baseUrl: string, apiKey?: string, signal?: AbortSignal) => Promise<string[]>;
 }> = {
   'openai-compat': {
     label: 'OpenAI 兼容（chat/completions）',
     create: (o) => new OpenAICompletions(o),
-    listModels: (baseUrl, apiKey, signal) => new OpenAICompletions({ baseUrl }).listModels({ api_key: apiKey, signal }),
   },
   anthropic: {
     label: 'Anthropic（/v1/messages）',
     create: (o) => new AnthropicCompletions(o),
-    listModels: (baseUrl, apiKey, signal) => new AnthropicCompletions({ baseUrl }).listModels({ api_key: apiKey, signal }),
   },
   gemini: {
     label: 'Google Gemini（generateContent）',
     create: (o) => new GeminiCompletions(o),
-    listModels: (baseUrl, apiKey, signal) => new GeminiCompletions({ baseUrl }).listModels({ api_key: apiKey, signal }),
   },
   ollama: {
     label: 'Ollama（/api/chat）',
     create: (o) => new OllamaCompletions(o),
-    listModels: (baseUrl, apiKey, signal) => new OllamaCompletions({ baseUrl }).listModels({ api_key: apiKey, signal }),
   },
 };
 

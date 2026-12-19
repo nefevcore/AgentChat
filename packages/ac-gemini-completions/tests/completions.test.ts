@@ -185,7 +185,23 @@ describe('GeminiCompletions.listModels', () => {
     const models = await client.listModels({ api_key: 'k' });
     expect(captured.url).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000');
     expect(captured.init.headers['x-goog-api-key']).toBe('k');
-    expect(models).toEqual(['gemini-a', 'gemini-b']);
+    expect(models).toEqual([{ id: 'gemini-a' }, { id: 'gemini-b' }]); // 条目形态（cr-1881）
+  });
+
+  it('inputTokenLimit 进 contextWindow（数字 / 纯数字串收；缺省 / 非法不带；非 generateContent 模型即便带值也不进）', async () => {
+    const client = new GeminiCompletions({
+      fetchImpl: (async () => new Response(JSON.stringify({ models: [
+        { name: 'models/gemini-pro', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 1048576 },
+        { name: 'models/gemini-flash', supportedGenerationMethods: ['generateContent'], inputTokenLimit: '1000000' },
+        { name: 'models/gemini-old', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 0 },
+        { name: 'models/embedding', supportedGenerationMethods: ['embedContent'], inputTokenLimit: 2048 },
+      ] }), { status: 200 })) as unknown as typeof fetch,
+    });
+    expect(await client.listModels()).toEqual([
+      { id: 'gemini-flash', contextWindow: 1000000 },
+      { id: 'gemini-old' },
+      { id: 'gemini-pro', contextWindow: 1048576 },
+    ]);
   });
 });
 

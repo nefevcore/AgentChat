@@ -18,7 +18,7 @@
 //     形态互转（tool_use / tool_result content 块）。
 // ============================================================
 import { LlmHttpError, parseRetryAfter } from 'ac-error-core';
-import { sseDataEvents, stripTransportKeys } from 'ac-openai-completions';
+import { modelEntriesOf, sseDataEvents, stripTransportKeys, type LlmModelEntry } from 'ac-openai-completions';
 
 export interface AnthropicOptions {
   apiKey?: string;
@@ -401,9 +401,10 @@ export class AnthropicCompletions {
 
   /**
    * GET /v1/models 模型发现（Anthropic 原生清单端点；部分账号需在端点
-   * 设置中显式启用）。返回模型 id 清单（字典序）。
+   * 设置中显式启用）。返回条目 { id }（字典序）——端点不暴露上下文窗口
+   * （cr-1881），contextWindow 不带。
    */
-  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<string[]> {
+  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('AnthropicCompletions 已 close');
     const authKey = params.api_key || this.apiKey;
     const response = await this.fetchImpl(this.baseUrl + '/v1/models?limit=1000', {
@@ -418,10 +419,7 @@ export class AnthropicCompletions {
     if (!response.ok) throw await httpError(response);
     const json = (await response.json()) as { data?: unknown };
     if (!Array.isArray(json.data)) throw new Error('LLM /v1/models 响应缺少 data 数组（非 Anthropic 端点）');
-    return json.data
-      .map((m) => String((m as { id?: unknown }).id ?? ''))
-      .filter(Boolean)
-      .sort();
+    return modelEntriesOf(json.data as Array<Record<string, unknown>>, (m) => String(m.id ?? ''));
   }
 
   /** stream 的聚合语法糖（同 openai 库 chat 形态） */

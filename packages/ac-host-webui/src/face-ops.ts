@@ -47,7 +47,10 @@ import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agen
 import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, MODEL_WINDOWS_FILE, archiveMaxTokensOfConvSettings, effectiveModelWindow, parseLearnedWindows, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
 import { normalizePoolModels, poolFallbackRef, splitModelRef } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）+ 模型引用拆分 / 池回落（仪表分母的模型解析，cr-1876）
-import { OpenAICompletions, type CompletionsOptions } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）
+import { AnthropicCompletions } from 'ac-anthropic-completions';
+import { GeminiCompletions } from 'ac-gemini-completions';
+import { OllamaCompletions } from 'ac-ollama-completions';
+import { OpenAICompletions, type CompletionsOptions, type LlmModelEntry } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）；清单发现按协议直构协议库（cr-1881）
 import type { RunStateRunBucket, RunStateSnapshot } from 'ac-host-app/orchestrator'; // 宿主镜像类型单源（cr-1611）
 
 interface WebFace {
@@ -793,22 +796,51 @@ function registerPlugin(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   }
 }
 
-/** 模型清单探测（OpenAI-compat GET <base_url>/models——与主线 pool/probe 同协议族） */
-async function fetchModels(baseUrl: string, apiKey: string): Promise<string[]> {
-  const url = baseUrl.replace(/\/+$/, '') + '/models';
-  const res = await fetch(url, {
-    headers: apiKey !== '' ? { authorization: 'Bearer ' + apiKey } : {},
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) throw new Error('清单端点返回 ' + res.status + '：' + url);
-  const body = await res.json() as { data?: Array<{ id?: unknown }>; models?: Array<{ name?: unknown } | string> };
-  const out: string[] = [];
-  for (const m of body.data ?? []) if (typeof m.id === 'string') out.push(m.id);
-  for (const m of body.models ?? []) {
-    if (typeof m === 'string') out.push(m);
-    else if (typeof m.name === 'string') out.push(m.name);
+/** 发现面回包：models = 裸名清单（既有消费方口径不变——ChatInput 菜单补拉 / Agent 面）；modelMeta = 端点暴露的上下文窗口（cr-1881） */
+interface DiscoveredModels {
+  models: string[];
+  modelMeta: Record<string, { contextWindow?: number } | undefined>;
+}
+
+/** 自定义请求头宽容归一（只收 string 值项；与 ac-llm-pool normalizePoolHeaders 同语义——宿主不 import 注册行实现面） */
+function headersOf(raw: unknown): Record<string, string> | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === 'string') out[k] = v;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** 协议库 listModels 的参数形状（四库同形） */
+type ListModelsParams = { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal };
+
+/**
+ * 模型清单探测：按连接协议直构协议库 listModels（端点路径 / 鉴权头 / 响应
+ * 形状的单源在协议库，cr-1881 归一）。此前宿主自写 openai-compat 形态的
+ * GET <base>/models + Bearer：anthropic / gemini / ollama 原生协议连接的
+ * 「读取模型」恒 404，连接的 headers / authHeader（Azure api-key 形态）不带
+ * ——同一次收口。容量元数据随条目回填 modelMeta（端点未暴露的协议为空）；
+ * 未知协议按 openai-compat（配置校验在池注册行 fail-loud，此处只是兜底）。
+ */
+async function discoverModels(conn: {
+  protocol: string;
+  baseUrl: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  authHeader?: string;
+}): Promise<DiscoveredModels> {
+  const params: ListModelsParams = { api_key: conn.apiKey ?? '', headers: conn.headers, signal: AbortSignal.timeout(15000) };
+  const list = (p: { listModels(p: ListModelsParams): Promise<LlmModelEntry[]> }): Promise<LlmModelEntry[]> => p.listModels(params);
+  const opts = { baseUrl: conn.baseUrl, headers: conn.headers };
+  let entries: LlmModelEntry[];
+  switch (conn.protocol) {
+    case 'anthropic': entries = await list(new AnthropicCompletions(opts)); break;
+    case 'gemini': entries = await list(new GeminiCompletions(opts)); break;
+    case 'ollama': entries = await list(new OllamaCompletions(opts)); break;
+    default: entries = await list(new OpenAICompletions({ ...opts, authHeader: conn.authHeader }));
   }
-  return [...new Set(out)].sort();
+  const modelMeta: DiscoveredModels['modelMeta'] = {};
+  for (const e of entries) if (e.contextWindow !== undefined) modelMeta[e.id] = { contextWindow: e.contextWindow };
+  return { models: entries.map((e) => e.id), modelMeta };
 }
 
 /** ctx.config 窄接口（池条目读取 + 发现缓存回写——llm/models|probe-vision 注册路径） */
@@ -833,16 +865,17 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       const e = entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {};
       const modelsRaw = Array.isArray(e.models) ? e.models : [];
       const models: string[] = [];
-      const modelMeta: Record<string, { vision?: boolean; hidden?: boolean }> = {};
+      const modelMeta: Record<string, { vision?: boolean; hidden?: boolean; contextWindow?: number }> = {};
       for (const m of modelsRaw) {
         if (typeof m === 'string') { models.push(m); continue; }
         if (m !== null && typeof m === 'object') {
           const item = m as Record<string, unknown>;
           if (typeof item.model !== 'string') continue;
           models.push(item.model);
-          const meta: { vision?: boolean; hidden?: boolean } = {};
+          const meta: { vision?: boolean; hidden?: boolean; contextWindow?: number } = {};
           if (typeof item.vision === 'boolean') meta.vision = item.vision;
           if (typeof item.hidden === 'boolean') meta.hidden = item.hidden;
+          if (typeof item.contextWindow === 'number') meta.contextWindow = item.contextWindow;
           if (Object.keys(meta).length > 0) modelMeta[item.model] = meta;
         }
       }
@@ -859,12 +892,18 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     return { providers: names, stats };
   });
 
-  // 免注册探测（新建弹窗「填 Key 即读清单」）：base_url + api_key 直调，不落缓存
+  // 免注册探测（新建弹窗「填 Key 即读清单」）：base_url + api_key 直调，不落缓存。
+  // protocol 缺省 openai-compat（cr-39 协议多态）；authHeader / headers 随表单草稿
+  // 透传（Azure api-key 形态 / 网关自定义头——cr-1881，与注册路径同取连接参数）
   web.registerRpc('llm/probe-models', async (params) => {
     const p = obj(params);
-    const baseUrl = reqStr(p, 'base_url');
-    const apiKey = optStr(p.api_key) ?? '';
-    return { models: await fetchModels(baseUrl, apiKey) };
+    return discoverModels({
+      protocol: optStr(p.protocol) ?? 'openai-compat',
+      baseUrl: reqStr(p, 'base_url'),
+      apiKey: optStr(p.api_key) ?? '',
+      headers: headersOf(p.headers),
+      authHeader: optStr(p.auth_header),
+    });
   });
 
   /** 池条目读取（llm/models 与 llm/probe-vision 注册路径共用）：经 config 服务
@@ -884,16 +923,32 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     const name = reqStr(obj(params), 'name');
     const { config, pool, entry: e } = poolEntryOf(name);
     if (typeof e.base_url !== 'string' || e.base_url === '') throw new Error('连接缺 base_url：' + name);
-    const apiKey = createPoolCredentials(deps.dataRoot).get('POOL:' + name);
-    const models = await fetchModels(e.base_url, apiKey);
-    if (models.length === 0) throw new Error('清单端点未返回模型：' + name);
+    const found = await discoverModels({
+      protocol: typeof e.protocol === 'string' && e.protocol ? e.protocol : 'openai-compat',
+      baseUrl: e.base_url,
+      apiKey: createPoolCredentials(deps.dataRoot).get('POOL:' + name),
+      headers: headersOf(e.headers),
+      authHeader: typeof e.authHeader === 'string' && e.authHeader ? e.authHeader : undefined,
+    });
+    if (found.models.length === 0) throw new Error('清单端点未返回模型：' + name);
     // 回写合并（cr-1580 2026-12-04）：models 不只是发现缓存——条目还承载手配
     // 元数据（vision/hidden/manual）与手工条目。既有项原样保留，端点新暴露的
-    // 名字追加为裸名（此前裸名清单整表覆盖 = 刷新后不保存即丢全部视觉/隐藏标志）
-    const known = new Set(normalizePoolModels(e.models).map((m) => m.model));
-    const merged = [...(Array.isArray(e.models) ? e.models : []), ...models.filter((m) => !known.has(m))];
+    // 名字追加（端点带容量即对象形态 {model, contextWindow}，否则裸名——此前裸名
+    // 清单整表覆盖 = 刷新后不保存即丢全部视觉/隐藏标志）；既有项未声明窗口而端点
+    // 暴露 → 只补缺不覆盖（手配是刻意声明：网关侧收紧 / 纠正，cr-1881）
+    const known = new Map(normalizePoolModels(e.models).map((m) => [m.model, m] as const));
+    const merged: unknown[] = (Array.isArray(e.models) ? e.models : []).map((raw) => {
+      const k = known.get(typeof raw === 'string' ? raw : String((raw as { model?: unknown }).model ?? ''));
+      const w = k === undefined || k.contextWindow !== undefined ? undefined : found.modelMeta[k.model]?.contextWindow;
+      return w === undefined ? raw : { ...(typeof raw === 'string' ? { model: raw } : (raw as Record<string, unknown>)), contextWindow: w };
+    });
+    for (const id of found.models) {
+      if (known.has(id)) continue;
+      const w = found.modelMeta[id]?.contextWindow;
+      merged.push(w === undefined ? id : { model: id, contextWindow: w });
+    }
     config.set('llmProviders', { ...pool, [name]: { ...e, models: merged } });
-    return { models };
+    return found;
   });
 
   // 视觉能力探测（cr-1580 2026-12-04 补注册）：原实现住主线 ac-web-api，

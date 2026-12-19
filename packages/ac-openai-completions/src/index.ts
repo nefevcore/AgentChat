@@ -521,10 +521,13 @@ export class OpenAICompletions {
 
   /**
    * GET /models 模型发现（OpenAI 兼容清单端点）。
-   * api_key 为传输层键（单次覆盖构造默认，同 stream 语义）；返回模型 id
-   * 清单（字典序——确定性缓存写入）。响应形状 { data: [{ id }] }；
-   * 缺 data 数组 → 抛错（非 OpenAI 兼容面可诊断）。
-   */  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<string[]> {
+   * api_key 为传输层键（单次覆盖构造默认，同 stream 语义）；返回条目
+   * { id, contextWindow? }（id 字典序去重——确定性缓存写入）。响应形状
+   * { data: [{ id, ...容量元数据 }] }；data 缺席时兼容 { models: [{ name } | string] }
+   * 形态（宿主发现面 cr-572 起并容，cr-1881 归一进本库）；两者皆缺 → 抛错
+   * （非 OpenAI 兼容面可诊断）。contextWindow 取逐家网关的容量键（见
+   * CONTEXT_WINDOW_KEYS），端点未暴露即不带。
+   */  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('OpenAICompletions 已 close');
     const authKey = params.api_key || this.apiKey;
     const response = await this.fetchImpl(`${this.baseUrl}/models`, {
@@ -536,12 +539,19 @@ export class OpenAICompletions {
       ...(params.signal ? { signal: params.signal } : {}),
     });
     if (!response.ok) throw await httpError(response);
-    const json = (await response.json()) as { data?: unknown };
-    if (!Array.isArray(json.data)) throw new Error('LLM /models 响应缺少 data 数组（非 OpenAI 兼容端点）');
-    return json.data
-      .map((m) => String((m as { id?: unknown }).id ?? ''))
-      .filter(Boolean)
-      .sort();
+    const json = (await response.json()) as { data?: unknown; models?: unknown };
+    let items: Array<Record<string, unknown>>;
+    let idOf: (m: Record<string, unknown>) => string;
+    if (Array.isArray(json.data)) {
+      items = json.data as Array<Record<string, unknown>>;
+      idOf = (m) => String(m.id ?? '');
+    } else if (Array.isArray(json.models)) {
+      items = json.models.flatMap((m) => (typeof m === 'string' ? [{ name: m }] : m !== null && typeof m === 'object' ? [m as Record<string, unknown>] : []));
+      idOf = (m) => String(m.name ?? '');
+    } else {
+      throw new Error('LLM /models 响应缺少 data 数组（非 OpenAI 兼容端点）');
+    }
+    return modelEntriesOf(items, idOf, openaiContextWindowOf);
   }
 
   /**
@@ -708,6 +718,54 @@ function extractData(event: string): string | undefined {
  * 分层裁决，集中收口防新增传输键漏剥导致的静默 400）。
  */
 export const TRANSPORT_KEYS: ReadonlySet<string> = new Set(['api_key', 'provider', 'headers', 'meta', 'signal']);
+
+/**
+ * 模型发现条目（四协议库 listModels 共此返回形状——cr-1881「listModels 返回
+ * 对象化」，cr-99 缺口②遗留收口）：id + 端点暴露的上下文窗口容量
+ * （正整数；端点未暴露不带——未知交归档侧手配 / 400 自学习 / 假定）。
+ */
+export interface LlmModelEntry {
+  id: string;
+  contextWindow?: number;
+}
+
+/**
+ * 发现条目归一（四协议库共此单源）：空 id 剔除、同 id 首个胜、按 id 默认
+ * 字符串序（确定性缓存写入）。windowOf 取各端点自己的容量字段。
+ */
+export function modelEntriesOf(
+  items: Array<Record<string, unknown>>,
+  idOf: (m: Record<string, unknown>) => string,
+  windowOf?: (m: Record<string, unknown>) => unknown,
+): LlmModelEntry[] {
+  const entries = new Map<string, LlmModelEntry>();
+  for (const m of items) {
+    const id = idOf(m);
+    if (!id || entries.has(id)) continue;
+    const contextWindow = positiveIntOf(windowOf?.(m));
+    entries.set(id, contextWindow === undefined ? { id } : { id, contextWindow });
+  }
+  return [...entries.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** 正整数解析（数字或纯数字串；小数 / 负数 / 0 / 其余 → undefined） */
+function positiveIntOf(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * OpenAI 兼容 /models 条目的上下文窗口键（逐家网关实测键名，首个正整数胜）：
+ * context_length（OpenRouter / Cerebras）、context_window（Groq）、max_model_len
+ * （vLLM / SGLang）、max_context_length（LM Studio）、meta.n_ctx_train（llama.cpp）。
+ * 标准 OpenAI / DeepSeek / 智谱 / Moonshot 等不暴露容量 → undefined。
+ */
+const CONTEXT_WINDOW_KEYS = ['context_length', 'context_window', 'max_model_len', 'max_context_length'] as const;
+
+function openaiContextWindowOf(m: Record<string, unknown>): unknown {
+  const meta = m.meta as Record<string, unknown> | undefined;
+  return [...CONTEXT_WINDOW_KEYS.map((k) => m[k]), meta?.n_ctx_train].find((v) => positiveIntOf(v) !== undefined);
+}
 
 /**
  * 思考字段 wire 形态（kv-prefix-cache-fix-plan 主修复，cr-294）：live 与

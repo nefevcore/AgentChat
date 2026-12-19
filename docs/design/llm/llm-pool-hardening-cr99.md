@@ -1,7 +1,7 @@
 # 模型池加固记录（llm-pool-hardening-cr99）
 
 > 性质：域深设计——模型池（`ac-llm-pool`）加固记录：三脆弱点 + 三缺口的修法与边界裁决（cr-99，2026-10-01）。
-> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
+> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
 > 读者：动模型池、路由消歧、传输键或连接健康面的开发者。
 
 背景：模型池设计评估（对齐 pi-ai 对照）识别出三个真实缺口与三个结构性
@@ -49,6 +49,16 @@ PoolManager 删除确认弹窗与改名守门消费——列出引用方清单�
 stats 透出（观测面）。发现端点容量回写（协议库 listModels 返回对象化）留
 待实测需要——本批只落数据面与归一。
 
+收口（cr-1881 2026-12-19；cr-1876 把窗口接进归档预算后，手编 config.json
+成了唯一入口）：
+
+| 面 | 实现 |
+|---|---|
+| 协议库 | 四库 `listModels` 返回 `{ id, contextWindow? }`，归一单源 `modelEntriesOf` 住 ac-openai-completions（空 id 剔除 / 同 id 首个胜 / 默认字符串序）；容量键逐家：OpenAI 兼容 `context_length`（OpenRouter / Cerebras）/ `context_window`（Groq）/ `max_model_len`（vLLM / SGLang）/ `max_context_length`（LM Studio）/ `meta.n_ctx_train`（llama.cpp），Gemini `inputTokenLimit`；Anthropic / Ollama 清单端点不暴露（Ollama 运行窗口由 num_ctx 决定、与训练窗口不同，不猜） |
+| 宿主发现面 | `ac-host-webui` face-ops 按连接 protocol 直构协议库探测（此前自写 openai-compat 形态 GET /models + Bearer：anthropic / gemini / ollama 原生协议连接「读取模型」恒 404，连接 headers / authHeader〔Azure api-key 形态〕不带）；ac-llm-pool `PROTOCOLS.listModels` 免注册探测位自 cr-696 后无调用方，一并清退。回包 `models` 仍是裸名清单（既有消费方口径不变）+ 新增 `modelMeta` |
+| 回写语义 | `llm/models` 既有项只补缺不覆盖（手配是刻意声明——网关侧收紧 / 纠正）；端点新名字带窗口落 `{model, contextWindow}`，不带落裸名 |
+| 前端 | `poolModelEntries` 归一保留 `contextWindow`（此前保存池表单会抹掉手配窗口——标志重建只带 vision/hidden/manual）；`mergeDiscoveredModels` 为「读取模型」归并单源（注册路径缓存回写整表保留 / 草稿以端点为准、手工条目与未保存的元数据改动保留）；PoolEntryForm 模型行「窗口」徽章（格式化 K/M，点击内联编辑：回车 / 失焦提交，清空移除，非法文本不改） |
+
 ### ③ 连接健康面（缺口③）
 
 修法：`LlmService.lastErrors`（provider → {kind, at, message}），dispatch 最终
@@ -74,7 +84,6 @@ samples / at。边界裁决：
 ## 遗留（未入活清单——待挂 gap-backlog 或单独立项）
 
 - per-route 重试策略（transientRetry 仍服务级全局量）
-- 发现端点容量回写（listModels 返回对象化）
 - 健康面前端徽章呈现：运行期健康态（`lastError` / `ttft`）住各壳进程的 `LlmService`；宿主侧 `llm/providers` RPC 自 `config.json` 投影、无 `ctx.llm`（`packages/ac-host-webui/src/face-ops.ts` 的 `registerLlm`），呈现需先补壳→宿主通道
 - 改名引用自动迁移（需用户确认交互设计）
 - `llm/pool-references` 后端注册（缺口①遗留，见上注记）

@@ -261,10 +261,13 @@ export interface LlmChatResult {
 export interface LlmProvider {
   stream(input: LlmChatInput): AsyncIterable<LlmStreamChunk>;
   /**
-   * GET /models 模型发现（可选能力；OpenAI 兼容适配器实现）。
-   * params.api_key 传输层键（凭据链上层注入；优先于构造默认）。
+   * GET /models 模型发现（可选能力；四协议库实现——宿主发现面直构协议库调用）。
+   * params.api_key 传输层键（凭据链上层注入；优先于构造默认）。返回条目
+   * { id, contextWindow? }（cr-1881 对象化；contextWindow = 端点暴露的容量，
+   * 未暴露不带）——与 ac-openai-completions 的 LlmModelEntry 结构同形
+   * （协议库不依赖本包，分层纪律）。
    */
-  listModels?(params: { api_key?: string }): Promise<string[]>;
+  listModels?(params: { api_key?: string }): Promise<Array<{ id: string; contextWindow?: number }>>;
   /**
    * 视觉能力探测（可选能力；模型能力元数据）：发 1×1 图最小请求，
    * 三态 true/false/undefined（未知）。不抛错——undefined 是有效载荷。

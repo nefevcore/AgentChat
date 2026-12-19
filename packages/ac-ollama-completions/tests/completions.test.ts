@@ -121,7 +121,7 @@ describe('OllamaCompletions.listModels', () => {
     });
     const models = await client.listModels();
     expect(captured.url).toBe('http://localhost:11434/api/tags');
-    expect(models).toEqual(['llama4:latest', 'qwen4:7b']);
+    expect(models).toEqual([{ id: 'llama4:latest' }, { id: 'qwen4:7b' }]); // 条目形态（cr-1881）；/api/tags 不暴露窗口
   });
 });
 describe('OllamaCompletions.chat（聚合语法糖）', () => {

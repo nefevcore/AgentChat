@@ -81,7 +81,7 @@ export interface OllamaRequest {
 }
 
 import { LlmHttpError, parseRetryAfter } from 'ac-error-core';
-import { stripTransportKeys } from 'ac-openai-completions';
+import { modelEntriesOf, stripTransportKeys, type LlmModelEntry } from 'ac-openai-completions';
 
 const DEFAULT_BASE_URL = 'http://localhost:11434';
 const DEFAULT_TIMEOUT_MS = 180_000;
@@ -303,8 +303,12 @@ export class OllamaCompletions {
     }
   }
 
-  /** GET /api/tags 模型发现（Ollama 原生清单端点；本地免鉴权） */
-  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<string[]> {
+  /**
+   * GET /api/tags 模型发现（Ollama 原生清单端点；本地免鉴权）。返回条目
+   * { id }（字典序）——/api/tags 不暴露上下文窗口（cr-1881：Ollama 的运行
+   * 窗口由 num_ctx 决定、与模型训练窗口不同，不猜）。
+   */
+  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('OllamaCompletions 已 close');
     const authKey = params.api_key || this.apiKey;
     const response = await this.fetchImpl(this.baseUrl + '/api/tags', {
@@ -318,8 +322,7 @@ export class OllamaCompletions {
     if (!response.ok) throw await httpError(response);
     const json = (await response.json()) as { models?: unknown };
     if (!Array.isArray(json.models)) throw new Error('LLM /api/tags 响应缺少 models 数组（非 Ollama 端点）');
-    return json.models
-      .map((m) => String((m as { name?: unknown }).name ?? '')).filter(Boolean).sort();
+    return modelEntriesOf(json.models as Array<Record<string, unknown>>, (m) => String(m.name ?? ''));
   }
 
   /** stream 的聚合语法糖（同 openai 库 chat 形态） */

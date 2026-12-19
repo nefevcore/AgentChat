@@ -1,5 +1,7 @@
 // ============================================================
 // face-llm.test.ts —— 模型发现面（cr-572）：probe/models 协议与错误分支；
+// cr-1881：按协议分发到协议库（端点 / 鉴权头 / 容量元数据单源）、回包 modelMeta、
+// 发现回写只补缺窗口；
 // 视觉能力探测面（cr-1580：llm/probe-vision 补注册）双路径/三态/参数校验；
 // 发现缓存回写合并（既有条目元数据保留）
 // ============================================================
@@ -10,6 +12,8 @@ import { credentialKey, deriveKey, machineMaterial, writeCredential, GLOBAL_AGEN
 import { registerOpsFace } from '../src/face-ops.ts';
 
 type Handler = (params: unknown) => unknown;
+/** 发现面回包形状（face-ops DiscoveredModels 同形） */
+type Discovered = { models: string[]; modelMeta: Record<string, { contextWindow?: number } | undefined> };
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
@@ -43,22 +47,47 @@ function stubProbeFetch(statusOf: Record<string, number> = {}): Array<{ url: str
 }
 
 describe('模型发现面', () => {
-  it('probe-models：GET <base_url>/models + Bearer 头，data/models 双形态归一去重排序', async () => {
+  it('probe-models：openai-compat 缺省 → GET <base_url>/models + Bearer 头（协议库单源），data 形态去重排序；回包带 modelMeta（端点容量）', async () => {
     const seen: Array<{ url: string; auth: string }> = [];
     globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> }) => {
       seen.push({ url: String(url), auth: init.headers?.authorization ?? '' });
-      return { ok: true, json: async () => ({ data: [{ id: 'b' }, { id: 'a' }], models: [{ name: 'b' }, 'c'] }) } as unknown as Response;
+      return { ok: true, json: async () => ({ data: [{ id: 'b', context_length: 200000 }, { id: 'a' }] }) } as unknown as Response;
     }) as unknown as typeof fetch;
     const handlers = collect({ get: () => undefined } as unknown as Context);
-    const out = await handlers.get('llm/probe-models')!({ base_url: 'https://demo.example/v1/', api_key: 'sk-1' }) as { models: string[] };
-    expect(out.models).toEqual(['a', 'b', 'c']);
+    const out = await handlers.get('llm/probe-models')!({ base_url: 'https://demo.example/v1/', api_key: 'sk-1' }) as Discovered;
+    expect(out).toEqual({ models: ['a', 'b'], modelMeta: { b: { contextWindow: 200000 } } });
     expect(seen[0]).toEqual({ url: 'https://demo.example/v1/models', auth: 'Bearer sk-1' });
   });
 
-  it('probe-models：非 2xx 可读失败（不吞成空清单）', async () => {
-    globalThis.fetch = (async () => ({ ok: false, status: 401 }) as unknown as Response) as unknown as typeof fetch;
+  it('probe-models：按协议分发（cr-1881）——gemini 走 /v1beta/models + x-goog-api-key（inputTokenLimit 进 modelMeta）、ollama 走 /api/tags 免鉴权；data 缺席的 { models: [{ name }] } 形态按 openai-compat 兼容；authHeader / headers（string 值项）透传', async () => {
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> }) => {
+      const u = String(url);
+      seen.push({ url: u, headers: init.headers ?? {} });
+      const body = u.includes('/v1beta/models')
+        ? { models: [{ name: 'models/gemini-x', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 1048576 }] }
+        : u.endsWith('/api/tags') ? { models: [{ name: 'llama3' }] } : { models: [{ name: 'o-1' }, 'o-2'] };
+      return { ok: true, json: async () => body } as unknown as Response;
+    }) as unknown as typeof fetch;
     const handlers = collect({ get: () => undefined } as unknown as Context);
-    await expect(handlers.get('llm/probe-models')!({ base_url: 'https://x' })).rejects.toThrow(/401/);
+    const probe = handlers.get('llm/probe-models')!;
+    const g = await probe({ base_url: 'https://g.example', api_key: 'gk', protocol: 'gemini' }) as Discovered;
+    expect(g).toEqual({ models: ['gemini-x'], modelMeta: { 'gemini-x': { contextWindow: 1048576 } } });
+    expect(seen[0]!.url).toBe('https://g.example/v1beta/models?pageSize=1000');
+    expect(seen[0]!.headers['x-goog-api-key']).toBe('gk');
+    const o = await probe({ base_url: 'http://localhost:11434', protocol: 'ollama' }) as Discovered;
+    expect(o).toEqual({ models: ['llama3'], modelMeta: {} });
+    expect(seen[1]!.url).toBe('http://localhost:11434/api/tags');
+    expect(seen[1]!.headers.authorization).toBeUndefined();
+    const c = await probe({ base_url: 'https://c.example/v1', api_key: 'ck', auth_header: 'api-key', headers: { 'x-custom': 'c', bad: 1 } }) as Discovered;
+    expect(c).toEqual({ models: ['o-1', 'o-2'], modelMeta: {} });
+    expect(seen[2]).toEqual({ url: 'https://c.example/v1/models', headers: { 'api-key': 'ck', 'x-custom': 'c' } });
+  });
+
+  it('probe-models：非 2xx 可读失败（不吞成空清单）', async () => {
+    globalThis.fetch = (async () => ({ ok: false, status: 401, text: async () => 'unauthorized', headers: new Headers() }) as unknown as Response) as unknown as typeof fetch;
+    const handlers = collect({ get: () => undefined } as unknown as Context);
+    await expect(handlers.get('llm/probe-models')!({ base_url: 'https://x' })).rejects.toThrow(/LLM HTTP 401/); // 协议库 httpError 文案（含响应体）
   });
 
   it('llm/models：连接不存在 / 缺 base_url 都 fail-loud', async () => {
@@ -76,6 +105,38 @@ describe('模型发现面', () => {
     expect(out.models).toEqual(['new-a', 'plain']);
     expect(writes).toHaveLength(1);
     expect((writes[0].p as { models: unknown[] }).models).toEqual([...existing, 'new-a']);
+  });
+
+  it('llm/models：端点容量回写（cr-1881）——新名字带窗口落对象、不带落裸名；既有项未声明只补缺（裸名 → 对象、对象保留既有标志）、已声明不覆盖；连接 protocol / headers 透传发现', async () => {
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> }) => {
+      seen.push({ url: String(url), headers: init.headers ?? {} });
+      return { ok: true, json: async () => ({ models: [
+        { name: 'models/new-w', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 128000 },
+        { name: 'models/new-plain', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/fill-bare', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 32768 },
+        { name: 'models/fill-obj', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 65536 },
+        { name: 'models/keep', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 999999 },
+        { name: 'models/bare-nofill', supportedGenerationMethods: ['generateContent'] },
+      ] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const writes: Array<Record<string, unknown>> = [];
+    const existing = ['fill-bare', { model: 'fill-obj', vision: true }, { model: 'keep', contextWindow: 200000 }, 'bare-nofill'];
+    const handlers = collect(configCtx({ p: { base_url: 'https://p.example', protocol: 'gemini', headers: { 'x-a': '1' }, models: existing } }, writes));
+    const out = await handlers.get('llm/models')!({ name: 'p' }) as Discovered;
+    expect(out.models).toEqual(['bare-nofill', 'fill-bare', 'fill-obj', 'keep', 'new-plain', 'new-w']);
+    expect(out.modelMeta['new-w']).toEqual({ contextWindow: 128000 });
+    expect(seen[0]!.url).toBe('https://p.example/v1beta/models?pageSize=1000'); // gemini 原生协议连接按协议库发现
+    expect(seen[0]!.headers['x-a']).toBe('1');
+    expect(writes).toHaveLength(1);
+    expect((writes[0].p as { models: unknown[] }).models).toEqual([
+      { model: 'fill-bare', contextWindow: 32768 },
+      { model: 'fill-obj', vision: true, contextWindow: 65536 },
+      { model: 'keep', contextWindow: 200000 }, // 手配不被端点值覆盖
+      'bare-nofill', // 端点未暴露 → 原样
+      'new-plain', // 新名字按端点字典序追加：不带窗口落裸名
+      { model: 'new-w', contextWindow: 128000 }, // 带窗口落对象形态
+    ]);
   });
 });
 

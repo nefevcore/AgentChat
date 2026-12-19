@@ -20,7 +20,40 @@ describe('OpenAICompletions.listModels', () => {
     const models = await client.listModels();
     expect(captured.url).toBe('https://api.example.com/v1/models');
     expect(captured.init.headers.authorization).toBe('Bearer sk-test');
-    expect(models).toEqual(['m-a', 'm-b']); // 字典序；无 id 条目剔除
+    expect(models).toEqual([{ id: 'm-a' }, { id: 'm-b' }]); // 字典序；无 id 条目剔除；条目形态（cr-1881）
+  });
+
+  it('容量元数据进 contextWindow：逐家网关键名（context_length / context_window / max_model_len / max_context_length / meta.n_ctx_train），数字与纯数字串收；未暴露 / 非法值不带；同 id 首个胜（cr-1881）', async () => {
+    const client = new OpenAICompletions({
+      fetchImpl: (async () => jsonResponse({ data: [
+        { id: 'router', context_length: 200000 },
+        { id: 'groq', context_window: 131072 },
+        { id: 'vllm', max_model_len: 65536 },
+        { id: 'lmstudio', max_context_length: 4096 },
+        { id: 'llamacpp', meta: { n_ctx_train: 8192 } },
+        { id: 'string-num', context_length: '128000' },
+        { id: 'bad', context_length: 1.5, max_model_len: -1, max_context_length: 0, context_window: '12k' },
+        { id: 'plain' },
+        { id: 'router', context_length: 1 },
+      ] })) as unknown as typeof fetch,
+    });
+    expect(await client.listModels()).toEqual([
+      { id: 'bad' },
+      { id: 'groq', contextWindow: 131072 },
+      { id: 'llamacpp', contextWindow: 8192 },
+      { id: 'lmstudio', contextWindow: 4096 },
+      { id: 'plain' },
+      { id: 'router', contextWindow: 200000 }, // 同 id 首个胜，后者不覆盖
+      { id: 'string-num', contextWindow: 128000 },
+      { id: 'vllm', contextWindow: 65536 },
+    ]);
+  });
+
+  it('data 缺席时兼容 { models: [{ name } | string] } 形态（宿主发现面 cr-572 起并容，cr-1881 归一进本库）；非字符串非对象项剔除', async () => {
+    const client = new OpenAICompletions({
+      fetchImpl: (async () => jsonResponse({ models: [{ name: 'b' }, 'c', { name: 'a', context_length: 1000 }, null, 42] })) as unknown as typeof fetch,
+    });
+    expect(await client.listModels()).toEqual([{ id: 'a', contextWindow: 1000 }, { id: 'b' }, { id: 'c' }]);
   });
 
   it('params.api_key 单次覆盖构造 key', async () => {
