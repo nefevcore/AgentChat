@@ -1304,9 +1304,6 @@ importers:
       ac-conv-keys:
         specifier: workspace:*
         version: link:../ac-conv-keys
-      ac-edit-core:
-        specifier: workspace:*
-        version: link:../ac-edit-core
       ac-wire-format:
         specifier: workspace:*
         version: link:../ac-wire-format
@@ -2809,6 +2806,9 @@ importers:
       ac-agents-core:
         specifier: workspace:*
         version: link:../ac-agents-core
+      ac-anthropic-completions:
+        specifier: workspace:*
+        version: link:../ac-anthropic-completions
       ac-archive-core:
         specifier: workspace:*
         version: link:../ac-archive-core
@@ -2842,6 +2842,9 @@ importers:
       ac-file-snapshots:
         specifier: workspace:*
         version: link:../ac-file-snapshots
+      ac-gemini-completions:
+        specifier: workspace:*
+        version: link:../ac-gemini-completions
       ac-goal:
         specifier: workspace:*
         version: link:../ac-goal
@@ -2857,6 +2860,9 @@ importers:
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm
+      ac-ollama-completions:
+        specifier: workspace:*
+        version: link:../ac-ollama-completions
       ac-openai-completions:
         specifier: workspace:*
         version: link:../ac-openai-completions
