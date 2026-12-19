@@ -1883,4 +1883,6 @@
 - 【cr-1862 2026-12-19 Agent 设置「能力配置」分区改单元各成分区（标题在卡片外）——撤伞形组，与工作区设置节及手写分区同形；ap-units / ap-unit 段样式退役】
 - 【cr-1863 2026-12-19 ac-datetime 日期锚改时间锚：时间行加 HH:MM、幂等粒度日→小时桶（.hour-anchor.json）、label 统一「时间信息」（cr-1462 两形态同前缀，仅差间隔后缀）】
 - 【cr-1864 2026-12-19 fix(cr-tool): sync 全量扫描超 execFileSync 缺省 maxBuffer（ENOBUFS 被吞成 null）→ 空投影覆盖上一版——gitOk 补 maxBuffer 64MB（与 gitOut 同值）+ git log 扫描失败 fail-loud 不落盘；触发链 = chore 提交在 sync 后被 amend（scannedHead 失祖 → 回落全量）；--rebuild 重建投影】
+- 【cr-1865 2026-12-19 system prompt 环境域补全：新增 [平台环境] 段（ENV_PLATFORM，ac-agent-loop）；恢复 [工作目录] 段（ENV_WORKDIR——cr-955 随 ac-workspace 误删后无注册方）并补 Agent 私有工作区 / 会话挂载共享工作区 / 路径穿透白名单，挂载变化经 ③ 重算时保留 #5 通知句；GUIDELINES_ARTIFACTS 补图片内嵌展示引导（markdown 图片语法 + 前端路径解析词表）】
+- 【cr-1866 2026-12-19 预览面快照陈旧检测：singles 预览读前缀快照前比对注册面 sectionSet/sectionOrders 指纹——注册面段集已变（新增段/段位漂移）则预览改走注册面求值（不落盘、不改快照），真实 run 路径零改动（cr-1865 新段对存量快照会话面板不可见的根因）】
 

@@ -3933,6 +3933,27 @@
     984,
     1862
    ]
+  },
+  "1865": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#system-prompt",
+    "#workspace"
+   ],
+   "refs": []
+  },
+  "1866": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#system-prompt"
+   ],
+   "refs": [
+    888,
+    1658,
+    1865
+   ]
   }
  }
 }
