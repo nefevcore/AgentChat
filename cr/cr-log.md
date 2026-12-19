@@ -1899,4 +1899,12 @@
 - 【cr-1878 2026-12-19 reception 会话入口开工计划：B1 壳与读面 / B2 前端行（扩展 ac-client-ui-tickets，退役 aux 面板）/ B3 验证生效——设计档 reception-web-entry-plan 落稿】
 - 【cr-1879 2026-12-19 归档预算对齐补数据：数据根 config.json 全量模型条目补 models[].contextWindow（按官方模型窗口，cr-1876 后续）】
 - 【cr-1880 2026-12-19 未读计数器不计归档整理轮：run/settled 的 run 命中 ARCHIVE_REVIEW_RUN_PREFIX（run-archive-run-*）不 bump——cr-1876 换代后集中压缩，88 个整理轮（86 个 429 限额收束）给用户会话各 +1，会话徽章 99+ 清不过来】
+- 【cr-1881 2026-12-19 模型池上下文窗口配置面补全（cr-1876 后续）：池表单 models[].contextWindow 编辑面（窗口徽章·点击内联编辑）+ 模型发现自动回写窗口——协议库 listModels 返回对象化（OpenAI 兼容 context_length/context_window/max_model_len/max_context_length/meta.n_ctx_train、Gemini inputTokenLimit），宿主发现面按协议分发到协议库（anthropic/gemini/ollama 原生协议连接自此可读清单），回写只补缺不覆盖手配；前端归一保留 contextWindow（此前保存池表单会抹掉手配窗口）】
+- 【cr-1882 2026-12-19 run-origin 计划重写：撤回 Speaker 轴——origin 收口（缺省章退役 + 发信点显式）+ 会话身份透传 + 应答可达谓词，取代 cr-1877 稿】
+- 【cr-1883 2026-12-19 归档收尾面跨壳代回捞：整理轮收束点 settleReview 不再依赖进程内 waiter（恢复面续跑的整理轮 committed 后无人落边界，02 类现场）+ 同 run 恰好一次去重 + staleDigestOf 后续内容守卫（整理轮之后又有真实对话的旧 digest 不再回捞）+ archiveAll/inboxRecovery 串行耦合显式化（R3 并发节流事实源——解耦即整理轮并发风暴，勿改）】
+- 【cr-1884 2026-12-19 归档：整理轮未正常收束（429 / 超时 / 中止 / 未起跑）不落边界——此前与「正常收束无提交」不可辨，失败即零总结出清（12-19 现场 49 会话）；失败进冷却 + 完成广播 archived=0 收口前端 pending；超窗兜底撞在途轮不记收口，留给真实收束点】
+- 【cr-1885 2026-12-19 未读计数不计压缩合成 run（<ts>-compaction-<uuid>）：cr-1880 只排了整理轮，归档落边界时同刻收束的合成 run-end 经 poller 对账成 run/settled 照计——每次归档给用户会话 +1；词汇单源 COMPACTION_RUN_INFIX + isCompactionRun 住 ac-ledger-core，archive 行两处生产点同源】
+- 【cr-1886 2026-12-19 归档事故 12-19 存量回退：47 个零总结出清会话回退 compaction 边界（41 个从 history_N.jsonl.gz 还原行到主日志、6 个仅逻辑边界）——备份后机械手术，恢复事故前状态，下次真超阈走修好的整理轮】
+- 【cr-1887 2026-12-19 归档两闸：① 整理轮正常收束但无 digest 且无上一代摘要 → 不落边界、进冷却、warn（cr-1632「无提交退化是合法态」限定为有上一代可沿用；首代空转 = 失忆出清）② 整理轮并发闸：orchestrate 同时 ≤1 个整理轮在途、其余按序排队（archiveAll fire 无闸 = N 命中 N 并发，12-19 首秒 31 并发 429 全灭）】
+- 【cr-1888 2026-12-19 退役 boot 自愈 archiveAll：cr-1883 后续跑整理轮在自身收束点收尾，boot 全量扫只剩「阈值变 → 集中压缩」的事故面；archiveAll / cr-1629 评估缓存 / 剪枝助手随之整体退役（无生产调用方，cr-1861 同款不留死面），boot 时 archive 面只剩续跑注入 settle 钩子（cr-1632）】
 

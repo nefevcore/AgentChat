@@ -1,6 +1,6 @@
 {
- "scannedHead": "68b0470313a65474a687bf5c946562ade212fc09",
- "generatedAt": "2026-12-19T09:38:11.527Z",
+ "scannedHead": "02a741853065a592a790a87f1b19ced917be162e",
+ "generatedAt": "2026-12-19T11:17:27.767Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -9925,6 +9925,11 @@
     "sha": "c45710247974577b7d45c9fadab4e336bb661835",
     "date": "2026-12-07",
     "subject": "perf(shell,ledger,conversation): cr-1629 壳启动开销优化 + cr-1630 inbox durable 先于落账"
+   },
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
    }
   ],
   "1630": [
@@ -9971,6 +9976,11 @@
     "sha": "82237d9836f484a0b1f28d323c150f986045a62e",
     "date": "2026-12-07",
     "subject": "fix(shell,ledger,archive): cr-1632 restart_shell 续跑撞归档整理轮失效——续跑注入前按会话状态先收口达阈归档（requestArchive 收束承诺、并发请求合并）+ 排队整理指令行回放驱动行绑定（不被在途轮轨迹压住）+ 整理轮等待窗判据换 exact run"
+   },
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
    }
   ],
   "1633": [
@@ -13174,6 +13184,11 @@
     "sha": "3acf497c359a136d9d2d9dc5d5f2d2245c3a3eb1",
     "date": "2026-12-19",
     "subject": "chore(cr): cr-1871~1879 台账收口 + cr-commits 投影同步（功能提交 ccbc993b〔cr-1876 归档预算与模型窗口对齐，done〕入反向索引；cr-1870~1875 / cr-1877~1879 在途台账行随批入库）"
+   },
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
    }
   ],
   "1877": [
@@ -13183,11 +13198,77 @@
     "subject": "chore(cr): cr-1871~1879 台账收口 + cr-commits 投影同步（功能提交 ccbc993b〔cr-1876 归档预算与模型窗口对齐，done〕入反向索引；cr-1870~1875 / cr-1877~1879 在途台账行随批入库）"
    }
   ],
+  "1879": [
+   {
+    "sha": "7eba2b5757479f5a1613cb9c53ef5561b3204e55",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1879/1880 台账收口 + cr-commits 投影同步（功能提交 cr-1880 未读不计整理轮 done）"
+   }
+  ],
   "1880": [
    {
     "sha": "68b0470313a65474a687bf5c946562ade212fc09",
     "date": "2026-12-19",
     "subject": "fix(webui): cr-1880 未读计数器不计归档整理轮——run/settled 源挂点加 isArchiveReviewResidue 判（ARCHIVE_REVIEW_RUN_PREFIX 词汇单源）：整理轮是机制维护面、账本侧本就按 residue 出清（cr-1702），未读是同一语义的前端面；cr-1876 换代后集中压缩 88 个整理轮（86 个 429 限额收束）给用户会话各 +1，徽章 99+ 清不过来。e2e-stream 新增负路径真链（对照普通 run 照计）"
+   },
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   },
+   {
+    "sha": "7eba2b5757479f5a1613cb9c53ef5561b3204e55",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1879/1880 台账收口 + cr-commits 投影同步（功能提交 cr-1880 未读不计整理轮 done）"
+   }
+  ],
+  "1881": [
+   {
+    "sha": "7fd73d3a9f269951a5dbb0b6b14713272be6a268",
+    "date": "2026-12-19",
+    "subject": "feat(llm-pool): cr-1881 模型池上下文窗口配置面——读取清单自动回写窗口 + 池表单「窗口」内联编辑。协议库 listModels 返回对象化 {id, contextWindow?}（归一单源 modelEntriesOf：OpenAI 兼容 context_length/context_window/max_model_len/max_context_length/meta.n_ctx_train、Gemini inputTokenLimit；Anthropic/Ollama 端点不暴露不带）；宿主发现面按连接 protocol 直构协议库（此前自写 openai-compat GET /models：anthropic/gemini/ollama 原生协议连接读取恒 404、headers/authHeader 不带），llm/probe-models|llm/models 回包 models（裸名，既有消费方不变）+ modelMeta，回写只补缺不覆盖手配；ac-llm-pool PROTOCOLS.listModels 死代码清退；前端 poolModelEntries 保留 contextWindow（此前保存池表单会抹掉手配窗口）、mergeDiscoveredModels 读取归并单源、窗口徽章点击内联编辑（回车/失焦提交、清空移除、ESC keydown 截停不关弹窗）。单测 +15 全量 5508 绿；typecheck/webui:typecheck/check:deps/eslint 零错；成对构建 + restart_host 真机复核。详情 cr/logs/cr-1881.md"
+   }
+  ],
+  "1883": [
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   }
+  ],
+  "1884": [
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   }
+  ],
+  "1885": [
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   }
+  ],
+  "1886": [
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   }
+  ],
+  "1887": [
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
+   }
+  ],
+  "1888": [
+   {
+    "sha": "02a741853065a592a790a87f1b19ced917be162e",
+    "date": "2026-12-19",
+    "subject": "fix(archive): cr-1883~1888 归档收尾面修复 + boot 自愈 archiveAll 退役——cr-1876 换代集中压缩事故（首秒 31 整理轮并发 429 全灭）暴露的结构缺口"
    }
   ]
  }
