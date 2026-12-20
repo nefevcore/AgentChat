@@ -389,6 +389,15 @@ export function bucketOf(t: WireTicket): TicketBucket {
   if (t.status === 'recoverable') return 'recoverable';
   return 'closed';
 }
+
+/** WebUI 运营者前台的适配器 id（cr-1898 channel:webui——config inbound.channels[].adapter） */
+export const WEBUI_ADAPTER = 'webui';
+
+/** 运营者前台通道 id（在场通道里 adapter = webui 的那条；未配置 → undefined） */
+export function webuiChannelIdOf(snap: Pick<TicketsSnapshot, 'channels'>): string | undefined {
+  return snap.channels.find((c) => c.adapter === WEBUI_ADAPTER)?.id;
+}
+
 /** 树根 = 前台（通道；userIsolation 时每 channel:openid 一棵） */
 export interface ReceptionRoot {
   /** 前台键（= reception.key 或 scope 合成键） */
@@ -431,11 +440,12 @@ export function buildReceptionTree(snap: TicketsSnapshot): ReceptionTree {
     roots.set(r.key, root);
   }
   for (const c of snap.channels) {
-    // 通道适配器 / 运行态挂到该通道的全部根（共享根 + 隔离根）
+    // 通道适配器 / 运行态挂到该通道的全部根（共享根 + 隔离根）；运营者前台根名不写通道 id
     for (const root of roots.values()) {
       if (root.channel !== c.id) continue;
       root.adapter = c.adapter;
       root.running = c.running;
+      if (c.adapter === WEBUI_ADAPTER) root.label = '运营者前台' + (root.openid !== undefined ? ' · ' + openidTail(root.openid) : '');
     }
   }
   for (const t of snap.tickets) {
@@ -453,7 +463,9 @@ export function buildReceptionTree(snap: TicketsSnapshot): ReceptionTree {
     root.tickets.push(t);
     if (isWaiting(t)) root.waiting += 1;
   }
-  const ordered = [...roots.values()].sort((a, b) => a.channel.localeCompare(b.channel) || a.key.localeCompare(b.key));
+  // 运营者前台置顶（运营者自己的入口），其余按通道序
+  const webui = webuiChannelIdOf(snap);
+  const ordered = [...roots.values()].sort((a, b) => Number(b.channel === webui) - Number(a.channel === webui) || a.channel.localeCompare(b.channel) || a.key.localeCompare(b.key));
   for (const root of ordered) {
     for (const bucket of BUCKET_ORDER) {
       const tickets = sortTickets(root.tickets.filter((t) => bucketOf(t) === bucket));

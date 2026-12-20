@@ -8,7 +8,7 @@ import { computed } from 'vue';
 import { Icon } from '@agentchat/webui-kit';
 import { sessionRoleOf } from 'ac-client-ui-conversation/client/api';
 import type { ComposerHintOwnerData } from 'ac-client-ui-conversation/client/api';
-import { isWaiting, statusLabel, ticketShortId } from './ticketsApi.ts';
+import { isWaiting, statusLabel, ticketShortId, webuiChannelIdOf } from './ticketsApi.ts';
 import { ticketsStore } from './ticketsStore.ts';
 
 const props = defineProps<{ data?: { form?: string; single?: { origin?: string; id?: string } | null } }>();
@@ -21,6 +21,8 @@ const reception = computed(() => (role.value === 'reception' && singleId.value !
 const channelLabel = computed(() => {
   const r = reception.value;
   if (r === undefined) return '';
+  // 运营者前台（channel:webui，cr-1898）：根名统一，不写通道 id
+  if (r.channel === webuiChannelIdOf({ channels: store.snapshot.value?.channels ?? [] })) return '运营者前台';
   return r.openid !== undefined ? r.channel + ' · ' + r.openid.slice(-6) : r.channel + ' · 共享前台';
 });
 </script>

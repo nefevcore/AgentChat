@@ -22,6 +22,7 @@ import type { ChannelAdapter, InboundMessage } from 'ac-inbound-core';
 import { InboundService, type PostOfficeLike } from '../src/service.ts';
 import { DEFAULT_CUSTODY, normalizeCustody, type CustodyBucket } from '../src/custody.ts';
 import { parseInboundConfig } from '../src/config.ts';
+import { createWebuiAdapter } from '../src/webui-adapter.ts';
 
 // cr-1767 落盘写面用例要替换 fs.renameSync：node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用），
 // 展开成普通对象放行——全部导出直通原值，对其余用例零差异。
@@ -77,6 +78,8 @@ interface Harness {
   /** webServer 桩的 RPC 表：registerRpc 注册面与 callRpc 调用面共用（与真 webServer 同一张表）；用例据此注入 interaction/reply 应答桩（cr-1709） */
   rpc: Map<string, (p: unknown) => unknown>;
   setInbound(over: Record<string, unknown>): void;
+  /** 加 webui 通道（cr-1898）：fake 通道保留，webui 走真适配器 */
+  setInboundWithWebui(webuiOver?: Record<string, unknown>): void;
   /** 壳控制面桩（cr-1600 取消协作）：fn = null = 无活壳 / 无编排面（降级路径）；frames 收全部控制帧 */
   shell: {
     fn: ((agentId: string, frame: Record<string, unknown>) => Promise<unknown>) | null;
@@ -122,7 +125,7 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   const f2 = ctx.plugin(class extends InboundService {
     constructor(c: Context) {
       super(c, {
-        dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
+        dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter, webui: () => createWebuiAdapter() }, // webui 走真适配器（cr-1898）
         // 服务台桩：session.register 落 meta/sessions/<id>.json（取消协作按它反查目标 Agent）
         desk: {
           async handle(frame) {
@@ -144,9 +147,16 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   const setInbound = (o: Record<string, unknown>): void => {
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { channels: [{ ...CHANNEL, ...o }] });
   };
+  // webui 通道在场（cr-1898）：与 fake 通道并存（ CHANNEL 仍是 qq 主通道——既有用例零差异）
+  const setInboundWithWebui = (webuiOver: Record<string, unknown> = {}): void => {
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { channels: [
+      { ...CHANNEL },
+      { ...CHANNEL, id: 'webui', adapter: 'webui', allowFrom: ['operator'], ...webuiOver },
+    ] });
+  };
   setInbound(over);
   return {
-    ctx, svc: ctx.get('inbound') as InboundService, adapter, po, setInbound, shell, regs, mirror, rpc: calls,
+    ctx, svc: ctx.get('inbound') as InboundService, adapter, po, setInbound, setInboundWithWebui, shell, regs, mirror, rpc: calls,
     tickets: (p?: unknown) => Promise.resolve(calls.get('inbound/tickets')!(p)),
     async dispose() { await f2.dispose(); await f1.dispose(); },
   };
@@ -1004,6 +1014,108 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(warns.some((w) => w.includes('任务收束信无回程锚'))).toBe(true);
       expect(ticketOf('tk-2').status).toBe('done');
     } finally { await h.dispose(); vi.restoreAllMocks(); }
+  });
+});
+
+
+// ---------------- channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道 ----------------
+
+describe('channel:webui（cr-1898）：运营者发言经入站链进账——dispatch 核心路径不改', () => {
+  it('deliverInbound → 配对登记 + 判定信（带入站锚 + 工具面 meta）；白名单外丢弃；isWebuiReception 只认真判定会话', async () => {
+    const h = await boot();
+    h.setInboundWithWebui();
+    await sleep(60);
+    try {
+      expect(h.svc.isWebuiReception('conv-plain')).toBe(false);
+      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId;
+      expect(h.svc.isWebuiReception(conv)).toBe(true);
+      const n0 = h.po.dispatched.length;
+      expect(await h.svc.deliverInbound('整理周报派给 X')).toBe(true);
+      await sleep(60);
+      expect(h.po.dispatched).toHaveLength(n0 + 1);
+      const env = h.po.dispatched[n0] as { to: string; uuid: string; origin: string; text: string; payload: { meta: Record<string, unknown> } };
+      expect(env.to).toBe('admin');
+      expect(env.uuid).toBe(conv);
+      expect(env.origin).toBe('inbound');
+      expect(env.text).toContain('来自 运营者(operator)');
+      expect(env.text).toContain('本条来自 WebUI 运营者前台');
+      expect(env.text).not.toContain('你是入向通道判定者');
+      expect(env.payload.meta).toMatchObject({ inboundRequestId: expect.stringMatching(/^webuib-/), toolMode: 'tc-base', toolsOverride: true, tools: expect.arrayContaining(['dispatch', 'reply']) });
+      const rec = h.svc.pairingOf(env.payload.meta.inboundRequestId as string)!;
+      expect(rec.source).toEqual({ channel: 'webui', openid: 'operator' });
+      expect(rec.conversationId).toBe(conv);
+      // 判定 run 收束（直答，未 dispatch）→ 终稿不出向 IM（webui 适配器不发送），条目 sent
+      runStarted(h, conv, 'rj', { inboundRequestId: rec.requestId });
+      runSettled(h, conv, 'rj', 'completed', '已收到');
+      await sleep(40);
+      expect(h.svc.pairingOf(rec.requestId)?.status).toBe('sent');
+      expect(h.adapter.sent).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('判定者 dispatch → 票 scope = webui × operator；worker 收束 → 结束通知回 webui 判定会话（写终稿措辞，无 reply 要求）；reply 落通信卷不报错', async () => {
+    const h = await boot();
+    h.setInboundWithWebui({ digestMode: 'always' });
+    await sleep(60);
+    try {
+      await h.svc.deliverInbound('整理周报派给 X');
+      await sleep(60);
+      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId;
+      // 入站键 = 配对表里 webui 通道的 pending 条目（requestId 由内容指纹铸——不猜键）
+      const inRec = [...h.svc.pairings()].find((r) => r.source.channel === 'webui' && r.conversationId === conv)!;
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inRec.requestId, targetAgent: 'worker', text: '调研并整理周报', summary: '整理周报' })).result as DispatchOut;
+      expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'working', scope: { channel: 'webui', openid: 'operator' }, origin: [inRec.requestId] });
+      expect(h.regs.find((x) => x.id === a.conversationId)).toMatchObject({ agentId: 'worker', channel: 'webui@operator' });
+      runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      const before = h.po.dispatched.length;
+      runSettled(h, a.conversationId, 'r1', 'completed', '周报已整理');
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const notice = h.po.dispatched[before] as { text: string; uuid: string; payload: { meta: Record<string, unknown> } };
+      expect(notice.uuid).toBe(conv);
+      expect(notice.text).toContain('【结束通知】');
+      expect(notice.text).toContain('把结果直接写在你的终稿里给运营者');
+      expect(notice.text).not.toContain('然后 reply 回用户');
+      expect(h.adapter.sent).toHaveLength(0);
+      // 判定者仍可 reply（落通信卷即送达——运营者在会话里看）
+      const r = await h.svc.replyToSource(a.requestId, '周报摘要');
+      expect(r.ok).toBe(true);
+      expect(h.adapter.sent).toHaveLength(0);
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+
+  it('决策卡不转发（不入挂起队列——下一条发言不被吞作答案）；重试信锚 webui 派活条目、写明 reply 不可用', async () => {
+    const h = await boot();
+    h.setInboundWithWebui();
+    await sleep(60);
+    try {
+      await h.svc.deliverInbound('甲');
+      await sleep(60);
+      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId;
+      const inRec = [...h.svc.pairings()].find((r) => r.source.channel === 'webui' && r.conversationId === conv)!;
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inRec.requestId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      interactionFrame(h, 'opened', { ...interaction('ask-1', a.conversationId), payload: { questions: [{ question: '用哪个方案？', options: ['A', 'B'] }] } });
+      expect(h.svc.pairingOf(a.requestId)?.status).toBe('awaiting_answer');
+      expect(ticketOf(a.ticketId!).blockers).toHaveLength(1);
+      // 运营者下一句不是答案——是新的判定输入（不入队 = 不吞）
+      const n0 = h.po.dispatched.length;
+      expect(await h.svc.deliverInbound('顺便再查一下别的事')).toBe(true);
+      await sleep(60);
+      expect(h.po.dispatched).toHaveLength(n0 + 1);
+      expect((h.po.dispatched[n0] as { text: string }).text).toContain('顺便再查一下别的事');
+      // 重试信
+      runSettled(h, a.conversationId, 'r1', 'error', '');
+      await sleep(40);
+      const before = h.po.dispatched.length;
+      expect(await act(h, { action: 'retry', ticketId: a.ticketId })).toMatchObject({ ok: true });
+      const letter = h.po.dispatched[before] as { text: string; uuid: string };
+      expect(letter.uuid).toBe(conv);
+      expect(letter.text).toContain('reply 不可用');
+      expect(letter.text).not.toContain('reply 告知用户');
+      expect(h.adapter.sent).toHaveLength(0);
+    } finally { await h.dispose(); }
   });
 });
 

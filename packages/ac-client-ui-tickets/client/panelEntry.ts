@@ -14,7 +14,7 @@
 // 落点前清 Agent / 群选中（互斥——与各列表点击同口径）。
 // ============================================================
 import type { Ref } from 'vue';
-import { buildReceptionTree } from './ticketsApi.ts';
+import { buildReceptionTree, webuiChannelIdOf } from './ticketsApi.ts';
 import type { TicketsStore } from './ticketsStore.ts';
 
 /** 入口策略依赖面（壳 ctx 可选服务的结构子集——跨行不引用对方类型） */
@@ -38,11 +38,14 @@ export async function enterReceptionPanel(d: ReceptionEntryDeps): Promise<string
   if (snapshot === null || board == null) return null;
   const id = board.activeSingle.value?.id ?? null;
   if (id !== null && (snapshot.reception.some((r) => r.conversationId === id) || store.ticketOf(id) !== undefined)) return null;
-  const target = buildReceptionTree(snapshot).find((r) => r.reception !== undefined)?.reception;
+  // 运营者前台（channel:webui，cr-1898）在场即优先落它——运营者进面板是去自己的前台；否则第一棵有判定会话的根
+  const tree = buildReceptionTree(snapshot);
+  const webui = webuiChannelIdOf(snapshot);
+  const target = tree.find((r) => r.channel === webui && r.reception !== undefined)?.reception
+    ?? tree.find((r) => r.reception !== undefined)?.reception;
   if (target === undefined) return null;
   d.roster?.clearSelection();
   d.groups?.deselectGroup();
   board.selectSingle(target.conversationId);
   return target.conversationId;
 }
-

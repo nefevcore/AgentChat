@@ -241,6 +241,16 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
         const model = optStr(p.model) ?? storedModelOf(conversationId);
         // 单次投递安全档位已退役（cr-1082 access 轴退役）：输入框选档 UI
         // 随批C 拆除，遗留前端参数静默忽略（access 恒缺席——full 唯一发放者 = 权限门）
+        // channel:webui（cr-1898）：目标是 WebUI 运营者通道的判定会话 → 走入站链（inbound 行
+        // deliverInbound：白名单 / 幂等 / 配对登记 / 判定信带入站锚——判定者 dispatch 即登记进账），
+        // 不直投 run。inbound 行缺席 / 通道未配置 / 非判定会话 → 回落直投（判定会话仍是可对话
+        // 的会话，只是不经账）。use-time 软取（可选依赖）
+        const inbound = ctx.get('inbound', false) as { isWebuiReception?(conversationId: string): boolean; deliverInbound?(text: string, options?: { msgId?: string }): Promise<boolean> } | undefined;
+        if (inbound?.isWebuiReception?.(conversationId) === true) {
+          if (await inbound.deliverInbound!(text, { ...(requestId !== undefined ? { msgId: requestId } : {}) })) {
+            return { kind: 'run', uuid: conversationId };
+          }
+        }
         const result = await deps.user.send(agentId, text, {
           uuid: conversationId,
           ...(requestId !== undefined ? { requestId } : {}),

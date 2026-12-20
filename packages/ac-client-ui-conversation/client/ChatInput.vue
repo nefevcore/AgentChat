@@ -1991,7 +1991,7 @@ function onThumbError(i: number) {
         </div>
 
         <!-- 输入上下文提示位（conversation:composer-hint，cr-1890）：域行按会话身份
-             供 chip——前台判定会话「介入 · 不经判定 · 不进账」/ 任务会话
+             供 chip——运营者前台「运营者前台 · 直达判定者 · 派活进账」/ IM 判定会话「介入 · 不经判定 · 不进账」/ 任务会话
              「→ tk-xxx · steer」「作答 = 替用户答复」；三态契约同 dock（null/空 = 不渲染） -->
         <SlotOutlet name="conversation:composer-hint" :data="hintData" />
       </div>

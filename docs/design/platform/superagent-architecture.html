@@ -220,7 +220,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <tr><td>agent → agent / subagent</td><td>否</td><td>发起方是运营者配置的智能，再过判定等于不信任它</td></tr>
 <tr><td>WebUI 直聊</td><td>否</td><td>人在场</td></tr>
 </table>
-<div class="note" style="margin-top:16px">不经判定 ≠ 不能进账，但进账恒经 reception：不经判定的源要进账须走 reception 登记面（预留，现无需求）。</div>
+<div class="note" style="margin-top:16px">不经判定 ≠ 不能进账，但进账恒经 reception：不经判定的源要进账须走 reception 登记面——运营者是第一个（cr-1898 channel:webui）：WebUI 运营者前台建成虚拟通道，发言经入站链 → 判定 → dispatch 登记。</div>
 </section>
 <section class="slide" id="s8">
 <div class="num">08 / 11</div>
@@ -263,7 +263,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <h2>补充裁决的归宿</h2>
 <h3>三处是图解页初版（cr-1594）补的裁决——此后均已定案并落地</h3>
 <div class="cols3">
-<div class="card"><h4>WebUI 直聊默认不进账</h4><p>现行（架构档 §2.2）：人在场，不需要注意力置顶。要让 WebUI 任务也进面板，需另开一个经 reception 的登记入口（预留面，现无需求）。</p></div>
+<div class="card"><h4>WebUI 直聊默认不进账——运营者前台是通道</h4><p>架构档 §2.2 / §三：人在场，不需要注意力置顶。运营者自己的任务走 WebUI 运营者前台（channel:webui，cr-1898）：虚拟通道，发言经入站链 → 判定 → dispatch 登记，票进前台树；出向只落判定会话通信卷（没有 IM 要发）。对 IM 判定会话的介入仍不进账。</p></div>
 <div class="card"><h4>hold / release 判为冗余</h4><p>现行（不变量 I14）：同会话多派活有序由 conversation 的 queue 保证；任务账只派生 <code>chainPending</code> 供判定输入标「不可续投」，不放行、不拦截。</p></div>
 <div class="card"><h4>配对条目带 ticketId</h4><p>当时倾向去掉，现行保留（cr-1596 / cr-1600）：关联只住 <code>dispatches[]</code>，配对条目上的 ticketId 只为取消时定位未起派活；两账不互读其余字段（P7）。</p></div>
 </div>

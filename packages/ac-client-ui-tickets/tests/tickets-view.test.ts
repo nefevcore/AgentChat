@@ -14,7 +14,7 @@ import type { RpcClientFace } from 'ac-client-runtime';
 import {
   bucketDefaultOpen, bucketOf, buildReceptionTree, canRetry, canStop, channelsOf, convTail, dispatchStateLabel,
   dispatchesOf, drillTargetOf, fetchTickets, inflightCount, isChainPending, isWaiting, openidTail, relativeAge,
-  retryTicket, sortTickets, statusBadgeTone, statusLabel, stopTicket, ticketShortId,
+  retryTicket, sortTickets, statusBadgeTone, statusLabel, webuiChannelIdOf, stopTicket, ticketShortId,
   type TicketsSnapshot, type WireTicket,
 } from '../client/ticketsApi.ts';
 import { enterReceptionPanel } from '../client/panelEntry.ts';
@@ -371,5 +371,28 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     release();
     expect(await p).toBe('conv-shared');
     expect(r.selected).toEqual(['conv-shared']);
+  });
+
+  it('cr-1898 channel:webui：运营者前台在场即优先落它的判定会话（即便通道序在后）；根名「运营者前台」置顶', async () => {
+    const snapOfWebui = snapOf({
+      reception: [
+        { key: 'qq-main', conversationId: 'conv-shared', agentId: 'admin', channel: 'qq-main' },
+        { key: 'webui', conversationId: 'conv-webui', agentId: 'admin', channel: 'webui' },
+      ],
+      channels: [
+        { id: 'qq-main', adapter: 'qqbot', running: true, receptionAgentId: 'admin' },
+        { id: 'webui', adapter: 'webui', running: true, receptionAgentId: 'admin' },
+      ],
+    });
+    const r = rig({ id: 'conv-other' }, snapOfWebui);
+    expect(await enterReceptionPanel(r.deps)).toBe('conv-webui');
+    // 已在 IM 判定会话 → 仍不动（已在前台）
+    const inIm = rig({ id: 'conv-shared' }, snapOfWebui);
+    expect(await enterReceptionPanel(inIm.deps)).toBeNull();
+    // 树：运营者前台置顶、根名不写通道 id；未配 webui 通道 → 通道序不变
+    const tree = buildReceptionTree(snapOfWebui);
+    expect(tree.map((x) => [x.key, x.label])).toEqual([['webui', '运营者前台'], ['qq-main', 'qq-main']]);
+    expect(webuiChannelIdOf(snapOf())).toBeUndefined();
+    expect(webuiChannelIdOf(snapOfWebui)).toBe('webui');
   });
 });

@@ -24,6 +24,9 @@
 //   （steer 并入随主结算；interaction 开 / 答 / 关 记 blocker 出账）
 //   取消 = 账面 cancelled + 配对表 cancelled + 活壳 queue-remove / interrupt（尽力）；
 //   判定输入并入任务段；派活收束投判定会话结束通知（配对表未命中时以任务账为路由依据）。
+//   channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道——webui 适配器无连接、出向只落通信卷；
+//   web-api 对其判定会话的发言经 deliverInbound 走本条入站链（白名单 / 幂等 / 配对 / 判定信），
+//   dispatch 核心路径零改动；回程（终稿 / reply / 结束通知产出）由判定会话通信卷 im 视图呈现给运营者。
 //   B3 强度 Gate（cr-1601）：bot 作者只登记 observed 票、不起判定 run；
 //   B6 线程键（cr-1602）：同线程键的后续事件直通所属票（threadPassthrough，与 dispatch 同一事务尾）；
 //   B4 看护（cr-1603，custody.ts 纯逻辑）：循环 / 预算走帧面、停滞走定时扫（对账补结之后才判），
@@ -47,6 +50,7 @@ import { createQqBotAdapter } from 'ac-im-qqbot';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
+import { createWebuiAdapter } from './webui-adapter.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter, RUN_FINISH_LABEL } from 'ac-ledger-core';
@@ -101,6 +105,12 @@ interface ReceptionIdent {
   agentId: string;
   workspaceId?: string;
 }
+
+/** WebUI 运营者通道（cr-1898）：无连接、无 IM 回程——出向只落通信卷，交互不转发（运营者在 WebUI 待答卡作答） */
+const WEBUI_CHANNEL = 'webui';
+/** WebUI 运营者的 openid 词（票 scope / 配对条目 source.openid；隔离态与否都是它——运营者只有一个） */
+const WEBUI_OPERATOR_OPENID = 'operator';
+
 /** 每次 reload 的通道运行时 */
 interface ChannelRuntime {
   cfg: InboundChannelConfig;
@@ -141,6 +151,7 @@ interface FrameProjectedPayload {
 }
 
 const DEFAULT_FACTORIES: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null> = {
+  webui: () => createWebuiAdapter(),
   qqbot: (cfg) => {
     const creds = credentialsOf(cfg);
     if (creds === null) return null;
@@ -783,7 +794,7 @@ export class InboundService extends Service {
     const affected = this.table.pendingSummary(rt.cfg.id);
     for (const p of affected) {
       const rec = this.table.get(p.requestId);
-      if (rec === undefined) continue;
+      if (rec === undefined || rt.cfg.adapter === WEBUI_CHANNEL) continue; // WebUI 通道无 IM 告知面（cr-1898）
       // 尽力告知——失败可接受但要留痕（cr-1463：此前 {ok:false} 连日志都没有）
       void this.sendParts(rt, rec.source.openid, ['通道已停用，正在进行的任务已中止。恢复后请重新发送需求。'], this.passiveRefOf(rec.source, rec.createdAt))
         .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 停用告知发送失败：' + (err instanceof Error ? err.message : String(err))); });
@@ -804,6 +815,35 @@ export class InboundService extends Service {
   }
 
   // ---------------- 入站：白名单 + 配对 + 判定投递 ----------------
+
+  /**
+   * WebUI 运营者发言入口（cr-1898）：web-api 对 webui 通道判定会话的 `conversation/deliver`
+   * 改走本面——与适配器 onMessage 同一条入站链（白名单 / 幂等 / 交互 FIFO / 配对登记 / 判定信
+   * 带入站锚），dispatch 核心路径零改动。通道未配置 / 未运行 → false（调用方回落直投 run——
+   * 判定会话仍是可对话的会话，只是不经账）。失败不抛（onInbound 内部已接住）。
+   */
+  async deliverInbound(text: string, options: { msgId?: string; senderName?: string } = {}): Promise<boolean> {
+    const rt = this.webuiRuntime();
+    if (rt === undefined) return false;
+    await this.onInbound(rt, {
+      channel: rt.cfg.id,
+      from: { id: WEBUI_OPERATOR_OPENID, name: options.senderName ?? '运营者' },
+      text,
+      msgId: options.msgId ?? '',
+      at: Date.now(),
+    });
+    return true;
+  }
+
+  /** 会话是否为 WebUI 运营者通道的判定会话（cr-1898：web-api 据此决定发言走入站链还是直投 run） */
+  isWebuiReception(conversationId: string): boolean {
+    const rt = this.webuiRuntime();
+    return rt !== undefined && this.isReceptionConversation(rt, conversationId);
+  }
+
+  private webuiRuntime(): ChannelRuntime | undefined {
+    return [...this.runtimes.values()].find((rt) => rt.cfg.adapter === WEBUI_CHANNEL);
+  }
 
   private async onInbound(rt: ChannelRuntime, msg: InboundMessage): Promise<void> {
     const { cfg } = rt;
@@ -1374,15 +1414,26 @@ export class InboundService extends Service {
         + '③ 纯闲聊 / ack → 合并成一句回复即可；'
         + '④ 逐条判重按各自 requestId，同一件事不要重复分派。）');
     }
-    lines.push(this.dispatchAvailable()
-      ? [
-        '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
-        // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
-        // 工作日志。实测：判定者把调试报告（工具名/requestId/表格/自省）原样
-        // 回发，用户收到一堆看不懂的内部细节。
-        '（终稿须知：它会原样发到用户的 IM。请用面向用户的口吻、简洁作答——不要暴露工具名、requestId、会话 id、内部推理或调试细节；分派/受理只需一句「已交给 X 处理，完成后告诉你」；无实质内容可说时宁可不发。）',
-      ].join('')
-      : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，用面向用户的简洁口吻（不暴露内部工具名/id）。本条 requestId = ' + reqIds + '）');
+    if (rt.cfg.adapter === WEBUI_CHANNEL) {
+      // cr-1898：WebUI 运营者前台——发言人是坐在电脑前的运营者（指令，不是待判定的用户消息）；
+      // 终稿进本会话通信卷给运营者看，不是 IM 消息。内部 id 可提（运营者看得懂），但仍要简洁。
+      lines.push(this.dispatchAvailable()
+        ? [
+          '（本条来自 WebUI 运营者前台——发言人是运营者，按指令执行：① 要派活 → dispatch（continue / new，可用模板与任务账，与 IM 路径同一闸面；派活进任务账，worker 收束后结束通知回本会话）；② 直接提问 → 直接作答。不要再次判定意图。本条 requestId = ' + reqIds + '）',
+          '（终稿须知：你的终稿进本会话，运营者在 WebUI 读——直接给结论，可以提会话 id / 票 id / 文件路径等运营者要用的坐标；不必写成 IM 口吻。无实质内容可说时宁可不发。）',
+        ].join('')
+        : '（本条来自 WebUI 运营者前台。本次未装配任务分派能力（inbound-face 行缺席）——直接作答。本条 requestId = ' + reqIds + '）');
+    } else {
+      lines.push(this.dispatchAvailable()
+        ? [
+          '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
+          // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
+          // 工作日志。实测：判定者把调试报告（工具名/requestId/表格/自省）原样
+          // 回发，用户收到一堆看不懂的内部细节。
+          '（终稿须知：它会原样发到用户的 IM。请用面向用户的口吻、简洁作答——不要暴露工具名、requestId、会话 id、内部推理或调试细节；分派/受理只需一句「已交给 X 处理，完成后告诉你」；无实质内容可说时宁可不发。）',
+        ].join('')
+        : '（你收到一条外部 IM 消息。本次未装配任务分派能力（inbound-face 行缺席）——请直接回复用户，用面向用户的简洁口吻（不暴露内部工具名/id）。本条 requestId = ' + reqIds + '）');
+    }
     return lines.join('\n');
   }
   // ---------------- 终稿捕获与 outbound ----------------
@@ -1565,11 +1616,20 @@ export class InboundService extends Service {
       '- 收束态：' + (finish === 'completed' ? '正常完成' : RUN_FINISH_LABEL[finish])
         + (out.text.trim() === '' ? '（无正文）' : '') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
       ...ticketLines,
-      '请用 read_conversation 读取该会话（缺省读最新页即可），然后 reply 回用户：',
-      '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
-      '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引（终稿提到文件路径就带上）',
-      '- 收束异常（无正文/中断/报错）：如实告知用户结果状态与可重试建议',
-      '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+      ...(rt.cfg.adapter === WEBUI_CHANNEL
+        ? [ // cr-1898：WebUI 前台无 IM 回程——结果写进终稿（进判定会话通信卷给运营者）
+          '请用 read_conversation 读取该会话（缺省读最新页即可），把结果直接写在你的终稿里给运营者：',
+          '- 终稿 ≤600 字且完整：原样给出（可保留文件路径等运营者要用的坐标）',
+          '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引',
+          '- 收束异常（无正文/中断/报错）：如实告知运营者结果状态与可重试建议；需续投 → dispatch 带 ticket',
+        ]
+        : [
+          '请用 read_conversation 读取该会话（缺省读最新页即可），然后 reply 回用户：',
+          '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
+          '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引（终稿提到文件路径就带上）',
+          '- 收束异常（无正文/中断/报错）：如实告知用户结果状态与可重试建议',
+          '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+        ]),
     ].join('\n');
     const explicitText = [
       '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
@@ -1699,6 +1759,12 @@ export class InboundService extends Service {
     this.persist();
     const rt = this.runtimes.get(rec.source.channel);
     if (rt === undefined) return;
+    // cr-1898：WebUI 通道不转发 IM——等人事实已记（票面 blocker / 待答徽章），运营者在 WebUI 待答卡作答；
+    // 不入挂起队列（入队即把运营者的下一条发言吞作答案）
+    if (rt.cfg.adapter === WEBUI_CHANNEL) {
+      this.ctx.logger.info('[inbound] 交互开启（WebUI 通道，不转发——待答卡可答）：' + record.id);
+      return;
+    }
     const text = this.interactionText(record);
     // 无可转发的文本 = 用户看不到问题——不入队（入队即吞其下一条消息作答案，cr-1709）
     if (text === '') return;
@@ -1907,6 +1973,7 @@ export class InboundService extends Service {
       // 任务账结算（cr-1600）：派活条目超时（run 从未起 / 等答案过久）→ 在飞派活落 failed
       for (const e of expired) this.ticketSettleFailed([e.requestId, ...e.steerClosed], '超时');
       for (const e of expired) {
+        if (rt.cfg.adapter === WEBUI_CHANNEL) continue; // cr-1898：WebUI 通道无 IM 告知面——票面记超时即可
         const isReception = e.conversationId === rt.receptionConv;
         this.ctx.logger.info('[inbound] 过期：' + e.requestId + '（' + (isReception ? '判定' : '分派') + '）');
         this.replyCounts.delete(e.requestId); // 同回收
@@ -2571,6 +2638,36 @@ export class InboundService extends Service {
   }
 
   /**
+   * 判定信的锚说明（cr-1898）：票的来源通道是 WebUI 前台 → 运营者任务（dispatch 可用、reply 不可用）；
+   * 否则是 IM 判定 run 的既有措辞。
+   */
+  private anchorWordOf(ticket: Ticket): string {
+    return this.ticketFromWebui(ticket)
+      ? '（本 run 已锚定该票派活来源——运营者下达的任务，dispatch 可用、reply 不可用）'
+      : '（本 run 已锚定入站来源，dispatch / reply 可用）';
+  }
+
+  /** 判定信的告知面（cr-1898）：WebUI 前台的票 → 写终稿给运营者；IM 票 → reply 回用户 */
+  private informWordOf(ticket: Ticket): string {
+    return this.ticketFromWebui(ticket)
+      ? '需告知运营者 → 把结论写在终稿里（reply 不可用）'
+      : '需告知用户 → reply';
+  }
+
+  /** 重试信的动作行（cr-1898）：IM 票保留「reply 告知用户」一条；WebUI 票只剩「写终稿」 */
+  private judgeActionLines(ticket: Ticket, head: string): string[] {
+    const lines = [head + this.anchorWordOf(ticket) + '：'];
+    if (!this.ticketFromWebui(ticket)) lines.push('- 不可续投 / 需用户补充信息 → reply 告知用户原因与下一步');
+    else lines.push('- 不可续投 / 需运营者补充信息 → 把原因与下一步写在终稿里（reply 不可用）');
+    return lines;
+  }
+
+  /** 票是否来自 WebUI 运营者前台（cr-1898）：scope 通道 = webui 适配器通道（票 origin / 派活条目裁剪后仍可辨） */
+  private ticketFromWebui(ticket: Ticket): boolean {
+    return this.runtimes.get(ticket.scope.channel)?.cfg.adapter === WEBUI_CHANNEL;
+  }
+
+  /**
    * 判定输入的任务账投影（计划档 §3.4）：scope 过滤（本通道 ∧ userIsolation 时本 openid）/
    * decision 不截断 / 每派活一行（会话键末 8 位 · 状态 · 轮次）/ 等人置顶 + 新→旧（forScope）/
    * chainPending 标注「不可续投」/ 按任务数截断 + 省略计数。账停用或无票 = 空数组（无此段）。
@@ -2759,8 +2856,8 @@ export class InboundService extends Service {
         + ' → 票面 ' + settled.status + '（第 ' + ticket.round + ' 轮）',
       ...this.roundRestLine(ticket, settled.requestId),
       '- 终稿：' + (text.trim() !== '' ? '用 read_conversation 读该会话最新页' : '无正文（见收束说明）'),
-      '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需续投 → dispatch 带 ticket='
-        + settled.ticketId + '；需告知用户 → reply',
+      '- 请判定并处理' + this.anchorWordOf(ticket) + '：需续投 → dispatch 带 ticket='
+        + settled.ticketId + '；' + this.informWordOf(ticket),
     ];
     const sent = await this.sendTicketLetter('任务收束信', ticket, 'inbound-ticket-settled-' + issueRequestId(), lines.join('\n'));
     if (!sent.ok) {
@@ -2913,9 +3010,8 @@ export class InboundService extends Service {
       '- 上轮结局：' + ticket.dispatches.filter((d) => d.round === ticket.round)
         .map((d) => '会话 ' + d.conversationId + ' · ' + (d.outcome ?? 'in-flight') + dispatchCauseOf(d))
         .join('；'),
-      '请判定并处理（本 run 已锚定原入站来源，dispatch / reply 可用）：',
+      ...this.judgeActionLines(ticket, '请判定并处理'),
       '- 可续投 → dispatch（continue 回原会话，或 new），正文说明这是重试',
-      '- 不可续投 / 需用户补充信息 → reply 告知用户原因与下一步',
     ].join('\n');
     const sent = await this.sendTicketLetter('重试信', ticket, 'inbound-retry-' + issueRequestId(), text);
     if (!sent.ok) return { ok: false, error: sent.error };
@@ -3138,8 +3234,8 @@ export class InboundService extends Service {
         : '【任务看护】需要你注意：票 ') + ticket.ticketId + '（' + ticket.decision + '）' + CUSTODY_KIND_WORD[record.kind] + '——' + record.detail,
       '- 派活：' + target.requestId + ' · 会话 ' + target.conversationId + (target.runId !== undefined ? ' · run ' + target.runId : '') + ' · 第 ' + ticket.round + ' 轮',
       final
-        ? '- 未自动撤回：在飞 run 未中断、票未取消（中断会丢失上下文与半截状态——撤回留给人）。持续出问题，请判定并处理：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；确需撤回 → 面板 stop'
-        : '- 请判定并处理（本 run 已锚定入站来源，dispatch / reply 可用）：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；需告知用户 → reply；再介入一次会再次升级（不自动撤回）',
+        ? '- 未自动撤回：在飞 run 未中断、票未取消（中断会丢失上下文与半截状态——撤回留给人）。持续出问题，请判定并处理：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；' + this.informWordOf(ticket) + '；确需撤回 → 面板 stop'
+        : '- 请判定并处理' + this.anchorWordOf(ticket) + '：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；' + this.informWordOf(ticket) + '；再介入一次会再次升级（不自动撤回）',
     ];
     const sent = await this.sendTicketLetter('看护升级信', ticket, 'inbound-custody-' + issueRequestId(), lines.join('\n'));
     if (!sent.ok) this.ctx.logger.warn('[inbound] ' + sent.error);
@@ -3574,7 +3670,7 @@ export class InboundService extends Service {
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
-    // cr-1449 逐片记账（同 sendOutbound 形态）
+    // cr-1449 逐片记账（同 sendOutbound 形态；webui 通道的出向只在此落卷——适配器不发送）
     {
       let idx = 0;
       for (const part of parts) {
