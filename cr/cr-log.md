@@ -1917,4 +1917,6 @@
 - 【cr-1896 2026-12-20 面板入口策略泛化：壳 primary-sidebar:domain meta.enter 契约（进入面板 → 壳收覆盖层 + 调域行落点，启动链后调 / 串行 / 同面板重挂载不重跑）——前台 / Agent 列表 / 会话列表三面板同一机制，cr-1893 特例收编】
 - 【cr-1897 2026-12-20 会话列表面板入口策略判据修复：域归属按会话身份（origin 缺席 / user = 用户会话；判定 / 任务会话属前台域）——从前台切到会话列表不再停在判定会话；落点改「实义草稿 → 上一次用户会话（域内记录，lastContext 会被前台落点改写）→ fresh」】
 - 【cr-1898 2026-12-20 channel:webui——WebUI 运营者前台作为虚拟通道（webui 适配器 + deliver 分流 + 前台树 webui 根）：运营者任务经 reception 入站链进账，dispatch 核心路径不改；cr-1895 的来源解析随之退役】
+- 【cr-1899 2026-12-20 判定会话全局化：每通道一条 → 全局一条（职位属性上提 / 跨源不并批 / 通道与判定会话解耦 / 前台树改形）——实施计划成文】
+- 【cr-1900 2026-12-20 判定会话全局化实施（cr-1899 计划 B1–B4）：inbound.reception 全局职位块 + 通道级 receptionAgentId/receptionTools/receptionWorkspace/userIsolation/timezone 退役告警；reception.json 单值 + 旧 map 迁移；ensureReception 生命周期解耦（零通道在场仍铸 / 登记，热更重登记——singles session.register 增 rebind）；跨源不并批 judgeDeliveryOf（两投递点 + 三封判定信）；判定输入全通道 pending/任务账带通道标签；前台树 = 置顶判定会话 + 通道根；文档同步】
 

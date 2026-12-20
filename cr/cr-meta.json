@@ -4280,6 +4280,30 @@
     1895,
     1890
    ]
+  },
+  "1899": {
+   "status": "done",
+   "scopes": [
+    "#reception",
+    "#inbound",
+    "#design"
+   ],
+   "refs": [
+    1437,
+    1455,
+    1890,
+    1898
+   ]
+  },
+  "1900": {
+   "status": "done",
+   "scopes": [
+    "#inbound",
+    "#reception"
+   ],
+   "refs": [
+    1899
+   ]
   }
  }
 }
