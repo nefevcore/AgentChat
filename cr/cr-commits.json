@@ -1,6 +1,6 @@
 {
- "scannedHead": "d7db89c512f847f7a7a2107f125818c7762ece52",
- "generatedAt": "2026-12-20T02:52:25.033Z",
+ "scannedHead": "7dcd13671d3d740e295d1312c47ff43cdfcbf2ff",
+ "generatedAt": "2026-12-20T06:50:08.521Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13399,6 +13399,16 @@
     "sha": "64a41e919ba75d25e3d0dd467d6c90cccb3e4419",
     "date": "2026-12-20",
     "subject": "chore(cr): cr-1894 台账收口（done · #session #envelope →cr-1558 →cr-1542）+ cr-commits 投影同步（功能提交 09274eaf〔群未发言便签 silent→queue：收束即唤醒纠正轮、一条链至多唤醒一次〕入反向索引）；在途台账行 cr-1890~1893（前台 reception 面板系列）随批入库"
+   },
+   {
+    "sha": "7dcd13671d3d740e295d1312c47ff43cdfcbf2ff",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1899 / cr-1900 台账收口（判定会话全局一条：计划 + 实施 done · #inbound #reception →cr-1890 →cr-1898）+ cr-commits 投影同步（功能提交 978dccc6〔cr-1900〕入反向索引）"
+   },
+   {
+    "sha": "326649c39622dd2fab5d337450ed05345daf2990",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1890~1898 台账收口（前台 reception 面板系列 done · #inbound #reception；cr-1895 drop →cr-1898）+ cr-commits 投影同步 （功能提交 d8aba699〔cr-1890~1897 前台会话入口系列〕与 d7db89c5〔cr-1898 channel:webui 运营者前台虚拟通道〕入反向索引）"
    }
   ],
   "1891": [
@@ -13439,6 +13449,11 @@
     "sha": "d7db89c512f847f7a7a2107f125818c7762ece52",
     "date": "2026-12-20",
     "subject": "feat(inbound): cr-1898 channel:webui——WebUI 运营者前台作为虚拟通道，运营者任务经 reception 入站链进账"
+   },
+   {
+    "sha": "326649c39622dd2fab5d337450ed05345daf2990",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1890~1898 台账收口（前台 reception 面板系列 done · #inbound #reception；cr-1895 drop →cr-1898）+ cr-commits 投影同步 （功能提交 d8aba699〔cr-1890~1897 前台会话入口系列〕与 d7db89c5〔cr-1898 channel:webui 运营者前台虚拟通道〕入反向索引）"
    }
   ],
   "1896": [
@@ -13460,6 +13475,40 @@
     "sha": "d7db89c512f847f7a7a2107f125818c7762ece52",
     "date": "2026-12-20",
     "subject": "feat(inbound): cr-1898 channel:webui——WebUI 运营者前台作为虚拟通道，运营者任务经 reception 入站链进账"
+   },
+   {
+    "sha": "7dcd13671d3d740e295d1312c47ff43cdfcbf2ff",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1899 / cr-1900 台账收口（判定会话全局一条：计划 + 实施 done · #inbound #reception →cr-1890 →cr-1898）+ cr-commits 投影同步（功能提交 978dccc6〔cr-1900〕入反向索引）"
+   },
+   {
+    "sha": "326649c39622dd2fab5d337450ed05345daf2990",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1890~1898 台账收口（前台 reception 面板系列 done · #inbound #reception；cr-1895 drop →cr-1898）+ cr-commits 投影同步 （功能提交 d8aba699〔cr-1890~1897 前台会话入口系列〕与 d7db89c5〔cr-1898 channel:webui 运营者前台虚拟通道〕入反向索引）"
+   }
+  ],
+  "1899": [
+   {
+    "sha": "7dcd13671d3d740e295d1312c47ff43cdfcbf2ff",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1899 / cr-1900 台账收口（判定会话全局一条：计划 + 实施 done · #inbound #reception →cr-1890 →cr-1898）+ cr-commits 投影同步（功能提交 978dccc6〔cr-1900〕入反向索引）"
+   },
+   {
+    "sha": "978dccc64562d7ad12be1096703b4126c16302c0",
+    "date": "2026-12-20",
+    "subject": "feat(inbound): cr-1900 判定会话全局一条——判定者是职位不是 Agent（实施 cr-1899 计划 B1–B4）"
+   }
+  ],
+  "1900": [
+   {
+    "sha": "7dcd13671d3d740e295d1312c47ff43cdfcbf2ff",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-1899 / cr-1900 台账收口（判定会话全局一条：计划 + 实施 done · #inbound #reception →cr-1890 →cr-1898）+ cr-commits 投影同步（功能提交 978dccc6〔cr-1900〕入反向索引）"
+   },
+   {
+    "sha": "978dccc64562d7ad12be1096703b4126c16302c0",
+    "date": "2026-12-20",
+    "subject": "feat(inbound): cr-1900 判定会话全局一条——判定者是职位不是 Agent（实施 cr-1899 计划 B1–B4）"
    }
   ]
  }
