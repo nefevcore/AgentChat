@@ -1908,4 +1908,9 @@
 - 【cr-1887 2026-12-19 归档两闸：① 整理轮正常收束但无 digest 且无上一代摘要 → 不落边界、进冷却、warn（cr-1632「无提交退化是合法态」限定为有上一代可沿用；首代空转 = 失忆出清）② 整理轮并发闸：orchestrate 同时 ≤1 个整理轮在途、其余按序排队（archiveAll fire 无闸 = N 命中 N 并发，12-19 首秒 31 并发 429 全灭）】
 - 【cr-1888 2026-12-19 退役 boot 自愈 archiveAll：cr-1883 后续跑整理轮在自身收束点收尾，boot 全量扫只剩「阈值变 → 集中压缩」的事故面；archiveAll / cr-1629 评估缓存 / 剪枝助手随之整体退役（无生产调用方，cr-1861 同款不留死面），boot 时 archive 面只剩续跑注入 settle 钩子（cr-1632）】
 - 【cr-1889 2026-12-19 run 成因缺省章退役：viewer→direct 词表、发信点显式 meta.origin、deliver 分流闸、sessionOrigin 透传、humanReachable 谓词取代 respondersOf（实施 run-origin-vocabulary-plan）】
+- 【cr-1890 2026-12-19 前台（reception）会话入口 WebUI 实施（reception-web-entry-plan B1-B3）：活动栏第四面板 reception + 左栏前台树（通道 → 判定会话 + 票叶，票行钻会话）+ 入站气泡 / 介入气泡 / 身份 chip / 输入上下文 chip；退役 aux 任务面板；读面：conversationDirs 认重定向表（判定会话真身 + 通道通信账对 WebUI 可见——此前只见 user 域回信行）、inbound/tickets 回执带 reception[] / channels[] / 派活 agentId、判定会话恒登记 singles 注册表、SingleView 透传 origin；介入判据按 cr-1889 落地事实改会话身份（meta origin agent:* ∧ user 发言行），不再依赖 origin=direct】
+- 【cr-1891 2026-12-20 前台树多派活钻取浮层不显示：ReceptionPanel 未解构 useAnchoredMenu 的 style（props.style 成 {style: ComputedRef}，DrillMenu 根元素零 CSS 落到视口外）】
+- 【cr-1892 2026-12-20 前台树票叶去掉执行者名（worker 预设名对票无信息量，读作「模式徽标」）；钻取浮层条目主标签改会话标题（board.titleOf 单源，RunTrackingPanel 2026-09-15 反馈同口径）】
+- 【cr-1893 2026-12-20 前台面板入口策略：进入面板缺省落判定会话（裁决 #4 实施漏项）——主区不在前台相关会话时 selectSingle(reception)，已在前台会话则不动；快照晚于挂载补落一次】
+- 【cr-1894 2026-12-20 群未发言便签（cr-1558）投递方式 silent→queue：收束即唤醒纠正轮、不再等下一封信；纠正轮再失败只落账（一条链至多唤醒一次）】
 

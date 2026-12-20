@@ -1,6 +1,6 @@
 {
- "scannedHead": "7b5ab723ccd0f1870d5c04543512c6da0a1b62fa",
- "generatedAt": "2026-12-19T13:46:49.724Z",
+ "scannedHead": "09274eafabc0307a4647cfdf5c91b808c172d20f",
+ "generatedAt": "2026-12-20T01:37:57.098Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8970,6 +8970,11 @@
     "sha": "0d6a6cc4d781838a47ee9adde564445369a35549",
     "date": "2026-12-03",
     "subject": "feat(session): cr-1558 群成员流未发言 run 收束后静默信封自注——delivery:silent 首个活案例。群广播入站的 run 说了话却没调 send_group：那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮回放就是「我说过」的假事实，模型永远不知道自己没发出去（neko 连直答三轮的根因 = 失败无反馈）。修 = 收束点判 broadcast ∧ 终稿非空 ∧ !runCalledSendGroup → 向自己成员流投 EventEnvelope{origin:mechanism, delivery:silent}（壳内直达 receiveEnvelope 不经邮局；requestId 锚 runId 幂等）：落 context 行 source:event、不唤起不进 inbox 零 LLM 调用，下轮 historyMessagesFor 以 system-reminder 包裹进 user 位。runCalledSendGroup 导出纯函数两面看（顶层 toolCalls + run_code 结果 summary.trace——tc-programmatic 档下 send_group 恒为子调用，只看顶层全漏）。真机：四成员各落一条便签、回放命中。便签措辞双向：既纠正「以为说了其实没说」，也教静默形态（cr-1559 起指向 send_group silent=true）"
+   },
+   {
+    "sha": "09274eafabc0307a4647cfdf5c91b808c172d20f",
+    "date": "2026-12-20",
+    "subject": "fix(conversation): cr-1894 群未发言便签 silent→queue——收束即唤醒纠正轮，不再隔几小时补一句。cr-1558 的便签以 delivery:'silent' 只落账不唤起，要等「任意下一封信」（群聊 = 小时级）才被读到，模型届时才补发早已过时的话；根因是投递方式与便签性质错配——纠正指令的价值随时间衰减，不是不随时间衰减的认知注记。改：noteGroupUnsent 投 queue——收束点门仍持有 → 入 turnQueue + inbox durable → 链跑立即消费成纠正轮，当场决定 send_group 发送还是 silent=true 静默（一次入站 = 群帖轮 + 纠正轮，零等待；不选 steer：run 已收束、注入必落空转排队，同一结果多一跳）；判据扩到整批（驱动 + 合并项，requestId 前缀 group-unsent- 单源 isGroupUnsentNote）：批内含便签 = 本 run 是纠正轮 → 下一张降 silent 只落账，一条链至多唤醒一次、不构成自激环（此前靠「便签不带 broadcast」的偶然性质，现显式判据 + 用例锁定；纠正轮自身再失败也注——保住「下轮回放不是『我说过』假事实」）；措辞改「现在决定」（与 GROUP_CONTRACT_TEXT 同形）。验证：包内 6 文件 186 例全绿（cr-1558 用例重写为 cr-1894：queue 便签 → 纠正轮 → 第二张 silent 不起第三 run，四张 delivery 序列 queue/silent/queue/silent；cr1676-group-rhythm 四处 run 计数同步；cr-1560 合并用例零改动即绿）；全量 unit 634 文件全绿；check:deps / 定向 eslint / cr-git check 过；typecheck 5 红与 integration 3 红全在他人在途文件 / 有界面浏览器环境抖动，非改动面；restart_shell 生效。文档：envelope-delivery-plan §1.2 发信点表补裁决行、cr-1558 加后续指针。详情 cr/logs/cr-1894.md"
    }
   ],
   "1559": [
@@ -8999,6 +9004,11 @@
     "sha": "400ec978c57d2392abb114fc6037c5bde4c98d17",
     "date": "2026-12-03",
     "subject": "fix(envelope): cr-1560 群扇出投递方式显式 queue（补裁决）+ 合并消费补归档整理轮护栏。两处群扇出点（壳 GroupShim.send / 宿主 group/send）此前不声明 delivery，走 deliveryOf 缺省——cr-1542 前缺省 steer、cr-1542 翻转为 queue 时未经裁决随动（§1.2 发信点表无此行）。裁决 queue：群广播是话语非在途 run 补充素材，不满足 steer 经济账前提；steer 下到达率越高 run 越长（有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关、k 条一并进一个 run = 一次回/不回决策（cr-1543）。mergeGroupOf 顺带堵真缺陷：归档整理轮是事件信封、组键与 agent 群广播同为 x||，此前被称「天然隔开」实未隔开——合并项 meta 被 runMetaOf 丢弃则 session_digest 守卫失权（静默回落机械归档），作驱动则把整理指令与 k 条群消息并进同一 run；补 archive-review-request → maint:<requestId> 护栏，反向验证证实（禁用即三信并一 run）。文档：envelope-delivery-plan §1.2 补群扇出行 + §2.5 合并组键；session-design §6.1 过期「busy = steer」改写。验证：typecheck / check:deps / 定向 eslint / unit（四包全绿）/ integration 99/99 / cr-git check；宿主与壳均已换代（host 36292 / __creator__ 11112）。"
+   },
+   {
+    "sha": "09274eafabc0307a4647cfdf5c91b808c172d20f",
+    "date": "2026-12-20",
+    "subject": "fix(conversation): cr-1894 群未发言便签 silent→queue——收束即唤醒纠正轮，不再隔几小时补一句。cr-1558 的便签以 delivery:'silent' 只落账不唤起，要等「任意下一封信」（群聊 = 小时级）才被读到，模型届时才补发早已过时的话；根因是投递方式与便签性质错配——纠正指令的价值随时间衰减，不是不随时间衰减的认知注记。改：noteGroupUnsent 投 queue——收束点门仍持有 → 入 turnQueue + inbox durable → 链跑立即消费成纠正轮，当场决定 send_group 发送还是 silent=true 静默（一次入站 = 群帖轮 + 纠正轮，零等待；不选 steer：run 已收束、注入必落空转排队，同一结果多一跳）；判据扩到整批（驱动 + 合并项，requestId 前缀 group-unsent- 单源 isGroupUnsentNote）：批内含便签 = 本 run 是纠正轮 → 下一张降 silent 只落账，一条链至多唤醒一次、不构成自激环（此前靠「便签不带 broadcast」的偶然性质，现显式判据 + 用例锁定；纠正轮自身再失败也注——保住「下轮回放不是『我说过』假事实」）；措辞改「现在决定」（与 GROUP_CONTRACT_TEXT 同形）。验证：包内 6 文件 186 例全绿（cr-1558 用例重写为 cr-1894：queue 便签 → 纠正轮 → 第二张 silent 不起第三 run，四张 delivery 序列 queue/silent/queue/silent；cr1676-group-rhythm 四处 run 计数同步；cr-1560 合并用例零改动即绿）；全量 unit 634 文件全绿；check:deps / 定向 eslint / cr-git check 过；typecheck 5 红与 integration 3 红全在他人在途文件 / 有界面浏览器环境抖动，非改动面；restart_shell 生效。文档：envelope-delivery-plan §1.2 发信点表补裁决行、cr-1558 加后续指针。详情 cr/logs/cr-1894.md"
    }
   ],
   "1561": [
@@ -13278,6 +13288,11 @@
     "sha": "7b5ab723ccd0f1870d5c04543512c6da0a1b62fa",
     "date": "2026-12-19",
     "subject": "feat(session): cr-1889 run 成因缺省章退役与应答可达谓词——实施 run-origin-vocabulary-plan（cr-1882 定稿）三批。① 词表 + 发信点显式 + 分流闸：viewer→direct，SPEECH_ORIGINS / EventOrigin 类型闸（DeliverOptions.origin 收窄）+ deliver() 话语词运行时闸、话语投递 sender 必填（不再猜 user），UserStub.send / group 扇出 / send_group / send_agent 五处显式 meta.origin:'direct'；② 缺省退役 + 身份透传 + 人可达谓词：话语缺席不再盖 viewer——loop 入口最后防线盖 mechanism + warn（未知 = 无人 = fail-closed），driveRun 撤压顶 sessionOrigin ?? runOrigin、会话身份经 LoopRunRequest.sessionOrigin → ToolCall / StreamMeta 独立透传；respondersOf 退役 → humanReachOf 三档（键形 + 会话身份 + 本轮说话人）：门不可达 veto / 仅未确证档挂 noReply deadline / 裁决臂改键 sessionOrigin / 群成员流恒不开卡，auto-title 与终稿打标改读 sessionOrigin + source——修 H1 任务会话运营者被判无人、H2 判定会话介入、H3 委托轮终稿打 final、H5 发信点漏写 ≡ 确认有人、H6 WebUI singles 首信不固化身份；存量 session.json.origin=viewer 读侧兼容；③ 文档：session-design §12.2 / inbound-channel-plan §5.1 / envelope-dichotomy-plan §十 / plan §七实施记录（I1~I6 偏离）。验证：typecheck 改动面零错、check:deps / eslint 绿、定向单测与 apps/host + apps/shell e2e 219 例全过（loop 缺省 warn 探针 0 次）、全量 unit / integration 仅负载敏感失败例（非改动面单跑全绿）；restart_host + restart_shell 生效。详情 cr/logs/cr-1889.md"
+   },
+   {
+    "sha": "0fb164c1e18625908f97661b9d9825c133271bec",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1889 台账收口（done · #session #permission-gate →cr-1882）+ cr-commits 投影同步（功能提交 7b5ab723〔cr-1889 run 成因缺省章退役与应答可达谓词——实施 run-origin-vocabulary-plan 三批〕入反向索引；上一笔 deps 台账提交 e1a91b67 顺带入索引）"
    }
   ],
   "1883": [
@@ -13332,6 +13347,18 @@
     "sha": "7b5ab723ccd0f1870d5c04543512c6da0a1b62fa",
     "date": "2026-12-19",
     "subject": "feat(session): cr-1889 run 成因缺省章退役与应答可达谓词——实施 run-origin-vocabulary-plan（cr-1882 定稿）三批。① 词表 + 发信点显式 + 分流闸：viewer→direct，SPEECH_ORIGINS / EventOrigin 类型闸（DeliverOptions.origin 收窄）+ deliver() 话语词运行时闸、话语投递 sender 必填（不再猜 user），UserStub.send / group 扇出 / send_group / send_agent 五处显式 meta.origin:'direct'；② 缺省退役 + 身份透传 + 人可达谓词：话语缺席不再盖 viewer——loop 入口最后防线盖 mechanism + warn（未知 = 无人 = fail-closed），driveRun 撤压顶 sessionOrigin ?? runOrigin、会话身份经 LoopRunRequest.sessionOrigin → ToolCall / StreamMeta 独立透传；respondersOf 退役 → humanReachOf 三档（键形 + 会话身份 + 本轮说话人）：门不可达 veto / 仅未确证档挂 noReply deadline / 裁决臂改键 sessionOrigin / 群成员流恒不开卡，auto-title 与终稿打标改读 sessionOrigin + source——修 H1 任务会话运营者被判无人、H2 判定会话介入、H3 委托轮终稿打 final、H5 发信点漏写 ≡ 确认有人、H6 WebUI singles 首信不固化身份；存量 session.json.origin=viewer 读侧兼容；③ 文档：session-design §12.2 / inbound-channel-plan §5.1 / envelope-dichotomy-plan §十 / plan §七实施记录（I1~I6 偏离）。验证：typecheck 改动面零错、check:deps / eslint 绿、定向单测与 apps/host + apps/shell e2e 219 例全过（loop 缺省 warn 探针 0 次）、全量 unit / integration 仅负载敏感失败例（非改动面单跑全绿）；restart_host + restart_shell 生效。详情 cr/logs/cr-1889.md"
+   },
+   {
+    "sha": "0fb164c1e18625908f97661b9d9825c133271bec",
+    "date": "2026-12-19",
+    "subject": "chore(cr): cr-1889 台账收口（done · #session #permission-gate →cr-1882）+ cr-commits 投影同步（功能提交 7b5ab723〔cr-1889 run 成因缺省章退役与应答可达谓词——实施 run-origin-vocabulary-plan 三批〕入反向索引；上一笔 deps 台账提交 e1a91b67 顺带入索引）"
+   }
+  ],
+  "1894": [
+   {
+    "sha": "09274eafabc0307a4647cfdf5c91b808c172d20f",
+    "date": "2026-12-20",
+    "subject": "fix(conversation): cr-1894 群未发言便签 silent→queue——收束即唤醒纠正轮，不再隔几小时补一句。cr-1558 的便签以 delivery:'silent' 只落账不唤起，要等「任意下一封信」（群聊 = 小时级）才被读到，模型届时才补发早已过时的话；根因是投递方式与便签性质错配——纠正指令的价值随时间衰减，不是不随时间衰减的认知注记。改：noteGroupUnsent 投 queue——收束点门仍持有 → 入 turnQueue + inbox durable → 链跑立即消费成纠正轮，当场决定 send_group 发送还是 silent=true 静默（一次入站 = 群帖轮 + 纠正轮，零等待；不选 steer：run 已收束、注入必落空转排队，同一结果多一跳）；判据扩到整批（驱动 + 合并项，requestId 前缀 group-unsent- 单源 isGroupUnsentNote）：批内含便签 = 本 run 是纠正轮 → 下一张降 silent 只落账，一条链至多唤醒一次、不构成自激环（此前靠「便签不带 broadcast」的偶然性质，现显式判据 + 用例锁定；纠正轮自身再失败也注——保住「下轮回放不是『我说过』假事实」）；措辞改「现在决定」（与 GROUP_CONTRACT_TEXT 同形）。验证：包内 6 文件 186 例全绿（cr-1558 用例重写为 cr-1894：queue 便签 → 纠正轮 → 第二张 silent 不起第三 run，四张 delivery 序列 queue/silent/queue/silent；cr1676-group-rhythm 四处 run 计数同步；cr-1560 合并用例零改动即绿）；全量 unit 634 文件全绿；check:deps / 定向 eslint / cr-git check 过；typecheck 5 红与 integration 3 红全在他人在途文件 / 有界面浏览器环境抖动，非改动面；restart_shell 生效。文档：envelope-delivery-plan §1.2 发信点表补裁决行、cr-1558 加后续指针。详情 cr/logs/cr-1894.md"
    }
   ]
  }
