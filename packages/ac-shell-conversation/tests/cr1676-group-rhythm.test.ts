@@ -205,7 +205,8 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const env = makeEnvelope({ uuid: GID + '~news', requestId: 'g-in-1', sender: 'nana', to: 'news',
         payload: { text: '我来补充一点', broadcast: true, delivery: 'queue' } });
       expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
-      expect(chatMessages).toHaveLength(1);
+      // 两个 run：群帖轮 + 纠正轮（cr-1894：直答未调 send_group → 便签排队即唤醒）
+      expect(chatMessages).toHaveLength(2);
       const msgs = chatMessages[0]!;
       expect(String(msgs[0]?.content)).toContain('[当前群聊] 愉快玩耍'); // system 首位
       // 引导行在触发消息之后（消息数组尾部），不在 system
@@ -222,7 +223,8 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       // 下轮回放可见，字节 = run 内所见）
       const dir = path.join(ROOT, 'agents', 'news', 'sessions', GID + '~news');
       const injected = readLedger(dir).rows.filter((r) => (r as { injectSource?: string }).injectSource === GROUP_RHYTHM_SOURCE);
-      expect(injected).toHaveLength(1);
+      // 两轮各一条：群帖轮 + 纠正轮（同在群语境、同一唤醒面——面板按 pulse 注，不按触发器）
+      expect(injected).toHaveLength(2);
       expect(String(injected[0]!.content)).toContain('[群聊面板]');
     } finally {
       await dispose(fibers);
@@ -245,7 +247,7 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       const env = makeEnvelope({ uuid: GID + '~news', requestId: 'g-in-2', sender: 'nana', to: 'news',
         payload: { text: '我来补充一点', broadcast: true, delivery: 'queue' } });
       expect(await conv.receiveEnvelope(env, { fresh: true })).toBe('settled');
-      expect(chatMessages).toHaveLength(1); // run 照常起——条件注入只省面板，不是熔断
+      expect(chatMessages).toHaveLength(2); // run 照常起 + 纠正轮（cr-1894）——条件注入只省面板，不是熔断
       expect(guideOf(chatMessages[0]!)).toHaveLength(0);
       const injected = readLedger(path.join(ROOT, 'agents', 'news', 'sessions', GID + '~news')).rows
         .filter((r) => (r as { injectSource?: string }).injectSource === GROUP_RHYTHM_SOURCE);
@@ -326,8 +328,9 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       // 300 帖无 @（seedPostsStorm 正文不含 @）且线内：不注面板（cr-1847）——「帖多 token 少」由不熔断证，面板无需报刻度
       expect(await conv.receiveEnvelope(makeEnvelope({ uuid: GID + '~news', requestId: 'g-many-posts-2', sender: 'nana', to: 'news',
         payload: { text: '短帖续聊', broadcast: true, delivery: 'queue' } }), { fresh: true })).toBe('settled');
-      expect(chatMessages).toHaveLength(2);
-      expect(guideOf(chatMessages[1]!)).toHaveLength(0);
+      // 每帖 = 群帖轮 + 纠正轮（cr-1894：直答未调 send_group → 便签排队即唤醒；纠正轮再直答只落账）
+      expect(chatMessages).toHaveLength(4);
+      expect(guideOf(chatMessages[2]!)).toHaveLength(0); // 第二个群帖轮
     } finally {
       await dispose(fibers);
     }
@@ -466,7 +469,8 @@ describe('cr-1676 壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConve
       // userWake 读的正是这本账，测试树没有宿主 user 桩，这里补上同一笔
       seedPosts(GID, [{ content: '冷却结束了，大家继续', from: 'user', ts: Date.now() }]);
       expect(await conv.receiveEnvelope(post('u-after', 'user', '冷却结束了，大家继续'), { fresh: true })).toBe('settled');
-      expect(chatMessages).toHaveLength(1);
+      expect(chatMessages).toHaveLength(2); // 用户帖轮 + 纠正轮（cr-1894）；面板断言看首轮
+
       const msgs = chatMessages[0]!;
       const texts = msgs.map((m) => String(m.content));
       // 三条冷却期帖都在模型的消息数组里，各恰好一份

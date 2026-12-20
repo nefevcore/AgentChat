@@ -2600,50 +2600,59 @@ describe('cr-712 跨壳投递与完成回执', () => {
       // user 端点——群 IM 账本只收成员发言（N 成员终稿 = N 倍噪声 + 风暴风险）
       expect(frames).toEqual([]);
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'g1~alpha'));
-      // cr-1558：未调 send_group 的直答 run 收束后自注一条 context 便签（source:'event'）——
-      // 发言行集断言过滤 context 行（机制行，归下方 cr-1558 用例锁）
-      expect(rows.filter((r) => r.role === 'agent' && r.source !== 'segment' && r.source !== 'inject').map((r) => r.content)).toEqual(['群消息', '[回复 群消息]']);
+      // cr-1558 / cr-1894：未调 send_group 的直答 run 收束后自注便签（context 行，过滤）并
+      // 立即唤醒纠正轮——第三条发言行 = 纠正轮对便签的回声终稿（归下方 cr-1894 用例锁）
+      const speech = rows.filter((r) => r.role === 'agent' && r.source !== 'segment' && r.source !== 'inject').map((r) => r.content);
+      expect(speech.slice(0, 2)).toEqual(['群消息', '[回复 群消息]']);
+      expect(speech).toHaveLength(3);
     } finally {
       await dispose(fibers);
       await server.close();
     }
   }, 15_000);
 
-  // cr-1558：群成员流未发言自注——broadcast 入站的 run 说了话没调 send_group →
-  // 收束后以静默事件信（delivery:'silent'）向自己成员流落 context 便签：不开 run、
-  // 不进 inbox、不回信；下轮 run 的模型输入复读可见。cr-1542 silent 单轴首个活案例。
-  it('cr-1558 群广播直答未发言：收束自注静默便签（ledger-only）+ 下轮模型输入可见 + 调过 send_group 的 run 不注', async () => {
+  // cr-1558 → cr-1894：群成员流未发言自注——broadcast 入站的 run 说了话没调 send_group →
+  // 收束后向自己成员流投事件信。cr-1894：投递方式 silent → queue——收束点入队、链跑
+  // 立即消费成纠正轮（模型当场决定发送或静默；此前 silent 只贴便签、要等下一封信才被
+  // 读到，隔几小时补发）；纠正轮自身再失败 → 便签只落账（silent）不再唤醒：一条链至多
+  // 唤醒一次。「调过 send_group」分支由 runCalledSendGroup 纯函数用例覆盖（mock 恒回声）。
+  it('cr-1894 群广播直答未发言：收束自注便签排队即唤醒纠正轮（delivery:queue）+ 纠正轮再失败只落账不再唤醒 + 下轮模型输入可见', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
     try {
-      // 注册 send_group（第二个用例的「调过」分支要能真调到）
-      ctx.tools.register({ name: 'send_group', description: '群发言', parameters: { type: 'object' }, async execute() { return { ok: true, output: { triggered: [] } }; } });
       const groupMsg = (id: string, text: string) => makeEnvelope({
         uuid: 'g1~alpha', requestId: id, sender: 'user', to: 'alpha', payload: { text, broadcast: true },
       });
-      // ① 直答（mock 回声，不调工具）→ 收束自注
+      // ① 直答（mock 回声，不调工具）→ 收束自注 → 便签排队 → 链跑立即消费：一次入站 = 两个 run
       expect(await conv.receiveEnvelope(groupMsg('gq-1', '群消息一'), { fresh: true })).toBe('settled');
+      expect(chatMessages).toHaveLength(2);
       const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', 'g1~alpha');
       const rows1 = readLedger(dir).rows;
       const note = rows1.find((r) => r.requestId === 'group-unsent-run-gq-1');
-      expect(note).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha' });
+      // 便签行 = 纠正轮轮首事件行（queue 语义：消费点落账、分隔行 / 轮边界），origin mechanism
+      expect(note).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha', delivery: 'queue', origin: 'mechanism' });
       expect(String(note?.content)).toContain('没有发送到群聊');
-      // 便签不属任何 run（silent 不开 run）；不在 inbox
-      expect(note?.run).toBeUndefined();
-      expect(ctx.ledger.inboxRead('g1~alpha', 'group-unsent-run-gq-1')).toBeNull();
-      // 下一轮模型输入复读可见便签（user 位，system-reminder 包裹）
-      expect(await conv.receiveEnvelope(groupMsg('gq-2', '群消息二'), { fresh: true })).toBe('settled');
+      // 纠正轮模型输入：便签在 user 位、system-reminder 包裹（恰好一份）
       const second = chatMessages[1]!;
       const seen = second.filter((m) => m.role === 'user' && m.content.includes('没有发送到群聊'));
       expect(seen).toHaveLength(1);
       expect(seen[0]!.content).toContain('<system-reminder>');
-      // 第二轮也直答 → 第二张便签（requestId 锚 runId，各自独立）
-      expect(readLedger(dir).rows.filter((r) => String(r.requestId ?? '').startsWith('group-unsent-'))).toHaveLength(2);
-      // ② 模型改调 send_group（mock 第二次流起带工具调用）：改 provider 行为——
-      //    本夹具 mock 恒回声，改用 ctx.tools 侧无法让模型调工具；以「调过 send_group」
-      //    的判据纯函数单测覆盖（见 runCalledSendGroup 用例），此处锁 run 级形态：
-      //    终稿行照常 + 便签只在未发言 run 后出现（上两条终稿均注）
+      // 便签消费即清 inbox durable（不在 inbox 滞留）
+      expect(ctx.ledger.inboxRead('g1~alpha', 'group-unsent-run-gq-1')).toBeNull();
+      // ② 纠正轮（mock 仍直答）再失败 → 第二张便签只落账（silent：无 run 键、不进 inbox）：不开第三个 run
+      expect(chatMessages).toHaveLength(2);
+      const note2 = readLedger(dir).rows.find((r) => r.requestId === 'group-unsent-run-group-unsent-run-gq-1');
+      expect(note2).toMatchObject({ role: 'context', source: 'event', delivery: 'silent' });
+      expect(note2?.run).toBeUndefined();
+      expect(ctx.ledger.inboxRead('g1~alpha', 'group-unsent-run-group-unsent-run-gq-1')).toBeNull();
+      // ③ 下一条群消息照常起 run（新链）：输入复读两张便签；它自己也直答 → 第三张 queue 便签 + 纠正轮
+      expect(await conv.receiveEnvelope(groupMsg('gq-2', '群消息二'), { fresh: true })).toBe('settled');
+      expect(chatMessages).toHaveLength(4);
+      expect(chatMessages[2]!.filter((m) => m.role === 'user' && m.content.includes('没有发送到群聊'))).toHaveLength(2);
+      const notes = readLedger(dir).rows.filter((r) => String(r.requestId ?? '').startsWith('group-unsent-'));
+      expect(notes.map((r) => r.delivery)).toEqual(['queue', 'silent', 'queue', 'silent']);
+      // 终稿行照常（广播入站零回信）
       expect(rows1.filter((r) => r.requestId === 'reply-gq-1')).toHaveLength(1);
     } finally {
       await dispose(fibers);

@@ -1,7 +1,7 @@
 # 信封投递方式实施计划（delivery 单轴取代 lane / placement / budget）
 
 > 性质：实施计划——把「这封信以什么形态进入会话」收成信封本体的单轴三值字段 `delivery`，退役话语信封的两轴 `lane` + `placement` 与防自激预算 `budget`；事件信封补同一字段。
-> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏 · cr-1565 2026-12-03 渲染归位（§1.4：分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡）· cr-1632 2026-12-07 restart_shell 续跑注入前按会话状态先收口达阈归档（§1.2 表注，不与 boot 自愈 archiveAll 竞态）
+> 状态：现行 · cr-1542 2026-12-03 已实施（三值 `steer` / `queue` / `silent`、缺省 `queue`、字段名 `delivery`、budget 连带退役；落地取舍与验证见 `cr/logs/cr-1542.md`；旧信封 lane/placement/budget 读侧容忍映射留在 `ac-shell-conversation` `deliveryOf`，下个整理批删）· cr-1543 2026-12-03 复议：§1.2 发信点按经济账逐点改显式 steer（四处）+ §2.5 链跑 queue 合并消费 · cr-1560 2026-12-03 群扇出补裁决（§1.2 末行，显式 queue）+ 合并组键补 `archive-review-request` 护栏 · cr-1565 2026-12-03 渲染归位（§1.4：分隔行 ⟺ 事件行且 delivery≠silent，silent 便签挂轮成卡）· cr-1632 2026-12-07 restart_shell 续跑注入前按会话状态先收口达阈归档（§1.2 表注，不与 boot 自愈 archiveAll 竞态）· cr-1894 2026-12-20 群未发言便签改 queue 收束即唤醒纠正轮（§1.2 表末行；silent 便签形态只留给纠正轮自身再失败的那一张）
 > 读者：实施本计划的人；改 `ac-envelope-core` / `ac-shell-conversation` 状态机 / 任何投递入口（前端 send、判定者 dispatch、subagent send、宿主侧机制发信点）的人。
 
 ## 一、背景与根因
@@ -40,6 +40,7 @@ cr-1520 分形后 `EventEnvelope` 类型本体无时机字段，消费面 `recei
 | `inbound/service.ts:2278` 新会话 | inbound | queue（缺省） | 新会话独立 uuid 恒空闲 |
 | `send_agent`（messaging-tools） | — | wait=false **steer** / wait=true queue | 保现状：原 busy 缺省注入；wait=true 要独立 run 等终稿 |
 | `ac-shell-rows/shims.ts` GroupShim.send / `ac-host-rows/groups-row.ts` group/send 群扇出（cr-1560） | group | **queue（显式）** | 群广播是话语、主内容——不满足 steer 经济账的前提（注入信被在途 run 当次要素材吸收、下一步本来就要发生）；steer 下到达率越高 run 越长（上下文单调增长、有 pending 即不收束——cr-1291 雪崩形态），queue 下每成员流唤醒率 ≤ 1/run 与群消息速率无关，k 条一并进一个 run = 一次回/不回决策（cr-1543）。cr-1542 前缺省 steer（lane 缺省随动）、cr-1542 缺省翻转时未经裁决随动——本行补裁决 |
+| `ac-shell-conversation/service.ts` noteGroupUnsent 群未发言便签（cr-1558 → cr-1894） | mechanism | **queue（显式）** | 便签是对刚收束 run 的纠正，价值随时间衰减：silent 要等「任意下一封信」（可能是几小时后的群消息）才被读到，模型届时才补发一句早已过时的话。收束点门仍持有 → queue 入队 → 链跑立即消费成纠正轮（与已排队群帖同组键 `x\|\|\|\|\|`，一并进一个 run = 一次回/不回决策）。不用 steer：run 已收束，注入必落空转排队，同一结果多一跳。一条链至多唤醒一次：批内（驱动 + 合并项）已含便签——纠正轮自身再失败——本张降 silent 只落账，不构成自激环 |
 
 steer 的代价（有界）：上下文耦合——在途 run 的任务框架会吸收这封信，模型可能当次要信息处理；但注入行落账、context 行全量准入，本轮忽略下一轮历史仍在。
 

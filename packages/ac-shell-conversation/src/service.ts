@@ -228,6 +228,16 @@ export function runCalledSendGroup(steps: Array<{ toolCalls: Array<{ name: strin
 }
 
 /**
+ * 群未发言便签（cr-1558 / cr-1894）：requestId 前缀单源——收束点据此识别
+ * 「本 run 由便签唤醒」（纠正轮），入参 = 本轮驱动信封 + 合并项整批。
+ */
+const GROUP_UNSENT_PREFIX = 'group-unsent-';
+
+function isGroupUnsentNote(env: AnyEnvelope): boolean {
+  return isEventEnvelope(env) && env.requestId.startsWith(GROUP_UNSENT_PREFIX);
+}
+
+/**
  * 子 Agent 在管面（可选服务——conversation 不硬依赖 subagent 行，cr-710）：
  * 回信目标若是本壳子 Agent，必须由拥有子壳的 subagent 行直投 ipc——子壳
  * 端点不在宿主可达表，裸子 id 走邮局只会拉起同 id 的顶层幽灵身份。
@@ -1500,15 +1510,21 @@ export class ConversationService extends Service {
         if (replyText !== '') await this.replyPeerBridge(uuid, replyText);
         // 群成员流未发言自注（cr-1558）：群广播入站的 run 说了话却没调 send_group
         //——那些话没进群（cr-1547 终稿不进群账本），但终稿行已落自己域，下一轮
-        // 回放就是「我说过」的假事实。投一封静默事件信（delivery:'silent'——只落
-        // context 行不唤起，cr-1542 单轴的首个活案例）纠正认知：下轮 historyMessagesFor
-        // 复读即见「上轮输出未送达群聊」。判据 = broadcast 入站 + 本 run 全步无
-        // send_group（cr-1559：含 silent 沉默标记——标记即群内动作，不注）+ 终稿
-        // 非空（真说了话）。silent 路径 settle 前不开新 run，无自激。
-        if ((env.payload as { broadcast?: unknown } | null)?.broadcast === true
+        // 回放就是「我说过」的假事实。投一封事件信纠正认知。cr-1894：投递方式
+        // silent → queue——silent 只贴便签、要等下一封信（可能是几小时后的群消息）
+        // 才被读到，模型届时才补发一句早已过时的话；queue 在收束点（门仍持有）
+        // 入队，链跑立即消费成纠正轮，当场决定 send_group 发送还是静默。判据扩到
+        // 整批（驱动 + 合并项）：broadcast 入站 ∨ 批内含便签（纠正轮再失败也注——
+        // 保住「上轮未送达」的认知事实）+ 本 run 全步无 send_group（cr-1559：含
+        // silent 沉默标记——标记即群内动作，不注）+ 终稿非空。批内含便签 → 本张
+        // 只落账不再唤醒：一条链至多唤醒一次，不构成自激环。
+        const inbound = [env, ...mergedEnv];
+        const correctionRun = inbound.some(isGroupUnsentNote);
+        if ((correctionRun || inbound.some((e) => (e.payload as { broadcast?: unknown } | null)?.broadcast === true))
+
           && result.text.trim() !== ''
           && !runCalledSendGroup(result.steps)) {
-          await this.noteGroupUnsent(uuid, runId);
+          await this.noteGroupUnsent(uuid, runId, correctionRun);
         }
         // 安全重启收口（cr-629/658 自然收束语义）：restart_shell 只挂起
         // 标记、不中断 run——本轮已自然 settle（终稿/回信/清行恰好一次），
@@ -2879,25 +2895,28 @@ export class ConversationService extends Service {
   }
 
   /**
-   * 群成员流未发言自注（cr-1558）：向自己的成员流投一封静默事件信——
-   * EventEnvelope（origin:'mechanism'——会话状态机自己的纠正注入，无发送方）
-   * + delivery:'silent'（cr-1542 单轴：只落 context 行、不唤起、不进 inbox）。
-   * 壳内直达 receiveEnvelope（不经邮局——目标就是本壳）；requestId 锚 runId
-   * 幂等。回放：source:'event' 为机制词 wrapper 档，下轮 historyMessagesFor 以
+   * 群成员流未发言自注（cr-1558 / cr-1894）：向自己的成员流投一封事件信——
+   * EventEnvelope（origin:'mechanism'——会话状态机自己的纠正注入，无发送方）。
+   * 投递方式：mute=false → queue（缺省形态：收束点门仍持有 → 入队 + inbox
+   * durable → 链跑立即消费成纠正轮，模型当场决定发送或静默）；mute=true →
+   * silent（纠正轮自身再失败的形态：只落 context 行、不唤起——一条链至多唤醒
+   * 一次）。壳内直达 receiveEnvelope（不经邮局——目标就是本壳）；requestId 锚
+   * runId 幂等。回放：source:'event' 为机制词 wrapper 档，historyMessagesFor 以
    * <system-reminder> 包裹进 user 位——模型复读即见。失败不阻断收束（便签是
    * 认知纠正，非投递事实）。
    */
-  private async noteGroupUnsent(uuid: string, runId: string): Promise<void> {
+  private async noteGroupUnsent(uuid: string, runId: string, mute: boolean): Promise<void> {
     const note = makeEventEnvelope({
       uuid,
-      requestId: 'group-unsent-' + runId,
+      requestId: GROUP_UNSENT_PREFIX + runId,
       to: this.agentId,
       origin: 'mechanism',
-      // 措辞双向：既纠正「以为说了其实没说」，也教正确的静默形态——合规静默
-      // = 不输出任何文本；「（沉默）」这类旁白本身也是一个不发送的终稿，
-      // 被本条提示捕获一次后即收敛（不写 = 不注）。
-      text: '[群聊提示] 上一轮你输出了文本但没有调用工具 send_group，所以那些文本没有发送到群聊、群成员看不到。在群内发言必须调用工具 send_group——若那些内容值得群成员看到，用 send_group 发送；若你决定保持静默，调用 send_group 并设 silent=true（这是显式的沉默标记），然后直接结束、不要再输出文本。',
-      delivery: 'silent',
+      // 措辞双向：既纠正「以为说了其实没说」，也教正确的静默形态——与
+      // GROUP_CONTRACT_TEXT 同形（silent=true 显式标记后不再输出文本）；「（沉默）」
+      // 这类旁白本身也是一个不发送的终稿，会被再捕获一次（不写 = 不注）。
+      // cr-1894：本信即纠正轮的触发器——「现在决定」明示决策时点，不再隔轮补发。
+      text: '[群聊提示] 你上一轮输出的文本没有发送到群聊、群成员看不到——群内发言只能调用工具 send_group，不经工具调用的输出无人看到。现在决定：若那些内容值得群成员看到，用 send_group 发送；若决定保持静默，调用 send_group 并设 silent=true（显式的沉默标记），然后直接结束、不要再输出文本。',
+      delivery: mute ? 'silent' : 'queue',
       sentAt: Date.now(),
     });
     try {
