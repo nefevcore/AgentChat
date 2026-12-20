@@ -382,12 +382,16 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
       const res = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '调研一下' });
       expect(res.ok).toBe(true);
       const out = res.result as { requestId: string; conversationId: string };
-      expect(regs).toHaveLength(1);
-      expect(regs[0].agentId).toBe('worker');
-      expect(regs[0].id).toBe(out.conversationId);
+      // cr-1890：判定会话恒登记（origin agent:inbound-<channel>，未配工作区不带 workspaceId）
+      expect(regs.find((r) => r.origin === 'agent:inbound-qq')).toMatchObject({ agentId: 'admin', participants: ['admin'] });
+      expect(regs.find((r) => r.origin === 'agent:inbound-qq')).not.toHaveProperty('workspaceId');
+      const dispatchRegs = regs.filter((r) => r.origin === 'agent:admin');
+      expect(dispatchRegs).toHaveLength(1);
+      expect(dispatchRegs[0].agentId).toBe('worker');
+      expect(dispatchRegs[0].id).toBe(out.conversationId);
       // 契约 C4（cr-1596）双字段：origin = 判定 Agent（不再借通道位 'agent:qq'）；channel = 通道@用户
-      expect(regs[0].origin).toBe('agent:admin');
-      expect(regs[0].channel).toBe('qq@u1');
+      expect(dispatchRegs[0].origin).toBe('agent:admin');
+      expect(dispatchRegs[0].channel).toBe('qq@u1');
       const env = po.dispatched[0] as { to: string; uuid: string; payload: Record<string, unknown> };
       expect(env.to).toBe('worker');
       expect(env.uuid).toBe(out.conversationId);
@@ -916,9 +920,10 @@ describe('cr-1596 dispatch→会话链契约（C1 会话先在 / C4 双字段）
       await new Promise((r) => setTimeout(r, 50));
       const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x' });
       expect(res.ok).toBe(true);
-      expect(regs).toHaveLength(1);
-      expect(regs[0].origin).toBe('agent:admin');
-      expect(regs[0].channel).toBe('qq');
+      const dispatchRegs = regs.filter((r) => r.origin === 'agent:admin');
+      expect(dispatchRegs).toHaveLength(1);
+      expect(dispatchRegs[0].origin).toBe('agent:admin');
+      expect(dispatchRegs[0].channel).toBe('qq');
     } finally { await h.dispose(); }
   });
 });
@@ -2673,6 +2678,33 @@ describe('cr-1451 存量判定会话补挂', () => {
       const reg = regs.find((r) => r.workspaceId === 'ws-hb');
       expect(reg).toBeDefined();
       expect(reg!.id).toBe(legacyUuid); // 复用存量 uuid（不另铸）
+    } finally {
+      await f2.dispose();
+      await f1.dispose();
+    }
+  });
+
+  it('cr-1890 boot 全量补登记：存量键的通道已删 → 回落注册表 meta 的 agentId 登记；判定者不可辨的键不登记', async () => {
+    const legacyUuid = '01a00000-0000-7000-8000-000000000002';
+    const orphanUuid = '01a00000-0000-7000-8000-000000000003';
+    fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', legacyUuid + '.json'), JSON.stringify({ id: legacyUuid, agentId: 'admin' }), 'utf8');
+    fs.writeFileSync(path.join(ROOT, 'meta', 'inbound-reception.json'), JSON.stringify({ qqGone: legacyUuid, qqOrphan: orphanUuid }), 'utf8');
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    const regs: Array<Record<string, unknown>> = [];
+    const ctx = new Context();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) {
+        super(c, { dataRoot: ROOT, adapterFactories: { fake: () => new FakeAdapter() },
+          desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } } });
+      }
+    });
+    await Promise.all([f1, f2]);
+    try {
+      // 无任何通道配置：存量键仍过登记钩（通道已删的回落 meta）
+      expect(regs.find((r) => r.id === legacyUuid)).toMatchObject({ agentId: 'admin', origin: 'agent:inbound-qqGone', participants: ['admin'] });
+      expect(regs.find((r) => r.id === orphanUuid)).toBeUndefined();
     } finally {
       await f2.dispose();
       await f1.dispose();

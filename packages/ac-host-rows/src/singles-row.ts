@@ -31,7 +31,7 @@ import * as path from 'node:path';
 import type { Plugin, Context } from '@agentchat/cordis';
 import { issueConversationId, validateTitleRequestPayload, type TitleRequestPayload } from 'ac-envelope-core';
 import { conversationDirs, forkConversation, isSingleSessionId, metaSessionsDir, projectUserReplay, sessionDir, sessionRostersOf, userMetaFile } from 'ac-ledger';
-import { readAgentConfig } from 'ac-agents-core';
+import { isReceptionSessionOrigin, readAgentConfig } from 'ac-agents-core';
 import { SnapshotStore, SNAPSHOT_MAX_AGE_DAYS } from 'ac-file-snapshots/src/store.ts';
 import { renameWithRetry } from 'ac-plugin-core';
 import { DATE_SNAPSHOT_PREFIX, TITLE_MAX_LEN, clearUnread, fallbackTitle } from 'ac-core-utils';
@@ -93,6 +93,11 @@ export interface SingleView {
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
+  /** 发起方（cr-1890：RPC 读面自注册表条目的分向词并入——'user' = 用户开的会话 /
+   *  'agent:<id>' = Agent 或通道开的任务 / 判定会话；前端据此区分「我」与「介入」
+   *  气泡、前台 / 任务身份 chip。缺席 = cr-1368 前存量，按用户会话呈现）。词形
+   *  agent:inbound-<key> = 前台判定会话（ac-agents-core isReceptionSessionOrigin） */
+  origin?: string;
 }
 
 /** 会话设置窄接口（ctx.convSettings——D12 宿主行提供；行缺席 = 无覆盖语义） */
@@ -238,6 +243,12 @@ function writeRegistry(dataRoot: string, entries: Map<string, RegistryEntry>): v
 /** 元数据指纹（装载复验）：meta 文件 mtime——外部手改都会被看见。 */
 function metaMtimeOf(dataRoot: string, id: string): number {
   try { return fs.statSync(userMetaFile(dataRoot, id)).mtimeMs; } catch { return 0; }
+}
+
+/** 视图并入分向词（cr-1890：条目驻留 origin 是注册表事实源——视图本体不落它，
+ *  读时并入；user 会话同样带 'user' / 存量缺席） */
+function withOrigin(e: RegistryEntry): SingleView {
+  return e.origin === undefined ? e.view! : { ...e.view!, origin: e.origin };
 }
 
 /** 单会话条目回源重建（盘真值 → 视图 + 摘要指纹；null = 盘上已无此会话） */
@@ -388,7 +399,9 @@ function viewOf(dataRoot: string, id: string, conv: ConvSettingsFace | undefined
   let iso = meta?.updatedAt ?? new Date(0).toISOString();
   try { iso = fs.statSync(path.dirname(userMetaFile(dataRoot, id))).mtime.toISOString(); } catch { /* 元数据目录缺席：用元数据时刻 */ }
   const model = conv?.get(id).model;
-  const title = meta?.title ?? sum.title;
+  // 判定会话缺省标题「判定会话」（cr-1890）：账本派生标题会取首条对端发言（判定者
+  // 终稿的 markdown 标题），对前台会话无意义——身份来自注册表，标题随身份定
+  const title = meta?.title ?? (isReceptionSessionOrigin(meta?.origin) ? '判定会话' : sum.title);
   const agentId = meta?.agentId ?? sum.agentId;
   return {
     id,
@@ -748,7 +761,9 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           .sort((a, b) => activityOf(b.view!) - activityOf(a.view!));
         const total = sorted.length;
         const page = limit === undefined ? sorted : sorted.slice(offset, offset + limit);
-        const out = page.map((e) => e.view!);
+        // cr-1890：视图带分向词（注册表条目驻留的 origin——cr-1531；缓存视图不随
+        // meta 改写重建，读时自条目并入，存量条目同样在场）
+        const out = page.map((e) => withOrigin(e));
         return {
           singles: out,
           // 分页面（cr-1774）：total = 过滤后全量；hasMore = 翻页是否还有
@@ -767,7 +782,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         assertSingleId(id);
         const e = registry.get(id);
         if (e === undefined || e.view === null || e.view.status !== 'active') return { single: null };
-        return { single: e.view };
+        return { single: withOrigin(e) };
       });
       // presence 面（cr-1774）：帧路由表（routeDialog 的 knownSingles）与
       // 未读门控（isUserSession）需要「全部用户会话 id」——分页后首屏载荷

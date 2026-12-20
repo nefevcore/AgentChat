@@ -29,6 +29,10 @@ let storage: MemoryStorage;
 let rpcCalls: Array<{ method: string; params: unknown }>;
 /** singles/list 桩数据源（真值列表——对账用例填充） */
 const boardTrueListRef = ref<Array<Record<string, unknown>>>([]);
+/** singles/get 桩数据源（单点读面——前缀外会话重物化用例：不在首页但在册） */
+const singleGetRef = ref<Array<Record<string, unknown>>>([]);
+/** roster.clearSelection 调用计数（入口策略互斥判据） */
+let rosterCleared = 0;
 
 function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
   const ctx = new Context() as unknown as Record<string, unknown>;
@@ -42,6 +46,7 @@ function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
     defaultPresetId: ref('__standard__'),
     agents: ref((opts.agents ?? []).map((id) => ({ id }))),
     presets: ref((opts.presets ?? []).map((id) => ({ id }))),
+    clearSelection: () => { rosterCleared++; },
   };
   ctx.rpc = {
     onEvent: () => () => undefined,
@@ -57,7 +62,11 @@ function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
         const page = src.slice(p.offset ?? 0, (p.offset ?? 0) + p.limit);
         return { singles: page, total: src.length, hasMore: (p.offset ?? 0) + page.length < src.length };
       }
-      if (method === 'singles/ids') return { ids: (boardTrueListRef.value as Array<{ id: string }>).map((s) => s.id) };
+      if (method === 'singles/ids') return { ids: [...boardTrueListRef.value, ...singleGetRef.value].filter((s) => typeof s.id === 'string').map((s) => s.id as string) };
+      if (method === 'singles/get') {
+        const hit = singleGetRef.value.find((s) => s.id === (params as { id: string }).id);
+        return { single: hit ? { ...hit, status: 'active' } : null };
+      }
       if (method === 'singles/create') return { single: { id: (params as Record<string, unknown>).id, status: 'active', createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' } };
       if (method === 'singles/update') return { single: { ...(params as Record<string, unknown>) } };
       return {};
@@ -87,6 +96,8 @@ beforeEach(() => {
   clearParked();
   rpcCalls = [];
   boardTrueListRef.value = [];
+  singleGetRef.value = [];
+  rosterCleared = 0;
 });
 
 describe('单例草稿态（cr-894）', () => {
@@ -490,5 +501,119 @@ describe('分页 + presence（cr-1774）', () => {
     expect(board.loadedSingles).toBe(3);
     board.mergeUpdateForTest({ id: 's00' } as never, 'removed');
     expect(board.loadedSingles).toBe(2);
+  });
+});
+
+describe('面板入口策略 enterDefault（cr-1896 / cr-1897）：进会话列表面板 → 主区落会话列表域', () => {
+  // 壳 meta.enter 契约的会话域落点。域归属按会话身份（isUserSingle）：判定会话
+  //（agent:inbound-<key>）/ 任务会话（agent:<id>）属前台域——从前台切到会话列表不算「已在
+  // 本域」（cr-1897 修复：此前按「任意可渲染独立会话」判，停在判定会话）。落点（用户裁决）：
+  // 实义草稿 → 上一次用户会话（域内记录 agentchat.lastUserSingle）→ fresh。不让位
+  // agent/group 恢复链（进面板 = 用户明确要会话域）
+  const session = (id: string, origin?: string) => ({
+    id, status: 'active', title: '会话 ' + id, ...(origin ? { origin } : {}),
+    createdAt: '2026-11-10T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z',
+  });
+  const JUDGE = 'judge-conv';
+
+  it('已在用户会话（含草稿位）→ 不动（不碰互斥）', async () => {
+    boardTrueListRef.value = [session('s1'), session('s2')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    activeSingleId.value = 's2';
+    expect(await board.enterDefault()).toBe('s2');
+    expect(activeSingleId.value).toBe('s2');
+    expect(rosterCleared).toBe(0);
+    const draft = makeBoard().board;
+    draft.startDraft();
+    expect(await draft.enterDefault()).toBe(PENDING_SINGLE_ID); // 草稿位 = 会话列表域的 fresh
+  });
+
+  it('主区在判定会话（前台域）→ 不停留：落上一次用户会话（前台落点不改写域内记录）；无上一次记录 → fresh', async () => {
+    boardTrueListRef.value = [session('s1'), session('s2')];
+    singleGetRef.value = [session(JUDGE, 'agent:inbound-qq-main')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    board.selectSingle('s2');
+    board.selectSingle(JUDGE); // 前台落点：前缀外判定会话按 id 物化
+    await new Promise((r) => setTimeout(r, 0));
+    expect(board.activeSingle.value?.id).toBe(JUDGE);
+    expect(JSON.parse(storage.getItem('agentchat.lastContext')!)).toEqual({ kind: 'single', id: JUDGE });
+    expect(await board.enterDefault()).toBe('s2'); // 从前台进会话列表：回上一次用户会话
+    expect(activeSingleId.value).toBe('s2');
+    expect(rosterCleared).toBe(1);
+    // 无上一次记录（从未选过用户会话）→ fresh
+    storage.removeItem('agentchat.lastUserSingle');
+    activeSingleId.value = JUDGE;
+    expect(await board.enterDefault()).toBe(PENDING_SINGLE_ID);
+  });
+
+  it('主区在 Agent 聊天（lastContext=agent）：openDefaultSingle 让位不动（启动语义）；enterDefault 落上一次用户会话 + 清 Agent 选中 + lastContext 改写为 single（迟到的 agent 恢复链不抢位）', async () => {
+    boardTrueListRef.value = [session('s1'), session('s2')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    board.selectSingle('s2');
+    activeSingleId.value = '';
+    storage.setItem('agentchat.lastContext', JSON.stringify({ kind: 'agent', id: 'alpha' }));
+    expect(await board.openDefaultSingle()).toBeNull();
+    expect(activeSingleId.value).toBe('');
+    expect(await board.enterDefault()).toBe('s2');
+    expect(activeSingleId.value).toBe('s2');
+    expect(rosterCleared).toBe(1);
+    expect(JSON.parse(storage.getItem('agentchat.lastContext')!)).toEqual({ kind: 'single', id: 's2' });
+  });
+
+  it('上一次用户会话已删 / 不在册 → 清记录落 fresh；已归档同理', async () => {
+    storage.setItem('agentchat.lastUserSingle', 's-gone');
+    const { board, activeSingleId } = makeBoard();
+    expect(await board.enterDefault()).toBe(PENDING_SINGLE_ID);
+    expect(activeSingleId.value).toBe(PENDING_SINGLE_ID);
+    expect(storage.getItem('agentchat.lastUserSingle')).toBeNull();
+    storage.setItem('agentchat.lastUserSingle', 's-archived');
+    boardTrueListRef.value = [{ ...session('s-archived'), status: 'archived' }];
+    const arch = makeBoard();
+    expect(await arch.board.enterDefault()).toBe(PENDING_SINGLE_ID);
+    expect(storage.getItem('agentchat.lastUserSingle')).toBeNull();
+  });
+
+  it('上下文指向前缀外用户会话而列表行缺席（主区空态，cr-1774）→ 按 id 重物化：singles/get → 并入列表 → 该会话可渲染', async () => {
+    boardTrueListRef.value = [session('s1')];
+    singleGetRef.value = [session('s149')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    activeSingleId.value = 's149'; // 不在首页前缀的用户会话
+    expect(board.activeSingle.value).toBeNull();
+    expect(await board.enterDefault()).toBe('s149');
+    expect(rpcCalls.some((c) => c.method === 'singles/get' && (c.params as { id: string }).id === 's149')).toBe(true);
+    expect(board.activeSingle.value?.id).toBe('s149');
+    expect(activeSingleId.value).toBe('s149');
+  });
+
+  it('openDefaultSingle 每 board 只跑一次（cr-1896）：壳重挂载再调不动选中——前缀外会话被刷新挤掉后不被恢复链顶到「最近会话」', async () => {
+    boardTrueListRef.value = [session('s1')];
+    singleGetRef.value = [session('s-deep')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh(); // 壳启动链：先拉列表再恢复（与 PrimarySidebarHost 同序）
+    expect(await board.openDefaultSingle()).toBe('s1'); // 首启：列表非空 → 最近会话
+    activeSingleId.value = 's-deep'; // 用户切到前缀外用户会话
+    await board.refresh(); // 重挂载刷新重建首页前缀：s-deep 行缺席 → 主区空态
+    expect(board.activeSingle.value).toBeNull();
+    expect(await board.openDefaultSingle()).toBeNull(); // 重挂载再调：no-op（重跑会清记录并顶到 s1）
+    expect(activeSingleId.value).toBe('s-deep');
+    expect(await board.enterDefault()).toBe('s-deep'); // 入口策略重挂载重跑：按 id 重物化修复空态
+    expect(board.activeSingle.value?.id).toBe('s-deep');
+  });
+
+  it('实义草稿优先于上一次会话（正在写的 fresh 要紧）', async () => {
+    boardTrueListRef.value = [session('s1')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    board.selectSingle('s1');
+    board.startDraft();
+    parkDraft('single:' + PENDING_SINGLE_ID, '半截话'); // 有实义才算草稿
+    activeSingleId.value = ''; // 主区去了 Agent 聊天
+    expect(await board.enterDefault()).toBe(PENDING_SINGLE_ID);
+    expect(activeSingleId.value).toBe(PENDING_SINGLE_ID);
+
   });
 });

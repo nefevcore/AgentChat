@@ -298,6 +298,37 @@ describe('锚挂靠（cr-1132——投影层锚定，启发式坍缩）', () => 
   });
 });
 
+// cr-1890：注册视图声明 placement:'timeline' 的卡（入站消息一类「用户侧事实」）不挂
+// agent 轮——以 system 空轮占时间线原位，useTurnDisplayItems 逐卡独立 item。
+describe('cr-1890 时间线位卡（placement: timeline）', () => {
+  const inbound = (id: string, ts: number) => ({
+    id, role: 'event', content: '看下 CI 为什么红了', agent_id: 'channel:qq', timestamp: ts,
+    contextContent: '看下 CI 为什么红了', source: { kind: 'im-inbound', summary: '' },
+    payload: { channel: 'qq', openid: 'OPENID-A', direction: 'in' },
+  } as never);
+  const final = (id: string, ts: number) => ({ id, role: 'agent', content: '终稿', thinking: '', agent_id: 'admin', timestamp: ts, toolCalls: [] } as never);
+
+  it('timeline：卡独立成 system 空轮（不挂轮），渲染项序 = 入站卡 → 判定轮；撤销注册回落挂轮', () => {
+    const off = registerInjectCardView('im-inbound', { template: '<div/>' } as never, { placement: 'timeline' });
+    try {
+      const turns = buildTurns([inbound('in-1', 1000), stepMsg('s1', 2000, 'admin'), final('f1', 2500)]);
+      expect(turns.map((t) => t.agent_id)).toEqual(['system', 'admin']);
+      expect(turns[0]!.injects).toMatchObject([{ kind: 'im-inbound', payload: { channel: 'qq' } }]);
+      expect(turns[0]!.final).toBeNull();
+      expect(turns[1]!.injects).toBeUndefined(); // 不挂进判定轮
+      const items = useTurnDisplayItems(computed(() => turns)).value;
+      expect(items.map((i) => i.type)).toEqual(['inject', 'turn']);
+      expect(items[0]!.inject?.kind).toBe('im-inbound');
+    } finally {
+      off();
+    }
+    // 未注册（ui-tickets 行摘除）：回落兜底——挂进下一 agent 轮头（既有语义）
+    const turns = buildTurns([inbound('in-1', 1000), stepMsg('s1', 2000, 'admin'), final('f1', 2500)]);
+    expect(turns.map((t) => t.agent_id)).toEqual(['admin']);
+    expect(turns[0]!.injects?.[0]).toMatchObject({ kind: 'im-inbound' }); // 挂进判定轮（既有兜底语义）
+  });
+});
+
 describe('渲染契约切片 A（cr-1109：注册声明优先）', () => {
   it('已注册专用卡的词 → 无数据面也卡片化(声明压倒启发式);未注册裸 event 维持分隔符', () => {
     const off = registerInjectCardView('ac-test:notice', { template: '<div/>' } as never);

@@ -43,6 +43,7 @@ import ComposerDock from './ComposerDock.vue';
 import ChatInput from './ChatInput.vue';
 import { useTurnDisplayItems } from './useTurnDisplayItems.ts';
 import { useConversationIdentity, type ConversationViewProps } from './useConversationIdentity.ts';
+import { operatorNoteOf, sessionRoleOf } from './sessionRole.ts';
 import { useGroupSend } from './useGroupSend.ts';
 import { useFeedStore } from './feedStore.ts';
 import { useConversationHistory, type TranscriptListHandle } from './useConversationHistory.ts';
@@ -67,6 +68,13 @@ const {
   jobsConversationId, headerWidgetData,
   dockAgentId, dockConversationId,
 } = identity;
+
+/** 会话身份（cr-1890）：single.origin（注册表 meta 透传）→ user / reception / task——
+ *  用户侧气泡形态（我 / 介入）与介入标注的派生源；非 single 形态恒 user */
+const sessionRole = computed(() => sessionRoleOf(props.single?.origin));
+/** 前台判定会话隐去「入向消息」信封分隔行（克制版 v3：入站气泡已陈述原文） */
+const RECEPTION_EVENT_FILTER = (text: string): boolean => !text.startsWith('[入向消息 · ');
+const eventFilter = computed(() => (sessionRole.value === 'reception' ? RECEPTION_EVENT_FILTER : undefined));
 
 /** 消息区 ref（TranscriptList 持滚动外壳，本视图经 expose 面驱动；
  *  类型 = TranscriptListHandle 结构化声明——见 useConversationHistory） */
@@ -300,6 +308,9 @@ onBeforeUnmount(() => {
           :settings-agent-id="settingsAgentId"
           :conversation-id="jobsConversationId ?? undefined"
           :can-fork="isSingle"
+          :user-variant="sessionRole === 'user' ? undefined : 'operator'"
+          :operator-note="sessionRole === 'user' ? undefined : operatorNoteOf(sessionRole)"
+          :event-filter="eventFilter"
           :bottom-inset="composerInset"
           :bottom-tail="composerTail"
           @preview-file="handlePreviewFile"

@@ -109,8 +109,9 @@ onBeforeUnmount(() => offBack());
     <SlotOutlet v-if="!narrow" name="activity-bar" />
 
     <!-- ② 主侧边栏（seat: primary-sidebar——VSCode Primary Side Bar 同款；
-         出厂贡献 = 壳件三面板壳——agents/sessions/tracking 三选一，
-         只换主侧边栏，不动主面板；2026-09-11 语义定整：原 list-panel 改名） -->
+         出厂贡献 = 壳件面板壳——agents/sessions/tracking/reception 按 ui.primaryPanel
+         选举；主区落点由各面板入口策略决定（meta.enter，cr-1896——壳 PrimarySidebarHost
+         执行）；2026-09-11 语义定整：原 list-panel 改名） -->
     <!-- 窄屏 root 层（cr-29）：列表页整页 + 底部 tab 栏——抽屉/把手退役 -->
     <div v-if="narrow" class="mobile-root">
       <div class="mobile-root-body">

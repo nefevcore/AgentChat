@@ -238,3 +238,15 @@ export function deepMerge(base: Record<string, unknown>, override: Record<string
   }
   return out;
 }
+
+/**
+ * 前台判定会话的注册表身份词形（cr-1890 单源）：singles 注册表 meta.origin =
+ * `agent:inbound-<key>`（key = 通道 id 或 channel:openid——ac-inbound-row
+ * registerReceptionSession 写；消费面按前缀判「这是判定会话」：清单视图缺省标题、
+ * WebUI 会话身份派生 sessionRoleOf）。首见固化——存量条目不改写。
+ */
+export const RECEPTION_SESSION_ORIGIN_PREFIX = 'agent:inbound-';
+
+export function isReceptionSessionOrigin(origin: string | undefined): boolean {
+  return typeof origin === 'string' && origin.startsWith(RECEPTION_SESSION_ORIGIN_PREFIX);
+}

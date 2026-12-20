@@ -16,6 +16,7 @@ import type { SingleSession } from 'ac-client-ui-singles/client';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useFeedStore } from './feedStore.ts';
 import { directDialog, groupDialog, singleDialog, pairDialog, bucketKey } from './feed.ts';
+import { sessionRoleOf } from './sessionRole.ts';
 
 /** ConversationView props 契约（拆分后主文件 defineProps 同源引用） */
 export interface ConversationViewProps {
@@ -33,6 +34,14 @@ export interface ConversationViewProps {
 export interface HeaderWidgetOwnerData {
   form: 'direct' | 'group' | 'single' | 'pair';
   agentId: string | null;
+  conversationId: string | null;
+  single: SingleSession | null;
+}
+
+/** 输入上下文提示位 owner 上下文（conversation:composer-hint 的 SlotOutlet data——
+ *  cr-1890：ChatInput 工具栏左段；贡献按形态自取自gate，single 携注册表身份） */
+export interface ComposerHintOwnerData {
+  form: 'direct' | 'group' | 'single';
   conversationId: string | null;
   single: SingleSession | null;
 }
@@ -88,6 +97,9 @@ export function useConversationIdentity(props: ConversationViewProps) {
   });
   const title = computed(() => {
     if (props.single) {
+      // 前台判定会话（cr-1890）：标题恒「判定会话 · <判定者>」——会话头陈述的是身份，
+      // 不是账本首条发言（存量注册表条目的派生标题是判定者终稿的 markdown 标题）
+      if (sessionRoleOf(props.single.origin) === 'reception') return '判定会话 · ' + (activeAgentName.value || props.single.agentId);
       // 空会话（lastActivity 缺席）或未选预设 = 恒「新会话」——切换预设不改回落形状（cr-891）
       if (!props.single.lastActivity || !props.single.agentId) return props.single.title || '新会话';
       // 无自定义标题 = 承载 Agent 名（cr-33：去掉「 · 独立会话」后缀——

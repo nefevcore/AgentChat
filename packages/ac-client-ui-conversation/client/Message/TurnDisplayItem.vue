@@ -33,6 +33,11 @@ const props = defineProps<{
   /** 渲染管线稳定轮键（A1 视图停靠：折叠位按它登记/取回——切会话重挂载
    *  后用户手动展开的链栏不再弹回默认折叠） */
   itemKey?: string;
+  /** 用户侧气泡形态（cr-1890）：'operator' = 介入（运营者在 Agent / 通道开立的
+   *  会话里发言——会话身份 reception / task；宿主按 single.origin 派生） */
+  userVariant?: 'operator';
+  /** 介入标注（UserMessage 发送者行：不经判定 / 注入任务） */
+  operatorNote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -273,6 +278,8 @@ function stepKey(step: TurnStep, sIdx: number): string {
           :message="finalMsg"
           :sender-avatar="senderAvatar" :sender-name="senderName"
           :show-fork="showFork"
+          :variant="userVariant"
+          :operator-note="operatorNote"
           @edit="onEdit"
           @fork="onFork"
           @preview-file="onPreviewFile"

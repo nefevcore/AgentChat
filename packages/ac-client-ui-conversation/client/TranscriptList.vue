@@ -39,6 +39,12 @@ const props = defineProps<{
   conversationId?: string;
   /** 分支能力接线（single 形态传 true；透传 TurnDisplayItem.canFork） */
   canFork?: boolean;
+  /** 用户侧气泡形态 / 介入标注（cr-1890；透传 TurnDisplayItem——宿主按会话身份派生） */
+  userVariant?: 'operator';
+  operatorNote?: string;
+  /** 事件分隔行过滤（cr-1890：返回 false 的行不画——前台判定会话隐去「入向消息」
+   *  信封行：入站原文已由入站气泡陈述，信封是给判定者的材料；展开查看的需求让位） */
+  eventFilter?: (text: string) => boolean;
   /** 可视区裁剪量（px，cr-778/788）——wrapper 的 padding-bottom 与回到底部按钮抬升 */
   bottomInset: number;
   /** 尾部留白（px，cr-797）——滚到底时最后一条要停在**整个 composer 栈之上**：
@@ -59,6 +65,11 @@ const emit = defineEmits<{
 // 含换行 / 超阈值，jobs 回执等多段通知）行内单行省略为可点按钮，点击后弹窗显式
 // 全文；短行不走此态（纯文本分隔无可点语义） ──
 const expandedEvent = ref<{ text: string; timestamp?: number } | null>(null);
+
+/** 事件行是否被宿主过滤（cr-1890 eventFilter：前台判定会话隐去入向消息信封行） */
+function eventHidden(item: DisplayItem): boolean {
+  return !!props.eventFilter && item.timeText !== undefined && !props.eventFilter(item.timeText);
+}
 
 const messagesContainer = ref<HTMLElement>();
 
@@ -246,7 +257,10 @@ defineExpose({
           </div>
           <!-- 事件行（cr-1820）：长文本（含换行 / 超阈值——jobs 回执等多段通知）单行
                省略为可点按钮，点击弹窗显式全文；短行维持纯文本分隔 -->
-          <div v-else-if="item.type === 'event'" class="event-separator" :class="{ 'event-separator--inline': item.midRun }">
+          <template v-else-if="item.type === 'event'">
+          <!-- 过滤命中（eventFilter）的行整体不画——仍占 v-else-if 分支，不得落到
+               末尾 TurnDisplayItem（turn 缺席即崩，cr-1890 真机实锤） -->
+          <div v-if="!eventHidden(item)" class="event-separator" :class="{ 'event-separator--inline': item.midRun }">
             <span v-if="item.timestamp && item.showTime !== false" class="event-separator-time">{{ formatRelativeTime(item.timestamp) }}</span>
             <button
               v-if="eventLineExpandable(item.timeText ?? '')"
@@ -260,6 +274,7 @@ defineExpose({
             </button>
             <span v-else class="event-separator-text">{{ item.timeText }}</span>
           </div>
+          </template>
           <div v-else-if="item.type === 'error'" class="error-separator">
             <span v-if="item.timestamp && item.showTime !== false" class="error-separator-time">{{ formatRelativeTime(item.timestamp) }}</span>
             <span class="error-separator-text">{{ item.timeText }}</span>
@@ -285,6 +300,8 @@ defineExpose({
             :continuation="item.continuation"
             :conversation-id="conversationId"
             :can-fork="canFork"
+            :user-variant="userVariant"
+            :operator-note="operatorNote"
             @regenerate="emit('regenerate', $event)"
             @delete-message="emit('delete-message', $event)"
             @edit="(msgId: any, newContent: any) => emit('edit', msgId, newContent)"

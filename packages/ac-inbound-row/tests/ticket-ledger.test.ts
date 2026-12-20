@@ -241,7 +241,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
   it('缺省开：账在场（RPC list → disabled:false）；无票不建文件；IM 链路与改前一致', async () => {
     const h = await boot();
     try {
-      expect(await list(h)).toEqual({ disabled: false, tickets: [], omitted: 0 });
+      expect(await list(h)).toMatchObject({ disabled: false, tickets: [], omitted: 0 });
       expect(fs.existsSync(TICKETS_FILE)).toBe(false); // 变更才落盘（与配对表同）
       await imRoundTrip(h);
       expect(h.po.dispatched).toHaveLength(1);
@@ -257,7 +257,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
       expect(h.adapter.started).toBe(true);
       expect(h.svc['tickets']).toBeUndefined(); // 不加载
       for (const p of [{}, { action: 'stop', ticketId: 'tk-1' }, { action: 'retry', ticketId: 'tk-1' }]) {
-        expect(await h.tickets(p)).toEqual({ disabled: true });
+        expect(await h.tickets(p)).toMatchObject({ disabled: true });
       }
       // 关闭期间帧 / 交互 / 入站消息照常流动：账面零动作、零报错
       runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1' });
@@ -291,7 +291,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
       runStarted(h, 'conv-a', 'r1', { ticketId: 'tk-1' });
       expect(dispatchOf(ticketOf('tk-1'), 'qd-1').runId).toBe('r1');
       h.setInbound({ ticketLedger: { enabled: false } });
-      expect(await h.tickets({})).toEqual({ disabled: true });
+      expect(await h.tickets({})).toMatchObject({ disabled: true });
       expect(h.adapter.started).toBe(true); // 通道不因账开关重启
       const snap = fs.readFileSync(TICKETS_FILE, 'utf8');
       runSettled(h, 'conv-a', 'r1', 'completed', 'x');
@@ -316,7 +316,7 @@ describe('任务账 B1：在场与开关（§3.7）', () => {
     });
     try {
       expect(h.adapter.started).toBe(true);
-      expect(await list(h)).toEqual({ disabled: false, tickets: [], omitted: 0 });
+      expect(await list(h)).toMatchObject({ disabled: false, tickets: [], omitted: 0 });
       expect(warns.some((w) => w.includes('任务账文件损坏'))).toBe(true);
       await imRoundTrip(h);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '这是回复', msgRef: 'm-1' }]);
@@ -514,6 +514,51 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 
+  it('cr-1890 前台树读面：list 回执带 reception[]（判定会话索引）+ channels[]（通道索引）；派活条目带执行者 agentId；账停用同样带索引', async () => {
+    // 注册表里已有派活会话的 meta（dispatch new 登记面落的）——执行者由它反查
+    fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-a.json'), JSON.stringify({ id: 'conv-a', agentId: 'worker' }), 'utf8');
+    seedFile((t) => t.register({ scope: SCOPE, requestId: 'qd-2', conversationId: 'conv-b', delivery: 'queue', decision: '乙的任务' }));
+    const h = await boot();
+    try {
+      const r = (await h.tickets({})) as { disabled: boolean; reception: Array<Record<string, unknown>>; channels: Array<Record<string, unknown>>; tickets: Ticket[] };
+      expect(r.disabled).toBe(false);
+      // 判定会话索引：共享前台键 = 通道 id；判定者 = 通道配置
+      const conv = h.svc.status()[0].receptionConversationId as string;
+      expect(r.reception).toEqual([{ key: 'qq', conversationId: conv, agentId: 'admin', channel: 'qq' }]);
+      expect(r.channels).toEqual([{ id: 'qq', adapter: 'fake', running: true, receptionAgentId: 'admin' }]);
+      // 派活执行者：有 meta 的带 agentId，没有的不带（不臆造）
+      const tk1 = r.tickets.find((t) => t.ticketId === 'tk-1')!;
+      expect(tk1.dispatches[0]).toMatchObject({ conversationId: 'conv-a', agentId: 'worker' });
+      const tk2 = r.tickets.find((t) => t.ticketId === 'tk-2')!;
+      expect(tk2.dispatches[0]).toMatchObject({ conversationId: 'conv-b' });
+      expect(tk2.dispatches[0]).not.toHaveProperty('agentId');
+      // 账停用：树仍可画根 + 判定会话叶
+      h.setInbound({ ticketLedger: { enabled: false } });
+      const off = (await h.tickets({})) as { disabled: boolean; reception: unknown[]; channels: unknown[] };
+      expect(off.disabled).toBe(true);
+      expect(off.reception).toEqual(r.reception);
+      expect(off.channels).toEqual(r.channels);
+    } finally { await h.dispose(); }
+  });
+
+  it('cr-1890 userIsolation：判定会话索引键 = channel:openid，带 openid；登记 channel 词形 channelId@openid', async () => {
+    const h = await boot({ userIsolation: true });
+    try {
+      h.adapter.onMessage!(MSG({ msgId: 'm-iso' }));
+      await sleep(60);
+      const r = (await h.tickets({})) as { reception: Array<Record<string, unknown>> };
+      // 共享键（通道启动即铸）+ 隔离键（首条消息按 openid 另铸）各一条
+      expect(r.reception).toEqual([
+        { key: 'qq', conversationId: expect.any(String), agentId: 'admin', channel: 'qq' },
+        { key: 'qq:u1', conversationId: expect.any(String), agentId: 'admin', channel: 'qq', openid: 'u1' },
+      ]);
+      const reg = h.regs.find((x) => x.id === r.reception[1]!.conversationId);
+      expect(reg).toMatchObject({ agentId: 'admin', origin: 'agent:inbound-qq:u1', channel: 'qq@u1', participants: ['admin'] });
+      expect(reg).not.toHaveProperty('workspaceId'); // 未配 receptionWorkspace 也入册（WebUI 前台树经 singles/get 打开）
+    } finally { await h.dispose(); }
+  });
+
   it('stop：在飞票 → cancelled、revoked = 在飞派活 requestId、等人出账；幂等；此后帧不再改账；未知票拒', async () => {
     seedFile((t) => t.onRunStarted({ conversationId: 'conv-a', runId: 'r1', ticketId: 'tk-1' }));
     const h = await boot();
@@ -616,7 +661,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       expect((await act(h, { action: 'stop' })).ok).toBe(false);
       expect((await act(h, { action: 'retry' })).ok).toBe(false);
       h.setInbound({ ticketLedger: { enabled: false } });
-      expect(await h.tickets({ action: 'nope' })).toEqual({ disabled: true });
+      expect(await h.tickets({ action: 'nope' })).toMatchObject({ disabled: true });
     } finally { await h.dispose(); }
   });
 });
@@ -665,7 +710,8 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       const rec = h.svc.pairingOf(out.requestId)!;
       expect(rec.ticketId).toBe(out.ticketId);
       expect(rec.dispatchEnvelopeId).toBe(env.requestId);
-      expect(h.regs[0]).toMatchObject({ id: out.conversationId, agentId: 'worker', origin: 'agent:admin', channel: 'qq@u1' });
+      // 服务台收到的登记含判定会话恒登记（cr-1890）——按会话 id 取派活登记
+      expect(h.regs.find((x) => x.id === out.conversationId)).toMatchObject({ agentId: 'worker', origin: 'agent:admin', channel: 'qq@u1' });
       // worker 收束：run-started 绑 run → run/settled 记 outcome（ok ⇔ stop）
       runStarted(h, out.conversationId, 'run-' + env.requestId, { inboundRequestId: out.requestId, ticketId: out.ticketId });
       expect(dispatchOf(ticketOf(out.ticketId!), out.requestId).runId).toBe('run-' + env.requestId);
@@ -737,7 +783,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       expect(h.svc.pairingOf(out.requestId)?.dispatchEnvelopeId).toBeDefined(); // 信封 id 照落（取消定位键与账无关）
       const env = h.po.dispatched[1] as { payload: { meta: Record<string, unknown> } };
       expect('ticketId' in env.payload.meta).toBe(false);
-      expect(await list(h)).toEqual({ disabled: false, tickets: [], omitted: 0 });
+      expect(await list(h)).toMatchObject({ disabled: false, tickets: [], omitted: 0 });
       expect(warns.some((w) => w.includes('任务账登记失败') && w.includes('disk full'))).toBe(true);
       // 下一次登记照常（只抛一次）
       const ok = await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: 'x', summary: '第二次' });
@@ -789,7 +835,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
       runSettled(h, out.conversationId, 'r1', 'completed', '结果');
       await sleep(40);
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '结果', msgRef: 'm-1' }]);
-      expect(await act(h, { action: 'stop', ticketId: 'tk-ghost' })).toEqual({ disabled: true });
+      expect(await act(h, { action: 'stop', ticketId: 'tk-ghost' })).toMatchObject({ disabled: true });
       expect(fs.existsSync(TICKETS_FILE)).toBe(false);
     } finally { await h.dispose(); }
   });
@@ -1233,7 +1279,7 @@ describe('任务账 B3：强度 Gate（§二处理序 / §六 B3）', () => {
       await sleep(40);
       expect(h.po.dispatched).toHaveLength(0);
       expect(warns.some((w) => w.includes('登记失败') && w.includes('disk full'))).toBe(true);
-      expect(await list(h)).toEqual({ disabled: false, tickets: [], omitted: 0 });
+      expect(await list(h)).toMatchObject({ disabled: false, tickets: [], omitted: 0 });
     } finally { await h.dispose(); vi.restoreAllMocks(); }
   });
 

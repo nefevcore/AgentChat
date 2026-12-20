@@ -11,7 +11,7 @@
 
 import type { ChatMessage, FileAttachment, InjectCard, Turn, TurnStep } from './types.ts';
 import { VIEWER_ID } from './viewer.ts';
-import { hasInjectCardView } from './injectCardViews.ts';
+import { hasInjectCardView, injectPlacementOf } from './injectCardViews.ts';
 import { probeHit } from './fallback-probes.ts';
 import { pairKey } from 'ac-conv-keys'; // 对桶键词法单源（cr-1238 B4——bucketKey 转发，不再本地镜像）
 
@@ -552,6 +552,15 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         } else {
           askIds.add(askId);
         }
+      }
+      // cr-1890 时间线位卡：注册视图声明 placement:'timeline'（入站消息一类
+      // 「用户侧事实」——右侧气泡，不进 agent 轮链体）→ 不挂轮，独立成 system
+      // 空轮占时间线原位（useTurnDisplayItems 降级位逐卡直出；服务端派生的
+      // anchor / run 归口在此不消费——位置即行时刻）
+      if (injectPlacementOf(card0.kind) === 'timeline') {
+        flush();
+        allTurns.push({ agent_id: 'system', steps: [], final: null, injects: [card0], turnId: card0.key });
+        continue;
       }
       // P3-4（cr-1285）：run 键挂靠——主机制。直播帧与刷新投影行同键
       //（journal-inject 落账恒带 run，context-injected 帧随发），注入卡

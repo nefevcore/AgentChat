@@ -20,16 +20,16 @@
 //     （撕裂尾行不入账、consumed 不越过切片最后一个换行——等补齐换行
 //     再入账；坏 JSON 行跳过但照常消费）。
 //
-// 枚举 = ac-ledger conversationDirs(includeJournalOnly) 同形（viewer 域
-// 在前 + agents/* readdir 序）——本包禁 import ac-ledger 服务面（索引层
-// 与行装配零依赖；cr-1245 B1 起域协议纯库 ac-ledger-core 除外——判据
-// 词汇单源正是拆包目的）；本地实现；指纹公式与 view.ts historyView
-// 逐字节同形（跨互认）。
+// 枚举 = ac-ledger conversationDirs(includeJournalOnly) 同形（重定向表
+// 真身 + agents/* readdir 序——cr-1890 起两侧同认 meta/session-redirects）——
+// 本包禁 import ac-ledger 服务面（索引层与行装配零依赖；cr-1245 B1 起
+// 域协议纯库 ac-ledger-core 除外——判据词汇与寻址契约单源正是拆包目的）；
+// 本地实现；指纹公式与 view.ts historyView 逐字节同形（跨互认）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import { compactionBoundaryOf } from 'ac-ledger-core';
+import { compactionBoundaryOf, sessionRedirectOf } from 'ac-ledger-core';
 
 /** 刷新回执：本次入账行数 + 全量重建的文件路径集 */
 export interface RefreshReport {
@@ -105,19 +105,29 @@ function isSafeId(id: string): boolean {
 }
 
 /** 某会话的全部源目录（域目录存在即算——仅 journal 的域也在列；
- *  cr-998 viewer 域退役——枚举只剩 agents/* readdir 序，与
- *  conversationDirs 同形） */
+ *  cr-998 viewer 域退役——枚举只剩 agents/* readdir 序；cr-1890 起与
+ *  conversationDirs 同认重定向表：真身 session 卷在前、通道通信账 delegation
+ *  卷在后——指纹跨互认要求两侧目录集合同形，少了重定向卷 = 真身变更
+ *  指纹不动、短路吐陈旧视图） */
 function sessionDirs(dataRoot: string, convId: string): string[] {
   if (!isSafeId(convId)) throw new Error('conversationId "' + convId + '" 非法（禁路径分隔 / ..）');
   const out: string[] = [];
   const exists = (dir: string): boolean => fs.existsSync(dir);
+  const root = path.resolve(dataRoot);
+  const inside = (dir: string): boolean => {
+    const rel = path.relative(root, dir);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  const redirect = sessionRedirectOf(dataRoot, convId);
+  if (redirect?.session !== undefined && inside(redirect.session) && exists(redirect.session)) out.push(redirect.session);
   let agents: fs.Dirent[] = [];
   try { agents = fs.readdirSync(path.join(dataRoot, 'agents'), { withFileTypes: true }); } catch { /* 无 agents 域 */ }
   for (const a of agents) {
     if (!a.isDirectory()) continue;
     const dir = path.join(dataRoot, 'agents', a.name, 'sessions', convId);
-    if (exists(dir)) out.push(dir);
+    if (exists(dir) && !out.includes(dir)) out.push(dir);
   }
+  if (redirect?.delegation !== undefined && inside(redirect.delegation) && exists(redirect.delegation) && !out.includes(redirect.delegation)) out.push(redirect.delegation);
   return out;
 }
 

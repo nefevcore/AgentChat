@@ -275,12 +275,62 @@ function summaryRow(r: ViewRow): ViewRow {
   return { ...r, content: '', steps: steps.map((s, i) => summarizeStep(s, i === last)), stepsSummary: true };
 }
 
+/** 通道通信账旧形入站行的正文前缀（cr-1447 前 message 落形：「[入] 昵称: 正文」） */
+const LEGACY_INBOUND_PREFIX = /^\[入\] (.+?): ([\s\S]*)$/;
+
+/** 旧形入站发言行 → context 行（与现行 im-inbound context 行同形；payload 降级：
+ *  平台名 / 平台消息 id 缺席，openid 缺席——发送者昵称从前缀解析） */
+function legacyInboundContextOf(s: SpeechEvent): ContextEvent {
+  const m = LEGACY_INBOUND_PREFIX.exec(s.content);
+  return {
+    kind: 'context', agentId: s.agentId, domain: s.domain,
+    source: 'im-inbound',
+    content: m !== null ? m[2]! : s.content,
+    payload: {
+      channel: s.agentId.startsWith('channel:') ? s.agentId.slice('channel:'.length) : '',
+      direction: 'in',
+      ...(m !== null ? { name: m[1]! } : {}),
+      legacy: true,
+    },
+    messageId: s.messageId,
+    timestamp: s.timestamp,
+    ...(s.requestId !== undefined ? { requestId: s.requestId } : {}),
+    ...(s.seq !== undefined ? { seq: s.seq } : {}),
+    ...(s.deliveredAt !== undefined ? { deliveredAt: s.deliveredAt } : {}),
+    ...(s.delivered !== undefined ? { delivered: s.delivered } : {}),
+    ...(s.attachments !== undefined ? { attachments: s.attachments } : {}),
+  };
+}
+
+/**
+ * 通道通信账行归位（cr-1890）：reception/delegations 卷（cr-1438 双端账本的
+ * 通道侧）随重定向表并入全域读面后，其发言行按投递标记归位——
+ *   · im-outbound（出向回执）：reply / notify 工具事实的通道侧回声——run 轨迹
+ *     已承载（工具卡 + 终稿），视图与摘要都不重投（双份且噪音）；
+ *   · im-inbound 旧形（cr-1447 前 message 落形）：读侧归一为 context 行（与现行
+ *     im-inbound context 行同形——前端同一张入站卡），见 legacyInboundContextOf。
+ * 无通信账行 = 原 fold 直通（零拷贝；factsOf / runs 不动）。
+ */
+export function foldWithoutChannelEcho(fold: SessionFold): SessionFold {
+  if (!fold.speech.some((s) => s.source === 'im-outbound' || s.source === 'im-inbound')) return fold;
+  const speech: SpeechEvent[] = [];
+  const contexts = [...fold.contexts];
+  for (const s of fold.speech) {
+    if (s.source === 'im-outbound') continue;
+    if (s.source === 'im-inbound') { contexts.push(legacyInboundContextOf(s)); continue; }
+    speech.push(s);
+  }
+  return { ...fold, speech, contexts };
+}
+
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {
   // cr-1547：im 档 = user 账本直读（IM 视图 = user 域投递事实流：出站行 +
   // 入站行；轨迹档 = agent 域）——不走下方全域投影。白名单（delivered 词）/
   // 排除法（imRow）双模退役：user 域账本自 cr-1344/1485 起恒持双向投递行，
   // 按域取行即封闭集合。
   if (opts.view === 'im') return foldUserIm(fold);
+  // cr-1890：通道通信账行归位（出向回声剔除 / 旧形入站归一 context）
+  fold = foldWithoutChannelEcho(fold);
   // cr-1133:viewer 端点域判定——对桶键 <agent>~<viewer> 中 'user' 端点的域目录
   //（agents/user）是存量镜像域：speech 镜像行进终稿层（正文事实），但 run 事实
   //（journal）是镜像/迁移产物，webui 视图不重投（正主在 agent 域或已过时）。
@@ -527,6 +577,10 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     dropRows.push({
       role: 'context', content: c.content,
       label: c.label ?? c.source, source: c.source,
+      // cr-1890：结构化载荷与附件随直落卡透传（ViewRow 契约本就声明——
+      // 入站卡 im-inbound 的发送者面 / 图片附件；此前只 run 归口卡与事件行带）
+      ...(c.payload !== undefined ? { payload: c.payload } : {}),
+      ...(c.attachments !== undefined ? { attachments: c.attachments } : {}),
       message_id: c.messageId, timestamp: c.timestamp,
       ...(c.delivery !== undefined ? { delivery: c.delivery } : {}),
       ...(c.origin !== undefined ? { origin: c.origin } : {}),

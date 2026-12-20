@@ -65,7 +65,7 @@ function auxYieldAt(): number {
   return Math.floor(window.innerWidth * AUX_YIELD_RATIO);
 }
 
-/** 列表页签持久化键（agents / sessions / tracking；刷新后保持上次所在列表页） */
+/** 列表页签持久化键（agents / sessions / tracking / reception；刷新后保持上次所在列表页） */
 const PRIMARY_PANEL_KEY = 'agentchat.primaryPanel'; // 2026-09-11 键名随主侧边栏改名（旧键 agentchat.listPanel 弃用——面板选中一次性回落默认）
 
 /** aux 选区持久化键（选区 id；刷新后恢复上次选区。展开状态不持久化——
@@ -75,8 +75,15 @@ const AUX_PANEL_KEY = 'agentchat.auxPanel';
 /** aux 宽度持久化键（用户拖调/铺开过的宽度；刷新保持分屏比例） */
 const AUX_WIDTH_KEY = 'agentchat.auxWidth';
 
-/** 列表槽位页面：agents = Agent/群组列表，sessions = 会话列表，tracking = 运行跟踪（清单面板） */
-type ListPanelId = 'agents' | 'sessions' | 'tracking';
+/** 列表槽位页面：agents = Agent/群组列表，sessions = 会话列表，tracking = 运行跟踪（清单面板），
+ *  reception = 前台（通道 → 判定会话 + 票叶树，cr-1890——面板由 ui-tickets 行经
+ *  primary-sidebar:domain 贡献，壳零域知识） */
+export type ListPanelId = 'agents' | 'sessions' | 'tracking' | 'reception';
+const PRIMARY_PANEL_IDS: ReadonlySet<string> = new Set<ListPanelId>(['agents', 'sessions', 'tracking', 'reception']);
+
+/** 窄屏底部 tab 栏占位的主面板（cr-1890 开放项裁决：前台等新主面板不占 tab——进
+ *  MobileMoreSheet「面板」区；本常量是两侧的唯一分界源） */
+export const MOBILE_TAB_PANELS: ReadonlySet<string> = new Set<string>(['sessions', 'agents', 'tracking']);
 
 /** 缺省面板：sessions（独立会话）——首次启动无记录时默认进入独立会话页
  *  （2026-09-21 首启体验：开箱即会话页；已写过偏好的用户不受影响）。 */
@@ -85,7 +92,7 @@ const DEFAULT_PRIMARY_PANEL: ListPanelId = 'sessions';
 function loadPrimaryPanel(): ListPanelId {
   try {
     const v = localStorage.getItem(PRIMARY_PANEL_KEY);
-    return v === 'sessions' || v === 'tracking' ? v : v === 'agents' ? v : DEFAULT_PRIMARY_PANEL;
+    return v !== null && PRIMARY_PANEL_IDS.has(v) ? v as ListPanelId : DEFAULT_PRIMARY_PANEL;
   } catch { return DEFAULT_PRIMARY_PANEL; }
 }
 
@@ -132,9 +139,15 @@ export const useUiStore = defineStore('ui', () => {
   const primaryVisible = ref(true);
   const primaryWidth = ref(DEFAULT_PRIMARY);
   /** 列表槽位当前展示的页面：agents = Agent/群组列表，sessions = 会话列表（独立会话页），
-   *  tracking = 运行跟踪清单面板；初始化自 localStorage（刷新保持），切换时写回。
-   *  标准模型：活动栏只换侧边栏面板，不直接决定主区 */
+   *  tracking = 运行跟踪清单面板，reception = 前台树；初始化自 localStorage（刷新保持），切换时写回。
+   *  主区落点由面板入口策略决定（cr-1896）：声明 meta.enter 的域面板（agents / sessions /
+   *  reception）进入即落本域上下文，壳 PrimarySidebarHost 执行；未声明的（tracking）
+   *  只换侧边栏、不动主区 */
   const primaryPanel = ref<ListPanelId>(loadPrimaryPanel());
+  /** 入口策略最近进入的面板（cr-1896）：执行器据此区分进面板（切换 / 开页首进——
+   *  收主区覆盖层 + 落点）与同面板重挂载（主栏收起再展开 / 域行重装——只重跑落点，
+   *  修复刷新挤掉前缀外会话后的空态，不动用户打开的覆盖层）；不持久化（开页 = 首进） */
+  const primaryEnteredPanel = ref('');
   // ── 主区「运行矩阵」视图（大画布）：由清单面板入口打开；选中 Agent/群/会话时让位回聊天 ──
   const trackingViewVisible = ref(false);
   // ── 主区「Agent 会话对」只读视角（pair）：矩阵格子/面板运行中行点击进入，
@@ -213,7 +226,8 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   /** 活动栏入口：切换列表槽位页面（点当前页 = 收起/展开，点另一页 = 切换并展开）；页签写回持久化。
-   *  标准模型：活动栏只控制侧边栏，不动主区（矩阵视图/聊天区保持原状） */
+   *  主区不在此处动：面板带入口策略（meta.enter）时由 PrimarySidebarHost 随 domainPanel
+   *  换条目执行落点（cr-1896），壳零域知识 */
   function openPrimaryPanel(panel: ListPanelId) {
     if (primaryPanel.value === panel) {
       togglePrimary();
@@ -494,7 +508,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     // 面板
-    primaryVisible, primaryWidth, primaryPanel,
+    primaryVisible, primaryWidth, primaryPanel, primaryEnteredPanel,
     narrow: narrowRef, mobileMainOpen, pushMainIfNarrow, closeMobileMain,
     trackingViewVisible, pairView, subagentView,
     auxVisible, auxWidth, auxPanel, auxPaneStyle, openAuxPanel, closeAux,

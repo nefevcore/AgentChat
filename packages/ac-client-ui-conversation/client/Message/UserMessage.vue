@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue';
 import type { ChatMessage } from '../types.ts';
-import { Avatar, Chip, Tooltip } from '@agentchat/webui-kit';
+import { Avatar, Chip, Icon, Tooltip, formatRelativeTime } from '@agentchat/webui-kit';
 import { isImageRef, filePreviewUrl } from '../media.ts';
 import { formatAskAnswer, isAskAnswer } from '../feed.ts';
 
@@ -12,6 +12,12 @@ const props = defineProps<{
     senderName?: string;
     /** 分支按钮可见性（single 形态 + 行有服务端锚点时宿主传入 true） */
     showFork?: boolean;
+    /** 用户侧气泡形态（cr-1890）：缺省 = 我（primary-light）；'operator' = 介入——
+     *  运营者在 Agent / 通道开立的会话里发言（会话身份 reception / task）：
+     *  raised 底 + warn 描边 + 发送者行「介入 · <operatorNote> · 时刻」 */
+    variant?: 'operator';
+    /** 介入标注（发送者行）：判定会话「不经判定」/ 任务会话「注入任务」 */
+    operatorNote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -99,7 +105,12 @@ function copyContent() {
     <div class="message-item message-user">
         <div class="user-message">
             <div class="user-msg-body">
-                <div class="user-bubble" :class="{ 'user-bubble--qa': qa }">
+                <!-- 介入发送者行（cr-1890）：身份靠发送者行 + 描边区分——同一右侧位 -->
+                <div v-if="variant === 'operator'" class="user-from">
+                    <Icon name="megaphone" :size="11" />
+                    <span>介入<template v-if="operatorNote"> · {{ operatorNote }}</template><template v-if="message.timestamp"> · {{ formatRelativeTime(message.timestamp) }}</template></span>
+                </div>
+                <div class="user-bubble" :class="{ 'user-bubble--qa': qa, 'user-bubble--operator': variant === 'operator' }">
                     <!-- 编辑模式 -->
                     <div v-if="editing" class="edit-area">
                         <textarea
@@ -258,6 +269,24 @@ function copyContent() {
     background: var(--primary-tint);
     border: 1px solid var(--primary-border-soft);
     box-shadow: none;
+}
+
+/* 介入气泡（cr-1890 三种用户侧气泡之三）：raised 底 + warn 描边（原型 v3
+   .u-bubble.operator）；发送者行 warn 墨色标注「不经判定 / 注入任务」 */
+.user-bubble--operator {
+    background: var(--bg-raised);
+    border: 1px solid rgba(var(--warn-rgb), 0.45);
+    box-shadow: var(--elev-hairline);
+}
+
+.user-from {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 4px 2px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--warn);
 }
 
 .user-qa {

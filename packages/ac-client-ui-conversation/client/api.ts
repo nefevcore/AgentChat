@@ -11,10 +11,12 @@ export * from './draftParking.ts';
 export * from './feed.ts';
 export * from './feedStore.ts';
 export * from './header/headerMenu.ts';
-export type { HeaderWidgetOwnerData } from './useConversationIdentity.ts';
+export type { HeaderWidgetOwnerData, ComposerHintOwnerData } from './useConversationIdentity.ts';
 export * from './historyApi.ts';
 export * from './injectCardViews.ts';
+export * from './sessionRole.ts';
 export * from './messageViews.ts';
+export { isImageRef, filePreviewUrl } from './media.ts'; // cr-1890：注入卡图片面（域行专用卡与 ContextInjectCard 同款缩略图 / 直链）
 export * from './switchTrace.ts';
 export * from './types.ts';
 export { fmtTokenCount } from './tokens.ts'; // cr-1855：token 数 K/M 约化（runview 矩阵上下文 tooltip 复用）

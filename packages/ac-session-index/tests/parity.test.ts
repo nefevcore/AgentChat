@@ -83,6 +83,33 @@ describe('索引 ↔ 单源等价（cr-973 §1.3）', () => {
     }
   });
 
+  it('重定向会话（cr-1890）：索引与 historyView 同认 session-redirects——指纹跨 reception 真身 / 通信账两卷同值', async () => {
+    const root = tmpRoot();
+    await seed(root);
+    const conv = '01a224ab-f29e-760d-a35c-cccae9a87962';
+    fs.mkdirSync(path.join(root, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'meta', 'session-redirects.json'), JSON.stringify({
+      [conv]: { session: 'reception/sessions/' + conv, delegation: 'reception/delegations/' + conv },
+    }));
+    for (const rel of ['reception/sessions/' + conv, 'reception/delegations/' + conv, 'agents/user/sessions/' + conv]) {
+      fs.mkdirSync(path.join(root, rel), { recursive: true });
+      fs.writeFileSync(path.join(root, rel, 'messages.jsonl'), JSON.stringify({ type: 'message', role: 'agent', content: '行', agent_id: rel.startsWith('reception/delegations') ? 'channel:qq' : 'admin', message_id: rel, timestamp: 1 }) + '\n');
+    }
+    const idx = new SessionIndex(path.join(root, 'index', 'session-index.db'));
+    try {
+      const a = idx.fingerprintOf(root, conv);
+      const b = historyView(root, conv);
+      expect(a.fingerprint).toBe(b.fingerprint);
+      expect(a.domains).toEqual(b.domains);
+      // 真身追加 → 两侧指纹同步变化（短路不吐陈旧视图）
+      fs.appendFileSync(path.join(root, 'reception', 'sessions', conv, 'messages.jsonl'), JSON.stringify({ type: 'run-end', run: 'r', finish: 'completed', timestamp: 2 }) + '\n');
+      expect(idx.fingerprintOf(root, conv).fingerprint).toBe(historyView(root, conv).fingerprint);
+      expect(idx.fingerprintOf(root, conv).fingerprint).not.toBe(a.fingerprint);
+    } finally {
+      idx.close();
+    }
+  });
+
   it('折叠等价：assembleSessionView 带索引钩子与全扫回落 records 深等（索引行摘除语义）', async () => {
     const root = tmpRoot();
     await seed(root);

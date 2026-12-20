@@ -41,6 +41,13 @@ import IconArrowUp from '~icons/lucide/arrow-up';
 import IconMousePointerClick from '~icons/lucide/mouse-pointer-click';
 import IconKeyboard from '~icons/lucide/keyboard';
 import IconCornerDownLeft from '~icons/lucide/corner-down-left';
+// 前台（reception）象形（cr-1890）：铃铛 = 活动栏入口 / 空态；票根 = 票叶；
+// 收件盘 = 入站消息卡；扩音器 = 运营者介入；右下折角 = 多派活钻取
+import IconBell from '~icons/lucide/bell';
+import IconTicket from '~icons/lucide/ticket';
+import IconInbox from '~icons/lucide/inbox';
+import IconMegaphone from '~icons/lucide/megaphone';
+import IconCornerDownRight from '~icons/lucide/corner-down-right';
 import IconGlobe from '~icons/lucide/globe';
 import IconCheck from '~icons/lucide/check';
 import IconPlay from '~icons/lucide/play';
@@ -206,6 +213,11 @@ export const iconMap: Record<string, Component> = {
   'mouse-pointer-click': IconMousePointerClick,
   keyboard: IconKeyboard,
   'corner-down-left': IconCornerDownLeft,
+  'corner-down-right': IconCornerDownRight, // 多派活票钻取（前台树，cr-1890）
+  bell: IconBell,
+  ticket: IconTicket,
+  inbox: IconInbox,
+  megaphone: IconMegaphone,
   globe: IconGlobe,
   check: IconCheck,
   play: IconPlay,

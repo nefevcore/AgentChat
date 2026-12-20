@@ -6,11 +6,12 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { Avatar, Icon } from '@agentchat/webui-kit';
-import { useActivityBarActions, type ActivityBarActionDef } from './activityBarActions.ts';
+import { useActivityBarActions, usePrimaryPanelBadges, type ActivityBarActionDef } from './activityBarActions.ts';
+import type { ListPanelId } from './uiStore.ts';
 import { createBackupRunner, checkUpdateOnce } from './systemActions.ts';
 
 const emit = defineEmits<{
-  (e: 'openPrimaryPanel', panel: 'agents' | 'sessions' | 'tracking'): void;
+  (e: 'openPrimaryPanel', panel: ListPanelId): void;
   (e: 'openGlobalSettings'): void;
   (e: 'openAgentSettings'): void;
   (e: 'showVersion'): void;
@@ -19,7 +20,7 @@ const emit = defineEmits<{
 defineProps<{
   primaryVisible: boolean;
   /** 列表槽位当前页面（活动栏高亮用） */
-  primaryPanel: 'agents' | 'sessions' | 'tracking';
+  primaryPanel: ListPanelId;
 }>();
 
 const clientCtx = useClientContext();
@@ -33,6 +34,8 @@ const currentAgentName = computed(() => roster?.getAgentName(VIEWER_ID.value) ||
 
 // activity-bar:plugin-actions 贡献面（ctx 参数化解析——order 升序稳定）
 const sortedActivityBarActions = useActivityBarActions(clientCtx);
+// 主面板徽章（primary-sidebar:domain 贡献 meta.badge 供数——cr-1890；壳零域知识）
+const primaryBadges = usePrimaryPanelBadges(clientCtx);
 
 // activity-bar:more-menu 贡献面（cr-301：更多菜单数据席位——两项硬编码之后按 order 升序追加）
 const moreMenuItems = computed(() => {
@@ -118,6 +121,14 @@ onUnmounted(() => {
     <button class="activity-bar-btn" :class="{ active: primaryVisible && primaryPanel === 'sessions' }" aria-label="会话列表" title="会话列表" @click="emit('openPrimaryPanel', 'sessions')">
       <Icon name="message-circle" :size="22" />
       <span v-if="unread && unread.sessionsTotal() > 0" class="activity-badge">{{ unread.sessionsTotal() > 99 ? '99+' : unread.sessionsTotal() }}</span>
+    </button>
+
+    <!-- 前台（reception · cr-1890）：通道 → 判定会话 + 票叶树（ui-tickets 行经
+         primary-sidebar:domain 贡献面板，壳零域知识）；徽章 = 域面板 meta.badge
+         （等人中票数——与 aux rail.badge 同契约，壳安全求值） -->
+    <button class="activity-bar-btn" :class="{ active: primaryVisible && primaryPanel === 'reception' }" aria-label="前台" title="前台 · 任务（等人置顶）" @click="emit('openPrimaryPanel', 'reception')">
+      <Icon name="bell" :size="22" />
+      <span v-if="primaryBadges.reception" class="activity-badge">{{ primaryBadges.reception }}</span>
     </button>
 
     <!-- 运行跟踪入口已迁辅助活动栏（aux 'tracking' 选区 rail 按钮，A5）——

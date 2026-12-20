@@ -1,7 +1,7 @@
 # Super-agent 架构（superagent-architecture）
 
 > 性质：域深设计——super-agent 的结构、不变量与边界：以判定会话（前台，reception）为中枢、reception 持有任务账的事件驱动多 Agent 架构。本文只写决策与理由；实现细节在 [superagent-tickets-plan.md](superagent-tickets-plan.md)，通道机制在 [inbound-channel-plan.md](inbound-channel-plan.md)。
-> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）· cr-1616 2026-12-06 结局口径改词 `completed`（§4.2 #4——run 收束词表统一）· cr-1622 2026-12-06 对账补结（§4.2 #1、§4.3——丢帧的收束连回程一起补，配对表不再等超时）· cr-1624 2026-12-06 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）· cr-1861 2026-12-19 定时唤醒经判定的 reception 落点随全局定时任务退役（§三 定时唤醒行、§五 G4 缺口重开）。
+> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）· cr-1616 2026-12-06 结局口径改词 `completed`（§4.2 #4——run 收束词表统一）· cr-1622 2026-12-06 对账补结（§4.2 #1、§4.3——丢帧的收束连回程一起补，配对表不再等超时）· cr-1624 2026-12-06 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）· cr-1861 2026-12-19 定时唤醒经判定的 reception 落点随全局定时任务退役（§三 定时唤醒行、§五 G4 缺口重开）· cr-1890 2026-12-19 前台会话入口落地（§五 G6：aux 注意力面板退役，改主侧边栏前台树 + 判定会话可从 WebUI 打开介入——reception-web-entry-plan §七）
 > 读者：动判定会话 / 任务账 / 配对表 / 事件接入的人；评估「系统里哪些路径受结构化分派保护」的人。
 
 ## 〇、一句话
@@ -152,7 +152,7 @@ Ticket
 | G3 | 无结构化直通 | `InboundMessage` 线程键 + Ticket `thread` 字段（落地 cr-1602） |
 | G4 | 定时唤醒不经判定 | 曾落地 cr-1604（`TimerAction.to:'reception'` + `channel` 投判定会话、缺省 queue）；**随全局定时条目退役（cr-1861）**——缺口重开：定时唤醒恒直投自会话，由 Agent 自判 |
 | G5 | 无任务级看护 | 任务账旁策略模块（落地 cr-1603） |
-| G6 | 无注意力面板 | 前端行读 `inbound/tickets` RPC（落地 cr-1605：`ac-client-ui-tickets` aux 选区） |
+| G6 | 无注意力面板 | 前端行读 `inbound/tickets` RPC（落地 cr-1605：`ac-client-ui-tickets` aux 选区 → cr-1890 改主侧边栏前台树：活动栏第四面板 `reception`——通道根 → 判定会话 + 票叶、票行钻会话，aux 选区退役；回执带 `reception[]` / `channels[]` 判定会话与通道索引） |
 | G7 | 执行面边界 | 现状即正确，补测试锁住（落地 cr-1606：worker `runMeta` 不含 `inboundRequestId`） |
 
 交付项、分批与验证目标见 [superagent-tickets-plan.md](superagent-tickets-plan.md)；G0–G7 均已落地（批次 → CR 对应该档 §四）。
@@ -170,4 +170,4 @@ Ticket
 
 概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）；原型 Ticket 自带 Engine / 事务 / SQLite 并独立成域，本档只取一张账。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`；各版裁决的来龙去脉见 `cr/logs/cr-1582` / `cr-1584` / `cr-1592`。
 
-> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）；cr-1616 结局口径改词 completed（§4.2 #4——run 收束词表统一）；cr-1622 对账补结（§4.2 #1、§4.3——配对表侧对账落地，任务账单边 reconcile 退役）；cr-1624 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）。
+> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）；cr-1616 结局口径改词 completed（§4.2 #4——run 收束词表统一）；cr-1622 对账补结（§4.2 #1、§4.3——配对表侧对账落地，任务账单边 reconcile 退役）；cr-1624 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）；cr-1890 前台会话入口（G6 改写）

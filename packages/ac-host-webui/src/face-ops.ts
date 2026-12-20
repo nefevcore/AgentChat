@@ -1057,7 +1057,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   const replayTokensOf = (conversationId: string, agentId: string | undefined): number => {
     let total = 0;
     let agentRows = 0;
-    for (const dir of conversationDirs(deps.dataRoot, conversationId, { includeJournalOnly: true })) {
+    for (const dir of conversationDirs(deps.dataRoot, conversationId, { includeJournalOnly: true, redirect: 'session' })) {
       const domain = path.basename(path.dirname(path.dirname(dir)));
       // cr-1344：user 域（收信账本）不进 LLM 回放计量——foldLlmReplay 单域
       // 读语义对齐（回放占用 = agent 域事实；user 域行是投递镜像，计入即双计）

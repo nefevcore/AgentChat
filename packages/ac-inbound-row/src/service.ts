@@ -94,6 +94,13 @@ export interface InboundRowOptions {
   runStateSnapshot?: () => Map<string, { conversations: ReadonlyArray<CustodyBucket> }> | null;
 }
 
+/** 判定会话登记 origin 词形前缀（前端 sessionRoleOf 识别「判定会话」的契约面；userIsolation 时 key = channel:openid） */
+const RECEPTION_SESSION_ORIGIN_PREFIX = 'agent:inbound-';
+/** 判定会话登记身份（registerReceptionSession 入参——配置在场 / 存量回落两源同形；cr-1890） */
+interface ReceptionIdent {
+  agentId: string;
+  workspaceId?: string;
+}
 /** 每次 reload 的通道运行时 */
 interface ChannelRuntime {
   cfg: InboundChannelConfig;
@@ -507,8 +514,8 @@ export class InboundService extends Service {
   // cr-1500：digesting Map 退役（层4→层1）——通知在飞集合 = table.digestingFor()
   // 派生（completed ∧ 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），表即真相源。
   // notifiedAt/lastReplyText 已随 PairingRecord 落行，重启不清零。
-  /** 判定会话挂靠已发（cr-1451：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
-  private readonly receptionWsHooked = new Set<string>();
+  /** 判定会话登记已发（cr-1451 / cr-1890：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
+  private readonly receptionRegistered = new Set<string>();
   /** 入站合并缓冲（cr-1455）：bufferKey → 待投递批次 + 窗口定时器 */
   private readonly deliveryBuffers = new Map<string, { items: DeliveryItem[]; timer: ReturnType<typeof setTimeout> | null }>();
   /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
@@ -673,6 +680,13 @@ export class InboundService extends Service {
       this.startChannel(cfg);
     }
     this.syncTicketLedger();
+    // cr-1890 存量判定会话补登记：receptionConvs 全量过一遍登记钩（幂等——
+    // 已登记 / 本进程已发即零动作；通道未启动的存量键也入册，WebUI 前台树
+    // 经注册表打开）。cfg 缺席（通道已删）时仍登记：判定者取 meta 既有值
+    for (const [key, uuid] of this.receptionConvs) {
+      const ident = this.receptionIdentOf(this.cfgOfKey(key), uuid);
+      if (ident !== undefined) this.registerReceptionSession(uuid, key, ident);
+    }
   }
 
   private startChannel(cfg: InboundChannelConfig): void {
@@ -2148,9 +2162,10 @@ export class InboundService extends Service {
       // 铸造的）——幂等补 delegation 条目（registerSessionRedirect 内部判
       // both 完整即返回，故每次调用零开销）
       this.registerSessionRedirect(existing);
-      // cr-1451 存量判定会话幂等补工作区挂靠（session.register 首见固化——
-      // 已登记则零动作）
-      this.hookReceptionWorkspace(existing, cfg ?? this.cfgOfKey(key), key);
+      // cr-1451 / cr-1890 存量判定会话幂等补登记（session.register 首见固化——
+      // 已登记则零动作；无工作区配置也入册——WebUI 前台树经 singles/get 打开）
+      const ident = this.receptionIdentOf(cfg ?? this.cfgOfKey(key), existing);
+      if (ident !== undefined) this.registerReceptionSession(existing, key, ident);
       return existing;
     }
     const uuid = issueConversationId();
@@ -2160,8 +2175,9 @@ export class InboundService extends Service {
       fs.writeFileSync(this.receptionFile(), JSON.stringify(Object.fromEntries(this.receptionConvs), null, 2), 'utf8');
     } catch { /* 落盘失败不阻断（内存态可用） */ }
     this.registerSessionRedirect(uuid);
-    // cr-1451 判定会话挂靠工作区（新铸与存量同钩；装配期 cfg 直传）
-    this.hookReceptionWorkspace(uuid, cfg ?? this.cfgOfKey(key), key);
+    // cr-1451 判定会话挂靠工作区 / cr-1890 恒登记（新铸与存量同钩；装配期 cfg 直传）
+    const ident = this.receptionIdentOf(cfg ?? this.cfgOfKey(key), uuid);
+    if (ident !== undefined) this.registerReceptionSession(uuid, key, ident);
     return uuid;
   }
 
@@ -2431,31 +2447,44 @@ export class InboundService extends Service {
   }
 
   /**
-   * 判定会话挂靠工作区（cr-1451）：session.register 带 workspaceId（与
-   * WebUI / dispatch new 同链）——手册 skill 跟工作区走（conversationWorkspaceRoot
-   * → discoverWorkspaceSkills，切判定 Agent 不丢），沙箱允许根同受约束。
-   * session.register 首见固化 → 幂等（已登记零动作）。fail-soft：登记
-   * 失败不阻断判定（仅丢挂靠）。
+   * 判定会话登记（cr-1451 挂靠工作区 → cr-1890 恒登记）：session.register
+   * 把判定会话写进 singles 注册表（meta/sessions/<uuid>.json）——WebUI 前台树
+   * 经 singlesBoard.selectSingle → singles/get 打开判定会话，不在册 = 打不开；
+   * 配了 receptionWorkspace 则同链挂靠（手册 skill 跟工作区走：
+   * conversationWorkspaceRoot → discoverWorkspaceSkills，切判定 Agent 不丢，
+   * 沙箱允许根同受约束）。origin 词形 `agent:inbound-<key>` 是前端识别
+   * 「判定会话」的登记面契约（userIsolation 时 key = channel:openid）。
+   * 首见固化 → 幂等（已登记零动作）。fail-soft：登记失败不阻断判定。
    */
-  private hookReceptionWorkspace(uuid: string, cfg: InboundChannelConfig | undefined, key: string): void {
-    // cfg 直传（装配期 runtimes 尚未 set 本通道——表查会漏；装配后回查）
-    const eff = cfg ?? this.cfgOfKey(key);
-    if (eff === undefined) return;
-    const wsId = eff.receptionWorkspace;
-    const agentId = eff.receptionAgentId;
-    if (wsId === undefined || this.desk === undefined) return;
-    if (this.receptionWsHooked.has(uuid)) return; // 进程内一次（幂等防抖）
+  private registerReceptionSession(uuid: string, key: string, ident: ReceptionIdent): void {
+    if (this.desk === undefined) return;
+    if (this.receptionRegistered.has(uuid)) return; // 进程内一次（幂等防抖）
     this.desk.handle({
       svc: 'session.register',
       reqId: 'inbound-reception-reg-' + issueRequestId(),
       payload: {
-        id: uuid, agentId,
-        origin: 'agent:inbound-' + key,
-        participants: [agentId],
-        workspaceId: wsId,
+        id: uuid, agentId: ident.agentId,
+        origin: RECEPTION_SESSION_ORIGIN_PREFIX + key,
+        participants: [ident.agentId],
+        // 契约 C4 词形：'<channelId>@<openid>'（共享前台无用户身份只给 channelId）
+        channel: key.includes(':') ? key.replace(':', '@') : undefined,
+        ...(ident.workspaceId !== undefined ? { workspaceId: ident.workspaceId } : {}),
       },
-    }, undefined).catch(() => { /* 挂靠失败不阻断判定 */ });
-    this.receptionWsHooked.add(uuid);
+    }, undefined).catch(() => { /* 登记失败不阻断判定 */ });
+    this.receptionRegistered.add(uuid);
+  }
+
+  /**
+   * 判定会话登记身份：cfg 在场取通道配置（cfg 直传——装配期 runtimes 尚未
+   * set 本通道，表查会漏；装配后回查）；通道已删的存量键回落注册表既有
+   * meta 的 agentId（判定者不可辨 = 不登记，不凭空捏造）。
+   */
+  private receptionIdentOf(cfg: InboundChannelConfig | undefined, uuid: string): ReceptionIdent | undefined {
+    if (cfg !== undefined) {
+      return { agentId: cfg.receptionAgentId, ...(cfg.receptionWorkspace !== undefined ? { workspaceId: cfg.receptionWorkspace } : {}) };
+    }
+    const agentId = agentOfConversation(this.dataRoot, uuid);
+    return agentId === null ? undefined : { agentId };
   }
 
   /**
@@ -2761,11 +2790,13 @@ export class InboundService extends Service {
    *   {action:'list', channel?, openid?, thread?, limit?}  按范围列票（等人置顶；thread = 按线程键过滤，cr-1602）；action 缺省即 list
    *   {action:'stop',  ticketId}                   撤回
    *   {action:'retry', ticketId}                   请判定者续投
-   * 账停用 → 一律 {disabled:true}（§3.7）。
+   * 账停用 → {disabled:true}（§3.7）；list 回执恒带 reception[]（判定会话索引）
+   * 与 channels[]（通道索引）——前台树在账停用时仍画根 + 判定会话叶（cr-1890）。
    */
   private async ticketsRpc(p: unknown): Promise<Record<string, unknown>> {
     const tickets = this.tickets;
-    if (tickets === undefined) return { disabled: true };
+    const index = { reception: this.receptionIndex(), channels: this.channelIndex() };
+    if (tickets === undefined) return { disabled: true, ...index };
     const a = (p ?? {}) as { action?: unknown; ticketId?: unknown; channel?: unknown; openid?: unknown; thread?: unknown; limit?: unknown };
     const action = typeof a.action === 'string' && a.action !== '' ? a.action : 'list';
     if (action === 'list') {
@@ -2774,12 +2805,17 @@ export class InboundService extends Service {
       const thread = typeof a.thread === 'string' && a.thread !== '' ? a.thread : undefined;
       const limit = typeof a.limit === 'number' && a.limit > 0 ? Math.min(Math.floor(a.limit), TICKETS_RPC_MAX) : TICKETS_RPC_MAX;
       // 范围过滤 / 等人置顶 / 截断计数走 forScope；读面回完整票面（投影行是判定输入的
-      // 压缩形——诊断与控面要 requestId / runId / 结局原因）
+      // 压缩形——诊断与控面要 requestId / runId / 结局原因）。派活条目补执行者
+      // agentId（注册表 meta——前台树叶行 / 钻取浮层显示执行者；账面不存）
       const proj = tickets.forScope(channel, openid, limit, thread);
       return {
         disabled: false,
-        tickets: proj.tickets.map((t) => tickets.get(t.ticketId)).filter((t) => t !== undefined),
+        tickets: proj.tickets
+          .map((t) => tickets.get(t.ticketId))
+          .filter((t) => t !== undefined)
+          .map((t) => this.withDispatchAgents(t)),
         omitted: proj.omitted,
+        ...index,
       };
     }
     const ticketId = typeof a.ticketId === 'string' && a.ticketId !== '' ? a.ticketId : undefined;
@@ -3620,6 +3656,52 @@ export class InboundService extends Service {
   }
 
   // ---------------- 诊断面（RPC / 工具共用） ----------------
+
+  /** 票面读侧补执行者：派活条目带 agentId（注册表 meta；不可辨 = 不带） */
+  private withDispatchAgents(t: Ticket): Record<string, unknown> {
+    return {
+      ...t,
+      dispatches: t.dispatches.map((d) => {
+        const agentId = agentOfConversation(this.dataRoot, d.conversationId);
+        return agentId === null ? { ...d } : { ...d, agentId };
+      }),
+    };
+  }
+
+  /**
+   * 判定会话索引（cr-1890 前台树读面）：receptionConvs 全表——key = channelId
+   * 或 channel:openid（userIsolation），每键一条 { key, conversationId, agentId,
+   * channel, openid? }；判定者取通道配置，通道已删的存量键回落注册表 meta。
+   */
+  private receptionIndex(): Array<Record<string, unknown>> {
+    const out: Array<Record<string, unknown>> = [];
+    for (const [key, conversationId] of this.receptionConvs) {
+      const at = key.indexOf(':');
+      const channel = at > 0 ? key.slice(0, at) : key;
+      const cfg = this.cfgOfKey(key);
+      const agentId = cfg?.receptionAgentId ?? agentOfConversation(this.dataRoot, conversationId);
+      if (agentId === null) continue; // 判定者不可辨 = 不列（不凭空捏造）
+      out.push({
+        key,
+        conversationId,
+        agentId,
+        channel,
+        ...(at > 0 ? { openid: key.slice(at + 1) } : {}),
+      });
+    }
+    return out;
+  }
+
+  /** 通道索引（cr-1890 前台树根）：在场运行时通道 { id, adapter, running, receptionAgentId, userIsolation } */
+  private channelIndex(): Array<Record<string, unknown>> {
+    return [...this.runtimes.values()].map((rt) => ({
+      id: rt.cfg.id,
+      adapter: rt.cfg.adapter,
+      running: true,
+      receptionAgentId: rt.cfg.receptionAgentId,
+      ...(rt.cfg.userIsolation === true ? { userIsolation: true } : {}),
+    }));
+  }
 
   /** 通道状态快照（inbound/list） */
   status(): Array<Record<string, unknown>> {

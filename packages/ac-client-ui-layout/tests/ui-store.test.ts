@@ -326,6 +326,20 @@ describe('持久化往返（localStorage 刷新保持）', () => {
     expect(ui2.primaryPanel).toBe('tracking');
   });
 
+  it('reception 主面板（cr-1890）：持久化键 agentchat.primaryPanel=reception 刷新保持；存量脏值回落缺省', () => {
+    const ui = useUiStore();
+    ui.openPrimaryPanel('reception');
+    expect(store.get('agentchat.primaryPanel')).toBe('reception');
+    setActivePinia(createPinia());
+    expect(useUiStore().primaryPanel).toBe('reception');
+    // 再点当前页签 = 收起（toggle 语义与其他面板同）
+    useUiStore().openPrimaryPanel('reception');
+    expect(useUiStore().primaryVisible).toBe(false);
+    store.set('agentchat.primaryPanel', 'bogus');
+    setActivePinia(createPinia());
+    expect(useUiStore().primaryPanel).toBe('sessions');
+  });
+
   it('auxWidth 超界回落 DEFAULT_AUX（脏值防御）', () => {
     store.set('agentchat.auxWidth', '99999');
     setActivePinia(createPinia());

@@ -15,7 +15,7 @@ import { UNCOMMITTED_TOOL_ERROR, readLedger } from './reader.ts';
 import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, isArchiveReviewResidue, rowShadowedBy, stepBucketKeyer } from './fold.ts';
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
 import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
-import type { RunFinish } from 'ac-ledger-core';
+import { sessionRedirectTable, type RunFinish, type SessionRedirectTable } from 'ac-ledger-core';
 import { readDomainFacts, type RunFactsV2 } from './events-v2.ts';
 import { readAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { normalizeAttachments, type LedgerRow, type LedgerDeliverRow, type LedgerAttachment, type JournalInject, type RunUsage } from './records.ts';
@@ -108,8 +108,7 @@ export type SessionRole = 'session' | 'delegation';
 /** inbox 盘面快照（cr-1629）：会话 uuid → inbox 信 id 集（readdir 序，仅 .json） */
 export type InboxSnapshot = ReadonlyMap<string, readonly string[]>;
 
-/** 会话重定向表（meta/session-redirects.json 读面形状——cr-1437 寻址契约） */
-type RedirectTable = Map<string, { session?: string; delegation?: string }>;
+
 
 export class LedgerService extends Service {
   private dataRoot: string;
@@ -124,10 +123,6 @@ export class LedgerService extends Service {
   private displayNames = new Map<string, string | undefined>();
   private displayNameResolver: ((agentId: string) => string | undefined) | undefined;
   private writers = new Map<string, LedgerWriter>();
-  /** 重定向表缓存（cr-1437）：uuid → 视角重定向。表只增不改（宿主通道行写，
-   *  本壳只读）——缓存无失效问题，miss 重读一次盘面。 */
-  private redirectCache: Map<string, { session?: string; delegation?: string }> | undefined;
-  private redirectTableMtime = -1;
   /** run 收束计量缓存（runId → meter——settleRun 时随 journal-settled 落账
    * + 发 usage 计量帧；after-run 先于 settle 到达的时序桥）。stepCache =
    * 步级缓存序列（KV 走势步粒度——随 usage 信带出宿主，cr-714） */
@@ -336,43 +331,16 @@ export class LedgerService extends Service {
 
   /** resolveDir 本体（表已取好）：批量枚举面（inboxSnapshot）对全量 uuid 复用
    *  同一份表——redirectTable 每次调用都 stat 表文件，逐 uuid 取表 = 会话数次 stat */
-  private resolveDirIn(table: RedirectTable, role: SessionRole, uuid: string): string {
+  private resolveDirIn(table: SessionRedirectTable, role: SessionRole, uuid: string): string {
     const hit = table.get(uuid);
     const dir = role === 'session' ? hit?.session : hit?.delegation;
     return dir ?? path.join(this.layoutRoot(role), uuid);
   }
 
-  /** 重定向表读面（meta/session-redirects.json——跨进程单源；只增不改语义
-   *  见 cr-1437）：轻缓存——载入后表增长靠 miss 重读（载入时刻 + 3s 节流，
-   *  防扫描循环高频重读）。表缺席/损坏 = 空（回退布局根——不 fail，旧
-   *  会话照常；缺席的后果由通道行启动一致性校验兜底）。 */
-  private redirectTable(): RedirectTable {
-    const file = path.join(this.dataRoot, 'meta', 'session-redirects.json');
-    try {
-      const stat = fs.statSync(file);
-      // mtime 前进 = 表增长（只增语义）——立即重读，不被节流挡
-      if (this.redirectCache !== undefined && stat.mtimeMs > this.redirectTableMtime) {
-        // fallthrough 重读
-      } else if (this.redirectCache !== undefined) {
-        return this.redirectCache;
-      }
-      this.redirectTableMtime = stat.mtimeMs;
-    } catch { /* 缺席 = 空表 */ }
-    const out = new Map<string, { session?: string; delegation?: string }>();
-    try {
-      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-      for (const [uuid, v] of Object.entries(raw)) {
-        if (v === null || typeof v !== 'object' || Array.isArray(v)) continue;
-        const rec: { session?: string; delegation?: string } = {};
-        const s = (v as Record<string, unknown>).session;
-        const d = (v as Record<string, unknown>).delegation;
-        if (typeof s === 'string' && s !== '') rec.session = path.resolve(this.dataRoot, s);
-        if (typeof d === 'string' && d !== '') rec.delegation = path.resolve(this.dataRoot, d);
-        out.set(uuid, rec);
-      }
-    } catch { /* 损坏 = 空表（fail-soft：回退布局根） */ }
-    this.redirectCache = out;
-    return out;
+  /** 重定向表读面（cr-1437 寻址契约——cr-1890 并源 ac-ledger-core redirect：
+   *  mtime 键轻缓存，表增长即重读；缺席/损坏 = 空表回退布局根）。 */
+  private redirectTable(): SessionRedirectTable {
+    return sessionRedirectTable(this.dataRoot);
   }
 
   /** writer 注册表（per-conversation 惰性；participants/kind 首建生效。

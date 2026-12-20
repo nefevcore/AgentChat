@@ -100,6 +100,18 @@ declare module 'ac-client-slots' {
      *  求值函数，与 header-widget 同一份 { form, agentId, conversationId,
      *  single } 按形态自 gate〕，order 升序稳定；activity-bar:more-menu 同构） */
     'conversation:header-menu': { kind: 'list'; data: true; public: true };
+    /** 输入上下文提示位（cr-1890）：ChatInput 工具栏左段 chip 位——域行按会话身份
+     *  供「发这句话意味着什么」的上下文 chip（如前台判定会话「介入 · 不经判定」/
+     *  任务会话「→ tk-xxx · steer」）；三态契约同 dock：null/空 = 不渲染。
+     *  ownerProps = { form, conversationId, single }（贡献按形态自取自gate） */
+    'conversation:composer-hint': {
+      kind: 'list';
+      props: {
+        form: 'direct' | 'group' | 'single';
+        conversationId?: string | null;
+        single?: unknown;
+      };
+    };
     /** final 消息整卡视图（keyed final-view——D9/S2；M30 D1 elect 扶正） */
     'message:final-view': { kind: 'list'; elect: true };
     /** 注入卡视图（cr-765 #4/§1.8：keyed by kind——conversation 出厂通用卡
@@ -271,6 +283,14 @@ export const conversationClientPlugin = clientPlugin({
       data: true,
       public: true,
       description: '会话头溢出菜单项位（cr-1799 窄屏折叠：视图组之后按 order 升序追加——宿主渲染按钮，贡献供 meta.def {id,label,icon?,danger?,onClick} 或 owner 上下文求值函数〔null = 本形态不画〕；确认弹窗等有态面仍住贡献行组件）',
+    });
+    // 输入上下文提示位（cr-1890 前台会话入口）：ChatInput 工具栏左段——域行按会话
+    // 身份供 chip（ownerProps = { form, conversationId, single }，贡献按形态自取
+    // 自gate；三态契约同 dock：null/空 = 不渲染）
+    ctx.slots.declare({
+      key: 'conversation:composer-hint',
+      kind: 'list',
+      description: '输入上下文提示位（composer 工具栏左段 chip：域行按会话身份供「发这句话意味着什么」——前台判定会话「介入 · 不经判定」/ 任务会话「→ tk-xxx · steer」；cr-1890）',
     });
     // 内置 final 消息视图出厂批次（D9：message:final-view keyed seat）
     for (const def of BUILTIN_MESSAGE_VIEWS) {

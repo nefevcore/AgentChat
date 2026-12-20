@@ -11,6 +11,7 @@ import { discoverPoolModels, poolModelEntries, poolModelGroups, poolModelReachab
 import { VIEWER_ID } from './viewer.ts';
 import type { FileAttachment } from './types.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
+import type { ComposerHintOwnerData } from './useConversationIdentity.ts';
 
 // cr-1058 草稿哨兵：字面量内联（本体住 singles/client/pending.ts）。跨包值导入
 // 会造 bundle 模块环 conversation → singles → conversation——模块系统 CJS 环
@@ -26,6 +27,7 @@ import { isImageRef, filePreviewUrl, contentHash12, maybeCompressImage } from '.
 import { fetchSkills, type SkillsResult } from 'ac-client-ui-skill/client/api';
 import { detectMention, replaceMentionToken, mentionMatches, formatFileMention, buildSessionMentionCandidates, type MentionTrigger } from './mention.ts';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { SlotOutlet } from 'ac-client-ui-renderer/client/api';
 import { loadSessionDefaults } from './sessionDefaults.ts';
 import { BROWSER_TIER_OPTIONS, EFFORT_OPTIONS, TOOL_MODE_OPTIONS as TOOL_MODE_BASE, type ComposeEffort, type ComposeBrowserTier, type ComposeToolMode } from './composeOptions.ts';
 
@@ -1297,6 +1299,13 @@ function ensureFileBrowse(): void {
 /** 群聊上下文（自定义 onSend）：会话域本地命令不适用（interrupt/archive
  *  均按 pair/single 会话键路由），只保留 /goal 脚手架与 /timer 入口 */
 const isGroupCtx = computed(() => !!props.onSend);
+/** composer-hint 席位 owner 上下文（conversation:composer-hint SlotOutlet data）：
+ *  贡献按形态自取自gate；single 携注册表身份（origin——会话身份派生源） */
+const hintData = computed<ComposerHintOwnerData>(() => ({
+  form: isGroupCtx.value ? 'group' : props.single ? 'single' : 'direct',
+  conversationId: props.single?.id ?? null,
+  single: props.single ?? null,
+}));
 
 const slashGroups = computed<MentionGroup[]>(() => {
   if (mention.value?.kind !== 'slash') return [];
@@ -1980,6 +1989,11 @@ function onThumbError(i: number) {
           </Transition>
           </Teleport>
         </div>
+
+        <!-- 输入上下文提示位（conversation:composer-hint，cr-1890）：域行按会话身份
+             供 chip——前台判定会话「介入 · 不经判定 · 不进账」/ 任务会话
+             「→ tk-xxx · steer」「作答 = 替用户答复」；三态契约同 dock（null/空 = 不渲染） -->
+        <SlotOutlet name="conversation:composer-hint" :data="hintData" />
       </div>
 
       <div class="toolbar-right">

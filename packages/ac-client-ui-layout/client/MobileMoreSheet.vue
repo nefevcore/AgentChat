@@ -4,10 +4,12 @@
 TabBar「更多」的承载，三段：
   ① 头像行（点按 = openAgentSettings(viewer)，同 ActivityBar 头像钮）；
   ② 常用项（主题切换/全局设置/数据备份/检查更新）；
-  ③ 面板区（cr-30）：aux 选区全量入口（auxSidebarRailDefs——各域行
-     声明的 rail 资产 + available 谓词；含 badge）。窄屏辅助活动栏不渲染
-     （Phase①），此区是九个选区在手机端的唯一入口；点按 → openAuxPanel
-     （域侧激活 + 显式置位 + 展开）→ AuxSidebarHost 窄屏全屏 Sheet 呈现。
+  ③ 面板区：主面板入口（cr-1890：不占底部 tab 的 primary-sidebar:domain 贡献
+     ——前台 reception 等；点按 → openPrimaryPanel 整页切换）+ aux 选区全量
+     入口（cr-30：auxSidebarRailDefs——各域行声明的 rail 资产 + available
+     谓词；含 badge）。窄屏辅助活动栏不渲染（Phase①），此区是九个选区在
+     手机端的唯一入口；点按 → openAuxPanel（域侧激活 + 显式置位 + 展开）→
+     AuxSidebarHost 窄屏全屏 Sheet 呈现。
   ④ 插件动作（activity-bar:plugin-actions 数据席同款消费）。
 形态 = webui-kit Sheet 原语（Teleport + 底部滑入 ≤200ms）。
 -->
@@ -15,9 +17,9 @@ TabBar「更多」的承载，三段：
 import { ref, computed, inject, watch, onMounted, onBeforeUnmount } from 'vue';
 import { Avatar, Icon, Sheet } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
-import { useUiStore } from './uiStore.ts';
-import { useActivityBarActions, type ActivityBarActionDef } from './activityBarActions.ts';
-import { auxSidebarRailDefs, auxBadgeText, type AuxSidebarPanelDef } from './auxSidebarViews.ts';
+import { useUiStore, MOBILE_TAB_PANELS, type ListPanelId } from './uiStore.ts';
+import { useActivityBarActions, usePrimaryPanelMetas, type ActivityBarActionDef } from './activityBarActions.ts';
+import { auxSidebarRailDefs, auxBadgeText, badgeTextOf, type AuxSidebarPanelDef } from './auxSidebarViews.ts';
 import { createBackupRunner, checkUpdateOnce } from './systemActions.ts';
 
 const props = defineProps<{ visible: boolean }>();
@@ -31,6 +33,7 @@ const themeSvc = clientCtx?.theme;
 const currentAvatar = computed(() => roster?.getAgentAvatar(VIEWER_ID.value) ?? null);
 const currentAgentName = computed(() => roster?.getAgentName(VIEWER_ID.value) || 'User');
 const sortedActivityBarActions = useActivityBarActions(clientCtx);
+const primaryMetas = usePrimaryPanelMetas(clientCtx);
 
 // ── 面板区（aux 选区入口——域行声明驱动，壳零域知识）──
 // 清单与徽章在「每次打开时」重算：available()/badge() 读的是各域 store 态，
@@ -40,9 +43,23 @@ function openPanel(def: AuxSidebarPanelDef) {
   emit('close');
   ui.openAuxPanel(def);
 }
+// 不占 tab 的主面板入口（primary-sidebar:domain 贡献——如前台 reception，cr-1890）：
+// 同样打开时重算徽章；点按 = 整页切 primaryPanel 并收起 sheet
+const primaryList = ref<Array<{ panel: string; title: string; icon: string; badge: string }>>([]);
+function openPrimary(panel: string) {
+  emit('close');
+  ui.openPrimaryPanel(panel as ListPanelId);
+}
 watch(() => props.visible, (v) => {
   if (!v) return;
   panelList.value = auxSidebarRailDefs().map((def) => ({ def, badge: auxBadgeText(def) }));
+  primaryList.value = primaryMetas.value
+    .filter((m) => !MOBILE_TAB_PANELS.has(m.panel))
+    .map((m) => {
+      let badge = '';
+      try { badge = badgeTextOf(m.badge?.()); } catch { /* 抛错 = 不渲染（与活动栏同契约） */ }
+      return { panel: m.panel, title: m.title ?? m.panel, icon: m.icon ?? 'columns-2', badge };
+    });
 }, { immediate: true });
 
 function act(fn: () => void) { emit('close'); fn(); }
@@ -118,10 +135,26 @@ onMounted(async () => {
       <span v-if="hasUpdate" class="ms-dot" />
     </button>
 
-    <!-- ③ 面板区（aux 选区全量入口——窄屏唯一通路） -->
-    <template v-if="panelList.length > 0">
+    <!-- ③ 面板区（主面板入口〔不占 tab 的 primary-sidebar:domain 贡献〕+ aux 选区全量入口——窄屏唯一通路） -->
+    <template v-if="primaryList.length > 0">
       <div class="ms-divider" />
       <div class="ms-section">面板</div>
+      <button
+        v-for="p in primaryList"
+        :key="p.panel"
+        class="ms-item"
+        :class="{ 'ms-item--on': ui.primaryPanel === p.panel }"
+        @click="openPrimary(p.panel)"
+      >
+        <Icon :name="p.icon" :size="18" />
+        <span>{{ p.title }}</span>
+        <span v-if="ui.primaryPanel === p.panel" class="ms-badge ms-badge-on">当前</span>
+        <span v-else-if="p.badge" class="ms-badge">{{ p.badge }}</span>
+      </button>
+    </template>
+    <template v-if="panelList.length > 0">
+      <div class="ms-divider" />
+      <div class="ms-section">辅助面板</div>
       <button
         v-for="p in panelList"
         :key="p.def.id"

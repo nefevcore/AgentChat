@@ -6,14 +6,16 @@
 //（ac-ledger-core fold-core——user 域 agent 行投 peer 且同键优先、
 // agent 域自著行原谓词），本文件降为薄包装——两实现并源防走散。
 // ============================================================
-import { foldSession } from './fold.ts';
+import { foldSession, foldWithoutChannelEcho } from './fold.ts';
 import { foldUserReplay } from 'ac-ledger-core/src/fold-core.ts';
 import type { UserReplayRow } from './user.ts';
 
 /**
  * user 视角终稿层投影（读时纯函数——cr-973 viewer 停写后的读面）。
  * 输入 = 全域账本（conversationDirs 对桶键双端并读，行时间戳归并）。
+ * cr-1890：通道通信账行同 webui 视图归位（出向回声不进摘要——标题 / 末行
+ * 时刻不取通道侧回执）。
  */
 export function projectUserReplay(dataRoot: string, uuid: string): UserReplayRow[] {
-  return foldUserReplay(foldSession(dataRoot, uuid));
+  return foldUserReplay(foldWithoutChannelEcho(foldSession(dataRoot, uuid)));
 }

@@ -22,6 +22,7 @@ import { requestSingleHeaderAction } from './headerActionsBus.ts';
 import type { HeaderWidgetOwnerData } from 'ac-client-ui-conversation/client/api';
 import { takeDraft, parkDraft, restoreDrafts } from 'ac-client-ui-conversation/client/api';
 import { loadSessionDefaults } from 'ac-client-ui-conversation/client/api';
+import type { PrimaryPanelMeta } from 'ac-client-ui-layout/client/api';
 import { defineAsyncComponent, ref, computed, type ComputedRef, type Ref } from 'vue';
 
 // single 视角组件（静态跨包引用——经 conversation 的 client/api 公开面取
@@ -43,9 +44,21 @@ export interface SingleSession {
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
+  /** 发起方（cr-1890 透传注册表 meta.origin）：'user' / 'agent:<id>'（任务会话、
+   *  前台判定会话 agent:inbound-<key>）；缺席 = 存量，按用户会话呈现。会话身份
+   *  派生（我 / 介入气泡、前台 / 任务 chip）住 conversation 行 sessionRoleOf */
+  origin?: string;
   /** 草稿视图专用：草稿身份重建计数（board.startDraft 对空壳草稿按默认会话设置
    *  就地重建时 +1——哨兵 id 不变，ChatInput 据此把组合表单重置为默认初值，cr-1689） */
   draftEpoch?: number;
+}
+
+/** 会话列表域归属（cr-1897）：用户会话 = 注册表 origin 缺席（存量）/ 'user'——singles 列表
+ *  缺省只列用户会话（singles-row 清单分向 D4）；判定会话（agent:inbound-<key>）与任务会话
+ *  （agent:<id>）属前台域，主区停在它们时「进入会话列表」不算已在本域。与 conversation
+ *  行 sessionRoleOf 的 'user' 判据同口径（词彙单源 ac-agents-core）。 */
+export function isUserSingle(s: SingleSession): boolean {
+  return s.origin === undefined || s.origin === 'user';
 }
 
 export interface SingleCreatePayload {
@@ -122,6 +135,20 @@ interface StorageLike {
   removeItem(key: string): void;
 }
 const lsStore: StorageLike | undefined = (globalThis as { localStorage?: StorageLike }).localStorage;
+
+/** 会话列表上次所在的用户会话（cr-1897 入口策略「上一次会话」的来源）：lastContext 是
+ *  全局唯一记录，会被前台落点改写成判定 / 任务会话——会话列表域需要自己的记录。写点 =
+ *  selectSingleBy（用户会话才写）；存亡由消费点判（已删 / 已归档即清）。 */
+const LAST_USER_SINGLE_KEY = 'agentchat.lastUserSingle';
+function saveLastUserSingle(id: string): void {
+  try { lsStore?.setItem(LAST_USER_SINGLE_KEY, id); } catch { /* ignore */ }
+}
+function loadLastUserSingle(): string | null {
+  try { return lsStore?.getItem(LAST_USER_SINGLE_KEY) || null; } catch { return null; }
+}
+function clearLastUserSingle(): void {
+  try { lsStore?.removeItem(LAST_USER_SINGLE_KEY); } catch { /* ignore */ }
+}
 
 /** 留存序列化（损坏视为无草稿）——导出供测试 */
 export function savePending(meta: PendingMeta | null): void {
@@ -664,11 +691,31 @@ export class SingleBoardService extends Service {
     // cr-1774：不在已装载前缀（分页）——按 id 单点拉取后激活并并入列表
     //（外部入口：运行跟踪面板点击 / 跳转）。拉取失败 / 不在册 = 静默（与原语义同）
     if (!this.loaded.value) return;
-    void fetchSingle(this.own.rpc, sessionId).then((s) => {
-      if (s === null || s.status !== 'active') return;
-      this.mergeUpdate(s, 'updated', { local: true });
-      this.selectSingleBy(s);
-    }).catch(() => undefined);
+    void this.activateById(sessionId);
+  }
+
+  /** 单点取回的会话并入列表并激活（cr-1774 前缀外语义——首页前缀外的会话按需物化，
+   *  主区才有可渲染行） */
+  private materialize(s: SingleSession): void {
+    this.mergeUpdate(s, 'updated', { local: true });
+    this.selectSingleBy(s);
+  }
+
+  /** 按 id 激活（selectSingle 前缀外分支与入口策略「上一次会话」共用）：列表内直取；
+   *  否则单点拉取。已归档 / 不在册 / 拉取失败 → false 不动。 */
+  private async activateById(sessionId: string): Promise<boolean> {
+    const local = this.allSingles.value.find((s) => s.id === sessionId);
+    if (local) {
+      if (local.status !== 'active') return false;
+      this.selectSingleBy(local);
+      return true;
+    }
+    try {
+      const s = await fetchSingle(this.own.rpc, sessionId);
+      if (s === null || s.status !== 'active') return false;
+      this.materialize(s);
+      return true;
+    } catch { return false; }
   }
 
   /** 按会话对象直接激活（列表点击传 find 结果；create 传 RPC 返回值——不等列表刷新） */
@@ -679,6 +726,7 @@ export class SingleBoardService extends Service {
       typeof session.model === 'string' && session.model ? session.model : undefined,
     );
     saveLastContext({ kind: 'single', id: session.id });
+    if (isUserSingle(session)) saveLastUserSingle(session.id); // 会话列表域的「上一次会话」（cr-1897）
   }
 
   /** 回到 pair 会话（不清列表数据） */
@@ -747,11 +795,23 @@ export class SingleBoardService extends Service {
    * 对话」更要紧——用户刷新前正在写的那个会话应原位回来）。
    * cr-1774：②「最近活跃」在已装载首页（最近活动降序前缀）上取——首页
    * 第一条即全局最近，与全量语义等价。
+   * 每个 board 实例只跑一次（cr-1896）：壳 PrimarySidebarHost 随主栏收起 / 展开
+   * 重挂载会再调——重跑时刷新已把前缀外的上次会话挤掉（任务 / 判定会话不在用户
+   * 清单，restoreLastSingle 判存亡即清记录），恢复链会把用户顶到「最近会话」。
    */
+  private defaultOpened = false;
   async openDefaultSingle(): Promise<string | null> {
+    if (this.defaultOpened) return null;
+    this.defaultOpened = true;
     const restored = this.restoreLastSingle();
     if (restored) return restored;
     if (loadLastContext()) return null; // 上次在 agent/group：尊重既有恢复链
+    return this.landDefault();
+  }
+
+  /** 启动缺省落点三级回落（无上下文记录可恢复时）：实义草稿 → 最近会话 → 新草稿
+   *  （仅启动恢复链 openDefaultSingle——进面板的落点序是另一套，见 landListDefault） */
+  private landDefault(): string {
     if (this.pending.value !== null && hasPendingSubstance(this.pending.value)) {
       this.selectPending();
       return PENDING_SINGLE_ID;
@@ -763,6 +823,53 @@ export class SingleBoardService extends Service {
     }
     // 列表为空 → 草稿位开局（身份取默认会话设置，发送时以草稿为准）
     return this.startDraft().id;
+  }
+
+  /** 当前上下文会话的真值（入口策略判归属用）：列表内直取；前缀外行缺席（refresh
+   *  重建首页前缀把会话挤掉，cr-1774）→ 单点拉取——不激活，只读身份 */
+  private async fetchActive(): Promise<SingleSession | null> {
+    const id = this.activeSingleId.value;
+    if (!id) return null;
+    if (id === PENDING_SINGLE_ID) return this.pending.value !== null ? this.pendingView(this.pending.value) : null;
+    const local = this.allSingles.value.find((s) => s.id === id);
+    if (local) return local;
+    try { return await fetchSingle(this.own.rpc, id); } catch { return null; }
+  }
+
+  /** 会话列表落点（用户裁决 cr-1897：fresh 或上一次会话）：实义草稿（正在写的 fresh）
+   *  → 上一次所在的用户会话（域内记录；已删 / 已归档即清记录）→ 新草稿。与启动链
+   *  landDefault 的差别：不落「最近会话」——进面板要么回到用户上次所在，要么 fresh。 */
+  private async landListDefault(): Promise<string> {
+    if (this.pending.value !== null && hasPendingSubstance(this.pending.value)) {
+      this.selectPending();
+      return PENDING_SINGLE_ID;
+    }
+    const last = loadLastUserSingle();
+    if (last !== null) {
+      if (await this.activateById(last)) return last;
+      clearLastUserSingle();
+    }
+    return this.startDraft().id;
+  }
+
+  /** 面板入口策略（cr-1896，壳 meta.enter 契约）：进会话列表面板 → 主区落会话列表域。
+   *  域归属按会话身份（isUserSingle，cr-1897）：判定 / 任务会话属前台域——从前台切到
+   *  会话列表不算「已在本域」，不得停在判定会话。① 已在用户会话（含草稿位）→ 不动
+   *  （行缺席则并入列表重物化，主区空态即修复）；② 否则落 landListDefault，不让位
+   *  agent/group 恢复链（进面板是用户明确要会话域）——落点经 selectSingleBy /
+   *  selectPending 写 lastContext=single，迟到的 agent/group 恢复链读到非本域记录
+   *  即不抢位。落前清 Agent / 群选中（互斥——与 SessionList 点击同口径）。先等
+   *  列表刷新落定（共享在途航班——壳 singles-boot / 列表挂载补拉同一趟）。 */
+  async enterDefault(): Promise<string | null> {
+    await this.refresh();
+    const current = await this.fetchActive();
+    if (current !== null && isUserSingle(current)) {
+      if (this.activeSingle.value === null) this.materialize(current);
+      return current.id;
+    }
+    this.own.roster.clearSelection();
+    this.own.get('groups')?.deselectGroup();
+    return this.landListDefault();
   }
 
   /**
@@ -878,12 +985,16 @@ export const singlesClientPlugin = clientPlugin({
     await ctx.plugin(SingleBoardService);
     // sessions 会话列表面板（M28 P2：原 sidebar ListPanelsHost 内联面板
     // 迁入；primary-sidebar:domain 选举席贡献——壳 PrimarySidebarHost 按
-    // ui.primaryPanel × meta.panel 选举）
+    // ui.primaryPanel × meta.panel 选举；meta.enter = 入口策略 cr-1896：进面板
+    // 落独立会话，落点逻辑住 SingleBoardService.enterDefault）
     ctx.slots.inject('primary-sidebar:domain', () =>
       ctx.slots.register('primary-sidebar:domain', {
         id: 'webui-domain-singles.panel',
         component: defineAsyncComponent(() => import('./SessionListHost.vue')),
-        meta: { panel: 'sessions' },
+        meta: {
+          panel: 'sessions',
+          enter: () => ctx.get('singleBoard')?.enterDefault(),
+        } satisfies PrimaryPanelMeta,
       }),
     );
     // single 视角出厂贡献（M28 P0-2/T6：视角 = 跨包引用 ConversationView

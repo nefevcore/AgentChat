@@ -601,6 +601,25 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     expect(again.system).toBe('你是本次任务的执行者');
     expect(again.channel).toBe('qq@847A5B');
     expect(again.originConversation).toBe('user~alpha'); // cr-1846：登记面身份字段同受首见固化保护
+    // cr-1890：视图透传 origin（前端区分「我」/「介入」气泡与前台 / 任务身份 chip）
+    const view = await h.handlers.get('singles/get')!({ id: REG_SID }) as { single: { origin?: string } | null };
+    expect(view.single?.origin).toBe('agent:alpha');
+  });
+
+  it('cr-1890：判定会话（origin agent:inbound-<key>）缺省标题「判定会话」——不取账本首条对端发言；手改标题 / 任务会话不受影响', async () => {
+    const h = boot(true);
+    const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000002';
+    await h.register({ id: sid, agentId: 'beta', origin: 'agent:inbound-qq-main', participants: ['beta'] }) as never;
+    // 账本首条对端发言 = 判定者终稿（markdown 标题）——派生标题本会取它
+    const dir = path.join(ROOT, 'agents', 'beta', 'sessions', sid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      JSON.stringify({ type: 'session-header', version: 2, participants: ['beta', 'host'], kind: 'private' }),
+      JSON.stringify({ type: 'message', role: 'agent', content: '## 注入场景测试：判定正确', agent_id: 'beta', message_id: 'm1', timestamp: 1 }),
+    ].join('\n') + '\n', 'utf-8');
+    await h.handlers.get('singles/create')!({ id: sid }) as never; // 幂等物化（已有 meta → 返回现状视图并刷新注册表）
+    const view = await h.handlers.get('singles/get')!({ id: sid }) as { single: { title?: string } | null };
+    expect(view.single?.title).toBe('判定会话');
   });
 
   it('origin 非 agent: 前缀 fail-loud；非 uuid id 拒收', async () => {

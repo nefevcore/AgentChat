@@ -17,6 +17,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { sessionRedirectOf } from 'ac-ledger-core';
 
 /** 会话键安全词形（禁路径分隔与上跳——账本目录名直接拼） */
 const SAFE_KEY = /^[A-Za-z0-9_.~:@-]+$/;
@@ -91,31 +92,17 @@ function hasLedger(dir: string): boolean {
   try { return fs.statSync(path.join(dir, 'messages.jsonl')).isFile(); } catch { return false; }
 }
 
-/** 重定向表读面（meta/session-redirects.json——跨进程单源，只增不改） */
-function redirectOf(dataRoot: string, conversationId: string): { session?: string; delegation?: string } | undefined {
-  try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'session-redirects.json'), 'utf8')) as unknown;
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-    const hit = (raw as Record<string, unknown>)[conversationId];
-    if (hit === null || typeof hit !== 'object') return undefined;
-    const e = hit as Record<string, unknown>;
-    return {
-      ...(typeof e.session === 'string' ? { session: e.session } : {}),
-      ...(typeof e.delegation === 'string' ? { delegation: e.delegation } : {}),
-    };
-  } catch { return undefined; }
-}
-
 /**
- * 会话账本目录解析（数据根相对 → 绝对）：重定向表优先，否则 agent 域扫描。
- * 多域同键（同一会话在多个 agent 域都有账本——群/多端）时全部返回。
+ * 会话账本目录解析（绝对）：重定向表优先（cr-1890 并源 ac-ledger-core
+ * redirect——寻址契约单源），否则 agent 域扫描。多域同键（同一会话在多个
+ * agent 域都有账本——群/多端）时全部返回。
  */
 export function resolveConversationDirs(dataRoot: string, conversationId: string): string[] {
   if (!isSafeConversationKey(conversationId)) return [];
   const out: string[] = [];
-  const hit = redirectOf(dataRoot, conversationId);
+  const hit = sessionRedirectOf(dataRoot, conversationId);
   if (hit?.session !== undefined) {
-    const dir = path.resolve(dataRoot, hit.session);
+    const dir = hit.session;
     if (dir.startsWith(path.resolve(dataRoot)) && hasLedger(dir)) out.push(dir);
   }
   let agents: string[] = [];

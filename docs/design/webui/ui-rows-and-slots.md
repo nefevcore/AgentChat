@@ -1,7 +1,7 @@
 # UI 行册与 Slot 树实装（webui 治理事实源）
 
 > 性质：治理事实源——UI 行册与 Slot 树实装对照（域行 ↔ 席位 ↔ 贡献）。
-> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）· cr-1869 2026-12-19 会话页右键菜单（`conversation:header-menu` 第二宿主 ConversationContextMenu，清单与溢出菜单并源 HeaderMenuItems；会话头新增刷新钮）+ aux 占满态（`ui.auxMaximized`——AuxActivityBar 栏底「占满（含主区）/ 收起」动作簇）。
+> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）· cr-1869 2026-12-19 会话页右键菜单（`conversation:header-menu` 第二宿主 ConversationContextMenu，清单与溢出菜单并源 HeaderMenuItems；会话头新增刷新钮）+ aux 占满态（`ui.auxMaximized`——AuxActivityBar 栏底「占满（含主区）/ 收起」动作簇）· cr-1890 2026-12-19 前台会话入口（新席 `conversation:composer-hint`〔composer 工具栏左段 chip 位〕+ 补记 cr-765 既有席 `inject-card:view`；`ui-tickets` 自 aux-sidebar#tickets(26) 改 primary-sidebar:domain#reception + inject-card:view#im-inbound + header-widget#speaker(5) + composer-hint#context(1)；活动栏第四钮 `reception`，域面板 `meta.badge` 供徽章）· cr-1896 2026-12-20 面板入口策略泛化（`primary-sidebar:domain` 贡献新 `meta.enter`——进入面板即落本域主区上下文：agents / sessions / reception 三面板声明，壳 PrimarySidebarHost 经 createPanelEntryRunner 执行〔启动链后调 / 各轮串行 / 进面板先收覆盖层 / 同面板重挂载只重跑落点〕；cr-1893 前台特例收编）· cr-1897 2026-12-20 会话列表面板入口策略改按会话身份定域归属（判定 / 任务会话属前台域不留），落点「实义草稿 → 上一次用户会话 → fresh」。
 > 读者：改席位 / 动前端行装载关系的人（本文数字随代码同步，冲突时以源码为准）。
 > **事实源**（本文一切数字取自下列四源；与源码冲突时以源码为准）：
 > （cr-920 注记：通道清单事实源已迁 packages/ac-client-ui-*/package.json `ac.faces.web`，`apps/ui/channel/` 已退役——下文 channel 口径为历史时点记录。）
@@ -52,7 +52,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-theme` | ui-theme | 主题行：tokens 双主题 + themeStore（零席位贡献） | 0 |
 | `ac-client-ui-tool` | ui-tool | 工具卡席位宿主：`tool-card:result-view` 声明 + toolLabel / toolIcon / toolResultViews 解析面 + 选举语义（零内联卡） | 1 |
 
-### 1.2 域行（phase: `domain`，24 行；表内即 24 行，含 ui-onboarding）
+### 1.2 域行（phase: `domain`，25 行；表内即 25 行，含 ui-onboarding / ui-tickets）
 
 | 包 | 行 id | 职责 | 主要贡献（席位#条目） |
 |---|---|---|---|
@@ -75,6 +75,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard）+ 会话头子Agent chip | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) |
 | `ac-client-ui-system` | ui-system | 版本 / 备份（systemApi） | overlay#version-dialog(97) |
 | `ac-client-ui-onboarding` | ui-onboarding | 首启向导（五步覆盖层：用户/模型/搜索/Agent/导览；首启 localStorage 标记一次 + 未配模型跳过确认） | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) |
+| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890）：主侧边栏前台树（通道根 → 判定会话 + 票叶；inbound/tickets 常驻轮询）+ 入站消息气泡 + 会话身份徽章 / 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:header-widget#speaker(5)；conversation:composer-hint#context(1) |
 | `ac-client-ui-timer` | ui-timer | 定时器视图 + 定时数据面（timerApi） | aux-sidebar#timers(30) |
 | `ac-client-ui-todo` | ui-todo | todo 域 | tool-card:result-view#todo；conversation:dock-widget#todo(40) |
 | `ac-client-ui-usage` | ui-usage | Token 用量（usageApi） | overlay#panel(96)；aux-sidebar#usage(15) |
@@ -108,10 +109,14 @@ root 〔k:single·factory——layout 出厂占用 webui-base-layout.app-frame(0
    │        └─ 「新手引导」重播项 [ui-onboarding]
    ├─ primary-sidebar 〔k:list〕→ PrimarySidebarHost [ui-layout]
    │  └─ primary-sidebar:domain 〔k:list·elect——按 ui.primaryPanel × meta.panel 选举，
-   │     与外层 primary-sidebar outlet 分离防叠加〕
-   │     ├─ agents   → AgentListHost（meta.panel=agents）[ui-agents]
-   │     ├─ sessions → SessionListHost（meta.panel=sessions）[ui-singles]
-   │     └─ tracking → RunTrackingPanel（meta.panel=tracking）[ui-runview]
+   │     与外层 primary-sidebar outlet 分离防叠加；meta.enter = 面板入口策略（cr-1896）：
+   │     进入面板（开页首进 / 活动栏切换）壳先收主区覆盖层再调一次，域行把主区落
+   │     本域缺省上下文——可异步等自身数据就绪；同面板重挂载只重跑落点、不收覆盖层〕
+   │     ├─ agents    → AgentListHost（meta.panel=agents；meta.enter → Agent 直聊：上次 Agent 可恢复则恢复 / 名册首位，client/panelEntry.ts）[ui-agents]
+   │     ├─ sessions  → SessionListHost（meta.panel=sessions；meta.enter → 会话列表域：主区在用户会话〔origin 缺席 / user〕不动 / 前缀外重物化；判定 / 任务会话属前台域不留——落实义草稿 → 上一次用户会话〔域内记录 agentchat.lastUserSingle〕→ fresh，SingleBoardService.enterDefault，cr-1897）[ui-singles]
+   │     ├─ reception → ReceptionPanel（meta.panel=reception；meta.badge → 活动栏第四钮徽章，cr-1890；meta.enter → 判定会话，client/panelEntry.ts，cr-1893 → cr-1896）[ui-tickets]
+   │     └─ tracking  → RunTrackingPanel（meta.panel=tracking；无入口策略——进面板不动主区）[ui-runview]
+
    ├─ main 〔k:list·elect——主区视图选举：active() 谓词 × order 小者先〕
    │  ├─ perspective-host(100) → PerspectiveHost（恒真兜底；keepAlive 保活）[ui-layout]
    │  │  └─ main:perspective 〔k:list·elect·pub〕
@@ -160,6 +165,7 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 │  └─ NULL（群 / pair 视角整列隐藏；第三方 dock 卡扩展位）
 ├─ conversation:header-widget 〔k:list——会话头动作区；ownerProps = form / agentId /
 │  │  conversationId / single，贡献按形态自取自 gate；窄屏动作钮自隐（cr-1799）〕
+│  ├─ speaker(5)         → SpeakerChip（前台 / 任务身份徽章——single.origin 派生；cr-1890）[ui-tickets]
 │  ├─ jobs-chip(10)      → ConversationJobsChip（后台任务）[ui-jobs]
 │  ├─ subagent-chip(12)  → ConversationSubagentChip（子Agent 调用；会话域清单）[ui-subagent]
 │  ├─ token-gauge(20)    → TokenGauge（16px 进度环 + 百分比占用读数 + 详情弹层 + 归档入口）[ui-conversation]
@@ -169,9 +175,17 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 │  （null = 本形态不画），onClick 经各域总线转交挂载中的动作组件执行〕
 │  ├─ agent-settings(30) / agent-delete(31) → [ui-agents]
 │  └─ single-rename(30) / single-archive(31) → [ui-singles]
-└─ message:final-view 〔k:list·elect·pub——keyed final 视图，按 match / priority 选举〕
-   ├─ user / assistant → 内建 id（走 TurnDisplayItem 内建分支；注册 component 为 stub）
-   └─ NULL（第三方经 registerMessageView 注册；未命中回落内建 assistant 视图）
+├─ conversation:composer-hint 〔k:list——composer 工具栏左段 chip 位（cr-1890）；ownerProps = form /
+│  │  conversationId / single，贡献按形态自取自 gate；三态契约同 dock：null/空 = 不渲染〕
+│  └─ context(1) → InterveneContextChip（运营者前台 · 直达判定者 · 派活进账 / 介入 · 不经判定 · 不进账 / → tk-xxx · steer）[ui-tickets]
+├─ message:final-view 〔k:list·elect·pub——keyed final 视图，按 match / priority 选举〕
+│  ├─ user / assistant → 内建 id（走 TurnDisplayItem 内建分支；注册 component 为 stub）
+│  └─ NULL（第三方经 registerMessageView 注册；未命中回落内建 assistant 视图）
+└─ inject-card:view 〔k:list·elect·pub——keyed 注入卡视图（cr-765）：精确 kind → priority 选举；未命中回落通用 ContextInjectCard；
+   注册 def 可声明 placement: 'turn'（缺省，挂 agent 轮）/ 'timeline'（时间线独立位，cr-1890）〕
+   ├─ durable-interaction → AskCard [ui-ask]
+   ├─ im-inbound（timeline）→ InboundBubble（入站消息右侧气泡）[ui-tickets]
+   └─ NULL（第三方 registerInjectCardView 注册）
 
 settings 树（SettingsPanel 壳内，非 root 子树）：
 ├─ settings:main-view 〔k:list·pub——settings-tab:global 别名；sortedSettingsTabs 解析面〕
@@ -205,7 +219,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 └─ 未命中 → 文本渲染回落（宿主默认）〔注 3〕
 ```
 
-**席位总数 21**（layout 13 + settings 3 + conversation 4 + tool 1）。按渲染形态分：**DOM outlet 6**（root / activity-bar / primary-sidebar / overlay / conversation:dock-widget / conversation:header-widget）、**解析面选举 7**（primary-sidebar:domain / main / aux-sidebar / main:perspective / settings:section / tool-card:result-view / message:final-view）、**页签别名解析 2**（settings:main-view / agent-pane:tab）、**数据席 3**（activity-bar:plugin-actions / activity-bar:more-menu / conversation:header-menu）、**骨架预留 3**（menu-bar / bottom-panel / status-bar）。
+**席位总数 23**（layout 13 + settings 3 + conversation 6 + tool 1；cr-1890 补记 cr-765 既有席 inject-card:view 并新开 composer-hint）。按渲染形态分：**DOM outlet 7**（root / activity-bar / primary-sidebar / overlay / conversation:dock-widget / conversation:header-widget / conversation:composer-hint）、**解析面选举 8**（primary-sidebar:domain / main / aux-sidebar / main:perspective / settings:section / tool-card:result-view / message:final-view / inject-card:view）、**页签别名解析 2**（settings:main-view / agent-pane:tab）、**数据席 3**（activity-bar:plugin-actions / activity-bar:more-menu / conversation:header-menu）、**骨架预留 3**（menu-bar / bottom-panel / status-bar）。
 
 ---
 
@@ -213,7 +227,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 
 判定基准：**owning = 声明方**（`slots.declare` 的那一行）；域行贡献多经 `slots.inject(seat, () => register(...))` 声明存活期效应（**席位在场即注册 / 缺席即等待 / 塌缩或卸载即回收**），例外见注 8。
 
-### 3.1 声明表（21 席 → owner 行）
+### 3.1 声明表（23 席 → owner 行）
 
 | 席位 | kind / 修饰 | owner 行 | 渲染 / 解析面 |
 |---|---|---|---|
@@ -222,7 +236,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `activity-bar:plugin-actions` | list·data·pub | ui-layout | ActivityBar 壳渲染按钮，贡献只供 `meta.def` |
 | `activity-bar:more-menu` | list·data·pub | ui-layout | ActivityBar「更多」菜单追加项（cr-301——两项硬编码之后按 order 升序；出厂贡献 = ui-onboarding「新手引导」） |
 | `primary-sidebar` | list | ui-layout | PrimarySidebarHost（SlotOutlet） |
-| `primary-sidebar:domain` | list·elect | ui-layout | PrimarySidebarHost 选举（`ui.primaryPanel` × `meta.panel`） |
+| `primary-sidebar:domain` | list·elect | ui-layout | PrimarySidebarHost 选举（`ui.primaryPanel` × `meta.panel`）；`meta.enter` = 面板入口策略（cr-1896——进入面板壳先收覆盖层再调一次，启动链后调 / 串行 / 同面板重挂载只重跑落点不收覆盖层；执行器 `activityBarActions.createPanelEntryRunner`） |
 | `main` | list·elect | ui-layout | MainViewHost（`active()` × order 小者先；keepAlive 条目 v-show 保活） |
 | `aux-sidebar` | list·elect | ui-layout | AuxSidebarHost（显式选区优先 → `active()` 回落 × def.order）+ AuxActivityBar（rail） |
 | `overlay` | list | ui-layout | AppFrame SlotOutlet（order 显式定序） |
@@ -235,6 +249,8 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | `conversation:header-widget` | list | ui-conversation | ConversationView SlotOutlet（order） |
 | `conversation:header-menu` | list·data·pub | ui-conversation | HeaderOverflowMenu（窄屏溢出菜单，cr-1799）+ ConversationContextMenu（会话页右键菜单，cr-1869）——两宿主共用 HeaderMenuItems 清单（刷新项 → 视图组 → 本席项按 order 升序；贡献只供 `meta.def`） |
 | `message:final-view` | list·elect·pub | ui-conversation | TurnDisplayItem（match / priority） |
+| `inject-card:view` | list·elect·pub | ui-conversation | InjectCardHost（精确 kind → priority；def.placement 决定挂位——cr-1890） |
+| `conversation:composer-hint` | list | ui-conversation | ChatInput 工具栏左段 SlotOutlet（cr-1890——ownerProps form / conversationId / single） |
 | `tool-card:result-view` | list·elect·pub | ui-tool | ToolMessage（精确名 → 正则族 → priority） |
 
 ### 3.2 贡献表（30 包 → 席位#条目）
@@ -266,6 +282,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-singles | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) | |
 | ui-subagent | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) | perspective order 9 显式居 pair(10) 前（互斥置位，防御序）；chip 承 cr-1799 拆分位，cr-1846 换源 subagentBoard 会话域清单后自 ui-jobs 迁入 |
 | ui-system | overlay#version-dialog(97) | |
+| ui-tickets | primary-sidebar:domain#reception；inject-card:view#im-inbound；conversation:header-widget#speaker(5)；conversation:composer-hint#context(1) | 四处均 `inject`；cr-1890 自 aux-sidebar#tickets(26) 单选区扩展（aux 面板退役） |
 | ui-timer | aux-sidebar#timers(30) | 定时任务聚合 aux 选区（settings sys.timer 节已撤，见裁决链） |
 | ui-todo | tool-card:result-view#todo；conversation:dock-widget#todo(40) | 经 `slots.inject` 落位（注 8；cr-454 后改） |
 | ui-usage | overlay#panel(96)；aux-sidebar#usage(15) | |
@@ -291,6 +308,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-runview | conversation、layout、theme | agents（`✓R6`）、jobs（`✓R6`） |
 | ui-singles | conversation、layout、theme | agents（`✓R6`）、workspace（`✓R6`） |
 | ui-subagent | conversation、layout、theme | agents（`✓R6`）、jobs（`✓R6`——`subStatusLabel` 词表共享；cr-1846 chip 的停止动作走本行 subagentBoard，不经 jobs） |
+| ui-tickets | layout | conversation（共享面 `/client/api`：registerInjectCardView / sessionRoleOf / media——同相位 domain→base 边，cr-1890） |
 
 | ui-usage | layout、theme | agents（`✓R6`） |
 | ui-timer | layout、settings | agents（`✓R6`） |

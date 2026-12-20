@@ -21,6 +21,8 @@ import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4�
 import { avatarUrl } from './rosterApi.ts'; // 头像 URL 合成（cr-1642：头像三函数下沉 rosterApi——共享面归位）
 import { requestAgentHeaderAction } from './headerActionsBus.ts';
 import type { HeaderWidgetOwnerData } from 'ac-client-ui-conversation/client/api';
+import type { PrimaryPanelMeta } from 'ac-client-ui-layout/client/api';
+import { enterAgentsPanel } from './panelEntry.ts'; // Agent 列表面板入口策略（cr-1896）
 import { traceSwitch } from 'ac-client-runtime'; // 会话切换时间戳追踪（诊断用——owning = ac-client-runtime）
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-agents） ----
@@ -336,6 +338,20 @@ export class RosterCore {
     this.agents.value.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0));
   }
 
+  /** 面板入口策略落点（cr-1896）：上次 Agent 可恢复则恢复（tryRestoreLastAgent——
+   *  lastContext=agent 且名册在场），否则名册首位（最近活跃——与列表同序）；名册空
+   *  → null 不动。调用前提 = 主区不在本域（Agent / 群均未选中且不在独立会话）——
+   *  selectAgent 是 toggle，已选中同一 Agent 再调会反选，判据由调用方
+   *  （panelEntry.enterAgentsPanel）持。 */
+  enterDefaultAgent(): string | null {
+    const restored = this.tryRestoreLastAgent();
+    if (restored) return restored;
+    const first = this.agents.value.at(0);
+    if (first === undefined) return null;
+    this.selectAgent(first.id);
+    return first.id;
+  }
+
   /** 刷新恢复：上次上下文是 agent pair 时恢复选中（single/group 上下文不在此恢复） */
   tryRestoreLastAgent(): string | null {
     const ctx = loadLastContext();
@@ -433,12 +449,17 @@ export const rosterClientPlugin = clientPlugin({
   async apply(ctx: ClientContext) {
     await ctx.plugin(RosterService);
     // agents 名册面板（M28 P2：原 sidebar ListPanelsHost 内联面板迁入；
-    // list-panel:domain 选举席贡献——壳按 ui.primaryPanel × meta.panel 选举）
+    // list-panel:domain 选举席贡献——壳按 ui.primaryPanel × meta.panel 选举；
+    // meta.enter = 入口策略 cr-1896：进面板落 Agent 直聊，落点逻辑住 panelEntry.ts
+    // ——跨域服务可选探测（壳在启动链之后调用、调前先收覆盖层））
     ctx.slots.inject('primary-sidebar:domain', () =>
       ctx.slots.register('primary-sidebar:domain', {
         id: 'webui-domain-agents.panel',
         component: defineAsyncComponent(() => import('./AgentListHost.vue')),
-        meta: { panel: 'agents' },
+        meta: {
+          panel: 'agents',
+          enter: () => enterAgentsPanel({ roster: ctx.get('roster')?.core, groups: ctx.get('groups'), singles: ctx.get('singleBoard') }),
+        } satisfies PrimaryPanelMeta,
       }),
     );
     // Agent 设置节（M28 P2 settings 退化：原 SettingsPanel 内联 agents 节
