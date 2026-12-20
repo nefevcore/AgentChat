@@ -43,7 +43,7 @@
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import { isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记——cr-318 下沉纯库
+import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记——cr-318 下沉纯库（归档整理 run 成因词）
 import type { LoopRunResult } from 'ac-agent-loop';
 import type {} from 'ac-jobs'; // job/settled 事件类型锚定（cr-1050 等待门再评估）
 
@@ -184,10 +184,12 @@ interface ConversationLike {
   deliver(
     agentId: string,
     inbound: string,
-    options: { origin: 'goal'; conversationId: string; meta?: Record<string, unknown> },
+    options: { origin: 'goal'; conversationId: string; meta?: Record<string, unknown>; requestId?: string },
   ): Promise<unknown>;
   /** 单会话门活跃判定（cr-1390 F3）：该会话键是否有在途 run——补位点选择（cr-1695） */
   isRunActive?(conversationId: string): boolean;
+  /** 撤销 next-turn 排队条目（cr-1903：目标离开 active 时撤销尚未消费的 goal-round） */
+  removeQueued?(id: string): boolean;
 }
 
 /**
@@ -221,14 +223,36 @@ function activeWaitOf(ctx: Context, agentId: string, conversationId: string): st
 export class GoalsService extends Service {
   /** 门收口再评估挂号（cr-1695）：job/settled 补位时该会话有在途 run 的桶键集——conversation/run-settled 兑现即摘 */
   private readonly gateRecheck = new Set<string>();
+  /** 已投递尚未消费的 goal-round requestId（cr-1903）：目标离开 active 时经 conversation.removeQueued 撤销 */
+  private readonly pendingRounds = new Map<string, Set<string>>();
 
   constructor(ctx: Context) {
     super(ctx, 'goals');
 
     // goal-round 驱动：run 收束 → 未达成的 active 目标自动开下一轮。
     this.ctx.on('loop/after-run', (request, result) => {
-      void this.maybeContinue(request.agent, request.conversationId, request.meta, result);
+      void this.maybeContinue(request.agent, request.conversationId, request.meta, request.origin, request.runId, result);
     }, { description: 'goal-round 驱动：未达成目标自动续跑下一轮（异常/上限自动暂停）' });
+
+    // 过期 goal-round 拦截（cr-1903）：排队期间目标已暂停/完成/删除（或换代后残留的
+    // 轮信）→ before-run 否决本轮——不调模型、不空转。撤销排队是主路径，本闸兜底
+    // 撤销竞态与壳重放。
+    this.ctx.on('loop/before-run', (call, next) => {
+      const meta = call.request.meta;
+      if (meta?.[GOAL_ROUND_META] === undefined) return next();
+      const agentId = call.request.agent;
+      const conversationId = call.request.conversationId;
+      if (agentId === undefined || conversationId === undefined) return next();
+      const goal = this.currentOf(agentId, conversationId);
+      if (goal !== undefined && goal.status === 'active') return next();
+      this.consumePending(agentId, conversationId, call.request.runId);
+      this.ctx.logger.info('[goals] 否决过期 goal-round run（conv=%C，goal=%C）', conversationId, goal?.status ?? '无目标');
+      const result: LoopRunResult = {
+        steps: [], text: '', finish: 'veto',
+        usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
+      };
+      return Promise.resolve(result);
+    }, { description: '过期 goal-round 拦截：目标非 active 时否决已排队的 goal-round run（暂停/完成/删除即时生效，不空转）' });
 
     // 等待门再评估（cr-1050）：job 收束 = 等待清除。只在 wakeup 不通知的
     // 形态（owner 自杀：killedBy='owner' 且非 failed——接收者即制造者，
@@ -269,11 +293,16 @@ export class GoalsService extends Service {
     agentId: string | undefined,
     conversationId: string | undefined,
     meta: Record<string, unknown> | undefined,
+    origin: string | undefined,
+    runId: string | undefined,
     result: LoopRunResult,
   ): Promise<void> {
     try {
       if (agentId === undefined || conversationId === undefined) return; // 子 Agent / loop 直连无桶
-      if (isArchiveReviewRun(meta)) return; // 归档整理 run 不推进目标（M20 机制标记）
+      // 机制 run 不推进目标：bench / 旧三不（archive-review 键）与归档整理 run
+      //（cr-1189 起标记为 archive-review-request + origin=archive；cr-1903：此前只认
+      //  archive-review 键，整理轮收束被当成普通 run 续投——同轮号重复入队）
+      if (isArchiveReviewRun(meta) || origin === ARCHIVE_RUN_ORIGIN || meta?.origin === ARCHIVE_RUN_ORIGIN) return;
       const goal = this.currentOf(agentId, conversationId);
       if (!goal || goal.status !== 'active') return; // 无目标 / 暂停 / 受阻：不驱动
 
@@ -282,6 +311,7 @@ export class GoalsService extends Service {
       if (meta?.[GOAL_ROUND_META] !== undefined) {
         roundsDone += 1;
         this.setRounds(agentId, conversationId, roundsDone);
+        this.consumePending(agentId, conversationId, runId);
       }
 
       if (result.finish !== 'completed' && result.finish !== 'max-steps') {
@@ -329,14 +359,66 @@ export class GoalsService extends Service {
       if (conversation === undefined) return;
       const maxRounds = goal.maxRounds ?? DEFAULT_MAX_ROUNDS;
       const round = (goal.roundsDone ?? 0) + 1;
+      const requestId = 'goal-round-' + crypto.randomUUID();
       this.ctx.logger.info('[goals] goal-round %C/%C → %C（conv=%C）', String(round), String(maxRounds), goal.id, conversationId);
-      await conversation.deliver(agentId, renderGoalRoundMessage(goal, round), {
-        origin: 'goal', // 因果机器 = goal 轮（cr-1520 C6：信封 origin 直通 run 成因）
-        conversationId,
-        meta: { [GOAL_ROUND_META]: round }, // 轮次记账键（maybeContinue 收束点读）
-      });
+      // 先挂号再投递（cr-1903）：暂停/完成/删除时按 requestId 撤销排队中的轮信
+      this.trackPending(agentId, conversationId, requestId);
+      try {
+        await conversation.deliver(agentId, renderGoalRoundMessage(goal, round), {
+          origin: 'goal', // 因果机器 = goal 轮（cr-1520 C6：信封 origin 直通 run 成因）
+          conversationId,
+          requestId,
+          meta: { [GOAL_ROUND_META]: round }, // 轮次记账键（maybeContinue 收束点读）
+        });
+      } catch (err: unknown) {
+        this.untrackPending(agentId, conversationId, requestId);
+        throw err;
+      }
     } catch (err: unknown) {
       this.ctx.logger.error('[goals] goal-round 投递失败: %C', String(err));
+    }
+  }
+
+  /** goal-round requestId 挂号（cr-1903） */
+  private trackPending(agentId: string, conversationId: string, requestId: string): void {
+    const key = recheckKeyOf(agentId, conversationId);
+    let ids = this.pendingRounds.get(key);
+    if (ids === undefined) {
+      ids = new Set();
+      this.pendingRounds.set(key, ids);
+    }
+    ids.add(requestId);
+  }
+
+  /** 单条摘号（撤销 / 已消费 / 投递失败） */
+  private untrackPending(agentId: string, conversationId: string, requestId: string): void {
+    const key = recheckKeyOf(agentId, conversationId);
+    const ids = this.pendingRounds.get(key);
+    if (ids === undefined) return;
+    ids.delete(requestId);
+    if (ids.size === 0) this.pendingRounds.delete(key);
+  }
+
+  /** 按 runId 摘号（runId 形 = 'run-' + requestId） */
+  private consumePending(agentId: string, conversationId: string, runId: string | undefined): void {
+    if (runId === undefined || !runId.startsWith('run-')) return;
+    this.untrackPending(agentId, conversationId, runId.slice('run-'.length));
+  }
+
+  /** 目标离开 active（暂停/受阻/完成/删除/自动暂停）→ 撤销尚未消费的 goal-round（cr-1903） */
+  private discardPending(agentId: string, conversationId: string): void {
+    const key = recheckKeyOf(agentId, conversationId);
+    const ids = this.pendingRounds.get(key);
+    if (ids === undefined) return;
+    this.pendingRounds.delete(key);
+    const conversation = this.ctx.get('conversation', false) as ConversationLike | undefined;
+    if (conversation?.removeQueued === undefined) return;
+    let removed = 0;
+    for (const id of ids) {
+      if (conversation.removeQueued(id) === true) removed += 1;
+    }
+    if (removed > 0) {
+      this.ctx.logger.info('[goals] 目标已离开 active——撤销排队中的 goal-round %C 条（conv=%C）', String(removed), conversationId);
     }
   }
 
@@ -359,6 +441,7 @@ export class GoalsService extends Service {
     bucket.current = { ...bucket.current, status: 'paused', autoPausedReason: reason, updatedAt: now };
     bucket.updatedAt = now;
     this.saveStore(agentId, store);
+    this.discardPending(agentId, key);
     this.ctx.logger.info('[goals] 目标自动暂停: %C', reason);
   }
 
@@ -504,6 +587,8 @@ export class GoalsService extends Service {
       delete goal.blockedReason;
     }
     goal.updatedAt = now;
+    // 离开 active（paused/blocked/completed）即撤销尚未消费的 goal-round（cr-1903）
+    if (hasStatus && goal.status !== 'active') this.discardPending(agentId, key);
 
     if (goal.status === 'completed') {
       const done: GoalRecord = { ...goal, completedAt: now };
@@ -533,6 +618,7 @@ export class GoalsService extends Service {
     const now = new Date().toISOString();
     store.buckets[key] = { history: bucket.history, updatedAt: now };
     this.saveStore(agentId, store);
+    this.discardPending(agentId, key);
     return removed;
   }
 }
@@ -561,7 +647,10 @@ export const extension: ExtensionMeta = {
   name: 'goal',
   label: '长期目标（自主推进）',
   description: 'goal 工具登记跨会话目标后宿主自动逐轮推进（goal-round：after-run 续投下一轮，异常/轮次上限自动暂停；活跃 job/子 Agent 在途暂缓开轮，完成后续推）；状态经消息面到达模型（不改写 system，KV cache 友好）；桶键 = conversationId ?? agentId',
-  listeners: [{ event: 'loop/after-run', role: 'goal-round 驱动', description: 'Agent 循环收束通知（持久化/审计/指标订阅）' }],
+  listeners: [
+    { event: 'loop/after-run', role: 'goal-round 驱动', description: 'Agent 循环收束通知（持久化/审计/指标订阅）' },
+    { event: 'loop/before-run', role: '过期 goal-round 拦截', description: '目标非 active 时否决已排队的 goal-round run' },
+  ],
 };
 
 export function apply(ctx: Context) {

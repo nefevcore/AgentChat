@@ -23,13 +23,22 @@ const fakes: FakeConversationService[] = [];
 class FakeConversationService extends Service {
   active = false;
   isRunActive: (() => boolean) | undefined = () => this.active;
+  queued = new Set<string>();
+  removed: string[] = [];
   constructor(ctx: Context) {
     super(ctx, 'conversation');
     fakes.push(this);
   }
+  removeQueued(id: string): boolean {
+    if (!this.queued.has(id)) return false;
+    this.queued.delete(id);
+    this.removed.push(id);
+    return true;
+  }
   deliver(agent: string, message: string, options: Record<string, unknown> = {}) {
     delivered.push({ agent, message, options });
-    return Promise.resolve({ kind: 'run' });
+    if (typeof options.requestId === 'string' && options.meta !== undefined) this.queued.add(options.requestId);
+    return Promise.resolve({ kind: 'queued' });
   }
 }
 
@@ -96,9 +105,10 @@ function runSettles(
   ctx: Context,
   finish: 'completed' | 'max-steps' | 'error' | 'interrupted' = 'completed',
   meta?: Record<string, unknown>,
+  extra?: Record<string, unknown>,
 ) {
   ctx.emit('loop/after-run',
-    { agent: 'a', conversationId: 'user~a', ...(meta ? { meta } : {}) } as never,
+    { agent: 'a', conversationId: 'user~a', ...(meta ? { meta } : {}), ...(extra ?? {}) } as never,
     { steps: [], text: '', finish, usage: { prompt: 0, completion: 0, promptAccumulated: 0, steps: 1 } } as never,
   );
 }
@@ -270,6 +280,56 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     ownerKills(ctx, 'a', 'user~a');
     await tick();
     expect(delivered).toHaveLength(1);
+  });
+
+  it('cr-1903：归档整理 run（origin=archive / archive-review-request）收束不触发 goal-round', async () => {
+    const { ctx } = await boot();
+    ctx.goals.create('a', 'user~a', '完成目标');
+    runSettles(ctx, 'completed', { origin: 'archive', 'archive-review-request': true }, { origin: 'archive' });
+    await tick();
+    expect(delivered).toHaveLength(0);
+  });
+
+  it('cr-1903：暂停/完成/删除目标撤销排队中的 goal-round；before-run 否决过期 goal-round run', async () => {
+    const { ctx } = await boot();
+    ctx.goals.create('a', 'user~a', '完成目标');
+    runSettles(ctx);
+    await tick();
+    expect(delivered).toHaveLength(1);
+    const requestId = delivered[0]!.options.requestId;
+    expect(typeof requestId).toBe('string');
+    const conversation = conversationOf();
+    expect(conversation.queued.has(requestId as string)).toBe(true);
+    ctx.goals.update('a', 'user~a', { status: 'paused' });
+    expect(conversation.removed).toEqual([requestId]);
+    expect(conversation.queued.size).toBe(0);
+
+    const call = { request: { agent: 'a', conversationId: 'user~a', meta: { 'goal-round': 2 } } };
+    const vetoed = await (ctx as never as { waterfall(n: string, c: unknown, start: () => Promise<unknown>): Promise<{ finish: string }> })
+      .waterfall('loop/before-run', call, async () => ({ finish: 'completed' }));
+    expect(vetoed.finish).toBe('veto');
+
+    ctx.goals.update('a', 'user~a', { status: 'active' });
+    const allowed = await (ctx as never as { waterfall(n: string, c: unknown, start: () => Promise<unknown>): Promise<{ finish: string }> })
+      .waterfall('loop/before-run', call, async () => ({ finish: 'completed' }));
+    expect(allowed.finish).toBe('completed');
+  });
+
+  it('cr-1903：completed/delete 同样撤销排队中的 goal-round', async () => {
+    const { ctx } = await boot();
+    ctx.goals.create('a', 'user~a', '完成目标 1');
+    runSettles(ctx);
+    await tick();
+    const first = delivered[0]!.options.requestId;
+    ctx.goals.update('a', 'user~a', { status: 'completed' });
+    expect(conversationOf().removed).toContain(first);
+
+    ctx.goals.create('a', 'user~a', '完成目标 2');
+    runSettles(ctx);
+    await tick();
+    const second = delivered[1]!.options.requestId;
+    ctx.goals.remove('a', 'user~a');
+    expect(conversationOf().removed).toContain(second);
   });
 });
 
