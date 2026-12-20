@@ -106,7 +106,7 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     const ctx = {
       get: (k: string) => {
         if (k === 'hostFaceRegistry') return registry;
-        if (k === 'config') return { get: (key: string) => (key === 'inbound' ? { channels: [{ receptionAgentId: 'bot-a' }, { receptionAgentId: 'bot-b', enabled: false }] } : undefined) };
+        if (k === 'config') return { get: (key: string) => (key === 'inbound' ? { reception: { agentId: 'bot-a' }, channels: [{}, { enabled: false }] } : undefined) };
         if (k === 'inbound') return {};
         return undefined;
       },
@@ -116,7 +116,7 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     const { makeInboundFaceRows } = await import('../src/face.ts');
     const plugin = makeInboundFaceRows({ dataRoot: ROOT });
     (plugin.apply as (c: unknown) => void)(ctx);
-    // 四个工具全部带 gate.agents = ['bot-a']（bot-b 已停用，排除）
+    // 全部工具带 gate.agents = ['bot-a']（判定者住全局块 inbound.reception，cr-1899；通道级 receptionAgentId 不读）
     const all = [...contributions.values()];
     const tools = all.flatMap((c) => c.tools);
     // cr-1453：读面四工具（判定者路由职责的历史/状态/侦察）+ 原四工具

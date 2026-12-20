@@ -1,7 +1,7 @@
 # 入向通道行与前台路由层设计（inbound channel & reception）
 
 > 性质：域深设计——QQ/微信等外部 IM 消息进入 AgentChat 的通道机制与前台路由层的完整形态
-> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）· cr-1861 2026-12-19 timer 投判定会话段随全局定时任务退役（`inbound.deliverTimerWakeup` 撤）
+> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）· cr-1861 2026-12-19 timer 投判定会话段随全局定时任务退役（`inbound.deliverTimerWakeup` 撤）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) 落地：判定者是职位——`inbound.reception` 全局块、通道级判定者键与 `userIsolation` 退役、跨源不并批、通道与判定会话生命周期解耦；§2.2 / §2.3 / §5.1 / §5.2 / §7.4 / §8 / §11）
 > 读者：实施 ac-inbound-core / ac-inbound-row / 前台路由层的开发者；配置通道的运营者（启用步骤见 [inbound-enablement.md](inbound-enablement.md)；设计条款 → 代码落点对照见 [inbound-implementation-map.md](inbound-implementation-map.md)）
 
 ## 名词表
@@ -11,7 +11,7 @@
 | 通道（channel） | 一个外部 IM 平台的接线实例（如一个 QQ bot） | 行配置的一个条目 |
 | 适配器（adapter） | 平台协议实现（QQ 官方 bot / 微信 / …） | 纯库，实现 ChannelAdapter 契约 |
 | 前台（reception） | 宿主侧通道域的判定职能：入站消息的语义判定与分派，兼任务记账（§4.3） | 非任何 Agent 实体；系统已有 ac-router（纯转发包）为真实实体，本域不复用该词 |
-| 判定 Agent（reception agent） | 执行判定 run 的 Agent，receptionAgentId 配置项指定 | 可热切换；判定历史与任务账都不随行（归宿主侧两本账）；用完即弃的工作台 |
+| 判定 Agent（reception agent） | 执行判定 run 的 Agent，全局块 `inbound.reception.agentId` 指定（cr-1899：判定者是**职位**不是 Agent——一个职位一份，通道只带入口属性） | 可热切换（重校验 + 重登记）；判定历史与任务账都不随行（归宿主侧两本账 + 全局判定会话 uuid 不变）；用完即弃的工作台 |
 | 判定 run | 一次轻量 run：读 pending 表与会话近况，产出 dispatch 决策或直答 | 每条入站消息一次 |
 | 目标会话（target session） | 任务实际执行的会话（single/pair/g） | 现有会话类型，零通道知识 |
 | 路由模板（route template） | 运营者预定义的会话配置组合（模型/思考/实验键/approval 档缺省） | dispatch 的 new 形态参数 |
@@ -89,9 +89,10 @@ run-started 帧 ── 绑定 pending.run         ◄── 目标 run 起跑
 ### 2.2 可摘除性
 
 摘通道行：外部消息无人收发，判定 Agent 退化为普通 Agent（WebUI 直聊），
-配对表与任务账一同冻结。摘判定 Agent（换人）：改 receptionAgentId 配置值热生效，
-判定历史与任务账在宿主侧不随行。摘任务账（§4.3）：收发 / 判定 / 派活 / 回发不变。
-任一目标会话摘除不影响其他目标。
+配对表与任务账一同冻结。摘判定 Agent（换人）：改全局块 `inbound.reception.agentId`
+热生效（重校验 + 重登记刷新注册表），判定会话 uuid、判定历史与任务账在宿主侧不随行。
+摘任务账（§4.3）：收发 / 判定 / 派活 / 回发不变。任一目标会话摘除不影响其他目标；
+通道启停 / 热重载不碰判定会话（cr-1899 生命周期解耦——零通道在场判定会话仍在）。
 
 ### 2.3 账本三态与前台会话契约（cr-1437 / cr-1438）
 
@@ -108,13 +109,15 @@ run-started 帧 ── 绑定 pending.run         ◄── 目标 run 起跑
 **前台（reception）与入住 Agent 能力无关**——判定者可随意替换。支撑
 替换的两个固化面：
 
-**能力面固化**：判定会话的工具面由通道配置 `receptionTools` 经首投
-信封 meta.tools 固化到会话快照（见 §5.1 判据②）——即使入住 Agent 不
-装载任何前台能力，判定会话内恒有前台四工具。
+**能力面固化**：判定会话的工具面由全局块 `inbound.reception.tools`
+（cr-1899 前住通道配置 `receptionTools`）经首投信封 meta.tools 固化到
+会话快照（见 §5.1 判据②）——即使入住 Agent 不装载任何前台能力，判定
+会话内恒有前台四工具。
 
 **工作记忆固化**：上下文随会话走、不随 Agent 走。推论：**前台会话是
-每通道唯一且长滚动的会话**（userIsolation 时每 openid 一条，键 = 恒定
-uuid——换判定者不裂）。落盘契约：
+全局唯一且长滚动的会话**（cr-1899：键 = 恒定 uuid，`meta/inbound-reception.json`
+形态 `{ "reception": "<uuid>" }`——换判定者不裂、通道启停不碰；此前每通道一条、
+`userIsolation` 时每 openid 一条）。落盘契约：
 
 - **reception 域 = 通道两端账本全集**（cr-1438 双端账本）：
   `reception/sessions/<uuid>/`（前台端——判定投递/run 轨迹/终稿）+
@@ -259,13 +262,17 @@ pending ──run-started 帧（conversationId 命中 + meta.requestId 命中）
 
 | 项 | 归属 |
 |---|---|
-| 判定智能（判定 run） | 壳内判定 Agent（receptionAgentId 配置项，可热切） |
+| 判定智能（判定 run） | 壳内判定 Agent（全局块 `inbound.reception.agentId`，可热切） |
 | 判定历史/配对状态/出向路由 | 宿主配对表（不随判定 Agent 切换而迁移） |
 | 任务账 | 宿主通道行内（§4.3），可摘 |
 | 通道知识（来源三元组等） | 宿主通道行（判定/目标会话零通道词汇） |
+| 判定会话 uuid | 全局一条（cr-1899）：`ensureReception` 读全局块 → 低权校验 → 铸 / 采用 → 重定向表 → `session.register`（rebind 刷新注册表 agentId）；零通道在场仍在场（运营者可从 WebUI 进去说话） |
 
 判定 Agent 的要求：低权（工具面收窄为 dispatch/conversations；入口
 approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs 上限）。
+全局块缺席 / `agentId` 不存在 / 低权校验不过 → **全部通道拒启** + 一条 error
+（首启；热更 warn + 保留旧职位，通道照常）——fail-closed 不变，校验全局一次不按通道。
+
 
 低权的承载面（cr-1399 源码核实；cr-1437 扩展为双判据）：判定会话的
 工具面收窄经**首投信封 meta.tools → 会话快照固化**（effectiveConfigOf
@@ -273,27 +280,27 @@ approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs �
 
 - **判据① Agent 级**（原判据）：判定 Agent 行集不含工作类行——判定层
   无执行职责，自身即低权。
-- **判据② 通道级**（cr-1437 前台能力面固化）：通道配置 `receptionTools`
-  （缺省 dispatch/conversations/reply/notify）且清单不含工作类工具 →
-  判定会话工具面恒为此清单（快照固化，与入住者行集无关）→ 豁免判定
-  Agent 的行集低权要求。安全等价：注入攻击进入判定会话，工具面仍只有
-  分派/会话/回复/通知——越界后果上限 = 消息投错会话。
+- **判据② 职位级**（cr-1437 前台能力面固化；cr-1899 起住全局块）：`inbound.reception.tools`
+  显式配置且清单不含工作类工具 → 判定会话工具面恒为此清单（快照固化，
+  与入住者行集无关）→ 豁免判定 Agent 的行集低权要求。安全等价：注入攻击
+  进入判定会话，工具面仍只有分派/会话/回复/通知——越界后果上限 = 消息投错会话。
 
 两判据任一满足即过校验（fail-closed：判据②清单含工作类工具则豁免
-失效，回判据①）。通道启动时校验；热切换 receptionAgentId 时对新目标
-重复同一校验。判据② 是前台「可随意换判定者」的承载面：任意 Agent
-（含高权 admin）入住判定会话，能力面恒定、与自身行集解耦。
+失效，回判据①；判据②只认显式配置——缺省清单本身干净，拿它豁免等于判据①永不生效）。
+`ensureReception` 校验（首启 + 热切换判定者，全局一次不按通道）。判据② 是前台
+「可随意换判定者」的承载面：任意 Agent（含高权 admin）入住判定会话，能力面恒定、与自身行集解耦。
 
 不引入：新会话键形（super/bot/core/root-*）、全权身份、root Agent 概念、
 以 Agent 实体为载体的前台。理由：权限决定权恒在配置层（授权工件恒禁
 自写，cr-1217 面2）；前台绑定 Agent 实体会导致切换前台 = 换账本 +
 改装载面（判定历史随 Agent 碎裂、工具面随行装配耦合）。
 
-判定 Agent 切换（receptionAgentId A→B，配置热更生效）：
+判定 Agent 切换（`inbound.reception.agentId` A→B，配置热更生效——校验不过保留旧职位 + warn）：
 
 | 面 | 处理 |
 |---|---|
 | 配对表 | 不动（前台连续性事实源） |
+| 判定会话 | uuid 不变（职位换人不换会话）；`session.register` 带 `rebind:true` 重登记——singles 行刷新注册表 / 视图 agentId（前台树、取消协作按它反查；origin 等身份字段仍首见固化，cr-1899） |
 | 判定上下文 | 切换后首个判定投递附 pending 表 + 近期路由摘要 + 任务账投影（deliver 的 history/meta 通道注入） |
 | 新判定者 | 任意满足低权要求的 Agent；判定 run 用完即弃，账本只留过程记录 |
 
@@ -302,7 +309,7 @@ approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs �
 | 项 | 规则 |
 |---|---|
 | 投递路径 | 宿主行组 Envelope → post-office dispatch（宿主→壳信封投递面；P2 开工前勘察一次，确认宿主行的调用入口——`ac-host-rows/groups-row.ts` 的 `writer.deliver` 是账本直写种子行，**不是**投递先例） |
-| 会话键 | 每通道（或每 openid）一条 uuid 会话——**不可用 sender='user'**（落 `user~判定Agent` 对桶，污染人与该 Agent 的直聊） |
+| 会话键 | 全局一条 uuid 会话（cr-1899；`meta/inbound-reception.json` `{ reception }`，登记 origin `agent:inbound-global`）——**不可用 sender='user'**（落 `user~判定Agent` 对桶，污染人与该 Agent 的直聊） |
 | origin | 新词 `'inbound'`（RunOrigin + SESSION_ORIGINS 两处）：作为会话身份词使判定会话的来信轮不可达——cr-1889 起判据是 `humanReachOf(uuid, { sessionOrigin:'inbound', source:'event' }) = 'none'`（键形 + 会话身份 + 本轮说话人三事实派生，取代 `respondersOf(uuid,'inbound')=false` 的「用机制词答应答」）：ask_questions 的提问走 peer 代答路由（cr-1366）——cr-1610 起提问后 run 即收束、回答唤起新 run，无「永久挂起」；运营者从 WebUI 介入同一会话（source=user ∧ meta.origin direct）→ 确证可达（修 H2），判定者仍可分辨来信与运营者指令（source 不同）。未入 SESSION_ORIGINS 则会话身份为未知 → source=event 轮不可达 / source=user 轮未确证（挂 noReply deadline） |
 
 ### 5.2 判定模型
@@ -312,7 +319,9 @@ approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs �
 结构化捷径在交错话题下系统性误投。
 
 判定输入（宿主侧装配进投递）：pending 表（哪些分派在飞、各落哪个
-会话）+ 近期路由摘要 + 任务账投影（§4.3；账停用时无此项）。判定 run 内可调 conversations 工具补读会话
+会话——**全通道**一张表，每行带 `[通道 id]` 标签，cr-1899：判定者统管全部入口）+ 近期路由摘要
++ 任务账投影（§4.3 全量，票行带通道标签；账停用时无此项）。判定提示仍按**来源**通道分措辞
+（webui 运营者前台 vs IM——看的是信从哪来，不是会话）。判定 run 内可调 conversations 工具补读会话
 近况。判定空间四维，对应 deliver 现成语义（ConversationDeliverOptions
 的 delivery——cr-1542 取代 lane/placement）：
 
@@ -325,6 +334,14 @@ approval 档 ask 或 deny）。判定投递为轻量 run（receptionTimeoutMs �
 
 判定并发无需新机制：判定 Agent 的会话是普通会话，conversation 服务的
 串行化门与 steer 队列原生处理连续入站（同 run 连续消费、连续 dispatch）。
+
+判定投递的 delivery 现算（cr-1899 方案 a「跨源不并批」）：判定会话全局一条后，
+steer 会把本通道消息注入**他通道**的在途判定 run（dispatch / reply 全锚错的来源）——
+`judgeDeliveryOf(channelId)`：判定会话上 pending 判定条目（含未绑 run 的——关掉「已投递、
+run-started 帧未到」竞态窗）**全部** `source.channel === channelId` 才 `steer`，否则 `queue`。
+无 run 在飞时 queue 与 steer 同形（立即起 run）；同源连发并批走缓冲键（按通道）不受影响。
+入站判定（`deliverReception`）与结束通知 / 重试 / 看护升级三封信（`requestDigest` / `sendTicketLetter`，
+锚 = 票 / 条目的来源通道）两个投递点同用。
 
 ### 5.3 工具面
 
@@ -478,7 +495,7 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 | 审批卡转发 | 目标 run 命中权限门 ask | 同上，恒单次 scope（§6.3） |
 | reply 工具出向 | 目标/判定 Agent 主动调 | 本 run 投递链反查（§5.3） |
 | notify 工具出向 | Agent 主动调 | 显式 channel / 会话最近入站来源 |
-| 结束通知 → 判定会话 | 派活收束（任务账在场时） | 投判定会话一封信（ticketId + 结局），由判定者决定续投或向来源汇报；落点 = 发件人的判定会话（userIsolation 时 per-openid，与入站判定同键——cr-1627 统一，此前结束通知 / 升级通知落通道共享键） |
+| 结束通知 → 判定会话 | 派活收束（任务账在场时） | 投判定会话一封信（ticketId + 结局），由判定者决定续投或向来源汇报；落点 = 全局判定会话（cr-1899；cr-1627 的 per-openid 落点退役），delivery 同判定投递规则（`judgeDeliveryOf` 按条目来源通道） |
 
 边界规则（多源并存）：
 
@@ -492,12 +509,12 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 ```json
 {
   "inbound": {
+    "reception": { "agentId": "admin", "workspace": "ws-reception-workspace" },
     "channels": [
       {
         "id": "qq",
         "adapter": "qqbot",
         "enabled": true,
-        "receptionAgentId": "admin",
         "allowFrom": ["<openid>"],
         "receptionTimeoutMs": 120000,
         "pendingTimeoutMs": 1800000,
@@ -521,7 +538,8 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 
 | 键 | 语义 |
 |---|---|
-| receptionAgentId | 当前判定者（判定 run 的执行 Agent）；热切换——判定历史在配对表不随行 |
+| reception（全局块，cr-1899） | 判定职位——一个职位一份：`agentId`（必填；缺席 / 不存在 / 低权校验不过 → 全部通道拒启）、`tools?`（判定会话工具面，缺省 `DEFAULT_RECEPTION_TOOLS`；判据② 豁免只认显式配置）、`workspace?`（判定会话挂靠工作区）、`timezone?`（判定读面时区）。热切换重校验 + 重登记；通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 已退役（解析期告警列键、值被忽略） |
+
 | receptionTimeoutMs / pendingTimeoutMs | 判定 run 超时 / 分派任务过期（取代原 runTimeoutMs 桥接同步模型）；行内定时器驱动 |
 | maxRepliesPerPending | 单 pending 内 reply 工具次数上限（防刷屏） |
 | ticketLedger.enabled | 任务账开关（缺省 true）；false = 不记账、判定输入退化为仅配对表，IM 链路不变（§4.3） |
@@ -575,7 +593,8 @@ settings 分层（对齐平台既有）：
 |---|---|---|
 | 1 | 单行多通道 vs 每通道一行实例 | 单行多通道：配置面统一 + outbound 是行级统一件（§7.4——拆行则每个行各自订阅同一帧流，回程路由被切碎） |
 | 2 | 图片处理：拒收提示 vs 下载转存后喂 read_image | 下载转存（QQ 官方图是鉴权 URL，可行；注意附录 A #6 纯图片消息 text 为空） |
-| 3 | 多用户共享前台（家庭/团队） | per-openid 各自配对表来源条目；当前按单人设计，schema 留映射缝 |
+| 3 | 多用户共享前台（家庭/团队） | 判定会话全局一条（cr-1899），`userIsolation` 退役——写面隔离（openid × allowedTargets）归行内闸面、读面历史共享需正面设计，另立 CR |
+
 | 4 | IM 审批将来是否开放 allow-always | 若开放，落点仅 allowlist 档（约等于 allow-sandbox），永不入 full |
 
 已裁决项：终稿捕获事件驱动（§7.2）；权限治理 = 会话键四档 + 审批卡转发，

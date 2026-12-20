@@ -1,12 +1,12 @@
 # 前台（reception）会话入口 WebUI 开工计划（reception-web-entry-plan）
 
 > 性质：实施计划——WebUI 端前台入口：活动栏第四面板、左栏前台树（判定会话 + 票叶，票行钻会话）、主区会话视图（人工介入 / 决策卡作答 / 补充材料注入）、入站消息用户气泡、退役 aux 注意力面板。
-> 状态：现行 · cr-1878 2026-12-19 立项（设计定稿 cr-1875 / 原型 cr-1870；前置 run-origin-vocabulary-plan cr-1882）· **cr-1890 2026-12-19 B1–B3 实施完毕**（落地偏离见文末「实施记录」；§2.3 介入判据按前置 cr-1889 落地事实改读会话身份）· cr-1892 2026-12-20 票叶去执行者名 / 钻取条目改会话标题（§2.2、§七 I15）· cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16）
+> 状态：现行 · cr-1878 2026-12-19 立项（设计定稿 cr-1875 / 原型 cr-1870；前置 run-origin-vocabulary-plan cr-1882）· **cr-1890 2026-12-19 B1–B3 实施完毕**（落地偏离见文末「实施记录」；§2.3 介入判据按前置 cr-1889 落地事实改读会话身份）· cr-1892 2026-12-20 票叶去执行者名 / 钻取条目改会话标题（§2.2、§七 I15）· cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) §2.7：树 = 置顶判定会话 + 通道根；进面板落单 uuid；chip 按 webui 通道在场判；§七 I17）
 > 读者：实施 B1–B3 的开发者；评估「前台在 WebUI 里长什么样」的人。
 
 ## 〇、一句话
 
-**活动栏进前台面板 → 左栏一棵树（通道 → 判定会话 + 票）→ 点票进任务会话 → 在同一会话视图里介入 / 作答 / 注入。全部复用 `main:perspective#single`，零新视角、零新会话组件。**
+**活动栏进前台面板 → 左栏一棵树（置顶判定会话 + 通道根 → 票）→ 点票进任务会话 → 在同一会话视图里介入 / 作答 / 注入。全部复用 `main:perspective#single`，零新视角、零新会话组件。**
 
 ## 一、背景与用户裁决
 
@@ -22,7 +22,7 @@
 | 6 | 区分运营者消息与入站消息 | 三种用户侧气泡：我 / 入站 / 介入（§2.3） |
 | 7 | 退役 aux 注意力面板 | 删 `ac-client-ui-tickets` 的 aux 贡献，扩展为 primary-sidebar 贡献 |
 
-勘误的勘误：用户曾提「判定会话只有一个」——代码事实是每通道一条（`userIsolation` 时每通道每用户一条，`receptionConvOf(cfg.id[ + ':' + openid])`，`ac-inbound-row/src/service.ts` L2144）。v3 把前台升格为树根，单通道共享态即一棵；多通道 / 隔离态自然长出多棵同形。
+勘误注记：cr-1890 时判定会话每通道一条（`userIsolation` 时每通道每用户一条），v3 把前台升格为树根、多通道长出多棵同形；**cr-1899 起判定会话全局一条**（`inbound.reception` 全局职位块）——树改形为「置顶判定会话 + 通道根」（§2.1 / §2.2），用户最初的「判定会话只有一个」成为事实。
 
 ### 1.2 现状事实（实施前核对）
 
@@ -45,8 +45,9 @@
 ```
 活动栏 [头像][Agent][会话][前台 ●1][…]
 主侧边栏（primary-sidebar:domain panel=reception）
-  📁 QQ 群机器人              1/5      ← 根 = 前台（等人 / 共）
-     A 判定会话 · admin   运行中       ← 第一叶固定 = 中枢
+  A 判定会话 · admin   暂无票              ← 置顶（全局一条，cr-1899）= 中枢
+  📁 运营者前台                  0/2      ← 根 = 通道（入口；webui 根置顶）
+  📁 QQ 群机器人                1/5      ← 等人 / 共
      ▾ 等人中                   1      ← 唯一强调的分段（warn 色）
        🎫 排查 CI 红灯…      待答
      ▾ 进行中                   2
@@ -62,12 +63,12 @@
 
 | 节点 | 规则 |
 |---|---|
-| 根 | 每通道一棵（`userIsolation` 时每 `channel:openid` 一棵，根名带 openid 尾）；计数 = 等人中 / 总票数；hover 动作 = 通道设置（预留，可先不画） |
-| 第一叶 | 判定会话（判定者头像 + `agent:inbound-<key>` 身份）——点叶 = `selectSingle(receptionConv)` |
+| 置顶 | 判定会话（全局一条，cr-1899：判定者头像 + `agent:inbound-global` 身份；`reception[]` 恒 ≤ 1 条，职位不可用则缺席）——点 = `selectSingle(reception[0].conversationId)`；固定置顶于树之上，不再挂根下 |
+| 根 | 通道一棵（入口；`channels[]` ∪ 票面出现但不在场的 `scope.channel`——后者 `running:false`，通道已删的票有根可归）；票按 `scope.channel` 归根（`userIsolation` 隔离根退役）；webui 根名「运营者前台」置顶；计数 = 等人中 / 总票数；hover 动作 = 通道设置（预留，可先不画） |
 | 桶 | 等人中（warn 色标签 + 展开缺省）/ 进行中 / 待续投（recoverable）/ 已收束（done + cancelled + observed，缺省折叠）——桶头 SessionList `.bucket-head` 同配方 |
 | 票叶 | 30px 单行：decision（单行省略，title 全文带状态 / 轮次 / 时间）+ 多派活「N 条会话」；等人中叶琥珀底 + `待答` 徽章；hover 动作 = 撤回（stop，working/recoverable）/ 重试（retry，recoverable/done）。**不显示执行者名**（cr-1892：worker 预设名「创造模式」等对票无信息量，读作「模式徽标」——见 §七 I15） |
 | 钻取 | `dispatches.length === 1` → 直接打开该 conversationId；多派活 → `useAnchoredMenu` 浮层列会话（在飞 primary 点 / ok 绿点 / failed 红点），条目主标签 = 会话标题（singles 域 `board.titleOf` 单源；未装载回落「会话 <id 尾>」）· 结局 · 轮次，点条目打开 |
-| 账停用 | `disabled:true` → 树只画根 + 判定会话叶 + 一行说明；空态文案见原型 |
+| 账停用 | `disabled:true` → 树只画置顶判定会话 + 通道根 + 一行说明；空态文案见原型（零通道在场 → 只有置顶判定会话；`reception[]` 空 + 零根 → 「未配置入向通道」） |
 
 ### 2.3 三种用户侧气泡（同一右侧位）
 
@@ -77,14 +78,14 @@
 | 入站（IM 用户经通道） | 注入卡 kind `im-inbound`（context 行 source） | raised 底 + `--primary-border-soft` 描边；发送者行 `<通道图标> <平台名> · <openid 尾> · <时间>`；气泡内 chip `入站 · msg <platformMessageId 尾>`；**不折叠**；附件走 ContextInjectCard 同款图片面 |
 | 介入（运营者对非自己发起的会话说话） | 用户发言 ∧ 会话身份 ∈ {reception, task}——注册表 `meta.origin` 以 `agent:` 开头（`agent:inbound-<key>` = 判定会话；cr-1890 改读会话身份：cr-1889 后所有 WebUI 发言恒 `origin:'direct'`，来由词不再区分介入，见 §七 I1） | raised 底 + warn 描边；发送者行 warn 色 `介入 · 不经判定`（判定会话）/ `介入 · 注入任务`（任务会话） |
 
-输入卡上下文 chip：判定会话 = warn运营者前台（channel:webui）「运营者前台 · 直达判定者 · 派活进账」/ IM 判定会话 warn「介入 · 不经判定 · 不进账」；任务会话 = 「→ tk-xxx · steer」+「作答 = 替用户答复」。底部 dock 最多一张（决策请求）。
+输入卡上下文 chip（cr-1899：判定会话全局一条，不再按 origin 的通道键判——看 webui 通道是否配置）：判定会话 = webui 通道在场 info「直达判定者 · 派活进账」/ webui 通道缺席 warn「介入 · 不经判定 · 不进账」；任务会话 = 「→ tk-xxx · steer」+「作答 = 替用户答复」。底部 dock 最多一张（决策请求）。身份 chip（SpeakerChip）对判定会话只画「前台」不带通道标签——判定会话不属于任何入口，通道按入站消息行标注（InboundBubble `payload.channel`）。
 
 ### 2.4 介入语义（不改架构不变量）
 
 | 动作 | 数据面 | 说明 |
 |---|---|---|
-| 对判定会话发消息 | `conversation/deliver` 普通 user 发言（origin `direct`，source `user`） | 人在场不经判定（架构档 §三边界表）；驱动一次判定 run；不进任务账（cr-1898：对 IM 判定会话的介入 = 替 IM 用户查询 / 纠偏；运营者自己的任务去运营者前台——下两行） |
-| 对**运营者前台**判定会话发消息（channel:webui） | `conversation/deliver` 命中 webui 通道判定会话 → `inbound.deliverInbound`（入站链：白名单 / 幂等 / 配对登记 / 判定信带入站锚，cr-1898） | 经判定（与 IM 消息同一条链）；dispatch 可用、派活进任务账（票 scope = webui × operator）；出向落本会话通信卷——终稿 / reply / 结束通知产出运营者在此读；决策卡不转发（WebUI 待答卡作答） |
+| 对判定会话发消息（webui 通道缺席） | `conversation/deliver` 普通 user 发言（origin `direct`，source `user`） | 人在场不经判定（架构档 §三边界表）；驱动一次判定 run；不进任务账（cr-1898：对 IM 判定会话的介入 = 替 IM 用户查询 / 纠偏；运营者自己的任务要进账 → 配置 webui 通道——下行） |
+| 对判定会话发消息（webui 通道在场，channel:webui） | `conversation/deliver` → `isWebuiReception`（webui 运行时在场 ∧ 会话 = 全局判定会话，cr-1899）→ `inbound.deliverInbound`（入站链：白名单 / 幂等 / 配对登记 / 判定信带入站锚，cr-1898） | 经判定（与 IM 消息同一条链）；dispatch 可用、派活进任务账（票 scope = webui × operator）；出向落本会话通信卷——终稿 / reply / 结束通知产出运营者在此读；决策卡不转发（WebUI 待答卡作答） |
 | 任务会话作答 | `interaction/reply` | 替用户答复 ask_questions；blocker 出账 |
 | 任务会话发消息 | `conversation/deliver` delivery steer / queue | 补充材料注入本任务；不回前台不记账 |
 | 撤回整票 | `inbound/tickets stop` | 账面 cancelled + 在飞 run 中断（左侧树 hover） |
@@ -126,7 +127,7 @@
 | inbound 读面 | `packages/ac-inbound-row/src/service.ts` `ticketsRpc` |
 | 浮层条目标签 | `ReceptionPanel.vue` `drillLabelOf`（`board.singles` + `board.titleOf`——ac-client-ui-singles client 单源） |
 
-> 变更登记：cr-1878 2026-12-19 立项（裁决链 cr-1870 / cr-1875；前置 cr-1877）；cr-1890 2026-12-19 实施（§七）；cr-1891 2026-12-20 钻取浮层样式修复（`useAnchoredMenu` 漏解构 `{ style }`——浮层贴 body 下沿落视口外）；cr-1892 2026-12-20 票叶去执行者名 + 浮层条目改会话标题（§2.2 票叶 / 钻取行改写，§七 I15）；cr-1893 2026-12-20 入口策略落地（§1.1 #4 落地细则——面板挂载即进前台，cr-1890 实施漏项）；cr-1896 2026-12-20 入口策略泛化到壳 `meta.enter` 契约（§1.1 #4——前台 / Agent 列表 / 会话列表三面板同一机制，组件内落点块迁出为 `client/panelEntry.ts`）；cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16——取代 cr-1895 的来源解析方案）。
+> 变更登记：cr-1878 2026-12-19 立项（裁决链 cr-1870 / cr-1875；前置 cr-1877）；cr-1890 2026-12-19 实施（§七）；cr-1891 2026-12-20 钻取浮层样式修复（`useAnchoredMenu` 漏解构 `{ style }`——浮层贴 body 下沿落视口外）；cr-1892 2026-12-20 票叶去执行者名 + 浮层条目改会话标题（§2.2 票叶 / 钻取行改写，§七 I15）；cr-1893 2026-12-20 入口策略落地（§1.1 #4 落地细则——面板挂载即进前台，cr-1890 实施漏项）；cr-1896 2026-12-20 入口策略泛化到壳 `meta.enter` 契约（§1.1 #4——前台 / Agent 列表 / 会话列表三面板同一机制，组件内落点块迁出为 `client/panelEntry.ts`）；cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16——取代 cr-1895 的来源解析方案）；cr-1900 2026-12-20 判定会话全局一条（§2.1 / §2.2 树改形、§2.3 chip 判据、§2.4 介入语义、§七 I17）。
 
 ## 七、实施记录（cr-1890 2026-12-19）
 
@@ -151,4 +152,7 @@
 | I14 | 原型克制版 v3 的判定会话场景不画「[入向消息]」信封行——那是给判定者的材料（pending 表 / 任务账快照），入站气泡已陈述原文 | TranscriptList 增 `eventFilter`，前台判定会话隐去 `[入向消息 · ` 前缀的事件分隔行（其余事件行照常）。首版把过滤条件写进 `v-else-if` 本身——被滤行落到链尾 TurnDisplayItem（turn 缺席）→ 主区崩溃退位整片空白（真机实锤）；改 `<template v-else-if>` 包分支 + 源码对拍测试锁 |
 | I15 | **cr-1892 2026-12-20 用户裁决**：§2.2 票叶「执行者」撤——worker 预设名（「创造模式」「标准模式」）对票无信息量，叶行右侧读作「模式徽标」；钻取浮层条目「执行者名」同病（同票多派活常是同一 worker，两条都叫「创造模式」，不区分）——I5 / I10 的执行者名显示面就此取代 | 票叶去 `executor` prop / 显示 / title 片段 / `.rc-leaf-exec`；面板 `ticketExecutor` 退役，`executorNameOf` 收窄为 `agentNameOf`（只剩判定者用名册）。浮层条目主标签改**会话标题**（`board.singles` + `board.titleOf`——运行跟踪 2026-09-15 反馈同口径：不拿预设名冒充会话名）；不在已装载前缀的老会话回落「会话 <id 尾>」（全量标题需 `singles/get` 预取——跨行引用须经 `<pkg>/client/api` 种子而 singles 无此面，留后续）。**宿主读侧 `withDispatchAgents`（I5）与 `WireDispatch.agentId` / `DrillItem.agentId` 自此无显示消费方**——去留待裁 |
 
+| I17 | **cr-1900 判定会话全局一条**（[reception-global-session-plan.md](reception-global-session-plan.md) §2.7）：判定者住 `inbound.reception` 全局块，`userIsolation` 退役——「每通道一棵根 + 第一叶判定会话」与「进面板优先落运营者前台」（I16）失去前提 | 树改形：判定会话固定置顶于树之上（`buildReceptionTree` 返回 `{ reception?, roots }`，`reception[]` 恒 ≤ 1 条、`WireReception.channel` 改可选兼容旧宿主）；根 = `channels[]` ∪ 票面 `scope.channel`（不在场 `running:false`），票按 `scope.channel` 归根；进面板落 `reception[0]` 单 uuid（`panelEntry` 去「优先落运营者前台」分支）；`InterveneContextChip` 改按 webui 通道在场判（不再解析 origin 的通道键）；`SpeakerChip` 去通道标签（头部席位读不到消息行——通道按 InboundBubble 行标注，宁可不标不标错——与计划「改取消息行 payload」偏离）；`WireChannel` 去 `receptionAgentId` / `userIsolation` |
+
 验证：`pnpm typecheck`（改动面 0 错）/ `pnpm webui:typecheck` / 定向 vitest（ac-ledger / ac-ledger-core / ac-session-index / ac-inbound-row / ac-host-rows / ac-client-ui-layout / ac-client-ui-tickets / ac-client-ui-conversation）/ `build:channel` + `webui:build` 双构建；运行时生效：inbound 读面 + 壳账本寻址 + 宿主 web-api 读面均改 → `restart_host` + 壳换代。
+

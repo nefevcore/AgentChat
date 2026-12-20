@@ -1,7 +1,7 @@
 # 入向通道（inbound）启用手册
 
 > 性质：运营者操作手册——把 QQ 等外部 IM 接进 AgentChat 的启用步骤与排障。
-> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约；cr-1709 2026-12-11 §5 增交互转发排障两行；cr-1796 2026-12-16 §5 增被动序号撞键排障行
+> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约；cr-1709 2026-12-11 §5 增交互转发排障两行；cr-1796 2026-12-16 §5 增被动序号撞键排障行；cr-1900 2026-12-20 判定职位上提全局块 `inbound.reception`（§2 配置示例 / §3 键表 / §5 排障 / §7 / §9.2——通道级 `receptionAgentId` 等四键与 `userIsolation` 退役，升级步骤见 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8）
 > 读者：要给自己/团队接外部 IM 的运营者；排查通道不工作的开发者。
 
 ## 1. 前置条件
@@ -9,7 +9,7 @@
 | 项 | 要求 |
 |---|---|
 | 通道行 | `host.yml` 含 `inbound` 与 `inbound-face`（出厂已有——catalog 投影里可见） |
-| 判定 Agent | 满足低权双判据之一：**① 低权 Agent**（行集只含 `host-face-client` 之类，不含 fs-tools/shell-tools/browser 等 17 类执行行）——否则通道**拒启**并记 warn；**② 通道配置 `receptionTools`**（前台能力面固化——判定会话工具面与 Agent 行集解耦，高权 Agent 如 admin 可入住，cr-1437） |
+| 判定 Agent | 全局块 `inbound.reception.agentId` 指定（cr-1899：判定者是职位不是 Agent——一个职位一份），满足低权双判据之一：**① 低权 Agent**（行集只含 `host-face-client` 之类，不含 fs-tools/shell-tools/browser 等 17 类执行行）；**② 全局块配 `tools`**（前台能力面固化——判定会话工具面与 Agent 行集解耦，高权 Agent 如 admin 可入住，cr-1437）。块缺席 / Agent 不存在 / 校验不过 → **全部通道拒启** + 一条 error（fail-closed） |
 | 凭据 | QQ 开放平台的 `appId` + `clientSecret` |
 
 ## 2. 配置（两条路，择一）
@@ -36,11 +36,11 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 ```json
 {
   "inbound": {
+    "reception": { "agentId": "admin", "tools": ["dispatch", "conversations", "reply", "notify", "load_skill"], "workspace": "ws-reception" },
     "channels": [{
       "id": "qq",
       "adapter": "qqbot",
       "enabled": true,
-      "receptionAgentId": "admin",
       "allowFrom": ["<你的 openid>"],
       "credentialsRef": "env:QQBOT",
       "route": {
@@ -60,20 +60,19 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
-| `receptionAgentId` | 必填 | 判定 Agent；热切换会重新校验。**配合 `receptionTools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行） |
-| `receptionTools` | 缺省 11 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 11 项（`service.ts:145`）——路由/回执 4（`dispatch` `conversations` `reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `workspace_stat`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
-| 数据位置 | — | 判定会话真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走 |
-| `userIsolation` | false | true = 每 openid 独立判定会话（共享前台/团队场景） |
+| `reception`（全局块） | 必填 `agentId` | 判定职位（cr-1899：一个职位一份，所有通道共用）：`agentId` 判定 Agent——热切换重校验 + 重登记（`session.register` rebind 刷新注册表；判定会话 uuid 不变）；**配合 `tools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行）；`workspace` 判定会话挂靠工作区（手册 skill 跟工作区走，cr-1451）；`timezone` 判定读面时区（缺省沿 settings.timers.timezone，cr-1454）。通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 已退役——配了启动有 warn 列键、值被忽略 |
+| `reception.tools` | 缺省 11 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 11 项（`service.ts` `DEFAULT_RECEPTION_TOOLS`）——路由/回执 4（`dispatch` `conversations` `reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `workspace_stat`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
+| 数据位置 | — | 判定会话**全局一条**（cr-1899），uuid 住 `meta/inbound-reception.json`（`{ "reception": "<uuid>" }`）；真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走；通道启停不碰它 |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
 | `pendingTimeoutMs` | 1800000 | 分派任务过期（超时后用户需重新发指令） |
 | `maxReplyChars` | 1400 | 单条出向上限（超出自动分片） |
 | `maxRepliesPerPending` | 5 | 单任务 reply 次数上限（防刷屏） |
 | `route.allowedTargets` | `"*"` | 可分派目标白名单 |
-| `timezone` | settings.timers.timezone | 入向消息时间标注时区（cr-1454：正文带接收/受理/投递三时刻） |
+| `timezone` | settings.timers.timezone | **已退役**（cr-1899 上提为 `reception.timezone`）：入向消息时间标注时区（cr-1454：正文带接收/受理/投递三时刻） |
 | `mergeWindowMs` | 1200 | 同用户连发合并投递窗口（cr-1455；cr-1456 落盘恢复） |
 | `mergeMax` | 5 | 单次合并投递消息数上限（cr-1455） |
 | `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`reply` 回用户；`explicit` = 仅 `dispatch{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发、无通知层（cr-1520 起分派信封是事件信封——worker 终稿不再回执唤醒判定者，回程一律归本行 run/settled 订阅面）。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
-| `receptionWorkspace` | — | 判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
+| `receptionWorkspace` | — | **已退役**（cr-1899 上提为 `reception.workspace`）：判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
 | `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派；非法档位名 fail-closed） |
 | `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit，见 §3.1 |
 
@@ -194,7 +193,10 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 | 现象 | 原因 | 处置 |
 |---|---|---|
-| 日志 `通道 qq 拒启：判定 Agent ... 含工作类工具行` | 判定 Agent 不够低权 | 二选一：从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行；**或通道配置 `receptionTools: ["dispatch","conversations","reply","notify"]`**（前台能力面固化豁免——admin 等高权 Agent 即可入住，cr-1437） |
+| 日志 `判定职位不可用——全部通道拒启：判定 Agent ... 含工作类工具行`（cr-1899 前为 `通道 qq 拒启：...` 每通道一条） | 判定 Agent 不够低权 | 二选一：从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行；**或全局块配 `reception.tools: ["dispatch","conversations","reply","notify"]`**（前台能力面固化豁免——admin 等高权 Agent 即可入住，cr-1437） |
+| 日志 `判定职位不可用——全部通道拒启：全局块 inbound.reception 缺席` | 升级到 cr-1899 后未迁移配置（通道级 `receptionAgentId` 不再读） | 按 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8：`receptionAgentId` → `inbound.reception.agentId`，顺手删 `userIsolation`；存量两条判定会话先修剪到一条（loader 恰一条自动采用，多条 warn + 铸新）。补上块后 `config/changed` 热启，无需重启 |
+| 日志 `通道 qq 的退役键被忽略：receptionAgentId, userIsolation` | 通道配置残留退役键（值被忽略，运行取全局块） | 删掉即可（不影响运行；告警是防「配了以为生效」） |
+| 日志 `判定职位热更新被拒（保留判定者 ...）` | 热切换的目标 Agent 校验不过 | 通道照常运行（旧判定者）；修正目标 Agent 行集或全局块 `tools` 后再切 |
 | 日志 `凭据不可用` | `credentialsRef`/`credentials` 都没命中 | 检查环境变量名与前缀 |
 | 消息无任何反应 | `allowFrom` 不含你的 openid | 加进去（日志有「非白名单丢弃」） |
 | 有回复但内容不对 | 判定 Agent 误判落点 | 看它的 run 轨迹；可在 `route.templates` 收紧 |
@@ -216,7 +218,8 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 ## 7. 判定者能力面（cr-1453）
 
-判定者（reception）是**路由角色**，不是执行角色。能力面按「读面优先、写面最小、执行面不给」裁剪；清单落在通道配置 `receptionTools`（缺省 `DEFAULT_RECEPTION_TOOLS`），经首投信封 `meta.tools` 固化到会话快照（`reception/sessions/<uuid>/session.json`）。
+判定者（reception）是**路由角色**，不是执行角色。能力面按「读面优先、写面最小、执行面不给」裁剪；清单落在全局块 `inbound.reception.tools`（cr-1899 前住通道配置 `receptionTools`；缺省 `DEFAULT_RECEPTION_TOOLS`），经首投信封 `meta.tools` 固化到会话快照（`reception/sessions/<uuid>/session.json`）。
+
 
 ### 7.1 读面（给）
 
@@ -227,7 +230,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | `search_history` | 宿主能力面 | 跨会话正则检索（mtime 新→旧，候选上限 60） |
 | `dispatch_status` | 宿主能力面 | 分派/任务状态：`verdict` = running/stalled/done/failed/not_started/settled_unrecorded/expired |
 | `workspace_stat` | 宿主能力面 | 路径存在性侦察（限定已登记工作区，不做全盘探测） |
-| `load_skill` | 壳侧行 | 加载工作区手册（`receptionWorkspace` 的 `skills/`） |
+| `load_skill` | 壳侧行 | 加载工作区手册（`reception.workspace` 的 `skills/`；cr-1899 前为通道级 `receptionWorkspace`） |
 | `memory_grep` | 壳侧行 | 检索判定者自己的记忆时间线 |
 
 ### 7.2 写面（只给记忆）
@@ -243,9 +246,9 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 ### 7.4 怎么改
 
-1. 改通道配置 `receptionTools`（数组，列工具名或行 id）。
+1. 改全局块 `inbound.reception.tools`（数组，列工具名或行 id；cr-1899 前为通道级 `receptionTools`）。
 2. 下一条入站消息到达时，宿主带 `meta.toolsOverride: true` 重写会话快照——**无需手清快照、无需重启**。
-3. `workspaceMenu` 收窄 dispatch 可选工作区；`receptionWorkspace` 定判定会话挂靠工作区（手册 skill 随它走）。
+3. `workspaceMenu` 收窄 dispatch 可选工作区（通道级入口属性）；`reception.workspace` 定判定会话挂靠工作区（手册 skill 随它走）。
 
 ### 7.5 已知边界
 
@@ -313,12 +316,13 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 ### 9.2 合并投递（本改动）
 
-`inbound-row` 在**投递面**做短窗合并：同用户窗口内到达的多条消息合成**一个信封**投给判定会话。
+`inbound-row` 在**投递面**做短窗合并：同通道窗口内到达的多条消息合成**一个信封**投给判定会话。
 
 ```
 窗口 mergeWindowMs   缺省 1200ms（可配 0 = 关闭合并）
 上限 mergeMax        缺省 5 条（超出立即转下一批，不等第二窗口）
-分桶                 多用户隔离时按 openid（不同用户的连发不互相合并）
+分桶                 按通道（cr-1899：userIsolation 的 openid 分桶退役——同通道不同用户的连发也合并，配对条目各自独立）
+投递方式             judgeDeliveryOf：判定会话上 pending 条目全属本通道才 steer，否则 queue（跨源不并批）
 ```
 
 **取值理由**：

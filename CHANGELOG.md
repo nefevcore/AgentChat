@@ -6,6 +6,16 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Changed（判定会话全局一条——判定者是职位不是 Agent，通道级判定者键与 userIsolation 退役，cr-1900；计划 cr-1899）
+- 判定会话从「每通道（userIsolation 时每 openid）一条」收敛为**全局一条**：`inbound.reception` 全局块（`agentId` 必填 / `tools?` / `workspace?` / `timezone?`）承载职位属性，通道只带入口属性；通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 退役（解析期告警列键、值被忽略）。块缺席 / agentId 不存在 / 低权校验不过 → 全部通道拒启 + 一条 error（首启；热更 warn 保留旧职位）。
+- 生命周期解耦（`ensureReception`，reload 首位）：读块 → 低权校验 → 铸 / 采用 uuid → 重定向表 → `session.register`——零通道在场判定会话仍在（运营者可从 WebUI 进去说话）；通道启停 / `inbound/reload` 不碰它；判定者热切换 = uuid 不变 + 重登记（singles 行 `session.register` 增 `rebind: true` 更新面——刷新注册表 / 视图 agentId，origin 等身份字段仍首见固化）。
+- 键形迁移：`meta/inbound-reception.json` 单值形 `{ "reception": "<uuid>" }`；旧 map 恰一条自动采用（零迁移），多条 warn 列出全部 + 铸新（旧会话留作历史）；登记 origin `agent:inbound-global`。uuid 集合判据逐点改单 uuid（`isReception(conv)` 单源；`receptionConvs` / `receptionConvOf` / `convOfRecord` 等退役）。
+- 跨源不并批（方案 a）：判定投递的 delivery 现算 `judgeDeliveryOf(channelId)`——判定会话上 pending 判定条目（含未绑 run 的）全部同通道才 `steer`，否则 `queue`；入站判定 + 结束通知 / 重试 / 看护升级三封信两个投递点同用。判定输入改全通道 pending 表（行带 `[通道 id]`）+ 全量任务账投影（票行带通道标签）；`PendingSummary` / `TicketProjection` 增 `channel`。同通道不同用户的连发按通道缓冲合并。
+- 前台树（ac-client-ui-tickets）：判定会话固定置顶于树之上（`reception[]` 恒 ≤ 1 条，`WireReception.channel` 改可选），树 = 通道根（`channels[]` ∪ 票面 scope，不在场 `running:false`）+ 票叶按 `scope.channel` 归根；进面板落单 uuid（「优先落运营者前台」退役）；`InterveneContextChip` 改按 webui 通道在场判；`SpeakerChip` 去通道标签；`WireChannel` 去 `receptionAgentId` / `userIsolation`。
+- 设置面板：`ac-inbound-row` globalConfig 增「判定职位」字段，通道清单描述去判定者键；`row-catalog.json` 同步重生成。
+- 测试：ac-inbound-row 反转 / 新增（全局块缺席 / 低权拒启 / 残留键 warn / 迁移单条·多条 / 零通道在场 / 热切换重登记 / 跨源不并批四段 / 全通道 pending·任务账 / 三封判定信同规则）；singles-row rebind；session-role `agent:inbound-global`；tickets-view 树 / 入口 / 索引面。设计档：reception-global-session-plan §七 实施记录、inbound-channel-plan §2.2 / §2.3 / §5.1 / §5.2 / §7.4 / §8 / §11、superagent-architecture §〇、reception-web-entry-plan §2 / §七 I17、inbound-enablement、inbound-implementation-map、superagent-tickets-plan、dispatch-session-contract。
+- 升级步骤（运营者，reception-global-session-plan §2.8）：删测试判定会话 → `inbound-reception.json` 修剪到一条 → 通道级 `receptionAgentId` 改 `inbound.reception.agentId`、删 `userIsolation`。
+
 ### Fixed（归档收尾面跨壳代回捞 + 整理轮失败 / 首代空转不落边界——cr-1876 换代集中压缩事故，cr-1883 / cr-1884 / cr-1885 / cr-1887；存量回退 cr-1886）
 - 现场：cr-1876 换代把 ~330 个存量会话推入归档范围（未声明 contextWindow 按 256K 钳位），boot 全量扫首秒 31 个整理轮并发 → 供应商 429；收尾面两处结构缺口被同时踩中：① 整理轮以 error 收束与「正常收束无提交」不可辨，一律落边界——47 个会话零总结出清（46 首代，41 个已物理回收）；② restart_shell 续跑的整理轮在新壳无 waiter，收束点直接 return——≥36 个会话「总结已提交」却无 compaction / archive-summary 行。
 - cr-1883：`settleReview` 不再以进程内 waiter 为前置——收束点到达即从 run 事实回捞 digest 落边界（waiter 只负责 resolve 等待方），`settledReviews` 去重恰好一次，收束点只认账本里有的 run（伪键 / 未起跑无事可收）；`staleDigestOf` 加后续内容守卫（整理轮之后又有真实对话的旧 digest 不回捞，改投新整理轮）。

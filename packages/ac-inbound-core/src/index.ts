@@ -287,6 +287,8 @@ export interface ExpiredOutcome {
 export interface PendingSummary {
   requestId: string;
   conversationId: string;
+  /** 来源通道（cr-1899 全局判定会话：判定输入全通道，行带通道标签；跨源不并批判据） */
+  channel: string;
   status: PairingStatus;
   createdAt: number;
   dispatchNote?: string;
@@ -514,19 +516,18 @@ export class PairingTable {
 
   /**
    * 判定输入：pending 表快照（在飞分派 + 各落哪个会话）。
-   * channel 在场即只取该通道条目——判定 run 不得看见其他通道/其他用户的
-   * 在飞任务（cr-1413：此前无过滤，多通道下跨用户泄漏会话键与任务描述）。
+   * channel 在场即只取该通道条目（通道停用终结面）；缺席 = 全通道——判定会话
+   * 全局一条（cr-1899），判定者统管全部入口的在飞任务，行带 channel 供标签。
+   * userIsolation 按 openid 收窄已随隔离退役（cr-1899）。
    */
-  pendingSummary(channel?: string, openid?: string): PendingSummary[] {
+  pendingSummary(channel?: string): PendingSummary[] {
     return [...this.records.values()]
       .filter((r) => ACTIVE_STATUSES.has(r.status))
       .filter((r) => channel === undefined || r.source.channel === channel)
-      // cr-1430：userIsolation 按 openid 收窄——此前同通道不同用户互相看见
-      // 对方的在飞任务（会话键 + 任务描述），隐私泄漏。
-      .filter((r) => openid === undefined || r.source.openid === openid)
       .map((r) => ({
         requestId: r.requestId,
         conversationId: r.conversationId,
+        channel: r.source.channel,
         status: r.status,
         createdAt: r.createdAt,
         ...(r.dispatchNote !== undefined ? { dispatchNote: r.dispatchNote } : {}),

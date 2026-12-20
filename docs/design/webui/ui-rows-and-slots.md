@@ -75,7 +75,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard）+ 会话头子Agent chip | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) |
 | `ac-client-ui-system` | ui-system | 版本 / 备份（systemApi） | overlay#version-dialog(97) |
 | `ac-client-ui-onboarding` | ui-onboarding | 首启向导（五步覆盖层：用户/模型/搜索/Agent/导览；首启 localStorage 标记一次 + 未配模型跳过确认） | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) |
-| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890）：主侧边栏前台树（通道根 → 判定会话 + 票叶；inbound/tickets 常驻轮询）+ 入站消息气泡 + 会话身份徽章 / 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:header-widget#speaker(5)；conversation:composer-hint#context(1) |
+| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890；cr-1900 判定会话全局一条）：主侧边栏前台树（置顶判定会话 + 通道根 → 票叶；inbound/tickets 常驻轮询）+ 入站消息气泡 + 会话身份徽章 / 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:header-widget#speaker(5)；conversation:composer-hint#context(1) |
 | `ac-client-ui-timer` | ui-timer | 定时器视图 + 定时数据面（timerApi） | aux-sidebar#timers(30) |
 | `ac-client-ui-todo` | ui-todo | todo 域 | tool-card:result-view#todo；conversation:dock-widget#todo(40) |
 | `ac-client-ui-usage` | ui-usage | Token 用量（usageApi） | overlay#panel(96)；aux-sidebar#usage(15) |

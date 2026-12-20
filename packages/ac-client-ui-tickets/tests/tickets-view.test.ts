@@ -112,17 +112,13 @@ describe('B5 面板派生：等人置顶与标注', () => {
   });
 });
 
-describe('cr-1890 前台树派生', () => {
+describe('cr-1899 前台树派生（判定会话全局一条：置顶 + 通道根）', () => {
   const snap = (over: Partial<TicketsSnapshot> = {}): TicketsSnapshot => ({
     disabled: false, tickets: [], omitted: 0,
-    reception: [
-      { key: 'qq-main', conversationId: 'conv-shared', agentId: 'admin', channel: 'qq-main' },
-      { key: 'qq-main:u1', conversationId: 'conv-u1', agentId: 'admin', channel: 'qq-main', openid: 'u1' },
-      { key: 'tg', conversationId: 'conv-tg', agentId: 'judge', channel: 'tg' },
-    ],
+    reception: [{ key: 'global', conversationId: 'conv-global', agentId: 'admin' }],
     channels: [
-      { id: 'tg', adapter: 'telegram', running: true, receptionAgentId: 'judge' },
-      { id: 'qq-main', adapter: 'qqbot', running: true, receptionAgentId: 'admin', userIsolation: true },
+      { id: 'tg', adapter: 'telegram', running: true },
+      { id: 'qq-main', adapter: 'qqbot', running: true },
     ],
     ...over,
   });
@@ -137,7 +133,7 @@ describe('cr-1890 前台树派生', () => {
     expect(bucketDefaultOpen('closed')).toBe(false);
   });
 
-  it('建树：reception[] 每键一根（按通道序）、通道索引挂适配器 / 运行态；票按 scope 挂根（隔离根优先，否则共享根；无索引的 scope 合成根）；桶内等人置顶新→旧', () => {
+  it('建树：判定会话置顶（reception[0]）；根 = 通道索引 ∪ 票面 scope（不在场的 running:false）；票按 scope.channel 归根（不同用户同根）；桶内等人置顶新→旧；根不带判定会话', () => {
     const tree = buildReceptionTree(snap({
       tickets: [
         ticket({ ticketId: 'a', status: 'working', createdAt: 100, scope: { channel: 'qq-main', openid: 'u1' }, dispatches: [d('conv-a')] }),
@@ -146,18 +142,33 @@ describe('cr-1890 前台树派生', () => {
         ticket({ ticketId: 'orphan', status: 'working', createdAt: 70, scope: { channel: 'zz', openid: 'z9' }, dispatches: [d('conv-z')] }),
       ],
     }));
-    expect(tree.map((r) => r.key)).toEqual(['qq-main', 'qq-main:u1', 'tg', 'zz']);
-    expect(tree[0]).toMatchObject({ label: 'qq-main', running: true, adapter: 'qqbot', waiting: 1 });
-    // 共享根收 u2 的票（无 u2 隔离根）：等人 w 置顶 → [w]；无其他桶
-    expect(tree[0]!.buckets.map((b) => [b.bucket, b.tickets.map((t) => t.ticketId)])).toEqual([['waiting', ['w']]]);
-    // 隔离根收 u1 的票：working a + closed old
-    expect(tree[1]!.buckets.map((b) => [b.bucket, b.tickets.map((t) => t.ticketId)])).toEqual([['working', ['a']], ['closed', ['old']]]);
-    expect(tree[1]!.label).toBe('qq-main · u1');
-    expect(tree[2]).toMatchObject({ label: 'tg', adapter: 'telegram', tickets: [], reception: { conversationId: 'conv-tg' } });
-    // 索引缺席的通道：合成根（无判定会话叶）
-    expect(tree[3]).toMatchObject({ label: 'zz', running: false });
-    expect(tree[3]!.reception).toBeUndefined();
-    expect(tree[3]!.buckets[0]!.tickets.map((t) => t.ticketId)).toEqual(['orphan']);
+    expect(tree.reception).toEqual({ key: 'global', conversationId: 'conv-global', agentId: 'admin' });
+    expect(tree.roots.map((r) => r.key)).toEqual(['qq-main', 'tg', 'zz']); // 通道序；无票通道也画根
+    expect(tree.roots[0]).toMatchObject({ label: 'qq-main', running: true, adapter: 'qqbot', waiting: 1 });
+    expect(tree.roots[0]).not.toHaveProperty('reception'); // 判定会话在树之上，不在根下
+    // u1 / u2 的票同归 qq-main 根：等人 w 置顶 → working a → closed old
+    expect(tree.roots[0]!.buckets.map((b) => [b.bucket, b.tickets.map((t) => t.ticketId)])).toEqual([['waiting', ['w']], ['working', ['a']], ['closed', ['old']]]);
+    expect(tree.roots[1]).toMatchObject({ label: 'tg', adapter: 'telegram', running: true, tickets: [] });
+    // 索引缺席的通道（票在、通道不在场）：合成根 running:false
+    expect(tree.roots[2]).toMatchObject({ label: 'zz', running: false });
+    expect(tree.roots[2]!.buckets[0]!.tickets.map((t) => t.ticketId)).toEqual(['orphan']);
+  });
+
+  it('职位不可用（reception 空）→ 置顶缺席、只画通道根；零通道在场 → 只有置顶判定会话（运营者可从 WebUI 进去说话）', () => {
+    const none = buildReceptionTree(snap({ reception: [] }));
+    expect(none.reception).toBeUndefined();
+    expect(none.roots.map((r) => r.key)).toEqual(['qq-main', 'tg']);
+    const zero = buildReceptionTree(snap({ channels: [], tickets: [] }));
+    expect(zero.reception?.conversationId).toBe('conv-global');
+    expect(zero.roots).toEqual([]);
+  });
+
+  it('运营者前台根置顶 + 根名不写通道 id（webui 通道照旧）；通道索引不再带判定者 / userIsolation', () => {
+    const tree = buildReceptionTree(snap({ channels: [{ id: 'qq-main', adapter: 'qqbot', running: true }, { id: 'webui', adapter: 'webui', running: true }] }));
+    expect(tree.roots.map((r) => [r.key, r.label])).toEqual([['webui', '运营者前台'], ['qq-main', 'qq-main']]);
+    expect(tree.reception?.conversationId).toBe('conv-global'); // 判定会话不随通道——webui 在场不另立会话
+    expect(webuiChannelIdOf(snap())).toBeUndefined();
+    expect(webuiChannelIdOf(snap({ channels: [{ id: 'webui', adapter: 'webui', running: true }] }))).toBe('webui');
   });
 
   it('钻取：单派活 → single；多派活 → multi（同会话多轮去重取最近一轮结局）；零派活 → null', () => {
@@ -176,7 +187,6 @@ describe('cr-1890 前台树派生', () => {
     expect(ticketShortId('solo')).toBe('solo');
   });
 });
-
 describe('B5 读面：inbound/tickets list', () => {
   it('正常快照：tickets / omitted 透传，list action 单源', async () => {
     const calls: Array<{ method: string; params?: unknown }> = [];
@@ -190,8 +200,8 @@ describe('B5 读面：inbound/tickets list', () => {
   });
 
   it('账停用 → disabled 空表（索引面仍带）；RPC 抛错 / 行缺席 → null（面板空态降级）', async () => {
-    expect(await fetchTickets(fakeRpc(async () => ({ disabled: true, reception: [{ key: 'qq', conversationId: 'c1', agentId: 'admin', channel: 'qq' }], channels: [{ id: 'qq', adapter: 'qqbot', running: true, receptionAgentId: 'admin' }] }))))
-      .toEqual({ disabled: true, tickets: [], omitted: 0, reception: [{ key: 'qq', conversationId: 'c1', agentId: 'admin', channel: 'qq' }], channels: [{ id: 'qq', adapter: 'qqbot', running: true, receptionAgentId: 'admin' }] });
+    expect(await fetchTickets(fakeRpc(async () => ({ disabled: true, reception: [{ key: 'global', conversationId: 'c1', agentId: 'admin' }], channels: [{ id: 'qq', adapter: 'qqbot', running: true }] }))))
+      .toEqual({ disabled: true, tickets: [], omitted: 0, reception: [{ key: 'global', conversationId: 'c1', agentId: 'admin' }], channels: [{ id: 'qq', adapter: 'qqbot', running: true }] });
     expect(await fetchTickets(fakeRpc(async () => { throw new Error('no route'); }))).toBeNull();
   });
 
@@ -232,25 +242,26 @@ describe('B5 读面：inbound/tickets list', () => {
     expect(snap?.tickets[0]?.blockers.map((b) => b.interactionId)).toEqual(['i1']);
   });
 
-  it('cr-1890 索引面窄化：reception[] 缺主键条目丢弃、openid 可选；channels[] 词形不符给安全缺省；派活带执行者 agentId', async () => {
+  it('cr-1890 / cr-1899 索引面窄化：reception[] 缺主键条目丢弃、channel / openid 可选（旧宿主词形兼容读）；channels[] 词形不符给安全缺省（退役键不读）；派活带执行者 agentId', async () => {
     const rpc = fakeRpc(async () => ({
       disabled: false,
       tickets: [ticket({ dispatches: [{ requestId: 'r1', conversationId: 'c1', delivery: 'queue', round: 1, agentId: 'worker' }] })],
       reception: [
-        { key: 'qq-main', conversationId: 'conv-j', agentId: 'admin', channel: 'qq-main' },
+        { key: 'global', conversationId: 'conv-j', agentId: 'admin' },
         { key: 'qq-main:u1', conversationId: 'conv-j2', agentId: 'admin', channel: 'qq-main', openid: 'u1' },
         { key: 'bad' }, null, 'x',
       ],
-      channels: [{ id: 'qq-main' }, { adapter: 'no-id' }],
+      channels: [{ id: 'qq-main', receptionAgentId: 'admin', userIsolation: true }, { adapter: 'no-id' }],
     }));
     const snap = await fetchTickets(rpc);
     expect(snap?.reception).toEqual([
-      { key: 'qq-main', conversationId: 'conv-j', agentId: 'admin', channel: 'qq-main' },
+      { key: 'global', conversationId: 'conv-j', agentId: 'admin' },
       { key: 'qq-main:u1', conversationId: 'conv-j2', agentId: 'admin', channel: 'qq-main', openid: 'u1' },
     ]);
-    expect(snap?.channels).toEqual([{ id: 'qq-main', adapter: '', running: false, receptionAgentId: '' }]);
+    expect(snap?.channels).toEqual([{ id: 'qq-main', adapter: '', running: false }]);
     expect(snap?.tickets[0]?.dispatches[0]?.agentId).toBe('worker');
   });
+
 
   it('scope 参数透传（channel / thread / limit）', async () => {
     const calls: unknown[] = [];
@@ -303,16 +314,14 @@ describe('cr-1891 钻取浮层样式接线（源码对拍）', () => {
 
 describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板缺省落判定会话', () => {
   // 裁决 #4「进面板缺省落判定会话」（cr-1893 立于组件内，cr-1896 迁出为壳 meta.enter 契约）：
-  // 主区不在前台相关会话（判定会话 ∪ 票的派活会话）时落第一棵有判定会话的根的判定会话，
-  // 已在前台则不动；归属判据读 activeSingle（可渲染行）——列表 refresh 会把前缀外会话挤掉
-  //（cr-1774），id 仍在而 activeSingle 为 null 时主区是空态，不算「已在前台」（真机实锤）
+  // 主区不在前台相关会话（判定会话 ∪ 票的派活会话）时落判定会话——cr-1899 全局一条：落点 =
+  // reception[0] 单 uuid（「优先落运营者前台」分支随判定者双前台退役）；已在前台则不动；
+  // 归属判据读 activeSingle（可渲染行）——列表 refresh 会把前缀外会话挤掉（cr-1774），
+  // id 仍在而 activeSingle 为 null 时主区是空态，不算「已在前台」（cr-1893 坑 ④）
   const snapOf = (over: Partial<TicketsSnapshot> = {}): TicketsSnapshot => ({
     disabled: false, tickets: [], omitted: 0,
-    reception: [
-      { key: 'qq-main', conversationId: 'conv-shared', agentId: 'admin', channel: 'qq-main' },
-      { key: 'tg', conversationId: 'conv-tg', agentId: 'judge', channel: 'tg' },
-    ],
-    channels: [{ id: 'tg', adapter: 'telegram', running: true, receptionAgentId: 'judge' }],
+    reception: [{ key: 'global', conversationId: 'conv-global', agentId: 'admin' }],
+    channels: [{ id: 'tg', adapter: 'telegram', running: true }],
     ...over,
   });
   function rig(active: { id: string } | null, snapshot: TicketsSnapshot | null, gate?: Promise<void>) {
@@ -333,16 +342,16 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     return { deps: { store, board, roster, groups }, selected, calls };
   }
 
-  it('主区在普通会话 → 落第一棵有判定会话的根（通道序首个）；落点前清 Agent / 群选中（互斥）', async () => {
+  it('主区在普通会话 → 落判定会话（全局单 uuid）；落点前清 Agent / 群选中（互斥）', async () => {
     const r = rig({ id: 'conv-other' }, snapOf());
-    expect(await enterReceptionPanel(r.deps)).toBe('conv-shared');
-    expect(r.selected).toEqual(['conv-shared']);
+    expect(await enterReceptionPanel(r.deps)).toBe('conv-global');
+    expect(r.selected).toEqual(['conv-global']);
     expect(r.calls).toEqual(['store.refresh', 'board.refresh', 'roster.clearSelection', 'groups.deselectGroup']);
   });
 
   it('已在前台（判定会话 / 票的任务会话）→ 不动；主区空态（activeSingle null）不算在前台 → 落', async () => {
     const taskTicket = ticket({ dispatches: [{ requestId: 'r', conversationId: 'conv-task', delivery: 'queue', round: 1 }] });
-    const inJudge = rig({ id: 'conv-tg' }, snapOf());
+    const inJudge = rig({ id: 'conv-global' }, snapOf());
     expect(await enterReceptionPanel(inJudge.deps)).toBeNull();
     const inTask = rig({ id: 'conv-task' }, snapOf({ tickets: [taskTicket] }));
     expect(await enterReceptionPanel(inTask.deps)).toBeNull();
@@ -350,10 +359,10 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     expect(inTask.selected).toEqual([]);
     expect(inJudge.calls).toEqual(['store.refresh', 'board.refresh']); // 不动 = 不碰互斥
     const empty = rig(null, snapOf());
-    expect(await enterReceptionPanel(empty.deps)).toBe('conv-shared');
+    expect(await enterReceptionPanel(empty.deps)).toBe('conv-global');
   });
 
-  it('快照不可用 / 无判定会话 / singles 行缺席 → 不动', async () => {
+  it('快照不可用 / 职位不可用（reception 空）/ singles 行缺席 → 不动', async () => {
     expect(await enterReceptionPanel(rig({ id: 'conv-other' }, null).deps)).toBeNull();
     expect(await enterReceptionPanel(rig({ id: 'conv-other' }, snapOf({ reception: [] })).deps)).toBeNull();
     const noBoard = rig({ id: 'conv-other' }, snapOf());
@@ -369,29 +378,22 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     await Promise.resolve();
     expect(r.selected).toEqual([]);
     release();
-    expect(await p).toBe('conv-shared');
-    expect(r.selected).toEqual(['conv-shared']);
+    expect(await p).toBe('conv-global');
+    expect(r.selected).toEqual(['conv-global']);
   });
 
-  it('cr-1898 channel:webui：运营者前台在场即优先落它的判定会话（即便通道序在后）；根名「运营者前台」置顶', async () => {
+  it('cr-1899：webui 通道在场不再另立判定会话——落点仍是单 uuid；树：运营者前台根置顶、根名不写通道 id', async () => {
     const snapOfWebui = snapOf({
-      reception: [
-        { key: 'qq-main', conversationId: 'conv-shared', agentId: 'admin', channel: 'qq-main' },
-        { key: 'webui', conversationId: 'conv-webui', agentId: 'admin', channel: 'webui' },
-      ],
-      channels: [
-        { id: 'qq-main', adapter: 'qqbot', running: true, receptionAgentId: 'admin' },
-        { id: 'webui', adapter: 'webui', running: true, receptionAgentId: 'admin' },
-      ],
+      channels: [{ id: 'qq-main', adapter: 'qqbot', running: true }, { id: 'webui', adapter: 'webui', running: true }],
     });
     const r = rig({ id: 'conv-other' }, snapOfWebui);
-    expect(await enterReceptionPanel(r.deps)).toBe('conv-webui');
-    // 已在 IM 判定会话 → 仍不动（已在前台）
-    const inIm = rig({ id: 'conv-shared' }, snapOfWebui);
-    expect(await enterReceptionPanel(inIm.deps)).toBeNull();
-    // 树：运营者前台置顶、根名不写通道 id；未配 webui 通道 → 通道序不变
+    expect(await enterReceptionPanel(r.deps)).toBe('conv-global');
+    // 已在判定会话 → 不动（已在前台）
+    const inJudge = rig({ id: 'conv-global' }, snapOfWebui);
+    expect(await enterReceptionPanel(inJudge.deps)).toBeNull();
     const tree = buildReceptionTree(snapOfWebui);
-    expect(tree.map((x) => [x.key, x.label])).toEqual([['webui', '运营者前台'], ['qq-main', 'qq-main']]);
+    expect(tree.roots.map((x) => [x.key, x.label])).toEqual([['webui', '运营者前台'], ['qq-main', 'qq-main']]);
+    expect(tree.reception?.conversationId).toBe('conv-global');
     expect(webuiChannelIdOf(snapOf())).toBeUndefined();
     expect(webuiChannelIdOf(snapOfWebui)).toBe('webui');
   });

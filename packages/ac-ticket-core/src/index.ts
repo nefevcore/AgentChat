@@ -239,6 +239,8 @@ export interface DispatchLine {
 /** 判定输入投影（计划档 §3.4）：decision 不截断、等人置顶、chainPending 标注 */
 export interface TicketProjection {
   ticketId: string;
+  /** 来源通道（cr-1899 全局判定会话：投影全量，票行带通道标签） */
+  channel: string;
   status: TicketStatus;
   round: number;
   decision: string;
@@ -568,10 +570,11 @@ export class TicketTable {
   }
 
   /**
-   * 判定输入投影（计划档 §3.4）：只给本通道 ∧ 本 openid（userIsolation
-   * 时）；等人置顶，其余新→旧（按任务数截断时保住最近的任务——铸账序截断会只留
-   * 最老的；同刻保持铸账序）；每派活一行（会话键末 8 位 · 状态 · 轮次）；decision
-   * 不截断；limit = 按任务数截断，omitted 计省略数。
+   * 判定输入投影（计划档 §3.4）：范围过滤（channel / openid / thread 缺席 = 不筛——
+   * 判定会话全局一条后判定输入取全量，cr-1899；行带 channel 供标签）；等人置顶，
+   * 其余新→旧（按任务数截断时保住最近的任务——铸账序截断会只留最老的；同刻保持
+   * 铸账序）；每派活一行（会话键末 8 位 · 状态 · 轮次）；decision 不截断；limit =
+   * 按任务数截断，omitted 计省略数。
    */
   forScope(channel?: string, openid?: string, limit?: number, thread?: string): ScopeProjection {
     const matched = [...this.tickets.values()]
@@ -583,6 +586,7 @@ export class TicketTable {
     return {
       tickets: shown.map((t) => ({
         ticketId: t.ticketId,
+        channel: t.scope.channel,
         status: t.status,
         round: t.round,
         decision: t.decision,

@@ -2,16 +2,16 @@
 // ac-client-ui-tickets/client/ticketsApi.ts —— 任务账 RPC 前端契约
 //
 // 读面与控面，与 ac-inbound-row 的注册面一一对应（superagent-tickets-plan
-// §3.7 / §9；cr-1890 前台会话入口）：
+// §3.7 / §9；cr-1890 前台会话入口；cr-1899 判定会话全局一条）：
 //   {action:'list', channel?, openid?, thread?, limit?}
 //     → {disabled, tickets, omitted, reception[], channels[]}
 //   {action:'stop'|'retry', ticketId}
 //     → {ok, revoked?} / {ok:false, error}
 //
 // 票面 = ac-ticket-core Ticket 的 JSON（读面整票回传；派活条目由宿主补执行者
-// agentId——注册表 meta 反查，账面不存）；reception[] = 判定会话索引（前台树
-// 第一叶）；channels[] = 通道索引（树根）。本文件只取展示与控面需要的字段，
-// 多余字段原样留存不解释。RPC 失败 → null（面板按不可用空态降级——前端行与
+// agentId——注册表 meta 反查，账面不存）；reception[] = 判定会话索引（恒 ≤ 1 条
+// ——置顶于树之上）；channels[] = 通道索引（树根）。本文件只取展示与控面需要的
+// 字段，多余字段原样留存不解释。RPC 失败 → null（面板按不可用空态降级——前端行与
 // 后端行双向可摘除，不抛错）。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
@@ -69,22 +69,23 @@ export interface WireTicket {
   endedAt?: number;
 }
 
-/** 判定会话索引项（key = channel 或 channel:openid——userIsolation） */
+/**
+ * 判定会话索引项（cr-1899 全局一条：key 恒 'global'）。channel / openid 是旧宿主
+ * （每通道 / channel:openid 一条时代）的词形——可选只读兼容，树不再按它分根。
+ */
 export interface WireReception {
   readonly key: string;
   readonly conversationId: string;
   readonly agentId: string;
-  readonly channel: string;
+  readonly channel?: string;
   readonly openid?: string;
 }
 
-/** 通道索引项（在场运行时通道） */
+/** 通道索引项（在场运行时通道——入口属性；判定者住全局块不在通道上，cr-1899） */
 export interface WireChannel {
   readonly id: string;
   readonly adapter: string;
   readonly running: boolean;
-  readonly receptionAgentId: string;
-  readonly userIsolation?: boolean;
 }
 
 /** 读面快照；disabled = 通道配置关掉了任务账（§3.7 开关）——索引面恒带 */
@@ -187,7 +188,7 @@ function asTickets(v: unknown): WireTicket[] {
   return out;
 }
 
-/** 判定会话索引窄化（缺主键 / 词形不符的条目丢弃——树根不凭空捏造） */
+/** 判定会话索引窄化（缺主键 / 词形不符的条目丢弃——置顶叶不凭空捏造；channel 可选兼容旧宿主） */
 function asReception(v: unknown): WireReception[] {
   if (!Array.isArray(v)) return [];
   const out: WireReception[] = [];
@@ -196,13 +197,12 @@ function asReception(v: unknown): WireReception[] {
     const r = x as Record<string, unknown>;
     if (typeof r.key !== 'string' || r.key === ''
       || typeof r.conversationId !== 'string' || r.conversationId === ''
-      || typeof r.agentId !== 'string' || r.agentId === ''
-      || typeof r.channel !== 'string' || r.channel === '') continue;
+      || typeof r.agentId !== 'string' || r.agentId === '') continue;
     out.push({
       key: r.key,
       conversationId: r.conversationId,
       agentId: r.agentId,
-      channel: r.channel,
+      ...(typeof r.channel === 'string' && r.channel !== '' ? { channel: r.channel } : {}),
       ...(typeof r.openid === 'string' && r.openid !== '' ? { openid: r.openid } : {}),
     });
   }
@@ -220,8 +220,6 @@ function asChannels(v: unknown): WireChannel[] {
       id: c.id,
       adapter: typeof c.adapter === 'string' ? c.adapter : '',
       running: c.running === true,
-      receptionAgentId: typeof c.receptionAgentId === 'string' ? c.receptionAgentId : '',
-      ...(c.userIsolation === true ? { userIsolation: true } : {}),
     });
   }
   return out;
@@ -398,82 +396,64 @@ export function webuiChannelIdOf(snap: Pick<TicketsSnapshot, 'channels'>): strin
   return snap.channels.find((c) => c.adapter === WEBUI_ADAPTER)?.id;
 }
 
-/** 树根 = 前台（通道；userIsolation 时每 channel:openid 一棵） */
+/** 通道根（入口）：在场通道 ∪ 票面出现但不在场的 scope.channel；票按 scope.channel 归根 */
 export interface ReceptionRoot {
-  /** 前台键（= reception.key 或 scope 合成键） */
   key: string;
   channel: string;
-  openid?: string;
-  /** 根名：通道 id（隔离态带 openid 尾） */
+  /** 根名：通道 id（运营者前台根名不写通道 id） */
   label: string;
   adapter?: string;
   /** 通道在运行（索引面在场） */
   running: boolean;
-  /** 判定会话（第一叶；scope 有票但无判定会话索引时缺席——只画票） */
-  reception?: WireReception;
   tickets: WireTicket[];
   buckets: Array<{ bucket: TicketBucket; tickets: WireTicket[] }>;
   waiting: number;
 }
 
-/** 树 = 根清单（reception[] 的每个判定会话都是一棵根——无票的通道也画根 + 判定会话叶） */
-export type ReceptionTree = ReceptionRoot[];
-
-function scopeKeyOf(channel: string, openid: string | undefined): string {
-  return openid === undefined ? channel : channel + ':' + openid;
+/**
+ * 前台树（cr-1899）：判定会话固定置顶于树之上（全局一条——reception[] 恒 ≤ 1 条；
+ * 职位不可用 / 行缺席 → 缺席，只画通道根）+ 通道根。根 = channels[]（在场运行时）
+ * ∪ 票面出现但不在场的 scope.channel（running:false——通道已删 / 未启的票有根可归）；
+ * 票按 scope.channel 归根；每根内分桶（桶序 BUCKET_ORDER，桶内 sortTickets——等人置顶新→旧）。
+ */
+export interface ReceptionTree {
+  reception?: WireReception;
+  roots: ReceptionRoot[];
 }
 
-/**
- * 前台树：根 = reception[] 索引项（按 key 序）∪ 票面 scope 合成根（索引缺席的
- * 通道——账在、通道索引未到）；票按 scope 挂根（隔离根优先：channel:openid 命中
- * 即归它，否则归共享根 channel）；每根内分桶（桶序 BUCKET_ORDER，桶内
- * sortTickets——等人置顶新→旧）。
- */
 export function buildReceptionTree(snap: TicketsSnapshot): ReceptionTree {
   const roots = new Map<string, ReceptionRoot>();
-  for (const r of snap.reception) {
-    const root: ReceptionRoot = {
-      key: r.key, channel: r.channel, ...(r.openid !== undefined ? { openid: r.openid } : {}),
-      label: r.openid !== undefined ? r.channel + ' · ' + openidTail(r.openid) : r.channel,
-      running: false, reception: r, tickets: [], buckets: [], waiting: 0,
-    };
-    roots.set(r.key, root);
-  }
-  for (const c of snap.channels) {
-    // 通道适配器 / 运行态挂到该通道的全部根（共享根 + 隔离根）；运营者前台根名不写通道 id
-    for (const root of roots.values()) {
-      if (root.channel !== c.id) continue;
-      root.adapter = c.adapter;
-      root.running = c.running;
-      if (c.adapter === WEBUI_ADAPTER) root.label = '运营者前台' + (root.openid !== undefined ? ' · ' + openidTail(root.openid) : '');
+  const rootOf = (channel: string): ReceptionRoot => {
+    let root = roots.get(channel);
+    if (root === undefined) {
+      root = { key: channel, channel, label: channel, running: false, tickets: [], buckets: [], waiting: 0 };
+      roots.set(channel, root);
     }
+    return root;
+  };
+  for (const c of snap.channels) {
+    const root = rootOf(c.id);
+    root.adapter = c.adapter;
+    root.running = c.running;
+    if (c.adapter === WEBUI_ADAPTER) root.label = '运营者前台';
   }
   for (const t of snap.tickets) {
-    const isolatedKey = scopeKeyOf(t.scope.channel, t.scope.openid);
-    const key = roots.has(isolatedKey) ? isolatedKey : t.scope.channel;
-    let root = roots.get(key);
-    if (root === undefined) {
-      root = {
-        key, channel: t.scope.channel, tickets: [], buckets: [], waiting: 0,
-        label: key === isolatedKey ? t.scope.channel + ' · ' + openidTail(t.scope.openid) : t.scope.channel,
-        running: false,
-      };
-      roots.set(key, root);
-    }
+    const root = rootOf(t.scope.channel);
     root.tickets.push(t);
     if (isWaiting(t)) root.waiting += 1;
   }
   // 运营者前台置顶（运营者自己的入口），其余按通道序
   const webui = webuiChannelIdOf(snap);
-  const ordered = [...roots.values()].sort((a, b) => Number(b.channel === webui) - Number(a.channel === webui) || a.channel.localeCompare(b.channel) || a.key.localeCompare(b.key));
+  const ordered = [...roots.values()].sort((a, b) => Number(b.channel === webui) - Number(a.channel === webui) || a.channel.localeCompare(b.channel));
   for (const root of ordered) {
     for (const bucket of BUCKET_ORDER) {
       const tickets = sortTickets(root.tickets.filter((t) => bucketOf(t) === bucket));
       if (tickets.length > 0) root.buckets.push({ bucket, tickets });
     }
   }
-  return ordered;
+  return { reception: snap.reception.at(0), roots: ordered };
 }
+
 
 /** 钻取条目（= 一个派活会话；同会话多轮去重后取最近一轮的结局） */
 export interface DrillItem {

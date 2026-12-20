@@ -606,6 +606,29 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     expect(view.single?.origin).toBe('agent:alpha');
   });
 
+  it('cr-1899 rebind：已登记会话显式 rebind → 重绑服务方 agentId / participants / workspaceId（视图与注册表同步刷新）；身份字段仍固化；无 rebind 不动', async () => {
+    const h = boot(true);
+    const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000009';
+    await h.register({ id: sid, agentId: 'admin', origin: 'agent:inbound-qq-main', participants: ['admin'], channel: 'qq@u1' }) as never;
+    // 判定者热切换（判定会话 uuid 不变）
+
+    const out = await h.register({ id: sid, agentId: 'admin2', origin: 'agent:inbound-global', participants: ['admin2'], workspaceId: 'ws-hb', rebind: true }) as { result?: { rebound?: boolean; origin?: string } };
+    expect(out.result).toMatchObject({ rebound: true, origin: 'agent:inbound-qq-main' }); // origin 首见固化
+    const meta = JSON.parse(fs.readFileSync(metaFile(sid), 'utf-8')) as Record<string, unknown>;
+    expect(meta).toMatchObject({ agentId: 'admin2', participants: ['admin2'], workspaceId: 'ws-hb', origin: 'agent:inbound-qq-main', channel: 'qq@u1' });
+    // 视图 / 清单读面立即反映新判定者（前台树 / 取消协作按它反查）
+    const view = await h.handlers.get('singles/get')!({ id: sid }) as { single: { agentId?: string; workspaceId?: string } | null };
+    expect(view.single).toMatchObject({ agentId: 'admin2', workspaceId: 'ws-hb' });
+    const list = await h.handlers.get('singles/list')!({ all: true }) as { singles: Array<{ id: string; agentId: string }> };
+    expect(list.singles.find((s) => s.id === sid)?.agentId).toBe('admin2');
+    // 同值重登记（无变化）→ 不 rebound；不带 rebind 的重复登记恒不动服务方
+    const same = await h.register({ id: sid, agentId: 'admin2', origin: 'agent:inbound-global', participants: ['admin2'], workspaceId: 'ws-hb', rebind: true }) as { result?: { rebound?: boolean } };
+    expect(same.result).not.toHaveProperty('rebound');
+    const plain = await h.register({ id: sid, agentId: 'admin3', origin: 'agent:inbound-global' }) as { result?: { rebound?: boolean } };
+    expect(plain.result).not.toHaveProperty('rebound');
+    expect((JSON.parse(fs.readFileSync(metaFile(sid), 'utf-8')) as { agentId: string }).agentId).toBe('admin2');
+  });
+
   it('cr-1890：判定会话（origin agent:inbound-<key>）缺省标题「判定会话」——不取账本首条对端发言；手改标题 / 任务会话不受影响', async () => {
     const h = boot(true);
     const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000002';

@@ -1,10 +1,14 @@
 // ============================================================
-// config.ts —— inbound 通道配置面（§8）
+// config.ts —— inbound 配置面（§8）：全局判定职位块 + 通道清单
 //
-// 行 config = 通道定义与默认值；全局开关 settings.inbound.enabled；
+// 行 config = 全局 reception 块（判定者 / 工具面 / 工作区 / 时区——一个职位
+// 一份，cr-1899）+ 通道定义（入口属性）与默认值；全局开关 settings.inbound.enabled；
 // 凭据一律走凭据服务（credentialsRef），不落明文（相对桥接读 push.json
 // 的实质改进——P2 先支持 env: 形态，凭据服务接入待 P3）。
-// 非法项 fail-soft 跳过（单通道坏不拖全行）——与 fs-source 同口径。
+// 非法通道 fail-soft 跳过（单通道坏不拖全行）——与 fs-source 同口径；全局块
+// 缺席 / agentId 非法 → reception undefined（行侧全部通道拒启，fail-closed）。
+// 退役键（通道级判定者 / 工具面 / 工作区 / 时区 / userIsolation）解析期列诊断
+// ——调用方告警，不静默（防「配了以为生效」）。
 // ============================================================
 import { normalizeCustody, type CustodyConfig } from './custody.ts';
 
@@ -113,13 +117,39 @@ function parseTemplate(t: Record<string, unknown>): RouteTemplate {
   };
 }
 
+/**
+ * 全局判定职位块（cr-1899：判定者是职位不是 Agent——一个职位一份；通道只带入口属性）。
+ * 原通道级 receptionAgentId / receptionTools / receptionWorkspace / timezone 上提至此。
+ */
+export interface ReceptionConfig {
+  /** 判定 Agent id（可热切换——重校验通过即重登记） */
+  agentId: string;
+  /**
+   * 判定会话工具面（cr-1437 前台能力面固化）：缺省前台四工具族。经首投
+   * 信封 meta.tools 固化会话快照——判定会话的工具面恒为此清单，与入住
+   * Agent 行集无关（effectiveConfigOf 合成覆写）。低权判据：配置在场
+   * 且清单不含工作类工具 → 判定 Agent 行集低权要求豁免（§5.1 扩展）。
+   */
+  tools?: string[];
+  /**
+   * 判定会话挂靠工作区（cr-1451）：手册 skill 放该工作区约定目录（skills/ 或
+   * .claude/skills/）——skill 跟工作区走，与入住 Agent 无关：换判定 Agent 不丢手册；
+   * 同时该工作区也约束判定会话的沙箱允许根。
+   */
+  workspace?: string;
+  /**
+   * 时区（cr-1454 时序标注）：判定读面时间戳的格式化时区。缺省沿用
+   * settings〔timers〕.timezone（与 ac-datetime / timer 同词源，cr-1053），
+   * 再缺省 Asia/Shanghai。不用进程本地 TZ——宿主与壳环境可能不同。
+   */
+  timezone?: string;
+}
+
 export interface InboundChannelConfig {
   id: string;
   /** 适配器 id（'qqbot' 内置；未知 id fail-loud 于启动） */
   adapter: string;
   enabled: boolean;
-  /** 判定 Agent id（可热切换） */
-  receptionAgentId: string;
   /** 白名单（fail-closed：空 = 全拒） */
   allowFrom: string[];
   /** 判定 run 超时（缺省 120s） */
@@ -130,13 +160,6 @@ export interface InboundChannelConfig {
   maxReplyChars: number;
   /** 单 pending 内 reply 工具次数上限（缺省 5） */
   maxRepliesPerPending: number;
-  /** 多用户隔离（§11 #3）：true = 每 openid 一条判定会话（共享前台各自独立上下文） */
-  userIsolation?: boolean;
-  /** 判定会话工具面（cr-1437 前台能力面固化）：缺省前台四工具。经首投
-   *  信封 meta.tools 固化会话快照——判定会话的工具面恒为此清单，与入住
-   *  Agent 行集无关（effectiveConfigOf 合成覆写）。低权判据：配置在场
-   *  且清单不含工作类工具 → 判定 Agent 行集低权要求豁免（§5.1 扩展）。 */
-  receptionTools?: string[];
   /** 凭据引用（'env:QQBOT' → QQBOT_APP_ID / QQBOT_CLIENT_SECRET） */
   credentialsRef?: string;
   /** 内联凭据（测试/开发用；生产走 credentialsRef） */
@@ -146,13 +169,7 @@ export interface InboundChannelConfig {
    *  与 WebUI 发起会话时选工作区同一条链（session.json workspaceId）。 */
   workspaceMenu?: string[];
   /**
-   * 时区（cr-1454 时序标注）：判定读面时间戳的格式化时区。缺省沿用
-   * settings〔timers〕.timezone（与 ac-datetime / timer 同词源，cr-1053），
-   * 再缺省 Asia/Shanghai。不用进程本地 TZ——宿主与壳环境可能不同。
-   */
-  timezone?: string;
-  /**
-   * 合并投递窗口（cr-1455，毫秒；缺省 1200，0 = 关闭合并）。同用户窗口内
+   * 合并投递窗口（cr-1455，毫秒；缺省 1200，0 = 关闭合并）。同通道窗口内
    * 到达的多条消息合并为一次判定投递——减少判定 run 次数与上下文增长。
    */
   mergeWindowMs?: number;
@@ -180,14 +197,6 @@ export interface InboundChannelConfig {
    * 解析即归一（normalizeCustody）。
    */
   custody?: CustodyConfig;
-  /**
-   * 判定会话挂靠工作区（cr-1451）：判定会话（reception）本身挂靠的工作区 id。
-   * 手册 skill 放该工作区约定目录（skills/ 或 .claude/skills/）——skill 跟
-   * 工作区走（conversationWorkspaceRoot → discoverWorkspaceSkills），与入住
-   * Agent 无关：换判定 Agent 不丢手册；同时该工作区也约束判定会话的沙箱
-   * 允许根（judge 端读写受限于工作区目录）。
-   */
-  receptionWorkspace?: string;
   route: {
     /** 缺省路由（判定可推翻——缺省非规则） */
     defaultTarget?: { pair?: string; new?: string; template?: string };
@@ -200,8 +209,17 @@ export interface InboundChannelConfig {
 }
 
 export interface InboundConfig {
+  /** 全局判定职位；undefined = 块缺席 / agentId 非法（行侧全部通道拒启，fail-closed） */
+  reception: ReceptionConfig | undefined;
   channels: InboundChannelConfig[];
+  /** 解析期诊断（退役键在场等——调用方告警，不静默；cr-1899） */
+  diagnostics: string[];
 }
+
+/** 通道级已退役键（cr-1899：判定者属性上提全局块）——在场即列诊断、值被忽略 */
+const RETIRED_CHANNEL_KEYS = ['receptionAgentId', 'receptionTools', 'receptionWorkspace', 'timezone', 'userIsolation'] as const;
+/** 全局块已知键（未列出的键进诊断——拼写错误不静默） */
+const RECEPTION_KEYS = new Set(['agentId', 'tools', 'workspace', 'timezone']);
 
 const DEFAULTS = {
   receptionTimeoutMs: 120_000,
@@ -214,9 +232,45 @@ const DEFAULTS = {
 const num = (v: unknown, dflt: number): number => (typeof v === 'number' && v > 0 ? v : dflt);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
+const strList = (v: unknown): string[] | undefined => (Array.isArray(v)
+  ? v.filter((x): x is string => typeof x === 'string' && x !== '')
+  : undefined);
+
+/** 全局判定职位块解析：缺席 / agentId 非法 → undefined + 诊断；未知键进诊断 */
+function parseReception(raw: unknown, diagnostics: string[]): ReceptionConfig | undefined {
+  if (raw === undefined) {
+    diagnostics.push('全局块 inbound.reception 缺席——判定职位不可用，全部通道拒启（cr-1899：通道级 receptionAgentId 已退役，请配置 inbound.reception.agentId）');
+    return undefined;
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    diagnostics.push('全局块 inbound.reception 非对象——全部通道拒启');
+    return undefined;
+  }
+  const r = raw as Record<string, unknown>;
+  for (const k of Object.keys(r)) {
+    if (!RECEPTION_KEYS.has(k)) diagnostics.push('全局块 inbound.reception 含未知键 ' + k + '（已忽略）');
+  }
+  const agentId = str(r.agentId);
+  if (agentId === undefined) {
+    diagnostics.push('全局块 inbound.reception.agentId 缺席或非法——判定职位不可用，全部通道拒启');
+    return undefined;
+  }
+  const tools = strList(r.tools);
+  const workspace = str(r.workspace);
+  const timezone = str(r.timezone);
+  return {
+    agentId,
+    ...(tools !== undefined && tools.length > 0 ? { tools } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
+    ...(timezone !== undefined ? { timezone } : {}),
+  };
+}
+
 /** 解析 config 原值 → 规范配置（非法通道跳过） */
 export function parseInboundConfig(raw: unknown): InboundConfig {
   const root = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const diagnostics: string[] = [];
+  const reception = parseReception(root.reception, diagnostics);
   const list = Array.isArray(root.channels) ? root.channels : [];
   const channels: InboundChannelConfig[] = [];
   for (const item of list) {
@@ -224,20 +278,14 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const c = item as Record<string, unknown>;
     const id = str(c.id);
     const adapter = str(c.adapter);
-    const receptionAgentId = str(c.receptionAgentId);
-    if (id === undefined || adapter === undefined || receptionAgentId === undefined) continue;
-    const allowFrom = Array.isArray(c.allowFrom)
-      ? c.allowFrom.filter((x): x is string => typeof x === 'string' && x !== '')
-      : [];
-    const receptionTools = Array.isArray(c.receptionTools)
-      ? c.receptionTools.filter((x): x is string => typeof x === 'string' && x !== '')
-      : undefined;
-    const workspaceMenu = Array.isArray(c.workspaceMenu)
-      ? c.workspaceMenu.filter((x): x is string => typeof x === 'string' && x !== '')
-      : undefined;
-    const receptionWorkspace = typeof c.receptionWorkspace === 'string' && c.receptionWorkspace !== ''
-      ? c.receptionWorkspace : undefined;
-    const timezone = typeof c.timezone === 'string' && c.timezone !== '' ? c.timezone : undefined;
+    if (id === undefined || adapter === undefined) continue;
+    // cr-1899：退役键在场即告警并列键——值被忽略，判定者属性一律取全局块
+    const retired = RETIRED_CHANNEL_KEYS.filter((k) => c[k] !== undefined);
+    if (retired.length > 0) {
+      diagnostics.push('通道 ' + id + ' 的退役键被忽略：' + retired.join(', ') + '（判定者 / 工具面 / 工作区 / 时区已上提为全局块 inbound.reception；userIsolation 已退役——cr-1899）');
+    }
+    const allowFrom = strList(c.allowFrom) ?? [];
+    const workspaceMenu = strList(c.workspaceMenu);
     const mergeWindowMs = typeof c.mergeWindowMs === 'number' && Number.isFinite(c.mergeWindowMs) && c.mergeWindowMs >= 0
       ? c.mergeWindowMs : undefined;
     const mergeMax = typeof c.mergeMax === 'number' && Number.isFinite(c.mergeMax) && c.mergeMax >= 1
@@ -272,13 +320,9 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       id,
       adapter,
       enabled: c.enabled !== false,
-      receptionAgentId,
       allowFrom,
       receptionTimeoutMs: num(c.receptionTimeoutMs, DEFAULTS.receptionTimeoutMs),
-      ...(receptionTools !== undefined && receptionTools.length > 0 ? { receptionTools } : {}),
       ...(workspaceMenu !== undefined && workspaceMenu.length > 0 ? { workspaceMenu } : {}),
-      ...(receptionWorkspace !== undefined ? { receptionWorkspace } : {}),
-      ...(timezone !== undefined ? { timezone } : {}),
       ...(mergeWindowMs !== undefined ? { mergeWindowMs } : {}),
       ...(mergeMax !== undefined ? { mergeMax } : {}),
       ...(digestMode !== undefined ? { digestMode } : {}),
@@ -287,7 +331,6 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
       maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
       maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),
-      ...(c.userIsolation === true ? { userIsolation: true } : {}),
       ...(str(c.credentialsRef) !== undefined ? { credentialsRef: str(c.credentialsRef)! } : {}),
       ...(appId !== undefined && secret !== undefined ? { credentials: { appId, clientSecret: secret } } : {}),
       route: {
@@ -306,7 +349,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       },
     });
   }
-  return { channels };
+  return { reception, channels, diagnostics };
 }
 
 /** 凭据解析：内联 > env:<PREFIX>（PREFIX_APP_ID / PREFIX_CLIENT_SECRET） */

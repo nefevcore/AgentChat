@@ -823,10 +823,17 @@
           "default": true
         },
         {
+          "key": "inbound.reception",
+          "label": "判定职位",
+          "type": "json",
+          "description": "JSON 对象（cr-1899 判定会话全局一条——判定者是职位不是 Agent）：agentId（判定 Agent，必填；缺席 / 不存在 / 含工作类行 → 全部通道拒启）/ tools?（判定会话工具面，缺省前台工具族）/ workspace?（判定会话挂靠工作区——手册 skill 与沙箱根跟它走）/ timezone?（判定读面时区，缺省沿 settings〔timers〕.timezone）。保存后热生效（判定者变更重校验 + 重登记，通过即切换）。通道级 receptionAgentId / receptionTools / receptionWorkspace / timezone / userIsolation 已退役（配了告警不生效）。",
+          "default": {}
+        },
+        {
           "key": "inbound.channels",
           "label": "通道清单",
           "type": "json",
-          "description": "JSON 数组，每项一个通道：id / adapter / receptionAgentId（判定 Agent）/ allowFrom（白名单，空 = 全拒）/ credentialsRef 等。凭据一律走凭据引用（env: 前缀或凭据服务），勿在此写明文。保存后热重载。",
+          "description": "JSON 数组，每项一个通道（入口属性）：id / adapter / allowFrom（白名单，空 = 全拒）/ credentialsRef / route 等。凭据一律走凭据引用（env: 前缀或凭据服务），勿在此写明文。保存后热重载。",
           "default": []
         }
       ],

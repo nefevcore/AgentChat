@@ -13,6 +13,7 @@ import type { HostFaceContribution } from 'ac-host-face';
 import type { HostToolIdentity } from 'ac-host-face-core';
 import type { OutboundMedia } from 'ac-inbound-core';
 import type { InboundService } from './service.ts';
+import { parseInboundConfig } from './config.ts';
 import {
   lastRunOf,
   lastWriteOf,
@@ -172,17 +173,16 @@ function dispatchRecordView(dataRoot: string, rec: DispatchRecordLike): Record<s
   };
 }
 
-/** 从配置读出全部判定 Agent id（cr-1438：工具/段按此门控） */
+/**
+ * 从配置读出判定 Agent id（cr-1438：工具/段按此门控；cr-1899：判定者住全局块
+ * inbound.reception——一个职位一个 id，通道级 receptionAgentId 已退役不读）。
+ * 解析归一走 parseInboundConfig（与行侧同一口径——块非法即空门控，工具不下发）。
+ */
 function receptionAgentsOf(ctx: Context): string[] {
   try {
     const cfgSvc = ctx.get('config', false) as { get<T>(k: string, f?: T): T | undefined } | undefined;
-    const raw = cfgSvc?.get('inbound') as { channels?: Array<{ receptionAgentId?: unknown; enabled?: unknown }> } | undefined;
-    const out = new Set<string>();
-    for (const c of raw?.channels ?? []) {
-      if (c.enabled === false) continue;
-      if (typeof c.receptionAgentId === 'string' && c.receptionAgentId !== '') out.add(c.receptionAgentId);
-    }
-    return [...out];
+    const agentId = parseInboundConfig(cfgSvc?.get('inbound')).reception?.agentId;
+    return agentId === undefined ? [] : [agentId];
   } catch { return []; }
 }
 

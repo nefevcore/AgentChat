@@ -46,7 +46,8 @@ continue 形态：  三闸 → 配对登记 → 投递（会话已在，判定�
 
 | 字段 | 词形 | 语义 |
 |---|---|---|
-| `origin` | `agent:<receptionAgentId>`（如 `agent:admin`） | 发起方 = 实际执行判定的代理 Agent（receptionAgentId 配置值，可热切换）——与 subagent 路径同词形，**不再借通道 id**；换判定者后新会话 origin 随之，旧会话不迁移（首见固化，审计事实） |
+| `origin` | `agent:<判定者 agentId>`（如 `agent:admin`） | 发起方 = 实际执行判定的代理 Agent（全局块 `inbound.reception.agentId` 配置值——cr-1899 前为通道级 `receptionAgentId`；可热切换）——与 subagent 路径同词形，**不再借通道 id**；换判定者后新会话 origin 随之，旧会话不迁移（首见固化，审计事实） |
+
 | `channel`（新增） | `<channelId>@<openid>`（如 `qq@847A5B`；无用户身份的事件源可只给 `<channelId>`，如 B7 事件源适配器的 `git`——`from.id` = 事件源身份，配成与通道 id 同词即得纯 `<channelId>`，cr-1607） | 经哪条通道、代表哪个远程用户开立——**通道权限处理的预留入口**：按通道档位收权（IM 源 allow-sandbox 类裁决）、按 openid 隔离审计、事件源映射 |
 
 兼容性：存量 `agent:qq`（真机批次）首见固化不覆盖；消费面（face-shell 任务会话判据、singles 清单分向）按 `agent:` 前缀判断，不受影响；新条目起用双字段。

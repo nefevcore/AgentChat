@@ -1,24 +1,65 @@
 // ============================================================
 // ac-inbound-row config 解析单测（cr-1404 P2）：§8 配置面——
-// 缺省值、非法通道跳过（fail-soft）、白名单/路由/模板/凭据解析。
+// 缺省值、非法通道跳过（fail-soft）、白名单/路由/模板/凭据解析；
+// cr-1899 全局判定职位块 inbound.reception（缺席 / 非法 → undefined + 诊断）
+// 与通道级退役键告警。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from '../src/config.ts';
 
-describe('parseInboundConfig', () => {
+const RECEPTION = { agentId: 'admin' };
+
+describe('parseInboundConfig · 全局判定职位块（cr-1899）', () => {
+  it('缺席 / agentId 非法 / 非对象 → reception undefined + 诊断（行侧全部通道拒启）', () => {
+    const none = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot' }] });
+    expect(none.reception).toBeUndefined();
+    expect(none.diagnostics.join('\n')).toContain('inbound.reception 缺席');
+    expect(none.channels).toHaveLength(1); // 通道照常解析（拒启是行侧按职位缺席决定）
+    const badAgent = parseInboundConfig({ reception: { agentId: '' }, channels: [] });
+    expect(badAgent.reception).toBeUndefined();
+    expect(badAgent.diagnostics.join('\n')).toContain('agentId 缺席或非法');
+    expect(parseInboundConfig({ reception: 'nope' }).reception).toBeUndefined();
+    expect(parseInboundConfig({ reception: ['x'] }).diagnostics.join('\n')).toContain('非对象');
+  });
+
+  it('完整块：agentId 必填；tools / workspace / timezone 可选（空数组视同未配）；未知键进诊断', () => {
+    const full = parseInboundConfig({ reception: { agentId: 'admin', tools: ['dispatch', 42, '', 'conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo', toolz: 1 } });
+    expect(full.reception).toEqual({ agentId: 'admin', tools: ['dispatch', 'conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo' });
+    expect(full.diagnostics).toEqual(['全局块 inbound.reception 含未知键 toolz（已忽略）']);
+    expect(parseInboundConfig({ reception: { agentId: 'admin', tools: [] } }).reception).toEqual({ agentId: 'admin' });
+  });
+
+  it('通道级退役键在场 → 诊断列键（不静默）、值被忽略、通道照常解析', () => {
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
+      receptionAgentId: 'boss', receptionTools: ['fs-tools'], receptionWorkspace: 'ws-x', timezone: 'UTC', userIsolation: true, allowFrom: ['u1'] }] });
+    expect(cfg.channels[0]).not.toHaveProperty('receptionAgentId');
+    expect(cfg.channels[0]).not.toHaveProperty('receptionTools');
+    expect(cfg.channels[0]).not.toHaveProperty('receptionWorkspace');
+    expect(cfg.channels[0]).not.toHaveProperty('timezone');
+    expect(cfg.channels[0]).not.toHaveProperty('userIsolation');
+    expect(cfg.channels[0].allowFrom).toEqual(['u1']);
+    expect(cfg.diagnostics).toHaveLength(1);
+    for (const k of ['receptionAgentId', 'receptionTools', 'receptionWorkspace', 'timezone', 'userIsolation']) {
+      expect(cfg.diagnostics[0]).toContain(k);
+    }
+    expect(cfg.diagnostics[0]).toContain('通道 qq');
+  });
+});
+
+describe('parseInboundConfig · 通道', () => {
   it('空/非法输入 → 零通道（装配安全）', () => {
     expect(parseInboundConfig(undefined).channels).toEqual([]);
     expect(parseInboundConfig({}).channels).toEqual([]);
     expect(parseInboundConfig({ channels: 'nope' }).channels).toEqual([]);
   });
 
-  it('缺必需键的通道跳过（id/adapter/receptionAgentId）', () => {
-    const cfg = parseInboundConfig({ channels: [{ id: 'qq' }, { adapter: 'qqbot' }, { id: 'qq', adapter: 'qqbot' }] });
-    expect(cfg.channels).toEqual([]);
+  it('缺 id / adapter 的通道跳过（判定者不再是通道必需键——住全局块，cr-1899）', () => {
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq' }, { adapter: 'qqbot' }, { id: 'qq', adapter: 'qqbot' }] });
+    expect(cfg.channels.map((c) => c.id)).toEqual(['qq']);
   });
 
   it('完整通道：缺省值补齐', () => {
-    const cfg = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'admin', allowFrom: ['u1'] }] });
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot', allowFrom: ['u1'] }] });
     expect(cfg.channels).toHaveLength(1);
     const c = cfg.channels[0];
     expect(c.enabled).toBe(true);
@@ -29,8 +70,8 @@ describe('parseInboundConfig', () => {
   });
 
   it('显式值覆盖缺省；enabled:false 保留但关闭', () => {
-    const cfg = parseInboundConfig({ channels: [{
-      id: 'qq', adapter: 'qqbot', receptionAgentId: 'admin', enabled: false,
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{
+      id: 'qq', adapter: 'qqbot', enabled: false,
       allowFrom: ['u1', 42, ''], receptionTimeoutMs: 60_000, maxReplyChars: 500,
     }] });
     const c = cfg.channels[0];
@@ -41,9 +82,9 @@ describe('parseInboundConfig', () => {
   });
 
   it('路由面：allowedTargets 星号/清单 + 模板物化', () => {
-    const star = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a', route: { allowedTargets: '*' } }] });
+    const star = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot', route: { allowedTargets: '*' } }] });
     expect(star.channels[0].route.allowedTargets).toBe('*');
-    const list = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
+    const list = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { allowedTargets: ['work', 7], templates: { work: { model: 'x@y', approval: 'ask', tools: ['fs-tools', 9], levels: { browser: 'observe' } } } } }] });
     expect(list.channels[0].route.allowedTargets).toEqual(['work']);
     // cr-1499：合法值保留 + 诊断（非字符串 tools 项 → invalid；未实现字段
@@ -56,7 +97,7 @@ describe('parseInboundConfig', () => {
   });
 
   it('cr-1499 模板扩展字段：workspace/agent/target 别名/digest/outputLimit', () => {
-    const cfg = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { templates: {
         dev: { approval: 'allow-sandbox', workspace: 'ws-main', agent: 'worker', digest: true, outputLimit: 800 },
         alias: { target: 'worker2' },
@@ -68,7 +109,7 @@ describe('parseInboundConfig', () => {
   });
 
   it('cr-1499 模板非法/未知字段进诊断（不静默丢弃）', () => {
-    const cfg = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { templates: {
         bad: { workspace: 42, agent: '', digest: 'yes', outputLimit: -1, workspcae: 'x' },
         conflict: { agent: 'a1', target: 'a2' },
@@ -80,7 +121,7 @@ describe('parseInboundConfig', () => {
   });
 
   it('defaultTarget 只保留已知键', () => {
-    const cfg = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'a',
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { defaultTarget: { pair: 'admin', junk: 1 } } }] });
     expect(cfg.channels[0].route.defaultTarget).toEqual({ pair: 'admin' });
   });
@@ -88,7 +129,7 @@ describe('parseInboundConfig', () => {
 
 describe('credentialsOf', () => {
   const base = (over: Partial<InboundChannelConfig>): InboundChannelConfig => ({
-    id: 'qq', adapter: 'qqbot', enabled: true, receptionAgentId: 'a', allowFrom: [],
+    id: 'qq', adapter: 'qqbot', enabled: true, allowFrom: [],
     receptionTimeoutMs: 1, pendingTimeoutMs: 1, maxReplyChars: 1, maxRepliesPerPending: 1,
     route: { allowedTargets: '*', maxApprovalTier: 'allow-sandbox', templates: {} }, ...over,
   });
@@ -113,27 +154,12 @@ describe('credentialsOf', () => {
 
 describe('ticketLedger（cr-1599 任务账开关）', () => {
   it('缺省开（未配置 = undefined）；配置了对象才落键；enabled 非布尔按缺省开（fail-soft）', () => {
-    const parse = (ticketLedger: unknown) => parseInboundConfig({ channels: [{ id: 'q', adapter: 'qqbot', receptionAgentId: 'x', ticketLedger }] }).channels[0].ticketLedger;
+    const parse = (ticketLedger: unknown) => parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'q', adapter: 'qqbot', ticketLedger }] }).channels[0].ticketLedger;
     expect(parse(undefined)).toBeUndefined();
     expect(parse('nope')).toBeUndefined();
     expect(parse({ enabled: false })).toEqual({ enabled: false });
     expect(parse({ enabled: true })).toEqual({ enabled: true });
     expect(parse({ enabled: 'no' })).toEqual({ enabled: true });
     expect(parse({})).toEqual({ enabled: true });
-  });
-});
-
-describe('receptionTools（cr-1437 前台能力面固化）', () => {
-  it('数组入 + 非法项滤除；未配 undefined', () => {
-    const a = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'x',
-      receptionTools: ['dispatch', 42, '', 'conversations'] }] });
-    expect(a.channels[0].receptionTools).toEqual(['dispatch', 'conversations']);
-    const b = parseInboundConfig({ channels: [{ id: 'q2', adapter: 'qqbot', receptionAgentId: 'x' }] });
-    expect(b.channels[0].receptionTools).toBeUndefined();
-  });
-
-  it('空数组视同未配（走投递处缺省）', () => {
-    const c = parseInboundConfig({ channels: [{ id: 'q3', adapter: 'qqbot', receptionAgentId: 'x', receptionTools: [] }] });
-    expect(c.channels[0].receptionTools).toBeUndefined();
   });
 });

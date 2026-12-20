@@ -4,8 +4,8 @@
 // 前台 / Agent 列表 / 会话列表三面板同一机制，壳管时序与覆盖层，域行只管落点）
 //
 // 进前台面板 → 主区不在前台相关会话时落判定会话；已在前台则不动（从任务会话
-// 切回面板不该被顶回）。前台相关 = 判定会话 ∪ 票的派活会话；落点 = 第一棵有
-// 判定会话的根（buildReceptionTree 按通道序——多通道 / 隔离态稳定取首个）。
+// 切回面板不该被顶回）。前台相关 = 判定会话 ∪ 票的派活会话。落点 = 判定会话
+// 单 uuid（cr-1899 全局一条——「优先落运营者前台」分支随判定者双前台退役）。
 // 两份数据就绪缺一不可：票账快照（落点来源）与 singles 列表 loaded（未 loaded
 // 时 selectSingle 对前缀外会话静默返回，cr-1774）——两刷新均共享在途航班（与
 // 面板挂载补拉 / 壳 singles-boot 同一趟，不多发 RPC）。归属判据读 activeSingle
@@ -14,7 +14,6 @@
 // 落点前清 Agent / 群选中（互斥——与各列表点击同口径）。
 // ============================================================
 import type { Ref } from 'vue';
-import { buildReceptionTree, webuiChannelIdOf } from './ticketsApi.ts';
 import type { TicketsStore } from './ticketsStore.ts';
 
 /** 入口策略依赖面（壳 ctx 可选服务的结构子集——跨行不引用对方类型） */
@@ -29,7 +28,7 @@ export interface ReceptionEntryDeps {
   groups?: { deselectGroup(): void } | null;
 }
 
-/** 进前台面板：返回落点会话 id（已在前台 / 快照不可用 / 无判定会话 / singles
+/** 进前台面板：返回落点会话 id（已在前台 / 快照不可用 / 职位不可用 / singles
  *  行缺席 → null 不动） */
 export async function enterReceptionPanel(d: ReceptionEntryDeps): Promise<string | null> {
   const { store, board } = d;
@@ -38,11 +37,8 @@ export async function enterReceptionPanel(d: ReceptionEntryDeps): Promise<string
   if (snapshot === null || board == null) return null;
   const id = board.activeSingle.value?.id ?? null;
   if (id !== null && (snapshot.reception.some((r) => r.conversationId === id) || store.ticketOf(id) !== undefined)) return null;
-  // 运营者前台（channel:webui，cr-1898）在场即优先落它——运营者进面板是去自己的前台；否则第一棵有判定会话的根
-  const tree = buildReceptionTree(snapshot);
-  const webui = webuiChannelIdOf(snapshot);
-  const target = tree.find((r) => r.channel === webui && r.reception !== undefined)?.reception
-    ?? tree.find((r) => r.reception !== undefined)?.reception;
+  // 判定会话全局一条（cr-1899）：落 reception[0]；reception 空 = 职位不可用（全局块缺席 / 校验不过）→ 不动
+  const target = snapshot.reception.at(0);
   if (target === undefined) return null;
   d.roster?.clearSelection();
   d.groups?.deselectGroup();

@@ -4,7 +4,8 @@
 // 行形态装配：apply → ctx.plugin(InboundService)。宿主 boot 经 host.yml
 // 装配（id: inbound，name: link:packages/ac-inbound-row）。
 // 无配置（settings/config 无 inbound.channels）= 零通道零定时器，
-// 行在场但不做任何事——装配安全，通道启用是配置决策。
+// 行在场但不做任何事——装配安全，通道启用是配置决策；全局块 inbound.reception
+// 在场而零通道时判定会话仍铸造并登记（运营者可从 WebUI 进去说话，cr-1899）。
 // ============================================================
 import type { Context, Plugin } from '@agentchat/cordis';
 import { InboundService, type InboundRowOptions } from './service.ts';
@@ -18,7 +19,7 @@ import { makeInboundFaceRows } from './face.ts';
 export { makeInboundFaceRows, conversationsView } from './face.ts';
 export type { InboundFaceOptions } from './face.ts';
 export { credentialsOf, parseInboundConfig } from './config.ts';
-export type { InboundChannelConfig, InboundConfig, RouteTemplate } from './config.ts';
+export type { InboundChannelConfig, InboundConfig, ReceptionConfig, RouteTemplate } from './config.ts';
 export type { CustodyBucket } from './custody.ts'; // 看护读的会话活动桶子集（宿主行装配接镜像端口用，cr-1613）
 
 /** 插件入口（loader 形态） */

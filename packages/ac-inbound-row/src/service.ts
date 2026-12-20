@@ -27,6 +27,10 @@
 //   channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道——webui 适配器无连接、出向只落通信卷；
 //   web-api 对其判定会话的发言经 deliverInbound 走本条入站链（白名单 / 幂等 / 配对 / 判定信），
 //   dispatch 核心路径零改动；回程（终稿 / reply / 结束通知产出）由判定会话通信卷 im 视图呈现给运营者。
+//   判定会话全局一条（cr-1899）：判定者是职位不是 Agent——agentId / tools / workspace /
+//   timezone 住全局块 inbound.reception（ensureReception：读块 → 低权校验 → 铸 / 采用 uuid →
+//   重定向表 → session.register，与通道启停解耦，零通道在场仍在场）；配对 / 两本账 / 注册表
+//   全部寻址同一 uuid；跨源不并批（judgeDeliveryOf：判定会话上 pending 条目全属本通道才 steer）。
 //   B3 强度 Gate（cr-1601）：bot 作者只登记 observed 票、不起判定 run；
 //   B6 线程键（cr-1602）：同线程键的后续事件直通所属票（threadPassthrough，与 dispatch 同一事务尾）；
 //   B4 看护（cr-1603，custody.ts 纯逻辑）：循环 / 预算走帧面、停滞走定时扫（对账补结之后才判），
@@ -47,7 +51,7 @@ import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome 
 import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Recipient, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
-import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type RouteTemplate } from './config.ts';
+import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type ReceptionConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
@@ -98,12 +102,22 @@ export interface InboundRowOptions {
   runStateSnapshot?: () => Map<string, { conversations: ReadonlyArray<CustodyBucket> }> | null;
 }
 
-/** 判定会话登记 origin 词形前缀（前端 sessionRoleOf 识别「判定会话」的契约面；userIsolation 时 key = channel:openid） */
-const RECEPTION_SESSION_ORIGIN_PREFIX = 'agent:inbound-';
-/** 判定会话登记身份（registerReceptionSession 入参——配置在场 / 存量回落两源同形；cr-1890） */
-interface ReceptionIdent {
+/**
+ * 判定会话登记 origin（cr-1899 全局一条）：前缀 agent:inbound- 命中即前台（前端
+ * sessionRoleOf 零改动）；不带通道键——判定会话不属于任何入口。
+ */
+const RECEPTION_SESSION_ORIGIN = 'agent:inbound-global';
+/**
+ * 生效中的判定职位（ensureReception 产物，cr-1899）：全局块 + 铸 / 采用的判定会话 uuid。
+ * undefined = 全局块缺席 / 低权校验不过（首启 error + 全部通道拒启；热更 warn + 保留旧值）。
+ * 不变量：运行时通道在场 ⟹ 本对象在场（reload 先 ensureReception 再启通道）。
+ */
+interface ActiveReception {
+  conv: string;
   agentId: string;
-  workspaceId?: string;
+  tools: readonly string[];
+  workspace?: string;
+  timezone?: string;
 }
 
 /** WebUI 运营者通道（cr-1898）：无连接、无 IM 回程——出向只落通信卷，交互不转发（运营者在 WebUI 待答卡作答） */
@@ -111,15 +125,10 @@ const WEBUI_CHANNEL = 'webui';
 /** WebUI 运营者的 openid 词（票 scope / 配对条目 source.openid；隔离态与否都是它——运营者只有一个） */
 const WEBUI_OPERATOR_OPENID = 'operator';
 
-/** 每次 reload 的通道运行时 */
+/** 每次 reload 的通道运行时（入口属性；判定会话不在通道上——cr-1899 全局一条，见 InboundService.reception） */
 interface ChannelRuntime {
   cfg: InboundChannelConfig;
   adapter: ChannelAdapter;
-  /** 判定会话 uuid（每通道一条，持久化） */
-  receptionConv: string;
-  /** 通道端通信账 writer（cr-1438 双端账本：reception/delegations/<uuid>——
-   *  入向消息 + 出向回执同卷；域外机制记账，ExternalLedgerWriter 纯库面） */
-  channelLedger?: ExternalLedgerWriter;
 }
 
 /** 持久化交互记录最小面（ac-durable-interaction DurableInteraction 子集） */
@@ -235,25 +244,25 @@ export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
  * §5.1 判定 Agent 低权校验（cr-1437 扩展为双判据）：
  *
  *  ① Agent 级（原判据）：判定 Agent 行集不含工作类行——判定层无执行职责。
- *  ② 通道级（前台能力面固化）：通道配置了 receptionTools 且清单不含工作类
- *     工具 → 豁免 Agent 级行集要求——判定会话的工具面经首投信封 meta.tools
- *     固化（effectiveConfigOf 合成覆写），与入住者行集无关。前台「可随意
- *     换判定者」契约的安全等价：注入攻击进入判定会话，其工具面仍只有
- *     分派/会话/回复/通知——越界后果上限 = 消息投错会话（与低权 Agent 等价）。
+ *  ② 职位级（前台能力面固化）：全局块配了 tools 且清单不含工作类工具 →
+ *     豁免 Agent 级行集要求——判定会话的工具面经首投信封 meta.tools 固化
+ *     （effectiveConfigOf 合成覆写），与入住者行集无关。前台「可随意换判定者」
+ *     契约的安全等价：注入攻击进入判定会话，其工具面仍只有分派/会话/回复/
+ *     通知——越界后果上限 = 消息投错会话（与低权 Agent 等价）。
  *
- * 判据② 不含工作类工具 = fail-closed（含 → 通道级豁免失效，回判据①）。
- * 通道启动时校验；热切换 receptionAgentId 时对新目标重复同一校验。
+ * 判据② 不含工作类工具 = fail-closed（含 → 职位级豁免失效，回判据①）。
+ * ensureReception 校验（首启 + 热切换判定者——cr-1899 全局一次，不按通道）。
  */
 export function checkReceptionLowPrivilege(
   dataRoot: string,
   agentId: string,
   catalogFile?: string,
-  /** 通道级 receptionTools（判据②；缺席 = 仅判据①） */
-  channelTools?: readonly string[],
+  /** 全局块 tools（判据②；缺省清单 = 仅判据①——缺省前台工具面不含工作类行，走判据①要求 Agent 自证低权） */
+  receptionTools?: readonly string[],
 ): LowPrivilegeCheck {
-  // 判据②：通道级能力面在场且干净 → 豁免 Agent 级要求
-  if (channelTools !== undefined && channelTools.length > 0) {
-    const bad = channelTools.filter((t) => WORK_ROWS.has(t));
+  // 判据②：职位级能力面在场且干净 → 豁免 Agent 级要求
+  if (receptionTools !== undefined && receptionTools.length > 0) {
+    const bad = receptionTools.filter((t) => WORK_ROWS.has(t));
     if (bad.length === 0) {
       const cfg = readAgentConfig(dataRoot, agentId, catalogFile !== undefined ? { catalogFile } : {});
       if (cfg === null) return { ok: false, error: '判定 Agent 不存在或配置缺席：' + agentId };
@@ -266,11 +275,11 @@ export function checkReceptionLowPrivilege(
   const rows = resolveToolNames(cfg.rows);
   // rows 缺席 = 行集全集（= 全部工作类工具在场）——判定 Agent 必须显式收窄
   if (rows === undefined) {
-    return { ok: false, offending: [...WORK_ROWS], error: '判定 Agent ' + agentId + ' 未显式收窄行集——两条路任选其一：① 在其 agent.patch.yml 收窄为前台所需；② 通道配置 receptionTools（前台能力面固化，判定会话工具面与 Agent 行集解耦）' };
+    return { ok: false, offending: [...WORK_ROWS], error: '判定 Agent ' + agentId + ' 未显式收窄行集——两条路任选其一：① 在其 agent.patch.yml 收窄为前台所需；② 全局块 inbound.reception 配置 tools（前台能力面固化，判定会话工具面与 Agent 行集解耦）' };
   }
   const offending = rows.filter((id) => WORK_ROWS.has(id));
   if (offending.length > 0) {
-    return { ok: false, offending, error: '判定 Agent ' + agentId + ' 含工作类工具行（' + offending.join(', ') + '）——§5.1 低权要求 fail-closed 拒启；两条路任选其一：移除这些行，或通道配置 receptionTools（能力面固化豁免）' };
+    return { ok: false, offending, error: '判定 Agent ' + agentId + ' 含工作类工具行（' + offending.join(', ') + '）——§5.1 低权要求 fail-closed 拒启；两条路任选其一：移除这些行，或全局块 inbound.reception 配置 tools（能力面固化豁免）' };
   }
   return { ok: true };
 }
@@ -437,21 +446,6 @@ function dispatchCauseOf(d: { outcome?: DispatchOutcome; finish?: RunFinish; rea
 }
 
 /**
- * 判定来信的 meta（判定会话收到的每封信同款）：回程锚 inboundRequestId（判定 run 的 dispatch /
- * reply 按它取入站来源）+ 工具面固化（cr-1437 / cr-1453——与首投同清单，通知 / 重试 / 升级 run
- * 也在判定会话）。
- */
-function judgeMeta(rt: ChannelRuntime, anchor: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    inboundRequestId: anchor,
-    ...extra,
-    tools: [...(rt.cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS)],
-    toolMode: 'tc-base',
-    toolsOverride: true,
-  };
-}
-
-/**
  * observed 票的所见描述上限（cr-1601 B3）：判定输入的票面行要一眼可读——事件载荷
  * （CI 日志 / JSON）不整段进账，取正文压一行后的前段。
  */
@@ -504,8 +498,10 @@ export class InboundService extends Service {
    *  （2s），刚起跑的 run 可能尚未入镜像（宁漏不误）。每拍重建，不再嫌疑的条目自然出表 */
   private goneSeen = new Map<string, number>();
   private readonly runtimes = new Map<string, ChannelRuntime>();
-  /** channelId → 判定会话 uuid（持久化在 pairings 同目录） */
-  private readonly receptionConvs = new Map<string, string>();
+  /** 判定会话 uuid（全局一条；meta/inbound-reception.json 持久化；'' = 尚未铸造） */
+  private receptionConv = '';
+  /** 生效中的判定职位（ensureReception 产物；undefined = 全局块缺席 / 校验不过——通道全拒启） */
+  private reception: ActiveReception | undefined;
   private expireTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * openid → 挂起交互队列（用户下一条消息即答案——§7.3）。cr-1600 B2 改 FIFO：多任务并发
@@ -525,7 +521,7 @@ export class InboundService extends Service {
   // cr-1500：digesting Map 退役（层4→层1）——通知在飞集合 = table.digestingFor()
   // 派生（completed ∧ 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），表即真相源。
   // notifiedAt/lastReplyText 已随 PairingRecord 落行，重启不清零。
-  /** 判定会话登记已发（cr-1451 / cr-1890：进程内去重——每 uuid 一次 RPC，不依赖受理方幂等） */
+  /** 判定会话登记已发（cr-1451 / cr-1890 / cr-1899：进程内去重——uuid × 判定者 × 工作区一键一次 RPC；判定者变更即重登记） */
   private readonly receptionRegistered = new Set<string>();
   /** 入站合并缓冲（cr-1455）：bufferKey → 待投递批次 + 窗口定时器 */
   private readonly deliveryBuffers = new Map<string, { items: DeliveryItem[]; timer: ReturnType<typeof setTimeout> | null }>();
@@ -591,7 +587,7 @@ export class InboundService extends Service {
     this.catalogFile = options.catalogFile;
     this.factories = { ...DEFAULT_FACTORIES, ...(options.adapterFactories ?? {}) };
     this.table = this.loadTable();
-    this.loadReceptionConvs();
+    this.receptionConv = this.loadReceptionConv();
     // 宿主侧帧观察面（终稿捕获 §7.2）
     ctx.on('post-office/frame-projected', (payload: FrameProjectedPayload) => this.onFrame(payload));
     // 目标 run 命中 ask/审批卡 → 经通道转发（§7.3）；用户回复经 inbound 回投。观察源是
@@ -660,11 +656,15 @@ export class InboundService extends Service {
   /** 读配置并启停通道（config/changed 热重载；新增/删除/改动均收敛） */
   reload(): void {
     const cfgSvc = this.ctx.get('config') as { get<T>(key: string, fallback?: T): T | undefined } | undefined;
-    const { channels } = parseInboundConfig(cfgSvc?.get('inbound'));
+    const parsed = parseInboundConfig(cfgSvc?.get('inbound'));
+    for (const d of parsed.diagnostics) this.ctx.logger.warn('[inbound] ' + d);
+    // 判定职位先于通道（cr-1899 生命周期解耦）：全局块 → 低权校验 → 铸 / 采用 uuid → 重定向表
+    // → 登记。不通过：首启 error（下方通道全拒启，fail-closed）/ 热更 warn + 保留旧职位（通道照常）
+    this.ensureReception(parsed.reception);
     const wanted = new Map<string, InboundChannelConfig>();
-    // 全局总开关（§8 settings.inbound.enabled）：false 即全部不启动（热生效）
-    if (this.globalInboundEnabled()) {
-      for (const c of channels) if (c.enabled) wanted.set(c.id, c);
+    // 全局总开关（§8 settings.inbound.enabled）：false 即全部不启动（热生效）；职位缺席同
+    if (this.reception !== undefined && this.globalInboundEnabled()) {
+      for (const c of parsed.channels) if (c.enabled) wanted.set(c.id, c);
     }
     // 停用已消失/关闭的通道
     for (const [id, rt] of [...this.runtimes]) {
@@ -673,44 +673,19 @@ export class InboundService extends Service {
         this.runtimes.delete(id);
       }
     }
-    // 启动/刷新在场通道
+    // 启动/刷新在场通道：入口属性热生效（适配器不动）；判定者变更归全局块（ensureReception 已办）
     for (const [id, cfg] of wanted) {
       const existing = this.runtimes.get(id);
       if (existing !== undefined) {
-        // 判定者/白名单变更热生效（适配器不动）；热切换判定者须重做低权校验
-        if (existing.cfg.receptionAgentId !== cfg.receptionAgentId) {
-          const check = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile, cfg.receptionTools);
-          if (!check.ok) {
-            this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 判定者切换被拒（保留原判定者 ' + existing.cfg.receptionAgentId + '）：' + String(check.error));
-            continue; // 不更新 cfg——保留原判定者
-          }
-        }
         existing.cfg = cfg;
         continue;
       }
       this.startChannel(cfg);
     }
     this.syncTicketLedger();
-    // cr-1890 存量判定会话补登记：receptionConvs 全量过一遍登记钩（幂等——
-    // 已登记 / 本进程已发即零动作；通道未启动的存量键也入册，WebUI 前台树
-    // 经注册表打开）。cfg 缺席（通道已删）时仍登记：判定者取 meta 既有值
-    for (const [key, uuid] of this.receptionConvs) {
-      const ident = this.receptionIdentOf(this.cfgOfKey(key), uuid);
-      if (ident !== undefined) this.registerReceptionSession(uuid, key, ident);
-    }
   }
 
   private startChannel(cfg: InboundChannelConfig): void {
-    // §5.1 判定 Agent 低权校验（fail-loud 拒启——判定层无执行职责）
-    const lowPriv = checkReceptionLowPrivilege(this.dataRoot, cfg.receptionAgentId, this.catalogFile, cfg.receptionTools);
-    if (!lowPriv.ok) {
-      this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 拒启：' + String(lowPriv.error));
-      return;
-    }
-    // cr-1437 一致性校验（fail-loud 告警不拒启）：重定向表条目的真身目录
-    // 在盘与目录自洽——表被误删/手改会导致壳回退布局根（reception 历史对
-    // 壳不可见、换判定者断记忆），此处在启动时显式告警而非静默漂移。
-    this.verifyRedirectIntegrity(cfg);
     const factory = this.factories[cfg.adapter] as ((cfg: InboundChannelConfig) => ChannelAdapter | null) | undefined;
     if (factory === undefined) {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 的适配器未知：' + cfg.adapter);
@@ -721,13 +696,7 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 凭据不可用（credentialsRef/credentials 均未命中）——不启动');
       return;
     }
-    const receptionConv = this.receptionConvOf(cfg.id, cfg); // 缺省共享键（多用户时按 openid 另铸）
-    // cr-1438 通道端通信账：reception/delegations/<uuid>（显式注册的第二端）
-    const channelLedger = new ExternalLedgerWriter(
-      path.join(this.dataRoot, 'reception', 'delegations', receptionConv),
-      { participants: ['channel:' + cfg.id, 'reception'], kind: 'agent' },
-    );
-    const rt: ChannelRuntime = { cfg, adapter, receptionConv, channelLedger };
+    const rt: ChannelRuntime = { cfg, adapter };
     this.runtimes.set(cfg.id, rt);
     const log = (line: string): void => { this.ctx.logger.info('[inbound/' + cfg.id + '] ' + line); };
     // cr-1456：崩溃/强杀恢复——上代缓冲里没投出的消息先入队（窗口照常合并），
@@ -835,10 +804,9 @@ export class InboundService extends Service {
     return true;
   }
 
-  /** 会话是否为 WebUI 运营者通道的判定会话（cr-1898：web-api 据此决定发言走入站链还是直投 run） */
+  /** 会话是否为 WebUI 运营者通道的判定会话（cr-1898：web-api 据此决定发言走入站链还是直投 run；cr-1899：webui 通道在场 ∧ 全局判定会话——发言是否走入站链看 webui 通道是否配置） */
   isWebuiReception(conversationId: string): boolean {
-    const rt = this.webuiRuntime();
-    return rt !== undefined && this.isReceptionConversation(rt, conversationId);
+    return this.webuiRuntime() !== undefined && this.isReception(conversationId);
   }
 
   private webuiRuntime(): ChannelRuntime | undefined {
@@ -856,8 +824,9 @@ export class InboundService extends Service {
     }
     // §6.1 白名单 fail-closed：非成员丢弃不回任何内容
     // §8 Agent 层开关：判定 Agent 不接受通道消息 → 整通道静默（不投递、不登记）
-    if (!this.agentAcceptsInbound(cfg.receptionAgentId)) {
-      this.ctx.logger.info('[inbound/' + cfg.id + '] 判定 Agent ' + cfg.receptionAgentId + ' 已关闭通道消息（settings.inbound.enabled=false）——丢弃');
+    const reception = this.receptionOf();
+    if (!this.agentAcceptsInbound(reception.agentId)) {
+      this.ctx.logger.info('[inbound/' + cfg.id + '] 判定 Agent ' + reception.agentId + ' 已关闭通道消息（settings.inbound.enabled=false）——丢弃');
       return;
     }
     if (!isAllowedSender(cfg.allowFrom, msg.from)) {
@@ -914,13 +883,11 @@ export class InboundService extends Service {
     // 线程直通（cr-1602 B6，架构档 G3 结构化直通）：同线程键的后续事件不触发判定 run，直接续投到
     // 所属票；无归属 / 已撤回 / 三闸拒 → 照常判定（票诞生即继承线程键，见下方配对登记）
     if (msg.thread !== undefined && await this.threadPassthrough(rt, msg, requestId, source)) return;
-    // 多用户隔离（§11 #3）：per-openid 判定会话——共享前台时各自独立上下文
-    const receptionConv = cfg.userIsolation === true
-      ? this.receptionConvOf(cfg.id + ':' + msg.from.id, cfg)
-      : rt.receptionConv;
-    // cr-1438 通道端通信账入向开卷：QQ 用户消息作为通信事实入 delegation 卷
+    // cr-1899：判定会话全局一条——配对条目的 conversationId 即它（按来源通道反查运行时不变）
+    const receptionConv = reception.conv;
+    // cr-1438 通道端通信账入向开卷：用户消息作为通信事实入 delegation 卷
     //（fail-soft：账本失败不阻断投递——记账与收发解耦）
-    this.recordChannelInbound(rt, msg, receptionConv).catch(() => { /* 记账失败不阻断 */ });
+    this.recordChannelInbound(rt, msg).catch(() => { /* 记账失败不阻断 */ });
     // cr-1461：表情标记在入站边界解码（判定者没有 base64 工具，实测把
     // [摆烂] 猜成「捂脸」、[笔芯] 猜成「笑哭」）。原文留 raw 供审计。
     const norm = normalizeInboundText(msg.text);
@@ -966,7 +933,7 @@ export class InboundService extends Service {
       this.ctx.logger.info(tag + '重复消息忽略（bot 登记）：' + requestId);
       return;
     }
-    this.recordChannelInbound(rt, msg, this.receptionConvOfSender(rt, msg.from.id)).catch(() => { /* 记账失败不阻断 */ });
+    this.recordChannelInbound(rt, msg).catch(() => { /* 记账失败不阻断 */ });
     try {
       const ticket = tickets.observe({
         scope: { channel: rt.cfg.id, openid: msg.from.id },
@@ -1126,7 +1093,7 @@ export class InboundService extends Service {
       void this.deliverReception(rt, [item]);
       return;
     }
-    const key = this.bufferKeyOf(rt, item.msg);
+    const key = this.bufferKeyOf(rt);
     let buf = this.deliveryBuffers.get(key);
     if (buf === undefined) {
       buf = { items: [], timer: null };
@@ -1148,9 +1115,9 @@ export class InboundService extends Service {
     }
   }
 
-  /** 缓冲键：多用户隔离时按 openid 分桶（不同用户的连发不互相合并） */
-  private bufferKeyOf(rt: ChannelRuntime, msg: InboundMessage): string {
-    return rt.cfg.userIsolation === true ? rt.cfg.id + ':' + msg.from.id : rt.cfg.id;
+  /** 缓冲键 = 通道（同源连发并批；跨源不并批在投递面 judgeDeliveryOf，cr-1899） */
+  private bufferKeyOf(rt: ChannelRuntime): string {
+    return rt.cfg.id;
   }
 
   /** 按 key 取批投递：取到上限即投，余量立即安排下一批（不攒、不丢） */
@@ -1199,14 +1166,15 @@ export class InboundService extends Service {
   private async deliverReception(rt: ChannelRuntime, batch: DeliveryItem[]): Promise<boolean> {
     const { cfg } = rt;
     if (batch.length === 0) return true;
-    const receptionConv = batch[0].receptionConv;
-    if (this.po === undefined) {
-      // cr-1456：投递前置条件缺失 → 条目放回盘上（重启/邮局就绪后可恢复），
-      // 不静默消失
+    const reception = this.reception;
+    if (reception === undefined || this.po === undefined) {
+      // cr-1456：投递前置条件缺失（邮局未注入 / 判定职位未就绪）→ 条目放回盘上
+      //（重启 / 就绪后可恢复），不静默消失
       for (const item of batch) this.stageBuffer(item);
-      this.ctx.logger.warn('[inbound/' + cfg.id + '] 邮局未注入——判定投递不可用（' + batch.length + ' 条留在缓冲盘，待邮局就绪后恢复）');
+      this.ctx.logger.warn('[inbound/' + cfg.id + '] ' + (reception === undefined ? '判定职位未就绪' : '邮局未注入') + '——判定投递不可用（' + batch.length + ' 条留在缓冲盘，待就绪后恢复）');
       return false;
     }
+    const receptionConv = reception.conv;
     // 图片转存（cr-1406 P4）：鉴权 URL → 本机文件
     // 目录按 openid 隔离（多用户不串；§11 #3 schema 缝）。合并批次逐条转存。
     //
@@ -1243,7 +1211,7 @@ export class InboundService extends Service {
     // cr-1437 能力面固化：首投带 meta.tools——壳侧 recordSessionOrigin 落快照
     // （首见固化），effectiveConfigOf 合成覆写 config.rows → 判定会话工具面恒
     // 为此清单，与判定者行集无关。快照在场后续投递不再重写（改配置需清快照）。
-    const tools = cfg.receptionTools ?? DEFAULT_RECEPTION_TOOLS;
+    const tools = reception.tools;
     // 判定信封 id 回填本批条目（cr-1623）：条目登记在入站时、信封在投递时才铸——合并批共享
     // 一个信封，逐条回填同一个 id。run 起跑 / 收束两帧都丢时，对账补结与收束兜底按它结构命中
     //（run-end 行带驱动信封 id，cr-1618），不再等判定超时（receptionTimeoutMs）才告知用户。
@@ -1254,15 +1222,16 @@ export class InboundService extends Service {
       // 走 EventEnvelope；判定终稿的消费者是宿主终稿捕获（配对表命中 → outbound
       // 回发用户），事件无回信面（replyTargetOf 恒 null）——cr-1441/1517/1518 在
       // sender 位贴的三块胶布（host / broadcast / event）随类型分离一并撤除。
-      // delivery:steer（cr-1542 §1.2）：判定会话并批——busy 时新 IM 消息注入在途
-      // 判定 run 当素材，而非排队再起一轮（原缺省 steer，事件缺省改 queue 后须显式）。
+      // delivery（cr-1542 §1.2 并批 → cr-1899 方案 a 跨源不并批）：判定会话全局一条后，steer 会把
+      // 本通道消息注入**他通道**的在途判定 run（dispatch / reply 全锚错的来源）——judgeDeliveryOf：
+      // 判定会话上 pending 条目全属本通道才 steer（同源连发并批照旧），否则 queue 独立起轮。
       await this.po.dispatch(makeEventEnvelope({
         uuid: receptionConv,
         requestId: envelopeId,
-        to: cfg.receptionAgentId,
+        to: reception.agentId,
         origin: 'inbound',
         text,
-        delivery: 'steer',
+        delivery: this.judgeDeliveryOf(cfg.id),
         payload: {
           // cr-1460：图片多模态直挂（判定者直接看到图，不必也不能靠 read_image 读
           // exports——那是持久化域读写双禁）。壳侧 attachmentsOf → 账本行 →
@@ -1299,25 +1268,60 @@ export class InboundService extends Service {
   }
 
   /**
-   * 通道时区（cr-1454）：通道配置 → 全局 settings〔timers〕.timezone →
-   * DEFAULT_TZ（Asia/Shanghai）。与 ac-datetime / timer 同词源。
+   * 判定读面时区（cr-1454 → cr-1899 全局块）：inbound.reception.timezone → 全局
+   * settings〔timers〕.timezone → Asia/Shanghai。与 ac-datetime / timer 同词源。
    */
-  private tzOf(rt: ChannelRuntime): string {
-    if (rt.cfg.timezone !== undefined) return rt.cfg.timezone;
+  private tzOf(): string {
+    const block = this.reception?.timezone;
+    if (block !== undefined) return block;
     // 全局层经设置分层读取器（cr-1561——config 行缺席 = 该层空，不抛）
     const global = settingLayers(this.ctx).globalPath('timers.timezone');
     return typeof global === 'string' && global !== '' ? global : 'Asia/Shanghai';
   }
 
+  /**
+   * 判定投递现算（cr-1899 方案 a 跨源不并批）：判定会话上的 pending 判定条目（含未绑 run 的——
+   * 关掉「已投递、run-started 帧未到」的竞态窗）**全部** source.channel === 本通道才 'steer'，
+   * 否则 'queue'。无 run 在飞时 queue 无害（会话空闲即立即起 run）；同源连发并批走缓冲键（按通道）。
+   * 两个投递点同用：deliverReception（入站判定）与 sendTicketLetter / requestDigest（结束通知 /
+   * 重试 / 看护升级——锚 = 票 / 条目的来源通道）。
+   */
+  private judgeDeliveryOf(channelId: string): 'steer' | 'queue' {
+    for (const p of this.table.pendingSummary()) {
+      if (this.isReception(p.conversationId) && p.channel !== channelId) return 'queue';
+    }
+    return 'steer';
+  }
+
+  /** 生效中的判定职位（运行时在场即非空——ensureReception 失败时通道全拒启，热路径不可达） */
+  private receptionOf(): ActiveReception {
+    const r = this.reception;
+    if (r === undefined) throw new Error('inbound: 判定职位缺席（全局块 inbound.reception 未就绪）——不该走到这里（通道在场 ⟹ 职位在场）');
+    return r;
+  }
+
+  /**
+   * 判定来信的 meta（判定会话收到的每封信同款）：回程锚 inboundRequestId（判定 run 的 dispatch /
+   * reply 按它取入站来源）+ 工具面固化（cr-1437 / cr-1453——与首投同清单，通知 / 重试 / 升级 run
+   * 也在判定会话）。
+   */
+  private judgeMeta(anchor: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      inboundRequestId: anchor,
+      ...extra,
+      tools: [...this.receptionOf().tools],
+      toolMode: 'tc-base',
+      toolsOverride: true,
+    };
+  }
+
   /** 判定输入装配（§5.2）：入站正文 + 时序标注 + pending 表 + 行为约束 */
   private receptionText(rt: ChannelRuntime, batch: DeliveryItem[]): string {
     const first = batch[0];
-    // 只取本通道 + （userIsolation 时）本用户的在飞条目
-    // cr-1413：跨通道泄漏；cr-1430：同通道跨用户泄漏（userIsolation 语义被破坏）
-    const pending = rt.cfg.userIsolation === true
-      ? this.table.pendingSummary(rt.cfg.id, first.msg.from.id)
-      : this.table.pendingSummary(rt.cfg.id);
-    const tz = this.tzOf(rt);
+    // 全通道在飞条目（cr-1899：判定会话全局一条，判定者统管全部入口——行带通道标签；
+    // 此前按通道 / openid 过滤的隐私面随 userIsolation 退役，隔离设计另立 CR）
+    const pending = this.table.pendingSummary();
+    const tz = this.tzOf();
     const now = Date.now();
     const lines: string[] = [];
     const fromLabel = first.msg.from.name !== undefined ? first.msg.from.name + '(' + first.msg.from.id + ')' : first.msg.from.id;
@@ -1388,18 +1392,19 @@ export class InboundService extends Service {
     // cr-1444：pending 表排除判定会话自身条目——判定 run 自己的 pending 对它
     // 不是「在飞任务」（实测：判定者反复把自身条目当待办读，甚至尝试
     // dispatch{continue} 指向自己再撞自激闸，浪费步数与上下文）
-    const visible = shown.filter((p) => !this.isReceptionConversation(rt, p.conversationId));
+    const visible = shown.filter((p) => !this.isReception(p.conversationId));
     lines.push('[pending 分派表] ' + (visible.length === 0 ? '（空——无在飞任务）' : ''));
     for (const p of visible) {
       // cr-1454：绝对时刻 + 相对年龄双给——只有「N 分钟前」时，长时间挂着的
       // 项无法与外部事件（通道断连/宿主重启/睡眠）对时（实测踩坑）。
-      lines.push('- ' + p.requestId + ' → 会话 ' + p.conversationId + '（' + p.status
+      // cr-1899：行首带来源通道——全通道一张表，判定者要能分清哪条从哪个入口来
+      lines.push('- [' + p.channel + '] ' + p.requestId + ' → 会话 ' + p.conversationId + '（' + p.status
         + '，受理于 ' + formatStampMinute(p.createdAt, tz) + '，' + formatAgo(p.createdAt)
         + (p.dispatchNote !== undefined ? '，' + p.dispatchNote.slice(0, 60) : '') + '）');
     }
     if (omitted > 0) lines.push('…另有 ' + omitted + ' 条在飞任务（列表上限 ' + PENDING_TABLE_LIMIT + '，如需全量请查 inbound/list）');
     // 任务账投影（cr-1600 B2，tickets-plan §3.4）：pending 表之后并入；账停用即无此段
-    const taskLines = this.ticketSection(rt, first.msg.from.id);
+    const taskLines = this.ticketSection();
     if (taskLines.length > 0) lines.push('', ...taskLines);
     lines.push('');
     // 工具在场性决定提示词（cr-1419 可摘除性）：inbound-face 行被摘时
@@ -1547,7 +1552,7 @@ export class InboundService extends Service {
       const mode1491 = rt1491?.cfg.digestMode ?? 'always';
       // 判定会话自身的终稿（直答/ack）= 窗口回复，收束即回发——不经通知链路
       //（否则 always 模式判定直答会「通知判定者分析自己」，自激循环）。
-      const isJudge1491 = rt1491 !== undefined && rec1491 !== undefined && this.isReceptionConversation(rt1491, rec1491.conversationId);
+      const isJudge1491 = rec1491 !== undefined && this.isReception(rec1491.conversationId);
       if (!isJudge1491 && (out.digest === true || (mode1491 === 'always' && rec1491 !== undefined))) {
         // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态；
         // 任务账行随通知同信（§3.6 结束通知：ticketId + 结局——不另发第二封）
@@ -1583,9 +1588,8 @@ export class InboundService extends Service {
 
   /**
    * digest 出口（cr-1450 → cr-1491 通知链路）：worker 终稿收束投判定会话。
-   * 落点 = **发件人的**判定会话（convOfRecord——userIsolation 时 per-openid，cr-1627 统一：
-   * 此前投通道共享键，多用户通道上结束通知会落进没有该用户判定上下文的会话；与任务账三封信
-   * 〔sendTicketLetter〕同源）。
+   * 落点 = 全局判定会话（cr-1899；此前按发件人 per-openid 会话——cr-1627）；delivery 同
+   * deliverReception（judgeDeliveryOf——锚 = 条目的来源通道）。
    * · mode='always'（cr-1491 缺省）：投**结束通知**（不携终稿全文）——判定者
    *   read_conversation 自读 worker 会话（终稿 + 近上下文），按长短分流：
    *   短终稿原样转发、长终稿摘要 + 全文指引，reply 回用户。判定会话上下文
@@ -1643,15 +1647,16 @@ export class InboundService extends Service {
       out.text,
     ].join('\n');
     try {
-      // delivery:steer（cr-1542 §1.2）：digest 并批可接受（判定会话 busy 时并入）
+      const reception = this.receptionOf();
+      // delivery（cr-1542 §1.2 → cr-1899 方案 a）：同源才并入在途判定 run，跨源 queue
       await this.po.dispatch(makeEventEnvelope({
-        uuid: this.convOfRecord(rec),
+        uuid: reception.conv,
         requestId: 'inbound-digest-' + issueRequestId(),
-        to: rt.cfg.receptionAgentId,
+        to: reception.agentId,
         origin: 'inbound',
         text: mode === 'always' ? alwaysText : explicitText,
-        delivery: 'steer',
-        payload: { meta: judgeMeta(rt, out.requestId) },
+        delivery: this.judgeDeliveryOf(rt.cfg.id),
+        payload: { meta: this.judgeMeta(out.requestId) },
       }));
     } catch (err: unknown) {
       // 投递失败退直发（fail-safe：摘要链路自身故障不吞用户结果）
@@ -1707,7 +1712,7 @@ export class InboundService extends Service {
     let idx = 0;
     for (const part of parts) {
       idx++;
-      void this.recordChannelOutbound(rt, this.convOfRecord(this.table.get(requestId)), source.openid, part, requestId,
+      void this.recordChannelOutbound(rt, source.openid, part, requestId,
         { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
     }
     this.table.markSent(requestId);
@@ -1974,7 +1979,7 @@ export class InboundService extends Service {
       for (const e of expired) this.ticketSettleFailed([e.requestId, ...e.steerClosed], '超时');
       for (const e of expired) {
         if (rt.cfg.adapter === WEBUI_CHANNEL) continue; // cr-1898：WebUI 通道无 IM 告知面——票面记超时即可
-        const isReception = e.conversationId === rt.receptionConv;
+        const isReception = this.isReception(e.conversationId);
         this.ctx.logger.info('[inbound] 过期：' + e.requestId + '（' + (isReception ? '判定' : '分派') + '）');
         this.replyCounts.delete(e.requestId); // 同回收
         const text = isReception
@@ -2070,20 +2075,21 @@ export class InboundService extends Service {
       return;
     }
     try {
-      // delivery:steer（cr-1542 §1.2）：升级通知并入在途判定 run（落点同 requestDigest——发件人的判定会话）
+      const reception = this.receptionOf();
+      // delivery（cr-1542 §1.2 → cr-1899 方案 a）：升级通知同源才并入在途判定 run（落点同 requestDigest）
       await this.po.dispatch(makeEventEnvelope({
-        uuid: this.convOfRecord(rec),
+        uuid: reception.conv,
         requestId: 'inbound-digest-' + issueRequestId(),
-        to: rt.cfg.receptionAgentId,
+        to: reception.agentId,
         origin: 'inbound',
-        delivery: 'steer',
+        delivery: this.judgeDeliveryOf(rt.cfg.id),
         text: [
           '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 reply。',
           '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
           '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
         ].join('\n'),
         payload: {
-          meta: judgeMeta(rt, requestId, {
+          meta: this.judgeMeta(requestId, {
             // cr-1501：升级 run 标记——收束分流用。升级通知的语义是「让判定者
             // 判断要不要处理」，其终稿是判断结论（可以是不回），不等于给用户的
             // 内容——不得走直答兜底出向。判定者要发必须显式 reply。
@@ -2159,11 +2165,28 @@ export class InboundService extends Service {
     }
   }
 
-  private loadReceptionConvs(): void {
+  /**
+   * 判定会话 uuid 读盘（meta/inbound-reception.json，cr-1899 单值形 { reception }）。
+   * 迁移：旧 map 形（每通道 / 每 channel:openid 一条）——恰一条 → 采用为全局 uuid（重定向表、
+   * 两本账、归档、注册表全部继续有效，零迁移）；多条 → warn 列出全部 + 返回 ''（ensureReception
+   * 铸新；旧会话不删，留作历史会话——注册表 origin 仍是 agent:inbound-*，前端照旧识别为前台会话）。
+   * 坏文件 / 缺席 = ''。
+   */
+  private loadReceptionConv(): string {
+    let parsed: unknown;
     try {
-      const raw = JSON.parse(fs.readFileSync(this.receptionFile(), 'utf8')) as Record<string, unknown>;
-      for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' && v !== '') this.receptionConvs.set(k, v);
-    } catch { /* 缺席 = 空 */ }
+      parsed = JSON.parse(fs.readFileSync(this.receptionFile(), 'utf8'));
+    } catch { return ''; }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+    const raw = parsed as Record<string, unknown>;
+    if (typeof raw.reception === 'string' && raw.reception !== '') return raw.reception;
+    const legacy = Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '');
+    if (legacy.length === 1) return legacy[0]![1];
+    if (legacy.length > 1) {
+      this.ctx.logger.warn('[inbound] inbound-reception.json 为旧 map 形且含 ' + legacy.length + ' 条判定会话（'
+        + legacy.map(([k, v]) => k + '=' + v).join('，') + '）——cr-1899 判定会话全局一条：铸新会话，旧会话保留为历史会话；升级前请按 reception-global-session-plan §2.8 修剪到一条');
+    }
+    return '';
   }
 
   /**
@@ -2191,61 +2214,62 @@ export class InboundService extends Service {
   }
 
   /**
-   * 该会话是否为本通道的判定会话（cr-1419 自激闸）：共享键 `channel` 与
-   * 多用户键 `channel:openid` 两种形态都算（判定会话的 uuid 集合）。
+   * 会话是否为判定会话（cr-1899 全局一条：conv === 生效判定会话 uuid）。消费面：自激闸
+   * continueGates、pending 表排除自身、终稿分流 isJudge、超时文案、webui 入站链判据、
+   * 归档接待档登记面（cr-1556——语义不变：接待档归本登记层）。
    */
-  private isReceptionConversation(rt: ChannelRuntime, conversationId: string): boolean {
-    if (conversationId === rt.receptionConv) return true;
-    const prefix = rt.cfg.id + ':';
-    for (const [key, uuid] of this.receptionConvs) {
-      if (key.startsWith(prefix) && uuid === conversationId) return true;
-    }
-    return false;
-  }
-
-  /** 会话是否为任一通道的判定（接待）会话（cr-1556 归档接待档登记面：
-   * 全通道 receptionConvs 值集——与 isReceptionConversation 同一登记表，
-   * 跨通道查；归档预算的 reception 档语义归本登记层，键面不可辨） */
   isReception(conversationId: string): boolean {
-    for (const uuid of this.receptionConvs.values()) {
-      if (uuid === conversationId) return true;
-    }
-    return false;
+    return this.receptionConv !== '' && conversationId === this.receptionConv;
   }
 
   /**
-   * 判定会话 uuid（首见铸造并持久化——跨重启稳定）。
-   * cr-1406 多用户（§11 #3）：键 = channel 或 channel:openid（按 userIsolation
-   * 开关）——共享前台时每人独立判定会话，配对表/上下文互不串。
-   * cr-1437 前台会话契约：铸造同时写重定向表（meta/session-redirects.json，
-   * 只增不改）——真身恒在 reception/sessions/<uuid>/，判定者随意换（新判定
-   * 者的壳查表命中同一目录——记忆随会话走，零迁移）。delegation 视角不
-   * 重定向（委派记录随判定者走——履职痕迹）。
+   * 判定职位就绪（cr-1899，reload 首位——先于通道；与通道启停解耦）：读全局块 → 低权校验 →
+   * 铸 / 采用 uuid → 重定向表 → session.register（刷新注册表判定者）→ 重定向一致性校验。
+   * 不通过：首启（无旧职位）error + 通道全拒启（fail-closed）；热更 warn + 保留旧职位（通道照常
+   * ——沿用判定者切换语义）。零通道在场同样执行——判定会话属于职位，运营者可从 WebUI 进去说话。
+   * 铸新落盘 { reception }（cr-1437 前台会话契约：铸造同时写重定向表 meta/session-redirects.json，
+   * 只增不改——真身恒在 reception/sessions/<uuid>/，判定者随意换，新判定者的壳查表命中同一目录）。
    */
-  private receptionConvOf(key: string, cfg?: InboundChannelConfig): string {
-    const existing = this.receptionConvs.get(key);
-    if (existing !== undefined) {
-      // cr-1438 升级路径：存量 uuid 可能只有 session 条目（cr-1437 单端时代
-      // 铸造的）——幂等补 delegation 条目（registerSessionRedirect 内部判
-      // both 完整即返回，故每次调用零开销）
-      this.registerSessionRedirect(existing);
-      // cr-1451 / cr-1890 存量判定会话幂等补登记（session.register 首见固化——
-      // 已登记则零动作；无工作区配置也入册——WebUI 前台树经 singles/get 打开）
-      const ident = this.receptionIdentOf(cfg ?? this.cfgOfKey(key), existing);
-      if (ident !== undefined) this.registerReceptionSession(existing, key, ident);
-      return existing;
+  private ensureReception(block: ReceptionConfig | undefined): void {
+    if (block === undefined) {
+      this.rejectReception('全局块 inbound.reception 缺席或 agentId 非法');
+      return;
     }
-    const uuid = issueConversationId();
-    this.receptionConvs.set(key, uuid);
-    try {
-      fs.mkdirSync(path.dirname(this.receptionFile()), { recursive: true });
-      fs.writeFileSync(this.receptionFile(), JSON.stringify(Object.fromEntries(this.receptionConvs), null, 2), 'utf8');
-    } catch { /* 落盘失败不阻断（内存态可用） */ }
-    this.registerSessionRedirect(uuid);
-    // cr-1451 判定会话挂靠工作区 / cr-1890 恒登记（新铸与存量同钩；装配期 cfg 直传）
-    const ident = this.receptionIdentOf(cfg ?? this.cfgOfKey(key), uuid);
-    if (ident !== undefined) this.registerReceptionSession(uuid, key, ident);
-    return uuid;
+    // 判据②只认显式配置的 tools（缺省清单本身干净，拿它豁免等于判据①永不生效）
+    const check = checkReceptionLowPrivilege(this.dataRoot, block.agentId, this.catalogFile, block.tools);
+    if (!check.ok) {
+      this.rejectReception(String(check.error));
+      return;
+    }
+    const tools = block.tools ?? DEFAULT_RECEPTION_TOOLS;
+    const prev = this.reception;
+    if (prev !== undefined && prev.agentId === block.agentId && prev.tools.join('|') === tools.join('|')
+      && prev.workspace === block.workspace && prev.timezone === block.timezone) return;
+
+    if (this.receptionConv === '') {
+      this.receptionConv = issueConversationId();
+      try {
+        fs.mkdirSync(path.dirname(this.receptionFile()), { recursive: true });
+        fs.writeFileSync(this.receptionFile(), JSON.stringify({ reception: this.receptionConv }, null, 2), 'utf8');
+      } catch { /* 落盘失败不阻断（内存态可用） */ }
+    }
+    // 存量 uuid 幂等补 delegation 条目（cr-1438 升级路径：registerSessionRedirect 判 both 完整即返回）
+    this.registerSessionRedirect(this.receptionConv);
+    this.reception = {
+      conv: this.receptionConv,
+      agentId: block.agentId,
+      tools,
+      ...(block.workspace !== undefined ? { workspace: block.workspace } : {}),
+      ...(block.timezone !== undefined ? { timezone: block.timezone } : {}),
+    };
+    this.registerReceptionSession();
+    this.verifyRedirectIntegrity();
+  }
+
+  /** 判定职位不可用：首启 error（下方通道全拒启）/ 热更 warn（保留旧职位，通道照常） */
+  private rejectReception(reason: string): void {
+    if (this.reception === undefined) this.ctx.logger.error('[inbound] 判定职位不可用——全部通道拒启：' + reason);
+    else this.ctx.logger.warn('[inbound] 判定职位热更新被拒（保留判定者 ' + this.reception.agentId + '）：' + reason);
   }
 
   /**
@@ -2284,46 +2308,32 @@ export class InboundService extends Service {
 
   // ---------------- cr-1438 通道端通信账（delegation 卷） ----------------
 
-  /** 通信账 writer 注册表（receptionConv → writer；per-uuid 铸造——多用户隔离时各自独立卷） */
-  private readonly channelLedgers = new Map<string, ExternalLedgerWriter>();
+  /** 通道端通信账 writer（全局判定会话一卷：reception/delegations/<uuid>；惰性铸造——首条入账才开卷） */
+  private channelLedger: ExternalLedgerWriter | undefined;
 
-  /** 通道端通信账 writer（惰性铸造：reception/delegations/<uuid>） */
-  private channelLedgerOf(receptionConv: string): ExternalLedgerWriter {
-    let w = this.channelLedgers.get(receptionConv);
-    if (w === undefined) {
-      w = new ExternalLedgerWriter(
-        path.join(this.dataRoot, 'reception', 'delegations', receptionConv),
+  private channelLedgerOf(): ExternalLedgerWriter {
+    if (this.channelLedger === undefined) {
+      this.channelLedger = new ExternalLedgerWriter(
+        path.join(this.dataRoot, 'reception', 'delegations', this.receptionConv),
         { participants: ['channel', 'reception'], kind: 'agent' },
       );
-      this.channelLedgers.set(receptionConv, w);
     }
-    return w;
-  }
-
-  /** 配对记录 → 其判定会话（出向记账定位；userIsolation 时 per-openid 键） */
-  private convOfRecord(rec: PairingRecord | undefined): string {
-    if (rec === undefined) return '';
-    const rt = this.runtimes.get(rec.source.channel);
-    return rt === undefined ? '' : this.receptionConvOfSender(rt, rec.source.openid);
-  }
-
-  /** notify 出向记账定位：按 inboundRequestId 反查，缺席回发件人的判定会话 */
-  private convOfNotify(rt: ChannelRuntime, openid: string, inboundRequestId: string | undefined): string {
-    const rec = inboundRequestId !== undefined ? this.table.get(inboundRequestId) : undefined;
-    return rec !== undefined ? this.convOfRecord(rec) : this.receptionConvOfSender(rt, openid);
+    return this.channelLedger;
   }
 
   /**
-   * 入向消息入账（通信事实——用户消息进 delegation 卷）。
+   * 入向消息入账（通信事实——用户消息进全局判定会话的 delegation 卷）。
    * cr-1447 结构化形态：方向/来源走 delivered 标记（cr-1332 IM 投递词——
    * IM 视图按它过滤）+ payload 通道数据（platform/openid/昵称/平台消息 id），
    * content = 纯通信原文。此前把方向拼进 content 前缀（「[入] 昵称: …」）
    * 是非结构化写法（无桥接契约依据——bridge.mjs 根本无账本），读面无法
    * 区分通信行与普通发言、平台侧字段全部丢失。
    */
-  private async recordChannelInbound(rt: ChannelRuntime, msg: InboundMessage, receptionConv: string): Promise<void> {
+  private async recordChannelInbound(rt: ChannelRuntime, msg: InboundMessage): Promise<void> {
+    const receptionConv = this.receptionConv;
+    if (receptionConv === '') return; // 判定会话未铸——跳过记账（fail-soft）
     try {
-      await this.channelLedgerOf(receptionConv).deliver({
+      await this.channelLedgerOf().deliver({
         role: 'context',
         type: 'context',
         content: msg.text,
@@ -2360,12 +2370,13 @@ export class InboundService extends Service {
   /**
    * 出向回执入账（通信事实——终稿/reply/notify 经通道发给用户的消息）。
    * cr-1447 结构化形态（同入向）：content = 纯通信原文，方向走 delivered +
-   * payload.direction。openid 是回发目标（多用户隔离时与入向 openid 对应）。
+   * payload.direction。openid 是回发目标（与入向 openid 对应）。卷 = 全局判定会话（cr-1899）。
    */
-  private async recordChannelOutbound(rt: ChannelRuntime, receptionConv: string, openid: string, text: string, requestId: string, fragment?: { part: number; parts: number; fullLength: number }): Promise<void> {
-    if (receptionConv === '') return; // 无判定会话定位（记录缺席等）——跳过记账（fail-soft）
+  private async recordChannelOutbound(rt: ChannelRuntime, openid: string, text: string, requestId: string, fragment?: { part: number; parts: number; fullLength: number }): Promise<void> {
+    const receptionConv = this.receptionConv;
+    if (receptionConv === '') return; // 判定会话未铸——跳过记账（fail-soft）
     try {
-      await this.channelLedgerOf(receptionConv).deliver({
+      await this.channelLedgerOf().deliver({
         role: 'agent',
         type: 'message',
         // cr-1443：全文（此前只记首行，账本失真）
@@ -2507,76 +2518,48 @@ export class InboundService extends Service {
     try { return fs.statSync(path.join(this.dataRoot, 'agents', agentId)).isDirectory(); } catch { return false; }
   }
 
-  /** key → 通道配置（装配后查表；装配期应直传 cfg） */
-  private cfgOfKey(key: string): InboundChannelConfig | undefined {
-    const channelId = key.includes(':') ? key.slice(0, key.indexOf(':')) : key;
-    return this.runtimes.get(channelId)?.cfg;
-  }
-
   /**
-   * 判定会话登记（cr-1451 挂靠工作区 → cr-1890 恒登记）：session.register
-   * 把判定会话写进 singles 注册表（meta/sessions/<uuid>.json）——WebUI 前台树
-   * 经 singlesBoard.selectSingle → singles/get 打开判定会话，不在册 = 打不开；
-   * 配了 receptionWorkspace 则同链挂靠（手册 skill 跟工作区走：
-   * conversationWorkspaceRoot → discoverWorkspaceSkills，切判定 Agent 不丢，
-   * 沙箱允许根同受约束）。origin 词形 `agent:inbound-<key>` 是前端识别
-   * 「判定会话」的登记面契约（userIsolation 时 key = channel:openid）。
-   * 首见固化 → 幂等（已登记零动作）。fail-soft：登记失败不阻断判定。
+   * 判定会话登记（cr-1451 挂靠工作区 → cr-1890 恒登记 → cr-1899 随职位重登记）：session.register
+   * 把判定会话写进 singles 注册表（meta/sessions/<uuid>.json）——WebUI 前台树经 singlesBoard.selectSingle
+   * → singles/get 打开判定会话，不在册 = 打不开；配了 workspace 则同链挂靠（手册 skill 跟工作区走：
+   * conversationWorkspaceRoot → discoverWorkspaceSkills，沙箱允许根同受约束）。origin = agent:inbound-global
+   * 是前端识别「判定会话」的登记面契约（前缀匹配，零改动）。rebind：存量采用 / 判定者热切换时刷新
+   * 注册表 agentId（前台树 / 取消协作按它反查——singles 行首见固化之外的更新面）。
+   * 进程内按 uuid × 判定者 × 工作区去重。fail-soft：登记失败不阻断判定。
    */
-  private registerReceptionSession(uuid: string, key: string, ident: ReceptionIdent): void {
-    if (this.desk === undefined) return;
-    if (this.receptionRegistered.has(uuid)) return; // 进程内一次（幂等防抖）
+  private registerReceptionSession(): void {
+    const r = this.reception;
+    if (this.desk === undefined || r === undefined) return;
+    const key = r.conv + '|' + r.agentId + '|' + (r.workspace ?? '');
+    if (this.receptionRegistered.has(key)) return; // 进程内一次（幂等防抖；判定者 / 工作区变更才重发）
     this.desk.handle({
       svc: 'session.register',
       reqId: 'inbound-reception-reg-' + issueRequestId(),
       payload: {
-        id: uuid, agentId: ident.agentId,
-        origin: RECEPTION_SESSION_ORIGIN_PREFIX + key,
-        participants: [ident.agentId],
-        // 契约 C4 词形：'<channelId>@<openid>'（共享前台无用户身份只给 channelId）
-        channel: key.includes(':') ? key.replace(':', '@') : undefined,
-        ...(ident.workspaceId !== undefined ? { workspaceId: ident.workspaceId } : {}),
+        id: r.conv, agentId: r.agentId,
+        origin: RECEPTION_SESSION_ORIGIN,
+        participants: [r.agentId],
+        rebind: true,
+        ...(r.workspace !== undefined ? { workspaceId: r.workspace } : {}),
       },
     }, undefined).catch(() => { /* 登记失败不阻断判定 */ });
-    this.receptionRegistered.add(uuid);
+    this.receptionRegistered.add(key);
   }
 
   /**
-   * 判定会话登记身份：cfg 在场取通道配置（cfg 直传——装配期 runtimes 尚未
-   * set 本通道，表查会漏；装配后回查）；通道已删的存量键回落注册表既有
-   * meta 的 agentId（判定者不可辨 = 不登记，不凭空捏造）。
+   * 重定向一致性校验（cr-1437 → cr-1899 全局一次，ensureReception 末位）：判定会话的表条目 ↔
+   * reception 真身目录。缺目录 / 缺条目 = 表指向不存在（手改/半删）→ warn；reception/sessions/ 下
+   * 有目录但表无条目 = 孤儿会话（换判定者后表被误删——历史将不被寻址）→ warn。只告警不阻断。
    */
-  private receptionIdentOf(cfg: InboundChannelConfig | undefined, uuid: string): ReceptionIdent | undefined {
-    if (cfg !== undefined) {
-      return { agentId: cfg.receptionAgentId, ...(cfg.receptionWorkspace !== undefined ? { workspaceId: cfg.receptionWorkspace } : {}) };
-    }
-    const agentId = agentOfConversation(this.dataRoot, uuid);
-    return agentId === null ? undefined : { agentId };
-  }
-
-  /**
-   * 重定向一致性校验（cr-1437）：本通道判定会话的表条目 ↔ reception 真身
-   *  目录。缺目录 = 表指向不存在（手改/半删）→ warn；reception/ 下有目录
-   *  但表无条目 = 孤儿会话（换判定者后表被误删——历史将不被寻址）→ warn。
-   *  只告警不阻断：收发照常，但运营者该修表。
-   */
-  private verifyRedirectIntegrity(cfg: InboundChannelConfig): void {
-    const convs: string[] = [];
-    for (const [key, uuid] of this.receptionConvs) {
-      if (key === cfg.id || key.startsWith(cfg.id + ':')) convs.push(uuid);
-    }
+  private verifyRedirectIntegrity(): void {
+    const uuid = this.receptionConv;
     let table: Record<string, unknown> = {};
     try { table = JSON.parse(fs.readFileSync(this.sessionRedirectsFile(), 'utf8')) as Record<string, unknown>; } catch { /* 缺席：下面孤儿检测兜底 */ }
-    for (const uuid of convs) {
-      const entry = table[uuid] as { session?: string } | undefined;
-      if (entry === undefined || typeof entry.session !== 'string' || entry.session === '') {
-        this.ctx.logger.warn('[inbound/' + cfg.id + '] 判定会话 ' + uuid + ' 无重定向表条目——壳将回退判定者布局根（换判定者历史不随行）；建议恢复 meta/session-redirects.json 条目');
-        continue;
-      }
-      const real = path.join(this.dataRoot, entry.session);
-      if (!fs.existsSync(real)) {
-        this.ctx.logger.warn('[inbound/' + cfg.id + '] 重定向表指向不存在的目录：' + entry.session + '（' + uuid + '）——检查表是否被手改');
-      }
+    const entry = table[uuid] as { session?: string } | undefined;
+    if (entry === undefined || typeof entry.session !== 'string' || entry.session === '') {
+      this.ctx.logger.warn('[inbound] 判定会话 ' + uuid + ' 无重定向表条目——壳将回退判定者布局根（换判定者历史不随行）；建议恢复 meta/session-redirects.json 条目');
+    } else if (!fs.existsSync(path.join(this.dataRoot, entry.session))) {
+      this.ctx.logger.warn('[inbound] 重定向表指向不存在的目录：' + entry.session + '（' + uuid + '）——检查表是否被手改');
     }
     // 孤儿检测（粗粒度）：reception/sessions/ 下目录不在表 = 表被删过
     try {
@@ -2668,19 +2651,20 @@ export class InboundService extends Service {
   }
 
   /**
-   * 判定输入的任务账投影（计划档 §3.4）：scope 过滤（本通道 ∧ userIsolation 时本 openid）/
-   * decision 不截断 / 每派活一行（会话键末 8 位 · 状态 · 轮次）/ 等人置顶 + 新→旧（forScope）/
-   * chainPending 标注「不可续投」/ 按任务数截断 + 省略计数。账停用或无票 = 空数组（无此段）。
+   * 判定输入的任务账投影（计划档 §3.4）：全量（cr-1899 判定会话全局一条——所有入口的票一张表，
+   * 票行带通道标签；scope 过滤随 userIsolation 退役）/ decision 不截断 / 每派活一行（会话键末 8 位 ·
+   * 状态 · 轮次）/ 等人置顶 + 新→旧（forScope）/ chainPending 标注「不可续投」/ 按任务数截断 + 省略计数。
+   * 账停用或无票 = 空数组（无此段）。
    */
-  private ticketSection(rt: ChannelRuntime, openid: string): string[] {
+  private ticketSection(): string[] {
     const tickets = this.tickets;
     if (tickets === undefined) return [];
-    const proj = tickets.forScope(rt.cfg.id, rt.cfg.userIsolation === true ? openid : undefined, TICKET_INPUT_LIMIT);
+    const proj = tickets.forScope(undefined, undefined, TICKET_INPUT_LIMIT);
     if (proj.tickets.length === 0) return [];
     const lines = ['[任务账] ' + (proj.tickets.length + proj.omitted) + ' 件（等人置顶，其余新→旧；'
       + '同一件事的后续 / 补充 / 重试 → dispatch 带 ticket=<票 id>，不铸新；状态 observed=只登记 working=在飞 recoverable=本轮有失败 done=本轮全成 cancelled=已撤回）'];
     for (const t of proj.tickets) {
-      const marks: string[] = [t.status];
+      const marks: string[] = [t.status, '通道 ' + t.channel];
       if (t.waiting) marks.push('等人中');
       if (t.thread !== undefined) marks.push('线程 ' + t.thread);
       if (t.interventions > 0) marks.push('看护已介入 ' + t.interventions + ' 次');
@@ -3039,10 +3023,10 @@ export class InboundService extends Service {
   }
 
   /**
-   * 任务账侧三封判定信（任务收束 / 重试 / 看护升级）共用的投递面：投发件人的判定会话
-   * （userIsolation 时 per-openid），回程锚同重试信（judgeAnchorOf——无锚不发：判定 run 的
-   * dispatch / reply 都按 meta.inboundRequestId 取入站来源，无键两者均不可用）。失败不抛，
-   * 返回整句原因（调用方记日志或回 RPC 错误）；成功返回判定会话键。
+   * 任务账侧三封判定信（任务收束 / 重试 / 看护升级）共用的投递面：投全局判定会话（cr-1899），
+   * 回程锚同重试信（judgeAnchorOf——无锚不发：判定 run 的 dispatch / reply 都按 meta.inboundRequestId
+   * 取入站来源，无键两者均不可用）；delivery = judgeDeliveryOf(票的来源通道)——同源才并入在途判定 run。
+   * 失败不抛，返回整句原因（调用方记日志或回 RPC 错误）；成功返回判定会话 uuid。
    */
   private async sendTicketLetter(name: string, ticket: Ticket, requestId: string, text: string): Promise<{ ok: true; conv: string } | { ok: false; error: string }> {
     const rt = this.runtimes.get(ticket.scope.channel);
@@ -3053,21 +3037,21 @@ export class InboundService extends Service {
     if (anchor === undefined) {
       return { ok: false, error: name + '无回程锚，不投：票 ' + ticket.ticketId + '（该票的派活 / 来源配对条目已裁剪、在飞或通知在飞——判定 run 取不到入站来源，dispatch / reply 均不可用）' };
     }
-    const conv = this.receptionConvOfSender(rt, ticket.scope.openid);
+    const reception = this.receptionOf();
     try {
       await this.po.dispatch(makeEventEnvelope({
-        uuid: conv,
+        uuid: reception.conv,
         requestId,
-        to: rt.cfg.receptionAgentId,
+        to: reception.agentId,
         origin: 'inbound',
         text,
-        delivery: 'steer', // 判定 run 在跑时并入（同判定投递并批语义）
-        payload: { meta: judgeMeta(rt, anchor) },
+        delivery: this.judgeDeliveryOf(rt.cfg.id),
+        payload: { meta: this.judgeMeta(anchor) },
       }));
     } catch (err: unknown) {
       return { ok: false, error: name + '投递失败（票 ' + ticket.ticketId + '）：' + (err instanceof Error ? err.message : String(err)) };
     }
-    return { ok: true, conv };
+    return { ok: true, conv: reception.conv };
   }
 
   // ---------------- 看护（cr-1603 B4，tickets-plan §3.5）——任务账旁的策略模块 ----------------
@@ -3305,7 +3289,7 @@ export class InboundService extends Service {
   private continueGates(rt: ChannelRuntime, conversationId: string): { ok: true; target: string } | { ok: false; error: string } {
     // 闸⓪ 自激防护（cr-1419）：不得 dispatch 回判定会话本身——那会让判定
     // Agent 在自己的会话里再跑一轮（上下文自吃 + 配对表语义混淆）。
-    if (this.isReceptionConversation(rt, conversationId)) {
+    if (this.isReception(conversationId)) {
       return { ok: false, error: '不能把任务分派到判定会话本身（会形成自激回环）——请指定实际执行任务的目标会话' };
     }
     // 闸①：目标白名单（'*' = 全量；清单 = 显式列举——目标会话键或其 agent 段命中即放）
@@ -3403,7 +3387,7 @@ export class InboundService extends Service {
     const conversationId = owner.dispatches[owner.dispatches.length - 1].conversationId;
     const gates = this.continueGates(rt, conversationId);
     if (!gates.ok) return false;
-    this.recordChannelInbound(rt, msg, this.receptionConvOfSender(rt, msg.from.id)).catch(() => { /* 记账失败不阻断 */ });
+    this.recordChannelInbound(rt, msg).catch(() => { /* 记账失败不阻断 */ });
     const steerHost = this.table.byConversation(conversationId);
     const res = await this.dispatchQueued(rt, { requestId, source, thread: msg.thread }, {
       requestId, conversationId, target: gates.target, text: threadTextOf(msg),
@@ -3424,11 +3408,6 @@ export class InboundService extends Service {
     void this.sendParts(rt, msg.from.id, ['这条消息没能续投到所属任务，请稍后重发。'], msg.msgId !== '' ? msg.msgId : undefined)
       .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 线程直通失败告知发送失败：' + (err instanceof Error ? err.message : String(err))); });
     return true;
-  }
-
-  /** 发件人的判定会话（userIsolation 时 per-openid 键，否则通道共享键） */
-  private receptionConvOfSender(rt: ChannelRuntime, openid: string): string {
-    return rt.cfg.userIsolation === true ? this.receptionConvOf(rt.cfg.id + ':' + openid, rt.cfg) : rt.receptionConv;
   }
 
   /**
@@ -3550,7 +3529,7 @@ export class InboundService extends Service {
             // subagent 路径同词形，不再借通道 id）；channel = 经哪条通道、代表
             // 哪个远程用户开立（通道权限处理的预留入口）。存量 agent:<channelId>
             // 条目首见固化不迁移；消费面按 'agent:' 前缀判断，不受影响。
-            origin: 'agent:' + rt.cfg.receptionAgentId,
+            origin: 'agent:' + this.receptionOf().agentId,
             channel: channelWordOf(origin.source),
             participants: [targetAgent],
             // cr-1448 工作区挂靠（singles/create 同形链）；模板缺省同链
@@ -3675,7 +3654,7 @@ export class InboundService extends Service {
       let idx = 0;
       for (const part of parts) {
         idx++;
-        void this.recordChannelOutbound(rt, this.convOfRecord(rec), rec.source.openid, part, inboundRequestId,
+        void this.recordChannelOutbound(rt, rec.source.openid, part, inboundRequestId,
           { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
       }
     }
@@ -3683,7 +3662,7 @@ export class InboundService extends Service {
     this.table.setReplyAnchor(inboundRequestId, text.trim());
     // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
     const media1492 = attachment !== undefined
-      ? await this.sendMediaWithNote(rt, this.convOfRecord(rec), rec.source.openid, attachment, ref)
+      ? await this.sendMediaWithNote(rt, rec.source.openid, attachment, ref)
       : undefined;
     // cr-1450：摘要 reply 出向成功 → digest 条目收口（用户已收到摘要）
     // cr-1500：在飞判断走表派生（notifiedAt 在场 = 通知已投未收口）
@@ -3698,13 +3677,13 @@ export class InboundService extends Service {
    * 发送失败 → 返回错误字符串（调用方已保证文本先达，不回滚——fail-soft）。
    * 记账不带分片键（富媒体单条，无 part 语义），payload 走 trigger 联查。
    */
-  private async sendMediaWithNote(rt: ChannelRuntime, receptionConv: string, openid: string, media: OutboundMedia, ref: string | undefined): Promise<string | undefined> {
+  private async sendMediaWithNote(rt: ChannelRuntime, openid: string, media: OutboundMedia, ref: string | undefined): Promise<string | undefined> {
     if (rt.adapter.sendMedia === undefined) {
       return '通道 ' + rt.cfg.id + ' 不支持富媒体发送（适配器未实现 sendMedia）';
     }
     const mr = await rt.adapter.sendMedia(this.passiveRecipient(openid, ref), media, ref);
     if (!mr.ok) return mr.error ?? '富媒体发送失败';
-    void this.recordChannelOutbound(rt, receptionConv, openid, '[' + media.kind + '] ' + media.url, 'media-' + issueRequestId());
+    void this.recordChannelOutbound(rt, openid, '[' + media.kind + '] ' + media.url, 'media-' + issueRequestId());
     return undefined;
   }
 
@@ -3739,14 +3718,14 @@ export class InboundService extends Service {
       let idx = 0;
       for (const part of parts) {
         idx++;
-        void this.recordChannelOutbound(rt, this.convOfNotify(rt, openid, input.inboundRequestId), openid, part,
+        void this.recordChannelOutbound(rt, openid, part,
           input.inboundRequestId ?? 'notify-' + issueRequestId(),
           { part: idx, parts: parts.length, fullLength: this.outboundText(input.text).length });
       }
     }
     // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
     const media1492 = input.attachment !== undefined
-      ? await this.sendMediaWithNote(rt, this.convOfNotify(rt, openid, input.inboundRequestId), openid, input.attachment, undefined)
+      ? await this.sendMediaWithNote(rt, openid, input.attachment, undefined)
       : undefined;
     return { ok: true, result: { sent: parts.length, ...(media1492 !== undefined ? { media: media1492 } : {}) } };
   }
@@ -3765,48 +3744,31 @@ export class InboundService extends Service {
   }
 
   /**
-   * 判定会话索引（cr-1890 前台树读面）：receptionConvs 全表——key = channelId
-   * 或 channel:openid（userIsolation），每键一条 { key, conversationId, agentId,
-   * channel, openid? }；判定者取通道配置，通道已删的存量键回落注册表 meta。
+   * 判定会话索引（cr-1890 前台树读面 → cr-1899 全局一条）：恒 ≤ 1 条 { key:'global',
+   * conversationId, agentId }——判定者取全局块；职位不可用 = 空（前台树只画通道根）。
    */
   private receptionIndex(): Array<Record<string, unknown>> {
-    const out: Array<Record<string, unknown>> = [];
-    for (const [key, conversationId] of this.receptionConvs) {
-      const at = key.indexOf(':');
-      const channel = at > 0 ? key.slice(0, at) : key;
-      const cfg = this.cfgOfKey(key);
-      const agentId = cfg?.receptionAgentId ?? agentOfConversation(this.dataRoot, conversationId);
-      if (agentId === null) continue; // 判定者不可辨 = 不列（不凭空捏造）
-      out.push({
-        key,
-        conversationId,
-        agentId,
-        channel,
-        ...(at > 0 ? { openid: key.slice(at + 1) } : {}),
-      });
-    }
-    return out;
+    const r = this.reception;
+    return r === undefined ? [] : [{ key: 'global', conversationId: r.conv, agentId: r.agentId }];
   }
 
-  /** 通道索引（cr-1890 前台树根）：在场运行时通道 { id, adapter, running, receptionAgentId, userIsolation } */
+  /** 通道索引（cr-1890 前台树根）：在场运行时通道 { id, adapter, running }（入口属性——判定者不在通道上，cr-1899） */
   private channelIndex(): Array<Record<string, unknown>> {
     return [...this.runtimes.values()].map((rt) => ({
       id: rt.cfg.id,
       adapter: rt.cfg.adapter,
       running: true,
-      receptionAgentId: rt.cfg.receptionAgentId,
-      ...(rt.cfg.userIsolation === true ? { userIsolation: true } : {}),
     }));
   }
 
-  /** 通道状态快照（inbound/list） */
+  /** 通道状态快照（inbound/list；receptionAgentId / receptionConversationId = 全局判定者 / 判定会话——读面兼容，cr-1899） */
   status(): Array<Record<string, unknown>> {
     return [...this.runtimes.values()].map((rt) => ({
       id: rt.cfg.id,
       adapter: rt.cfg.adapter,
       enabled: true,
-      receptionAgentId: rt.cfg.receptionAgentId,
-      receptionConversationId: rt.receptionConv,
+      receptionAgentId: this.receptionOf().agentId,
+      receptionConversationId: this.receptionConv,
       allowFrom: rt.cfg.allowFrom,
       // 本通道在飞数（cr-1413：此前 filter 恒真 → 多通道下各报全局数）
       pending: this.table.activeCount(rt.cfg.id),

@@ -91,8 +91,9 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
     const svc = ctx.get('inbound') as InboundService;
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+        reception: { agentId: 'admin' },
         channels: [{
-          id: 'qq', adapter: 'qqbot', receptionAgentId: 'admin', allowFrom: ['u-e2e'],
+          id: 'qq', adapter: 'qqbot', allowFrom: ['u-e2e'],
           maxReplyChars: 1400, route: { allowedTargets: '*', templates: {} },
         }],
       });
@@ -160,7 +161,8 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
     const svc = ctx.get('inbound') as InboundService;
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        channels: [{ id: 'qq', adapter: 'qqbot', receptionAgentId: 'admin', allowFrom: ['u-e2e'], route: { allowedTargets: '*', templates: {} } }],
+        reception: { agentId: 'admin' },
+        channels: [{ id: 'qq', adapter: 'qqbot', allowFrom: ['u-e2e'], route: { allowedTargets: '*', templates: {} } }],
       });
       await waitFor(() => conns.length > 0);
       const srv = conns[0]!;

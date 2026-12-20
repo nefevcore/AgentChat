@@ -90,7 +90,6 @@ const BOT_EVENT: SourceEvent = {
 const CHANNEL = {
   id: 'git',
   adapter: 'event-source',
-  receptionAgentId: 'admin',
   // 事件源无用户身份：白名单 = 事件源身份（fail-closed，空 = 全拒）
   allowFrom: ['git'],
   receptionTimeoutMs: 60_000,
@@ -149,7 +148,7 @@ async function boot(events: SourceEvent[]): Promise<Harness> {
     }
   });
   await Promise.all([f1, f2]);
-  (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { channels: [CHANNEL] });
+  (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: { agentId: 'admin' }, channels: [CHANNEL] });
   await waitFor(() => feed.polls.length >= 1); // 通道已起、首轮已拉
   return {
     ctx, svc: ctx.get('inbound') as InboundService, feed, po, adapter,

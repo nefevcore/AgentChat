@@ -51,8 +51,10 @@ async function boot(over: Record<string, unknown> = {}) {
   };
 }
 
+/** 全局判定职位块（cr-1899） */
+const RECEPTION = { agentId: 'admin' };
 const CHANNEL = {
-  id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
+  id: 'qq', adapter: 'fake', allowFrom: ['u1'],
   credentials: { appId: 'a', clientSecret: 'b' },
   route: { allowedTargets: '*', templates: {} },
 };
@@ -62,7 +64,7 @@ describe('入向通道行：配置 → 启动链（cr-1428）', () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['host-face-client'] } });
     const h = await boot();
     try {
-      h.setInbound({ channels: [CHANNEL] });
+      h.setInbound({ reception: RECEPTION, channels: [CHANNEL] });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.started).toBe(true);
       const st = h.svc.status();
@@ -76,7 +78,7 @@ describe('入向通道行：配置 → 启动链（cr-1428）', () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['fs-tools'] } });
     const h = await boot();
     try {
-      h.setInbound({ channels: [CHANNEL] });
+      h.setInbound({ reception: RECEPTION, channels: [CHANNEL] });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.started).toBe(false);
       expect(h.svc.status()).toHaveLength(0);
@@ -92,7 +94,7 @@ describe('入向通道行：配置 → 启动链（cr-1428）', () => {
     });
     await Promise.all([f1, f2]);
     try {
-      (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { channels: [CHANNEL] });
+      (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [CHANNEL] });
       await new Promise((r) => setTimeout(r, 80));
       expect((ctx.get('inbound') as InboundService).status()).toHaveLength(0);
     } finally { await f2.dispose(); await f1.dispose(); }
@@ -102,16 +104,16 @@ describe('入向通道行：配置 → 启动链（cr-1428）', () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['host-face-client'] } });
     const h = await boot();
     try {
-      h.setInbound({ channels: [CHANNEL] });
+      h.setInbound({ reception: RECEPTION, channels: [CHANNEL] });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.svc.status()).toHaveLength(1);
       // 停用
-      h.setInbound({ channels: [{ ...CHANNEL, enabled: false }] });
+      h.setInbound({ reception: RECEPTION, channels: [{ ...CHANNEL, enabled: false }] });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.svc.status()).toHaveLength(0);
       expect(h.adapter.started).toBe(false);
       // 再启用
-      h.setInbound({ channels: [CHANNEL] });
+      h.setInbound({ reception: RECEPTION, channels: [CHANNEL] });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.svc.status()).toHaveLength(1);
       expect(h.adapter.started).toBe(true);

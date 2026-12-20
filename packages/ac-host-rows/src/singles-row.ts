@@ -624,6 +624,10 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 幂等：已登记（origin 在场）即返回现状，不覆盖（首见固化）。
       // 契约 C3 登记即入册（cr-1596 dispatch-session-contract）：会话身份
       //（origin / participants / workspace / channel）在登记时定，重复登记不补写。
+      // cr-1899 例外 rebind:true：登记方重绑自己会话的**服务方**（agentId / participants /
+      // workspaceId 随判定者走——判定是职位不是 Agent，热切换后注册表与视图同步刷新，
+      // 前台树 / 取消协作按 agentId 反查才是新判定者）；身份字段（origin / channel / system /
+      // originConversation）仍固化。唯一调用方 = inbound 行的判定职位热切换。
       if (options.desk !== undefined) {
         options.desk.register('session.register', async (payloadRaw: unknown) => {
           const p = obj(payloadRaw);
@@ -647,16 +651,32 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           // cr-1846：发起会话键（subagent 调用所在会话——子 Agent 清单按会话过滤任务会话行的依据）
           const originConversation = optStr(p.originConversation);
           const existing = readMeta(dataRoot, id);
-
-          if (existing?.origin !== undefined) {
-            // 首见固化：重复登记（换代壳重投/并发）返回现状，不覆盖
-            return { registered: true, id, origin: existing.origin };
-          }
           const now = new Date().toISOString();
-          const title = optStr(p.title);
           // cr-1448 工作区挂靠（与 singles/create 同形）：分派新会话可指定
           // 工作区——判定者按用户意图选择，与 WebUI 前端发起会话同一条链
           const workspaceId = optStr(p.workspaceId);
+
+          if (existing?.origin !== undefined) {
+            if (p.rebind === true) {
+              const sameParticipants = participants === undefined || JSON.stringify(existing.participants) === JSON.stringify(participants);
+              const sameWorkspace = workspaceId === undefined || existing.workspaceId === workspaceId;
+              if ((agentId !== undefined && existing.agentId !== agentId) || !sameParticipants || !sameWorkspace) {
+                writeMeta(dataRoot, {
+                  ...existing,
+                  ...(agentId !== undefined ? { agentId } : {}),
+                  ...(participants !== undefined ? { participants } : {}),
+                  ...(workspaceId !== undefined ? { workspaceId } : {}),
+                  updatedAt: now,
+                });
+                const view = viewOf(dataRoot, id, conv());
+                if (view !== null) { emit(view, 'updated'); upsertEntry(id, view); }
+                return { registered: true, id, origin: existing.origin, rebound: true };
+              }
+            }
+            // 首见固化：重复登记（换代壳重投/并发）返回现状，不覆盖
+            return { registered: true, id, origin: existing.origin };
+          }
+          const title = optStr(p.title);
           writeMeta(dataRoot, {
             id,
             ...(agentId !== undefined ? { agentId } : {}),

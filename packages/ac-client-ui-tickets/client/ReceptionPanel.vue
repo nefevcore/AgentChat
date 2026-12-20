@@ -1,8 +1,8 @@
-<!-- ReceptionPanel.vue —— 前台树（cr-1890 reception-web-entry-plan B2）
+<!-- ReceptionPanel.vue —— 前台树（cr-1890 reception-web-entry-plan B2 → cr-1899 判定会话全局一条）
      主侧边栏第四面板（primary-sidebar:domain meta.panel='reception'）：
-       根 = 前台（通道；userIsolation 时每 channel:openid 一棵）——30px 文件夹行
-         （SessionList .ws-node 同配方），计数 = 等人中 / 总票数
-       第一叶 = 判定会话（判定者头像 + 身份）——点叶 = singlesBoard.selectSingle
+       置顶 = 判定会话（全局一条；判定者头像 + 身份；职位不可用则缺席）——点 = singlesBoard.selectSingle
+       根 = 通道（入口）——30px 文件夹行（SessionList .ws-node 同配方），计数 = 等人中 / 总票数；
+         票按 scope.channel 归根，通道已删 / 未启的票也有根（running:false）
        桶 = 等人中（warn 标签，缺省展开）/ 进行中 / 待续投 / 已收束（缺省折叠）
        票叶 = ReceptionLeaf；点叶钻会话：单派活直接打开，多派活 DrillMenu 浮层
      入口策略（cr-1893 → cr-1896）不在本件：进面板落判定会话由壳按贡献 meta.enter
@@ -31,7 +31,7 @@ const board = ctx?.singleBoard ?? null;
 const store = ticketsStore();
 const { snapshot, loaded, refreshing, waitingCount } = store;
 
-const tree = computed(() => (snapshot.value !== null ? buildReceptionTree(snapshot.value) : []));
+const tree = computed(() => (snapshot.value !== null ? buildReceptionTree(snapshot.value) : { roots: [] }));
 const disabled = computed(() => snapshot.value?.disabled === true);
 const unavailable = computed(() => loaded.value && snapshot.value === null);
 const activeId = computed(() => board?.activeSingleId.value ?? null);
@@ -65,10 +65,10 @@ function toggleBucket(root: ReceptionRoot, bucket: TicketBucket): void {
 }
 // 已收束桶缺省折叠：树首次有根时按桶缺省态种一次（此后用户开合不被顶回）
 let seeded = false;
-watch(tree, (roots) => {
-  if (seeded || roots.length === 0) return;
+watch(tree, (t) => {
+  if (seeded || t.roots.length === 0) return;
   const next = new Set(collapsedBuckets.value);
-  for (const root of roots) {
+  for (const root of t.roots) {
     for (const b of root.buckets) if (!bucketDefaultOpen(b.bucket)) next.add(root.key + '|' + b.bucket);
   }
   collapsedBuckets.value = next;
@@ -148,7 +148,7 @@ const judges = computed(() => {
   for (const r of snapshot.value?.reception ?? []) names.add(agentNameOf(r.agentId));
   return [...names];
 });
-const channelCount = computed(() => new Set((snapshot.value?.channels ?? []).map((c) => c.id)).size || new Set(tree.value.map((r) => r.channel)).size);
+const channelCount = computed(() => new Set((snapshot.value?.channels ?? []).map((c) => c.id)).size || new Set(tree.value.roots.map((r) => r.channel)).size);
 const subLabel = computed(() => {
   if (snapshot.value === null) return '';
   const parts: string[] = [];
@@ -176,33 +176,33 @@ onMounted(() => {
 
     <div v-if="unavailable" class="rc-state">任务账不可用——宿主通道行未装载或 RPC 未响应。</div>
     <div v-else-if="!loaded" class="rc-state"><BusyRing :size="13" label="加载中" /> 加载中…</div>
-    <div v-else-if="tree.length === 0" class="rc-state">未配置入向通道——通道启动后此处按通道成树（判定会话 + 任务票）。</div>
+    <div v-else-if="tree.roots.length === 0 && tree.reception === undefined" class="rc-state">未配置入向通道——通道启动后此处按通道成树（置顶判定会话 + 任务票）。</div>
     <template v-else>
       <div v-if="disabled" class="rc-note">任务账未启用（通道配置 ticketLedger.enabled = false）。判定会话仍可打开；IM 消息经判定派活后不记账、不出现在此清单。</div>
       <div class="rc-scroll">
-        <template v-for="root in tree" :key="root.key">
-          <div class="rc-root" :class="{ 'is-collapsed': collapsedRoots.has(root.key) }" role="button" tabindex="0" :title="root.reception ? '前台 ' + root.channel : undefined" @click="toggleRoot(root.key)" @keydown.enter.prevent="toggleRoot(root.key)">
+        <!-- 判定会话固定置顶于树之上（全局一条；头像位 = 判定者身份） -->
+        <button
+          v-if="tree.reception"
+          type="button"
+          class="rc-leaf rc-reception"
+          :class="{ 'is-selected': activeId === tree.reception.conversationId }"
+          :title="'判定会话 · ' + agentNameOf(tree.reception.agentId) + ' · 全局一条（所有入口的判定都在这里）'"
+          @click="openConversation(tree.reception.conversationId)"
+        >
+          <span class="rc-reception-avatar"><Avatar :src="roster?.getAgentAvatar(tree.reception.agentId) ?? null" :name="agentNameOf(tree.reception.agentId)" :size="16" /></span>
+          <span class="rc-leaf-name">判定会话<span class="rc-leaf-dim"> · {{ agentNameOf(tree.reception.agentId) }}</span></span>
+          <span v-if="total === 0 && !disabled" class="rc-leaf-dim">暂无票</span>
+        </button>
+        <template v-for="root in tree.roots" :key="root.key">
+          <div class="rc-root" :class="{ 'is-collapsed': collapsedRoots.has(root.key) }" role="button" tabindex="0" :title="'通道 ' + root.channel + (root.running ? '' : '（未运行）')" @click="toggleRoot(root.key)" @keydown.enter.prevent="toggleRoot(root.key)">
             <span class="rc-root-ic"><Icon :name="collapsedRoots.has(root.key) ? 'folder' : 'folder-open'" :size="15" /></span>
             <span class="rc-root-name">{{ root.label }}</span>
             <span v-if="root.waiting > 0" class="ui-badge warn">{{ root.waiting }}</span>
             <span class="rc-root-count" :title="'等人 ' + root.waiting + ' · 共 ' + root.tickets.length + ' 件'">{{ root.waiting }}<span class="rc-root-sep">/</span>{{ root.tickets.length }}</span>
           </div>
           <div v-if="!collapsedRoots.has(root.key)" class="rc-children">
-            <!-- 第一叶固定 = 判定会话（中枢不是票；头像位 = 判定者身份） -->
-            <button
-              v-if="root.reception"
-              type="button"
-              class="rc-leaf rc-reception"
-              :class="{ 'is-selected': activeId === root.reception.conversationId }"
-              :title="'判定会话 · ' + agentNameOf(root.reception.agentId) + (root.openid ? ' · ' + root.openid : ' · 共享前台')"
-              @click="openConversation(root.reception.conversationId)"
-            >
-              <span class="rc-reception-avatar"><Avatar :src="roster?.getAgentAvatar(root.reception.agentId) ?? null" :name="agentNameOf(root.reception.agentId)" :size="16" /></span>
-              <span class="rc-leaf-name">判定会话<span class="rc-leaf-dim"> · {{ agentNameOf(root.reception.agentId) }}</span></span>
-              <span v-if="root.tickets.length === 0 && !disabled" class="rc-leaf-dim">暂无票</span>
-            </button>
-
             <template v-for="b in root.buckets" :key="b.bucket">
+
               <button
                 type="button"
                 class="rc-bucket"
@@ -296,10 +296,11 @@ onMounted(() => {
 }
 .rc-root-sep { margin: 0 2px; opacity: 0.5; }
 
-/* 判定会话叶：.rc-leaf 同款（ReceptionLeaf 样式在子件 scoped——此处补叶壳） */
+/* 置顶判定会话行：.rc-leaf 同款（ReceptionLeaf 样式在子件 scoped——此处补叶壳） */
 .rc-reception {
+  /* 置顶于树之上（cr-1899）——与根行同缩进，不再作根下第一叶 */
   display: flex; align-items: center; gap: 8px;
-  width: 100%; height: 30px; padding: 0 8px 0 28px; margin-bottom: var(--space-1);
+  width: 100%; height: 30px; padding: 0 8px; margin-bottom: var(--space-1);
   border: none; border-radius: var(--r-md); background: none; text-align: left;
   color: var(--text-1); cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);

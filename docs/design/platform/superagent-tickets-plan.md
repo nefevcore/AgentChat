@@ -98,7 +98,7 @@ done          无在飞，本轮全部 ok
 
 | 规则 | 内容 |
 |---|---|
-| scope 过滤 | 只给本通道 ∧ 本 openid（userIsolation 时） |
+| scope 过滤 | 全量（cr-1899 判定会话全局一条：所有入口 / 用户的票一张表，票行带通道标签；userIsolation 过滤退役） |
 | decision 不截断 | 判定者理解「这件事是什么」的唯一线索 |
 | dispatches 压缩 | 每派活一行：会话键末 8 位 · 状态 · 轮次 |
 | 等人置顶 | `blockers` 非空排最前 |

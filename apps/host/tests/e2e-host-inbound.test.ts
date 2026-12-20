@@ -42,8 +42,9 @@ describe('入向通道行 × 真宿主 boot', () => {
     fs.mkdirSync(ROOT, { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify({
       inbound: {
+        reception: { agentId: 'some-agent' }, // cr-1899：判定者住全局块（不存在的 Agent → 全部通道拒启）
         channels: [{
-          id: 'qq', adapter: 'qqbot', receptionAgentId: 'some-agent', allowFrom: ['u1'],
+          id: 'qq', adapter: 'qqbot', allowFrom: ['u1'],
           credentialsRef: 'env:INBOUND_TEST_NOSUCH',
           route: { allowedTargets: '*', templates: {} },
         }],

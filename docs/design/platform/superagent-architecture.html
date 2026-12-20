@@ -101,7 +101,7 @@ th{background:#1a2233;color:#a9b6c9;font-weight:600;font-size:13.5px}
 <h2>一句话</h2>
 <p class="quote" style="margin-top:18px">任务态是 reception 的第二本账：<br>配对表管消息，任务账管任务。<br><b style="color:var(--amber)">摘掉任务账，IM 链路分毫不变。</b><small>它是业务账，不是系统基础——恒过判定 / 授权只来自模板 / 宁漏不误 / fail-closed 这些系统不变量没有一条需要它。<br>需要它的是：长任务、多会话、多轮、注意力置顶。</small></p>
 <div class="cols" style="margin-top:26px">
-<div class="card"><h4>判定中枢在哪</h4><p>inbound 前台——每通道（或每用户）一条长滚动判定会话，工具面只有路由 / 读面 / 回执。</p></div>
+<div class="card"><h4>判定中枢在哪</h4><p>inbound 前台——全局一条长滚动判定会话（cr-1899：判定者是职位不是 Agent，<code>inbound.reception</code> 全局块），工具面只有路由 / 读面 / 回执。</p></div>
 <div class="card"><h4>任务账在哪</h4><p><code>ac-ticket-core</code> 纯库 + inbound 行装配，与配对表同根不同卷、互不读字段。</p></div>
 </div>
 </section>

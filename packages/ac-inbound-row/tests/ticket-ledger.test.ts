@@ -33,6 +33,8 @@ const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', 
 const TICKETS_FILE = path.join(ROOT, 'meta', 'inbound-tickets.json');
 const RECEPTION_ROWS = { include: ['host-face-client'] };
 const SCOPE = { channel: 'qq', openid: 'u1' };
+/** 全局判定职位块（cr-1899：判定者住 inbound.reception；通道只带入口属性） */
+const RECEPTION = { agentId: 'admin' };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 beforeEach(() => {
@@ -93,7 +95,7 @@ interface Harness {
 }
 
 const CHANNEL = {
-  id: 'qq', adapter: 'fake', receptionAgentId: 'admin', allowFrom: ['u1'],
+  id: 'qq', adapter: 'fake', allowFrom: ['u1'],
   receptionTimeoutMs: 60_000, pendingTimeoutMs: 600_000, maxReplyChars: 100,
   digestMode: 'off', // 终稿直发（既有用例口径）；通知链路不在本账范围
   route: { allowedTargets: '*', templates: {} },
@@ -122,6 +124,20 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   const mirror: Harness['mirror'] = { snapshot: null };
   const regs: Array<Record<string, unknown>> = [];
   const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+  await f1;
+  const setInbound = (o: Record<string, unknown>): void => {
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [{ ...CHANNEL, ...o }] });
+  };
+  // webui 通道在场（cr-1898）：与 fake 通道并存（ CHANNEL 仍是 qq 主通道——既有用例零差异）
+  const setInboundWithWebui = (webuiOver: Record<string, unknown> = {}): void => {
+    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [
+      { ...CHANNEL },
+      { ...CHANNEL, id: 'webui', adapter: 'webui', allowFrom: ['operator'], ...webuiOver },
+    ] });
+  };
+  // 配置先于行装载（cr-1899：与生产同序——判定职位块在场时行首启；此前「装行后再设配置」
+  // 会让首启 reload 撞上「全局块缺席」的 error，污染日志断言）
+  setInbound(over);
   const f2 = ctx.plugin(class extends InboundService {
     constructor(c: Context) {
       super(c, {
@@ -143,18 +159,7 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
       });
     }
   });
-  await Promise.all([f1, f2]);
-  const setInbound = (o: Record<string, unknown>): void => {
-    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { channels: [{ ...CHANNEL, ...o }] });
-  };
-  // webui 通道在场（cr-1898）：与 fake 通道并存（ CHANNEL 仍是 qq 主通道——既有用例零差异）
-  const setInboundWithWebui = (webuiOver: Record<string, unknown> = {}): void => {
-    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { channels: [
-      { ...CHANNEL },
-      { ...CHANNEL, id: 'webui', adapter: 'webui', allowFrom: ['operator'], ...webuiOver },
-    ] });
-  };
-  setInbound(over);
+  await f2;
   return {
     ctx, svc: ctx.get('inbound') as InboundService, adapter, po, setInbound, setInboundWithWebui, shell, regs, mirror, rpc: calls,
     tickets: (p?: unknown) => Promise.resolve(calls.get('inbound/tickets')!(p)),
@@ -533,10 +538,10 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     try {
       const r = (await h.tickets({})) as { disabled: boolean; reception: Array<Record<string, unknown>>; channels: Array<Record<string, unknown>>; tickets: Ticket[] };
       expect(r.disabled).toBe(false);
-      // 判定会话索引：共享前台键 = 通道 id；判定者 = 通道配置
+      // 判定会话索引（cr-1899 全局一条）：恒一条 key:'global'；判定者 = 全局块；通道索引只带入口属性
       const conv = h.svc.status()[0].receptionConversationId as string;
-      expect(r.reception).toEqual([{ key: 'qq', conversationId: conv, agentId: 'admin', channel: 'qq' }]);
-      expect(r.channels).toEqual([{ id: 'qq', adapter: 'fake', running: true, receptionAgentId: 'admin' }]);
+      expect(r.reception).toEqual([{ key: 'global', conversationId: conv, agentId: 'admin' }]);
+      expect(r.channels).toEqual([{ id: 'qq', adapter: 'fake', running: true }]);
       // 派活执行者：有 meta 的带 agentId，没有的不带（不臆造）
       const tk1 = r.tickets.find((t) => t.ticketId === 'tk-1')!;
       expect(tk1.dispatches[0]).toMatchObject({ conversationId: 'conv-a', agentId: 'worker' });
@@ -552,20 +557,27 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1890 userIsolation：判定会话索引键 = channel:openid，带 openid；登记 channel 词形 channelId@openid', async () => {
-    const h = await boot({ userIsolation: true });
+  it('cr-1899 判定会话索引恒一条（key:global）；登记 origin agent:inbound-global、不带 channel 词形；多用户 / 多通道不增条', async () => {
+    const h = await boot({ allowFrom: ['u1', 'u2'] });
     try {
       h.adapter.onMessage!(MSG({ msgId: 'm-iso' }));
+      h.adapter.onMessage!(MSG({ msgId: 'm-iso-2', from: { id: 'u2', name: '小红' } }));
       await sleep(60);
-      const r = (await h.tickets({})) as { reception: Array<Record<string, unknown>> };
-      // 共享键（通道启动即铸）+ 隔离键（首条消息按 openid 另铸）各一条
-      expect(r.reception).toEqual([
-        { key: 'qq', conversationId: expect.any(String), agentId: 'admin', channel: 'qq' },
-        { key: 'qq:u1', conversationId: expect.any(String), agentId: 'admin', channel: 'qq', openid: 'u1' },
-      ]);
-      const reg = h.regs.find((x) => x.id === r.reception[1]!.conversationId);
-      expect(reg).toMatchObject({ agentId: 'admin', origin: 'agent:inbound-qq:u1', channel: 'qq@u1', participants: ['admin'] });
-      expect(reg).not.toHaveProperty('workspaceId'); // 未配 receptionWorkspace 也入册（WebUI 前台树经 singles/get 打开）
+      h.setInboundWithWebui();
+      await h.svc.deliverInbound('运营者的任务');
+      await sleep(60);
+      const r = (await h.tickets({})) as { reception: Array<Record<string, unknown>>; channels: Array<Record<string, unknown>> };
+      expect(r.reception).toHaveLength(1);
+      expect(r.reception[0]).toEqual({ key: 'global', conversationId: h.svc.status()[0]!.receptionConversationId, agentId: 'admin' });
+      expect(r.channels.map((c) => c.id).sort()).toEqual(['qq', 'webui']);
+      const reg = h.regs.find((x) => x.id === r.reception[0]!.conversationId);
+      expect(reg).toMatchObject({ agentId: 'admin', origin: 'agent:inbound-global', participants: ['admin'], rebind: true });
+      expect(reg).not.toHaveProperty('channel'); // 判定会话不属于任何入口
+      expect(reg).not.toHaveProperty('workspaceId'); // 未配 workspace 也入册（WebUI 前台树经 singles/get 打开）
+      // 三个来源（u1 / u2 / 运营者）的配对条目都落同一判定会话
+      expect(h.svc.pairingOf('qqb-m-iso')!.conversationId).toBe(r.reception[0]!.conversationId);
+      expect(h.svc.pairingOf('qqb-m-iso-2')!.conversationId).toBe(r.reception[0]!.conversationId);
+      expect(h.svc.pairingOf('webuib-' + h.svc.pairings().find((p) => p.source.channel === 'webui')!.requestId.slice('webuib-'.length))!.conversationId).toBe(r.reception[0]!.conversationId);
     } finally { await h.dispose(); }
   });
 
@@ -878,8 +890,8 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
   });
 });
 describe('任务账 B2：判定输入任务段（§3.4）', () => {
-  it('pending 表之后并入：scope 过滤（userIsolation）、decision 不截断、派活压缩、等人置顶 + 不可续投标注、总量上限；账停用无此段', async () => {
-    const h = await boot({ userIsolation: true });
+  it('pending 表之后并入：全量投影（cr-1899——所有入口 / 用户的票一张表，票行带通道标签）、decision 不截断、派活压缩、等人置顶 + 不可续投标注、总量上限；账停用无此段', async () => {
+    const h = await boot();
     try {
       const inId = await inbound(h, 'm-1', '第一句');
       const long = '一句话任务描述。'.repeat(30);
@@ -887,29 +899,28 @@ describe('任务账 B2：判定输入任务段（§3.4）', () => {
       runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
       interactionFrame(h, 'opened', interaction('ask-1', a.conversationId)); // 等人
       const b = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '乙', summary: '乙的任务' })).result as DispatchOut;
-      h.svc['tickets']!.register({ scope: { channel: 'qq', openid: 'u2' }, requestId: 'qd-u2', conversationId: 'conv-u2', delivery: 'queue', decision: '别人的任务' });
+      h.svc['tickets']!.register({ scope: { channel: 'tg', openid: 'u2' }, requestId: 'qd-u2', conversationId: 'conv-u2', delivery: 'queue', decision: '别人的任务' });
       await inbound(h, 'm-2', '第二句');
       const text = (h.po.dispatched.at(-1) as { text: string }).text;
       const idx = text.indexOf('[任务账]');
       expect(idx).toBeGreaterThan(text.indexOf('[pending 分派表]'));
       const section = text.slice(idx);
-      expect(section).toContain('[任务账] 2 件'); // u2 的票不可见（userIsolation scope 过滤）
-      expect(section).not.toContain('别人的任务');
+      expect(section).toContain('[任务账] 3 件'); // 他入口 / 他用户的票也可见（判定者统管全部入口）
+      expect(section).toContain('- 票 ' + b.ticketId + ' · working · 通道 qq · 第 1 轮 · 乙的任务'); // 票行带通道标签
+      expect(section).toMatch(/- 票 [0-9a-f-]+ · working · 通道 tg · 第 1 轮 · 别人的任务/);
       // 等人置顶：a 排在 b 之前；decision 不截断；派活压缩行；不可续投标注
-      expect(section).toContain('- 票 ' + a.ticketId + ' · working · 等人中 · 不可续投：同票有在飞派活，续投将排在其后 · 第 1 轮 · ' + long);
+      expect(section).toContain('- 票 ' + a.ticketId + ' · working · 通道 qq · 等人中 · 不可续投：同票有在飞派活，续投将排在其后 · 第 1 轮 · ' + long);
       expect(section).toContain('  派活：会话 …' + a.conversationId.slice(-8) + ' · in-flight · 第 1 轮');
       expect(section.indexOf('票 ' + a.ticketId)).toBeLessThan(section.indexOf('票 ' + b.ticketId));
-      expect(section).toContain('- 票 ' + b.ticketId + ' · working · 第 1 轮 · 乙的任务');
       // 总量上限：按任务数截断、省略计数；等人票不因截断被挤掉
       for (let i = 0; i < 22; i++) h.svc['tickets']!.register({ scope: SCOPE, requestId: 'fill-' + i, conversationId: 'conv-' + i, delivery: 'queue', decision: '填充' + i });
       await inbound(h, 'm-3', '第三句');
       const cut = (h.po.dispatched.at(-1) as { text: string }).text;
       const cutSection = cut.slice(cut.indexOf('[任务账]'));
-      expect(cutSection).toContain('[任务账] 24 件');
+      expect(cutSection).toContain('[任务账] 25 件');
       expect(cutSection.match(/^- 票 /gm)).toHaveLength(20);
-      expect(cutSection).toContain('…另有 4 件未列（上限 20，如需全量请查 inbound/tickets）');
+      expect(cutSection).toContain('…另有 5 件未列（上限 20，如需全量请查 inbound/tickets）');
       expect(cutSection).toContain('票 ' + a.ticketId);
-      expect(cutSection).not.toContain('别人的任务');
       // 账停用 → 无此段
       h.setInbound({ ticketLedger: { enabled: false } });
       await inbound(h, 'm-4', '第四句');
@@ -950,28 +961,71 @@ describe('任务账 B2：结束通知（§3.6）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('userIsolation：结束通知落发件人的判定会话（不落通道共享键）——与任务账三封信同源（cr-1627）', async () => {
-    const h = await boot({ userIsolation: true, allowFrom: ['u1', 'u2'], digestMode: 'always' });
+  it('结束通知落全局判定会话（cr-1899：发件人各异也同一会话——与任务账三封信同源；cr-1627 的 per-openid 落点退役）；同通道他用户判定条目在飞仍 steer', async () => {
+    const h = await boot({ allowFrom: ['u1', 'u2'], digestMode: 'always' });
     try {
-      // u1 入站 → 判定 → dispatch；u2 另起一条入站，保证两条 per-openid 判定会话都已铸出
       const inId = await inbound(h, 'm-1');
       h.adapter.onMessage!(MSG({ msgId: 'm-2', from: { id: 'u2', name: '小红' }, text: '另一件事' }));
       await sleep(40);
       const u1Conv = h.svc.pairingOf(inId)!.conversationId;
-      const u2Conv = h.svc.pairingOf('qqb-m-2')!.conversationId;
-      expect(u1Conv).not.toBe(u2Conv);
-      const shared = h.svc.status()[0].receptionConversationId; // 通道共享键（rt.receptionConv）
+      expect(u1Conv).toBe(h.svc.pairingOf('qqb-m-2')!.conversationId); // 全局一条
       const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
       runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
       const before = h.po.dispatched.length;
       runSettled(h, a.conversationId, 'r1', 'completed', '结果');
       await sleep(40);
       expect(h.po.dispatched).toHaveLength(before + 1);
-      const notice = h.po.dispatched[before] as { text: string; uuid: string };
+      const notice = h.po.dispatched[before] as { text: string; uuid: string; delivery: string };
       expect(notice.text).toContain('【结束通知】');
-      expect(notice.uuid).toBe(u1Conv); // 发件人 u1 的判定会话
-      expect(notice.uuid).not.toBe(shared); // 不再落通道共享键（修前：多用户通道上通知落进无该用户上下文的会话）
-      expect(notice.uuid).not.toBe(u2Conv);
+      expect(notice.uuid).toBe(u1Conv);
+      expect(notice.delivery).toBe('steer'); // 在飞的 m-1 / m-2 都来自 qq——同通道不算跨源
+    } finally { await h.dispose(); }
+  });
+
+  it('三封判定信同规则（cr-1899 方案 a）：他通道判定条目在飞时，本通道的结束通知 / 重试信 queue；判定会话空闲时 steer', async () => {
+    seedFile();
+    const h = await boot({ digestMode: 'always' });
+    // 两通道并存且都走通知链路（setInboundWithWebui 的 qq 通道是 digestMode:off——此处直接设）
+    (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [
+      { ...CHANNEL, digestMode: 'always' },
+      { ...CHANNEL, id: 'webui', adapter: 'webui', allowFrom: ['operator'] },
+    ] });
+    try {
+      // 运营者前台发言 → webui 判定条目在飞（他通道）
+
+      await h.svc.deliverInbound('运营者的任务');
+      await sleep(40);
+      const webuiEntry = h.svc.pairings().find((p) => p.source.channel === 'webui')!;
+      expect(webuiEntry.status).toBe('pending');
+      // qq 入站 → 判定 → dispatch → 收束 → 结束通知：webui 条目在飞 → queue（不注入运营者的判定 run）
+      const inId = await inbound(h, 'm-1');
+      const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
+      runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
+      const before = h.po.dispatched.length;
+      runSettled(h, a.conversationId, 'r1', 'interrupted', '');
+      await sleep(40);
+      expect(h.po.dispatched).toHaveLength(before + 1);
+      const notice = h.po.dispatched[before] as { text: string; uuid: string; delivery: string };
+      expect(notice.text).toContain('【结束通知】');
+      expect(notice.delivery).toBe('queue');
+      expect(notice.uuid).toBe(webuiEntry.conversationId);
+      // 重试信（任务账侧）：锚 = 已收束的派活条目（通知在飞收口 + sent）；webui 条目仍在飞 → queue
+      h.svc['table'].settleNotified(a.requestId);
+      h.svc['table'].markSent(a.requestId);
+
+      expect(await act(h, { action: 'retry', ticketId: a.ticketId! })).toMatchObject({ ok: true, dispatchedTo: webuiEntry.conversationId });
+      const retry = h.po.dispatched.at(-1) as { text: string; delivery: string };
+      expect(retry.text).toContain('【任务重试】');
+      expect(retry.delivery).toBe('queue');
+      // 运营者的判定条目收束（判定会话空闲）→ 同票再重试：steer（无 run 在飞时 queue 与 steer 同形，这里验证判据随在飞集合变化）
+      h.svc['table'].settleRun({ conversationId: webuiEntry.conversationId, runId: 'r-webui', text: '已派' });
+      h.svc['table'].bindRun({ conversationId: webuiEntry.conversationId, requestId: webuiEntry.requestId, runId: 'r-webui' });
+      h.svc['table'].settleRun({ conversationId: webuiEntry.conversationId, runId: 'r-webui', text: '已派' });
+      h.svc['table'].markSent(webuiEntry.requestId);
+      expect(h.svc.pairingOf(webuiEntry.requestId)!.status).toBe('sent');
+      expect(await act(h, { action: 'retry', ticketId: a.ticketId! })).toMatchObject({ ok: true });
+      const retry2 = h.po.dispatched.at(-1) as { text: string; delivery: string };
+      expect(retry2.delivery).toBe('steer');
     } finally { await h.dispose(); }
   });
 
@@ -1027,7 +1081,7 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
     await sleep(60);
     try {
       expect(h.svc.isWebuiReception('conv-plain')).toBe(false);
-      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId;
+      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId as string;
       expect(h.svc.isWebuiReception(conv)).toBe(true);
       const n0 = h.po.dispatched.length;
       expect(await h.svc.deliverInbound('整理周报派给 X')).toBe(true);
@@ -1060,7 +1114,7 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
     try {
       await h.svc.deliverInbound('整理周报派给 X');
       await sleep(60);
-      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId;
+      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId as string;
       // 入站键 = 配对表里 webui 通道的 pending 条目（requestId 由内容指纹铸——不猜键）
       const inRec = [...h.svc.pairings()].find((r) => r.source.channel === 'webui' && r.conversationId === conv)!;
       const a = (await h.svc.dispatchNew({ inboundRequestId: inRec.requestId, targetAgent: 'worker', text: '调研并整理周报', summary: '整理周报' })).result as DispatchOut;
@@ -1092,7 +1146,7 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
     try {
       await h.svc.deliverInbound('甲');
       await sleep(60);
-      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId;
+      const conv = h.svc.status().find((s) => s.id === 'webui')!.receptionConversationId as string;
       const inRec = [...h.svc.pairings()].find((r) => r.source.channel === 'webui' && r.conversationId === conv)!;
       const a = (await h.svc.dispatchNew({ inboundRequestId: inRec.requestId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
       runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
@@ -1333,7 +1387,8 @@ describe('任务账 B3：强度 Gate（§二处理序 / §六 B3）', () => {
       await inbound(h, 'm-1', '看看刚才的部署');
       expect(h.po.dispatched).toHaveLength(1);
       const tid = await firstTicketId(h);
-      expect((h.po.dispatched[0] as { text: string }).text).toContain('- 票 ' + tid + ' · observed · 第 0 轮 · bot 作者：部署完成 v1.2.3');
+      expect((h.po.dispatched[0] as { text: string }).text).toContain('- 票 ' + tid + ' · observed · 通道 qq · 第 0 轮 · bot 作者：部署完成 v1.2.3');
+
       h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '我是人', author: 'human' }));
       await sleep(30);
       expect(h.po.dispatched).toHaveLength(2);
@@ -1952,9 +2007,9 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     expect(normalizeCustody(undefined)).toEqual(DEFAULT_CUSTODY);
     expect(normalizeCustody({ loopRepeats: -3, budgetTokens: 'x', thinkingMs: 1200.7, queuedMs: -1, enabled: 'no' })).toEqual({ enabled: true, loopRepeats: 0, budgetTokens: 0, thinkingMs: 1200, queuedMs: 0 });
     expect(normalizeCustody({ stallMs: 5 })).toEqual(DEFAULT_CUSTODY); // 账本写入时长判据退役（cr-1613）
-    const cfg = parseInboundConfig({ channels: [{ ...CHANNEL, id: 'qq', custody: { budgetTokens: 0 } }] }).channels[0];
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ ...CHANNEL, id: 'qq', custody: { budgetTokens: 0 } }] }).channels[0];
     expect(cfg.custody).toEqual({ enabled: true, loopRepeats: 3, budgetTokens: 0, thinkingMs: 600_000, queuedMs: 600_000 });
-    expect(parseInboundConfig({ channels: [{ ...CHANNEL, id: 'qq' }] }).channels[0].custody).toBeUndefined();
+    expect(parseInboundConfig({ reception: RECEPTION, channels: [{ ...CHANNEL, id: 'qq' }] }).channels[0].custody).toBeUndefined();
     const h = await boot({ custody: { loopRepeats: 0, thinkingMs: 1 } });
     try {
       const { a } = await seedInFlight(h);

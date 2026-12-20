@@ -3,8 +3,8 @@
 //（cr-1605 任务账 B5 → cr-1890 reception-web-entry-plan B2）
 //
 // 贡献面：
-//   · primary-sidebar:domain（meta.panel='reception'）——前台树：通道根 → 判定会话
-//     第一叶 + 票叶（等人置顶、五桶、票行钻会话）；meta.badge = 等人中票数
+//   · primary-sidebar:domain（meta.panel='reception'）——前台树（cr-1899 判定会话全局
+//     一条）：置顶判定会话 + 通道根 → 票叶（等人置顶、五桶、票行钻会话）；meta.badge = 等人中票数
 //     （活动栏第四钮徽章，与 aux rail.badge 同契约）；meta.enter = 面板入口策略
 //     （cr-1893 → cr-1896 壳契约：进面板缺省落判定会话，落点逻辑住 panelEntry.ts）。
 //     原 aux-sidebar 选区 'tickets'（注意力面板）随之退役——存量
