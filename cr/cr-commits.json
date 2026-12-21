@@ -1,6 +1,6 @@
 {
- "scannedHead": "304446029e8ad5ca9143108c669328180ea4ea50",
- "generatedAt": "2026-12-21T13:04:24.053Z",
+ "scannedHead": "3659ff413a26937f605827e20673b0309269dacd",
+ "generatedAt": "2026-12-21T13:19:58.469Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -807,6 +807,13 @@
     "sha": "4dc8ad640dc0f33c54a69a575c4fd8cc27b6c298",
     "date": "2026-10-04",
     "subject": "cr-136~212 合批：webui-kit 标准控件库重构为主线 + 视觉打磨链 + 若干后端修复"
+   }
+  ],
+  "180": [
+   {
+    "sha": "b6ce380b6dfbeb76629aa705bc6112aa4b3ae9d8",
+    "date": "2026-12-21",
+    "subject": "fix(webui): cr-1917 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底——直设半透明 tint 与行 tint 叠成深块"
    }
   ],
   "183": [
@@ -12814,6 +12821,11 @@
     "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   },
+   {
+    "sha": "b6ce380b6dfbeb76629aa705bc6112aa4b3ae9d8",
+    "date": "2026-12-21",
+    "subject": "fix(webui): cr-1917 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底——直设半透明 tint 与行 tint 叠成深块"
    }
   ],
   "1838": [
@@ -12845,6 +12857,11 @@
     "sha": "aa0632716ea16d0188be4aaf98995284ea4c94ca",
     "date": "2026-12-18",
     "subject": "feat(webui): cr-1832/1833/1834/1836/1837/1839/1840/1841 文件编辑面板代码容器二轮——开源 diff 方案调研后 DiffView 原地升级（系列 8 CR）：cr-1832 语法高亮（lang prop 按扩展名经 hljs 注册中心，旧侧/新侧各自成文高亮 + 跨行标签平衡切行 splitHighlightedHtml 并源归 renderer → highlightLinesOf）+ 行内词级变更区间（公共前后缀 + 词元 LCS + 整行皆变更抑制，markRanges 叠在高亮 HTML 上）+ 双栏 del/add 配对同行 + 400 行硬顶改渐进显示（提示行可点显示全部）+ 内容切换回顶；cr-1833 单栏行宽 max-content ≥ 容器（横滚时行底色贯通到最宽行尾）；cr-1834 行间列对齐（grid 每行独立算 auto 轨致号列 x 漂 16px → 单栏回 flex + --num-w 定宽号列）；cr-1836 双栏改独立两容器（.dv-split 两列 grid 各 50% 承载 .dv-pane-old/new，各自复用单栏行布局 + 各自横滚；行对齐靠配对行序投影 splitSides——两侧第 k 行同 y，对侧缺席画空行；行号/符号列 sticky 锚定）；cr-1837 两 pane 纵向同步滚动（横向各自独立）+ 去左栏行号灰底 + 空行底色减淡（bg-inset → text-1 α .05）；cr-1839 版本列表收起钮（panel-left-close/open，diff 占满；收起态 ↑↓ 步进仍可切版本）；cr-1840 行内区间去 multiply（两层半透明叠加再乘行底过深——F12 实证）→ normal + α .30 单层；cr-1841 清单按文件基名字典序（时刻序随写入重排致正在找的文件跳位）+ 面板 baseName 并源 fileBaseName。ToolResultEdit 按路径传 lang；workspace 预览高亮两步并作一步；kit 图标表 +panel-left-close/open；DiffView 测试 9 → 22 用例"
+   },
+   {
+    "sha": "b6ce380b6dfbeb76629aa705bc6112aa4b3ae9d8",
+    "date": "2026-12-21",
+    "subject": "fix(webui): cr-1917 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底——直设半透明 tint 与行 tint 叠成深块"
    }
   ],
   "1841": [
@@ -13770,6 +13787,11 @@
     "sha": "c111e83ee6cd521ef55445ccd0f6bf509c0c96a3",
     "date": "2026-12-21",
     "subject": "fix(desktop,browser): cr-1915 cr-1916 两处满载 flaky 测试根修——desktop-bridge 候选序列编排抽成 startBridgeWithFallback（resolve 实际口 / 全失败 null）供测试驱动生产本体：原用例测的是测试内手抄循环，且取口按「探测口 +1/+2」恰是并发 worker listen(0) 的下一个顺序分配位、满载即被抢（cr-1382 起反复记录），改为在役口占住 + 刚释放的既有口作次口，补「候选全不可用 → null」退化契约；ac-browser exclusive 空闲计时起点归位为「最后一个在途动作落定」（原在动作开始前 arm，动作耗时超 idleMs 即被回收撕断在途 CDP 命令——满载下 idleTimeoutMs=200 用例必红，closedByUs 的「CDP 连接已关闭」即此症，cr-1813 只在 wait 一处贴补丁）+ 无浏览器不 arm，用例回收断言改轮询"
+   },
+   {
+    "sha": "84c1c74c6f8e96e3d1e95722a791f54d206c6618",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 c111e83e 同步（cr-1915 / cr-1916 功能提交入反向索引）"
    }
   ],
   "1916": [
@@ -13782,6 +13804,23 @@
     "sha": "c111e83ee6cd521ef55445ccd0f6bf509c0c96a3",
     "date": "2026-12-21",
     "subject": "fix(desktop,browser): cr-1915 cr-1916 两处满载 flaky 测试根修——desktop-bridge 候选序列编排抽成 startBridgeWithFallback（resolve 实际口 / 全失败 null）供测试驱动生产本体：原用例测的是测试内手抄循环，且取口按「探测口 +1/+2」恰是并发 worker listen(0) 的下一个顺序分配位、满载即被抢（cr-1382 起反复记录），改为在役口占住 + 刚释放的既有口作次口，补「候选全不可用 → null」退化契约；ac-browser exclusive 空闲计时起点归位为「最后一个在途动作落定」（原在动作开始前 arm，动作耗时超 idleMs 即被回收撕断在途 CDP 命令——满载下 idleTimeoutMs=200 用例必红，closedByUs 的「CDP 连接已关闭」即此症，cr-1813 只在 wait 一处贴补丁）+ 无浏览器不 arm，用例回收断言改轮询"
+   },
+   {
+    "sha": "84c1c74c6f8e96e3d1e95722a791f54d206c6618",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 c111e83e 同步（cr-1915 / cr-1916 功能提交入反向索引）"
+   }
+  ],
+  "1917": [
+   {
+    "sha": "3659ff413a26937f605827e20673b0309269dacd",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1917 收口 done（功能提交 b6ce380b：DiffView 双栏增删行 sticky 列改 code-bg 实底 + 单层 tint 不透明复合底）"
+   },
+   {
+    "sha": "b6ce380b6dfbeb76629aa705bc6112aa4b3ae9d8",
+    "date": "2026-12-21",
+    "subject": "fix(webui): cr-1917 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底——直设半透明 tint 与行 tint 叠成深块"
    }
   ]
  }
