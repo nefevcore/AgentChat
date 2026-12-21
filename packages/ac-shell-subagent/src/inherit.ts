@@ -18,6 +18,7 @@
  * 三者皆拒（filtered 回报）；过滤后空集 = 纯推理子 Agent。
  * cr-1022 批2：词形 = 行 id 单一（工具名/捆绑词随 tools 声明退役）；
  * 批4 落地：词面 = 父壳活装配行集（bootShell 注入——静态目录不查）。
+ * 只用于显式 tools 路径；继承路径（tools 缺席）见 inheritSpawnTools。
  */
 export function filterSpawnTools(tokens: string[], parentRowIds: Set<string>, shellRowIds: ReadonlySet<string>): { granted: string[]; rejected: string[] } {
   const granted: string[] = [];
@@ -34,10 +35,24 @@ export function filterSpawnTools(tokens: string[], parentRowIds: Set<string>, sh
 }
 
 /**
+ * 继承路径的工具面（cr-1920：spawn 未传 tools）：父行集 − subagent 行，**run-code
+ * 保留**——工具调用模式是父 Agent 的形态属性，子按父模式继承：父 tc-programmatic
+ * → 子 tc-programmatic（run_code 是入口，SDK 投影经会话快照 toolFaceOf 收窄到本
+ * 清单，subagent 在子调用层同样收窄掉，不再只靠 maxDepth 抛错）；父 tc-base → 子
+ * tc-base（run_code 不进 LLM 面，清单留着语义正确）。此前继承路径不物化 tools
+ * 快照——子 = 父全量（subagent / run_code 可见，调用才被拒），与「一律拒绝」的
+ * 文案不符，且每步白背 ~9k 工具 schema。
+ */
+export function inheritSpawnTools(parentRowIds: Iterable<string>): string[] {
+  return [...new Set([...parentRowIds])].filter((id) => id !== 'subagent');
+}
+
+/**
  * 会话设置继承面（cr-953 结构化换轨——tags 退役；cr-1082 access 臂退役；
  * cr-1092 grants 轴退役）：发起会话 conv-settings 覆盖值 → 子 config
  * 结构化字段。新增设置键的继承面在此登记。access 不继承（轴退役——子档位 = 沙箱常量，full 经父的
- * 门）。tc-* 不继承：交互形态非授权——子形态由装配结构化合成。
+ * 门）。tc-* 不继承：交互形态非授权——子形态由装配结构化合成（cr-1920 修订：继承路径
+ * 下子的工具调用模式跟随父生效模式——见 spawnInProcess 快照 toolMode；此处不读会话覆盖）。
  * browserTier → levels.browser（取高者——父级更高时保父）。issueSubmit
  * 已随 issue 功能退役（cr-1794），无结构化继承面。
  */

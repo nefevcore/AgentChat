@@ -53,6 +53,7 @@
     "ac-persona": "workspace:*",
     "ac-artifacts": "workspace:*",
     "ac-conduct": "workspace:*",
+    "ac-submit": "workspace:*",
     "ac-memory": "workspace:*",
     "ac-skill": "workspace:*",
     "ac-goal": "workspace:*",

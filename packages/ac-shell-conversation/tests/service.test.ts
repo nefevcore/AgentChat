@@ -3815,6 +3815,52 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 30_000);
+
+  it('cr-1918：writeSessionSnapshot 合并语义——部分键补写不吃既有键（toolMode / submit / tools 原样保留；在场键覆盖）', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const S = '0198d2c1-7a2e-7d1e-9f0a-a191800000002';
+      conv.writeSessionSnapshot(S, { origin: 'inbound', toolMode: 'tc-base', submit: true, tools: ['fs-tools'], model: 'mock-1' });
+      conv.writeSessionSnapshot(S, { tools: ['shell-tools'] }); // 判定会话 toolsOverride 同形：只带变化的键
+      const snap = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', S, 'session.json'), 'utf-8')) as Record<string, unknown>;
+      expect(snap).toMatchObject({ origin: 'inbound', toolMode: 'tc-base', submit: true, tools: ['shell-tools'], model: 'mock-1' });
+      conv.writeSessionSnapshot(S, { origin: 'archive' } as never); // 非会话来由词：不落也不抹既有身份
+      expect(JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', S, 'session.json'), 'utf-8')).origin).toBe('inbound');
+    } finally { await dispose(fibers); }
+  });
+
+  it('cr-1918：快照 submit:true → 工具面并入 submit 行（已注册才可见，无声明会话不并入）；未提交收束 → 回执带「未显式提交」、run-end 无 submission', async () => {
+    seedAgent('alpha');
+    const chatTools: string[][] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
+    try {
+      // 本树不装 ac-submit——按 ToolResult.submit 契约同形 mock（可见性判据是注册面）
+      ctx.tools.register({ name: 'submit', execute: (args) => ({ ok: true, submit: { result: String(args.result ?? ''), status: 'completed' } }) });
+      const INIT = 'u-cr1918-init';
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a191800000001';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent', submit: true });
+      expect(conv.toolDefs(TASK).names).toContain('submit');
+      expect(conv.toolDefs(INIT).names).not.toContain('submit');
+      // mock 直接文本收束（不调 submit）
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1918a', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+      expect(chatTools[0]).toContain('submit'); // 任务 run 的真请求面
+      const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      const notice = initRows.find((r) => r.requestId === 'subagent-done-t1918a');
+      expect(notice?.content).toContain('[子任务未显式提交');
+      expect(notice?.content).toContain('[回复 '); // 标注后仍带原终稿
+      const taskRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', TASK)).rows as unknown as Array<Record<string, unknown>>;
+      const end = taskRows.find((r) => r.type === 'run-end');
+      expect(end).toMatchObject({ finish: 'completed' });
+      expect(end).not.toHaveProperty('submission');
+    } finally {
+      await dispose(fibers);
+    }
+  }, 30_000);
   it('cr-1576/cr-1578：同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案（不再静默）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('LLM 响应超时（180s 无进展）'));

@@ -32,6 +32,7 @@ import * as datetimeRow from 'ac-datetime';
 import * as envPulseRow from 'ac-env-pulse';
 import * as personaRow from 'ac-persona';
 import * as conductRow from 'ac-conduct';
+import * as submitRow from 'ac-submit'; // cr-1918 会话结构性工具（骨架行）
 import * as artifactsRow from 'ac-artifacts';
 import * as memoryRow from 'ac-memory';
 import * as skillRow from 'ac-skill';
@@ -80,6 +81,7 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   'persona': personaRow as unknown as Plugin,
   // cr-881：system-prompt 行退役——分块装配拆散至各 owner 包的 PromptSection 段
   'conduct': conductRow as unknown as Plugin,
+  'submit': submitRow as unknown as Plugin, // cr-1918：任务会话显式提交（可见性由会话快照决定，非 Agent 装备）
   'artifacts': artifactsRow as unknown as Plugin,
   'memory': memoryRow as unknown as Plugin,
   'skill': skillRow as unknown as Plugin,

@@ -55,6 +55,7 @@ export const SECTION_ORDER = {
   GUIDELINES_TIMER: 360, // 指引：主动安排（远程段；cr-944 C singles 亦注入；cr-1164 哑触发层心智）
   GUIDELINES_ASK: 370, // 指引：不可逆操作前询问
   GUIDELINES_SUBAGENT: 380, // 指引：并行子任务
+  GUIDELINES_SUBMIT: 382, // 指引：显式提交（cr-1918——任务会话 submit 收束；ac-submit 骨架行）
   GUIDELINES_GOAL: 390, // 指引：目标与待办（goal）
   GUIDELINES_TODO: 391, // 指引：目标与待办（todo）
   CONDUCT: 410, // 专业客观

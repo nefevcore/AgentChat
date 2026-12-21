@@ -16,7 +16,7 @@
 // ============================================================
 import type { SessionOrigin } from 'ac-agents';
 import type { LlmMessage, LlmToolCall, LlmUsage } from 'ac-llm';
-import type { ToolResult } from 'ac-tools';
+import type { ToolResult, ToolSubmission } from 'ac-tools';
 
 /**
  * 物化段（cr-888 快照正文条目）：PromptSection 注册面求值结果的冻结——
@@ -468,4 +468,22 @@ export interface LoopRunResult {
    * 账本 run-end 行 / usage 计量的归属键；两处皆无故缺席。
    */
   provider?: string;
+  /**
+   * 显式提交载荷（cr-1918）：run 由 submit 工具收束时在场——text 即其 result。
+   * finish 仍为 completed（提交是模型主动结束，循环停因不变）；**缺席 ≠ 失败**：
+   * 它是消费面的判据「产出未经显式确认」（需显式产出的会话〔任务 / 委派〕
+   * 据此把 completed-无提交读作未确认完成）。
+   */
+  submission?: ToolSubmission;
+}
+
+/**
+ * 工具结果里的显式提交（cr-1918）：首个 ok 且带 submit 键者；ok:false 的
+ * submit 是参数纠错回填（run 照常继续，模型下一步修正）。
+ */
+export function submissionOf(results: ReadonlyArray<ToolResult>): ToolSubmission | undefined {
+  for (const r of results) {
+    if (r.ok && r.submit !== undefined) return r.submit;
+  }
+  return undefined;
 }

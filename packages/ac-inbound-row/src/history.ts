@@ -17,7 +17,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { sessionRedirectOf } from 'ac-ledger-core';
+import { runSubmissionOf, sessionRedirectOf } from 'ac-ledger-core';
 
 /** 会话键安全词形（禁路径分隔与上跳——账本目录名直接拼） */
 const SAFE_KEY = /^[A-Za-z0-9_.~:@-]+$/;
@@ -185,13 +185,17 @@ export function projectHistory(rows: RawRow[], includeMeta = false): HistoryRow[
   return out;
 }
 
-/** 最近一次 run 收束摘要（判定「跑完没有/失败没有」的核心事实） */
+/** 最近一次 run 收束摘要（判定「跑完没有/失败没有」的核心事实）。cr-1918：submitted =
+ *  worker 是否经 submit 显式交付（run-end 行 submission）——completed 且 false = 产出未确认。 */
 export interface RunSummary {
   run: string;
   finish: string;
   at?: string;
   runMs?: number;
   steps?: number;
+  submitted: boolean;
+  status?: 'completed' | 'blocked';
+  artifacts?: string[];
 }
 
 export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
@@ -199,12 +203,16 @@ export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
     const row = rows[i];
     if (row.type !== 'run-end') continue;
     const usage = row.usage !== null && typeof row.usage === 'object' ? (row.usage as RawRow) : undefined;
+    const submission = runSubmissionOf(row.submission);
     return {
       run: typeof row.run === 'string' ? row.run : '',
       finish: typeof row.finish === 'string' ? row.finish : 'unknown',
       ...(atOf(row) !== undefined ? { at: atOf(row)! } : {}),
       ...(typeof row.runMs === 'number' ? { runMs: row.runMs } : {}),
       ...(typeof usage?.steps === 'number' ? { steps: usage.steps } : {}),
+      submitted: submission !== undefined,
+      ...(submission?.status === 'blocked' ? { status: 'blocked' } : {}),
+      ...(submission?.artifacts !== undefined ? { artifacts: submission.artifacts } : {}),
     };
   }
   return undefined;

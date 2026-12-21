@@ -342,6 +342,17 @@
       "path": "packages/ac-file-snapshots"
     },
     {
+      "id": "submit",
+      "tree": "shell",
+      "zone": "skeleton",
+      "description": "显式提交（cr-1918 骨架行：任务会话〔子 Agent / reception worker〕的结构性工具——快照 submit:true 即并入工具面，不经父授予；ToolResult.submit 令 loop 就此收束、终稿 = 提交正文、run-end 行落 submission）",
+      "requires": [
+        "tools",
+        "agent-loop"
+      ],
+      "path": "packages/ac-submit"
+    },
+    {
       "id": "artifacts",
       "tree": "shell",
       "zone": "capability",

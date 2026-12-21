@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T16:33:38.355Z",
+  "generatedAt": "2026-12-21T15:28:45.751Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -1667,7 +1667,7 @@
           },
           "workdir": {
             "type": "string",
-            "description": "工作目录（默认沙箱工作目录）"
+            "description": "工作目录（缺省沿用本会话上一条命令结束时的目录——cd/Set-Location 后无需每条重复；首次为沙箱工作目录）"
           },
           "timeout": {
             "type": "number",
@@ -2403,7 +2403,7 @@
           },
           "workdir": {
             "type": "string",
-            "description": "工作目录（默认沙箱工作目录）"
+            "description": "工作目录（缺省沿用本会话上一条命令结束时的目录——cd/Set-Location 后无需每条重复；首次为沙箱工作目录）"
           },
           "timeout": {
             "type": "number",
@@ -2799,7 +2799,7 @@
     },
     {
       "name": "subagent",
-      "description": "派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/queue 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。",
+      "description": "派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/queue 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2830,7 +2830,7 @@
             "items": {
               "type": "string"
             },
-            "description": "[spawn] 子 Agent 可用的**行 id**清单（如 fs-tools / shell-tools / math——不是工具名 read/pwsh；传工具名会按行集过滤掉并提示）。须是你有权分派的能力的子集，越权词会被过滤；subagent/run_code 一律拒绝——子 Agent 不能再派子孙/再开编排层。缺省不传 = 继承你的工具面；传空数组 [] = 纯推理子 Agent（零工具）。仅铸子路径——与 target 同传即报错（行集是 agent 级）"
+            "description": "[spawn] 子 Agent 可用的**行 id**清单（如 fs-tools / shell-tools / math——不是工具名 read/pwsh；传工具名会按行集过滤掉并提示）。须是你有权分派的能力的子集，越权词会被过滤；显式点名 subagent / run_code 拒绝——子 Agent 不能再派子孙。缺省不传 = 继承你的工具面（你的行集去掉 subagent；run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。仅铸子路径——与 target 同传即报错（行集是 agent 级）"
           },
           "target": {
             "type": "string",
@@ -2860,7 +2860,7 @@
           },
           "timeout_s": {
             "type": "number",
-            "description": "[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后终稿自动回投发起会话，拿到 pending 即收手转做其他工作）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 action=answer 代答，回答到达自动唤起它续跑",
+            "description": "[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后回执自动回到本会话，拿到 pending 即收手转做其他工作；spawn 未带 wait_time 的后台子**不要**再靠 await 等终稿：await 先返回、回执再注入 = 同一份结果到两次）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 action=answer 代答，回答到达自动唤起它续跑",
             "minimum": 0
           },
           "answers": {
@@ -2876,7 +2876,7 @@
           },
           "wait_time": {
             "type": "number",
-            "description": "[spawn] 正值 = 阻塞等首条任务终稿（秒；超时返回已转后台，结果稍后 await 查询）",
+            "description": "[spawn] 正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必 await）。要「同步拿结果」用本参数——mode / timeout_s 对 spawn 无效",
             "minimum": 0
           },
           "query": {
@@ -2901,6 +2901,38 @@
         ]
       },
       "owner": "shell-subagent-row"
+    },
+    {
+      "name": "submit",
+      "description": "显式提交本任务产出并结束本轮（任务会话专用：产出由父 Agent / 判定者机器消费）。result = 给消费者的完整答复（结论 + 关键依据；长报告 / 清单给文件指引）；status：completed 做完 / blocked 受阻（result 写清卡在哪、缺什么、建议下一步）；artifacts = 产出物坐标（文件路径 / 链接）。提交后 run 立即收束、无补充机会——确认 result 完整再调；不调 submit 的收束会被标为「未提交」、按草稿对待。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "提交正文：给消费者的完整答复（结论 + 关键依据；长文给文件指引）"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "blocked"
+            ],
+            "description": "completed = 做完（缺省）；blocked = 受阻——result 写清卡点与下一步建议"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "产出物坐标（文件路径 / 链接）——消费者按需拉取"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "owner": "ac-submit"
     },
     {
       "name": "system_status",
@@ -3320,6 +3352,9 @@
       "pwsh",
       "job"
     ],
+    "submit": [
+      "submit"
+    ],
     "todo": [
       "todo"
     ],
@@ -3674,7 +3709,7 @@
           "owner": "ac-datetime",
           "prepend": false,
           "global": false,
-          "description": "时间行注入：间隔超阈值注时间信息行，否则同日首条注日期锚（cr-1462）"
+          "description": "时间行注入：间隔超阈值注时间行+间隔，否则本小时首条注时间行（cr-1863）"
         },
         {
           "owner": "ac-env-pulse",
@@ -3728,6 +3763,12 @@
           "prepend": false,
           "global": false,
           "description": "记忆 checkpoint/delta 注入（loop/before-run：私有水位判定 + 落账/工作数组双写 + 锚推进）"
+        },
+        {
+          "owner": "ac-goal",
+          "prepend": false,
+          "global": false,
+          "description": "过期 goal-round 拦截：目标非 active 时否决已排队的 goal-round run（暂停/完成/删除即时生效，不空转）"
         },
         {
           "owner": "shell-tools-gate",
@@ -3881,7 +3922,7 @@
     {
       "owner": "datetime",
       "event": "loop/before-run",
-      "description": "间隔超阈值注时间信息行，否则同日首条注日期锚行",
+      "description": "间隔超阈值注时间行+间隔，否则本小时首条注时间行",
       "role": "时间行注入",
       "source": "builtin"
     },
@@ -3897,6 +3938,13 @@
       "event": "loop/after-run",
       "description": "Agent 循环收束通知（持久化/审计/指标订阅）",
       "role": "goal-round 驱动",
+      "source": "builtin"
+    },
+    {
+      "owner": "goal",
+      "event": "loop/before-run",
+      "description": "目标非 active 时否决已排队的 goal-round run",
+      "role": "过期 goal-round 拦截",
       "source": "builtin"
     },
     {

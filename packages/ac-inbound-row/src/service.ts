@@ -60,7 +60,7 @@ import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, recordOf, resolveToolNames, settingLayers } from 'ac-agents-core';
-import { ExternalLedgerWriter, RUN_FINISH_LABEL } from 'ac-ledger-core';
+import { ExternalLedgerWriter, RUN_FINISH_LABEL, runSubmissionOf, type RunSubmission } from 'ac-ledger-core';
 import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
@@ -1675,8 +1675,10 @@ export class InboundService extends Service {
       return;
     }
     if (frame.type === 'run/settled') {
-      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown; usage?: unknown; envelopeId?: unknown; inboundRequestIds?: unknown };
+      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown; usage?: unknown; envelopeId?: unknown; inboundRequestIds?: unknown; submission?: unknown };
       if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
+      // cr-1918：显式提交载荷随收束帧（账本 run-end 行投影；缺席 = 未提交）
+      const submission = runSubmissionOf(a.submission);
       // 收束兜底（cr-1618）：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上 run，两账的
       // (会话, runId) 索引都查不到，此前只能等配对超时（票面记「超时」、用户收超时告知）。收束帧
       // 带驱动信封 id 时按它补绑未绑的待飞条目（结构命中，任意收束词同办——run-started 帧
@@ -1733,7 +1735,7 @@ export class InboundService extends Service {
       if (!isJudge1491 && (out.digest === true || (mode1491 === 'always' && rec1491 !== undefined))) {
         // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态；
         // 任务账行随通知同信（§3.6 结束通知：ticketId + 结局——不另发第二封）
-        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined, runFinishWordOf(finish));
+        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined, runFinishWordOf(finish), submission);
         return;
       }
       if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
@@ -1775,7 +1777,7 @@ export class InboundService extends Service {
    * 内存索引 digesting 记录在飞通知（reply 出向命中即收口；超时两级兜底
    * 见 sweepDigesting）。
    */
-  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled, finish: RunFinish = 'completed'): Promise<void> {
+  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled, finish: RunFinish = 'completed', submission?: RunSubmission): Promise<void> {
     const rec = this.table.get(out.requestId);
     const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
     if (rt === undefined || this.po === undefined) {
@@ -1803,7 +1805,10 @@ export class InboundService extends Service {
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
       // 收束态（cr-1618）：按收束词写明——max-steps 的末步旁白非空，按正文有无推「正常完成」
       // 会把步数耗尽读成完成；标注取词表单源（RUN_FINISH_LABEL）
+      // cr-1918 提交态：worker 会话须 submit 交付——completed 且无提交 = 未确认产出（按草稿对待）
       '- 收束态：' + (finish === 'completed' ? '正常完成' : RUN_FINISH_LABEL[finish])
+        + (submission === undefined ? '' : submission.status === 'blocked' ? '（受阻提交）' : '（已显式提交）')
+        + (finish === 'completed' && submission === undefined ? '（worker 未调 submit——产出未经它确认，按草稿对待：需确认就 dispatch 带 ticket 续问并要求完成后 submit）' : '')
         + (out.text.trim() === '' ? '（无正文）' : '') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
       ...ticketLines,
       ...(rt.cfg.adapter === WEBUI_CHANNEL
@@ -3838,6 +3843,8 @@ export class InboundService extends Service {
           meta: {
             inboundRequestId: requestId,
             ...(ticketId !== undefined ? { ticketId } : {}),
+            // cr-1918：worker 会话需显式产出（判定者是机器消费者）——服务方壳落快照、submit 行并入工具面
+            submit: true,
             ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: templateId } : {}),
             // cr-1495 模板 approval 物化（M-2）：随信封 meta 跨壳，经 cr-1403
             // recordSessionOrigin 首见固化进 sessions/<uuid>/session.json，

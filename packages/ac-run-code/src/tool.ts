@@ -23,7 +23,7 @@ import { DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_MAX_WALL_MS } from './defaults.ts';
 import type { Worker } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import type { Context } from '@agentchat/cordis';
-import type { ToolCall, ToolDefinition, ToolResult } from 'ac-tools';
+import type { ToolCall, ToolDefinition, ToolResult, ToolSubmission } from 'ac-tools';
 import { formDeniedBy } from 'ac-agents';
 import { parseVarsText, validateInvoke, buildToolDocs } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
@@ -330,6 +330,12 @@ export async function executeRunCode(
   let computeUsed = 0; // 统计展示用（compute 预算 2026-09-23 退役——墙钟唯一防线）
   const summary: RunSummary = { calls: 0, ok: 0, failed: 0, computeMs: 0, wallMs: 0, denied: [], serialized: [], trace: [] };
   let traceTruncated = 0;
+  // 显式提交冒泡（cr-1920）：子调用结果带 submit 键（ac-submit）→ 提到外层 ToolResult，
+  // loop 据「工具请求收束」停步。此前桥接层只转发 ok/output/error，submit 键落在外层结果
+  // 之外——程序化模式的任务会话调 tools.submit 后 run 照常续步、run-end 无 submission（真机
+  // 探针 01a29938 实证）。首个 ok 的 submit 为准；程序不中断（提交后的剩余子调用照常执行，
+  // 与 loop「本步工具全部回填完才收束」同义）；程序本身失败（ok:false）则不冒泡。
+  let submission: ToolSubmission | undefined;
   let serialChain: Promise<void> = Promise.resolve();
   // 投影同源面（cr-276）：run 开头解析一次——与 prompt.ts 注入面同一时点（run 级
   // 工具面快照），校验面 = 注入面。此前逐子调用重算（ctx.tools.list + 全量
@@ -378,6 +384,7 @@ export async function executeRunCode(
           summary.calls++;
           if (r.ok) summary.ok++;
           else summary.failed++;
+          if (r.ok && r.submit !== undefined && submission === undefined) submission = r.submit;
           if (!r.ok && r.error && /权限|档位|黑名单|拒绝/.test(r.error)) {
             summary.denied.push({ name, error: r.error.slice(0, 200) });
           }
@@ -583,7 +590,8 @@ export async function executeRunCode(
       : '';
     return { ok: false, error: (done.error ?? '程序执行失败') + dropped + libRottedNotice, output };
   }
-  return { ok: true, output };
+  // 提交冒泡（cr-1920）：程序成功收束才带——失败程序的 submit 不算交付
+  return { ok: true, output, ...(submission !== undefined ? { submit: submission } : {}) };
 }
 
 /** 简单稳定哈希（FNV-1a 32bit hex——摘要用途，非密码学） */

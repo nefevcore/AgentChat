@@ -96,7 +96,7 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
   }
   fibers.push(ctx.plugin(makeConversationRow({
     dataRoot: ROOT, agentId,
-    rowToolFace: () => ({ 'fs-tools': ['read', 'write'], 'shell-tools': ['pwsh'], math: ['math'], 'ask-probe-row': ['ask_probe'], 'ask-questions': ['ask_questions'] }),
+    rowToolFace: () => ({ 'fs-tools': ['read', 'write'], 'shell-tools': ['pwsh'], math: ['math'], 'ask-probe-row': ['ask_probe'], 'ask-questions': ['ask_questions'], 'run-code': ['run_code'] }),
   })));
   fibers.push(ctx.plugin(makeSubagentRow({
     dataRoot: ROOT, agentId, catalogFile: CATALOG, shellRows: SHELL_ROWS,
@@ -525,6 +525,117 @@ describe('cr-1394 审批继承收紧：未设 = fail-closed', () => {
       const out = await t.sub.spawnOp({ task: '调 ask_probe', replyConversation: 'user~papa', waitMs: 20_000 });
       const all = JSON.stringify(readLedger(path.join(sessionsDir(), out.childId as string)).rows);
       expect(all).toContain('executed'); // 显式 allow → 放行
+    } finally { await dispose(t); }
+  }, 40_000);
+});
+
+describe('cr-1918 显式提交：任务会话快照 submit:true + 回执带提交态', () => {
+  it('spawn 快照写 submit:true（发起方声明需显式产出——effectiveConfigOf 据此并入 submit 行）', async () => {
+    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
+    const t = await bootTree();
+    try {
+      const out = await t.sub.spawnOp({ task: '快照声明', waitMs: 20_000 });
+      const snap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), out.childId as string, 'session.json'), 'utf-8'));
+      expect(snap.submit).toBe(true);
+      expect(snap.origin).toBe('subagent');
+    } finally { await dispose(t); }
+  }, 40_000);
+
+  it('自然收束（测试树无 submit 工具）→ 回执 submitted=false；await 面同款', async () => {
+    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
+    const t = await bootTree();
+    try {
+      const out = await t.sub.spawnOp({ task: '未提交收束', waitMs: 20_000 });
+      expect(out.reply?.text).toContain('[子执行 未提交收束]');
+      expect(out.reply?.submitted).toBe(false);
+      const again = await t.sub.awaitOp(out.childId as string, 0);
+      expect(again).toMatchObject({ submitted: false, text: out.reply?.text });
+    } finally { await dispose(t); }
+  }, 40_000);
+
+  it('run-end 行带 submission → 回执 submitted=true + status/artifacts 随行（盘读：跨重启同源）', async () => {
+    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
+    const t = await bootTree();
+    try {
+      const out = await t.sub.spawnOp({ task: '提交收束', waitMs: 20_000 });
+      const id = out.childId as string;
+      // 追加一轮「已提交」收束：终稿行 + run-end 行（submission）——与 writer.settle 同形
+      const dir = path.join(sessionsDir(), id);
+      const seq = Math.max(...readLedger(dir).rows.map((r) => Number(r.seq ?? 0))) + 1;
+      const run = 'run-submit-' + Date.now();
+      fs.appendFileSync(path.join(dir, 'messages.jsonl'), [
+        JSON.stringify({ type: 'message', role: 'agent', content: '受阻：缺凭据', agent_id: 'papa', requestId: 'reply-x', uuid: id, run, timestamp: Date.now(), seq }),
+        JSON.stringify({ type: 'run-end', run, finish: 'completed', submission: { result: '受阻：缺凭据', status: 'blocked', artifacts: ['sandbox/out.md'] }, timestamp: Date.now(), seq: seq + 1 }),
+      ].join('\n') + '\n');
+      const r = await t.sub.awaitOp(id, 0);
+      expect(r).toMatchObject({ submitted: true, status: 'blocked', artifacts: ['sandbox/out.md'], text: '受阻：缺凭据' });
+      // 非法 submission（脏值）当缺席——不猜
+      fs.appendFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ type: 'run-end', run: 'run-dirty', finish: 'completed', submission: 'garbage', timestamp: Date.now(), seq: seq + 2 }) + '\n');
+      const r2 = await t.sub.awaitOp(id, 0);
+      expect(r2?.submitted).toBe(true); // 终稿行未变，仍是上一轮已提交的
+    } finally { await dispose(t); }
+  }, 40_000);
+});
+
+describe('cr-1920 继承路径：工具面物化 + 工具模式随父 + 错位参数纠错', () => {
+  it('不传 tools：快照 tools = 父行集 − subagent（run-code 保留）、toolMode 固化为父生效模式（tc-base）', async () => {
+    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
+    const t = await bootTree();
+    try {
+      const out = await t.sub.spawnOp({ task: '继承面', waitMs: 20_000 });
+      const snap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), out.childId as string, 'session.json'), 'utf-8'));
+      const rows = snap.tools as string[];
+      expect(rows).toContain('run-code');
+      expect(rows).toContain('fs-tools');
+      expect(rows).not.toContain('subagent');
+      expect(snap.toolMode).toBe('tc-base'); // 父未设 → 缺省档
+      expect(snap.submit).toBe(true);
+      expect(out.reply?.submitted).toBe(false); // 测试树无 submit 工具——退回隐式终稿，如实标未提交
+      // 子 run 真请求面（工具调用记录）：注册面里的 subagent 工具不再进子的 LLM 面
+      const childFace = t.conv.toolDefs(out.childId as string).names;
+      expect(childFace).not.toContain('subagent'); // 父行集里的 subagent 不再进子面（此前可见、调用才被 maxDepth 拒）
+      expect(rows.every((id) => !['logger-console', 'config', 'ledger'].includes(id))).toBe(true); // 骨架行不进快照
+    } finally { await dispose(t); }
+  }, 40_000);
+
+  it('父 tc-programmatic（Agent 档）→ 子 tc-programmatic：快照固化父模式；run_code 进子请求面且 SDK 投影按继承清单收窄', async () => {
+    // withGate 树装了 run-code 行（无 gate 树不装——入口集空会回退常规面）
+    seedAgent('papa', { toolMode: 'tc-programmatic', settings: { subagent: { inProcess: true } } });
+    const t = await bootTree('papa', undefined, true);
+    try {
+      // 真路径：spawn 不传 tools → 快照 toolMode 随父（effectiveToolMode 口径）
+      const spawned = await t.sub.spawnOp({ task: '继承模式', waitMs: 20_000 });
+      const ssnap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), spawned.childId as string, 'session.json'), 'utf-8'));
+      expect(ssnap.toolMode).toBe('tc-programmatic');
+      expect(ssnap.tools).toContain('run-code');
+      expect(ssnap.tools).not.toContain('subagent');
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a192000000001';
+      // 直接验合成面：会话快照 + effectiveConfigOf → LLM 面与 run_code 投影源
+      t.conv.writeSessionSnapshot(TASK, { origin: 'subagent', submit: true, tools: ['fs-tools', 'run-code', 'shell-tools'], toolMode: 'tc-programmatic' });
+      // 合成面：快照 → effectiveConfigOf → 工具面。本树不装真 run-code 行（注册面无 run_code），
+      // 模式收窄（入口集 → 只留 run_code）由 ac-agents narrowToolsByMode 单测覆盖；此处验
+      // 它的两项输入：生效 toolMode 与 SDK 投影源 toolFaceOf（run_code 子调用按它收窄——
+      // 本树里 subagent 已不在面，不再只靠 maxDepth 抛错）
+      const cfg = t.conv.effectiveConfigOf({ id: 'papa', model: 'mock-1' } as never, TASK);
+      expect(cfg.toolMode).toBe('tc-programmatic');
+      expect(cfg.rows).toContain('run-code');
+      expect(cfg.rows).toContain('submit');
+      const face = t.conv.toolFaceOf(TASK)!;
+      expect(face).toEqual(expect.arrayContaining(['read', 'write', 'run_code', 'pwsh']));
+      expect(face).not.toContain('subagent');
+    } finally { await dispose(t); }
+  }, 20_000);
+
+  it('spawn 传了错位参数 mode / timeout_s → 回执 note 点破无效并指路 wait_time', async () => {
+    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
+    const t = await bootTree();
+    try {
+      const tool = t.ctx.tools.list().find((x) => x.name === 'subagent')!;
+      const r = await tool.execute({ action: 'spawn', task: '错位参数', mode: 'sync', timeout_s: 60 }, { agentId: 'papa', conversationId: 'user~papa' } as never) as { output: { note?: string } };
+      expect(r.output.note).toContain('mode（属 send');
+      expect(r.output.note).toContain('timeout_s（属 await');
+      expect(r.output.note).toContain('wait_time');
+      expect(r.output.note).toContain('不要再 await 等它');
     } finally { await dispose(t); }
   }, 40_000);
 });

@@ -296,7 +296,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         tools: [{
           name: 'read_conversation',
           gate,
-          description: '读某个会话的完整历史（分页，按时间正序）：返回 title / agent / 最近一次 run 收束态（finish，判断跑完没有）/ 消息列表。'
+          description: '读某个会话的完整历史（分页，按时间正序）：返回 title / agent / 最近一次 run 收束态（finish，判断跑完没有；submitted——worker 是否经 submit 显式交付，false 的 completed 是未确认产出，按草稿对待并向用户如实说明）/ 消息列表。'
             + '用于「用户指的那个会话」对齐、提炼前情、核对任务结果。只读。缺省读最近消息段；offset/limit 翻页。',
           parameters: {
             type: 'object',

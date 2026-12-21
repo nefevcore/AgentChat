@@ -2191,6 +2191,7 @@ describe('cr-1495 模板 approval 物化（发信端 meta）', () => {
       const env = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
       expect(env.payload.meta?.approval).toBe('allow-sandbox');
       expect(env.payload.meta?.dispatchTemplate).toBe('dev');
+      expect(env.payload.meta?.submit).toBe(true); // cr-1918：worker 会话需显式产出
       const res2 = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'y', templateId: 'noappr' });
       expect(res2.ok).toBe(true);
       const env2 = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
@@ -2639,6 +2640,36 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       expect(r2.ok).toBe(true);
       expect(h.adapter.sent.length).toBe(1);
       expect(h.svc.pairingOf(out.requestId)?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+
+  it('cr-1918：结束通知写明提交态——帧带 submission → 已显式提交 / 受阻提交；completed 无提交 → 未调 submit 草稿提示；脏值当缺席', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const settle = async (run: string, submission?: unknown): Promise<string> => {
+        const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '任务 ' + run });
+        const out = res.result as { requestId: string; conversationId: string };
+        h.po.dispatched.length = 0;
+        h.ctx.emit('post-office/frame-projected', {
+          agentId: 'worker',
+          frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run, meta: { inboundRequestId: out.requestId } }] } },
+        });
+        h.ctx.emit('post-office/frame-projected', {
+          agentId: 'worker',
+          frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run, finish: 'completed', text: '结果', ...(submission !== undefined ? { submission } : {}) }] } },
+        });
+        await new Promise((r) => setTimeout(r, 80));
+        const env = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
+        return String(textOf(env));
+      };
+      expect(await settle('run-s1')).toContain('未调 submit');
+      const done = await settle('run-s2', { result: '结果', status: 'completed' });
+      expect(done).toContain('（已显式提交）');
+      expect(done).not.toContain('未调 submit');
+      expect(await settle('run-s3', { result: '缺凭据', status: 'blocked' })).toContain('（受阻提交）');
+      expect(await settle('run-s4', 'garbage')).toContain('未调 submit');
     } finally { await h.dispose(); }
   });
 

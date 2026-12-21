@@ -3547,6 +3547,9 @@ importers:
       ac-shell-conversation:
         specifier: workspace:*
         version: link:../ac-shell-conversation
+      ac-submit:
+        specifier: workspace:*
+        version: link:../ac-submit
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -3803,6 +3806,9 @@ importers:
       ac-str-replace-editor:
         specifier: workspace:*
         version: link:../ac-str-replace-editor
+      ac-submit:
+        specifier: workspace:*
+        version: link:../ac-submit
       ac-system-events:
         specifier: workspace:*
         version: link:../ac-system-events
@@ -3852,6 +3858,9 @@ importers:
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
+      ac-ledger-core:
+        specifier: workspace:*
+        version: link:../ac-ledger-core
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm
@@ -4007,6 +4016,31 @@ importers:
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-submit:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      ac-agents:
+        specifier: workspace:*
+        version: link:../ac-agents
+      ac-tools:
+        specifier: workspace:*
+        version: link:../ac-tools
+    devDependencies:
+      ac-agent-loop:
+        specifier: workspace:*
+        version: link:../ac-agent-loop
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      ac-llm:
+        specifier: workspace:*
+        version: link:../ac-llm
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))

@@ -136,4 +136,27 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
       expect(facts.runs.get('run-e3')?.end).toMatchObject({ finish: 'interrupted', interruptReason: { type: 'user-abort', reason: 'stop 请求' } });
     } finally { await h.stop(); }
   });
+
+  it('显式提交随 run-end 落账（cr-1918）：facts.submission → 行键 + 读侧事件；缺席不落键；脏值读侧当缺席', async () => {
+    const h = await bootLedger(ROOT, 'p3g');
+    try {
+      const ledger = h.ctx.ledger as unknown as {
+        settleRun(u: string, p: string[], k: string, row: unknown, runId: string, finish: string, facts?: Record<string, unknown>): Promise<void>;
+      };
+      const sub = { result: '受阻：缺凭据', status: 'blocked', artifacts: ['sandbox/out.md'] };
+      await ledger.settleRun(uuid, ['p3g', 'user'], 'user', { role: 'agent', content: sub.result, agent_id: 'p3g', requestId: 'reply-s1' }, 'run-s1', 'completed', { submission: sub });
+      await ledger.settleRun(uuid, ['p3g', 'user'], 'user', { role: 'agent', content: '直接答', agent_id: 'p3g', requestId: 'reply-s2' }, 'run-s2', 'completed');
+      const ends = h.got.flatMap((p) => p.rows).filter((r) => r.type === 'run-end');
+      expect(ends.map((r) => [r.run, r.submission])).toEqual([['run-s1', sub], ['run-s2', undefined]]);
+      const { readDomainFacts } = await import('../src/events-v2.ts');
+      const facts = readDomainFacts(sessionDir(ROOT, 'p3g', uuid), 'p3g');
+      expect(facts.runs.get('run-s1')?.end).toMatchObject({ finish: 'completed', submission: sub });
+      expect(facts.runs.get('run-s2')?.end).not.toHaveProperty('submission');
+      // 脏值：读侧归一当缺席（不猜）
+      const { runSubmissionOf } = await import('ac-ledger-core');
+      expect(runSubmissionOf('garbage')).toBeUndefined();
+      expect(runSubmissionOf({ result: 'x' })).toBeUndefined();
+      expect(runSubmissionOf({ result: 'x', status: 'completed', artifacts: 'oops' })).toEqual({ result: 'x', status: 'completed' });
+    } finally { await h.stop(); }
+  });
 });

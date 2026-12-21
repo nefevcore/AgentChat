@@ -67,7 +67,7 @@ describe('投影等价（cr-1033 B2 合并语义：骨架归基座 / 能力归�
     expect(new Set(host.entries.map((e) => e.id)).size).toBe(host.entries.length);
     const shell = readBaseDoc(baseDocFile(PROFILE_DIR, 'shell'), 'shell');
     expect(shell.version).toBeGreaterThanOrEqual(6);
-    expect(shell.entries.map((e) => e.id)).toHaveLength(19); // 骨架单区（menu-assembly §三；cr-1118 archive 回归骨架；cr-1158 net-monitor；cr-1182 datetime+env-pulse；cr-1653 file-snapshots 转正）
+    expect(shell.entries.map((e) => e.id)).toHaveLength(20); // 骨架单区（menu-assembly §三；cr-1118 archive 回归骨架；cr-1158 net-monitor；cr-1182 datetime+env-pulse；cr-1653 file-snapshots 转正；cr-1918 submit 会话结构性工具）
     expect(new Set(shell.entries.map((e) => e.id)).size).toBe(shell.entries.length);
   });
 
@@ -86,12 +86,12 @@ describe('投影等价（cr-1033 B2 合并语义：骨架归基座 / 能力归�
     }
   });
 
-  it('shell v9 单区骨架 19 行 + 投影派生 zone（能力行归包——cr-1033 B3；cr-1066 permission-gate；cr-1118 archive 回归；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse；cr-1653 file-snapshots 转正）', () => {
+  it('shell v9 单区骨架 20 行 + 投影派生 zone（能力行归包——cr-1033 B3；cr-1066 permission-gate；cr-1118 archive 回归；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse；cr-1653 file-snapshots 转正；cr-1918 submit）', () => {
     const doc = readBaseDoc(baseDocFile(PROFILE_DIR, 'shell'), 'shell');
     expect(doc.entries.map((e) => e.id)).toEqual([
       'logger-console', 'config', 'ledger', 'archive', 'conversation', 'tools', 'permission-gate', 'llm', 'llm-pool',
       'net-monitor',
-      'agent-loop', 'datetime', 'env-pulse', 'persona', 'conduct', 'host-face-client', 'durable-interaction', 'jobs', 'file-snapshots',
+      'agent-loop', 'datetime', 'env-pulse', 'persona', 'conduct', 'host-face-client', 'durable-interaction', 'jobs', 'file-snapshots', 'submit',
     ]);
     const projected = doc.entries.map((e) => projectBaseEntry(e, 'shell'));
     expect(projected.every((r) => r.zone === 'skeleton')).toBe(true);

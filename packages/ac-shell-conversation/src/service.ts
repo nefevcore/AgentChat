@@ -70,6 +70,9 @@ export interface SessionSnapshot {
    *  快照 rows 里的直调工具（dispatch 等）会被吃掉。判定者若是程序化
    *  模式的 Agent（如 admin），不固化此项则判定会话拿不到 dispatch。 */
   toolMode?: 'tc-base' | 'tc-programmatic' | 'tc-none';
+  /** 需显式产出（cr-1918）：发起方声明本会话产出有机器消费者（父 Agent /
+   *  判定者）——submit 行并入 rows（工具面恒有 submit），终稿须经它提交。 */
+  submit?: boolean;
 }
 
 export interface ConversationRowOptions {
@@ -737,37 +740,40 @@ export class ConversationService extends Service {
         // cr-1437 工具模式（三档词白名单——脏值当缺席，回落 Agent 档位）
         ...(str('toolMode') === 'tc-base' || str('toolMode') === 'tc-programmatic' || str('toolMode') === 'tc-none'
           ? { toolMode: str('toolMode') as SessionSnapshot['toolMode'] } : {}),
+        ...(unit.submit === true ? { submit: true } : {}),
       };
     } catch { return undefined; }
   }
 
-  /** 会话快照显式写（cr-1380 A1 / cr-1381 B）：spawn 方调用——非首见固化，
-   *  spawn 即快照。origin 可写（同壳任务由 spawn 方声明 'subagent'：它比首
-   *  信封更早、更权威——首信若晚到，recordSessionOrigin 见 origin 已在即不覆盖；
-   *  cr-1889：写侧恒经 sessionOriginOf 归一——存量 'viewer' 改写 'direct'、非会话来由词不落）。 */
+  /** 会话快照显式写（cr-1380 A1 / cr-1381 B）：spawn 方整写 / recordSessionOrigin
+   *  部分键补写共用——**合并语义**（cr-1918 修：盘面整文件覆盖，此前只对 origin /
+   *  replyConversation 保留既有值，部分键补写会吃掉其他键——判定会话 toolsOverride
+   *  变更丢 toolMode 即此形）：snap 在场键优先，否则保留既有。origin 可写（同壳任务
+   *  由 spawn 方声明 'subagent'：它比首信封更早、更权威——首信若晚到，recordSessionOrigin
+   *  见 origin 已在即不覆盖；cr-1889：写侧恒经 sessionOriginOf 归一——存量 'viewer' 改写
+   *  'direct'、非会话来由词不落也不抹既有身份）。 */
   writeSessionSnapshot(uuid: string, snap: SessionSnapshot): void {
     // cr-1437：sessionDirOf 单源——快照目录随真身（重定向会话照常）
     const dir = this.ctx.ledger.sessionDirOf(uuid);
     try {
       mkdirSync(dir, { recursive: true });
       const existing = this.readSessionSnapshot(uuid) ?? {};
+      const merged: Record<string, unknown> = { ...existing };
+      for (const [k, v] of Object.entries(snap)) if (v !== undefined) merged[k] = v;
+      // cr-1846：replyConversation——spawn 声明优先（首信封前已在场，首见门随之保住它）
+      const origin = sessionOriginOf(snap.origin) ?? sessionOriginOf(existing.origin);
       writePluginConfigAt(dir, 'session', {
-        // spawn 声明优先（同壳任务 'subagent' 比首信封更权威）；否则保留既有。
-        // cr-1889：经 sessionOriginOf 归一——非会话来由词不落、存量 'viewer' 改写 'direct'
-        ...(sessionOriginOf(snap.origin ?? existing.origin) !== undefined
-          ? { origin: sessionOriginOf(snap.origin ?? existing.origin) } : {}),
-        // cr-1846：replyConversation 同款——spawn 声明优先（首信封前已在场，
-        // recordSessionOrigin 的首见门随之保住它），否则保留既有
-        ...((snap.replyConversation ?? existing.replyConversation) !== undefined
-          ? { replyConversation: snap.replyConversation ?? existing.replyConversation } : {}),
-        ...(snap.system !== undefined ? { system: snap.system } : {}),
-        ...(snap.tools !== undefined ? { tools: snap.tools } : {}),
-        ...(snap.model !== undefined ? { model: snap.model } : {}),
-        ...(snap.name !== undefined ? { name: snap.name } : {}),
-        ...(snap.workdir !== undefined ? { workdir: snap.workdir } : {}),
-        ...(snap.levels !== undefined ? { levels: snap.levels } : {}),
-        ...(snap.approval !== undefined ? { approval: snap.approval } : {}),
-        ...(snap.toolMode !== undefined ? { toolMode: snap.toolMode } : {}),
+        ...(origin !== undefined ? { origin } : {}),
+        ...(merged.replyConversation !== undefined ? { replyConversation: merged.replyConversation } : {}),
+        ...(merged.system !== undefined ? { system: merged.system } : {}),
+        ...(merged.tools !== undefined ? { tools: merged.tools } : {}),
+        ...(merged.model !== undefined ? { model: merged.model } : {}),
+        ...(merged.name !== undefined ? { name: merged.name } : {}),
+        ...(merged.workdir !== undefined ? { workdir: merged.workdir } : {}),
+        ...(merged.levels !== undefined ? { levels: merged.levels } : {}),
+        ...(merged.approval !== undefined ? { approval: merged.approval } : {}),
+        ...(merged.toolMode !== undefined ? { toolMode: merged.toolMode } : {}),
+        ...(merged.submit === true ? { submit: true } : {}),
         recordedAt: new Date().toISOString(),
       });
     } catch (err: unknown) {
@@ -790,6 +796,12 @@ export class ConversationService extends Service {
     if (snap.levels !== undefined) out = { ...out, levels: { ...(out.levels ?? {}), ...snap.levels } } as AgentConfig;
     // cr-1437：工具模式固化（前台判定会话须 base 档——见 SessionSnapshot.toolMode）
     if (snap.toolMode !== undefined) out = { ...out, toolMode: snap.toolMode } as AgentConfig;
+    // cr-1918：需显式产出的会话——submit 行并入 rows（不经父授予：它是任务会话的
+    // 结构性工具；行未装则展开为空，工具面无 submit、退回隐式终稿——良定义降级）
+    if (snap.submit === true) {
+      const rows = resolveToolNames(out.rows);
+      if (rows !== undefined && !rows.includes('submit')) out = { ...out, rows: [...rows, 'submit'] } as AgentConfig;
+    }
     if (snap.workdir !== undefined) {
       // 与 spawnChildConfigOf 同形：挂载即基准（settings.security.workdir）
       const sec = (out.settings as Record<string, unknown> | undefined)?.security as Record<string, unknown> | undefined;
@@ -819,6 +831,8 @@ export class ConversationService extends Service {
     if (meta?.toolMode === 'tc-base' || meta?.toolMode === 'tc-programmatic' || meta?.toolMode === 'tc-none') {
       snap.toolMode = meta.toolMode;
     }
+    // cr-1918：派活方声明需显式产出（reception dispatch new 的 worker 会话）
+    if (meta?.submit === true) snap.submit = true;
     if (typeof meta?.levels === 'object' && meta.levels !== null && !Array.isArray(meta.levels)) {
       const lv = meta.levels as Record<string, unknown>;
       const out: Record<string, string | boolean> = {};
@@ -843,6 +857,7 @@ export class ConversationService extends Service {
         patch.tools = snap.tools;
       }
       if (snap.levels !== undefined && existing?.levels === undefined) patch.levels = snap.levels;
+      if (snap.submit === true && existing?.submit !== true) patch.submit = true;
       if (Object.keys(patch).length > 0) this.writeSessionSnapshot(uuid, patch);
     }
     // 非会话来由（机制轮）不写 session——它不是会话身份。
@@ -877,6 +892,7 @@ export class ConversationService extends Service {
         // 此处是 snap → 盘面 merge 的最后一环，漏它则快照永远缺 toolMode）
         ...(snap.toolMode !== undefined ? { toolMode: snap.toolMode }
           : existing?.toolMode !== undefined ? { toolMode: existing.toolMode } : {}),
+        ...(existing?.submit === true ? { submit: true } : {}),
         ...(sessionOrigin !== undefined ? { origin: sessionOrigin } : {}),
         ...((replyConv ?? existing?.replyConversation) !== undefined
           ? { replyConversation: replyConv ?? existing?.replyConversation } : {}),
@@ -1470,6 +1486,8 @@ export class ConversationService extends Service {
           // cr-1619：中断原因入账（循环 interruptReason 原样）——读侧据此分辨「谁停的」；
           // 此前只有 finish=interrupted 一个词
           ...(result.interruptReason !== undefined ? { interruptReason: result.interruptReason } : {}),
+          // cr-1918：显式提交随 run-end 落盘（读面判「已提交 / 未确认」）
+          ...(result.submission !== undefined ? { submission: result.submission } : {}),
         });
         // 在途标记收束即清（cr-639）：run 已 settle = 消息已消费。此后任何
         // 失败（postReply 断链等）不重跑整轮——run 锚缺口归 cr-628
@@ -1513,7 +1531,12 @@ export class ConversationService extends Service {
         //（requestId 幂等门 + busy 排队 + replyTo:'user' 面向用户不回投）。空文本不投，
         // 与跨壳 agent 收信人口径一致（interrupted 无文案 = 无可告知事实）。
         if (taskNotice && replyText !== '' && !isEventEnvelope(env)) {
-          await this.notifyCompletion(env, replyText, true);
+          // cr-1918：需显式产出的会话——回执按提交态标注（父 Agent 读文本即知「已确认 /
+          // 受阻 / 未提交」；未提交 = 子收束时没调 submit，产出是草稿不是交付）
+          const submitNote = sessionMeta?.submit !== true ? ''
+            : result.submission === undefined ? '[子任务未显式提交：收束时未调 submit，以下内容未经子 Agent 确认，视为草稿——按需续问或重派] '
+            : result.submission.status === 'blocked' ? '[子任务受阻提交] ' : '';
+          await this.notifyCompletion(env, submitNote + replyText, true);
         }
         // peer 代答桥回投（cr-1366）：本会话登记了 opened 提问 → 本次终稿即代答
         // 答案。独立于 postReply 的邮局门（deliver() 双层会合本身无邮局也能投）。

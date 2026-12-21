@@ -32,7 +32,7 @@ import { describeError } from 'ac-error-core';
 import { runAddress } from 'ac-core-utils';
 import { normalizeToolSpecs } from 'ac-tool-disclosure';
 import type { LlmMessage, LlmToolCall, LlmToolSpec, LlmUsage } from 'ac-llm';
-import type { ToolCall, ToolResult } from 'ac-tools';
+import type { ToolCall, ToolResult, ToolSubmission } from 'ac-tools';
 import type {
   FrozenPromptSection,
   LoopInterruptReason,
@@ -47,6 +47,7 @@ import type {
   LoopStepRecord,
   LoopStepTransform,
 } from './contract.ts';
+import { submissionOf } from './contract.ts';
 import {
   assembleSystemPrompt,
   RESERVED_SECTION_NAMES,
@@ -569,6 +570,8 @@ export class AgentLoopService extends Service {
     let finish: LoopRunResult['finish'] = 'completed';
     let error: string | undefined;
     let interruptReason: LoopInterruptReason | undefined;
+    // 显式提交（cr-1918）：工具结果带 submit 键 → 本步工具回填完即收束（下方两处检查）
+    let submission: ToolSubmission | undefined;
 
     // cr-1804：步序基数——续跑段自存量最大步 + 1 起（stepId / journal 步序续接）；
     // 预算按本次已走步数计（下方 index - stepBase + 1），与基数无关
@@ -616,10 +619,12 @@ export class AgentLoopService extends Service {
         for (let i = 0; i < replayStep.toolCalls.length; i++) {
           messages.push({ role: 'tool', tool_call_id: replayStep.toolCalls[i]!.id, content: JSON.stringify(replayStep.toolResults[i]) });
         }
+        // cr-1918：回放步里带提交 → 模型步循环不起（提交即终止）
+        submission = submissionOf(replayStep.toolResults);
         // 模型步自 index = stepBase + 1 起
         indexOffset = stepBase + 1;
       }
-      for (let index = indexOffset; ; index++) {
+      for (let index = indexOffset; submission === undefined; index++) {
         // step 边界中断检查（含首步之前）：已中止 → 保留已完成步收尾
         if (request.signal?.aborted) {
           finish = 'interrupted';
@@ -792,6 +797,9 @@ export class AgentLoopService extends Service {
             content: JSON.stringify(toolResults[i]),
           });
         }
+        // 显式提交（cr-1918）：本步工具全部执行并回填后见 submit 键 → 不进下一
+        // 模型步（提交即终止：模型已声明产出，再问一步只会得到重复旁白）
+        if ((submission = submissionOf(step.toolResults)) !== undefined) break;
       }
     } catch (err) {
       // 中止归因（subagent 看门狗超时 / 用户中断直达传输层）：signal 已
@@ -828,7 +836,9 @@ export class AgentLoopService extends Service {
     const provider = routed ?? request.provider;
     const result: LoopRunResult = {
       steps,
-      text: steps.at(-1)?.text ?? '',
+      // 提交正文取代末步旁白（cr-1918）：显式产出即终稿——同步附带的说明文本
+      // 是过程叙述，不混进交付物
+      text: submission?.result ?? steps.at(-1)?.text ?? '',
       // run 墙钟耗时（cr-772）：终稿行 runMs 的取源——历史链栏耗时锚
       wallMs: Date.now() - startedAt,
       finish,
@@ -836,6 +846,7 @@ export class AgentLoopService extends Service {
       ...(interruptReason ? { interruptReason } : {}),
       usage: usage ?? { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
       ...(provider !== undefined ? { provider } : {}),
+      ...(submission !== undefined ? { submission } : {}),
     };
     const payload: LoopRunTransform = { request, result };
     // transform-run 终值（seam 语义见 events.ts 目录）

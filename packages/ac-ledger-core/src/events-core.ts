@@ -74,6 +74,26 @@ export interface RunInterruptReason {
   reason?: string;
 }
 
+/**
+ * 显式提交载荷（cr-1918：run-end 行 submission；循环产出的 ToolSubmission 同形——
+ * 账本不依赖工具包，形状并存）。status 区分做完 / 受阻；artifacts = 产出物坐标。
+ * 在场 = run 由 submit 工具收束（终稿行 content 即 result）；缺席 ≠ 失败，是
+ * 「产出未经显式确认」的判据。
+ */
+export interface RunSubmission {
+  result: string;
+  status: 'completed' | 'blocked';
+  artifacts?: string[];
+}
+
+/** run-end 行 submission 键的读侧归一（脏值当缺席，不猜）——账本 / 收束帧 / 子 Agent 读面共用 */
+export function runSubmissionOf(v: unknown): RunSubmission | undefined {
+  if (v === null || typeof v !== 'object') return undefined;
+  const s = v as Record<string, unknown>;
+  if (typeof s.result !== 'string' || (s.status !== 'completed' && s.status !== 'blocked')) return undefined;
+  return { result: s.result, status: s.status, ...(Array.isArray(s.artifacts) ? { artifacts: s.artifacts.filter((x): x is string => typeof x === 'string') } : {}) };
+}
+
 /** 发言行（终稿 / 入站 / 通知——v2 type='message'；v1 role 判别行同构） */
 export interface SpeechEvent {
   kind: 'speech';
@@ -215,6 +235,8 @@ export interface RunEndEvent {
   envelopeId?: string;
   /** 中断原因（cr-1619：finish=interrupted 时在场——循环 interruptReason 原样入账） */
   interruptReason?: RunInterruptReason;
+  /** 显式提交（cr-1918：run 由 submit 工具收束时在场） */
+  submission?: RunSubmission;
   /** 收束时刻（epoch ms） */
   timestamp: number;
   seq?: number;
@@ -325,7 +347,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.provider !== undefined ? { provider: String(row.provider) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.provider !== undefined ? { provider: String(row.provider) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), ...(runSubmissionOf(row.submission) !== undefined ? { submission: runSubmissionOf(row.submission) } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

@@ -6,7 +6,7 @@
 // 只能经服务面间接触达（新键登记靠记忆——继承问题反复的根源）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { filterSpawnTools, convInheritOf } from '../src/inherit.ts';
+import { filterSpawnTools, inheritSpawnTools, convInheritOf } from '../src/inherit.ts';
 
 describe('cr-856 spawn 物化单源（inherit.ts）', () => {
   it('filterSpawnTools：行 id 词形——未命中/subagent/run-code/父行集外拒绝，面内授予', () => {
@@ -20,6 +20,11 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     expect(out.rejected).toContain('healthz'); // 未命中目录
     expect(out.rejected).toContain('browser'); // 不属父行集
     expect(out.rejected).toContain('fs_read'); // 工具名词形退役——不再展开
+  });
+
+  it('inheritSpawnTools（cr-1920 继承路径）：父行集去 subagent、run-code 保留（工具调用模式随父继承）、去重保序', () => {
+    expect(inheritSpawnTools(['fs-tools', 'run-code', 'subagent', 'shell-tools', 'fs-tools'])).toEqual(['fs-tools', 'run-code', 'shell-tools']);
+    expect(inheritSpawnTools([])).toEqual([]);
   });
 
   it('convInheritOf（cr-1082 access 臂退役；cr-1794 issueSubmit 退役）：仅 browserTier 层级映射；access/tc-*/issueSubmit 无继承面', () => {

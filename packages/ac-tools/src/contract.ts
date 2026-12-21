@@ -267,7 +267,27 @@ export interface ToolResult {
   ok: boolean;
   output?: unknown;
   error?: string;
+  /**
+   * 显式提交（cr-1918）：工具请求 run 就此收束、产出即载荷——loop 在工具结果
+   * 回填后见本键即不再进下一模型步，LoopRunResult.text 取 result（提交正文
+   * 取代末步旁白）、LoopRunResult.submission 原样携带、账本 run-end 行落盘。
+   * 只有 ok 结果生效（ok:false 的 submit 是参数纠错回填，run 照常继续）。
+   * 现唯一产出方 = submit 工具行（ac-submit）；loop 只认键不认工具名——
+   * 「工具请求收束」是通用机制，submit 是首个用户。
+   */
+  submit?: ToolSubmission;
   [key: string]: unknown;
+}
+
+/**
+ * 提交载荷（cr-1918）：status 区分做完 / 受阻（与 goal 的 completed / blocked 同义，
+ * 消费方据此决定收口还是续投）；artifacts = 产出物坐标（文件路径 / 链接），
+ * 给机器消费者按需拉取——正文只放结论与指引。
+ */
+export interface ToolSubmission {
+  result: string;
+  status: 'completed' | 'blocked';
+  artifacts?: string[];
 }
 
 /**

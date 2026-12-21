@@ -1,0 +1,31 @@
+{
+  "name": "ac-submit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "submit 工具行：任务会话显式提交产出——ToolResult.submit 令 loop 就此收束、终稿 = 提交正文、run-end 行落 submission（消费面据此判「已提交 / 未确认」）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-agents": "workspace:*",
+    "ac-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-agent-loop": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "ac-llm": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

@@ -109,6 +109,14 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(bare[0]!.args[0]).not.toHaveProperty('provider');
   });
 
+  it('run/settled 带显式提交（cr-1918）：run-end 行 submission 直通（入向通道结束通知写「已提交 / 未确认」）；行上缺席即帧上不带键', () => {
+    const sub = { result: '答案 42', status: 'completed', artifacts: ['sandbox/out.md'] };
+    const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', submission: sub, timestamp: 1, seq: 24 }]);
+    expect(f[0]!.args[0]).toMatchObject({ finish: 'completed', submission: sub });
+    const bare = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1, seq: 25 }]);
+    expect(bare[0]!.args[0]).not.toHaveProperty('submission');
+  });
+
   it('step/journaled：rows 原样直通 + 步末计量挂末行（聚合归前端）', () => {
     const rows = [
       { type: 'step/reasoning', run: 'r1', step: 0, stepId: 'r1:0', text: '思考', reasoningMs: 900, timestamp: 1, seq: 1 },
