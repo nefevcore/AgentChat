@@ -1,6 +1,6 @@
 {
- "scannedHead": "77ee22654069dcbdfff77c46288fa4658c0250db",
- "generatedAt": "2026-12-21T11:40:21.018Z",
+ "scannedHead": "31244a492f7ddfddb7ed4fab1f3dc24ad65bbabe",
+ "generatedAt": "2026-12-21T11:51:29.134Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13671,6 +13671,11 @@
     "sha": "83280a37e20271b0f38bd34906a964e2af7d77ad",
     "date": "2026-12-21",
     "subject": "refactor(webui): cr-1911 退役会话头前台 / 任务身份徽章——ui-tickets 撤 conversation:header-widget#speaker(5)（删 SpeakerChip.vue，行剩三席，webui.yml v13）；左栏前台树已陈述同一信息，头部右侧只留 cr-1792 控件组"
+   },
+   {
+    "sha": "70c97e247b5a727b5b0811bbf95490a42fe3bde1",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 83280a37 同步（cr-1911 功能提交入反向索引）"
    }
   ],
   "1912": [
@@ -13678,6 +13683,16 @@
     "sha": "77ee22654069dcbdfff77c46288fa4658c0250db",
     "date": "2026-12-21",
     "subject": "chore(cr): 台账 cr-1911 收口 done + cr-1912 登记攒批（功能提交 83280a37：cr-1911）"
+   },
+   {
+    "sha": "31244a492f7ddfddb7ed4fab1f3dc24ad65bbabe",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1912 收口 done（功能提交 7de33de1：判定会话运营者发言双气泡根修）"
+   },
+   {
+    "sha": "7de33de14faad5e32f6e0c15b51827c619ec501d",
+    "date": "2026-12-21",
+    "subject": "feat(webui): cr-1912 判定会话运营者发言双气泡根修——mergeHistory 锚保护按入站卡 platformMessageId（= 前端 requestId）身份互认：webui 通道在场时发言经入站链落账、服务端恒无 viewer 行，此前「未落盘 viewer 消息保护」判错把本地乐观行永久保留与入站卡双现；加 inboundEchoIdOf 一支判据，无平台消息 id 回落既有内容比对；新增 reception-inbound-echo 测试 3 例（撤修复即红）"
    }
   ]
  }
