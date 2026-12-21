@@ -1925,4 +1925,6 @@
 - 【cr-1904 2026-12-21 usage 对账回填事实源随 journal 迁移（run-end 行替代 partials.jsonl——cr-842 回填自 journal 退役即死，收束信丢失无人补）+ audit 行带 runId/origin 对拍精确化 + 壳 restart 退出前等在途 usage 帧冲出】
 - 【cr-1905 2026-12-21 web_fetch 错误面：① 本地回落 fetch 连接层错误展开 err.cause（fetch failed → ENOTFOUND/ECONNRESET/证书错）+ 超时 abort 显式文案；② DeepSeek 404 与站点 404 上游同文案——错误结构化（DeepseekFetchError/LocalFetchError），两路全败按本地结果交叉归因（本地不可达 ≠ URL 写错），回落成功时 fallbackReason 不把 (404) 当状态事实】
 - 【cr-1906 2026-12-21 任务会话首 run 装配时序修复：首信封元信息（recordSessionOrigin）先于快照合成（effectiveConfigOf）——跨壳发起的会话（inbound dispatchNew / spawnToTarget）首个 run 读到空快照，模板 model / tools / toolMode 落空（cr-1902 实测：快照有 model 仍按 Agent 模型跑撞 1310）】
+- 【cr-1907 2026-12-21 typecheck 存量红修复（5 处）：DiffLayout 类型搬出 .vue 进 diffView.ts（根 tsc 不见 .vue 导出）+ AgentListPane 测试 pools 参数改用 ModelPools 真实类型（const 推导窄类型）】
+- 【cr-1908 2026-12-21 inbound：通道出口显式配置 egress（self / none / redirect）——出向按声明出口路由，无出口通道不再走「发送即败 → undelivered 积压 → 两轮空转」】
 
