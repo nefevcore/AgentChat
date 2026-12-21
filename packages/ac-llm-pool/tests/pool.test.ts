@@ -192,6 +192,70 @@ describe('ac-llm-pool：热更与生命周期', () => {
 });
 
 describe('ac-llm-pool：visionModels（多模态一期）', () => {
+  it('anthropic 协议同款门控：visionModels 透传 → 原生 image 块进 /v1/messages；未命中剥离（cr-1909）', async () => {
+    const root = tmpRoot({
+      claude: { protocol: 'anthropic', base_url: 'https://api.anthropic.com', models: ['c-v', 'c-t'], visionModels: ['c-v'] },
+    });
+    const { ctx } = await boot(root);
+    const bodies: any[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: any, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response('stub', { status: 404 }); // 只断言请求体形状
+    }) as unknown as typeof fetch;
+    const att = [{ kind: 'image' as const, ref: 'https://cdn.example.com/x.png' }];
+    try {
+      await ctx.llm
+        .chat({ model: 'c-v', messages: [{ role: 'user', content: 'q', attachments: att }] })
+        .catch(() => undefined);
+      expect(bodies[0].messages[0]).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: 'q' }, { type: 'image', source: { type: 'url', url: 'https://cdn.example.com/x.png' } }],
+      });
+      await ctx.llm
+        .chat({ model: 'c-t', messages: [{ role: 'user', content: 'q', attachments: att }] })
+        .catch(() => undefined);
+      expect(bodies[1].messages[0]).toEqual({ role: 'user', content: 'q' });
+      // 门控同源：visionOf 与实例物化读同一份 effectiveVision
+      expect(ctx.llm.visionOf('c-v', 'claude')).toBe(true);
+      expect(ctx.llm.visionOf('c-t', 'claude')).toBe(false);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('anthropic 条目 authHeader=authorization 透传 → Bearer 头（cr-1910）；缺省 x-api-key；openai 语义不变（裸头值）', async () => {
+    const root = tmpRoot({
+      'claude-gw': { protocol: 'anthropic', base_url: 'https://gw.example', models: ['m'], authHeader: 'authorization' },
+      'claude-official': { protocol: 'anthropic', base_url: 'https://api.anthropic.com', models: ['m'] },
+      azure: { base_url: 'https://az.example/openai/v1', models: ['m'], authHeader: 'api-key' },
+    });
+    const { ctx } = await boot(root);
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      seen.push({ url: String(url), headers: init.headers });
+      return new Response('stub', { status: 404 });
+    }) as unknown as typeof fetch;
+    try {
+      // 本夹具不装 credentials 行——经路由入参 api_key 显式给 key（凭据注入对上游显式值不覆盖）；
+      // provider 显式指定（name@model 拆分是调用方职责，路由器不拆）
+      for (const provider of ['claude-gw', 'claude-official', 'azure']) {
+        await ctx.llm.chat({ provider, model: 'm', messages: [{ role: 'user', content: 'q' }], api_key: 'sk-x' }).catch(() => undefined);
+      }
+
+
+      expect(seen[0].headers.authorization).toBe('Bearer sk-x');
+      expect(seen[0].headers['x-api-key']).toBeUndefined();
+      expect(seen[1].headers['x-api-key']).toBe('sk-x');
+      expect(seen[1].headers.authorization).toBeUndefined();
+      expect(seen[2].headers['api-key']).toBe('sk-x'); // openai 库：头名 + 裸值（Azure 形态）——语义不变
+      expect(seen[2].headers.authorization).toBeUndefined();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('contextWindow 容量声明进 modelMeta（正整数收，非正整数/非整数弃；cr-99 观测面）', () => {
     const d = desiredProviders({
       ds: {

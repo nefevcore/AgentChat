@@ -6,6 +6,24 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Added（anthropic 协议库鉴权头可配 + 视觉探测按协议分发——cr-1909 真机缺口，cr-1910）
+- 缺口：cr-1909 真机发现 GLM Coding Plan 的 Anthropic 兼容网关（`open.bigmodel.cn/api/anthropic`）只认 `Authorization: Bearer`，对标准 `x-api-key` 回 401「未收到 Authorization」——anthropic 库只有 `x-api-key` 一種头，走池配置只能靠连接 `headers` 塞明文 key 绕过（违反凭据不进 headers 纪律）。
+- `ac-anthropic-completions`：`AnthropicOptions.authHeader?: 'x-api-key' | 'authorization'`（缺省官方 `x-api-key`；`authorization` → `Bearer <key>`）——stream / listModels / probeVision 三面同一 `authHeaders` 拼装。与 openai 库「任意头名 + 裸值」不同：值域窄为两值，因为 authorization 头的 key 必须带 Bearer 前缀才有意义。新增 `probeVision`（1×1 PNG base64 image 块 + `max_tokens:1` 非流式，2xx true / 400 false / 其余 undefined；不经 stream() 故不触发 cr-1472 自愈）——探测图与 openai 库同一张（`PROBE_IMAGE_URL` 导出共用）。
+- `ac-llm-pool`：`ProtocolConnectOptions.authHeader`，非 openai 分支透传（`'authorization'` 才带，其余归一缺省）；`authHeader` 本就在意图签名里（cr-98），改值即重挂。
+- 宿主 `ac-host-webui` face-ops：`discoverModels` anthropic 分支带 `authHeader`（Bearer-only 网关「读取模型」不再恒 401）；`llm/probe-vision` 注册路径按协议分发——openai-compat / anthropic 可探测，gemini / ollama 仍 fail-loud（cr-1910 前只认 openai：anthropic 连接的新模型永远标不上视觉 → cr-1909 的物化门控永不命中）。
+- 设置模板：新增 `zai-coding-cn-anthropic`（智谱 GLM Coding Plan Anthropic 协议入口，带 `protocol` + `authHeader: 'authorization'`）；`authHeader` 字段注释补 anthropic 语义。
+- 真机（GLM Anthropic 兼容端点，`sandbox/cr1909-anthropic-vision-probe.mts`）：`authHeader: 'authorization'` 路径发图 HTTP 200 答 "Red"；`listModels` Bearer 路径 200 / 13 条；`probeVision('glm-5.3-flash')` true。**已知边界**：该网关对文本模型（glm-4.5-air / glm-5.2）静默吞 image 块回 200（同网关 openai 协议对同模型回 400「取值范围 ['text']」）——anthropic 协议探测在此类网关上恒 true，结论不可信；用户可在池里手改 vision 标志纠偏（库注释已记）。
+- 测试：ac-anthropic-completions +3（缺省 x-api-key / 三面 Bearer / probeVision 三态 + 不触发自愈）、ac-llm-pool +1（三连接头形态对拍）、ac-host-webui +2（anthropic 探测分发 + Bearer / `llm/models` 注册路径 Bearer）；typecheck / check:deps / 定向 eslint 全绿；前端 `build:channel` + `webui:build` 成对重跑（`settingsApi.ts` 经 `api.ts` 进宿主共享模块面）。
+
+
+### Fixed（anthropic 协议下 Claude 看不到图——attachments 物化缺席 + 键漏进请求体，cr-1909）
+- 现场（2026-10-12 用户反馈）：anthropic 协议（池条目 `protocol: 'anthropic'`）的 Claude 模型收不到用户图片。根因：`ac-anthropic-completions` 只在类型上声明 `attachments?: unknown[]`，`toAnthropicMessages` 对 user 消息「string content 直传」——视觉门控物化/剥离整个缺席：图片静默丢弃，且 `attachments` 键随消息漏进请求体（`stripTransportKeys` 只剥顶层传输键）；池侧注释明示「视觉门控/媒体物化为 openai 协议专属面」，`visionModels` / `resolveMedia` 根本不下发。
+- 修法（根因是物化骨架只住 OpenAI 库私有面）：抽成协议无关单源 `materializeAttachments`（住 ac-openai-completions，与 sseDataEvents / stripTransportKeys 同款分层裁决 cr-39 D1 / cr-99 B——协议库不依赖 ac-llm）：视觉门控、剥离、cr-1472 坏引用跳过、单条 50 上限溢出行、cr-98 20MiB 物化封顶、「已跳过」/「不可用」占位文案全部同源，块形状由各库 `toBlock` 回调按自家线格式落。OpenAI 库改为薄委托（请求体字节不变，79/79 回归）；Anthropic 库新增 `visionModels` / `resolveMedia` 选项 + `toAnthropicBlock`：image → `{type:'image', source}`（http 引用走官方 `source.url`——Messages API 自 2024 起支持 URL 源，本库不代取转 base64；workspace 物化的 data: URL 拆 `source.base64 {media_type, data}`，媒体类型不在 jpeg/png/gif/webp 清单 → 格式不支持占位）、file → 仅 PDF 有原生 `document` 块（url / base64 源 + title）、video → 不支持占位；取不到数据 → cr-1470 不可用占位（与 OpenAI 库同文案）。Anthropic 侧同时补 cr-1472 同款 400 媒体自愈（带媒体 400 → 标记坏引用剔除重试一次；成功坐实后续跳过，仍失败撤回标记抛原错；无媒体 400 不触发）。
+- 池（ac-llm-pool）：非 openai 协议的 `PROTOCOLS.create` 连接参数增 `visionModels` + `resolveMedia`（`ProtocolConnectOptions`），与 openai 分支 / `metaOf` 同一份 `effectiveVision`——`visionOf()` 查询口与适配层物化门控单源对齐；gemini / ollama 库暂不消费（忽略即纯文本路径，fail-closed）。契约注释（ac-llm contract.ts）同步两协议块形状。
+- 真机（GLM Coding Plan 的 Anthropic 兼容端点 `open.bigmodel.cn/api/anthropic` + `glm-5.3-flash`，探针 `sandbox/cr1909-anthropic-vision-probe.mts`）：程序生成 96×96 纯红 PNG 经 resolveMedia → `image:base64/image/png` 块、`attachments` 不进体，HTTP 200，模型答 "Red"，usage 归一正常。注：该网关只认 `Authorization: Bearer`（标准 `x-api-key` 回 401「未收到 Authorization」）——走池配置时需连接 `headers` 带 authorization（凭据注入面仍只进 `x-api-key`，anthropic 库的 authHeader 选项另立 CR）；api.anthropic.com 官方端点与 `source.url` 形态本次仅单测覆盖（本机无 Anthropic 凭据）。
+- 测试：ac-anthropic-completions +9（base64 块 / url 源 / 非视觉·未配置剥离且键不漏体 / 非 user 剥离 / 不可用占位 / svg 格式占位 + 词表外过滤 / PDF document 四形态 / 50 上限溢出 / cr-1472 自愈四段）、ac-llm-pool +1（anthropic 条目 visionModels 透传 + visionOf 对拍）、ac-openai-completions 79/79 回归；typecheck / check:deps / 定向 eslint 全绿。
+
+
 ### Changed（判定会话全局一条——判定者是职位不是 Agent，通道级判定者键与 userIsolation 退役，cr-1900；计划 cr-1899）
 - 判定会话从「每通道（userIsolation 时每 openid）一条」收敛为**全局一条**：`inbound.reception` 全局块（`agentId` 必填 / `tools?` / `workspace?` / `timezone?`）承载职位属性，通道只带入口属性；通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 退役（解析期告警列键、值被忽略）。块缺席 / agentId 不存在 / 低权校验不过 → 全部通道拒启 + 一条 error（首启；热更 warn 保留旧职位）。
 - 生命周期解耦（`ensureReception`，reload 首位）：读块 → 低权校验 → 铸 / 采用 uuid → 重定向表 → `session.register`——零通道在场判定会话仍在（运营者可从 WebUI 进去说话）；通道启停 / `inbound/reload` 不碰它；判定者热切换 = uuid 不变 + 重登记（singles 行 `session.register` 增 `rebind: true` 更新面——刷新注册表 / 视图 agentId，origin 等身份字段仍首见固化）。

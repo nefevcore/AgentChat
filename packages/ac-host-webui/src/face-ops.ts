@@ -50,7 +50,7 @@ import { normalizePoolModels, poolFallbackRef, splitModelRef } from 'ac-llm'; //
 import { AnthropicCompletions } from 'ac-anthropic-completions';
 import { GeminiCompletions } from 'ac-gemini-completions';
 import { OllamaCompletions } from 'ac-ollama-completions';
-import { OpenAICompletions, type CompletionsOptions, type LlmModelEntry } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）；清单发现按协议直构协议库（cr-1881）
+import { OpenAICompletions, type LlmModelEntry } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）；清单发现按协议直构协议库（cr-1881）
 import type { RunStateRunBucket, RunStateSnapshot } from 'ac-host-app/orchestrator'; // 宿主镜像类型单源（cr-1611）
 
 interface WebFace {
@@ -833,7 +833,8 @@ async function discoverModels(conn: {
   const opts = { baseUrl: conn.baseUrl, headers: conn.headers };
   let entries: LlmModelEntry[];
   switch (conn.protocol) {
-    case 'anthropic': entries = await list(new AnthropicCompletions(opts)); break;
+    // authHeader：anthropic 库自 cr-1910 消费（'authorization' = Bearer 网关）
+    case 'anthropic': entries = await list(new AnthropicCompletions({ ...opts, ...(conn.authHeader ? { authHeader: conn.authHeader as 'x-api-key' | 'authorization' } : {}) })); break;
     case 'gemini': entries = await list(new GeminiCompletions(opts)); break;
     case 'ollama': entries = await list(new OllamaCompletions(opts)); break;
     default: entries = await list(new OpenAICompletions({ ...opts, authHeader: conn.authHeader }));
@@ -955,12 +956,13 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   // cr-696 旧树退役随包删除，而前端调用面（ui-llm-pool probeLlmVision）一直
   // 在、失败被静默吞——此后新发现的模型不再被自动标视觉，附件在适配层按
   // fail-closed 剥离（多模态模型「看不到图片」）。宿主无 ctx.llm（池在壳内）：
-  // 两路径都按连接参数直构 OpenAICompletions（探测实现单源——1×1 PNG 最小
-  // 请求三态：2xx 收图 / 400 拒图 / 其余未知不猜）。
+  // 按连接协议直构协议库（探测实现单源——1×1 PNG 最小请求三态：2xx 收图 /
+  // 400 拒图 / 其余未知不猜；cr-1910 起 anthropic 协议同样可探测）。
   //   · 免注册（base_url + api_key）：新建弹窗保存前可用，不落任何状态
   //     （仅 openai-compat 线格式——前端此路径不带协议）；
   //   · 注册（provider = 池条目名）：连接参数取 config 条目，api_key 取凭据
-  //     侧信道 POOL:<名>；非 openai-compat 协议无探测实现 → fail-loud。
+  //     侧信道 POOL:<名>；anthropic 的 authHeader='authorization'（Bearer 网关）
+  //     透传；gemini / ollama 库尚无 probeVision → fail-loud。
   web.registerRpc('llm/probe-vision', async (params) => {
     const p = obj(params);
     const models = (Array.isArray(p.models) ? p.models : [])
@@ -968,30 +970,45 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       .slice(0, 50);
     if (models.length === 0) throw new Error('参数 models 缺失（须为非空模型名数组）');
     const baseUrl = optStr(p.base_url);
-    let clientOptions: CompletionsOptions;
+    // 探测面窄接口（openai / anthropic 两库都有 probeVision + close；探测图与
+    // 三态判定在各库单源）
+    let client: { probeVision(model: string, params: { signal?: AbortSignal }): Promise<boolean | undefined>; close(): void };
     if (baseUrl !== undefined) {
       if (!/^https?:\/\//i.test(baseUrl)) throw new Error('base_url 须为 http(s) URL');
       const apiKey = optStr(p.api_key);
-      clientOptions = { baseUrl, ...(apiKey !== undefined ? { apiKey } : {}) };
+      client = new OpenAICompletions({ baseUrl, ...(apiKey !== undefined ? { apiKey } : {}) });
     } else {
       const name = reqStr(p, 'provider');
       const { entry: e } = poolEntryOf(name);
       if (typeof e.base_url !== 'string' || e.base_url === '') throw new Error('连接缺 base_url：' + name);
       const protocol = typeof e.protocol === 'string' && e.protocol ? e.protocol : 'openai-compat';
-      if (protocol !== 'openai-compat') {
-        throw new Error('连接 "' + name + '" 协议 "' + protocol + '" 暂无视觉探测实现（仅 openai-compat）——请手动标记视觉');
+      const entryHeaders = e.headers !== null && typeof e.headers === 'object' && !Array.isArray(e.headers)
+        ? { headers: e.headers as Record<string, string> }
+        : {};
+      const entryAuthHeader = typeof e.authHeader === 'string' && e.authHeader ? e.authHeader : undefined;
+      const entryKey = createPoolCredentials(deps.dataRoot).get('POOL:' + name) || undefined;
+      // 探测实现按协议分发（探测图与三态判定在协议库单源）：openai-compat /
+      // anthropic 可探测；gemini / ollama 库尚无 probeVision → fail-loud 请手标
+      //（cr-1910 前此处只认 openai-compat——anthropic 连接的新模型永远标不上视觉）
+      if (protocol === 'anthropic') {
+        client = new AnthropicCompletions({
+          baseUrl: e.base_url,
+          ...(entryKey !== undefined ? { apiKey: entryKey } : {}),
+          ...entryHeaders,
+          ...(entryAuthHeader === 'authorization' ? { authHeader: entryAuthHeader } : {}),
+        });
+      } else if (protocol === 'openai-compat') {
+        client = new OpenAICompletions({
+          baseUrl: e.base_url,
+          apiKey: entryKey,
+          ...entryHeaders,
+          ...(entryAuthHeader !== undefined ? { authHeader: entryAuthHeader } : {}),
+          api: e.api === 'responses' ? 'responses' : 'completions',
+        });
+      } else {
+        throw new Error('连接 "' + name + '" 协议 "' + protocol + '" 暂无视觉探测实现（仅 openai-compat / anthropic）——请手动标记视觉');
       }
-      clientOptions = {
-        baseUrl: e.base_url,
-        apiKey: createPoolCredentials(deps.dataRoot).get('POOL:' + name) || undefined,
-        ...(e.headers !== null && typeof e.headers === 'object' && !Array.isArray(e.headers)
-          ? { headers: e.headers as Record<string, string> }
-          : {}),
-        ...(typeof e.authHeader === 'string' && e.authHeader ? { authHeader: e.authHeader } : {}),
-        api: e.api === 'responses' ? 'responses' : 'completions',
-      };
     }
-    const client = new OpenAICompletions(clientOptions);
     const results: Record<string, boolean | null> = {};
     try {
       // 并发 4（每模型一次真实补全请求——限流友好；结果按模型名回填）
@@ -1007,6 +1024,7 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     } finally {
       client.close();
     }
+
     return { results };
   });
 }

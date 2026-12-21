@@ -105,9 +105,11 @@ export interface LlmProviderTemplate {
   /** 连接协议（cr-39 多态）：缺省 openai-compat；anthropic/gemini/ollama
    *  = 原生协议模板（PoolManager 保存时随条目落 protocol 字段） */
   protocol?: string;
-  /** 鉴权头名（cr-98 云部署型）：缺省 undefined = 标准 Bearer；'api-key'
-   *  = Azure resource key 头（裸 key 值，无 Bearer 前缀）。key 值经凭据库
-   *  （pool:<名>）注入，绝不进 headers 字段（明文落盘纪律） */
+  /** 鉴权头名（cr-98 云部署型）：openai 协议——缺省 undefined = 标准 Bearer；
+   *  'api-key' = Azure resource key 头（裸 key 值，无 Bearer 前缀）。anthropic
+   *  协议（cr-1910）——缺省 = 官方 x-api-key；'authorization' = `Authorization:
+   *  Bearer`（Bearer-only 兼容网关）。key 值经凭据库（pool:<名>）注入，绝不进
+   *  headers 字段（明文落盘纪律） */
   authHeader?: string;
 }
 export const LLM_PROVIDER_TEMPLATES: LlmProviderTemplate[] = [
@@ -169,7 +171,14 @@ export const LLM_PROVIDER_TEMPLATES: LlmProviderTemplate[] = [
   // 国内两入口（cr-185）：需国际端点时把 base_url 改为
   // https://api.z.ai/api/coding/paas/v4（原 glm-coding 模板已并入）
   { id: 'zai-coding-cn', label: '智谱 GLM Coding Plan（编程套餐）', baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4' },
+  // GLM Coding Plan 的 Anthropic 原生协议入口（cr-1910）：与 zai-coding-cn 同一
+  // 订阅 Key，走 /v1/messages 线格式（Claude 系模型形态；多模态附件按 anthropic
+  // 原生块物化，cr-1909）。该网关只认 Authorization: Bearer（标准 x-api-key 回
+  // 401「未收到 Authorization」）——模板带 authHeader。国际入口把 base_url 改为
+  // https://api.z.ai/api/anthropic
+  { id: 'zai-coding-cn-anthropic', label: '智谱 GLM Coding Plan（Anthropic 协议入口）', baseUrl: 'https://open.bigmodel.cn/api/anthropic', protocol: 'anthropic', authHeader: 'authorization' },
 ];
+
 /** 模板 → 字段默认值（getLlmSchemas 的 model 默认同源） */
 const LLM_PROVIDER_DEFAULTS: Record<string, Record<string, unknown>> = Object.fromEntries(
   LLM_PROVIDER_TEMPLATES.map((t) => [t.id, { base_url: t.baseUrl, ...(t.defaultModel ? { model: t.defaultModel } : {}) }]),

@@ -84,6 +84,23 @@ interface Desired {
 }
 
 /**
+ * 协议工厂连接参数（cr-1909：视觉门控清单 + 媒体物化器随连接参数下发——
+ * 协议库按自家能力消费；不消费的库忽略即纯文本路径，fail-closed）。
+ */
+export interface ProtocolConnectOptions {
+  baseUrl?: string;
+  defaultModel?: string;
+  timeoutMs?: number;
+  headers?: Record<string, string>;
+  /** 视觉门控有效清单（与 meta.visionModels 同一份 effectiveVision——visionOf 同源） */
+  visionModels?: string[];
+  /** workspace 媒体引用物化器（仅随视觉清单一并下发） */
+  resolveMedia?: (ref: string, signal?: AbortSignal) => Promise<string | undefined>;
+  /** 鉴权头形态（cr-1910）：anthropic 库消费——'authorization' = Bearer（Bearer-only 网关）；其余值归一为缺省 */
+  authHeader?: 'x-api-key' | 'authorization';
+}
+
+/**
  * 协议注册表（llm-protocol-extensibility §2.2；cr-39 实施）：protocol →
  * { create(连接参数) → LlmProvider 结构化兼容实例 }。内置四协议；动态协议
  * 走动态插件行通道（provides.llmProviders），两机制不叠加。键集即协议值域
@@ -93,7 +110,7 @@ interface Desired {
  */
 export const PROTOCOLS: Record<string, {
   label: string;
-  create: (opts: { baseUrl?: string; defaultModel?: string; timeoutMs?: number; headers?: Record<string, string> }) => LlmProviderShape;
+  create: (opts: ProtocolConnectOptions) => LlmProviderShape;
 }> = {
   'openai-compat': {
     label: 'OpenAI 兼容（chat/completions）',
@@ -407,15 +424,19 @@ export function apply(ctx: Context) {
             // 凭据不进工厂：ac-credentials 按 pool:<名> per-request 注入
           });
         }
-        // 其余协议：连接参数同款透传；视觉门控/媒体物化为 openai 协议
-        // 专属面（多模态一期未覆盖原生线格式——visionModels 不传即纯文本
-        // 路径，附件走 [附件] 文本占位，fail-closed）
+        // 其余协议：连接参数同款透传；视觉门控清单 + 媒体物化器随连接参数
+        // 下发（cr-1909）——anthropic 库消费（原生 image / document 块）；
+        // gemini / ollama 库尚未消费：忽略即纯文本路径，附件走 [附件] 文本
+        // 占位，fail-closed。清单与 openai 分支 / metaOf 同一份 effectiveVision。
         return protocolDef.create({
           baseUrl: d.baseUrl,
           defaultModel: d.defaultModel,
           ...(d.timeoutMs !== undefined ? { timeoutMs: d.timeoutMs } : {}),
           ...(d.headers !== undefined ? { headers: d.headers } : {}),
+          ...(d.authHeader === 'authorization' ? { authHeader: d.authHeader } : {}),
+          ...(effectiveVision.length > 0 ? { visionModels: effectiveVision, resolveMedia: workspaceMediaResolver(ctx) } : {}),
         });
+
       },
       metaOf(d),
     );

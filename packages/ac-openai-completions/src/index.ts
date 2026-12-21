@@ -11,6 +11,9 @@
 // openai / deepseek / glm 三个适配器薄行与 ac-llm-pool 共用本库；
 // 返回形状与 ac-llm（LLM 域契约 owning package）的 LlmProvider
 // 结构化兼容——工厂零胶水直接返回实例。
+// attachments 物化/剥离骨架 materializeAttachments 为协议无关单源（cr-1909）：
+// 本库与 ac-anthropic-completions 值导入共用，门控/上限/预算/占位同源，块形状
+// 由各库 toBlock 回调按自家线格式落。
 // ============================================================
 
 export interface CompletionsOptions {
@@ -63,11 +66,13 @@ export interface CompletionsOptions {
 
 /**
  * 多模态附件引用（结构化兼容 ac-llm 的 LlmAttachment——纯库零依赖，
- * 形状本地声明）：ref = http(s) URL 直传；其余（workspace 相对路径）
- * 经 resolveMedia 物化为 data: base64 URL。kind 分发（M4）：
- * image → image_url 块；video → video_url 块（GLM；仅 URL）；
- * file → file 块（GLM {file_url|file_data, filename}）。
+ * 形状本地声明；ac-anthropic-completions 值导入同一声明）：ref = http(s) URL
+ * 直传；其余（workspace 相对路径）经 resolveMedia 物化为 data: base64 URL。
+ * kind 词表（M4）经骨架 materializeAttachments 分发到各库 toBlock——本库：
+ * image → image_url 块；video → video_url 块（GLM；仅 URL）；file → file 块
+ *（GLM {file_url|file_data, filename}）。
  */
+
 export interface CompletionsAttachment {
   kind: 'image' | 'video' | 'file';
   ref: string;
@@ -182,7 +187,7 @@ const MAX_MATERIALIZED_MEDIA_BYTES = 20 * 1024 * 1024;
  * image_url 块）——探测结论即"本管线能否给它发图"。注：GLM-4V-Flash
  * 这类"仅 URL"模型会 400 → 判非视觉（对本管线的 workspace 物化确实如此）。
  */
-const PROBE_IMAGE_URL =
+export const PROBE_IMAGE_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 /**
@@ -196,6 +201,167 @@ export function modelMatchesPatterns(model: string, patterns: string[] | undefin
   if (patterns.includes(model) || patterns.includes('*')) return true;
   return patterns.some((m) => model.startsWith(`${m}-`) || model.startsWith(`${m}/`));
 }
+
+/** 骨架产出的文本块（正文 / 占位 / 溢出行共用形状） */
+export interface MaterializeTextBlock { type: 'text'; text: string }
+
+/** 骨架入参消息（协议库消息类型的公共面：role + content + 传输层 attachments 键） */
+export interface MaterializeMessage {
+  role: string;
+  content: unknown;
+  attachments?: unknown;
+  [key: string]: unknown;
+}
+
+/**
+ * attachments 物化/剥离骨架（cr-1909：协议无关单源——此前只住本库类私有面，
+ * anthropic 原生线格式无对应物化，图片静默丢弃且 attachments 键漏进请求体）。
+ * 传输边界的唯一变换，块形状由 toBlock 按协议落：
+ *   · 无任何 attachments → 原样返回（既有请求体字节不变）；
+ *   · 视觉模型（vision）+ user 消息 → content 物化为块数组：正文 text 块在前，
+ *     其后逐附件 toBlock(a, data)。data 语义：http(s) 引用 = ref 直传（不经
+ *     resolveMedia）；workspace 引用 = resolveMedia 产物（data: URL），未注入 /
+ *     抛错 / 返回 undefined → data 为 undefined，由 toBlock 落降级占位；单条消息
+ *     超出 50 个附件的部分降级为溢出行（与 deliver 入口上限对齐）；
+ *   · 非视觉模型 / 非 user 角色 → 剥离 attachments 保留原 content（非视觉模型
+ *     收到媒体块即 400；图片仅 user 位合法）。
+ * attachments 键本身永不进 body（GLM 消息对象 additionalProperties:false；
+ * Anthropic 拒未知字段）。
+ */
+export async function materializeAttachments<B>(
+  messages: MaterializeMessage[],
+  opts: {
+    vision: boolean;
+    /** 已知触发 provider 400 的媒体引用（cr-1472：跳过 + 「已跳过」占位） */
+    badRefs: ReadonlySet<string>;
+    resolveMedia?: CompletionsOptions['resolveMedia'];
+    toBlock: (a: CompletionsAttachment, data: string | undefined) => B | Promise<B>;
+    signal?: AbortSignal;
+    /** 出参：本次真正进体的媒体 ref（cr-1472 失败归因用） */
+    mediaRefsOut?: string[];
+  },
+): Promise<MaterializeMessage[]> {
+  if (!messages.some((m) => Array.isArray(m.attachments) && m.attachments.length > 0)) {
+    return messages;
+  }
+  const out: MaterializeMessage[] = [];
+  for (const m of messages) {
+    const { attachments: _attachments, ...rest } = m;
+    const atts = (Array.isArray(_attachments) ? _attachments : []).filter(isAttachment);
+    if (atts.length === 0 || !opts.vision || m.role !== 'user') {
+      out.push(rest); // 剥离路径：content 原样（[附件] 路径文本行兜底）
+      continue;
+    }
+    // cr-1472：已知坏引用直接跳过（此前已坐实触发 provider 400）
+    const bad = atts.filter((a) => opts.badRefs.has(a.ref));
+    const usable = atts.filter((a) => !opts.badRefs.has(a.ref));
+    let overflow = usable.length > MAX_ATTACHMENTS_PER_MESSAGE ? usable.length - MAX_ATTACHMENTS_PER_MESSAGE : 0;
+    const blocks: Array<B | MaterializeTextBlock> = [];
+    if (typeof rest.content === 'string' && rest.content !== '') {
+      blocks.push({ type: 'text', text: rest.content });
+    }
+    // cr-98：单次请求物化字节封顶——超限附件降级溢出行（历史图每轮重编码进
+    // 请求体，不封顶撞网关 413 后会话永久无法完成任何请求）
+    let mediaBytes = 0;
+    const kept: Array<{ a: CompletionsAttachment; data: string | undefined }> = [];
+    for (const a of usable.slice(0, MAX_ATTACHMENTS_PER_MESSAGE)) {
+      const data = await mediaDataOf(a, opts.resolveMedia, opts.signal);
+      const size = data !== undefined ? data.length : 0; // data: URL ≈ base64 后字节
+      if (mediaBytes + size > MAX_MATERIALIZED_MEDIA_BYTES) {
+        overflow += 1;
+        continue;
+      }
+      mediaBytes += size;
+      kept.push({ a, data });
+    }
+    for (const { a, data } of kept) {
+      blocks.push(await opts.toBlock(a, data));
+      if (opts.mediaRefsOut !== undefined) opts.mediaRefsOut.push(a.ref);
+    }
+    if (bad.length > 0) {
+      blocks.push({
+        type: 'text',
+        text: `[${bad.length} 个附件已跳过（此前发送被 provider 拒绝，改用文本占位）: ${bad.map((a) => a.filename ?? a.ref).join('、')}]`,
+      });
+    }
+    if (overflow > 0) {
+      blocks.push({ type: 'text', text: `[其余 ${overflow} 个附件未发送（超出单条 ${MAX_ATTACHMENTS_PER_MESSAGE} 上限）]` });
+    }
+    out.push(blocks.length > 0 ? { ...rest, content: blocks } : rest);
+  }
+  return out;
+}
+
+/** 词表内附件判别（kind ∈ image/video/file 且 ref 非空串）——词表外项过滤，不进块也不炸 */
+function isAttachment(a: unknown): a is CompletionsAttachment {
+  if (a === null || typeof a !== 'object') return false;
+  const { kind, ref } = a as { kind?: unknown; ref?: unknown };
+  return (kind === 'image' || kind === 'video' || kind === 'file') && typeof ref === 'string' && ref !== '';
+}
+
+/**
+ * 附件媒体数据（骨架统一取数，toBlock 只消费）：http(s) 引用直传 ref；workspace
+ * 引用经 resolveMedia 物化（未注入 / 抛错 → undefined = 降级占位）；video 是
+ * 「仅 URL 引用」kind（M4：视频过大不做 base64）——workspace 视频不取数。
+ */
+async function mediaDataOf(
+  a: CompletionsAttachment,
+  resolveMedia: CompletionsOptions['resolveMedia'],
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (/^https?:\/\//i.test(a.ref)) return a.ref;
+  if (a.kind === 'video' || resolveMedia === undefined) return undefined;
+  try {
+    return await resolveMedia(a.ref, signal);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 物化失败降级文案（cr-1470）：「无法加载」读作瞬时故障——模型会反复
+ * 重试读取；事实是文件缺失/越界/超限（workspace 物化 resolver 只在拿
+ * 得到文件时才返回值），重试无意义。降级块写成不可重试事实 + 处置指
+ * 引，失效附件不再毒化回放上下文（每轮重放都降级为同一句陈述，模型
+ * 读到即「翻页继续」而非「修它」）。
+ * cr-1704：占位自带回放语境——附件每轮按文件现状重新物化；注入时正常、之后
+ * 文件被删/清理的图，后续轮恒为本占位，且与同消息里持久的「已注入」回执
+ *（read_image 注入文）并置。只写「文件缺失」时模型把两行读成系统异常上报
+ *（现场：模型自删临时图后的收尾轮）。协议库共用（anthropic 侧同文案）。
+ */
+export function unavailableText(kindLabel: string, a: CompletionsAttachment): string {
+  const name = a.filename ?? a.ref;
+  return `[${kindLabel}不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: ${name}]`;
+}
+
+/**
+ * 单附件 → OpenAI 兼容 content 块（骨架 toBlock 回调；data 语义见
+ * materializeAttachments）。按 kind 分发（M4）：image → image_url（http 直传 /
+ * data:，带 detail）；video → video_url（仅 URL——GLM 形状，workspace 引用降级
+ * 占位）；file → file 块（http → file_url；data: → file_data）。取不到数据 →
+ * 不可用占位（单附件缺失不炸整轮请求）。
+ */
+function toOpenAIContentPart(a: CompletionsAttachment, data: string | undefined): CompletionsContentPart {
+  if (a.kind === 'image') {
+    return data !== undefined
+      ? { type: 'image_url', image_url: { url: data, ...(a.detail ? { detail: a.detail } : {}) } }
+      : { type: 'text', text: unavailableText('图片', a) };
+  }
+  if (a.kind === 'video') {
+    // GLM video_url 仅收 URL（≤200M 的 mp4/mkv/mov）；workspace 引用
+    // 不做 base64（体积不可行）——降级占位
+    return data !== undefined
+      ? { type: 'video_url', video_url: { url: data } }
+      : { type: 'text', text: `[视频仅支持 URL 引用: ${a.filename ?? a.ref}]` };
+  }
+  // file：http → file_url；data: → file_data（GLM 形状）
+  if (data === undefined) return { type: 'text', text: unavailableText('文件', a) };
+  const file = a.filename ? { filename: a.filename } : {};
+  return /^https?:\/\//i.test(a.ref)
+    ? { type: 'file', file: { file_url: data, ...file } }
+    : { type: 'file', file: { file_data: data, ...file } };
+}
+
 
 export class OpenAICompletions {
   private readonly apiKey?: string;
@@ -383,142 +549,26 @@ export class OpenAICompletions {
   }
 
   /**
-   * attachments 物化/剥离（传输边界，构造请求体前的唯一变换）：
-   *   · 无任何 attachments → 原样返回（既有请求体字节不变）；
-   *   · 视觉模型（visionModels 命中）+ user 消息 → content 物化为块数组，
-   *     按 kind 分发：image → image_url（http 直传 / resolveMedia → data:）
-   *     ；video → video_url（仅 http——视频过大不做 base64）；file →
-   *     file 块（http → file_url；workspace → resolveMedia → file_data）。
-   *     物化失败降级文本占位块（单附件缺失不炸整轮请求）；单条消息超出
-   *     50 个附件的部分降级为溢出行（与 deliver 入口上限对齐）；
-   *   · 非视觉模型 / 非 user 角色 → 剥离 attachments 保留原 content
-   *     （DeepSeek/GLM 的非视觉模型收到媒体块即 400；图片仅 user 位合法）。
-   * attachments 键本身永不进 body（GLM 消息对象 additionalProperties:false）。
+   * attachments 物化/剥离（委托协议无关骨架 materializeAttachments——门控、
+   * 剥离、cr-1472 坏引用、50 上限、cr-98 字节封顶同源；块形状 = OpenAI 兼容
+   * image_url / video_url / file，见 toOpenAIContentPart）
    */
-  private async materializeMessages(
+  private materializeMessages(
     model: string | undefined,
     messages: CompletionsMessage[],
     signal?: AbortSignal,
     /** 出参：本次真正进体的媒体 ref（cr-1472 失败归因用） */
     mediaRefsOut?: string[],
   ): Promise<CompletionsMessage[]> {
-    if (!messages.some((m) => Array.isArray(m.attachments) && m.attachments.length > 0)) {
-      return messages;
-    }
-    const vision = model !== undefined && this.modelAcceptsImages(model);
-    const out: CompletionsMessage[] = [];
-    for (const m of messages) {
-      const { attachments: _attachments, ...rest } = m;
-      const atts = (Array.isArray(_attachments) ? _attachments : []).filter(
-        (a) =>
-          ((a as { kind: string }).kind === 'image'
-            || (a as { kind: string }).kind === 'video'
-            || (a as { kind: string }).kind === 'file') &&
-          typeof a.ref === 'string' &&
-          a.ref !== '',
-      );
-      if (atts.length === 0 || !vision || m.role !== 'user') {
-        out.push(rest); // 剥离路径：content 原样（[附件] 路径文本行兜底）
-        continue;
-      }
-      // cr-1472：已知坏引用直接跳过（此前已坐实触发 provider 400）
-      const bad = atts.filter((a) => this.badMediaRefs.has(a.ref));
-      const usable = atts.filter((a) => !this.badMediaRefs.has(a.ref));
-      let overflow = usable.length > MAX_ATTACHMENTS_PER_MESSAGE ? usable.length - MAX_ATTACHMENTS_PER_MESSAGE : 0;
-      const blocks: CompletionsContentPart[] = [];
-      if (typeof rest.content === 'string' && rest.content !== '') {
-        blocks.push({ type: 'text', text: rest.content });
-      }
-      let mediaBytes = 0;
-      const kept: CompletionsAttachment[] = [];
-      for (const a of usable.slice(0, MAX_ATTACHMENTS_PER_MESSAGE)) {
-        const url = /^https?:\/\//i.test(a.ref) ? a.ref : await this.resolveMediaRef(a.ref, signal);
-        const size = url !== undefined ? url.length : 0; // data: URL ≈ base64 后字节
-        if (mediaBytes + size > MAX_MATERIALIZED_MEDIA_BYTES) {
-          overflow += 1;
-          continue;
-        }
-        mediaBytes += size;
-        kept.push(a);
-      }
-      for (const a of kept) {
-        blocks.push(await this.materializeAttachment(a, signal));
-        if (mediaRefsOut !== undefined) mediaRefsOut.push(a.ref);
-      }
-      if (bad.length > 0) {
-        blocks.push({
-          type: 'text',
-          text: `[${bad.length} 个附件已跳过（此前发送被 provider 拒绝，改用文本占位）: ${bad.map((a) => a.filename ?? a.ref).join('、')}]`,
-        });
-      }
-      if (overflow > 0) {
-        blocks.push({ type: 'text', text: `[其余 ${overflow} 个附件未发送（超出单条 ${MAX_ATTACHMENTS_PER_MESSAGE} 上限）]` });
-      }
-      out.push(blocks.length > 0 ? { ...rest, content: blocks } : rest);
-    }
-    return out;
+    return materializeAttachments(messages, {
+      vision: model !== undefined && modelMatchesPatterns(model, this.visionModels),
+      badRefs: this.badMediaRefs,
+      resolveMedia: this.resolveMediaImpl,
+      signal,
+      mediaRefsOut,
+      toBlock: toOpenAIContentPart,
+    }) as Promise<CompletionsMessage[]>;
   }
-
-  /**
-   * 物化失败降级文案（cr-1470）：「无法加载」读作瞬时故障——模型会反复
-   * 重试读取；事实是文件缺失/越界/超限（workspace 物化 resolver 只在拿
-   * 得到文件时才返回值），重试无意义。降级块写成不可重试事实 + 处置指
-   * 引，失效附件不再毒化回放上下文（每轮重放都降级为同一句陈述，模型
-   * 读到即「翻页继续」而非「修它」）。
-   * cr-1704：占位自带回放语境——附件每轮按文件现状重新物化；注入时正常、之后
-   * 文件被删/清理的图，后续轮恒为本占位，且与同消息里持久的「已注入」回执
-   *（read_image 注入文）并置。只写「文件缺失」时模型把两行读成系统异常上报
-   *（现场：模型自删临时图后的收尾轮）。
-   */
-  private unavailableText(kindLabel: string, a: CompletionsAttachment): string {
-    const name = a.filename ?? a.ref;
-    return `[${kindLabel}不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: ${name}]`;
-  }
-
-  /** 单附件物化（失败 → 降级文本占位块，不炸整轮请求） */
-  private async materializeAttachment(
-    a: CompletionsAttachment,
-    signal?: AbortSignal,
-  ): Promise<CompletionsContentPart> {
-    const isHttp = /^https?:\/\//i.test(a.ref);
-    if (a.kind === 'image') {
-      const url = isHttp ? a.ref : await this.resolveMediaRef(a.ref, signal);
-      return url !== undefined
-        ? { type: 'image_url', image_url: { url, ...(a.detail ? { detail: a.detail } : {}) } }
-        : { type: 'text', text: this.unavailableText('图片', a) };
-    }
-    if (a.kind === 'video') {
-      // GLM video_url 仅收 URL（≤200M 的 mp4/mkv/mov）；workspace 引用
-      // 不做 base64（体积不可行）——降级占位
-      return isHttp
-        ? { type: 'video_url', video_url: { url: a.ref } }
-        : { type: 'text', text: `[视频仅支持 URL 引用: ${a.filename ?? a.ref}]` };
-    }
-    // file：http → file_url；workspace → resolveMedia 物化 file_data（GLM 形状）
-    if (isHttp) {
-      return { type: 'file', file: { file_url: a.ref, ...(a.filename ? { filename: a.filename } : {}) } };
-    }
-    const data = await this.resolveMediaRef(a.ref, signal);
-    return data !== undefined
-      ? { type: 'file', file: { file_data: data, ...(a.filename ? { filename: a.filename } : {}) } }
-      : { type: 'text', text: this.unavailableText('文件', a) };
-  }
-
-  /** 媒体引用解析（未注入/抛错 → undefined = 降级占位） */
-  private async resolveMediaRef(ref: string, signal?: AbortSignal): Promise<string | undefined> {
-    if (this.resolveMediaImpl === undefined) return undefined;
-    try {
-      return await this.resolveMediaImpl(ref, signal);
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** 视觉模型判定：精确 > 前缀（m- / m/，与 llm 路由同款）> 通配 '*' */
-  private modelAcceptsImages(model: string): boolean {
-    return modelMatchesPatterns(model, this.visionModels);
-  }
-
   /**
    * GET /models 模型发现（OpenAI 兼容清单端点）。
    * api_key 为传输层键（单次覆盖构造默认，同 stream 语义）；返回条目

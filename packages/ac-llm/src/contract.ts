@@ -14,14 +14,18 @@ type LlmRole = 'system' | 'user' | 'assistant' | 'tool';
 /**
  * 多模态附件（视觉输入一期 + M4 词表扩展）——消息旁挂的**引用**，不内联
  * base64：信封/落盘/事件/审计全链只携带几十字节的 ref，base64 物化收敛在
- * provider 适配层（ac-openai-completions 构造请求体时），与 api_key/meta
+ * provider 适配层（ac-openai-completions / ac-anthropic-completions 构造请求体
+ * 时，物化/剥离骨架 materializeAttachments 两者同源），与 api_key/meta
  * 同属"传输层键"约定——落盘与回放天然零膨胀、前缀缓存不受污染。
  * ref 词表：http(s) URL 直传 provider；其余（workspace 相对路径，如
  * `files/<agent>/_tmp/x.png`）由适配层 resolveMedia 读文件物化为
- * data: base64 URL。kind 词表（M4）：
- *   · image —— image_url 块（DeepSeek/GLM 通用；GLM-4V-Flash 仅 URL）；
+ * data: base64 URL。kind 词表（M4）→ 各协议原生块：
+ *   · image —— OpenAI 兼容 image_url 块（DeepSeek/GLM 通用；GLM-4V-Flash 仅
+ *     URL）；Anthropic image 块（http → source.url；data: → source.base64）；
  *   · video —— video_url 块（GLM 形状；仅 http(s) 引用——视频过大不做 base64）；
- *   · file  —— file 块（GLM 形状 {file_url|file_data, filename}）。
+ *     Anthropic 无视频输入面 → 文本占位；
+ *   · file  —— file 块（GLM 形状 {file_url|file_data, filename}）；Anthropic
+ *     document 块（仅 PDF，cr-1909）。
  */
 export interface LlmImageAttachment {
   kind: 'image';
@@ -57,9 +61,10 @@ export interface LlmMessage {
   name?: string;
   tool_call_id?: string;
   /**
-   * 多模态附件引用：provider 适配层物化为 OpenAI/GLM 形状的 content 块
-   * （image_url / video_url / file）；非视觉模型一律剥离（纯文本路径）。
-   * 索引签名本可透传——显式声明使契约可发现、消费方可类型化。
+   * 多模态附件引用：provider 适配层物化为协议原生 content 块（OpenAI/GLM：
+   * image_url / video_url / file；Anthropic：image / document）；非视觉模型
+   * 一律剥离（纯文本路径，fail-closed）。索引签名本可透传——显式声明使契约
+   * 可发现、消费方可类型化。
    */
   attachments?: LlmAttachment[];
   [key: string]: unknown;

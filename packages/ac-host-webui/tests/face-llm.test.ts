@@ -59,6 +59,29 @@ describe('模型发现面', () => {
     expect(seen[0]).toEqual({ url: 'https://demo.example/v1/models', auth: 'Bearer sk-1' });
   });
 
+  it('probe-models anthropic + authHeader=authorization（cr-1910）：GET /v1/models 带 Bearer、无 x-api-key；注册路径 llm/models 同口径', async () => {
+    writeCredential(DATA_ROOT, deriveKey(machineMaterial()), credentialKey(GLOBAL_AGENT_ID, 'POOL:gw'), 'sk-gw');
+    try {
+      const seen: Array<{ url: string; auth: string; xkey: string }> = [];
+      globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> } = {}) => {
+        seen.push({ url: String(url), auth: init.headers?.authorization ?? '', xkey: init.headers?.['x-api-key'] ?? '' });
+        return new Response(JSON.stringify({ data: [{ id: 'claude-a' }] }), { status: 200 });
+      }) as unknown as typeof fetch;
+      const handlers = collect(configCtx({ gw: { base_url: 'https://gw.example', protocol: 'anthropic', authHeader: 'authorization' } }));
+      const free = await handlers.get('llm/probe-models')!({ base_url: 'https://gw.example', protocol: 'anthropic', api_key: 'sk-gw', auth_header: 'authorization' }) as Discovered;
+      expect(free.models).toEqual(['claude-a']);
+      await handlers.get('llm/models')!({ name: 'gw' });
+      expect(seen).toHaveLength(2);
+      for (const s of seen) {
+        expect(s.url).toBe('https://gw.example/v1/models?limit=1000');
+        expect(s.auth).toBe('Bearer sk-gw');
+        expect(s.xkey).toBe('');
+      }
+    } finally {
+      fs.rmSync(DATA_ROOT, { recursive: true, force: true });
+    }
+  });
+
   it('probe-models：按协议分发（cr-1881）——gemini 走 /v1beta/models + x-goog-api-key（inputTokenLimit 进 modelMeta）、ollama 走 /api/tags 免鉴权；data 缺席的 { models: [{ name }] } 形态按 openai-compat 兼容；authHeader / headers（string 值项）透传', async () => {
     const seen: Array<{ url: string; headers: Record<string, string> }> = [];
     globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> }) => {
@@ -177,16 +200,49 @@ describe('视觉能力探测面（llm/probe-vision——cr-1580 补注册）', (
     }
   });
 
-  it('参数与连接校验 fail-loud：models 缺失 / base_url 非 http(s) / 连接不存在 / 缺 base_url / 非 openai-compat 协议', async () => {
+  it('注册路径 anthropic 协议（cr-1910）：按协议直构 AnthropicCompletions 探测——/v1/messages + 原生 image 块；authHeader=authorization → Bearer（否则 x-api-key）', async () => {
+    writeCredential(DATA_ROOT, deriveKey(machineMaterial()), credentialKey(GLOBAL_AGENT_ID, 'POOL:claude'), 'sk-ant');
+    writeCredential(DATA_ROOT, deriveKey(machineMaterial()), credentialKey(GLOBAL_AGENT_ID, 'POOL:claude2'), 'sk-ant');
+    try {
+      const seen = stubProbeFetch({ 'c-text': 400, 'c-auth': 401 });
+      const handlers = collect(configCtx({
+        claude: { base_url: 'https://gw.example', protocol: 'anthropic', authHeader: 'authorization' },
+        claude2: { base_url: 'https://api.anthropic.com', protocol: 'anthropic' },
+      }));
+
+      const probe = handlers.get('llm/probe-vision')!;
+      const out = await probe({ provider: 'claude', models: ['c-v', 'c-text', 'c-auth'] }) as { results: Record<string, boolean | null> };
+      expect(out.results).toEqual({ 'c-v': true, 'c-text': false, 'c-auth': null });
+      expect(seen).toHaveLength(3);
+      for (const s of seen) {
+        expect(s.url).toBe('https://gw.example/v1/messages');
+        expect(s.headers.authorization).toBe('Bearer sk-ant');
+        expect(s.headers['x-api-key']).toBeUndefined();
+        expect(s.headers['anthropic-version']).toBe('2023-06-01');
+        expect(s.body.stream).toBe(false);
+        expect(s.body.max_tokens).toBe(1);
+        expect(s.body.messages[0].content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/png' } });
+      }
+      // authHeader 缺省 → 标准 x-api-key（无 Bearer）
+      const out2 = await probe({ provider: 'claude2', models: ['c-v'] }) as { results: Record<string, boolean | null> };
+      expect(out2.results).toEqual({ 'c-v': true });
+      expect(seen[3].headers['x-api-key']).toBe('sk-ant');
+      expect(seen[3].headers.authorization).toBeUndefined();
+    } finally {
+      fs.rmSync(DATA_ROOT, { recursive: true, force: true });
+    }
+  });
+
+  it('参数与连接校验 fail-loud：models 缺失 / base_url 非 http(s) / 连接不存在 / 缺 base_url / 无探测实现的协议（gemini）', async () => {
     const handlers = collect(configCtx({
       solo: {},
-      anthropic: { base_url: 'https://a.example', protocol: 'anthropic' },
+      gemini: { base_url: 'https://g.example', protocol: 'gemini' },
     }));
     const probe = handlers.get('llm/probe-vision')!;
     await expect(probe({ base_url: 'https://x' })).rejects.toThrow(/参数 models 缺失/);
     await expect(probe({ base_url: 'ftp://x', models: ['a'] })).rejects.toThrow(/http\(s\)/);
     await expect(probe({ provider: 'ghost', models: ['a'] })).rejects.toThrow(/连接不存在/);
     await expect(probe({ provider: 'solo', models: ['a'] })).rejects.toThrow(/缺 base_url/);
-    await expect(probe({ provider: 'anthropic', models: ['a'] })).rejects.toThrow(/视觉探测/);
+    await expect(probe({ provider: 'gemini', models: ['a'] })).rejects.toThrow(/视觉探测/);
   });
 });
