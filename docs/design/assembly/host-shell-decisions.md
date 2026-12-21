@@ -521,6 +521,10 @@ menu-assembly.md §四/§七。
 
 # 〈会话结构性工具归骨架：submit〉（2026-12-21，cr-1918）
 
+> 通则化评估待裁决（cr-1921）：本判例只看了 submit 一个样本；同属性工具
+> （session_digest / help）的可见性机制与落位分歧见
+> [tool-visibility-dimensions-survey.md](../platform/tool-visibility-dimensions-survey.md)。
+
 **裁决**：可见性由会话快照决定、不经 Agent 菜单授予的工具是**会话结构性工具**，归
 壳骨架行注册（`ac-submit` → shell.yml `submit` 行）；menu-assembly.md §2.1「骨架行
 不得注册工具面」收窄为「不得注册 **Agent 装备类**工具面」。判据 = **菜单层能否表达
