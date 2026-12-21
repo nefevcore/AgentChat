@@ -1,6 +1,6 @@
 {
- "scannedHead": "ddd184911999fafaaf9dbcb35fcddeba8f33b67d",
- "generatedAt": "2026-12-21T11:34:00.536Z",
+ "scannedHead": "77ee22654069dcbdfff77c46288fa4658c0250db",
+ "generatedAt": "2026-12-21T11:40:21.018Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12299,6 +12299,11 @@
     "sha": "13a9f868d37ae04ba2e39cc6e55a65a007ab1b0a",
     "date": "2026-12-16",
     "subject": "feat(webui): cr-1792 会话顶栏控件风格统一——32px 命中盒/--r-sm 圆角/16px lucide 图标/--bg-hover hover；模式徽标中性化；任务 chip 去青蓝紫硬编码；占用环常态改主色 + 状态小字走墨色档；下拉/返回/更多菜单同语言并补键盘与展开语义"
+   },
+   {
+    "sha": "83280a37e20271b0f38bd34906a964e2af7d77ad",
+    "date": "2026-12-21",
+    "subject": "refactor(webui): cr-1911 退役会话头前台 / 任务身份徽章——ui-tickets 撤 conversation:header-widget#speaker(5)（删 SpeakerChip.vue，行剩三席，webui.yml v13）；左栏前台树已陈述同一信息，头部右侧只留 cr-1792 控件组"
    }
   ],
   "1793": [
@@ -13642,6 +13647,11 @@
     "sha": "1153a56add7a6769c6458c50988523b8f7a92692",
     "date": "2026-12-21",
     "subject": "feat(llm): cr-1909/cr-1910 anthropic 协议图片送达（attachments 物化骨架单源 + 原生 image/document 块 + 400 媒体自愈）+ authHeader 可配 + 视觉探测按协议分发"
+   },
+   {
+    "sha": "4a21d12b6e748d516fde6b5d76ac7b3d0cc08890",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 1153a56a 同步（cr-1909/1910 功能提交入反向索引）"
    }
   ],
   "1910": [
@@ -13649,6 +13659,25 @@
     "sha": "1153a56add7a6769c6458c50988523b8f7a92692",
     "date": "2026-12-21",
     "subject": "feat(llm): cr-1909/cr-1910 anthropic 协议图片送达（attachments 物化骨架单源 + 原生 image/document 块 + 400 媒体自愈）+ authHeader 可配 + 视觉探测按协议分发"
+   }
+  ],
+  "1911": [
+   {
+    "sha": "77ee22654069dcbdfff77c46288fa4658c0250db",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1911 收口 done + cr-1912 登记攒批（功能提交 83280a37：cr-1911）"
+   },
+   {
+    "sha": "83280a37e20271b0f38bd34906a964e2af7d77ad",
+    "date": "2026-12-21",
+    "subject": "refactor(webui): cr-1911 退役会话头前台 / 任务身份徽章——ui-tickets 撤 conversation:header-widget#speaker(5)（删 SpeakerChip.vue，行剩三席，webui.yml v13）；左栏前台树已陈述同一信息，头部右侧只留 cr-1792 控件组"
+   }
+  ],
+  "1912": [
+   {
+    "sha": "77ee22654069dcbdfff77c46288fa4658c0250db",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1911 收口 done + cr-1912 登记攒批（功能提交 83280a37：cr-1911）"
    }
   ]
  }
