@@ -1,6 +1,6 @@
 {
- "scannedHead": "3659ff413a26937f605827e20673b0309269dacd",
- "generatedAt": "2026-12-21T13:19:58.469Z",
+ "scannedHead": "f9c545879a6c3ba9ceeb8aa3e704e2ed694cc921",
+ "generatedAt": "2026-12-21T14:51:34.054Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13821,6 +13821,30 @@
     "sha": "b6ce380b6dfbeb76629aa705bc6112aa4b3ae9d8",
     "date": "2026-12-21",
     "subject": "fix(webui): cr-1917 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底——直设半透明 tint 与行 tint 叠成深块"
+   },
+   {
+    "sha": "f1a9428d3d4961694764e4d4bc5a6b1db7ec4638",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 b6ce380b 同步（cr-1917 功能提交入反向索引）"
+   }
+  ],
+  "1918": [
+   {
+    "sha": "f9c545879a6c3ba9ceeb8aa3e704e2ed694cc921",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1918 / cr-1919 收口 done（cr-1919 功能提交 ec1da5fa：abap-dev 模板补 skill 行；cr-1918 功能提交待其作者——此处只落台账行）"
+   }
+  ],
+  "1919": [
+   {
+    "sha": "f9c545879a6c3ba9ceeb8aa3e704e2ed694cc921",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1918 / cr-1919 收口 done（cr-1919 功能提交 ec1da5fa：abap-dev 模板补 skill 行；cr-1918 功能提交待其作者——此处只落台账行）"
+   },
+   {
+    "sha": "ec1da5fa8e8024e4c1ebeca5085cd80795b174c7",
+    "date": "2026-12-21",
+    "subject": "feat(preset): cr-1919 abap-dev 预设模板补 skill 行——技能是基础面而非可选附加；standard/creator 均带 skill，abap-dev（通用开发面 + ADT）无理由例外。模板源 rows 补 skill + description 同步；__abap_dev__ 活体 agent.patch.yml 同步补装（workspace 不入库）"
    }
   ]
  }
