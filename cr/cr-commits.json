@@ -1,6 +1,6 @@
 {
- "scannedHead": "f64fb9bc3a0ce88b56e05cb900f198a330828bb5",
- "generatedAt": "2026-12-21T01:30:49.459Z",
+ "scannedHead": "028877524e21f08174770a709662acd456e2f058",
+ "generatedAt": "2026-12-21T06:34:50.165Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13510,6 +13510,11 @@
     "sha": "326649c39622dd2fab5d337450ed05345daf2990",
     "date": "2026-12-20",
     "subject": "chore(cr): cr-1890~1898 台账收口（前台 reception 面板系列 done · #inbound #reception；cr-1895 drop →cr-1898）+ cr-commits 投影同步 （功能提交 d8aba699〔cr-1890~1897 前台会话入口系列〕与 d7db89c5〔cr-1898 channel:webui 运营者前台虚拟通道〕入反向索引）"
+   },
+   {
+    "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
+    "date": "2026-12-21",
+    "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
    }
   ],
   "1899": [
@@ -13539,6 +13544,11 @@
     "sha": "20abf584287d101ecb901fa9a449f0c2d861fdfb",
     "date": "2026-12-20",
     "subject": "chore(cr): cr-commits 投影随 7dcd1367 同步（cr-1900 功能提交 978dccc6 入反向索引）"
+   },
+   {
+    "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
+    "date": "2026-12-21",
+    "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
    }
   ],
   "1901": [
@@ -13546,6 +13556,18 @@
     "sha": "f64fb9bc3a0ce88b56e05cb900f198a330828bb5",
     "date": "2026-12-21",
     "subject": "chore(cr): 台账 cr-1901~1906 攒批（cr-1905 功能提交 07057572）"
+   }
+  ],
+  "1902": [
+   {
+    "sha": "028877524e21f08174770a709662acd456e2f058",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1907/1908 攒批（功能提交 43073526：cr-1902/1906/1907/1908）"
+   },
+   {
+    "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
+    "date": "2026-12-21",
+    "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
    }
   ],
   "1903": [
@@ -13572,6 +13594,37 @@
     "sha": "07057572f50464040ac47f469f33d675dc5f1bb7",
     "date": "2026-12-21",
     "subject": "fix(web-fetch): cr-1905 错误面——本地回落展开 err.cause（fetch failed → ENOTFOUND/ECONNRESET/证书错）+ 超时显式文案；DeepSeek 404 与站点 404 上游同文案，错误结构化（DeepseekFetchError/LocalFetchError）后按本地结果交叉归因，回落成功时 fallbackReason 不再把 (404) 当状态事实"
+   },
+   {
+    "sha": "c6adf4d2258644b0864d67c9ef2dfa0511d9c9f4",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 f64fb9bc 同步（cr-1905 功能提交 07057572 入反向索引）"
+   }
+  ],
+  "1906": [
+   {
+    "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
+    "date": "2026-12-21",
+    "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
+   }
+  ],
+  "1907": [
+   {
+    "sha": "028877524e21f08174770a709662acd456e2f058",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1907/1908 攒批（功能提交 43073526：cr-1902/1906/1907/1908）"
+   },
+   {
+    "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
+    "date": "2026-12-21",
+    "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
+   }
+  ],
+  "1908": [
+   {
+    "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
+    "date": "2026-12-21",
+    "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
    }
   ]
  }
