@@ -1938,4 +1938,5 @@
 - 【cr-1917 2026-12-21 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底（code-bg 实底 + 单层语义 tint）——直设半透明 tint 与行 tint 叠成深块】
 - 【cr-1918 2026-12-21 submit 工具行：任务会话（subagent / reception 委派 worker）显式提交产出——loop 认 ToolResult.submit 即收束、终稿 = 提交载荷、run-end 行落 submission、消费面（SubagentReply / 结束通知 / read_conversation）带 submitted 标记（缺席即异常：completed 且无提交 = 未确认完成）】
 - 【cr-1919 2026-12-21 abap-dev 预设模板补 skill 行（技能是基础面）+ __abap_dev__ 活体补装】
+- 【cr-1920 2026-12-21 subagent 工具继承路径对齐文案：不传 tools 时缺省拒 subagent 行（子孙不再可见，run_code 按父工具模式继承——tc-programmatic 子保留入口且 SDK 投影按收窄后行集）；spawn 对错位参数 mode/timeout_s 给纠错 note；spawn/await 文案改「后台子不等 await、await 仅兜底」（真机：await 回执与完成回执双份注入）】
 

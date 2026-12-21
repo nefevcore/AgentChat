@@ -1,6 +1,6 @@
 {
- "scannedHead": "f9c545879a6c3ba9ceeb8aa3e704e2ed694cc921",
- "generatedAt": "2026-12-21T14:51:34.054Z",
+ "scannedHead": "09a6444929436be390a42777a0d36ea7aad4f659",
+ "generatedAt": "2026-12-21T15:38:43.841Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13833,6 +13833,11 @@
     "sha": "f9c545879a6c3ba9ceeb8aa3e704e2ed694cc921",
     "date": "2026-12-21",
     "subject": "chore(cr): 台账 cr-1918 / cr-1919 收口 done（cr-1919 功能提交 ec1da5fa：abap-dev 模板补 skill 行；cr-1918 功能提交待其作者——此处只落台账行）"
+   },
+   {
+    "sha": "09a6444929436be390a42777a0d36ea7aad4f659",
+    "date": "2026-12-21",
+    "subject": "feat(session): cr-1918 submit 工具行——任务会话显式提交产出 + cr-1920 继承路径对齐"
    }
   ],
   "1919": [
@@ -13845,6 +13850,18 @@
     "sha": "ec1da5fa8e8024e4c1ebeca5085cd80795b174c7",
     "date": "2026-12-21",
     "subject": "feat(preset): cr-1919 abap-dev 预设模板补 skill 行——技能是基础面而非可选附加；standard/creator 均带 skill，abap-dev（通用开发面 + ADT）无理由例外。模板源 rows 补 skill + description 同步；__abap_dev__ 活体 agent.patch.yml 同步补装（workspace 不入库）"
+   },
+   {
+    "sha": "d5c9f9eb88d2614b193652a36b5cd75f2745d46d",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 ec1da5fa 同步（cr-1919 功能提交入反向索引）"
+   }
+  ],
+  "1920": [
+   {
+    "sha": "09a6444929436be390a42777a0d36ea7aad4f659",
+    "date": "2026-12-21",
+    "subject": "feat(session): cr-1918 submit 工具行——任务会话显式提交产出 + cr-1920 继承路径对齐"
    }
   ]
  }
