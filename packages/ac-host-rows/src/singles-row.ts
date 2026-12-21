@@ -95,7 +95,7 @@ export interface SingleView {
   lastActivity?: string;
   /** 发起方（cr-1890：RPC 读面自注册表条目的分向词并入——'user' = 用户开的会话 /
    *  'agent:<id>' = Agent 或通道开的任务 / 判定会话；前端据此区分「我」与「介入」
-   *  气泡、前台 / 任务身份 chip。缺席 = cr-1368 前存量，按用户会话呈现）。词形
+   *  气泡、输入上下文 chip。缺席 = cr-1368 前存量，按用户会话呈现）。词形
    *  agent:inbound-<key> = 前台判定会话（ac-agents-core isReceptionSessionOrigin） */
   origin?: string;
 }

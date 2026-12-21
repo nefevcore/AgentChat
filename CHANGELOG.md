@@ -6,6 +6,9 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Changed（会话头退役前台 / 任务身份徽章——与左栏前台树重复，cr-1911）
+- 前台相关会话（判定会话 / 任务会话）的会话头右侧不再画身份徽章（判定会话「前台」、任务会话「任务」或「票短 id + 票状态」）——左侧前台树置顶判定会话、票叶 → 任务会话已陈述同一信息，头部右侧只留 cr-1792 统一的控件组（视图下拉 / 刷新 / 任务 chip / 占用环 / 更多菜单）。实现：`ac-client-ui-tickets` 撤 `conversation:header-widget#speaker(5)` 贡献（删 `SpeakerChip.vue`，行剩三席，webui.yml v13）；会话身份仍由标题「判定会话 · <判定者>」、介入气泡、输入上下文 chip 承载。信息损失点：票状态不再在头部常显（前台树叶仍在）；无票任务会话头部不再标「任务」。
+
 ### Added（anthropic 协议库鉴权头可配 + 视觉探测按协议分发——cr-1909 真机缺口，cr-1910）
 - 缺口：cr-1909 真机发现 GLM Coding Plan 的 Anthropic 兼容网关（`open.bigmodel.cn/api/anthropic`）只认 `Authorization: Bearer`，对标准 `x-api-key` 回 401「未收到 Authorization」——anthropic 库只有 `x-api-key` 一種头，走池配置只能靠连接 `headers` 塞明文 key 绕过（违反凭据不进 headers 纪律）。
 - `ac-anthropic-completions`：`AnthropicOptions.authHeader?: 'x-api-key' | 'authorization'`（缺省官方 `x-api-key`；`authorization` → `Bearer <key>`）——stream / listModels / probeVision 三面同一 `authHeaders` 拼装。与 openai 库「任意头名 + 裸值」不同：值域窄为两值，因为 authorization 头的 key 必须带 Bearer 前缀才有意义。新增 `probeVision`（1×1 PNG base64 image 块 + `max_tokens:1` 非流式，2xx true / 400 false / 其余 undefined；不经 stream() 故不触发 cr-1472 自愈）——探测图与 openai 库同一张（`PROBE_IMAGE_URL` 导出共用）。

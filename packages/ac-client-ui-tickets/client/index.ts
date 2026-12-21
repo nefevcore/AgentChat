@@ -10,8 +10,9 @@
 //     原 aux-sidebar 选区 'tickets'（注意力面板）随之退役——存量
 //     agentchat.auxPanel='tickets' 由 aux 选举回落（无该 id 候选 → 谓词选举）。
 //   · inject-card:view kind 'im-inbound'（placement timeline）——入站消息右侧气泡
-//   · conversation:header-widget order 5——前台 / 任务身份徽章（SpeakerChip）
 //   · conversation:composer-hint——输入上下文 chip（介入 · 不经判定 / → tk · steer）
+//     （cr-1911：会话头身份徽章席位 header-widget#speaker 退役——左栏前台树 / 会话
+//     列表已陈述会话身份，头部右侧只留 cr-1792 控件组）
 // 数据面 = ctx.rpc 契约（inbound/tickets——ac-inbound-row 宿主侧注册）；读面随本
 // 行装载常驻轮询（ticketsStore——面板未挂载时活动栏徽章也要在场）。后端行缺席
 // 或账停用 → 空态降级，不报错（双向可摘除）。
@@ -25,7 +26,6 @@ import { enterReceptionPanel } from './panelEntry.ts';
 
 const ReceptionPanelAsync = defineAsyncComponent(() => import('./ReceptionPanel.vue'));
 const InboundBubbleAsync = defineAsyncComponent(() => import('./InboundBubble.vue'));
-const SpeakerChipAsync = defineAsyncComponent(() => import('./SpeakerChip.vue'));
 const InterveneContextChipAsync = defineAsyncComponent(() => import('./InterveneContextChip.vue'));
 
 /** 前台 client 半边插件（boot graph 装载；宿主半边见 src/index.ts） */
@@ -33,7 +33,7 @@ export const ticketsClientPlugin = clientPlugin({
   name: 'ac-client-ui-tickets.client',
   inject: ['slots', 'rpc'],
   apply(ctx: ClientContext) {
-    // 读面常驻轮询（仅页面可见时 15s；面板 / 徽章 / 身份 chip 共读）——随行卸载停止
+    // 读面常驻轮询（仅页面可见时 15s；面板 / 徽章 / 输入 chip 共读）——随行卸载停止
     ctx.effect(() => ticketsStore().start(ctx.rpc));
     // 前台树：主侧边栏域面板选举席贡献（PrimarySidebarHost 按 ui.primaryPanel 选举）
     ctx.slots.inject('primary-sidebar:domain', () =>
@@ -67,14 +67,6 @@ export const ticketsClientPlugin = clientPlugin({
         component: InboundBubbleAsync,
         priority: 0,
         meta: { def: inboundView },
-      }),
-    );
-    // 会话头身份徽章（前台 / 任务）——order 5：在 jobs chip（10）/ Token 仪表（20）之前
-    ctx.slots.inject('conversation:header-widget', () =>
-      ctx.slots.register('conversation:header-widget', {
-        id: 'webui-domain-tickets.speaker',
-        component: SpeakerChipAsync,
-        order: 5,
       }),
     );
     // 输入上下文 chip（介入 · 不经判定 / → tk · steer）

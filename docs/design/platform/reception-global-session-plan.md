@@ -1,7 +1,7 @@
 # 判定会话全局化（reception 全局单会话）
 
 > 性质：实施计划——判定会话从「每通道（userIsolation 时每 openid）一条」收敛为全局一条：职位属性上提、入口属性留通道、跨源不并批、通道与判定会话生命周期解耦、前台树改形。
-> 状态：现行 · cr-1899 2026-12-20 计划成文 · **cr-1900 2026-12-20 B1–B4 实施完毕**（落地偏离与核对项结论见文末「实施记录」）
+> 状态：现行 · cr-1899 2026-12-20 计划成文 · **cr-1900 2026-12-20 B1–B4 实施完毕**（落地偏离与核对项结论见文末「实施记录」）· cr-1911 2026-12-21 §2.7 `SpeakerChip` 行整体退役（会话头身份徽章，§七 I10）
 > 读者：动 `ac-inbound-row` 判定会话键形 / `ac-client-ui-tickets` 前台树 / 通道配置 schema 的开发者。
 
 ## 一、背景与裁决
@@ -108,7 +108,7 @@
 | `reception[]` | 保留数组形态、恒 ≤ 1 条——`WireReception.channel` 改可选 |
 | `meta.enter`（`panelEntry.ts`） | 落单 uuid；「优先落运营者前台」分支退役 |
 | `InterveneContextChip` | 不再按 origin 的通道键判：webui 通道在场 → 「直达判定者 · 派活进账」；否则 warn「介入 · 不进账」 |
-| `SpeakerChip` | 通道标签改取消息行 payload 的通道字段（根不再对应唯一通道） |
+| `SpeakerChip` | 通道标签改取消息行 payload 的通道字段（根不再对应唯一通道）——cr-1911 整体退役（§七 I10） |
 
 ### 2.8 升级步骤（运营者）
 
@@ -189,5 +189,6 @@ B1–B4 同批落地。与本文规格的偏离（均为实施期核出的规格
 | I7 | `ChannelRuntime.channelLedger`（startChannel 铸的 ExternalLedgerWriter）从未被读——实际写卷走 `channelLedgerOf` 惰性铸造 | 删除（零冗余）；单卷 writer 改单实例字段，不再按 uuid 建 Map |
 | I8 | 判据② 豁免若拿缺省 `DEFAULT_RECEPTION_TOOLS`（本身干净）去校验，等于判据①永不生效 | `ensureReception` 只把**显式配置**的 `block.tools` 交给校验，缺省清单仅用于生效职位 |
 | I9 | 活数据根升级（§2.8）涉及删会话数据——不可逆 | 不由本 CR 自动执行：restart_host 前与运营者确认（哪条是测试会话、是否修剪 config.json）；loader 对旧 map 多条只 warn 不删 |
+| I10 | **cr-1911 2026-12-21**：§2.7 `SpeakerChip` 行（I6 去通道标签后只画「前台」/ 任务会话票短 id + 票状态）——运营者裁决：会话头右侧徽章与左栏前台树重复，退役 | 删 `SpeakerChip.vue` 与 `conversation:header-widget#speaker(5)` 贡献（ui-tickets 四席 → 三席）；详见 [reception-web-entry-plan.md](reception-web-entry-plan.md) §七 I18 |
 
 验证：`pnpm typecheck`（改动面 0 错，存量 5 错在他人在途文件）/ `pnpm webui:typecheck` / `pnpm check:deps` / 定向 eslint 0 错 / `gen-row-catalog`（globalConfig 声明变更）/ `pnpm test:unit` 全量（636 文件 5589 例）/ 定向 vitest ac-inbound-row 309 例、ac-host-rows singles-row、ac-client-ui-tickets、ac-client-ui-conversation session-role；`build:channel` + `webui:build` 双构建；宿主侧行改动 → `restart_host`。

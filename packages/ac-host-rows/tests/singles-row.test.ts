@@ -601,7 +601,7 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     expect(again.system).toBe('你是本次任务的执行者');
     expect(again.channel).toBe('qq@847A5B');
     expect(again.originConversation).toBe('user~alpha'); // cr-1846：登记面身份字段同受首见固化保护
-    // cr-1890：视图透传 origin（前端区分「我」/「介入」气泡与前台 / 任务身份 chip）
+    // cr-1890：视图透传 origin（前端区分「我」/「介入」气泡与输入上下文 chip）
     const view = await h.handlers.get('singles/get')!({ id: REG_SID }) as { single: { origin?: string } | null };
     expect(view.single?.origin).toBe('agent:alpha');
   });

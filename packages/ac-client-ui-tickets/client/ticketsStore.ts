@@ -3,7 +3,7 @@
 //
 // 注意力面板时代的「挂载即拉 + 15s 轮询」只服务面板自身；前台入口把等人中
 // 计数顶到活动栏徽章（面板未挂载也要在场）——读面随本行装载常驻轮询（仅
-// 页面可见时），面板 / 徽章 / 身份 chip / 输入 chip 共读同一份快照。
+// 页面可见时），面板 / 徽章 / 输入 chip 共读同一份快照。
 // 行卸载即停轮询；RPC 面不可用（后端行缺席）= 快照 null，各消费面空态降级。
 // ============================================================
 import { computed, ref, type ComputedRef, type Ref } from 'vue';
@@ -24,10 +24,8 @@ export interface TicketsStore {
   tickets: ComputedRef<WireTicket[]>;
   /** 等人中票数（活动栏徽章源） */
   waitingCount: ComputedRef<number>;
-  /** 会话 → 票（身份 chip / 输入 chip：该会话属于哪张票） */
+  /** 会话 → 票（输入 chip / 入口策略：该会话属于哪张票） */
   ticketOf(conversationId: string): WireTicket | undefined;
-  /** 会话 → 判定会话索引项（前台树 / 身份 chip 判「这是判定会话」） */
-  receptionOf(conversationId: string): TicketsSnapshot['reception'][number] | undefined;
 }
 
 export function createTicketsStore(): TicketsStore {
@@ -72,7 +70,6 @@ export function createTicketsStore(): TicketsStore {
   return {
     snapshot, loaded, refreshing, refresh, tickets, waitingCount,
     ticketOf: (conversationId) => ticketByConv.value.get(conversationId),
-    receptionOf: (conversationId) => snapshot.value?.reception.find((r) => r.conversationId === conversationId),
     start(rpc) {
       currentRpc = rpc;
       void refresh();
@@ -91,7 +88,7 @@ export function createTicketsStore(): TicketsStore {
   };
 }
 
-/** 行级单例（面板 / 徽章 / chip 共读；随插件 apply 创建——同会话多实例无意义） */
+/** 行级单例（面板 / 徽章 / 入口策略共读；随插件 apply 创建——同会话多实例无意义） */
 let store: TicketsStore | null = null;
 export function ticketsStore(): TicketsStore {
   if (store === null) store = createTicketsStore();

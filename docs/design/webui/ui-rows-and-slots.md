@@ -1,7 +1,7 @@
 # UI 行册与 Slot 树实装（webui 治理事实源）
 
 > 性质：治理事实源——UI 行册与 Slot 树实装对照（域行 ↔ 席位 ↔ 贡献）。
-> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）· cr-1869 2026-12-19 会话页右键菜单（`conversation:header-menu` 第二宿主 ConversationContextMenu，清单与溢出菜单并源 HeaderMenuItems；会话头新增刷新钮）+ aux 占满态（`ui.auxMaximized`——AuxActivityBar 栏底「占满（含主区）/ 收起」动作簇）· cr-1890 2026-12-19 前台会话入口（新席 `conversation:composer-hint`〔composer 工具栏左段 chip 位〕+ 补记 cr-765 既有席 `inject-card:view`；`ui-tickets` 自 aux-sidebar#tickets(26) 改 primary-sidebar:domain#reception + inject-card:view#im-inbound + header-widget#speaker(5) + composer-hint#context(1)；活动栏第四钮 `reception`，域面板 `meta.badge` 供徽章）· cr-1896 2026-12-20 面板入口策略泛化（`primary-sidebar:domain` 贡献新 `meta.enter`——进入面板即落本域主区上下文：agents / sessions / reception 三面板声明，壳 PrimarySidebarHost 经 createPanelEntryRunner 执行〔启动链后调 / 各轮串行 / 进面板先收覆盖层 / 同面板重挂载只重跑落点〕；cr-1893 前台特例收编）· cr-1897 2026-12-20 会话列表面板入口策略改按会话身份定域归属（判定 / 任务会话属前台域不留），落点「实义草稿 → 上一次用户会话 → fresh」。
+> 状态：**现行**（源码快照 2026-10-27 复核；cr-703 单轨布局后首次重写；行/席口径由「行表 + vite 插件发现」改为 **manifest 通道制**）· cr-1008 2026-11-11 整理批检阅归位 · cr-1771 2026-12-16 `settings:section` 增分区 `meta.group`（左树分块，order 收为组内序；常用区 order 定序）· cr-1778 2026-12-16 退役 ui-run-nodes（会话节点面板——多视图切换〔cr-1750〕覆盖 run 导航；aux-sidebar#run-nodes(27) 撤）· cr-1799 2026-12-17 会话头窄屏折叠（新数据席 `conversation:header-menu`——视图选择器与各域动作钮收进溢出菜单，动作行按 `ui.narrow` 自隐；header-widget 拆 subagent-chip(12)）· cr-1869 2026-12-19 会话页右键菜单（`conversation:header-menu` 第二宿主 ConversationContextMenu，清单与溢出菜单并源 HeaderMenuItems；会话头新增刷新钮）+ aux 占满态（`ui.auxMaximized`——AuxActivityBar 栏底「占满（含主区）/ 收起」动作簇）· cr-1890 2026-12-19 前台会话入口（新席 `conversation:composer-hint`〔composer 工具栏左段 chip 位〕+ 补记 cr-765 既有席 `inject-card:view`；`ui-tickets` 自 aux-sidebar#tickets(26) 改 primary-sidebar:domain#reception + inject-card:view#im-inbound + header-widget#speaker(5) + composer-hint#context(1)；活动栏第四钮 `reception`，域面板 `meta.badge` 供徽章）· cr-1896 2026-12-20 面板入口策略泛化（`primary-sidebar:domain` 贡献新 `meta.enter`——进入面板即落本域主区上下文：agents / sessions / reception 三面板声明，壳 PrimarySidebarHost 经 createPanelEntryRunner 执行〔启动链后调 / 各轮串行 / 进面板先收覆盖层 / 同面板重挂载只重跑落点〕；cr-1893 前台特例收编）· cr-1897 2026-12-20 会话列表面板入口策略改按会话身份定域归属（判定 / 任务会话属前台域不留），落点「实义草稿 → 上一次用户会话 → fresh」· cr-1911 2026-12-21 退役 `ui-tickets` header-widget#speaker(5)（前台 / 任务身份徽章 SpeakerChip——左栏前台树 / 会话列表已陈述会话身份，会话头右侧只留 cr-1792 控件组；行剩三席）。
 > 读者：改席位 / 动前端行装载关系的人（本文数字随代码同步，冲突时以源码为准）。
 > **事实源**（本文一切数字取自下列四源；与源码冲突时以源码为准）：
 > （cr-920 注记：通道清单事实源已迁 packages/ac-client-ui-*/package.json `ac.faces.web`，`apps/ui/channel/` 已退役——下文 channel 口径为历史时点记录。）
@@ -75,7 +75,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard）+ 会话头子Agent chip | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) |
 | `ac-client-ui-system` | ui-system | 版本 / 备份（systemApi） | overlay#version-dialog(97) |
 | `ac-client-ui-onboarding` | ui-onboarding | 首启向导（五步覆盖层：用户/模型/搜索/Agent/导览；首启 localStorage 标记一次 + 未配模型跳过确认） | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) |
-| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890；cr-1900 判定会话全局一条）：主侧边栏前台树（置顶判定会话 + 通道根 → 票叶；inbound/tickets 常驻轮询）+ 入站消息气泡 + 会话身份徽章 / 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:header-widget#speaker(5)；conversation:composer-hint#context(1) |
+| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890；cr-1900 判定会话全局一条）：主侧边栏前台树（置顶判定会话 + 通道根 → 票叶；inbound/tickets 常驻轮询）+ 入站消息气泡 + 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:composer-hint#context(1) |
 | `ac-client-ui-timer` | ui-timer | 定时器视图 + 定时数据面（timerApi） | aux-sidebar#timers(30) |
 | `ac-client-ui-todo` | ui-todo | todo 域 | tool-card:result-view#todo；conversation:dock-widget#todo(40) |
 | `ac-client-ui-usage` | ui-usage | Token 用量（usageApi） | overlay#panel(96)；aux-sidebar#usage(15) |
@@ -165,7 +165,6 @@ ConversationView 四形态内核（main:perspective 各视角共用骨架——�
 │  └─ NULL（群 / pair 视角整列隐藏；第三方 dock 卡扩展位）
 ├─ conversation:header-widget 〔k:list——会话头动作区；ownerProps = form / agentId /
 │  │  conversationId / single，贡献按形态自取自 gate；窄屏动作钮自隐（cr-1799）〕
-│  ├─ speaker(5)         → SpeakerChip（前台 / 任务身份徽章——single.origin 派生；cr-1890）[ui-tickets]
 │  ├─ jobs-chip(10)      → ConversationJobsChip（后台任务）[ui-jobs]
 │  ├─ subagent-chip(12)  → ConversationSubagentChip（子Agent 调用；会话域清单）[ui-subagent]
 │  ├─ token-gauge(20)    → TokenGauge（16px 进度环 + 百分比占用读数 + 详情弹层 + 归档入口）[ui-conversation]
@@ -282,7 +281,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-singles | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) | |
 | ui-subagent | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) | perspective order 9 显式居 pair(10) 前（互斥置位，防御序）；chip 承 cr-1799 拆分位，cr-1846 换源 subagentBoard 会话域清单后自 ui-jobs 迁入 |
 | ui-system | overlay#version-dialog(97) | |
-| ui-tickets | primary-sidebar:domain#reception；inject-card:view#im-inbound；conversation:header-widget#speaker(5)；conversation:composer-hint#context(1) | 四处均 `inject`；cr-1890 自 aux-sidebar#tickets(26) 单选区扩展（aux 面板退役） |
+| ui-tickets | primary-sidebar:domain#reception；inject-card:view#im-inbound；conversation:composer-hint#context(1) | 三处均 `inject`；cr-1890 自 aux-sidebar#tickets(26) 单选区扩展（aux 面板退役）；cr-1911 撤 header-widget#speaker(5) |
 | ui-timer | aux-sidebar#timers(30) | 定时任务聚合 aux 选区（settings sys.timer 节已撤，见裁决链） |
 | ui-todo | tool-card:result-view#todo；conversation:dock-widget#todo(40) | 经 `slots.inject` 落位（注 8；cr-454 后改） |
 | ui-usage | overlay#panel(96)；aux-sidebar#usage(15) | |
