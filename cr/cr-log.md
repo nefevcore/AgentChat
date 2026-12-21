@@ -1927,4 +1927,7 @@
 - 【cr-1906 2026-12-21 任务会话首 run 装配时序修复：首信封元信息（recordSessionOrigin）先于快照合成（effectiveConfigOf）——跨壳发起的会话（inbound dispatchNew / spawnToTarget）首个 run 读到空快照，模板 model / tools / toolMode 落空（cr-1902 实测：快照有 model 仍按 Agent 模型跑撞 1310）】
 - 【cr-1907 2026-12-21 typecheck 存量红修复（5 处）：DiffLayout 类型搬出 .vue 进 diffView.ts（根 tsc 不见 .vue 导出）+ AgentListPane 测试 pools 参数改用 ModelPools 真实类型（const 推导窄类型）】
 - 【cr-1908 2026-12-21 inbound：通道出口显式配置 egress（self / none / redirect）——出向按声明出口路由，无出口通道不再走「发送即败 → undelivered 积压 → 两轮空转」】
+- 【cr-1909 2026-12-21 anthropic 协议库 attachments 物化缺失修复（用户反馈 Claude 看不到图）：image/document 原生块 + vision 门控（visionOf 同源 effectiveVision 清单）+ 剥离 attachments 键不漏体 + 400 媒体自愈（cr-1472 同款）；物化骨架自 openai 库抽出为协议无关单源 materializeAttachments（门控/剥离/上限/预算/占位同源）】
+- 【cr-1910 2026-12-21 anthropic 协议库鉴权头可配 authHeader（Bearer-only 网关如 GLM Anthropic 兼容端点回 401「未收到 Authorization」——cr-1909 真机缺口）：与 ac-openai-completions 同款选项，x-api-key 缺省 / authorization Bearer 可选；池条目 authHeader 透传全部协议】
+- 【cr-1911 2026-12-21 退役会话头前台 / 任务身份徽章（ui-tickets conversation:header-widget#speaker(5) SpeakerChip：前台 / 任务 / 票短 id + 票状态）——左栏前台树已承载同类信息，会话头右侧只留 cr-1792 控件组】
 
