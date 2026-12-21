@@ -15,7 +15,8 @@
 // import 由 vi.mock 垫片），断言：
 //   · EACCES/EADDRINUSE → reject（可被编排层捕获，而非上炸）；
 //   · 成功路径 resolve 实际端口并挂 error 兜底监听；
-//   · 候选序列：前口被占时顺延到 +2 成功。
+//   · 候选序列（startBridgeWithFallback——壳层编排本体）：前口被占时顺延次口成功；
+//     全部不可用 → null（桥退化不可用，不上炸）。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as http from 'node:http';
@@ -118,21 +119,27 @@ describe('startBridge 端口防御链（desktop/main.mjs）', () => {
     await main.__testCloseBridge?.();
   });
 
-  it('候选序列编排：首口被占顺延次口成功（P1 壳层编排行为）', async () => {
+  it('候选序列编排：首口被占顺延次口成功（P1 壳层编排行为——驱动 main.mjs 本体）', async () => {
     const main = await loadMain();
-    // 占住 base+1，让序列落到 base+2
-    const probe = await holdPort(0);
-    const base = (probe.address() as net.AddressInfo).port;
-    await close(probe);
-    const blocker = await holdPort(base + 1); // 候选序列第一发
-    held.push(blocker);
-    const candidates = [base + 1, base + 2];
-    let bound: number | null = null;
-    for (const cand of candidates) {
-      try { bound = await main.startBridge(cand); break; }
-      catch { /* 顺延 */ }
-    }
-    expect(bound).toBe(base + 2);
+    // 两口同时在役再放次口：原版按「探测口 +1 / +2」取口——临时口顺序分配，探测口
+    // 刚释放时 +1/+2 恰是并发 worker listen(0) 接下来要拿到的口，满载即被抢（cr-1915：
+    // 单跑恒绿、满载 flaky）。在役口由本用例持有 → EADDRINUSE 确定发生；次口是刚释放
+    // 的既有口而非下一个分配口
+    const busy = await holdPort(0);
+    held.push(busy);
+    const busyPort = (busy.address() as net.AddressInfo).port;
+    const spare = await holdPort(0);
+    const sparePort = (spare.address() as net.AddressInfo).port;
+    await close(spare);
+    await expect(main.startBridgeWithFallback([busyPort, sparePort])).resolves.toBe(sparePort);
     await main.__testCloseBridge?.();
+  });
+
+  it('候选全部不可用 → resolve null（桥退化不可用，不上炸）', async () => {
+    const main = await loadMain();
+    const blocker = await holdPort(0);
+    held.push(blocker);
+    const busyPort = (blocker.address() as net.AddressInfo).port;
+    await expect(main.startBridgeWithFallback([busyPort, busyPort])).resolves.toBeNull();
   });
 });

@@ -151,7 +151,8 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
   }, 90_000);
 
   // cr-1816：login → background 全流程——login 有界面重拉 + 交接态挂起回收；
-  // background 落盘确认 + 无界面重拉 + 恢复页面；登录态目录全程不变
+  // background 落盘确认 + 无界面重拉 + 恢复页面；登录态目录全程不变。
+  // cr-1916：此前 open / 恢复页在途即被 200ms 空闲回收撕断（exclusive 在动作前 arm）
   it('login / background：有界面开窗 → 交接态不回收 → 回后台恢复页面', async () => {
     const root = tmpRoot();
     const page = path.join(root, 'site.html');
@@ -171,8 +172,8 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     expect(back.output?.background).toBe(true);
     expect((back.output!.restored as Array<{ url: string }>)[0]!.url).toContain('site.html');
     expect(fs.existsSync(loginProfileDir(path.join(root, 'browser-profile'), 'dave'))).toBe(true);
-    await sleep(700);
-    expect(ctx.browser.running).toBe(false); // 回后台后空闲回收恢复生效
+    // 回后台后空闲回收恢复生效（idleTimeoutMs=200）：轮询到落定，不拿固定 sleep 与计时器赛跑
+    await waitUntil(() => !ctx.browser.running, '回后台后空闲回收', 5_000);
   }, 120_000);
 
 

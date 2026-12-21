@@ -254,6 +254,8 @@ export class BrowserService extends Service {
   private generation = 0;
   /** 动作级互斥锁（导航/快照原子性——多会话共享一个浏览器） */
   private lock: Promise<unknown> = Promise.resolve();
+  /** 在途互斥动作数（exclusive 内）：>0 期间不 arm 空闲计时 */
+  private inflight = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   /** 会话 → 最近一次 elements 索引（当帧有效；导航 / 切页即失效） */
   private lastElements = new Map<string, RefElement[]>();
@@ -512,7 +514,7 @@ export class BrowserService extends Service {
   /** 空闲回收（懒拉起：拉起时才 arm；收敛即清） */
   private armIdleTimer(): void {
     this.clearIdleTimer();
-    if (this.idleMs <= 0 || this.loginHold) return; // login 交接态：窗口是给用户登录的，不回收
+    if (this.idleMs <= 0 || this.loginHold || !this.running) return; // login 交接态：窗口是给用户登录的，不回收；无浏览器无可回收
     this.idleTimer = setTimeout(() => {
       this.ctx.logger.info('[browser] 空闲回收（%Cms）', this.idleMs);
       this.shutdown();
@@ -525,12 +527,21 @@ export class BrowserService extends Service {
     this.idleTimer = null;
   }
 
-  /** 互斥锁内执行动作（导航/快照原子性） */
+  /**
+   * 互斥锁内执行动作（导航/快照原子性）。在途动作不算空闲：空闲计时从最后一个
+   * 动作落定起算——此前在动作开始前 arm，动作耗时超过 idleMs 即被回收撕断在途
+   * CDP 命令（cr-1916 实锤：满载下用例 200ms 回收撕断 open）
+   */
   private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    this.inflight++;
+    this.clearIdleTimer();
     const run = this.lock.then(fn, fn);
     this.lock = run.catch(() => undefined);
-    this.armIdleTimer();
-    return run;
+    try {
+      return await run;
+    } finally {
+      if (--this.inflight === 0) this.armIdleTimer();
+    }
   }
 
   // ── 页面管理（会话 → 标签页栈） ─────────────────────────────

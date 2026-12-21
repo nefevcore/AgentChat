@@ -983,6 +983,21 @@ function startBridge(port) {
   });
 }
 
+/**
+ * 桥候选序列编排：逐口 startBridge，listen 错误（EACCES=Hyper-V/WinNAT 排除区、
+ * EADDRINUSE=被占——经 error 事件异步抵达，由 startBridge 的 Promise 化捕获）即
+ * 顺延下一口。resolve 实际监听口；全部失败 resolve null（桥退化不可用，非致命）。
+ */
+async function startBridgeWithFallback(candidates) {
+  for (const cand of candidates) {
+    try { return await startBridge(cand); }
+    catch (e) {
+      log(`[desktop] 桥候选口 ${cand} 不可用（${e.code ?? ''} ${e.message}），试下一个`);
+    }
+  }
+  return null;
+}
+
 // ------------------------------------------------------------
 // 启动编排
 // ------------------------------------------------------------
@@ -1005,16 +1020,9 @@ async function start() {
 
   const port = await pickPort();
   spawnBackend(port);
-  // 存储管理桥：候选序列 pickedPort+1 → +4（WebUI 同序列探测）。listen 错误
-  // （EACCES=Hyper-V/WinNAT 排除区、EADDRINUSE=被占）经 error 事件异步抵达，
-  // 由 startBridge 的 Promise 化捕获——全部候选失败则桥退化不可用（设置面板
-  // fetch 失败即隐藏该节，非致命，绝不上炸主进程）。
-  for (const cand of [port + 1, port + 2, port + 3, port + 4]) {
-    try { await startBridge(cand); break; }
-    catch (e) {
-      log(`[desktop] 桥候选口 ${cand} 不可用（${e.code ?? ''} ${e.message}），试下一个`);
-    }
-  }
+  // 存储管理桥：候选序列 pickedPort+1 → +4（WebUI 同序列探测）；全部候选失败则桥
+  // 退化不可用（设置面板 fetch 失败即隐藏该节，非致命，绝不上炸主进程）
+  await startBridgeWithFallback([port + 1, port + 2, port + 3, port + 4]);
 
   if (!await waitForReady(port)) {
     fatal(`后端 ${READY_TIMEOUT_MS / 1000} 秒内未就绪（http://127.0.0.1:${port}/）。\n\n日志尾部：\n${tailText()}`);
@@ -1049,7 +1057,7 @@ if (!gotLock) {
 }
 
 // ---- 测试面导出（desktop-bridge.test.ts / desktop-update.test.ts 驱动；Electron 主进程入口不受影响） ----
-export { startBridge };
+export { startBridge, startBridgeWithFallback };
 export { pickUpdateAsset, readUpdateState, updateStatusJson, cmpVersion, downloadInstallerAsync };
 export { updatesDir as __testUpdatesDir };
 /** 测试注入口：替代真实安装器拉起（避免测试态真起进程/弹挂载） */
