@@ -4456,6 +4456,22 @@
     "#tools"
    ],
    "refs": []
+  },
+  "1915": {
+   "status": "done",
+   "scopes": [
+    "#desktop",
+    "#test"
+   ],
+   "refs": []
+  },
+  "1916": {
+   "status": "done",
+   "scopes": [
+    "#browser",
+    "#test"
+   ],
+   "refs": []
   }
  }
 }
