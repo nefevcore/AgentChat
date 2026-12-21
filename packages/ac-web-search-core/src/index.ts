@@ -29,6 +29,8 @@ export {
   deepseekFetch,
   localFetch,
   validateFetchUrl,
+  DeepseekFetchError,
+  LocalFetchError,
   type FetchResult,
 } from './fetcher.ts';
 

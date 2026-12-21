@@ -1,21 +1,23 @@
 // ============================================================
 // ac-web-search-core：web_fetch 纯库行为锁定（cr-1347——打桩 fetch，零真实网络）
 //   · validateFetchUrl：DeepSeek API 约束对齐（协议/host/凭据/长度）
-//   · deepseekFetch：请求形状 + 响应映射 + 错误面
-//   · fetchPage：DeepSeek 失败回落本地（fallbackReason 回传）
-//   · localFetch HTML→Markdown 剥离（非 HTML 原文直返）
+//   · deepseekFetch：请求形状 + 响应映射 + 错误面（非 2xx → DeepseekFetchError）
+//   · fetchPage：DeepSeek 失败回落本地（fallbackReason 回传）；两路全败交叉归因
+//     （cr-1905：DeepSeek 404 与站点 404 同文案——按本地结果消歧）
+//   · localFetch HTML→Markdown 剥离（非 HTML 原文直返）；连接层错误展开 cause / 超时显式
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { validateFetchUrl, deepseekFetch, localFetch, fetchPage } from '../src/index.ts';
+import { validateFetchUrl, deepseekFetch, localFetch, fetchPage, DeepseekFetchError, LocalFetchError } from '../src/index.ts';
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
 describe('validateFetchUrl', () => {
@@ -67,6 +69,16 @@ describe('deepseekFetch', () => {
   });
 });
 
+describe('deepseekFetch 错误结构化（cr-1905）', () => {
+  it('非 2xx → DeepseekFetchError（status / detail 字段——归因不反解 message）', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(JSON.stringify({ error: 'failed to fetch URL' }), { status: 404 }));
+    const err = await deepseekFetch('https://example.com/', { apiKey: 'k' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DeepseekFetchError);
+    expect(err).toMatchObject({ status: 404, detail: 'failed to fetch URL' });
+  });
+});
+
 describe('fetchPage（双路编排）', () => {
   it('DeepSeek 失败 → 回落本地（source=local + fallbackReason 回传）', async () => {
     let n = 0;
@@ -113,6 +125,61 @@ describe('fetchPage（双路编排）', () => {
       fetchPage('https://natalie.mu/archives/123', { apiKey: 'k' }, { fallbackReason: (m) => { reason = m; } }),
     ).rejects.toThrow(/抓取失败 url=https:\/\/natalie\.mu\/archives\/123｜DeepSeek: .*429.*｜本地回落: 本地抓取返回错误 \(404 Not Found\)/);
     expect(reason).toMatch(/429/); // 诊断面回传不受影响
+  });
+  it('DeepSeek 404 × 本地网络不可达 → 归因「URL 是否存在无法判定」（cr-1905：此前 22 例误读成 URL 写错）', async () => {
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      if (String(url).includes('tools/fetch')) {
+        return new Response(JSON.stringify({ error: 'failed to fetch URL (request_id: r1)' }), { status: 404 });
+      }
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
+    });
+    const err = await fetchPage('https://raw.githubusercontent.com/a/b/README.md', { apiKey: 'k' }).catch((e: unknown) => e);
+    expect((err as Error).message).toMatch(/｜DeepSeek: 上游未取到正文 \(404，不等于 URL 不存在\)：failed to fetch URL \(request_id: r1\)/);
+    expect((err as Error).message).toContain('｜本地回落: 本地抓取网络错误 (read ECONNRESET)');
+    expect((err as Error).message).toMatch(/｜归因：本地网络不可达站点，URL 是否存在无法判定$/);
+  });
+  it('DeepSeek 404 × 本地超时 → 归因「本地超时未触达站点」', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', (url: string | URL, init?: RequestInit) => {
+        if (String(url).includes('tools/fetch')) return Promise.resolve(new Response('', { status: 404 }));
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError')));
+        });
+      });
+      // fetchPage 的本地回落固定 30s——假时钟推进触发 abort，不等真实超时
+      const pending = fetchPage('https://example.com/hang', { apiKey: 'k' }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(30_001);
+      const err = (await pending) as Error;
+      expect(err.message).toContain('｜本地回落: 本地抓取超时 (30s)');
+      expect(err.message).toMatch(/｜归因：本地超时未触达站点，URL 是否存在无法判定$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('DeepSeek 404 × 本地 404 → 归因「两路一致，大概率路径写错」', async () => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404, statusText: 'Not Found' }));
+    const err = await fetchPage('https://example.com/missing', { apiKey: 'k' }).catch((e: unknown) => e);
+    expect((err as Error).message).toMatch(/｜本地回落: 本地抓取返回错误 \(404 Not Found\)｜归因：两路一致 404，大概率路径写错$/);
+  });
+  it('DeepSeek 404 × 本地 200 → 回落成功，fallbackReason 不把 (404) 当状态事实', async () => {
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      if (String(url).includes('tools/fetch')) {
+        return new Response(JSON.stringify({ error: 'failed to fetch URL' }), { status: 404 });
+      }
+      return new Response('<p>正文</p>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    });
+    let reason = '';
+    const r = await fetchPage('https://example.com/real-page', { apiKey: 'k' }, { fallbackReason: (m) => { reason = m; } });
+    expect(r.source).toBe('local');
+    expect(reason).toMatch(/^上游未取到正文 \(404，不等于 URL 不存在\)：failed to fetch URL$/);
+  });
+  it('DeepSeek 连接层失败（fetch failed）→ cause 展开进 DeepSeek 段，不附归因', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND api.deepseek.com'), { code: 'ENOTFOUND' }) });
+    });
+    const err = await fetchPage('https://example.com/', { apiKey: 'k' }).catch((e: unknown) => e);
+    expect((err as Error).message).toMatch(/｜DeepSeek: getaddrinfo ENOTFOUND api\.deepseek\.com｜本地回落: 本地抓取网络错误 \(getaddrinfo ENOTFOUND api\.deepseek\.com\)$/);
   });
   it('无 key → 直接回落本地（DeepSeek 未配置不炸）', async () => {
     const urls: string[] = [];
@@ -171,6 +238,26 @@ describe('localFetch（HTML 剥离）', () => {
     const r = await localFetch('https://example.com/file.txt');
     expect(r.content).toBe('plain text body');
     expect(r.source).toBe('local');
+  });
+  it('连接层失败 → 展开 err.cause（Node 只抛 fetch failed；code 不在 message 时前置——cr-1905）', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }),
+      });
+    });
+    const err = await localFetch('https://example.com/').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LocalFetchError);
+    expect(err).toMatchObject({ kind: 'network', status: 0 });
+    expect((err as Error).message).toBe('本地抓取网络错误 (UNABLE_TO_VERIFY_LEAF_SIGNATURE unable to verify the first certificate)');
+  });
+  it('超时 abort → 显式超时文案（裸 This operation was aborted 不可读）', async () => {
+    vi.stubGlobal('fetch', (_url: string | URL, init?: RequestInit) => new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError')));
+    }));
+    const err = await localFetch('https://example.com/slow', 20).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LocalFetchError);
+    expect(err).toMatchObject({ kind: 'timeout' });
+    expect((err as Error).message).toBe('本地抓取超时 (20ms)');
   });
   it('非 2xx → 抛错（状态码可见）', async () => {
     vi.stubGlobal('fetch', async () => new Response('nope', { status: 404 }));

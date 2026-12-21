@@ -4,8 +4,9 @@
 // 双路（用户 2026-11-27 要求：优先 DeepSeek，回落本地）：
 //   ① DeepSeek 官方 /v1/tools/fetch（2026-11 实测：POST {url} →
 //      {title, content}——content 为 Markdown 正文；与 /tools/search
-//      共用同一 API Key 与 baseURL；403=安全策略拒/404=无可用正文/
-//      429=超 QPS（Fetch 25 QPS））。URL 约束：≤8192 字符、HTTP(S)、
+//      共用同一 API Key 与 baseURL；403=安全策略拒/429=超 QPS（Fetch 25 QPS）；
+//      404=上游单句「failed to fetch URL」——站点 404 与抓取失败同形，两路
+//      全败按本地回落结果消歧（cr-1905）。URL 约束：≤8192 字符、HTTP(S)、
 //      含 host、无用户名密码。
 //   ② 本地回落：原生 fetch 拉 HTML → 剥离为近 Markdown 纯文本
 //      （脚本/样式/注释剔除 + 块级标签转换）。无 key / API 失败时启用。
@@ -25,6 +26,42 @@ export interface FetchResult {
   /** 实际服务路径（deepseek / local——回 QQ/日志用） */
   source: 'deepseek' | 'local';
   response_time: number;
+}
+
+// ---- 错误面（cr-1905 2026-12-21）----
+// 两路失败各有结构化形态：fetchPage 交叉归因读 DeepSeek status 与本地失败种类，
+// 不从 message 文本反解。连接层失败 Node fetch 只抛 `fetch failed`，真因在 err.cause。
+
+/** DeepSeek /tools/fetch 非 2xx（status 供归因：404 是上游单句文案，不等于 URL 不存在） */
+export class DeepseekFetchError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  constructor(status: number, detail: string) {
+    super(`DeepSeek fetch API 返回错误 (${status})${detail ? '：' + detail : ''}`);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** 本地回落失败：http = 拿到响应码；network = 连接层（DNS/TLS/重置）；timeout = 本地等满 timeoutMs */
+export class LocalFetchError extends Error {
+  readonly kind: 'http' | 'network' | 'timeout';
+  /** http 时的响应码；其余为 0 */
+  readonly status: number;
+  constructor(kind: 'http' | 'network' | 'timeout', message: string, status = 0) {
+    super(message);
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+/** 错误文本取最深一层：连接层失败的 message 恒为 `fetch failed`，真因在 cause（code 不在 message 时前置） */
+function rootCause(err: unknown): string {
+  const cause = err instanceof Error ? err.cause : undefined;
+  const msg = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
+  if (!msg) return err instanceof Error ? err.message : String(err);
+  const code = (cause as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' && !msg.includes(code) ? `${code} ${msg}` : msg;
 }
 
 /** URL 预校验（与 DeepSeek API 约束对齐；本地路径同样适用） */
@@ -66,7 +103,7 @@ export async function deepseekFetch(url: string, cfg: ProviderConfig): Promise<F
     } catch {
       detail = errorBody.slice(0, 200);
     }
-    throw new Error(`DeepSeek fetch API 返回错误 (${response.status})${detail ? '：' + detail : ''}`);
+    throw new DeepseekFetchError(response.status, detail);
   }
   const data = (await response.json()) as { title?: string; content?: string };
   return {
@@ -166,11 +203,20 @@ export async function localFetch(url: string, timeoutMs = 30000): Promise<FetchR
       },
       signal: controller.signal,
     });
+  } catch (err) {
+    // 超时与连接层分开报：abort 只抛裸 `This operation was aborted`、连接层只抛
+    // `fetch failed`（真因在 cause）——不带出来日志上分不清「本地等满 30s」与
+    // 「DNS/TLS 挂」（cr-1905）
+    if (controller.signal.aborted) {
+      const t = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
+      throw new LocalFetchError('timeout', `本地抓取超时 (${t})`);
+    }
+    throw new LocalFetchError('network', `本地抓取网络错误 (${rootCause(err)})`);
   } finally {
     clearTimeout(timer);
   }
   if (!response.ok) {
-    throw new Error(`本地抓取返回错误 (${response.status} ${response.statusText})`);
+    throw new LocalFetchError('http', `本地抓取返回错误 (${response.status} ${response.statusText})`, response.status);
   }
   const contentType = response.headers.get('content-type') ?? '';
   const body = await response.text();
@@ -196,6 +242,9 @@ export async function localFetch(url: string, timeoutMs = 30000): Promise<FetchR
 /**
  * 抓取双路编排：优先 DeepSeek /tools/fetch，失败回落本地。
  * 回落时经 opts.fallbackReason 回传 DeepSeek 侧失败原因（诊断面）。
+ * 两路全败的错误面带交叉归因：DeepSeek 对「站点 404」与「抓取器抓不到」回同一句
+ * `(404)：failed to fetch URL`，只有本地回落结果能消歧（cr-1905——此前 22 例把
+ * 本地网络不可达误读成 URL 写错）。
  */
 export async function fetchPage(
   url: string,
@@ -205,16 +254,32 @@ export async function fetchPage(
   try {
     return await deepseekFetch(url, cfg);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    // 两路全败：错误面带 url + 两阶段原因（cr-1506 / ISSUE-40）——此前裸抛本地侧
+    // `本地抓取返回错误 (404 …)`，不带 url、丢 DeepSeek 侧原因，只能回翻 arguments。
+    const message = deepseekFailureText(err);
     opts.fallbackReason?.(message);
     try {
       return await localFetch(url);
     } catch (localErr) {
-      // 两路全败：错误面带 url + 两阶段原因（cr-1506 / ISSUE-40）。此前裸抛
-      // 本地侧 `本地抓取返回错误 (404 …)`——不带 url、丢 DeepSeek 侧原因，
-      // 日志里无法区分「站点反爬 / 路径写错 / 本地回落缺陷」，只能回翻 arguments。
       const localMessage = localErr instanceof Error ? localErr.message : String(localErr);
-      throw new Error(`抓取失败 url=${url}｜DeepSeek: ${message}｜本地回落: ${localMessage}`);
+      throw new Error(`抓取失败 url=${url}｜DeepSeek: ${message}｜本地回落: ${localMessage}${attribute404(err, localErr)}`);
     }
   }
+}
+
+/** DeepSeek 侧失败文案：404 不写成状态事实（上游对站点 404 与抓取失败同文案）；连接层错误展开 cause */
+function deepseekFailureText(err: unknown): string {
+  if (err instanceof DeepseekFetchError && err.status === 404) {
+    return `上游未取到正文 (404，不等于 URL 不存在)${err.detail ? '：' + err.detail : ''}`;
+  }
+  return rootCause(err);
+}
+
+/** DeepSeek 404 × 本地结果 → 归因尾段（只有本地结果能消歧；非 404 的 DeepSeek 失败文案本就自明，不附） */
+function attribute404(deepseek: unknown, local: unknown): string {
+  if (!(deepseek instanceof DeepseekFetchError && deepseek.status === 404) || !(local instanceof LocalFetchError)) return '';
+  if (local.kind === 'timeout') return '｜归因：本地超时未触达站点，URL 是否存在无法判定';
+  if (local.kind === 'network') return '｜归因：本地网络不可达站点，URL 是否存在无法判定';
+  if (local.status === 404) return '｜归因：两路一致 404，大概率路径写错';
+  return `｜归因：站点可达（本地 ${local.status}），DeepSeek 404 属上游抓取失败而非 URL 不存在`;
 }
