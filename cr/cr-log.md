@@ -1919,4 +1919,10 @@
 - 【cr-1898 2026-12-20 channel:webui——WebUI 运营者前台作为虚拟通道（webui 适配器 + deliver 分流 + 前台树 webui 根）：运营者任务经 reception 入站链进账，dispatch 核心路径不改；cr-1895 的来源解析随之退役】
 - 【cr-1899 2026-12-20 判定会话全局化：每通道一条 → 全局一条（职位属性上提 / 跨源不并批 / 通道与判定会话解耦 / 前台树改形）——实施计划成文】
 - 【cr-1900 2026-12-20 判定会话全局化实施（cr-1899 计划 B1–B4）：inbound.reception 全局职位块 + 通道级 receptionAgentId/receptionTools/receptionWorkspace/userIsolation/timezone 退役告警；reception.json 单值 + 旧 map 迁移；ensureReception 生命周期解耦（零通道在场仍铸 / 登记，热更重登记——singles session.register 增 rebind）；跨源不并批 judgeDeliveryOf（两投递点 + 三封判定信）；判定输入全通道 pending/任务账带通道标签；前台树 = 置顶判定会话 + 通道根；文档同步】
+- 【cr-1901 2026-12-20 前台面板（reception）拖拽把手宽度不跟随：.rc-panel 根缺 flex:1（兄弟面板 .session-list/.agent-list/.runs-panel 同配方）——作为主侧栏 wrapper 的 flex 项按内容宽自撑，拖动只变主区；补 flex:1;min-width:0】
+- 【cr-1902 2026-12-20 入向路由模板 model 物化：dispatch new 派活信封 meta 带 model（模板级模型选择，承接 cr-1403 快照面与 cr-1495 approval 物化；解订阅额度耗尽时任务会话无法按任务换模型）】
+- 【cr-1903 2026-12-20 fix(goal): paused goal 仍触发 goal_round 空转——① after-run 驱动排除归档整理 run（cr-1189 后标记为 archive-review-request/origin=archive，isArchiveReviewRun 的 archive-review 键不再命中，整理轮收束重复投轮积压队列）② 目标离开 active 时撤销排队中的 goal-round + before-run 否决过期 goal-round run】
+- 【cr-1904 2026-12-21 usage 对账回填事实源随 journal 迁移（run-end 行替代 partials.jsonl——cr-842 回填自 journal 退役即死，收束信丢失无人补）+ audit 行带 runId/origin 对拍精确化 + 壳 restart 退出前等在途 usage 帧冲出】
+- 【cr-1905 2026-12-21 web_fetch 错误面：① 本地回落 fetch 连接层错误展开 err.cause（fetch failed → ENOTFOUND/ECONNRESET/证书错）+ 超时 abort 显式文案；② DeepSeek 404 与站点 404 上游同文案——错误结构化（DeepseekFetchError/LocalFetchError），两路全败按本地结果交叉归因（本地不可达 ≠ URL 写错），回落成功时 fallbackReason 不把 (404) 当状态事实】
+- 【cr-1906 2026-12-21 任务会话首 run 装配时序修复：首信封元信息（recordSessionOrigin）先于快照合成（effectiveConfigOf）——跨壳发起的会话（inbound dispatchNew / spawnToTarget）首个 run 读到空快照，模板 model / tools / toolMode 落空（cr-1902 实测：快照有 model 仍按 Agent 模型跑撞 1310）】
 
