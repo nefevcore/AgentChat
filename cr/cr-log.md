@@ -1935,4 +1935,5 @@
 - 【cr-1914 2026-12-21 入向判定会话受限工具面补挂 session_digest（归档整理轮提交面）：DEFAULT_RECEPTION_TOOLS + 线上 inbound.reception.tools + 会话快照；只补这一个工具、保留 archive 守卫；单测与文档同步】
 - 【cr-1915 2026-12-21 desktop-bridge 端口顺延测试满载 flaky 根因修复：候选用例按「探测口 +1/+2」取口——临时口顺序分配下恰是并发 worker listen(0) 接下来拿到的口，满载即被抢；改为在役口占住 + 既有口释放作次口，并把 main.mjs 候选序列编排抽成 startBridgeWithFallback 让测试驱动生产本体（原用例测的是测试内手抄循环）】
 - 【cr-1916 2026-12-21 ac-browser login/background 集成件红根因修复：exclusive 在动作开始前 arm 空闲计时——在途动作耗时超过 idleMs 即被回收撕断 CDP 连接（满载下 open 必然超过用例的 200ms；cr-1813 只在 wait 一处贴了 clear/arm 补丁）；改为在途动作不算空闲（inflight 计数，最后一个动作落定才 arm）+ 无浏览器不 arm，用例回收断言改轮询】
+- 【cr-1917 2026-12-21 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底（code-bg 实底 + 单层语义 tint）——直设半透明 tint 与行 tint 叠成深块】
 
