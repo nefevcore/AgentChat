@@ -27,6 +27,8 @@
 //   channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道——webui 适配器无连接、出向只落通信卷；
 //   web-api 对其判定会话的发言经 deliverInbound 走本条入站链（白名单 / 幂等 / 配对 / 判定信），
 //   dispatch 核心路径零改动；回程（终稿 / reply / 结束通知产出）由判定会话通信卷 im 视图呈现给运营者。
+//   出口显式化（cr-1908）：通道出口 = 配置 egress × 适配器能力 → self / none / redirect（resolveEgress），
+//   全部出向点经 sendRouted 按出口路由——不再默认「来源通道能发」（事件源 / webui = none，CI 可 redirect 到 IM）。
 //   判定会话全局一条（cr-1899）：判定者是职位不是 Agent——agentId / tools / workspace /
 //   timezone 住全局块 inbound.reception（ensureReception：读块 → 低权校验 → 铸 / 采用 uuid →
 //   重定向表 → session.register，与通道启停解耦，零通道在场仍在场）；配对 / 两本账 / 注册表
@@ -51,12 +53,13 @@ import { PairingTable, isAllowedSender, plainify, splitText, type SettleOutcome 
 import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Recipient, SourceTriple } from 'ac-inbound-core';
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
+import { normalizePoolModels, splitModelRef, type LlmPoolEntry } from 'ac-llm';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type ReceptionConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
-import { readAgentConfig, resolveToolNames, settingLayers } from 'ac-agents-core';
+import { readAgentConfig, recordOf, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter, RUN_FINISH_LABEL } from 'ac-ledger-core';
 import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
@@ -120,15 +123,40 @@ interface ActiveReception {
   timezone?: string;
 }
 
-/** WebUI 运营者通道（cr-1898）：无连接、无 IM 回程——出向只落通信卷，交互不转发（运营者在 WebUI 待答卡作答） */
+/** WebUI 运营者通道（cr-1898）：无连接、无 IM 回程——出向只落通信卷（出口 none，cr-1908），交互不转发（运营者在 WebUI 待答卡作答） */
 const WEBUI_CHANNEL = 'webui';
 /** WebUI 运营者的 openid 词（票 scope / 配对条目 source.openid；隔离态与否都是它——运营者只有一个） */
 const WEBUI_OPERATOR_OPENID = 'operator';
 
-/** 每次 reload 的通道运行时（入口属性；判定会话不在通道上——cr-1899 全局一条，见 InboundService.reception） */
+/**
+ * 出口路由（cr-1908）：通道级解析一次（配置 egress × 适配器能力），全部出向点统一消费——
+ * 出向不再默认「来源通道能发」。
+ *   · self：回本通道来源 openid（被动锚按来源条目）
+ *   · none：无出口——出向只落通信卷（记账 egress:'none'），不发送、不积压、不补发
+ *   · redirect：转送到另一通道固定收件人（主动消息；目标通道运行时 + 白名单在发送时判，
+ *     不满足 → undelivered 带原因，目标通道该收件人下一条入站时补发）
+ */
+type EgressRoute =
+  | { kind: 'self' }
+  | { kind: 'none' }
+  | { kind: 'redirect'; channel: string; openid: string };
+
+/** 配置 egress × 适配器能力 → 出口路由：显式配置优先，缺省按能力（有 send → self，无 → none） */
+function resolveEgress(cfg: InboundChannelConfig, adapter: ChannelAdapter): EgressRoute {
+  if (cfg.egress === false) return { kind: 'none' };
+  if (cfg.egress !== undefined) return { kind: 'redirect', channel: cfg.egress.channel, openid: cfg.egress.openid };
+  return adapter.send === undefined ? { kind: 'none' } : { kind: 'self' };
+}
+
+function egressText(route: EgressRoute): string {
+  return route.kind === 'redirect' ? 'redirect → ' + route.channel + ':' + route.openid.slice(0, 12) : route.kind;
+}
+
+/** 每次 reload 的通道运行时（入口 + 出口属性；判定会话不在通道上——cr-1899 全局一条，见 InboundService.reception） */
 interface ChannelRuntime {
   cfg: InboundChannelConfig;
   adapter: ChannelAdapter;
+  egress: EgressRoute;
 }
 
 /** 持久化交互记录最小面（ac-durable-interaction DurableInteraction 子集） */
@@ -569,12 +597,42 @@ export class InboundService extends Service {
    * 转为抛错，让各调用点的 try/catch 真正能兜住；error 带片序与平台原文。
    */
   private async sendParts(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined): Promise<void> {
+    // 以方法形式调用（不解构——类方法形态的适配器依赖 this）；send 可选面 cr-1908
+    if (rt.adapter.send === undefined) {
+      throw new Error('通道 ' + rt.cfg.id + ' 的适配器无出向能力（cr-1908：出口 ' + rt.egress.kind + '——转送请配 egress）');
+    }
     for (let i = 0; i < parts.length; i++) {
       const r = await rt.adapter.send(this.passiveRecipient(openid, ref), parts[i]!, ref);
       if (!r.ok) {
         throw new Error('通道 ' + rt.cfg.id + ' 发送第 ' + (i + 1) + '/' + parts.length + ' 片被拒：' + (r.error ?? '适配器未给出原因'));
       }
     }
+  }
+
+  /**
+   * 出口落点（cr-1908）：self = 本通道 + 来源 openid；redirect = 目标通道 + 配置收件人（目标未运行 /
+   * 不在白名单 → 抛错带原因——调用方 catch 落 undelivered，修复后补发）；none = undefined（不发送）。
+   */
+  private egressTarget(rt: ChannelRuntime, openid: string): { rt: ChannelRuntime; openid: string } | undefined {
+    if (rt.egress.kind === 'none') return undefined;
+    if (rt.egress.kind === 'self') return { rt, openid };
+    const target = this.runtimes.get(rt.egress.channel);
+    if (target === undefined) throw new Error('出口通道未运行：' + rt.egress.channel);
+    if (!isAllowedSender(target.cfg.allowFrom, { id: rt.egress.openid })) {
+      throw new Error('收件人不在出口通道 ' + rt.egress.channel + ' 白名单');
+    }
+    return { rt: target, openid: rt.egress.openid };
+  }
+
+  /**
+   * 按出口路由发送（cr-1908）：返回实际落点（记账用；none = 未发送）。ref 是来源通道的被动锚——
+   * 只对 self 有效；redirect 恒主动消息，仅 forceRef（补发路径带入的目标通道新鲜锚）可用。
+   */
+  private async sendRouted(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined, forceRef?: string): Promise<{ rt: ChannelRuntime; openid: string } | undefined> {
+    const target = this.egressTarget(rt, openid);
+    if (target === undefined) return undefined;
+    await this.sendParts(target.rt, target.openid, parts, rt.egress.kind === 'redirect' ? forceRef : (forceRef ?? ref));
+    return target;
   }
 
   constructor(ctx: Context, options: InboundRowOptions) {
@@ -678,11 +736,27 @@ export class InboundService extends Service {
       const existing = this.runtimes.get(id);
       if (existing !== undefined) {
         existing.cfg = cfg;
+        existing.egress = resolveEgress(cfg, existing.adapter); // 出口属性热生效（cr-1908）
         continue;
       }
       this.startChannel(cfg);
     }
+    this.validateEgress();
     this.syncTicketLedger();
+  }
+
+  /** redirect 出口校验（cr-1908）：目标通道未运行 / 收件人不在其白名单 → warn（发送时同判，落 undelivered 等修复后补发） */
+  private validateEgress(): void {
+    for (const rt of this.runtimes.values()) {
+      if (rt.egress.kind !== 'redirect') continue;
+      const target = this.runtimes.get(rt.egress.channel);
+      const problem = target === undefined
+        ? '目标通道未运行：' + rt.egress.channel
+        : isAllowedSender(target.cfg.allowFrom, { id: rt.egress.openid }) ? null : '收件人不在目标通道 ' + rt.egress.channel + ' 白名单（fail-closed）';
+      if (problem !== null) {
+        this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 出口 ' + egressText(rt.egress) + ' 不可达——' + problem + '；出向将落 undelivered，可达后经该收件人下一条入站补发');
+      }
+    }
   }
 
   private startChannel(cfg: InboundChannelConfig): void {
@@ -696,9 +770,10 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 凭据不可用（credentialsRef/credentials 均未命中）——不启动');
       return;
     }
-    const rt: ChannelRuntime = { cfg, adapter };
+    const rt: ChannelRuntime = { cfg, adapter, egress: resolveEgress(cfg, adapter) };
     this.runtimes.set(cfg.id, rt);
     const log = (line: string): void => { this.ctx.logger.info('[inbound/' + cfg.id + '] ' + line); };
+    log('出口 ' + egressText(rt.egress) + (cfg.egress === undefined ? '（未显式配置，按适配器能力）' : ''));
     // cr-1456：崩溃/强杀恢复——上代缓冲里没投出的消息先入队（窗口照常合并），
     // 再起适配器（先恢复后收新，避免新消息与恢复消息乱序）。
     this.recoverBuffers(rt);
@@ -763,9 +838,9 @@ export class InboundService extends Service {
     const affected = this.table.pendingSummary(rt.cfg.id);
     for (const p of affected) {
       const rec = this.table.get(p.requestId);
-      if (rec === undefined || rt.cfg.adapter === WEBUI_CHANNEL) continue; // WebUI 通道无 IM 告知面（cr-1898）
+      if (rec === undefined || rt.egress.kind === 'none') continue; // 无出口（cr-1898 webui / cr-1908）：无告知面——票面记「通道停用」即可
       // 尽力告知——失败可接受但要留痕（cr-1463：此前 {ok:false} 连日志都没有）
-      void this.sendParts(rt, rec.source.openid, ['通道已停用，正在进行的任务已中止。恢复后请重新发送需求。'], this.passiveRefOf(rec.source, rec.createdAt))
+      void this.sendRouted(rt, rec.source.openid, ['通道已停用，正在进行的任务已中止。恢复后请重新发送需求。'], this.passiveRefOf(rec.source, rec.createdAt))
         .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 停用告知发送失败：' + (err instanceof Error ? err.message : String(err))); });
     }
     this.ticketSettleFailed(this.table.expireChannel(rt.cfg.id), '通道停用');
@@ -1613,6 +1688,15 @@ export class InboundService extends Service {
     this.persist();
     // 任务账行（§3.6）：票 id + 本派活结局 + 票面——判定者据此续投（同票）或向来源汇报
     const ticketLines = this.ticketNoticeLines(ticket);
+    // 回程指引（cr-1908）：无出口通道的 reply 只落卷、发不到任何人——判定者改走 notify 显式指定收件人
+    // （webui 例外：运营者就在判定会话里读 reply，走下方专属文案）
+    const noEgress = rt.egress.kind === 'none' && rt.cfg.adapter !== WEBUI_CHANNEL;
+    const replyLines = noEgress
+      ? [
+        '本条来源无出口（通道 ' + rt.cfg.id + ' egress none）：不要用 reply 回用户——发不到任何人，结果已在 worker 会话卷。',
+        '需要通知人时用 notify 工具显式指定 channel + openid；不需要就不回复。',
+      ]
+      : ['完成后用 reply 工具发送（本 run 已锚定原入站来源）'];
     const alwaysText = [
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
       // 收束态（cr-1618）：按收束词写明——max-steps 的末步旁白非空，按正文有无推「正常完成」
@@ -1632,16 +1716,18 @@ export class InboundService extends Service {
           '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
           '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引（终稿提到文件路径就带上）',
           '- 收束异常（无正文/中断/报错）：如实告知用户结果状态与可重试建议',
-          '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+          ...replyLines.map((l) => '- ' + l),
         ]),
     ].join('\n');
     const explicitText = [
-      '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
+      noEgress
+        ? '【摘要任务】worker 终稿已收（digest 分派，只读——本来源无出口，不要 reply）。'
+        : '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
       ...ticketLines,
       '- 300 字以内，突出结果与关键数字',
       '- 长文/清单给「全文在哪」指引（若终稿提到文件路径，带上）',
       '- 用户视角口吻（不暴露工具名/会话 id/内部细节）',
-      '- 完成后用 reply 工具发送（本 run 已锚定原入站来源）',
+      ...replyLines.map((l) => '- ' + l),
       '',
       '—— worker 终稿全文 ——',
       out.text,
@@ -1695,8 +1781,9 @@ export class InboundService extends Service {
     // cr-1463：发送全部成功后才记账/终态——失败则条目留在 completed（不
     // 冒充 sent），出向账本不记（账本 = 通信事实，没发出去就没事实）。
     // 日志带平台原文（适配器 error），否则拒收原因无处可查。
+    let target: { rt: ChannelRuntime; openid: string } | undefined;
     try {
-      await this.sendParts(rt, source.openid, parts, ref);
+      target = await this.sendRouted(rt, source.openid, parts, ref, forceRef); // cr-1908：按出口路由（none = 只落卷）
     } catch (err: unknown) {
       const reason = err instanceof Error ? err.message : String(err);
       this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '）：' + reason);
@@ -1709,10 +1796,11 @@ export class InboundService extends Service {
     // cr-1449 逐片记账：此前整段一行（10720 字 8 片只记 1 行合并文本）——
     // 账本失真（审计读不到实际分片/字长分布）。片 = 通信事实的最小单位
     //（平台 5 条被动上限按片计），逐片落行（payload 带序号/总数，供联查）。
+    if (target === undefined) this.ctx.logger.info('[inbound] 出口 none——出向只落通信卷（' + requestId + '）');
     let idx = 0;
     for (const part of parts) {
       idx++;
-      void this.recordChannelOutbound(rt, source.openid, part, requestId,
+      void this.recordChannelOutbound(rt, target?.openid ?? source.openid, part, requestId,
         { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
     }
     this.table.markSent(requestId);
@@ -1732,7 +1820,7 @@ export class InboundService extends Service {
    * 失败不影响本条消息的判定投递（调用方 try/catch 隔离）。
    */
   private async flushUndelivered(rt: ChannelRuntime, openid: string, freshRef: string): Promise<void> {
-    const backlog = this.table.undeliveredFor(rt.cfg.id, openid);
+    const backlog = this.undeliveredBacklog(rt, openid);
     for (const rec of backlog) {
       const undel = rec.undelivered!;
       try {
@@ -1743,6 +1831,18 @@ export class InboundService extends Service {
         this.ctx.logger.warn('[inbound] 补发异常（' + rec.requestId + '）：' + (err instanceof Error ? err.message : String(err)));
       }
     }
+  }
+
+  /**
+   * 补发积压（cr-1466 → cr-1908 扩到 redirect）：本通道该 openid 名下的未送达 + 经 redirect 出口
+   * 转到「本通道 × 该 openid」的其他通道未送达（其来源 openid 不限——同一出口收件人同一批）。
+   */
+  private undeliveredBacklog(rt: ChannelRuntime, openid: string): PairingRecord[] {
+    const own = this.table.undeliveredFor(rt.cfg.id, openid);
+    const routed = [...this.runtimes.values()]
+      .filter((x) => x.egress.kind === 'redirect' && x.egress.channel === rt.cfg.id && x.egress.openid === openid)
+      .flatMap((x) => this.table.toJSON().filter((r) => r.undelivered !== undefined && r.source.channel === x.cfg.id));
+    return [...own, ...routed];
   }
 
   /**
@@ -1764,21 +1864,24 @@ export class InboundService extends Service {
     this.persist();
     const rt = this.runtimes.get(rec.source.channel);
     if (rt === undefined) return;
-    // cr-1898：WebUI 通道不转发 IM——等人事实已记（票面 blocker / 待答徽章），运营者在 WebUI 待答卡作答；
-    // 不入挂起队列（入队即把运营者的下一条发言吞作答案）
-    if (rt.cfg.adapter === WEBUI_CHANNEL) {
-      this.ctx.logger.info('[inbound] 交互开启（WebUI 通道，不转发——待答卡可答）：' + record.id);
+    // 无出口（cr-1898 WebUI 运营者前台 / cr-1908 none）不转发——等人事实已记（票面 blocker / 待答徽章），
+    // 运营者在 WebUI 待答卡作答；不入挂起队列（入队即把该 openid 的下一条发言吞作答案）
+    if (rt.egress.kind === 'none') {
+      this.ctx.logger.info('[inbound] 交互开启（通道 ' + rt.cfg.id + ' 出口 none，不转发——待答卡可答）：' + record.id);
       return;
     }
     const text = this.interactionText(record);
     // 无可转发的文本 = 用户看不到问题——不入队（入队即吞其下一条消息作答案，cr-1709）
     if (text === '') return;
-    // cr-1600 FIFO：追加队尾（先开先答），不覆盖前一张
-    const queue = this.pendingInteractions.get(rec.source.openid) ?? [];
+    // cr-1600 FIFO：追加队尾（先开先答），不覆盖前一张。键 = 出口收件人（cr-1908：redirect 时
+    // 答案从目标通道回来——是配置的收件人，不是来源 openid）
+    const recipient = rt.egress.kind === 'redirect' ? rt.egress.openid : rec.source.openid;
+
+    const queue = this.pendingInteractions.get(recipient) ?? [];
     queue.push({ id: record.id, requestId: rec.requestId, kind: record.kind });
-    this.pendingInteractions.set(rec.source.openid, queue);
+    this.pendingInteractions.set(recipient, queue);
     // 交互可能在数分钟后才开启——同样受被动窗口约束（超窗 = 主动消息，平台可拒）
-    void this.sendParts(rt, rec.source.openid, [text], this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
+    void this.sendRouted(rt, rec.source.openid, [text], this.passiveRefOf(rec.source, rec.createdAt)).catch((err: unknown) => {
       // cr-1709：没送到 = 用户没看到问题——回滚入队与配对态，否则其下一条消息被无声吞作
       // 答案。等人事实不变：交互仍 pending（WebUI 待答卡可答），任务账 blocker 不动。
       this.forgetInteraction(record.id);
@@ -1978,7 +2081,7 @@ export class InboundService extends Service {
       // 任务账结算（cr-1600）：派活条目超时（run 从未起 / 等答案过久）→ 在飞派活落 failed
       for (const e of expired) this.ticketSettleFailed([e.requestId, ...e.steerClosed], '超时');
       for (const e of expired) {
-        if (rt.cfg.adapter === WEBUI_CHANNEL) continue; // cr-1898：WebUI 通道无 IM 告知面——票面记超时即可
+        if (rt.egress.kind === 'none') continue; // 无出口（cr-1898 webui / cr-1908）：无告知面——票面记超时即可
         const isReception = this.isReception(e.conversationId);
         this.ctx.logger.info('[inbound] 过期：' + e.requestId + '（' + (isReception ? '判定' : '分派') + '）');
         this.replyCounts.delete(e.requestId); // 同回收
@@ -1988,7 +2091,7 @@ export class InboundService extends Service {
         // cr-1463：过期告知恒带原 msgRef（即便已超窗——原锚多半已失效）。
         // cr-1466：被拒不再只记日志——登记为未送达，等该用户下一条入站的
         // 新鲜被动锚补发（此前超时告知被拒 = 用户永远不知道任务超时了）。
-        void this.sendParts(rt, e.source.openid, [this.outboundText(text)], e.source.msgRef).catch((err: unknown) => {
+        void this.sendRouted(rt, e.source.openid, [this.outboundText(text)], e.source.msgRef).catch((err: unknown) => {
           const reason = err instanceof Error ? err.message : String(err);
           this.ctx.logger.warn('[inbound] 过期告知发送失败：' + reason);
           this.table.markUndelivered(e.requestId, text, reason);
@@ -2392,6 +2495,9 @@ export class InboundService extends Service {
           platform: rt.cfg.adapter,
           to: openid,
           direction: 'out',
+          // cr-1908：出口路由——none 只落卷未发送；redirect 时 via = 实际发出通道
+          egress: rt.egress.kind,
+          ...(rt.egress.kind === 'redirect' ? { via: rt.egress.channel } : {}),
           trigger: requestId,
           // cr-1449 分片联查键：part/parts 唯一化分片行（requestId 相同），fullLength = 整段字长
           ...(fragment !== undefined ? { part: fragment.part, parts: fragment.parts, fullLength: fragment.fullLength } : {}),
@@ -2451,8 +2557,57 @@ export class InboundService extends Service {
   }
 
   /**
+   * 模板 model 校验（cr-1902 模板级模型选择：model 随派活信封 meta 落新会话快照）：
+   * 与 agent / workspace 同纪律——派发前对模型池（config.json llmProviders）校验，
+   * 不让拼错的连接名 / 模型名等到任务会话首步才以难懂的路由 / API 错误失败。
+   *   · `name@model`：连接须在池；连接清单非空时模型须被清单收录（或即该连接
+   *     的 defaultModel）；
+   *   · 裸模型名：按名路由要求被某连接清单收录；全部清单为空（未做模型发现）
+   *     无从判定，放行交运行期路由。
+   */
+  private modelProblem(templateId: string, model: string): string | undefined {
+    const ref = splitModelRef(model);
+    const cfgSvc = this.ctx.get('config') as { get<T>(key: string, fallback?: T): T | undefined } | undefined;
+    const pool = recordOf(cfgSvc?.get<unknown>('llmProviders')) ?? {};
+    const entries: Array<[string, LlmPoolEntry]> = [];
+    for (const [name, v] of Object.entries(pool)) {
+      if (!name.startsWith('$') && recordOf(v) !== undefined) entries.push([name, v as LlmPoolEntry]);
+    }
+    const serves = (entry: LlmPoolEntry, id: string): boolean =>
+      entry.defaultModel === id || normalizePoolModels(entry.models).some((m) => m.model === id);
+    if (ref.provider !== undefined) {
+      const entry = entries.find(([n]) => n === ref.provider)?.[1];
+      if (entry === undefined) {
+        return '模板 ' + templateId + ' 的 model=' + model + ' 引用的连接不在模型池：' + ref.provider
+          + '（可用连接：' + (entries.map(([n]) => n).join(' / ') || '无') + '）——fail-closed';
+      }
+      const list = normalizePoolModels(entry.models);
+      if (list.length > 0 && !serves(entry, ref.model)) {
+        return '模板 ' + templateId + ' 的 model=' + model + '：模型 ' + ref.model + ' 不在连接 ' + ref.provider
+          + ' 的清单内（可用：' + list.map((m) => m.model).join(' / ')
+          + '；清单来自模型发现，新模型请先在模型池刷新发现）——fail-closed';
+      }
+      return undefined;
+    }
+    // 裸模型名：任一连接清单收录即放行；全部清单为空 = 无从判定
+    if (!entries.some(([, e]) => normalizePoolModels(e.models).length > 0)) return undefined;
+    if (!entries.some(([, e]) => serves(e, ref.model))) {
+      return '模板 ' + templateId + ' 的 model=' + model + '：裸模型名不在任何连接的模型清单内'
+        + '（可改写为 连接@模型，或先在模型池刷新发现）——fail-closed';
+    }
+    return undefined;
+  }
+
+  /** 模板问题合一（解析期诊断 → approval 档位 → model 池校验）：派发闸③与只读面同一判据 */
+  private templateIssueOf(templateId: string, tpl: RouteTemplate, maxTier: string): string | undefined {
+    return this.templateProblem(templateId, tpl)
+      ?? (tpl.approval !== undefined ? this.approvalProblem(templateId, tpl.approval, maxTier) : undefined)
+      ?? (tpl.model !== undefined ? this.modelProblem(templateId, tpl.model) : undefined);
+  }
+
+  /**
    * 按 inboundRequestId 解析路由模板（face 路由 / dispatchNew / 只读面共用）。
-   * 不存在、字段诊断、approval 非法或超档 → `{ok:false}`——调用方必须原样
+   * 不存在、字段诊断、approval 非法或超档、model 不在模型池 / 清单 → `{ok:false}`——调用方必须原样
    * 拒绝派发，不得降级（本任务根因：模板字段静默失效比报错危险）。
    */
   routeTemplateOf(inboundRequestId: string, templateId?: string):
@@ -2472,8 +2627,7 @@ export class InboundService extends Service {
           + (ids.length > 0 ? '（本通道可用：' + ids.join(' / ') + '）' : '（本通道未配置模板）'),
       };
     }
-    const problem = this.templateProblem(templateId, tpl)
-      ?? (tpl.approval !== undefined ? this.approvalProblem(templateId, tpl.approval, rt.cfg.route.maxApprovalTier) : undefined);
+    const problem = this.templateIssueOf(templateId, tpl, rt.cfg.route.maxApprovalTier);
     if (problem !== undefined) return { ok: false, error: problem };
     return { ok: true, id: templateId, template: tpl };
   }
@@ -2489,11 +2643,11 @@ export class InboundService extends Service {
     const rt = this.runtimes.get(rec.source.channel);
     if (rt === undefined) return [];
     return Object.entries(rt.cfg.route.templates).map(([id, tpl]) => {
-      const problem = this.templateProblem(id, tpl)
-        ?? (tpl.approval !== undefined ? this.approvalProblem(id, tpl.approval, rt.cfg.route.maxApprovalTier) : undefined);
+      const problem = this.templateIssueOf(id, tpl, rt.cfg.route.maxApprovalTier);
       return {
         id,
         ...(tpl.approval !== undefined ? { approval: tpl.approval } : {}),
+        ...(tpl.model !== undefined ? { model: tpl.model } : {}),
         ...(tpl.workspace !== undefined ? { workspace: tpl.workspace } : {}),
         ...(tpl.agent !== undefined ? { agent: tpl.agent } : {}),
         ...(tpl.digest !== undefined ? { digest: tpl.digest } : {}),
@@ -3405,7 +3559,7 @@ export class InboundService extends Service {
     this.table.cancel(requestId);
     this.persist();
     this.ctx.logger.warn('[inbound/' + rt.cfg.id + '] 线程直通投递失败（' + requestId + ' → 票 ' + owner.ticketId + '）：' + String(res.error));
-    void this.sendParts(rt, msg.from.id, ['这条消息没能续投到所属任务，请稍后重发。'], msg.msgId !== '' ? msg.msgId : undefined)
+    void this.sendRouted(rt, msg.from.id, ['这条消息没能续投到所属任务，请稍后重发。'], msg.msgId !== '' ? msg.msgId : undefined)
       .catch((err: unknown) => { this.ctx.logger.warn('[inbound] 线程直通失败告知发送失败：' + (err instanceof Error ? err.message : String(err))); });
     return true;
   }
@@ -3588,6 +3742,10 @@ export class InboundService extends Service {
             // 权限门 inbound 任务会话读臂消费——此前发信端从未携带，闸③只
             // 做上限比较（设计未完成项）。上限钳制已在闸③完成。
             ...(tpl?.approval !== undefined ? { approval: tpl.approval } : {}),
+            // cr-1902 模板 model 物化（模板级模型选择）：同款跨壳落快照——任务会话
+            // 按模板指定的模型跑（如订阅额度耗尽时按任务切按量连接，不动目标 Agent
+            // 的 agent 级模型）。只作用于 new/pair：新会话物化即快照。
+            ...(tpl?.model !== undefined ? { model: tpl.model } : {}),
             // cr-1499 契约回显（审计面：产物落点/摘要/输出约束随信封可见）
             ...(workspaceId !== undefined ? { workspaceId } : {}),
             ...(digest !== undefined ? { digest } : {}),
@@ -3608,6 +3766,7 @@ export class InboundService extends Service {
     if (tpl?.digest !== undefined && input.digest === undefined) templateApplied.push('digest');
     if (tpl?.outputLimit !== undefined && input.outputLimit === undefined) templateApplied.push('outputLimit');
     if (tpl?.approval !== undefined) templateApplied.push('approval');
+    if (tpl?.model !== undefined) templateApplied.push('model');
     return {
       ok: true,
       result: {
@@ -3617,6 +3776,7 @@ export class InboundService extends Service {
         ...(workspaceId === undefined
           ? { workspaceNote: '未挂工作区——相对路径落 Agent 专用空间（files/' + targetAgent + '/）；开发类任务请 dispatch 带 workspace（或让路由模板声明 workspace）' }
           : {}),
+        ...(tpl?.model !== undefined ? { model: tpl.model } : {}),
         ...(templateId !== undefined ? { template: templateId } : {}),
         ...(templateApplied.length > 0 ? { templateApplied } : {}),
         ...(digest !== undefined ? { digest } : {}),
@@ -3644,26 +3804,31 @@ export class InboundService extends Service {
     }
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     const ref = this.passiveRefOf(rec.source, rec.createdAt);
+    let target: { rt: ChannelRuntime; openid: string } | undefined;
     try {
-      await this.sendParts(rt, rec.source.openid, parts, ref); // cr-1463：ok:false 也走此 catch
+      target = await this.sendRouted(rt, rec.source.openid, parts, ref); // cr-1463：ok:false 也走此 catch；cr-1908 按出口路由
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
-    // cr-1449 逐片记账（同 sendOutbound 形态；webui 通道的出向只在此落卷——适配器不发送）
+    // cr-1449 逐片记账（同 sendOutbound 形态；出口 none 的出向只在此落卷——不发送）
     {
       let idx = 0;
       for (const part of parts) {
         idx++;
-        void this.recordChannelOutbound(rt, rec.source.openid, part, inboundRequestId,
+        void this.recordChannelOutbound(rt, target?.openid ?? rec.source.openid, part, inboundRequestId,
           { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
       }
     }
     this.replyCounts.set(inboundRequestId, used + 1);
     this.table.setReplyAnchor(inboundRequestId, text.trim());
     // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
-    const media1492 = attachment !== undefined
-      ? await this.sendMediaWithNote(rt, rec.source.openid, attachment, ref)
-      : undefined;
+    // 出口 none = 附件同样无落点（cr-1908）；redirect 恒主动消息，不带来源通道的被动锚
+    let media1492: string | undefined;
+    if (attachment !== undefined) {
+      media1492 = target === undefined
+        ? '通道 ' + rt.cfg.id + ' 无出口（egress none），富媒体未发送'
+        : await this.sendMediaWithNote(target.rt, target.openid, attachment, rt.egress.kind === 'redirect' ? undefined : ref);
+    }
     // cr-1450：摘要 reply 出向成功 → digest 条目收口（用户已收到摘要）
     // cr-1500：在飞判断走表派生（notifiedAt 在场 = 通知已投未收口）
     if (this.table.get(inboundRequestId)?.notifiedAt !== undefined) {
@@ -3695,8 +3860,15 @@ export class InboundService extends Service {
     if ((channel === undefined || openid === undefined) && input.inboundRequestId !== undefined) {
       const rec = this.table.get(input.inboundRequestId);
       if (rec !== undefined) {
-        channel = channel ?? rec.source.channel;
-        openid = openid ?? rec.source.openid;
+        const src = this.runtimes.get(rec.source.channel);
+        if (src !== undefined && src.egress.kind === 'redirect') {
+          // cr-1908：来源通道有 redirect 出口 → 兜底到出口收件人（来源 openid 在目标通道无意义）
+          channel = channel ?? src.egress.channel;
+          openid = openid ?? src.egress.openid;
+        } else {
+          channel = channel ?? rec.source.channel;
+          openid = openid ?? rec.source.openid;
+        }
       }
     }
     if (channel === undefined || openid === undefined) {
@@ -3704,12 +3876,17 @@ export class InboundService extends Service {
     }
     const rt = this.runtimes.get(channel);
     if (rt === undefined) return { ok: false, error: '通道未运行：' + channel };
-    if (!isAllowedSender(rt.cfg.allowFrom, { id: openid })) {
+    if (rt.egress.kind === 'none') {
+      return { ok: false, error: '通道 ' + channel + ' 无出口（egress none）——请显式指定有出口的 channel + openid' };
+    }
+    // 白名单按实际发出通道判（cr-1908）：redirect 通道的收件人由配置定，在 egressTarget 校验
+    if (rt.egress.kind === 'self' && !isAllowedSender(rt.cfg.allowFrom, { id: openid })) {
       return { ok: false, error: '收件人 ' + openid + ' 不在通道白名单（§6.1 fail-closed）' };
     }
     const parts = splitText(plainify(this.outboundText(input.text)), rt.cfg.maxReplyChars);
+    let target: { rt: ChannelRuntime; openid: string } | undefined;
     try {
-      await this.sendParts(rt, openid, parts, undefined); // cr-1463：主动消息（notify 恒无被动锚）
+      target = await this.sendRouted(rt, openid, parts, undefined); // cr-1463：主动消息（notify 恒无被动锚）
     } catch (err: unknown) {
       return { ok: false, error: '发送失败：' + (err instanceof Error ? err.message : String(err)) };
     }
@@ -3718,14 +3895,14 @@ export class InboundService extends Service {
       let idx = 0;
       for (const part of parts) {
         idx++;
-        void this.recordChannelOutbound(rt, openid, part,
+        void this.recordChannelOutbound(rt, target?.openid ?? openid, part,
           input.inboundRequestId ?? 'notify-' + issueRequestId(),
           { part: idx, parts: parts.length, fullLength: this.outboundText(input.text).length });
       }
     }
     // cr-1492：附件随发（文本已达——附件失败不回滚文本，仅报错）
-    const media1492 = input.attachment !== undefined
-      ? await this.sendMediaWithNote(rt, openid, input.attachment, undefined)
+    const media1492 = input.attachment !== undefined && target !== undefined
+      ? await this.sendMediaWithNote(target.rt, target.openid, input.attachment, undefined)
       : undefined;
     return { ok: true, result: { sent: parts.length, ...(media1492 !== undefined ? { media: media1492 } : {}) } };
   }
@@ -3766,6 +3943,7 @@ export class InboundService extends Service {
     return [...this.runtimes.values()].map((rt) => ({
       id: rt.cfg.id,
       adapter: rt.cfg.adapter,
+      egress: egressText(rt.egress), // cr-1908：出口路由摘要（self / none / redirect → 通道:收件人）
       enabled: true,
       receptionAgentId: this.receptionOf().agentId,
       receptionConversationId: this.receptionConv,
@@ -3791,7 +3969,8 @@ export class InboundService extends Service {
     return this.table.get(requestId);
   }
 
-  /** 按需发送（inbound/send RPC——运营者直发不走判定 run） */
+  /** 按需发送（inbound/send RPC——运营者直发不走判定 run；适配器级直发，不经出口路由——无 send 的适配器由 sendParts 拒绝，cr-1908） */
+
   async sendDirect(channelId: string, openid: string, text: string): Promise<{ ok: boolean; error?: string }> {
     const rt = this.runtimes.get(channelId);
     if (rt === undefined) return { ok: false, error: '通道未运行：' + channelId };

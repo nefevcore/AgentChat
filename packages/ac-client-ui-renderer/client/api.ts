@@ -10,7 +10,7 @@ export { default as SlotOutlet } from './SlotOutlet.vue';
 export * from './codeFence.ts';
 export * from './diffView.ts';
 export * from './highlightLines.ts';
-export type { DiffLayout } from './DiffView.vue';
+export * from './diffView.ts';
 export * from './hljs-languages.ts';
 export * from './logger.ts';
 export * from './markdownMath.ts';

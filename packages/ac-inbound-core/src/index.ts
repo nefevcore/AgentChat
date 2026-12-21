@@ -113,7 +113,12 @@ export interface OutboundMedia {
 export interface ChannelAdapter {
   readonly id: string;
   start(opts: ChannelStartOptions): Promise<void>;
-  send(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;
+  /**
+   * 出向发送（cr-1908 起为可选面）：无出向能力的适配器（事件源 / WebUI 运营者前台）不实现
+   * ——行侧据此解析通道出口（缺省 none：出向只落通信卷，不发送）；要转送到别处由通道
+   * 配置 `egress: { channel, openid }` 显式声明。实现了 send 的适配器缺省 self（回本通道来源 openid）。
+   */
+  send?(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;
   /**
    * 富媒体发送（cr-1492，可选面）：不支持富媒体的适配器不实现——行侧
    * fail-soft 提示（缺特性按调用点既定策略降级，插槽-插头原则）。

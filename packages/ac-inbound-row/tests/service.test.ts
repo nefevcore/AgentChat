@@ -2067,6 +2067,92 @@ describe('cr-1448 分派工作区挂靠', () => {
   });
 });
 
+describe('cr-1902 模板 model 物化（模板级模型选择）', () => {
+  /** 模型池桩（config.json llmProviders 同形；$ 前缀 = 池内部键，不算连接） */
+  const POOL = {
+    'zai-coding-cn': { base_url: 'https://zai', defaultModel: 'glm-5.4', models: ['glm-5.4', 'glm-4.5'] },
+    deepseek: { base_url: 'https://ds', defaultModel: 'deepseek-flash', models: [{ model: 'deepseek-flash' }] },
+    bare: { base_url: 'https://bare', defaultModel: 'solo-1' }, // 无发现清单
+    $internal: { note: 'not-a-connection' },
+  };
+  const bootPool = async (templates: Record<string, Record<string, unknown>>, pool: unknown = POOL): Promise<Harness> => {
+    const h = await boot({ route: { allowedTargets: '*', templates } });
+    (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('llmProviders', pool);
+    h.adapter.onMessage!(MSG());
+    await new Promise((r) => setTimeout(r, 50));
+    return h;
+  };
+  const metaOf = (h: Harness): Record<string, unknown> =>
+    (h.po.dispatched.at(-1) as { payload: { meta: Record<string, unknown> } }).payload.meta;
+
+  it('模板带 model → 派活信封 meta.model + 回执回显；只读面投影 model；不带模板无键', async () => {
+    const h = await bootPool({ payg: { model: 'deepseek@deepseek-flash', approval: 'allow-sandbox' } });
+    try {
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'payg' });
+      expect(res.ok).toBe(true);
+      expect(metaOf(h).model).toBe('deepseek@deepseek-flash');
+      expect(metaOf(h).approval).toBe('allow-sandbox');
+      const out = res.result as Record<string, unknown>;
+      expect(out.model).toBe('deepseek@deepseek-flash');
+      expect(out.templateApplied).toEqual(['approval', 'model']);
+      expect(h.svc.templatesOf('qqb-m-1')).toEqual([
+        { id: 'payg', approval: 'allow-sandbox', model: 'deepseek@deepseek-flash' },
+      ]);
+      const plain = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'y' });
+      expect(plain.ok).toBe(true);
+      expect(metaOf(h).model).toBeUndefined();
+    } finally { await h.dispose(); }
+  });
+
+  it('model 引用的连接不在模型池 → fail-closed 零投递；problem 进只读面；$ 内部键不算连接', async () => {
+    const h = await bootPool({ bad: { model: 'ghost@glm-5.4' } });
+    try {
+      const before = h.po.dispatched.length;
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'bad' });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('连接不在模型池：ghost');
+      expect(res.error).toContain('可用连接：zai-coding-cn / deepseek / bare');
+      expect(res.error).toContain('fail-closed');
+      expect(h.po.dispatched.length).toBe(before);
+      expect(h.svc.templatesOf('qqb-m-1')).toEqual([
+        { id: 'bad', model: 'ghost@glm-5.4', problem: expect.stringContaining('连接不在模型池') },
+      ]);
+    } finally { await h.dispose(); }
+  });
+
+  it('模型不在连接清单 → fail-closed；连接清单为空（未做发现）则不判', async () => {
+    const h = await bootPool({ off: { model: 'deepseek@nope-9' }, fresh: { model: 'bare@solo-2' } });
+    try {
+      const before = h.po.dispatched.length;
+      const off = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'off' });
+      expect(off.ok).toBe(false);
+      expect(off.error).toContain('模型 nope-9 不在连接 deepseek 的清单内');
+      expect(h.po.dispatched.length).toBe(before);
+      const fresh = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'y', templateId: 'fresh' });
+      expect(fresh.ok).toBe(true);
+      expect(metaOf(h).model).toBe('bare@solo-2');
+    } finally { await h.dispose(); }
+  });
+
+  it('裸模型名：被某连接清单收录 → 放行；未收录 → fail-closed；全部清单为空 → 不判', async () => {
+    const h = await bootPool({ ok: { model: 'glm-4.5' }, lost: { model: 'nope-9' } });
+    try {
+      const lost = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'x', templateId: 'lost' });
+      expect(lost.ok).toBe(false);
+      expect(lost.error).toContain('裸模型名不在任何连接的模型清单内');
+      const ok = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'y', templateId: 'ok' });
+      expect(ok.ok).toBe(true);
+      expect(metaOf(h).model).toBe('glm-4.5');
+    } finally { await h.dispose(); }
+    const h2 = await bootPool({ any: { model: 'whatever-1' } }, { only: { base_url: 'https://o', defaultModel: 'a-1' } });
+    try {
+      const res = await h2.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'z', templateId: 'any' });
+      expect(res.ok).toBe(true);
+      expect(metaOf(h2).model).toBe('whatever-1');
+    } finally { await h2.dispose(); }
+  });
+});
+
 describe('cr-1495 模板 approval 物化（发信端 meta）', () => {
   it('模板带 approval → 信封 meta.approval；模板无 approval/不带模板 → 无键', async () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
@@ -2221,7 +2307,7 @@ describe('cr-1499 路由模板完整派活契约', () => {
   it('模板未实现字段/拼写错误字段 → fail-closed（不静默失效）', async () => {
     const h = await boot({ route: {
       allowedTargets: '*', maxApprovalTier: 'allow-sandbox',
-      templates: { legacy: { model: 'x@y' }, typo: { workspcae: 'ws-main' } },
+      templates: { legacy: { tools: ['fs-tools'] }, typo: { workspcae: 'ws-main' } },
     } });
     try {
       h.adapter.onMessage!(MSG());
@@ -3499,3 +3585,197 @@ describe('cr-1466 未送达出向：拒收留痕 + 下一条入站补发', () =>
     } finally { await h.dispose(); }
   });
 });
+
+describe('cr-1908 出口路由：none / redirect（出向不再默认「来源通道能发」）', () => {
+  /** 事件源形态的适配器：只入站（不实现 send——能力即契约，行侧据此解析出口 none） */
+  class IngressOnlyAdapter implements ChannelAdapter {
+    readonly id = 'event-source';
+    onMessage: ((m: InboundMessage) => void) | null = null;
+    async start(opts: { onMessage: (m: InboundMessage) => void }): Promise<void> { this.onMessage = opts.onMessage; }
+    stop(): void { /* 无连接 */ }
+  }
+  interface EgressHarness {
+    ctx: Context; svc: InboundService; git: IngressOnlyAdapter; qq: FakeAdapter; po: FakePostOffice;
+    setConfig(gitOver: Record<string, unknown>, qqOver: Record<string, unknown>): void;
+    dispose(): Promise<void>;
+  }
+  const GIT_CHANNEL = { id: 'git', adapter: 'event-source', allowFrom: ['git'], digestMode: 'off',
+    route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 };
+  const QQ_CHANNEL = { id: 'qq', adapter: 'fake', allowFrom: ['u1', 'alice'], receptionTimeoutMs: 60_000, pendingTimeoutMs: 600_000,
+    maxReplyChars: 100, digestMode: 'off', route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 };
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  async function bootEgress(gitOver: Record<string, unknown> = {}, qqOver: Record<string, unknown> = {}): Promise<EgressHarness> {
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    const git = new IngressOnlyAdapter();
+    const qq = new FakeAdapter();
+    const po = new FakePostOffice();
+    const ctx = new Context();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) { super(c, { dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => qq, 'event-source': () => git } }); }
+    });
+    await Promise.all([f1, f2]);
+    const setConfig = (g: Record<string, unknown>, q: Record<string, unknown>): void => {
+      (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [{ ...GIT_CHANNEL, ...g }, { ...QQ_CHANNEL, ...q }] });
+    };
+    setConfig(gitOver, qqOver);
+    return { ctx, svc: ctx.get('inbound') as InboundService, git, qq, po, setConfig, async dispose() { await f2.dispose(); await f1.dispose(); } };
+  }
+  /** CI 事件（人触发 → author human → 过强度 Gate 起判定 run；requestId = gitb-<事件 id>） */
+  const EVENT = (msgId: string, text = 'CI「build」失败 · main'): InboundMessage => ({ channel: 'git', from: { id: 'git' }, text, msgId, at: Date.now(), author: 'human' });
+  async function settleGit(h: EgressHarness, msgId: string, text: string, run = 'run-1'): Promise<void> {
+    const conv = h.svc.pairingOf('gitb-' + msgId)!.conversationId;
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ agent: 'admin', conversationId: conv, run, meta: { inboundRequestId: 'gitb-' + msgId } }] } } });
+    h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run, text }] } } });
+    await sleep(80);
+  }
+  function outboundRows(conv: string): Array<{ payload: Record<string, unknown> }> {
+    const f = path.join(ROOT, 'reception', 'delegations', conv, 'messages.jsonl');
+    if (!fs.existsSync(f)) return [];
+    return fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.payload?.direction === 'out');
+  }
+
+  it('缺省出口按适配器能力：无 send → none；有 send → self；status 暴露路由摘要', async () => {
+    const h = await bootEgress({ egress: { channel: 'qq', openid: 'alice' } });
+    try {
+      const st = Object.fromEntries(h.svc.status().map((s) => [s.id, s.egress]));
+      expect(st).toEqual({ git: 'redirect → qq:alice', qq: 'self' });
+      h.setConfig({}, {});
+      h.svc.reload();
+      expect(h.svc.status().find((s) => s.id === 'git')!.egress).toBe('none'); // 出口属性热生效
+    } finally { await h.dispose(); }
+  });
+
+  it('none：终稿只落通信卷——不发送、不积压、不补发；下一条入站零重试（修前每条新事件触发一次必败发送）', async () => {
+    const h = await bootEgress();
+    try {
+      h.git.onMessage!(EVENT('e1'));
+      await waitUntil(() => h.po.dispatched.length === 1);
+      await settleGit(h, 'e1', '构建失败：tests/red.test.ts');
+      const rec = h.svc.pairingOf('gitb-e1')!;
+      expect(rec.status).toBe('sent');
+      expect(rec.undelivered).toBeUndefined();
+      expect(h.qq.sent).toHaveLength(0);
+      const rows = outboundRows(rec.conversationId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.payload).toMatchObject({ egress: 'none', channel: 'git', to: 'git' });
+      h.git.onMessage!(EVENT('e2'));
+      await waitUntil(() => h.po.dispatched.length === 2);
+      expect(h.qq.sent).toHaveLength(0);
+      expect(h.svc.pairingOf('gitb-e1')?.undelivered).toBeUndefined();
+      // inbound/send 直发对无出向能力的适配器明确拒绝（适配器级直发，不经出口路由）
+      expect((await h.svc.sendDirect('git', 'git', 'x')).ok).toBe(false);
+    } finally { await h.dispose(); }
+  });
+
+  it('none：reply 只落卷（ok）；notify 兜底到来源 → 明确拒绝、显式 channel + openid 照常；ask 不转发不入队', async () => {
+    const h = await bootEgress();
+    const calls: unknown[] = [];
+    h.ctx.provide('webServer', { callRpc: async (m: string, p?: unknown) => { calls.push({ m, p }); return { status: 'ok' }; } } as never);
+    try {
+      h.git.onMessage!(EVENT('e1'));
+      await waitUntil(() => h.po.dispatched.length === 1);
+      const rec = h.svc.pairingOf('gitb-e1')!;
+      expect((await h.svc.replyToSource('gitb-e1', '已派活')).ok).toBe(true);
+      expect(outboundRows(rec.conversationId)).toHaveLength(1); // reply 落卷
+      const n = await h.svc.notifySend({ inboundRequestId: 'gitb-e1', text: '主动通知' });
+      expect(n.ok).toBe(false);
+      expect(n.error).toContain('无出口');
+      expect((await h.svc.notifySend({ inboundRequestId: 'gitb-e1', text: '主动通知', channel: 'qq', openid: 'alice' })).ok).toBe(true);
+      expect(h.qq.sent).toEqual([{ to: 'alice', text: '主动通知' }]);
+      // ask 开启：不转发、不入队——下一条事件走判定，不被吞作答案
+      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: rec.conversationId, run: 'r1', meta: { inboundRequestId: 'gitb-e1' } }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'durable-interaction/opened', data: { args: [{ id: 'ask-1', key: rec.conversationId, kind: 'ask_questions', state: 'pending', payload: { questions: [{ question: '继续？', options: ['是', '否'] }] } }] } } });
+      await sleep(30);
+      expect(h.qq.sent).toHaveLength(1);
+      h.git.onMessage!(EVENT('e2', '是'));
+      await waitUntil(() => h.po.dispatched.length === 2);
+      expect(calls).toHaveLength(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('none：结束通知文案不要求 reply（发不到任何人），改指引 notify 显式指定收件人', async () => {
+    const h = await bootEgress({ digestMode: 'always' });
+    try {
+      h.git.onMessage!(EVENT('e1'));
+      await waitUntil(() => h.po.dispatched.length === 1);
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'gitb-e1', targetAgent: 'worker', text: '修复 CI' });
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'loop/run-started', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-a', meta: { inboundRequestId: out.requestId } }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run: 'run-a', text: '已修复' }] } } });
+      await waitUntil(() => h.po.dispatched.some((e) => String((e as { requestId?: unknown }).requestId).startsWith('inbound-digest-')));
+      const notice = h.po.dispatched.find((e) => String((e as { requestId?: unknown }).requestId).startsWith('inbound-digest-'))!;
+      expect(textOf(notice)).toContain('无出口');
+      expect(textOf(notice)).toContain('notify');
+      expect(textOf(notice)).not.toContain('完成后用 reply');
+    } finally { await h.dispose(); }
+  });
+
+  it('redirect：终稿 / reply / ask 经出口转送到目标通道收件人（主动消息，无来源锚）；notify 兜底到出口收件人；答案从目标通道回来', async () => {
+    const h = await bootEgress({ egress: { channel: 'qq', openid: 'alice' } });
+    const calls: unknown[] = [];
+    h.ctx.provide('webServer', { callRpc: async (m: string, p?: unknown) => { calls.push({ m, p }); return { status: 'ok' }; } } as never);
+    try {
+      h.git.onMessage!(EVENT('e1'));
+      await waitUntil(() => h.po.dispatched.length === 1);
+      expect((await h.svc.replyToSource('gitb-e1', '已派活')).ok).toBe(true);
+      await settleGit(h, 'e1', '构建失败原因：类型错误');
+      expect(h.qq.sent).toEqual([{ to: 'alice', text: '已派活' }, { to: 'alice', text: '构建失败原因：类型错误' }]);
+      const rec = h.svc.pairingOf('gitb-e1')!;
+      expect(rec.status).toBe('sent');
+      expect(outboundRows(rec.conversationId)[0]!.payload).toMatchObject({ egress: 'redirect', via: 'qq', channel: 'git', to: 'alice' });
+      expect((await h.svc.notifySend({ inboundRequestId: 'gitb-e1', text: '进度' })).ok).toBe(true);
+      expect(h.qq.sent.at(-1)).toEqual({ to: 'alice', text: '进度' });
+      // 第二条事件在飞（ask 只转发在飞条目）→ ask → alice；alice 在 qq 回答 → 作为答案回投
+      //（挂起键 = 出口收件人，不是来源 openid 'git'）
+      h.git.onMessage!(EVENT('e2', 'CI「lint」失败'));
+      await waitUntil(() => h.po.dispatched.length === 2);
+      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: rec.conversationId, run: 'r2', meta: { inboundRequestId: 'gitb-e2' } }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'durable-interaction/opened', data: { args: [{ id: 'ask-1', key: rec.conversationId, kind: 'ask_questions', state: 'pending', payload: { questions: [{ question: '继续？', options: ['是', '否'] }] } }] } } });
+      await sleep(30);
+      expect(h.svc.pairingOf('gitb-e2')?.status).toBe('awaiting_answer');
+
+      expect(h.qq.sent.at(-1)).toMatchObject({ to: 'alice' });
+      expect(h.qq.sent.at(-1)!.text).toContain('【需要你确认】');
+      expect(h.qq.sent.at(-1)!.msgRef).toBeUndefined(); // 主动消息——git 事件无 msgRef
+      h.qq.onMessage!(MSG({ from: { id: 'alice' }, msgId: 'a-1', text: '是' }));
+      await sleep(60);
+      expect(calls).toHaveLength(1);
+      expect(JSON.stringify(calls[0])).toContain('interaction/reply');
+      expect(JSON.stringify(calls[0])).toContain('ask-1');
+    } finally { await h.dispose(); }
+  });
+
+  it('redirect 目标不可达（收件人不在白名单）→ undelivered 带原因；修正白名单后该收件人下一条入站 → 用其新鲜锚补发', async () => {
+    const h = await bootEgress({ egress: { channel: 'qq', openid: 'bob' } }, { allowFrom: ['u1', 'alice'] });
+    try {
+      h.git.onMessage!(EVENT('e1'));
+      await waitUntil(() => h.po.dispatched.length === 1);
+      await settleGit(h, 'e1', '结果');
+      const rec = h.svc.pairingOf('gitb-e1')!;
+      expect(rec.status).toBe('settled');
+      expect(rec.undelivered?.error).toContain('白名单');
+      expect(h.qq.sent).toHaveLength(0);
+      expect(outboundRows(rec.conversationId)).toHaveLength(0); // 没发出去 = 不记
+      h.setConfig({ egress: { channel: 'qq', openid: 'bob' } }, { allowFrom: ['u1', 'alice', 'bob'] });
+      h.svc.reload();
+      h.qq.onMessage!(MSG({ from: { id: 'bob' }, msgId: 'b-1', text: '在吗' }));
+      await sleep(80);
+      expect(h.qq.sent.some((s) => s.to === 'bob' && s.text.includes('【补发】') && s.text.includes('结果') && s.msgRef === 'b-1')).toBe(true);
+      expect(h.svc.pairingOf('gitb-e1')?.undelivered).toBeUndefined();
+      expect(h.svc.pairingOf('gitb-e1')?.status).toBe('sent');
+    } finally { await h.dispose(); }
+  });
+
+  it('redirect 目标通道未运行 → undelivered 原因「出口通道未运行」', async () => {
+    const h = await bootEgress({ egress: { channel: 'nope', openid: 'x' } });
+    try {
+      h.git.onMessage!(EVENT('e1'));
+      await waitUntil(() => h.po.dispatched.length === 1);
+      await settleGit(h, 'e1', '结果');
+      expect(h.svc.pairingOf('gitb-e1')?.undelivered?.error).toContain('出口通道未运行');
+    } finally { await h.dispose(); }
+  });
+});
+

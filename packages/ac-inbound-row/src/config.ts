@@ -16,10 +16,12 @@ import { normalizeCustody, type CustodyConfig } from './custody.ts';
  * 路由模板（运营者预定义的会话配置组合——dispatch new/pair 形态的默认派活契约）。
  *
  * 生效字段（dispatch 消费，显式参数优先、模板补缺）：
- *   approval · workspace · agent · digest · outputLimit
- * 未实现字段（model/tools/levels——解析保留但 dispatch fail-loud 拒绝，防
+ *   approval · workspace · agent · digest · outputLimit · model
+ *   （model = 新会话的模型覆写，cr-1902：随派活信封 meta 跨壳落会话快照
+ *   ——模板级模型选择；连接 / 清单校验在派发闸③，见 service.modelProblem）
+ * 未实现字段（tools/levels——解析保留但 dispatch fail-loud 拒绝，防
  * 「配了以为生效」的静默陷阱，cr-1457 观察项收口）：
- *   model · tools · levels
+ *   tools · levels
  *
  * invalid/unsupported/unknown 是**解析期诊断**：字段在场但类型/词形不对、
  * 已知但未实现、或拼写错误未识别——dispatch 时一律 fail-loud 拒绝，不静默
@@ -51,7 +53,7 @@ const TEMPLATE_KEYS = new Set([
   'model', 'approval', 'tools', 'levels', 'workspace', 'agent', 'target', 'digest', 'outputLimit',
 ]);
 /** 解析保留但 dispatch 拒绝的未实现键（cr-1457：RouteTemplate「半物化」收口） */
-const TEMPLATE_UNSUPPORTED = ['model', 'tools', 'levels'] as const;
+const TEMPLATE_UNSUPPORTED = ['tools', 'levels'] as const;
 
 function parseTemplate(t: Record<string, unknown>): RouteTemplate {
   const invalid: string[] = [];
@@ -160,6 +162,14 @@ export interface InboundChannelConfig {
   maxReplyChars: number;
   /** 单 pending 内 reply 工具次数上限（缺省 5） */
   maxRepliesPerPending: number;
+  /**
+   * 出口（cr-1908）——与入口（adapter / allowFrom）对等的通道属性：
+   *   · 缺省 = 按适配器能力：实现了 send → self（回本通道来源 openid）；未实现 → none
+   *   · false = none：无出口——出向（终稿 / reply / 告知）只落通信卷，不发送、不积压、不补发
+   *   · { channel, openid } = redirect：出向转送到另一通道的固定收件人（主动消息——来源通道的被动锚
+   *     对目标通道无意义；收件人须在目标通道白名单，目标未运行 / 不在白名单 → undelivered 带原因）
+   */
+  egress?: false | { channel: string; openid: string };
   /** 凭据引用（'env:QQBOT' → QQBOT_APP_ID / QQBOT_CLIENT_SECRET） */
   credentialsRef?: string;
   /** 内联凭据（测试/开发用；生产走 credentialsRef） */
@@ -292,6 +302,28 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ? Math.min(20, Math.floor(c.mergeMax)) : undefined;
     const digestMode = c.digestMode === 'off' || c.digestMode === 'explicit' || c.digestMode === 'always'
       ? c.digestMode : undefined;
+    // 出口（cr-1908）：只认 false / { channel, openid }；非法或指向自身 → 诊断 + 跳过通道（fail-closed——
+    // 「配了以为转送、实际回本通道」的静默陷阱比拒启危险；self 出口不需要配置）
+    let egress: InboundChannelConfig['egress'];
+    if (c.egress === false) {
+      egress = false;
+    } else if (c.egress !== undefined && c.egress !== null && typeof c.egress === 'object' && !Array.isArray(c.egress)) {
+      const e = c.egress as Record<string, unknown>;
+      const egressChannel = str(e.channel);
+      const egressOpenid = str(e.openid);
+      if (egressChannel === undefined || egressOpenid === undefined) {
+        diagnostics.push('通道 ' + id + ' 的 egress 需 { channel, openid }——通道跳过（cr-1908）');
+        continue;
+      }
+      if (egressChannel === id) {
+        diagnostics.push('通道 ' + id + ' 的 egress 指向自身通道——self 出口请删 egress、无出口配 false（通道跳过，cr-1908）');
+        continue;
+      }
+      egress = { channel: egressChannel, openid: egressOpenid };
+    } else if (c.egress !== undefined && c.egress !== null) {
+      diagnostics.push('通道 ' + id + ' 的 egress 非法（只认 false 或 { channel, openid }）——通道跳过（cr-1908）');
+      continue;
+    }
     // 任务账开关（cr-1599）：配置了对象才落键；enabled 非布尔按缺省开（fail-soft）
     const tl = c.ticketLedger;
     const ticketLedger = tl !== null && typeof tl === 'object' && !Array.isArray(tl)
@@ -326,6 +358,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(mergeWindowMs !== undefined ? { mergeWindowMs } : {}),
       ...(mergeMax !== undefined ? { mergeMax } : {}),
       ...(digestMode !== undefined ? { digestMode } : {}),
+      ...(egress !== undefined ? { egress } : {}),
       ...(ticketLedger !== undefined ? { ticketLedger } : {}),
       ...(custody !== undefined ? { custody } : {}),
       pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),

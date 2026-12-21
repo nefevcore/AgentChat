@@ -278,14 +278,14 @@ describe('失败与降级', () => {
 });
 
 describe('契约面', () => {
-  it('出向显式失败（事件源只入站，不做假成功）', async () => {
+  it('无出向能力即契约（cr-1908）：不实现 send——行侧据此解析出口 none；转送 IM 由通道 egress 配置声明', () => {
     const adapter = createEventSourceAdapter({
       provider: new FakeProvider(), cursorStore: createMemoryCursorStore(), sourceId: 'git',
     });
-    const res = await adapter.send({ id: 'git' }, '你好');
-    expect(res.ok).toBe(false);
-    expect(res.error).toContain('只入站');
+    expect(adapter.send).toBeUndefined();
+    expect(adapter.sendMedia).toBeUndefined();
   });
+
 
   it('stop 后不再拉取；构造期缺 provider / cursorStore / sourceId fail-loud', async () => {
     const provider = new FakeProvider();

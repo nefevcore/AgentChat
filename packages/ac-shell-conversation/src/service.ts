@@ -1289,6 +1289,14 @@ export class ConversationService extends Service {
     let resume = initialResume ?? null;
     const machine = this.machineFor(uuid);
     try {
+      // 首信封元信息先落快照（cr-1906）：下方合成面读的是会话快照，而快照的跨壳
+      // 来源是 recordSessionOrigin（首信封 meta → session.json）。同壳任务在 spawn
+      // 时已写（spawnInProcess 投递前 writeSessionSnapshot），但宿主侧等价链发起的
+      // 会话（inbound dispatchNew / spawnToTarget）只登记 meta/sessions——壳侧快照要
+      // 到这里才诞生。此前落盘点只在循环内、晚于合成：这类会话的**首个 run**（恰是
+      // 派活那一轮）读到空快照，模板 model / tools / toolMode 全部落空、回落 Agent
+      // 配置（approval 未见症状——权限门在工具调用时才读，届时已落盘）。
+      this.recordSessionOrigin(uuid, env);
       // 会话级快照合成（cr-1380 A1）：rows / model 按会话快照覆写——
       // llmToolFace / effectiveModelRef 吃合成 config 即收窄；system 走
       // effectiveSystemOf（需 overridden 标记驱动 PERSONA 静音，不并入）。
@@ -1344,8 +1352,10 @@ export class ConversationService extends Service {
         // router.send 半边同语义（goal-round 轮次记账消费此键）。链跑轮
         // 各取当轮信封（env 在循环中被重赋值）。
         const meta = this.runMetaOf(env, mergedEnv);
-        // cr-1367 B3.2：首信封元信息落盘（origin / replyConversation 随 session）——
-        // 后续轮次与跨重启读面同源（幂等，首见固化）。
+        // cr-1367 B3.2：信封元信息落盘（origin / replyConversation 随 session）——
+        // 后续轮次与跨重启读面同源（幂等，首见固化）。首轮与 run 入口的调用重合
+        //（cr-1906：入口先落——合成面要读）；链跑后续轮的信封在此落（toolsOverride
+        // 跟随每封信）。
         this.recordSessionOrigin(uuid, env);
         // 本轮成因（cr-1238 B5；cr-1377 分离两维；cr-1889 压顶撤销）：
         //   run 成因 = 触发本轮的那台机器（timer/archive/goal/direct…），记账

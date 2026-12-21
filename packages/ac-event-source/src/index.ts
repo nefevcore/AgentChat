@@ -15,6 +15,8 @@
 //
 // 纯库零 cordis 依赖、零行依赖：装配经 inbound 行既有 `adapterFactories`
 // 注入点挂载，ac-inbound-row 本体零改动（验收：事件接入不需要改行本体）。
+// 出向：不实现 send（cr-1908）——行侧据此解析出口 none；转送 IM 由通道 `egress` 配置声明。
+
 // 详见 createEventSourceAdapter 的挂载示例。
 // ============================================================
 export const name = 'ac-event-source';

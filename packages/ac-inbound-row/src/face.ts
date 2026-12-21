@@ -215,14 +215,14 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           name: 'dispatch',
           gate,
           description:
-            '把外部 IM 用户的任务分派到目标会话（入向通道判定专用）。{continue: conversationId} 继续既有会话（delivery：补充材料=steer 注入活跃 run；同目标新任务=queue 排队，缺省 queue）；{new: agentId, template?} / {pair: agentId} 向该 Agent 开新会话（独立任务）。template 是**完整派活契约**：可携带默认 workspace / agent / digest / outputLimit / approval——显式参数优先、模板补缺；模板字段非法或目标不存在/无权时 fail-closed 拒绝派发，不静默降级。任务账（ticket / summary）：同一件事的后续派活带 ticket=<票 id>（续投同票，票 id 见判定输入 [任务账] 段或 dispatch_status{ticket_id}；已撤回的票拒派），铸新任务给 summary（一句话任务描述，缺省取 text 首行）。回执 = 受理凭据 {requestId, conversationId, ticketId?, workspaceId, ...}（非阻塞——终稿会经通道自动回发给用户，勿在此等待）。text 为投递正文。',
+            '把外部 IM 用户的任务分派到目标会话（入向通道判定专用）。{continue: conversationId} 继续既有会话（delivery：补充材料=steer 注入活跃 run；同目标新任务=queue 排队，缺省 queue）；{new: agentId, template?} / {pair: agentId} 向该 Agent 开新会话（独立任务）。template 是**完整派活契约**：可携带默认 workspace / agent / digest / outputLimit / approval / model（model = 该新会话的模型覆写——运营者按模板指定，判定者只能选模板 id）——显式参数优先、模板补缺；模板字段非法或目标不存在/无权时 fail-closed 拒绝派发，不静默降级。任务账（ticket / summary）：同一件事的后续派活带 ticket=<票 id>（续投同票，票 id 见判定输入 [任务账] 段或 dispatch_status{ticket_id}；已撤回的票拒派），铸新任务给 summary（一句话任务描述，缺省取 text 首行）。回执 = 受理凭据 {requestId, conversationId, ticketId?, workspaceId, ...}（非阻塞——终稿会经通道自动回发给用户，勿在此等待）。text 为投递正文。',
           parameters: {
             type: 'object',
             properties: {
               continue: { type: 'string', description: '[continue] 目标会话 conversationId（继续既有会话；不可与 template 同用）' },
               new: { type: 'string', description: '[new] 目标 Agent id（开新会话——独立任务；可省，由模板 agent 补缺）' },
               pair: { type: 'string', description: '[pair] 目标 Agent id（同 new；保留词形）' },
-              template: { type: 'string', description: '[new/pair] 路由模板 id（运营者预定义的完整派活契约；取值见 conversations 返回的 templates 清单——含 approval/workspace/agent/digest/outputLimit。授权键只从模板取，不收权限参数）' },
+              template: { type: 'string', description: '[new/pair] 路由模板 id（运营者预定义的完整派活契约；取值见 conversations 返回的 templates 清单——含 approval/workspace/agent/digest/outputLimit/model。授权键只从模板取，不收权限参数）' },
               workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选；取值见 conversations 返回的 workspaces 清单；缺省先取模板 workspace，模板也没有才不挂靠——开发/文件类任务必须挂靠，否则产物静默错位。模板/显式 workspace 不在可用清单 → fail-closed 拒绝派发）' },
               digest: { type: 'boolean', description: '[new/pair] 摘要出口（可选；显式值优先于模板 digest）：预期 worker 终稿为长报告/长清单时置 true——终稿先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 reply。缺省取模板 digest，再无则 false。注意（cr-1491）：digestMode=always（缺省）时收束都会回到你这里分流，置 true 仅在 explicit 模式下起开关作用' },
               outputLimit: { type: 'number', description: '[new/pair] 终稿字数约束（可选；显式值优先于模板 outputLimit）：正整数。会确定性地追加到投递正文的【输出约束】行（文本级约束，不是强制截断）——省得每次手写输出要求。' },
@@ -236,7 +236,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_INBOUND',
-          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, delivery:"steer"}；② 同目标新任务 → dispatch{continue, delivery:"queue"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + [任务账] 段 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。任务账：[任务账] 段列出本通道的任务票（等人置顶）——同一件事的后续 / 补充 / 重试 → dispatch 带 ticket=<票 id>（续投同票，不铸新）；标「不可续投」的票有在飞派活，续投会排在其后；标「等人中」的票在等用户答复，用户的下一条消息可能就是答案（交互回投自动处理，不要重复 dispatch）；铸新任务给 summary（一句话任务描述）。【结束通知】带「任务账」行时按它决定：票面 recoverable → 续投（带 ticket）或 reply 告知用户失败与下一步；done → 等用户下一步，用户要补充 / 重做时带 ticket 续投。派新任务时优先用 conversations.templates 里的路由模板（完整派活契约：workspace/agent/digest/outputLimit/approval；显式参数优先、模板补缺）——不要凭空猜模板名；模板字段非法或目标不存在/无权会 fail-closed 拒绝，不会静默降级。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）reply 原样转发，长终稿 reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。运营者介入（cr-1890）：本轮输入若来自 WebUI 运营者——运营者在本判定会话里直接发言，不经 IM、不带入向消息头——按指令执行（查询 / 核对 / 给建议），不要再次判定意图、不要 reply 回 IM 用户；本轮无入站来源，dispatch / reply 不可用：需要派活或回信时给出建议指令由运营者决定（运营者自己的任务请在 WebUI 前台通道的判定会话下达，cr-1898——那里派活进任务账），可用的读面（conversations / read_conversation / dispatch_status）照常。',
+          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, delivery:"steer"}；② 同目标新任务 → dispatch{continue, delivery:"queue"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + [任务账] 段 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。任务账：[任务账] 段列出本通道的任务票（等人置顶）——同一件事的后续 / 补充 / 重试 → dispatch 带 ticket=<票 id>（续投同票，不铸新）；标「不可续投」的票有在飞派活，续投会排在其后；标「等人中」的票在等用户答复，用户的下一条消息可能就是答案（交互回投自动处理，不要重复 dispatch）；铸新任务给 summary（一句话任务描述）。【结束通知】带「任务账」行时按它决定：票面 recoverable → 续投（带 ticket）或 reply 告知用户失败与下一步；done → 等用户下一步，用户要补充 / 重做时带 ticket 续投。派新任务时优先用 conversations.templates 里的路由模板（完整派活契约：workspace/agent/digest/outputLimit/approval/model；显式参数优先、模板补缺）——不要凭空猜模板名；模板字段非法或目标不存在/无权会 fail-closed 拒绝，不会静默降级。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）reply 原样转发，长终稿 reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。运营者介入（cr-1890）：本轮输入若来自 WebUI 运营者——运营者在本判定会话里直接发言，不经 IM、不带入向消息头——按指令执行（查询 / 核对 / 给建议），不要再次判定意图、不要 reply 回 IM 用户；本轮无入站来源，dispatch / reply 不可用：需要派活或回信时给出建议指令由运营者决定（运营者自己的任务请在 WebUI 前台通道的判定会话下达，cr-1898——那里派活进任务账），可用的读面（conversations / read_conversation / dispatch_status）照常。',
           gate: { toolsAny: ['dispatch'], agents: gate.agents },
         }],
         executor: (_c, args, identity: HostToolIdentity) => executeDispatch(svc, args, identity),
@@ -248,7 +248,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         tools: [{
           name: 'conversations',
           gate,
-          description: '读面：roster 摘要（在场 Agent）+ 各会话近况预览（判定「这条消息落哪个会话」用）+ 可用工作区清单（dispatch new 的 workspace 参数取值）+ 可用路由模板清单与字段（dispatch 的 template 参数取值——含 approval/workspace/agent/digest/outputLimit 与 problem 诊断）。只读。',
+          description: '读面：roster 摘要（在场 Agent）+ 各会话近况预览（判定「这条消息落哪个会话」用）+ 可用工作区清单（dispatch new 的 workspace 参数取值）+ 可用路由模板清单与字段（dispatch 的 template 参数取值——含 approval/workspace/agent/digest/outputLimit/model 与 problem 诊断）。只读。',
           parameters: {
             type: 'object',
             properties: {

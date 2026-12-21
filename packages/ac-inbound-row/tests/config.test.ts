@@ -88,11 +88,12 @@ describe('parseInboundConfig · 通道', () => {
       route: { allowedTargets: ['work', 7], templates: { work: { model: 'x@y', approval: 'ask', tools: ['fs-tools', 9], levels: { browser: 'observe' } } } } }] });
     expect(list.channels[0].route.allowedTargets).toEqual(['work']);
     // cr-1499：合法值保留 + 诊断（非字符串 tools 项 → invalid；未实现字段
-    // model/tools/levels → unsupported）——dispatch 时 fail-loud 拒绝。
+    // tools/levels → unsupported）——dispatch 时 fail-loud 拒绝。model 自 cr-1902
+    // 起是生效字段（模板级模型选择；连接 / 清单校验在派发闸③，非解析期）。
     expect(list.channels[0].route.templates.work).toEqual({
       model: 'x@y', approval: 'ask', tools: ['fs-tools'], levels: { browser: 'observe' },
       invalid: ['tools'],
-      unsupported: ['model', 'tools', 'levels'],
+      unsupported: ['tools', 'levels'],
     });
   });
 
@@ -128,6 +129,31 @@ describe('parseInboundConfig · 通道', () => {
 });
 
 describe('credentialsOf', () => {
+describe('egress（cr-1908 出口显式配置）', () => {
+  const parse = (egress: unknown, id = 'git') => parseInboundConfig({ reception: RECEPTION,
+    channels: [{ id, adapter: 'event-source', allowFrom: ['git'], egress }] });
+
+  it('缺省不落键（行侧按适配器能力解析）；false 原样；{ channel, openid } 规范保留', () => {
+    expect(parse(undefined).channels[0]).not.toHaveProperty('egress');
+    expect(parse(false).channels[0].egress).toBe(false);
+    expect(parse({ channel: 'qqbot', openid: 'alice' }).channels[0].egress).toEqual({ channel: 'qqbot', openid: 'alice' });
+    expect(parse(null).channels[0]).not.toHaveProperty('egress');
+  });
+
+  it('非法形态（缺 openid / 空通道 / 字符串 / 数组 / 布尔 true）→ 诊断 + 通道跳过（fail-closed）', () => {
+    for (const bad of [{ channel: 'qqbot' }, { channel: '', openid: 'x' }, 'qqbot', ['qqbot'], true, 42]) {
+      const cfg = parse(bad);
+      expect(cfg.channels).toHaveLength(0);
+      expect(cfg.diagnostics.join('\n')).toContain('egress');
+    }
+  });
+
+  it('指向自身通道 → 诊断 + 跳过（self 出口不需要配置——防「配了以为转送、实际回本通道」）', () => {
+    const cfg = parse({ channel: 'git', openid: 'x' });
+    expect(cfg.channels).toHaveLength(0);
+    expect(cfg.diagnostics[0]).toContain('指向自身');
+  });
+});
   const base = (over: Partial<InboundChannelConfig>): InboundChannelConfig => ({
     id: 'qq', adapter: 'qqbot', enabled: true, allowFrom: [],
     receptionTimeoutMs: 1, pendingTimeoutMs: 1, maxReplyChars: 1, maxRepliesPerPending: 1,

@@ -1,7 +1,7 @@
 # 入向通道行与前台路由层设计（inbound channel & reception）
 
 > 性质：域深设计——QQ/微信等外部 IM 消息进入 AgentChat 的通道机制与前台路由层的完整形态
-> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）· cr-1861 2026-12-19 timer 投判定会话段随全局定时任务退役（`inbound.deliverTimerWakeup` 撤）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) 落地：判定者是职位——`inbound.reception` 全局块、通道级判定者键与 `userIsolation` 退役、跨源不并批、通道与判定会话生命周期解耦；§2.2 / §2.3 / §5.1 / §5.2 / §7.4 / §8 / §11）
+> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）· cr-1861 2026-12-19 timer 投判定会话段随全局定时任务退役（`inbound.deliverTimerWakeup` 撤）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) 落地：判定者是职位——`inbound.reception` 全局块、通道级判定者键与 `userIsolation` 退役、跨源不并批、通道与判定会话生命周期解耦；§2.2 / §2.3 / §5.1 / §5.2 / §7.4 / §8 / §11）· cr-1902 2026-12-20 路由模板 `model` 物化（§8 `route.templates`——模板级模型选择：新会话按模板指定模型跑，承接 P1.5 ③ 快照面；连接 / 清单校验在派发闸③）· cr-1908 2026-12-21 通道出口显式配置（§3 事件源出向 / §4.1 `send` 可选面 / §7.4 出口路由 / §8 `egress`）
 > 读者：实施 ac-inbound-core / ac-inbound-row / 前台路由层的开发者；配置通道的运营者（启用步骤见 [inbound-enablement.md](inbound-enablement.md)；设计条款 → 代码落点对照见 [inbound-implementation-map.md](inbound-implementation-map.md)）
 
 ## 名词表
@@ -156,8 +156,10 @@ delegations/<agent>~<agent>`（发起方 timer 无域，与接收方同域）。
 `ac-event-source` 按周期向 provider 要一批事件，游标落盘、断点续拉；事件映射
 成 `InboundMessage` 后走行侧同一条入站处理序（白名单 → 交互 → 幂等 → 强度
 Gate → 线程直通 → 判定）。装配经行既有 `adapterFactories` 注入点挂载——
-无用户身份时 `from.id` 就是事件源身份（配成与通道 id 同词，如 `git`），出向
-无落点（`send` 显式失败）。
+无用户身份时 `from.id` 就是事件源身份（配成与通道 id 同词，如 `git`）。
+出向：事件源适配器不实现 `send`（无出向能力即契约）→ 行侧解析出口 `none`
+（终稿只落通信卷）；要送达人在通道配置 `egress: { channel, openid }` 显式
+声明转送目标（§7.4 出口路由，cr-1908）。
 
 ## 4. 通道契约（ac-inbound-core）
 
@@ -171,7 +173,7 @@ interface ChannelAdapter {
     onFatal(code: number, reason: string): void;
     log(line: string): void;
   }): Promise<void>;
-  send(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;
+  send?(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;  // 可选面（cr-1908）：不实现 = 无出向能力 → 行侧出口 none
   stop(): void;
 }
 
@@ -194,6 +196,12 @@ QQ 事件无可靠 bot 标志、C2C 无话题键）；**事件源适配器**（`
 映射 `'human'`），并把 PR / issue 号映射 `thread`。事件源是拉取式：provider 交出
 不透明游标，适配器落盘（`<dataRoot>/meta/inbound-eventsource-cursors.json`）后
 断点续拉——先投递后推进游标，崩溃窗口退化为至多重投（行侧按 `msgId` 幂等去重）。
+
+出向能力是适配器声明的事实（cr-1908）：`send` 可选——事件源、WebUI 运营者前台适配器
+不实现，行侧据此解析通道出口（`resolveEgress`：配置 `egress` 优先，缺省有 `send` →
+`self`、无 → `none`）。适配器不得用假 `send`（恒 ok / 恒 fail）伪装能力：前者让出向
+账本记下没发生的送达，后者让每次出向都走「发送即败 → undelivered 积压 → 补发循环」
+（cr-1908 前事件源的实况——人触发的 CI 事件过强度 Gate 后，每张票的收束白烧两轮判定 run）。
 
 ### 4.2 配对表与状态机
 
@@ -493,7 +501,7 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 | 目标终稿（任务结果） | 目标会话 run 收束 | (conversationId, runId) 命中已绑 pending（§4.2）→ dispatch 登记时的来源三元组，目标会话本身不知来源存在 |
 | ask 转发 | 目标 run 命中 ask_questions | 配对表 pending 来源 |
 | 审批卡转发 | 目标 run 命中权限门 ask | 同上，恒单次 scope（§6.3） |
-| reply 工具出向 | 目标/判定 Agent 主动调 | 本 run 投递链反查（§5.3） |
+| reply 工具出向 | 目标/判定 Agent 主动调 | 本 run 投递链反查（§5.3）→ 来源通道出口路由（边界规则「出口路由」行） |
 | notify 工具出向 | Agent 主动调 | 显式 channel / 会话最近入站来源 |
 | 结束通知 → 判定会话 | 派活收束（任务账在场时） | 投判定会话一封信（ticketId + 结局），由判定者决定续投或向来源汇报；落点 = 全局判定会话（cr-1899；cr-1627 的 per-openid 落点退役），delivery 同判定投递规则（`judgeDeliveryOf` 按条目来源通道） |
 
@@ -503,6 +511,7 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 |---|---|
 | 多源驱动同一会话 | 终稿归触发 run 的投递（requestId 铁律）；非触发方 pending 走 expired + 重查。宁漏不误——误发是跨平台污染 |
 | WebUI 源回程自渲染 | WebUI 触发的 run 不需要出向投递（用户本来在看会话）；唯一走 outbound 的 WebUI 场景 = 跨端提醒（notify 显式指定） |
+| 出口路由（cr-1908） | 每条出向按**来源通道的出口**路由，不默认「来源通道能发」。出口 = 配置 `egress` × 适配器能力，通道启动时解析一次（`resolveEgress`）、全部出向点经 `sendRouted` 消费：`self`（回本通道来源 openid，被动锚按来源条目）/ `none`（无出口——终稿 / reply 只落通信卷并记 `egress:'none'`，不发送、不积压、不补发；ask 不转发不入队，待答卡可答；结束通知文案不要求 reply，改指引 notify 显式指定）/ `redirect`（转送到 `{ channel, openid }`——恒主动消息，来源通道的被动锚对目标无意义；目标通道运行时与白名单在发送时判，不满足 → undelivered 带原因，目标通道该收件人下一条入站时用其新鲜锚补发；交互挂起键 = 出口收件人，答案从目标通道回来；账本 payload 记 `via`）。`notify` 在 none 通道兜底到来源时明确拒绝（显式 channel + openid 照常）、在 redirect 通道兜底到出口收件人；`inbound/send` 直发是适配器级、不经出口路由 |
 
 ## 8. 配置面
 
@@ -530,6 +539,12 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
             "sandbox": { "approval": "allow-sandbox" }
           }
         }
+      },
+      {
+        "id": "git",
+        "adapter": "event-source",
+        "allowFrom": ["git"],
+        "egress": { "channel": "qq", "openid": "<openid>" }
       }
     ]
   }
@@ -542,13 +557,14 @@ outbound 是通道行内**行级统一件**（不按通道拆分）：一张配�
 
 | receptionTimeoutMs / pendingTimeoutMs | 判定 run 超时 / 分派任务过期（取代原 runTimeoutMs 桥接同步模型）；行内定时器驱动 |
 | maxRepliesPerPending | 单 pending 内 reply 工具次数上限（防刷屏） |
+| egress | 出口（cr-1908）：缺省按适配器能力（有 `send` → self；无 → none）；`false` = none（出向只落通信卷）；`{ channel, openid }` = redirect（转送到另一通道的固定收件人，主动消息，收件人须在目标通道白名单）。非法形态 / 指向自身通道 → 诊断 + 通道跳过（fail-closed）；目标通道未运行 / 收件人不在白名单在 reload 时 warn、发送时落 undelivered（§7.4） |
 | ticketLedger.enabled | 任务账开关（缺省 true）；false = 不记账、判定输入退化为仅配对表，IM 链路不变（§4.3） |
 | custody | 任务看护（cr-1603，tickets-plan §3.5）：`enabled`（缺省 true）/ `loopRepeats`（缺省 3）/ `budgetTokens`（票跨轮累计观测阈值，**缺省 0 = 不限**——cr-1608：缺省不判越线不介入，显式正值也只登记 + 日志，不投信不终止）/ `thinkingMs`（模型调用相位超时，缺省 10 分钟）/ `queuedMs`（派活排队未起 run 的超时，缺省 10 分钟——cr-1613：按宿主壳状态镜像的相位判，账本写入时长判据 `stallMs` 退役）；数值 0 = 关该检测 |
 | credentialsRef | 凭据一律走凭据服务，不落明文（相对桥接读 push.json 的实质改进） |
 | route.defaultTarget | 缺省路由（判定可推翻——缺省非规则） |
 | route.allowedTargets | 目标白名单："*" = 全量会话；清单形态 = 显式列举 |
 | route.maxApprovalTier | 档位上限（§6.2） |
-| route.templates | 路由模板（cr-1499 完整派活契约：`approval`/`workspace`/`agent`/`digest`/`outputLimit`）：显式派发参数优先、模板补缺；非法/越权/不存在字段 fail-closed；`conversations.templates` 只读面暴露字段与诊断 |
+| route.templates | 路由模板（cr-1499 完整派活契约：`approval`/`workspace`/`agent`/`digest`/`outputLimit`；cr-1902 增 `model`——模板级模型选择：`name@model` 或裸模型名随派活信封 meta 落新会话快照，只从模板取、无显式参数，连接不在模型池 / 模型不在连接清单 fail-closed）：显式派发参数优先、模板补缺；非法/越权/不存在字段 fail-closed；`conversations.templates` 只读面暴露字段与诊断 |
 
 settings 分层（对齐平台既有）：
 
@@ -562,7 +578,7 @@ settings 分层（对齐平台既有）：
 
 | 面 | 用途 |
 |---|---|
-| inbound/list | 通道状态（连接/退避/最后消息时间/pending 表快照） |
+| inbound/list | 通道状态（连接/退避/最后消息时间/pending 表快照；出口路由摘要 `egress`——cr-1908） |
 | inbound/send | 主动推送（不经判定 run 的运营者直发） |
 | inbound/reload | 热重载某通道 |
 | inbound/tickets | 任务账读面与控面：按 scope 列 ticket（等人置顶；`thread` 参数按线程键过滤，cr-1602）、stop / retry；账停用返回 disabled |

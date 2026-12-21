@@ -1956,6 +1956,9 @@ importers:
       ac-client-runtime:
         specifier: workspace:*
         version: link:../ac-client-runtime
+      ac-client-ui-conversation:
+        specifier: workspace:*
+        version: link:../ac-client-ui-conversation
       ac-client-ui-layout:
         specifier: workspace:*
         version: link:../ac-client-ui-layout
@@ -2986,6 +2989,9 @@ importers:
       ac-ledger-core:
         specifier: workspace:*
         version: link:../ac-ledger-core
+      ac-llm:
+        specifier: workspace:*
+        version: link:../ac-llm
       ac-sandbox-core:
         specifier: workspace:*
         version: link:../ac-sandbox-core

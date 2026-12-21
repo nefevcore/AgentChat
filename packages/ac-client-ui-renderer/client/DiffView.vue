@@ -30,12 +30,10 @@
 ============================================================ -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUpdate, ref, watch } from 'vue';
-import { buildDiffRows, diffNumWidth, splitSides, type DiffViewLine } from './diffView.ts';
+import { buildDiffRows, diffNumWidth, splitSides, type DiffLayout, type DiffViewLine } from './diffView.ts';
 
 import { escapeHtml, highlightLinesOf, markRanges, type TextRange } from './highlightLines.ts';
 import { ensureHljsTheme } from './useMarkdown.ts';
-
-export type DiffLayout = 'unified' | 'split';
 
 const props = withDefaults(defineProps<{
   /** 行模型（空 = 不渲染任何行） */

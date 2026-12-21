@@ -39,6 +39,7 @@ import AgentListPane from '../client/AgentListPane.vue';
 import { SettingsListFormLayout } from 'ac-client-ui-settings/client/api';
 import AgentCreateDialog from '../client/AgentCreateDialog.vue';
 import AgentPane from '../client/AgentPane.vue';
+import type { ModelPools } from '../client/modelSummary.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -104,7 +105,9 @@ function installRuntime(opts: { routes?: Record<string, unknown>; tabs?: unknown
 }
 
 /** 挂载组件（props + 监听器合并成 h 的第二参）；返回根节点 */
-function mount(component: unknown, props: Record<string, unknown>, listeners: Record<string, (...a: never[]) => void> = {}): HTMLElement {
+// 监听器 = 任意签名的回调（cr-1907）：参数位 never[] 会把回调入参钉成 never——内部转发
+// id 时类型不过；unknown[] 则反过来要求回调接受任意参数（具名签名不兼容）
+function mount(component: unknown, props: Record<string, unknown>, listeners: Record<string, (...a: any[]) => any> = {}): HTMLElement {
   const root = document.createElement('div');
   document.body.appendChild(root);
   const app = createApp({ render: () => h(component as never, { ...props, ...listeners } as never) });
@@ -133,7 +136,9 @@ describe('cr-1700 · 清单列（SettingsListFormLayout 壳 + AgentListPane 行�
   ];
 
   /** 壳 + 行插槽挂载（宿主 AgentSettingsHost 的形态——此处不带表单体，只验清单列） */
-  function mountList(listAgents: typeof agents, pools: typeof POOLS, activeId: string, listeners: Record<string, (...a: never[]) => void> = {}): HTMLElement {
+  // pools 按组件 prop 的真实类型（ModelPools）标注——不借用 const POOLS 的推导窄类型
+  //（`{ zai: … }` 形状把连接清单钉死：传空池 / 增连接的用例类型不过，cr-1907）
+  function mountList(listAgents: typeof agents, pools: ModelPools, activeId: string, listeners: Record<string, (...a: any[]) => any> = {}): HTMLElement {
     const wrap = {
       render: () => h(SettingsListFormLayout as never, {
         items: listAgents.map((a) => ({ id: a.id, searchText: `${a.name || a.id} ${a.id}`, pickerLabel: `${a.name || a.id} · ${a.id}` })),
@@ -393,7 +398,7 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     globalSettings: { 'permission-gate': { onAsk: 'allow' } },
   };
 
-  function mountEditor(overrides: Record<string, unknown> = {}, listeners: Record<string, (...a: never[]) => void> = {}) {
+  function mountEditor(overrides: Record<string, unknown> = {}, listeners: Record<string, (...a: any[]) => any> = {}) {
     const updates: Array<Record<string, unknown>> = [];
     const root = mount(AgentPane, { ...base, ...overrides }, {
       'onUpdate:raw': (v: Record<string, unknown>) => { updates.push(v); },

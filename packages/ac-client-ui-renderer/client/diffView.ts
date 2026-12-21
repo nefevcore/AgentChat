@@ -13,6 +13,10 @@
 
 import type { TextRange } from './highlightLines.ts';
 
+/** diff 布局：unified 单栏（缺省）/ split 双栏（plain 下无意义）。住本模块而非 .vue——
+ *  共享面 api.ts 转出它，根 tsc（纯 TS 程序，不含 .vue）读不到 SFC 导出（cr-1907）。 */
+export type DiffLayout = 'unified' | 'split';
+
 export interface DiffViewLine {
   kind: 'add' | 'del' | 'ctx' | 'sep';
   /** 旧文件行号（del / ctx 行；add / sep = null） */

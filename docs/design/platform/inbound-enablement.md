@@ -1,7 +1,7 @@
 # 入向通道（inbound）启用手册
 
 > 性质：运营者操作手册——把 QQ 等外部 IM 接进 AgentChat 的启用步骤与排障。
-> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约；cr-1709 2026-12-11 §5 增交互转发排障两行；cr-1796 2026-12-16 §5 增被动序号撞键排障行；cr-1900 2026-12-20 判定职位上提全局块 `inbound.reception`（§2 配置示例 / §3 键表 / §5 排障 / §7 / §9.2——通道级 `receptionAgentId` 等四键与 `userIsolation` 退役，升级步骤见 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8）
+> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约；cr-1709 2026-12-11 §5 增交互转发排障两行；cr-1796 2026-12-16 §5 增被动序号撞键排障行；cr-1900 2026-12-20 判定职位上提全局块 `inbound.reception`（§2 配置示例 / §3 键表 / §5 排障 / §7 / §9.2——通道级 `receptionAgentId` 等四键与 `userIsolation` 退役，升级步骤见 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8）；cr-1902 2026-12-20 §3.1 增 `model` 字段（模板级模型选择——订阅额度耗尽时按模板切按量连接，不动目标 Agent 的模型）；cr-1906 2026-12-21 修首 run 装配时序（模板 `model` 自**首个 run** 起生效——此前首轮回落 Agent 模型）
 > 读者：要给自己/团队接外部 IM 的运营者；排查通道不工作的开发者。
 
 ## 1. 前置条件
@@ -74,7 +74,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`reply` 回用户；`explicit` = 仅 `dispatch{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发、无通知层（cr-1520 起分派信封是事件信封——worker 终稿不再回执唤醒判定者，回程一律归本行 run/settled 订阅面）。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
 | `receptionWorkspace` | — | **已退役**（cr-1899 上提为 `reception.workspace`）：判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
 | `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派；非法档位名 fail-closed） |
-| `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit，见 §3.1 |
+| `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit / model（cr-1902），见 §3.1 |
 
 ## 3.1 路由模板：一份完整的派活契约（cr-1499）
 
@@ -90,7 +90,8 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
         "workspace": "ws-mtoc7l26-yfif",
         "agent": "worker",
         "digest": true,
-        "outputLimit": 800
+        "outputLimit": 800,
+        "model": "deepseek@deepseek-flash"
       }
     }
   }
@@ -106,13 +107,14 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `agent`（别名 `target`） | string（Agent id） | 模板缺省目标 Agent（dispatch 未显式 `new`/`pair` 时开新会话到该 Agent） | 不存在 / 不在 `allowedTargets` / `settings.inbound.enabled=false` → 拒绝 |
 | `digest` | boolean | 分派配对条目 `digest` + 回程形态 | 显式 `dispatch.digest` 优先（显式 `false` 可覆盖模板 `true`） |
 | `outputLimit` | 正整数 | 追加一行【输出约束】到投递正文 + 回执/信封 meta 回显 | **文本级约束，不是强制截断**；显式 `dispatch.outputLimit` 优先 |
-| `model` / `tools` / `levels` | — | **未实现** | 解析保留但 dispatch 一律拒绝（防「配了以为生效」；cr-1457 观察项收口） |
+| `model` | string（`连接@模型` 或裸模型名） | 物化进目标会话快照（信封 meta → `sessions/<uuid>/session.json`），run 装配按它取模型（cr-1902；首个 run 即生效——壳侧装配前先落快照，cr-1906） | 只从模板取、无显式参数（判定者只能选模板 id）。`连接@模型`：连接须在模型池，清单非空时模型须被清单收录；裸模型名：须被某连接清单收录（全部清单为空 = 未做模型发现，不判）。典型用法：订阅额度耗尽时给模板配按量连接，不动目标 Agent 的模型 |
+| `tools` / `levels` | — | **未实现** | 解析保留但 dispatch 一律拒绝（防「配了以为生效」；cr-1457 观察项收口） |
 
 ### 生效语义（显式参数优先、模板补缺）
 
 - 显式 `new`/`pair` / `workspace` / `digest` / `outputLimit` **优先于**模板同名字段。
 - 模板声明的字段**即使被显式覆盖也会校验**：配置漂移必须显式暴露，不能被「这次覆盖了」掩盖。
-- `approval` 没有显式参数——授权只能来自模板（模型不可传权限）。
+- `approval` / `model` 没有显式参数——只能来自模板（授权不可由模型传；模型选择同样只经运营者预定义的模板）。
 - 模板只作用于 `new`/`pair`；`continue` + `template` 直接拒绝（不静默忽略）。
 
 ### 失败可见性（全部 fail-closed）
@@ -121,6 +123,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 
 - 模板不存在；模板含未知字段（拼写错误）、未实现字段、类型/词形非法字段；
 - `approval` 非法档位名 / 超通道上限 / `maxApprovalTier` 本身非法；
+- `model` 引用的连接不在模型池，或模型不在该连接的清单内（裸模型名须被某连接清单收录）；
 - 模板或显式 `workspace` 不在可用工作区清单；
 - 模板 `agent` 不存在、不在目标白名单、或目标 Agent 关闭通道消息；
 - `outputLimit` 非正整数。
@@ -130,6 +133,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | 字段 | 落点 | 理由 |
 |---|---|---|
 | `approval` | 会话快照 `session.json`（首见固化） | 语义跨越整个会话生命周期，权限门在派发上下文消失后仍要读 |
+| `model` | 会话快照 `session.json`（首见固化） | 任务会话的装配事实——run 装配按它取模型，跨会话生命周期持续生效（cr-1902） |
 | `workspace` | 会话登记 `workspaceId`（会话快照面） | 决定沙箱允许根与 cwd，必须持续存在 |
 | `agent` | 会话 `agentId` | 会话归属本体 |
 | `digest` | 分派配对条目 | 派发期决策，收束回程时消费 |
@@ -148,7 +152,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 
 ### 判定者侧只读面
 
-`conversations` 返回 `templates: [{ id, approval?, workspace?, agent?, digest?, outputLimit?, invalid?, unsupported?, unknown?, problem? }]`。判定者据此选模板，不需要猜模板名，也不需要读配置；带 `problem` 的模板 dispatch 必拒，读面先暴露。
+`conversations` 返回 `templates: [{ id, approval?, model?, workspace?, agent?, digest?, outputLimit?, invalid?, unsupported?, unknown?, problem? }]`。判定者据此选模板，不需要猜模板名，也不需要读配置；带 `problem` 的模板 dispatch 必拒，读面先暴露。
 
 ### 明确不做
 
@@ -157,11 +161,11 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 
 ### 判定者侧怎么派活（可同步到 reception-handbook）
 
-1. **先读再派**：`conversations` 一次拿全 `templates`（含 workspace/agent/digest/outputLimit/problem）、`workspaces`、`agents`——不要猜模板名。
+1. **先读再派**：`conversations` 一次拿全 `templates`（含 workspace/agent/digest/outputLimit/model/problem）、`workspaces`、`agents`——不要猜模板名。
 2. **新任务优先用模板**：`dispatch { template: "<id>", text }`。模板已带 workspace/agent/输出约束，你不必手写；只模板形态（不写 `new`）时，模板必须声明 `agent`，否则会被拒。
 3. **显式参数只用于当场判断**：用户明确要求换工作区/换目标/改摘要/改字数时再传 `workspace`/`new`/`digest`/`outputLimit`——显式值优先，模板补缺。
-4. **派完看回执**：`workspaceId`、`templateApplied`、`digest`、`outputLimit`。若 `workspaceId=null` 且是开发/文件类任务 → 落点错了，补 `workspace` 重派（或换带 workspace 的模板）。
-5. **失败即停**：模板不存在/字段非法/目标不存在/workspace 不在清单 → dispatch 直接拒绝且**不创建会话**；按错误文案改配置或改参数，不要用假模板名或占位正文试探生产通道。
+4. **派完看回执**：`workspaceId`、`templateApplied`、`digest`、`outputLimit`、`model`。若 `workspaceId=null` 且是开发/文件类任务 → 落点错了，补 `workspace` 重派（或换带 workspace 的模板）。
+5. **失败即停**：模板不存在/字段非法/目标不存在/workspace 不在清单/model 不在模型池或连接清单 → dispatch 直接拒绝且**不创建会话**；按错误文案改配置或改参数，不要用假模板名或占位正文试探生产通道。
 6. **`continue` 不带模板**：补充材料/同会话新任务走 `dispatch{continue}`，模板只用于 `new`/`pair`。
 
 ## 4. 验证通了没有

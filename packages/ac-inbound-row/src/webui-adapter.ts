@@ -9,13 +9,14 @@
 // 适配器契约（ac-inbound-core ChannelAdapter）里它只占位：
 //   · start / stop 无连接——入站由 web-api 对本通道判定会话的 conversation/deliver 经
 //     InboundService.deliverInbound 直送 onInbound（不经过本适配器的 onMessage 回调）
-//   · send 恒 ok——出向（终稿 / reply / 结束通知产出）不发任何 IM：事实由行侧
-//     recordChannelOutbound 落判定会话通信卷（reception/delegations/<uuid>，im-outbound 回声
-//     不重投——cr-1890 I2），运营者在 WebUI 该会话里读
+//   · 无 send（cr-1908）：无出向能力即契约——行侧据此解析出口 none，出向（终稿 / reply /
+//     结束通知产出）不发任何 IM，事实由行侧 recordChannelOutbound 落判定会话通信卷
+//     （reception/delegations/<uuid>，im-outbound 回声不重投——cr-1890 I2），运营者在 WebUI
+//     该会话里读；运营者要收到 IM 可配 egress: { channel, openid }（redirect）
 //   · sendMedia 不支持（附件降级为文本指引，fail-soft 契约）
 // 与 ac-event-source 同形态：纯库、零 cordis 依赖，经 adapterFactories 挂载点接入。
 // ============================================================
-import type { ChannelAdapter, ChannelStartOptions, Recipient, SendResult } from 'ac-inbound-core';
+import type { ChannelAdapter, ChannelStartOptions } from 'ac-inbound-core';
 
 /** webui 适配器的通道 id（config.json inbound.channels[].adapter 的取值） */
 export const WEBUI_ADAPTER_ID = 'webui';
@@ -28,9 +29,6 @@ export function createWebuiAdapter(): ChannelAdapter {
     },
     stop(): void {
       /* 无连接可断 */
-    },
-    async send(_to: Recipient, _text: string, _msgRef?: string): Promise<SendResult> {
-      return { ok: true }; // 通信事实由行侧落卷，这里没有 IM 要发
     },
   };
 }

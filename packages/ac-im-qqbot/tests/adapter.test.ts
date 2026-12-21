@@ -100,7 +100,7 @@ describe('cr-1796 出向 msg_seq：行侧供给（Recipient.seq）优先，进�
   it('Recipient.seq 在场 → 原样作 msg_seq（不触碰进程内计数）', async () => {
     const bodies = stubFetch();
     const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
-    const r = await adapter.send({ id: 'u1', seq: 7 }, '终稿', 'm-1');
+    const r = await adapter.send!({ id: 'u1', seq: 7 }, '终稿', 'm-1'); // qqbot 实现了 send（可选面 cr-1908——事件源 / webui 才不实现）
     expect(r.ok).toBe(true);
     expect(bodies[0]).toMatchObject({ msg_type: 0, msg_id: 'm-1', msg_seq: 7, content: '终稿' });
     expect(msgSeqCounters.size).toBe(0);
@@ -109,9 +109,10 @@ describe('cr-1796 出向 msg_seq：行侧供给（Recipient.seq）优先，进�
   it('行侧未供给 → 退进程内计数（被动递增 / 主动恒 1）', async () => {
     const bodies = stubFetch();
     const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
-    await adapter.send({ id: 'u1' }, '一', 'm-1');
-    await adapter.send({ id: 'u1' }, '二', 'm-1');
-    await adapter.send({ id: 'u1' }, '主动');
+    await adapter.send!({ id: 'u1' }, '一', 'm-1');
+    await adapter.send!({ id: 'u1' }, '二', 'm-1');
+    await adapter.send!({ id: 'u1' }, '主动');
+
     expect(bodies.map((b) => b.msg_seq)).toEqual([1, 2, 1]);
   });
 });

@@ -25,7 +25,7 @@
 // 重试没有意义，重试会把「平台 502」误报成「通道启动失败」）。
 // ============================================================
 import { BackoffCalculator } from 'ac-inbound-core';
-import type { ChannelAdapter, ChannelStartOptions, Recipient, SendResult } from 'ac-inbound-core';
+import type { ChannelAdapter, ChannelStartOptions } from 'ac-inbound-core';
 import { toInboundMessage, type EventMappingOptions } from './mapping.ts';
 import type { CursorStore, EventSourceProvider } from './types.ts';
 
@@ -132,11 +132,8 @@ class EventSourceAdapter implements ChannelAdapter {
     this.schedule(0); // 首次立即拉（start 不阻塞：拉取失败走运行期退避）
   }
 
-  async send(to: Recipient, _text: string, _msgRef?: string): Promise<SendResult> {
-    // 事件源只入站（架构档 §三：无应答能力）。出向没有落点——显式失败让行侧
-    // undelivered / 日志可见；不做假成功（假成功 = 用户零回复且零痕迹）。
-    return { ok: false, error: '事件源适配器只入站，无出向通道（to=' + to.id + '）' };
-  }
+  // 不实现 send（cr-1908）：事件源只入站（架构档 §三：无应答能力）——无出向能力即契约，行侧据此
+  // 解析出口 none（出向只落通信卷，不发送不积压）；要转送到 IM 由通道配置 egress: { channel, openid } 声明。
 
   stop(): void {
     this.started = false;
@@ -271,7 +268,9 @@ class EventSourceAdapter implements ChannelAdapter {
  *     }),
  *   },
  * })
- * // 通道配置：{ id: 'git', adapter: 'event-source', allowFrom: ['git'], receptionAgentId: '…' }
+ * // 通道配置：{ id: 'git', adapter: 'event-source', allowFrom: ['git'] }
+ * //   出口（cr-1908）：不实现 send → 缺省 none（结果只落通信卷）；要送达 IM 配
+ * //   egress: { channel: 'qqbot', openid: '<收件人>' }——出向转送到该通道（主动消息）
  * ```
  */
 export function createEventSourceAdapter(opts: EventSourceAdapterOptions): ChannelAdapter {
