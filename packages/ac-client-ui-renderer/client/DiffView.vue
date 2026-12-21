@@ -1,6 +1,6 @@
 <!-- ============================================================
   ac-client-ui-renderer/client/DiffView.vue —— diff / 全文行视图（cr-1827；cr-1830 改常见形态；
-  cr-1832 代码容器升级）
+  cr-1832 代码容器升级；cr-1917 双栏 sticky 列不透明复合底）
 
   layout prop（diff 视图）：
   · unified（单栏，缺省）：[符号][行号][正文]——del 带旧号、add 带新号、ctx 新号
@@ -26,7 +26,9 @@
   不静默截断；0 = 不限）。lines 变化 = 上限复位 + 滚动回顶（切换版本后不停在旧滚动位）。
   滚动面 = 根元素（单栏）/ 两个 .dv-pane（双栏）；边框 / 圆角 / 限高由宿主经 class 追加。
   语义色：行底 tint + 符号列墨色承载，正文恒码色（cr-141 方案 B；α 0.18 = cr-224
-  实测 4.5 线安全上限）；行内区间 = 同语义色 α 0.30 单层叠在行 tint 上。
+  实测 4.5 线安全上限）；行内区间 = 同语义色 α 0.30 单层叠在行 tint 上；双栏 sticky
+  符号/号列 = code-bg 实底 + 同 tint 单层（不透明遮横滚、不与行 tint 叠深，cr-1917）。
+
 ============================================================ -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUpdate, ref, watch } from 'vue';
@@ -306,14 +308,20 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
   background: var(--code-bg);
 }
 /* 侧行号列：两侧同底（sticky 盒需不透明底遮住横滚内容，取 code-bg；cr-1837 去掉左侧灰底——
-   用户反馈「灰色底色奇怪」，两栏区分交给中缝线 + 符号列）。增删行跟行 tint */
+   用户反馈「灰色底色奇怪」，两栏区分交给中缝线 + 符号列）。增删行跟行 tint，但 sticky 盒不能
+   直设半透明 tint：它铺在行自身的同色 tint 之上，两层叠成 ≈ α 0.33 的深块（cr-1917 用户反馈；
+   cr-1840 的 .dv-chg 是同类叠加）。改 code-bg 实底 + 单层 tint 的双层 background——叠出的色
+   恰等于行 tint 单层，整体仍不透明、遮得住横滚内容（不走 color-mix：cr-180 基线闸 + WebView 92
+   需回退；solid linear-gradient 叠实底是最老的半透明着色写法）。 */
 .dv-pane .dv-line.is-del > .dv-num,
 .dv-pane .dv-line.is-del > .dv-sign {
-  background: rgba(var(--err-rgb), 0.18);
+  background-color: var(--code-bg);
+  background-image: linear-gradient(rgba(var(--err-rgb), 0.18), rgba(var(--err-rgb), 0.18));
 }
 .dv-pane .dv-line.is-add > .dv-num,
 .dv-pane .dv-line.is-add > .dv-sign {
-  background: rgba(var(--ok-rgb), 0.18);
+  background-color: var(--code-bg);
+  background-image: linear-gradient(rgba(var(--ok-rgb), 0.18), rgba(var(--ok-rgb), 0.18));
 }
 /* 对侧缺席的空行（单侧新增 / 删除的对面）：淡中性 tint——看出"这一侧没有对应行"。
    bg-inset 实底太重会夺焦点（cr-1837 用户反馈），改 text-1 低 α（双主题随令牌走） */
