@@ -1936,4 +1936,6 @@
 - 【cr-1915 2026-12-21 desktop-bridge 端口顺延测试满载 flaky 根因修复：候选用例按「探测口 +1/+2」取口——临时口顺序分配下恰是并发 worker listen(0) 接下来拿到的口，满载即被抢；改为在役口占住 + 既有口释放作次口，并把 main.mjs 候选序列编排抽成 startBridgeWithFallback 让测试驱动生产本体（原用例测的是测试内手抄循环）】
 - 【cr-1916 2026-12-21 ac-browser login/background 集成件红根因修复：exclusive 在动作开始前 arm 空闲计时——在途动作耗时超过 idleMs 即被回收撕断 CDP 连接（满载下 open 必然超过用例的 200ms；cr-1813 只在 wait 一处贴了 clear/arm 补丁）；改为在途动作不算空闲（inflight 计数，最后一个动作落定才 arm）+ 无浏览器不 arm，用例回收断言改轮询】
 - 【cr-1917 2026-12-21 DiffView 双栏增删行的 sticky 符号/行号列改不透明复合底（code-bg 实底 + 单层语义 tint）——直设半透明 tint 与行 tint 叠成深块】
+- 【cr-1918 2026-12-21 submit 工具行：任务会话（subagent / reception 委派 worker）显式提交产出——loop 认 ToolResult.submit 即收束、终稿 = 提交载荷、run-end 行落 submission、消费面（SubagentReply / 结束通知 / read_conversation）带 submitted 标记（缺席即异常：completed 且无提交 = 未确认完成）】
+- 【cr-1919 2026-12-21 abap-dev 预设模板补 skill 行（技能是基础面）+ __abap_dev__ 活体补装】
 

@@ -4482,6 +4482,24 @@
     1837,
     1840
    ]
+  },
+  "1918": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#plugin",
+    "#inbound",
+    "#subagent"
+   ],
+   "refs": []
+  },
+  "1919": {
+   "status": "done",
+   "scopes": [
+    "#preset",
+    "#assembly"
+   ],
+   "refs": []
   }
  }
 }
