@@ -1,6 +1,6 @@
 {
- "scannedHead": "9a60717e6a4a8ba0157e174f2a5d101214822c16",
- "generatedAt": "2026-12-21T12:38:48.046Z",
+ "scannedHead": "5d48c38965b75970b3065946733e1c6624d4ba55",
+ "generatedAt": "2026-12-21T12:42:39.161Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13575,6 +13575,11 @@
     "sha": "f64fb9bc3a0ce88b56e05cb900f198a330828bb5",
     "date": "2026-12-21",
     "subject": "chore(cr): 台账 cr-1901~1906 攒批（cr-1905 功能提交 07057572）"
+   },
+   {
+    "sha": "5d48c38965b75970b3065946733e1c6624d4ba55",
+    "date": "2026-12-21",
+    "subject": "fix(webui): cr-1901 前台面板（reception）拖拽把手宽度不跟随——.rc-panel 根补 flex:1（主侧栏 wrapper 直接 flex 项按内容宽自撑、拖动只变主区；.session-list/.agent-list/.runs-panel 同配方）"
    }
   ],
   "1902": [
@@ -13724,6 +13729,11 @@
     "sha": "f564f37266eb83c7522e06e396c3d85b8e644fc9",
     "date": "2026-12-21",
     "subject": "feat(inbound): cr-1913 入向通道适配器扩展点——插件包 provides.inboundAdapters 声明 + ctx.inbound.registerAdapter 注册面 + 宿主面插件行（host 权限位人签门控开放裁决）"
+   },
+   {
+    "sha": "ef90da5970918f5de19cee1e9da62fff87abb044",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 f564f372 同步（cr-1913 功能提交入反向索引）"
    }
   ],
   "1914": [
