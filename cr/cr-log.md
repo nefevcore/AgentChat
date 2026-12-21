@@ -1931,4 +1931,6 @@
 - 【cr-1910 2026-12-21 anthropic 协议库鉴权头可配 authHeader（Bearer-only 网关如 GLM Anthropic 兼容端点回 401「未收到 Authorization」——cr-1909 真机缺口）：与 ac-openai-completions 同款选项，x-api-key 缺省 / authorization Bearer 可选；池条目 authHeader 透传全部协议】
 - 【cr-1911 2026-12-21 退役会话头前台 / 任务身份徽章（ui-tickets conversation:header-widget#speaker(5) SpeakerChip：前台 / 任务 / 票短 id + 票状态）——左栏前台树已承载同类信息，会话头右侧只留 cr-1792 控件组】
 - 【cr-1912 2026-12-21 fix(webui): 判定会话运营者发言双气泡——本地乐观 viewer 行按入站卡 platformMessageId（= requestId）身份互认，不再保护拷贝】
+- 【cr-1913 2026-12-21 入向通道适配器扩展点：插件包 provides.inboundAdapters 声明 + inbound registerAdapter 注册面 + 宿主侧动态行（host 树归属 + host 权限词人签）；内置 qqbot/webui 改为同注册面首个提供者；未知 adapter fail-loud 指路 [#inbound ]】
+- 【cr-1914 2026-12-21 入向判定会话受限工具面补挂 session_digest（归档整理轮提交面）：DEFAULT_RECEPTION_TOOLS + 线上 inbound.reception.tools + 会话快照；只补这一个工具、保留 archive 守卫；单测与文档同步】
 
