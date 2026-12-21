@@ -1,6 +1,6 @@
 {
- "scannedHead": "028877524e21f08174770a709662acd456e2f058",
- "generatedAt": "2026-12-21T06:34:50.165Z",
+ "scannedHead": "ddd184911999fafaaf9dbcb35fcddeba8f33b67d",
+ "generatedAt": "2026-12-21T11:34:00.536Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13568,6 +13568,11 @@
     "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
     "date": "2026-12-21",
     "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
+   },
+   {
+    "sha": "94ad326ace4a60c44a7a9483af2330c3d8a36495",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 43073526 同步（cr-1902/1906/1907/1908 功能提交入反向索引）"
    }
   ],
   "1903": [
@@ -13625,6 +13630,25 @@
     "sha": "430735263b6b7ac83c8b448fbc33719e8b67ff02",
     "date": "2026-12-21",
     "subject": "feat(inbound): cr-1902/1906/1907/1908 入向模板级模型选择 + 任务会话首 run 装配时序 + typecheck 清零 + 通道出口显式配置"
+   }
+  ],
+  "1909": [
+   {
+    "sha": "ddd184911999fafaaf9dbcb35fcddeba8f33b67d",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1909/1910/1911 攒批（功能提交 1153a56a：cr-1909/1910）"
+   },
+   {
+    "sha": "1153a56add7a6769c6458c50988523b8f7a92692",
+    "date": "2026-12-21",
+    "subject": "feat(llm): cr-1909/cr-1910 anthropic 协议图片送达（attachments 物化骨架单源 + 原生 image/document 块 + 400 媒体自愈）+ authHeader 可配 + 视觉探测按协议分发"
+   }
+  ],
+  "1910": [
+   {
+    "sha": "1153a56add7a6769c6458c50988523b8f7a92692",
+    "date": "2026-12-21",
+    "subject": "feat(llm): cr-1909/cr-1910 anthropic 协议图片送达（attachments 物化骨架单源 + 原生 image/document 块 + 400 媒体自愈）+ authHeader 可配 + 视觉探测按协议分发"
    }
   ]
  }
