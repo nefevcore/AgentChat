@@ -127,7 +127,8 @@ export interface ReceptionConfig {
   /** 判定 Agent id（可热切换——重校验通过即重登记） */
   agentId: string;
   /**
-   * 判定会话工具面（cr-1437 前台能力面固化）：缺省前台四工具族。经首投
+   * 判定会话工具面（cr-1437 前台能力面固化；cr-1914 补 session_digest）：
+   * 缺省前台工具族。经首投
    * 信封 meta.tools 固化会话快照——判定会话的工具面恒为此清单，与入住
    * Agent 行集无关（effectiveConfigOf 合成覆写）。低权判据：配置在场
    * 且清单不含工作类工具 → 判定 Agent 行集低权要求豁免（§5.1 扩展）。

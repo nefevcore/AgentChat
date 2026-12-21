@@ -61,7 +61,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 |---|---|---|
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
 | `reception`（全局块） | 必填 `agentId` | 判定职位（cr-1899：一个职位一份，所有通道共用）：`agentId` 判定 Agent——热切换重校验 + 重登记（`session.register` rebind 刷新注册表；判定会话 uuid 不变）；**配合 `tools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行）；`workspace` 判定会话挂靠工作区（手册 skill 跟工作区走，cr-1451）；`timezone` 判定读面时区（缺省沿 settings.timers.timezone，cr-1454）。通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 已退役——配了启动有 warn 列键、值被忽略 |
-| `reception.tools` | 缺省 11 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 11 项（`service.ts` `DEFAULT_RECEPTION_TOOLS`）——路由/回执 4（`dispatch` `conversations` `reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `workspace_stat`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
+| `reception.tools` | 缺省 12 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 12 项（`service.ts` `DEFAULT_RECEPTION_TOOLS`）——路由/回执 4（`dispatch` `conversations` `reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `workspace_stat`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）+ 归档整理轮提交面 1（`session_digest`，cr-1914；守卫仍在 `ac-shell-rows/src/archive.ts`——非整理轮调用返回 `ok:false` 无副作用）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
 | 数据位置 | — | 判定会话**全局一条**（cr-1899），uuid 住 `meta/inbound-reception.json`（`{ "reception": "<uuid>" }`）；真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走；通道启停不碰它 |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
 | `pendingTimeoutMs` | 1800000 | 分派任务过期（超时后用户需重新发指令） |
@@ -236,6 +236,12 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | `workspace_stat` | 宿主能力面 | 路径存在性侦察（限定已登记工作区，不做全盘探测） |
 | `load_skill` | 壳侧行 | 加载工作区手册（`reception.workspace` 的 `skills/`；cr-1899 前为通道级 `receptionWorkspace`） |
 | `memory_grep` | 壳侧行 | 检索判定者自己的记忆时间线 |
+
+### 7.1.1 归档整理轮提交面（cr-1914）
+
+| 工具 | 归属 | 边界 |
+|---|---|---|
+| `session_digest` | 壳侧 archive 骨架行 | 仅归档整理轮可提交总结（run meta 绑定 `archive-review-request`；非整理轮调用返回 `ok:false` 无副作用）。判定会话同样会触发归档整理轮，缺它时整理轮只能手工替代（cr-1189 §2.2 守卫语义不变） |
 
 ### 7.2 写面（只给记忆）
 

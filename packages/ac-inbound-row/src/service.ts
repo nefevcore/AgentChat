@@ -224,6 +224,10 @@ export interface LowPrivilegeCheck {
  * 的手册以技能目录注入——技能正文要经 load_skill 拉取，缺它则看得到
  * 卡片却打不开（实测：手册 skill 注入在场，工具面被固化吃掉加载入口）。
  * load_skill 是只读加载器，不进 WORK_ROWS 低权判据。
+ * cr-1914：补 session_digest——判定会话同样会触发归档整理轮（archive 行
+ * requestArchive 注入整理请求，要求调 session_digest 提交），缺它在受限
+ * 工具面里时归档轮只能手工替代；守卫语义不变（仅整理轮 meta 放行，见
+ * ac-shell-rows/src/archive.ts），非工作类工具不进 WORK_ROWS。
  */
 /** 内容指纹幂等窗（cr-1453：平台消息 id 缺席时的去重窗口） */
 const CONTENT_DEDUPE_MS = 10 * 60_000;
@@ -266,6 +270,8 @@ export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 记忆（cr-1453）：写口恒落判定者自己的记忆时间线（MemoryService 的
   // agentId 作用域），不碰文件/账本——路由角色需要的「记住用户偏好」
   'memory_write', 'memory_grep',
+  // 归档整理轮提交面（cr-1914）：只补这一个工具，守卫仍在 archive 行
+  'session_digest',
 ];
 
 /**

@@ -238,6 +238,26 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 10_000);
 
+  it('cr-1914 判定会话受限工具面补 session_digest：注册面在场，守卫语义不变（整理轮放行 / 普通轮拒绝）', async () => {
+    seedAgent('recep1914', { archive: { maxContextTokens: 1_000_000 } });
+    const h = await bootShellRows('recep1914');
+    try {
+      const toolsSvc = h.ctx.get('tools') as unknown as {
+        list(): Array<{ name: string }>;
+        execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown>;
+      };
+      expect(toolsSvc.list().map((t) => t.name)).toContain('session_digest');
+      const uuid = 'reception/sessions/01a224ab-0000-7000-8000-000000000000';
+      const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '判定会话归档总结。' }, conversationId: uuid, meta: { 'archive-review-request': true } });
+      expect((ok as { ok: boolean }).ok).toBe(true);
+      const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮误调。' }, conversationId: uuid });
+      expect((bad as { ok: boolean }).ok).toBe(false);
+      expect(String((bad as { error?: string }).error)).toContain('仅在归档整理轮');
+    } finally {
+      await h.dispose();
+    }
+  }, 10_000);
+
   it('cr-1638 回执去精炼引导：整理轮内超长提交 → 回执恒为已收录，不带「偏长 / 更精炼」提示', async () => {
     seedAgent('upsilon', { archive: { maxContextTokens: 1_000_000 } });
     const h = await bootShellRows('upsilon');

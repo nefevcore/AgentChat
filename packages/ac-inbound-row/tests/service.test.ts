@@ -13,7 +13,7 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, Recipient } from 'a
 import { fileURLToPath } from 'node:url';
 import { writeAgentConfig } from 'ac-agents-core';
 import { isEventEnvelope } from 'ac-envelope-core';
-import { InboundService, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
+import { InboundService, DEFAULT_RECEPTION_TOOLS, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
 
 const ROOT = path.join('sandbox', 'test-inbound-row-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
@@ -1799,7 +1799,7 @@ describe('cr-1437 前台会话契约', () => {
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 
-  it('判定会话铸造 → 重定向表条目 + 首投信封 meta.tools 固化（缺省五工具含 load_skill）', async () => {
+  it('判定会话铸造 → 重定向表条目 + 首投信封 meta.tools 固化（缺省 12 工具含 load_skill/session_digest）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -1814,10 +1814,11 @@ describe('cr-1437 前台会话契约', () => {
       expect(env.uuid).toBe(uuids[0]);
       // cr-1451：load_skill 在场——工作区手册技能目录注入后，正文经它加载
       // cr-1453：判定者读面（历史/检索/状态/侦察）+ 记忆写入
+      // cr-1914：session_digest 在场——归档整理轮提交面（守卫仍在 archive 行）
       expect(env.payload.meta.tools).toEqual([
         'dispatch', 'conversations', 'reply', 'notify', 'load_skill',
         'read_conversation', 'search_history', 'dispatch_status', 'workspace_stat',
-        'memory_write', 'memory_grep',
+        'memory_write', 'memory_grep', 'session_digest',
       ]);
       // cr-1453：toolsOverride——配置即快照（否则能力面更新到不了存量会话）
       expect(env.payload.meta.toolsOverride).toBe(true);
@@ -1833,6 +1834,15 @@ describe('cr-1437 前台会话契约', () => {
       const env = h.po.dispatched[0] as { payload: { meta: Record<string, unknown> } };
       expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations']);
     } finally { await h.dispose(); }
+  });
+
+  it('cr-1914：判定会话默认工具面包含 session_digest，且补它不破坏判据②低权豁免', () => {
+    expect(DEFAULT_RECEPTION_TOOLS).toContain('session_digest');
+    // 只补这一个工具：其它工具仍是缺省清单原样（不是整套放开）
+    expect(DEFAULT_RECEPTION_TOOLS.filter((t) => t === 'session_digest')).toHaveLength(1);
+    writeAgentConfig(ROOT, { id: 'admin8', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'run-code'] } });
+    const r = checkReceptionLowPrivilege(ROOT, 'admin8', undefined, DEFAULT_RECEPTION_TOOLS);
+    expect(r.ok).toBe(true);
   });
 });
 
