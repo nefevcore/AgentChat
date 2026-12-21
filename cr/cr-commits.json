@@ -1,6 +1,6 @@
 {
- "scannedHead": "7dcd13671d3d740e295d1312c47ff43cdfcbf2ff",
- "generatedAt": "2026-12-20T06:50:08.521Z",
+ "scannedHead": "f64fb9bc3a0ce88b56e05cb900f198a330828bb5",
+ "generatedAt": "2026-12-21T01:30:49.459Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3988,6 +3988,11 @@
     "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
     "date": "2026-12-15",
     "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   },
+   {
+    "sha": "3be8bd93d763a35def04ab00d1e9744683da09a0",
+    "date": "2026-12-21",
+    "subject": "fix(usage): cr-1904 对账回填事实源随 journal 迁移（run-end 行）+ runId 精确对拍 + 壳退出前等在途 usage 帧"
    }
   ],
   "846": [
@@ -7114,6 +7119,11 @@
     "sha": "a96a3047bee22da3b319a54cb0e91ff28df2049c",
     "date": "2026-11-25",
     "subject": "fix(shell): cr-1314/1315/1317 域外三修——EPIPE 防护前移 + 越面拦截 durable 化 + 对等回执防自激引导"
+   },
+   {
+    "sha": "3be8bd93d763a35def04ab00d1e9744683da09a0",
+    "date": "2026-12-21",
+    "subject": "fix(usage): cr-1904 对账回填事实源随 journal 迁移（run-end 行）+ runId 精确对拍 + 壳退出前等在途 usage 帧"
    }
   ],
   "1315": [
@@ -7483,6 +7493,11 @@
     "sha": "2b40a907de497f59b8462141ac8d274cc8e89f08",
     "date": "2026-11-28",
     "subject": "fix(usage): cr-1398 整理轮记账守卫词形走散根修——usage-run 信带 origin（envelope 契约 + ledger settleRun 透传）+ 主线守卫扩 meta.origin=archive 并 discardStepPending + 宿主 usage.report 受理面跳过整理轮；不扩 isArchiveReviewRun（保 ws-bridge 压缩轮可见）"
+   },
+   {
+    "sha": "3be8bd93d763a35def04ab00d1e9744683da09a0",
+    "date": "2026-12-21",
+    "subject": "fix(usage): cr-1904 对账回填事实源随 journal 迁移（run-end 行）+ runId 精确对拍 + 壳退出前等在途 usage 帧"
    }
   ],
   "1400": [
@@ -8214,6 +8229,11 @@
     "sha": "e4f205b40b7992ea118f6a32548baa492e619e2c",
     "date": "2026-12-01",
     "subject": "fix(subagent): cr-1489 progress 四数同源 + 步末计量读面三词同等"
+   },
+   {
+    "sha": "3be8bd93d763a35def04ab00d1e9744683da09a0",
+    "date": "2026-12-21",
+    "subject": "fix(usage): cr-1904 对账回填事实源随 journal 迁移（run-end 行）+ runId 精确对拍 + 壳退出前等在途 usage 帧"
    }
   ],
   "1490": [
@@ -11782,6 +11802,11 @@
     "sha": "1b92207e834fce5e165698b09fd2ccf02ef16a3e",
     "date": "2026-12-15",
     "subject": "feat(usage,archive): cr-1751 cr-1752 用量口径收口 + 归档触发滞回"
+   },
+   {
+    "sha": "3be8bd93d763a35def04ab00d1e9744683da09a0",
+    "date": "2026-12-21",
+    "subject": "fix(usage): cr-1904 对账回填事实源随 journal 迁移（run-end 行）+ runId 精确对拍 + 壳退出前等在途 usage 帧"
    }
   ],
   "1752": [
@@ -13509,6 +13534,44 @@
     "sha": "978dccc64562d7ad12be1096703b4126c16302c0",
     "date": "2026-12-20",
     "subject": "feat(inbound): cr-1900 判定会话全局一条——判定者是职位不是 Agent（实施 cr-1899 计划 B1–B4）"
+   },
+   {
+    "sha": "20abf584287d101ecb901fa9a449f0c2d861fdfb",
+    "date": "2026-12-20",
+    "subject": "chore(cr): cr-commits 投影随 7dcd1367 同步（cr-1900 功能提交 978dccc6 入反向索引）"
+   }
+  ],
+  "1901": [
+   {
+    "sha": "f64fb9bc3a0ce88b56e05cb900f198a330828bb5",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1901~1906 攒批（cr-1905 功能提交 07057572）"
+   }
+  ],
+  "1903": [
+   {
+    "sha": "e652318b2d91576f41083d1d7ebf11c16ce3ce95",
+    "date": "2026-12-20",
+    "subject": "fix(goal): cr-1903 paused goal 仍触发 goal_round 空转——after-run 排除归档整理 run（origin=archive / archive-review-request）+ 目标离开 active 撤销排队 goal-round + before-run 否决过期轮"
+   }
+  ],
+  "1904": [
+   {
+    "sha": "3be8bd93d763a35def04ab00d1e9744683da09a0",
+    "date": "2026-12-21",
+    "subject": "fix(usage): cr-1904 对账回填事实源随 journal 迁移（run-end 行）+ runId 精确对拍 + 壳退出前等在途 usage 帧"
+   }
+  ],
+  "1905": [
+   {
+    "sha": "f64fb9bc3a0ce88b56e05cb900f198a330828bb5",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1901~1906 攒批（cr-1905 功能提交 07057572）"
+   },
+   {
+    "sha": "07057572f50464040ac47f469f33d675dc5f1bb7",
+    "date": "2026-12-21",
+    "subject": "fix(web-fetch): cr-1905 错误面——本地回落展开 err.cause（fetch failed → ENOTFOUND/ECONNRESET/证书错）+ 超时显式文案；DeepSeek 404 与站点 404 上游同文案，错误结构化（DeepseekFetchError/LocalFetchError）后按本地结果交叉归因，回落成功时 fallbackReason 不再把 (404) 当状态事实"
    }
   ]
  }
