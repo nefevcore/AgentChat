@@ -7,8 +7,10 @@
 //         行因此住宿主，熔断/健康记录围绕宿主内装载。
 //   本行：装载 = 授权动作（A7/A10）——批准安装后插件登记进
 //         installed.yml（安装器代写），装载发生在**壳进程**（壳 boot
-//         读目录 + installed 菜单合并 → 行集派生 → 动态装配）。第三方代码
-//         零宿主驻留（R0a 判据 1）——宿主进程不 import 任何插件代码。
+//         读目录 + installed 菜单合并 → 行集派生 → 动态装配）。agent 代码
+//         零宿主驻留（R0a 判据 1）；宿主面扩展经 host 权限位人签门控进宿主
+//         （cr-1913——apps/host/boot.ts 装载，本行 pluginRows 按 registry 授予裁树）。
+
 //
 // 行内四件事：
 //   ① 安装态与 staging 人审（哈希 / 只读代理 / 权限快照 / 来源锚定）——
@@ -30,6 +32,7 @@ import {
   EXECUTION_EXPLICIT_REQUIRED,
   HIGH_RISK_UI_SLOTS,
   HOST_CONTRACTS_VERSION,
+  HOST_FACE_PERMISSION,
   KNOWN_PERMISSIONS,
   REVIEW_EXPLICIT_REQUIRED,
   UI_SLOT_IDS,
@@ -81,6 +84,7 @@ import {
   readCatalog,
   readWebuiDocIds,
   readHostPreferences,
+  registryGrantsPermission,
   writeAssemblyPatch,
   writeHostPreferences,
   type AssemblyPatchEntryDoc,
@@ -357,7 +361,8 @@ export class PluginRegistryHostService extends Service {
   // ---- ② 装载裁决（install = 授权动作 → 壳行集） ----
 
   /**
-   * 插件行集现算：已安装插件的 manifest.rows → 壳行集条目。
+   * 插件行集现算：已安装插件的 manifest.rows → 行集条目（树归属按 face：
+   * registry 授予快照含 host 位的进 host 树，其余 shell——cr-1913）。
    * 熔断（.load-health disabled）与撞名（保留字护栏）在此剔除
    *（cr-1001 镜像退役后纯现算视图——壳 boot 经 installed.yml 单源）。
    */
@@ -372,7 +377,9 @@ export class PluginRegistryHostService extends Service {
         continue;
       }
       const dir = path.join(this.root(), record.dir);
-      const parsed = pluginRowsOf(name, dir, readRawManifest(dir));
+      const tree = registryGrantsPermission(this.dataRoot, name, HOST_FACE_PERMISSION) ? 'host' : 'shell';
+      const parsed = pluginRowsOf(name, dir, readRawManifest(dir), tree);
+
       warnings.push(...parsed.warnings);
       for (const row of parsed.rows) {
         if (taken.has(row.id)) {

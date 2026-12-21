@@ -13,7 +13,7 @@ import { InboundService, type InboundRowOptions } from './service.ts';
 export const name = 'ac-inbound-row';
 
 export { InboundService } from './service.ts';
-export type { InboundRowOptions, PostOfficeLike } from './service.ts';
+export type { InboundRowOptions, PostOfficeLike, AdapterFactory } from './service.ts';
 import { makeInboundFaceRows } from './face.ts';
 
 export { makeInboundFaceRows, conversationsView } from './face.ts';

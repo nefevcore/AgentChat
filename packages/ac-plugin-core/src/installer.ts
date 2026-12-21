@@ -18,7 +18,7 @@ import {
   type ApproveResult,
 } from './store.ts';
 import { findReservedConflict, reservedConflictError } from './reserved.ts';
-import { grantPermissions, missingPermissions, type PluginManifest, type PluginPermission, type PluginSource } from './manifest.ts';
+import { grantPermissions, missingPermissions, HOST_FACE_PERMISSION, type PluginManifest, type PluginPermission, type PluginSource } from './manifest.ts';
 import { readPluginPackage, evaluateEngines, type PluginPackage } from './pkg.ts';
 import { readInstalledDoc, writeInstalledDoc, type InstalledEntry } from './installed.ts';
 import { buildWebFace } from './build.ts';
@@ -33,7 +33,7 @@ export interface InstallReceipt {
   version: string;
   /** 安装结果轴 */
   result: InstallResultAxis;
-  /** 目标基座（插件行恒 shell——host 面 insert 仅出厂，§4.3） */
+  /** 目标基座（cr-1913 前插件行恒 shell；现按包声明——声明 `host` 权限且人审授予的插件行住宿主） */
   scope: ProcKind;
   /** 生效状态轴（目标进程种类） */
   effective: EffectiveStateAxis;
@@ -63,10 +63,15 @@ export interface ExemptionRule {
 
 /**
  * 安装门禁（纯读面；审批卡与安装事务共用）：
- * 包描述符合法 + engines 自求值 + 保留字护栏 + 权限边界。
+ * 包描述符合法 + engines 自求值 + 保留字护栏 + 权限边界 + 宿主面信任位（cr-1913）。
  * 豁免规则命中的失败面被放行并记录进 exemptionHits（显式例外留痕）。
+ *
+ * `reviewed`（cr-1913）：grants 是否来自人签（staging 审批卡勾选）。对话免审
+ * 路径的 grants = manifest 声明全集（Agent 自报自授）——对 `host` 信任位必须
+ * 拒绝：宿主进程内、沙箱外、影响全体 Agent 的代码只能由人放进。非 reviewed
+ * 时 grants 里的 `host` 位被剥除后再过权限边界 → 声明了 host 的包免审必拒。
  */
-export function admissionOf(sourceDir: string, grants?: unknown, exemptions?: ExemptionRule[]): {
+export function admissionOf(sourceDir: string, grants?: unknown, exemptions?: ExemptionRule[], reviewed = true): {
   ok: boolean;
   reasons: string[];
   /** 豁免命中留痕（规则 id + 被放行的原因） */
@@ -75,11 +80,13 @@ export function admissionOf(sourceDir: string, grants?: unknown, exemptions?: Ex
   manifest: PluginManifest | null;
   granted: PluginPermission[];
 } {
-  const granted = grantPermissions(grants);
+  const requested = grantPermissions(grants);
+  const granted = reviewed ? requested : requested.filter((p) => p !== HOST_FACE_PERMISSION);
   const reasons: Array<{ gate: AdmissionGate; message: string }> = [];
   let pkg: PluginPackage;
   try {
     pkg = readPluginPackage(sourceDir);
+
   } catch (err: unknown) {
     return {
       ok: false,
@@ -116,7 +123,11 @@ export function admissionOf(sourceDir: string, grants?: unknown, exemptions?: Ex
   if (permissionManifest !== null) {
     const missing = missingPermissions(permissionManifest, granted);
     if (missing.length > 0) {
-      reasons.push({ gate: 'permissions', message: '未授予的权限：' + missing.join(', ') });
+      // host 信任位缺席免审路径必拒——文案指路（不是「再申请一次」能解的）
+      const hostHint = !reviewed && missing.includes(HOST_FACE_PERMISSION)
+        ? '（host = 宿主面信任位，代码进宿主进程影响全体 Agent——对话免审路径不可授予；请在插件面板 staging 审批卡人签勾选）'
+        : '';
+      reasons.push({ gate: 'permissions', message: '未授予的权限：' + missing.join(', ') + hostHint });
     }
   }
   // 豁免规则：按 (plugin, gate) 命中放行；命中留痕（id + 被放行原因）
@@ -153,11 +164,13 @@ export async function installPackage(input: {
   liveProcesses?: LiveProcess[];
   /** 豁免规则（审批卡人签后的例外放行——命中留痕进回执） */
   exemptions?: ExemptionRule[];
+  /** grants 是否人签来源（cr-1913；缺省 false = 免审路径——`host` 信任位不可自授） */
+  reviewed?: boolean;
 }): Promise<InstallReceipt> {
   const live = input.liveProcesses ?? [];
   // 不外包裹数据根锁：store 两步事务各自持锁（withRootLock 不可重入，
   // 嵌套 = 死锁）；原子性由步内补偿链 + 登记幂等 upsert 承担
-  const admission = admissionOf(input.sourceDir, input.grants, input.exemptions);
+  const admission = admissionOf(input.sourceDir, input.grants, input.exemptions, input.reviewed === true);
   if (!admission.ok || admission.pkg === null) {
     return {
       name: admission.pkg?.name ?? path.basename(input.sourceDir),
@@ -189,7 +202,9 @@ export async function installPackage(input: {
       const staged = await stagePlugin(input.root, input.sourceDir, input.owner, input.source, {
         uiIsolatedDefault: true,
       });
-      const approved = await approveStaging(input.root, staged.id, input.grants);
+      // 授予快照 = 门禁认可集（免审路径已剥 host 位——与 registry 落账一致）
+      const approved = await approveStaging(input.root, staged.id, admission.granted);
+
       // 登记：installed.yml upsert（词形分轨 cr-904：目录形态 =
       // link:<物化目录>；npm 形态〔npm-form.ts〕= 裸包名——name 即解析规则；
       // cr-1004 scope 退役——适配分析在基座求值器）

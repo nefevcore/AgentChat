@@ -412,7 +412,8 @@ export function deriveAndAssertRowset(
 
 /**
  * 插件行装配器（cr-543）：安装目录 manifest.entry 动态 import → ctx.plugin。
- * 装载 = 授权动作（A7/A10）——第三方代码只在壳进程内进进程，宿主进程不装载；
+ * 装载 = 授权动作（A7/A10）——插件代码缺省只在壳进程内进进程（宿主面扩展经
+ * host 权限位人签门控开放，cr-1913——apps/host/boot.ts assembleHostPluginRow 同一道闸）；
  * 行 id / 工具面来自 installed.yml 反向适配投影（安装器登记，熔断/撞名
  * 已在宿主侧剔除）。装载失败由宿主 plugin/load-failure RPC 回报熔断（壳接线
  * 归 cutover/8.9 产品面收敛批）。

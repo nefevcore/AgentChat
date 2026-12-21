@@ -150,7 +150,11 @@ export interface ReceptionConfig {
 
 export interface InboundChannelConfig {
   id: string;
-  /** 适配器 id（'qqbot' 内置；未知 id fail-loud 于启动） */
+  /**
+   * 适配器 id——取值 = inbound 注册面已注册的 id（内置 qqbot / webui；第三方经插件
+   * provides.inboundAdapters 声明 + 宿主面注册，cr-1913）。未知 id：boot 期 fail-loud，
+   * 热更期 error + 通道跳过；文案指路「装提供该适配器的插件」。
+   */
   adapter: string;
   enabled: boolean;
   /** 白名单（fail-closed：空 = 全拒） */

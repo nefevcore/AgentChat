@@ -314,6 +314,13 @@ describe('保留字护栏（F13/G1）', () => {
     expect(agentHit?.face).toBe('agents');
     expect(findReservedConflict(mk({ tools: ['my-tool'], llmProviders: ['my-prov'], agents: ['my-agent'] }))).toBeUndefined();
     expect(reservedConflictError(toolHit!, 'evil')).toMatch(/保留字|内置名/);
+    // cr-1913：第 4 面——内置入向适配器 id（qqbot / webui）抢注 = 通道配置被劫持
+    const adapterHit = findReservedConflict(mk({ inboundAdapters: ['qqbot', 'my-adapter'] }));
+    expect(adapterHit?.face).toBe('inboundAdapters');
+    expect(adapterHit?.names).toEqual(['qqbot']);
+    expect(reservedConflictError(adapterHit!, 'evil')).toMatch(/入向通道适配器/);
+    expect(findReservedConflict(mk({ inboundAdapters: ['my-adapter'] }))).toBeUndefined();
+    expect(validatePluginManifest({ name: 'ok', version: '1.0.0', provides: { inboundAdapters: 'x' } }).ok).toBe(false);
   });
 
   it('保留字表非空且含装载类工具（一致性对照在 ac-plugin-registry 侧 boot 全树锁定）', () => {

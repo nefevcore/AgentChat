@@ -120,7 +120,12 @@ function isDeepPath(spec) {
   return !(explicitExports.get(pkgName)?.has(subpath) ?? false);
 }
 
-/** 扫描包源码目录：src/ + tests/ + client/（M29 P0-1 补 client——UI 行半边） */
+/**
+ * 扫描包源码目录：src/ + tests/ + client/（M29 P0-1 补 client——UI 行半边）。
+ * apps/* 布局无 src/——入口 .ts 直接住包根（boot.ts / orchestrate.ts …）：补扫包根
+ * 顶层源文件（cr-1913 实锤：apps/host/boot.ts import ac-plugin-core 只因不被扫
+ * 而误报 R4 无用声明）。只扫顶层，不递归（子目录仍只认 src/tests/client）。
+ */
 function listFiles(pkgDir) {
   const out = [];
   const walk = (dir) => {
@@ -134,8 +139,16 @@ function listFiles(pkgDir) {
     }
   };
   for (const sub of ['src', 'tests', 'client']) walk(path.join(pkgDir, sub));
+  if (!fs.existsSync(path.join(pkgDir, 'src'))) {
+    let ents;
+    try { ents = fs.readdirSync(pkgDir, { withFileTypes: true }); } catch { ents = []; }
+    for (const ent of ents) {
+      if (ent.isFile() && /\.(ts|tsx|mts|mjs|vue)$/.test(ent.name)) out.push(path.join(pkgDir, ent.name));
+    }
+  }
   return out;
 }
+
 
 const isTestFile = (file) =>
   file.replaceAll(path.sep, '/').includes('/tests/') || /\.test\.[a-z]+$/.test(file);

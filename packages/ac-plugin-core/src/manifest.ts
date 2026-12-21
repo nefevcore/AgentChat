@@ -34,15 +34,22 @@ export interface PluginManifest {
   permissions?: PluginPermission[];
   /**
    * 供给面声明（M23 E3/G4 对象形状；兼容存量 {tools}——tools 键恒收编为
-   * 数组）。用途：① 装载后对账（tools/llmProviders 到名字级；events 规约
-   * 级 warn 不阻断）② 注册制目录行元数据 ③ 可视化分组 ④ 保留字护栏
-   * （F13/G1：tools/llmProviders/agents 三面比对内置名常量表，冲突拒绝）。
+   * 数组）。用途：① 装载后对账（tools/llmProviders/inboundAdapters 到名字级；
+   * events 规约级 warn 不阻断）② 注册制目录行元数据 ③ 可视化分组 ④ 保留字
+   * 护栏（F13/G1：tools/llmProviders/inboundAdapters/agents 四面比对内置名
+   * 常量表，冲突拒绝）。
    */
   provides?: {
     /** 工具名清单（装载后对账到名字级） */
     tools?: string[];
     /** provider 名清单（对账 ctx.llm 注册面） */
     llmProviders?: string[];
+    /**
+     * 入向通道适配器 id 清单（cr-1913：对账 ctx.inbound.registerAdapter 注册面）。
+     * 声明它的插件代码必须住宿主进程（inbound 行是宿主行）——须同时声明
+     * `host` 权限并经人审授予；未授予 = 插件行不进宿主菜单（assembly-governance §二）。
+     */
+    inboundAdapters?: string[];
     /**
      * 订阅事件名（规约级对账：warn 不阻断）。M25 P2 扩展：
      * `string[]` | `Array<{ name, description? }>`（M23 对账语义兼容——
@@ -103,8 +110,12 @@ interface ManifestValidation {
   manifest?: PluginManifest;
 }
 
-/** 插件可声明的权限词汇表 */
-export const KNOWN_PERMISSIONS = ['fs', 'network', 'process', 'shell', 'ui', 'risk'] as const;
+/**
+ * 插件可声明的权限词汇表。`host`（cr-1913）：宿主面信任位——声明它的插件行
+ * 装进**宿主进程**（进程内、沙箱外、影响全体 Agent），与 ui/risk 同级人审显式
+ * 授予；对话免审安装路径对它恒拒绝（只能经 staging 人审 plugin/approve 勾选）。
+ */
+export const KNOWN_PERMISSIONS = ['fs', 'network', 'process', 'shell', 'ui', 'risk', 'host'] as const;
 export type PluginPermission = (typeof KNOWN_PERMISSIONS)[number];
 
 // ------------------------------------------------------------
@@ -315,7 +326,7 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
   if (obj.provides !== undefined) {
     const value = obj.provides;
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      errors.push('provides 必须是 { tools, llmProviders, events, ui, agents } 对象');
+      errors.push('provides 必须是 { tools, llmProviders, inboundAdapters, events, ui, agents } 对象');
     } else {
       const candidate = value as Record<string, unknown>;
       // 各清单键：字符串数组 → 去重保序；ui → boolean；全部可缺省。
@@ -331,6 +342,7 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
       };
       const tools = listOf('tools');
       const llmProviders = listOf('llmProviders');
+      const inboundAdapters = listOf('inboundAdapters');
       const agents = listOf('agents');
       let events: NonNullable<PluginManifest['provides']>['events'];
       {
@@ -362,10 +374,11 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
         if (typeof candidate.ui !== 'boolean') errors.push('provides.ui 必须是 boolean');
         else ui = candidate.ui;
       }
-      if (tools !== undefined || llmProviders !== undefined || events !== undefined || agents !== undefined || ui !== undefined) {
+      if (tools !== undefined || llmProviders !== undefined || inboundAdapters !== undefined || events !== undefined || agents !== undefined || ui !== undefined) {
         provides = {
           ...(tools !== undefined ? { tools } : {}),
           ...(llmProviders !== undefined ? { llmProviders } : {}),
+          ...(inboundAdapters !== undefined ? { inboundAdapters } : {}),
           ...(events !== undefined ? { events } : {}),
           ...(ui !== undefined ? { ui } : {}),
           ...(agents !== undefined ? { agents } : {}),
@@ -399,13 +412,22 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
 /** 默认授予（无需人工审批） */
 export const DEFAULT_GRANTED_PERMISSIONS: readonly PluginPermission[] = ['fs', 'network'];
 
-/** 执行期强制显式授予的权限（可执行任意进程/命令） */
-export const EXECUTION_EXPLICIT_REQUIRED: readonly PluginPermission[] = ['process', 'shell'];
+/** 执行期强制显式授予的权限（可执行任意进程/命令；host = 宿主面信任位，cr-1913） */
+export const EXECUTION_EXPLICIT_REQUIRED: readonly PluginPermission[] = ['process', 'shell', 'host'];
 
 /** 人审层需要宿主显式勾选的权限（含 ui——与 process/shell 同级强制；
  * risk = cr-1074 批3 D11——risk 自评被环境采信（allow 直通）的信任位，
- * 人审显式授予，未授予即不可信（建议被覆盖为恒 ask，还能用） */
-export const REVIEW_EXPLICIT_REQUIRED: readonly PluginPermission[] = ['process', 'shell', 'ui', 'risk'];
+ * 人审显式授予，未授予即不可信（建议被覆盖为恒 ask，还能用）；
+ * host = cr-1913——宿主面信任位：代码进程内、沙箱外、影响全体 Agent） */
+export const REVIEW_EXPLICIT_REQUIRED: readonly PluginPermission[] = ['process', 'shell', 'ui', 'risk', 'host'];
+
+/**
+ * 宿主面信任位（cr-1913）：声明它的插件行住宿主进程。装载侧判据单源——
+ * installed 行 fit 宿主菜单（ac-rowset-core fitInstalledRows）读 registry
+ * 授予快照含本位才放行；对话免审安装路径见 installer 对它恒拒。
+ */
+export const HOST_FACE_PERMISSION: PluginPermission = 'host';
+
 
 /** manifest 声明的权限中需要宿主显式授予/审查的集合（去重、保序） */
 export function requiredGrants(manifest: PluginManifest): PluginPermission[] {

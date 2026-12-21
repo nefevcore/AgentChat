@@ -1,7 +1,7 @@
 # 入向通道行与前台路由层设计（inbound channel & reception）
 
 > 性质：域深设计——QQ/微信等外部 IM 消息进入 AgentChat 的通道机制与前台路由层的完整形态
-> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）· cr-1861 2026-12-19 timer 投判定会话段随全局定时任务退役（`inbound.deliverTimerWakeup` 撤）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) 落地：判定者是职位——`inbound.reception` 全局块、通道级判定者键与 `userIsolation` 退役、跨源不并批、通道与判定会话生命周期解耦；§2.2 / §2.3 / §5.1 / §5.2 / §7.4 / §8 / §11）· cr-1902 2026-12-20 路由模板 `model` 物化（§8 `route.templates`——模板级模型选择：新会话按模板指定模型跑，承接 P1.5 ③ 快照面；连接 / 清单校验在派发闸③）· cr-1908 2026-12-21 通道出口显式配置（§3 事件源出向 / §4.1 `send` 可选面 / §7.4 出口路由 / §8 `egress`）
+> 状态：现行 · cr-1356 2026-11-27（演进批：outbound 独立段、reply/notify、非阻塞时序、前台归位宿主；前身 cr-1355）· cr-1399 2026-11-28（对照源码重评估：配对键改 conversationId + run 绑定、dispatch new 复用 spawnToTarget、终稿捕获宿主观察面、低权要求定义——前置端点会话统一 cr-1364~1396 已落地）· cr-1400 2026-11-28（P1 落地：ac-inbound-core 纯库——契约 + 配对状态机 + 分片 + 白名单 + 退避，35 用例全绿）· cr-1592 2026-12-05 任务账归通道行、cr-1595 命名统一 ticket（§4.3；决策见 [superagent-architecture.md](superagent-architecture.md)）· cr-1596 2026-12-05 dispatch→会话链契约化（§5.3 漂移修正；见 [dispatch-session-contract.md](dispatch-session-contract.md)）· cr-1601 / cr-1602 / cr-1603 2026-12-05 InboundMessage 增作者类型 / 线程键（§4.1）、`custody` 配置（§8）、`inbound/tickets` 按线程查询（§9）· cr-1604 2026-12-05 timer 投判定会话（§2.3 服务面 `deliverTimerWakeup`：通道共享键 + queue + 委派账同卷）· cr-1607 2026-12-05 事件源适配器纯库（§3 适配器行 / §4.1 拉取式与作者类型映射）· cr-1613 2026-12-06 看护配置改相位阈值（§8 `custody` 行）· cr-1610 2026-12-06 ask 去挂起（§4.1 origin 行）· cr-1622 2026-12-06 对账补结（§4.2 硬性约束「pending 关闭」行、§7.1 / §7.2 终稿帧丢失的恢复路径）· cr-1623 2026-12-06 判定条目落驱动信封 id（§4.2 约束行）· cr-1861 2026-12-19 timer 投判定会话段随全局定时任务退役（`inbound.deliverTimerWakeup` 撤）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) 落地：判定者是职位——`inbound.reception` 全局块、通道级判定者键与 `userIsolation` 退役、跨源不并批、通道与判定会话生命周期解耦；§2.2 / §2.3 / §5.1 / §5.2 / §7.4 / §8 / §11）· cr-1902 2026-12-20 路由模板 `model` 物化（§8 `route.templates`——模板级模型选择：新会话按模板指定模型跑，承接 P1.5 ③ 快照面；连接 / 清单校验在派发闸③）· cr-1908 2026-12-21 通道出口显式配置（§3 事件源出向 / §4.1 `send` 可选面 / §7.4 出口路由 / §8 `egress`）· cr-1913 2026-12-21 适配器注册面与扩展点（§3：`ctx.inbound.registerAdapter` + 宿主面插件行 + `settleAdapters` 收束时序）
 > 读者：实施 ac-inbound-core / ac-inbound-row / 前台路由层的开发者；配置通道的运营者（启用步骤见 [inbound-enablement.md](inbound-enablement.md)；设计条款 → 代码落点对照见 [inbound-implementation-map.md](inbound-implementation-map.md)）
 
 ## 名词表
@@ -151,6 +151,22 @@ delegations/<agent>~<agent>`（发起方 timer 无域，与接收方同域）。
 | 适配器 | ac-im-qqbot / ac-im-wechat / ac-event-source … | 平台协议 | 纯库，实现 ChannelAdapter |
 
 适配器是数据不是行：新增 IM 平台 = 新增适配器包，不改行。
+
+**适配器注册面与扩展点（cr-1913）**：行提供 `ctx.inbound.registerAdapter(id, factory)`
+服务面（对齐 `ctx.llm.register` 形态——注册随调用方 fiber 生命周期，行卸载自动撤注册并
+停掉用它的通道；重名 fail-loud，内置 qqbot / webui 是同一注册面的第一个提供者）。
+第三方适配器经**宿主面插件行**注册：插件 manifest 声明 `permissions: ['host']` +
+`provides.inboundAdapters: ['<id>']` + 一条 `rows` 条目（`requires: ['inbound']`），
+经插件面板 staging 审批卡**人签勾选 host**安装（对话免审路径对 host 位恒拒——
+assembly-governance §二）→ 宿主 boot 把它当 host 树行动态装载（出厂行 ACTIVE 后、
+适配器面收束前）→ apply 内 `ctx.get('inbound', false)?.registerAdapter(...)`。
+**收束时序**：inbound 行构造早于插件行装载，构造期遇未知适配器不判死；宿主 boot 装完
+插件行后调 `inbound.settleAdapters()`——配置里仍指向未知适配器的通道 = 配置错误，
+**此处** fail-loud（throw → 装配终检拦，与 llm-pool 未知协议 D4 同口径）；热更期
+未知适配器 = error + 通道跳过续命。文案指路「装提供该适配器的插件」。
+挂载示例见 `apps/host/tests/e2e-host-face-plugin.test.ts`（测试用假适配器——识别 /
+启停 / 免审拒 / 偏好停用四条路径）。企微 / 飞书本身不在本裁决内实现。
+
 
 事件源（CI / 代码托管 / 环境事件）同一原则但形态是**拉取式**（cr-1607）：
 `ac-event-source` 按周期向 provider 要一批事件，游标落盘、断点续拉；事件映射

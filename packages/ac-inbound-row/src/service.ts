@@ -89,7 +89,11 @@ export interface InboundRowOptions {
   catalogFile?: string;
   /** 宿主服务台（新会话登记 session.register——dispatch new 形态） */
   desk?: { handle(frame: { svc: string; reqId?: string; payload: unknown }, senderSocket: unknown): Promise<unknown> };
-  /** 适配器工厂覆盖（测试注入 fake；缺省 qqbot） */
+  /**
+   * 适配器工厂（测试注入 fake / 第一方装配期追加）。生产态扩展点不是它——是
+   * 服务面 `inbound.registerAdapter`（cr-1913：宿主面插件行 apply 内调用；
+   * 注册随调用方 fiber 生命周期，行卸载自动撤）。缺省内置 qqbot / webui。
+   */
   adapterFactories?: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null>;
   /**
    * 壳控制面（cr-1600 B2 取消协作，tickets-plan §3.2）：对**活壳**发控制帧——queue-remove
@@ -187,7 +191,14 @@ interface FrameProjectedPayload {
   frame: { type: string; data: { args: unknown[] } };
 }
 
-const DEFAULT_FACTORIES: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null> = {
+/** 适配器工厂签名：通道配置 → 适配器；null = 凭据不可用（通道不启动，可 reload 重试） */
+export type AdapterFactory = (cfg: InboundChannelConfig) => ChannelAdapter | null;
+
+/**
+ * 内置适配器（cr-1913 起与第三方同一注册面的第一个提供者——构造期经
+ * registerAdapter 注册；id 与 ac-plugin-core BUILTIN_INBOUND_ADAPTER_IDS 对齐）。
+ */
+const DEFAULT_FACTORIES: Record<string, AdapterFactory> = {
   webui: () => createWebuiAdapter(),
   qqbot: (cfg) => {
     const creds = credentialsOf(cfg);
@@ -512,7 +523,26 @@ export class InboundService extends Service {
 
   private readonly dataRoot: string;
   private readonly po: PostOfficeLike | undefined;
-  private readonly factories: Record<string, (cfg: InboundChannelConfig) => ChannelAdapter | null>;
+  /** 适配器注册面（id → 工厂；内置 + 宿主面插件行经 registerAdapter 注册） */
+  private readonly factories = new Map<string, AdapterFactory>();
+  /**
+   * boot 收束态（cr-1913）：构造期首次 reload 时宿主面插件行尚未装载（出厂行先 ACTIVE、
+   * 插件行后装——适配器注册晚于行构造是常态），未知适配器此时不能判死；宿主 boot 装完
+   * 插件行后调 settleAdapters()——仍 unknown 的才是配置错误，**在此处** throw（宿主
+   * boot 的 try/catch 逆序收割）。构造期 / 注册回调内的 reload 一律不抛：Service 子类
+   * 构造中途 throw 会留下半初始化实例（super 已注册服务、后段未跑——cordis 恢复语义
+   * 不保证干净，cr-1913 e2e 实锤：服务从反射存储消失、依赖行 PENDING 零线索）。
+   * settled 之后的未知适配器 = 热更期口径（error + 通道跳过续命）。
+   */
+  private settled = false;
+  /** settle 内 reload 标：仅此路径的未知适配器 throw */
+  private settling = false;
+  /**
+   * 曾在册的适配器 id（cr-1913）：内置 + 经 registerAdapter 注册过的。撤注册不从中删——
+   * reload 的 wanted 据此区分「被撤注册的适配器（在场通道要停）」与「从未注册的
+   * 未知适配器（走 startChannel 的 fail-loud / 指路路径）」。
+   */
+  private readonly everRegistered = new Set<string>();
   private readonly desk: InboundRowOptions['desk'];
   /** 壳控制面（取消协作，cr-1600）：缺席 = 不作废壳内队列 / run（账面与配对表照常 cancelled） */
   private readonly shellControl: InboundRowOptions['shellControl'];
@@ -649,7 +679,10 @@ export class InboundService extends Service {
     this.shellControl = options.shellControl;
     this.runStateSnapshot = options.runStateSnapshot;
     this.catalogFile = options.catalogFile;
-    this.factories = { ...DEFAULT_FACTORIES, ...(options.adapterFactories ?? {}) };
+    for (const [id, factory] of Object.entries({ ...DEFAULT_FACTORIES, ...(options.adapterFactories ?? {}) })) {
+      this.factories.set(id, factory);
+      this.everRegistered.add(id);
+    }
     this.table = this.loadTable();
     this.receptionConv = this.loadReceptionConv();
     // 宿主侧帧观察面（终稿捕获 §7.2）
@@ -668,6 +701,52 @@ export class InboundService extends Service {
     }, 'inbound.stop');
     this.reload();
     this.registerRpc();
+  }
+
+  /**
+   * boot 收束（宿主 boot 在宿主面插件行装载后调；裸 Context 装行由装配方调——
+   * 不调 = 永不 fail-loud 未知适配器，只告警）：此后视全部已注册适配器为终态，
+   * 配置里仍指向未知适配器的通道 = 配置错误 → throw（fiber FAILED → 装配终检拦）。
+   * 幂等；重复调用只做一次 reload。
+   */
+  settleAdapters(): void {
+    if (this.settled) return;
+    this.settled = true;
+    this.settling = true;
+    try {
+      this.reload();
+    } finally {
+      this.settling = false;
+    }
+  }
+
+  /**
+   * 注册入向通道适配器（cr-1913 扩展点——对齐 ctx.llm.register 的注册面形态）。
+   * 调用方 = 宿主面插件行 apply（声明 host 权限且人审授予的插件行进宿主，
+   * 向本服务注册）；注册随调用方 fiber 生命周期：fiber dispose 即撤注册并
+   * reload（用该适配器的通道停掉——不留悬空运行时）。
+   * - 重名 fail-loud：内置 id（qqbot / webui）与先注册者不被覆盖（插件间撞名
+   *   = 安装期保留字护栏之外的运行时第二道闸——护栏只拦内置名）。
+   * - 注册即生效：配置里已有 adapter 指向该 id 的通道（此前因未知跳过的）立即起。
+   */
+  registerAdapter(id: string, factory: AdapterFactory): void {
+    if (id === '' ) throw new Error('[inbound] registerAdapter：适配器 id 不得为空');
+
+    if (this.factories.has(id)) {
+      throw new Error('[inbound] registerAdapter：适配器 id "' + id + '" 已注册（内置 id 见 ac-plugin-core BUILTIN_INBOUND_ADAPTER_IDS；第三方撞名 = 先注册者保留）');
+    }
+    this.factories.set(id, factory);
+    this.everRegistered.add(id);
+    this.ctx.fiber.effect(() => () => {
+      this.factories.delete(id);
+      this.reload(); // 撤注册 → 用它的通道停掉
+    }, 'inbound.adapter:' + id);
+    this.reload(); // 注册 → 等它的通道起（settle 前按 boot 口径 throw——注册方 apply 内即炸，可诊断）
+  }
+
+  /** 已注册适配器 id 清单（RPC / 诊断读面；boot 前后均可调） */
+  adapterIds(): string[] {
+    return [...this.factories.keys()];
   }
 
   /** RPC 面（§9：inbound/list · inbound/send · inbound/reload · inbound/tickets——webServer 在场才注册） */
@@ -726,10 +805,18 @@ export class InboundService extends Service {
     // → 登记。不通过：首启 error（下方通道全拒启，fail-closed）/ 热更 warn + 保留旧职位（通道照常）
     this.ensureReception(parsed.reception);
     const wanted = new Map<string, InboundChannelConfig>();
-    // 全局总开关（§8 settings.inbound.enabled）：false 即全部不启动（热生效）；职位缺席同
+    // 全局总开关（§8 settings.inbound.enabled）：false 即全部不启动（热生效）；职位缺席同。
+    // 适配器被撤注册（cr-1913）的通道不进 wanted → 在场的走停止路径（配置 diff 只看配置
+    // 会让已撤注册的适配器运行时悬空）。从未注册的未知适配器照常进 wanted——由
+    // startChannel 报「适配器未知」并指路（boot 期 fail-loud / 热更期 error）。
     if (this.reception !== undefined && this.globalInboundEnabled()) {
-      for (const c of parsed.channels) if (c.enabled) wanted.set(c.id, c);
+      for (const c of parsed.channels) {
+        if (!c.enabled) continue;
+        if (this.everRegistered.has(c.adapter) && !this.factories.has(c.adapter)) continue;
+        wanted.set(c.id, c);
+      }
     }
+
     // 停用已消失/关闭的通道
     for (const [id, rt] of [...this.runtimes]) {
       if (!wanted.has(id)) {
@@ -766,12 +853,21 @@ export class InboundService extends Service {
   }
 
   private startChannel(cfg: InboundChannelConfig): void {
-    const factory = this.factories[cfg.adapter] as ((cfg: InboundChannelConfig) => ChannelAdapter | null) | undefined;
+    const factory = this.factories.get(cfg.adapter);
     if (factory === undefined) {
-      this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 的适配器未知：' + cfg.adapter);
+      // 未知适配器（cr-1913）：settle 收束时 fail-loud（throw → 宿主装配终检拦——与
+      // llm-pool 未知协议 D4 同口径；「配了以为通、实际静默不收消息」比拒启危险），
+      // 其余时机（构造期 / 注册回调 / 热更）error + 通道跳过续命。文案指路：装提供该
+      // 适配器的插件（provides.inboundAdapters 声明）。
+      const hint = '通道 ' + cfg.id + ' 的适配器未知：' + cfg.adapter
+        + '（已注册：' + (this.factories.size === 0 ? '无' : [...this.factories.keys()].join(' / '))
+        + '）——请安装提供该适配器的插件（manifest provides.inboundAdapters 含 "' + cfg.adapter + '"，经插件面板人审授予 host 权限），或改正 adapter 取值';
+      if (this.settling) throw new Error('[inbound] ' + hint);
+      this.ctx.logger.error('[inbound] ' + hint);
       return;
     }
     const adapter = factory(cfg);
+
     if (adapter === null) {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 凭据不可用（credentialsRef/credentials 均未命中）——不启动');
       return;

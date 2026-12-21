@@ -56,7 +56,32 @@ describe('fitInstalledRows 反向适配（cr-1004）', () => {
     seedInstalled([{ id: 'web-only', name: 'web-only' }], 'installed.patch.yml');
     expect(fitInstalledRows(ROOT, 'shell', 'me').rows).toEqual([]); // 不适配 shell = 自然跳过
     expect(fitInstalledRows(ROOT, 'webui', 'me').rows.length).toBeGreaterThan(0); // face:web 命中
-    expect(fitInstalledRows(ROOT, 'host', 'me').rows).toEqual([]); // 宿主信任域 fail-closed
+    expect(fitInstalledRows(ROOT, 'host', 'me').rows).toEqual([]); // 不声明 host = 不进宿主面
+  });
+
+  it('host 面（cr-1913 开放裁决）：声明 host 权限 ∧ registry 人审授予 → 行进 host 树；未授予 → 空 + 警告（可见）', () => {
+    const dir = path.join(ROOT, 'plugins', 'my-adapter');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+      name: 'my-adapter', version: '1.0.0', entry: 'index.ts', permissions: ['host'],
+      provides: { inboundAdapters: ['fake'] },
+      rows: [{ id: 'my-adapter', requires: ['inbound'] }],
+    }));
+    seedInstalled([{ id: 'my-adapter', name: 'link:' + dir }]);
+    // registry 未授予（免审装进来 / 授予被撤）：不进 + 警告指路
+    const denied = fitInstalledRows(ROOT, 'host', '');
+    expect(denied.rows).toEqual([]);
+    expect(denied.warnings.join()).toContain('未经人审授予');
+    // 人审授予：registry.json permissions 含 host
+    fs.mkdirSync(path.join(ROOT, 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'plugins', 'registry.json'), JSON.stringify({
+      version: 1, plugins: { 'my-adapter': { permissions: ['fs', 'network', 'host'] } },
+    }));
+    const granted = fitInstalledRows(ROOT, 'host', '');
+    expect(granted.rows).toEqual([{ id: 'my-adapter', tree: 'host', requires: ['inbound'], path: dir }]);
+    expect(granted.warnings).toEqual([]);
+    // host face 的包不是 node face：壳菜单不装它（适配器代码只住宿主）
+    expect(fitInstalledRows(ROOT, 'shell', 'me').rows.map((r) => r.id)).not.toContain('my-adapter');
   });
 
   it('点名缺席 = 警告 + 跳过（降级语义，不炸）；disabled 过滤', () => {
@@ -94,5 +119,13 @@ describe('fitInstalledRows 反向适配（cr-1004）', () => {
     expect(packageDeclaresFace(mk({ ac: { faces: { web: {} } } }), 'web')).toBe(true);
     expect(packageDeclaresFace(mk({ ac: { provides: { tools: ['t'] } } }), 'node')).toBe(true);
     expect(packageDeclaresFace(mk({ ac: { provides: { tools: ['t'] } } }), 'web')).toBe(false);
+    // host face = 声明 host 权限（package 形态 / manifest 形态同判）
+    expect(packageDeclaresFace(mk({ ac: { permissions: ['host'] } }), 'host')).toBe(true);
+    expect(packageDeclaresFace(mk({ ac: { permissions: ['fs'] } }), 'host')).toBe(false);
+    const manifestDir = path.join(ROOT, 'm-host');
+    fs.mkdirSync(manifestDir, { recursive: true });
+    fs.writeFileSync(path.join(manifestDir, 'manifest.json'), JSON.stringify({ permissions: ['host'] }));
+    expect(packageDeclaresFace(manifestDir, 'host')).toBe(true);
   });
+
 });

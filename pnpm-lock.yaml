@@ -584,6 +584,9 @@ importers:
       ac-ledger:
         specifier: workspace:*
         version: link:../../packages/ac-ledger
+      ac-plugin-core:
+        specifier: workspace:*
+        version: link:../../packages/ac-plugin-core
       ac-post-office:
         specifier: workspace:*
         version: link:../../packages/ac-post-office
@@ -654,6 +657,9 @@ importers:
       ac-rowset-core:
         specifier: workspace:*
         version: link:../../packages/ac-rowset-core
+      ac-sandbox-core:
+        specifier: workspace:*
+        version: link:../../packages/ac-sandbox-core
       ac-shell-conversation:
         specifier: workspace:*
         version: link:../../packages/ac-shell-conversation

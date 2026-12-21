@@ -15,7 +15,7 @@
         "web-server(3830 缺省)",
         "post-office ipc"
       ],
-      "approval": "宿主进程零第三方代码（R0a 判据 1）——无插件审批面"
+      "approval": "宿主不装载 agent 代码（R0a 判据 1）；经人签 host 权限授予的可信扩展可进宿主（cr-1913：staging 审批卡勾选 host）"
     },
     {
       "id": "shell",

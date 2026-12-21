@@ -6,9 +6,10 @@
 // 声明，经 installed.yml 反向适配进壳行集求值
 //（installed-rows.ts——cr-908 装配菜单合流后的唯一装载输入）。
 //
-// 三条判据（承 R0a 判据 1「agent 代码零宿主驻留」+ 保留字护栏 F13/G1）：
-//   · 插件行恒 tree='shell'——插件代码只在壳进程内装载，宿主装配面
-//     不出现第三方行（manifest 自述 tree 一律忽略）；
+// 三条判据（保留字护栏 F13/G1）：
+//   · 树归属由调用方按 face 裁定（cr-1913：缺省 shell——插件代码只在壳进程
+//     内装载；声明 host 权限且人审授予的插件行进 host 树，判据单源在
+//     installed-rows.ts fitInstalledRows——manifest 自述 tree 一律忽略）；
 //   · path 恒 = 安装目录（单源）——指纹（R-7）与装配寻址按此定位，
 //     插件不得自述路径（否则指纹可指向任意目录）；
 //   · 撞名出厂行 = 丢弃并告警——动态行不许覆盖出厂行（保留字护栏）。
@@ -79,18 +80,21 @@ export function readPluginRowDeclarations(manifestRaw: unknown): {
 }
 
 /**
- * 插件行集条目（树归属恒 shell + 路径恒安装目录单源）。
+ * 插件行集条目（路径恒安装目录单源；树归属缺省 shell，cr-1913 起可按 face 进 host 树）。
  * @param installDir 安装目录（绝对路径——指纹寻址与装配 import 的基址）
+ * @param tree 树归属（调用方按 face 裁定——host 仅限人审授予 host 位的插件）
  */
 export function pluginRowsOf(
   pluginName: string,
   installDir: string,
   manifestRaw: unknown,
+  tree: 'host' | 'shell' = 'shell',
 ): { rows: RowDescriptor[]; warnings: string[] } {
   const { decls, warnings } = readPluginRowDeclarations(manifestRaw);
   const rows: RowDescriptor[] = decls.map((decl) => ({
     id: decl.id,
-    tree: 'shell',
+    tree,
+
     ...(decl.requires !== undefined ? { requires: decl.requires } : {}),
     ...(decl.description !== undefined ? { description: decl.description } : {}),
     path: installDir,

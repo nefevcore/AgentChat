@@ -28,10 +28,12 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Context, FiberStates, type Fiber } from '@agentchat/cordis';
+import { Context, FiberStates, type Fiber, type Plugin } from '@agentchat/cordis';
 import { IMPORTED_ROWS, HOST_ROW_FACTORIES, rowOptionsFor, makeAgentAdminRow, makeAgentsHostRow, HostServiceDesk, type EntriesEditFace, readTemplate, materializeConfigOf, materializeTemplateSkills, readAgentSkills, templateFingerprint, originOf, readOrigin, writeOrigin, reconcilePresetOrigin, DOC_NAME } from 'ac-host-rows';
 import { isPresetId, presetTemplateKeyOf, isReservedEndpointId, readAgentConfig, writeAgentConfig } from 'ac-agents-core';
-import { readCatalog, deriveHostRowset, materializeBaseDocs, profileDirOf, readAssemblyPatch, type HostRowPreference, type RowsetCatalog } from 'ac-rowset-core';
+import { readCatalog, deriveHostRowset, fitInstalledRows, materializeBaseDocs, profileDirOf, readAssemblyPatch, type HostRowPreference, type RowsetCatalog, type RowDescriptor } from 'ac-rowset-core';
+import { guardPluginModule } from 'ac-plugin-core';
+import { pathToFileURL } from 'node:url';
 import { hostLog } from './host-log.ts';
 import { PostOffice } from 'ac-post-office';
 import { readActivationLock } from 'ac-envelope-core';
@@ -137,10 +139,32 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
   const mergedPrefs = customDisabled.length > 0
     ? [...preferences, ...customDisabled.map((id) => ({ id, disabled: true }) as HostRowPreference)]
     : preferences;
-  const derived = deriveHostRowset(mergedPrefs, catalog);
+  // 宿主面插件行（cr-1913：声明 host 权限且人审授予的插件行进宿主树）。
+  // fit 单源 = installed-rows（声明 host ∧ registry 已授予；未授予 = 警告 + 不进）。
+  const hostPlugins = fitInstalledRows(dataRoot, 'host', '');
+  const hostPluginIds = new Set(hostPlugins.rows.map((r) => r.id));
+  // 偏好派生只认出厂目录行（非目录行偏好 = warning → fail-loud）；插件行的停用
+  // 在下方 hostPluginRows 段按同一偏好判——与出厂行同受 host-rows.json / host.patch.yml
+  const derived = deriveHostRowset(mergedPrefs.filter((p) => !hostPluginIds.has(p.id)), catalog);
   if (derived.warnings.length > 0 || custom.warnings.length > 0) {
     throw new Error('host rowset warnings: ' + [...derived.warnings, ...custom.warnings].join('; '));
   }
+
+  // 偏好停用同口径；requires 只做在场检查（宿主无菜单闭包引擎——依赖行被停用
+  // 即跳过 + 警告，良定义降级，不阻断 boot）。
+  const hostDisabled = new Set(mergedPrefs.filter((p) => p.disabled === true).map((p) => p.id));
+
+  const hostPluginRows: RowDescriptor[] = [];
+  for (const row of hostPlugins.rows) {
+    if (hostDisabled.has(row.id)) continue;
+    const missingReq = (row.requires ?? []).filter((r) => !derived.rowIds.includes(r) && !hostPlugins.rows.some((x) => x.id === r));
+    if (missingReq.length > 0) {
+      hostLog('W', 'host', '插件行 ' + row.id + ' 依赖行不在宿主行集（' + missingReq.join(', ') + '）——跳过装配');
+      continue;
+    }
+    hostPluginRows.push(row);
+  }
+  for (const w of hostPlugins.warnings) hostLog('W', 'host', 'installed 登记对账：' + w);
 
   // ---- 装配面就位性（已实现行覆盖派生集）----
   // cr-701 撤 25 ui 域行后派生集即 cordis 全集；通道产物装载面在 webui 行
@@ -322,6 +346,27 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
       fibers.push(ctx.plugin(IMPORTED_ROWS[id], optionsMap[id]));
     }
     for (const fiber of fibers) await fiber;
+    // 宿主面插件行（cr-1913）：出厂行全部 ACTIVE 后再装——适配器类插件行
+    // apply 内即向已就位的服务面注册（ctx.inbound.registerAdapter），出厂行
+    // 晚到 = 注册落空。装载失败 = 该行跳过 + warn（宿主不被单个插件拖死；
+    // 熔断记账与壳侧同口径经 pluginRegistry.reportLoadFailure）。
+    for (const row of hostPluginRows) {
+      try {
+        fibers.push(ctx.plugin(await assembleHostPluginRow(row)));
+
+      } catch (err) {
+        hostLog('W', 'host', '插件行 ' + row.id + ' 装载失败（跳过）：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
+    for (const fiber of fibers) await fiber;
+    // 适配器注册面收束（cr-1913）：inbound 行构造早于插件行，配置里指向未知适配器
+    // 的通道此刻才判——仍是未知 = 配置错误 fail-loud（throw → 装配终检拦）。
+    // inbound 行不在集（被停用）= 跳过。
+    if (derived.rowIds.includes('inbound')) {
+      (ctx.get('inbound', false) as { settleAdapters(): void } | undefined)?.settleAdapters();
+    }
+
+
 
     // ③ web 表面（user 桩 + webui + web-api）——同一 ctx：与宿主服务行同树
     //（user 桩复用 ② 前建好的实例——群行已持其写面）
@@ -597,6 +642,25 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
 /** web 面行（boot 承担装配——web-server 先行 + webui/web-api 随 web 表面 + 邮局编排件
  * + agent-admin 写侧 RPC 编排（依赖 webServer 与 agents 两服务）） */
 const WEB_RING_ROWS = new Set(['web-server', 'webui', 'web-api', 'post-office', 'agent-admin']);
+
+/**
+ * 宿主面插件行装配（cr-1913）：安装目录 manifest.entry 动态 import → 装载
+ * 边界守卫（官方命名空间冒充拒载 + fiber 名钉死 manifest.name——与壳侧
+ * assemblePluginRow 同一道闸，实现同源 ac-plugin-core）→ cordis Plugin。
+ * 宿主面门禁已在 fit 前置（声明 host ∧ registry 人审授予）——走到这里的行
+ * 都是人签放行的可信代码。
+ */
+async function assembleHostPluginRow(row: RowDescriptor): Promise<Plugin> {
+  if (row.path === undefined || Array.isArray(row.path)) {
+    throw new Error('插件行 path 非法（须为单安装目录）：' + row.id);
+  }
+  const installDir = row.path;
+  const manifest = JSON.parse(fs.readFileSync(path.join(installDir, 'manifest.json'), 'utf-8')) as { entry?: unknown; name?: unknown };
+  const entry = typeof manifest.entry === 'string' && manifest.entry !== '' ? manifest.entry : 'index.ts';
+  const mod = await import(pathToFileURL(path.join(installDir, entry)).href) as unknown as Plugin;
+  const manifestName = typeof manifest.name === 'string' && manifest.name !== '' ? manifest.name : row.id;
+  return guardPluginModule(mod, manifestName) as unknown as Plugin;
+}
 /** 宿主自有形态行（非 cordis 装配）：guardian = per 壳 ShellWarden 编排件；
  * preset-builtin = 静态数据行（模板配置集由 agents 编辑面直读——裁决簿〈注册表解体〉）。 */
 const HOST_OWN_ROWS = new Set(['guardian', 'preset-builtin']);

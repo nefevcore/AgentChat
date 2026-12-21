@@ -480,7 +480,12 @@ preview 出现对 A 类成员的新导入（如经 ac-skill 的 devDep 之类测
   批准安装后**插件行集条目**物化为 `<dataRoot>/plugin-rows.json`，装载发生在壳进程
   （壳 boot 目录 ∪ 插件行合并 → 派生化 → 动态 import 装配）。**第三方代码零宿主
   驻留**（R0a 判据 1）：宿主行只做文件域与裁决。
+  > 校准注（cr-1913，2026-12-21）：「第三方代码零宿主驻留」是对本批实施现状的转述——
+  > R0a 判据 1 原文约束的是 **agent 代码**（LLM 循环 / 工具执行 / run 编排）不住宿主。
+  > 宿主 face 自 cr-1913 起经 `host` 权限位人签门控开放（assembly-governance §二），
+  > 典型 = 入向通道适配器插件行；agent 代码仍恒不进宿主。
   ② **plugin-registry 行**（ac-host-rows/plugin-registry-row.ts）：服务键
+
   `pluginRegistry` —— staging 人审（哈希/只读代理/权限快照/来源锚定全复用
   ac-plugin-core 纯库，零改动）+ 安装态 + 卸载（旧版本进 .backup）+ 熔断
   （壳侧 `plugin/load-failure` 回报 → 阈值 3 熔断 → 行集条目剔除 fail-closed）

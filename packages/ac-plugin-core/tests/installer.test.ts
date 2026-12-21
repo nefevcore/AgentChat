@@ -39,7 +39,32 @@ function writePlugin(extra: Record<string, unknown> = {}, manifestExtra: Record<
 }
 
 describe('admissionOf 门禁', () => {
+  it('host 信任位（cr-1913）：免审路径 grants 含 host 也被剥除 → 拒绝并指路人审；人签路径放行且快照含 host', () => {
+    writePlugin(
+      { permissions: ['host'], provides: { inboundAdapters: ['fake'] } },
+      { permissions: ['host'], provides: { inboundAdapters: ['fake'] } },
+    );
+    // 免审路径（installFromDir 的 grants = manifest 声明全集——Agent 自报自授）：host 被剥 → 拒
+    const unreviewed = admissionOf(SRC, ['host'], undefined, false);
+    expect(unreviewed.ok).toBe(false);
+    expect(unreviewed.reasons.join()).toContain('host');
+    expect(unreviewed.reasons.join()).toContain('人签');
+    expect(unreviewed.granted).not.toContain('host');
+    // 缺省 reviewed=true（审批卡 / 人审路径）：host 显式授予 → 放行，快照含 host
+    const reviewed = admissionOf(SRC, ['host']);
+    expect(reviewed.ok).toBe(true);
+    expect(reviewed.granted).toContain('host');
+    // installPackage 免审入口：reviewed 缺省 false → failed 回执，不落 installed
+    return (async () => {
+      const r = await installPackage({ root: ROOT, sourceDir: SRC, owner: 'a', grants: ['host'] });
+      expect(r.result).toBe('failed');
+      expect((r.reasons ?? []).join()).toContain('人签');
+      expect(readInstalledDoc(ROOT)).toEqual([]);
+    })();
+  });
+
   it('合法包通过；engines 不满足 / 权限未授予 / 保留字撞名 → 明细拒绝', () => {
+
     writePlugin();
     expect(admissionOf(SRC, ['fs', 'shell']).ok).toBe(true);
     expect(admissionOf(SRC, ['fs']).ok).toBe(false); // shell 强制显式授予（fs 默认授予）

@@ -121,6 +121,8 @@
     "R7|ac-client-ui-conversation → ac-client-ui-llm-pool",
     "R7|ac-client-ui-conversation → ac-client-ui-skill",
     "R7|ac-client-ui-conversation → ac-client-ui-workspace",
-    "R7|ac-client-ui-layout → ac-client-ui-system"
+    "R7|ac-client-ui-layout → ac-client-ui-system",
+    "R5|ac-host-app → ac-host-webui → ac-host-app"
   ]
 }
+

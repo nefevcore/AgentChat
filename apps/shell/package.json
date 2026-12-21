@@ -13,7 +13,9 @@
     "ac-plugin-core": "workspace:*",
     "ac-envelope-core": "workspace:*",
     "ac-rowset-core": "workspace:*",
+    "ac-sandbox-core": "workspace:*",
     "ac-supervisor-core": "workspace:*",
+
     "ac-agents-core": "workspace:*",
     "ac-fingerprint-core": "workspace:*",
     "ac-credentials-core": "workspace:*",

@@ -78,6 +78,13 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
 export const BUILTIN_LLM_PROVIDER_NAMES: readonly string[] = ['openai', 'deepseek', 'glm'];
 
 /**
+ * 内置入向通道适配器 id（cr-1913：inbound 行经 ctx.inbound.registerAdapter 注册面
+ * 注册的第一方提供者——qqbot / webui）。动态插件抢注会让内置适配器被覆盖
+ * （通道配置 adapter:'qqbot' 被劫持到第三方实现），与工具 / provider 面同款护栏。
+ */
+export const BUILTIN_INBOUND_ADAPTER_IDS: readonly string[] = ['qqbot', 'webui'];
+
+/**
  * 内置 Agent id（workspace 的 user/admin + ac-agent-presets-builtin 数据行
  * 注入的预设 id）。admin 仅在配置了 model 时物化——表按全集维护（一致性
  * 测试断言实际面 ⊆ 表）。
@@ -97,7 +104,7 @@ export const BUILTIN_AGENT_IDS: readonly string[] = [
 /** 保留字冲突描述（可诊断拒绝的错误载荷） */
 interface ReservedNameConflict {
   /** 冲突注册面 */
-  face: 'tools' | 'llmProviders' | 'agents';
+  face: 'tools' | 'llmProviders' | 'inboundAdapters' | 'agents';
   /** 冲突的保留名 */
   names: string[];
 }
@@ -107,6 +114,7 @@ interface ReservedNameConflict {
  * 冲突 → 返回冲突描述（装载管道据此 rejected，代码不进进程）；
  * 无冲突 → undefined。agents 面经 provides.agents 声明对账（M23 G1：
  * 三注册面之一的内置 Agent id 抢注会让出厂数据被覆盖——声明即比对）。
+ * inboundAdapters 面（cr-1913）：内置适配器 id 抢注 = 通道配置被劫持。
  */
 export function findReservedConflict(manifest: PluginManifest): ReservedNameConflict | undefined {
   const provides = manifest.provides;
@@ -120,18 +128,23 @@ export function findReservedConflict(manifest: PluginManifest): ReservedNameConf
   );
   if (providers.length > 0) return { face: 'llmProviders', names: providers };
 
+  const adapters = (provides.inboundAdapters ?? []).filter((n) => BUILTIN_INBOUND_ADAPTER_IDS.includes(n));
+  if (adapters.length > 0) return { face: 'inboundAdapters', names: adapters };
+
   const agents = (provides.agents ?? []).filter((n) => BUILTIN_AGENT_IDS.includes(n));
   if (agents.length > 0) return { face: 'agents', names: agents };
 
   return undefined;
 }
 
-/** 冲突面标签（三面新增时映射强制补全） */
+/** 冲突面标签（四面新增时映射强制补全） */
 const FACE_LABELS: Record<ReservedNameConflict['face'], string> = {
   tools: '工具',
   llmProviders: 'LLM provider',
+  inboundAdapters: '入向通道适配器',
   agents: 'Agent',
 };
+
 
 /** 保留字拒绝的错误文案（教插件作者改名的方向） */
 export function reservedConflictError(conflict: ReservedNameConflict, manifestName: string): string {

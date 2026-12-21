@@ -199,7 +199,10 @@ origin: { template: creator, hash: … }
 
 ## 八、进程边界
 
-- **R0a**：宿主永不装载第三方代码。node 面在壳进程，web 面在浏览器，data 面零装载。
+- **R0a**：宿主不装载 **agent 代码**（LLM 循环 / 工具执行 / run 编排——host-shell-row-manifest
+  §R0a 判据 1 原文）。node 面缺省在壳进程；**经人签 host 权限授予的可信扩展**可进宿主
+  （cr-1913 开放裁决——assembly-governance §二：`host` 权限位 + registry 授予快照 fit；
+  典型 = 入向通道适配器插件）。web 面在浏览器，data 面零装载。
 - **启动脚本禁止进数据根**：boot 期代码执行入口放在用户可写区 = 安全红线。
   **进程种类注册表住 repo**（boot 入口 / spawn argv 契约 / IPC 与端口 / 审批归属）；
   数据根只有声明式启用配置（启用哪些进程形态、端口），无脚本、无轮询。

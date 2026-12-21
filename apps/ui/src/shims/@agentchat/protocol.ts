@@ -127,6 +127,8 @@ export type PluginSource = 'builtin' | 'installed' | 'dev' | 'session';
 export interface PluginProvides {
   tools?: string[];
   llmProviders?: string[];
+  /** 入向通道适配器 id（cr-1913——宿主面扩展，须配 host 权限） */
+  inboundAdapters?: string[];
   events?: Array<string | { name: string; description?: string }>;
   ui?: boolean;
   agents?: string[];
