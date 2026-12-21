@@ -250,9 +250,15 @@ onMounted(() => {
 
 <style scoped>
 .rc-panel {
+  /* flex:1 —— 主侧栏 wrapper（AppFrame .primary-sidebar-wrapper，display:flex，
+     宽 = ui.primaryWidth）的直接 flex 项（SlotOutlet 零包裹平铺）：须填满拖拽宽度，
+     否则按内容宽自撑、拖把手只变主区（cr-1901；.session-list/.agent-list/.runs-panel
+     同配方） */
   display: flex; flex-direction: column;
-  height: 100%; min-width: 0; overflow: hidden;
+  flex: 1; min-width: 0;
+  height: 100%; overflow: hidden;
 }
+
 .rc-head {
   display: flex; align-items: center; gap: 6px;
   height: var(--layout-header-height, 48px); padding: 0 12px; flex-shrink: 0;
