@@ -41,6 +41,19 @@ const HISTORY_PAGE_SIZE = 5;
 const GROUP_HISTORY_PAGE_SIZE = 50;
 const TURN_DONE_DELAY = 300;
 
+/**
+ * 入站卡回显身份（cr-1912）：webui 运营者前台（cr-1898）的发言不经 user 域落
+ * 账，服务端形态是判定会话通信卷的 im-inbound context 行（时间线入站卡，
+ * cr-1890），其 payload.platformMessageId = 前端 requestId（web-api 透传
+ * msgId）= 本地乐观行 id。返回该 id 供 mergeHistory 锚保护按身份互认；非入站
+ * 卡 / 无平台消息 id（旧形行、IM 通道真实消息 id 与本地行无关联）→ undefined。
+ */
+function inboundEchoIdOf(m: ChatMessage): string | undefined {
+  if (m.role !== 'event' || m.source?.kind !== 'im-inbound') return undefined;
+  const id = (m.payload as { platformMessageId?: unknown } | undefined)?.platformMessageId;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
 /** 单个对话分区的完整状态 */
 interface DialogFeed {
   id: DialogId;
@@ -1101,6 +1114,10 @@ export function createFeedCore(
     // 锚的行来自历史页 = 已落盘，不在首屏只因分页（切走期间追加整页以上的轮，
     // 页界漂移把它挤出首屏）——复制保护会在整体替换后留下一条无锚副本，上翻
     // 到它真正的页时双现（cr-1646）。
+    // cr-1912 身份互认：webui 运营者前台（cr-1898）的发言经入站链落账，服务端
+    // 恒无 viewer 行——同一事实的形态是通信卷 im-inbound 卡（payload.platformMessageId
+    // = 本地行 id）。此前只认 viewer 行，判定会话里本地「介入」气泡被保护拷贝、与
+    // 入站卡双现直到刷新。入站卡已在页内 = 已落盘，同样不拷贝。
     if (isFirstPage) {
       let anchor: ChatMessage | null = null;
       for (let i = d.rawMessages.length - 1; i >= 0; i--) {
@@ -1108,9 +1125,11 @@ export function createFeedCore(
       }
       if (anchor && anchor.persistedMsgId === undefined) {
         const anchorText = splitAttachmentLines(anchor.content).content;
+        const anchorId = anchor.id;
         const inIncoming = msgs.some(m =>
-          m.agent_id === VIEWER_ID.value
-          && splitAttachmentLines(m.content).content === anchorText);
+          (m.agent_id === VIEWER_ID.value
+            && splitAttachmentLines(m.content).content === anchorText)
+          || inboundEchoIdOf(m) === anchorId);
         if (!inIncoming) {
           const copy = { ...anchor };
           (copy as any).persistedMsgId = undefined; // 本地行无服务端 id：防与后续历史行去重互吞
