@@ -264,7 +264,9 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
     const fakePo = {
       report: (p: Record<string, unknown>) => { sent.push(p); },
     };
-    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: root, agentId: 'sga', postOfficeAddress: 'unused' }));
+    // cr-1904：在途帧登记面——settleRun 发射即回调（壳 boot 退出前等冲出）
+    const inflight: Array<Promise<void>> = [];
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: root, agentId: 'sga', postOfficeAddress: 'unused', onUsageSent: (p) => { inflight.push(p); } }));
     await fiber;
     try {
       const svc = ctx.ledger as unknown as {
@@ -283,11 +285,13 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
         usage: { prompt: 210, completion: 2, promptAccumulated: 210, cacheHit: 170, cacheMiss: 30, steps: 2 },
       } as never);
       await svc.settleRun('user~sga', ['sga', 'user'], 'user', { role: 'agent', content: 'ok', agent_id: 'sga', requestId: 'reply-k1' }, 'run-k1', 'completed', { origin: 'archive' });
-      await new Promise((res) => setTimeout(res, 50)); // reportUsage fire-and-forget
+      expect(inflight).toHaveLength(1); // cr-1904：发射即登记（同步——退出路径可 await）
+      await inflight[0];
       expect(sent).toHaveLength(1);
       const payload = sent[0] as Record<string, unknown>;
       expect(payload.subject).toBe('usage-run');
-      expect(payload.origin).toBe('archive'); // cr-1398：成因随信（宿主记账面跳过整理轮）
+      expect(payload.runId).toBe('run-k1');
+      expect(payload.origin).toBe('archive'); // cr-1398：成因随信（宿主记账面分流整理轮）
       expect(payload.stepCache).toEqual([
         { ts: 111, hit: 90, miss: 10, prompt: 100 },
         { ts: 222, hit: 80, miss: 20, prompt: 110 },

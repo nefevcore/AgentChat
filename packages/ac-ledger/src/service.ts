@@ -98,6 +98,9 @@ export interface LedgerRowOptions {
   /** 端点显示名解析（cr-1563：群成员流回放说话人标注用）。账本行不认识
    *  Agent 档案——由 boot 注入 readAgentConfig+displayNameOf；缺省 = 只标 id */
   displayNameOf?: (agentId: string) => string | undefined;
+  /** 在途 usage 计量帧登记（cr-1904：壳 boot 注入——restart 退出前等冲出。
+   *  缺省 = 不登记，帧仍尽力发射） */
+  onUsageSent?: (sent: Promise<void>) => void;
 }
 
 /** 双视角（cr-1437 契约维度）：session = 被委派方真身（run 轨迹/消息/inbox）；
@@ -122,6 +125,7 @@ export class LedgerService extends Service {
    *  每说话人重算不值得；名册改名走壳换代（档案是装配面，同指纹语义） */
   private displayNames = new Map<string, string | undefined>();
   private displayNameResolver: ((agentId: string) => string | undefined) | undefined;
+  private onUsageSent: ((sent: Promise<void>) => void) | undefined;
   private writers = new Map<string, LedgerWriter>();
   /** run 收束计量缓存（runId → meter——settleRun 时随 journal-settled 落账
    * + 发 usage 计量帧；after-run 先于 settle 到达的时序桥）。stepCache =
@@ -139,6 +143,7 @@ export class LedgerService extends Service {
     this.delegationRootOverride = options.delegationRootOverride;
     this.postOfficeAddress = options.postOfficeAddress;
     this.displayNameResolver = options.displayNameOf;
+    this.onUsageSent = options.onUsageSent;
     // journal 步行接线（run 周期台账）：本壳 agent 的步记录落 journal-step，
     // 工具卡全字段保留（toolCalls + toolResults——M8.7 恒等门同口径）。
     ctx.on('loop/after-step', (agent: string, step: LoopStepRecord, envelope: LoopStepEnvelope) => {
@@ -536,13 +541,17 @@ export class LedgerService extends Service {
     this.runMeters.delete(runId);
     await this.writerFor(uuid, participants, kind).settle(row, runId, finish, { ...facts, ...(meter !== undefined ? { meter } : {}) });
     if (meter !== undefined && this.postOfficeAddress !== undefined) {
-      void this.reportUsage(runId, meter, finish, facts?.origin);
+      const sent = this.reportUsage(runId, meter, finish, facts?.origin);
+      // 在途帧登记（cr-1904）：壳 boot 退出前等冲出
+      if (this.onUsageSent !== undefined) this.onUsageSent(sent);
+      void sent;
     }
   }
 
   /** usage 服务帧出口（cr-842 断链自愈 + cr-1175 迁 usage.report report 档）：
    *  宿主重启后旧 named pipe 死连接写入即失败——弃缓存重连一次再发。
-   *  report 档不等回执（fire-and-forget）；对账面兜底幂等（journal 事实源）。 */
+   *  report 档不等回执（fire-and-forget）；对账面兜底幂等（账本 run-end 行
+   *  事实源，cr-1904）。 */
   private async usageReportSend(payload: Record<string, unknown>): Promise<void> {
     if (this.usageOutbound === null) {
       const { IpcClient } = await import('ac-envelope-core');
@@ -576,7 +585,10 @@ export class LedgerService extends Service {
 
   /** usage 计量帧发射（cr-1175 起 report 档——尽力面，不阻塞收束：断链重连
    *  只在首份未送达时发生〔socket null 同步 throw〕，无 at-least-once 重发；
-   *  丢失兜底 = 宿主 boot 对账回填（journal 事实源 → reportMeter 补录）） */
+   *  丢失兜底 = 宿主 boot 对账回填（账本 run-end 行事实源 → reportMeter 按
+   *  runId 对拍补录，cr-1904）。在途帧归 ctx.usageFlush 登记——壳 restart 退出
+   *  前等其冲出（boot.ts decideExit 面），收束点即退出点的 restart / archive 族
+   *  不再被进程退出截断） */
   private async reportUsage(runId: string, meter: SettleMeter & { conversationId: string; stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }> }, finish: string, origin?: string): Promise<void> {
     try {
       await this.usageReportSend({
@@ -587,7 +599,7 @@ export class LedgerService extends Service {
         ...(meter.stepCache !== undefined ? { stepCache: meter.stepCache } : {}),
       });
     } catch {
-      // 计量已在 journal（usage 字段随 settlement 落盘）——计量帧失败可容忍，
+      // 计量已在账本（usage 字段随 run-end 行落盘）——计量帧失败可容忍，
       // 宿主对账可扫账本补差（对账面归 usage 行）。不重试不阻塞。
     }
   }

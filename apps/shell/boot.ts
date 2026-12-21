@@ -533,6 +533,11 @@ export async function assembleRows(
 
 // —— boot 主体 ——
 
+/** 退出前在途 usage 帧等冲出上限（cr-1904）：正常帧亚毫秒级（单次 ipc write）；
+ *  死连接的 connect 撞 ipc 超时（15s）——退出门槛不等满，超时后剩余帧归宿主
+ *  对账面（账本 run-end 行事实源）。 */
+const USAGE_FLUSH_TIMEOUT_MS = 2_000;
+
 export interface ShellBootResult {
   lockInfo: ActivationLockInfo;
   rowset: ShellMenuRowset;
@@ -552,6 +557,11 @@ export interface ShellBootResult {
    * marker，下代投递）——注入不再与退出竞态；无注入面（CLI 直连无邮局
    * 等形态）= undefined。 */
   restartedNoteTake(): string[];
+  /** 在途 usage 计量帧等冲出（cr-1904）：settleRun 发射的 usage-run 帧登记
+   *  面——进程入口退出前 await（上限兜底，防死连接吊命）。收束点即退出点的
+   *  restart / archive 族此前被进程退出截断在途帧（宿主对账面兜底以外的
+   *  第一道防线）。超时 = USAGE_FLUSH_TIMEOUT_MS。 */
+  usageFramesFlush(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -850,10 +860,18 @@ export async function bootShell(
   // 不含 conversation 行 = 不装，其 inject 依赖〔agentLoop/ledger〕缺席不构成
   // PENDING——行集闭包在目录 requires 层已保证点名行集的依赖完备）。boot
   // 前置注册（每 boot 覆写——装配器注册表无跨 boot 态）。
+  // 在途 usage 帧登记（cr-1904）：settleRun 发射的 usage-run 帧在此挂账，
+  // 进程入口退出前 usageFramesFlush() 等冲出。帧 settle 即摘（成败同摘——
+  // 失败面归宿主对账兜底，此处只防「退出截断在途写入」）。
+  const usageFramesInflight = new Set<Promise<void>>();
   registerRowAssembler('ledger', (c) => (c as Context).plugin(makeLedgerRow({
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
-    // usage 事件信投递面（cr-538：无邮局不发——CLI 直连形态计量只落 journal）
+    // usage 事件信投递面（cr-538：无邮局不发——CLI 直连形态计量只落账本）
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
+    onUsageSent: (sent) => {
+      usageFramesInflight.add(sent);
+      void sent.then(() => usageFramesInflight.delete(sent), () => usageFramesInflight.delete(sent));
+    },
     // cr-1563：群成员流回放说话人标注的显示名解析（账本行不认识 Agent 档案
     // ——身份源单源 readAgentConfig + displayNameOf；user 端点档案同读面）
     displayNameOf: (id) => displayNameOf(readAgentConfig(path.resolve(args.dataRoot), id) ?? undefined),
@@ -1407,6 +1425,14 @@ export async function bootShell(
     emitStream: emitStreamFrame,
     control,
     restartedNoteTake: () => restartedDelivery?.take() ?? [],
+    usageFramesFlush: async () => {
+      // 上限兜底（cr-1904）：死连接的 connect/write 可能吊到 ipc 超时——退出
+      // 路径不被其拖住，超时后剩余帧归宿主对账面
+      await Promise.race([
+        Promise.allSettled([...usageFramesInflight]),
+        new Promise<void>((resolve) => { setTimeout(resolve, USAGE_FLUSH_TIMEOUT_MS).unref(); }),
+      ]);
+    },
     close: async () => {
       // cordis 树收割：fiber 逆序 dispose（主线测试同款语义），再收 ipc。
       for (const fiber of [...fibers].reverse()) {
@@ -1568,6 +1594,11 @@ export async function main(argv: string[]): Promise<number> {
       process.on('SIGTERM', () => decideExit(0));
     });
     revive?.stop();
+    // cr-1904：退出前等在途 usage 计量帧冲出——所有退出路径（restart-ready
+    // 42 / idle-exit 0 / shutdown 帧 / SIGTERM）在此单点收口，先于 close()
+    // 收割 ipc 连接。此前收束点即退出点的 restart / archive 族，在途帧
+    //（惰性 connect + write）被进程退出截断——账本有、流水无。
+    await result.usageFramesFlush();
     await result.close();
     return exitCode;
   } catch (err) {

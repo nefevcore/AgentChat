@@ -191,6 +191,9 @@ interface UsageAuditLine {
   conversationId?: string;
   /** run 成因（cr-1751 随行落盘：'archive' = 归档整理轮——回放按它分流覆盖轨；缺席 = 普通 run） */
   origin?: string;
+  /** run 身份（cr-1904 随行落盘：宿主对账面按 runId 精确对拍——账本 run-end 行有 / 流水无 = 收束信丢失；
+   *  存量行无此键 → 对拍回落五元组指纹） */
+  runId?: string;
   /** 步级缓存摘要（cr-232 走势粒度：[{ts, hit, miss}]，仅含缓存字段）——
    *  run 级 usage 不含 steps，走势细化所需的最小投影在这里落盘 */
   stepCache?: Array<{ ts: number; hit: number; miss: number }>;
@@ -216,6 +219,7 @@ function parseAuditLine(raw: string): UsageAuditLine | null {
       usage: parsed.usage,
       ...(typeof parsed.conversationId === 'string' ? { conversationId: parsed.conversationId } : {}),
       ...(typeof parsed.origin === 'string' ? { origin: parsed.origin } : {}),
+      ...(typeof parsed.runId === 'string' ? { runId: parsed.runId } : {}),
       ...(Array.isArray(parsed.stepCache) ? { stepCache: parsed.stepCache.filter(isStepCacheRow) } : {}),
     };
   } catch {
@@ -358,6 +362,7 @@ export class UsageService extends Service {
     conversationId?: string;
     /** run 成因（cr-1751：'archive' = 归档整理轮——累加轨记、覆盖轨 / KV 轨不记；缺席 = 普通 run） */
     origin?: string;
+    runId?: string;
     stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }>;
     /** 计量时刻（ISO——对账回填传历史时间；缺省 = 当前时刻） */
     timestamp?: string;
@@ -370,6 +375,7 @@ export class UsageService extends Service {
       usage: meter.usage,
       ...(meter.conversationId !== undefined ? { conversationId: meter.conversationId } : {}),
       ...(meter.origin !== undefined ? { origin: meter.origin } : {}),
+      ...(meter.runId !== undefined ? { runId: meter.runId } : {}),
       ...(meter.stepCache !== undefined && meter.stepCache.length > 0 ? { stepCache: meter.stepCache } : {}),
     };
     this.mergeIntoMaps(meter.agent, meter.model, meter.conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, meter.usage, meter.origin);

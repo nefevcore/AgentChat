@@ -9,13 +9,15 @@
 // 主线 UsageService 的 loop/after-run 订阅在宿主进程内空转零成本
 //（无 loop 事件源——计量经事件信到达）。
 //
-// cr-842 对账回填（boot 一次）：壳 ledger 的 usage 事件信是 at-least-once
-// 但历史上有一类静默丢失（IpcClient 断连不重连——宿主重启后长活壳发信
-// 全部 catch 吞错）。计量本身已随 settlement 落 agents/<agent>/sessions/
-// <sid>/journal/partials.jsonl 的 journal-settled 行（账本 = 事实源，信 =
-// 尾巴）。boot 扫全账本：journal 计量与 audit 流水对拍，差额行经
-// reportMeter(timestamp=账本时间) 补录——丢的信从事实源补回，逐日数据恢复。
-// cr-871 水位增量：已覆盖 session 跳过 + messages 懒读（稳态零全读，见对账段注释）。
+// 对账回填（boot 一次，cr-842）：壳 ledger 的 usage 信是尽力面（cr-1904：
+// 收束点即壳退出点的 restart / archive 族在途帧被进程退出截断；宿主换代
+// 窗口的连接失败被吞——无 at-least-once 重发）。计量事实源 = 账本
+// agents/<agent>/sessions/<sid>/messages.jsonl 的 run-end 行（usage 随
+// run-end 行落账——cr-1489 计量迁入；此前 journal/partials.jsonl 的
+// journal-settled 行随 journal 退役清零，cr-1751 发现旧对账面自此空转）。
+// boot 扫账本：run-end 计量与 audit 流水对拍，差额行经 reportMeter
+// (timestamp=账本时间) 补录——丢的信从事实源补回，逐日数据恢复。
+// cr-871 水位增量：已覆盖 session 跳过 + messages 懒读（稳态零全读）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -37,27 +39,24 @@ export interface UsageHostRowOptions extends UsageRowOptions {
  * 服务实例直引（不经 ctx.usage getter——插件 inject 声明在同 fiber
  * 自注册场景会 PENDING 死锁；服务键注册照常，主线消费面不受影响）。
  */
-// —— cr-842 对账回填：journal 计量（事实源）vs audit 流水对拍，差额补录 ——
-// cr-871 增量化：水位（<root>/usage/reconcile-watermark.json = 上次成功扫描
-// 的开始时刻）之前的 journal 已被覆盖（补录幂等、audit 持证）——stat 一次即
-// 跳过，boot 对账从 O(全历史)（实测 42agent×1175session×282MB 全读 87.6s，
-// 同步卡死事件循环）降为 O(新增 session)；messages.jsonl 只为补录行所在
-// session 读（lazy 取时间戳），稳态对账零全读。水位随 usage/ 清空消失 =
+// —— 对账回填：账本 run-end 计量（事实源）vs audit 流水对拍，差额补录 ——
+// 水位（<root>/usage/reconcile-watermark.json = 上次成功扫描的开始时刻）
+// 之前的 messages 已被覆盖（补录幂等、audit 持证）——stat 一次即跳过，
+// boot 对账从 O(全历史) 降为 O(新增 session)。水位随 usage/ 清空消失 =
 // 下次全量重建（清流水语义下从事实源重捞）。
 
-/** journal-settled 计量候选行（时间戳未解析——仅补录行需要，届时 lazy 读
- *  该 session 的 messages.jsonl） */
-interface JournalCandidateRow {
+/** run-end 计量候选行（账本行自带时间戳——cr-1589 账本行时刻 = epoch ms） */
+interface LedgerCandidateRow {
   agent: string;
   conversationId: string;
   runId: string;
   model: string;
   finish: string;
   usage: LoopRunUsage;
-  /** journal 文件 mtime（ISO）——messages 缺终稿行时的兜底时间戳 */
-  journalMtime: string;
-  /** 所在 session 目录（lazy 读 messages.jsonl 的寻址） */
-  sessDir: string;
+  /** run 成因（账本行 origin——'archive' 补录时必须随行，否则错进覆盖轨） */
+  origin?: string;
+  /** 账本时间（ISO） */
+  timestamp: string;
 }
 
 /** 水位读（缺席/损坏 = null → 全量扫描） */
@@ -70,7 +69,7 @@ function readReconcileWatermark(dataRoot: string): number | null {
 }
 
 /** 水位写（尽力面：失败不抛——下次全量重扫，幂等无害）。值 = 本次扫描的
- *  开始时刻：扫描期间新写的 journal（mtime ≥ 开始时刻）不会被误跳过。 */
+ *  开始时刻：扫描期间新写的 messages（mtime ≥ 开始时刻）不会被误跳过。 */
 function writeReconcileWatermark(dataRoot: string, scanStartMs: number): void {
   try {
     const dir = path.join(dataRoot, 'usage');
@@ -79,11 +78,11 @@ function writeReconcileWatermark(dataRoot: string, scanStartMs: number): void {
   } catch { /* 尽力面 */ }
 }
 
-/** 扫 agent 域账本的 journal 计量候选（run 唯一：同 run 至多一行带 usage
- *  的 settled——写侧唯一写点 + 全数据根实测零重复；无 usage 行 = 错误
- *  收束/重放标记，跳过）。水位前的 session 已覆盖，stat 一次即跳过。 */
-function scanJournalMeters(dataRoot: string, watermarkMs: number | null): JournalCandidateRow[] {
-  const out: JournalCandidateRow[] = [];
+/** 扫 agent 域账本的 run-end 计量候选。水位前的 session 已覆盖，stat 一次
+ *  即跳过。无 usage 的 run-end 行（错误收束 / 零计量）跳过；timestamp 非
+ *  数字（存量形态）回落文件 mtime。 */
+function scanLedgerMeters(dataRoot: string, watermarkMs: number | null): LedgerCandidateRow[] {
+  const out: LedgerCandidateRow[] = [];
   let agents: fs.Dirent[] = [];
   try { agents = fs.readdirSync(path.join(dataRoot, 'agents'), { withFileTypes: true }); } catch { return out; }
   for (const a of agents) {
@@ -93,16 +92,16 @@ function scanJournalMeters(dataRoot: string, watermarkMs: number | null): Journa
     for (const s of sids) {
       if (!s.isDirectory()) continue;
       const sessDir = path.join(dataRoot, 'agents', a.name, 'sessions', s.name);
-      const jf = path.join(sessDir, 'journal', 'partials.jsonl');
-      const st = fs.statSync(jf, { throwIfNoEntry: false });
+      const mf = path.join(sessDir, 'messages.jsonl');
+      const st = fs.statSync(mf, { throwIfNoEntry: false });
       if (st === undefined || (watermarkMs !== null && st.mtimeMs < watermarkMs)) continue;
       let raw = '';
-      try { raw = fs.readFileSync(jf, 'utf-8'); } catch { continue; }
+      try { raw = fs.readFileSync(mf, 'utf-8'); } catch { continue; }
       const mtime = new Date(st.mtimeMs).toISOString();
       for (const row of raw.split('\n')) {
-        if (!row.includes('journal-settled')) continue;
+        if (!row.includes('"run-end"')) continue;
         let l: any; try { l = JSON.parse(row); } catch { continue; }
-        if (l?.type !== 'journal-settled' || typeof l?.run !== 'string' || !l?.usage) continue;
+        if (l?.type !== 'run-end' || typeof l?.run !== 'string' || !l?.usage) continue;
         out.push({
           agent: a.name,
           conversationId: s.name,
@@ -110,8 +109,8 @@ function scanJournalMeters(dataRoot: string, watermarkMs: number | null): Journa
           model: typeof l.model === 'string' ? l.model : '',
           finish: typeof l.finish === 'string' ? l.finish : '',
           usage: l.usage,
-          journalMtime: mtime,
-          sessDir,
+          ...(typeof l.origin === 'string' ? { origin: l.origin } : {}),
+          timestamp: typeof l.timestamp === 'number' ? new Date(l.timestamp).toISOString() : mtime,
         });
       }
     }
@@ -119,32 +118,21 @@ function scanJournalMeters(dataRoot: string, watermarkMs: number | null): Journa
   return out;
 }
 
-/** 同 run 终稿行时间索引（messages.jsonl 按行序 = 时间序，末次出现即收束
- *  时刻）——journal 行自身无时间字段；缺终稿行（崩溃孤儿 run）由调用方按
- *  journal mtime 兜底。 */
-function readRunTimestamps(sessDir: string): Map<string, string> {
-  const runTs = new Map<string, string>();
-  try {
-    const msgs = fs.readFileSync(path.join(sessDir, 'messages.jsonl'), 'utf-8');
-    for (const row of msgs.split('\n')) {
-      if (!row.includes('"run"')) continue;
-      let l: any; try { l = JSON.parse(row); } catch { continue; }
-      // 账本行时刻 = epoch ms（cr-1589）→ usage 审计流水 ISO 文本（自有载体形态不变）
-      if (typeof l?.run === 'string' && typeof l?.timestamp === 'number') runTs.set(l.run, new Date(l.timestamp).toISOString());
-    }
-  } catch { /* messages.jsonl 缺席（journal-only 会话）——mtime 兜底 */ }
-  return runTs;
+/** audit 流水已记账键集：runId 集（cr-1904 起流水带 runId——精确对拍）+
+ *  无 runId 存量行的五元组指纹计数（agent, conversationId, promptAccumulated,
+ *  completion, steps——同 run 重投与对账补录不撞新指纹；同指纹多 run 按计数
+ *  容差）。 */
+interface AuditKeys {
+  runIds: Set<string>;
+  fingerprints: Map<string, number>;
 }
 
-/** audit 流水已记账的 run 键集（cr-842 对拍基准。audit 行无 runId——以
- *  (agent, conversationId, usage.promptAccumulated, usage.completion,
- *  usage.steps) 五元组为指纹匹配；同一 run 的信重投与对账补录都不会撞
- *  新指纹（数字全等才判同）。会话内同指纹多 run（小概率）按计数容差。 */
-function scanAuditRunKeys(dataRoot: string): Map<string, number> {
-  const counts = new Map<string, number>();
+function scanAuditKeys(dataRoot: string): AuditKeys {
+  const runIds = new Set<string>();
+  const fingerprints = new Map<string, number>();
   const usageDir = path.join(dataRoot, 'usage');
   let files: string[] = [];
-  try { files = fs.readdirSync(usageDir).filter((f) => f.endsWith('.jsonl')); } catch { return counts; }
+  try { files = fs.readdirSync(usageDir).filter((f) => f.endsWith('.jsonl')); } catch { return { runIds, fingerprints }; }
   for (const f of files) {
     let raw = '';
     try { raw = fs.readFileSync(path.join(usageDir, f), 'utf-8'); } catch { continue; }
@@ -152,51 +140,52 @@ function scanAuditRunKeys(dataRoot: string): Map<string, number> {
       if (!row.trim()) continue;
       let l: any; try { l = JSON.parse(row); } catch { continue; }
       if (typeof l?.agent !== 'string' || !l?.usage) continue;
-      const key = [l.agent, l.conversationId ?? l.agent, l.usage.promptAccumulated, l.usage.completion, l.usage.steps].join('\u0000');
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      if (typeof l?.runId === 'string') runIds.add(l.runId);
       // stepCache 字段变化不进指纹（同 run 重投时 stepCache 可能有无两态）
+      const key = [l.agent, l.conversationId ?? l.agent, l.usage.promptAccumulated, l.usage.completion, l.usage.steps].join('\u0000');
+      fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
     }
   }
-  return counts;
+  return { runIds, fingerprints };
 }
 
-/** 对账补录：journal 有而 audit 无的计量行 → reportMeter(timestamp=账本
- *  时间) 补入。返回补录条数（boot 日志观测）。幂等：补录后 audit 即持有
- *  同指纹，下次对拍为空。无候选（水位全覆盖）时零全读；补录中途抛错则
- *  水位不推进（下次重扫，幂等兜底）。 */
+function fingerprintOf(c: { agent: string; conversationId: string; usage: LoopRunUsage }): string {
+  return [c.agent, c.conversationId, c.usage.promptAccumulated, c.usage.completion, c.usage.steps].join('\u0000');
+}
+
+/** 对账补录：账本有而 audit 无的计量行 → reportMeter(timestamp=账本时间,
+ *  带 runId/origin) 补入。返回补录条数（boot 日志观测）。幂等：补录后 audit
+ *  即持 runId，下次对拍为空。无候选（水位全覆盖）时零全读；补录中途抛错
+ *  则水位不推进（下次重扫，幂等兜底）。 */
 function reconcileUsage(svc: UsageService, dataRoot: string): number {
   const scanStartMs = Date.now();
   const wmOld = readReconcileWatermark(dataRoot);
-  const candidates = scanJournalMeters(dataRoot, wmOld);
-  const missing: JournalCandidateRow[] = [];
+  const candidates = scanLedgerMeters(dataRoot, wmOld);
+  const missing: LedgerCandidateRow[] = [];
   if (candidates.length > 0) {
-    const auditKeys = scanAuditRunKeys(dataRoot);
-    for (const m of candidates) {
-      const key = [m.agent, m.conversationId, m.usage.promptAccumulated, m.usage.completion, m.usage.steps].join('\u0000');
-      const seen = auditKeys.get(key) ?? 0;
-      if (seen > 0) { auditKeys.set(key, seen - 1); continue; } // 已到账（计数容差消 fingerprint 撞）
-      missing.push(m);
+    const audit = scanAuditKeys(dataRoot);
+    for (const c of candidates) {
+      if (audit.runIds.has(c.runId)) continue; // 已到账（精确）
+      const fp = fingerprintOf(c);
+      const seen = audit.fingerprints.get(fp) ?? 0;
+      if (seen > 0) { audit.fingerprints.set(fp, seen - 1); continue; } // 已到账（存量行指纹容差消撞）
+      missing.push(c);
     }
-    // 时间戳 lazy 解析：同 session 的 messages.jsonl 只读一次（多补录行共享）
-    const tsBySession = new Map<string, Map<string, string>>();
     for (const m of missing) {
-      let runTs = tsBySession.get(m.sessDir);
-      if (runTs === undefined) {
-        runTs = readRunTimestamps(m.sessDir);
-        tsBySession.set(m.sessDir, runTs);
-      }
       svc.reportMeter({
         agent: m.agent,
         model: m.model,
         finish: m.finish,
         usage: m.usage,
         conversationId: m.conversationId,
-        timestamp: runTs.get(m.runId) ?? m.journalMtime,
+        runId: m.runId,
+        ...(m.origin !== undefined ? { origin: m.origin } : {}),
+        timestamp: m.timestamp,
       });
     }
   }
   // 单调推进（max）：时钟回拨/人工改水位时不收窄覆盖面——不变式
-  // 「mtime < 水位的 journal 已对账」只进不退。
+  // 「mtime < 水位的 messages 已对账」只进不退。
   writeReconcileWatermark(dataRoot, Math.max(scanStartMs, wmOld ?? 0));
   return missing.length;
 }
@@ -225,7 +214,7 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
       // usage 计量受理面（cr-1175 批 2 起经服务帧 usage.report——report 档
       // fire-and-forget；payload 原样沿用 UsageReportPayload 二态 subject）。
       // 非法 payload 抛错 = desk 回 ok:false 无回执面（report 档 W/E 日志——
-      // 计量事实源在 journal，对账面兜底）
+      // 计量事实源在账本 run-end 行，对账面兜底）
       options.desk.register('usage.report', (payload: unknown) => {
         const issues = validateUsagePayload(payload);
         if (issues.length > 0) throw new Error('[usage] 计量帧 payload 非法：' + issues.join('；'));
@@ -245,6 +234,7 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
           finish: p.finish,
           usage: p.usage,
           conversationId: p.conversationId,
+          runId: p.runId,
           ...(p.origin !== undefined ? { origin: p.origin } : {}),
           ...(p.stepCache !== undefined ? { stepCache: p.stepCache } : {}),
         });
@@ -252,3 +242,4 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
     },
   } satisfies Plugin;
 }
+
