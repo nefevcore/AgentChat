@@ -1,6 +1,6 @@
 {
- "scannedHead": "09a6444929436be390a42777a0d36ea7aad4f659",
- "generatedAt": "2026-12-21T15:38:43.841Z",
+ "scannedHead": "2c298e35fce6ff51965d10fc03a46e7e8ebaab5d",
+ "generatedAt": "2026-12-21T15:40:46.957Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13838,6 +13838,11 @@
     "sha": "09a6444929436be390a42777a0d36ea7aad4f659",
     "date": "2026-12-21",
     "subject": "feat(session): cr-1918 submit 工具行——任务会话显式提交产出 + cr-1920 继承路径对齐"
+   },
+   {
+    "sha": "6b005f03c4d93c7d921396201c6bddc489b9220b",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1920 收口 done + 投影随 09a64449 同步（cr-1918 / cr-1920 功能提交入反向索引）"
    }
   ],
   "1919": [
@@ -13862,6 +13867,18 @@
     "sha": "09a6444929436be390a42777a0d36ea7aad4f659",
     "date": "2026-12-21",
     "subject": "feat(session): cr-1918 submit 工具行——任务会话显式提交产出 + cr-1920 继承路径对齐"
+   },
+   {
+    "sha": "6b005f03c4d93c7d921396201c6bddc489b9220b",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1920 收口 done + 投影随 09a64449 同步（cr-1918 / cr-1920 功能提交入反向索引）"
+   }
+  ],
+  "1921": [
+   {
+    "sha": "2c298e35fce6ff51965d10fc03a46e7e8ebaab5d",
+    "date": "2026-12-21",
+    "subject": "docs(platform): cr-1921 工具可见性归属维度调研——「会话结构性工具」评估（submit 骨架行例外是否通则化）"
    }
   ]
  }
