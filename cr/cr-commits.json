@@ -1,6 +1,6 @@
 {
- "scannedHead": "5d48c38965b75970b3065946733e1c6624d4ba55",
- "generatedAt": "2026-12-21T12:42:39.161Z",
+ "scannedHead": "304446029e8ad5ca9143108c669328180ea4ea50",
+ "generatedAt": "2026-12-21T13:04:24.053Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7452,6 +7452,13 @@
     "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
    }
   ],
+  "1382": [
+   {
+    "sha": "c111e83ee6cd521ef55445ccd0f6bf509c0c96a3",
+    "date": "2026-12-21",
+    "subject": "fix(desktop,browser): cr-1915 cr-1916 两处满载 flaky 测试根修——desktop-bridge 候选序列编排抽成 startBridgeWithFallback（resolve 实际口 / 全失败 null）供测试驱动生产本体：原用例测的是测试内手抄循环，且取口按「探测口 +1/+2」恰是并发 worker listen(0) 的下一个顺序分配位、满载即被抢（cr-1382 起反复记录），改为在役口占住 + 刚释放的既有口作次口，补「候选全不可用 → null」退化契约；ac-browser exclusive 空闲计时起点归位为「最后一个在途动作落定」（原在动作开始前 arm，动作耗时超 idleMs 即被回收撕断在途 CDP 命令——满载下 idleTimeoutMs=200 用例必红，closedByUs 的「CDP 连接已关闭」即此症，cr-1813 只在 wait 一处贴补丁）+ 无浏览器不 arm，用例回收断言改轮询"
+   }
+  ],
   "1383": [
    {
     "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
@@ -12553,6 +12560,11 @@
     "sha": "23a21451ecdd12c915a285335e82ed40c9b793cb",
     "date": "2026-12-17",
     "subject": "fix(browser): cr-1813 感知-动作环修复 + 人机协作原语补齐——scroll 方向反（CDP yDistance 正值 = 向上）/ elements 视口过滤误用文档坐标（首屏以下不可达）/ selector 点击离屏假成功 / ref 失稳无校验 / type 追加 / press 无修饰键 / async IIFE 静默 {} / logs 缺 requestId / confirm 静默取消 / 新标签页不跟随 / read 整树跳 FORM / 元素索引漏 addEventListener 目标——逐项修复；新原语 query / click·hover 按 text 定位 / wait selector（Node 侧轮询、上限 10 分钟、等待不占互斥锁）/ back·forward·reload / withElements 带回索引 / screenshot annotate；页面按会话隔离（convTabs）+ auto-attach 弹窗跟随 + tabs select·closeTab；登录态跨源 open → ask（risk 面）；结果卡 query 块 / 摘要读结果字段 / 批量截图预览；设计档 browser-interaction-loop.md + connection-modes 同步 + CHANGELOG；测试新增 21 例（perceive-viewport / page-input / browser-origin fake ws / browser-actions 真浏览器全链路），gate 两件显式 60s（真网络）；tool-catalog 重生成（连带收编 computer / ui_* 存量漂移）"
+   },
+   {
+    "sha": "c111e83ee6cd521ef55445ccd0f6bf509c0c96a3",
+    "date": "2026-12-21",
+    "subject": "fix(desktop,browser): cr-1915 cr-1916 两处满载 flaky 测试根修——desktop-bridge 候选序列编排抽成 startBridgeWithFallback（resolve 实际口 / 全失败 null）供测试驱动生产本体：原用例测的是测试内手抄循环，且取口按「探测口 +1/+2」恰是并发 worker listen(0) 的下一个顺序分配位、满载即被抢（cr-1382 起反复记录），改为在役口占住 + 刚释放的既有口作次口，补「候选全不可用 → null」退化契约；ac-browser exclusive 空闲计时起点归位为「最后一个在途动作落定」（原在动作开始前 arm，动作耗时超 idleMs 即被回收撕断在途 CDP 命令——满载下 idleTimeoutMs=200 用例必红，closedByUs 的「CDP 连接已关闭」即此症，cr-1813 只在 wait 一处贴补丁）+ 无浏览器不 arm，用例回收断言改轮询"
    }
   ],
   "1814": [
@@ -13580,6 +13592,11 @@
     "sha": "5d48c38965b75970b3065946733e1c6624d4ba55",
     "date": "2026-12-21",
     "subject": "fix(webui): cr-1901 前台面板（reception）拖拽把手宽度不跟随——.rc-panel 根补 flex:1（主侧栏 wrapper 直接 flex 项按内容宽自撑、拖动只变主区；.session-list/.agent-list/.runs-panel 同配方）"
+   },
+   {
+    "sha": "8024820569787844ef85b56fdb0960b3fdea309a",
+    "date": "2026-12-21",
+    "subject": "chore(cr): cr-commits 投影随 5d48c389 同步（cr-1901 功能提交入反向索引）"
    }
   ],
   "1902": [
@@ -13741,6 +13758,30 @@
     "sha": "d0b26dc435f59d7f62a5946917b9bb2ca785b8eb",
     "date": "2026-12-21",
     "subject": "fix(inbound): cr-1914 判定会话受限工具面补挂 session_digest（归档整理轮提交面）"
+   }
+  ],
+  "1915": [
+   {
+    "sha": "304446029e8ad5ca9143108c669328180ea4ea50",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1915 / cr-1916 收口 done（功能提交 c111e83e：desktop-bridge 端口顺延取口落并发分配位 + ac-browser 空闲计时在动作前 arm——两处满载 flaky 根修）"
+   },
+   {
+    "sha": "c111e83ee6cd521ef55445ccd0f6bf509c0c96a3",
+    "date": "2026-12-21",
+    "subject": "fix(desktop,browser): cr-1915 cr-1916 两处满载 flaky 测试根修——desktop-bridge 候选序列编排抽成 startBridgeWithFallback（resolve 实际口 / 全失败 null）供测试驱动生产本体：原用例测的是测试内手抄循环，且取口按「探测口 +1/+2」恰是并发 worker listen(0) 的下一个顺序分配位、满载即被抢（cr-1382 起反复记录），改为在役口占住 + 刚释放的既有口作次口，补「候选全不可用 → null」退化契约；ac-browser exclusive 空闲计时起点归位为「最后一个在途动作落定」（原在动作开始前 arm，动作耗时超 idleMs 即被回收撕断在途 CDP 命令——满载下 idleTimeoutMs=200 用例必红，closedByUs 的「CDP 连接已关闭」即此症，cr-1813 只在 wait 一处贴补丁）+ 无浏览器不 arm，用例回收断言改轮询"
+   }
+  ],
+  "1916": [
+   {
+    "sha": "304446029e8ad5ca9143108c669328180ea4ea50",
+    "date": "2026-12-21",
+    "subject": "chore(cr): 台账 cr-1915 / cr-1916 收口 done（功能提交 c111e83e：desktop-bridge 端口顺延取口落并发分配位 + ac-browser 空闲计时在动作前 arm——两处满载 flaky 根修）"
+   },
+   {
+    "sha": "c111e83ee6cd521ef55445ccd0f6bf509c0c96a3",
+    "date": "2026-12-21",
+    "subject": "fix(desktop,browser): cr-1915 cr-1916 两处满载 flaky 测试根修——desktop-bridge 候选序列编排抽成 startBridgeWithFallback（resolve 实际口 / 全失败 null）供测试驱动生产本体：原用例测的是测试内手抄循环，且取口按「探测口 +1/+2」恰是并发 worker listen(0) 的下一个顺序分配位、满载即被抢（cr-1382 起反复记录），改为在役口占住 + 刚释放的既有口作次口，补「候选全不可用 → null」退化契约；ac-browser exclusive 空闲计时起点归位为「最后一个在途动作落定」（原在动作开始前 arm，动作耗时超 idleMs 即被回收撕断在途 CDP 命令——满载下 idleTimeoutMs=200 用例必红，closedByUs 的「CDP 连接已关闭」即此症，cr-1813 只在 wait 一处贴补丁）+ 无浏览器不 arm，用例回收断言改轮询"
    }
   ]
  }
