@@ -123,6 +123,8 @@ function runSettledFrame(meta: ProjectionMeta, rows: Array<Record<string, unknow
       // 显式提交直通（cr-1918）：有宿主侧读者（入向通道结束通知按它写「已提交 / 未确认」
       // ——与 interruptReason 不同，那个无帧级消费方只入账本行）
       ...(end.submission !== null && typeof end.submission === 'object' ? { submission: end.submission as Record<string, unknown> } : {}),
+      // 投递契约回声直通（cr-1944）：宿主侧读者按 runDeliveryStateOf 判五态——无契约 / 载体缺席不读成「未提交」
+      ...(end.deliverable !== null && typeof end.deliverable === 'object' ? { deliverable: end.deliverable as Record<string, unknown> } : {}),
       ...(num(end.timestamp) !== undefined ? { ts: num(end.timestamp) } : {}),
     }],
   };

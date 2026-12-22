@@ -5,8 +5,9 @@
 // 动态插件先抢注内置名（如 provider 名 openai）会让【出厂行】apply 抛错
 // → fiber FAILED，内置注册全体消失。装载时比对活注册面又有时序竞争
 // （出厂行可能尚未激活），只能常量表 + 出厂行增改同步 + 一致性测试锁定
-// （ac-plugin-registry/tests/reserved-consistency.test.ts：boot 全 TREE
-// 对照实际注册面，出厂行新增注册名未更新表 = 测试红灯）。
+// （apps/shell/tests/reserved-consistency.test.ts：bootShell 全树对照实际注册面
+// ——方向 注册面 ⊆ 表，出厂行新增注册名未更新表 = 测试红灯；cr-1928 恢复，
+// 原测试随 ac-plugin-registry 退役删除后无替代，表静默落后 14 名）。
 //
 // 维护规约：出厂行新增/改名工具、provider、内置 Agent，必须同步本表。
 // <agentId>-<name> 命名规约是软层（模板规约），本表机械拒绝才是硬的。
@@ -20,20 +21,29 @@ import type { PluginManifest } from './manifest.ts';
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // ac-hello
   'hello',
-  // ac-fs-tools / ac-fs-search / ac-str-replace-editor
+  // ac-fs-tools / ac-fs-search / ac-str-replace-editor（read_image 多模态读 /
+  // share·unshare 工作区共享 cr-1654——cr-1928 补登）
   'read', 'write', 'edit', 'glob', 'grep', 'str_replace_editor',
+  'read_image', 'share', 'unshare',
   // ac-shell-tools（2026-09-16 工具拆分：Windows → pwsh；Unix → bash。
   // 本表按占名超集维护（双名都保留——动态插件在任何平台都不得抢注
   // 内置 shell 工具名；实际注册面平台相关，单平台单工具）
-  // / ac-web-tools
-  'bash', 'pwsh', 'job', 'web_search', 'browser',
+  // / ac-web-tools（web_fetch cr-1928 补登）/ ac-computer-use（DOM 面
+  // computer + ui_* 四件 cr-1928 补登）
+  'bash', 'pwsh', 'job', 'web_search', 'browser', 'web_fetch',
+  'computer', 'ui_read', 'ui_invoke', 'ui_expand', 'ui_set_value',
   // ac-math
   'math',
-  // ac-messaging-tools
+  // ac-messaging-tools（list_tools 已退役 cr-1934——保留字留名：第三方抢注会让存量
+  // 会话回放 / 旧提示里的调用名指向非自省工具，语义反转）
   'send_agent', 'send_group', 'list_agents', 'list_groups', 'list_tools',
   'read_agent_info', 'update_agent_profile',
-  // ac-dev-tools / ac-restart
+  // ac-dev-tools / ac-shell-rows restart 能力行（restart_shell / restart_host
+  // cr-1928 补登）/ ac-submit（协议载体——ToolResult.submit 收束，cr-1918）/
+  // ac-shell-rows archive（session_digest 协议载体，cr-1189）/ ac-tools（help
+  // 自省工具，cr-1819）
   'read_logs', 'reload', 'reload_modules', 'system_restart',
+  'restart_shell', 'restart_host', 'submit', 'session_digest', 'help',
   // ac-session-query
   'grep_history', 'read_history', 'system_status', // cr-1353 系统状态自查
   // ac-memory（memory timeline 重构 cr-4：工具回归——时间线结构化条目

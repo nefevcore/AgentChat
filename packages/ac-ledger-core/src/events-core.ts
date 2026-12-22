@@ -84,6 +84,8 @@ export interface RunSubmission {
   result: string;
   status: 'completed' | 'blocked';
   artifacts?: string[];
+  /** 载体工具名（cr-1931：loop 盖章——产出 submit 键的调用名；消费方按 deliverable.via 校验） */
+  via?: string;
 }
 
 /** run-end 行 submission 键的读侧归一（脏值当缺席，不猜）——账本 / 收束帧 / 子 Agent 读面共用 */
@@ -91,7 +93,62 @@ export function runSubmissionOf(v: unknown): RunSubmission | undefined {
   if (v === null || typeof v !== 'object') return undefined;
   const s = v as Record<string, unknown>;
   if (typeof s.result !== 'string' || (s.status !== 'completed' && s.status !== 'blocked')) return undefined;
-  return { result: s.result, status: s.status, ...(Array.isArray(s.artifacts) ? { artifacts: s.artifacts.filter((x): x is string => typeof x === 'string') } : {}) };
+  return {
+    result: s.result,
+    status: s.status,
+    ...(Array.isArray(s.artifacts) ? { artifacts: s.artifacts.filter((x): x is string => typeof x === 'string') } : {}),
+    ...(typeof s.via === 'string' && s.via !== '' ? { via: s.via } : {}),
+  };
+}
+
+/**
+ * run 级投递契约回声（cr-1931 投递槽；设计 run-level-slots §四）：发起方对这轮 run
+ * 的结构化产出要求，随 run-end 行落盘——跨重启在账本，机制读行即知「这轮该交什么」。
+ *   · kind —— 开放词标签（result / summary / …），loop 不解释、消费方校验；
+ *   · via —— 载体工具名（缺省 = 任意带 submit 键的调用）；
+ *   · carrierAbsent —— via 指名却不在本 run 请求面 ∧ 无提交：载体缺席态（行未装 /
+ *     面没收窄到），机制据此不把「未提交」当草稿假阳性。
+ */
+export interface RunDeliverableFacts {
+  kind: string;
+  via?: string;
+  carrierAbsent?: boolean;
+}
+
+/** run-end 行 deliverable 键的读侧归一（脏值当缺席，不猜）：kind 须为非空串 */
+export function runDeliverableOf(v: unknown): RunDeliverableFacts | undefined {
+  if (v === null || typeof v !== 'object') return undefined;
+  const d = v as Record<string, unknown>;
+  if (typeof d.kind !== 'string' || d.kind === '') return undefined;
+  return {
+    kind: d.kind,
+    ...(typeof d.via === 'string' && d.via !== '' ? { via: d.via } : {}),
+    ...(d.carrierAbsent === true ? { carrierAbsent: true } : {}),
+  };
+}
+
+/** 投递五态（cr-1931；cr-1939 正名——此前误称四态）：机制无关的收束判读——无契约 / 载体缺席 / 未提交 / 受阻 / 已提交 */
+export type RunDeliveryState = 'none' | 'carrier-absent' | 'unsubmitted' | 'blocked' | 'submitted';
+
+/**
+ * run-end 行投递态判读（cr-1931 单点；cr-1939 收口——账本读面 / 壳侧任务回执 / 机制消费方同一份
+ * 词表）：契约缺席 = none；有提交按 status；无提交按载体在场性分 carrier-absent / unsubmitted。
+ * 边界：
+ *   · finish 非 completed 的 run 不在此判（整理轮失败 = 零总结出清，归调用方按 finish 先判）；
+ *   · carrier-absent 只覆盖「面里根本没有载体」（行未装 / 行集没收窄到 / 门控谓词不发现，
+ *     loop 开跑按面上下文判），**不覆盖**权限门拒绝 / gate.agents 未放行——载体在面里却调不动
+ *     归 unsubmitted（消费方别把它误读成「装配漏了」）；
+ *   · 机制要载荷时不走本函数：读 runSubmissionOf 并按 kind + via 校验（如 archive digestOf）——
+ *     状态词答「交没交」，kind / via 校验答「是不是给我的」。
+ */
+
+export function runDeliveryStateOf(end: { deliverable?: unknown; submission?: unknown } | undefined): RunDeliveryState {
+  if (end === undefined) return 'none';
+  const d = runDeliverableOf(end.deliverable);
+  if (d === undefined) return 'none';
+  const sub = runSubmissionOf(end.submission);
+  if (sub !== undefined) return sub.status === 'blocked' ? 'blocked' : 'submitted';
+  return d.carrierAbsent === true ? 'carrier-absent' : 'unsubmitted';
 }
 
 /** 发言行（终稿 / 入站 / 通知——v2 type='message'；v1 role 判别行同构） */
@@ -237,6 +294,8 @@ export interface RunEndEvent {
   interruptReason?: RunInterruptReason;
   /** 显式提交（cr-1918：run 由 submit 工具收束时在场） */
   submission?: RunSubmission;
+  /** 投递契约回声（cr-1931：发起方声明本轮须交结构化产物时在场——五态判读见 runDeliveryStateOf） */
+  deliverable?: RunDeliverableFacts;
   /** 收束时刻（epoch ms） */
   timestamp: number;
   seq?: number;
@@ -347,7 +406,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
     case 'compaction/end':
       return { kind: 'compaction-end', run: String(row.run ?? ''), ...(row.boundarySeq !== undefined ? { boundarySeq: Number(row.boundarySeq) } : {}), timestamp: msOf(row.timestamp), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     case 'run-end':
-      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.provider !== undefined ? { provider: String(row.provider) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), ...(runSubmissionOf(row.submission) !== undefined ? { submission: runSubmissionOf(row.submission) } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
+      return { kind: 'run-end', run: String(row.run ?? ''), finish: runFinishOf(row.finish), ...(row.usage !== undefined ? { usage: row.usage as RunUsage } : {}), ...(row.model !== undefined ? { model: String(row.model) } : {}), ...(row.provider !== undefined ? { provider: String(row.provider) } : {}), ...(row.errorMessage !== undefined ? { errorMessage: String(row.errorMessage) } : {}), ...(row.runMs !== undefined ? { runMs: Number(row.runMs) } : {}), ...(row.origin !== undefined ? { origin: String(row.origin) } : {}), ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}), ...(row.envelopeId !== undefined ? { envelopeId: String(row.envelopeId) } : {}), ...(row.interruptReason !== null && typeof row.interruptReason === 'object' ? { interruptReason: row.interruptReason as RunInterruptReason } : {}), ...(runSubmissionOf(row.submission) !== undefined ? { submission: runSubmissionOf(row.submission) } : {}), ...(runDeliverableOf(row.deliverable) !== undefined ? { deliverable: runDeliverableOf(row.deliverable) } : {}), timestamp: msOf(row.timestamp ?? Date.now()), ...(row.seq !== undefined ? { seq: Number(row.seq) } : {}) };
     default:
       return null; // 未知 type 安全忽略（compaction/* 由 fold 单独消费；段行另路）
   }

@@ -1,31 +1,30 @@
+
 // ============================================================
-// ac-tools 测试：cr-1819 按需披露——help 工具 + 执行入口报错即文档
-// · help 三形态：目录 / 全文（schema + 契约 help）/ 未知名最近名
-// · 可见面 = call.face（不泄露被收窄 / 模式入口工具）；缺席 = 注册面减模式入口
-// · execute 入口：缺 required / enum 错值 / 未知键 → ok:false 内联用法全文；
-//   before-execute 不进（权限门不弹卡）、after-execute 照 emit（账本不断链）
+// ac-help 测试：cr-1819 按需披露——help 工具三形态；cr-1934 归位能力行
+// · owner = ac-help（ac-tools 回归纯注册中心，零工具面）
+// · 可见性 = discover tc-base only（cr-1930 入口解耦后条件门控可挂 discover）
+// · 可见面 = call.face（不泄露被收窄 / 模式入口工具）；缺席 = 注册面减 modeEntry
+// · 双 help 同集不变量：注册 help 描述集 = call.face；SDK help 描述集 = 索引条目集
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
-import * as toolsRow from '../src/index';
+import * as toolsRow from 'ac-tools';
+import * as helpRow from '../src/index';
+import { buildSdkProjection, buildToolDocs } from 'ac-run-code-core';
 
 const booted: { ctx: Context; fibers: Fiber[] }[] = [];
 
 async function boot() {
   const ctx = new Context();
-  const root = ctx.plugin(toolsRow);
-  await root;
-  booted.push({ ctx, fibers: [root] });
+  const fibers: Fiber[] = [];
+  for (const row of [toolsRow, helpRow]) {
+    const f = ctx.plugin(row as never, undefined as never);
+    await f;
+    fibers.push(f);
+  }
+  booted.push({ ctx, fibers });
   return ctx;
 }
-
-afterEach(async () => {
-  for (const { fibers } of booted.splice(0)) {
-    for (const fiber of fibers) {
-      if (fiber.uid !== null) await fiber.dispose();
-    }
-  }
-});
 
 const ECHO = {
   name: 'echo',
@@ -46,17 +45,24 @@ const ECHO = {
 const MODE_ENTRY = {
   name: 'run_code_like',
   description: '模式入口工具',
+  modeEntry: 'tc-programmatic', // cr-1930：入口身份经显式标记，与 discover 无关
   discover: () => true,
   execute: () => ({ ok: true }),
 };
 
 describe('cr-1819 help 工具', () => {
-  it('骨架行自注册：owner = ac-tools，恒在注册面', async () => {
+  it('能力行注册：owner = ac-help；ac-tools 单行树零工具面', async () => {
     const ctx = await boot();
     const own = ctx.tools.getWithOwner('help');
-    expect(own?.owner).toBe('ac-tools');
-    expect(own?.discover).toBeUndefined(); // 不挂 discover：不当模式入口
+    expect(own?.owner).toBe('ac-help');
     expect(ctx.tools.listWithOwner().map((t) => t.name)).toEqual(['help']);
+    // 骨架零工具面：只装 ac-tools 时注册面为空
+    const bare = new Context();
+    const f = bare.plugin(toolsRow as never, undefined as never);
+    await f;
+    try {
+      expect((bare.get('tools') as { list(): unknown[] }).list()).toEqual([]);
+    } finally { await f.dispose(); }
   });
 
   it('目录态（无参）：无 face = 注册面减模式入口；摘要与模型面同派生口径', async () => {
@@ -107,46 +113,41 @@ describe('cr-1819 help 工具', () => {
   });
 });
 
-describe('cr-1819 执行入口报错即文档', () => {
-  it('缺 required → ok:false 内联用法全文；before-execute 不进、after-execute 照 emit', async () => {
+describe('cr-1934 归位能力行 + 双 help 同集不变量', () => {
+  it('owner = ac-help；discover 挂 tc-base（不再靠硬编码名单隐藏）；tc-programmatic 下不可见', async () => {
     const ctx = await boot();
-    ctx.tools.register(ECHO);
-    const before: string[] = [];
-    const after: Array<[string, boolean]> = [];
-    ctx.on('tool/before-execute', (e, next) => { before.push(e.call.name); return next(); });
-    ctx.on('tool/after-execute', (call, result) => after.push([call.name, result.ok]));
-    const r = await ctx.tools.execute({ name: 'echo', args: { fill: true } });
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain('工具 "echo" 缺必填参数 text');
-    expect(r.error).toContain('echo 用法全文：');
-    expect(r.error).toContain('## echo');
-    expect(r.error).toContain('- text★: string');
-    expect(before).toEqual([]); // 权限门 waterfall 未进
-    expect(after).toEqual([['echo', false]]); // 终值行不断链
-    // 工具体未执行（无 ok:true 事件）
-    expect(after.every(([, ok]) => ok === false)).toBe(true);
+    const own = ctx.tools.getWithOwner('help');
+    expect(own?.owner).toBe('ac-help');
+    expect(typeof own?.discover).toBe('function');
+    expect(own!.discover!({ toolMode: 'tc-base' })).toBe(true);
+    expect(own!.discover!({ toolMode: 'tc-programmatic' })).toBe(false); // SDK 内置 tools.help 覆盖
+    expect(own!.discover!({ toolMode: 'tc-none' })).toBe(false);
+    expect(own?.modeEntry).toBeUndefined(); // 是槽不是入口
   });
 
-  it('enum 错值 / additionalProperties:false 未知键 → 内联全文；合法调用与开放 schema 不受影响', async () => {
+  it('两种 help 描述的集合 = 该模式下模型可调集：注册 help 目录态名集 = call.face；SDK help 候选集 = 索引条目集', async () => {
     const ctx = await boot();
     ctx.tools.register(ECHO);
-    ctx.tools.register({ name: 'wild', parameters: { type: 'object', properties: { x: { type: 'string' } } }, execute: (a: Record<string, unknown>) => ({ ok: true, output: a }) });
-    ctx.tools.register({ name: 'pick', parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['a', 'b'] } } }, execute: () => ({ ok: true }) });
-    const bad = await ctx.tools.execute({ name: 'echo', args: { text: 'x', junk: 1 } });
-    expect(bad.error).toContain('无参数 junk');
-    expect(bad.error).toContain('用法全文');
-    const enumBad = await ctx.tools.execute({ name: 'pick', args: { mode: 'c' } });
-    expect(enumBad.error).toContain('mode="c"');
-    expect(enumBad.error).toContain('"a" | "b"');
-    expect((await ctx.tools.execute({ name: 'echo', args: { text: 'ok' } })).output).toBe('ok');
-    expect((await ctx.tools.execute({ name: 'wild', args: { x: 'x', extra: 1 } })).ok).toBe(true);
-    expect((await ctx.tools.execute({ name: 'pick', args: {} })).ok).toBe(true); // enum 非必填：缺省放行
-  });
-
-  it('summary 超限只 warn 不抛；注册照常', async () => {
-    const ctx = await boot();
-    ctx.tools.register({ name: 'longsum', summary: 'x'.repeat(120), execute: () => ({ ok: true }) });
-    expect(ctx.tools.has('longsum')).toBe(true);
-    expect(ctx.tools.get('longsum')?.summary).toHaveLength(120);
+    ctx.tools.register(MODE_ENTRY);
+    const all = ctx.tools.list();
+    // tc-base：面 = 注册面减入口（helpFace 与 discoverTools 同口径）
+    const faceNames = all.filter((d) => d.modeEntry === undefined).map((d) => d.name).sort();
+    const r = await ctx.tools.execute({ name: 'help', args: {}, face: faceNames });
+    expect((r.output as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(faceNames);
+    // tc-programmatic：SDK 索引条目集 = 投影可见面（入口 + 剔除外）；worker 内置 help 候选 = 同一集合
+    const projectionFace = all.filter((d) => d.name !== 'help');
+    const sdk = buildSdkProjection(projectionFace);
+    const docs = buildToolDocs(projectionFace); // Record<工具名, 全文>——全文表 = worker 内置 tools.help 候选集
+    // 不变量：每个 help 候选在 SDK 索引里恰有一个条目（摘要 + 签名）；索引无 help 之外的孤儿条目
+    const docNames = Object.keys(docs).sort();
+    // 只看 tools 成员区（declare const tools: { … }; 之间）——console / lib 成员区同形
+    const toolsBlock = sdk.slice(sdk.indexOf('declare const tools: {'), sdk.indexOf('declare const console:'));
+    const entryLines = toolsBlock.split('\n').filter((l) => /^  [a-z_]+\(/.test(l) && !/^  help\(name\?: string\): string;/.test(l)); // help 内置成员不是条目
+    expect(docNames.length).toBeGreaterThan(0);
+    for (const n of docNames) expect(entryLines.filter((l) => l.startsWith(`  ${n}(`))).toHaveLength(1);
+    expect(entryLines).toHaveLength(docNames.length);
+    // 索引条目里没有 help（SDK 内置 tools.help 是成员，不是工具条目）
+    expect(docs.help).toBeUndefined();
+    expect(sdk).toContain('help(name?: string): string;');
   });
 });

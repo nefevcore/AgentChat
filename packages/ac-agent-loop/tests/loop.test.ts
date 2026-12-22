@@ -98,8 +98,8 @@ describe('ac-agent-loop 循环', () => {
     }
     await ctx.agentLoop.run({ model: 'mock-1', messages: USER('嗨') });
     const names = (s1.calls[0].tools ?? []).map((t) => t.function.name);
-    // help = ac-tools 骨架行自注册的按需披露工具（cr-1819），恒在全注册面
-    expect(names).toEqual(['alpha_tool', 'help', 'mid_tool', 'zulu_tool']);
+    // 骨架零工具面（cr-1934）：ac-tools 不再自注册 help——注册面只有本用例的三个工具
+    expect(names).toEqual(['alpha_tool', 'mid_tool', 'zulu_tool']);
     // Agent 生效集（request.tools 白名单）同款字典序
     // （复用同 boot 的 ctx 再跑一次：scripted 越界复用末套 → 新调用进 s1.calls）
     await ctx.agentLoop.run({

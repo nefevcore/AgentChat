@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   deriveSummary, SUMMARY_MAX, PARAM_DESC_MAX, isActionMappedDesc, compactParameters,
-  projectToolSpec, normalizeToolSpecs, renderToolHelp, withToolDoc, validateToolArgs, nearestName, resolveSummary,
+  projectToolSpec, normalizeToolSpecs, renderToolHelp, withToolDoc, validateToolArgs, nearestName, resolveSummary, disclosureFor,
 } from '../src/index.ts';
 
 describe('deriveSummary（cr-1801 口径不变）', () => {
@@ -210,5 +210,31 @@ describe('nearestName（cr-1222 / cr-1508 闸不变）', () => {
     expect(nearestName(names, 'foo')).toBeUndefined();
     expect(nearestName(names, 'memory_write')).toBeUndefined();
     expect(nearestName([], 'x')).toBeUndefined();
+  });
+});
+
+describe('disclosureFor（cr-1933 投影轴：压缩 ⇔ 该面有全文取回通道）', () => {
+  it('tc-programmatic：SDK 内置 tools.help → 压（摘要档，help 不在面也压）', () => {
+    expect(disclosureFor(['run_code'], 'tc-programmatic')).toEqual({});
+    expect(disclosureFor(undefined, 'tc-programmatic')).toEqual({});
+  });
+  it('tc-base ∧ help ∈ 面 → 压；help ∉ 面 → 全文（fail-safe 到正确）', () => {
+    expect(disclosureFor(['read', 'help'], 'tc-base')).toEqual({});
+    expect(disclosureFor(['read'], 'tc-base')).toEqual({ description: 'full', paramDesc: 'full' });
+  });
+  it('face 缺省 = 全部注册面：按注册面判 help 在场', () => {
+    expect(disclosureFor(undefined, 'tc-base', ['read', 'help'])).toEqual({});
+    expect(disclosureFor(undefined, 'tc-base', ['read'])).toEqual({ description: 'full', paramDesc: 'full' });
+    expect(disclosureFor(undefined, 'tc-base')).toEqual({ description: 'full', paramDesc: 'full' });
+  });
+  it('接入 normalizeToolSpecs：help 不在面时描述原文直达（判定会话缺省 12 项无 help 的现场形态）', () => {
+    // 描述须超 SUMMARY_MAX（整体不超限的描述摘要原样返回——不是切句，是上限裁切）
+    const defs = [{ name: 'read', description: '读文件。' + '细节。'.repeat(60), parameters: { type: 'object', properties: { p: { type: 'string', description: '参数。这里也该被截掉。' } } } }];
+    const compact = normalizeToolSpecs(defs, ['read'], disclosureFor(['read'], 'tc-base'));
+    expect(compact[0]!.function.description).toBe(defs[0]!.description); // 无通道 → 原文
+    const full = normalizeToolSpecs(defs, ['read'], disclosureFor(['read', 'help'], 'tc-base'));
+    expect(full[0]!.function.description).toBe('读文件'); // 有 help → 摘要（首顶层句读，句末标点剥）
+    const fallback = normalizeToolSpecs(defs, ['read'], disclosureFor(['read'], 'tc-base', ['read']));
+    expect(fallback[0]!.function.description).toBe(defs[0]!.description);
   });
 });

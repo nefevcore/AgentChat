@@ -32,8 +32,9 @@ export function apply(ctx: Context) {
 export { AgentLoopService };
 
 // 话语成因词表（cr-1889）：类型闸（EventOrigin）与 deliver 运行时闸同源——
-// contract.ts 唯一的运行时导出，值出口在此
-export { SPEECH_ORIGINS } from './contract.ts';
+// contract.ts 的运行时导出（话语成因词表 + 投递槽读侧归一两件），值出口在此——
+// 载体行（ac-submit / session-digest）与 conversation 的 deliverable 词形同源取此（cr-1939）
+export { SPEECH_ORIGINS, deliverableOf, submissionIndexOf } from './contract.ts';
 // 契约出口：域类型（contract.ts）+ 事件目录类型增强（events.ts）
 export type * from './contract.ts';
 export type {} from './events.ts';

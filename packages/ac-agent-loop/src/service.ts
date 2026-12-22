@@ -30,7 +30,8 @@ import { describeError } from 'ac-error-core';
 // run 寻址/工具规范化——cr-318 下沉 ac-core-utils 的词汇（本包仍是协议
 // owning，单源住纯库；其余三词汇包内无使用、不在本包导出）
 import { runAddress } from 'ac-core-utils';
-import { normalizeToolSpecs } from 'ac-tool-disclosure';
+import { disclosureFor, normalizeToolSpecs } from 'ac-tool-disclosure';
+import { isModeToolFace, resolveEffectiveTools, resolveToolMode } from 'ac-agents';
 import type { LlmMessage, LlmToolCall, LlmToolSpec, LlmUsage } from 'ac-llm';
 import type { ToolCall, ToolResult, ToolSubmission } from 'ac-tools';
 import type {
@@ -47,7 +48,7 @@ import type {
   LoopStepRecord,
   LoopStepTransform,
 } from './contract.ts';
-import { submissionOf } from './contract.ts';
+import { attachSubmitHint, mergeSubmissions, SUBMIT_MERGE_MAX, submissionIndexOf } from './contract.ts';
 import {
   assembleSystemPrompt,
   RESERVED_SECTION_NAMES,
@@ -567,11 +568,41 @@ export class AgentLoopService extends Service {
     // 动态进面（run 期间新注册工具）：每步现算注册面 − 基线——插件安装等
     // 中途启用即自动进放行集，无需预知
     const dynamicFace = () => new Set(this.ctx.tools.list().map((t) => t.name).filter((n) => !baselineFace.has(n)));
+    // 载体可达（cr-1936 / cr-1939）：开跑判一次——与请求面硬闸基线 / 工具 spec 同一快照时刻；
+    // 收尾重算会随 run 期间装卸漂移（run 中途装上的载体模型本轮从未见过，却把缺席判成可达）
+    const carrierReachable = this.carrierReachable(request);
     let finish: LoopRunResult['finish'] = 'completed';
     let error: string | undefined;
     let interruptReason: LoopInterruptReason | undefined;
-    // 显式提交（cr-1918）：工具结果带 submit 键 → 本步工具回填完即收束（下方两处检查）
+    // 显式提交（cr-1918）：工具结果带 submit 键 → 登记；收束与否按 request.deliverable.stop
+    //（缺省 false，cr-1949）——stop:true 本步工具回填完即收束（下方循环条件）；stop:false 只登记、
+    // 该调用的工具结果附收束引导（attachSubmitHint），模型顺势结束。via 盖产出键的调用名（cr-1931：
+    // 载体不知道谁在要，盖章归 loop 单点）。取值规则（cr-1939）：via 指名 → 本步优先认命中 via 的
+    // 提交（同步多载体并发不按调用序碰运气），无命中回落首个 ok；与前次比 rank（命中 via 高）——
+    // 高者胜；同 via 多次提交合并汇总（cr-1949 mergeSubmissions，改「末次为准」）。
     let submission: ToolSubmission | undefined;
+    let submitCount = 0;
+    // 收束缺省分两种（cr-1949）：无契约的 run 保持 cr-1918 原义「工具请求收束即收束」（没有消费者，
+    // 登记与引导都无意义）；有契约未显式 stop → 登记型（loop 在工具结果附引导，模型顺势收束）。
+    // 登记型的防呆：合并到 SUBMIT_MERGE_MAX 次即转为提交即收束——模型若把「可以再提交」理解成
+    //「每次都提交」，run 会一路跑到 max-steps；到顶强制收束（产出已登记，不丢）
+    let stopsOnSubmit = request.deliverable === undefined ? true : request.deliverable.stop === true;
+
+    const via = request.deliverable?.via;
+    const takeSubmission = (step: { toolCalls: Array<{ name?: string }>; toolResults: ToolResult[] }): number => {
+      const i = submissionIndexOf(step.toolResults, via, step.toolCalls);
+      if (i < 0) return -1;
+      // 宿主桥（run_code 冒泡子调用的 submit）已盖子调用名时不覆盖
+      const sub = step.toolResults[i]!.submit!;
+      const next: ToolSubmission = { ...sub, via: sub.via ?? step.toolCalls[i]?.name };
+      if (submission !== undefined && via !== undefined && submission.via === via && next.via !== via) return i;
+      submitCount += 1;
+      submission = submission === undefined ? next : mergeSubmissions(submission, next);
+      if (submitCount >= SUBMIT_MERGE_MAX) stopsOnSubmit = true;
+      return i;
+
+    };
+
 
     // cr-1804：步序基数——续跑段自存量最大步 + 1 起（stepId / journal 步序续接）；
     // 预算按本次已走步数计（下方 index - stepBase + 1），与基数无关
@@ -619,12 +650,12 @@ export class AgentLoopService extends Service {
         for (let i = 0; i < replayStep.toolCalls.length; i++) {
           messages.push({ role: 'tool', tool_call_id: replayStep.toolCalls[i]!.id, content: JSON.stringify(replayStep.toolResults[i]) });
         }
-        // cr-1918：回放步里带提交 → 模型步循环不起（提交即终止）
-        submission = submissionOf(replayStep.toolResults);
+        // cr-1918：回放步里带提交 → 模型步循环不起（提交即终止；stop:false 的契约照常起）
+        takeSubmission(replayStep);
         // 模型步自 index = stepBase + 1 起
         indexOffset = stepBase + 1;
       }
-      for (let index = indexOffset; submission === undefined; index++) {
+      for (let index = indexOffset; !(submission !== undefined && stopsOnSubmit); index++) {
         // step 边界中断检查（含首步之前）：已中止 → 保留已完成步收尾
         if (request.signal?.aborted) {
           finish = 'interrupted';
@@ -789,6 +820,13 @@ export class AgentLoopService extends Service {
           this.ctx.emit('tool/after-execute', call, denied);
           return Promise.resolve(denied);
         });
+        // 显式提交（cr-1918 / cr-1931）：本步工具全部执行后登记 submit 键——停与否由循环条件按
+        // deliverable.stop 判（stop:true 提交即终止：再问一步只会得到重复旁白）；登记型（缺省，
+        // cr-1949）在回填前给该调用的结果附收束引导——模型见到「已登记」顺势收束，而不是把
+        // submit 当普通工具、想着返回后再说一句（真机实证：那句补充随 run 收束蒸发）
+        // 判定读局部 toolResults（step.toolResults 此刻还没 push——登记必须在回填前，引导才能随结果进 messages）
+        const submittedAt = takeSubmission({ toolCalls: step.toolCalls, toolResults });
+        if (submittedAt >= 0 && !stopsOnSubmit) attachSubmitHint(toolResults[submittedAt]!, submitCount);
         for (let i = 0; i < step.toolCalls.length; i++) {
           step.toolResults.push(toolResults[i]);
           messages.push({
@@ -797,9 +835,8 @@ export class AgentLoopService extends Service {
             content: JSON.stringify(toolResults[i]),
           });
         }
-        // 显式提交（cr-1918）：本步工具全部执行并回填后见 submit 键 → 不进下一
-        // 模型步（提交即终止：模型已声明产出，再问一步只会得到重复旁白）
-        if ((submission = submissionOf(step.toolResults)) !== undefined) break;
+
+
       }
     } catch (err) {
       // 中止归因（subagent 看门狗超时 / 用户中断直达传输层）：signal 已
@@ -830,6 +867,23 @@ export class AgentLoopService extends Service {
     // 不丢不重）。此前窗口内 steer() 仍 true → 入账+ack 已注入 → 队列
     // 连消息一并删除，本轮永不消费。
     if (steerQueue) steerQueue.sealed = true;
+    // cr-1946：封口未消费的 steer 转投（收束点版本——与 ac-conversation 的「steer 落空转
+    // turnQueue」cr-627 同一语义）。一步即收束的 run（submit / max-steps 截断 / 模型自然停）
+    // 没有下一个模型步来消费 SteerQueue 里的注入：此前随 run() finally 的 dropped 只发
+    // 观测事件、零订阅方——消息既未落账也未重投 = 黑洞（真机 2026-12-22 19:49：inbound 结束
+    // 通知 steer 进归档整理轮，整理轮 submit 即停 → 通知永不见天日）。转投条件 = 本 run 起跑
+    // 之后受理的注入（arrival ≥ startedAt——上代残留不在本轮转投面）；emit 同步，壳侧订阅
+    // 面走 receiveEnvelope 常规路径（plan=run 起新 run / busy 落 turnQueue——与实时投递同构，
+    // 不自造队列）。消息已由壳侧预写在 inbox durable（cr-1630），重投面 receiveEnvelope 按
+    // requestId 幂等（ack.fresh=false → deduped）——转投只补「消费点」不补「到达点」。
+    const leftover = (steerQueue?.items.splice(0) ?? []).map((s) => ({
+      // 与 loop/inject-consumed 同一载荷形状（meta.requestId = 到达键，订阅方按它对账 inbox durable）
+      message: s.message,
+      meta: { ...(s.requestId !== undefined ? { requestId: s.requestId } : {}), ...(s.sender !== undefined ? { sender: s.sender } : {}), ...(s.source !== undefined ? { source: s.source } : {}) },
+    }));
+    if (leftover.length > 0) {
+      this.ctx.emit('loop/steer-leftover', request.agent, request.conversationId, request.runId, leftover);
+    }
 
     // cr-1775：run 实际路由 provider——末个模型步的路由名；无模型步（起跑前中断）
     // 回落请求显式 provider（与 model 同为 run-end 行的归属键）
@@ -837,8 +891,11 @@ export class AgentLoopService extends Service {
     const result: LoopRunResult = {
       steps,
       // 提交正文取代末步旁白（cr-1918）：显式产出即终稿——同步附带的说明文本
-      // 是过程叙述，不混进交付物
-      text: submission?.result ?? steps.at(-1)?.text ?? '',
+      // 是过程叙述，不混进交付物。cr-1949：登记型（缺省）同样取代——终稿行 = 交付正文
+      //（消费方读的那份）；模型提交后说的收束语 / 补充住 step/content 行（账本可见、UI 可读），
+      // 不冒充交付物。此前 stop:false 不取代是为「末步旁白即终稿」留的口子，缺省翻转后那是主流形态
+      text: submission !== undefined ? submission.result : steps.at(-1)?.text ?? '',
+
       // run 墙钟耗时（cr-772）：终稿行 runMs 的取源——历史链栏耗时锚
       wallMs: Date.now() - startedAt,
       finish,
@@ -847,6 +904,13 @@ export class AgentLoopService extends Service {
       usage: usage ?? { prompt: 0, completion: 0, promptAccumulated: 0, steps: 0 },
       ...(provider !== undefined ? { provider } : {}),
       ...(submission !== undefined ? { submission } : {}),
+      // 投递槽回声（cr-1931）：契约原样给账本；载体缺席 = via 指名 ∧ 无提交 ∧ 载体在本 run 不可达。
+      // cr-1936：可达按**面上下文发现步**判，不按 request.tools 直读——tc-programmatic 下请求面
+      // 收窄到入口集 ['run_code']，载体经 SDK 子调用（tools.session_digest）可达，request.tools
+      // 不含它不是缺席（归档整理轮真机实证：carrierAbsent 误标）。真缺席 = 行未装 / 行集没收窄到 /
+      // run 门控谓词不发现。
+      ...(request.deliverable !== undefined ? { deliverable: request.deliverable } : {}),
+      ...(submission === undefined && !carrierReachable ? { carrierAbsent: true } : {}),
     };
     const payload: LoopRunTransform = { request, result };
     // transform-run 终值（seam 语义见 events.ts 目录）
@@ -1034,12 +1098,36 @@ export class AgentLoopService extends Service {
   }
 
   /**
+   * 载体在本 run 可达吗（cr-1936 投递槽缺席判定——缺席 = 「面里根本没有载体」，不是「直调面没有」；
+   * cr-1939：run() 开头判一次、与请求面同快照，收尾不重算）：
+
+   *   · 请求面缺省 = 全部注册面 → 注册面有 via 即可达；
+   *   · 请求面含 via → 可达；
+   *   · **程序化合成面**（请求面恰为模式入口集，isModeToolFace）：载体经 SDK 子调用 tools.<via>
+   *     可达——按 SDK 投影源判（resolveEffectiveTools：入口外可发现者进投影，含会话快照收窄），
+   *     request.tools 不含它不是缺席（归档整理轮真机实证）；
+   *   · 其余显式请求面不含 via → 缺席（行未装 / 行集没收窄到 / 门控不发现——直调面无它就是没有）。
+   */
+  private carrierReachable(request: LoopRunRequest): boolean {
+    const via = request.deliverable?.via;
+    if (via === undefined) return true;
+    if (request.tools === undefined) return this.ctx.tools.list().some((t) => t.name === via);
+    if (request.tools.includes(via)) return true;
+    const modeNames = this.ctx.tools.list().filter((t) => t.modeEntry !== undefined).map((t) => t.name);
+    if (!isModeToolFace(request.tools, modeNames)) return false;
+    return resolveEffectiveTools(this.ctx, request.agent, request.conversationId, request).some((t) => t.name === via);
+  }
+
+  /**
    * 工具名清单 → LlmToolSpec[]（normalizeToolSpecs 规范化：字典序，
    * 与注册/装卸时序解耦——M21/D4；cr-1819 起函数体经压缩投影——模型面 =
-   * 摘要 + 参数首分句，用法全文按需 help 工具取，回滚开关 disclosure: 'full'）
+   * 摘要 + 参数首分句，用法全文按需 help 工具取）。cr-1933：压缩带前置条件
+   * ——该面有全文取回通道才压（disclosureFor：tc-programmatic 内置 tools.help /
+   * tc-base 需 help ∈ 面），否则全文（此前无条件压缩，loop 里 disclosure 恒缺省 {}）。
    */
   private toolSpecs(request: LoopRunRequest): LlmToolSpec[] | undefined {
-    const specs = normalizeToolSpecs(this.ctx.tools.list(), request.tools);
+    const all = this.ctx.tools.list();
+    const specs = normalizeToolSpecs(all, request.tools, disclosureFor(request.tools, resolveToolMode(this.ctx, request.agent, request.conversationId), all.map((t) => t.name)));
     if (specs.length === 0) return undefined;
     return specs;
   }

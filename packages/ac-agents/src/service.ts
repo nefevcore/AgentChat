@@ -13,7 +13,7 @@
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { deepMerge } from 'ac-config-merge';
-import type { ToolFaceContext } from 'ac-tools';
+import type { ToolDefinition, ToolFaceContext } from 'ac-tools';
 import {
   type AgentConfig,
   type ToolMode,
@@ -100,7 +100,7 @@ function levelQuotaOk(level: string): boolean {
 /**
  * 会话形态词（工具交互轴 ToolDefinition.requiresInteraction 的判定输入）：
  * 'self' 自会话（对角线桶 a~a——机制 run 落点，无人值守）。conversationFormOf
- * 单源判定，router / list_tools / run_code 交互面共用。
+ * 单源判定，router / run_code 交互面共用。
  * （2026-09-21 语义收窄：'single' 独立会话词退役——excludeForms 轴整体
  * 撤销，工具交互性改经 requiresInteraction 布尔声明，self 会话自动排除。）
  */
@@ -221,8 +221,8 @@ export function humanPresentOf(conversationId: string | undefined): boolean {
 }
 
 /**
- * 工具是否被会话交互性裁剪（requiresInteraction 命中判定——list_tools /
- * run_code 等复制点与 router 同口径的方便入口；router 先解析
+ * 工具是否被会话交互性裁剪（requiresInteraction 命中判定——run_code
+ * 等复制点与 router 同口径的方便入口；router 先解析
  * include/exclude 再终滤，故本函数只做单工具判定）：
  * requiresInteraction && self 会话（机制 run）→ 裁剪（等待用户应答的
  * 工具在机制 run 里永无回音）。
@@ -345,27 +345,28 @@ export function discoverTools(
  * 两步投影·第②步（处理，cr-1049——narrowToolsByMode 后继）：
  *   · tc-none → []（恒空——无工具是最强约束，fail-closed）；
  *   · tc-base → baseFace（恒等——缺省档；调用方已做行集收窄）；
- *   · 扩展档 → discovered（第①步全量）中保留显式声明者（discover
- *     在场且当前上下文发现为 true——「入口集」），空集 = 回退 baseFace
+ *   · 扩展档 → discovered（第①步全量）中保留显式入口（modeEntry ===
+ *     生效模式且当前上下文发现为 true——「入口集」，cr-1930 入口解耦：此前
+ *     以 discover 在场当入口代理），空集 = 回退 baseFace
  *     + warn 留痕（cr-1021 语义延续：news~news 空面植物人事故裁决——
  *     可用性优先）；词未注册（模式行被摘）同样回退——回退条件统一为
  *     「入口集空」。入口不经行集收窄（原 mode 工具语义：行在装即合成
  *     ——编排壳的授权由子调用逐个过闸，入口本身不吃 include/exclude）。
- * 模式与工具的关联知识唯一落点 = 入口工具的 discover 谓词——本函数
+ * 模式与工具的关联知识唯一落点 = 入口工具的 modeEntry 标记——本函数
  * 零模式特有分支。消费方：router dispatch（真实 run）+ system-prompt
  * 干跑 / agents/tool-defs（估算面——与真实 run 同口径）。
  */
 export function narrowToolsByMode(
   baseFace: string[],
   discovered: string[],
-  defs: ReadonlyArray<{ name: string; discover?: (ctx: ToolFaceContext) => boolean }>,
+  defs: ReadonlyArray<{ name: string; modeEntry?: string }>,
   mode: string,
 ): string[] {
   if (mode === 'tc-none') return [];
   if (mode === 'tc-base') return baseFace;
   const disc = new Set(discovered);
   const entries = defs
-    .filter((d) => d.discover !== undefined && disc.has(d.name))
+    .filter((d) => d.modeEntry === mode && disc.has(d.name))
     .map((d) => d.name);
   // 入口集空 = 回退常规面（cr-1021）：词未注册或入口行被摘。warn 留痕
   // 归调用方（llmToolFace / face-shell 自检）——静默空面 = 植物人重演。
@@ -376,7 +377,8 @@ export function narrowToolsByMode(
 /**
  * 请求面是否恰为模式入口集（程序化互斥形态判定——run_code SDK 投影
  * 注入的既有口径，2026-09-21 单源化；cr-1049 载荷从 injection 标记换
- * discover 入口集）：request.tools 与入口集互为子集且非空。系统提示各
+ * 入口集，cr-1930 入口集 = modeEntry 声明者）：request.tools 与入口集互为
+ * 子集且非空。系统提示各
  * 门控行（system-prompt 指引块 / fs-tools @引用 / session-query #引用 /
  * messaging-tools @名称）在程序化模式下请求面已被收窄成 ['run_code']，
  * 若按请求面判「工具在场」会误伤全部基线段——本函数是「这是模式合成
@@ -417,12 +419,12 @@ export function widenToolsForGating(
   // ctx.get 走 root-traced 无限制解析（受限调用方纪律：消费方插件行不
   // inject tools 也能取；缺席 = 空注册面）
   const tools = ctx.get('tools', false) as
-    | { list(): Array<{ name: string; discover?: unknown; requiresInteraction?: boolean }> }
+    | { list(): Array<{ name: string; modeEntry?: string; requiresInteraction?: boolean }> }
     | undefined;
   const all = tools ? tools.list() : [];
-  // 模式入口集 = discover 在场者（谓词不求值——门控只问「谁是入口」，
-  // 当前上下文是否发现由调用方按需求值；此处与 run 面同口径取在场集）
-  const modeToolNames = all.filter((d) => d.discover !== undefined).map((d) => d.name);
+  // 模式入口集 = modeEntry 声明者（cr-1930 入口解耦——门控只问「谁是入口」，
+  // 当前上下文是否发现由调用方按需求值）
+  const modeToolNames = all.filter((d) => d.modeEntry !== undefined).map((d) => d.name);
   if (!isModeToolFace(requested, modeToolNames)) {
     // 常规面：request.tools ?? 注册面全量（原门控口径不变）
     return requested !== undefined ? [...requested] : all.map((t) => t.name);
@@ -430,8 +432,87 @@ export function widenToolsForGating(
   // 模式合成 run：注册面直取（行装载单闸——与 run_code 投影源同链；
   // 模式入口与 requiresInteraction 终滤一起排除——门控只关心能力）
   return all
-    .filter((t) => t.discover === undefined && !formDeniedBy(ctx, t, conversationId))
+    .filter((t) => t.modeEntry === undefined && !formDeniedBy(ctx, t, conversationId))
     .map((t) => t.name);
+}
+
+/**
+ * 本 run 生效工具调用模式（cr-1933 压缩前置条件 / cr-1936 载体可达判定的输入）：agents /
+ * convSettings 两服务 use-time 软取——最小装配树无 agents 时回落 tc-base；测试替身可能只有
+ * settingsOf，.get 须 typeof 守卫。手里已有 AgentConfig 的调用方直接用 effectiveToolMode。
+ */
+export function resolveToolMode(
+  ctx: Pick<Context, 'get'>,
+  agentId: string | undefined,
+  conversationId: string | undefined,
+): ToolMode {
+  const agents = ctx.get('agents', false) as { get?(id: string): AgentConfig | undefined } | undefined;
+  return effectiveToolMode(
+    agentId !== undefined && typeof agents?.get === 'function' ? agents.get(agentId) : undefined,
+    conversationId,
+    { convSettings: ctx.get('convSettings', false) as EffectiveToolModeEnv['convSettings'] },
+  );
+}
+
+/** run 级面事实（真 run 装配处透传位；估算 / 宿主直调缺席） */
+export interface RunFaceFacts {
+  sessionOrigin?: string;
+  meta?: Record<string, unknown>;
+}
+
+/**
+ * SDK 投影的面上下文（cr-1930 §3.2 ③；cr-1937 自 ac-run-code 迁入——loop 的载体可达判定
+ * 同源）：与 conversation.llmToolFace 同三事实——键形 / 会话身份 / run meta。会话身份取
+ * run 透传位（真 run 在场），缺席再读会话快照（宿主直调 / 直接调用者）。
+ */
+export function toolFaceContextOf(
+  ctx: Pick<Context, 'get'>,
+  agentId: string | undefined,
+  conversationId: string | undefined,
+  run?: RunFaceFacts,
+): ToolFaceContext {
+  const conversation = ctx.get('conversation', false) as
+    | { readSessionSnapshot?(uuid: string): { origin?: string } | undefined }
+    | undefined;
+  const sessionOrigin = run?.sessionOrigin
+    ?? (conversationId !== undefined ? sessionOriginOf(conversation?.readSessionSnapshot?.(conversationId)?.origin) : undefined);
+  return {
+    toolMode: resolveToolMode(ctx, agentId, conversationId),
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(conversationId !== undefined ? { conversationId } : {}),
+    ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
+    ...(run?.meta !== undefined ? { meta: run.meta } : {}),
+  };
+}
+
+/**
+ * SDK 投影源（run_code 子调用面；cr-1937 自 ac-run-code 迁入，loop 载体可达判定同源）：
+ * 注册面直取（不经 include/exclude 收窄——互斥形态的程序要能调到全部已授权工具；声明宽 =
+ * fail-safe，子调用执行照走 ctx.tools.execute 全门禁）− 模式入口（modeEntry——恒定标记，
+ * tc-base 下同样排除，防程序内自调）− 交互裁剪（formDeniedBy）→ 过 discoverTools（条件可见性
+ * 谓词在投影生效：run 门控载体按会话身份 / run meta 进出投影面，此前投影跳过发现步、只能靠
+ * 硬编码剔除名单兜 help 一类）→ 会话快照 tools 收窄（cr-1392 F2：spawn 的「⊆ 父授权」传导到
+ * 子调用面；无快照 = 不收窄）。校验面 = 注入面 = 本函数产物（调用方 run 开头解析一次）。
+ */
+export function resolveEffectiveTools(
+  ctx: Pick<Context, 'get'>,
+  agentId: string | undefined,
+  conversationId: string | undefined,
+  run?: RunFaceFacts,
+): ToolDefinition[] {
+  const tools = ctx.get('tools', false) as { list(): ToolDefinition[] } | undefined;
+  const all = (tools ? tools.list() : [])
+    .filter((t) => t.modeEntry === undefined && !formDeniedBy(ctx, t, conversationId));
+  const discovered = new Set(discoverTools(all, toolFaceContextOf(ctx, agentId, conversationId, run)));
+  const face = all.filter((t) => discovered.has(t.name));
+  const snapshot = ctx.get('conversation', false) as
+    | { toolFaceOf?(conversationId: string): string[] | undefined }
+    | undefined;
+  if (snapshot?.toolFaceOf === undefined || conversationId === undefined) return face;
+  const narrowed = snapshot.toolFaceOf(conversationId);
+  if (narrowed === undefined) return face;
+  const allowed = new Set(narrowed);
+  return face.filter((t) => allowed.has(t.name));
 }
 
 export class AgentsService extends Service {

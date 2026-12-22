@@ -42,18 +42,22 @@ describe('工具调用模式单源（effectiveToolMode / narrowToolsByMode——
     expect(effectiveToolMode({ id: 'x', model: 'm', toolMode: 'tc-none' }, undefined)).toBe('tc-none');
   });
 
-  it('两步投影（cr-1049）：扩展档 → discovered 中 discover 在场者；入口集空 = 回退 baseFace（cr-1021）；tc-none → 空；tc-base → baseFace', () => {
+  it('两步投影（cr-1049 / cr-1930）：扩展档 → discovered 中 modeEntry 声明者；入口集空 = 回退 baseFace（cr-1021）；tc-none → 空；tc-base → baseFace', () => {
     const defs = [
       { name: 'read' },
       { name: 'bash' },
-      { name: 'run_code', discover: () => true },
+      { name: 'run_code', modeEntry: 'tc-programmatic', discover: () => true },
+      // 条件门控但非模式入口（cr-1930 入口解耦：挂 discover 不再被当入口）
+      { name: 'submit', discover: () => true },
     ];
-    // 扩展档：入口集 = discovered（含谓词声明者）；baseFace 被替换
-    expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash', 'run_code'], defs, 'tc-programmatic')).toEqual(['run_code']);
-    // 入口集空（发现步已滤掉入口 = 行未装/谓词 false）= 回退 baseFace
+    // 扩展档：入口集 = discovered 中 modeEntry 命中者（条件门控的 submit 不进）；baseFace 被替换
+    expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash', 'run_code', 'submit'], defs, 'tc-programmatic')).toEqual(['run_code']);
+    // 入口工具 discover 为 false（发现步已滤掉）= 入口集空 = 回退 baseFace
     //（cr-1021：news~news 空面植物人事故——静默零工具执行危害大于
     //「悄悄变常规档」，可用性优先 + 调用方 warn 留痕）
-    expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash'], [{ name: 'run_code', discover: () => false }], 'tc-programmatic')).toEqual(['read', 'bash']);
+    expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash'], [{ name: 'run_code', modeEntry: 'tc-programmatic' }], 'tc-programmatic')).toEqual(['read', 'bash']);
+    // 入口属于别的模式 → 同样回退
+    expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash', 'run_code'], defs, 'tc-other')).toEqual(['read', 'bash']);
     expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash'], [], 'tc-programmatic')).toEqual(['read', 'bash']);
     expect(narrowToolsByMode(['read', 'run_code'], ['read', 'run_code'], defs, 'tc-none')).toEqual([]);
     expect(narrowToolsByMode(['read', 'bash'], ['read', 'bash', 'run_code'], defs, 'tc-base')).toEqual(['read', 'bash']);
@@ -94,7 +98,9 @@ describe('PTC 门控面单源（isModeToolFace / widenToolsForGating——2026-0
         { name: 'read' },
         { name: 'write' },
         { name: 'ask_questions', requiresInteraction: true },
-        { name: 'run_code', discover: () => true },
+        { name: 'run_code', modeEntry: 'tc-programmatic' },
+        // 条件门控非入口（cr-1930）：挂 discover 仍是门控面一员
+        { name: 'submit', discover: () => true },
       ],
     };
     const faceOf = (conversationId: string) => ({ get: (key: string) => (key === 'tools' ? fakeTools : key === 'agents' ? { get: (id: string) => ctx.agents.get(id) } : undefined) } as never);
@@ -103,10 +109,11 @@ describe('PTC 门控面单源（isModeToolFace / widenToolsForGating——2026-0
     expect(widened).toContain('read');
     expect(widened).toContain('write');
     expect(widened).not.toContain('run_code'); // mode 工具自身不进门控面
+    expect(widened).toContain('submit'); // 条件门控非入口：进门控面（cr-1930）
     expect(widened).toContain('ask_questions'); // 非自会话不裁剪
     // 未注册 Agent → 能力面同样直取（注册面与身份无关——行装载单闸）
     const anon = widenToolsForGating(faceOf('user~anon'), 'anon', 'user~anon', ['run_code']);
-    expect(anon).toEqual(['read', 'write', 'ask_questions']);
+    expect(anon).toEqual(['read', 'write', 'ask_questions', 'submit']);
     // requiresInteraction 终滤：self 会话（机制 run）裁剪
     const selfFace = widenToolsForGating(faceOf('prog~prog'), 'prog', 'prog~prog', ['run_code']);
     expect(selfFace).not.toContain('ask_questions');

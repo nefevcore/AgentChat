@@ -75,6 +75,24 @@ declare module '@agentchat/cordis' {
     ): void;
 
     /**
+     * 收束封口时仍未消费的 steer 转投（cr-1946——与 steer-dropped 互补：dropped 是
+     * before-run veto 窗口残余〔消息已入账、只观测〕；leftover 是 run 真跑过、
+     * 消息已受理进 SteerQueue 但没有下一个模型步消费它〔submit 即停 / max-steps /
+     * 自然停〕——不落账不重投就是黑洞）。订阅方 = ac-conversation：按 requestId 从
+     * inbox durable 取回信封走 receiveEnvelope 常规路径（plan=run 起新 run /
+     * busy 落 turnQueue）；inbox 幂等门（cr-1630 预写 + ack.fresh）保证不双投。
+     * 载荷 = 受理时的 queue item（message / meta.requestId / injectMeta）。
+     * @mode emit
+     * @scope run
+     */
+    'loop/steer-leftover'(
+      agent: string | undefined,
+      conversationId: string | undefined,
+      runId: string | undefined,
+      leftover: Array<{ message: LlmMessage; meta?: { requestId?: string; sender?: string; source?: string } }>,
+    ): void;
+
+    /**
      * 注入消费点通知（cr-1251 统一事件——steer-consumed 的泛化退役）：
      * 注入消息实际进入模型消息数组的瞬间发射，三通道全覆盖——
      * steer 队列（步边界 splice）/ durable 队列（before-step 后本步消费）/

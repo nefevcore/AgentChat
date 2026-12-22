@@ -5,7 +5,7 @@
 // · 开放 schema 放行（JSON Schema 缺省 = 开放世界）
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { validateInvoke, PROJECTION_EXCLUDE, buildSdkProjection } from '../src/index.ts';
+import { validateInvoke, buildSdkProjection } from '../src/index.ts';
 
 const DEFS = [
   {
@@ -111,17 +111,16 @@ describe('validateInvoke', () => {
     expect(validateInvoke(DEFS, 'raed', {})).not.toContain('用法全文');
   });
 
-  it('剔除名单内工具按未知名拦截（cr-432：投影面 = 校验面——list_tools 不挂 injection:mode，能力面含它）', () => {
-    // defs 含名单内工具（模拟 resolveEffectiveTools 能力面真实形态）
-    const defs = [...DEFS, { name: 'list_tools' }, { name: 'run_code' }];
-    const err = validateInvoke(defs, 'list_tools', {});
-    expect(err).toContain('不在程序化调用面');
-    expect(validateInvoke(defs, 'run_code', {})).toContain('不在程序化调用面');
-    // 最近名建议不回指名单内工具（候选已过滤名单内条目）
-    expect(err).toContain('最近名：');
-    expect(err).not.toMatch(/最近名：(list_tools|run_code)/);
-    // 名单外工具不受影响
-    expect(validateInvoke(defs, 'read', { file_path: 'a' })).toBeUndefined();
+  it('投影外入口按未知名拦截（cr-432 → cr-1934：校验面 = 投影面，硬编码名单退役——只认传入 defs）', () => {
+    // 调用方恒传 resolveEffectiveTools 产物：入口（modeEntry）/ 不可发现（help 在 tc-programmatic）
+    // 已在投影层排除，校验端只会收到不含它们的 defs
+    const projectionFace = DEFS;
+    expect(validateInvoke(projectionFace, 'run_code', {})).toContain('未知工具');
+    expect(validateInvoke(projectionFace, 'help', {})).toContain('未知工具');
+    // 最近名建议不回指投影外工具（候选 = 传入 defs）
+    expect(validateInvoke(projectionFace, 'run_code', {})).not.toMatch(/最近名：(run_code|help)/);
+    // 投影内工具不受影响
+    expect(validateInvoke(projectionFace, 'read', { file_path: 'a' })).toBeUndefined();
   });
 
   it('enum 非字符串值不误伤（数字 enum 场景缺省跳过）', () => {
@@ -142,17 +141,11 @@ describe('validateInvoke', () => {
   });
 });
 
-describe('PROJECTION_EXCLUDE（投影剔除名单）', () => {
-  it('含 run_code（递归防护）与 list_tools（回显冗余）与 help（cr-1819：SDK 内置 tools.help 已覆盖）', () => {
-    expect(PROJECTION_EXCLUDE).toContain('run_code');
-    expect(PROJECTION_EXCLUDE).toContain('list_tools');
-    expect(PROJECTION_EXCLUDE).toContain('help');
-  });
-
-  it('投影默认剔除名单内工具（端到端一致性）', () => {
-    const out = buildSdkProjection([...DEFS, { name: 'run_code' }, { name: 'list_tools' }]);
+describe('投影可见面（cr-1934：剔除名单退役——可见性由调用方 resolveEffectiveTools 判定）', () => {
+  it('SDK 索引 / 全文表只渲染传入 defs；help 内置成员恒在（不依赖注册工具）', () => {
+    const out = buildSdkProjection(DEFS);
     expect(out).toContain('read(');
-    expect(out).not.toContain('run_code(');
-    expect(out).not.toContain('list_tools(');
+    expect(out).toContain('help(name?: string): string;');
+    expect(out.match(/^  help\(/gm)).toHaveLength(1); // 唯一 help( 行 = 内置成员；注册 help 不在 defs 就不渲染为条目
   });
 });

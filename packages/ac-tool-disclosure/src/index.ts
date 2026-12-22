@@ -35,6 +35,23 @@ export interface ToolSpecSource {
   help?: () => string;
 }
 
+/**
+ * 面投影压缩的前置条件（cr-1933；设计 run-level-slots §五「投影轴」）：压缩 ⇔ 该面有
+ * 全文取回通道——模型只见摘要时，必须能按需拿到用法全文，否则「摘要形态出现、全文为
+ * 功能」的契约断裂（判定会话缺省面 12 项无 help → 只见摘要无通道）。三面同判：
+ *   · tc-programmatic：SDK 内置 `tools.help`（cr-1801——worker 镜像内置、不依赖注册工具）→ 压；
+ *   · tc-base ∧ help ∈ 面：注册的 help 工具 → 压；
+ *   · 其余（help ∉ 面）：**全文**——fail-safe 到正确，多付 token 不丢功能。
+ * 「要不要给判定会话加 help」由此变成运营者的 token 取舍，不再是正确性前提。
+ */
+export function disclosureFor(face: readonly string[] | undefined, toolMode: string, allNames?: readonly string[]): ToolDisclosure {
+  if (toolMode === 'tc-programmatic') return {};
+  const hasHelp = face !== undefined
+    ? face.includes('help')
+    : allNames?.includes('help') === true; // face 缺省 = 全部注册面（LoopRunRequest.tools 同义）
+  return hasHelp ? {} : { description: 'full', paramDesc: 'full' };
+}
+
 /** 披露档位（两档独立开关——回滚粒度小） */
 export interface ToolDisclosure {
   /** 工具描述档：'summary'（缺省）摘要 | 'full' 原文 */

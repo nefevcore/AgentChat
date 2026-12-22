@@ -67,18 +67,25 @@ export interface ToolDefinition {
    */
   risk?: (args: Record<string, unknown>, call?: { agentId?: string }) => 'allow' | 'ask' | 'deny';
   /**
-   * 发现谓词（cr-1049 两步投影·发现步）：本工具当前可否被发现进工具面。
-   * 缺省 true。须为纯函数——入参是投影上下文纯数据（生效 toolMode 等，
-   * effectiveToolMode 本就无 run 可求值——估算/预览/快照/真 run 四面同
-   * 口径的前提），禁副作用；throw 按 false 处理（fail-closed）。
-   * 模式入口工具在此声明与模式的强关联（如 run_code 的
-   * ctx => ctx.toolMode === 'tc-programmatic'）；普通工具不写——对模式
-   * 零感知。写全条件：若表达「条件门控但非模式入口」须显式含模式条件
-   * （如 toolMode === 'tc-base' && …），漏写则扩展模式下会被当作入口
-   * 保留（投影第②步按 discover 在场性保留显式声明者）。
-   * 先例：run_code（cr-1049 前名 injection:'mode'）。
+   * 发现谓词（cr-1049 两步投影·发现步；cr-1930 入口解耦后回归**纯可见性谓词**）：
+   * 本工具当前可否被发现进工具面。缺省 true。须为纯函数——入参是投影上下文
+   * 纯数据（生效 toolMode / 键形 / 会话身份 / run meta），禁副作用；throw 按
+   * false 处理（fail-closed）。会话 / run 条件可见性在此表达（任务会话的载体
+   * 读 sessionOrigin、整理轮的载体读 meta.deliverable），普通工具不写——对
+   * 条件零感知。「是不是模式入口」不在这里表达——那是 modeEntry 的事；此前
+   * 「discover 在场 = 入口」的代理让条件门控工具不敢挂 discover（help 只能靠
+   * 硬编码名单隐藏，cr-1925 §一）。
    */
   discover?: (ctx: ToolFaceContext) => boolean;
+  /**
+   * 模式入口标记（cr-1930 入口解耦）：声明本工具是哪个工具调用模式的入口
+   *（如 run_code 的 'tc-programmatic'）。扩展档投影第②步（narrowToolsByMode）
+   * 把 discovered 中 modeEntry === 生效模式者收成入口集；门控宽面
+   *（widenToolsForGating）与 SDK 投影（resolveEffectiveTools）据它排除入口。
+   * 与 discover 正交：入口自身要不要露出仍由 discover 判（run_code 同时声明
+   * 两者——只在 tc-programmatic 可见 + 它是该档的入口）。
+   */
+  modeEntry?: string;
   /**
    * 交互性声明（interaction 轴）：true = 本工具执行中会挂起等待用户
    * 应答（ask_questions / 审批类）。self 会话（对角线桶 a~a——机制 run
@@ -113,6 +120,20 @@ export interface ToolFaceContext {
   agentId?: string;
   /** 会话键（可空） */
   conversationId?: string;
+  /**
+   * 会话身份（cr-1925 §3.2 ①）：这个会话为何存在——session.json.origin 首见固化的
+   * 词（direct / task / subagent / inbound；对桶键 / 无快照 = 缺席）。会话事实而非
+   * run 事实：估算 / 预览 / 真 run 三面同样可读。会话条件可见性（如任务会话的
+   * submit 载体）在此读，不走快照 flag 并入 rows。
+   */
+  sessionOrigin?: string;
+  /**
+   * 本轮 run meta（cr-1925 §3.2 ①）：LoopRunRequest.meta 同源透明通道——与 ToolCall.meta
+   * 同一份。**只有真 run 装配处在场**；估算 / 预览 / SDK 投影面无 run → 缺席 →
+   * run 门控工具（读 meta 的 discover 谓词）不进估算面（语义修正：此前 session_digest
+   * 计入每个估算面的固定开销）。
+   */
+  meta?: Record<string, unknown>;
 }
 
 export interface ToolCall {
@@ -288,6 +309,11 @@ export interface ToolSubmission {
   result: string;
   status: 'completed' | 'blocked';
   artifacts?: string[];
+  /**
+   * 载体工具名（cr-1931 投递槽）：由 loop 盖章（产出 submit 键的调用名），载体
+   * 自身不设——「谁在要」是机制的事，载体只返结果。消费方按 deliverable.via 校验。
+   */
+  via?: string;
 }
 
 /**

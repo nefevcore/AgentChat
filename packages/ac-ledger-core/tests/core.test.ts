@@ -4,7 +4,7 @@
 // 判据即红——8+2 案回归锁的纯核半边（行为锁半边在 ac-ledger 既有测试）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { compactionBoundaryOf, domainFactsOf } from '../src/events-core.ts';
+import { compactionBoundaryOf, domainFactsOf, runDeliveryStateOf, runDeliverableOf, runSubmissionOf } from '../src/events-core.ts';
 import { foldStepsOf } from '../src/fold-core.ts';
 import { rowShadowedBy, isArchiveReviewResidue, archiveReviewRunShadowed, ARCHIVE_REVIEW_RUN_PREFIX } from '../src/fold-core.ts';
 import type { LedgerRow } from '../src/records.ts';
@@ -51,6 +51,24 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
     expect(isArchiveReviewResidue({ run: ARCHIVE_REVIEW_RUN_PREFIX + '1' })).toBe(true);
     expect(isArchiveReviewResidue({ source: 'archive-summary' })).toBe(false); // 摘要行不是整理轮残留（走通用 shadow 判定：最新代留主日志、旧代随代归档 cr-1755）
     expect(isArchiveReviewResidue({ run: 'run-send-1' })).toBe(false);
+  });
+  it('投递槽五态判读（cr-1931 runDeliveryStateOf；cr-1939 命名对齐）：无契约 / 载体缺席 / 未提交 / 受阻 / 已提交；run-end 行 deliverable 经 domainFactsOf 投影', () => {
+    expect(runDeliveryStateOf(undefined)).toBe('none');
+    expect(runDeliveryStateOf({})).toBe('none');
+    expect(runDeliveryStateOf({ deliverable: { kind: '' } })).toBe('none'); // 脏值当缺席
+    expect(runDeliveryStateOf({ deliverable: { kind: 'result', via: 'submit' } })).toBe('unsubmitted');
+    expect(runDeliveryStateOf({ deliverable: { kind: 'result', via: 'submit', carrierAbsent: true } })).toBe('carrier-absent');
+    expect(runDeliveryStateOf({ deliverable: { kind: 'result' }, submission: { result: 'x', status: 'blocked', via: 'submit' } })).toBe('blocked');
+    expect(runDeliveryStateOf({ deliverable: { kind: 'summary', via: 'session_digest' }, submission: { result: 'x', status: 'completed', via: 'session_digest' } })).toBe('submitted');
+    // 读侧归一：via 原样保留（消费方按 via 校验）、脏 via 丢弃
+    expect(runSubmissionOf({ result: 'x', status: 'completed', via: 'session_digest' })).toEqual({ result: 'x', status: 'completed', via: 'session_digest' });
+    expect(runSubmissionOf({ result: 'x', status: 'completed', via: 7 })).toEqual({ result: 'x', status: 'completed' });
+    expect(runDeliverableOf({ kind: 'result', via: 'submit', stop: true, carrierAbsent: false })).toEqual({ kind: 'result', via: 'submit' }); // stop 不入账本事实
+    // 盘面 → run 事实：run-end 行 deliverable / submission 投影进 end
+    const end = { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: 1, seq: 1,
+      deliverable: { kind: 'summary', via: 'session_digest' }, submission: { result: '总结', status: 'completed', via: 'session_digest' } } as unknown as LedgerRow;
+    const rf = domainFactsOf('a', 2, [end], [], []).runs.get('run-1')!;
+    expect(runDeliveryStateOf(rf.end)).toBe('submitted');
   });
   it('整理轮 run 级出清（archiveReviewRunShadowed，cr-1702）：起步不晚于压缩收束即整轮出清；步事件已搬走时回落收束时刻', () => {
     const step = { type: 'step/content', run: 'run-archive-run-1', step: 0, text: '整理', timestamp: 990, seq: 5 } as unknown as LedgerRow;

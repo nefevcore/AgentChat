@@ -1,0 +1,41 @@
+{
+  "name": "ac-help",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "help 工具行（按需披露）：tc-base 面取指定工具的完整 schema 与用法——投影轴的槽（help 在场 ⇔ 其他工具可压缩）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-tool-disclosure": "workspace:*",
+    "ac-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-extension-core": "workspace:*",
+    "ac-run-code-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "ac": {
+    "rows": [
+      {
+        "id": "help",
+        "description": "按需披露（help：tc-base 面取指定工具完整 schema 与用法——投影轴的槽：本行在场才压缩其他工具描述，摘除 = 模型面全文、fail-safe 到正确；cr-1934 自 ac-tools 骨架行迁出）",
+        "requires": [
+          "tools"
+        ]
+      }
+    ]
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

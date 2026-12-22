@@ -25,7 +25,7 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
   it('生成 declare const tools 索引：help 内置成员 + 每工具「摘要 + 签名」；required 必选、其余可选；返回类型 ToolResult 别名', () => {
     const out = buildSdkProjection([READ]);
     expect(out).toContain('declare const tools: {');
-    expect(out).toContain('help(name: string): string;');
+    expect(out).toContain('help(name?: string): string;');
     expect(out).toContain('  /** 读取文本文件 带行号返回 */\n  read(args: { file_path: string; offset?: number; }): Promise<ToolResult>;');
     expect(out).toContain('type ToolResult = { ok: boolean; output?: unknown; error?: string };');
     // 常驻面不带参数语义（@param 住 toolDoc——按需 tools.help / 校验失败内联）
@@ -40,8 +40,8 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
     expect(a1.indexOf('\n  glob(')).toBeLessThan(a1.indexOf('\n  read('));
   });
 
-  it('递归防护：默认排除 run_code 自身', () => {
-    const out = buildSdkProjection([READ, { name: 'run_code', description: '自身' }]);
+  it('递归防护住调用方（cr-1934：纯库只渲染传入 defs——resolveEffectiveTools 按 modeEntry 排 run_code）', () => {
+    const out = buildSdkProjection([READ]); // 投影面 = 调用方已排除入口的产物
     expect(out).not.toContain('run_code');
   });
 
@@ -191,8 +191,8 @@ describe('deriveSummary（索引摘要——括号/引号内不切）', () => {
 });
 
 describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
-  it('全文表与投影同一可见面：剔除名单同滤、键序字典序', () => {
-    const docs = buildToolDocs([READ, { name: 'run_code', description: 'x' }, { name: 'list_tools' }, { name: 'help' }, { name: 'a', description: 'A 工具' }]);
+  it('全文表与投影同一可见面（传入 defs 即可见面）、键序字典序', () => {
+    const docs = buildToolDocs([READ, { name: 'a', description: 'A 工具' }]);
     expect(Object.keys(docs)).toEqual(['a', 'read']);
     expect(docs.a).toContain('A 工具');
     expect(docs.read).toContain('@param file_path - 文件路径');
@@ -204,6 +204,16 @@ describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
     expect(renderHelp(docs, 'raed')).toContain('最近名：read');
     expect(renderHelp(docs, 'foo')).toContain('（无可用工具）');
     expect(renderHelp({}, 'read')).toContain('（无可用工具）');
+  });
+
+  it('cr-1935 目录态：name 缺席 → 键集 = 可调集（字典序）+ 摘要首行；空表如实空', () => {
+    const docs = buildToolDocs([READ, { name: 'a', description: 'A 工具描述。第二句。' }]);
+    const catalog = renderHelp(docs);
+    const lines = catalog.split('\n');
+    expect(lines[0]).toBe('- a —— A 工具描述。第二句。'); // 全文首描述行（JSDoc 块内首行——全文表只有文本，摘要单源在 ac-tool-disclosure）
+    expect(lines.some((l) => l.startsWith('- read'))).toBe(true);
+    expect(Object.keys(docs).sort().every((n) => catalog.includes(`- ${n}`))).toBe(true); // 同集：目录项 = 全文表键
+    expect(renderHelp({})).toContain('无可调工具');
   });
 
   // cr-1819 契约 help：工具自定义用法面进全文——worker 内置 tools.help 与 tc-base

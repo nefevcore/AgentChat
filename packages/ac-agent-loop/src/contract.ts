@@ -1,6 +1,9 @@
 // ============================================================
-// ac-agent-loop/src/contract.ts —— Agent 循环域契约（纯类型 + 一张话语成因词表常量
-// SPEECH_ORIGINS——类型闸与运行时闸同源，cr-1889；除此之外零运行时）
+// ac-agent-loop/src/contract.ts —— Agent 循环域契约（纯类型 + 话语成因词表常量
+// SPEECH_ORIGINS——类型闸与运行时闸同源，cr-1889；+ 投递槽读侧归一两件
+// deliverableOf / submissionIndexOf——cr-1931 / cr-1939：载体 discover / 守卫与 loop
+// 同一份词形规则）
+
 //
 // 契约归属 owning package：谁提供 ctx.agentLoop，谁声明本域类型与
 // loop/* 事件（events.ts）。跨域词汇（LlmMessage/LlmToolCall/
@@ -14,9 +17,51 @@
 //   · 工具执行走 ctx.tools.execute，自动获得 tool/before-execute
 //     拦截链 —— 循环不重新实现工具拦截。
 // ============================================================
-import type { SessionOrigin } from 'ac-agents';
+import type { RunFaceFacts, SessionOrigin } from 'ac-agents';
+
 import type { LlmMessage, LlmToolCall, LlmUsage } from 'ac-llm';
 import type { ToolResult, ToolSubmission } from 'ac-tools';
+
+/**
+ * run 级投递契约（cr-1931）：机制对 run 的要求，载体只是参数。
+ *   · kind —— 交付形状（result / summary / decision … 开放词）：仅作标签，消费方
+ *     校验 + 审计，loop 不解释；
+ *   · via —— 载体工具名；缺省 = 任意带 submit 键的调用。载体 discover 据此进出面
+ *    （读面上下文 meta.deliverable.via——与守卫同源）；指名时 loop 取提交优先认命中
+ *     via 的那个（同一步多载体并发不按调用序碰运气，cr-1939）；
+ *   · stop —— 收束语义：true 本步有 submit 键即收束，本步提交即终值；false = 继续跑
+ *     （提交只是登记，run 照常——loop 在该调用的工具结果里附收束引导，模型顺势结束）。
+ *     **缺省 false**（cr-1949：此前缺省 true，真机实证模型把 submit 当普通工具——「返回后还能
+ *     说一句」，与契约冲突时相信 ReAct 惯性、想好的补充随 run 收束蒸发；改为登记 + 引导，
+ *     收束交给模型）。机制轮（archive 整理）显式 stop:true——一报了之。
+ *     同 via 多次提交**合并汇总**（cr-1949 改「末次为准」：Agent 想到什么再补一次提交是
+ *     正当行为，覆盖 = 静默丢产出）：result 按序拼接、artifacts 去重并集、status 任一 blocked
+ *     即 blocked。指名载体的提交不被非指名载体的提交顶掉（rank 高者胜）。
+ */
+export interface RunDeliverable {
+  kind: string;
+  via?: string;
+  stop?: boolean;
+}
+
+/** 投递契约核心形状——三处落形的最小公倍（run 请求 + stop / 账本回声 + carrierAbsent / 会话快照） */
+export interface DeliverableSpec {
+  kind: string;
+  via?: string;
+}
+
+/**
+ * 面上下文 / ToolCall / 会话快照 / 信封 meta 里 deliverable 的读侧归一（cr-1939 并源——
+ * 此前 conversation 快照 / submit 守卫 / session-digest 守卫各手搓一份对象检查）：
+ * 脏值当缺席，不猜——kind 须非空串、via 须非空串。账本 run-end 行的读侧 runDeliverableOf
+ *（ac-ledger-core）同规则外加 carrierAbsent——账本不依赖工具包，形状并存（同 ToolSubmission）。
+ */
+export function deliverableOf(v: unknown): DeliverableSpec | undefined {
+  if (v === null || typeof v !== 'object') return undefined;
+  const d = v as { kind?: unknown; via?: unknown };
+  if (typeof d.kind !== 'string' || d.kind === '') return undefined;
+  return { kind: d.kind, ...(typeof d.via === 'string' && d.via !== '' ? { via: d.via } : {}) };
+}
 
 /**
  * 物化段（cr-888 快照正文条目）：PromptSection 注册面求值结果的冻结——
@@ -84,7 +129,8 @@ export type RunOrigin =
 /** 事件成因词 = RunOrigin 去掉话语词（EventEnvelope.origin / DeliverOptions.origin 的合法值） */
 export type EventOrigin = Exclude<RunOrigin, SpeechOrigin>;
 
-export interface LoopRunRequest {
+/** 真 run 请求——显式携带 run 级面事实（cr-1939：载体可达判定 / SDK 投影按 RunFaceFacts 读，不再靠同名键的结构巧合） */
+export interface LoopRunRequest extends RunFaceFacts {
   /**
    * run 身份键（2026-09-24 身份贯通）：run 级事件的稳定身份——run-started/
    * after-run 载荷、step 级 envelope、llm 流式 meta、ToolCall 全系携带同一值。
@@ -167,6 +213,16 @@ export interface LoopRunRequest {
    * llm.chat 的 meta 是显式字段，request.meta 不参与。
    */
   meta?: Record<string, unknown>;
+  /**
+   * 投递要求槽（cr-1931；设计 run-level-slots §四）：发起方对本轮 run 的结构化
+   * 产出要求——「这轮 run 结束时机制要拿到什么」。声明在请求（driveRun 从信封
+   * meta.deliverable 读、任务会话按会话身份派生），解释在 loop 单点：本步工具结果
+   * 带 submit 键 → 按 stop 决定续步 / 收束，submission 盖 via（产出键的调用名）。
+   * 载体工具（submit / session_digest …）只返 ToolResult.submit、不知道谁在要——
+   * 契约数量不随动词增长，随「一轮 run 能同时交几样」（= 1）。不进槽：挂起等回音
+   *（requiresInteraction）、纯副作用登记（timer / goal / spawn）。
+   */
+  deliverable?: RunDeliverable;
   /**
    * 干跑标记（cr-1233）：previewSystemPrompt 等只读预览面——请求真实过
    * loop/before-run waterfall（装配链需真实生效），但副作用型订阅者
@@ -475,15 +531,90 @@ export interface LoopRunResult {
    * 据此把 completed-无提交读作未确认完成）。
    */
   submission?: ToolSubmission;
+  /** 投递契约回声（cr-1931：request.deliverable 原样——账本 run-end 行据此落 deliverable） */
+  deliverable?: RunDeliverable;
+  /**
+   * 载体缺席（cr-1931）：deliverable.via 指名却不在本 run 请求面 ∧ 无提交——
+   * 「未提交」里剔出「面里根本没有载体」这一态（行未装 / 面没收窄到），消费方
+   * 据此不把草稿标注打到不可能提交的 run 上。
+   */
+  carrierAbsent?: boolean;
 }
 
 /**
- * 工具结果里的显式提交（cr-1918）：首个 ok 且带 submit 键者；ok:false 的
- * submit 是参数纠错回填（run 照常继续，模型下一步修正）。
+ * 工具结果里的显式提交（cr-1918）：带 submit 键者的序号；-1 = 无。
+ * 不看 ok（cr-1940）：宿主桥（run_code）程序失败时仍冒泡子调用已发生的提交——submit 键 = 提交
+ * 事实、ok = 宿主程序收束形态，两件事；载体的参数纠错回填不带 submit 键（ac-submit 校验失败只返
+ * error），不会被误取——run 照常继续、模型下一步修正。
+ * 返序号而非载荷：loop 盖 via 要对回同序的调用名（cr-1931）。
+ * via 指名（cr-1939）→ 优先取命中 via 的那个（sub.via 已盖〔宿主冒泡的子调用名〕按
+ * sub.via，否则按同序调用名）：同一步多载体并发（任务会话里跑整理轮：submit 与
+ * session_digest 同在面内）不按调用序碰运气；无命中回落首个 ok——载体无关的收束
+ * 语义不变（消费方按 via 校验，不匹配走自己的回退）。
  */
-export function submissionOf(results: ReadonlyArray<ToolResult>): ToolSubmission | undefined {
-  for (const r of results) {
-    if (r.ok && r.submit !== undefined) return r.submit;
+export function submissionIndexOf(
+  results: ReadonlyArray<ToolResult>,
+  via?: string,
+  calls?: ReadonlyArray<{ name?: string }>,
+): number {
+  if (via !== undefined) {
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i]!;
+      if (r.submit !== undefined && (r.submit.via ?? calls?.[i]?.name) === via) return i;
+    }
   }
-  return undefined;
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i]!;
+    if (r.submit !== undefined) return i;
+  }
+  return -1;
 }
+
+/** 多次提交合并的分隔（cr-1949）：消费方读到的是一份连续正文——分次提交按序拼接 */
+const SUBMISSION_JOINER = '\n\n';
+
+/**
+ * 登记型提交的合并上限（cr-1949）：到顶转为提交即收束。3 = 首次 + 两次补充——「想到什么再补」
+ * 的合理次数；再多多半是模型把引导里的「可以再提交」当成了每步必做，再跑只是烧 token
+ */
+export const SUBMIT_MERGE_MAX = 3;
+
+/**
+ * 同 via 多次提交合并汇总（cr-1949，改「末次为准」）：Agent 想到什么再补一次提交是正当行为，
+ * 覆盖 = 静默丢产出。result 按序拼接；artifacts 去重并集（保序）；status 任一 blocked 即 blocked
+ *（「受阻」是事实，后面的 completed 不能把它洗掉）。via 取前次（同一载体才合并，调用方已按 rank 判过）。
+ */
+export function mergeSubmissions(prev: ToolSubmission, next: ToolSubmission): ToolSubmission {
+  const artifacts = [...(prev.artifacts ?? []), ...(next.artifacts ?? [])].filter((v, i, a) => a.indexOf(v) === i);
+  return {
+    result: prev.result + SUBMISSION_JOINER + next.result,
+    status: prev.status === 'blocked' || next.status === 'blocked' ? 'blocked' : 'completed',
+    ...(artifacts.length > 0 ? { artifacts } : {}),
+    ...(prev.via !== undefined ? { via: prev.via } : {}),
+  };
+}
+
+/**
+ * 登记型提交的收束引导（cr-1949）：写在工具结果 output 上——模型在「工具返回」这个位置最愿意
+ * 顺从；且只在真提交后出现，不污染没提交的 run（不进 system / 提示段）。陈述事实 + 点明下一步，
+ * 不替模型决定（与 subagent hint 同风格）：有补充就再说 / 再提交，没有就收束。
+ */
+export function attachSubmitHint(result: ToolResult, count: number): void {
+  // 到顶那次（count === MAX）不会走到这里（loop 已转为即停）；MAX-1 次时预告下次即收束，模型不盲撞
+  const last = count >= SUBMIT_MERGE_MAX - 1;
+  const note = `已登记提交（第 ${count} 次）——产出已交付给消费者，本轮不再需要调用工具。`
+    + (last
+      ? '再调一次提交会立即收束本轮（内容合并后结束）；'
+      : '若还有要补充的内容，可以直接说出来（或再调一次提交，内容会合并汇总，不会覆盖）；')
+    + '没有补充就用一句简短的话收束本轮。';
+
+  // output 缺席 → 引导即输出；字符串 → 追加；对象（run_code 宿主桥的 summary/value 等）→ note 并入
+  // 同一对象（不包一层：run_code 卡片读顶层 value / valueVia，包一层会让它们埋进 value.value）
+  if (result.output === undefined) result.output = note;
+  else if (typeof result.output === 'string') result.output = result.output + '\n\n' + note;
+  else if (result.output !== null && typeof result.output === 'object' && !Array.isArray(result.output)) result.output = { ...result.output, note };
+  else result.output = { value: result.output, note };
+
+}
+
+

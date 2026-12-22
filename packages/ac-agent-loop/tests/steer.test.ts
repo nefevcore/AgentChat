@@ -257,6 +257,58 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(dropped[0]).toMatchObject({ message: { role: 'user', content: '注入后 veto' }, sender: 'user', source: 'user' });
     expect(s1.calls).toHaveLength(0);
   });
+
+  // cr-1946：一步即收束的 run（submit 即停 / max-steps / 模型自然停）——steer 受理成功
+  // 但没有下一个模型步消费它：此前随 finally 的 dropped 只发观测、零订阅方 = 黑洞
+  //（真机 2026-12-22：inbound 结束通知 steer 进归档整理轮从未被消费）。
+  // cr-1946：submit 收束（一步即停——真机形态：归档整理轮 tools.session_digest 提交即 break）
+  // 不看 pendingSteer：工具执行期间受理的 steer 没有下一个模型步消费。此前随 finally 的 dropped
+  // 只发观测、零订阅方 = 黑洞。改：封口时仍在队列的注入 → loop/steer-leftover（订阅方转投）。
+  it('cr-1946：submit 收束前受理的 steer 未消费 → loop/steer-leftover 转投（载荷带 requestId）；不再走 steer-dropped', async () => {
+    const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'do_submit', '{}') };
+    const { ctx } = await boot([s1]);
+    const leftover: Array<{ message: LlmMessage; requestId?: string }> = [];
+    const dropped: number[] = [];
+    ctx.on('loop/steer-leftover', (agent, conv, run, items) => {
+      expect(agent).toBe('a1');
+      expect(conv).toBe('a1');
+      expect(run).toEqual(expect.any(String));
+      for (const it of items) leftover.push({ message: it.message, requestId: it.meta?.requestId });
+    });
+    ctx.on('loop/steer-dropped', (_a, _c, _h, d) => dropped.push(d.length));
+    ctx.tools.register({
+      name: 'do_submit',
+      execute: () => {
+        // 工具执行中注入（真机：结束通知在整理轮 session_digest 执行的 2 秒窗口内到达）
+        expect(ctx.agentLoop.steer('a1', { role: 'user', content: '结束通知' }, { sender: 'event', source: 'event', requestId: 'inbound-digest-1' })).toBe(true);
+        return { ok: true, submit: { result: '总结', status: 'completed' } };
+      },
+    });
+    const result = await ctx.agentLoop.run({ agent: 'a1', model: 'mock-1', messages: USER('q'), conversationId: 'a1', tools: ['do_submit'], deliverable: { kind: 'summary', via: 'do_submit', stop: true } });
+    expect(result.finish).toBe('completed');
+    expect(result.steps).toHaveLength(1); // 提交即停——没有为 steer 追加一步
+    expect(result.submission?.result).toBe('总结');
+    expect(leftover).toEqual([{ message: { role: 'user', content: '结束通知' }, requestId: 'inbound-digest-1' }]);
+    expect(dropped).toEqual([]); // 已转投——不走 dropped 残余观测
+  });
+
+  it('cr-1946 对照：自然收束步之后仍有 steer → 追加一步消费（既有语义不变），无 leftover', async () => {
+    const s1: Script = { calls: [], chunks: () => textChunks('先回答一半') };
+    const s2: Script = { calls: [], chunks: () => textChunks('补充完成') };
+    const { ctx } = await boot([s1, s2]);
+    const leftover: number[] = [];
+    ctx.on('loop/steer-leftover', () => leftover.push(1));
+    let stepSeen = 0;
+    ctx.on('loop/before-step', (call, next) => {
+      // 首步 before-step 注入（本步排水已过 → 留给下一步消费）
+      if (stepSeen++ === 0) ctx.agentLoop.steer('a1', { role: 'user', content: '补充' }, { requestId: 'r-normal' });
+      return next();
+    });
+    const result = await ctx.agentLoop.run({ agent: 'a1', model: 'mock-1', messages: USER('q'), conversationId: 'a1' });
+    expect(result.finish).toBe('completed');
+    expect(result.steps).toHaveLength(2);
+    expect(leftover).toEqual([]);
+  });
 });
 
 describe('loop/run-started 与 loop/step-started（emit 通知）', () => {

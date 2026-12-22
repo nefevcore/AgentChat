@@ -11,6 +11,18 @@
 // 头值 = 按 conversationId 确定性派生的稳定 UUID（无状态：同会话跨
 // 重启同值，满足"stable per-conversation"；不同会话自然分流）。派生
 // 盐固定于本版本——换盐 = 全体会话换路由目标，只应在重大变更时做。
+//
+// cr-1943：BigModel / Z.ai 的 GLM Coding Plan 端点同族——网关按
+// x-session-id 把请求路由到持有该会话 KV cache 的机器，缺头 = 随机路由
+// → 缓存命中约 1/20（magpie-community/plugins #387 实测；三个独立实现
+// 抓包一致：lidge-jun/opencodex buildZcodeTraceHeaders / pi-zcode-headers
+// / magpie）。本机实证（2026-12-22）：曾据 01a29cc4 三轮 cacheHit 全 0 推断
+// 为缺头所致，差分实验（头开 / 关各 4 轮）**未复现** 1/20 态——两组连续轮次
+// 均命中 ~9.7K；那些 0 另有原因（整理轮 = tc-base tools 面分歧，见 cr-1942
+// 边界；其余 = 供应商缓存 TTL 过期）。保留本条（用户裁决：无害、与官方
+// 客户端一致），因果按此降级。只发路由键，不发 ZCode 身份头（User-Agent /
+// X-Title / X-ZCode-* 是客户端伪装——不是机制该默认做的事；用户可在
+// llmProviders.<名>.headers 自配）。
 // ============================================================
 import { createHash } from 'node:crypto';
 import type { Context } from '@agentchat/cordis';
@@ -28,6 +40,21 @@ const SESSION_HEADER_PRESETS: Array<{ urlSuffix: string; header: string }> = [
     // OpenCode Go 托管推理 2026-09-05 起强制（400 MissingSessionID），运营方
     // 确认 any stable UUID per conversation works：
     // github.com/openai/openai-agents-python/issues/4841
+  },
+  {
+    // cr-1943：GLM Coding Plan（国内 bigmodel.cn / 海外 api.z.ai）——缓存路由键
+    //（同会话每轮不变的裸 UUID；网关据此粘到持有 KV cache 的机器）。来源：
+    // magpie-community/plugins packages/zcode/README.md（#387：without it … hit the
+    // cache about one time in twenty, with it nearly every turn）；本机 2026-12-22
+    // 三会话 cacheHit 对照复现。注：此表纪律是「官方公告 / 网关运营方确认」——
+    // 本条是社区多实现实测 + 本机复现，未经官方公告；用户裁决入表（2026-12-22）。
+    urlSuffix: 'bigmodel.cn',
+    header: 'x-session-id',
+  },
+  {
+    // 同上，海外站点（Z.ai）
+    urlSuffix: 'api.z.ai',
+    header: 'x-session-id',
   },
 ];
 

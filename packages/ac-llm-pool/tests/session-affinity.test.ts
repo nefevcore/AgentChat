@@ -17,14 +17,22 @@ describe('resolveSessionHeader（纯函数）', () => {
     expect(resolveSessionHeader('https://opencode.ai/v1', undefined)).toBe('x-opencode-session');
     expect(resolveSessionHeader('https://api.opencode.ai/v1', undefined)).toBe('x-opencode-session');
   });
+  it('cr-1943 preset：BigModel / Z.ai coding-plan 端点匹配 x-session-id（缓存路由键）', () => {
+    expect(resolveSessionHeader('https://open.bigmodel.cn/api/coding/paas/v4', undefined)).toBe('x-session-id');
+    expect(resolveSessionHeader('https://api.z.ai/api/coding/paas/v4', undefined)).toBe('x-session-id');
+    expect(resolveSessionHeader('https://open.bigmodel.cn/api/paas/v4', undefined)).toBe('x-session-id'); // 同 host 即同网关路由（按量端点同族）
+  });
   it('未知端点默认不发（fail-closed）；伪装子域不命中', () => {
     expect(resolveSessionHeader('https://api.deepseek.com', undefined)).toBeUndefined();
-    expect(resolveSessionHeader('https://open.bigmodel.cn/api/coding/paas/v4', undefined)).toBeUndefined();
+    expect(resolveSessionHeader('https://z.ai', undefined)).toBeUndefined(); // api.z.ai 精确 / 子域匹配，裸域不命中
+    expect(resolveSessionHeader('https://bigmodel.cn.evil.example/v1', undefined)).toBeUndefined();
     expect(resolveSessionHeader('https://opencode.ai.evil.example/v1', undefined)).toBeUndefined();
   });
   it('显式 sessionHeader：指定头名 / false 强制关', () => {
     expect(resolveSessionHeader('https://any.example', { name: 'x-my-session' })).toBe('x-my-session');
     expect(resolveSessionHeader('https://opencode.ai/v1', false)).toBeUndefined();
+    expect(resolveSessionHeader('https://open.bigmodel.cn/api/coding/paas/v4', false)).toBeUndefined(); // cr-1943：显式关同样生效
+
   });
 });
 

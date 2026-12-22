@@ -323,7 +323,7 @@ describe('保留字护栏（F13/G1）', () => {
     expect(validatePluginManifest({ name: 'ok', version: '1.0.0', provides: { inboundAdapters: 'x' } }).ok).toBe(false);
   });
 
-  it('保留字表非空且含装载类工具（一致性对照在 ac-plugin-registry 侧 boot 全树锁定）', () => {
+  it('保留字表非空且含装载类工具（注册面 ⊆ 表的全树一致性对照住 apps/shell/tests/reserved-consistency.test.ts——cr-1928）', () => {
     expect(BUILTIN_TOOL_NAMES).toContain('read');
     expect(BUILTIN_TOOL_NAMES).toContain('install_plugin');
     expect(BUILTIN_TOOL_NAMES).toContain('register_plugin');
