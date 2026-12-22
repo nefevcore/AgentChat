@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { RunFinish } from 'ac-ledger-core';
-import { assembleSessionView, historyView } from '../src/view.ts';
+import { assembleSessionView, historyView, runStepsOf } from '../src/view.ts';
 import { foldLlmReplay, foldSession } from '../src/fold.ts';
 import { LedgerWriter, sessionDir } from '../src/writer.ts';
 
@@ -350,5 +350,95 @@ describe('cr-1589 时刻键统一：无时刻行的排序位次（旧行为等�
     ]);
     const out = assembleSessionView(ROOT, 'tz-bare');
     expect(out.map((r) => r.message_id)).toEqual(['q1', 'r1', 'q2']);
+  });
+});
+
+// ── cr-1926：显式提交（cr-1918）收束的终稿归位——视图消费方（前端 toHistoryMessages /
+// summary 档 summaryRow）按「末步正文 = 终稿」契约只读末步 content、不读行级 content；
+// submit 收束的 run 末步是纯工具步，终稿正文只在终稿行 → 不归位即收束重拉后终稿丢失
+//（01a29b8a 现场实锤：行级 40 字、steps[0].content 长度 0） ──
+describe('cr-1926 submit 收束：提交正文归位末步（视图层步投影）', () => {
+  const writeRows = (conv: string, rows: Array<Record<string, unknown>>): void => {
+    const dir = sessionDir(ROOT, 'alpha', conv);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['alpha', 'user'], kind: 'user' },
+      ...rows,
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  };
+  const T0 = Date.parse('2026-12-22T10:18:18.000Z');
+  const RUN = 'run-send-1';
+  /** submit 收束 run（现场同形：末步 = run_code 宿主调用 + submit 子调用，无 step/content） */
+  const submitRows = (narration?: string): Array<Record<string, unknown>> => [
+    { type: 'message', role: 'agent', content: '测试 submit 调用', agent_id: 'user', requestId: 'send-1', message_id: 'send-1', timestamp: T0, seq: 1, delivered: true },
+    // 同步相位行恒同 timestamp（写面不变量——stepBucketKeyer 据此分桶，异戳会被拆段）
+    { type: 'step/reasoning', run: RUN, step: 0, stepId: RUN + ':0', text: '想', timestamp: T0 + 1, seq: 2 },
+    ...(narration !== undefined ? [{ type: 'step/content', run: RUN, step: 0, stepId: RUN + ':0', text: narration, timestamp: T0 + 1, seq: 3 }] : []),
+    { type: 'step/tool-call', run: RUN, step: 0, stepId: RUN + ':0', toolCallId: 'call-1', name: 'run_code', arguments: '{}', timestamp: T0 + 1, seq: 4 },
+    { type: 'step/tool-call-result', run: RUN, toolCallId: 'call-1#1', result: { ok: true }, durationMs: 0, name: 'submit', subcall: true, arguments: '{"result":"答案 42"}', timestamp: T0 + 4, seq: 5 },
+    { type: 'step/tool-call-result', run: RUN, toolCallId: 'call-1', result: { ok: true, output: {} }, durationMs: 95, name: 'run_code', timestamp: T0 + 5, seq: 6 },
+    { type: 'message', role: 'agent', content: '答案 42', agent_id: 'alpha', requestId: 'reply-send-1', run: RUN, message_id: 'reply-send-1', timestamp: T0 + 6, seq: 7, delivered: 'final' },
+    { type: 'run-end', run: RUN, finish: 'completed', submission: { result: '答案 42', status: 'completed' }, timestamp: T0 + 7, seq: 8 },
+  ];
+
+  it('终稿行：行级 content 与末步 content 同为提交正文（前端按步展开即见终稿）', () => {
+    writeRows('submit-view-1', submitRows());
+    const row = assembleSessionView(ROOT, 'submit-view-1').find((r) => r.run === RUN)!;
+    expect(row.content).toBe('答案 42');
+    const steps = row.steps as Array<{ content: string; toolCalls?: Array<{ name: string }> }>;
+    expect(steps.at(-1)!.content).toBe('答案 42');
+    // 步骨架不动：仍是工具步（宿主 run_code + submit 子调用卡）
+    expect(steps.at(-1)!.toolCalls!.map((tc) => tc.name)).toEqual(['run_code', 'submit']);
+  });
+
+  it('summary 档（cr-1661 剥行级 content）：末步 content 仍为提交正文且不截', () => {
+    writeRows('submit-view-2', submitRows());
+    const row = assembleSessionView(ROOT, 'submit-view-2', { steps: 'summary' }).find((r) => r.run === RUN)!;
+    expect(row.content).toBe('');
+    expect(row.stepsSummary).toBe(true);
+    expect((row.steps as Array<{ content: string }>).at(-1)!.content).toBe('答案 42');
+  });
+
+  it('session/steps（runStepsOf，链栏展开换身）：与视图行同源——末步 content = 提交正文', () => {
+    writeRows('submit-view-3', submitRows());
+    expect(runStepsOf(ROOT, 'submit-view-3', RUN)!.at(-1)!.content).toBe('答案 42');
+  });
+
+  it('末步带旁白（口述 + submit 同步）：旁白保留在前、提交正文接后——不丢字不重投', () => {
+    writeRows('submit-view-4', submitRows('我来提交'));
+    const row = assembleSessionView(ROOT, 'submit-view-4').find((r) => r.run === RUN)!;
+    expect((row.steps as Array<{ content: string }>).at(-1)!.content).toBe('我来提交\n\n答案 42');
+  });
+
+  it('聚合轨迹（journal 收束即清后的 v1 物化 segment 行）：直通支同样归位', () => {
+    writeRows('submit-view-7', [
+      { type: 'message', role: 'agent', content: '测试 submit 调用', agent_id: 'user', requestId: 'send-1', message_id: 'send-1', timestamp: T0, seq: 1, delivered: true },
+      { type: 'segment', role: 'agent', source: 'segment', run: RUN, content: '', timestamp: T0 + 1, seq: 2,
+        steps: [{ content: '', toolCalls: [{ id: 'call-1', name: 'run_code', arguments: '{}', result: { ok: true, output: {} } }], ts: T0 + 1, stepId: RUN + ':0' }] },
+      { type: 'message', role: 'agent', content: '答案 42', agent_id: 'alpha', requestId: 'reply-send-1', run: RUN, message_id: 'reply-send-1', timestamp: T0 + 6, seq: 7, delivered: 'final' },
+      { type: 'run-end', run: RUN, finish: 'completed', submission: { result: '答案 42', status: 'completed' }, timestamp: T0 + 7, seq: 8 },
+    ]);
+    expect(runStepsOf(ROOT, 'submit-view-7', RUN)!.at(-1)!.content).toBe('答案 42');
+  });
+
+  it('自然收束（无 submission）：末步 content 原样——归位只在 run-end 行带 submission 时生效', () => {
+    writeRows('submit-view-5', [
+      { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: T0, seq: 1, delivered: true },
+      { type: 'step/content', run: RUN, step: 0, stepId: RUN + ':0', text: '自然终稿', timestamp: T0 + 1, seq: 2 },
+      { type: 'message', role: 'agent', content: '自然终稿', agent_id: 'alpha', requestId: 'r1', run: RUN, message_id: 'r1', timestamp: T0 + 2, seq: 3, delivered: 'final' },
+      { type: 'run-end', run: RUN, finish: 'completed', timestamp: T0 + 3, seq: 4 },
+    ]);
+    expect(runStepsOf(ROOT, 'submit-view-5', RUN)!.at(-1)!.content).toBe('自然终稿');
+  });
+
+  it('零变异：归位不写回盘（fold 缓存复用两次投影同值，盘上原文不变）', () => {
+    writeRows('submit-view-6', submitRows());
+    const file = path.join(sessionDir(ROOT, 'alpha', 'submit-view-6'), 'messages.jsonl');
+    const before = fs.readFileSync(file, 'utf-8');
+    const a = assembleSessionView(ROOT, 'submit-view-6').find((r) => r.run === RUN)!;
+    const b = assembleSessionView(ROOT, 'submit-view-6').find((r) => r.run === RUN)!;
+    expect((a.steps as Array<{ content: string }>).at(-1)!.content).toBe('答案 42');
+    expect((b.steps as Array<{ content: string }>).at(-1)!.content).toBe('答案 42');
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
   });
 });

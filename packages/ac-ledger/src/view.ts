@@ -91,7 +91,7 @@ import { foldSession, foldSessionCached, foldUserIm, foldViewRecords } from './f
 import type { JournalToolResult, LedgerAttachment, ProjectedStep } from './records.ts';
 import { readSubcalls } from './reader.ts';
 import { sessionDir } from './writer.ts';
-import { foldStepsOf } from './fold.ts';
+import { foldViewStepsOf } from './fold.ts';
 
 /** 活跃 run 聚集行（face-ops collectRunning 形状子集） */
 export interface RunningEntry {
@@ -154,8 +154,8 @@ export function assembleUserImView(dataRoot: string, conversationId: string): Vi
 /**
  * 某 run 的全量步投影（cr-1511 session/steps 的投影体；异名 runStepsOf——
  * reader.ts 的 v1 stepsOfRun(lines, run) 已占名且经 index 重导出）：直接读 fold 的
- * run 事实（foldSessionCached 同一缓存）→ foldStepsOf（含 subcall 卡注入、
- * 已收束合成终态——与视图行同源）。run 不存在 / 无步事实 → null。
+ * run 事实（foldSessionCached 同一缓存）→ foldViewStepsOf（foldStepsOf + 显式
+ * 提交终稿归位末步 cr-1926；含 subcall 卡注入、已收束合成终态——与视图行同源）。run 不存在 / 无步事实 → null。
  * 不经视图行：同 run 在视图里可分散多行（终稿全量 / 活投影逐步 / 盲区），
  * 按行拼会重复。
  */
@@ -169,7 +169,7 @@ export function runStepsOf(
   const rf = fold.runs.get(run);
   if (rf === undefined) return null;
   const subcalls = subcallsOf?.(rf.domain, run) ?? readSubcalls(sessionDir(dataRoot, rf.domain, conversationId));
-  return foldStepsOf(rf, subcalls)?.steps ?? null;
+  return foldViewStepsOf(rf, subcalls)?.steps ?? null;
 }
 
 /**

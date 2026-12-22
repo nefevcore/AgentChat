@@ -323,6 +323,24 @@ export function foldWithoutChannelEcho(fold: SessionFold): SessionFold {
   return { ...fold, speech, contexts };
 }
 
+/**
+ * 视图步投影（cr-1926）：foldStepsOf + 显式提交终稿归位。submit 收束（cr-1918，
+ * run-end 行带 submission）的末步是纯工具步，终稿正文只在终稿行 content；而视图
+ * 消费方按「末步正文 = 终稿」契约只读末步 content（前端按步展开不读行级；summary
+ * 档 summaryRow 据此剥行级）——不归位即收束重拉换权威行后终稿丢失。提交正文接在
+ * 末步正文之后（旁白保留，不丢字），同文已在末步不重投。只放视图层：LLM 回放以
+ * 终稿行为独立消息，归档物化 / 子 Agent 进度 / 压缩 parity 要的是轨迹事实。
+ */
+export function foldViewStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { steps: ProjectedStep[]; partial: boolean } | null {
+  const p = foldStepsOf(f, subcalls);
+  const submission = f.end?.submission;
+  if (p === null || submission === undefined) return p;
+  const last = p.steps.at(-1);
+  if (last === undefined || last.content === submission.result) return p;
+  const content = last.content.trim() === '' ? submission.result : last.content + '\n\n' + submission.result;
+  return { ...p, steps: [...p.steps.slice(0, -1), { ...last, content }] };
+}
+
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {
   // cr-1547：im 档 = user 账本直读（IM 视图 = user 域投递事实流：出站行 +
   // 入站行；轨迹档 = agent 域）——不走下方全域投影。白名单（delivered 词）/
@@ -350,7 +368,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   const stepsFor = (domain: string, run: string): { steps: ProjectedStep[]; partial: boolean } | null => {
     const rf = fold.runs.get(run);
     if (rf === undefined) return null;
-    return foldStepsOf(rf, subcallsFor(domain, run));
+    return foldViewStepsOf(rf, subcallsFor(domain, run));
   };
   // cr-1544：合并回复计数（run-end 行 inboundRequestIds——cr-1543 合并消费；
   // 仅 N≥2 计：单条 run 不标）
@@ -523,7 +541,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     // 历史消息造成的伪 run，正文已由真实消息行承载，重投即串台。
     if (viewerEndpoint !== null && rf.domain === viewerEndpoint && !speechAgentOfRun.has(run)) continue;
     const ledgerOwner = speechAgentOfRun.get(run) ?? rf.domain;
-    const p = foldStepsOf(rf, subcallsFor(rf.domain, run));
+    const p = foldViewStepsOf(rf, subcallsFor(rf.domain, run));
     if (p === null) continue;
     // 末事实 ts（foldLlmReplay 孤儿 slot 同源）——时间全序位次锚
     let lastTs = 0;
