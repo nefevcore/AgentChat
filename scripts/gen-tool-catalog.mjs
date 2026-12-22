@@ -76,6 +76,8 @@ try {
       ...(t.requiredTags ? { requiredTags: t.requiredTags } : {}),
       ...(t.needPermission ? { needPermission: true } : {}),
       ...(t.discover !== undefined ? { discover: false } : {}),
+      // 模式入口标记（cr-1930 入口解耦）：静态估算面按它合成扩展档入口集
+      ...(typeof t.modeEntry === 'string' && t.modeEntry !== '' ? { modeEntry: t.modeEntry } : {}),
       ...(t.requiresInteraction ? { requiresInteraction: true } : {}),
     }));
     const sig = project(entries);

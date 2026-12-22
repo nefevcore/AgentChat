@@ -342,17 +342,6 @@
       "path": "packages/ac-file-snapshots"
     },
     {
-      "id": "submit",
-      "tree": "shell",
-      "zone": "skeleton",
-      "description": "显式提交（cr-1918 骨架行：任务会话〔子 Agent / reception worker〕的结构性工具——快照 submit:true 即并入工具面，不经父授予；ToolResult.submit 令 loop 就此收束、终稿 = 提交正文、run-end 行落 submission）",
-      "requires": [
-        "tools",
-        "agent-loop"
-      ],
-      "path": "packages/ac-submit"
-    },
-    {
       "id": "artifacts",
       "tree": "shell",
       "zone": "capability",
@@ -449,6 +438,27 @@
       "path": "packages/ac-harness-tools"
     },
     {
+      "id": "help",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "按需披露（help：tc-base 面取指定工具完整 schema 与用法——投影轴的槽：本行在场才压缩其他工具描述，摘除 = 模型面全文、fail-safe 到正确；cr-1934 自 ac-tools 骨架行迁出）",
+      "requires": [
+        "tools"
+      ],
+      "path": "packages/ac-help"
+    },
+    {
+      "id": "host-face-tools",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "宿主能力面工具（timer / update_agent_profile 代理工具——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具；cr-1934 自骨架行拆出）",
+      "requires": [
+        "tools",
+        "host-face-client"
+      ],
+      "path": "packages/ac-host-face-client"
+    },
+    {
       "id": "math",
       "tree": "shell",
       "zone": "capability",
@@ -532,6 +542,16 @@
       "path": "packages/ac-sap-adt"
     },
     {
+      "id": "session-digest",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "归档整理轮提交载体（session_digest：投递槽载体，仅整理轮〔run 带 deliverable.via=session_digest〕可见可调；摘除 = archive 跳过整理轮直接落边界——cr-1932 自 archive 骨架行迁出）",
+      "requires": [
+        "tools"
+      ],
+      "path": "packages/ac-shell-rows"
+    },
+    {
       "id": "session-query",
       "tree": "shell",
       "zone": "capability",
@@ -581,6 +601,17 @@
         "tools"
       ],
       "path": "packages/ac-shell-subagent"
+    },
+    {
+      "id": "submit",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "显式提交（投递槽载体：任务会话〔子 Agent / reception worker〕的 submit 工具——可见性经 discover 读会话身份 / run meta，不经父授予；ToolResult.submit 令 loop 收束、run-end 行落 submission + deliverable 回声；cr-1932 回能力行，cr-1918 骨架例外撤）",
+      "requires": [
+        "tools",
+        "agent-loop"
+      ],
+      "path": "packages/ac-submit"
     },
     {
       "id": "todo",

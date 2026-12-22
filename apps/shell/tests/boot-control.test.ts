@@ -51,7 +51,8 @@ describe('M8.3 boot 控制帧面', () => {
   }, 30_000);
 
   it('preview：system-prompt 干跑（config.system 直过）+ assembly-tools 目录', async () => {
-    seed('kilo', { rows: { include: ['math'] }, settings: { persona: { text: '我是 kilo' } } });
+    // cr-1934：宿主代理工具归能力行 host-face-tools——点名才在面（骨架管道零工具面）
+    seed('kilo', { rows: { include: ['math', 'host-face-tools'] }, settings: { persona: { text: '我是 kilo' } } });
     // cr-1121：壳 boot 静态面 = 宿主写契约缓存（无宿主进程的测试形态直投）
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'host-face-contract.json'), JSON.stringify({
@@ -68,9 +69,8 @@ describe('M8.3 boot 控制帧面', () => {
       const sys = await boot.control({ ctrl: 'preview', what: 'system-prompt' }) as { systemPrompt: string };
       expect(sys.systemPrompt).toContain('我是 kilo');
       const asm = await boot.control({ ctrl: 'preview', what: 'assembly-tools' }) as { tools: Array<{ name: string }>; enabled: string[] };
-      // cr-1114 批1：骨架行（host-face-client）静态面工具不再被 include 白名单
-      // 滤除（cr-1007 滤除语义退役——cr-1121 起数据源 = 宿主写契约缓存）。
-      // 点名行 math 照旧在面。
+      // cr-1121：数据源 = 宿主写契约缓存；cr-1934：工具归能力行 host-face-tools（点名即在面，
+      // 不点名即不装——不再是骨架恒装的全员工具）。点名行 math 照旧在面。
       expect(asm.enabled).toContain('math');
       expect(asm.enabled).toContain('timer');
       expect(asm.enabled).toContain('update_agent_profile');

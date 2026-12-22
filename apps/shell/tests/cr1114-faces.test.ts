@@ -96,8 +96,8 @@ async function boot(agentId: string): Promise<ShellBootResult> {
 
 describe('cr-1114 批1 三面验收（宿主能力面承诺面）', () => {
   it('① 白名单 Agent：tc-base 会话工具面含 timer 与 update_agent_profile（boot 即在册，无需首 run）', async () => {
-    // 行集点名 host-face-client（骨架行恒装；此处显式点名 = 白名单消费形态）
-    seedAgent('timerable', ['fs-tools', 'host-face-client']);
+    // 能力行 host-face-tools 点名（cr-1934：宿主代理工具归能力行，骨架管道零工具面）
+    seedAgent('timerable', ['fs-tools', 'host-face-tools']);
     seedContractCache(); // 宿主写契约缓存在数据根（真宿主 discover 落盘同款）
     const shell = await boot('timerable');
     try {
@@ -112,7 +112,7 @@ describe('cr-1114 批1 三面验收（宿主能力面承诺面）', () => {
   });
 
   it('② singles tc-programmatic 会话：首 run 快照即含 GUIDELINES_TIMER 段与 PTC_SDK timer 声明', async () => {
-    seedAgent('timerable', ['run-code', 'host-face-client']);
+    seedAgent('timerable', ['run-code', 'host-face-tools']);
     seedContractCache();
     const sid = 'sid-cr1114-prog';
     seedSingles(sid);

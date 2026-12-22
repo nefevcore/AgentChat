@@ -2617,6 +2617,28 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-help:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
+      ac-tools:
+        specifier: workspace:*
+        version: link:../ac-tools
+    devDependencies:
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      ac-run-code-core:
+        specifier: workspace:*
+        version: link:../ac-run-code-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-host-face:
     dependencies:
       '@agentchat/cordis':
@@ -3516,6 +3538,9 @@ importers:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      ac-agent-loop:
+        specifier: workspace:*
+        version: link:../ac-agent-loop
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
@@ -3526,9 +3551,6 @@ importers:
         specifier: workspace:*
         version: link:../ac-tools
     devDependencies:
-      ac-agent-loop:
-        specifier: workspace:*
-        version: link:../ac-agent-loop
       ac-agents-core:
         specifier: workspace:*
         version: link:../ac-agents-core
@@ -3538,6 +3560,9 @@ importers:
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
+      ac-help:
+        specifier: workspace:*
+        version: link:../ac-help
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
@@ -3646,6 +3671,9 @@ importers:
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
+      ac-ledger-core:
+        specifier: workspace:*
+        version: link:../ac-ledger-core
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm
@@ -3749,12 +3777,21 @@ importers:
       ac-harness-tools:
         specifier: workspace:*
         version: link:../ac-harness-tools
+      ac-help:
+        specifier: workspace:*
+        version: link:../ac-help
+      ac-host-face-client:
+        specifier: workspace:*
+        version: link:../ac-host-face-client
       ac-jobs:
         specifier: workspace:*
         version: link:../ac-jobs
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
+      ac-ledger-core:
+        specifier: workspace:*
+        version: link:../ac-ledger-core
       ac-llm:
         specifier: workspace:*
         version: link:../ac-llm
@@ -4025,6 +4062,9 @@ importers:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      ac-agent-loop:
+        specifier: workspace:*
+        version: link:../ac-agent-loop
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
@@ -4032,9 +4072,6 @@ importers:
         specifier: workspace:*
         version: link:../ac-tools
     devDependencies:
-      ac-agent-loop:
-        specifier: workspace:*
-        version: link:../ac-agent-loop
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core

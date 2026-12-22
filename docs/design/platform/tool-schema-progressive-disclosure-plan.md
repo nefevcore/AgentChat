@@ -1,7 +1,7 @@
 # 工具 schema 渐进披露（tool-schema-progressive-disclosure-plan）
 
 > 性质：实施计划——模型可见工具 schema 的瘦身（摘要面）+ `tools_help` 按需披露全文，压低每请求常驻的 schema 占比。
-> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八）；cr-1819 2026-12-17 落地 tc-base 面 P1–P4（§九：压缩投影三面同源 + help 工具 + 报错即文档 + authored summary）。
+> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八）；cr-1819 2026-12-17 落地 tc-base 面 P1–P4（§九：压缩投影三面同源 + help 工具 + 报错即文档 + authored summary）；cr-1933/1934 2026-12-22 修订——压缩带前置条件（`disclosureFor`：该面有全文取回通道才压）、help 归位能力行 `ac-help`（独立薄行包，discover tc-base only；ac-tools 回归纯注册中心）、`PROJECTION_EXCLUDE` 退役（SDK 投影过 discoverTools）、list_tools 退役吸收进 help 目录态（开放裁决 3 落定）——设计正本 [run-level-slots-and-row-placement.md](run-level-slots-and-row-placement.md) §五/§六/§八，§九表的 help 行与 SDK 块行按此读。
 > 读者：实施 superagent E1 前半（工具面渐进披露）的人；动 `ac-tool-disclosure` / `ac-tools` / `ac-run-code-core` / `ac-shell-conversation` 的工具面投影前先读本档。
 
 ## 〇、结论速查
@@ -425,7 +425,7 @@ normalizeToolSpecs(defs, names, {
 
 1. 参数描述档位：C（保首句 ≤80，**建议**）vs D（删净，收益 +28 个百分点但错误率不可控）——实测参数类失败 0.01%，D 档风险比原判低，可在 P3 用 BFCL + 失败率双门槛试一次。
 2. 摘要来源：派生为主 + 高频覆盖（**建议**）vs 全量 authored（成本高、易漂移）。
-3. `list_tools` 去留：保留（**建议**，轻量、前端 `toolIcon` 与门控在消费） vs 被 `tools_help` 目录态吸收。
+3. `list_tools` 去留：保留（**建议**，轻量、前端 `toolIcon` 与门控在消费） vs 被 `tools_help` 目录态吸收。——**cr-1934 落定：退役吸收**（注册删、保留字留名防抢注、toolIcon 留图渲染存量行）。
 4. 动态解锁是否立项：**建议不做**（§2.5 实测 34–197× 亏损）；仅「`ΔS > 15K` + 面变更落在冷边界 + 每会话 ≤1 次」可另立项。
 5. 面裁剪（§2.6）是否进本档：建议**不进**——它是 Agent 职责决策（行集配置），本档只提供测量脚本与数据；`quant`/`admin`/`abap-dev` 这类面尤其值得人为复核。
 6. per-tool `help` 是否立项：建议**作为 P4b 可选增强**，先 P4 的「错误即文档」上线并观察真实错参率，再决定是否需要（§2.8.7）；开关按面判定，不做全局配置。

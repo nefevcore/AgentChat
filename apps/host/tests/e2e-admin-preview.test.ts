@@ -34,7 +34,8 @@ beforeEach(() => {
   // v3 播种（cr-1022 批3）；system 退役——persona 块承载基底提示词
   writeAgentConfig(tmp, {
     id: 'alpha', name: '甲', model: 'mock',
-    rows: { include: ['math'] },
+    // cr-1934：宿主代理工具（timer / update_agent_profile）归能力行 host-face-tools——点名才在面
+    rows: { include: ['math', 'host-face-tools'] },
     settings: { persona: { text: '我是甲的基底' } },
   });
 });
@@ -98,7 +99,7 @@ describe('agent-admin 跨进程 dry-run（cr-552 e2e）', () => {
     const ws = await connect(host.web.port);
     try {
       const a = await rpc<{ assembly: { tools: { enabled: string[]; catalog: Array<{ name: string }> } } }>(ws, 'agents/assembly', { agentId: 'alpha' });
-      // cr-1114 批1：骨架行（host-face-client）承诺面工具恒可见（cr-1007 滤除退役）
+      // cr-1114 批1：宿主契约缓存驱动的代理工具（cr-1934 起经能力行 host-face-tools 注册——点名即在面）
       expect(a.assembly.tools.enabled).toEqual(expect.arrayContaining(['math', 'timer', 'update_agent_profile']));
       expect(a.assembly.tools.catalog.map((t) => t.name)).toContain('math');
       // 写口：加 system 字段经 update-config（另一条已验路径），assembly/update 改 tools
@@ -110,8 +111,10 @@ describe('agent-admin 跨进程 dry-run（cr-552 e2e）', () => {
       // 再预览：system-prompt 干跑按新落盘 config（工具面变化不进 system 文本——
       // 验证链路往返即可；assembly 再读见新意图
       const a2 = await rpc<{ assembly: { tools: { enabled: string[] } } }>(ws, 'agents/assembly', { agentId: 'alpha' });
-      // cr-1114 批1：骨架行承诺面工具恒可见（同 L101 断言语义）
-      expect(a2.assembly.tools.enabled).toEqual(expect.arrayContaining(['math', 'fs-search', 'timer', 'update_agent_profile']));
+      // cr-1934：新行集不含 host-face-tools → 宿主代理工具随行出集（此前骨架行恒在 = 全员可见——
+      // cr-1438 只能靠 gate.agents 打补丁；现在「有没有这个能力」回归菜单决策）
+      expect(a2.assembly.tools.enabled).toEqual(expect.arrayContaining(['math', 'fs-search']));
+      expect(a2.assembly.tools.enabled).not.toContain('timer');
     } finally {
       ws.close();
     }

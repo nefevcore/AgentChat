@@ -1,7 +1,7 @@
 # 行集设计 · 裁决簿（host-shell-decisions）
 
 > 性质：裁决簿——host-shell-row-manifest.md（设计规格）的裁决与论据档案（推导过程、定向理由、判例、账目修正史、批次演进索引）。正文只陈述终态，「为什么」住本簿。
-> 状态：现行 · 2026-10-15 建立（v3 设计 / 裁决分离），随裁决持续演进——最新条目 cr-1918（2026-12-21〈会话结构性工具归骨架：submit〉）；现行行数账目见 host-shell-row-manifest.md R8。
+> 状态：现行 · 2026-10-15 建立（v3 设计 / 裁决分离），随裁决持续演进——最新条目 cr-1918（2026-12-21〈会话结构性工具归骨架：submit〉）于 cr-1932 2026-12-22 翻转为被取代（run 级槽位设计采纳，见该条引言）；现行行数账目见 host-shell-row-manifest.md R8。
 > 读者：想推翻或追溯任一条行集/装配裁决的人——正文按篇名引用。
 
 # 〈行资格判例〉（2026-10-15，v2 立）
@@ -519,11 +519,17 @@ cr-1004 差量词形与 cr-1007 bundle 机制由 cr-1022 整体取代；〈装�
 「装配期派生清单」本体保留，本篇只裁其词汇层。实施分批与代码映射见
 menu-assembly.md §四/§七。
 
-# 〈会话结构性工具归骨架：submit〉（2026-12-21，cr-1918）
+# 〈会话结构性工具归骨架：submit〉（2026-12-21，cr-1918；**被取代** cr-1932 2026-12-22）
 
-> 通则化评估待裁决（cr-1921）：本判例只看了 submit 一个样本；同属性工具
-> （session_digest / help）的可见性机制与落位分歧见
-> [tool-visibility-dimensions-survey.md](../platform/tool-visibility-dimensions-survey.md)。
+> **状态：被取代**（cr-1925 设计采纳，cr-1929～1932 实施）：本判例把「会话 / run 条件可见性该走的
+> discover 缺信息面」误诊为归类问题，骨架例外是信息缺口的替代品。替代 = 所有工具回能力行；可见性经
+> discover 读面上下文（键形 / 会话身份 / run meta）；协议载体的副作用归 run 级投递槽（`run.deliverable`），
+> 载体只返 submit 键；menu-assembly §2.1 恢复全文禁令 + 门禁——见
+> [run-level-slots-and-row-placement.md](../platform/run-level-slots-and-row-placement.md) §〇 / §四。
+> 下文「能力行 + 出厂模板点名」替代案的否决理由（dispatch 假阳性）已在消费侧解掉：run-end 行落
+> deliverable 回声 + carrierAbsent 态，回执分「未提交 / 无提交面」二态（cr-1931）。
+
+
 
 **裁决**：可见性由会话快照决定、不经 Agent 菜单授予的工具是**会话结构性工具**，归
 壳骨架行注册（`ac-submit` → shell.yml `submit` 行）；menu-assembly.md §2.1「骨架行

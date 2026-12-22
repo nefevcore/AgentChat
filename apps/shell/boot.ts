@@ -28,13 +28,13 @@ import {
 } from 'ac-envelope-core';
 import * as net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Context, FiberStates, type Fiber, type Plugin } from '@agentchat/cordis';
+import { Context, FiberStates, Logger, type Exporter, type Fiber, type Plugin } from '@agentchat/cordis';
 import { readCatalog, fitInstalledRows, readAssemblyPatch, resolveReplacements, mergeMenu, applyAssemblyLayer, menuDefinitionFingerprint, type RowDescriptor, type MenuEntry } from 'ac-rowset-core';
 import { readRegistryFailSoft } from 'ac-plugin-core';
 import { DEV_MODE } from 'ac-sandbox-core';
 import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, displayNameOf, type ConfigMigrationEdge } from 'ac-agents-core';
 import { subjectFingerprint } from 'ac-fingerprint-core';
-import { IMPORTED_ROWS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule } from 'ac-shell-rows';
+import { IMPORTED_ROWS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makeSessionDigestRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule, type ArchiveOutcome } from 'ac-shell-rows';
 import { makeHostFaceClientRow } from 'ac-host-face-client';
 import { handleAdminFrame, type AdminFrame } from './admin-frame.ts';
 import { shellSelfRoot, startHostRevive } from './host-revive.ts';
@@ -44,6 +44,29 @@ import { makeConversationRow } from 'ac-shell-conversation';
 import { makeSubagentRow } from 'ac-shell-subagent';
 import type { LlmStreamChunk } from 'ac-llm';
 import type { LoopRunRequest, LoopRunResult } from 'ac-agent-loop';
+
+// ============================================================
+// cr-1941：壳侧 logger 的 warn / error 落 stderr 诊断面。骨架 logger-console 行
+// （ConsoleExporter）只写 stdout——宿主 adopted 后 stdout 仅排水不落盘，壳内全部
+// ctx.logger.warn（[archive] 首代不落边界 / 整理轮失败 …）落盘零行、无处可查
+// （真机 01a29c9c：归档未发生，.runtime/logs 三个文件零记录）。stderr 已是宿主
+// 捕获面（orchestrate reportStderr：滚动落 .runtime/logs/shell-<agent>.log +
+// 转宿主控制台），挂一个 exporter 即接通。info / debug 不落——走既有 stdout 面，
+// 不把滚动日志刷成业务流水。levels.default=DEBUG 全放行后按 type 自滤：cordis
+// 把 WARN 编在 INFO 之上（数值更大），缺省 INFO 门会漏掉 warn。
+// ============================================================
+export function installStderrLogExporter(ctx: Context): () => void {
+  const exporter: Exporter = {
+    colors: false,
+    maxLength: 2000,
+    levels: { default: 3 },
+    export: (message) => {
+      if (message.type !== 'warn' && message.type !== 'error') return;
+      process.stderr.write('[shell] ' + message.type + ' ' + message.name + ': ' + Logger.format(exporter, message) + '\n');
+    },
+  };
+  return ctx.logger.exporter(exporter);
+}
 
 // —— idle-exit 四条件探针（协议 D2：收割判据——run / inbox 待消费 / 在途
 // 交互 / 活跃 job 四面全空才可收割；任一在场 = 阻止。软取服务面，缺席 =
@@ -824,6 +847,7 @@ export async function bootShell(
   // 沿用行（IMPORTED_ROWS）按行集清单逐行 ctx.plugin；数据根行 options 显式
   // 注入（preview 数据根隔离红线——不走环境变量缺省）。
   const ctx = new Context();
+  installStderrLogExporter(ctx); // cr-1941：warn / error 落 stderr 诊断面（宿主捕获进 shell-<agent>.log）
   // 行 id → 工具名投影（cr-590 → cr-1022 批2 → cr-1114 批1 活查询化）：
   // boot 一次性回填退役——懒注册行（host-face-client 承诺面 / MCP）追不上
   // 静态快照（cr-1114 根因 1）。承重面改活查询：rowToolFace 回调 use-time
@@ -896,6 +920,9 @@ export async function bootShell(
   registerRowAssembler('archive', (c) => (c as Context).plugin(makeArchiveRow({
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
   })));
+  // 整理轮提交载体行（cr-1932）：session_digest 能力行——archive 骨架行零工具面，
+  // 载体经 discover 只在整理轮进面；摘除 = archive precheck 跳过整理轮
+  registerRowAssembler('session-digest', (c) => (c as Context).plugin(makeSessionDigestRow()));
   // 插件开发行（cr-553）：creator 模板装卸三件套——register 会话级装载
   // 壳内自持；install/uninstall 永久档经邮局信封请求宿主 plugin-registry 行
   registerRowAssembler('plugin-dev', (c) => (c as Context).plugin(makePluginDevRow({
@@ -914,9 +941,9 @@ export async function bootShell(
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
     ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
   })));
-  // 宿主能力面壳侧行（cr-886）：discover 宿主契约 → 代理工具（timer/
-  // update_agent_profile）+ 远程段 + singles/group Shim；invalidate 重拉；
-  // 宿主缺席软降级（零装配——CLI 直连形态现状不变）
+  // 宿主能力面壳侧管道行（cr-886 → cr-1934）：契约缓存 / 对账重建 / 远程段 / singles·group
+  // Shim——零工具面；代理工具（timer / update_agent_profile）由能力行 host-face-tools 经
+  // ctx.hostFace 注册（IMPORTED_ROWS 命中，无需 assembler）。宿主缺席软降级不变。
   registerRowAssembler('host-face-client', (c) => (c as Context).plugin(makeHostFaceClientRow({
     dataRoot: path.resolve(args.dataRoot),
     // cr-1438：本壳服务身份——工具/段的 gate.agents 据此过滤（防骨架行工具全员可见）
@@ -1295,7 +1322,7 @@ export async function bootShell(
   // event 帧（宿主直转同名前端帧——前端归档 pending 收口〔pendingArchiveConv
   // 复位〕与会话流刷新唯一驱动源。D11 迁移曾丢 emit，前端等待永不到来）。
   // 发射失败静默（瞬态）。
-  ctx.on('archive/completed', (payload: { agentId: string; conversationId: string; archived: number }) => {
+  ctx.on('archive/completed', (payload: { agentId: string; conversationId: string; archived: number; reason: ArchiveOutcome }) => {
     if (payload.conversationId === '') return;
     emitStreamFrame({
       stream: payload.conversationId,
