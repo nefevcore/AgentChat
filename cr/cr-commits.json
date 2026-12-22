@@ -1,6 +1,6 @@
 {
- "scannedHead": "89bfc0360c35ec0331fb19198b86d692022007ef",
- "generatedAt": "2026-12-22T15:08:58.187Z",
+ "scannedHead": "c3e9b0beb8efec4af0b20de7916c18c1ccadd91a",
+ "generatedAt": "2026-12-22T15:58:20.010Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13906,6 +13906,11 @@
     "sha": "a9bf68cb7f3022abb9683e3cafd425082e6890ac",
     "date": "2026-12-22",
     "subject": "chore(cr): 台账 cr-1922~cr-1927 攒批 + cr-1926 收口 done + 投影随 62b7fc7e / d703a28a 同步（cr-1926 / cr-1927 功能提交入反向索引；cr-1922~1925 调研 / 重写待其作者——此处只落台账行）"
+   },
+   {
+    "sha": "039d2d104de41454d19df77b8c0e4709e819d4cc",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1928~cr-1950 攒批 + 详情 27 篇 + 投影同步（反向索引覆盖本批 4 个功能提交）"
    }
   ],
   "1925": [
@@ -13949,6 +13954,11 @@
     "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
     "date": "2026-12-22",
     "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   },
+   {
+    "sha": "039d2d104de41454d19df77b8c0e4709e819d4cc",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1928~cr-1950 攒批 + 详情 27 篇 + 投影同步（反向索引覆盖本批 4 个功能提交）"
    }
   ],
   "1929": [
@@ -13987,6 +13997,11 @@
     "sha": "888c8aa0730683060baafb7ce5a34eca771751b2",
     "date": "2026-12-22",
     "subject": "feat(rows): cr-1932/1934/1935/1940/1949 能力行归位——submit / session_digest 回能力行、ac-help 薄行接线、run_code 提交冒泡、工具描述与引导文案"
+   },
+   {
+    "sha": "3046a0530e2124d9d5b05be4b7fc687c046c4e79",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1951 装配与文档——三模板补 invoke 行、row/tool-catalog 重生成（80 行 / 85 工具）、rowset 计数对账、run 级槽位设计档 §5.1 渐进暴露轴、menu-assembly 立法一句、CHANGELOG"
    }
   ],
   "1933": [
@@ -14068,6 +14083,16 @@
     "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
     "date": "2026-12-22",
     "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   },
+   {
+    "sha": "3046a0530e2124d9d5b05be4b7fc687c046c4e79",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1951 装配与文档——三模板补 invoke 行、row/tool-catalog 重生成（80 行 / 85 工具）、rowset 计数对账、run 级槽位设计档 §5.1 渐进暴露轴、menu-assembly 立法一句、CHANGELOG"
+   },
+   {
+    "sha": "c6d49fe709e3f7d0874d4c33e9c4eb9d6134dcf5",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1951 渐进暴露轴——invoke 能力行：tc-base 面 run 事实进面的载体不进 request.tools（拆延迟面经 invoke 按名可达），整理轮 KV 前缀不再因 session_digest 进面重置"
    }
   ],
   "1943": [
@@ -14132,6 +14157,28 @@
     "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
     "date": "2026-12-22",
     "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   },
+   {
+    "sha": "039d2d104de41454d19df77b8c0e4709e819d4cc",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1928~cr-1950 攒批 + 详情 27 篇 + 投影同步（反向索引覆盖本批 4 个功能提交）"
+   }
+  ],
+  "1951": [
+   {
+    "sha": "c3e9b0beb8efec4af0b20de7916c18c1ccadd91a",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1951 登记 + 详情正本（cr/logs/cr-1951.md：问题 / 设计 / 改动面 / 验证 / 边界）"
+   },
+   {
+    "sha": "3046a0530e2124d9d5b05be4b7fc687c046c4e79",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1951 装配与文档——三模板补 invoke 行、row/tool-catalog 重生成（80 行 / 85 工具）、rowset 计数对账、run 级槽位设计档 §5.1 渐进暴露轴、menu-assembly 立法一句、CHANGELOG"
+   },
+   {
+    "sha": "c6d49fe709e3f7d0874d4c33e9c4eb9d6134dcf5",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1951 渐进暴露轴——invoke 能力行：tc-base 面 run 事实进面的载体不进 request.tools（拆延迟面经 invoke 按名可达），整理轮 KV 前缀不再因 session_digest 进面重置"
    }
   ]
  }
