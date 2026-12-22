@@ -38,7 +38,7 @@ cr-1004 把 Agent 装配建为差量代数（全局菜单 + 点名/停用/config
 - **行定义词汇白名单：`id` / `name` / `requires` / `config`（分区归属由所在区隐含）**。tools / packs / bundle 及一切「真值在带内另有所属」的派生词汇一律禁入——基座文档与 patch 的唯一职责是合成最终装配清单，不承担能力目录 / 指纹足迹等第二注册表职能；派生面（工具目录、包足迹）由 gen 链从带内真值生成（注册面 dump、package.json 依赖闭包，见 §四 / §五）。
 - requires 语义 = 完备性校验，非自动注入：合并后校验每行 requires ⊆ 菜单，缺失 = fail-loud（错误行列出缺失行）；菜单不因 requires 静默长行（与「不进即不装」同哲学）——patch 显式携带全部能力级依赖（现状数据零能力→能力边，骨架级依赖恒在场）；requires 是静态闭包校验的本体输入（无运行时真值可抄），推导自包内 inject 导出登记为后继（§六-7）。
 - 骨架行不得注册工具面（tools 基座行属骨架，memory/goal/todo 等工具行属能力层——分层即载体，无需行内字段表达）。**无例外**（cr-1932 2026-12-22 撤回 cr-1918「会话结构性工具」例外，判例翻转被取代——裁决簿〈会话结构性工具归骨架：submit〉）：门禁 = 骨架行 owner 注册工具即报错（apps/shell/tests/reserved-consistency.test.ts boot 全树对照 rowTools）。
-- 会话 / run 条件可见性经 discover 谓词表达；面上下文（ToolFaceContext）携带键形 / 会话身份 / run meta；discover 为纯可见性谓词，模式入口以显式标记（modeEntry）声明（cr-1929 / cr-1930）。
+- 会话 / run 条件可见性经 discover 谓词表达；面上下文（ToolFaceContext）携带键形 / 会话身份 / run meta；discover 为纯可见性谓词，模式入口以显式标记（modeEntry）声明（cr-1929 / cr-1930）。tc-base 面里**只因 run meta 才被发现**的工具不进 request.tools（拆延迟面，经 invoke 能力行按名可达——面字节与无 run 事实基线一致，KV cache 前缀不因机制轮失效；invoke 不在面则照旧投影，fail-safe 到正确）（cr-1951，设计 run-level-slots §5.1）。
 - 真 run / 估算 / SDK 投影 / 自省工具读面同一经 discoverTools（cr-1930 ③）；协议载体的副作用归 run 级投递槽（`run.deliverable`），载体只返 submit 键（cr-1931）。设计见 [run-level-slots-and-row-placement.md](../platform/run-level-slots-and-row-placement.md)。
 - 撞名优先级：骨架 > patch > installed（installed 面护栏沿用 plugin-rows.ts 三判据）。
 

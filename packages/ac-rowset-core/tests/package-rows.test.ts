@@ -15,12 +15,12 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const byId = (rows: Array<{ id: string }>) => [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 describe('cr-1033 包自述能力行聚合', () => {
-  it('聚合面：29 行覆盖全部能力行（id 全集锚定——cr-1118 archive 归基座；cr-1182 datetime 归基座；cr-1791 computer；cr-1793 issue-tools 退役；cr-1932 submit；cr-1932 session-digest；cr-1934 help / host-face-tools——骨架零工具面）', () => {
+  it('聚合面：30 行覆盖全部能力行（id 全集锚定——cr-1118 archive 归基座；cr-1182 datetime 归基座；cr-1791 computer；cr-1793 issue-tools 退役；cr-1932 submit；cr-1932 session-digest；cr-1934 help / host-face-tools；cr-1951 invoke——骨架零工具面）', () => {
     const aggregated = byId(aggregatePackageRows(REPO_ROOT));
-    expect(aggregated).toHaveLength(29);
+    expect(aggregated).toHaveLength(30);
     expect(aggregated.map((r) => r.id)).toEqual([
       'artifacts', 'ask-questions', 'auto-title', 'bench', 'browser', 'computer',
-      'fs-search', 'fs-tools', 'goal', 'harness-tools', 'help', 'host-face-tools', 'math', 'mcp',
+      'fs-search', 'fs-tools', 'goal', 'harness-tools', 'help', 'host-face-tools', 'invoke', 'math', 'mcp',
       'memory', 'messaging-tools', 'plugin-dev', 'restart', 'run-code', 'sap-adt', 'session-digest', 'session-query', 'shell-tools',
       'skill', 'str-replace-editor', 'subagent', 'submit', 'todo', 'web-tools',
     ]);

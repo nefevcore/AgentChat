@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T04:34:27.767Z",
+  "generatedAt": "2026-12-22T15:38:19.551Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2204,6 +2204,30 @@
       "owner": "shell-plugin-dev-row"
     },
     {
+      "name": "invoke",
+      "description": "按名调用本轮解锁的工具：有些工具不在常驻工具列表里，只在本轮按机制指令解锁（如归档整理轮的 session_digest）——它们经本工具按名调用。name = 工具名，args = 该工具的参数对象（参数形状以机制指令为准；不确定时先 help({ names: [name] }) 取用法全文，填错时错误自带用法全文）。常驻工具列表里已有的工具直接调，不经本工具；本轮没有解锁的工具时调用会明确告知。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "要调用的工具名——本轮机制指令点名的解锁工具（无参 help 列目录）"
+          },
+          "args": {
+            "type": "object",
+            "description": "该工具的参数对象（形状按机制指令；不确定时先 help({ names: [name] }) 取用法全文）"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "summary": "按名调用本轮解锁的工具（不在常驻列表、机制指令点名的，如 session_digest）；常驻工具直接调；args = 该工具参数",
+      "owner": "ac-invoke",
+      "discover": false
+    },
+    {
       "name": "job",
       "description": "管理后台任务：list 列出、kill 终止、logs 查看输出（pwsh/bash background / subagent 的任务）。logs 支持 offset 从头部/中段读、grep 过滤行——大日志先 grep 定位再按 offset 分页读。",
       "parameters": {
@@ -2898,7 +2922,7 @@
     },
     {
       "name": "submit",
-      "description": "显式提交本任务产出并结束本轮（任务会话专用：产出由父 Agent / 判定者机器消费）。result = 给消费者的完整答复（结论 + 关键依据；长报告 / 清单给文件指引）；status：completed 做完 / blocked 受阻（result 写清卡在哪、缺什么、建议下一步）；artifacts = 产出物坐标（文件路径 / 链接）。提交后 run 立即收束、无补充机会——确认 result 完整再调；不调 submit 的收束会被标为「未提交」、按草稿对待。",
+      "description": "显式提交本任务产出（任务会话专用：产出由父 Agent / 判定者机器消费）。result = 给消费者的完整答复（结论 + 关键依据；长报告 / 清单给文件指引）；status：completed 做完 / blocked 受阻（result 写清卡在哪、缺什么、建议下一步）；artifacts = 产出物坐标（文件路径 / 链接）。提交后产出即登记——有补充可以再提交一次（内容合并汇总，不覆盖），没有就用一句话收束；不调 submit 的收束会被标为「未提交」、按草稿对待。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3290,6 +3314,9 @@
     ],
     "help": [
       "help"
+    ],
+    "invoke": [
+      "invoke"
     ],
     "math": [
       "math"
@@ -3820,6 +3847,16 @@
         },
         {
           "owner": "root",
+          "prepend": false,
+          "global": false
+        }
+      ]
+    },
+    {
+      "name": "loop/steer-leftover",
+      "listeners": [
+        {
+          "owner": "shell-conversation-row",
           "prepend": false,
           "global": false
         }

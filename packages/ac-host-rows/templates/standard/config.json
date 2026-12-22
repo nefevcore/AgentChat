@@ -19,6 +19,7 @@
     "submit",
     "session-digest",
     "help",
+    "invoke",
     "host-face-tools"
   ],
   "levels": {

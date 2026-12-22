@@ -26,10 +26,10 @@ const skeletonDefs = skeletonRows.map(toDef);
 const capabilityDefs = capabilityRows.map(toDef);
 
 describe('行集目录对账（manifest R8 恒等式）', () => {
-  it('总行数 79 = 宿主 31 + 壳 48（cr-1121：host-face 贡献行 +2；cr-1165：fs-source 采集行；cr-1066：permission-gate 骨架新增；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse 骨架新增；cr-1404：inbound + inbound-face 宿主行；cr-1653 file-snapshots 转正；cr-1791 computer 能力行；cr-1793 issue-tools 退役；cr-1803 workspace 宿主薄面行；cr-1932 submit 撤骨架→能力行 + session-digest；cr-1934 help / host-face-tools 能力行）', () => {
-    expect(catalog.rows).toHaveLength(79);
+  it('总行数 80 = 宿主 31 + 壳 49（cr-1121：host-face 贡献行 +2；cr-1165：fs-source 采集行；cr-1066：permission-gate 骨架新增；cr-1158 net-monitor；cr-1182 datetime 归骨架 + env-pulse 骨架新增；cr-1404：inbound + inbound-face 宿主行；cr-1653 file-snapshots 转正；cr-1791 computer 能力行；cr-1793 issue-tools 退役；cr-1803 workspace 宿主薄面行；cr-1932 submit 撤骨架→能力行 + session-digest；cr-1934 help / host-face-tools 能力行；cr-1951 invoke 能力行）', () => {
+    expect(catalog.rows).toHaveLength(80);
     expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(31);
-    expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(48);
+    expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(49);
   });
 
   it('每树内 id 唯一（跨树同名 = 基座双计，合法）', () => {

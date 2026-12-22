@@ -459,6 +459,16 @@
       "path": "packages/ac-host-face-client"
     },
     {
+      "id": "invoke",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "渐进调用（invoke：tc-base 面按名调用本轮解锁的延迟面工具——discover 按 run 事实发现的载体〔整理轮 session_digest / 契约指名 submit〕不进 tools 数组、经本行可达，KV cache 前缀不因机制轮失效；摘除 = 载体照旧进 tools 数组〔前缀失效一次，不丢功能〕；cr-1951）",
+      "requires": [
+        "tools"
+      ],
+      "path": "packages/ac-invoke"
+    },
+    {
       "id": "math",
       "tree": "shell",
       "zone": "capability",

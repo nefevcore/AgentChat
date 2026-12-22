@@ -6,6 +6,14 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Added（tc-base 渐进暴露轴：invoke 能力行——整理轮 KV 前缀不再因载体进面重置，cr-1951）
+- 问题：cr-1942 稳住了整理轮的 system（冻结前缀），但 tc-base 面还有另一半——`request.tools` 在 system 之后、history 之前序列化，也是 KV cache 前缀的一部分。载体 `session_digest` 按 run meta（`deliverable.via`）进 discover 面 → 整理轮 tools 数组比基线多一项 → 其后整段 history 缓存失效，且整理轮恰在上下文最满时发生（最贵的一次 miss）。progressive-disclosure-plan §2.5 判据「搜索即改 request.tools 没有盈利区间」的被动形态。
+- 设计（run-level-slots §5.1）：面拆两层——`request.tools`（与无 run 事实基线逐字节一致）+ `request.deferred`（延迟面：只因 run meta 才被发现的工具——整理轮 `session_digest` / 非任务会话上契约指名的 `submit`）。拆分单点 `ac-agents` `splitDeferredFace(face, baselineDiscovered)`（基线 = 同上下文去掉 meta 再跑发现步；会话身份照算，任务会话的 submit 不拆）；前提 `invoke ∈ 面`——行未装 / 受限面没收窄到则不拆、载体照旧进 tools（fail-safe：前缀失效一次不丢功能）。tc-programmatic 请求面是入口集 → 不拆，SDK 桥口径不变（cr-1936 / 1942）。
+- 新包 `ac-invoke`（能力行 `invoke`，discover tc-base only，与 help 同口径）：延迟面的执行通道——`invoke({ name, args })` → `ctx.tools.execute`，身份 / 因果链 / 契约 meta / 面上下文原样继承（载体守卫与权限门与宿主同判），内层按宿主桥接子调用落账（`runCodeSubcall` + `<宿主id>#1`，run_code 子调用同形），submit 冒泡先盖子调用名 via（loop 不覆盖，消费方按 `deliverable.via` 校验对得上）；可达集 = `call.deferred` 唯一权威，常驻面工具拒绝并指路直接调，未知名最近名，参数错误报错即文档（内层入口校验）。
+- 配套：契约 `ToolCall.deferred` / `LoopRunRequest.deferred`；loop 透传 + 越面闸可达集 = 请求面 ∪ 延迟面（按名直调载体照常执行，真越面纠错文案点名延迟面）+ `carrierReachable` 读延迟面（否则整理轮无提交会被误判 carrier-absent）；`helpFace` = face ∪ deferred（目录态列得出、全文取得到）；archive `reviewPrompt` 调用方式按模型实际看见的面分三形态指路（invoke 在列表 / 载体直接在列表 / 程序化 SDK 桥）。
+- 装配：保留字表 +`invoke`；`ac-shell-rows` IMPORTED_ROWS 接入；三模板补 `invoke` 行（紧随 help）；存量 agent 补装脚本 `sandbox/rollout-rows-cr1951.mts`（幂等、.bak 留一代，cr-1932 先例同形）；row-catalog 重生成（80 行）。
+- 测试：ac-invoke +4（能力行 / 继承与 via / 可达集四态 / 报错即文档·卸载·载体拒绝）、ac-agents +2（splitDeferredFace / INVOKE_NAME）；rowset-core 计数 80 = 31 + 49、能力行 30；typecheck / check:deps 全绿。
+
 ### Changed（会话头退役前台 / 任务身份徽章——与左栏前台树重复，cr-1911）
 - 前台相关会话（判定会话 / 任务会话）的会话头右侧不再画身份徽章（判定会话「前台」、任务会话「任务」或「票短 id + 票状态」）——左侧前台树置顶判定会话、票叶 → 任务会话已陈述同一信息，头部右侧只留 cr-1792 统一的控件组（视图下拉 / 刷新 / 任务 chip / 占用环 / 更多菜单）。实现：`ac-client-ui-tickets` 撤 `conversation:header-widget#speaker(5)` 贡献（删 `SpeakerChip.vue`，行剩三席，webui.yml v13）；会话身份仍由标题「判定会话 · <判定者>」、介入气泡、输入上下文 chip 承载。信息损失点：票状态不再在头部常显（前台树叶仍在）；无票任务会话头部不再标「任务」。
 

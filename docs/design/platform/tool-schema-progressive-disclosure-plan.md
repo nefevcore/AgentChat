@@ -1,7 +1,7 @@
 # 工具 schema 渐进披露（tool-schema-progressive-disclosure-plan）
 
 > 性质：实施计划——模型可见工具 schema 的瘦身（摘要面）+ `tools_help` 按需披露全文，压低每请求常驻的 schema 占比。
-> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八）；cr-1819 2026-12-17 落地 tc-base 面 P1–P4（§九：压缩投影三面同源 + help 工具 + 报错即文档 + authored summary）；cr-1933/1934 2026-12-22 修订——压缩带前置条件（`disclosureFor`：该面有全文取回通道才压）、help 归位能力行 `ac-help`（独立薄行包，discover tc-base only；ac-tools 回归纯注册中心）、`PROJECTION_EXCLUDE` 退役（SDK 投影过 discoverTools）、list_tools 退役吸收进 help 目录态（开放裁决 3 落定）——设计正本 [run-level-slots-and-row-placement.md](run-level-slots-and-row-placement.md) §五/§六/§八，§九表的 help 行与 SDK 块行按此读。
+> 状态：现行 · cr-1284 2026-11-24 立项（plan）；cr-1801 2026-12-17 落地 P5 的 run_code 限定形态（§八）；cr-1819 2026-12-17 落地 tc-base 面 P1–P4（§九：压缩投影三面同源 + help 工具 + 报错即文档 + authored summary）；cr-1933/1934 2026-12-22 修订——压缩带前置条件（`disclosureFor`：该面有全文取回通道才压）、help 归位能力行 `ac-help`（独立薄行包，discover tc-base only；ac-tools 回归纯注册中心）、`PROJECTION_EXCLUDE` 退役（SDK 投影过 discoverTools）、list_tools 退役吸收进 help 目录态（开放裁决 3 落定）——设计正本 [run-level-slots-and-row-placement.md](run-level-slots-and-row-placement.md) §五/§六/§八，§九表的 help 行与 SDK 块行按此读；**cr-1951 2026-12-22 补渐进暴露轴**（同档 §5.1：tc-base 面 run 事实进面的载体不进 request.tools、经 invoke 能力行按名可达——§2.5「搜索即改 request.tools 无盈利区间」判据的正面形态：面不变、只变可达集）。
 > 读者：实施 superagent E1 前半（工具面渐进披露）的人；动 `ac-tool-disclosure` / `ac-tools` / `ac-run-code-core` / `ac-shell-conversation` 的工具面投影前先读本档。
 
 ## 〇、结论速查

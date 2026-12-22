@@ -1,7 +1,7 @@
 # 工具面的 run 级槽位与行集实现——机制归机制、工具归工具
 
 > 性质：域深设计——工具可见性 / 协议载体 / 自省工具三类「特殊工具」的统一归位模型：run 级槽位（契约声明位 + 单点解释者）与行集实现（骨架 / 能力行的职责边界）。取代 cr-1921～1924 调研轨迹（tool-visibility-dimensions-survey / introspection-tool-ownership-survey，cr-1925 删——事实层发现全部吸收进本文）。
-> 状态：现行 · cr-1925 2026-12-22 成文（合并 cr-1923 可见性维度调研 + cr-1924 自省工具归属调研）；**cr-1932 2026-12-22 项目所有者裁决采纳，cr-1928～1934 同日实施完毕、cr-1937 / cr-1939 审查修正**（§八 裁决落定、§8.1 实施修正）——cr-1918 判例已翻转为被取代
+> 状态：现行 · cr-1925 2026-12-22 成文（合并 cr-1923 可见性维度调研 + cr-1924 自省工具归属调研）；**cr-1932 2026-12-22 项目所有者裁决采纳，cr-1928～1934 同日实施完毕、cr-1937 / cr-1939 审查修正**（§八 裁决落定、§8.1 实施修正）；**cr-1951 2026-12-22 补渐进暴露轴**（§5.1：run 事实进面的工具经 invoke 路由，tools 数组与基线逐字节一致）——cr-1918 判例已翻转为被取代
 > 读者：裁决工具可见性模型与披露层设计的维护者；给新增工具 / 机制选落位的人。
 
 ## 〇、结论速查
@@ -146,6 +146,35 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 
 决策点唯一（`normalizeToolSpecs` 的调用方）；依赖显式；help 回归普通能力行，discover `ctx => ctx.toolMode === 'tc-base'`（依赖 §3.2 ② 入口解耦）。「要不要给判定会话加 help」变成运营者的 token 取舍，不再是正确性前提。
 
+### 5.1 渐进暴露轴：run 事实进面的工具经 invoke 路由（cr-1951 2026-12-22）
+
+**证据**：cr-1942 稳住了整理轮的 system（冻结前缀），但 tc-base 面还有另一半——`request.tools` 在 system 之后、history 之前序列化，也是 KV cache 前缀的一部分。载体 `session_digest` 按 run meta（`deliverable.via`）进 discover 面（§四「载体 discover」行）→ 整理轮的 tools 数组比基线多一项 → 其后整段 history 缓存失效；整理轮恰在上下文最满时发生，是最贵的一次 miss。[tool-schema-progressive-disclosure-plan](tool-schema-progressive-disclosure-plan.md) §2.5 早有判据：面变更的前缀失效 `(M−1)×P̄×hitRatio` 随上下文线性增长，「搜索即改 request.tools」没有盈利区间——机制轮的载体进面是同一病理的被动形态。§8.1 记档的「冻结前缀结构性缺口（指纹无 run 事实维度）」在 tc-base 侧由此根修：**run 事实根本不进 tools 数组**。
+
+**设计——面拆两层；声明在工具上（discover 读 meta），语义在投影单点**：
+
+| 层 | 内容 | 产出 | 消费 |
+|---|---|---|---|
+| `request.tools`（投影面） | 与无 run 事实的基线逐字节一致：会话条件可见的工具（含 invoke / help 自身） | `llmToolFace` = 原两步投影 → `splitDeferredFace(face, baselineDiscovered)`（ac-agents） | provider `tools[]`；loop 越面闸；`disclosureFor` |
+| `request.deferred`（延迟面） | 面中**只因 run meta 才被发现**的工具（`face − baselineDiscovered`）：整理轮 `session_digest`、非任务会话上契约指名的 `submit` | 同一次求值（基线 = 同上下文去掉 meta 再跑发现步；会话身份照算——任务会话的 submit 是会话条件可见，不拆） | loop 透传 `ToolCall.deferred` → invoke 可达集 / help 可见面 / `carrierReachable` |
+
+拆分前提 = `invoke ∈ 投影面`（fail-safe：行未装 / 受限面没收窄到 → 不拆、载体照旧进 tools——前缀失效一次，不丢功能）。模式无关：tc-programmatic 的请求面是入口集（无 invoke）→ 不拆，载体仍经 SDK 桥 `tools.<via>` 可达（cr-1936 / 1942 口径不变）；tc-none 空面。
+
+**invoke（能力行 `ac-invoke`，discover tc-base only）**——延迟面的执行通道，与 help（全文通道）同为 tc-base 面的元工具：
+
+| 件 | 归属 | 说明 |
+|---|---|---|
+| 可达集 | `call.deferred` | 唯一权威，不自算发现步；常驻面工具不经它（拒绝并指路直接调）；未知名给最近名 |
+| 调用 | `invoke({ name, args })` → `ctx.tools.execute` | 身份 / 因果链（origin / sessionOrigin / source）/ 契约 meta / 面上下文原样继承——载体守卫与权限门与宿主同判；内层按宿主桥接子调用落账（`runCodeSubcall` 标记 + `<宿主id>#1`——账本子调用档案 / UI 挂宿主卡，run_code 子调用同形） |
+| submit 冒泡 | invoke | 先盖子调用名 `via`（§四规则），loop 见 via 已在不覆盖——消费方按 `deliverable.via` 校验对得上 |
+| 报错即文档 | ac-tools 执行入口 | 内层 `validateToolArgs` 失败内联载体用法全文（零额外轮次） |
+| 可见性 | 机制行 | 请求行正文写明载体名与调用方式（cr-1942）按模型实际看见的面分三形态指路：invoke 在列表 / 载体直接在列表（降级）/ 程序化 SDK 桥；help 目录态与全文面含延迟面（`helpFace` = face ∪ deferred） |
+| loop 可达集 | 越面闸 | 可达 = 请求面 ∪ 延迟面：模型照指令按名直调载体（宽松 provider）照常执行、不按越面拦截——授权与投影面工具同源（discover ∧ 菜单），只差有没有进 tools 数组；真越面纠错文案点名延迟面 |
+| 载体可达 | `carrierReachable` | 延迟面含 via → 可达（否则整理轮无提交会被误判 carrier-absent） |
+
+**为什么不按 via 分桶冻结前缀**（§8.1 记档的根修方向）：分桶只救 system、救不了 tools；且每多一个 via 多一个桶、每桶各付一次冷前缀。invoke 把「run 事实进面」改成「run 事实进可达集」，面字节与 via 数量无关——机制加载体零前缀代价。
+
+**摘除降级**：摘 invoke 行 → 延迟面不拆、载体照旧进 tools（cr-1951 前行为）；摘 help → 压缩关（§五）；摘 session-digest → archive precheck 跳过整理轮（§2.2）。各自良定义。
+
 **help 的物理落位**：独立薄行包（依赖 ac-tool-disclosure + ac-tools，`ac.rows` 能力行 requires tools）。不并入纯库——零依赖是 R3 与 worker 镜像零膨胀的前提（cr-1819「独立成包」裁决的理由）；不留骨架——§三立法。红利：ac-tools 回归纯注册中心，`index.ts` L25-34 的自注册 / `ctx.get` 自取 / fiber 名桥三件机制随之删。
 
 **双实现是合法的模式投影，不是双源**：注册 help（`call.face` / markdown 全文）与 worker 内置 `tools.help`（宽面 / JSDoc + TS 签名）共享词法（ac-tool-disclosure），渲染形态随消费者、面的来源随模式——与「SDK 索引是面的模式投影」同性质。该锁的不是实现合一，是不变量：**两种 help 描述的集合 = 该模式下模型可调集**（现无交叉测试——cr-1819-help.test 测 helpFace、projection.test 测 buildToolDocs，各测各的）。
@@ -212,7 +241,7 @@ list_tools 重算漏两件事：**会话快照覆写**（读 Agent patch 的 `se
 - **host-face-client 的归位形态**：它不是「注册了两个工具的骨架行」而是「按宿主契约动态注册 N 个代理工具的 RPC 管道」——拆成管道行（骨架：契约缓存 / 对账 / Shim / 段，暴露 `ctx.hostFace` 服务）+ 能力行 `host-face-tools`（同包，`ac.rows`，经管道注册，归属能力行 fiber）。对账重建经 `hostFace.onRebuild` 通知能力行重拉契约；**工具与段的 `gate.agents` 两半都保留**（cr-1937 事实修正——此处曾写「工具侧 gate.agents 退役」，与源码不符：入向通道判定者工具仍靠它按 Agent 收窄，判定者热切换改 gate 即重拉契约；菜单答「装没装能力行」，gate 答宿主侧「只给哪些 Agent」，两轴并存——cr-1438 真正要消的「骨架恒装 ⇒ 全员可见」已随拆行消失）。
 - **cr-1937 审查修正两处**：① 拆行后管道对账只比工具名集——description / parameters / gate 漂移（名集不变）漏检，能力行拿不到新 spec、`tools/source-changed` 的 changed 载荷失真；改比管道快照全 spec（含 gate），基准面 = `ctx.hostFace.currentTools()`。② loop 的载体可达判定（cr-1936）手搓了一份发现步，且漏会话快照收窄——`resolveEffectiveTools`（SDK 投影源）并源迁入 ac-agents，可达 = 「在 SDK 投影里」；loop 可达判定 / run-code 投影注入 / 校验面三处同一函数。
 - **cr-1938 冻结前缀 × run 门控载体**：singles 的 cr-888 前缀快照是**无 run 事实的基线**（`snapshotRequest` 不带 meta，指纹亦无 meta 维度），而载体按 run meta 进 SDK 投影——带投递契约的机制轮（archive 整理轮）吃冻结段时，system 里的 SDK 索引缺 `session_digest`，模型只能靠 `tools.help` 目录态（cr-1935）自己找（真机 01a29c69 实证：多花一步、不 diligente 的模型会按「无此工具」答普通文本——正是 cr-1936 的失败形）。修法：`deliverable.via` 在场的 run 不吃冻结段、按本轮 meta 现场求值；快照基线不动，用户续聊的 KV 前缀不受影响。通则：**run 级事实进面上下文的 run，前缀不能冻结**——冻结的只是「无 run 事实」那一层。
-- **冻结前缀的结构性缺口（记档，未修——cr-1939 审查点明）**：上条是兜底不是根修——根因是快照指纹没有 run 事实维度，run 级门控工具每多一个 `via`，机制轮就多牺牲一次整段 KV 前缀。根修方向 = 指纹加 run 事实维度（按 via 等键分桶缓存），机制轮各吃自己的冻结段；另批裁决。
+- **冻结前缀的结构性缺口（cr-1939 审查点明；cr-1942 / cr-1951 分两半收口）**：上条是兜底不是根修——根因是快照指纹没有 run 事实维度，run 级门控工具每多一个 `via`，机制轮就多牺牲一次整段 KV 前缀。system 半边：cr-1942 契约轮改回吃冻结段、载体声明写进请求行正文（history 内本轮指令）。tools 半边：cr-1951 渐进暴露轴（§5.1）——tc-base 面的 run 事实载体拆延迟面经 invoke 可达，request.tools 与基线逐字节一致；不按 via 分桶（分桶只救 system、救不了 tools，且每桶各付一次冷前缀）。
 - **cr-1939 审查修正二（投递槽落地后的第二轮审查，§四 落地细节）**：
   ① **提交取值规则**：`takeSubmission` 此前取「任意首个 ok 的 submit」且首个为准——同一步 submit 与 session_digest 并发时按调用序碰运气（任务会话里跑整理轮：submit 排前就把 via 盖成 submit，archive 按 via 校验把总结丢弃）；stop:false 登记型「首个为准 ∧ 允许再提交」自相矛盾（后续提交被静默丢弃）。改：via 指名 → 本步优先认命中 via 的提交（`submissionIndexOf` 扩参），无命中回落首个 ok（载体无关的收束语义不变——消费方按 via 校验走回退）；每次登记与前次比 rank（命中 via 高）——高者胜、同级末次为准：stop:true 本步即收束等价「本步为准」，stop:false 末次为准。run_code 宿主桥冒泡子调用 submit 是同一协议低一层（loop 只看到外层结果里那一份）——同规则，此前亦为首个为准。
   ② **投递态判读收口**：设计称 `runDeliveryStateOf` 单点，壳侧任务回执（submitNote）却自判四态文案、账本五态——改回执走 `runDeliveryStateOf`（ac-shell-conversation 新增 ac-ledger-core 依赖），`deliveryNoteOf` 只是态 → 文案的呈现；archive `digestOf` 不是状态判读而是「是不是给我的」的载荷校验（kind + via），不走状态函数——边界写进 `runDeliveryStateOf` JSDoc。五态正名（文档 / JSDoc 误称四态）。`carrierAbsent` 只覆盖「面里根本没有载体」（行未装 / 行集没收窄到 / 门控谓词不发现），**不覆盖**权限门拒绝 / `gate.agents` 未放行——后者归 unsubmitted，消费方别误读成「装配漏了」。
