@@ -1940,4 +1940,10 @@
 - 【cr-1919 2026-12-21 abap-dev 预设模板补 skill 行（技能是基础面）+ __abap_dev__ 活体补装】
 - 【cr-1920 2026-12-21 subagent 工具继承路径对齐文案：不传 tools 时缺省拒 subagent 行（子孙不再可见，run_code 按父工具模式继承——tc-programmatic 子保留入口且 SDK 投影按收窄后行集）；spawn 对错位参数 mode/timeout_s 给纠错 note；spawn/await 文案改「后台子不等 await、await 仅兜底」（真机：await 回执与完成回执双份注入）】
 - 【cr-1921 2026-12-21 调研报告：工具可见性的归属维度——「会话结构性工具」评估（submit 开出的骨架行例外是否立为通则；摆齐 session_digest / help / run_code 等同属性工具的可见性机制与落位分歧，给判据草案与三方向供裁决，不含实施）】
+- 【cr-1922 2026-12-21 调研复评：工具可见性归属维度——事实勘误（restart_* 归能力行 restart；受限面丢骨架工具：子 Agent 面无 session_digest 真机实证）+ 评估结论（乙案成立、声明位归工具定义面谓词而非快照键；session_digest 输入归 run meta、执行归面层；判据收为一问）——供裁决，不含实施】
+- 【cr-1923 2026-12-22 调研再修订：工具面三件通则——①discover 信息面（ToolFaceContext 补键形/会话身份/run meta；入口语义与 discover 解耦；撤回 cr-1922 类别+旁路提议，submit/session_digest 回能力行）②投递要求槽 run.deliverable（kind/via/stop 一槽，载体只返 submit 键；session_digest 迁协议、archive 三件手搓退役）③面投影压缩前置条件（help 在面才压）——供裁决，不含实施】
+- 【cr-1924 2026-12-22 自省类工具（help / list_tools）归属调研：面派生复制点、双实现、五登记面不一致——list_tools 未读 call.face 在快照收窄会话多报；保留字表缺 help/submit/session_digest/restart_*】
+- 【cr-1925 2026-12-22 工具面归属重写：run 级槽位与行集实现——合并 cr-1923 / cr-1924 两篇调研为 run-level-slots-and-row-placement.md，机制归机制、工具归工具，消骨架例外 / 快照 flag / 执行守卫 / 硬编码名单等隐式特殊实现】
+- 【cr-1926 2026-12-22 submit 收束终稿在收束重拉后丢失：视图步投影把提交正文归位末步（前端按「末步正文=终稿」只读末步 content，不读行级）】
+- 【cr-1927 2026-12-22 会话页右键菜单开即被关：kit useContextMenu 的滚动即关把消息区流式贴底 / 回填补挂的程序性 scrollTop 赋值当视口滚动——Agent 回复中 / 切会话回填期右键无菜单；增 closeOnScroll 选项，会话菜单（页面级动作，与落点无关）置 false】
 
