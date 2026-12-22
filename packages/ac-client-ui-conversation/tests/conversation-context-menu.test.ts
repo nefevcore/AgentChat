@@ -37,7 +37,8 @@ describe('会话页右键菜单（cr-1869）', () => {
     expect(header).toMatch(/<ConversationContextMenu\s+ref="contextMenuRef"/);
     expect(header).toContain('contextMenuRef.value?.open(e);');
     expect(ctxMenu).toContain('defineExpose({ open: show });');
-    expect(ctxMenu).toContain('useContextMenu({ width: 220, estHeight: 320, menuRef })');
+    // closeOnScroll:false——消息区流式贴底 / 回填补挂的程序性滚动不得关菜单（cr-1927）
+    expect(ctxMenu).toContain('useContextMenu({ width: 220, estHeight: 320, menuRef, closeOnScroll: false })');
   });
 
   it('原生菜单让位：可编辑目标（输入框 / contenteditable）与选中文本不接', () => {

@@ -6,8 +6,10 @@
 // ConversationView 的 contextmenu 入口）→ 指针落点弹出。清单与窄屏溢出菜单
 // 同源（HeaderMenuItems：刷新 → 视图组 → header-menu 动作项）——宽屏下各域
 // 动作钮在工具条直接可达，右键菜单是同一组动作的第二入口 + 刷新的菜单位。
-// 定位 = kit useContextMenu（Teleport + fixed 视口夹紧、滚动 / resize / ESC
-// 即关）；点外 / 弹层互斥 = kit useClickOutside。触发 = ConversationView 持
+// 定位 = kit useContextMenu（Teleport + fixed 视口夹紧、resize / ESC 即关；滚动
+// 不关——cr-1927：清单是页面级动作、不绑定落点元素，而消息区流式贴底 / 回填补挂
+// 的程序性 scrollTop 赋值持续发 scroll，滚动即关会让本菜单「开即被关」，Agent
+// 回复中右键等于无菜单）；点外 / 弹层互斥 = kit useClickOutside。触发 = ConversationView 持
 // ref 调 open(e)（本件挂在 ConversationHeader——视图选择器模型与 ownerData
 // 在那里）。
 // ============================================================
@@ -34,7 +36,7 @@ const options = computed(() => props.viewSelector?.options ?? []);
 const current = computed(() => props.viewSelector?.current ?? '');
 
 const menuRef = ref<HTMLElement | null>(null);
-const { open: visible, show, close, style: menuStyle } = useContextMenu({ width: 220, estHeight: 320, menuRef });
+const { open: visible, show, close, style: menuStyle } = useContextMenu({ width: 220, estHeight: 320, menuRef, closeOnScroll: false });
 // 点外关闭 + 弹层互斥（kit useClickOutside——无触发器，自身区域只有菜单根）
 useClickOutside(visible, close, (t) => !!menuRef.value?.contains(t));
 /** 选项派发后关层（HeaderOverflowMenu run 同姿势） */

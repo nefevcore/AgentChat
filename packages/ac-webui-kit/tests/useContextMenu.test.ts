@@ -7,7 +7,8 @@
 //   ② 贴视口右缘 / 下缘：x 夹紧、下方不足向上翻（bottom 锚）；
 //   ③ 已开着再右键 = 原菜单重定位（不关不开、不重挂监听）；
 //   ④ 滚动 / resize / ESC 即关，但菜单自身的内部滚动不关（overflow-y:auto 的
-//      scroll 同走 capture 监听——不排除会把菜单滚没）。
+//      scroll 同走 capture 监听——不排除会把菜单滚没）；
+//   ⑤ closeOnScroll:false（cr-1927，页面级清单）：外部滚动不关，resize / ESC 仍关。
 // 挂载姿势：createApp + 极简宿主（组合式须在 setup 内调用；菜单 Teleport
 // 语义与定位无关，此处直接渲染在宿主内）。
 // ============================================================
@@ -19,14 +20,14 @@ const unmounts: Array<() => void> = [];
 afterEach(() => { for (const off of unmounts.splice(0)) off(); document.body.innerHTML = ''; });
 
 type Api = ReturnType<typeof useContextMenu>;
-function mountMenu() {
+function mountMenu(closeOnScroll?: boolean) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const menuRef = ref<HTMLElement | null>(null);
   let api!: Api;
   const Comp = defineComponent({
     setup() {
-      api = useContextMenu({ width: 220, estHeight: 200, menuRef });
+      api = useContextMenu({ width: 220, estHeight: 200, menuRef, closeOnScroll }); // undefined = 缺省 true
       return () => h('div', [
         h('div', { class: 'target', onContextmenu: (e: MouseEvent) => api.show(e) }),
         api.open.value ? h('div', { ref: menuRef, class: 'menu', style: api.style.value }, [h('div', { class: 'menu-scroll' })]) : null,
@@ -116,6 +117,21 @@ describe('useContextMenu（cr-1869）', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
     expect(t.api.open.value).toBe(true);
     t.api.close();
+  });
+
+  it('⑤ closeOnScroll:false（cr-1927 页面级清单）：外部滚动不关；resize / ESC 仍关', async () => {
+    const t = mountMenu(false);
+    contextmenu(t.target(), 100, 100);
+    await nextTick();
+    scroll(document.body);
+    expect(t.api.open.value).toBe(true);
+    window.dispatchEvent(new Event('resize'));
+    expect(t.api.open.value).toBe(false);
+
+    contextmenu(t.target(), 100, 100);
+    await nextTick();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(t.api.open.value).toBe(false);
   });
 });
 
