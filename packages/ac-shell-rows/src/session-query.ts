@@ -262,9 +262,13 @@ export function makeSessionQueryRow(options: SessionQueryRowOptions): Plugin {
                 },
               };
             };
+            // 管理面口径（cr-1934；设计 run-level-slots §六）：注册面全量——有意区别于
+            // 本 run 面（llmToolFace 经 discover / 行集 / 模式收窄）。自省「我此刻能调什么」
+            // 走 help 无参目录态（读 call.face）；注册面 / 面两口径并排暴露时模型会把差异
+            // 读成「SDK 漏了」（editor 12-19 现场），故显式标注口径。
             const assembly = () => {
               const names = ctx.tools.list().map((t: { name: string }) => t.name).sort();
-              return { tool_count: names.length, tools: names };
+              return { tool_count: names.length, tools: names, scope: 'registered', note: '注册面（本 Agent 进程已注册的全部工具），非本 run 工具面——本 run 可调集经菜单 / discover / 模式收窄，见 help 无参目录态' };
             };
             const sessionsOf = () => {
               const dir = path.join(agentDir, 'sessions');

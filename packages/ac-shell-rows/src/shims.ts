@@ -34,7 +34,7 @@ function isUnderRoot(target: string, root: string): boolean {
 export class AgentsShim extends Service {
   private dataRoot: string;
   /** 行 id → 工具名投影（cr-593 → cr-1114 批1 活查询化）：AgentConfig.rows
-   * 盘上词形是行 id，主线消费面（collab list_tools / read_agent_info 等
+   * 盘上词形是行 id，主线消费面（collab read_agent_info 等
    * 按 config.rows 过滤注册工具名）拿原词形 = 词形断裂（行 id 落空、
    * 恰同名者幸存）。垫片 = 盘上词汇 → 主线服务词汇的翻译边界（与
    * conversation 服务 toolFaceOf 同展开语义；use-time 现算——懒注册行

@@ -179,6 +179,37 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
+  // cr-1942（取代 cr-1938 的「契约轮不吃冻结前缀」）：冻结前缀 = 无 run 事实的基线，带投递契约的机制轮
+  //（archive 整理轮 meta.deliverable.via=session_digest）**同样吃冻结段**——system 字节与基线轮一致，KV cache
+  // 前缀命中；读 run meta 的段在契约轮按快照（基线值）出，载体可见性归机制入站指令（归档请求行正文写明
+  // 载体名与调用方式）。cr-1938 现场求值形态实测 cacheHit=0（system 在 history 之前，改 system = 其后
+  // history 缓存一并失效）。
+  it('cr-1942：带投递契约的机制轮吃冻结前缀——system 与基线轮字节一致；快照不变、下一用户轮仍冻结', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
+    try {
+      // 读 run 事实的段（PTC_SDK 投影轴同形——载体按 meta.deliverable.via 进出）
+      const carrierText = (req: { meta?: Record<string, unknown> }) => '载体面:' + ((req.meta?.deliverable as { via?: string } | undefined)?.via ?? 'none');
+      ctx.agentLoop.registerPromptSection({ name: 'GUIDELINES_ASK', text: carrierText }, 'test');
+      await conv.receiveEnvelope(msg(SID, 'r1', '第一问'), { fresh: true });
+      expect(sysPrompts[0]).toContain('载体面:none');
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.find((s) => s.name === 'GUIDELINES_ASK')!.text).toBe('载体面:none');
+      // 整理轮形态：事件信封 payload.meta 带 deliverable（archive requestReview 的 deliver 同形）
+      await conv.receiveEnvelope(makeEventEnvelope({ uuid: SID, requestId: 'archive-run-1', to: 'alpha', origin: 'archive', text: '整理', delivery: 'steer', payload: { meta: { origin: 'archive', deliverable: { kind: 'summary', via: 'session_digest', stop: true } } } }), { fresh: true });
+      // 契约轮 system = 基线轮 system（逐字节）——读 run meta 的段不吃本轮值，前缀稳定
+      expect(sysPrompts[1]).toBe(sysPrompts[0]);
+      expect(sysPrompts[1]).toContain('载体面:none');
+      // 快照基线不动（指纹无 meta 维度，契约轮不重算不重写）；下一用户轮仍吃冻结前缀
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.find((s) => s.name === 'GUIDELINES_ASK')!.text).toBe('载体面:none');
+      await conv.receiveEnvelope(msg(SID, 'r2', '第二问'), { fresh: true });
+      expect(sysPrompts[2]).toBe(sysPrompts[1]);
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+
   it('③ 重算：仅 provider/model 变化触发快照重写（缓存域必死白纸）；非 model 变化不重写', async () => {
     seedAgent('alpha');
     seedSingles(SID);

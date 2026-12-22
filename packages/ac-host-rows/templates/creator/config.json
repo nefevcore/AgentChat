@@ -16,7 +16,11 @@
     "skill",
     "mcp",
     "plugin-dev",
-    "restart"
+    "restart",
+    "submit",
+    "session-digest",
+    "help",
+    "host-face-tools"
   ],
   "levels": {
     "browser": "observe"

@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listChildIds, readAgentConfig, readPluginConfigsAt, childIsArchived, ARCHIVED_FILE, writePluginConfigAt, resolveToolNames } from 'ac-agents-core';
 import { isSingleSessionId, metaSessionsDir, userMetaFile, readLedger, readDomainFacts } from 'ac-ledger';
-import { runSubmissionOf, type RunSubmission } from 'ac-ledger-core';
+import { runDeliveryStateOf, type RunDeliveryState } from 'ac-ledger-core';
 import { fitInstalledRows, type RowDescriptor } from 'ac-rowset-core';
 import { effectiveToolMode } from 'ac-agents';
 import { filterSpawnTools, inheritSpawnTools, convInheritOf } from './inherit.ts';
@@ -91,34 +91,42 @@ export interface SessionInstanceEntry {
 
 /** 终稿回执（sync/await 面）。cr-1918 提交态：submitted = 子是否经 submit 显式交付
  *  （run-end 行 submission 在场）——false 即「completed 但未提交」，产出按草稿对待；
- *  status / artifacts 随提交载荷带出（blocked = 受阻，artifacts = 产出物坐标）。 */
+ *  status / artifacts 随提交载荷带出（blocked = 受阻，artifacts = 产出物坐标）。
+ *  cr-1945：delivery = 投递态五词（runDeliveryStateOf 单点，与账本读面 / 任务回执同源）——
+ *  载体缺席（子会话无 submit 面）不再读成「未调 submit」；submitted 布尔保留为旧简写。 */
 export interface SubagentReply {
   childId: string;
   text: string;
   submitted: boolean;
+  delivery: RunDeliveryState;
   status?: 'completed' | 'blocked';
   artifacts?: string[];
 }
 
-/** 终稿行 + 同 run 的提交载荷 → 回执（盘读面单源） */
-function replyOf(childId: string, text: string, submission: RunSubmission | undefined): SubagentReply {
+/** 终稿行 + 同 run 的 run-end 行（submission + deliverable）→ 回执（盘读面单源） */
+function replyOf(childId: string, text: string, end: { deliverable?: unknown; submission?: unknown } | undefined): SubagentReply {
+  const sub = end?.submission as { status?: unknown; artifacts?: unknown } | undefined;
+  const delivery = runDeliveryStateOf(end);
   return {
     childId,
     text,
-    submitted: submission !== undefined,
-    ...(submission?.status === 'blocked' ? { status: 'blocked' } : {}),
-    ...(submission?.artifacts !== undefined ? { artifacts: submission.artifacts } : {}),
+    submitted: delivery === 'submitted' || delivery === 'blocked',
+    delivery,
+    ...(sub?.status === 'blocked' ? { status: 'blocked' } : {}),
+    ...(Array.isArray(sub?.artifacts) ? { artifacts: sub.artifacts.filter((x): x is string => typeof x === 'string') } : {}),
   };
 }
 
-/** 工具返回值的 result 投影（四处同形）：提交态随行——未提交带引导，调用方不猜 */
+/** 工具返回值的 result 投影（四处同形）：投递态随行——未提交带引导，载体缺席如实说，调用方不猜 */
 function resultOf(reply: SubagentReply): Record<string, unknown> {
   return {
     text: reply.text,
     submitted: reply.submitted,
+    delivery: reply.delivery,
     ...(reply.status !== undefined ? { status: reply.status } : {}),
     ...(reply.artifacts !== undefined ? { artifacts: reply.artifacts } : {}),
-    ...(!reply.submitted ? { note: '子 Agent 收束时未调 submit（未显式提交）——以上内容未经它确认，按草稿对待；需要确认交付就 send 续问并要求完成后 submit' } : {}),
+    ...(reply.delivery === 'unsubmitted' ? { note: '子 Agent 收束时未调 submit（未显式提交）——以上内容未经它确认，按草稿对待；需要确认交付就 send 续问并要求完成后 submit' } : {}),
+    ...(reply.delivery === 'carrier-absent' ? { note: '子 Agent 会话无提交面（未装 submit 能力行）——以上内容为普通终稿，不是子 Agent 经 submit 确认的交付' } : {}),
   };
 }
 
@@ -394,8 +402,8 @@ export class ShellSubagentService extends Service {
       // 保留（PERSONA 静音——服务方壳读面命中后同样会置）
       meta: {
         origin: 'task',
-        // cr-1918：被委派 Agent 的任务会话同样需显式产出（服务方壳 recordSessionOrigin 落快照）
-        submit: true,
+        // cr-1932：任务会话的投递契约由服务方壳按会话身份派生（sessionOrigin=task →
+        // run.deliverable{kind:'result', via:'submit'}），不再随信封写快照 flag
         ...(input.system !== undefined ? { systemOverride: true, system: input.system } : {}),
         // 快照面（cr-1403 P1.5 ③）：模型/审批/行集/层级随首信封跨壳——
         // 服务方壳 recordSessionOrigin 落快照，effectiveConfigOf 合成装配面
@@ -595,8 +603,7 @@ export class ShellSubagentService extends Service {
     // ① 配置快照（含 origin='subagent' —— isInProcessTask 的盘面判据）
     conversation.writeSessionSnapshot(uuid, {
       origin: 'subagent',
-      // cr-1918：任务会话恒需显式产出（父 Agent 是机器消费者）——submit 行并入工具面
-      submit: true,
+      // cr-1932：投递契约按会话身份派生（driveRun），快照不再携带 submit flag
       // cr-1846：发起会话键随快照落盘（恒写——sync / waitMs 形态虽不投回执，
       // 清单「按发起会话过滤」仍要认它；此前只在内存 originCache，壳换代 /
       // 宿主盘读都拿不到）
@@ -1046,9 +1053,9 @@ export class ShellSubagentService extends Service {
   private settledRowsIn(dir: string, childId: string, owner: string | undefined): SubagentReply[] {
     // run-end 行不在 LedgerRow 的类型面（读侧窄化）；盘面实有——按宽松形状读
     const rows = readLedger(dir).rows as unknown as Array<Record<string, unknown>>;
-    const ends = new Map<string, RunSubmission | undefined>();
+    const ends = new Map<string, Record<string, unknown>>();
     for (const r of rows) {
-      if (r.type === 'run-end' && typeof r.run === 'string') ends.set(r.run, runSubmissionOf((r as { submission?: unknown }).submission));
+      if (r.type === 'run-end' && typeof r.run === 'string') ends.set(r.run, r); // 整行：deliverable + submission 由 replyOf 归一
     }
     return rows
       .filter((r) => r.role === 'agent' && typeof r.run === 'string' && r.run !== '')

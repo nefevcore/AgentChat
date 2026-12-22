@@ -32,7 +32,7 @@ beforeEach(() => {
   // agent 域会话：含 message / step / run-end / context 四类行
   writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-1', 'messages.jsonl'), [
     { seq: 1, type: 'message', role: 'agent', agent_id: 'worker', content: '第一条', timestamp: 1000 },
-    { seq: 2, type: 'step/content', text: '中间步' },
+    { seq: 2, type: 'step/content', run: 'run-9', text: '中间步' },
     { seq: 3, type: 'context', agent_id: 'worker', content: '注入材料', timestamp: 2000 },
     { seq: 4, type: 'message', role: 'agent', agent_id: 'worker', content: '桌面清单整理完了', timestamp: 3000 },
     { seq: 5, type: 'run-end', run: 'run-9', finish: 'completed', runMs: 1234, timestamp: 4000, usage: { steps: 7 } },
@@ -83,26 +83,55 @@ describe('cr-1453 会话目录解析', () => {
 });
 
 describe('cr-1453 历史投影', () => {
-  it('只出会话发言；机制行与步进/run-end 不混入', () => {
+  it('include_meta=false 只出会话发言；机制行 / 步内发言 / run-end 不混入', () => {
     const { rows } = readConversationFile(resolveConversationDirs(root, 'conv-1')[0]);
-    const history = projectHistory(rows);
+    const history = projectHistory(rows, false);
     expect(history.map((h) => h.content)).toEqual(['第一条', '桌面清单整理完了']);
     expect(history[0].speaker).toBe('worker');
     expect(history[0].at).toBe(new Date(1000).toISOString());
     expect(history[0].index).toBe(1);
   });
 
-  it('include_meta 带上 context 行', () => {
+  it('cr-1950 include_meta 缺省开：context + 步内发言（step/content）都出，index 连续', () => {
     const { rows } = readConversationFile(resolveConversationDirs(root, 'conv-1')[0]);
-    const history = projectHistory(rows, true);
-    expect(history.map((h) => h.kind)).toEqual(['message', 'context', 'message']);
+    const history = projectHistory(rows);
+    expect(history.map((h) => h.kind)).toEqual(['message', 'content', 'context', 'message']);
+    expect(history.map((h) => h.index)).toEqual([1, 2, 3, 4]);
+    expect(history[1]!.content).toBe('中间步');
   });
 
-  it('lastRunOf 取最近一次收束（finish 是「跑完没有」的判据）', () => {
+  it('cr-1950 步内发言的 speaker 按同 run 的发言行回填（行本身无 agent_id）；回填不到标 agent 不标 system', () => {
+    writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-6', 'messages.jsonl'), [
+      { seq: 1, type: 'message', role: 'agent', agent_id: 'worker', run: 'run-x', content: '终稿', timestamp: 1000 },
+      { seq: 2, type: 'step/content', run: 'run-x', text: '提交后的补充', timestamp: 1500 },
+      { seq: 3, type: 'step/content', text: '无 run 的旁白', timestamp: 1600 },
+      { seq: 4, type: 'step/reasoning', run: 'run-x', text: '思考不进读面' },
+      { seq: 5, type: 'step/tool-call', run: 'run-x', name: 'submit' },
+    ]);
+    const { rows } = readConversationFile(resolveConversationDirs(root, 'conv-6')[0]);
+    const h = projectHistory(rows);
+    expect(h.map((x) => [x.kind, x.speaker, x.content])).toEqual([
+      ['message', 'worker', '终稿'],
+      ['content', 'worker', '提交后的补充'],
+      ['content', 'agent', '无 run 的旁白'],
+    ]);
+  });
+
+
+  it('lastRunOf 取最近一次收束（finish 是「跑完没有」的判据）；cr-1944：投递态五词随行（无契约 none / 已提交 / 载体缺席）', () => {
     const conv1 = lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-1')[0]).rows);
-    expect(conv1).toMatchObject({ run: 'run-9', finish: 'completed', runMs: 1234, steps: 7 });
+    expect(conv1).toMatchObject({ run: 'run-9', finish: 'completed', runMs: 1234, steps: 7, delivery: 'none', submitted: false });
     const conv2 = lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-2')[0]).rows);
-    expect(conv2).toMatchObject({ run: 'run-10', finish: 'error' });
+    expect(conv2).toMatchObject({ run: 'run-10', finish: 'error', delivery: 'none' });
+    writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-5', 'messages.jsonl'), [
+      { seq: 1, type: 'run-end', run: 'run-c', finish: 'completed', deliverable: { kind: 'result', via: 'submit', carrierAbsent: true }, timestamp: 1000 },
+    ]);
+    expect(lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-5')[0]).rows)).toMatchObject({ run: 'run-c', delivery: 'carrier-absent', submitted: false });
+    writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-5', 'messages.jsonl'), [
+      { seq: 1, type: 'run-end', run: 'run-c', finish: 'completed', deliverable: { kind: 'result', via: 'submit' }, timestamp: 1000 },
+      { seq: 2, type: 'run-end', run: 'run-d', finish: 'completed', deliverable: { kind: 'result', via: 'submit' }, submission: { result: 'x', status: 'blocked' }, timestamp: 2000 },
+    ]);
+    expect(lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-5')[0]).rows)).toMatchObject({ run: 'run-d', delivery: 'blocked', submitted: true, status: 'blocked' });
   });
 });
 
@@ -112,7 +141,7 @@ describe('cr-1622 收束切片回读（对账补结的读面）', () => {
       { seq: 1, type: 'message', role: 'agent', run: 'run-a', content: '跑的中途发言', timestamp: 1000 },
       { seq: 2, type: 'step/tool-call-result', run: 'run-a', toolCallId: 'tc', result: { ok: true } },
       { seq: 3, type: 'message', role: 'agent', run: 'run-a', content: '周报好了', timestamp: 2000 },
-      { seq: 4, type: 'run-end', run: 'run-a', finish: 'completed', usage: { steps: 2 }, envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'], timestamp: 3000 },
+      { seq: 4, type: 'run-end', run: 'run-a', finish: 'completed', usage: { steps: 2 }, envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'], deliverable: { kind: 'result', via: 'submit' }, submission: { result: '周报好了', status: 'completed', via: 'submit' }, timestamp: 3000 },
       // error 切片：终稿行 + context/error 行 + run-end 行（writer.settle 同批）
       { seq: 5, type: 'message', role: 'agent', run: 'run-b', content: '', timestamp: 4000 },
       { seq: 6, type: 'context', role: 'context', source: 'error', run: 'run-b', content: 'boom', timestamp: 4000 },
@@ -122,7 +151,8 @@ describe('cr-1622 收束切片回读（对账补结的读面）', () => {
       { seq: 9, type: 'run-end', run: 'cmp-1', finish: 'completed', timestamp: 6000 },
     ]);
     expect(runEndsOf(root, 'conv-3')).toEqual([
-      { run: 'run-a', finish: 'completed', usage: { steps: 2 }, text: '周报好了', envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'] },
+      // cr-1944：提交载荷 + 契约回声随切片带出（对账补结重放 run/settled 帧时投递态不丢）
+      { run: 'run-a', finish: 'completed', usage: { steps: 2 }, text: '周报好了', envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'], deliverable: { kind: 'result', via: 'submit' }, submission: { result: '周报好了', status: 'completed', via: 'submit' } },
       { run: 'run-b', finish: 'error', text: '' },
       { run: 'cmp-1', finish: 'completed' },
     ]);

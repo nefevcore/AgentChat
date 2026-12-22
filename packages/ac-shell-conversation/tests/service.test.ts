@@ -1002,7 +1002,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       inject: ['tools'],
       apply(c: Context) {
         c.tools.register({ name: 'read', description: '读文件', parameters: { type: 'object' }, async execute() { return { ok: true }; } });
-        c.tools.register({ name: 'run_code', description: '跑代码', parameters: { type: 'object' }, discover: () => true, async execute() { return { ok: true }; } });
+        c.tools.register({ name: 'run_code', description: '跑代码', parameters: { type: 'object' }, modeEntry: 'tc-programmatic', discover: () => true, async execute() { return { ok: true }; } });
       },
     } as never, undefined as never);
     fibers.push(toolFiber);
@@ -1020,12 +1020,10 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     try {
       await seedTools(ctx, fibers);
       expect(conv.toolsCatalog().map((t) => ({ name: t.name, owner: t.owner }))).toEqual([
-        { name: 'help', owner: 'ac-tools' }, // 骨架行自注册的按需披露工具（cr-1819）
+        // 骨架零工具面（cr-1934）：ac-tools 不再自注册 help——本树只装测试工具行
         { name: 'read', owner: 'test-tool-row' },
         { name: 'run_code', owner: 'test-tool-row' },
       ]);
-      // 播种 Agent 的 rows 是白名单（不含骨架行 tools）→ help 随面消失（设计如此：
-      // 真实装配态 AgentConfig.rows 缺席 = 全注册面，help 恒在）；本例只验常规面
       expect(conv.toolDefs()).toEqual({
         names: ['read'],
         defs: [{ name: 'read', description: '读文件', parameters: { type: 'object' } }],
@@ -3269,6 +3267,71 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
       await server.close();
     }
   }, 20_000);
+  // cr-1946：真机 2026-12-22 19:49——归档整理轮 tools.session_digest 提交即收束（一步即停，
+  // 没有「steer 落空转投」的收束点），结束通知在工具执行的 2 秒窗口里 steer 进去：loop 受理成功、
+  // 没有下一个模型步消费 → 随 finally 的 dropped 只发观测、零订阅方 = 从未落账从未重投。
+  // 修：loop 封口时仍在队列的注入 → loop/steer-leftover；壳侧按 requestId 取回 inbox durable
+  // 信封重走 receiveEnvelope（此刻门仍由本 run 持有 → queue 落 turnQueue），本次链跑消费。
+  it('cr-1946：submit 收束的 run 内受理的 steer → leftover 转投 → 链跑起新轮消费（落账一次、inbox 清空、不双投）', async () => {
+    seedAgent('alpha', { model: 'mock-submit-1' }); // digest 工具挂 math 行（SHELL_ROWS 内——rowToolFace 映射进面）
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    try {
+      const llm = ctx.get('llm', false) as unknown as {
+        register(name: string, factory: () => { stream(): AsyncGenerator<Record<string, unknown>> }, opts: { models: string[] }): void;
+      };
+      let turn = 0;
+      llm.register('mock-submit', () => ({
+        stream: async function* () {
+          // 首轮：调 digest 工具（提交即停）；转投轮：mock 正常回声（模型看到通知正文）
+          if (turn++ === 0) {
+            yield { delta: '', toolCalls: [{ index: 0, id: 'c1', name: 'math' }] };
+            yield { delta: '', toolCalls: [{ index: 0, argumentsDelta: '{}' }] };
+            yield { delta: '', stopReason: 'tool_calls' };
+            return;
+          }
+          yield { delta: '[回复 通知已消费]' };
+          yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
+        },
+      }), { models: ['mock-submit-1'] });
+      ctx.tools.register({
+        name: 'math', // 测试树无 ac-math 行——注册中心里这个名字空着，借用 math 行进面
+        execute: async () => {
+          // 工具执行期间到达的结束通知（真机：inbound 行 requestDigest 投 steer）
+          const out = await conv.receiveEnvelope(makeEventEnvelope({
+            uuid: UUID, requestId: 'inbound-digest-1', to: 'alpha', origin: 'inbound', text: '【结束通知】worker 已收束', delivery: 'steer',
+            payload: { meta: { inboundRequestId: 'd-1' } },
+          }), { fresh: true });
+          expect(out).toBe('steered');
+          return { ok: true, submit: { result: '总结', status: 'completed' } };
+        },
+      });
+      const leftoverSeen: string[] = [];
+      ctx.on('loop/steer-leftover', (_a: string | undefined, convId: string | undefined, _r: string | undefined, items: Array<{ meta?: { requestId?: string } }>) => {
+        for (const it of items) leftoverSeen.push(convId + ':' + String(it.meta?.requestId));
+      });
+      // 整理轮（带投递契约的机制事件——与 archive requestReview 同形）
+      void conv.receiveEnvelope(makeEventEnvelope({
+        uuid: UUID, requestId: 'archive-run-1', to: 'alpha', origin: 'archive', text: '[归档整理] 请提交总结',
+        payload: { meta: { deliverable: { kind: 'summary', via: 'math', stop: true } } },
+      }), { fresh: true });
+      for (let i = 0; i < 100 && !conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 10));
+      // 工具执行前先等它进 execute（release 门不用于此——digest 内部同步完成；此处等 leftover 事件）
+      for (let i = 0; i < 200 && leftoverSeen.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(leftoverSeen).toEqual([UUID + ':inbound-digest-1']);
+      // 链跑：转投的排队信被消费为新 run（mock 第二轮回声带通知正文）
+      for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(conv.isBusy()).toBe(false);
+      const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
+      expect(rows.filter((r) => r.requestId === 'inbound-digest-1')).toHaveLength(1); // 落账一次
+      expect(rows.find((r) => r.requestId === 'inbound-digest-1')).toMatchObject({ role: 'context', source: 'event' });
+      expect(rows.some((r) => r.run === 'run-inbound-digest-1' && r.role === 'agent')).toBe(true); // 新 run 真跑
+      expect(rows.some((r) => r.run === 'run-archive-run-1' && (r as { type?: string; submission?: unknown }).type === 'run-end' && (r as { submission?: unknown }).submission !== undefined)).toBe(true); // 整理轮按提交收束
+      expect((ctx.get('ledger', false) as unknown as { inboxRead(u: string, id: string): unknown }).inboxRead(UUID, 'inbound-digest-1')).toBeNull(); // inbox 清空
+    } finally {
+      await dispose(fibers);
+    }
+  }, 20_000);
+
   it('常规信不受影响：仍按发言行落账（role=agent、归属 sender）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
@@ -3816,50 +3879,114 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 30_000);
 
-  it('cr-1918：writeSessionSnapshot 合并语义——部分键补写不吃既有键（toolMode / submit / tools 原样保留；在场键覆盖）', async () => {
+  it('cr-1918/cr-1932：writeSessionSnapshot 合并语义——部分键补写不吃既有键（toolMode / deliverable / tools 原样保留；在场键覆盖）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
       const S = '0198d2c1-7a2e-7d1e-9f0a-a191800000002';
-      conv.writeSessionSnapshot(S, { origin: 'inbound', toolMode: 'tc-base', submit: true, tools: ['fs-tools'], model: 'mock-1' });
+      conv.writeSessionSnapshot(S, { origin: 'inbound', toolMode: 'tc-base', deliverable: { kind: 'result', via: 'submit' }, tools: ['fs-tools'], model: 'mock-1' });
       conv.writeSessionSnapshot(S, { tools: ['shell-tools'] }); // 判定会话 toolsOverride 同形：只带变化的键
       const snap = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', S, 'session.json'), 'utf-8')) as Record<string, unknown>;
-      expect(snap).toMatchObject({ origin: 'inbound', toolMode: 'tc-base', submit: true, tools: ['shell-tools'], model: 'mock-1' });
+      expect(snap).toMatchObject({ origin: 'inbound', toolMode: 'tc-base', deliverable: { kind: 'result', via: 'submit' }, tools: ['shell-tools'], model: 'mock-1' });
+      expect(snap).not.toHaveProperty('submit'); // cr-1918 快照 flag 退役（cr-1932）
+      // cr-1936：会话级 deliverable 只对 inbound 来由固化——direct 首信带 meta.deliverable（归档整理轮
+      // 事件形态）不钉进快照（真机实证：summary 契约被钉进 direct 会话 session.json 永久生效）
+      const D = '0198d2c1-7a2e-7d1e-9f0a-a193600000001';
+      await conv.receiveEnvelope(makeEnvelope({ uuid: D, requestId: 't1936', sender: 'user', to: 'alpha', kind: 'message',
+        payload: { text: '整理', meta: { origin: 'direct', deliverable: { kind: 'summary', via: 'session_digest' } } } }), { fresh: true });
+      const dsnap = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', D, 'session.json'), 'utf-8')) as Record<string, unknown>;
+      expect(dsnap.origin).toBe('direct');
+      expect(dsnap).not.toHaveProperty('deliverable');
       conv.writeSessionSnapshot(S, { origin: 'archive' } as never); // 非会话来由词：不落也不抹既有身份
       expect(JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', S, 'session.json'), 'utf-8')).origin).toBe('inbound');
     } finally { await dispose(fibers); }
   });
 
-  it('cr-1918：快照 submit:true → 工具面并入 submit 行（已注册才可见，无声明会话不并入）；未提交收束 → 回执带「未显式提交」、run-end 无 submission', async () => {
+  it('cr-1932（承 cr-1918）：任务会话的 submit 可见性经 discover 读会话身份（估算面可见、非任务会话不见）；未提交收束 → 回执带「未显式提交」、run-end 落 deliverable 回声无 submission；载体缺席 → 回执另一态 + carrierAbsent', async () => {
     seedAgent('alpha');
     const chatTools: string[][] = [];
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
     try {
-      // 本树不装 ac-submit——按 ToolResult.submit 契约同形 mock（可见性判据是注册面）
-      ctx.tools.register({ name: 'submit', execute: (args) => ({ ok: true, submit: { result: String(args.result ?? ''), status: 'completed' } }) });
-      const INIT = 'u-cr1918-init';
-      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a191800000001';
-      conv.writeSessionSnapshot(TASK, { origin: 'subagent', submit: true });
-      expect(conv.toolDefs(TASK).names).toContain('submit');
+      // 本树不装 ac-submit——按投递槽契约同形 mock（可见性谓词与 ac-submit 同源：读会话身份）
+      ctx.tools.register({
+        name: 'submit',
+        discover: (f) => f.sessionOrigin === 'task' || f.sessionOrigin === 'subagent',
+        execute: (args) => ({ ok: true, submit: { result: String(args.result ?? ''), status: 'completed' } }),
+      });
+      const INIT = 'u-cr1932-init';
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a193200000001';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent', tools: ['submit'] });
+      expect(conv.toolDefs(TASK).names).toContain('submit'); // 估算面：会话身份是会话事实，三面同判
       expect(conv.toolDefs(INIT).names).not.toContain('submit');
       // mock 直接文本收束（不调 submit）
       const out = await conv.receiveEnvelope(makeEnvelope({
-        uuid: TASK, requestId: 't1918a', sender: 'alpha', to: 'alpha', kind: 'message',
+        uuid: TASK, requestId: 't1932a', sender: 'alpha', to: 'alpha', kind: 'message',
         payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent' } },
       }), { fresh: true });
       expect(out).toBe('settled');
       expect(chatTools[0]).toContain('submit'); // 任务 run 的真请求面
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
-      const notice = initRows.find((r) => r.requestId === 'subagent-done-t1918a');
+      const notice = initRows.find((r) => r.requestId === 'subagent-done-t1932a');
       expect(notice?.content).toContain('[子任务未显式提交');
       expect(notice?.content).toContain('[回复 '); // 标注后仍带原终稿
       const taskRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', TASK)).rows as unknown as Array<Record<string, unknown>>;
       const end = taskRows.find((r) => r.type === 'run-end');
-      expect(end).toMatchObject({ finish: 'completed' });
+      expect(end).toMatchObject({ finish: 'completed', deliverable: { kind: 'result', via: 'submit' } }); // 契约回声
       expect(end).not.toHaveProperty('submission');
+      // 载体缺席：任务会话但行集不含 submit（行未装）——不是「未提交」假阳性
+      const TASK2 = '0198d2c1-7a2e-7d1e-9f0a-a193200000002';
+      conv.writeSessionSnapshot(TASK2, { origin: 'subagent', tools: ['read'] });
+      expect(conv.toolDefs(TASK2).names).not.toContain('submit');
+      const out2 = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK2, requestId: 't1932b', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out2).toBe('settled');
+      const initRows2 = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      expect(initRows2.find((r) => r.requestId === 'subagent-done-t1932b')?.content).toContain('[子任务无提交面');
+      const end2 = (readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', TASK2)).rows as unknown as Array<Record<string, unknown>>).find((r) => r.type === 'run-end');
+      expect(end2).toMatchObject({ deliverable: { kind: 'result', via: 'submit', carrierAbsent: true } });
     } finally {
       await dispose(fibers);
     }
+  }, 30_000);
+  it('cr-1929：面上下文携带会话身份与 run meta——读 sessionOrigin 的 discover 三面同判；读 meta 的 run 门控工具只进真 run 面、不进估算面', async () => {
+    seedAgent('alpha');
+    const chatTools: string[][] = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
+    try {
+      const seen: Array<{ sessionOrigin?: string; withMeta: boolean }> = [];
+      ctx.tools.register({
+        name: 'gate_by_session', description: '会话身份门控',
+        discover: (f) => { seen.push({ sessionOrigin: f.sessionOrigin, withMeta: f.meta !== undefined }); return f.sessionOrigin === 'task'; },
+        execute: () => ({ ok: true }),
+      });
+      ctx.tools.register({
+        name: 'gate_by_meta', description: 'run meta 门控',
+        discover: (f) => f.meta?.probe === true,
+        execute: () => ({ ok: true }),
+      });
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a192900000001';
+      const INIT = 'u-cr1929-init';
+      // 任务会话快照：会话身份 task + tools 覆写 rows（本树无 rowToolFace 桥，工具名直通行集）
+      conv.writeSessionSnapshot(TASK, { origin: 'task', tools: ['gate_by_session', 'gate_by_meta'] });
+      // 估算面：会话身份可读（task 会话见 gate_by_session）；run meta 缺席——run 门控工具
+      // 不计估算面固定开销
+      expect(conv.toolDefs(TASK).names).toContain('gate_by_session');
+      expect(conv.toolDefs(TASK).names).not.toContain('gate_by_meta');
+      expect(conv.toolDefs(INIT).names).not.toContain('gate_by_session');
+      // 真 run：run meta（信封 payload.meta）透传到 discover
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1929', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行', replyConversation: INIT, meta: { origin: 'subagent', probe: true } },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+      expect(chatTools[0]).toContain('gate_by_session');
+      expect(chatTools[0]).toContain('gate_by_meta');
+      // 谓词确实读到了两事实（估算面无 meta / 真 run 带 meta）
+      expect(seen.some((s) => s.sessionOrigin === 'task' && !s.withMeta)).toBe(true);
+      expect(seen.some((s) => s.sessionOrigin === 'task' && s.withMeta)).toBe(true);
+    } finally { await dispose(fibers); }
   }, 30_000);
   it('cr-1576/cr-1578：同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案（不再静默）', async () => {
     seedAgent('alpha');

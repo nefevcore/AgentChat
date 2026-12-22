@@ -23,6 +23,7 @@
     "ac-llm": "workspace:*",
     "ac-post-office": "workspace:*",
     "ac-ledger": "workspace:*",
+    "ac-ledger-core": "workspace:*",
     "ac-ask-questions": "workspace:*"
   },
   "devDependencies": {

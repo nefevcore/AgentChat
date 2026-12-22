@@ -18,9 +18,22 @@ async function mkSvc(options: { dataRoot: string; agentId: string; sessionRootOv
     delegationsDirOf(): string;
     sessionRoots(): string[];
     resolveDir(role: 'session' | 'delegation', u: string): string;
+    sessionDirOf(u: string): string;
+    inboxStore(u: string, env: unknown): void;
+    inboxSnapshot(): Map<string, string[]>;
   };
   return { ctx, svc, dispose: () => fiber.dispose() };
 }
+
+/** 重定向会话登记（宿主受理面 session.register 的落盘形态——meta/sessions/<uuid>.json agentId） */
+const registerSession = (uuid: string, agentId: string) => {
+  fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', uuid + '.json'), JSON.stringify({ id: uuid, agentId }));
+};
+const seedInbox = (dir: string, requestId: string, uuid: string, to: string) => {
+  fs.mkdirSync(path.join(dir, 'inbox'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'inbox', requestId + '.json'), JSON.stringify({ uuid, requestId, to, origin: 'inbound', text: 'x', kind: 'event' }));
+};
 
 const table = () => path.join(ROOT, 'meta', 'session-redirects.json');
 const writeTable = (v: unknown) => {
@@ -88,6 +101,38 @@ describe('cr-1437 resolveDir 寻址单源', () => {
       expect(roots).toContain(path.join(ROOT, 'reception', 'sessions'));
       expect(roots.filter((r) => r === path.join(ROOT, 'reception', 'sessions'))).toHaveLength(1);
     } finally { dispose(); }
+  });
+
+  // cr-1947：真机 2026-12-22 19:49——__creator__ 壳 boot 快照枚举了 admin 判定会话（reception
+  // 重定向域）的 inbox，恢复面把 admin 在途的归档整理信当「上代遗留」偷跑：两进程同写一本账
+  //（seq 撞号 / compaction 双落）。归属闸：重定向会话只认 meta/sessions 登记 agentId === 本壳。
+  it('cr-1947 inboxSnapshot 归属闸：重定向会话登记给别壳 → 不进本壳快照；登记本壳 → 进；无登记 → 不进（fail-closed）', async () => {
+    const recDir = path.join(ROOT, 'reception', 'sessions', 'rec');
+    fs.mkdirSync(recDir, { recursive: true });
+    writeTable({ rec: { session: 'reception/sessions/rec' } });
+    seedInbox(recDir, 'in-flight-admin', 'rec', 'admin');
+    const ownDir = path.join(ROOT, 'agents', 'bot-a', 'sessions', 'u1');
+    seedInbox(ownDir, 'own-1', 'u1', 'bot-a');
+    // 未登记：非本壳（fail-closed）
+    const { svc, dispose } = await mkSvc({ dataRoot: ROOT, agentId: 'bot-a' });
+    try {
+      const snap = svc.inboxSnapshot();
+      expect(snap.get('u1')).toEqual(['own-1']);
+      expect(snap.has('rec')).toBe(false);
+    } finally { dispose(); }
+    // 登记给别壳（admin）：仍不进
+    registerSession('rec', 'admin');
+    const b = await mkSvc({ dataRoot: ROOT, agentId: 'bot-a' });
+    try {
+      expect(b.svc.inboxSnapshot().has('rec')).toBe(false);
+    } finally { b.dispose(); }
+    // 登记给本壳：进（自己的重定向会话自己的恢复面管）
+    registerSession('rec', 'bot-a');
+    const c = await mkSvc({ dataRoot: ROOT, agentId: 'bot-a' });
+    try {
+      const snapC = c.svc.inboxSnapshot();
+      expect(snapC.get('rec')).toEqual(['in-flight-admin']);
+    } finally { c.dispose(); }
   });
 
   it('表缺席/损坏：回退布局根不抛（fail-soft）', async () => {

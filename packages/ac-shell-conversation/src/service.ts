@@ -18,20 +18,21 @@ import { ConversationMachine, type ConversationQueuedItem, type DeliverPlan, typ
 import type {} from './events.ts';
 import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
-import { projectToolSpec } from 'ac-tool-disclosure';
+import { disclosureFor, projectToolSpec } from 'ac-tool-disclosure';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope-core';
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type InboxSnapshot, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
-import { effectiveToolMode, discoverTools, narrowToolsByMode, humanReachable, sessionOriginOf } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
+import { effectiveToolMode, discoverTools, narrowToolsByMode, humanReachable, sessionOriginOf, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（cr-636 恢复面重放口径与主线 late-reply 同源）
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, workspaceNotice, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化；cr-1865 #5 工作区句单源
 import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
 import { registerWorkdirSection } from './workdir-section.ts'; // cr-1865 ENV_WORKDIR 段（cr-955 随 ac-workspace 误删后复活）
-import { SPEECH_ORIGINS, type EventOrigin, type FrozenPromptSection, type LoopFinish, type LoopRunPhaseFact, type LoopRunRequest, type RunOrigin } from 'ac-agent-loop';
+import { SPEECH_ORIGINS, deliverableOf, type DeliverableSpec, type EventOrigin, type FrozenPromptSection, type LoopFinish, type LoopRunPhaseFact, type LoopRunRequest, type RunDeliverable, type RunOrigin } from 'ac-agent-loop';
+import { runDeliveryStateOf, type RunDeliverableFacts, type RunDeliveryState } from 'ac-ledger-core'; // 投递态判读单点（cr-1939：任务回执与账本读面同一份词表）
 
 /** System Prompt 装配预览回执（cr-1802）：systemPrompt = 拦截链后终值；sections =
  * 组装面段明细（name / order / owner / text）。终值被 before-run 拦截器整体改写时
@@ -70,9 +71,24 @@ export interface SessionSnapshot {
    *  快照 rows 里的直调工具（dispatch 等）会被吃掉。判定者若是程序化
    *  模式的 Agent（如 admin），不固化此项则判定会话拿不到 dispatch。 */
   toolMode?: 'tc-base' | 'tc-programmatic' | 'tc-none';
-  /** 需显式产出（cr-1918）：发起方声明本会话产出有机器消费者（父 Agent /
-   *  判定者）——submit 行并入 rows（工具面恒有 submit），终稿须经它提交。 */
-  submit?: boolean;
+  /** 会话级投递契约（cr-1931 / cr-1932 取代 cr-1918 的 submit flag）：派活方声明本会话
+   *  产出有机器消费者（reception dispatch new 的 worker 会话——会话来由 inbound 本身
+   *  不足以派生，须显式声明）。driveRun 读它派生 run.deliverable（任务 / 子 Agent 会话
+   *  按会话身份派生，无需此键）——载体 discover / 守卫 / loop 收束同读，不再并入 rows。 */
+  deliverable?: DeliverableSpec;
+}
+
+/**
+ * 任务回执的投递态标注（cr-1931 / cr-1939）：态的判读归 runDeliveryStateOf（ac-ledger-core 单点——
+ * 账本读面 / 机制消费方 / 本回执同一份词表），本函数只是态 → 文案的呈现。
+ */
+function deliveryNoteOf(state: RunDeliveryState): string {
+  switch (state) {
+    case 'carrier-absent': return '[子任务无提交面：submit 载体未装配，以下内容未经显式提交——按需续问或重派] ';
+    case 'unsubmitted': return '[子任务未显式提交：收束时未调 submit，以下内容未经子 Agent 确认，视为草稿——按需续问或重派] ';
+    case 'blocked': return '[子任务受阻提交] ';
+    default: return ''; // none（无契约——普通会话）/ submitted（已确认，正文自明）
+  }
 }
 
 export interface ConversationRowOptions {
@@ -434,6 +450,51 @@ export class ConversationService extends Service {
         if (c.meta.requestId !== undefined) this.ctx.ledger.inboxClear(conversationId, c.meta.requestId);
       }
     });
+    // cr-1946：收束封口未消费的 steer 转投（一步即收束的 run 没有「落空转投」的收束点——
+    // cr-627 的转投只在 steer() 返回 false 时触发，而受理成功后 run 在下一步消费前就停了）。
+    // 从 inbox durable 取回原信封走 receiveEnvelope 常规路径：此刻 loop 已返回、门仍由本 run
+    // 持有（driveRun 的 finally 尚未 releaseGate）→ plan=queue 落 turnQueue，由本次链跑的
+    // takeQueuedBatch 消费（与实时 steer 落空同一条路）；recoverPendingInbox 的「恢复面消费即清」
+    // 不受影响（转投路径 recovered 未带）。inbox 幂等：ack.fresh 按 requestId 判重，第二次
+    // receiveEnvelope 返回 deduped——但该路径 plan=deduped 不进队列，故此处先 inboxClear
+    // 再重投（清的是「在途标记」，信封体从 emit 载荷重建——壳侧不保留 queue item 原文）。
+    this.ctx.on('loop/steer-leftover', (
+      agent: string | undefined,
+      conversationId: string | undefined,
+      _runId: string | undefined,
+      leftover: Array<{ message: { content?: unknown }; meta?: { requestId?: string; sender?: string; source?: string } }>,
+    ) => {
+      if (agent !== this.agentId || conversationId === undefined) return;
+      void this.requeueLeftoverSteer(conversationId, leftover);
+    });
+  }
+
+  /**
+   * 封口未消费 steer 的转投体（cr-1946）：按 requestId 从 inbox durable 取信封重投；inbox 无
+   * 该信（非 inboxWorthy 形态 / 已被消费点清掉）→ 从载荷合成一封事件形最小信封（text 取
+   * message.content——落账与模型可见靠它，不丢字）。重投失败只记日志：inbox durable 仍在，
+   * 下代 boot 恢复面兜底。
+   */
+  private async requeueLeftoverSteer(conversationId: string, leftover: Array<{ message: { content?: unknown }; meta?: { requestId?: string; sender?: string; source?: string } }>): Promise<void> {
+    for (const item of leftover) {
+      const requestId = item.meta?.requestId;
+      if (requestId === undefined) continue; // 无到达键的注入（face 注入残留）无从对账——不转投
+      const stored = this.ctx.ledger.inboxRead(conversationId, requestId) as AnyEnvelope | null;
+      this.ctx.ledger.inboxClear(conversationId, requestId);
+      try {
+        if (stored !== null) {
+          await this.receiveEnvelope(stored, { fresh: true });
+        } else {
+          const text = typeof item.message.content === 'string' ? item.message.content : JSON.stringify(item.message.content);
+          await this.receiveEnvelope(makeEventEnvelope({
+            uuid: conversationId, requestId, to: this.agentId, origin: 'mechanism', text, delivery: 'queue',
+            payload: { meta: { injectSource: 'steer', ...(item.meta?.sender !== undefined ? { sender: item.meta.sender } : {}), ...(item.meta?.source !== undefined ? { source: item.meta.source } : {}) } },
+          }), { fresh: true });
+        }
+      } catch (err) {
+        this.ctx.logger.warn('[conversation] steer 转投失败（' + requestId + '）：' + String(err));
+      }
+    }
   }
 
 
@@ -719,6 +780,7 @@ export class ConversationService extends Service {
         | Record<string, unknown>
         | undefined;
       if (unit === undefined) return undefined;
+      const deliverable = deliverableOf(unit.deliverable);
       const str = (k: string): string | undefined => (typeof unit[k] === 'string' && (unit[k] as string) !== '' ? unit[k] as string : undefined);
       const tools = Array.isArray(unit.tools) && unit.tools.every((x) => typeof x === 'string')
         ? (unit.tools as string[]) : undefined;
@@ -740,7 +802,7 @@ export class ConversationService extends Service {
         // cr-1437 工具模式（三档词白名单——脏值当缺席，回落 Agent 档位）
         ...(str('toolMode') === 'tc-base' || str('toolMode') === 'tc-programmatic' || str('toolMode') === 'tc-none'
           ? { toolMode: str('toolMode') as SessionSnapshot['toolMode'] } : {}),
-        ...(unit.submit === true ? { submit: true } : {}),
+        ...(deliverable !== undefined ? { deliverable } : {}),
       };
     } catch { return undefined; }
   }
@@ -773,7 +835,7 @@ export class ConversationService extends Service {
         ...(merged.levels !== undefined ? { levels: merged.levels } : {}),
         ...(merged.approval !== undefined ? { approval: merged.approval } : {}),
         ...(merged.toolMode !== undefined ? { toolMode: merged.toolMode } : {}),
-        ...(merged.submit === true ? { submit: true } : {}),
+        ...(merged.deliverable !== undefined ? { deliverable: merged.deliverable } : {}),
         recordedAt: new Date().toISOString(),
       });
     } catch (err: unknown) {
@@ -796,12 +858,6 @@ export class ConversationService extends Service {
     if (snap.levels !== undefined) out = { ...out, levels: { ...(out.levels ?? {}), ...snap.levels } } as AgentConfig;
     // cr-1437：工具模式固化（前台判定会话须 base 档——见 SessionSnapshot.toolMode）
     if (snap.toolMode !== undefined) out = { ...out, toolMode: snap.toolMode } as AgentConfig;
-    // cr-1918：需显式产出的会话——submit 行并入 rows（不经父授予：它是任务会话的
-    // 结构性工具；行未装则展开为空，工具面无 submit、退回隐式终稿——良定义降级）
-    if (snap.submit === true) {
-      const rows = resolveToolNames(out.rows);
-      if (rows !== undefined && !rows.includes('submit')) out = { ...out, rows: [...rows, 'submit'] } as AgentConfig;
-    }
     if (snap.workdir !== undefined) {
       // 与 spawnChildConfigOf 同形：挂载即基准（settings.security.workdir）
       const sec = (out.settings as Record<string, unknown> | undefined)?.security as Record<string, unknown> | undefined;
@@ -831,8 +887,14 @@ export class ConversationService extends Service {
     if (meta?.toolMode === 'tc-base' || meta?.toolMode === 'tc-programmatic' || meta?.toolMode === 'tc-none') {
       snap.toolMode = meta.toolMode;
     }
-    // cr-1918：派活方声明需显式产出（reception dispatch new 的 worker 会话）
-    if (meta?.submit === true) snap.submit = true;
+    // cr-1932：派活方声明会话级投递契约（reception dispatch new 的 worker 会话）——
+    // 随首信封 meta 跨壳固化，与 approval / model / toolMode 同族。
+    // cr-1936：**只对 inbound 会话来由固化**——会话级契约是「身份派生不出契约」的补位（inbound
+    // 身份本身不说要交什么）；其他来由的 meta.deliverable 是**本轮**契约（archive 整理轮事件
+    // 带 summary——机制轮首信若是 direct 会话首信，此前被钉进 session.json 永久生效，真机实证）
+    const sessionOriginDeclared = isEventEnvelope(env) ? env.origin : this.declaredOriginOf(env);
+    const declaredDeliverable = sessionOriginDeclared === 'inbound' ? deliverableOf(meta?.deliverable) : undefined;
+    if (declaredDeliverable !== undefined) snap.deliverable = declaredDeliverable;
     if (typeof meta?.levels === 'object' && meta.levels !== null && !Array.isArray(meta.levels)) {
       const lv = meta.levels as Record<string, unknown>;
       const out: Record<string, string | boolean> = {};
@@ -857,7 +919,7 @@ export class ConversationService extends Service {
         patch.tools = snap.tools;
       }
       if (snap.levels !== undefined && existing?.levels === undefined) patch.levels = snap.levels;
-      if (snap.submit === true && existing?.submit !== true) patch.submit = true;
+      if (snap.deliverable !== undefined && existing?.deliverable === undefined) patch.deliverable = snap.deliverable;
       if (Object.keys(patch).length > 0) this.writeSessionSnapshot(uuid, patch);
     }
     // 非会话来由（机制轮）不写 session——它不是会话身份。
@@ -892,7 +954,7 @@ export class ConversationService extends Service {
         // 此处是 snap → 盘面 merge 的最后一环，漏它则快照永远缺 toolMode）
         ...(snap.toolMode !== undefined ? { toolMode: snap.toolMode }
           : existing?.toolMode !== undefined ? { toolMode: existing.toolMode } : {}),
-        ...(existing?.submit === true ? { submit: true } : {}),
+        ...(existing?.deliverable !== undefined ? { deliverable: existing.deliverable } : {}),
         ...(sessionOrigin !== undefined ? { origin: sessionOrigin } : {}),
         ...((replyConv ?? existing?.replyConversation) !== undefined
           ? { replyConversation: replyConv ?? existing?.replyConversation } : {}),
@@ -1389,7 +1451,37 @@ export class ConversationService extends Service {
         // per-session system 覆写（cr-1368 B4.2）：本会话有元信息覆写 → 替换
         // config.system 作 CALLER 前缀段，并经 request.meta 标记静音 PERSONA 段
         const effSystem = this.effectiveSystemOf(config, uuid);
-        const runMeta = effSystem.overridden ? { ...(meta ?? {}), systemOverride: true } : meta;
+        // 投递要求槽派生（cr-1931 §四——与 sessionOrigin / run meta 同作用域）：机制信封
+        // 显式带 meta.deliverable {kind, via, stop}（archive 整理轮 stop:true）；任务会话按会话身份
+        // 派生 {kind:'result', via:'submit'}——并入 rows（可见性经 discover 读同一份 meta，与载体守卫同源）。
+        // 三源序：本轮信封显式（机制轮）> 会话级快照契约（reception worker 首信固化，cr-1932）
+        // > 会话身份派生（任务 / 子 Agent 会话）；kind / via 词形校验与载体 discover / 守卫同一份
+        //（ac-agent-loop deliverableOf——脏值当缺席，空 kind 不算声明；账本读侧同规则）。
+        // stop 缺省 false（cr-1949：登记 + 工具结果引导收束；此前缺省 true 提交即停——真机实证
+        // 模型把 submit 当普通工具、想好的补充随 run 收束蒸发）：只有信封显式 stop:true 才停
+        //（机制轮一报了之）；快照与身份派生都不带 stop → loop 按缺省登记
+        const declaredRaw = (meta?.deliverable ?? null) as { stop?: unknown } | null;
+        const declared = deliverableOf(declaredRaw);
+        const deliverable: RunDeliverable | undefined = declared !== undefined
+          ? { ...declared, ...(declaredRaw?.stop === true ? { stop: true } : {}) }
+          : sessionMeta?.deliverable !== undefined ? { ...sessionMeta.deliverable }
+          : sessionOrigin === 'task' || sessionOrigin === 'subagent' ? { kind: 'result', via: 'submit' } : undefined;
+
+        // 空 meta 不进请求：面上下文 meta 缺席 = 估算面同形（discover 读 f.meta 即知无 run 事实）
+        const runMeta = {
+          ...(meta ?? {}),
+          ...(effSystem.overridden ? { systemOverride: true } : {}),
+          ...(deliverable !== undefined ? { deliverable } : {}),
+        };
+        const runMetaOf = Object.keys(runMeta).length > 0 ? runMeta : undefined;
+        // 冻结前缀 = 无 run 事实的基线（snapshotRequest 不带 meta，指纹亦无 meta 维度）。带载体契约的机制轮
+        //（archive 整理轮 meta.deliverable.via=session_digest）同样吃冻结段——system 字节与基线轮完全一致，
+        // KV cache 前缀命中。基线 SDK 索引不含载体（载体按 run meta 进 discover 面，cr-1932）：可见性由机制
+        // 自己的入站指令承担（cr-1942：归档请求行正文写明载体名与调用方式——请求行是 history 内本轮指令，
+        // 模型直接可见）；校验面（run_code validateInvoke / 载体守卫）按 call.meta 现算、载体可达。
+        // 此前（cr-1938）契约轮 frozen=undefined 整段现场求值：实测整理轮 cacheHit=0 vs 前轮 11.7K——system 在
+        // history 之前，改 system 任一字节 = 其后整段 history 缓存一并失效，每次归档多付一次 ~15K 全价前缀。
+
         // cr-1643 乙 §3.5 回放步：续跑事件（origin=interaction，meta.approval 在场）
         // → run 第 0 步按批准记录原样执行被中断的调用。续跑（resume 非空——cr-667
         // 原地续跑）不重传：已提交的回放步在前缀里，重传会二次兑现（I4）。
@@ -1405,7 +1497,7 @@ export class ConversationService extends Service {
           agent: this.agentId,
           ...modelRef,
           ...(effSystem.system !== undefined ? { system: effSystem.system } : {}),
-          tools: this.llmToolFace(config, uuid),
+          tools: this.llmToolFace(config, uuid, { meta: runMetaOf }),
           // cr-888：快照段集在场 = singles 冻结装配面（run() 入口跳过注册面求值）
           ...(frozen !== undefined ? { frozenSections: frozen } : {}),
           ...(config.maxSteps !== undefined && config.maxSteps > 0
@@ -1427,7 +1519,8 @@ export class ConversationService extends Service {
           // payload 携带，随本请求进 loop/after-run 等订阅面——主线
           // router.send 半边同语义（goal-round 轮次记账消费此键）。
           // cr-1368：systemOverride 并入（per-session 覆写 → PERSONA 段静音）。
-          ...(runMeta !== undefined ? { meta: runMeta } : {}),
+          ...(runMetaOf !== undefined ? { meta: runMetaOf } : {}),
+          ...(deliverable !== undefined ? { deliverable } : {}),
           messages: resume !== null ? [...history, ...resume.messages] : history,
           // run 安全档位（cr-626/cr-947）：信封 access ?? conv-settings 会话
           // access 合成（主线 deliver 边界已做只升不降与 sanitize——壳侧信封
@@ -1451,6 +1544,13 @@ export class ConversationService extends Service {
         // 可差十几毫秒；user 域出站行（send 时刻）夹在这段差里就把归并序
         // 翻转（答一排到第二问之后——e2e-user 满载复现）。
         const finalMs = Date.now();
+        // 投递契约的账本形状（RunDeliverableFacts：loop 的 carrierAbsent 并入 deliverable）——run-end 行
+        // 回声与任务回执标注取同一份事实（cr-1939：回执判读改走 runDeliveryStateOf，不再自判）
+        const deliverableFacts: RunDeliverableFacts | undefined = result.deliverable === undefined ? undefined : {
+          kind: result.deliverable.kind,
+          ...(result.deliverable.via !== undefined ? { via: result.deliverable.via } : {}),
+          ...(result.carrierAbsent === true ? { carrierAbsent: true } : {}),
+        };
         await this.ctx.ledger.settleRun(uuid, this.rosterOf(env), this.ledgerKindOf(env), {
           role: 'agent',
           content: result.text,
@@ -1488,6 +1588,9 @@ export class ConversationService extends Service {
           ...(result.interruptReason !== undefined ? { interruptReason: result.interruptReason } : {}),
           // cr-1918：显式提交随 run-end 落盘（读面判「已提交 / 未确认」）
           ...(result.submission !== undefined ? { submission: result.submission } : {}),
+          // cr-1931：投递契约回声 + 载体缺席态——机制读 run-end 行判五态
+          ...(deliverableFacts !== undefined ? { deliverable: deliverableFacts } : {}),
+
         });
         // 在途标记收束即清（cr-639）：run 已 settle = 消息已消费。此后任何
         // 失败（postReply 断链等）不重跑整轮——run 锚缺口归 cr-628
@@ -1531,11 +1634,10 @@ export class ConversationService extends Service {
         //（requestId 幂等门 + busy 排队 + replyTo:'user' 面向用户不回投）。空文本不投，
         // 与跨壳 agent 收信人口径一致（interrupted 无文案 = 无可告知事实）。
         if (taskNotice && replyText !== '' && !isEventEnvelope(env)) {
-          // cr-1918：需显式产出的会话——回执按提交态标注（父 Agent 读文本即知「已确认 /
-          // 受阻 / 未提交」；未提交 = 子收束时没调 submit，产出是草稿不是交付）
-          const submitNote = sessionMeta?.submit !== true ? ''
-            : result.submission === undefined ? '[子任务未显式提交：收束时未调 submit，以下内容未经子 Agent 确认，视为草稿——按需续问或重派] '
-            : result.submission.status === 'blocked' ? '[子任务受阻提交] ' : '';
+          // cr-1918 / cr-1931：带投递契约的任务回执按投递态标注（父 Agent 读文本即知
+          // 「已确认 / 受阻 / 未提交 / 无提交面」）；cr-1939：判读走 runDeliveryStateOf 单点——
+          // 壳侧此前自判四态文案，与账本五态读面口径分叉；载体缺席（载体行未装）与未提交分两态
+          const submitNote = deliveryNoteOf(runDeliveryStateOf({ deliverable: deliverableFacts, submission: result.submission }));
           await this.notifyCompletion(env, submitNote + replyText, true);
         }
         // peer 代答桥回投（cr-1366）：本会话登记了 opened 提问 → 本次终稿即代答
@@ -2561,7 +2663,7 @@ export class ConversationService extends Service {
       provider: modelRef.provider ?? '',
       model: modelRef.model,
       tools: this.llmToolFace(config, sid).join(','),
-      toolMode: effectiveToolMode(config, sid, { convSettings }),
+      toolMode: this.modeOf(config, sid),
       // #3 语义：knob 值（清除 = '' 静默——语义在 §4 注入模板处）
       browserTier: settings.browserTier as string | undefined ?? '',
       workspace: ws?.conversationWorkspaceRoot?.(sid) ?? '',
@@ -2760,24 +2862,45 @@ export class ConversationService extends Service {
     };
   }
 
+  /** 生效工具调用模式（估算面 / 真 run / 指纹键三处同口径——会话覆盖经 convSettings 垫片现读） */
+  private modeOf(config: AgentConfig, conversationId?: string): ToolMode {
+    return effectiveToolMode(config, conversationId, {
+      convSettings: this.ctx.get('convSettings', false) as
+        | { effective(conversationId: string): { toolMode?: ToolMode } }
+        | undefined,
+    });
+  }
+
   /**
    * LLM 工具面单源（cr-593；cr-1049 两步投影）：发现步（discoverTools——
    * discover 谓词按投影上下文过滤）∩ 行集词形展开（toolFaceOf）→ 模式
    * 处理步（narrowToolsByMode——主线 router dispatch 同口径单源引用）。
    * 估算面（toolDefs）与真实 run（driveRun / reviewRun）共用——此前
    * run 面不收窄：tc-programmatic 会话估算报 mode 集而真 run 拿全量面
-   *（Agent 自省「生效集 1 个工具」的实锤根源）。
+   *（Agent 自省「生效集 1 个工具」的实锤根源）。面上下文经 run 参分档：
+   * 会话身份三面同读，run meta 只有真 run 带（cr-1925 §3.2 ①）。
    */
-  private llmToolFace(config: AgentConfig, conversationId?: string): string[] {
+  private llmToolFace(
+    config: AgentConfig,
+    conversationId?: string,
+    run?: { meta?: Record<string, unknown> },
+  ): string[] {
     const allDefs = this.ctx.tools.list();
-    const mode = effectiveToolMode(config, conversationId, {
-      convSettings: this.ctx.get('convSettings', false) as
-        | { effective(conversationId: string): { toolMode?: 'tc-base' | 'tc-programmatic' | 'tc-none' } }
-        | undefined,
-    });
+    const mode = this.modeOf(config, conversationId);
     // 两步投影·①发现：discover 缺省 true（普通工具零感知）；入口工具
-    //（run_code 等）谓词按生效模式判定
-    const discovered = discoverTools(allDefs, { toolMode: mode, agentId: config.id, conversationId });
+    //（run_code 等）谓词按生效模式判定。面上下文三事实（cr-1925 §3.2 ①）：
+    // 键形（conversationId）/ 会话身份（快照 origin——会话事实，三面同读）/ run meta
+    //（只有 driveRun 传入——估算 / 预览面缺席，run 门控工具不进估算面）
+    const sessionOrigin = conversationId !== undefined
+      ? sessionOriginOf(this.readSessionSnapshot(conversationId)?.origin)
+      : undefined;
+    const discovered = discoverTools(allDefs, {
+      toolMode: mode,
+      agentId: config.id,
+      conversationId,
+      ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
+      ...(run?.meta !== undefined ? { meta: run.meta } : {}),
+    });
     const disc = new Set(discovered);
     // 常规候选面 = 行集展开 ∩ 发现步（tc-base 终值 / 扩展档回退值）
     const resolved = this.faceOfConfig(config) ?? discovered;
@@ -2785,7 +2908,7 @@ export class ConversationService extends Service {
     // 扩展档回退留痕（cr-1021）：生效模式为扩展档但发现步无入口工具
     //（模式行被摘/被停用）→ narrowToolsByMode 回退 baseFace——warn 非静默
     if (mode !== 'tc-base' && mode !== 'tc-none'
-      && !allDefs.some((t) => t.discover !== undefined && disc.has(t.name))) {
+      && !allDefs.some((t) => t.modeEntry === mode && disc.has(t.name))) {
       this.ctx.logger.warn(
         '[conversation] ' + mode + ' 会话无入口工具（模式行未装/被停用）——LLM 工具面回退常规面：'
         + config.id + (conversationId ? ' @ ' + conversationId : ''),
@@ -2810,13 +2933,15 @@ export class ConversationService extends Service {
     const allDefs = this.ctx.tools.list();
     const names = this.llmToolFace(config, conversationId);
     // cr-1819：估算面与真 run 同一压缩投影（projectToolSpec——摘要 + 参数首
-    // 分句）；此前原文直达，模型面瘦身后仪表会高估固定开销
+    // 分句）；此前原文直达，模型面瘦身后仪表会高估固定开销。cr-1933：压缩前置条件
+    // 同源（disclosureFor——help 不在面的会话按全文估算，与真 run 一致）
+    const disclosure = disclosureFor(names, this.modeOf(config, conversationId));
     return {
       names,
       defs: allDefs
         .filter((t) => names.includes(t.name))
         .map((t) => {
-          const spec = projectToolSpec(t);
+          const spec = projectToolSpec(t, disclosure);
           return { name: spec.name, description: spec.description ?? '', parameters: (spec.parameters ?? {}) as Record<string, unknown> };
         }),
     };

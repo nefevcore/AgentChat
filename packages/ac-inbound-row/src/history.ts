@@ -17,7 +17,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { runSubmissionOf, sessionRedirectOf } from 'ac-ledger-core';
+import { runDeliveryStateOf, runSubmissionOf, sessionRedirectOf, type RunDeliveryState } from 'ac-ledger-core';
 
 /** 会话键安全词形（禁路径分隔与上跳——账本目录名直接拼） */
 const SAFE_KEY = /^[A-Za-z0-9_.~:@-]+$/;
@@ -36,8 +36,12 @@ export interface HistoryRow {
   at?: string;
   /** 发言人（agent_id；机制行 = 'system'） */
   speaker: string;
-  /** 行类（message = 会话发言；context/inject = 机制材料——include_meta 才出） */
-  kind: 'message' | 'context' | 'inject';
+  /**
+   * 行类：message = 会话发言；context/inject = 机制材料；content = 步内发言（step/content——
+   * 模型在工具步旁说的那段话，cr-1950：cr-1949 登记型下 worker 提交后的补充住这里）。
+   * 非 message 行归 meta 档——include_meta=false 时不出（纯发言视图）
+   */
+  kind: 'message' | 'context' | 'inject' | 'content';
   content: string;
   /** 生产该行的 run（在场时——判定「这条是哪次任务的结果」） */
   run?: string;
@@ -154,20 +158,33 @@ function atOf(row: RawRow): string | undefined {
   return undefined;
 }
 
-/** 行 → 判定读面投影（只取会话发言；includeMeta 时带机制材料） */
-export function projectHistory(rows: RawRow[], includeMeta = false): HistoryRow[] {
+/**
+ * 行 → 判定读面投影：会话发言恒出；机制材料（context/inject/步内发言）归 meta 档。
+ * cr-1950：includeMeta 缺省开——判定者每次读会话都要摸一遍「不带 include_meta 只回 message」
+ *（admin 真机 22:53 自述小坑），缺省给全、显式 false 才收窄。step/content 同批进 meta 档：
+ * 它是模型在步内的可见发言（UI「思考过程」旁那段），不是工具轨迹——读它与读 message 行同一性质；
+ * cr-1949 后 worker 提交后的补充住这里，不出即「多走了一步却看不到做了什么」。
+ */
+export function projectHistory(rows: RawRow[], includeMeta = true): HistoryRow[] {
   const out: HistoryRow[] = [];
+  // 步内发言（step/content）的行无 agent_id——按同 run 的发言行回填 speaker（它就是那个 Agent 说的）
+  const speakerOfRun = new Map<string, string>();
+  for (const row of rows) {
+    if (row.type === 'message' && typeof row.run === 'string' && typeof row.agent_id === 'string' && row.agent_id !== '') speakerOfRun.set(row.run, row.agent_id);
+  }
   for (const row of rows) {
     const type = typeof row.type === 'string' ? row.type : '';
     if (type === 'session-header' || type === 'run-end' || type === 'step') continue;
-    if (type.startsWith('step/')) continue;
+    if (type.startsWith('step/') && type !== 'step/content') continue;
     const kind: HistoryRow['kind'] | undefined = type === 'message' ? 'message'
       : type === 'context' ? 'context'
         : type === 'inject' ? 'inject'
-          : undefined;
+          : type === 'step/content' ? 'content'
+            : undefined;
     if (kind === undefined) continue;
     if (kind !== 'message' && !includeMeta) continue;
-    const content = typeof row.content === 'string' ? row.content : '';
+    const content = typeof row.content === 'string' ? row.content
+      : type === 'step/content' && typeof row.text === 'string' ? row.text : '';
     if (content === '') continue;
     const at = atOf(row);
     const payload = row.payload !== null && typeof row.payload === 'object' ? (row.payload as RawRow) : undefined;
@@ -175,7 +192,11 @@ export function projectHistory(rows: RawRow[], includeMeta = false): HistoryRow[
     out.push({
       index: out.length + 1,
       ...(at !== undefined ? { at } : {}),
-      speaker: typeof row.agent_id === 'string' && row.agent_id !== '' ? row.agent_id : 'system',
+      speaker: typeof row.agent_id === 'string' && row.agent_id !== ''
+        ? row.agent_id
+        : kind === 'content' ? (typeof row.run === 'string' ? speakerOfRun.get(row.run) : undefined) ?? 'agent' : 'system',
+
+
       kind,
       content,
       ...(typeof row.run === 'string' && row.run !== '' ? { run: row.run } : {}),
@@ -186,7 +207,8 @@ export function projectHistory(rows: RawRow[], includeMeta = false): HistoryRow[
 }
 
 /** 最近一次 run 收束摘要（判定「跑完没有/失败没有」的核心事实）。cr-1918：submitted =
- *  worker 是否经 submit 显式交付（run-end 行 submission）——completed 且 false = 产出未确认。 */
+ *  worker 是否经 submit 显式交付（run-end 行 submission）——completed 且 false = 产出未确认。
+ *  cr-1944：delivery = 投递态五词（runDeliveryStateOf 单点）——无契约 / 载体缺席不再与「未调 submit」同形。 */
 export interface RunSummary {
   run: string;
   finish: string;
@@ -194,6 +216,8 @@ export interface RunSummary {
   runMs?: number;
   steps?: number;
   submitted: boolean;
+  /** 投递态：submitted / unsubmitted / carrier-absent / blocked / none（无契约的普通会话） */
+  delivery: RunDeliveryState;
   status?: 'completed' | 'blocked';
   artifacts?: string[];
 }
@@ -211,6 +235,7 @@ export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
       ...(typeof row.runMs === 'number' ? { runMs: row.runMs } : {}),
       ...(typeof usage?.steps === 'number' ? { steps: usage.steps } : {}),
       submitted: submission !== undefined,
+      delivery: runDeliveryStateOf(row),
       ...(submission?.status === 'blocked' ? { status: 'blocked' } : {}),
       ...(submission?.artifacts !== undefined ? { artifacts: submission.artifacts } : {}),
     };
@@ -234,6 +259,9 @@ export interface RunEndSlice {
   /** 驱动信封 id + 合并消费批信封 id 集（cr-1618：未绑派活条目的结构命中键） */
   envelopeId?: string;
   inboundRequestIds?: string[];
+  /** 提交载荷 + 投递契约回声原样带出（cr-1944：对账补结重放 run/settled 帧时投递态不丢） */
+  submission?: unknown;
+  deliverable?: unknown;
 }
 
 /**
@@ -261,6 +289,8 @@ export function runEndsOf(dataRoot: string, conversationId: string): RunEndSlice
         ...(located ? { text: typeof finalRow.content === 'string' ? finalRow.content : '' } : {}),
         ...(typeof row.envelopeId === 'string' ? { envelopeId: row.envelopeId } : {}),
         ...(Array.isArray(row.inboundRequestIds) ? { inboundRequestIds: row.inboundRequestIds.filter((x): x is string => typeof x === 'string') } : {}),
+        ...(row.submission !== undefined ? { submission: row.submission } : {}),
+        ...(row.deliverable !== undefined ? { deliverable: row.deliverable } : {}),
       });
     }
   }

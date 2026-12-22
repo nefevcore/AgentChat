@@ -16,6 +16,7 @@ import { foldDigestOf, foldLlmReplay, foldSession, foldTextReplay, isArchiveRevi
 import { REPLAY_BUILTIN_WORDS, type ReplayDecl, type ReplayKind } from './replay.ts';
 import { wrapSystemReminder, memberStreamGroupOf, groupSpeakerLabelOf } from 'ac-core-utils';
 import { sessionRedirectTable, type RunFinish, type SessionRedirectTable } from 'ac-ledger-core';
+import { userMetaFile } from 'ac-ledger-core/src/user-core.ts';
 import { readDomainFacts, type RunFactsV2 } from './events-v2.ts';
 import { readAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { normalizeAttachments, type LedgerRow, type LedgerDeliverRow, type LedgerAttachment, type JournalInject, type RunUsage } from './records.ts';
@@ -346,6 +347,17 @@ export class LedgerService extends Service {
    *  mtime 键轻缓存，表增长即重读；缺席/损坏 = 空表回退布局根）。 */
   private redirectTable(): SessionRedirectTable {
     return sessionRedirectTable(this.dataRoot);
+  }
+
+  /**
+   * 重定向会话归属（cr-1947）：meta/sessions/<uuid>.json 的 agentId === 本壳 → 本壳会话。
+   * 登记缺席 / 无 agentId = 不归属（fail-closed：恢复面宁漏不偷——留给它壳自己的 boot）。
+   */
+  private ownsRedirectedSession(uuid: string): boolean {
+    try {
+      const raw = JSON.parse(fs.readFileSync(userMetaFile(this.dataRoot, uuid), 'utf-8')) as { agentId?: unknown } | null;
+      return raw !== null && typeof raw === 'object' && raw.agentId === this.agentId;
+    } catch { return false; }
   }
 
   /** writer 注册表（per-conversation 惰性；participants/kind 首建生效。
@@ -886,9 +898,16 @@ export class LedgerService extends Service {
    * inbox 盘面快照（cr-1629）：会话根全集（sessionRoots——布局双根 + 重定向
    * 域）× 每会话 inbox/*.json 一次枚举。boot 恢复面定义域（cr-1533 收信前
    * 快照）的枚举单源——此前 boot 快照与 recoverPendingInbox 各扫一遍会话
-   * 目录。会话目录恒经 sessionDirOf 解析（重定向会话同样入快照）；同 uuid
-   * 多根命中（C,C 短任务两视角）只取一份——两视角解析到同一目录，重复枚举
-   * 只会把同一 inbox 列两遍。只列不读：信封体仍经 inboxRead 现读。
+   * 目录。同 uuid 多根命中（C,C 短任务两视角）只取一份——两视角解析到同一
+   * 目录，重复枚举只会把同一 inbox 列两遍。只列不读：信封体仍经 inboxRead 现读。
+   *
+   * cr-1947 归属闸：重定向域（reception 真身等）**不属于本壳**——它是宿主通道行
+   * 按判定者登记给某个壳的，别的壳的 boot 快照若把它枚举进来，恢复面会把那个壳
+   * **在途**的信封当「上代遗留」重投（真机 2026-12-22 19:49：__creator__ 壳 boot
+   * 把 admin 判定会话 inbox 里的归档整理信偷跑——两进程同写一本账：seq 撞号 /
+   * compaction 双落 / archive-summary 两条）。重定向条目只认 meta/sessions 登记
+   * agentId === 本壳的那条；无登记 = 非本壳会话（fail-closed：不重投，留给它的壳
+   * 自己的 boot）。
    */
   inboxSnapshot(): InboxSnapshot {
     const out = new Map<string, string[]>();
@@ -898,6 +917,8 @@ export class LedgerService extends Service {
       try { uuids = fs.readdirSync(root); } catch { continue; }
       for (const uuid of uuids) {
         if (out.has(uuid)) continue;
+        // cr-1947：重定向会话只认登记归属本壳的条目（meta/sessions/<uuid>.json agentId）
+        if (table.has(uuid) && !this.ownsRedirectedSession(uuid)) continue;
         try {
           const ids = fs.readdirSync(path.join(this.resolveDirIn(table, 'session', uuid), 'inbox'))
             .filter((n) => n.endsWith('.json'))

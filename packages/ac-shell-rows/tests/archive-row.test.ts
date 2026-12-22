@@ -15,12 +15,23 @@ import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { Context, Service } from '@agentchat/cordis';
 import { ArchiveShellService, makeArchiveRow } from '../src/archive.ts';
+import { makeSessionDigestRow } from '../src/session-digest.ts'; // cr-1932：整理轮载体独立能力行
 import { makeLedgerRow, readLedger, readDomainFacts, foldSession, foldDigestOf, ARCHIVE_SUMMARY_SOURCE, ARCHIVE_REVIEW_REQUEST_SOURCE, LedgerService } from 'ac-ledger';
 import { replayProjection, replayTokensFor } from 'ac-archive-core';
 import * as toolsRow from 'ac-tools';
 import { makeShimsRow } from '../src/shims.ts';
 
 const ROOT = path.join('sandbox', 'test-archive-' + process.pid);
+/** 整理轮 run meta（cr-1931 投递槽）：机制标记 + 投递契约——守卫 / discover / loop 收束同读 deliverable */
+const REVIEW_META: Record<string, unknown> = { 'archive-review-request': true, deliverable: { kind: 'summary', via: 'session_digest', stop: true } };
+/** 真身 loop 同形（cr-1931）：工具结果 submit 键 → 盖 via → run-end 行随行事实 */
+const reviewFactsOf = (meta: Record<string, unknown> | undefined, r: unknown): Record<string, unknown> => {
+  const sub = (r as { ok?: boolean; submit?: Record<string, unknown> }).ok === true ? (r as { submit?: Record<string, unknown> }).submit : undefined;
+  return {
+    ...(sub !== undefined ? { submission: { ...sub, via: 'session_digest' } } : {}),
+    ...(meta?.deliverable !== undefined ? { deliverable: meta.deliverable } : {}),
+  };
+};
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
@@ -46,6 +57,8 @@ interface StubSetup {
   modelRef?: { provider?: string; model: string };
   /** 连接池原值（cr-1876：注册 config-stub 服务暴露 get('llmProviders')——手配 contextWindow 来源；缺省无 config 服务） */
   pool?: Record<string, unknown>;
+  /** 不装 session-digest 能力行（cr-1932 载体缺席降级：archive precheck 跳过整理轮） */
+  noDigestRow?: boolean;
 }
 
 async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
@@ -81,15 +94,18 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
           // cr-1480：meta 透传模拟 cr-1404 链（deliver.meta → LoopRunRequest.meta
           // → ToolCall.meta）——守卫按 meta 判定整理轮，stub 同样把投递 meta
           // 带进子调用，与真身链一致。
+          let facts: Record<string, unknown> = {};
           if (stub.digestText !== null) {
             const tools = c.get('tools') as unknown as {
               execute(call: { name: string; args: Record<string, unknown>; agentId?: string; conversationId?: string; runId?: string; toolCallId?: string; meta?: Record<string, unknown> }): Promise<unknown>;
             };
-            await tools.execute({ name: 'session_digest', args: { text: stub.digestText }, agentId, conversationId: uuid, runId, toolCallId: 'tc-digest-1', ...(options?.meta !== undefined ? { meta: options.meta } : {}) });
+            // 真身链同形（cr-1931 投递槽）：工具只返 submit 键，loop 盖 via、run-end 行落 submission + deliverable
+            const r = await tools.execute({ name: 'session_digest', args: { text: stub.digestText }, agentId, conversationId: uuid, runId, toolCallId: 'tc-digest-1', ...(options?.meta !== undefined ? { meta: options.meta } : {}) });
+            facts = reviewFactsOf(options?.meta, r);
           }
           await c.ledger.settleRun(uuid, [agentId], 'user', {
             role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + (options?.requestId ?? 'x'), uuid, run: runId,
-          }, runId, 'completed');
+          }, runId, 'completed', facts as never);
           await c.parallel('conversation/turn-settled', { agentId, conversationId: uuid, run: runId });
           return { kind: 'run', result: { text: '整理完成', finish: 'completed' } };
         };
@@ -109,7 +125,9 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
       })
     : undefined;
   const f4 = ctx.plugin(makeArchiveRow({ dataRoot: ROOT, agentId }));
-  await Promise.all([f1, f3, f4, ...(f3b !== undefined ? [f3b] : [])]);
+  // cr-1932：session_digest 载体住独立能力行（archive 骨架行零工具面）——缺省壳装上
+  const f5 = setup.noDigestRow === true ? undefined : ctx.plugin(makeSessionDigestRow());
+  await Promise.all([f1, f3, f4, ...(f3b !== undefined ? [f3b] : []), ...(f5 !== undefined ? [f5] : [])]);
   const conv = ctx.get('conversation') as unknown as { deliver: DeliverFn };
   return {
     ctx,
@@ -118,7 +136,7 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
     conversation: conv,
     stub,
     async dispose() {
-      for (const f of [f4, f3, f3b, f1, f0].reverse()) { if (f !== undefined) await f.dispose(); }
+      for (const f of [f5, f4, f3, f3b, f1, f0].reverse()) { if (f !== undefined) await f.dispose(); }
     },
   };
 }
@@ -168,6 +186,9 @@ describe('archive 行（cr-1189 V3）', () => {
         })
         .join('\n');
       expect(segTextAll.includes('archive-review-request')).toBe(true);
+      // cr-1942：请求行正文自带载体声明——冻结前缀不吃 run meta（system 稳定），载体可见性归机制入站指令
+      expect(segTextAll).toContain('session_digest({ text })');
+      expect(segTextAll).toContain('tools.session_digest');
       // 摘要注入行在场（新代头部事实——留主日志）
       const sumRow = after.rows.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string } | undefined;
       expect(sumRow?.content).toBe('此前会话的关键决策与结论……待办：X。');
@@ -198,7 +219,7 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.archive.requestArchive('user~beta');
       const dir = path.join(ROOT, 'agents', 'beta', 'sessions', 'user~beta');
       expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
-      expect(completed).toEqual([{ agentId: 'beta', conversationId: 'user~beta', archived: 0 }]);
+      expect(completed).toEqual([{ agentId: 'beta', conversationId: 'user~beta', archived: 0, reason: 'no-summary' }]);
       // 首代正常提交 → 边界 + 摘要行（空转已进冷却——清锚，走完整编排）
       (h.archive as unknown as { lastCompactionAt: Map<string, number> }).lastCompactionAt.delete('user~beta');
       (h.stub as { digestText: string | null }).digestText = '第一代整理轮提交的总结。';
@@ -238,7 +259,23 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 10_000);
 
-  it('cr-1914 判定会话受限工具面补 session_digest：注册面在场，守卫语义不变（整理轮放行 / 普通轮拒绝）', async () => {
+  it('cr-1932 载体缺席降级：session-digest 能力行未装 → requestArchive 跳过整理轮（不投递）直接落边界，无摘要行', async () => {
+    seedAgent('nod1932', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const seenRunIds: string[] = [];
+    const h = await bootShellRows('nod1932', { noDigestRow: true, seenRunIds });
+    try {
+      const uuid = 'user~nod1932';
+      await seedBulkyConversation(h.ledger, uuid, 'nod1932', 6);
+      await h.archive.requestArchive(uuid);
+      expect(seenRunIds).toEqual([]); // 不白发一轮 token
+      const dir = path.join(ROOT, 'agents', 'nod1932', 'sessions', uuid);
+      expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
+      expect(readLedger(dir).rows.find((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBeUndefined();
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
+    } finally { await h.dispose(); }
+  }, 20_000);
+
+  it('cr-1914/cr-1932 判定会话受限工具面：session_digest 由独立能力行注册（archive 骨架行零工具面），守卫语义不变（整理轮放行 / 普通轮拒绝）', async () => {
     seedAgent('recep1914', { archive: { maxContextTokens: 1_000_000 } });
     const h = await bootShellRows('recep1914');
     try {
@@ -248,7 +285,7 @@ describe('archive 行（cr-1189 V3）', () => {
       };
       expect(toolsSvc.list().map((t) => t.name)).toContain('session_digest');
       const uuid = 'reception/sessions/01a224ab-0000-7000-8000-000000000000';
-      const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '判定会话归档总结。' }, conversationId: uuid, meta: { 'archive-review-request': true } });
+      const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '判定会话归档总结。' }, conversationId: uuid, meta: REVIEW_META });
       expect((ok as { ok: boolean }).ok).toBe(true);
       const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮误调。' }, conversationId: uuid });
       expect((bad as { ok: boolean }).ok).toBe(false);
@@ -264,9 +301,9 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown> };
       // 远超旧建议值（4k token）的总结——引导退役前此处回执带 note「偏长，下次可更精炼」
-      const out = await toolsSvc.execute({ name: 'session_digest', args: { text: '轨迹细节。'.repeat(4000) }, conversationId: 'user~upsilon', meta: { 'archive-review-request': true } });
+      const out = await toolsSvc.execute({ name: 'session_digest', args: { text: '轨迹细节。'.repeat(4000) }, conversationId: 'user~upsilon', meta: REVIEW_META });
       expect((out as { ok: boolean }).ok).toBe(true);
-      expect((out as { output?: unknown }).output).toEqual({ committed: true });
+      expect(out).toMatchObject({ ok: true, submit: { status: 'completed' } }); // 回执 = 投递槽 submit 键（cr-1931），不带精炼提示
     } finally {
       await h.dispose();
     }
@@ -282,8 +319,8 @@ describe('archive 行（cr-1189 V3）', () => {
     const h = await bootShellRows('kappa1480');
     try {
       const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown> };
-      // 正向：整理轮形态（meta 带 archive-review-request 标记）→ 放行
-      const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '整理轮总结。' }, conversationId: 'user~kappa1480', meta: { 'archive-review-request': true } });
+      // 正向：整理轮形态（meta 带投递契约 deliverable.via，cr-1931）→ 放行
+      const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '整理轮总结。' }, conversationId: 'user~kappa1480', meta: REVIEW_META });
       expect((ok as { ok: boolean }).ok).toBe(true);
       // 反向：同会话同拍（若用旧 pending 判据则放行——这正是被修复的误放面），
       // 无 meta 的普通 run → 拒绝
@@ -1128,18 +1165,15 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       await seedBulkyConversation(gen1.ledger, uuid, 'tau1527', 6);
       const reviewRun = 'run-archive-run-' + Date.now();
-      // 整理轮内 Agent 经 run_code 调 session_digest（程序化模式恒如此）：账本只落
-      // 子调用结果行（toolCallId 带 #N、subcall、name、自带 arguments），loop 的
-      // step/tool-call 行 name 是 run_code——直发 after-execute 复现该落账形
-      (gen1.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit('tool/after-execute', {
-        agentId: 'tau1527', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
-        name: 'session_digest', runCodeSubcall: true, args: { text: digestText },
-      }, { ok: true, output: { committed: true } });
-      await gen1.ledger.settleRun(uuid, ['tau1527'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'tau1527', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed');
+      // 整理轮跑完并提交（cr-1931：digest 事实 = run-end 行 submission + deliverable 回声——
+      // 载体无关，直调 / run_code 子调用形同一份），编排未收尾即换代
+      await gen1.ledger.settleRun(uuid, ['tau1527'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'tau1527', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed', {
+        submission: { result: digestText, status: 'completed', via: 'session_digest' }, deliverable: { kind: 'summary', via: 'session_digest' },
+      });
     } finally {
       await gen1.dispose();
     }
-    // 第二代壳：新实例（pending / digestCommits / lastCompactionAt 全空）
+    // 第二代壳：新实例（pending / lastCompactionAt 全空——digest 事实全在账本）
     const seenRunIds: string[] = [];
     const gen2 = await bootShellRows('tau1527', { seenRunIds });
     try {
@@ -1164,7 +1198,7 @@ describe('archive 行（cr-1189 V3）', () => {
     seedAgent('ups1883', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
     const uuid = 'user~ups1883';
     const digestText = '恢复面续跑的整理轮提交的总结。';
-    // 第一代壳：达阈 → 整理信撞 busy 排队（未起跑），编排随壳换代蒸发（reviewWaiters / digestCommits 清零）
+    // 第一代壳：达阈 → 整理信撞 busy 排队（未起跑），编排随壳换代蒸发（reviewWaiters 清零）
     const gen1 = await bootShellRows('ups1883');
     let queued: DeliverOptions | undefined;
     (gen1.conversation as unknown as { deliver: DeliverFn }).deliver = async (_agentId: string, _inbound: string, options?: DeliverOptions) => {
@@ -1185,8 +1219,8 @@ describe('archive 行（cr-1189 V3）', () => {
       const dir = path.join(ROOT, 'agents', 'ups1883', 'sessions', uuid);
       const runId = 'run-' + String(queued!.requestId);
       const tools = gen2.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
-      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'ups1883', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.meta });
-      await gen2.ledger.settleRun(uuid, ['ups1883'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'ups1883', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'completed');
+      const r = await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'ups1883', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.meta });
+      await gen2.ledger.settleRun(uuid, ['ups1883'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'ups1883', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'completed', reviewFactsOf(queued!.meta, r) as never);
       const completed: Array<{ conversationId: string; archived: number }> = [];
       gen2.ctx.on('archive/completed', (p) => { completed.push(p); });
       const ctx = gen2.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
@@ -1198,6 +1232,7 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(1);
       expect(completed).toHaveLength(1);
       expect(completed[0]?.archived).toBeGreaterThan(0);
+      expect(completed[0]).toMatchObject({ reason: 'summary' }); // cr-1941：归档发生的回声带原因
       // 恰好一次：收束点重入不再二次落边界 / 摘要行
       await ctx.parallel('conversation/turn-settled', { agentId: 'ups1883', conversationId: uuid, run: runId });
       const again = readLedger(dir).rows;
@@ -1217,11 +1252,9 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       await seedBulkyConversation(gen1.ledger, uuid, 'phi1883', 6);
       const reviewRun = 'run-archive-run-' + Date.now();
-      (gen1.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit('tool/after-execute', {
-        agentId: 'phi1883', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
-        name: 'session_digest', runCodeSubcall: true, args: { text: digestText },
-      }, { ok: true, output: { committed: true } });
-      await gen1.ledger.settleRun(uuid, ['phi1883'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'phi1883', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed');
+      await gen1.ledger.settleRun(uuid, ['phi1883'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'phi1883', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed', {
+        submission: { result: digestText, status: 'completed', via: 'session_digest' }, deliverable: { kind: 'summary', via: 'session_digest' },
+      });
       // 整理轮之后又有真实对话 run（用户新一轮）——digest 未覆盖它
       await new Promise((r) => setTimeout(r, 5));
       await gen1.ledger.settleRun(uuid, ['phi1883'], 'user', { role: 'agent', content: '续聊后的回复', agent_id: 'phi1883', requestId: 'reply-late', uuid, run: 'run-late' }, 'run-late', 'completed');
@@ -1271,7 +1304,7 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(after.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
       expect(after.some((r) => (r as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE)).toBe(false);
       expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
-      expect(completed).toEqual([{ agentId: 'chi1884', conversationId: uuid, archived: 0 }]);
+      expect(completed).toEqual([{ agentId: 'chi1884', conversationId: uuid, archived: 0, reason: 'review-failed' }]);
       expect(pendingOf().has(uuid)).toBe(false);
       // 会话仍超阈，但失败已进冷却：收束点再触发不投递（立即重试只会再撞同一个错误）
       await h.archive.maybeRequestArchive(uuid);
@@ -1305,8 +1338,8 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction')).toEqual([]);
       // 整理轮随后正常收束并提交 digest → 收束点收尾（未被兜底记为已收口）
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
-      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1884', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.meta });
-      await h.ledger.settleRun(uuid, ['psi1884'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'psi1884', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'completed');
+      const r = await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1884', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.meta });
+      await h.ledger.settleRun(uuid, ['psi1884'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'psi1884', requestId: 'reply-' + String(queued!.requestId), uuid, run: runId }, runId, 'completed', reviewFactsOf(queued!.meta, r) as never);
       const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
       await ctx.parallel('conversation/turn-settled', { agentId: 'psi1884', conversationId: uuid, run: runId });
       const after = readLedger(dir).rows;
@@ -1386,8 +1419,8 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(queued).toBeDefined();
       const runId = 'run-' + String(queued!.options.requestId);
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
-      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'sigma1510', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.options.meta as Record<string, unknown> });
-      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '整理完成', agent_id: 'sigma1510', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      const r = await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'sigma1510', conversationId: uuid, runId, toolCallId: 'tc-d1', meta: queued!.options.meta as Record<string, unknown> });
+      await h.ledger.settleRun(uuid, ['sigma1510'], 'user', { role: 'agent', content: '整理完成', agent_id: 'sigma1510', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed', reviewFactsOf(queued!.options.meta as Record<string, unknown>, r) as never);
       await ctx.parallel('conversation/turn-settled', { agentId: 'sigma1510', conversationId: uuid, run: runId }); // 整理轮收束点 → 收尾
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
       const dir = path.join(ROOT, 'agents', 'sigma1510', 'sessions', uuid);
@@ -1439,8 +1472,8 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(hist.at(-2)?.content).toContain('续跑终稿');
       // 整理轮跑完（真工具链提交 digest）→ 摘要行落账、边界在其后
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
-      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'omega1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
-      await h.ledger.settleRun(uuid, ['omega1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'omega1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      const r = await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'omega1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
+      await h.ledger.settleRun(uuid, ['omega1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'omega1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed', reviewFactsOf(queued!.options.meta as Record<string, unknown>, r) as never);
       await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
         .parallel('conversation/turn-settled', { agentId: 'omega1632', conversationId: uuid, run: runId }); // 整理轮收束点 → 收尾（cr-1858）
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
@@ -1482,8 +1515,8 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(compactionOf()).toBeUndefined(); // 旧判据此刻已落边界（请求行被 shadow → 整理轮空跑）
       const runId = 'run-' + String(queued!.options.requestId);
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
-      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
-      await h.ledger.settleRun(uuid, ['psi1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'psi1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed');
+      const r = await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'psi1632', conversationId: uuid, runId, toolCallId: 'tc-d-1', meta: queued!.options.meta as Record<string, unknown> });
+      await h.ledger.settleRun(uuid, ['psi1632'], 'user', { role: 'agent', content: '整理完成', agent_id: 'psi1632', requestId: 'reply-' + String(queued!.options.requestId), uuid, run: runId }, runId, 'completed', reviewFactsOf(queued!.options.meta as Record<string, unknown>, r) as never);
       await ctx.parallel('conversation/turn-settled', { agentId: 'psi1632', conversationId: uuid, run: runId }); // 整理轮收束点 → 收尾
       for (let i = 0; i < 100 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 100));
       expect(compactionOf()).toBeDefined();
@@ -1569,8 +1602,8 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(queued).toBeUndefined();
       // 链跑消费整理信：整理轮跑完（真工具链提交 digest）+ 收束 → 其收束点兑现收尾
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<unknown> };
-      await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'nu1858', conversationId: uuid, runId: reviewRun, toolCallId: 'tc-d-1', meta: reviewMeta });
-      await h.ledger.settleRun(uuid, ['nu1858'], 'user', { role: 'agent', content: '整理完成', agent_id: 'nu1858', requestId: 'reply-' + reviewReq, uuid, run: reviewRun }, reviewRun, 'completed');
+      const r = await tools.execute({ name: 'session_digest', args: { text: digestText }, agentId: 'nu1858', conversationId: uuid, runId: reviewRun, toolCallId: 'tc-d-1', meta: reviewMeta });
+      await h.ledger.settleRun(uuid, ['nu1858'], 'user', { role: 'agent', content: '整理完成', agent_id: 'nu1858', requestId: 'reply-' + reviewReq, uuid, run: reviewRun }, reviewRun, 'completed', reviewFactsOf(reviewMeta, r) as never);
       await ctx.parallel('conversation/turn-settled', { agentId: 'nu1858', conversationId: uuid, run: reviewRun });
       // 收束点兑现：digest 落摘要行 + 边界——链跑 await 的正是这一步，返回时已落定
       expect(compactionOf()).toBeDefined();
@@ -1606,7 +1639,7 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBeNull();
       // 拒收理由可行动：带上限值与取舍指令（模型据此重写——请求指令仍不写数字）
       const tools = h.ctx.get('tools') as unknown as { execute(call: Record<string, unknown>): Promise<{ ok: boolean; error?: string; output?: unknown }> };
-      const meta = { 'archive-review-request': true };
+      const meta = REVIEW_META;
       const rejected = await tools.execute({ name: 'session_digest', args: { text: over }, agentId: 'cap1754', conversationId: uuid, runId: 'run-archive-run-x', toolCallId: 'tc-cap-1', meta });
       expect(rejected.ok).toBe(false);
       expect(rejected.error).toContain('121');
@@ -1614,7 +1647,7 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(rejected.error).toContain('重写而非续写');
       // 恰等于上限放行
       const accepted = await tools.execute({ name: 'session_digest', args: { text: '好'.repeat(120) }, agentId: 'cap1754', conversationId: uuid, runId: 'run-archive-run-x', toolCallId: 'tc-cap-2', meta });
-      expect(accepted).toMatchObject({ ok: true, output: { committed: true } });
+      expect(accepted).toMatchObject({ ok: true, submit: { status: 'completed' } });
     } finally {
       await h.dispose();
     }
@@ -1628,12 +1661,10 @@ describe('archive 行（cr-1189 V3）', () => {
     try {
       await seedBulkyConversation(gen1.ledger, uuid, 'cap1754b', 6);
       const reviewRun = 'run-archive-run-' + Date.now();
-      // 账本事实面：整理轮子调用结果行 ok（cr-1527 同形——护栏外的落账形）
-      (gen1.ctx as unknown as { emit(name: string, ...args: unknown[]): void }).emit('tool/after-execute', {
-        agentId: 'cap1754b', conversationId: uuid, runId: reviewRun, toolCallId: 'call_host#1',
-        name: 'session_digest', runCodeSubcall: true, args: { text: over },
-      }, { ok: true, output: { committed: true } });
-      await gen1.ledger.settleRun(uuid, ['cap1754b'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'cap1754b', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed');
+      // 账本事实面：护栏外提交的 run-end submission（配置收紧后超限——cr-1527 同形）
+      await gen1.ledger.settleRun(uuid, ['cap1754b'], 'user', { role: 'agent', content: '总结已提交', agent_id: 'cap1754b', requestId: 'reply-' + reviewRun, uuid, run: reviewRun }, reviewRun, 'completed', {
+        submission: { result: over, status: 'completed', via: 'session_digest' }, deliverable: { kind: 'summary', via: 'session_digest' },
+      });
     } finally {
       await gen1.dispose();
     }
@@ -1683,8 +1714,8 @@ describe('archive 行（cr-1189 V3）', () => {
       (h.conversation as unknown as { deliver: (agentId: string, inbound: string, options?: Record<string, unknown>) => Promise<unknown> }).deliver =
         async (agentId: string, _inbound: string, options?: Record<string, unknown>) => {
           const runId = 'run-' + String(options?.requestId);
-          await tools.execute({ name: 'session_digest', args: { text: '第二代总结。' }, agentId, conversationId: uuid, runId, toolCallId: 'tc-d2', meta: options?.meta as Record<string, unknown> });
-          await h.ledger.settleRun(uuid, [agentId], 'user', { role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + String(options?.requestId), uuid, run: runId }, runId, 'completed');
+          const r = await tools.execute({ name: 'session_digest', args: { text: '第二代总结。' }, agentId, conversationId: uuid, runId, toolCallId: 'tc-d2', meta: options?.meta as Record<string, unknown> });
+          await h.ledger.settleRun(uuid, [agentId], 'user', { role: 'agent', content: '整理完成', agent_id: agentId, requestId: 'reply-' + String(options?.requestId), uuid, run: runId }, runId, 'completed', reviewFactsOf(options?.meta as Record<string, unknown> | undefined, r) as never);
           await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> }).parallel('conversation/turn-settled', { agentId, conversationId: uuid, run: runId });
           return { kind: 'run', result: { text: '整理完成', finish: 'completed' } };
         };
@@ -1694,7 +1725,12 @@ describe('archive 行（cr-1189 V3）', () => {
       expect(summariesInMain()).toEqual(['第二代总结。']);
       expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe('第二代总结。');
       expect(segTextAll()).toContain('第一代总结。');
-      expect(segTextAll()).not.toContain('第二代总结。');
+      // 第二代摘要行不在归档段（留主日志作回放头）。按行判而非按文本：cr-1931 起整理轮的
+      // run-end 行自带 submission（digest 正文是 run 事实），随整理轮进段是合法的——
+      // 要锁的是「摘要行（ARCHIVE_SUMMARY_SOURCE）没被搬走」
+      const segRows = segTextAll().split('\n').flatMap((l) => { try { return [JSON.parse(l) as { source?: string; content?: string }]; } catch { return []; } });
+      expect(segRows.some((r) => r.source === ARCHIVE_SUMMARY_SOURCE && r.content === '第二代总结。')).toBe(false);
+      expect(segRows.some((r) => r.source === ARCHIVE_SUMMARY_SOURCE && r.content === '第一代总结。')).toBe(true);
       // compaction 事件两代都永留主日志（audit 面）
       expect(after.filter((r) => (r as { type?: string }).type === 'compaction').length).toBe(2);
     } finally {

@@ -298,7 +298,7 @@ describe('run 绑定与终稿回发', () => {
 });
 
 describe('dispatch（判定 run → 目标会话）', () => {
-  it('continue 形态：登记分派配对（源复制）+ 投递信封（meta.inboundRequestId / delivery）', async () => {
+  it('continue 形态：登记分派配对（源复制）+ 投递信封（meta.inboundRequestId / delivery；cr-1945：queue 带投递契约 + 正文交付指令，steer 不带）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -310,6 +310,11 @@ describe('dispatch（判定 run → 目标会话）', () => {
         delivery: 'queue',
       });
       expect(host.ok).toBe(true);
+      // cr-1945：queue = 排队新轮——本轮契约随信封（driveRun 信封显式源）+ 交付契约指令随正文
+      const hostEnv = h.po.dispatched[0] as { text: string; payload: { meta: Record<string, unknown> } };
+      expect(hostEnv.payload.meta.deliverable).toEqual({ kind: 'result', via: 'submit' });
+      expect(hostEnv.text).toContain('【交付契约】');
+      expect(hostEnv.text.startsWith('主任务')).toBe(true);
       const res = await h.svc.dispatchContinue({
         inboundRequestId: 'qqb-m-1', conversationId: 'admin~user', text: '按这个改',
         delivery: 'steer',
@@ -329,6 +334,9 @@ describe('dispatch（判定 run → 目标会话）', () => {
       expect(env.delivery).toBe('steer'); // cr-1542：delivery 进事件本体字段（不进 payload）
       expect('lane' in env.payload).toBe(false);
       expect((env.payload.meta as Record<string, unknown>).inboundRequestId).toBe(out.requestId);
+      // cr-1945：steer 注入活跃 run——本轮契约已定，不带（否则机制 meta 固化进非 worker 会话、指令注入无契约的 run）
+      expect((env.payload.meta as Record<string, unknown>).deliverable).toBeUndefined();
+      expect(textOf(env)).not.toContain('【交付契约】');
     } finally { await h.dispose(); }
   });
 
@@ -1523,7 +1531,7 @@ describe('cr-1586 入站入口错误边界（onInbound 异步异常不逃逸）'
   });
 });
 describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 按 userIsolation 隔离）', () => {
-  it('两通道 × 两用户 → 同一判定会话（配对 / 回程各异）；跨源不并批：同源 steer、他源在飞时 queue；终稿按各自通道 + 用户回发', async () => {
+  it('两通道 × 两用户 → 同一判定会话（配对 / 回程各异）；投递按判定 run 在飞判据（cr-1946：无 run 在飞全 queue）；终稿按各自通道 + 用户回发', async () => {
     const a1 = new FakeAdapter();
     const a2 = new FakeAdapter();
     const po = new FakePostOffice();
@@ -1555,9 +1563,11 @@ describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 �
       expect(svc.status().every((s) => s.receptionConversationId === convs[0])).toBe(true);
       expect(['cab-x1', 'cab-x2', 'cbb-x3', 'cbb-x4'].map((id) => svc.pairingOf(id)!.source.channel)).toEqual(['ca', 'ca', 'cb', 'cb']);
       expect(['cab-x1', 'cab-x2', 'cbb-x3', 'cbb-x4'].map((id) => svc.pairingOf(id)!.source.openid)).toEqual(['u1', 'u2', 'u1', 'u2']);
-      // 跨源不并批（cr-1899 方案 a）：ca 的两条同源 → steer；cb 到达时 ca 条目仍在判定会话上在飞 → queue
+      // cr-1946 起判据 = 判定 run 真在飞（run-started 帧）：四条投出时均无 run 在飞 → 全 queue（空闲即起 run，
+      // 不再按「pending 判定条目在场」代理判 steer——真机 2026-12-22 19:49 该代理把结束通知注入了归档整理轮）。
+      // 跨源不并批判据保留，见下一用例（rA 在飞时同源 steer / 跨源 queue）。
       expect(po.dispatched).toHaveLength(4);
-      expect(po.dispatched.map((d) => (d as { delivery?: string }).delivery)).toEqual(['steer', 'steer', 'queue', 'queue']);
+      expect(po.dispatched.map((d) => (d as { delivery?: string }).delivery)).toEqual(['queue', 'queue', 'queue', 'queue']);
       expect(po.dispatched.every((d) => (d as { uuid: string }).uuid === convs[0])).toBe(true);
       const others = ['A通道-u1', 'A通道-u2', 'B通道-u1', 'B通道-u2'];
       for (const d of po.dispatched) {
@@ -1585,7 +1595,7 @@ describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 �
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 
-  it('他通道条目未绑 run（已投递、run-started 帧未到）时本通道仍 queue；同源条目绑 run 后同源第二条仍 steer', async () => {
+  it('cr-1946 判据 = 判定 run 真在飞（run-started 帧）：首条投出时无 run → queue；判定 run 起跑后同源第二条 steer 并入；跨源 queue；run 收束后 queue；再起跑再 steer', async () => {
     const a1 = new FakeAdapter();
     const a2 = new FakeAdapter();
     const po = new FakePostOffice();
@@ -1613,16 +1623,16 @@ describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 �
       ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: conv, run: 'rA', meta: { inboundRequestId: 'cab-y1' } }] } } });
       a1.onMessage!(MSG({ channel: 'ca', from: { id: 'u1' }, msgId: 'y2', text: 'A-同源' }));
       await new Promise((r) => setTimeout(r, 60));
-      expect(delivery()).toEqual(['steer', 'steer']); // 同源连发：并入在途判定 run
-      // 跨源：cb 条目（未绑 run）到达 → queue（不注入 ca 的 run）
+      expect(delivery()).toEqual(['queue', 'steer']); // cr-1946：首条投出时判定 run 未起 → queue；rA 在飞后同源第二条并入
+      // 跨源：cb 条目到达 → queue（不注入 ca 的 run）
       a2.onMessage!(MSG({ channel: 'cb', from: { id: 'u1' }, msgId: 'y3', text: 'B-跨源' }));
       await new Promise((r) => setTimeout(r, 60));
-      expect(delivery()).toEqual(['steer', 'steer', 'queue']);
+      expect(delivery()).toEqual(['queue', 'steer', 'queue']);
       // 未绑 run 的他源条目也算（关掉「已投递、run-started 帧未到」竞态窗——steer 会被壳注入刚起的异源 run）：
       // cb 的 y3 仍 pending → ca 再来一条 → queue
       a1.onMessage!(MSG({ channel: 'ca', from: { id: 'u1' }, msgId: 'y4', text: 'A-再同源' }));
       await new Promise((r) => setTimeout(r, 60));
-      expect(delivery()).toEqual(['steer', 'steer', 'queue', 'queue']);
+      expect(delivery()).toEqual(['queue', 'steer', 'queue', 'queue']);
       const envId = (i: number): string => String((po.dispatched[i] as { requestId: string }).requestId);
       // ca 的 run 收束（y1 + 并入的 y2 按驱动信封 id 补绑、随批结算）→ 判定会话上只剩 cb 的 y3（未绑）→ ca 新条目仍 queue
       ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: conv, run: 'rA', text: 'A 的终稿', envelopeId: envId(0), inboundRequestIds: [envId(0), envId(1)] }] } } });
@@ -1632,8 +1642,8 @@ describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 �
       expect(svc.pairingOf('cbb-y3')!.status).toBe('pending'); // cb 条目（requestId 前缀 = 通道 id）
       a1.onMessage!(MSG({ channel: 'ca', from: { id: 'u1' }, msgId: 'y5', text: 'A-又一条' }));
       await new Promise((r) => setTimeout(r, 60));
-      expect(delivery()).toEqual(['steer', 'steer', 'queue', 'queue', 'queue']);
-      // cb 的条目收束（它的 run 起跑后收束——按驱动信封 id 补绑）→ 会话空闲：ca 新条目回 steer（无 run 在飞时 queue 与 steer 同形）
+      expect(delivery()).toEqual(['queue', 'steer', 'queue', 'queue', 'queue']);
+      // cb 的条目收束（它的 run 起跑后收束——按驱动信封 id 补绑）→ 会话空闲：ca 新条目 queue（无 run 在飞——cr-1946：空闲时 queue 与 steer 同效）
       ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: conv, run: 'rB', text: 'B 的终稿', envelopeId: envId(2), inboundRequestIds: [envId(2), envId(3)] }] } } });
       await new Promise((r) => setTimeout(r, 60));
       expect(svc.pairingOf('cbb-y3')!.status).toBe('sent');
@@ -1642,7 +1652,12 @@ describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 �
 
       a1.onMessage!(MSG({ channel: 'ca', from: { id: 'u1' }, msgId: 'y6', text: 'A-空闲后' }));
       await new Promise((r) => setTimeout(r, 60));
-      expect(delivery()).toEqual(['steer', 'steer', 'queue', 'queue', 'queue', 'steer']);
+      expect(delivery()).toEqual(['queue', 'steer', 'queue', 'queue', 'queue', 'queue']);
+      // 判定 run 再起跑 → 同源回 steer
+      ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: conv, run: 'rC', meta: { inboundRequestId: 'cab-y6' } }] } } });
+      a1.onMessage!(MSG({ channel: 'ca', from: { id: 'u1' }, msgId: 'y7', text: 'A-再同源' }));
+      await new Promise((r) => setTimeout(r, 60));
+      expect(delivery().at(-1)).toBe('steer');
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 });
@@ -2191,7 +2206,8 @@ describe('cr-1495 模板 approval 物化（发信端 meta）', () => {
       const env = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
       expect(env.payload.meta?.approval).toBe('allow-sandbox');
       expect(env.payload.meta?.dispatchTemplate).toBe('dev');
-      expect(env.payload.meta?.submit).toBe(true); // cr-1918：worker 会话需显式产出
+      expect(env.payload.meta?.deliverable).toEqual({ kind: 'result', via: 'submit' }); // cr-1932：worker 会话的投递契约随首信封（取代 cr-1918 的 submit flag）
+      expect(env.payload.meta?.submit).toBeUndefined();
       const res2 = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: 'y', templateId: 'noappr' });
       expect(res2.ok).toBe(true);
       const env2 = po.dispatched.at(-1) as { payload: { meta?: Record<string, unknown> } };
@@ -2235,6 +2251,7 @@ describe('cr-1499 路由模板完整派活契约', () => {
       const env = h.po.dispatched.at(-1) as { to: string; payload: { text: string; meta: Record<string, unknown> } };
       expect(env.to).toBe('worker');
       expect(textOf(env)).toContain('【输出约束】终稿 ≤ 800 字');
+      expect(textOf(env)).toContain('【交付契约】'); // cr-1944：交付契约指令随派活正文（冻结前缀吞 GUIDELINES_SUBMIT）
       expect(env.payload.meta.workspaceId).toBe('ws-main');
       expect(env.payload.meta.outputLimit).toBe(800);
       expect(h.svc.pairingOf(out.requestId as string)?.digest).toBe(true);
@@ -2643,12 +2660,13 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1918：结束通知写明提交态——帧带 submission → 已显式提交 / 受阻提交；completed 无提交 → 未调 submit 草稿提示；脏值当缺席', async () => {
+  it('cr-1918 / cr-1944：结束通知的投递态走五态——有契约无提交 → 未调 submit 草稿提示；submission → 已显式提交 / 受阻提交；载体缺席 → 「无提交面」；无契约 → 不标注；脏值当缺席', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 60));
-      const settle = async (run: string, submission?: unknown): Promise<string> => {
+      const CONTRACT = { kind: 'result', via: 'submit' };
+      const settle = async (run: string, extra: Record<string, unknown>): Promise<string> => {
         const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '任务 ' + run });
         const out = res.result as { requestId: string; conversationId: string };
         h.po.dispatched.length = 0;
@@ -2658,18 +2676,69 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
         });
         h.ctx.emit('post-office/frame-projected', {
           agentId: 'worker',
-          frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run, finish: 'completed', text: '结果', ...(submission !== undefined ? { submission } : {}) }] } },
+          frame: { type: 'run/settled', data: { args: [{ agent: 'worker', conversationId: out.conversationId, run, finish: 'completed', text: '结果', ...extra }] } },
         });
         await new Promise((r) => setTimeout(r, 80));
         const env = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
         return String(textOf(env));
       };
-      expect(await settle('run-s1')).toContain('未调 submit');
-      const done = await settle('run-s2', { result: '结果', status: 'completed' });
+      expect(await settle('run-s1', { deliverable: CONTRACT })).toContain('未调 submit');
+      const done = await settle('run-s2', { deliverable: CONTRACT, submission: { result: '结果', status: 'completed', via: 'submit' } });
       expect(done).toContain('（已显式提交）');
       expect(done).not.toContain('未调 submit');
-      expect(await settle('run-s3', { result: '缺凭据', status: 'blocked' })).toContain('（受阻提交）');
-      expect(await settle('run-s4', 'garbage')).toContain('未调 submit');
+      expect(await settle('run-s3', { deliverable: CONTRACT, submission: { result: '缺凭据', status: 'blocked' } })).toContain('（受阻提交');
+      // 脏值提交当缺席：有契约 → 未调 submit（此前与「无契约」同形——cr-1944 修正点）
+      expect(await settle('run-s4', { deliverable: CONTRACT, submission: 'garbage' })).toContain('未调 submit');
+      // 载体缺席：目标未装 submit 行——不是 worker 没交（cr-1918 否决能力行的 dispatch 假阳性在此解掉）
+      const absent = await settle('run-s5', { deliverable: { ...CONTRACT, carrierAbsent: true } });
+      expect(absent).toContain('无提交面');
+      expect(absent).not.toContain('未调 submit');
+      // 无契约（帧不带 deliverable：续投到非 worker 会话 / 存量）→ 不读成「未调 submit」
+      const none = await settle('run-s6', {});
+      expect(none).toContain('【结束通知】');
+      expect(none).not.toContain('未调 submit');
+      expect(none).not.toContain('已显式提交');
+    } finally { await h.dispose(); }
+  });
+
+  it('cr-1946：判定 run 已收束、pending 条目仍在（等 reply）时，结束通知 queue 而非 steer——否则注入会话上别的 run（真机：归档整理轮一步即收束）；判定 run 真在飞才 steer', async () => {
+    const h = await boot({ digestMode: 'always' });
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const recep = h.svc.status()[0]!.receptionConversationId;
+      const judgeRun = 'run-j-' + Date.now();
+      // 判定 run 起跑 + 收束（判定者已 dispatch，run 结束；pending 条目等 reply）
+      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: recep, run: judgeRun, meta: { inboundRequestId: 'qqb-m-1' } }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: recep, run: judgeRun, text: '已派出', finish: 'completed' }] } } });
+      // 第二条入站（判定 run 已收束后到达——judgeRuns 空）；判定者用它 dispatch
+      h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '派个活' }));
+      await new Promise((r) => setTimeout(r, 60));
+      const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-2', targetAgent: 'worker', text: '任务' });
+      expect(res.ok).toBe(true);
+      const out = res.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'loop/run-started', data: { args: [{ conversationId: out.conversationId, run: 'run-w', meta: { inboundRequestId: out.requestId } }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ conversationId: out.conversationId, run: 'run-w', finish: 'completed', text: '结果', deliverable: { kind: 'result', via: 'submit' }, submission: { result: '结果', status: 'completed' } }] } } });
+      await new Promise((r) => setTimeout(r, 80));
+      const notice = h.po.dispatched.find((e) => String(textOf(e)).includes('【结束通知】')) as { delivery?: string } | undefined;
+      expect(notice).toBeDefined();
+      expect(notice!.delivery).toBe('queue'); // 无在飞判定 run → queue（空闲即起 run）
+      // 对照：判定 run 在飞（started 未 settled）→ 同源 steer 并批。第三条入站驱动新判定 run
+      h.adapter.onMessage!(MSG({ msgId: 'm-3', text: '第三条' }));
+      await new Promise((r) => setTimeout(r, 60));
+      const judgeRun2 = 'run-j2-' + Date.now();
+      h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: recep, run: judgeRun2, meta: { inboundRequestId: 'qqb-m-3' } }] } } });
+      const res2 = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-3', targetAgent: 'worker', text: '任务2' });
+      expect(res2.ok).toBe(true);
+      const out2 = res2.result as { requestId: string; conversationId: string };
+      h.po.dispatched.length = 0;
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'loop/run-started', data: { args: [{ conversationId: out2.conversationId, run: 'run-w2', meta: { inboundRequestId: out2.requestId } }] } } });
+      h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'run/settled', data: { args: [{ conversationId: out2.conversationId, run: 'run-w2', finish: 'completed', text: '结果2' }] } } });
+      await new Promise((r) => setTimeout(r, 80));
+      const notice2 = h.po.dispatched.find((e) => String(textOf(e)).includes('【结束通知】')) as { delivery?: string } | undefined;
+      expect(notice2).toBeDefined();
+      expect(notice2!.delivery).toBe('steer');
     } finally { await h.dispose(); }
   });
 

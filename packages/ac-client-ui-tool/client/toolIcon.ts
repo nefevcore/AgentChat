@@ -56,7 +56,7 @@ const TOOL_ICONS: Record<string, string> = {
   grep_history: 'history',
   // ── 链路 ──
   hello: 'activity',
-  list_tools: 'wrench',
+  list_tools: 'wrench', // 工具已退役（cr-1934）——存量账本行仍要渲染图标
 };
 
 

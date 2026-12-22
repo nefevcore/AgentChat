@@ -15,7 +15,11 @@
     "todo",
     "skill",
     "math",
-    "mcp"
+    "mcp",
+    "submit",
+    "session-digest",
+    "help",
+    "host-face-tools"
   ],
   "levels": {
     "browser": "observe"

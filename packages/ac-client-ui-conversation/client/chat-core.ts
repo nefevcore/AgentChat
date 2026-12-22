@@ -931,7 +931,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
    *  即 compressPending 永不复位（全 app 归档入口锁死）且 single 分区
    *  不刷新；切走视图后完成的（仍在途的）归档按 pendingArchiveConv
    *  精确复位，后台自动归档（非手工触发）不误清。 */
-  function onSessionArchived(payload: { agentId?: string; conversationId?: string; archived?: number; kept?: number } | undefined) {
+  function onSessionArchived(payload: { agentId?: string; conversationId?: string; archived?: number; kept?: number; reason?: string } | undefined) {
     const agent = String(payload?.agentId ?? '');
     const conv = String(payload?.conversationId ?? '');
     const ctx = resolveContext();
@@ -951,14 +951,23 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     if (minePending) pendingArchiveConv.value = '';
     compressPending.value = false;
     const archived = payload?.archived;
+    // cr-1941：reason 区分「归档发生（含 0 条移出）」与「归档未发生」——后者是异常态，
+    // 此前与「未超保留水位」同报「记忆整理完成」，整理轮失败 / 未提交对用户不可见
+    const reason = payload?.reason;
+    const notArchived = reason === 'no-summary'
+      ? '归档未完成：整理轮未提交总结，会话未压缩（下次收束点会重试）'
+      : reason === 'review-failed'
+        ? '归档未完成：整理轮失败，会话未压缩（下次收束点会重试）'
+        : null;
     if (mine) {
       setCompressFeedback(
-        archived === 0
-          ? '记忆整理完成（会话未超保留水位，0 条移出）'
-          : typeof archived === 'number'
-            ? `记忆已整理，已归档 ${archived} 条早期消息`
-            : '记忆已整理，会话已归档',
-        'ok',
+        notArchived
+          ?? (archived === 0
+            ? '记忆整理完成（会话未超保留水位，0 条移出）'
+            : typeof archived === 'number'
+              ? `记忆已整理，已归档 ${archived} 条早期消息`
+              : '记忆已整理，会话已归档'),
+        notArchived !== null ? 'error' : 'ok',
       );
       if (compressFeedbackTimer) clearTimeout(compressFeedbackTimer);
       compressFeedbackTimer = setTimeout(() => { compressFeedback.value = ''; }, 4000);

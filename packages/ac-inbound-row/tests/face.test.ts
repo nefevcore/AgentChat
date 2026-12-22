@@ -319,17 +319,23 @@ describe('cr-1453 判定者读面工具', () => {
     fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-x.json'), JSON.stringify({ id: 'conv-x', title: '桌面清单' }), 'utf8');
   }
 
-  it('read_conversation：完整历史 + 标题 + 最近 run 收束态（分页字段在场）', async () => {
+  it('read_conversation：完整历史 + 标题 + 最近 run 收束态（分页字段在场）；cr-1950 缺省带 meta（步内发言同出）、include_meta=false 只回发言', async () => {
     seedConversation();
     const { exec } = mountFace(fakeSvc());
     const out = await exec.get('read_conversation')!(null, { conversation_id: 'conv-x' }, {});
     expect(out.ok).toBe(true);
-    const r = out.result as { title?: string; total: number; messages: Array<{ content: string }>; run: { finish: string }; count: number };
+    const r = out.result as { title?: string; total: number; messages: Array<{ content: string; kind: string }>; run: { finish: string }; count: number };
     expect(r.title).toBe('桌面清单');
-    expect(r.total).toBe(2); // 步进行不入回放
-    expect(r.messages.map((m) => m.content)).toEqual(['第一句', '清单已整理：三条待办']);
+    expect(r.total).toBe(3); // 缺省带 meta：步内发言入读面，run-end / 其他步进行不入
+    expect(r.messages.map((m) => [m.kind, m.content])).toEqual([['message', '第一句'], ['content', '中间步'], ['message', '清单已整理：三条待办']]);
     expect(r.run.finish).toBe('completed');
+    // 显式 false：纯发言视图
+    const bare = await exec.get('read_conversation')!(null, { conversation_id: 'conv-x', include_meta: false }, {});
+    const rb = bare.result as { total: number; messages: Array<{ content: string }> };
+    expect(rb.total).toBe(2);
+    expect(rb.messages.map((m) => m.content)).toEqual(['第一句', '清单已整理：三条待办']);
   });
+
 
   it('read_conversation：未知会话 fail-loud（不静默空集）', async () => {
     const { exec } = mountFace(fakeSvc());

@@ -39,6 +39,13 @@
           "tools",
           "conversation"
         ]
+      },
+      {
+        "id": "session-digest",
+        "description": "归档整理轮提交载体（session_digest：投递槽载体，仅整理轮〔run 带 deliverable.via=session_digest〕可见可调；摘除 = archive 跳过整理轮直接落边界——cr-1932 自 archive 骨架行迁出）",
+        "requires": [
+          "tools"
+        ]
       }
     ]
   },
@@ -48,12 +55,14 @@
     "@agentchat/cordis-logger": "workspace:*",
     "ac-config": "workspace:*",
     "ac-tools": "workspace:*",
+    "ac-host-face-client": "workspace:*",
     "ac-permission-gate": "workspace:*",
     "ac-datetime": "workspace:*",
     "ac-persona": "workspace:*",
     "ac-artifacts": "workspace:*",
     "ac-conduct": "workspace:*",
     "ac-submit": "workspace:*",
+    "ac-help": "workspace:*",
     "ac-memory": "workspace:*",
     "ac-skill": "workspace:*",
     "ac-goal": "workspace:*",
@@ -87,6 +96,7 @@
     "ac-messaging-tools": "workspace:*",
     "ac-archive-core": "workspace:*",
     "ac-ledger": "workspace:*",
+    "ac-ledger-core": "workspace:*",
     "ac-core-utils": "workspace:*",
     "ac-envelope-core": "workspace:*",
     "ac-plugin-core": "workspace:*",

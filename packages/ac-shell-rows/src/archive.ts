@@ -77,6 +77,20 @@ import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3�
 import { ARCHIVE_RUN_ORIGIN } from 'ac-core-utils'; // 整理轮成因词单源（cr-1751——usage 记账 / 群节奏刻度按它判）
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
 import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, COMPACTION_RUN_INFIX, foldDigestOf, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
+import { runSubmissionOf } from 'ac-ledger-core';
+import { SESSION_DIGEST_NAME } from './session-digest.ts';
+
+/**
+ * 归档编排的收束原因（cr-1941：archive/completed.reason——消费面区分「归档发生」与「未发生」，
+ * archived=0 两态皆可能）：
+ *   summary          整理轮提交了总结，边界落定（归档发生）
+ *   carried          整理轮正常收束但未提交，回放头沿用上一代摘要，边界落定（归档发生）
+ *   stale            跨壳代回捞上一壳的 digest 直接落边界（归档发生）
+ *   carrier-absent   session_digest 载体未装，跳过整理轮直接落边界（降级；归档发生）
+ *   no-summary       首代整理轮未提交总结——不落边界、进冷却（**归档未发生**，会话未压缩）
+ *   review-failed    整理轮未正常收束（429 / 超时 / 中止）——不落边界、进冷却（**归档未发生**）
+ */
+export type ArchiveOutcome = 'summary' | 'carried' | 'stale' | 'carrier-absent' | 'no-summary' | 'review-failed';
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -89,7 +103,7 @@ declare module '@agentchat/cordis' {
      * @mode emit
      * @scope archive
      */
-    'archive/completed'(payload: { agentId: string; conversationId: string; archived: number }): void;
+    'archive/completed'(payload: { agentId: string; conversationId: string; archived: number; reason: ArchiveOutcome }): void;
   }
 }
 
@@ -262,9 +276,6 @@ export class ArchiveShellService extends Service {
       shouldTrigger: (t) => t.ledgerBytes > thresholdOf(this.budgetsFor(t.uuid)) * LEDGER_BYTES_PER_TOKEN,
     },
   ];
-  /** digest 调用登记簿（uuid → text；工具观察面填、收束捞取消费——
-   * 键控会话防多桶并发归档时串味） */
-  private digestCommits = new Map<string, string>();
 
   constructor(ctx: Context, options: ArchiveRowOptions) {
     super(ctx, 'archive');
@@ -315,41 +326,9 @@ export class ArchiveShellService extends Service {
         this.ctx.logger.warn('[archive] 收束点归档失败（' + payload.conversationId + ' ' + payload.run + '）：' + String(err));
       }
     }, { description: '归档触发检测（每轮收束点——轮间让位）+ 整理轮收尾兑现' });
-
-    // session_digest 工具注册（cr-1189 §2.2——工具随 archive 行装配，
-    // 全 Agent 恒有）：压缩轮 pending 标记在场时接收总结（唯一提交面），
-    // 否则无副作用提示返回（防会话内被名字诱骗误调用）。体量不引导——
-    // 请求指令与工具描述都不写篇幅建议值 / 精炼提示（cr-1637 / cr-1638 /
-    // cr-1701：总结的体量靠请求指令的取舍规则约束——交接快照、重写而非
-    // 续写、篇幅与未完成的工作量相称；数字引导会让模型为压篇幅丢弃可复现
-    // 的操作细节）。cr-1754 只设失控护栏：超 maxDigestChars 拒收，拒收理由
-    // 带上限值与取舍指令——模型写超了才知道线在哪，正常总结不受数字牵引。
-    ctx.tools.register({
-      name: 'session_digest',
-      description: '仅在归档整理轮调用——收到压缩请求注入后，把整理结果作为唯一参数提交。会话内其他场景勿调用。',
-      parameters: {
-        type: 'object',
-        properties: { text: { type: 'string', description: '总结全文（内容取舍按归档整理请求的指令——接续工作的交接快照：重写而非续写，按之后是否还需要取舍）' } },
-        required: ['text'],
-      },
-      execute: async (args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> => {
-        const uuid = call.conversationId ?? '';
-        // cr-1480 守卫换维：授权从 pending 时间窗（内存 Map，≤11 分钟、重启清零）
-        // 改 run meta 绑定（cr-1404 透传链：deliver.meta → LoopRunRequest.meta →
-        // ToolCall.meta；run_code 子调用继承宿主 meta）。授权随 run 生灭——
-        // 重启时 run 与授权同灭，天然对称。pending 只剩同拍幂等去重职责。
-        const authorized = uuid !== '' && call.meta?.[ARCHIVE_REVIEW_REQUEST_META] === true;
-        if (!authorized) {
-          return { ok: false, error: 'session_digest 仅在归档整理轮可用——你当前不在归档整理轮。若上下文里有旧的「归档整理」指令，那是上一轮残留、已失效（授权随整理轮结束而关闭），不要重试；如需留存结论，请直接写在回复正文或 memory。' };
-        }
-        const text = typeof args.text === 'string' ? args.text : '';
-        if (text.trim() === '') return { ok: false, error: 'text 不能为空——把整理结果全文作为参数提交。' };
-        const over = this.digestOverCap(uuid, text);
-        if (over !== null) return { ok: false, error: over };
-        this.digestCommits.set(uuid, text);
-        return { ok: true, output: { committed: true } };
-      },
-    });
+    // 本行零工具面（cr-1932）：整理轮的提交载体 session_digest 住能力行
+    // session-digest（同包 session-digest.ts）——骨架只管编排，不管工具
+    //（menu-assembly §2.1 全文禁令，cr-1918 例外撤）。
   }
 
   /** 会话目录（本 agent 域——经 ledger.sessionDirOf 单源：cr-1380 A2 起
@@ -616,10 +595,11 @@ export class ArchiveShellService extends Service {
     this.triggers.push(trigger);
   }
 
-  /** cr-1188 完成广播（前端 pending 收口 / 会话流刷新驱动源）；cr-1884：整理轮失败也经此面（archived=0）——冷却锚与前端 pending 收口同一出口 */
-  private completedOf(uuid: string, archived: number): void {
+  /** cr-1188 完成广播（前端 pending 收口 / 会话流刷新驱动源）；cr-1884：整理轮失败也经此面（archived=0）——冷却锚与前端 pending 收口同一出口；
+   *  cr-1941：载荷带 reason——archived=0 既可能是「未超保留水位」也可能是「归档未发生」，前端据此分报 */
+  private completedOf(uuid: string, archived: number, reason: ArchiveOutcome): void {
     this.lastCompactionAt.set(uuid, Date.now()); // cr-1245 B5 冷却锚
-    this.ctx.emit('archive/completed', { agentId: this.agentId, conversationId: uuid, archived });
+    this.ctx.emit('archive/completed', { agentId: this.agentId, conversationId: uuid, archived, reason });
   }
 
   /**
@@ -694,12 +674,21 @@ export class ArchiveShellService extends Service {
   private async requestReview(uuid: string, opts: { priority?: boolean }): Promise<ReviewHandle | undefined> {
     const requestId = ARCHIVE_REVIEW_REQUEST_PREFIX + Date.now();
     const requestedAt = Date.now();
+    // 载体缺席降级（cr-1932）：session-digest 能力行未装 / 被停用——整理轮没有提交面，
+    // 白跑一轮只会空转收束；跳过整理轮直接落边界（无新总结，回放头沿用上一代）
+    const tools = this.ctx.get('tools', false) as { has?(name: string): boolean } | undefined;
+    if (tools?.has?.(SESSION_DIGEST_NAME) !== true) {
+      this.ctx.logger.warn('[archive] session_digest 载体未装（' + uuid + '）——跳过整理轮直接落边界，无新总结');
+      const archived = await this.archiveAndRebuild(uuid, requestedAt, undefined);
+      this.completedOf(uuid, archived, 'carrier-absent');
+      return undefined;
+    }
     // 跨壳代收尾（cr-1527）：整理轮跑了、编排没跑完（restart_shell / idle-exit
     // / 崩溃）——digest 仍在 run 事实里，直接落边界；不再投递整理轮。
     const stale = this.staleDigestOf(uuid);
     if (stale !== undefined) {
       const archived = await this.archiveAndRebuild(uuid, requestedAt, { text: stale, requestId: requestId + '-summary' });
-      this.completedOf(uuid, archived);
+      this.completedOf(uuid, archived, 'stale');
       return undefined;
     }
     const conv = this.ctx.get('conversation', false) as
@@ -738,9 +727,14 @@ export class ArchiveShellService extends Service {
         // cr-1480：meta 双键——origin 成因声明（cr-1238 B5；ac-usage 整理轮守卫
         // 读 request.meta.origin——会话身份已知时 request.origin 会被盖成会话来由）
         // + 请求标记
-        //（授权绑定面：消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
-        // session_digest 守卫据此判定「本 run 是整理轮」）
-        meta: { origin: ARCHIVE_RUN_ORIGIN, [ARCHIVE_REVIEW_REQUEST_META]: true },
+        //（机制标记：goal 轮记账 / 收束点维护桶等按它识别整理轮）+ 投递契约
+        // deliverable（cr-1931：授权绑定面——消费本信的 run 装配 ToolCall 时经 cr-1404 链透传，
+        // session_digest 守卫与 discover 据此判定「本 run 是整理轮」；loop 据此收束）
+        meta: {
+          origin: ARCHIVE_RUN_ORIGIN,
+          [ARCHIVE_REVIEW_REQUEST_META]: true,
+          deliverable: { kind: 'summary', via: SESSION_DIGEST_NAME, stop: true },
+        },
         ...(opts.priority === true ? { priority: true } : {}),
       });
     } catch (err: unknown) {
@@ -836,13 +830,13 @@ export class ArchiveShellService extends Service {
       // 收口；在途轮不记——它的真实收束点到达时照常收尾。
       if (finish !== undefined) this.settledReviews.add(runId);
       this.ctx.logger.warn('[archive] 整理轮未正常收束（' + uuid + ' ' + runId + ' ' + String(finish) + '）——不落边界，进冷却');
-      this.completedOf(uuid, 0);
+      this.completedOf(uuid, 0, 'review-failed');
       w?.resolve();
       return;
     }
     this.settledReviews.add(runId);
     try {
-      const digest = this.takeDigestOf(uuid, runId);
+      const digest = this.digestOf(uuid, rf);
       if (digest === undefined) {
         // cr-1632：无提交退化是合法态——**有上一代摘要可沿用**时。首代（无压缩
         // 代 / 无摘要行）空转 = 落边界后回放头为空 = 整段历史无总结出清（12-19
@@ -855,7 +849,7 @@ export class ArchiveShellService extends Service {
           || readLedger(this.sessionDir(uuid)).rows.some((r) => r.source === ARCHIVE_SUMMARY_SOURCE);
         if (!hasPriorDigest) {
           this.ctx.logger.warn('[archive] 整理轮未提交总结且无上一代摘要（' + uuid + ' ' + runId + '）——首代不落边界，进冷却');
-          this.completedOf(uuid, 0);
+          this.completedOf(uuid, 0, 'no-summary');
           w?.resolve();
           return;
         }
@@ -866,7 +860,7 @@ export class ArchiveShellService extends Service {
         Number.isFinite(requestedAt) ? requestedAt : Date.now(),
         digest !== undefined ? { text: digest, requestId: requestId + '-summary' } : undefined,
       );
-      this.completedOf(uuid, archived); // cr-1188 完成广播——前端 pending 收口 / 会话流刷新
+      this.completedOf(uuid, archived, digest !== undefined ? 'summary' : 'carried'); // cr-1188 完成广播——前端 pending 收口 / 会话流刷新；cr-1941 reason
     } catch (err: unknown) {
       this.ctx.logger.warn('[archive] 归档收尾失败（' + uuid + ' ' + runId + '）：' + String(err));
     } finally {
@@ -875,57 +869,33 @@ export class ArchiveShellService extends Service {
   }
 
   /**
-   * digest 捞取（cr-1189 唯一提交面）：① 登记簿命中（工具 execute 直写
-   * ——守卫已保证 ok 调用必属 pending 中的该会话，消费即清）；② run 事实
-   * 回捞（step/tool-call-result 行里 name='session_digest' 的结果 ok 面
-   * → 同 run 的 tool-call 参数 + 结果 JSON 内嵌 text 取回——崩溃重启/
-   * 登记簿缺席的兜底）。多取按 run 内序取最后一次（末次为终态）。
+   * digest 取用（cr-1931 投递槽）：读 run-end 行的 submission——载体只返 submit 键、
+   * loop 盖 via 落账，机制按 kind + via 校验，不匹配当未提交走自己的回退。跨重启
+   * 天然在账本（此前 digestCommits 内存登记簿 + digestFromRun 扫工具名两源手搓）。
+   * 超限视同缺席（cr-1754：接受一份超限 digest 比没有更糟——载体已拒收超限，
+   * 此处是读侧双保险）。
    */
-  private takeDigestOf(uuid: string, runId: string): string | undefined {
-    const committed = this.digestCommits.get(uuid);
-    if (committed !== undefined) {
-      this.digestCommits.delete(uuid);
-      return committed;
+  private digestOf(uuid: string, rf: RunFacts): string | undefined {
+    const end = rf.end;
+    if (end === undefined || end.deliverable?.kind !== 'summary') return undefined;
+    const sub = runSubmissionOf(end.submission);
+    if (sub === undefined || sub.via !== SESSION_DIGEST_NAME) return undefined;
+    // 读侧双保险（cr-1754）：超限视同缺席——载体已拒收超限，此处挡配置收紧后的存量
+    if (sub.result.length > this.digestCharCapOf(uuid)) {
+      this.ctx.logger.warn('[archive] run-end submission 超限视同缺席（' + uuid + ' ' + sub.result.length + '/' + this.digestCharCapOf(uuid) + ' 字）');
+      return undefined;
     }
-    // run 事实回捞兜底
-    const rf = readDomainFacts(this.sessionDir(uuid), this.agentId).runs.get(runId);
-    return rf === undefined ? undefined : this.digestFromRun(uuid, rf);
+    return sub.result;
   }
 
   /**
-   * 摘要长度护栏（cr-1754）：text 超 budgets.maxDigestChars → 返回拒收理由
-   *（工具面原样回给模型——带上限值与取舍指令，模型重写后重提）；null = 放行。
-   * 回捞面（digestTextOf）同判：超限的 digest 视同缺席（无新总结压缩，回放头
+   * 摘要字数护栏上限（cr-1754；cr-1932 起公开——拒收文案归 session-digest 载体行，
+   * 上限值归本行预算〔模型窗口派生〕）：超限 digest 视同缺席（无新总结压缩，回放头
    * 沿用上一代）——接受一份超限 digest 比没有更糟（每轮都为它付 token）。
    * 现场（news~news 12-10）：单代 23.6 万字 ≈ 15 万 token，单独超过自会话硬上限。
    */
-  private digestOverCap(uuid: string, text: string): string | null {
-    const cap = this.budgetsFor(uuid).maxDigestChars;
-    if (text.length <= cap) return null;
-    this.ctx.logger.warn('[archive] session_digest 超长拒收（' + uuid + ' ' + text.length + '/' + cap + ' 字）');
-    return '总结过长，已拒收：' + text.length + ' 字，上限 ' + cap + ' 字（这是失控护栏，不是目标值）。请按「重写而非续写」取舍后重新提交：已收口的工作只留一行结论（做了什么、结果在哪），重复的例行轮次并成一句，稳定不变的流程步骤 / 文件路径清单 / 口径原文指向所在文件而不复述，同一件事只保留最新状态。';
-  }
-
-  /**
-   * run 事实回捞：run 的步级事件里找 session_digest 结果行（同 run 多取取最后
-   * 一次）。参数来源两形：直调 = 同 run 的 step/tool-call 行；run_code 子调用
-   * （agent 恒经程序化模式调用——01a2346f 实证：结果行 toolCallId 带 #N、
-   * subcall:true、自带 arguments）= 结果行自带 arguments。cr-1527 前只认直调形
-   * ——子调用形恒捞空，兜底从未生效。
-   */
-  private digestFromRun(uuid: string, rf: RunFacts): string | undefined {
-    const calls = new Map<string, string>();
-    for (const ev of rf.events) {
-      if (ev.kind === 'tool-call' && ev.name === 'session_digest') calls.set(ev.toolCallId, ev.arguments);
-    }
-    let last: string | undefined;
-    for (const ev of rf.events) {
-      if (ev.kind !== 'tool-call-result' || ev.name !== 'session_digest') continue;
-      if (ev.result.ok !== true) continue;
-      const text = this.digestTextOf(uuid, ev.result, calls.get(ev.toolCallId) ?? ev.arguments);
-      if (text !== undefined) last = text;
-    }
-    return last;
+  digestCharCapOf(uuid: string): number {
+    return this.budgetsFor(uuid).maxDigestChars;
   }
 
   /**
@@ -940,6 +910,7 @@ export class ArchiveShellService extends Service {
    * run（用户续聊 / 定时轮 / 失败 run）的旧 digest 不回捞（回捞 = 以过时总结
    * 盖掉其间内容），留给新一轮整理轮重写。续跑的整理轮已在自身收束点收尾
    *（settleReview），本面只剩「跑完但未被续跑」的余量，守卫不误伤它。
+   * cr-1931：digest 来源 = run-end 行 submission（digestOf），不再扫工具名。
    */
   private staleDigestOf(uuid: string): string | undefined {
     const facts = readDomainFacts(this.sessionDir(uuid), this.agentId);
@@ -955,29 +926,13 @@ export class ArchiveShellService extends Service {
       if (!run.startsWith(ARCHIVE_REVIEW_RUN_PREFIX)) continue;
       const endTs = rf.end?.timestamp ?? 0;
       if (endTs <= lastEnd || endTs <= lastTs || endTs < latestContentTs) continue;
-      const digest = this.digestFromRun(uuid, rf);
+      const digest = this.digestOf(uuid, rf);
       if (digest !== undefined) {
         last = digest;
         lastTs = endTs;
       }
     }
     return last;
-  }
-
-  /** digest 文本提取（结果 output 内嵌优先；缺参数结果面回落；cr-1754 超长视同缺席） */
-  private digestTextOf(uuid: string, result: { ok: boolean; output?: unknown }, argsJson: string | undefined): string | undefined {
-    const out = result.output as { text?: unknown } | undefined;
-    if (typeof out === 'object' && typeof (out as { text?: unknown }).text === 'string') {
-      const text = (out as { text: string }).text;
-      if (text.trim() !== '' && this.digestOverCap(uuid, text) === null) return text;
-    }
-    if (argsJson !== undefined) {
-      try {
-        const parsed = JSON.parse(argsJson) as { text?: unknown };
-        if (typeof parsed.text === 'string' && parsed.text.trim() !== '' && this.digestOverCap(uuid, parsed.text) === null) return parsed.text;
-      } catch { /* 坏参数 JSON——如实缺席 */ }
-    }
-    return undefined;
   }
 
   /**
@@ -1023,6 +978,10 @@ export class ArchiveShellService extends Service {
     return [
       head,
       '1. 【提交会话总结】基于当前上下文与既有总结整理（不必逐条回读），把' + scope + '写成一份总结，调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。覆盖范围是这其间的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
+      // cr-1942：载体声明住请求行（history 内本轮入站指令）而非 system——冻结前缀不动，契约轮吃完整 KV cache。
+      // 基线 SDK 索引不含 session_digest（载体按 run meta 进面，cr-1932）；校验面按 call.meta 现算、载体可达，只差可见性。
+      // tc-base 面：载体经 discover 进常规工具面，模型可直接见，本条同样成立（直接调用工具，不经 run_code）。
+      '调用方式：session_digest({ text })——它不在常驻 tools SDK 索引里，但本轮可直接调用（程序化模式经 run_code 的 tools.session_digest，不必先 tools.help 查询）；参数校验失败时错误自带用法全文。',
       '2. 【总结是交接快照】早期消息移出后，这份总结是你接续工作的唯一依据。它的价值在于让之后的你够用，不在于记了多少——请如实依据前面会话中实际发生的内容，按「之后是否还需要」取舍：',
       '- 尚未收口的工作写到可照着接续的粒度：做到了哪一步、关键改动（改了哪些文件、用了什么命令或方案）、结果如何得到确认（' + confirm + '）、还差什么。',
       '- 仍然生效的要求与决定：' + extras + '；用户的纠正与要紧的要求照原意记，措辞关键处保留原话。',

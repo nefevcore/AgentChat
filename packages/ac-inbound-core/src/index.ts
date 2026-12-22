@@ -297,6 +297,8 @@ export interface PendingSummary {
   status: PairingStatus;
   createdAt: number;
   dispatchNote?: string;
+  /** 已绑 run（cr-1946：judgeDeliveryOf 判「判定 run 真在飞」）——缺席 = 未绑（刚投出 / 已收束待 reply） */
+  runId?: string;
 }
 
 function snapshotOf(record: PairingRecord): PairingRecord {
@@ -536,6 +538,8 @@ export class PairingTable {
         status: r.status,
         createdAt: r.createdAt,
         ...(r.dispatchNote !== undefined ? { dispatchNote: r.dispatchNote } : {}),
+        // cr-1946：判定投递判据要分「pending 判定条目」与「判定 run 真在飞」（已绑 run）
+        ...(r.runId !== undefined ? { runId: r.runId } : {}),
       }));
   }
 

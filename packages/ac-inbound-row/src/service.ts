@@ -60,7 +60,7 @@ import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, recordOf, resolveToolNames, settingLayers } from 'ac-agents-core';
-import { ExternalLedgerWriter, RUN_FINISH_LABEL, runSubmissionOf, type RunSubmission } from 'ac-ledger-core';
+import { ExternalLedgerWriter, RUN_FINISH_LABEL, runDeliveryStateOf, type RunDeliveryState } from 'ac-ledger-core';
 import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
@@ -281,7 +281,9 @@ export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 记忆（cr-1453）：写口恒落判定者自己的记忆时间线（MemoryService 的
   // agentId 作用域），不碰文件/账本——路由角色需要的「记住用户偏好」
   'memory_write', 'memory_grep',
-  // 归档整理轮提交面（cr-1914）：只补这一个工具，守卫仍在 archive 行
+  // 判定会话归档整理轮的提交载体（cr-1914 → cr-1932）：这是菜单轴「有没有能力」——判定会话的 rows 由本清单
+  // 固化（toolsOverride），少了它整理轮载体缺席（carrierAbsent）；可见性另由 run meta.deliverable.via 门控
+  //（session-digest 能力行 discover），普通轮不见——不是死配置
   'session_digest',
 ];
 
@@ -427,6 +429,43 @@ function isExplicitConversationId(id: unknown): id is string {
 }
 const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch 禁用）';
 
+/**
+ * 派活的投递契约（cr-1932 → cr-1945）：判定者代用户派活 = 产出由判定者机器消费——worker 会话
+ * 须显式提交。随信封 meta 跨壳（driveRun 信封显式源；inbound 事件首信对无快照键的会话固化契约键）
+ */
+const SUBMIT_DELIVERABLE = { kind: 'result', via: 'submit' } as const;
+
+/**
+ * 交付契约的入站指令（cr-1944）：singles 任务会话的前缀快照不带 run 事实（cr-888），
+ * GUIDELINES_SUBMIT 的门控读 request.deliverable（cr-1931）——快照请求永远不满足，段被冻结前缀
+ * 吞掉（真机 01a29cdc：19 步未提交、判定者派活正文也没要求）。与 cr-1942 归档请求行同一通则：
+ * run 事实层的指令落 history（本轮入站正文），system 字节不动、KV 前缀不受影响。
+ */
+const DELIVERABLE_CONTRACT_NOTE = '\n\n【交付契约】本任务由判定者（机器消费者）派发，产出不是给人聊天：任务完成时调用 submit 工具提交产出'
+  + '（result = 给消费者的完整答复；受阻时 status=blocked 并写清卡点与下一步；产出物给 artifacts 坐标）。提交后产出即登记——'
+  + '有补充可再提交一次（内容合并汇总），没有就用一句话收束。不调 submit 的收束会被标为「未提交」、按草稿对待。若本轮工具面没有 submit，直接在终稿给出结论。';
+
+
+function withContractNote(text: string): string {
+  return text + DELIVERABLE_CONTRACT_NOTE;
+}
+
+/**
+ * 结束通知的投递态标注（cr-1944）：态的判读归 runDeliveryStateOf（ac-ledger-core 五态单点——
+ * 壳侧任务回执同读，cr-1939），本函数只是态 → 面向判定者的文案。此前只读 submission：
+ * 无契约 / 载体缺席一律读成「未调 submit」——cr-1918 否决能力行的 dispatch 假阳性原样存在。
+ * none（无契约——普通会话 / 续投到非 worker 会话）不标注。
+ */
+function deliveryNoteOf(delivery: RunDeliveryState): string {
+  switch (delivery) {
+    case 'submitted': return '（已显式提交）';
+    case 'blocked': return '（受阻提交：run 正常收束，但 worker 声明任务未完成——result 写卡点与下一步建议；按需 dispatch 带 ticket 续投）';
+    case 'unsubmitted': return '（worker 未调 submit——产出未经它确认，按草稿对待：需确认就 dispatch 带 ticket 续问并要求完成后 submit）';
+    case 'carrier-absent': return '（worker 会话无提交面——目标 Agent 未装 submit 能力行，产出按普通终稿对待，不是 worker 没交；要显式提交需给目标 Agent 装 submit 行）';
+    default: return '';
+  }
+}
+
 /** Windows 瞬时占用码：rename 撞杀毒 / 索引器短暂锁目标文件（并发 / 高负载下偶发——cr-1767 实测 EPERM；cr-705 同款口径） */
 function isTransientRenameError(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
@@ -566,6 +605,11 @@ export class InboundService extends Service {
   private receptionConv = '';
   /** 生效中的判定职位（ensureReception 产物；undefined = 全局块缺席 / 校验不过——通道全拒启） */
   private reception: ActiveReception | undefined;
+  /**
+   * 判定会话上在飞的 run（cr-1946）：run-started 帧回记、run/settled 帧移除——内存态（层 3 合法瞬态：
+   * 宿主换代 = 判定壳也换代，在飞 run 随之蒸发，初始空集正确）。judgeDeliveryOf 的 steer 判据。
+   */
+  private readonly judgeRuns = new Set<string>();
   private expireTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * openid → 挂起交互队列（用户下一条消息即答案——§7.3）。cr-1600 B2 改 FIFO：多任务并发
@@ -1464,8 +1508,15 @@ export class InboundService extends Service {
    * 重试 / 看护升级——锚 = 票 / 条目的来源通道）。
    */
   private judgeDeliveryOf(channelId: string): 'steer' | 'queue' {
+    // cr-1946：「判定会话上没有在飞判定 run」≠「会话空闲」——判定 run 收束后归档整理轮 /
+    // 看护信等别的 run 可能正在跑。steer 只应并入**判定 run**（并批语义：同源连发进同一轮）；
+    // 否则 queue：会话空闲即起 run，忙则排在当前 run 之后——不会被一步即收束的 run 吞掉
+    //（真机 2026-12-22 19:49：结束通知 steer 进归档整理轮，整理轮 submit 即停，通知从未消费）。
+    if (this.judgeRuns.size === 0) return 'queue';
     for (const p of this.table.pendingSummary()) {
-      if (this.isReception(p.conversationId) && p.channel !== channelId) return 'queue';
+      if (!this.isReception(p.conversationId)) continue;
+      // cr-1899：跨源不并批
+      if (p.channel !== channelId) return 'queue';
     }
     return 'steer';
   }
@@ -1641,6 +1692,8 @@ export class InboundService extends Service {
     if (frame.type === 'loop/run-started') {
       const a = arg as { conversationId?: unknown; run?: unknown; meta?: Record<string, unknown> };
       if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
+      // cr-1946：判定会话上起跑的 run 入在飞集（judgeDeliveryOf 的 steer 判据）
+      if (this.isReception(a.conversationId)) this.judgeRuns.add(a.run);
       // 任务账分流（cr-1599 B1）：runMeta.ticketId 在场才进账——只观察，下方配对绑定不变
       this.ticketRunStarted(a.conversationId, a.run, a.meta);
       // cr-1455：合并批次一次 run 绑定 N 条（meta.inboundRequestIds）。
@@ -1675,10 +1728,13 @@ export class InboundService extends Service {
       return;
     }
     if (frame.type === 'run/settled') {
-      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown; usage?: unknown; envelopeId?: unknown; inboundRequestIds?: unknown; submission?: unknown };
+      const a = arg as { conversationId?: unknown; run?: unknown; text?: unknown; finish?: unknown; usage?: unknown; envelopeId?: unknown; inboundRequestIds?: unknown; submission?: unknown; deliverable?: unknown };
       if (typeof a.conversationId !== 'string' || typeof a.run !== 'string') return;
-      // cr-1918：显式提交载荷随收束帧（账本 run-end 行投影；缺席 = 未提交）
-      const submission = runSubmissionOf(a.submission);
+      // cr-1946：判定会话上的 run 收束即出在飞集（含归档整理轮等非判定 run——按会话键记）
+      if (this.isReception(a.conversationId)) this.judgeRuns.delete(a.run);
+      // cr-1918 / cr-1944：投递态随收束帧判读——契约回声 + 提交载荷（账本 run-end 行投影）走
+      // runDeliveryStateOf 五态单点；此前只读 submission，无契约 / 载体缺席都读成「未调 submit」
+      const delivery = runDeliveryStateOf({ deliverable: a.deliverable, submission: a.submission });
       // 收束兜底（cr-1618）：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上 run，两账的
       // (会话, runId) 索引都查不到，此前只能等配对超时（票面记「超时」、用户收超时告知）。收束帧
       // 带驱动信封 id 时按它补绑未绑的待飞条目（结构命中，任意收束词同办——run-started 帧
@@ -1735,7 +1791,7 @@ export class InboundService extends Service {
       if (!isJudge1491 && (out.digest === true || (mode1491 === 'always' && rec1491 !== undefined))) {
         // 显式 digest 声明（off/explicit 档）恒走全文形态——仅 always 档走通知形态；
         // 任务账行随通知同信（§3.6 结束通知：ticketId + 结局——不另发第二封）
-        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined, runFinishWordOf(finish), submission);
+        void this.requestDigest(out, mode1491 === 'always' ? 'always' : 'explicit', ticketSettled ?? undefined, runFinishWordOf(finish), delivery);
         return;
       }
       if (out.send) void this.sendOutbound(out.requestId, out.source, out.text);
@@ -1777,7 +1833,7 @@ export class InboundService extends Service {
    * 内存索引 digesting 记录在飞通知（reply 出向命中即收口；超时两级兜底
    * 见 sweepDigesting）。
    */
-  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled, finish: RunFinish = 'completed', submission?: RunSubmission): Promise<void> {
+  private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled, finish: RunFinish = 'completed', delivery: RunDeliveryState = 'none'): Promise<void> {
     const rec = this.table.get(out.requestId);
     const rt: ChannelRuntime | undefined = rec !== undefined ? this.runtimes.get(rec.source.channel) : undefined;
     if (rt === undefined || this.po === undefined) {
@@ -1805,10 +1861,9 @@ export class InboundService extends Service {
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
       // 收束态（cr-1618）：按收束词写明——max-steps 的末步旁白非空，按正文有无推「正常完成」
       // 会把步数耗尽读成完成；标注取词表单源（RUN_FINISH_LABEL）
-      // cr-1918 提交态：worker 会话须 submit 交付——completed 且无提交 = 未确认产出（按草稿对待）
+      // 投递态（cr-1918 → cr-1944）：五态经 runDeliveryStateOf 判读，文案单点 deliveryNoteOf
       '- 收束态：' + (finish === 'completed' ? '正常完成' : RUN_FINISH_LABEL[finish])
-        + (submission === undefined ? '' : submission.status === 'blocked' ? '（受阻提交）' : '（已显式提交）')
-        + (finish === 'completed' && submission === undefined ? '（worker 未调 submit——产出未经它确认，按草稿对待：需确认就 dispatch 带 ticket 续问并要求完成后 submit）' : '')
+        + deliveryNoteOf(delivery)
         + (out.text.trim() === '' ? '（无正文）' : '') + (out.steerClosed.length > 0 ? '（并入 ' + out.steerClosed.length + ' 条补充）' : ''),
       ...ticketLines,
       ...(rt.cfg.adapter === WEBUI_CHANNEL
@@ -1830,6 +1885,8 @@ export class InboundService extends Service {
       noEgress
         ? '【摘要任务】worker 终稿已收（digest 分派，只读——本来源无出口，不要 reply）。'
         : '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
+      // cr-1945：explicit 形态此前无收束态 / 投递态行——草稿与已提交同形，与 always 形态分叉
+      '- 收束态：' + (finish === 'completed' ? '正常完成' : RUN_FINISH_LABEL[finish]) + deliveryNoteOf(delivery),
       ...ticketLines,
       '- 300 字以内，突出结果与关键数字',
       '- 长文/清单给「全文在哪」指引（若终稿提到文件路径，带上）',
@@ -2143,7 +2200,9 @@ export class InboundService extends Service {
         agentId: '',
         frame: {
           type: 'run/settled',
-          data: { args: [{ conversationId: live.conversationId, run: end.run, text: end.text ?? '', finish: end.finish, usage: end.usage, envelopeId: end.envelopeId, inboundRequestIds: end.inboundRequestIds }] },
+          // cr-1944：提交载荷 + 契约回声随重放——帧丢失 ≠ 提交丢失，否则已提交的收束被补结成「未调 submit」
+          data: { args: [{ conversationId: live.conversationId, run: end.run, text: end.text ?? '', finish: end.finish, usage: end.usage, envelopeId: end.envelopeId, inboundRequestIds: end.inboundRequestIds,
+            ...(end.submission !== undefined ? { submission: end.submission } : {}), ...(end.deliverable !== undefined ? { deliverable: end.deliverable } : {}) }] },
         },
       });
     }
@@ -3616,14 +3675,19 @@ export class InboundService extends Service {
       // 回投判定者（cr-1440 旧语义）——叠在订阅面之外的第二条旁路，与「off =
       // 终稿直发、无通知层」的文档定义相抵（cr-1494 已为 always/explicit 撤掉同款
       // 回程）；类型分离后退役，判定者不再被 worker 回执二次唤醒。
+      // cr-1945：queue 形态 = 排队新轮，与 new 同为「判定者代用户派活」——本轮契约随信封（driveRun 信封显式源；
+      // inbound 事件首信对无快照键的会话固化契约键，cr-1936 判据——cr-1932 前的存量 worker 会话由此补齐），
+      // 交付契约指令同写正文。steer 注入活跃 run：本轮契约已定，不带——否则机制 meta 会固化进非 worker
+      // 会话、指令注入一份无契约的 run。
+      const contract = input.delivery === 'queue';
       await po.dispatch(makeEventEnvelope({
         uuid: input.conversationId,
         requestId: envelopeId,
         to: input.target,
         origin: 'inbound',
-        text: input.text,
+        text: contract ? withContractNote(input.text) : input.text,
         delivery: input.delivery,
-        payload: { meta: { inboundRequestId: requestId, ...(ticketId !== undefined ? { ticketId } : {}) } },
+        payload: { meta: { inboundRequestId: requestId, ...(ticketId !== undefined ? { ticketId } : {}), ...(contract ? { deliverable: { ...SUBMIT_DELIVERABLE } } : {}) } },
       }));
     } catch (err: unknown) {
       this.ticketSettleFailed([requestId], '投递失败');
@@ -3825,9 +3889,10 @@ export class InboundService extends Service {
     this.persist();
     // outputLimit 是文本级约束（不是强制截断）：把派生约束确定性地写进投递
     // 正文——判定者不必每次手写、也不会漏，模板契约的一部分。
-    const dispatchText = outputLimit !== undefined
+    // cr-1944：交付契约指令随派活正文（singles 冻结前缀吞 GUIDELINES_SUBMIT——见 DELIVERABLE_CONTRACT_NOTE）
+    const dispatchText = withContractNote(outputLimit !== undefined
       ? input.text + '\n\n【输出约束】终稿 ≤ ' + outputLimit + ' 字；超出请给结构化摘要或文件指引。'
-      : input.text;
+      : input.text);
     try {
       // cr-1440 回到前台：新会话分派同款显式回程（判定会话恒 ≠ 新会话 uuid）。
       // cr-1520 C1：新会话分派 = 事件（同 dispatchContinue 注——回程一律归 run-end
@@ -3843,8 +3908,10 @@ export class InboundService extends Service {
           meta: {
             inboundRequestId: requestId,
             ...(ticketId !== undefined ? { ticketId } : {}),
-            // cr-1918：worker 会话需显式产出（判定者是机器消费者）——服务方壳落快照、submit 行并入工具面
-            submit: true,
+            // cr-1932：worker 会话需显式产出（判定者是机器消费者）——会话级投递契约随首信封
+            // 跨壳固化（recordSessionOrigin → session.json.deliverable；driveRun 派生 run.deliverable，
+            // submit 载体经 discover 进面——不再并入 rows）
+            deliverable: { ...SUBMIT_DELIVERABLE },
             ...(tpl !== undefined ? { systemOverride: false, dispatchTemplate: templateId } : {}),
             // cr-1495 模板 approval 物化（M-2）：随信封 meta 跨壳，经 cr-1403
             // recordSessionOrigin 首见固化进 sessions/<uuid>/session.json，

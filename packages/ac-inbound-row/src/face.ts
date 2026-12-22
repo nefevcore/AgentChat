@@ -296,7 +296,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         tools: [{
           name: 'read_conversation',
           gate,
-          description: '读某个会话的完整历史（分页，按时间正序）：返回 title / agent / 最近一次 run 收束态（finish，判断跑完没有；submitted——worker 是否经 submit 显式交付，false 的 completed 是未确认产出，按草稿对待并向用户如实说明）/ 消息列表。'
+          description: '读某个会话的完整历史（分页，按时间正序）：返回 title / agent / 最近一次 run 收束态（finish，判断跑完没有；delivery——worker 投递态五词：submitted 已显式提交 / unsubmitted 有契约但未调 submit〔completed 也算未确认产出，按草稿对待并向用户如实说明〕/ carrier-absent worker 会话无提交面〔目标 Agent 未装 submit 行，产出按普通终稿对待——不是 worker 没交〕/ blocked 受阻提交〔result 写卡点〕/ none 无契约的普通会话；submitted 布尔是旧简写，判读以 delivery 为准）/ 消息列表。'
             + '用于「用户指的那个会话」对齐、提炼前情、核对任务结果。只读。缺省读最近消息段；offset/limit 翻页。',
           parameters: {
             type: 'object',
@@ -304,7 +304,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               conversation_id: { type: 'string', description: '目标会话 id（conversations 工具返回的 conversationId，或 dispatch 回执里的）' },
               offset: { type: 'number', description: '起始序号（1 基；缺省 = 从最新一页开始）' },
               limit: { type: 'number', description: '返回条数（缺省 40，最大 200）' },
-              include_meta: { type: 'boolean', description: '同时返回机制行（context/inject——含注入的技能与系统事件；缺省 false）' },
+              include_meta: { type: 'boolean', description: 'false = 只返回会话发言（message 行）。缺省 true：同时返回 context/inject（派活正文 / 注入的技能与系统事件）与 content（worker 在工具步旁说的话——提交后的补充说明住这里）' },
             },
             required: ['conversation_id'],
           },
@@ -317,7 +317,8 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           if (dirs.length === 0) {
             return err('会话不存在或账本缺席：' + conversationId + '（先用 conversations 确认会话 id）');
           }
-          const includeMeta = args.include_meta === true;
+          const includeMeta = args.include_meta !== false; // cr-1950：缺省开
+
           // 多域同键（同一会话在多个 agent 域有账本）：取最大文件 = 最全视角
           const files = dirs.map((dir) => readConversationFile(dir));
           files.sort((a, b) => b.rows.length - a.rows.length);

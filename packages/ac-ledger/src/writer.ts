@@ -20,7 +20,7 @@ import * as zlib from 'node:zlib';
 import { deliverTimestampOf, type LedgerRow, type LedgerHeader, type LedgerDeliverRow, type RunUsage } from './records.ts';
 import { AdmissionGate } from 'ac-envelope-core';
 import { tailMaxSeq } from 'ac-ledger-core/src/external-writer.ts'; // seq 种子单源（cr-1510）
-import { isRunFinish, type RunFinish, type RunSubmission } from 'ac-ledger-core/src/events-core.ts';
+import { isRunFinish, type RunDeliverableFacts, type RunFinish, type RunSubmission } from 'ac-ledger-core/src/events-core.ts';
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { readLedger } from './reader.ts';
 
@@ -55,6 +55,8 @@ export interface SettleFacts {
   interruptReason?: { type: string; reason?: string };
   /** 显式提交（cr-1918：run 由 submit 工具收束时在场——随 run-end 行落盘） */
   submission?: RunSubmission;
+  /** 投递契约回声（cr-1931：发起方声明本轮须交结构化产物时在场——四态判读见 runDeliveryStateOf） */
+  deliverable?: RunDeliverableFacts;
 }
 
 /** 写侧枚举校验（cr-1616）：盘面只落词表内的收束词——词外即调用方 bug，拒写 fail-loud */
@@ -308,7 +310,7 @@ export class LedgerWriter {
    * envelopeId——不复用行级 requestId，见 RunEndEvent.envelopeId）/ 中断原因（cr-1619）。
    */
   async settle(finalRow: LedgerDeliverRow, runId: string, finish: RunFinish, facts?: SettleFacts): Promise<void> {
-    const { meter, errorMessage, origin, inboundRequestIds, envelopeId, interruptReason, submission } = facts ?? {};
+    const { meter, errorMessage, origin, inboundRequestIds, envelopeId, interruptReason, submission, deliverable } = facts ?? {};
     // v2 收束（cr-974）：终稿 message 行 +（error 时 context/error 行）+
     // run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
     // prune（步级事实已在事件流，run-end 即唯一收束信号）
@@ -371,6 +373,8 @@ export class LedgerWriter {
         ...(envelopeId !== undefined ? { envelopeId } : {}),
         ...(interruptReason !== undefined ? { interruptReason } : {}),
         ...(submission !== undefined ? { submission } : {}),
+        // cr-1931：投递契约回声——机制读行判四态（无契约 / 载体缺席 / 未提交 / 受阻 / 已提交）
+        ...(deliverable !== undefined ? { deliverable } : {}),
         timestamp: Date.now(),
         seq: this.allocSeq(),
       };

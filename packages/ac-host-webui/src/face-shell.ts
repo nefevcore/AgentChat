@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { agentDir, PROFILE_FILE, readAgentConfig, readAgentProfileAt, resolveToolNames } from 'ac-agents-core';
 import { effectiveToolMode, narrowToolsByMode } from 'ac-agents';
 import { pairKey } from 'ac-core-utils';
-import { projectToolSpec } from 'ac-tool-disclosure';
+import { disclosureFor, projectToolSpec } from 'ac-tool-disclosure';
 import { goalSnapshotOf } from 'ac-goal';
 import { todoListOf } from 'ac-todo';
 import { ReadOnlyJsonlDurableInteractionStore, type DurableInteraction } from 'ac-durable-interaction';
@@ -140,8 +140,9 @@ function staticToolDefs(
   });
   // 两步投影（cr-1049）：①发现 → ②处理。估算面静态数据源——catalog
   // 条目携带 discover 布尔在场标记（gen 链从注册面 ToolDefinition 投影：
-  // 无谓词 → true（常规工具），有谓词 → false（模式入口——静态估算不
-  // 求值谓词，扩展档生效时由处理步按在场标记合成入口集））
+  // 无谓词 → 可发现，有谓词 → 不可发现——静态估算无面上下文不求值谓词，
+  // 会话 / run 门控工具不计固定开销，cr-1930）；扩展档入口集按 catalog 的
+  // modeEntry 标记（cr-1930 入口解耦）经处理步合成
   const discSet = new Set(
     defs.filter((t) => (t as { discover?: unknown }).discover !== false)
       .map((t) => String(t.name)),
@@ -151,17 +152,22 @@ function staticToolDefs(
     ? [...discSet]
     : [...new Set(resolved.flatMap((token) => rowTools[token] ?? [token]))]
       .filter((n) => discSet.has(n));
-  const narrowed = narrowToolsByMode(names, [...discSet], defs as Array<{ name: string }>, mode);
+  // 入口工具的 discover 谓词静态面不求值：入口按 modeEntry 标记直接视为已发现
+  //（扩展档生效 = 该档入口行在装；tc-base 下入口不进常规面由下游 narrowToolsByMode 恒等保证）
+  const entryNames = defs.filter((t) => typeof (t as { modeEntry?: unknown }).modeEntry === 'string').map((t) => String(t.name));
+  const narrowed = narrowToolsByMode(names, [...discSet, ...entryNames], defs as Array<{ name: string }>, mode);
   // 扩展档回退留痕（cr-1021）：与 llmToolFace 同口径——生效扩展档但
-  // 估算面无入口工具时回退常规面并 warn
+  // 估算面无该档入口工具时回退常规面并 warn
   if (mode !== 'tc-base' && mode !== 'tc-none'
-    && !defs.some((t) => (t as { discover?: unknown }).discover !== undefined && discSet.has(String(t.name)))) {
+    && !defs.some((t) => (t as { modeEntry?: unknown }).modeEntry === mode)) {
     ctx.logger.warn(
       '[face-shell] ' + mode + ' 会话无入口工具（模式行未装/被停用）——估算工具面回退常规面：'
       + agentId + (conversationId ? ' @ ' + conversationId : ''),
     );
   }
   const byName = new Map(defs.map((t) => [String(t.name), t]));
+  // cr-1933：压缩前置条件与真 run 同源（disclosureFor——help 不在面按全文估算）
+  const disclosure = disclosureFor(narrowed, mode);
   return {
     names: narrowed,
     // cr-1819：与壳内 toolDefs 同一压缩投影（摘要 + 参数首分句）
@@ -169,7 +175,7 @@ function staticToolDefs(
       .map((n) => byName.get(n))
       .filter((t): t is Record<string, unknown> => t !== undefined)
       .map((t) => {
-        const spec = projectToolSpec(t as { name: string; description?: string; summary?: string; parameters?: Record<string, unknown> });
+        const spec = projectToolSpec(t as { name: string; description?: string; summary?: string; parameters?: Record<string, unknown> }, disclosure);
         return { name: spec.name, description: spec.description ?? '', parameters: (spec.parameters ?? {}) as Record<string, unknown> };
       }),
   };

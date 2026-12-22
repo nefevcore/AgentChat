@@ -14,7 +14,11 @@
     "goal",
     "todo",
     "skill",
-    "sap-adt"
+    "sap-adt",
+    "submit",
+    "session-digest",
+    "help",
+    "host-face-tools"
   ],
   "levels": {
     "browser": "observe"
