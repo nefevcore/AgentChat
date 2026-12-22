@@ -4585,6 +4585,265 @@
    "refs": [
     1869
    ]
+  },
+  "1928": {
+   "status": "done",
+   "scopes": [
+    "#tools",
+    "#plugin"
+   ],
+   "refs": [
+    1925,
+    1924
+   ]
+  },
+  "1929": {
+   "status": "done",
+   "scopes": [
+    "#tools"
+   ],
+   "refs": [
+    1925
+   ]
+  },
+  "1930": {
+   "status": "done",
+   "scopes": [
+    "#tools"
+   ],
+   "refs": [
+    1925,
+    1929
+   ]
+  },
+  "1931": {
+   "status": "done",
+   "scopes": [
+    "#tools",
+    "#session"
+   ],
+   "refs": [
+    1925,
+    1929
+   ]
+  },
+  "1932": {
+   "status": "done",
+   "scopes": [
+    "#tools",
+    "#assembly"
+   ],
+   "refs": [
+    1925,
+    1931,
+    1918
+   ]
+  },
+  "1933": {
+   "status": "done",
+   "scopes": [
+    "#tools"
+   ],
+   "refs": [
+    1925,
+    1930
+   ]
+  },
+  "1934": {
+   "status": "done",
+   "scopes": [
+    "#tools",
+    "#assembly"
+   ],
+   "refs": [
+    1925,
+    1933
+   ]
+  },
+  "1935": {
+   "status": "done",
+   "scopes": [
+    "#tools"
+   ],
+   "refs": [
+    1934,
+    1801
+   ]
+  },
+  "1936": {
+   "status": "done",
+   "scopes": [
+    "#tools",
+    "#session"
+   ],
+   "refs": [
+    1931,
+    1932
+   ]
+  },
+  "1937": {
+   "status": "done",
+   "scopes": [
+    "#tools",
+    "#assembly"
+   ],
+   "refs": [
+    1934,
+    1936,
+    1931
+   ]
+  },
+  "1938": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#tools"
+   ],
+   "refs": [
+    1936,
+    1930,
+    888
+   ]
+  },
+  "1939": {
+   "status": "done",
+   "scopes": [
+    "#deliverable",
+    "#review"
+   ],
+   "refs": [
+    1931,
+    1938
+   ]
+  },
+  "1940": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#tools",
+    "#archive"
+   ],
+   "refs": [
+    1920,
+    1931
+   ]
+  },
+  "1941": {
+   "status": "done",
+   "scopes": [
+    "#archive",
+    "#ops"
+   ],
+   "refs": [
+    1188,
+    1884,
+    1887
+   ]
+  },
+  "1942": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#tools",
+    "#archive"
+   ],
+   "refs": [
+    1938,
+    1932
+   ]
+  },
+  "1943": {
+   "status": "done",
+   "scopes": [
+    "#llm",
+    "#session"
+   ],
+   "refs": []
+  },
+  "1944": {
+   "status": "done",
+   "scopes": [
+    "#inbound",
+    "#tools",
+    "#fix"
+   ],
+   "refs": [
+    1931,
+    1932,
+    1939,
+    1942
+   ]
+  },
+  "1945": {
+   "status": "done",
+   "scopes": [
+    "#inbound",
+    "#tools",
+    "#subagent"
+   ],
+   "refs": [
+    1944,
+    1932
+   ]
+  },
+  "1946": {
+   "status": "done",
+   "scopes": [
+    "#inbound",
+    "#conversation",
+    "#fix"
+   ],
+   "refs": [
+    1491,
+    1251,
+    1944
+   ]
+  },
+  "1947": {
+   "status": "done",
+   "scopes": [
+    "#ledger",
+    "#shell",
+    "#fix"
+   ],
+   "refs": [
+    1533,
+    1437
+   ]
+  },
+  "1948": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#inbound"
+   ],
+   "refs": [
+    1947,
+    1946
+   ]
+  },
+  "1949": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#inbound"
+   ],
+   "refs": [
+    1931,
+    1939,
+    1944,
+    1918
+   ]
+  },
+  "1950": {
+   "status": "done",
+   "scopes": [
+    "#inbound"
+   ],
+   "refs": [
+    1453,
+    1949
+   ]
   }
  }
 }

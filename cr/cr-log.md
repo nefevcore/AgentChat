@@ -1946,4 +1946,27 @@
 - 【cr-1925 2026-12-22 工具面归属重写：run 级槽位与行集实现——合并 cr-1923 / cr-1924 两篇调研为 run-level-slots-and-row-placement.md，机制归机制、工具归工具，消骨架例外 / 快照 flag / 执行守卫 / 硬编码名单等隐式特殊实现】
 - 【cr-1926 2026-12-22 submit 收束终稿在收束重拉后丢失：视图步投影把提交正文归位末步（前端按「末步正文=终稿」只读末步 content，不读行级）】
 - 【cr-1927 2026-12-22 会话页右键菜单开即被关：kit useContextMenu 的滚动即关把消息区流式贴底 / 回填补挂的程序性 scrollTop 赋值当视口滚动——Agent 回复中 / 切会话回填期右键无菜单；增 closeOnScroll 选项，会话菜单（页面级动作，与落点无关）置 false】
+- 【cr-1928 2026-12-22 保留字表补五名（help / submit / session_digest / restart_shell / restart_host）+ 恢复 boot 全树对照注册面一致性测试——cr-1925 run 级槽位设计实施前置（独立 CR，零风险）】
+- 【cr-1929 2026-12-22 run 级槽位批①：ToolFaceContext 扩 sessionOrigin / meta（纯数据，真 run 装配处与 llmToolFace 同作用域线程化；估算面无 run → 缺席 → run 门控工具不进估算面）——cr-1925 §3.2 ①】
+- 【cr-1930 2026-12-22 run 级槽位批②：入口解耦——ToolDefinition.modeEntry 显式声明模式入口，narrowToolsByMode / isModeToolFace / widenToolsForGating / resolveEffectiveTools / prompt.ts 五处同源改读它，discover 回归纯可见性谓词（contract「写全条件」警告删）；SDK 投影过 discoverTools（面上下文三事实与真 run 同口径）；helpFace 入口判定同源——cr-1925 §3.2 ②③】
+- 【cr-1931 2026-12-22 run 级槽位批③：投递要求槽 run.deliverable {kind,via,stop}——driveRun 派生（任务会话按会话身份 / 整理轮按信封声明）、loop 单点解释 stop 并给 submission 盖 via、账本 run-end 行落契约回声 + 四态读面、archive 三件手搓退役改读 run-end submission、GUIDELINES_SUBMIT 门控改读 deliverable——cr-1925 §四】
+- 【cr-1932 2026-12-22 run 级槽位批④：submit / session_digest 回能力行——ac-submit 声明 ac.rows、session_digest 独立 session-digest 行（archive 行零工具面 + precheck 降级）；快照 submit flag 退役→会话级 deliverable 契约；submit discover 读会话身份 / meta；shell.yml v14→v15 撤 submit 行；三模板补两行 + 存量 agent 补装；§2.1 恢复全文禁令 + 骨架零工具面门禁——cr-1925 §七-5/6/7、§3.3】
+- 【cr-1933 2026-12-22 run 级槽位批⑤：面投影压缩前置条件——normalizeToolSpecs 由 loop 无条件压缩改为「该面有全文取回通道」（tc-programmatic：SDK 内置 tools.help；tc-base：help ∈ 面）否则全文，fail-safe 到正确；摘 help 行 = 压缩关——cr-1925 §五】
+- 【cr-1934 2026-12-22 run 级槽位批⑥：help 独立薄行包 ac-help（ac-tools 删自注册三件机制、挂 discover tc-base only）；PROJECTION_EXCLUDE / COLLAB_TOOLS / BUILTIN 名单退役；list_tools 退役吸收进 help 目录态；timer·update_agent_profile 回能力行；指引段门控改读契约；system_status 标注注册面；双 help 同集不变量测试；骨架零工具面门禁豁免清空——cr-1925 §七-8/9/11~17】
+- 【cr-1935 2026-12-22 SDK 内置 tools.help 补无参目录态（name 缺席 → 名 + 摘要清单，与注册 help 目录态同形——cr-1934 双 help 同集不变量的补全；真机探针实证无参回「未知工具 undefined」）】
+- 【cr-1936 2026-12-22 投递槽两处修正：recordSessionOrigin 只对 inbound 会话来由固化 deliverable 快照（整理轮事件曾把 summary 契约钉进 direct 会话 session.json）；loop carrierAbsent 在 tc-programmatic 下按 SDK 投影可达判（request.tools 收窄到入口集不等于载体缺席）——归档整理轮真机实证】
+- 【cr-1937 2026-12-22 审查 cr-1922~1936 投递槽与工具面归位批：host-face-client 对账工具 spec/gate 漂移回归修复（名集比对漏漂移、changed 载荷失真）+ 载体可达判定并源 SDK 投影（resolveEffectiveTools 迁 ac-agents，loop 不再手搓发现步）+ 精简（loop 冗余 break / 快照 deliverable 双算 / face-shell 入口集 / 门禁豁免空表 / 死导出 / validate 测试空断言）+ 设计档 gate.agents 事实修正 + 技能同步】
+- 【cr-1938 2026-12-22 singles 冻结前缀与 run 门控载体冲突：带投递契约的机制轮吃 cr-888 冻结段 → SDK 索引缺 session_digest（真机 01a29c69 靠 tools.help 目录态才找到）；契约轮改现场求值段】
+- 【cr-1939 2026-12-22 投递槽审查修正（承 cr-1931~1938）：loop takeSubmission 按 deliverable.via 优先命中、stop:false 登记型改末次为准；carrierReachable 开跑判一次（与请求面同快照）+ LoopRunRequest 显式 extends RunFaceFacts；投递态判读收口——壳侧任务回执改读 runDeliveryStateOf；deliverable 词形归一并源 deliverableOf（submit / session-digest / driveRun 三处手搓退役）；submit discover 与守卫同一谓词；session_digest 载体名常量导出；JSDoc 损坏修复；设计档五态 / 快照契约恒 stop / carrierAbsent 边界 / 冻结前缀结构缺口记档】
+- 【cr-1940 2026-12-22 run_code 提交冒泡不随程序失败丢失：submit 键 = 子调用提交事实，与程序收束形态解耦（失败路径照常冒泡；中断路径不冒泡——调用方撤销优先）；loop submissionIndexOf 不再要求外层 ok。归档整理轮真机 01a29c9c 实证：session_digest 提交后程序在打印处抛错 → run-end 无 submission → 首代不落边界、总结静默搁浅（cr-1920「失败程序不算交付」被 cr-1931 单源读取隐式扩展到 session_digest）】
+- 【cr-1941 2026-12-22 归档可观测性：壳侧 ctx.logger warn/error 落 stderr 诊断面（宿主已捕获进 shell-<agent>.log——ConsoleExporter 只写 stdout，壳内 [archive] 全部 warn 落盘零行）；archive/completed 载荷带 reason（summary / carried / stale / carrier-absent / no-summary / review-failed），前端异常态改报「归档未完成」而非「记忆整理完成 0 条移出」】
+- 【cr-1942 2026-12-22 归档整理轮前缀稳定：载体声明写进归档请求行正文（请求行是 history 内本轮入站指令——模型直接可见），撤销 cr-1938 的契约轮冻结失效（frozen=undefined）——system 冻结字节不动，SDK 索引不含 session_digest 不再是问题（校验面按 call.meta 现算、载体可达，只差可见性）。评估会话实测：契约轮 cacheHit=0 vs 前轮 11.7K，每归档付一次 ~15K 全价前缀】
+- 【cr-1943 2026-12-22 会话亲和头 preset 补 BigModel / Z.ai coding-plan 端点（x-session-id）：网关按该头路由到持有会话 KV cache 的机器，缺头时缓存命中约 1/20（magpie plugins #387 实测，三个开源实现抓包一致）。本机实证：01a29cc4 首轮 / 整理轮 / 压缩后用户轮 cacheHit 全 0；同会话相邻轮命中与丢失交替——非并发冲掉、是路由随机。只加路由键不加 ZCode 身份头（User-Agent / X-Title 等是客户端伪装，不默认做）】
+- 【cr-1944 2026-12-22 dispatch 链投递槽收口批①：交付契约指令写进派活正文（singles 冻结前缀吞 GUIDELINES_SUBMIT 回归）+ 五态穿过 run/settled 帧 / read_conversation / 结束通知（解 dispatch 假阳性）+ 对账补结重放保留提交态】
+- 【cr-1945 2026-12-22 dispatch 链投递槽收口批②：dispatch continue / 线程直通 queue 形态信封带 deliverable + 正文契约（steer 不带）+ 子 Agent 回执改走 runDeliveryStateOf 五态（载体缺席不再报「未调 submit」）+ reception 工具面注释纠正 + explicit 通知补收束态行】
+- 【cr-1946 2026-12-22 结束通知 steer 注入一步即收束的归档整理轮 → 从未消费且无重投（判定会话黑洞）：judgeDeliveryOf 同源才 steer 改为同源 ∧ 判定 run 在飞；loop 封口未消费 durable steer 由壳侧收束点转投 turnQueue】
+- 【cr-1947 2026-12-22 inboxSnapshot 枚举重定向域 → 任意壳 boot 恢复面把他壳在途信封当上代遗留重投（reception 会话双进程同写一本账：seq 撞号 / compaction 双落）：快照只扫本壳拥有的会话根】
+- 【cr-1948 2026-12-22 判定会话 20:00 双 run 并行根因追查：news 壳 boot 恢复面偷投 admin 会话（cr-1947 同族）+ 清理 __creator__ 偷跑归档行】
+- 【cr-1949 2026-12-22 投递槽 submit 缺省 stop:false + 工具结果引导文本收束 + 多次 submit 合并汇总（取代覆盖）】
+- 【cr-1950 2026-12-22 read_conversation include_meta 缺省开 + step/content 进读面（cr-1949 登记型下 worker 提交后的补充住 step/content，判定者此前看不到）】
 

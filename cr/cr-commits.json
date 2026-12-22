@@ -1,6 +1,6 @@
 {
- "scannedHead": "62b7fc7e6f456dec416a9682dccf347b0ffc7571",
- "generatedAt": "2026-12-22T02:49:39.655Z",
+ "scannedHead": "89bfc0360c35ec0331fb19198b86d692022007ef",
+ "generatedAt": "2026-12-22T15:08:58.187Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13901,11 +13901,30 @@
     "subject": "chore(cr): 台账 cr-1921 + 投影同步（调研报告提交入反向索引）"
    }
   ],
+  "1922": [
+   {
+    "sha": "a9bf68cb7f3022abb9683e3cafd425082e6890ac",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1922~cr-1927 攒批 + cr-1926 收口 done + 投影随 62b7fc7e / d703a28a 同步（cr-1926 / cr-1927 功能提交入反向索引；cr-1922~1925 调研 / 重写待其作者——此处只落台账行）"
+   }
+  ],
+  "1925": [
+   {
+    "sha": "89bfc0360c35ec0331fb19198b86d692022007ef",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1928~1950 装配与文档——基座 v15（骨架零工具面：submit / session_digest / help / timer·profile 回能力行）、三模板补行、保留字一致性测试、run 级槽位设计档"
+   }
+  ],
   "1926": [
    {
     "sha": "62b7fc7e6f456dec416a9682dccf347b0ffc7571",
     "date": "2026-12-22",
     "subject": "fix(ledger): cr-1926 submit 收束终稿在收束重拉后丢失根修——视图步投影把提交正文归位末步。cr-1918 令 loop 终稿正文 = 提交正文（只在终稿行 content，不在任何步正文——submit 收束的末步是纯工具步），而视图消费方按「末步正文 = 终稿」契约只读末步 content（前端 toHistoryMessages 对带 steps 的行按步展开、不读行级 content，cr-1519；summary 档 summaryRow 据此剥行级 content，cr-1661）：直播期 onChatEnd 用 run/settled.text 兜底补出的终稿，被收束重拉（scheduleSettlementReload 首屏整体换权威行）顶掉——末步正文为空即终稿消失（01a29b8a 现场实锤：行级 40 字、steps[0].content 长度 0）。修在视图层：ac-ledger fold.ts 新增 foldViewStepsOf = foldStepsOf + 显式提交归位（run-end 行带 submission 时末步 content = 提交正文；末步带旁白则旁白 + 空行 + 提交正文，不丢字不重投），接入终稿行 / 盲区行 / runStepsOf（session/steps 链栏展开换身）三处；foldStepsOf 内核不动（LLM 回放以终稿行为独立消息，归档物化 / 子 Agent 进度 / 压缩 parity 要的是轨迹事实）；前端与写面零改动。测试：view.test 新增 cr-1926 组 7 例（终稿行 / summary 档 / runStepsOf / 末步带旁白 / segment 聚合轨迹 / 自然收束对照 / 零变异）先红后绿，ac-ledger 34 文件 268 绿；typecheck / check:deps / eslint 过；test:unit 637 文件绿（4 个负载超时文件与本次无关，空闲复跑 65/65 绿）。改动函数的运行时调用方全在 ac-host-webui（host.yml）→ build:channel 取回生产指纹后 restart_host，直连 WS session/history 复核 full 档末步 40 字 + 卡 [run_code, submit]、summary 档行级 0 / 末步 40 字。详情 cr/logs/cr-1926.md"
+   },
+   {
+    "sha": "a9bf68cb7f3022abb9683e3cafd425082e6890ac",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1922~cr-1927 攒批 + cr-1926 收口 done + 投影随 62b7fc7e / d703a28a 同步（cr-1926 / cr-1927 功能提交入反向索引；cr-1922~1925 调研 / 重写待其作者——此处只落台账行）"
    }
   ],
   "1927": [
@@ -13913,6 +13932,206 @@
     "sha": "d703a28adb64cb52ab5fee3cd0f3973a880cd3d8",
     "date": "2026-12-22",
     "subject": "fix(webui): cr-1927 会话页右键菜单「开即被关」根修——kit useContextMenu 的滚动即关把消息区程序性滚动（Agent 回复中流式贴底 / 切会话首屏回填补挂的 scrollTop 赋值）当作视口滚动，菜单在同一帧序列里开即被关：Agent 回复中 / 回填期右键无菜单、空闲会话才正常（真机复现：开菜单后对 .messages-container 赋 scrollTop → 菜单即消失）。滚动即关的立论是「清单绑定指针下元素，滚动后指错对象」，会话菜单清单是页面级动作（刷新 / 视图切换 / 重命名 / 归档）与落点无关——kit 增 closeOnScroll 选项（缺省 true，既有语义不变），ConversationContextMenu 置 false；resize / ESC 即关不动（fixed 夹紧值不随 resize 重算）。入口的「可编辑目标 / 选中文本让位原生菜单」判定不动（选区判定是全局口径，本次不扩面）。测试：kit 真事件 ⑤（closeOnScroll:false 外部滚动不关、resize / ESC 仍关）+ 会话接线源码锁同步；触及两包 111 文件 606 用例绿、typecheck / webui:typecheck / eslint / check:deps 过；双构建 + restart_host 真机复核 rev 对齐、滚动后菜单仍在、console 零错误。详情 cr/logs/cr-1927.md"
+   },
+   {
+    "sha": "a9bf68cb7f3022abb9683e3cafd425082e6890ac",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 台账 cr-1922~cr-1927 攒批 + cr-1926 收口 done + 投影随 62b7fc7e / d703a28a 同步（cr-1926 / cr-1927 功能提交入反向索引；cr-1922~1925 调研 / 重写待其作者——此处只落台账行）"
+   }
+  ],
+  "1928": [
+   {
+    "sha": "89bfc0360c35ec0331fb19198b86d692022007ef",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1928~1950 装配与文档——基座 v15（骨架零工具面：submit / session_digest / help / timer·profile 回能力行）、三模板补行、保留字一致性测试、run 级槽位设计档"
+   },
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1929": [
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1930": [
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1931": [
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1932": [
+   {
+    "sha": "89bfc0360c35ec0331fb19198b86d692022007ef",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1928~1950 装配与文档——基座 v15（骨架零工具面：submit / session_digest / help / timer·profile 回能力行）、三模板补行、保留字一致性测试、run 级槽位设计档"
+   },
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   },
+   {
+    "sha": "888c8aa0730683060baafb7ce5a34eca771751b2",
+    "date": "2026-12-22",
+    "subject": "feat(rows): cr-1932/1934/1935/1940/1949 能力行归位——submit / session_digest 回能力行、ac-help 薄行接线、run_code 提交冒泡、工具描述与引导文案"
+   }
+  ],
+  "1933": [
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1934": [
+   {
+    "sha": "888c8aa0730683060baafb7ce5a34eca771751b2",
+    "date": "2026-12-22",
+    "subject": "feat(rows): cr-1932/1934/1935/1940/1949 能力行归位——submit / session_digest 回能力行、ac-help 薄行接线、run_code 提交冒泡、工具描述与引导文案"
+   },
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1936": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1937": [
+   {
+    "sha": "89bfc0360c35ec0331fb19198b86d692022007ef",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1928~1950 装配与文档——基座 v15（骨架零工具面：submit / session_digest / help / timer·profile 回能力行）、三模板补行、保留字一致性测试、run 级槽位设计档"
+   },
+   {
+    "sha": "888c8aa0730683060baafb7ce5a34eca771751b2",
+    "date": "2026-12-22",
+    "subject": "feat(rows): cr-1932/1934/1935/1940/1949 能力行归位——submit / session_digest 回能力行、ac-help 薄行接线、run_code 提交冒泡、工具描述与引导文案"
+   },
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1938": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1940": [
+   {
+    "sha": "888c8aa0730683060baafb7ce5a34eca771751b2",
+    "date": "2026-12-22",
+    "subject": "feat(rows): cr-1932/1934/1935/1940/1949 能力行归位——submit / session_digest 回能力行、ac-help 薄行接线、run_code 提交冒泡、工具描述与引导文案"
+   },
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1941": [
+   {
+    "sha": "89bfc0360c35ec0331fb19198b86d692022007ef",
+    "date": "2026-12-22",
+    "subject": "chore(assembly,docs): cr-1928~1950 装配与文档——基座 v15（骨架零工具面：submit / session_digest / help / timer·profile 回能力行）、三模板补行、保留字一致性测试、run 级槽位设计档"
+   },
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1942": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1943": [
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1944": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1945": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1946": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   },
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1947": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   }
+  ],
+  "1949": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   },
+   {
+    "sha": "888c8aa0730683060baafb7ce5a34eca771751b2",
+    "date": "2026-12-22",
+    "subject": "feat(rows): cr-1932/1934/1935/1940/1949 能力行归位——submit / session_digest 回能力行、ac-help 薄行接线、run_code 提交冒泡、工具描述与引导文案"
+   },
+   {
+    "sha": "74513b04dd20678e85cff6bf40f9983d83d514b2",
+    "date": "2026-12-22",
+    "subject": "feat(platform): cr-1928~1931/1933/1937/1939/1940/1943/1946/1949 run 级槽位内核——ToolFaceContext 扩会话身份与 run meta、modeEntry 显式入口、run.deliverable 投递契约、loop 提交登记与引导收束"
+   }
+  ],
+  "1950": [
+   {
+    "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
+    "date": "2026-12-22",
+    "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
    }
   ]
  }
