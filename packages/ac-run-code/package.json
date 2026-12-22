@@ -25,13 +25,14 @@
   },
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
+    "ac-agent-loop": "workspace:*",
     "ac-agents": "workspace:*",
     "ac-run-code-core": "workspace:*",
     "ac-tools": "workspace:*"
   },
   "devDependencies": {
-    "ac-agent-loop": "workspace:*",
     "ac-agents-core": "workspace:*",
+    "ac-help": "workspace:*",
     "ac-ledger": "workspace:*",
     "ac-shell-conversation": "workspace:*",
     "ac-submit": "workspace:*",

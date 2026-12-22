@@ -89,7 +89,7 @@ describe('cr-1801：tools.help 按需披露', () => {
     const { ctx } = await boot();
     const text = ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);
     expect(text).toContain('# run_code 工具 SDK（程序化模式）');
-    expect(text).toContain('help(name: string): string;');
+    expect(text).toContain('help(name?: string): string;');
     // 摘要 = 短描述整体（软换行归一空格）
     expect(text).toContain('/** 操作浏览器（CDP 直连）。 open 打开页面。 */');
     expect(text).toContain('browser(args: { action: "open" | "read"; url?: string; }): Promise<ToolResult>;');

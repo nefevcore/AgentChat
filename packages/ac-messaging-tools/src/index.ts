@@ -8,7 +8,7 @@
 //   send_group      → ctx.group.send（可选能力：群行未装时报错）
 //   list_agents     → ctx.agents.list（Agent 是数据）
 //   list_groups     → ctx.group.listForAgent（执行身份定"自己"）
-//   list_tools      → AgentConfig.tools 白名单 ?? 全部已注册工具
+//   （list_tools 已退役 cr-1934——自省读面唯一口径 call.face，help 目录态吸收）
 //   read_agent_info → ctx.agents.get（model/provider/settings 仅自查——
 //                     查他人不暴露模型配置，src 脱敏语义）
 //   update_agent_profile → ctx.agentStore 落盘（可选能力）+ ctx.agents
@@ -33,7 +33,7 @@
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
 import type { AgentConfig } from 'ac-agents';
-import { displayNameOf, formDeniedBy, resolveToolNames, widenToolsForGating } from 'ac-agents';
+import { displayNameOf, widenToolsForGating } from 'ac-agents';
 import { GROUP_CONTRACT_TEXT } from 'ac-core-utils'; // 群聊行为契约正典（M26——cr-712 复活）
 import { pairKey, parseKey, pairIncludes } from 'ac-conv-keys'; // 键词法单源（cr-1238）
 import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源（cr-880）
@@ -61,7 +61,6 @@ const COLLAB_TOOLS = [
   'list_agents',
   'send_group',
   'list_groups',
-  'list_tools',
   'read_agent_info',
   'update_agent_profile',
 ];
@@ -704,40 +703,10 @@ export function apply(ctx: Context) {
     },
   });
 
-  // ---- list_tools：自己实际可用的工具 ----
-  // infra 标签：自省工具属会话基础设施（不挂 collab——单 Agent 也需要
-  // 查自己的工具面，挂 collab 会让无协作标签的 Agent 失去自省能力）
-  ctx.tools.register({
-    name: 'list_tools',
-    description: '列出自己可用的全部工具。',
-    parameters: { type: 'object', properties: {} },
-    async execute(args, call): Promise<ToolResult> {
-      const self = call.agentId ? ctx.agents.get(call.agentId) : undefined;
-      // 可见面与 router 信封同口径（2026-09-02 反馈 #1）：授权 = 行装载
-      // 单闸（cr-953 requiredTags 门禁退役；cr-1092 grants 注入随轴退役）+ 模式
-      // 入口工具排除（discover 轴——cr-1049：不进常规面）+ 交互面
-      // （requiresInteraction——self 会话排除，formDeniedBy 单源）先过滤，
-      // 再按 AgentConfig.tools 解析
-      const all = ctx.tools.list().filter(
-        (t) => t.discover === undefined && !formDeniedBy(ctx, t, call.conversationId),
-      );
-      // rows 词形归一（cr-953：resolveToolNames 单参——行集展开在垫片层）
-      const effectiveNames = resolveToolNames(self?.rows);
-      const effective =
-        effectiveNames === undefined ? all : all.filter((t) => effectiveNames.includes(t.name));
-      return {
-        ok: true,
-        output: {
-          count: effective.length,
-          ...(effectiveNames !== undefined ? { note: '按 AgentConfig.tools 解析的生效集' } : {}),
-          tools: effective.map((t) => ({
-            name: t.name,
-            ...(t.description ? { description: String(t.description).split('\n')[0].slice(0, 80) } : {}),
-          })),
-        },
-      };
-    },
-  });
+  // list_tools 已退役（cr-1934；设计 run-level-slots §六）：自省工具读面唯一口径 =
+  // call.face（面权威 → request.tools → ToolCall.face），list_tools 读 self.rows 重算是第 N 个
+  // 复制点（漏会话快照覆写 + 摘要口径≠resolveSummary），且注册面 / 面两口径并排暴露会让模型
+  // 读成「SDK 漏了」。help 无参目录态（name + resolveSummary，读 call.face）已是更好的 list_tools。
 
   // ---- read_agent_info：读取 Agent 资料（不传 agent_id 看自己） ----
   ctx.tools.register({

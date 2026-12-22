@@ -162,8 +162,11 @@ async function main(): Promise<void> {
   // 调用面仍是全量工具 + 既有门禁，变的只是用法告知方式）。同名工具若存在被
   // 内置遮蔽（help 非出厂工具名，代价可接受）。
   const toolDocs = init.toolDocs ?? {};
-  const help = (name: unknown): string => {
+  // name 缺席 / undefined / null → 目录态（cr-1935：此前 String(undefined) 走未知工具分支——
+  // 注册 help 有无参目录态而 SDK 成员没有，双 help 同集不变量缺半边）
+  const help = (name?: unknown): string => {
     checkAbort();
+    if (name === undefined || name === null) return renderHelp(toolDocs);
     return renderHelp(toolDocs, typeof name === 'string' ? name : String(name));
   };
   const tools = new Proxy({} as Record<string, (args?: unknown) => Promise<{ ok: boolean; output?: unknown; error?: string }>>, {

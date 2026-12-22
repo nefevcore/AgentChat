@@ -9,12 +9,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as toolsRow from 'ac-tools';
+import * as helpRow from 'ac-help';
 import * as conversationRow from 'ac-shell-conversation';
 import * as ledgerRow from 'ac-ledger';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
-import { resolveEffectiveTools } from '../src/tool.ts';
+import { resolveEffectiveTools } from 'ac-agents';
 
 const ROOT = path.join('sandbox', 'test-f2-narrow-' + process.pid);
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -24,6 +25,7 @@ async function boot(): Promise<Context> {
   const fibers: Fiber[] = [];
   // conversation 行 inject ['agentLoop','ledger','tools']——三者齐备才 ACTIVE
   fibers.push(await ctx.plugin(toolsRow as never, undefined as never));
+  fibers.push(await ctx.plugin(helpRow as never, undefined as never)); // cr-1934：help 能力行（discover tc-base only）
   fibers.push(await ctx.plugin(llmRow as never, undefined as never));
   fibers.push(await ctx.plugin(loopRow as never, undefined as never));
   writeAgentConfig(ROOT, { id: 'papa', model: 'mock', rows: ['fs-tools', 'math'] } as never);
@@ -57,8 +59,13 @@ describe('cr-1392 F2：resolveEffectiveTools 读会话快照收窄', () => {
   it('无快照 → 全量注册面（普通 tc-programmatic 会话行为不变）', async () => {
     const ctx = await boot();
     const names = resolveEffectiveTools(ctx, 'papa', 'no-such-conv').map((t) => t.name).sort();
-    // help 无 discover → 进能力面；投影 / 校验端由 PROJECTION_EXCLUDE 剔除（cr-1819）
+    // papa 无 toolMode → tc-base：help（discover tc-base only）进投影面（cr-1934：投影过 discoverTools，
+    // 不再靠 PROJECTION_EXCLUDE 硬编码剔除）
     expect(names).toEqual(['edit', 'help', 'math', 'read', 'write']);
+    // tc-programmatic 会话：help 不可发现 → 不进投影（SDK 内置 tools.help 覆盖）
+    writePluginConfigAt(path.join(ROOT, 'agents', 'papa', 'sessions', SID), 'session', { origin: 'subagent', tools: ['fs-tools', 'math'], toolMode: 'tc-programmatic' } as never);
+    const prog = resolveEffectiveTools(ctx, 'papa', SID).map((t) => t.name).sort();
+    expect(prog).toEqual(['edit', 'math', 'read', 'write']);
   });
 
   it('快照 tools=[math] → 只剩 math（spawn 收窄生效）', async () => {

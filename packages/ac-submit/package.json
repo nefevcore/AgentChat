@@ -13,17 +13,29 @@
   },
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
+    "ac-agent-loop": "workspace:*",
     "ac-agents": "workspace:*",
     "ac-tools": "workspace:*"
   },
   "devDependencies": {
-    "ac-agent-loop": "workspace:*",
     "ac-extension-core": "workspace:*",
     "ac-llm": "workspace:*",
     "vitest": "^4.1.10"
   },
   "agentchat": {
     "plugin": true
+  },
+  "ac": {
+    "rows": [
+      {
+        "id": "submit",
+        "description": "显式提交（投递槽载体：任务会话〔子 Agent / reception worker〕的 submit 工具——可见性经 discover 读会话身份 / run meta，不经父授予；ToolResult.submit 令 loop 收束、run-end 行落 submission + deliverable 回声；cr-1932 回能力行，cr-1918 骨架例外撤）",
+        "requires": [
+          "tools",
+          "agent-loop"
+        ]
+      }
+    ]
   },
   "keywords": [
     "agentchat"

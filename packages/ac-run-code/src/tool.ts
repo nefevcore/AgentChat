@@ -23,8 +23,9 @@ import { DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_MAX_WALL_MS } from './defaults.ts';
 import type { Worker } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import type { Context } from '@agentchat/cordis';
-import type { ToolCall, ToolDefinition, ToolResult, ToolSubmission } from 'ac-tools';
-import { formDeniedBy } from 'ac-agents';
+import type { ToolCall, ToolResult, ToolSubmission } from 'ac-tools';
+import { resolveEffectiveTools } from 'ac-agents';
+import { deliverableOf } from 'ac-agent-loop';
 import { parseVarsText, validateInvoke, buildToolDocs } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
 import { bootRunCodeWorker, persistWorkerImage, degradedNotice, __bootTestHooks } from './boot.ts';
@@ -150,44 +151,6 @@ function subcallBrief(name: string, args: Record<string, unknown>, result: ToolR
   const r = resultPick();
   if (a && r) return clip(`${a} · ${r}`);
   return clip(a || r || '');
-}
-
-/**
- * 生效工具集解析——投影源口径（与 router RouterService.execute 的可见面
- * 合成同链；计划 §二同源纪律）：能力面直取（跳过 include/exclude 收窄——
- * 互斥形态的投影要涵盖全部已授权工具，否则程序里除了 run_code 什么都
- * 调不了）。include/exclude 的语义边界收窄为「LLM 直调面」；投影面 =
- * tags 即工具面的授权真理。安全无碍：子调用执行照走 ctx.tools.execute
- * 全门禁（能力轴逐调用复检），投影声明宽 = fail-safe（声明了但无权执行
- * 会被拒），不越权。形态面终滤（single 裁剪与 router 同口径——坑 #10）。
- *
- * （2026-10-11 审计精简：scope='llm' 分支——能力面 → resolveToolNames 点名/
- * tag 展开 → 形态面——全仓零调用方删除；LLM 可见面合成住 router 单源。）
- */
-export function resolveEffectiveTools(
-  ctx: Context,
-  agentId: string | undefined,
-  conversationId: string | undefined,
-): ToolDefinition[] {
-  // 投影源：能力面全量（授权 = 行装载单闸——cr-953；cr-1092 grants 注入随轴
-  // 退役，会话授权不进投影面）——不经 include/exclude 收窄，模式入口工具
-  // （run_code 等，discover 在场者）排除（递归防护在投影层：程序内再造程序
-  // 无意义且套计费）；requiresInteraction 工具随交互面终滤。discover 在场性
-  // = 恒定入口身份（谓词不求值——tc-base 下 run_code 同样排除，防程序内自调）
-  const face = ctx.tools.list().filter((t) => t.discover === undefined && !formDeniedBy(ctx, t, conversationId));
-  // 子任务收窄（cr-1392 F2 数据面）：会话有 tools 快照时按其过滤——spawn
-  // 的「⊆ 父授权」原则必须传导到 run_code 子调用面，否则 tc-programmatic
-  // 下的子任务拿到父的全部工具（tester 二测：tools:[] 的纯推理子仍能调
-  // math、tools:['math'] 的子仍能 read）。**无快照 = 不收窄**（普通
-  // tc-programmatic 会话行为不变——cr-953「行装载即授权」不变）。
-  const snapshot = ctx.get('conversation', false) as
-    | { toolFaceOf?(conversationId: string): string[] | undefined }
-    | undefined;
-  if (snapshot?.toolFaceOf === undefined || conversationId === undefined) return face;
-  const narrowed = snapshot.toolFaceOf(conversationId);
-  if (narrowed === undefined) return face;
-  const allowed = new Set(narrowed);
-  return face.filter((t) => allowed.has(t.name));
 }
 
 /** 工具体入口（ac-run-code/src/index.ts 注册进 ctx.tools） */
@@ -333,14 +296,24 @@ export async function executeRunCode(
   // 显式提交冒泡（cr-1920）：子调用结果带 submit 键（ac-submit）→ 提到外层 ToolResult，
   // loop 据「工具请求收束」停步。此前桥接层只转发 ok/output/error，submit 键落在外层结果
   // 之外——程序化模式的任务会话调 tools.submit 后 run 照常续步、run-end 无 submission（真机
-  // 探针 01a29938 实证）。首个 ok 的 submit 为准；程序不中断（提交后的剩余子调用照常执行，
-  // 与 loop「本步工具全部回填完才收束」同义）；程序本身失败（ok:false）则不冒泡。
+  // 探针 01a29938 实证）。取值与 loop takeSubmission 同规则（cr-1939：命中 deliverable.via 的
+  // 提交 rank 高——高者胜、同级末次为准；此前首个为准）；程序不中断（提交后的剩余子调用照常执行，
+  // 与 loop「本步工具全部回填完才收束」同义）。程序本身失败（throw / ok:false）照常冒泡
+  // （cr-1940：submit 键是子调用已发生的提交事实，与程序收束形态是两件事——真机 01a29c9c：
+  // session_digest 提交后程序在打印处对 undefined 调 .slice，run-end 无 submission、首代不落
+  // 边界、总结静默搁浅）；中断路径（墙钟 / 用户中止）不冒泡——调用方撤销本轮，提交事实不成立
+  //（冒泡会让 loop 按提交收束、盖掉中断）。
+  // cr-1931 via：载体 = 产出 submit 键的**子调用**名（tools.submit → 'submit'、
+  // tools.session_digest → 'session_digest'）——loop 对外层 run_code 盖章会写成宿主名，
+  // 消费方按 deliverable.via 校验就对不上；宿主在此先盖子调用名，loop 见 via 已在即不覆盖。
   let submission: ToolSubmission | undefined;
+  const via = deliverableOf(call.meta?.deliverable)?.via;
+
   let serialChain: Promise<void> = Promise.resolve();
   // 投影同源面（cr-276）：run 开头解析一次——与 prompt.ts 注入面同一时点（run 级
   // 工具面快照），校验面 = 注入面。此前逐子调用重算（ctx.tools.list + 全量
   // formDeniedBy × 200 上限），纯算力浪费且 run 中途装卸工具时两面会走散。
-  const projectionFace = resolveEffectiveTools(ctx, call.agentId, call.conversationId);
+  const projectionFace = resolveEffectiveTools(ctx, call.agentId, call.conversationId, { sessionOrigin: call.sessionOrigin, meta: call.meta });
   // 按需披露全文表（cr-1801）：与校验面 / 注入面同一快照——worker 内置 tools.help 查表
   const toolDocs = buildToolDocs(projectionFace);
 
@@ -384,7 +357,10 @@ export async function executeRunCode(
           summary.calls++;
           if (r.ok) summary.ok++;
           else summary.failed++;
-          if (r.ok && r.submit !== undefined && submission === undefined) submission = r.submit;
+          if (r.ok && r.submit !== undefined) {
+            const next: ToolSubmission = { ...r.submit, via: r.submit.via ?? name };
+            if (submission === undefined || !(via !== undefined && submission.via === via && next.via !== via)) submission = next;
+          }
           if (!r.ok && r.error && /权限|档位|黑名单|拒绝/.test(r.error)) {
             summary.denied.push({ name, error: r.error.slice(0, 200) });
           }
@@ -588,9 +564,11 @@ export async function executeRunCode(
     const dropped = done.libDefined !== undefined && done.libDefined.length > 0
       ? `。本程序 lib.define 的 ${done.libDefined.join('、')} 已随失败丢弃（注册表只保留成功程序的状态）——重新使用须在下次程序重新 define`
       : '';
-    return { ok: false, error: (done.error ?? '程序执行失败') + dropped + libRottedNotice, output };
+    // cr-1940：程序失败照常冒泡——子调用已提交的事实不随程序异常丢失（loop 读 submit 键不看外层
+    // ok）；程序错误仍如实回给模型（stop:false 登记型契约下模型续步可见，步记录可审计）
+    return { ok: false, error: (done.error ?? '程序执行失败') + dropped + libRottedNotice, output, ...(submission !== undefined ? { submit: submission } : {}) };
   }
-  // 提交冒泡（cr-1920）：程序成功收束才带——失败程序的 submit 不算交付
+  // 提交冒泡（cr-1920 / cr-1940）：成功与失败路径都带；只有中断路径不带（见上方说明）
   return { ok: true, output, ...(submission !== undefined ? { submit: submission } : {}) };
 }
 

@@ -1,5 +1,11 @@
 // ============================================================
-// ac-host-face-client —— 宿主能力面壳侧行（cr-886 → cr-1114 → cr-1121）
+// ac-host-face-client —— 宿主能力面壳侧管道行（cr-886 → cr-1114 → cr-1121 → cr-1934）
+//
+// cr-1934 归位（设计 run-level-slots §七-8）：骨架 = RPC 管道（契约缓存 / 对账重建 /
+// singles·group Shim / 惰性连接），**零工具面**——宿主声明的工具（timer /
+// update_agent_profile）由能力行 host-face-tools（同包 ./tools-row.ts，ac.rows）经管道
+// 注册：注册归属能力行 fiber，Agent 不装该行 = 工具面无 timer（此前骨架行恒装 ⇒ 全员
+// 可见，cr-1438 只能靠 gate.agents 打补丁）。管道暴露 ctx.hostFace 服务（fiber 归属随行）。
 //
 // boot 静态面 = 宿主写契约缓存（meta/host-face-contract.json——cr-1121
 // 真动态化换源：宿主 discover 处理器现算聚合契约并原子落盘，本行 boot
@@ -24,6 +30,14 @@ import { widenToolsForGating } from 'ac-agents';
 export const name = 'ac-host-face-client';
 
 import type { ExtensionMeta } from 'ac-extension-core';
+export { makeHostFaceToolsRow } from './tools-row.ts';
+
+declare module '@agentchat/cordis' {
+  interface Context {
+    /** 宿主能力面管道（cr-1934）：骨架行提供、能力行 host-face-tools 消费 */
+    hostFace: HostFacePipe;
+  }
+}
 export const extension: ExtensionMeta = {
   name: 'host-face-client',
   label: '宿主能力面（壳侧）',
@@ -34,12 +48,80 @@ export const extension: ExtensionMeta = {
 export interface HostFaceClientRowOptions {
   dataRoot: string;
   /**
-   * 本壳服务的 Agent id（cr-1438）：工具/段的 `gate.agents` 据此过滤——
-   * 此前所有 gate 都无法按 Agent 限定，导致骨架行贡献的判定者工具
-   * 污染全部 Agent 的工具面与提示段。
+   * 本壳服务的 Agent id（cr-1438）：工具与段的 `gate.agents` 据此过滤——宿主声明的
+   * 「只给这些 Agent」（如入向通道的判定者工具 / 段，判定者热切换后宿主重拉契约即生效）。
+   * 菜单答「这个 Agent 装没装 host-face-tools 行」，gate 答宿主侧的按 Agent 收窄——两轴
+   * 并存：cr-1934 前它掩盖的是「骨架恒装 ⇒ 全员可见」，那个病根已随能力行拆分消失，
+   * gate 本身仍是宿主事实（设计 run-level-slots §8.1，cr-1937 事实修正）。
    */
   agentId?: string;
 };
+
+/** 代理工具执行面（能力行注册工具时拿到的桥） */
+export interface HostFaceToolBridge {
+  /** 惰性连接 + 远程执行；宿主缺席 = 可读错误，不阻塞 boot */
+  execute(spec: HostFaceToolSpec, args: Record<string, unknown>, call: { agentId?: string; conversationId?: string; runId?: string; meta?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string } | { ok: true; output: unknown }>;
+}
+
+/**
+ * 宿主能力面管道服务（cr-1934）：骨架行提供、能力行消费——「能力调用（要返回值 / 依赖
+ * 保证）→ Service 方法 + 消费方 inject」的归位形态。工具注册归属能力行 fiber（注册即归属，
+ * 随行卸载回收）；对账重建经 onRebuild 通知能力行重拉契约（契约集是宿主事实，管道是单源）。
+ */
+export class HostFacePipe extends Service {
+  private readonly options: HostFaceClientRowOptions;
+  private client: HostFaceClient | undefined;
+  private tools: HostFaceToolSpec[] = [];
+  private rebuildListeners = new Set<() => void>();
+  constructor(ctx: Context, options: HostFaceClientRowOptions) {
+    super(ctx, 'hostFace');
+    this.options = options;
+  }
+  /** 管道行 apply 内接线（client 由管道持有；惰性连接语义不变） */
+  attach(client: HostFaceClient): void {
+    this.client = client;
+  }
+  /** 当前工具契约（boot 静态面 = 缓存；首 run 对账后 = 宿主 discover 结果；缺席 = 空面） */
+  currentTools(): HostFaceToolSpec[] {
+    return this.tools;
+  }
+  /** 工具契约换新（对账基准面 = 本快照；同时通知能力行重拉——段不在此，住管道行自管） */
+  setTools(tools: HostFaceToolSpec[]): void {
+    this.tools = tools;
+    for (const l of [...this.rebuildListeners]) l();
+  }
+  /** 对账重建通知（能力行据此 dispose 在册代理、按新契约重注册）——返回取消订阅 */
+  onRebuild(listener: () => void): () => void {
+    this.rebuildListeners.add(listener);
+    return () => { this.rebuildListeners.delete(listener); };
+  }
+  gateAllows(spec: { gate?: { agents?: string[] } }): boolean {
+    const g = spec.gate;
+    return g?.agents === undefined || this.options.agentId === undefined || g.agents.includes(this.options.agentId);
+  }
+  bridge(): HostFaceToolBridge {
+    const client = this.client;
+    if (client === undefined) throw new Error('[host-face-client] 管道未接线');
+    const dataRoot = this.options.dataRoot;
+    return {
+      async execute(spec, args, call) {
+        try {
+          await client.connect(socketPathFor(dataRoot, 'host-face'));
+        } catch (err) {
+          return { ok: false, error: '宿主能力面不可达（宿主进程缺席或重启中）——' + String(err instanceof Error ? err.message : err) };
+        }
+        const r = await client.execute(spec.name, args, {
+          agentId: call.agentId,
+          conversationId: call.conversationId,
+          ...(call.runId !== undefined ? { runId: call.runId } : {}),
+          ...(call.meta !== undefined ? { meta: call.meta } : {}),
+        });
+        if (!r.ok) return { ok: false, error: r.error ?? '远程执行失败' };
+        return { ok: true, output: r.result ?? {} };
+      },
+    };
+  }
+}
 
 /** 契约缓存读面（宿主写 meta/host-face-contract.json——cr-1121 boot 静态面数据源；缺席/损坏 = null） */
 export function readContractCache(dataRoot: string): HostFaceContract | null {
@@ -134,10 +216,11 @@ function sectionProvider(
   };
 }
 
-/** spec 等价判定（对账用——工具 schema / 段文本+门控逐字段比对） */
-function toolSpecEquals(a: { name: string; description: string; parameters: Record<string, unknown> }, b: { name: string; description: string; parameters: Record<string, unknown> }): boolean {
+/** spec 等价判定（对账用——工具 name / description / parameters / gate 逐字段比对；gate 入比对：判定者热切换只改 gate.agents，名集不变也要重建） */
+function toolSpecEquals(a: HostFaceToolSpec, b: HostFaceToolSpec): boolean {
   return a.name === b.name && a.description === b.description
-    && JSON.stringify(a.parameters) === JSON.stringify(b.parameters);
+    && JSON.stringify(a.parameters) === JSON.stringify(b.parameters)
+    && JSON.stringify(a.gate) === JSON.stringify(b.gate);
 }
 
 function sectionSpecEquals(a: HostFaceSectionSpec, b: HostFaceSectionSpec): boolean {
@@ -176,55 +259,22 @@ export function hostFaceToolSource(dataRoot: string): ToolSource & { close(): vo
 export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin {
   return {
     name: 'ac-host-face-client',
-    // tools 进 inject：代理注册面（apply/回调内 ctx.tools.register 要求 tools
-    // 域在场——cr-886 实测：缺此声明 register 挂死）
+    // tools 进 inject：对账 diff 读注册面（tools/source-changed 事件目录）+ 能力行
+    // host-face-tools 经 ctx.hostFace 注册（cr-886 实测：缺此声明 register 挂死）。
+    // 本行零工具面（cr-1934）：工具注册归属能力行 fiber。
     inject: ['agentLoop', 'tools'],
     apply(ctx: Context) {
       const client = new HostFaceClient();
+      const pipe = new HostFacePipe(ctx, options);
+      pipe.attach(client);
       // facts Shim 无条件先建（apply 同步段——行自身 fiber 域）：Shim 是数据根
       // 直读，不依赖宿主进程在场；契约 facts 字段只是「宿主保证注册表可达」的声明。
       // 本地行已提供同名服务时跳过（本地优先）。
       if (ctx.get('singles', false) === undefined) new SinglesShim(ctx, options.dataRoot);
       if (ctx.get('group', false) === undefined) new GroupShim(ctx, options.dataRoot);
       let disposers: Array<() => void> = [];
-      // 在册工具 spec（对账基准面）——随 registerTool 维护（boot 静态面起底）
-      let liveToolSpecs: Array<{ name: string; description: string; parameters: Record<string, unknown> }> = [];
-      // 在册段 spec（对账基准面）——boot 注册壳内无 owner 段
+      // 在册段 spec（对账基准面）——boot 注册壳内无 owner 段；工具基准面 = 管道快照（pipe.currentTools）
       let liveSectionSpecs: HostFaceSectionSpec[] = [];
-      // 惰性连接（execute 时首连）：宿主缺席 = 调用报可读错误，不阻塞 boot
-      const ensureConnected = (): Promise<void> => client.connect(socketPathFor(options.dataRoot, 'host-face'));
-
-      const registerTool = (spec: HostFaceToolSpec): void => {
-        // cr-1438：按 Agent 门控——非目标 Agent 不注册（防骨架行工具全员可见）
-        if (spec.gate?.agents !== undefined
-          && (options.agentId === undefined || !spec.gate.agents.includes(options.agentId))) {
-          return;
-        }
-        const d = ctx.tools.register({
-          name: spec.name,
-          description: spec.description,
-          parameters: spec.parameters,
-          ...(spec.requiredTags !== undefined ? { requiredTags: spec.requiredTags } : {}),
-          ...(spec.needPermission === true ? { needPermission: true } : {}),
-          async execute(args, call) {
-            try {
-              await ensureConnected();
-            } catch (err) {
-              return { ok: false, error: '宿主能力面不可达（宿主进程缺席或重启中）——' + String(err instanceof Error ? err.message : err) };
-            }
-            const r = await client.execute(spec.name, args as Record<string, unknown>, {
-              agentId: call.agentId,
-              conversationId: call.conversationId,
-              ...(call.runId !== undefined ? { runId: call.runId } : {}),
-              ...(call.meta !== undefined ? { meta: call.meta } : {}),
-            });
-            if (!r.ok) return { ok: false, error: r.error ?? '远程执行失败' };
-            return { ok: true, output: r.result ?? {} };
-          },
-        });
-        disposers.push(d);
-        liveToolSpecs.push(spec);
-      };
 
       const registerSection = (spec: HostFaceSectionSpec): void => {
         const order = resolveSectionPlacement(spec.name, spec.order);
@@ -247,10 +297,10 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
 
       // —— boot 静态面（cr-1114 批1 承诺面 → cr-1121 换缓存源）：宿主写契约
       // 缓存缺席（宿主从未起过）= 静态面空——冷启动盲窗如实，prepare 缝对账
-      // 收敛（与 MCP 无缓存同款取舍）。
+      // 收敛（与 MCP 无缓存同款取舍）。工具面经 ctx.hostFace 交能力行（cr-1934）。
       const cached = readContractCache(options.dataRoot);
       if (cached !== null) {
-        for (const spec of cached.tools) registerTool(spec);
+        pipe.setTools(cached.tools);
         // 段静态面只收 promise 段（恒真静态文本——宿主贡献行自报标记）；
         // 本地 owner 段（TERMINOLOGY/GUIDELINES_COLLAB——messaging-tools）不进
         // boot 面：骨架行先装先占位会饿死本地 owner 的 fail-loud 注册
@@ -270,39 +320,28 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
       let reconcileQueued = false; // invalidate 置位——下一 run 边界重拉对账
 
       const applyReconcile = (contract: HostFaceContract): void => {
-        // 工具对账 diff（cr-1114 批2：事件载荷——与 MCP 对账同构的
-        // tools/source-changed，消费方无 per-source 分支）
-        const diffOf = (before: Array<{ name: string; description: string; parameters: Record<string, unknown> }>):
-          { added: string[]; removed: string[]; changed: string[] } => {
-          const nextNames = new Set(contract.tools.map((t) => t.name));
-          const beforeNames = new Set(before.map((t) => t.name));
-          return {
-            added: contract.tools.filter((t) => !beforeNames.has(t.name)).map((t) => t.name),
-            removed: before.filter((t) => !nextNames.has(t.name)).map((t) => t.name),
-            changed: contract.tools.filter((t) => {
-              const oldOne = before.find((b) => b.name === t.name);
-              return oldOne !== undefined && !toolSpecEquals(t, oldOne);
-            }).map((t) => t.name),
-          };
+        // 工具对账（cr-1114 批2 事件载荷——与 MCP 对账同构的 tools/source-changed，消费方无
+        // per-source 分支）：基准面 = 管道快照（上次 boot 缓存 / 对账结果）。增删 / spec 漂移
+        //（schema、gate.agents）任一命中即重建——能力行据 onRebuild 按新契约重注册，
+        // 名集比对不够（cr-1937 修：cr-1934 拆行后只比名，description / parameters 漂移漏检）。
+        const prev = pipe.currentTools();
+        const beforeNames = new Set(prev.map((t) => t.name));
+        const nextNames = new Set(contract.tools.map((t) => t.name));
+        const diff = {
+          added: contract.tools.filter((t) => !beforeNames.has(t.name)).map((t) => t.name),
+          removed: prev.filter((t) => !nextNames.has(t.name)).map((t) => t.name),
+          changed: contract.tools.filter((t) => {
+            const old = prev.find((p) => p.name === t.name);
+            return old !== undefined && !toolSpecEquals(t, old);
+          }).map((t) => t.name),
         };
-        // tools 对账：按名对齐比对（契约集 ⊆/≠ 承诺面——增删/漂移都重建）
-        const toolsChanged = contract.tools.length !== liveToolSpecs.length
-          || contract.tools.some((c) => {
-            const live = liveToolSpecs.find((s) => s.name === c.name);
-            return live === undefined || !toolSpecEquals(c, live);
-          });
-        if (toolsChanged) {
-          const diff = diffOf(liveToolSpecs);
-          // 整体重建：dispose 在册代理（工具+段）→ 按契约重注册。两个基准面
-          // 都必须先清（registerTool/registerSection 会回填——漏清即累积）。
+        if (diff.added.length > 0 || diff.removed.length > 0 || diff.changed.length > 0) {
+          // 段整体重建（段注册面无定向 dispose 索引——只能整体；与工具面同批换新）
           for (const d of disposers.splice(0)) d();
-          liveToolSpecs = [];
           liveSectionSpecs = [];
-          for (const spec of contract.tools) registerTool(spec);
+          pipe.setTools(contract.tools);
           for (const spec of contract.sections) registerSection(spec);
-          if (diff.added.length > 0 || diff.removed.length > 0 || diff.changed.length > 0) {
-            ctx.emit('tools/source-changed', { source: 'host-face', ...diff });
-          }
+          ctx.emit('tools/source-changed', { source: 'host-face', ...diff });
           return;
         }
         // sections 对账：承诺面外新段注册补位；既有段 spec 漂移重建
@@ -311,18 +350,16 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
           if (live === undefined) {
             registerSection(spec);
           } else if (!sectionSpecEquals(spec, live)) {
-            // 段 spec 漂移：整体重建（段注册面无定向 dispose 索引——工具
-            // disposer 与段混在同一 disposers 列表，只能整体；工具面重建
-            // 后与契约同构，diff 为空不 emit）
+            // 段 spec 漂移：段整体重建（段注册面无定向 dispose 索引——只能整体；
+            // 工具面住能力行、契约未变则不触碰）
             for (const d of disposers.splice(0)) d();
-            liveToolSpecs = [];
             liveSectionSpecs = [];
-            for (const t of contract.tools) registerTool(t);
             for (const s of contract.sections) registerSection(s);
             return;
           }
         }
       };
+
 
       const reconcile = (): Promise<void> => {
         if (pending !== null) return pending;

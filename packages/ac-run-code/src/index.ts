@@ -41,7 +41,8 @@ export const inject = ['tools', 'agentLoop', 'agents'];
 
 export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
   // 模式词注册（cr-1049 注册制狗粮）：纯元数据——词面与扩展档判定；
-  // 入口关联在下方 discover 谓词。随本行 fiber 卸载自动回收。
+  // 入口关联在下方 modeEntry 标记（cr-1930；discover 只管可见性）。随本行
+  // fiber 卸载自动回收。
   ctx.agents.registerToolMode({
     id: 'tc-programmatic',
     label: '程序化',
@@ -52,6 +53,7 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
   registerProjectionInjection(ctx);
   ctx.tools.register({
     name: 'run_code',
+    modeEntry: 'tc-programmatic',
     discover: (face) => face.toolMode === 'tc-programmatic',
     // 外层执行超时不限（cr-1504 / ISSUE-41）：本工具体自带墙钟——worker
     // maxWallMs（缺省 720s，行级 defaultMaxWallMs 可配）看门狗 + abort。

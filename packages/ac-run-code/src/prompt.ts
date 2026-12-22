@@ -13,7 +13,7 @@
 //     init 注入，与投影同一快照）；
 //   · 程序书写纪律（DEFAULT_GUIDANCE 基线）。
 // 注入条件（cr-1049 两步投影）：请求面恰等于模式入口集
-// （discover 在场者——router 程序化档合成；与 narrowToolsByMode 同源）
+// （modeEntry 声明者——router 程序化档合成；与 narrowToolsByMode 同源，cr-1930）
 // 即注入。并存形态已随注入轴退役（入口工具不进常规面，请求面不含
 // 它们）。每次注入前按 request 现算生效面（与 run_code 工具体同源
 // resolveEffectiveTools——不缓存，防装卸窗口漂移）。
@@ -22,8 +22,7 @@ import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // ctx.agentLoop 段注册面类型（type-only）
 import type { LoopRunRequest } from 'ac-agent-loop';
 import { buildSdkProjection, DEFAULT_GUIDANCE } from 'ac-run-code-core';
-import { isModeToolFace } from 'ac-agents';
-import { resolveEffectiveTools } from './tool.ts';
+import { isModeToolFace, resolveEffectiveTools } from 'ac-agents';
 
 /** 注入块首行标记（幂等判定 + UI 可识别） */
 const MARKER = '# run_code 工具 SDK（程序化模式）';
@@ -55,9 +54,9 @@ function projectionBlock(ctx: Context, request: LoopRunRequest): string | undefi
   // 终值——含程序化开关收窄（开关化后收窄不落在 Agent 配置里，Agent
   // tools 复算看不见开关，2026-09-21 research §十）。判定单源化（2026-09-21
   // PTC 基线段修复）：isModeToolFace 与 fs-tools/session-query 等门控
-  // 行同源——「请求面恰等于模式入口集」一处定义（cr-1049：入口集 =
-  // discover 在场者）。
-  const modeToolNames = ctx.tools.list().filter((d) => d.discover !== undefined).map((d) => d.name);
+  // 行同源——「请求面恰等于模式入口集」一处定义（cr-1930：入口集 =
+  // modeEntry 声明者）。
+  const modeToolNames = ctx.tools.list().filter((d) => d.modeEntry !== undefined).map((d) => d.name);
   const requested = Array.isArray(request.tools) ? request.tools : null;
   const isModeFace = requested !== null && isModeToolFace(requested, modeToolNames);
   // 程序化调用 = 互斥形态：LLM 面单 schema（仅 run_code）。并存形态
@@ -68,7 +67,7 @@ function projectionBlock(ctx: Context, request: LoopRunRequest): string | undefi
   // 投影源（scope='projection'——能力面直取，不受 include/exclude/开关
   // 收窄；互斥形态的投影要涵盖全部已授权工具，否则程序里除了 run_code
   // 什么都调不了）
-  const projectionFace = resolveEffectiveTools(ctx, request.agent, request.conversationId);
+  const projectionFace = resolveEffectiveTools(ctx, request.agent, request.conversationId, { sessionOrigin: request.sessionOrigin, meta: request.meta });
   // guidance='' —— 代码块内不嵌纪律注释：块后已有一份纯文本（下方
   // DEFAULT_GUIDANCE），块内再嵌一份是纯重复（~5K 字符/请求，2026-09-21
   // 裁决）。代码块保持纯粹的 API 类型签名参考。

@@ -15,7 +15,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import { listenIpcConns, socketPathFor, type IpcServer } from 'ac-envelope-core';
 import type { HostFaceContract, HostFaceFrame } from 'ac-host-face-core';
-import { makeHostFaceClientRow, readContractCache } from '../src/index.ts';
+import { makeHostFaceClientRow, makeHostFaceToolsRow, readContractCache } from '../src/index.ts';
 
 const tmps: string[] = [];
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -106,7 +106,8 @@ const HOST_CONTRACT: HostFaceContract = {
   facts: ['singles', 'group'],
 };
 
-async function bootClient(dataRoot: string) {
+/** withTools=false：只装管道行（cr-1934 骨架零工具面断言面）；缺省装配套能力行 host-face-tools；agentId = 本壳身份（契约 gate.agents 据此过滤） */
+async function bootClient(dataRoot: string, withTools = true, agentId?: string) {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const row of [toolsRow, llmRow, loopRow]) {
@@ -114,9 +115,14 @@ async function bootClient(dataRoot: string) {
     await f;
     fibers.push(f);
   }
-  const f = ctx.plugin(makeHostFaceClientRow({ dataRoot }) as any, undefined);
+  const f = ctx.plugin(makeHostFaceClientRow({ dataRoot, ...(agentId !== undefined ? { agentId } : {}) }) as any, undefined);
   await f;
   fibers.push(f);
+  if (withTools) {
+    const t = ctx.plugin(makeHostFaceToolsRow() as any, undefined);
+    await t;
+    fibers.push(t);
+  }
   booted.push({ ctx, fibers });
   return ctx;
 }
@@ -127,6 +133,30 @@ async function runOnce(ctx: Context): Promise<void> {
 }
 
 describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
+  it('cr-1934 骨架零工具面：管道行单独装配 → 无代理工具（段 / Shim 照常）；工具归属能力行 host-face-tools', async () => {
+    const root = tmpRoot();
+    seedCache(root, HOST_CONTRACT);
+    const pipeOnly = await bootClient(root, false);
+    expect(pipeOnly.tools.has('timer')).toBe(false);
+    expect(pipeOnly.tools.has('update_agent_profile')).toBe(false);
+    const prompt = pipeOnly.agentLoop.assemblePreview({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
+    expect(prompt).toContain('主动用 timer(action=\"set\")'); // 远程段归管道（宿主贡献行，非工具面）
+    const full = await bootClient(root);
+    expect(full.tools.getWithOwner('timer')?.owner).toBe('shell-host-face-tools-row'); // fiber 名（boot fiberNames 桥回行 id）
+    expect(full.tools.getWithOwner('update_agent_profile')?.owner).toBe('shell-host-face-tools-row');
+  });
+
+  it('cr-1934 能力行晚于管道装配：按当前契约（缓存）注册；冷启动则等首 run 对账', async () => {
+    const root = tmpRoot();
+    seedCache(root, HOST_CONTRACT);
+    const ctx = await bootClient(root, false);
+    expect(ctx.tools.has('timer')).toBe(false);
+    const t = ctx.plugin(makeHostFaceToolsRow() as any, undefined);
+    await t;
+    booted[booted.length - 1]!.fibers.push(t);
+    expect(ctx.tools.has('timer')).toBe(true); // 管道契约已在 → 立即注册
+  });
+
   it('boot 静态面：契约缓存在场 → 代理工具 + promise 段 boot 即在册（零 ipc，无需首 run）', async () => {
     const root = tmpRoot();
     seedCache(root, HOST_CONTRACT);
@@ -192,6 +222,46 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     // 基准面不累积：再跑一轮（恒等）零事件零重建
     await runOnce(ctx);
     expect(diffs.length).toBe(1);
+  });
+
+  it('cr-1937 对账：工具 spec 漂移（名集不变）→ 能力行按新契约重注册 + emit changed；恒等零操作', async () => {
+    const root = tmpRoot();
+    seedCache(root, HOST_CONTRACT);
+    const drifted: HostFaceContract = {
+      ...HOST_CONTRACT,
+      tools: [{ ...HOST_CONTRACT.tools[0]!, description: '管理定时任务（v2 文案）' }, HOST_CONTRACT.tools[1]!],
+    };
+    await fakeHost(root, drifted);
+    const ctx = await bootClient(root);
+    const diffs: Array<{ source: string; added: string[]; removed: string[]; changed: string[] }> = [];
+    ctx.on('tools/source-changed', (d) => diffs.push(d as never));
+    expect((ctx.tools.get('timer') as { description: string }).description).toContain('管理定时任务');
+    await runOnce(ctx);
+    // 名集未变但 description 漂移——cr-1934 拆行后曾只比名，能力行拿不到新 spec
+    expect((ctx.tools.get('timer') as { description: string }).description).toBe('管理定时任务（v2 文案）');
+    expect(ctx.tools.getWithOwner('timer')?.owner).toBe('shell-host-face-tools-row');
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0]!.changed).toEqual(['timer']);
+    expect(diffs[0]!.added).toEqual([]);
+    expect(diffs[0]!.removed).toEqual([]);
+    await runOnce(ctx);
+    expect(diffs).toHaveLength(1);
+  });
+
+  it('cr-1937 对账：gate.agents 漂移（判定者热切换，cr-1438）→ 能力行按新 gate 重注册', async () => {
+    const root = tmpRoot();
+    const gated = (agents: string[]): HostFaceContract => ({ ...HOST_CONTRACT, tools: HOST_CONTRACT.tools.map((t) => ({ ...t, gate: { agents } })) });
+    seedCache(root, gated(['judge-old']));
+    await fakeHost(root, gated(['judge-new']));
+    const ctx = await bootClient(root, true, 'judge-new');
+    const diffs: Array<{ changed: string[] }> = [];
+    ctx.on('tools/source-changed', (d) => diffs.push(d as never));
+    expect(ctx.tools.has('timer')).toBe(false); // 缓存 gate 不含本壳 → 不注册
+    await runOnce(ctx);
+    expect(ctx.tools.has('timer')).toBe(true); // 新契约 gate 含本壳 → 重建后注册
+    expect(ctx.tools.has('update_agent_profile')).toBe(true);
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0]!.changed.sort()).toEqual(['timer', 'update_agent_profile']);
   });
 
   it('prepare 对账：契约与静态面恒等 → 零操作（在册 spec 不变）', async () => {
