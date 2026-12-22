@@ -158,6 +158,12 @@ export interface LoopRunRequest extends RunFaceFacts {
   /** 暴露给模型的工具名清单；缺省 = 全部已注册工具 */
   tools?: string[];
   /**
+   * 延迟面（cr-1951 渐进暴露轴）：本轮 discover 发现、但不进 tools 的 run 事实门控工具名
+   * （conversation.llmToolFace 拆分——invoke ∈ 面才拆）。loop 透传 ToolCall.deferred（invoke
+   * 可达集 / help 可见面）、越面闸点名指路、carrierReachable 据此判载体可达。缺省 = 无。
+   */
+  deferred?: string[];
+  /**
    * 最大步数（对齐 src trigger/receive 双模式）：
    *   · > 0 = trigger 模式上限（达到即 finish='max-steps'，防自主推理失控）
    *   · 缺省 / 0 = receive 模式不限步（靠"无工具调用"自然收束）

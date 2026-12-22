@@ -1,0 +1,41 @@
+{
+  "name": "ac-invoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "invoke 工具行（渐进暴露）：tc-base 面按名调用本轮解锁的延迟面工具——run 事实进面的载体不进 tools 数组（KV cache 前缀稳定）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-agents": "workspace:*",
+    "ac-tool-disclosure": "workspace:*",
+    "ac-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-extension-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "ac": {
+    "rows": [
+      {
+        "id": "invoke",
+        "description": "渐进调用（invoke：tc-base 面按名调用本轮解锁的延迟面工具——discover 按 run 事实发现的载体〔整理轮 session_digest / 契约指名 submit〕不进 tools 数组、经本行可达，KV cache 前缀不因机制轮失效；摘除 = 载体照旧进 tools 数组〔前缀失效一次，不丢功能〕；cr-1951）",
+        "requires": [
+          "tools"
+        ]
+      }
+    ]
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

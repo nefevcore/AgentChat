@@ -758,6 +758,10 @@ export class AgentLoopService extends Service {
         // 安装中途启用等合法自进面，如 install_plugin 装好后即可调）；
         // request.tools 未定义（全注册面语义）不判定，零行为变化。
         const face = Array.isArray(request.tools) ? new Set(request.tools) : undefined;
+        // 延迟面（cr-1951 渐进暴露轴）：discover 按 run 事实发现、但不进 request.tools 的工具（invoke 路由）。
+        // 可达集 = 请求面 ∪ 延迟面——模型照机制指令按名直调载体（session_digest({text})）照常执行，
+        // 不按越面拦截：授权与投影面工具同源（discover ∧ 菜单），只差有没有进 tools 数组。
+        const deferredFace = Array.isArray(request.deferred) ? new Set(request.deferred) : undefined;
         const toolResults = await mapLimit(step.toolCalls, 5, (tc) => {
           // 越面判定（能力面语义）：不在请求面 && 在本 Agent 能力面内 = 收窄越面
           // （幻觉直调主力形态——历史浸泡出的常规工具对本 Agent 全是能力面内，
@@ -765,7 +769,8 @@ export class AgentLoopService extends Service {
           // 工具对低权 Agent 本就不可见，interrupt/审批链路是既有语义——闸门
           // 不越权替安全行执法）；run 期间动态进面（插件安装中途启用）。
           const offFace = face !== undefined && !face.has(tc.name)
-            && !dynamicFace().has(tc.name);
+            && !dynamicFace().has(tc.name)
+            && !deferredFace?.has(tc.name);
           // 执行身份单源（cr-1315）：拦截分支的 emit 与正常执行共用同一 call
           // 形状——载荷面不再各写一份（改一处漏一处即身份断链）。
           const call: ToolCall = {
@@ -791,6 +796,8 @@ export class AgentLoopService extends Service {
             // 请求面透传（cr-1819）：自省类工具（help）据此限定可见集——与
             // 越面闸同一份 request.tools，不泄露被收窄 / 模式入口工具
             ...(Array.isArray(request.tools) ? { face: request.tools } : {}),
+            // 延迟面透传（cr-1951）：invoke 据此定可达集、help 据此扩可见面
+            ...(deferredFace !== undefined ? { deferred: request.deferred } : {}),
           };
           if (face === undefined || !offFace) {
             return this.ctx.tools.execute({
@@ -808,7 +815,7 @@ export class AgentLoopService extends Service {
           );
           const denied: ToolResult = {
             ok: false,
-            error: `工具 ${tc.name} 不在本 run 工具面，调用未执行。本 run 可用工具：${request.tools!.join(',')}。${face.has('run_code') ? '本会话为程序化模式：请改用 run_code 编排调用（tools.<name> 子调用形态）。' : '请改用面内工具完成任务。'}`,
+            error: `工具 ${tc.name} 不在本 run 工具面，调用未执行。本 run 可用工具：${request.tools!.join(',')}${deferredFace !== undefined && deferredFace.size > 0 ? `；本轮另可经 invoke 按名调用：${request.deferred!.join(',')}` : ''}。${face.has('run_code') ? '本会话为程序化模式：请改用 run_code 编排调用（tools.<name> 子调用形态）。' : '请改用面内工具完成任务。'}`,
           };
           // cr-1315 拦截结果 durable 化：被拦调用是「模型曾见过的执行事实」，
           // 必须走与正常执行同一事件面——tool/after-execute emit 使 ledger 落
@@ -1102,7 +1109,7 @@ export class AgentLoopService extends Service {
    * cr-1939：run() 开头判一次、与请求面同快照，收尾不重算）：
 
    *   · 请求面缺省 = 全部注册面 → 注册面有 via 即可达；
-   *   · 请求面含 via → 可达；
+   *   · 请求面含 via → 可达；延迟面含 via（cr-1951 invoke 路由——载体不进 tools 数组但按名可达）→ 可达；
    *   · **程序化合成面**（请求面恰为模式入口集，isModeToolFace）：载体经 SDK 子调用 tools.<via>
    *     可达——按 SDK 投影源判（resolveEffectiveTools：入口外可发现者进投影，含会话快照收窄），
    *     request.tools 不含它不是缺席（归档整理轮真机实证）；
@@ -1113,6 +1120,7 @@ export class AgentLoopService extends Service {
     if (via === undefined) return true;
     if (request.tools === undefined) return this.ctx.tools.list().some((t) => t.name === via);
     if (request.tools.includes(via)) return true;
+    if (request.deferred?.includes(via)) return true;
     const modeNames = this.ctx.tools.list().filter((t) => t.modeEntry !== undefined).map((t) => t.name);
     if (!isModeToolFace(request.tools, modeNames)) return false;
     return resolveEffectiveTools(this.ctx, request.agent, request.conversationId, request).some((t) => t.name === via);

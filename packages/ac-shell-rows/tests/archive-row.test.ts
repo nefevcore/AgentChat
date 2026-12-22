@@ -187,6 +187,9 @@ describe('archive 行（cr-1189 V3）', () => {
         .join('\n');
       expect(segTextAll.includes('archive-review-request')).toBe(true);
       // cr-1942：请求行正文自带载体声明——冻结前缀不吃 run meta（system 稳定），载体可见性归机制入站指令
+      // cr-1951：三形态指路——invoke 在列表（延迟面）/ 载体直接在列表（降级）/ 程序化 SDK 桥
+      // 账本行是 JSON 文本——引号以 \" 形在场，正则两面兼容
+      expect(segTextAll).toMatch(/invoke\(\{ name: \\?"session_digest\\?", args: \{ text \} \}\)/);
       expect(segTextAll).toContain('session_digest({ text })');
       expect(segTextAll).toContain('tools.session_digest');
       // 摘要注入行在场（新代头部事实——留主日志）

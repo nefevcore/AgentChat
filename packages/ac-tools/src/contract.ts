@@ -222,8 +222,8 @@ export interface ToolCall {
    */
   access?: 'sandbox-access' | 'full-access';
   /**
-   * run_code 子调用标记（2026-09-17 程序化模式）：本调用由 run_code
-   * 程序内桥接发起（非模型直接 tool_call）。开放词汇面（结构化标记
+   * 宿主桥接子调用标记（2026-09-17 程序化模式）：本调用由 run_code 程序内桥接、
+   * 或 invoke 按名路由（cr-1951 渐进暴露轴）发起（非模型直接 tool_call）。开放词汇面（结构化标记
    * 供 ac-session 入账/UI 区分——tool_call_id 的 `<runId>#<seq>` 形
    * 是提示不是判据）；工具行与安全行只读取，执行面语义不变。
    */
@@ -234,6 +234,13 @@ export interface ToolCall {
    * 可见集：与真 run 同源，不泄露被收窄 / 模式入口工具。工具行与安全行只读取。
    */
   face?: string[];
+  /**
+   * 延迟面（cr-1951 渐进暴露）：本轮经 invoke 按名可达的工具名——discover 按 run 事实发现、
+   * 但不进 request.tools 的工具（tools 数组与无 run 事实基线逐字节一致，KV cache 前缀稳定）。
+   * loop 装配 request.deferred；缺席 = 无延迟面（直接调用 / 宿主直调 / tc-programmatic）。
+   * 消费面：invoke（可达集 = 本清单）、help（目录态 / 全文面含延迟面）。工具行与安全行只读取。
+   */
+  deferred?: string[];
   [key: string]: unknown;
 }
 

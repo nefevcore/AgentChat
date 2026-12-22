@@ -3988,6 +3988,56 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       expect(seen.some((s) => s.sessionOrigin === 'task' && s.withMeta)).toBe(true);
     } finally { await dispose(fibers); }
   }, 30_000);
+  it('cr-1951：渐进暴露轴——只因 run meta 进面的工具不进 request.tools（拆延迟面，invoke ∈ 面才拆）；会话身份门控照旧投影；摘 invoke 行 = 载体照旧投影（降级）', async () => {
+    seedAgent('alpha');
+    const chatTools: string[][] = [];
+    // 收束通知会在发起会话 INIT 上起对照 run（cr-1946 链跑）——按会话键过滤只看 TASK 的请求面
+    const reqs: Array<{ cid?: string; tools?: string[]; deferred?: string[] }> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
+    try {
+      const obsFiber = ctx.plugin({
+        name: 'test-face-observer',
+        apply(c: Context) {
+          c.on('loop/before-run', (call: LoopRunCall, next: () => Promise<LoopRunResult>) => {
+            reqs.push({ cid: call.request.conversationId, tools: call.request.tools, deferred: call.request.deferred });
+            return next();
+          });
+        },
+      } as never, undefined as never);
+      fibers.push(obsFiber);
+      // 最小 invoke 桩（真行住 ac-invoke——此处只验拆分语义）：discover tc-base
+      const disposeInvoke = ctx.tools.register({ name: 'invoke', description: '渐进调用', discover: (f) => f.toolMode === 'tc-base', execute: () => ({ ok: true }) });
+      ctx.tools.register({ name: 'gate_by_session', description: '会话身份门控', discover: (f) => f.sessionOrigin === 'task', execute: () => ({ ok: true }) });
+      ctx.tools.register({ name: 'gate_by_meta', description: 'run meta 门控', discover: (f) => f.meta?.probe === true, execute: () => ({ ok: true }) });
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a195100000001';
+      const INIT = 'u-cr1951-init';
+      conv.writeSessionSnapshot(TASK, { origin: 'task', tools: ['invoke', 'gate_by_session', 'gate_by_meta'] });
+      // 真 run（带 meta.probe）：gate_by_meta 被发现但拆进延迟面——会话身份门控的 gate_by_session 照旧投影
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1951a', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行', replyConversation: INIT, meta: { origin: 'subagent', probe: true } },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+      const taskReqs = (): Array<{ tools?: string[]; deferred?: string[] }> => reqs.filter((r) => r.cid === TASK).map(({ tools, deferred }) => ({ tools, deferred }));
+      expect(taskReqs()[0]).toEqual({ tools: ['invoke', 'gate_by_session'], deferred: ['gate_by_meta'] });
+      // 对照：无 run 事实的轮——无延迟面，request.tools 与契约轮逐字节一致（provider tools 数组 = 其规范化，KV cache 前缀命中）
+      const out2 = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1951b', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '继续', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out2).toBe('settled');
+      expect(taskReqs()[1]).toEqual({ tools: ['invoke', 'gate_by_session'], deferred: undefined });
+      expect(taskReqs()[1]!.tools).toEqual(taskReqs()[0]!.tools);
+      // 摘 invoke 行（降级）：延迟面不拆、载体照旧进 tools 数组（前缀失效一次，不丢功能）
+      disposeInvoke();
+      const out3 = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't1951c', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '再执行', replyConversation: INIT, meta: { origin: 'subagent', probe: true } },
+      }), { fresh: true });
+      expect(out3).toBe('settled');
+      expect(taskReqs()[2]).toEqual({ tools: ['gate_by_session', 'gate_by_meta'], deferred: undefined });
+    } finally { await dispose(fibers); }
+  }, 30_000);
   it('cr-1576/cr-1578：同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案（不再静默）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('LLM 响应超时（180s 无进展）'));

@@ -63,6 +63,7 @@
     "ac-conduct": "workspace:*",
     "ac-submit": "workspace:*",
     "ac-help": "workspace:*",
+    "ac-invoke": "workspace:*",
     "ac-memory": "workspace:*",
     "ac-skill": "workspace:*",
     "ac-goal": "workspace:*",

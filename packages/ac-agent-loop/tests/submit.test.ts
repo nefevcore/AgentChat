@@ -390,5 +390,69 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(ctx.tools.list().some((t) => t.name === 'session_digest')).toBe(true);
     expect(r.carrierAbsent).toBe(true); // 开跑时没有——收尾重算会误判可达
   });
+
+  it('cr-1951：延迟面——request.deferred 含载体即可达（不标 carrier-absent）；按名直调延迟面工具不按越面拦截、call.deferred 透传；invoke 冒泡已盖 via 不覆盖；真越面纠错点名延迟面', async () => {
+    const seen: Array<{ name: string; deferred?: string[]; face?: string[] }> = [];
+    const digestDef = {
+      name: 'session_digest',
+      discover: (f: { meta?: Record<string, unknown> }) => (f.meta?.deliverable as { via?: string } | undefined)?.via === 'session_digest',
+      execute: (_args: Record<string, unknown>, call: { name: string; deferred?: string[]; face?: string[] }): ToolResult => {
+        seen.push({ name: call.name, deferred: call.deferred, face: call.face });
+        return { ok: true, submit: { result: '总结', status: 'completed' as const } };
+      },
+    };
+    const CONTRACT = { kind: 'summary', via: 'session_digest', stop: true } as const;
+    // A：模型照机制指令按名直调载体（宽松 provider）——不在请求面但在延迟面 → 照常执行、提交即停
+    const a = await boot([
+      { calls: [], chunks: () => callWithTextChunks('c1', 'session_digest', '{"text":"总结"}') },
+      { calls: [], chunks: () => textChunks('不该到这') },
+    ]);
+    a.ctx.tools.register(digestDef as never);
+    const ra = await a.ctx.agentLoop.run({
+      model: 'mock-1', messages: USER('q'), tools: ['read', 'invoke'], deferred: ['session_digest'],
+      deliverable: CONTRACT, meta: { deliverable: CONTRACT },
+    });
+    expect(ra.steps).toHaveLength(1);
+    expect(ra.submission).toEqual({ result: '总结', status: 'completed', via: 'session_digest' });
+    expect(ra.carrierAbsent).toBeUndefined();
+    expect(seen[0]).toEqual({ name: 'session_digest', deferred: ['session_digest'], face: ['read', 'invoke'] });
+    // B：无提交但延迟面含 via → 可达（缺席 = 「面里根本没有载体」——延迟面里有就不是）
+    const b = await boot([{ calls: [], chunks: () => textChunks('直接答') }]);
+    b.ctx.tools.register(digestDef as never);
+    const rb = await b.ctx.agentLoop.run({
+      model: 'mock-1', messages: USER('q'), tools: ['read', 'invoke'], deferred: ['session_digest'],
+      deliverable: CONTRACT, meta: { deliverable: CONTRACT },
+    });
+    expect(rb.submission).toBeUndefined();
+    expect(rb.carrierAbsent).toBeUndefined();
+    // C：invoke 宿主冒泡已盖子调用名 → loop 不覆盖（消费方按 deliverable.via 校验对得上）
+    const c = await boot([
+      { calls: [], chunks: () => callWithTextChunks('c1', 'invoke', '{"name":"session_digest","args":{"text":"总结"}}') },
+      { calls: [], chunks: () => textChunks('不该到这') },
+    ]);
+    c.ctx.tools.register(digestDef as never);
+    c.ctx.tools.register({ name: 'invoke', execute: () => ({ ok: true, submit: { result: '总结', status: 'completed', via: 'session_digest' } }) });
+    const rc = await c.ctx.agentLoop.run({
+      model: 'mock-1', messages: USER('q'), tools: ['read', 'invoke'], deferred: ['session_digest'],
+      deliverable: CONTRACT, meta: { deliverable: CONTRACT },
+    });
+    expect(rc.steps).toHaveLength(1);
+    expect(rc.submission?.via).toBe('session_digest');
+    // D：真越面（不在请求面也不在延迟面）照拦，纠错文案点名延迟面（模型据此找到 invoke 路径）
+    const d = await boot([
+      { calls: [], chunks: () => callWithTextChunks('c1', 'write', '{"file_path":"x"}') },
+      { calls: [], chunks: () => textChunks('答') },
+    ]);
+    let writeRan = false;
+    d.ctx.tools.register({ name: 'write', execute: () => { writeRan = true; return { ok: true }; } });
+    const rd = await d.ctx.agentLoop.run({
+      model: 'mock-1', messages: USER('q'), tools: ['read', 'invoke'], deferred: ['session_digest'],
+    });
+    expect(writeRan).toBe(false);
+    const denied = rd.steps[0]!.toolResults[0]!;
+    expect(denied.ok).toBe(false);
+    expect(denied.error).toContain('工具 write 不在本 run 工具面');
+    expect(denied.error).toContain('本轮另可经 invoke 按名调用：session_digest');
+  });
 });
 

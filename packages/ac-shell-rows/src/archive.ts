@@ -979,9 +979,10 @@ export class ArchiveShellService extends Service {
       head,
       '1. 【提交会话总结】基于当前上下文与既有总结整理（不必逐条回读），把' + scope + '写成一份总结，调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。覆盖范围是这其间的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
       // cr-1942：载体声明住请求行（history 内本轮入站指令）而非 system——冻结前缀不动，契约轮吃完整 KV cache。
-      // 基线 SDK 索引不含 session_digest（载体按 run meta 进面，cr-1932）；校验面按 call.meta 现算、载体可达，只差可见性。
-      // tc-base 面：载体经 discover 进常规工具面，模型可直接见，本条同样成立（直接调用工具，不经 run_code）。
-      '调用方式：session_digest({ text })——它不在常驻 tools SDK 索引里，但本轮可直接调用（程序化模式经 run_code 的 tools.session_digest，不必先 tools.help 查询）；参数校验失败时错误自带用法全文。',
+      // cr-1951：tools 数组同理——tc-base 面的载体拆进延迟面（不进 request.tools），按名经 invoke 可达。按模型实际
+      // 看见的面分三形态指路：invoke 在列表（ac-invoke 行在场）/ session_digest 直接在列表（invoke 行未装的降级：
+      // 载体照旧投影）/ 程序化 SDK 桥（基线索引不含它，校验面按 call.meta 现算、可达）。
+      '调用方式：工具列表里有 invoke → invoke({ name: "session_digest", args: { text } })；列表里直接有 session_digest → session_digest({ text })；程序化模式 → run_code 内 tools.session_digest({ text })——都不必先 help 查询；参数校验失败时错误自带用法全文。',
       '2. 【总结是交接快照】早期消息移出后，这份总结是你接续工作的唯一依据。它的价值在于让之后的你够用，不在于记了多少——请如实依据前面会话中实际发生的内容，按「之后是否还需要」取舍：',
       '- 尚未收口的工作写到可照着接续的粒度：做到了哪一步、关键改动（改了哪些文件、用了什么命令或方案）、结果如何得到确认（' + confirm + '）、还差什么。',
       '- 仍然生效的要求与决定：' + extras + '；用户的纠正与要紧的要求照原意记，措辞关键处保留原话。',

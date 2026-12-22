@@ -24,7 +24,7 @@ import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type InboxSnapshot, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
-import { effectiveToolMode, discoverTools, narrowToolsByMode, humanReachable, sessionOriginOf, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
+import { effectiveToolMode, discoverTools, narrowToolsByMode, splitDeferredFace, humanReachable, sessionOriginOf, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（cr-636 恢复面重放口径与主线 late-reply 同源）
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
@@ -1481,6 +1481,9 @@ export class ConversationService extends Service {
         // 模型直接可见）；校验面（run_code validateInvoke / 载体守卫）按 call.meta 现算、载体可达。
         // 此前（cr-1938）契约轮 frozen=undefined 整段现场求值：实测整理轮 cacheHit=0 vs 前轮 11.7K——system 在
         // history 之前，改 system 任一字节 = 其后整段 history 缓存一并失效，每次归档多付一次 ~15K 全价前缀。
+        // cr-1951：tools 数组同理——tc-base 面的载体（discover 按 run meta 进面）不进 request.tools、拆进延迟面经
+        // invoke 按名可达（llmFace）；此前整理轮 tools 多一项 session_digest，与 system 同在 history 之前序列化，
+        // 整段前缀同样失效（cr-1942 只稳住了 system 这一半）。
 
         // cr-1643 乙 §3.5 回放步：续跑事件（origin=interaction，meta.approval 在场）
         // → run 第 0 步按批准记录原样执行被中断的调用。续跑（resume 非空——cr-667
@@ -1492,12 +1495,15 @@ export class ConversationService extends Service {
         // 拼接无双计；maxSteps 按剩余额度（已用尽 → 1 步收尾轮逼收束）。
         // 请求对象先组装（cr-1889：settle 入账读 loop 入口定值后的 request.origin——
         // 话语缺席经最后防线盖 mechanism，与 run-end 行同源）
+        // 本轮 LLM 工具面（cr-1951 两层：tools 进 request.tools 保 KV 前缀；deferred 经 invoke 按名可达）
+        const llmFace = this.llmToolFace(config, uuid, { meta: runMetaOf });
         const runRequest: LoopRunRequest = {
           runId,
           agent: this.agentId,
           ...modelRef,
           ...(effSystem.system !== undefined ? { system: effSystem.system } : {}),
-          tools: this.llmToolFace(config, uuid, { meta: runMetaOf }),
+          tools: llmFace.tools,
+          ...(llmFace.deferred.length > 0 ? { deferred: llmFace.deferred } : {}),
           // cr-888：快照段集在场 = singles 冻结装配面（run() 入口跳过注册面求值）
           ...(frozen !== undefined ? { frozenSections: frozen } : {}),
           ...(config.maxSteps !== undefined && config.maxSteps > 0
@@ -2547,7 +2553,7 @@ export class ConversationService extends Service {
     // 工具面与 driveRun 同源走 llmToolFace（cr-590 行 id 展开 + cr-593
     // 模式收窄——tc-programmatic 会话干跑请求面 = ['run_code']，run_code
     // 行的 SDK 投影注入（isModeToolFace 判定）随之到达）。
-    const tools = this.llmToolFace(config, cid);
+    const tools = this.llmToolFace(config, cid).tools;
     const modelRef = snap !== null
       ? {
         model: snap.settingsFingerprint.model,
@@ -2621,7 +2627,7 @@ export class ConversationService extends Service {
       model: modelRef.model,
       ...(eff.system !== undefined ? { system: eff.system } : {}),
       ...(eff.overridden ? { meta: { systemOverride: true } } : {}),
-      tools: this.llmToolFace(config, sid),
+      tools: this.llmToolFace(config, sid).tools,
       sender: 'user',
       source: 'user',
       conversationId: sid,
@@ -2662,7 +2668,7 @@ export class ConversationService extends Service {
     const fp: Record<string, string> = {
       provider: modelRef.provider ?? '',
       model: modelRef.model,
-      tools: this.llmToolFace(config, sid).join(','),
+      tools: this.llmToolFace(config, sid).tools.join(','),
       toolMode: this.modeOf(config, sid),
       // #3 语义：knob 值（清除 = '' 静默——语义在 §4 注入模板处）
       browserTier: settings.browserTier as string | undefined ?? '',
@@ -2879,12 +2885,17 @@ export class ConversationService extends Service {
    * run 面不收窄：tc-programmatic 会话估算报 mode 集而真 run 拿全量面
    *（Agent 自省「生效集 1 个工具」的实锤根源）。面上下文经 run 参分档：
    * 会话身份三面同读，run meta 只有真 run 带（cr-1925 §3.2 ①）。
+   *
+   * 渐进暴露轴（cr-1951）：带 run meta 时面拆两层——tools（进 request.tools，与无 run 事实
+   * 的基线逐字节一致：KV cache 前缀不因机制轮的载体进面失效）+ deferred（只因 run meta 发现、
+   * 经 invoke 按名可达；splitDeferredFace——invoke ∈ 面才拆，否则载体照旧进 tools）。无 run
+   * meta（估算 / 快照 / 指纹）deferred 恒空。
    */
   private llmToolFace(
     config: AgentConfig,
     conversationId?: string,
     run?: { meta?: Record<string, unknown> },
-  ): string[] {
+  ): { tools: string[]; deferred: string[] } {
     const allDefs = this.ctx.tools.list();
     const mode = this.modeOf(config, conversationId);
     // 两步投影·①发现：discover 缺省 true（普通工具零感知）；入口工具
@@ -2894,13 +2905,13 @@ export class ConversationService extends Service {
     const sessionOrigin = conversationId !== undefined
       ? sessionOriginOf(this.readSessionSnapshot(conversationId)?.origin)
       : undefined;
-    const discovered = discoverTools(allDefs, {
+    const faceCtx = {
       toolMode: mode,
       agentId: config.id,
       conversationId,
       ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
-      ...(run?.meta !== undefined ? { meta: run.meta } : {}),
-    });
+    };
+    const discovered = discoverTools(allDefs, run?.meta !== undefined ? { ...faceCtx, meta: run.meta } : faceCtx);
     const disc = new Set(discovered);
     // 常规候选面 = 行集展开 ∩ 发现步（tc-base 终值 / 扩展档回退值）
     const resolved = this.faceOfConfig(config) ?? discovered;
@@ -2914,7 +2925,10 @@ export class ConversationService extends Service {
         + config.id + (conversationId ? ' @ ' + conversationId : ''),
       );
     }
-    return narrowToolsByMode(baseFace, discovered, allDefs, mode);
+    const face = narrowToolsByMode(baseFace, discovered, allDefs, mode);
+    if (run?.meta === undefined) return { tools: face, deferred: [] };
+    // 基线发现集 = 同上下文去掉 run meta（会话事实照算——任务会话的 submit 是会话条件可见，不拆）
+    return splitDeferredFace(face, discoverTools(allDefs, faceCtx));
   }
 
   /**
@@ -2931,7 +2945,7 @@ export class ConversationService extends Service {
     // 会话快照合成（cr-1380 A1）：估算面与真实 run 同口径（cr-1049 教训）
     const config = conversationId !== undefined ? this.effectiveConfigOf(this.readConfig(), conversationId) : this.readConfig();
     const allDefs = this.ctx.tools.list();
-    const names = this.llmToolFace(config, conversationId);
+    const names = this.llmToolFace(config, conversationId).tools;
     // cr-1819：估算面与真 run 同一压缩投影（projectToolSpec——摘要 + 参数首
     // 分句）；此前原文直达，模型面瘦身后仪表会高估固定开销。cr-1933：压缩前置条件
     // 同源（disclosureFor——help 不在面的会话按全文估算，与真 run 一致）

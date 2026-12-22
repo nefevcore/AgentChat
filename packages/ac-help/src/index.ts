@@ -12,7 +12,8 @@
 // 注册 help 进索引只会双轨——两实现共享词法（ac-tool-disclosure），该锁的是不变量
 // 「两种 help 描述的集合 = 该模式下模型可调集」（见本包 tests 双 help 同集测试）。
 //
-// 可见面 = call.face（loop 透传的请求面）——与真 run 同源，不泄露被收窄 / 模式入口
+// 可见面 = call.face（loop 透传的请求面）∪ call.deferred（延迟面，cr-1951：discover 按 run 事实发现、
+// 经 invoke 按名可达的载体——目录态列得出、全文取得到）——与真 run 同源，不泄露被收窄 / 模式入口
 // 工具；缺席（直接调用 / 宿主直调）= 注册面减模式入口（modeEntry 声明者）。
 // 成本纪律（cr-1284 §2.4：一次 help 往返 ≈ 该步整份 prompt，只许偶发）：description
 // 明写「常规工具不要先取」；参数形状类错误走报错即文档（ac-tools 执行入口内联用法
@@ -58,9 +59,9 @@ const HELP_PARAMETERS = {
  * （modeEntry 声明者，cr-1930）；字典序稳定。自省工具读面唯一口径——面只有一处权威
  * （llmToolFace → request.tools → ToolCall.face），自省工具从权威通道读就是普通消费者。
  */
-export function helpFace(call: Pick<ToolCall, 'face'>, all: readonly ToolDefinition[]): ToolDefinition[] {
+export function helpFace(call: Pick<ToolCall, 'face' | 'deferred'>, all: readonly ToolDefinition[]): ToolDefinition[] {
   const picked = Array.isArray(call.face)
-    ? all.filter((d) => call.face!.includes(d.name))
+    ? all.filter((d) => call.face!.includes(d.name) || call.deferred?.includes(d.name) === true)
     : all.filter((d) => d.modeEntry === undefined);
   return picked.slice().sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }

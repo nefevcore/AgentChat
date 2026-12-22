@@ -99,6 +99,23 @@ describe('cr-1819 help 工具', () => {
     expect(r3.ok).toBe(false);
   });
 
+  it('cr-1951：延迟面进可见面——不在 face 但在 call.deferred 的载体：目录态列得出、全文取得到；两面都不在仍未知', async () => {
+    const ctx = await boot();
+    ctx.tools.register(ECHO);
+    const DIGEST = { name: 'session_digest', description: '归档整理轮提交载体。', parameters: { type: 'object', properties: { text: { type: 'string', description: '总结全文' } }, required: ['text'] }, execute: () => ({ ok: true }) };
+    ctx.tools.register(DIGEST);
+    // 目录态：face ∪ deferred（字典序）
+    const dir = await ctx.tools.execute({ name: 'help', args: {}, face: ['echo'], deferred: ['session_digest'] });
+    expect((dir.output as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(['echo', 'session_digest']);
+    // 全文态：延迟面载体可取
+    const doc = await ctx.tools.execute({ name: 'help', args: { names: ['session_digest'] }, face: ['echo'], deferred: ['session_digest'] });
+    expect(doc.ok).toBe(true);
+    expect((doc.output as { docs: string }).docs).toContain('## session_digest');
+    // 两面都不在：仍未知（face 收窄不泄露的既有语义不变）
+    const unk = await ctx.tools.execute({ name: 'help', args: { names: ['session_digest'] }, face: ['echo'] });
+    expect(unk.ok).toBe(false);
+  });
+
   it('未知名：最近名建议（同 validateInvoke 闸）；超量部分 skipped', async () => {
     const ctx = await boot();
     ctx.tools.register(ECHO);

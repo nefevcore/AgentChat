@@ -40,10 +40,10 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   'read_agent_info', 'update_agent_profile',
   // ac-dev-tools / ac-shell-rows restart 能力行（restart_shell / restart_host
   // cr-1928 补登）/ ac-submit（协议载体——ToolResult.submit 收束，cr-1918）/
-  // ac-shell-rows archive（session_digest 协议载体，cr-1189）/ ac-tools（help
-  // 自省工具，cr-1819）
+  // ac-shell-rows archive（session_digest 协议载体，cr-1189）/ ac-help（help
+  // 自省工具，cr-1819 / cr-1934 归位能力行）/ ac-invoke（invoke 渐进调用，cr-1951）
   'read_logs', 'reload', 'reload_modules', 'system_restart',
-  'restart_shell', 'restart_host', 'submit', 'session_digest', 'help',
+  'restart_shell', 'restart_host', 'submit', 'session_digest', 'help', 'invoke',
   // ac-session-query
   'grep_history', 'read_history', 'system_status', // cr-1353 系统状态自查
   // ac-memory（memory timeline 重构 cr-4：工具回归——时间线结构化条目

@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as agentsRow from '../src/index.ts';
-import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, isModeToolFace, widenToolsForGating, humanPresentOf, humanReachOf, humanReachable, sessionOriginOf } from '../src/index.ts';
+import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, INVOKE_NAME, splitDeferredFace, isModeToolFace, widenToolsForGating, humanPresentOf, humanReachOf, humanReachable, sessionOriginOf } from '../src/index.ts';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
@@ -71,6 +71,29 @@ describe('工具调用模式单源（effectiveToolMode / narrowToolsByMode——
     ];
     expect(discoverTools(defs, { toolMode: 'tc-base' })).toEqual(['read']);
     expect(discoverTools(defs, { toolMode: 'tc-programmatic' })).toEqual(['read', 'run_code']);
+  });
+});
+
+describe('splitDeferredFace（cr-1951 渐进暴露轴——run 事实进面的工具经 invoke 路由）', () => {
+  it('invoke ∈ 面：只因 run meta 发现的工具拆进延迟面，投影面保序；invoke ∉ 面 → 不拆（照旧投影，fail-safe）', () => {
+    // 整理轮形态：基线发现 [read, help, invoke]，run meta（deliverable.via）又发现 session_digest
+    const base = ['read', 'help', 'invoke'];
+    expect(splitDeferredFace(['read', 'help', 'invoke', 'session_digest'], base))
+      .toEqual({ tools: ['read', 'help', 'invoke'], deferred: ['session_digest'] });
+    // invoke 行未装 / 受限面没收窄到：载体照旧进投影面（前缀失效一次，不丢功能）
+    expect(splitDeferredFace(['read', 'help', 'session_digest'], ['read', 'help']))
+      .toEqual({ tools: ['read', 'help', 'session_digest'], deferred: [] });
+    // 无 run 事实进面：延迟面空、投影面原样（新数组，不是入参引用）
+    const face = ['read', 'invoke'];
+    const r = splitDeferredFace(face, face);
+    expect(r).toEqual({ tools: ['read', 'invoke'], deferred: [] });
+    expect(r.tools).not.toBe(face);
+    // 程序化面（入口集）无 invoke → 不拆；空面亦然
+    expect(splitDeferredFace(['run_code'], ['run_code'])).toEqual({ tools: ['run_code'], deferred: [] });
+    expect(splitDeferredFace([], [])).toEqual({ tools: [], deferred: [] });
+  });
+  it('INVOKE_NAME = 路由入口注册名（ac-invoke 据此注册，拆分与注册同源）', () => {
+    expect(INVOKE_NAME).toBe('invoke');
   });
 });
 

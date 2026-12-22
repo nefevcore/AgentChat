@@ -23,7 +23,7 @@ export function apply(ctx: Context) {
   ctx.plugin(AgentsService);
 }
 
-export { AgentsService, resolveToolNames, filterLlmParams, assertAgentId, capabilitySetOf, displayNameOf, isFullAccess, isFullAccessCall, toolModeOf, effectiveToolMode, discoverTools, narrowToolsByMode, isModeToolFace, widenToolsForGating, resolveToolMode, toolFaceContextOf, resolveEffectiveTools, conversationFormOf, humanReachOf, humanReachable, humanPresentOf, sessionOriginOf, formDeniedBy, LLM_SAMPLING_KEYS } from './service.ts';
+export { AgentsService, resolveToolNames, filterLlmParams, assertAgentId, capabilitySetOf, displayNameOf, isFullAccess, isFullAccessCall, toolModeOf, effectiveToolMode, discoverTools, narrowToolsByMode, INVOKE_NAME, splitDeferredFace, isModeToolFace, widenToolsForGating, resolveToolMode, toolFaceContextOf, resolveEffectiveTools, conversationFormOf, humanReachOf, humanReachable, humanPresentOf, sessionOriginOf, formDeniedBy, LLM_SAMPLING_KEYS } from './service.ts';
 export type { AgentConfig, AccessLevel, ToolMode, ConversationForm, HumanReach, HumanReachOptions, SessionOrigin, RunFaceFacts, EffectiveToolModeEnv } from './service.ts';
 export type { ToolModeDef } from 'ac-agents-core';
 export type {} from './events.ts';
