@@ -38,7 +38,7 @@ export const webCardClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'search',
-            order: 12, // rail 序：文件预览(10)之后、Token 用量(15)之前——高频参考面
+            order: 44, // rail 序：上下文参考组（cr-1962；有搜索 tab 才露出）
             comfyWidth: 480, // 舒适宽：搜索结果列表 + 摘要一屏可读（窄于 preview 半屏）
             active: () => {
               try { return useWebSearchTabsStore().panelOpen; } catch { return false; }

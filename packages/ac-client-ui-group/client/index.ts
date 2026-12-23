@@ -222,10 +222,10 @@ export const groupClientPlugin = clientPlugin({
       ctx.slots.register('aux-sidebar', {
         id: 'webui-domain-group.drawer',
         component: GroupDrawerAsync,
-        order: 10,
+        order: 46,
         meta: {
           def: {
-            id: 'group', order: 45, // rail 序：上下文触发组末位（available 有活跃群才露出——常驻组之下，出现时不打乱顺序）
+            id: 'group', order: 46, // rail 序：上下文参考组末位（cr-1962；available 有活跃群才露出——与顶层 order 同值，cr-1961 前两处曾漂移 10/45）
             active: () => !!ctx.get('groups')?.drawerOpen.value,
             component: GroupDrawerAsync,
             rail: {

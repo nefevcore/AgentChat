@@ -355,7 +355,7 @@ export const conversationClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'prompt',
-            order: 35, // rail 序：低频参考组（tasks25/timers30 之后、workspace 兜底前）
+            order: 14, // rail 序：会话运行时组末位（cr-1962）——本会话装配的提示词（运行跟踪 / 文件编辑之后）
             comfyWidth: 520, // cr-1802 舒适宽：提示词是密集长文——fs-sm 等宽下 ~64 个中文字/行，再窄段内折行过碎、再宽（half）读行累眼且挤主列
             keepAlive: true, // 内容常驻（切换会话由入口按钮重新请求）
             active: () => {
@@ -383,7 +383,7 @@ export const conversationClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'file-edits',
-            order: 24, // rail 序：Token 用量(15)与运行跟踪(20)之后的监视组末位——文件编辑监视面板，与任务·目标(25)相邻
+            order: 12, // rail 序：会话运行时组（cr-1962）——运行跟踪(10)之后：本会话产出的文件改动
             comfyWidth: 880, // 双栏（版本列表 236 + diff）需横向空间——half 在 1280 视口仅 ~596（cr-1821 实测）；720 时 diff 列 ~450 仍偏窄（cr-1823 试用反馈），880 → diff 列 ~610；1280 视口受 maxAux 钳到 872（视口 − 88 − 320 主区保底）
             keepAlive: true, // 展开态/滚动位置跨让位保留
             active: () => {

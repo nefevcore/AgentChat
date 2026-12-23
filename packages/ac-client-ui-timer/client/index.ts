@@ -33,7 +33,7 @@ export const timerClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'timers',
-            order: 30, // rail 序：第 5 位（低频）
+            order: 30, // rail 序：全局配置组（cr-1962）
             keepAlive: true, // 选区常驻（切回不重建；激活时清单重载——TimersPanelHost）
             active: () => {
               try { return useUiStore().auxPanel === 'timers'; } catch { return false; }

@@ -45,7 +45,7 @@ export const usageClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'usage',
-            order: 15, // rail 序：第 2 位（高频监视）
+            order: 20, // rail 序：资源监视组首位（cr-1962）——花了多少；与模型额度(22)成对
             comfyWidth: 840, // 舒适宽：图表一次看全（意图与 rail 切换统一铺开）
             keepAlive: true, // 曾当选即常驻 v-show——图表状态不因让位丢失
             active: () => {

@@ -575,7 +575,7 @@ export const runviewClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'tracking',
-            order: 20, // rail 序：第 3 位（中频监视）
+            order: 10, // rail 序：会话运行时组首位（cr-1962 三层分组：运行时 10-14 / 资源监视 20-22 / 配置 30 / 参考 40+）
             keepAlive: true, // 清单/轮询状态常驻
             active: () => {
               try { return useUiStore().auxPanel === 'tracking'; } catch { return false; }

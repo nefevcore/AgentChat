@@ -160,7 +160,7 @@ export const workspaceClientPlugin = clientPlugin({
       meta: {
         def: {
           id: 'workspace',
-          order: 40, // rail 序：常驻组末位（预览10/用量15/跟踪20/任务25/定时30/prompt35 之后）
+          order: 40, // rail 序：上下文参考组首位（cr-1962；恒真兜底——available 谓词选举的末位候选）
           active: () => true,
           component: WorkspaceTreeHost,
           rail: { icon: 'folder-tree', title: '工作区' },
@@ -179,7 +179,7 @@ export const workspaceClientPlugin = clientPlugin({
       meta: {
         def: {
           id: 'preview',
-          order: 10, // rail 序：首位（最高频参考面）；显式选区路径不受 order 影响
+          order: 42, // rail 序：上下文参考组（cr-1962；有 tab 才露出，不占常驻组头部）；显式选区路径不受 order 影响
           comfyWidth: 'half', // 舒适宽：半屏（代码/文档对照——意图与 rail 切换统一铺开）
           active: () => {
             try { return usePreviewTabsStore().panelOpen; } catch { return false; }

@@ -27,7 +27,7 @@ export const quotaClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'quota',
-            order: 17, // rail 序：Token 用量(15)与运行跟踪(20)之间——监视组
+            order: 22, // rail 序：资源监视组（cr-1962）——还剩多少；紧跟 Token 用量(20)
             comfyWidth: 420, // 舒适宽：连接名 + 读数 + 窗口行不截断（rail 点击 / 意图切换统一铺开）
             keepAlive: true, // 选区常驻（切回不重建；激活时重载——QuotaPanelHost）
             active: () => {
