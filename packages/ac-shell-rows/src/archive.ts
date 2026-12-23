@@ -36,6 +36,11 @@
 //     ac-ledger-core isArchiveReviewResidue）；
 //   · 归档重建 = splitForArchive 分割 + ctx.ledger.compactFor（物理
 //     面归账本 writer——写权 = 账本所有权 D4，本壳只写自己域）；
+//   · 自主压缩（cr-1982）：非整理轮的 run 经 session_digest 载体自主发起——
+//     compactNow 当场走 archiveAndRebuild 同一边界写入路径（compaction 事件 +
+//     archive-summary 行 + 回收判定），不投递整理轮、run-end 不落 submission，
+//     本 run 继续跑完；防滥用四闸（在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget /
+//     载体侧 text 护栏），冷却锚与收束点共用 → 无双重压缩；
 
 //   · 失控防线：maxSteps 硬上限随 run 装配（用户配置）+ 编排超时兜底
 //     （等待窗 + 60s 缓冲后落边界）。
@@ -89,8 +94,18 @@ import { SESSION_DIGEST_NAME } from './session-digest.ts';
  *   carrier-absent   session_digest 载体未装，跳过整理轮直接落边界（降级；归档发生）
  *   no-summary       首代整理轮未提交总结——不落边界、进冷却（**归档未发生**，会话未压缩）
  *   review-failed    整理轮未正常收束（429 / 超时 / 中止）——不落边界、进冷却（**归档未发生**）
+ *   self-summary     非整理轮的 run 经 session_digest 自主压缩（cr-1982）——当场落边界（归档发生）
  */
-export type ArchiveOutcome = 'summary' | 'carried' | 'stale' | 'carrier-absent' | 'no-summary' | 'review-failed';
+export type ArchiveOutcome = 'summary' | 'carried' | 'stale' | 'carrier-absent' | 'no-summary' | 'review-failed' | 'self-summary';
+
+/** 自主压缩回执（cr-1982）：闸拒绝时 error 带原因与数字（无副作用）；通过时带出清行数与前后活跃估算 */
+export interface CompactNowResult {
+  ok: boolean;
+  error?: string;
+  archived?: number;
+  tokensBefore?: number;
+  tokensAfter?: number;
+}
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -189,6 +204,9 @@ const LEDGER_BYTES_PER_TOKEN = 8;
  * 有效（lastCompactionAt 10 分钟冷却是内存态、换代即丢——两者互补）。
  */
 const MIN_RUNS_AFTER_COMPACTION = 2;
+
+/** 触发冷却窗（cr-1245 B5）：压缩收束后本窗内不再触发整编——收束点触发与自主压缩（cr-1982）同一锚 */
+const COMPACTION_COOLDOWN_MS = 10 * 60_000;
 
 /**
  * 活跃账本字节（ledger-bytes 触发器口径，cr-1752）：只计未被最新压缩代 shadow 的
@@ -508,7 +526,7 @@ export class ArchiveShellService extends Service {
    *  评估内即钳位预算。 */
   private triggerDue(uuid: string): boolean {
     const lastGen = this.lastCompactionAt.get(uuid);
-    if (lastGen !== undefined && Date.now() - lastGen < 10 * 60_000) return false;
+    if (lastGen !== undefined && Date.now() - lastGen < COMPACTION_COOLDOWN_MS) return false;
     const tctx = this.triggerCtxOf(uuid);
     this.learnOverflow(uuid, tctx);
     return this.triggerHit(uuid, tctx);
@@ -614,6 +632,52 @@ export class ArchiveShellService extends Service {
     const running = this.pending.get(uuid);
     if (running !== undefined) return running;
     return this.orchestrate(uuid, opts).done;
+  }
+
+  /**
+   * 自主压缩（cr-1982）：非整理轮的 run 经 session_digest 载体自主发起——与整理轮
+   * 收束点同一条边界写入路径（archiveAndRebuild：compaction 事件 + archive-summary
+   * 行 + 物理回收判定），不投递整理轮、run-end 不落 submission（载体返普通回执，
+   * run 继续）。四闸（整理轮形态不受此限）：① 归档编排在途（pending——整理轮 /
+   * 另一次压缩在跑）② 10 分钟冷却（lastCompactionAt，与收束点触发同一锚）
+   * ③ 活跃估算 ≤ 2×keepBudget（压缩无收益）④ text 空 / 超长住载体行（护栏与
+   * 文案归 carrier）。闸拒绝 = ok:false + 原因与数字，无副作用；通过 = 登记 pending
+   *（同会话并发请求合并语义不变）→ completedOf（冷却锚 + 广播；新代落账 →
+   * runCountSinceCompaction 归零、滞回窗生效）。发起 run 在飞，其行由 archiveAndRebuild
+   * 的在飞 / 跨边界 run 判定天然不进本次物理回收集（见 recycleRows）。
+   */
+  async compactNow(uuid: string, runId: string, text: string): Promise<CompactNowResult> {
+    if (this.pending.has(uuid)) {
+      return { ok: false, error: '归档编排在途（本会话有整理轮 / 压缩正在跑）——等它收束后再调。' };
+    }
+    const now = Date.now();
+    const lastGen = this.lastCompactionAt.get(uuid);
+    if (lastGen !== undefined && now - lastGen < COMPACTION_COOLDOWN_MS) {
+      return { ok: false, error: '刚压缩过（' + Math.round((now - lastGen) / 1000) + ' 秒前，冷却 10 分钟）——冷却内不再重复压缩。' };
+    }
+    const tokensBefore = this.estimateOf(uuid, { activeOnly: true });
+    const floor = keepBudgetOf(this.budgetsFor(uuid)) * 2;
+    if (tokensBefore <= floor) {
+      return { ok: false, error: '上下文还小，压缩无收益：活跃估算 ' + tokensBefore + ' token ≤ 门槛 ' + floor + ' token（尾部保留预算 ×2）——等上下文长大，或留给收束点自动归档。' };
+    }
+    const requestedAt = Date.now();
+    let archived = 0;
+    const done = (async (): Promise<void> => {
+      try {
+        archived = await this.archiveAndRebuild(uuid, requestedAt, { text, requestId: 'self-' + runId + '-' + requestedAt });
+        this.completedOf(uuid, archived, 'self-summary');
+      } finally {
+        this.pending.delete(uuid);
+      }
+    })();
+    this.pending.set(uuid, done);
+    try {
+      await done;
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[archive] 自主压缩失败（' + uuid + ' ' + runId + '）：' + String(err));
+      return { ok: false, error: '压缩失败（已记日志；边界事件可能已落而摘要未写——以账本为准）：' + String(err) };
+    }
+    return { ok: true, archived, tokensBefore, tokensAfter: this.estimateOf(uuid, { activeOnly: true }) };
   }
 
   /**
@@ -979,10 +1043,9 @@ export class ArchiveShellService extends Service {
       head,
       '1. 【提交会话总结】基于当前上下文与既有总结整理（不必逐条回读），把' + scope + '写成一份总结，调用 session_digest 工具提交——text 参数即总结全文，这是唯一提交面（不写文件、不必贴在回复正文）。覆盖范围是这其间的全部待归档内容——不要只总结最近一次运行或最近几条消息。',
       // cr-1942：载体声明住请求行（history 内本轮入站指令）而非 system——冻结前缀不动，契约轮吃完整 KV cache。
-      // cr-1951：tools 数组同理——tc-base 面的载体拆进延迟面（不进 request.tools），按名经 invoke 可达。按模型实际
-      // 看见的面分三形态指路：invoke 在列表（ac-invoke 行在场）/ session_digest 直接在列表（invoke 行未装的降级：
-      // 载体照旧投影）/ 程序化 SDK 桥（基线索引不含它，校验面按 call.meta 现算、可达）。
-      '调用方式：工具列表里有 invoke → invoke({ name: "session_digest", args: { text } })；列表里直接有 session_digest → session_digest({ text })；程序化模式 → run_code 内 tools.session_digest({ text })——都不必先 help 查询；参数校验失败时错误自带用法全文。',
+      // cr-1982：载体恒可见进基线面（cr-1951 的延迟面分支随之退役）——按模型看见的面分两形态指路：
+      // session_digest 直接在列表 / 程序化 SDK 桥（SDK 索引含它）。
+      '调用方式：session_digest({ text })（工具列表里直接可见）；程序化模式 → run_code 内 tools.session_digest({ text })——都不必先 help 查询；参数校验失败时错误自带用法全文。',
       '2. 【总结是交接快照】早期消息移出后，这份总结是你接续工作的唯一依据。它的价值在于让之后的你够用，不在于记了多少——请如实依据前面会话中实际发生的内容，按「之后是否还需要」取舍：',
       '- 尚未收口的工作写到可照着接续的粒度：做到了哪一步、关键改动（改了哪些文件、用了什么命令或方案）、结果如何得到确认（' + confirm + '）、还差什么。',
       '- 仍然生效的要求与决定：' + extras + '；用户的纠正与要紧的要求照原意记，措辞关键处保留原话。',
@@ -1006,7 +1069,8 @@ export class ArchiveShellService extends Service {
    * 全部行（相位/收束行随迁——append-only 真序整体搬移），整段单流 gzip
    * 落 archive/history_N.jsonl.gz（Node 24.18 无 zstdSync，回落 gzip 如实
    * 命名）；主日志保留 = header + compaction 事件（经 B1 窗口 late-merge
-   * 自然留存——audit 面永在）+ 尾部行。v1 会话走原 compact 流程不动。
+   * 自然留存——audit 面永在）+ 尾部行。v1 会话走原 compact 流程不动。物理回收集排除
+   * 轨迹仍靠主日志重建的 run（在飞 / 跨边界，cr-1982——见 recycleRows）。
    */
   async archiveAndRebuild(uuid: string, requestedAt: number, summary?: { text: string; requestId: string }): Promise<number> {
     const ledger = this.ctx.ledger;
@@ -1299,12 +1363,23 @@ export class ArchiveShellService extends Service {
       for (const [run, rf] of factsNow.runs) {
         if (isReviewResidue({ run }) && runShadowedOf(rf, run, factsNow.compactions)) residueRuns.add(run);
       }
+      // cr-1982（验收 M1 并源）：轨迹仍靠主日志重建的 run，其行不进回收集——① 在飞 run（无
+      // run-end 行：发起自主压缩的 run 在此刻正是）；② 已收束但末事实晚于最新边界（runShadowedOf
+      // 为假：run 收束后下一次压缩边界落在其中段）。readDomainFacts 不读归档段，早期行被搬走即
+      // 伪行缺步；逻辑出清照旧（行级 shadow 判定不受影响），物理回收留给该 run 整体进入压缩前代
+      // 之后的下一次压缩。整理轮残留（cr-1702）不在此列——整轮随代出清是既有裁决
+      const settledRuns = new Set<string>();
+      for (const r of rowsNow) if ((r as { type?: unknown }).type === 'run-end' && typeof r.run === 'string') settledRuns.add(r.run);
+      const liveRuns = new Set<string>();
+      for (const [run, rf] of factsNow.runs) {
+        if (!settledRuns.has(run) || !runShadowedOf(rf, run, factsNow.compactions)) liveRuns.add(run);
+      }
       const recycleRows = rowsNow.filter((r: LedgerRow, i) => !isCompactionRow(r)
-        && (residueRuns.has(String(r.run)) || rowShadowedBy(
+        && (residueRuns.has(String(r.run)) || (!liveRuns.has(String(r.run)) && rowShadowedBy(
           { ...(typeof r.seq === 'number' ? { seq: r.seq } : {}), ...(rowTsOf(r) !== undefined ? { timestamp: rowTsOf(r)! } : {}), residue: isReviewResidue(r) },
           factsNow.compactions.at(-1)!,
           eventIdx >= 0 && i < eventIdx,
-        )));
+        ))));
       const shadowedStock = this.estimateOf(uuid) - this.estimateOf(uuid, { activeOnly: true });
       if (shadowedStock <= keepBudgetOf(budgetsNow) * 2) return archivedOriginal.length; // 未超回收阈——只落事件（行已逻辑 shadow，回放排除）
       if (recycleRows.length === 0) return 0; // 零移出（尾部水位未越）——只滚摘要

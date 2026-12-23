@@ -4,7 +4,7 @@
 //   deliver 唤醒整理轮（注入行落账）→ digest 捞取 → 摘要行 + 边界；
 // ② 结构化提交闭环：摘要注入行全文 = digest 参数；compaction 事件无 summary；
 // ③ 无提交退化：Agent 不调 digest → 边界照落、摘要行缺席、回放头沿用上一代；
-// ④ 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回；
+// ④ 载体守卫：整理轮形态 submit（cr-1931）/ 非整理轮 = 自主形态——四闸拒绝无副作用（cr-1982，详见文末 describe）；
 // ⑤ fs 无关性 + 存量兼容（v2 事件摘要代回放头不回退）；
 // ⑥ 逐会话归档面 + 二次压缩（逻辑代叠加 + 物理解耦）——cr-1888 起 archiveAll 批量面与评估缓存（原 ⑧）退役。
 // ⑦ uuid 形会话进归档（cr-1458：去 pairIncludes 门——同壳任务 / singles 已是主形态）。
@@ -59,6 +59,8 @@ interface StubSetup {
   pool?: Record<string, unknown>;
   /** 不装 session-digest 能力行（cr-1932 载体缺席降级：archive precheck 跳过整理轮） */
   noDigestRow?: boolean;
+  /** 不装 archive 骨架行（cr-1982：自主形态的载体缺席面——session-digest 行可独立装载） */
+  noArchiveRow?: boolean;
 }
 
 async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
@@ -124,10 +126,10 @@ async function bootShellRows(agentId: string, setup: Partial<StubSetup> = {}) {
         },
       })
     : undefined;
-  const f4 = ctx.plugin(makeArchiveRow({ dataRoot: ROOT, agentId }));
+  const f4 = setup.noArchiveRow === true ? undefined : ctx.plugin(makeArchiveRow({ dataRoot: ROOT, agentId }));
   // cr-1932：session_digest 载体住独立能力行（archive 骨架行零工具面）——缺省壳装上
   const f5 = setup.noDigestRow === true ? undefined : ctx.plugin(makeSessionDigestRow());
-  await Promise.all([f1, f3, f4, ...(f3b !== undefined ? [f3b] : []), ...(f5 !== undefined ? [f5] : [])]);
+  await Promise.all([f1, f3, f4, ...(f3b !== undefined ? [f3b] : []), ...(f5 !== undefined ? [f5] : [])].filter((x) => x !== undefined));
   const conv = ctx.get('conversation') as unknown as { deliver: DeliverFn };
   return {
     ctx,
@@ -187,9 +189,9 @@ describe('archive 行（cr-1189 V3）', () => {
         .join('\n');
       expect(segTextAll.includes('archive-review-request')).toBe(true);
       // cr-1942：请求行正文自带载体声明——冻结前缀不吃 run meta（system 稳定），载体可见性归机制入站指令
-      // cr-1951：三形态指路——invoke 在列表（延迟面）/ 载体直接在列表（降级）/ 程序化 SDK 桥
+      // cr-1982：两形态指路——载体恒可见直接在列表 / 程序化 SDK 桥（cr-1951 的 invoke 延迟面分支随载体进基线退役）
       // 账本行是 JSON 文本——引号以 \" 形在场，正则两面兼容
-      expect(segTextAll).toMatch(/invoke\(\{ name: \\?"session_digest\\?", args: \{ text \} \}\)/);
+      expect(segTextAll).not.toMatch(/invoke\(\{ name: \\?"session_digest\\?"/);
       expect(segTextAll).toContain('session_digest({ text })');
       expect(segTextAll).toContain('tools.session_digest');
       // 摘要注入行在场（新代头部事实——留主日志）
@@ -245,18 +247,23 @@ describe('archive 行（cr-1189 V3）', () => {
     }
   }, 30_000);
 
-  it('V4 工具守卫：非压缩轮调用 session_digest → 无副作用提示返回（cr-1480 文案可行动化）', async () => {
+  it('V4 载体守卫（cr-1982 改写）：非整理轮调用 = 自主形态——上下文还小时由最小上下文闸拒绝、无副作用（回执带估算与门槛数字）', async () => {
     seedAgent('gamma', { archive: { maxContextTokens: 1_000_000 } });
     const h = await bootShellRows('gamma');
     try {
-      // 无 meta 标记（非整理轮 run）→ 工具守卫拒绝；文案明示「旧指令已失效、
-      // 不要重试」——轮外误调可自行判断（幽灵指令形态的止损面）
+      // 无 meta 标记（非整理轮 run）→ 自主形态：会话无内容 → 活跃估算 0 ≤ 门槛
+      // 60,000（keep 30,000 ×2）。cr-1480 的「旧指令已失效、不要重试」守卫文案随
+      // 「仅整理轮」授权闸退役——非整理轮调用现在是合法的自主压缩入口，闸只看资源事实
+      const completed: unknown[] = [];
+      h.ctx.on('archive/completed', (p) => { completed.push(p); });
       const toolsSvc = h.ctx.get('tools') as unknown as { execute(call: { name: string; args: Record<string, unknown>; conversationId?: string; meta?: Record<string, unknown> }): Promise<unknown> };
       const out = await toolsSvc.execute({ name: 'session_digest', args: { text: '不该被收' }, conversationId: 'user~gamma' });
       expect((out as { ok: boolean }).ok).toBe(false);
-      expect(String((out as { error?: string }).error)).toContain('仅在归档整理轮');
-      expect(String((out as { error?: string }).error)).toContain('已失效');
-      expect(String((out as { error?: string }).error)).toContain('不要重试');
+      expect((out as { submit?: unknown }).submit).toBeUndefined();
+      expect(String((out as { error?: string }).error)).toContain('压缩无收益');
+      expect(String((out as { error?: string }).error)).toContain('活跃估算 0 token');
+      expect(String((out as { error?: string }).error)).toContain('60000 token');
+      expect(completed).toEqual([]); // 无副作用：未落边界、未广播
     } finally {
       await h.dispose();
     }
@@ -278,7 +285,7 @@ describe('archive 行（cr-1189 V3）', () => {
     } finally { await h.dispose(); }
   }, 20_000);
 
-  it('cr-1914/cr-1932 判定会话受限工具面：session_digest 由独立能力行注册（archive 骨架行零工具面），守卫语义不变（整理轮放行 / 普通轮拒绝）', async () => {
+  it('cr-1914/cr-1932 判定会话受限工具面：session_digest 由独立能力行注册（archive 骨架行零工具面），两形态语义（整理轮 submit 放行 / 普通轮 = 自主形态，上下文还小 → 闸拒绝）', async () => {
     seedAgent('recep1914', { archive: { maxContextTokens: 1_000_000 } });
     const h = await bootShellRows('recep1914');
     try {
@@ -290,9 +297,11 @@ describe('archive 行（cr-1189 V3）', () => {
       const uuid = 'reception/sessions/01a224ab-0000-7000-8000-000000000000';
       const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '判定会话归档总结。' }, conversationId: uuid, meta: REVIEW_META });
       expect((ok as { ok: boolean }).ok).toBe(true);
-      const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮误调。' }, conversationId: uuid });
+      expect((ok as { submit?: unknown }).submit).toEqual({ result: '判定会话归档总结。', status: 'completed' });
+      // 无 meta = 自主形态（cr-1982）：判定会话无内容 → 最小上下文闸拒绝（裁决 ④：会话类型不特判，闸兜底）
+      const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮自主压缩。' }, conversationId: uuid });
       expect((bad as { ok: boolean }).ok).toBe(false);
-      expect(String((bad as { error?: string }).error)).toContain('仅在归档整理轮');
+      expect(String((bad as { error?: string }).error)).toContain('压缩无收益');
     } finally {
       await h.dispose();
     }
@@ -326,13 +335,17 @@ describe('archive 行（cr-1189 V3）', () => {
       const ok = await toolsSvc.execute({ name: 'session_digest', args: { text: '整理轮总结。' }, conversationId: 'user~kappa1480', meta: REVIEW_META });
       expect((ok as { ok: boolean }).ok).toBe(true);
       // 反向：同会话同拍（若用旧 pending 判据则放行——这正是被修复的误放面），
-      // 无 meta 的普通 run → 拒绝
-      const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮误调。' }, conversationId: 'user~kappa1480' });
+      // 无 meta 的普通 run 不再是整理轮形态——走自主形态（cr-1982），本会话无内容
+      // → 最小上下文闸拒绝；若上下文足够则真的压缩（合法自主入口，与整理轮授权无关）
+      const bad = await toolsSvc.execute({ name: 'session_digest', args: { text: '普通轮自主压缩。' }, conversationId: 'user~kappa1480' });
       expect((bad as { ok: boolean }).ok).toBe(false);
+      expect(String((bad as { error?: string }).error)).toContain('压缩无收益');
+      expect((bad as { submit?: unknown }).submit).toBeUndefined();
     } finally {
       await h.dispose();
     }
   }, 10_000);
+
 
   it('cr-1259：归档预算读 v3 单元文件 archive.json——config.json 的 settings.archive 不再生效', async () => {
     // 反例设计（区分读哪个文件的必要性）：
@@ -1856,5 +1869,246 @@ describe('archive 行（cr-1189 V3）', () => {
       await h.dispose();
     }
   }, 20_000);
+});
+
+// ============================================================
+// cr-1982 自主压缩：session_digest 非整理轮形态——discover 恒可见进基线面；
+// execute 两形态同一入口（via 命中 = 整理轮 submit 现状 / 否则 = archive.compactNow
+// 当场落边界，返普通回执不带 submit 键——run 不收束）；防滥用四闸；裁决 ⑥ 在途
+// run 轨迹完整性。整理轮形态的回归锚在上文 describe（V1 / V2 / cr-1754 / cr-1858 …）。
+// ============================================================
+describe('cr-1982 自主压缩（session_digest 非整理轮形态）', () => {
+  interface ExecOut { ok: boolean; error?: string; submit?: unknown; output?: Record<string, unknown> }
+  type Exec = (call: Record<string, unknown>) => Promise<ExecOut>;
+  interface Def { description: string; discover?: (f: { toolMode: string; meta?: Record<string, unknown> }) => boolean }
+  const toolsOf = (h: { ctx: Context }): { execute: Exec; get(name: string): Def | undefined } =>
+    h.ctx.get('tools') as unknown as { execute: Exec; get(name: string): Def | undefined };
+  const compactionsOf = (dir: string) => readLedger(dir).rows.filter((r) => (r as { type?: string }).type === 'compaction');
+  const maxSeqOf = (dir: string) => readLedger(dir).rows.reduce((m, r) => Math.max(m, r.seq ?? 0), 0);
+  /** 非整理轮调用（无 meta）= 自主形态入口 */
+  const selfCall = (exec: { execute: Exec }, uuid: string, runId: string, text: string): Promise<ExecOut> =>
+    exec.execute({ name: 'session_digest', args: { text }, conversationId: uuid, runId, toolCallId: 'tc-' + runId });
+
+  it('自主形态闭环：非整理轮调用 → 普通回执（无 submit 键）+ compaction 事件 / archive-summary 行各一 + 回放头 = 新总结 + reason self-summary + 冷却锚；boundary ≤ 调用时全表 max seq', async () => {
+    seedAgent('selfA', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('selfA');
+    try {
+      const uuid = 'user~selfA';
+      const dir = path.join(ROOT, 'agents', 'selfA', 'sessions', uuid);
+      await seedBulkyConversation(h.ledger, uuid, 'selfA', 6);
+      const seqAtCall = maxSeqOf(dir);
+      const completed: Array<{ conversationId: string; archived: number; reason: string }> = [];
+      h.ctx.on('archive/completed', (p) => { completed.push(p); });
+      const r = await selfCall(toolsOf(h), uuid, 'run-self-1', '自主总结：阶段已收口，待办 X。');
+      expect(r.ok).toBe(true);
+      expect(r.submit).toBeUndefined(); // 无 submit 键 = 无契约 run 不收束（ac-agent-loop stopsOnSubmit）
+      expect(r.output).toMatchObject({ compacted: true });
+      expect(String(r.output?.note)).toContain('本轮剩余步骤仍跑在全量上下文里');
+      expect(String(r.output?.note)).toContain('从下一轮起回放只剩这份总结 + 最近消息 + 本 run 轨迹');
+      expect(String(r.output?.note)).toContain('不可回读');
+      expect(r.output?.tokensBefore as number).toBeGreaterThan(r.output?.tokensAfter as number);
+      expect(completed).toEqual([{ agentId: 'selfA', conversationId: uuid, archived: expect.any(Number), reason: 'self-summary' }]);
+      expect((h.archive as unknown as { lastCompactionAt: Map<string, number> }).lastCompactionAt.has(uuid)).toBe(true);
+      const rows = readLedger(dir).rows;
+      expect(compactionsOf(dir)).toHaveLength(1);
+      expect(readDomainFacts(dir, 'selfA').compactions.at(-1)!.boundarySeq).toBeLessThanOrEqual(seqAtCall);
+      const sum = rows.find((x) => (x as { source?: string }).source === ARCHIVE_SUMMARY_SOURCE) as { content?: string; requestId?: string };
+      expect(sum?.content).toBe('自主总结：阶段已收口，待办 X。');
+      expect(sum?.requestId).toMatch(/^self-run-self-1-\d+$/);
+      expect(foldDigestOf(foldSession(ROOT, uuid, [dir]))).toBe('自主总结：阶段已收口，待办 X。');
+      // 出清真的发生：阴影体量（≈5 × 500 token）远超回收闸（keep 3 ×2）→ 物理回收，bulky 行离开主日志
+      expect(fs.existsSync(path.join(dir, 'archive'))).toBe(true);
+      expect(rows.filter((x) => typeof x.content === 'string' && x.content.includes('x'.repeat(2000))).length).toBeLessThan(6);
+      expect(r.output?.archived as number).toBeGreaterThanOrEqual(5);
+      // 下一 run 回放：头 = 新总结；自主形态不投递整理轮
+      const hist = h.ledger.historyMessagesFor(uuid);
+      expect(hist.some((m) => m.role === 'user' && String(m.content).includes('自主总结：阶段已收口'))).toBe(true);
+      expect(h.stub.seenRunIds).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('裁决 ⑥：在途 run 前半步事件行落在压缩边界内且物理回收发生 → 发起 run 自己的行留在主日志，下一 run 回放本 run 轨迹完整（前半 + 后半不缺步）', async () => {
+    // 形态：长 run 中途自主压缩——伪行体量 > keep×1.5 使 keep 只剩伪行、兜底闸取「末 20 条
+    // 真实行」→ run 更早的行划入归档集（边界盖过它们）；阴影体量（bulky 行）≫ 回收闸 →
+    // 物理回收搬段。fold 的 run 伪行由主日志事实重建（readDomainFacts 不读归档段）：
+    // 发起 run 的行若被搬走，下一 run 回放即缺前半步。
+    seedAgent('selfB', { archive: { maxContextTokens: 1000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } }); // keep 30 / 门槛 60 / 回收闸 60
+    const h = await bootShellRows('selfB');
+    try {
+      const uuid = 'user~selfB';
+      const dir = path.join(ROOT, 'agents', 'selfB', 'sessions', uuid);
+      const run = 'run-self-2';
+      await seedBulkyConversation(h.ledger, uuid, 'selfB', 4); // ≈2000 token 阴影体量 ≫ 回收闸
+      // 在途 run 前半：8 步（各 3 行：content / tool-call / tool-call-result）+ 第 9 步调用
+      // session_digest（loop 在 execute 前已落 tool-call 行——事实 12）
+      for (let i = 0; i < 8; i++) {
+        await h.ledger.journalStep(uuid, run, {
+          index: i, text: '前半步' + i + '：' + 'p'.repeat(400),
+          toolCalls: [{ id: 'c' + i, name: 'read', arguments: JSON.stringify({ file_path: i + '.md' }) }],
+          toolResults: [{ ok: true, output: 'R' + i }],
+        });
+      }
+      await h.ledger.journalStep(uuid, run, { index: 8, text: '', toolCalls: [{ id: 'c8', name: 'session_digest', arguments: '{"text":"…"}' }], toolResults: [] });
+      const firstSeq = readLedger(dir).rows.find((x) => (x as { type?: string }).type === 'step/content')!.seq!;
+      const seqAtCall = maxSeqOf(dir);
+      const r = await selfCall(toolsOf(h), uuid, run, '自主总结（在途 run 中途压缩）。');
+      expect(r.ok).toBe(true);
+      // 前提坐实 ①：物理回收发生（归档段在、bulky 行离开主日志）
+      expect(fs.existsSync(path.join(dir, 'archive'))).toBe(true);
+      expect(readLedger(dir).rows.filter((x) => typeof x.content === 'string' && x.content.includes('x'.repeat(2000)))).toEqual([]);
+      // 前提坐实 ②：边界盖过本 run 前半行（它们按行级 shadow 判定已出清）
+      const boundary = readDomainFacts(dir, 'selfB').compactions.at(-1)!.boundarySeq;
+      expect(boundary).toBeGreaterThanOrEqual(firstSeq);
+      expect(boundary).toBeLessThanOrEqual(seqAtCall);
+      // 发起 run 的行留在主日志（物理回收集排除它——轨迹由主日志事实重建）
+      expect(readLedger(dir).rows.filter((x) => (x as { type?: string }).type === 'step/content' && String((x as { text?: string }).text).startsWith('前半步'))).toHaveLength(8);
+      // run 后半：补结果行 + 再走一步 + 收束（终稿行锚定轨迹）
+      await h.ledger.journalToolResult(uuid, run, 'c8', 'session_digest', { ok: true, output: r.output });
+      await h.ledger.journalStep(uuid, run, {
+        index: 9, text: '后半步：压缩后继续。',
+        toolCalls: [{ id: 'c9', name: 'grep', arguments: '{"pattern":"q"}' }],
+        toolResults: [{ ok: true, output: 'G' }],
+      });
+      await h.ledger.settleRun(uuid, ['selfB'], 'user', { role: 'agent', content: '完成', agent_id: 'selfB', requestId: 'reply-self-2', uuid, run }, run, 'completed');
+      // 下一 run 回放：本 run 轨迹完整——前半 8 个调用 + 后半 1 个调用 + 两段正文都在
+      const hist = h.ledger.historyMessagesFor(uuid);
+      const callIds = hist.flatMap((m) => (Array.isArray(m.tool_calls) ? m.tool_calls.map((tc) => tc.id) : []));
+      expect(callIds).toEqual(expect.arrayContaining(['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c9']));
+      expect(hist.map((m) => m.tool_call_id).filter((id) => id !== undefined)).toEqual(expect.arrayContaining(['c0', 'c7', 'c9']));
+      expect(hist.some((m) => String(m.content).includes('前半步0'))).toBe(true);
+      expect(hist.some((m) => String(m.content).includes('前半步7'))).toBe(true);
+      expect(hist.some((m) => String(m.content).includes('后半步'))).toBe(true);
+      // 回放头 = 新总结；本 run 终稿在场
+      expect(hist.some((m) => m.role === 'user' && String(m.content).includes('自主总结（在途 run 中途压缩）'))).toBe(true);
+      expect(hist.some((m) => m.role === 'assistant' && String(m.content).includes('完成'))).toBe(true);
+      // cr-1982 验收 M1 / L1：run 收束后的下一次压缩——R 整体进入压缩前代（runShadowedOf 为真）
+      // → 其行照常出清（不泄漏），回放不再含其轨迹，回放头 = 第二代总结
+      await h.archive.archiveAndRebuild(uuid, Date.now(), { text: '第二代总结（R 已收束）。', requestId: 'self-gen2' });
+      expect(readLedger(dir).rows.filter((x) => (x as { type?: string }).type === 'step/content' && String((x as { text?: string }).text).startsWith('前半步'))).toEqual([]);
+      const hist2 = h.ledger.historyMessagesFor(uuid);
+      expect(hist2.some((m) => String(m.content).includes('前半步0'))).toBe(false);
+      expect(hist2.some((m) => m.role === 'user' && String(m.content).includes('第二代总结'))).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it('四闸：上下文还小 / 冷却内 / 编排在途 → ok:false 无副作用（回执带原因与数字）；text 护栏两形态同源', async () => {
+    seedAgent('selfC', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03, maxDigestChars: 50 } });
+    const h = await bootShellRows('selfC');
+    try {
+      const uuid = 'user~selfC';
+      const dir = path.join(ROOT, 'agents', 'selfC', 'sessions', uuid);
+      const exec = toolsOf(h);
+      // ③ 上下文还小：门槛 = keep 3 ×2 = 6 token；活跃估算 0
+      const small = await selfCall(exec, uuid, 'run-c1', '总结');
+      expect(small.ok).toBe(false);
+      expect(small.error).toContain('压缩无收益');
+      expect(small.error).toContain('活跃估算 0 token ≤ 门槛 6 token');
+      // ④ text 护栏：空 / 超长（与整理轮形态同一处判定）
+      expect((await selfCall(exec, uuid, 'run-c1', '   ')).error).toContain('text 不能为空');
+      const over = await selfCall(exec, uuid, 'run-c1', '超'.repeat(51));
+      expect(over.ok).toBe(false);
+      expect(over.error).toContain('总结过长');
+      expect(over.error).toContain('51');
+      expect(over.error).toContain('50');
+      expect(compactionsOf(dir)).toEqual([]);
+      // 通过闸：真压缩
+      await seedBulkyConversation(h.ledger, uuid, 'selfC', 6);
+      expect((await selfCall(exec, uuid, 'run-c2', '自主总结。')).ok).toBe(true);
+      expect(compactionsOf(dir)).toHaveLength(1);
+      // ② 冷却内再调：回执带秒数
+      const again = await selfCall(exec, uuid, 'run-c3', '再压一次。');
+      expect(again.ok).toBe(false);
+      expect(again.error).toContain('冷却');
+      expect(again.error).toMatch(/\d+ 秒前/);
+      // ① 编排在途：清冷却锚后以 pending 模拟整理轮 / 另一次压缩在跑
+      const svc = h.archive as unknown as { lastCompactionAt: Map<string, number>; pending: Map<string, Promise<void>> };
+      svc.lastCompactionAt.delete(uuid);
+      svc.pending.set(uuid, new Promise<void>(() => {}));
+      try {
+        const busy = await selfCall(exec, uuid, 'run-c4', '编排在途时调用。');
+        expect(busy.ok).toBe(false);
+        expect(busy.error).toContain('在途');
+      } finally {
+        svc.pending.delete(uuid);
+      }
+      expect(compactionsOf(dir)).toHaveLength(1); // 三次拒绝皆无副作用
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('archive 行缺席 → 自主形态明确拒绝、无副作用（session-digest 行独立可装；整理轮形态不受影响）', async () => {
+    seedAgent('noArch1982', { archive: { maxContextTokens: 100 } });
+    const h = await bootShellRows('noArch1982', { noArchiveRow: true });
+    try {
+      const exec = toolsOf(h);
+      const r = await selfCall(exec, 'user~noArch1982', 'run-n1', '自主总结。');
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain('archive 行未装');
+      // 整理轮形态：载体自足（护栏上限经软取缺席 = 不设护栏），照常 submit
+      const review = await exec.execute({ name: 'session_digest', args: { text: '整理轮总结。' }, conversationId: 'user~noArch1982', runId: 'run-archive-run-n', meta: REVIEW_META });
+      expect(review).toMatchObject({ ok: true, submit: { result: '整理轮总结。', status: 'completed' } });
+      expect(readLedger(path.join(ROOT, 'agents', 'noArch1982', 'sessions', 'user~noArch1982')).rows).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 10_000);
+
+  it('互动：冷却锚 + 滞回——自主压缩后同会话收束点不触发整理轮；staleDigestOf 不回捞自主 run；滞回窗内只认硬上限', async () => {
+    // 预算取 800：软阈 400 / keep 24 / 硬上限 800——压缩后活跃 ≈ 摘要 + keep 末行 ≈ 510，
+    // 落在软阈与硬上限之间：无滞回则收束点会再触发，有滞回（run 数 1 < 2）则不触发
+    seedAgent('selfD', { archive: { maxContextTokens: 800, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } });
+    const h = await bootShellRows('selfD');
+    try {
+      const uuid = 'user~selfD';
+      const dir = path.join(ROOT, 'agents', 'selfD', 'sessions', uuid);
+      const run = 'run-self-d';
+      await seedBulkyConversation(h.ledger, uuid, 'selfD', 7); // 末行（i=6）是大行——压缩后 keep 只留它
+      expect((await selfCall(toolsOf(h), uuid, run, '自主总结。')).ok).toBe(true);
+      // 本 run 收束点：冷却内 → 不投递整理轮
+      await h.ledger.settleRun(uuid, ['selfD'], 'user', { role: 'agent', content: '完成', agent_id: 'selfD', requestId: 'reply-d', uuid, run }, run, 'completed');
+      await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> }).parallel('conversation/turn-settled', { agentId: 'selfD', conversationId: uuid, run });
+      expect(h.stub.seenRunIds).toEqual([]);
+      expect(compactionsOf(dir)).toHaveLength(1);
+      const svc = h.archive as unknown as {
+        staleDigestOf(u: string): string | undefined;
+        triggerCtxOf(u: string): { runCountSinceCompaction: number; compacted: boolean; activeTokens: number };
+        triggerDue(u: string): boolean;
+        lastCompactionAt: Map<string, number>;
+      };
+      expect(svc.staleDigestOf(uuid)).toBeUndefined(); // 只扫 archive-run 前缀；自主 run 无 submission
+      const c = svc.triggerCtxOf(uuid);
+      expect(c.compacted).toBe(true);
+      expect(c.activeTokens).toBeGreaterThan(400); // 仍超软阈——不触发靠的是滞回不是估算
+      expect(c.activeTokens).toBeLessThan(800);
+      expect(c.runCountSinceCompaction).toBe(1); // 新代落账 → 计数归零，只计本 run
+      svc.lastCompactionAt.delete(uuid); // 冷却窗外再评估
+      expect(svc.triggerDue(uuid)).toBe(false); // 滞回窗内（<2 run）只认硬上限 → 无循环压缩
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('引导与可见性：description 含时机 / 压前落盘 / 不可回读三要素；discover 恒真（tc-base / tc-programmatic，整理轮 meta 下同样——基线一致），tc-none 除外', async () => {
+    seedAgent('selfE', { archive: { maxContextTokens: 100 } });
+    const h = await bootShellRows('selfE');
+    try {
+      const def = toolsOf(h).get('session_digest')!;
+      expect(def.description).toContain('阶段收口');
+      expect(def.description).toContain('todo / 文件 / 记忆');
+      expect(def.description).toContain('不可回读');
+      expect(def.description).toContain('本轮剩余步骤仍跑在全量上下文里');
+      expect(def.discover!({ toolMode: 'tc-base' })).toBe(true);
+      expect(def.discover!({ toolMode: 'tc-programmatic' })).toBe(true);
+      expect(def.discover!({ toolMode: 'tc-base', meta: REVIEW_META })).toBe(true);
+      expect(def.discover!({ toolMode: 'tc-none' })).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 10_000);
 });
 

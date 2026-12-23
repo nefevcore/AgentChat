@@ -43,7 +43,7 @@
       },
       {
         "id": "session-digest",
-        "description": "归档整理轮提交载体（session_digest：投递槽载体，仅整理轮〔run 带 deliverable.via=session_digest〕可见可调；摘除 = archive 跳过整理轮直接落边界——cr-1932 自 archive 骨架行迁出）",
+        "description": "会话压缩载体（session_digest：恒可见进基线面——整理轮〔run 带 deliverable.via=session_digest〕内 = 提交整理结果，其他时候 = 自主压缩当场落边界〔archive.compactNow，四闸：在途 / 冷却 / 最小上下文 / text 护栏〕；摘除 = archive 跳过整理轮直接落边界、自主压缩不可用——cr-1932 自 archive 骨架行迁出，cr-1982 开放非整理轮）",
         "requires": [
           "tools"
         ]

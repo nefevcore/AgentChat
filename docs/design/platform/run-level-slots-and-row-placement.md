@@ -1,7 +1,7 @@
 # 工具面的 run 级槽位与行集实现——机制归机制、工具归工具
 
 > 性质：域深设计——工具可见性 / 协议载体 / 自省工具三类「特殊工具」的统一归位模型：run 级槽位（契约声明位 + 单点解释者）与行集实现（骨架 / 能力行的职责边界）。取代 cr-1921～1924 调研轨迹（tool-visibility-dimensions-survey / introspection-tool-ownership-survey，cr-1925 删——事实层发现全部吸收进本文）。
-> 状态：现行 · cr-1925 2026-12-22 成文（合并 cr-1923 可见性维度调研 + cr-1924 自省工具归属调研）；**cr-1932 2026-12-22 项目所有者裁决采纳，cr-1928～1934 同日实施完毕、cr-1937 / cr-1939 审查修正**（§八 裁决落定、§8.1 实施修正）；**cr-1951 2026-12-22 补渐进暴露轴**（§5.1：run 事实进面的工具经 invoke 路由，tools 数组与基线逐字节一致）——cr-1918 判例已翻转为被取代；**cr-1980 2026-12-24 §五补入口并源**（注册 help 与 SDK tools.help 入口逻辑单源 ac-tool-disclosure）
+> 状态：现行 · cr-1925 2026-12-22 成文（合并 cr-1923 可见性维度调研 + cr-1924 自省工具归属调研）；**cr-1932 2026-12-22 项目所有者裁决采纳，cr-1928～1934 同日实施完毕、cr-1937 / cr-1939 审查修正**（§八 裁决落定、§8.1 实施修正）；**cr-1951 2026-12-22 补渐进暴露轴**（§5.1：run 事实进面的工具经 invoke 路由，tools 数组与基线逐字节一致）——cr-1918 判例已翻转为被取代；**cr-1980 2026-12-24 §五补入口并源**（注册 help 与 SDK tools.help 入口逻辑单源 ac-tool-disclosure）；**cr-1982 2026-12-24 §四载体 discover 改恒可见**（session_digest 开放非整理轮自主压缩——两形态同一入口；§5.1 延迟面用例只剩契约指名的 submit）
 > 读者：裁决工具可见性模型与披露层设计的维护者；给新增工具 / 机制选落位的人。
 
 ## 〇、结论速查
@@ -127,7 +127,7 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 | stop 解释 | loop 单点 | 本步有 submit 键 → 按 `deliverable.stop` 决定续步 → `LoopRunResult.submission` 带 `via: call.name`；via 指名则本步优先认命中 via 的提交（同步多载体并发不按调用序碰运气），stop:false 登记型末次为准、指名载体不被非指名顶掉（cr-1939，见 §8.1 ①） |
 | 消费 | 机制读 run-end `submission` | archive 三件手搓退役，改读 `runSubmissionOf`；按 `kind` + `via` 校验，不匹配当未提交走自己的回退 |
 | 五态 | 账本 run-end 行 | 无契约 / 载体缺席 / 未提交 / 受阻 / 已提交——机制无关，跨重启在账本；「载体缺席」态解掉 dispatch 假阳性（cr-1918 否决能力行的理由）。判读单点 `runDeliveryStateOf`——账本读面 / 壳侧任务回执同读；机制要载荷另读 `runSubmissionOf` 按 kind + via 校验（「交没交」与「是不是给我的」两问分开，cr-1939） |
-| 载体 discover | 工具 | `ctx => ctx.meta?.deliverable?.via === 'session_digest'`（读 §3.2 ① 扩的 meta）——守卫与可见性同源 |
+| 载体 discover | 工具 | **恒可见进基线面**（cr-1982：discover 只留 toolMode 判据、不读 via——run 事实不进 tools 数组，整理轮里它在基线 → `splitDeferredFace` 不拆、零额外前缀失效）；execute 守卫读 via 分流两形态：命中 = 整理轮只返 `submit`；未命中 = 自主压缩（`archive.compactNow` 走同一边界写入路径，返普通回执不收束）——可见性与授权不再同源，授权闸仍是 run meta |
 | 指引段 | 机制包 | 门控从「submit 在请求面」（工具名当机制标记）改为「`run.deliverable` 在场 ∧ via 命中」；archive 的 `reviewPrompt` 同形 |
 
 更多动词不加契约：新机制 deliver 带 `{kind:'decision', via:'vote'}`，新载体返 `submit:{result:{option}, status}`——loop / 账本零改动。**不进槽的**：挂起等回音（ask_questions——挂起轴）、纯副作用登记（timer / goal / subagent spawn——run 结束时机制不需要任何东西，归插槽-插头）。判据：**机制在 run 结束时是否需要拿到结构化产物？**
@@ -150,14 +150,14 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 
 ### 5.1 渐进暴露轴：run 事实进面的工具经 invoke 路由（cr-1951 2026-12-22）
 
-**证据**：cr-1942 稳住了整理轮的 system（冻结前缀），但 tc-base 面还有另一半——`request.tools` 在 system 之后、history 之前序列化，也是 KV cache 前缀的一部分。载体 `session_digest` 按 run meta（`deliverable.via`）进 discover 面（§四「载体 discover」行）→ 整理轮的 tools 数组比基线多一项 → 其后整段 history 缓存失效；整理轮恰在上下文最满时发生，是最贵的一次 miss。[tool-schema-progressive-disclosure-plan](tool-schema-progressive-disclosure-plan.md) §2.5 早有判据：面变更的前缀失效 `(M−1)×P̄×hitRatio` 随上下文线性增长，「搜索即改 request.tools」没有盈利区间——机制轮的载体进面是同一病理的被动形态。§8.1 记档的「冻结前缀结构性缺口（指纹无 run 事实维度）」在 tc-base 侧由此根修：**run 事实根本不进 tools 数组**。
+**证据**：cr-1942 稳住了整理轮的 system（冻结前缀），但 tc-base 面还有另一半——`request.tools` 在 system 之后、history 之前序列化，也是 KV cache 前缀的一部分。载体 `session_digest` 按 run meta（`deliverable.via`）进 discover 面（§四「载体 discover」行）→ 整理轮的 tools 数组比基线多一项 → 其后整段 history 缓存失效（cr-1982 起 session_digest 改恒可见进基线、不再经延迟面——延迟面现存用例只剩非任务会话上契约指名的 submit）；整理轮恰在上下文最满时发生，是最贵的一次 miss。[tool-schema-progressive-disclosure-plan](tool-schema-progressive-disclosure-plan.md) §2.5 早有判据：面变更的前缀失效 `(M−1)×P̄×hitRatio` 随上下文线性增长，「搜索即改 request.tools」没有盈利区间——机制轮的载体进面是同一病理的被动形态。§8.1 记档的「冻结前缀结构性缺口（指纹无 run 事实维度）」在 tc-base 侧由此根修：**run 事实根本不进 tools 数组**。
 
 **设计——面拆两层；声明在工具上（discover 读 meta），语义在投影单点**：
 
 | 层 | 内容 | 产出 | 消费 |
 |---|---|---|---|
 | `request.tools`（投影面） | 与无 run 事实的基线逐字节一致：会话条件可见的工具（含 invoke / help 自身） | `llmToolFace` = 原两步投影 → `splitDeferredFace(face, baselineDiscovered)`（ac-agents） | provider `tools[]`；loop 越面闸；`disclosureFor` |
-| `request.deferred`（延迟面） | 面中**只因 run meta 才被发现**的工具（`face − baselineDiscovered`）：整理轮 `session_digest`、非任务会话上契约指名的 `submit` | 同一次求值（基线 = 同上下文去掉 meta 再跑发现步；会话身份照算——任务会话的 submit 是会话条件可见，不拆） | loop 透传 `ToolCall.deferred` → invoke 可达集 / help 可见面 / `carrierReachable` |
+| `request.deferred`（延迟面） | 面中**只因 run meta 才被发现**的工具（`face − baselineDiscovered`）：非任务会话上契约指名的 `submit`（cr-1982 前还有整理轮 `session_digest`——现已进基线） | 同一次求值（基线 = 同上下文去掉 meta 再跑发现步；会话身份照算——任务会话的 submit 是会话条件可见，不拆） | loop 透传 `ToolCall.deferred` → invoke 可达集 / help 可见面 / `carrierReachable` |
 
 拆分前提 = `invoke ∈ 投影面`（fail-safe：行未装 / 受限面没收窄到 → 不拆、载体照旧进 tools——前缀失效一次，不丢功能）。模式无关：tc-programmatic 的请求面是入口集（无 invoke）→ 不拆，载体仍经 SDK 桥 `tools.<via>` 可达（cr-1936 / 1942 口径不变）；tc-none 空面。
 
@@ -175,7 +175,7 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 
 **为什么不按 via 分桶冻结前缀**（§8.1 记档的根修方向）：分桶只救 system、救不了 tools；且每多一个 via 多一个桶、每桶各付一次冷前缀。invoke 把「run 事实进面」改成「run 事实进可达集」，面字节与 via 数量无关——机制加载体零前缀代价。
 
-**摘除降级**：摘 invoke 行 → 延迟面不拆、载体照旧进 tools（cr-1951 前行为）；摘 help → 压缩关（§五）；摘 session-digest → archive precheck 跳过整理轮（§2.2）。各自良定义。
+**摘除降级**：摘 invoke 行 → 延迟面不拆、载体照旧进 tools（cr-1951 前行为）；摘 help → 压缩关（§五）；摘 session-digest → archive precheck 跳过整理轮（§2.2）、自主压缩不可用（载体回执如实拒绝 archive 行未装）。各自良定义。
 
 **help 的物理落位**：独立薄行包（依赖 ac-tool-disclosure + ac-tools，`ac.rows` 能力行 requires tools）。不并入纯库——零依赖是 R3 与 worker 镜像零膨胀的前提（cr-1819「独立成包」裁决的理由）；不留骨架——§三立法。红利：ac-tools 回归纯注册中心，`index.ts` L25-34 的自注册 / `ctx.get` 自取 / fiber 名桥三件机制随之删。
 

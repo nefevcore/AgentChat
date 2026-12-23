@@ -1,7 +1,7 @@
 # 会话压缩 V3：注入驱动整理轮 + session_digest 结构化提交（compaction-v3-injection）
 
 > 性质：域深设计——压缩机制 V2（cr-1160）之后对「整理轮驱动方式」与「概要提交协议」的重设计（用户裁决 2026-11-21）。
-> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）· cr-1637 / cr-1638 2026-12-07 总结内容引导换轴（保留正确的行动轨迹为主线；请求指令与提交回执的篇幅建议值 / 精炼提示一并退役，§2.4 / §8 #12）· cr-1645 2026-12-07 续修（引导注入行压缩后在场按回放口径 + recordsFor 时刻维键名笔误，§8 #13）· cr-1701 / cr-1702 2026-12-11 续修（总结换轴为交接快照——重写而非续写、按接续需要取舍；整理轮残留不占保留尾部、随本代压缩出清，§2.3 / §2.4 / §8 #14-15）· cr-1754 / cr-1755 2026-12-15 续修（总结长度失控护栏 maxDigestChars；旧代摘要行随代物理归档，§2.2 / §2.3 / §2.4 / §8 #16-17）· cr-1858 2026-12-19 续修（触发检测移到每轮收束点 turn-settled——轮间让位：整理信 priority 插队头、整理轮自身收束点落边界，取代链尾触发与轮询等待窗，§2.8 / §8 #18）· cr-1876 2026-12-19 续修（归档预算与模型上下文窗口对齐——生效上限 = min(配置, 模型窗口)：窗口来源 连接池 contextWindow 手配 / 超限 400 自学习 / 未知假定 256K；超限事实作为资源事实触发器不受滞回约束，§2.8 / §7 / §8 #19）· cr-1888 2026-12-19 续修（boot 自愈 archiveAll 退役——触发面收敛为每轮收束点 + 续跑注入 settle 钩子 + 手工归档，逐会话；§8 #20）· cr-1940 / cr-1941 2026-12-22 续修（提交闭环的宿主桥缺口——run_code 冒泡 × archive 单源读取叠加致总结静默丢失；归档可观测性——壳 logger warn/error 落 stderr、archive/completed 带 reason；§8 #21-22）· cr-1942 2026-12-22 续修（整理轮前缀稳定——撤销 cr-1938 的契约轮冻结失效，载体声明写进归档请求行；§8 #23）。
+> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）· cr-1637 / cr-1638 2026-12-07 总结内容引导换轴（保留正确的行动轨迹为主线；请求指令与提交回执的篇幅建议值 / 精炼提示一并退役，§2.4 / §8 #12）· cr-1645 2026-12-07 续修（引导注入行压缩后在场按回放口径 + recordsFor 时刻维键名笔误，§8 #13）· cr-1701 / cr-1702 2026-12-11 续修（总结换轴为交接快照——重写而非续写、按接续需要取舍；整理轮残留不占保留尾部、随本代压缩出清，§2.3 / §2.4 / §8 #14-15）· cr-1754 / cr-1755 2026-12-15 续修（总结长度失控护栏 maxDigestChars；旧代摘要行随代物理归档，§2.2 / §2.3 / §2.4 / §8 #16-17）· cr-1858 2026-12-19 续修（触发检测移到每轮收束点 turn-settled——轮间让位：整理信 priority 插队头、整理轮自身收束点落边界，取代链尾触发与轮询等待窗，§2.8 / §8 #18）· cr-1876 2026-12-19 续修（归档预算与模型上下文窗口对齐——生效上限 = min(配置, 模型窗口)：窗口来源 连接池 contextWindow 手配 / 超限 400 自学习 / 未知假定 256K；超限事实作为资源事实触发器不受滞回约束，§2.8 / §7 / §8 #19）· cr-1888 2026-12-19 续修（boot 自愈 archiveAll 退役——触发面收敛为每轮收束点 + 续跑注入 settle 钩子 + 手工归档，逐会话；§8 #20）· cr-1940 / cr-1941 2026-12-22 续修（提交闭环的宿主桥缺口——run_code 冒泡 × archive 单源读取叠加致总结静默丢失；归档可观测性——壳 logger warn/error 落 stderr、archive/completed 带 reason；§8 #21-22）· cr-1942 2026-12-22 续修（整理轮前缀稳定——撤销 cr-1938 的契约轮冻结失效，载体声明写进归档请求行；§8 #23）· cr-1982 2026-12-24 续修（session_digest 开放非整理轮自主压缩——恒可见进基线面、两形态同一入口、四闸、发起 run 的行不进物理回收集；§2.2 / §4 / §8 #24）。
 > 读者：动 ac-shell-rows archive 行 / ac-conversation 注入面 / ac-ledger 压缩事件 / session-index 入账白名单的人；实施前必读。
 
 ---
@@ -19,7 +19,7 @@ V3 换掉 V2 的两个环节，其余骨架（阈值检测、compaction 单事�
 两条用户裁决（2026-11-21）贯穿全稿：
 
 1. **摘要全文住注入行**——compaction 事件只做边界 + stats，不携带摘要全文（单一事实源）。
-2. **工具命名 `session_digest`**——独特语义词形，避开常规用词（summary/summarize）防 Agent 会话内误调用。
+2. **工具命名 `session_digest`**——独特语义词形，避开常规用词（summary/summarize）防 Agent 会话内误调用（cr-1982 起会话内开放使用——误调用面改由自主形态四闸兜底，§2.2 / §4）。
 
 ## 1. 动机（V2 实施后的三处实证病灶）
 
@@ -66,11 +66,14 @@ run 收束点（conversation/turn-settled——链跑每轮 await 发：门仍�
 | 设计点 | 裁决 |
 |---|---|
 | 命名 | `session_digest`（用户裁决）——独特词形防误调用；不用 summary/summarize/recap 等高频会话用词 |
-| 注册方 | archive 行（压缩插件）——工具随行装配；archive 行在 shell 骨架必装面（cr-1118），全 Agent 恒有 |
+| 注册方 | 独立能力行 `session-digest`（ac-shell-rows，cr-1932 自 archive 骨架行迁出——archive 行零工具面）；摘除 = archive precheck 跳过整理轮直接落边界、自主压缩不可用（载体回执如实拒绝） |
 | 参数 | `{ text: string }`——总结全文。**不设格式门槛**（无意图词/开头要求）；长度不引导、只有失控护栏（超 `maxDigestChars` 拒收，cr-1754；见 §2.4） |
-| description | 写死使用条件：「仅在归档整理轮调用——收到压缩请求注入后，把整理结果作为唯一参数提交。会话内其他场景勿调用。」 |
-| **工具面守卫** | 非压缩轮上下文调用 → 返回提示「session_digest 仅在归档整理轮可用（当前无进行中的压缩请求）」，不产生副作用——防 Agent 会话中被名字诱骗误调用 |
-| 压缩轮识别 | archive 行维护 pending 标记（conversationId → requestedAt）——注入请求落行时置位，run 收束时消费清除；工具执行时查标记判上下文 |
+| description | 引导位（cr-1982）：何时压（阶段收口后 / 大任务前，时机由模型判断）、压缩后信息边界（本轮剩余步全量；下一轮起只剩总结 + 最近消息 + 本 run 轨迹）、压前落盘（要留的写进 todo / 文件 / 记忆——出清的细节不可回读）、会被拒绝的情形 |
+| 可见性 | **恒可见进基线面**（cr-1982，tc-none 除外）：discover 不读 run meta——run 事实不进 tools 数组（run-level-slots §5.1 判据），整理轮里它在基线 → 零额外前缀失效；此前「仅整理轮可见」的 via 门退役 |
+| **两形态同一入口** | run meta `deliverable.via === 'session_digest'` 命中 = 整理轮形态：只返 `submit`（loop 按 stop:true 收束，run-end 落 submission）——现状零变化；未命中 = 自主形态（cr-1982）：`archive.compactNow` 当场走 `archiveAndRebuild` 同一边界写入路径（compaction 事件 + 摘要行 + 回收判定），返普通回执**不带 submit 键**（无契约 run 带它 = 提交即收束）——run 继续跑完，run-end 不落 submission，`staleDigestOf` 不回捞 |
+| **自主形态四闸** | ① 归档编排在途（pending）② 10 分钟冷却（`lastCompactionAt`，与收束点触发同一锚）③ 活跃估算 ≤ 2×keepBudget（压缩无收益）④ text 空 / 超长（护栏两形态同源）——闸拒绝 = ok:false + 原因与数字、无副作用；整理轮形态不受闸限制。会话类型不特判（任务 / 子 Agent / 判定会话同开） |
+| 整理轮识别 | run meta `deliverable`（cr-1480 → cr-1931 投递契约）：授权随 run 生灭；自主形态的发起 run 以 `keepRun` 传入 archiveAndRebuild——其行不进本次物理回收集（fold 的 run 伪行由主日志事实重建，`readDomainFacts` 不读归档段，§8 #24） |
+
 | requiresInteraction / 权限 | 不需要（机制工具，无敏感面） |
 
 ### 2.3 两条注入行（新 context 行 source 词汇）
@@ -181,7 +184,7 @@ eval 时机：每轮收束点（conversation/turn-settled，链跑 await——�
 | 摘要双写（注入行 + compaction 事件全文） | 单一事实源（用户裁决 1）——双写两份真相走散是红线 |
 | 无 digest 时从终稿文本猜摘要 | 启发式提取正是 V2 病灶（§1.1）；「无新概要压缩」是更诚实的态 |
 | 压缩轮 history 策略截断 | 首批不做——注入指令引导优先，实测撞限再裁（§2.6） |
-| `session_digest` 会话内开放使用 | 工具面守卫硬闸——仅压缩轮 pending 标记在场时生效 |
+| `session_digest` 会话内开放使用 | 原裁决：工具面守卫硬闸——仅压缩轮生效（防会话中被名字诱骗误调用）。**cr-1982 转采纳**：恒可见进基线面 + 自主形态四闸（编排在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget / text 护栏）+ 冷却锚与滞回窗防循环；误调用由闸拒绝（回执带原因与数字）兜底，会话类型不特判 |
 | 触发时机改 idle-exit / 会话关闭 | 保持 run 收束 + 阈值（V2 语义）——壳退出后无人跑压缩轮，且下次唤醒可能已爆 |
 | 摘要分级 / 分层记忆 | 沿 V2 §4 裁决不变 |
 
@@ -207,7 +210,7 @@ eval 时机：每轮收束点（conversation/turn-settled，链跑 await——�
 | V1 | 结构化提交闭环 | 压缩轮收束后摘要注入行落账且全文 = digest 参数；compaction 事件无 summary 字段 |
 | V2 | 无提交退化 | Agent 不调 digest → 边界照落、摘要行缺席、回放头 = 上一代摘要 |
 | V3 | 透明性 | 压缩轮在会话流可见（请求注入卡 + 摘要卡）；前端无隐藏机制 run 残留 |
-| V4 | 工具守卫 | 非压缩轮调用 session_digest → 无副作用提示返回；pending 标记生命周期正确 |
+| V4 | 载体守卫 | 整理轮形态 submit（授权随 run meta 生灭）；非整理轮 = 自主形态——四闸拒绝无副作用（回执带原因与数字）；裁决 ⑥：在途 run 前半行落在压缩边界内且物理回收发生 → 下一 run 回放本 run 轨迹完整不缺步（cr-1982） |
 | V4b | 触发器注册式 | 注册 run-count 触发器（appliesTo 自会话桶）→ 命中触发；token 阈值缺省行为与 V2 等价（回归）；手工 RPC 不经触发器 |
 | V5 | fs 无关性 | 最小行集 Agent（无 fs 行）完整走通压缩闭环 |
 | V6 | 存量兼容 | v1（summary.md）/ v2（事件摘要）会话回放头不回退；新代摘要注入行正常置首 |
@@ -228,6 +231,7 @@ eval 时机：每轮收束点（conversation/turn-settled，链跑 await——�
 | 2026-12-15 | cr-1755：旧代 archive-summary 行随代物理归档——物理回收过滤不再豁免摘要行，只有未被 shadow 的最新一代（回放头）留主日志；compaction 事件与其 run-end 仍永留 | 取代 §8 #3「摘要行永留主日志」；§2.3 改写；§8 #17 |
 | 2026-12-19 | cr-1858：触发检测移到每轮收束点 `conversation/turn-settled`（轮间让位——链跑 await、门仍持有、下一批未取）：命中 → 整理信 priority 插队头 → 链跑下一轮先跑整理轮 → 整理轮自身收束点落压缩边界 → 再跑原排队的下一轮；编排拆请求段 / 收束段两个承诺；500ms 轮询等待窗退役 | §2.1 流程 / §2.8 eval 时机改写；§8 #18 |
 | 2026-12-19 | cr-1876：归档预算与模型真实上下文窗口对齐——生效上限 = min(配置上限, 模型窗口)；窗口来源 连接池 `models[].contextWindow` 手配 / run 撞超限 400 自学习（报错解析精确值，解析不到记活跃估算上界；持久化 `agents/<id>/archive-model-windows.json`）/ 未知假定 256K；手配与学习取 min、配置压不过物理窗口、会话级与机制桶同钳；超限 400 收束 = 资源事实直接命中触发器（不受滞回约束，压缩后消费）；宿主 session/tokens 仪表分母同调 | §2.8 触发 ctx 增 `overflow`；§8 #19。此前 `maxContextTokens` 是归档侧单方声明（缺省 100 万），与模型窗口零对齐——手配 `contextWindow` 只进前端徽章、400 不回写预算：窗口 < 配置时三触发器基准全部高于物理上限，永不命中（自定义内网模型 ~200K 永久 400 循环，2026-10-08 用户反馈；承诺「探测失败默认 256K」自此落地） |
+| 2026-12-24 | cr-1982：session_digest 开放非整理轮——discover 去 `deliverable.via` 门恒可见进基线面（run 事实不进 tools 数组，整理轮零额外前缀失效）；execute 两形态同一入口（via 命中 = 整理轮 submit 现状零变化 / 未命中 = `archive.compactNow` 自主压缩，同 `archiveAndRebuild` 边界写入路径，outcome `self-summary`，回执不带 submit 键——run 不收束）；四闸：编排在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget / text 护栏；发起 run 以 `keepRun` 传入——其行不进本次物理回收集；reviewPrompt 调用方式收敛两形态（延迟面分支退役） | §2.2 改写；§4「会话内开放使用」转采纳；§6 V4 改写；§8 #24 |
 
 ## 8. 实施注记（cr-1190，B1-B6 落地时的裁量与偏差）
 
@@ -258,4 +262,5 @@ eval 时机：每轮收束点（conversation/turn-settled，链跑 await——�
 | 21 | 提交闭环的宿主桥缺口 | **submit 键 = 子调用提交事实，与程序收束形态解耦**（cr-1940）：run_code 宿主桥在程序失败路径（throw / ok:false）照常冒泡子调用已产出的 submit；loop `submissionIndexOf` 不再要求外层 ok；中断路径（墙钟 / 用户中止）仍不冒泡——调用方撤销本轮 | 真机 01a29c9c（cr-1931~1939 换代后首次手工归档）：整理轮 `tools.session_digest` 子调用 ok（1,368 字），程序随后在 `JSON.stringify(text.output).slice` 抛错 → 外层 ok:false 无 submit（cr-1920「失败程序不算交付」）→ run-end 无 submission → `digestOf` 读空 → 首代不落边界（cr-1887 守卫正确拒绝零总结出清）。cr-1920 的前提「失败程序的产出可能是半成品」对 submit 键不成立——键由已成功的子调用产出、宿主侧事实已发生；cr-1931 退役 `digestFromRun` 后它成了唯一提交面，叠加出「提交后任何异常 = 总结静默丢失、无读方」的新故障面 |
 | 22 | 归档未发生的可见性 | **壳 logger warn/error 落 stderr + archive/completed 带 reason**（cr-1941）：`installStderrLogExporter`（apps/shell/boot.ts）把 warn/error 以 `[shell] <type> <name>:` 写 stderr——宿主 orchestrate 既有捕获面（shell-<agent>.log 滚动 + 转控制台）；完成广播载荷带 `reason`（summary / carried / stale / carrier-absent / no-summary / review-failed），前端对 no-summary / review-failed 报「归档未完成」（tone error） | 现场：首代不落边界的 warn 在 .runtime/logs 零记录——ConsoleExporter 只写 stdout，宿主 adopted 后 stdout 行订阅面 `onLine()` 零调用方（cr-1129 批 4 后）= 无 sink（cr-1123 计划把它列为「可选优化」的前提「批 4 后自然可见」未成立）；且 cordis 把 WARN 编在 INFO 之上，缺省 INFO 门的 exporter 收不到 warn。前端 `archived===0` 把「归档未发生」与「未超保留水位」同报「记忆整理完成」。载体无 output 键致模型防御式打印必撞 undefined——记待议，不在本 CR |
 | 23 | 整理轮前缀稳定 | **载体声明写进归档请求行，契约轮吃冻结段**（cr-1942，取代 cr-1938 的实现形态）：system 冻结字节不动；`reviewPrompt` 第 1 条追加「调用方式」句（`session_digest({ text })` 不在常驻 SDK 索引、本轮直接可调）；删 driveRun 的 `deliverable.via 在场 → frozen = undefined` | cr-1938 现场求值形态实测 cacheHit=0 vs 前轮 11.7K——system 在 history 之前，改 system 任一字节 = 其后整段 history 缓存一并失效，每次归档多付一次 ~15K 全价前缀。可行性：校验面 `projectionFace` 按 call.meta 现算、载体可达，cr-1938 的唯一理由（可见性）由请求行承担。预期命中 ≈ 12.6K（system + history），丢失只剩请求行 + 载体声明 ≈ 1K |
+| 24 | 自主压缩的在途 run 轨迹 | **发起 run 的行不进物理回收集**（`archiveAndRebuild` opts.keepRun，cr-1982）：fold 的 run 伪行由主日志 run 事实重建（`readDomainFacts` 不读归档段）；长 run 中途自主压缩时伪行体量 > keep×1.5 → keep 只剩伪行 → 兜底闸取末 20 条真实行 → run 更早的行划入归档集（边界盖过它们）→ 阴影体量超回收闸即搬段 → 下一 run 回放缺前半步（初测：8 步只剩 6 步的 content 行）。keepRun 只排除物理回收，逻辑出清照旧；run 收束后的下一次压缩照常出清 | 裁决 ⑥ 验证点坐实：提案预期「前半由摘要承载、后半由轨迹承载」，发起方裁决改为轨迹必须完整。残余（非本 CR 引入）：run 收束后的下一次压缩若边界落在该 run 中段（伪行进 keep、早期行进归档集），早期行被回收而伪行仍活跃——同类缺步面在既有流程已存在，候选修法 = 回收集排除未出清 run 的行，待裁 |
 

@@ -66,7 +66,7 @@ export interface ProjectionOptions {
 // 投影剔除名单 PROJECTION_EXCLUDE 已退役（cr-1934）：名单存在的理由是投影跳过了
 // 发现步——递归防护（run_code）/ 回显面（list_tools）/ 双轨 help 只能靠名字兜。
 // 现行：resolveEffectiveTools 按 modeEntry 排入口、过 discoverTools（help 的 discover
-// tc-base only → tc-programmatic 不进投影；submit / session_digest 按 run meta 进出）；
+// tc-base only → tc-programmatic 不进投影；submit 按会话身份 / run meta 进出；session_digest 恒可见 cr-1982）；
 // list_tools 退役吸收进 help 目录态。校验面 = 投影面：validateInvoke 只认传入的 defs
 //（调用方恒传 resolveEffectiveTools 产物），不在 defs 里即未知名拦截。
 

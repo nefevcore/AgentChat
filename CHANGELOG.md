@@ -6,6 +6,14 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Added（自主压缩：session_digest 开放非整理轮——恒可见进基线面 + 两形态同一入口 + 四闸，cr-1982）
+- 问题：压缩节奏只归收束点阈值触发（cr-1858），Agent 自己判断「阶段收口 / 大任务前该压了」时没有入口——载体 `session_digest` 的 discover 与守卫同源读 `deliverable.via`，非整理轮调用只会被拒（「仅在归档整理轮可用」）。裁决（发起方 2026-12-24）：恒可见进基线面；最小上下文闸 = 活跃估算 ≤ 2×keepBudget；不注入用量信号；任务 / 子 Agent / 判定会话同开；reason 词 `self-summary`；验证点 ⑥ 必做。
+- 设计：discover 去 via 门（只留 toolMode 判据——run 事实不进 tools 数组，整理轮里它在基线 → `splitDeferredFace` 不拆、零额外前缀失效）；execute 两形态同一入口：text 护栏（空 / 超长）两形态同源 → via 命中 = 整理轮 `submit`（现状零变化）/ 未命中 = 自主形态——`archive.compactNow(uuid, runId, text)`：四闸（归档编排在途 / 10 分钟冷却〔与收束点触发同一 `lastCompactionAt` 锚，常量并源 `COMPACTION_COOLDOWN_MS`〕/ 活跃估算 ≤ 2×keepBudget / text 护栏）→ 登记 pending → `archiveAndRebuild` 同一边界写入路径（compaction 事件 + archive-summary 行 + 回收判定）→ `completedOf`（outcome `self-summary`：冷却锚 + 广播，滞回窗按新代计）→ 返普通回执**不带 submit 键**（无契约 run 带键 = 提交即收束）——run 继续跑完，run-end 不落 submission，`staleDigestOf` 不回捞。回执带出清行数与前后估算，文案点明「本轮剩余步全量 / 下一轮起只剩总结 + 最近消息 + 本 run 轨迹 / 出清不可回读、压前落盘」。
+- 裁决 ⑥ 坐实与修法：在途 run 前半步事件行落在压缩边界内且物理回收发生时，发起 run 的行会被搬进归档段（初测 8 步只剩 6 步的 content 行）——fold 的 run 伪行由主日志 run 事实重建（`readDomainFacts` 不读归档段）。根因在 `recycleRows` 只按行级 shadow 判定；修法 = `archiveAndRebuild` 增可选 `keepRun`，回收集排除发起 run 的行（逻辑出清照旧，run 收束后的下一次压缩照常出清）。
+- 配套：description / text 说明重写（时机 / 信息边界 / 压前落盘 / 拒绝情形）；`reviewPrompt` 调用方式由三形态收敛两形态（延迟面 invoke 分支随载体进基线退役）；ac.rows 描述 + row-catalog / tool-catalog 重生成；ac-agents / ac-run-code-core 两处纯注释校正。设计正本：run-level-slots §四「载体 discover」行改恒可见 + 两形态、§5.1 延迟面用例只剩契约指名的 submit；compaction-v3 §2.2 改写、§4「会话内开放使用」由否决转采纳、§8 #24。
+- 测试：archive-row +6（自主形态闭环 / 裁决 ⑥ 轨迹完整 / 四闸 / archive 缺席 / 互动〔冷却 + 滞回 + staleDigestOf〕/ 引导与可见性），既有 V4 / cr-1914 / cr-1480 / V1 四条按新行为改写；typecheck / check:deps / eslint 0；定向 87 文件 787 用例绿。
+- 残余（报告注明）：ac-invoke 工具描述仍以「归档整理轮的 session_digest」举例（模型可见、进冻结前缀，未动）；既有流程的同类缺步面——run 收束后的下一次压缩若边界落在该 run 中段，早期行被回收而伪行仍活跃（候选修法：回收集排除未出清 run 的行，另立 CR）。
+
 ### Fixed（browser 有界面窗口三处根修 + steps 批量别名——cr-1954）
 - 现场（2026-12-23 用户实测反馈四条）：① 调 steps 批量「没有 steps 工具」；② login 弹出的登录窗里页面不随窗口大小调整；③ 窗口里点会开新页的按钮 / 链接，弹出的是空白页；④ 显式展示页面只能 login，且 login 后页面回到更早的默认页（像被刷新）。
 - 根因（真机矩阵探针，Edge 159）：② attach 恒套 1280×720 仿真视口，有界面窗口里页面布局与窗口尺寸脱钩；③ 浏览器级 auto-attach 开启时 Edge 扣住新 target 等 `Runtime.runIfWaitingForDebugger`——`waitForDebuggerOnStart:false` 与事件回报的 `waitingForDebugger:false` 都不改变它，window.open 弹窗停在 about:blank、opener 的同步调用永不返回（整页冻结）；叠加弹窗继承 opener 的 locale 覆盖，`CdpPage.attach` 对它 `setLocaleOverride` 报 already in effect 即抛出、弹窗不被登记跟随；④ 每次 login 都 teardown → 重开整窗 → 导航到 Agent 复述的 url，页面状态全丢；① `steps` 只是参数不是 action，模型按描述「steps 批量依次执行」填 `action:'steps'` 即被 enum 拒，且 `steps.items` 是手抄的 8 参数子集（buildCmd 透传 30 个，schema 不认）。

@@ -192,8 +192,8 @@ export { makeSessionQueryRow } from './session-query.ts';
 export type { SessionQueryRowOptions } from './session-query.ts';
 // 归档编排行（cr-546：D11 全壳内——主线 ac-archive 编排半边的壳内形态）
 export { makeArchiveRow, ArchiveShellService } from './archive.ts';
-export { makeSessionDigestRow } from './session-digest.ts'; // cr-1932：整理轮提交载体（能力行，archive 行零工具面）
-export type { ArchiveRowOptions, ArchiveOutcome } from './archive.ts';
+export { makeSessionDigestRow } from './session-digest.ts'; // cr-1932：整理轮提交载体（能力行，archive 行零工具面）；cr-1982 兼自主压缩载体
+export type { ArchiveRowOptions, ArchiveOutcome, CompactNowResult } from './archive.ts';
 // 插件开发行（cr-553：creator 模板装卸三件套——register 壳内会话级装载 /
 // install·uninstall 永久档信封请求宿主受理；cr-866 改 execute 内即时执行）
 export { makePluginDevRow } from './plugin-dev.ts';

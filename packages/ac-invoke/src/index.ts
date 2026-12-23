@@ -2,9 +2,9 @@
 // ac-invoke/src/index.ts —— invoke 工具行（cr-1951 渐进暴露轴）
 //
 // 问题：tc-base 面的 tools 数组在 system / history 之前序列化，是 KV cache 前缀的一部分。
-// run 事实门控的载体（discover 读 meta.deliverable.via：archive 整理轮的 session_digest、契约
-// 指名的 submit）进面 = tools 多一项 = 整段前缀失效——整理轮恰在上下文最满时发生，是最贵的
-// 一次 miss（cr-1942 只稳住了 system 那一半）。
+// run 事实门控的载体（discover 读 meta.deliverable.via：契约指名的 submit；session_digest 自
+// cr-1982 起恒在基线面，不再经此轴）进面 = tools 多一项 = 整段前缀失效——整理轮恰在上下文最满
+// 时发生，是最贵的一次 miss（cr-1942 只稳住了 system 那一半）。
 //
 // 机制归机制、工具归工具（run-level-slots §5.1）：面拆两层——request.tools（与无 run 事实的
 // 基线逐字节一致）+ 延迟面（conversation.llmToolFace 经 ac-agents splitDeferredFace 拆出，
@@ -56,11 +56,11 @@ export function apply(ctx: Context) {
     name: INVOKE_NAME,
     discover: invokeVisible,
     description: [
-      '按名调用本轮解锁的工具：有些工具不在常驻工具列表里，只在本轮按机制指令解锁（如归档整理轮的 session_digest）——它们经本工具按名调用。',
+      '按名调用本轮解锁的工具：有些工具不在常驻工具列表里，只在本轮按机制指令解锁（如契约指名的 submit）——它们经本工具按名调用。',
       'name = 工具名，args = 该工具的参数对象（参数形状以机制指令为准；不确定时先 help({ names: [name] }) 取用法全文，填错时错误自带用法全文）。',
       '常驻工具列表里已有的工具直接调，不经本工具；本轮没有解锁的工具时调用会明确告知。',
     ].join(''),
-    summary: '按名调用本轮解锁的工具（不在常驻列表、机制指令点名的，如 session_digest）；常驻工具直接调；args = 该工具参数',
+    summary: '按名调用本轮解锁的工具（不在常驻列表、机制指令点名的，如 submit）；常驻工具直接调；args = 该工具参数',
     parameters: INVOKE_PARAMETERS as unknown as Record<string, unknown>,
     // 外层不套缺省超时：内层按被调工具自身 timeoutMs 计（ctx.tools.execute runWithTimeout），
     // 外层再套更小缺省只会把载体自身预算架空（run_code 同款先例，cr-1504）

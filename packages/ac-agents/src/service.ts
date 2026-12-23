@@ -383,7 +383,7 @@ export const INVOKE_NAME = 'invoke';
 /**
  * 渐进暴露轴（cr-1951；设计 run-level-slots §5.1）：面中**只因 run meta 才被发现**的工具
  * 不进 request.tools、改经 invoke 路由——tools 数组与无 run 事实的基线逐字节一致，KV cache
- * 前缀不因机制轮（archive 整理轮的 session_digest / 契约指名的 submit）失效（cr-1942 只稳住了
+ * 前缀不因机制轮（契约指名的 submit；cr-1982 前还有整理轮的 session_digest——现已恒可见进基线）失效（cr-1942 只稳住了
  * system：tools 在 system 之前序列化，载体进面同样整段失效）。拆分前提 = invoke ∈ 面（行未装 /
  * 受限面没收窄到 → 不拆、照旧投影，fail-safe 到正确：多付一次前缀不丢功能）。
  * 纯函数：投影面与基线发现集（同一上下文去掉 meta 的 discoverTools）都由调用方现算。
