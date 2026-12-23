@@ -2004,4 +2004,6 @@
 - 【cr-1983 2026-12-24 host orphans 指纹修复：cr-1768 BufferSize 前缀后 SHELL_FINGERPRINT 零命中（宿主启动期孤儿清扫失效）——改匹配 OutputEncoding UTF8 行（新旧前缀形状皆命中）+ 排除后台任务（命令行含 __AC_JOB_END__，cr-1977 续接面）】
 - 【cr-1984 2026-12-24 内部告警通道 v1：新包 ac-alerts 宿主行——告警源（宿主订阅 run/settled 投影行文案分类 ac-error-core classifyLlmErrorText 单源 + supervise onEvent → host/supervise-event）→ (kind,subject) 去重 + 冷却阶梯 5m/15m/1h/6h + 健康复位 → 判定会话（inbound 判定者同 Agent 独立会话 origin agent:alerts-global，po.dispatch origin alert delivery queue）或 notify-only（额度类默认 / 判定 Agent 未配置 / judgeDegraded）；记账 meta/alerts.jsonl（宿主单写者）+ system-events kind alert；RunOrigin 加 alert、origin alert 的 run-end 免疫防回环；修复边界 v1 = 只读诊断 + 通知 + alerts/resolve 工具；settings.alerts.* 经 ac.globalConfig 声明；host.yml 装载行 + 升 ac-base-version + gen + 三模板补行 + 存量补装脚本】
 - 【cr-1985 2026-12-24 消息卡片精简第二批：删死码/并源 kit 件/令牌等值替换（AskCard BusyRing、IconAction/Button 副本、RawCard、TodoGlyph 单源、CollapseLabel/Body、phase/diff 令牌）】
+- 【cr-1986 2026-12-24 修复参数属性致宿主 strip-only 直载崩溃（ac-alerts/ac-relay-server 等）并启用 tsconfig erasableSyntaxOnly 静态闸门】
+- 【cr-1987 2026-12-24 标题模型设置改版：独立「辅助模型」节 + 声明字段 model 型（池模型下拉：settings 持选项插槽、llm-pool 注册选项源）+ 模型引用显示统一 name@model + auto-title 单元值改单键 p@m（并源 splitModelRef，provider 字段退役）】
 

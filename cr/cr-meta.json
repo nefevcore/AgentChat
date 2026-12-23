@@ -5160,6 +5160,24 @@
     "#ui-cards"
    ],
    "refs": []
+  },
+  "1986": {
+   "status": "done",
+   "scopes": [
+    "#host",
+    "#ts-strip"
+   ],
+   "refs": []
+  },
+  "1987": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#settings"
+   ],
+   "refs": [
+    1981
+   ]
   }
  }
 }
