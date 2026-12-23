@@ -156,8 +156,9 @@ function describeSystemEvent(ev: SystemEvent, count: number): string {
     case 'alert':
       // cr-1984：内部告警（ac-alerts 写）——summary 由告警枢轴按告警类渲染（词汇
       // 单源在枢轴，本库不复制 kind 词表）；在场 route = judge 时附判定去向。
+      // cr-1988：尾注给读到的人 / Agent 处置指向——「仅记账」是枢轴内部词，对读者无动作语义
       return '系统告警：' + (str('summary') ?? String(p.alertKind ?? '?') + ' · ' + String(p.subject ?? '?'))
-        + (str('route') === 'judge' ? '（已投判定会话）' : '（仅记账）');
+        + (str('route') === 'judge' ? '（已投判定会话——处置归判定 Agent，不要重复告警）' : '（仅记账、未投判定——自行处置：换连接 / 模型或等额度重置，不要原样重试）');
     default:
       // 开放词汇容错：只带 kind 名（载荷不渲染）——重复条同样只剩时刻差异，×N 随折叠
       return '[系统事件] ' + ev.kind + times;

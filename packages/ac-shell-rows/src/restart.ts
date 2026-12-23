@@ -66,7 +66,7 @@ export function makeRestartRow(options: RestartRowOptions): Plugin {
         // cr-1819 authored 摘要：与 restart_host 的派生首句近重复（cr-1284 §2.7.1 唯一近重复对）
         summary: '重启本壳（当前 Agent 进程，退出码 42 优雅重启由宿主重拉）——改了壳侧装载行（shell.yml / 你的行集点名的包）且需运行时生效时才调；调用后立即收尾给终稿',
         description:
-          '改了本壳装载的代码或装配、且需要它在运行时生效（继续开发/验证/交付）时才调本工具——壳不热更新，不重启则本壳一直跑旧代码（测试全绿 ≠ 本壳已生效；只改码不跑即无需重启）。触发判据（满足即调，无需用户指示）：① install_plugin 定型插件后——新插件行需新壳装配进直调面；② 改动了壳侧装载行源码——壳基座（apps/catalog/profile/shell.yml）或你的行集点名的包（如 ac-shell-rows、ac-agent-loop、ac-tools）；③ 壳内状态坏自愈。时序：调用即排程但壳仍在运行——行集/内存状态本轮内不会更新；请立即停止不必要的工具调用、收尾并给出终稿（写明当前进度与重启后的下一步——终稿是重启后的接力上下文）。壳以重启码 42 优雅退出（不丢消息、不计崩溃熔断），宿主自动重拉；重启完成收到「已重启」通知后按终稿继续，勿重做已完成步骤。同一轮内只调一次。改的是宿主侧代码（host.yml 点名的包 / apps/host）→ 用 restart_host。',
+          '改了本壳装载的代码或装配、且需要它在运行时生效（继续开发/验证/交付）时才调本工具——壳不热更新，不重启则本壳一直跑旧代码（测试全绿 ≠ 本壳已生效；只改码不跑即无需重启）。触发判据（满足即调，无需用户指示）：① install_plugin 定型插件后——新插件行需新壳装配进直调面；② 改动了壳侧装载行源码——壳基座（apps/catalog/profile/shell.yml）或你的行集点名的包（如 ac-shell-rows、ac-agent-loop、ac-tools）；③ 壳内状态坏自愈。时序：调用即排程但壳仍在运行——行集/内存状态本轮内不会更新；请立即停止不必要的工具调用、收尾并给出终稿（写明当前进度与重启后的下一步——终稿是重启后的接力上下文）。壳以重启码 42 优雅退出（不丢消息、不计崩溃熔断），宿主自动重拉；在途后台任务跨壳存活（cr-1977），不必等它们跑完再重启。重启完成收到「已重启」通知后按终稿继续，勿重做已完成步骤。同一轮内只调一次。改的是宿主侧代码（host.yml 点名的包 / apps/host）→ 用 restart_host。',
         parameters: { type: 'object', properties: {}, required: [] },
         execute: async (_args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> => {
           // cr-664 D5：CLI 直连形态（无邮局）无宿主重拉面——退 42 无人拉回，

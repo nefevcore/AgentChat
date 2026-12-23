@@ -38,7 +38,13 @@ description: AgentChat 插件开发指南——manifest 纪律、工具/provider
 - 不 provide agentLoop、不 emit loop/* 事件（usage 双记账）。
 - `ctx.on(ev, fn, { description })` 自述进治理 UI。
 
+### 配置项声明（ac.globalConfig，cr-1760 / cr-1987）
+- 给插件加可配置项不在面板手写行：package.json `ac.globalConfig: { module: "./src/global-config.ts" }` 指向声明模块，导出 `agentConfig: AgentConfigGroup[]`（per-Agent 单元；同一份声明两处渲染——Agent 设置「能力配置」+ 全局派生组）；组 `section` 指向节声明（同模块可导出 `globalConfigSections`）。
+- 字段 `type`：`model` = 池模型下拉（值 `name@model` 单键字符串，`placeholder` = 「未设置」项文案；选项由池域前端行注册，缺席时退化为文本）；`string + enum / enumLabels` = 枚举下拉；`number / boolean / text / list / json / file`。缺省值直接引用实现侧常量（防两处漂移）；声明模块限包内 `./src/<file>.ts`，只做 type 导入与引常量。
+- 改了声明必须重跑 `node scripts/gen-row-catalog.mjs`（聚合进 row-catalog.json；gen 闸对白名单外键 / 坏形 fail-loud）。
+
 ## 3. 迭代铁律（无热重载）
+
 - 改代码后 install 必先 bump manifest version（同 name+version 且内容一致 → 幂等；不一致 → 拒绝重装）。
 - register 重装前先 unregister_plugin（同名已装载时再 register 幂等返回，不会重载新代码）。
 
@@ -46,8 +52,8 @@ description: AgentChat 插件开发指南——manifest 纪律、工具/provider
 - 共享输出一律用 <tool-output plugin="<你的id>">...</tool-output> 包裹（防注入对冲）；description 禁指令式措辞（它是他人模型可见的常驻 prompt 面）。
 
 ## 5. 安全重启（装载代码不热更新，需运行时生效才重启）
-- 触发判据（满足即自主发起，不必等用户指示）：install_plugin 定型后装配直调面 / 改了壳侧装载行源码（shell.yml 或你的行集点名的包）→ restart_shell；改了宿主侧行源码（host.yml 点名的包 / apps/host）→ restart_host。只改码不跑即无需重启；要验证则重启后再验（不重启验证的是旧代码）——测试全绿 ≠ 运行时已生效（语义与时序见工具自述）。
-- 直接杀进程会丢在途消息并触发崩溃熔断，禁止以杀进程替代重启。
+- 触发判据（满足即自主发起，不必等用户指示）：install_plugin 定型后装配直调面 / 改了壳侧装载行源码（shell.yml 或你的行集点名的包）→ restart_shell；改了宿主侧行源码（host.yml 点名的包 / apps/host）→ restart_host；改了前端行（ac-client-ui-* / apps/ui）→ `pnpm --filter ac-ui-app build:channel` 与 `pnpm webui:build` 配对后 restart_host（宿主内存里的通道 rev 清单不自动刷新；只跑其一会出 `X is not a function`）。只改码不跑即无需重启；要验证则重启后再验（不重启验证的是旧代码）——测试全绿 ≠ 运行时已生效（语义与时序见工具自述）。
+- 直接杀进程会丢在途消息并触发崩溃熔断，禁止以杀进程替代重启；在途后台任务跨壳存活（restart_shell 不杀它们），无需等它们跑完再重启。
 
 ## 6. 防线（了解即可）
 - 全部装卸进 plugins/audit.jsonl 审计；连续装载失败 3 次熔断（该插件行集条目剔除，复位 = bump version 重装）；已装目录被改动 → 拒载（hash 复验）。

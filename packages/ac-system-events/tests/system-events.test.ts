@@ -230,8 +230,8 @@ describe('alert kind（cr-1984）', () => {
     appendSystemEvent(root, 'alert', { alertId: 'al-2', alertKind: 'shell-crash', subject: 'a1', route: 'judge' }, 'a1');
     const all = readSystemEventsSince(root, 0);
     const text = renderSystemEvents(all)!;
-    expect(text).toContain('系统告警：额度耗尽 · glm（累计 2 次）：LLM HTTP 402（仅记账）');
-    expect(text).toContain('系统告警：shell-crash · a1（已投判定会话）');
+    expect(text).toContain('系统告警：额度耗尽 · glm（累计 2 次）：LLM HTTP 402（仅记账、未投判定——自行处置：换连接 / 模型或等额度重置，不要原样重试）');
+    expect(text).toContain('系统告警：shell-crash · a1（已投判定会话——处置归判定 Agent，不要重复告警）');
     expect(text).not.toContain('×2'); // 两条 alert 不折叠
   });
   it('作用域：带 agentId 的告警只对该 Agent 可见；无 agentId（额度类）全员可见', () => {
