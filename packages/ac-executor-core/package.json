@@ -1,0 +1,21 @@
+{
+  "name": "ac-executor-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "执行者角色库纯库（cr-1968，零 cordis 依赖）：<name>.md frontmatter 解析 / 校验 / 序列化 + 目录扫描（坏文件跳过计数）+ <available_executors> 清单渲染与目录指纹",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "vitest": "^4.1.10"
+  }
+}

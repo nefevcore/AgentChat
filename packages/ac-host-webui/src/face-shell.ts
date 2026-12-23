@@ -808,7 +808,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         ...(target !== undefined ? { agentId: target } : {}),
         participants,
         ...(typeof raw.title === 'string' ? { name: raw.title } : {}),
-        // cr-1846：发起会话键（spawnToTarget 经 session.register 落 meta——服务方壳
+        // cr-1846：发起会话键（任务会话登记时经 session.register 落 meta——写方 cr-1969 前为壳内
+        // spawnToTarget、此后为 inbound dispatch；服务方壳
         // 的 session.json 快照在对方域，宿主读不到）
         ...(typeof raw.originConversation === 'string' && raw.originConversation !== '' ? { originConversation: raw.originConversation } : {}),
         status: 'ready',

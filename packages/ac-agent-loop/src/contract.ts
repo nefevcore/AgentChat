@@ -112,9 +112,12 @@ export type RunOrigin =
   | 'timer'       // 定时唤醒
   | 'archive'     // 归档整理
   | 'subagent'    // 子 Agent 任务（铸子身份路径——子壳内 run 的成因）
-  | 'task'        // agent 端点任务 session 首信（target 形态：向既有 Agent
-                 // 开新 uuid session 的首信，对偶 'direct' = 端点首信；
-                 // cr-1364 B0 铺词，落地批 B4）
+  | 'task'        // agent 端点任务 session 首信（对偶 'direct' = 端点首信；
+                 // cr-1364 B0 铺词）。cr-1969 起**无写方**：壳内 spawn target 形态退役，
+                 // 向既有 Agent 派任务经 send_agent（开的是 pair / 普通话语会话，不是任务
+                 // 会话），inbound dispatch 开的会话身份是 'inbound'。**存量只读词**——盘上
+                 // 快照仍可能写 'task'，读面（权限门臂 / 可达判定 / 前端投影）照常认、不归一
+                 //（读面语义仍成立，不同于 viewer→direct 的 legacy 映射）
   | 'inbound'     // 入向通道判定 run（cr-1403 P1.5：外部 IM 消息触发的判定
                  // 会话——判定 run 判「无人」走无人兜底，非用户直答）
   | 'bench'       // 评测跑批

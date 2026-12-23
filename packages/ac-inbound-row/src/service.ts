@@ -3737,7 +3737,8 @@ export class InboundService extends Service {
 
   /**
    * dispatch new/pair 形态（§5.3）：向既有端点开新 uuid 会话并投首信。
-   * 宿主侧等价链（spawnToTarget 在壳内，宿主不可达）：铸 uuid →
+   * 宿主侧等价链（与壳内已退役的 spawnToTarget 同构——但本链投的是 origin:'inbound' 事件信封，
+   * 会话身份是 'inbound' 不是 'task'）：铸 uuid →
    * session.register（宿主受理面，origin='agent:<判定者>'=任务会话、channel=
    * '<channelId>@<openid>'）→ 任务账 register（cr-1600 插入点）→ 配对登记 → 投递带
    * meta.inboundRequestId / ticketId。事务序与双字段词形见 dispatch-session-contract.md
