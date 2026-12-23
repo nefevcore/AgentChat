@@ -16,7 +16,7 @@ import * as crypto from 'node:crypto';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { ConversationMachine, type ConversationQueuedItem, type DeliverPlan, type QueuedTurn } from './state.ts';
 import type {} from './events.ts';
-import { readAgentConfig, readPluginConfigsAt, resolveToolNames, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
+import { readAgentConfig, readPluginConfigsAt, writePluginConfigAt, type AgentConfig } from 'ac-agents-core';
 import { pairKey } from 'ac-core-utils';
 import { disclosureFor, projectToolSpec } from 'ac-tool-disclosure';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
@@ -868,12 +868,12 @@ export class ConversationService extends Service {
 
   private recordSessionOrigin(uuid: string, env: AnyEnvelope): void {
     const meta = payloadMetaOf(env);
-    // B4 断链修复（cr-1380 A1 顺带）：target 形态 system 文本此前只落宿主
+    // B4 断链修复（cr-1380 A1 顺带）：任务会话 system 文本此前只落宿主
     // meta/sessions，壳侧读面（session.json）拿不到——首信封 meta 带 system
-    // 即落快照（spawnToTarget 投递时带上）。cr-1403 P1.5 ③ 扩同款贯通：
-    // 快照四键（model/approval/tools/levels）随首信封 meta 跨壳——
-    // spawnToTarget 的 snapshot 注入即落 sessions/<uuid>/session.json，
-    // effectiveConfigOf 合成 run 装配面（dispatch 模板物化承载面）。
+    // 即落快照。cr-1403 P1.5 ③ 扩同款贯通：快照四键（model/approval/tools/
+    // levels）随首信封 meta 跨壳，落 sessions/<uuid>/session.json，
+    // effectiveConfigOf 合成 run 装配面（inbound dispatch 模板物化承载面；
+    // cr-1969 后壳内 spawnToTarget 已退役，写方只剩宿主侧等价链）。
     const metaSystem = typeof meta?.system === 'string' && meta.system !== '' ? meta.system : undefined;
     if (metaSystem !== undefined && this.readSessionSnapshot(uuid)?.system === undefined) {
       this.writeSessionSnapshot(uuid, { system: metaSystem });
@@ -1370,7 +1370,7 @@ export class ConversationService extends Service {
       // 首信封元信息先落快照（cr-1906）：下方合成面读的是会话快照，而快照的跨壳
       // 来源是 recordSessionOrigin（首信封 meta → session.json）。同壳任务在 spawn
       // 时已写（spawnInProcess 投递前 writeSessionSnapshot），但宿主侧等价链发起的
-      // 会话（inbound dispatchNew / spawnToTarget）只登记 meta/sessions——壳侧快照要
+      // 会话（inbound dispatchNew）只登记 meta/sessions——壳侧快照要
       // 到这里才诞生。此前落盘点只在循环内、晚于合成：这类会话的**首个 run**（恰是
       // 派活那一轮）读到空快照，模板 model / tools / toolMode 全部落空、回落 Agent
       // 配置（approval 未见症状——权限门在工具调用时才读，届时已落盘）。
@@ -2862,9 +2862,10 @@ export class ConversationService extends Service {
     const all = this.ctx.tools.list();
     const config = this.readConfig();
     // 现算不经缓存：预览语义 = 当前落盘态的镜像（写口落盘后立即可见）
+    const registered = all.map((t) => t.name);
     return {
       tools: this.toolsCatalog(),
-      enabled: this.faceOfConfig(config) ?? all.map((t) => t.name),
+      enabled: this.faceOfConfig(config, registered) ?? registered,
     };
   }
 
@@ -2914,7 +2915,7 @@ export class ConversationService extends Service {
     const discovered = discoverTools(allDefs, run?.meta !== undefined ? { ...faceCtx, meta: run.meta } : faceCtx);
     const disc = new Set(discovered);
     // 常规候选面 = 行集展开 ∩ 发现步（tc-base 终值 / 扩展档回退值）
-    const resolved = this.faceOfConfig(config) ?? discovered;
+    const resolved = this.faceOfConfig(config, discovered) ?? discovered;
     const baseFace = resolved.filter((n) => disc.has(n));
     // 扩展档回退留痕（cr-1021）：生效模式为扩展档但发现步无入口工具
     //（模式行被摘/被停用）→ narrowToolsByMode 回退 baseFace——warn 非静默
@@ -2974,23 +2975,38 @@ export class ConversationService extends Service {
 
   /** 工具面（行集投影——AgentConfig.rows 点名 ∨ 行引用解析；缺省 = 全部注册）。
    * cr-1114 批1 活查询化：展开每次现算（rowToolFace = 注册面 listWithOwner
-   * 按 fiber 归属分组——懒注册行 boot 后注册即感知，快照缓存退役）；缓存键
-   * 只剩 config.rows（resolveToolNames 纯函数），值缓存面收窄为键级。
+   * 按 fiber 归属分组——懒注册行 boot 后注册即感知，快照缓存退役）。
    * 行 id 展开（cr-590）：条目词形 = 行 id 时换行工具名（'fs-tools' →
    * read/write/edit）；工具名词形原样透传（visible ∩ 在 toolDefs/run
    * 装配处收敛）。cr-1007：白名单重建含无工具基础行——已知行 id 而
-   * rowTools 无键 = 无工具面行，滤除（不透传——face 只出工具名）。 */
-  private faceOfConfig(config: { rows?: string[] | { include?: string[]; exclude?: string[] } }): string[] | undefined {
-    const resolved = resolveToolNames(config.rows);
-    if (resolved === undefined) return undefined;
+   * rowTools 无键 = 无工具面行，滤除（不透传——face 只出工具名）。
+   *
+   * include / exclude 加减法单源（cr-1965）：两表各自展开到工具名后做差——
+   * resolveToolNames 的词级 exclude 在展开边界之前（exclude: ['read'] 减不掉
+   * include: ['fs-tools'] 展开出的 read），故本函数不走它的 exclude 合成，只认词形。
+   * fullSet = include 缺席（{exclude} 单独出现）时的全集，由调用方持（注册面全集 /
+   * 发现步结果——各调用方的「全集」不同，本函数不猜）；fullSet 也缺席 = 返回
+   * undefined，与 rows 缺席同信号（调用方按全量处理）。会话快照 tools 恒为展开后的
+   * string[]（spawn 侧就地求值 exclude），不走减法分支。 */
+  private faceOfConfig(
+    config: { rows?: string[] | { include?: string[]; exclude?: string[] } },
+    fullSet?: string[],
+  ): string[] | undefined {
+    const rows = config.rows;
+    if (rows === undefined) return undefined;
     const rowTools = this.rowToolFace?.();
-    // 展开去重保序（多行别名/点名并集不产重复名——LLM schema 面干净）
-    return [...new Set(resolved.flatMap((token) => {
+    const expand = (tokens: string[]): string[] => tokens.flatMap((token) => {
       const tools = rowTools?.[token];
       if (tools !== undefined) return tools;
       if (this.allRowIds?.has(token) === true) return []; // 无工具行——滤除
       return [token]; // 工具名/动态注册词形——透传（visible 收敛）
-    }))];
+    });
+    // 展开去重保序（多行别名/点名并集不产重复名——LLM schema 面干净）
+    if (Array.isArray(rows)) return [...new Set(expand(rows))];
+    const excluded = new Set(expand(Array.isArray(rows.exclude) ? rows.exclude : []));
+    const included = Array.isArray(rows.include) ? expand(rows.include) : fullSet;
+    if (included === undefined) return undefined;
+    return [...new Set(included.filter((n) => !excluded.has(n)))];
   }
 
   /** 跨壳回复（邮局投递——sender 端点可达性由邮局路由判定） */

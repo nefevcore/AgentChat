@@ -38,7 +38,12 @@ const TOOL_ICONS: Record<string, string> = {
   skill: 'book-open',
   load_skill: 'book-open',
   // ── Agent / 协作 ──
+  // cr-1965 工具拆四（旧名 subagent 留作存量消息回落）
   subagent: 'bot',
+  spawn_subagent: 'bot',
+  send_subagent: 'bot',
+  subagents: 'bot',
+  stop_subagent: 'bot',
   run_code: 'braces',
   send_agent: 'send',
   send_group: 'messages-square',

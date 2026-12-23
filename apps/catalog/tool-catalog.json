@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T01:41:39.243Z",
+  "generatedAt": "2026-12-23T11:43:18.025Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2137,6 +2137,65 @@
       "needPermission": true
     },
     {
+      "name": "define_executor",
+      "description": "定义（或覆盖同名）一个执行者角色：写入 files/<本 Agent>/executors/<name>.md（frontmatter + 正文 = system prompt），写完即生效——下次 run 的上下文列出 <available_executors> 清单，spawn_subagent 的 executor 参数按名委派。同类任务手写 system ≥ 2 次就该固化成角色（角色为底、spawn 时显式参数仍可替代）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "角色名（kebab-case，如 code-reviewer；与文件名同——spawn_subagent 的 executor 参数与清单行都用它）"
+          },
+          "description": {
+            "type": "string",
+            "description": "一两句：什么任务该派它（何时用）——编排者据此委派，清单行只显示这一句。不写「是什么」（角色定位 / 人设 / 行为约束属于 system）。≤ 200 字"
+          },
+          "system": {
+            "type": "string",
+            "description": "角色正文 = 子 Agent 的 system prompt（角色定位 / 专业人设 / 输出约束——与 spawn_subagent 的 system 参数同义；具体任务不写在这里）"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "include": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "exclude": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报"
+          },
+          "model": {
+            "type": "string",
+            "description": "角色指定的模型（连接池里的模型名）；缺省 = 继承发起会话的模型"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "system"
+        ]
+      },
+      "owner": "shell-subagent-row"
+    },
+    {
       "name": "edit",
       "description": "通过替换文本内容来编辑文本文件。old_string 必须在文件中唯一、从 read 输出原样复制，须与 new_string 不同；行首缩进不同的文本会被拒绝（精确唯一即可——仅当 old_string 自身重复时才要求扩大上下文）。json/代码文件写回前做语法预检。版本保护：文件自你上次 read 后被其他执行流/Agent/命令修改过则拒绝，返回变更归因与 diff——重新 read 后再编辑。",
       "parameters": {
@@ -2164,6 +2223,23 @@
       "summary": "替换文本编辑现有文件（old_string 须在文件中唯一、从 read 输出原样复制；文件被他人改过则拒绝——重新 read 再编辑）",
       "owner": "ac-fs-tools",
       "needPermission": true
+    },
+    {
+      "name": "forget_executor",
+      "description": "删除一个执行者角色（files/<本 Agent>/executors/<name>.md）——下次 run 起清单不再列出；在飞 / 已派出的任务不受影响（spawn 时角色已求值进快照）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "角色名（<available_executors> 清单里的 name）"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "owner": "shell-subagent-row"
     },
     {
       "name": "glob",
@@ -2712,7 +2788,7 @@
     },
     {
       "name": "run_code",
-      "description": "以代码编排成批工具调用，大幅降低 token 消耗：写一段 TypeScript 程序（限可擦除语法），经 tools.<name>(args) 组合多步操作，控制流（循环/条件/并行）进代码，最终结论经 return 或 console.log 回上下文（return 末端一次合成 / console.log 沿途收集——无 return 值〔含 return null / undefined〕时 console 各行按序合成返回，按任务形态自选）。跨程序复用的函数经 lib.define(名, 函数) 注册（须自包含；存小型函数而非大结果数据——大数据跨程序传递 = 把读取/加工逻辑包成 lib 函数调用时现算），后续程序 lib.resolve(名) 取用（同会话有效；resolve() 无参返回纯静态清单摘要，不执行任何库）。确定性多步编排用本工具；探索性研究用 subagent。调用时带 description 参数写明本次程序意图（工具卡 Label）。只读工具可 Promise.all 并行；写路径（write/edit/str_replace_editor）与命令（pwsh/bash）自动按提交序串行。墙钟预算耗尽或中止时程序被杀并返回失败结果（error 含原因）——拆分程序或换策略续跑即可，已完成子调用的轨迹随 output.summary 保留。前台命令超时自动转后台 job 继续执行（结果带 job_id + 输出快照，job 工具接力）。工具用法渐进披露：SDK 块常驻摘要 + 签名，描述全文与参数语义按需 tools.help(name) 同步取（不计子调用）。",
+      "description": "以代码编排成批工具调用，大幅降低 token 消耗：写一段 TypeScript 程序（限可擦除语法），经 tools.<name>(args) 组合多步操作，控制流（循环/条件/并行）进代码，最终结论经 return 或 console.log 回上下文（return 末端一次合成 / console.log 沿途收集——无 return 值〔含 return null / undefined〕时 console 各行按序合成返回，按任务形态自选）。跨程序复用的函数经 lib.define(名, 函数) 注册（须自包含；存小型函数而非大结果数据——大数据跨程序传递 = 把读取/加工逻辑包成 lib 函数调用时现算），后续程序 lib.resolve(名) 取用（同会话有效；resolve() 无参返回纯静态清单摘要，不执行任何库）。确定性多步编排用本工具；探索性研究用 spawn_subagent。调用时带 description 参数写明本次程序意图（工具卡 Label）。只读工具可 Promise.all 并行；写路径（write/edit/str_replace_editor）与命令（pwsh/bash）自动按提交序串行。墙钟预算耗尽或中止时程序被杀并返回失败结果（error 含原因）——拆分程序或换策略续跑即可，已完成子调用的轨迹随 output.summary 保留。前台命令超时自动转后台 job 继续执行（结果带 job_id + 输出快照，job 工具接力）。工具用法渐进披露：SDK 块常驻摘要 + 签名，描述全文与参数语义按需 tools.help(name) 同步取（不计子调用）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2799,7 +2875,7 @@
     },
     {
       "name": "send_agent",
-      "description": "给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落在用户与你的 1v1 对话里——无论你当前在哪个会话：自会话 / 委托会话 / single 会话），无自动回复；群会话内不可用（对群里的用户说话请用 send_group）。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。",
+      "description": "给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落在用户与你的 1v1 对话里——无论你当前在哪个会话：自会话 / 委托会话 / single 会话），无自动回复；群会话内不可用（对群里的用户说话请用 send_group）。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。要给既有 Agent 派一项独立任务（它以自己的身份与人设服务）就用本工具——任务自包含写进 message，wait=true 等回执，续问再发；需要按自己的人设 / 工具面塑形一个临时执行者才用 spawn_subagent（只派同壳子 Agent）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2854,6 +2930,48 @@
       "owner": "ac-messaging-tools"
     },
     {
+      "name": "send_subagent",
+      "description": "对已创建的子 Agent 投递一条消息：续聊 / 追问 / 补充指示（message），或代答它的 pending 提问（answers——子 Agent 提问后即收束等人，回答到达自动唤起它续跑）。mode 投递语义：async 立即返回，忙时排队；sync 阻塞到消费本条消息的 run 收束并返回结果（超时无回执返回 status=no_reply_yet + 子状态快照）；steer 注入当前 run 的下一步（空闲则开新 run）；queue 排队到当前 run 收束后独立执行（async 忙时同此）。无回执时附子状态快照（state / progress / hint）引导。sync 回执 result 的提交态字段（submitted / delivery / status / artifacts）语义见 subagents 工具说明。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subagent_id": {
+            "type": "string",
+            "description": "目标子 Agent ID（spawn_subagent 返回的 subagent_id，可 subagents 查询；勿凭记忆复写）"
+          },
+          "message": {
+            "type": "string",
+            "description": "给该子 Agent 的消息内容（自包含，或基于该子 Agent 已有进展的追问/补充指示）——不是给其他 Agent 或用户发消息（那是 send_agent / send_group）"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "async",
+              "sync",
+              "steer",
+              "queue"
+            ],
+            "description": "投递语义：async（缺省）立即返回，忙时排队；sync 阻塞到消费本条消息的 run 收束并返回结果（超时无回执返回 status=no_reply_yet + 子状态快照）；steer 注入当前 run 的下一步（空闲则开新 run）；queue 排队到当前 run 收束后独立执行（async 忙时同此）"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "array",
+                "null"
+              ]
+            },
+            "description": "对子 Agent pending 提问的逐题回答（与 subagents 返回的 questions 顺序一一对应；单选 = 选项文本或 null 跳过，多选 = 文本数组）——在场即代答（message 可省），子 Agent 将自动继续"
+          }
+        },
+        "required": [
+          "subagent_id"
+        ]
+      },
+      "owner": "shell-subagent-row"
+    },
+    {
       "name": "session_digest",
       "description": "仅在归档整理轮调用——收到压缩请求注入后，把整理结果作为唯一参数提交。会话内其他场景勿调用。",
       "parameters": {
@@ -2896,6 +3014,112 @@
       },
       "owner": "ac-fs-tools",
       "needPermission": true
+    },
+    {
+      "name": "spawn_subagent",
+      "description": "派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——子 Agent 看不到你的会话，不接触任何接收方）。创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数，或按名取 <available_executors> 里的角色模板 → executor 参数；任务书四要素 → brief 参数）。不带 wait_time 即转后台：完成终稿自动回投发起会话，不要再靠 subagents 等它。要给既有 Agent 派独立任务用 send_agent（它以自己的身份服务、可 wait 等回执、可续聊）——本工具只派同壳子 Agent。注意：子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。续聊 / 代答用 send_subagent，查进度 / 取终稿 / 列清单用 subagents，停止 / 收割用 stop_subagent。长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。带 wait_time 同步等待时回执 result 的提交态字段（submitted / delivery / status / artifacts）语义见 subagents 工具说明。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "首条任务消息，需完整自包含（子 Agent 看不到你的会话）——把内容完整写进本参数，不要请转交式截断。任务书尽量覆盖四要素——目标 / 输出格式 / 边界 / 完成判据（或直接用 brief 参数结构化给出）。任务的角色定位/专业人设/输出约束放 system 参数（固化人设，勿混进 task）。长文本产出类任务的输出约束建议写明：完整结果写入指定文件、回复只给路径+要点（长回复会被截断）。省略则仅创建不启动，之后用 send_subagent 发首条"
+          },
+          "brief": {
+            "type": "object",
+            "description": "结构化任务书（四要素均可选、建议齐备）——渲染进首信正文【任务书】块（置于 task 之前）；未给的槽会标注「派活方未指定」并要求子 Agent 按任务正文合理解释、在产出中注明假设",
+            "properties": {
+              "objective": {
+                "type": "string",
+                "description": "目标：要做成什么"
+              },
+              "output_format": {
+                "type": "string",
+                "description": "输出格式：产出形态（如 Markdown 报告 / JSON 清单 / 文件路径 + 摘要）"
+              },
+              "boundaries": {
+                "type": "string",
+                "description": "边界：做什么 / 不做什么、与其他并行任务的互斥范围"
+              },
+              "done_when": {
+                "type": "string",
+                "description": "完成判据：怎样算做完（可验证的条件）"
+              }
+            }
+          },
+          "executor": {
+            "type": "string",
+            "description": "怎么当：执行者角色名（<available_executors> 清单里的 name——define_executor 固化的模板）。角色为底、显式参数完全替代：system / tools / model 未显式传入时取角色正文 / 角色 tools / 角色 model，name 缺省取角色名；显式传入即替代对应字段（tools 替代但仍须 ⊆ 你的面）。角色 tools 在 spawn 时就地求值进快照——之后改 / 删角色文件不影响本任务"
+          },
+          "name": {
+            "type": "string",
+            "description": "子 Agent 名称（同壳任务形态）。缺省 = executor 角色名；无角色时为会话 uuid"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "include": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "exclude": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（子 Agent 不能程序化编排）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面（run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错"
+          },
+          "system": {
+            "type": "string",
+            "description": "子 Agent 的 system prompt（人设/行为约束）。传入即固化（跨轮/跨重启）并完全接管人格语义——不继承父 Agent 的人设与 persona 配置；缺省 = executor 在场时取角色正文，否则继承父。executor 在场时显式传入完全替代角色正文"
+          },
+          "model": {
+            "type": "string",
+            "description": "子 Agent 的模型（连接池里的模型名）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档"
+          },
+          "wait_time": {
+            "type": "number",
+            "description": "正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必再用 subagents 等它）。要「同步拿结果」用本参数——续聊 / 查询参数属 send_subagent / subagents，本工具不接受",
+            "minimum": 0
+          }
+        }
+      },
+      "owner": "shell-subagent-row"
+    },
+    {
+      "name": "stop_subagent",
+      "description": "停止子 Agent 当前推理（中断活跃 run，收束 interrupted；会话保留——可继续 send_subagent 续聊）。delete=true 收割：先停再归档（会话账本保留供审计回放，从看板 / subagents 清单隐去，不可再 send_subagent / subagents）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subagent_id": {
+            "type": "string",
+            "description": "目标子 Agent ID（spawn_subagent 返回；subagents 可查在场清单）"
+          },
+          "delete": {
+            "type": "boolean",
+            "description": "true = 停止并收割归档（账本留档、清单隐去，不可再续）；缺省 false = 仅停止当前 run（会话保留，可续聊）"
+          }
+        },
+        "required": [
+          "subagent_id"
+        ]
+      },
+      "owner": "shell-subagent-row"
     },
     {
       "name": "str_replace_editor",
@@ -2950,107 +3174,33 @@
       "needPermission": true
     },
     {
-      "name": "subagent",
-      "description": "派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——真子进程，不接触任何接收方）。spawn 创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数）；send 对已创建的子 Agent 续聊（mode：async 立即返回/sync 阻塞等回复〔超时无回执返回 status=no_reply_yet + 子状态快照〕/steer 注入进行中的 run/queue 排队到下一轮）；await 短超时收取当前结果（本质是查询动作：timeout_s 缺省 0 立即返回，落空时返回 pending + 子状态快照 state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达）；status 零等待查单个子 Agent 状态快照（同款 state + progress + hint，随时可查不打扰子运行）；list 查询（含历史）；stop 停止当前推理（保留会话，可继续 send）；delete 删除（收割——停进程并归档：会话账本保留供审计回放，从看板/list 隐去，不可再 send）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。注意：本工具管理的是你私有的子 Agent 看板，子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。",
+      "name": "subagents",
+      "description": "子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。",
       "parameters": {
         "type": "object",
         "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "spawn",
-              "send",
-              "await",
-              "answer",
-              "status",
-              "list",
-              "stop",
-              "delete"
-            ],
-            "description": "操作（status = 零等待查单个子 Agent 状态快照：state + progress 进度 + hint）"
-          },
-          "task": {
-            "type": "string",
-            "description": "[spawn] 首条任务消息，需完整自包含（子 Agent 看不到你的会话）——把内容完整写进本参数，不要请转交式截断。任务的角色定位/专业人设/输出约束放 system 参数（固化人设，勿混进 task）。长文本产出类任务的输出约束建议写明：完整结果写入指定文件、回复只给路径+要点（长回复会被截断）。省略则仅创建不启动，之后用 send 发首条"
-          },
-          "name": {
-            "type": "string",
-            "description": "[spawn] 子 Agent 名称（仅铸子路径——与 target 同传即报错：身份名是 agent 级）"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "[spawn] 子 Agent 可用的**行 id**清单（如 fs-tools / shell-tools / math——不是工具名 read/pwsh；传工具名会按行集过滤掉并提示）。须是你有权分派的能力的子集，越权词会被过滤；显式点名 subagent / run_code 拒绝——子 Agent 不能再派子孙。缺省不传 = 继承你的工具面（你的行集去掉 subagent；run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。仅铸子路径——与 target 同传即报错（行集是 agent 级）"
-          },
-          "target": {
-            "type": "string",
-            "description": "[spawn] 目标 = 既有 Agent id 或预设 id（如 __standard__）：向该端点开新会话并投首条任务，不新建身份（该 Agent 直接以自己的身份与人设服务）。与 name/tools 互斥；system 对 target 形态是**本会话专属的人格覆写**（不失效、不改该 Agent 的身份）"
-          },
-          "system": {
-            "type": "string",
-            "description": "[spawn] 子 Agent 的 system prompt（人设/行为约束）。传入即固化（跨轮/跨重启）并完全接管人格语义——不继承父 Agent 的人设与 persona 配置；缺省 = 继承父"
-          },
           "subagent_id": {
             "type": "string",
-            "description": "[send/await/answer/stop/delete] 目标子 Agent ID（spawn 返回的 subagent_id，可 list 查询；勿凭记忆复写）"
-          },
-          "message": {
-            "type": "string",
-            "description": "[send] 给该子 Agent 的消息内容（自包含，或基于该子 Agent 已有进展的追问/补充指示）——不是给其他 Agent 或用户发消息"
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "async",
-              "sync",
-              "steer",
-              "queue"
-            ],
-            "description": "[send] 投递语义：async（缺省）立即返回，忙时排队；sync 阻塞到消费本条消息的 run 收束并返回结果（超时无回执返回 status=no_reply_yet + 子状态快照）；steer 注入当前 run 的下一步（空闲则开新 run）；queue 排队到当前 run 收束后独立执行（async 忙时同此）"
+            "description": "目标子 Agent ID（spawn_subagent 返回；在场 = 查单个：timeout_s > 0 等新终稿，否则零等待快照；缺席 = 列清单）"
           },
           "timeout_s": {
             "type": "number",
-            "description": "[await] 短超时上限秒数（0 = 缺省立即查询不等待；小正值如 30-120 = 短暂等待新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后回执自动回到本会话，拿到 pending 即收手转做其他工作；spawn 未带 wait_time 的后台子**不要**再靠 await 等终稿：await 先返回、回执再注入 = 同一份结果到两次）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 action=answer 代答，回答到达自动唤起它续跑",
-            "minimum": 0
-          },
-          "answers": {
-            "type": "array",
-            "items": {
-              "type": [
-                "string",
-                "array",
-                "null"
-              ]
-            },
-            "description": "[answer] 对子 Agent pending 提问的逐题回答（与提问顺序一一对应；单选 = 选项文本或 null 跳过，多选 = 文本数组）"
-          },
-          "wait_time": {
-            "type": "number",
-            "description": "[spawn] 正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必 await）。要「同步拿结果」用本参数——mode / timeout_s 对 spawn 无效",
+            "description": "查单个时的短超时上限秒数（缺省 0 = 零等待快照不取结果；小正值如 30-120 = 短暂等待新终稿——已收束即返最新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后回执自动回到本会话，拿到 pending 即收手转做其他工作；spawn_subagent 未带 wait_time 的后台子**不要**再靠本工具等终稿：先返回、回执再注入 = 同一份结果到两次）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 send_subagent（answers）代答，回答到达自动唤起它续跑",
             "minimum": 0
           },
           "query": {
             "type": "string",
-            "description": "[list] 按 id/名称子串过滤"
+            "description": "列清单时按 id/名称子串过滤"
           },
           "all": {
             "type": "boolean",
-            "description": "[list] true = 列全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的"
+            "description": "列清单时 true = 全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的"
           },
-          "direction": {
-            "type": "string",
-            "enum": [
-              "initiated",
-              "served"
-            ],
-            "description": "[list] 会话实例清单分向：initiated = 我发起的（子 Agent + 我向他人开的任务会话）；served = 他人向我开的任务会话。缺省按会话域列子 Agent"
+          "sessions": {
+            "type": "boolean",
+            "description": "列清单时 true = 会话实例面：本 Agent 发起的全部任务会话（同壳委派域 ∪ 存量铸子，跨会话）；缺省按会话域列子 Agent"
           }
-        },
-        "required": [
-          "action"
-        ]
+        }
       },
       "owner": "shell-subagent-row"
     },
@@ -3519,7 +3669,12 @@
       "web_fetch"
     ],
     "subagent": [
-      "subagent"
+      "spawn_subagent",
+      "send_subagent",
+      "subagents",
+      "stop_subagent",
+      "define_executor",
+      "forget_executor"
     ],
     "goal": [
       "goal"
@@ -3918,6 +4073,12 @@
           "prepend": false,
           "global": false,
           "description": "记忆 checkpoint/delta 注入（loop/before-run：私有水位判定 + 落账/工作数组双写 + 锚推进）"
+        },
+        {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false,
+          "description": "执行者角色清单指纹注入（cr-1968：目录变化才落 context 行）"
         },
         {
           "owner": "ac-goal",

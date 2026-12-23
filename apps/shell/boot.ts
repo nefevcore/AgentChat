@@ -955,7 +955,8 @@ export async function bootShell(
     dataRoot: path.resolve(args.dataRoot), agentId: args.agentId,
     catalogFile: args.catalogFile ?? path.join(path.resolve(args.dataRoot), 'row-catalog.json'),
     shellRows: rowset.rows, // cr-1022 批4：活装配行集（spawn 词面/子物化定义源）
-    ...(args.postOffice !== undefined ? { postOfficeAddress: args.postOffice } : {}),
+    // cr-1965：行 id → 工具名活查询（spawn tools 工具名词形的父面判据 + exclude 展开源——与 conversation / 垫片行同一回调）
+    rowToolFace,
   })));
   // 按需装载行（cr-1629）：点名的重依赖行在装配循环**开始前**预取——循环内
   // 不留宏任务间隙（行 apply 期挂的定时器不得在装配未完时触发：run 不得见到

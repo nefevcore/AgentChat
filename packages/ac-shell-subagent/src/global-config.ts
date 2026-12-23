@@ -6,7 +6,7 @@
 // 纪律：只做 type 导入与引实现侧常量；缺省值即实现兜底常量本体。
 // ============================================================
 import type { AgentConfigGroup } from 'ac-extension-core';
-import { DEFAULT_MAX_DEPTH } from './defaults.ts';
+import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH } from './defaults.ts';
 
 export const agentConfig: AgentConfigGroup[] = [
   {
@@ -14,7 +14,8 @@ export const agentConfig: AgentConfigGroup[] = [
     label: '子 Agent 委派',
     section: 'collab',
     fields: [
-      { name: 'maxDepth', label: '递归深度上限', type: 'number', min: 1, step: 1, default: DEFAULT_MAX_DEPTH, description: '任务会话委托链深度上限（A 委派 B、B 再委派 C 即深度 2）；链上端点重复恒拒。缺省 1 = 不允许子 Agent 再委派。' },
+      { name: 'maxDepth', label: '递归深度上限', type: 'number', min: 1, step: 1, default: DEFAULT_MAX_DEPTH, description: '子 Agent 嵔托链深度上限：深度 = 本会话往上数的子 Agent 会话数（A 派 B、B 再派 C 即 C 的深度 2），达到上限的会话再派子 Agent 会被拒（环由有限深度兜底，不做端点查重）。缺省 1 = 子 Agent 不能再委派。' },
+      { name: 'maxConcurrent', label: '并发任务上限', type: 'number', min: 1, step: 1, default: DEFAULT_MAX_CONCURRENT, description: '本 Agent 同时在飞的任务会话数上限（同壳子任务按发起 Agent 计——子孙共享同一上限；run 收束即释放名额，带 wait_time 的同步等待同样占名额）。已达上限再 spawn 不排队、直接返回 busy（active/max/hint），由模型决定等待或减少并行数；send_subagent 续聊 / 代答（answers）不计入也不受其限——闸只管新派活。缺省 3。' },
     ],
   },
 ];

@@ -54,13 +54,18 @@ export const subagentClientPlugin = clientPlugin({
     );
 
     // ── 工具卡贡献（M28 P2 原面） ──
-    ctx.slots.inject('tool-card:result-view', () =>
-      ctx.slots.register('tool-card:result-view', {
-        id: 'subagent',
-        component: ToolResultSubagent,
-        meta: { def: { match: 'subagent', component: ToolResultSubagent, priority: 0, label: '子 Agent 调度', icon: 'bot' } },
-      }),
-    );
+    // cr-1965 工具拆四：四个工具名各注册一张（精确名——match 是 string | RegExp，正则族会吞掉
+    // 生态同前缀工具；四名共用同一卡组件，kind 由 inferKind 读 output.action）。inject 效应只收
+    // 单个清理函数，逐名 inject
+    for (const toolName of ['spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent']) {
+      ctx.slots.inject('tool-card:result-view', () =>
+        ctx.slots.register('tool-card:result-view', {
+          id: toolName,
+          component: ToolResultSubagent,
+          meta: { def: { match: toolName, component: ToolResultSubagent, priority: 0, label: '子 Agent 调度', icon: 'bot', renderOnError: true } },
+        }),
+      );
+    }
 
     // ── 子 Agent 会话视角（R7：order 9 显式居 pair(10) 前——互斥置位下
     //    不会同时 active，order 只是防御；让位 watch 随 owning 行自理） ──

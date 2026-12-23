@@ -21,14 +21,14 @@ export const shellCardClientPlugin = clientPlugin({
       ctx.slots.register('tool-card:result-view', {
         id: 'bash',
         component: ToolResultTerminal,
-        meta: { def: { match: 'bash', component: ToolResultTerminal, priority: 0, label: '执行命令', icon: 'terminal' } },
+        meta: { def: { match: 'bash', component: ToolResultTerminal, priority: 0, label: '执行命令', icon: 'terminal', renderOnError: true } },
       }),
     );
     ctx.slots.inject('tool-card:result-view', () =>
       ctx.slots.register('tool-card:result-view', {
         id: 'pwsh',
         component: ToolResultTerminal,
-        meta: { def: { match: 'pwsh', component: ToolResultTerminal, priority: 0, label: '执行命令', icon: 'terminal' } },
+        meta: { def: { match: 'pwsh', component: ToolResultTerminal, priority: 0, label: '执行命令', icon: 'terminal', renderOnError: true } },
       }),
     );
   },

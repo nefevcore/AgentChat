@@ -51,7 +51,7 @@ const isSearchTool = computed(() => {
 // 导致工具结果返回后卡片无法实时升级为专用视图（仅刷新后正常）。
 // 改为 computed 每次读取 props.message.content，跟随最新的 message 对象。
 const contentRef = computed(() => props.message.content);
-const { parsed, isJson, component: ResultComponent } = useToolResult(
+const { parsed, isJson, component: ResultComponent, renderOnError: resultRenderOnError } = useToolResult(
     contentRef,
     computed(() => props.message.toolName || props.message.name),
 );
@@ -281,8 +281,9 @@ watch(isExpanded, (expanded) => {
                         <span class="tsn-flow"><span class="tsn-word">需要注意</span><span class="tsn-text">{{ parsed.message || parsed.data?.message }}</span></span>
                     </div>
                     <!-- 成功 / info：已知工具用专用组件，未知工具按普通文本渲染 -->
-                    <!-- 注意：bash/pwsh 的 status=error 仍需渲染 terminal（输出信息在 data.output 中——pwsh 系 2026-09-16 工具拆分双名，cr-464 补）；browser 批量部分失败也需渲染（展示已成功 steps）；run_code 程序失败也需渲染（错误与执行摘要在卡内——实测复盘后确立）；subagent 的错误带近似候选 id/护栏指路（卡内 error 分支渲染） -->
-                    <template v-if="parsed.status !== 'error' || message.name === 'bash' || message.toolName === 'bash' || message.name === 'pwsh' || message.toolName === 'pwsh' || message.name === 'browser' || message.name === 'run_code' || message.toolName === 'run_code' || message.name === 'subagent' || message.toolName === 'subagent'">
+                    <!-- 注意：部分专用卡的 status=error 仍需渲染（终端输出 / 已成功 steps / 程序错误摘要 / 候选 id 指路）——
+                         由卡自述 def.renderOnError（cr-1967），本处不再枚举工具名 -->
+                    <template v-if="parsed.status !== 'error' || resultRenderOnError">
                         <div v-if="resultTitle" class="tool-json-title">{{ resultTitle }}</div>
                         <component
                             v-if="ResultComponent"

@@ -2441,6 +2441,19 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-executor-core:
+    dependencies:
+      js-yaml:
+        specifier: ^4.1.0
+        version: 4.3.1
+    devDependencies:
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-extension-core:
     devDependencies:
       vitest:
@@ -3963,6 +3976,9 @@ importers:
       ac-envelope-core:
         specifier: workspace:*
         version: link:../ac-envelope-core
+      ac-executor-core:
+        specifier: workspace:*
+        version: link:../ac-executor-core
       ac-ledger:
         specifier: workspace:*
         version: link:../ac-ledger
@@ -3978,6 +3994,12 @@ importers:
       ac-rowset-core:
         specifier: workspace:*
         version: link:../ac-rowset-core
+      ac-run-code-core:
+        specifier: workspace:*
+        version: link:../ac-run-code-core
+      ac-tool-disclosure:
+        specifier: workspace:*
+        version: link:../ac-tool-disclosure
       ac-tools:
         specifier: workspace:*
         version: link:../ac-tools

@@ -1,7 +1,7 @@
 # 端点会话模型（会话形态统一律）
 
 > 性质：域深设计——会话形态概念层统一：single / pair / subagent 会话收敛为「端点会话」一条律；subagent 从父子私有机制重释为 agent 端点短会话。
-> 状态：现行 · cr-1357 2026-11-28 · cr-1360 2026-11-28 修订（§6.2 键形裁决收口：短 session 统一 uuid 实例键；spawn target 对偶；§8.1 随之关闭）· **cr-1364~1371 实施完成**（七批落地——实施计划与推进手册已归档：[archive/session/endpoint-session-unification-plan.md](../archive/session/endpoint-session-unification-plan.md) / [-rollout.md](../archive/session/endpoint-session-unification-rollout.md)）· **cr-1467 2026-11-29 同壳化终态注记**：改道乙（cr-1379）后短任务 = 父壳内 uuid 会话 run——子壳进程、`spawnChildConfigOf` / `sessionUuidOf` / children 物化域均退役（cr-1396 不可逆，存量 91 域只读），§3 表中的旧机制名标注为「已退役」，本文按概念层读法不变
+> 状态：现行 · cr-1357 2026-11-28 · cr-1360 2026-11-28 修订（§6.2 键形裁决收口：短 session 统一 uuid 实例键；spawn target 对偶；§8.1 随之关闭）· **cr-1364~1371 实施完成**（七批落地——实施计划与推进手册已归档：[archive/session/endpoint-session-unification-plan.md](../archive/session/endpoint-session-unification-plan.md) / [-rollout.md](../archive/session/endpoint-session-unification-rollout.md)）· **cr-1467 2026-11-29 同壳化终态注记**：改道乙（cr-1379）后短任务 = 父壳内 uuid 会话 run——子壳进程、`spawnChildConfigOf` / `sessionUuidOf` / children 物化域均退役（cr-1396 不可逆，存量 91 域只读），§3 表中的旧机制名标注为「已退役」，本文按概念层读法不变 · **cr-1963 2026-12-23 并发闸注记**：spawn 增在飞任务数上限（§3 表「并发闸」行）；首信正文 = 任务书 / 提示块 + task + 回传约定（history 层）· **cr-1965 2026-12-23 工具面拆分注记**：单工具 `subagent`（8 action）按生命周期拆为 spawn_subagent / send_subagent / subagents / stop_subagent（§4 表「工具面」行）；spawn `tools` 与 rows 同词法（行 id ∨ 工具名、{exclude} 减法就地求值——快照仍为展开后 string[]） · **cr-1968 2026-12-23 执行者角色库注记**：spawn 增 `executor` 参数（Agent 自生长的角色模板 `files/<agentId>/executors/<name>.md`——§4 表「执行者角色」行） · **cr-1969 2026-12-23 递归闸归位注记**：spawn target 形态退役（向既有 Agent 派任务统一经 send_agent）；cr-762 恒撤，maxDepth 闸移至同壳 spawn 入口（§6.1 落地段）
 > 读者：动会话键形 / subagent / agent 互操作的人；inbound 通道设计者（inbound 依赖本律收敛其会话概念）。
 
 > **定位**：Session 域的概念层设计。本文不改变任何物理布局与键形——存储 / 链路 / 生命周期事实源仍是 [session-design.md](session-design.md) 与各包 `contract.ts`，冲突以其为准。本文只做三件事：给三种会话形态一个统一解释模型（§2-§3）、声明对偶中合法的不对称（§5）、裁决升级引入的新边界（§6）。
@@ -40,7 +40,7 @@ spawn 现行为逐项翻译成端点会话语义。全部【已落地】——**
 | 终稿回投发起会话（不唤醒父⇄子对桶再跑一轮） | **应笔回发起方**（会话应答语义） | cr-711 replyConversation |
 | system / tools / model / workdir 物化即快照 | 发起方对本次 session 的**塑形面**（实例化即快照，父改配置不传播） | `inherit.ts` spawnChildConfigOf |
 | spawn ⊆ 父授权投影（越权词不进子 config） | 发起方不能授予自己没有的面 | filterSpawnTools（cr-616/762/763） |
-| 子不能派孙（拒 subagent 行） | 递归闸（§6.1 重释） | cr-762 |
+| 子不能派孙 → **可配深度闸**（cr-1969：cr-762「拒 subagent 行」补丁撤——子面可见 spawn_subagent，递归由 maxDepth 闸治理） | 递归闸（§6.1 重释，cr-1969 落地同壳入口） | spawnInProcess 入口 spawnDepthError |
 | 回信不降级同名顶层端点（防幽灵） | 回投方向恒由发起方持有 | ownsChild / deliverToChild（cr-710） |
 | send 续聊四模式（async/sync/steer/next-run） | session 连续投递（对偶 user 继续对话） | service.ts send |
 | delete 收割归档，账本留审计回放 | session 实例关闭 | — |
@@ -61,9 +61,12 @@ spawn 现行为逐项翻译成端点会话语义。全部【已落地】——**
 | 回投方向发起方持有 | ownsChild 直投面 + 防降级（cr-710） | ☑ |
 | session 连续投递 | send 四模式 + conversation 串行化门 | ☑ |
 | 防自激 | budget = 2（子回信 budget-1 走 postReply 既有语义） | ☑ |
-| 递归闸 | **显式闸**（cr-1368 B4）：发起链端点查重 + 深度上限（`settings['subagent'].maxDepth`，**缺省 1**）；链从本会话 `session.json` 的 `origin=agent:<id>` 逐级上溯 | ☑ cr-1368 |
-| B 发起 A 的任务 session | **已实现**（cr-1368 B4）：`subagent(target:)` → 服务方壳 `sessions/<uuid>/`，不铸身份；D4 登记经服务帧 `session.register` 落 `meta/sessions/<uuid>.json`（origin=agent:<发起方>）；清单双向分向（cr-1369 B5） | ☑ cr-1368/1369 |
-| 任务会话清单分向 | `listSessions(direction)`（壳侧）+ `subagents/list` 聚合（宿主）+ `SubBoardEntry.kind`（前端） | ☑ cr-1369 |
+| 递归闸 | **显式闸**（cr-1368 B4 → cr-1969 归位同壳入口）：深度 = 本会话 `session.json` 的 `origin='subagent'` 起按 `replyConversation` 逐级上溯的 subagent 会话数，≥ `settings['subagent'].maxDepth`（**缺省 1**）即拒（工具面 ok:false、服务面 throw）；不做端点查重——同壳形态 Agent 恒等，有限深度即有限链，上溯 guard 16 兜环。GUIDELINES_SUBAGENT 段按同一算法出四态文案（§6.1） | ☑ cr-1969 |
+| 并发闸 | **显式闸**（cr-1963；cr-1969 去 target 计数）：本 Agent 在飞任务数（同壳委派域 per-门活跃——子孙共享同一上限）达 `settings['subagent'].maxConcurrent`（**缺省 3**）→ spawn 以 ok 结果报 busy 不排队（[harness-bridge-plan](../platform/harness-bridge-plan.md) D4 同款裁决：模型自行决定等待策略）；计数沿用 displayStatus 'running' 的派生，不另造状态机；任务书四要素经 spawn `brief` 渲染进首信正文（history 层，不进 system / 快照）；续聊 / 代答不占名额也不受其限——闸只管新派活 | ☑ cr-1963 |
+| 工具面 | **按生命周期拆四**（cr-1965）：`spawn_subagent`（派活：task / brief / executor / tools / system / model / name / wait_time；并发闸落点；cr-1969 去 target）/ `send_subagent`（续聊 message + 代答 answers——同属向该子投递一条消息）/ `subagents`（查询面：无 id 列清单〔query / all / sessions〕，有 id 且 timeout_s > 0 短超时取终稿，否则零等待快照）/ `stop_subagent`（停止；delete=true 收割归档）；旧名 `subagent` 不留别名（保留字表留名防抢注）。`tools` 词法与 AgentConfig.rows 同：行 id ∨ 工具名并列、`{include}` / `{exclude}` / 并用——exclude 在 spawn 时就地求值（被触及的行展开为剩余工具名、未触及行保留行 id），快照 `tools` 恒为展开后的 string[]（不承载减法形态，无持久形态迁移）；行 id → 工具名加减法单源 = conversation `faceOfConfig`（include / exclude 两表各自展开后做差，{exclude} 单独出现 = 调用方持全集） | ☑ cr-1965 |
+| 执行者角色 | **Agent 自生长的角色模板**（cr-1968）：`files/<agentId>/executors/<name>.md`（YAML frontmatter name / description / tools? / model? / skills?〔只存不用〕+ 正文 = system prompt；纯库 ac-executor-core 解析 / 校验 / 扫描）。`define_executor`（同名直接覆盖——清单在场时覆盖是 Agent 自主行为，无确认门）/ `forget_executor`（在飞任务不受影响——快照已就地求值）；`spawn_subagent(executor:)`（executor = 怎么当，同壳任务模板——与 target 的互斥随 target 退役消失），角色为底、显式 system / tools / model / name 完全替代（tools 替代但仍 ⊆ 父面），角色 tools 在 spawn 时经 filterSpawnTools 求值成 string[] 落快照。可见性 = loop/before-run 目录指纹注入 `<available_executors>`（ac-skill cr-1249 同构：注入块指纹变化才落 context 行——正文 / 非首行描述改了不重注，per-agent×会话锚 `executors/.anchors.json`，回放无同字节行即重注）；EXECUTORS 段（384）恒空只占段位——清单不进静态 system。无出厂角色 | ☑ cr-1968 |
+| B 发起 A 的任务 session | **spawn target 形态已退役**（cr-1969）：向既有 Agent 派任务统一经 `send_agent`（它以自己的身份服务、可 wait 等回执、可续聊——开的是 pair 会话不是任务会话）；需按自己的人设 / 工具面塑形临时执行者才用 `spawn_subagent`（只派同壳子 Agent）。`'task'` 会话身份**此后无写方**（inbound dispatch 开的会话身份是 `'inbound'`，不是 `'task'`）——词表保留为**存量只读词**：盘上快照仍可能写它，读面照常认、不归一；清单「我服务的」分向随之退役（cr-1369 B5 双向 → 单向） | ☑ cr-1969 |
+| 任务会话清单分向 | 壳侧 `listSessions()` 单向（cr-1969：我发起的——「我服务的」随 target 退役；`subagents({sessions:true})` 读它）+ `subagents/list` 聚合（宿主，存量 meta/sessions 只读）+ `SubBoardEntry.kind`（前端） | ☑ cr-1369 → cr-1969 |
 
 **零迁移声明**（cr-1361 原文，cr-1370 修订）：**该声明在实施中被部分超越**——七批落地（cr-1364~1370）产生了实质代码改动：子会话键由 pairKey 换 uuid（B1）、任务 session 与 `session.register` 登记面（B4）、清单双向分向（B5）、回信归位（B6）。仍成立的部分：children 目录物理布局、singles 名册、行集与工具面**未重构**；存量 pairKey 会话目录**不做物理迁移**（B1 用 mtime 回落续用，§五 #5「存量 children 域只读历史」）。
 
@@ -83,11 +86,15 @@ spawn 现行为逐项翻译成端点会话语义。全部【已落地】——**
 
 现状：filterSpawnTools 拒 subagent 行 → 子行集无 spawn → 递归在结构上死透（cr-762 防子孙无限增长的副产品）。端点模型天然开放 A→B→C→A 回环——递归从**不可能**降级为**需治理**。裁决：
 
-- 词级闸现状保留（它是授权投影的组成部分，行为不变）。
-- 「B 发起 A」（§6.2）开放前必须立显式闸：发起链端点查重（链上出现重复端点即拒）+ 深度上限；缺省禁递归、配置显式开放——fail-closed 在策略层重建。
+~- 词级闸现状保留（它是授权投影的组成部分，行为不变）。~
+~- 「B 发起 A」（§6.2）开放前必须立显式闸：发起链端点查重（链上出现重复端点即拒）+ 深度上限；缺省禁递归、配置显式开放——fail-closed 在策略层重建。~
 - 不提前建闸：为不存在的形态建闸属 speculation（写完即精简原则）。
 
+**cr-1969 落地（2026-12-23）**：词级闸（cr-762 恒拒 subagent 行）撤销——它让 maxDepth 策略闸对同壳形态形同虚设（闸此前只装在 target 路径，cr-1379 改道乙后同壳路径从未过闸；子面无 spawn_subagent，缺省 1 之外的任何配置都是死配置）。闸移至同壳 spawnInProcess 入口：链 = 本会话 session.json `origin='subagent'` + `replyConversation` 逐级上溯到非 subagent 会话，深度 = 链上 subagent 会话数；depth ≥ maxDepth 即拒（工具面 ok:false、服务面 throw）。端点查重不再需要——同壳形态 Agent 恒等，有限深度即有限链，环由上溯 guard 兜底。GUIDELINES_SUBAGENT 段按同一深度算法出文案（到底 → 替换为「不可再派」；未到底 → 层数提示）；程序化模式的 SDK 版提示段是静态串，不感知深度（已知边界——闸仍拒）。并发闸（cr-1963）按发起 Agent 计在飞，子孙共享上限。
+
 ### 6.2 B 发起 A：恒新 session，与 pair 不混桶
+
+> **cr-1969 取代**：spawn 泛化对偶（下文「spawn target 可选」一段）已退役——向既有 Agent 开任务会话统一经 send_agent；本节保留为历史裁决记录，§4 表「B 发起 A」行为现行口径。
 
 agent→agent 现仅有 send_agent（pair 桶 = 长关系通道，续聊语义）。统一律下的操作分工：
 

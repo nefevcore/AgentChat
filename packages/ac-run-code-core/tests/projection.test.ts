@@ -117,7 +117,7 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
 
   it('guidance 含并行子任务编排条目（cr-268）', () => {
     expect(DEFAULT_GUIDANCE).toContain('并行子任务');
-    expect(DEFAULT_GUIDANCE).toContain('tools.subagent');
+    expect(DEFAULT_GUIDANCE).toContain('tools.spawn_subagent');
   });
 
   it('空集与空名防御', () => {

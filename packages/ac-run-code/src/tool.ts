@@ -121,7 +121,11 @@ function subcallBrief(name: string, args: Record<string, unknown>, result: ToolR
       case 'pwsh': case 'bash': return str(args.description) || str(args.command).slice(0, 60);
       case 'web_search': return str(args.query).slice(0, 50) || str(args.description);
       case 'math': return str(args.expression).slice(0, 50);
-      case 'subagent': return str(args.action) || 'spawn';
+      case 'spawn_subagent': return 'spawn';
+      case 'send_subagent': return Array.isArray(args.answers) ? 'answer' : str(args.mode) || 'send';
+      case 'subagents': return str(args.subagent_id) === '' ? 'list' : Number(args.timeout_s) > 0 ? 'await' : 'status';
+      case 'stop_subagent': return args.delete === true ? 'delete' : 'stop';
+      case 'define_executor': case 'forget_executor': return str(args.name);
       default: {
         // 通用：第一个字符串型参数（大多数工具的主参数形态）
         for (const v of Object.values(args)) {

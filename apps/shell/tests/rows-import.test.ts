@@ -344,7 +344,10 @@ describe('M8.3 run 内 spawn 工具面（subagent 行 + 影子嵌套账本）', 
         expect(boot.rowset.rowIds, id + ' 应经闭包/点名在集').toContain(id);
       }
       const tools = boot.ctx.get('tools') as { list(): Array<{ name: string }> };
-      expect(tools.list().map((t) => t.name)).toContain('subagent');
+      // cr-1965：subagent 行的工具面拆四（旧名 subagent 不留）
+      const names = tools.list().map((t) => t.name);
+      expect(names).toEqual(expect.arrayContaining(['spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent']));
+      expect(names).not.toContain('subagent');
       expect(boot.ctx.get('subagents', false)).toBeDefined();
     } finally { await boot.close(); }
   }, 20_000);

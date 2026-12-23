@@ -49,8 +49,10 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // ac-memory（memory timeline 重构 cr-4：工具回归——时间线结构化条目
   // 需宿主铸造头，fs 裸写无法承载；旧裁决〔2026-09-03 收敛为 fs 工具〕推翻）
   'memory_write', 'memory_grep', 'memory_forget', // cr-1252 遗忘口（回收站语义）
-  // ac-subagent / ac-durable-interaction / ac-timer-tools
-  'subagent', 'ask_questions', 'timer',
+  // ac-shell-subagent（cr-1965 按生命周期拆四；'subagent' 为拆分前旧名——留名：存量会话
+  // 回放 / 旧提示里的调用名不得被第三方抢注，同 list_tools 先例；cr-1968 执行者角色库增
+  // define_executor / forget_executor）/ ac-durable-interaction / ac-timer-tools
+  'subagent', 'spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent', 'define_executor', 'forget_executor', 'ask_questions', 'timer',
   // ac-run-code（程序化模式 PTC：tc-programmatic 标签门禁——标签即模式）
   'run_code',
   // ac-harness-tools（run_harness：本地 CLI 委托——cr-288 入行集时漏登，

@@ -67,6 +67,13 @@ export interface ProjectionOptions {
 // list_tools 退役吸收进 help 目录态。校验面 = 投影面：validateInvoke 只认传入的 defs
 //（调用方恒传 resolveEffectiveTools 产物），不在 defs 里即未知名拦截。
 
+/** 子任务派发纪律（cr-1963：按任务类别分级——广度调研 / 写类 / 依赖链 / 小读直做；并发上限以行配置为界，
+ *  达上限 spawn 返回 busy 不排队）。tc-base 的 GUIDELINES_SUBAGENT 段（ac-shell-subagent）与本库 DEFAULT_GUIDANCE
+ *  的 SDK 版同源于此：调用形态词（tools.spawn_subagent({...}) / spawn_subagent）由各面自拼，正文只此一份防两处走散。
+ *  纯库零依赖——行包可 import，反向不行。SDK 版是静态串拿不到 request——不感知委托链深度
+ *（cr-1969 已知边界：tc-programmatic 子 Agent 读不到「到底不可再派」文案，闸仍拒）。 */
+export const SUBAGENT_DISPATCH_GUIDANCE = '按任务类别定并行度：广度调研 / 验证类（读多写少、子任务相互独立、信息量大）可 3–5 个并行，每个任务书四要素齐备（目标 / 输出格式 / 边界 / 完成判据）、边界互斥（防重复劳动与遗漏）；写类任务同一时刻只让一个执行者写同一工作区（并行写会互相覆盖），需并行写则各自独立工作区；后续步骤依赖其输出的任务不派（直接做）；读特定文件 / 小范围搜索直接用 read/glob/grep 更快，不起子 Agent。并发以行配置的并发上限为界：达上限的 spawn 返回 busy（不排队）——等某个子 Agent 收束后再派或减少并行数，不要原地重试。补充指示或追问续聊既有子 Agent（保留上下文，优先续用而非新开），跑偏的 stop 及时止损、不再需要的 delete。审查/评审类任务先报发现（按严重度排序、带文件行号），无发现时明说并报残余风险，再给综述。有 <available_executors> 时优先按角色委派（spawn_subagent 的 executor 参数——角色为底，system / tools / model 显式传入即替代）；同类任务手写 system ≥ 2 次可 define_executor 固化成角色，不再需要的 forget_executor 删除。';
+
 /** 内置程序书写纪律（程序化互斥形态注入用；并存形态不注入投影块） */
 export const DEFAULT_GUIDANCE = [
   '工具调用纪律：',
@@ -95,7 +102,7 @@ export const DEFAULT_GUIDANCE = [
   '- pwsh/bash 退出码非 0 ≠ 工具错误：output.failure_class 区分两类——command-feedback（命令按预期运行后的非零退出：测试红灯/断言失败/grep 无命中——输出在 output 字段，ok=true）与 invocation-error（命令未跑起来/语法失败——ok=false + error）。判断测试结果看 exit_code 与 output，不要因非零退出码误判链路故障绕路重试；',
   '- 前台命令超时 ≠ 命令死亡：超时处置缺省 handoff——命令自动转后台 job 继续执行（结果带 timeout_action:handoff + job_id/log_file + 已收集输出快照），用 job 工具（logs/kill）接力跟进即可，不要原样重跑长命令；timeout 单位是毫秒（300000 = 5 分钟，30 不是 30 秒）；可预期的长任务（构建/测试/远程/CI 等待）优先 background:true 显式后台——前台 timeout 会被本 Agent 的 maxTimeout 上限静默截断，调大参数可能无效；确需前台完整结果时增大 timeout 参数；',
   '- load_skill 是注入型工具：返回值只有 name/scope/baseDir/status 回执，正文不进返回值（由注入机制随后进入上下文）——程序内判定成功看 status==="injected"，不要把返回值当数据处理；',
-  '- 并行子任务：独立、可并行的调研/验证类子任务用 tools.subagent({action:"spawn"}) 派出（不带 wait_time 即转后台，完成终稿自动回投发起会话）——task 须完整自包含（子 Agent 看不到你的会话），人设/输出约束进 system 参数；tools.subagent({action:"await", subagent_id}) 用小 timeout_s 短查取结果（拿到 pending 即收手转做其他工作，勿长阻塞干等——长任务占墙钟预算）；先派一个看质量与进度，确有需要再补派，勿一次铺开；后续步骤依赖其输出的任务不适合派出（程序内直接编排）；',
+  '- 并行子任务：独立、可并行的调研/验证类子任务用 tools.spawn_subagent({task}) 派出（不带 wait_time 即转后台，完成终稿自动回投发起会话）——task 须完整自包含（子 Agent 看不到你的会话），人设/输出约束进 system 参数，任务书四要素可经 brief 参数结构化给出；tools.subagents({subagent_id, timeout_s}) 用小 timeout_s 短查取结果（拿到 pending 即收手转做其他工作，勿长阻塞干等——长任务占墙钟预算）；' + SUBAGENT_DISPATCH_GUIDANCE,
 ].join('\n');
 
 /**

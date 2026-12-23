@@ -1068,6 +1068,37 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 15_000);
 
+  // cr-1965：include / exclude 加减法单源（faceOfConfig）——两表各自展开到工具名后做差。resolveToolNames 的
+  // 词级 exclude 在展开边界之前（exclude:['read'] 减不掉 include:['fs-tools'] 展开出的 read），faceOfConfig 不走它的
+  // exclude 合成；{exclude} 单独出现 = 调用方持的全集（assemblyToolsView = 注册面 / toolDefs = 发现步）减 exclude。
+  it('faceOfConfig 加减法：exclude 跨展开边界生效；{exclude} 单独出现 = 全集减 exclude；数组 / {include} 词形不变', async () => {
+    seedAgent('delta');
+    const { ctx, fibers, conv } = await bootTree('delta');
+    try {
+      await seedTools(ctx, fibers);
+      ctx.tools.register({ name: 'write', description: '写文件', parameters: { type: 'object' }, async execute() { return { ok: true }; } });
+      const spy = vi.spyOn(conv, 'readConfig');
+      // {include, exclude}：fs-tools 展开 read/write/edit 减 read → write/edit（估算面 = 意图 ∩ 注册面）
+      spy.mockReturnValue({ id: 'delta', model: 'mock-1', rows: { include: ['fs-tools'], exclude: ['read'] } } as never);
+      expect(conv.toolDefs().names).toEqual(['write']);
+      expect(conv.assemblyToolsView().enabled).toEqual(['write', 'edit']);
+      // 同词级 exclude 仍成立（整行减光）
+      spy.mockReturnValue({ id: 'delta', model: 'mock-1', rows: { include: ['fs-tools'], exclude: ['fs-tools'] } } as never);
+      expect(conv.assemblyToolsView().enabled).toEqual([]);
+      // {exclude} 单独出现：include 缺席 = 调用方全集减 exclude——assemblyToolsView 全集 = 注册面 [read, run_code, write]；
+      // toolDefs 全集 = 发现步（本树 run_code 的 discover 恒 true 故在集内；生产 run_code 按模式门控，tc-base 不进发现集）
+      spy.mockReturnValue({ id: 'delta', model: 'mock-1', rows: { exclude: ['read'] } } as never);
+      expect(conv.assemblyToolsView().enabled).toEqual(['run_code', 'write']);
+      expect(conv.toolDefs().names).toEqual(['run_code', 'write']);
+      // 数组 / {include} 词形不变
+      spy.mockReturnValue({ id: 'delta', model: 'mock-1', rows: { include: ['fs-tools', 'math'] } } as never);
+      expect(conv.assemblyToolsView().enabled).toEqual(['read', 'write', 'edit', 'math']);
+      spy.mockRestore();
+    } finally {
+      await dispose(fibers);
+    }
+  }, 15_000);
+
   // cr-593：run 面与估算面同口径（此前 driveRun 不收窄——tc-programmatic 会话
   // 估算报 mode 集而真 run 拿全量面，Agent 自省「生效集 1 个工具」的根源）。
   it('run 面模式收窄：真实 run 的 LLM tools 与 toolDefs 同口径（tc-programmatic → mode 集）', async () => {

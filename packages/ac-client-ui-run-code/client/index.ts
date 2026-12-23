@@ -20,7 +20,7 @@ export const runCodeCardClientPlugin = clientPlugin({
       ctx.slots.register('tool-card:result-view', {
         id: 'run_code',
         component: ToolResultRunCode,
-        meta: { def: { match: 'run_code', component: ToolResultRunCode, priority: 0, label: '运行程序', icon: 'braces' } },
+        meta: { def: { match: 'run_code', component: ToolResultRunCode, priority: 0, label: '运行程序', icon: 'braces', renderOnError: true } },
       }),
     );
   },

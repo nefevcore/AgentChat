@@ -27,7 +27,12 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   job: '后台任务',
   web_search: '网络搜索',
   browser: '浏览器',
+  // cr-1965 工具拆四（旧名 subagent 留作存量消息回落）
   subagent: '子 Agent 调度',
+  spawn_subagent: '派出子 Agent',
+  send_subagent: '发消息给子 Agent',
+  subagents: '子 Agent 查询',
+  stop_subagent: '停止子 Agent',
   run_code: '运行程序',
   timer: '定时任务',
   todo: '任务清单',
@@ -42,6 +47,19 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
+}
+
+/** subagent 族参数摘要（cr-1965 拆四：新四名与旧名 subagent 的存量回落共用） */
+function spawnDetail(a: Record<string, unknown>): string {
+  const t = str(a.task).slice(0, 40);
+  const tools = Array.isArray(a.tools) && a.tools.length ? ` · ${a.tools.length} 工具` : '';
+  return t ? `${t}${tools}` : '';
+}
+
+function sendDetail(a: Record<string, unknown>): string {
+  const m = str(a.message).slice(0, 40);
+  const mode = str(a.mode) && str(a.mode) !== 'async' ? ` · ${str(a.mode)}` : '';
+  return m ? `${m}${mode}` : (mode ? `代答${mode}` : '');
 }
 
 /** 参数摘要（旧轨各工具 extractLabel 的行为对齐；返回空串 = 只显示友好名）。
@@ -78,18 +96,21 @@ function argDetail(name: string, a: Record<string, unknown>): string {
       if (Array.isArray(a.steps) && a.steps.length) return `steps[${a.steps.length}]`;
       return `${str(a.action)} ${str(a.url)}`.trim();
     }
+    case 'spawn_subagent':
+      return spawnDetail(a);
+    case 'send_subagent':
+      return sendDetail(a);
+    case 'subagents': {
+      const q = str(a.query);
+      return q ? `查 ${q.slice(0, 30)}` : (Number(a.timeout_s) > 0 ? `等待 ≤${Number(a.timeout_s)}s` : ''); // timeout_s 是 number——str() 只收字符串
+    }
+    case 'stop_subagent':
+      return a.delete === true ? '停止并收割' : '停止';
+    // 旧名单工具（cr-1965 拆四前）——存量消息回落：按 action 分发到同一组摘要
     case 'subagent': {
       const action = str(a.action) || '?';
-      if (action === 'spawn') {
-        const t = str(a.task).slice(0, 40);
-        const tools = Array.isArray(a.tools) && a.tools.length ? ` · ${a.tools.length} 工具` : '';
-        return t ? `${action} · ${t}${tools}` : action;
-      }
-      if (action === 'send') {
-        const m = str(a.message).slice(0, 40);
-        const mode = str(a.mode) && str(a.mode) !== 'async' ? ` · ${str(a.mode)}` : '';
-        return m ? `${action} · ${m}${mode}` : (mode ? `${action}${mode}` : action);
-      }
+      if (action === 'spawn') return spawnDetail(a) ? `${action} · ${spawnDetail(a)}` : action;
+      if (action === 'send') return sendDetail(a) ? `${action} · ${sendDetail(a)}` : action;
       return action; // await/list/stop/delete
     }
     case 'run_code': {

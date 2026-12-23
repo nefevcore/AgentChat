@@ -4,7 +4,7 @@
 // ============================================================
 
 import { computed, type Ref } from 'vue';
-import { resolveToolResultView } from 'ac-client-ui-tool/client/api';
+import { resolveToolResultRenderOnError, resolveToolResultView } from 'ac-client-ui-tool/client/api';
 
 interface ToolResultData {
   status: 'success' | 'error' | 'warning' | 'info' | 'blocked' | 'launched';
@@ -58,5 +58,7 @@ export function useToolResult(rawContent: Ref<string>, toolName?: Ref<string | u
   const isJson = computed(() => parsed.value !== null);
   // 组件分发改由注册表解析（getToolResultComponent 兼容导出无外部引用已删除）
   const component = computed(() => resolveToolResultView(toolName?.value));
-  return { parsed, isJson, component };
+  // cr-1967：错误态是否仍渲染专用卡由卡自述（def.renderOnError）——消费面不再枚举工具名
+  const renderOnError = computed(() => resolveToolResultRenderOnError(toolName?.value));
+  return { parsed, isJson, component, renderOnError };
 }

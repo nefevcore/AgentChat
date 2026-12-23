@@ -38,6 +38,29 @@ export interface ToolResultViewDef {
    *  搜索侧边栏），base 消费面只调钩子不 import 域行——行卸载 → def
    *  消失 → 回落默认展开（可摘除性保持）。 */
   onLabelClick?: (data: Record<string, unknown>) => boolean;
+  /** 错误态仍渲染本卡（cr-1967）：卡的 error 分支自带信息（终端输出 / 已成功 steps /
+   *  程序错误摘要 / 候选 id 指路），不该被「失败即隐藏专用卡」吞掉。此前该语义靠
+   *  ToolMessage 枚举工具名实现——每次新增专用卡都要手补白名单；现由卡自述。 */
+  renderOnError?: boolean;
+}
+
+/** election 单源（component / displayMeta / labelAction / renderOnError 四解析面共用）：
+ *  精确名优先于正则族；同层取最高优先级 */
+function electToolResultDef(toolName: string): ToolResultViewDef | null {
+  const views = defs();
+  let best: ToolResultViewDef | null = null;
+  for (const v of views) {
+    if (typeof v.match === 'string' && v.match === toolName) {
+      if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
+    }
+  }
+  if (best) return best;
+  for (const v of views) {
+    if (typeof v.match !== 'string' && v.match.test(toolName)) {
+      if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
+    }
+  }
+  return best;
 }
 
 /** 席位键（与 webui 解析面同词汇；席位声明住 client/index.ts） */
@@ -68,8 +91,8 @@ function defs(): ToolResultViewDef[] {
 /** 注册工具结果视图（可由插件/外部模块追加或覆盖内置）。
  *  幂等：同 match 的既有条目被替换（与 perspectives/messageViews 一致）——
  *  重复注册此前是纯 push，解析取先注册者 → 插件更新组件时静默不生效且旧条目永不清理。 */
-export function registerToolResultView(match: string | RegExp, component: Component, opts?: { priority?: number }): () => void {
-  const def: ToolResultViewDef = { match, component, priority: opts?.priority ?? 0 };
+export function registerToolResultView(match: string | RegExp, component: Component, opts?: { priority?: number; renderOnError?: boolean }): () => void {
+  const def: ToolResultViewDef = { match, component, priority: opts?.priority ?? 0, ...(opts?.renderOnError ? { renderOnError: true } : {}) };
   const rt = clientRuntime();
   if (rt && rt.slots.declOf(SLOT_KEY)) {
     const off = rt.slots.register(SLOT_KEY, {
@@ -89,26 +112,14 @@ export function registerToolResultView(match: string | RegExp, component: Compon
   };
 }
 
-/** 解析工具名 → 渲染组件（精确匹配优先于正则族；同命中取最高优先级） */
+/** 解析工具名 → 渲染组件（election 见 electToolResultDef；无匹配 null） */
 export function resolveToolResultView(toolName?: string): Component | null {
-  const views = defs(); // 建立响应式依赖：动态注册/卸载后自动重解析
-  if (!toolName) return null;
-  // ① 精确名匹配（可覆盖正则族内置）
-  let best: ToolResultViewDef | null = null;
-  for (const v of views) {
-    if (typeof v.match === 'string' && v.match === toolName) {
-      if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
-    }
-  }
-  if (best) return best.component;
-  // ② 正则族匹配
-  let bestRegex: ToolResultViewDef | null = null;
-  for (const v of views) {
-    if (typeof v.match !== 'string' && v.match.test(toolName)) {
-      if (!bestRegex || (v.priority ?? 0) > (bestRegex.priority ?? 0)) bestRegex = v;
-    }
-  }
-  return bestRegex?.component ?? null;
+  return toolName ? electToolResultDef(toolName)?.component ?? null : null;
+}
+
+/** 解析工具名 → 错误态是否仍渲染专用卡（cr-1967：卡自述 renderOnError；未声明 / 无卡 = false） */
+export function resolveToolResultRenderOnError(toolName?: string): boolean {
+  return toolName ? electToolResultDef(toolName)?.renderOnError === true : false;
 }
 
 /**
@@ -117,22 +128,7 @@ export function resolveToolResultView(toolName?: string): Component | null {
  * ——调用方回落默认展开）。响应式同读 version 依赖锚。
  */
 export function resolveToolLabelAction(toolName?: string): ((data: Record<string, unknown>) => boolean) | null {
-  const views = defs();
-  if (!toolName) return null;
-  let best: ToolResultViewDef | null = null;
-  for (const v of views) {
-    if (typeof v.match === 'string' && v.match === toolName) {
-      if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
-    }
-  }
-  if (!best) {
-    for (const v of views) {
-      if (typeof v.match !== 'string' && v.match.test(toolName)) {
-        if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
-      }
-    }
-  }
-  return best?.onLabelClick ?? null;
+  return toolName ? electToolResultDef(toolName)?.onLabelClick ?? null : null;
 }
 
 /**
@@ -142,21 +138,7 @@ export function resolveToolLabelAction(toolName?: string): ((data: Record<string
  * 响应式：读 version 依赖锚，行装卸后消费 computed 自动重解析。
  */
 export function resolveToolDisplayMeta(toolName?: string): { label?: string; icon?: string } | null {
-  const views = defs();
-  if (!toolName) return null;
-  let best: ToolResultViewDef | null = null;
-  for (const v of views) {
-    if (typeof v.match === 'string' && v.match === toolName) {
-      if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
-    }
-  }
-  if (!best) {
-    for (const v of views) {
-      if (typeof v.match !== 'string' && v.match.test(toolName)) {
-        if (!best || (v.priority ?? 0) > (best.priority ?? 0)) best = v;
-      }
-    }
-  }
+  const best = toolName ? electToolResultDef(toolName) : null;
   if (!best) return null;
   return best.label !== undefined || best.icon !== undefined
     ? { label: best.label, icon: best.icon }

@@ -200,6 +200,10 @@ describe('会话标题词法（cr-672 下沉：生成面与派生面同口径）
     expect(titleMaterialOf(NL + NL + '  第一行内容  ' + NL + '第二行')).toBe('第一行内容');
     // 全是路径 → 回落首个非空行（消息本身只有路径）
     expect(titleMaterialOf('C:' + BS + 'repo' + BS + 'a.md')).toBe('C:' + BS + 'repo' + BS + 'a.md');
+    // 机制拼装行（【任务书】标记 + 四要素槽行——spawn 首信，cr-1963）不是发言——标题取其后的任务正文；
+    // 用户自己写的【第二次测试】在同一行带正文，不整行匹配标记形态（cr-1963 验收应修 #2）
+    expect(titleMaterialOf('【任务书】' + NL + '- 目标：调研 X' + NL + '调研 X 的现状并给出建议')).toBe('调研 X 的现状并给出建议');
+    expect(titleMaterialOf('【任务书】' + NL + '【回传约定】')).toBe('【任务书】'); // 全是非发言行 → 回落首个非空行（不留空标题）
   });
   it('fallbackTitle / cleanTitle 都从材料行出发；CRLF 不把 CR 留在标题里', () => {
     expect(fallbackTitle('【第二次测试】 ' + CR + NL + CR + NL + '继续')).toBe('【第二次测试】');

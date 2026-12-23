@@ -53,17 +53,26 @@ export function cleanTitle(raw: string): string {
  *  开头（实测 192 个存量会话的派生标题因此全是同一条 C:\\Users\\… 路径） */
 const NON_SPEECH_PREFIX = /^([A-Za-z]:[\\/]|\\\\|\/|@|https?:\/\/)/;
 
+/** 机制拼装的整行标记（spawn 首信任务书块的三种，cr-1963——词表须与
+ *  ac-shell-subagent brief.ts 同步）：不是发言。按词不按形态：用户手写的
+ *  【第二次测试】同为纯【】行，形态上不可分 */
+const MECHANISM_MARK = new Set(['【任务书】', '【回传约定】', '【说明】']);
+
 /**
  * 标题材料行（派生面与回落面共用）：首个「像发言」的非空行——跳过空行、
- * 日期快照行与路径/引用行；全是路径/引用行时回落首个非空行（消息本身只有
+ * 日期快照行、机制拼装行与路径/引用行；全是非发言行时回落首个非空行（消息本身只有
  * 路径 = 标题就给路径，比空标题强）。
  */
 export function titleMaterialOf(text: string): string {
   let fallback = '';
+  let inBrief = false; // 【任务书】块内：到空行为止的「- 标签：」槽行是机制拼装，不是发言
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith(DATE_SNAPSHOT_PREFIX)) continue;
+    if (trimmed === '') { inBrief = false; continue; }
+    if (trimmed.startsWith(DATE_SNAPSHOT_PREFIX)) continue;
     if (fallback === '') fallback = trimmed;
+    if (MECHANISM_MARK.has(trimmed)) { if (trimmed === '【任务书】') inBrief = true; continue; }
+    if (inBrief && /^- [^：]{1,8}：/.test(trimmed)) continue;
     if (NON_SPEECH_PREFIX.test(trimmed)) continue;
     return trimmed;
   }

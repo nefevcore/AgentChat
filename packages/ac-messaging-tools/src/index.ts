@@ -233,7 +233,7 @@ export function apply(ctx: Context) {
   ctx.tools.register({
     name: 'send_agent',
     description:
-      '给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落在用户与你的 1v1 对话里——无论你当前在哪个会话：自会话 / 委托会话 / single 会话），无自动回复；群会话内不可用（对群里的用户说话请用 send_group）。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。',
+      '给另一个 Agent（或自己）发消息。默认异步发出即返回（对方回复会作为新消息送达）；wait=true 是异步发送的语法糖——发起后最多等 timeout_ms 拿回复，超时不影响对方的处理（对方继续跑完，回复迟到时以系统通知注入会话）。虚拟 Agent（如 user）也可投递：消息直达用户本人（落在用户与你的 1v1 对话里——无论你当前在哪个会话：自会话 / 委托会话 / single 会话），无自动回复；群会话内不可用（对群里的用户说话请用 send_group）。已 spawn 的子 Agent id（sub_ 前缀）也可作为目标：消息作为任务消息进入该子 Agent 的会话（限其父投递）。要给既有 Agent 派一项独立任务（它以自己的身份与人设服务）就用本工具——任务自包含写进 message，wait=true 等回执，续问再发；需要按自己的人设 / 工具面塑形一个临时执行者才用 spawn_subagent（只派同壳子 Agent）。',
     parameters: {
       type: 'object',
       properties: {
@@ -279,7 +279,7 @@ export function apply(ctx: Context) {
         const toInfo = subagents?.get(to);
         if (subagents !== undefined && toInfo !== undefined) {
           if (toInfo.parentId !== fromForPair) {
-            return err(`"${to}" 是 Agent "${toInfo.parentId}" 的子 Agent，只接收其父（或经父的 subagent 工具）的任务消息`);
+            return err(`"${to}" 是 Agent "${toInfo.parentId}" 的子 Agent，只接收其父（或经父的 send_subagent 工具）的任务消息`);
           }
           try {
             const r = await subagents.send(to, {
@@ -289,7 +289,7 @@ export function apply(ctx: Context) {
               ...(call.conversationId ? { conversationId: call.conversationId } : {}),
             });
             const hints: Record<string, string> = {
-              started: '已作为新任务消息投递并启动 run——完成回执会回到本会话；正文与结果用 subagent(action="await", subagent_id) 查看',
+              started: '已作为新任务消息投递并启动 run——完成回执会回到本会话；正文与结果用 subagents({subagent_id, timeout_s}) 查看',
               steered: '该子 Agent 正在执行——消息已注入其当前 run 的下一步',
               queued: '该子 Agent 正在执行——消息已排队（当前 run 收束后自动消费）',
             };
