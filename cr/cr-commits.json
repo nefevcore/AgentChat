@@ -1,6 +1,6 @@
 {
- "scannedHead": "94532c09829947d6b13626aa94f6386dd4f83b9f",
- "generatedAt": "2026-12-23T15:28:28.809Z",
+ "scannedHead": "9e7f10ba7fc71d56d83f0f3e78b6b504788b798e",
+ "generatedAt": "2026-12-23T16:27:28.638Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14586,6 +14586,23 @@
     "sha": "88f8df2909349b9a89a520ec2cd15bc8d838367c",
     "date": "2026-12-23",
     "subject": "feat(shell): cr-1974 残余收口——子会话 workdir 物化（shims sandboxWorkdir / sandboxAllowedPaths 第二层读会话快照 workdir，层序 挂载 > 快照 > 显式 security.workdir > files/<id> 与 effectiveConfigOf 同序；不限来由；宿主 workspace-files 树 + readBases 同源读 session.json 快照——子会话 fs 基准与文件树 = 父挂载根，此前 files/<id>）+ 等人超时出账（票扫 close 超龄 pending 提问卡，TTL settings.subagent.ticketWaitingTimeoutMs 缺省 30min，null/0 = 不超时；answerOp 如实回 status）+ 架构档「等人」分叉记档。验收跟进：M1 订阅先于 boot 扫（重启形态 closed 落空 → blocker 永久残留——运行时复现后修 + 两次 boot 用例）；L2 候选只认 ask_questions（审批卡归卡期限）；L1 task/inbound 快照无 workdir 写者措辞纠正（cr-1403 四键不含）；L3 注释。安全边界：快照 workdir 唯一写者 spawnInProcess ← 宿主登记表，用户消息不可达。验证：typecheck 0 / deps 0 / eslint 0 / 定向七包 0 / test:unit 5889"
+   },
+   {
+    "sha": "5fb3982c442a7a9064884700d2e58deb5e62138f",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1974）"
+   }
+  ],
+  "1975": [
+   {
+    "sha": "9e7f10ba7fc71d56d83f0f3e78b6b504788b798e",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1975 登记（#ledger）"
+   },
+   {
+    "sha": "5e70b646fa4aeb33378c95ab8be4721b8d51f14d",
+    "date": "2026-12-24",
+    "subject": "fix(ledger): cr-1975 跨 run 回放带 reasoning——GLM chat template 对无 reasoning_content 的历史 assistant 恒渲染空 <think></think>，累计越多越跳过思考（实验 glm-5.4 K=8：带 6/6 有思考 vs 不带 0/6；全库账本：首 run 零推理 2.6% vs 后续 run 69.4%、黏住 92.1%），且 z.ai 前缀缓存以含 reasoning 序列为键——不带零命中（实验：带 99.6% / 不带 0%）。修：fold pushStep 与 resumeFromFacts 两个回放构造源与 live assistantOf 同形带中立 reasoning 键（有 reasoning 的空正文步不跳；末步让位时 reasoning 随终稿行走——不让位即双发）；provider 边界翻译不动；M4「不回传」裁决撤销（三处设计档随改）。验收：Anthropic 面无签名 reasoning 静默丢弃不 400（既有缺口记档）；补锁末步正文≠终稿不让位。验证：typecheck / deps / eslint 0；定向 480 用例；test:unit 5894（browser-gate 偶红单跑绿）"
    }
   ]
  }
