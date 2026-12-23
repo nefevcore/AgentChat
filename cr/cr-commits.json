@@ -1,6 +1,6 @@
 {
- "scannedHead": "af9dd1ccc019a8f5e4e7ae7e0aac3135b396b4cc",
- "generatedAt": "2026-12-23T02:16:18.440Z",
+ "scannedHead": "ee59293de9b95c3efbe6cd6483036c6ea594dc8e",
+ "generatedAt": "2026-12-23T02:29:57.194Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13250,6 +13250,11 @@
     "sha": "af9dd1ccc019a8f5e4e7ae7e0aac3135b396b4cc",
     "date": "2026-12-23",
     "subject": "chore(cr): 台账 cr-1955 登记（#webui →cr-1869）——根因 / 改动面 / 否决备选 / 验证见 cr/logs/cr-1955.md"
+   },
+   {
+    "sha": "b42c452358571609f25cc9779f61bc72c41bec38",
+    "date": "2026-12-23",
+    "subject": "fix(webui): cr-1956 AuxActivityBar 动作簇移栏顶 + 收起态两钮均隐藏占位；toggleAuxMaximized 收起态 no-op。用户裁决（承 cr-1955）：收起态孤零一个「占满」钮突兀——与「收起」同隐藏；簇改栏顶（面板头部动作在上，符合操作习惯；钮序收起 → 占满）。uiStore：cr-1869 的「收起态点占满 = 隐式展开」随入口不可见而退役，但不能只删 openAux——收起态翻标志后 closeAux 走不到 auxVisible 下降沿、标志悬空成不可达态、下次 rail 直开意外铺满（测试实锤），改入口守卫 if (!auxVisible) return。测试三例改自洽（不再依赖跨用例残留的隐式展开态）。文档：ui-rows-and-slots 头部状态行 + .dsh webui-style 占满态条目。验证：layout 包 52 用例全绿；eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 5738/5739（agent-settings-panel Transition 离场并发抖动，单跑 53/53 绿、与本改动无关）；成对构建 + 真机四态对照：簇在栏顶 @4/@46、选区钮恒 273/317/361/405/449/493、两钮收起态 hidden 点击被拒、占满 ⇄ 还原 + 收起正常、console 零错误"
    }
   ],
   "1870": [
@@ -14277,6 +14282,33 @@
     "sha": "843cc6616f0745ed94848b1354a196df6072982e",
     "date": "2026-12-23",
     "subject": "fix(webui): cr-1955 AuxActivityBar 栏底「收起」钮常驻占位——展开 / 收起不再让选区钮居中漂移。根因：「收起」钮 v-if 只在展开态挂载，选区钮簇 flex:1 居中的参照是「栏高 − 栏底簇」余下空间，栏底两态差一钮（42px）致居中点整体上移 21px（真机 208 → 187）。修法：去 v-if、收起态 visibility:hidden（常驻占位——退出 Tab 序 / 命中 / 无障碍树，语义仍是收起态无可收），栏底簇高度两态恒定。验证：eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 645 文件 5739 用例全绿；成对构建（改动只进宿主 main bundle，通道 rev 不变）+ 真机 1280×720 三态对照：选区钮恒 187/231/275/319/363/407、收起态点隐藏钮被拒、展开态收起正常、console 无新增错误"
+   },
+   {
+    "sha": "ee59293de9b95c3efbe6cd6483036c6ea594dc8e",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1956 登记（#webui →cr-1955）——裁决 / 悬空标志根因 / 测试重排 / 真机复核见 cr/logs/cr-1956.md"
+   },
+   {
+    "sha": "b42c452358571609f25cc9779f61bc72c41bec38",
+    "date": "2026-12-23",
+    "subject": "fix(webui): cr-1956 AuxActivityBar 动作簇移栏顶 + 收起态两钮均隐藏占位；toggleAuxMaximized 收起态 no-op。用户裁决（承 cr-1955）：收起态孤零一个「占满」钮突兀——与「收起」同隐藏；簇改栏顶（面板头部动作在上，符合操作习惯；钮序收起 → 占满）。uiStore：cr-1869 的「收起态点占满 = 隐式展开」随入口不可见而退役，但不能只删 openAux——收起态翻标志后 closeAux 走不到 auxVisible 下降沿、标志悬空成不可达态、下次 rail 直开意外铺满（测试实锤），改入口守卫 if (!auxVisible) return。测试三例改自洽（不再依赖跨用例残留的隐式展开态）。文档：ui-rows-and-slots 头部状态行 + .dsh webui-style 占满态条目。验证：layout 包 52 用例全绿；eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 5738/5739（agent-settings-panel Transition 离场并发抖动，单跑 53/53 绿、与本改动无关）；成对构建 + 真机四态对照：簇在栏顶 @4/@46、选区钮恒 273/317/361/405/449/493、两钮收起态 hidden 点击被拒、占满 ⇄ 还原 + 收起正常、console 零错误"
+   },
+   {
+    "sha": "0fe6f2a29922ce4017986815eb69ebd950ed63e4",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1955 功能提交 + 台账提交）"
+   }
+  ],
+  "1956": [
+   {
+    "sha": "ee59293de9b95c3efbe6cd6483036c6ea594dc8e",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1956 登记（#webui →cr-1955）——裁决 / 悬空标志根因 / 测试重排 / 真机复核见 cr/logs/cr-1956.md"
+   },
+   {
+    "sha": "b42c452358571609f25cc9779f61bc72c41bec38",
+    "date": "2026-12-23",
+    "subject": "fix(webui): cr-1956 AuxActivityBar 动作簇移栏顶 + 收起态两钮均隐藏占位；toggleAuxMaximized 收起态 no-op。用户裁决（承 cr-1955）：收起态孤零一个「占满」钮突兀——与「收起」同隐藏；簇改栏顶（面板头部动作在上，符合操作习惯；钮序收起 → 占满）。uiStore：cr-1869 的「收起态点占满 = 隐式展开」随入口不可见而退役，但不能只删 openAux——收起态翻标志后 closeAux 走不到 auxVisible 下降沿、标志悬空成不可达态、下次 rail 直开意外铺满（测试实锤），改入口守卫 if (!auxVisible) return。测试三例改自洽（不再依赖跨用例残留的隐式展开态）。文档：ui-rows-and-slots 头部状态行 + .dsh webui-style 占满态条目。验证：layout 包 52 用例全绿；eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 5738/5739（agent-settings-panel Transition 离场并发抖动，单跑 53/53 绿、与本改动无关）；成对构建 + 真机四态对照：簇在栏顶 @4/@46、选区钮恒 273/317/361/405/449/493、两钮收起态 hidden 点击被拒、占满 ⇄ 还原 + 收起正常、console 零错误"
    }
   ]
  }
