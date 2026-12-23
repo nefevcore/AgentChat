@@ -1981,4 +1981,11 @@
 - 【cr-1960 2026-12-23 write 版本保护死锁修复：read 过的文件被命令/外部删除后 write 永久被拒（拒绝指引「重新 read」对已不存在的文件必 ENOENT、票据永不刷新，只能绕 pwsh 落盘）——check 在磁盘无此文件时作废票据、按新建放行（cr-1653 后继）】
 - 【cr-1961 2026-12-23 aux rail 面板 order 不生效（真机实锤：声明序 15/17/20/24/30/35/40 实际渲染 35/24/17/20/30/15/40）——追根因修复】
 - 【cr-1962 2026-12-23 aux rail 选区序重编排：三层分组——会话运行时（运行跟踪/文件编辑/System Prompt）→ 资源监视（Token 用量/模型额度）→ 全局配置与上下文参考（定时/工作区/网络搜索/群信息）；组间距 10 留插入位，条件可见选区退到参考组不抢监视位】
+- 【cr-1963 2026-12-23 默认编排能力 P0：spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）+ 指引段按任务类别分级（GUIDELINES_SUBAGENT / DEFAULT_GUIDANCE 并源 ac-run-code-core）+ 并发上限 maxConcurrent（声明面 number 字段 + 达上限 spawn 以 ok 结果报 busy 不排队）】
+- 【cr-1964 2026-12-23 cr-1963 验收应修：派生标题跳过 spawn 任务书拼装行（MECHANISM_MARK 词表 + 块内槽行）+ tool-catalog 重生成 --tags subagent,prompt】
+- 【cr-1965 2026-12-23 cr-1963 后续 CR-A：subagent 工具按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留别名）+ spawn tools 参数升级（行 id ∨ 工具名；{exclude} 减法——faceOfConfig 单源加减法、filterSpawnTools 新词法、快照保持 string[] 就地求值）+ 调用形态词全仓同步（DEFAULT_GUIDANCE / GUIDELINES / run_code 步简述 / 测试 / 文档）+ 顺手项（SLOT_KEYS 派生 / trim / 闸位序 / 账本首行断言 / maxConcurrent 描述）】
+- 【cr-1966 2026-12-23 cr-1965 前端五处按名键控补齐：result-view 四名注册 / toolLabel 友好名+摘要 / toolIcon / ToolMessage 错误白名单 / run_code 描述；F2 畸形 include 记档 --tags subagent,webui】
+- 【cr-1967 2026-12-23 前端工具卡错误态渲染由卡自述（def.renderOnError）取代 ToolMessage 工具名白名单；result-view 四解析面 election 并源；subagent 族摘要逻辑新旧名共用 --tags webui,subagent】
+- 【cr-1968 2026-12-23 执行者角色库（executor，Agent 自生长）：files/<agentId>/executors/<name>.md 角色模板（frontmatter name/description/tools/model/skills + 正文 system）——纯库 ac-executor-core（js-yaml frontmatter 解析 / 校验 / 序列化 / 目录扫描）+ ac-shell-subagent 注册表（扫描 + 指纹缓存 + 原子写）、spawn_subagent 增 executor 参数（与 target 互斥；角色为底、显式参数完全替代；快照就地求值）、define_executor / forget_executor 工具（同名直接覆盖）、loop/before-run 目录指纹注入 <available_executors>（ac-skill cr-1249 同构锚）+ EXECUTORS 空段（384）+ 指引补句】
+- 【cr-1969 2026-12-23 spawn_subagent target 形态退役（向既有 Agent 派任务统一经 send_agent；spawnToTarget / session.register 登记面 / 快照贯通 snapshotMetaOf 整链删除）+ 递归闸归位（撤 cr-762「subagent 行恒拒」补丁——子面可见 spawn_subagent，maxDepth 闸从 target 路径移至同壳 spawnInProcess 入口：按 replyConversation 上溯 subagent 会话链计深度）+ GUIDELINES_SUBAGENT 深度感知（per-run provider 按会话深度出文案：顶层全文 / 子未到底加层数提示 / 到底替换为「不可再派」）】
 
