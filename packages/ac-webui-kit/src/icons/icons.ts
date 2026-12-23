@@ -118,6 +118,8 @@ import IconWrapText from '~icons/lucide/wrap-text';
 import IconChartPie from '~icons/lucide/chart-pie';
 // 定时任务象形（aux timers 选区 rail 按钮）
 import IconAlarmClock from '~icons/lucide/alarm-clock';
+// 模型额度象形（aux quota 选区 rail 按钮，cr-1959）
+import IconGauge from '~icons/lucide/gauge';
 // System Prompt 象形（会话头按钮 + aux prompt 选区 rail——两入口统一；
 // 卷轴文书 = 行为准则/设定的经典隐喻，与 file-* 文件族拉开区分）
 import IconScrollText from '~icons/lucide/scroll-text';
@@ -292,6 +294,8 @@ export const iconMap: Record<string, Component> = {
   'chart-pie': IconChartPie,
   // 定时任务象形（aux timers 选区 rail 按钮）
   'alarm-clock': IconAlarmClock,
+  // 模型额度象形（aux quota 选区 rail 按钮，cr-1959）
+  'gauge': IconGauge,
   // System Prompt 象形（会话头按钮 + aux prompt 选区 rail）
   'scroll-text': IconScrollText,
   // run_code 程序卡象形（toolIcon.ts 引用）

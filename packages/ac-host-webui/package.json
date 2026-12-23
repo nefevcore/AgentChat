@@ -38,6 +38,7 @@
     "ac-ollama-completions": "workspace:*",
     "ac-openai-completions": "workspace:*",
     "ac-post-office": "workspace:*",
+    "ac-quota": "workspace:*",
     "ac-rowset-core": "workspace:*",
     "ac-text-budget": "workspace:*",
     "ac-timer-core": "workspace:*",

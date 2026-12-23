@@ -46,6 +46,7 @@ import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, read
 import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, MODEL_WINDOWS_FILE, archiveMaxTokensOfConvSettings, effectiveModelWindow, parseLearnedWindows, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
+import { checkQuota, QuotaCheckError } from 'ac-quota'; // 额度 / 余额查询纯库（cr-1959：quota/check RPC——池条目 + 凭据侧信道喂适配器）
 import { normalizePoolModels, poolFallbackRef, splitModelRef } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）+ 模型引用拆分 / 池回落（仪表分母的模型解析，cr-1876）
 import { AnthropicCompletions } from 'ac-anthropic-completions';
 import { GeminiCompletions } from 'ac-gemini-completions';
@@ -1552,6 +1553,33 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   (reconcileTimer as { unref?: () => void }).unref?.();
 }
 
+/** 模型额度 / 余额（cr-1959）：宿主按 config.llmProviders 枚举连接，凭据走池侧信道
+ *  POOL:<名>（与 llm/models 同源），喂 ac-quota 适配器归一化。参数 provider 可选（指定
+ *  连接）；不传 = 全部可识别连接并行查，单条失败收敛为 status=error（前端按三态呈现，
+ *  失败不当零）。 */
+function registerQuota(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
+  const creds = createPoolCredentials(deps.dataRoot);
+  web.registerRpc('quota/check', async (params) => {
+    const p = obj(params);
+    const config = ctx.get('config') as PoolConfigFace | undefined;
+    if (config === undefined) throw new Error('config 服务未装配——连接池不可读');
+    const pool = config.get<Record<string, unknown>>('llmProviders') ?? {};
+    const entries = Object.entries(pool)
+      .filter(([name, e]) => !name.startsWith('$') && e !== null && typeof e === 'object' && !Array.isArray(e))
+      .map(([name, e]) => {
+        const base = (e as { base_url?: unknown }).base_url;
+        return { name, baseUrl: typeof base === 'string' ? base : undefined };
+      });
+    const credentials = { getGlobal: (k: string) => creds.get(k.replace(/^pool:/i, 'POOL:')) };
+    try {
+      return await checkQuota({ pool: entries, credentials, provider: optStr(p.provider) });
+    } catch (err) {
+      if (err instanceof QuotaCheckError) throw new Error(err.message);
+      throw err;
+    }
+  });
+}
+
 /** 一批注册（web-api 行装配时调用） */
 export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   registerTimers(web, ctx);
@@ -1565,6 +1593,7 @@ export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): 
   registerWorkspace(web, deps);
   registerPlugin(web, ctx, deps);
   registerLlm(web, ctx, deps);
+  registerQuota(web, ctx, deps);
   registerRunsFace(web, ctx, deps);
 }
 

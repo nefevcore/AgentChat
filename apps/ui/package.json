@@ -34,6 +34,7 @@
     "ac-client-ui-llm-pool": "workspace:*",
     "ac-client-ui-onboarding": "workspace:*",
     "ac-client-ui-plugin-registry": "workspace:*",
+    "ac-client-ui-quota": "workspace:*",
     "ac-client-ui-remote": "workspace:*",
     "ac-client-ui-renderer": "workspace:*",
     "ac-client-ui-run-code": "workspace:*",

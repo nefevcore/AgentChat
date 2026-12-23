@@ -16,6 +16,7 @@ import * as ac_client_ui_jobs_client_api_ns from 'ac-client-ui-jobs/client/api';
 import * as ac_client_ui_layout_client_api_ns from 'ac-client-ui-layout/client/api';
 import * as ac_client_ui_llm_pool_client_api_ns from 'ac-client-ui-llm-pool/client/api';
 import * as ac_client_ui_plugin_registry_client_api_ns from 'ac-client-ui-plugin-registry/client/api';
+import * as ac_client_ui_quota_client_api_ns from 'ac-client-ui-quota/client/api';
 import * as ac_client_ui_renderer_client_api_ns from 'ac-client-ui-renderer/client/api';
 import * as ac_client_ui_search_pool_client_api_ns from 'ac-client-ui-search-pool/client/api';
 import * as ac_client_ui_settings_client_api_ns from 'ac-client-ui-settings/client/api';
@@ -40,6 +41,7 @@ export function sharedModules(): Record<string, unknown> {
     'ac-client-ui-layout/client/api': ac_client_ui_layout_client_api_ns,
     'ac-client-ui-llm-pool/client/api': ac_client_ui_llm_pool_client_api_ns,
     'ac-client-ui-plugin-registry/client/api': ac_client_ui_plugin_registry_client_api_ns,
+    'ac-client-ui-quota/client/api': ac_client_ui_quota_client_api_ns,
     'ac-client-ui-renderer/client/api': ac_client_ui_renderer_client_api_ns,
     'ac-client-ui-search-pool/client/api': ac_client_ui_search_pool_client_api_ns,
     'ac-client-ui-settings/client/api': ac_client_ui_settings_client_api_ns,

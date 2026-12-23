@@ -133,7 +133,7 @@ describe('webui-v3 切片② · 全量通（真基座文档 30 行）', () => {
 
     const wire = await (await fetch(base + '/api/ui/wire')).json() as { rows: { id: string; isolated: boolean; entry?: string }[] };
     const loadable = wire.rows.filter((r) => !r.isolated && r.entry !== undefined).length;
-    expect(loadable).toBe(30); // 全量通前置：宿主侧 30 行全进 wire（cr-1778 退役 run-nodes）
+    expect(loadable).toBe(31); // 全量通前置：宿主侧 31 行全进 wire（cr-1778 退役 run-nodes；cr-1959 增 quota）
 
     const result = await bootUiClientV3({
       fetchWire: async () => (await (await fetch(base + '/api/ui/wire')).json()) as never,

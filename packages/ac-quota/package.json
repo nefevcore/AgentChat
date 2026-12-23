@@ -1,0 +1,21 @@
+{
+  "name": "ac-quota",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "模型额度 / 余额查询纯库：按连接池条目查 DeepSeek / MiniMax / 智谱 的余额与订阅窗口用量，归一化为 QuotaDoc（cr-1957 立、cr-1959 降为纯库——消费方 = 宿主 quota/check RPC）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

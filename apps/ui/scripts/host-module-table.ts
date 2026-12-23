@@ -21,6 +21,7 @@ export const HOST_MODULE_SPECS: readonly string[] = Object.freeze([
   "ac-client-ui-layout/client/api",
   "ac-client-ui-llm-pool/client/api",
   "ac-client-ui-plugin-registry/client/api",
+  "ac-client-ui-quota/client/api",
   "ac-client-ui-renderer/client",
   "ac-client-ui-renderer/client/api",
   "ac-client-ui-search-pool/client/api",

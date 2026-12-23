@@ -736,6 +736,9 @@ importers:
       ac-client-ui-plugin-registry:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-plugin-registry
+      ac-client-ui-quota:
+        specifier: workspace:*
+        version: link:../../packages/ac-client-ui-quota
       ac-client-ui-remote:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-remote
@@ -1574,6 +1577,37 @@ importers:
       ac-client-ui-settings:
         specifier: workspace:*
         version: link:../ac-client-ui-settings
+      vue:
+        specifier: ^3.4.0
+        version: 3.5.41(typescript@5.9.3)
+    devDependencies:
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-client-ui-quota:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      '@agentchat/webui-kit':
+        specifier: workspace:*
+        version: link:../ac-webui-kit
+      ac-client-runtime:
+        specifier: workspace:*
+        version: link:../ac-client-runtime
+      ac-client-ui-layout:
+        specifier: workspace:*
+        version: link:../ac-client-ui-layout
+      ac-client-ui-settings:
+        specifier: workspace:*
+        version: link:../ac-client-ui-settings
+      ac-quota:
+        specifier: workspace:*
+        version: link:../ac-quota
       vue:
         specifier: ^3.4.0
         version: 3.5.41(typescript@5.9.3)
@@ -2903,6 +2937,9 @@ importers:
       ac-post-office:
         specifier: workspace:*
         version: link:../ac-post-office
+      ac-quota:
+        specifier: workspace:*
+        version: link:../ac-quota
       ac-rowset-core:
         specifier: workspace:*
         version: link:../ac-rowset-core
@@ -3488,6 +3525,12 @@ importers:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-quota:
+    devDependencies:
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
