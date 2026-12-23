@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T17:06:05.125Z",
+  "generatedAt": "2026-12-23T18:08:38.627Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -3207,7 +3207,7 @@
           },
           "ticket": {
             "type": "string",
-            "description": "查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）"
+            "description": "查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers + lineage（children 直接子票 / waiting_downstream 子孙票上的等人——<active_tickets> 行尾「↑ 票」「下游等人」的全 id 形态）；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）"
           }
         }
       },

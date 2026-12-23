@@ -14,6 +14,12 @@
 // pending，closed 事件走既有订阅出账）。
 // cr-1976 2026-12-24 第二批 B：onChange 落盘回调——persist 是全部写方法的单一落盘口，rename 成功后
 // 恰一次回调（对账补结 / 等人出账等账面修正同样上报），service 据此 emit tasks/updated；写失败零回调。
+// cr-1978 2026-12-24 第二批 A：等人沿链可见——读侧 lineage 派生（childrenOf / descendantsOf / downstreamBlockersOf：
+// blocker 只住在等待边所在的票上，祖先视图是投影不复写；active() 置顶扩「下游等人」）；等人对账 reconcileInteractions
+//（interactions.jsonl 才是等人的账本、帧是通知：盘上 pending 而票无 blocker 补开、票有 blocker 而记录非 pending 去陈，
+// 走 onInteraction 同一入账函数）；停滞判定 stallCandidates / settleStalled（会话级事实判据：在飞 ∧ 无 run-end ∧
+// 无 blocker ∧ 无 inbox 恢复标记 ∧ 不在飞 ∧ 票龄下界 ∧ 连续两拍 → 显式 settle failed；判据住本模块、读面经 ports
+// 注入、两拍表与通知住 service；ac-ticket-core 零改动）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -30,6 +36,8 @@ import {
   type RunSettledFrame,
   type RunStartedFrame,
   type Ticket,
+  type TicketBlocker,
+  type TicketDispatch,
   type TicketParent,
   type TicketScope,
   type TicketUpdate,
@@ -42,6 +50,53 @@ export type TicketChangeKind = 'registered' | 'run-started' | 'settled' | 'inter
 export interface TicketChange {
   ticketId: string;
   kind: TicketChangeKind;
+}
+
+/** lineage 向下遍历的深度上限（与 spawnChainDepth / leadConversationOf 同 guard 16——防坏数据成环；visited 另兜底） */
+const LINEAGE_DEPTH_MAX = 16;
+/** 停滞判定的票龄下界（cr-1978，与扫拍同值）：让过 deliver 异步段（register → inboxStore）；续票的新派活没有自己的时刻，该窗口由连续两拍覆盖 */
+export const TICKET_STALL_MIN_AGE_MS = 60_000;
+
+/** 下游等人：后代票上的一条 blocker 连同所在票（<active_tickets>「下游等人」与 subagents({ticket}) lineage 的投影单元） */
+export type DownstreamBlocker = TicketBlocker & { ticketId: string };
+
+/** 停滞判定的读面（service 按拍注入；任一缺席 = 未知，不判） */
+export interface StallPorts {
+  /** 会话是否本壳任务（非 → 不判：其余读面都是本壳会话域的） */
+  isInProcessTask(conversationId: string): boolean;
+  /** 会话是否在飞（conversation.isRunActive，首步之前即准）；undefined = 读面缺席 */
+  isRunActive(conversationId: string): boolean | undefined;
+  /** inbox 在途标记 (cid, requestId)：true = 恢复面会续跑（串行恢复可能未轮到）；undefined = 读面缺席 / 读失败 */
+  inboxMarkedOf(conversationId: string, requestId: string): boolean | undefined;
+  /** 账本 run-end 事实（与 reconcile 同读面）；抛错 = 读失败 */
+  runEndsOf(conversationId: string): RunEndFact[];
+}
+
+/** 停滞候选（连续两拍成立后由 service 调 settleStalled 收口；本面无状态） */
+export interface StallCandidate {
+  ticket: Ticket;
+  dispatch: TicketDispatch;
+}
+
+/** lineage 边：t 是 id 的直接子票（parent.kind 'agent' ∧ parent.ticketId === id——子开孙） */
+const isChildOf = (t: Ticket, id: string): boolean => t.parent?.kind === 'agent' && t.parent.ticketId === id;
+
+/** 快照上沿 lineage 边向下收集（按层 BFS；深度上限 LINEAGE_DEPTH_MAX + visited 防环——环 / 自指不死循环） */
+function descendantsIn(all: readonly Ticket[], ticketId: string): Ticket[] {
+  const out: Ticket[] = [];
+  const seen = new Set<string>([ticketId]);
+  let frontier: string[] = [ticketId];
+  for (let depth = 0; depth < LINEAGE_DEPTH_MAX && frontier.length > 0; depth++) {
+    const next: string[] = [];
+    for (const t of all) {
+      if (seen.has(t.ticketId) || !frontier.some((id) => isChildOf(t, id))) continue;
+      seen.add(t.ticketId);
+      out.push(t);
+      next.push(t.ticketId);
+    }
+    frontier = next;
+  }
+  return out;
 }
 
 /** 派活 requestId 词形：'spawn-' + 子会话 uuid（同壳任务一派活一会话；首信 deliver 的 requestId 同值——stop 整票时未起 run 的 removeQueued 以它为队列条目 id） */
@@ -98,12 +153,32 @@ export class TicketStore {
     return hit?.ticketId;
   }
 
+  /** 直接子票（lineage 边，子开孙） */
+  childrenOf(ticketId: string): Ticket[] {
+    return this.table.toJSON().filter((t) => isChildOf(t, ticketId));
+  }
+
+  /** 全部后代票（子 → 孙 → …）——lead 票的下游视图，只读派生不改票文件 */
+  descendantsOf(ticketId: string): Ticket[] {
+    return descendantsIn(this.table.toJSON(), ticketId);
+  }
+
+  /** 下游等人 = 各后代票 blockers 的并集（带所在票 id）——等人沿链可见的派生面（cr-1978 A1） */
+  downstreamBlockersOf(ticketId: string): DownstreamBlocker[] {
+    return this.descendantsOf(ticketId).flatMap((t) => t.blockers.map((b) => ({ ...b, ticketId: t.ticketId })));
+  }
+
   /** 在飞 / 等人票（<active_tickets> 注入的候选集）：working / recoverable，或收束后仍等人（blockers 非空——
-   *  cr-1613 等人是会话的待办事实，run 收束不出账；子提问即收束，不计就看不到等人）；等人置顶、新→旧 */
+   *  cr-1613 等人是会话的待办事实，run 收束不出账；子提问即收束，不计就看不到等人），或下游等人（子孙票上有
+   *  blocker——sub-worker 等人的 blocker 落在子票、lead 票自身恒空，cr-1978；cancelled 仍排除）；等人（含下游）置顶、新→旧。
+   *  下游计数在一份快照上派生（toJSON 是深拷贝——不为每张票再快照一次） */
   active(): Ticket[] {
-    return this.table.toJSON()
-      .filter(isTicketActive) // 谓词并源 ac-ticket-core（cr-1976）
-      .sort((a, b) => Number(b.blockers.length > 0) - Number(a.blockers.length > 0) || b.createdAt - a.createdAt);
+    const all = this.table.toJSON();
+    const downstream = new Map(all.map((t) => [t.ticketId, descendantsIn(all, t.ticketId).reduce((n, d) => n + d.blockers.length, 0)] as const));
+    const waiting = (t: Ticket): boolean => t.blockers.length > 0 || (downstream.get(t.ticketId) ?? 0) > 0;
+    return all
+      .filter((t) => isTicketActive(t) || (t.status !== 'cancelled' && (downstream.get(t.ticketId) ?? 0) > 0)) // 在飞谓词并源 ac-ticket-core（cr-1976）
+      .sort((a, b) => Number(waiting(b)) - Number(waiting(a)) || b.createdAt - a.createdAt);
   }
 
   register(input: Omit<RegisterInput, 'scope'>): Ticket {
@@ -179,6 +254,80 @@ export class TicketStore {
       this.persist(this.table.get(ticket.ticketId)!, 'settled');
       settled++;
     }
+    return settled;
+  }
+
+  /**
+   * 等人对账（cr-1978 A2——帧是通知不是账本，interactions.jsonl 才是等人的账本）：候选会话 = 非 cancelled 票的
+   * 非 cancelled 派活的会话（attribute 口径不限在飞）。对每个会话 cid：open = openOf(cid)（盘上 pending 交互 id 集；
+   * undefined = durable 行缺席 / 读失败 → 不判）；have = 该会话派活持有的 blockers。加缺（open − have：硬杀落在
+   * store.append 与 emit 之间 / 存量票）→ onInteraction(opened)，与帧路径同一入账函数、归属不另写；去陈（have − open：
+   * 记录非 pending 或缺席——仍 pending 必在 open 里；关事件丢失后 cr-1974 扫不处理，永不自愈）→ onInteraction(closed)。
+   * 账面修正不投通知（cr-1973 裁决 2 同口径）。返回本拍变更条数。
+   */
+  reconcileInteractions(openOf: (conversationId: string) => ReadonlySet<string> | undefined): number {
+    const all = this.table.toJSON();
+    const cidOf = new Map<string, string>();
+    for (const t of all) for (const d of t.dispatches) cidOf.set(d.requestId, d.conversationId);
+    const haveByConv = new Map<string, Set<string>>();
+    for (const t of all) {
+      for (const b of t.blockers) {
+        const cid = cidOf.get(b.requestId);
+        if (cid === undefined) continue;
+        const set = haveByConv.get(cid) ?? new Set<string>();
+        set.add(b.interactionId);
+        haveByConv.set(cid, set);
+      }
+    }
+    const cids = new Set<string>();
+    for (const t of all) {
+      if (t.status === 'cancelled') continue;
+      for (const d of t.dispatches) if (d.outcome !== 'cancelled') cids.add(d.conversationId);
+    }
+    let changed = 0;
+    for (const cid of cids) {
+      const open = openOf(cid);
+      if (open === undefined) continue;
+      const have = haveByConv.get(cid);
+      for (const interactionId of open) {
+        if (!have?.has(interactionId) && this.onInteraction({ phase: 'opened', interactionId, key: cid })) changed++;
+      }
+      for (const interactionId of have ?? []) {
+        if (!open.has(interactionId) && this.onInteraction({ phase: 'closed', interactionId })) changed++;
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * 停滞候选（cr-1978——会话级事实判据，不猜）：在飞派活 ∧ 本壳任务 ∧ 该派活无 blocker（等人不是 stall）∧ 会话不在飞
+   *（isRunActive false——true = 慢思考 / 长工具 / 首步前，不判）∧ inbox 无恢复标记（标记在场 = 恢复面会续跑，串行恢复
+   * 可能未轮到）∧ 票龄过下界 ∧ 账本无该 run 的 run-end（有则 reconcile 已处理）。任一读面缺席（undefined）/ 读抛错
+   * → 不判（宁漏不误）。两拍确认由调用方持表——本面无状态。
+   */
+  stallCandidates(ports: StallPorts, now: number = Date.now()): StallCandidate[] {
+    const out: StallCandidate[] = [];
+    for (const { ticket, dispatch } of this.table.inFlightDispatches()) {
+      const cid = dispatch.conversationId;
+      if (!ports.isInProcessTask(cid) || ticket.blockers.some((b) => b.requestId === dispatch.requestId)) continue;
+      // 读面缺席（undefined）与「在飞」同样不判：!== false 覆盖 true / undefined
+      if (ports.isRunActive(cid) !== false) continue;
+      if (ports.inboxMarkedOf(cid, dispatch.requestId) !== false) continue;
+      if (now - ticket.createdAt <= TICKET_STALL_MIN_AGE_MS) continue;
+      let ends: RunEndFact[];
+      try { ends = ports.runEndsOf(cid); } catch { continue; }
+      const end = dispatch.runId !== undefined
+        ? ends.find((e) => e.run === dispatch.runId)
+        : firstRunEndOf(ends, dispatch.requestId, ticket.createdAt);
+      if (end === undefined) out.push({ ticket, dispatch });
+    }
+    return out;
+  }
+
+  /** 停滞收口（cr-1978）：显式 settle failed + reason（看护超时同形）→ 票面五态收口（recoverable / 仍有在飞则 working）；已收口 → null 不落盘 */
+  settleStalled(requestId: string, reason: string): DispatchSettled | null {
+    const settled = this.table.settle(requestId, reason);
+    if (settled !== null) this.persist(this.table.get(settled.ticketId)!, 'settled');
     return settled;
   }
 
@@ -281,18 +430,35 @@ export function firstLineOf(text: string): string {
   return text.split('\n')[0] ?? '';
 }
 
+/** 停滞原因（票面 reason + 通知正文，「停滞：」起）：已绑 → 该 run 未闭合且不可续跑；未绑 → 派活未起 run 且信封不在恢复面 */
+export function stallReasonOf(candidate: StallCandidate): string {
+  const runId = candidate.dispatch.runId;
+  return runId !== undefined
+    ? '停滞：run ' + runId + ' 未闭合且不可续跑（会话不在飞、无恢复标记、无待人）'
+    : '停滞：派活未起 run 且信封不在恢复面（会话不在飞、无恢复标记）';
+}
+
 /** <active_tickets> 块（cr-1970 D）：每票一行「末 8 位 · status · decision 首行 · 在飞 / 等人」（等人 = 该票派活
- *  会话上未关闭的提问，cr-1973 接账）；无在飞 / 等人票 → 空串（不注入） */
-export function renderActiveTickets(tickets: readonly Ticket[]): string {
+ *  会话上未关闭的提问，cr-1973 接账），尾注按需（cr-1978）：子票「↑ 票 <末 8 位>」来处；「下游等人 N（子票 …）」
+ *  = 后代票上的待答提问（downstreamBlockersOf 注入，缺省不派生）；recoverable「最近结局 failed（reason ?? finish
+ *  前 80 字）」——不按 reason 前缀特判。无在飞 / 等人票 → 空串（不注入） */
+export function renderActiveTickets(tickets: readonly Ticket[], downstreamBlockersOf?: (ticketId: string) => readonly DownstreamBlocker[]): string {
   if (tickets.length === 0) return '';
+  const tail8 = (id: string): string => id.slice(-8);
   const lines = tickets.map((t) => {
     const inFlight = t.dispatches.filter((d) => d.outcome === undefined).length;
     const decision = firstLineOf(t.decision).slice(0, 80);
-    return '- 票 ' + t.ticketId.slice(-8) + ' · ' + t.status + ' · ' + decision + ' · 在飞 ' + inFlight + ' / 等人 ' + t.blockers.length;
+    const downstream = downstreamBlockersOf?.(t.ticketId) ?? [];
+    const failed = t.status === 'recoverable' ? t.dispatches.filter((d) => d.round === t.round && d.outcome === 'failed').at(-1) : undefined;
+    const why = failed?.reason ?? failed?.finish;
+    return '- 票 ' + tail8(t.ticketId) + ' · ' + t.status + ' · ' + decision + ' · 在飞 ' + inFlight + ' / 等人 ' + t.blockers.length
+      + (t.parent?.kind === 'agent' ? ' · ↑ 票 ' + tail8(t.parent.ticketId) : '')
+      + (downstream.length > 0 ? ' · 下游等人 ' + downstream.length + '（子票 ' + [...new Set(downstream.map((b) => tail8(b.ticketId)))].join('、') + '）' : '')
+      + (why !== undefined ? ' · 最近结局 failed（' + why.slice(0, 80) + '）' : '');
   });
   return [
     '<active_tickets>',
-    '本 Agent 派出的在飞 / 等人票（子会话不注入；等人 = 派活会话有提问待答——subagents({subagent_id}) 看提问、send_subagent（answers）代答；同票其他派活与阶段产出可经 subagents({ticket}) 查询，整票取消 stop_subagent({ticket})）：',
+    '本 Agent 派出的在飞 / 等人票（子会话不注入；等人 = 派活会话有提问待答——subagents({subagent_id}) 看提问、send_subagent（answers）代答；等人也可能在子 / 孙票上——行尾「↑ 票」是来处、「下游等人 N」是子孙票上的待答提问，沿 ↑ 找到发起提问的子会话用 send_subagent({subagent_id, answers}) 代答；同票其他派活与阶段产出可经 subagents({ticket}) 查询，整票取消 stop_subagent({ticket})）：',
     ...lines,
     '</active_tickets>',
   ].join('\n');

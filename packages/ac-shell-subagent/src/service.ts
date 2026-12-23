@@ -23,6 +23,10 @@
 // 代答落空不再报 answered）。
 // cr-1976 2026-12-24 第二批 B：TicketStore.onChange → emit tasks/updated（壳 boot 旁带成 event 帧；宿主读面
 // tasks/list | tasks/get 盘直读为权威——帧只决定前端何时重拉）。
+// cr-1978 2026-12-24 第二批 A：等人沿链可见（<active_tickets> 子票「↑ 票」/「下游等人 N」尾注，subagents({ticket}) 加
+// lineage）、等人对账 reconcileTicketInteractions（durable-interaction 行 list({state:'pending', key}) 对账，账面逻辑住
+// ./tickets.ts）、停滞判定 sweepStalls（inbox / isRunActive 读面按拍注入 + 连续两拍表 stallSeen + 直投顶层 lead）；
+// 同拍序 reconcile → interactions → expire → stall（boot + 60s，订阅之后）。
 // ============================================================
 import { widenToolsForGating } from 'ac-agents';
 import { usageOf, type DispatchSettled, type RunFinish, type TicketUpdate } from 'ac-ticket-core';
@@ -43,7 +47,7 @@ import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH, DEFAULT_TICKET_WAITING_TIMEO
 import { briefOf, renderTaskBrief, type TaskBrief } from './brief.ts';
 import { ExecutorRegistry } from './executors.ts';
 import { deriveProgress, type SubagentProgress } from './progress.ts';
-import { TicketStore, firstLineOf, hash16, parentOf, renderActiveTickets, spawnRequestId, ticketAnchorFile, type RunEndFact } from './tickets.ts';
+import { TicketStore, firstLineOf, hash16, parentOf, renderActiveTickets, spawnRequestId, stallReasonOf, ticketAnchorFile, type RunEndFact, type StallCandidate } from './tickets.ts';
 import { deliver, issueConversationId, type RendezvousPaths, type Envelope } from 'ac-envelope-core';
 
 import type { ToolResult } from 'ac-tools';
@@ -193,7 +197,7 @@ const UPDATE_SUMMARY_MAX = 400;
 /** 票更新通知的 digest 窗口（cr-1970；ac-jobs wakeup 同值）：同票窗口内后续条目合并补投，N 条 → ≤2 次唤醒 */
 const TICKET_DIGEST_WINDOW_MS = 5_000;
 const TICKET_INJECT_SOURCE = 'ticket';
-/** 票扫拍（cr-1973 对账补结 + cr-1974 等人超时同一拍；与 inbound 行 60s 扫同拍——帧是通知不是账本） */
+/** 票扫拍（cr-1973 对账补结 + cr-1974 等人超时 + cr-1978 等人对账 / 停滞判定同一拍；与 inbound 行 60s 扫同拍——帧是通知不是账本） */
 const TICKET_SWEEP_MS = 60_000;
 /** update 记账的 run 键（cr-1970 验收跟进 M1）：与 ticket-core runIndex 同为 (conversationId, runId) 复合键；扫旧按会话前缀 */
 const RUN_KEY_SEP = '\u0000';
@@ -259,6 +263,8 @@ export class ShellSubagentService extends Service {
   private ticketRunUpdates = new Map<string, string>();
   /** 本 run 已写票的 submit 族键（toolCallId 去 '#子调用' 后缀——run_code 冒泡与子调用同族只记一次，cr-1970） */
   private ticketSubmitSeen = new Set<string>();
+  /** 停滞两拍确认表（cr-1978）：上一拍判为停滞候选的派活 requestId——本拍仍在候选即结算，不在即出表（条件消失）；随 fiber 释放清理 */
+  private stallSeen = new Set<string>();
 
   constructor(ctx: Context, options: SubagentRowOptions) {
     super(ctx, 'subagents');
@@ -334,6 +340,7 @@ export class ShellSubagentService extends Service {
       this.ticketWindows.clear();
       this.ticketRunUpdates.clear();
       this.ticketSubmitSeen.clear();
+      this.stallSeen.clear();
     });
     // cr-1968：执行者角色清单注入（ac-skill cr-1249 同构）——目录指纹变化才落一行 context 行，
     // 不变且回放在场不重注；无角色 / 派活工具不在面不注入。锚只答「目录变没变」，回放在场
@@ -356,12 +363,11 @@ export class ShellSubagentService extends Service {
     this.ctx.on('durable-interaction/opened', onTicketInteraction('opened'), { description: '等人入账（cr-1973：按子会话键归派活记 blocker）' });
     this.ctx.on('durable-interaction/replied', onTicketInteraction('closed'), { description: '等人出账（cr-1973：代答即出）' });
     this.ctx.on('durable-interaction/closed', onTicketInteraction('closed'), { description: '等人出账（cr-1973：关闭即出）' });
-    // cr-1973 对账补结 + cr-1974 等人超时：boot 装表后立即扫一次（壳重启窗口丢帧的收束当场补；超龄等人当场出账），
-    // 其后 60s 定时扫（与 inbound 行同拍——boot 时账本尚无 run-end 的派活留在飞，下一拍再扫，不猜）；定时器不阻塞
-    // 进程退出，随 fiber 释放清理
-    this.reconcileTickets();
-    this.expireWaitingTickets();
-    const sweepTimer = setInterval(() => { this.reconcileTickets(); this.expireWaitingTickets(); }, TICKET_SWEEP_MS);
+    // cr-1973 对账补结 + cr-1974 等人超时 + cr-1978 等人对账 / 停滞判定：boot 装表后立即扫一次（壳重启窗口丢帧的收束
+    // 当场补；超龄等人当场出账；盘上 pending 而票无 blocker 当场补），其后 60s 定时扫（与 inbound 行同拍——boot 时账本
+    // 尚无 run-end 的派活留在飞，下一拍再扫，不猜；停滞首拍只记账、次拍仍在候选才结算）；定时器不阻塞进程退出，随 fiber 释放清理
+    this.sweepTickets();
+    const sweepTimer = setInterval(() => this.sweepTickets(), TICKET_SWEEP_MS);
     sweepTimer.unref();
     this.ctx.effect(() => () => clearInterval(sweepTimer));
     this.ctx.on('loop/before-run', async (call, next) => {
@@ -387,7 +393,7 @@ export class ShellSubagentService extends Service {
       if (req.dryRun === true || call.inject === undefined || req.agent === undefined || req.conversationId === undefined) return next();
       if (this.isInProcessTask(req.conversationId)) return next();
       if (!new Set(widenToolsForGating(this.ctx, req.agent, req.conversationId, req.tools)).has('spawn_subagent')) return next();
-      const block = renderActiveTickets(this.tickets.active());
+      const block = renderActiveTickets(this.tickets.active(), (id) => this.tickets.downstreamBlockersOf(id));
       if (block === '') return next();
       const fp = hash16(block);
       if (readAnchorMap(this.ticketAnchorFile, req.conversationId, parseNonEmptyString) === fp
@@ -494,6 +500,10 @@ export class ShellSubagentService extends Service {
           })),
           updates: ticket.updates ?? [],
           blockers: ticket.blockers,
+          lineage: {
+            children: this.tickets.childrenOf(ticket.ticketId).map((t) => t.ticketId),
+            waiting_downstream: this.tickets.downstreamBlockersOf(ticket.ticketId),
+          },
         },
       },
     };
@@ -604,22 +614,35 @@ export class ShellSubagentService extends Service {
    * after-run 都不来）的在飞派活按子会话账本 run-end 事实补结——账面修正，不投 lead 通知（lead 下次查票 /
    * 注入即见）。账本读面 = readDomainFacts（inProcessBriefOf 进度派生同源）；账本未立 = 无事实。
    */
-  reconcileTickets(): number {
-    // 稳态短路（cr-1973 验收 L2）：per-门活跃的会话不读账本——run 在跑不可能有 run-end 待补（补的对象是
-    // 壳重启丢帧形态，重启后无活跃 run）；否则每 60s × 在飞派活数 × 账本体积整读，长任务几乎每拍白读
+  reconcileTickets(runEndsOf: (conversationId: string) => RunEndFact[] = this.runEndsReader()): number {
+    return this.tickets.reconcile(runEndsOf);
+  }
+
+  /**
+   * 账本 run-end 读面（对账补结与停滞判定共用；按拍 memo——同一拍 reconcile / stall 只读一次）：稳态短路（cr-1973
+   * 验收 L2）——per-门活跃的会话不读账本（run 在跑不可能有 run-end 待补；补的对象是壳重启丢帧形态，重启后无活跃
+   * run；否则每 60s × 在飞派活数 × 账本体积整读，长任务几乎每拍白读）；账本未立 = 无事实。
+   */
+  private runEndsReader(): (conversationId: string) => RunEndFact[] {
+    const memo = new Map<string, RunEndFact[]>();
     const conversation = this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined;
-    return this.tickets.reconcile((conversationId) => {
-      if (conversation?.isRunActive?.(conversationId) === true) return [];
-      const dir = this.sessionDirOf(conversationId);
-      if (!fs.existsSync(path.join(dir, 'messages.jsonl'))) return [];
+    return (conversationId) => {
+      const cached = memo.get(conversationId);
+      if (cached !== undefined) return cached;
       const ends: RunEndFact[] = [];
-      for (const facts of readDomainFacts(dir, this.agentId).runs.values()) {
-        const end = facts.end;
-        if (end === undefined) continue;
-        ends.push({ run: end.run, finish: end.finish, ...(end.usage !== undefined ? { usage: end.usage } : {}), ...(end.envelopeId !== undefined ? { envelopeId: end.envelopeId } : {}), timestamp: end.timestamp });
+      if (conversation?.isRunActive?.(conversationId) !== true) {
+        const dir = this.sessionDirOf(conversationId);
+        if (fs.existsSync(path.join(dir, 'messages.jsonl'))) {
+          for (const facts of readDomainFacts(dir, this.agentId).runs.values()) {
+            const end = facts.end;
+            if (end === undefined) continue;
+            ends.push({ run: end.run, finish: end.finish, ...(end.usage !== undefined ? { usage: end.usage } : {}), ...(end.envelopeId !== undefined ? { envelopeId: end.envelopeId } : {}), timestamp: end.timestamp });
+          }
+        }
       }
+      memo.set(conversationId, ends);
       return ends;
-    });
+    };
   }
 
   /**
@@ -660,6 +683,73 @@ export class ShellSubagentService extends Service {
       if (durable.close(interactionId, 'timeout')) closed++;
     }
     return closed;
+  }
+
+  /**
+   * 等人对账扫（cr-1978；boot + 60s，与对账补结同拍——账面逻辑住 TicketStore.reconcileInteractions）：读面 =
+   * durable-interaction 行 list({state:'pending', key})（内存投影；不按 kind 过滤——与订阅口径一致）；行缺席 /
+   * 读抛错 = 读面缺席 → 本拍不判（下一拍再看）。不投通知。返回本拍变更条数。
+   */
+  reconcileTicketInteractions(): number {
+    const durable = this.ctx.get('durableInteraction', false) as
+      | { list(filter: { state: 'pending'; key: string }): Array<{ id: string }> }
+      | undefined;
+    return this.tickets.reconcileInteractions((conversationId) => {
+      if (durable === undefined) return undefined;
+      try { return new Set(durable.list({ state: 'pending', key: conversationId }).map((r) => r.id)); } catch { return undefined; }
+    });
+  }
+
+  /**
+   * 停滞判定扫（cr-1978；boot + 60s，对账补结之后——账本有 run-end 的派活已先补结，不会被判停滞）：候选判据住
+   * TicketStore.stallCandidates（读面按拍注入：isRunActive / inbox 标记 / 账本 run-end；任一读面缺席不判不抛）。
+   * 连续两拍：首见只记账，次拍仍在候选 → settle failed（reason「停滞：…」）+ 直投顶层 lead（事实级事件，不进 digest
+   * 窗口；指路续投 / 续聊 / stop，决定权在 lead）；候选消失即出表。不 nudge、不重派、不伪造 finish、不进 interventions。
+   * 返回本拍结算条数。
+   */
+  sweepStalls(runEndsOf: (conversationId: string) => RunEndFact[] = this.runEndsReader()): number {
+    const conversation = this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined;
+    const ledger = this.ctx.get('ledger', false) as { inboxList?(uuid: string): Array<{ requestId: string }> } | undefined;
+    const candidates = this.tickets.stallCandidates({
+      isInProcessTask: (cid) => this.isInProcessTask(cid),
+      isRunActive: (cid) => conversation?.isRunActive?.(cid),
+      inboxMarkedOf: (cid, requestId) => {
+        try { return ledger?.inboxList?.(cid).some((e) => e.requestId === requestId); } catch { return undefined; }
+      },
+      runEndsOf,
+    });
+    const live = new Set(candidates.map((c) => c.dispatch.requestId));
+    for (const key of this.stallSeen) if (!live.has(key)) this.stallSeen.delete(key);
+    let settled = 0;
+    for (const c of candidates) {
+      const key = c.dispatch.requestId;
+      if (!this.stallSeen.has(key)) { this.stallSeen.add(key); continue; }
+      this.stallSeen.delete(key);
+      const reason = stallReasonOf(c);
+      if (this.tickets.settleStalled(key, reason) === null) continue; // 快照陈旧：同拍更早已收口
+      settled++;
+      this.noteTicketStalled(c, reason);
+    }
+    return settled;
+  }
+
+  /** 停滞通知（cr-1978）：直投顶层 lead（origin job + steer，同链）；无发起地可回 / 接收者即制造者 → 不投 */
+  private noteTicketStalled(candidate: StallCandidate, reason: string): void {
+    const cid = candidate.dispatch.conversationId;
+    const lead = this.leadConversationOf(cid);
+    if (lead === undefined || lead === cid) return;
+    const tail = candidate.ticket.ticketId.slice(-8);
+    this.deliverTicketNotice(lead, '[票 ' + tail + '] 子 ' + cid + ' ' + reason
+      + '——续投 spawn_subagent({ticket:"' + tail + '"}) / 续聊 send_subagent({subagent_id}) / 收口 stop_subagent({ticket:"' + tail + '"})');
+  }
+
+  /** 票扫拍（boot + 60s）：对账补结 → 等人对账 → 等人超时 → 停滞判定——账本 run-end 读面同拍只读一次 */
+  private sweepTickets(): void {
+    const runEndsOf = this.runEndsReader();
+    this.reconcileTickets(runEndsOf);
+    this.reconcileTicketInteractions();
+    this.expireWaitingTickets();
+    this.sweepStalls(runEndsOf);
   }
 
   /** 投 lead 会话：事件信封 origin 'job'（后台工作完成 → 唤醒发起会话，与子完成回执 / job 回执同词——
@@ -1736,7 +1826,7 @@ export class ShellSubagentService extends Service {
           query: { type: 'string', description: '列清单时按 id/名称子串过滤' },
           all: { type: 'boolean', description: '列清单时 true = 全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的' },
           sessions: { type: 'boolean', description: '列清单时 true = 会话实例面：本 Agent 发起的全部任务会话（同壳委派域 ∪ 存量铸子，跨会话）；缺省按会话域列子 Agent' },
-          ticket: { type: 'string', description: '查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）' },
+          ticket: { type: 'string', description: '查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers + lineage（children 直接子票 / waiting_downstream 子孙票上的等人——<active_tickets> 行尾「↑ 票」「下游等人」的全 id 形态）；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）' },
         },
       },
       execute: async (args: Record<string, unknown>, call): Promise<ToolResult> => {

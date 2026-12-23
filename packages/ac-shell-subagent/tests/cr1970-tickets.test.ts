@@ -15,6 +15,10 @@
 //   等人事实接账（opened 记 / replied·closed 出 / <active_tickets> 列等人票）、lineage 词 external
 // 第二批 B（cr-1976）：TicketStore.onChange 落盘单点回调 → 壳 emit tasks/updated（每种写方法恰一次；写失败 /
 //   无落盘零回调；对账补结与超时出账等账面修正同样上报）——帧只做触发器，票体由宿主 RPC 盘直读
+// 第二批 A（cr-1978）：等人沿链可见（childrenOf / descendantsOf / downstreamBlockersOf 读侧派生、active() 置顶扩下游等人、
+//   <active_tickets>「↑ 票」/「下游等人 N」/「最近结局 failed」尾注、subagents({ticket}) lineage）、等人对账
+//   reconcileInteractions（盘上 pending 补开 / 关事件丢失去陈 / 行缺席不判 / 不投通知）、停滞判定（会话级事实判据 +
+//   连续两拍 → settle failed recoverable + 直投顶层 lead；六防线：inbox 标记在场 / 42 形态 / 慢思考 / 等人 / 读面缺席 / 两拍）
 // 轻量桩（cr1963 / cr1968 同形）：tools 按名捕获 / conversation 记录投递与快照——不起 LLM 与账本。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -24,6 +28,7 @@ import { Context, type Fiber } from '@agentchat/cordis';
 import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
 import { TICKET_UPDATES_CAP } from 'ac-ticket-core';
 import * as durableInteractionRow from 'ac-durable-interaction';
+import type { DurableInteractionStore } from 'ac-durable-interaction';
 import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
 import { renderTaskBrief } from '../src/brief.ts';
 import { firstRunEndOf, renderActiveTickets, TicketStore } from '../src/tickets.ts';
@@ -49,7 +54,16 @@ interface Tree {
   dispose: () => Promise<void>;
 }
 
-async function boot(input: { running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: (id?: string, key?: string, cid?: string) => unknown; interruptResult?: boolean; durable?: boolean } = {}): Promise<Tree> {
+async function boot(input: {
+  running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: (id?: string, key?: string, cid?: string) => unknown;
+  interruptResult?: boolean; durable?: boolean;
+  /** ledger 桩（cr-1978 停滞判定的 inbox 标记读面；缺席 = 读面缺席 → 不判） */
+  ledger?: { inboxList(cid: string): Array<{ requestId: string }> };
+  /** conversation 桩不提供 isRunActive（读面缺席形态，cr-1978 防线） */
+  noRunActive?: boolean;
+  /** 子 Agent 行装配前的钩子（订阅 boot 期就要收的事件——tasks/updated 等） */
+  beforeRow?: (c: Context) => void;
+} = {}): Promise<Tree> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const delivered: Deliver[] = [];
@@ -69,7 +83,7 @@ async function boot(input: { running?: ReadonlySet<string>; records?: () => Prom
   fibers.push(ctx.plugin({
     name: 'mock-conversation', apply(c: Context) {
       c.provide('conversation', {
-        isRunActive: (cid: string) => input.running?.has(cid) === true,
+        ...(input.noRunActive === true ? {} : { isRunActive: (cid: string) => input.running?.has(cid) === true }),
         // 快照真落盘：isInProcessTask / originConversationOf 的盘面判据要读 session.json
         writeSessionSnapshot: (uuid: string, snap: Record<string, unknown>) => { writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', uuid), 'session', snap); },
         deliver: async (agentId: string, message: string, options?: Record<string, unknown>) => { delivered.push({ agentId, message, options }); return {}; },
@@ -85,6 +99,11 @@ async function boot(input: { running?: ReadonlySet<string>; records?: () => Prom
   if (input.durable === true) {
     fibers.push(ctx.plugin(durableInteractionRow as never, { root: path.join(ROOT, 'agents', 'a') } as never));
   }
+  // ledger 桩（cr-1978）：只给 inboxList——停滞判定的「恢复面会续跑」读面
+  if (input.ledger !== undefined) {
+    fibers.push(ctx.plugin({ name: 'mock-ledger', apply(c: Context) { c.provide('ledger', input.ledger); } } as never, undefined as never));
+  }
+  input.beforeRow?.(ctx);
   fibers.push(ctx.plugin(makeSubagentRow({ dataRoot: ROOT, agentId: 'a', catalogFile: CATALOG, shellRows: SHELL_ROWS })));
   for (const f of fibers) await f;
   return {
@@ -114,6 +133,10 @@ const emitStarted = (t: Tree, conversationId: string, runId: string, ticketId: s
 const emitAfterRun = (t: Tree, conversationId: string, runId: string, result: Record<string, unknown>) => t.ctx.emit('loop/after-run', { conversationId, runId } as never, result as never);
 const spawn = (t: Tree, args: Record<string, unknown>, call: unknown = CALL) => t.tools.spawn_subagent!.execute({ task: '整理清单', ...args }, call);
 const notices = (t: Tree) => t.delivered.filter((d) => d.options?.origin === 'job');
+/** 订阅 tasks/updated 收 kinds 序列（cr-1976 落盘单点的观察面——cr-1978 新写路径须经它） */
+const listenTasks = (t: Tree) => { const seen: string[] = []; t.ctx.on('tasks/updated', (c: { kind: string }) => { seen.push(c.kind); }); return seen; };
+/** 绕过行的事件发射直写 store（cr-1978）：模拟硬杀落在 store.append 与 ctx.emit 之间——盘上有记录、票无事件 */
+const rawStore = (t: Tree) => (t.ctx.durableInteraction as unknown as { store: DurableInteractionStore }).store;
 const submit = (t: Tree, conversationId: string, ticketId: string, body: Record<string, unknown>, meta: Record<string, unknown> = {}, runId?: string) =>
   t.ctx.emit('tool/after-execute', { name: 'submit', conversationId, ...(runId !== undefined ? { runId } : {}), meta: { ticketId, ...meta } } as never, { ok: true, submit: { result: '进展', status: 'completed', ...body } } as never);
 
@@ -1012,5 +1035,426 @@ describe('cr-1976 tasks/updated：TicketStore.onChange 单点回调 → 壳 emit
       expect(t.svc.expireWaitingTickets()).toBe(0);
       expect(seen).toHaveLength(3);
     } finally { await t.dispose(); }
+  });
+});
+
+// cr-1978 第二批 A：等人沿链可见——blocker 只住在等待边所在的票上（孙票），祖先视图是读侧派生的投影，不复写派生事实
+describe('cr-1978 等人沿链可见：childrenOf / descendantsOf / downstreamBlockersOf + active() 置顶扩下游等人 + <active_tickets> 尾注 + lineage 投影', () => {
+  it('lead 票 → 子票 → 孙票：孙会话 opened 只落孙票（子 / lead 票 blockers 恒空）；active() 三票皆列、等人（含下游）置顶新→旧；行尾「↑ 票」/「下游等人 N」；subagents({ticket}) lineage；cancelled 祖先不复活', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-29T12:00:00.000Z').getTime());
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ records: async () => records, settingsOf: () => ({ maxDepth: 3 }) });
+    try {
+      const child = await spawn(t, { ticket: 'new', brief: { objective: 'lead 票' } });
+      const leadTicket = String(child.output?.ticketId);
+      const childId = String(child.output?.subagent_id);
+      vi.setSystemTime(Date.now() + 1000);
+      const grand = await spawn(t, { ticket: 'new', brief: { objective: '子票' } }, { agentId: 'a', conversationId: childId, meta: { ticketId: leadTicket } });
+      const subTicket = String(grand.output?.ticketId);
+      const grandId = String(grand.output?.subagent_id);
+      vi.setSystemTime(Date.now() + 1000);
+      const great = await spawn(t, { ticket: 'new', brief: { objective: '孙票' } }, { agentId: 'a', conversationId: grandId, meta: { ticketId: subTicket } });
+      const grandTicket = String(great.output?.ticketId);
+      const greatId = String(great.output?.subagent_id);
+      vi.setSystemTime(Date.now() + 1000);
+      const unrelated = await spawn(t, { ticket: 'new', brief: { objective: '无关在飞票' } });
+      const otherTicket = String(unrelated.output?.ticketId);
+      const store = storeOf(t);
+      expect(store.childrenOf(leadTicket).map((x) => x.ticketId)).toEqual([subTicket]);
+      expect(store.descendantsOf(leadTicket).map((x) => x.ticketId)).toEqual([subTicket, grandTicket]);
+      expect(store.descendantsOf(subTicket).map((x) => x.ticketId)).toEqual([grandTicket]);
+      expect(store.downstreamBlockersOf(leadTicket)).toEqual([]);
+      // 孙会话等人 → blocker 只落孙票（账面：子票 / lead 票 blockers 恒空——不在开卡时复写祖先票）
+      t.ctx.emit('durable-interaction/opened', { id: 'ask-great', key: greatId, kind: 'ask_questions', state: 'pending', payload: {}, createdAt: 1, updatedAt: 1 } as never);
+      expect(readTicket(grandTicket).blockers).toEqual([{ interactionId: 'ask-great', requestId: 'spawn-' + greatId }]);
+      expect(readTicket(subTicket).blockers).toEqual([]);
+      expect(readTicket(leadTicket).blockers).toEqual([]);
+      expect(store.downstreamBlockersOf(leadTicket)).toEqual([{ interactionId: 'ask-great', requestId: 'spawn-' + greatId, ticketId: grandTicket }]);
+      expect(store.downstreamBlockersOf(subTicket)).toEqual([{ interactionId: 'ask-great', requestId: 'spawn-' + greatId, ticketId: grandTicket }]);
+      expect(store.downstreamBlockersOf(otherTicket)).toEqual([]);
+      // 置顶：三票皆「等人（含下游）」→ 新→旧（孙票、子票、lead 票），无关在飞票其后
+      expect(store.active().map((x) => x.ticketId)).toEqual([grandTicket, subTicket, leadTicket, otherTicket]);
+      const injected = await runBefore(t);
+      const block = injected[0]!.message.content;
+      expect(block).toContain('票 ' + grandTicket.slice(-8) + ' · working · 孙票 · 在飞 1 / 等人 1 · ↑ 票 ' + subTicket.slice(-8) + '\n');
+      expect(block).toContain('票 ' + subTicket.slice(-8) + ' · working · 子票 · 在飞 1 / 等人 0 · ↑ 票 ' + leadTicket.slice(-8) + ' · 下游等人 1（子票 ' + grandTicket.slice(-8) + '）\n');
+      expect(block).toContain('票 ' + leadTicket.slice(-8) + ' · working · lead 票 · 在飞 1 / 等人 0 · 下游等人 1（子票 ' + grandTicket.slice(-8) + '）\n');
+      expect(block).toContain('票 ' + otherTicket.slice(-8) + ' · working · 无关在飞票 · 在飞 1 / 等人 0\n</active_tickets>');
+      expect(block).toContain('沿 ↑ 找到发起提问的子会话用 send_subagent({subagent_id, answers}) 代答');
+      // lineage 投影：全 id（parent 仍是票面顶层字段，不重复进 lineage）
+      const q = await t.tools.subagents!.execute({ ticket: leadTicket.slice(-8) }, CALL);
+      const view = q.output!.ticket as { parent?: unknown; lineage: unknown };
+      expect(view.parent).toBeUndefined();
+      expect(view.lineage).toEqual({ children: [subTicket], waiting_downstream: [{ interactionId: 'ask-great', requestId: 'spawn-' + greatId, ticketId: grandTicket }] });
+      const q2 = await t.tools.subagents!.execute({ ticket: subTicket }, CALL);
+      expect((q2.output!.ticket as { parent: unknown; lineage: unknown })).toMatchObject({ parent: { ticketId: leadTicket, kind: 'agent' }, lineage: { children: [grandTicket] } });
+      const q3 = await t.tools.subagents!.execute({ ticket: grandTicket }, CALL);
+      expect((q3.output!.ticket as { lineage: unknown }).lineage).toEqual({ children: [], waiting_downstream: [] });
+      // cancelled 祖先不因下游等人复活进 <active_tickets>（cancel 只清自己的 blockers；子孙票各自仍列）
+      await t.tools.stop_subagent!.execute({ ticket: leadTicket }, CALL);
+      expect(storeOf(t).active().map((x) => x.ticketId)).toEqual([grandTicket, subTicket, otherTicket]);
+    } finally { await t.dispose(); }
+  });
+
+  it('环（parent 互指 / 自指）不死循环：descendantsOf 按 visited 去重 + 深度 guard；renderActiveTickets 纯函数尾注（↑ 票 / 下游等人去重 / 最近结局 reason ?? finish / 无 resolver 不派生）', () => {
+    const base = { scope: { channel: 'agent', openid: 'a' }, status: 'working' as const, round: 1, origin: [], decision: 'x', dispatches: [], blockers: [], interventions: [], createdAt: 1 };
+    fs.mkdirSync(TICKETS_DIR, { recursive: true });
+    fs.writeFileSync(ticketFile('tk-ring-a'), JSON.stringify({ ...base, ticketId: 'tk-ring-a', parent: { kind: 'agent', ticketId: 'tk-ring-b' }, blockers: [{ interactionId: 'ask-1', requestId: 'r-1' }] }), 'utf-8');
+    fs.writeFileSync(ticketFile('tk-ring-b'), JSON.stringify({ ...base, ticketId: 'tk-ring-b', parent: { kind: 'agent', ticketId: 'tk-ring-a' } }), 'utf-8');
+    fs.writeFileSync(ticketFile('tk-self'), JSON.stringify({ ...base, ticketId: 'tk-self', parent: { kind: 'agent', ticketId: 'tk-self' } }), 'utf-8');
+    const store = new TicketStore(ROOT, 'a', () => { throw new Error('不该告警'); });
+    expect(store.descendantsOf('tk-ring-a').map((x) => x.ticketId)).toEqual(['tk-ring-b']);
+    expect(store.descendantsOf('tk-ring-b').map((x) => x.ticketId)).toEqual(['tk-ring-a']);
+    expect(store.descendantsOf('tk-self')).toEqual([]);
+    expect(store.downstreamBlockersOf('tk-ring-b')).toEqual([{ interactionId: 'ask-1', requestId: 'r-1', ticketId: 'tk-ring-a' }]);
+    // a 自身等人、b 下游等人 → 两者置顶（同刻保持铸账序），self 不等人在其后
+    expect(store.active().map((x) => x.ticketId)).toEqual(['tk-ring-a', 'tk-ring-b', 'tk-self']);
+    const dispatch = [{ requestId: 'r', conversationId: 'c', delivery: 'queue', round: 1 }];
+    const child = { ...base, ticketId: 'tk-aaaaaaaa-00000001', parent: { kind: 'agent' as const, ticketId: 'tk-bbbbbbbb-00000002' }, dispatches: dispatch };
+    const parent = { ...base, ticketId: 'tk-bbbbbbbb-00000002', dispatches: dispatch };
+    const down = [{ interactionId: 'a1', requestId: 'r1', ticketId: 'tk-aaaaaaaa-00000001' }, { interactionId: 'a2', requestId: 'r1', ticketId: 'tk-aaaaaaaa-00000001' }, { interactionId: 'a3', requestId: 'r2', ticketId: 'tk-cccccccc-00000003' }];
+    const out = renderActiveTickets([parent, child], (id) => (id === parent.ticketId ? down : []));
+    expect(out).toContain('票 00000002 · working · x · 在飞 1 / 等人 0 · 下游等人 3（子票 00000001、00000003）\n');
+    expect(out).toContain('票 00000001 · working · x · 在飞 1 / 等人 0 · ↑ 票 00000002\n');
+    expect(renderActiveTickets([child])).toContain('· 在飞 1 / 等人 0 · ↑ 票 00000002\n</active_tickets>'); // 无 resolver：不派生下游
+    const failed = { ...base, ticketId: 'tk-dddddddd-00000004', status: 'recoverable' as const, dispatches: [{ ...dispatch[0]!, outcome: 'failed' as const, reason: '停滞：run x 未闭合且不可续跑（会话不在飞、无恢复标记、无待人）' }] };
+    expect(renderActiveTickets([failed])).toContain('· recoverable · x · 在飞 0 / 等人 0 · 最近结局 failed（停滞：run x 未闭合且不可续跑（会话不在飞、无恢复标记、无待人））\n');
+    const byFinish = { ...failed, dispatches: [{ ...dispatch[0]!, outcome: 'failed' as const, finish: 'error' as const }] };
+    expect(renderActiveTickets([byFinish])).toContain('最近结局 failed（error）');
+    const noWhy = { ...failed, dispatches: [{ ...dispatch[0]!, outcome: 'failed' as const }] };
+    expect(renderActiveTickets([noWhy])).not.toContain('最近结局');
+  });
+});
+
+// cr-1978 第二批 A：等人对账——帧是通知不是账本，interactions.jsonl 才是等人的账本（硬杀落在 append 与 emit 之间 / 存量票 / 关事件丢失的自愈）
+describe('cr-1978 等人对账 reconcileInteractions：盘上 pending 补开 / 关事件丢失去陈（账面修正，不投通知）', () => {
+  // durable store 的 createdAt 是模块级单调钟（cr-1974 / cr-1976 用例基线到 12-28）——本组取更晚基线，防高水位把 open 顶到未来
+  const T0 = new Date('2026-12-30T12:00:00.000Z').getTime();
+  const openAskRaw = (t: Tree, uuid: string) => rawStore(t).open({ key: uuid, kind: 'ask_questions', payload: { questions: [] } });
+
+  it('加缺：盘上 pending 而票无 blocker（事件丢失）→ 一拍补开（onInteraction 同函数归属）落盘 + tasks/updated interaction + <active_tickets> 等人 1；零通知；再扫幂等', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ durable: true, records: async () => records });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '补开' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      const ask = openAskRaw(t, uuid);
+      expect(t.ctx.durableInteraction.get(ask.id)?.state).toBe('pending');
+      expect(readTicket(id).blockers).toEqual([]); // 事件丢失：盘上 pending、票无 blocker
+      const seen = listenTasks(t);
+      expect(t.svc.reconcileTicketInteractions()).toBe(1);
+      expect(readTicket(id).blockers).toEqual([{ interactionId: ask.id, requestId: 'spawn-' + uuid }]);
+      expect(seen).toEqual(['interaction']);
+      expect(notices(t)).toHaveLength(0);
+      expect((await runBefore(t))[0]!.message.content).toContain('在飞 1 / 等人 1');
+      expect(t.svc.reconcileTicketInteractions()).toBe(0); // 再扫幂等（记录仍 pending → 不动，TTL 归 cr-1974）
+      expect(seen).toEqual(['interaction']);
+    } finally { await t.dispose(); }
+  });
+
+  it('去陈：票 blocker 指向的记录已非 pending（关事件丢失——cr-1974 扫只处理 pending，永不自愈）→ 一拍出账；记录缺席同；仍 pending 不动', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 3_600_000);
+    const t = await boot({ durable: true });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '去陈' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      // ① 开卡走行（票记 blocker）→ 关卡绕过事件直写 store（closed 落盘、票 blocker 残留）
+      const ask = t.ctx.durableInteraction.open({ key: uuid, kind: 'ask_questions', payload: {} });
+      expect(readTicket(id).blockers).toHaveLength(1);
+      expect(rawStore(t).close(ask.id, 'aborted')).toBe(true);
+      expect(readTicket(id).blockers).toHaveLength(1);
+      const seen = listenTasks(t);
+      expect(t.svc.reconcileTicketInteractions()).toBe(1);
+      expect(readTicket(id).blockers).toEqual([]);
+      expect(seen).toEqual(['interaction']);
+      // ② 记录缺席（durable sweep 7 天后连记录都删）：事件路径记下的 blocker 无对应记录 → 出账
+      t.ctx.emit('durable-interaction/opened', { id: 'ask-ghost', key: uuid } as never);
+      expect(readTicket(id).blockers).toHaveLength(1);
+      seen.length = 0; // 事件路径自己的落盘不计
+      expect(t.svc.reconcileTicketInteractions()).toBe(1);
+      expect(readTicket(id).blockers).toEqual([]);
+      expect(seen).toEqual(['interaction']);
+      // ③ 仍 pending：不动
+      const pending = t.ctx.durableInteraction.open({ key: uuid, kind: 'ask_questions', payload: {} });
+      seen.length = 0;
+      expect(t.svc.reconcileTicketInteractions()).toBe(0);
+      expect(readTicket(id).blockers).toEqual([{ interactionId: pending.id, requestId: 'spawn-' + uuid }]);
+      expect(seen).toEqual([]);
+      expect(notices(t)).toHaveLength(0);
+    } finally { await t.dispose(); }
+  });
+
+  it('边界：durable 行缺席 → 不判不动不抛；lead 自身会话 pending 无归属不记；审批卡同记（不按 kind 过滤）；cancelled 票不扫', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 2 * 3_600_000);
+    const bare = await boot();
+    try {
+      const r = await spawn(bare, { ticket: 'new', brief: { objective: '无行' } });
+      const id = String(r.output?.ticketId);
+      bare.ctx.emit('durable-interaction/opened', { id: 'ask-x', key: String(r.output?.subagent_id) } as never);
+      expect(readTicket(id).blockers).toHaveLength(1);
+      expect(bare.svc.reconcileTicketInteractions()).toBe(0);
+      expect(readTicket(id).blockers).toHaveLength(1);
+    } finally { await bare.dispose(); }
+    const t = await boot({ durable: true });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '边界' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      // lead 自己会话的 pending：无派活归属 → 账不动
+      t.ctx.durableInteraction.open({ key: LEAD, kind: 'ask_questions', payload: {} });
+      expect(t.svc.reconcileTicketInteractions()).toBe(0);
+      expect(readTicket(id).blockers).toEqual([]);
+      // 审批卡同记（裁决 3：与订阅口径一致，不按 kind 过滤）
+      const approval = rawStore(t).open({ key: uuid, kind: 'approval', payload: {} });
+      expect(t.svc.reconcileTicketInteractions()).toBe(1);
+      expect(readTicket(id).blockers).toEqual([{ interactionId: approval.id, requestId: 'spawn-' + uuid }]);
+      // cancelled 票不扫：整票取消清 blockers，其后该会话再开卡不补
+      await t.tools.stop_subagent!.execute({ ticket: id }, CALL);
+      expect(readTicket(id).blockers).toEqual([]);
+      rawStore(t).open({ key: uuid, kind: 'ask_questions', payload: {} });
+      expect(t.svc.reconcileTicketInteractions()).toBe(0);
+      expect(readTicket(id).blockers).toEqual([]);
+      expect(notices(t)).toHaveLength(0);
+    } finally { await t.dispose(); }
+  });
+
+  it('boot 装表即对账（壳重启形态：盘上 pending + 票文件无 blocker → 装表后 blocker 回来，tasks/updated interaction 在 boot 期发出）；TTL 内不被超时扫碰', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 3 * 3_600_000);
+    const first = await boot({ durable: true });
+    let id = '';
+    let uuid = '';
+    let askId = '';
+    try {
+      const r = await spawn(first, { ticket: 'new', brief: { objective: '重启前' } });
+      id = String(r.output?.ticketId);
+      uuid = String(r.output?.subagent_id);
+      askId = openAskRaw(first, uuid).id; // 事件丢失：盘上 pending、票无 blocker → 壳退出
+      expect(readTicket(id).blockers).toEqual([]);
+    } finally { await first.dispose(); }
+    const bootKinds: string[] = [];
+    vi.setSystemTime(T0 + 3 * 3_600_000 + 60_000);
+    const second = await boot({ durable: true, beforeRow: (c) => { c.on('tasks/updated', (x: { kind: string }) => { bootKinds.push(x.kind); }); } });
+    try {
+      expect(bootKinds).toEqual(['interaction']);
+      expect(readTicket(id).blockers).toEqual([{ interactionId: askId, requestId: 'spawn-' + uuid }]);
+      expect(second.ctx.durableInteraction.get(askId)?.state).toBe('pending');
+      expect(second.svc.reconcileTicketInteractions()).toBe(0);
+    } finally { await second.dispose(); }
+  });
+});
+
+// cr-1978 第二批 A：停滞判定——会话级事实判据（在飞 ∧ 账本无该 run 的 run-end ∧ 该派活无 blocker ∧ inbox 无恢复标记 ∧ 不在飞 ∧ 票龄 > 60s ∧ 连续两拍）
+describe('cr-1978 停滞判定 sweepStalls：两拍确认 → settle failed（recoverable）+ 直投顶层 lead；六防线', () => {
+  const T0 = new Date('2026-12-31T12:00:00.000Z').getTime();
+  /** 越过票龄下界（TICKET_STALL_MIN_AGE_MS = 60s） */
+  const MIN_AGE = 61_000;
+  /** ledger 桩：inbox 在途标记集（ids 为空 = 无恢复标记） */
+  const inbox = (...ids: string[]) => ({ inboxList: () => ids.map((requestId) => ({ requestId })) });
+  const stallNotices = (t: Tree) => notices(t).filter((n) => String(n.message).includes('停滞：'));
+  const stallSeenOf = (t: Tree) => (t.svc as unknown as { stallSeen: Set<string> }).stallSeen;
+
+  it('真停滞·已绑 run：run-started 后壳硬杀（无 after-run、账本无 run-end）→ 首拍只记账、次拍 settle failed + reason「停滞：run …」→ recoverable 落盘 + tasks/updated settled + lead 收一条直投（origin job / steer）+ <active_tickets> 仍注带「最近结局 failed」；第三拍不再计', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ ledger: inbox(), records: async () => records });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '硬杀' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      emitStarted(t, uuid, 'run-1', id);
+      const seen = listenTasks(t);
+      vi.setSystemTime(T0 + MIN_AGE);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(readTicket(id).status).toBe('working');
+      expect(stallSeenOf(t).has('spawn-' + uuid)).toBe(true);
+      expect(stallNotices(t)).toHaveLength(0);
+      expect(t.svc.sweepStalls()).toBe(1);
+      const reason = '停滞：run run-1 未闭合且不可续跑（会话不在飞、无恢复标记、无待人）';
+      const ticket = readTicket(id);
+      expect(ticket.status).toBe('recoverable');
+      expect(ticket.dispatches[0]).toMatchObject({ runId: 'run-1', outcome: 'failed', reason });
+      expect(seen.at(-1)).toBe('settled');
+      const tail = id.slice(-8);
+      expect(stallNotices(t)).toHaveLength(1);
+      expect(stallNotices(t)[0]!.message).toBe('[票 ' + tail + '] 子 ' + uuid + ' ' + reason + '——续投 spawn_subagent({ticket:"' + tail + '"}) / 续聊 send_subagent({subagent_id}) / 收口 stop_subagent({ticket:"' + tail + '"})');
+      expect(stallNotices(t)[0]!.options).toMatchObject({ origin: 'job', conversationId: LEAD, delivery: 'steer' });
+      expect(stallSeenOf(t).size).toBe(0);
+      // recoverable 票仍在 <active_tickets>，行尾带最近结局（通用尾注，不按 reason 前缀特判）
+      const block = (await runBefore(t))[0]!.message.content;
+      expect(block).toContain('票 ' + tail + ' · recoverable · 硬杀 · 在飞 0 / 等人 0 · 最近结局 failed（' + reason + '）');
+      expect(t.svc.sweepStalls()).toBe(0); // 已收口不再计
+      expect(stallNotices(t)).toHaveLength(1);
+    } finally { await t.dispose(); }
+  });
+
+  it('真停滞·未绑 run（派活登记后无 run、无标记、不在飞）→ 两拍后同上，reason 为「未起 run」形态', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 3_600_000);
+    const t = await boot({ ledger: inbox() });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '未起 run' } });
+      const id = String(r.output?.ticketId);
+      vi.setSystemTime(T0 + 3_600_000 + MIN_AGE);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(readTicket(id).status).toBe('working');
+      expect(t.svc.sweepStalls()).toBe(1);
+      expect(readTicket(id)).toMatchObject({ status: 'recoverable', dispatches: [{ outcome: 'failed', reason: '停滞：派活未起 run 且信封不在恢复面（会话不在飞、无恢复标记）' }] });
+      expect(stallNotices(t)).toHaveLength(1);
+      expect(stallNotices(t)[0]!.message).toContain('停滞：派活未起 run 且信封不在恢复面（会话不在飞、无恢复标记）');
+    } finally { await t.dispose(); }
+  });
+
+  it('防线·恢复面：inbox 标记在场（恢复面串行未轮到）→ 连续多拍不判、连首见都不记；标记消失且仍不在飞 → 两拍后判', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 2 * 3_600_000);
+    const marked: string[] = [];
+    const t = await boot({ ledger: { inboxList: () => marked.map((requestId) => ({ requestId })) } });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '恢复面' } });
+      const id = String(r.output?.ticketId);
+      marked.push('spawn-' + String(r.output?.subagent_id));
+      vi.setSystemTime(T0 + 2 * 3_600_000 + MIN_AGE);
+      for (let i = 0; i < 3; i++) expect(t.svc.sweepStalls()).toBe(0);
+      expect(readTicket(id).status).toBe('working');
+      expect(stallSeenOf(t).size).toBe(0);
+      marked.length = 0;
+      expect(t.svc.sweepStalls()).toBe(0); // 首见
+      expect(t.svc.sweepStalls()).toBe(1); // 次拍结算
+      expect(readTicket(id).status).toBe('recoverable');
+    } finally { await t.dispose(); }
+  });
+
+  it('防线·42 形态：run 正常 after-run（completed）→ 帧路径结算 done，stall 不触发；慢思考：会话在飞（isRunActive true——长 run 无步 / 长工具 / 首步前同形）→ 永不判，收束后正常结算', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 3 * 3_600_000);
+    const running = new Set<string>();
+    const t = await boot({ running, ledger: inbox() });
+    try {
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '四十二' } });
+      const idA = String(a.output?.ticketId);
+      const uuidA = String(a.output?.subagent_id);
+      emitStarted(t, uuidA, 'run-a', idA);
+      emitAfterRun(t, uuidA, 'run-a', { finish: 'completed' });
+      const b = await spawn(t, { ticket: 'new', brief: { objective: '慢思考' } });
+      const idB = String(b.output?.ticketId);
+      const uuidB = String(b.output?.subagent_id);
+      emitStarted(t, uuidB, 'run-b', idB);
+      running.add(uuidB);
+      // 账本只有 30 分钟前别的 run 的收束（首相位行很旧、无新步）——只看会话是否在飞，不看步龄
+      seedRunEnd(uuidB, [runEndRow('run-other', 'error', { timestamp: T0 + 3 * 3_600_000 - 30 * 60_000, seq: 2 })]);
+      vi.setSystemTime(T0 + 3 * 3_600_000 + 30 * 60_000);
+      for (let i = 0; i < 3; i++) expect(t.svc.sweepStalls()).toBe(0);
+      expect(readTicket(idA).status).toBe('done');
+      expect(readTicket(idB).status).toBe('working');
+      emitAfterRun(t, uuidB, 'run-b', { finish: 'completed' });
+      expect(readTicket(idB)).toMatchObject({ status: 'done' });
+      expect(stallNotices(t)).toHaveLength(0);
+    } finally { await t.dispose(); }
+  });
+
+  it('防线·等人：派活有 blocker（卡 pending，run 挂在门上 / heldAtApproval 后 run 死）→ 不判；blocker 出账后仍不在飞且无标记 → 两拍后判', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 4 * 3_600_000);
+    const t = await boot({ ledger: inbox() });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '等人非停滞' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      emitStarted(t, uuid, 'run-1', id);
+      const ask = { kind: 'ask_questions', state: 'pending' as const, payload: {}, createdAt: 1, updatedAt: 1 };
+      t.ctx.emit('durable-interaction/opened', { ...ask, id: 'ask-1', key: uuid });
+      vi.setSystemTime(T0 + 4 * 3_600_000 + MIN_AGE);
+      for (let i = 0; i < 3; i++) expect(t.svc.sweepStalls()).toBe(0);
+      expect(stallSeenOf(t).size).toBe(0);
+      t.ctx.emit('durable-interaction/replied', { ...ask, id: 'ask-1', key: uuid, state: 'answered' });
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(t.svc.sweepStalls()).toBe(1);
+      expect(readTicket(id).dispatches[0]).toMatchObject({ outcome: 'failed', reason: '停滞：run run-1 未闭合且不可续跑（会话不在飞、无恢复标记、无待人）' });
+    } finally { await t.dispose(); }
+  });
+
+  it('防线·读面缺席：ledger 行缺席（inbox 标记读面缺席）/ conversation 桩无 isRunActive → 不判不抛；直构 TicketStore：账本读抛错 / 非本壳任务 / 任一读面 undefined 不入候选，同票另一派活的 blocker 不保护本派活，run-end 命中不入候选', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 5 * 3_600_000);
+    for (const input of [{}, { noRunActive: true, ledger: inbox() }] as Array<{ noRunActive?: boolean; ledger?: { inboxList(cid: string): Array<{ requestId: string }> } }>) {
+      const t = await boot(input);
+      try {
+        const r = await spawn(t, { ticket: 'new', brief: { objective: '读面缺席' } });
+        vi.setSystemTime(Date.now() + MIN_AGE);
+        expect(t.svc.sweepStalls()).toBe(0);
+        expect(t.svc.sweepStalls()).toBe(0);
+        expect(readTicket(String(r.output?.ticketId)).status).toBe('working');
+        expect(stallSeenOf(t).size).toBe(0);
+      } finally { await t.dispose(); }
+    }
+    const store = new TicketStore(path.join(ROOT, 'direct'), 'a', () => { throw new Error('不该告警'); });
+    const t1 = store.register({ requestId: 'r-1', conversationId: 'c-1', delivery: 'queue', decision: 'x' });
+    store.register({ requestId: 'r-2', conversationId: 'c-2', delivery: 'queue', ticketId: t1.ticketId });
+    store.onInteraction({ phase: 'opened', interactionId: 'ask-other', key: 'c-2' });
+    const now = Date.now() + MIN_AGE;
+    const base = { isInProcessTask: (_cid: string) => true, isRunActive: (_cid: string) => false as boolean | undefined, inboxMarkedOf: (_cid: string, _r: string) => false as boolean | undefined, runEndsOf: (_cid: string) => [] as Array<{ run: string; finish: string; timestamp: number }> };
+    expect(store.stallCandidates({ ...base, runEndsOf: () => { throw new Error('账本坏了'); } }, now)).toEqual([]);
+    expect(store.stallCandidates({ ...base, isInProcessTask: () => false }, now)).toEqual([]);
+    expect(store.stallCandidates({ ...base, isRunActive: () => undefined }, now)).toEqual([]);
+    expect(store.stallCandidates({ ...base, inboxMarkedOf: () => undefined }, now)).toEqual([]);
+    expect(store.stallCandidates({ ...base, runEndsOf: () => [{ run: 'run-9', finish: 'completed', timestamp: 0, envelopeId: 'r-1' }] }, now)).toEqual([]); // 账本有 run-end → reconcile 的事
+    expect(store.stallCandidates(base, now).map((c) => c.dispatch.requestId)).toEqual(['r-1']); // c-2 的 blocker 只保护 r-2
+    expect(store.stallCandidates(base, Date.now())).toEqual([]); // 票龄未过下界
+    expect(store.settleStalled('r-1', '停滞：x')?.outcome).toBe('failed');
+    expect(store.settleStalled('r-1', '再来')).toBeNull(); // 已收口不重落盘
+    expect(store.stallCandidates(base, now).map((c) => c.dispatch.requestId)).toEqual([]);
+  });
+
+  it('防线·deliver 异步段：票龄 ≤ 60s 不计首见；61s 后首见、再下一拍结算', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 6 * 3_600_000);
+    const t = await boot({ ledger: inbox() });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '异步段' } });
+      const id = String(r.output?.ticketId);
+      vi.setSystemTime(T0 + 6 * 3_600_000 + 30_000);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(stallSeenOf(t).size).toBe(0);
+      vi.setSystemTime(T0 + 6 * 3_600_000 + MIN_AGE);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(stallSeenOf(t).size).toBe(1);
+      expect(t.svc.sweepStalls()).toBe(1);
+      expect(readTicket(id).status).toBe('recoverable');
+    } finally { await t.dispose(); }
+  });
+
+  it('通知：无发起地（同壳任务快照无 replyConversation）→ 结算照常、不投不抛；两拍确认表随 fiber 释放清理', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 7 * 3_600_000);
+    const t = await boot({ ledger: inbox() });
+    try {
+      const orphan = '22222222-2222-4222-8222-222222222222';
+      writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', orphan), 'session', { origin: 'subagent' }); // 本壳任务但无发起会话
+      const registered = storeOf(t).register({ requestId: 'spawn-' + orphan, conversationId: orphan, delivery: 'queue', decision: '无发起地' });
+      const seen = listenTasks(t);
+      vi.setSystemTime(T0 + 7 * 3_600_000 + MIN_AGE);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(t.svc.sweepStalls()).toBe(1);
+      expect(readTicket(registered.ticketId).status).toBe('recoverable');
+      expect(seen).toEqual(['settled']);
+      expect(stallNotices(t)).toHaveLength(0);
+      const orphan2 = '33333333-3333-4333-8333-333333333333';
+      writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', orphan2), 'session', { origin: 'subagent' });
+      storeOf(t).register({ requestId: 'spawn-' + orphan2, conversationId: orphan2, delivery: 'queue', decision: '待首见' });
+      vi.setSystemTime(Date.now() + MIN_AGE);
+      expect(t.svc.sweepStalls()).toBe(0);
+      expect(stallSeenOf(t).size).toBe(1);
+    } finally { await t.dispose(); }
+    expect(stallSeenOf(t).size).toBe(0);
   });
 });
