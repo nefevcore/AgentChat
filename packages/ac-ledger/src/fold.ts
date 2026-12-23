@@ -915,6 +915,8 @@ export function foldLlmReplay(
     }
     const r = slot.speech!;
     const run = r.run ?? r.sourceRun;
+    // cr-1975：末步让位时其 reasoning 随终稿行走（让位 = 终稿行替代末步，不是丢末步）
+    let finalReasoning: string | undefined;
     if (run !== undefined && run !== '' && !traced.has(run)) {
       traced.add(run);
       const rf = fold.runs.get(run);
@@ -925,6 +927,7 @@ export function foldLlmReplay(
         const last = traj.at(-1);
         if (r.content.trim() !== '' && last !== undefined && last.role === 'assistant'
           && !Array.isArray((last as { tool_calls?: unknown }).tool_calls) && last.content === r.content) {
+          finalReasoning = (last as { reasoning?: string }).reasoning;
           traj.pop();
         }
         out.push(...traj);
@@ -940,6 +943,8 @@ export function foldLlmReplay(
         role: toUser ? 'user' : 'assistant',
         content: speaker !== undefined && speaker !== '' ? speaker + r.content : r.content,
         ...(toUser && r.attachments !== undefined ? { attachments: r.attachments } : {}),
+        // cr-1975：终稿行替代让位末步时带其 reasoning（user 位不带——user 消息无思考槽）
+        ...(!toUser && finalReasoning !== undefined ? { reasoning: finalReasoning } : {}),
       });
     }
   }
@@ -1020,13 +1025,23 @@ export function trajectoryOfFacts(
   return out;
 }
 
+/**
+ * 步 → assistant 消息 + 配对 tool 行（与 agent-loop live assistantOf 同形）。
+ * cr-1975：reasoning 中立键随 assistant 消息回放——GLM chat template 对无
+ * reasoning 的历史 assistant 恒渲染空 <think></think>，空 think 轮累计越多
+ * 模型越跳过思考；z.ai 前缀缓存以含 reasoning 的完整序列为键，不带 = 零命中。
+ * 家族翻译在 provider 边界（ac-openai-completions normalizeAssistantMessage：
+ * GLM/DeepSeek → reasoning_content，其余 strip）。
+ */
 function pushStep(out: LlmMessage[], s: ProjectedStep | undefined): void {
   if (s === undefined) return;
   const calls = (s.toolCalls ?? []).filter((tc) => tc.subcall !== true && (tc.id || tc.name));
-  if (calls.length === 0 && s.content.trim() === '') return;
+  // 有 reasoning 的步不跳（空 think 步——reasoning 空串——照旧跳）
+  if (calls.length === 0 && s.content.trim() === '' && !s.reasoning) return;
   out.push({
     role: 'assistant',
     content: s.content,
+    ...(s.reasoning ? { reasoning: s.reasoning } : {}),
     ...(calls.length > 0 ? { tool_calls: calls.map((tc) => ({ id: tc.id, type: 'function' as const, function: { name: tc.name, arguments: tc.arguments } })) } : {}),
   });
   for (const tc of calls) {

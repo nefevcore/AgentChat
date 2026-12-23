@@ -935,14 +935,15 @@ export class LedgerService extends Service {
  * 续跑前缀重建（cr-667 resumeContextOfRun 的 fold 形态——v1 journal 与
  * v2 相位行经归一化同构）：事件行序遍历——注入入序；步按首见序分组；
  * 未提交调用合成 UNCOMMITTED_TOOL_ERROR（结果未知）；中止步整调用剔除
- * （aborted 是明确未执行）、不计 committedSteps。无有效消息 → null。
+ * （aborted 是明确未执行）、不计 committedSteps。思考相位随步携带
+ * （cr-1975——与 settle 后回放同形）。无有效消息 → null。
  */
 function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original' | 'wrapper' | 'none' | undefined): { messages: LlmMessage[]; committedSteps: number; stepBase: number } | null {
   const results = new Map<string, { ok: boolean; output?: unknown; error?: string }>();
   for (const ev of rf.events) {
     if (ev.kind === 'tool-call-result' && ev.subcall !== true) results.set(ev.toolCallId, ev.result);
   }
-  interface StepAcc { content: string[]; calls: Array<{ id: string; name: string; arguments: string }> }
+  interface StepAcc { content: string[]; reasoning: string[]; calls: Array<{ id: string; name: string; arguments: string }> }
   // cr-1804：步桶键 = 段序:步序（同 runId 续跑步序回落 → 新段开桶，foldStepsOf
   // 同源）；事件 → 键定档供下方发射循环复用（keyer 有态——两遍遍历各起实例会错位）
   const acc = new Map<string, StepAcc>();
@@ -955,9 +956,11 @@ function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original'
     if (ev.step > maxStep) maxStep = ev.step;
     const key = keyOf(ev);
     keys.set(ev, key);
-    if (!acc.has(key)) acc.set(key, { content: [], calls: [] });
+    if (!acc.has(key)) acc.set(key, { content: [], reasoning: [], calls: [] });
     const s = acc.get(key)!;
-    if (ev.kind === 'reasoning') continue; // 思考相位不进续跑协议面（v1 同判）
+    // cr-1975：思考相位进续跑协议面（撤销 v1「不进」判定）——live assistantOf 与
+    // settle 后回放都带，续跑前缀不带 = 同 run 内前后形态分裂（cr-1101 对齐续记）
+    if (ev.kind === 'reasoning') { s.reasoning.push(ev.text); continue; }
     if (ev.kind === 'content') s.content.push(ev.text);
     else s.calls.push({ id: ev.toolCallId, name: ev.name, arguments: ev.arguments });
   }
@@ -980,19 +983,21 @@ function resumeFromFacts(rf: RunFactsV2, replayOf?: (word: string) => 'original'
     seenSteps.add(key);
     const s = acc.get(key)!;
     const content = s.content.join('');
+    const reasoning = s.reasoning.join('');
     const meter = rf.meters.get(ev.step);
     // 中止/错误步（cr-766 / cr-1042）：调用从未执行且参数可能截断——整
     // 调用剔除（不合成 UNCOMMITTED——那是「结果未知」的语义；aborted 是
-    // 明确未执行）。部分正文如实保留（携带面），不计入 committedSteps。
+    // 明确未执行）。部分正文/思考如实保留（携带面），不计入 committedSteps。
     if (meter?.aborted === true) {
-      if (content.trim() !== '') out.push({ role: 'assistant', content });
+      if (content.trim() !== '' || reasoning) out.push({ role: 'assistant', content, ...(reasoning ? { reasoning } : {}) });
       continue;
     }
-    if (content.trim() === '' && s.calls.length === 0) continue;
+    if (content.trim() === '' && s.calls.length === 0 && !reasoning) continue;
     if (s.calls.length > 0 && s.calls.every((tc) => results.has(tc.id))) committedSteps += 1;
     out.push({
       role: 'assistant',
       content,
+      ...(reasoning ? { reasoning } : {}),
       ...(s.calls.length > 0 ? { tool_calls: s.calls.map((tc) => ({ id: tc.id, type: 'function' as const, function: { name: tc.name, arguments: tc.arguments } })) } : {}),
     });
     for (const tc of s.calls) {

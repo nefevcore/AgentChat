@@ -56,10 +56,11 @@ describe('cr-974 v2 写面 → 读回恒等（service 全链：相位/结果/注
       expect(readJournal(dir)).toHaveLength(0);
       expect(fs.existsSync(path.join(dir, 'subcalls.jsonl'))).toBe(false);
       expect(readLedger(dir).header).toMatchObject({ version: 2 });
-      // LLM 回放（fold）：轨迹 + 注入按事件行序；末步与终稿同文让位
+      // LLM 回放（fold）：轨迹 + 注入按事件行序；末步与终稿同文让位；步 reasoning
+      // 随 assistant 回放（cr-1975——与 live assistantOf 同形）
       expect(svc.historyMessagesFor(uid)).toEqual([
         { role: 'user', content: '任务' },
-        { role: 'assistant', content: '先想后查', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+        { role: 'assistant', content: '先想后查', reasoning: '思考', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
         { role: 'tool', tool_call_id: 'c1', content: JSON.stringify({ ok: true, output: '内容' }) },
         { role: 'user', content: '<system-reminder>补充要求</system-reminder>' }, // cr-1101 wrapper 回放包裹
         { role: 'assistant', content: '终稿正文' },
@@ -546,6 +547,33 @@ describe('续跑读面（cr-667）', () => {
       const st = svc.resumeStateFor(uuid, 'run-seg') as { messages: Array<{ role: string; content: string }>; committedSteps: number; stepBase: number };
       expect(st.messages.filter((m) => m.role === 'assistant').map((m) => m.content)).toEqual(['原段零', '原段一', '续段零']);
       expect(st.stepBase).toBe(2);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  // cr-1975：续跑前缀带 reasoning——live assistantOf 与 settle 后回放都带，前缀不带 =
+  // 同 run 内前后形态分裂（GLM 模板对无 reasoning 历史渲染空 <think></think>）。
+  it('cr-1975 续跑前缀：步 reasoning 随 assistant 消息携带；只有 reasoning 的步不跳；中止步部分 reasoning 同携带', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'resume-4' }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        journalStep(uuid: string, run: string, step: unknown): Promise<void>;
+        resumeStateFor(uuid: string, runId: string): unknown;
+      };
+      await svc.journalStep(uuid, 'run-rr', { index: 0, text: '先想', reasoning: '思考零', toolCalls: [{ id: 'r1', name: 'pwsh', arguments: '{}' }], toolResults: [] });
+      await svc.journalStep(uuid, 'run-rr', { index: 1, text: '', reasoning: '只思考', toolCalls: [], toolResults: [] });
+      await svc.journalStep(uuid, 'run-rr', { index: 2, text: '', reasoning: '中断前思考', toolCalls: [{ id: 'r2', name: 'pwsh', arguments: '{' }], toolResults: [], aborted: true });
+      const st = svc.resumeStateFor(uuid, 'run-rr') as { messages: Array<{ role: string; content: string; reasoning?: string; tool_calls?: unknown[] }> };
+      expect(st.messages.filter((m) => m.role === 'assistant').map((m) => [m.content, m.reasoning, m.tool_calls?.length ?? 0])).toEqual([
+        ['先想', '思考零', 1],
+        ['', '只思考', 0],
+        ['', '中断前思考', 0], // 中止步：调用整条剔除（明确未执行），部分思考照正文同携带
+      ]);
     } finally {
       await fiber.dispose();
     }

@@ -196,7 +196,7 @@ role='system'                        → system     （直通，不参与变换�
 
 - **viewer 缺省 = 匿名读者**：中性行一律 user（无法判定自他，审计/矩阵只读视角用）；旧 baked 行按原 role 直通。
 - **轨迹展开（`replayTrajectory`）**：`true`（**缺省**，2026-09-03 缺省翻转——质量优先；原缺省 false 是成本优先取舍，文档旧稿误记为 2026-09-23，以源码/测试头注为准）时，
-  仅 `agent_id === viewer` 的回复行按 `steps[]` 全量物化（每步 assistant(tool_calls?) + 配对 tool 行 → 终 assistant(content)；reasoning 不回传，M4）；
+  仅 `agent_id === viewer` 的回复行按 `steps[]` 全量物化（每步 assistant(tool_calls?) + 配对 tool 行 → 终 assistant(content)；reasoning 中立键随步回放——M4「不回传」裁决 cr-1975 撤销：保留式思考 + 缓存实测）；
   `false` = 对话级（工具中间态只服务 UI 展示与审计）。翻转 = 该会话回放形状的**显式 replace**（一次性全量失效）。
 - **事件行折叠（`settings.session.eventReplay='journal'`）**：仅对角线自会话桶（`conversationId = viewer~viewer`）把旧 context+source:'event' 行折叠为一条计数摘要，
   保留最近 `eventJournalKeep`（缺省 6）条原文——治定时器自唤醒导致的机制行无限堆积（存量 records/UI 不动，只作用于 LLM 回放）。
@@ -598,7 +598,7 @@ provider（DeepSeek 等）自动前缀缓存：请求前缀与近期请求字节
 | M2a system 确定性组装 | persona/framework 分块拼接，输入不变则输出确定 | ✓ |
 | M2b 工具顺序规范化 | `normalizeToolSpecs` 按工具名**字典序**（与注册顺序/插件装卸解耦；测试锁定） | ✓ 已落地（原 2026-08-27 为 ✗，M21 步骤 3 收口） |
 | M3 易变内容追加化 | datetime：全形态走消息流时间行（cr-1182 起 system 零日期）；**memory cr-4 起出 system**，走会话流 context 行（checkpoint+delta 尾部追加，KV 零失效） | ✓ 已落地 |
-| M4 条件 reasoning 回传 | run 内 assistant 轮不回传 `reasoning_content`；跨 run 轨迹**缺省展开**（`replayTrajectory` 缺省 true，§2.6），关切即关 | ✓（切 thinking 系模型复核） |
+| M4 条件 reasoning 回传 | **裁决撤销（cr-1975）**：run 内 live 与跨 run 回放均带中立 `reasoning` 键（loop assistantOf / ledger fold pushStep / 续跑前缀），provider 边界按家族翻译（GLM/DeepSeek → `reasoning_content`，其余 strip）——不回传时 GLM 模板把历史 assistant 渲染成空 `<think></think>`，累计越多越跳过思考（glm-5.4 首个 run 2.6% 零推理 → 后续 run 69%），且 z.ai 前缀缓存零命中；跨 run 轨迹**缺省展开**（`replayTrajectory` 缺省 true，§2.6） | ✓（已实施；docs/design/session/replay-contract.md §四） |
 | M5 请求可重建不变量 | singles 修订键锚点 + run 终态核验（M5-lite，§5.2）+ golden 等价测试（进程内派生 ≡ 重派生） | ◐ 轻量版已落地 |
 | M6 compaction 唯一破坏者 + 自身复用缓存 | 归档/群轮转 = 唯一显式 replace（§3.4）；整理 run 前缀全命中（§4.3）；版本迁移是另一条显式通道（§2.7，频率更低） | ✓ |
 | M7 计量闭环 | `usage/usage-<date>.jsonl` 记 cacheHit/cacheMiss（`packages/ac-usage`）；基线脚本已不存在；会话级/步级观测面见 §9.4 | ✓ 已落地 |

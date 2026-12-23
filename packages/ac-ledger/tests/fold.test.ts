@@ -891,3 +891,60 @@ describe('整理轮残留随本代压缩出清（cr-1702——请求行与整理
     expect(isCompactionRun(undefined)).toBe(false);
   });
 });
+
+describe('跨 run 回放带 reasoning（cr-1975）', () => {
+  // GLM chat template 对无 reasoning 的历史 assistant 恒渲染空 <think></think>，空 think 轮
+  // 累计越多越跳过思考；z.ai 前缀缓存以含 reasoning 的序列为键。pushStep 与 live
+  // assistantOf 同形带中立键，家族翻译在 provider 边界。
+  function seedThinking(conv: string, lastReasoning?: string, finalText?: string): void {
+    const dir = sessionDir(ROOT, AGENT, conv);
+    fs.mkdirSync(dir, { recursive: true });
+    const T = (s: number): number => Date.parse('2026-12-24T00:00:' + String(s).padStart(2, '0') + '.000Z');
+    const rows: Array<Record<string, unknown>> = [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'message', role: 'agent', agent_id: 'user', content: '问', message_id: 'q', requestId: 'q', timestamp: T(0), seq: 1 },
+      { type: 'step/reasoning', run: 'run-1', step: 0, stepId: 'run-1:0', text: '想零', timestamp: T(1), seq: 2 },
+      { type: 'step/tool-call', run: 'run-1', step: 0, stepId: 'run-1:0', toolCallId: 'c1', name: 'read', arguments: '{}', timestamp: T(1), seq: 3 },
+      { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'c1', result: { ok: true, output: '内容' }, timestamp: T(2), seq: 4 },
+      // 只有 reasoning（无正文无调用）——不跳
+      { type: 'step/reasoning', run: 'run-1', step: 1, stepId: 'run-1:1', text: '只思考', timestamp: T(3), seq: 5 },
+      // 空 think（reasoning 空串）且无正文无调用——跳
+      { type: 'step/reasoning', run: 'run-1', step: 2, stepId: 'run-1:2', text: '', timestamp: T(4), seq: 6 },
+      ...(lastReasoning !== undefined ? [{ type: 'step/reasoning', run: 'run-1', step: 3, stepId: 'run-1:3', text: lastReasoning, timestamp: T(5), seq: 7 }] : []),
+      { type: 'step/content', run: 'run-1', step: 3, stepId: 'run-1:3', text: '终稿', timestamp: T(5), seq: 8 },
+      { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: T(6), seq: 9 },
+      { type: 'message', role: 'agent', agent_id: AGENT, content: finalText ?? '终稿', message_id: 'a', requestId: 'a', run: 'run-1', timestamp: T(6), seq: 10 },
+    ];
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  }
+  it('步 reasoning 随 assistant 回放；只有 reasoning 的步不跳、空 think 步跳；末步无思考时让位终稿行', () => {
+    seedThinking('conv-r1975-a');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-r1975-a'), AGENT, ROOT, 'conv-r1975-a');
+    expect(llm.map((m) => [m.role, m.content, m.reasoning])).toEqual([
+      ['user', '问', undefined],
+      ['assistant', '', '想零'],
+      ['tool', JSON.stringify({ ok: true, output: '内容' }), undefined],
+      ['assistant', '', '只思考'],
+      ['assistant', '终稿', undefined],
+    ]);
+  });
+  it('末步有思考且与终稿同文：让位时 reasoning 随终稿行走（终稿只发一次，不丢思考）', () => {
+    seedThinking('conv-r1975-b', '末步思考');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-r1975-b'), AGENT, ROOT, 'conv-r1975-b');
+    expect(llm).toHaveLength(5);
+    expect(llm.filter((m) => m.content === '终稿')).toEqual([{ role: 'assistant', content: '终稿', reasoning: '末步思考' }]);
+  });
+  it('末步有思考但正文 ≠ 终稿：不让位——末步保 reasoning、终稿另发（无 reasoning）；user 位发言恒不带 reasoning', () => {
+    // 终稿正文与末步 content 不同（如终稿经 submit 另写）→ 去重条件不成立，两条都发是 cr-1101 既有形态
+    seedThinking('conv-r1975-c', '末步思考', '终稿改写');
+    const llm = foldLlmReplay(foldSession(ROOT, 'conv-r1975-c'), AGENT, ROOT, 'conv-r1975-c');
+    expect(llm.map((m) => [m.role, m.content, m.reasoning])).toEqual([
+      ['user', '问', undefined],
+      ['assistant', '', '想零'],
+      ['tool', JSON.stringify({ ok: true, output: '内容' }), undefined],
+      ['assistant', '', '只思考'],
+      ['assistant', '终稿', '末步思考'],
+      ['assistant', '终稿改写', undefined],
+    ]);
+  });
+});

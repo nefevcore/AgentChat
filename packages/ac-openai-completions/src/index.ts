@@ -819,14 +819,17 @@ function openaiContextWindowOf(m: Record<string, unknown>): unknown {
 
 /**
  * 思考字段 wire 形态（kv-prefix-cache-fix-plan 主修复，cr-294）：live 与
- * 回放两侧统一产中立 reasoning 键（loop assistantOf / session expandSteps），
- * 序列化边界在此按端点家族翻译——两侧字节同形，run 边界前缀缓存不再断裂。
+ * 回放两侧统一产中立 reasoning 键（loop assistantOf / ledger fold pushStep——
+ * 跨 run 回放自 cr-1975 带，此前只有 run 内 live 带），序列化边界在此按端点
+ * 家族翻译——两侧字节同形，run 边界前缀缓存不再断裂。
  * 两家族字段名同为 reasoning_content，差异在「无思考步是否补空串」：
  *   · DeepSeek（reasoning_content）：thinking 模式 + tools 时强制回传
  *     上一 assistant 消息的思考（缺发即 400，2026-10-06 实测）——空串兜底
  *   · GLM/zai（reasoning_content_optional）：官方文档（思考模式 / 保留式
- *     思考）要求回传 reasoning_content 且与原序列完全一致；无强制校验，
- *     无思考步不补键。cr-1522 纠偏：cr-294 时按 KV 探针写的 `thinking`
+ *     思考）要求回传 reasoning_content 且与原序列完全一致（跨 run 回放自
+ *     cr-1975 带——GLM 模板对无 reasoning 的历史 assistant 渲染空
+ *     <think></think>，累计即跳过思考；z.ai 前缀缓存以含 reasoning 的序列
+ *     为键，不带零命中）；无强制校验，无思考步不补键。cr-1522 纠偏：cr-294 时按 KV 探针写的 `thinking`
  *     键是 assistant 消息的未定义字段（`thinking` 是顶层思考开关），
  *     服务端宽容忽略——保留式思考自 glm-5.4 起全端点默认开启，字段
  *     名错位等于放弃推理连续性

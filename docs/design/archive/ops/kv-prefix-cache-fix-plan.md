@@ -31,7 +31,7 @@ run 内 live 逐步追加（形态 A）；下一轮 run 启动时由 session.his
 
 | 字段 | live 形态（assistantOf, ac-agent-loop/service.ts:566） | 回放形态（expandSteps, ac-session/index.ts:760） |
 |---|---|---|
-| 思考 | reasoning: step.reasoning | **剥掉**（M4 裁决不回传） |
+| 思考 | reasoning: step.reasoning | **剥掉**（M4 裁决不回传；cr-1975 撤销——跨 run 回放改带，现行见 docs/design/session/replay-contract.md §四） |
 | 触发消息 name | router 直传无 name | projectRecord 恒补 name（:716） |
 | 工具结果 | JSON.stringify(result) | JSON.stringify(tc.result) 同源 |
 

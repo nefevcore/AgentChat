@@ -98,7 +98,7 @@ export interface ArchiveStep {
   }>;
 }
 
-/** 估算消息数组的 token 数（仅 content；历史 reasoning 不发送不占预算） */
+/** 估算消息数组的 token 数（仅 content——content-only 对比锚；步 reasoning 计入走 replayTokensOf） */
 export function estimateMessagesTokens(messages: Array<{ content?: string | null }>): number {
   let total = 0;
   for (const m of messages) total += estimateTokens(m.content ?? '');
