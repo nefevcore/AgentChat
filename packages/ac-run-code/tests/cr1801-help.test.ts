@@ -69,10 +69,21 @@ describe('cr-1801：tools.help 按需披露', () => {
     const r = await run(ctx, 'const a = await tools.help("browsr"); const b = tools.help("nope"); return { a, b };', 'tc-1801b');
     expect(r.ok).toBe(true);
     const v = r.output?.value as { a?: string; b?: string };
-    expect(v.a).toContain('未知工具 "browsr"');
-    expect(v.a).toContain('最近名：browser');
-    expect(v.b).toContain('（无可用工具）');
+    // cr-1980 并源：未知名文案与注册 help 同形（名（最近名：x））；超阈无建议 = 裸名、不误导
+    expect(v.a).toBe('未知工具：browsr（最近名：browser）');
+    expect(v.b).toBe('未知工具：nope');
     expect(r.output?.summary?.calls).toBe(0);
+  });
+
+  it('cr-1980 tools.help 数组 = 多名同取（空行连接、同上限 8）；超量部分跳过点名', { timeout: 15000 }, async () => {
+    const { ctx } = await boot();
+    const many = JSON.stringify(Array.from({ length: 10 }, () => 'browser'));
+    const r = await run(ctx, `const one = tools.help(['browser']); const echo = tools.help('echo'); const two = tools.help(['browser', 'echo']); const many = tools.help(${many}); return { one, echo, two, many };`, 'tc-1980a');
+    const v = r.output?.value as { one: string; echo: string; two: string; many: string };
+    // 多名 = 单名全文按入参序以空行连接（与注册 help 的 docs 字段同拼法）
+    expect(v.two).toBe([v.one, v.echo].join('\n\n'));
+    expect(v.many.match(/操作浏览器（CDP 直连）。/g)).toHaveLength(8);
+    expect(v.many).toContain('一次最多 8 个，已跳过：browser');
   });
 
   it('报错即文档：缺必填参数的子调用错误自带该工具用法全文', { timeout: 15000 }, async () => {
@@ -89,7 +100,7 @@ describe('cr-1801：tools.help 按需披露', () => {
     const { ctx } = await boot();
     const text = ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);
     expect(text).toContain('# run_code 工具 SDK（程序化模式）');
-    expect(text).toContain('help(name?: string): string;');
+    expect(text).toContain('help(name?: string | string[]): string;');
     // 摘要 = 短描述整体（软换行归一空格）
     expect(text).toContain('/** 操作浏览器（CDP 直连）。 open 打开页面。 */');
     expect(text).toContain('browser(args: { action: "open" | "read"; url?: string; }): Promise<ToolResult>;');

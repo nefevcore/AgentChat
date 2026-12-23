@@ -5,6 +5,7 @@
 // （worker = containment 非 boundary，DSH 口径）：子调用全部发回
 // ctx.tools.execute 走全安全面；worker 只做资源约束与控制流。
 // ============================================================
+import type { HelpIndex } from 'ac-run-code-core';
 
 /**
  * 引导协议版本（立项①防退化护栏的时效性闸）：主线程与 worker 就绪握手
@@ -13,7 +14,7 @@
  * 旧快照 protocolVersion < 当前 → 拒用并告警（宁可重试坏 dev 也让错误
  * 可见，防陈旧快照跑新协议消息出错）。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** 主线程 → worker：启动载荷（worker 就绪后第一条消息） */
 export interface WorkerInit {
@@ -39,12 +40,12 @@ export interface WorkerInit {
    */
   vars?: Record<string, string>;
   /**
-   * 按需披露全文表（cr-1801）：工具名 → 用法全文（描述 + @param + 签名）。
-   * 与 SDK 索引同一可见面（resolveEffectiveTools 快照、剔除名单同滤）——
-   * worker 内置 tools.help(name) 同步查表返回，不过桥、不计子调用。
-   * 空面省略。
+   * 按需披露索引（cr-1801 全文表；cr-1980 升 HelpIndex——协议 v5）：工具名 →
+   * { name, summary, doc }（摘要 + 用法全文：描述 + @param + 签名）。与 SDK 索引同一
+   * 可见面（resolveEffectiveTools 快照）——worker 内置 tools.help(name | names)
+   * 同步查表返回，不过桥、不计子调用。空面省略。
    */
-  toolDocs?: Record<string, string>;
+  toolDocs?: HelpIndex;
 }
 
 /** 主线程 → worker：子调用结果回填 */

@@ -10,7 +10,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as toolsRow from 'ac-tools';
 import * as helpRow from '../src/index';
-import { buildSdkProjection, buildToolDocs } from 'ac-run-code-core';
+import { buildHelpIndex, formatHelp, formatHelpDirectory, renderToolHelp } from 'ac-tool-disclosure';
+import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc } from 'ac-run-code-core';
 
 const booted: { ctx: Context; fibers: Fiber[] }[] = [];
 
@@ -154,17 +155,54 @@ describe('cr-1934 归位能力行 + 双 help 同集不变量', () => {
     // tc-programmatic：SDK 索引条目集 = 投影可见面（入口 + 剔除外）；worker 内置 help 候选 = 同一集合
     const projectionFace = all.filter((d) => d.name !== 'help');
     const sdk = buildSdkProjection(projectionFace);
-    const docs = buildToolDocs(projectionFace); // Record<工具名, 全文>——全文表 = worker 内置 tools.help 候选集
+    const docs = buildToolDocs(projectionFace); // HelpIndex——键集 = worker 内置 tools.help 候选集
     // 不变量：每个 help 候选在 SDK 索引里恰有一个条目（摘要 + 签名）；索引无 help 之外的孤儿条目
     const docNames = Object.keys(docs).sort();
     // 只看 tools 成员区（declare const tools: { … }; 之间）——console / lib 成员区同形
     const toolsBlock = sdk.slice(sdk.indexOf('declare const tools: {'), sdk.indexOf('declare const console:'));
-    const entryLines = toolsBlock.split('\n').filter((l) => /^  [a-z_]+\(/.test(l) && !/^  help\(name\?: string\): string;/.test(l)); // help 内置成员不是条目
+    const entryLines = toolsBlock.split('\n').filter((l) => /^  [a-z_]+\(/.test(l) && !/^  help\(/.test(l)); // help 内置成员（签名随 cr-1980 可变）不是条目
     expect(docNames.length).toBeGreaterThan(0);
     for (const n of docNames) expect(entryLines.filter((l) => l.startsWith(`  ${n}(`))).toHaveLength(1);
     expect(entryLines).toHaveLength(docNames.length);
     // 索引条目里没有 help（SDK 内置 tools.help 是成员，不是工具条目）
     expect(docs.help).toBeUndefined();
-    expect(sdk).toContain('help(name?: string): string;');
+    expect(sdk).toContain('help(name?: string | string[]): string;');
+  });
+
+  // cr-1980 两入口并源：入口逻辑（目录 / 查找 / 上限 / 最近名 / 拼接）单源于 ac-tool-disclosure，
+  // 两入口只差面解析与全文渲染器。同面同参 → 注册 help 的 docs 字段 = SDK 字符串
+  // 在同一渲染器下的 docs 段；unknown / skipped 的文案与上限同源。
+  it('cr-1980 同面同参 docs 段字节一致：注册 help（renderToolHelp）≡ SDK renderHelp 注同一渲染器', async () => {
+    const ctx = await boot();
+    ctx.tools.register(ECHO);
+    ctx.tools.register(MODE_ENTRY);
+    const DIGEST = { name: 'session_digest', description: '归档整理轮提交载体。', parameters: { type: 'object', properties: { text: { type: 'string', description: '总结全文' } }, required: ['text'] }, execute: () => ({ ok: true }) };
+    ctx.tools.register(DIGEST);
+    const all = ctx.tools.list();
+    const face = helpRow.helpFace({ face: ['echo', 'session_digest'] }, all);
+    const sdkIndex = buildToolDocs(face); // SDK 侧以 toolDoc 渲染
+    const regIndex = buildHelpIndex(face, renderToolHelp);
+    const reg = await ctx.tools.execute({ name: 'help', args: { names: ['session_digest', 'echo'] }, face: ['echo', 'session_digest'] });
+    const regDocs = (reg.output as { docs: string }).docs;
+    // 主断言：SDK 入口（renderHelp = formatHelp ∘ helpLookup）以注册面索引运行 → 与注册 help 的
+    // docs 字段字节一致（按入参序、空行连接）
+    expect(renderHelp(regIndex, ['session_digest', 'echo'])).toBe(regDocs);
+    expect(regDocs.startsWith('## session_digest')).toBe(true);
+    // 各自原生渲染器：同一名的全文 = 该面渲染器输出（入口只查表不改写）
+    const echo = face.find((d) => d.name === 'echo')!;
+    expect(renderHelp(sdkIndex, 'echo')).toBe(toolDoc(echo));
+    expect(renderHelp(regIndex, 'echo')).toBe(renderToolHelp(echo));
+    // 未知名 / 超上限：两入口同文案同上限
+    const regUnk = await ctx.tools.execute({ name: 'help', args: { names: ['ecoh', ...Array.from({ length: 10 }, () => 'echo')] }, face: ['echo', 'session_digest'] });
+    const unkOut = regUnk.output as { docs: string; unknown: string[]; skipped: string[] };
+    const sdkUnk = formatHelp(regIndex, ['ecoh', ...Array.from({ length: 10 }, () => 'echo')]);
+    expect(sdkUnk).toContain(`未知工具：${unkOut.unknown[0]}`);
+    expect(unkOut.unknown).toEqual(['ecoh（最近名：echo）']);
+    expect(unkOut.skipped).toHaveLength(3); // 11 项 − 上限 8
+    expect(sdkUnk).toContain('一次最多 8 个');
+    // 目录态：注册 help 的名 + 摘要 = SDK 目录态每行
+    const regDir = await ctx.tools.execute({ name: 'help', args: {}, face: ['echo', 'session_digest'] });
+    const dir = regDir.output as { count: number; tools: Array<{ name: string; summary: string }> };
+    expect(formatHelpDirectory(regIndex)).toBe(dir.tools.map((t) => `- ${t.name} —— ${t.summary}`).join('\n'));
   });
 });

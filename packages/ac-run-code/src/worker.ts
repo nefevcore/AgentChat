@@ -163,10 +163,16 @@ async function main(): Promise<void> {
   // 内置遮蔽（help 非出厂工具名，代价可接受）。
   const toolDocs = init.toolDocs ?? {};
   // name 缺席 / undefined / null → 目录态（cr-1935：此前 String(undefined) 走未知工具分支——
-  // 注册 help 有无参目录态而 SDK 成员没有，双 help 同集不变量缺半边）
+  // 注册 help 有无参目录态而 SDK 成员没有，双 help 同集不变量缺半边）；
+  // 数组 = 多名同取、与注册 help 同上限（cr-1980 两入口并源）；非字符串成员 String() 归一
   const help = (name?: unknown): string => {
     checkAbort();
     if (name === undefined || name === null) return renderHelp(toolDocs);
+    // 数组成员 null / undefined 剔除（与单名 null = 目录态同语义，cr-1980 验收 L5）；剔空 = 目录态
+    if (Array.isArray(name)) {
+      const names = name.filter((x) => x !== null && x !== undefined).map((x) => String(x));
+      return renderHelp(toolDocs, names.length === 0 ? undefined : names);
+    }
     return renderHelp(toolDocs, typeof name === 'string' ? name : String(name));
   };
   const tools = new Proxy({} as Record<string, (args?: unknown) => Promise<{ ok: boolean; output?: unknown; error?: string }>>, {

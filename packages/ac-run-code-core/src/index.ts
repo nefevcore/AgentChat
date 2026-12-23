@@ -5,7 +5,8 @@
 // 投影成一段可擦除 TS 声明文本，让模型在 run_code 程序里以
 // `tools.read({...})` 的类型化姿势编排工具调用。
 // cr-1801 渐进披露：投影 = 索引（一行摘要 + 类型签名），用法全文按需——
-// buildToolDocs 产全文表经 init 注入、worker 内置 tools.help(name) 同步查表；
+// buildToolDocs 产 help 索引经 init 注入、worker 内置 tools.help(name | names) 同步查表
+// （入口逻辑住 ac-tool-disclosure，cr-1980 两入口并源）；
 // 参数校验失败即内联该工具全文（报错即文档，cr-1284 §3.5）。调用面不变。
 // cr-1819：派生摘要 / 用法全文渲染 / 形状校验 / 最近名 词法上移纯包
 // ac-tool-disclosure（tc-base 面与 SDK 块同源——零依赖，worker 镜像零传递
@@ -19,10 +20,12 @@
 // KV cache（M2a 语义）：输出按工具名字典序稳定、内容确定——
 // 工具集不变则字节不变，声明块可安全进系统提示前缀。
 // ============================================================
-import { deriveSummary, SUMMARY_MAX, nearestName, resolveSummary, validateToolArgs } from 'ac-tool-disclosure';
+import { buildHelpIndex, deriveSummary, formatHelp, HELP_MAX_NAMES, nearestName, resolveSummary, SUMMARY_MAX, validateToolArgs, type HelpIndex } from 'ac-tool-disclosure';
 
-// 兼容 re-export（既有导入面：ac-run-code 测试 / 下游取 deriveSummary 调参）
+// 兼容 re-export（既有导入面：ac-run-code 测试 / 下游取 deriveSummary 调参）；HelpIndex 是
+// buildToolDocs 的返回形状，ac-run-code 协议类型经此引用、不另开 ac-tool-disclosure 依赖边
 export { deriveSummary, SUMMARY_MAX };
+export type { HelpIndex } from 'ac-tool-disclosure';
 
 /** 投影输入的极小工具形状（ToolDefinition 的子集——纯库不依赖契约包运行时） */
 export interface ProjectedToolDef {
@@ -361,7 +364,10 @@ export function validateInvoke(
   // cr-1934 前另有一份硬编码剔除名单在此二次兜底，随 SDK 投影过 discoverTools 退役
   const def = defs.find((d) => d.name === name);
   if (def === undefined) {
-    return `未知工具 "${name}"——最近名：${nearestName(defs.map((d) => d.name), name) ?? '（无可用工具）'}；修正工具名后重试`;
+    // 未知名文案与 tools.help 的未知名形态并源（cr-1980 验收 L4：同包两种写法并存——
+    // 旧形在非空面也打「最近名：（无可用工具）」= cr-1222 误导形）
+    const near = nearestName(defs.map((d) => d.name), name);
+    return `未知工具：${name}（${near !== undefined ? '最近名：' + near : '无可用工具'}）；修正工具名后重试`;
   }
   // 形状三项（缺 required / enum 错值 / additionalProperties:false 未知键）与
   // ac-tools 执行入口同一实现（cr-1819）——本函数只多出名单与未知名两闸
@@ -381,14 +387,16 @@ function withDoc(def: ProjectedToolDef, message: string): string {
 
 /** help 内置成员声明（cr-1801：常驻块首位——披露入口先于工具清单可见） */
 const HELP_DECL = [
-  `  /** 按需披露（cr-1801）：返回指定工具的用法全文（描述 + 各参数语义 + 签名），同步返回字符串、不计子调用——要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）前取一次：log(tools.help('browser'))；常规工具（read/glob/grep/write/edit/pwsh）按签名直接调，不必先查。无参 = 面内目录（名 + 摘要首行，cr-1935） */`,
-  `  help(name?: string): string;`,
+  `  /** 按需披露（cr-1801）：返回指定工具的用法全文（描述 + 各参数语义 + 签名），同步返回字符串、不计子调用——要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）前取一次：log(tools.help('browser'))；常规工具（read/glob/grep/write/edit/pwsh）按签名直接调，不必先查。无参 = 面内目录（名 + 摘要，cr-1935 / cr-1980 与注册 help 同派生口径）；数组 = 多名同取（一次最多 ${HELP_MAX_NAMES} 个，cr-1980） */`,
+  `  help(name?: string | string[]): string;`,
 ].join('\n');
 
 /** 子调用返回类型别名（索引签名共用——30 工具面省 ~1K 字符的重复字面量） */
 const RESULT_TYPE = 'type ToolResult = { ok: boolean; output?: unknown; error?: string };';
 
-/** 投影可见面：有效名 + 字典序（索引 / 全文表 / help 候选三处同源——可见性由调用方 resolveEffectiveTools 判定） */
+/**
+ * 投影可见面：有效名 + 字典序（与 buildHelpIndex 同口径——可见性由调用方 resolveEffectiveTools 判定）
+ */
 function visibleDefs(defs: readonly ProjectedToolDef[]): ProjectedToolDef[] {
   return defs
     .filter((d) => typeof d.name === 'string' && d.name !== '')
@@ -449,34 +457,19 @@ export function buildSdkProjection(
 }
 
 /**
- * 按需披露全文表（cr-1801）：name → 用法全文；可见面与投影同源（剔除名单同滤）
- * ——主线程 init 注入 worker，程序内 tools.help(name) 同步查表。
+ * 按需披露索引（cr-1801 全文表 → cr-1980 升 HelpIndex）：键 = 可调集（与投影同源，
+ * 字典序），值 = 名 + 摘要 + 用法全文（toolDoc）；主线程 init 注入 worker，程序内
+ * tools.help 同步查表。入口逻辑（目录 / 查找 / 上限 / 最近名）住 ac-tool-disclosure。
  */
-/** 全文表构建（键 = 可调集；tools.help 目录态 / 全文态 / 校验端最近名三处同源消费） */
-export function buildToolDocs(defs: readonly ProjectedToolDef[]): Record<string, string> {
-  return Object.fromEntries(visibleDefs(defs).map((d) => [d.name, toolDoc(d)]));
+export function buildToolDocs(defs: readonly ProjectedToolDef[]): HelpIndex {
+  return buildHelpIndex(defs, toolDoc); // 有效名 + 字典序由 buildHelpIndex 自守（与索引同口径）
 }
 
 /**
- * tools.help(name) 返回文本：已知名 → 用法全文；未知名 → 可修错误（最近名
- * 建议与 validateInvoke 同口径——同一 nearestName 闸）。
- * name 缺席（cr-1935）→ **目录态**：全文表键集 = 本次 run 模型可调集（双 help 同集不变量的
- * SDK 侧半边），每项「名 + 摘要首行」——与注册 help 无参目录态同形。摘要取全文首行
- *（全文表只有文本，派生摘要的单源在 ac-tool-disclosure——本包零依赖不引它，首行即够用：
- * 全文首行 = `## name` 后的描述首行）。
+ * tools.help(name) 返回文本：缺席 → 目录态（名 + 摘要，与注册 help 无参目录态
+ * 同派生口径 resolveSummary）；单名 / 多名 → 全文以空行连接，未知名附最近名、
+ * 超上限部分跳过点名（注册 help 的 docs 段同拼法——两入口并源，cr-1980）。
  */
-export function renderHelp(docs: Record<string, string>, name?: string): string {
-  if (name === undefined) {
-    const names = Object.keys(docs).sort();
-    if (names.length === 0) return '（本 run 无可调工具）';
-    return names.map((n) => {
-      // 全文形态 = JSDoc 块（/** \n * 描述首行 \n * … \n */ \n name(args): …）：摘要 = 块内首个描述行
-      const firstLine = docs[n]!.split('\n')
-        .map((l) => l.trim().replace(/^\*\s?/, ''))
-        .find((l) => l !== '' && l !== '/**' && l !== '*/' && !l.startsWith('##') && !/^[a-z_]+\(/.test(l)) ?? '';
-      return `- ${n}${firstLine !== '' ? ' —— ' + firstLine : ''}`;
-    }).join('\n');
-  }
-  if (Object.hasOwn(docs, name)) return docs[name];
-  return `未知工具 "${name}"——最近名：${nearestName(Object.keys(docs), name) ?? '（无可用工具）'}；可用工具见 SDK 索引（tools.* 成员名）`;
+export function renderHelp(docs: HelpIndex, name?: string | string[]): string {
+  return formatHelp(docs, name === undefined ? undefined : Array.isArray(name) ? name : [name]);
 }

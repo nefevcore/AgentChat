@@ -25,7 +25,7 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
   it('生成 declare const tools 索引：help 内置成员 + 每工具「摘要 + 签名」；required 必选、其余可选；返回类型 ToolResult 别名', () => {
     const out = buildSdkProjection([READ]);
     expect(out).toContain('declare const tools: {');
-    expect(out).toContain('help(name?: string): string;');
+    expect(out).toContain('help(name?: string | string[]): string;');
     expect(out).toContain('  /** 读取文本文件 带行号返回 */\n  read(args: { file_path: string; offset?: number; }): Promise<ToolResult>;');
     expect(out).toContain('type ToolResult = { ok: boolean; output?: unknown; error?: string };');
     // 常驻面不带参数语义（@param 住 toolDoc——按需 tools.help / 校验失败内联）
@@ -191,28 +191,37 @@ describe('deriveSummary（索引摘要——括号/引号内不切）', () => {
 });
 
 describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
-  it('全文表与投影同一可见面（传入 defs 即可见面）、键序字典序', () => {
+  it('索引与投影同一可见面（传入 defs 即可见面）、键序字典序；条目 = 名 + 摘要 + 全文', () => {
     const docs = buildToolDocs([READ, { name: 'a', description: 'A 工具' }]);
     expect(Object.keys(docs)).toEqual(['a', 'read']);
-    expect(docs.a).toContain('A 工具');
-    expect(docs.read).toContain('@param file_path - 文件路径');
+    expect(docs.a!.doc).toContain('A 工具');
+    expect(docs.a!.summary).toBe('A 工具'); // 摘要 = resolveSummary 派生（与索引条目 / 注册 help 同口径，cr-1980）
+    expect(docs.read!.doc).toContain('@param file_path - 文件路径');
   });
 
   it('renderHelp：已知名回全文；未知名回最近名建议（与 validateInvoke 同闸）', () => {
     const docs = buildToolDocs([READ]);
-    expect(renderHelp(docs, 'read')).toBe(docs.read);
+    expect(renderHelp(docs, 'read')).toBe(docs.read!.doc);
     expect(renderHelp(docs, 'raed')).toContain('最近名：read');
-    expect(renderHelp(docs, 'foo')).toContain('（无可用工具）');
-    expect(renderHelp({}, 'read')).toContain('（无可用工具）');
+    expect(renderHelp(docs, 'foo')).toBe('未知工具：foo'); // 超阈值闸 = 裸名（cr-1508，不误导）
+    expect(renderHelp({}, 'read')).toBe('未知工具：read（无可用工具）'); // 空面附提示
   });
 
-  it('cr-1935 目录态：name 缺席 → 键集 = 可调集（字典序）+ 摘要首行；空表如实空', () => {
+  it('cr-1980 多名：数组按入参序以空行连接；超上限部分跳过点名', () => {
+    const docs = buildToolDocs([READ, { name: 'a', description: 'A 工具' }, { name: 'b' }]);
+    expect(renderHelp(docs, ['b', 'a'])).toBe([docs.b!.doc, docs.a!.doc].join('\n\n'));
+    const many = renderHelp(docs, Array.from({ length: 10 }, () => 'a'));
+    expect(many.match(/A 工具/g)).toHaveLength(8);
+    expect(many).toContain('一次最多 8 个');
+  });
+
+  it('cr-1935 目录态：name 缺席 → 键集 = 可调集（字典序）+ 摘要；空表如实空', () => {
     const docs = buildToolDocs([READ, { name: 'a', description: 'A 工具描述。第二句。' }]);
     const catalog = renderHelp(docs);
     const lines = catalog.split('\n');
-    expect(lines[0]).toBe('- a —— A 工具描述。第二句。'); // 全文首描述行（JSDoc 块内首行——全文表只有文本，摘要单源在 ac-tool-disclosure）
-    expect(lines.some((l) => l.startsWith('- read'))).toBe(true);
-    expect(Object.keys(docs).sort().every((n) => catalog.includes(`- ${n}`))).toBe(true); // 同集：目录项 = 全文表键
+    expect(lines[0]).toBe('- a —— A 工具描述。第二句。');
+    expect(lines[1]).toBe('- read —— 读取文本文件 带行号返回'); // 摘要派生（首句切分）而非全文首行
+    expect(Object.keys(docs).sort().every((n) => catalog.includes(`- ${n}`))).toBe(true); // 同集：目录项 = 索引键
     expect(renderHelp({})).toContain('无可调工具');
   });
 
@@ -220,7 +229,7 @@ describe('buildToolDocs / renderHelp（cr-1801 按需披露）', () => {
   // help 工具拿到同一份；索引面不受影响（常驻块不进 help 文本）
   it('cr-1819：toolDoc 追加契约 help() 文本（描述之后、@param 之前）；索引不含', () => {
     const withHelp: ProjectedToolDef = { ...READ, help: () => '示例：先 open 再 elements。\n踩坑：ref 一次性。' };
-    const doc = buildToolDocs([withHelp]).read!;
+    const doc = buildToolDocs([withHelp]).read!.doc;
     expect(doc).toContain('示例：先 open 再 elements。');
     expect(doc).toContain('踩坑：ref 一次性。');
     expect(doc.indexOf('踩坑：ref 一次性。')).toBeLessThan(doc.indexOf('@param file_path'));

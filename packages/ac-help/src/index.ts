@@ -9,8 +9,9 @@
 //
 // 可见性 = discover `tc-base` only（cr-1930 入口解耦后条件门控工具可以挂 discover）：
 // tc-programmatic 由 worker 内置 `tools.help` 覆盖（SDK 契约的一部分，不依赖注册工具），
-// 注册 help 进索引只会双轨——两实现共享词法（ac-tool-disclosure），该锁的是不变量
-// 「两种 help 描述的集合 = 该模式下模型可调集」（见本包 tests 双 help 同集测试）。
+// 注册 help 进索引只会双轨——两入口共享 ac-tool-disclosure 的入口层（cr-1980 并源：
+// 目录 / 查找 / 上限 / 最近名同实现，只差全文渲染器），该锁的是不变量
+// 「两种 help 描述的集合 = 该模式下模型可调集」+「同面同参 docs 段字节一致」（见本包 tests）。
 //
 // 可见面 = call.face（loop 透传的请求面）∪ call.deferred（延迟面，cr-1951：discover 按 run 事实发现、
 // 经 invoke 按名可达的载体——目录态列得出、全文取得到）——与真 run 同源，不泄露被收窄 / 模式入口
@@ -25,7 +26,7 @@
 import type { Context } from '@agentchat/cordis';
 import type { ExtensionMeta } from 'ac-extension-core';
 import type { ToolCall, ToolDefinition, ToolFaceContext, ToolResult } from 'ac-tools';
-import { nearestName, renderToolHelp, resolveSummary } from 'ac-tool-disclosure';
+import { HELP_MAX_NAMES, buildHelpIndex, helpDirectory, helpLookup, renderToolHelp } from 'ac-tool-disclosure';
 
 export const name = 'ac-help';
 
@@ -38,9 +39,6 @@ export const extension: ExtensionMeta = {
 export const inject = ['tools'];
 
 const HELP_TOOL_NAME = 'help';
-
-/** 单次全文上限（工具数）——超出部分跳过并在回执点名（防一次拉半个面的全文进历史） */
-const HELP_MAX_NAMES = 8;
 
 const HELP_PARAMETERS = {
   type: 'object',
@@ -83,32 +81,15 @@ export function apply(ctx: Context) {
     ].join(''),
     summary: '按需取指定工具的完整 schema 与用法说明（仅在要调用不熟的工具时取；常规工具直接调；无参 = 面内目录）',
     parameters: HELP_PARAMETERS as unknown as Record<string, unknown>,
+    // 入口逻辑（目录 / 查找 / 上限 / 最近名）住 ac-tool-disclosure（cr-1980 两入口并源）——
+    // 本行只做面解析 + 输出对象装配；输出形状是模型面契约，不动。
     execute(args, call): ToolResult {
-      const all = tools.list();
-      const face = helpFace(call, all);
+      const index = buildHelpIndex(helpFace(call, tools.list()), renderToolHelp);
       const raw = args.names;
       if (!Array.isArray(raw) || raw.length === 0) {
-        return {
-          ok: true,
-          output: {
-            count: face.length,
-            tools: face.map((d) => ({ name: d.name, summary: resolveSummary(d) })),
-          },
-        };
+        return { ok: true, output: helpDirectory(index) };
       }
-      const names = raw.map((x) => String(x));
-      const docs: string[] = [];
-      const unknown: string[] = [];
-      const skipped = names.slice(HELP_MAX_NAMES);
-      for (const n of names.slice(0, HELP_MAX_NAMES)) {
-        const def = face.find((d) => d.name === n);
-        if (def === undefined) {
-          const near = nearestName(face.map((d) => d.name), n);
-          unknown.push(near !== undefined ? `${n}（最近名：${near}）` : n);
-          continue;
-        }
-        docs.push(renderToolHelp(def));
-      }
+      const { docs, unknown, skipped } = helpLookup(index, raw.map((x) => String(x)));
       return {
         ok: unknown.length === 0,
         output: {

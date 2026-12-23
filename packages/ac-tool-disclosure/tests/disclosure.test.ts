@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   deriveSummary, SUMMARY_MAX, PARAM_DESC_MAX, isActionMappedDesc, compactParameters,
   projectToolSpec, normalizeToolSpecs, renderToolHelp, withToolDoc, validateToolArgs, nearestName, resolveSummary, disclosureFor,
+  HELP_MAX_NAMES, buildHelpIndex, helpDirectory, helpLookup, formatHelpLookup, formatHelpDirectory, formatHelp,
 } from '../src/index.ts';
 
 describe('deriveSummary（cr-1801 口径不变）', () => {
@@ -199,6 +200,57 @@ describe('validateToolArgs（与 run_code validateInvoke 后三项同一实现�
     expect(validateToolArgs(read, undefined)).toContain('缺必填参数 file_path');
     expect(validateToolArgs(job, ['x'])).toContain('缺必填参数 action');
     expect(validateToolArgs(strict, null)).toBeUndefined();
+  });
+});
+
+describe('help 入口层（cr-1980 两入口并源：注册 help 与 SDK tools.help 同实现，只差面解析与全文渲染器）', () => {
+  const DEFS = [
+    { name: 'write', description: '写文件。第二句用法细节。', summary: '写入文件' },
+    { name: 'read', description: '读取文本文件\n带行号返回', help: () => '踩坑：大文件分页。' },
+    { name: 'run_code', description: '入口' },
+    { name: '', description: '无有效名剔除' },
+  ];
+  const idx = buildHelpIndex(DEFS, renderToolHelp);
+  it('buildHelpIndex：键序字典序、无有效名剔除；条目 = 名 + resolveSummary 摘要 + 注入渲染器的全文', () => {
+    expect(Object.keys(idx)).toEqual(['read', 'run_code', 'write']);
+    expect(idx.write!.summary).toBe('写入文件'); // authored 优先
+    expect(idx.read!.summary).toBe('读取文本文件 带行号返回'); // 派生（软换行归一）
+    expect(idx.read!.doc).toBe(renderToolHelp(DEFS[1]));
+    // 渲染器注入：同一面换渲染器 = 换全文词法，入口不变
+    expect(buildHelpIndex(DEFS, (d) => `<${d.name}>`).read!.doc).toBe('<read>');
+  });
+  it('helpDirectory：名 + 摘要按索引序；count = 条目数', () => {
+    expect(helpDirectory(idx)).toEqual({
+      count: 3,
+      tools: [{ name: 'read', summary: '读取文本文件 带行号返回' }, { name: 'run_code', summary: '入口' }, { name: 'write', summary: '写入文件' }],
+    });
+  });
+  it('helpLookup：按入参序取全文；未知名附最近名（同 nearestName 闸）；超上限尾段 skipped 且不记 unknown', () => {
+    // 11 项：前 8 = write + 2 未知名 + 5×read → docs 6 / skipped 3
+    const r = helpLookup(idx, ['write', 'raed', 'foo', ...Array.from({ length: HELP_MAX_NAMES }, () => 'read')]);
+    expect(r.docs).toHaveLength(6);
+    expect(r.docs[0]).toBe(idx.write!.doc);
+    expect(r.docs[1]).toBe(idx.read!.doc);
+    expect(r.unknown).toEqual(['raed（最近名：read）', 'foo']);
+    expect(r.skipped).toEqual(Array.from({ length: 3 }, () => 'read'));
+    expect(r.max).toBe(HELP_MAX_NAMES);
+    expect(helpLookup(idx, ['read'], 1)).toEqual({ docs: [idx.read!.doc], unknown: [], skipped: [], max: 1 });
+    expect(helpLookup(idx, ['read', 'write'], 1).skipped).toEqual(['write']);
+  });
+  it('formatHelpLookup：docs 空行连接 + 未知名 / 跳过提示；空面未知名附「（无可用工具）」', () => {
+    expect(formatHelpLookup(idx, helpLookup(idx, ['write', 'read']))).toBe([idx.write!.doc, idx.read!.doc].join('\n\n'));
+    expect(formatHelpLookup(idx, helpLookup(idx, ['raed']))).toBe('未知工具：raed（最近名：read）');
+    // 提示的上限数字随调用方 max（非常量）
+    expect(formatHelpLookup(idx, helpLookup(idx, ['read', 'write'], 1))).toBe(idx.read!.doc + '\n\n一次最多 1 个，已跳过：write——其余请另起一次调用');
+    expect(formatHelpLookup({}, helpLookup({}, ['read']))).toBe('未知工具：read（无可用工具）');
+  });
+  it('formatHelpDirectory / formatHelp：目录态每行「- 名 —— 摘要」；空面如实空；names 缺席 / 空 = 目录', () => {
+    expect(formatHelpDirectory(idx)).toBe('- read —— 读取文本文件 带行号返回\n- run_code —— 入口\n- write —— 写入文件');
+    expect(formatHelpDirectory({})).toBe('（本 run 无可调工具）');
+    expect(formatHelp(idx)).toBe(formatHelpDirectory(idx));
+    expect(formatHelp(idx, [])).toBe(formatHelpDirectory(idx));
+    expect(formatHelp(idx, ['read'])).toBe(idx.read!.doc);
+    expect(formatHelp(idx, ['read', 'write'])).toBe([idx.read!.doc, idx.write!.doc].join('\n\n'));
   });
 });
 

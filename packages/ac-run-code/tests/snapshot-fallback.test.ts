@@ -6,8 +6,10 @@
 // · 进程内钉住：首次靴成后 pinned 优先，dev 后续变坏不击穿本进程
 // · 候选耗尽文案：不指使调用方 Agent 改源码（收信方未必是开发者）
 // ============================================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as toolsRow from 'ac-tools';
@@ -15,7 +17,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as agentsRow from 'ac-agents';
 import * as diRow from 'ac-durable-interaction';
-import { buildWorkerImage } from '../src/boot.ts';
+import { __bootTestHooks, buildWorkerImage } from '../src/boot.ts';
 import { __runCodeTestHooks } from '../src/tool.ts';
 import * as runCodeRow from '../src/index.ts';
 
@@ -26,6 +28,11 @@ const REAL_WORKER = fileURLToPath(new URL('../src/worker.ts', import.meta.url));
 const BROKEN_WORKER = readFileSync(REAL_WORKER, 'utf8').replace(
   "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp } from 'ac-run-code-core';",
   "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp, nameCoreDoesNotExportYet } from 'ac-run-code-core';\nif (typeof nameCoreDoesNotExportYet !== 'function') throw new Error('unreachable');",
+);
+/** 协议过期的 worker（cr-1980 v4→v5 安全网）：ready 上报旧版本号——握手护栏必须拒用（boot.ts 协议版本错配分支） */
+const STALE_PROTOCOL_WORKER = readFileSync(REAL_WORKER, 'utf8').replace(
+  "send({ type: 'ready', protocolVersion: PROTOCOL_VERSION });",
+  "send({ type: 'ready', protocolVersion: PROTOCOL_VERSION - 1 });",
 );
 /** 临时 dev 入口（与真实 worker.ts 同目录——相对导入 ./protocol.ts 等形态一致；独立文件名，afterEach 删除，不碰真实 worker.ts） */
 const FIXTURE_DIR = fileURLToPath(new URL('../src/', import.meta.url));
@@ -48,12 +55,21 @@ async function boot() {
   booted.push(entry);
   return entry;
 }
+/** 本文件私有镜像目录（cr-1980 验收 L3）：vitest 各文件是并行进程、共用 tmpdir 下同一目录——拒绝类用例种下的镜像
+ *  会被邻文件引导 worker 时覆盖成新镜像（单跑绿、并跑红）。整文件切到私有目录，不再碰共享槽（也就不碰开发机上在跑的壳） */
+const PRIVATE_CACHE = mkdtempSync(join(tmpdir(), 'rc-worker-cache-'));
+let restoreCacheDir: () => void = () => {};
 /** 磁盘镜像备份（引导链用例会改写它——beforeEach 快照、afterEach 还原，不污染开发机上在跑的壳） */
 let diskBackup: { js: string | null } = { js: null };
 beforeEach(() => {
+  restoreCacheDir = __bootTestHooks.overrideSnapshotDir(PRIVATE_CACHE);
   diskBackup = __runCodeTestHooks.backupDiskSnapshot();
 });
+afterAll(() => {
+  rmSync(PRIVATE_CACHE, { recursive: true, force: true });
+});
 afterEach(async () => {
+  restoreCacheDir();
   __runCodeTestHooks.setPinnedImage(null);
   __runCodeTestHooks.restoreDiskSnapshot(diskBackup);
   rmSync(FIXTURE_WORKER, { force: true }); // 只删 fixture 文件——FIXTURE_DIR 是真实 src/
@@ -109,6 +125,23 @@ describe('引导链（cr-1744）', () => {
       expect(r.ok).toBe(true);
       expect((r.output as { value?: { echoed?: string } })?.value?.echoed).toBe('snap');
       expect((r.output as { bootDegraded?: string })?.bootDegraded).toContain('磁盘');
+    } finally {
+      restore();
+    }
+  });
+
+  it('磁盘镜像协议版本错配 → 拒用（cr-1980：v4 镜像遇 v5 主线程不得混跑；候选耗尽文案点名错配）', async () => {
+    expect(STALE_PROTOCOL_WORKER).not.toBe(readFileSync(REAL_WORKER, 'utf8')); // 替换真的发生了
+    const { ctx } = await boot();
+    writeFileSync(FIXTURE_WORKER, BROKEN_WORKER); // dev 不可构建 → 只剩磁盘镜像候选
+    const restore = __runCodeTestHooks.overrideWorkerEntries(() => FIXTURE_WORKER, () => FIXTURE_DIR + '/missing-bundle.mjs');
+    try {
+      __runCodeTestHooks.setPinnedImage(null);
+      const js = (await buildWorkerImage(REAL_WORKER, STALE_PROTOCOL_WORKER))!;
+      __runCodeTestHooks.seedDiskSnapshot(js);
+      const r = await ctx.tools.execute({ name: 'run_code', args: { code: PROG }, agentId: 'tester', conversationId: 'conv-x', toolCallId: 'tc-x' });
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain('协议版本错配');
     } finally {
       restore();
     }

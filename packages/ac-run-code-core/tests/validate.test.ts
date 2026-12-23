@@ -43,7 +43,7 @@ describe('validateInvoke', () => {
 
   it('未知工具名拦截 + 最近名建议（typo 自纠）', () => {
     const err = validateInvoke(DEFS, 'raed', { file_path: 'a' });
-    expect(err).toContain('未知工具 "raed"');
+    expect(err).toContain('未知工具：raed（最近名：read）'); // cr-1980：未知名文案与 tools.help 并源
     expect(err).toContain('read');
   });
 
@@ -51,7 +51,7 @@ describe('validateInvoke', () => {
     // memory_write（12 字符，阈值 max(2,4)=4）与全部工具距离 >4——
     // 无阈值时恒返回最近者（曾把停用期调用引向不等价的 write）
     const err = validateInvoke(DEFS, 'memory_write', { content: 'x' });
-    expect(err).toContain('未知工具 "memory_write"');
+    expect(err).toContain('未知工具：memory_write（无可用工具）');
     expect(err).toContain('（无可用工具）');
     expect(err).not.toMatch(/最近名：(write|read|edit)/);
   });
@@ -60,7 +60,7 @@ describe('validateInvoke', () => {
     // 旧式 max(2,⌊len/3⌋) 在 len ≤ 6 时恒为 2 ⟹ 短名退化成「距离 ≤2 一律建议」。
     // 现场：tools.foo({}) 曾回「未知工具 "foo"——最近名：job」——语义毫无关系。
     const fooErr = validateInvoke(DEFS, 'foo', {});
-    expect(fooErr).toContain('未知工具 "foo"');
+    expect(fooErr).toContain('未知工具：foo（');
     expect(fooErr).toContain('（无可用工具）');
     expect(fooErr).not.toContain('最近名：job');
     // 真 typo 不受影响：raed→read 距离 2、len 4 → ⌊4/2⌋=2 通过
@@ -145,7 +145,7 @@ describe('投影可见面（cr-1934：剔除名单退役——可见性由调用
   it('SDK 索引 / 全文表只渲染传入 defs；help 内置成员恒在（不依赖注册工具）', () => {
     const out = buildSdkProjection(DEFS);
     expect(out).toContain('read(');
-    expect(out).toContain('help(name?: string): string;');
+    expect(out).toContain('help(name?: string | string[]): string;');
     expect(out.match(/^  help\(/gm)).toHaveLength(1); // 唯一 help( 行 = 内置成员；注册 help 不在 defs 就不渲染为条目
   });
 });

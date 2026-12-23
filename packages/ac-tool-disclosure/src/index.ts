@@ -347,3 +347,100 @@ export function normalizeToolSpecs(
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return selected.map((d) => ({ type: 'function' as const, function: projectToolSpec(d, disclosure) }));
 }
+
+// ── help 入口层（cr-1980 两入口并源）──────────────────────────────────
+// 注册 help（ac-help，tc-base）与 SDK 内置 tools.help（ac-run-code-core → worker）
+// 此前各带一份入口逻辑（目录 / 查找 / 上限 / 最近名 / 文本拼接），只共享上面的词法。
+// 入口逻辑全部下沉于此：面解析各归各（注册面 = call.face ∩ 注册面；SDK 面 =
+// projectionFace 快照），全文渲染器经参数注入——两面全文词法本就不同（tc-base
+// 「## name + 参数表」；SDK「JSDoc 块 + 签名行」，与索引共用签名渲染器），
+// 并源的是入口而非全文词法。
+
+/** 单次全文上限（工具数）——超出部分跳过并在回执点名（防一次拉半个面的全文进历史） */
+export const HELP_MAX_NAMES = 8;
+
+/** help 索引条目：名 + 选型摘要（resolveSummary 同口径）+ 用法全文（渲染器注入） */
+export interface HelpEntry {
+  name: string;
+  summary: string;
+  doc: string;
+}
+
+/** help 索引：Record<工具名, HelpEntry>，键序字典序（目录态 / 跳过判定 / 最近名候选集同源） */
+export type HelpIndex = Record<string, HelpEntry>;
+
+/**
+ * 面定义 → help 索引（字典序；无有效名的条目剔除）。render = 全文渲染器
+ * （tc-base 注 renderToolHelp；SDK 注 toolDoc）——两面只差这一个函数。
+ */
+export function buildHelpIndex(
+  defs: ReadonlyArray<ToolSpecSource>,
+  render: (def: ToolSpecSource) => string,
+): HelpIndex {
+  const index: HelpIndex = {};
+  const sorted = defs
+    .filter((d) => typeof d.name === 'string' && d.name !== '')
+    .slice()
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const d of sorted) index[d.name] = { name: d.name, summary: resolveSummary(d), doc: render(d) };
+  return index;
+}
+
+/** 目录态（无参）：面内全部工具名 + 摘要（顺序 = 索引键序 = 字典序） */
+export function helpDirectory(index: HelpIndex): { count: number; tools: Array<{ name: string; summary: string }> } {
+  const tools = Object.values(index).map((e) => ({ name: e.name, summary: e.summary }));
+  return { count: tools.length, tools };
+}
+
+/** 查找态结果：docs = 已知名全文（按入参序）；unknown = 未知名（附最近名）；skipped = 超上限部分；max = 本次上限（提示文案读它） */
+export interface HelpLookup {
+  docs: string[];
+  unknown: string[];
+  skipped: string[];
+  max: number;
+}
+
+/**
+ * 全文查找：names 按入参序逐名查索引；未知名经 nearestName 附「最近名」（与
+ * validateInvoke 同闸）；超出 max 的尾段整体跳过（不查、不记 unknown）。
+ */
+export function helpLookup(index: HelpIndex, rawNames: readonly string[], max: number = HELP_MAX_NAMES): HelpLookup {
+  const names = rawNames.map((x) => String(x));
+  const docs: string[] = [];
+  const unknown: string[] = [];
+  const skipped = names.slice(max);
+  for (const n of names.slice(0, max)) {
+    const entry = Object.hasOwn(index, n) ? index[n] : undefined;
+    if (entry === undefined) {
+      const near = nearestName(Object.keys(index), n);
+      unknown.push(near !== undefined ? `${n}（最近名：${near}）` : n);
+      continue;
+    }
+    docs.push(entry.doc);
+  }
+  return { docs, unknown, skipped, max };
+}
+
+/** 查找态文本：docs 以空行连接 + 未知名 / 跳过提示（注册 help 的 docs 字段与 SDK 字符串同一拼法）；空面上任何未知名附「（无可用工具）」——不误导优于有建议（cr-1222） */
+export function formatHelpLookup(index: HelpIndex, result: HelpLookup): string {
+  const parts = [...result.docs];
+  if (result.unknown.length > 0) {
+    parts.push(`未知工具：${result.unknown.join('、')}${Object.keys(index).length === 0 ? '（无可用工具）' : ''}`);
+  }
+  if (result.skipped.length > 0) parts.push(`一次最多 ${result.max} 个，已跳过：${result.skipped.join('、')}——其余请另起一次调用`);
+  return parts.join('\n\n');
+}
+
+/** 目录态文本：每行「- 名 —— 摘要」；空面如实空 */
+export function formatHelpDirectory(index: HelpIndex): string {
+  const entries = Object.values(index);
+  if (entries.length === 0) return '（本 run 无可调工具）';
+  return entries.map((e) => (e.summary !== '' ? `- ${e.name} —— ${e.summary}` : `- ${e.name}`)).join('\n');
+}
+
+/** SDK 单文本入口：names 缺席 / 空 = 目录态文本；否则查找态文本（docs 段与注册 help 的 docs 字段同拼法） */
+export function formatHelp(index: HelpIndex, names?: readonly string[]): string {
+  return names === undefined || names.length === 0
+    ? formatHelpDirectory(index)
+    : formatHelpLookup(index, helpLookup(index, names));
+}

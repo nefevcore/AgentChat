@@ -99,8 +99,9 @@ let workerDevEntryFn: () => string = () => stripQuery_(new URL('./worker.ts', im
 let workerBundleEntryFn: () => string = () => stripQuery_(new URL('./worker.mjs', import.meta.url));
 
 /** 磁盘镜像目录（tmpdir 下按进程用户隔离——OS 周期清理可接受：重启后丢镜像 = 回到「无护栏」基线，不劣于现状） */
+let workerSnapshotDirFn: () => string = () => join(tmpdir(), 'agentchat-run-code-worker-cache');
 function workerSnapshotDir(): string {
-  return join(tmpdir(), 'agentchat-run-code-worker-cache');
+  return workerSnapshotDirFn();
 }
 
 /** 磁盘镜像文件（固定名按协议版本——「最近一次 dev 成功引导」的单槽；版本闸的磁盘一半） */
@@ -330,6 +331,12 @@ export const __bootTestHooks = {
   /** 删磁盘镜像（模拟短寿壳初态 / 候选耗尽场景） */
   clearDiskSnapshot(): void {
     try { rmSync(workerSnapshotFile(), { force: true }); } catch { /* 无既有文件 */ }
+  },
+  /** 覆写镜像目录（测试隔离：vitest 各文件是并行进程、共用 tmpdir 下同一目录——拒绝类用例种下的镜像会被邻文件引导时覆盖成新镜像，cr-1980 验收 L3） */
+  overrideSnapshotDir(dir: string): () => void {
+    const prev = workerSnapshotDirFn;
+    workerSnapshotDirFn = () => dir;
+    return () => { workerSnapshotDirFn = prev; };
   },
   overrideWorkerEntries(dev: () => string, bundle: () => string): () => void {
     const prevDev = workerDevEntryFn;
