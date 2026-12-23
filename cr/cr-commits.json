@@ -1,6 +1,6 @@
 {
- "scannedHead": "ff10cc2be77b7a94919b7808691d3bef15dd95f1",
- "generatedAt": "2026-12-23T03:28:44.891Z",
+ "scannedHead": "7841844490738f5b6a85c3a7223a49bad9bf39b8",
+ "generatedAt": "2026-12-23T03:33:08.147Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14377,6 +14377,13 @@
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1959 功能提交 + 台账提交）"
    }
   ],
+  "1960": [
+   {
+    "sha": "7841844490738f5b6a85c3a7223a49bad9bf39b8",
+    "date": "2026-12-23",
+    "subject": "fix(fs-tools): cr-1960 write 版本保护删后死锁——票据所指文件已不在磁盘时作废票据、按新建放行。根因：StaleWriteDetector.check 把「磁盘无此文件（hashFile → null）」与「内容变了」一并归入「票据不符」分支，read 过的文件被命令/外部删除后 write 永久被拒（actual 空、报「已被其他进程修改」）；拒绝指引「重新 read」对不存在的文件必 ENOENT、noteRead 永不触发，shell 结束复哈希对 current null 也直接跳过——三条路都不刷新票据，工具面无出口只能绕 pwsh 落盘。修法：check 的无票据分支扩为 expected === undefined || current === null（唯一决策点——删除可经本流 pwsh / 他流 / IDE / git 任意途径发生，只有写前校验必然经过，单点断根）；删后他人重建不同内容 → 磁盘上又有可丢内容 → 照旧按陈旧拒，未开洞；read 刻意不动票据（重建后「已被修改」警告仍有价值）。陈旧分支此后只在文件在场时可达——actual: current ?? '' 与 if (current !== null) 两处多余条件收掉（eslint no-unnecessary-condition）。设计稿 file-versioning.md §2.1 加「有票据但磁盘已无此文件」行 + 外部变更行补「删除不落条目」事实 + 状态行追加。测试：versions.test +1（纯库：删后 write/edit 放行、prev null、删后他人重建仍拒）、integration.test +1（工具路径：read → rm → read ENOENT → write 放行、链尾 prev null → 重建后 write 拒）。验证：ac-file-snapshots 52/52；typecheck / check:deps / eslint 零错误；test:unit 5764 过 + 2 败均非本 CR（aux-election 为 cr-1961 在途改动、agent-settings-panel 为 Transition 时序偶发，两文件单独重跑 61/61）；cr-git check 通过。壳骨架行 file-snapshots 改动已 restart_shell 生效"
+   }
+  ],
   "1961": [
    {
     "sha": "ff10cc2be77b7a94919b7808691d3bef15dd95f1",
@@ -14387,6 +14394,16 @@
     "sha": "88b1345e8a5a8dbe3bfe0f6c3aa5d7ad861c538d",
     "date": "2026-12-23",
     "subject": "fix(webui): cr-1961 aux rail 面板 order 不生效——排序改按 def.order 在消费侧做；main 视角选举同根加固。真机实锤：9 个 aux 选区声明序 15/17/20/24/30/35/40，实际渲染 35/24/17/20/30/15/40——此前 7 面板的 wire 装载序碰巧大致合理，加入 quota（17）后错位肉眼可见。根因：SlotRegistry.entries() 排的是席位条目顶层 SlotEntry.order（缺省 100），而选区选举序轴按契约住 meta.def.order；auxSidebarPanelDefs() 沿用 entries() 序、注释自称升序却没排——出厂 9 选区 8 个只在 def 写 order（仅 group 两处都写）→ 顶层全 100 平局 → 退化为注册序 = webui.yml 字母序，与实测逐项吻合。测试没抓到：aux-election 桩顶层与 def 都写同值，与真实注册姿势不一致。修复：消费侧按 def.order 排（缺席 100，sort 稳定保注册序）——事实源只有 def 一处，不要求 9 个域行向顶层复写（group「传了」正是漂移的另一半）。mainViews.ts mainViewEntries() 结构相同（现行各域行都传顶层故未发作）——同改按 def.order 排，缺省 100 与 chat 兜底同值（第三方视图不抢占、先注册者胜，既有语义不变；registerView 两处同写行为不变）。验证：新增回归锁按真实姿势造桩（注册序打乱 + 缺席 order + 同序），反向验证撤 sort 即红；layout 53/53；test:unit 649 文件 / 5766 用例全绿；eslint / typecheck / webui:typecheck 零错误；真机 webui:build 后（layout 为骨架 in-bundle 包，内容 hash 刷新即换）rail 序 = 15/17/20/24/30/35/40，居中与指示条无副作用，main 视角轨迹 ⇄ IM 切换正常"
+   },
+   {
+    "sha": "7841844490738f5b6a85c3a7223a49bad9bf39b8",
+    "date": "2026-12-23",
+    "subject": "fix(fs-tools): cr-1960 write 版本保护删后死锁——票据所指文件已不在磁盘时作废票据、按新建放行。根因：StaleWriteDetector.check 把「磁盘无此文件（hashFile → null）」与「内容变了」一并归入「票据不符」分支，read 过的文件被命令/外部删除后 write 永久被拒（actual 空、报「已被其他进程修改」）；拒绝指引「重新 read」对不存在的文件必 ENOENT、noteRead 永不触发，shell 结束复哈希对 current null 也直接跳过——三条路都不刷新票据，工具面无出口只能绕 pwsh 落盘。修法：check 的无票据分支扩为 expected === undefined || current === null（唯一决策点——删除可经本流 pwsh / 他流 / IDE / git 任意途径发生，只有写前校验必然经过，单点断根）；删后他人重建不同内容 → 磁盘上又有可丢内容 → 照旧按陈旧拒，未开洞；read 刻意不动票据（重建后「已被修改」警告仍有价值）。陈旧分支此后只在文件在场时可达——actual: current ?? '' 与 if (current !== null) 两处多余条件收掉（eslint no-unnecessary-condition）。设计稿 file-versioning.md §2.1 加「有票据但磁盘已无此文件」行 + 外部变更行补「删除不落条目」事实 + 状态行追加。测试：versions.test +1（纯库：删后 write/edit 放行、prev null、删后他人重建仍拒）、integration.test +1（工具路径：read → rm → read ENOENT → write 放行、链尾 prev null → 重建后 write 拒）。验证：ac-file-snapshots 52/52；typecheck / check:deps / eslint 零错误；test:unit 5764 过 + 2 败均非本 CR（aux-election 为 cr-1961 在途改动、agent-settings-panel 为 Transition 时序偶发，两文件单独重跑 61/61）；cr-git check 通过。壳骨架行 file-snapshots 改动已 restart_shell 生效"
+   },
+   {
+    "sha": "69082cff1a0c9617399fa390f9561af99cc66d27",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1961 功能提交 + 台账提交）"
    }
   ]
  }
