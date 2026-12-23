@@ -5,7 +5,8 @@
 // （ac-system-events 纯库：meta/system-events.jsonl），有增量 →
 // [系统状态] 行注入（recordContext 落账 + 同字节 user 行追加——
 // ac-memory cr-1102 双写模式，无双计）。水位 per-(agent×会话)
-// （files/<agentId>/env-pulse/.anchors.json，cr-1154 同构）。
+// （files/<agentId>/env-pulse/.anchors.json，cr-1154 同构；读写经 ac-core-utils
+// anchor-map——cr-1972 六处同构并源）。
 //
 // 摘除语义：本行摘除 = 事件照记（宿主挂点）、无注入——良定义降级。
 // 门控：无 conversationId / agent 不注入；session 行未装 → 跳过
@@ -16,7 +17,6 @@
 // 首注语义：无水位（新会话）不注全量历史（历史事件对本会话无「自上次
 // 活跃后」语义）——水位初始化为当前尾 seq，此后只注增量。
 // ============================================================
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only）
@@ -25,6 +25,7 @@ import { widenToolsForGating } from 'ac-agents'; // 门控面展开（程序化�
 import {
   readSystemEventsSince, renderSystemEvents, maxSeqOfEvents,
 } from 'ac-system-events';
+import { readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写（cr-1972：六处同构并源）
 
 /** 注入行 source 词汇（context 行 source；回放档 wrapper——默认即可） */
 export const ENV_PULSE_SOURCE = 'system-event';
@@ -57,30 +58,16 @@ export function apply(ctx: Context, options: EnvPulseRowOptions = {}) {
   // ---- 水位（per-agent×会话；cr-1154 同构：私有状态文件 + 单调不降） ----
   const anchorFile = (agentId: string): string =>
     path.join(dataRoot, 'files', agentId, 'env-pulse', '.anchors.json');
+  // 0 是合法水位（首注时日志为空）——仅非法类型归 undefined（无锚）
+  const parseSeq = (v: unknown): number | undefined =>
+    (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
   const anchorOf = (agentId: string, conversationId: string): number | undefined => {
-    try {
-      const raw = JSON.parse(fs.readFileSync(anchorFile(agentId), 'utf-8')) as Record<string, unknown>;
-      const v = raw[conversationId];
-      // 0 是合法水位（首注时日志为空）——仅非法类型归 undefined
-      return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
-    } catch {
-      return undefined;
-    }
+    return readAnchorMap(anchorFile(agentId), conversationId, parseSeq);
   };
   const setAnchor = (agentId: string, conversationId: string, seq: number): void => {
     const file = anchorFile(agentId);
-    let anchors: Record<string, number> = {};
-    try {
-      anchors = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, number>;
-    } catch { /* 缺席/坏文件 → 覆盖重建 */ }
-    if ((anchors[conversationId] ?? -1) >= seq) return; // 单调不降（首写 0 也落盘）
-    anchors[conversationId] = seq;
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(anchors), 'utf-8');
-      fs.renameSync(tmp, file);
-    } catch { /* fail-soft：写失败 → 下次重注同 delta 一次（幂等收敛） */ }
+    if ((readAnchorMap(file, conversationId, parseSeq) ?? -1) >= seq) return; // 单调不降（首写 0 也落盘）
+    writeAnchorMap(file, conversationId, seq, parseSeq); // 写失败 fail-soft：下次重注同 delta 一次（幂等收敛）
   };
 
   ctx.on('loop/before-run', (call, next) => {

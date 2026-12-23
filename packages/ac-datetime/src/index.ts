@@ -29,7 +29,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only）
-import { DEFAULT_TZ, resolveTimezone, zonedDayKey, zonedHour } from 'ac-core-utils'; // 缺省时区单源（cr-1053）+ 时区日键/小时（cr-1751 并源——本地 zonedParts 退役）
+import { DEFAULT_TZ, inReplay, parseNonEmptyString, readAnchorMap, resolveTimezone, writeAnchorMap, zonedDayKey, zonedHour } from 'ac-core-utils'; // 缺省时区单源（cr-1053）+ 时区日键/小时（cr-1751 并源——本地 zonedParts 退役）+ 小时锚读写 / 回放在场判定（cr-1972 并源）
 import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
 
 /** 间隔注入阈值（ms；用户裁决缺省 1h——连续对话不打扰，timer 每日唤醒必中） */
@@ -62,23 +62,6 @@ export function formatElapsed(ms: number): string {
 /** 小时桶键（`YYYY-MM-DD HH`——幂等比对粒度；与时间行的日期/时刻同 tz 同源） */
 export function hourKeyOf(now: Date, tz: string = DEFAULT_TZ): string {
   return `${zonedDayKey(now, tz)} ${zonedHour(now, tz)}`;
-}
-
-/**
- * 时间行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起滤
- * 压缩边界，物理在场 ≠ 回放在场）里存在 source='datetime' 的行。读面缺席
- * （session 行未装 / 无 records）或读失败 → true（无法证伪即维持锚判定）。
- */
-async function datetimeInReplay(ctx: Context, conversationId: string): Promise<boolean> {
-  const session = ctx.get('session', false) as
-    | { records?(id: string): Promise<Array<{ source?: string }>> }
-    | undefined;
-  if (!session || typeof session.records !== 'function') return true;
-  try {
-    return (await session.records(conversationId)).some((r) => r.source === 'datetime');
-  } catch {
-    return true;
-  }
 }
 
 /** 某时刻在某时区的中文周几（Intl weekday 直取——UTC 构造近似法在非整日
@@ -122,7 +105,8 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
   // .hour-anchor.json：{ <会话键>: <已锚定小时桶键> }——小时桶幂等（判「变没变」
   //   走私有状态单源；判「模型手里还有没有」走回放读面——cr-1645：压缩边界
   //   shadow 旧时间行而锚不动，仅凭锚 = 压缩后本小时余下 run 全无时间行）。
-  //   （cr-1863 前为 .day-anchor.json 存整行日期文本——旧文件不再读取）
+  //   （cr-1863 前为 .day-anchor.json 存整行日期文本——旧文件不再读取；读写经
+  //   ac-core-utils anchor-map——cr-1972 六处同构并源）
   const stateDir = (agentId: string): string => path.join(dataRoot, 'files', agentId, 'datetime');
   const readLastReply = (agentId: string): number | undefined => {
     try {
@@ -141,29 +125,7 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
       fs.renameSync(tmp, file);
     } catch { /* fail-soft：写失败 → 下次 run 间隔判断退化（多注一次），无震荡 */ }
   };
-  const readAnchoredHour = (agentId: string, conversationId: string): string | undefined => {
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(stateDir(agentId), '.hour-anchor.json'), 'utf-8')) as Record<string, unknown>;
-      const v = raw[conversationId];
-      return typeof v === 'string' ? v : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-  const writeAnchoredHour = (agentId: string, conversationId: string, hourKey: string): void => {
-    const file = path.join(stateDir(agentId), '.hour-anchor.json');
-    let hours: Record<string, string> = {};
-    try {
-      hours = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, string>;
-    } catch { /* 缺席/坏文件 → 覆盖重建 */ }
-    hours[conversationId] = hourKey;
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(hours), 'utf-8');
-      fs.renameSync(tmp, file);
-    } catch { /* fail-soft：写失败 → 下次重落一行时间行（冗余但如实） */ }
-  };
+  const hourAnchorFile = (agentId: string): string => path.join(stateDir(agentId), '.hour-anchor.json');
 
   // ---- after-run：记最后回复时刻（per-agent 单值——多会话取 max） ----
   ctx.on('loop/after-run', (request, result) => {
@@ -192,8 +154,8 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     const now = new Date();
     // cr-1645 回放在场：锚命中但回放读面无 datetime 行（压缩出清）= 视为
     // 未锚，重走判定树；读面缺席/读失败维持锚判定
-    let anchored = readAnchoredHour(agentId, convId);
-    if (anchored !== undefined && !(await datetimeInReplay(ctx, convId))) anchored = undefined;
+    let anchored = readAnchorMap(hourAnchorFile(agentId), convId, parseNonEmptyString);
+    if (anchored !== undefined && !(await inReplay(ctx, convId, (rows) => rows.some((r) => r.source === 'datetime')))) anchored = undefined;
     // 单判定树（cr-1462 两形态合一 → cr-1863 同前缀仅差间隔后缀）：
     //   ① 间隔 ≥ 阈值 → 时间行 + 距上次回复（同小时重注合法——间隔语义）
     //   ② 否则本小时未锚 → 时间行（小时桶幂等）
@@ -205,10 +167,10 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     const elapsed = lastReplyAt === undefined ? undefined : now.getTime() - lastReplyAt;
     if (elapsed !== undefined && elapsed >= RESYNC_INTERVAL_MS) {
       call.inject({ role: 'user', content: timeInfoLine(now, tz, elapsed) }, { injectSource: 'datetime', label: '时间信息' });
-      writeAnchoredHour(agentId, convId, hourKey);
+      writeAnchorMap(hourAnchorFile(agentId), convId, hourKey, parseNonEmptyString); // 写失败 fail-soft：下次重落一行时间行（冗余但如实）
     } else if (anchored !== hourKey) {
       call.inject({ role: 'user', content: datetimeLine(now, tz) }, { injectSource: 'datetime', label: '时间信息' });
-      writeAnchoredHour(agentId, convId, hourKey);
+      writeAnchorMap(hourAnchorFile(agentId), convId, hourKey, parseNonEmptyString);
     }
     return next();
   }, { description: '时间行注入：间隔超阈值注时间行+间隔，否则本小时首条注时间行（cr-1863）' });

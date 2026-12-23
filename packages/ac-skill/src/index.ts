@@ -11,7 +11,8 @@
 // 注入面落 user 行（source='skill'，跨 run 永久回放）。
 // 判重 = 目录指纹（Node crypto sha256，16 hex；含三源可见技能全名
 // 清单与 location 前缀）比对私有状态 files/<agentId>/skill/.anchors.json
-// （只判「变没变」）+ 回放在场判定（cr-1645：session.records 读面里有
+// （只判「变没变」；锚读写经 ac-core-utils anchor-map——cr-1972 六处同构并源）
+// + 回放在场判定（cr-1645：session.records 读面里有
 // 同字节目录行才判「已注入」——压缩边界 shadow 旧行而锚不动，仅凭锚
 // = 压缩后目录永久失忆）。读面缺席回落锚-only。
 //
@@ -59,7 +60,7 @@ import { Service, type Context } from '@agentchat/cordis';
 import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only——cr-1249 后仅事件面消费）
 
-import { runAddress, wrapSystemReminder } from 'ac-core-utils'; // run 地址（injectDurable 驻留注入通道锚）/ 注入体包裹（与账本回放同字节）——cr-318 下沉纯库
+import { inReplay, readAnchorMap, runAddress, wrapSystemReminder, writeAnchorMap } from 'ac-core-utils'; // run 地址（injectDurable 驻留注入通道锚）/ 注入体包裹（与账本回放同字节）——cr-318 下沉纯库；锚读写 + 回放在场判定——cr-1972 并源
 
 import type { ToolResult } from 'ac-tools';
 import {
@@ -181,6 +182,11 @@ interface SkillAnchor {
   catalog?: string;
   loaded?: Record<string, string>;
 }
+/** 锚值解析（ac-core-utils anchor-map 的 parse）：存量纯字符串归一为 { catalog }；非数组对象原样；其余非法 = 无值 */
+function parseSkillAnchor(v: unknown): SkillAnchor | undefined {
+  if (typeof v === 'string') return { catalog: v };
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as SkillAnchor) : undefined;
+}
 /** 子调用登记键：<agentId>|<conversationId>（双身份齐备才有账） */
 function subcallKey(agentId: string | undefined, conversationId: string | undefined): string | undefined {
   if (agentId === undefined || conversationId === undefined) return undefined;
@@ -255,7 +261,9 @@ export class SkillsService extends Service {
       if (groups.length === 0) return next(); // 三源全空：不注入（load_skill 有空态线索兜底）
       const fp = this.catalogFingerprint(groups);
       const block = buildSkillsBlock(groups);
-      if (this.readAnchor(agentId, convId) === fp && await this.catalogInReplay(convId, block)) return next(); // 可见集未变且回放在场：不重注
+      // 可见集未变（锚）且回放在场（读面有同字节目录行——cr-1645）才不重注
+      if (this.readAnchorFull(agentId, convId).catalog === fp
+        && await inReplay(this.ctx, convId, (rows) => rows.some((r) => r.source === 'skill' && r.content === block))) return next();
       // cr-1251 注入面单写：消费点统一落账（首步相位行之前），不再双写
       call.inject({ role: 'user', content: block }, { injectSource: 'skill', label: '技能目录' });
       this.writeAnchor(agentId, convId, { ...this.readAnchorFull(agentId, convId), catalog: fp });
@@ -556,42 +564,14 @@ export class SkillsService extends Service {
     return h.digest('hex').slice(0, 16);
   }
 
-  /** 锚读（per-agent×会话；缺席/坏文件 → 空对象 = 视为变化） */
+  /** 锚读（per-agent×会话；缺席/坏文件 → 空对象 = 视为变化；读写经 ac-core-utils anchor-map——cr-1972） */
   private readAnchorFull(agentId: string, conversationId: string): SkillAnchor {
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.anchorFile(agentId), 'utf-8')) as Record<string, unknown>;
-      const v = raw[conversationId];
-      if (typeof v === 'string') return { catalog: v }; // 存量：纯目录指纹
-      if (v !== null && typeof v === 'object') return v as SkillAnchor;
-      return {};
-    } catch {
-      return {};
-    }
+    return readAnchorMap(this.anchorFile(agentId), conversationId, parseSkillAnchor) ?? {};
   }
 
-  /** 目录锚（readAnchorFull.catalog 的快捷读） */
-  private readAnchor(agentId: string, conversationId: string): string | undefined {
-    return this.readAnchorFull(agentId, conversationId).catalog;
-  }
-
-  /** 锚写（tmp+rename 原子；fail-soft：写失败 → 下次重注同目录一次，幂等收敛） */
+  /** 锚写（整文件 RMW + tmp+rename 原子；fail-soft：写失败 → 下次重注同目录一次，幂等收敛） */
   private writeAnchor(agentId: string, conversationId: string, anchor: SkillAnchor): void {
-    const file = this.anchorFile(agentId);
-    let anchors: Record<string, SkillAnchor> = {};
-    try {
-      // 读侧归一：存量纯字符串值 → { catalog }
-      const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>;
-      for (const [k, v] of Object.entries(raw)) {
-        anchors[k] = typeof v === 'string' ? { catalog: v } : (v as SkillAnchor);
-      }
-    } catch { /* 缺席/坏文件 → 覆盖重建 */ }
-    anchors[conversationId] = anchor;
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(anchors), 'utf-8');
-      fs.renameSync(tmp, file);
-    } catch { /* fail-soft */ }
+    writeAnchorMap(this.anchorFile(agentId), conversationId, anchor, parseSkillAnchor);
   }
 
   /** 锚文件路径（files/<agentId>/skill/.anchors.json） */
@@ -619,14 +599,16 @@ export class SkillsService extends Service {
    * sandboxWorkdir 第二层同源同序：挂载 > 显式 workdir > files/<id>）。
    * 子 Agent 由此继承父挂载工作区的技能可见性；常规 singles 会话真未
    * 挂载时无该锚点，不受影响。
+   * cr-1972（cr-1971 验收 R1）：传 agentId 接线垫片的子会话上溯——同壳子
+   * 会话经 replyConversation 链取父挂载根；非子会话垫片忽略该参，行为不变。
    */
   private workspaceOf(conversationId: string | undefined, agentId?: string): string | null {
     if (!conversationId) return null;
     const ws = this.ctx.get('workspace') as
-      | { conversationWorkspaceRoot?(cid: string): string | null }
+      | { conversationWorkspaceRoot?(cid: string, agentId?: string): string | null }
       | undefined;
     if (typeof ws?.conversationWorkspaceRoot === 'function') {
-      const root = ws.conversationWorkspaceRoot(conversationId);
+      const root = ws.conversationWorkspaceRoot(conversationId, agentId);
       return root !== null ? root : this.workdirAnchorOf(agentId, conversationId);
     }
     const singles = this.ctx.get('singles') as
@@ -763,23 +745,6 @@ export class SkillsService extends Service {
       if (!out.has(name)) out.set(name, bodyHashOf(body));
     }
     return out;
-  }
-
-  /**
-   * 目录行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起
-   * 滤压缩边界，物理在场 ≠ 回放在场）里存在 source='skill' 且正文与待注入
-   * 块同字节的行。读面缺席（session 行未装 / 无 records）或读失败 → true：
-   * 无法证伪即维持锚-only 旧口径（无账本组合不逐 run 重注）。
-   */
-  private async catalogInReplay(conversationId: string, block: string): Promise<boolean> {
-    const session = this.ctx.get('session', false) as SessionRecordFace | undefined;
-    if (!session || typeof session.records !== 'function') return true;
-    try {
-      const records = await session.records(conversationId);
-      return records.some((r) => r.source === 'skill' && r.content === block);
-    } catch {
-      return true;
-    }
   }
 
   /** 已落账技能注入体：技能名 → 注入时的正文指纹（跨 run 在场判定）：扫

@@ -64,6 +64,13 @@
 //   · ReadMark / markRead / readMarks / unreadOf / mergeMark —— 未读读位
 //     读写面与未读派生（cr-1146 下沉；cr-1152 起运行时消费面下线——纯库与
 //     单测保留作未读重设计的原料，消费方回归时再接线）
+//   · readAnchorMap / writeAnchorMap / parseNonEmptyString —— per-agent×会话
+//     水位锚文件读写（cr-1972 自 ac-skill / ac-memory / ac-env-pulse /
+//     ac-datetime / ac-shell-subagent 六处同构并源：私有状态文件
+//     { <会话键>: <值> } 的按键读 + 整文件 RMW——各写一份容错口径必走散）
+//   · inReplay —— 注入行回放在场判定（cr-1972 自 cr-1645 五处〔skill 目录行 /
+//     datetime 时间行 / memory 记忆行 / executor 清单行 / ticket 在飞票行〕
+//     并源：session.records 读面缺席 / 读失败 fail-open 的同骨架，只差在场判据）
 // 下沉后 session 与 group 互相零 import：协作只经 ctx.get 服务面
 // （D11 跨域读写口），两行可独立停用。
 // ============================================================
@@ -181,3 +188,5 @@ export * from './time-keys.ts'; // UTC 日/月键 + 缺省时区基线（cr-1052
 
 export * from './replay-wrap.ts';
 export * from './unread.ts'; // 未读读位读写面 + 未读派生纯函数（cr-1146：宿主 web-api 行读写——meta/unread.json 单源）
+export * from './anchor-map.ts'; // per-agent×会话水位锚文件读写（cr-1972：六处注入行同构并源）
+export * from './replay.ts'; // 注入行回放在场判定（cr-1972：cr-1645 五处骨架并源）

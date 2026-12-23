@@ -26,9 +26,15 @@ import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import { grepEntries, maxSeqOf, mintEntry, mintForgotten, parseTimeline, renderDelta, renderGrepResult, renderSnapshot, type MemoryEntry } from 'ac-memory-core';
 import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源（cr-880）
+import { inReplay, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
 import { DreamController, type DreamSettings } from './dream.ts'; // cr-1254 记忆整理轮
 import type {} from 'ac-agents'; // ctx.agents 可选能力类型（type-only）
 import { DEFAULT_MAX_TOKENS } from './defaults.ts';
+
+/** 水位锚值解析（ac-core-utils anchor-map 的 parse）：有限正数（0 = 无锚，非法类型同） */
+function parseWatermark(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+}
 
 /** 行配置（cordis.yml config / 构造直传） */
 export interface MemoryRowOptions {
@@ -205,7 +211,8 @@ export class MemoryService extends Service {
     }, { description: '记忆 checkpoint/delta 注入（loop/before-run：私有水位判定 + 落账/工作数组双写 + 锚推进）' });
   }
 
-  // ---- 注入水位（cr-1154：时间线私有状态，per-Agent×会话） ----
+  // ---- 注入水位（cr-1154：时间线私有状态，per-Agent×会话；文件读写经
+  //      ac-core-utils anchor-map——cr-1972 六处同构并源） ----
 
   /** persist=false 纯内存后端的锚映射（persist=true 时恒空——读写走文件） */
   private anchorStore = new Map<string, number>();
@@ -215,38 +222,18 @@ export class MemoryService extends Service {
     return path.join(path.dirname(this.timelineFileOf(agentId)), '.anchors.json');
   }
 
-  /**
-   * 记忆行回放在场判定（cr-1645）：回放读面（session.records——cr-1191 起
-   * 滤压缩边界，物理在场 ≠ 回放在场）里存在本 Agent 的 snapshot/delta 行。
-   * 读面缺席（session 行未装 / 无 records）或读失败 → true（无法证伪即
-   * 维持锚判定）。
-   */
+  /** 记忆行回放在场判定（cr-1645；骨架 cr-1972 并源 inReplay）：回放读面里存在本 Agent 的 snapshot/delta 行；读面缺席 / 读失败 → true */
   private async memoryInReplay(agentId: string, conversationId: string): Promise<boolean> {
-    const session = this.ctx.get('session', false) as
-      | { records?(id: string): Promise<Array<{ source?: string; agent_id?: string }>> }
-      | undefined;
-    if (!session || typeof session.records !== 'function') return true;
-    try {
-      const rows = await session.records(conversationId);
-      return rows.some((r) => (r.source === MEMORY_SNAPSHOT_SOURCE || r.source === MEMORY_DELTA_SOURCE)
-        && (r.agent_id === undefined || r.agent_id === agentId));
-    } catch {
-      return true;
-    }
+    return inReplay(this.ctx, conversationId, (rows) => rows.some((r) =>
+      (r.source === MEMORY_SNAPSHOT_SOURCE || r.source === MEMORY_DELTA_SOURCE)
+      && (r.agent_id === undefined || r.agent_id === agentId)));
   }
 
   /** 读水位：无锚 = 0（新会话语义）。读失败/坏文件 = 0（fail-soft：
    * 最坏重注一次快照收敛，无震荡——锚文件损坏不阻断注入链） */
   private anchorOf(agentId: string, conversationId: string): number {
     if (!this.persist) return this.anchorStore.get(agentId + '\u0000' + conversationId) ?? 0;
-    try {
-      const raw = fs.readFileSync(this.anchorFileOf(agentId), 'utf-8');
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const v = parsed[conversationId];
-      return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
-    } catch {
-      return 0;
-    }
+    return readAnchorMap(this.anchorFileOf(agentId), conversationId, parseWatermark) ?? 0;
   }
 
   /** 写水位（S 单调不降）：tmp+rename 原子写。多会话并发写 = read-modify-write
@@ -259,22 +246,10 @@ export class MemoryService extends Service {
       return;
     }
     const file = this.anchorFileOf(agentId);
-    let anchors: Record<string, number> = {};
-    try {
-      anchors = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, number>;
-    } catch {
-      // 缺席/坏文件 → 覆盖重建（本会话键起步，其余会话下次注入时快照自愈）
-    }
-    if ((anchors[conversationId] ?? 0) >= seq) return; // 单调不降
-    anchors[conversationId] = seq;
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(anchors), 'utf-8');
-      fs.renameSync(tmp, file);
-    } catch {
-      // 写失败 = 下次重注同 delta 一次（幂等收敛），不阻断注入链
-    }
+    if ((readAnchorMap(file, conversationId, parseWatermark) ?? 0) >= seq) return; // 单调不降
+    // 缺席/坏文件 → 覆盖重建（本会话键起步，其余会话下次注入时快照自愈）；
+    // 写失败 = 下次重注同 delta 一次（幂等收敛），不阻断注入链
+    writeAnchorMap(file, conversationId, seq, parseWatermark);
   }
 
   private maxTokensFor(agentId: string, conversationId?: string): number {
